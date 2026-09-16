@@ -1,0 +1,176 @@
+<?php
+/**
+ * 流式转发管道：[上游协议 → chat SSE] → [chat SSE → 客户端协议]
+ * 两侧都可能是恒等透传：OpenAI 源 + chat 客户端时逐字节直吐（与抽取前行为一致）。
+ * 复读检测与 usage 捕获统一作用在 chat 帧上。
+ */
+declare(strict_types=1);
+
+require_once __DIR__ . '/proxy-upstream.php';
+require_once __DIR__ . '/proxy-repetition.php';
+require_once __DIR__ . '/proxy-utils.php';
+require_once __DIR__ . '/responses.php';
+
+/** 选出「chat SSE → 客户端协议」出口转换器；chat 客户端无需转换 */
+function stream_client_converter(string $outProtocol, string $modelHint): ?callable
+{
+    if ($outProtocol === 'responses') {
+        return responses_stream();
+    }
+    if ($outProtocol === 'anthropic') {
+        return chat_stream_to_anthropic($modelHint);
+    }
+    return null;
+}
+
+/**
+ * 结束流：让出口转换器补发收尾事件。
+ * chat 客户端：若从未见过 finish_reason 帧，先补合成末帧再 [DONE]，
+ * 避免严格客户端（Vercel AI SDK v2 等）报 "Stream ended without finish_reason"。
+ */
+function stream_finish(?callable $toClient, bool &$frSeen, ?array $streamMeta, ?array $usageRef): void
+{
+    // chat 客户端兜底：没出现过 finish_reason 时先补一帧
+    if ($toClient === null && !$frSeen) {
+        echo chat_final_chunk($streamMeta, $usageRef);
+        $frSeen = true;
+    }
+    if ($toClient !== null) {
+        $toClient("data: [DONE]\n\n");
+        return;
+    }
+    echo "data: [DONE]\n\n";
+}
+
+/**
+ * 扫描 chat SSE 帧：记录是否出现非空 finish_reason、帧元信息（id/created/model），
+ * 并检测是否存在独立的 [DONE] 帧。供 chat 客户端流结束兜底用。
+ */
+function stream_scan_chat(string $chunk, bool &$frSeen, array &$streamMeta, bool &$doneSeen): void
+{
+    foreach (explode("\n", $chunk) as $line) {
+        $line = trim($line);
+        if (strncmp($line, 'data:', 5) !== 0) {
+            continue;
+        }
+        $data = trim(substr($line, 5));
+        if ($data === '') {
+            continue;
+        }
+        if ($data === '[DONE]') {
+            $doneSeen = true;
+            continue;
+        }
+        $j = json_decode($data, true);
+        if (!is_array($j)) {
+            continue;
+        }
+        if (isset($j['id'])) {
+            $streamMeta['id'] = (string)$j['id'];
+        }
+        if (isset($j['created'])) {
+            $streamMeta['created'] = (int)$j['created'];
+        }
+        if (isset($j['model'])) {
+            $streamMeta['model'] = (string)$j['model'];
+        }
+        $choice = $j['choices'][0] ?? null;
+        if (is_array($choice) && isset($choice['finish_reason']) && $choice['finish_reason'] !== null && $choice['finish_reason'] !== '') {
+            $frSeen = true;
+        }
+    }
+}
+
+/** 合成 chat 流式末帧（finish_reason + 可选 usage），给上游漏发末帧的 chat 流兜底 */
+function chat_final_chunk(?array $streamMeta, ?array $usage): string
+{
+    $m = $streamMeta ?? [];
+    $obj = [
+        'id'      => (string)($m['id'] ?? ('chatcmpl-' . bin2hex(random_bytes(6)))),
+        'object'  => 'chat.completion.chunk',
+        'created' => (int)($m['created'] ?? time()),
+        'model'   => (string)($m['model'] ?? ''),
+        'choices' => [['index' => 0, 'delta' => (object)[], 'finish_reason' => 'stop']],
+    ];
+    if (is_array($usage)) {
+        $obj['usage'] = $usage;
+    }
+    return 'data: ' . json_encode($obj, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n\n";
+}
+
+/**
+ * 构造 CURLOPT_WRITEFUNCTION 回调。
+ * @param string|null $streamErr 引用：上游流内以 error 事件终止时写入原因（HTTP 已是 200，只能靠中断上报）
+ * @param bool $frSeen 引用：是否已向客户端输出过带非空 finish_reason 的帧（chat 客户端兜底判定）
+ * @param array $streamMeta 引用：最近帧的 id/created/model，供合成末帧复用
+ * @param callable|null $anthropicConverterRef 引用：返回 Anthropic 转换器闭包，供流结束时刷新残留缓冲
+ */
+function make_stream_writer(
+    array $source,
+    string $outProtocol,
+    ?array &$usageRef,
+    string &$errBuf,
+    ?bool &$isErr,
+    bool &$repStopped,
+    ?string &$streamErr,
+    bool &$frSeen,
+    array &$streamMeta,
+    string $modelHint,
+    ?callable &$anthropicConverterRef = null
+): callable {
+    require_once __DIR__ . '/anthropic-stream-in.php';
+    $toChat = upstream_is_anthropic($source) ? anthropic_stream_to_chat($streamErr) : null;
+    if ($toChat !== null) {
+        $anthropicConverterRef = $toChat;
+    }
+    $toClient = stream_client_converter($outProtocol, $modelHint);
+    $repDetect = repetition_detector($repStopped);
+
+    return function ($ch, $chunk) use ($toChat, $toClient, $repDetect, &$usageRef, &$errBuf, &$isErr, &$streamErr, &$frSeen, &$streamMeta): int {
+        $len = strlen((string)$chunk);
+        if ($isErr === null) {
+            $isErr = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE) >= 400;
+        }
+        if ($isErr) {
+            $errBuf .= (string)$chunk;
+            return $len;
+        }
+        $frames = $toChat !== null ? (string)$toChat($chunk) : (string)$chunk;
+        if ($streamErr !== null && $streamErr !== '') {
+            return 0; // 终止接收：交由 forward_request 按失败处理
+        }
+        if ($frames === '') {
+            return $len;
+        }
+        $doneSeen = false;
+        stream_scan_chat($frames, $frSeen, $streamMeta, $doneSeen);
+        $delta = stream_text_delta($frames);
+        if ($delta !== '' && $repDetect($delta)) {
+            stream_finish($toClient, $frSeen, $streamMeta, $usageRef);
+            stream_flush();
+            return 0;
+        }
+        // chat 客户端兜底：上游以 [DONE] 收尾但漏发 finish_reason 帧时，在 [DONE] 前补合成末帧
+        if ($toClient === null && !$frSeen && $doneSeen) {
+            echo chat_final_chunk($streamMeta, $usageRef);
+            $frSeen = true;
+        }
+        if ($toClient !== null) {
+            $toClient($frames);
+        } else {
+            echo $frames;
+        }
+        $usageRef = capture_stream_usage($frames, $usageRef);
+        stream_flush();
+        return $len;
+    };
+}
+
+/** 把当前缓冲推到客户端（SSE 必须逐块刷新，否则首字延迟等于整段响应时长） */
+function stream_flush(): void
+{
+    if (ob_get_level() > 0) {
+        ob_flush();
+    }
+    flush();
+}

@@ -1,0 +1,75 @@
+schema_version: 1
+locale: zh-CN
+branch: main
+nodes_managed: true
+exported_at: '2026-09-08 20:32:46Z'
+modules:
+    '':
+        children:
+            - 项目概述
+            - 核心模块
+            - 后端
+            - 前端
+        depends_on: []
+        dir_name: 根
+        related_to: []
+        scope:
+            - 全项目
+        title: 根模块
+    项目概述:
+        children: []
+        depends_on: []
+        dir_name: 项目概述
+        related_to:
+            - 核心模块
+            - 后端
+            - 前端
+        scope:
+            - docs/README.md
+            - index.html
+            - 404.html
+            - common/bootstrap.php
+            - common/functions.php
+            - common/config.php
+        title: 项目概述
+    核心模块:
+        children: []
+        depends_on:
+            - 项目概述
+        dir_name: 核心模块
+        related_to:
+            - 后端
+            - 前端
+        scope:
+            - v1/index.php
+            - api/_init.php
+            - common/router.php
+        title: 核心模块（v1 网关与入口）
+    后端:
+        children: []
+        depends_on:
+            - 项目概述
+            - 核心模块
+        dir_name: 后端
+        related_to:
+            - 前端
+        scope:
+            - common/**
+            - api/**
+            - install/**
+            - proxy/**
+        title: 后端核心模块
+    前端:
+        children: []
+        depends_on:
+            - 后端
+        dir_name: 前端
+        related_to:
+            - 核心模块
+        scope:
+            - admin/**
+            - user/**
+            - static/**
+            - index.html
+            - 404.html
+        title: 前端（管理后台 + 用户端）

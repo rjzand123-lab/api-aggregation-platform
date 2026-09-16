@@ -1,0 +1,14 @@
+schema_version: 1
+module_path: 前端
+title: 前端（管理后台 + 用户端）
+scope:
+    - admin/**
+    - user/**
+    - static/**
+    - index.html
+    - 404.html
+source_files: []
+depends_on:
+    - 后端
+related_to:
+    - 核心模块

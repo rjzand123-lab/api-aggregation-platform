@@ -1,0 +1,14 @@
+schema_version: 1
+module_path: 后端
+title: 后端核心模块
+scope:
+    - common/**
+    - api/**
+    - install/**
+    - proxy/**
+source_files: []
+depends_on:
+    - 项目概述
+    - 核心模块
+related_to:
+    - 前端

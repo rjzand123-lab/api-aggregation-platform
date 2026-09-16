@@ -1,0 +1,132 @@
+<?php
+/**
+ * 计费辅助函数：开关、用户ID、格式化、操作者名、费率匹配、计价、余额门
+ * 被 common/billing.php require。
+ */
+declare(strict_types=1);
+
+require_once __DIR__ . '/settings.php';
+
+/** 余额拦截开关：0=只记账不拦截（新装/升级默认，避免存量密钥因余额 0 被拒） 1=余额不足直接拒 */
+function billing_enforced(): bool
+{
+    return setting_get('billing_enforce', '0') === '1';
+}
+
+/** 密钥绑定的用户ID；未绑定（超级密钥）返回 0，不参与余额体系 */
+function billing_user_id(array $client): int
+{
+    return isset($client['user_id']) && $client['user_id'] !== null ? (int)$client['user_id'] : 0;
+}
+
+/** 金额显示串（对外按 DeepSeek 形状用 2 位，站内明细用 4 位） */
+function billing_fmt(float $v, int $dec = 2): string
+{
+    return number_format($v, $dec, '.', '');
+}
+
+/** 流水操作者名：后台动作用管理员账号，网关扣费用 system，卡密兑换用 redeem */
+function billing_operator(): string
+{
+    return (string)($GLOBALS['config']['admin']['user'] ?? 'admin');
+}
+
+/**
+ * 本连接最近一次自增 INSERT 的主键（网关用它拿 request_logs.id 关联消费流水）。
+ * 不能用 PDO::lastInsertId()：它返回「最后一个语句句柄」的 insert_id，
+ * 而 log_request() 在 INSERT 之后还跑了若干 UPDATE，句柄一切换就返回 0。
+ * MySQL 服务端的 LAST_INSERT_ID() 只被自增 INSERT 改写，不受后续 UPDATE 影响。
+ */
+function billing_last_insert_id(): int
+{
+    return (int)db()->query('SELECT LAST_INSERT_ID()')->fetchColumn();
+}
+
+/**
+ * 匹配费率。优先级：源+精确模型 > 源+* > 全站+精确模型 > 全站+*（source_id IS NULL 即全站）
+ * @return array|null null=该源+模型未配价，不计费
+ */
+function billing_price(int $sourceId, string $model): ?array
+{
+    if (!db_has_table('price_rules')) {
+        return null;
+    }
+    $stmt = db()->prepare(
+        "SELECT input_price, output_price, cached_price, (source_id IS NOT NULL) * 2 + (model <> '*') AS score
+         FROM price_rules
+         WHERE enabled = 1 AND (source_id = ? OR source_id IS NULL) AND (model = ? OR model = '*')
+         ORDER BY score DESC, id ASC LIMIT 1"
+    );
+    $stmt->execute([$sourceId, $model]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+/** 按 token 计价：输入不含命中缓存的部分，缓存部分走 cached_price */
+function billing_cost(?array $price, array $tokens): float
+{
+    if ($price === null) {
+        return 0.0;
+    }
+    $prompt = max(0, (int)($tokens['prompt'] ?? 0));
+    $output = max(0, (int)($tokens['completion'] ?? 0));
+    $cached = min($prompt, max(0, (int)($tokens['cached'] ?? 0)));
+    $gross = ($prompt - $cached) * (float)$price['input_price']
+           + $cached * (float)$price['cached_price']
+           + $output * (float)$price['output_price'];
+    return round($gross / 1000, 6);
+}
+
+/**
+ * 按当前费率反算「未命中/命中缓存/输出」三项金额（元）。
+ * balance_logs 只存每笔总额，未存拆分；按 (source_id, model) 分组后用 price_rules
+ * 现价反算。历史费率变更会使反算和 ≠ 流水总额，故按总额等比校准，保证分项之和=总额。
+ * @return array{0:float,1:float,2:float} [未命中, 命中缓存, 输出]
+ */
+function billing_spend_parts(int $uid, ?string $since, float $total): array
+{
+    $sql = "SELECT source_id, model,
+                   SUM(prompt_tokens) p, SUM(cached_tokens) cached, SUM(completion_tokens) c
+            FROM balance_logs WHERE user_id = ? AND type = 'consume'"
+         . ($since !== null ? ' AND created_at >= ?' : '') . ' GROUP BY source_id, model';
+    $stmt = db()->prepare($sql);
+    $stmt->execute($since !== null ? [$uid, $since] : [$uid]);
+    $unc = $hit = $out = 0.0;
+    foreach ($stmt->fetchAll() as $r) {
+        $price = billing_price((int)$r['source_id'], (string)$r['model']);
+        if ($price === null) {
+            continue;
+        }
+        $p = (int)$r['p']; $cached = (int)$r['cached']; $c = (int)$r['c'];
+        $unc += max(0, $p - $cached) * (float)$price['input_price'] / 1000;
+        $hit += $cached * (float)$price['cached_price'] / 1000;
+        $out += $c * (float)$price['output_price'] / 1000;
+    }
+    $sum = $unc + $hit + $out;
+    if ($sum > 0 && $total > 0 && abs($sum - $total) > 0.0000005) {
+        $k = $total / $sum;
+        $unc *= $k; $hit *= $k; $out *= $k;
+    }
+    return [$unc, $hit, $out];
+}
+
+/**
+ * 请求前余额门。返回 null 放行；否则返回错误描述，由调用方按客户端协议成形响应。
+ * balance 取自 user_by_id()（每请求查库、无缓存），是新鲜值；
+ * quota_used 取自 auth_bearer 的缓存行（TTL 15s），故密钥封顶是软上限，最多滞后一个 TTL。
+ */
+function billing_gate(array $client): ?array
+{
+    if (!billing_enforced() || billing_user_id($client) <= 0) {
+        return null;
+    }
+    $balance = (float)($client['user']['balance'] ?? 0);
+    if ($balance <= 0) {
+        return ['code' => 402, 'type' => 'insufficient_user_quota', 'message' => '余额不足，请充值后再试（当前 ' . billing_fmt($balance, 4) . ' 元）'];
+    }
+    $limit = (float)($client['quota_limit'] ?? 0);
+    if ($limit > 0 && (float)($client['quota_used'] ?? 0) >= $limit) {
+        return ['code' => 403, 'type' => 'quota_exceeded', 'message' => '本密钥累计消费已达上限 ' . billing_fmt($limit, 4) . ' 元，如需继续请联系管理员调整'];
+    }
+    return null;
+}

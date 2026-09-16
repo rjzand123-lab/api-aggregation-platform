@@ -1,0 +1,101 @@
+<?php
+/**
+ * 后台 API（需管理员会话）
+ * 路由分发器：将请求分发到对应的路由处理文件
+ */
+declare(strict_types=1);
+require_once __DIR__ . '/_init.php';
+
+// 管理员会话独立于用户端会话（见 common/auth.php 常量），必须在任何 session_start 前设置
+session_name(ADMIN_SESSION_NAME);
+
+$route = (string)($_GET['route'] ?? '');
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+// ---------- 公开路由（无需认证） ----------
+if (in_array($route, ['login', 'csrf'], true)) {
+    require __DIR__ . '/admin-routes/auth.php';
+    exit;
+}
+
+// ---------- 以下全部需要管理员会话 ----------
+api_require_admin($route === 'logout');
+
+// ---------- 认证相关路由 ----------
+if (in_array($route, ['logout', 'me'], true)) {
+    require __DIR__ . '/admin-routes/auth.php';
+    exit;
+}
+
+// ---------- 仪表盘 ----------
+if ($route === 'dashboard') {
+    require __DIR__ . '/admin-routes/dashboard.php';
+    exit;
+}
+
+// ---------- API 源管理 ----------
+if ($route === 'sources') {
+    require __DIR__ . '/admin-routes/source-list.php';
+    exit;
+}
+
+if (in_array($route, ['source_save', 'source_delete', 'source_toggle', 'source_clone'], true)) {
+    require __DIR__ . '/admin-routes/source-manage.php';
+    exit;
+}
+
+if (in_array($route, ['source_fetch_models', 'source_test', 'balance'], true)) {
+    require __DIR__ . '/admin-routes/source-test.php';
+    exit;
+}
+
+// ---------- 密钥管理 ----------
+if (in_array($route, ['keys', 'key_create', 'key_toggle', 'key_delete', 'key_type_update', 'key_ds_toggle', 'key_batch'], true)) {
+    require __DIR__ . '/admin-routes/keys.php';
+    exit;
+}
+
+// ---------- 用户管理 ----------
+if (in_array($route, ['users', 'user_sources', 'user_create', 'user_set_level', 'user_toggle', 'user_reset_pass'], true)) {
+    require __DIR__ . '/admin-routes/users.php';
+    exit;
+}
+
+// ---------- 日志管理 ----------
+if (in_array($route, ['logs_purge', 'logs'], true)) {
+    require __DIR__ . '/admin-routes/logs.php';
+    exit;
+}
+
+// ---------- 财务：余额、流水、密钥消费封顶 ----------
+if (in_array($route, ['balance_adjust', 'balance_logs', 'key_quotas', 'key_quota_set'], true)) {
+    require __DIR__ . '/admin-routes/billing.php';
+    exit;
+}
+
+// ---------- 计费费率与余额拦截开关 ----------
+if (in_array($route, ['price_list', 'price_save', 'price_delete', 'billing_switch'], true)) {
+    require __DIR__ . '/admin-routes/prices.php';
+    exit;
+}
+
+// ---------- 充值卡密 ----------
+if (in_array($route, ['redeem_create', 'redeem_list', 'redeem_void'], true)) {
+    require __DIR__ . '/admin-routes/redeem.php';
+    exit;
+}
+
+// ---------- 系统设置（注册开关/会话超时/营销激励） ----------
+if (in_array($route, ['register_status', 'register_set', 'session_settings', 'session_set', 'marketing_settings', 'marketing_set'], true)) {
+    require __DIR__ . '/admin-routes/settings.php';
+    exit;
+}
+
+// ---------- 代理和 mihomo 管理 ----------
+if (in_array($route, ['proxy_get', 'proxy_save', 'mihomo_control', 'proxy_nodes', 'proxy_node_select'], true)) {
+    require __DIR__ . '/admin-routes/proxy.php';
+    exit;
+}
+
+// ---------- 未知路由 ----------
+api_err('未知接口: ' . $route, 404);

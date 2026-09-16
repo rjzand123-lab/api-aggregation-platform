@@ -1,0 +1,213 @@
+-- =============================================
+-- API聚合网站 数据库结构
+-- 由安装系统执行；所有表使用 InnoDB + utf8mb4
+-- =============================================
+-- 用户表：前台账号，level=0 普通 / 1 中等 / 2 最高；用户能创建的密钥类型 ≤ 等级
+CREATE TABLE IF NOT EXISTS users (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) NOT NULL COMMENT '登录名',
+    pass_hash VARCHAR(255) NOT NULL COMMENT '密码哈希',
+    level TINYINT NOT NULL DEFAULT 0 COMMENT '0=普通 1=中等 2=最高',
+    balance DECIMAL(12,6) NOT NULL DEFAULT 0 COMMENT '账户余额(元)',
+    granted_balance DECIMAL(12,6) NOT NULL DEFAULT 0 COMMENT '余额中赠送部分(元)，扣费优先扣它',
+    granted_expire_at DATETIME NULL COMMENT '赠送余额过期时间，NULL=永不过期',
+    allow_paid TINYINT NOT NULL DEFAULT 0 COMMENT '已弃用(保留列)，原付费开关，1.2.0 起以密钥类型为准',
+    enabled TINYINT NOT NULL DEFAULT 1 COMMENT '0=禁用 1=启用',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_username (username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户';
+
+-- API源配置表：每个上游服务一个源（智谱/DeepSeek/NVIDIA/…）；user_id 非空=用户自接源，NULL=后台全局源
+-- 上游密钥不再存在本表，每个源可配多个密钥，见 source_keys 表
+CREATE TABLE IF NOT EXISTS api_sources (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NULL COMMENT '所属用户ID，NULL=后台全局源',
+    name VARCHAR(100) NOT NULL COMMENT 'API源名称',
+    base_url VARCHAR(500) NOT NULL COMMENT '上游完整请求URL(含路径)',
+    protocol VARCHAR(16) NOT NULL DEFAULT 'openai' COMMENT '上游协议:openai/anthropic',
+    balance_url VARCHAR(500) NOT NULL DEFAULT '' COMMENT '余额查询URL（GET+Bearer，如DeepSeek /user/balance），空=不支持',
+    tier TINYINT NOT NULL DEFAULT 0 COMMENT '模型分类：0=免费模型 1=中等模型 2=高级模型，密钥类型须严格对应',
+    models TEXT COMMENT '支持的模型列表，JSON数组；["*"] 表示透传任意模型',
+    vision_models TEXT COMMENT '多模态(图片)模型列表，JSON数组；models 中支持图片输入的模型名',
+    model_map TEXT COMMENT '模型映射，JSON对象 {客户端模型: 上游模型}',
+    extra_headers TEXT COMMENT '附加请求头，JSON对象 {Header: 值}',
+    use_proxy TINYINT NOT NULL DEFAULT 0 COMMENT '走代理开关:0=直连 1=经代理转发',
+    priority INT NOT NULL DEFAULT 100 COMMENT '优先级，越小越先被使用',
+    status TINYINT NOT NULL DEFAULT 1 COMMENT '0=禁用 1=启用',
+    request_count INT NOT NULL DEFAULT 0 COMMENT '累计请求数',
+    success_count INT NOT NULL DEFAULT 0 COMMENT '累计成功数',
+    fail_count INT NOT NULL DEFAULT 0 COMMENT '累计失败数',
+    last_used DATETIME NULL COMMENT '最后使用时间',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_status_priority (status, priority, id),
+    INDEX idx_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='API源';
+
+-- 上游密钥表：一个源可配多个密钥（顺序主备，请求用第一个启用密钥，失败自动切换下一个）
+CREATE TABLE IF NOT EXISTS source_keys (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    source_id INT UNSIGNED NOT NULL COMMENT '所属API源ID',
+    note VARCHAR(100) NOT NULL DEFAULT '' COMMENT '密钥备注（如 主账号/备用）',
+    key_value VARCHAR(500) NOT NULL DEFAULT '' COMMENT '上游API密钥，AES-256-GCM 密文（v2: 前缀）',
+    enabled TINYINT NOT NULL DEFAULT 1 COMMENT '0=停用 1=启用',
+    request_count INT NOT NULL DEFAULT 0 COMMENT '累计请求数',
+    success_count INT NOT NULL DEFAULT 0 COMMENT '累计成功数',
+    fail_count INT NOT NULL DEFAULT 0 COMMENT '累计失败数',
+    consecutive_fail INT NOT NULL DEFAULT 0 COMMENT '连续失败次数，成功一次清零',
+    last_used DATETIME NULL COMMENT '最后使用时间',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_source (source_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='API源的上游密钥';
+
+-- 客户端密钥表：调用聚合接口时用的密钥；key_type 严格对应模型分类，NULL=全权限超级密钥
+CREATE TABLE IF NOT EXISTS client_keys (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NULL COMMENT '所属用户ID',
+    name VARCHAR(100) NOT NULL COMMENT '密钥备注名',
+    key_value VARCHAR(100) NOT NULL COMMENT '密钥(Bearer值)，SHA-256 哈希（h:前缀），不存明文',
+    key_type TINYINT NULL COMMENT '密钥类型：0=免费 1=中等 2=高级 3=通用 4=付费 5=全权限，NULL=超级密钥(全权限)',
+    ds_opt TINYINT NOT NULL DEFAULT 0 COMMENT 'DeepSeek优化开关:0=关 1=开',
+    enabled TINYINT NOT NULL DEFAULT 1 COMMENT '0=禁用 1=启用',
+    daily_limit INT NOT NULL DEFAULT 0 COMMENT '每日请求上限，0=不限',
+    quota_limit DECIMAL(12,6) NOT NULL DEFAULT 0 COMMENT '本密钥累计消费封顶(元)，0=不限',
+    quota_used DECIMAL(12,6) NOT NULL DEFAULT 0 COMMENT '本密钥累计已消费(元)',
+    request_count INT NOT NULL DEFAULT 0 COMMENT '累计请求数',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_key_value (key_value),
+    INDEX idx_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='客户端密钥';
+
+-- 请求日志表
+CREATE TABLE IF NOT EXISTS request_logs (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    client_key_id INT UNSIGNED NULL COMMENT '客户端密钥ID',
+    source_id INT UNSIGNED NULL COMMENT '最终使用的API源ID',
+    source_key_id INT UNSIGNED NULL COMMENT '实际使用的上游密钥ID（source_keys.id）',
+    model VARCHAR(100) NOT NULL DEFAULT '' COMMENT '请求模型',
+    stream TINYINT NOT NULL DEFAULT 0 COMMENT '是否流式',
+    status TINYINT NOT NULL DEFAULT 0 COMMENT '0=失败 1=成功',
+    status_code INT NOT NULL DEFAULT 0 COMMENT '上游HTTP状态码',
+    response_ms INT NOT NULL DEFAULT 0 COMMENT '响应耗时(毫秒)',
+    prompt_chars INT NOT NULL DEFAULT 0 COMMENT '提示词字符数',
+    error_message VARCHAR(500) NOT NULL DEFAULT '' COMMENT '错误信息',
+    prompt_tokens INT NOT NULL DEFAULT 0 COMMENT '输入token',
+    completion_tokens INT NOT NULL DEFAULT 0 COMMENT '输出token',
+    cached_tokens INT NOT NULL DEFAULT 0 COMMENT '命中缓存token',
+    cost DECIMAL(12,6) NOT NULL DEFAULT 0 COMMENT '本次消费(元)，0=未计费',
+    request_body MEDIUMTEXT NULL COMMENT '请求体完整JSON（调试用）',
+    requested_at DATETIME NULL COMMENT '客户端请求发起时间（服务器时间，比created_at更准确）',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_created (created_at),
+    INDEX idx_client (client_key_id),
+    INDEX idx_source (source_id),
+    INDEX idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='请求日志';
+
+-- 全站累计 Token 统计表（独立于请求日志：清空 request_logs 不影响累计；BIGINT 无上限）
+CREATE TABLE IF NOT EXISTS usage_totals (
+    id TINYINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '固定单行',
+    total_tokens BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '历史累计token（成功请求 输入+输出+缓存命中）',
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='全站累计token（清空日志不影响）';
+
+-- 限流计数器表（通用：按 作用域+时间段 计数）
+CREATE TABLE IF NOT EXISTS rate_counters (
+    ckey VARCHAR(50) NOT NULL COMMENT '计数键，如 client:1 / source:2',
+    period VARCHAR(20) NOT NULL COMMENT '时间段，如 2026-08-13 或 2026-08-13 10:35',
+    count INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (ckey, period)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='限流计数';
+
+-- 全局配置表（key-value：代理地址等后台可管理的配置）
+CREATE TABLE IF NOT EXISTS settings (
+    skey VARCHAR(64) NOT NULL PRIMARY KEY,
+    svalue TEXT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='全局配置(key-value)';
+
+-- 前台注册审计表（记录自助注册用户名与来源IP，仅注册开关启用时写入）
+CREATE TABLE IF NOT EXISTS user_registrations (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NULL COMMENT 'users.id',
+    username VARCHAR(50) NOT NULL COMMENT '注册用户名',
+    ip VARCHAR(45) NOT NULL DEFAULT '' COMMENT '注册来源IP',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='前台注册审计';
+
+-- 每日签到表：user_id+check_date 唯一约束，天然防并发重复签到
+CREATE TABLE IF NOT EXISTS user_checkins (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL COMMENT 'users.id',
+    check_date DATE NOT NULL COMMENT '签到日（本地时区）',
+    amount DECIMAL(10,6) NOT NULL DEFAULT 0 COMMENT '签到入账金额(元)',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_user_date (user_id, check_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='每日签到记录';
+
+-- 计费费率表：按 token 单价（元/千token）。匹配优先级：源+精确模型 > 源+* > 全站+精确模型 > 全站+*；无匹配=不计费
+CREATE TABLE IF NOT EXISTS price_rules (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    source_id INT UNSIGNED NULL COMMENT '所属API源ID，NULL=全站默认',
+    model VARCHAR(100) NOT NULL DEFAULT '*' COMMENT '模型名(不含档位前缀)，*=该范围内任意模型',
+    input_price DECIMAL(12,6) NOT NULL DEFAULT 0 COMMENT '输入单价 元/千token(不含命中缓存)',
+    output_price DECIMAL(12,6) NOT NULL DEFAULT 0 COMMENT '输出单价 元/千token',
+    cached_price DECIMAL(12,6) NOT NULL DEFAULT 0 COMMENT '命中缓存输入单价 元/千token',
+    enabled TINYINT NOT NULL DEFAULT 1 COMMENT '0=停用 1=启用',
+    remark VARCHAR(100) NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_source_model (source_id, model)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='计费费率规则';
+
+-- 余额流水表：每一次入账/扣减都留痕（充值/赠送/消费/卡密兑换/后台调整）
+CREATE TABLE IF NOT EXISTS balance_logs (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL COMMENT '所属用户ID',
+    client_key_id INT UNSIGNED NULL COMMENT '触发消费的密钥ID',
+    type VARCHAR(16) NOT NULL COMMENT 'recharge=充值 grant=赠送 consume=消费 redeem=卡密兑换 adjust=后台调整',
+    amount DECIMAL(12,6) NOT NULL COMMENT '变动金额(元)，入账为正、扣减为负',
+    balance_after DECIMAL(12,6) NOT NULL COMMENT '变动后总余额(元)',
+    grant_part DECIMAL(12,6) NOT NULL DEFAULT 0 COMMENT '入账=本次计入赠送的部分；扣减=本次扣掉的赠送额',
+    model VARCHAR(100) NOT NULL DEFAULT '',
+    source_id INT UNSIGNED NULL,
+    prompt_tokens INT NOT NULL DEFAULT 0,
+    completion_tokens INT NOT NULL DEFAULT 0,
+    cached_tokens INT NOT NULL DEFAULT 0,
+    request_log_id BIGINT UNSIGNED NULL COMMENT '关联的 request_logs.id',
+    remark VARCHAR(200) NOT NULL DEFAULT '',
+    operator VARCHAR(50) NOT NULL DEFAULT '' COMMENT '操作者：管理员名/system/redeem',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_user_created (user_id, created_at),
+    INDEX idx_type (type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='余额流水';
+
+-- 充值卡密表：明文存储（管理员需可反复查看分发），兑换用条件更新防双花
+CREATE TABLE IF NOT EXISTS redeem_codes (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(32) NOT NULL COMMENT '卡密明文（需可反复查看分发，故不哈希）',
+    amount DECIMAL(10,2) NOT NULL COMMENT '面额(元)',
+    kind TINYINT NOT NULL DEFAULT 0 COMMENT '0=计入充值 1=计入赠送',
+    batch_no VARCHAR(32) NOT NULL DEFAULT '' COMMENT '生成批次号',
+    status TINYINT NOT NULL DEFAULT 0 COMMENT '0=未用 1=已用 2=作废',
+    created_by VARCHAR(50) NOT NULL DEFAULT '' COMMENT '生成者',
+    used_by INT UNSIGNED NULL COMMENT '兑换用户ID',
+    used_at DATETIME NULL,
+    used_ip VARCHAR(45) NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_code (code),
+    INDEX idx_status_batch (status, batch_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='充值卡密';
+
+-- =============================================
+-- 示例API源（安装时写入，密钥留空，安装后在后台填写）
+-- 接入参数以各家官网 2026-08 为准；模型名大小写以官网模型卡片为准
+-- =============================================
+INSERT INTO api_sources (name, base_url, balance_url, tier, models, vision_models, priority, status) VALUES
+('智谱GLM(免费)', 'https://open.bigmodel.cn/api/paas/v4/chat/completions', '', 0, '["glm-4.7-flash","glm-4-flash-250414","glm-4.6v-flash","glm-4v-flash"]', '["glm-4.6v-flash","glm-4v-flash"]', 10, 1),
+('NVIDIA NIM', 'https://integrate.api.nvidia.com/v1/chat/completions', '', 0, '["nvidia/llama-3.3-70b-instruct"]', '[]', 20, 1),
+('Agents(待补)', 'https://api.agents.com/v1/chat/completions', '', 0, '["*"]', '[]', 30, 1),
+('DeepSeek', 'https://api.deepseek.com/v1/chat/completions', 'https://api.deepseek.com/user/balance', 2, '["deepseek-v4-flash","deepseek-v4-pro"]', '[]', 40, 1),
+('小米MiMo', 'https://api.mimo.mi.com/v1/chat/completions', '', 1, '["MiMo-V2.5-Pro","MiMo-V2.5-Pro-UltraSpeed"]', '[]', 50, 1);

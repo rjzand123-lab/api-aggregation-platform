@@ -1,0 +1,98 @@
+/* ============================================================
+   个人中心 · 密钥管理（user/keys.html）— 主文件
+   ============================================================ */
+'use strict';
+
+(async () => {
+  let me;
+  try { me = await UserCommon.getMe(); } catch (e) {
+    console.error('[user-keys] Failed to get user info:', e);
+    const view = document.getElementById('app-view');
+    if (view) view.innerHTML = '<p class="empty">请先登录</p>';
+    return;
+  }
+  UserCommon.bindLogout();
+  const topUser = document.getElementById('top-user');
+  if (topUser) topUser.textContent = me.username;
+
+  const view = document.getElementById('app-view');
+  const T = App.esc;
+  const typeBadge = UserCommon.typeBadge;
+  const fmt = n => (n || 0).toLocaleString();
+  const money = n => (+n || 0).toFixed(4);
+
+  async function loadKeys() {
+    view.innerHTML = '<div class="loading">加载中…</div>';
+    let d;
+    try { d = await Api.call('/api/user.php?route=keys', {}, true); } catch (e) {
+      console.error('[user-keys] API call failed:', e);
+      App.flash(e.message || '加载密钥失败', true);
+      view.innerHTML = '<p class="empty">加载失败，请刷新重试</p>';
+      return;
+    }
+    const keys = d.keys || [];
+    const onN = keys.filter(k => k.enabled).length;
+    const offN = keys.length - onN;
+    view.innerHTML = `
+      <div class="view-head">
+        <h2>我的密钥</h2>
+        <div class="key-sum">
+          <span class="badge ok">启用 ${onN}</span>
+          <span class="badge off">停用 ${offN}</span>
+          <button class="btn ghost" id="key-models" style="margin-left:6px;">模型列表</button>
+          <button class="btn primary" id="key-add" style="margin-left:6px;">＋ 新建密钥</button>
+        </div>
+      </div>
+      <div class="card">
+        <table>
+          <tr><th>备注</th><th>类型</th><th>DS优化</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
+          <tbody id="key-rows"></tbody>
+        </table>
+        ${keys.length ? '' : '<p class="empty">还没有密钥，点击右上角「新建密钥」创建</p>'}
+      </div>`;
+    const tbody = document.getElementById('key-rows');
+    if (!tbody) { console.error('[user-keys] key-rows element not found'); return; }
+    const keyById = Object.fromEntries(keys.map(k => [k.id, k]));
+    tbody.innerHTML = keys.map(k => `
+      <tr>
+        <td><b>${T(k.name)}</b></td>
+        <td>${typeBadge(k.key_type)}</td>
+        <td>${k.ds_opt ? '<span class="badge on" title="网关自动为 DeepSeek 模型注入 thinking+temperature=0.1">开</span>' : '<span class="badge off" title="默认关闭">关</span>'}</td>
+        <td>${+k.daily_limit > 0 ? fmt(k.daily_limit) + ' 次/日' : '<span class="muted">不限</span>'}</td>
+        <td>${fmt(k.request_count)}</td>
+        <td>${k.enabled ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
+        <td>
+          <div class="row-actions">
+            <button class="btn sm ghost" data-act="quota" data-id="${k.id}" title="已消费 ${money(k.quota_used)} 元">封顶</button>
+            <button class="btn sm ghost" data-act="ds" data-id="${k.id}">${k.ds_opt ? '关DS优化' : '开DS优化'}</button>
+            <button class="btn sm ghost" data-act="toggle" data-id="${k.id}">${k.enabled ? '停用' : '启用'}</button>
+            <button class="btn sm danger" data-act="delete" data-id="${k.id}">删除</button>
+          </div>
+        </td>
+      </tr>
+    `).join('');
+    tbody.querySelectorAll('[data-act]').forEach(el => el.addEventListener('click', async () => {
+      const id = el.dataset.id;
+      if (el.dataset.act === 'delete') {
+        App.confirmDialog('确认删除该密钥？', async () => {
+          await Api.call('/api/user.php?route=key_delete', { method: 'POST', body: { key_id: id }, csrf: true });
+          App.flash('已删除'); loadKeys();
+        });
+      } else if (el.dataset.act === 'quota') {
+        window.UserKeysDialogs.openQuota(keyById[id]);
+      } else if (el.dataset.act === 'ds') {
+        await Api.call('/api/user.php?route=key_ds_toggle', { method: 'POST', body: { key_id: id }, csrf: true });
+        App.flash('已切换 DS 优化'); loadKeys();
+      } else {
+        await Api.call('/api/user.php?route=key_toggle', { method: 'POST', body: { key_id: id }, csrf: true });
+        App.flash('已切换状态'); loadKeys();
+      }
+    }));
+    document.getElementById('key-add').addEventListener('click', () => window.UserKeysDialogs.openCreate());
+    document.getElementById('key-models').addEventListener('click', () => window.UserKeysDialogs.openModels());
+  }
+
+  await loadKeys();
+
+  window.UserKeysCtx = { me, loadKeys, T, typeBadge, fmt, money };
+})();

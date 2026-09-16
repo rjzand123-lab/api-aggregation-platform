@@ -1,0 +1,90 @@
+<?php
+/** 用户密钥管理路由 */
+declare(strict_types=1);
+
+if ($route === 'keys') {
+    $u = api_require_user();
+    $stmt = db()->prepare("SELECT id, name, key_type, ds_opt, '' AS key_value, enabled, daily_limit, request_count, quota_limit, quota_used, created_at FROM client_keys WHERE user_id = ? ORDER BY id DESC");
+    $stmt->execute([(int)$u['id']]);
+    $rows = $stmt->fetchAll();
+    foreach ($rows as &$row) {
+        $row['key_type'] = $row['key_type'] !== null ? (int)$row['key_type'] : null;
+        $row['type_name'] = key_type_name($row['key_type']);
+        $row['enabled'] = (int)$row['enabled'] === 1;
+        $row['ds_opt'] = (int)$row['ds_opt'] === 1;
+        $row['request_count'] = (int)$row['request_count'];
+        $row['daily_limit'] = (int)$row['daily_limit'];
+        $row['quota_limit'] = (float)$row['quota_limit'];
+        $row['quota_used'] = (float)$row['quota_used'];
+    }
+    unset($row);
+    api_ok(['keys' => $rows]);
+}
+
+if ($route === 'key_create') {
+    $u = api_require_user();
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $body = api_body();
+    $name = trim((string)($body['name'] ?? ''));
+    $keyType = (int)($body['key_type'] ?? 0);
+    $daily = (int)($body['daily_limit'] ?? 0);
+    $dsOpt = (int)($body['ds_opt'] ?? 0);
+    if ($daily < 0) { api_err('日限额不能为负数', 400); }
+    if ($daily > 1000000) { api_err('日限额过大（上限 100 万次/日）', 400); }
+    if (!in_array($keyType, [0, 1, 2, 3], true)) { api_err('密钥类型不合法', 400); }
+    if (!user_can_create_key_type($u, $keyType)) {
+        api_err('你的等级（' . level_name((int)$u['level']) . '）不允许创建该类型的密钥', 403);
+    }
+    if ($name === '') { api_err('备注名不能为空', 400); }
+    $key = 'sk-' . bin2hex(random_bytes(24));
+    try {
+        db()->prepare('INSERT INTO client_keys (user_id, name, key_value, key_type, ds_opt, daily_limit, enabled) VALUES (?,?,?,?,?,?,1)')
+            ->execute([(int)$u['id'], $name, key_hash($key), $keyType, $dsOpt ? 1 : 0, $daily]);
+    } catch (\PDOException $e) {
+        if ($e->getCode() === '23000') { api_err('密钥已存在', 400); }
+        error_log('[user key_create] ' . $e->getMessage());
+        api_err('创建失败，请稍后重试', 500);
+    }
+    cache_clear('keys');
+    api_ok(['id' => (int)db()->lastInsertId(), 'key_value' => $key]);
+}
+
+if ($route === 'key_toggle') {
+    $u = api_require_user();
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $body = api_body();
+    $kid = (int)($body['key_id'] ?? 0);
+    $stmt = db()->prepare('UPDATE client_keys SET enabled = 1 - enabled WHERE id = ? AND user_id = ?');
+    $stmt->execute([$kid, (int)$u['id']]);
+    if ($stmt->rowCount() === 0) { api_err('密钥不存在或无权操作', 404); }
+    cache_clear('keys');
+    api_ok();
+}
+
+if ($route === 'key_ds_toggle') {
+    $u = api_require_user();
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $body = api_body();
+    $kid = (int)($body['key_id'] ?? 0);
+    $stmt = db()->prepare('UPDATE client_keys SET ds_opt = 1 - ds_opt WHERE id = ? AND user_id = ?');
+    $stmt->execute([$kid, (int)$u['id']]);
+    if ($stmt->rowCount() === 0) { api_err('密钥不存在或无权操作', 404); }
+    cache_clear('keys');
+    api_ok();
+}
+
+if ($route === 'key_delete') {
+    $u = api_require_user();
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $body = api_body();
+    $kid = (int)($body['key_id'] ?? 0);
+    $stmt = db()->prepare('DELETE FROM client_keys WHERE id = ? AND user_id = ?');
+    $stmt->execute([$kid, (int)$u['id']]);
+    if ($stmt->rowCount() === 0) { api_err('密钥不存在或无权操作', 404); }
+    cache_clear('keys');
+    api_ok();
+}

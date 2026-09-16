@@ -1,0 +1,13 @@
+schema_version: 1
+module_path: 核心模块
+title: 核心模块（v1 网关与入口）
+scope:
+    - v1/index.php
+    - api/_init.php
+    - common/router.php
+source_files: []
+depends_on:
+    - 项目概述
+related_to:
+    - 后端
+    - 前端

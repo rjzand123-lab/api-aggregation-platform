@@ -1,0 +1,115 @@
+<?php
+/**
+ * 源级探测：后台/用户端「测试连接」「从 API 获取模型」共用
+ * 语义与 forward_request 严格对齐：URL 用 base_url 原样，请求头/请求体按 source.protocol 分派，
+ * 响应一律归一为 chat 形状（Anthropic 源的 usage/错误体也能按同一套逻辑展示）
+ */
+declare(strict_types=1);
+
+require_once __DIR__ . '/probe.php';
+require_once __DIR__ . '/proxy-upstream.php';
+
+/** 直接 cURL 探测（不复用 api_probe_request：它会无条件塞 Authorization 头，与 x-api-key 冲突） */
+function source_probe_http(string $method, string $url, array $headers, ?string $payload, bool $useProxy): array
+{
+    $ch = curl_init($url);
+    $opts = [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT        => 20,
+        CURLOPT_HTTPHEADER     => array_merge($headers, ['User-Agent: api-gateway/1.0 (probe)']),
+    ];
+    if ($method === 'POST') {
+        $opts[CURLOPT_POST] = true;
+        $opts[CURLOPT_POSTFIELDS] = (string)$payload;
+    }
+    curl_setopt_array($ch, $opts);
+    if ($useProxy) {
+        curl_apply_proxy($ch, ['use_proxy' => 1]);
+    }
+    $body = curl_exec($ch);
+    $http = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    return ['http' => $http, 'body' => is_string($body) ? $body : '', 'err' => $err];
+}
+
+/** 由「上游完整请求URL」推导模型列表地址：.../v1/chat/completions → .../v1/models */
+function source_models_url(string $baseUrl): string
+{
+    $url = rtrim($baseUrl, '/');
+    $mUrl = (string)preg_replace('#/(chat/completions|responses|messages)$#', '/models', $url);
+    if ($mUrl === $url && strpos($url, '/models') === false) {
+        $mUrl = $url . '/models';
+    }
+    return $mUrl;
+}
+
+/** 取该源第一个已配置模型作为探测样本；未配置模型返回空串 */
+function source_probe_model(array $source): string
+{
+    $models = json_decode((string)($source['models'] ?? ''), true);
+    $first = is_array($models) ? reset($models) : false;
+    return is_string($first) ? $first : '';
+}
+
+/**
+ * 测试连接：发一条 1 token 的最小对话请求。
+ * @return array{ok:bool,usage:array|null,error:string}
+ */
+function source_probe_test(array $source, string $key): array
+{
+    $model = source_probe_model($source);
+    if ($model === '') {
+        return ['ok' => false, 'usage' => null, 'error' => '该源未配置模型'];
+    }
+    // 最小对话测试。不带 max_tokens：OpenAI 兼容上游用各自默认值——显式 max_tokens=1 会被
+    // o1/推理类模型拒绝（或不支持该参数），部分模型还有最小上限校验；Anthropic 协议由
+    // chat_request_to_anthropic 缺省补 4096。回复仅几个 token，成本可忽略。
+    $body = ['model' => $model, 'messages' => [['role' => 'user', 'content' => 'hi']]];
+    $up = upstream_build_request($source, $key, $body, false);
+    $r = source_probe_http('POST', $up['url'], $up['headers'], $up['payload'], !empty($source['use_proxy']));
+    if ($r['err'] !== '') {
+        return ['ok' => false, 'usage' => null, 'error' => '请求失败：' . $r['err']];
+    }
+    if ($r['http'] < 200 || $r['http'] >= 300) {
+        $raw = upstream_response_to_chat($source, $r['body']);
+        return ['ok' => false, 'usage' => null, 'error' => 'HTTP ' . $r['http'] . '：' . api_probe_err($raw, '上游返回错误')];
+    }
+    $j = json_decode(upstream_response_to_chat($source, $r['body']), true);
+    return ['ok' => true, 'usage' => is_array($j) && is_array($j['usage'] ?? null) ? $j['usage'] : null, 'error' => ''];
+}
+
+/**
+ * 从上游拉模型列表（OpenAI 与 Anthropic 的 GET /models 都用 data[] 形状，仅鉴权头不同）。
+ * @return array{ok:bool,models:array,url:string,error:string}
+ */
+function source_probe_models(array $source, string $key): array
+{
+    $url = source_models_url((string)$source['base_url']);
+    $headers = upstream_is_anthropic($source)
+        ? anthropic_upstream_headers($key)
+        : ['Content-Type: application/json', 'Authorization: Bearer ' . $key];
+    $headers = merge_extra_headers($headers, (string)($source['extra_headers'] ?? ''));
+    $r = source_probe_http('GET', $url, $headers, null, !empty($source['use_proxy']));
+    if ($r['err'] !== '') {
+        return ['ok' => false, 'models' => [], 'url' => $url, 'error' => '请求失败：' . $r['err']];
+    }
+    if ($r['http'] < 200 || $r['http'] >= 300) {
+        return ['ok' => false, 'models' => [], 'url' => $url, 'error' => 'HTTP ' . $r['http'] . '：' . api_probe_err($r['body'], '无法获取模型列表（该上游可能不支持 /models 接口）')];
+    }
+    $j = json_decode($r['body'], true);
+    $list = is_array($j) ? ($j['data'] ?? null) : null;
+    if (!is_array($list)) {
+        return ['ok' => false, 'models' => [], 'url' => $url, 'error' => '响应不是可解析的模型列表（无 data 数组）'];
+    }
+    $out = [];
+    foreach ($list as $m) {
+        $id = is_array($m) ? (string)($m['id'] ?? '') : (is_string($m) ? $m : '');
+        if ($id === '') {
+            continue;
+        }
+        $out[] = ['id' => $id, 'vision' => guess_vision_model($id)];
+    }
+    return ['ok' => true, 'models' => $out, 'url' => $url, 'error' => ''];
+}

@@ -1,0 +1,97 @@
+<?php
+/** 管理员 API 源管理操作路由 */
+declare(strict_types=1);
+
+if ($route === 'source_save') {
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $b = api_body();
+    $id = (int)($b['id'] ?? 0);
+    $name = trim((string)($b['name'] ?? ''));
+    $baseUrl = trim((string)($b['base_url'] ?? ''));
+    $balanceUrl = trim((string)($b['balance_url'] ?? ''));
+    $protocol = (($b['protocol'] ?? '') === 'anthropic') ? 'anthropic' : 'openai';
+    // 前端提交 models/vision_models 为数组，直接交给 models_to_json（勿 (string) 强转，会把数组变成字面量 "Array"）
+    $modelsJson = models_to_json($b['models'] ?? []);
+    if ($modelsJson === null) { api_err('模型列表格式错误'); }
+    $visionModels = models_to_json($b['vision_models'] ?? []);
+    $modelMap = json_parse_textarea((string)($b['model_map'] ?? '{}'));
+    $extraHeaders = json_parse_textarea((string)($b['extra_headers'] ?? '{}'));
+    if ($name === '') { api_err('名称不能为空'); }
+    if (!filter_var($baseUrl, FILTER_VALIDATE_URL)) { api_err('API 地址不合法'); }
+    if ($balanceUrl !== '' && !filter_var($balanceUrl, FILTER_VALIDATE_URL)) { api_err('余额查询URL 不合法'); }
+    if ($modelMap === null || $extraHeaders === null || $visionModels === null) { api_err('JSON 字段格式错误'); }
+    $tier = max(0, min(3, (int)($b['tier'] ?? 0)));
+    $priority = max(0, (int)($b['priority'] ?? 100));
+    $status = isset($b['status']) ? (int)$b['status'] : 1;
+    $useProxy = !empty($b['use_proxy']) ? 1 : 0;
+    $user_id = isset($b['user_id']) && $b['user_id'] !== '' ? (int)$b['user_id'] : null;
+    if ($id > 0) {
+        $stmt = db()->prepare('UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, tier=?, models=?, vision_models=?, model_map=?, extra_headers=?, use_proxy=?, priority=?, status=?, user_id=? WHERE id=?');
+        $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $modelsJson, $visionModels, $modelMap, $extraHeaders, $useProxy, $priority, $status, $user_id, $id]);
+    } else {
+        $stmt = db()->prepare('INSERT INTO api_sources (name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, priority, status, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $modelsJson, $visionModels, $modelMap, $extraHeaders, $useProxy, $priority, $status, $user_id]);
+        $id = (int)db()->lastInsertId();
+    }
+    if (isset($b['keys']) && is_array($b['keys'])) {
+        db()->prepare('DELETE FROM source_keys WHERE source_id = ?')->execute([$id]);
+        foreach ($b['keys'] as $k) {
+            $note = trim((string)($k['note'] ?? ''));
+            $val = trim((string)($k['key_value'] ?? ''));
+            if ($val === '') { continue; }
+            $enabled = isset($k['enabled']) ? (int)$k['enabled'] : 1;
+            $stmt = db()->prepare('INSERT INTO source_keys (source_id, note, key_value, enabled) VALUES (?, ?, ?, ?)');
+            $stmt->execute([$id, $note, key_encrypt($val), $enabled]);
+        }
+    }
+    cache_clear('sources');
+    api_ok(['id' => $id]);
+}
+
+if ($route === 'source_delete' || $route === 'source_toggle' || $route === 'source_clone') {
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $b = api_body();
+    $id = (int)($b['id'] ?? 0);
+    if ($id <= 0) { api_err('ID 无效'); }
+    if ($route === 'source_delete') {
+        db()->prepare('DELETE FROM source_keys WHERE source_id = ?')->execute([$id]);
+        db()->prepare('DELETE FROM api_sources WHERE id = ?')->execute([$id]);
+    } elseif ($route === 'source_toggle') {
+        $stmt = db()->prepare('SELECT status FROM api_sources WHERE id = ?');
+        $stmt->execute([$id]);
+        $cur = (int)$stmt->fetchColumn();
+        db()->prepare('UPDATE api_sources SET status = ? WHERE id = ?')->execute([$cur === 1 ? 0 : 1, $id]);
+    } elseif ($route === 'source_clone') {
+        $stmt = db()->prepare('SELECT * FROM api_sources WHERE id = ?');
+        $stmt->execute([$id]);
+        $src = $stmt->fetch();
+        if (!$src) { api_err('源不存在'); }
+        $stmt = db()->prepare('INSERT INTO api_sources (name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, priority, status, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([
+            $src['name'] . ' (副本)',
+            $src['base_url'],
+            $src['protocol'] ?? 'openai',
+            $src['balance_url'],
+            $src['tier'],
+            $src['models'],
+            $src['vision_models'],
+            $src['model_map'],
+            $src['extra_headers'],
+            $src['use_proxy'],
+            $src['priority'],
+            0,
+            $src['user_id'],
+        ]);
+        $newId = (int)db()->lastInsertId();
+        $kstmt = db()->prepare('SELECT note, key_value, enabled FROM source_keys WHERE source_id = ?');
+        $kstmt->execute([$id]);
+        while ($k = $kstmt->fetch()) {
+            $istmt = db()->prepare('INSERT INTO source_keys (source_id, note, key_value, enabled) VALUES (?, ?, ?, ?)');
+            $istmt->execute([$newId, $k['note'], $k['key_value'], $k['enabled']]);
+        }
+    }
+    cache_clear('sources');
+    api_ok();
+}

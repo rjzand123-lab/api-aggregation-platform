@@ -1,0 +1,219 @@
+## 前端侧边栏架构
+- **结论**：左侧导航已抽为公共组件 static/js/sidebar.js：各 HTML 只留 <aside class="sidebar" data-sidebar="admin|user"> 占位，导航清单/版本号/active 高亮全部集中维护；改导航只改 sidebar.js 一处即可。
+- **依据**：2025 重构 admin 6 页 + user 4 页；wiki/knowledge/zh/前端/公共组件.md 与 管理后台页面结构.md 已同步
+
+## 上游密钥轮询与429挂起
+- **结论**：上游密钥每次请求随机起始顺序（shuffle），负载均匀分摊，避免单 Key 先被限流。429 时自动挂起重试：Retry-After 头优先，无头时**首轮只等 5s（SOURCE_KEY_RETRY_FIRST_WAIT）快速重试**（新对话第一条撞上随机密钥 429 不白等），之后每 10s 探测（SOURCE_KEY_RETRY_PROBE_WAIT），总预算 240s（SOURCE_KEY_RETRY_MAX），流式发 SSE 注释行保活。失败日志记录最后尝试的密钥备注，便于溯源。
+- **依据**：common/proxy.php（define SOURCE_KEY_RETRY_FIRST_WAIT=5 / SOURCE_KEY_RETRY_PROBE_WAIT=10 / SOURCE_KEY_RETRY_MAX=240）、common/proxy-retry.php（使用处）
+
+## 用户注册策略
+- **结论**：前台注册入口展示已改为常显（2026-09-09）：登录页 user/login.html 恒定显示「没有账号？立即注册」链接，不再轮询 register_status 条件显示；注册页 user/register.html 自带开关关闭提示（「注册已关闭，请联系管理员开通账号」，由 user-register.js 查询开关隐藏表单）。register_enabled 开关仍为硬保障（settings 表直查无缓存，路由首行 403）。
+- **依据**：user/login.html（去掉 register_status 轮询 JS，常显注册链接）+ user-register.js:18-23 + common/register.php
+
+## 后台目录名动态化
+- **结论**：后台入口已彻底目录名无关（2026-08-29）：go_local 白名单按「当前脚本所在目录」动态识别后台目录名并支持相对路径；后台内部跳转、侧边栏导航、登出、api.js 401 重定向全部改为相对路径；前台首页/登录页已移除后台入口链接。改名 admin 目录即可换入口，代码零改动。注意 /api/admin.php 在文件夹外、路径固定（有会话+CSRF+限速保护）。
+- **依据**：common/functions.php go_local、common/auth.php admin_require、admin/index.php、static/js/{sidebar,admin-common,admin,api}.js、index.html、user/login.html
+
+## install目录内网IP白名单守卫
+- **结论**：install/ 目录来源 IP 守卫 install/_guard.php 仅放行 192.168.0.0/16（用户局域网固定为 192.168 段），其他私网段（10/8、172.16/12）、公网与回环 127.0.0.1（CF 内网穿透转发来源）一律 403；因此经 Cloudflare 内网穿透无法访问安装向导，安装只能在局域网内设备进行。
+- **依据**：install/_guard.php 收紧为仅放行 192.168.0.0/16；单测 10 例全 PASS，线上 loopback 来源 HTTP 403；install/index.php + install/do.php（declare 后 require）
+
+## Trae客户端对DeepSeek的特调参数
+- **结论**：Trae 客户端发 deepseek 模型时带特调参数 thinking={"type":"enabled"} + reasoning_effort=xhigh + temperature=0.1 + 大 max_tokens；日志 request_logs.request_body 因 65535 截断（common/proxy.php:510）会丢失 JSON 尾部的这些特调字段，大请求需从同源小请求交叉验证。
+- **依据**：request_logs id 9690/9691（2026-08-29 23:43，trae/deepseek-v4-flash）与其他同源请求的 request_body 分析
+
+## 密钥级DeepSeek优化开关(ds_opt)
+- **结论**：已实现密钥级 DeepSeek 优化开关 client_keys.ds_opt（默认0=关）：后台/用户端 key_ds_toggle 切换，网关对该密钥发往 deepseek* 模型（去前缀裸名判断）的请求缺省注入 thinking={"type":"enabled"}+temperature=0.1，客户端显式值不覆盖；切开关后 cache_clear('keys') 清 auth:* 缓存，APCu/Redis 最长 10-15s 后生效。
+- **依据**：本次实现：common/migrate.php(版本14)、api/admin.php、api/user.php、v1/index.php、static/js/{admin,user}-keys.js、install/schema.sql
+
+## 代理转发功能
+- **结论**：API源「走代理」功能：api_sources.use_proxy 开关 + 后台「代理设置」页。支持 mihomo（Clash订阅+本地mihomo自动测速选节点，国内直连/国外走代理）和 manual 两种模式。关键架构限制：FPM禁用exec，mihomo完全由cron每分钟保活（keepalive.sh），PHP 的 proxy_config 只读本地代理地址不启动进程，后台通过标记文件控制启停。
+
+## 代理节点切换204bug与多订阅
+- **结论**：mihomo PUT 切换节点成功返回 HTTP 204 空 body，旧 mihomo_api() 对空 body json_decode 得 null 导致 mihomo_select() 误判失败；已修复为 2xx 空 body 返回空数组。代理列表已去掉旗帜 emoji 过滤（信息节点如剩余流量/套餐到期也显示）。订阅支持多个（proxy-providers 按订阅分分组，AI服务 分组引用所有订阅分组）。走代理请求连接失败/超时(http==0)自动切换节点重试最多3次，仍失败返回「无法连接上游（代理节点不可用）」；上游明确错误(http>0)不切换节点。
+- **依据**：common/proxy-mihomo.php、common/proxy-config.php、common/proxy-failover.php、proxy/gen-config.php、api/admin.php、static/js/admin-proxy.js
+
+## 代理分组树与多订阅合并
+- **结论**：代理功能重构：gen-config.php 单订阅原样保存订阅商完整分组（宝可梦/AI服务/各国节点等），多订阅用 gen-config-merge.php 纯文本解析合并（分组加前缀如「订阅1-宝可梦」，生成总 AI服务 分组引用所有订阅）。mihomo_nodes() 的 groups 增强为 [分组名=>['now','all']] 供前端分组树。mihomo_delay() 多地址测速取中位数（gstatic/cloudflare/google 204）。前端 admin-proxy-nodes.js 实现分组树+排序（延迟/名称）+测速期间可换节点。PHP 环境无 yaml 扩展，多订阅合并用正则解析行内格式。
+- **依据**：proxy/gen-config.php、proxy/gen-config-merge.php、common/proxy-mihomo.php、static/js/admin-proxy-nodes.js、static/js/admin-proxy.js
+
+## 流式输出复读机防护
+- **结论**：网关在 common/proxy-request.php 流式转发时用 common/proxy-repetition.php 实时检测模型输出重复（同一短句连续重复≥6次），判定复读即截断并补发 [DONE]/response.done，避免无限重复回答。全局默认开启，阈值常量 REPETITION_TRIGGER=6 可调。
+- **依据**：common/proxy-repetition.php + common/proxy-request.php 流式 WRITEFUNCTION
+
+## 代理请求中途结束修复
+- **结论**：代理请求"中途自动结束"的两个根因及修复：①流式请求上游传输中途断开时 forward_request 未检查 curlErr 误判成功，客户端收到半截 SSE 无 [DONE] 白等超时；已修复为 curlErr 非空且 http>0 时返回 ok=false，v1/index.php 补发 SSE 错误+[DONE]。②自动切换节点 mihomo_switch_next 是全局操作会重置其他会话连接；已加并发锁+30秒频率限制（proxy/node_switch.lock）。
+- **依据**：common/proxy-request.php、common/proxy-mihomo.php
+
+## 429限流处理演进与最终策略
+- **结论**：429001(tpm/rpm) 限流最终策略是**走挂起重试**（不再快速失败）：tpm/rpm 按分钟窗口计，等待窗口重置可恢复——**首轮只等 5s 快速重试（SOURCE_KEY_RETRY_FIRST_WAIT，新对话体验优先），之后每 10s 探测（SOURCE_KEY_RETRY_PROBE_WAIT）**，retryDeadline=240s 上限仍 429 才放弃；非流式 retryDeadline=0 仍快速失败不阻塞 PHP worker。历史演进：曾为应对 zcode 客户端巨型对话（225-318 条消息/25 万 token + 超大 max_tokens 15-30 万）打爆 tpm/rpm 导致的"死循环"，添加过 rate_limit_unrecoverable() 快速失败（2026-08），2026-09-08 已删除该函数恢复挂起重试——真正的病根（max_tokens 无上限）已由 v1/index.php 截断 max_tokens≤65536 根治；2026-09-09 再把首轮等待从 60s 降为 5s 快速重试、持续 429 的等待从 60s/30s 统一改为 10s 探测（整体收敛更快）。教训：遇到"死循环"先找上游参数病根，不要用快速失败掩盖症状。
+- **依据**：common/proxy.php（SOURCE_KEY_RETRY_FIRST_WAIT=5/SOURCE_KEY_RETRY_PROBE_WAIT=10）、common/proxy-retry.php（2026-09-08 删除 rate_limit_unrecoverable）、v1/index.php（max_tokens 截断 65536）、request_logs 17442/17255/17271 对比
+
+## Mimosa proc_open误报结论
+- **结论**：Mimosa 对 proxy/control.php 的 proc_open 报"命令注入"（CWE-78）是**无条件模式匹配误报**：即使参数是固定字面量（[PHP_BINARY, $dir.'/gen-config.php'] 等，全来自 PHP 常量与 __DIR__ 固定路径，无用户输入）仍标记。proc_open 数组形式 = shell=False 语义（正是 Mimosa 建议的方案），且 run_cmd/start_daemon 已内联白名单校验（拒绝 ;&|`$(){}<>*[]~!#\ 等）。已尝试 3 种重构（订阅链接走 sub_url.txt 文件、校验内联、proc_open 内联字面量）都无法消除，确认误报只能接受。顺带修复：valid_sub_url 拒绝 ? 的 bug（订阅链接带 ?token= 被误拒），? 为安全普通字符已放行；gen-config.php 现无参数从 sub_url.txt 文件读取订阅链接。
+- **依据**：proxy/control.php 重构后 Mimosa 扫描（scan-2026-09-08T07-37-57.760Z）仍标记 proc_open
+
+## 代理external-controller端口错位
+- **结论**：mihomo 配置 external-controller 必须固定 127.0.0.1:9091（与 common/proxy-mihomo.php 的 mihomo_api() 一致）：本机 9090 被系统 Cockpit 长期占用，若 gen-config.php 单订阅路径原样保留订阅商 YAML 的 9090，mihomo 启动即报 "External controller listen error: bind: address already in use"，代理转发(7890)仍正常但后台节点管理/测速/切节点全失效。已修：gen-config.php secure_yaml() 强制 external-controller=9091（2026-09-08 commit b0c2f7d）。
+- **依据**：proxy/mihomo.log 首行 bind 错误 + config.yaml(9090) vs proxy-mihomo.php(9091) 端口不一致 + gen-config.php 修复
+
+## keepalive锁fd继承陷阱
+- **结论**：keepalive.sh 用 nohup ./mihomo & 启动 mihomo 时，mihomo 会继承 cron flock 持有的锁 fd，导致 /tmp/mihomo_keepalive.lock 被 mihomo 永久持有，cron 每分钟的 flock -xn 永远拿不到锁，保活/update.flag 机制完全静默失效（keepalive.log 0 字节且 mtime 不更新是典型征兆）。修复：启动命令加 3>&- 关闭继承的锁 fd（commit b0c2f7d）。排查手法：fuser -v /tmp/mihomo_keepalive.lock 看持锁进程。
+- **依据**：fuser 显示 mihomo pid 持有 keepalive.lock fd3 + keepalive.sh 修复 3>&-
+
+## 代理开启后后台全卡加载中根因与修复
+- **结论**：开启代理后后台所有页面"加载中"的根因不是代理本身，而是 mihomo 重启/假死期间：①节点测速 proxy_node_delay 串行 3 地址、每个 mihomo_api CURLOPT_TIMEOUT=10s，单请求最坏 30s+；②前端「全部测速」无并发限制一次性发出 N 个请求，把 PHP-FPM worker 打满，连 route=me 都排队超时（499）→ 所有页面卡加载。已修：mihomo_api 超时收紧为 CONNECT=1s/TIMEOUT=3s（假死 1s 快速失败）+ 前端全部测速限并发 5。另外代理页布局错乱的根因是 .row 无全局 CSS 定义（仅 form .row 生效），代理页 .row 不在 form 内全部纵向堆叠；已补全局 .row{display:flex;gap:14px}。v1/index.php msg_diag_summary 多模态 content 数组 (string) 强转触发 Array to string conversion 刷屏也已修。
+- **依据**：nginx access log 23:42:37 proxy_node_delay×5 全 499 + 23:42:52 route=me 499 + php-fpm slow.log v1 卡 31-39s + iptables 阻断 9091 复现（修复后 1.02s 快速失败）；static/css/admin.css 原仅 form .row 有定义
+
+## 知识库结构
+- **结论**：知识库结构：4 模块（项目概述/核心模块/后端/前端，见 knowledge/zh/_index.yaml）+ 22 张知识卡片 + 8 个 Repo Wiki 页面（zh/content/）+ 长期记忆 PROJECT.md。图谱 405 节点/120 边（PHP require/include 边解析补丁后）。
+
+## 知识图谱PHP支持补丁
+- **结论**：知识图谱对过程式 PHP 项目原本 0 边（graph.js 只解析 use/extends/new/::）；已给 graph.js 打补丁支持 require/include 边解析，本项目图谱重建后 405 节点/120 边，枢纽节点（bootstrap.php 15、admin.php 14、proxy-request.php 11）与真实依赖一致。此补丁对所有 PHP 项目通用。
+- **依据**：2026-09-09 修改 /opt/mcp-servers/wiki/graph.js：PHP 分支新增 require/include 解析（__DIR__ 与 dirname(__DIR__) 两种基准，转为相对路径 import 边），重启 wiki-mcp.service 后重建图谱 0→120 边
+
+## 密钥管理哈希化收口
+- **结论**：客户端密钥管理已全链路哈希化收口：admin 与 user 两端 key_create 均用 key_hash 落库（h: 前缀）、key_type 0-5（超级密钥=user_id 空+key_type NULL）、写操作后 cache_clear('keys')；网关 auth_bearer 哈希精确匹配。历史遗留的 AES key_encrypt 旧路径（旧列 type/status/daily_stats）已清除。
+- **依据**：2026-09-09 修复：api/admin-routes/keys.php 重写对齐新 schema（key_hash 落库、key_type 0-5、enabled/ds_opt/daily_limit 新列、owner_name 列表、cache_clear），冒烟测试 8 用例全过（事务回滚无残留）；同时清理 responses.php 4 处 DEBUG error_log、functions.php body_has_multimodal 调试写入（拆分为两个辅助函数）、user-keys.js 4 处 console.log
+
+## 代码拆分规范与工程结构
+- **结论**：代码拆分约定：单文件 ≤200 行、单函数 ≤50 行为硬性规则；PHP 函数拆分优先提取同文件辅助函数或独立子文件（如 auth-cache.php / migrate-steps.php）；JS 全部为 IIFE 包裹，拆分需保持闭包语义并同步 HTML <script> 引用；CSS 按主题拆多文件并同步 <link>。
+
+## 文件拆分完成情况
+- **结论**：2025-09 大规模文件拆分已完成：v1/ 拆为 routes/models/request-prep/protocol-convert/response-handler/model-selector；common/ 拆出 20+ 主题文件（source-selector/source-perms/billing-core/proxy-forward/responses-convert 等）；router.php、migrate.php 按域拆分；CSS 拆 5 文件，JS 拆 14 文件；我收尾拆分 auth_bearer(normalize_tools→auth-cache.php)、cache_clear(redis/apcu)、normalize_tools(list/dict)。检查器违规从 29 → 0。
+
+## 会话体系
+- **结论**：管理员与用户端会话已隔离（2026-09-09）：原先共用同一 PHPSESSID/session 文件，任一方登录的 session_regenerate_id(true) 会销毁对方会话导致互踢，且 CSRF token 共享。现按入口启用独立会话 Cookie（admin=APIGWADMIN、user=APIGWUSER，PHP session name 仅允许字母数字等，勿用下划线），同一浏览器可同时登录两种身份，登出/登录互不影响；两端 CSRF token 独立。注意 session_name() 必须在 session_start 前设置；install/do.php 重装授权校验用的是管理员会话，必须切 ADMIN_SESSION_NAME。旧 PHPSESSID 会话一次性失效需重新登录。
+- **依据**：本次修复：common/auth.php 新增 ADMIN_SESSION_NAME=APIGWADMIN / USER_SESSION_NAME=APIGWUSER，api/admin.php、api/user.php、admin/index.php、install/do.php 在 session_start 前显式 session_name；实测同一浏览器双会话共存/登出互不影响
+
+## 身份安全审计
+- **结论**：全链路身份安全审计结论（2026-09-09）：①用户端全部资源写操作均带 WHERE user_id 归属校验（keys/sources/wallet/profile 无 IDOR）；②所有写路由 CSRF 全覆盖（仅 logout 豁免，无害）；③v1 网关密钥哈希存储+负缓存(3-5s)防枚举+user 禁用即时失效；④修复三处：admin user_toggle 误用不存在的 status 列（已改 enabled，原功能必 500 等于无法禁用恶意账号）、公网 http 明文访问未强制 301 https（bootstrap 按公网 Host 强制跳转，内网 http 保留）、admin 建号/重置密码基线(仅非空)与注册(8位+字母数字)不一致（现统一复用 register_validate_password）。残留低危提示项：无会话空闲超时、mihomo_token 公开路由为死代码(token无消费端且9091仅绑定127.0.0.1)、source_save 异常回显 PDO 消息。
+- **依据**：2026-09-09 全链路身份安全审计：逐文件审查会话/登录/API路由/v1网关/nginx，修复3项；审计结论见 wiki 知识卡片「认证与会话」
+
+## 会话空闲超时与低危项收口
+- **结论**：会话空闲超时已做成后台可配置（2026-09-09）：settings 表 session_idle_timeout（分钟，0=不限制默认），设置项在后台「系统设置」页（admin/settings.html，sidebar 入口，API session_settings 读/session_set 写，上限 10080，写路径 CSRF+管理员会话）。生效机制：session_idle_touch() 在 api_require_user/api_require_admin(非writable)/admin_require 校验点检查 $_SESSION['last_active']（登录时写入，每次通过续期），超时清会话并 401/跳登录；管理端与用户端会话独立，各自超时互不影响。同轮收口早前审计低危项：①mihomo_token 公开路由及其文件已删除（死代码）；②source_save 保存失败改为通用文案+error_log 记详情（不再回显 PDO 消息）。测试方式注意：idle 超时验证需真实等待 >超时时间（测试脚本超时上限要调大），会话文件在 tmpfs 无法直接改 last_active。
+- **依据**：2026-09-09 会话空闲超时 + 低危项收口：common/auth.php 新增 session_idle_timeout()/session_idle_touch()，校验点 api_require_user/api_require_admin/admin_require，登录写 last_active；后台新增「系统设置」页 admin/settings.html+admin-settings.js+sidebar 入口；API session_settings/session_set（admin-routes/settings.php，上限10080）。删除 api/admin-routes/mihomo-token.php（公开死代码，token 无消费端）。source_save 异常改 error_log 记录不回显 PDO 消息
+
+## 缓存体系盘点
+- **结论**：全项目缓存盘点（2026-09-09）：①settings 表（注册开关/会话超时等）无缓存，每次直查 DB；②服务端 APCu/Redis 缓存全在网关热路径且写后主动 cache_clear：auth:*（APCu10s+Redis15s，负缓存3-5s防枚举）、sources_enabled（5s/60s）、source_keys:*（10s/30s）、proxy_config（10s/30s）、caps:&lt;sid&gt; 模型能力（Redis300s+/tmp文件300s）、daily:*用量计数（5s/5s，速率限制由DB rate_counters兜底不依赖缓存）；③页面层：nginx 已为 HTML（/ 与 *.html）加 Cache-Control: no-cache（每次回源校验ETag→304，改版立即生效），js/css 仍 expires 12h、图片 30d。用户选择保留全部服务端缓存，只解决页面缓存。
+- **依据**：common/{settings,redis,auth-cache,source-cache,source-keys,proxy-config,limit,probe-models}.php + /www/server/panel/vhost/nginx/aiapi.yiqit.top.conf
+
+## 缓存体系盘点
+- **结论**：nginx 层改动回滚与统一（2026-09-09）：①HTML no-cache 配置已按用户要求还原，vhost 恢复宝塔标准模板（HTML 页面无显式缓存控制，静态 js/css 12h/图片 30d 不变）——改版看不到新页面的解决改由前端「登录页注册入口常显」承担；②/v1 网关 PHP 版本统一为 8.3（rewrite 文件 fastcgi_pass 从 php-cgi-82.sock 改为 83.sock，与站点主 PHP 一致），消除 8.2/8.3 双版本隐患。
+- **依据**：/www/server/panel/vhost/nginx/aiapi.yiqit.top.conf 已还原（删 HTML no-cache 两段）；/www/server/panel/vhost/rewrite/aiapi.yiqit.top.conf 第22行 fastcgi_pass 82→83
+
+## 部署权限与502根因
+- **结论**：部署权限规范（2026-09-09）：项目属主已全量统一为 www:www（.user.ini 为宝塔 chattr +i 保护保持 root，勿动）。之前公网 502 的根因是部署时 root 身份 git checkout 重建 root 属主文件，窗口期内 www 读不到 → PHP Fatal Permission denied → 502，部署完成即自愈。规范：git pull/checkout 一律用 www 身份执行（su -s /bin/bash www -c "cd /www/wwwroot/aiapi.yiqit.top && git pull"），否则复发；root 若 commit 后需补 chown -R www:www .。已脱管文件：runtime/*.log、install/.migrated、install/install.lock（.gitignore 已加）。
+- **依据**：2026-09-09 全量统一：chown -R www:www（.user.ini 宝塔 chattr +i 保护除外）；git 清理 3 个提交（070ed34/2cab7e6/4c6ca1a）；nginx error log 中 13:26 的 Permission denied 502 证据
+
+## 上源测试max_tokens
+- **结论**：上源「测试连接」请求不带 max_tokens（2026-09-09 修复）：原硬编码 max_tokens=1 会被推理类模型（DeepSeek-R1 等）及 o1 类上游拒绝/报 max token 相关错误并透传到前端「测试失败：HTTP 400：…」。去掉后 OpenAI 兼容上游用各自默认值，Anthropic 协议由 chat_request_to_anthropic 缺省补 4096；测试消息仅 'hi'，成本可忽略。admin/user 两端 source_test 与 balance 共用同一函数，一并修复。
+- **依据**：common/probe-source.php source_probe_test()：body 去掉 max_tokens=1；Anthropic 协议由 chat_request_to_anthropic 缺省补 4096
+
+## 费率定价
+- **结论**：source 9(日日新)的 deepseek-v4-flash 费率已对标 DeepSeek 官方价(入库规则 id=11: 输入0.001/输出0.002/缓存0.0001 元每千token),全站默认费率缓存价由0.0005对齐到0.0001(id=10);免费模型(智谱/英伟达)保持参考价不变。计价逻辑在 common/billing-helpers.php 的 billing_price/billing_cost。
+- **依据**：2026-09-09 费率核对:source9 无费率规则曾落全站默认致缓存价5倍虚高(示例请求扣费0.0533 vs 官方0.0125),已修;price_rules 备份表 price_rules_bak_20260909
+
+## v1 路由与 404 排查
+- **结论**：v1 入口容忍重复 /v1 前缀(路由解析时 while 剥离),客户端 baseURL 配成 https://域名/v1 也不会 404;PHP 返回 404 会被 nginx fastcgi_intercept_errors 转成 /404.html,排查 API 404 报错页面时需注意。
+- **依据**：2026-09-09 修复:客户端 baseURL 带 /v1 时 Anthropic/OpenAI 客户端自动拼 /v1/messages 形成 /v1/v1/messages 双前缀;nginx fastcgi_intercept_errors on(nginx.conf:51)会把 PHP 的 JSON 404 替换成 /404.html HTML。已在 v1/routes.php 剥离重复 /v1 前缀(while strncmp),普通/双/三层前缀均验证 200。另有 v1/index.php 路由白名单只认 /messages 等形式。
+
+## API源优先级
+- **结论**：api_sources 优先级: 日日新>groq>b.ai>智谱>NVIDIA>Cloudflare>openrouter>Agents>DeepSeek>小米(priority 10~100);付费源(DeepSeek/小米)沉底,日日新为 deepseek-v4-flash 主力源。
+- **依据**：2026-09-09 调整 api_sources.priority(间隔10): 日日新9=10, groq12=20, b.ai13=30, 智谱1=40, NVIDIA3=50, Cloudflare10=60, openrouter11=70, Agents4=80, DeepSeek2=90(禁用中), 小米5=100。多源同名模型时按 priority 升序取第一个支持+未限流的源,失败自动切下一个(source-selector.php pick_source/pick_source_after,sources_enabled 按 priority ASC,id ASC 排序)。
+
+## API源优先级
+- **结论**：api_sources 优先级(1~10): 日日新>groq>b.ai>智谱>NVIDIA>Cloudflare>openrouter>Agents>DeepSeek>小米;付费源(DeepSeek/小米)沉底,日日新为 deepseek-v4-flash 主力源。修改源优先级后需清 redis 键 sources_enabled 立即生效。
+- **依据**：2026-09-09 调整 api_sources.priority 为连续 1~10: 日日新9=1, groq12=2, b.ai13=3, 智谱1=4, NVIDIA3=5, Cloudflare10=6(禁用), openrouter11=7, Agents4=8, DeepSeek2=9(禁用), 小米5=10。多源同名模型按 priority ASC,id ASC 取第一个(sources_enabled),失败/限流自动切下一个(pick_source/pick_source_after)。PHP 8.3 CLI 为 /www/server/php/83/bin/php(含 redis 扩展),redis 已启用。
+
+## v1 路由与固定地址原则
+- **结论**：网关地址固定精确匹配,不做容忍:余额接口唯一地址 /v1/user/balance,复制粘贴即用;任何拼接/变体路径一律 404。给客户端的地址 = 最终请求路径,不依赖客户端自动拼接。
+- **依据**：2026-09-09 用户明确原则:网关地址必须固定、精确匹配,不做任何拼接/剥离容忍。已删除 v1/routes.php 的双前缀剥离(while strncmp),验证: /v1/user/balance=200, /v1/v1/user/balance、/user/balance、/v1/user/balance/user/balance 全部 404。文档已固定唯一地址 https://域名/v1/user/balance(docs/README.md「挂件显示余额」小节 + user/guide.html 接口表)。
+
+## v1 路由与固定地址原则
+- **结论**：固定地址原则已全链路实测收口（2026-09-10）：唯一地址 /v1/user/balance 及所有标准路由（/v1/chat/completions、/v1/models 等）精确匹配；/v1/v1/models 曾因 v1/index.php 残留 `|| $route === '/v1/models'` 双前缀容忍返回 200，已修复为 404；query 入口唯一正确形式是 /v1/index.php?route=...（routes.php 需剥 /index.php 脚本名），/v1/?route=... 是 rewrite 拼接变体保持 404。docs/README.md 入口形式表述已同步为精确全串。
+- **依据**：本次修复：v1/index.php 删 /v1/models 容忍 + v1/routes.php 剥脚本名回退 ?route=；curl 实测 12 个地址形态：/v1/user/balance=200、/v1/index.php?route=user/balance=200、/v1/v1/models=404、/v1/?route=user/balance=404
+
+## 客户端地址规则（OpenAI vs Anthropic 协议）
+- **结论**：客户端地址说明按两种情况：① 工具自带「接口类型/协议」选项 → 选 OpenAI 兼容填 origin+/v1、选 Anthropic 填 origin（不带 /v1，工具内置前缀会拼 /v1/messages）；② 工具无协议选项、不会自动拼路径 → 必须填完整接口地址（含具体路径整串）：OpenAI 格式 origin/v1/chat/completions、Anthropic 格式 origin/v1/messages，只填 Base URL 调不通。
+- **依据**：2026-09-10 用户纠正：无协议选项的工具不会自动拼路径，必须填带具体接口路径的完整 URL（OpenAI 格式 origin/v1/chat/completions，Anthropic 格式 origin/v1/messages）；已同步 user-overview.js 快速指引与 guide.html 三步接入，模拟渲染验证拼接正确
+
+## 客户端地址规则（OpenAI vs Anthropic 协议）
+- **结论**：客户端地址说明按两种情况写：① 工具自带「接口类型/协议」选项（Cherry Studio/OpenWebUI 等）→ 选 OpenAI 兼容填 origin+/v1、选 Anthropic 填 origin（不带 /v1）；② 工具无协议选项只有一个地址框 → 直接整串复制完整地址（OpenAI 类填 origin+/v1，Anthropic 类如 Claude Code 填 origin，内置 /v1 前缀会拼 /v1/messages，填带 /v1 地址会拼成 /v1/v1/messages 双前缀 404）。
+- **依据**：2026-09-10 用户要求快速指引按「工具有无协议选项」分两种情况说明，已同步 user-overview.js 快速指引与 guide.html 三步接入
+
+## 公网301自循环故障(CF Flexible回源)
+- **结论**：aiapi.yiqit.top 公网 DNS(A+AAAA) 全走 Cloudflare 代理且 SSL 模式为 Flexible(回源80明文)：bootstrap.php 的「empty($_SERVER['HTTPS']) 强制 301→https」在 CF 回源请求上恒真 → https→CF→回源http→301→… 无限循环，全部动态端点(/api/*.php、/v1/*)对外 301 自循环、客户端报 Too many follow-up requests:21，而静态 html 正常。修复(bootstrap.php)：仅当请求带 CF 标记(CF-Connecting-IP/CF-Ray)时信任 X-Forwarded-Proto:https(客户端↔CF已是TLS)跳过跳转；无 CF 头的真实明文 http 仍 301。2026-09-10 线上生产故障。
+- **依据**：common/bootstrap.php（e509eba 引入的传层加固）+ DoH 实测 A=104.21.27.217/172.67.169.197、AAAA=2606:4700:... 全 CF anycast + 本地模拟 CF 头验证 401/不变
+
+## 用户端金额统计口径与展示
+- **结论**：用户端金额统计口径：只见 balance_logs（type=consume 时 amount 为负，-amount=消费金额），me 接口加 today_spent（今日消费），tokens 接口 days/hours/day_models/hour_models 各加 cost 字段（cost_map() 聚合合并）；概览页加「今日消费」卡、Token 用量柱图加 Token/金额 双维度切换（金额模式单色柱+悬停模型消费明细）；前端金额统一 fmtMoney='¥'+toFixed(4)。
+- **依据**：api/user-routes/profile.php（me.today_spent + tokens 四查询 cost_map 合并）+ static/js/user-{overview,tokens,tokens-draw,tokens-tip}.js + 知识卡 用户中心页面结构.md
+
+## 钱包消费统计拆分金额口径
+- **结论**：钱包消费统计已纯金额化（未命中/命中缓存/输出/总额均按元）：balance_logs 只存每笔总额，拆分金额由 billing_spend_parts() 按 (source_id,model) 分组 + price_rules 现价反算，再按流水总额等比校准（保证分项之和恒等于总额，费率变更历史不影响对账）；token 数明细引导至 Token 用量页。
+- **依据**：common/billing-helpers.php billing_spend_parts() + api/user-routes/wallet.php spent *_cost 字段 + static/js/user-wallet.js 消费统计表 + 实测三窗口 diff=0.000000
+
+## API源模型列表Array入库事故
+- **结论**：管理端 source_save 曾用 (string) 强转前端 models 数组→字面量"Array"入库(listing 显示 Array、测试连接 model="Array" 全 400)；已去掉强转直接 models_to_json($b['models']??[])。教训：API 收数组字段严禁 (string) 强转；模型列表入库走 models_to_json(数组) is_array 分支。受影响源(Agents/DeepSeek)已从 request_logs/price_rules 恢复模型列表。
+- **依据**：api/admin-routes/source-manage.php:14 原 (string)($b['models']) → "Array"；common/model_helpers.php models_to_json explode 兜底；common/probe-source.php source_probe_test 用 models 首模型发 'hi'；DB 已修 id=4/2
+
+## 源测试成功提示空白修复
+- **结论**：源测试/查余额成功响应必须带 message 字段（api_ok(['status'=>'ok']) 会让前端 App.flash(d.message) 显示空白）；已给 admin/user 两端 source_test/balance 成功返回补 message='连接正常'/'查询成功'，前端加 || '连接正常' 兜底。
+- **依据**：api/{admin,user}-routes/source-test.php 成功 api_ok 补 message；static/js/{admin,user}-sources.js .then(d => App.flash(d.message || '连接正常'))
+
+## vision_models JSON串误用为数组
+- **结论**：后端 sources 接口的 models/vision_models 都是 JSON 字符串：前端必须 JSON.parse 后再 .length/.indexOf（曾直接 (s.vision_models||[]).length 得到字符数致 🖼N 虚高、字符串 indexOf 子串误判多模态勾选）。已加公共 App.arr(raw) 解析 JSON 数组串（失败返回 []），全站统一使用。
+- **依据**：static/js/common.js 新增 App.arr(raw)；admin-sources.js:35 / user-sources.js / admin-users.js:132 / source-modal.js:32 / user-source-modal.js:26 五处误用替换；API 返回 vision_models 为 JSON 字符串
+
+## 伪静态rewrite文件被清空致v1全404
+- **结论**：2026-09-15 事故：/www/server/panel/vhost/rewrite/aiapi.yiqit.top.conf 曾为 0 字节空文件（Sep 15 13:16 被清空），导致 /v1/chat/completions、/v1/models 等无 .php 后缀路径按静态文件找 → 404（PHP 的 404 被 fastcgi_intercept_errors 转成 /404.html 页面）；已在宝塔伪静态粘贴 docs/README.md 的标准规则恢复，本地带 CF 头模拟回源验证 /v1/models 由 404→401。诊断手法：curl 本地 127.0.0.4 + Host 头；不带 CF 头会先吃 bootstrap 的 301 https 跳转，需加 X-Forwarded-Proto: https + CF-Ray 模拟公网回源。注意不要在宝塔选 ThinkPHP/Laravel 等预设伪静态模板覆盖该规则。
+- **依据**：/www/server/panel/vhost/rewrite/aiapi.yiqit.top.conf 697 字节恢复后 /v1/models 401；docs/README.md「服务器配置要求」标准规则
+
+## 伪静态配置文档位置
+- **结论**：伪静态配置说明在 docs/README.md 第36-56行「服务器配置要求」（含完整规则与验证命令）；项目根目录没有 README.md，重装后直接看 docs/README.md 即可，无需翻根目录。2026-09-15 用户重装后因找不到该说明绕了一圈，最终已恢复 rewrite 文件。
+- **依据**：docs/README.md 第36-56行「服务器配置要求」伪静态段；根目录无 README.md，用户重装时翻遍根目录没找到
+
+## 前端JS缓存与版本号bump（API源列表看不见根因）
+- **结论**：【纠正】「API源列表看不见 / App.arr is not a function」的真根因是代码缺陷：common.js 的 App.arr 函数定义了但 09-10 f0a76e9 引入时漏加进 return 导出对象 → App.arr === undefined，凡调用处（admin-sources/user-sources/admin-users/source-modal/user-source-modal）全部渲染中断。特征：无痕窗口/换浏览器/清缓存/改文件名全无效仍复现——这是区分「代码缺陷」与「浏览器缓存」的决定性判据（缓存问题无痕必好，缺陷必复现）。此前误判为缓存（bump 版本号/改文件名均无效）已浪费多轮；修复：common.js return 加 arr + 换新文件名 common-20260916.js 强制拉取。教训：JS 公共对象新增函数必须同步加进 return 导出，改 JS 后用无痕窗口先验。
+- **依据**：2026-09-16 真根因定位：static/js/common.js 第 16 行 function arr 定义存在，但第 122 行 return { esc, genKey, copyText, flash, modal, confirmDialog, LEVELS, KEY_TYPES, TIERS } 漏导出 arr（f0a76e9 09-10 引入时漏加）→ App.arr === undefined；无痕窗口复现证明非缓存问题；已修复 return 加 arr 并换新文件名 common-20260916.js
+- **更新**：2026-09-15
+
+## 前端JS缓存根治：改文件名而非bump版本号
+- **结论**：前端 JS 改版根治方案：直接改文件名（common.js→common-20260915.js）而非 bump 查询串 ?v=N。某些浏览器/代理的 HTTP 缓存键忽略查询串（?v=3/4/5 视为同一资源），bump 版本号 + Ctrl+Shift+R 强刷都可能仍命中旧内容（2026-09-15 实测 API源列表 App.arr is not a function 复发即此）；改文件名 = 全新缓存键，普通刷新即可强制拉新。经验：遇到「强刷无效的旧 JS」先试改文件名，别浪费时间反复 bump 查询串。
+- **依据**：2026-09-15 实测：bump ?v=4→?v=5 后用户 Ctrl+Shift+R 强刷无效，admin-common.js?v=1 生效但 common.js 仍旧；nginx 确认 js/css 走 expires 12h + access_log /dev/null（无法从日志验证）；改文件名 common-20260915.js 后 19 个 HTML 引用同步、HTTP 200 7770 字节
+
+## 总Token独立累计表(usage_totals)
+- **结论**：管理后台 dashboard 总 Token 已改为独立累计表 usage_totals（BIGINT 单行 id=1）：网关 common/proxy-logger.php log_request 成功时原子累加 prompt+completion+cached，dashboard 直接读表，不再 SUM(request_logs)——清空日志不影响累计、无 INT(11) 21.47 亿封顶。migrate 版本 20 建表并从 balance_logs(type=consume) 回填历史累计（约 21.77 亿，已超 INT 上限，印证用户观察「总token两个多亿就上限」= INT 封顶）。历史根因：原 dashboard SUM(request_logs) 依赖日志表现存行 + INT 列天花板。
+- **依据**：2026-09-16 实施：api/admin-routes/dashboard.php（读 usage_totals）、common/proxy-logger.php（成功累加 ON DUPLICATE）、common/migrate.php 版本 20（建表+回填）、install/schema.sql；回填值 2177346763 已超 INT 上限 2147483647，实测 dashboard 200、累计持续增长
+- **更新**：2026-09-15
+
+## 密钥批量作废删除功能
+- **结论**：管理后台密钥页新增批量操作：key_batch 路由（POST+CSRF，action=delete/disable/enable，ids 数组参数化 IN 占位符，操作后 cache_clear('keys')）；前端表格加复选框列+全选+「批量作废（停用）/批量删除」+已选计数，删除与作废均 confirmDialog 确认。admin-keys.js?v=5→v6（改 JS 必须 bump HTML 引用版本号）。
+- **依据**：2026-09-16 实施：api/admin-routes/keys.php 新增 key_batch（action=delete/disable/enable，ids 数组全参数化，CSRF+POST）；api/admin.php 路由白名单加 key_batch；static/js/admin-keys.js 表格加复选框列+全选+批量作废/删除按钮+选中计数，admin-keys.js?v=5→v6；实测边界400/幂等200/临时密钥闭环（创建→作废enabled=0→删除→无残留）全过
+- **更新**：2026-09-15
+
+## 代理保活cron缺失与启动无反应根因
+- **结论**：2026-09-16 修复：后台「启动」按钮无反应的根因是 www 用户 crontab 不存在（宝塔 cron 只有 clamav/acme，keepalive.sh 从未被调度），启动按钮只删 stop.flag 等 cron 处理；已补 `crontab -u www` 每分钟执行 keepalive.sh。另有隐藏 500 根因：api/admin-routes/proxy.php 的 mihomo_control 用 dirname(__DIR__).'/proxy' 算出 /api/proxy（不存在）→ is_file 永远 false → 返回「mihomo 未安装」，已改为 dirname(__DIR__,2)。排查手法：crontab -u www -l 空 + journalctl -u cron 无 www 任务。
+- **依据**：本次修复：proxy/keepalive.sh（PHP_BIN 绝对路径 83）、crontab -u www、api/admin-routes/proxy.php dirname(__DIR__,2)
+- **更新**：2026-09-16
+
+## gen-config.php CLI fatal与订阅更新静默失败
+- **结论**：gen-config.php/gen-config-merge.php 调用 db_has_table()/db() 但从未 require bootstrap，CLI 直接跑必 Fatal error（config.yaml 曾停在 09-09 之后订阅更新全部静默失败）；已修：gen-config.php 顶部 require dirname(__DIR__).'/common/bootstrap.php'。另发现 gen-config.php secure_yaml() 的 url-test/fallback 替换正则原为多行 YAML 设计，订阅商改行内格式后替换结果 url 值粘连 interval 丢逗号（url: http://...generate_204interval: 86400）导致 mihomo Parse config error 起不来；已改兼容两种格式并保留中间分隔符。成功生成后写 proxy/sub_updated.txt 时间戳供后台展示。
+- **依据**：本次修复：proxy/gen-config.php（require bootstrap + secure_yaml 正则重构 + sub_updated.txt）
+- **更新**：2026-09-16
+
+## 代理后台四小问题修复清单
+- **结论**：2026-09-16 后台代理页四小问题修复：①订阅卡片「更新时间从未」= 后端 proxy_get 从不返回 sub_updated 字段（前端引用不存在的字段），已由 gen-config 写 proxy/sub_updated.txt + proxy_get 读文件按订阅数展开数组返回；②节点测速显示 0ms = mihomo history 失败测试 delay 记为 0，mihomo_nodes() 已过滤 delay<=0 为 null，前端 render/缓存同步处理 0 为无效；③前端测速 URL 写错 /proxy_mihomo_direct.php（实际文件 /proxy/mihomo-direct.php，根目录无此文件 → 404），已修正，且 mihomo-direct.php require 路径 __DIR__.'/common/bootstrap.php' 也错（应为 dirname(__DIR__).'/common'）；④节点排序下拉 #node-sort 从未绑定 change 事件（sortBy 永不更新），已补监听。死代码清理：删除 proxy_node_delay 路由（admin.php 白名单+路由块）及其唯一依赖 mihomo_delay/_mihomo_delay_single/_mihomo_delay_parallel/MIHOMO_TEST_URLS（内部调用无定义的 mihomo_base/mihomo_secret 属坏路径），删除 admin-proxy-nodes.js 的 window.selectNode（无调用）。前端 JS 改动已 bump admin/proxy.html 版本号 v2→v3。
+- **依据**：本次修复：api/admin-routes/proxy.php、api/admin.php、common/proxy-mihomo-api.php、common/proxy-mihomo-ops.php、static/js/admin-proxy-{nodes,nodes-render,nodes-util,sub,proxy}.js、admin/proxy.html、proxy/mihomo-direct.php
+- **更新**：2026-09-16
+
+## 营销激励：注册赠额与每日签到
+- **结论**：签到+注册赠额功能：配置存 settings 表（signup_bonus / checkin_enabled / checkin_min / checkin_max），管理端 admin/settings.html「营销激励」区块，用户端 user/wallet.html 签到卡片；签到防重靠 user_checkins 表 (user_id,check_date) 唯一约束（迁移 v21），入账均走 billing_credit type='grant' 全额计入赠送额度
+- **依据**：common/checkin.php、common/register.php（register_create 末尾赠额）、api/user-routes/wallet.php（checkin_status/checkin 路由）、api/admin-routes/settings.php（marketing_settings/marketing_set）、common/migrate.php v21、install/schema.sql
+- **更新**：2026-09-16
+
+## 金额系统安全审计与修复
+- **结论**：金额安全审计（2026-09-16）：修复两高危漏洞——① billing_apply 扣费 balance 与流水 balance_after 均 clamp ≥0，杜绝充值小额后透支白嫖；② billing_charge 扣费累加 quota_used 后立即失效该密钥 auth 缓存行，封顶实时生效（原 15s TTL 窗口可被打穿）；另修 auth_cache_negative Redis 键错位（'auth:auth:xxx'→'auth:xxx'）恢复暴力枚举防护
+- **依据**：common/billing-core.php（GREATEST clamp + 扣费后 auth 缓存失效）、common/auth-cache.php（负缓存键修复）、实测脚本验证
+- **更新**：2026-09-16

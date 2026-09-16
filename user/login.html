@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>登录 - API聚合网站</title>
+<script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
+<link rel="stylesheet" href="/static/css/admin-layout.css?v=5">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=5">
+<link rel="stylesheet" href="/static/css/app.css?v=3">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="page-head">
+      <div class="ph-mark">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 6h10M4 12h16M4 18h7"/><circle cx="17" cy="6" r="2.2"/><circle cx="21" cy="12" r="2.2"/><circle cx="13" cy="18" r="2.2"/>
+        </svg>
+      </div>
+      <h1>用户登录</h1>
+      <div class="sub">API 聚合网站 · 登录后进入个人中心</div>
+    </div>
+    <div id="err-box"></div>
+    <form id="login-form">
+      <label>用户名</label>
+      <input type="text" name="username" autocomplete="username" required>
+      <label>密码</label>
+      <input type="password" name="password" autocomplete="current-password" required>
+      <button class="btn btn-primary" type="submit">登录</button>
+    </form>
+    <p style="margin-top:16px;font-size:13px;color:var(--ink-dim);text-align:center;">没有账号？<a href="register.html">立即注册</a>，或联系管理员开通</p>
+  </div>
+</div>
+<script src="/static/js/common.js"></script>
+<script src="/static/js/api.js?v=2"></script>
+<script>
+document.getElementById('login-form').addEventListener('submit', async function (e) {
+  e.preventDefault();
+  const btn = this.querySelector('button');
+  btn.disabled = true; btn.textContent = '登录中…';
+  const errBox = document.getElementById('err-box');
+  errBox.innerHTML = '';
+  try {
+    await Api.call('/api/user.php?route=login', {
+      method: 'POST',
+      body: { username: this.username.value, password: this.password.value },
+    }, true);
+    window.location.href = '/user/index.html';
+  } catch (err) {
+    errBox.innerHTML = '<div class="alert err">' + App.esc(err.message) + '</div>';
+    btn.disabled = false; btn.textContent = '登录';
+  }
+});
+(function () {
+  const errBox = document.getElementById('err-box');
+  if (errBox && new URLSearchParams(location.search).has('registered')) {
+    errBox.innerHTML = '<div class="alert ok">注册成功，请登录</div>';
+  }
+})();
+</script>
+</body>
+</html>

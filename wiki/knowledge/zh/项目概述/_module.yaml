@@ -1,0 +1,16 @@
+schema_version: 1
+module_path: 项目概述
+title: 项目概述
+scope:
+    - docs/README.md
+    - index.html
+    - 404.html
+    - common/bootstrap.php
+    - common/functions.php
+    - common/config.php
+source_files: []
+depends_on: []
+related_to:
+    - 核心模块
+    - 后端
+    - 前端

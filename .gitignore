@@ -1,0 +1,36 @@
+# 运行时文件（不纳入备份）
+proxy/mihomo.log
+proxy/mihomo.pid
+proxy/cache.db
+proxy/keepalive.log
+proxy/node_switch.lock
+proxy/.mimosa/
+.mimosa/
+# 运行时调试日志（PHP/网关写入，勿入库）
+runtime/*.log
+
+# 安装/迁移运行时状态（每台机器安装后各自生成，勿入库）
+install/.migrated
+install/install.lock
+# 敏感配置（含节点凭据，重装后通过后台「更新订阅」重新生成）
+proxy/config.yaml
+# 站点配置文件（含数据库/管理员凭据，由安装流程生成，禁止入库）
+common/config.php
+# 订阅链接（含 token 凭据，重装后通过后台「更新订阅」重新生成）
+proxy/sub_url.txt
+
+# 敏感目录
+.keys/
+
+# 知识库索引（MCP 服务自动生成，可重建）
+wiki/index/
+
+# 环境相关配置文件（宝塔按本机生成，换环境拉取会导致离奇 404）
+.user.ini
+
+# 打包/备份文件
+*.zip
+*.tar.gz
+
+# 订阅更新运行标记（后台「更新订阅」后生成，无需入库）
+proxy/sub_updated.txt

@@ -1,0 +1,45 @@
+<?php
+/** 管理员 API 源测试路由（探测逻辑见 common/probe-source.php，与转发链路同一套语义） */
+declare(strict_types=1);
+
+require_once __DIR__ . '/../../common/probe-source.php';
+
+/** 取源记录 + 第一个启用密钥明文 */
+function admin_probe_target(int $id): array
+{
+    $stmt = db()->prepare('SELECT * FROM api_sources WHERE id = ?');
+    $stmt->execute([$id]);
+    $source = $stmt->fetch();
+    if (!$source) { api_err('源不存在'); }
+    $kstmt = db()->prepare('SELECT key_value FROM source_keys WHERE source_id = ? AND enabled = 1 ORDER BY id ASC LIMIT 1');
+    $kstmt->execute([$id]);
+    $kv = $kstmt->fetchColumn();
+    if (!$kv) { api_err('该源没有启用的密钥'); }
+    return [$source, key_decrypt((string)$kv)];
+}
+
+if ($route === 'source_fetch_models') {
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $b = api_body();
+    $id = (int)($b['id'] ?? 0);
+    if ($id <= 0) { api_err('ID 无效'); }
+    [$source, $key] = admin_probe_target($id);
+    $r = source_probe_models($source, $key);
+    if (!$r['ok']) { api_err($r['error'], 500); }
+    api_ok(['models' => $r['models'], 'url' => $r['url']]);
+}
+
+if ($route === 'source_test' || $route === 'balance') {
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $b = api_body();
+    $id = (int)($b['id'] ?? 0);
+    if ($id <= 0) { api_err('ID 无效'); }
+    [$source, $key] = admin_probe_target($id);
+    $r = source_probe_test($source, $key);
+    if (!$r['ok']) { api_err('测试失败：' . $r['error'], 500); }
+    if ($route === 'balance') {
+        api_ok(['status' => 'ok', 'balance' => $r['usage'], 'message' => '查询成功']);
+    }
+    api_ok(['status' => 'ok', 'message' => '连接正常']);
+}

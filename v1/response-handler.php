@@ -1,0 +1,156 @@
+<?php
+/**
+ * 响应处理：输出、日志、计费、错误处理
+ */
+declare(strict_types=1);
+
+require_once __DIR__ . '/../common/responses.php';
+require_once __DIR__ . '/../common/anthropic.php';
+
+function handle_successful_response(
+    array $resp, 
+    bool $stream, 
+    bool $isResponses, 
+    bool $isAnthropic,
+    array $client,
+    array $used,
+    string $usedModel,
+    int $ms,
+    int $chars,
+    string $reqAt,
+    array $upstreamBody
+): void {
+    $r = $resp['result'];
+    
+    if (!$stream) {
+        header('Content-Type: application/json; charset=utf-8');
+        if ($isResponses) {
+            $up = json_decode($r['body'], true);
+            echo json_encode(responses_chat_to_response(is_array($up) ? $up : []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } elseif ($isAnthropic) {
+            $up = json_decode($r['body'], true);
+            echo json_encode(chat_response_to_anthropic(is_array($up) ? $up : []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } else {
+            echo $r['body'];
+        }
+    }
+    
+    // 先结束连接，再写日志
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    }
+    
+    // token 统计
+    $tokens = ['prompt' => 0, 'completion' => 0, 'cached' => 0];
+    if ($r['ok']) {
+        if ($stream) {
+            $tokens = extract_usage_tokens($resp['usage'], true);
+        } else {
+            $up = json_decode($r['body'], true);
+            $tokens = extract_usage_tokens(is_array($up) ? ($up['usage'] ?? null) : null, false);
+        }
+    }
+    
+    log_request($client, $used, $resp['source_key'] ?? null, $usedModel, $stream, true, $r['http'], $ms, $chars, '', $tokens, json_encode($upstreamBody, JSON_UNESCAPED_UNICODE), $reqAt);
+    try {
+        billing_charge($client, (int)($used['id'] ?? 0), $usedModel, $tokens, billing_last_insert_id());
+    } catch (Throwable $e) {
+        error_log('[billing_charge] failed: ' . $e->getMessage()); // 响应已发出，记录留痕供对账
+    }
+}
+
+function handle_failed_response(
+    array $resp,
+    bool $stream,
+    bool $isAnthropic,
+    array $client,
+    array $used,
+    string $usedModel,
+    int $ms,
+    int $chars,
+    string $reqAt,
+    array $upstreamBody
+): void {
+    $r = $resp['result'];
+    $diag = msg_diag_summary($upstreamBody);
+    $outCode = ($r['http'] === 404) ? 502 : $r['http'];
+    
+    $emitError = static function (string $raw, string $fallback, int $code) use ($isAnthropic): void {
+        if ($isAnthropic) {
+            echo (string)json_encode(client_upstream_error($raw, $fallback, $code), JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        $up = json_decode($raw, true);
+        if (is_array($up) && isset($up['error'])) {
+            echo $raw;
+            return;
+        }
+        echo (string)json_encode(['error' => ['message' => $fallback, 'type' => 'upstream_error', 'code' => $code]], JSON_UNESCAPED_UNICODE);
+    };
+    
+    if (!$stream) {
+        http_response_code($outCode ?: 502);
+        header('Content-Type: application/json; charset=utf-8');
+        $emitError((string)$r['body'], (string)$r['error'], $outCode ?: 502);
+    } else {
+        $effectiveCode = $outCode ?: 502;
+        if (!headers_sent()) {
+            http_response_code($effectiveCode);
+            header('Content-Type: application/json; charset=utf-8');
+            $emitError((string)$r['body'], (string)$r['error'], $effectiveCode);
+        } elseif ($isAnthropic) {
+            echo 'event: error' . "\n";
+            echo 'data: ' . (string)json_encode(client_upstream_error((string)$r['body'], (string)$r['error'], $effectiveCode), JSON_UNESCAPED_UNICODE) . "\n\n";
+            stream_flush();
+        } else {
+            echo 'error: upstream_error' . "\n";
+            echo 'data: ' . (string)json_encode(['error' => ['message' => $r['error'], 'type' => 'upstream_error', 'code' => $effectiveCode]], JSON_UNESCAPED_UNICODE) . "\n\n";
+            echo "data: [DONE]\n\n";
+            stream_flush();
+        }
+    }
+    
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    }
+    
+    log_request($client, $used, $resp['source_key'] ?? null, $usedModel, $stream, false, $r['http'], $ms, $chars, $r['error'], [], json_encode($upstreamBody, JSON_UNESCAPED_UNICODE), $reqAt, $r['body'] . "\n\n=====MSG-DIAG=====\n" . $diag);
+}
+
+/**
+ * 消息诊断摘要
+ */
+function msg_diag_summary(array $body): string
+{
+    $msgs = $body['messages'] ?? [];
+    if (!is_array($msgs)) {
+        return 'messages: not-an-array';
+    }
+    
+    $lines = ['thinking=' . json_encode($body['thinking'] ?? null) . ' reasoning_effort=' . json_encode($body['reasoning_effort'] ?? null) . ' total_messages=' . count($msgs)];
+    
+    foreach ($msgs as $i => $m) {
+        if (!is_array($m)) {
+            $lines[] = "#$i <non-array>";
+            continue;
+        }
+        
+        $role = (string)($m['role'] ?? '?');
+        $content = $m['content'] ?? null;
+        $hasContent = is_array($content) ? count($content) > 0 : (string)($content ?? '') !== '';
+        $tc = $m['tool_calls'] ?? null;
+        $rc = $m['reasoning_content'] ?? null;
+        
+        $flag = '';
+        if ($role === 'assistant' && is_array($tc) && count($tc) > 0 && ($rc === null || $rc === '')) {
+            $flag = '  <<< tool_calls WITHOUT reasoning_content';
+        }
+        
+        $lines[] = "#$i role=$role content=" . ($hasContent ? 'Y' : 'N')
+            . ' tool_calls=' . (is_array($tc) ? count($tc) : 'N')
+            . ' reasoning_content=' . ($rc !== null && $rc !== '' ? 'Y' : 'N')
+            . $flag;
+    }
+    
+    return implode("\n", $lines);
+}
