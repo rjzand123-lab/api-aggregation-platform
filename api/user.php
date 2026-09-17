@@ -39,6 +39,7 @@ switch ($route) {
     case 'key_create':
     case 'key_toggle':
     case 'key_ds_toggle':
+    case 'key_rep_toggle':
     case 'key_delete':
         require __DIR__ . '/user-routes/keys.php';
         break;

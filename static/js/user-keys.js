@@ -45,7 +45,7 @@
       </div>
       <div class="card">
         <table>
-          <tr><th>备注</th><th>类型</th><th>DS优化</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
+          <tr><th>备注</th><th>类型</th><th>DS优化</th><th>复读熔断</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
           <tbody id="key-rows"></tbody>
         </table>
         ${keys.length ? '' : '<p class="empty">还没有密钥，点击右上角「新建密钥」创建</p>'}
@@ -58,6 +58,7 @@
         <td><b>${T(k.name)}</b></td>
         <td>${typeBadge(k.key_type)}</td>
         <td>${k.ds_opt ? '<span class="badge on" title="网关自动为 DeepSeek 模型注入 thinking+temperature=0.1">开</span>' : '<span class="badge off" title="默认关闭">关</span>'}</td>
+        <td>${k.rep_detect ? '<span class="badge on" title="检测到模型复读死循环时强制截断输出">开</span>' : '<span class="badge off" title="默认关闭，原样透传">关</span>'}</td>
         <td>${+k.daily_limit > 0 ? fmt(k.daily_limit) + ' 次/日' : '<span class="muted">不限</span>'}</td>
         <td>${fmt(k.request_count)}</td>
         <td>${k.enabled ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
@@ -65,6 +66,7 @@
           <div class="row-actions">
             <button class="btn sm ghost" data-act="quota" data-id="${k.id}" title="已消费 ${money(k.quota_used)} 元">封顶</button>
             <button class="btn sm ghost" data-act="ds" data-id="${k.id}">${k.ds_opt ? '关DS优化' : '开DS优化'}</button>
+            <button class="btn sm ghost" data-act="rep" data-id="${k.id}">${k.rep_detect ? '关熔断' : '开熔断'}</button>
             <button class="btn sm ghost" data-act="toggle" data-id="${k.id}">${k.enabled ? '停用' : '启用'}</button>
             <button class="btn sm danger" data-act="delete" data-id="${k.id}">删除</button>
           </div>
@@ -83,6 +85,9 @@
       } else if (el.dataset.act === 'ds') {
         await Api.call('/api/user.php?route=key_ds_toggle', { method: 'POST', body: { key_id: id }, csrf: true });
         App.flash('已切换 DS 优化'); loadKeys();
+      } else if (el.dataset.act === 'rep') {
+        await Api.call('/api/user.php?route=key_rep_toggle', { method: 'POST', body: { key_id: id }, csrf: true });
+        App.flash('已切换复读熔断'); loadKeys();
       } else {
         await Api.call('/api/user.php?route=key_toggle', { method: 'POST', body: { key_id: id }, csrf: true });
         App.flash('已切换状态'); loadKeys();

@@ -202,5 +202,5 @@ curl -H "Authorization: Bearer <密钥>" https://你的域名/v1/user/balance
 ## 安全建议
 
 - 安装完成后删除 `install/` 目录
-- `common/config.php` 含数据库密码与管理员哈希，勿提交公开仓库
+- `common/config.php` 含数据库密码（系统级密钥），勿提交公开仓库；管理员账号密码不落文件，存于数据库 `admins` 表（Argon2id 哈希）
 - 会话 Cookie：HttpOnly + SameSite=Lax；写操作 CSRF 校验；管理员路径建议自用限制

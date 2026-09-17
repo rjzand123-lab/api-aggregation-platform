@@ -58,10 +58,11 @@ function curl_apply_proxy(\CurlHandle $ch, array $source): void
  * @param array  $body   请求体(已按源映射，内部规范格式=OpenAI chat)
  * @param bool   $stream 是否流式
  * @param string $outProtocol 输出协议：'chat' | 'responses' | 'anthropic'
+ * @param bool   $repDetect 密钥级复读熔断开关：true 时流式输出挂载复读检测（检测到复读死循环强制截断）
  * @param array|null $usageRef 引用参数：流式时用于回传捕获到的 usage（含缓存token）
  * @return array ['ok'=>bool, 'http'=>int, 'body'=>string, 'error'=>string, 'retry_after'=>int|null]
  */
-function forward_request(array $source, string $upstreamKey, array $body, bool $stream, string $outProtocol = 'chat', ?array &$usageRef = null): array
+function forward_request(array $source, string $upstreamKey, array $body, bool $stream, string $outProtocol = 'chat', bool $repDetect = false, ?array &$usageRef = null): array
 {
     $up = upstream_build_request($source, $upstreamKey, $body, $stream);
     $ch = curl_init($up['url']);
@@ -109,7 +110,8 @@ function forward_request(array $source, string $upstreamKey, array $body, bool $
             $frSeen,
             $streamMeta,
             (string)($body['model'] ?? ''),
-            $anthropicConverter
+            $anthropicConverter,
+            $repDetect
         ));
     }
     $respBody = curl_exec($ch);

@@ -50,7 +50,7 @@ if (in_array($route, ['source_fetch_models', 'source_test', 'balance'], true)) {
 }
 
 // ---------- 密钥管理 ----------
-if (in_array($route, ['keys', 'key_create', 'key_toggle', 'key_delete', 'key_type_update', 'key_ds_toggle', 'key_batch'], true)) {
+if (in_array($route, ['keys', 'key_create', 'key_toggle', 'key_delete', 'key_type_update', 'key_ds_toggle', 'key_rep_toggle', 'key_batch'], true)) {
     require __DIR__ . '/admin-routes/keys.php';
     exit;
 }

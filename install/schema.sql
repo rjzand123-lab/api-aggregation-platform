@@ -17,6 +17,16 @@ CREATE TABLE IF NOT EXISTS users (
     UNIQUE KEY uk_username (username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户';
 
+-- 管理员表：凭据迁库（认证唯一来源；config.php admin 段不再用于认证）
+CREATE TABLE IF NOT EXISTS admins (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) NOT NULL COMMENT '登录名',
+    pass_hash VARCHAR(255) NOT NULL COMMENT '密码哈希（Argon2id）',
+    enabled TINYINT NOT NULL DEFAULT 1 COMMENT '0=禁用 1=启用',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_username (username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='管理员';
+
 -- API源配置表：每个上游服务一个源（智谱/DeepSeek/NVIDIA/…）；user_id 非空=用户自接源，NULL=后台全局源
 -- 上游密钥不再存在本表，每个源可配多个密钥，见 source_keys 表
 CREATE TABLE IF NOT EXISTS api_sources (
@@ -68,6 +78,7 @@ CREATE TABLE IF NOT EXISTS client_keys (
     key_value VARCHAR(100) NOT NULL COMMENT '密钥(Bearer值)，SHA-256 哈希（h:前缀），不存明文',
     key_type TINYINT NULL COMMENT '密钥类型：0=免费 1=中等 2=高级 3=通用 4=付费 5=全权限，NULL=超级密钥(全权限)',
     ds_opt TINYINT NOT NULL DEFAULT 0 COMMENT 'DeepSeek优化开关:0=关 1=开',
+    rep_detect TINYINT NOT NULL DEFAULT 0 COMMENT '复读熔断开关:0=关 1=开（检测到模型复读死循环时强制截断输出）',
     enabled TINYINT NOT NULL DEFAULT 1 COMMENT '0=禁用 1=启用',
     daily_limit INT NOT NULL DEFAULT 0 COMMENT '每日请求上限，0=不限',
     quota_limit DECIMAL(12,6) NOT NULL DEFAULT 0 COMMENT '本密钥累计消费封顶(元)，0=不限',

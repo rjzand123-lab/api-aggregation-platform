@@ -25,9 +25,10 @@ require_once __DIR__ . '/proxy-retry.php';
  * @param int|null    $userId      客户端用户ID（备用源同样优先自有源）
  * @param bool        $allowModelSwitch 是否允许在同源内换模型（仅 auto 模式为 true）
  * @param int|null    $tierHint    请求带档位前缀（free/mid/high）时，备用源也限定同档位；null=不限
+ * @param bool        $repDetect   密钥级复读熔断开关：true 时流式输出挂载复读检测（检测到复读死循环强制截断）
  * @return array ['result'=>..., 'source'=>..., 'source_key'=>?array, 'switched'=>bool, 'usage'=>?array, 'model'=>string]
  */
-function proxy_with_failover(array $source, array $body, bool $stream, string $clientModel, ?int $keyType = null, string $outProtocol = 'chat', ?int $userId = null, bool $allowModelSwitch = false, ?int $tierHint = null): array
+function proxy_with_failover(array $source, array $body, bool $stream, string $clientModel, ?int $keyType = null, string $outProtocol = 'chat', ?int $userId = null, bool $allowModelSwitch = false, ?int $tierHint = null, bool $repDetect = false): array
 {
     $keys = source_keys_enabled((int)$source['id']);
     $lastFail = null;
@@ -39,16 +40,16 @@ function proxy_with_failover(array $source, array $body, bool $stream, string $c
     // 失败计数统一在 log_request() 之后由调用方异步写（fastcgi_finish_request 之后）。
     // 走代理的源：若因连接失败/超时（http==0，节点问题）失败，自动切换 mihomo 节点重试，
     // 最多尝试 PROXY_NODE_MAX_SWITCH 个不同节点；上游返回明确错误（http>0）不切换节点。
-    $attempt = function (array $src, ?array $sk, string $keyPlain, array $reqBody) use ($stream, $outProtocol): array {
+    $attempt = function (array $src, ?array $sk, string $keyPlain, array $reqBody) use ($stream, $outProtocol, $repDetect): array {
         $usageRef = null;
-        $result = forward_request($src, $keyPlain, $reqBody, $stream, $outProtocol, $usageRef);
+        $result = forward_request($src, $keyPlain, $reqBody, $stream, $outProtocol, $repDetect, $usageRef);
         if (!$result['ok'] && (int)$result['http'] === 0 && !empty($src['use_proxy'])) {
             for ($i = 0; $i < PROXY_NODE_MAX_SWITCH; $i++) {
                 if (mihomo_switch_next() === null) {
                     break; // 无更多可切换节点
                 }
                 $usageRef = null;
-                $result = forward_request($src, $keyPlain, $reqBody, $stream, $outProtocol, $usageRef);
+                $result = forward_request($src, $keyPlain, $reqBody, $stream, $outProtocol, $repDetect, $usageRef);
                 if ($result['ok'] || (int)$result['http'] !== 0) {
                     break; // 成功或上游返回明确错误，停止切换
                 }

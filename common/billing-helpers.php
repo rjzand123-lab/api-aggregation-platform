@@ -25,10 +25,17 @@ function billing_fmt(float $v, int $dec = 2): string
     return number_format($v, $dec, '.', '');
 }
 
-/** 流水操作者名：后台动作用管理员账号，网关扣费用 system，卡密兑换用 redeem */
+/** 流水操作者名：优先取当前登录管理员的会话名（登录路由写入）；无会话（CLI/定时任务）时从 admins 表取首个启用管理员；最终兜底 'admin'。网关扣费用 system，卡密兑换用 redeem */
 function billing_operator(): string
 {
-    return (string)($GLOBALS['config']['admin']['user'] ?? 'admin');
+    $name = (string)($_SESSION['admin_name'] ?? '');
+    if ($name !== '') {
+        return $name;
+    }
+    $stmt = db()->prepare('SELECT username FROM admins WHERE enabled = 1 ORDER BY id ASC LIMIT 1');
+    $stmt->execute();
+    $dbName = (string)$stmt->fetchColumn();
+    return $dbName !== '' ? $dbName : 'admin';
 }
 
 /**

@@ -33,7 +33,7 @@ if ($route === 'user_create') {
     // 与前台注册同一密码基线：≥8 位且含字母数字
     if (register_validate_password($password) !== null) { api_err('密码须为 8-72 位且同时包含字母和数字'); }
     $level = max(0, min(2, (int)($b['level'] ?? 1)));
-    $pass_hash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
+    $pass_hash = password_hash($password, PASSWORD_ARGON2ID);
     try {
         $stmt = db()->prepare('INSERT INTO users (username, pass_hash, level) VALUES (?, ?, ?)');
         $stmt->execute([$username, $pass_hash, $level]);
@@ -69,7 +69,7 @@ if ($route === 'user_set_level' || $route === 'user_toggle' || $route === 'user_
     } elseif ($route === 'user_reset_pass') {
         $newPass = (string)($b['password'] ?? '');
         if (register_validate_password($newPass) !== null) { api_err('新密码须为 8-72 位且同时包含字母和数字'); }
-        $pass_hash = password_hash($newPass, PASSWORD_BCRYPT, ['cost' => 12]);
+        $pass_hash = password_hash($newPass, PASSWORD_ARGON2ID);
         db()->prepare('UPDATE users SET pass_hash = ? WHERE id = ?')->execute([$pass_hash, $id]);
     }
     api_ok();

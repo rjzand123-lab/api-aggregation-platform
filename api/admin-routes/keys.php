@@ -9,6 +9,7 @@ if ($route === 'keys') {
         $k['type_name'] = key_type_name($k['key_type']);
         $k['enabled'] = (int)$k['enabled'] === 1;
         $k['ds_opt'] = (int)$k['ds_opt'] === 1;
+        $k['rep_detect'] = (int)$k['rep_detect'] === 1;
         $k['request_count'] = (int)$k['request_count'];
         $k['daily_limit'] = (int)$k['daily_limit'];
         $k['key_value'] = ''; // 哈希存储，明文仅创建时展示一次
@@ -29,6 +30,7 @@ if ($route === 'key_create') {
     $daily = max(0, (int)($b['daily_limit'] ?? 0));
     if ($daily > 1000000) { api_err('日限额过大（上限 100 万次/日）', 400); }
     $dsOpt = !empty($b['ds_opt']) ? 1 : 0;
+    $repDetect = (int)($b['rep_detect'] ?? 0) ? 1 : 0; // 与用户端 key_create 一致：显式 int 转换，字符串 "0" 不会误判
     if ($userId !== null) {
         $ux = db()->prepare('SELECT id FROM users WHERE id = ?');
         $ux->execute([$userId]);
@@ -37,13 +39,13 @@ if ($route === 'key_create') {
     $key = 'sk-' . bin2hex(random_bytes(24));
     // 超级密钥（不绑定用户）= 全权限：key_type 存 NULL
     $storeType = $userId === null ? null : $keyType;
-    db()->prepare('INSERT INTO client_keys (user_id, name, key_value, key_type, ds_opt, daily_limit, enabled) VALUES (?,?,?,?,?,?,1)')
-        ->execute([$userId, $name, key_hash($key), $storeType, $dsOpt, $daily]);
+    db()->prepare('INSERT INTO client_keys (user_id, name, key_value, key_type, ds_opt, rep_detect, daily_limit, enabled) VALUES (?,?,?,?,?,?,?,1)')
+        ->execute([$userId, $name, key_hash($key), $storeType, $dsOpt, $repDetect, $daily]);
     cache_clear('keys');
     api_ok(['id' => (int)db()->lastInsertId(), 'key_value' => $key]);
 }
 
-if ($route === 'key_toggle' || $route === 'key_delete' || $route === 'key_type_update' || $route === 'key_ds_toggle') {
+if ($route === 'key_toggle' || $route === 'key_delete' || $route === 'key_type_update' || $route === 'key_ds_toggle' || $route === 'key_rep_toggle') {
     api_csrf();
     if ($method !== 'POST') { api_err('仅支持 POST', 405); }
     $b = api_body();
@@ -72,6 +74,11 @@ if ($route === 'key_toggle' || $route === 'key_delete' || $route === 'key_type_u
         $affected = $stmt->rowCount();
     } elseif ($route === 'key_ds_toggle') {
         $stmt = db()->prepare('UPDATE client_keys SET ds_opt = 1 - ds_opt WHERE id = ?');
+        $stmt->execute([$id]);
+        $affected = $stmt->rowCount();
+    } elseif ($route === 'key_rep_toggle') {
+        // 复读熔断开关：检测到模型复读死循环时强制截断输出（密钥级，默认关=原样透传）
+        $stmt = db()->prepare('UPDATE client_keys SET rep_detect = 1 - rep_detect WHERE id = ?');
         $stmt->execute([$id]);
         $affected = $stmt->rowCount();
     }

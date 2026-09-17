@@ -104,6 +104,7 @@ function chat_final_chunk(?array $streamMeta, ?array $usage): string
  * @param bool $frSeen 引用：是否已向客户端输出过带非空 finish_reason 的帧（chat 客户端兜底判定）
  * @param array $streamMeta 引用：最近帧的 id/created/model，供合成末帧复用
  * @param callable|null $anthropicConverterRef 引用：返回 Anthropic 转换器闭包，供流结束时刷新残留缓冲
+ * @param bool $repDetect 密钥级复读熔断开关：true 才挂载复读检测（检测到模型复读死循环时强制截断输出）
  */
 function make_stream_writer(
     array $source,
@@ -116,7 +117,8 @@ function make_stream_writer(
     bool &$frSeen,
     array &$streamMeta,
     string $modelHint,
-    ?callable &$anthropicConverterRef = null
+    ?callable &$anthropicConverterRef = null,
+    bool $repDetect = false
 ): callable {
     require_once __DIR__ . '/anthropic-stream-in.php';
     $toChat = upstream_is_anthropic($source) ? anthropic_stream_to_chat($streamErr) : null;
@@ -124,9 +126,10 @@ function make_stream_writer(
         $anthropicConverterRef = $toChat;
     }
     $toClient = stream_client_converter($outProtocol, $modelHint);
-    $repDetect = repetition_detector($repStopped);
+    // 复读熔断为密钥级开关：默认关闭（原样透传，避免误伤 MD 表格/代码块等重复结构），仅开启的密钥才挂载检测器
+    $repDetector = $repDetect ? repetition_detector($repStopped) : null;
 
-    return function ($ch, $chunk) use ($toChat, $toClient, $repDetect, &$usageRef, &$errBuf, &$isErr, &$streamErr, &$frSeen, &$streamMeta): int {
+    return function ($ch, $chunk) use ($toChat, $toClient, $repDetector, &$usageRef, &$errBuf, &$isErr, &$streamErr, &$frSeen, &$streamMeta): int {
         $len = strlen((string)$chunk);
         if ($isErr === null) {
             $isErr = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE) >= 400;
@@ -145,7 +148,7 @@ function make_stream_writer(
         $doneSeen = false;
         stream_scan_chat($frames, $frSeen, $streamMeta, $doneSeen);
         $delta = stream_text_delta($frames);
-        if ($delta !== '' && $repDetect($delta)) {
+        if ($repDetector !== null && $delta !== '' && $repDetector($delta)) {
             stream_finish($toClient, $frSeen, $streamMeta, $usageRef);
             stream_flush();
             return 0;

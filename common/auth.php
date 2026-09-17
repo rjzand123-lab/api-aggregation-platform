@@ -50,15 +50,21 @@ function auth_bearer(): ?array
     return $row;
 }
 
-/** 登录后台：校验账号密码 */
+/** 登录后台：校验账号密码（唯一来源 admins 表，config.php 不再参与认证） */
 function admin_login(string $user, string $pass): bool
 {
-    $c = $GLOBALS['config']['admin'];
-    if ($c['pass_hash'] === '' || !password_verify($pass, $c['pass_hash'])) {
+    $stmt = db()->prepare('SELECT id, username, pass_hash FROM admins WHERE username = ? AND enabled = 1 LIMIT 1');
+    $stmt->execute([$user]);
+    $row = $stmt->fetch();
+    if (!$row || !hash_equals((string)$row['username'], $user) || !password_verify($pass, (string)$row['pass_hash'])) {
         return false;
     }
-    // 参数绑定比较
-    return hash_equals((string)$c['user'], $user);
+    // 懒迁移：登录成功且仍是旧算法（非 $argon2id$ 前缀）→ 用本次明文密码升级为 Argon2id 并写回
+    if (strncmp((string)$row['pass_hash'], '$argon2id$', 10) !== 0) {
+        db()->prepare('UPDATE admins SET pass_hash = ? WHERE id = ?')
+           ->execute([password_hash($pass, PASSWORD_ARGON2ID), (int)$row['id']]);
+    }
+    return true;
 }
 
 /**

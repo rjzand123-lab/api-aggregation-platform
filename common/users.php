@@ -100,6 +100,11 @@ function user_login(string $username, string $password): ?array
     if ((int)$u['enabled'] !== 1) {
         return null;
     }
+    // 懒迁移：登录成功且仍是旧算法 → 用本次明文密码升级为 Argon2id 并写回
+    if (strncmp($hash, '$argon2id$', 10) !== 0) {
+        db()->prepare('UPDATE users SET pass_hash = ? WHERE id = ?')
+           ->execute([password_hash($password, PASSWORD_ARGON2ID), (int)$u['id']]);
+    }
     return $u;
 }
 

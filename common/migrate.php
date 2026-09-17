@@ -33,7 +33,7 @@ if (!function_exists('db_has_table')) {
 }
 
 /** 迁移版本号：新增迁移步骤时 +1，同时确保旧版本标记文件失效（重新执行迁移后自动覆盖） */
-define('DB_MIGRATION_VERSION', '21');
+define('DB_MIGRATION_VERSION', '23');
 
 /** 执行迁移（重复调用安全）；首次完成后写入版本标记，后续请求直接跳过全部检测 */
 function migrate_db(): void
@@ -85,6 +85,10 @@ function migrate_columns(): void
     // 15. api_sources.use_proxy（源级代理开关）
     if (!db_has_column('api_sources', 'use_proxy')) {
         db()->prepare("ALTER TABLE api_sources ADD COLUMN use_proxy TINYINT NOT NULL DEFAULT 0 COMMENT '走代理开关:0=直连 1=经代理转发' AFTER extra_headers")->execute();
+    }
+    // 23. client_keys.rep_detect（密钥级复读熔断开关：检测到模型复读死循环时强制截断输出）
+    if (!db_has_column('client_keys', 'rep_detect')) {
+        db()->prepare("ALTER TABLE client_keys ADD COLUMN rep_detect TINYINT NOT NULL DEFAULT 0 COMMENT '复读熔断开关:0=关 1=开（检测到模型复读死循环时强制截断输出）' AFTER ds_opt")->execute();
     }
 }
 

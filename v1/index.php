@@ -90,7 +90,9 @@ if ($stream) {
 }
 
 $clientProtocol = $isResponses ? 'responses' : ($isAnthropic ? 'anthropic' : 'chat');
-$resp = proxy_with_failover($source, $upstreamBody, $stream, $model, $keyType, $clientProtocol, $userId, $autoMode, $modelTier);
+// 密钥级复读熔断开关：默认关（原样透传）；开启的密钥流式输出挂载复读检测（防模型复读死循环烧额度）
+$repDetect = !empty($client['rep_detect']) ? true : false;
+$resp = proxy_with_failover($source, $upstreamBody, $stream, $model, $keyType, $clientProtocol, $userId, $autoMode, $modelTier, $repDetect);
 $ms = (int)round((microtime(true) - $t0) * 1000);
 $r = $resp['result'];
 $used = $resp['source'];

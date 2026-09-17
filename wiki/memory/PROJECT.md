@@ -217,3 +217,13 @@
 - **结论**：金额安全审计（2026-09-16）：修复两高危漏洞——① billing_apply 扣费 balance 与流水 balance_after 均 clamp ≥0，杜绝充值小额后透支白嫖；② billing_charge 扣费累加 quota_used 后立即失效该密钥 auth 缓存行，封顶实时生效（原 15s TTL 窗口可被打穿）；另修 auth_cache_negative Redis 键错位（'auth:auth:xxx'→'auth:xxx'）恢复暴力枚举防护
 - **依据**：common/billing-core.php（GREATEST clamp + 扣费后 auth 缓存失效）、common/auth-cache.php（负缓存键修复）、实测脚本验证
 - **更新**：2026-09-16
+
+## 管理员凭据入库与密码哈希 Argon2id 升级
+- **结论**：管理员认证唯一来源为 admins 表（安装/迁移写入，config.php 不再存 admin 段）；密码哈希全面 Argon2id（PASSWORD_ARGON2ID），登录成功时旧 bcrypt 懒迁移；billing_operator() 优先取会话 admin_name（登录路由写入），config.admin.user 仅兜底。
+- **依据**：common/auth.php admin_login、common/users.php user_login、common/migrate-steps.php、install/do-config.php、api/admin-routes/auth.php、common/billing-helpers.php
+- **更新**：2026-09-16
+
+## config.php 彻底移除管理员凭据
+- **结论**：common/config.php 已删除 admin 段（user/pass_hash 均不落文件），认证与操作者名全部以 admins 表为来源；billing_operator() 无会话时从 admins 表取首个启用管理员名，最终兜底 'admin'。安装升级流程仍读旧 config 的 admin 段仅作一次性迁移兼容。
+- **依据**：common/config.php、common/billing-helpers.php billing_operator()、install/do.php、install/do-config.php、common/migrate-steps.php
+- **更新**：2026-09-16

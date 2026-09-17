@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 if ($route === 'keys') {
     $u = api_require_user();
-    $stmt = db()->prepare("SELECT id, name, key_type, ds_opt, '' AS key_value, enabled, daily_limit, request_count, quota_limit, quota_used, created_at FROM client_keys WHERE user_id = ? ORDER BY id DESC");
+    $stmt = db()->prepare("SELECT id, name, key_type, ds_opt, rep_detect, '' AS key_value, enabled, daily_limit, request_count, quota_limit, quota_used, created_at FROM client_keys WHERE user_id = ? ORDER BY id DESC");
     $stmt->execute([(int)$u['id']]);
     $rows = $stmt->fetchAll();
     foreach ($rows as &$row) {
@@ -12,6 +12,7 @@ if ($route === 'keys') {
         $row['type_name'] = key_type_name($row['key_type']);
         $row['enabled'] = (int)$row['enabled'] === 1;
         $row['ds_opt'] = (int)$row['ds_opt'] === 1;
+        $row['rep_detect'] = (int)$row['rep_detect'] === 1;
         $row['request_count'] = (int)$row['request_count'];
         $row['daily_limit'] = (int)$row['daily_limit'];
         $row['quota_limit'] = (float)$row['quota_limit'];
@@ -30,6 +31,7 @@ if ($route === 'key_create') {
     $keyType = (int)($body['key_type'] ?? 0);
     $daily = (int)($body['daily_limit'] ?? 0);
     $dsOpt = (int)($body['ds_opt'] ?? 0);
+    $repDetect = (int)($body['rep_detect'] ?? 0);
     if ($daily < 0) { api_err('日限额不能为负数', 400); }
     if ($daily > 1000000) { api_err('日限额过大（上限 100 万次/日）', 400); }
     if (!in_array($keyType, [0, 1, 2, 3], true)) { api_err('密钥类型不合法', 400); }
@@ -39,8 +41,8 @@ if ($route === 'key_create') {
     if ($name === '') { api_err('备注名不能为空', 400); }
     $key = 'sk-' . bin2hex(random_bytes(24));
     try {
-        db()->prepare('INSERT INTO client_keys (user_id, name, key_value, key_type, ds_opt, daily_limit, enabled) VALUES (?,?,?,?,?,?,1)')
-            ->execute([(int)$u['id'], $name, key_hash($key), $keyType, $dsOpt ? 1 : 0, $daily]);
+        db()->prepare('INSERT INTO client_keys (user_id, name, key_value, key_type, ds_opt, rep_detect, daily_limit, enabled) VALUES (?,?,?,?,?,?,?,1)')
+            ->execute([(int)$u['id'], $name, key_hash($key), $keyType, $dsOpt ? 1 : 0, $repDetect ? 1 : 0, $daily]);
     } catch (\PDOException $e) {
         if ($e->getCode() === '23000') { api_err('密钥已存在', 400); }
         error_log('[user key_create] ' . $e->getMessage());
@@ -70,6 +72,20 @@ if ($route === 'key_ds_toggle') {
     $body = api_body();
     $kid = (int)($body['key_id'] ?? 0);
     $stmt = db()->prepare('UPDATE client_keys SET ds_opt = 1 - ds_opt WHERE id = ? AND user_id = ?');
+    $stmt->execute([$kid, (int)$u['id']]);
+    if ($stmt->rowCount() === 0) { api_err('密钥不存在或无权操作', 404); }
+    cache_clear('keys');
+    api_ok();
+}
+
+if ($route === 'key_rep_toggle') {
+    $u = api_require_user();
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $body = api_body();
+    $kid = (int)($body['key_id'] ?? 0);
+    // 复读熔断开关：检测到模型复读死循环时强制截断输出（密钥级，默认关=原样透传）
+    $stmt = db()->prepare('UPDATE client_keys SET rep_detect = 1 - rep_detect WHERE id = ? AND user_id = ?');
     $stmt->execute([$kid, (int)$u['id']]);
     if ($stmt->rowCount() === 0) { api_err('密钥不存在或无权操作', 404); }
     cache_clear('keys');

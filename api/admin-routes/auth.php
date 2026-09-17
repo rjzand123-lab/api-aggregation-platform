@@ -17,6 +17,7 @@ if ($route === 'login') {
     api_session();
     session_regenerate_id(true);
     $_SESSION['admin_uid'] = 1;
+    $_SESSION['admin_name'] = trim((string)($body['username'] ?? '')); // 真实管理员名，供计费流水 operator 使用
     $_SESSION['last_active'] = time();
     api_ok(['admin' => 1]);
 }

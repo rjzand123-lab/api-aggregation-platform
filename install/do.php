@@ -118,7 +118,7 @@ $pdo->exec("USE `{$db_name}`");
 // fresh 模式：清空全部数据（先删外键相关表，再重建）
 if ($mode === 'fresh') {
     $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-    foreach (['rate_counters', 'request_logs', 'api_sources', 'client_keys', 'users'] as $t) {
+    foreach (['rate_counters', 'request_logs', 'api_sources', 'client_keys', 'users', 'admins'] as $t) {
         $pdo->exec("DROP TABLE IF EXISTS `{$t}`");
     }
     $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');

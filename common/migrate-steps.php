@@ -42,6 +42,19 @@ function migrate_tables(): void
     if (!db_has_column('request_logs', 'cached_tokens')) {
         db()->prepare('ALTER TABLE request_logs ADD COLUMN cached_tokens INT NOT NULL DEFAULT 0 AFTER error_message')->execute();
     }
+    // 6. admins 表（管理员凭据迁库；认证唯一来源）
+    if (!db_has_table('admins')) {
+        db()->prepare('CREATE TABLE IF NOT EXISTS admins (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, username VARCHAR(50) NOT NULL, pass_hash VARCHAR(255) NOT NULL, enabled TINYINT NOT NULL DEFAULT 1, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uk_username (username)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT=\'管理员\'')->execute();
+    }
+    // 从 config.php 导入现有管理员（仅当表空时执行一次；导入的旧 bcrypt 哈希由懒迁移升级）
+    $cnt = (int)db()->query('SELECT COUNT(*) FROM admins')->fetchColumn();
+    if ($cnt === 0) {
+        $c = $GLOBALS['config']['admin'] ?? ['user' => '', 'pass_hash' => ''];
+        if ($c['user'] !== '' && $c['pass_hash'] !== '') {
+            db()->prepare('INSERT INTO admins (username, pass_hash, enabled) VALUES (?, ?, 1)')
+               ->execute([$c['user'], $c['pass_hash']]);
+        }
+    }
 }
 
 /** 步骤6：用户等级迁移：两级(0/1)+付费开关 → 三级(0/1/2)（幂等，按条件更新） */

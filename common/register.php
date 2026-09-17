@@ -28,7 +28,7 @@ function register_validate_username(string $username): ?string
     return null;
 }
 
-/** 校验密码（≥8 位 ≤72 字节 bcrypt 上限，且同时含字母与数字），合法返回 null */
+/** 校验密码（≥8 位 ≤72 字节，且同时含字母与数字），合法返回 null */
 function register_validate_password(string $password): ?string
 {
     if (strlen($password) < 8 || strlen($password) > 72) {
@@ -42,11 +42,11 @@ function register_validate_password(string $password): ?string
 
 /**
  * 创建用户：level 固定 0（普通），绝不信客户端传入的 level/余额等字段；
- * bcrypt cost=12。成功返回 null，失败返回错误文案。
+ * Argon2id 哈希。成功返回 null，失败返回错误文案。
  */
 function register_create(string $username, string $password): ?string
 {
-    $passHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
+    $passHash = password_hash($password, PASSWORD_ARGON2ID);
     $db = db();
     $db->beginTransaction();
     try {
