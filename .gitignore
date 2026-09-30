@@ -38,3 +38,6 @@ proxy/sub_updated.txt
 runtime/coding-ref.last
 # 知识库派生索引（向量/图谱，可由 kb_index 重建；知识内容必须跟踪）
 wiki/index/
+
+# 更新订阅触发标记（运行产物）
+proxy/update.flag
