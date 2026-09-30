@@ -44,13 +44,13 @@ if (in_array($route, ['source_save', 'source_delete', 'source_toggle', 'source_c
     exit;
 }
 
-if (in_array($route, ['source_fetch_models', 'source_test', 'balance'], true)) {
+if (in_array($route, ['source_fetch_models', 'source_test', 'balance', 'source_speed_test'], true)) {
     require __DIR__ . '/admin-routes/source-test.php';
     exit;
 }
 
 // ---------- 密钥管理 ----------
-if (in_array($route, ['keys', 'key_create', 'key_toggle', 'key_delete', 'key_type_update', 'key_ds_toggle', 'key_rep_toggle', 'key_batch'], true)) {
+if (in_array($route, ['keys', 'key_create', 'key_toggle', 'key_delete', 'key_type_update', 'key_ds_toggle', 'key_rep_toggle', 'key_prefer_toggle', 'key_batch'], true)) {
     require __DIR__ . '/admin-routes/keys.php';
     exit;
 }
@@ -85,8 +85,8 @@ if (in_array($route, ['redeem_create', 'redeem_list', 'redeem_void'], true)) {
     exit;
 }
 
-// ---------- 系统设置（注册开关/会话超时/营销激励） ----------
-if (in_array($route, ['register_status', 'register_set', 'session_settings', 'session_set', 'marketing_settings', 'marketing_set'], true)) {
+// ---------- 系统设置（注册开关/会话超时/营销激励/模型命名模式） ----------
+if (in_array($route, ['register_status', 'register_set', 'session_settings', 'session_set', 'marketing_settings', 'marketing_set', 'naming_settings', 'naming_set'], true)) {
     require __DIR__ . '/admin-routes/settings.php';
     exit;
 }

@@ -227,3 +227,84 @@
 - **结论**：common/config.php 已删除 admin 段（user/pass_hash 均不落文件），认证与操作者名全部以 admins 表为来源；billing_operator() 无会话时从 admins 表取首个启用管理员名，最终兜底 'admin'。安装升级流程仍读旧 config 的 admin 段仅作一次性迁移兼容。
 - **依据**：common/config.php、common/billing-helpers.php billing_operator()、install/do.php、install/do-config.php、common/migrate-steps.php
 - **更新**：2026-09-16
+
+## groq 403 与 NVIDIA 410 故障排查
+- **结论**：groq 403 根因是 Groq 对香港/亚洲数据中心 IP 风控（连伪造 key 都 403=IP 先于鉴权被拒），须走美国原生节点；groq 流量走 MATCH→「宝可梦」组而非「AI服务」组（config.yaml 规则无 groq.com 专属规则），切组要在后台节点管理把「宝可梦」固定美国节点（cache.db 持久化，重启保留）。顺带修复 groq base_url 缺 /chat/completions + 模型 llama-3.1-8b-instant 已下架（换 openai/gpt-oss-120b/20b/qwen3.8-27b）。NVIDIA 410 = 配置模型 z-ai/glm-5.2 已 EOL(2026-08-21)，且 NVIDIA key 按模型授权（未授权模型返 404 Function not found），实测可用: nvidia/nemotron-3.5-lightning-30b-a3b(8s)/z-ai/glm-5.3-flash(慢不稳定)/deepseek-ai/deepseek-v4-flash-0731(22s 超网关测试20s)/meta/llama-3.2-11b-vision-instruct(13.8s vision)；b.ai 400 credit insufficient = 上游账户余额 0 需充值（网关无法修复）。
+- **依据**：2026-09-18 实测：groq 美国01节点 200 vs 香港/新加坡/日本全 403；NVIDIA 逐模型探测 404 Function not found for account；b.ai 全模型 balance=0
+- **更新**：2026-09-17
+
+## 测试连接显示模型与耗时
+- **结论**：「测试连接」成功提示已恢复显示模型+耗时：source_probe_test 现在返回 model（测试用首模型）与 ms（curl TOTAL_TIME 毫秒），admin/user 两端 source_test 路由透传，前端 App.flash 显示「连接正常（模型 xxx · xxxms）」。balance 查询不受影响（仍只显示余额）。改 JS 记得 bump sources.html 版本号（v4）。
+- **依据**：2026-09-18 实现：common/probe-source.php source_probe_test 返回 +model/+ms（curl total_time）；source_probe_http 返回 +ms；api/{admin,user}-routes/source-test.php source_test 成功透传 model/ms；static/js/{admin,user}-sources.js sourceProbe 拼接显示（模型 xx · xxxxms）；sources.html v3→v4
+- **更新**：2026-09-17
+
+## 谷歌Gemini源接入方式
+- **结论**：谷歌 Gemini 源接入要点：base_url 必须用 OpenAI 兼容端点 https://generativelanguage.googleapis.com/v1beta/openai/chat/completions（注意是 v1beta 不是 v1，/v1/openai/* 返回 404），protocol=openai + Authorization Bearer 即可，无需改代码；之前 401 是 base_url 配成了 Gemini 原生端点 /v1beta/interactions（该端点要求 x-goog-api-key 头且请求体不同，且 x-goog-api-key 与 Bearer 混用会被拒）。模型 ID 带/不带 models/ 前缀均可调用。
+- **依据**：2026-09-18 实测：谷歌源 key 为 OAuth 格式(AQ. 前缀)不能走 x-goog-api-key+原生端点混用；正确接入 = base_url 用 https://generativelanguage.googleapis.com/v1beta/openai/chat/completions + Authorization Bearer（v1beta 而非 v1！/v1/openai/* 404）；原生 /v1beta/models 需 x-goog-api-key 且不能与 Bearer 混用(401)；模型 ID 带不带 models/ 前缀均可。测试 200(4.9s)/模型列表 58 个
+- **更新**：2026-09-17
+
+## 模型列表模糊搜索过滤
+- **结论**：来源弹窗「支持模型」输入框兼作模糊搜索：获取模型列表后，在输入框敲关键词即实时过滤下方模型列表（按模型名包含匹配、大小写不敏感，如搜"3"列出所有含3的模型、搜"31"只剩含31的），空输入恢复显示全部；回车/点添加仍走原手动添加逻辑。admin 与 user 端弹窗同步实现，勾选用 data-i 原始索引不受过滤影响。
+- **依据**：2026-09-18 实现：static/js/{source-modal,user-source-modal}.js renderModels(keyword) 支持模型名包含过滤（大小写不敏感，data-i 保留原始索引保证勾选写回）；#models-input 加 input 事件实时过滤；placeholder 与 models-tip 文案更新；admin/user sources.html 弹窗 JS v2→v3。models-box 已有 max-height:220px 滚动
+- **更新**：2026-09-17
+
+## 停用源模型仍显示排查
+- **结论**：排查经验：/v1/models 模型列表不会泄漏停用源（WHERE status=1 过滤 + 停用即 cache_clear）；用户报告"停用后模型还在"时，先查启用源是否有同名模型（模型 id 带 tier 前缀+源内全名，客户端短名显示会撞名），勿用裸模型名匹配判定泄漏。
+- **依据**：2026-09-18 排查"停用源模型仍出现在 /v1/models"：代码正确（sources_for_user→sources_enabled 有 WHERE status=1 过滤），端到端实测停用(UPDATE+cache_clear)后立即生效。用户看到的"泄漏"是假阳性：同名模型跨源（deepseek-v4-flash 同时配置在停用的 DeepSeek 和启用的日日新；glm-5.3-flash 在停用的 b.ai 和启用的 NVIDIA(z-ai/glm-5.3-flash)），客户端显示短名导致误判。Redis sources_enabled 有 60s TTL，停用会调 cache_clear('sources') 立即清除。诊断时 Redis 缓存含旧数据是因为历史残留+裸名匹配误判。
+- **更新**：2026-09-17
+
+## 谷歌源模型取舍Lite优先
+- **结论**：谷歌免费 tier 源的可用模型取舍：能写代码且额度宽裕的是 gemini-3.5-flash-lite 与 gemini-3.1-flash-lite（RPM15/RPD500），非 lite 的 flash 系只 RPD20；Live/audio 系列全部仅支持 WebSocket 不可走 HTTP。已把 lite 排谷歌源模型列表首位。
+- **依据**：2026-09-18 谷歌源(41)模型列表调整：Lite 版优先。用户 Google AI Studio 免费 tier 限额：3.5-flash-lite / 3.1-flash-lite 为 RPM15/RPD500（宽裕），3.6/3.7/3.8-flash 仅 RPD20（一天20次）。Live 系列(3.8-live 等)虽显示无限制但只支持 WebSocket bidiGenerateContent，HTTP chat/completions 全部 400。实测 lite 写代码 200(2-3s)。新 models 顺序：[3.5-flash-lite, 3.1-flash-lite, 3.6-flash, 3.7-flash, 3.8-flash, 3.5-flash, 2.5-flash, 2.5-pro, 2.5-flash-lite, 3.5-transcribe]，vision 4 个。测试连接 200/2.1s，模型列表 58 个。
+- **更新**：2026-09-17
+
+## groq与NVIDIA免费模型配置
+- **结论**：免费模型配置：groq 免费=groq/compound(+mini)，NVIDIA 免费可用=nemotron-3.5-lightning-30b-a3b/glm-5.3-flash/nemotron-3-super-120b/nemotron-3-ultra-550b/laguna-xs-2.1/muse-glimmer-30b；NVIDIA 的 deepseek-v4-flash-0731 已近下线须移除。build 平台显示名(glm-5-3)与 API ID(glm-5.3 带点)不同，需实测确认。
+- **依据**：2026-09-18 groq 源(12)与 NVIDIA 源(3)模型配置更新：groq 免费模型为 groq/compound 与 groq/compound-mini（定价表价格列为 -），已排前两位；gpt-oss-120b/20b/qwen3.8-27b 收费（qwen 最贵 $4/1M out）。NVIDIA 实测免费可用：nemotron-3.5-lightning-30b-a3b(200/3.2s)、z-ai/glm-5.3-flash、nemotron-3-super-120b-a12b、nemotron-3-ultra-550b-a55b、poolside/laguna-xs-2.1、meta/muse-glimmer-30b；移除 deepseek-ai/deepseek-v4-flash-0731（build 平台标注 5 天后下线）；gemma-4-31b-it/kimi-k3 超时未授权。NVIDIA 模型列表共 82 个可拉取。
+- **更新**：2026-09-17
+
+## 模型标签系统 model_meta
+- **结论**：模型级标签存 model_meta 表(source_id+model_id 唯一): speed_ms/is_free/vision/coding/chat; 后台与用户端弹窗每模型勾选,「一键测速」批量写延迟; /v1/models 输出 labels 并按「免费优先→速度快优先」排序; pick_source/pick_random_source 同模型多源时同样免费+快优先。
+- **依据**：common/model-meta.php(读写辅助) + migrate.php v24 建表 + v1/models.php _models_dedup_and_attach_caps + common/source-selector.php 排序 + api/*-routes/source-test.php source_speed_test
+- **更新**：2026-09-17
+
+## API源列表页重构
+- **结论**：API源列表页已对齐最新页面写法（2026-09）：管理端与用户端头部均加「启用 N / 停用 N」统计徽章；管理端补空状态引导行并接线 source_clone 克隆按钮（副本+停用+密钥复制，同平台多 Key 主备刚需）。JS 版本号 bump 到 v5。
+- **依据**：static/js/admin-sources.js v5（统计徽章+空状态+克隆）、static/js/user-sources.js v5（统计徽章）；admin/user sources.html 引用 bump；后端 source_clone 早已就绪（api/admin-routes/source-manage.php）；wiki 卡片 前端/来源管理.md 已同步
+- **更新**：2026-09-18
+
+## 后台布局响应式与汉堡抽屉
+- **结论**：后台布局响应式重构（2026-09）：内容区 .container 去掉 max-width:1400px 上限，桌面全屏铺满无右侧空白（flex:1 自适应减侧边栏）；窄屏 ≤900px 侧边栏转汉堡抽屉（三线按钮变✕、遮罩/✕/点导航项三入口关闭、body.nav-open 锁滚动、resize 回桌面自动清理）。旧 640px 顶部横排导航已删除。sidebar.js 为全站公共注入点，改布局只动这一处+CSS。
+- **依据**：本次实现：static/css/admin-layout.css（.container 去 max-width + .hamburger/.nav-mask/.drawer-close 及 @media max-width:900px 抽屉）、static/js/sidebar.js（initDrawer 注入汉堡/遮罩/✕，resize 清理）、admin-components.css 删除旧 640px 横排逻辑；全站 16 个 HTML 引用 bump（admin-layout.css?v=7、admin-components.css?v=6、sidebar.js?v=2）；wiki 卡片 API调用层与公共组件.md 已同步
+- **更新**：2026-09-18
+
+## 获取模型列表图片勾选判定
+- **结论**：「从API获取模型列表」图片能力判定只信上游权威字段 input_modalities（含 image 才勾选），字段缺失/非数组一律不勾——不做按模型名猜测（guess_vision_model 已从活跃路径移除，避免"勾了但上游不支持图片"误导）；前端手动添加模型默认也不预勾图片，由用户确认。残留死代码：probe-models.php 的 api_fetch_models()（无调用方）仍引用 guess_vision_model。
+- **依据**：common/probe-source.php source_probe_models() + static/js/{source-modal,user-source-modal}.js（删 guessVision）；实测日日新 sensenova-6.8-flash-lite vision=YES 其余 no
+- **更新**：2026-09-24
+
+## 编程能力参考数据coding_ref
+- **结论**：编程能力参考（coding_ref）已落地：数据源=OpenRouter 官方模型目录（458模型，唯一实测可达的公开源；Artificial Analysis/LMArena/HF API 全 404/不可达），每天解析 description 官方自述编程信号存 S/A/B 分档+来源日期；调度内置在 proxy/keepalive.sh（日期标记文件 runtime/coding-ref.last 自控每日一次，零新增 cron）；model_meta 保存时人工填值优先、留空保留自动值；/v1/models labels 输出 coding_ref/coding_ref_note/coding_ref_at。语言模型如日日新 deepseek 自述纯技术说明不吹编程因此不中标，符合"只信官方"原则。script 新建文件必须 chown www:www（write 工具默认 root:root 600 导致 www 读不到）。
+- **依据**：common/migrate.php v25（model_meta 加 coding_ref/coding_ref_note/coding_ref_at）、scripts/fetch-coding-ref.php（OpenRouter 目录解析官方自述）、proxy/keepalive.sh（内置每日一次调度）、common/model-meta.php（人工值优先保留）、v1/models.php labels 输出、前端弹窗 mi-ref-input
+- **更新**：2026-09-24
+
+## 编程参考数值化与密钥用途排序
+- **结论**：编程参考已从分档升级为 0-100 数值（v26）：coding_ref 改 SMALLINT，旧 S/A/B 迁移为 85/70/55；新增 coding_manual 标记人工覆盖（脚本不覆盖人工值）；client_keys.prefer 存密钥用途（chat/coding），/v1/models 对 coding 倾向密钥按参考分降序、chat 密钥维持免费优先→速度快排序；阈值存 settings.coding_ref_threshold 默认 65，≥65 自动勾「编程」。打分脚本改为「定位语义」驱动（强定位短语→85-90、能力组合→70、弱提及→45-55、无→0），避免营销文案关键词计数造成的虚假精度。新加模型无需操作：脚本全量扫描启用源每日自动标注。注意：PHP 双引号字符串里全角括号会被并入变量名（$threshold）→ 用 {$var} 花括号界定；sources_enabled 有 Redis 60s/APCu 5s 缓存，改 api_sources 后需清缓存才生效；测试密钥必须绑定真实存在的 user_id（auth_resolve_user 查不到用户即判无效）。
+- **依据**：migrate v26（coding_ref 改 SMALLINT 数值、coding_manual 列、client_keys.prefer、settings.coding_ref_threshold=65）、scripts/fetch-coding-ref.php 语义打分、v1/models.php 按 prefer 排序、前端密钥表单用途下拉
+- **更新**：2026-09-24
+
+## 模型命名模式（前缀可切换）
+- **结论**：【补充】tier_model_prefix() 仅用于人读文案（family 模式返回中文档位词）；对外模型 ID 生成必须统一走 model_id_for_tier()（family=族前缀 deepseek/xxx，其余=当前模式档位前缀），用户端 api/user-routes/source-list.php 与 /v1/models.php 都已用它——任何新增"生成模型 ID"的地方禁用 tier_model_prefix 直拼。
+- **依据**：2026-09-30 修复：api/user-routes/source-list.php 原用 tier_model_prefix 生成模型 ID（family 模式下 tier_model_prefix 返回中文档位词用于文案，被误当生成用 → 用户端显示"高级/中等"）；已抽公共函数 model_id_for_tier(tier, mid)（family=族前缀，其余=当前模式档位前缀）统一 /v1/models 与用户端 models 接口，v1/models.php 的 $pid 与 source-list.php 均改用它；7 项单测+真实用户 uid=3 模拟输出族前缀全过
+- **更新**：2026-09-30
+- **已废弃**：~~模型 ID 档位前缀已成可切换命名模式（settings.naming_mode，后台系统设置切换、无缓存立即全局生效）：english=free/mid/high/paid（默认）、english2=free/standard/premium/paid、chinese=免费/中等/高级/付费、family=模型族（deepseek/xxx，档位由密钥类型含括+源推导）。核心在 common/model-tiers.php：model_tier_words() 全档位词解析（任何模式都兼容旧 free/mid/high/paid，旧客户端免改）+ model_tier_prefixes()/tier_model_prefix() 按模式生成 + family_prefix_for_model() 族名 + naming_mode()。family 模式放行裸名/族前缀，同名跨档报 400 model_tier_ambiguous、匹配不到报 400 model_not_found；档位模式裸名仍 400 model_prefix_required（文案按模式动态）。v1/models.php 的 $pid 按 family 用族名前缀。费率/价格规则存裸模型名不受影响。~~（2026-09-30 被新结论替换）
+
+## 编程参考分 coding_ref
+- **结论**：编程参考分已从「官方自述词义打分」升级为「真实公开基准」：优先 OpenRouter benchmarks 里的 Artificial Analysis 编程指数 coding_index（0-100，实测），缺失用 DesignArena 代码类 ELO 折算，再无数据才回退官方自述词义；打分函数拆在 scripts/coding-ref-score.php（ref_score_combined/elo_to_score），fetch-coding-ref.php 只负责拉取+落库。解决了"代码强但自述不吹编程（如 deepseek-v4-flash）被漏标"的问题——它现为 56 分。人工值(coding_manual=1)仍优先。
+- **依据**：2026-09-30 升级：scripts/fetch-coding-ref.php 数据源从"OpenRouter description 词义"改为 benchmarks 实测基准（or_fetch_catalog 解析 artificial_analysis.coding_index + design_arena.codecategories ELO），打包分策略拆到 scripts/coding-ref-score.php（ref_score_combined：coding_index 优先→ELO 折算 elo_to_score((elo-850)/6,clamp 0-100)→description 词义兜底）；重打分后 deepseek-v4-flash=56(AA 编程指数)、gemini-3.7/3.8-flash=76、glm-5.3-flash=72、qwen3.8-27b=68；coding_manual=1 人工值仍不覆盖
+- **更新**：2026-09-30
+
+## 管理后台导航与设置页布局
+- **结论**：管理后台侧边栏「更多」为分组下拉（非弹窗）：点按钮向上展开运营/运维两组，点外部或 Esc 收起；导航项增减只改 sidebar.js SETS（kind:'more' + groups）。全站 16 个业务页统一走 sidebar.js 公共渲染（admin/index.php、login.html、panel.html 为跳转页无导航）——"新旧导航不一致"是浏览器缓存旧 HTML 所致，bump 版本号 + 强刷一次即全站一致，无需改 nginx（HTML 无强缓存、js/css 12h + 版本号是既有机制）。
+- **依据**：2026-09-30 修订（sidebar.js v1.4.0、16 页 bump?v=4、layout css v9）：用户反馈"更多"弹窗改下拉——已实现：render 中 more 项包 .more-wrap，内 .more-btn + .more-drop（分组下拉：运营/财务费率卡密 + 运维/日志代理设置，当前页 active 高亮），点击展开、点外部/Esc 收起（菜单类允许点外部关闭）、展开态按钮高亮、底部小箭头；移动端抽屉里同样可用（more-btn click 用 stopPropagation 防止触发抽屉自动收起）。旧 .more-mask/.more-panel 弹窗样式已从 admin-layout.css 删除
+- **更新**：2026-09-30

@@ -40,6 +40,7 @@ switch ($route) {
     case 'key_toggle':
     case 'key_ds_toggle':
     case 'key_rep_toggle':
+    case 'key_prefer_toggle':
     case 'key_delete':
         require __DIR__ . '/user-routes/keys.php';
         break;
@@ -57,6 +58,7 @@ switch ($route) {
 
     case 'source_fetch_models':
     case 'source_test':
+    case 'source_speed_test':
     case 'balance':
         require __DIR__ . '/user-routes/source-test.php';
         break;

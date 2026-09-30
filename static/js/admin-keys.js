@@ -29,7 +29,7 @@
       </div>
       <div class="card">
         <table>
-          <tr><th style="width:32px"><input type="checkbox" id="key-check-all" title="全选"></th><th>备注</th><th>密钥</th><th>类型</th><th>所属用户</th><th>DS优化</th><th>复读熔断</th><th>日限额</th><th>累计</th><th>状态</th><th>操作</th></tr>
+          <tr><th style="width:32px"><input type="checkbox" id="key-check-all" title="全选"></th><th>备注</th><th>密钥</th><th>类型</th><th>所属用户</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>日限额</th><th>累计</th><th>状态</th><th>操作</th></tr>
           <tbody id="key-rows"></tbody>
         </table>
       </div>`;
@@ -43,6 +43,7 @@
         <td>${k.user_id !== null && k.user_id !== undefined ? T(k.owner_name || '-') : '<span class="badge on">超级密钥</span>'}</td>
         <td>${+k.ds_opt ? '<span class="badge on" title="网关自动为 DeepSeek 模型注入 thinking+temperature=0.1">开</span>' : '<span class="badge off" title="默认关闭">关</span>'}</td>
         <td>${+k.rep_detect ? '<span class="badge on" title="检测到模型复读死循环时强制截断输出">开</span>' : '<span class="badge off" title="默认关闭，原样透传">关</span>'}</td>
+        <td>${k.prefer === 'coding' ? '<span class="badge on" title="模型列表按编程参考分从高到低排序">编程</span>' : '<span class="badge off" title="模型列表按免费优先→速度快排序">聊天</span>'}</td>
         <td>${+k.daily_limit > 0 ? fmt(k.daily_limit) + ' 次/日' : '不限'}</td>
         <td>${fmt(k.request_count)}</td>
         <td>${+k.enabled ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
@@ -50,6 +51,7 @@
           <button class="btn sm ghost" data-act="toggle" data-id="${k.id}">${+k.enabled ? '封禁' : '启用'}</button>
           <button class="btn sm ghost" data-act="ds_toggle" data-id="${k.id}">${+k.ds_opt ? '关DS优化' : '开DS优化'}</button>
           <button class="btn sm ghost" data-act="rep_toggle" data-id="${k.id}">${+k.rep_detect ? '关熔断' : '开熔断'}</button>
+          <button class="btn sm ghost" data-act="prefer_toggle" data-id="${k.id}" title="切换模型列表排序：聊天/编程倾向">${k.prefer === 'coding' ? '改聊天' : '改编程'}</button>
           ${k.user_id !== null && k.user_id !== undefined ? '<button class="btn sm ghost" data-act="type" data-id="' + k.id + '">改类型</button>' : ''}
           <button class="btn sm danger" data-act="delete" data-id="${k.id}">删除</button>
         </div></td>
@@ -117,6 +119,11 @@
             <option value="4">付费（仅付费模型）</option>
             <option value="5">全权限（全部档位）</option>
           </select>
+          <label>使用倾向（影响模型列表排序）</label>
+          <select name="prefer">
+            <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
+            <option value="coding">编程倾向（模型按编程参考分从高到低）</option>
+          </select>
           <label><input type="checkbox" name="ds_opt" value="1"> 启用 DeepSeek 优化（自动注入 thinking + temperature=0.1）</label>
           <label><input type="checkbox" name="rep_detect" value="1"> 启用复读熔断（检测到模型复读死循环时强制截断，防止烧额度；默认关=原样透传）</label>
           <p class="modal-sub" style="margin-top:10px;">密钥由系统自动生成，创建时只展示一次，之后无法找回。</p>
@@ -132,7 +139,7 @@
       try {
         const r = await Api.call('/api/admin.php?route=key_create', {
           method: 'POST',
-          body: { name: f.name.value.trim(), user_id: +f.user_id.value, key_type: +f.key_type.value, daily_limit: +f.daily_limit.value, ds_opt: f.ds_opt ? (f.ds_opt.checked ? 1 : 0) : 0, rep_detect: f.rep_detect ? (f.rep_detect.checked ? 1 : 0) : 0 },
+          body: { name: f.name.value.trim(), user_id: +f.user_id.value, key_type: +f.key_type.value, daily_limit: +f.daily_limit.value, ds_opt: f.ds_opt ? (f.ds_opt.checked ? 1 : 0) : 0, rep_detect: f.rep_detect ? (f.rep_detect.checked ? 1 : 0) : 0, prefer: f.prefer ? f.prefer.value : 'chat' },
           csrf: true,
         });
         close();

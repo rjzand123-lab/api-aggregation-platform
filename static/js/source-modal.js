@@ -8,9 +8,6 @@
 
 const SourceModal = (() => {
 
-  // 多模态按模型名启发式推断，可手动修正
-  const guessVision = id => /(^|[^a-z])(vision|vlm|multimodal|image|img2img|llava|clip|idefics|phi-3-vision|qwen-vl|glm-4v|gemini|gpt-4o|reka)([^a-z]|$)/i.test(id);
-
   function open(opts) {
     const { src = null, mode = 'admin', onSaved } = opts;
     const isEdit = !!src;
@@ -25,11 +22,26 @@ const SourceModal = (() => {
         <label class="skey-en"><input type="checkbox" class="skey-on" ${k.enabled === false ? '' : 'checked'}>启用</label>
         <button type="button" class="btn sm danger skey-del">删除</button>
       </div>`).join('');
-    // 模型列表状态：{ id, on(启用), vis(多模态) }
+    // 模型列表状态：{ id, on(启用), vis(多模态), meta:{free,coding,chat,speed_ms} }
     let models = [];
+    const srcMeta = (src && typeof src.model_meta === 'object') ? (src.model_meta || {}) : {};
     try {
       (JSON.parse(src?.models || '[]') || []).forEach(id => {
-        models.push({ id: String(id), on: true, vis: App.arr(src?.vision_models).indexOf(id) !== -1 });
+        const m = srcMeta[id] || {};
+        models.push({
+          id: String(id),
+          on: true,
+          vis: App.arr(src?.vision_models).indexOf(id) !== -1,
+          meta: {
+            free: +m.is_free === 1,
+            vision: +m.vision === 1,
+            coding: +m.coding === 1,
+            chat: +m.chat === 1 || +m.chat === 0 ? +m.chat === 1 : true,
+            speed_ms: +m.speed_ms || 0,
+            coding_ref: m.coding_ref || '',
+            coding_ref_note: m.coding_ref_note || '',
+          },
+        });
       });
     } catch (e) {}
     const close = App.modal(`
@@ -66,9 +78,10 @@ const SourceModal = (() => {
           <input type="text" name="balance_url" value="${App.esc(v(src?.balance_url))}" placeholder="https://api.deepseek.com/user/balance">
           <label>支持模型（从 API 获取或手动输入；勾选=启用该模型，勾选"图片"=多模态）</label>
           <div class="skey-row">
-            <input type="text" id="models-input" placeholder="模型名，逗号分隔，回车或点添加">
+            <input type="text" id="models-input" placeholder="输入关键词过滤模型列表；或输入模型名，逗号分隔，回车/点添加">
             <button type="button" class="btn ghost" id="models-add">添加</button>
             <button type="button" class="btn ghost" id="models-fetch">从 API 获取</button>
+            <button type="button" class="btn ghost" id="models-speed">一键测速</button>
           </div>
           ${isEdit ? '' : '<p class="hint">为安全起见，需先保存该源，再重新打开编辑弹窗，才能从 API 获取模型列表</p>'}
           <div id="models-tip" class="hint" style="display:none;"></div>
@@ -99,27 +112,50 @@ const SourceModal = (() => {
     document.querySelectorAll('.skey-row').forEach(bindSkeyRow);
 
     // 模型列表：固定区域渲染，每行 = 启用勾选 + 模型名 + 图片勾选
-    const renderModels = () => {
+    // keyword 非空时按模型名包含过滤（大小写不敏感）；data-i 始终保留原始数组索引，
+    // 这样勾选/图片事件仍正确写回 models 原数组，与过滤无关
+    const renderModels = (keyword = '') => {
       const box = document.getElementById('models-box');
       if (!models.length) { box.innerHTML = '<p class="empty" style="padding:12px;">暂无模型，从 API 获取或手动输入添加</p>'; return; }
-      box.innerHTML = models.map((m, i) => `
+      const kw = keyword.trim().toLowerCase();
+      const list = models.map((m, i) => ({ m, i }))
+        .filter(({ m }) => !kw || m.id.toLowerCase().includes(kw));
+      if (!list.length) {
+        box.innerHTML = `<p class="empty" style="padding:12px;">没有匹配「${App.esc(keyword.trim())}」的模型</p>`;
+        return;
+      }
+      box.innerHTML = list.map(({ m, i }) => `
         <div class="model-item">
           <label class="mi-on"><input type="checkbox" data-i="${i}" class="mi-on-cb" ${m.on ? 'checked' : ''}>启用</label>
           <span class="mi-name" title="${App.esc(m.id)}">${App.esc(m.id)}</span>
-          <label class="mi-vis"><input type="checkbox" data-i="${i}" class="mi-vis-cb" ${m.vis ? 'checked' : ''}>图片</label>
+          <span class="mi-meta">
+            <label title="免费（不按量计费）"><input type="checkbox" data-i="${i}" class="mi-free-cb" ${m.meta.free ? 'checked' : ''}>免费</label>
+            <label title="多模态（支持图片输入）"><input type="checkbox" data-i="${i}" class="mi-vis-cb" ${(m.vis || m.meta.vision) ? 'checked' : ''}>图片</label>
+            <label title="编程能力强"><input type="checkbox" data-i="${i}" class="mi-coding-cb" ${m.meta.coding ? 'checked' : ''}>编程</label>
+            <label title="适合日常聊天"><input type="checkbox" data-i="${i}" class="mi-chat-cb" ${m.meta.chat ? 'checked' : ''}>聊天</label>
+            <input type="text" class="mi-ref-input" data-i="${i}" maxlength="3" placeholder="参考分" value="${m.meta.coding_ref ? +m.meta.coding_ref : ''}" title="编程参考分 0-100（公开数据自动打分，≥65 自动勾编程）：${m.meta.coding_ref ? '当前 ' + m.meta.coding_ref + ' 分 — ' + App.esc(m.meta.coding_ref_note) : '留空不标注（可手动填数值）'}">
+            <span class="mi-speed" title="最近测速结果">${m.meta.speed_ms ? m.meta.speed_ms + 'ms' : '—'}</span>
+          </span>
         </div>`).join('');
       box.querySelectorAll('.mi-on-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].on = cb.checked; }));
-      box.querySelectorAll('.mi-vis-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].vis = cb.checked; }));
+      box.querySelectorAll('.mi-vis-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].vis = cb.checked; models[+cb.dataset.i].meta.vision = cb.checked; }));
+      box.querySelectorAll('.mi-free-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].meta.free = cb.checked; }));
+      box.querySelectorAll('.mi-coding-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].meta.coding = cb.checked; }));
+      box.querySelectorAll('.mi-chat-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].meta.chat = cb.checked; }));
+      box.querySelectorAll('.mi-ref-input').forEach(inp => inp.addEventListener('input', () => { const m = models[+inp.dataset.i]; const v = parseInt(inp.value, 10); m.meta.coding_ref = (!isNaN(v) && v > 0 && v <= 100) ? v : 0; }));
     };
     const addModels = raw => {
       raw.split(',').map(s => s.trim()).filter(Boolean).forEach(id => {
-        if (!models.some(m => m.id === id)) models.push({ id, on: true, vis: guessVision(id) });
+        // 图片能力不按名字猜：手动添加时默认不勾，由用户在列表里确认（上游能力才可信）
+        if (!models.some(m => m.id === id)) models.push({ id, on: true, vis: false, meta: { free: false, vision: false, coding: false, chat: true, speed_ms: 0 } });
       });
       document.getElementById('models-input').value = '';
       renderModels();
     };
     document.getElementById('models-add').addEventListener('click', () => addModels(document.getElementById('models-input').value));
     document.getElementById('models-input').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addModels(e.target.value); } });
+    // 实时过滤：输入关键词按模型名模糊过滤下方列表（空输入显示全部）
+    document.getElementById('models-input').addEventListener('input', e => renderModels(e.target.value));
     document.getElementById('models-fetch').addEventListener('click', async () => {
       const btn = document.getElementById('models-fetch');
       btn.disabled = true; btn.textContent = '获取中…';
@@ -127,16 +163,40 @@ const SourceModal = (() => {
       try {
         const r = await Api.call(apiBase + '?route=source_fetch_models', { method: 'POST', body: { id: src ? src.id : 0 }, csrf: true });
         (r.models || []).forEach(m => {
-          if (!models.some(x => x.id === m.id)) models.push({ id: m.id, on: false, vis: !!m.vision });
+          if (!models.some(x => x.id === m.id)) models.push({ id: m.id, on: false, vis: !!m.vision, meta: { free: false, vision: !!m.vision, coding: false, chat: true, speed_ms: 0 } });
         });
         tip.style.display = 'block';
-        tip.textContent = '已从 ' + r.url + ' 获取 ' + (r.models || []).length + ' 个模型，默认不启用（需手动勾选），图片勾选已按模型名自动预判（可手动调整）';
+        tip.textContent = '已从 ' + r.url + ' 获取 ' + (r.models || []).length + ' 个模型，默认不启用（需手动勾选）；勾选"免费/图片/编程/聊天"可标注模型属性，点"一键测速"测量延迟。输入框可过滤模型列表';
         renderModels();
       } catch (err) {
         tip.style.display = 'block';
         tip.textContent = '获取失败：' + err.message;
       } finally {
         btn.disabled = false; btn.textContent = '从 API 获取';
+      }
+    });
+    // 一键测速：对已配置的全部模型逐个发最小请求，写库并在行内显示延迟
+    document.getElementById('models-speed').addEventListener('click', async () => {
+      if (!models.length) { App.flash('先配置或获取模型再测速', true); return; }
+      if (!src && !isAdmin) { App.flash('新源需先保存一次，再打开弹窗测速', true); return; }
+      const btn = document.getElementById('models-speed');
+      const tip = document.getElementById('models-tip');
+      btn.disabled = true; btn.textContent = '测速中…';
+      tip.style.display = 'block'; tip.textContent = '正在逐个测速，约每模型数秒…';
+      try {
+        const r = await Api.call(apiBase + '?route=source_speed_test', { method: 'POST', body: { id: src ? src.id : 0 }, csrf: true });
+        (r.results || []).forEach(res => {
+          const hit = models.find(m => m.id === res.model);
+          if (hit) hit.meta.speed_ms = res.ok ? res.ms : 0;
+        });
+        const okN = (r.results || []).filter(x => x.ok).length;
+        tip.textContent = '测速完成：' + okN + '/' + (r.results || []).length + ' 个模型成功，延迟已更新（保存后生效）';
+        renderModels();
+      } catch (err) {
+        tip.style.display = 'block';
+        tip.textContent = '测速失败：' + err.message;
+      } finally {
+        btn.disabled = false; btn.textContent = '一键测速';
       }
     });
     renderModels();
@@ -170,6 +230,16 @@ const SourceModal = (() => {
         extra_headers: f.extra_headers.value,
         use_proxy: f.use_proxy.checked ? 1 : 0,
         status: f.status.checked ? 1 : 0,
+        // 模型标签：model_meta（免费/多模态/编程/聊天 + 测速）。数据随 models 全量提交，后端覆盖写
+        model_meta: Object.fromEntries(models.map(m => [m.id, {
+          is_free: m.meta.free ? 1 : 0,
+          vision: (m.vis || m.meta.vision) ? 1 : 0,
+          coding: m.meta.coding ? 1 : 0,
+          chat: m.meta.chat ? 1 : 0,
+          speed_ms: m.meta.speed_ms || 0,
+          coding_ref: m.meta.coding_ref || '',
+          coding_ref_note: m.meta.coding_ref_note || '',
+        }])),
       };
       if (isAdmin) body.tier = +f.tier.value;
       try {

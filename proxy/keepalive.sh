@@ -52,3 +52,12 @@ if ! is_running; then
         echo "$!" > mihomo.pid
     fi
 fi
+
+# 编程参考数据自动标注：每日一次（复用本脚本每分钟的 cron 调度，用日期标记自控频率，不新增定时任务）
+# 标记文件记录"上次抓取日期"，非今天才执行 → 天然每日一次、幂等、可重入
+REF_MARK=/www/wwwroot/aiapi.yiqit.top/runtime/coding-ref.last
+REF_TODAY=$(date +%Y-%m-%d)
+if [ "$(cat "$REF_MARK" 2>/dev/null)" != "$REF_TODAY" ]; then
+    $PHP_BIN /www/wwwroot/aiapi.yiqit.top/scripts/fetch-coding-ref.php >> /www/wwwroot/aiapi.yiqit.top/runtime/coding-ref.log 2>&1
+    echo "$REF_TODAY" > "$REF_MARK"
+fi

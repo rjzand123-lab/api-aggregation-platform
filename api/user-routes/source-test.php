@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../common/probe-source.php';
+require_once __DIR__ . '/../../common/model-meta.php';
 
 /** 取本人名下的源记录 + 第一个启用密钥明文（须先保存源才能探测） */
 function user_probe_target(array $u, int $id): array
@@ -31,6 +32,41 @@ if ($route === 'source_fetch_models') {
     api_ok(['models' => $r['models'], 'url' => $r['url']]);
 }
 
+if ($route === 'source_speed_test') {
+    $u = api_require_user();
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $body = api_body();
+    $id = (int)($body['id'] ?? 0);
+    if ($id <= 0) { api_err('ID 无效'); }
+    [$source, $key] = user_probe_target($u, $id);
+    $models = json_decode((string)($source['models'] ?? ''), true);
+    if (!is_array($models) || !$models) { api_err('该源未配置模型，无法测速'); }
+    $results = [];
+    foreach (array_values($models) as $m) {
+        $src = $source;
+        $src['models'] = json_encode([$m], JSON_UNESCAPED_UNICODE);
+        $best = null;
+        $errMsg = '';
+        for ($i = 0; $i < 2; $i++) {
+            $r = source_probe_test($src, $key);
+            if ($r['ok']) {
+                $best = $best === null ? $r['ms'] : min($best, $r['ms']);
+            } elseif ($errMsg === '') {
+                $errMsg = $r['error'];
+            }
+        }
+        if ($best !== null) {
+            model_meta_update_speed($id, (string)$m, $best);
+            $results[] = ['model' => (string)$m, 'ok' => true, 'ms' => $best];
+        } else {
+            $results[] = ['model' => (string)$m, 'ok' => false, 'error' => $errMsg];
+        }
+    }
+    cache_clear('sources');
+    api_ok(['results' => $results]);
+}
+
 if ($route === 'source_test' || $route === 'balance') {
     $u = api_require_user();
     api_csrf();
@@ -44,5 +80,5 @@ if ($route === 'source_test' || $route === 'balance') {
     if ($route === 'balance') {
         api_ok(['status' => 'ok', 'balance' => $r['usage'], 'message' => '查询成功']);
     }
-    api_ok(['status' => 'ok', 'message' => '连接正常']);
+    api_ok(['status' => 'ok', 'message' => '连接正常', 'model' => $r['model'] ?? '', 'ms' => $r['ms'] ?? 0]);
 }

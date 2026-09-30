@@ -8,8 +8,8 @@
 <title>接入指南 - API聚合网站</title>
 <script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
-<link rel="stylesheet" href="/static/css/admin-layout.css?v=5">
-<link rel="stylesheet" href="/static/css/admin-components.css?v=5">
+<link rel="stylesheet" href="/static/css/admin-layout.css?v=9">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=6">
 <link rel="stylesheet" href="/static/css/app.css?v=6">
 <link rel="stylesheet" href="/static/css/guide.css?v=1">
 </head>
@@ -51,8 +51,8 @@
       </div>
 
       <div class="card g-sec">
-        <h2>模型 ID 必须带档位前缀</h2>
-        <p class="g-note">除 <code>auto</code> 外，模型名一律写成 <span class="g-k">free/</span>、<span class="g-k">mid/</span>、<span class="g-k">high/</span>、<span class="g-k">paid/</span> 开头的完整 ID（从 <code>/v1/models</code> 复制最省事）。前缀决定用哪一档的上游，缺前缀直接返回 400。</p>
+        <h2>模型 ID 前缀（命名模式可切换）</h2>
+        <p class="g-note">除 <code>auto</code> 外，模型名一律使用 <code>/v1/models</code> 返回的完整 ID（从那里复制最省事）。ID 前缀样式由管理员在后台「系统设置 → 模型命名模式」全局决定，当前可能是：档位英文（<span class="g-k">free/</span><span class="g-k">mid/</span><span class="g-k">high/</span><span class="g-k">paid/</span>）、英文直白（<span class="g-k">free/standard/premium/paid</span>）、中文档位（<span class="g-k">免费/中等/高级/付费</span>）或模型族（如 <span class="g-k">deepseek/</span>）。前缀决定用哪一档的上游；缺前缀直接返回 400。</p>
         <div class="gcode"><pre>curl <span class="api-base"></span>/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer &lt;你的密钥&gt;" \
@@ -65,7 +65,7 @@
           <tr><td>付费</td><td>仅 <code>paid/</code></td></tr>
           <tr><td>全权限</td><td>全部档位</td></tr>
         </table>
-        <p class="g-note">「我的API源」里自己接的上游属于你的账号，本人都可用你的任意密钥调用，不受上表限制。</p>
+        <p class="g-note">「我的API源」里自己接的上游属于你的账号，本人都可用你的任意密钥调用，不受上表限制。切换命名模式后旧前缀（<code>free/mid/high/paid</code>）仍可解析，客户端无需立即改动。</p>
       </div>
 
       <div class="card g-sec">
@@ -108,6 +108,8 @@ const anthropic = createAnthropic({
         <table class="g-tbl">
           <tr><th>HTTP / type</th><th>含义</th><th>怎么办</th></tr>
           <tr><td><code>400 model_prefix_required</code></td><td>模型名没带档位前缀</td><td>报错里已列出可用档位，按提示补前缀</td></tr>
+          <tr><td><code>400 model_not_found</code></td><td>模型族模式下该模型匹配不到任何源</td><td>从 <code>/v1/models</code> 复制完整模型 ID</td></tr>
+          <tr><td><code>400 model_tier_ambiguous</code></td><td>模型族模式下同名模型跨多档</td><td>改用带档位前缀调用，或让管理员切换命名模式</td></tr>
           <tr><td><code>403 key_type_mismatch</code></td><td>该模型属于别的档位</td><td>换对应类型的密钥，或让管理员提升等级</td></tr>
           <tr><td><code>503 no_source_available</code></td><td>该档位没有启用源，或全部限流</td><td>稍后重试，或改调其他模型</td></tr>
           <tr><td><code>429 rate_limit_exceeded</code></td><td>该密钥今日请求数已达上限</td><td>次日重置，或让管理员调整日限额</td></tr>
@@ -131,7 +133,7 @@ const anthropic = createAnthropic({
   </div>
 </div>
 
-<script src="/static/js/sidebar.js"></script>
+<script src="/static/js/sidebar.js?v=4"></script>
 <script src="/static/js/common.js"></script>
 <script src="/static/js/api.js?v=2"></script>
 <script src="/static/js/user-common.js"></script>

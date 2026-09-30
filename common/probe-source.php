@@ -30,8 +30,9 @@ function source_probe_http(string $method, string $url, array $headers, ?string 
     $body = curl_exec($ch);
     $http = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     $err = curl_error($ch);
+    $ms   = (int)round(curl_getinfo($ch, CURLINFO_TOTAL_TIME) * 1000);
     curl_close($ch);
-    return ['http' => $http, 'body' => is_string($body) ? $body : '', 'err' => $err];
+    return ['http' => $http, 'body' => is_string($body) ? $body : '', 'err' => $err, 'ms' => $ms];
 }
 
 /** 由「上游完整请求URL」推导模型列表地址：.../v1/chat/completions → .../v1/models */
@@ -55,13 +56,13 @@ function source_probe_model(array $source): string
 
 /**
  * 测试连接：发一条 1 token 的最小对话请求。
- * @return array{ok:bool,usage:array|null,error:string}
+ * @return array{ok:bool,usage:array|null,error:string,model:string,ms:int}
  */
 function source_probe_test(array $source, string $key): array
 {
     $model = source_probe_model($source);
     if ($model === '') {
-        return ['ok' => false, 'usage' => null, 'error' => '该源未配置模型'];
+        return ['ok' => false, 'usage' => null, 'error' => '该源未配置模型', 'model' => '', 'ms' => 0];
     }
     // 最小对话测试。不带 max_tokens：OpenAI 兼容上游用各自默认值——显式 max_tokens=1 会被
     // o1/推理类模型拒绝（或不支持该参数），部分模型还有最小上限校验；Anthropic 协议由
@@ -70,14 +71,14 @@ function source_probe_test(array $source, string $key): array
     $up = upstream_build_request($source, $key, $body, false);
     $r = source_probe_http('POST', $up['url'], $up['headers'], $up['payload'], !empty($source['use_proxy']));
     if ($r['err'] !== '') {
-        return ['ok' => false, 'usage' => null, 'error' => '请求失败：' . $r['err']];
+        return ['ok' => false, 'usage' => null, 'error' => '请求失败：' . $r['err'], 'model' => $model, 'ms' => $r['ms']];
     }
     if ($r['http'] < 200 || $r['http'] >= 300) {
         $raw = upstream_response_to_chat($source, $r['body']);
-        return ['ok' => false, 'usage' => null, 'error' => 'HTTP ' . $r['http'] . '：' . api_probe_err($raw, '上游返回错误')];
+        return ['ok' => false, 'usage' => null, 'error' => 'HTTP ' . $r['http'] . '：' . api_probe_err($raw, '上游返回错误'), 'model' => $model, 'ms' => $r['ms']];
     }
     $j = json_decode(upstream_response_to_chat($source, $r['body']), true);
-    return ['ok' => true, 'usage' => is_array($j) && is_array($j['usage'] ?? null) ? $j['usage'] : null, 'error' => ''];
+    return ['ok' => true, 'usage' => is_array($j) && is_array($j['usage'] ?? null) ? $j['usage'] : null, 'error' => '', 'model' => $model, 'ms' => $r['ms']];
 }
 
 /**
@@ -109,7 +110,11 @@ function source_probe_models(array $source, string $key): array
         if ($id === '') {
             continue;
         }
-        $out[] = ['id' => $id, 'vision' => guess_vision_model($id)];
+        // 视觉能力只信上游权威字段 input_modalities（含 image 即支持图片输入，如
+        // sensenova-6.8-flash-lite 的 [text,image]）。字段缺失/非数组时一律不勾——
+        // 不按模型名猜测，避免"勾了但上游实际不支持图片"的误导。
+        $mods = is_array($m) && is_array($m['input_modalities'] ?? null) ? $m['input_modalities'] : null;
+        $out[] = ['id' => $id, 'vision' => $mods !== null && in_array('image', $mods, true)];
     }
     return ['ok' => true, 'models' => $out, 'url' => $url, 'error' => ''];
 }

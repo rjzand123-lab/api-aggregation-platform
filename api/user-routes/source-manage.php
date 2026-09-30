@@ -84,6 +84,11 @@ if ($route === 'source_save') {
         error_log('source_save failed: ' . $e->getMessage()); // 详细原因进服务端日志，不回显给客户端
         api_err('保存失败，请检查输入后重试', 400);
     }
+    // 模型标签（model_meta）：{model_id: {is_free, vision, coding, chat}} 全量覆盖
+    if (isset($body['model_meta']) && is_array($body['model_meta'])) {
+        require_once __DIR__ . '/../../common/model-meta.php';
+        model_meta_save($id, $body['model_meta']);
+    }
     cache_clear('sources');
     api_ok(['id' => $id]);
 }

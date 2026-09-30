@@ -66,3 +66,50 @@ if ($route === 'marketing_set') {
     setting_put('checkin_max', (string)$max);
     api_ok(['saved' => 1]);
 }
+
+// ---------- 模型命名模式（settings.naming_mode，全局决定 /v1/models 模型 ID 样式） ----------
+if ($route === 'naming_settings') {
+    require_once __DIR__ . '/../../common/model-tiers.php';
+    $modePrefix = [
+        'english'  => ['free', 'mid', 'high', 'paid'],
+        'english2' => ['free', 'standard', 'premium', 'paid'],
+        'chinese'  => ['免费', '中等', '高级', '付费'],
+        'family'   => null,
+    ];
+    $examples = [];
+    $seen = [];
+    foreach (db()->query("SELECT tier, models FROM api_sources WHERE status = 1 ORDER BY priority ASC, id ASC") as $src) {
+        foreach ((array)json_decode((string)$src['models'], true) as $m) {
+            if ((string)$m === '*' || isset($seen[$m])) { continue; }
+            $seen[$m] = true;
+            $tier = (int)$src['tier'];
+            $ids = [];
+            foreach ($modePrefix as $mode => $prefixes) {
+                $ids[$mode] = $prefixes === null
+                    ? family_prefix_for_model((string)$m) . '/' . $m
+                    : $prefixes[$tier] . '/' . $m;
+            }
+            $examples[] = ['model' => (string)$m, 'tier' => $tier, 'ids' => $ids];
+            if (count($examples) >= 4) { break 2; }
+        }
+    }
+    api_ok([
+        'mode'     => naming_mode(),
+        'modes'    => [
+            'english'  => ['label' => '档位英文（默认）', 'note' => '调用必须以档位前缀开头（free/mid/high/paid）'],
+            'english2' => ['label' => '英文直白', 'note' => '调用必须以档位前缀开头（free/standard/premium/paid）'],
+            'chinese'  => ['label' => '中文档位', 'note' => '调用必须以档位前缀开头（免费/中等/高级/付费）'],
+            'family'   => ['label' => '模型族', 'note' => '族名按模型自动生成；档位由密钥类型决定，同名跨档报错'],
+        ],
+        'examples' => $examples,
+    ]);
+}
+
+if ($route === 'naming_set') {
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $m = (string)(api_body()['mode'] ?? '');
+    if (!in_array($m, ['english', 'english2', 'chinese', 'family'], true)) { api_err('命名模式无效'); }
+    setting_put('naming_mode', $m);
+    api_ok(['mode' => $m]);
+}

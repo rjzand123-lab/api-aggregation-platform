@@ -40,6 +40,8 @@ source_files:
 - 各 HTML 只写占位 `<aside class="sidebar" data-sidebar="admin|user"></aside>`，`boot()` 按 `data-sidebar` 取 `SETS` 配置渲染。
 - `SETS.admin`（9 项：概览/API源/密钥/用户/财务/费率/卡密/日志/代理设置）与 `SETS.user`（6 项：概览/钱包/Token用量/密钥管理/我的API源/接入指南）集中维护**导航清单、跳转 href、内联 SVG 图标**；版本号 `VERSION='v1.2.0'` 显示在底部。
 - **active 高亮按 `location.pathname` 自动判定**：`new URL(href, location.href).pathname` 与当前路径比对（`index.html` 后缀与尾部斜杠归一化），后台目录改名不破坏高亮。
+- **响应式汉堡抽屉（≤900px，2026-09 重构）**：桌面（>900px）保持 240px 固定侧边栏 + 内容区 `flex:1` 自适应（无 max-width 上限，全屏铺满）；窄屏（≤900px）侧边栏转 `position:fixed` 抽屉（`translateX(-100%)→0` 滑入），`initDrawer()` 注入顶栏左侧三线汉堡按钮（点击变 ✕）、半透明遮罩 `.nav-mask`（点遮罩关闭）、抽屉内右上角 ✕ 关闭按钮——三入口均可用；点击导航项自动收起；`resize` 回到桌面宽度自动清理 `nav-open`。`body.nav-open` 锁滚动，Z 序：抽屉 100 > 遮罩 90 > 顶栏 40。
+- 断点规则统一放 `admin-layout.css`（`@media max-width:900px`），旧 `admin-components.css` 的 640px 顶部横排导航逻辑已删除（用户反馈横排不好用）。
 
 ### source-modal.js — API 源编辑弹窗（两端共用）
 - `SourceModal.open({src, mode, onSaved})`；`mode:'admin'` 走 `/api/admin.php` 并显示模型分类（tier 0免费/1中等/2高级/3付费）与"走代理"勾选；`mode:'user'` 走 `/api/user.php`、隐藏 tier（自有源固定 tier=2）。

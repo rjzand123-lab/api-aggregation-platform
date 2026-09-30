@@ -45,6 +45,11 @@ if ($route === 'source_save') {
             $stmt->execute([$id, $note, key_encrypt($val), $enabled]);
         }
     }
+    // 模型标签（model_meta）：{model_id: {is_free, vision, coding, chat}} 全量覆盖
+    if (isset($b['model_meta']) && is_array($b['model_meta'])) {
+        require_once __DIR__ . '/../../common/model-meta.php';
+        model_meta_save($id, $b['model_meta']);
+    }
     cache_clear('sources');
     api_ok(['id' => $id]);
 }

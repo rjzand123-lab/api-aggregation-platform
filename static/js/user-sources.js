@@ -17,11 +17,17 @@
     view.innerHTML = '<div class="loading">加载中…</div>';
     let d;
     try { d = await Api.call('/api/user.php?route=sources', {}, true); } catch (e) { return; }
+    const srcs = d.sources || [];
+    const onN = srcs.filter(s => +s.status).length;
     view.innerHTML = `
       <div class="card">
         <div class="view-head" style="margin-bottom:12px;">
           <h2>我的 API 源</h2>
-          <button class="btn primary" id="src-add">＋ 接入自己的API</button>
+          <div class="key-sum">
+            <span class="badge ok">启用 ${onN}</span>
+            <span class="badge off">停用 ${srcs.length - onN}</span>
+            <button class="btn primary" id="src-add" style="margin-left:6px;">＋ 接入自己的API</button>
+          </div>
         </div>
         <p class="muted" style="font-size:12.5px;margin-bottom:12px;line-height:1.7;">接入你自己的上游（如 DeepSeek / 通义 / 任意 OpenAI 兼容服务），本用户的所有密钥都可直接调用；自有源优先于后台全局源。同一密钥类型仍受全局源的档位限制，但自有源不设限。</p>
         <table>
@@ -30,10 +36,10 @@
         </table>
       </div>`;
     const tbody = document.getElementById('src-rows');
-    if (!d.sources.length) {
+    if (!srcs.length) {
       tbody.innerHTML = '<tr><td colspan="6" class="empty">还没有自接源，点击右上角「接入自己的API」添加</td></tr>';
     } else {
-      tbody.innerHTML = d.sources.map(s => {
+      tbody.innerHTML = srcs.map(s => {
         let models = [];
         try { models = JSON.parse(s.models || '[]'); } catch (e) {}
         const visN = App.arr(s.vision_models).length;
@@ -58,7 +64,11 @@
         if (act === 'edit') { const s = d.sources.find(x => x.id == id); UserSourceModal.open(s); }
         else if (act === 'test' || act === 'balance') {
           Api.call('/api/user.php?route=' + (act === 'test' ? 'source_test' : 'balance'), { method: 'POST', body: { id }, csrf: true })
-            .then(d => App.flash(d.message || '连接正常'))
+            .then(d => {
+              let msg = d.message || '连接正常';
+              if (act === 'test' && d.model) msg += `（模型 ${d.model} · ${d.ms ?? 0}ms）`;
+              App.flash(msg);
+            })
             .catch(e => App.flash(e.message, true));
         }
         else if (act === 'toggle' || act === 'delete') {

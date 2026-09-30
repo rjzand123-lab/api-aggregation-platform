@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 if ($route === 'sources') {
+    require_once __DIR__ . '/../../common/model-meta.php';
     $sources = db()->query('SELECT * FROM api_sources WHERE user_id IS NULL ORDER BY priority ASC, id ASC')->fetchAll();
     foreach ($sources as &$s) {
         $stmt = db()->prepare('SELECT id, note, key_value, enabled, request_count, success_count, fail_count FROM source_keys WHERE source_id = ? ORDER BY id ASC');
@@ -14,6 +15,8 @@ if ($route === 'sources') {
         }
         unset($k);
         $s['keys'] = $keys;
+        // 模型标签：model_meta（前端弹窗展示勾选/测速结果）
+        $s['model_meta'] = model_meta_for_source((int)$s['id']);
     }
     unset($s);
     api_ok(['sources' => $sources]);

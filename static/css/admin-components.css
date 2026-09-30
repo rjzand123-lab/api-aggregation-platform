@@ -50,13 +50,9 @@
 ::-webkit-scrollbar-thumb:hover { background: var(--line); filter: brightness(1.4); }
 
 /* ---------- 响应式 ---------- */
-@media (max-width: 640px) {
-  .layout { flex-direction: column; }
-  .sidebar { width: 100%; height: auto; position: static; flex-direction: column; gap: 10px; border-right: none; border-bottom: 1px solid var(--line-soft); padding: 12px 14px; }
-  .side-nav { flex-direction: row; overflow-x: auto; margin-top: 0; gap: 6px; }
-  .side-link { white-space: nowrap; }
-  .sidebar-foot { display: none; }
-  .container { padding: 18px 12px 28px; }
+/* 窄屏断点统一交给 admin-layout.css 的汉堡抽屉处理；此处仅保留表单纵向堆叠 */
+@media (max-width: 900px) {
+  .container { padding: 18px 14px 30px; }
   form .row { flex-direction: column; gap: 0; }
 }
 @media (prefers-reduced-motion: reduce) {

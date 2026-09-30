@@ -34,3 +34,7 @@ wiki/index/
 
 # 订阅更新运行标记（后台「更新订阅」后生成，无需入库）
 proxy/sub_updated.txt
+# 每日参考分调度标记（运行产物，重装后自动重建）
+runtime/coding-ref.last
+# 知识库派生索引（向量/图谱，可由 kb_index 重建；知识内容必须跟踪）
+wiki/index/

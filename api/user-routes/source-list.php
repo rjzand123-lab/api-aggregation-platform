@@ -2,6 +2,8 @@
 /** 用户 API 源列表和模型查询路由 */
 declare(strict_types=1);
 
+require_once __DIR__ . '/../../common/model-tiers.php';
+
 if ($route === 'models') {
     $u = api_require_user();
     $kid = (int)($_GET['key_id'] ?? 0);
@@ -20,12 +22,11 @@ if ($route === 'models') {
     $models = [];
     foreach (sources_for_user((int)$u['id']) as $s) {
         if (!source_route_allowed($keyType, $s, (int)$u['id'])) { continue; }
-        $prefix = tier_model_prefix((int)$s['tier']);
         $srcModels = json_decode((string)$s['models'], true);
         if (is_array($srcModels)) {
             foreach ($srcModels as $m) {
                 if ((string)$m === '*') continue;
-                $models[] = ['id' => $prefix . '/' . $m, 'source' => (string)$s['name'], 'tier' => (int)$s['tier']];
+                $models[] = ['id' => model_id_for_tier((int)$s['tier'], (string)$m), 'source' => (string)$s['name'], 'tier' => (int)$s['tier']];
             }
         }
     }
@@ -44,6 +45,7 @@ if ($route === 'models') {
 
 if ($route === 'sources') {
     $u = api_require_user();
+    require_once __DIR__ . '/../../common/model-meta.php';
     $stmt = db()->prepare('SELECT * FROM api_sources WHERE user_id = ? ORDER BY priority ASC, id ASC');
     $stmt->execute([(int)$u['id']]);
     $rows = $stmt->fetchAll();
@@ -58,6 +60,8 @@ if ($route === 'sources') {
         unset($k);
         $s['keys'] = $keys;
         $s['vision_models'] = json_decode((string)($s['vision_models'] ?? '[]'), true) ?: [];
+        // 模型标签：model_meta（前端弹窗展示勾选/测速结果）
+        $s['model_meta'] = model_meta_for_source((int)$s['id']);
     }
     unset($s);
     api_ok(['sources' => $rows]);

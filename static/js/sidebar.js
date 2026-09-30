@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 'v1.2.0';
+  var VERSION = 'v1.4.0';
 
   /* 导航图标（16×16 内联 SVG，纯线条，无外链） */
   var ICONS = {
@@ -21,7 +21,8 @@
     wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18"/><circle cx="17" cy="15" r="1.3"/></svg>',
     price: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 12.6l-8 8a2 2 0 01-2.8 0l-6.4-6.4a2 2 0 01-.6-1.4V4.6A1.6 1.6 0 014.4 3h8.2a2 2 0 011.4.6l6.6 6.6a2 2 0 010 2.4z"/><circle cx="8.2" cy="8.2" r="1.4"/></svg>',
     redeem: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A1.5 1.5 0 015.5 7h13A1.5 1.5 0 0120 8.5v1.8a2.2 2.2 0 000 3.4v1.8a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 15.5v-1.8a2.2 2.2 0 000-3.4z"/><path d="M14 7v10"/></svg>',
-    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>'
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>',
+    more: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>'
   };
 
   var SETS = {
@@ -33,12 +34,19 @@
         { href: 'sources.html', label: 'API源', icon: 'sources' },
         { href: 'keys.html', label: '密钥', icon: 'keys' },
         { href: 'users.html', label: '用户', icon: 'users' },
-        { href: 'billing.html', label: '财务', icon: 'wallet' },
-        { href: 'prices.html', label: '费率', icon: 'price' },
-        { href: 'redeem.html', label: '卡密', icon: 'redeem' },
-        { href: 'logs.html', label: '日志', icon: 'logs' },
-        { href: 'proxy.html', label: '代理设置', icon: 'proxy' },
-        { href: 'settings.html', label: '系统设置', icon: 'settings' }
+        { href: 'settings.html', label: '系统设置', icon: 'settings' },
+        // 「更多」：低频页面收进分组弹窗，避免导航过长（运营/运维两组）
+        { kind: 'more', label: '更多', icon: 'more', groups: [
+          { title: '运营', items: [
+            { href: 'billing.html', label: '财务', icon: 'wallet' },
+            { href: 'prices.html', label: '费率', icon: 'price' },
+            { href: 'redeem.html', label: '卡密', icon: 'redeem' }
+          ]},
+          { title: '运维', items: [
+            { href: 'logs.html', label: '日志', icon: 'logs' },
+            { href: 'proxy.html', label: '代理设置', icon: 'proxy' }
+          ]}
+        ]}
       ]
     },
     user: {
@@ -67,6 +75,15 @@
   function render(host, cfg) {
     var here = norm(location.pathname);
     var links = cfg.nav.map(function (item) {
+      // 「更多」渲染为按钮 + 分组下拉（运营/运维），点击展开，点外部收起
+      if (item.kind === 'more') {
+        return '<div class="more-wrap">' +
+          '<button type="button" class="side-link more-btn" data-more="1" aria-haspopup="menu" aria-expanded="false">' +
+          '<span class="side-ico">' + (ICONS[item.icon] || '') + '</span>' +
+          '<span class="side-lbl">' + item.label + '</span></button>' +
+          buildMoreDrop(cfg) +
+          '</div>';
+      }
       // 相对 href 按当前页面目录解析，后台目录名可任意修改（active 高亮不受影响）
       var target = new URL(item.href, location.href).pathname;
       var active = norm(target) === here || location.pathname === target;
@@ -78,6 +95,7 @@
 
     host.classList.add('sidebar');
     host.innerHTML =
+      '<button class="drawer-close" id="nav-close" type="button" aria-label="关闭菜单">×</button>' +
       '<a class="brand" href="' + cfg.brandHref + '">' +
         '<span class="brand-mark" aria-hidden="true">' + BRAND_SVG + '</span>' +
         '<span class="brand-text">API 聚合网站<small>' + cfg.brandSub + '</small></span>' +
@@ -89,6 +107,103 @@
         '<a href="/">← 返回网站首页</a>' +
         '<span class="foot-ver">' + VERSION + '</span>' +
       '</div>';
+
+    var moreBtn = host.querySelector('.more-btn');
+    if (moreBtn) {
+      moreBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleMore(moreBtn); });
+      host.querySelectorAll('.more-item').forEach(function (a) {
+        a.addEventListener('click', function () { closeAllMore(); });
+      });
+    }
+  }
+
+  /* 「更多」分组下拉菜单内容：低频页面按组展示（运营/运维），当前页高亮 */
+  function buildMoreDrop(cfg) {
+    var more = null;
+    for (var i = 0; i < cfg.nav.length; i++) {
+      if (cfg.nav[i].kind === 'more') { more = cfg.nav[i]; break; }
+    }
+    if (!more) return '';
+    var here = norm(location.pathname);
+    var groupsHtml = (more.groups || []).map(function (g) {
+      var items = (g.items || []).map(function (it) {
+        var target = new URL(it.href, location.href).pathname;
+        var active = norm(target) === here || location.pathname === target;
+        return '<a href="' + it.href + '" class="more-item' + (active ? ' active' : '') + '">' +
+          '<span class="more-ico">' + (ICONS[it.icon] || '') + '</span>' + it.label + '</a>';
+      }).join('');
+      return '<div class="more-group"><div class="more-group-title">' + g.title + '</div>' + items + '</div>';
+    }).join('');
+    return '<div class="more-drop" role="menu">' + groupsHtml + '</div>';
+  }
+
+  /* 下拉开关：同一时刻只展开一个；Esc / 点击面板外收起（菜单类组件允许点外部关闭） */
+  function closeAllMore() {
+    var all = document.querySelectorAll('.more-wrap.open');
+    for (var i = 0; i < all.length; i++) {
+      all[i].classList.remove('open');
+      var b = all[i].querySelector('.more-btn');
+      if (b) b.setAttribute('aria-expanded', 'false');
+    }
+  }
+  function toggleMore(btn) {
+    var wrap = btn.parentElement;
+    var willOpen = !wrap.classList.contains('open');
+    closeAllMore();
+    if (willOpen) {
+      wrap.classList.add('open');
+      btn.setAttribute('aria-expanded', 'true');
+    }
+  }
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('.more-wrap')) return;
+    closeAllMore();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeAllMore();
+  });
+
+  /* 窄屏汉堡抽屉：汉堡按钮注入顶栏左侧，遮罩注入 body；点击菜单项/遮罩/✕ 关闭 */
+  function initDrawer(host) {
+    var top = document.querySelector('.maintop');
+    var mask = document.getElementById('nav-mask');
+    if (!mask) {
+      mask = document.createElement('div');
+      mask.className = 'nav-mask';
+      mask.id = 'nav-mask';
+      document.body.appendChild(mask);
+    }
+    var hamburger = document.getElementById('nav-hamburger');
+    if (!hamburger && top) {
+      hamburger = document.createElement('button');
+      hamburger.className = 'hamburger';
+      hamburger.id = 'nav-hamburger';
+      hamburger.type = 'button';
+      hamburger.setAttribute('aria-label', '打开菜单');
+      hamburger.innerHTML = '<span></span><span></span><span></span>';
+      top.insertBefore(hamburger, top.firstChild);
+    }
+    var closeBtn = document.getElementById('nav-close');
+
+    var close = function () {
+      document.body.classList.remove('nav-open');
+      if (hamburger) hamburger.classList.remove('is-open');
+    };
+    if (hamburger) hamburger.addEventListener('click', function () {
+      var open = document.body.classList.toggle('nav-open');
+      hamburger.classList.toggle('is-open', open);
+    });
+    if (mask) mask.addEventListener('click', close);
+    if (closeBtn) closeBtn.addEventListener('click', close);
+    // 点击任意导航项后自动关闭抽屉
+    var nav = host.querySelector('.side-nav');
+    if (nav) nav.addEventListener('click', function (e) {
+      if (e.target.closest('.side-link')) close();
+    });
+    // 跨断点（回到桌面宽度）自动收起抽屉
+    window.addEventListener('resize', function () {
+      if (window.innerWidth > 900) close();
+    });
   }
 
   function boot() {
@@ -97,6 +212,7 @@
     var cfg = SETS[host.getAttribute('data-sidebar')];
     if (!cfg) return;
     render(host, cfg);
+    initDrawer(host);
   }
 
   if (document.readyState === 'loading') {

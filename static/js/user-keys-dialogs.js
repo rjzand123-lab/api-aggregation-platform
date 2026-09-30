@@ -15,6 +15,11 @@
           </div>
           <label>密钥类型（等级限制可选范围）</label>
           <select name="key_type" id="key-type-select"></select>
+          <label>使用倾向（影响模型列表排序）</label>
+          <select name="prefer">
+            <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
+            <option value="coding">编程倾向（模型按编程参考分从高到低）</option>
+          </select>
           <label><input type="checkbox" name="ds_opt" value="1"> 启用 DeepSeek 优化（自动注入 thinking + temperature=0.1）</label>
           <label><input type="checkbox" name="rep_detect" value="1"> 启用复读熔断（检测到模型复读死循环时强制截断，防止烧额度；默认关=原样透传）</label>
           <div class="modal-actions">
@@ -37,7 +42,7 @@
       try {
         const r = await Api.call('/api/user.php?route=key_create', {
           method: 'POST',
-          body: { name: f.name.value.trim(), key_type: +f.key_type.value, daily_limit: +f.daily_limit.value, ds_opt: f.ds_opt ? (f.ds_opt.checked ? 1 : 0) : 0, rep_detect: f.rep_detect ? (f.rep_detect.checked ? 1 : 0) : 0 },
+          body: { name: f.name.value.trim(), key_type: +f.key_type.value, daily_limit: +f.daily_limit.value, ds_opt: f.ds_opt ? (f.ds_opt.checked ? 1 : 0) : 0, rep_detect: f.rep_detect ? (f.rep_detect.checked ? 1 : 0) : 0, prefer: f.prefer ? f.prefer.value : 'chat' },
           csrf: true,
         });
         close();

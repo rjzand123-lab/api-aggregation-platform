@@ -17,7 +17,8 @@ try {
 // ---------- 模型列表接口 ----------
 if ($route === '/models') {
     require_once __DIR__ . '/models.php';
-    handle_models_route($keyType, $userId);
+    $prefer = isset($client['prefer']) && (string)$client['prefer'] === 'coding' ? 'coding' : 'chat';
+    handle_models_route($keyType, $userId, $prefer);
 }
 
 // DeepSeek 兼容余额接口
