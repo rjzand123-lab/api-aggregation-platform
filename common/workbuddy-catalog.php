@@ -46,11 +46,17 @@ function workbuddy_parse_model_list(array $list): array
 /**
  * 从 WorkBuddy 拉模型目录。
  *
- * 目录接口与 chat 路径无关：GET {chat_base}/console/enterprises/personal/models
- * 返回 {"code":0,"data":{"models":[{"id":"glm-5.3","name":"GLM-5.3",...}]}}
- * 这与标准 OpenAI /models 的 data[] 形状不同，故独立解析。
+ * 目录接口必须是 GET {chat_base}/v3/config（产品文档），返回
+ *   {"code":0,"data":{"models":[{"id":"glm-5.3","name":"GLM-5.3","supportsImages":false,...}]}}
  *
- * 返回结构与 source_probe_models 一致，供后台「从 API 获取模型」直接复用。
+ * 历史踩坑（2026-11-02 实测）：旧实现读 /console/enterprises/personal/models，
+ * 该控制台目录在国际版 www.workbuddy.ai 上直接返回 500（APISIX 网关报错），
+ * 国区也可能随产品调整失效。DSH 插件 dsh-workbuddy-trae-qoder-connect 早已统一
+ * 改读 /v3/config——它就是桌面客户端自己拉的「产品文档」，模型阵容与客户端
+ * 选择器一致，且国区/国际版同一路径。
+ *
+ * UA 需是 App 形状（见 workbuddy_upstream_headers）；/v3/config 按 UA 分流模型
+ * 阵容，用错 UA 可能拿到 CLI 子集或被拒（400/12403）。
  *
  * @return array{ok:bool,models:array,url:string,error:string}
  */
@@ -58,7 +64,7 @@ function workbuddy_probe_models(array $source, string $key): array
 {
     $cred   = workbuddy_parse_credential($key);
     $domain = $cred !== null ? (string)$cred['domain'] : '';
-    $url    = workbuddy_chat_base($domain) . '/console/enterprises/personal/models';
+    $url    = workbuddy_chat_base($domain) . '/v3/config';
 
     $r = workbuddy_catalog_get($url, workbuddy_upstream_headers($cred ?? [], $key), $source);
     if ($r['err'] !== '') {
@@ -70,7 +76,7 @@ function workbuddy_probe_models(array $source, string $key): array
     $j = json_decode($r['body'], true);
     $list = is_array($j) && is_array($j['data'] ?? null) ? ($j['data']['models'] ?? null) : null;
     if (!is_array($list)) {
-        return ['ok' => false, 'models' => [], 'url' => $url, 'error' => '响应结构不是 WorkBuddy 模型目录（无 data.models 数组）'];
+        return ['ok' => false, 'models' => [], 'url' => $url, 'error' => '响应结构不是 WorkBuddy 产品文档（无 data.models 数组）'];
     }
     return ['ok' => true, 'models' => workbuddy_parse_model_list($list), 'url' => $url, 'error' => ''];
 }

@@ -53,6 +53,7 @@ function workbuddy_parse_credential(string $plain): ?array
             'refreshToken'  => '',
             'uid'           => '',
             'domain'        => '',
+            'enterpriseId'  => '',
             'expiresAtMs'   => 0,
         ];
     }
@@ -69,6 +70,9 @@ function workbuddy_parse_credential(string $plain): ?array
         'refreshToken' => (string)($j['refreshToken'] ?? ''),
         'uid'          => (string)($j['uid'] ?? ''),
         'domain'       => (string)($j['domain'] ?? ''),
+        // 企业版（CodeBuddy 企业号）凭据带 enterpriseId，上游据此判定租户；
+        // 个人版为空，按官方约定发 X-No-Enterprise-Id 头
+        'enterpriseId' => (string)($j['enterpriseId'] ?? ''),
         'expiresAtMs'  => (int)($j['expiresAtMs'] ?? 0),
     ];
 }
@@ -81,6 +85,7 @@ function workbuddy_serialize_credential(array $cred): string
         'refreshToken' => (string)$cred['refreshToken'],
         'uid'          => (string)$cred['uid'],
         'domain'       => (string)$cred['domain'],
+        'enterpriseId' => (string)($cred['enterpriseId'] ?? ''),
         'expiresAtMs'  => (int)$cred['expiresAtMs'],
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 }
@@ -133,6 +138,18 @@ function workbuddy_chat_base(string $domain): string
         return 'https://www.workbuddy.ai';
     }
     return 'https://copilot.tencent.com';
+}
+
+/** 按 domain 判定区域：workbuddy.ai 系为国际版，其余（含空）为国区。
+ *  与 workbuddy_chat_base / workbuddy_origin 同属区域判定，故意放在这里而不是
+ *  upstream.php，因为凭据解析层（本文件）与请求头层都依赖它。 */
+function workbuddy_region(string $domain): string
+{
+    $d = strtolower(trim($domain));
+    if ($d === 'workbuddy.ai' || str_ends_with($d, '.workbuddy.ai') || $d === 'www.workbuddy.ai') {
+        return 'global';
+    }
+    return 'cn';
 }
 
 /** Origin/Referer 基址（与 chat 基址不同：国区用 codebuddy.cn） */

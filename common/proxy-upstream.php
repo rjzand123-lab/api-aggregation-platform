@@ -58,7 +58,8 @@ function upstream_build_request(array $source, string $upstreamKey, array $body,
         require_once __DIR__ . '/workbuddy-auth.php';
         $cred = workbuddy_resolve_credential($upstreamKey, (int)($source['_key_id'] ?? 0));
         $headers = workbuddy_upstream_headers($cred ?? [], $upstreamKey);
-        $payload = workbuddy_prepare_body($body);
+        // 传入凭据 domain：国际版网关要求首条消息为 system（见 workbuddy_prepare_body）
+        $payload = workbuddy_prepare_body($body, (string)($cred['domain'] ?? ''));
     } else {
         $headers = [
             'Content-Type: application/json',

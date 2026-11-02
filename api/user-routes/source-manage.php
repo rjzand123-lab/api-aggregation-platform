@@ -20,8 +20,15 @@ if ($route === 'source_save') {
     $visionModels = models_to_json($body['vision_models'] ?? '[]');
     $modelMap = json_parse_textarea((string)($body['model_map'] ?? '{}'));
     $extraHeaders = json_parse_textarea((string)($body['extra_headers'] ?? '{}'));
-    if ($name === '' || !filter_var($baseUrl, FILTER_VALIDATE_URL)) { api_err('名称或 URL 不合法'); }
-    if ($balanceUrl !== '' && !filter_var($balanceUrl, FILTER_VALIDATE_URL)) { api_err('余额查询URL 不合法'); }
+    if ($name === '') { api_err('名称不能为空'); }
+    // SSRF 防护（用户端是主要攻击面）：只允许 http/https 公网地址，
+    // 挡内网/本机/云元数据/非法协议，详见 common/url-guard.php
+    $urlErr = url_guard_error($baseUrl, 'API 地址');
+    if ($urlErr !== '') { api_err($urlErr); }
+    if ($balanceUrl !== '') {
+        $balErr = url_guard_error($balanceUrl, '余额查询URL');
+        if ($balErr !== '') { api_err($balErr); }
+    }
     if ($modelMap === null || $extraHeaders === null) { api_err('JSON 字段格式错误'); }
     $cleanKeys = [];
     foreach ($keysIn as $krow) {

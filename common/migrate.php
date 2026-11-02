@@ -33,7 +33,7 @@ if (!function_exists('db_has_table')) {
 }
 
 /** 迁移版本号：新增迁移步骤时 +1，同时确保旧版本标记文件失效（重新执行迁移后自动覆盖） */
-define('DB_MIGRATION_VERSION', '28');
+define('DB_MIGRATION_VERSION', '29');
 
 /** 执行迁移（重复调用安全）；首次完成后写入版本标记，后续请求直接跳过全部检测 */
 function migrate_db(): void
@@ -230,5 +230,12 @@ function migrate_misc(): void
     $kvType = db()->query("SHOW COLUMNS FROM source_keys LIKE 'key_value'")->fetch();
     if ($kvType && stripos((string)$kvType['Type'], 'text') === false) {
         db()->prepare("ALTER TABLE source_keys MODIFY key_value TEXT NOT NULL COMMENT '上游API密钥/凭据，AES-256-GCM 密文（v2: 前缀）；WorkBuddy 渠道存凭据 JSON'")->execute();
+    }
+    // 30. 反代权限：users.relay_enabled —— 反代渠道是高价值通道（不会返回垃圾模型），
+    //     默认不对任何用户开放；管理员在「用户」页逐个启用后，该用户的建密钥表单
+    //     才会出现「反代」类型。普通密钥无法路由到反代源（见 common/source-perms.php）。
+    if (!db_has_column('users', 'relay_enabled')) {
+        db()->prepare("ALTER TABLE users ADD COLUMN
+            relay_enabled TINYINT NOT NULL DEFAULT 0 COMMENT '是否允许创建反代类型密钥（0=否，1=是，管理员逐用户启用）' AFTER level")->execute();
     }
 }

@@ -36,7 +36,7 @@ if ($route === 'key_create') {
     $prefer = ($body['prefer'] ?? '') === 'coding' ? 'coding' : 'chat';
     if ($daily < 0) { api_err('日限额不能为负数', 400); }
     if ($daily > 1000000) { api_err('日限额过大（上限 100 万次/日）', 400); }
-    if (!in_array($keyType, [0, 1, 2, 3], true)) { api_err('密钥类型不合法', 400); }
+    if (!in_array($keyType, [0, 1, 2, 3, 6], true)) { api_err('密钥类型不合法', 400); }
     if (!user_can_create_key_type($u, $keyType)) {
         api_err('你的等级（' . level_name((int)$u['level']) . '）不允许创建该类型的密钥', 403);
     }

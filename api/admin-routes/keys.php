@@ -26,7 +26,7 @@ if ($route === 'key_create') {
     $name = trim((string)($b['name'] ?? ''));
     if ($name === '') { api_err('名称不能为空'); }
     $keyType = (int)($b['key_type'] ?? 0);
-    if (!in_array($keyType, [0, 1, 2, 3, 4, 5], true)) { api_err('密钥类型不合法', 400); }
+    if (!in_array($keyType, [0, 1, 2, 3, 4, 5, 6], true)) { api_err('密钥类型不合法', 400); }
     $userId = isset($b['user_id']) && (int)$b['user_id'] > 0 ? (int)$b['user_id'] : null;
     $daily = max(0, (int)($b['daily_limit'] ?? 0));
     if ($daily > 1000000) { api_err('日限额过大（上限 100 万次/日）', 400); }
@@ -70,7 +70,7 @@ if ($route === 'key_toggle' || $route === 'key_delete' || $route === 'key_type_u
         $curType = $cur->fetchColumn();
         if ($curType === null) { api_err('超级密钥已是全权限，无需修改类型', 400); }
         $keyType = (int)($b['key_type'] ?? 0);
-        if (!in_array($keyType, [0, 1, 2, 3, 4, 5], true)) { api_err('密钥类型不合法', 400); }
+        if (!in_array($keyType, [0, 1, 2, 3, 4, 5, 6], true)) { api_err('密钥类型不合法', 400); }
         $stmt = db()->prepare('UPDATE client_keys SET key_type = ? WHERE id = ?');
         $stmt->execute([$keyType, $id]);
         $affected = $stmt->rowCount();

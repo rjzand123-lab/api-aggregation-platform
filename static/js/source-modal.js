@@ -18,7 +18,7 @@ const SourceModal = (() => {
     // WorkBuddy 渠道要整份凭据 JSON（含 refreshToken 才能自动续期），不是单个 Key
     const keyPlaceholder = isAdmin
       ? (src?.protocol === 'workbuddy'
-          ? 'WorkBuddy 凭据 JSON：{"accessToken":"...","refreshToken":"...","uid":"...","domain":"www.codebuddy.cn"}'
+          ? 'WorkBuddy 凭据 JSON：{"accessToken":"...","refreshToken":"...","uid":"...","domain":"www.workbuddy.ai","enterpriseId":""}'
           : '该服务商的 API Key')
       : '该服务商给你的 API Key';
     const rowHtml = rows.map((k, i) => `

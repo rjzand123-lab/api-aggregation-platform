@@ -323,3 +323,8 @@
 - **结论**：项目已有统一调试开关：config.php 的 'debug' 为静态默认，runtime/debug.on 为运行时覆盖，任一为真即 DEBUG=true。排障开、完事关；错误在 common/debug.php 收敛，禁止在业务文件里 echo/var_dump 调试信息。API 路径（/v1/、/api/）绝不开输出缓冲，否则会卡住 SSE。
 - **依据**：commit 5e87f76：common/debug.php + debug-hooks.php + debug-render.php + bootstrap.php 装载 + api/admin-routes/settings.php 三接口 + admin/settings.html 开关
 - **更新**：2026-11-02
+
+## 反代权限改造导致全站500（relay.php未加载）
+- **结论**：新增「反代源权限收口」时必须同步加载依赖：source-perms.php 调用 relay_is_relay_source()/KEY_TYPE_RELAY（定义在 common/relay.php），但 relay.php 无任何文件 require 且权限 600（root建），导致 /v1/models、/v1/chat/completions、用户端源列表、聊天选源全线 500（2026-11-02 实测）。修复：source-perms.php 顶部自行 require_once relay.php（文件自包含，不依赖调用方）+ chmod 644/chown www:www。教训：①权限收口这类被多处引入的公共文件必须自加载依赖；②用户说「测试一下」前先跑真实网关请求，500 会被应用层 catch 吞成通用 JSON，需用 runtime/debug.on 调试开关才能拿到真实异常；③新建 PHP 文件一律 chown www:www + chmod 644，否则 www 读不到（同日 debug-hooks.php/relay.php 均中招）。</conclusion>
+<parameter name="basis">common/source-perms.php:7-11（新增 require_once relay.php）、common/relay.php、runtime/debug.log「Call to undefined function relay_is_relay_source() in source-perms.php:22」；实测修复后 /v1/models=200(27模型)、chat=200、非流式/流式/Anthropic协议/计费扣款全通
+- **更新**：2026-11-02

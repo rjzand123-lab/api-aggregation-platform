@@ -43,6 +43,8 @@ if ($route === 'me') {
         'today_uncached' => max(0, $todayPrompt - $todayCached),
         'today_hit_rate' => $todayPrompt > 0 ? round($todayCached / $todayPrompt * 100, 1) : 0,
         'today_spent'    => $todaySpent,
+        // 反代权限：true 时密钥表单才出现「反代」类型（管理员在用户页逐人开启）
+        'relay_enabled'  => (int)($u['relay_enabled'] ?? 0) === 1,
     ]);
 }
 

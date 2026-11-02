@@ -7,8 +7,11 @@
 const UserCommon = (() => {
 
   const typeBadge = t => {
-    const map = [['badge ok', '免费'], ['badge mid', '中等'], ['badge err', '高级'], ['badge on', '通用'], ['badge warn', '付费'], ['badge on', '全权限']];
-    const [cls, name] = map[t === null ? 5 : t];
+    // 索引即 client_keys.key_type：0免费 1中等 2高级 3通用 4付费 5全权限 6反代
+    // null = 超级密钥（全权限）；越界值兜底为「未知」，不可让 map[6] 崩掉整个渲染
+    const map = [['badge ok', '免费'], ['badge mid', '中等'], ['badge err', '高级'], ['badge on', '通用'], ['badge warn', '付费'], ['badge on', '全权限'], ['badge mid', '反代']];
+    if (t === null || t === undefined) t = 5;
+    const [cls, name] = map[t] || ['badge', '未知'];
     return '<span class="badge ' + cls + '">' + name + '</span>';
   };
 

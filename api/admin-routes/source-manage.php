@@ -20,8 +20,13 @@ if ($route === 'source_save') {
     $modelMap = json_parse_textarea((string)($b['model_map'] ?? '{}'));
     $extraHeaders = json_parse_textarea((string)($b['extra_headers'] ?? '{}'));
     if ($name === '') { api_err('名称不能为空'); }
-    if (!filter_var($baseUrl, FILTER_VALIDATE_URL)) { api_err('API 地址不合法'); }
-    if ($balanceUrl !== '' && !filter_var($balanceUrl, FILTER_VALIDATE_URL)) { api_err('余额查询URL 不合法'); }
+    // SSRF 防护：只允许 http/https 公网地址，挡内网/本机/云元数据/非法协议（见 common/url-guard.php）
+    $urlErr = url_guard_error($baseUrl, 'API 地址');
+    if ($urlErr !== '') { api_err($urlErr); }
+    if ($balanceUrl !== '') {
+        $balErr = url_guard_error($balanceUrl, '余额查询URL');
+        if ($balErr !== '') { api_err($balErr); }
+    }
     if ($modelMap === null || $extraHeaders === null || $visionModels === null) { api_err('JSON 字段格式错误'); }
     $tier = max(0, min(3, (int)($b['tier'] ?? 0)));
     $priority = max(0, (int)($b['priority'] ?? 100));

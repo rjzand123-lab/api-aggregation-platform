@@ -36,6 +36,14 @@
       opt.textContent = t === 3 ? '通用（免费+中等+高级模型）' : App.KEY_TYPES[t] + '（' + App.TIERS[t] + '模型）';
       sel.appendChild(opt);
     }
+    // 反代类型（6）：仅管理员在用户页开启 relay_enabled 后出现。
+    // 反代密钥只能调用反代渠道（不会返回垃圾模型），普通源对它完全不可见。
+    if (me.relay_enabled) {
+      const opt = document.createElement('option');
+      opt.value = 6;
+      opt.textContent = '反代（仅反代渠道，模型更全更稳）';
+      sel.appendChild(opt);
+    }
     document.getElementById('create-form').addEventListener('submit', async e => {
       e.preventDefault();
       const f = e.target;

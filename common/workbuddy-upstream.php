@@ -54,24 +54,53 @@ function workbuddy_upstream_headers(array $cred, string $upstreamKey): array
         'X-Agent-Purpose: conversation',
         'Authorization: Bearer ' . $token,
     ];
-    // uid / domain 缺失时按官方约定发 X-No-* 标记，而不是留空
+    // uid / domain / enterprise 缺失时按官方约定发 X-No-* 标记，而不是留空
+    // （对照 DSH 插件 chatHeaders() 的 X-No-* 约定，2026-11-02 复测一致）
+    $enterprise = (string)($cred['enterpriseId'] ?? '');
     $headers[] = $uid !== '' ? 'X-User-Id: ' . $uid : 'X-No-User-Id: 1';
+    $headers[] = $enterprise !== '' ? 'X-Enterprise-Id: ' . $enterprise : 'X-No-Enterprise-Id: 1';
     $headers[] = $domain !== '' ? 'X-Domain: ' . $domain : 'X-No-Department-Info: 1';
+    // 客户端版本（官方桌面端会带；缺失时上游不拒，但带上更接近真实客户端）
+    $headers[] = 'X-IDE-Version: ' . WORKBUDDY_CLIENT_VERSION;
+
+    // 国际版网关（www.workbuddy.ai）自 5.7 起抽样校验会话头：缺 X-Conversation-*
+    // 直接回 400/11128「This call failed channel verification」。
+    // 国区（copilot.tencent.com）不校验，官方也不发，故只在国际版补齐。
+    if (workbuddy_region($domain) === 'global') {
+        foreach (['X-Conversation-ID', 'X-Conversation-Request-ID', 'X-Conversation-Message-ID', 'X-Root-Request-ID'] as $hk) {
+            $headers[] = $hk . ': ' . workbuddy_uuid4();
+        }
+    }
     return $headers;
+}
+
+/** 官方桌面客户端版本号（与 DSH 插件 CLIENT_VERSION 对齐） */
+const WORKBUDDY_CLIENT_VERSION = '5.7.6';
+
+/** 生成 RFC4122 v4 UUID（会话头用，无需密码学强度） */
+function workbuddy_uuid4(): string
+{
+    $b = random_bytes(16);
+    $b[6] = chr((ord($b[6]) & 0x0f) | 0x40);
+    $b[8] = chr((ord($b[8]) & 0x3f) | 0x80);
+    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
 }
 
 /**
  * 修正请求体以适配 WorkBuddy 上游。
  *
- * 三处改写（与 DSH 插件 prepareChatBody 对齐）：
+ * 四处改写（与 DSH 插件 prepareChatBody / prepareInternationalChatBody 对齐）：
  *   1. 强制 stream=true —— 上游只走 SSE
- *   2. role=developer → system —— 上游拒绝 developer 角色（400/11128）
+ *   2. role=developer → system —— 上游拒绝 developer 角色（国区 400/11128）
  *   3. 抹掉系统提示里的 "DeepSeek Harness" 字样 —— 上游抽样拦截该指纹
+ *   4. 国际版补首条 system —— 首条不是 system 时上游直接 400/11128
+ *      「first message is not system prompt」（2026-11-02 实测）
  *
- * @param array $body 已按源映射的请求体（OpenAI chat 形状）
+ * @param array  $body    已按源映射的请求体（OpenAI chat 形状）
+ * @param string $domain  凭据 domain，用于判定国区/国际版
  * @return array 修正后的请求体
  */
-function workbuddy_prepare_body(array $body): array
+function workbuddy_prepare_body(array $body, string $domain = ''): array
 {
     $body['stream'] = true;
 
@@ -88,6 +117,21 @@ function workbuddy_prepare_body(array $body): array
                 $body['messages'][$i]['content'] = workbuddy_strip_fingerprint($msg['content']);
             }
         }
+        // 国际版网关额外要求：首条必须是 system，否则 400/11128。
+        // 前置而非合并——已有消息顺序与措辞一律不动（与插件行为一致）。
+        // 注意：这一步必须在 developer→system 改写之后判断，否则首条 developer
+        // 刚被改写就漏判。
+        if (workbuddy_region($domain) === 'global') {
+            $first = $body['messages'][0] ?? null;
+            $firstRole = is_array($first) ? (string)($first['role'] ?? '') : '';
+            if (is_array($body['messages']) && $firstRole !== 'system') {
+                array_unshift($body['messages'], [
+                    'role'    => 'system',
+                    'content' => 'You are a helpful assistant.',
+                ]);
+            }
+        }
+        $body['messages'] = array_values($body['messages']);
     }
     return $body;
 }

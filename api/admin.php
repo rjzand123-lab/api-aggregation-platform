@@ -56,7 +56,7 @@ if (in_array($route, ['keys', 'key_create', 'key_toggle', 'key_delete', 'key_typ
 }
 
 // ---------- 用户管理 ----------
-if (in_array($route, ['users', 'user_sources', 'user_create', 'user_set_level', 'user_toggle', 'user_reset_pass'], true)) {
+if (in_array($route, ['users', 'user_sources', 'user_create', 'user_set_level', 'user_toggle', 'user_reset_pass', 'user_relay_toggle'], true)) {
     require __DIR__ . '/admin-routes/users.php';
     exit;
 }

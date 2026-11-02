@@ -23,7 +23,7 @@
       </div>
       <div class="card">
         <table>
-          <tr><th>ID</th><th>用户名</th><th>等级</th><th>密钥数</th><th>接入源</th><th>状态</th><th>操作</th></tr>
+          <tr><th>ID</th><th>用户名</th><th>等级</th><th>密钥数</th><th>接入源</th><th>反代</th><th>状态</th><th>操作</th></tr>
           <tbody id="user-rows"></tbody>
         </table>
       </div>`;
@@ -41,9 +41,11 @@
         </td>
         <td>${fmt(u.key_n)}</td>
         <td>${+u.source_n ? '<button class="btn sm ghost" data-act="sources" data-id="' + u.id + '">' + fmt(u.source_n) + ' 个源</button>' : '<span class="muted">—</span>'}</td>
+        <td>${u.relay_enabled ? '<span class="badge on" title="该用户可创建「反代」类型密钥">已开</span>' : '<span class="badge off" title="默认关闭：反代渠道仅对授权用户开放">关</span>'}</td>
         <td>${+u.enabled ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
         <td><div class="row-actions">
           <button class="btn sm ghost" data-act="sources" data-id="${u.id}">${+u.source_n ? '查看API源' : '接入源'}</button>
+          <button class="btn sm ghost" data-act="relay" data-id="${u.id}" title="控制该用户能否创建反代类型密钥">${u.relay_enabled ? '关反代' : '开反代'}</button>
           <button class="btn sm ghost" data-act="toggle" data-id="${u.id}">${+u.enabled ? '停用' : '启用'}</button>
           <button class="btn sm ghost" data-act="reset" data-id="${u.id}">重置密码</button>
         </div></td>
@@ -58,6 +60,10 @@
       if (act === 'toggle') {
         Api.call('/api/admin.php?route=user_toggle', { method: 'POST', body: { id }, csrf: true })
           .then(() => { App.flash('已切换'); loadUsers(); }).catch(apiErr);
+      } else if (act === 'relay') {
+        // 反代权限开关：开启后该用户的建密钥表单才出现「反代」类型
+        Api.call('/api/admin.php?route=user_relay_toggle', { method: 'POST', body: { id }, csrf: true })
+          .then(() => { App.flash('已切换反代权限'); loadUsers(); }).catch(apiErr);
       } else {
         const close = App.modal(`
           <div class="modal" style="max-width:380px;">
