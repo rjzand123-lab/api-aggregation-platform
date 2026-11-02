@@ -318,3 +318,8 @@
 - **结论**：所有 PHP 入口必须把 common/bootstrap.php 作为第一条 require——它负责 ini_set('display_errors','0')。若业务库先于 bootstrap 加载，库加载失败时 php.ini 的 display_errors=On 会把绝对路径/行号直接写进响应体（PHP 8 的 require 失败是可被 catch(Throwable) 捕获的 Error，所以还会叠加一个 JSON 500，造成「路径泄漏 + 内部错误」双响应）。
 - **依据**：2026-11-02 生产实测复现：v1/routes.php 旧顺序（业务库先、bootstrap 后）在库文件不可读时把 /www/wwwroot/... 绝对路径写进响应体；改为 bootstrap 优先后仅输出 JSON。见 v1/routes.php:7-18、common/bootstrap.php:24-25
 - **更新**：2026-11-02
+
+## 调试开关与错误收敛入口
+- **结论**：项目已有统一调试开关：config.php 的 'debug' 为静态默认，runtime/debug.on 为运行时覆盖，任一为真即 DEBUG=true。排障开、完事关；错误在 common/debug.php 收敛，禁止在业务文件里 echo/var_dump 调试信息。API 路径（/v1/、/api/）绝不开输出缓冲，否则会卡住 SSE。
+- **依据**：commit 5e87f76：common/debug.php + debug-hooks.php + debug-render.php + bootstrap.php 装载 + api/admin-routes/settings.php 三接口 + admin/settings.html 开关
+- **更新**：2026-11-02
