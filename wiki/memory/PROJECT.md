@@ -338,3 +338,8 @@
 - **结论**：反代渠道已全量对齐 DSH 插件功能面：①扫码登录（POST /v2/plugin/auth/state?platform=CLI → authUrl → 轮询 /v2/plugin/auth/token → /v2/plugin/login/account 拿 uid）实现为无状态（state 前端持有，上游对不存在 state 也返回同样 11217，过期只能靠前端倒计时）；②积分 POST {billing_base}/v2/billing/meter/get-user-resource（信封 data.Response.Data.Accounts，需逐套餐 clamp 后相加；企业号走 get-enterprise-resource）；③签到 checkin-status / daily-checkin，code=10001 必须按文案区分「已签/国际版无活动/企业版不支持」，国际版实测无活动须报 unsupported 不可谎报已签；④档位实测用哨兵拒绝法（baseline 必通→随机哨兵被接受=不校验→被拒才逐档扫描），实测 deepseek-v4.1-flash-sg 全 5 档；⑤模型目录 /v3/config 的 credits 字段可解析倍率（"x0.34 credits"→0.34）。网关侧 WorkBuddy 源必须原样透传 reasoning_effort（通用归一化会把 max 改写为 xhigh、表外值删掉，档位实测就白测）。关键生产教训：PHP-FPM 的 disable_functions 禁了 exec/system/popen/proc_open（但未禁 shell_exec），能力检测必须精确判断「本函数要调用的那一个」，按集合判断会误判 → 线上保存 500 而 CLI 测试通过。
 - **依据**：common/workbuddy-{login,billing,probe-effort,catalog}.php、api/admin-routes/workbuddy.php（7个wb_*路由）、static/js/source-modal{,-models,-relay,-relay-ops}.js、common/url-guard.php；实测：登录双区域返回授权链接、积分247、目录24模型带倍率、档位5档、反代对话200/1.45s、effort=max透传、双向隔离；commit 4d47379
 - **更新**：2026-11-02
+
+## 前端脚本作用域与缓存陷阱
+- **结论**：【补充教训】①跨 <script> 的顶层 const 是全局词法绑定，不是 window 属性：判断另一个脚本里的模块是否存在必须用 `typeof Xxx !== 'undefined'`，写成 `window.Xxx` 恒为 undefined（本次导致反代 Tab 点击无反应，整块 mountTabs 被静默跳过）。②bump 查询串（?v=N）对 12h 静态缓存不可靠，本次仍踩坑：用户拿不到新 JS 导致修复不生效——改文件名（-20261102 后缀）才是根治，知识库此前已记录却仍先用 ?v=，以后改 JS 一律直接改文件名。③模块化 JS 缺依赖时不要静默失效：console.error + 用户可见提示，否则线上表现为「按钮点了没反应」且日志无痕迹。④脚本引用顺序应按依赖排列（被依赖的在前），并对可选模块做 typeof 降级兜底。
+- **依据**：source-modal-20261102.js（typeof 判断替代 window.X）、admin/sources.html 脚本引用顺序；本次先 bump ?v=10→11 后用户仍加载旧文件、点 Tab 无反应；commit be6b90c
+- **更新**：2026-11-02
