@@ -75,10 +75,11 @@
   function render(host, cfg) {
     var here = norm(location.pathname);
     var links = cfg.nav.map(function (item) {
-      // 「更多」渲染为按钮 + 分组下拉（运营/运维），点击展开，点外部收起
+      // 「更多」渲染为按钮 + 分组内联展开（运营/运维）；当前页在分组内时初始保持展开
       if (item.kind === 'more') {
-        return '<div class="more-wrap">' +
-          '<button type="button" class="side-link more-btn" data-more="1" aria-haspopup="menu" aria-expanded="false">' +
+        var openNow = moreActive(cfg, here);
+        return '<div class="more-wrap' + (openNow ? ' open' : '') + '">' +
+          '<button type="button" class="side-link more-btn" data-more="1" aria-haspopup="menu" aria-expanded="' + (openNow ? 'true' : 'false') + '">' +
           '<span class="side-ico">' + (ICONS[item.icon] || '') + '</span>' +
           '<span class="side-lbl">' + item.label + '</span></button>' +
           buildMoreDrop(cfg) +
@@ -110,14 +111,30 @@
 
     var moreBtn = host.querySelector('.more-btn');
     if (moreBtn) {
+      // 点击按钮切换展开；点子项不收起（跳转后由 moreActive 保持展开态）
       moreBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleMore(moreBtn); });
-      host.querySelectorAll('.more-item').forEach(function (a) {
-        a.addEventListener('click', function () { closeAllMore(); });
-      });
     }
   }
 
-  /* 「更多」分组下拉菜单内容：低频页面按组展示（运营/运维），当前页高亮 */
+  /* 当前页是否位于「更多」分组内：点击子项跳转后保持展开态，不再收进去 */
+  function moreActive(cfg, here) {
+    var more = null;
+    for (var i = 0; i < cfg.nav.length; i++) {
+      if (cfg.nav[i].kind === 'more') { more = cfg.nav[i]; break; }
+    }
+    if (!more) return false;
+    var groups = more.groups || [];
+    for (var g = 0; g < groups.length; g++) {
+      var items = groups[g].items || [];
+      for (var j = 0; j < items.length; j++) {
+        var target = new URL(items[j].href, location.href).pathname;
+        if (norm(target) === here || location.pathname === target) return true;
+      }
+    }
+    return false;
+  }
+
+  /* 「更多」分组内联展开内容：低频页面按组展示（运营/运维），当前页高亮 */
   function buildMoreDrop(cfg) {
     var more = null;
     for (var i = 0; i < cfg.nav.length; i++) {

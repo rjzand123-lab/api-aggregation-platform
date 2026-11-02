@@ -29,9 +29,15 @@ function redis(): ?Redis
         return null;
     }
     try {
+        // Redis 连接地址与前缀统一走 config.php（redis 段），做备份站/多实例时改配置即可隔离
+        // （前缀不同 → 缓存 key 空间独立，避免互相污染如 sources_enabled 串站）
+        $cfg = $GLOBALS['config']['redis'] ?? [];
+        $rHost = (string)($cfg['host'] ?? '127.0.0.1');
+        $rPort = (int)($cfg['port'] ?? 6379);
+        $rPref = (string)($cfg['prefix'] ?? 'aiapi:');
         $redis = new Redis();
-        $redis->connect('127.0.0.1', 6379, 1.0); // 1秒连接超时
-        $redis->setOption(Redis::OPT_PREFIX, 'aiapi:');
+        $redis->connect($rHost, $rPort, 1.0); // 1秒连接超时
+        $redis->setOption(Redis::OPT_PREFIX, $rPref);
         return $redis;
     } catch (Throwable $e) {
         $redis = null;

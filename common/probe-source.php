@@ -87,6 +87,12 @@ function source_probe_test(array $source, string $key): array
  */
 function source_probe_models(array $source, string $key): array
 {
+    // WorkBuddy 的模型目录与 chat 路径无关（/console/enterprises/personal/models），
+    // 且返回形状是 data.models[] 而非标准 data[]，单独走一条路径。
+    if (upstream_is_workbuddy($source)) {
+        require_once __DIR__ . '/workbuddy-catalog.php';
+        return workbuddy_probe_models($source, $key);
+    }
     $url = source_models_url((string)$source['base_url']);
     $headers = upstream_is_anthropic($source)
         ? anthropic_upstream_headers($key)

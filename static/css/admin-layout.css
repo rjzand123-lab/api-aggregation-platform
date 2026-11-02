@@ -9,6 +9,7 @@
   width: 240px; flex: none; position: sticky; top: 0; height: 100vh;
   background: var(--bg-2); border-right: 1px solid var(--line-soft);
   padding: 24px 16px; display: flex; flex-direction: column;
+  overflow-y: auto; /* 「更多」内联展开后内容可能超高，允许侧边栏内滚动 */
 }
 .brand { display: flex; align-items: center; gap: 11px; text-decoration: none; color: var(--ink); padding: 0 6px 20px; border-bottom: 1px solid var(--line-soft); }
 .brand:hover { text-decoration: none; }
@@ -217,26 +218,18 @@ code { background: var(--bg-2); padding: 1px 7px; border-radius: 5px; font-size:
 .side-link.more-btn:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
 .more-wrap.open .more-btn { color: var(--amber); background: rgba(var(--amber-rgb),.1); }
 
-/* ---------- 「更多」分组下拉（低频页面入口；点击展开、点外部/Esc 收起，菜单类允许点外部关闭） ---------- */
+/* ---------- 「更多」分组内联展开（手风琴：点击在按钮正下方就地展开、再点/点外部/Esc 收起） ---------- */
 .more-wrap { position: relative; }
 .more-drop {
-  position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; z-index: 130;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: var(--shadow-lg); padding: 8px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-  opacity: 0; visibility: hidden; transform: translateY(6px);
-  transition: opacity .16s ease, transform .16s ease, visibility .16s;
+  display: block; max-height: 0; overflow: hidden; opacity: 0;
+  padding: 0 6px 0 8px;
+  transition: max-height .26s ease, opacity .2s ease;
 }
-.more-wrap.open .more-drop { opacity: 1; visibility: visible; transform: none; }
-.more-drop::after { /* 指向按钮的小箭头 */
-  content: ""; position: absolute; bottom: -5px; right: 22px;
-  width: 10px; height: 10px; background: var(--panel);
-  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
-  transform: rotate(45deg);
-}
-.more-group { margin-bottom: 6px; }
-.more-group:last-child { margin-bottom: 0; }
-.more-group-title { font-size: 11px; color: var(--ink-faint); letter-spacing: .12em; margin-bottom: 4px; padding: 0 10px; font-family: var(--mono); }
-.more-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--ink-dim); text-decoration: none; font-size: 13.5px; transition: color .15s, background .15s; }
+.more-wrap.open .more-drop { max-height: 380px; opacity: 1; }
+.more-group { padding-bottom: 4px; }
+.more-group + .more-group { margin-top: 2px; padding-top: 4px; border-top: 1px dashed var(--line-soft); }
+.more-group-title { font-size: 11px; color: var(--ink-faint); letter-spacing: .12em; margin-bottom: 2px; padding: 0 10px; font-family: var(--mono); }
+.more-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 28px; border-radius: 8px; color: var(--ink-dim); text-decoration: none; font-size: 13.5px; transition: color .15s, background .15s; }
 .more-item:hover { background: var(--hover); color: var(--ink); text-decoration: none; }
 .more-item.active { background: rgba(var(--amber-rgb),.1); color: var(--amber); font-weight: 600; }
 .more-ico { width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: currentColor; }

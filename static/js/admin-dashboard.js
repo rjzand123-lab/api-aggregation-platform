@@ -12,7 +12,10 @@
   let d;
   try { d = await Api.call('/api/admin.php?route=dashboard'); } catch (e) { return AdminCommon.apiErr(e); }
   const t = d.tokens;
-  view.innerHTML = `
+  const payloadAlert = d.payload_alert
+    ? `<div class="alert err" style="margin-bottom:16px;"><b>⚠️ 载荷落盘降级中</b>：请求体/上游响应体写文件失败，正文已回落数据库（将被截断 65535）。原因：${T(d.payload_alert.reason)} · 自 ${T(d.payload_alert.since)} · 已失败 ${+d.payload_alert.count} 次。<br>处理：请在【请求日志】页查看详情；文件恢复可写后自动重新落盘并清除本提示。</div>`
+    : '';
+  view.innerHTML = payloadAlert + `
     <div class="stats">
       <div class="stat"><div class="num">${d.sources}</div><div class="label">API源总数（启用 ${d.sources_on}）</div></div>
       <div class="stat"><div class="num">${d.users}</div><div class="label">用户</div></div>

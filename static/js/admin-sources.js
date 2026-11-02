@@ -43,7 +43,7 @@
       return `
       <tr>
         <td>${+s.priority}</td>
-        <td><b>${T(s.name)}</b>${s.protocol === 'anthropic' ? ' <span class="badge sm mid">Anthropic</span>' : ''}</td>
+        <td><b>${T(s.name)}</b>${s.protocol === 'anthropic' ? ' <span class="badge sm mid">Anthropic</span>' : (s.protocol === 'workbuddy' ? ' <span class="badge sm mid">WorkBuddy</span>' : '')}</td>
         <td>${tierBadge(+s.tier)}</td>
         <td class="cell-fold mono" title="点击展开/收起完整URL">${T(s.base_url)}</td>
         <td><span class="badge on">${keyN} 个密钥</span></td>

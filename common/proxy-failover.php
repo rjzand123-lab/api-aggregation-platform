@@ -41,6 +41,8 @@ function proxy_with_failover(array $source, array $body, bool $stream, string $c
     // 走代理的源：若因连接失败/超时（http==0，节点问题）失败，自动切换 mihomo 节点重试，
     // 最多尝试 PROXY_NODE_MAX_SWITCH 个不同节点；上游返回明确错误（http>0）不切换节点。
     $attempt = function (array $src, ?array $sk, string $keyPlain, array $reqBody) use ($stream, $outProtocol, $repDetect): array {
+        // WorkBuddy 源需要密钥 id 才能把刷新后的 token 回写到对应 source_keys 行
+        $src['_key_id'] = $sk !== null ? (int)($sk['id'] ?? 0) : 0;
         $usageRef = null;
         $result = forward_request($src, $keyPlain, $reqBody, $stream, $outProtocol, $repDetect, $usageRef);
         if (!$result['ok'] && (int)$result['http'] === 0 && !empty($src['use_proxy'])) {

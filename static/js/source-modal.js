@@ -15,10 +15,16 @@ const SourceModal = (() => {
     const apiBase = isAdmin ? '/api/admin.php' : '/api/user.php';
     const v = s => (s === undefined || s === null) ? '' : s;
     const rows = (src?.keys && src.keys.length) ? src.keys : [{ id: 0, note: '', key_value: '', enabled: true }];
+    // WorkBuddy 渠道要整份凭据 JSON（含 refreshToken 才能自动续期），不是单个 Key
+    const keyPlaceholder = isAdmin
+      ? (src?.protocol === 'workbuddy'
+          ? 'WorkBuddy 凭据 JSON：{"accessToken":"...","refreshToken":"...","uid":"...","domain":"www.codebuddy.cn"}'
+          : '该服务商的 API Key')
+      : '该服务商给你的 API Key';
     const rowHtml = rows.map((k, i) => `
       <div class="skey-row" data-idx="${i}">
         <input type="text" class="skey-note" placeholder="备注（主账号/备用）" value="${App.esc(v(k.note))}">
-        <input type="text" class="skey-val" placeholder="${isAdmin ? '该服务商的 API Key' : '该服务商给你的 API Key'}" value="${App.esc(v(k.key_value))}">
+        <input type="text" class="skey-val" placeholder="${keyPlaceholder}" value="${App.esc(v(k.key_value))}">
         <label class="skey-en"><input type="checkbox" class="skey-on" ${k.enabled === false ? '' : 'checked'}>启用</label>
         <button type="button" class="btn sm danger skey-del">删除</button>
       </div>`).join('');
@@ -70,6 +76,7 @@ const SourceModal = (() => {
           <select name="protocol">
             <option value="openai" ${!src || (src.protocol || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
             <option value="anthropic" ${src?.protocol === 'anthropic' ? 'selected' : ''}>Anthropic Messages（/v1/messages）</option>
+            ${isAdmin ? `<option value="workbuddy" ${src?.protocol === 'workbuddy' ? 'selected' : ''}>WorkBuddy（CodeBuddy 私有身份头 + 自动续期）</option>` : ''}
           </select>
           <label>上游密钥（多密钥顺序主备）</label>
           <div id="skey-list">${rowHtml}</div>

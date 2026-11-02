@@ -62,7 +62,7 @@ if (in_array($route, ['users', 'user_sources', 'user_create', 'user_set_level', 
 }
 
 // ---------- 日志管理 ----------
-if (in_array($route, ['logs_purge', 'logs'], true)) {
+if (in_array($route, ['logs_purge', 'logs', 'log_payload'], true)) {
     require __DIR__ . '/admin-routes/logs.php';
     exit;
 }

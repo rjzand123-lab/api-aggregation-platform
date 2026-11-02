@@ -24,7 +24,11 @@
     if (logFilter.q) qs.push('q=' + encodeURIComponent(logFilter.q));
     let d;
     try { d = await Api.call('/api/admin.php?route=logs&page=' + page + (qs.length ? '&' + qs.join('&') : '')); } catch (e) { return apiErr(e); }
-    view.innerHTML = `
+    // 载荷落盘降级横幅（payload_alert=null 表示正常，不渲染）
+    const payloadAlert = d.payload_alert
+      ? `<div class="alert err" style="margin-bottom:16px;"><b>⚠️ 载荷落盘降级中</b>：请求体/上游响应体写文件失败，正文已回落数据库（将被截断 65535，尾部参数丢失）。<br>原因：${T(d.payload_alert.reason)} · 自 ${T(d.payload_alert.since)} · 已失败 ${+d.payload_alert.count} 次。文件恢复可写后会自动重新落盘并清除本提示。</div>`
+      : '';
+    view.innerHTML = payloadAlert + `
       <div class="view-head"><h2>请求日志（${d.total} ${d.group === 'none' ? '条' : '组'}）</h2></div>
       <div class="card">
         <form id="log-filter" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">

@@ -2,6 +2,8 @@
 /** 仪表盘路由 */
 declare(strict_types=1);
 
+require_once __DIR__ . '/../../common/payload-alert.php';
+
 if ($route === 'dashboard') {
     $stats = [
         'sources'   => (int)db()->query('SELECT COUNT(*) FROM api_sources')->fetchColumn(),
@@ -11,6 +13,7 @@ if ($route === 'dashboard') {
         'today_ok'  => (int)db()->query("SELECT COUNT(*) FROM request_logs WHERE status = 1 AND created_at >= CURDATE()")->fetchColumn(),
         'today_fail' => (int)db()->query("SELECT COUNT(*) FROM request_logs WHERE status = 0 AND created_at >= CURDATE()")->fetchColumn(),
         'total_ok'  => (int)db()->query('SELECT COUNT(*) FROM request_logs WHERE status = 1')->fetchColumn(),
+        'payload_alert' => payload_alert_state(), // 载荷落盘降级告警（null=正常）
     ];
     $tok = (int)db()->query('SELECT total_tokens FROM usage_totals WHERE id = 1')->fetchColumn();
     $stats['tokens'] = [

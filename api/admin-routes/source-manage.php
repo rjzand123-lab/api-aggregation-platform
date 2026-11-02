@@ -10,7 +10,9 @@ if ($route === 'source_save') {
     $name = trim((string)($b['name'] ?? ''));
     $baseUrl = trim((string)($b['base_url'] ?? ''));
     $balanceUrl = trim((string)($b['balance_url'] ?? ''));
-    $protocol = (($b['protocol'] ?? '') === 'anthropic') ? 'anthropic' : 'openai';
+    // 上游协议白名单：openai（通用）/ anthropic（Messages）/ workbuddy（私有身份头方言）
+    $protocol = (string)($b['protocol'] ?? '');
+    $protocol = in_array($protocol, ['anthropic', 'workbuddy'], true) ? $protocol : 'openai';
     // 前端提交 models/vision_models 为数组，直接交给 models_to_json（勿 (string) 强转，会把数组变成字面量 "Array"）
     $modelsJson = models_to_json($b['models'] ?? []);
     if ($modelsJson === null) { api_err('模型列表格式错误'); }

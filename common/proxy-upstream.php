@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/router.php';
 require_once __DIR__ . '/anthropic.php';
+require_once __DIR__ . '/workbuddy-upstream.php';
 
 /** 合并源自定义请求头；过滤含 CR/LF 的键值，防请求头注入 */
 function merge_extra_headers(array $headers, string $extraJson): array
@@ -26,6 +27,12 @@ function merge_extra_headers(array $headers, string $extraJson): array
     return $headers;
 }
 
+/** 该源的上游是否 WorkBuddy 私有方言（OpenAI chat 形状 + 专用身份头） */
+function upstream_is_workbuddy(array $source): bool
+{
+    return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'workbuddy';
+}
+
 /**
  * 组装上游请求（URL = base_url 原样，与后台「上游完整URL(含路径)」的语义一致）。
  * @return array{url:string, headers:array, payload:string}
@@ -40,6 +47,12 @@ function upstream_build_request(array $source, string $upstreamKey, array $body,
         }
         $headers = anthropic_upstream_headers($upstreamKey);
         $payload = $anth;
+    } elseif (upstream_is_workbuddy($source)) {
+        // WorkBuddy：OpenAI 方言 + 官方客户端身份头 + token 生命周期管理。
+        // 凭据里带 refreshToken 时会顺带续期并回写 source_keys（见 workbuddy-auth.php）。
+        $cred = workbuddy_resolve_credential($upstreamKey, (int)($source['_key_id'] ?? 0));
+        $headers = workbuddy_upstream_headers($cred ?? [], $upstreamKey);
+        $payload = workbuddy_prepare_body($body);
     } else {
         $headers = [
             'Content-Type: application/json',

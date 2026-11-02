@@ -64,6 +64,31 @@ function curl_apply_proxy(\CurlHandle $ch, array $source): void
  */
 function forward_request(array $source, string $upstreamKey, array $body, bool $stream, string $outProtocol = 'chat', bool $repDetect = false, ?array &$usageRef = null): array
 {
+    $result = forward_request_once($source, $upstreamKey, $body, $stream, $outProtocol, $repDetect, $usageRef);
+    // WorkBuddy 401 兜底：token 被上游提前作废时强制刷新一次再重试。
+    // 只在「还没向客户端吐出任何内容」时重试——流式已输出半截时重试会造成两段回复。
+    if ($result['ok'] || (int)$result['http'] !== 401 || !upstream_is_workbuddy($source)) {
+        return $result;
+    }
+    $cred = workbuddy_parse_credential($upstreamKey);
+    if ($cred === null || (string)$cred['refreshToken'] === '') {
+        return $result;
+    }
+    $fresh = workbuddy_refresh_and_persist($cred, (int)($source['_key_id'] ?? 0));
+    if ($fresh === null) {
+        return $result;
+    }
+    // 用新凭据重试一次；usage 引用需重置，避免上一次残留
+    $usageRef = null;
+    return forward_request_once($source, workbuddy_serialize_credential($fresh), $body, $stream, $outProtocol, $repDetect, $usageRef);
+}
+
+/**
+ * 单次转发（不含 WorkBuddy 刷新重试逻辑）。
+ * 语义与原先的 forward_request 完全一致，拆分出来只为让 401 兜底能安全重入。
+ */
+function forward_request_once(array $source, string $upstreamKey, array $body, bool $stream, string $outProtocol = 'chat', bool $repDetect = false, ?array &$usageRef = null): array
+{
     $up = upstream_build_request($source, $upstreamKey, $body, $stream);
     $ch = curl_init($up['url']);
     $retryAfter = null;

@@ -33,7 +33,7 @@ if (!function_exists('db_has_table')) {
 }
 
 /** 迁移版本号：新增迁移步骤时 +1，同时确保旧版本标记文件失效（重新执行迁移后自动覆盖） */
-define('DB_MIGRATION_VERSION', '26');
+define('DB_MIGRATION_VERSION', '28');
 
 /** 执行迁移（重复调用安全）；首次完成后写入版本标记，后续请求直接跳过全部检测 */
 function migrate_db(): void
@@ -215,5 +215,20 @@ function migrate_misc(): void
     if (!$nm->fetchColumn()) {
         db()->prepare('INSERT INTO settings (skey, svalue) VALUES (?, ?) ON DUPLICATE KEY UPDATE skey = skey')
            ->execute(['naming_mode', 'english']);
+    }
+    // 28. 请求载荷落盘：request_logs.payload_path（载荷文件相对路径，正文存
+    //     runtime/logs/payload/ 由 common/payload-store.php 压缩写入；空=老数据或落盘降级，正文在 request_body）
+    if (!db_has_column('request_logs', 'payload_path')) {
+        db()->prepare("ALTER TABLE request_logs ADD COLUMN
+            payload_path VARCHAR(120) NULL COMMENT '载荷文件相对路径（runtime/logs/payload/，空=老数据或落盘降级）' AFTER upstream_error")->execute();
+    }
+    // 29. WorkBuddy 渠道：source_keys.key_value 扩宽到 TEXT。
+    //     普通 API Key 是几十字符，但 WorkBuddy 凭据是
+    //     {accessToken,refreshToken,uid,domain,expiresAtMs} 的 JSON（两个 JWT 各 1546 字符），
+    //     加密后约 4.3KB，远超原 VARCHAR(500) → 插入直接 1406 Data too long。
+    //     一次性 MODIFY，已是 TEXT 时跳过（幂等）。
+    $kvType = db()->query("SHOW COLUMNS FROM source_keys LIKE 'key_value'")->fetch();
+    if ($kvType && stripos((string)$kvType['Type'], 'text') === false) {
+        db()->prepare("ALTER TABLE source_keys MODIFY key_value TEXT NOT NULL COMMENT '上游API密钥/凭据，AES-256-GCM 密文（v2: 前缀）；WorkBuddy 渠道存凭据 JSON'")->execute();
     }
 }
