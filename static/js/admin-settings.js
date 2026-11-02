@@ -14,10 +14,13 @@
   const view = document.getElementById('app-view');
   const T = App.esc;
 
-  let d, m, n;
+  let d, m, n, g;
   try { d = await Api.call('/api/admin.php?route=session_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
   try { m = await Api.call('/api/admin.php?route=marketing_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
   try { n = await Api.call('/api/admin.php?route=naming_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
+  // 调试开关读取失败不应阻塞整页设置
+  try { g = await Api.call('/api/admin.php?route=debug_status', {}, true); }
+  catch (e) { g = { enabled: 0, config_default: 0, flag_file: 0, log_bytes: 0 }; }
 
   const namingRadios = Object.keys(n.modes || {}).map(k => {
     const opt = n.modes[k];
@@ -84,6 +87,24 @@
       </form>
     </div>
 
+    <div class="card" style="padding:18px 20px;">
+      <b>调试模式</b>
+      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+        打开后，页面右下角会出现错误浮层，逐条列出<b>级别 / 文件:行号 / 消息 / 堆栈</b>，
+        API 请求写入 <code>runtime/debug.log</code>。关闭后错误只进 PHP 日志，用户看不到任何细节。
+        <b>排障完务必关掉</b>：开着会把内部路径暴露给自己（仅管理员可见，普通用户无此页面）。
+      </p>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+        <label class="sw">
+          <input type="checkbox" id="debug-switch" ${+g.enabled ? 'checked' : ''}>
+          <span class="sw-track"><span class="sw-knob"></span></span>
+          <span class="sw-label">当前：${+g.enabled ? '已开启' : '已关闭'}</span>
+        </label>
+        <button class="btn" id="debug-clear" type="button">清空 debug.log</button>
+        <span class="sw-note">日志 ${(+g.log_bytes / 1024).toFixed(1)} KB · 配置文件默认：${+g.config_default ? '开' : '关'}</span>
+      </div>
+    </div>
+
     <div class="card span-2" style="padding:18px 20px;">
       <b>模型命名模式</b>
       <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
@@ -135,6 +156,28 @@
     try {
       await Api.call('/api/admin.php?route=naming_set', { method: 'POST', body: { mode }, csrf: true });
       App.flash('命名模式已保存：' + mode + '（/v1/models 已切换）');
+    } catch (err) { AdminCommon.apiErr(err); }
+  });
+
+  // ---------- 调试模式 ----------
+  const debugSwitch = document.getElementById('debug-switch');
+  const debugLabel = debugSwitch.closest('.sw').querySelector('.sw-label');
+  debugSwitch.addEventListener('change', async () => {
+    const on = debugSwitch.checked ? 1 : 0;
+    try {
+      await Api.call('/api/admin.php?route=debug_set', { method: 'POST', body: { enabled: on }, csrf: true });
+      debugLabel.textContent = '当前：' + (on ? '已开启' : '已关闭');
+      App.flash(on ? '调试已开启，刷新页面即可看到错误浮层' : '调试已关闭');
+    } catch (err) {
+      debugSwitch.checked = !debugSwitch.checked;   // 失败回滚开关状态
+      AdminCommon.apiErr(err);
+    }
+  });
+
+  document.getElementById('debug-clear').addEventListener('click', async () => {
+    try {
+      await Api.call('/api/admin.php?route=debug_clear_log', { method: 'POST', body: {}, csrf: true });
+      App.flash('debug.log 已清空');
     } catch (err) { AdminCommon.apiErr(err); }
   });
 })();

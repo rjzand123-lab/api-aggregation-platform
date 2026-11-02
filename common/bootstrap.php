@@ -37,6 +37,11 @@ $cfg = $GLOBALS['config'];
 
 date_default_timezone_set($cfg['timezone'] ?? 'Asia/Shanghai');
 
+// 统一调试开关 + 全局错误捕获：必须紧跟 config 之后、其余业务库之前，
+// 否则业务库自身加载失败时抓不到错误（见 common/debug.php 文件头）。
+require_once __DIR__ . '/debug.php';
+debug_boot();
+
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/crypt.php';
 require_once __DIR__ . '/db.php';

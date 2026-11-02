@@ -48,3 +48,7 @@ wiki/knowledge/**/*.bak
 
 # 更新订阅触发标记（运行产物）
 proxy/update.flag
+
+# 调试开关标记与调试日志（运行产物，后台可生成/清空）
+runtime/debug.on
+runtime/debug.log

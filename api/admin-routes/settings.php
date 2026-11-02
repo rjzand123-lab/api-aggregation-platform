@@ -113,3 +113,37 @@ if ($route === 'naming_set') {
     setting_put('naming_mode', $m);
     api_ok(['mode' => $m]);
 }
+
+// ---------- 调试模式（统一调试开关，见 common/debug.php） ----------
+if ($route === 'debug_status') {
+    $logBytes = is_file(DEBUG_LOG_FILE) ? (int)@filesize(DEBUG_LOG_FILE) : 0;
+    api_ok([
+        'enabled'        => debug_enabled() ? 1 : 0,
+        'config_default' => debug_config_default() ? 1 : 0,
+        'flag_file'      => is_file(DEBUG_FLAG_FILE) ? 1 : 0,
+        'log_bytes'      => $logBytes,
+    ]);
+}
+
+if ($route === 'debug_set') {
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $on = (int)(api_body()['enabled'] ?? 0) === 1;
+    // 只写/删 runtime 标记文件：config.php 为 root:root，www 不可写，且不应为开关放开该权限
+    if ($on) {
+        if (@file_put_contents(DEBUG_FLAG_FILE, date('c') . PHP_EOL) === false) {
+            api_err('无法写入 runtime/debug.on，请检查 runtime 目录权限');
+        }
+        @chmod(DEBUG_FLAG_FILE, 0644);
+    } else {
+        @unlink(DEBUG_FLAG_FILE);
+    }
+    api_ok(['enabled' => debug_enabled() ? 1 : 0]);
+}
+
+if ($route === 'debug_clear_log') {
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    @unlink(DEBUG_LOG_FILE);
+    api_ok(['log_bytes' => 0]);
+}
