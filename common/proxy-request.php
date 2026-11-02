@@ -70,6 +70,8 @@ function forward_request(array $source, string $upstreamKey, array $body, bool $
     if ($result['ok'] || (int)$result['http'] !== 401 || !upstream_is_workbuddy($source)) {
         return $result;
     }
+    // 按需加载：顶层 require 会波及全部渠道，此处只在本渠道的 401 分支加载
+    require_once __DIR__ . '/workbuddy-auth.php';
     $cred = workbuddy_parse_credential($upstreamKey);
     if ($cred === null || (string)$cred['refreshToken'] === '') {
         return $result;

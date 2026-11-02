@@ -7,7 +7,10 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/router.php';
 require_once __DIR__ . '/anthropic.php';
-require_once __DIR__ . '/workbuddy-upstream.php';
+// WorkBuddy 相关文件不在此处顶层加载：本文件是所有渠道请求的必经之路，
+// 顶层 require 一旦因部署问题（权限位/文件缺失/语法错）失败，会把 OpenAI、
+// Anthropic 渠道一起拖成 500（2026-11-02 就因新文件权限 600 全站 500 过一次）。
+// 改为只在 protocol=workbuddy 的分支里按需加载，把故障爆炸半径限制在该渠道内。
 
 /** 合并源自定义请求头；过滤含 CR/LF 的键值，防请求头注入 */
 function merge_extra_headers(array $headers, string $extraJson): array
@@ -50,6 +53,9 @@ function upstream_build_request(array $source, string $upstreamKey, array $body,
     } elseif (upstream_is_workbuddy($source)) {
         // WorkBuddy：OpenAI 方言 + 官方客户端身份头 + token 生命周期管理。
         // 凭据里带 refreshToken 时会顺带续期并回写 source_keys（见 workbuddy-auth.php）。
+        // 按需加载（原因见文件顶部注释），故障只影响本渠道。
+        require_once __DIR__ . '/workbuddy-upstream.php';
+        require_once __DIR__ . '/workbuddy-auth.php';
         $cred = workbuddy_resolve_credential($upstreamKey, (int)($source['_key_id'] ?? 0));
         $headers = workbuddy_upstream_headers($cred ?? [], $upstreamKey);
         $payload = workbuddy_prepare_body($body);
