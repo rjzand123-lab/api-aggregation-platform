@@ -49,6 +49,12 @@ if (in_array($route, ['source_fetch_models', 'source_test', 'balance', 'source_s
     exit;
 }
 
+// ---------- 反代（WorkBuddy）渠道操作 ----------
+if (in_array($route, ['wb_protocols', 'wb_login_start', 'wb_login_poll', 'wb_fetch_models', 'wb_credits', 'wb_checkin', 'wb_probe_effort'], true)) {
+    require __DIR__ . '/admin-routes/workbuddy.php';
+    exit;
+}
+
 // ---------- 密钥管理 ----------
 if (in_array($route, ['keys', 'key_create', 'key_toggle', 'key_delete', 'key_type_update', 'key_ds_toggle', 'key_rep_toggle', 'key_prefer_toggle', 'key_batch'], true)) {
     require __DIR__ . '/admin-routes/keys.php';

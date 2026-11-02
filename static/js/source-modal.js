@@ -54,10 +54,15 @@ const SourceModal = (() => {
       <div class="modal">
         <button class="modal-close" data-close>×</button>
         <h3>${isEdit ? '编辑 API 源' : (isAdmin ? '新增 API 源' : '接入自己的API')}</h3>
+        ${isAdmin ? `<div class="src-tabs" role="tablist">
+          <button type="button" class="src-tab active" data-pane="normal" role="tab">普通接口</button>
+          <button type="button" class="src-tab" data-pane="relay" role="tab">反代接口</button>
+        </div>` : ''}
         <div class="modal-sub">${isAdmin
           ? '一个源可配多个上游密钥，请求按顺序使用：第一个启用密钥优先，失败自动切换下一个。'
           : '上游为 OpenAI 兼容接口；自有源对本人不限密钥档位，路由时优先于后台全局源。一个源可配多个密钥，顺序主备自动切换。'}</div>
         <form id="src-form">
+        <div id="pane-normal">
           <div class="row">
             <div><label>名称</label><input type="text" name="name" value="${App.esc(v(src?.name))}" required></div>
             <div><label>优先级（越小越先用）</label><input type="number" name="priority" value="${v(src?.priority) || 100}"></div>
@@ -99,6 +104,8 @@ const SourceModal = (() => {
           <textarea name="extra_headers" placeholder='{"X-Api-Key":"sk-xxx"}'>${App.esc(v(src?.extra_headers))}</textarea>
           <label style="margin-top:12px;"><input type="checkbox" name="use_proxy" ${src?.use_proxy ? 'checked' : ''}> 走代理（该源国内无法直连时，经全局代理转发）</label>
           <label style="margin-top:12px;"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该源</label>
+        </div><!-- /pane-normal -->
+        ${isAdmin ? '<div id="pane-relay" style="display:none;"></div>' : ''}
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>
             <button type="submit" class="btn primary">保存</button>
@@ -118,95 +125,17 @@ const SourceModal = (() => {
     const bindSkeyRow = el => el.querySelector('.skey-del')?.addEventListener('click', () => el.remove());
     document.querySelectorAll('.skey-row').forEach(bindSkeyRow);
 
-    // 模型列表：固定区域渲染，每行 = 启用勾选 + 模型名 + 图片勾选
-    // keyword 非空时按模型名包含过滤（大小写不敏感）；data-i 始终保留原始数组索引，
-    // 这样勾选/图片事件仍正确写回 models 原数组，与过滤无关
-    const renderModels = (keyword = '') => {
-      const box = document.getElementById('models-box');
-      if (!models.length) { box.innerHTML = '<p class="empty" style="padding:12px;">暂无模型，从 API 获取或手动输入添加</p>'; return; }
-      const kw = keyword.trim().toLowerCase();
-      const list = models.map((m, i) => ({ m, i }))
-        .filter(({ m }) => !kw || m.id.toLowerCase().includes(kw));
-      if (!list.length) {
-        box.innerHTML = `<p class="empty" style="padding:12px;">没有匹配「${App.esc(keyword.trim())}」的模型</p>`;
-        return;
-      }
-      box.innerHTML = list.map(({ m, i }) => `
-        <div class="model-item">
-          <label class="mi-on"><input type="checkbox" data-i="${i}" class="mi-on-cb" ${m.on ? 'checked' : ''}>启用</label>
-          <span class="mi-name" title="${App.esc(m.id)}">${App.esc(m.id)}</span>
-          <span class="mi-meta">
-            <label title="免费（不按量计费）"><input type="checkbox" data-i="${i}" class="mi-free-cb" ${m.meta.free ? 'checked' : ''}>免费</label>
-            <label title="多模态（支持图片输入）"><input type="checkbox" data-i="${i}" class="mi-vis-cb" ${(m.vis || m.meta.vision) ? 'checked' : ''}>图片</label>
-            <label title="编程能力强"><input type="checkbox" data-i="${i}" class="mi-coding-cb" ${m.meta.coding ? 'checked' : ''}>编程</label>
-            <label title="适合日常聊天"><input type="checkbox" data-i="${i}" class="mi-chat-cb" ${m.meta.chat ? 'checked' : ''}>聊天</label>
-            <input type="text" class="mi-ref-input" data-i="${i}" maxlength="3" placeholder="参考分" value="${m.meta.coding_ref ? +m.meta.coding_ref : ''}" title="编程参考分 0-100（公开数据自动打分，≥65 自动勾编程）：${m.meta.coding_ref ? '当前 ' + m.meta.coding_ref + ' 分 — ' + App.esc(m.meta.coding_ref_note) : '留空不标注（可手动填数值）'}">
-            <span class="mi-speed" title="最近测速结果">${m.meta.speed_ms ? m.meta.speed_ms + 'ms' : '—'}</span>
-          </span>
-        </div>`).join('');
-      box.querySelectorAll('.mi-on-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].on = cb.checked; }));
-      box.querySelectorAll('.mi-vis-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].vis = cb.checked; models[+cb.dataset.i].meta.vision = cb.checked; }));
-      box.querySelectorAll('.mi-free-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].meta.free = cb.checked; }));
-      box.querySelectorAll('.mi-coding-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].meta.coding = cb.checked; }));
-      box.querySelectorAll('.mi-chat-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].meta.chat = cb.checked; }));
-      box.querySelectorAll('.mi-ref-input').forEach(inp => inp.addEventListener('input', () => { const m = models[+inp.dataset.i]; const v = parseInt(inp.value, 10); m.meta.coding_ref = (!isNaN(v) && v > 0 && v <= 100) ? v : 0; }));
-    };
-    const addModels = raw => {
-      raw.split(',').map(s => s.trim()).filter(Boolean).forEach(id => {
-        // 图片能力不按名字猜：手动添加时默认不勾，由用户在列表里确认（上游能力才可信）
-        if (!models.some(m => m.id === id)) models.push({ id, on: true, vis: false, meta: { free: false, vision: false, coding: false, chat: true, speed_ms: 0 } });
-      });
-      document.getElementById('models-input').value = '';
-      renderModels();
-    };
-    document.getElementById('models-add').addEventListener('click', () => addModels(document.getElementById('models-input').value));
-    document.getElementById('models-input').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addModels(e.target.value); } });
-    // 实时过滤：输入关键词按模型名模糊过滤下方列表（空输入显示全部）
-    document.getElementById('models-input').addEventListener('input', e => renderModels(e.target.value));
-    document.getElementById('models-fetch').addEventListener('click', async () => {
-      const btn = document.getElementById('models-fetch');
-      btn.disabled = true; btn.textContent = '获取中…';
-      const tip = document.getElementById('models-tip');
-      try {
-        const r = await Api.call(apiBase + '?route=source_fetch_models', { method: 'POST', body: { id: src ? src.id : 0 }, csrf: true });
-        (r.models || []).forEach(m => {
-          if (!models.some(x => x.id === m.id)) models.push({ id: m.id, on: false, vis: !!m.vision, meta: { free: false, vision: !!m.vision, coding: false, chat: true, speed_ms: 0 } });
-        });
-        tip.style.display = 'block';
-        tip.textContent = '已从 ' + r.url + ' 获取 ' + (r.models || []).length + ' 个模型，默认不启用（需手动勾选）；勾选"免费/图片/编程/聊天"可标注模型属性，点"一键测速"测量延迟。输入框可过滤模型列表';
-        renderModels();
-      } catch (err) {
-        tip.style.display = 'block';
-        tip.textContent = '获取失败：' + err.message;
-      } finally {
-        btn.disabled = false; btn.textContent = '从 API 获取';
-      }
-    });
-    // 一键测速：对已配置的全部模型逐个发最小请求，写库并在行内显示延迟
-    document.getElementById('models-speed').addEventListener('click', async () => {
-      if (!models.length) { App.flash('先配置或获取模型再测速', true); return; }
-      if (!src && !isAdmin) { App.flash('新源需先保存一次，再打开弹窗测速', true); return; }
-      const btn = document.getElementById('models-speed');
-      const tip = document.getElementById('models-tip');
-      btn.disabled = true; btn.textContent = '测速中…';
-      tip.style.display = 'block'; tip.textContent = '正在逐个测速，约每模型数秒…';
-      try {
-        const r = await Api.call(apiBase + '?route=source_speed_test', { method: 'POST', body: { id: src ? src.id : 0 }, csrf: true });
-        (r.results || []).forEach(res => {
-          const hit = models.find(m => m.id === res.model);
-          if (hit) hit.meta.speed_ms = res.ok ? res.ms : 0;
-        });
-        const okN = (r.results || []).filter(x => x.ok).length;
-        tip.textContent = '测速完成：' + okN + '/' + (r.results || []).length + ' 个模型成功，延迟已更新（保存后生效）';
-        renderModels();
-      } catch (err) {
-        tip.style.display = 'block';
-        tip.textContent = '测速失败：' + err.message;
-      } finally {
-        btn.disabled = false; btn.textContent = '一键测速';
-      }
-    });
-    renderModels();
+    // Tab 切换 + 反代面板绑定抽到 source-modal-relay.js（本文件控制在 200 行内）
+    if (isAdmin && window.SourceRelayPanel) {
+      SourceRelayPanel.mountTabs({ models, apiBase, src, rows, isEdit,
+        mergeModels: list => modelPanel.mergeFromApi(list) });
+    }
+
+    // 模型列表逻辑抽到 source-modal-models.js（本文件超过 200 行规则）
+    const modelPanel = SourceModels.create({ models, apiBase, src, isAdmin, isEdit });
+    const renderModels = modelPanel.renderModels;
+    modelPanel.bind();
+    modelPanel.renderModels();
 
     document.getElementById('src-form').addEventListener('submit', async e => {
       e.preventDefault();

@@ -22,7 +22,18 @@ function prepare_upstream_request(array $body, array $source, string $model, ?in
     }
     
     // reasoning_effort 归一化
-    $upstreamBody = normalize_reasoning_effort($upstreamBody);
+    //
+    // 反代渠道（protocol=workbuddy）必须**原样透传**：上游自己定义档位
+    // （low/medium/high/xhigh/max），而下面的通用归一化表会把 max 改写成 xhigh、
+    // 把表外取值直接删掉——那样「档位实测」测出来的档位在真实请求里传不过去，
+    // 用户选了档位等于没选。这里只做类型规整，不删不改。
+    if (strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'workbuddy') {
+        if (isset($upstreamBody['reasoning_effort']) && !is_string($upstreamBody['reasoning_effort'])) {
+            unset($upstreamBody['reasoning_effort']);
+        }
+    } else {
+        $upstreamBody = normalize_reasoning_effort($upstreamBody);
+    }
     
     // max_tokens 上限保护
     if (isset($upstreamBody['max_tokens']) && (int)$upstreamBody['max_tokens'] > 65536) {

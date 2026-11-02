@@ -38,7 +38,21 @@ function workbuddy_parse_model_list(array $list): array
         if (!$vision && is_array($m['input_modalities'] ?? null)) {
             $vision = in_array('image', $m['input_modalities'], true);
         }
-        $out[] = ['id' => $id, 'vision' => $vision];
+        // 积分倍率：上游以字符串给出（如 "x0.34 credits" / "×0.03"），
+        // 解析成数值倍率供前端显示「哪个贵一眼可见」；解析不出留 null 不猜。
+        $credits = is_string($m['credits'] ?? null) ? (string)$m['credits'] : '';
+        $multiplier = null;
+        if ($credits !== '' && preg_match('/[x×]\s*([0-9]+(?:\.[0-9]+)?)/iu', $credits, $mm)) {
+            $multiplier = (float)$mm[1];
+        }
+        $out[] = [
+            'id'         => $id,
+            'vision'     => $vision,
+            'credits'    => $credits,
+            'multiplier' => $multiplier,
+            'name'       => (string)($m['name'] ?? ''),
+            'tools'      => ($m['supportsToolCall'] ?? false) === true,
+        ];
     }
     return $out;
 }

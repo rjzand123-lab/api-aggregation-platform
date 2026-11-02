@@ -31,6 +31,12 @@ declare(strict_types=1);
 /** 允许的上游端口白名单（未写端口时按协议默认 80/443） */
 const URL_GUARD_ALLOWED_PORTS = [80, 443, 3000, 8000, 8080, 8443];
 
+/** 已知「把 IP 编码进域名」的通配 DNS 服务：SSRF 绕过字面量检查的常用手段，一律拒绝 */
+const URL_GUARD_DENY_DOMAIN_SUFFIXES = [
+    'nip.io', 'sslip.io', 'xip.io', 'localtest.me', 'lvh.me',
+    'vcap.me', '1.0.0.127.in-addr.arpa', 'traefik.me', 'rbndr.us',
+];
+
 /**
  * 判定一个主机名或 IP 字面量是否指向内网 / 保留地址。
  *
@@ -50,6 +56,13 @@ function url_host_is_private(string $host): bool
     // 单标签主机名（不含点）在部分环境会走 search domain 解析到内网，一律拒绝
     if (!str_contains($host, '.') && !filter_var($host, FILTER_VALIDATE_IP)) {
         return true;
+    }
+    // 把 IP 编码进域名的通配 DNS 服务（1.2.3.4.nip.io 等）是 SSRF 的常用绕过手段。
+    // 解析层在生产环境可能不可用（proc_open 被禁），因此这里按域名后缀硬拦。
+    foreach (URL_GUARD_DENY_DOMAIN_SUFFIXES as $suffix) {
+        if ($host === $suffix || str_ends_with($host, '.' . $suffix)) {
+            return true;
+        }
     }
 
     $fetchIps = [];
@@ -80,6 +93,26 @@ function url_host_is_private(string $host): bool
 }
 
 /**
+ * 当前 SAPIs 是否具备启动子进程的能力。
+ *
+ * PHP-FPM 出于安全通常在 php.ini 的 disable_functions 里禁掉
+ * exec/system/passthru/popen/proc_open；CLI 下这些可用。
+ * 这个差别会让「同一段代码 CLI 测得通、线上 500」，必须显式判断。
+ */
+function url_can_spawn(): bool
+{
+    static $ok = null;
+    if ($ok !== null) {
+        return $ok;
+    }
+    // 必须精确检查**本文件真正要调用的那一个函数** proc_open。
+    // 不能"任一子进程函数可用即放行"：本项目 php.ini 禁了 exec/system/popen/proc_open，
+    // 但漏掉了 shell_exec —— 按集合判断会误判为可用，随后调用 proc_open 直接 Fatal。
+    $disabled = array_map('trim', explode(',', (string)ini_get('disable_functions')));
+    return $ok = function_exists('proc_open') && !in_array('proc_open', $disabled, true);
+}
+
+/**
  * 带硬超时的域名解析：返回该域名背后的 IP 列表（查不到返回空数组）。
  *
  * 用 `timeout <秒> getent ahosts <域名>` 而不是 PHP 原生 DNS 函数，
@@ -92,6 +125,14 @@ function url_resolve_hosts(string $host): array
 {
     // 只接受合法域名字符，避免把奇怪输入拼进命令行
     if (!preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i', $host)) {
+        return [];
+    }
+    // 生产 PHP-FPM 常禁用 proc_open/exec（本项目 php.ini 即如此）：
+    // 没有子进程能力时**直接放弃解析层**，绝不退回 dns_get_record ——
+    // 那个函数没有超时参数，遇到黑洞域名会把 FPM worker 卡住数十秒，
+    // 用户填一个不存在的域名就能拖垮整站（比 SSRF 本身更严重的可用性事故）。
+    // 此时仅靠字面量层 + 危险域名黑名单把关，残留风险已在文件头记录。
+    if (!url_can_spawn()) {
         return [];
     }
     $cmd = ['timeout', '2', 'getent', 'ahosts', $host];
