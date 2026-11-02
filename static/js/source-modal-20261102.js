@@ -125,17 +125,26 @@ const SourceModal = (() => {
     const bindSkeyRow = el => el.querySelector('.skey-del')?.addEventListener('click', () => el.remove());
     document.querySelectorAll('.skey-row').forEach(bindSkeyRow);
 
-    // Tab 切换 + 反代面板绑定抽到 source-modal-relay.js（本文件控制在 200 行内）
-    if (isAdmin && window.SourceRelayPanel) {
-      SourceRelayPanel.mountTabs({ models, apiBase, src, rows, isEdit,
-        mergeModels: list => modelPanel.mergeFromApi(list) });
-    }
-
-    // 模型列表逻辑抽到 source-modal-models.js（本文件超过 200 行规则）
-    const modelPanel = SourceModels.create({ models, apiBase, src, isAdmin, isEdit });
+    // 模型列表逻辑抽到 source-modal-models.js；须在 Tab 之前初始化（反代面板回调要引用）
+    if (typeof SourceModels === 'undefined') console.error('[source-modal] SourceModels 未加载，检查 source-modal-models*.js');
+    const modelPanel = typeof SourceModels !== 'undefined'
+      ? SourceModels.create({ models, apiBase, src, isAdmin, isEdit })
+      : { renderModels() {}, mergeFromApi() {}, bind() {} };
     const renderModels = modelPanel.renderModels;
     modelPanel.bind();
     modelPanel.renderModels();
+
+    // Tab + 反代面板在 source-modal-relay.js；顶层 const 是全局词法绑定而非
+    // window 属性，必须 typeof 判断标识符本身（window.X 恒为 undefined）
+    if (isAdmin && typeof SourceRelayPanel !== 'undefined') {
+      SourceRelayPanel.mountTabs({ models, apiBase, src, rows, isEdit,
+        mergeModels: list => modelPanel.mergeFromApi(list) });
+    } else if (isAdmin) {
+      console.error('[source-modal] SourceRelayPanel 未加载，反代接口不可用；检查 source-modal-relay*.js');
+      document.querySelectorAll('.src-tab').forEach(b => b.addEventListener('click', () => {
+        if (b.dataset.pane === 'relay') App.flash('反代面板未加载，请刷新页面（Ctrl+F5）后重试', true);
+      }));
+    }
 
     document.getElementById('src-form').addEventListener('submit', async e => {
       e.preventDefault();
