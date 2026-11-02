@@ -4,12 +4,17 @@
  */
 declare(strict_types=1);
 
+// bootstrap 必须最先加载：它负责 display_errors=0 与统一安全响应头。
+// 若放在业务库之后（历史顺序即如此），业务库加载失败时 PHP 仍按 php.ini 的
+// display_errors=On 把绝对路径与堆栈直接写进响应体（真实信息泄漏，2026-11-02
+// 因 workbuddy 文件权限 600 实际发生过），随后 Error 才被 v1/index.php 捕获成 JSON 500。
+require_once __DIR__ . '/../common/bootstrap.php';
+
 require_once __DIR__ . '/../common/router.php';
 require_once __DIR__ . '/../common/proxy.php';
 require_once __DIR__ . '/../common/responses.php';
 require_once __DIR__ . '/../common/anthropic.php';
 require_once __DIR__ . '/../common/balance-api.php';
-require_once __DIR__ . '/../common/bootstrap.php';
 
 // 老库自动迁移（幂等）
 migrate_db();
