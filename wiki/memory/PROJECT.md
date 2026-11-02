@@ -308,3 +308,8 @@
 - **结论**：管理后台侧边栏「更多」为分组下拉（非弹窗）：点按钮向上展开运营/运维两组，点外部或 Esc 收起；导航项增减只改 sidebar.js SETS（kind:'more' + groups）。全站 16 个业务页统一走 sidebar.js 公共渲染（admin/index.php、login.html、panel.html 为跳转页无导航）——"新旧导航不一致"是浏览器缓存旧 HTML 所致，bump 版本号 + 强刷一次即全站一致，无需改 nginx（HTML 无强缓存、js/css 12h + 版本号是既有机制）。
 - **依据**：2026-09-30 修订（sidebar.js v1.4.0、16 页 bump?v=4、layout css v9）：用户反馈"更多"弹窗改下拉——已实现：render 中 more 项包 .more-wrap，内 .more-btn + .more-drop（分组下拉：运营/财务费率卡密 + 运维/日志代理设置，当前页 active 高亮），点击展开、点外部/Esc 收起（菜单类允许点外部关闭）、展开态按钮高亮、底部小箭头；移动端抽屉里同样可用（more-btn click 用 stopPropagation 防止触发抽屉自动收起）。旧 .more-mask/.more-panel 弹窗样式已从 admin-layout.css 删除
 - **更新**：2026-09-30
+
+## 新增上游协议渠道的加载与部署纪律
+- **结论**：新增上游协议渠道的三条硬纪律：①协议模块必须在 protocol 分支内 require_once 按需加载，禁止在 proxy-upstream.php 顶层 require（它是所有渠道必由之路，顶层失败会把 openai/anthropic 一起拖成 500）；②新建 PHP 文件后必须确认权限为 644——PHP-FPM 以 www 用户运行，root 建的 600 文件会 Permission denied；③凭据若可能超过 500 字符，先确认 migrate 步骤 29 已把 source_keys.key_value 放宽为 TEXT，否则 SQLSTATE[22001] 1406。
+- **依据**：2026-11-02 WorkBuddy 渠道接入时因新文件权限 600 导致全站 500，proxy-upstream.php 顶层 require 放大故障面；common/workbuddy-*.php、common/migrate.php:36、install/schema.sql
+- **更新**：2026-11-02
