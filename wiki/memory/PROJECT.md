@@ -428,3 +428,8 @@
 - **结论**：改密钥类型/档位弹窗此前没有反代勾选框（只有新建弹窗有），已补：特权用户或已是反代的密钥显示，保存传 relay 0/1，后端切换 key_type 并校验特权（非特权 403）。用户端密钥页行内 7 个按钮收拢为「设置 + 删除」，设置弹窗聚合档位/反代、封顶、DS、熔断、用途、启停。档位复选框改胶囊样式 CSS（主题变量，深/浅色通用）。
 - **依据**：api/user-routes/keys.php（relay 字段）、api/admin-routes/keys.php（relay 字段 + 特权校验）、static/js/{user-keys,user-keys-dialogs,admin-keys}-20261114.js、static/css/key-tiers-20261113.css
 - **更新**：2026-11-13
+
+## 模型ID与命名模式统一（2026-11-14）
+- **结论**：/v1/models 与用户端模型列表不再由 expose_bare_model_ids 决定格式，而是**始终按 settings.naming_mode 输出**：english/english2/chinese=档位前缀（free/standard/免费…），family=族前缀（deepseek/xxx）。expose_bare_model_ids 语义改为「是否额外兼容裸名调用」（默认1，旧客户端过渡）。实测：family 模式列表 deepseek/deepseek-flash 且前缀/裸名均可调；english 模式列表 high/deepseek-flash，high 前缀可调、free 前缀报无源、裸名兼容可调。
+- **依据**：v1/models.php（去掉裸名分支）、v1/model-selector.php（前缀为主 + 裸名兼容）、api/user-routes/source-list.php、api/admin-routes/settings.php、static/js/admin-settings-routing-20261114.js
+- **更新**：2026-11-14

@@ -1,8 +1,11 @@
 <?php
 /**
  * /v1/models 模型列表接口（按密钥类型过滤，含用户自有源）
- * expose_bare_model_ids=1（默认）：裸模型名，一模型一行（model_catalog.status=1 ∩ 密钥可达源）
- * expose_bare_model_ids=0：回滚旧行为（档位前缀 ID，逐源拼接后按 ID 去重）
+ *
+ * 输出格式统一由后台「模型命名模式」(settings.naming_mode) 决定：
+ *   english/english2/chinese → 档位前缀 ID（free/xxx、standard/xxx、免费/xxx …）
+ *   family                   → 模型族前缀 ID（deepseek/xxx）
+ * 列表里给什么 ID，客户端就用什么 ID 调用（裸名仅作为旧客户端兼容，由 expose_bare_model_ids 控制）。
  */
 declare(strict_types=1);
 
@@ -155,10 +158,6 @@ function _models_bare_rows(?int $keyType, ?int $userId, string $prefer): array
 
 function handle_models_route(?int $keyType, ?int $userId, string $prefer = 'chat'): void
 {
-    if (expose_bare_model_ids()) {
-        json_out(['object' => 'list', 'data' => _models_bare_rows($keyType, $userId, $prefer)]);
-        return;
-    }
     [$pid, $capByModel] = _models_aggregate_caps($keyType, $userId);
     $list = _models_build_list($keyType, $userId, $pid);
     $deduped = _models_dedup_and_attach_caps($list, $capByModel, $prefer);

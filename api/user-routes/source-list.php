@@ -62,9 +62,8 @@ if ($route === 'models') {
     $keyType = $key['key_type'] !== null ? (int)$key['key_type'] : null;
     // 多档位密钥：把掩码写进请求级上下文，model_visible_models 内的权限判断按多选结果走
     $GLOBALS['KEY_TIER_MASK'] = key_tier_mask($key);
-    $models = expose_bare_model_ids()
-        ? user_models_bare($keyType, (int)$u['id'])
-        : user_models_legacy($keyType, (int)$u['id']);
+    // 与 /v1/models 统一：始终按命名模式输出前缀 ID
+    $models = user_models_legacy($keyType, (int)$u['id']);
     $tierMask = (int)$GLOBALS['KEY_TIER_MASK'];
     api_ok([
         'models' => $models,

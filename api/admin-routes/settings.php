@@ -181,11 +181,11 @@ if ($route === 'debug_clear_log') {
 
 // ---------- 路由与模型 ID（运行时开关，直接决定线上选源与 /v1/models 输出） ----------
 // route_use_abilities：1=选源走 abilities 物化索引（更快），0=逐源扫描（旧逻辑，默认）
-// expose_bare_model_ids：1=对外输出裸模型名（默认），0=回退带档位前缀的旧 ID
+// expose_bare_model_ids：1=额外兼容裸模型名调用（默认，旧客户端），0=只接受命名模式前缀 ID；列表始终按命名模式输出
 if ($route === 'routing_settings') {
     api_ok([
         'use_abilities' => setting_get('route_use_abilities', '0') === '1' ? 1 : 0,
-        // 默认开启裸名：只有明确写成 '0' 才视为回退旧前缀
+        // 兼容裸名：默认开（旧客户端仍可裸名调用）；列表输出不受它影响
         'expose_bare'   => setting_get('expose_bare_model_ids', '1') === '0' ? 0 : 1,
     ]);
 }

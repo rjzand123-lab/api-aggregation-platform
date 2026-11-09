@@ -12,18 +12,17 @@ require_once __DIR__ . '/../common/wait-no-source.php';
 function select_model(array $body, ?int $keyType, ?int $userId, bool $hasMultimodal): array
 {
     $raw = (string)($body['model'] ?? '');
-    // 新模式（默认）：裸模型名，档位不再由前缀推导；旧前缀 ID 走别名表，行为不变
-    if (expose_bare_model_ids()) {
-        return select_bare_model($raw, $keyType, $userId, $hasMultimodal);
-    }
-    // 以下为 expose_bare_model_ids=0 的回滚分支：维持「必须带档位前缀」的旧行为
     [$model, $modelTier] = split_model_prefix($raw);
     $autoMode = ($model === '' || strtolower($model) === 'auto');
     
-    // 除 auto 外必须能解析档位：档位模式裸名拒绝；family 模式裸名/族前缀走源推导
+    // 除 auto 外必须能解析档位：family 模式裸名/族前缀走源推导；
+    // 其余模式以「命名模式前缀」为准，裸名仅在开启兼容开关时按当前可达源解析（旧客户端）。
     if (!$autoMode && $modelTier === null) {
         if (naming_mode() === 'family') {
             return select_family_model($model, $keyType, $userId);
+        }
+        if (expose_bare_model_ids()) {
+            return select_bare_model($raw, $keyType, $userId, $hasMultimodal);
         }
         reject_bare_model_name($model, $keyType, $userId);
     }

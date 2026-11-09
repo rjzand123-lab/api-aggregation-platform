@@ -12,7 +12,7 @@ const AdminSettingsRouting = (() => {
 
   /** 当前对外模型 ID 形态的徽标，让「裸名 / 档位前缀」一眼可见 */
   const bareBadge = on => on
-    ? '<span class="badge on" id="routing-bare-badge">当前：裸名</span>'
+    ? '<span class="badge on" id="routing-bare-badge">当前：兼容裸名调用</span>'
     : '<span class="badge mid" id="routing-bare-badge">当前：档位前缀</span>';
 
   /**
@@ -49,12 +49,11 @@ const AdminSettingsRouting = (() => {
           <label class="sw">
             <input type="checkbox" id="routing-bare" ${bare ? 'checked' : ''}>
             <span class="sw-track"><span class="sw-knob"></span></span>
-            <span class="sw-label">对外模型用裸名</span>
+            <span class="sw-label">兼容裸模型名调用</span>
           </label>
           <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
-            开启后 /v1/models 输出裸模型名（一个模型一行，只列可见模型）；
-            关闭则回退到带档位前缀的旧 ID。<br>
-            旧 ID 通过别名表继续可用，可随时切回。
+            /v1/models 的模型 ID <b>始终</b>按「模型命名模式」输出（档位前缀或族前缀）；<br>
+            此开关只决定是否额外接受<b>裸模型名</b>调用，方便旧客户端过渡；关闭后只认列表里的完整 ID。
           </p>
         </div>
       </div>
