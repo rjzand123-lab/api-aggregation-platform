@@ -433,3 +433,8 @@
 - **结论**：/v1/models 与用户端模型列表不再由 expose_bare_model_ids 决定格式，而是**始终按 settings.naming_mode 输出**：english/english2/chinese=档位前缀（free/standard/免费…），family=族前缀（deepseek/xxx）。expose_bare_model_ids 语义改为「是否额外兼容裸名调用」（默认1，旧客户端过渡）。实测：family 模式列表 deepseek/deepseek-flash 且前缀/裸名均可调；english 模式列表 high/deepseek-flash，high 前缀可调、free 前缀报无源、裸名兼容可调。
 - **依据**：v1/models.php（去掉裸名分支）、v1/model-selector.php（前缀为主 + 裸名兼容）、api/user-routes/source-list.php、api/admin-routes/settings.php、static/js/admin-settings-routing-20261114.js
 - **更新**：2026-11-14
+
+## 日志错误列完整显示（2026-11-14）
+- **结论**：请求日志列表与合并模式的错误列原来是 `ellipsis + title` 单行截断，长错误看不到全文。改为 `white-space:pre-wrap; word-break:break-word; max-width:420px` 完整换行显示；上游原始错误体仍在「查看请求」弹窗里查看。JS 换新文件名避免缓存。
+- **依据**：static/js/admin-logs-render-20261114.js、static/js/admin-logs-group-20261114.js、admin/logs.html
+- **更新**：2026-11-14
