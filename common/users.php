@@ -81,11 +81,10 @@ function user_max_key_type(array $user): int
 /** 用户等级是否允许创建指定密钥类型（0..等级；最高等级 2 额外可创建通用密钥 type=3） */
 function user_can_create_key_type(array $user, int $keyType): bool
 {
-    // 反代类型（6）：反代渠道是高价值通道，默认不对任何用户开放，
-    // 由管理员在「用户」页逐个勾选 users.relay_enabled 后才可创建
-    // （与「反代源只对反代密钥开放」共同构成双向隔离，见 common/source-perms.php）
+    // 反代类型（6）：反代渠道已并入「特权」等级（level=4）——不再逐个用户开关。
+    // 与「反代源只对反代密钥开放」共同构成双向隔离，见 common/source-perms.php
     if ($keyType === 6) {
-        return (int)($user['relay_enabled'] ?? 0) === 1;
+        return (int)($user['level'] ?? 0) >= 4;
     }
     if ($keyType === 3) {
         return (int)$user['level'] >= 2; // 通用密钥仅最高等级可创建

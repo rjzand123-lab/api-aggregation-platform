@@ -20,7 +20,7 @@
           <label>模型档位</label>
           <div id="key-tier-checks"></div>
           <p class="modal-sub" style="margin:-2px 0 10px;">可勾选多个模型档位（受账号等级限制），当前等级：${esc(KeyTiers.levelName(me.level))}</p>
-          ${me.relay_enabled ? '<label><input type="checkbox" id="key-relay"> 反代密钥（仅反代渠道）</label>' : ''}
+          ${me.can_relay ? '<label><input type="checkbox" id="key-relay"> 反代密钥（仅反代渠道）</label>' : ''}
           <label>使用倾向（影响模型列表排序）</label>
           <select name="prefer">
             <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
@@ -102,6 +102,40 @@
     });
   }
 
+  /** 修改已有密钥的模型档位：复用 KeyTiers，保存走 key_tiers_update；权限由后端二次校验 */
+  function openTiers(key) {
+    const { me, loadKeys } = window.UserKeysCtx;
+    const allowed = KeyTiers.allowedMask(me.level);
+    const picked = Array.isArray(key.tiers) ? key.tiers : [];
+    const extra = picked.filter(t => +t >= 3); // 历史付费档不在复选表里，保存时保留
+    const close = App.modal(`
+      <div class="modal" style="max-width:460px;">
+        <button class="modal-close" data-close>×</button>
+        <h3>修改密钥档位</h3>
+        <p class="modal-sub">只改档位，密钥值不变，AI 工具无需重新配置。不能超出你的等级（${App.esc(KeyTiers.levelName(me.level))}）。</p>
+        <form id="tiers-form">
+          <label>模型档位（可多选）</label>
+          <div id="tiers-box"></div>
+          ${extra.length ? '<p class="modal-sub">该密钥含历史授权的付费档，保存时会保留。</p>' : ''}
+          <div class="modal-actions">
+            <button type="button" class="btn ghost" data-close>取消</button>
+            <button type="submit" class="btn primary">保存</button>
+          </div>
+        </form>
+      </div>`);
+    const box = document.getElementById('tiers-box');
+    KeyTiers.render(box, allowed, picked.length ? picked : [-1]);
+    document.getElementById('tiers-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const tiers = KeyTiers.read(box).concat(extra);
+      if (!tiers.length) { App.flash('请至少选择一个模型档位', true); return; }
+      try {
+        await Api.call('/api/user.php?route=key_tiers_update', { method: 'POST', body: { key_id: key.id, tiers }, csrf: true });
+        close(); App.flash('已更新档位'); loadKeys();
+      } catch (err) { /* Api 已提示 */ }
+    });
+  }
+
   async function openModels() {
     const { T, keyTypeText } = window.UserKeysCtx;
     let d;
@@ -172,5 +206,5 @@
     });
   }
 
-  window.UserKeysDialogs = { openCreate, openModels, openQuota };
+  window.UserKeysDialogs = { openCreate, openModels, openQuota, openTiers };
 }

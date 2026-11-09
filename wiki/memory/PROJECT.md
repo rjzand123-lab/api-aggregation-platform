@@ -398,3 +398,8 @@
 - **结论**：管理员改密钥档位时，允许保留「历史上已授过、按新规则超出用户等级」的位（如旧全权限密钥含付费档），只禁止**新增**越权档位：判定条件 `(newMask & ~(allowed | curMask)) === 0`；前端改类型弹窗会提示「含历史付费档，保存时保留」并把超额位一并提交，避免一保存就悄悄降权。
 - **依据**：api/admin-routes/keys.php（key_type_update 的 curMask 分支）、static/js/admin-keys-20261110.js（extraTiers）
 - **更新**：2026-11-10
+
+## 反代权限并入特权与用户改档位（2026-11-11）
+- **结论**：移除 users.relay_enabled 逐用户开关（后台用户页「开/关反代」按钮删除，API user_relay_toggle 删除）；反代密钥(key_type=6)改由等级判定：仅 level>=4（特权）可创建，反代源只对反代密钥开放的隔离不变。数据库列保留但代码不再读写。用户端新增 `key_tiers_update` 允许改自己已有密钥档位：按本人等级二次校验（越界403/非本人404/反代密钥400），历史超额档位保留、只禁新增。
+- **依据**：common/users.php（user_can_create_key_type(6) 改 level>=4）、api/admin-routes/users.php、api/user-routes/keys.php（key_tiers_update）、api/user-routes/profile.php（can_relay）、static/js/{user-keys-20261111,user-keys-dialogs-20261111,admin-users-20261111,admin-keys-20261111}.js
+- **更新**：2026-11-11

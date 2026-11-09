@@ -83,6 +83,7 @@
             <button class="btn sm ghost" data-act="ds" data-id="${k.id}">${k.ds_opt ? '关DS优化' : '开DS优化'}</button>
             <button class="btn sm ghost" data-act="rep" data-id="${k.id}">${k.rep_detect ? '关熔断' : '开熔断'}</button>
             <button class="btn sm ghost" data-act="prefer" data-id="${k.id}" title="切换模型列表排序：聊天/编程倾向">${k.prefer === 'coding' ? '改聊天' : '改编程'}</button>
+            ${+k.key_type === 6 ? '' : '<button class="btn sm ghost" data-act="tiers" data-id="' + k.id + '" title="修改该密钥可调用的模型档位（不能超出你的等级）">改档位</button>'}
             <button class="btn sm ghost" data-act="toggle" data-id="${k.id}">${k.enabled ? '停用' : '启用'}</button>
             <button class="btn sm danger" data-act="delete" data-id="${k.id}">删除</button>
           </div>
@@ -104,6 +105,8 @@
       } else if (el.dataset.act === 'rep') {
         await Api.call('/api/user.php?route=key_rep_toggle', { method: 'POST', body: { key_id: id }, csrf: true });
         App.flash('已切换复读熔断'); loadKeys();
+      } else if (el.dataset.act === 'tiers') {
+        window.UserKeysDialogs.openTiers(keyById[id]);
       } else if (el.dataset.act === 'prefer') {
         await Api.call('/api/user.php?route=key_prefer_toggle', { method: 'POST', body: { key_id: id }, csrf: true });
         App.flash('已切换用途'); loadKeys();

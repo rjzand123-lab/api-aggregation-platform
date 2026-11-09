@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../common/register.php'; // 复用统一密码基线 register_validate_password()
 
 if ($route === 'users') {
-    $users = db()->query('SELECT id, username, level, balance, granted_balance, granted_expire_at, allow_paid, enabled, relay_enabled, created_at FROM users ORDER BY id DESC')->fetchAll();
+    $users = db()->query('SELECT id, username, level, balance, granted_balance, granted_expire_at, allow_paid, enabled, created_at FROM users ORDER BY id DESC')->fetchAll();
     // 接入源数量：一次聚合查出来，避免每个用户各查一次（N+1）
     $srcCounts = [];
     foreach (db()->query('SELECT user_id, COUNT(*) AS n FROM api_sources WHERE user_id IS NOT NULL GROUP BY user_id') as $r) {
@@ -19,7 +19,6 @@ if ($route === 'users') {
         $u['key_n']      = $u['key_count'];
         $u['source_n']   = $srcCounts[(int)$u['id']] ?? 0;
         // 反代权限（是否允许该用户创建反代类型密钥，默认关）
-        $u['relay_enabled'] = (int)($u['relay_enabled'] ?? 0) === 1;
     }
     unset($u);
     api_ok(['users' => $users]);
@@ -57,7 +56,7 @@ if ($route === 'user_create') {
     }
 }
 
-if ($route === 'user_set_level' || $route === 'user_toggle' || $route === 'user_reset_pass' || $route === 'user_relay_toggle') {
+if ($route === 'user_set_level' || $route === 'user_toggle' || $route === 'user_reset_pass') {
     api_csrf();
     if ($method !== 'POST') { api_err('仅支持 POST', 405); }
     $b = api_body();
@@ -78,12 +77,6 @@ if ($route === 'user_set_level' || $route === 'user_toggle' || $route === 'user_
         $stmt->execute([$id]);
         $cur = (int)$stmt->fetchColumn();
         db()->prepare('UPDATE users SET enabled = ? WHERE id = ?')->execute([$cur === 1 ? 0 : 1, $id]);
-    } elseif ($route === 'user_relay_toggle') {
-        // 反代权限开关：决定该用户能否创建「反代」类型密钥（反代源只对反代密钥开放）
-        $stmt = db()->prepare('SELECT relay_enabled FROM users WHERE id = ?');
-        $stmt->execute([$id]);
-        $cur = (int)$stmt->fetchColumn();
-        db()->prepare('UPDATE users SET relay_enabled = ? WHERE id = ?')->execute([$cur === 1 ? 0 : 1, $id]);
     } elseif ($route === 'user_reset_pass') {
         $newPass = (string)($b['password'] ?? '');
         if (register_validate_password($newPass) !== null) { api_err('新密码须为 8-72 位且同时包含字母和数字'); }

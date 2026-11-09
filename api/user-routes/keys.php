@@ -38,7 +38,7 @@ if ($route === 'key_create') {
     if ($daily > 1000000) { api_err('日限额过大（上限 100 万次/日）', 400); }
     if ($name === '') { api_err('备注名不能为空', 400); }
 
-    // 反代密钥（6）：反代渠道是高价值通道，仍按 users.relay_enabled 单独授权，与公共档位无关
+    // 反代密钥（6）：反代渠道已并入「特权」等级（level>=4），不再逐用户开关，与公共档位无关
     $relay = (int)($body['key_type'] ?? -1) === 6;
     if ($relay) {
         if (!user_can_create_key_type($u, 6)) { api_err('你的账号未开通反代渠道权限', 403); }
@@ -139,4 +139,36 @@ if ($route === 'key_delete') {
     if ($stmt->rowCount() === 0) { api_err('密钥不存在或无权操作', 404); }
     cache_clear('keys');
     api_ok();
+}
+
+/**
+ * 修改已有密钥的模型档位（用户端）。
+ * 只改档位、密钥值不变；服务端按本人等级二次校验，越界 403。
+ * 反代密钥（key_type=6）不参与公共档位，直接拒绝。
+ */
+if ($route === 'key_tiers_update') {
+    $u = api_require_user();
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $body = api_body();
+    $kid = (int)($body['key_id'] ?? 0);
+    $stmt = db()->prepare('SELECT id, key_type, key_tiers FROM client_keys WHERE id = ? AND user_id = ?');
+    $stmt->execute([$kid, (int)$u['id']]);
+    $row = $stmt->fetch();
+    if (!$row) { api_err('密钥不存在或无权操作', 404); }
+    if ((int)$row['key_type'] === 6) { api_err('反代密钥不支持修改模型档位', 400); }
+    $tiers = $body['tiers'] ?? null;
+    if (!is_array($tiers)) { api_err('请选择模型档位', 400); }
+    $mask = tier_array_to_mask($tiers);
+    if ($mask === 0) { api_err('请至少选择一个模型档位', 400); }
+    $allowed = user_level_tier_mask((int)$u['level']);
+    // 只允许保留历史已有档位，禁止新增越权档位
+    $curMask = (int)($row['key_tiers'] ?? 0);
+    if (($mask & ~($allowed | $curMask)) !== 0) {
+        api_err('你的等级（' . level_name((int)$u['level']) . '）不允许勾选该档位', 403);
+    }
+    db()->prepare('UPDATE client_keys SET key_tiers = ?, key_type = ? WHERE id = ? AND user_id = ?')
+        ->execute([$mask, key_type_from_mask($mask), $kid, (int)$u['id']]);
+    cache_clear('keys');
+    api_ok(['tiers' => tier_mask_to_array($mask)]);
 }

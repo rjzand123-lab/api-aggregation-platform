@@ -48,8 +48,8 @@ if ($route === 'me') {
         'today_tokens'   => $todayPrompt + (int)$todayRow['c'],
         'balance'        => (float)$u['balance'],
         'granted_balance' => (float)($u['granted_balance'] ?? 0),
-        // 反代权限：true 时密钥表单才出现「反代」类型（管理员在用户页逐人开启）
-        'relay_enabled'  => (int)($u['relay_enabled'] ?? 0) === 1,
+        // 反代权限：已并入「特权」等级（level>=4），前端据此显示反代密钥勾选框
+        'can_relay'      => (int)$u['level'] >= 4,
     ]);
 }
 

@@ -96,7 +96,7 @@
           </select>
           <label>模型档位（可多选）</label>
           <div id="key-tier-box"></div>
-          <label style="margin-top:8px;"><input type="checkbox" name="relay" value="1"> 反代密钥（走自建渠道转发，key_type=6）</label>
+          <label id="relay-wrap" style="margin-top:8px;display:none;"><input type="checkbox" name="relay" value="1"> 反代密钥（走自建渠道转发，仅特权等级可用）</label>
           <label>使用倾向（影响模型列表排序）</label>
           <select name="prefer">
             <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
@@ -113,7 +113,16 @@
       </div>`);
     const form = document.getElementById('key-form');
     const box = document.getElementById('key-tier-box');
-    const syncTiers = () => KeyTiers.render(box, KeyTiers.allowedMask(lv[+form.user_id.value] ?? 0), []);
+    const syncTiers = () => {
+      const lvl = lv[+form.user_id.value] ?? 0;
+      KeyTiers.render(box, KeyTiers.allowedMask(lvl), []);
+      // 反代已并入「特权」等级：非特权用户不显示反代勾选框
+      const rw = document.getElementById('relay-wrap');
+      if (rw) {
+        rw.style.display = lvl >= 4 ? '' : 'none';
+        if (lvl < 4) { const r = form.querySelector('[name=relay]'); if (r) r.checked = false; }
+      }
+    };
     syncTiers();
     form.user_id.addEventListener('change', syncTiers);
     form.addEventListener('submit', e => submitKeyCreate(e, box, close));
