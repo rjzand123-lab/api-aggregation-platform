@@ -55,7 +55,8 @@ function register_create(string $username, string $password): ?string
         // 注册审计（表不存在则静默跳过，不影响注册主流程）
         $uid = (int)$db->lastInsertId();
         if (db_has_table('user_registrations')) {
-            $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+            // 真实客户端 IP（支持 CDN 透传，见 common/client-ip.php）
+            $ip = function_exists('client_ip') ? client_ip() : (string)($_SERVER['REMOTE_ADDR'] ?? '');
             $db->prepare('INSERT INTO user_registrations (user_id, username, ip) VALUES (?, ?, ?)')
                ->execute([$uid, $username, $ip]);
         }

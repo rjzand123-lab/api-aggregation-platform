@@ -27,7 +27,8 @@ if ($route === 'get_delay_token') {
     }
 
     // IP 频率限制：每 IP 每分钟最多 20 个令牌（足够一次性测完 20 个节点）
-    $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+    // 真实客户端 IP（支持 CDN 透传，见 common/client-ip.php）
+    $ip = function_exists('client_ip') ? client_ip() : (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
     $rateKey = 'delay_token_rate_' . $ip;
     $count = (int)(redis()->get($rateKey) ?: 0);
     if ($count >= 20) {

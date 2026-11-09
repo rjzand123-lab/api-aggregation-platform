@@ -16,7 +16,7 @@ require_once __DIR__ . '/source-cooldown.php';
  * pick_source / pick_source_after / 多备源遍历共用，保证主源与备源口径一致（同分用 id 兜底）。
  * @param array<int> $excludeIds 需排除的源 id（已尝试过的主源/备源）
  */
-function source_candidates(string $model, array $excludeIds = [], ?int $keyType = null, ?int $userId = null, ?int $tierHint = null): array
+function source_candidates(string $model, array $excludeIds = [], ?int $keyType = null, ?int $userId = null, ?int $tierHint = null, ?int $tierMask = null): array
 {
     $skip = [];
     foreach ($excludeIds as $eid) {
@@ -41,7 +41,7 @@ function source_candidates(string $model, array $excludeIds = [], ?int $keyType 
         if ($tierHint !== null && (int)$source['tier'] !== $tierHint) {
             continue;
         }
-        if (!source_route_allowed($keyType, $source, $userId)) {
+        if (!source_route_allowed($keyType, $source, $userId, $tierMask)) {
             continue;
         }
         if (!source_supports($source, $model)) {
@@ -82,15 +82,15 @@ function source_candidates_sort(array $candidates, string $model): array
     return $candidates;
 }
 /** 主源：排序后的第一个候选 */
-function pick_source(string $model, ?int $keyType = null, ?int $userId = null, ?int $tierHint = null): ?array
+function pick_source(string $model, ?int $keyType = null, ?int $userId = null, ?int $tierHint = null, ?int $tierMask = null): ?array
 {
-    $candidates = source_candidates($model, [], $keyType, $userId, $tierHint);
+    $candidates = source_candidates($model, [], $keyType, $userId, $tierHint, $tierMask);
     return $candidates[0] ?? null;
 }
 /** 备源：排除 $excludeId 后排序最靠前的候选（排序与 pick_source 一致） */
-function pick_source_after(string $model, int $excludeId, ?int $keyType = null, ?int $userId = null, ?int $tierHint = null): ?array
+function pick_source_after(string $model, int $excludeId, ?int $keyType = null, ?int $userId = null, ?int $tierHint = null, ?int $tierMask = null): ?array
 {
-    $candidates = source_candidates($model, [$excludeId], $keyType, $userId, $tierHint);
+    $candidates = source_candidates($model, [$excludeId], $keyType, $userId, $tierHint, $tierMask);
     return $candidates[0] ?? null;
 }
 /**
@@ -98,27 +98,27 @@ function pick_source_after(string $model, int $excludeId, ?int $keyType = null, 
  * 调用方取 [0] 逐个试，天然支持「排除多个已尝试源」。
  * @param array<int> $excludeIds
  */
-function pick_source_all(string $model, array $excludeIds = [], ?int $keyType = null, ?int $userId = null, ?int $tierHint = null): array
+function pick_source_all(string $model, array $excludeIds = [], ?int $keyType = null, ?int $userId = null, ?int $tierHint = null, ?int $tierMask = null): array
 {
-    return source_candidates($model, $excludeIds, $keyType, $userId, $tierHint);
+    return source_candidates($model, $excludeIds, $keyType, $userId, $tierHint, $tierMask);
 }
-function source_tier_blocked(string $model, ?int $keyType, ?int $userId = null): bool
+function source_tier_blocked(string $model, ?int $keyType, ?int $userId = null, ?int $tierMask = null): bool
 {
     foreach (sources_for_user($userId) as $source) {
         if (!source_supports($source, $model)) {
             continue;
         }
-        if (!source_route_allowed($keyType, $source, $userId)) {
+        if (!source_route_allowed($keyType, $source, $userId, $tierMask)) {
             return true;
         }
     }
     return false;
 }
-function pick_random_source(?int $keyType, ?int $userId = null, bool $requireVision = false): ?array
+function pick_random_source(?int $keyType, ?int $userId = null, bool $requireVision = false, ?int $tierMask = null): ?array
 {
     $candidates = [];
     foreach (sources_for_user($userId) as $source) {
-        if (!source_route_allowed($keyType, $source, $userId)) {
+        if (!source_route_allowed($keyType, $source, $userId, $tierMask)) {
             continue;
         }
         if (source_rate_limited((int)$source['id'], '')) {

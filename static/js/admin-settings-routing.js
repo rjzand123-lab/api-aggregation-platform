@@ -3,7 +3,7 @@
    职责：渲染两个运行时开关 + 切换即保存（无需改数据库/重启）
    后端：GET  /api/admin.php?route=routing_settings  → { use_abilities, expose_bare }
          POST /api/admin.php?route=routing_set       → { message }
-   用法：admin-settings.js 先 card(初始值) 拼进页面，再 mount(view) 绑定事件。
+   用法：admin-settings-20261110.js 先 card(初始值) 拼进页面，再 mount(view) 绑定事件。
    依赖：common.js（App.esc / App.flash）、api.js（Api.call）、admin-common.js
    ============================================================ */
 'use strict';

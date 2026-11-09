@@ -4,6 +4,8 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/client-ip.php';
+
 /** 读取并解析 JSON 请求体，失败返回 null */
 function json_body(): ?array
 {
@@ -15,10 +17,16 @@ function json_body(): ?array
     return is_array($data) ? $data : null;
 }
 
-/** 获取客户端IP（简单版） */
+/**
+ * 获取客户端真实 IP。
+ * 未开 CDN 模式时等于 REMOTE_ADDR；开了 CDN 模式（cdn_mode=cloudflare/proxy）
+ * 且来源在受信网段内时，改从 CDN 透传头取真实客户端地址（见 common/client-ip.php）。
+ * 用途：IP 维度限速、注册/兑换审计、登录失败限速——这些都必须用真实 IP，
+ * 否则套 CDN 后所有用户会挤在同一个边缘 IP 上。
+ */
 function client_ip(): string
 {
-    return $_SERVER['REMOTE_ADDR'] ?? '';
+    return client_ip_resolve();
 }
 
 /** 统计 messages 里文本总字符数（近似计费量） */

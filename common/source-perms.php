@@ -10,7 +10,18 @@ declare(strict_types=1);
 // （否则函数未定义 → 模型列表与聊天选源全线 500，2026-11-02 实际发生过）。
 require_once __DIR__ . '/relay.php';
 
-function source_allowed_for(?int $keyType, array $source): bool
+/**
+ * 当前请求的密钥档位掩码（请求级上下文）。
+ * v1/routes.php 认证成功后写入；未写入的旧入口返回 null，回退单档位 key_type 语义。
+ * 之所以用请求级上下文：source_route_allowed 被模型列表/选源/备源等十余处调用，
+ * 逐层传参改动面过大且易漏；这里收口一次，所有路径自动一致。
+ */
+function current_key_tier_mask(): ?int
+{
+    return isset($GLOBALS['KEY_TIER_MASK']) ? (int)$GLOBALS['KEY_TIER_MASK'] : null;
+}
+
+function source_allowed_for(?int $keyType, array $source, ?int $tierMask = null): bool
 {
     // 反代源与普通源是两个世界，权限隔离必须在这里收口：
     // 模型列表（v1/models.php）、选源（source-selector.php、model-selector.php）、
@@ -24,16 +35,23 @@ function source_allowed_for(?int $keyType, array $source): bool
     if ($keyType === KEY_TYPE_RELAY) {
         return false;
     }
+    // 多选档位：显式传入优先，其次取请求级上下文；都没有才回退单档位 key_type 语义。
+    if ($tierMask === null) {
+        $tierMask = current_key_tier_mask();
+    }
+    if ($tierMask !== null) {
+        return key_mask_allows_tier($tierMask, (int)($source['tier'] ?? 0));
+    }
     return key_type_allows_tier($keyType, (int)($source['tier'] ?? 0));
 }
 
-function source_route_allowed(?int $keyType, array $source, ?int $userId): bool
+function source_route_allowed(?int $keyType, array $source, ?int $userId, ?int $tierMask = null): bool
 {
     $suid = $source['user_id'] ?? null;
     if ($suid !== null && $suid !== '' && $userId !== null && (int)$suid === $userId) {
-        return true;
+        return true; // 用户自有/赞助绑定的源：不看档位，绑上即用
     }
-    return source_allowed_for($keyType, $source);
+    return source_allowed_for($keyType, $source, $tierMask);
 }
 
 function source_supports(array $source, string $model): bool

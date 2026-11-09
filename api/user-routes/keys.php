@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 if ($route === 'keys') {
     $u = api_require_user();
-    $stmt = db()->prepare("SELECT id, name, key_type, ds_opt, rep_detect, prefer, '' AS key_value, enabled, daily_limit, request_count, quota_limit, quota_used, created_at FROM client_keys WHERE user_id = ? ORDER BY id DESC");
+    $stmt = db()->prepare("SELECT id, name, key_type, key_tiers, ds_opt, rep_detect, prefer, '' AS key_value, enabled, daily_limit, request_count, quota_limit, quota_used, created_at FROM client_keys WHERE user_id = ? ORDER BY id DESC");
     $stmt->execute([(int)$u['id']]);
     $rows = $stmt->fetchAll();
     foreach ($rows as &$row) {
         $row['key_type'] = $row['key_type'] !== null ? (int)$row['key_type'] : null;
         $row['type_name'] = key_type_name($row['key_type']);
+        $row['tiers'] = tier_mask_to_array((int)$row['key_tiers']); // 可勾选的公共档位（复选回显）
         $row['enabled'] = (int)$row['enabled'] === 1;
         $row['ds_opt'] = (int)$row['ds_opt'] === 1;
         $row['rep_detect'] = (int)$row['rep_detect'] === 1;
@@ -29,22 +30,41 @@ if ($route === 'key_create') {
     if ($method !== 'POST') { api_err('仅支持 POST', 405); }
     $body = api_body();
     $name = trim((string)($body['name'] ?? ''));
-    $keyType = (int)($body['key_type'] ?? 0);
     $daily = (int)($body['daily_limit'] ?? 0);
     $dsOpt = (int)($body['ds_opt'] ?? 0);
     $repDetect = (int)($body['rep_detect'] ?? 0);
     $prefer = ($body['prefer'] ?? '') === 'coding' ? 'coding' : 'chat';
     if ($daily < 0) { api_err('日限额不能为负数', 400); }
     if ($daily > 1000000) { api_err('日限额过大（上限 100 万次/日）', 400); }
-    if (!in_array($keyType, [0, 1, 2, 3, 6], true)) { api_err('密钥类型不合法', 400); }
-    if (!user_can_create_key_type($u, $keyType)) {
-        api_err('你的等级（' . level_name((int)$u['level']) . '）不允许创建该类型的密钥', 403);
-    }
     if ($name === '') { api_err('备注名不能为空', 400); }
+
+    // 反代密钥（6）：反代渠道是高价值通道，仍按 users.relay_enabled 单独授权，与公共档位无关
+    $relay = (int)($body['key_type'] ?? -1) === 6;
+    if ($relay) {
+        if (!user_can_create_key_type($u, 6)) { api_err('你的账号未开通反代渠道权限', 403); }
+        $keyType = 6;
+        $keyTiers = 0;
+    } else {
+        // 多选档位：tiers=[0,1,2]；未传则兼容旧的单档位 key_type
+        $tiers = $body['tiers'] ?? null;
+        if (!is_array($tiers)) {
+            $kt = (int)($body['key_type'] ?? -1);
+            $tiers = ($kt >= 0 && $kt <= 2) ? [$kt] : [];
+        }
+        $keyTiers = tier_array_to_mask($tiers);
+        if ($keyTiers === 0) { api_err('请至少选择一个模型档位', 400); }
+        // 服务端二次校验：档位必须在等级允许集合内（前端灰选/篡改一律不认）
+        $allowed = user_level_tier_mask((int)$u['level']);
+        if (($keyTiers & ~$allowed) !== 0) {
+            api_err('你的等级（' . level_name((int)$u['level']) . '）不允许勾选该档位', 403);
+        }
+        $keyType = key_type_from_mask($keyTiers);
+    }
+
     $key = 'sk-' . bin2hex(random_bytes(24));
     try {
-        db()->prepare('INSERT INTO client_keys (user_id, name, key_value, key_type, ds_opt, rep_detect, prefer, daily_limit, enabled) VALUES (?,?,?,?,?,?,?,?,1)')
-            ->execute([(int)$u['id'], $name, key_hash($key), $keyType, $dsOpt ? 1 : 0, $repDetect ? 1 : 0, $prefer, $daily]);
+        db()->prepare('INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, ds_opt, rep_detect, prefer, daily_limit, enabled) VALUES (?,?,?,?,?,?,?,?,?,1)')
+            ->execute([(int)$u['id'], $name, key_hash($key), $keyType, $keyTiers, $dsOpt ? 1 : 0, $repDetect ? 1 : 0, $prefer, $daily]);
     } catch (\PDOException $e) {
         if ($e->getCode() === '23000') { api_err('密钥已存在', 400); }
         error_log('[user key_create] ' . $e->getMessage());

@@ -15,9 +15,19 @@ if ($route === 'logs_purge') {
     if ($keep === 0) {
         $n = (int)db()->query('SELECT COUNT(*) FROM request_logs')->fetchColumn();
         db()->exec('DELETE FROM request_logs');
+        // 分段正文随日志行一并清掉（否则成孤儿大文本）
+        if (db_has_table('request_payload_parts')) {
+            db()->exec('DELETE FROM request_payload_parts');
+        }
         $purged = payload_purge_all(); // 同步清空载荷文件，避免孤儿文件
     } else {
         $cutoff = date('Y-m-d H:i:s', strtotime("-{$keep} days"));
+        // 先删分段正文（JOIN 待删日志行），再删日志行
+        if (db_has_table('request_payload_parts')) {
+            db()->prepare(
+                'DELETE p FROM request_payload_parts p JOIN request_logs r ON r.id = p.log_id WHERE r.requested_at < ?'
+            )->execute([$cutoff]);
+        }
         $stmt = db()->prepare('DELETE FROM request_logs WHERE requested_at < ?');
         $stmt->execute([$cutoff]);
         $n = $stmt->rowCount();
@@ -34,33 +44,39 @@ if ($route === 'log_payload') {
     $st->execute([$id]);
     $row = $st->fetch();
     if (!$row) { api_err('日志不存在', 404); }
-    // 优先读载荷文件（完整、未截断）；文件缺失/已清理 → 回落读库（老数据或降级数据，可能被截断）
+    // 取值优先级：载荷文件（完整，无上限）→ 库内整段正文 → 分段表（落盘失败降级时超 2MB 的正文）
     $src = 'none';
     $truncated = false;
+    $body = null;
+    $errorBody = null;
     if (!empty($row['payload_path'])) {
         $d = payload_read((string)$row['payload_path']);
         if ($d !== null) {
             $src = 'file';
+            $body = $d['request_body'] ?? null;
+            $errorBody = $d['upstream_error'] ?? null;
         } else {
-            $src = 'file_missing';
+            $src = 'file_missing'; // 文件已被保留期清理：下面回落库内正文
         }
     }
-    $body = null;
-    $errorBody = null;
-    if ($src === 'file') {
-        $body = $d['request_body'] ?? null;
-        $errorBody = $d['upstream_error'] ?? null;
-    } elseif ($src !== 'file_missing' || ($row['request_body'] !== null || $row['upstream_error'] !== null)) {
+    if ($src !== 'file') {
         $body = $row['request_body'];
         $errorBody = $row['upstream_error'];
-        if ($src === 'file_missing') { $src = 'db_fallback'; } else { $src = 'db'; }
-        $truncated = mb_strlen((string)$body, 'UTF-8') >= 65535 || mb_strlen((string)$errorBody, 'UTF-8') >= 65535;
+        if ($body === null) { $body = payload_parts_read($id, 'request'); }
+        if ($errorBody === null) { $errorBody = payload_parts_read($id, 'error'); }
+        if ($body !== null || $errorBody !== null) {
+            if ($src === 'file_missing') { $src = 'db_fallback'; } else { $src = 'db'; }
+            // 仅历史老数据（旧逻辑按 65535 截断写库）会命中；新记录一律完整
+            $truncated = mb_strlen((string)$body, 'UTF-8') >= 65535 || mb_strlen((string)$errorBody, 'UTF-8') >= 65535;
+        } else {
+            $src = 'none';
+        }
     }
     api_ok([
         'request_body'  => $body,
         'upstream_error'=> $errorBody,
-        'source'        => $src,       // file=载荷文件 / db=老数据 / db_fallback=文件缺失回落 / none=无载荷
-        'truncated'     => $truncated, // 仅 db 来源可能为 true（老逻辑 65535 截断）
+        'source'        => $src,       // file=载荷文件 / db=老数据或落盘降级 / db_fallback=文件缺失回落 / none=无载荷
+        'truncated'     => $truncated, // 仅历史老数据可能为 true（新记录不截断）
         'payload_path'  => $row['payload_path'],
     ]);
 }
@@ -99,12 +115,16 @@ if ($route === 'logs') {
     } else {
         $ph = implode(',', array_fill(0, count($pageIds), '?'));
         // 列表只取可查询列（不取 request_body/upstream_error 大文本），载荷在详情页按需读文件
+        // has_payload 三种来源取并集：载荷文件 / 库内整段正文 / 分段表（落盘失败降级且超长时）
+        $partsExpr = db_has_table('request_payload_parts')
+            ? ' OR EXISTS(SELECT 1 FROM request_payload_parts pp WHERE pp.log_id = r.id)'
+            : '';
         $dataStmt = db()->prepare(
             'SELECT r.id, r.client_key_id, r.source_id, r.source_key_id, r.source_key_note,
                     r.model, r.stream, r.status, r.status_code, r.response_ms, r.ttft_ms, r.prompt_chars,
                     r.error_message, r.prompt_tokens, r.completion_tokens, r.cached_tokens, r.cost,
                     r.payload_path, r.requested_at, r.recv_at, r.sent_at, r.resp_at, r.created_at,
-                    (r.payload_path IS NOT NULL OR (r.request_body IS NOT NULL AND r.request_body <> \'\')) AS has_payload,
+                    (r.payload_path IS NOT NULL OR (r.request_body IS NOT NULL AND r.request_body <> \'\')' . $partsExpr . ') AS has_payload,
                     c.name AS client_name, s.name AS source_name,
                     sk.note AS source_key_note
              FROM request_logs r
@@ -152,7 +172,10 @@ if ($route === 'logs') {
         'total' => $total,
         'page' => $page,
         'pages' => $pages,
-        'payload_alert' => payload_alert_state(), // 载荷落盘降级告警（null=正常），前端据此渲染横幅
+        // 载荷记录开关：关闭时列表里没有「查看请求」按钮，前端据此给出说明
+        'payload_log' => payload_log_enabled() ? 1 : 0,
+        // 载荷落盘降级告警（null=正常）；开关关闭时不提示（没在记录，降级无意义）
+        'payload_alert' => payload_log_enabled() ? payload_alert_state() : null,
         'sources' => db()->query('SELECT id, name FROM api_sources ORDER BY priority ASC')->fetchAll(),
         'keys' => db()->query('SELECT id, name FROM client_keys ORDER BY id ASC')->fetchAll(),
     ]);

@@ -19,6 +19,7 @@ require_once __DIR__ . '/migrate-settings.php';
 require_once __DIR__ . '/migrate-model-meta.php';
 require_once __DIR__ . '/migrate-payload.php';
 require_once __DIR__ . '/migrate-catalog.php';
+require_once __DIR__ . '/migrate-levels.php';
 
 // db_has_column 和 db_has_table 已移至 common/router.php 避免重复声明
 
@@ -39,7 +40,7 @@ if (!function_exists('db_has_table')) {
 }
 
 /** 迁移版本号：新增迁移步骤时 +1，同时确保旧版本标记文件失效（重新执行迁移后自动覆盖） */
-define('DB_MIGRATION_VERSION', '35');
+define('DB_MIGRATION_VERSION', '37');
 
 /** 执行迁移（重复调用安全）；首次完成后写入版本标记，后续请求直接跳过全部检测 */
 function migrate_db(): void
@@ -69,4 +70,5 @@ function migrate_misc(): void
     migrate_model_meta();
     migrate_payload();
     migrate_catalog();
+    migrate_key_tiers();
 }

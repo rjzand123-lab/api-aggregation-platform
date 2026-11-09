@@ -81,6 +81,42 @@ $model = $selection['model'];
 $autoMode = $selection['autoMode'];
 $modelTier = $selection['modelTier'];
 
+// ---------- 等级限速（账号 + IP + 并发） ----------
+// 放在选源之后：付费赞助只有在「本次确实路由到自己的付费源」时才豁免，
+// 走公共池或别人的源一律照档限速（防越权/防一人打穿公共池）。
+require_once __DIR__ . '/../common/user-levels.php';
+require_once __DIR__ . '/../common/rate-limit-redis.php';
+$level = user_level_of($userId);
+$slotToken = '';
+$exempt = $level === 3 && $userId !== null
+    && (int)($source['user_id'] ?? 0) === $userId
+    && (int)($source['tier'] ?? -1) === 3;
+if (!$exempt) {
+    $rpm = user_level_rpm($level);
+    $ipRpm = $rpm > 0 ? $rpm * 2 : 0; // 同一出口 IP 多密钥时给 2 倍余量，仍能拦住换号
+    $acctWin = rl_window_allow('acct:' . (int)$client['id'], $rpm);
+    if (!$acctWin['allowed']) {
+        v1_rate_limit_reject($acctWin['retry_after'], '本密钥每分钟请求数');
+    }
+    $ipVal = function_exists('client_ip') ? client_ip() : (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $ipWin = rl_window_allow('ip:' . $ipVal, $ipRpm);
+    if (!$ipWin['allowed']) {
+        v1_rate_limit_reject($ipWin['retry_after'], '本 IP 每分钟请求数');
+    }
+    $conc = user_level_conc($level);
+    $slot = rl_conc_acquire((int)$client['id'], $conc);
+    if (!$slot['allowed']) {
+        v1_rate_limit_reject(1, '并发请求数');
+    }
+    $slotToken = (string)($slot['token'] ?? '');
+    if ($slotToken !== '') {
+        // 兜底：脚本异常退出时也要释放
+        register_shutdown_function(static function () use ($client, $slotToken): void {
+            rl_conc_release((int)$client['id'], $slotToken);
+        });
+    }
+}
+
 // ---------- 请求预处理 ----------
 require_once __DIR__ . '/request-prep.php';
 $upstreamBody = prepare_upstream_request($body, $source, $model, $keyType, $userId, $hasMultimodal);
@@ -99,6 +135,12 @@ $clientProtocol = $isResponses ? 'responses' : ($isAnthropic ? 'anthropic' : 'ch
 // 密钥级复读熔断开关：默认关（原样透传）；开启的密钥流式输出挂载复读检测（防模型复读死循环烧额度）
 $repDetect = !empty($client['rep_detect']) ? true : false;
 $resp = proxy_with_failover($source, $upstreamBody, $stream, $model, $keyType, $clientProtocol, $userId, $autoMode, $modelTier, $repDetect);
+// 上游已结束，立刻释放并发槽位：若等脚本 shutdown 才释放，客户端收到响应后紧接着发的下一个请求
+// 可能撞上尚未释放的旧槽位（实测背靠背请求会误报并发超限）。
+if ($slotToken !== '') {
+    rl_conc_release((int)$client['id'], $slotToken);
+    $slotToken = '';
+}
 $tEnd = microtime(true);
 $ms = (int)round(($tEnd - $t0) * 1000);
 // 首字节延迟（TTFT）：仅流式有打点，从「发送上游」算到「首个 SSE 数据帧」。
@@ -119,3 +161,14 @@ if ($r['ok']) {
 }
 
 exit;
+
+/**
+ * 等级限速命中：429 + Retry-After，明确告知是哪个维度、多久恢复。
+ * 客户端（尤其 AI 工具）会按 Retry-After 退避，而不是把 429 当成服务不可用。
+ */
+function v1_rate_limit_reject(int $retryAfter, string $dimension): never
+{
+    $retryAfter = max(1, min(60, $retryAfter));
+    header('Retry-After: ' . $retryAfter);
+    client_api_error('已达本档请求上限（' . $dimension . '），约 ' . $retryAfter . ' 秒后自动恢复', 429, 'rate_limit_exceeded');
+}

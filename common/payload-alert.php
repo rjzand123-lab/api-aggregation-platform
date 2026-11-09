@@ -74,7 +74,7 @@ function payload_alert_mark(string $reason): void
     ];
     setting_put(payload_alert_key(), (string)json_encode($state, JSON_UNESCAPED_UNICODE));
     if ($cur === null) {
-        error_log('[payload] 载荷落盘降级：正文回落到数据库（将被截断）。原因：' . $state['reason']);
+        error_log('[payload] 载荷落盘降级：正文回落到数据库（超长自动分段，不截断）。原因：' . $state['reason']);
     }
 }
 

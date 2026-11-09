@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS client_keys (
     name VARCHAR(100) NOT NULL COMMENT '密钥备注名',
     key_value VARCHAR(100) NOT NULL COMMENT '密钥(Bearer值)，SHA-256 哈希（h:前缀），不存明文',
     key_type TINYINT NULL COMMENT '密钥类型：0=免费 1=中等 2=高级 3=通用 4=付费 5=全权限，NULL=超级密钥(全权限)',
+    key_tiers TINYINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '可调用档位掩码：免费1 中等2 高级4 付费8（多选）',
     ds_opt TINYINT NOT NULL DEFAULT 0 COMMENT 'DeepSeek优化开关:0=关 1=开',
     rep_detect TINYINT NOT NULL DEFAULT 0 COMMENT '复读熔断开关:0=关 1=开（检测到模型复读死循环时强制截断输出）',
     enabled TINYINT NOT NULL DEFAULT 1 COMMENT '0=禁用 1=启用',
@@ -123,6 +124,17 @@ CREATE TABLE IF NOT EXISTS request_logs (
     INDEX idx_source (source_id),
     INDEX idx_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='请求日志';
+
+-- 载荷分段正文表（载荷落盘失败降级且单段超 2MB 时才用；分段而非截断，拼回=原文）
+CREATE TABLE IF NOT EXISTS request_payload_parts (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    log_id INT UNSIGNED NOT NULL COMMENT 'request_logs.id',
+    kind VARCHAR(8) NOT NULL COMMENT 'request=请求体 error=上游错误体',
+    seq INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '分段序号（从0开始，按序拼接）',
+    chunk MEDIUMTEXT NOT NULL COMMENT '该段正文（UTF-8 安全切分，拼回=原文）',
+    UNIQUE KEY uk_log_kind_seq (log_id, kind, seq),
+    KEY idx_log (log_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='载荷分段正文（落盘失败降级且超单列上限时使用，永不截断）';
 
 -- 全站累计 Token 统计表（独立于请求日志：清空 request_logs 不影响累计；BIGINT 无上限）
 CREATE TABLE IF NOT EXISTS usage_totals (

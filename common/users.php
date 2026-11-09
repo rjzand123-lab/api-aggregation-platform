@@ -11,6 +11,47 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/user-levels.php';
+
+/**
+ * 从密钥行取「可调用档位掩码」。
+ * 新库有 key_tiers 列（多选结果）；旧行/未迁移时按单档位 key_type 推导，保证升级窗口内不误判。
+ * 反代密钥(6) 与普通档位无关，返回 0；超级密钥(key_type=NULL) 返回 15 全档位。
+ */
+function key_tier_mask(array $key): int
+{
+    if (isset($key['key_tiers']) && $key['key_tiers'] !== null && $key['key_tiers'] !== '') {
+        return (int)$key['key_tiers'];
+    }
+    $kt = $key['key_type'] ?? null;
+    if ($kt === null) {
+        return 15;
+    }
+    return match ((int)$kt) {
+        0 => 1, 1 => 2, 2 => 4, 3 => 7, 4 => 8, 5 => 15, 6 => 0, default => 1,
+    };
+}
+
+/**
+ * 档位掩码 → 用于展示/兼容的 key_type 整数。
+ * 单档位能一一对应；多档位组合在旧字段里没有精确值，统一记为 3（通用），真正的权限以 key_tiers 为准。
+ */
+function key_type_from_mask(int $mask): int
+{
+    return match ($mask) {
+        1 => 0, 2 => 1, 4 => 2, 7 => 3, 8 => 4, 15 => 5, default => 3,
+    };
+}
+
+/** 档位掩码是否允许调用指定 tier（0=免费 1=中等 2=高级 3=付费） */
+function key_mask_allows_tier(int $mask, int $tier): bool
+{
+    if ($tier < 0 || $tier > 3) {
+        return false;
+    }
+    return ($mask & (1 << $tier)) !== 0;
+}
+
 /**
  * 密钥类型可访问的源 tier 集合（严格对应）。
  * null=超级密钥 / 5=全权限 可跨全档位；
@@ -55,15 +96,10 @@ function user_can_create_key_type(array $user, int $keyType): bool
     return $keyType >= 0 && $keyType <= user_max_key_type($user);
 }
 
-/** 用户等级显示名 */
+/** 用户等级显示名（五级：初级/中级/高级/赞助/特权，定义在 common/user-levels.php） */
 function level_name(int $level): string
 {
-    return match ($level) {
-        0 => '普通',
-        1 => '中等',
-        2 => '最高',
-        default => '未知',
-    };
+    return user_level_name($level);
 }
 
 /** 密钥类型显示名 */

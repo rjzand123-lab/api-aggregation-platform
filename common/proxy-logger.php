@@ -4,7 +4,8 @@
  *
  * 请求体/上游响应体不再直接写库：由 common/payload-store.php 压缩落盘到
  * runtime/logs/payload/，库里只留相对路径 payload_path；
- * 落盘失败则降级为老逻辑（截断 65535 写 MEDIUMTEXT）并记告警（common/payload-alert.php）。
+ * 是否记录由 settings.payload_log 决定（默认关闭，后台系统设置可开）；
+ * 落盘失败则降级为库内保存（超 2MB 分段，绝不截断）并记告警（common/payload-alert.php）。
  */
 declare(strict_types=1);
 
@@ -80,21 +81,23 @@ function log_request(array $p): void
     $recvTs      = $p['recv_ts'] ?? null;
     $sentTs      = $p['sent_ts'] ?? null;
     $respTs      = $p['resp_ts'] ?? null;
-    // 载荷落盘：请求体 + 上游响应体压缩写文件（runtime/logs/payload/，DB 只存相对路径）
-    // 落盘失败 → 降级：按老逻辑截断 65535 写库（保证日志行不丢），并记告警供后台提醒；
-    // 落盘恢复成功 → payload_alert_clear() 自动清除告警，重新走文件。
+    // 载荷记录（settings.payload_log，默认关）：关闭时既不落盘也不写库正文，
+    // 后台「查看请求」按钮随之隐藏（has_payload=0），省磁盘与压缩开销。
+    // 开启时保证「不截断」：优先完整落盘（文件无大小上限）；落盘失败降级写库，
+    // 单段超 2MB 自动分段进 request_payload_parts（payload_db_fallback），
+    // 绝不再用旧的 65535 截断——那会切掉 JSON 尾部的 thinking/temperature 等参数。
     $payloadPath = null;
-    $dbBody = $body !== null ? mb_substr($body, 0, 65535, 'UTF-8') : null;
-    $dbErrorBody = $errorBody !== null ? mb_substr($errorBody, 0, 65535, 'UTF-8') : null;
-    if ($body !== null || $errorBody !== null) {
+    $dbBody = null;
+    $dbErrorBody = null;
+    $parts = [];
+    if (payload_log_enabled() && ($body !== null || $errorBody !== null)) {
         $w = payload_write($body, $errorBody);
         if ($w['path'] !== null) {
             $payloadPath = $w['path'];
-            $dbBody = null;          // 已落盘：不再往库里塞大文本
-            $dbErrorBody = null;
             payload_alert_clear();   // 落盘恢复 → 自动清除降级告警（无降级时仅一次主键查询）
         } else {
             payload_alert_mark((string)($w['error'] ?? '未知原因'));
+            [$dbBody, $dbErrorBody, $parts] = payload_db_fallback($body, $errorBody);
         }
     }
     db()->prepare(
@@ -124,6 +127,10 @@ function log_request(array $p): void
         $sentTs !== null ? ts_datetime3($sentTs) : null,
         $respTs !== null ? ts_datetime3($respTs) : null,
     ]);
+    // 超长载荷分段写库（仅落盘失败且单段超 2MB 时非空；不截断）
+    if ($parts !== []) {
+        payload_parts_write((int)db()->lastInsertId(), $parts);
+    }
     // 全站累计 token（独立表 usage_totals：清空 request_logs 不影响累计；BIGINT 无上限）
     if ($success) {
         $tokSum = (int)($tokens['prompt'] ?? 0) + (int)($tokens['completion'] ?? 0) + (int)($tokens['cached'] ?? 0);

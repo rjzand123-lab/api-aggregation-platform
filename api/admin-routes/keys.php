@@ -7,6 +7,7 @@ if ($route === 'keys') {
     foreach ($keys as &$k) {
         $k['key_type'] = $k['key_type'] !== null ? (int)$k['key_type'] : null;
         $k['type_name'] = key_type_name($k['key_type']);
+        $k['tiers'] = tier_mask_to_array((int)($k['key_tiers'] ?? 0)); // 复选回显用
         $k['enabled'] = (int)$k['enabled'] === 1;
         $k['ds_opt'] = (int)$k['ds_opt'] === 1;
         $k['rep_detect'] = (int)$k['rep_detect'] === 1;
@@ -25,24 +26,42 @@ if ($route === 'key_create') {
     $b = api_body();
     $name = trim((string)($b['name'] ?? ''));
     if ($name === '') { api_err('名称不能为空'); }
-    $keyType = (int)($b['key_type'] ?? 0);
-    if (!in_array($keyType, [0, 1, 2, 3, 4, 5, 6], true)) { api_err('密钥类型不合法', 400); }
     $userId = isset($b['user_id']) && (int)$b['user_id'] > 0 ? (int)$b['user_id'] : null;
     $daily = max(0, (int)($b['daily_limit'] ?? 0));
     if ($daily > 1000000) { api_err('日限额过大（上限 100 万次/日）', 400); }
     $dsOpt = !empty($b['ds_opt']) ? 1 : 0;
     $repDetect = (int)($b['rep_detect'] ?? 0) ? 1 : 0; // 与用户端 key_create 一致：显式 int 转换，字符串 "0" 不会误判
     $prefer = ($b['prefer'] ?? '') === 'coding' ? 'coding' : 'chat';
-    if ($userId !== null) {
-        $ux = db()->prepare('SELECT id FROM users WHERE id = ?');
-        $ux->execute([$userId]);
-        if (!$ux->fetch()) { api_err('所选用户不存在', 404); }
+
+    // 多选档位：tiers 数组优先，未传兼容旧 key_type；反代(6) 仍走单独授权
+    $relay = (int)($b['key_type'] ?? -1) === 6;
+    $tiersIn = $b['tiers'] ?? null;
+    if (!is_array($tiersIn)) {
+        $kt = (int)($b['key_type'] ?? -1);
+        $tiersIn = ($kt >= 0 && $kt <= 3) ? [$kt] : [];
     }
+    $keyTiers = $relay ? 0 : tier_array_to_mask($tiersIn);
+    if (!$relay && $keyTiers === 0) { api_err('请至少选择一个模型档位', 400); }
+
+    $ownerLevel = 4; // 超级密钥（不绑定用户）= 全权限，不受用户等级限制
+    if ($userId !== null) {
+        $ux = db()->prepare('SELECT id, level FROM users WHERE id = ?');
+        $ux->execute([$userId]);
+        $owner = $ux->fetch();
+        if (!$owner) { api_err('所选用户不存在', 404); }
+        $ownerLevel = (int)$owner['level'];
+        // 服务端二次校验：密钥档位不得超出所属用户等级允许范围（防越权发放付费/高级档）
+        if (!$relay && ($keyTiers & ~user_level_tier_mask($ownerLevel)) !== 0) {
+            api_err('该用户等级（' . level_name($ownerLevel) . '）不允许勾选所选档位', 403);
+        }
+    }
+
     $key = 'sk-' . bin2hex(random_bytes(24));
-    // 超级密钥（不绑定用户）= 全权限：key_type 存 NULL
-    $storeType = $userId === null ? null : $keyType;
-    db()->prepare('INSERT INTO client_keys (user_id, name, key_value, key_type, ds_opt, rep_detect, prefer, daily_limit, enabled) VALUES (?,?,?,?,?,?,?,?,1)')
-        ->execute([$userId, $name, key_hash($key), $storeType, $dsOpt, $repDetect, $prefer, $daily]);
+    // 超级密钥（不绑定用户）= 全权限：key_type 存 NULL、档位掩码 15
+    $storeType = $userId === null ? null : ($relay ? 6 : key_type_from_mask($keyTiers));
+    $storeTiers = $userId === null ? 15 : $keyTiers;
+    db()->prepare('INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, ds_opt, rep_detect, prefer, daily_limit, enabled) VALUES (?,?,?,?,?,?,?,?,?,1)')
+        ->execute([$userId, $name, key_hash($key), $storeType, $storeTiers, $dsOpt, $repDetect, $prefer, $daily]);
     cache_clear('keys');
     api_ok(['id' => (int)db()->lastInsertId(), 'key_value' => $key]);
 }
@@ -65,15 +84,33 @@ if ($route === 'key_toggle' || $route === 'key_delete' || $route === 'key_type_u
         $affected = $stmt->rowCount();
     } elseif ($route === 'key_type_update') {
         // 超级密钥（key_type 为 NULL）已是全权限，改类型只会收窄权限，直接拒绝
-        $cur = db()->prepare('SELECT key_type FROM client_keys WHERE id = ?');
+        $cur = db()->prepare('SELECT k.key_type, k.key_tiers, k.user_id, u.level AS owner_level FROM client_keys k LEFT JOIN users u ON u.id = k.user_id WHERE k.id = ?');
         $cur->execute([$id]);
-        $curType = $cur->fetchColumn();
-        if ($curType === null) { api_err('超级密钥已是全权限，无需修改类型', 400); }
-        $keyType = (int)($b['key_type'] ?? 0);
-        if (!in_array($keyType, [0, 1, 2, 3, 4, 5, 6], true)) { api_err('密钥类型不合法', 400); }
-        $stmt = db()->prepare('UPDATE client_keys SET key_type = ? WHERE id = ?');
-        $stmt->execute([$keyType, $id]);
-        $affected = $stmt->rowCount();
+        $curRow = $cur->fetch();
+        if (!$curRow) { api_err('密钥不存在', 404); }
+        if ($curRow['key_type'] === null) { api_err('超级密钥已是全权限，无需修改类型', 400); }
+        $relay = (int)($b['key_type'] ?? -1) === 6;
+        $tiersIn = $b['tiers'] ?? null;
+        if (!is_array($tiersIn)) {
+            $kt = (int)($b['key_type'] ?? -1);
+            $tiersIn = ($kt >= 0 && $kt <= 3) ? [$kt] : [];
+        }
+        $keyTiers = $relay ? 0 : tier_array_to_mask($tiersIn);
+        if (!$relay && $keyTiers === 0) { api_err('请至少选择一个模型档位', 400); }
+        if (!$relay && $curRow['user_id'] !== null) {
+            $ownerLevel = (int)$curRow['owner_level'];
+            // 允许保留「历史上已授过、但按新规则超出当前等级」的档位（如旧全权限密钥含付费档），
+            // 只禁止新增越权档位——否则管理员一保存就会把老密钥悄悄降权。
+            $curMask = (int)($curRow['key_tiers'] ?? 0);
+            if (($keyTiers & ~(user_level_tier_mask($ownerLevel) | $curMask)) !== 0) {
+                api_err('该用户等级（' . level_name($ownerLevel) . '）不允许勾选所选档位', 403);
+            }
+        }
+        $keyType = $relay ? 6 : key_type_from_mask($keyTiers);
+        $stmt = db()->prepare('UPDATE client_keys SET key_type = ?, key_tiers = ? WHERE id = ?');
+        $stmt->execute([$keyType, $keyTiers, $id]);
+        // 前面已确认密钥存在：即使新值与旧值相同（rowCount=0）也算成功，不能误报「密钥不存在」
+        $affected = 1;
     } elseif ($route === 'key_ds_toggle') {
         $stmt = db()->prepare('UPDATE client_keys SET ds_opt = 1 - ds_opt WHERE id = ?');
         $stmt->execute([$id]);

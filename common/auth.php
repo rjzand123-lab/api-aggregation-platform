@@ -80,7 +80,9 @@ function throttle_window(): string
 
 function throttle_ip_key(string $action): string
 {
-    return 'thr:' . $action . ':' . ($_SERVER['REMOTE_ADDR'] ?? '');
+    // 用真实客户端 IP：套 CDN 后 REMOTE_ADDR 是边缘节点，按它限速会误伤所有人（见 common/client-ip.php）
+    $ip = function_exists('client_ip') ? client_ip() : (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    return 'thr:' . $action . ':' . $ip;
 }
 
 /** 当前窗口是否已锁定（失败 ≥5 次） */

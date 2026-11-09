@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../common/probe.php';
 require_once __DIR__ . '/../common/model-resolve.php';
+require_once __DIR__ . '/../common/source-cooldown-wait.php';
 
 function select_model(array $body, ?int $keyType, ?int $userId, bool $hasMultimodal): array
 {
@@ -129,6 +130,8 @@ function select_auto_model(?int $keyType, ?int $userId, bool $hasMultimodal): ar
         if ($hasMultimodal) {
             client_api_error('当前密钥分类下没有支持图片/附件输入的模型可用，请移除附件或改用支持视觉的模型', 400, 'unsupported_content_type');
         }
+        // 冷却中：给出 429 + Retry-After，让客户端按限流退避重试，而不是笼统的 503
+        cooldown_reject_if_waiting(cooldown_wait_any($keyType, $userId));
         client_api_error('没有可用的 API 源（可能全部禁用或已限流）', 503, 'no_source_available');
     }
     return [
@@ -145,11 +148,13 @@ function select_specific_model(string $model, ?int $keyType, ?int $userId, ?int 
     if ($source === null) {
         $tierTxt = $modelTier !== null ? tier_model_prefix($modelTier) . ' 档' : '对应档位';
         if ($modelTier !== null) {
+            cooldown_reject_if_waiting(cooldown_wait_model($model, $keyType, $userId, $modelTier));
             client_api_error('模型 "' . $model . '" 在 ' . $tierTxt . ' 没有可用的 API 源（不存在、已禁用或已限流）', 503, 'no_source_available');
         }
         if (source_tier_blocked($model, $keyType, $userId)) {
             client_api_error('模型 "' . $model . '" 属于其他分类，你的密钥类型不可调用（免费/中等/高级/付费需严格对应）', 403, 'key_type_mismatch');
         }
+        cooldown_reject_if_waiting(cooldown_wait_model($model, $keyType, $userId));
         client_api_error('没有可用的 API 源处理模型 "' . $model . '"（可能全部禁用、不支持该模型或已限流）', 503, 'no_source_available');
     }
     return [

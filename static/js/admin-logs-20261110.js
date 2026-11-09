@@ -26,9 +26,14 @@
     try { d = await Api.call('/api/admin.php?route=logs&page=' + page + (qs.length ? '&' + qs.join('&') : '')); } catch (e) { return apiErr(e); }
     // 载荷落盘降级横幅（payload_alert=null 表示正常，不渲染）
     const payloadAlert = d.payload_alert
-      ? `<div class="alert err" style="margin-bottom:16px;"><b>⚠️ 载荷落盘降级中</b>：请求体/上游响应体写文件失败，正文已回落数据库（将被截断 65535，尾部参数丢失）。<br>原因：${T(d.payload_alert.reason)} · 自 ${T(d.payload_alert.since)} · 已失败 ${+d.payload_alert.count} 次。文件恢复可写后会自动重新落盘并清除本提示。</div>`
+      ? `<div class="alert err" style="margin-bottom:16px;"><b>⚠️ 载荷落盘降级中</b>：请求体/上游响应体写文件失败，正文已回落数据库（超 2MB 自动分段存储，<b>不截断</b>）。<br>原因：${T(d.payload_alert.reason)} · 自 ${T(d.payload_alert.since)} · 已失败 ${+d.payload_alert.count} 次。文件恢复可写后会自动重新落盘并清除本提示。</div>`
       : '';
-    view.innerHTML = payloadAlert + `
+    // 载荷记录开关关闭：新记录不存请求体，列表里没有「查看请求」按钮，这里说明原因与开启位置
+    const payloadOff = +d.payload_log === 1 ? ''
+      : `<div class="notice info" style="margin-bottom:16px;">当前<b>请求载荷记录</b>处于关闭状态（系统设置 → 请求载荷记录）：
+          新记录的请求体不会被保存，所以列表里没有「查看请求」按钮。需要回看某次对话上游实际收到的参数时，
+          先在系统设置打开该开关，<b>之后的新请求</b>才会有载荷（历史记录无法补录）。</div>`;
+    view.innerHTML = payloadOff + payloadAlert + `
       <div class="view-head"><h2>请求日志（${d.total} ${d.group === 'none' ? '条' : '组'}）</h2></div>
       <div class="card">
         <form id="log-filter" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
@@ -72,7 +77,7 @@
     if (!groups.length) {
       tbody.innerHTML = '<tr><td colspan="' + cols + '" class="empty">没有符合条件的记录</td></tr>';
     } else if (!window.LogsRender) {
-      // 旧缓存页面：admin-logs-render.js / admin-logs-group.js 未被加载，自动刷新一次拉取新页面
+      // 旧缓存页面：admin-logs-render-20261110.js / admin-logs-group.js 未被加载，自动刷新一次拉取新页面
       if (!sessionStorage.getItem('logs-stale-retry')) {
         sessionStorage.setItem('logs-stale-retry', '1');
         location.reload();

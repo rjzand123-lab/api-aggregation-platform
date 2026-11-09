@@ -1,9 +1,13 @@
-/* 个人中心 · 密钥管理 — 弹窗（创建密钥、模型列表） */
+/* 个人中心 · 密钥管理 — 弹窗（创建密钥、模型列表）
+ * 2026-11-10 版：密钥类型下拉改为「模型档位」多选复选框，复用 KeyTiers 公共组件；
+ * 反代密钥（key_type=6）改为独立勾选框，与公共档位互斥。
+ */
 'use strict';
 {
-  function openCreate() {
-    const { me, T, typeBadge, loadKeys } = window.UserKeysCtx;
-    const close = App.modal(`
+  /** 创建密钥表单 HTML（档位复选框由 KeyTiers.render 填充） */
+  function createFormHtml(me) {
+    const esc = App.esc;
+    return `
       <div class="modal" style="max-width:460px;">
         <button class="modal-close" data-close>×</button>
         <h3>创建密钥</h3>
@@ -13,8 +17,10 @@
             <div><label>备注名</label><input type="text" name="name" placeholder="如 我的ChatGPTNextWeb" required></div>
             <div><label>每日请求上限（0=不限）</label><input type="number" name="daily_limit" value="0" min="0"></div>
           </div>
-          <label>密钥类型（等级限制可选范围）</label>
-          <select name="key_type" id="key-type-select"></select>
+          <label>模型档位</label>
+          <div id="key-tier-checks"></div>
+          <p class="modal-sub" style="margin:-2px 0 10px;">可勾选多个模型档位（受账号等级限制），当前等级：${esc(KeyTiers.levelName(me.level))}</p>
+          ${me.relay_enabled ? '<label><input type="checkbox" id="key-relay"> 反代密钥（仅反代渠道）</label>' : ''}
           <label>使用倾向（影响模型列表排序）</label>
           <select name="prefer">
             <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
@@ -27,52 +33,77 @@
             <button type="submit" class="btn primary">创建</button>
           </div>
         </form>
-      </div>`);
-    const sel = document.getElementById('key-type-select');
-    const maxT = me.level >= 2 ? 3 : me.level;
-    for (let t = 0; t <= maxT; t++) {
-      const opt = document.createElement('option');
-      opt.value = t;
-      opt.textContent = t === 3 ? '通用（免费+中等+高级模型）' : App.KEY_TYPES[t] + '（' + App.TIERS[t] + '模型）';
-      sel.appendChild(opt);
+      </div>`;
+  }
+
+  /** 反代勾选联动：勾上禁用档位复选（提交 key_type=6），取消后按原选择恢复 */
+  function syncRelay(tierBox, relay, allowed) {
+    if (relay.checked) {
+      tierBox.dataset.picked = JSON.stringify(KeyTiers.read(tierBox));
+      tierBox.querySelectorAll('input[type=checkbox]').forEach(c => { c.disabled = true; });
+      tierBox.style.opacity = '.45';
+      return;
     }
-    // 反代类型（6）：仅管理员在用户页开启 relay_enabled 后出现。
-    // 反代密钥只能调用反代渠道（不会返回垃圾模型），普通源对它完全不可见。
-    if (me.relay_enabled) {
-      const opt = document.createElement('option');
-      opt.value = 6;
-      opt.textContent = '反代（仅反代渠道，模型更全更稳）';
-      sel.appendChild(opt);
-    }
-    document.getElementById('create-form').addEventListener('submit', async e => {
+    let picked = [];
+    try { picked = JSON.parse(tierBox.dataset.picked || '[]'); } catch (e) { picked = []; }
+    KeyTiers.render(tierBox, allowed, Array.isArray(picked) ? picked : []);
+    tierBox.style.opacity = '1';
+  }
+
+  /** 创建成功弹窗：仅展示一次密钥并支持复制 */
+  function showNewKey(keyValue) {
+    App.modal(
+      '<div class="modal" style="max-width:520px;">' +
+      '<button class="modal-close" data-close>×</button>' +
+      '<h3>密钥已创建</h3>' +
+      '<p class="modal-sub">请立即复制保存，关闭后无法再次查看。</p>' +
+      '<div class="keygen-row"><code class="mono" id="newkey-once" style="flex:1;padding:9px 12px;word-break:break-all;">' + App.esc(keyValue) + '</code>' +
+      '<button class="btn ghost" id="newkey-copy">复制</button></div>' +
+      '<div class="modal-actions"><button class="btn primary" data-close>我知道了</button></div>' +
+      '</div>'
+    );
+    document.getElementById('newkey-copy').addEventListener('click', () => App.copyText(keyValue));
+  }
+
+  /** 提交创建：反代传 key_type=6 且不传 tiers；普通密钥传 tiers 数组 */
+  async function submitCreate(f, tierBox, close, loadKeys) {
+    const relay = f.querySelector('#key-relay');
+    const isRelay = !!(relay && relay.checked);
+    const tiers = KeyTiers.read(tierBox);
+    if (!isRelay && !tiers.length) { App.flash('请至少勾选一个模型档位', true); return; }
+    const body = {
+      name: f.name.value.trim(),
+      daily_limit: +f.daily_limit.value,
+      ds_opt: f.ds_opt && f.ds_opt.checked ? 1 : 0,
+      rep_detect: f.rep_detect && f.rep_detect.checked ? 1 : 0,
+      prefer: f.prefer ? f.prefer.value : 'chat',
+    };
+    if (isRelay) body.key_type = 6; else body.tiers = tiers;
+    try {
+      const r = await Api.call('/api/user.php?route=key_create', { method: 'POST', body, csrf: true });
+      close();
+      showNewKey(r.key_value || '');
+      App.flash('已创建');
+      loadKeys();
+    } catch (err) { /* Api 已提示 */ }
+  }
+
+  function openCreate() {
+    const { me, loadKeys } = window.UserKeysCtx;
+    const allowed = KeyTiers.allowedMask(me.level);
+    const close = App.modal(createFormHtml(me));
+    const tierBox = document.getElementById('key-tier-checks');
+    KeyTiers.render(tierBox, allowed, []);
+    const relay = document.getElementById('key-relay');
+    if (relay) relay.addEventListener('change', () => syncRelay(tierBox, relay, allowed));
+    document.getElementById('create-form').addEventListener('submit', e => {
       e.preventDefault();
-      const f = e.target;
-      try {
-        const r = await Api.call('/api/user.php?route=key_create', {
-          method: 'POST',
-          body: { name: f.name.value.trim(), key_type: +f.key_type.value, daily_limit: +f.daily_limit.value, ds_opt: f.ds_opt ? (f.ds_opt.checked ? 1 : 0) : 0, rep_detect: f.rep_detect ? (f.rep_detect.checked ? 1 : 0) : 0, prefer: f.prefer ? f.prefer.value : 'chat' },
-          csrf: true,
-        });
-        close();
-        App.modal(
-          '<div class="modal" style="max-width:520px;">' +
-          '<button class="modal-close" data-close>×</button>' +
-          '<h3>密钥已创建</h3>' +
-          '<p class="modal-sub">请立即复制保存，关闭后无法再次查看。</p>' +
-          '<div class="keygen-row"><code class="mono" id="newkey-once" style="flex:1;padding:9px 12px;word-break:break-all;">' + App.esc(r.key_value || '') + '</code>' +
-          '<button class="btn ghost" id="newkey-copy">复制</button></div>' +
-          '<div class="modal-actions"><button class="btn primary" data-close>我知道了</button></div>' +
-          '</div>'
-        );
-        document.getElementById('newkey-copy').addEventListener('click', () => App.copyText(r.key_value || ''));
-        App.flash('已创建');
-        loadKeys();
-      } catch (err) { /* Api 已提示 */ }
+      submitCreate(e.target, tierBox, close, loadKeys);
     });
   }
 
   async function openModels() {
-    const { T, typeBadge } = window.UserKeysCtx;
+    const { T, keyTypeText } = window.UserKeysCtx;
     let d;
     try { d = await Api.call('/api/user.php?route=keys', {}, true); } catch (e) { return; }
     const keys = (d.keys || []).filter(k => k.enabled);
@@ -85,7 +116,7 @@
         <p class="modal-sub">AI 工具不支持自动获取模型时，可手动填入以下模型 ID。</p>
         <label>选择密钥</label>
         <select id="models-key">
-          ${keys.map(k => `<option value="${k.id}">${T(k.name)}（${typeBadge(k.key_type)}）</option>`).join('')}
+          ${keys.map(k => `<option value="${k.id}">${T(k.name)}（${keyTypeText(k)}）</option>`).join('')}
         </select>
         <div id="models-list" style="margin-top:12px;"></div>
         <div class="modal-actions">

@@ -32,6 +32,7 @@ switch ($route) {
 
     case 'me':
     case 'tokens':
+    case 'overview':
         require __DIR__ . '/user-routes/profile.php';
         break;
 

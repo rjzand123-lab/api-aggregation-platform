@@ -60,12 +60,21 @@ if ($route === 'models') {
         api_err('没有可用的密钥，请先创建并启用密钥', 400);
     }
     $keyType = $key['key_type'] !== null ? (int)$key['key_type'] : null;
+    // 多档位密钥：把掩码写进请求级上下文，model_visible_models 内的权限判断按多选结果走
+    $GLOBALS['KEY_TIER_MASK'] = key_tier_mask($key);
     $models = expose_bare_model_ids()
         ? user_models_bare($keyType, (int)$u['id'])
         : user_models_legacy($keyType, (int)$u['id']);
+    $tierMask = (int)$GLOBALS['KEY_TIER_MASK'];
     api_ok([
         'models' => $models,
-        'key' => ['id' => (int)$key['id'], 'name' => (string)$key['name'], 'type_name' => key_type_name($keyType)],
+        'key' => [
+            'id' => (int)$key['id'],
+            'name' => (string)$key['name'],
+            'type_name' => key_type_name($keyType),
+            'tiers' => tier_mask_to_array($tierMask),
+            'tiers_text' => implode('+', array_map(static fn($t) => ['免费', '中等', '高级', '付费'][$t] ?? '', tier_mask_to_array($tierMask))),
+        ],
     ]);
 }
 

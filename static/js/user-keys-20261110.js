@@ -18,6 +18,20 @@
   const view = document.getElementById('app-view');
   const T = App.esc;
   const typeBadge = UserCommon.typeBadge;
+  // 密钥档位展示：k.tiers（后端回显的档位数组）→ 掩码（tier0=1,1=2,2=4,3=8）；
+  // 没有 tiers（旧接口/旧数据/反代密钥）时返回 -1，由旧 key_type 兜底。
+  const tiersMask = k => {
+    if (!k || !Array.isArray(k.tiers) || !k.tiers.length) return -1;
+    return k.tiers.reduce((m, t) => (+t >= 0 && +t <= 3 ? m | (1 << +t) : m), 0);
+  };
+  const keyTypeText = k => {
+    const m = tiersMask(k);
+    // 无 tiers、或只有付费档（bit3，公共档位描述不覆盖）时回退旧 key_type 徽标，
+    // 避免 KeyTiers.describe(8) 显示成「未授权」。
+    if (m < 0 || !(m & 7)) return typeBadge(k.key_type);
+    const cls = (m & 4) ? 'err' : (m & 2) ? 'mid' : 'ok';
+    return '<span class="badge ' + cls + '">' + T(KeyTiers.describe(m)) + '</span>';
+  };
   const fmt = n => (n || 0).toLocaleString();
   const money = n => (+n || 0).toFixed(4);
 
@@ -56,7 +70,7 @@
     tbody.innerHTML = keys.map(k => `
       <tr>
         <td><b>${T(k.name)}</b></td>
-        <td>${typeBadge(k.key_type)}</td>
+        <td>${keyTypeText(k)}</td>
         <td>${k.ds_opt ? '<span class="badge on" title="网关自动为 DeepSeek 模型注入 thinking+temperature=0.1">开</span>' : '<span class="badge off" title="默认关闭">关</span>'}</td>
         <td>${k.rep_detect ? '<span class="badge on" title="检测到模型复读死循环时强制截断输出">开</span>' : '<span class="badge off" title="默认关闭，原样透传">关</span>'}</td>
         <td>${k.prefer === 'coding' ? '<span class="badge on" title="模型列表按编程参考分从高到低排序">编程</span>' : '<span class="badge off" title="模型列表按免费优先→速度快排序">聊天</span>'}</td>
@@ -104,5 +118,5 @@
 
   await loadKeys();
 
-  window.UserKeysCtx = { me, loadKeys, T, typeBadge, fmt, money };
+  window.UserKeysCtx = { me, loadKeys, T, typeBadge, keyTypeText, fmt, money };
 })();

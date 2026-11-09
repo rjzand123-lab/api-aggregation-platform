@@ -30,4 +30,19 @@ function migrate_payload(): void
         db()->prepare("ALTER TABLE users ADD COLUMN
             relay_enabled TINYINT NOT NULL DEFAULT 0 COMMENT '是否允许创建反代类型密钥（0=否，1=是，管理员逐用户启用）' AFTER level")->execute();
     }
+    // 31. 载荷分段正文：request_payload_parts
+    //     载荷默认落盘（无大小上限）；只有落盘失败降级写库时才可能用到本表——
+    //     单个正文流超过 2MB（MEDIUMTEXT 安全分片）就按 seq 分段存，绝不用截断
+    //     （截断会切掉 JSON 尾部的 thinking/temperature 等参数，事后无法判断上游究竟收到什么）。
+    if (!db_has_table('request_payload_parts')) {
+        db()->prepare("CREATE TABLE IF NOT EXISTS request_payload_parts (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  log_id INT UNSIGNED NOT NULL COMMENT 'request_logs.id',
+  kind VARCHAR(8) NOT NULL COMMENT 'request=请求体 error=上游错误体',
+  seq INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '分段序号（从0开始，按序拼接）',
+  chunk MEDIUMTEXT NOT NULL COMMENT '该段正文（UTF-8 安全切分，拼回=原文）',
+  UNIQUE KEY uk_log_kind_seq (log_id, kind, seq),
+  KEY idx_log (log_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='载荷分段正文（落盘失败降级且超单列上限时使用，永不截断）'")->execute();
+    }
 }

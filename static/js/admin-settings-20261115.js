@@ -4,6 +4,8 @@
    营销激励：注册赠额 + 每日签到（配置存 settings 表）
    模型命名模式：全局决定 /v1/models 模型 ID 的前缀样式（settings.naming_mode）
    路由与模型 ID：两个运行时开关（卡片逻辑见 admin-settings-routing.js）
+   请求载荷记录：settings.payload_log（默认关；开启才落盘请求体/上游错误体）
+   CDN 真实 IP：卡片逻辑见 admin-settings-cdn-20261115.js（模式/可信网段/透传头/当前识别 IP）
    写入口仅限管理员会话 + CSRF
    ============================================================ */
 'use strict';
@@ -14,8 +16,16 @@
 
   const view = document.getElementById('app-view');
   const T = App.esc;
+  /** 字节数 → 可读体积（与日志页口径一致） */
+  const fmtBytes = n => {
+    n = +n || 0;
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+    if (n >= 1048576) return (n / 1048576).toFixed(2) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+    return n + ' B';
+  };
 
-  let d, m, n, g, rt;
+  let d, m, n, g, rt, pl, cdn;
   try { d = await Api.call('/api/admin.php?route=session_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
   try { m = await Api.call('/api/admin.php?route=marketing_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
   try { n = await Api.call('/api/admin.php?route=naming_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
@@ -25,6 +35,12 @@
   // 路由开关同理：失败按契约默认值（索引关 / 对外裸名开）渲染，不阻塞整页
   try { rt = await Api.call('/api/admin.php?route=routing_settings', {}, true); }
   catch (e) { rt = { use_abilities: 0, expose_bare: 1 }; }
+  // 载荷记录开关同理：失败按「关闭」渲染
+  try { pl = await Api.call('/api/admin.php?route=payload_settings', {}, true); }
+  catch (e) { pl = { enabled: 0, files: 0, bytes: 0 }; }
+  // CDN 真实 IP 同理：失败按「关闭」契约默认值渲染，不阻塞整页
+  try { cdn = await Api.call('/api/admin.php?route=cdn_settings', {}, true); }
+  catch (e) { cdn = { cdn_mode: 'off', cdn_trusted_cidrs: '', cdn_ip_header: 'x-forwarded-for', cdn_trust_all: 0, detected_ip: '' }; }
 
   const namingRadios = Object.keys(n.modes || {}).map(k => {
     const opt = n.modes[k];
@@ -109,6 +125,25 @@
       </div>
     </div>
 
+    <div class="card" style="padding:18px 20px;">
+      <b>请求载荷记录</b>
+      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+        开启后，每次 /v1 请求的<b>完整请求体</b>与上游错误体会压缩落到
+        <code>runtime/logs/payload/</code>，请求日志页每行出现「查看请求」，可回看那次对话上游实际收到的参数。
+        <b>默认关闭</b>：单条载荷常有 MB 级（一个长对话约 1.4MB），记录属于纯排障开销。
+        关闭后不再记录新载荷，<b>历史已落盘的文件不受影响</b>；需要清理可在请求日志页用「清理日志」按保留期一并删除。
+        <br>开启时保证<b>不截断</b>：正文完整落盘（文件无大小上限），落盘失败降级写库时超长内容自动分段存储，绝不切掉 JSON 尾部参数。
+      </p>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+        <label class="sw">
+          <input type="checkbox" id="payload-switch" ${+pl.enabled ? 'checked' : ''}>
+          <span class="sw-track"><span class="sw-knob"></span></span>
+          <span class="sw-label">当前：${+pl.enabled ? '已开启' : '已关闭'}</span>
+        </label>
+        <span class="sw-note">已落盘 ${+pl.files || 0} 个文件 · 占用 ${fmtBytes(pl.bytes)}</span>
+      </div>
+    </div>
+
     <div class="card span-2" style="padding:18px 20px;">
       <b>模型命名模式</b>
       <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
@@ -123,9 +158,12 @@
     </div>
 
     ${AdminSettingsRouting.card(rt)}
+
+    ${AdminSettingsCdn.card(cdn)}
     </div>`;
 
   AdminSettingsRouting.mount(view);
+  AdminSettingsCdn.mount(view);
 
   document.getElementById('idle-form').addEventListener('submit', async e => {
     e.preventDefault();
@@ -187,5 +225,20 @@
       await Api.call('/api/admin.php?route=debug_clear_log', { method: 'POST', body: {}, csrf: true });
       App.flash('debug.log 已清空');
     } catch (err) { AdminCommon.apiErr(err); }
+  });
+
+  // ---------- 请求载荷记录开关 ----------
+  const payloadSwitch = document.getElementById('payload-switch');
+  const payloadLabel = payloadSwitch.closest('.sw').querySelector('.sw-label');
+  payloadSwitch.addEventListener('change', async () => {
+    const on = payloadSwitch.checked ? 1 : 0;
+    try {
+      await Api.call('/api/admin.php?route=payload_set', { method: 'POST', body: { enabled: on }, csrf: true });
+      payloadLabel.textContent = '当前：' + (on ? '已开启' : '已关闭');
+      App.flash(on ? '已开启请求载荷记录：新请求可回看请求体' : '已关闭请求载荷记录：新请求不再保存请求体');
+    } catch (err) {
+      payloadSwitch.checked = !payloadSwitch.checked;   // 失败回滚开关状态
+      AdminCommon.apiErr(err);
+    }
   });
 })();

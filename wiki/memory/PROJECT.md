@@ -363,3 +363,38 @@
 - **结论**：出境网络已修复（2026-11-09）：旧机场订阅套餐 2026-10-12 到期且域名 jkun.waimaosass.icu 被 DNSPod 封禁（HTTP 302 → dnspod.qcloud.com/static/webblock），换新订阅 link123.52pokemon66.cc（套餐到期 2026-12-12）后重生成 config.yaml 并重启 mihomo；关键一步是把 settings.proxy 从 manual/空 host 改为 mihomo 模式端口 7890（此前 proxy_config() 返回 NULL，导致「走代理」的源实际仍直连）。节点组「宝可梦」原指向美国01（超时），切到日本01 Vless 后境外全部可达。实测：经代理 oauth2.googleapis.com 400、cloudcode-pa 404、api.openai.com 404；谷歌源 #41 用 forward_request 真实调用 gemini-3.5-flash-lite 返回 200「网络」；Gemini CLI 假凭据 refresh 得到 Google 真实 400 invalid_grant（证明请求格式正确）。反代可达性探测改为「直连优先、失败再走代理」并带 via 字段，境外渠道不再误报不可达。
 - **依据**：proxy/sub_url.txt、settings.proxy（mihomo 模式 7890）、common/relay-probe.php、实测 curl 与 forward_request
 - **更新**：2026-11-09
+
+## 请求载荷记录开关与不截断分段
+- **结论**：请求载荷记录改为一键开关（settings.payload_log，默认0=关）：关=网关既不压缩落盘也不写库正文、日志页无「查看请求」按钮并显示关闭提示；开=完整落盘绝不截断，落盘失败降级写库时单流超2MB用 mb_strcut 分段存 request_payload_parts 表（拼回逐字节一致），彻底废除旧的 65535 截断。迁移版本 36 建表。
+- **依据**：2026-11-10：common/payload-store.php（payload_log_key/payload_log_enabled/payload_chunks/payload_db_fallback/payload_parts_write/payload_parts_read）、common/proxy-logger.php（开关判定+去 65535 截断+分段入库）、api/admin-routes/{logs,settings,dashboard}.php、common/migrate-payload.php 步骤31、install/schema.sql、static/js/admin-settings-20261110.js（开关卡片）、static/js/admin-logs-20261110.js（关闭提示）、static/js/admin-logs-render-20261110.js（20万字符预览防排版卡死）。实测 18 项自检全过 + 真实流量验证：关闭后新日志 payload_path/request_body 均 NULL。
+- **更新**：2026-11-09
+
+## 用户五级与密钥多档位（2026-11-10）
+- **结论**：用户等级改为五级：0=初级（免费档）1=中级（免费+中等）2=高级（免费+中等+高级）3=赞助（公共档位同高级 + 可独占一条管理员绑定的上游源，免费/付费赞助看绑的源）4=特权（全档位含公共付费 + 不限速）。密钥类型由单选改成复选，`client_keys.key_tiers` 存掩码（免费1/中等2/高级4/付费8），旧 `key_type` 一次性换算（NULL/5→15、3→7、4→8、6→0）。公共付费档只对特权开放；赞助用户用自己的绑定源不受档位限制（`source_route_allowed` 的自有源分支）。等级/档位/限速配置集中在 `common/user-levels.php` 的 `user_level_defs()`。
+- **依据**：common/user-levels.php、common/migrate-levels.php（迁移 37）、common/users.php（key_tier_mask/key_mask_allows_tier/key_type_from_mask）、common/source-perms.php、api/{user,admin}-routes/keys.php、api/admin-routes/users.php；规格见 docs/user-levels-spec.md
+- **更新**：2026-11-10
+
+## 等级限速（账号+IP+并发）
+- **结论**：v1 网关在选源之后做等级限速：账号维度 `rl:w:acct:{keyId}:{分钟}`、IP 维度 `rl:w:ip:{IP}:{分钟}`（上限=账号×2）、并发维度 `rl:c:{keyId}`（ZSET 过期自愈），实现于 `common/rate-limit-redis.php`（Redis 不可用 fail-open）。超限返回 429 + Retry-After。**付费赞助豁免**仅当 等级=3 且 本次路由源 `user_id`=该用户 且 源 tier=3（付费）——按选源结果判定，客户端无法声明。用户等级读取带 APCu10s/Redis30s 缓存（`user_level_of`），改等级时 `user_level_forget` 失效。
+- **依据**：common/user-levels.php（user_level_rpm/user_level_conc/user_level_of）、common/rate-limit-redis.php、v1/index.php（选源后限速块 + v1_rate_limit_reject）、api/admin-routes/users.php
+- **更新**：2026-11-10
+
+## CDN 真实 IP 解析
+- **结论**：套 CDN 后 REMOTE_ADDR 是边缘节点，必须取真实客户端 IP 才能做 IP 限速。新增 `common/client-ip.php`，`client_ip()` 改为 CDN 感知：`cdn_mode=off|cloudflare|proxy`；仅当来源在受信网段（CF 官方段或 `cdn_trusted_cidrs`）才采信 `CF-Connecting-IP`/`X-Forwarded-For`，否则回退 REMOTE_ADDR 防伪造。后台「系统设置→CDN 真实 IP」可配（api/admin-routes/settings-cdn.php，路由 cdn_settings/cdn_set）。已接入登录失败限速、注册审计、卡密兑换、公共接口限频。
+- **依据**：common/client-ip.php、common/request_helpers.php、api/admin-routes/settings-cdn.php、admin/settings.html + static/js/admin-settings-cdn-20261115.js；settings.cdn_mode 已设 cloudflare
+- **更新**：2026-11-10
+
+## 冷却期不再报 503 而是 429
+- **结论**：源级冷却期间选源失败，旧行为报 503「没有可用的 API 源」，客户端误判服务不可用。新增 `common/source-cooldown-wait.php`：选源失败时扫冷却中的候选源，限流原因返回 429 + Retry-After（含剩余秒数），凭据失效/上游故障返回 503 + Retry-After，均带具体原因；无冷却才走原 503 文案。
+- **依据**：common/source-cooldown-wait.php、v1/model-selector.php（cooldown_reject_if_waiting 三处）
+- **更新**：2026-11-10
+
+## 多档位密钥与限速联调修复（2026-11-10）
+- **结论**：前端改造完成：公共组件 `static/js/key-tiers-20261110.js`（复选/描述/等级掩码）被用户端、管理端密钥弹窗与后台用户页共用。联调中发现并修复两个真 bug：①并发槽位原本在脚本 shutdown 才释放，客户端收到响应后立即发下一个请求会误判并发超限（背靠背 seq2=429）→ 改为上游调用结束即释放，shutdown 仅作兜底；②`key_type_update` 用 rowCount 判断存在性，新值与旧值相同（rowCount=0）会误报「密钥不存在」→ 改为前面已查出行即视为成功。
+- **依据**：v1/index.php（proxy_with_failover 后 rl_conc_release）、api/admin-routes/keys.php（affected=1 + curMask 允许保留历史越权档位）
+- **更新**：2026-11-10
+
+## 历史越权档位的保留规则
+- **结论**：管理员改密钥档位时，允许保留「历史上已授过、按新规则超出用户等级」的位（如旧全权限密钥含付费档），只禁止**新增**越权档位：判定条件 `(newMask & ~(allowed | curMask)) === 0`；前端改类型弹窗会提示「含历史付费档，保存时保留」并把超额位一并提交，避免一保存就悄悄降权。
+- **依据**：api/admin-routes/keys.php（key_type_update 的 curMask 分支）、static/js/admin-keys-20261110.js（extraTiers）
+- **更新**：2026-11-10

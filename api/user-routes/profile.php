@@ -17,7 +17,8 @@ function cost_map(PDOStatement $stmt, int $uid): array
 if ($route === 'me') {
     $u = api_require_user();
     $stmt = db()->prepare(
-        "SELECT COALESCE(SUM(r.prompt_tokens),0) AS p, COALESCE(SUM(r.cached_tokens),0) AS cached
+        "SELECT COALESCE(SUM(r.prompt_tokens),0) AS p, COALESCE(SUM(r.cached_tokens),0) AS cached,
+                COALESCE(SUM(r.completion_tokens),0) AS c
          FROM request_logs r JOIN client_keys k ON k.id = r.client_key_id
          WHERE k.user_id = ? AND r.status = 1 AND r.created_at >= CURDATE()"
     );
@@ -43,9 +44,63 @@ if ($route === 'me') {
         'today_uncached' => max(0, $todayPrompt - $todayCached),
         'today_hit_rate' => $todayPrompt > 0 ? round($todayCached / $todayPrompt * 100, 1) : 0,
         'today_spent'    => $todaySpent,
+        // 今日 Token 合计（输入+输出，概览页 KPI 用）与钱包余额
+        'today_tokens'   => $todayPrompt + (int)$todayRow['c'],
+        'balance'        => (float)$u['balance'],
+        'granted_balance' => (float)($u['granted_balance'] ?? 0),
         // 反代权限：true 时密钥表单才出现「反代」类型（管理员在用户页逐人开启）
         'relay_enabled'  => (int)($u['relay_enabled'] ?? 0) === 1,
     ]);
+}
+
+/* 概览页图表数据：近 7 天天级用量（请求数 / Token / 缓存命中 / 消费）。
+   单独路由而非常驻 me，避免每个用户页面都多跑两次聚合查询。 */
+if ($route === 'overview') {
+    $u = api_require_user();
+    $uid = (int)$u['id'];
+
+    $stmt = db()->prepare(
+        "SELECT DATE(r.created_at) AS d,
+                COUNT(*) AS req,
+                COALESCE(SUM(r.prompt_tokens + r.completion_tokens),0) AS tok,
+                COALESCE(SUM(r.cached_tokens),0) AS cached,
+                COALESCE(SUM(r.prompt_tokens),0) AS prompt
+         FROM request_logs r JOIN client_keys k ON k.id = r.client_key_id
+         WHERE k.user_id = ? AND r.status = 1 AND r.created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+         GROUP BY DATE(r.created_at) ORDER BY d ASC"
+    );
+    $stmt->execute([$uid]);
+    $useByDay = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $useByDay[(string)$r['d']] = $r;
+    }
+
+    $stmtCost = db()->prepare(
+        "SELECT DATE(created_at) AS d, COALESCE(SUM(-amount),0) AS cost
+         FROM balance_logs
+         WHERE user_id = ? AND type = 'consume' AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+         GROUP BY DATE(created_at)"
+    );
+    $stmtCost->execute([$uid]);
+    $costByDay = [];
+    foreach ($stmtCost->fetchAll() as $r) {
+        $costByDay[(string)$r['d']] = (float)$r['cost'];
+    }
+
+    $trend = [];
+    for ($i = 6; $i >= 0; $i--) {
+        $day = date('Y-m-d', strtotime('-' . $i . ' day'));
+        $row = $useByDay[$day] ?? null;
+        $trend[] = [
+            'd'      => $day,
+            'req'    => (int)($row['req'] ?? 0),
+            'tok'    => (int)($row['tok'] ?? 0),
+            'cached' => (int)($row['cached'] ?? 0),
+            'prompt' => (int)($row['prompt'] ?? 0),
+            'cost'   => $costByDay[$day] ?? 0.0,
+        ];
+    }
+    api_ok(['trend' => $trend]);
 }
 
 if ($route === 'tokens') {

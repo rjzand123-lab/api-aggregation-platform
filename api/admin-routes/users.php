@@ -43,7 +43,7 @@ if ($route === 'user_create') {
     $password = (string)($b['password'] ?? '');
     // 与前台注册同一密码基线：≥8 位且含字母数字
     if (register_validate_password($password) !== null) { api_err('密码须为 8-72 位且同时包含字母和数字'); }
-    $level = max(0, min(2, (int)($b['level'] ?? 1)));
+    $level = max(0, min(4, (int)($b['level'] ?? 0))); // 0=初级 1=中级 2=高级 3=赞助 4=特权
     $pass_hash = password_hash($password, PASSWORD_ARGON2ID);
     try {
         $stmt = db()->prepare('INSERT INTO users (username, pass_hash, level) VALUES (?, ?, ?)');
@@ -69,8 +69,9 @@ if ($route === 'user_set_level' || $route === 'user_toggle' || $route === 'user_
     if (!$has->fetch()) { api_err('用户不存在', 404); }
 
     if ($route === 'user_set_level') {
-        $level = max(0, min(2, (int)($b['level'] ?? 1)));
+        $level = max(0, min(4, (int)($b['level'] ?? 0))); // 0=初级 1=中级 2=高级 3=赞助 4=特权
         db()->prepare('UPDATE users SET level = ? WHERE id = ?')->execute([$level, $id]);
+        user_level_forget($id); // 等级缓存立即失效，限速档位下一请求即生效
     } elseif ($route === 'user_toggle') {
         // users 表启用开关列是 enabled（无 status 列）
         $stmt = db()->prepare('SELECT enabled FROM users WHERE id = ?');

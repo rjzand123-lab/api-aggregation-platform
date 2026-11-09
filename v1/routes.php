@@ -15,6 +15,7 @@ require_once __DIR__ . '/../common/proxy.php';
 require_once __DIR__ . '/../common/responses.php';
 require_once __DIR__ . '/../common/anthropic.php';
 require_once __DIR__ . '/../common/balance-api.php';
+require_once __DIR__ . '/../common/users.php';
 
 // 老库自动迁移（幂等）
 migrate_db();
@@ -67,5 +68,8 @@ if ($client === null) {
 }
 $keyType = isset($client['key_type']) && $client['key_type'] !== null ? (int)$client['key_type'] : null;
 $userId  = isset($client['user_id']) && $client['user_id'] !== null ? (int)$client['user_id'] : null;
+// 密钥可调用的公共档位掩码（多选）：旧数据自动从 key_type 推导。
+// 写入请求级上下文，source_route_allowed 等十余处调用点无需逐层传参。
+$GLOBALS['KEY_TIER_MASK'] = key_tier_mask($client);
 
 return [$route, $client, $keyType, $userId, $isAnthropic];

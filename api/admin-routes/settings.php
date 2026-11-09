@@ -115,6 +115,36 @@ if ($route === 'naming_set') {
     api_ok(['mode' => $m]);
 }
 
+// ---------- 请求载荷记录开关（settings.payload_log，默认关闭） ----------
+// 开启后网关才会把每次请求的请求体/上游错误体压缩落盘（runtime/logs/payload/），
+// 后台日志页的「查看请求」按钮才有内容；关闭则完全不记录（省磁盘与压缩开销）。
+if ($route === 'payload_settings') {
+    require_once __DIR__ . '/../../common/payload-store.php';
+    $files = 0;
+    $bytes = 0;
+    try {
+        $it = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator(payload_root(), FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::LEAVES_ONLY
+        );
+        foreach ($it as $f) {
+            if ($f->isFile()) { $files++; $bytes += (int)$f->getSize(); }
+        }
+    } catch (\Throwable $e) {
+        // 目录不存在/不可读时只少个占用统计，不影响开关读写
+    }
+    api_ok(['enabled' => payload_log_enabled() ? 1 : 0, 'files' => $files, 'bytes' => $bytes]);
+}
+
+if ($route === 'payload_set') {
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $on = (int)(api_body()['enabled'] ?? 0) === 1 ? 1 : 0;
+    require_once __DIR__ . '/../../common/payload-store.php';
+    setting_put(payload_log_key(), (string)$on);
+    api_ok(['enabled' => $on]);
+}
+
 // ---------- 调试模式（统一调试开关，见 common/debug.php） ----------
 if ($route === 'debug_status') {
     $logBytes = is_file(DEBUG_LOG_FILE) ? (int)@filesize(DEBUG_LOG_FILE) : 0;
@@ -172,4 +202,9 @@ if ($route === 'routing_set') {
         setting_put($key, (string)(int)$b[$field]);
     }
     api_ok(['message' => '已保存']);
+}
+
+// ---------- CDN 真实 IP（读/存 + 当前识别 IP；实现在 settings-cdn.php，避免本文件继续膨胀） ----------
+if (in_array($route, ['cdn_settings', 'cdn_set'], true)) {
+    require __DIR__ . '/settings-cdn.php';
 }
