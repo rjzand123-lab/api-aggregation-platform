@@ -9,6 +9,7 @@ require_once __DIR__ . '/proxy-config.php';
 require_once __DIR__ . '/proxy-mihomo.php';
 require_once __DIR__ . '/rate-limit-codes.php';
 require_once __DIR__ . '/key-cooldown.php';
+require_once __DIR__ . '/upstream-sanitize.php';
 
 /**
  * 尝试用源内所有密钥转发请求。
@@ -93,6 +94,18 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
             }
             $tried++;
             $at = $attempt($source, $sk, $keyPlain, $body);
+            // 上游 400 且错误像「参数不合法」：用清洗后的消息重试一次（去掉 reasoning_content、
+            // assistant 的 null content 改空串），兼容会把思考链路原样回传的客户端。
+            if (!$at['result']['ok'] && (int)($at['result']['http'] ?? 0) === 400
+                && upstream_invalid_param((string)($at['result']['body'] ?? ''))) {
+                $cleanBody = sanitize_chat_messages($body);
+                if ($cleanBody !== $body) {
+                    $retryAt = $attempt($source, $sk, $keyPlain, $cleanBody);
+                    if ($retryAt['result']['ok'] || (int)($retryAt['result']['http'] ?? 0) !== 400) {
+                        $at = $retryAt; // 清洗后不再是 400：采用清洗结果
+                    }
+                }
+            }
             if ($at['result']['ok']) {
                 key_cooldown_clear((int)$sk['id']); // 恢复即解除冷却
                 return ['result' => $at['result'], 'source' => $source, 'source_key' => $sk, 'usage' => $at['usage']];

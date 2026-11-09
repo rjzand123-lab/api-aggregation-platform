@@ -438,3 +438,8 @@
 - **结论**：请求日志列表与合并模式的错误列原来是 `ellipsis + title` 单行截断，长错误看不到全文。改为 `white-space:pre-wrap; word-break:break-word; max-width:420px` 完整换行显示；上游原始错误体仍在「查看请求」弹窗里查看。JS 换新文件名避免缓存。
 - **依据**：static/js/admin-logs-render-20261114.js、static/js/admin-logs-group-20261114.js、admin/logs.html
 - **更新**：2026-11-14
+
+## 日日新400 InvalidParameter与消息清洗重试（2026-11-14）
+- **结论**：客户端（工具调用场景）会把 assistant 的 `reasoning_content`、`content:null` 原样回传，日日新(SenseNova) 对这类消息返回 400 `inference request is invalid / InvalidParameter`。网关新增兜底：仅当上游返回 400 且错误体像参数问题（invalid_parameter/invalid_request…）时，用清洗后的消息重试一次——去掉 reasoning_content、assistant 的 null content 改空串、丢弃既无 content 又无 tool_calls 的空 assistant。正常请求不动，避免影响依赖 reasoning_content 回传的 Kmi/思考模型。
+- **依据**：common/upstream-sanitize.php（upstream_invalid_param/sanitize_chat_messages）、common/proxy-retry.php（400 时清洗重试）；request_logs 34925（MS-DIAG 显示 content=N/tool_calls=1/reasoning_content=Y）
+- **更新**：2026-11-14
