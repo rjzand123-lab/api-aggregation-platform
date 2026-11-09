@@ -102,6 +102,7 @@
         <form id="tiers-form">
           <label>模型档位（可多选）</label>
           <div id="tiers-box"></div>
+          ${me.can_relay ? '<label class="tier-check" style="margin-top:2px;"><input type="checkbox" id="tiers-relay"> 反代渠道（可与档位并存）</label>' : ''}
           ${extra.length ? '<p class="modal-sub">该密钥含历史授权的付费档，保存时会保留。</p>' : ''}
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>
@@ -111,16 +112,59 @@
       </div>`);
     const box = document.getElementById('tiers-box');
     KeyTiers.render(box, allowed, picked.length ? picked : [-1]);
+    const relayEl = document.getElementById('tiers-relay');
+    if (relayEl) relayEl.checked = +key.key_type === 6;
     document.getElementById('tiers-form').addEventListener('submit', async e => {
       e.preventDefault();
       // 去重：特权用户勾了付费档时，extra 里也有 3，避免重复下发
       const tiers = [...new Set(KeyTiers.read(box).concat(extra))];
-      if (!tiers.length) { App.flash('请至少选择一个模型档位', true); return; }
+      const relay = relayEl ? (relayEl.checked ? 1 : 0) : (+key.key_type === 6 ? 1 : 0);
+      if (!tiers.length && !relay) { App.flash('请至少选择一个模型档位', true); return; }
       try {
-        await Api.call('/api/user.php?route=key_tiers_update', { method: 'POST', body: { key_id: key.id, tiers }, csrf: true });
-        close(); App.flash('已更新档位'); loadKeys();
+        await Api.call('/api/user.php?route=key_tiers_update', {
+          method: 'POST', body: { key_id: key.id, tiers, relay }, csrf: true,
+        });
+        close(); App.flash('已更新密钥设置'); loadKeys();
       } catch (err) { /* Api 已提示 */ }
     });
+  }
+
+  /** 密钥设置：把封顶/档位/DS/熔断/用途/启停收进一个弹窗，行内只留「设置 + 删除」 */
+  function openSettings(key) {
+    const { loadKeys, money } = window.UserKeysCtx;
+    const act = async (route, label) => {
+      try {
+        await Api.call('/api/user.php?route=' + route, { method: 'POST', body: { key_id: key.id }, csrf: true });
+        App.flash(label); loadKeys();
+      } catch (e) { /* Api 已提示 */ }
+    };
+    const close = App.modal(`
+      <div class="modal" style="max-width:480px;">
+        <button class="modal-close" data-close>×</button>
+        <h3>密钥设置 · ${App.esc(key.name || '')}</h3>
+        <p class="key-settings-note">当前已消费 ${money(key.quota_used)} 元 · ${key.enabled ? '启用中' : '已停用'}${+key.key_type === 6 ? ' · 反代渠道' : ''}</p>
+        <div class="key-settings-grid">
+          <button class="btn ghost" data-set="tiers">改档位 / 反代</button>
+          <button class="btn ghost" data-set="quota">消费封顶</button>
+          <button class="btn ghost" data-set="ds">${key.ds_opt ? '关闭' : '开启'} DeepSeek 优化</button>
+          <button class="btn ghost" data-set="rep">${key.rep_detect ? '关闭' : '开启'} 复读熔断</button>
+          <button class="btn ghost" data-set="prefer">改为${key.prefer === 'coding' ? '聊天' : '编程'}倾向</button>
+          <button class="btn ghost" data-set="toggle">${key.enabled ? '停用' : '启用'}密钥</button>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" data-close>关闭</button>
+        </div>
+      </div>`);
+    document.querySelectorAll('[data-set]').forEach(btn => btn.addEventListener('click', async () => {
+      const what = btn.dataset.set;
+      close();
+      if (what === 'tiers') { openTiers(key); return; }
+      if (what === 'quota') { openQuota(key); return; }
+      if (what === 'ds') { await act('key_ds_toggle', '已切换 DeepSeek 优化'); return; }
+      if (what === 'rep') { await act('key_rep_toggle', '已切换复读熔断'); return; }
+      if (what === 'prefer') { await act('key_prefer_toggle', '已切换用途'); return; }
+      await act('key_toggle', '已切换状态');
+    }));
   }
 
   async function openModels() {
@@ -193,5 +237,5 @@
     });
   }
 
-  window.UserKeysDialogs = { openCreate, openModels, openQuota, openTiers };
+  window.UserKeysDialogs = { openCreate, openModels, openQuota, openTiers, openSettings };
 }

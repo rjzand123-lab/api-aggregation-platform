@@ -153,19 +153,22 @@ if ($route === 'key_tiers_update') {
     $row = $stmt->fetch();
     if (!$row) { api_err('密钥不存在或无权操作', 404); }
     $isRelay = (int)$row['key_type'] === 6;
+    // relay 显式传入时按它切换反代属性；未传保持原状（兼容旧前端）
+    $wantRelay = array_key_exists('relay', $body) ? ((int)$body['relay'] === 1) : $isRelay;
+    if ($wantRelay && !user_can_create_key_type($u, 6)) { api_err('你的账号未开通反代渠道权限', 403); }
     $tiers = $body['tiers'] ?? null;
     if (!is_array($tiers)) { api_err('请选择模型档位', 400); }
     $mask = tier_array_to_mask($tiers);
     // 纯反代密钥允许 0 档（只走反代源）；普通密钥必须至少一档
-    if (!$isRelay && $mask === 0) { api_err('请至少选择一个模型档位', 400); }
+    if (!$wantRelay && $mask === 0) { api_err('请至少选择一个模型档位', 400); }
     $allowed = user_level_tier_mask((int)$u['level']);
     // 只允许保留历史已有档位，禁止新增越权档位
     $curMask = (int)($row['key_tiers'] ?? 0);
     if (($mask & ~($allowed | $curMask)) !== 0) {
         api_err('你的等级（' . level_name((int)$u['level']) . '）不允许勾选该档位', 403);
     }
-    // 反代密钥改档位后仍保持 key_type=6，不能被降级成普通密钥
-    $newType = $isRelay ? 6 : key_type_from_mask($mask);
+    // 反代属性按前端开关决定；保持 6 时不会被降级
+    $newType = $wantRelay ? 6 : key_type_from_mask($mask);
     db()->prepare('UPDATE client_keys SET key_tiers = ?, key_type = ? WHERE id = ? AND user_id = ?')
         ->execute([$mask, $newType, $kid, (int)$u['id']]);
     cache_clear('keys');

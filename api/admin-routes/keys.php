@@ -44,6 +44,13 @@ if ($route === 'key_create') {
     // 纯反代密钥允许 0 档；普通密钥至少一档
     if (!$relay && $keyTiers === 0) { api_err('请至少选择一个模型档位', 400); }
 
+    if ($relay && $userId !== null) {
+        $ux0 = db()->prepare('SELECT level FROM users WHERE id = ?');
+        $ux0->execute([$userId]);
+        $lv0 = (int)$ux0->fetchColumn();
+        if ($lv0 < 4) { api_err('仅特权等级（level 4）的用户可创建反代密钥', 403); }
+    }
+
     $ownerLevel = 4; // 超级密钥（不绑定用户）= 全权限，不受用户等级限制
     if ($userId !== null) {
         $ux = db()->prepare('SELECT id, level FROM users WHERE id = ?');
@@ -90,8 +97,13 @@ if ($route === 'key_toggle' || $route === 'key_delete' || $route === 'key_type_u
         $curRow = $cur->fetch();
         if (!$curRow) { api_err('密钥不存在', 404); }
         if ($curRow['key_type'] === null) { api_err('超级密钥已是全权限，无需修改类型', 400); }
-        // 已是反代密钥的，改档位时继续保持反代属性（前端改档位弹窗不一定回传 key_type）
-        $relay = (int)$curRow['key_type'] === 6 || (int)($b['key_type'] ?? -1) === 6;
+        // 反代属性：前端显式传 relay 时按它切换；否则已是反代的保持反代
+        $relay = array_key_exists('relay', $b)
+            ? ((int)$b['relay'] === 1)
+            : ((int)$curRow['key_type'] === 6 || (int)($b['key_type'] ?? -1) === 6);
+        if ($relay && $curRow['user_id'] !== null && (int)$curRow['owner_level'] < 4) {
+            api_err('仅特权等级（level 4）的用户可拥有反代密钥', 403);
+        }
         $tiersIn = $b['tiers'] ?? null;
         if (!is_array($tiersIn)) {
             $kt = (int)($b['key_type'] ?? -1);

@@ -185,6 +185,7 @@
         <form id="type-form">
           <label>模型档位（可多选）</label>
           <div id="key-type-tier-box"></div>
+          ${(level >= 4 || +k.key_type === 6) ? '<label class="tier-check" style="margin-top:2px;"><input type="checkbox" id="type-relay"> 反代渠道（可与档位并存）</label>' : ''}
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>
             <button type="submit" class="btn primary">确定</button>
@@ -192,6 +193,8 @@
         </form>
       </div>`);
     const box = document.getElementById('key-type-tier-box');
+    const relayEl = document.getElementById('type-relay');
+    if (relayEl) relayEl.checked = +k.key_type === 6;
     // 空档位（反代/付费）传哨兵 -1，避免组件把“未选中”误解为全选
     KeyTiers.render(box, KeyTiers.allowedMask(level), picked.length ? picked : [-1]);
     // 历史授权里超出当前等级的档位（如旧全权限密钥的付费档）：复选表不展示，保存时原样保留
@@ -205,9 +208,10 @@
     document.getElementById('type-form').addEventListener('submit', async e => {
       e.preventDefault();
       const tiers = KeyTiers.read(box).concat(extraTiers);
-      if (!tiers.length) { App.flash('请至少选择一个模型档位', true); return; }
+      const relay = relayEl ? (relayEl.checked ? 1 : 0) : (+k.key_type === 6 ? 1 : 0);
+      if (!tiers.length && !relay) { App.flash('请至少选择一个模型档位', true); return; }
       try {
-        await Api.call('/api/admin.php?route=key_type_update', { method: 'POST', body: { id: keyId, tiers }, csrf: true });
+        await Api.call('/api/admin.php?route=key_type_update', { method: 'POST', body: { id: keyId, tiers, relay }, csrf: true });
         App.flash('已修改');
         close();
         loadKeys();

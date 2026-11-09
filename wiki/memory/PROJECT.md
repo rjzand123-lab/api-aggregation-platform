@@ -423,3 +423,8 @@
 - **结论**：流式请求遇到上游 429/源冷却时不再返回 429 结束对话，改为 SSE 注释行保活 + 等待重试：选源失败抛 NoSourceException（common/wait-no-source.php），v1/index.php 循环捕获后每 3–15s 发 `: 上游限流...` 注释并 sleep；上游返回 429 时重试整次请求。非流式保持快速失败（避免占满 PHP-FPM worker）。实测冷却 18s 期间 2 条注释、18.8s 后 200 完整流。代价是等待期间占用一个 worker。
 - **依据**：common/wait-no-source.php、v1/model-selector.php（wait_no_source_throw）、common/source-cooldown-wait.php、v1/index.php（等待循环 + v1_stream_wait_comment）
 - **更新**：2026-11-13
+
+## 反代勾选入口补齐与密钥页按钮收拢（2026-11-13）
+- **结论**：改密钥类型/档位弹窗此前没有反代勾选框（只有新建弹窗有），已补：特权用户或已是反代的密钥显示，保存传 relay 0/1，后端切换 key_type 并校验特权（非特权 403）。用户端密钥页行内 7 个按钮收拢为「设置 + 删除」，设置弹窗聚合档位/反代、封顶、DS、熔断、用途、启停。档位复选框改胶囊样式 CSS（主题变量，深/浅色通用）。
+- **依据**：api/user-routes/keys.php（relay 字段）、api/admin-routes/keys.php（relay 字段 + 特权校验）、static/js/{user-keys,user-keys-dialogs,admin-keys}-20261114.js、static/css/key-tiers-20261113.css
+- **更新**：2026-11-13
