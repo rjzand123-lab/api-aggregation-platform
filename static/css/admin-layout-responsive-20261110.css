@@ -1,0 +1,79 @@
+/* ============================================================
+   管理后台 · 响应式与「更多」导航（admin-layout 拆分 3/3）
+   窄屏汉堡抽屉 / 媒体查询 / 侧栏「更多」分组 / 双栏网格
+   ============================================================ */
+
+/* ---------- 窄屏汉堡抽屉（≤900px）：桌面保持 240px 侧边栏，窄屏转汉堡菜单 ---------- */
+.hamburger {
+  display: none; align-items: center; justify-content: center; flex: none;
+  width: 32px; height: 32px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--bg-2); color: var(--ink-dim);
+  transition: color .15s, border-color .15s, background .15s;
+}
+.hamburger:hover { color: var(--amber); border-color: var(--amber); background: rgba(var(--amber-rgb),.06); }
+.hamburger span { display: block; width: 15px; height: 2px; border-radius: 2px; background: currentColor; margin: 2.5px auto; transition: transform .22s ease, opacity .18s ease; }
+.hamburger.is-open span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+.hamburger.is-open span:nth-child(2) { opacity: 0; }
+.hamburger.is-open span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+
+.drawer-close { display: none; }
+
+@media (max-width: 900px) {
+  .layout { display: block; }
+  /* 侧边栏转固定抽屉：默认滑出左侧，打开时滑入 */
+  .sidebar {
+    position: fixed; top: 0; left: 0; width: 264px; height: 100vh; z-index: 100;
+    transform: translateX(-100%); transition: transform .28s ease;
+    box-shadow: var(--shadow-lg); overflow-y: auto;
+  }
+  body.nav-open .sidebar { transform: translateX(0); }
+  /* 半透明遮罩：点按关闭 */
+  .nav-mask {
+    position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.4);
+    opacity: 0; pointer-events: none; transition: opacity .25s ease;
+  }
+  body.nav-open .nav-mask { opacity: 1; pointer-events: auto; }
+  body.nav-open { overflow: hidden; }
+  /* 汉堡按钮（顶栏左侧）只出现在窄屏 */
+  .hamburger { display: inline-flex; }
+  .drawer-close {
+    display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg-2); color: var(--ink-dim);
+    cursor: pointer; font-size: 17px; line-height: 1; position: absolute; top: 14px; right: 12px;
+    transition: color .15s, border-color .15s;
+  }
+  .drawer-close:hover { color: var(--red); border-color: var(--red); }
+  .maintop { padding: 0 14px; }
+  .sidebar .brand { padding-right: 44px; }
+}
+
+/* ---------- 侧边栏「更多」按钮（button reset，形态与 .side-link 一致） ---------- */
+.side-link.more-btn {
+  width: 100%; text-align: left; background: none; border: none; cursor: pointer;
+  font-family: inherit;
+}
+.side-link.more-btn:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
+.more-wrap.open .more-btn { color: var(--amber); background: rgba(var(--amber-rgb),.1); }
+
+/* ---------- 「更多」分组内联展开（手风琴：点击在按钮正下方就地展开、再点/点外部/Esc 收起） ---------- */
+.more-wrap { position: relative; }
+.more-drop {
+  display: block; max-height: 0; overflow: hidden; opacity: 0;
+  padding: 0 6px 0 8px;
+  transition: max-height .26s ease, opacity .2s ease;
+}
+.more-wrap.open .more-drop { max-height: 380px; opacity: 1; }
+.more-group { padding-bottom: 4px; }
+.more-group + .more-group { margin-top: 2px; padding-top: 4px; border-top: 1px dashed var(--line-soft); }
+.more-group-title { font-size: 11px; color: var(--ink-faint); letter-spacing: .12em; margin-bottom: 2px; padding: 0 10px; font-family: var(--mono); }
+.more-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 28px; border-radius: 8px; color: var(--ink-dim); text-decoration: none; font-size: 13.5px; transition: color .15s, background .15s; }
+.more-item:hover { background: var(--hover); color: var(--ink); text-decoration: none; }
+.more-item.active { background: rgba(var(--amber-rgb),.1); color: var(--amber); font-weight: 600; }
+.more-ico { width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: currentColor; }
+.more-ico svg { width: 16px; height: 16px; }
+
+/* ---------- 双栏内容网格（设置页等）：大屏两列填满，窄屏自动单列 ---------- */
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start; }
+.grid-2 .card { margin-bottom: 0; min-width: 0; }
+.grid-2 .card.span-2 { grid-column: 1 / -1; }
+@media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }

@@ -1,0 +1,132 @@
+/* ============================================================
+   管理后台 · 通用组件（admin-layout 拆分 2/3）
+   卡片 / 统计卡 / 表格 / 表单 / 徽章 / 按钮 / 提示 / 分页 / 登录
+   ============================================================ */
+
+/* ---------- 卡片 ---------- */
+.card { background: var(--panel); border: 1px solid var(--line-soft); border-radius: 13px; padding: 22px; margin-bottom: 20px; box-shadow: var(--shadow-card); }
+.card h2 { font-size: 16px; font-weight: 700; margin-bottom: 16px; color: var(--ink); display: flex; align-items: center; justify-content: space-between; }
+.card h2::before { content: "▍"; color: var(--amber); margin-right: 8px; font-size: 14px; }
+
+/* ---------- 统计卡 ---------- */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.stat { background: var(--panel); border: 1px solid var(--line-soft); border-radius: 13px; padding: 18px 20px; box-shadow: var(--shadow-card); position: relative; overflow: hidden; }
+.stat::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, rgba(var(--amber-rgb),.5), transparent); opacity: .55; }
+.stat .num { font-size: 27px; font-weight: 800; color: var(--amber-bright); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stat .label { font-size: 12px; color: var(--ink-dim); margin-top: 4px; }
+
+/* ---------- 表格 ---------- */
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+th { background: var(--bg-2); color: var(--ink-dim); font-size: 11.5px; font-weight: 600; letter-spacing: .06em; font-family: var(--mono); white-space: nowrap; }
+th:first-child { border-top-left-radius: 10px; } th:last-child { border-top-right-radius: 10px; }
+tr:hover td { background: var(--hover); }
+td b { color: var(--ink); font-weight: 600; }
+
+/* ---------- 多上游密钥编辑行 ---------- */
+.skey-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.skey-row .skey-note { flex: 0 0 130px; width: auto; }
+.skey-row .skey-val { flex: 1; }
+.skey-row .skey-en { flex: none; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-dim); white-space: nowrap; }
+.skey-row .skey-del { flex: none; }
+.vis-item { cursor: pointer; } .vis-item:hover { border-color: var(--teal); }
+
+/* ---------- 模型列表固定区域 ---------- */
+.models-box { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); padding: 6px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
+.model-item { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line-soft); font-size: 12.5px; }
+.model-item:hover { border-color: var(--line); }
+.model-item .mi-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; color: var(--ink); }
+
+/* 模型积分倍率（反代渠道）：越低越便宜，x0 = 当前免费 */
+.model-item .mi-mult { flex: none; font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border-radius: 4px;
+  background: color-mix(in srgb, var(--accent, #6ea8fe) 18%, transparent); color: var(--ink); white-space: nowrap; }
+
+/* API源弹窗顶部 Tab（普通接口 / 反代接口） */
+.src-tabs { display: flex; gap: 4px; margin: 10px 0 4px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+.src-tab { appearance: none; border: none; background: none; padding: 8px 14px; font-size: 13px; cursor: pointer;
+  color: var(--ink-dim); border-bottom: 2px solid transparent; margin-bottom: -1px; border-radius: 6px 6px 0 0; }
+.src-tab:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.src-tab.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent, #6ea8fe); }
+
+/* 反代面板 */
+.relay-pane { padding-top: 4px; }
+.relay-pane textarea { width: 100%; font-family: var(--mono); font-size: 11.5px; resize: vertical; }
+.relay-pane .hint { white-space: pre-wrap; }
+.model-item .mi-on, .model-item .mi-vis { display: flex; align-items: center; gap: 4px; color: var(--ink-dim); font-size: 11.5px; white-space: nowrap; }
+.model-item input[type=checkbox] { width: auto; accent-color: var(--amber); margin: 0; }
+/* 模型标签区：免费/图片/编程/聊天 勾选 + 测速延迟 */
+.model-item .mi-meta { display: flex; align-items: center; gap: 8px; color: var(--ink-dim); font-size: 11px; white-space: nowrap; flex-wrap: nowrap; }
+.model-item .mi-meta label { display: flex; align-items: center; gap: 3px; cursor: pointer; }
+.model-item .mi-meta label:hover { color: var(--ink); }
+.model-item .mi-meta .mi-speed { font-family: var(--mono); font-size: 10.5px; color: var(--ok); background: rgba(var(--ok-rgb),.15); padding: 1px 6px; border-radius: 999px; }
+.model-item .mi-meta .mi-ref-input { width: 52px; font-family: var(--mono); font-size: 10.5px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 6px; padding: 1px 5px; }
+.model-item .mi-meta .mi-ref-input::placeholder { color: var(--ink-dim); opacity: .6; }
+.model-item .mi-meta .mi-ref-input:focus { outline: none; border-color: var(--mid); background: rgba(var(--mid-rgb),.18); }
+
+/* ---------- 徽章 ---------- */
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; border: 1px solid transparent; white-space: nowrap; }
+.badge.ok   { background: rgba(var(--ok-rgb),.25);  color: var(--ok);  border-color: rgba(var(--ok-rgb),.45); }
+.badge.err  { background: rgba(var(--red-rgb),.25);  color: var(--red); border-color: rgba(var(--red-rgb),.45); }
+.badge.on   { background: rgba(var(--teal-rgb),.25);  color: var(--teal); border-color: rgba(var(--teal-rgb),.45); }
+.badge.mid  { background: rgba(var(--mid-rgb),.28); color: var(--mid); border-color: rgba(var(--mid-rgb),.45); }
+.badge.warn { background: rgba(var(--amber-rgb),.28);  color: var(--amber); border-color: rgba(var(--amber-rgb),.45); }
+.badge.off  { background: rgba(92,106,126,.12); color: var(--ink-dim); border-color: rgba(92,106,126,.3); }
+
+/* ---------- 按钮 ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 15px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid transparent; cursor: pointer; text-decoration: none; transition: transform .14s, box-shadow .14s, border-color .14s, background .14s; white-space: nowrap; font-family: inherit; }
+.btn:hover { transform: translateY(-1px); text-decoration: none; }
+.btn:active { transform: translateY(0); }
+.btn.sm { padding: 5px 10px; font-size: 13px; }
+.btn.primary, .btn[type="submit"] { background: linear-gradient(180deg, var(--grad-a), var(--grad-b)); color: var(--accent-ink); box-shadow: 0 3px 14px rgba(var(--amber-rgb),.2), inset 0 1px 0 rgba(255,255,255,.35); }
+.btn.primary:hover, .btn[type="submit"]:hover { box-shadow: 0 5px 20px rgba(var(--amber-rgb),.32), inset 0 1px 0 rgba(255,255,255,.35); }
+.btn.ghost { background: transparent; color: var(--ink-dim); border-color: var(--line); }
+.btn.ghost:hover { border-color: var(--amber); color: var(--amber); background: rgba(var(--amber-rgb),.06); }
+.btn.danger { background: transparent; color: var(--red); border-color: rgba(var(--red-rgb),.35); }
+.btn.danger:hover { background: rgba(var(--red-rgb),.1); border-color: var(--red); }
+.btn[disabled] { opacity: .45; cursor: not-allowed; transform: none; }
+.row-actions .btn { padding: 4px 11px; font-size: 12px; border-radius: 7px; font-weight: 500; background: transparent; border-color: var(--line-soft); color: var(--ink-dim); }
+.row-actions .btn:hover { border-color: var(--amber); color: var(--amber); background: rgba(var(--amber-rgb),.06); }
+.row-actions .btn.danger { background: transparent; color: var(--red); border-color: rgba(var(--red-rgb),.3); }
+.row-actions .btn.danger:hover { background: rgba(var(--red-rgb),.1); border-color: var(--red); color: var(--red); }
+
+/* 可折叠单元格 */
+.cell-fold { max-width: 190px; height: 28px; line-height: 28px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; font-size: 13px; }
+.cell-fold.fold-open { height: auto; max-width: 440px; white-space: normal; word-break: break-all; text-overflow: clip; }
+
+/* ---------- 表单 ---------- */
+form label { display: block; font-size: 12.5px; font-weight: 600; margin: 14px 0 6px; color: var(--ink-dim); letter-spacing: .02em; }
+form input[type=text], form input[type=password], form input[type=number], form textarea, form select { width: 100%; padding: 9px 12px; background: var(--bg-2); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; outline: none; font-family: inherit; transition: border-color .15s, box-shadow .15s; }
+form input:focus, form textarea:focus, form select:focus { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(var(--amber-rgb),.14); }
+form textarea { min-height: 90px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; }
+.row { display: flex; gap: 14px; } .row > div { flex: 1; min-width: 0; }
+form .row { display: flex; gap: 14px; } form .row > div { flex: 1; }
+form input[type=checkbox] { width: auto; accent-color: var(--amber); margin-right: 6px; }
+form select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%), linear-gradient(135deg, var(--ink-dim) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 32px; appearance: none; -webkit-appearance: none; }
+
+/* ---------- 提示 ---------- */
+.muted { color: var(--ink-faint); font-size: 12px; }
+.mono { font-family: var(--mono); font-size: 12px; }
+.hint { font-size: 12px; color: var(--ink-faint); margin-top: 4px; line-height: 1.5; }
+code { background: var(--bg-2); padding: 1px 7px; border-radius: 5px; font-size: 12px; color: var(--amber); font-family: var(--mono); border: 1px solid rgba(var(--amber-rgb),.15); }
+.alert { border-radius: 10px; padding: 11px 15px; font-size: 13px; margin-bottom: 16px; border: 1px solid transparent; }
+.alert.ok  { background: rgba(var(--ok-rgb),.08);  border-color: rgba(var(--ok-rgb),.25);  color: var(--ok); }
+.alert.err { background: rgba(var(--red-rgb),.08);  border-color: rgba(var(--red-rgb),.25);  color: var(--red); }
+
+/* ---------- 分页 ---------- */
+.pager { margin-top: 16px; font-size: 13px; color: var(--ink-dim); display: flex; gap: 14px; align-items: center; }
+.pager a { color: var(--teal); }
+
+/* ---------- 复制按钮 ---------- */
+.copybtn { cursor: pointer; color: var(--teal); font-size: 12px; margin-left: 8px; opacity: .85; }
+.copybtn:hover { opacity: 1; text-decoration: underline; }
+
+/* ---------- 登录页 ---------- */
+.login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 0 16px; position: relative; overflow: hidden; }
+.login-wrap::before { content: ""; position: absolute; top: -200px; left: 50%; transform: translateX(-50%); width: 760px; height: 460px; background: radial-gradient(closest-side, rgba(var(--amber-rgb),.13), rgba(var(--teal-rgb),.05) 55%, transparent 75%); pointer-events: none; }
+.login-card { position: relative; width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 34px 32px; box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255,255,255,.04); }
+.login-card h1 { font-size: 20px; font-weight: 800; }
+.login-card .sub { color: var(--ink-faint); font-size: 13px; margin-bottom: 18px; }
+.login-card .btn { width: 100%; margin-top: 20px; padding: 11px; font-size: 14px; }
+.login-card p { margin-top: 16px; font-size: 13px; color: var(--ink-dim); }
+.login-card p a { color: var(--teal); }
+

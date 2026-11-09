@@ -1,0 +1,80 @@
+<?php
+/**
+ * 数据库迁移步骤 9-15、23-28、34：列新增与源级冷却
+ * 由 common/migrate.php 的 migrate_db() 调度；幂等，可重复执行。
+ * 所有表名/列名均为代码内固定常量，参数化调用，无外部输入。
+ */
+declare(strict_types=1);
+
+/** 步骤9-15：单列新增（vision_models / consecutive_fail / source_key_note / request_body / upstream_error / ds_opt / use_proxy） */
+function migrate_columns(): void
+{
+    // 9. 多模态模型标记：api_sources.vision_models（JSON数组）
+    if (!db_has_column('api_sources', 'vision_models')) {
+        db()->prepare("ALTER TABLE api_sources ADD COLUMN vision_models TEXT NULL COMMENT '多模态(图片)模型列表，JSON数组' AFTER models")->execute();
+    }
+    // 10. source_keys.consecutive_fail（连续失败计数器，用于智能跳过失效 Key）
+    if (!db_has_column('source_keys', 'consecutive_fail')) {
+        db()->prepare("ALTER TABLE source_keys ADD COLUMN consecutive_fail INT NOT NULL DEFAULT 0 COMMENT '连续失败次数，成功一次清零' AFTER fail_count")->execute();
+    }
+    // 11. request_logs.source_key_note（实际使用的上游密钥备注名快照）
+    if (!db_has_column('request_logs', 'source_key_note')) {
+        db()->prepare("ALTER TABLE request_logs ADD COLUMN source_key_note VARCHAR(100) NOT NULL DEFAULT '' COMMENT '实际使用的上游密钥备注' AFTER source_key_id")->execute();
+    }
+    // 12. request_logs.request_body（完整请求 JSON，调试用）
+    if (!db_has_column('request_logs', 'request_body')) {
+        db()->prepare("ALTER TABLE request_logs ADD COLUMN request_body MEDIUMTEXT NULL COMMENT '请求体完整JSON（调试用）' AFTER cached_tokens")->execute();
+    }
+    // 13. request_logs.upstream_error（上游返回的原始错误体，调试 4xx/5xx 用）
+    if (!db_has_column('request_logs', 'upstream_error')) {
+        db()->prepare("ALTER TABLE request_logs ADD COLUMN upstream_error MEDIUMTEXT NULL COMMENT '上游返回的原始错误体(JSON/文本)' AFTER request_body")->execute();
+    }
+    // 14. client_keys.ds_opt（密钥级 DeepSeek 优化开关）
+    if (!db_has_column('client_keys', 'ds_opt')) {
+        db()->prepare("ALTER TABLE client_keys ADD COLUMN ds_opt TINYINT NOT NULL DEFAULT 0 COMMENT 'DeepSeek优化开关:0=关 1=开' AFTER key_type")->execute();
+    }
+    // 15. api_sources.use_proxy（源级代理开关）
+    if (!db_has_column('api_sources', 'use_proxy')) {
+        db()->prepare("ALTER TABLE api_sources ADD COLUMN use_proxy TINYINT NOT NULL DEFAULT 0 COMMENT '走代理开关:0=直连 1=经代理转发' AFTER extra_headers")->execute();
+    }
+    // 23. client_keys.rep_detect（密钥级复读熔断开关：检测到模型复读死循环时强制截断输出）
+    if (!db_has_column('client_keys', 'rep_detect')) {
+        db()->prepare("ALTER TABLE client_keys ADD COLUMN rep_detect TINYINT NOT NULL DEFAULT 0 COMMENT '复读熔断开关:0=关 1=开（检测到模型复读死循环时强制截断输出）' AFTER ds_opt")->execute();
+    }
+    // 24-26. request_logs 三时间点（毫秒级）：接收 → 发送上游 → 上游返回。
+    // 用于区分「项目前段开销」与「上游耗时」，定位卡顿环节；历史数据这三列为 NULL。
+    if (!db_has_column('request_logs', 'recv_at')) {
+        db()->prepare("ALTER TABLE request_logs ADD COLUMN recv_at DATETIME(3) NULL COMMENT '网站接收请求时间（毫秒级）' AFTER requested_at")->execute();
+    }
+    if (!db_has_column('request_logs', 'sent_at')) {
+        db()->prepare("ALTER TABLE request_logs ADD COLUMN sent_at DATETIME(3) NULL COMMENT '发送上游请求时间（毫秒级）' AFTER recv_at")->execute();
+    }
+    if (!db_has_column('request_logs', 'resp_at')) {
+        db()->prepare("ALTER TABLE request_logs ADD COLUMN resp_at DATETIME(3) NULL COMMENT '上游返回完成时间（毫秒级）' AFTER sent_at")->execute();
+    }
+    // 27. request_logs.ttft_ms（首字节延迟）：-1 表示非流式或未捕获，0 表示立即返回。
+    // 流式的 response_ms 是整段流时长，无法反映「首字慢」；TTFT 才是体感卡顿的直接指标。
+    if (!db_has_column('request_logs', 'ttft_ms')) {
+        db()->prepare("ALTER TABLE request_logs ADD COLUMN ttft_ms INT NOT NULL DEFAULT -1 COMMENT '首字节延迟TTFT(毫秒)；-1=非流式/未捕获' AFTER response_ms")->execute();
+    }
+    // 28. api_sources.rate_limit_codes（源级限流状态码自定义）：空=默认仅 429。
+    // 部分上游用 503/529 等表示过载限流，需要按源区分，否则这些源不会被挂起重试。
+    if (!db_has_column('api_sources', 'rate_limit_codes')) {
+        db()->prepare("ALTER TABLE api_sources ADD COLUMN rate_limit_codes VARCHAR(64) NOT NULL DEFAULT '' COMMENT '限流HTTP状态码，逗号分隔（如429,503）；空=默认仅429' AFTER use_proxy")->execute();
+    }
+}
+
+/**
+ * 步骤 34：源级冷却（带恢复时刻）。
+ * cooldown_until = 下次可用时间点（NULL=正常）；cooldown_reason = 最近一次冷却原因。
+ * 由 common/source-cooldown.php 读写，proxy-failover.php 在源彻底失败后标记、成功时清除。
+ */
+function migrate_source_cooldown(): void
+{
+    if (!db_has_column('api_sources', 'cooldown_until')) {
+        db()->prepare("ALTER TABLE api_sources ADD COLUMN cooldown_until DATETIME NULL COMMENT '源冷却到期时间（NULL=正常可选用）' AFTER rate_limit_codes")->execute();
+    }
+    if (!db_has_column('api_sources', 'cooldown_reason')) {
+        db()->prepare("ALTER TABLE api_sources ADD COLUMN cooldown_reason VARCHAR(120) NOT NULL DEFAULT '' COMMENT '最近一次源冷却原因（限流/凭据失效/上游故障）' AFTER cooldown_until")->execute();
+    }
+}
