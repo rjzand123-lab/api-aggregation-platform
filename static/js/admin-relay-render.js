@@ -1,5 +1,7 @@
 /* ============================================================
-   管理后台 · 反代渠道自检（admin/relay.html）- 渲染层
+   管理后台 · 反代渠道（admin/relay.html）- 渲染层
+   ① 已配置的反代渠道表（具体源 + 账号 + 启停/编辑/测试/删除）
+   ② 协议自检表（实现文件 / 渠道数 / 可达性，可折叠）
    只负责 HTML 片段；数据与交互见 admin-relay.js
    ============================================================ */
 'use strict';
@@ -41,7 +43,37 @@ const RelayRender = (() => {
       (net.overseas ? '可达' : '不可达 / 未确认') + '　最近探测：' + T(fmtTs(net.checked_at)) + '</div></div>';
   }
 
-  function row(it, probing, busy) {
+  /** ① 反代渠道单行：账号只显示 relay_account_label 提取的短标签，绝不显示完整凭据 */
+  function sourceRow(it) {
+    const on = !!it.enabled;
+    return '<tr>' +
+      '<td><b>' + T(it.name) + '</b><div class="muted">优先级 ' + T(it.priority) + '</div></td>' +
+      '<td><span class="badge sm mid">' + T(it.protocol_name) + '</span>' +
+      '<div class="muted">' + T(it.protocol) + '</div></td>' +
+      '<td class="mono">' + T(it.account || '—') + '</td>' +
+      '<td class="cell-fold mono" title="点击展开/收起完整URL">' + T(it.base_url) + '</td>' +
+      '<td><span class="badge ' + (it.key_count ? 'on' : 'off') + '">' + T(it.key_count) + ' 个密钥</span></td>' +
+      '<td>' + T(it.model_count || 0) + '</td>' +
+      '<td><span class="badge ' + (on ? 'on' : 'off') + ' relay-status" data-id="' + T(it.id) +
+      '" style="cursor:pointer;" title="点击切换启用/停用">' + (on ? '启用' : '停用') + '</span></td>' +
+      '<td><div class="row-actions">' +
+      '<button type="button" class="btn sm ghost" data-act="edit" data-id="' + T(it.id) + '">编辑</button>' +
+      '<button type="button" class="btn sm ghost" data-act="test" data-id="' + T(it.id) + '">测试</button>' +
+      '<button type="button" class="btn sm danger" data-act="delete" data-id="' + T(it.id) + '">删除</button>' +
+      '</div></td></tr>';
+  }
+
+  function sourcesCard(items) {
+    items = items || [];
+    const body = items.length ? items.map(sourceRow).join('')
+      : '<tr><td colspan="8" class="empty">还没有反代渠道，点右上角「＋ 新增反代渠道」添加</td></tr>';
+    return '<div class="card">' +
+      '<h3 style="margin:0 0 10px;font-size:14.5px;">已配置的反代渠道 ' + T(items.length) + '</h3>' +
+      '<table><tr><th>名称</th><th>协议</th><th>账号</th><th>上游URL</th><th>密钥数</th>' +
+      '<th>模型数</th><th>状态</th><th>操作</th></tr><tbody>' + body + '</tbody></table></div>';
+  }
+
+  function probeRow(it, probing, busy) {
     const f = it.impl_files || { present: 0, total: 0, missing: [] };
     const s = it.sources || { enabled: 0, total: 0 };
     const full = f.present >= f.total && f.total > 0;
@@ -63,17 +95,20 @@ const RelayRender = (() => {
       (probing ? '探测中…' : '探测') + '</button></td></tr>';
   }
 
-  function table(items, probing, progress, busy) {
+  /** ② 协议自检：默认折叠，保留原有实现文件/渠道数/可达性内容 */
+  function probeCard(items, probing, progress, busy) {
     items = items || [];
-    const body = items.map(it => row(it, !!probing[it.id], busy)).join('');
-    return '<div class="card">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:12px;">' +
-      '<span class="muted" id="probe-progress">' + T(progress || '探测结果缓存 5 分钟；单次只探一个渠道，避免后台卡顿。') + '</span>' +
-      '</div>' +
+    const body = items.map(it => probeRow(it, !!probing[it.id], busy)).join('');
+    return '<div class="card"><details>' +
+      '<summary style="cursor:pointer;font-size:14.5px;font-weight:600;">② 协议自检（实现文件 / 可达性）</summary>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0;gap:12px;">' +
+      '<span class="muted">' + T(progress || '探测结果缓存 5 分钟；单次只探一个渠道，避免后台卡顿。') + '</span>' +
+      '<button type="button" class="btn ghost" id="probe-all"' + (busy ? ' disabled' : '') + '>' +
+      (busy ? '探测中…' : '探测全部') + '</button></div>' +
       '<table><tr><th>渠道</th><th>认证方式</th><th>实现文件</th><th>渠道数 (启用/总)</th>' +
       '<th>模型数</th><th>可达性</th><th>操作</th></tr><tbody>' + body + '</tbody></table>' +
-      (items.length ? '' : '<p class="empty">暂无已登记的反代协议</p>') + '</div>';
+      (items.length ? '' : '<p class="empty">暂无已登记的反代协议</p>') + '</details></div>';
   }
 
-  return { banner, table };
+  return { banner, sourcesCard, probeCard };
 })();

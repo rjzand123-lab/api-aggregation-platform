@@ -10,6 +10,7 @@ const SourceModal = (() => {
 
   function open(opts) {
     const { src = null, mode = 'admin', onSaved } = opts;
+    // hideRelay：从「API 源」页打开时隐藏反代 Tab（反代渠道已迁到独立页面管理）
     const isEdit = !!src;
     const isAdmin = mode === 'admin';
     const apiBase = isAdmin ? '/api/admin.php' : '/api/user.php';
@@ -54,7 +55,7 @@ const SourceModal = (() => {
       <div class="modal">
         <button class="modal-close" data-close>×</button>
         <h3>${isEdit ? '编辑 API 源' : (isAdmin ? '新增 API 源' : '接入自己的API')}</h3>
-        ${isAdmin ? `<div class="src-tabs" role="tablist">
+        ${isAdmin && !opts.hideRelay ? `<div class="src-tabs" role="tablist">
           <button type="button" class="src-tab active" data-pane="normal" role="tab">普通接口</button>
           <button type="button" class="src-tab" data-pane="relay" role="tab">反代接口</button>
         </div>` : ''}

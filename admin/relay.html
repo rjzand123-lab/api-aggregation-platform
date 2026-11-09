@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>反代渠道自检 - API聚合网站管理后台</title>
+<title>反代渠道 - API聚合网站管理后台</title>
 <script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
 <link rel="stylesheet" href="/static/css/admin-layout.css?v=11">
@@ -18,7 +18,7 @@
 
   <div class="main">
     <div class="maintop">
-      <span class="maintop-title">反代渠道自检</span>
+      <span class="maintop-title">反代渠道</span>
       <div class="maintop-right"><b>管理端</b><a class="logout" href="#" id="logout-btn">退出</a></div>
     </div>
     <div class="container" id="app-view"><div class="loading">加载中…</div></div>
@@ -29,7 +29,18 @@
 <script src="/static/js/common.js"></script>
 <script src="/static/js/api.js?v=2"></script>
 <script src="/static/js/admin-common.js?v=1"></script>
-<script src="/static/js/admin-relay-render.js"></script>
-<script src="/static/js/admin-relay.js"></script>
+<!-- 反代源新增/编辑弹窗（SourceModal）及其分片，依赖顺序不可调换 -->
+<script src="/static/js/source-modal-models-20261102.js"></script>
+<script src="/static/js/source-modal-relay-ops-20261102.js"></script>
+<script src="/static/js/source-modal-relay-wb-20261109.js"></script>
+<script src="/static/js/source-modal-relay-qoder-20261109.js"></script>
+<script src="/static/js/source-modal-relay-device-20261109.js"></script>
+<script src="/static/js/source-modal-relay-key-20261109.js"></script>
+<script src="/static/js/source-modal-relay-creds-20261109.js"></script>
+<script src="/static/js/source-modal-relay-tabs-20261109.js"></script>
+<script src="/static/js/source-modal-relay-20261109.js"></script>
+<script src="/static/js/source-modal-20261102.js"></script>
+<script src="/static/js/admin-relay-render.js?v=2"></script>
+<script src="/static/js/admin-relay.js?v=2"></script>
 </body>
 </html>
