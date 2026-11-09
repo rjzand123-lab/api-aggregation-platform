@@ -32,6 +32,7 @@
       nav: [
         { href: 'dashboard.html', label: '概览', icon: 'dashboard' },
         { href: 'sources.html', label: 'API源', icon: 'sources' },
+        { href: 'relay.html', label: '反代渠道', icon: 'proxy' },
         { href: 'models.html', label: '模型', icon: 'tokens' },
         { href: 'keys.html', label: '密钥', icon: 'keys' },
         { href: 'users.html', label: '用户', icon: 'users' },

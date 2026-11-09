@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>反代渠道自检 - API聚合网站管理后台</title>
+<script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
+<link rel="stylesheet" href="/static/css/admin-layout.css?v=11">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=6">
+<link rel="stylesheet" href="/static/css/app.css?v=4">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar" data-sidebar="admin"></aside>
+
+  <div class="main">
+    <div class="maintop">
+      <span class="maintop-title">反代渠道自检</span>
+      <div class="maintop-right"><b>管理端</b><a class="logout" href="#" id="logout-btn">退出</a></div>
+    </div>
+    <div class="container" id="app-view"><div class="loading">加载中…</div></div>
+  </div>
+</div>
+
+<script src="/static/js/sidebar-20261109.js"></script>
+<script src="/static/js/common.js"></script>
+<script src="/static/js/api.js?v=2"></script>
+<script src="/static/js/admin-common.js?v=1"></script>
+<script src="/static/js/admin-relay-render.js"></script>
+<script src="/static/js/admin-relay.js"></script>
+</body>
+</html>
