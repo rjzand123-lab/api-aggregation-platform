@@ -113,6 +113,11 @@ function source_probe_models(array $source, string $key): array
         require_once __DIR__ . '/kiro-catalog.php';
         return kiro_probe_models($source, $key, (int)($source['_key_id'] ?? 0));
     }
+    // Gemini CLI 的目录是静态列表（Code Assist 无公开 /models），但会先续期 + 项目发现做连通性校验
+    if (upstream_is_geminicli($source)) {
+        require_once __DIR__ . '/geminicli-catalog.php';
+        return geminicli_probe_models($source, $key, (int)($source['_key_id'] ?? 0));
+    }
     $url = source_models_url((string)$source['base_url']);
     $headers = upstream_is_anthropic($source)
         ? anthropic_upstream_headers($key)

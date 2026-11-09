@@ -59,6 +59,8 @@ function upstream_is_kiro(array $source): bool
 {
     return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'kiro';
 }
+/** 该源是否为 Gemini CLI（Google Code Assist 私有 JSON + SSE） */
+function upstream_is_geminicli(array $source): bool { return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'gemini-cli'; }
 
 /**
  * 组装上游请求（URL = base_url 原样，与后台「上游完整URL(含路径)」的语义一致）。
@@ -143,6 +145,10 @@ function upstream_build_request(array $source, string $upstreamKey, array $body,
         $headers = $built['headers'];
         $payload = $built['payload'];
         $rawPayload = true;
+    } elseif (upstream_is_geminicli($source)) {
+        require_once __DIR__ . '/geminicli-upstream.php'; // 按需加载，见文件顶部；续期+项目发现都在此
+        [$url, $headers, $payload] = geminicli_prepare_request($source, $upstreamKey, $body, $stream);
+        $rawPayload = true;
     } else {
         $headers = [
             'Content-Type: application/json',
@@ -176,6 +182,7 @@ function upstream_response_to_chat(array $source, string $raw): string
         require_once __DIR__ . '/kiro-stream.php';
         return kiro_completion_from_events($raw);
     }
+    if (upstream_is_geminicli($source)) { require_once __DIR__ . '/geminicli-response.php'; return geminicli_completion_from_json($raw); }
     if (upstream_is_iflow($source)) {
         // iFlow 无效 Key 实测回 HTTP 200 + 应用层错误信封；归一成 OpenAI error，
         // 避免客户端把 {"status":"434","msg":"..."} 当成正常 completion。

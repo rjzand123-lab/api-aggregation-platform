@@ -85,6 +85,12 @@ if ($route === 'iflow_probe') {
     exit;
 }
 
+// ---------- 反代（Gemini CLI / Google Code Assist）渠道操作：凭据验证 + 模型目录 ----------
+if (in_array($route, ['geminicli_creds_check', 'geminicli_probe'], true)) {
+    require __DIR__ . '/admin-routes/geminicli.php';
+    exit;
+}
+
 // ---------- 密钥管理 ----------
 if (in_array($route, ['keys', 'key_create', 'key_toggle', 'key_delete', 'key_type_update', 'key_ds_toggle', 'key_rep_toggle', 'key_prefer_toggle', 'key_batch'], true)) {
     require __DIR__ . '/admin-routes/keys.php';

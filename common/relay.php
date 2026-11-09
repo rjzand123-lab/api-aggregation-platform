@@ -66,6 +66,12 @@ function relay_protocols(): array
             'default_url' => 'https://codewhisperer.us-east-1.amazonaws.com/generateAssistantResponse',
             'credential'  => '粘贴 Kiro 凭据 JSON（clientId / clientSecret / accessToken / refreshToken / expiresAtMs / profileArn / region），可用「设备码登录」一键生成',
         ],
+        'gemini-cli' => [
+            'name'        => 'Gemini CLI（Google Code Assist）',
+            'note'        => 'Google Gemini CLI 客户端通道：OAuth 回环回调在用户桌面，服务端只能粘贴 oauth_creds.json；项目号由 loadCodeAssist 自动发现并缓存，access_token 过期自动续期',
+            'default_url' => 'https://cloudcode-pa.googleapis.com/v1internal:generateContent',
+            'credential'  => '粘贴 ~/.gemini/oauth_creds.json 的内容（access_token / refresh_token / expiry_date / scope / token_type，可附加 project_id）',
+        ],
     ];
 }
 
