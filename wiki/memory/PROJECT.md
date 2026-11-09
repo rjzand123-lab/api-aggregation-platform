@@ -358,3 +358,8 @@
 - **结论**：反代渠道扩展架构与网络约束（2026-11-09）：协议登记统一在 common/relay.php 的 relay_protocols()，实现按渠道拆 common/<name>-{auth,token,device,profile,catalog,upstream,stream,eventstream,messages,tools,response}.php，分派在 common/proxy-upstream.php 按需 require（顶层禁止），权限走 source-perms.php 的 relay 分支（KEY_TYPE_RELAY=6）。已登记 6 家：workbuddy（已验证在用）、qoder（真机端到端验证通）、kiro（AWS SSO 设备码，代码完成待用户授权）、iflow（API Key，待用户 key）、qwen-code（被 chat.qwen.ai WAF 拦 + 免费额度停）、gemini-cli（代码完成但服务器连不上 Google）。关键约束：本机出口直连境外基本不通（oauth2.googleapis.com / cloudcode-pa / api.openai.com 全 000，api.anthropic.com 403 可达，国内域 200），mihomo 节点境外失效、proxy_config()=NULL，所以 Gemini CLI/Codex/Grok 这类境外渠道在修好代理前不可用；AWS(AWS OIDC) 与国内站点可达。后台「反代/普通源」分层走 source-list 接口的 is_relay/relay_name（数据源 relay_protocols），前端不再镜像协议表。
 - **依据**：common/relay.php（6 个协议登记）、common/{qoder,iflow,qwencode,kiro,geminicli}-*.php、common/proxy-upstream.php、docs/relay-providers-research.md、实测网络矩阵
 - **更新**：2026-11-09
+
+## 出境网络修复与 mihomo 代理启用
+- **结论**：出境网络已修复（2026-11-09）：旧机场订阅套餐 2026-10-12 到期且域名 jkun.waimaosass.icu 被 DNSPod 封禁（HTTP 302 → dnspod.qcloud.com/static/webblock），换新订阅 link123.52pokemon66.cc（套餐到期 2026-12-12）后重生成 config.yaml 并重启 mihomo；关键一步是把 settings.proxy 从 manual/空 host 改为 mihomo 模式端口 7890（此前 proxy_config() 返回 NULL，导致「走代理」的源实际仍直连）。节点组「宝可梦」原指向美国01（超时），切到日本01 Vless 后境外全部可达。实测：经代理 oauth2.googleapis.com 400、cloudcode-pa 404、api.openai.com 404；谷歌源 #41 用 forward_request 真实调用 gemini-3.5-flash-lite 返回 200「网络」；Gemini CLI 假凭据 refresh 得到 Google 真实 400 invalid_grant（证明请求格式正确）。反代可达性探测改为「直连优先、失败再走代理」并带 via 字段，境外渠道不再误报不可达。
+- **依据**：proxy/sub_url.txt、settings.proxy（mihomo 模式 7890）、common/relay-probe.php、实测 curl 与 forward_request
+- **更新**：2026-11-09
