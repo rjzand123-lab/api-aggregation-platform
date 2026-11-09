@@ -90,6 +90,11 @@ function log_request(array $p): void
     $dbBody = null;
     $dbErrorBody = null;
     $parts = [];
+    if (!payload_log_enabled() && $errorBody !== null) {
+        // 载荷记录关闭时也要保留一小段上游错误：429/400 的排查几乎全靠它
+        // （如日日新的 {"error":{"message":"rpm exhausted",...}}），限长避免占用空间。
+        $dbErrorBody = mb_strcut((string)$errorBody, 0, 1000, 'UTF-8');
+    }
     if (payload_log_enabled() && ($body !== null || $errorBody !== null)) {
         $w = payload_write($body, $errorBody);
         if ($w['path'] !== null) {

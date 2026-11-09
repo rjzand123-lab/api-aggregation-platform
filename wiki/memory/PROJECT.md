@@ -408,3 +408,8 @@
 - **结论**：KeyTiers 组件档位从 3 档扩展为 4 档，付费档仅在 allowedMask 含 bit3（特权 level=4）时渲染；非特权等级看不到也不可选。此前前端只渲染三档，导致特权用户无法通过界面创建付费档密钥（后端允许 15）。实测特权建 tiers[0,1,2,3] → 200，落库 key_type=5/key_tiers=15。
 - **依据**：static/js/key-tiers-20261112.js（TIERS 四档 + 渲染条件）、user/keys.html、admin/{keys,users}.html 引用更新；common/user-levels.php 特权 tiers=15
 - **更新**：2026-11-12
+
+## 日日新429根因与密钥级冷却（2026-11-10）
+- **结论**：日日新(SenseNova)的 429 实测响应体是 `{"error":{"message":"rpm exhausted","type":"quota_exceeded_error","code":"8"}}`，即**每个上游 Key 自己的每分钟 RPM 打满**，且不带 Retry-After。5 个 Key 同时 429 = 工具突发请求把每个 Key 的 RPM 都打满了，不是密钥失效、也不是网关误判。修复/改进：①新增 `common/key-cooldown.php`，某 Key 撞限流后在该分钟窗口内跳过它（Redis kcd:<id>），成功即解除；②本轮所有 Key 都在冷却时直接返回「源内密钥均在限流冷却，约 N 秒后恢复」且**不延长源级冷却**（否则源会被续命成永久冷却）；③载荷记录关闭时也保留 1KB 上游错误到 request_logs.upstream_error，429/400 排查不用再靠猜。
+- **依据**：common/key-cooldown.php、common/proxy-retry.php（跳过/标记/清零 + tried===0 提前返回）、common/proxy-failover.php（key_cooldown 不写源冷却）、common/proxy-logger.php（关闭载荷时保留错误片段）；实测 try_source_keys：第1轮 calls=1 全 429，第2轮 calls=0 直接返回 retry_after=29
+- **更新**：2026-11-10

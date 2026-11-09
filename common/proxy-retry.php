@@ -8,6 +8,7 @@ require_once __DIR__ . '/router.php';
 require_once __DIR__ . '/proxy-config.php';
 require_once __DIR__ . '/proxy-mihomo.php';
 require_once __DIR__ . '/rate-limit-codes.php';
+require_once __DIR__ . '/key-cooldown.php';
 
 /**
  * 尝试用源内所有密钥转发请求。
@@ -77,6 +78,15 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
                 }
                 continue;
             }
+            // 该 Key 本分钟内已撞过限流：直接跳过，避免拿同一个限流 Key 反复打上游
+            if (key_cooldown_active((int)$sk['id'])) {
+                $skipCnt++;
+                if ($passFail === null) {
+                    $passFail = ['ok' => false, 'http' => 429, 'body' => '', 'error' => '密钥正在限流冷却', 'retry_after' => key_cd_seconds_to_next_minute(), 'key_cooldown' => true];
+                    $passFail['source_key'] = $sk;
+                }
+                continue;
+            }
             $keyPlain = key_decrypt((string)$sk['key_value']);
             if ($keyPlain === '') {
                 continue;
@@ -84,7 +94,12 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
             $tried++;
             $at = $attempt($source, $sk, $keyPlain, $body);
             if ($at['result']['ok']) {
+                key_cooldown_clear((int)$sk['id']); // 恢复即解除冷却
                 return ['result' => $at['result'], 'source' => $source, 'source_key' => $sk, 'usage' => $at['usage']];
+            }
+            // 限流码（默认 429，可按源配置）：该 Key 在下一分钟窗口前不再尝试
+            if (in_array((int)$at['result']['http'], rate_limit_codes_of($source), true)) {
+                key_cooldown_mark((int)$sk['id']);
             }
             // 流式：仅 HTTP 2xx 空内容/部分内容才短路（避免客户端收到两段回复）
             // 429/5xx 必须继续换 Key
@@ -94,6 +109,16 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
             $passFail = $at['result'];
             $roundHttpCodes[] = (int)$at['result']['http'];
             $passFail['source_key'] = $sk; // 记录最后一次实际尝试的密钥，全失败时日志可溯源
+        }
+
+        // 本轮没有任何密钥真正发出请求（全部在限流冷却中）：直接返回冷却信息，
+        // 不再走「全密钥限流 → 挂起重试」，也避免反复延长源级冷却
+        if ($tried === 0 && $skipCnt > 0 && $passFail !== null) {
+            $passFail['key_cooldown'] = true;
+            $passFail['retry_after'] = key_cd_seconds_to_next_minute();
+            $passFail['error'] = '源内密钥均在限流冷却，约 ' . $passFail['retry_after'] . ' 秒后恢复';
+            $lastFail = $passFail;
+            return null;
         }
 
         // 汇总本轮结果到 $lastFail（供调用方 / 下一阶段使用）

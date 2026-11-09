@@ -97,6 +97,10 @@ function failover_try_source(array $src, array $body, bool $stream, string $clie
             }
         }
     }
+    // 密钥级冷却导致本轮没真正打上游：不延长源级冷却（否则源会一直被续命成永久冷却）
+    if (!empty($lastFail['key_cooldown'])) {
+        return null;
+    }
     // 该源彻底失败：限流 / 401 / 403 / 5xx 才冷却；400 参数错、http=0 网络错不冷却
     source_cooldown_on_failure($src, $lastFail);
     return null;
