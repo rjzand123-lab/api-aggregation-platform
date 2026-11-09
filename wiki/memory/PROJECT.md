@@ -353,3 +353,8 @@
 - **结论**：模型分层改造 Step B/C/D 已全部落地（2026-11-09）：①计费 billing_price 改三级权重 源+精确3 > 全站+精确2 > 源+通配1 > 全站+通配0（此前源通配会遮蔽全站精确价）；②模型标签以 model_catalog 为准（is_free/vision/coding/coding_ref/coding_manual），model_meta 只剩按源的 speed_ms/speed_at，标签保存同时写目录；③路由改查 abilities 物化索引（migrate v33 建表，4700 组新旧选源等价性比对 0 不一致），settings.route_use_abilities=1 已开、代码默认 '0' 可回滚，索引空时自动回退扫描保住 '*' 透传；④对外模型 ID 去档位前缀，/v1/models 输出裸名一模型一行且只出 status=1，旧前缀 ID 走 model_aliases 全兼容（516 条全量验证），settings.expose_bare_model_ids 默认 1 可回滚。auto 选源已排除隐藏模型。sidebar.js 按项目约定改文件名 static/js/sidebar-20261109.js（旧地址留兼容垫片）。
 - **依据**：common/billing-helpers.php、common/model-meta.php、common/abilities.php、common/source-selector.php、common/model-resolve.php、v1/models.php、v1/model-selector.php、migrate v33、settings.route_use_abilities/expose_bare_model_ids
 - **更新**：2026-11-09
+
+## 反代渠道扩展架构与服务器出境约束
+- **结论**：反代渠道扩展架构与网络约束（2026-11-09）：协议登记统一在 common/relay.php 的 relay_protocols()，实现按渠道拆 common/<name>-{auth,token,device,profile,catalog,upstream,stream,eventstream,messages,tools,response}.php，分派在 common/proxy-upstream.php 按需 require（顶层禁止），权限走 source-perms.php 的 relay 分支（KEY_TYPE_RELAY=6）。已登记 6 家：workbuddy（已验证在用）、qoder（真机端到端验证通）、kiro（AWS SSO 设备码，代码完成待用户授权）、iflow（API Key，待用户 key）、qwen-code（被 chat.qwen.ai WAF 拦 + 免费额度停）、gemini-cli（代码完成但服务器连不上 Google）。关键约束：本机出口直连境外基本不通（oauth2.googleapis.com / cloudcode-pa / api.openai.com 全 000，api.anthropic.com 403 可达，国内域 200），mihomo 节点境外失效、proxy_config()=NULL，所以 Gemini CLI/Codex/Grok 这类境外渠道在修好代理前不可用；AWS(AWS OIDC) 与国内站点可达。后台「反代/普通源」分层走 source-list 接口的 is_relay/relay_name（数据源 relay_protocols），前端不再镜像协议表。
+- **依据**：common/relay.php（6 个协议登记）、common/{qoder,iflow,qwencode,kiro,geminicli}-*.php、common/proxy-upstream.php、docs/relay-providers-research.md、实测网络矩阵
+- **更新**：2026-11-09

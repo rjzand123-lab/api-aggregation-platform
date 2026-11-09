@@ -32,6 +32,8 @@ function kiro_save_pending(string $deviceCode, array $client, string $region): v
         'sec' => (string)$client['clientSecret'],
         'r'   => $region,
         'e'   => time() + KIRO_DEVICE_TTL,
+        // 保留原始设备码：后台可离线查「哪些码还在等授权」，也便于运维用 CLI 轮询
+        'dc'  => $deviceCode,
     ], JSON_UNESCAPED_SLASHES));
     try {
         $rows = db()->query("SELECT skey, svalue FROM settings WHERE LEFT(skey, 9) = 'kiro_dev_' LIMIT 100")->fetchAll();

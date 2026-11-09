@@ -5,12 +5,11 @@
            workbuddy  → RelayWb（账号区域/扫码登录/积分/签到/档位实测）
            qoder      → RelayQoder（PAT 登录 + 拉模型目录）
            qwen-code  → RelayDevice（设备码：生成→授权链接→轮询取凭据）
-           iflow      → RelayKey（API Key 验证并拉模型）
+           iflow      → RelayKey（API Key）；gemini-cli → RelayCreds（粘贴凭据 JSON）
          未登记协议降级为「按普通源处理」。同时提供共享凭据框与协议元数据回调。
    凭据：共享凭据框（#relay-cred）各协议都可手填 JSON；保存仍走主表单
          source_save，本面板只负责产出凭据与设定字段。
-   依赖：RelayWb / RelayQoder / RelayDevice / RelayKey（各协议主体）、
-         SourceRelayTabs（Tab 与主表单接线）
+   依赖：RelayWb / RelayQoder / RelayDevice / RelayKey / RelayCreds、SourceRelayTabs
    文件名说明：改版后改日期后缀（不用 ?v=），规避 12h 静态缓存拿不到新 JS。
    ============================================================ */
 'use strict';
@@ -27,7 +26,7 @@ const SourceRelayPanel = (() => {
   const NO_KEY = `<p class="hint">API Key 面板模块未加载，请刷新页面（Ctrl+F5）后重试。</p>`;
   // 展示名兜底：正常情况下用 wb_protocols 返回的 name（与 common/relay.php 一致），
   // 仅当后端没给 name 时才用这里，避免下拉出现英文 id。
-  const PROTO_NAMES = { 'qwen-code': 'Qwen Code', iflow: 'iFlow', kiro: 'Kiro' };
+  const PROTO_NAMES = { 'qwen-code': 'Qwen Code', iflow: 'iFlow', kiro: 'Kiro', 'gemini-cli': 'Gemini CLI' };
 
   /** 某协议的面板片段：[顶部控件, 操作区]（中间夹共享凭据框，故拆两段） */
   function parts(id) {
@@ -45,13 +44,20 @@ const SourceRelayPanel = (() => {
       }
       return [RelayQoder.topHtml(), RelayQoder.opsHtml()];
     }
-    // 设备码类协议共用同一主体：qwen-code / kiro（路由名在 bind 里按协议切换）
+    // 设备码类协议共用同一主体：qwen-code / kiro（路由名按协议切换）
     if (id === 'qwen-code' || id === 'kiro') {
       if (typeof RelayDevice === 'undefined') {
         console.error('[source-modal-relay] RelayDevice 未加载，检查 source-modal-relay-device*.js');
         return [NO_DEVICE, ''];
       }
       return [RelayDevice.topHtml(), RelayDevice.opsHtml()];
+    }
+    if (id === 'gemini-cli') {
+      if (typeof RelayCreds === 'undefined') {
+        console.error('[source-modal-relay] RelayCreds 未加载，检查 source-modal-relay-creds*.js');
+        return [NO_KEY, ''];
+      }
+      return [RelayCreds.topHtml(), RelayCreds.opsHtml()];
     }
     if (id === 'iflow') {
       if (typeof RelayKey === 'undefined') {
@@ -84,6 +90,8 @@ const SourceRelayPanel = (() => {
         kiro: ['kiro_device_start', 'kiro_device_poll'],
       }[id];
       RelayDevice.bind({ call, setCredential, startRoute: devRoutes[0], pollRoute: devRoutes[1] });
+    } else if (id === 'gemini-cli' && typeof RelayCreds !== 'undefined') {
+      RelayCreds.bind(Object.assign({ call, setCredential, ctx }, RelayCreds.meta(id)));
     } else if (id === 'iflow' && typeof RelayKey !== 'undefined') {
       RelayKey.bind({ call, setCredential, ctx, probeRoute: 'iflow_probe' });
     }
