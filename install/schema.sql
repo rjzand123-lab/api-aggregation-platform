@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS api_sources (
     extra_headers TEXT COMMENT '附加请求头，JSON对象 {Header: 值}',
     use_proxy TINYINT NOT NULL DEFAULT 0 COMMENT '走代理开关:0=直连 1=经代理转发',
     rate_limit_codes VARCHAR(64) NOT NULL DEFAULT '' COMMENT '限流HTTP状态码，逗号分隔（如429,503）；空=默认仅429',
+    cooldown_until DATETIME NULL COMMENT '源冷却到期时间（NULL=正常可选用）',
+    cooldown_reason VARCHAR(120) NOT NULL DEFAULT '' COMMENT '最近一次源冷却原因（限流/凭据失效/上游故障）',
     priority INT NOT NULL DEFAULT 100 COMMENT '优先级，越小越先被使用',
     status TINYINT NOT NULL DEFAULT 1 COMMENT '0=禁用 1=启用',
     request_count INT NOT NULL DEFAULT 0 COMMENT '累计请求数',

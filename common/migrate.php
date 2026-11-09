@@ -33,7 +33,7 @@ if (!function_exists('db_has_table')) {
 }
 
 /** 迁移版本号：新增迁移步骤时 +1，同时确保旧版本标记文件失效（重新执行迁移后自动覆盖） */
-define('DB_MIGRATION_VERSION', '33');
+define('DB_MIGRATION_VERSION', '34');
 
 /** 执行迁移（重复调用安全）；首次完成后写入版本标记，后续请求直接跳过全部检测 */
 function migrate_db(): void
@@ -49,6 +49,7 @@ function migrate_db(): void
     migrate_key_security();
     migrate_source_keys();
     migrate_columns();
+    migrate_source_cooldown();
     migrate_misc();
     migrate_billing();
     // 全部迁移检查通过 → 写入版本标记，后续请求跳过检测
@@ -110,6 +111,21 @@ function migrate_columns(): void
     // 部分上游用 503/529 等表示过载限流，需要按源区分，否则这些源不会被挂起重试。
     if (!db_has_column('api_sources', 'rate_limit_codes')) {
         db()->prepare("ALTER TABLE api_sources ADD COLUMN rate_limit_codes VARCHAR(64) NOT NULL DEFAULT '' COMMENT '限流HTTP状态码，逗号分隔（如429,503）；空=默认仅429' AFTER use_proxy")->execute();
+    }
+}
+
+/**
+ * 步骤 34：源级冷却（带恢复时刻）。
+ * cooldown_until = 下次可用时间点（NULL=正常）；cooldown_reason = 最近一次冷却原因。
+ * 由 common/source-cooldown.php 读写，proxy-failover.php 在源彻底失败后标记、成功时清除。
+ */
+function migrate_source_cooldown(): void
+{
+    if (!db_has_column('api_sources', 'cooldown_until')) {
+        db()->prepare("ALTER TABLE api_sources ADD COLUMN cooldown_until DATETIME NULL COMMENT '源冷却到期时间（NULL=正常可选用）' AFTER rate_limit_codes")->execute();
+    }
+    if (!db_has_column('api_sources', 'cooldown_reason')) {
+        db()->prepare("ALTER TABLE api_sources ADD COLUMN cooldown_reason VARCHAR(120) NOT NULL DEFAULT '' COMMENT '最近一次源冷却原因（限流/凭据失效/上游故障）' AFTER cooldown_until")->execute();
     }
 }
 
