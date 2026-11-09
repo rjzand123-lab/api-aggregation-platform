@@ -2,7 +2,7 @@
    管理后台 · 模型管理（admin/models.html）— 主文件
    职责：拉取 models 列表 / 搜索防抖与筛选 / 表格与徽章填充 / 分页
    依赖：common.js、api.js、admin-common.js、
-         admin-models-render-20261109-2.js（渲染）、admin-models-actions-20261109.js（开关/弹窗）
+         admin-models-render-20261109-3.js（渲染）、admin-models-actions-20261109.js（开关/弹窗）
    接口：GET  route=models（q/status/hint/page/size）
    ============================================================ */
 'use strict';

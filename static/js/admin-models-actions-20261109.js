@@ -2,7 +2,7 @@
    管理后台 · 模型管理（admin/models.html）— 交互动作层
    职责：状态开关（model_toggle，失败回滚）与编辑弹窗（model_save）
    依赖：common.js（App.esc / App.modal / App.flash）、api.js、admin-common.js
-   由 admin-models-20261109-2.js 调用，避免主文件超 200 行
+   由 admin-models-20261109-3.js 调用，避免主文件超 200 行
    ============================================================ */
 'use strict';
 

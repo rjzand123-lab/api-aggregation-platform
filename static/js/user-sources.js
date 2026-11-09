@@ -2,7 +2,7 @@
    个人中心 · 我的API源（user/sources.html）
    职责：只列「普通接口」自接源（用户端建不了反代源，后端会把 protocol 归一为
          openai/anthropic；历史反代行也不在此展示），单表 + 统计「启用 N · 停用 N」。
-   依赖：common.js、api.js、user-common-*.js、user-source-modal.js（新增/编辑弹窗）
+   依赖：common.js、api.js、user-common-*.js、user-source-modal-20261110.js（新增/编辑弹窗）
    ============================================================ */
 'use strict';
 

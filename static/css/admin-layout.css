@@ -1,8 +1,0 @@
-/* ============================================================
-   旧地址兼容垫片（勿删）
-   真实样式已按区块拆分，按原顺序 @import（新页面请直接引用新文件名）：
-   布局基础 → 通用组件 → 响应式与「更多」导航。
-   ============================================================ */
-@import url('/static/css/admin-layout-base-20261110.css');
-@import url('/static/css/admin-layout-components-20261110.css');
-@import url('/static/css/admin-layout-responsive-20261110.css');
