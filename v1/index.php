@@ -73,68 +73,90 @@ require_once __DIR__ . '/protocol-convert.php';
 $body = convert_to_chat_format($body, $route, $isAnthropic);
 validate_messages($body['messages'] ?? [], $body);
 
-// ---------- 模型选择 ----------
+// ---------- 限流等待（流式不结束对话） ----------
+// 上游 429/源冷却时，流式请求不再直接回 429：发 SSE 注释行保活并等待配额恢复后继续。
+// 非流式请求不做长时间等待（会占满 worker 且客户端会超时），维持原有的快速失败语义。
 require_once __DIR__ . '/model-selector.php';
-$selection = select_model($body, $keyType, $userId, $hasMultimodal);
-$source = $selection['source'];
-$model = $selection['model'];
-$autoMode = $selection['autoMode'];
-$modelTier = $selection['modelTier'];
-
-// ---------- 等级限速（账号 + IP + 并发） ----------
-// 放在选源之后：付费赞助只有在「本次确实路由到自己的付费源」时才豁免，
-// 走公共池或别人的源一律照档限速（防越权/防一人打穿公共池）。
-require_once __DIR__ . '/../common/user-levels.php';
-require_once __DIR__ . '/../common/rate-limit-redis.php';
-$level = user_level_of($userId);
-$slotToken = '';
-$exempt = $level === 3 && $userId !== null
-    && (int)($source['user_id'] ?? 0) === $userId
-    && (int)($source['tier'] ?? -1) === 3;
-if (!$exempt) {
-    $rpm = user_level_rpm($level);
-    $ipRpm = $rpm > 0 ? $rpm * 2 : 0; // 同一出口 IP 多密钥时给 2 倍余量，仍能拦住换号
-    $acctWin = rl_window_allow('acct:' . (int)$client['id'], $rpm);
-    if (!$acctWin['allowed']) {
-        v1_rate_limit_reject($acctWin['retry_after'], '本密钥每分钟请求数');
-    }
-    $ipVal = function_exists('client_ip') ? client_ip() : (string)($_SERVER['REMOTE_ADDR'] ?? '');
-    $ipWin = rl_window_allow('ip:' . $ipVal, $ipRpm);
-    if (!$ipWin['allowed']) {
-        v1_rate_limit_reject($ipWin['retry_after'], '本 IP 每分钟请求数');
-    }
-    $conc = user_level_conc($level);
-    $slot = rl_conc_acquire((int)$client['id'], $conc);
-    if (!$slot['allowed']) {
-        v1_rate_limit_reject(1, '并发请求数');
-    }
-    $slotToken = (string)($slot['token'] ?? '');
-    if ($slotToken !== '') {
-        // 兜底：脚本异常退出时也要释放
-        register_shutdown_function(static function () use ($client, $slotToken): void {
-            rl_conc_release((int)$client['id'], $slotToken);
-        });
-    }
-}
-
-// ---------- 请求预处理 ----------
-require_once __DIR__ . '/request-prep.php';
-$upstreamBody = prepare_upstream_request($body, $source, $model, $keyType, $userId, $hasMultimodal);
-
-// ---------- 统计 + 转发 ----------
-$chars = prompt_chars($body);
-$t0 = microtime(true);
-$reqAt = date('Y-m-d H:i:s');
-
+require_once __DIR__ . '/../common/wait-no-source.php';
 if ($stream) {
     header('X-Accel-Buffering: no');
     header('Content-Type: text/event-stream');
 }
+$GLOBALS['V1_WAIT_NO_SOURCE'] = $stream;
+$waitedSec = 0;
+$limitChecked = false;
+$slotToken = '';
+$chars = prompt_chars($body);
+$reqAt = date('Y-m-d H:i:s');
+$selection = null;
+$resp = null;
 
-$clientProtocol = $isResponses ? 'responses' : ($isAnthropic ? 'anthropic' : 'chat');
-// 密钥级复读熔断开关：默认关（原样透传）；开启的密钥流式输出挂载复读检测（防模型复读死循环烧额度）
-$repDetect = !empty($client['rep_detect']) ? true : false;
-$resp = proxy_with_failover($source, $upstreamBody, $stream, $model, $keyType, $clientProtocol, $userId, $autoMode, $modelTier, $repDetect);
+while (true) {
+    // 1) 选源：冷却/无可用源时（流式）等待后重试
+    try {
+        $selection = select_model($body, $keyType, $userId, $hasMultimodal);
+    } catch (NoSourceException $e) {
+        if (!v1_stream_wait_comment($waitedSec, $e->retryAfter)) { exit; }
+        continue;
+    }
+    $source = $selection['source'];
+    $model = $selection['model'];
+    $autoMode = $selection['autoMode'];
+    $modelTier = $selection['modelTier'];
+
+    // 2) 等级限速（账号 + IP + 并发）：只做一次，等待重试不重复计数
+    if (!$limitChecked) {
+        require_once __DIR__ . '/../common/user-levels.php';
+        require_once __DIR__ . '/../common/rate-limit-redis.php';
+        $level = user_level_of($userId);
+        $exempt = $level === 3 && $userId !== null
+            && (int)($source['user_id'] ?? 0) === $userId
+            && (int)($source['tier'] ?? -1) === 3;
+        if (!$exempt) {
+            $rpm = user_level_rpm($level);
+            $ipRpm = $rpm > 0 ? $rpm * 2 : 0; // 同一出口 IP 多密钥时给 2 倍余量，仍能拦住换号
+            $acctWin = rl_window_allow('acct:' . (int)$client['id'], $rpm);
+            if (!$acctWin['allowed']) {
+                v1_rate_limit_reject($acctWin['retry_after'], '本密钥每分钟请求数');
+            }
+            $ipVal = function_exists('client_ip') ? client_ip() : (string)($_SERVER['REMOTE_ADDR'] ?? '');
+            $ipWin = rl_window_allow('ip:' . $ipVal, $ipRpm);
+            if (!$ipWin['allowed']) {
+                v1_rate_limit_reject($ipWin['retry_after'], '本 IP 每分钟请求数');
+            }
+            $conc = user_level_conc($level);
+            $slot = rl_conc_acquire((int)$client['id'], $conc);
+            if (!$slot['allowed']) {
+                v1_rate_limit_reject(1, '并发请求数');
+            }
+            $slotToken = (string)($slot['token'] ?? '');
+            if ($slotToken !== '') {
+                // 兜底：脚本异常退出时也要释放
+                register_shutdown_function(static function () use ($client, $slotToken): void {
+                    rl_conc_release((int)$client['id'], $slotToken);
+                });
+            }
+        }
+        $limitChecked = true;
+    }
+
+    // 3) 请求预处理 + 转发
+    require_once __DIR__ . '/request-prep.php';
+    $upstreamBody = prepare_upstream_request($body, $source, $model, $keyType, $userId, $hasMultimodal);
+    $t0 = microtime(true);
+    $clientProtocol = $isResponses ? 'responses' : ($isAnthropic ? 'anthropic' : 'chat');
+    // 密钥级复读熔断开关：默认关（原样透传）；开启的密钥流式输出挂载复读检测（防模型复读死循环烧额度）
+    $repDetect = !empty($client['rep_detect']) ? true : false;
+    $resp = proxy_with_failover($source, $upstreamBody, $stream, $model, $keyType, $clientProtocol, $userId, $autoMode, $modelTier, $repDetect);
+
+    // 4) 上游 429（全部密钥打满）：流式继续等待后重试整次请求，绝不把 429 丢给客户端
+    if ($stream && empty($resp['result']['ok']) && (int)($resp['result']['http'] ?? 0) === 429) {
+        if (!v1_stream_wait_comment($waitedSec, 8, '上游限流')) { exit; }
+        continue;
+    }
+    break;
+}
+
 // 上游已结束，立刻释放并发槽位：若等脚本 shutdown 才释放，客户端收到响应后紧接着发的下一个请求
 // 可能撞上尚未释放的旧槽位（实测背靠背请求会误报并发超限）。
 if ($slotToken !== '') {
@@ -171,4 +193,24 @@ function v1_rate_limit_reject(int $retryAfter, string $dimension): never
     $retryAfter = max(1, min(60, $retryAfter));
     header('Retry-After: ' . $retryAfter);
     client_api_error('已达本档请求上限（' . $dimension . '），约 ' . $retryAfter . ' 秒后自动恢复', 429, 'rate_limit_exceeded');
+}
+
+/**
+ * 流式等待：发 SSE 注释行保活（客户端不会看到正文，但连接不断），累计等待秒数后返回是否仍可继续。
+ * 客户端断开返回 false，由调用方 exit，避免白占 PHP worker。
+ */
+function v1_stream_wait_comment(int &$waited, int $suggest, string $why = '上游限流'): bool
+{
+    $wait = max(3, min(15, $suggest));
+    $waited += $wait;
+    if (connection_aborted()) {
+        return false;
+    }
+    echo ': ' . $why . '，' . $wait . ' 秒后自动重试（已等待 ' . $waited . ' 秒）' . "\n\n";
+    if (ob_get_level() > 0) {
+        @ob_flush();
+    }
+    flush();
+    sleep($wait);
+    return !connection_aborted();
 }

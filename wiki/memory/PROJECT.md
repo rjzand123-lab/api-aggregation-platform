@@ -418,3 +418,8 @@
 - **结论**：反代不再是互斥类型：key_type=6 只表示可走反代渠道，key_tiers 掩码决定可走哪些普通档位，两者可并存。纯反代(key_tiers=0)仍只能用反代源；反代+档位则反代源与对应普通源都可用；普通密钥禁止 0 档。改档位时若原 key_type=6 必须保持，否则会被降级成普通密钥（实测踩过：key_tiers_update 曾用 key_type_from_mask(0) 把反代键改成 3）。管理端改档位从 curRow 判定是否反代，避免前端未回传 key_type 时丢失反代属性。
 - **依据**：common/source-perms.php（反代键按掩码放行普通源）、api/user-routes/keys.php（创建/改档位保持 6）、api/admin-routes/keys.php、static/js/{user-keys,user-keys-dialogs,admin-keys,admin-keys-render}-20261113.js
 - **更新**：2026-11-13
+
+## 流式429不结束对话（2026-11-13）
+- **结论**：流式请求遇到上游 429/源冷却时不再返回 429 结束对话，改为 SSE 注释行保活 + 等待重试：选源失败抛 NoSourceException（common/wait-no-source.php），v1/index.php 循环捕获后每 3–15s 发 `: 上游限流...` 注释并 sleep；上游返回 429 时重试整次请求。非流式保持快速失败（避免占满 PHP-FPM worker）。实测冷却 18s 期间 2 条注释、18.8s 后 200 完整流。代价是等待期间占用一个 worker。
+- **依据**：common/wait-no-source.php、v1/model-selector.php（wait_no_source_throw）、common/source-cooldown-wait.php、v1/index.php（等待循环 + v1_stream_wait_comment）
+- **更新**：2026-11-13

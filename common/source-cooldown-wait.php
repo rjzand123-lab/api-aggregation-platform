@@ -15,6 +15,7 @@ require_once __DIR__ . '/source-perms.php';
 require_once __DIR__ . '/source-models.php';
 require_once __DIR__ . '/source-cooldown.php';
 require_once __DIR__ . '/settings.php';
+require_once __DIR__ . '/wait-no-source.php';
 
 /** 指定模型的冷却等待：返回 ['seconds'=>剩余秒, 'reason'=>冷却原因]，无冷却返回 0 秒 */
 function cooldown_wait_model(string $model, ?int $keyType, ?int $userId, ?int $tierHint = null): array
@@ -101,6 +102,8 @@ function cooldown_reject_if_waiting(array $wait): bool
     if ($sec <= 0) {
         return false;
     }
+    // 流式请求：不结束对话，交给入口等待重试（保持 SSE 连接）
+    wait_no_source_throw($sec);
     $reason = trim((string)($wait['reason'] ?? ''));
     $suffix = $reason !== '' ? '（' . $reason . '）' : '';
     header('Retry-After: ' . $sec);
