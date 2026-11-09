@@ -11,92 +11,8 @@ require_once __DIR__ . '/proxy-repetition.php';
 require_once __DIR__ . '/proxy-utils.php';
 require_once __DIR__ . '/responses.php';
 
-/** 选出「chat SSE → 客户端协议」出口转换器；chat 客户端无需转换 */
-function stream_client_converter(string $outProtocol, string $modelHint): ?callable
-{
-    if ($outProtocol === 'responses') {
-        return responses_stream();
-    }
-    if ($outProtocol === 'anthropic') {
-        return chat_stream_to_anthropic($modelHint);
-    }
-    return null;
-}
+require_once __DIR__ . '/stream-frames.php';
 
-/**
- * 结束流：让出口转换器补发收尾事件。
- * chat 客户端：若从未见过 finish_reason 帧，先补合成末帧再 [DONE]，
- * 避免严格客户端（Vercel AI SDK v2 等）报 "Stream ended without finish_reason"。
- */
-function stream_finish(?callable $toClient, bool &$frSeen, ?array $streamMeta, ?array $usageRef): void
-{
-    // chat 客户端兜底：没出现过 finish_reason 时先补一帧
-    if ($toClient === null && !$frSeen) {
-        echo chat_final_chunk($streamMeta, $usageRef);
-        $frSeen = true;
-    }
-    if ($toClient !== null) {
-        $toClient("data: [DONE]\n\n");
-        return;
-    }
-    echo "data: [DONE]\n\n";
-}
-
-/**
- * 扫描 chat SSE 帧：记录是否出现非空 finish_reason、帧元信息（id/created/model），
- * 并检测是否存在独立的 [DONE] 帧。供 chat 客户端流结束兜底用。
- */
-function stream_scan_chat(string $chunk, bool &$frSeen, array &$streamMeta, bool &$doneSeen): void
-{
-    foreach (explode("\n", $chunk) as $line) {
-        $line = trim($line);
-        if (strncmp($line, 'data:', 5) !== 0) {
-            continue;
-        }
-        $data = trim(substr($line, 5));
-        if ($data === '') {
-            continue;
-        }
-        if ($data === '[DONE]') {
-            $doneSeen = true;
-            continue;
-        }
-        $j = json_decode($data, true);
-        if (!is_array($j)) {
-            continue;
-        }
-        if (isset($j['id'])) {
-            $streamMeta['id'] = (string)$j['id'];
-        }
-        if (isset($j['created'])) {
-            $streamMeta['created'] = (int)$j['created'];
-        }
-        if (isset($j['model'])) {
-            $streamMeta['model'] = (string)$j['model'];
-        }
-        $choice = $j['choices'][0] ?? null;
-        if (is_array($choice) && isset($choice['finish_reason']) && $choice['finish_reason'] !== null && $choice['finish_reason'] !== '') {
-            $frSeen = true;
-        }
-    }
-}
-
-/** 合成 chat 流式末帧（finish_reason + 可选 usage），给上游漏发末帧的 chat 流兜底 */
-function chat_final_chunk(?array $streamMeta, ?array $usage): string
-{
-    $m = $streamMeta ?? [];
-    $obj = [
-        'id'      => (string)($m['id'] ?? ('chatcmpl-' . bin2hex(random_bytes(6)))),
-        'object'  => 'chat.completion.chunk',
-        'created' => (int)($m['created'] ?? time()),
-        'model'   => (string)($m['model'] ?? ''),
-        'choices' => [['index' => 0, 'delta' => (object)[], 'finish_reason' => 'stop']],
-    ];
-    if (is_array($usage)) {
-        $obj['usage'] = $usage;
-    }
-    return 'data: ' . json_encode($obj, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n\n";
-}
 
 /**
  * 构造 CURLOPT_WRITEFUNCTION 回调。
@@ -147,10 +63,13 @@ function make_stream_writer(
     // {"status":"434","msg":"Invalid apiKey"}）。这类响应不是 SSE，若不拦截会被原样透传给
     // 客户端，表现为「流式请求返回一坨 JSON」。这里按首字节是 '{' 判为错误帧并中断。
     $appErrGuard = upstream_is_iflow($source);
+    if ($appErrGuard) {
+        require_once __DIR__ . '/iflow-upstream.php'; // iflow_stream_error()
+    }
     // 复读熔断为密钥级开关：默认关闭（原样透传，避免误伤 MD 表格/代码块等重复结构），仅开启的密钥才挂载检测器
     $repDetector = $repDetect ? repetition_detector($repStopped) : null;
 
-    return function ($ch, $chunk) use ($toChat, $toClient, $repDetector, &$usageRef, &$errBuf, &$isErr, &$streamErr, &$frSeen, &$streamMeta): int {
+    return function ($ch, $chunk) use ($appErrGuard, $toChat, $toClient, $repDetector, &$usageRef, &$errBuf, &$isErr, &$streamErr, &$frSeen, &$streamMeta): int {
         $len = strlen((string)$chunk);
         if ($isErr === null) {
             $isErr = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE) >= 400;
