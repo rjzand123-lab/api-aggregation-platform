@@ -10,15 +10,6 @@ declare(strict_types=1);
 // （否则函数未定义 → 模型列表与聊天选源全线 500，2026-11-02 实际发生过）。
 require_once __DIR__ . '/relay.php';
 
-function source_belongs_to_user(?int $userId, array $source): bool
-{
-    $suid = $source['user_id'] ?? null;
-    if ($suid === null || $suid === '') {
-        return true;
-    }
-    return $userId !== null && (int)$suid === $userId;
-}
-
 function source_allowed_for(?int $keyType, array $source): bool
 {
     // 反代源与普通源是两个世界，权限隔离必须在这里收口：

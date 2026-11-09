@@ -92,12 +92,3 @@ function relay_is_relay_source(array $source): bool
 
 /** 反代密钥类型（client_keys.key_type）。与档位类型 0..5 并存，语义独立 */
 const KEY_TYPE_RELAY = 6;
-
-/** 反代类型是否对某用户开放（管理员账号默认放行） */
-function relay_user_allowed(?array $user): bool
-{
-    if ($user === null) {
-        return false;
-    }
-    return (int)($user['relay_enabled'] ?? 0) === 1;
-}

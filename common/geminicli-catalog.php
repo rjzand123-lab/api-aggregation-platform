@@ -49,12 +49,6 @@ function geminicli_catalog_models(): array
     return $out;
 }
 
-/** 缺省模型（模型不在目录内时由上游自行判断，本网关不静默替换） */
-function geminicli_default_model(): string
-{
-    return 'gemini-3-flash-preview';
-}
-
 /**
  * 「从 API 获取模型」入口（source_probe_models 的 gemini-cli 分支）。
  * 先续期 + 项目发现（真实连通性校验），再返回静态目录。

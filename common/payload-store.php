@@ -142,13 +142,3 @@ function payload_read(string $relPath): ?array
     $d = json_decode($plain, true);
     return is_array($d) ? $d : null;
 }
-
-/** 删除单个载荷文件（已不存在也算成功） */
-function payload_delete(string $relPath): bool
-{
-    $abs = payload_abs($relPath);
-    if ($abs === null || !is_file($abs)) {
-        return true;
-    }
-    return @unlink($abs);
-}

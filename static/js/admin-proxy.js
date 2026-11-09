@@ -159,7 +159,6 @@
     const mihomoAct = async (action) => {
       try {
         const r = await Api.call('/api/admin.php?route=mihomo_control', { method: 'POST', body: { action }, csrf: true });
-        const beforeRunning = !!window._proxyData?.mihomo_running;
         App.flash(r.message || '操作完成');
         if (action === 'start' || action === 'stop') {
           window.ProxyLoad.pollRunning(action === 'start'); // 期望状态：start→true, stop→false

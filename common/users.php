@@ -81,18 +81,6 @@ function key_type_name(?int $keyType): string
     };
 }
 
-/** 源分类(模型档位)显示名：0=免费 1=中等 2=高级 3=付费 */
-function tier_name(int $tier): string
-{
-    return match ($tier) {
-        0      => '免费',
-        1      => '中等',
-        2      => '高级',
-        3      => '付费',
-        default => '未知',
-    };
-}
-
 /** 校验用户名密码，成功返回用户数组（含等级/付费开关/enabled） */
 function user_login(string $username, string $password): ?array
 {
@@ -121,20 +109,6 @@ function user_by_id(int $id): ?array
     $stmt = db()->prepare('SELECT * FROM users WHERE id = ? AND enabled = 1');
     $stmt->execute([$id]);
     return $stmt->fetch() ?: null;
-}
-
-/** 用户是否允许访问指定 tier 的源 */
-function user_allows_tier(?array $user, int $tier): bool
-{
-    if ($user === null) {
-        return true; // 超级密钥（无绑定用户）全权限
-    }
-    $level = (int)$user['level'];
-    if ($tier === 0) {
-        return $level >= 0; // 免费源所有人可用
-    }
-    // 付费源：需要最高等级 + 显式开启付费开关（双重防手滑）
-    return $level >= 1 && (int)$user['allow_paid'] === 1;
 }
 
 /** 用户已生成的有效密钥数 */

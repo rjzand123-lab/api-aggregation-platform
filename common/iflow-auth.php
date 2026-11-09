@@ -56,16 +56,6 @@ function iflow_parse_credential(string $plain): ?array
     return ['apiKey' => $key, 'expiresAtMs' => (int)($j['expiresAtMs'] ?? $j['expires_at_ms'] ?? 0)];
 }
 
-/** 序列化凭据（写库 / 返回管理员；expiresAtMs 为 0 时不落库） */
-function iflow_serialize_credential(array $c): string
-{
-    $out = ['apiKey' => (string)($c['apiKey'] ?? '')];
-    if ((int)($c['expiresAtMs'] ?? 0) > 0) {
-        $out['expiresAtMs'] = (int)$c['expiresAtMs'];
-    }
-    return (string)json_encode($out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-}
-
 /**
  * 日志脱敏：只保留前 4 位 + 长度，绝不输出完整 Key。
  * 例：sk-ab****（长度 48）

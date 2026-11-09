@@ -22,19 +22,6 @@ function json_parse_textarea(string $raw): ?string
 }
 
 /**
- * 按模型名启发式推断是否为多模态（支持图片输入）。
- * 匹配常见视觉关键词；不保证 100% 准确，仅用于「从 API 获取模型」时的默认勾选，可手动修正。
- */
-function guess_vision_model(string $id): bool
-{
-    $id = strtolower($id);
-    return (bool)preg_match(
-        '/(^|[^a-z])(vision|vlm|multimodal|image|img2img|llava|clip|idefics|phi-3-vision|qwen-vl|glm-4v|gemini|gpt-4o|reka)([^a-z]|$)/',
-        $id
-    );
-}
-
-/**
  * 模型列表输入归一化为 JSON 数组字符串。
  * 兼容三种输入：JSON 数组字符串（["a","b"]）/ 逗号分隔文本（a, b）/ PHP 数组。
  * 去重、去空，保持输入顺序。

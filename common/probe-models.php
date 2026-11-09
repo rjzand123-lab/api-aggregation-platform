@@ -5,40 +5,6 @@
  */
 declare(strict_types=1);
 
-/**
- * 从上游获取 OpenAI 兼容的模型列表（GET {base}/models）。
- * 地址推导：把 base_url 末尾的 /chat/completions 或 /responses 换成 /models；否则在末尾拼 /models。
- * @return array ['ok'=>bool, 'models'=>[['id'=>..,'vision'=>bool],..], 'url'=>string, 'error'=>string]
- */
-function api_fetch_models(string $baseUrl, string $apiKey, bool $useProxy = false): array
-{
-    $url = rtrim($baseUrl, '/');
-    $mUrl = (string)preg_replace('#/(chat/completions|responses)$#', '/models', $url);
-    if ($mUrl === $url && strpos($url, '/models') === false) {
-        $mUrl = $url . '/models'; // 兜底：直接在末尾拼 /models
-    }
-    $r = api_probe_request('GET', $mUrl, $apiKey, null, [], $useProxy);
-    if ($r['err'] !== '') {
-        return ['ok' => false, 'models' => [], 'url' => $mUrl, 'error' => '请求失败：' . $r['err']];
-    }
-    if ($r['http'] < 200 || $r['http'] >= 300) {
-        return ['ok' => false, 'models' => [], 'url' => $mUrl, 'error' => '上游 HTTP ' . $r['http'] . '：' . api_probe_err($r['body'], '无法获取模型列表（该上游可能不支持 /models 接口）')];
-    }
-    $j = json_decode($r['body'], true);
-    $list = is_array($j) ? ($j['data'] ?? null) : null;
-    if (!is_array($list)) {
-        return ['ok' => false, 'models' => [], 'url' => $mUrl, 'error' => '响应不是 OpenAI 兼容的模型列表（无 data 数组）'];
-    }
-    $out = [];
-    foreach ($list as $m) {
-        if (!is_array($m)) continue;
-        $id = (string)($m['id'] ?? '');
-        if ($id === '') continue;
-        $out[] = ['id' => $id, 'vision' => guess_vision_model($id)];
-    }
-    return ['ok' => true, 'models' => $out, 'url' => $mUrl, 'error' => ''];
-}
-
 function _probe_read_cache(int $sid): ?array
 {
     $r = redis();
