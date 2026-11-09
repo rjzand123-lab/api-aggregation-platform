@@ -127,7 +127,8 @@
     KeyTiers.render(box, allowed, picked.length ? picked : [-1]);
     document.getElementById('tiers-form').addEventListener('submit', async e => {
       e.preventDefault();
-      const tiers = KeyTiers.read(box).concat(extra);
+      // 去重：特权用户勾了付费档时，extra 里也有 3，避免重复下发
+      const tiers = [...new Set(KeyTiers.read(box).concat(extra))];
       if (!tiers.length) { App.flash('请至少选择一个模型档位', true); return; }
       try {
         await Api.call('/api/user.php?route=key_tiers_update', { method: 'POST', body: { key_id: key.id, tiers }, csrf: true });

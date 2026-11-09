@@ -403,3 +403,8 @@
 - **结论**：移除 users.relay_enabled 逐用户开关（后台用户页「开/关反代」按钮删除，API user_relay_toggle 删除）；反代密钥(key_type=6)改由等级判定：仅 level>=4（特权）可创建，反代源只对反代密钥开放的隔离不变。数据库列保留但代码不再读写。用户端新增 `key_tiers_update` 允许改自己已有密钥档位：按本人等级二次校验（越界403/非本人404/反代密钥400），历史超额档位保留、只禁新增。
 - **依据**：common/users.php（user_can_create_key_type(6) 改 level>=4）、api/admin-routes/users.php、api/user-routes/keys.php（key_tiers_update）、api/user-routes/profile.php（can_relay）、static/js/{user-keys-20261111,user-keys-dialogs-20261111,admin-users-20261111,admin-keys-20261111}.js
 - **更新**：2026-11-11
+
+## 特权可见付费档（2026-11-12）
+- **结论**：KeyTiers 组件档位从 3 档扩展为 4 档，付费档仅在 allowedMask 含 bit3（特权 level=4）时渲染；非特权等级看不到也不可选。此前前端只渲染三档，导致特权用户无法通过界面创建付费档密钥（后端允许 15）。实测特权建 tiers[0,1,2,3] → 200，落库 key_type=5/key_tiers=15。
+- **依据**：static/js/key-tiers-20261112.js（TIERS 四档 + 渲染条件）、user/keys.html、admin/{keys,users}.html 引用更新；common/user-levels.php 特权 tiers=15
+- **更新**：2026-11-12

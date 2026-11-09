@@ -26,9 +26,8 @@
   };
   const keyTypeText = k => {
     const m = tiersMask(k);
-    // 无 tiers、或只有付费档（bit3，公共档位描述不覆盖）时回退旧 key_type 徽标，
-    // 避免 KeyTiers.describe(8) 显示成「未授权」。
-    if (m < 0 || !(m & 7)) return typeBadge(k.key_type);
+    // 无 tiers（旧接口/反代密钥）才回退旧 key_type 徽标；付费档现在能正确描述为「付费」。
+    if (m < 0) return typeBadge(k.key_type);
     const cls = (m & 4) ? 'err' : (m & 2) ? 'mid' : 'ok';
     return '<span class="badge ' + cls + '">' + T(KeyTiers.describe(m)) + '</span>';
   };

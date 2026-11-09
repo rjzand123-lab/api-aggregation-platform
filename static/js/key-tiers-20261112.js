@@ -1,15 +1,15 @@
 /* 密钥档位复选组件：管理端 / 用户端建密钥弹窗共用
- * 说明：公共档位只有 免费/中等/高级 三档（付费档与赞助专属源不进勾选，由等级/绑源决定）。
+ * 档位：免费/中等/高级 对所有等级；付费档仅「特权」等级可见（公共付费源只对特权开放）。
  * 用法：
- *   KeyTiers.render(container, allowedMask, selectedTiers)   // 渲染复选框，allowedMask 外的置灰
- *   KeyTiers.read(container)                                 // → [0,1,2]
+ *   KeyTiers.render(container, allowedMask, selectedTiers)   // 渲染复选框，allowedMask 外的置灰/隐藏
+ *   KeyTiers.read(container)                                 // → [0,1,2,3]
  *   KeyTiers.describe(mask)                                  // → "免费+中等"
  *   KeyTiers.levelName(level) / KeyTiers.allowedMask(level)
  */
 'use strict';
 (function () {
   const LEVELS = ['初级', '中级', '高级', '赞助', '特权'];
-  const TIERS = ['免费', '中等', '高级'];
+  const TIERS = ['免费', '中等', '高级', '付费'];
   // 与 common/user-levels.php 的 user_level_defs() 保持一致
   const LEVEL_MASK = [1, 3, 7, 7, 15];
 
@@ -27,7 +27,10 @@
     const picked = Array.isArray(selected) ? selected.map(Number) : [];
     el.innerHTML = TIERS.map((name, t) => {
       const ok = (allowed & (1 << t)) !== 0;
-      const on = picked.indexOf(t) >= 0 || (!picked.length && ok);
+      const wasPicked = picked.indexOf(t) >= 0;
+      // 既不允许、又不是历史已有档位：不渲染（避免普通用户看到「付费」灰框）
+      if (!ok && !wasPicked) return '';
+      const on = wasPicked || (!picked.length && ok);
       return '<label class="tier-check' + (ok ? '' : ' is-off') + '" style="display:inline-flex;align-items:center;gap:6px;margin:0 14px 8px 0;">' +
         '<input type="checkbox" value="' + t + '"' + (on && ok ? ' checked' : '') + (ok ? '' : ' disabled') + '> ' + name +
         '</label>';
