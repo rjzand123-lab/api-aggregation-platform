@@ -121,11 +121,22 @@ function make_stream_writer(
     bool $repDetect = false
 ): callable {
     require_once __DIR__ . '/anthropic-stream-in.php';
-    $toChat = upstream_is_anthropic($source) ? anthropic_stream_to_chat($streamErr) : null;
+    // Qoder 的回程是双层 SSE 信封，必须先翻成标准 chat 帧再走下面的通用管道。
+    // 按需加载：只有本渠道的流式请求才会引入该文件。
+    if (upstream_is_qoder($source)) {
+        require_once __DIR__ . '/qoder-stream.php';
+    }
+    $toChat = upstream_is_anthropic($source)
+        ? anthropic_stream_to_chat($streamErr)
+        : (upstream_is_qoder($source) ? qoder_stream_to_chat($streamErr) : null);
     if ($toChat !== null) {
         $anthropicConverterRef = $toChat;
     }
     $toClient = stream_client_converter($outProtocol, $modelHint);
+    // iFlow 等渠道在流式请求下也可能回「HTTP 200 + 应用层 JSON 错误信封」（如无效 Key 返回
+    // {"status":"434","msg":"Invalid apiKey"}）。这类响应不是 SSE，若不拦截会被原样透传给
+    // 客户端，表现为「流式请求返回一坨 JSON」。这里按首字节是 '{' 判为错误帧并中断。
+    $appErrGuard = upstream_is_iflow($source);
     // 复读熔断为密钥级开关：默认关闭（原样透传，避免误伤 MD 表格/代码块等重复结构），仅开启的密钥才挂载检测器
     $repDetector = $repDetect ? repetition_detector($repStopped) : null;
 
@@ -137,6 +148,9 @@ function make_stream_writer(
         if ($isErr) {
             $errBuf .= (string)$chunk;
             return $len;
+        }
+        if ($appErrGuard && $toChat === null && ($appErr = iflow_stream_error((string)$chunk)) !== null) {
+            $streamErr = $appErr; $isErr = true; $errBuf .= (string)$chunk; return 0;
         }
         $frames = $toChat !== null ? (string)$toChat($chunk) : (string)$chunk;
         if ($streamErr !== null && $streamErr !== '') {

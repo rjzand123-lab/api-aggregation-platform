@@ -61,6 +61,24 @@ if (in_array($route, ['wb_protocols', 'wb_login_start', 'wb_login_poll', 'wb_fet
     exit;
 }
 
+// ---------- 反代（Qoder）渠道操作 ----------
+if (in_array($route, ['qoder_pat_login', 'qoder_probe'], true)) {
+    require __DIR__ . '/admin-routes/qoder.php';
+    exit;
+}
+
+// ---------- 反代（Qwen Code）渠道操作：设备码登录 ----------
+if (in_array($route, ['qwencode_device_start', 'qwencode_device_poll'], true)) {
+    require __DIR__ . '/admin-routes/qwencode.php';
+    exit;
+}
+
+// ---------- 反代（iFlow）渠道操作：API Key 探测模型目录 ----------
+if ($route === 'iflow_probe') {
+    require __DIR__ . '/admin-routes/iflow.php';
+    exit;
+}
+
 // ---------- 密钥管理 ----------
 if (in_array($route, ['keys', 'key_create', 'key_toggle', 'key_delete', 'key_type_update', 'key_ds_toggle', 'key_rep_toggle', 'key_prefer_toggle', 'key_batch'], true)) {
     require __DIR__ . '/admin-routes/keys.php';

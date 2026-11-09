@@ -13,9 +13,12 @@ if ($route === 'source_save') {
     $name = trim((string)($b['name'] ?? ''));
     $baseUrl = trim((string)($b['base_url'] ?? ''));
     $balanceUrl = trim((string)($b['balance_url'] ?? ''));
-    // 上游协议白名单：openai（通用）/ anthropic（Messages）/ workbuddy（私有身份头方言）
+    // 上游协议白名单：openai（通用）/ anthropic（Messages）/ 已登记的反代协议。
+    // 反代以 common/relay.php 的 relay_protocols() 为唯一注册表，新增提供方
+    // （workbuddy / qoder / qwen-code…）不再需要逐一改这里的数组。
+    require_once __DIR__ . '/../../common/relay.php';
     $protocol = (string)($b['protocol'] ?? '');
-    $protocol = in_array($protocol, ['anthropic', 'workbuddy'], true) ? $protocol : 'openai';
+    $protocol = ($protocol === 'anthropic' || relay_is_relay_protocol($protocol)) ? $protocol : 'openai';
     // 前端提交 models/vision_models 为数组，直接交给 models_to_json（勿 (string) 强转，会把数组变成字面量 "Array"）
     $modelsJson = models_to_json($b['models'] ?? []);
     if ($modelsJson === null) { api_err('模型列表格式错误'); }

@@ -78,6 +78,10 @@ function source_probe_test(array $source, string $key): array
         return ['ok' => false, 'usage' => null, 'error' => 'HTTP ' . $r['http'] . '：' . api_probe_err($raw, '上游返回错误'), 'model' => $model, 'ms' => $r['ms']];
     }
     $j = json_decode(upstream_response_to_chat($source, $r['body']), true);
+    // iFlow 实测无效 Key 回 HTTP 200 + 应用层错误信封，不能当「连接正常」
+    if (upstream_is_iflow($source) && is_array($j) && isset($j['error']['message'])) {
+        return ['ok' => false, 'usage' => null, 'error' => '测试失败：' . (string)$j['error']['message'], 'model' => $model, 'ms' => $r['ms']];
+    }
     return ['ok' => true, 'usage' => is_array($j) && is_array($j['usage'] ?? null) ? $j['usage'] : null, 'error' => '', 'model' => $model, 'ms' => $r['ms']];
 }
 
@@ -93,6 +97,17 @@ function source_probe_models(array $source, string $key): array
         require_once __DIR__ . '/workbuddy-catalog.php';
         return workbuddy_probe_models($source, $key);
     }
+    // Qoder 的目录在网关平面（COSY 签名 + Encode=1），与 chat 路径无关，单独一条路径。
+    if (upstream_is_qoder($source)) {
+        require_once __DIR__ . '/qoder-catalog.php';
+        return qoder_probe_models($source, $key, (int)($source['_key_id'] ?? 0));
+    }
+    // Qwen Code 的模型目录是固定列表（官方 CLI 也没有 /models 接口），不联网。
+    if (upstream_is_qwencode($source)) {
+        require_once __DIR__ . '/qwencode-catalog.php';
+        return qwen_probe_models($source, $key, (int)($source['_key_id'] ?? 0));
+    }
+    if (upstream_is_iflow($source)) { require_once __DIR__ . '/iflow-catalog.php'; return iflow_probe_models($source, $key); } // 静态目录，不联网
     $url = source_models_url((string)$source['base_url']);
     $headers = upstream_is_anthropic($source)
         ? anthropic_upstream_headers($key)

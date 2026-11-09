@@ -197,5 +197,17 @@ function forward_request_once(array $source, string $upstreamKey, array $body, b
         }
         flush();
     }
+    // 应用层错误信封兜底：部分反代上游在 HTTP 200 里回 {"error":...} 或 {"status":"434","msg":...}
+    // （如 iFlow 无效 Key）。这类响应不是 completion，必须当失败处理——否则会被记成成功、
+    // 不触发备源切换与源冷却，客户端也拿不到错误。归一时已改写成 OpenAI error 形状。
+    if (!$stream && $httpCode >= 200 && $httpCode < 300) {
+        $decoded = json_decode($raw, true);
+        if (is_array($decoded) && isset($decoded['error']) && !isset($decoded['choices'])) {
+            $msg = is_array($decoded['error'])
+                ? (string)($decoded['error']['message'] ?? '上游返回错误')
+                : (string)$decoded['error'];
+            return ['ok' => false, 'http' => $httpCode, 'body' => $raw, 'error' => $msg, 'retry_after' => $retryAfter];
+        }
+    }
     return ['ok' => true, 'http' => $httpCode, 'body' => $raw, 'error' => '', 'retry_after' => $retryAfter];
 }

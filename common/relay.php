@@ -40,6 +40,26 @@ function relay_protocols(): array
             'default_url' => 'https://copilot.tencent.com/v2/chat/completions',
             'credential'  => '粘贴 WorkBuddy 凭据 JSON（accessToken / refreshToken / uid / domain / expiresAtMs）',
         ],
+        'qoder' => [
+            'name'        => 'Qoder（阿里 Qoder CN）',
+            'note'        => '阿里 Qoder CN 官方客户端通道（COSY 签名 + Encode=1），凭据由管理员 PAT 登录生成，token 过期自动续期',
+            'default_url' => 'https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1',
+            'credential'  => '粘贴 Qoder 凭据 JSON（token / refreshToken / uid / machineId / expiresAtMs），可用「PAT 登录」一键生成',
+        ],
+        'qwen-code' => [
+            'name'        => 'Qwen Code（阿里通义 CLI）',
+            // 2026-11-09 实测：本机出口 IP 被 chat.qwen.ai 的 WAF 拦截（device/code 与 token 均返回 405 HTML），
+            // 且官方免费额度已于 2026-04-15 停用（需 Coding Plan）。代码已就绪，等出口 IP/代理可用后再启用。
+            'note'        => '阿里通义 Qwen Code CLI 通道（设备码认证）。⚠ 当前服务器出口 IP 被上游 WAF 拦截、官方免费额度已停，暂不可用',
+            'default_url' => 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
+            'credential'  => '粘贴 Qwen Code 凭据 JSON（accessToken / refreshToken / expiresAtMs），可用「设备码登录」一键生成',
+        ],
+        'iflow' => [
+            'name'        => 'iFlow（心流）',
+            'note'        => '心流 OpenAI 兼容通道，API Key 直填（无需 OAuth）；固定模型目录，glm-*/deepseek-r1 的 thinking 参数待实测',
+            'default_url' => 'https://apis.iflow.cn/v1/chat/completions',
+            'credential'  => '粘贴 iFlow API Key（可直接填裸 Key，或 {"apiKey":"...","expiresAtMs":0}）',
+        ],
     ];
 }
 

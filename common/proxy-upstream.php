@@ -36,6 +36,24 @@ function upstream_is_workbuddy(array $source): bool
     return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'workbuddy';
 }
 
+/** 该源是否为 Qoder（COSY 签名 + Encode=1 的自定义协议） */
+function upstream_is_qoder(array $source): bool
+{
+    return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'qoder';
+}
+
+/** 该源是否为 Qwen Code（设备码 OAuth + DashScope OpenAI 兼容） */
+function upstream_is_qwencode(array $source): bool
+{
+    return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'qwen-code';
+}
+
+/** 该源是否为 iFlow（心流，API Key 直填 + OpenAI 兼容） */
+function upstream_is_iflow(array $source): bool
+{
+    return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'iflow';
+}
+
 /**
  * 组装上游请求（URL = base_url 原样，与后台「上游完整URL(含路径)」的语义一致）。
  * @return array{url:string, headers:array, payload:string}
@@ -43,6 +61,7 @@ function upstream_is_workbuddy(array $source): bool
 function upstream_build_request(array $source, string $upstreamKey, array $body, bool $stream): array
 {
     $url = rtrim((string)$source['base_url'], '/');
+    $rawPayload = false;
     if (upstream_is_anthropic($source)) {
         $anth = chat_request_to_anthropic($body);
         if ($stream) {
@@ -60,6 +79,46 @@ function upstream_build_request(array $source, string $upstreamKey, array $body,
         $headers = workbuddy_upstream_headers($cred ?? [], $upstreamKey);
         // 传入凭据 domain：国际版网关要求首条消息为 system（见 workbuddy_prepare_body）
         $payload = workbuddy_prepare_body($body, (string)($cred['domain'] ?? ''));
+    } elseif (upstream_is_qoder($source)) {
+        // Qoder：请求体要 Encode=1 编码，签名覆盖编码后的字节，故 payload 是裸字符串，
+        // 不能再走统一的 json_encode。未登录（无 uid）时上游必然 401，这里直接拒绝。
+        require_once __DIR__ . '/qoder-upstream.php';
+        require_once __DIR__ . '/qoder-token.php';
+        $cred = qoder_resolve_credential($upstreamKey, (int)($source['_key_id'] ?? 0));
+        if ($cred === null || (string)($cred['uid'] ?? '') === '') {
+            throw new RuntimeException('Qoder 渠道凭据不可用：缺少 token/uid，请重新做 PAT 登录');
+        }
+        $built = qoder_build_request($source, $cred, $body);
+        $headers = $built['headers'];
+        $payload = $built['payload'];
+        $rawPayload = true;
+    } elseif (upstream_is_qwencode($source)) {
+        // Qwen Code：标准 OpenAI 兼容，请求体原样透传，只补 Bearer 与官方身份头。
+        // 凭据带 refreshToken 时顺带续期并回写 source_keys（见 qwencode-token.php）。
+        // 按需加载（原因见文件顶部注释），故障只影响本渠道。
+        require_once __DIR__ . '/qwencode-upstream.php';
+        require_once __DIR__ . '/qwencode-token.php';
+        $cred = qwen_resolve_credential($upstreamKey, (int)($source['_key_id'] ?? 0));
+        if ($cred === null || (string)($cred['accessToken'] ?? '') === '') {
+            throw new RuntimeException('Qwen Code 渠道凭据不可用：缺少 accessToken，请重新做设备码登录');
+        }
+        $built = qwen_build_request($source, $cred, $body, $stream);
+        $headers = $built['headers'];
+        $payload = $built['payload'];
+        $rawPayload = true;
+    } elseif (upstream_is_iflow($source)) {
+        // iFlow：标准 OpenAI 兼容，请求体原样透传，只补 Bearer 与 iFlow-Cli 身份头。
+        // 按需加载（原因见文件顶部注释），故障只影响本渠道。
+        require_once __DIR__ . '/iflow-upstream.php';
+        require_once __DIR__ . '/iflow-auth.php';
+        $cred = iflow_parse_credential($upstreamKey);
+        if ($cred === null) {
+            throw new RuntimeException('iFlow 渠道凭据不可用：请填写有效 API Key');
+        }
+        $built = iflow_build_request($source, $cred, $body, $stream);
+        $headers = $built['headers'];
+        $payload = $built['payload'];
+        $rawPayload = true;
     } else {
         $headers = [
             'Content-Type: application/json',
@@ -72,12 +131,34 @@ function upstream_build_request(array $source, string $upstreamKey, array $body,
     return [
         'url'     => $url,
         'headers' => $headers,
-        'payload' => (string)json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        'payload' => $rawPayload ? (string)$payload
+            : (string)json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
     ];
 }
 
 /** 上游非流式响应归一为 chat 形状 JSON 字符串（OpenAI 源原样返回） */
 function upstream_response_to_chat(array $source, string $raw): string
 {
-    return upstream_is_anthropic($source) ? anthropic_body_to_chat($raw) : $raw;
+    if (upstream_is_anthropic($source)) {
+        return anthropic_body_to_chat($raw);
+    }
+    if (upstream_is_qoder($source)) {
+        // Qoder 即使 stream=false 也回 SSE 信封；这里聚合出一个 chat.completion
+        require_once __DIR__ . '/qoder-stream.php';
+        return qoder_completion_from_sse($raw);
+    }
+    if (upstream_is_iflow($source)) {
+        // iFlow 无效 Key 实测回 HTTP 200 + 应用层错误信封；归一成 OpenAI error，
+        // 避免客户端把 {"status":"434","msg":"..."} 当成正常 completion。
+        require_once __DIR__ . '/iflow-upstream.php';
+        $err = iflow_app_error($raw);
+        if ($err !== null) {
+            return (string)json_encode(
+                ['error' => ['message' => $err, 'type' => 'iflow_error']],
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+            );
+        }
+        return $raw;
+    }
+    return $raw;
 }
