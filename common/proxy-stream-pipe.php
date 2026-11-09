@@ -126,9 +126,13 @@ function make_stream_writer(
     if (upstream_is_qoder($source)) {
         require_once __DIR__ . '/qoder-stream.php';
     }
+    // Kiro 回程是 AWS Event Stream 二进制帧，同样先翻成 chat SSE 再走通用管道。
+    if (upstream_is_kiro($source)) {
+        require_once __DIR__ . '/kiro-stream.php';
+    }
     $toChat = upstream_is_anthropic($source)
         ? anthropic_stream_to_chat($streamErr)
-        : (upstream_is_qoder($source) ? qoder_stream_to_chat($streamErr) : null);
+        : (upstream_is_qoder($source) ? qoder_stream_to_chat($streamErr) : (upstream_is_kiro($source) ? kiro_stream_to_chat($streamErr, $modelHint) : null));
     if ($toChat !== null) {
         $anthropicConverterRef = $toChat;
     }

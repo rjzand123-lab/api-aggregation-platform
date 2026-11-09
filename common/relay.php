@@ -60,6 +60,12 @@ function relay_protocols(): array
             'default_url' => 'https://apis.iflow.cn/v1/chat/completions',
             'credential'  => '粘贴 iFlow API Key（可直接填裸 Key，或 {"apiKey":"...","expiresAtMs":0}）',
         ],
+        'kiro' => [
+            'name'        => 'Kiro（AWS Kiro IDE / Amazon Q Developer）',
+            'note'        => 'AWS SSO OIDC 设备码登录（Builder ID），上游是私有 JSON + AWS Event Stream 二进制帧；凭据含 profileArn，过期自动续期',
+            'default_url' => 'https://codewhisperer.us-east-1.amazonaws.com/generateAssistantResponse',
+            'credential'  => '粘贴 Kiro 凭据 JSON（clientId / clientSecret / accessToken / refreshToken / expiresAtMs / profileArn / region），可用「设备码登录」一键生成',
+        ],
     ];
 }
 

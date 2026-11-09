@@ -54,6 +54,12 @@ function upstream_is_iflow(array $source): bool
     return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'iflow';
 }
 
+/** 该源是否为 Kiro（AWS SSO OIDC + 私有 JSON + Event Stream） */
+function upstream_is_kiro(array $source): bool
+{
+    return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'kiro';
+}
+
 /**
  * 组装上游请求（URL = base_url 原样，与后台「上游完整URL(含路径)」的语义一致）。
  * @return array{url:string, headers:array, payload:string}
@@ -119,6 +125,24 @@ function upstream_build_request(array $source, string $upstreamKey, array $body,
         $headers = $built['headers'];
         $payload = $built['payload'];
         $rawPayload = true;
+    } elseif (upstream_is_kiro($source)) {
+        // Kiro：私有 JSON + AWS Event Stream，先把凭据续期、自举 profileArn 再构造请求。
+        // 按需加载（原因见文件顶部注释），故障只影响本渠道。
+        require_once __DIR__ . '/kiro-upstream.php';
+        require_once __DIR__ . '/kiro-token.php';
+        require_once __DIR__ . '/kiro-profile.php';
+        $keyId = (int)($source['_key_id'] ?? 0);
+        $useProxy = !empty($source['use_proxy']);
+        $cred = kiro_resolve_credential($upstreamKey, $keyId, $useProxy);
+        if ($cred === null || (string)($cred['accessToken'] ?? '') === '') {
+            throw new RuntimeException('Kiro 渠道凭据不可用：缺少 accessToken，请重新做设备码登录');
+        }
+        $cred = kiro_ensure_profile($cred, $keyId, $useProxy);
+        $built = kiro_build_request($source, $cred, $body, $stream);
+        $url = $built['url'];
+        $headers = $built['headers'];
+        $payload = $built['payload'];
+        $rawPayload = true;
     } else {
         $headers = [
             'Content-Type: application/json',
@@ -146,6 +170,11 @@ function upstream_response_to_chat(array $source, string $raw): string
         // Qoder 即使 stream=false 也回 SSE 信封；这里聚合出一个 chat.completion
         require_once __DIR__ . '/qoder-stream.php';
         return qoder_completion_from_sse($raw);
+    }
+    if (upstream_is_kiro($source)) {
+        // Kiro 无论 stream 参数都回 AWS Event Stream 二进制帧，聚合出一个 chat.completion
+        require_once __DIR__ . '/kiro-stream.php';
+        return kiro_completion_from_events($raw);
     }
     if (upstream_is_iflow($source)) {
         // iFlow 无效 Key 实测回 HTTP 200 + 应用层错误信封；归一成 OpenAI error，

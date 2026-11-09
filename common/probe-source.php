@@ -108,6 +108,11 @@ function source_probe_models(array $source, string $key): array
         return qwen_probe_models($source, $key, (int)($source['_key_id'] ?? 0));
     }
     if (upstream_is_iflow($source)) { require_once __DIR__ . '/iflow-catalog.php'; return iflow_probe_models($source, $key); } // 静态目录，不联网
+    // Kiro 的目录同样是静态兜底（runtime 端点不提供 ListAvailableModels），但会做一次 profile 校验
+    if (upstream_is_kiro($source)) {
+        require_once __DIR__ . '/kiro-catalog.php';
+        return kiro_probe_models($source, $key, (int)($source['_key_id'] ?? 0));
+    }
     $url = source_models_url((string)$source['base_url']);
     $headers = upstream_is_anthropic($source)
         ? anthropic_upstream_headers($key)

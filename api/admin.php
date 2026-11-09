@@ -73,6 +73,12 @@ if (in_array($route, ['qwencode_device_start', 'qwencode_device_poll'], true)) {
     exit;
 }
 
+// ---------- 反代（Kiro）渠道操作：AWS SSO OIDC 设备码登录 ----------
+if (in_array($route, ['kiro_device_start', 'kiro_device_poll'], true)) {
+    require __DIR__ . '/admin-routes/kiro.php';
+    exit;
+}
+
 // ---------- 反代（iFlow）渠道操作：API Key 探测模型目录 ----------
 if ($route === 'iflow_probe') {
     require __DIR__ . '/admin-routes/iflow.php';
