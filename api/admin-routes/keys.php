@@ -40,7 +40,8 @@ if ($route === 'key_create') {
         $kt = (int)($b['key_type'] ?? -1);
         $tiersIn = ($kt >= 0 && $kt <= 3) ? [$kt] : [];
     }
-    $keyTiers = $relay ? 0 : tier_array_to_mask($tiersIn);
+    $keyTiers = tier_array_to_mask($tiersIn);
+    // 纯反代密钥允许 0 档；普通密钥至少一档
     if (!$relay && $keyTiers === 0) { api_err('请至少选择一个模型档位', 400); }
 
     $ownerLevel = 4; // 超级密钥（不绑定用户）= 全权限，不受用户等级限制
@@ -51,7 +52,7 @@ if ($route === 'key_create') {
         if (!$owner) { api_err('所选用户不存在', 404); }
         $ownerLevel = (int)$owner['level'];
         // 服务端二次校验：密钥档位不得超出所属用户等级允许范围（防越权发放付费/高级档）
-        if (!$relay && ($keyTiers & ~user_level_tier_mask($ownerLevel)) !== 0) {
+        if (($keyTiers & ~user_level_tier_mask($ownerLevel)) !== 0) {
             api_err('该用户等级（' . level_name($ownerLevel) . '）不允许勾选所选档位', 403);
         }
     }
@@ -89,15 +90,16 @@ if ($route === 'key_toggle' || $route === 'key_delete' || $route === 'key_type_u
         $curRow = $cur->fetch();
         if (!$curRow) { api_err('密钥不存在', 404); }
         if ($curRow['key_type'] === null) { api_err('超级密钥已是全权限，无需修改类型', 400); }
-        $relay = (int)($b['key_type'] ?? -1) === 6;
+        // 已是反代密钥的，改档位时继续保持反代属性（前端改档位弹窗不一定回传 key_type）
+        $relay = (int)$curRow['key_type'] === 6 || (int)($b['key_type'] ?? -1) === 6;
         $tiersIn = $b['tiers'] ?? null;
         if (!is_array($tiersIn)) {
             $kt = (int)($b['key_type'] ?? -1);
             $tiersIn = ($kt >= 0 && $kt <= 3) ? [$kt] : [];
         }
-        $keyTiers = $relay ? 0 : tier_array_to_mask($tiersIn);
+        $keyTiers = tier_array_to_mask($tiersIn);
         if (!$relay && $keyTiers === 0) { api_err('请至少选择一个模型档位', 400); }
-        if (!$relay && $curRow['user_id'] !== null) {
+        if ($curRow['user_id'] !== null) {
             $ownerLevel = (int)$curRow['owner_level'];
             // 允许保留「历史上已授过、但按新规则超出当前等级」的档位（如旧全权限密钥含付费档），
             // 只禁止新增越权档位——否则管理员一保存就会把老密钥悄悄降权。

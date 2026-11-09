@@ -20,7 +20,7 @@
           <label>模型档位</label>
           <div id="key-tier-checks"></div>
           <p class="modal-sub" style="margin:-2px 0 10px;">可勾选多个模型档位（受账号等级限制），当前等级：${esc(KeyTiers.levelName(me.level))}</p>
-          ${me.can_relay ? '<label><input type="checkbox" id="key-relay"> 反代密钥（仅反代渠道）</label>' : ''}
+          ${me.can_relay ? '<label><input type="checkbox" id="key-relay"> 反代渠道（可与上面档位同时生效；只勾反代=纯反代密钥）</label>' : ''}
           <label>使用倾向（影响模型列表排序）</label>
           <select name="prefer">
             <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
@@ -34,20 +34,6 @@
           </div>
         </form>
       </div>`;
-  }
-
-  /** 反代勾选联动：勾上禁用档位复选（提交 key_type=6），取消后按原选择恢复 */
-  function syncRelay(tierBox, relay, allowed) {
-    if (relay.checked) {
-      tierBox.dataset.picked = JSON.stringify(KeyTiers.read(tierBox));
-      tierBox.querySelectorAll('input[type=checkbox]').forEach(c => { c.disabled = true; });
-      tierBox.style.opacity = '.45';
-      return;
-    }
-    let picked = [];
-    try { picked = JSON.parse(tierBox.dataset.picked || '[]'); } catch (e) { picked = []; }
-    KeyTiers.render(tierBox, allowed, Array.isArray(picked) ? picked : []);
-    tierBox.style.opacity = '1';
   }
 
   /** 创建成功弹窗：仅展示一次密钥并支持复制 */
@@ -78,7 +64,9 @@
       rep_detect: f.rep_detect && f.rep_detect.checked ? 1 : 0,
       prefer: f.prefer ? f.prefer.value : 'chat',
     };
-    if (isRelay) body.key_type = 6; else body.tiers = tiers;
+    // 反代与档位并存：反代决定能否走反代源，tiers 决定能走哪些公共档位（纯反代时为空）
+    if (isRelay) body.key_type = 6;
+    if (tiers.length || !isRelay) body.tiers = tiers;
     try {
       const r = await Api.call('/api/user.php?route=key_create', { method: 'POST', body, csrf: true });
       close();
@@ -94,8 +82,6 @@
     const close = App.modal(createFormHtml(me));
     const tierBox = document.getElementById('key-tier-checks');
     KeyTiers.render(tierBox, allowed, []);
-    const relay = document.getElementById('key-relay');
-    if (relay) relay.addEventListener('change', () => syncRelay(tierBox, relay, allowed));
     document.getElementById('create-form').addEventListener('submit', e => {
       e.preventDefault();
       submitCreate(e.target, tierBox, close, loadKeys);

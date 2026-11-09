@@ -27,17 +27,17 @@ function source_allowed_for(?int $keyType, array $source, ?int $tierMask = null)
     // 模型列表（v1/models.php）、选源（source-selector.php、model-selector.php）、
     // 用户源列表（api/user-routes/source-list.php）全都经过本函数，
     // 只要这里判对，四处行为自动一致，不会出现「列表里看不见但能调用」的漏洞。
+    if ($tierMask === null) {
+        $tierMask = current_key_tier_mask();
+    }
     if (relay_is_relay_source($source)) {
         // 反代源只对反代类型密钥开放；null=超级密钥、5=全权限密钥同样放行
         return $keyType === KEY_TYPE_RELAY || $keyType === null || $keyType === 5;
     }
-    // 反代类型密钥只走反代源，不允许回流到普通源（否则「选反代就不会用垃圾模型」的承诺失效）
+    // 反代类型密钥同时可调用普通源：按该密钥携带的档位掩码判定（反代 + 若干公共档位可并存）。
+    // 掩码为 0 时等价于纯反代密钥，仍不能走普通源。
     if ($keyType === KEY_TYPE_RELAY) {
-        return false;
-    }
-    // 多选档位：显式传入优先，其次取请求级上下文；都没有才回退单档位 key_type 语义。
-    if ($tierMask === null) {
-        $tierMask = current_key_tier_mask();
+        return $tierMask !== null && key_mask_allows_tier($tierMask, (int)($source['tier'] ?? 0));
     }
     if ($tierMask !== null) {
         return key_mask_allows_tier($tierMask, (int)($source['tier'] ?? 0));

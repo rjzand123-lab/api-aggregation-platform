@@ -96,7 +96,7 @@
           </select>
           <label>模型档位（可多选）</label>
           <div id="key-tier-box"></div>
-          <label id="relay-wrap" style="margin-top:8px;display:none;"><input type="checkbox" name="relay" value="1"> 反代密钥（走自建渠道转发，仅特权等级可用）</label>
+          <label id="relay-wrap" style="margin-top:8px;display:none;"><input type="checkbox" name="relay" value="1"> 反代渠道（可与档位同时生效；只勾反代=纯反代密钥，仅特权等级可用）</label>
           <label>使用倾向（影响模型列表排序）</label>
           <select name="prefer">
             <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
@@ -128,7 +128,7 @@
     form.addEventListener('submit', e => submitKeyCreate(e, box, close));
   }
 
-  // 提交新建：勾选反代只发 key_type=6，否则发 tiers 数组
+  // 提交新建：反代与档位并存（反代发 key_type=6，同时带上 tiers；纯反代可不勾档位）
   async function submitKeyCreate(e, box, close) {
     e.preventDefault();
     const f = e.target;
@@ -141,10 +141,11 @@
       rep_detect: f.rep_detect && f.rep_detect.checked ? 1 : 0,
       prefer: f.prefer ? f.prefer.value : 'chat',
     };
+    const tiers = KeyTiers.read(box);
     if (relay) body.key_type = 6;
-    else {
-      body.tiers = KeyTiers.read(box);
-      if (!body.tiers.length) { App.flash('请至少选择一个模型档位', true); return; }
+    if (tiers.length || !relay) {
+      if (!tiers.length) { App.flash('请至少选择一个模型档位', true); return; }
+      body.tiers = tiers;
     }
     try {
       const r = await Api.call('/api/admin.php?route=key_create', { method: 'POST', body, csrf: true });

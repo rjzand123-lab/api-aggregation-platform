@@ -38,28 +38,24 @@ if ($route === 'key_create') {
     if ($daily > 1000000) { api_err('日限额过大（上限 100 万次/日）', 400); }
     if ($name === '') { api_err('备注名不能为空', 400); }
 
-    // 反代密钥（6）：反代渠道已并入「特权」等级（level>=4），不再逐用户开关，与公共档位无关
+    // 反代（6）与公共档位可并存：反代只决定"能不能走反代源"，档位掩码决定"能走哪些普通源"。
     $relay = (int)($body['key_type'] ?? -1) === 6;
-    if ($relay) {
-        if (!user_can_create_key_type($u, 6)) { api_err('你的账号未开通反代渠道权限', 403); }
-        $keyType = 6;
-        $keyTiers = 0;
-    } else {
-        // 多选档位：tiers=[0,1,2]；未传则兼容旧的单档位 key_type
-        $tiers = $body['tiers'] ?? null;
-        if (!is_array($tiers)) {
-            $kt = (int)($body['key_type'] ?? -1);
-            $tiers = ($kt >= 0 && $kt <= 2) ? [$kt] : [];
-        }
-        $keyTiers = tier_array_to_mask($tiers);
-        if ($keyTiers === 0) { api_err('请至少选择一个模型档位', 400); }
-        // 服务端二次校验：档位必须在等级允许集合内（前端灰选/篡改一律不认）
-        $allowed = user_level_tier_mask((int)$u['level']);
-        if (($keyTiers & ~$allowed) !== 0) {
-            api_err('你的等级（' . level_name((int)$u['level']) . '）不允许勾选该档位', 403);
-        }
-        $keyType = key_type_from_mask($keyTiers);
+    if ($relay && !user_can_create_key_type($u, 6)) { api_err('你的账号未开通反代渠道权限', 403); }
+    // 多选档位：tiers=[0,1,2]；未传则兼容旧的单档位 key_type
+    $tiers = $body['tiers'] ?? null;
+    if (!is_array($tiers)) {
+        $kt = (int)($body['key_type'] ?? -1);
+        $tiers = ($kt >= 0 && $kt <= 2) ? [$kt] : [];
     }
+    $keyTiers = tier_array_to_mask($tiers);
+    // 纯反代密钥允许不带公共档位；普通密钥至少要勾一档
+    if (!$relay && $keyTiers === 0) { api_err('请至少选择一个模型档位', 400); }
+    // 服务端二次校验：档位必须在等级允许集合内（前端灰选/篡改一律不认）
+    $allowed = user_level_tier_mask((int)$u['level']);
+    if (($keyTiers & ~$allowed) !== 0) {
+        api_err('你的等级（' . level_name((int)$u['level']) . '）不允许勾选该档位', 403);
+    }
+    $keyType = $relay ? 6 : key_type_from_mask($keyTiers);
 
     $key = 'sk-' . bin2hex(random_bytes(24));
     try {
@@ -156,19 +152,22 @@ if ($route === 'key_tiers_update') {
     $stmt->execute([$kid, (int)$u['id']]);
     $row = $stmt->fetch();
     if (!$row) { api_err('密钥不存在或无权操作', 404); }
-    if ((int)$row['key_type'] === 6) { api_err('反代密钥不支持修改模型档位', 400); }
+    $isRelay = (int)$row['key_type'] === 6;
     $tiers = $body['tiers'] ?? null;
     if (!is_array($tiers)) { api_err('请选择模型档位', 400); }
     $mask = tier_array_to_mask($tiers);
-    if ($mask === 0) { api_err('请至少选择一个模型档位', 400); }
+    // 纯反代密钥允许 0 档（只走反代源）；普通密钥必须至少一档
+    if (!$isRelay && $mask === 0) { api_err('请至少选择一个模型档位', 400); }
     $allowed = user_level_tier_mask((int)$u['level']);
     // 只允许保留历史已有档位，禁止新增越权档位
     $curMask = (int)($row['key_tiers'] ?? 0);
     if (($mask & ~($allowed | $curMask)) !== 0) {
         api_err('你的等级（' . level_name((int)$u['level']) . '）不允许勾选该档位', 403);
     }
+    // 反代密钥改档位后仍保持 key_type=6，不能被降级成普通密钥
+    $newType = $isRelay ? 6 : key_type_from_mask($mask);
     db()->prepare('UPDATE client_keys SET key_tiers = ?, key_type = ? WHERE id = ? AND user_id = ?')
-        ->execute([$mask, key_type_from_mask($mask), $kid, (int)$u['id']]);
+        ->execute([$mask, $newType, $kid, (int)$u['id']]);
     cache_clear('keys');
     api_ok(['tiers' => tier_mask_to_array($mask)]);
 }

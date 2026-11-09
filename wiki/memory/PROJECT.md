@@ -413,3 +413,8 @@
 - **结论**：日日新(SenseNova)的 429 实测响应体是 `{"error":{"message":"rpm exhausted","type":"quota_exceeded_error","code":"8"}}`，即**每个上游 Key 自己的每分钟 RPM 打满**，且不带 Retry-After。5 个 Key 同时 429 = 工具突发请求把每个 Key 的 RPM 都打满了，不是密钥失效、也不是网关误判。修复/改进：①新增 `common/key-cooldown.php`，某 Key 撞限流后在该分钟窗口内跳过它（Redis kcd:<id>），成功即解除；②本轮所有 Key 都在冷却时直接返回「源内密钥均在限流冷却，约 N 秒后恢复」且**不延长源级冷却**（否则源会被续命成永久冷却）；③载荷记录关闭时也保留 1KB 上游错误到 request_logs.upstream_error，429/400 排查不用再靠猜。
 - **依据**：common/key-cooldown.php、common/proxy-retry.php（跳过/标记/清零 + tried===0 提前返回）、common/proxy-failover.php（key_cooldown 不写源冷却）、common/proxy-logger.php（关闭载荷时保留错误片段）；实测 try_source_keys：第1轮 calls=1 全 429，第2轮 calls=0 直接返回 retry_after=29
 - **更新**：2026-11-10
+
+## 反代与模型档位可并存（2026-11-13）
+- **结论**：反代不再是互斥类型：key_type=6 只表示可走反代渠道，key_tiers 掩码决定可走哪些普通档位，两者可并存。纯反代(key_tiers=0)仍只能用反代源；反代+档位则反代源与对应普通源都可用；普通密钥禁止 0 档。改档位时若原 key_type=6 必须保持，否则会被降级成普通密钥（实测踩过：key_tiers_update 曾用 key_type_from_mask(0) 把反代键改成 3）。管理端改档位从 curRow 判定是否反代，避免前端未回传 key_type 时丢失反代属性。
+- **依据**：common/source-perms.php（反代键按掩码放行普通源）、api/user-routes/keys.php（创建/改档位保持 6）、api/admin-routes/keys.php、static/js/{user-keys,user-keys-dialogs,admin-keys,admin-keys-render}-20261113.js
+- **更新**：2026-11-13

@@ -26,7 +26,12 @@
   };
   const keyTypeText = k => {
     const m = tiersMask(k);
-    // 无 tiers（旧接口/反代密钥）才回退旧 key_type 徽标；付费档现在能正确描述为「付费」。
+    const isRelay = +k.key_type === 6;
+    // 反代密钥：同时展示「反代」与它携带的公共档位
+    if (isRelay) {
+      const tiersTxt = m > 0 ? ' ' + T(KeyTiers.describe(m)) : '';
+      return '<span class="badge mid" title="可走反代渠道">反代</span>' + (m > 0 ? '<span class="muted" style="margin-left:4px;">' + T(KeyTiers.describe(m)) + '</span>' : '');
+    }
     if (m < 0) return typeBadge(k.key_type);
     const cls = (m & 4) ? 'err' : (m & 2) ? 'mid' : 'ok';
     return '<span class="badge ' + cls + '">' + T(KeyTiers.describe(m)) + '</span>';
@@ -82,7 +87,7 @@
             <button class="btn sm ghost" data-act="ds" data-id="${k.id}">${k.ds_opt ? '关DS优化' : '开DS优化'}</button>
             <button class="btn sm ghost" data-act="rep" data-id="${k.id}">${k.rep_detect ? '关熔断' : '开熔断'}</button>
             <button class="btn sm ghost" data-act="prefer" data-id="${k.id}" title="切换模型列表排序：聊天/编程倾向">${k.prefer === 'coding' ? '改聊天' : '改编程'}</button>
-            ${+k.key_type === 6 ? '' : '<button class="btn sm ghost" data-act="tiers" data-id="' + k.id + '" title="修改该密钥可调用的模型档位（不能超出你的等级）">改档位</button>'}
+            <button class="btn sm ghost" data-act="tiers" data-id="${k.id}" title="修改该密钥可调用的模型档位（不能超出你的等级）">改档位</button>
             <button class="btn sm ghost" data-act="toggle" data-id="${k.id}">${k.enabled ? '停用' : '启用'}</button>
             <button class="btn sm danger" data-act="delete" data-id="${k.id}">删除</button>
           </div>

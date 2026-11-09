@@ -25,8 +25,15 @@ window.AdminKeysRender = (() => {
 
   // 类型列：有 tiers 时按档位组合显示；无 tiers（旧数据/反代/付费）回退 keyTypeBadge
   function typeCell(k) {
-    if (Array.isArray(k.tiers) && k.tiers.length) {
-      return '<span class="badge on">' + T(KeyTiers.describe(tierMask(k.tiers))) + '</span>';
+    const isRelay = +k.key_type === 6;
+    const tiersTxt = (Array.isArray(k.tiers) && k.tiers.length)
+      ? T(KeyTiers.describe(tierMask(k.tiers))) : '';
+    if (isRelay) {
+      return '<span class="badge mid" title="可走反代渠道">反代</span>' +
+        (tiersTxt ? '<span class="muted" style="margin-left:4px;">' + tiersTxt + '</span>' : '');
+    }
+    if (tiersTxt) {
+      return '<span class="badge on">' + tiersTxt + '</span>';
     }
     const t = (k.key_type === null || k.key_type === undefined) ? null : +k.key_type;
     return AdminCommon.keyTypeBadge(t);
