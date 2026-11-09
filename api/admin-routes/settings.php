@@ -1,6 +1,7 @@
 <?php
 /**
  * 后台系统设置路由：注册开关（settings 表）+ 最近注册审计 + 会话空闲超时
+ * 另含：营销激励、模型命名模式、调试开关、路由与模型 ID 运行时开关。
  * 仅管理员会话可访问（api/admin.php 在分发前已 api_require_admin）。
  */
 declare(strict_types=1);
@@ -146,4 +147,29 @@ if ($route === 'debug_clear_log') {
     if ($method !== 'POST') { api_err('仅支持 POST', 405); }
     @unlink(DEBUG_LOG_FILE);
     api_ok(['log_bytes' => 0]);
+}
+
+// ---------- 路由与模型 ID（运行时开关，直接决定线上选源与 /v1/models 输出） ----------
+// route_use_abilities：1=选源走 abilities 物化索引（更快），0=逐源扫描（旧逻辑，默认）
+// expose_bare_model_ids：1=对外输出裸模型名（默认），0=回退带档位前缀的旧 ID
+if ($route === 'routing_settings') {
+    api_ok([
+        'use_abilities' => setting_get('route_use_abilities', '0') === '1' ? 1 : 0,
+        // 默认开启裸名：只有明确写成 '0' 才视为回退旧前缀
+        'expose_bare'   => setting_get('expose_bare_model_ids', '1') === '0' ? 0 : 1,
+    ]);
+}
+
+if ($route === 'routing_set') {
+    api_csrf();
+    if ($method !== 'POST') { api_err('仅支持 POST', 405); }
+    $b = api_body();
+    // 两个字段都可选：只更新显式传入的项；只接受 0/1（含字符串形式），其余一律拒绝
+    $map = ['use_abilities' => 'route_use_abilities', 'expose_bare' => 'expose_bare_model_ids'];
+    foreach ($map as $field => $key) {
+        if (!array_key_exists($field, $b)) { continue; }
+        if (!in_array($b[$field], [0, 1, '0', '1'], true)) { api_err('参数不合法'); }
+        setting_put($key, (string)(int)$b[$field]);
+    }
+    api_ok(['message' => '已保存']);
 }

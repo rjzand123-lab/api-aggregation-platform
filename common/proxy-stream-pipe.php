@@ -145,6 +145,8 @@ function make_stream_writer(
         if ($frames === '') {
             return $len;
         }
+        // 首帧真正要发给客户端了 → 记 TTFT（内部只在第一次生效）
+        stream_ttft_mark();
         $doneSeen = false;
         stream_scan_chat($frames, $frSeen, $streamMeta, $doneSeen);
         $delta = stream_text_delta($frames);
@@ -176,4 +178,31 @@ function stream_flush(): void
         ob_flush();
     }
     flush();
+}
+
+/**
+ * 记录本次请求首字节到达时刻（TTFT 起点基准），仅第一次生效。
+ * 流式的 response_ms 是整段流时长，反映不出「首字慢」；TTFT 才是体感卡顿的直接指标。
+ * 存于 $GLOBALS：PHP-FPM 每请求独立进程，天然按请求隔离。
+ */
+function stream_ttft_mark(): void
+{
+    if (!isset($GLOBALS['__stream_ttft_ts'])) {
+        $GLOBALS['__stream_ttft_ts'] = microtime(true);
+    }
+}
+
+/** 取首字节时刻（Unix 浮点秒）；非流式或未捕获返回 null */
+function stream_ttft_get(): ?float
+{
+    return $GLOBALS['__stream_ttft_ts'] ?? null;
+}
+
+/**
+ * 清空首字节时刻。每次上游尝试（forward_request_once）开始前调用，
+ * 保证换 Key / 重试后记录的是最终那次尝试的首字节，而不是更早失败尝试的。
+ */
+function stream_ttft_reset(): void
+{
+    unset($GLOBALS['__stream_ttft_ts']);
 }

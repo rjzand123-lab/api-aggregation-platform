@@ -49,6 +49,12 @@ if (in_array($route, ['source_fetch_models', 'source_test', 'balance', 'source_s
     exit;
 }
 
+// ---------- 模型管理（模型目录列表 / 保存 / 显隐切换） ----------
+if (in_array($route, ['models', 'model_save', 'model_toggle'], true)) {
+    require __DIR__ . '/admin-routes/models.php';
+    exit;
+}
+
 // ---------- 反代（WorkBuddy）渠道操作 ----------
 if (in_array($route, ['wb_protocols', 'wb_login_start', 'wb_login_poll', 'wb_fetch_models', 'wb_credits', 'wb_checkin', 'wb_probe_effort'], true)) {
     require __DIR__ . '/admin-routes/workbuddy.php';
@@ -91,8 +97,9 @@ if (in_array($route, ['redeem_create', 'redeem_list', 'redeem_void'], true)) {
     exit;
 }
 
-// ---------- 系统设置（注册开关/会话超时/营销激励/模型命名模式） ----------
-if (in_array($route, ['register_status', 'register_set', 'session_settings', 'session_set', 'marketing_settings', 'marketing_set', 'naming_settings', 'naming_set'], true)) {
+// ---------- 系统设置（注册开关/会话超时/营销激励/模型命名模式/路由开关/调试） ----------
+// 注意：settings.php 里实现了哪些 $route，这里就必须列全，否则请求会落到文件末尾的「未知接口」。
+if (in_array($route, ['register_status', 'register_set', 'session_settings', 'session_set', 'marketing_settings', 'marketing_set', 'naming_settings', 'naming_set', 'routing_settings', 'routing_set', 'debug_status', 'debug_set', 'debug_clear_log'], true)) {
     require __DIR__ . '/admin-routes/settings.php';
     exit;
 }

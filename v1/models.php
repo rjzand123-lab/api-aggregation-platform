@@ -1,11 +1,14 @@
 <?php
 /**
  * /v1/models 模型列表接口（按密钥类型过滤，含用户自有源）
+ * expose_bare_model_ids=1（默认）：裸模型名，一模型一行（model_catalog.status=1 ∩ 密钥可达源）
+ * expose_bare_model_ids=0：回滚旧行为（档位前缀 ID，逐源拼接后按 ID 去重）
  */
 declare(strict_types=1);
 
 require_once __DIR__ . '/../common/probe.php';
 require_once __DIR__ . '/../common/model-meta.php';
+require_once __DIR__ . '/../common/model-resolve.php';
 
 function _models_aggregate_caps(?int $keyType, ?int $userId): array
 {
@@ -111,44 +114,51 @@ function _models_dedup_and_attach_caps(array $list, array $capByModel, string $p
         $deduped[] = $item;
     }
 
-    // 编程倾向密钥：参考分从高到低排（无分排最后），同分按速度
-    if ($prefer === 'coding') {
-        usort($deduped, static function (array $a, array $b) {
-            if ($a['id'] === 'auto') return -1;
-            if ($b['id'] === 'auto') return 1;
+    return _models_sort_rows($deduped, $prefer);
+}
+
+/** 排序：'auto' 恒第一；coding 倾向按参考分降序，其余「免费优先 → 速度快的在前」，同速按 id */
+function _models_sort_rows(array $rows, string $prefer = 'chat'): array
+{
+    usort($rows, static function (array $a, array $b) use ($prefer) {
+        if ($a['id'] === 'auto') return -1;
+        if ($b['id'] === 'auto') return 1;
+        if ($prefer === 'coding') {
             $ar = (int)($a['labels']['coding_ref'] ?? 0);
             $br = (int)($b['labels']['coding_ref'] ?? 0);
             if ($ar !== $br) return $br - $ar;
-            $as = (int)($a['labels']['speed_ms'] ?? 0);
-            $bs = (int)($b['labels']['speed_ms'] ?? 0);
-            if ($as === 0 && $bs === 0) return strcmp($a['id'], $b['id']);
-            if ($as === 0) return 1;
-            if ($bs === 0) return -1;
-            return $as - $bs;
-        });
-        return $deduped;
-    }
-    
-    // 默认（聊天/通用）：免费优先 → 速度快的在前（未测速 speed_ms=0 排最后），同速按 id
-    usort($deduped, static function (array $a, array $b) {
-        if ($a['id'] === 'auto') return -1;
-        if ($b['id'] === 'auto') return 1;
-        $af = (int)($a['labels']['is_free'] ?? 0);
-        $bf = (int)($b['labels']['is_free'] ?? 0);
-        if ($af !== $bf) return $bf - $af;
+        } else {
+            $af = (int)($a['labels']['is_free'] ?? 0);
+            $bf = (int)($b['labels']['is_free'] ?? 0);
+            if ($af !== $bf) return $bf - $af;
+        }
         $as = (int)($a['labels']['speed_ms'] ?? 0);
         $bs = (int)($b['labels']['speed_ms'] ?? 0);
-        if ($as === 0 && $bs === 0) return strcmp($a['id'], $b['id']);
+        if ($as === 0 && $bs === 0) return strcmp((string)$a['id'], (string)$b['id']);
         if ($as === 0) return 1;
         if ($bs === 0) return -1;
         return $as - $bs;
     });
-    
-    return $deduped;
+    return $rows;
+}
+
+/** 裸名清单：目录可见 ∩ 密钥可达，一模型一行；_source/_tier 为内部字段，不对外 */
+function _models_bare_rows(?int $keyType, ?int $userId, string $prefer): array
+{
+    $list = [['id' => 'auto', 'object' => 'model', 'created' => time(), 'owned_by' => 'api-gateway']];
+    foreach (model_visible_models($keyType, $userId, false, true) as $row) {
+        unset($row['_source'], $row['_tier']);
+        $list[] = $row;
+    }
+    return _models_sort_rows($list, $prefer);
 }
 
 function handle_models_route(?int $keyType, ?int $userId, string $prefer = 'chat'): void
 {
+    if (expose_bare_model_ids()) {
+        json_out(['object' => 'list', 'data' => _models_bare_rows($keyType, $userId, $prefer)]);
+        return;
+    }
     [$pid, $capByModel] = _models_aggregate_caps($keyType, $userId);
     $list = _models_build_list($keyType, $userId, $pid);
     $deduped = _models_dedup_and_attach_caps($list, $capByModel, $prefer);

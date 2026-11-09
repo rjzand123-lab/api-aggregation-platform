@@ -3,6 +3,45 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../common/model-tiers.php';
+require_once __DIR__ . '/../../common/model-resolve.php';
+
+/** 裸名清单（expose_bare_model_ids=1）：目录可见 ∩ 该密钥可达，一模型一行，与 /v1/models 同源 */
+function user_models_bare(?int $keyType, int $userId): array
+{
+    $out = [];
+    foreach (model_visible_models($keyType, $userId) as $m) {
+        $out[] = [
+            'id'     => (string)$m['id'],
+            'source' => (string)($m['_source'] ?? ''),
+            'tier'   => (int)($m['_tier'] ?? 0),
+        ];
+    }
+    return $out;
+}
+
+/** 档位前缀清单（expose_bare_model_ids=0 回滚分支）：逐源拼接 model_id_for_tier 后按 ID 去重 */
+function user_models_legacy(?int $keyType, int $userId): array
+{
+    $models = [];
+    foreach (sources_for_user($userId) as $s) {
+        if (!source_route_allowed($keyType, $s, $userId)) { continue; }
+        $srcModels = json_decode((string)$s['models'], true);
+        if (is_array($srcModels)) {
+            foreach ($srcModels as $m) {
+                if ((string)$m === '*') continue;
+                $models[] = ['id' => model_id_for_tier((int)$s['tier'], (string)$m), 'source' => (string)$s['name'], 'tier' => (int)$s['tier']];
+            }
+        }
+    }
+    $seen = [];
+    $deduped = [];
+    foreach ($models as $m) {
+        if (isset($seen[$m['id']])) continue;
+        $seen[$m['id']] = true;
+        $deduped[] = $m;
+    }
+    return $deduped;
+}
 
 if ($route === 'models') {
     $u = api_require_user();
@@ -19,26 +58,11 @@ if ($route === 'models') {
         api_err('没有可用的密钥，请先创建并启用密钥', 400);
     }
     $keyType = $key['key_type'] !== null ? (int)$key['key_type'] : null;
-    $models = [];
-    foreach (sources_for_user((int)$u['id']) as $s) {
-        if (!source_route_allowed($keyType, $s, (int)$u['id'])) { continue; }
-        $srcModels = json_decode((string)$s['models'], true);
-        if (is_array($srcModels)) {
-            foreach ($srcModels as $m) {
-                if ((string)$m === '*') continue;
-                $models[] = ['id' => model_id_for_tier((int)$s['tier'], (string)$m), 'source' => (string)$s['name'], 'tier' => (int)$s['tier']];
-            }
-        }
-    }
-    $seen = [];
-    $deduped = [];
-    foreach ($models as $m) {
-        if (isset($seen[$m['id']])) continue;
-        $seen[$m['id']] = true;
-        $deduped[] = $m;
-    }
+    $models = expose_bare_model_ids()
+        ? user_models_bare($keyType, (int)$u['id'])
+        : user_models_legacy($keyType, (int)$u['id']);
     api_ok([
-        'models' => $deduped,
+        'models' => $models,
         'key' => ['id' => (int)$key['id'], 'name' => (string)$key['name'], 'type_name' => key_type_name($keyType)],
     ]);
 }

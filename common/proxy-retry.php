@@ -7,6 +7,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/router.php';
 require_once __DIR__ . '/proxy-config.php';
 require_once __DIR__ . '/proxy-mihomo.php';
+require_once __DIR__ . '/rate-limit-codes.php';
 
 /**
  * 尝试用源内所有密钥转发请求。
@@ -15,8 +16,9 @@ require_once __DIR__ . '/proxy-mihomo.php';
  * 多 Key 时每次调用随机打乱起始顺序（shuffle 作用于参数拷贝，不影响调用方），
  * 把请求负载分散到全部 Key 上，避免顺序主备下第一个 Key 先被限流后，
  * 每次请求都先白打一次 429 才切到后面的 Key。
- * 当 $retryDeadline > 0 且全部密钥返回 429 时，会按 Retry-After / 固定间隔重复尝试，
- * 直到成功、超时或出现非 429 错误（流式会发 SSE 注释行保活）。
+ * 当 $retryDeadline > 0 且**本轮尝试过的全部密钥都返回限流码**时，会按 Retry-After /
+ * 固定间隔重复尝试，直到成功、超时或出现非限流错误（流式会发 SSE 注释行保活）。
+ * 限流码默认仅 429，可由 api_sources.rate_limit_codes 按源自定义（见 common/rate-limit-codes.php）。
  * 429001(tpm/rpm) 不再快速失败：tpm/rpm 按分钟窗口计，等窗口重置即可恢复，
  * 同样走挂起重试，直到 retryDeadline 超时仍 429 才放弃返回。间隔策略：首轮遇 429
  * 快速重试（SOURCE_KEY_RETRY_FIRST_WAIT=5s，新对话体验优先），之后每
@@ -50,6 +52,10 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
         $tried   = 0; // 实际发起过请求的密钥数
         $skipCnt = 0; // 因连续失败超限被跳过的密钥数
         $passFail = null; // 本轮失败结果（含 source_key）
+        // 本轮每个实际尝试过的密钥返回的 HTTP 状态码。
+        // 只用最后一个密钥的结果判断「是否全被限流」会误判（如同源 key1=429、key2=500），
+        // 必须收集整轮才能确定「全部密钥都限流」这个挂起前提。
+        $roundHttpCodes = [];
 
         // 随机起始顺序
         // 顺序主备的弊端：总是先打第一个 Key，该 Key 一旦被上游限流，
@@ -86,6 +92,7 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
                 return ['result' => $at['result'], 'source' => $source, 'source_key' => $sk, 'usage' => $at['usage']];
             }
             $passFail = $at['result'];
+            $roundHttpCodes[] = (int)$at['result']['http'];
             $passFail['source_key'] = $sk; // 记录最后一次实际尝试的密钥，全失败时日志可溯源
         }
 
@@ -103,14 +110,18 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
             }
         }
 
-        // 429 挂起重试：全部密钥返回 429（限流）且未超总时长 → 等 Retry-After/间隔后重打一轮
-        // 429001(tpm/rpm) 同样按分钟窗口计，重试等待后配额窗口重置可能恢复，因此也走挂起重试
-        // 而非快速失败：首轮只等 SOURCE_KEY_RETRY_FIRST_WAIT(5s) 快速重打（新对话第一条撞上
-        // 随机密钥 429 时体验不受影响，大概率直接命中已恢复的 key），之后每
-        // SOURCE_KEY_RETRY_PROBE_WAIT(10s) 探测一次，优先接上先恢复的 key，整体收敛快；
-        // 直到 retryDeadline 上限仍 429 才放弃（由调用方返回 429）。
+        // 限流挂起重试：本轮**尝试过的每个密钥都返回限流码**且未超总时长
+        // → 等 Retry-After/间隔后重打一轮。限流码由源级 rate_limit_codes 决定（默认仅 429）。
+        // tpm/rpm 这类按分钟窗口计的限流，等待后配额窗口重置可能恢复，因此走挂起而非快速失败：
+        // 首轮只等 SOURCE_KEY_RETRY_FIRST_WAIT(5s) 快速重打（新对话第一条撞上随机密钥 429 时
+        // 体验不受影响，大概率直接命中已恢复的 key），之后每 SOURCE_KEY_RETRY_PROBE_WAIT(10s)
+        // 探测一次，优先接上先恢复的 key，整体收敛快；直到 retryDeadline 上限仍限流才放弃。
+        // 只要有一个密钥不是限流（如 500/网络错误），说明不是配额问题，立刻快速失败不再干等。
         // 上限/断连保护见下方 remaining 与 connection_aborted()。
-        if ($passFail !== null && (int)$passFail['http'] === 429 && $retryDeadline > 0) {
+        $allRateLimited = $tried > 0
+            && count($roundHttpCodes) === $tried
+            && array_diff($roundHttpCodes, rate_limit_codes_of($source)) === [];
+        if ($allRateLimited && $retryDeadline > 0) {
             $remaining = $retryDeadline - time();
             if ($remaining > 0) {
                 $retryRound++;

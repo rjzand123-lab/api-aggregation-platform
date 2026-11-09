@@ -47,7 +47,7 @@
       const hasBody = +i.has_payload === 1 || (i.request_body && i.request_body !== '');
       return `
       <tr>
-        <td class="mono" title="收到请求的时刻">${T(i.requested_at || i.created_at)}</td>
+        <td class="mono" title="接收 ${T(i.recv_at || '-')} → 发送上游 ${T(i.sent_at || '-')} → 上游返回 ${T(i.resp_at || '-')}">${T(i.recv_at || i.requested_at || i.created_at)}</td>
         <td class="mono" title="写入日志的时刻（含上游响应+排队延迟）">${T(i.created_at)}</td>
         <td>${T(i.client_name || '-')}</td>
         <td>${T(i.source_name || '-')}</td>
@@ -56,7 +56,7 @@
         <td>${+i.stream ? '✓' : '—'}</td>
         <td>${+i.status ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>'}</td>
         <td>${+i.status_code}</td>
-        <td>${+i.response_ms}ms</td>
+        <td title="上游耗时 ${+i.response_ms}ms｜首字 ${+i.ttft_ms >= 0 ? (+i.ttft_ms + 'ms') : '非流式/未捕获'}（前段开销 = 发送上游 − 接收，见首列提示）">${+i.response_ms}ms${+i.ttft_ms >= 0 ? ` <span class="muted">(首字 ${+i.ttft_ms}ms)</span>` : ''}</td>
         <td class="mono">${tokCell(i)}</td>
         <td class="muted" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${T(i.error_message)}">${T(i.error_message)}</td>
         <td>${hasBody ? '<button class="btn ghost log-view-btn" data-log-id="' + (+i.id) + '">查看请求</button>' : '<span class="muted">—</span>'}</td>

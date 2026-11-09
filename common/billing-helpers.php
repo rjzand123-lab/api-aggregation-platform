@@ -50,7 +50,10 @@ function billing_last_insert_id(): int
 }
 
 /**
- * 匹配费率。优先级：源+精确模型 > 源+* > 全站+精确模型 > 全站+*（source_id IS NULL 即全站）
+ * 匹配费率。三级优先级（分值必须拉开，不能同分靠 id 先后决定）：
+ *   3=源+精确模型 > 2=全站+精确模型 > 1=源+通配* > 0=全站+通配*（source_id IS NULL 即全站）
+ * 「全站精确模型」必须高于「源通配」：否则老的源通配规则会遮蔽模型级（全局）定价。
+ * 同分仍取旧 id（ORDER BY id ASC）。
  * @return array|null null=该源+模型未配价，不计费
  */
 function billing_price(int $sourceId, string $model): ?array
@@ -59,7 +62,7 @@ function billing_price(int $sourceId, string $model): ?array
         return null;
     }
     $stmt = db()->prepare(
-        "SELECT input_price, output_price, cached_price, (source_id IS NOT NULL) * 2 + (model <> '*') AS score
+        "SELECT input_price, output_price, cached_price, (source_id IS NOT NULL) * 1 + (model <> '*') * 2 AS score
          FROM price_rules
          WHERE enabled = 1 AND (source_id = ? OR source_id IS NULL) AND (model = ? OR model = '*')
          ORDER BY score DESC, id ASC LIMIT 1"

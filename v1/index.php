@@ -5,6 +5,11 @@
  */
 declare(strict_types=1);
 
+// 请求到达时间：PHP-FPM 收到本次请求的 Unix 时间戳（微秒精度）。
+// 用于日志三时间点的第一点 recv_at，必须在任何业务逻辑（路由/鉴权/读体/限流）之前取，
+// 否则会把前段开销算丢。REQUEST_TIME_FLOAT 由 FPM 在收到请求时写入。
+$recvTs = isset($_SERVER['REQUEST_TIME_FLOAT']) ? (float)$_SERVER['REQUEST_TIME_FLOAT'] : microtime(true);
+
 try {
     // 路由解析、CORS、认证
     [$route, $client, $keyType, $userId, $isAnthropic] = require __DIR__ . '/routes.php';
@@ -94,7 +99,12 @@ $clientProtocol = $isResponses ? 'responses' : ($isAnthropic ? 'anthropic' : 'ch
 // 密钥级复读熔断开关：默认关（原样透传）；开启的密钥流式输出挂载复读检测（防模型复读死循环烧额度）
 $repDetect = !empty($client['rep_detect']) ? true : false;
 $resp = proxy_with_failover($source, $upstreamBody, $stream, $model, $keyType, $clientProtocol, $userId, $autoMode, $modelTier, $repDetect);
-$ms = (int)round((microtime(true) - $t0) * 1000);
+$tEnd = microtime(true);
+$ms = (int)round(($tEnd - $t0) * 1000);
+// 首字节延迟（TTFT）：仅流式有打点，从「发送上游」算到「首个 SSE 数据帧」。
+// 非流式或未捕获记 -1，与库列默认值一致。stream_ttft_get 由 proxy-stream-pipe.php 提供。
+$ttftTs = function_exists('stream_ttft_get') ? stream_ttft_get() : null;
+$ttftMs = $ttftTs !== null ? max(0, (int)round(($ttftTs - $t0) * 1000)) : -1;
 $r = $resp['result'];
 $used = $resp['source'];
 $usedModel = $resp['model'] ?? $model;
@@ -103,9 +113,9 @@ $usedModel = $resp['model'] ?? $model;
 require_once __DIR__ . '/response-handler.php';
 
 if ($r['ok']) {
-    handle_successful_response($resp, $stream, $isResponses, $isAnthropic, $client, $used, $usedModel, $ms, $chars, $reqAt, $upstreamBody);
+    handle_successful_response($resp, $stream, $isResponses, $isAnthropic, $client, $used, $usedModel, $ms, $chars, $reqAt, $upstreamBody, $recvTs, $t0, $tEnd, $ttftMs);
 } else {
-    handle_failed_response($resp, $stream, $isAnthropic, $client, $used, $usedModel, $ms, $chars, $reqAt, $upstreamBody);
+    handle_failed_response($resp, $stream, $isAnthropic, $client, $used, $usedModel, $ms, $chars, $reqAt, $upstreamBody, $recvTs, $t0, $tEnd, $ttftMs);
 }
 
 exit;

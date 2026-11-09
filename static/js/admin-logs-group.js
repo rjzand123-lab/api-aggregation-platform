@@ -43,7 +43,7 @@
                 <td>${+i.stream ? '✓' : '—'}</td>
                 <td>${+i.status ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>'}</td>
                 <td>${+i.status_code}</td>
-                <td>${+i.response_ms}ms</td>
+                <td title="上游耗时 ${+i.response_ms}ms｜首字 ${+i.ttft_ms >= 0 ? (+i.ttft_ms + 'ms') : '非流式/未捕获'}">${+i.response_ms}ms${+i.ttft_ms >= 0 ? ` <span class="muted">(首字 ${+i.ttft_ms}ms)</span>` : ''}</td>
                 <td class="mono">${tokCell(i)}</td>
                 <td class="muted" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;" title="${T(i.error_message)}">${T(i.error_message)}</td>
               </tr>`).join('')}

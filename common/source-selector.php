@@ -9,6 +9,8 @@ require_once __DIR__ . '/source-perms.php';
 require_once __DIR__ . '/source-ratelimit.php';
 require_once __DIR__ . '/source-models.php';
 require_once __DIR__ . '/model-meta.php';
+require_once __DIR__ . '/settings.php';
+require_once __DIR__ . '/abilities.php';
 
 /**
  * 按 免费→快→优先级 排序的源选择（同模型多源时优先免费+快）
@@ -18,7 +20,17 @@ require_once __DIR__ . '/model-meta.php';
 function pick_source(string $model, ?int $keyType = null, ?int $userId = null, ?int $tierHint = null): ?array
 {
     $candidates = [];
+    // 开关关闭：$abilIds=null，循环与原线性扫描逐字一致；开启：先按索引缩小候选，后续过滤不变
+    $abilIds = route_use_abilities() ? selector_ability_ids($model) : null;
+    // 索引未命中→回退扫描（索引未重建或 '*' 透传源场景），避免"索引一空就 503"
+    if ($abilIds !== null && !$abilIds) {
+        $abilIds = null;
+    }
     foreach (sources_for_user($userId) as $source) {
+        // 用户自有源由用户端路由直接改写、无重建钩子（不在本次可改范围），保持原扫描行为
+        if ($abilIds !== null && ($source['user_id'] ?? null) === null && !isset($abilIds[(int)$source['id']])) {
+            continue;
+        }
         if ($tierHint !== null && (int)$source['tier'] !== $tierHint) {
             continue;
         }
@@ -54,8 +66,17 @@ function pick_source(string $model, ?int $keyType = null, ?int $userId = null, ?
 
 function pick_source_after(string $model, int $excludeId, ?int $keyType = null, ?int $userId = null, ?int $tierHint = null): ?array
 {
+    // 同 pick_source：开关关闭时 $abilIds=null，行为与原线性扫描完全一致
+    $abilIds = route_use_abilities() ? selector_ability_ids($model) : null;
+    // 索引未命中→回退扫描（索引未重建或 '*' 透传源场景），避免"索引一空就 503"
+    if ($abilIds !== null && !$abilIds) {
+        $abilIds = null;
+    }
     foreach (sources_for_user($userId) as $source) {
         if ((int)$source['id'] === $excludeId) {
+            continue;
+        }
+        if ($abilIds !== null && ($source['user_id'] ?? null) === null && !isset($abilIds[(int)$source['id']])) {
             continue;
         }
         if ($tierHint !== null && (int)$source['tier'] !== $tierHint) {
@@ -146,6 +167,23 @@ function pick_random_source(?int $keyType, ?int $userId = null, bool $requireVis
                 $visionReal = array_values(array_intersect($real, $vision));
                 if ($visionReal) {
                     $real = $visionReal;
+                }
+            }
+        }
+        // auto 不应选到后台已隐藏（model_catalog.status=0）的模型；
+        // 全部都被隐藏时保留原候选，避免 auto 直接失效。
+        if ($real && function_exists('db_has_table') && db_has_table('model_catalog')) {
+            require_once __DIR__ . '/model-catalog.php';
+            $hidden = [];
+            foreach (model_catalog_all() as $name => $row) {
+                if ((int)($row['status'] ?? 1) !== 1) {
+                    $hidden[(string)$name] = true;
+                }
+            }
+            if ($hidden) {
+                $visible = array_values(array_filter($real, static fn($m): bool => !isset($hidden[(string)$m])));
+                if ($visible) {
+                    $real = $visible;
                 }
             }
         }

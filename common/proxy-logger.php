@@ -31,9 +31,55 @@ function source_key_count(int $keyId, bool $success, int $http = 200): void
     }
 }
 
-/** 记录日志 + 更新源计数（含token统计：输入/输出/命中缓存；sourceKey=实际使用的上游密钥记录；body=完整请求JSON调试用） */
-function log_request(?array $client, ?array $source, ?array $sourceKey, string $model, bool $stream, bool $success, int $http, int $ms, int $chars, string $error, array $tokens = [], ?string $body = null, ?string $requestedAt = null, ?string $errorBody = null): void
+/**
+ * Unix 时间戳（浮点秒）→ DATETIME(3) 字符串（毫秒精度，服务器时区）。
+ * 用整数微秒换算避免浮点误差；三时间点 recv_at/sent_at/resp_at 统一走这里，
+ * 保证与 PHP date() 默认时区一致、可与其他 DATETIME 列直接比较。
+ */
+function ts_datetime3(float $ts): string
 {
+    $us = (int)round($ts * 1000000);
+    $sec = intdiv($us, 1000000);
+    $ms = intdiv($us - $sec * 1000000, 1000);
+    return date('Y-m-d H:i:s', $sec) . sprintf('.%03d', $ms);
+}
+
+/**
+ * 记录日志 + 更新源计数（含 token 统计：输入/输出/命中缓存）。
+ *
+ * 用关联数组传参：字段近 20 个且多为可选，位置参数极易错位（尤其 body / error_body
+ * 这两个大文本，一旦串位会把请求体当错误体存进去，事后无法从日志分辨）。
+ * 键名与 request_logs 列名保持一致，便于对照。
+ *
+ * 常用键：
+ *   client / source / source_key  记录对象（null=未关联）
+ *   model / stream / success       基本信息
+ *   http / ms / ttft_ms            状态码、上游耗时、首字节延迟（-1=非流式）
+ *   chars / error / tokens         字符数、错误、token 统计
+ *   body / error_body              请求体 JSON、上游错误体（大文本，会压缩落盘）
+ *   requested_at                   秒级时间（历史字段）
+ *   recv_ts / sent_ts / resp_ts    接收 / 发送上游 / 上游返回（Unix 浮点秒）
+ */
+function log_request(array $p): void
+{
+    $client      = $p['client'] ?? null;
+    $source      = $p['source'] ?? null;
+    $sourceKey   = $p['source_key'] ?? null;
+    $model       = (string)($p['model'] ?? '');
+    $stream      = (bool)($p['stream'] ?? false);
+    $success     = (bool)($p['success'] ?? false);
+    $http        = (int)($p['http'] ?? 0);
+    $ms          = (int)($p['ms'] ?? 0);
+    $ttftMs      = (int)($p['ttft_ms'] ?? -1);
+    $chars       = (int)($p['chars'] ?? 0);
+    $error       = (string)($p['error'] ?? '');
+    $tokens      = is_array($p['tokens'] ?? null) ? $p['tokens'] : [];
+    $body        = isset($p['body']) && $p['body'] !== null ? (string)$p['body'] : null;
+    $requestedAt = isset($p['requested_at']) && $p['requested_at'] !== null ? (string)$p['requested_at'] : null;
+    $errorBody   = isset($p['error_body']) && $p['error_body'] !== null ? (string)$p['error_body'] : null;
+    $recvTs      = $p['recv_ts'] ?? null;
+    $sentTs      = $p['sent_ts'] ?? null;
+    $respTs      = $p['resp_ts'] ?? null;
     // 载荷落盘：请求体 + 上游响应体压缩写文件（runtime/logs/payload/，DB 只存相对路径）
     // 落盘失败 → 降级：按老逻辑截断 65535 写库（保证日志行不丢），并记告警供后台提醒；
     // 落盘恢复成功 → payload_alert_clear() 自动清除告警，重新走文件。
@@ -52,8 +98,8 @@ function log_request(?array $client, ?array $source, ?array $sourceKey, string $
         }
     }
     db()->prepare(
-        'INSERT INTO request_logs (client_key_id, source_id, source_key_id, source_key_note, model, stream, status, status_code, response_ms, prompt_chars, error_message, prompt_tokens, completion_tokens, cached_tokens, request_body, upstream_error, payload_path, requested_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO request_logs (client_key_id, source_id, source_key_id, source_key_note, model, stream, status, status_code, response_ms, ttft_ms, prompt_chars, error_message, prompt_tokens, completion_tokens, cached_tokens, request_body, upstream_error, payload_path, requested_at, recv_at, sent_at, resp_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )->execute([
         $client ? (int)$client['id'] : null,
         $source ? (int)$source['id'] : null,
@@ -64,6 +110,7 @@ function log_request(?array $client, ?array $source, ?array $sourceKey, string $
         $success ? 1 : 0,
         $http,
         $ms,
+        $ttftMs,
         $chars,
         mb_substr($error, 0, 500, 'UTF-8'),
         (int)($tokens['prompt'] ?? 0),
@@ -73,6 +120,9 @@ function log_request(?array $client, ?array $source, ?array $sourceKey, string $
         $dbErrorBody,
         $payloadPath,
         $requestedAt !== null ? $requestedAt : date('Y-m-d H:i:s'),
+        $recvTs !== null ? ts_datetime3($recvTs) : null,
+        $sentTs !== null ? ts_datetime3($sentTs) : null,
+        $respTs !== null ? ts_datetime3($respTs) : null,
     ]);
     // 全站累计 token（独立表 usage_totals：清空 request_logs 不影响累计；BIGINT 无上限）
     if ($success) {

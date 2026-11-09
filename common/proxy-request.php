@@ -91,6 +91,8 @@ function forward_request(array $source, string $upstreamKey, array $body, bool $
  */
 function forward_request_once(array $source, string $upstreamKey, array $body, bool $stream, string $outProtocol = 'chat', bool $repDetect = false, ?array &$usageRef = null): array
 {
+    // 每次尝试前清除首字节打点：换 Key / 401 兜底重入后，TTFT 应反映最终这次尝试
+    stream_ttft_reset();
     $up = upstream_build_request($source, $upstreamKey, $body, $stream);
     $ch = curl_init($up['url']);
     $retryAfter = null;

@@ -101,9 +101,9 @@ if ($route === 'logs') {
         // 列表只取可查询列（不取 request_body/upstream_error 大文本），载荷在详情页按需读文件
         $dataStmt = db()->prepare(
             'SELECT r.id, r.client_key_id, r.source_id, r.source_key_id, r.source_key_note,
-                    r.model, r.stream, r.status, r.status_code, r.response_ms, r.prompt_chars,
+                    r.model, r.stream, r.status, r.status_code, r.response_ms, r.ttft_ms, r.prompt_chars,
                     r.error_message, r.prompt_tokens, r.completion_tokens, r.cached_tokens, r.cost,
-                    r.payload_path, r.requested_at, r.created_at,
+                    r.payload_path, r.requested_at, r.recv_at, r.sent_at, r.resp_at, r.created_at,
                     (r.payload_path IS NOT NULL OR (r.request_body IS NOT NULL AND r.request_body <> \'\')) AS has_payload,
                     c.name AS client_name, s.name AS source_name,
                     sk.note AS source_key_note

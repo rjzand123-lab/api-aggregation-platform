@@ -18,7 +18,11 @@ function handle_successful_response(
     int $ms,
     int $chars,
     string $reqAt,
-    array $upstreamBody
+    array $upstreamBody,
+    float $recvTs,
+    float $sentTs,
+    float $respTs,
+    int $ttftMs
 ): void {
     $r = $resp['result'];
     
@@ -51,7 +55,24 @@ function handle_successful_response(
         }
     }
     
-    log_request($client, $used, $resp['source_key'] ?? null, $usedModel, $stream, true, $r['http'], $ms, $chars, '', $tokens, json_encode($upstreamBody, JSON_UNESCAPED_UNICODE), $reqAt);
+    log_request([
+        'client'       => $client,
+        'source'       => $used,
+        'source_key'   => $resp['source_key'] ?? null,
+        'model'        => $usedModel,
+        'stream'       => $stream,
+        'success'      => true,
+        'http'         => $r['http'],
+        'ms'           => $ms,
+        'ttft_ms'      => $ttftMs,
+        'chars'        => $chars,
+        'tokens'       => $tokens,
+        'body'         => json_encode($upstreamBody, JSON_UNESCAPED_UNICODE),
+        'requested_at' => $reqAt,
+        'recv_ts'      => $recvTs,
+        'sent_ts'      => $sentTs,
+        'resp_ts'      => $respTs,
+    ]);
     try {
         billing_charge($client, (int)($used['id'] ?? 0), $usedModel, $tokens, billing_last_insert_id());
     } catch (Throwable $e) {
@@ -69,7 +90,11 @@ function handle_failed_response(
     int $ms,
     int $chars,
     string $reqAt,
-    array $upstreamBody
+    array $upstreamBody,
+    float $recvTs,
+    float $sentTs,
+    float $respTs,
+    int $ttftMs
 ): void {
     $r = $resp['result'];
     $diag = msg_diag_summary($upstreamBody);
@@ -114,7 +139,25 @@ function handle_failed_response(
         fastcgi_finish_request();
     }
     
-    log_request($client, $used, $resp['source_key'] ?? null, $usedModel, $stream, false, $r['http'], $ms, $chars, $r['error'], [], json_encode($upstreamBody, JSON_UNESCAPED_UNICODE), $reqAt, $r['body'] . "\n\n=====MSG-DIAG=====\n" . $diag);
+    log_request([
+        'client'       => $client,
+        'source'       => $used,
+        'source_key'   => $resp['source_key'] ?? null,
+        'model'        => $usedModel,
+        'stream'       => $stream,
+        'success'      => false,
+        'http'         => $r['http'],
+        'ms'           => $ms,
+        'ttft_ms'      => $ttftMs,
+        'chars'        => $chars,
+        'error'        => $r['error'],
+        'body'         => json_encode($upstreamBody, JSON_UNESCAPED_UNICODE),
+        'requested_at' => $reqAt,
+        'error_body'   => $r['body'] . "\n\n=====MSG-DIAG=====\n" . $diag,
+        'recv_ts'      => $recvTs,
+        'sent_ts'      => $sentTs,
+        'resp_ts'      => $respTs,
+    ]);
 }
 
 /**

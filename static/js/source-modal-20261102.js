@@ -103,6 +103,9 @@ const SourceModal = (() => {
           <label>附加请求头（JSON对象，可选）</label>
           <textarea name="extra_headers" placeholder='{"X-Api-Key":"sk-xxx"}'>${App.esc(v(src?.extra_headers))}</textarea>
           <label style="margin-top:12px;"><input type="checkbox" name="use_proxy" ${src?.use_proxy ? 'checked' : ''}> 走代理（该源国内无法直连时，经全局代理转发）</label>
+          <label>限流状态码（可选，逗号分隔）</label>
+          <input type="text" name="rate_limit_codes" value="${App.esc(v(src?.rate_limit_codes))}" placeholder="留空 = 仅 429；部分上游用 503/529 表示过载可填 429,503">
+          <p class="hint">该源返回这些状态码时视为「限流」，流式请求会挂起重试（默认 429）。</p>
           <label style="margin-top:12px;"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该源</label>
         </div><!-- /pane-normal -->
         ${isAdmin ? '<div id="pane-relay" style="display:none;"></div>' : ''}
@@ -174,6 +177,8 @@ const SourceModal = (() => {
         model_map: f.model_map.value,
         extra_headers: f.extra_headers.value,
         use_proxy: f.use_proxy.checked ? 1 : 0,
+        // 限流状态码：留空由后端回落默认 429；填写则后端校验并归一化
+        rate_limit_codes: (f.rate_limit_codes?.value || '').trim(),
         status: f.status.checked ? 1 : 0,
         // 模型标签：model_meta（免费/多模态/编程/聊天 + 测速）。数据随 models 全量提交，后端覆盖写
         model_meta: Object.fromEntries(models.map(m => [m.id, {

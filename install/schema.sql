@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS api_sources (
     model_map TEXT COMMENT '模型映射，JSON对象 {客户端模型: 上游模型}',
     extra_headers TEXT COMMENT '附加请求头，JSON对象 {Header: 值}',
     use_proxy TINYINT NOT NULL DEFAULT 0 COMMENT '走代理开关:0=直连 1=经代理转发',
+    rate_limit_codes VARCHAR(64) NOT NULL DEFAULT '' COMMENT '限流HTTP状态码，逗号分隔（如429,503）；空=默认仅429',
     priority INT NOT NULL DEFAULT 100 COMMENT '优先级，越小越先被使用',
     status TINYINT NOT NULL DEFAULT 1 COMMENT '0=禁用 1=启用',
     request_count INT NOT NULL DEFAULT 0 COMMENT '累计请求数',
@@ -100,6 +101,7 @@ CREATE TABLE IF NOT EXISTS request_logs (
     status TINYINT NOT NULL DEFAULT 0 COMMENT '0=失败 1=成功',
     status_code INT NOT NULL DEFAULT 0 COMMENT '上游HTTP状态码',
     response_ms INT NOT NULL DEFAULT 0 COMMENT '响应耗时(毫秒)',
+    ttft_ms INT NOT NULL DEFAULT -1 COMMENT '首字节延迟TTFT(毫秒)；-1=非流式/未捕获',
     prompt_chars INT NOT NULL DEFAULT 0 COMMENT '提示词字符数',
     error_message VARCHAR(500) NOT NULL DEFAULT '' COMMENT '错误信息',
     prompt_tokens INT NOT NULL DEFAULT 0 COMMENT '输入token',
@@ -109,7 +111,10 @@ CREATE TABLE IF NOT EXISTS request_logs (
     request_body MEDIUMTEXT NULL COMMENT '请求体完整JSON（调试用）；有 payload_path 时此列不存正文',
     upstream_error MEDIUMTEXT NULL COMMENT '上游返回的原始错误体(JSON/文本)',
     payload_path VARCHAR(120) NULL COMMENT '载荷文件相对路径（runtime/logs/payload/，空=老数据或落盘降级）',
-    requested_at DATETIME NULL COMMENT '客户端请求发起时间（服务器时间，比created_at更准确）',
+    requested_at DATETIME NULL COMMENT '发送上游请求时间（秒级，历史字段；毫秒级看 sent_at）',
+    recv_at DATETIME(3) NULL COMMENT '网站接收请求时间（毫秒级，PHP-FPM 入口）',
+    sent_at DATETIME(3) NULL COMMENT '发送上游请求时间（毫秒级）',
+    resp_at DATETIME(3) NULL COMMENT '上游返回完成时间（毫秒级）',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_created (created_at),
     INDEX idx_client (client_key_id),
@@ -213,6 +218,45 @@ CREATE TABLE IF NOT EXISTS redeem_codes (
     UNIQUE KEY uk_code (code),
     INDEX idx_status_batch (status, batch_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='充值卡密';
+
+-- 模型目录（全局一等对象）：一行一个裸模型名（不带档位前缀），由 migrate 第 31 步建表并回填
+CREATE TABLE IF NOT EXISTS model_catalog (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  model_name VARCHAR(191) NOT NULL COMMENT '对外模型ID（唯一，不带档位前缀）',
+  upstream_name VARCHAR(191) NOT NULL DEFAULT '' COMMENT '默认上游模型名，空=同model_name',
+  vendor VARCHAR(64) NOT NULL DEFAULT '',
+  context_len INT UNSIGNED NOT NULL DEFAULT 0,
+  capabilities TEXT NULL COMMENT 'JSON: {"vision":true,...}',
+  tags VARCHAR(255) NOT NULL DEFAULT '',
+  status TINYINT NOT NULL DEFAULT 1 COMMENT '1=对用户可见 0=隐藏',
+  coding_ref SMALLINT NOT NULL DEFAULT 0,
+  coding_manual TINYINT NOT NULL DEFAULT 0,
+  is_free TINYINT NOT NULL DEFAULT 0,
+  sort INT NOT NULL DEFAULT 100,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_model_name (model_name),
+  KEY idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='模型目录（全局一等对象）';
+
+-- 模型ID别名（兼容层）：旧对外 ID（free/xxx、免费/xxx、族前缀/xxx）→ 裸模型名
+CREATE TABLE IF NOT EXISTS model_aliases (
+  alias VARCHAR(191) NOT NULL PRIMARY KEY COMMENT '旧对外ID，如 free/gpt-4o',
+  model_name VARCHAR(191) NOT NULL,
+  KEY idx_model (model_name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='模型ID别名（兼容层）';
+
+-- 模型×渠道可用索引（路由用）：由 migrate 第 33 步建表并回填，可从 api_sources 全量重建
+CREATE TABLE IF NOT EXISTS abilities (
+  model_name VARCHAR(191) NOT NULL,
+  channel_id INT UNSIGNED NOT NULL,
+  enabled TINYINT NOT NULL DEFAULT 1,
+  priority INT NOT NULL DEFAULT 100,
+  weight INT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (model_name, channel_id),
+  KEY idx_lookup (model_name, enabled, priority)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='模型×渠道可用索引（路由用，可从 api_sources 全量重建）';
 
 -- =============================================
 -- 示例API源（安装时写入，密钥留空，安装后在后台填写）

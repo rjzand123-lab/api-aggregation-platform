@@ -5,10 +5,17 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../common/probe.php';
+require_once __DIR__ . '/../common/model-resolve.php';
 
 function select_model(array $body, ?int $keyType, ?int $userId, bool $hasMultimodal): array
 {
-    [$model, $modelTier] = split_model_prefix((string)($body['model'] ?? ''));
+    $raw = (string)($body['model'] ?? '');
+    // 新模式（默认）：裸模型名，档位不再由前缀推导；旧前缀 ID 走别名表，行为不变
+    if (expose_bare_model_ids()) {
+        return select_bare_model($raw, $keyType, $userId, $hasMultimodal);
+    }
+    // 以下为 expose_bare_model_ids=0 的回滚分支：维持「必须带档位前缀」的旧行为
+    [$model, $modelTier] = split_model_prefix($raw);
     $autoMode = ($model === '' || strtolower($model) === 'auto');
     
     // 除 auto 外必须能解析档位：档位模式裸名拒绝；family 模式裸名/族前缀走源推导
@@ -24,6 +31,24 @@ function select_model(array $body, ?int $keyType, ?int $userId, bool $hasMultimo
     } else {
         return select_specific_model($model, $keyType, $userId, $modelTier);
     }
+}
+
+/**
+ * 裸名模式选源（expose_bare_model_ids=1）：
+ * - 别名命中（free/xxx、免费/xxx、agnes/xxx…）→ 裸名 + 前缀档位（带档位前缀仍强制该档位）
+ * - 裸名命中目录/源 → 不推导档位，同模型多档位交给 pick_source 的免费优先/速度/优先级规则
+ * - 目录隐藏 → 已下架；完全不认识 → model_not_found；认识但当前密钥不可达 → 无可用源/类型不符
+ */
+function select_bare_model(string $raw, ?int $keyType, ?int $userId, bool $hasMultimodal): array
+{
+    $raw = trim($raw);
+    if ($raw === '' || strtolower($raw) === 'auto') {
+        return select_auto_model($keyType, $userId, $hasMultimodal);
+    }
+    $resolved = model_resolve_request($raw);
+    $model = (string)$resolved['model'];
+    model_resolve_guard($model);
+    return select_specific_model($model, $keyType, $userId, $resolved['tier']);
 }
 
 function reject_bare_model_name(string $model, ?int $keyType, ?int $userId): void

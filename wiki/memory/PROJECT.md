@@ -343,3 +343,13 @@
 - **结论**：【补充教训】①跨 <script> 的顶层 const 是全局词法绑定，不是 window 属性：判断另一个脚本里的模块是否存在必须用 `typeof Xxx !== 'undefined'`，写成 `window.Xxx` 恒为 undefined（本次导致反代 Tab 点击无反应，整块 mountTabs 被静默跳过）。②bump 查询串（?v=N）对 12h 静态缓存不可靠，本次仍踩坑：用户拿不到新 JS 导致修复不生效——改文件名（-20261102 后缀）才是根治，知识库此前已记录却仍先用 ?v=，以后改 JS 一律直接改文件名。③模块化 JS 缺依赖时不要静默失效：console.error + 用户可见提示，否则线上表现为「按钮点了没反应」且日志无痕迹。④脚本引用顺序应按依赖排列（被依赖的在前），并对可选模块做 typeof 降级兜底。
 - **依据**：source-modal-20261102.js（typeof 判断替代 window.X）、admin/sources.html 脚本引用顺序；本次先 bump ?v=10→11 后用户仍加载旧文件、点 Tab 无反应；commit be6b90c
 - **更新**：2026-11-02
+
+## 模型目录 model_catalog（Step A 已落地）
+- **结论**：模型已提升为全局一等对象：migrate 版本 32 建 model_catalog（model_name 唯一，status 控可见，capabilities 用 TEXT 存 JSON，MySQL 5.7 兼容）+ model_aliases（旧档位前缀 ID→裸名，516 条），从 api_sources.models+model_meta 幂等回填（47 行）。后台新增「模型」页（admin/models.html + admin-models-{render,actions}-20261109.js），API = route=models/model_save/model_toggle。三步定价视图：price(全站精确价)→source_price_count(源级价条数)→price_default(全站 '*')，避免把「吃默认价」误判成「未定价」。对外 /v1 路由与计费路径未改（别名表供 Step D 用）。实测 47 模型中 45 个近 30 天 0 请求、45 个无专属价。
+- **依据**：common/model-catalog.php + common/model-catalog-stats.php + api/admin-routes/models.php + migrate.php 第31步(DB_MIGRATION_VERSION=32)；docs/model-layer-refactor.md
+- **更新**：2026-11-09
+
+## 模型分层改造 Step B/C/D 落地
+- **结论**：模型分层改造 Step B/C/D 已全部落地（2026-11-09）：①计费 billing_price 改三级权重 源+精确3 > 全站+精确2 > 源+通配1 > 全站+通配0（此前源通配会遮蔽全站精确价）；②模型标签以 model_catalog 为准（is_free/vision/coding/coding_ref/coding_manual），model_meta 只剩按源的 speed_ms/speed_at，标签保存同时写目录；③路由改查 abilities 物化索引（migrate v33 建表，4700 组新旧选源等价性比对 0 不一致），settings.route_use_abilities=1 已开、代码默认 '0' 可回滚，索引空时自动回退扫描保住 '*' 透传；④对外模型 ID 去档位前缀，/v1/models 输出裸名一模型一行且只出 status=1，旧前缀 ID 走 model_aliases 全兼容（516 条全量验证），settings.expose_bare_model_ids 默认 1 可回滚。auto 选源已排除隐藏模型。sidebar.js 按项目约定改文件名 static/js/sidebar-20261109.js（旧地址留兼容垫片）。
+- **依据**：common/billing-helpers.php、common/model-meta.php、common/abilities.php、common/source-selector.php、common/model-resolve.php、v1/models.php、v1/model-selector.php、migrate v33、settings.route_use_abilities/expose_bare_model_ids
+- **更新**：2026-11-09

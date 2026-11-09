@@ -3,6 +3,7 @@
    会话安全：管理端/个人中心各自独立的空闲超时（分钟，0=不限制）
    营销激励：注册赠额 + 每日签到（配置存 settings 表）
    模型命名模式：全局决定 /v1/models 模型 ID 的前缀样式（settings.naming_mode）
+   路由与模型 ID：两个运行时开关（卡片逻辑见 admin-settings-routing.js）
    写入口仅限管理员会话 + CSRF
    ============================================================ */
 'use strict';
@@ -14,13 +15,16 @@
   const view = document.getElementById('app-view');
   const T = App.esc;
 
-  let d, m, n, g;
+  let d, m, n, g, rt;
   try { d = await Api.call('/api/admin.php?route=session_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
   try { m = await Api.call('/api/admin.php?route=marketing_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
   try { n = await Api.call('/api/admin.php?route=naming_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
   // 调试开关读取失败不应阻塞整页设置
   try { g = await Api.call('/api/admin.php?route=debug_status', {}, true); }
   catch (e) { g = { enabled: 0, config_default: 0, flag_file: 0, log_bytes: 0 }; }
+  // 路由开关同理：失败按契约默认值（索引关 / 对外裸名开）渲染，不阻塞整页
+  try { rt = await Api.call('/api/admin.php?route=routing_settings', {}, true); }
+  catch (e) { rt = { use_abilities: 0, expose_bare: 1 }; }
 
   const namingRadios = Object.keys(n.modes || {}).map(k => {
     const opt = n.modes[k];
@@ -117,7 +121,11 @@
       <div id="naming-preview" style="display:flex;gap:8px;flex-wrap:wrap;">${namingPreview(n.mode)}</div>
       <button class="btn primary" id="naming-save" style="margin-top:14px;">保存命名模式</button>
     </div>
+
+    ${AdminSettingsRouting.card(rt)}
     </div>`;
+
+  AdminSettingsRouting.mount(view);
 
   document.getElementById('idle-form').addEventListener('submit', async e => {
     e.preventDefault();

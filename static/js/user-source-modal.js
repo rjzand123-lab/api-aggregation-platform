@@ -75,6 +75,9 @@ const UserSourceModal = (() => {
           <textarea name="model_map" placeholder='{"deepseek":"deepseek-v4-pro"}'>${App.esc(v(src?.model_map))}</textarea>
           <label>附加请求头（JSON对象，可选）</label>
           <textarea name="extra_headers" placeholder='{"X-Api-Key":"sk-xxx"}'>${App.esc(v(src?.extra_headers))}</textarea>
+          <label>限流状态码（可选，逗号分隔）</label>
+          <input type="text" name="rate_limit_codes" value="${App.esc(v(src?.rate_limit_codes))}" placeholder="留空 = 仅 429；部分服务商用 503/529 表示过载可填 429,503">
+          <p class="hint">该源返回这些状态码时视为「限流」，流式请求会挂起重试（默认 429）。</p>
           <label style="margin-top:12px;"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该源</label>
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>
@@ -208,6 +211,8 @@ const UserSourceModal = (() => {
         vision_models: models.filter(m => m.on && m.vis).map(m => m.id),
         model_map: f.model_map.value,
         extra_headers: f.extra_headers.value,
+        // 限流状态码：留空由后端回落默认 429；填写则后端校验并归一化
+        rate_limit_codes: (f.rate_limit_codes?.value || '').trim(),
         status: f.status.checked ? 1 : 0,
         // 模型标签：model_meta（免费/多模态/编程/聊天 + 测速）
         model_meta: Object.fromEntries(models.map(m => [m.id, {
