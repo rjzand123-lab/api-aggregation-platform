@@ -57,6 +57,17 @@ function model_catalog_request_counts(): array
     return $out;
 }
 
+/** 反代倍率聚合：[model_name => [最小非空倍率, 提供该倍率的渠道数]]（无值=null/0） */
+function model_catalog_multipliers(): array
+{
+    $out = [];
+    foreach (db()->query('SELECT model_id, MIN(multiplier) AS mn, COUNT(DISTINCT source_id) AS c
+        FROM model_meta WHERE multiplier IS NOT NULL GROUP BY model_id')->fetchAll() as $r) {
+        $out[(string)$r['model_id']] = ['multiplier' => (float)$r['mn'], 'sources' => (int)$r['c']];
+    }
+    return $out;
+}
+
 /** 渠道归属：显式绑定只数 models 里写明的源；含 '*' 的透传源进 channels 但不占 channel_count */
 function model_catalog_channels(array $sources, string $model): array
 {
@@ -78,8 +89,10 @@ function model_catalog_channels(array $sources, string $model): array
 }
 
 /**
- * 目录统计：[model_name => channel_count/enabled_channel_count/channels/price/price_default/source_price_count/req30]
+ * 目录统计：[model_name => channel_count/enabled_channel_count/channels/price/price_default/source_price_count/req30/multiplier/multiplier_sources]
  * price 为 null 且 source_price_count=0 才是真正的「未定价」（只会走全站默认价）。
+ * multiplier 取所有渠道里最小的非空倍率（越低越便宜），multiplier_sources=提供该倍率的渠道数；
+ * 无渠道提供时为 null / 0（不是 0 倍率）。
  */
 function model_catalog_stats(): array
 {
@@ -93,6 +106,7 @@ function model_catalog_stats(): array
     $default = model_catalog_default_price();
     $srcPrice = model_catalog_source_price_counts();
     $req30 = model_catalog_request_counts();
+    $mults = model_catalog_multipliers();
     $out = [];
     foreach (model_catalog_all() as $name => $row) {
         [$channels, $bound, $enabled] = model_catalog_channels($sources, (string)$name);
@@ -104,6 +118,8 @@ function model_catalog_stats(): array
             'price_default'         => $default,
             'source_price_count'    => $srcPrice[$name] ?? 0,
             'req30'                 => $req30[$name] ?? 0,
+            'multiplier'            => $mults[$name]['multiplier'] ?? null,
+            'multiplier_sources'    => $mults[$name]['sources'] ?? 0,
         ];
     }
     return $out;

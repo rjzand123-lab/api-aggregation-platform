@@ -54,6 +54,13 @@
     view.querySelectorAll('.cell-fold').forEach(td => td.addEventListener('click', () => {
       td.classList.toggle('fold-open');
     }));
+    // 明细行展开：默认 display:none，点主行「模型数」切换（与模型管理页渠道明细同一写法）
+    view.querySelectorAll('[data-ex]').forEach(btn => btn.addEventListener('click', () => {
+      const det = btn.closest('tr').nextElementSibling;
+      if (det && det.hasAttribute('data-detail')) {
+        det.style.display = det.style.display === 'none' ? '' : 'none';
+      }
+    }));
   }
 
   async function refresh() {

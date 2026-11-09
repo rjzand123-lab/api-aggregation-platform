@@ -53,14 +53,46 @@ const RelayRender = (() => {
       '<td class="mono">' + T(it.account || '—') + '</td>' +
       '<td class="cell-fold mono" title="点击展开/收起完整URL">' + T(it.base_url) + '</td>' +
       '<td><span class="badge ' + (it.key_count ? 'on' : 'off') + '">' + T(it.key_count) + ' 个密钥</span></td>' +
-      '<td>' + T(it.model_count || 0) + '</td>' +
+      '<td><button type="button" class="btn sm ghost" data-ex="1" title="展开/收起账号与模型明细">' +
+      T(it.model_count || 0) + '</button></td>' +
       '<td><span class="badge ' + (on ? 'on' : 'off') + ' relay-status" data-id="' + T(it.id) +
       '" style="cursor:pointer;" title="点击切换启用/停用">' + (on ? '启用' : '停用') + '</span></td>' +
       '<td><div class="row-actions">' +
       '<button type="button" class="btn sm ghost" data-act="edit" data-id="' + T(it.id) + '">编辑</button>' +
       '<button type="button" class="btn sm ghost" data-act="test" data-id="' + T(it.id) + '">测试</button>' +
       '<button type="button" class="btn sm danger" data-act="delete" data-id="' + T(it.id) + '">删除</button>' +
-      '</div></td></tr>';
+      '</div></td></tr>' + detailRow(it);
+  }
+
+  /**
+   * ① 展开明细行（默认 display:none，主行「模型数」按钮切换）：
+   *   账号块 = keys 全部密钥（备注 + 脱敏账号 + 启用/停用徽章）
+   *   模型块 = model_rows（模型名 + ×倍率，null 显示灰「—」，支持图片加 🖼）
+   * 后端只下发脱敏 account 标签，不返回 key_value，本页永不渲染完整凭据。
+   */
+  function detailRow(it) {
+    const keys = Array.isArray(it.keys) ? it.keys : [];
+    const mrows = Array.isArray(it.model_rows) ? it.model_rows : [];
+    const accs = keys.length ? keys.map(k => {
+      // enabled 兼容 1/0 与 true/false 两种后端形态
+      const on = !(k.enabled === false || k.enabled === 0 || k.enabled === '0');
+      return '<div class="muted" style="line-height:1.9;">' +
+        '<span class="badge ' + (on ? 'on' : 'off') + ' sm">' + (on ? '启用' : '停用') + '</span> ' +
+        T(k.note || '（无备注）') + ' · <span class="mono">' + T(k.account || '—') + '</span></div>';
+    }).join('') : '<div class="muted">该渠道没有密钥</div>';
+    const mdl = mrows.length ? mrows.map(m => {
+      const has = !(m.multiplier === null || m.multiplier === undefined || m.multiplier === '');
+      return '<div class="muted" style="line-height:1.9;">' +
+        '<span class="badge off sm">' + T(m.id) + '</span> ' +
+        (has ? '<span class="badge mid sm">×' + T(+m.multiplier) + '</span>'
+          : '<span class="muted" title="该渠道未提供倍率">—</span>') +
+        (m.vision ? ' <span title="支持图片输入">🖼</span>' : '') + '</div>';
+    }).join('') : '<div class="muted">该渠道暂无模型</div>';
+    return '<tr data-detail="1" style="display:none;"><td colspan="8" style="padding:8px 14px;">' +
+      '<div class="hint" style="display:inline;">账号 ' + T(keys.length) + '：</div>' +
+      '<div style="margin:6px 0 12px;">' + accs + '</div>' +
+      '<div class="hint" style="display:inline;">模型 ' + T(mrows.length) + '：</div>' +
+      '<div style="margin-top:6px;">' + mdl + '</div></td></tr>';
   }
 
   function sourcesCard(items) {

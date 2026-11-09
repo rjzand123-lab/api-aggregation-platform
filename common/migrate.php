@@ -33,7 +33,7 @@ if (!function_exists('db_has_table')) {
 }
 
 /** 迁移版本号：新增迁移步骤时 +1，同时确保旧版本标记文件失效（重新执行迁移后自动覆盖） */
-define('DB_MIGRATION_VERSION', '34');
+define('DB_MIGRATION_VERSION', '35');
 
 /** 执行迁移（重复调用安全）；首次完成后写入版本标记，后续请求直接跳过全部检测 */
 function migrate_db(): void
@@ -234,6 +234,12 @@ function migrate_misc(): void
     if (!db_has_column('model_meta', 'coding_manual')) {
         db()->prepare("ALTER TABLE model_meta ADD COLUMN
             coding_manual TINYINT NOT NULL DEFAULT 0 COMMENT '人工覆盖标记:1=人工填写过参考分（脚本不再覆盖）' AFTER coding_ref_at")->execute();
+    }
+    // 35. 反代积分倍率（源×模型维度）：WorkBuddy/Qoder 目录已解析出 multiplier，
+    //     落 model_meta 才能保存后不丢；NULL=上游未提供，数值越低越便宜。
+    if (!db_has_column('model_meta', 'multiplier')) {
+        db()->prepare("ALTER TABLE model_meta ADD COLUMN
+            multiplier DECIMAL(10,4) NULL COMMENT '反代积分倍率（越低越便宜；NULL=上游未提供）' AFTER coding_manual")->execute();
     }
     if (!db_has_column('client_keys', 'prefer')) {
         db()->prepare("ALTER TABLE client_keys ADD COLUMN

@@ -221,6 +221,26 @@ CREATE TABLE IF NOT EXISTS redeem_codes (
     INDEX idx_status_batch (status, batch_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='充值卡密';
 
+-- 模型级标签：源×模型维度（model_meta）；倍率仅反代源有值，NULL=上游未提供
+CREATE TABLE IF NOT EXISTS model_meta (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    source_id INT UNSIGNED NOT NULL COMMENT 'api_sources.id',
+    model_id VARCHAR(191) NOT NULL COMMENT '模型ID（源内名称）',
+    speed_ms INT NOT NULL DEFAULT 0 COMMENT '实测最快延迟(毫秒)，0=未测',
+    is_free TINYINT NOT NULL DEFAULT 0 COMMENT '免费:0=付费 1=免费',
+    vision TINYINT NOT NULL DEFAULT 0 COMMENT '多模态(图片):0=否 1=是',
+    coding TINYINT NOT NULL DEFAULT 0 COMMENT '编程能力强:0=否 1=是',
+    coding_ref SMALLINT NOT NULL DEFAULT 0 COMMENT '编程参考分0-100：公开信号打分或人工权威分，0=未标注',
+    coding_ref_note VARCHAR(191) NOT NULL DEFAULT '' COMMENT '参考分来源标注（厂商报告/榜单名+日期）',
+    coding_ref_at DATETIME NULL COMMENT '参考分数据采集/更新时间',
+    coding_manual TINYINT NOT NULL DEFAULT 0 COMMENT '人工覆盖标记:1=人工填写过参考分（脚本不再覆盖）',
+    multiplier DECIMAL(10,4) NULL COMMENT '反代积分倍率（越低越便宜；NULL=上游未提供）',
+    chat TINYINT NOT NULL DEFAULT 1 COMMENT '适合聊天:0=否 1=是',
+    speed_at DATETIME NULL COMMENT '最近一次测速时间',
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_source_model (source_id, model_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='模型级标签(速度/免费/能力)，/v1/models 展示与路由排序用';
+
 -- 模型目录（全局一等对象）：一行一个裸模型名（不带档位前缀），由 migrate 第 31 步建表并回填
 CREATE TABLE IF NOT EXISTS model_catalog (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
