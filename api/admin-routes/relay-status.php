@@ -40,7 +40,6 @@ const RELAY_EXPECTED_FILES = [
     'kiro'       => ['auth', 'token', 'catalog', 'upstream', 'device', 'eventstream', 'messages', 'profile', 'stream'],
     'gemini-cli' => ['auth', 'token', 'catalog', 'upstream', 'messages', 'project', 'response', 'stream', 'tools'],
 ];
-const RELAY_PROBE_TTL = 300;
 /** 境外端点代表协议；后续 codex/grok 登记后自动纳入 */
 const RELAY_OVERSEAS_PROTOCOLS = ['gemini-cli', 'codex', 'grok'];
 /** 实现文件统计：glob 实测 present，差集得到 missing，total = present + missing */
@@ -61,59 +60,8 @@ function relay_impl_files(string $id): array
     }
     return ['total' => $present + count($missing), 'present' => $present, 'missing' => $missing];
 }
-/** 读取探测缓存；不存在、损坏或超过 TTL 一律 unknown */
-function relay_probe_cache(string $id): array
-{
-    $unknown = ['state' => 'unknown', 'http' => 0, 'ms' => 0, 'checked_at' => 0];
-    $raw = setting_get('relay_probe_' . $id, '');
-    if ($raw === '') {
-        return $unknown;
-    }
-    $d = json_decode($raw, true);
-    if (!is_array($d)) {
-        return $unknown;
-    }
-    $checked = (int)($d['checked_at'] ?? 0);
-    $state = (string)($d['state'] ?? '');
-    if ($checked <= 0 || time() - $checked > RELAY_PROBE_TTL || !in_array($state, ['ok', 'fail'], true)) {
-        return $unknown;
-    }
-    return [
-        'state'      => $state,
-        'http'       => (int)($d['http'] ?? 0),
-        'ms'         => (int)($d['ms'] ?? 0),
-        'checked_at' => $checked,
-    ];
-}
-/** 对 URL 的 host 发一次 HEAD（3 秒、不跟随重定向）；拿到任意 HTTP 状态即视为可达 */
-function relay_probe_host(string $url): array
-{
-    $p = parse_url($url);
-    $host = strtolower((string)($p['host'] ?? ''));
-    if ($host === '') {
-        return ['state' => 'fail', 'http' => 0, 'ms' => 0];
-    }
-    $scheme = ($p['scheme'] ?? '') === 'http' ? 'http' : 'https';
-    $port = isset($p['port']) ? ':' . (int)$p['port'] : '';
-    $ch = curl_init($scheme . '://' . $host . $port . '/');
-    curl_setopt_array($ch, [
-        CURLOPT_NOBODY         => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HEADER         => false,
-        CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_CONNECTTIMEOUT => 3,
-        CURLOPT_TIMEOUT        => 3,
-        CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_SSL_VERIFYHOST => 2,
-        CURLOPT_USERAGENT      => 'Mozilla/5.0 (compatible; RelayStatusProbe/1.0)',
-    ]);
-    curl_exec($ch);
-    $errno = curl_errno($ch);
-    $http = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $ms = (int)round((float)curl_getinfo($ch, CURLINFO_TOTAL_TIME) * 1000);
-    curl_close($ch);
-    return ['state' => ($errno === 0 && $http > 0) ? 'ok' : 'fail', 'http' => $http, 'ms' => $ms];
-}
+require_once __DIR__ . '/../../common/relay-probe.php';
+
 /** 组装每家协议的状态行（顺序与 relay_protocols() 一致） */
 function relay_status_items(): array
 {
