@@ -66,7 +66,9 @@ function model_catalog_channels(array $sources, string $model): array
         if (!$explicit && !in_array('*', $s['list'], true)) {
             continue;
         }
-        $channels[] = ['id' => (int)$s['id'], 'name' => (string)$s['name'], 'tier' => (int)$s['tier'], 'enabled' => (int)$s['enabled']];
+        // protocol 供前端区分普通/反代渠道（反代协议见 common/relay.php）
+        $channels[] = ['id' => (int)$s['id'], 'name' => (string)$s['name'], 'tier' => (int)$s['tier'],
+            'enabled' => (int)$s['enabled'], 'protocol' => (string)($s['protocol'] ?? '')];
         if ($explicit) {
             $bound++;
             $enabled += (int)$s['enabled'] === 1 ? 1 : 0;
@@ -82,7 +84,7 @@ function model_catalog_channels(array $sources, string $model): array
 function model_catalog_stats(): array
 {
     $sources = [];
-    foreach (db()->query('SELECT id, name, tier, status AS enabled, models FROM api_sources ORDER BY priority ASC, id ASC')->fetchAll() as $s) {
+    foreach (db()->query('SELECT id, name, tier, status AS enabled, models, protocol FROM api_sources ORDER BY priority ASC, id ASC')->fetchAll() as $s) {
         $list = json_decode((string)$s['models'], true);
         $s['list'] = is_array($list) ? $list : [];
         $sources[] = $s;

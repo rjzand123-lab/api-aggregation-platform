@@ -2,6 +2,8 @@
 /** 用户 API 源列表和模型查询路由 */
 declare(strict_types=1);
 
+require_once __DIR__ . '/../../common/relay.php';
+
 require_once __DIR__ . '/../../common/model-tiers.php';
 require_once __DIR__ . '/../../common/model-resolve.php';
 
@@ -86,6 +88,10 @@ if ($route === 'sources') {
         $s['vision_models'] = json_decode((string)($s['vision_models'] ?? '[]'), true) ?: [];
         // 模型标签：model_meta（前端弹窗展示勾选/测速结果）
         $s['model_meta'] = model_meta_for_source((int)$s['id']);
+        // 反代判定由后端单一来源给出（relay_protocols），前端不再镜像协议表
+        $s['is_relay'] = relay_is_relay_source($s);
+        $s['relay_name'] = $s['is_relay']
+            ? (string)(relay_protocols()[(string)$s['protocol']]['name'] ?? $s['protocol']) : '';
     }
     unset($s);
     api_ok(['sources' => $rows]);

@@ -1,7 +1,7 @@
 /* ============================================================
    管理后台 · 模型管理（admin/models.html）— 渲染层
    职责：模型表格行 / 渠道明细行 / 价格与标签单元格 / 空状态 / 翻页器
-   依赖：common.js（App.esc / App.TIERS）；被 admin-models-20261109.js 调用
+   依赖：common.js（App.esc / App.TIERS）；被 admin-models-20261109-2.js 调用
    说明：本文件只负责「拼 HTML 字符串」，所有动态文本一律经 App.esc 转义
    ============================================================ */
 'use strict';
@@ -10,6 +10,10 @@ window.ModelsRender = (() => {
   const T = App.esc;
   const price = n => (+n || 0).toFixed(4);
   const tierName = t => (App.TIERS || [])[+t] || '';
+  // 反代协议展示名（与 common/relay.php 的 relay_protocols() 同步）；
+  // 未登记协议一律按普通渠道处理，与后端 relay_is_relay_protocol() 语义一致。
+  const RELAY = { workbuddy: 'WorkBuddy' };
+  const isRelay = p => Object.prototype.hasOwnProperty.call(RELAY, String(p || ''));
 
   /** 价格：专属价 → 源级价(×N) → 全站默认价 → 未定价，逐级降级显示 */
   function priceCell(it) {
@@ -65,9 +69,16 @@ window.ModelsRender = (() => {
   /** 渠道明细行：默认收起，紧跟主行，主行「渠道数」按钮切换显隐 */
   function channelRow(it) {
     const chs = Array.isArray(it.channels) ? it.channels : [];
+    // 反代渠道：amber(warn) 徽章 + 「反代｜」前缀，与普通渠道一眼区分（沿用现有 badge 类）
     const body = chs.length
-      ? chs.map(c => '<span class="badge ' + (+c.enabled ? 'on' : 'off') + ' sm" title="' +
-          (+c.enabled ? '启用' : '停用') + ' · ' + T(tierName(c.tier)) + '">' + T(c.name) + '</span>').join(' ')
+      ? chs.map(c => {
+          const relay = isRelay(c.protocol);
+          const cls = +c.enabled ? (relay ? 'warn' : 'on') : 'off';
+          return '<span class="badge ' + cls + ' sm" title="' +
+            (+c.enabled ? '启用' : '停用') + ' · ' + T(tierName(c.tier)) +
+            (relay ? ' · 反代渠道 ' + T(RELAY[c.protocol] || c.protocol) : '') + '">' +
+            (relay ? '反代｜' : '') + T(c.name) + '</span>';
+        }).join(' ')
       : '<span class="muted">该模型未绑定任何 API 源渠道</span>';
     return '<tr style="display:none;"><td colspan="8" style="padding:8px 14px;">' +
       '<span class="hint" style="display:inline;margin-right:8px;">渠道明细：</span>' + body + '</td></tr>';
@@ -112,5 +123,20 @@ window.ModelsRender = (() => {
       (page < pages ? ' <a href="#" data-pg="' + (page + 1) + '">下一页 ›</a>' : '');
   }
 
-  return { row, empty, pager };
+  /**
+   * 前端「渠道类型」筛选：
+   *   normal = 含普通渠道（至少一个非反代渠道）
+   *   relay  = 仅反代渠道（有渠道且全部为反代渠道）
+   * 空 type 原样返回；协议缺失按普通渠道处理。
+   */
+  function filterChannels(items, type) {
+    if (!type) return items;
+    return items.filter(it => {
+      const chs = Array.isArray(it.channels) ? it.channels : [];
+      const hasNormal = chs.some(c => !isRelay(c.protocol));
+      return type === 'normal' ? hasNormal : (chs.length > 0 && !hasNormal);
+    });
+  }
+
+  return { row, empty, pager, isRelay, filterChannels };
 })();

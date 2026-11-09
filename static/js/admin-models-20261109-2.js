@@ -2,7 +2,7 @@
    管理后台 · 模型管理（admin/models.html）— 主文件
    职责：拉取 models 列表 / 搜索防抖与筛选 / 表格与徽章填充 / 分页
    依赖：common.js、api.js、admin-common.js、
-         admin-models-render-20261109.js（渲染）、admin-models-actions-20261109.js（开关/弹窗）
+         admin-models-render-20261109-2.js（渲染）、admin-models-actions-20261109.js（开关/弹窗）
    接口：GET  route=models（q/status/hint/page/size）
    ============================================================ */
 'use strict';
@@ -21,12 +21,12 @@
     return;
   }
 
-  // 筛选状态：q 模型名 / status 可见性（1可见 0隐藏）/ hint 快捷筛选 / page 页码
-  const state = { q: '', status: '', hint: '', page: 1, size: 50 };
+  // 筛选状态：q 模型名 / status 可见性（1可见 0隐藏）/ hint 快捷筛选 / chtype 渠道类型（纯前端）/ page 页码
+  const state = { q: '', status: '', hint: '', chtype: '', page: 1, size: 50 };
   let data = { items: [], total: 0, page: 1, size: 50, summary: {} };
   let timer = null; // 搜索防抖句柄（300ms）
 
-  const hasFilter = () => !!(state.q || state.status !== '' || state.hint);
+  const hasFilter = () => !!(state.q || state.status !== '' || state.hint || state.chtype);
   const findItem = name => (data.items || []).find(x => x.model_name === name);
 
   function buildUrl() {
@@ -74,6 +74,7 @@
               <option value="">全部</option><option value="no_channel">无渠道</option>
               <option value="no_price">无专属价</option><option value="unused">近30天未使用</option>
             </select></div>
+          <div style="min-width:150px;"><label>渠道类型</label><select id="f-chtype"><option value="">全部</option><option value="normal">含普通渠道</option><option value="relay">仅反代渠道</option></select></div>
           <button class="btn" type="submit">筛选</button>
           <button class="btn ghost" type="button" id="f-reset">重置</button>
         </form>
@@ -115,12 +116,11 @@
       state.page = 1;
       load();
     });
+    // 渠道类型为纯前端筛选：不请求后端，直接按当前页数据重渲染
+    document.getElementById('f-chtype').addEventListener('change', ev => { state.chtype = ev.target.value; fill(); });
     document.getElementById('f-reset').addEventListener('click', () => {
-      clearTimeout(timer);
-      state.q = ''; state.status = ''; state.hint = ''; state.page = 1;
-      document.getElementById('f-q').value = '';
-      document.getElementById('f-status').value = '';
-      document.getElementById('f-hint').value = '';
+      clearTimeout(timer); state.q = ''; state.status = ''; state.hint = ''; state.chtype = ''; state.page = 1;
+      document.getElementById('f-q').value = ''; document.getElementById('f-status').value = ''; document.getElementById('f-hint').value = ''; document.getElementById('f-chtype').value = '';
       load();
     });
     // 统计徽章：点击改为「独占快捷筛选」——可见/隐藏走 status，无渠道/无价格走 hint，
@@ -165,7 +165,8 @@
         label + ' ' + (+n || 0) + '</span>';
     }).join(' ');
 
-    const items = data.items || [];
+    // 渠道类型为纯前端筛选（数据量小），在该页数据上过滤后再渲染
+    const items = R.filterChannels(data.items || [], state.chtype);
     document.getElementById('m-rows').innerHTML = items.length
       ? items.map(it => R.row(it)).join('')
       : R.empty(hasFilter());
