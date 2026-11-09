@@ -52,3 +52,8 @@ proxy/update.flag
 # 调试开关标记与调试日志（运行产物，后台可生成/清空）
 runtime/debug.on
 runtime/debug.log
+
+# AI 编码工具的本地配置/计划（Qoder/Trae/ZCode），属于个人环境，不入库
+.qoder/
+.trae/
+.zcode/
