@@ -201,7 +201,8 @@ function v1_rate_limit_reject(int $retryAfter, string $dimension): never
  */
 function v1_stream_wait_comment(int &$waited, int $suggest, string $why = '上游限流'): bool
 {
-    $wait = max(3, min(15, $suggest));
+    // 缩短等待节奏：前 2 分钟每 3~6 秒探测一次；持续更久才放宽到 12 秒，避免频繁输出但也不干等
+    $wait = $waited < 120 ? max(3, min(6, $suggest)) : max(6, min(12, $suggest));
     $waited += $wait;
     if (connection_aborted()) {
         return false;

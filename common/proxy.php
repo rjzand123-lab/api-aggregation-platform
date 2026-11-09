@@ -19,18 +19,18 @@ define('SOURCE_KEY_MAX_FAIL', 3);
 /** 走代理请求因节点问题（连接失败/超时）时，自动切换 mihomo 节点的最大次数 */
 define('PROXY_NODE_MAX_SWITCH', 3);
 
-/** 上游 429 限流重试：首轮遇 429 的快速重试间隔（秒）。
+/** 上游 429 限流重试：首轮遇 429 的快速重试间隔（秒，2s，尽量不让用户感知到停顿）。
  *  首次请求/新对话第一轮就撞上随机密钥 429 时，不应让用户白等长间隔——先快速重打一轮，
  *  大概率命中已恢复的密钥；持续 429 才进入 SOURCE_KEY_RETRY_PROBE_WAIT 探测节奏。 */
-define('SOURCE_KEY_RETRY_FIRST_WAIT', 5);
-/** 上游 429 限流重试：持续 429 时的探测间隔（秒，上游返回 Retry-After 头时优先用其值；0=立即重试）
+define('SOURCE_KEY_RETRY_FIRST_WAIT', 2);
+/** 上游 429 限流重试：持续 429 时的探测间隔（秒，4s；上游返回 Retry-After 头时优先用其值；0=立即重试）
  *  首轮用 FIRST_WAIT 快速重试，之后每本值（10s）探测一次，优先接上先恢复的 key，
  *  整体收敛快于长等待；长期任务不会被过密重试无限拖慢（总预算仍受 RETRY_MAX 约束） */
-define('SOURCE_KEY_RETRY_PROBE_WAIT', 10);
-/** 上游 429 限流重试：允许挂起的总时长上限（秒）。超过此值仍 429 则放弃、返回 429。
+define('SOURCE_KEY_RETRY_PROBE_WAIT', 4);
+/** 上游 429 限流重试：允许挂起的总时长上限（秒，90s，缩短体感等待）。超过此值仍 429 则放弃、返回 429。
  *  需同时考虑 nginx fastcgi_read_timeout（当前 300s）与客户端超时；
  *  流式时通过 SSE 注释行保活，不受此值制约（但总预算仍受 fastcgi 上限约束）。 */
-define('SOURCE_KEY_RETRY_MAX', 240);
+define('SOURCE_KEY_RETRY_MAX', 90);
 
 /**
  * 递归修复 PHP json_decode($body, true) 导致的 {} → [] 丢失问题。

@@ -443,3 +443,8 @@
 - **结论**：客户端（工具调用场景）会把 assistant 的 `reasoning_content`、`content:null` 原样回传，日日新(SenseNova) 对这类消息返回 400 `inference request is invalid / InvalidParameter`。网关新增兜底：仅当上游返回 400 且错误体像参数问题（invalid_parameter/invalid_request…）时，用清洗后的消息重试一次——去掉 reasoning_content、assistant 的 null content 改空串、丢弃既无 content 又无 tool_calls 的空 assistant。正常请求不动，避免影响依赖 reasoning_content 回传的 Kmi/思考模型。
 - **依据**：common/upstream-sanitize.php（upstream_invalid_param/sanitize_chat_messages）、common/proxy-retry.php（400 时清洗重试）；request_logs 34925（MS-DIAG 显示 content=N/tool_calls=1/reasoning_content=Y）
 - **更新**：2026-11-14
+
+## 缩短429等待节奏（2026-11-14）
+- **结论**：为减少体感卡顿：上游429重试首轮 5s→2s、探测 10s→4s、总挂起预算 240s→90s；流式保活等待前2分钟每3~6秒探测一次（超过2分钟放宽到6~12秒）。实测源冷却13s期间输出3条注释、16s完成200。
+- **依据**：common/proxy.php（SOURCE_KEY_RETRY_FIRST_WAIT=2/PROBE_WAIT=4/RETRY_MAX=90）、v1/index.php（v1_stream_wait_comment 分级间隔）
+- **更新**：2026-11-14
