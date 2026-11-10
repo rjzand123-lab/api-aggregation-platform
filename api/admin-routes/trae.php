@@ -102,9 +102,10 @@ if ($route === 'trae_models_import') {
     api_ok([
         'count'         => (int)$parsed['count'],
         'models'        => $parsed['models'],
-        'product'       => (string)$parsed['product'],
-        'functions'     => $parsed['functions'],
-        'defaultFunction' => (string)$parsed['default_function'],
+        'product'       => (string)($parsed['product'] ?? ''),
+        'functions'     => is_array($parsed['functions'] ?? null) ? $parsed['functions'] : [],
+        'defaultFunction' => (string)($parsed['default_function'] ?? ''),
+        'diag'          => is_array($parsed['diag'] ?? null) ? $parsed['diag'] : [],
         'effortModels'  => $effortCount,
         'source'        => $source,
         'message'       => '已从 ' . $source . ' 导入 ' . (int)$parsed['count'] . ' 个模型（其中 ' . $effortCount . ' 个声明支持思考档位）',
@@ -137,8 +138,9 @@ if ($route === 'trae_probe') {
         api_err((string)$r['error'], 400);
     }
     api_ok([
-        'count'   => (int)$r['count'],
-        'models'  => $r['models'],
-        'message' => '凭据可用，已返回 ' . (int)$r['count'] . ' 个模型（含倍率，可手动增删）',
+        'count'    => (int)$r['count'],
+        'models'   => $r['models'],
+        'fallback' => !empty($r['fallback']),
+        'message'  => (string)($r['message'] ?? ('凭据可用，已返回 ' . (int)$r['count'] . ' 个模型')),
     ]);
 }

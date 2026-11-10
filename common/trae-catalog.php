@@ -133,11 +133,24 @@ function trae_probe_models(array $source, string $key): array
             'rateActivity' => is_array($info) ? ($info['rateActivity'] ?? null) : null,
         ];
     }
+    // 兜底名单只是「参考」，不是该账号的真实目录 —— 必须说清楚，
+    // 否则用户会把它当成 IDE 里那份（曾导致「为什么列出的模型我账号里没有」）。
+    $matched = 0;
+    foreach ($out as $m) {
+        if ($m['multiplier'] !== null) {
+            $matched++;
+        }
+    }
     return [
-        'ok'     => true,
-        'models' => $out,
-        'url'    => (string)($probe['url'] ?? ''),
-        'error'  => '',
-        'count'  => count($out),
+        'ok'        => true,
+        'models'    => $out,
+        'url'       => (string)($probe['url'] ?? ''),
+        'error'     => '',
+        'count'     => count($out),
+        'fallback'  => true,
+        'matched'   => $matched,
+        'message'   => '这是内置参考名单（' . count($out) . ' 个，其中 ' . $matched
+            . ' 个从倍率注册表匹配到倍率），**不一定等于你账号在 IDE 里的目录**；'
+            . '要拿到真实目录与档位声明，请上传桌面端的 state.vscdb',
     ];
 }

@@ -155,8 +155,22 @@ const RelayTrae = (() => {
         const d = j.data || {};
         const list = d.models || [];
         if (ctx.onModels) ctx.onModels(list);
-        showTip((d.message || '已导入') + '\n函数槽位：' + (d.functions || []).join(' / ')
-          + '\n默认槽位：' + (d.defaultFunction || '-') + '；勾选后保存生效');
+        // 诊断：让用户能对照 IDE，看清扫到了哪些分组、过滤了多少、实际模型名是什么
+        const diag = d.diag || {};
+        const names = list.slice(0, 8).map(m => m.id).join('、');
+        const lines = [d.message || '已导入'];
+        lines.push('来源：' + (d.source || '-') + '；合计 ' + list.length + ' 个');
+        if (Array.isArray(diag.groups_seen) && diag.groups_seen.length) {
+          lines.push('扫到分组：' + diag.groups_seen.join(' / '));
+        }
+        if (diag.entries !== undefined) {
+          lines.push('原始条目 ' + diag.entries + '，跳过（非预设）' + (diag.skipped_not_preset || 0)
+            + '，跳过（无名）' + (diag.skipped_no_name || 0));
+        }
+        if (diag.relaxed) lines.push('⚠ 指定分组未命中，已放宽到全部条目');
+        if (names) lines.push('模型：' + names + (list.length > 8 ? ' …' : ''));
+        if (list.length === 0) lines.push('⚠ 一个模型都没解析到：可能上传的不是 Trae CN 的 state.vscdb，或该账号未在 IDE 里登录过');
+        showTip(lines.join('\n'));
         if (inp) inp.value = '';
       } catch (e) {
         showTip('导入失败：' + e.message);

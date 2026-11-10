@@ -1,0 +1,83 @@
+/* ============================================================
+   API聚合网站 · API 客户端（fetch 封装：自动 CSRF 头 / 统一错误）
+   依赖：common.js（App.esc / App.flash）
+   ============================================================ */
+'use strict';
+
+const Api = (() => {
+
+  let csrfToken = null;
+
+  /** 获取 CSRF token（会话内缓存；根据当前页面路径自动选择管理端/用户端端点） */
+  async function getCsrf() {
+    if (csrfToken) return csrfToken;
+    const isAdmin = /^\/admin(?:\/|$)/.test(window.location.pathname);
+    const url = isAdmin ? '/api/admin.php?route=csrf' : '/api/user.php?route=csrf';
+    const r = await fetch(url);
+    const j = await r.json().catch(() => ({}));
+    if (j && j.data && j.data.token) csrfToken = j.data.token;
+    return csrfToken;
+  }
+
+  /**
+   * 通用请求
+   * @param url    接口地址（如 /api/user.php?route=me）
+   * @param opts   { method, body(对象), csrf(bool 是否带CSRF头) }
+   * @returns data 成功返回 {ok:true,data} 的 data；失败抛 Error（message 为后端错误）
+   */
+  async function request(url, opts = {}) {
+    const { method = 'GET', body = null, csrf = false } = opts;
+    const headers = { 'Accept': 'application/json' };
+    if (body) headers['Content-Type'] = 'application/json';
+    if (csrf) {
+      const token = await getCsrf();
+      if (token) headers['X-CSRF-Token'] = token;
+    }
+    const resp = await fetch(url, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin',
+    });
+    let j = null;
+    try { j = await resp.json(); } catch (e) { /* 非 JSON 响应 */ }
+    if (!resp.ok || !j || j.ok !== true) {
+      // 后端错误既可能是字符串，也可能是对象（如全局 500 处理器返回
+      // {error:{message,type,code}}）。直接把对象丢进 new Error() 会变成
+      // "[object Object]"，用户完全看不懂，所以这里统一抽成可读文本。
+      const raw = (j && j.error) ? j.error : null;
+      let msg;
+      if (typeof raw === 'string' && raw !== '') {
+        msg = raw;
+      } else if (raw && typeof raw === 'object') {
+        msg = String(raw.message || raw.error || raw.code || '') || ('请求失败（HTTP ' + resp.status + '）');
+        if (raw.type && raw.type !== 'internal_server_error') {
+          msg += '（' + raw.type + '）';
+        }
+      } else {
+        msg = '请求失败（HTTP ' + resp.status + '）';
+      }
+      if (resp.status === 401) {
+        // 会话失效：跳到当前所在端的登录页（相对路径，跟随后台目录名，无需感知目录）
+        const p = window.location.pathname;
+        if (!/\/login\.html$/i.test(p)) {
+          window.location.href = 'login.html';
+        }
+      }
+      throw new Error(msg);
+    }
+    return j.data ?? {};
+  }
+
+  /** 封装一层：错误弹提示 */
+  async function call(url, opts = {}, silent = false) {
+    try {
+      return await request(url, opts);
+    } catch (e) {
+      if (!silent) App.flash(e.message, true);
+      throw e;
+    }
+  }
+
+  return { request, call, getCsrf };
+})();

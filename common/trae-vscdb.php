@@ -2,21 +2,15 @@
 /**
  * Trae 模型目录：直接解析桌面端 state.vscdb（protocol=trae 专用）
  *
- * 为什么需要它：模型列表与思考档位声明都在 VSCode 系客户端的
- * `User/globalStorage/state.vscdb` 里（普通 SQLite，非 SQLCipher），
- * 表 `ItemTable(key, value)`，key 形如：
+ * 模型列表与思考档位声明都在 VSCode 系客户端的 User/globalStorage/state.vscdb
+ * （普通 SQLite，非 SQLCipher）里，表 ItemTable(key, value)，key 形如：
  *   <uid>_AI.agent.model.model_list_map   IDE 自己那份（界面看到的）
  *   <uid>:AI.agent.model.model_list_map   旧 SOLO 客户端残留
+ * 有了这条路径，用户不必装插件/跑导出脚本，传 IDE 目录下这两个文件即可：
+ *   storage.json → 凭据（trae-vault.php）；state.vscdb → 目录+档位（本文件）
  *
- * 有了这条路径，用户**不必安装任何插件/跑导出脚本**，直接把 IDE 目录下
- * 这两个文件传上来即可：
- *   User/globalStorage/storage.json   → 凭据（见 trae-vault.php）
- *   User/globalStorage/state.vscdb    → 模型目录 + 档位声明（本文件）
- *
- * 安全：只读打开（SQLITE3_OPEN_READONLY）、只在 $_FILES 临时副本上操作、
- *       不执行任何 SQL 写入、不落盘持久化。上传大小由调用方限制。
- *
- * 关联：common/trae-models.php（models.json 路径的等价实现）、api/admin-routes/trae.php
+ * 安全：只读打开（SQLITE3_OPEN_READONLY）、只操作 $_FILES 临时副本、不写不落盘。
+ * 关联：common/trae-models.php（models.json 等价路径）、api/admin-routes/trae.php
  */
 declare(strict_types=1);
 
@@ -94,20 +88,28 @@ function trae_parse_model_map(string $json, array $groups): array
 {
     $map = json_decode($json, true);
     if (!is_array($map)) {
-        return ['ok' => false, 'models' => [], 'error' => 'model_list_map 不是合法 JSON', 'count' => 0, 'groups' => []];
+        return ['ok' => false, 'models' => [], 'error' => 'model_list_map 不是合法 JSON', 'count' => 0,
+            'groups' => [], 'product' => '', 'functions' => $groups, 'default_function' => '', 'diag' => []];
     }
     $byName = [];
+    $diag = ['groups_seen' => [], 'groups_used' => [], 'entries' => 0, 'skipped_not_preset' => 0, 'skipped_no_name' => 0];
     foreach ($map as $group => $arr) {
+        $diag['groups_seen'][] = (string)$group;
         $g = (string)$group;
         if (!is_array($arr) || !in_array($g, $groups, true)) {
             continue;
         }
+        $diag['groups_used'][] = $g;
         foreach ($arr as $m) {
-            if (!is_array($m) || ($m['is_preset'] ?? false) !== true) {
+            $diag['entries']++;
+            // 放宽：is_preset 缺失视为可收（不同 IDE 版本可能不下发），明确 false 才跳过
+            if (!is_array($m) || ($m['is_preset'] ?? true) === false) {
+                $diag['skipped_not_preset']++;
                 continue;
             }
             $name = trim((string)($m['name'] ?? ''));
             if ($name === '') {
+                $diag['skipped_no_name']++;
                 continue;
             }
             $cw = is_array($m['context_window_size'] ?? null) ? $m['context_window_size'] : [];
@@ -153,11 +155,45 @@ function trae_parse_model_map(string $json, array $groups): array
         }
     }
     $models = array_values($byName);
+    // 兜底：指定分组全未命中（IDE 改过分组名）时放宽到全部条目，避免空列表被误当成未登录
+    $relaxed = false;
+    if ($models === [] && is_array($map) && $map !== []) {
+        $relaxed = true;
+        $all = [];
+        foreach ($map as $group => $arr) {
+            if (!is_array($arr)) {
+                continue;
+            }
+            $g = (string)$group;
+            foreach ($arr as $m) {
+                if (!is_array($m) || ($m['is_preset'] ?? true) === false) {
+                    continue;
+                }
+                $name = trim((string)($m['name'] ?? ''));
+                if ($name === '') {
+                    continue;
+                }
+                if (!isset($all[$name])) {
+                    $all[$name] = ['id' => $name, 'name' => $name, 'vision' => ($m['multimodal'] ?? false) === true,
+                        'context_window' => 0, 'max_tokens' => 0, 'groups' => [$g], 'reasoning' => false,
+                        'effort_options' => [], 'effort_by_function' => [], 'multiplier' => null];
+                } else {
+                    $all[$name]['groups'] = array_values(array_unique(array_merge($all[$name]['groups'], [$g])));
+                }
+            }
+        }
+        $models = array_values($all);
+        $diag['relaxed_groups'] = true;
+    }
     return [
-        'ok'     => true,
-        'models' => $models,
-        'error'  => '',
-        'count'  => count($models),
-        'groups' => $groups,
+        'ok'               => true,
+        'models'           => $models,
+        'error'            => '',
+        'count'            => count($models),
+        'groups'           => $groups,
+        'product'          => 'cn',
+        'functions'        => $groups,
+        'default_function' => $groups[0] ?? '',
+        'diag'             => $diag + ['relaxed' => $relaxed],
     ];
 }
