@@ -29,7 +29,10 @@
         <td><b>${T(s.name)}</b>${proto}</td>
         <td>${typeBadge(2)}</td>
         <td class="mono muted" style="max-width:220px;word-break:break-all;">${T(s.base_url)}</td>
-        <td class="mono" style="font-size:11.5px;">${T(models.slice(0, 3).join(', '))}${models.length > 3 ? '…' : ''}${visN ? ' <span class="badge sm mid">🖼 ' + visN + '</span>' : ''}</td>
+        <td class="mono" style="font-size:11.5px;">${T(models.slice(0, 3).map(id => {
+          const eff = App.effortOpts((s.model_meta && s.model_meta[id] || {}).effort_json);
+          return eff.length ? id + '[' + eff.join('/') + ']' : id;
+        }).join(', '))}${models.length > 3 ? '…' : ''}${visN ? ' <span class="badge sm mid">🖼 ' + visN + '</span>' : ''}</td>
         <td>${+s.status ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
         <td><div class="row-actions">
           <button class="btn sm ghost" data-act="edit" data-id="${s.id}">编辑</button>

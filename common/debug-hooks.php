@@ -54,10 +54,11 @@ function debug_on_error(int $errno, string $errstr, string $errfile = '', int $e
 function debug_on_exception(Throwable $e): void
 {
     debug_collect('EXCEPTION', $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString());
-    // DEBUG 关闭时 PHP 自身已把未捕获异常写进 error_log，这里不再重复
-    if (DEBUG) {
-        debug_emit('uncaught exception: ' . $e->getMessage());
-    }
+    // 注册了 set_exception_handler 后 PHP 自己不再记录未捕获异常：若不在这里写日志，
+    // 调试关闭时线上 API 的 500 会「只有一句服务器内部错误、没有任何堆栈可查」。
+    // 因此无论 DEBUG 是否开启都写一份到 error_log；客户端仍只收到收敛后的通用文案。
+    debug_emit('uncaught exception: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine()
+        . PHP_EOL . $e->getTraceAsString());
 
     if (!debug_is_page()) {
         if (!headers_sent()) {

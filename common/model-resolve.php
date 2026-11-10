@@ -33,6 +33,33 @@ function model_resolve_maps(bool $reload = false): array
     return $memo ??= [model_catalog_all(), model_catalog_alias_map()];
 }
 
+/**
+ * 大小写不敏感索引（目录名 / 别名 → 规范名）。
+ * 目录唯一索引本身是大小写不敏感，客户端也可能沿用旧写法（如 Trae 的
+ * DeepSeek-V4-Flash 已归一到 deepseek-v4-flash），这里做一次兜底解析。
+ * @return array{0:array<string,string>,1:array<string,string>}
+ */
+function model_resolve_maps_ci(bool $reload = false): array
+{
+    static $memo = null;
+    if ($reload) {
+        $memo = null;
+    }
+    if ($memo === null) {
+        [$catalog, $aliases] = model_resolve_maps($reload);
+        $lc = [];
+        foreach ($catalog as $name => $_) {
+            $lc[mb_strtolower((string)$name, 'UTF-8')] = (string)$name;
+        }
+        $la = [];
+        foreach ($aliases as $alias => $name) {
+            $la[mb_strtolower((string)$alias, 'UTF-8')] = (string)$name;
+        }
+        $memo = [$lc, $la];
+    }
+    return $memo;
+}
+
 /** 目录状态：1=存在且可见；0=存在但隐藏；-1=目录里没有这个模型 */
 function model_catalog_state(string $name): int
 {
@@ -83,18 +110,35 @@ function model_resolve_request(string $raw): array
         return ['model' => '', 'tier' => null];
     }
     [$catalog, $aliases] = model_resolve_maps();
+    [$catalogCi, $aliasesCi] = model_resolve_maps_ci();
+    $lower = mb_strtolower($raw, 'UTF-8');
     if (isset($aliases[$raw])) {
         return ['model' => (string)$aliases[$raw], 'tier' => model_alias_tier($raw)];
     }
-    if (isset($catalog[$raw]) || model_resolve_source_supports($raw)) {
+    if (isset($aliasesCi[$lower])) {
+        return ['model' => $aliasesCi[$lower], 'tier' => model_alias_tier($raw)];
+    }
+    if (isset($catalog[$raw])) {
+        return ['model' => $raw, 'tier' => null];
+    }
+    // 大小写变体（历史写法/其他渠道写法）→ 归一到目录规范名
+    if (isset($catalogCi[$lower])) {
+        return ['model' => $catalogCi[$lower], 'tier' => null];
+    }
+    if (model_resolve_source_supports($raw)) {
         return ['model' => $raw, 'tier' => null];
     }
     [$stripped, $tier] = split_model_prefix($raw);
     if ($tier !== null) {
-        return ['model' => $stripped, 'tier' => $tier];
+        // 前缀剥离后再解析一次别名/大小写，旧前缀 ID 不会因为模型改名而 404
+        $sLower = mb_strtolower($stripped, 'UTF-8');
+        $name = $aliases[$stripped] ?? $aliasesCi[$sLower] ?? $catalog[$stripped] ?? $catalogCi[$sLower] ?? $stripped;
+        return ['model' => (string)$name, 'tier' => $tier];
     }
     if ($stripped !== $raw) {
-        return ['model' => $stripped, 'tier' => null];
+        $sLower = mb_strtolower($stripped, 'UTF-8');
+        $name = $aliases[$stripped] ?? $aliasesCi[$sLower] ?? $catalog[$stripped] ?? $catalogCi[$sLower] ?? $stripped;
+        return ['model' => (string)$name, 'tier' => null];
     }
     return ['model' => $raw, 'tier' => null];
 }

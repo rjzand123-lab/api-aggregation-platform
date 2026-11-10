@@ -16,6 +16,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/workbuddy-auth.php';
+require_once __DIR__ . '/relay-device.php';
 
 /** 官方客户端 UA（上游会校验，缺失/异常可能被拒） */
 const WORKBUDDY_CLIENT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) WorkBuddy/5.7.0 Chrome/128.0.0.0 Electron/32.0.0 Safari/537.36';
@@ -54,6 +55,11 @@ function workbuddy_upstream_headers(array $cred, string $upstreamKey): array
         'X-Agent-Purpose: conversation',
         'Authorization: Bearer ' . $token,
     ];
+    // 设备身份「一台设备一个账号」：按 uid 派生本账号专属的机器/会话 ID
+    // （chat 与 billing 两路都必须带同一份，见 workbuddy_device_headers()）
+    foreach (workbuddy_device_headers($uid) as $h) {
+        $headers[] = $h;
+    }
     // uid / domain / enterprise 缺失时按官方约定发 X-No-* 标记，而不是留空
     // （对照 DSH 插件 chatHeaders() 的 X-No-* 约定，2026-11-02 复测一致）
     $enterprise = (string)($cred['enterpriseId'] ?? '');
@@ -76,6 +82,24 @@ function workbuddy_upstream_headers(array $cred, string $upstreamKey): array
 
 /** 官方桌面客户端版本号（与 DSH 插件 CLIENT_VERSION 对齐） */
 const WORKBUDDY_CLIENT_VERSION = '5.7.6';
+
+/**
+ * 设备身份头（chat 与 billing 共用）：一台设备一个账号。
+ *
+ * 上游把设备号当风控维度——同一台机器反复换号容易被标记，所以按 uid 派生
+ * 本账号专属的机器/会话 ID（算法见 common/relay-device.php）。uid 为空或盐
+ * 不可用时整组不发，绝不发半对（真实客户端不会只发一个）。
+ *
+ * @return array<int,string> 形如 "X-Machine-ID: ..." 的字符串数组
+ */
+function workbuddy_device_headers(string $uid): array
+{
+    $dev = relay_device_workbuddy($uid);
+    if ($dev['machineId'] === '' || $dev['sessionId'] === '') {
+        return [];
+    }
+    return ['X-Machine-ID: ' . $dev['machineId'], 'X-Session-ID: ' . $dev['sessionId']];
+}
 
 /** 生成 RFC4122 v4 UUID（会话头用，无需密码学强度） */
 function workbuddy_uuid4(): string

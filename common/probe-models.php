@@ -126,6 +126,9 @@ function api_fetch_models_raw(string $baseUrl, string $apiKey, array $extraHeade
         return ['ok' => false, 'models' => [], 'error' => '请求失败：' . $r['err']];
     }
     if ($r['http'] < 200 || $r['http'] >= 300) {
+        if ($r['http'] >= 300 && $r['http'] < 400) {
+            return ['ok' => false, 'models' => [], 'error' => api_probe_redirect_error((int)$r['http'], (string)($r['location'] ?? ''))];
+        }
         return ['ok' => false, 'models' => [], 'error' => '上游 HTTP ' . $r['http']];
     }
     $j = json_decode($r['body'], true);

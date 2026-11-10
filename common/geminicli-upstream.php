@@ -17,6 +17,8 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/request_helpers.php';
+
 require_once __DIR__ . '/geminicli-token.php';
 require_once __DIR__ . '/geminicli-project.php';
 require_once __DIR__ . '/geminicli-messages.php';
@@ -153,9 +155,6 @@ function geminicli_build_request(array $source, array $cred, array $body, bool $
     return [
         'url'     => geminicli_endpoint($source, $stream),
         'headers' => geminicli_api_headers($cred, $model),
-        'payload' => (string)json_encode(
-            ['model' => $model, 'project' => $project, 'request' => $request],
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-        ),
+        'payload' => json_encode_body(['model' => $model, 'project' => $project, 'request' => $request]),
     ];
 }

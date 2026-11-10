@@ -6,6 +6,7 @@ require_once __DIR__ . '/../../common/relay.php';
 
 require_once __DIR__ . '/../../common/model-tiers.php';
 require_once __DIR__ . '/../../common/model-resolve.php';
+require_once __DIR__ . '/../../common/model-meta.php';
 
 /** 裸名清单（expose_bare_model_ids=1）：目录可见 ∩ 该密钥可达，一模型一行，与 /v1/models 同源 */
 function user_models_bare(?int $keyType, int $userId): array
@@ -29,9 +30,16 @@ function user_models_legacy(?int $keyType, int $userId): array
         if (!source_route_allowed($keyType, $s, $userId)) { continue; }
         $srcModels = json_decode((string)$s['models'], true);
         if (is_array($srcModels)) {
+            // 档位声明随模型一起返回：用户后台要显示「该模型支持哪些思考档位」
+            $meta = model_meta_for_source((int)$s['id']);
             foreach ($srcModels as $m) {
                 if ((string)$m === '*') continue;
-                $models[] = ['id' => model_id_for_tier((int)$s['tier'], (string)$m), 'source' => (string)$s['name'], 'tier' => (int)$s['tier']];
+                $models[] = [
+                    'id' => model_id_for_tier((int)$s['tier'], (string)$m),
+                    'source' => (string)$s['name'],
+                    'tier' => (int)$s['tier'],
+                    'effort' => model_meta_effort_options((string)($meta[(string)$m]['effort_json'] ?? '')),
+                ];
             }
         }
     }

@@ -57,3 +57,11 @@ runtime/debug.log
 .qoder/
 .trae/
 .zcode/
+runtime/relay-cron.lock
+# 反代账号设备盐（派生「一台设备一个账号」的设备号，换盐=换设备，勿入库）
+runtime/relay-device.json
+runtime/relay-device.json.lock
+
+# Trae/VS Code 本地快照（含 ak/sk 凭据，禁止入库；也不要放网站根目录，会被静态下载）
+*.vscdb
+*.vscdb-*

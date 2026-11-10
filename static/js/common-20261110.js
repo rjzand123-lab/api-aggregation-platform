@@ -118,12 +118,36 @@ const App = (() => {
     document.getElementById('cfm-ok').addEventListener('click', () => { close(); onOk(); });
   }
 
+
+  /**
+   * 从 model_meta.effort_json（或已解析对象）取出该模型支持的思考档位（原生写法）。
+   * 返回 [] 表示未声明/不支持思考；后台与用户端共用同一套展示口径。
+   */
+  function effortOpts(raw) {
+    let d = raw;
+    if (typeof d === 'string') {
+      if (!d) return [];
+      try { d = JSON.parse(d); } catch (e) { return []; }
+    }
+    if (!d || typeof d !== 'object') return [];
+    const out = new Set();
+    const byFn = (d.by_function && typeof d.by_function === 'object') ? d.by_function : {};
+    Object.keys(byFn).forEach(fn => {
+      const c = byFn[fn];
+      if (c && c.support_thinking === true && Array.isArray(c.options)) {
+        c.options.forEach(o => { const v = String(o || '').trim(); if (v) out.add(v); });
+      }
+    });
+    if (Array.isArray(d.options)) d.options.forEach(o => { const v = String(o || '').trim(); if (v) out.add(v); });
+    return Array.from(out);
+  }
+
   /** 等级/类型/分类名称映射 */
   const LEVELS = ['初级', '中级', '高级', '赞助', '特权'];
   const KEY_TYPES = ['免费', '中等', '高级', '通用', '付费', '全权限'];
   const TIERS = ['免费', '中等', '高级', '付费'];
 
-  return { esc, arr, genKey, copyText, flash, modal, confirmDialog, LEVELS, KEY_TYPES, TIERS };
+  return { esc, arr, genKey, copyText, flash, modal, confirmDialog, effortOpts, LEVELS, KEY_TYPES, TIERS };
 })();
 
 /* ============================================================

@@ -77,14 +77,31 @@
   gap: 8px; align-items: center; margin: 0 0 8px;
   padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 9px;
 }
-.modal-src .skey-row .skey-note { width: 100%; }
-.modal-src .skey-row .skey-val { width: 100%; font-family: var(--mono); font-size: 11.5px; }
+/* 显式行/列：账号标签独占第二行；不写死位置的话自动排布会把「启用/删除」挤到下一行 */
+.modal-src .skey-row .skey-note { grid-column: 1; grid-row: 1; width: 100%; }
+.modal-src .skey-row .skey-val { grid-column: 2; grid-row: 1; width: 100%; font-family: var(--mono); font-size: 11.5px; }
 .modal-src .skey-row .skey-en {
+  grid-column: 3; grid-row: 1;
   display: inline-flex; align-items: center; gap: 5px; margin: 0;
   font-size: 11.5px; color: var(--ink-dim); white-space: nowrap; cursor: pointer;
 }
 .modal-src .skey-row .skey-en input { width: 14px; height: 14px; margin: 0; accent-color: var(--amber); }
-.modal-src .skey-row .skey-del { white-space: nowrap; }
+.modal-src .skey-row .skey-del { grid-column: 4; grid-row: 1; white-space: nowrap; }
+/* 反代凭据行的账号信息（身份标签 + 积分）：换行显示在凭据框下方，
+   避免一大串 JSON 挤在同一行时看不出是哪个账号、还剩多少积分（空内容由 JS 整块隐藏） */
+.modal-src .skey-row .skey-meta {
+  grid-column: 1 / -1; grid-row: 2;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.modal-src .skey-row .skey-acc,
+.modal-src .skey-row .skey-credit {
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink-dim);
+  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 6px;
+  padding: 1px 8px; line-height: 1.7; word-break: break-all;
+}
+/* 「账号凭据」区顶部的一键签到（全部账号） */
+.modal-src .skey-bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 2px 0 6px; }
+.modal-src .skey-bulk .hint { margin: 0; }
 
 /* ---------- 模型工具栏与列表 ---------- */
 .mtool { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }

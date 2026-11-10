@@ -87,6 +87,11 @@ function workbuddy_billing_headers(array $cred): array
     if ($domain !== '') {
         $headers[] = 'X-Domain: ' . $domain;
     }
+    // 设备身份与 chat 同一份：查积分/签到虽然不消耗额度，但上游同样校验
+    // 「这台设备是谁」，漏发会让同一账号在对话与计费两条链路上表现为两台机器。
+    foreach (workbuddy_device_headers($uid) as $h) {
+        $headers[] = $h;
+    }
     return $headers;
 }
 

@@ -17,10 +17,20 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/trae-auth.php';
 
+/**
+ * 账号网关基准地址：优先凭据里的 accountBase，缺失（旧版凭据/手工粘贴）回落官方默认。
+ * 旧凭据没有 accountBase 字段，若不回落会被安全校验拒绝，表现为「积分查询失败」。
+ */
+function trae_account_base(array $cred): string
+{
+    $base = rtrim(trim((string)($cred['accountBase'] ?? '')), '/');
+    return $base !== '' ? $base : 'https://api.trae.cn';
+}
+
 /** 账号网关 POST（失败抛异常，由路由层转成 400 文案） */
 function trae_account_post(array $cred, string $path, string $label): array
 {
-    $base = rtrim(trim((string)($cred['accountBase'] ?? '')), '/');
+    $base = trae_account_base($cred);
     if (!trae_gateway_allowed($base)) {
         throw new RuntimeException('Trae 凭据里的账号网关不是官方域名，已拒绝（安全策略）');
     }
@@ -31,11 +41,14 @@ function trae_account_post(array $cred, string $path, string $label): array
         'Authorization: Cloud-IDE-JWT ' . $token,
         'x-ide-token: ' . $token,
     ];
-    $deviceId = trim((string)($cred['deviceId'] ?? ''));
+    // 设备号按账号派生（一台设备一个账号，见 trae_device_id / common/relay-device.php）
+    $deviceId = trae_device_id($cred);
     if ($deviceId !== '') {
         $headers[] = 'x-device-id: ' . $deviceId;
     }
-    $body = (string)json_encode(['req_source' => (int)($cred['reqSource'] ?? 1)], JSON_UNESCAPED_UNICODE);
+    // req_source：CN=1 / SOLO=2。旧凭据没有该字段时按 product 推导，避免签到写接口回 9004
+    $reqSource = (int)($cred['reqSource'] ?? ((($cred['product'] ?? 'cn') === 'solo') ? 2 : 1));
+    $body = (string)json_encode(['req_source' => $reqSource], JSON_UNESCAPED_UNICODE);
     $ch = curl_init($base . $path);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
@@ -136,7 +149,7 @@ function trae_checkin_status(array $cred): array
  */
 function trae_claim_checkin(array $cred): array
 {
-    if (trim((string)($cred['deviceId'] ?? '')) === '') {
+    if (trae_device_id($cred) === '') {
         return [
             'state'   => 'failed',
             'message' => '凭据里没有设备号，签到会被上游拒绝（9004）；请重新上传桌面端 storage.json',

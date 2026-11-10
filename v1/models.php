@@ -12,6 +12,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../common/probe.php';
 require_once __DIR__ . '/../common/model-meta.php';
 require_once __DIR__ . '/../common/model-resolve.php';
+require_once __DIR__ . '/models-effort.php';
 
 function _models_aggregate_caps(?int $keyType, ?int $userId): array
 {
@@ -78,6 +79,8 @@ function _models_dedup_and_attach_caps(array $list, array $capByModel, string $p
     $deduped = [];
     // 模型标签（速度/免费/多模态/编程/聊天）：源+模型 → meta，供排序与附加输出
     $metaAll = model_meta_all();
+    // 思考档位：把各源声明的原生档位归一成客户端档位后取并集（逻辑见 models-effort.php）
+    $effortUnion = _models_effort_union($list, $metaAll);
     
     foreach ($list as $item) {
         $mid = $item['id'];
@@ -111,6 +114,14 @@ function _models_dedup_and_attach_caps(array $list, array $capByModel, string $p
                 $item['labels'] = ['speed_ms' => 0, 'is_free' => false, 'vision' => true, 'coding' => false, 'chat' => true, 'coding_ref' => null, 'coding_ref_note' => null, 'coding_ref_at' => null];
             } else {
                 $item['labels'] = ['speed_ms' => 0, 'is_free' => false, 'vision' => false, 'coding' => false, 'chat' => true, 'coding_ref' => null, 'coding_ref_note' => null, 'coding_ref_at' => null];
+            }
+            // 思考档位：只在模型确实有声明时输出，未声明不出现该字段
+            if (isset($effortUnion[$mid])) {
+                if (!isset($item['capabilities'])) {
+                    $item['capabilities'] = [];
+                }
+                $item['capabilities']['reasoning'] = true;
+                $item['reasoning_effort_levels'] = $effortUnion[$mid];
             }
             unset($item['_sid'], $item['_mid']);
         }

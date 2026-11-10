@@ -14,11 +14,19 @@
  *   - custom_model.config_source 必须是数字 1（字符串会被静默降级）
  *   - 上游 error 事件可能只发一半就断流，必须由 stream 层补可见提示
  *
- * 关联：common/trae-auth.php、common/trae-stream.php、common/proxy-upstream.php
+ * 关联：common/trae-auth.php（凭据/网关白名单）、common/trae-trim.php（上下文裁剪）、
+ *       common/trae-messages.php（消息形状转换）、common/trae-effort.php（思考档位映射）、
+ *       common/trae-stream.php（SSE 解析）、common/proxy-upstream.php（调用方）。
+ * 拆分说明：消息转换与档位映射原在本文件，因超 200 行硬上限按职责拆出。
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/request_helpers.php';
+
 require_once __DIR__ . '/trae-auth.php';
+require_once __DIR__ . '/trae-trim.php';
+require_once __DIR__ . '/trae-messages.php';
+require_once __DIR__ . '/trae-effort.php';
 
 /** 推理端点（gateway 来自凭据，经主机白名单校验） */
 function trae_chat_endpoint(array $cred): string
@@ -31,62 +39,45 @@ function trae_chat_endpoint(array $cred): string
 }
 
 /**
- * OpenAI chat 消息 → Trae messages。
- * 原样透传（Trae 接受 OpenAI 形状），只做两处兜底清洗：
- *   - assistant 的 null content 改空串
- *   - 丢掉既无 content 又无 tool_calls 的空 assistant（避免上游 400）
- */
-function trae_messages(array $messages): array
-{
-    $out = [];
-    foreach ($messages as $m) {
-        if (!is_array($m)) {
-            continue;
-        }
-        $role = (string)($m['role'] ?? '');
-        if ($role === 'assistant') {
-            $hasContent = isset($m['content']) && $m['content'] !== null && $m['content'] !== '';
-            $hasTools = !empty($m['tool_calls']);
-            if (!$hasContent && !$hasTools) {
-                continue;
-            }
-            if (!$hasContent) {
-                $m['content'] = '';
-            }
-            unset($m['reasoning_content']); // 上游不认这个字段
-        }
-        $out[] = $m;
-    }
-    return $out;
-}
-
-/**
- * 通用档位 → Trae 线上档位。
+ * 读取当前模型的思考档位声明（model_meta.effort_json）。
  *
- * Trae 只认 light / high / extra_high 三个值（见插件 TRAE_EFFORT_TO_LEVEL 与
- * 「取错槽位/传错值档位静默失效」的实测记录）。客户端可能传 low/high/xhigh/max
- * 等 pi-ai 风格档位，原样透传会被上游忽略（不报错、只是没效果），所以必须映射。
+ * 注意名称口径：model_meta 按「目录写法」存（models[] 里的名字），
+ * 而这里拿到的是**已映射后的上游名**（request-prep 已过 source_map_model），
+ * 两者可能不同（如目录 deepseek-v4-flash ↔ 上游 DeepSeek-V4-Flash）。
+ * 所以同时用「上游名」和「反查 model_map 得到的目录名」各查一次，取到即用；
+ * 查不到返回空串，调用方回退静态映射。
  */
-function trae_effort_level(string $effort): ?string
+function trae_model_effort_json(array $source, string $upstreamModel): string
 {
-    $e = strtolower(trim($effort));
-    if ($e === '') {
-        return null;
+    $sid = (int)($source['id'] ?? 0);
+    if ($sid <= 0 || $upstreamModel === '') {
+        return '';
     }
-    $map = [
-        // 已经是 Trae 线上值：原样使用
-        'light'      => 'light',
-        'high'       => 'high',
-        'extra_high' => 'extra_high',
-        // pi-ai / 常见客户端档位
-        'minimal'    => 'light',
-        'low'        => 'light',
-        'medium'     => 'high',
-        'xhigh'      => 'extra_high',
-        'max'        => 'extra_high',
-        'high_plus'  => 'extra_high',
-    ];
-    return $map[$e] ?? null;
+    $candidates = [$upstreamModel];
+    $map = json_decode((string)($source['model_map'] ?? ''), true);
+    if (is_array($map)) {
+        // 一个上游名可能对应多个目录写法（如 deepseek-v4-flash 与 deepseek-flash 都映射到
+        // DeepSeek-V4-Flash），所以这里收集**全部**同名目录写法，不能只用 array_flip（会只剩一个）
+        foreach ($map as $alias => $upstream) {
+            if ((string)$upstream === $upstreamModel) {
+                $candidates[] = (string)$alias;
+            }
+        }
+    }
+    $candidates = array_values(array_unique(array_filter($candidates, static fn($s) => $s !== '')));
+    if ($candidates === []) {
+        return '';
+    }
+    $in = implode(',', array_fill(0, count($candidates), '?'));
+    try {
+        $stmt = db()->prepare("SELECT effort_json FROM model_meta WHERE source_id = ? AND model_id IN ($in) AND effort_json IS NOT NULL AND effort_json <> '' LIMIT 1");
+        $stmt->execute(array_merge([$sid], $candidates));
+        $v = $stmt->fetchColumn();
+        return is_string($v) ? $v : '';
+    } catch (\Throwable $e) {
+        // 列还没迁移 / 查询失败：当作未声明，回退静态映射，不影响请求
+        return '';
+    }
 }
 
 /**
@@ -104,19 +95,42 @@ function trae_build_request(array $source, array $cred, array $body, bool $strea
     if ($model === '') {
         throw new RuntimeException('缺少模型名');
     }
+    // 上下文预算：超出上游窗口会把整条请求打成 4026「上下文超限」，
+    // 先按 api_sources.context_budget_chars 裁剪（0=不裁剪，见 common/trae-trim.php）
+    $budget = (int)($source['context_budget_chars'] ?? 0);
+    $msgs = is_array($body['messages'] ?? null) ? $body['messages'] : [];
     $payload = [
         'app_id'           => (string)($cred['appId'] ?? ''),
         'app_version_code' => (int)($cred['appVersionCode'] ?? 1238630385922),
         'function'         => trim((string)($cred['function'] ?? 'solo_agent')),
         'model_name'       => $model,
-        'messages'         => trae_messages(is_array($body['messages'] ?? null) ? $body['messages'] : []),
+        'messages'         => trae_messages(trae_trim_messages($msgs, $budget)),
         'stream'           => true, // 上游恒为 SSE，非流式由 stream 层聚合
     ];
     if (isset($body['max_tokens']) && (int)$body['max_tokens'] > 0) {
         $payload['max_tokens'] = (int)$body['max_tokens'];
     }
     if (!empty($body['tools']) && is_array($body['tools'])) {
-        $payload['tools'] = $body['tools'];
+        // Trae 的 tools[].function.parameters 必须是 **JSON 字符串**：OpenAI 客户端
+        // 传的是对象，原样发会被上游 400
+        // （cannot unmarshal object into ... FunctionDefinition.tools.function.parameters of type string）。
+        $tools = [];
+        foreach ($body['tools'] as $t) {
+            if (!is_array($t)) {
+                continue;
+            }
+            $fn = is_array($t['function'] ?? null) ? $t['function'] : null;
+            if ($fn !== null && isset($fn['parameters']) && is_array($fn['parameters'])) {
+                $fn['parameters'] = $fn['parameters'] === []
+                    ? '{}'
+                    : (string)json_encode($fn['parameters'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            }
+            if ($fn !== null) {
+                $t['function'] = $fn;
+            }
+            $tools[] = $t;
+        }
+        $payload['tools'] = $tools;
         if (isset($body['tool_choice']) && is_string($body['tool_choice']) && $body['tool_choice'] !== '') {
             $payload['tool_choice'] = $body['tool_choice'];
         }
@@ -127,7 +141,13 @@ function trae_build_request(array $source, array $cred, array $body, bool $strea
     if (is_array($rawEffort)) {
         $rawEffort = null; // Trae 不认对象形态
     }
-    $effort = is_string($rawEffort) ? trae_effort_level($rawEffort) : null;
+    // 档位解析：优先用该模型声明的档位（IDE 快照导入/手工填写），
+    // 未声明时 trae_effort_resolve 内部回退静态映射，行为与改造前一致。
+    $effort = trae_effort_resolve(
+        trae_model_effort_json($source, $model),
+        (string)($cred['function'] ?? ''),
+        is_string($rawEffort) ? $rawEffort : null
+    );
     if ($effort !== null) {
         $payload['custom_model'] = [
             'provider'                     => '',
@@ -154,6 +174,6 @@ function trae_build_request(array $source, array $cred, array $body, bool $strea
             'x-ide-token: ' . $token,
             'Accept: text/event-stream',
         ],
-        'payload' => (string)json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        'payload' => json_encode_body($payload), // 非法 UTF-8 兜底，避免发出空 body
     ];
 }

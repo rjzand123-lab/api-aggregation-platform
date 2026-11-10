@@ -478,3 +478,131 @@
 - **结论**：Trae 模型目录可**不用装插件**：直接上传桌面端 state.vscdb（普通 SQLite，非 SQLCipher）即可。PHP 有 pdo_sqlite/sqlite3，PDO::SQLITE_OPEN_READONLY（PHP 8.1+ 常量）只读打开 $_FILES 临时副本，查 `ItemTable` 里 key LIKE '%AI.agent.model.model_list_map'，**优先下划线形式**（`<uid>_AI.agent...` 是 IDE 那份，冒号形式是已并入的旧 SOLO 残留，取错会静默换一批模型）；解析时只收 is_preset=true 且分组在 solo_agent/chat_v3/builder_v3 的项，档位按 (模型×分组) 分别记录。文件位置：storage.json 与 state.vscdb 同在 `Trae CN/User/globalStorage/`（Windows `%APPDATA%\Trae CN\User\globalStorage\`，macOS `~/Library/Application Support/Trae CN/User/globalStorage/`）；models.json 是导出脚本产物在 `~/.dsh/trae-cn/models.json`。**JS 模板字符串里的 Windows 反斜杠必须写成 `\\`**，写成 `\` 会被当转义吃掉（`\T`→`T`），路径静默变错。上传大小：vscdb 放宽到 64MB。
 - **依据**：common/trae-vscdb.php、api/admin-routes/trae-request.php（trae_request_file）、static/js/source-modal-relay-trae-paths-20261110.js；实测：真实 SQLite state.vscdb 解析出 3 个模型（过滤 is_preset=false 与非目标分组、优先下划线键）、档位按 function 区分、上传路由 source=state.vscdb 正确
 - **更新**：2026-11-10
+
+## 反代账号积分默认显示与每日随机签到
+- **结论**：反代渠道后台新增「积分默认显示 + 每日随机自动签到」：新建 relay_account_state 表，按（source_id, account_key=凭据里的 userId/uid）存签到计划与积分缓存，避开 source_keys 每次保存重建导致 key id 不稳定；积分由 scripts/relay-cron.php（crontab -u www 每分钟，flock 防重入）每 30 分钟刷新 2 个账号，列表页只读缓存打开即显示，详情行可「刷新积分」；签到默认开启、窗口默认全天 00:00–23:59，每天在窗口内 random_int 挑时刻，成功后排到次日、失败 30 分钟后重试（仍在窗口内）；同一账号多把密钥按账号去重，避免吃光单轮预算。另修两处：Trae 旧凭据缺 accountBase 时回落 https://api.trae.cn（否则积分查询被安全校验拒绝）；RelayTraeOps 拆分漏解构注入依赖（needCred/call/showBill 未定义）导致查询积分等按钮静默失效。
+- **依据**：common/relay-{state,schedule,cron,account-ops}.php、common/migrate-relay.php（迁移38）、scripts/relay-cron.php、api/admin-routes/{relay-account,relay-sources}.php、static/js/admin-relay-{render,accounts,probe-render}-20261110*.js、static/js/source-modal-relay-trae-{view,credits}-20261110.js；实测 Trae 剩余 4598.97/4600、WorkBuddy 231，签到状态 already
+- **更新**：2026-11-10
+
+## 反代渠道页改版（去掉普通接口Tab）
+- **结论**：反代渠道页改为「反代专用弹窗」，不再出现「普通接口/反代接口」Tab 切换：SourceModal.open 增加 relayOnly，视图只渲染 ①渠道信息（名称/优先级/模型分类/启用）②认证方式（协议面板+凭据）③账号凭据（默认折叠）④支持模型，普通源的 base_url/protocol 等改为隐藏字段由面板自动填充，提交逻辑不变；普通「API 源」页仍保留双 Tab。页面同时改版：顶部汇总 chips（渠道/账号/自动签到/合计剩余积分）、出境限制改为可折叠 details、标题行加一句说明。注意：admin-relay 与 source-modal 相关 JS 均换新文件名（-2 后缀）规避 12h 静态缓存。
+- **依据**：static/js/source-modal-view-20261111-2.js（relayOnly 版式）、static/js/source-modal-relay-tabs-20261110-2.js（relayOnly 直接挂载）、static/js/source-modal-20261110-2.js、static/js/admin-relay-20261110-2.js、admin/relay.html
+- **更新**：2026-11-10
+
+## 模型身份大小写合并与显示名
+- **结论**：模型身份按大小写不敏感合并（修「同模型没合并」）：model_catalog 唯一索引本就是 ci，但代码按精确串比较导致 Trae 的 DeepSeek-V4-Flash 与日日新的 deepseek-v4-flash 分家。现在源保存时把模型名归一到目录已有写法、原写法写进 model_map（source_map_model 转发时还原，Trae 仍收到 DeepSeek-V4-Flash），model_meta/vision 同步换名；迁移 40 归一存量并重建 abilities；model_resolve_request 增加大小写/别名兜底（含前缀剥离后），旧 ID 如 high/DeepSeek-V4-Flash、deepseek-v4.1-flash 仍可解析；弹窗 mergeFromApi 改为大小写不敏感合并；清理了 deepseek-v4.1-flash、*-Official 三个零引用空壳目录行并写入别名。
+- **依据**：common/model-identity.php（保存时归一）、common/migrate-model-identity.php（迁移40：源/标签归一+空壳行清理+abilities 重建）、common/model-resolve.php（大小写/前缀剥离后别名兜底）、api/{admin,user}-routes/source-manage.php、static/js/source-modal-models-20261110-3.js；实测 Trae 源 models=["deepseek-v4-flash"] + model_map={"deepseek-v4-flash":"DeepSeek-V4-Flash"}，catalog 渠道数 2，/v1/models 仅一条 deepseek/deepseek-v4-flash
+- **更新**：2026-11-10
+
+## Trae 反代 502 无可用密钥与 content 数组修复
+- **结论**：Trae 反代 502「无可用密钥」与 400 的真实原因：①source_save 提交 keys:[] 会清空该源全部密钥（一次诊断性保存把 Trae 密钥删了，导致整源 502）——已加「编辑时拒绝空密钥数组」防护并恢复密钥；②Trae 上游要求 messages[].content 必须是内容块数组（字符串会 400：cannot unmarshal string into LLMRawMessageContent），trae_messages 现已把字符串转成 [{type:"text",text:"..."}]、数组按块透传；③探针（测试连接）此前不发 model_map，已改为 source_map_model 后再发；④HTTP200+{error} 信封（iFlow/Trae SSE error）不再被探针误判为连接正常；⑤Trae 4011 = 上游限流，已给中文提示。教训：诊断脚本不要带 keys 字段保存生产源。
+- **依据**：common/trae-upstream.php（trae_messages 的 content 转 [{type:text,text}]）、common/probe-source.php（探针走 model_map + 200 错误信封识别）、common/trae-{stream,aggregate,stream-util}.php（4011 文案）、api/admin-routes/source-manage.php（拒绝空密钥数组）；实测 /v1/chat/completions 200、source_test 连接正常 1884ms、request_logs 35207 source=66 status=1
+- **更新**：2026-11-10
+
+## Trae 工具调用 400 修复（parameters/function_call）
+- **结论**：Trae 反代带工具请求 400 的根因：私有协议与 OpenAI 有三处格式差异——①messages[].content 必须是内容块数组（字符串会被拒）；②tools[].function.parameters 必须是 JSON 字符串（对象会被拒：cannot unmarshal object into FunctionDefinition.tools.function.parameters of type string）；③assistant.tool_calls 内的字段名必须是 function_call（OpenAI 的 function 会让上游报 ToolCall.FunctionCall required Name is not set）。三处均已在 trae_messages/trae_build_request 归一。另：proxy-request-once 对非 2xx 保留原始 body、非流式 200+{error} 信封改按失败上报；新增 upstream_fail_hint() 把上游原因拼进「源内 N 个密钥均失败」文案，不再只有 HTTP 400。实测带 tools 的 /v1 请求 200 且正常返回 tool_calls。
+- **依据**：common/trae-upstream.php（tools[].function.parameters → JSON 字符串；assistant.tool_calls → function_call）、common/proxy-request-once.php（非2xx保留原始 body；非流式 200+error 信封按失败）、common/upstream-error-hint.php（新）、common/proxy-retry.php（错误文案带上游原因）；实测网关纯文本 200、带 tools 200 且返回 tool_calls（call_swmcgv88…），直连上游 agent 形态仅剩 4011 限流后恢复
+- **更新**：2026-11-10
+
+## Trae 4026 上下文超限与流式错误语义
+- **结论**：Trae「4026 上下文超限」是上游窗口限制：实测失败请求 127401 字符（约 3.2 万 token、153 条消息），属 agent 客户端把完整历史+工具输出全量发送所致，网关无法塞进更小的窗口；纯文本小请求正常。同时修复了流式错误语义：上游 SSE error 事件在**尚未产出正文/tool_calls**时置 streamErr 并停止输出 finish 帧，proxy-request-once 即使 HTTP 200+exec 成功也按失败上报（此前会把「[Trae 错误] 4026」当正文写成一条成功回答，日志 status=1）。已产出正文后再报错仍保留正文+错误尾巴。后续如需可做「超限自动压缩历史」。
+- **依据**：common/trae-stream.php（无正文时 error 事件置 streamErr + 停止输出 finish 帧）、common/proxy-request-once.php（exec 成功后仍按 streamErr 判失败）；request_logs 35211：prompt_chars=127401 ≈ 3.2 万 token/153 条消息，Trae 返回 4026 上下文超限；4026 文案由 trae_error_text 统一
+- **更新**：2026-11-10
+
+## Trae 上下文预算裁剪（4026 自动止血，可后台调）
+- **结论**：Trae 4026 的落地方案——源头加「发上游前字符预算」：新增 `api_sources.context_budget_chars`（默认 18000，0=不裁剪），后台「API 源 → 高级选项」可调；`trae_build_request` 在构造 payload 前调用 `trae_trim_messages()` 裁剪：system 永远保留、单条超长先截断（上限=预算/3）、其余按「轮」分组（assistant(tool_calls)+其后的 tool 视为一轮）从最新往旧累加，超预算的早期轮整体丢弃，最后一轮无论如何保留，保证 tool_calls 与 tool 不悬空。实测同一失败请求（16 条/4.9 万字符）裁到 5 条/1.72 万字符，payload 17.6KB，落在 Trae 约 2.3 万字符可用区间内。
+- **依据**：common/trae-trim.php（新，裁剪；摘要在 common/context-trim-note.php 登记）、common/trae-messages.php（新，消息形状转换，从 trae-upstream 拆出）、common/trae-effort.php（新，档位映射，同上）、common/trae-upstream.php（拆分后 129 行，trae_build_request 调 trae_trim_messages）、common/migrate-columns.php（迁移 41）、common/migrate.php（版本 41）、install/schema.sql、api/admin-routes/source-manage.php（保存/克隆带预算）、v1/response-handler.php（读 context_trim_note() 并入 MSG-DIAG，function_exists 守卫）、common/context-trim-note.php（新，跨协议裁剪摘要登记；全局去重 + 最多 5 条上限）、static/js/source-modal-view-20261111-2.js（高级选项输入 + relayOnly 隐藏域，值走 App.esc）、static/js/source-modal-20261110-2.js（提交 payload）；实测 16→5 条、17183 字符、无悬空 tool，拆分后 4 个函数与原文件一一对应
+- **更新**：2026-11-10
+
+## 思考档位：能拉则拉、拉不到回退（model_meta.effort_json）
+- **结论**：档位链路打通。**上游服务端没有档位接口**（倍率注册表只给 config_name + 倍率；qoder 只有 is_reasoning 布尔；其余协议连布尔都没有），档位声明的唯一来源是 Trae 桌面端 state.vscdb / models.json 的 `reasoningByGroup`。因此实现为「能拉的拉、拉不到回退」：①新增 `model_meta.effort_json`（迁移 42），导入快照时把 `by_function/options/default` 原样落库（前端 merge 带 `effort_by_function`，保存时写 `effort_json`；为空传 null 保留既有值）；②新增 `trae_effort_resolve()`：按当前 `cred.function` 取该模型声明档位，把客户端 `low/medium/high/xhigh` 映射到原生 `light/high/extra_high`，声明缺失则回退 `trae_effort_level()` 静态映射（行为与改造前一致），无法识别的写法回落到声明默认档；③`trae_build_request` 通过 `trae_model_effort_json()` 查声明（同时按上游名与反查 model_map 的目录名查，解决名称口径不一致）；④`/v1/models` 对有声明的模型输出 `capabilities.reasoning=true` + `reasoning_effort_levels`（已归一到客户端档位）；⑤`none/off` 映射到最低档 `light`（Trae 没有真正的"关闭思考"档）。
+- **依据**：common/trae-effort.php（trae_effort_resolve）、common/trae-upstream.php（trae_model_effort_json）、common/model-meta-effort.php（新，model_meta_effort_json 归一/保留/清空语义，从 model-meta 拆出）、common/model-meta.php、common/migrate-columns.php（迁移42）、v1/models-effort.php（新，_models_effort_canonical + _models_effort_union，从 models 拆出）、v1/models.php、static/js/source-modal-models-20261110-3.js（merge effort_by_function）、static/js/source-modal-20261110-2.js（读回 effort_json + 提交）；实测声明 light/high/extra_high 时 low→light、high→high、xhigh→extra_high、无参→high（声明默认）；仅声明 light/high 时 xhigh→high；/v1/models 输出 levels=["low","high","xhigh"]
+- **更新**：2026-11-10
+
+## 新建文件权限事故（600 root 导致 require 失败）
+- **结论**：agent 以 root 新建的 PHP 文件默认 600，PHP-FPM（www）读不了，`require_once` 抛异常 → 整条 Trae 链路 500，表现为「测试都测试不了」。排查入口：`/www/wwwlogs/<站点>.error.log` 里的 `Failed to open stream: Permission denied`。修复：新建/改写后必须 `chown www:www` + `chmod 644`（项目文件普遍 www:www 644）。全站检查命令：`find common v1 api static/js install -user root`，root 拥有但 644 可读的属正常存量。
+- **依据**：/www/wwwlogs/aiapi.yiqit.top.error.log 2026-11-10 22:53:38 记录；修复后 `runuser -u www -- php` 实测构建通过
+- **更新**：2026-11-10
+
+## 档位声明为空时的排除与手工填写
+- **结论**：实测导入 Trae 快照后 `model_meta.effort_json` 全是 `{"options":[]}` —— 说明该快照的模型条目里没有可解析的思考档位声明（`reasoning_effort_config` / `reasoningByGroup` 缺失或全为不支持）。表现为后台看不到「思考」档位。补齐两条路：①模型列表每行新增「档位」输入框（逗号分隔原生档位，如 `light,high,extra_high`），填了即落库并视为支持思考，清空则取消；②导入返回文案在档位数为 0 时明确提示「这份快照里没有思考档位声明，可在模型列表手工填」。自动解析若仍要修，需要拿到实际的 state.vscdb 对齐键名（不同 Trae 版本字段可能不同）。
+- **依据**：model_meta 实测 15 个模型均为 `{"options":[]}`（updated_at 23:38:05）；static/js/source-modal-models-20261110-3.js（mi-effort-input + input 事件）、api/admin-routes/trae.php（effortCount=0 提示）；手工填 `{options:[light,high,extra_high]}` 后实测 low→light/high→high/xhigh→extra_high
+- **更新**：2026-11-10
+
+## 档位声明解析修复（新版 reasoning_effort_options）与前后台显示
+- **结论**：之前导入档位全空，根因是 state.vscdb 里**多份 model_list_map 并存**且**字段名分版本**：新版用 `reasoning_effort_options`（实测为 null），老版用 `reasoning_effort_config`（有真数据）；旧解析器只取第一份 underscore 记录，正好拿到新版空壳。修复：①`trae_vscdb_model_map` 改为逐份解析后按「分组+模型名」合并，同模型保留档位信息最全的那条（`trae_vscdb_effort_rank`：3=有档位列表/2=声明支持/1=明确不支持/0=无字段）；②新增 `trae_vscdb_effort_cfg()` 同时认 `reasoning_effort_config` 与 `reasoning_effort_options`（支持纯字符串数组）。实测同一份 vscdb：30 个模型 → 18 个有档位声明（DeepSeek-V4-Flash=high/extra_high、kimi-k3=light/high/extra_high、Doubao=light/high）。显示打通：`App.effortOpts()` 统一解析；管理端源列表模型单元格显示 `模型[档位]`、模型编辑行徽标显示「思考 light/high」；用户端源列表同样显示、密钥弹窗「可用模型」逐行显示「思考 x/y」、用户模型编辑行加徽标；用户 `route=models` 返回 `effort` 字段。
+- **依据**：common/trae-vscdb.php（合并 + 双字段）、common/model-meta-effort.php（model_meta_effort_options）、api/user-routes/source-list.php（effort 字段）、static/js/common-20261110.js（effortOpts）、admin-sources.js / user-sources.js / user-keys-dialogs-20261114.js / user-source-modal-*.js / source-modal-models-20261110-3.js；实测 build_request 声明 high/extra_high 时 low→high、xhigh→extra_high
+- **安全**：state.vscdb 含 ak/sk，**不能放网站根目录**（nginx 未拦 `.vscdb`，可直接下载）。已移到 `runtime/uploads/`（nginx 对 /runtime/ 返回 404）并写入 .gitignore（`*.vscdb`）
+- **更新**：2026-11-10
+
+## 「请求 7 分钟无响应」= 无限等待配额恢复（已加等待上限）
+- **结论**：不是服务器卡死（load 2.4、内存 7.4/20G 正常）。真因是 `v1/index.php` 的流式等待循环 `while(true)`：选源失败抛 `NoSourceException` 时，会一直发 SSE 注释保活并重试，**只有客户端断开才退出**，没有总时长上限。而 `deepseek-flash` 当时**只有「日日新」一个源**（api_sources.models 里仅 id=9 含该模型），它撞 429 后按退避阶梯进 300 秒冷却 → 每个请求都挂到客户端自己超时（5~7 分钟），nginx access 里表现为每 ~5 分钟一次 200 小体积响应、request_logs 无记录（等待路径 exit 前不写日志）。修复：`common/wait-no-source.php` 增加 `V1_WAIT_MAX_TRY=45`（单次建议等待超过它就别等）与 `V1_WAIT_MAX_TOTAL=90`（累计上限），`v1/index.php` 命中即调 `v1_wait_give_up()`：未输出时返回标准 HTTP 429 + `Retry-After`，已开始 SSE 则发 error 帧 + `[DONE]` 收尾。
+- **依据**：v1/index.php（while 循环 + v1_wait_give_up）、common/wait-no-source.php（常量）、common/source-cooldown.php（SOURCE_COOLDOWN_BACKOFF=[60,300,900]）；实测 source 9 cooldown_until=03:46:55/剩 266s，nginx 03:15~03:40 每 ~5 分钟一次 200、request_logs 自 03:10:34 后为空
+- **后续建议**：deepseek-flash 只有单源是单点风险，可把 Trae 的 DeepSeek-V4-Flash 映射进来做冗余；429 无 Retry-After 时的 60/300/900 阶梯对「每分钟 RPM」类限流过重，可考虑限流类固定 60s
+- **更新**：2026-11-11
+
+## 限流处理口径：密钥级轮换 + 源级短冷却（≤60s）
+- **结论**：按用户要求收敛限流处理：①**不再用 60/300/900 阶梯锁源**——429 的源级冷却固定为 `min(Retry-After 或 60, 60)` 秒（限流实测 1~2 分钟恢复，长冷却只会让整条源长时间不可用）；②密钥级冷却保持原设计（`key_cooldown_mark` 到下一分钟窗口，5~60s），命中 429 的 key 在窗口内跳过、随机换其它 key，使用途中 429 也继续切换（`try_source_keys` 每轮 shuffle）；③一轮内**所有** key 都返回限流码时，走请求内重试：首轮等 5s、其后每 10s 探测，上限 `SOURCE_KEY_RETRY_MAX=90` 秒，先恢复的 key 先接上；④外层「无可用源」等待上限 `V1_WAIT_MAX_TRY=70` / `V1_WAIT_MAX_TOTAL=180`，超过即返回 429 + Retry-After（不再无限挂起）。
+- **依据**：common/source-cooldown.php（限流固定 ≤60s，不再走 SOURCE_COOLDOWN_BACKOFF）、common/key-cooldown.php、common/proxy-retry.php（$allRateLimited 重试轮）、common/wait-no-source.php（常量）、v1/index.php（v1_wait_give_up）；实测 source 9 撞 429 写入冷却 60s（retry_after=300 也被夹到 60），冷却到期后 source_cooldown_active(9)=false
+- **更新**：2026-11-11
+
+## 密钥限流按「最早恢复」精确等待（不轮询）
+- **结论**：每个 key 撞 429 后由 `key_cooldown_mark()` 写 Redis `kcd:<id>`，TTL 本身就是「还要冷却多少秒」（到下一分钟窗口，5~60s）。新增 `key_cooldown_remaining()`（读 TTL，一条命令）与 `key_cooldown_min_remaining()`（一组 key 里最早恢复的剩余秒数，任一可用即返回 0）。`proxy-retry.php` 两条路径改用精确等待：①本轮所有 key 都在冷却（`tried===0 && skipCooling>0`）→ 算最早恢复秒数，**一次 sleep 到点再重试**，不轮询；②本轮全部尝试均 429 → 同样按最早恢复秒数等待（拿不到 TTL 才退回 2/4 秒探测）。符合场景：key1 第 1 秒限流、最后 key 第 40 秒限流、窗口 60 秒 → 只等 20 秒重试第一个 key。
+- **依据**：common/key-cooldown.php（remaining / min_remaining）、common/proxy-retry.php（两处等待改造）；PHP 8.3 实测 min_remaining(293=60s,294=20s,295 可用)=0、三者都冷却时=20，模拟全冷却时按最短等待后命中并只发起必要调用
+- **坑**：站点实际运行 **PHP 8.3（有 Redis）**，而服务器默认 `php` CLI 是 8.4（**没有 Redis 扩展**）。用 CLI 验证 Redis 相关逻辑必须走 `/www/server/php/83/bin/php`，否则 `redis()` 恒为 null、行为与生产不一致（曾据此误判冷却阶梯）。
+- **更新**：2026-11-11
+
+## 日日新额度实测：4/5 密钥在限流，deepseek-flash 单源是瓶颈
+- **结论**：对 source 9 的 5 把密钥逐个直连实测（`token.sensenova.cn/v1/chat/completions`，model=deepseek-flash）：293 主1 → `RateLimitExceeded.EndpointRPMExceeded`、294/295/296 → `EndpointTPMExceeded`、297 ushkai → 200。同一份内容多次请求会在 429/200 之间跳动，说明**账号 RPM/TPM 额度极紧**，不是 relay 的问题。而 `deepseek-flash` 全站只有这一个源，额度一打满就整条模型不可用。
+- **另一类错误**：04:05:24 出现 HTTP 400 `{"message":"inference request is invalid","code":"InvalidParameter"}`（16.6k 字符、6 条消息），用同样结构直连未复现（返回 200），判为上游偶发校验，先记录不深究。
+- **配套改动**：`proxy_with_failover` 先探测「还有没有别的源能接」，有备源时源内等密钥恢复的上限从 90s 降到 `SOURCE_KEY_RETRY_MAX_WITH_BACKUP=12s`，优先快速切源，避免用户干等。
+- **待决策**：给 deepseek-flash 加冗余源（Trae 的 DeepSeek-V4-Flash）会遇到档位墙——Trae 源 `tier=3`（付费），而桌面密钥 `key_tiers=7`（免费+中等+高级，不含付费），加了也不会被路由。需二选一：把 Trae 源档位改 2（高级），或给该密钥加付费档权限。
+- **依据**：source_keys 直连实测输出、request_logs 35518、common/proxy-failover.php（altCount → retryMax）
+- **更新**：2026-11-11
+
+## 400 InvalidParameter 的头号嫌疑：json_encode 失败发出空 body（已修）
+- **结论**：老代码把上游请求体写成 `(string)json_encode($payload, …)`。PHP 的 json_encode 遇到**非法 UTF-8**（工具读二进制、终端乱码、被切断的多字节字符）会**返回 false**，`(string)false` 就是空串 → 实际发出**空 body** → 上游回 `{"code":"InvalidParameter","message":"inference request is invalid"}`。表现就是「同样的聊天，有的过有的 400」。已新增 `json_encode_body()`（common/request_helpers.php）：优先 `JSON_INVALID_UTF8_SUBSTITUTE`，仍失败递归 `mb_scrub` 清洗，再失败抛异常（绝不静默发空 body）；并把 6 个上游编码点全部替换（proxy-upstream 通用 openai、trae、qwencode、iflow、geminicli、kiro）。
+- **已排除**（实测直连 sensenova）：带 tools / 带 tool_choice / 5 条连续 user / thinking+reasoning_effort / max_tokens 8k~64k 都能 200，不是它们导致的 400。
+- **取证**：`proxy-logger` 现在对 4xx 额外保留请求体开头 8KB 写入 `request_logs.request_body`（payload_log 关闭也存），下次再 400 可直接看是哪段消息有问题；body 为空串本身就证明是编码问题。
+- **注意**：`json_decode` 遇到孤立 UTF-16 代理项（emoji 被截断）会直接失败返回 null → `json_body()` 判为非法 JSON，请求根本不会转发，所以那条路径不会产生上游 400。
+- **依据**：common/request_helpers.php（json_encode_body/json_scrub_utf8）、common/proxy-upstream.php、common/proxy-logger.php；实测 `json_encode(["content"=>"\xB1\x31\xFF"])` = false（Malformed UTF-8），加 JSON_INVALID_UTF8_SUBSTITUTE 后得到合法 JSON
+- **更新**：2026-11-11
+
+## deepseek-flash 加 Trae 备源（反代源权限是坑）
+- **结论**：`deepseek-flash` 原先只有「日日新」一个源，5 把密钥一被分钟窗口 429 打满就整条模型不可用，客户端表现为「等了十几秒没反应」。已给 Trae 源（id=66）加 `deepseek-flash → DeepSeek-V4-Flash` 映射并重建 abilities，现在两源互为备份（日日新 priority=1 主、Trae priority=100 备）。配合 `SOURCE_KEY_RETRY_MAX_WITH_BACKUP=12`，主源全密钥限流时最多等 12 秒就切 Trae。实测 Trae 直连 200（SSE 正常）、档位声明经别名反查也能取到（xhigh→extra_high）。
+- **关键坑**：Trae 是**反代源**（protocol=trae ∈ relay_protocols），`source_allowed_for()` 里反代源**只对反代类密钥开放**（key_type=6 或 null/5）。普通高级密钥（type=3）永远选不到 Trae —— 之前我误判成「档位 tier 墙」，实际是权限类型墙。客户端实际用的是 key#76「dsh」（key_type=6、key_tiers=13），本来就能调 Trae；只是没配模型映射。另把 Trae 源 tier 3→2：tier 只影响「哪些密钥能调」与（非 family 命名模式下的）ID 前缀，**不参与计费**（计费按模型），且当前 naming_mode=family 无影响。
+- **依据**：api_sources(66).models/model_map、abilities 表（deepseek-flash 两条：channel 9/66）、common/source-perms.php（relay_is_relay_source 分支）、common/users.php:61（key_type_allows_tier）；实测 source_candidates("deepseek-flash", keyType=6) 返回 2 个源；Trae 直连 curl 200
+- **更新**：2026-11-11
+
+## 【更正】撤掉 Trae 映射；日日新额度才是硬瓶颈
+- **结论**：用户明确要求 `deepseek-flash` **只走日日新**，已撤销上一节的 Trae 备源改动：源66 恢复为 `models=["deepseek-v4-flash"]`、`model_map={"deepseek-v4-flash":"DeepSeek-V4-Flash"}`、`tier=3`，并重建 abilities —— 现在 `deepseek-flash` 只有渠道 9。注意这是语义问题：Trae 的 `DeepSeek-V4-Flash` 与日日新的 `deepseek-flash` 是不同上游的同名产品，跨源映射等于替换模型，用户不接受是对的。
+- **实测证据（额度瓶颈，非代码）**：同一条最简请求（`hi`）对 key#297 无间隔连发 6 次 → **6/6 全 429**；改为每次间隔 0.5s 再发 6 次 → **仍 6/6 全 429**，且三种错误交替出现：`RateLimitExceeded.EndpointRPMExceeded` / `EndpointTPMExceeded` / code 8 `rps exhausted`。说明该账号当前 RPM/TPM/RPS 已被打满，不是中转站限流逻辑的问题。
+- **IP 维度已排除**：直连 200 的同时经本地 mihomo 代理反而 429（code 8），故不是按出口 IP 封禁，代理无帮助。
+- **无备源时的行为**：`altCount=0` → `retryMax=SOURCE_KEY_RETRY_MAX(90)`，即所有 key 冷却时按「最早恢复」精确等待（≤60s）再重试，这是唯一选择；用户若要「快速失败」需另行决定。
+- **400 取证**：新增的 4xx 请求体快照（已从 8KB 提到 64KB）显示 35519 的 body **非空**（7984 字符），所以「空 body」不是那条 400 的原因，仍需在额度空窗期继续复现（该条是 system + 7 条连续 user）。
+- **更新**：2026-11-11
+
+## 「上游不返回就挂着」的真因：300 秒超时 + 逐 key 重试
+- **结论**：`proxy-request-once.php` 原来 `CURLOPT_TIMEOUT=300`（5 分钟）。当上游「接了连接但不回数据」时，一条请求会白挂 5 分钟；而 `try_source_keys` 失败后会换下一个 key，5 个 key 就是 **5×300 秒**——体感就是「彻底卡死」。这与用户观察一致（没打限流也挂着）。修复：①`CURLOPT_TIMEOUT` 300→180；②新增停滞检测 `CURLOPT_LOW_SPEED_LIMIT=1` + `CURLOPT_LOW_SPEED_TIME=60`（连续 60 秒零字节即断开，正常长回答是持续有字节的，不受影响）；③`try_source_keys` 统计「连续无 HTTP 响应」次数，连续 2 个 key 都拿不到响应就 `break`，不再挨个耗完 5 个 key。
+- **判断**：用户推测上游近期在削减额度/限速，与实测吻合（文档不写限流值、RPM/TPM/RPS 都极易触发、静默 60s 后恢复）。中转站能做的是「别把上游的挂起放大成 5 分钟」。
+- **依据**：common/proxy-request-once.php（超时 + LOW_SPEED）、common/proxy-retry.php（$netFail 阈值 break）；PHP 8.3 lint 通过
+- **更新**：2026-11-11
+
+## AMD（Radeon）源 307：base_url 少了 /chat/completions
+- **结论**：后台「测试连接/从 API 获取模型」提示 307 的是源 id=72「AMD」：`base_url` 填成了 `https://developer.amd.com.cn/radeon/api/v1`（只有根路径），服务器对该根路径返回 **307 → http://developer.amd.com.cn/radeon/api/v1/`**；而中转站 `CURLOPT_FOLLOWLOCATION=false`（SSRF 防护）不跟随重定向，于是把 307 原样抛给前端。改为 `https://developer.amd.com.cn/radeon/api/v1/chat/completions` 后实测 **200**（返回正常 `chat.completion`，上游 model 显示 `self-dploy/DeepSeek-V4.1-Flash`，注意上游自己的拼写）。
+- **注意**：AMD 这个网关**没有 `/v1/models` 接口**（404），所以「从 API 获取模型」对它不可用，模型必须手工填（该源已手工填了 `DeepSeek-V4.1-Flash`、`mimo-v2.6-flash`）。
+- **顺带修的两个隐患**：①`proxy-request-once` 原来只判 `>=400`，**3xx 会被当成功**（拿到重定向空壳记成一次成功回答）——已显式按失败处理；②3xx 报错不再只有「HTTP 307」，现在会带上 `Location` 并提示「请把上游完整 URL 改成最终地址」（`api_probe_redirect_error()`，probe 与转发两条链路都覆盖）。
+- **依据**：common/probe-util.php（Location 捕获 + api_probe_redirect_error）、common/probe-models.php、common/proxy-request-once.php（3xx 分支）；实测旧地址 307 + Location、新地址 200
+- **更新**：2026-11-11
+
+## 反代「账号凭据」区显示账号身份（Trae / WorkBuddy）
+- **结论**：反代源「一个账号 = source_keys 一行凭据」，但弹窗里只看到一大串 JSON，无法分辨哪行是哪个号（用户实测反馈「解析不到账号名称/ID，看不出是两个号」）。已给每条凭据补可读身份：①Trae → `账号名 · UID 前 8 位`（新解析的凭据会把 storage.json 里的 `account.username` 落进凭据 JSON；老凭据无该字段，只显示 UID）；②WorkBuddy → `uid 前 8 位 · domain`；③其它反代协议（qoder/kiro/iflow/gemini-cli）直接复用后端 `relay_account_label` 的标签。标签显示在「账号凭据」区每行凭据框下方，并在标题下汇总「当前 N 个账号：…」（`<details>` 未展开也能看见）。
+- **实现**：`common/trae-vault-parse.php` 增持久化 `username`；`api/admin-routes/source-list.php` 对反代源的每条 key 补 `account`（调 `relay_account_label`，截断标识、不含 token）；新文件 `static/js/source-modal-account-label-20261111.js`（前端即时解析 Trae/WorkBuddy 凭据，新增/未保存行也能显示，规则与 PHP 对齐；非法 JSON 不显示标签，避免输入半截 JSON 时闪「凭据格式异常」）；`source-modal-20261110-2.js`（行内标签位 + mount + 删除/新增后刷新）、`source-modal-relay-tabs-20261110-2.js`（凭据赋值后派发 input、切协议后刷新）、`source-modal-view-20261111-2.js`（汇总行 + 分区文案）、`source-modal-20261111.css`（标签独占 grid 第二行，并给 note/val/启用/删除写死行列，避免自动排布被挤乱）、admin/relay.html 与 admin/sources.html 引入新 JS。
+- **注意**：后端标签只在「凭据未被改动」时使用（前端记住打开时的原文，改了值就按新内容重新解析），避免旧账号标签挂在改过的行上；账号标识全部截断显示，不展示 token。实测数据：Trae 源 66 两把密钥分别是 `UID 19454700` 与 `用户2994758521 · UID 33660489`（确认为两个不同账号）；WorkBuddy 源 49 两把密钥 **uid 相同（8a57a213…）**，其实是同一个账号的两份登录态，不是两个号。
+- **依据**：common/relay-account.php（relay_account_label 既有规则）、common/trae-vault-parse.php、api/admin-routes/source-list.php、static/js/source-modal-account-label-20261111.js、static/js/source-modal-20261110-2.js、static/js/source-modal-relay-tabs-20261110-2.js、static/js/source-modal-view-20261111-2.js、static/css/source-modal-20261111.css；实测 sources 路由输出 4 条反代 key 的 account 标签、PHP/JS 标签结果一致（trae 老凭据=UID 19454700、新凭据=名字·UID、workbuddy=uid…·domain）
+- **更新**：2026-11-11
+
+## 反代账号：每账号积分显示 + 渠道级签到 + 一台设备一账号 + 积分闸门
+- **结论**：反代渠道四项改造（2026-11-11）：①列表页每个账号一行、各自显示积分与签到（后端 relay_sources 新增 accounts[]/credits_sum/accounts_exhausted，前端 admin-relay-accounts-render-20261111.js + admin-relay-render-20261111.js）；②「一键签到（全部账号）」移到「账号凭据」区块**上方**独立操作栏（source-modal-view-20261111-3.js 的 #relay-ck-bar，按协议整条显隐，source-modal-account-bulk-20261111-2.js），点击调用 relay_checkin_all 给该渠道所有账号各签一次并回写积分；③设备隔离「一台设备一个账号」：新增 common/relay-device.php，按 runtime/relay-device.json 的 64 位盐 + 账号 ID 派生设备标识——WorkBuddy 发 X-Machine-ID/X-Session-ID（36 hex，chat 与 billing 同一份，workbuddy_device_headers），Trae 覆盖 x-device-id（16 位数字，trae_device_id，影响账号/签到/倍率三处；实测派生设备号签到 status/claim 均 code 0，对话 200）；④积分闸门 common/relay-credit-gate.php：缓存 remain<=0 的账号在 try_source_keys 里直接跳过（不再随机抽到它打一次），上游返回「积分/额度用完」时立刻把该账号缓存为 0；未知或缓存超过 2 小时照常尝试，签到/刷新积分回到正数后自动恢复。
+- **依据**：common/relay-device.php、common/relay-credit-gate.php、common/workbuddy-{upstream,billing}.php、common/trae-{auth,account,rate}.php、common/proxy-retry.php、common/proxy-failover.php、common/relay-cron.php、api/admin-routes/relay-sources.php、static/js/{admin-relay-accounts-render-20261111,admin-relay-render-20261111,admin-relay-accounts-20261111,source-modal-view-20261111-3,source-modal-account-bulk-20261111-2}.js；实测：两个 Trae 账号 deviceId 原本相同 3845421931986395→派生后 6280289679453690/4241176699021867，签到 status/claim 与对话均 200；闸门测试 remain=0 的账号被跳过只请求另一个、全零时 0 次请求且提示「积分已全部用完」；relay_checkin_all 返回 2 个账号 already + 各自积分 2947.47/100
+- **更新**：2026-11-10

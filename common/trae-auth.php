@@ -12,6 +12,8 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/relay-device.php';
+
 /** 必需字段；缺任一即视为不可用凭据 */
 const TRAE_REQUIRED_FIELDS = ['token', 'gateway', 'appId'];
 
@@ -50,6 +52,23 @@ function trae_credential_error(array $cred): string
         return 'Trae token 已过期（JWT exp 已过），且官方不提供自动续期：请在桌面端 Trae 重新登录，重新导出/上传 storage.json';
     }
     return '';
+}
+
+/**
+ * 该账号发往上游的 x-device-id（「一台设备一个账号」）。
+ *
+ * 为什么不用凭据里原样的 deviceId：多个账号的凭据常从同一台桌面机导出，
+ * 实测两个账号的 deviceId 完全相同（3845421931986395），上游看到的就是
+ * 「一台设备反复换号」。这里按 userId 派生出每账号各不相同的稳定设备号；
+ * 派生不可用（无盐/无 userId）时回退凭据原值，绝不发空值。
+ */
+function trae_device_id(array $cred): string
+{
+    $derived = relay_device_trae((string)($cred['userId'] ?? ''));
+    if ($derived !== '') {
+        return $derived;
+    }
+    return trim((string)($cred['deviceId'] ?? ''));
 }
 
 /**

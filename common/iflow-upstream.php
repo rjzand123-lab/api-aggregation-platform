@@ -12,6 +12,8 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/request_helpers.php';
+
 require_once __DIR__ . '/iflow-auth.php';
 
 /**
@@ -92,10 +94,7 @@ function iflow_build_request(array $source, array $cred, array $body, bool $stre
     return [
         'url'     => iflow_endpoint($source),
         'headers' => iflow_upstream_headers($key, $stream),
-        'payload' => (string)json_encode(
-            iflow_prepare_body($body, $stream),
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-        ),
+        'payload' => json_encode_body(iflow_prepare_body($body, $stream)), // 非法 UTF-8 兜底
     ];
 }
 

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../common/rate-limit-codes.php';
+require_once __DIR__ . '/../../common/model-identity.php';
 require_once __DIR__ . '/../../common/abilities.php';
 
 if ($route === 'source_save') {
@@ -10,6 +11,11 @@ if ($route === 'source_save') {
     if ($method !== 'POST') { api_err('仅支持 POST', 405); }
     $b = api_body();
     $id = (int)($b['id'] ?? 0);
+    // 编辑已有源时提交空密钥数组 = 清空全部密钥：直接拒绝。反代源没密钥会整源 502
+    // 「无可用密钥」，而客户端漏传/传空数组的代价太大（已踩过一次，见 2026-11-10）。
+    if ($id > 0 && isset($b['keys']) && is_array($b['keys']) && $b['keys'] === []) {
+        api_err('至少保留一个上游密钥，不能把密钥全部清空');
+    }
     $name = trim((string)($b['name'] ?? ''));
     $baseUrl = trim((string)($b['base_url'] ?? ''));
     $balanceUrl = trim((string)($b['balance_url'] ?? ''));
@@ -34,6 +40,22 @@ if ($route === 'source_save') {
         if ($balErr !== '') { api_err($balErr); }
     }
     if ($modelMap === null || $extraHeaders === null || $visionModels === null) { api_err('JSON 字段格式错误'); }
+    // 模型身份归一：仅大小写不同的同名模型合并成目录写法（原写法进 model_map，转发时还原），
+    // 避免「目录里已合并、渠道/路由/列表里各算各的」（见 common/model-identity.php）。
+    $modelsArr = json_decode($modelsJson, true);
+    $visArr = json_decode($visionModels, true);
+    $mapArr = json_decode($modelMap, true);
+    $metaIn = (isset($b['model_meta']) && is_array($b['model_meta'])) ? $b['model_meta'] : [];
+    [$modelsArr, $mapArr, $visArr, $metaIn] = model_identity_apply(
+        is_array($modelsArr) ? $modelsArr : [],
+        is_array($mapArr) ? $mapArr : [],
+        is_array($visArr) ? $visArr : [],
+        $metaIn
+    );
+    $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+    $modelsJson = (string)json_encode($modelsArr, $jsonFlags);
+    $visionModels = (string)json_encode($visArr, $jsonFlags);
+    $modelMap = (string)json_encode($mapArr, $jsonFlags);
     $tier = max(0, min(3, (int)($b['tier'] ?? 0)));
     $priority = max(0, (int)($b['priority'] ?? 100));
     $status = isset($b['status']) ? (int)$b['status'] : 1;
@@ -53,12 +75,17 @@ if ($route === 'source_save') {
         }
     }
     $user_id = isset($b['user_id']) && $b['user_id'] !== '' ? (int)$b['user_id'] : null;
+    // 上下文预算（字符）：0=不裁剪；超范围直接拒绝，避免脏值让裁剪逻辑异常
+    $budgetRaw = $b['context_budget_chars'] ?? 18000;
+    if (!is_numeric($budgetRaw)) { api_err('上下文预算必须是数字（0=不裁剪）'); }
+    $budget = (int)$budgetRaw;
+    if ($budget < 0 || $budget > 2000000) { api_err('上下文预算需在 0~2000000 之间（0=不裁剪）'); }
     if ($id > 0) {
-        $stmt = db()->prepare('UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, tier=?, models=?, vision_models=?, model_map=?, extra_headers=?, use_proxy=?, rate_limit_codes=?, priority=?, status=?, user_id=? WHERE id=?');
-        $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $modelsJson, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $priority, $status, $user_id, $id]);
+        $stmt = db()->prepare('UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, tier=?, models=?, vision_models=?, model_map=?, extra_headers=?, use_proxy=?, rate_limit_codes=?, context_budget_chars=?, priority=?, status=?, user_id=? WHERE id=?');
+        $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $modelsJson, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $budget, $priority, $status, $user_id, $id]);
     } else {
-        $stmt = db()->prepare('INSERT INTO api_sources (name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, rate_limit_codes, priority, status, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $modelsJson, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $priority, $status, $user_id]);
+        $stmt = db()->prepare('INSERT INTO api_sources (name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, rate_limit_codes, context_budget_chars, priority, status, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $modelsJson, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $budget, $priority, $status, $user_id]);
         $id = (int)db()->lastInsertId();
     }
     if (isset($b['keys']) && is_array($b['keys'])) {
@@ -73,9 +100,10 @@ if ($route === 'source_save') {
         }
     }
     // 模型标签（model_meta）：{model_id: {is_free, vision, coding, chat}} 全量覆盖
-    if (isset($b['model_meta']) && is_array($b['model_meta'])) {
+    // 键已随模型身份归一换名（model_identity_apply），否则标签会挂在旧写法上丢失
+    if ($metaIn !== []) {
         require_once __DIR__ . '/../../common/model-meta.php';
-        model_meta_save($id, $b['model_meta']);
+        model_meta_save($id, $metaIn);
     }
     cache_clear('sources');
     // 路由索引重建：写已成功，重建失败只记日志，不得回滚业务
@@ -107,7 +135,7 @@ if ($route === 'source_delete' || $route === 'source_toggle' || $route === 'sour
         $stmt->execute([$id]);
         $src = $stmt->fetch();
         if (!$src) { api_err('源不存在'); }
-        $stmt = db()->prepare('INSERT INTO api_sources (name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, rate_limit_codes, priority, status, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt = db()->prepare('INSERT INTO api_sources (name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, rate_limit_codes, context_budget_chars, priority, status, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $stmt->execute([
             $src['name'] . ' (副本)',
             $src['base_url'],
@@ -120,6 +148,7 @@ if ($route === 'source_delete' || $route === 'source_toggle' || $route === 'sour
             $src['extra_headers'],
             $src['use_proxy'],
             $src['rate_limit_codes'] ?? '',
+            (int)($src['context_budget_chars'] ?? 18000),
             $src['priority'],
             0,
             $src['user_id'],

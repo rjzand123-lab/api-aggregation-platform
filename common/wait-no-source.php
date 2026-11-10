@@ -11,6 +11,19 @@
  */
 declare(strict_types=1);
 
+/**
+ * 单次建议等待上限（秒）：冷却剩余时间超过它就直接放弃等待、立刻告知客户端。
+ * 限流类源级冷却已收敛到 ≤60 秒，这里留 70 秒余量，正好能等完一个分钟窗口。
+ */
+if (!defined('V1_WAIT_MAX_TRY')) {
+    define('V1_WAIT_MAX_TRY', 70);
+}
+
+/** 单次请求累计等待上限（秒）：到点仍未拿到源就放弃，避免连接无限挂着像"服务器卡死"。 */
+if (!defined('V1_WAIT_MAX_TOTAL')) {
+    define('V1_WAIT_MAX_TOTAL', 180);
+}
+
 final class NoSourceException extends RuntimeException
 {
     /** 建议等待秒数（来自冷却剩余时间/限流窗口） */

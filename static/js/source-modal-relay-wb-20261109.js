@@ -1,7 +1,8 @@
 /* ============================================================
    API聚合网站 · API源弹窗「反代接口」面板 · WorkBuddy 协议
    职责：WorkBuddy 渠道的面板主体——账号区域 + 扫码登录拿凭据，
-         以及积分/签到/模型（含倍率）/实测思考档位四个操作按钮。
+         以及积分/模型（含倍率）/实测思考档位三个操作按钮；
+         签到已移到「账号凭据」区顶部，一次给该渠道全部账号签到。
    控件与改造前完全一致，只是从协议路由层拆出来（原文件超 200 行）。
    依赖：RelayOps（source-modal-relay-ops*.js，操作逻辑）
    ============================================================ */
@@ -29,11 +30,10 @@ const RelayWb = (() => {
       <p class="hint">在任意浏览器打开上面的链接，扫码或手机号登录；授权完成后本窗口会自动填入凭据。</p>
     </div>`;
 
-  /** 操作区：积分 / 签到 / 模型列表 / 档位实测 */
+  /** 操作区：积分 / 模型列表 / 档位实测（签到见「账号凭据」区顶部的一键签到） */
   const opsHtml = () => `
     <div class="row" style="margin-top:10px;">
       <div><button type="button" class="btn ghost" id="relay-credits" style="width:100%;">查询积分</button></div>
-      <div><button type="button" class="btn ghost" id="relay-checkin" style="width:100%;">签到</button></div>
     </div>
     <p class="hint" id="relay-bill-tip" style="display:none;"></p>
     <div class="row" style="margin-top:10px;">
@@ -47,7 +47,6 @@ const RelayWb = (() => {
     const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
     on('relay-login', ops.login);
     on('relay-credits', ops.credits);
-    on('relay-checkin', ops.checkin);
     on('relay-fetch-models', ops.fetchModels);
     on('relay-probe', ops.probe);
   }

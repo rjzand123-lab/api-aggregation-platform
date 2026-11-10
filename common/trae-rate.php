@@ -129,7 +129,8 @@ function trae_fetch_rates(array $cred, array $functions): array
         'X-Ide-Version-Code: ' . (string)($cred['appVersionCode'] ?? ''),
         'User-Agent: TraeClient/TTNet',
     ];
-    $deviceId = trim((string)($cred['deviceId'] ?? ''));
+    // 与账号/对话链路同一份派生设备号，避免同一账号在两处表现为两台设备
+    $deviceId = trae_device_id($cred);
     if ($deviceId !== '') {
         $headers[] = 'X-Device-Id: ' . $deviceId;
     }

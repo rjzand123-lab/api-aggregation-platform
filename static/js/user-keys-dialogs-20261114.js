@@ -195,10 +195,13 @@
       out.innerHTML = '<div class="loading">加载中…</div>';
       let r;
       try { r = await Api.call('/api/user.php?route=models&key_id=' + sel.value, {}, true); } catch (e) { out.innerHTML = '<p class="empty">' + T(e.message) + '</p>'; return; }
-      allModels = (r.models || []).map(m => m.id);
+      const rows = r.models || [];
+      allModels = rows.map(m => m.id);
       out.innerHTML = '<p class="modal-sub">共 ' + allModels.length + ' 个模型（密钥：' + T(r.key.name) + ' · ' + T(r.key.type_name) + '）</p>' +
         '<div style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;">' +
-        allModels.map(id => '<div style="padding:6px 10px;border-bottom:1px solid var(--line);font-family:monospace;">' + T(id) + '</div>').join('') +
+        rows.map(m => '<div style="padding:6px 10px;border-bottom:1px solid var(--line);font-family:monospace;">' + T(m.id) +
+          (Array.isArray(m.effort) && m.effort.length ? ' <span class="badge sm mid" title="该模型支持的思考档位">思考 ' + T(m.effort.join('/')) + '</span>' : '') +
+          '</div>').join('') +
         '</div>';
     }
     sel.addEventListener('change', load);

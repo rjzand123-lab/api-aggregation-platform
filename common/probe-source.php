@@ -6,6 +6,8 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/source-models.php';
+
 require_once __DIR__ . '/probe.php';
 require_once __DIR__ . '/proxy-upstream.php';
 
@@ -67,7 +69,11 @@ function source_probe_test(array $source, string $key): array
     // 最小对话测试。不带 max_tokens：OpenAI 兼容上游用各自默认值——显式 max_tokens=1 会被
     // o1/推理类模型拒绝（或不支持该参数），部分模型还有最小上限校验；Anthropic 协议由
     // chat_request_to_anthropic 缺省补 4096。回复仅几个 token，成本可忽略。
-    $body = ['model' => $model, 'messages' => [['role' => 'user', 'content' => 'hi']]];
+    // 探针发的模型名也要走一次 model_map：反代源库里存的是目录规范名
+    // （deepseek-v4-flash），上游要的是原始写法（DeepSeek-V4-Flash），
+    // 不映射会被上游当未知模型拒绝（表现为「测试连接 HTTP 400」）。
+    $upstreamModel = source_map_model($source, $model);
+    $body = ['model' => $upstreamModel, 'messages' => [['role' => 'user', 'content' => 'hi']]];
     $up = upstream_build_request($source, $key, $body, false);
     $r = source_probe_http('POST', $up['url'], $up['headers'], $up['payload'], !empty($source['use_proxy']));
     if ($r['err'] !== '') {
@@ -78,8 +84,9 @@ function source_probe_test(array $source, string $key): array
         return ['ok' => false, 'usage' => null, 'error' => 'HTTP ' . $r['http'] . '：' . api_probe_err($raw, '上游返回错误'), 'model' => $model, 'ms' => $r['ms']];
     }
     $j = json_decode(upstream_response_to_chat($source, $r['body']), true);
-    // iFlow 实测无效 Key 回 HTTP 200 + 应用层错误信封，不能当「连接正常」
-    if (upstream_is_iflow($source) && is_array($j) && isset($j['error']['message'])) {
+    // 上游「HTTP 200 + 错误信封」不能当连接正常：iFlow 的无效 Key、Trae/WorkBuddy 的
+    // SSE error 事件（如限流 4011）都会被聚合层归一成 {error:{message}}，统一在这里拦。
+    if (is_array($j) && isset($j['error']['message'])) {
         return ['ok' => false, 'usage' => null, 'error' => '测试失败：' . (string)$j['error']['message'], 'model' => $model, 'ms' => $r['ms']];
     }
     return ['ok' => true, 'usage' => is_array($j) && is_array($j['usage'] ?? null) ? $j['usage'] : null, 'error' => '', 'model' => $model, 'ms' => $r['ms']];

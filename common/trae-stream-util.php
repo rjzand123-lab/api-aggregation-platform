@@ -92,3 +92,17 @@ function trae_chunk(array $delta, ?string $finishReason, array $meta, ?array $us
     }
     return 'data: ' . json_encode($frame, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n\n";
 }
+
+/**
+ * 上游 error 事件 → 可直接展示的文案。
+ * Trae 的 4011 = 账号/IP 触发限流（原文是英文），补中文动作提示，避免用户以为是网关坏了。
+ */
+function trae_error_text(array $data): string
+{
+    $msg = (string)($data['message'] ?? 'Trae 上游返回错误');
+    $code = (int)($data['code'] ?? 0);
+    if ($code === 4011) {
+        return 'Trae 上游限流（4011）：账号请求过于频繁，请稍后重试（关闭桌面端 Trae 或等待几分钟）';
+    }
+    return $code > 0 ? ('Trae 上游错误（' . $code . '）：' . $msg) : $msg;
+}

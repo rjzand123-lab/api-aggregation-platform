@@ -62,6 +62,18 @@ function migrate_columns(): void
     if (!db_has_column('api_sources', 'rate_limit_codes')) {
         db()->prepare("ALTER TABLE api_sources ADD COLUMN rate_limit_codes VARCHAR(64) NOT NULL DEFAULT '' COMMENT '限流HTTP状态码，逗号分隔（如429,503）；空=默认仅429' AFTER use_proxy")->execute();
     }
+    // 29. api_sources.context_budget_chars（发上游前的消息字符预算）：0=不裁剪。
+    // Trae 类反代单次请求有窗口上限（实测约 2.3 万字符可过、2.5 万起 4026），
+    // agent 工具输出一多就会顶爆；提前裁剪避免整条请求失败（见 common/trae-trim.php）。
+    if (!db_has_column('api_sources', 'context_budget_chars')) {
+        db()->prepare("ALTER TABLE api_sources ADD COLUMN context_budget_chars INT NOT NULL DEFAULT 18000 COMMENT '发上游前消息字符预算（0=不裁剪）' AFTER rate_limit_codes")->execute();
+    }
+    // 30. model_meta.effort_json（模型的思考档位声明）：JSON，含 options/by_function/default。
+    // 来源优先级：IDE 快照导入（Trae state.vscdb/models.json）> 手工填写；为空则回退静态映射。
+    // 上游服务端没有档位接口，只能靠快照解析或人工录入（见 common/trae-effort.php）。
+    if (!db_has_column('model_meta', 'effort_json')) {
+        db()->prepare("ALTER TABLE model_meta ADD COLUMN effort_json TEXT NULL COMMENT '思考档位声明JSON（options/by_function/default）；空=回退静态映射' AFTER multiplier")->execute();
+    }
 }
 
 /**

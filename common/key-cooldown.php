@@ -36,6 +36,45 @@ function key_cooldown_active(int $keyId): bool
     }
 }
 
+/**
+ * 该密钥还要冷却多少秒（Redis TTL；0 = 没在冷却）。
+ * 只发一条 TTL 命令，不做 EXISTS，供「等最早恢复的 key」精确计算使用。
+ */
+function key_cooldown_remaining(int $keyId): int
+{
+    if ($keyId <= 0) {
+        return 0;
+    }
+    $r = redis();
+    if (!$r) {
+        return 0;
+    }
+    try {
+        $ttl = $r->ttl('kcd:' . $keyId);
+        return (is_int($ttl) && $ttl > 0) ? $ttl : 0;
+    } catch (Throwable $e) {
+        return 0;
+    }
+}
+
+/**
+ * 一组密钥里**最早恢复**的那个还要等几秒（0 = 至少一个已可用，不用等）。
+ * 全部在冷却时返回最短剩余时间，调用方据此精确 sleep 一次即可，无需轮询。
+ * @param int[] $keyIds
+ */
+function key_cooldown_min_remaining(array $keyIds): int
+{
+    $min = null;
+    foreach ($keyIds as $id) {
+        $rem = key_cooldown_remaining((int)$id);
+        if ($rem <= 0) {
+            return 0; // 这个 key 已可用了
+        }
+        $min = ($min === null) ? $rem : min($min, $rem);
+    }
+    return $min ?? 0;
+}
+
 /** 标记密钥冷却（默认到下一分钟）；返回本次冷却秒数 */
 function key_cooldown_mark(int $keyId, ?int $seconds = null): int
 {

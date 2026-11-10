@@ -26,8 +26,11 @@ function upstream_invalid_param(?string $body): bool
 
 /**
  * 清洗 chat 请求体里的消息：去掉输出侧字段 reasoning_content、把 assistant 的 null content 改成空串、
- * 丢弃既无 content 又无 tool_calls 的空 assistant 消息。
+ * 丢弃既无 content 又无 tool_calls 的空 assistant 消息、把不被识别的 developer 角色降级为 system。
  * 返回清洗后的 body；没有变化时原样返回（可用 === 判断是否需要重试）。
+ *
+ * 注意：developer→system 只在「首次 400 后兜底重试」时生效，正常请求里 developer 会原样透传给
+ * 支持它的上游，避免损失语义。
  */
 function sanitize_chat_messages(array $body): array
 {
@@ -42,6 +45,11 @@ function sanitize_chat_messages(array $body): array
         }
         unset($m['reasoning_content']);
         $role = (string)($m['role'] ?? '');
+        // 不支持 developer 角色的上游（Kimi、通义、SenseNova 等）会 400，这里降级为语义等价的 system。
+        if ($role === 'developer') {
+            $m['role'] = 'system';
+            $role = 'system';
+        }
         if ($role === 'assistant') {
             $hasTools = !empty($m['tool_calls']);
             if (($m['content'] ?? null) === null) {

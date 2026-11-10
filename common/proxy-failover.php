@@ -45,8 +45,18 @@ function proxy_with_failover(array $source, array $body, bool $stream, string $c
 {
     $keys = source_keys_enabled((int)$source['id']);
     $lastFail = null;
+    // 先看还有没有别的源能接：有 → 源内最多等 12s 就切备源；没有 → 才允许等满 90s
+    $altCount = 0;
+    try {
+        $altCount = count(pick_source_all($clientModel, [(int)$source['id']], $keyType, $userId, $tierHint));
+    } catch (\Throwable $e) {
+        $altCount = 0;
+    }
+    // 有备源可切时 **完全不等待**：主源密钥全在冷却就立刻返回、马上切备源。
+    // 等待只在「没有别的源能接」时才有意义（否则白等十几秒，用户体感就是没反应）。
+    $retryMax = $altCount > 0 ? 0 : SOURCE_KEY_RETRY_MAX;
     // 仅流式（有 SSE 注释行保活）才允许 429 挂起 sleep 重试；非流式 429 快速失败，避免同步阻塞 PHP worker
-    $retryDeadline = ($stream && SOURCE_KEY_RETRY_MAX > 0) ? time() + SOURCE_KEY_RETRY_MAX : 0;
+    $retryDeadline = ($stream && $retryMax > 0) ? time() + $retryMax : 0;
     // 单次源尝试：请求 + 走代理源连接失败时自动切 mihomo 节点（上游明确错误 http>0 不切节点）
     $attempt = static function (array $src, ?array $sk, string $keyPlain, array $reqBody) use ($stream, $outProtocol, $repDetect): array {
         return failover_attempt_call($src, $sk, $keyPlain, $reqBody, $stream, $outProtocol, $repDetect);
@@ -97,8 +107,9 @@ function failover_try_source(array $src, array $body, bool $stream, string $clie
             }
         }
     }
-    // 密钥级冷却导致本轮没真正打上游：不延长源级冷却（否则源会一直被续命成永久冷却）
-    if (!empty($lastFail['key_cooldown'])) {
+    // 密钥级冷却 / 账号积分用完导致本轮没真正打上游：不延长源级冷却
+    // （否则源会一直被续命成永久冷却；积分恢复后应立刻可用）
+    if (!empty($lastFail['key_cooldown']) || !empty($lastFail['no_credit'])) {
         return null;
     }
     // 该源彻底失败：限流 / 401 / 403 / 5xx 才冷却；400 参数错、http=0 网络错不冷却

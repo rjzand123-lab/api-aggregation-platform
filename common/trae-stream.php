@@ -40,13 +40,14 @@ function trae_stream_to_chat(?string &$streamErr, string $modelHint = ''): calla
     $created = time();
     $usage = null;
     $sawToolCall = false;
+    $sawContent = false;
     $lastErrorHint = '';
     $finished = false;
     $finalized = false;
     $meta = ['id' => $id, 'created' => $created, 'model' => $modelHint];
 
     /** 把一个上游事件翻成 chat SSE 文本 */
-    $emit = function (string $event, $data) use (&$usage, &$sawToolCall, &$lastErrorHint, &$finished, &$meta): string {
+    $emit = function (string $event, $data) use (&$streamErr, &$usage, &$sawToolCall, &$sawContent, &$lastErrorHint, &$finished, &$meta): string {
         if ($finished) {
             return '';
         }
@@ -63,12 +64,14 @@ function trae_stream_to_chat(?string &$streamErr, string $modelHint = ''): calla
             if ($raw !== '') {
                 $content = trae_sanitize_text($raw);
                 if ($content !== '') {
+                    $sawContent = true;
                     $out .= trae_chunk(['content' => $content], null, $meta);
                 }
             }
             if (!empty($data['tool_calls']) && is_array($data['tool_calls'])) {
                 $calls = trae_normalize_tool_calls($data['tool_calls'], $sawToolCall);
                 if ($calls !== []) {
+                    $sawContent = true;
                     $out .= trae_chunk(['tool_calls' => $calls], null, $meta);
                 }
             }
@@ -83,9 +86,16 @@ function trae_stream_to_chat(?string &$streamErr, string $modelHint = ''): calla
             return '';
         }
         if ($event === 'error') {
-            $msg = (string)($data['message'] ?? 'Trae 上游返回错误');
+            $msg = trae_error_text($data);
             $lastErrorHint = $msg;
-            // 不直接置 $streamErr：上游可能随后照常发 done，先把错误写进正文
+            // 还没产出任何正文/工具调用 → 整条请求就是失败（上下文超限 4026、限流 4011 等）：
+            // 置 $streamErr 让上游管道按失败上报，而不是把错误写进正文伪装成「成功回答」。
+            // 已经有正文时保持原行为：把错误追加到正文尾部，保住已生成的内容。
+            if (!$sawContent) {
+                $streamErr = $msg;
+                $finished = true; // 不再输出 finish 帧，避免客户端把空回答当完成
+                return '';
+            }
             return trae_chunk(['content' => "\n\n[Trae 错误] " . $msg], null, $meta);
         }
         if ($event === 'done') {

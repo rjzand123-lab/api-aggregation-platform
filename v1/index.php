@@ -96,6 +96,11 @@ while (true) {
     try {
         $selection = select_model($body, $keyType, $userId, $hasMultimodal);
     } catch (NoSourceException $e) {
+        // 等待上限：冷却时间太长、或累计等待过久，就别再挂着连接了。
+        // 无限等待在客户端看来就是「服务器卡死」，还会白占 PHP worker。
+        if ($e->retryAfter > V1_WAIT_MAX_TRY || $waitedSec >= V1_WAIT_MAX_TOTAL) {
+            v1_wait_give_up($waitedSec, $e->retryAfter);
+        }
         if (!v1_stream_wait_comment($waitedSec, $e->retryAfter)) { exit; }
         continue;
     }
@@ -199,6 +204,37 @@ function v1_rate_limit_reject(int $retryAfter, string $dimension): never
  * 流式等待：发 SSE 注释行保活（客户端不会看到正文，但连接不断），累计等待秒数后返回是否仍可继续。
  * 客户端断开返回 false，由调用方 exit，避免白占 PHP worker。
  */
+/**
+ * 等待上游配额恢复超时：在已开启的 SSE 流里发一条 error 事件 + [DONE] 收尾。
+ * 客户端能立刻知道「限流未恢复、该稍后重试」，而不是傻等到自己超时（表现为无响应）。
+ * Retry-After 通过错误 message 与 code 一并给出。
+ */
+function v1_wait_give_up(int $waited, int $retryAfter, string $why = '上游限流'): never
+{
+    $retry = max(1, $retryAfter);
+    $msg = sprintf('%s未恢复：已等待 %d 秒，建议 %d 秒后重试', $why, $waited, $retry);
+    // 还没开始输出 → 直接按 HTTP 429 返回（客户端能拿到标准限流语义 + Retry-After）
+    if (!headers_sent()) {
+        http_response_code(429);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Retry-After: ' . $retry);
+        echo (string)json_encode([
+            'error' => ['message' => $msg, 'type' => 'rate_limit_error', 'code' => 429],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    // 已经在 SSE 流里 → 发 error 帧 + [DONE] 收尾，避免客户端只看到半截流
+    echo 'data: ' . (string)json_encode([
+        'error' => ['message' => $msg, 'type' => 'rate_limit_error', 'code' => 429],
+    ], JSON_UNESCAPED_UNICODE) . "\n\n";
+    echo "data: [DONE]\n\n";
+    if (ob_get_level() > 0) {
+        @ob_flush();
+    }
+    flush();
+    exit;
+}
+
 function v1_stream_wait_comment(int &$waited, int $suggest, string $why = '上游限流'): bool
 {
     // 缩短等待节奏：前 2 分钟每 3~6 秒探测一次；持续更久才放宽到 12 秒，避免频繁输出但也不干等

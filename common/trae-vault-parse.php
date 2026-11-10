@@ -109,6 +109,9 @@ function trae_parse_credential(string $raw): array
     }
     $d = trae_default_credential();
     $product = (string)($session['product'] ?? 'cn');
+    // 账号名（storage.json 会话里的 account.username）：只用于后台「账号凭据」行
+    // 显示身份，便于区分多个账号；老凭据没有该字段时界面回退到 userId。
+    $accountInfo = is_array($session['account'] ?? null) ? $session['account'] : [];
     $cred = [
         'formatVersion'  => 2,
         'product'        => $product,
@@ -121,6 +124,7 @@ function trae_parse_credential(string $raw): array
         'refreshToken'   => (string)($session['refreshToken'] ?? ''),
         'deviceId'       => $deviceId !== '' ? $deviceId : (string)($session['deviceId'] ?? ''),
         'userId'         => (string)($session['userId'] ?? ''),
+        'username'       => trim((string)($session['username'] ?? $accountInfo['username'] ?? '')),
         'exportedAt'     => (string)($session['exportedAt'] ?? ''),
         // CN=1 / SOLO=2：签到写接口会校验，缺失回 9004
         'reqSource'      => (int)($session['reqSource'] ?? ($product === 'solo' ? 2 : 1)),

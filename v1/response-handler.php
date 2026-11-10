@@ -98,6 +98,14 @@ function handle_failed_response(
 ): void {
     $r = $resp['result'];
     $diag = msg_diag_summary($upstreamBody);
+    // 若本次请求发生过上下文裁剪（Trae 等有窗口上限的上游），把摘要并进诊断——
+    // 否则日志里只看得到 4026，看不出「其实已经裁过还是不够」。函数不存在时跳过。
+    if (function_exists('context_trim_note')) {
+        $trimNote = context_trim_note();
+        if ($trimNote !== '') {
+            $diag .= "\n" . $trimNote;
+        }
+    }
     $outCode = ($r['http'] === 404) ? 502 : $r['http'];
     
     $emitError = static function (string $raw, string $fallback, int $code) use ($isAnthropic): void {

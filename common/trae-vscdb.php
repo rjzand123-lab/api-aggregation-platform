@@ -55,22 +55,96 @@ function trae_vscdb_model_map(string $path): ?string
     if (!is_array($rows) || $rows === []) {
         return null;
     }
-    // IDE 那份（下划线分隔）优先 —— 界面看到的就是它
-    $best = null;
+    // 同一账号可能并存多份 model_list_map（不同窗口/不同版本写入）：
+    // 新版把档位放 reasoning_effort_options（常为 null），老版放 reasoning_effort_config（有数据）。
+    // 只取一份会拿到空壳，因此逐份解析后按「分组 + 模型名」合并，同模型保留档位信息最全的那条。
+    $merged = [];
+    $any = false;
     foreach ($rows as $row) {
-        $key = (string)($row['key'] ?? '');
         $val = $row['value'] ?? '';
         if (!is_string($val) || trim($val) === '') {
             continue;
         }
-        if (str_contains($key, '_AI.agent.model.model_list_map')) {
-            return $val;
+        $doc = json_decode($val, true);
+        if (!is_array($doc)) {
+            continue;
         }
-        if ($best === null) {
-            $best = $val;
+        $any = true;
+        foreach ($doc as $g => $list) {
+            if (!is_array($list)) {
+                continue;
+            }
+            foreach ($list as $e) {
+                if (!is_array($e)) {
+                    continue;
+                }
+                $name = trim((string)($e['name'] ?? ''));
+                if ($name === '') {
+                    continue;
+                }
+                $cur = $merged[$g][$name] ?? null;
+                if ($cur === null || trae_vscdb_effort_rank($e) > trae_vscdb_effort_rank($cur)) {
+                    $merged[$g][$name] = $e;
+                }
+            }
         }
     }
-    return $best;
+    if (!$any) {
+        return null;
+    }
+    $out = [];
+    foreach ($merged as $g => $byName) {
+        $out[$g] = array_values($byName);
+    }
+    return (string)json_encode($out, JSON_UNESCAPED_UNICODE);
+}
+
+/**
+ * 同一模型在多份快照里出现时，评估哪条的档位信息更全（越大越优先）：
+ *   3 = 有具体档位列表；2 = 声明支持思考但没列档位；1 = 明确不支持；0 = 没这字段
+ */
+function trae_vscdb_effort_rank(array $e): int
+{
+    $cfg = $e['reasoning_effort_config'] ?? null;
+    if (is_array($cfg)) {
+        if (!empty($cfg['options']) && is_array($cfg['options'])) {
+            return 3;
+        }
+        if (($cfg['support_thinking'] ?? null) === true) {
+            return 2;
+        }
+        if (array_key_exists('support_thinking', $cfg)) {
+            return 1;
+        }
+    }
+    $o = $e['reasoning_effort_options'] ?? null;
+    if (is_array($o) && $o !== []) {
+        return 3;
+    }
+    return 0;
+}
+
+/**
+ * 统一取出模型的档位声明：兼容新版 reasoning_effort_options 与老版 reasoning_effort_config。
+ * @return array|null 形如 ['support_thinking'=>bool,'options'=>[...],'default_level'=>?string]
+ */
+function trae_vscdb_effort_cfg(array $m): ?array
+{
+    $c = $m['reasoning_effort_config'] ?? null;
+    if (is_array($c)) {
+        return $c;
+    }
+    $o = $m['reasoning_effort_options'] ?? null;
+    if (!is_array($o) || $o === []) {
+        return null;
+    }
+    // 已是配置对象
+    if (isset($o['options']) || isset($o['support_thinking'])) {
+        return $o;
+    }
+    // 纯字符串数组：["light","high",...]
+    $opts = array_values(array_filter(array_map('strval', $o), static fn($x) => $x !== ''));
+    return $opts === [] ? null : ['support_thinking' => true, 'options' => $opts];
 }
 
 /**
@@ -118,7 +192,7 @@ function trae_parse_model_map(string $json, array $groups): array
             $def = is_numeric($cw['default'] ?? null) ? (int)$cw['default'] : 0;
             $contextWindow = max($max, $def, 0) ?: 128000;
 
-            $cfg = is_array($m['reasoning_effort_config'] ?? null) ? $m['reasoning_effort_config'] : null;
+            $cfg = trae_vscdb_effort_cfg($m);
             $efforts = [];
             $support = false;
             $options = [];

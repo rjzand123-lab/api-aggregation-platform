@@ -28,6 +28,8 @@ const UserSourceModal = (() => {
           id: String(id),
           on: true,
           vis: App.arr(src?.vision_models).indexOf(id) !== -1,
+          // 该模型支持的思考档位（原生写法）；未声明为 []
+          effortOptions: App.effortOpts(m.effort_json),
           meta: {
             free: +m.is_free === 1,
             vision: +m.vision === 1,

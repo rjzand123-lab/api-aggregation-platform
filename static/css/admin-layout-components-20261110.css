@@ -130,3 +130,8 @@ code { background: var(--bg-2); padding: 1px 7px; border-radius: 5px; font-size:
 .login-card p { margin-top: 16px; font-size: 13px; color: var(--ink-dim); }
 .login-card p a { color: var(--teal); }
 
+
+/* 模型行「档位」输入（手工填思考档位）：与参考分同风格，稍宽以容纳 light,high,extra_high */
+.model-item .mi-meta .mi-effort-input { width: 118px; font-family: var(--mono); font-size: 10.5px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 6px; padding: 1px 5px; }
+.model-item .mi-meta .mi-effort-input::placeholder { color: var(--ink-dim); opacity: .6; }
+.model-item .mi-meta .mi-effort-input:focus { outline: none; border-color: var(--mid); background: rgba(var(--mid-rgb),.18); }

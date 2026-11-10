@@ -1,0 +1,118 @@
+/* ============================================================
+   管理后台 · 反代渠道（admin/relay.html）- 账号签到/积分交互
+   职责：
+     1) 明细行里每个账号的「自动签到时间窗口保存」与「刷新积分」；
+     2) 明细行顶部「一键签到（全部账号）」：一次给该渠道所有已保存账号各签一次，
+        并把刷新后的积分回写（服务端 relay_checkin_all 返回 items[]）。
+   用事件委托挂一次（渲染层每次重绘 innerHTML，不能逐行绑）。
+   依赖：common.js（App.flash）、api.js（Api.call）
+   ============================================================ */
+'use strict';
+
+const RelayAccounts = (() => {
+  /** 从被点按钮向上找账号容器，取出源/账号与窗口控件 */
+  function readBox(btn) {
+    const box = btn.closest('.relay-acc');
+    if (!box) return null;
+    return {
+      box,
+      sourceId: Number(box.dataset.src || 0),
+      accountKey: box.dataset.acc || '',
+      enabled: !!box.querySelector('.relay-ck-en')?.checked,
+      start: (box.querySelector('.relay-ck-start')?.value || '').trim(),
+      end: (box.querySelector('.relay-ck-end')?.value || '').trim()
+    };
+  }
+
+  async function saveCheckin(btn, reload) {
+    const v = readBox(btn);
+    if (!v || !v.sourceId || !v.accountKey) return;
+    if (!v.start || !v.end) { App.flash('请填写签到的开始与结束时间', true); return; }
+    btn.disabled = true;
+    try {
+      const r = await Api.call('/api/admin.php?route=relay_checkin_save', {
+        method: 'POST',
+        body: { source_id: v.sourceId, account_key: v.accountKey, enabled: v.enabled, start: v.start, end: v.end },
+        csrf: true
+      });
+      App.flash(r.message || '已保存');
+      reload();
+    } catch (e) {
+      App.flash(e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function refreshCredits(btn, reload) {
+    const v = readBox(btn);
+    if (!v || !v.sourceId || !v.accountKey) return;
+    btn.disabled = true;
+    btn.textContent = '刷新中…';
+    try {
+      const r = await Api.call('/api/admin.php?route=relay_credits_refresh', {
+        method: 'POST',
+        body: { source_id: v.sourceId, account_key: v.accountKey },
+        csrf: true
+      });
+      const bits = [];
+      if (r.remain !== null && r.remain !== undefined) bits.push('剩余 ' + r.remain);
+      if (r.total !== null && r.total !== undefined) bits.push('总额 ' + r.total);
+      if (r.consumed !== null && r.consumed !== undefined) bits.push('已用 ' + r.consumed);
+      App.flash(bits.length ? bits.join(' · ') : (r.message || '积分已刷新'));
+      reload();
+    } catch (e) {
+      App.flash(e.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '刷新积分';
+    }
+  }
+
+  /** 「一键签到（全部账号）」：给该渠道所有已保存账号各签一次，并顺手刷新积分 */
+  async function checkinAll(btn, reload) {
+    const srcId = Number(btn.dataset.src || 0);
+    const box = btn.closest('[data-detail]');
+    const tip = box ? box.querySelector('[data-ck-all-tip]') : null;
+    if (!srcId) { App.flash('找不到该渠道的 ID，请刷新页面重试', true); return; }
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = '签到中…';
+    if (tip) tip.textContent = '正在给该渠道所有账号签到并刷新积分，可能需要几秒…';
+    try {
+      const r = await Api.call('/api/admin.php?route=relay_checkin_all', {
+        method: 'POST', body: { source_id: srcId }, csrf: true
+      });
+      const items = Array.isArray(r.items) ? r.items : [];
+      const bad = items.filter(it => it.state !== 'claimed' && it.state !== 'already');
+      let msg = r.message || '签到完成';
+      if (bad.length) {
+        msg += '；' + bad.map(it => (it.account || it.account_key) + '：' + (it.message || it.state)).join('；');
+      }
+      if (tip) tip.textContent = msg;
+      App.flash(msg, bad.length > 0);
+      reload();
+    } catch (e) {
+      if (tip) tip.textContent = '签到失败：' + e.message;
+      App.flash(e.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+
+  /** 只挂一次：view 是常驻容器，重绘不会丢委托 */
+  function bind(view, reload) {
+    if (!view) return;
+    view.addEventListener('click', e => {
+      const allBtn = e.target.closest('[data-ck-all]');
+      if (allBtn) { e.preventDefault(); checkinAll(allBtn, reload); return; }
+      const saveBtn = e.target.closest('[data-ck-save]');
+      if (saveBtn) { e.preventDefault(); saveCheckin(saveBtn, reload); return; }
+      const refreshBtn = e.target.closest('[data-ck-refresh]');
+      if (refreshBtn) { e.preventDefault(); refreshCredits(refreshBtn, reload); }
+    });
+  }
+
+  return { bind };
+})();

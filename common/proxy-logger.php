@@ -27,6 +27,11 @@ function source_key_count(int $keyId, bool $success, int $http = 200): void
     } elseif ($http === 429) {
         // 限流：只计请求数，不累计失败/降级，等上游放行后重试仍可用
         db()->prepare('UPDATE source_keys SET request_count = request_count + 1, last_used = NOW() WHERE id = ?')->execute([$keyId]);
+    } elseif ($http === 400 || $http === 404 || $http === 413 || $http === 422 || ($http >= 200 && $http < 300)) {
+        // 客户端/内容类错误（参数不对、上下文超限 4026、限流 4011 等「HTTP 200 + error 信封」）：
+        // 是这次请求的问题，不是密钥失效，只计数不累计连续失败——否则几轮下来唯一的 Key 会被降级，
+        // 表现为「明明只有一个源却提示限流冷却」（2026-11-10 实际踩过）。
+        db()->prepare('UPDATE source_keys SET fail_count = fail_count + 1, request_count = request_count + 1, last_used = NOW() WHERE id = ?')->execute([$keyId]);
     } else {
         db()->prepare('UPDATE source_keys SET fail_count = fail_count + 1, request_count = request_count + 1, consecutive_fail = consecutive_fail + 1, last_used = NOW() WHERE id = ?')->execute([$keyId]);
     }
@@ -94,6 +99,11 @@ function log_request(array $p): void
         // 载荷记录关闭时也要保留一小段上游错误：429/400 的排查几乎全靠它
         // （如日日新的 {"error":{"message":"rpm exhausted",...}}），限长避免占用空间。
         $dbErrorBody = mb_strcut((string)$errorBody, 0, 1000, 'UTF-8');
+        // 4xx（尤其 400 InvalidParameter）额外保留请求体开头：上游说「请求非法」时，
+        // 只看错误体无法定位是哪段消息有问题。空串本身也是证据（编码失败会发出空 body）。
+        if ($body !== null && $http >= 400 && $http < 500) {
+            $dbBody = mb_strcut((string)$body, 0, 65536, 'UTF-8');
+        }
     }
     if (payload_log_enabled() && ($body !== null || $errorBody !== null)) {
         $w = payload_write($body, $errorBody);

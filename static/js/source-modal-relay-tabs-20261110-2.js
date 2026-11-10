@@ -1,11 +1,12 @@
 /* ============================================================
    API聚合网站 · API源弹窗「反代接口」面板 · Tab 与主表单接线
-    职责：1) 「普通接口 / 反代接口」Tab 切换（首次进入才构建面板）
+    职责：1) 「普通接口 / 反代接口」Tab 切换（首次进入才构建面板）；
+          反代专用弹窗（relayOnly）则跳过 Tab，直接构建反代面板
           2) 把后端登记的协议补进主弹窗的静态协议下拉（新协议免改主弹窗）
           3) 切换协议时同步 protocol 字段与默认上游 URL——只填空值或
              上一个协议自动填的地址，绝不覆盖用户手填的 URL
-          4) 反代页自动带出「名称」（用户不必切回普通页填名），并临时禁用
-             隐藏面板里的表单控件，避免原生 required 校验静默拦截保存
+          4) 反代页自动带出「名称」，并临时禁用隐藏面板里的表单控件，
+             避免原生 required 校验静默拦截保存
     依赖：面板由 SourceRelayPanel 提供（html / bind / detach / loadProtocols）
     文件名说明：改版后改日期后缀（不用 ?v=），规避 12h 静态缓存拿不到新 JS。
     ============================================================ */
@@ -15,7 +16,7 @@ const SourceRelayTabs = (() => {
 
   /**
    * @param {object} api { html, bind, detach, loadProtocols }
-   * @param {object} c   { models, apiBase, src, rows, mergeModels }
+   * @param {object} c   { models, apiBase, src, rows, mergeModels, relayOnly }
    */
   function mountTabs(api, c) {
     const paneNormal = document.getElementById('pane-normal');
@@ -62,10 +63,9 @@ const SourceRelayTabs = (() => {
       }
       paneRelay.style.display = relay ? '' : 'none';
     };
-    document.querySelectorAll('.src-tab').forEach(btn => btn.addEventListener('click', () => {
-      const name = btn.dataset.pane;
-      showPane(name);
-      if (name !== 'relay') { api.detach(); return; }
+
+    /** 构建并绑定反代面板（Tab 模式点 Tab 时调；relayOnly 模式直接调） */
+    const mountRelayPane = () => {
       if (bound) return;
       bound = true;
       paneRelay.innerHTML = api.html();
@@ -100,9 +100,15 @@ const SourceRelayTabs = (() => {
             }
           }
           first.value = json;
+          // 直接赋值不会触发 input 事件，主动通知账号信息刷新（见 SourceAccountInfo）
+          first.dispatchEvent(new Event('input', { bubbles: true }));
         },
         onProtocol: meta => {
           if (pf) pf.value = meta.id;
+          // 协议变了，账号标签的解析字段也不同（Trae userId / WorkBuddy uid+domain），刷新一遍
+          if (typeof SourceAccountInfo !== 'undefined') SourceAccountInfo.refresh();
+          // 只有 Trae / WorkBuddy 有签到能力，其它协议隐藏「一键签到」按钮
+          if (typeof SourceAccountBulk !== 'undefined') SourceAccountBulk.setProtocol(meta.id);
           // 反代页默认不显示「名称」输入框（在隐藏的普通页里），用户很容易漏填导致
           // 后端 400「名称不能为空」。用协议展示名自动带出；用户手改后不再覆盖。
           const label = (pf && pf.selectedOptions[0] ? pf.selectedOptions[0].textContent : meta.id).trim();
@@ -127,6 +133,21 @@ const SourceRelayTabs = (() => {
         onModels: list => { if (c.mergeModels) c.mergeModels(list); },
         firstEnabledModel: () => (c.models.find(m => m.on) || {}).id || '',
       });
+    };
+
+    // 反代专用弹窗：没有「普通接口」可切，直接挂载反代面板
+    if (c.relayOnly) {
+      if (paneNormal) paneNormal.style.display = 'none';
+      paneRelay.style.display = '';
+      mountRelayPane();
+      return;
+    }
+
+    document.querySelectorAll('.src-tab').forEach(btn => btn.addEventListener('click', () => {
+      const name = btn.dataset.pane;
+      showPane(name);
+      if (name !== 'relay') { api.detach(); return; }
+      mountRelayPane();
     }));
   }
 

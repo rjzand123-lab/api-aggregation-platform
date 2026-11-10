@@ -16,6 +16,7 @@ function forward_request_once(array $source, string $upstreamKey, array $body, b
     $up = upstream_build_request($source, $upstreamKey, $body, $stream);
     $ch = curl_init($up['url']);
     $retryAfter = null;
+    $location = ''; // 上游 3xx 的 Location
     $errBuf  = '';
     $isErr   = null;
     $repStopped = false;
@@ -30,17 +31,26 @@ function forward_request_once(array $source, string $upstreamKey, array $body, b
         CURLOPT_POSTFIELDS     => $up['payload'],
         CURLOPT_HTTPHEADER     => $up['headers'],
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT        => 300,
+        // 总时长上限：原来 300s（5 分钟）太久——上游若「接了连接但不回数据」，
+        // 一条请求会白挂 5 分钟，换 key 还会再挂一轮，体感就是「彻底卡死」。
+        CURLOPT_TIMEOUT        => 180,
         CURLOPT_CONNECTTIMEOUT => 10,
+        // 停滞检测（关键）：连续 60 秒没有收到任何数据就主动断开。
+        // 正常的长回答是「持续有字节」的，只会命中这条的是「上游挂着不回」。
+        CURLOPT_LOW_SPEED_LIMIT => 1,
+        CURLOPT_LOW_SPEED_TIME  => 60,
         // 安全：不跟随上游 30x 重定向，防止被重定向到内网/非预期地址（缩小 SSRF 面）
         CURLOPT_FOLLOWLOCATION => false,
         // 捕获 Retry-After 头（上游 429 时用于 429 挂起重试的等待间隔）
-        CURLOPT_HEADERFUNCTION => function ($ch, $line) use (&$retryAfter): int {
+        CURLOPT_HEADERFUNCTION => function ($ch, $line) use (&$retryAfter, &$location): int {
             if (stripos($line, 'Retry-After:') === 0) {
                 $v = trim(substr($line, 12));
                 if (is_numeric($v)) {
                     $retryAfter = (int)$v;
                 }
+            }
+            if (stripos($line, 'Location:') === 0) {
+                $location = trim(substr($line, 9)); // 上游 3xx 的目标，用于给出可操作的报错
             }
             return strlen($line);
         },
@@ -85,6 +95,11 @@ function forward_request_once(array $source, string $upstreamKey, array $body, b
         }
         return ['ok' => false, 'http' => 0, 'body' => '', 'error' => '上游请求失败: ' . $curlErr, 'retry_after' => $retryAfter];
     }
+    // 上游以 SSE error 事件收尾（HTTP 仍是 200，正文未产出任何内容）：
+    // 必须按失败上报，否则会记成成功、客户端拿到一条「错误文本」当回答。
+    if ($stream && $streamErr !== null && $streamErr !== '') {
+        return ['ok' => false, 'http' => $httpCode, 'body' => '', 'error' => $streamErr, 'retry_after' => $retryAfter];
+    }
     // 流式传输中途断开（已收到响应头但 body 未传完）：必须标记失败，否则客户端收到半截 SSE
     // 却无 [DONE] 会白等到自身超时断开（表现为"请求自动结束"）。复读截断已清空 $curlErr，不误判。
     if ($stream && $curlErr !== '' && $httpCode > 0) {
@@ -92,9 +107,26 @@ function forward_request_once(array $source, string $upstreamKey, array $body, b
     }
     // 流式成功时 $respBody 为 bool true（输出已由 WRITEFUNCTION 接管），归一为空串；
     // 流式失败时它是缓存的上游错误 body，必须带回给调用方透传。
-    $raw = upstream_response_to_chat($source, is_string($respBody) ? $respBody : '');
+    $rawBody = is_string($respBody) ? $respBody : '';
+    // 错误响应用**原始 body**：转成 chat.completion 会把上游原因（400 的 message、
+    // Trae 的 SSE error 帧）洗成一条空回复，客户端与日志都看不出真因。
+    if ($httpCode >= 300 && $httpCode < 400) {
+        // 3xx 不能当成功：中转站不跟随重定向（安全策略），原样返回空壳会被记成「成功回答」。
+        $msg = '上游返回重定向 HTTP ' . $httpCode . ($location !== '' ? '，目标：' . $location : '')
+            . '。请把该源的上游完整 URL 改成最终地址（常见原因：少了末尾路径，或地址被换成 http）。';
+        return ['ok' => false, 'http' => $httpCode, 'body' => $rawBody, 'error' => $msg, 'retry_after' => $retryAfter];
+    }
     if ($httpCode >= 400) {
-        return ['ok' => false, 'http' => $httpCode, 'body' => $raw, 'error' => '上游返回 HTTP ' . $httpCode, 'retry_after' => $retryAfter];
+        return ['ok' => false, 'http' => $httpCode, 'body' => $rawBody, 'error' => '上游返回 HTTP ' . $httpCode, 'retry_after' => $retryAfter];
+    }
+    $raw = upstream_response_to_chat($source, $rawBody);
+    // 非流式：上游可能 HTTP 200 + 错误信封（Trae/Qoder/iFlow 等），必须按失败上报
+    if (!$stream) {
+        $j = json_decode($raw, true);
+        if (is_array($j) && is_string($j['error']['message'] ?? null) && $j['error']['message'] !== '') {
+            return ['ok' => false, 'http' => $httpCode, 'body' => $rawBody,
+                'error' => (string)$j['error']['message'], 'retry_after' => $retryAfter];
+        }
     }
     // Anthropic 源兜底：流结束时刷新残留缓冲并补末帧（如果上游漏发 message_stop）
     if ($stream && $anthropicConverter !== null) {

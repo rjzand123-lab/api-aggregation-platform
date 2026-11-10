@@ -14,6 +14,8 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/request_helpers.php';
+
 require_once __DIR__ . '/qwencode-token.php';
 
 /** 官方 CLI 身份 UA（上游按它识别客户端；缺了会更容易被限流/风控） */
@@ -96,9 +98,6 @@ function qwen_build_request(array $source, array $cred, array $body, bool $strea
     return [
         'url'     => qwen_endpoint($source, $cred),
         'headers' => qwen_upstream_headers($cred, $stream),
-        'payload' => (string)json_encode(
-            qwen_prepare_body($body, $stream),
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-        ),
+        'payload' => json_encode_body(qwen_prepare_body($body, $stream)), // 非法 UTF-8 兜底
     ];
 }

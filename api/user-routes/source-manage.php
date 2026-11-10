@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../common/rate-limit-codes.php';
+require_once __DIR__ . '/../../common/model-identity.php';
 
 if ($route === 'source_save') {
     $u = api_require_user();
@@ -42,6 +43,8 @@ if ($route === 'source_save') {
         if ($balErr !== '') { api_err($balErr); }
     }
     if ($modelMap === null || $extraHeaders === null) { api_err('JSON 字段格式错误'); }
+    // 模型身份归一：大小写不同但目录里已是同一模型的，合并成目录写法（原写法进 model_map）
+    [$models, $visionModels, $modelMap] = model_identity_json($models, $visionModels, $modelMap);
     $cleanKeys = [];
     foreach ($keysIn as $krow) {
         if (!is_array($krow)) continue;

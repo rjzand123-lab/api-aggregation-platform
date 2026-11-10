@@ -65,7 +65,7 @@ function trae_completion_from_sse(string $raw): string
                 'total_tokens'      => (int)($data['total_tokens'] ?? 0),
             ];
         } elseif ($event === 'error') {
-            $msg = (string)($data['message'] ?? 'Trae 上游返回错误');
+            $msg = trae_error_text($data);
             $lastErrorHint = $msg;
             $content .= "\n\n[Trae 错误] " . $msg;
         } elseif ($event === 'done') {

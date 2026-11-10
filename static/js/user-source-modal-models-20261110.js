@@ -20,6 +20,7 @@
         <div class="model-item">
           <label class="mi-on"><input type="checkbox" data-i="${i}" class="mi-on-cb" ${m.on ? 'checked' : ''}>启用</label>
           <span class="mi-name" title="${App.esc(m.id)}">${App.esc(m.id)}</span>
+          ${(m.effortOptions && m.effortOptions.length) ? `<span class="mi-mult" title="上游声明支持思考档位">思考 ${App.esc(m.effortOptions.join('/'))}</span>` : ''}
           <span class="mi-meta">
             <label title="免费（不按量计费）"><input type="checkbox" data-i="${i}" class="mi-free-cb" ${m.meta.free ? 'checked' : ''}>免费</label>
             <label title="多模态（支持图片输入）"><input type="checkbox" data-i="${i}" class="mi-vis-cb" ${(m.vis || m.meta.vision) ? 'checked' : ''}>图片</label>

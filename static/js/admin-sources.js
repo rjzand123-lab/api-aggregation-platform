@@ -22,7 +22,12 @@
     try { models = JSON.parse(s.models || '[]'); } catch (e) {}
     const keyN = (s.keys || []).filter(k => k.enabled).length;
     const visN = App.arr(s.vision_models).length;
-    const modelStr = models.join(', ') + (visN ? ' 🖼' + visN : '');
+    // 模型后缀显示思考档位（来自 model_meta.effort_json），如 DeepSeek-V4-Flash[high/extra_high]
+    const meta = (s && typeof s.model_meta === 'object') ? s.model_meta : {};
+    const modelStr = models.map(id => {
+      const eff = App.effortOpts(meta[id] && meta[id].effort_json);
+      return eff.length ? id + '[' + eff.join('/') + ']' : id;
+    }).join(', ') + (visN ? ' 🖼' + visN : '');
     const proto = s.protocol === 'anthropic' ? ' <span class="badge sm mid">Anthropic</span>' : '';
     return `
       <tr>

@@ -1,7 +1,7 @@
 /* ============================================================
    API聚合网站 · API源弹窗「反代接口」面板 · Trae 操作区
-   职责：Trae 渠道的四个凭据操作——查询剩余积分、签到、获取模型列表（含倍率）、
-         查看倍率表。从 source-modal-relay-trae-*.js 拆出，保持单文件 ≤200 行。
+   职责：Trae 渠道的三个凭据操作——查询剩余积分、获取模型列表（含倍率）、
+         查看倍率表（签到已移到「账号凭据」区顶部，一次给全部账号签到）。从 source-modal-relay-trae-*.js 拆出，保持单文件 ≤200 行。
    说明：Trae 上游只给「已消耗/总额」，剩余由后端相减；
          倍率 ×0 表示当前免费，数字越低越便宜。
    依赖：由 RelayTrae.bind 注入 call / currentCred / ctx / needCred / showTip / showBill
@@ -13,6 +13,9 @@ const RelayTraeOps = (() => {
 
   function bind(opts) {
     c = opts || {};
+    // 拆文件时漏了解构：下面的事件回调用的是注入的这组依赖，不取出来就是
+    // ReferenceError（表现为点「查询积分/签到/获取模型列表/倍率表」毫无反应）。
+    const { call, currentCred, ctx, needCred, showTip, showBill } = c;
   /** 查询剩余积分/额度 */
   document.getElementById('relay-trae-credits')?.addEventListener('click', async () => {
     const cred = needCred(); if (!cred) return;
@@ -31,26 +34,6 @@ const RelayTraeOps = (() => {
       showBill('查询失败：' + e.message);
     } finally {
       btn.disabled = false; btn.textContent = '查询积分';
-    }
-  });
-
-  /** 签到（先查状态，能签就签） */
-  document.getElementById('relay-trae-checkin')?.addEventListener('click', async () => {
-    const cred = needCred(); if (!cred) return;
-    const btn = document.getElementById('relay-trae-checkin');
-    btn.disabled = true; btn.textContent = '签到中…';
-    showBill('正在查询签到状态…');
-    try {
-      const s = await call('trae_checkin', { credential: cred });
-      if (s.enable === false) { showBill('Trae 当前未开放签到'); return; }
-      if (s.checkedIn) { showBill('今天已签到' + (s.credits ? '（可得 ' + s.credits + ' 积分）' : '')); return; }
-      showBill('今天未签到，正在领取…');
-      const r = await call('trae_checkin', { credential: cred, action: 'claim' });
-      showBill(r.message || '签到完成');
-    } catch (e) {
-      showBill('签到失败：' + e.message);
-    } finally {
-      btn.disabled = false; btn.textContent = '签到';
     }
   });
 

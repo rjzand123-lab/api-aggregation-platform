@@ -65,6 +65,40 @@ function upstream_is_geminicli(array $source): bool { return strtolower(trim((st
 function upstream_is_trae(array $source): bool { return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'trae'; }
 
 /**
+ * 通用 OpenAI 兼容源的请求体归一。
+ *
+ * 仅做轻量字段清洗（assistant 的 reasoning_content / null content），
+ * 不再预先把 developer 改写成 system：
+ *   - 支持 developer 的上游（OpenAI 官方、DeepSeek 等）能正确接收该角色；
+ *   - 不支持的上游会回 400，由 proxy-retry.php 的兜底重试调用
+ *     sanitize_chat_messages() 把 developer 降级为 system 后重试成功。
+ * 这样按上游实际能力分流，避免预先降级损失 developer 语义。
+ * 其他渠道（anthropic/workbuddy/geminicli/…）各自有专用 prepare 逻辑，不走这里。
+ *
+ * @param array $body 已按源映射的请求体（OpenAI chat 形状）
+ * @return array
+ */
+function upstream_normalize_openai_body(array $body): array
+{
+    if (isset($body['messages']) && is_array($body['messages'])) {
+        $messages = [];
+        foreach ($body['messages'] as $m) {
+            if (!is_array($m)) {
+                $messages[] = $m;
+                continue;
+            }
+            unset($m['reasoning_content']);
+            if (($m['role'] ?? '') === 'assistant' && ($m['content'] ?? null) === null) {
+                $m['content'] = '';
+            }
+            $messages[] = $m;
+        }
+        $body['messages'] = $messages;
+    }
+    return $body;
+}
+
+/**
  * 组装上游请求（URL = base_url 原样，与后台「上游完整URL(含路径)」的语义一致）。
  * @return array{url:string, headers:array, payload:string}
  */
@@ -171,14 +205,15 @@ function upstream_build_request(array $source, string $upstreamKey, array $body,
             'Authorization: Bearer ' . $upstreamKey,
             'User-Agent: api-gateway/1.0',
         ];
-        $payload = $body;
+        $payload = upstream_normalize_openai_body($body);
     }
     $headers = merge_extra_headers($headers, (string)($source['extra_headers'] ?? ''));
     return [
         'url'     => $url,
         'headers' => $headers,
-        'payload' => $rawPayload ? (string)$payload
-            : (string)json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        // 用 json_encode_body 兜底非法 UTF-8：否则编码失败会发出空 body，
+        // 上游回 InvalidParameter（见 common/request_helpers.php）
+        'payload' => $rawPayload ? (string)$payload : json_encode_body($payload),
     ];
 }
 

@@ -109,6 +109,12 @@ if ($route === 'relay_sources') {
     exit;
 }
 
+// ---------- 反代账号状态：签到计划（每天窗口内随机时间）+ 积分立即刷新 + 一键签到全部账号 ----------
+if (in_array($route, ['relay_checkin_save', 'relay_credits_refresh', 'relay_checkin_all'], true)) {
+    require __DIR__ . '/admin-routes/relay-account.php';
+    exit;
+}
+
 // ---------- 反代渠道自检：实现文件 / 渠道统计 / 可达性探测 ----------
 if (in_array($route, ['relay_status', 'relay_probe'], true)) {
     require __DIR__ . '/admin-routes/relay-status.php';

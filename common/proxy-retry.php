@@ -4,12 +4,15 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/upstream-error-hint.php';
+
 require_once __DIR__ . '/router.php';
 require_once __DIR__ . '/proxy-config.php';
 require_once __DIR__ . '/proxy-mihomo.php';
 require_once __DIR__ . '/rate-limit-codes.php';
 require_once __DIR__ . '/key-cooldown.php';
 require_once __DIR__ . '/upstream-sanitize.php';
+require_once __DIR__ . '/relay-credit-gate.php';
 
 /**
  * 尝试用源内所有密钥转发请求。
@@ -46,6 +49,11 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
     }
 
     $retryRound = 0; // 429 重试轮次：首轮用 5s 快速重试（首次请求撞上随机密钥 429 时不白等），之后每 10s 探测
+    // 反代渠道的「积分闸门」：缓存的剩余积分已知且 <=0 的账号，本轮直接跳过，
+    // 不再「随机抽到它、打一次上游、失败一次」浪费一次往返（见 common/relay-credit-gate.php）。
+    // 非反代源返回 null，整条逻辑零开销。
+    $creditGate = relay_credit_gate_map($source);
+    $creditProtocol = strtolower(trim((string)($source['protocol'] ?? '')));
     while (true) {
         // 客户端已断开（如客户端自身超时）：停止挂起，尽早返回，避免白耗 PHP 进程
         if (connection_aborted()) {
@@ -58,6 +66,10 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
         // 只用最后一个密钥的结果判断「是否全被限流」会误判（如同源 key1=429、key2=500），
         // 必须收集整轮才能确定「全部密钥都限流」这个挂起前提。
         $roundHttpCodes = [];
+        $skipDegraded = 0; // 连续失败降级跳过
+        $skipCooling = 0;  // 限流冷却跳过
+        $skipNoCredit = 0; // 积分已用完跳过（反代账号）
+        $netFail = 0;      // 连续「无 HTTP 响应」次数（超时/连接失败），用于提前跳出整源
 
         // 随机起始顺序
         // 顺序主备的弊端：总是先打第一个 Key，该 Key 一旦被上游限流，
@@ -71,6 +83,7 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
             // 跳过连续失败超限的 Key（自动降级）
             if ((int)($sk['consecutive_fail'] ?? 0) >= SOURCE_KEY_MAX_FAIL) {
                 $skipCnt++;
+                $skipDegraded++;
                 // 记录跳过原因，确保换源时 $lastFail 有值
                 if ($passFail === null) {
                     $skNote = trim((string)($sk['note'] ?? ''));
@@ -82,6 +95,7 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
             // 该 Key 本分钟内已撞过限流：直接跳过，避免拿同一个限流 Key 反复打上游
             if (key_cooldown_active((int)$sk['id'])) {
                 $skipCnt++;
+                $skipCooling++;
                 if ($passFail === null) {
                     $passFail = ['ok' => false, 'http' => 429, 'body' => '', 'error' => '密钥正在限流冷却', 'retry_after' => key_cd_seconds_to_next_minute(), 'key_cooldown' => true];
                     $passFail['source_key'] = $sk;
@@ -90,6 +104,18 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
             }
             $keyPlain = key_decrypt((string)$sk['key_value']);
             if ($keyPlain === '') {
+                continue;
+            }
+            // 该账号积分已用完（缓存值）→ 不请求它；等它有积分了再自动回到轮换
+            if (relay_credit_gate_blocked($creditGate, $creditProtocol, $keyPlain)) {
+                $skipCnt++;
+                $skipNoCredit++;
+                if ($passFail === null) {
+                    $skNote = trim((string)($sk['note'] ?? ''));
+                    $passFail = ['ok' => false, 'http' => 0, 'body' => '',
+                        'error' => "key id={$sk['id']}（{$skNote}）所属账号积分已用完，已跳过", 'no_credit' => true];
+                    $passFail['source_key'] = $sk;
+                }
                 continue;
             }
             $tried++;
@@ -120,8 +146,22 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
                 return ['result' => $at['result'], 'source' => $source, 'source_key' => $sk, 'usage' => $at['usage']];
             }
             $passFail = $at['result'];
-            $roundHttpCodes[] = (int)$at['result']['http'];
+            // 上游明确说积分/额度用完：立刻把该账号缓存成 0，下一次请求直接跳过它，
+            // 不必每个请求都去撞一次「余额不足」。
+            if (relay_upstream_credit_exhausted((string)($at['result']['body'] ?? ''))) {
+                relay_credit_gate_mark_empty($source, $keyPlain, upstream_fail_hint((string)($at['result']['body'] ?? '')));
+                $passFail['no_credit'] = true;
+            }
+            $httpOfKey = (int)$at['result']['http'];
+            $roundHttpCodes[] = $httpOfKey;
             $passFail['source_key'] = $sk; // 记录最后一次实际尝试的密钥，全失败时日志可溯源
+            // 上游「接了连接但不回数据」/连不上：多半是整条源出问题，不是单 key。
+            // 连续 2 个 key 都拿不到任何 HTTP 响应就停止本轮，避免 5 个 key × 60s 干等。
+            $netFail = ($httpOfKey === 0) ? $netFail + 1 : 0;
+            if ($netFail >= 2) {
+                $passFail['error'] = ($passFail['error'] ?? '上游无响应') . '（连续 2 个密钥均无响应，已停止重试本源的其余密钥）';
+                break;
+            }
         }
 
         // 本轮没有任何密钥真正发出请求（全部在限流冷却中）：直接返回冷却信息，
@@ -129,7 +169,36 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
         if ($tried === 0 && $skipCnt > 0 && $passFail !== null) {
             $passFail['key_cooldown'] = true;
             $passFail['retry_after'] = key_cd_seconds_to_next_minute();
-            $passFail['error'] = '源内密钥均在限流冷却，约 ' . $passFail['retry_after'] . ' 秒后恢复';
+            // 区分「连续失败临时降级」和「限流冷却」：两者恢复机制不同，混成一句会误导排查
+            $why = [];
+            if ($skipDegraded > 0) { $why[] = '连续失败已临时降级'; }
+            if ($skipCooling > 0) { $why[] = '限流冷却'; }
+            if ($skipNoCredit > 0) { $why[] = '账号积分已用完'; }
+            // 精确等待：全部 key 都在冷却时，只等「最早恢复」的那个剩余秒数，一次 sleep 即可，
+            // 不轮询（轻量）。例：key1 第 1 秒限流、最后 key 第 40 秒限流、窗口 60 秒 → 只等 20 秒。
+            if ($skipCooling > 0 && $retryDeadline > 0) {
+                $ids = array_map(static fn($k) => (int)$k['id'], $keys);
+                $wait = key_cooldown_min_remaining($ids);
+                $remaining = $retryDeadline - time();
+                if ($wait > 0 && $wait <= $remaining) {
+                    if ($stream) {
+                        echo ': 全部密钥限流，' . $wait . " 秒后自动重试（等最早恢复的密钥）\n\n";
+                        if (ob_get_level() > 0) { ob_flush(); }
+                        flush();
+                    }
+                    sleep($wait);
+                    continue; // 重新走一轮：此时最早的 key 已过窗口
+                }
+            }
+            // 全部账号都是「积分用完」：这不是限流，等几十秒也不会恢复，
+            // 直接给出可读结论（后台签到/刷新积分拿到正数后会自动恢复轮换）
+            if ($skipNoCredit > 0 && $skipCooling === 0 && $skipDegraded === 0) {
+                $passFail['error'] = '该渠道账号积分已全部用完，暂不请求（签到或充值拿到积分后自动恢复）';
+                $passFail['no_credit'] = true;
+            } else {
+                $passFail['error'] = '源内密钥均暂不可用（' . implode(' + ', $why) . '），约 '
+                    . $passFail['retry_after'] . ' 秒后自动重试';
+            }
             $lastFail = $passFail;
             return null;
         }
@@ -144,7 +213,10 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
                 $note = $w !== null ? trim((string)($w['note'] ?? '')) : '';
                 $who  = $w !== null ? "key#{$w['id']}（{$note}）" : '未知';
                 $skipTxt = $skipCnt > 0 ? "，{$skipCnt} 个已降级跳过" : '';
-                $lastFail['error'] = "源内 {$tried} 个密钥均失败{$skipTxt}，最后尝试 {$who}：" . $lastFail['error'];
+                // 把上游错误体里的原因带出来（模型/tools/上下文等），否则用户只看到「HTTP 400」
+                $hint = upstream_fail_hint($lastFail['body'] ?? '');
+                $detail = $hint !== '' ? '（' . $hint . '）' : '';
+                $lastFail['error'] = "源内 {$tried} 个密钥均失败{$skipTxt}，最后尝试 {$who}：" . $lastFail['error'] . $detail;
             }
         }
 
@@ -163,7 +235,13 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
             $remaining = $retryDeadline - time();
             if ($remaining > 0) {
                 $retryRound++;
-                $wait = (int)($passFail['retry_after'] ?? 0);
+                // 优先按「最早恢复的 key」精确等待（Redis TTL 直接给剩余秒数）；
+                // 拿不到 TTL 时才退回固定 5/10 秒探测。
+                $ids = array_map(static fn($k) => (int)$k['id'], $keys);
+                $wait = key_cooldown_min_remaining($ids);
+                if ($wait < 1) {
+                    $wait = (int)($passFail['retry_after'] ?? 0);
+                }
                 if ($wait < 1) {
                     // 首轮用短间隔快速重试：新对话第一轮就撞上随机密钥 429 时不必白等长间隔；
                     // 之后每 SOURCE_KEY_RETRY_PROBE_WAIT(10s) 探测一次，优先接上先恢复的 key

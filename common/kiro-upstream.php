@@ -17,6 +17,8 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/request_helpers.php';
+
 require_once __DIR__ . '/kiro-auth.php';
 require_once __DIR__ . '/kiro-messages.php';
 
@@ -111,7 +113,7 @@ function kiro_build_request(array $source, array $cred, array $body, bool $strea
     return [
         'url'     => kiro_endpoint($source, $cred),
         'headers' => kiro_upstream_headers($cred),
-        'payload' => (string)json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        'payload' => json_encode_body($payload), // 非法 UTF-8 兜底
     ];
 }
 

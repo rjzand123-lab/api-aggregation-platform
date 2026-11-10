@@ -108,7 +108,10 @@ if ($route === 'trae_models_import') {
         'diag'          => is_array($parsed['diag'] ?? null) ? $parsed['diag'] : [],
         'effortModels'  => $effortCount,
         'source'        => $source,
-        'message'       => '已从 ' . $source . ' 导入 ' . (int)$parsed['count'] . ' 个模型（其中 ' . $effortCount . ' 个声明支持思考档位）',
+        'message'       => '已从 ' . $source . ' 导入 ' . (int)$parsed['count'] . ' 个模型'
+            . ($effortCount > 0
+                ? '（其中 ' . $effortCount . ' 个声明支持思考档位）'
+                : '（⚠ 这份快照里没有思考档位声明；可在模型列表的「档位」输入框手工填，如 light,high,extra_high）'),
     ]);
 }
 

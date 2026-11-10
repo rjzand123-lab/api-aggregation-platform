@@ -185,7 +185,10 @@ function source_cooldown_on_failure(array $source, ?array $fail): void
     }
     $retryAfter = (int)($fail['retry_after'] ?? 0);
     if (in_array($http, rate_limit_codes_of($source), true)) {
-        source_cooldown_mark($sid, source_cooldown_seconds($sid, $retryAfter), "限流 HTTP {$http}");
+        // 限流（429/rpm）实测 1~2 分钟即恢复；密钥级冷却已精确到「下一分钟窗口」，
+        // 源级只需 ≤60 秒的短冷却即可，不必用 60/300/900 阶梯把整条源锁死几分钟。
+        $sec = $retryAfter > 0 ? min($retryAfter, 60) : 60;
+        source_cooldown_mark($sid, max(1, $sec), "限流 HTTP {$http}");
         return;
     }
     if ($http === 401 || $http === 403) {

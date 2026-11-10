@@ -1,5 +1,5 @@
 /* ============================================================
-   API聚合网站 · API源弹窗「反代接口」操作区（积分/签到/模型/档位）
+   API聚合网站 · API源弹窗「反代接口」操作区（积分/模型/档位）
    从 source-modal-relay.js 抽出（该文件曾超 200 行规则）。
    这些操作都围绕「一次上游调用」，与登录流程（拿凭据）职责不同，故分开。
    依赖：window.RelayOps.create(ctx)，ctx 由 relay 面板注入
@@ -82,21 +82,6 @@ const RelayOps = (() => {
       } catch (e) { tip.textContent = '查询失败：' + e.message; }
     }
 
-    /** 签到（先查状态，能签就签） */
-    async function checkin() {
-      const c = needCred(); if (!c) return;
-      const tip = document.getElementById('relay-bill-tip');
-      tip.style.display = 'block'; tip.textContent = '查询签到状态…';
-      try {
-        const s = await call('wb_checkin', { credential: c });
-        tip.textContent = s.message || '';
-        if (!s.supported || s.claimed_today) return;
-        tip.textContent += '，正在签到…';
-        const r = await call('wb_checkin', { credential: c, action: 'claim' });
-        tip.textContent = r.message || '签到完成';
-      } catch (e) { tip.textContent = '签到失败：' + e.message; }
-    }
-
     /** 从 API 获取模型（带倍率/视觉/工具能力），交给主面板渲染 */
     async function fetchModels() {
       const c = needCred(); if (!c) return;
@@ -132,7 +117,7 @@ const RelayOps = (() => {
       } catch (e) { tip.textContent = '实测失败：' + e.message; }
     }
 
-    return { login, stopPoll, credits, checkin, fetchModels, probe };
+    return { login, stopPoll, credits, fetchModels, probe };
   }
 
   return { create };
