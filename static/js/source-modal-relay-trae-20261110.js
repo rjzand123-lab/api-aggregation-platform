@@ -14,20 +14,14 @@
 'use strict';
 
 const RelayTrae = (() => {
-  /** 顶部：文件上传 + 粘贴解析 + 状态 */
-  const topHtml = () => `
-    <p class="hint">在桌面端 Trae 登录后，找到 <b>User/globalStorage/storage.json</b>
-      （Windows 在 %APPDATA%\\Trae CN\\，macOS 在 ~/Library/Application Support/Trae CN/），
-      上传后由后台自动解密出凭据；也可粘贴已导出的 credential.json。</p>
+  /** 顶部：路径说明 + 两个上传入口 + 粘贴解析 + 状态 */
+  const topHtml = () => (window.RelayTraePaths || '') + `
     <div class="row" style="margin-top:8px;">
-      <div>
-        <label>Trae 凭据文件</label>
-        <input type="file" id="relay-trae-file" accept=".json,.txt,application/json,text/plain"
-          style="width:100%;">
-      </div>
+      <div><label>① storage.json（凭据）</label>
+        <input type="file" id="relay-trae-file" accept=".json,.txt,application/json,text/plain" style="width:100%;"></div>
     </div>
     <div class="row" style="margin-top:10px;">
-      <div><button type="button" class="btn primary" id="relay-trae-parse" style="width:100%;">① 上传并解析凭据</button></div>
+      <div><button type="button" class="btn primary" id="relay-trae-parse" style="width:100%;">上传并解析凭据</button></div>
     </div>
     <label style="margin-top:10px;">或粘贴凭据内容（storage.json / credential.json / dGMF 密文）</label>
     <textarea id="relay-trae-raw" rows="3" autocomplete="off" spellcheck="false"
@@ -35,17 +29,12 @@ const RelayTrae = (() => {
     <div class="row" style="margin-top:6px;">
       <div><button type="button" class="btn ghost" id="relay-trae-paste" style="width:100%;">解析粘贴内容</button></div>
     </div>
-    <p class="hint" style="margin-top:12px;">第 2 步（推荐）：上传 <b>models.json</b> 获取「IDE 里真实显示的模型列表 + 每个模型的思考档位声明」。
-      在桌面端跑一次导出脚本 <span class="mono">node scripts/export-trae-plain.mjs --app cn</span>，
-      产物在 <span class="mono">~/.dsh/trae-cn/models.json</span>（Windows 在用户目录下 .dsh\\trae-cn\\）。</p>
-    <div class="row" style="margin-top:6px;">
-      <div>
-        <label>models.json</label>
-        <input type="file" id="relay-trae-models-file" accept=".json,application/json" style="width:100%;">
-      </div>
+    <div class="row" style="margin-top:14px;">
+      <div><label>② state.vscdb（模型+档位）或 models.json</label>
+        <input type="file" id="relay-trae-models-file" accept=".vscdb,.json,application/json,application/octet-stream" style="width:100%;"></div>
     </div>
     <div class="row" style="margin-top:8px;">
-      <div><button type="button" class="btn primary" id="relay-trae-models-import" style="width:100%;">② 上传 models.json（真实目录+档位）</button></div>
+      <div><button type="button" class="btn primary" id="relay-trae-models-import" style="width:100%;">上传并导入模型列表（含档位）</button></div>
     </div>
     <p class="hint mono" id="relay-trae-tip" style="display:none;word-break:break-all;white-space:pre-wrap;line-height:1.6;"></p>`;
 
@@ -91,7 +80,7 @@ const RelayTrae = (() => {
       const btn = document.getElementById('relay-trae-parse');
       const f = inp && inp.files && inp.files[0];
       if (!f) { App.flash('请先选择 Trae 凭据文件（storage.json）', true); return; }
-      if (f.size > 8 * 1024 * 1024) { App.flash('文件过大（上限 8MB）', true); return; }
+      if (f.size > 64 * 1024 * 1024) { App.flash('文件过大（上限 64MB）', true); return; }
       btn.disabled = true; btn.textContent = '解析中…';
       showTip('正在上传并解密 ' + f.name + ' …');
       try {
@@ -143,8 +132,8 @@ const RelayTrae = (() => {
       const inp = document.getElementById('relay-trae-models-file');
       const btn = document.getElementById('relay-trae-models-import');
       const f = inp && inp.files && inp.files[0];
-      if (!f) { App.flash('请先选择 models.json', true); return; }
-      if (f.size > 8 * 1024 * 1024) { App.flash('文件过大（上限 8MB）', true); return; }
+      if (!f) { App.flash('请先选择 state.vscdb 或 models.json', true); return; }
+      if (f.size > 64 * 1024 * 1024) { App.flash('文件过大（上限 64MB）', true); return; }
       btn.disabled = true; btn.textContent = '导入中…';
       showTip('正在解析 ' + f.name + ' …');
       try {
@@ -172,7 +161,7 @@ const RelayTrae = (() => {
       } catch (e) {
         showTip('导入失败：' + e.message);
       } finally {
-        btn.disabled = false; btn.textContent = '② 上传 models.json（真实目录+档位）';
+        btn.disabled = false; btn.textContent = '上传并导入模型列表（含档位）';
       }
     };
 

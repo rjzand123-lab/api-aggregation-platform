@@ -44,6 +44,30 @@ function trae_request_field(string $name): string
     return is_array($b) ? (string)($b[$name] ?? '') : '';
 }
 
+/**
+ * 取 multipart 上传文件的临时路径（state.vscdb 要用 PDO 直接打开，不能只读内容）。
+ * 大小上限放宽到 64MB：VSCode 系客户端的 state.vscdb 常见十几 MB。
+ * @return array{path:string,name:string}|null
+ */
+function trae_request_file(): ?array
+{
+    if (!trae_is_multipart() || empty($_FILES['file']) || !is_array($_FILES['file'])) {
+        return null;
+    }
+    $f = $_FILES['file'];
+    if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        api_err('文件上传失败（错误码 ' . (int)($f['error'] ?? -1) . '）', 400);
+    }
+    if ((int)($f['size'] ?? 0) > 64 * 1024 * 1024) {
+        api_err('文件过大（上限 64MB）', 400);
+    }
+    $path = (string)($f['tmp_name'] ?? '');
+    if ($path === '' || !is_file($path)) {
+        api_err('上传文件不可读，请重试', 400);
+    }
+    return ['path' => $path, 'name' => (string)($f['name'] ?? '')];
+}
+
 /** 取原始文本：优先 multipart 上传文件，其次 raw 字段 */
 function trae_request_raw(): string
 {

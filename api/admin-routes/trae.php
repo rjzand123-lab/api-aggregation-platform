@@ -25,6 +25,7 @@ require_once __DIR__ . '/../../common/trae-catalog.php';
 require_once __DIR__ . '/../../common/trae-account.php';
 require_once __DIR__ . '/../../common/trae-rate.php';
 require_once __DIR__ . '/../../common/trae-models.php';
+require_once __DIR__ . '/../../common/trae-vscdb.php';
 require_once __DIR__ . '/trae-request.php';
 
 // ---------- 解析凭据文件 ----------
@@ -57,7 +58,21 @@ if ($route === 'trae_models_import') {
     if ($method !== 'POST') {
         api_err('仅支持 POST', 405);
     }
-    $parsed = trae_parse_models_snapshot(trae_request_raw());
+    // 自动识别输入：state.vscdb（SQLite，IDE 直接生成，无需插件）或 models.json（导出脚本产物）
+    $file = trae_request_file();
+    $source = 'models.json';
+    $parsed = ['ok' => false];
+    if ($file !== null && trae_is_sqlite($file['path'])) {
+        $json = trae_vscdb_model_map($file['path']);
+        if ($json === null) {
+            api_err('这个 state.vscdb 里没有找到模型目录：请确认是 Trae CN 的 User/globalStorage/state.vscdb，且该账号在 IDE 里登录过', 400);
+        }
+        // Trae CN 的三个能力槽位（旧 SOLO 的分组名不同，传错会丢档位）
+        $parsed = trae_parse_model_map($json, ['solo_agent', 'chat_v3', 'builder_v3']);
+        $source = 'state.vscdb';
+    } else {
+        $parsed = trae_parse_models_snapshot(trae_request_raw());
+    }
     if (!$parsed['ok']) {
         api_err((string)$parsed['error'], 400);
     }
@@ -91,7 +106,8 @@ if ($route === 'trae_models_import') {
         'functions'     => $parsed['functions'],
         'defaultFunction' => (string)$parsed['default_function'],
         'effortModels'  => $effortCount,
-        'message'       => '已导入 ' . (int)$parsed['count'] . ' 个模型（其中 ' . $effortCount . ' 个声明支持思考档位）',
+        'source'        => $source,
+        'message'       => '已从 ' . $source . ' 导入 ' . (int)$parsed['count'] . ' 个模型（其中 ' . $effortCount . ' 个声明支持思考档位）',
     ]);
 }
 

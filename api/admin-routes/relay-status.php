@@ -41,7 +41,7 @@ const RELAY_EXPECTED_FILES = [
     'iflow'      => ['auth', 'catalog', 'upstream'],
     'kiro'       => ['auth', 'token', 'catalog', 'upstream', 'device', 'eventstream', 'messages', 'profile', 'stream'],
     'gemini-cli' => ['auth', 'token', 'catalog', 'upstream', 'messages', 'project', 'response', 'stream', 'tools'],
-    'trae'       => ['auth', 'upstream', 'stream', 'stream-util', 'aggregate', 'catalog', 'rate', 'account', 'vault', 'vault-const', 'vault-parse'],
+    'trae'       => ['auth', 'upstream', 'stream', 'stream-util', 'aggregate', 'catalog', 'rate', 'account', 'models', 'vscdb', 'vault', 'vault-const', 'vault-parse'],
 ];
 /** 境外端点代表协议；后续 codex/grok 登记后自动纳入 */
 const RELAY_OVERSEAS_PROTOCOLS = ['gemini-cli', 'codex', 'grok'];
