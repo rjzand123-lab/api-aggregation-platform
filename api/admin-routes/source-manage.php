@@ -80,12 +80,15 @@ if ($route === 'source_save') {
     if (!is_numeric($budgetRaw)) { api_err('上下文预算必须是数字（0=不裁剪）'); }
     $budget = (int)$budgetRaw;
     if ($budget < 0 || $budget > 2000000) { api_err('上下文预算需在 0~2000000 之间（0=不裁剪）'); }
+    // thinking 参数开关（0自动/1总是/2从不）：见 common/thinking-mode.php
+    require_once __DIR__ . '/../../common/thinking-mode.php';
+    $thinkingMode = thinking_mode_norm($b['thinking_mode'] ?? 0);
     if ($id > 0) {
-        $stmt = db()->prepare('UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, tier=?, models=?, vision_models=?, model_map=?, extra_headers=?, use_proxy=?, rate_limit_codes=?, context_budget_chars=?, priority=?, status=?, user_id=? WHERE id=?');
-        $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $modelsJson, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $budget, $priority, $status, $user_id, $id]);
+        $stmt = db()->prepare('UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, tier=?, models=?, vision_models=?, model_map=?, extra_headers=?, use_proxy=?, rate_limit_codes=?, context_budget_chars=?, thinking_mode=?, priority=?, status=?, user_id=? WHERE id=?');
+        $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $modelsJson, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $budget, $thinkingMode, $priority, $status, $user_id, $id]);
     } else {
-        $stmt = db()->prepare('INSERT INTO api_sources (name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, rate_limit_codes, context_budget_chars, priority, status, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $modelsJson, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $budget, $priority, $status, $user_id]);
+        $stmt = db()->prepare('INSERT INTO api_sources (name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, rate_limit_codes, context_budget_chars, thinking_mode, priority, status, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $modelsJson, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $budget, $thinkingMode, $priority, $status, $user_id]);
         $id = (int)db()->lastInsertId();
     }
     if (isset($b['keys']) && is_array($b['keys'])) {
@@ -135,7 +138,7 @@ if ($route === 'source_delete' || $route === 'source_toggle' || $route === 'sour
         $stmt->execute([$id]);
         $src = $stmt->fetch();
         if (!$src) { api_err('源不存在'); }
-        $stmt = db()->prepare('INSERT INTO api_sources (name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, rate_limit_codes, context_budget_chars, priority, status, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt = db()->prepare('INSERT INTO api_sources (name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, rate_limit_codes, context_budget_chars, thinking_mode, priority, status, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $stmt->execute([
             $src['name'] . ' (副本)',
             $src['base_url'],
@@ -149,6 +152,7 @@ if ($route === 'source_delete' || $route === 'source_toggle' || $route === 'sour
             $src['use_proxy'],
             $src['rate_limit_codes'] ?? '',
             (int)($src['context_budget_chars'] ?? 18000),
+            thinking_mode_norm($src['thinking_mode'] ?? 0),
             $src['priority'],
             0,
             $src['user_id'],

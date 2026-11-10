@@ -74,6 +74,18 @@ function migrate_columns(): void
     if (!db_has_column('model_meta', 'effort_json')) {
         db()->prepare("ALTER TABLE model_meta ADD COLUMN effort_json TEXT NULL COMMENT '思考档位声明JSON（options/by_function/default）；空=回退静态映射' AFTER multiplier")->execute();
     }
+    // 31. api_sources.thinking_mode（是否给该上游注入 thinking 参数）：0=自动 / 1=总是 / 2=从不。
+    // 背景：网关的「DeepSeek 优化」会对名字以 deepseek 开头的模型无条件注入
+    // thinking={"type":"enabled"}，这是 Anthropic 风格字段；AMD 这类严格校验的
+    // OpenAI 兼容网关会直接 400 unsupported_parameter（要 reasoning_effort）。
+    // 所以按上游给开关：自动=沿用旧规则（deepseek 名才注入），从不=绝不发 thinking。
+    if (!db_has_column('api_sources', 'thinking_mode')) {
+        db()->prepare("ALTER TABLE api_sources ADD COLUMN thinking_mode TINYINT NOT NULL DEFAULT 0 COMMENT 'thinking参数注入：0自动(deepseek名) 1总是 2从不' AFTER context_budget_chars")->execute();
+    }
+    // 32. model_meta.thinking_mode（模型级覆盖）：0=跟随源，1=注入，2=不注入。
+    if (!db_has_column('model_meta', 'thinking_mode')) {
+        db()->prepare("ALTER TABLE model_meta ADD COLUMN thinking_mode TINYINT NOT NULL DEFAULT 0 COMMENT 'thinking注入覆盖：0跟随源 1注入 2不注入' AFTER effort_json")->execute();
+    }
 }
 
 /**

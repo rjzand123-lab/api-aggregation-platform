@@ -47,6 +47,11 @@ const SourceModels = (() => {
             <label title="适合日常聊天"><input type="checkbox" data-i="${i}" class="mi-chat-cb" ${m.meta.chat ? 'checked' : ''}>聊天</label>
             <input type="text" class="mi-ref-input" data-i="${i}" maxlength="3" placeholder="参考分" value="${m.meta.coding_ref ? +m.meta.coding_ref : ''}" title="编程参考分 0-100（公开数据自动打分，≥65 自动勾编程）">
             <input type="text" class="mi-effort-input" data-i="${i}" placeholder="档位" value="${App.esc((Array.isArray(m.effortOptions) ? m.effortOptions : []).join(','))}" title="思考档位，逗号分隔（Trae 原生：light/high/extra_high）。留空 = 不声明档位。快照没解析出来时可在这里手工填。">
+            <select class="mi-think-sel" data-i="${i}" title="thinking 参数：该模型是否向上游发送 thinking 字段。AMD 这类严格校验的网关必须选「不注入」。">
+              <option value="0" ${(+(m.thinkingMode || 0)) === 0 ? 'selected' : ''}>thinking 跟随源</option>
+              <option value="1" ${(+(m.thinkingMode || 0)) === 1 ? 'selected' : ''}>thinking 注入</option>
+              <option value="2" ${(+(m.thinkingMode || 0)) === 2 ? 'selected' : ''}>thinking 不注入</option>
+            </select>
             <span class="mi-speed" title="最近测速结果">${m.meta.speed_ms ? m.meta.speed_ms + 'ms' : '—'}</span>
           </span>
         </div>`).join('');
@@ -56,6 +61,9 @@ const SourceModels = (() => {
       on('.mi-free-cb', (i, v) => { models[i].meta.free = v; });
       on('.mi-coding-cb', (i, v) => { models[i].meta.coding = v; });
       on('.mi-chat-cb', (i, v) => { models[i].meta.chat = v; });
+      box.querySelectorAll('.mi-think-sel').forEach(sel => sel.addEventListener('change', () => {
+        models[+sel.dataset.i].thinkingMode = +(sel.value || 0);
+      }));
       box.querySelectorAll('.mi-ref-input').forEach(inp => inp.addEventListener('input', () => {
         const m = models[+inp.dataset.i];
         const v = parseInt(inp.value, 10);

@@ -13,6 +13,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/model-catalog.php';
 require_once __DIR__ . '/model-meta-catalog.php';
 require_once __DIR__ . '/model-meta-effort.php';
+require_once __DIR__ . '/thinking-mode.php';
 
 /** 编程勾选阈值（settings 表，默认 65）：coding_ref ≥ 阈值 → 视为编程模型 */
 function coding_ref_threshold(): int
@@ -34,6 +35,8 @@ function model_meta_row(array $row): array
         'multiplier' => isset($row['multiplier']) ? (float)$row['multiplier'] : null,
         // 思考档位声明（JSON 原文）：为空表示未声明，调用方回退静态映射
         'effort_json' => (string)($row['effort_json'] ?? ''),
+        // thinking 注入覆盖（0跟随源/1注入/2不注入）：见 common/thinking-mode.php
+        'thinking_mode' => (int)($row['thinking_mode'] ?? 0),
     ];
 }
 
@@ -48,7 +51,7 @@ function model_meta_multiplier(mixed $v): ?float
 function model_meta_raw_for_source(int $sourceId): array
 {
     if ($sourceId <= 0) { return []; }
-    $stmt = db()->prepare('SELECT model_id, speed_ms, is_free, vision, coding, chat, speed_at, coding_ref, coding_ref_note, coding_ref_at, coding_manual, multiplier, effort_json FROM model_meta WHERE source_id = ?');
+    $stmt = db()->prepare('SELECT model_id, speed_ms, is_free, vision, coding, chat, speed_at, coding_ref, coding_ref_note, coding_ref_at, coding_manual, multiplier, effort_json, thinking_mode FROM model_meta WHERE source_id = ?');
     $stmt->execute([$sourceId]);
     $out = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) { $out[$row['model_id']] = model_meta_row($row); }
@@ -93,8 +96,8 @@ function model_meta_save(int $sourceId, array $metaMap): void
     $existing = model_meta_raw_for_source($sourceId); // 原始值：保存时不被目录标签反向覆盖
     db()->prepare('DELETE FROM model_meta WHERE source_id = ?')->execute([$sourceId]); // 全量覆盖语义
     $stmt = db()->prepare(
-        'INSERT INTO model_meta (source_id, model_id, speed_ms, is_free, vision, coding, chat, speed_at, coding_ref, coding_ref_note, coding_ref_at, coding_manual, multiplier, effort_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO model_meta (source_id, model_id, speed_ms, is_free, vision, coding, chat, speed_at, coding_ref, coding_ref_note, coding_ref_at, coding_manual, multiplier, effort_json, thinking_mode)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     foreach ($metaMap as $modelId => $m) {
         $modelId = trim((string)$modelId);
@@ -118,11 +121,13 @@ function model_meta_save(int $sourceId, array $metaMap): void
             'multiplier' => model_meta_multiplier($m['multiplier'] ?? null),
             // 思考档位声明：显式传了（数组或 JSON 字符串）就覆盖，没传则保留既有值
             'effort_json' => model_meta_effort_json($m['effort_json'] ?? null, $prev['effort_json'] ?? ''),
+            // 模型级 thinking 开关：显式传了就用新值，没传则保留既有（0=跟随源）
+            'thinking_mode' => thinking_mode_norm($m['thinking_mode'] ?? ($prev['thinking_mode'] ?? 0)),
         ];
         $stmt->execute([$sourceId, $modelId, $row['speed_ms'], $row['is_free'], $row['vision'],
             $row['coding'], $row['chat'], $row['speed_at'], $row['coding_ref'],
             $row['coding_ref_note'], $row['coding_ref_at'], $row['coding_manual'], $row['multiplier'],
-            $row['effort_json'] === '' ? null : $row['effort_json']]);
+            $row['effort_json'] === '' ? null : $row['effort_json'], $row['thinking_mode']]);
         model_meta_catalog_write($modelId, $row); // 源弹窗里改标签 → 立即写全局目录
     }
 }
@@ -142,7 +147,7 @@ function model_meta_update_speed(int $sourceId, string $modelId, int $speedMs): 
 function model_meta_all(): array
 {
     $labels = model_meta_catalog_labels();
-    $rows = db()->query('SELECT source_id, model_id, speed_ms, is_free, vision, coding, chat, speed_at, coding_ref, coding_ref_note, coding_ref_at, coding_manual, multiplier, effort_json FROM model_meta')->fetchAll(PDO::FETCH_ASSOC);
+    $rows = db()->query('SELECT source_id, model_id, speed_ms, is_free, vision, coding, chat, speed_at, coding_ref, coding_ref_note, coding_ref_at, coding_manual, multiplier, effort_json, thinking_mode FROM model_meta')->fetchAll(PDO::FETCH_ASSOC);
     $out = [];
     foreach ($rows as $row) {
         $out[(int)$row['source_id']][$row['model_id']] =

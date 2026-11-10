@@ -60,22 +60,25 @@ if ($route === 'source_save') {
     }
     if (!$cleanKeys) { api_err('至少需要一个上游密钥', 400); }
     $tier = 2;
+    // thinking 参数开关（0自动/1总是/2从不）：用户自有源同样适用（见 common/thinking-mode.php）
+    require_once __DIR__ . '/../../common/thinking-mode.php';
+    $thinkingMode = thinking_mode_norm($body['thinking_mode'] ?? 0);
     $pdo = db();
     $pdo->beginTransaction();
     try {
         if ($id > 0) {
             $stmt = $pdo->prepare(
-                'UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, tier=?, models=?, vision_models=?, model_map=?, extra_headers=?, use_proxy=?, rate_limit_codes=?, priority=?, status=? WHERE id=? AND user_id=?'
+                'UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, tier=?, models=?, vision_models=?, model_map=?, extra_headers=?, use_proxy=?, rate_limit_codes=?, thinking_mode=?, priority=?, status=? WHERE id=? AND user_id=?'
             );
-            $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $models, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $priority, $status, $id, (int)$u['id']]);
+            $stmt->execute([$name, $baseUrl, $protocol, $balanceUrl, $tier, $models, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $thinkingMode, $priority, $status, $id, (int)$u['id']]);
             if ($stmt->rowCount() === 0) {
                 $pdo->rollBack();
                 api_err('API源不存在或无权操作', 404);
             }
         } else {
             $pdo->prepare(
-                'INSERT INTO api_sources (user_id, name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, rate_limit_codes, priority, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
-            )->execute([(int)$u['id'], $name, $baseUrl, $protocol, $balanceUrl, $tier, $models, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $priority, $status]);
+                'INSERT INTO api_sources (user_id, name, base_url, protocol, balance_url, tier, models, vision_models, model_map, extra_headers, use_proxy, rate_limit_codes, thinking_mode, priority, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+            )->execute([(int)$u['id'], $name, $baseUrl, $protocol, $balanceUrl, $tier, $models, $visionModels, $modelMap, $extraHeaders, $useProxy, $rateLimitRaw, $thinkingMode, $priority, $status]);
             $id = (int)$pdo->lastInsertId();
         }
         $existStmt = $pdo->prepare('SELECT id FROM source_keys WHERE source_id = ?');

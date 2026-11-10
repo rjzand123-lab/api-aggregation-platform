@@ -6,6 +6,9 @@
        + 可选的「普通接口 / 反代接口」Tab；
      - relayOnly（admin/relay.html 专用）：没有 Tab，也没有普通源的连接/密钥/高级字段，
        只保留「渠道信息 / 认证方式 / 账号凭据 / 支持模型」，避免反代页面出现普通接口入口。
+    2026-11-11 改版：高级选项新增「thinking 参数」开关（0自动/1总是/2从不），
+       用于处置严格校验 thinking 的上游（如 AMD 会 400 unsupported_parameter）；
+       反代专用版式把它放成隐藏字段，保存时不会把开关重置。
     2026-11-11 改版：把「一键签到（全部账号）」从『账号凭据』区块内部移到该区块**上方**，
        与「认证方式」并列成一条操作栏——签到是渠道级动作，不该埋在凭据列表里；
        每个账号的积分仍显示在各自凭据行下方（见 source-modal-account-info-*.js）。
@@ -64,6 +67,7 @@ window.SourceModalView = (() => {
           <input type="hidden" name="balance_url" value="${App.esc(v(src?.balance_url))}">
           <input type="hidden" name="rate_limit_codes" value="${App.esc(v(src?.rate_limit_codes))}">
           <input type="hidden" name="context_budget_chars" value="${App.esc(v(src?.context_budget_chars) === '' ? 18000 : v(src?.context_budget_chars))}">
+          <input type="hidden" name="thinking_mode" value="${v(src?.thinking_mode ?? 0)}">
           <input type="hidden" name="model_map" value="${App.esc(v(src?.model_map))}">
           <input type="hidden" name="extra_headers" value="${App.esc(v(src?.extra_headers))}">
           <input type="checkbox" name="use_proxy" ${src?.use_proxy ? 'checked' : ''} style="display:none">
@@ -167,6 +171,14 @@ window.SourceModalView = (() => {
             </div>
             <div class="fld"><label>附加请求头 <span class="fld-tip">JSON 对象，可选</span></label>
               <textarea name="extra_headers" placeholder='{"X-Api-Key":"sk-xxx"}'>${App.esc(v(src?.extra_headers))}</textarea>
+            </div>
+            <div class="fld"><label>thinking 参数 <span class="fld-tip">该上游是否接受 thinking 字段</span></label>
+              <select name="thinking_mode">
+                <option value="0" ${!src || +(src.thinking_mode || 0) === 0 ? 'selected' : ''}>自动（模型名 deepseek 开头才发）</option>
+                <option value="1" ${src && +(src.thinking_mode || 0) === 1 ? 'selected' : ''}>总是发送 thinking</option>
+                <option value="2" ${src && +(src.thinking_mode || 0) === 2 ? 'selected' : ''}>从不发送（严格校验的上游选这个）</option>
+              </select>
+              <p class="fld-hint">自动＝沿用 DeepSeek 优化规则。AMD 这类 OpenAI 兼容网关不认识 thinking，会直接 400，选「从不」即改用客户端自带的 reasoning_effort。</p>
             </div>
             <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
               <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars) === '' ? 18000 : v(src?.context_budget_chars))}" placeholder="18000">

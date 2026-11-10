@@ -59,6 +59,8 @@ const SourceModal = (() => {
           vis: App.arr(src?.vision_models).indexOf(id) !== -1,
           // 编辑既有源：后端 model_meta_for_source 会带 multiplier，必须读回 m.mult
           mult: (m.multiplier === undefined || m.multiplier === null) ? null : m.multiplier,
+          // thinking 注入覆盖（0跟随源/1注入/2不注入）：模型级优先于源级
+          thinkingMode: +(m.thinking_mode || 0),
           reasoning: !!(ej && (Array.isArray(ej.options) || ej.by_function)),
           effortOptions: (ej && Array.isArray(ej.options)) ? ej.options : [],
           effortByFunction: (ej && ej.by_function && typeof ej.by_function === 'object') ? ej.by_function : null,
@@ -170,6 +172,8 @@ const SourceModal = (() => {
           use_proxy: fld('use_proxy').checked ? 1 : 0,
           // 限流状态码：留空由后端回落默认 429；填写则后端校验并归一化
           rate_limit_codes: (fld('rate_limit_codes')?.value || '').trim(),
+          // thinking 参数开关（0自动/1总是/2从不）：严格校验 thinking 的上游选「从不」
+          thinking_mode: +(fld('thinking_mode')?.value || 0),
           // 上下文预算（字符）：0=不裁剪；留空按 18000 提交，后端再做范围校验
           context_budget_chars: (() => {
             const el = fld('context_budget_chars');
@@ -190,6 +194,7 @@ const SourceModal = (() => {
             multiplier: (m.mult === undefined || m.mult === null) ? '' : m.mult,
             // 思考档位声明：优先按 function 分组的原始声明，否则退化为合并档位集合。
             // 都为空则传 null（后端保留既有值），不清空已导入的配置。
+            thinking_mode: m.thinkingMode || 0,
             effort_json: m.effortByFunction
               ? { by_function: m.effortByFunction, options: Array.isArray(m.effortOptions) ? m.effortOptions : [] }
               : (Array.isArray(m.effortOptions) && m.effortOptions.length ? { options: m.effortOptions } : null),
