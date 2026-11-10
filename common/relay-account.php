@@ -79,6 +79,19 @@ function relay_account_label(string $protocol, string $credentialJson): string
             $project = $str('project_id');
             return $project === '' ? '—' : substr($project, 0, 12);
 
+        case 'trae':
+            // 例：张三 · UID uid-778…（账号名 + userId 前 8 位）
+            $name = $str('username');
+            $uid = $str('userId');
+            $parts = [];
+            if ($name !== '') {
+                $parts[] = $name;
+            }
+            if ($uid !== '') {
+                $parts[] = 'UID ' . substr($uid, 0, 8);
+            }
+            return $parts ? implode(' · ', $parts) : '—';
+
         default:
             return '—';
     }

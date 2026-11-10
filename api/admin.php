@@ -91,6 +91,12 @@ if (in_array($route, ['geminicli_creds_check', 'geminicli_probe'], true)) {
     exit;
 }
 
+// ---------- 反代（Trae）渠道操作：上传凭据文件解析 + 模型目录 ----------
+if (in_array($route, ['trae_cred_parse', 'trae_probe'], true)) {
+    require __DIR__ . '/admin-routes/trae.php';
+    exit;
+}
+
 // ---------- 反代渠道列表（具体源 + 账号标签，admin/relay.html） ----------
 if ($route === 'relay_sources') {
     require __DIR__ . '/admin-routes/relay-sources.php';

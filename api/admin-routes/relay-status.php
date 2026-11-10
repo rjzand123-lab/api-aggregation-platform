@@ -21,6 +21,7 @@ const RELAY_FILE_PREFIX = [
     'iflow'      => 'iflow',
     'kiro'       => 'kiro',
     'gemini-cli' => 'geminicli',
+    'trae'       => 'trae',
 ];
 /** 协议 id => 认证方式（前端映射中文，不把展示文案写进模板） */
 const RELAY_AUTH_KIND = [
@@ -30,6 +31,7 @@ const RELAY_AUTH_KIND = [
     'iflow'      => 'api_key',
     'kiro'       => 'device_code',
     'gemini-cli' => 'creds_json',
+    'trae'       => 'upload_file',
 ];
 /** 协议 id => 应存在的实现文件后缀（present 用 glob 实测，missing 由差集给出） */
 const RELAY_EXPECTED_FILES = [
@@ -39,6 +41,7 @@ const RELAY_EXPECTED_FILES = [
     'iflow'      => ['auth', 'catalog', 'upstream'],
     'kiro'       => ['auth', 'token', 'catalog', 'upstream', 'device', 'eventstream', 'messages', 'profile', 'stream'],
     'gemini-cli' => ['auth', 'token', 'catalog', 'upstream', 'messages', 'project', 'response', 'stream', 'tools'],
+    'trae'       => ['auth', 'upstream', 'stream', 'stream-util', 'aggregate', 'catalog', 'vault', 'vault-const'],
 ];
 /** 境外端点代表协议；后续 codex/grok 登记后自动纳入 */
 const RELAY_OVERSEAS_PROTOCOLS = ['gemini-cli', 'codex', 'grok'];

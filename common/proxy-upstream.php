@@ -61,6 +61,8 @@ function upstream_is_kiro(array $source): bool
 }
 /** 该源是否为 Gemini CLI（Google Code Assist 私有 JSON + SSE） */
 function upstream_is_geminicli(array $source): bool { return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'gemini-cli'; }
+/** 该源是否为 Trae（桌面端凭据 + 私有 agent SSE） */
+function upstream_is_trae(array $source): bool { return strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'trae'; }
 
 /**
  * 组装上游请求（URL = base_url 原样，与后台「上游完整URL(含路径)」的语义一致）。
@@ -149,6 +151,20 @@ function upstream_build_request(array $source, string $upstreamKey, array $body,
         require_once __DIR__ . '/geminicli-upstream.php'; // 按需加载，见文件顶部；续期+项目发现都在此
         [$url, $headers, $payload] = geminicli_prepare_request($source, $upstreamKey, $body, $stream);
         $rawPayload = true;
+    } elseif (upstream_is_trae($source)) {
+        // Trae：私有 agent JSON + SSE；凭据为后台上传 storage.json 解密后的最小凭据 JSON。
+        // 按需加载（原因见文件顶部），故障只影响本渠道。
+        require_once __DIR__ . '/trae-upstream.php';
+        require_once __DIR__ . '/trae-auth.php';
+        $cred = trae_parse_credential_json($upstreamKey);
+        if ($cred === null) {
+            throw new RuntimeException('Trae 渠道凭据不可用：请上传 storage.json 或重新粘贴凭据 JSON');
+        }
+        $built = trae_build_request($source, $cred, $body, $stream);
+        $url = $built['url'];
+        $headers = $built['headers'];
+        $payload = $built['payload'];
+        $rawPayload = true;
     } else {
         $headers = [
             'Content-Type: application/json',
@@ -183,6 +199,11 @@ function upstream_response_to_chat(array $source, string $raw): string
         return kiro_completion_from_events($raw);
     }
     if (upstream_is_geminicli($source)) { require_once __DIR__ . '/geminicli-response.php'; return geminicli_completion_from_json($raw); }
+    if (upstream_is_trae($source)) {
+        // Trae 无论 stream 参数都回 SSE 事件流，聚合出一个 chat.completion
+        require_once __DIR__ . '/trae-aggregate.php';
+        return trae_completion_from_sse($raw);
+    }
     if (upstream_is_iflow($source)) {
         // iFlow 无效 Key 实测回 HTTP 200 + 应用层错误信封；归一成 OpenAI error，
         // 避免客户端把 {"status":"434","msg":"..."} 当成正常 completion。

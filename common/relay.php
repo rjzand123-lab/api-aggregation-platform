@@ -72,6 +72,12 @@ function relay_protocols(): array
             'default_url' => 'https://cloudcode-pa.googleapis.com/v1internal:generateContent',
             'credential'  => '粘贴 ~/.gemini/oauth_creds.json 的内容（access_token / refresh_token / expiry_date / scope / token_type，可附加 project_id）',
         ],
+        'trae' => [
+            'name'        => 'Trae（字节 Trae CN）',
+            'note'        => 'Trae CN 桌面客户端通道：上传桌面端 storage.json（或已导出的 credential.json）由后台自动解密出凭据。⚠ token 是 JWT 且官方不自动续期，过期需重新登录并重新上传',
+            'default_url' => 'https://trae-api-cn.mchost.guru/api/agent/v3/llm_utils_chat',
+            'credential'  => '上传 Trae 桌面端的 storage.json（User/globalStorage/ 下），或粘贴已导出的 credential.json / dGMF 密文，后台自动解析',
+        ],
     ];
 }
 

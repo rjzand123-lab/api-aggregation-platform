@@ -118,6 +118,11 @@ function source_probe_models(array $source, string $key): array
         require_once __DIR__ . '/geminicli-catalog.php';
         return geminicli_probe_models($source, $key, (int)($source['_key_id'] ?? 0));
     }
+    // Trae 无公开 /models：静态兜底名单 + 一次只读探测验证凭据有效性
+    if (upstream_is_trae($source)) {
+        require_once __DIR__ . '/trae-catalog.php';
+        return trae_probe_models($source, $key);
+    }
     $url = source_models_url((string)$source['base_url']);
     $headers = upstream_is_anthropic($source)
         ? anthropic_upstream_headers($key)

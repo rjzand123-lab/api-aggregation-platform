@@ -50,11 +50,16 @@ function make_stream_writer(
     if (upstream_is_geminicli($source)) {
         require_once __DIR__ . '/geminicli-stream.php';
     }
+    // Trae 回程是 agent SSE 事件流（event: output/done...），同样先翻成 chat SSE。
+    if (upstream_is_trae($source)) {
+        require_once __DIR__ . '/trae-stream.php';
+    }
     $toChat = upstream_is_anthropic($source)
         ? anthropic_stream_to_chat($streamErr)
         : (upstream_is_qoder($source) ? qoder_stream_to_chat($streamErr)
             : (upstream_is_kiro($source) ? kiro_stream_to_chat($streamErr, $modelHint)
-                : (upstream_is_geminicli($source) ? geminicli_stream_to_chat($streamErr, $modelHint) : null)));
+                : (upstream_is_geminicli($source) ? geminicli_stream_to_chat($streamErr, $modelHint)
+                    : (upstream_is_trae($source) ? trae_stream_to_chat($streamErr, $modelHint) : null))));
     if ($toChat !== null) {
         $anthropicConverterRef = $toChat;
     }
