@@ -30,17 +30,19 @@ require_once __DIR__ . '/probe-source.php';
  */
 function trae_fallback_models(): array
 {
+    // 键 = 上游内部 ID（请求必须用它），值 = IDE 界面显示名。
+    // 例：IDE 显示 DeepSeek-V4.1-Flash，但内部 ID 是 DeepSeek-V4-Flash。
     return [
-        'DeepSeek-V4.1-Flash',
-        'DeepSeek-V4-Pro',
-        'glm-5.3',
-        'glm-5.3-flash',
-        'kimi-k3',
-        'kimi-k2.8-preview',
-        'qwen3.8-max',
-        'qwen3.8-flash',
-        'minimax-m3',
-        'doubao-seed-2.1-pro',
+        'DeepSeek-V4-Flash'        => 'DeepSeek-V4.1-Flash',
+        'DeepSeek-V4-Pro'          => 'DeepSeek-V4-Pro',
+        'glm-5.3'                  => 'GLM-5.3',
+        'glm-5.3-flash'            => 'GLM-5.3-Flash',
+        'kimi-k3'                  => 'Kimi-K3',
+        'kimi-k2.8-preview'        => 'Kimi-K2.8-Preview',
+        'qwen3.8-max'              => 'Qwen3.8-Max',
+        'qwen3.8-flash'            => 'Qwen3.8-Flash',
+        'minimax-m3'               => 'MiniMax-M3',
+        'doubao-seed-2.1-pro'      => 'Doubao-Seed-2.1-Pro',
     ];
 }
 
@@ -122,11 +124,11 @@ function trae_probe_models(array $source, string $key): array
     $rates = trae_fetch_rates($cred, trae_catalog_functions($cred));
     $map = is_array($rates['map'] ?? null) ? $rates['map'] : [];
     $out = [];
-    foreach (trae_fallback_models() as $id) {
+    foreach (trae_fallback_models() as $id => $display) {
         $info = $map[$id] ?? null;
         $out[] = [
             'id'           => $id,
-            'name'         => $id,
+            'name'         => $display,
             'vision'       => false,
             'multiplier'   => is_array($info) ? ($info['rate'] ?? null) : null,
             'rateDiscount' => is_array($info) ? ($info['rateDiscount'] ?? null) : null,

@@ -157,7 +157,7 @@ const RelayTrae = (() => {
         if (ctx.onModels) ctx.onModels(list);
         // 诊断：让用户能对照 IDE，看清扫到了哪些分组、过滤了多少、实际模型名是什么
         const diag = d.diag || {};
-        const names = list.slice(0, 8).map(m => m.id).join('、');
+        const names = list.slice(0, 8).map(m => (m.name && m.name !== m.id) ? (m.name + '〔' + m.id + '〕') : m.id).join('、'); // 显示名〔上游ID〕
         const lines = [d.message || '已导入'];
         lines.push('来源：' + (d.source || '-') + '；合计 ' + list.length + ' 个');
         if (Array.isArray(diag.groups_seen) && diag.groups_seen.length) {
