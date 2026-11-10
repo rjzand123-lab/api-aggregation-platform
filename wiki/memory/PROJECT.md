@@ -448,3 +448,8 @@
 - **结论**：为减少体感卡顿：上游429重试首轮 5s→2s、探测 10s→4s、总挂起预算 240s→90s；流式保活等待前2分钟每3~6秒探测一次（超过2分钟放宽到6~12秒）。实测源冷却13s期间输出3条注释、16s完成200。
 - **依据**：common/proxy.php（SOURCE_KEY_RETRY_FIRST_WAIT=2/PROBE_WAIT=4/RETRY_MAX=90）、v1/index.php（v1_stream_wait_comment 分级间隔）
 - **更新**：2026-11-14
+
+## 反代面板三处体验坑与Qoder PAT地址
+- **结论**：①Qoder PAT 官方生成页 = https://qoder.com.cn/account/integrations（来源：DSH 插件 lib/providers/qoder/index.js 报错文案），界面须给可点跳转链接；②设备码面板的状态提示行必须放在隐藏 box 之外，否则生成失败/等待授权时界面无任何反馈（旧版误以为「点了没反应」）；③反代 Tab 隐藏普通面板后，隐藏区里 display:none 的 required 控件会让浏览器静默拦截 submit（An invalid form control is not focusable），且反代页不显示「名称」输入框导致 name 为空后端 400——修复：切 Tab 时 disable 隐藏面板的 input/select/textarea（disabled 不参与原生校验但仍可读 value/checked）+ 按协议展示名自动带出 name + 整个提交组装包进 try 给可见错误。
+- **依据**：static/js/source-modal-relay-{qoder,device,tabs}-20261110.js、static/js/source-modal-20261110.js、admin/relay.html、admin/sources.html；MDN HTMLFormElement [LegacyOverrideBuiltIns] 与 Constraint validation（f.name 其实可用，已纠正误判）；数据库实测反代源仅 1 条 WorkBuddy、无 Kiro，印证用户「保存不了」未落库
+- **更新**：2026-11-10
