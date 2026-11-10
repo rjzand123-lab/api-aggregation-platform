@@ -52,10 +52,23 @@ function trae_credential_error(array $cred): string
     return '';
 }
 
-/** 凭据里的 gateway 是否落在允许主机清单内（防被篡改的凭据把网关指向内网） */
+/**
+ * 凭据里的网关是否落在允许主机清单内（防被篡改的凭据把网关指向内网）。
+ * 两个平面都要放行：
+ *   trae-api-cn.mchost.guru —— 推理网关（chat + 倍率注册表）
+ *   api.trae.cn             —— 账号网关（额度/积分/签到/模型列表）
+ * 只允许官方域名及其子域；私有部署不在支持范围。
+ */
 function trae_gateway_allowed(string $url): bool
 {
     $host = strtolower((string)(parse_url($url, PHP_URL_HOST) ?? ''));
-    // 只允许官方网关域名及其子域；用户私有部署不在支持范围
-    return $host === 'trae-api-cn.mchost.guru' || str_ends_with($host, '.trae-api-cn.mchost.guru');
+    if ($host === '') {
+        return false;
+    }
+    foreach (['trae-api-cn.mchost.guru', 'api.trae.cn'] as $ok) {
+        if ($host === $ok || str_ends_with($host, '.' . $ok)) {
+            return true;
+        }
+    }
+    return false;
 }

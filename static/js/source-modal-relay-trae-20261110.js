@@ -35,12 +35,18 @@ const RelayTrae = (() => {
     <div class="row" style="margin-top:6px;">
       <div><button type="button" class="btn ghost" id="relay-trae-paste" style="width:100%;">解析粘贴内容</button></div>
     </div>
-    <p class="hint mono" id="relay-trae-tip" style="display:none;word-break:break-all;"></p>`;
+    <p class="hint mono" id="relay-trae-tip" style="display:none;word-break:break-all;white-space:pre-wrap;line-height:1.6;"></p>`;
 
-  /** 操作区：拉模型目录 */
+  /** 操作区：积分 / 签到 / 模型列表（含倍率）/ 倍率明细 */
   const opsHtml = () => `
     <div class="row" style="margin-top:10px;">
-      <div><button type="button" class="btn ghost" id="relay-trae-models" style="width:100%;">获取模型列表</button></div>
+      <div><button type="button" class="btn ghost" id="relay-trae-credits" style="width:100%;">查询积分</button></div>
+      <div><button type="button" class="btn ghost" id="relay-trae-checkin" style="width:100%;">签到</button></div>
+    </div>
+    <p class="hint" id="relay-trae-bill-tip" style="display:none;"></p>
+    <div class="row" style="margin-top:10px;">
+      <div><button type="button" class="btn ghost" id="relay-trae-models" style="width:100%;">获取模型列表（含倍率）</button></div>
+      <div><button type="button" class="btn ghost" id="relay-trae-rates" style="width:100%;">查看倍率表</button></div>
     </div>`;
 
   /**
@@ -119,23 +125,18 @@ const RelayTrae = (() => {
 
     document.getElementById('relay-trae-parse')?.addEventListener('click', parseFile);
     document.getElementById('relay-trae-paste')?.addEventListener('click', parsePaste);
-    document.getElementById('relay-trae-models')?.addEventListener('click', async () => {
+
+    /** 需要凭据的操作统一前置检查 */
+    const billTip = () => document.getElementById('relay-trae-bill-tip');
+    const showBill = t => { const el = billTip(); if (el) { el.style.display = 'block'; el.textContent = t; } };
+    const needCred = () => {
       const cred = currentCred();
-      if (!cred) { App.flash('请先上传并解析 Trae 凭据', true); return; }
-      const btn = document.getElementById('relay-trae-models');
-      btn.disabled = true; btn.textContent = '获取中…';
-      showTip('正在验证凭据并拉取模型目录…');
-      try {
-        const r = await call('trae_probe', { credential: cred });
-        const list = r.models || [];
-        if (ctx.onModels) ctx.onModels(list);
-        showTip((r.message || '凭据可用') + '；勾选后保存生效');
-      } catch (e) {
-        showTip('获取失败：' + e.message);
-      } finally {
-        btn.disabled = false; btn.textContent = '获取模型列表';
-      }
-    });
+      if (!cred) { App.flash('请先上传并解析 Trae 凭据', true); return null; }
+      return cred;
+    };
+
+    // 积分/签到/倍率/模型列表四个操作拆到 RelayTraeOps（保持单文件 ≤200 行）
+    RelayTraeOps.bind({ call, currentCred, ctx, needCred, showTip, showBill });
   }
 
   return { topHtml, opsHtml, bind };

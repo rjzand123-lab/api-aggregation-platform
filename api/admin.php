@@ -92,7 +92,7 @@ if (in_array($route, ['geminicli_creds_check', 'geminicli_probe'], true)) {
 }
 
 // ---------- 反代（Trae）渠道操作：上传凭据文件解析 + 模型目录 ----------
-if (in_array($route, ['trae_cred_parse', 'trae_probe'], true)) {
+if (in_array($route, ['trae_cred_parse', 'trae_probe', 'trae_credits', 'trae_checkin', 'trae_rates'], true)) {
     require __DIR__ . '/admin-routes/trae.php';
     exit;
 }
