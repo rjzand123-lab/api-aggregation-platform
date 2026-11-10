@@ -61,6 +61,35 @@ function trae_messages(array $messages): array
 }
 
 /**
+ * 通用档位 → Trae 线上档位。
+ *
+ * Trae 只认 light / high / extra_high 三个值（见插件 TRAE_EFFORT_TO_LEVEL 与
+ * 「取错槽位/传错值档位静默失效」的实测记录）。客户端可能传 low/high/xhigh/max
+ * 等 pi-ai 风格档位，原样透传会被上游忽略（不报错、只是没效果），所以必须映射。
+ */
+function trae_effort_level(string $effort): ?string
+{
+    $e = strtolower(trim($effort));
+    if ($e === '') {
+        return null;
+    }
+    $map = [
+        // 已经是 Trae 线上值：原样使用
+        'light'      => 'light',
+        'high'       => 'high',
+        'extra_high' => 'extra_high',
+        // pi-ai / 常见客户端档位
+        'minimal'    => 'light',
+        'low'        => 'light',
+        'medium'     => 'high',
+        'xhigh'      => 'extra_high',
+        'max'        => 'extra_high',
+        'high_plus'  => 'extra_high',
+    ];
+    return $map[$e] ?? null;
+}
+
+/**
  * 构造 Trae 请求。
  * @return array{url:string,headers:array<int,string>,payload:string}
  * @throws RuntimeException 凭据/模型缺失
@@ -92,12 +121,14 @@ function trae_build_request(array $source, array $cred, array $body, bool $strea
             $payload['tool_choice'] = $body['tool_choice'];
         }
     }
-    // 思考档位：挂在 custom_model 里，config_source 必须是数字 1
-    $effort = $body['reasoning_effort'] ?? ($body['reasoning'] ?? null);
-    if (is_array($effort)) {
-        $effort = null; // Trae 不认对象形态
+    // 思考档位：挂在 custom_model 里，config_source 必须是数字 1。
+    // 档位值必须映射到 Trae 线上拼写（light/high/extra_high），否则上游静默忽略。
+    $rawEffort = $body['reasoning_effort'] ?? ($body['reasoning'] ?? null);
+    if (is_array($rawEffort)) {
+        $rawEffort = null; // Trae 不认对象形态
     }
-    if ($effort !== null && $effort !== '') {
+    $effort = is_string($rawEffort) ? trae_effort_level($rawEffort) : null;
+    if ($effort !== null) {
         $payload['custom_model'] = [
             'provider'                     => '',
             'is_preset'                    => true,
@@ -107,7 +138,7 @@ function trae_build_request(array $source, array $cred, array $body, bool $strea
             'display_model_name'           => $model,
             'use_remote_service'           => true,
             'multimodal'                   => false,
-            'reasoning_effort_level'       => (string)$effort,
+            'reasoning_effort_level'       => $effort,
             'prompt_max_tokens'            => null,
             'toolcall_history_max_tokens' => null,
             'extra_config'                 => null,

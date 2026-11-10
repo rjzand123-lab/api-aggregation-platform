@@ -19,13 +19,28 @@ require_once __DIR__ . '/trae-rate.php';
 // require_once 命中已加载文件不会循环。
 require_once __DIR__ . '/probe-source.php';
 
-/** 兜底模型（Trae CN / SOLO 实测可用，来自插件 FALLBACK_TRAE_MODELS） */
+/**
+ * 兜底模型名（仅当倍率注册表拉不到时用）。
+ *
+ * ⚠️ 这些是 **Trae CN IDE** 侧实测出现过的名字，不是旧 SOLO 产品线那批
+ * （旧名单里的 `DeepSeek-V4-Flash-Official` 已是历史命名，IDE 现显示
+ * `DeepSeek-V4.1-Flash`）。但兜底名单**天生会过时**——真实目录以倍率注册表
+ * 返回的 config_name 为准（trae_fetch_rates 的 map 键），这里只保证首次接入
+ * 不至于空列表。
+ */
 function trae_fallback_models(): array
 {
     return [
-        'DeepSeek-V4-Flash-Official', 'DeepSeek-V4-Pro-Official',
-        'Doubao-Seed-Evolving', 'glm-5.3', 'kimi-k3',
-        'minimax-m3', 'qwen3.8-max',
+        'DeepSeek-V4.1-Flash',
+        'DeepSeek-V4-Pro',
+        'glm-5.3',
+        'glm-5.3-flash',
+        'kimi-k3',
+        'kimi-k2.8-preview',
+        'qwen3.8-max',
+        'qwen3.8-flash',
+        'minimax-m3',
+        'doubao-seed-2.1-pro',
     ];
 }
 

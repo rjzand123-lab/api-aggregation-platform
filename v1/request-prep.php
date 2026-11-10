@@ -23,11 +23,14 @@ function prepare_upstream_request(array $body, array $source, string $model, ?in
     
     // reasoning_effort 归一化
     //
-    // 反代渠道（protocol=workbuddy）必须**原样透传**：上游自己定义档位
-    // （low/medium/high/xhigh/max），而下面的通用归一化表会把 max 改写成 xhigh、
-    // 把表外取值直接删掉——那样「档位实测」测出来的档位在真实请求里传不过去，
-    // 用户选了档位等于没选。这里只做类型规整，不删不改。
-    if (strtolower(trim((string)($source['protocol'] ?? 'openai'))) === 'workbuddy') {
+    // 反代渠道（workbuddy / trae）必须**原样透传**：上游各自定义档位
+    // （workbuddy 用 low/medium/high/xhigh/max；trae 用 light/high/extra_high），
+    // 而下面的通用归一化表会把 max 改写成 xhigh、把表外取值（如 trae 的
+    // light / extra_high）直接删掉——那样「档位实测」测出来的档位在真实请求里
+    // 传不过去，用户选了档位等于没选。这里只做类型规整，不删不改；
+    // 具体到上游线上值的映射由各渠道自己的 build_request 负责。
+    $upProto = strtolower(trim((string)($source['protocol'] ?? 'openai')));
+    if ($upProto === 'workbuddy' || $upProto === 'trae') {
         if (isset($upstreamBody['reasoning_effort']) && !is_string($upstreamBody['reasoning_effort'])) {
             unset($upstreamBody['reasoning_effort']);
         }
