@@ -7,6 +7,7 @@
  *   trae_credits     查询剩余积分/额度
  *   trae_checkin     查询/执行每日签到
  *   trae_rates       单独查看模型倍率表
+ *   trae_models_import  上传 models.json → 真实模型目录 + 每模型档位声明（上游下发）
  *
  * 支持 multipart 文件上传（field=file）与纯文本粘贴（field=raw）两种入参；
  * 也兼容前端把文件内容读成字符串后放进 raw。
@@ -23,59 +24,8 @@ require_once __DIR__ . '/../../common/trae-vault-parse.php';
 require_once __DIR__ . '/../../common/trae-catalog.php';
 require_once __DIR__ . '/../../common/trae-account.php';
 require_once __DIR__ . '/../../common/trae-rate.php';
-
-/** 从请求取 Trae 凭据：优先 credential 内联，其次 source_id 查库解密 */
-function trae_route_credential(array $b): array
-{
-    $raw = (string)($b['credential'] ?? '');
-    $keyId = (int)($b['source_id'] ?? 0);
-    if ($raw === '' && $keyId > 0) {
-        $st = db()->prepare('SELECT key_value FROM source_keys WHERE source_id = ? AND enabled = 1 ORDER BY id ASC LIMIT 1');
-        $st->execute([$keyId]);
-        $kv = $st->fetchColumn();
-        if ($kv) {
-            $raw = key_decrypt((string)$kv);
-        }
-    }
-    $raw = trim($raw);
-    if ($raw === '') {
-        api_err('缺少凭据：请先上传 Trae 凭据文件', 400);
-    }
-    $cred = trae_parse_credential_json($raw);
-    if ($cred === null) {
-        api_err('Trae 凭据格式不对：请重新上传 storage.json', 400);
-    }
-    $err = trae_credential_error($cred);
-    if ($err !== '') {
-        api_err($err, 400);
-    }
-    return $cred;
-}
-
-/**
- * 从 multipart 上传 / 表单字段 / JSON body 取原始文本。
- * 注意：multipart/form-data 时 php://input 不是 JSON，不能调 api_body()（会 400）。
- */
-function trae_request_raw(): string
-{
-    $isMultipart = str_contains(strtolower((string)($_SERVER['CONTENT_TYPE'] ?? '')), 'multipart/form-data');
-    if ($isMultipart) {
-        if (!empty($_FILES['file']) && is_array($_FILES['file'])) {
-            $f = $_FILES['file'];
-            if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-                api_err('文件上传失败（错误码 ' . (int)($f['error'] ?? -1) . '）', 400);
-            }
-            if ((int)($f['size'] ?? 0) > 8 * 1024 * 1024) {
-                api_err('文件过大（上限 8MB）', 400);
-            }
-            $data = file_get_contents((string)$f['tmp_name']);
-            return is_string($data) ? $data : '';
-        }
-        return (string)($_POST['raw'] ?? '');
-    }
-    $b = api_body();
-    return (string)($b['raw'] ?? '');
-}
+require_once __DIR__ . '/../../common/trae-models.php';
+require_once __DIR__ . '/trae-request.php';
 
 // ---------- 解析凭据文件 ----------
 if ($route === 'trae_cred_parse') {
@@ -98,6 +48,50 @@ if ($route === 'trae_cred_parse') {
         'hasDeviceId' => (string)($cred['deviceId'] ?? '') !== '',
         'message'     => 'Trae 凭据已解析，请保存'
             . (!empty($r['expired']) ? '（⚠ token 已过期，需重新登录后重新上传）' : ''),
+    ]);
+}
+
+// ---------- 导入 models.json：真实目录 + 档位声明 ----------
+if ($route === 'trae_models_import') {
+    api_csrf();
+    if ($method !== 'POST') {
+        api_err('仅支持 POST', 405);
+    }
+    $parsed = trae_parse_models_snapshot(trae_request_raw());
+    if (!$parsed['ok']) {
+        api_err((string)$parsed['error'], 400);
+    }
+    // 可选：用当前凭据顺手补倍率（拿不到不影响目录返回）
+    $credRaw = trae_request_field('credential');
+    $cred = $credRaw !== '' ? trae_parse_credential_json($credRaw) : null;
+    if ($cred !== null && trae_credential_error($cred) === '') {
+        try {
+            $rates = trae_fetch_rates($cred, trae_catalog_functions($cred));
+            $map = is_array($rates['map'] ?? null) ? $rates['map'] : [];
+            foreach ($parsed['models'] as &$m) {
+                if (isset($map[$m['id']])) {
+                    $m['multiplier'] = $map[$m['id']]['rate'] ?? null;
+                }
+            }
+            unset($m);
+        } catch (Throwable $e) {
+            // 倍率失败不影响目录
+        }
+    }
+    $effortCount = 0;
+    foreach ($parsed['models'] as $m) {
+        if (!empty($m['reasoning'])) {
+            $effortCount++;
+        }
+    }
+    api_ok([
+        'count'         => (int)$parsed['count'],
+        'models'        => $parsed['models'],
+        'product'       => (string)$parsed['product'],
+        'functions'     => $parsed['functions'],
+        'defaultFunction' => (string)$parsed['default_function'],
+        'effortModels'  => $effortCount,
+        'message'       => '已导入 ' . (int)$parsed['count'] . ' 个模型（其中 ' . $effortCount . ' 个声明支持思考档位）',
     ]);
 }
 
@@ -130,61 +124,5 @@ if ($route === 'trae_probe') {
         'count'   => (int)$r['count'],
         'models'  => $r['models'],
         'message' => '凭据可用，已返回 ' . (int)$r['count'] . ' 个模型（含倍率，可手动增删）',
-    ]);
-}
-
-// ---------- 剩余积分 / 额度 ----------
-if ($route === 'trae_credits') {
-    api_csrf();
-    if ($method !== 'POST') {
-        api_err('仅支持 POST', 405);
-    }
-    $cred = trae_route_credential(api_body());
-    try {
-        $r = trae_fetch_credits($cred);
-    } catch (Throwable $e) {
-        api_err($e->getMessage(), 400);
-    }
-    api_ok($r);
-}
-
-// ---------- 每日签到（action 缺省=查状态，claim=领取） ----------
-if ($route === 'trae_checkin') {
-    api_csrf();
-    if ($method !== 'POST') {
-        api_err('仅支持 POST', 405);
-    }
-    $b = api_body();
-    $cred = trae_route_credential($b);
-    try {
-        if (($b['action'] ?? '') === 'claim') {
-            $r = trae_claim_checkin($cred);
-            if ($r['state'] === 'failed') {
-                api_err($r['message'], 400);
-            }
-            api_ok($r);
-        }
-        api_ok(['state' => 'status'] + trae_checkin_status($cred));
-    } catch (Throwable $e) {
-        api_err($e->getMessage(), 400);
-    }
-}
-
-// ---------- 倍率表（独立查看，不写模型列表） ----------
-if ($route === 'trae_rates') {
-    api_csrf();
-    if ($method !== 'POST') {
-        api_err('仅支持 POST', 405);
-    }
-    $cred = trae_route_credential(api_body());
-    $r = trae_fetch_rates($cred, trae_catalog_functions($cred));
-    if (($r['map'] ?? []) === []) {
-        api_err($r['error'] !== '' ? $r['error'] : '倍率注册表没有返回任何模型', 400);
-    }
-    api_ok([
-        'count'  => count($r['map']),
-        'rates'  => $r['map'],
-        'url'    => $r['url'],
-        'message' => '已获取 ' . count($r['map']) . ' 个模型的倍率（×0 表示当前免费，越低越便宜）',
     ]);
 }

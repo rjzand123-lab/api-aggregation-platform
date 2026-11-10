@@ -114,26 +114,24 @@ function trae_probe_models(array $source, string $key): array
     if (!$probe['ok']) {
         return ['ok' => false, 'models' => [], 'url' => (string)($probe['url'] ?? ''), 'error' => (string)$probe['error'], 'count' => 0];
     }
-    // 2) 倍率注册表兼作真实目录；失败不影响返回兜底名单
+    // 2) 倍率注册表**只用来查倍率**，不当目录用。
+    //    注册表是「配置注册表」（实测 302 条 config），包含 IDE 界面上根本不显示的
+    //    配置项；拿它全量当模型列表会冒出用户没见过的模型名。真实目录请用
+    //    「上传 models.json」（common/trae-models.php）。
+    //    这里只拿注册表给兜底名单里的同名模型补倍率。
     $rates = trae_fetch_rates($cred, trae_catalog_functions($cred));
     $map = is_array($rates['map'] ?? null) ? $rates['map'] : [];
     $out = [];
-    if ($map !== []) {
-        ksort($map);
-        foreach ($map as $id => $info) {
-            $out[] = [
-                'id'         => (string)$id,
-                'name'       => (string)$id,
-                'vision'     => false,
-                'multiplier' => $info['rate'] ?? null,
-                'rateDiscount' => $info['rateDiscount'] ?? null,
-                'rateActivity' => $info['rateActivity'] ?? null,
-            ];
-        }
-    } else {
-        foreach (trae_fallback_models() as $id) {
-            $out[] = ['id' => $id, 'name' => $id, 'vision' => false, 'multiplier' => null];
-        }
+    foreach (trae_fallback_models() as $id) {
+        $info = $map[$id] ?? null;
+        $out[] = [
+            'id'           => $id,
+            'name'         => $id,
+            'vision'       => false,
+            'multiplier'   => is_array($info) ? ($info['rate'] ?? null) : null,
+            'rateDiscount' => is_array($info) ? ($info['rateDiscount'] ?? null) : null,
+            'rateActivity' => is_array($info) ? ($info['rateActivity'] ?? null) : null,
+        ];
     }
     return [
         'ok'     => true,

@@ -21,60 +21,40 @@ const SourceRelayPanel = (() => {
   let protoCache = null;     // 协议清单缓存（打开弹窗预取、打开面板复用）
 
   const NO_PROTO = `<p class="hint">该协议未登记为反代渠道，按普通源处理：凭据当上游 API Key 用，保存后走普通转发链路。</p>`;
-  const NO_QODER = `<p class="hint">Qoder 面板模块未加载，请刷新页面（Ctrl+F5）后重试。</p>`;
-  const NO_DEVICE = `<p class="hint">设备码面板模块未加载，请刷新页面（Ctrl+F5）后重试。</p>`;
-  const NO_KEY = `<p class="hint">API Key 面板模块未加载，请刷新页面（Ctrl+F5）后重试。</p>`;
-  const NO_TRAE = `<p class="hint">Trae 面板模块未加载，请刷新页面（Ctrl+F5）后重试。</p>`;
   // 展示名兜底：正常情况下用 wb_protocols 返回的 name（与 common/relay.php 一致），
   // 仅当后端没给 name 时才用这里，避免下拉出现英文 id。
   const PROTO_NAMES = { 'qwen-code': 'Qwen Code', iflow: 'iFlow', kiro: 'Kiro', 'gemini-cli': 'Gemini CLI' };
 
+  /**
+   * 协议 → 面板模块的映射表（新增协议只加一行，不必再改 if 链）。
+   * 模块是顶层 const 的全局词法绑定，必须用 typeof 判断标识符本身
+   * （window.X 恒为 undefined，见项目里踩过的坑）。
+   */
+  /** 取面板模块：兼容「顶层 const」与「显式挂 window」两种导出方式 */
+  const pick = (name) => (typeof window !== 'undefined' && window[name]) ? window[name] : null;
+
+  const PANEL_MODS = {
+    workbuddy:    { mod: () => (typeof RelayWb !== 'undefined' ? RelayWb : null),        label: 'WorkBuddy',   file: 'wb' },
+    qoder:        { mod: () => (typeof RelayQoder !== 'undefined' ? RelayQoder : null),  label: 'Qoder',       file: 'qoder' },
+    'qwen-code':  { mod: () => (typeof RelayDevice !== 'undefined' ? RelayDevice : null), label: '设备码',      file: 'device' },
+    kiro:         { mod: () => (typeof RelayDevice !== 'undefined' ? RelayDevice : null), label: '设备码',      file: 'device' },
+    'gemini-cli': { mod: () => (typeof RelayCreds !== 'undefined' ? RelayCreds : pick('RelayCreds')), label: '凭据 JSON', file: 'creds' },
+    iflow:        { mod: () => (typeof RelayKey !== 'undefined' ? RelayKey : null),      label: 'API Key',     file: 'key' },
+    trae:         { mod: () => (typeof RelayTrae !== 'undefined' ? RelayTrae : null),    label: 'Trae',        file: 'trae' },
+  };
+
   /** 某协议的面板片段：[顶部控件, 操作区]（中间夹共享凭据框，故拆两段） */
   function parts(id) {
-    if (id === 'workbuddy') {
-      if (typeof RelayWb === 'undefined') {
-        console.error('[source-modal-relay] RelayWb 未加载，检查 source-modal-relay-wb*.js');
-        return ['<p class="hint">WorkBuddy 面板模块未加载，请刷新页面（Ctrl+F5）后重试。</p>', ''];
-      }
-      return [RelayWb.topHtml(), RelayWb.opsHtml()];
+    const spec = PANEL_MODS[id];
+    if (!spec) {
+      return [NO_PROTO, ''];
     }
-    if (id === 'qoder') {
-      if (typeof RelayQoder === 'undefined') {
-        console.error('[source-modal-relay] RelayQoder 未加载，检查 source-modal-relay-qoder*.js');
-        return [NO_QODER, ''];
-      }
-      return [RelayQoder.topHtml(), RelayQoder.opsHtml()];
+    const m = spec.mod();
+    if (m === null) {
+      console.error('[source-modal-relay] ' + spec.label + ' 面板模块未加载，检查 source-modal-relay-' + spec.file + '*.js');
+      return [`<p class="hint">${spec.label} 面板模块未加载，请刷新页面（Ctrl+F5）后重试。</p>`, ''];
     }
-    // 设备码类协议共用同一主体：qwen-code / kiro（路由名按协议切换）
-    if (id === 'qwen-code' || id === 'kiro') {
-      if (typeof RelayDevice === 'undefined') {
-        console.error('[source-modal-relay] RelayDevice 未加载，检查 source-modal-relay-device*.js');
-        return [NO_DEVICE, ''];
-      }
-      return [RelayDevice.topHtml(), RelayDevice.opsHtml()];
-    }
-    if (id === 'gemini-cli') {
-      if (typeof RelayCreds === 'undefined') {
-        console.error('[source-modal-relay] RelayCreds 未加载，检查 source-modal-relay-creds*.js');
-        return [NO_KEY, ''];
-      }
-      return [RelayCreds.topHtml(), RelayCreds.opsHtml()];
-    }
-    if (id === 'iflow') {
-      if (typeof RelayKey === 'undefined') {
-        console.error('[source-modal-relay] RelayKey 未加载，检查 source-modal-relay-key*.js');
-        return [NO_KEY, ''];
-      }
-      return [RelayKey.topHtml(), RelayKey.opsHtml()];
-    }
-    if (id === 'trae') {
-      if (typeof RelayTrae === 'undefined') {
-        console.error('[source-modal-relay] RelayTrae 未加载，检查 source-modal-relay-trae*.js');
-        return [NO_TRAE, ''];
-      }
-      return [RelayTrae.topHtml(), RelayTrae.opsHtml()];
-    }
-    return [NO_PROTO, ''];
+    return [m.topHtml(), m.opsHtml()];
   }
 
   /** 逻辑烟测入口：某协议下渲染出的完整面板主体（含两段） */

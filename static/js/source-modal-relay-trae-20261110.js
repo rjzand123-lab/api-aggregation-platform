@@ -35,6 +35,18 @@ const RelayTrae = (() => {
     <div class="row" style="margin-top:6px;">
       <div><button type="button" class="btn ghost" id="relay-trae-paste" style="width:100%;">解析粘贴内容</button></div>
     </div>
+    <p class="hint" style="margin-top:12px;">第 2 步（推荐）：上传 <b>models.json</b> 获取「IDE 里真实显示的模型列表 + 每个模型的思考档位声明」。
+      在桌面端跑一次导出脚本 <span class="mono">node scripts/export-trae-plain.mjs --app cn</span>，
+      产物在 <span class="mono">~/.dsh/trae-cn/models.json</span>（Windows 在用户目录下 .dsh\\trae-cn\\）。</p>
+    <div class="row" style="margin-top:6px;">
+      <div>
+        <label>models.json</label>
+        <input type="file" id="relay-trae-models-file" accept=".json,application/json" style="width:100%;">
+      </div>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <div><button type="button" class="btn primary" id="relay-trae-models-import" style="width:100%;">② 上传 models.json（真实目录+档位）</button></div>
+    </div>
     <p class="hint mono" id="relay-trae-tip" style="display:none;word-break:break-all;white-space:pre-wrap;line-height:1.6;"></p>`;
 
   /** 操作区：积分 / 签到 / 模型列表（含倍率）/ 倍率明细 */
@@ -123,8 +135,50 @@ const RelayTrae = (() => {
       }
     };
 
+    /**
+     * 上传 models.json：拿到 IDE 里真实显示的模型 + 每模型档位声明。
+     * FormData 上传（Api.call 会 JSON.stringify，不适用），CSRF 走 Api.getCsrf。
+     */
+    const importModels = async () => {
+      const inp = document.getElementById('relay-trae-models-file');
+      const btn = document.getElementById('relay-trae-models-import');
+      const f = inp && inp.files && inp.files[0];
+      if (!f) { App.flash('请先选择 models.json', true); return; }
+      if (f.size > 8 * 1024 * 1024) { App.flash('文件过大（上限 8MB）', true); return; }
+      btn.disabled = true; btn.textContent = '导入中…';
+      showTip('正在解析 ' + f.name + ' …');
+      try {
+        const token = await Api.getCsrf();
+        const fd = new FormData();
+        fd.append('file', f);
+        const cred = currentCred();
+        if (cred) fd.append('credential', cred);
+        const resp = await fetch(apiBase + '?route=trae_models_import', {
+          method: 'POST',
+          headers: token ? { 'X-CSRF-Token': token, 'Accept': 'application/json' } : { 'Accept': 'application/json' },
+          body: fd,
+          credentials: 'same-origin',
+        });
+        const j = await resp.json().catch(() => ({}));
+        if (!resp.ok || !j || j.ok !== true) {
+          throw new Error((j && j.error) || ('导入失败（HTTP ' + resp.status + '）'));
+        }
+        const d = j.data || {};
+        const list = d.models || [];
+        if (ctx.onModels) ctx.onModels(list);
+        showTip((d.message || '已导入') + '\n函数槽位：' + (d.functions || []).join(' / ')
+          + '\n默认槽位：' + (d.defaultFunction || '-') + '；勾选后保存生效');
+        if (inp) inp.value = '';
+      } catch (e) {
+        showTip('导入失败：' + e.message);
+      } finally {
+        btn.disabled = false; btn.textContent = '② 上传 models.json（真实目录+档位）';
+      }
+    };
+
     document.getElementById('relay-trae-parse')?.addEventListener('click', parseFile);
     document.getElementById('relay-trae-paste')?.addEventListener('click', parsePaste);
+    document.getElementById('relay-trae-models-import')?.addEventListener('click', importModels);
 
     /** 需要凭据的操作统一前置检查 */
     const billTip = () => document.getElementById('relay-trae-bill-tip');
