@@ -41,8 +41,18 @@ define('SOURCE_KEY_RETRY_MAX', 90);
  * @param array $schema 参数 schema（已由 assoc 模式解码）
  * @return array 修复后的 schema（空数组在合适位置转为 stdClass 空对象）
  */
-function fix_schema_types(array $schema): array
+function fix_schema_types(mixed $schema): mixed
 {
+    // 顶层就是空数组：原 JSON 是 `{}`（空 schema=接受任意值），必须还原成对象。
+    // 少了这一条，「parameters: {}」经 json_decode 变 []、再 json_encode 又变回 []，
+    // 严格校验 JSON Schema 的上游（如 AMD）会直接 400：
+    //   Tool NN function has invalid 'parameters' schema: [] is not of type 'object'
+    if ($schema === []) {
+        return (object)[];
+    }
+    if (!is_array($schema)) {
+        return $schema;
+    }
     $arrayKeys = ['required', 'enum', 'allOf', 'anyOf', 'oneOf', 'prefixItems'];
     foreach ($schema as $k => $v) {
         if ($v === [] && !in_array($k, $arrayKeys, true)) {
@@ -63,6 +73,32 @@ function fix_schema_types(array $schema): array
         }
     }
     return $schema;
+}
+
+/**
+ * 规整单个 tool 的 function.parameters。
+ *
+ * 两个必须修的场景（都是 PHP 把 JSON 的 `{}` 解成 `[]` 造成的）：
+ *   1. 客户端发 `"parameters": {}` → 解成 `[]` → 原样回编码变 `[]`，严格校验的上游报
+ *      「Tool NN function has invalid 'parameters' schema: [] is not of type 'object'」；
+ *   2. 客户端压根没给 parameters → 上游同样拒（缺 schema）。
+ * 两者都归一为空 schema 对象 `{}`（JSON Schema 里等价于"接受任意参数"），
+ * 非空的 schema 递归走 fix_schema_types 修 properties 等空对象。
+ *
+ * @param mixed $p 原始 parameters（数组/空数组/缺失）
+ * @return mixed 可直接 json_encode 的 schema（对象或数组）
+ */
+function tool_parameters_fix(mixed $p): mixed
+{
+    // 少数客户端把 schema 序列化成字符串传过来：能解就解，避免把参数定义整段丢掉
+    if (is_string($p)) {
+        $decoded = json_decode(trim($p), true);
+        $p = is_array($decoded) ? $decoded : null;
+    }
+    if (!is_array($p) || $p === []) {
+        return (object)[];
+    }
+    return fix_schema_types($p);
 }
 
 /**
@@ -100,16 +136,12 @@ function normalize_tools_list(array $tools): ?array
         // 检测是否为标准格式：已有 function 嵌套对象
         if (isset($t['function']) && is_array($t['function'])) {
             $fn = $t['function'];
-            if (isset($fn['parameters']) && is_array($fn['parameters'])) {
-                $fn['parameters'] = fix_schema_types($fn['parameters']);
-            }
+            // 无论有没有传、是不是空对象，都归一成合法 schema（见 tool_parameters_fix）
+            $fn['parameters'] = tool_parameters_fix($fn['parameters'] ?? null);
             $normalized[] = ['type' => 'function', 'function' => $fn];
         } elseif (isset($t['name']) && isset($t['parameters'])) {
             // 平铺格式：{type:"function", name:"...", parameters:{...}}
-            $params = $t['parameters'];
-            if (is_array($params)) {
-                $params = fix_schema_types($params);
-            }
+            $params = tool_parameters_fix($t['parameters'] ?? null);
             $normalized[] = [
                 'type' => 'function',
                 'function' => [
@@ -142,7 +174,7 @@ function normalize_tools_dict(array $tools): ?array
         if ($params === null || !is_array($params) || !isset($params['type'])) {
             $params = ['type' => 'object', 'properties' => (object)[]];
         } else {
-            $params = fix_schema_types($params);
+            $params = tool_parameters_fix($params);
         }
         $out[] = [
             'type' => 'function',

@@ -80,6 +80,21 @@ function trae_model_effort_json(array $source, string $upstreamModel): string
     }
 }
 
+/** tool.parameters → Trae 要求的 JSON 字符串（空 schema 一律 '{}'） */
+function trae_tool_parameters(mixed $p): string
+{
+    if (is_string($p)) {
+        return trim($p) === '' ? '{}' : $p;
+    }
+    if ($p instanceof stdClass) {
+        return '{}';
+    }
+    if (!is_array($p) || $p === []) {
+        return '{}';
+    }
+    return (string)json_encode($p, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+}
+
 /**
  * 构造 Trae 请求。
  * @return array{url:string,headers:array<int,string>,payload:string}
@@ -120,10 +135,11 @@ function trae_build_request(array $source, array $cred, array $body, bool $strea
                 continue;
             }
             $fn = is_array($t['function'] ?? null) ? $t['function'] : null;
-            if ($fn !== null && isset($fn['parameters']) && is_array($fn['parameters'])) {
-                $fn['parameters'] = $fn['parameters'] === []
-                    ? '{}'
-                    : (string)json_encode($fn['parameters'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            // parameters 三种形态都要转成 JSON 字符串：非空 schema(数组)、空 schema(对象 `{}`)、
+            // 已经是字符串（客户端直接传 schema 文本）。漏掉对象形态会让上游 400
+            // （cannot unmarshal object into ... parameters of type string）。
+            if ($fn !== null && array_key_exists('parameters', $fn)) {
+                $fn['parameters'] = trae_tool_parameters($fn['parameters']);
             }
             if ($fn !== null) {
                 $t['function'] = $fn;
