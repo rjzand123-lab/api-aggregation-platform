@@ -4,7 +4,7 @@
    ============================================================ */
 
 /* ---------- Hero ---------- */
-.hero { position: relative; max-width: 1120px; margin: 0 auto; padding: 86px 24px 40px; display: grid; grid-template-columns: 1.15fr .85fr; gap: 48px; align-items: center; }
+.hero { position: relative; max-width: 1080px; margin: 0 auto; padding: 86px 24px 40px; display: grid; grid-template-columns: 1.15fr .85fr; gap: 48px; align-items: center; }
 .hero-tag { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--teal); border: 1px solid rgba(var(--teal-rgb),.28); background: rgba(var(--teal-rgb),.07); padding: 5px 12px; border-radius: 999px; letter-spacing: .06em; margin-bottom: 22px; }
 .hero-tag .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: pulse 2.2s ease-in-out infinite; }
 @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
@@ -44,18 +44,23 @@
 .pipe-bus .bus-out { color: var(--amber); }
 
 /* ---------- 区块通用 ---------- */
-.section { max-width: 1120px; margin: 0 auto; padding: 64px 24px; }
-.sec-head { max-width: 640px; margin-bottom: 40px; }
-.sec-kicker { font-family: var(--mono); font-size: 12px; letter-spacing: .24em; text-transform: uppercase; color: var(--teal); margin-bottom: 12px; }
-.sec-title { font-size: clamp(24px, 3vw, 32px); font-weight: 800; letter-spacing: -.01em; }
-.sec-desc { margin-top: 12px; color: var(--ink-dim); font-size: 14.5px; }
+/* 区块节奏：垂直留白拉大到 92px（原来 64px），内容宽度收到 1080px——
+   内容越窄、留白越大，读起来越「贵」；过宽的行宽反而像文档。 */
+.section { max-width: 1080px; margin: 0 auto; padding: 92px 24px; }
+.sec-head { max-width: 620px; margin-bottom: 46px; }
+/* kicker：前面加一小段引导线，把它和标题绑成一个视觉单元（比单纯变色更克制） */
+.sec-kicker { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 11.5px; letter-spacing: .22em; text-transform: uppercase; color: var(--teal); margin-bottom: 14px; }
+.sec-kicker::before { content: ""; width: 22px; height: 1px; background: currentColor; opacity: .55; flex: none; }
+.sec-title { font-size: clamp(26px, 3.2vw, 38px); font-weight: 800; letter-spacing: -.022em; line-height: 1.2; }
+.sec-desc { margin-top: 14px; color: var(--ink-dim); font-size: 15px; line-height: 1.75; }
 
 /* ---------- 特性 ---------- */
-.grid-feat { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-.feat { display: flex; gap: 16px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: 13px; padding: 20px; transition: border-color .2s, background .2s; }
-.feat:hover { border-color: var(--line); background: var(--panel-2); }
-.feat-ico { flex: none; width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center; border: 1px solid var(--line); background: #0f141b; color: var(--amber); }
-.feat h3 { font-size: 15px; font-weight: 700; } .feat p { margin-top: 5px; font-size: 13px; color: var(--ink-dim); }
+/* 细线网格：gap 1px + 容器铺底色，格子之间就是 1px 线，比卡片堆叠更整齐克制 */
+.grid-feat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line-soft); border: 1px solid var(--line-soft); border-radius: 16px; overflow: hidden; }
+.feat { display: flex; flex-direction: column; gap: 14px; background: var(--panel); border: none; border-radius: 0; padding: 28px 26px; transition: background .2s; }
+.feat:hover { background: var(--panel-2); }
+.feat-ico { flex: none; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; border: 1px solid rgba(var(--amber-rgb),.22); background: rgba(var(--amber-rgb),.08); color: var(--amber); }
+.feat h3 { font-size: 15px; font-weight: 700; letter-spacing: -.005em; } .feat p { margin-top: 8px; font-size: 13px; line-height: 1.75; color: var(--ink-dim); }
 
 /* ---------- 代码示例 ---------- */
 .code-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -76,7 +81,7 @@
 
 /* ---------- 页脚 ---------- */
 .foot { border-top: 1px solid var(--line-soft); margin-top: 40px; }
-.foot-in { max-width: 1120px; margin: 0 auto; padding: 26px 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.foot-in { max-width: 1080px; margin: 0 auto; padding: 26px 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .foot-in .f-brand { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--ink-dim); }
 .foot-in .f-brand .mark { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: linear-gradient(135deg, var(--mark-a), var(--mark-b)); border: 1px solid var(--line); }
 .foot-in .f-brand .mark svg { width: 12px; height: 12px; }
@@ -98,128 +103,151 @@
 /* ---------- 响应式 ---------- */
 @media (max-width: 920px) {
   .hero { grid-template-columns: 1fr; padding-top: 56px; gap: 36px; }
-  .grid-feat { grid-template-columns: 1fr; }
+  /* 特性区 3 列在 920px 以下先降到 2 列，680px 再降到 1 列 */
+  .grid-feat { grid-template-columns: repeat(2, 1fr); }
   .code-wrap { grid-template-columns: 1fr; }
   .top-nav .navlink { display: none; }
 }
 
 /* ============================================================
    数据条 · 模型清单 · 价格表 · 常见问题
-   2026-11-13 首页重构新增（原「三级密钥」区块已随密钥体系变更移除）
+   设计基调：靠「留白 + 细线 + 等宽数字」建立秩序感，不靠阴影和色块堆叠。
+   统一使用 1px 细线（--line-soft）做分隔，圆角只在真正需要包裹的容器上出现。
    ============================================================ */
 
-/* ---------- 数据条：Hero 下方一排关键数字 ---------- */
+/* ---------- 数据条：四格统计，上下细线包裹 ---------- */
 .stats {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
-  max-width: 1100px; margin: 0 auto; padding: 0 24px 8px;
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  max-width: 1080px; margin: 8px auto 0; padding: 0 24px;
 }
 .stat {
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
-  padding: 18px 12px; background: var(--panel); border: 1px solid var(--line-soft);
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 30px 16px;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  border-right: 1px solid var(--line-soft);
 }
-.stat:first-child { border-radius: 14px 0 0 14px; }
+.stat:first-child { border-left: 1px solid var(--line-soft); border-radius: 14px 0 0 14px; }
 .stat:last-child { border-radius: 0 14px 14px 0; }
 .stat-num {
-  font-family: var(--mono); font-size: 26px; font-weight: 700; line-height: 1.1;
-  color: var(--amber); letter-spacing: -.02em;
+  font-family: var(--mono); font-size: 30px; font-weight: 700; line-height: 1;
+  color: var(--ink); letter-spacing: -.03em; font-variant-numeric: tabular-nums;
 }
-.stat-unit { font-size: 14px; color: var(--ink-dim); }
-.stat-lbl { font-size: 12.5px; color: var(--ink-dim); letter-spacing: .04em; }
+/* 四个数字统一用主文字色：只强调其中一个会显得像营销横幅，整体克制才有秩序感 */
+.stat-unit { font-size: 15px; color: var(--ink-dim); margin-left: 1px; }
+.stat-lbl { font-size: 12px; color: var(--ink-dim); letter-spacing: .06em; }
 
-/* ---------- 模型清单：按模型聚合，标出多源冗余 ---------- */
+/* ---------- 模型清单：等宽字体的药丸云，弱化容器感 ---------- */
 .model-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px;
-  max-width: 1100px; margin: 0 auto; padding: 0 24px;
+  display: flex; flex-wrap: wrap; gap: 9px;
+  max-width: 1080px; margin: 0 auto; padding: 0 24px;
 }
 .model-card {
-  padding: 14px 16px; background: var(--panel); border: 1px solid var(--line-soft);
-  border-radius: 12px; transition: border-color .18s, transform .18s;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 14px; border-radius: 9px;
+  background: var(--panel); border: 1px solid var(--line-soft);
+  transition: border-color .18s, background .18s, transform .18s, box-shadow .18s;
 }
-.model-card:hover { border-color: var(--line); transform: translateY(-2px); }
-/* 多源模型：左侧加高亮条，暗示「这条有备用渠道」 */
-.model-card.multi { border-left: 2px solid var(--amber); }
-.model-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.model-id { font-family: var(--mono); font-size: 13.5px; color: var(--ink); word-break: break-all; }
-.model-badge {
-  flex: none; font-size: 11px; padding: 2px 7px; border-radius: 999px;
-  color: var(--amber); background: rgba(var(--amber-rgb), .12); border: 1px solid rgba(var(--amber-rgb), .28);
+.model-card:hover {
+  border-color: rgba(var(--amber-rgb), .45);
+  background: var(--panel-2);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
 }
-.model-chs { display: flex; flex-wrap: wrap; gap: 6px; }
-.model-ch {
-  font-size: 12px; color: var(--ink-dim); padding: 2px 8px; border-radius: 6px;
-  background: var(--panel-2); border: 1px solid var(--line-soft);
+.model-id {
+  font-family: var(--mono); font-size: 13px; color: var(--ink);
+  letter-spacing: -.01em; white-space: nowrap;
 }
-/* 上游写法差异：同名模型在不同渠道叫法不同，用小字提示，不抢占主信息位 */
-.model-alias {
-  margin-top: 8px; font-size: 11.5px; line-height: 1.6; color: var(--ink-dim);
-  word-break: break-all; opacity: .9;
+/* 多源计数：不是渠道名，只是「几条冗余」的极简提示 */
+.model-cnt {
+  font-family: var(--mono); font-size: 10.5px; line-height: 1;
+  padding: 2px 6px; border-radius: 999px;
+  color: var(--amber); background: rgba(var(--amber-rgb), .12);
+  border: 1px solid rgba(var(--amber-rgb), .3);
 }
 
-/* ---------- 价格表 ---------- */
-.price-wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
-.price-table {
-  width: 100%; border-collapse: separate; border-spacing: 0;
-  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 14px; overflow: hidden;
-}
-.price-table th, .price-table td {
-  padding: 12px 16px; text-align: left; font-size: 13.5px;
-  border-bottom: 1px solid var(--line-soft);
-}
+/* ---------- 价格表：去掉外框，纯细线分栏（更像数据报表） ---------- */
+.price-wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+.price-table { width: 100%; border-collapse: collapse; }
 .price-table thead th {
-  font-size: 12.5px; font-weight: 600; color: var(--ink-dim);
-  background: var(--panel-2); letter-spacing: .04em; white-space: nowrap;
+  padding: 0 0 12px; text-align: left;
+  font-size: 11.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--ink-faint); border-bottom: 1px solid var(--line);
+  white-space: nowrap;
 }
-.price-table tbody tr:last-child td { border-bottom: none; }
-.price-table tbody tr:hover { background: var(--hover); }
-/* 等宽字体：模型名、价格数字共用（原来只作用于价格表，模型卡片上的 .mono 会失效） */
-.mono { font-family: var(--mono); }
-.price-table .mono { color: var(--ink); }
-/* 谷时价紧跟峰时价，小一号灰一点，但不低于可读下限 */
-.price-off { display: block; font-size: 11.5px; color: var(--ink-dim); }
+.price-table tbody td {
+  padding: 15px 0; font-size: 13.5px; color: var(--ink-dim);
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+.price-table tbody tr:last-child td { border-bottom: 1px solid var(--line); }
+.price-table tbody tr { transition: background .15s; }
+.price-table tbody tr:hover { background: rgba(var(--amber-rgb), .035); }
+.price-table .model-name { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+/* 数字右对齐 + 等宽数字，列与列才对得齐 */
+.price-table td.num, .price-table th.num { text-align: right; padding-right: 4px; }
+.price-table td.num { font-family: var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+/* 谷时价第二行，字号更小、颜色更淡，但仍在可读范围内 */
+.price-off { display: block; font-family: var(--mono); font-size: 11.5px; color: var(--ink-dim); opacity: .85; }
 .price-tag {
-  margin-left: 8px; font-size: 11px; padding: 1px 6px; border-radius: 999px;
-  color: var(--teal); background: rgba(var(--teal-rgb), .12); border: 1px solid rgba(var(--teal-rgb), .28);
+  margin-left: 8px; font-size: 10.5px; padding: 1px 6px; border-radius: 999px;
+  color: var(--teal); background: rgba(var(--teal-rgb), .1);
+  border: 1px solid rgba(var(--teal-rgb), .25); vertical-align: 1px;
 }
-.price-note { margin-top: 12px; font-size: 12.5px; color: var(--ink-dim); line-height: 1.7; }
-.price-note code { font-family: var(--mono); color: var(--ink); }
+.price-note { margin-top: 18px; font-size: 12.5px; color: var(--ink-dim); line-height: 1.8; }
+.price-note code {
+  font-family: var(--mono); color: var(--ink); background: var(--panel-2);
+  padding: 1px 5px; border-radius: 4px;
+}
 
-/* ---------- 常见问题（details 折叠，默认收起） ---------- */
-.faq { max-width: 1100px; margin: 0 auto; padding: 0 24px; display: flex; flex-direction: column; gap: 8px; }
+/* ---------- 常见问题：细线分隔，不套卡片 ---------- */
+.faq { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
 .faq-item {
-  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 12px;
-  padding: 0 16px; transition: border-color .18s;
+  background: none; border: none; border-top: 1px solid var(--line-soft);
+  padding: 0; border-radius: 0;
 }
-.faq-item[open] { border-color: var(--line); }
+.faq-item:last-child { border-bottom: 1px solid var(--line-soft); }
 .faq-item summary {
-  cursor: pointer; list-style: none; padding: 14px 0;
-  font-size: 14px; font-weight: 600; color: var(--ink);
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  cursor: pointer; list-style: none; padding: 20px 2px;
+  font-size: 14.5px; font-weight: 600; color: var(--ink);
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  transition: color .15s;
 }
 .faq-item summary::-webkit-details-marker { display: none; }
-/* 自定义展开指示符号，替代默认三角 */
+.faq-item summary:hover { color: var(--amber); }
+/* 展开指示：细十字，收起时竖线，展开时变成横线 */
 .faq-item summary::after {
-  content: "+"; font-family: var(--mono); font-size: 17px; color: var(--amber);
-  transition: transform .2s; flex: none;
+  content: "+"; font-family: var(--mono); font-size: 16px; font-weight: 400;
+  color: var(--ink-faint); flex: none; transition: color .15s, transform .2s;
 }
-.faq-item[open] summary::after { content: "−"; }
+.faq-item[open] summary::after { content: "−"; color: var(--amber); }
 .faq-body {
-  padding: 0 0 14px; font-size: 13.5px; line-height: 1.85; color: var(--ink-dim);
+  padding: 0 2px 20px; font-size: 13.5px; line-height: 1.9; color: var(--ink-dim);
+  max-width: 780px;
 }
 .faq-body code {
   font-family: var(--mono); font-size: 12.5px; color: var(--ink);
   background: var(--panel-2); padding: 1px 5px; border-radius: 4px;
 }
 
-/* ---------- 新增区块的窄屏适配 ---------- */
+/* ---------- 窄屏适配 ---------- */
 @media (max-width: 920px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
+  .stat:nth-child(2) { border-radius: 0 14px 0 0; border-right: 1px solid var(--line-soft); }
+  .stat:nth-child(3) { border-radius: 0; border-left: 1px solid var(--line-soft); border-top: none; }
+  .stat:nth-child(4) { border-radius: 0 0 14px 0; }
   .stat:first-child { border-radius: 14px 0 0 0; }
-  .stat:nth-child(2) { border-radius: 0 14px 0 0; }
-  .stat:nth-child(3) { border-radius: 0 0 0 14px; }
-  .stat:last-child { border-radius: 0 0 14px 0; }
-  .model-grid { grid-template-columns: 1fr; }
-  /* 价格表窄屏横向滚动，不压缩列宽 */
+  .model-id { font-size: 12.5px; }
+  /* 价格表窄屏横向滚动，保持列宽不挤压 */
   .price-wrap { overflow-x: auto; }
   .price-table { min-width: 520px; }
-  .price-table th, .price-table td { padding: 10px 12px; }
+}
+
+/* 更窄屏：全部单列，代码块也收成一列 */
+@media (max-width: 680px) {
+  .grid-feat { grid-template-columns: 1fr; }
+  .section { padding: 64px 18px; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .model-grid { padding: 0 18px; }
+  .faq, .price-wrap { padding: 0 18px; }
 }

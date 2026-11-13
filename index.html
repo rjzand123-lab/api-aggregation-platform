@@ -184,9 +184,9 @@ curl https://你的域名/v1/messages \
       <thead>
         <tr>
           <th>模型</th>
-          <th>输入（未命中缓存）</th>
-          <th>缓存命中</th>
-          <th>输出</th>
+          <th class="num">输入 · 未命中</th>
+          <th class="num">输入 · 缓存命中</th>
+          <th class="num">输出</th>
         </tr>
       </thead>
       <tbody id="price-rows"><tr><td colspan="4" class="loading">正在加载价格…</td></tr></tbody>
@@ -389,24 +389,17 @@ curl https://你的域名/v1/messages \
     }).join('') : '<div class="ch"><span class="ch-name">暂无配置</span><span class="ch-bar"></span></div>';
   }
 
-  /* ② 模型清单：直接消费后端归一后的清单（id 可直接用于调用，channels 是提供它的渠道） */
+  /* ② 模型清单：只展示可直接调用的模型名；多源冗余用一个极简计数点表示，
+        不展示上游渠道名（渠道信息在 Hero 管道里已经表达过一次，重复反而干扰阅读） */
   function renderModels(models) {
     if (!grid) return;
     if (!models.length) { grid.innerHTML = '<div class="empty">暂未配置任何模型</div>'; return; }
     grid.innerHTML = models.map(function (m) {
-      var chs = m.channels || [];
-      var aliases = m.aliases || [];
-      var multi = chs.length > 1;
+      var n = (m.channels || []).length;
+      var multi = n > 1;
       return '<div class="model-card' + (multi ? ' multi' : '') + '">' +
-        '<div class="model-top">' +
-          '<span class="model-id mono">' + esc(m.id) + '</span>' +
-          (multi ? '<span class="model-badge" title="该模型有 ' + chs.length + ' 条可用渠道，故障自动切换">多源 ×' + chs.length + '</span>' : '') +
-        '</div>' +
-        '<div class="model-chs">' + chs.map(function (c) {
-          return '<span class="model-ch">' + esc(c) + '</span>';
-        }).join('') + '</div>' +
-        // 上游写法差异：同名模型在不同渠道可能叫法不同，调用时用上面的 id 即可
-        (aliases.length ? '<div class="model-alias" title="这些上游写法都由本模型提供">上游写法：' + esc(aliases.join(' / ')) + '</div>' : '') +
+        '<span class="model-id">' + esc(m.id) + '</span>' +
+        (multi ? '<span class="model-cnt" title="有 ' + n + ' 条渠道可提供，故障自动切换">' + n + '</span>' : '') +
       '</div>';
     }).join('');
     var st = document.getElementById('st-model');
@@ -432,15 +425,15 @@ curl https://你的域名/v1/messages \
     }
     tb.innerHTML = prices.map(function (p) {
       var hasPeak = p.input_offpeak !== null && p.input_offpeak !== undefined;
-      var row = function(label, peak, off) {
-        if (!hasPeak) return '<td class="mono">' + fmt(peak) + '</td>';
-        return '<td class="mono">' + fmt(peak) + '<span class="price-off">闲 ' + fmt(off) + '</span></td>';
+      var row = function(peak, off) {
+        if (!hasPeak) return '<td class="num">' + fmt(peak) + '</td>';
+        return '<td class="num">' + fmt(peak) + '<span class="price-off">闲 ' + fmt(off) + '</span></td>';
       };
       return '<tr>' +
-        '<td><span class="mono">' + esc(p.model) + '</span>' + (hasPeak ? '<span class="price-tag">峰谷</span>' : '') + '</td>' +
-        row('input', p.input, p.input_offpeak) +
-        row('cached', p.cached, p.cached_offpeak) +
-        row('output', p.output, p.output_offpeak) +
+        '<td><span class="model-name">' + esc(p.model) + '</span>' + (hasPeak ? '<span class="price-tag">峰谷</span>' : '') + '</td>' +
+        row(p.input, p.input_offpeak) +
+        row(p.cached, p.cached_offpeak) +
+        row(p.output, p.output_offpeak) +
       '</tr>';
     }).join('');
   }
