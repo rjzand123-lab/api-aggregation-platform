@@ -8,7 +8,6 @@
 
   var SETS = window.SidebarData.SETS;
   var render = window.SidebarRender.render;
-  var closeAllMore = window.SidebarRender.closeAllMore;
 
   /* 窄屏汉堡抽屉：汉堡按钮注入顶栏左侧，遮罩注入 body；点击菜单项/遮罩/✕ 关闭 */
   function initDrawer(host) {

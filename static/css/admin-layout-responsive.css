@@ -47,30 +47,26 @@
   .sidebar .brand { padding-right: 44px; }
 }
 
-/* ---------- 侧边栏「更多」按钮（button reset，形态与 .side-link 一致） ---------- */
-.side-link.more-btn {
-  width: 100%; text-align: left; background: none; border: none; cursor: pointer;
-  font-family: inherit;
+/* ---------- 侧边栏分组标题 ----------
+   分组只做视觉分隔与语义归类：字号刻意小于导航项、颜色更淡，
+   避免被误读成可点击项；上方留白把「上一组」与「下一组」拉开。
+   规则不再折叠进「更多」下拉，所有页面一级可见（见 sidebar-data.js）。 */
+.side-section {
+  margin: 10px 0 4px;
+  padding: 0 14px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ink-faint);
+  letter-spacing: .14em;
+  font-family: var(--mono);
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--line-soft);
 }
-.side-link.more-btn:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
-.more-wrap.open .more-btn { color: var(--amber); background: rgba(var(--amber-rgb),.1); }
-
-/* ---------- 「更多」分组内联展开（手风琴：点击在按钮正下方就地展开、再点/点外部/Esc 收起） ---------- */
-.more-wrap { position: relative; }
-.more-drop {
-  display: block; max-height: 0; overflow: hidden; opacity: 0;
-  padding: 0 6px 0 8px;
-  transition: max-height .26s ease, opacity .2s ease;
-}
-.more-wrap.open .more-drop { max-height: 380px; opacity: 1; }
-.more-group { padding-bottom: 4px; }
-.more-group + .more-group { margin-top: 2px; padding-top: 4px; border-top: 1px dashed var(--line-soft); }
-.more-group-title { font-size: 11px; color: var(--ink-faint); letter-spacing: .12em; margin-bottom: 2px; padding: 0 10px; font-family: var(--mono); }
-.more-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 28px; border-radius: 8px; color: var(--ink-dim); text-decoration: none; font-size: 13.5px; transition: color .15s, background .15s; }
-.more-item:hover { background: var(--hover); color: var(--ink); text-decoration: none; }
-.more-item.active { background: rgba(var(--amber-rgb),.1); color: var(--amber); font-weight: 600; }
-.more-ico { width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: currentColor; }
-.more-ico svg { width: 16px; height: 16px; }
+/* 第一组紧贴 brand，去掉多余上边距，避免顶部空一大块 */
+.side-nav > .side-section:first-child { margin-top: 2px; }
+/* 分组标题后的项与标题贴紧一点 */
+.side-section + .side-link { margin-top: 2px; }
 
 /* ---------- 双栏内容网格（设置页等）：大屏两列填满，窄屏自动单列 ---------- */
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start; }

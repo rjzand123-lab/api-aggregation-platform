@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 'v1.4.0';
+  var VERSION = 'v1.5.0';
 
   /* 导航图标（16×16 内联 SVG，纯线条，无外链） */
   var ICONS = {
@@ -22,33 +22,37 @@
     price: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 12.6l-8 8a2 2 0 01-2.8 0l-6.4-6.4a2 2 0 01-.6-1.4V4.6A1.6 1.6 0 014.4 3h8.2a2 2 0 011.4.6l6.6 6.6a2 2 0 010 2.4z"/><circle cx="8.2" cy="8.2" r="1.4"/></svg>',
     redeem: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A1.5 1.5 0 015.5 7h13A1.5 1.5 0 0120 8.5v1.8a2.2 2.2 0 000 3.4v1.8a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 15.5v-1.8a2.2 2.2 0 000-3.4z"/><path d="M14 7v10"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>',
-    more: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>'
   };
 
   var SETS = {
     admin: {
       brandHref: 'dashboard.html',
       brandSub: 'Admin Console',
+      // 按「业务域」分组（{ section: 标题 } 为分组分隔），全部一级可见、不再藏进「更多」：
+      //   ① 费率是唯一的定价入口（模型页的价格列已移除），必须与「模型」相邻且一级可达；
+      //   ② 「API源/反代渠道」是接入侧，「模型/费率」是商品侧，分开放容易漏配；
+      //   ③ 「代理设置」常被误当成「反代渠道」——两者都在「渠道与模型」组内、名称相邻可对照；
+      //   ④ 「系统设置」放最后一组，避免夹在业务项中间。
       nav: [
+        { section: '总览' },
         { href: 'dashboard.html', label: '概览', icon: 'dashboard' },
+
+        { section: '渠道与模型' },
         { href: 'sources.html', label: 'API源', icon: 'sources' },
         { href: 'relay.html', label: '反代渠道', icon: 'proxy' },
         { href: 'models.html', label: '模型', icon: 'tokens' },
-        { href: 'keys.html', label: '密钥', icon: 'keys' },
+        { href: 'prices.html', label: '费率定价', icon: 'price' },
+        { href: 'proxy.html', label: '代理设置', icon: 'proxy' },
+
+        { section: '用户与资金' },
         { href: 'users.html', label: '用户', icon: 'users' },
-        { href: 'settings.html', label: '系统设置', icon: 'settings' },
-        // 「更多」：低频页面收进分组弹窗，避免导航过长（运营/运维两组）
-        { kind: 'more', label: '更多', icon: 'more', groups: [
-          { title: '运营', items: [
-            { href: 'billing.html', label: '财务', icon: 'wallet' },
-            { href: 'prices.html', label: '费率', icon: 'price' },
-            { href: 'redeem.html', label: '卡密', icon: 'redeem' }
-          ]},
-          { title: '运维', items: [
-            { href: 'logs.html', label: '日志', icon: 'logs' },
-            { href: 'proxy.html', label: '代理设置', icon: 'proxy' }
-          ]}
-        ]}
+        { href: 'keys.html', label: '密钥', icon: 'keys' },
+        { href: 'billing.html', label: '财务', icon: 'wallet' },
+        { href: 'redeem.html', label: '卡密', icon: 'redeem' },
+
+        { section: '运维' },
+        { href: 'logs.html', label: '日志', icon: 'logs' },
+        { href: 'settings.html', label: '系统设置', icon: 'settings' }
       ]
     },
     user: {
