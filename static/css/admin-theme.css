@@ -3,11 +3,14 @@
    主题变量 + 基础重置
    ============================================================ */
 
+/* 次要文字色 --ink-faint / --text-tertiary 的对比度要求：正文级 ≥4.5:1（WCAG AA）。
+   历史值 #5c6a7e(深色 3.36:1) 与 #a39098(浅色 2.62:1) 都低于 AA，实测观感「灰得看不清」，
+   2026-11-13 调整为达标色：深色 #7d8ba0(5.34:1)、浅色 #786267(4.90:1)。 */
 :root {
   --bg: #0b0e13; --bg-2: #0f141b; --panel: #121824; --panel-2: #161d2b;
   --line: #1f2a3a; --line-soft: #1a2331;
-  --text: #e8eef5; --text-secondary: #8b98ab; --text-tertiary: #5c6a7e;
-  --ink: #e8eef5; --ink-dim: #8b98ab; --ink-faint: #5c6a7e;
+  --text: #e8eef5; --text-secondary: #8b98ab; --text-tertiary: #7d8ba0;
+  --ink: #e8eef5; --ink-dim: #8b98ab; --ink-faint: #7d8ba0;
   --amber: #f0b45b; --amber-bright: #ffd189; --amber-rgb: 240,180,91;
   --teal: #62c7d6; --teal-rgb: 98,199,214;
   --red: #e0685f; --red-rgb: 224,104,95;
@@ -26,8 +29,8 @@
 [data-theme="light"] {
   --bg: #fdf5f7; --bg-2: #fbecef; --panel: #ffffff; --panel-2: #fff0f5;
   --line: #f0d8df; --line-soft: #f6e8ec;
-  --text: #2d2126; --text-secondary: #6d5b62; --text-tertiary: #a39098;
-  --ink: #2d2126; --ink-dim: #6d5b62; --ink-faint: #a39098;
+  --text: #2d2126; --text-secondary: #6d5b62; --text-tertiary: #786267;
+  --ink: #2d2126; --ink-dim: #6d5b62; --ink-faint: #786267;
   --amber: #e8567a; --amber-bright: #f47ea0; --amber-rgb: 232,86,122;
   --teal: #5ba8b8; --teal-rgb: 91,168,184;
   --red: #d85c5c; --red-rgb: 216,92,92;

@@ -48,23 +48,24 @@
 }
 
 /* ---------- 侧边栏分组标题 ----------
-   分组只做视觉分隔与语义归类：字号刻意小于导航项、颜色更淡，
-   避免被误读成可点击项；上方留白把「上一组」与「下一组」拉开。
-   规则不再折叠进「更多」下拉，所有页面一级可见（见 sidebar-data.js）。 */
+   分组做语义归类 + 视觉分隔。标题**比导航项更大更重**（13.5px/700 vs 13px/500），
+   让「这是哪一组」比「具体哪一项」更快被读到；不用下划线箭头，靠字号/字重/分隔线区分，
+   避免被误读成可点击项。规则不再折叠进「更多」下拉，所有页面一级可见（见 sidebar-data.js）。 */
 .side-section {
-  margin: 10px 0 4px;
-  padding: 0 14px 5px;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1;
-  color: var(--ink-faint);
-  letter-spacing: .14em;
-  font-family: var(--mono);
-  text-transform: uppercase;
+  margin: 8px 0 3px;
+  padding: 0 12px 4px;
+  /* 分组标题要比导航项更醒目：字号大于导航项(13px) + 加粗 + 用 --ink-dim 而非 --ink-faint。
+     中文字形用 sans 更易读（mono 只适合英文缩写），因此保留原字体栈的下半部分。 */
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink-dim);
+  letter-spacing: .04em;
+  font-family: var(--sans);
   border-bottom: 1px solid var(--line-soft);
 }
 /* 第一组紧贴 brand，去掉多余上边距，避免顶部空一大块 */
-.side-nav > .side-section:first-child { margin-top: 2px; }
+.side-nav > .side-section:first-child { margin-top: 0; }
 /* 分组标题后的项与标题贴紧一点 */
 .side-section + .side-link { margin-top: 2px; }
 
