@@ -22,6 +22,8 @@
   --grid: rgba(var(--teal-rgb),.035); --hover: rgba(98,199,214,.035);
   --top-bg: rgba(11,14,19,.82); --ghost-bg: rgba(18,24,36,.6);
   --mask: rgba(5,8,12,.7); --shadow-lg: 0 30px 80px rgba(0,0,0,.55); --shadow-card: 0 10px 30px rgba(0,0,0,.25);
+  /* 侧栏分组标题的铺底色（中性叠加，两套主题都能看出分层；亮度过低会看不出） */
+  --section-bg: rgba(127,140,160,.18);
   --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
   --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
 }
@@ -41,6 +43,7 @@
   --glow-a: rgba(232,86,122,.10); --glow-b: rgba(232,86,122,.04);
   --grid: rgba(232,86,122,.030); --hover: rgba(232,86,122,.05);
   --top-bg: rgba(253,245,247,.85); --ghost-bg: rgba(248,235,240,.6);
+  --section-bg: rgba(127,140,160,.16);
   --mask: rgba(0,0,0,.35); --shadow-lg: 0 30px 80px rgba(0,0,0,.18); --shadow-card: 0 8px 24px rgba(0,0,0,.08);
 }
 

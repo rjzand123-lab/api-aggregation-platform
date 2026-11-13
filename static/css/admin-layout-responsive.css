@@ -47,27 +47,36 @@
   .sidebar .brand { padding-right: 44px; }
 }
 
-/* ---------- 侧边栏分组标题 ----------
-   分组做语义归类 + 视觉分隔。标题**比导航项更大更重**（13.5px/700 vs 13px/500），
-   让「这是哪一组」比「具体哪一项」更快被读到；不用下划线箭头，靠字号/字重/分隔线区分，
-   避免被误读成可点击项。规则不再折叠进「更多」下拉，所有页面一级可见（见 sidebar-data.js）。 */
+/* ---------- 侧边栏分组标题（Excel 表头式） ----------
+   设计取向：把每个分组看成一张表，分组标题就是表头——
+     · 铺底（--section-bg，中性叠加；实测 --panel-2 在浅色主题下亮度比仅 1.04 看不出）占一整行，
+       与下面缩进的导航项立刻分层，不会混成一列；
+     · 字号大于导航项（15px/700 vs 13px/500）、颜色用最强的 --ink；
+     · 左对齐、左右内边距与导航项一致（12px），左边缘严丝合缝；
+     · 不可点击、不可选中，避免被误当成导航项。
+   间距策略（关键）：
+     组内 gap=1px（条目彼此紧贴成"表格行"）；
+     组标题上边距 14px（首组 6px）——比组内 1px 大一个量级，分块才看得出来；
+     组标题下边距 6px + 与首项的 3px 呼吸位，往下不留空档。
+   关联：分组数据见 sidebar-data.js，渲染见 sidebar-render.js。 */
 .side-section {
-  margin: 8px 0 3px;
-  padding: 0 12px 4px;
-  /* 分组标题要比导航项更醒目：字号大于导航项(13px) + 加粗 + 用 --ink-dim 而非 --ink-faint。
-     中文字形用 sans 更易读（mono 只适合英文缩写），因此保留原字体栈的下半部分。 */
-  font-size: 13.5px;
+  margin: 14px 0 6px;
+  padding: 5px 12px;
+  font-size: 15px;
   font-weight: 700;
-  line-height: 1.25;
-  color: var(--ink-dim);
-  letter-spacing: .04em;
+  line-height: 1.35;
+  color: var(--ink);
+  letter-spacing: .02em;
   font-family: var(--sans);
-  border-bottom: 1px solid var(--line-soft);
+  background: var(--section-bg);
+  border-radius: 8px;
+  pointer-events: none;
+  user-select: none;
 }
-/* 第一组紧贴 brand，去掉多余上边距，避免顶部空一大块 */
-.side-nav > .side-section:first-child { margin-top: 0; }
-/* 分组标题后的项与标题贴紧一点 */
-.side-section + .side-link { margin-top: 2px; }
+/* 首组紧跟 brand，用较小上边距；brand 自带下边框，已足够分隔 */
+.side-nav > .side-section:first-child { margin-top: 6px; }
+/* 表头与它下面第一行的呼吸位 */
+.side-section + .side-link { margin-top: 3px; }
 
 /* ---------- 双栏内容网格（设置页等）：大屏两列填满，窄屏自动单列 ---------- */
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start; }
