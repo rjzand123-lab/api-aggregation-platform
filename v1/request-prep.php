@@ -39,9 +39,15 @@ function prepare_upstream_request(array $body, array $source, string $model, ?in
         $upstreamBody = normalize_reasoning_effort($upstreamBody);
     }
     
-    // max_tokens 上限保护
-    if (isset($upstreamBody['max_tokens']) && (int)$upstreamBody['max_tokens'] > 65536) {
-        $upstreamBody['max_tokens'] = 65536;
+    // 输出上限保护：三种字段名都是「最大输出 token」的写法，必须一并收敛。
+    // 历史实现只截断 max_tokens，而不少客户端（DSH / 新版 OpenAI SDK）发的是
+    // max_completion_tokens——它被原样透传，Agnes 等严格上游直接 400：
+    //   "max_tokens 不能超过 65536"（实测 request_logs 37723/37725/37727，
+    //   客户端发 max_completion_tokens=128000）。新旧字段名由客户端决定，网关不能只认一个。
+    foreach (['max_tokens', 'max_completion_tokens', 'max_output_tokens'] as $capField) {
+        if (isset($upstreamBody[$capField]) && (int)$upstreamBody[$capField] > 65536) {
+            $upstreamBody[$capField] = 65536;
+        }
     }
     
     // DeepSeek 优化：密钥级开关
