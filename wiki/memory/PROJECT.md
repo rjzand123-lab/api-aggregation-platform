@@ -431,3 +431,8 @@
 - **结论**：DeepSeek 计费按官方人民币价并支持峰谷自动切换：一条「全站+精确」规则覆盖 deepseek-flash 的所有写法（deepseek-flash / deepseek-v4-flash / DeepSeek-V4.1-Flash / deepseek-ai/DeepSeek-V4.1-Flash-1017 等），峰时用主价、谷时用 *_price_offpeak（为空则不分峰谷）。
 - **依据**：官方价(api-docs.deepseek.com/zh-cn/quick_start/pricing，2026-11-13抓取)：deepseek-flash(=V4.1-Flash-1017) 缓存命中 空闲0.02/高峰0.04、未命中 1/2、输出 4/8 元每百万；deepseek-v4-pro(=V4-Pro-0813) 0.15/0.3、4.5/9、13.5/27。高峰=北京时间周一到周五 9-12、14-18（不含法定节假日）。实现：common/billing-peak.php(billing_is_peak + settings.billing_holidays)、common/billing-model-canonical.php(7种Flash写法归一到 deepseek-flash)，price_rules 加 3 个 *_price_offpeak 列(NULL=不分峰谷)，scripts/seed-deepseek-prices.php 建全站精确规则 id=14/15 并删源级重复 id=6/7/11。实测 1000入+1000出 高峰¥0.010/空闲¥0.005(恰为一半)，7 种 Flash 写法同价，agnes/glm/mimo/sensenova 未被并入。
 - **更新**：2026-11-13
+
+## 其余模型官方价配置完成（含免费模型归零）
+- **结论**：所有启用源的模型都已按厂商官方价配成「全站+精确」规则（共 16 条）：GLM-5.3-Flash 0.0008/0.0028/0.00023、MiMo-V2.6-Flash 0.001/0.002/0.00002、Agnes 三款与 sensenova-6.8-flash-lite 与 hy4free/hy3 全部 0（官方免费/反代额度制），DeepSeek Flash 与 Pro 用官方峰谷价。
+- **依据**：2026-11-13 实地抓取官方页：智谱 docs.bigmodel.cn/cn/guide/start/pricing（GLM-5.3-Flash 入0.8/出2.8/缓存0.23 元每百万）；小米 mimo.mi.com 首页价格卡（MiMo-V2.6-Flash 缓存0.02/未命中1/输出2 元每百万，且 V2.5 系列已于 2026.10.21 下线）；Agnes agnes-ai.cn 首页标注 Free Omni-Modal API；日日新 sensenova.cn/token-plan 公测期完全免费。scripts/seed-model-prices.php 建立 8 条全站精确规则并删除失效的 MiMo-V2.5 规则 id=8/9。验证：近30天在用的 12 种模型 100% 走专属价、0 种走兜底；零价模型 billing_charge=0 且不产生流水；glm-5.3-flash 10000入+2000出=¥0.0136、mimo-v2.6-flash=¥0.014 与手算一致。
+- **更新**：2026-11-13
