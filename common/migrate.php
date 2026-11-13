@@ -23,23 +23,9 @@ require_once __DIR__ . '/migrate-levels.php';
 require_once __DIR__ . '/migrate-relay.php';
 require_once __DIR__ . '/migrate-model-identity.php';
 
-// db_has_column 和 db_has_table 已移至 common/router.php 避免重复声明
-
-/** @see \common\router\db_has_column() */
-if (!function_exists('db_has_column')) {
-    function db_has_column(string $table, string $column): bool
-    {
-        return \common\router\db_has_column($table, $column);
-    }
-}
-
-/** @see \common\router\db_has_table() */
-if (!function_exists('db_has_table')) {
-    function db_has_table(string $table): bool
-    {
-        return \common\router\db_has_table($table);
-    }
-}
+// db_has_column / db_has_table 的定义统一在 common/source-cache.php（已于上方 require）。
+// 历史遗留的「\common\router\ 命名空间兜底包装」已删除：该项目为纯过程式代码，
+// common/router.php 内没有任何 namespace/class，该包装一旦被触发必然 Fatal error。
 
 /** 迁移版本号：新增迁移步骤时 +1，同时确保旧版本标记文件失效（重新执行迁移后自动覆盖） */
 define('DB_MIGRATION_VERSION', '43');

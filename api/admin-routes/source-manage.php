@@ -99,7 +99,16 @@ if ($route === 'source_save') {
             if ($val === '') { continue; }
             $enabled = isset($k['enabled']) ? (int)$k['enabled'] : 1;
             $stmt = db()->prepare('INSERT INTO source_keys (source_id, note, key_value, enabled) VALUES (?, ?, ?, ?)');
-            $stmt->execute([$id, $note, key_encrypt($val), $enabled]);
+            // key_encrypt 为 fail-closed：密钥缺失/加密失败会抛异常，此处转成明确报错，
+            // 绝不把上游密钥以明文写进库（见 common/crypt.php 文件头）。
+            try {
+                $encVal = key_encrypt($val);
+            } catch (Throwable $e) {
+                // 详细原因进服务端日志；客户端只拿通用文案（安全规范：错误信息收敛）
+                error_log('[source_save] key_encrypt failed: ' . $e->getMessage());
+                api_err('密钥加密失败，已中止保存（请检查 .keys/enc.key 是否可读）', 500);
+            }
+            $stmt->execute([$id, $note, $encVal, $enabled]);
         }
     }
     // 模型标签（model_meta）：{model_id: {is_free, vision, coding, chat}} 全量覆盖
