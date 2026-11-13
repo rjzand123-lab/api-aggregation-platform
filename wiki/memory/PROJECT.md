@@ -436,3 +436,13 @@
 - **结论**：所有启用源的模型都已按厂商官方价配成「全站+精确」规则（共 16 条）：GLM-5.3-Flash 0.0008/0.0028/0.00023、MiMo-V2.6-Flash 0.001/0.002/0.00002、Agnes 三款与 sensenova-6.8-flash-lite 与 hy4free/hy3 全部 0（官方免费/反代额度制），DeepSeek Flash 与 Pro 用官方峰谷价。
 - **依据**：2026-11-13 实地抓取官方页：智谱 docs.bigmodel.cn/cn/guide/start/pricing（GLM-5.3-Flash 入0.8/出2.8/缓存0.23 元每百万）；小米 mimo.mi.com 首页价格卡（MiMo-V2.6-Flash 缓存0.02/未命中1/输出2 元每百万，且 V2.5 系列已于 2026.10.21 下线）；Agnes agnes-ai.cn 首页标注 Free Omni-Modal API；日日新 sensenova.cn/token-plan 公测期完全免费。scripts/seed-model-prices.php 建立 8 条全站精确规则并删除失效的 MiMo-V2.5 规则 id=8/9。验证：近30天在用的 12 种模型 100% 走专属价、0 种走兜底；零价模型 billing_charge=0 且不产生流水；glm-5.3-flash 10000入+2000出=¥0.0136、mimo-v2.6-flash=¥0.014 与手算一致。
 - **更新**：2026-11-13
+
+## /v1/models 准确性诊断与搜索工具模型名修正
+- **结论**：/v1/models 按「源里的模型 + source_route_allowed 权限过滤」构建，输出准确；搜索工具报「deepseek-v4-flash 没有可用源」是它自己配了陈旧模型名，不是网关缺陷。
+- **依据**：实测：模拟 _models_build_list 输出，高级档(key_type=3,tiers=7)与特权档均返回 11 个模型（auto + agnes×3 + deepseek×4 + glm + mimo + sensenova），均带档位前缀如 deepseek/deepseek-flash，且不含 deepseek-v4-flash。该名字只存在于源66(Trae 反代)与已退役的历史模型目录，普通高级密钥 via source_route_allowed 被拒(反代源只对 type=6/null/5 开放)。结论：/v1/models 无缺陷；web_search 工具的 baseURL 指向 http://192.168.2.4:83/v1/messages 且模型名硬编码为 deepseek-v4-flash，需改为 deepseek-flash 或 deepseek/deepseek-flash。
+- **更新**：2026-11-13
+
+## 模型家族自动定价与免费档参考价惯例
+- **结论**：新增模型自动定价已实现：家族正则表（common/billing-family-price.php）提供参考价，billing_price 在命中通配规则时自动套用；scripts/billing-autoprice.php 可把结果物化为显式规则。免费档模型按项目历史惯例取参考价（0.001/0.002/0.0001），不是 0。
+- **依据**：历史依据：price_rules_bak_20260909 中「glm-4.7-flash（免费模型）参考 glm-4-plus 定价 0.001/0.002/0.0005」「llama-3.3-70b（免费模型）参考 Llama 3 70B 定价 0.0008/0.0016/0.0004」——免费档按参考价计费而非 0。实现：common/billing-family-price.php 用正则列表按顺序匹配模型家族（glm.*flashx → glm.*flash → glm-5 → glm；mimo.*pro → mimo；deepseek.*pro → deepseek 等），billing_price 在命中的是通配规则(model='*')且家族命中时用家族价覆盖并置 auto_family=true。scripts/billing-autoprice.php 扫描启用源中无专属价的模型并落库为全站精确规则（幂等、dry-run）。实测：glm-5.4-flash（假想新模型）自动得 0.0008/0.0028/0.00023、deepseek-v5-flash 得 0.002/0.008/0.00004、未知模型回落通配；免费档 6 个模型由 0 改回 0.001/0.002/0.0001，扣费实测 agnes/hy4free/sensenova 均 ¥0.014。
+- **更新**：2026-11-13
