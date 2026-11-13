@@ -8,32 +8,11 @@
 
 window.ModelsRender = (() => {
   const T = App.esc;
-  const price = n => (+n || 0).toFixed(4);
   const tierName = t => (App.TIERS || [])[+t] || '';
   // 反代协议展示名（与 common/relay.php 的 relay_protocols() 同步）；
   // 未登记协议一律按普通渠道处理，与后端 relay_is_relay_protocol() 语义一致。
   const RELAY = { workbuddy: 'WorkBuddy' };
   const isRelay = p => Object.prototype.hasOwnProperty.call(RELAY, String(p || ''));
-
-  /** 价格：专属价 → 源级价(×N) → 全站默认价 → 未定价，逐级降级显示 */
-  function priceCell(it) {
-    const p = it.price;
-    if (p) {
-      const cached = +p.cached_price > 0 ? ' · 缓 ¥' + price(p.cached_price) : '';
-      return '<span class="mono">入 ¥' + price(p.input_price) + ' · 出 ¥' + price(p.output_price) + cached + '</span>';
-    }
-    const n = +it.source_price_count || 0;
-    if (n > 0) {
-      return '<span class="badge mid sm" title="该模型配置了 ' + n +
-        ' 条源级专属价，实际按最终命中的 API 源计价">源级价 ×' + n + '</span>';
-    }
-    const d = it.price_default;
-    if (d) {
-      return '<span class="muted" title="未配专属价，按全站默认价计费">默认 ¥' + price(d.input_price) +
-        ' / ¥' + price(d.output_price) + '</span>';
-    }
-    return '<span class="muted">未定价</span>';
-  }
 
   /** 倍率：暂无倍率显示灰「—」；多源时取最小值，title 说明来源渠道数 */
   function multCell(it) {
@@ -101,7 +80,6 @@ window.ModelsRender = (() => {
       '<td><a href="#" class="mono link" data-edit="1" title="点击编辑">' + T(it.model_name) + '</a></td>' +
       '<td>' + (it.vendor ? T(it.vendor) : '<span class="muted">—</span>') + '</td>' +
       '<td>' + chCell(it) + '</td>' +
-      '<td>' + priceCell(it) + '</td>' +
       '<td>' + multCell(it) + '</td>' +
       '<td>' + tagsCell(it) + '</td>' +
       '<td>' + (+it.req30 || 0).toLocaleString() + '</td>' +

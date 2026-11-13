@@ -1,7 +1,10 @@
 <?php
 /**
  * 后台费率路由：费率规则增删改查 + 余额拦截开关
- * 匹配优先级在 common/billing.php 的 billing_price()：源+精确模型 > 源+* > 全站+精确模型 > 全站+*
+ * 匹配优先级在 common/billing-helpers.php 的 billing_price()：
+ *   源+精确模型(3) > 全站+精确模型(2) > 源+通配*(1) > 全站+通配*(0)
+ * 峰谷：*_price_offpeak 为 NULL 表示该规则不分峰谷（沿用单价格式）；
+ *   填了则空闲时段用该值（见 common/billing-peak.php）。
  */
 declare(strict_types=1);
 
@@ -23,12 +26,30 @@ function billing_rule_input(array $b): array
         if ($v < 0 || $v > 1000) { api_err('单价须为 0 至 1000 之间的数字（元/千token）'); }
         $prices[$f] = $v;
     }
+    // 谷时价：未填写（空串/null）即 NULL = 该规则不分峰谷，保持向后兼容
+    $offpeak = [];
+    foreach (['input_price_offpeak', 'output_price_offpeak', 'cached_price_offpeak'] as $f) {
+        $raw = $b[$f] ?? null;
+        if ($raw === null || $raw === '') {
+            $offpeak[$f] = null;
+            continue;
+        }
+        $v = round((float)$raw, 6);
+        if ($v < 0 || $v > 1000) { api_err('谷时单价须为 0 至 1000 之间的数字（元/千token）'); }
+        $offpeak[$f] = $v;
+    }
+    // 模型名归一：保证「同一模型的不同写法」落到同一条规则上（如 deepseek-v4-flash -> deepseek-flash）
+    require_once __DIR__ . '/../../common/billing-model-canonical.php';
+    $model = billing_model_canonical($model);
     return [
         'source_id' => $sourceId > 0 ? $sourceId : null,
         'model' => $model,
         'input_price' => $prices['input_price'],
         'output_price' => $prices['output_price'],
         'cached_price' => $prices['cached_price'],
+        'input_price_offpeak' => $offpeak['input_price_offpeak'],
+        'output_price_offpeak' => $offpeak['output_price_offpeak'],
+        'cached_price_offpeak' => $offpeak['cached_price_offpeak'],
         'enabled' => (int)($b['enabled'] ?? 1) === 1 ? 1 : 0,
         'remark' => mb_substr(trim((string)($b['remark'] ?? '')), 0, 100, 'UTF-8'),
     ];
@@ -45,6 +66,9 @@ if ($route === 'price_list') {
         $r['enabled'] = (int)$r['enabled'] === 1;
         foreach (['input_price', 'output_price', 'cached_price'] as $f) {
             $r[$f] = (float)$r[$f];
+        }
+        foreach (['input_price_offpeak', 'output_price_offpeak', 'cached_price_offpeak'] as $f) {
+            $r[$f] = $r[$f] === null ? null : (float)$r[$f];
         }
     }
     unset($r);
@@ -68,13 +92,20 @@ if ($route === 'price_save') {
         $has->execute([$id]);
         if (!$has->fetch()) { api_err('规则不存在', 404); }
         db()->prepare(
-            'UPDATE price_rules SET source_id=?, model=?, input_price=?, output_price=?, cached_price=?, enabled=?, remark=? WHERE id=?'
-        )->execute([$r['source_id'], $r['model'], $r['input_price'], $r['output_price'], $r['cached_price'], $r['enabled'], $r['remark'], $id]);
+            'UPDATE price_rules SET source_id=?, model=?, input_price=?, output_price=?, cached_price=?,
+                input_price_offpeak=?, output_price_offpeak=?, cached_price_offpeak=?, enabled=?, remark=? WHERE id=?'
+        )->execute([$r['source_id'], $r['model'], $r['input_price'], $r['output_price'], $r['cached_price'],
+            $r['input_price_offpeak'], $r['output_price_offpeak'], $r['cached_price_offpeak'],
+            $r['enabled'], $r['remark'], $id]);
         api_ok(['id' => $id]);
     }
     db()->prepare(
-        'INSERT INTO price_rules (source_id, model, input_price, output_price, cached_price, enabled, remark) VALUES (?,?,?,?,?,?,?)'
-    )->execute([$r['source_id'], $r['model'], $r['input_price'], $r['output_price'], $r['cached_price'], $r['enabled'], $r['remark']]);
+        'INSERT INTO price_rules (source_id, model, input_price, output_price, cached_price,
+            input_price_offpeak, output_price_offpeak, cached_price_offpeak, enabled, remark)
+         VALUES (?,?,?,?,?,?,?,?,?,?)'
+    )->execute([$r['source_id'], $r['model'], $r['input_price'], $r['output_price'], $r['cached_price'],
+        $r['input_price_offpeak'], $r['output_price_offpeak'], $r['cached_price_offpeak'],
+        $r['enabled'], $r['remark']]);
     api_ok(['id' => (int)db()->lastInsertId()]);
 }
 

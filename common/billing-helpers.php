@@ -6,6 +6,9 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/settings.php';
+// 峰谷判定与模型名归一：billing_price 依赖两者（见文件内 billing_price 注释）
+require_once __DIR__ . '/billing-peak.php';
+require_once __DIR__ . '/billing-model-canonical.php';
 
 /** 余额拦截开关：0=只记账不拦截（新装/升级默认，避免存量密钥因余额 0 被拒） 1=余额不足直接拒 */
 function billing_enforced(): bool
@@ -54,6 +57,15 @@ function billing_last_insert_id(): int
  *   3=源+精确模型 > 2=全站+精确模型 > 1=源+通配* > 0=全站+通配*（source_id IS NULL 即全站）
  * 「全站精确模型」必须高于「源通配」：否则老的源通配规则会遮蔽模型级（全局）定价。
  * 同分仍取旧 id（ORDER BY id ASC）。
+ *
+ * 两处归一（2026-11-13）：
+ *   1) 模型名先经 billing_model_canonical() 归一：deepseek-v4-flash /
+ *      DeepSeek-V4.1-Flash(-1017) 等写法统一成 deepseek-flash，
+ *      这样「一条规则覆盖同一模型的所有写法」成立（官方明确它们是同一模型）。
+ *   2) 单价按当前时段取：峰时用 input/output/cached_price，
+ *      谷时若 *_offpeak 已配置则用之，否则回落到峰时价（向后兼容单价格式）。
+ *      返回值仍是三字段平铺，billing_cost 无需感知峰谷。
+ *
  * @return array|null null=该源+模型未配价，不计费
  */
 function billing_price(int $sourceId, string $model): ?array
@@ -61,15 +73,30 @@ function billing_price(int $sourceId, string $model): ?array
     if (!db_has_table('price_rules')) {
         return null;
     }
+    $canon = billing_model_canonical($model);
     $stmt = db()->prepare(
-        "SELECT input_price, output_price, cached_price, (source_id IS NOT NULL) * 1 + (model <> '*') * 2 AS score
+        "SELECT input_price, output_price, cached_price,
+                input_price_offpeak, output_price_offpeak, cached_price_offpeak,
+                (source_id IS NOT NULL) * 1 + (model <> '*') * 2 AS score
          FROM price_rules
          WHERE enabled = 1 AND (source_id = ? OR source_id IS NULL) AND (model = ? OR model = '*')
          ORDER BY score DESC, id ASC LIMIT 1"
     );
-    $stmt->execute([$sourceId, $model]);
+    $stmt->execute([$sourceId, $canon]);
     $row = $stmt->fetch();
-    return $row ?: null;
+    if (!$row) {
+        return null;
+    }
+    // 谷时：优先取 *_offpeak；该列为 NULL 说明这条规则没有峰谷区分
+    if (!billing_is_peak()) {
+        foreach (['input', 'output', 'cached'] as $k) {
+            $ok = $k . '_price_offpeak';
+            if (isset($row[$ok]) && $row[$ok] !== null) {
+                $row[$k . '_price'] = $row[$ok];
+            }
+        }
+    }
+    return $row;
 }
 
 /** 按 token 计价：输入不含命中缓存的部分，缓存部分走 cached_price */

@@ -28,7 +28,7 @@ require_once __DIR__ . '/migrate-model-identity.php';
 // common/router.php 内没有任何 namespace/class，该包装一旦被触发必然 Fatal error。
 
 /** 迁移版本号：新增迁移步骤时 +1，同时确保旧版本标记文件失效（重新执行迁移后自动覆盖） */
-define('DB_MIGRATION_VERSION', '43');
+define('DB_MIGRATION_VERSION', '44');
 
 /** 执行迁移（重复调用安全）；首次完成后写入版本标记，后续请求直接跳过全部检测 */
 function migrate_db(): void
@@ -45,6 +45,7 @@ function migrate_db(): void
     migrate_source_keys();
     migrate_columns();
     migrate_source_cooldown();
+    migrate_billing_peak();
     migrate_misc();
     migrate_billing();
     // 全部迁移检查通过 → 写入版本标记，后续请求跳过检测

@@ -72,14 +72,14 @@
           <div style="min-width:150px;"><label>筛选</label>
             <select id="f-hint">
               <option value="">全部</option><option value="no_channel">无渠道</option>
-              <option value="no_price">无专属价</option><option value="unused">近30天未使用</option>
+              <option value="unused">近30天未使用</option>
             </select></div>
           <div style="min-width:150px;"><label>渠道类型</label><select id="f-chtype"><option value="">全部</option><option value="normal">含普通渠道</option><option value="relay">仅反代渠道</option></select></div>
           <button class="btn" type="submit">筛选</button>
           <button class="btn ghost" type="button" id="f-reset">重置</button>
         </form>
         <table style="margin-top:6px;">
-          <tr><th>模型名</th><th>厂商</th><th>渠道数</th><th>价格</th><th>倍率</th>
+          <tr><th>模型名</th><th>厂商</th><th>渠道数</th><th>倍率</th>
             <th>标签</th><th>近30天请求</th><th>状态</th><th>操作</th></tr>
           <tbody id="m-rows"></tbody>
         </table>
@@ -154,7 +154,6 @@
     const badges = [
       ['总模型', s.total, 'all', 'on'], ['可见', s.visible, 'status:1', 'ok'],
       ['隐藏', s.hidden, 'status:0', 'off'], ['无渠道', s.no_channel, 'hint:no_channel', 'warn'],
-      ['无专属价', s.no_price, 'hint:no_price', 'mid'],
     ];
     document.getElementById('m-badges').innerHTML = badges.map(([label, n, filter, cls]) => {
       const active = filter === 'all'

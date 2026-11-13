@@ -102,3 +102,22 @@ function migrate_source_cooldown(): void
         db()->prepare("ALTER TABLE api_sources ADD COLUMN cooldown_reason VARCHAR(120) NOT NULL DEFAULT '' COMMENT '最近一次源冷却原因（限流/凭据失效/上游故障）' AFTER cooldown_until")->execute();
     }
 }
+
+/**
+ * 步骤 44：费率峰谷价（DeepSeek 官方口径：空闲时段价 = 高峰时段价的一半）。
+ * price_rules 三列 *_price_offpeak 为 NULL 时表示该规则不分峰谷（沿用原单价格式），
+ * 因此老数据与老规则零改动即可继续工作；填了才启用峰谷切换。
+ * 峰谷判定见 common/billing-peak.php，取价逻辑见 billing_price()。
+ */
+function migrate_billing_peak(): void
+{
+    foreach ([
+        'input_price_offpeak'  => ['input_price',  '空闲时段输入单价 元/千token（NULL=不分峰谷）'],
+        'output_price_offpeak' => ['output_price', '空闲时段输出单价 元/千token（NULL=不分峰谷）'],
+        'cached_price_offpeak' => ['cached_price', '空闲时段缓存命中单价 元/千token（NULL=不分峰谷）'],
+    ] as $col => [$after, $cmt]) {
+        if (!db_has_column('price_rules', $col)) {
+            db()->prepare("ALTER TABLE price_rules ADD COLUMN {$col} DECIMAL(12,6) NULL COMMENT '{$cmt}' AFTER {$after}")->execute();
+        }
+    }
+}

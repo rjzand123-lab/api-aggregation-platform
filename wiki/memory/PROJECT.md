@@ -421,3 +421,13 @@
 - **结论**：流式等待预算收紧为三级：SOURCE_KEY_RETRY_MAX=55（源内密钥全 429 时挂起）< V1_WAIT_MAX_TRY=60（单次建议等待）<= V1_WAIT_MAX_TOTAL=60（单次请求累计）。原 180/70/90 的组合会让单次请求挂满 3 分钟，期间占用同一密钥并发槽位（level conc 默认2~5），导致用户紧接着发的下一个请求被并发上限拒绝，表现为「另一个对话也不回了」。
 - **依据**：实测日日新源近6小时 280 次请求：平均首字节 TTFT 17s、最慢 76s，全部 status=1 无失败；TTFT 与 prompt_tokens 强相关（id=37176 50.9万token→76s，id=37358 20.4万token→65s）；日志中 key=76 走源9(日日新)、key=84 走源4(Agnes)，两者互不影响。经验：用户报告「两个对话互相牵连」时，先查 request_logs 的 status 计数排除真故障，再看 ttft_ms 与 prompt_tokens 的相关性——大上下文 prefill 耗时是主因，易被误判为限流互踢。
 - **更新**：2026-11-12
+
+## 后台只保留一处计费：移除模型页价格列
+- **结论**：后台定价只保留「费率」页一处显示：模型页的「价格」列（专属价/源级价×N/全站默认价三级降级）已删除，避免两套计费视图。费率页新增「空闲时段」列可编辑峰谷价。
+- **依据**：实测：后台「模型」页(admin/models.html)的「价格」列显示 专属价→源级价×N→全站默认价 三级降级，与「费率」页(admin/prices.html)维护的 price_rules 重复，同一模型出现两套价格视图。已移除模型页价格列、无专属价筛选与徽章、priceCell 函数与 price 辅助（表头/行均 8 列校验一致）。
+- **更新**：2026-11-13
+
+## DeepSeek 官方定价与峰谷计费
+- **结论**：DeepSeek 计费按官方人民币价并支持峰谷自动切换：一条「全站+精确」规则覆盖 deepseek-flash 的所有写法（deepseek-flash / deepseek-v4-flash / DeepSeek-V4.1-Flash / deepseek-ai/DeepSeek-V4.1-Flash-1017 等），峰时用主价、谷时用 *_price_offpeak（为空则不分峰谷）。
+- **依据**：官方价(api-docs.deepseek.com/zh-cn/quick_start/pricing，2026-11-13抓取)：deepseek-flash(=V4.1-Flash-1017) 缓存命中 空闲0.02/高峰0.04、未命中 1/2、输出 4/8 元每百万；deepseek-v4-pro(=V4-Pro-0813) 0.15/0.3、4.5/9、13.5/27。高峰=北京时间周一到周五 9-12、14-18（不含法定节假日）。实现：common/billing-peak.php(billing_is_peak + settings.billing_holidays)、common/billing-model-canonical.php(7种Flash写法归一到 deepseek-flash)，price_rules 加 3 个 *_price_offpeak 列(NULL=不分峰谷)，scripts/seed-deepseek-prices.php 建全站精确规则 id=14/15 并删源级重复 id=6/7/11。实测 1000入+1000出 高峰¥0.010/空闲¥0.005(恰为一半)，7 种 Flash 写法同价，agnes/glm/mimo/sensenova 未被并入。
+- **更新**：2026-11-13

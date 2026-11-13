@@ -36,7 +36,7 @@
       </div>
       <div class="card">
         <table>
-          <tr><th>适用范围</th><th>模型</th><th>输入(元/千)</th><th>输出(元/千)</th><th>缓存命中(元/千)</th><th>状态</th><th>备注</th><th>操作</th></tr>
+          <tr><th>适用范围</th><th>模型</th><th>输入(元/千)</th><th>输出(元/千)</th><th>缓存命中(元/千)</th><th>空闲时段(元/千)</th><th>状态</th><th>备注</th><th>操作</th></tr>
           <tbody id="rule-rows"></tbody>
         </table>
         ${rules.length ? '' : '<p class="empty">还没有费率规则，所有调用都不计费</p>'}
@@ -54,6 +54,9 @@
         <td>${price(r.input_price)}</td>
         <td>${price(r.output_price)}</td>
         <td>${price(r.cached_price)}</td>
+        <td>${r.input_price_offpeak === null || r.input_price_offpeak === undefined
+          ? '<span class="muted" title="该规则不分峰谷，全天同价">不分峰谷</span>'
+          : '<span class="mono">' + price(r.input_price_offpeak) + ' / ' + price(r.output_price_offpeak) + ' / ' + price(r.cached_price_offpeak) + '</span>'}</td>
         <td>${r.enabled ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
         <td class="muted">${T(r.remark || '')}</td>
         <td><div class="row-actions">
@@ -81,7 +84,7 @@
       <div class="modal">
         <button class="modal-close" data-close>×</button>
         <h3>${isEdit ? '编辑费率' : '新增费率'}</h3>
-        <p class="modal-sub">单价单位：元 / 千 token。输入单价只作用于「未命中缓存」的输入部分。</p>
+        <p class="modal-sub">单价单位：元 / 千 token。输入单价只作用于「未命中缓存」的输入部分。<br>空闲时段单价留空 = 该规则不分峰谷（全天同价）；填了就按 DeepSeek 官方峰谷口径生效：北京时间周一至周五 9:00-12:00 / 14:00-18:00 为高峰，其余为空闲。</p>
         <form id="rule-form">
           <label>适用源</label>
           <select name="source_id">${opts}</select>
@@ -93,6 +96,15 @@
           <input type="number" name="output_price" step="0.0001" min="0" value="${v(rule ? rule.output_price : 0)}">
           <label>缓存命中单价</label>
           <input type="number" name="cached_price" step="0.0001" min="0" value="${v(rule ? rule.cached_price : 0)}">
+          <label>空闲时段：输入 / 输出 / 缓存命中（留空=不分峰谷）</label>
+          <div class="row">
+            <input type="number" name="input_price_offpeak" step="0.00001" min="0" placeholder="留空"
+              value="${rule && rule.input_price_offpeak !== null && rule.input_price_offpeak !== undefined ? v(rule.input_price_offpeak) : ''}">
+            <input type="number" name="output_price_offpeak" step="0.00001" min="0" placeholder="留空"
+              value="${rule && rule.output_price_offpeak !== null && rule.output_price_offpeak !== undefined ? v(rule.output_price_offpeak) : ''}">
+            <input type="number" name="cached_price_offpeak" step="0.00001" min="0" placeholder="留空"
+              value="${rule && rule.cached_price_offpeak !== null && rule.cached_price_offpeak !== undefined ? v(rule.cached_price_offpeak) : ''}">
+          </div>
           <label>备注</label>
           <input type="text" name="remark" value="${App.esc(v(rule && rule.remark))}" placeholder="如 DeepSeek 官方价 1/2 元">
           <label style="margin-top:10px;"><input type="checkbox" name="enabled" ${!isEdit || rule.enabled ? 'checked' : ''}>启用</label>
@@ -111,6 +123,10 @@
         input_price: +f.input_price.value,
         output_price: +f.output_price.value,
         cached_price: +f.cached_price.value,
+        // 谷时价：留空传空串，后端识别为空 -> NULL（不分峰谷）
+        input_price_offpeak: f.input_price_offpeak.value === '' ? '' : +f.input_price_offpeak.value,
+        output_price_offpeak: f.output_price_offpeak.value === '' ? '' : +f.output_price_offpeak.value,
+        cached_price_offpeak: f.cached_price_offpeak.value === '' ? '' : +f.cached_price_offpeak.value,
         enabled: f.enabled.checked ? 1 : 0,
         remark: f.remark.value.trim(),
       };
