@@ -27,10 +27,13 @@ define('SOURCE_KEY_RETRY_FIRST_WAIT', 2);
  *  首轮用 FIRST_WAIT 快速重试，之后每本值（10s）探测一次，优先接上先恢复的 key，
  *  整体收敛快于长等待；长期任务不会被过密重试无限拖慢（总预算仍受 RETRY_MAX 约束） */
 define('SOURCE_KEY_RETRY_PROBE_WAIT', 4);
-/** 上游 429 限流重试：允许挂起的总时长上限（秒，90s，缩短体感等待）。超过此值仍 429 则放弃、返回 429。
- *  需同时考虑 nginx fastcgi_read_timeout（当前 300s）与客户端超时；
- *  流式时通过 SSE 注释行保活，不受此值制约（但总预算仍受 fastcgi 上限约束）。 */
-define('SOURCE_KEY_RETRY_MAX', 90);
+/** 上游 429 限流重试：允许挂起的总时长上限（秒）。超过此值仍 429 则放弃、返回 429。
+ *  2026-11-13 由 90 收紧到 55：必须小于外层 V1_WAIT_MAX_TOTAL(60)，否则单次请求
+ *  仍会挂满 90 秒——用户体感是「卡死」，且期间占用同一密钥的并发槽位，
+ *  导致他紧接着发的下一个请求被并发上限拒绝（表现为「另一个对话也不回了」）。
+ *  55 秒足够覆盖一个完整的分钟限流窗口；再多等也不会更快恢复。
+ *  需同时考虑 nginx fastcgi_read_timeout 与客户端超时。 */
+define('SOURCE_KEY_RETRY_MAX', 55);
 
 /**
  * 递归修复 PHP json_decode($body, true) 导致的 {} → [] 丢失问题。
