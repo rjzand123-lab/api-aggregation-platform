@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 'v1.5.0';
+  var VERSION = 'v1.6.0';
 
   /* 导航图标（16×16 内联 SVG，纯线条，无外链） */
   var ICONS = {
@@ -58,12 +58,18 @@
     user: {
       brandHref: '/user/index.html',
       brandSub: 'User Center',
+      // 与后台一致按业务域分组：账户（看钱）→ 使用（配密钥/看用量）→ 帮助（怎么接）
       nav: [
+        { section: '账户' },
         { href: '/user/index.html', label: '概览', icon: 'dashboard' },
         { href: '/user/wallet.html', label: '钱包', icon: 'wallet' },
+
+        { section: '使用' },
         { href: '/user/tokens.html', label: 'Token 用量', icon: 'tokens' },
         { href: '/user/keys.html', label: '密钥管理', icon: 'keys' },
         { href: '/user/sources.html', label: '我的API源', icon: 'sources' },
+
+        { section: '帮助' },
         { href: '/user/guide.html', label: '接入指南', icon: 'guide' }
       ]
     }

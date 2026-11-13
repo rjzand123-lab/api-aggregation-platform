@@ -61,6 +61,75 @@ if ($route === 'sources') {
     }
     unset($r);
     pub_ok(['sources' => $rows]);
+} elseif ($route === 'models') {
+    // 公开模型清单（首页用）：按「计费归一后的模型名」聚合，列出哪些渠道提供它。
+    // 归一口径复用 common/billing-model-canonical.php（与计费同一套），避免前后端各写一份漂移。
+    require_once __DIR__ . '/../common/billing-model-canonical.php';
+    $rows = db()->query(
+        'SELECT id, name, models FROM api_sources WHERE status = 1 AND user_id IS NULL ORDER BY priority ASC, id ASC'
+    )->fetchAll();
+    $agg = [];   // 归一模型名 => ['channels'=>[渠道名], 'aliases'=>[原始写法]]
+    foreach ($rows as $r) {
+        $list = json_decode((string)($r['models'] ?? ''), true);
+        if (!is_array($list)) {
+            continue;
+        }
+        foreach ($list as $m) {
+            $m = trim((string)$m);
+            if ($m === '' || $m === '*') {
+                continue;
+            }
+            $canon = billing_model_canonical($m);
+            if (!isset($agg[$canon])) {
+                $agg[$canon] = ['channels' => [], 'aliases' => []];
+            }
+            if (!in_array((string)$r['name'], $agg[$canon]['channels'], true)) {
+                $agg[$canon]['channels'][] = (string)$r['name'];
+            }
+            if ($m !== $canon && !in_array($m, $agg[$canon]['aliases'], true)) {
+                $agg[$canon]['aliases'][] = $m;
+            }
+        }
+    }
+    $out = [];
+    foreach ($agg as $canon => $v) {
+        $out[] = [
+            'id'       => $canon,
+            'channels' => $v['channels'],
+            'aliases'  => $v['aliases'],
+        ];
+    }
+    // DeepSeek 排前面，其余按模型名字典序
+    usort($out, static function ($a, $b) {
+        $ad = stripos($a['id'], 'deepseek') === 0 ? 0 : 1;
+        $bd = stripos($b['id'], 'deepseek') === 0 ? 0 : 1;
+        return $ad !== $bd ? $ad <=> $bd : strcmp($a['id'], $b['id']);
+    });
+    pub_ok(['models' => $out]);
+} elseif ($route === 'prices') {
+    // 公开价目表（首页展示用）：只返回「全站+精确模型」规则，不含源级价与备注等内部信息。
+    // 单价单位「元/千 token」，与后台费率页一致；缺 *_offpeak 的模型表示该模型不分峰谷。
+    $rows = db()->query(
+        'SELECT model, input_price, output_price, cached_price,
+                input_price_offpeak, output_price_offpeak, cached_price_offpeak
+           FROM price_rules
+          WHERE enabled = 1 AND source_id IS NULL AND model <> \'*\'
+          ORDER BY model ASC'
+    )->fetchAll();
+    $out = [];
+    foreach ($rows as $r) {
+        $out[] = [
+            'model'   => (string)$r['model'],
+            'input'   => (float)$r['input_price'],
+            'output'  => (float)$r['output_price'],
+            'cached'  => (float)$r['cached_price'],
+            // 谷时价：NULL 表示不分峰谷（前端据此显示「空闲同价」或省略）
+            'input_offpeak'  => $r['input_price_offpeak'] === null ? null : (float)$r['input_price_offpeak'],
+            'output_offpeak' => $r['output_price_offpeak'] === null ? null : (float)$r['output_price_offpeak'],
+            'cached_offpeak' => $r['cached_price_offpeak'] === null ? null : (float)$r['cached_price_offpeak'],
+        ];
+    }
+    pub_ok(['prices' => $out, 'unit' => '元/千token']);
 } else {
     http_response_code(404);
     echo json_encode(['error' => 'unknown route']);

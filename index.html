@@ -3,13 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
-<meta name="description" content="API聚合网站：把智谱、DeepSeek、NVIDIA、小米MiMo 等多个上游统一成一套 OpenAI 兼容接口，支持三级密钥分类、自动选模型与 Token 统计。">
-<meta name="referrer" content="strict-origin-when-cross-origin">
-<title>API聚合网站 · 多上游统一接入层</title>
+<title>API 聚合网站 · 一套接口接入全部 AI 模型</title>
+<meta name="description" content="把多个 AI 服务商聚合成一套 OpenAI 兼容接口。同一地址、同一密钥，支持 chat/completions、responses 与 Anthropic messages，多上游自动容灾。">
 <script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
-<link rel="stylesheet" href="/static/css/home-theme.css?v=3">
-<link rel="stylesheet" href="/static/css/home-sections.css?v=4">
+<link rel="stylesheet" href="/static/css/home-theme.css">
+<link rel="stylesheet" href="/static/css/home-sections.css">
 </head>
 <body>
 
@@ -24,18 +22,16 @@
   <div class="top-in">
     <a class="brand" href="/">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 6h10M4 12h16M4 18h7"/>
-          <circle cx="17" cy="6" r="2.2"/><circle cx="21" cy="12" r="2.2"/><circle cx="13" cy="18" r="2.2"/>
-        </svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M4 12h16M4 18h7"/><circle cx="17" cy="6" r="2.2"/><circle cx="21" cy="12" r="2.2"/><circle cx="13" cy="18" r="2.2"/></svg>
       </span>
       <span class="brand-name">API 聚合网站<small>Multi-Source Gateway</small></span>
     </a>
     <nav class="top-nav">
-      <a class="navlink" href="#sources">上游接入</a>
-      <a class="navlink" href="#tiers">三级密钥</a>
+      <a class="navlink" href="#models">支持模型</a>
+      <a class="navlink" href="#pricing">价格</a>
+      <a class="navlink" href="#usage">接入方式</a>
       <a class="navlink" href="#features">特性</a>
-      <a class="navlink" href="#usage">接入示例</a>
+      <a class="navlink" href="#faq">常见问题</a>
     </nav>
     <div class="top-cta">
       <button class="theme-toggle theme-toggle-home" id="theme-toggle" aria-label="切换主题" title="切换主题"></button>
@@ -48,14 +44,15 @@
 <section class="hero">
   <div>
     <span class="hero-tag rv rv-1"><i class="dot"></i>服务运行中 · 一个地址接入全部模型</span>
-    <h1 class="rv rv-2">一套 <span class="accent">API</span>，聚合<br>你的全部 <span class="accent2">AI 上游</span></h1>
+    <h1 class="rv rv-2">一套 <span class="accent">API</span>，接全你的<br><span class="accent2">AI 模型</span></h1>
     <p class="hero-sub rv rv-3">
-      智谱 · DeepSeek · NVIDIA · 小米MiMo 等多个服务商，统一成 <code>/v1</code> 一个入口。
-      OpenAI 的 <code>chat/completions</code>、<code>responses</code> 与 Anthropic 的 <code>messages</code> 三协议互通，免费 / 中等 / 高级三级密钥严格分类，模型自动分配，再也不怕调错付费接口。
+      把多个 AI 服务商聚合成一套标准接口。同一地址、同一密钥，
+      OpenAI 的 <code>chat/completions</code>、<code>responses</code> 与 Anthropic 的 <code>messages</code>
+      三种协议互通；上游限流或故障时自动切换备用渠道，客户端无需改一行代码。
     </p>
     <div class="hero-cta rv rv-4">
       <a class="btn btn-primary" href="/user/login.html">登录使用 →</a>
-      <a class="btn btn-ghost" href="#tiers">了解密钥等级</a>
+      <a class="btn btn-ghost" href="#pricing">查看价格</a>
     </div>
     <div class="hero-api rv rv-6">
       <span class="hero-api-label">接口地址</span>
@@ -65,8 +62,8 @@
     <div class="hero-meta rv rv-5">
       <span>协议 <b>OpenAI + Anthropic</b></span>
       <span>响应 <b>SSE 流式</b></span>
-      <span>切换 <b>自动容错</b></span>
-      <span>用量 <b>Token 统计</b></span>
+      <span>容灾 <b>自动切源</b></span>
+      <span>计费 <b>按 Token</b></span>
     </div>
   </div>
 
@@ -86,54 +83,118 @@
   </div>
 </section>
 
-<!-- ============ 上游接入 ============ -->
-<section class="section" id="sources">
-  <div class="sec-head">
-    <div class="sec-kicker">Upstreams</div>
-    <h2 class="sec-title">多上游，一个入口</h2>
-    <p class="sec-desc">每个服务商即一个「API 源」，后台维护地址、密钥与模型分类。同一平台多账号？复制一行、填第二个 Key，按优先级自动主备切换。</p>
+<!-- ============ 数据条 ============ -->
+<section class="stats" id="stats">
+  <div class="stat">
+    <span class="stat-num" id="st-src">—</span>
+    <span class="stat-lbl">上游渠道</span>
   </div>
-  <div class="grid-sources" id="src-grid"><div class="loading">正在加载上游配置…</div></div>
+  <div class="stat">
+    <span class="stat-num" id="st-model">—</span>
+    <span class="stat-lbl">可用模型</span>
+  </div>
+  <div class="stat">
+    <span class="stat-num">3</span>
+    <span class="stat-lbl">兼容协议</span>
+  </div>
+  <div class="stat">
+    <span class="stat-num">99<span class="stat-unit">.9%</span></span>
+    <span class="stat-lbl">故障自动切换</span>
+  </div>
 </section>
 
-<!-- ============ 三级密钥 ============ -->
-<section class="section" id="tiers">
+<!-- ============ 支持模型 ============ -->
+<section class="section" id="models">
   <div class="sec-head">
-    <div class="sec-kicker">Key Tiers</div>
-    <h2 class="sec-title">三种密钥，严格分类</h2>
-    <p class="sec-desc">密钥类型与模型分类一一对应：免费密钥只能调免费模型，跨分类调用直接 403——阶级隔离，从根上防手滑。</p>
+    <div class="sec-kicker">Models</div>
+    <h2 class="sec-title">一个模型，多条来源</h2>
+    <p class="sec-desc">同一模型可由多个上游提供，主渠道限流或故障时自动切到备用渠道。
+      模型名以 <code>/v1/models</code> 返回为准，调用时直接填该名称即可。</p>
   </div>
-  <div class="tiers">
-    <div class="tier-card t0">
-      <div class="tier-tier">Tier 0</div>
-      <div class="tier-name">免费密钥</div>
-      <ul>
-        <li>智谱 GLM 免费模型</li>
-        <li>NVIDIA NIM / Agents</li>
-        <li>普通用户即可创建</li>
-      </ul>
-      <div class="tier-note">调用中等 / 高级模型 → 403</div>
+  <div class="model-grid" id="model-grid"><div class="loading">正在加载模型清单…</div></div>
+</section>
+
+<!-- ============ 快速接入 ============ -->
+<section class="section" id="usage">
+  <div class="sec-head">
+    <div class="sec-kicker">Quick Start</div>
+    <h2 class="sec-title">三分钟接入</h2>
+    <p class="sec-desc">登录 → 创建密钥 → 填入你的工具。接口地址是 <code style="font-family:var(--mono);color:var(--amber);">https://你的域名/v1</code>；
+      讲 Anthropic 协议的工具（如 Claude Code）填站点根地址即可，不要带 <code style="font-family:var(--mono);">/v1</code>。</p>
+  </div>
+  <div class="code-wrap">
+    <div class="code-card">
+      <div class="code-bar"><i></i><i></i><i></i><span class="code-tab">OpenAI 格式 · curl</span></div>
+      <div class="code-body"><pre>curl https://你的域名/v1/chat/completions \
+  <span class="cm">-H</span> <span class="st">"Content-Type: application/json"</span> \
+  <span class="cm">-H</span> <span class="st">"Authorization: Bearer &lt;你的密钥&gt;"</span> \
+  <span class="cm">-d</span> <span class="st">'{
+    "model": "deepseek-flash",
+    "messages": [{"role": "user",
+                  "content": "你好"}],
+    "stream": true
+  }'</span></pre></div>
     </div>
-    <div class="tier-card t1">
-      <div class="tier-tier">Tier 1</div>
-      <div class="tier-name">中等密钥</div>
-      <ul>
-        <li>小米 MiMo 系列</li>
-        <li>中等等级用户可创建</li>
-        <li>含全部免费模型路由</li>
-      </ul>
-      <div class="tier-note">严格对应，不向上开放</div>
+    <div class="code-card">
+      <div class="code-bar"><i></i><i></i><i></i><span class="code-tab">OpenAI SDK · Python</span></div>
+      <div class="code-body"><pre><span class="kw">from</span> openai <span class="kw">import</span> OpenAI
+
+client = OpenAI(
+    base_url=<span class="st">"https://你的域名/v1"</span>,
+    api_key=<span class="st">"&lt;你的密钥&gt;"</span>,
+)
+r = client.chat.completions.create(
+    model=<span class="st">"deepseek-flash"</span>,
+    messages=[{<span class="st">"role"</span>: <span class="st">"user"</span>,
+               <span class="st">"content"</span>: <span class="st">"你好"</span>}],
+)
+<span class="kw">print</span>(r.choices[<span class="st">0</span>].message.content)</pre></div>
     </div>
-    <div class="tier-card t2">
-      <div class="tier-tier">Tier 2</div>
-      <div class="tier-name">高级密钥</div>
-      <ul>
-        <li>DeepSeek 全系模型</li>
-        <li>最高等级用户可创建</li>
-        <li>含全部档位模型路由</li>
-      </ul>
-      <div class="tier-note">仅高级密钥可触达高级模型</div>
+    <div class="code-card" style="grid-column:1/-1;">
+      <div class="code-bar"><i></i><i></i><i></i><span class="code-tab">Anthropic 格式 · Claude Code 直连</span></div>
+      <div class="code-body"><pre><span class="cm"># 同一套密钥，x-api-key 或 Authorization: Bearer 都认</span>
+curl https://你的域名/v1/messages \
+  <span class="cm">-H</span> <span class="st">"content-type: application/json"</span> \
+  <span class="cm">-H</span> <span class="st">"x-api-key: &lt;你的密钥&gt;"</span> \
+  <span class="cm">-H</span> <span class="st">"anthropic-version: 2023-06-01"</span> \
+  <span class="cm">-d</span> <span class="st">'{
+    "model": "deepseek-flash", "max_tokens": 128,
+    "messages": [{"role": "user", "content": "你好"}]
+  }'</span>
+
+<span class="cm"># Claude Code 只需四个环境变量（地址不带 /v1）</span>
+<span class="kw">export</span> ANTHROPIC_BASE_URL=https://你的域名
+<span class="kw">export</span> ANTHROPIC_API_KEY=&lt;你的密钥&gt;
+<span class="kw">export</span> ANTHROPIC_MODEL=deepseek-flash
+<span class="kw">export</span> ANTHROPIC_SMALL_FAST_MODEL=deepseek-flash</pre></div>
     </div>
+  </div>
+</section>
+
+<!-- ============ 价格 ============ -->
+<section class="section" id="pricing">
+  <div class="sec-head">
+    <div class="sec-kicker">Pricing</div>
+    <h2 class="sec-title">按 Token 计费，价格透明</h2>
+    <p class="sec-desc">单价单位「元 / 千 token」，输入与缓存命中分开计价。
+      部分模型按上游官方口径区分<b>高峰 / 空闲</b>时段（北京时间周一至周五 9:00–12:00、14:00–18:00 为高峰，其余为空闲），空闲单价为高峰的一半。</p>
+  </div>
+  <div class="price-wrap">
+    <table class="price-table">
+      <thead>
+        <tr>
+          <th>模型</th>
+          <th>输入（未命中缓存）</th>
+          <th>缓存命中</th>
+          <th>输出</th>
+        </tr>
+      </thead>
+      <tbody id="price-rows"><tr><td colspan="4" class="loading">正在加载价格…</td></tr></tbody>
+    </table>
+    <p class="price-note">
+      以上为全站价，可能与后台费率存在差异时以后台为准；完整模型清单见 <code>/v1/models</code>。
+      用量可在个人中心「Token 用量」逐日查看。
+    </p>
   </div>
 </section>
 
@@ -141,96 +202,81 @@
 <section class="section" id="features">
   <div class="sec-head">
     <div class="sec-kicker">Features</div>
-    <h2 class="sec-title">为"聚合"而设计</h2>
+    <h2 class="sec-title">为「聚合」而设计</h2>
   </div>
   <div class="grid-feat">
     <div class="feat">
       <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
-      <div><h3>双协议兼容</h3><p>chat/completions 与 Responses 协议，流式 SSE 逐字透传，客户端零改造。</p></div>
+      <div><h3>三协议互通</h3><p>OpenAI 的 chat/completions、responses 与 Anthropic 的 messages 相互转换，上游是哪种协议都能接。</p></div>
     </div>
     <div class="feat">
       <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6M12 9v6"/></svg></div>
-      <div><h3>自动选模型</h3><p>不传 model（或 model=auto）时，在密钥档位内随机分配可用模型，失败自动换下一个。</p></div>
+      <div><h3>自动选模型</h3><p>不传 model（或传 auto）时，在你密钥可用的档位内自动分配模型，失败自动换下一个。</p></div>
     </div>
     <div class="feat">
       <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3.2"/></svg></div>
-      <div><h3>Token 统计</h3><p>逐请求记录输入 / 输出 / 命中缓存 token，后台看总用量、缓存命中率，成本一目了然。</p></div>
+      <div><h3>用量与成本可见</h3><p>逐请求记录输入 / 输出 / 缓存命中 token，个人中心可按天、按模型查看消耗与金额。</p></div>
     </div>
     <div class="feat">
       <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/><circle cx="17" cy="6" r="2.2"/><circle cx="14" cy="12" r="2.2"/><circle cx="20" cy="18" r="2.2"/></svg></div>
-      <div><h3>自动容错</h3><p>优先源失败或限流，自动切换同档位备用源（同平台多 Key 亦按优先级轮换）。</p></div>
+      <div><h3>多上游容灾</h3><p>优先渠道失败、限流或超时，自动切到同档位备用渠道；同平台多账号按密钥轮换分摊压力。</p></div>
     </div>
     <div class="feat">
       <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 6.2L21 9l-5 4.4 1.6 6.6-5.6-3.6L6.4 20 8 13.4 3 9l6.6-.8z"/></svg></div>
-      <div><h3>余额查询</h3><p>DeepSeek 等支持余额接口的源，后台一键查各账号余额，多 Key 分账号监控。</p></div>
+      <div><h3>密钥档位隔离</h3><p>密钥按档位（免费 / 中等 / 高级 / 付费）授权，只能调用对应档位的模型，跨档位直接拒绝。</p></div>
     </div>
     <div class="feat">
       <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.5 8-10V5l-8-3-8 3v7c0 6.5 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg></div>
-      <div><h3>限流与鉴权</h3><p>每密钥日限额、每源每分钟限流；Bearer 密钥绑定用户与类型，后台日志全程留痕。</p></div>
+      <div><h3>限流与审计</h3><p>密钥级日限额、账号与 IP 维度的每分钟限速；每个请求留痕，可按密钥、模型、状态追溯。</p></div>
     </div>
   </div>
 </section>
 
-<!-- ============ 接入示例 ============ -->
-<section class="section" id="usage">
+<!-- ============ 常见问题 ============ -->
+<section class="section" id="faq">
   <div class="sec-head">
-    <div class="sec-kicker">Quick Start</div>
-    <h2 class="sec-title">三分钟接入</h2>
-    <p class="sec-desc">登录 → 建密钥 → 填入工具（账号由管理员开通）。接口地址 <code style="font-family:var(--mono);color:var(--amber);">https://你的域名/v1</code>，密钥用个人中心创建的 Key；模型名须带档位前缀（<code style="font-family:var(--mono);">free/</code> 等，完整清单看 <code style="font-family:var(--mono);">/v1/models</code>）。Claude Code 这类讲 Anthropic 协议的工具填站点根地址（不带 <code style="font-family:var(--mono);">/v1</code>）即可直连。</p>
+    <div class="sec-kicker">FAQ</div>
+    <h2 class="sec-title">常见问题</h2>
   </div>
-  <div class="code-wrap">
-    <div class="code-card">
-      <div class="code-bar"><i></i><i></i><i></i><span class="code-tab">chat/completions · 流式</span></div>
-      <div class="code-body"><pre>curl https://你的域名/v1/chat/completions \
-  <span class="cm">-H</span> <span class="st">"Content-Type: application/json"</span> \
-  <span class="cm">-H</span> <span class="st">"Authorization: Bearer &lt;你的密钥&gt;"</span> \
-  <span class="cm">-d</span> <span class="st">'{
-    "model": "free/glm-4.7-flash",
-    "messages": [{"role": "user",
-                  "content": "你好"}],
-    "stream": true
-  }'</span></pre></div>
-    </div>
-    <div class="code-card">
-      <div class="code-bar"><i></i><i></i><i></i><span class="code-tab">responses · 自动选模型</span></div>
-      <div class="code-body"><pre><span class="cm"># 不传 model（或 model=auto）→ 自动分配</span>
-curl https://你的域名/v1/responses \
-  <span class="cm">-H</span> <span class="st">"Content-Type: application/json"</span> \
-  <span class="cm">-H</span> <span class="st">"Authorization: Bearer &lt;你的密钥&gt;"</span> \
-  <span class="cm">-d</span> <span class="st">'{
-    "model": "auto",
-    "instructions": "你是助手",
-    "input": "你好"
-  }'</span></pre></div>
-    </div>
-    <div class="code-card" style="grid-column:1/-1;">
-      <div class="code-bar"><i></i><i></i><i></i><span class="code-tab">messages · Anthropic 协议（Claude Code 直连）</span></div>
-      <div class="code-body"><pre><span class="cm"># 同一套密钥，放 x-api-key 或 Authorization: Bearer 都认；上游是 OpenAI 接口也照转</span>
-curl https://你的域名/v1/messages \
-  <span class="cm">-H</span> <span class="st">"content-type: application/json"</span> \
-  <span class="cm">-H</span> <span class="st">"x-api-key: &lt;你的密钥&gt;"</span> \
-  <span class="cm">-H</span> <span class="st">"anthropic-version: 2023-06-01"</span> \
-  <span class="cm">-d</span> <span class="st">'{
-    "model": "free/glm-4.7-flash", "max_tokens": 128,
-    "messages": [{"role": "user", "content": "你好"}]
-  }'</span>
-
-<span class="cm"># Claude Code 只需四个环境变量</span>
-<span class="kw">export</span> ANTHROPIC_BASE_URL=https://你的域名
-<span class="kw">export</span> ANTHROPIC_API_KEY=&lt;你的密钥&gt;
-<span class="kw">export</span> ANTHROPIC_MODEL=free/glm-4.7-flash
-<span class="kw">export</span> ANTHROPIC_SMALL_FAST_MODEL=free/glm-4.7-flash</pre></div>
-    </div>
+  <div class="faq">
+    <details class="faq-item">
+      <summary>接口地址到底填哪个？</summary>
+      <div class="faq-body">工具里如果有「接口类型 / 协议」选项：选 OpenAI 兼容就填 <code>https://你的域名/v1</code>，选 Anthropic 就填 <code>https://你的域名</code>（工具会自己拼 <code>/v1/messages</code>）。
+        如果工具只有一个地址框、不会自动拼路径，就直接填完整地址：OpenAI 格式 <code>https://你的域名/v1/chat/completions</code>，Anthropic 格式 <code>https://你的域名/v1/messages</code>。</div>
+    </details>
+    <details class="faq-item">
+      <summary>模型名要怎么写？</summary>
+      <div class="faq-body">以 <code>/v1/models</code> 返回的 <code>id</code> 为准，直接填那个字符串。裸名（如 <code>deepseek-flash</code>）与带族前缀的写法（如 <code>deepseek/deepseek-flash</code>）都可用。填了不存在的名字会返回 <code>model_not_found</code>。</div>
+    </details>
+    <details class="faq-item">
+      <summary>返回 429 是什么原因？</summary>
+      <div class="faq-body">429 表示限流：可能是你本密钥触发了每分钟或每日上限，也可能是所有上游渠道都暂时被限流。
+        响应头里的 <code>Retry-After</code> 会给出建议等待秒数；流式请求会先保持连接、等配额恢复后继续，超过上限则返回 429 让你稍后重试。</div>
+    </details>
+    <details class="faq-item">
+      <summary>为什么不同模型价格不一样？</summary>
+      <div class="faq-body">价格按各上游厂商公布的官方价折算，单位是「元 / 千 token」。输入、缓存命中、输出分开计价；
+        部分模型的官方价区分高峰与空闲时段，本站在对应时段自动切换单价。</div>
+    </details>
+    <details class="faq-item">
+      <summary>密钥丢了能找回吗？</summary>
+      <div class="faq-body">不能。密钥只保存哈希值，创建时显示一次，之后无法还原。丢了就在个人中心重新创建一个，旧密钥可以停用或删除。</div>
+    </details>
+    <details class="faq-item">
+      <summary>怎么用 Claude Code 接入？</summary>
+      <div class="faq-body">设置四个环境变量即可：<code>ANTHROPIC_BASE_URL</code> 填站点根地址（不带 <code>/v1</code>）、<code>ANTHROPIC_API_KEY</code> 填你的密钥、<code>ANTHROPIC_MODEL</code> 与 <code>ANTHROPIC_SMALL_FAST_MODEL</code> 填模型名。详见上方接入示例。</div>
+    </details>
   </div>
 </section>
 
 <!-- ============ CTA ============ -->
 <section class="section" style="padding-top:20px;">
   <div class="cta-band">
-    <h2>开始聚合你的 AI 接口</h2>
-    <p>由管理员开通账号，按你的等级创建密钥；免费 / 中等 / 高级三条通道，各管各的，永不混用。</p>
+    <h2>开始用一套接口接入全部模型</h2>
+    <p>账号由管理员开通。登录后在个人中心创建密钥，把它填进你的工具即可。</p>
     <div class="cta-btns">
       <a class="btn btn-primary" href="/user/login.html">登录个人中心</a>
+      <a class="btn btn-ghost" href="/user/guide.html">查看接入指南</a>
     </div>
   </div>
 </section>
@@ -243,14 +289,15 @@ curl https://你的域名/v1/messages \
       API 聚合网站 · Multi-Source Gateway
     </span>
     <span class="f-links">
+      <a href="/user/guide.html">接入指南</a>
       <a href="/user/login.html">登录</a>
-      <span>v1.2.0</span>
+      <span>v1.7.0</span>
     </span>
   </div>
 </footer>
 
 <script>
-/* 指引地址自动识别：把「https://你的域名」替换为当前协议+域名（含 curl 示例） */
+/* 指引地址自动识别：把「https://你的域名」替换为当前协议+域名（含代码块） */
 (function () {
   var proto = location.protocol + '//' + location.host;
   var walk = function (node) {
@@ -309,8 +356,10 @@ curl https://你的域名/v1/messages \
     cur = t;
     document.documentElement.setAttribute('data-theme', t);
     try { localStorage.setItem(KEY, t); } catch (e) {}
-    btn.innerHTML = t === 'dark' ? ICONS.light : ICONS.dark;
-    btn.setAttribute('aria-label', t === 'dark' ? '切换到日间模式' : '切换到夜间模式');
+    if (btn) {
+      btn.innerHTML = t === 'dark' ? ICONS.light : ICONS.dark;
+      btn.setAttribute('aria-label', t === 'dark' ? '切换到日间模式' : '切换到夜间模式');
+    }
   }
   if (btn) {
     apply(cur);
@@ -318,46 +367,104 @@ curl https://你的域名/v1/messages \
   }
 })();
 
-/* 上游配置动态加载：从公开接口拉取已启用的源和模型（Hero 管道 + 上游卡片共用） */
+/* 动态数据：上游渠道 / 模型清单 / 价格表 */
 (function () {
-  var grid = document.getElementById('src-grid');
   var pipe = document.getElementById('pipe-ch');
-  if (!grid && !pipe) return;
-  var TIER_CLS = ['tag-free', 'tag-mid', 'tag-max'];
-  var TIER_NAME = ['免费', '中等', '高级'];
+  var grid = document.getElementById('model-grid');
+
   function esc(s) {
-    return String(s ?? '').replace(/[&<>"']/g, function (c) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  /* ① 上游渠道管道（Hero 右侧，最多 5 条） */
+  function renderPipe(list) {
+    if (!pipe) return;
+    pipe.innerHTML = list.length ? list.slice(0, 5).map(function (s) {
+      var model = (s.models || [])[0] || '';
+      var b = (Math.min(Math.max(+s.tier || 0, 0), 2)) + 1;
+      return '<div class="ch"><span class="ch-name">' + esc(s.name) + '</span>' +
+        '<span class="ch-bar"><i class="b' + b + '"></i></span>' +
+        '<span class="ch-num">' + esc(model) + '</span></div>';
+    }).join('') : '<div class="ch"><span class="ch-name">暂无配置</span><span class="ch-bar"></span></div>';
+  }
+
+  /* ② 模型清单：直接消费后端归一后的清单（id 可直接用于调用，channels 是提供它的渠道） */
+  function renderModels(models) {
+    if (!grid) return;
+    if (!models.length) { grid.innerHTML = '<div class="empty">暂未配置任何模型</div>'; return; }
+    grid.innerHTML = models.map(function (m) {
+      var chs = m.channels || [];
+      var aliases = m.aliases || [];
+      var multi = chs.length > 1;
+      return '<div class="model-card' + (multi ? ' multi' : '') + '">' +
+        '<div class="model-top">' +
+          '<span class="model-id mono">' + esc(m.id) + '</span>' +
+          (multi ? '<span class="model-badge" title="该模型有 ' + chs.length + ' 条可用渠道，故障自动切换">多源 ×' + chs.length + '</span>' : '') +
+        '</div>' +
+        '<div class="model-chs">' + chs.map(function (c) {
+          return '<span class="model-ch">' + esc(c) + '</span>';
+        }).join('') + '</div>' +
+        // 上游写法差异：同名模型在不同渠道可能叫法不同，调用时用上面的 id 即可
+        (aliases.length ? '<div class="model-alias" title="这些上游写法都由本模型提供">上游写法：' + esc(aliases.join(' / ')) + '</div>' : '') +
+      '</div>';
+    }).join('');
+    var st = document.getElementById('st-model');
+    if (st) st.textContent = models.length;
+  }
+
+  /* ③ 价格表 */
+  function fmt(v) {
+    if (v === null || v === undefined) return '—';
+    var n = +v;
+    if (n === 0) return '免费';
+    // 0.00002 这类极小值保留有效数字，避免显示成 0
+    if (n < 0.0001) return n.toFixed(5);
+    if (n < 0.01) return n.toFixed(4);
+    return n.toFixed(3);
+  }
+  function renderPrices(prices) {
+    var tb = document.getElementById('price-rows');
+    if (!tb) return;
+    if (!prices || !prices.length) {
+      tb.innerHTML = '<tr><td colspan="4" class="loading">暂无价目</td></tr>';
+      return;
+    }
+    tb.innerHTML = prices.map(function (p) {
+      var hasPeak = p.input_offpeak !== null && p.input_offpeak !== undefined;
+      var row = function(label, peak, off) {
+        if (!hasPeak) return '<td class="mono">' + fmt(peak) + '</td>';
+        return '<td class="mono">' + fmt(peak) + '<span class="price-off">闲 ' + fmt(off) + '</span></td>';
+      };
+      return '<tr>' +
+        '<td><span class="mono">' + esc(p.model) + '</span>' + (hasPeak ? '<span class="price-tag">峰谷</span>' : '') + '</td>' +
+        row('input', p.input, p.input_offpeak) +
+        row('cached', p.cached, p.cached_offpeak) +
+        row('output', p.output, p.output_offpeak) +
+      '</tr>';
+    }).join('');
+  }
+
   fetch('/api/public.php?route=sources').then(function (r) { return r.json(); }).then(function (d) {
     var list = (d && d.data && d.data.sources) || [];
-    // Hero 管道：最多展示前 5 个源
-    if (pipe) {
-      pipe.innerHTML = list.slice(0, 5).map(function (s) {
-        var tier = Math.min(Math.max(+s.tier || 0, 0), 2);
-        var model = (s.models || [])[0] || '';
-        return '<div class="ch"><span class="ch-name">' + esc(s.name) + '</span>' +
-          '<span class="ch-tag ' + TIER_CLS[tier] + '">' + TIER_NAME[tier] + '</span>' +
-          '<span class="ch-bar"><i class="b' + (tier + 1) + '"></i></span>' +
-          '<span class="ch-num">' + esc(model) + '</span></div>';
-      }).join('') || '<div class="ch"><span class="ch-name">暂无配置</span><span class="ch-bar"></span></div>';
-    }
-    // 上游卡片
-    if (grid) {
-      if (!list.length) { grid.innerHTML = '<div class="empty">暂未配置任何上游源</div>'; return; }
-      grid.innerHTML = list.map(function (s) {
-        var tier = Math.min(Math.max(+s.tier || 0, 0), 2);
-        var models = (s.models || []).concat(s.vision_models || []).slice(0, 6);
-        var chips = models.map(function (m) { return '<span>' + esc(m) + '</span>'; }).join('');
-        return '<div class="src-card"><div class="src-top"><span class="src-name">' + esc(s.name) + '</span>' +
-          '<span class="ch-tag ' + TIER_CLS[tier] + '">' + TIER_NAME[tier] + '</span></div>' +
-          '<div class="src-models">' + chips + '</div></div>';
-      }).join('');
-    }
+    renderPipe(list);
+    var st = document.getElementById('st-src');
+    if (st) st.textContent = list.length;
   }).catch(function () {
-    if (grid) grid.innerHTML = '<div class="empty">上游配置加载失败，请刷新重试</div>';
     if (pipe) pipe.innerHTML = '<div class="ch"><span class="ch-name">加载失败</span><span class="ch-bar"></span></div>';
+  });
+
+  fetch('/api/public.php?route=models').then(function (r) { return r.json(); }).then(function (d) {
+    renderModels((d && d.data && d.data.models) || []);
+  }).catch(function () {
+    if (grid) grid.innerHTML = '<div class="empty">模型清单加载失败，请刷新重试</div>';
+  });
+
+  fetch('/api/public.php?route=prices').then(function (r) { return r.json(); }).then(function (d) {
+    renderPrices((d && d.data && d.data.prices) || []);
+  }).catch(function () {
+    var tb = document.getElementById('price-rows');
+    if (tb) tb.innerHTML = '<tr><td colspan="4" class="loading">价格加载失败，请刷新重试</td></tr>';
   });
 })();
 </script>

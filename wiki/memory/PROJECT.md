@@ -446,3 +446,13 @@
 - **结论**：新增模型自动定价已实现：家族正则表（common/billing-family-price.php）提供参考价，billing_price 在命中通配规则时自动套用；scripts/billing-autoprice.php 可把结果物化为显式规则。免费档模型按项目历史惯例取参考价（0.001/0.002/0.0001），不是 0。
 - **依据**：历史依据：price_rules_bak_20260909 中「glm-4.7-flash（免费模型）参考 glm-4-plus 定价 0.001/0.002/0.0005」「llama-3.3-70b（免费模型）参考 Llama 3 70B 定价 0.0008/0.0016/0.0004」——免费档按参考价计费而非 0。实现：common/billing-family-price.php 用正则列表按顺序匹配模型家族（glm.*flashx → glm.*flash → glm-5 → glm；mimo.*pro → mimo；deepseek.*pro → deepseek 等），billing_price 在命中的是通配规则(model='*')且家族命中时用家族价覆盖并置 auto_family=true。scripts/billing-autoprice.php 扫描启用源中无专属价的模型并落库为全站精确规则（幂等、dry-run）。实测：glm-5.4-flash（假想新模型）自动得 0.0008/0.0028/0.00023、deepseek-v5-flash 得 0.002/0.008/0.00004、未知模型回落通配；免费档 6 个模型由 0 改回 0.001/0.002/0.0001，扣费实测 agnes/hy4free/sensenova 均 ¥0.014。
 - **更新**：2026-11-13
+
+## 首页重构（数据驱动）与公开接口 models/prices
+- **结论**：首页已重构为「真实数据驱动」：支持模型与价格分别来自 /api/public.php?route=models 与 ?route=prices，模型按计费归一聚合（一个模型多来源）；新增数据条/价格表/常见问题，删除失真的三级密钥区块。
+- **依据**：首页 index.html 重写（366→约 500 行）：去掉失真的「三级密钥 Tier0/1/2」区块（现行是 4 档位掩码 + 5 级用户），新增数据条、支持模型、价格表、常见问题四个区块；模型与价格均来自公开接口而非写死。api/public.php 新增 route=models（按 billing_model_canonical 归一聚合，返回 id/channels/aliases）与 route=prices（全站精确规则，含谷时价字段）。实测：route=models 返回 9 个模型，deepseek-flash 聚合 6 条渠道 + 5 种上游写法（deepseek-v4-flash / DeepSeek-V4.1-Flash / -1017 / -1017-Event / -v4.1-flash-sg）；route=prices 返回 10 条含峰谷。Node 桩环境实跑首页脚本：数据条 7 渠道/9 模型、卡片 9 张（2 张多源）、价格表 10 行无 NaN/undefined。顺带把 home-theme.css 的 --ink-faint 与后台对齐为达标色（深 #7d8ba0 / 浅 #786267）。
+- **更新**：2026-11-13
+
+## UI 对比度与侧栏表头式分组规范
+- **结论**：次要文字色 --ink-faint 在后台与首页两套主题都必须 ≥4.5:1（历史值 3.36/2.62 不达标，观感「灰得看不清」）；侧栏分组标题用 Excel 表头式（更大字号 + 铺底 + 组间间距为组内 15 倍）才能看出分块。
+- **依据**：用户反馈灰色字体看不清后实测：admin-theme.css 与 home-theme.css 的 --ink-faint 在深色主题对侧栏底 #0f141b 为 3.36:1、浅色对 #fbecef 为 2.62:1，均低于 WCAG AA 4.5。已统一改为深色 #7d8ba0(5.34:1)、浅色 #786267(4.90:1)，--text-tertiary 同步（共 48 处引用受益）。侧栏分组标题改 Excel 表头式：15px/700/--ink + --section-bg 铺底（中性叠加，深 1.27 / 浅 1.18 亮度比；原用 --panel-2 时浅色仅 1.038 看不出），导航项 13px、组内 gap 1px、组间 15px（相差 15 倍）。
+- **更新**：2026-11-13
