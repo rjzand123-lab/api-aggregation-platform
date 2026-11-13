@@ -2,7 +2,7 @@
    管理后台 · 反代渠道（admin/relay.html）- 数据与交互
    ① 已配置的反代渠道：新增/编辑（SourceModal）/启停/删除/测试
    ② 协议自检：单条探测与「探测全部」（缓存 5 分钟）
-   依赖：common.js、api.js、admin-common.js、source-modal-*.js、admin-relay-render.js
+   依赖：common.js、api.js、admin-common.js、source-modal-*.js、admin-relay-render.js、admin-relay-accounts.js
    ============================================================ */
 'use strict';
 
@@ -20,11 +20,12 @@
   let probeOpen = false;    // 折叠面板展开状态，重渲染后保持
 
   function render() {
-    view.innerHTML = RelayRender.banner(network) +
-      '<div class="view-head"><h2>反代渠道</h2>' +
+    view.innerHTML = RelayProbeRender.banner(network) +
+      '<div class="view-head"><div><h2 style="margin:0;">反代渠道</h2>' +
+      '<p class="hint" style="margin:3px 0 0;">借道官方客户端的反代账号：积分自动刷新并默认展示，签到每天在设定窗口内随机时刻执行。</p></div>' +
       '<button type="button" class="btn primary" id="relay-add">＋ 新增反代渠道</button></div>' +
       RelayRender.sourcesCard(sources) +
-      RelayRender.probeCard(items, probing, progress, busy);
+      RelayProbeRender.probeCard(items, probing, progress, busy);
     bind();
   }
 
@@ -84,10 +85,9 @@
   }
 
   function openModal(src) {
-    SourceModal.open({ src, mode: 'admin', onSaved: () => load() });
-    // 本页只管理反代渠道：弹窗打开后自动切到「反代接口」Tab
-    const t = document.querySelector('.src-tab[data-pane="relay"]');
-    if (t) setTimeout(() => t.click(), 0);
+    // relayOnly：本页只管理反代渠道，弹窗不带「普通接口/反代接口」Tab，
+    // 直接呈现反代面板（避免在反代页面暴露普通源的表单与概念）。
+    SourceModal.open({ src, mode: 'admin', relayOnly: true, onSaved: () => load() });
   }
 
   /** 编辑需要完整源记录（含解密后的密钥与模型标签），沿用 sources 路由取单条 */
@@ -165,6 +165,13 @@
     busy = false;
     progress = '全部探测完成（' + done + '/' + items.length + '），结果缓存 5 分钟。';
     render();
+  }
+
+  // 账号明细行的「保存签到窗口 / 刷新积分」用事件委托（重绘不丢事件）
+  if (typeof RelayAccounts !== 'undefined') {
+    RelayAccounts.bind(view, load);
+  } else {
+    console.error('[admin-relay] RelayAccounts 未加载，账号签到设置不可用；检查 admin-relay-accounts*.js');
   }
 
   load();

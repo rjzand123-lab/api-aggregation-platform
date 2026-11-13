@@ -42,7 +42,21 @@ const Api = (() => {
     let j = null;
     try { j = await resp.json(); } catch (e) { /* 非 JSON 响应 */ }
     if (!resp.ok || !j || j.ok !== true) {
-      const msg = (j && j.error) ? j.error : ('请求失败（HTTP ' + resp.status + '）');
+      // 后端错误既可能是字符串，也可能是对象（如全局 500 处理器返回
+      // {error:{message,type,code}}）。直接把对象丢进 new Error() 会变成
+      // "[object Object]"，用户完全看不懂，所以这里统一抽成可读文本。
+      const raw = (j && j.error) ? j.error : null;
+      let msg;
+      if (typeof raw === 'string' && raw !== '') {
+        msg = raw;
+      } else if (raw && typeof raw === 'object') {
+        msg = String(raw.message || raw.error || raw.code || '') || ('请求失败（HTTP ' + resp.status + '）');
+        if (raw.type && raw.type !== 'internal_server_error') {
+          msg += '（' + raw.type + '）';
+        }
+      } else {
+        msg = '请求失败（HTTP ' + resp.status + '）';
+      }
       if (resp.status === 401) {
         // 会话失效：跳到当前所在端的登录页（相对路径，跟随后台目录名，无需感知目录）
         const p = window.location.pathname;

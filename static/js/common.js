@@ -57,7 +57,11 @@ const App = (() => {
       el.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:200;padding:10px 18px;border-radius:9px;font-size:13px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.4);transition:opacity .25s;';
       document.body.appendChild(el);
     }
-    el.textContent = msg;
+    // 兜底：调用方可能把对象（如后端的 {message,type,code}）直接传进来，
+    // 直接赋给 textContent 会显示成 "[object Object]"，先抽成可读文本。
+    el.textContent = (msg && typeof msg === 'object')
+      ? (msg.message || msg.error || (() => { try { return JSON.stringify(msg); } catch (e) { return '未知错误'; } })())
+      : String(msg ?? '');
     el.style.background = isErr ? 'rgba(224,104,95,.14)' : 'rgba(79,214,154,.12)';
     el.style.color = isErr ? '#e0685f' : '#4fd69a';
     el.style.border = isErr ? '1px solid rgba(224,104,95,.3)' : '1px solid rgba(79,214,154,.3)';
@@ -114,12 +118,36 @@ const App = (() => {
     document.getElementById('cfm-ok').addEventListener('click', () => { close(); onOk(); });
   }
 
+
+  /**
+   * 从 model_meta.effort_json（或已解析对象）取出该模型支持的思考档位（原生写法）。
+   * 返回 [] 表示未声明/不支持思考；后台与用户端共用同一套展示口径。
+   */
+  function effortOpts(raw) {
+    let d = raw;
+    if (typeof d === 'string') {
+      if (!d) return [];
+      try { d = JSON.parse(d); } catch (e) { return []; }
+    }
+    if (!d || typeof d !== 'object') return [];
+    const out = new Set();
+    const byFn = (d.by_function && typeof d.by_function === 'object') ? d.by_function : {};
+    Object.keys(byFn).forEach(fn => {
+      const c = byFn[fn];
+      if (c && c.support_thinking === true && Array.isArray(c.options)) {
+        c.options.forEach(o => { const v = String(o || '').trim(); if (v) out.add(v); });
+      }
+    });
+    if (Array.isArray(d.options)) d.options.forEach(o => { const v = String(o || '').trim(); if (v) out.add(v); });
+    return Array.from(out);
+  }
+
   /** 等级/类型/分类名称映射 */
   const LEVELS = ['初级', '中级', '高级', '赞助', '特权'];
   const KEY_TYPES = ['免费', '中等', '高级', '通用', '付费', '全权限'];
   const TIERS = ['免费', '中等', '高级', '付费'];
 
-  return { esc, arr, genKey, copyText, flash, modal, confirmDialog, LEVELS, KEY_TYPES, TIERS };
+  return { esc, arr, genKey, copyText, flash, modal, confirmDialog, effortOpts, LEVELS, KEY_TYPES, TIERS };
 })();
 
 /* ============================================================

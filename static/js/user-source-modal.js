@@ -55,7 +55,7 @@ const UserSourceModal = (() => {
     });
     document.querySelectorAll('.skey-row').forEach(el => el.querySelector('.skey-del')?.addEventListener('click', () => el.remove()));
 
-    // 模型列表渲染已拆到 user-source-modal-models-20261110.js
+    // 模型列表渲染已拆到 user-source-modal-models.js
     const renderModels = keyword => UserSourceModalModels.render(models, keyword);
     const addModels = raw => {
       raw.split(',').map(s => s.trim()).filter(Boolean).forEach(id => {
