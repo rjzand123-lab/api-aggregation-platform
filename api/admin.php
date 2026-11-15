@@ -164,6 +164,14 @@ if (in_array($route, ['register_status', 'register_set', 'session_settings', 'se
     exit;
 }
 
+// ---------- 质量保障开关（模块 A–E，见 docs/MODEL_QUALITY_GUARD_DESIGN.md 13 章） ----------
+// 单独一个文件：settings.php 已接近 200 行上限，质量开关与既有分组无耦合。
+if (in_array($route, ['quality_settings', 'quality_set'], true)) {
+    require_once __DIR__ . '/../common/quality-config.php';
+    require __DIR__ . '/admin-routes/settings-quality.php';
+    exit;
+}
+
 // ---------- 代理和 mihomo 管理 ----------
 if (in_array($route, ['proxy_get', 'proxy_save', 'mihomo_control', 'proxy_nodes', 'proxy_node_select'], true)) {
     require __DIR__ . '/admin-routes/proxy.php';

@@ -116,6 +116,9 @@ function relay_upstream_credit_exhausted(string $body): bool
     foreach ([
         'credits exhausted', 'credit exhausted', 'credit not enough',
         'quota exhausted', 'quota exceeded', 'insufficient credit',
+        // Trae 的额度用尽文案是 "Your requests have exceeded the quota."（语序与 quota exceeded 不同，
+        // 旧列表漏匹配 → 账号从不被标记，实测 91 次反复撞同一批已耗尽账号）；4008 为其错误码。
+        'exceeded the quota', '"4008"',
         '"14018"', '14018',
         '积分不足', '额度不足', '额度已用完', '余额不足', '积分已用完',
     ] as $needle) {

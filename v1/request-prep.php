@@ -103,11 +103,9 @@ function apply_deepseek_optimization(array $body, string $model, ?int $keyType, 
     $dsOpt = (int)($client['ds_opt'] ?? 0);
     $isDeepseekName = str_starts_with(strtolower($model), 'deepseek');
 
-    // 模式解析：模型级优先，其次源级；都未显式设置 → 自动
-    $modelMode = thinking_mode_model((int)($source['id'] ?? 0), $model);
-    $mode = $modelMode !== THINKING_MODE_AUTO
-        ? $modelMode
-        : thinking_mode_norm($source['thinking_mode'] ?? THINKING_MODE_AUTO);
+    // 模式解析：模型级优先，其次源级；都未显式设置 → 自动。
+    // 判定集中在 thinking_mode_effective()，保证与参数档案（param-profile）记录的是同一份结论。
+    $mode = thinking_mode_effective($source, $model);
 
     if ($mode === THINKING_MODE_OFF) {
         unset($body['thinking']); // 该上游不接受：我们自己注入的和客户端传入的都摘掉

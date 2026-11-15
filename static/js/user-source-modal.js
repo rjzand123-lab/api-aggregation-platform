@@ -30,6 +30,8 @@ const UserSourceModal = (() => {
           vis: App.arr(src?.vision_models).indexOf(id) !== -1,
           // 该模型支持的思考档位（原生写法）；未声明为 []
           effortOptions: App.effortOpts(m.effort_json),
+          // 模型能力（窗口/输出上限/工具/上下文模式）：编辑时回填，保存时随 model_meta 提交
+          cap: (typeof ModelCapabilityUI !== 'undefined') ? ModelCapabilityUI.fromMeta(m) : {},
           meta: {
             free: +m.is_free === 1,
             vision: +m.vision === 1,
@@ -153,6 +155,8 @@ const UserSourceModal = (() => {
           speed_ms: m.meta.speed_ms || 0,
           coding_ref: m.meta.coding_ref || '',
           coding_ref_note: m.meta.coding_ref_note || '',
+          // 模型能力（docs/MODEL_QUALITY_GUARD_DESIGN.md 8.4）：null=未知，后端存 NULL
+          ...(typeof ModelCapabilityUI !== 'undefined' ? ModelCapabilityUI.toPayload(m.cap) : {}),
         }])),
       };
       try {

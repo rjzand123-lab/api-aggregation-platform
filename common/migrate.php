@@ -22,13 +22,15 @@ require_once __DIR__ . '/migrate-catalog.php';
 require_once __DIR__ . '/migrate-levels.php';
 require_once __DIR__ . '/migrate-relay.php';
 require_once __DIR__ . '/migrate-model-identity.php';
+require_once __DIR__ . '/migrate-quality.php';
+require_once __DIR__ . '/migrate-prices.php';
 
 // db_has_column / db_has_table 的定义统一在 common/source-cache.php（已于上方 require）。
 // 历史遗留的「\common\router\ 命名空间兜底包装」已删除：该项目为纯过程式代码，
 // common/router.php 内没有任何 namespace/class，该包装一旦被触发必然 Fatal error。
 
 /** 迁移版本号：新增迁移步骤时 +1，同时确保旧版本标记文件失效（重新执行迁移后自动覆盖） */
-define('DB_MIGRATION_VERSION', '44');
+define('DB_MIGRATION_VERSION', '46');
 
 /** 执行迁移（重复调用安全）；首次完成后写入版本标记，后续请求直接跳过全部检测 */
 function migrate_db(): void
@@ -62,4 +64,6 @@ function migrate_misc(): void
     migrate_key_tiers();
     migrate_relay_state();
     migrate_model_identity();
+    migrate_quality();
+    migrate_price_unit_per_million();
 }

@@ -1,0 +1,172 @@
+/* ============================================================
+   管理后台 · 系统设置 /「质量保障」卡片（admin-settings-quality.js）
+   职责：渲染模块 A–E 的六个开关 + 告警阈值，切换即保存。
+   设计依据：docs/MODEL_QUALITY_GUARD_DESIGN.md 第 13 章。
+   后端：GET  /api/admin.php?route=quality_settings → { settings:{…}, meta:{…} }
+         POST /api/admin.php?route=quality_set      → { saved:{…} }
+   默认值全部「不改变现有行为」：上下文透明、其余只记录。
+   用法：admin-settings.js 先 card(q)，再 mount(view) 绑定事件。
+   依赖：common.js（App.esc/App.flash）、api.js（Api.call）、admin-common.js
+   ============================================================ */
+'use strict';
+
+const AdminSettingsQuality = (() => {
+
+  /** 上下文模式三选（0 透明 / 1 平衡 / 2 保护） */
+  const ctxModeSelect = v => {
+    const opts = [
+      [0, '透明（只记录不裁剪，默认）'],
+      [1, '平衡（超预算按完整轮次裁剪）'],
+      [2, '保护（用窗口 60% 的更严预算）'],
+    ];
+    return opts.map(([val, label]) =>
+      `<option value="${val}" ${+v === val ? 'selected' : ''}>${label}</option>`).join('');
+  };
+
+  /** 单个开关行（复选框 + 说明） */
+  const toggle = (id, label, on, note) => `
+    <div style="margin-bottom:12px;">
+      <label class="sw">
+        <input type="checkbox" id="${id}" ${+on ? 'checked' : ''}>
+        <span class="sw-track"><span class="sw-knob"></span></span>
+        <span class="sw-label">${label}</span>
+      </label>
+      <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">${note}</p>
+    </div>`;
+
+  /**
+   * 生成卡片 HTML
+   * @param {{settings:object, meta:object}} q quality_settings 返回值
+   */
+  function card(q) {
+    const s = (q && q.settings) || {};
+    const m = (q && q.meta) || {};
+    const ctxMode = s.context_guard_mode ?? '0';
+    return `
+    <div class="card span-2" style="padding:18px 20px;" id="quality-card">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <b>质量保障</b>
+        <span class="badge ${+ctxMode === 0 ? 'on' : 'mid'}" id="quality-ctx-badge">上下文：${+ctxMode === 0 ? '透明（不裁剪）' : (+ctxMode === 1 ? '平衡' : '保护')}</span>
+      </div>
+      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+        五个模块的开关，<b>默认全部只观察不干预</b>：先把数据攒起来，再逐个放开。
+        每个开关置 0 即完全回到改造前的行为，不需要发版；灰度粒度是
+        <code>模型 → 源 → 全局</code>三级降级（与 thinking 开关同一套写法）。
+      </p>
+
+      <div style="display:grid;gap:12px;">
+        <div>
+          <label>上下文模式（模块 A）</label>
+          <select id="quality-ctx-mode" style="max-width:340px;">${ctxModeSelect(ctxMode)}</select>
+          <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">
+            <b>透明</b>＝只估算、超限只记告警，请求原样发出（窗口未知的模型永远走这条）；
+            <b>平衡</b>＝超出预算时按「完整轮次」从旧到新裁剪，system 永不删、tool_calls 与 tool 结果不拆散；
+            <b>保护</b>＝同平衡但用窗口 60% 的更严预算。<br>
+            当前已配置窗口的模型：<b>${+m.with_window || 0}</b> / ${+m.models_total || 0} 个
+            （在「API 源 → 模型列表」每行填「窗口」后才可能触发裁剪，未填=未知=不裁剪）。
+          </p>
+        </div>
+
+        <div>
+          <label>超限告警阈值（估算 token）</label>
+          <input type="number" id="quality-warn-tokens" min="1" max="100000000" step="10000"
+            value="${+s.context_guard_warn_tokens || 200000}" style="max-width:220px;">
+          <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">
+            估算总量超过该值即记一条告警（写进日志的 MSG-DIAG 与 PHP error_log）。
+            透明模式下这是<b>唯一</b>动作——用来验证「估算是否准、超限有多频繁」，据此再决定是否开裁剪。
+          </p>
+        </div>
+
+        <div style="border-top:1px solid #2b3446;padding-top:12px;">
+          ${toggle('quality-identity-guard', '模型身份保护（模块 B）', s.model_identity_guard,
+            '开启后除「自动选模型」外一律禁止替换模型（现状本来就禁止，此开关把规则写成显式约束）；短时间换源会记告警。')}
+          ${toggle('quality-protocol-validate', '协议结构校验（模块 C）', s.protocol_validate,
+            '关闭时只把违规项记进日志（如 tool 结果对不上 tool_calls）；开启后对该类非法结构直接返回 400 并指出是第几条消息。')}
+          ${toggle('quality-param-guard', '参数分级（模块 D）', s.param_guard,
+            '关闭时沿用现有「按上游能力 unset」策略；开启后对「模型明确不支持 tools 却要求工具调用」这类会改变任务意图的参数返回 400，而不是静默摘掉。')}
+          ${toggle('quality-response-integrity', '响应五类状态（模块 E）', s.response_integrity,
+            '开启后把 ok / 零输出 / 上游错误信封 / 解析失败 / 客户端断开（另含上游 HTTP 错误、传输中断）写进日志 response_state 列，便于按状态统计。')}
+          ${toggle('quality-log-fields', '写诊断字段（默认开）', s.quality_log_fields,
+            '把上游真实模型名、消息/工具条数、是否裁剪、实际尝试次数、finish_reason 等写进请求日志（纯增列，同一条 INSERT）。关闭后落库语句与改造前一致。')}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  /**
+   * 绑定事件（切换即保存）
+   * @param {HTMLElement} view 设置页容器（#app-view）
+   */
+  function mount(view) {
+    const cardEl = view.querySelector('#quality-card');
+    if (!cardEl) { return; }
+
+    /**
+     * 保存单个键；成功返回 true，失败返回 false（调用方据此回滚开关）。
+     * 注意：这里必须把失败「告诉」调用方——早先在函数内吃掉异常，
+     * 导致下面 pairs 分支的 catch 永远不触发，开关会停在一个没保存成功的状态。
+     */
+    const save = async (key, value, after) => {
+      try {
+        await Api.call('/api/admin.php?route=quality_set', {
+          method: 'POST',
+          body: { [key]: value },
+          csrf: true,
+        });
+        if (after) { after(); }
+        App.flash('已保存');
+        return true;
+      } catch (err) {
+        AdminCommon.apiErr(err);
+        return false;
+      }
+    };
+
+    // 上下文模式
+    const modeSel = view.querySelector('#quality-ctx-mode');
+    if (modeSel) {
+      modeSel.addEventListener('change', () => {
+        const v = +modeSel.value;
+        save('context_guard_mode', v, () => {
+          const badge = view.querySelector('#quality-ctx-badge');
+          if (badge) {
+            badge.textContent = '上下文：' + (v === 0 ? '透明（不裁剪）' : (v === 1 ? '平衡' : '保护'));
+            badge.className = 'badge ' + (v === 0 ? 'on' : 'mid');
+          }
+        });
+      });
+    }
+
+    // 告警阈值（失焦保存，避免每敲一个数字就发一次请求）
+    const warn = view.querySelector('#quality-warn-tokens');
+    if (warn) {
+      warn.addEventListener('change', () => {
+        const v = Math.max(1, Math.min(100000000, parseInt(warn.value, 10) || 200000));
+        warn.value = v;
+        save('context_guard_warn_tokens', v);
+      });
+    }
+
+    // 五个开关
+    const pairs = [
+      ['#quality-identity-guard', 'model_identity_guard'],
+      ['#quality-protocol-validate', 'protocol_validate'],
+      ['#quality-param-guard', 'param_guard'],
+      ['#quality-response-integrity', 'response_integrity'],
+      ['#quality-log-fields', 'quality_log_fields'],
+    ];
+    pairs.forEach(([sel, key]) => {
+      const el = view.querySelector(sel);
+      if (!el) { return; }
+      el.addEventListener('change', async () => {
+        const on = el.checked ? 1 : 0;
+        el.disabled = true;                        // 防连点：请求期间禁用
+        const ok = await save(key, on);
+        if (!ok) { el.checked = !el.checked; }     // 保存失败：把开关拨回原状态
+        el.disabled = false;
+      });
+    });
+  }
+
+  return { card, mount };
+})();

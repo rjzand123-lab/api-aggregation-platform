@@ -13,6 +13,7 @@ require_once __DIR__ . '/router.php';
 require_once __DIR__ . '/proxy-config.php';
 require_once __DIR__ . '/payload-store.php';
 require_once __DIR__ . '/payload-alert.php';
+require_once __DIR__ . '/quality-log.php';
 
 /**
  * 更新某上游密钥的计数（成功/失败/总请求）。
@@ -115,33 +116,37 @@ function log_request(array $p): void
             [$dbBody, $dbErrorBody, $parts] = payload_db_fallback($body, $errorBody);
         }
     }
-    db()->prepare(
-        'INSERT INTO request_logs (client_key_id, source_id, source_key_id, source_key_note, model, stream, status, status_code, response_ms, ttft_ms, prompt_chars, error_message, prompt_tokens, completion_tokens, cached_tokens, request_body, upstream_error, payload_path, requested_at, recv_at, sent_at, resp_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([
-        $client ? (int)$client['id'] : null,
-        $source ? (int)$source['id'] : null,
-        $sourceKey ? (int)$sourceKey['id'] : null,
-        $sourceKey ? mb_substr((string)($sourceKey['note'] ?? ''), 0, 100, 'UTF-8') : '',
-        mb_substr($model, 0, 100, 'UTF-8'),
-        $stream ? 1 : 0,
-        $success ? 1 : 0,
-        $http,
-        $ms,
-        $ttftMs,
-        $chars,
-        mb_substr($error, 0, 500, 'UTF-8'),
-        (int)($tokens['prompt'] ?? 0),
-        (int)($tokens['completion'] ?? 0),
-        (int)($tokens['cached'] ?? 0),
-        $dbBody,
-        $dbErrorBody,
-        $payloadPath,
-        $requestedAt !== null ? $requestedAt : date('Y-m-d H:i:s'),
-        $recvTs !== null ? ts_datetime3($recvTs) : null,
-        $sentTs !== null ? ts_datetime3($sentTs) : null,
-        $respTs !== null ? ts_datetime3($respTs) : null,
-    ]);
+    $row = [
+        'client_key_id'     => $client ? (int)$client['id'] : null,
+        'source_id'         => $source ? (int)$source['id'] : null,
+        'source_key_id'     => $sourceKey ? (int)$sourceKey['id'] : null,
+        'source_key_note'   => $sourceKey ? mb_substr((string)($sourceKey['note'] ?? ''), 0, 100, 'UTF-8') : '',
+        'model'             => mb_substr($model, 0, 100, 'UTF-8'),
+        'stream'            => $stream ? 1 : 0,
+        'status'            => $success ? 1 : 0,
+        'status_code'       => $http,
+        'response_ms'       => $ms,
+        'ttft_ms'           => $ttftMs,
+        'prompt_chars'      => $chars,
+        'error_message'     => mb_substr($error, 0, 500, 'UTF-8'),
+        'prompt_tokens'     => (int)($tokens['prompt'] ?? 0),
+        'completion_tokens' => (int)($tokens['completion'] ?? 0),
+        'cached_tokens'     => (int)($tokens['cached'] ?? 0),
+        'request_body'      => $dbBody,
+        'upstream_error'    => $dbErrorBody,
+        'payload_path'      => $payloadPath,
+        'requested_at'      => $requestedAt !== null ? $requestedAt : date('Y-m-d H:i:s'),
+        'recv_at'           => $recvTs !== null ? ts_datetime3($recvTs) : null,
+        'sent_at'           => $sentTs !== null ? ts_datetime3($sentTs) : null,
+        'resp_at'           => $respTs !== null ? ts_datetime3($respTs) : null,
+    ];
+    // 质量诊断列（P1，docs/MODEL_QUALITY_GUARD_DESIGN.md 12.1）：同一个 INSERT 一并写，
+    // 不额外增加任何查询；开关关闭时该数组为空，落库语句与改造前完全一致。
+    $row += log_request_quality_fields($p['quality'] ?? []);
+    $cols = array_keys($row);
+    $marks = implode(', ', array_fill(0, count($cols), '?'));
+    db()->prepare('INSERT INTO request_logs (' . implode(', ', $cols) . ') VALUES (' . $marks . ')')
+        ->execute(array_values($row));
     // 超长载荷分段写库（仅落盘失败且单段超 2MB 时非空；不截断）
     if ($parts !== []) {
         payload_parts_write((int)db()->lastInsertId(), $parts);

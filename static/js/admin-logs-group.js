@@ -31,7 +31,7 @@
           <h3>请求明细（${T(g.items[0].client_name || '-')} · ${T(g.items[0].model)}）</h3>
           <p class="modal-sub">共 ${items.length} 次尝试（${T(g.start)} ~ ${T(g.end)}），按时间正序排列，成功与失败均列出</p>
           <table>
-            <tr><th>接收时间</th><th>返回时间</th><th>客户端</th><th>源</th><th>密钥备注</th><th>模型</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>Token</th><th>错误</th></tr>
+            <tr><th>接收时间</th><th>返回时间</th><th>客户端</th><th>源</th><th>密钥备注</th><th>模型</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>Token</th><th>诊断</th><th>错误</th></tr>
             ${items.map(i => `
               <tr>
                 <td class="mono" title="收到请求的时刻">${T(i.requested_at || i.created_at)}</td>
@@ -45,6 +45,7 @@
                 <td>${+i.status_code}</td>
                 <td title="上游耗时 ${+i.response_ms}ms｜首字 ${+i.ttft_ms >= 0 ? (+i.ttft_ms + 'ms') : '非流式/未捕获'}">${+i.response_ms}ms${+i.ttft_ms >= 0 ? ` <span class="muted">(首字 ${+i.ttft_ms}ms)</span>` : ''}</td>
                 <td class="mono">${tokCell(i)}</td>
+                ${window.LogsDiag ? window.LogsDiag.cell(i, T) : '<td class="muted">—</td>'}
                 <td class="muted" style="max-width:420px;white-space:pre-wrap;word-break:break-word;line-height:1.55;" title="${T(i.error_message)}">${T(i.error_message)}</td>
               </tr>`).join('')}
           </table>

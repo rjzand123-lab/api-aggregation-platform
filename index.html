@@ -176,7 +176,7 @@ curl https://你的域名/v1/messages \
   <div class="sec-head">
     <div class="sec-kicker">Pricing</div>
     <h2 class="sec-title">按 Token 计费，价格透明</h2>
-    <p class="sec-desc">单价单位「元 / 千 token」，输入与缓存命中分开计价。
+    <p class="sec-desc">单价单位「元 / 每百万 token」，与厂商官方报价同一口径；输入与缓存命中分开计价。
       部分模型按上游官方口径区分<b>高峰 / 空闲</b>时段（北京时间周一至周五 9:00–12:00、14:00–18:00 为高峰，其余为空闲），空闲单价为高峰的一半。</p>
   </div>
   <div class="price-wrap">
@@ -255,7 +255,7 @@ curl https://你的域名/v1/messages \
     </details>
     <details class="faq-item">
       <summary>为什么不同模型价格不一样？</summary>
-      <div class="faq-body">价格按各上游厂商公布的官方价折算，单位是「元 / 千 token」。输入、缓存命中、输出分开计价；
+      <div class="faq-body">价格按各上游厂商公布的官方价，单位是「元 / 每百万 token」。输入、缓存命中、输出分开计价；
         部分模型的官方价区分高峰与空闲时段，本站在对应时段自动切换单价。</div>
     </details>
     <details class="faq-item">
@@ -411,10 +411,12 @@ curl https://你的域名/v1/messages \
     if (v === null || v === undefined) return '—';
     var n = +v;
     if (n === 0) return '免费';
-    // 0.00002 这类极小值保留有效数字，避免显示成 0
-    if (n < 0.0001) return n.toFixed(5);
+    // 口径为「元 / 每百万 token」：常见值 0.02 ~ 60，按量级保留有效位并去掉多余的 0
+    if (n < 0.0001) return n.toFixed(6);
     if (n < 0.01) return n.toFixed(4);
-    return n.toFixed(3);
+    if (n < 1) return n.toFixed(3).replace(/\.?0+$/, '');
+    if (n < 100) return n.toFixed(2).replace(/\.?0+$/, '');
+    return n.toFixed(2);
   }
   function renderPrices(prices) {
     var tb = document.getElementById('price-rows');

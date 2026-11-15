@@ -5,6 +5,8 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/quality-record.php';
+
 /**
  * 单次转发（不含 WorkBuddy 刷新重试逻辑）。
  * 语义与原先的 forward_request 完全一致，拆分出来只为让 401 兜底能安全重入。
@@ -13,6 +15,9 @@ function forward_request_once(array $source, string $upstreamKey, array $body, b
 {
     // 每次尝试前清除首字节打点：换 Key / 401 兜底重入后，TTFT 应反映最终这次尝试
     stream_ttft_reset();
+    // 质量诊断（P1）：attempt_count = 本次客户端请求实际打了几次上游
+    // （换号/换源/400 清洗重试每次都会走到这里，因此就是真实的尝试次数）
+    quality_record_attempt();
     $up = upstream_build_request($source, $upstreamKey, $body, $stream);
     $ch = curl_init($up['url']);
     $retryAfter = null;
@@ -91,19 +96,21 @@ function forward_request_once(array $source, string $upstreamKey, array $body, b
     if ($respBody === false) {
         if ($streamErr !== null && $streamErr !== '') {
             // 上游以 SSE error 事件收尾（HTTP 仍是 200）：按失败上报，避免客户端半截流白等
-            return ['ok' => false, 'http' => $httpCode, 'body' => '', 'error' => $streamErr, 'retry_after' => $retryAfter];
+            return ['ok' => false, 'http' => $httpCode, 'body' => '', 'error' => $streamErr, 'retry_after' => $retryAfter, 'no_content' => stream_ttft_get() === null];
         }
         return ['ok' => false, 'http' => 0, 'body' => '', 'error' => '上游请求失败: ' . $curlErr, 'retry_after' => $retryAfter];
     }
     // 上游以 SSE error 事件收尾（HTTP 仍是 200，正文未产出任何内容）：
     // 必须按失败上报，否则会记成成功、客户端拿到一条「错误文本」当回答。
     if ($stream && $streamErr !== null && $streamErr !== '') {
-        return ['ok' => false, 'http' => $httpCode, 'body' => '', 'error' => $streamErr, 'retry_after' => $retryAfter];
+        // no_content=true 表示「一个字节都没发给客户端」(TTFT 未打点)，此时换账号/换源重试是安全的；
+        // 已经输出过部分内容时保持 false，绝不允许透明切换（否则客户端会收到两份拼接的回答）。
+        return ['ok' => false, 'http' => $httpCode, 'body' => '', 'error' => $streamErr, 'retry_after' => $retryAfter, 'no_content' => stream_ttft_get() === null];
     }
     // 流式传输中途断开（已收到响应头但 body 未传完）：必须标记失败，否则客户端收到半截 SSE
     // 却无 [DONE] 会白等到自身超时断开（表现为"请求自动结束"）。复读截断已清空 $curlErr，不误判。
     if ($stream && $curlErr !== '' && $httpCode > 0) {
-        return ['ok' => false, 'http' => $httpCode, 'body' => (string)$errBuf, 'error' => '上游传输中断: ' . $curlErr, 'retry_after' => $retryAfter];
+        return ['ok' => false, 'http' => $httpCode, 'body' => (string)$errBuf, 'error' => '上游传输中断: ' . $curlErr, 'retry_after' => $retryAfter, 'no_content' => stream_ttft_get() === null];
     }
     // 流式成功时 $respBody 为 bool true（输出已由 WRITEFUNCTION 接管），归一为空串；
     // 流式失败时它是缓存的上游错误 body，必须带回给调用方透传。

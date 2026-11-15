@@ -57,11 +57,13 @@ function trae_msg_truncate(array $m, int $cap): array
  * 连续的 tool 结果为一轮），从最新一轮往旧累加预算，装不下的早期轮整轮丢弃；
  * 最后按**原始顺序**输出保留的消息，system 消息永远保留。
  *
- * @param array $messages OpenAI chat messages
- * @param int   $budget   字符预算；<=0 表示不裁剪
+ * @param array  $messages OpenAI chat messages
+ * @param int    $budget   字符预算；<=0 表示不裁剪
+ * @param string $notePrefix 裁剪摘要的主体名（默认「trae 上下文」；通用上下文预算传
+ *                          「通用上下文」，避免非 Trae 渠道的日志里出现「trae 上下文裁剪」误导排查）
  * @return array 裁剪后的消息数组（顺序与原数组一致）
  */
-function trae_trim_messages(array $messages, int $budget): array
+function trae_trim_messages(array $messages, int $budget, string $notePrefix = 'trae 上下文'): array
 {
     if ($budget <= 0 || $messages === []) {
         return $messages;
@@ -167,8 +169,8 @@ function trae_trim_messages(array $messages, int $budget): array
     }
     if (count($out) !== count($messages)) {
         $note = sprintf(
-            'trae 上下文裁剪：%d → %d 条消息（预算 %d 字符，实际约 %d）',
-            count($messages), count($out), $budget, $used
+            '%s裁剪：%d → %d 条消息（预算 %d 字符，实际约 %d）',
+            $notePrefix, count($messages), count($out), $budget, $used
         );
         context_trim_note($note);
         error_log($note);

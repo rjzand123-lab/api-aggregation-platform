@@ -16,7 +16,9 @@ function upstream_invalid_param(?string $body): bool
         return false;
     }
     $b = strtolower($body);
-    foreach (['invalidparameter', 'invalid_request', 'invalid request', 'invalid parameter', 'invalid params'] as $needle) {
+    // 'invalid_parameter'：上游（如魔塔）返回 invalid_parameter_error，旧列表只有带空格/无分隔两种写法，
+    // 下划线形态漏匹配 → 该触发的清洗重试从未执行（实测 10 次 400 全部卡在这里）。
+    foreach (['invalidparameter', 'invalid_parameter', 'invalid_request', 'invalid request', 'invalid parameter', 'invalid params'] as $needle) {
         if (str_contains($b, $needle)) {
             return true;
         }

@@ -364,7 +364,7 @@
 - **结论**：2026-09-16 后台代理页四小问题修复：①订阅卡片「更新时间从未」= 后端 proxy_get 从不返回 sub_updated 字段（前端引用不存在的字段），已由 gen-config 写 proxy/sub_updated.txt + proxy_get 读文件按订阅数展开数组返回；②节点测速显示 0ms = mihomo history 失败测试 delay 记为 0，mihomo_nodes() 已过滤 delay<=0 为 null，前端 render/缓存同步处理 0 为无效；③前端测速 URL 写错 /proxy_mihomo_direct.php（实际文件 /proxy/mihomo-direct.php，根目录无此文件 → 404），已修正，且 mihomo-direct.php require 路径 __DIR__.'/common/bootstrap.php' 也错（应为 dirname(__DIR__).'/common'）；④节点排序下拉 #node-sort 从未绑定 change 事件（sortBy 永不更新），已补监听。死代码清理：删除 proxy_node_delay 路由（admin.php 白名单+路由块）及其唯一依赖 mihomo_delay/_mihomo_delay_single/_mihomo_delay_parallel/MIHOMO_TEST_URLS（内部调用无定义的 mihomo_base/mihomo_secret 属坏路径），删除 admin-proxy-nodes.js 的 window.selectNode（无调用）。前端 JS 改动已 bump admin/proxy.html 版本号 v2→v3。
 - **依据**：文件: common/proxy-mihomo.php、common/proxy-config.php、common/proxy-failover.php、proxy/gen-config.php、api/admin.php、static/js/admin-proxy.js、common/proxy-request.php、proxy-mihomo.php、gen-config.php、static/css/admin.css、api/admin-routes/proxy.php、common/proxy-mihomo-api.php、common/proxy-mihomo-ops.php、admin/proxy.html ｜ 实测: log 23:42:37 proxy_node_delay×5 全 499 + 23:42:52 route=me 499 + php-fpm slow.log v1 卡 31-39s；+ iptables 阻断 9091 复现（修复后 1.02s
 ## 反代渠道权限与档位体系
-- **结论**：新增「反代源权限收口」时必须同步加载依赖：source-perms.php 调用 relay_is_relay_source()/KEY_TYPE_RELAY（定义在 common/relay.php），但 relay.php 无任何文件 require 且权限 600（root建），导致 /v1/models、/v1/chat/completions、用户端源列表、聊天选源全线 500（2026-11-02 实测）。修复：source-perms.php 顶部自行 require_once relay.php（文件自包含，不依赖调用方）+ chmod 644/chown www:www。教训：①权限收口这类被多处引入的公共文件必须自加载依赖；②用户说「测试一下」前先跑真实网关请求，500 会被应用层 catch 吞成通用 JSON，需用 runtime/debug.on 调试开关才能拿到真实异常；③新建 PHP 文件一律 chown www:www + chmod 644，否则 www 读不到（同日 debug-hooks.php/relay.php 均中招）。</conclusion>
+- **结论**：新增「反代源权限收口」时必须同步加载依赖：source-perms.php 调用 relay_is_relay_source()/KEY_TYPE_RELAY（定义在 common/relay.php），但 relay.php 无任何文件 require 且权限 600（root建），导致 /v1/models、/v1/chat/completions、用户端源列表、聊天选源全线 500（2026-11-02 实测）。修复：source-perms.php 顶部自行 require_once relay.php（文件自包含，不依赖调用方）+ chmod 644/chown www:www。教训：①权限收口这类被多处引入的公共文件必须自加载依赖；②用户说「测试一下」前先跑真实网关请求，500 会被应用层 catch 吞成通用 JSON，需用 runtime/debug.on 调试开关才能拿到真实异常；③新建 PHP 文件一律 chown www:www + chmod 644，否则 www 读不到（同日 debug-hooks.php/relay.php 均中招）。
 - **结论**：移除 users.relay_enabled 逐用户开关（后台用户页「开/关反代」按钮删除，API user_relay_toggle 删除）；反代密钥(key_type=6)改由等级判定：仅 level>=4（特权）可创建，反代源只对反代密钥开放的隔离不变。数据库列保留但代码不再读写。用户端新增 `key_tiers_update` 允许改自己已有密钥档位：按本人等级二次校验（越界403/非本人404/反代密钥400），历史超额档位保留、只禁新增。
 - **结论**：反代不再是互斥类型：key_type=6 只表示可走反代渠道，key_tiers 掩码决定可走哪些普通档位，两者可并存。纯反代(key_tiers=0)仍只能用反代源；反代+档位则反代源与对应普通源都可用；普通密钥禁止 0 档。改档位时若原 key_type=6 必须保持，否则会被降级成普通密钥（实测踩过：key_tiers_update 曾用 key_type_from_mask(0) 把反代键改成 3）。管理端改档位从 curRow 判定是否反代，避免前端未回传 key_type 时丢失反代属性。
 - **结论**：管理员改密钥档位时，允许保留「历史上已授过、按新规则超出用户等级」的位（如旧全权限密钥含付费档），只禁止**新增**越权档位：判定条件 `(newMask & ~(allowed | curMask)) === 0`；前端改类型弹窗会提示「含历史付费档，保存时保留」并把超额位一并提交，避免一保存就悄悄降权。
@@ -456,3 +456,23 @@
 - **结论**：次要文字色 --ink-faint 在后台与首页两套主题都必须 ≥4.5:1（历史值 3.36/2.62 不达标，观感「灰得看不清」）；侧栏分组标题用 Excel 表头式（更大字号 + 铺底 + 组间间距为组内 15 倍）才能看出分块。
 - **依据**：用户反馈灰色字体看不清后实测：admin-theme.css 与 home-theme.css 的 --ink-faint 在深色主题对侧栏底 #0f141b 为 3.36:1、浅色对 #fbecef 为 2.62:1，均低于 WCAG AA 4.5。已统一改为深色 #7d8ba0(5.34:1)、浅色 #786267(4.90:1)，--text-tertiary 同步（共 48 处引用受益）。侧栏分组标题改 Excel 表头式：15px/700/--ink + --section-bg 铺底（中性叠加，深 1.27 / 浅 1.18 亮度比；原用 --panel-2 时浅色仅 1.038 看不出），导航项 13px、组内 gap 1px、组间 15px（相差 15 倍）。
 - **更新**：2026-11-13
+
+## 模型质量保障五模块（MODEL_QUALITY_GUARD）
+- **结论**：按 docs/MODEL_QUALITY_GUARD_DESIGN.md 实施 P1–P4：五模块（A 上下文预算 / B 模型身份 / C 协议校验 / D 参数分级 / E 响应完整性）全部默认「只观察不干预」，六个 settings 开关置 0 即回到改造前行为；诊断随现有 request_logs INSERT 一条写入（quality_log_fields=0 时该 INSERT 与改造前逐字一致），实测默认路径额外开销 3.5ms/41万字符。
+- **依据**：实现文件：common/{quality-config,quality-record,quality-request,quality-log,context-budget,context-trim,token-estimate,protocol-validate,protocol-validate-rules,param-profile,model-capability,model-identity-record,response-state,migrate-quality}.php、v1/quality-hooks.php、api/admin-routes/settings-quality.php、static/js/{model-capability-ui,admin-settings-quality}.js；迁移 v45 加 request_logs 17 列 + model_meta 7 列 + api_sources 2 列；单测 31 项全过、三协议真实请求验证通过
+- **更新**：2026-11-13
+
+## 质量保障补齐项（窗口填充与诊断生效）
+- **结论**：质量保障四处「写了但没生效」已补齐：①reasoning_content_stripped 由 upstream_normalize_openai_body 统计；②scripts/fetch-context-window.php 从 OpenRouter 官方目录填 model_meta.context_window（已填 10 个模型，规则=同家族候选值一致才采信，只写 NULL 行）；③/v1/models labels 输出 context_window/max_output_tokens；④日志页「诊断」列。已开 context_guard_mode=1（平衡），窗口 1,048,576 → 实际输入预算约 992k，历史最大请求 516k，对现有流量等价不裁剪。agnes×3 / sensenova-6.8-flash-lite / hy4free 厂商不在该目录，窗口仍 NULL，需后台手工填。
+- **依据**：scripts/fetch-context-window.php + common/proxy-upstream.php + v1/models.php + api/admin-routes/logs.php + static/js/admin-logs-diag.js；真实请求验证 trim_applied=1（26 条→6 条、5851→991 字符、上游 200）
+- **更新**：2026-11-14
+
+## 计价口径改为每百万token
+- **结论**：全站计价口径已由「元/千 token」改为「元/每百万 token」（2026-11-15）：计价除数统一引用 common/billing-helpers.php 的常量 BILLING_TOKENS_PER_UNIT=1000000（禁止再写字面量 1000/1000000）；迁移 v46（common/migrate-prices.php）把 price_rules 六个单价列一次性 ×1000，用 settings.billing_unit_per_million 做幂等标记（绝不能靠数值大小判断，否则 0 价规则或重复执行会放大 1000 倍）；同时换算家族兜底表 billing-family-price.php、seed-prices.sql/.php、scripts/seed-{deepseek,model}-prices.php、录入校验上限（0~100000）与全部展示文案（费率页/首页/公开价目 unit）。已实测 32 组 token 组合换算前后扣费完全一致。
+- **依据**：common/billing-helpers.php（常量 + 3 处除数）、common/migrate-prices.php、common/billing-family-price.php、api/admin-routes/prices.php、api/public.php、static/js/admin-prices.js、index.html、install/seed-prices.sql
+- **更新**：2026-11-15
+
+## 系统设置页分组布局
+- **结论**：系统设置页布局改为「左侧分组锚点 + 右侧分组落卡」（2026-11-15）：5 组 = 接入与模型（命名/路由ID）/ 资金与激励（营销）/ 安全与调试（会话/调试）/ 数据与诊断（载荷/CDN）/ 质量保障；骨架独立成 admin-settings-layout.js（shell+mount，IntersectionObserver 滚动联动高亮，窄屏≤900px 转顶部横向条），5 张基础卡片抽到 admin-settings-basics.js（xxxCard(数据) 模式，与 routing/cdn/quality 同构），主文件只做装配与事件绑定；样式单独 static/css/admin-settings.css 仅本页引用。顺带修复：quality 卡开关保存失败原先不回滚（save() 在内部吃掉异常导致 catch 永不触发），现 save 返回布尔、失败把开关拨回。
+- **依据**：admin/settings.html、static/js/admin-settings-{layout,basics,cdn,routing,quality}.js、static/css/admin-settings.css
+- **更新**：2026-11-15

@@ -16,16 +16,9 @@
 
   const view = document.getElementById('app-view');
   const T = App.esc;
-  /** 字节数 → 可读体积（与日志页口径一致） */
-  const fmtBytes = n => {
-    n = +n || 0;
-    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
-    if (n >= 1048576) return (n / 1048576).toFixed(2) + ' MB';
-    if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
-    return n + ' B';
-  };
+  // 字节格式化已随载荷卡片迁到 admin-settings-basics.js（fmtBytes），此处不再重复定义
 
-  let d, m, n, g, rt, pl, cdn;
+  let d, m, n, g, rt, pl, cdn, q;
   try { d = await Api.call('/api/admin.php?route=session_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
   try { m = await Api.call('/api/admin.php?route=marketing_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
   try { n = await Api.call('/api/admin.php?route=naming_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
@@ -41,6 +34,17 @@
   // CDN 真实 IP 同理：失败按「关闭」契约默认值渲染，不阻塞整页
   try { cdn = await Api.call('/api/admin.php?route=cdn_settings', {}, true); }
   catch (e) { cdn = { cdn_mode: 'off', cdn_trusted_cidrs: '', cdn_ip_header: 'x-forwarded-for', cdn_trust_all: 0, detected_ip: '' }; }
+  // 质量保障开关同理：失败按设计默认值（全部只观察）渲染，不阻塞整页
+  try { q = await Api.call('/api/admin.php?route=quality_settings', {}, true); }
+  catch (e) {
+    q = {
+      settings: {
+        context_guard_mode: '0', context_guard_warn_tokens: '200000', model_identity_guard: '0',
+        protocol_validate: '0', param_guard: '0', response_integrity: '0', quality_log_fields: '1',
+      },
+      meta: { models_total: 0, with_window: 0, with_tools: 0, with_mode: 0 },
+    };
+  }
 
   const namingRadios = Object.keys(n.modes || {}).map(k => {
     const opt = n.modes[k];
@@ -58,112 +62,42 @@
     return exs || '<span style="color:var(--ink-dim);">（当前没有启用源的模型可作示例）</span>';
   };
 
+  // ---------- 页面骨架：5 组锚点导航 + 分组落卡 ----------
   view.innerHTML = `
     <div class="view-head"><h2>系统设置</h2></div>
-    <div class="grid-2">
-    <div class="card" style="padding:18px 20px;">
-      <b>会话安全</b>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
-        管理端与个人中心各自独立的会话空闲超时：超过设定分钟数没有任何操作即自动登出
-        （<b>0 = 不限制</b>，默认）。适用于共用电脑或公网环境，降低会话被他人继续使用的风险。
-      </p>
-      <form id="idle-form" style="display:flex;gap:10px;align-items:flex-end;">
-        <div style="flex:1;">
-          <label>空闲超时（分钟）</label>
-          <input type="number" name="minutes" min="0" max="10080" value="${+d.idle_timeout}" required>
-        </div>
-        <button class="btn primary" type="submit">保存</button>
-      </form>
-    </div>
+    ${AdminSettingsLayout.shell([
+      {
+        id: 'g-access', title: '接入与模型',
+        note: '决定对外模型 ID 的形态与选源方式——客户端拿到的模型名、网关怎么挑源都在这里。',
+        cards: [AdminSettingsBasics.namingCard(namingRadios, namingPreview(n.mode)), AdminSettingsRouting.card(rt)],
+      },
+      {
+        id: 'g-funding', title: '资金与激励',
+        note: '新用户进门就与钱相关的两项：注册赠额、每日签到。',
+        cards: [AdminSettingsBasics.marketingCard(m)],
+      },
+      {
+        id: 'g-security', title: '安全与调试',
+        note: '会话存活与排障开关；调试模式会暴露内部路径，排障完记得关。',
+        cards: [AdminSettingsBasics.sessionCard(d), AdminSettingsBasics.debugCard(g)],
+      },
+      {
+        id: 'g-diagnostic', title: '数据与诊断',
+        note: '请求落盘与真实 IP 解析：影响成本、磁盘占用与按 IP 限速的准确性。',
+        cards: [AdminSettingsBasics.payloadCard(pl), AdminSettingsCdn.card(cdn)],
+      },
+      {
+        id: 'g-quality', title: '质量保障',
+        note: '模型上下文、协议结构、参数与响应的分级防护，默认全部只观察不干预。',
+        cards: [AdminSettingsQuality.card(q)],
+      },
+    ])}
+  `;
 
-    <div class="card" style="padding:18px 20px;">
-      <b>营销激励</b>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
-        注册赠额：新用户注册成功后自动入账（计入赠送余额，扣费优先扣赠送）。<b>0 = 不送。</b><br>
-        每日签到：登录用户在「我的钱包」页每日可签到一次，金额在设置区间内随机。
-      </p>
-      <form id="marketing-form" style="display:grid;gap:12px;">
-        <div>
-          <label>注册赠额（元）</label>
-          <input type="number" name="signup_bonus" min="0" max="1000" step="0.01" value="${m.signup_bonus}">
-        </div>
-        <div style="display:flex;gap:16px;align-items:center;">
-          <label style="display:flex;align-items:center;gap:6px;margin:0;">
-            <input type="checkbox" name="checkin_enabled" ${m.checkin_enabled ? 'checked' : ''}>
-            开启每日签到
-          </label>
-        </div>
-        <div style="display:flex;gap:10px;">
-          <div style="flex:1;">
-            <label>签到金额下限（元）</label>
-            <input type="number" name="checkin_min" min="0" max="100" step="0.01" value="${m.checkin_min}">
-          </div>
-          <div style="flex:1;">
-            <label>签到金额上限（元）</label>
-            <input type="number" name="checkin_max" min="0" max="100" step="0.01" value="${m.checkin_max}">
-          </div>
-        </div>
-        <button class="btn primary" type="submit">保存营销激励</button>
-      </form>
-    </div>
-
-    <div class="card" style="padding:18px 20px;">
-      <b>调试模式</b>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
-        打开后，页面右下角会出现错误浮层，逐条列出<b>级别 / 文件:行号 / 消息 / 堆栈</b>，
-        API 请求写入 <code>runtime/debug.log</code>。关闭后错误只进 PHP 日志，用户看不到任何细节。
-        <b>排障完务必关掉</b>：开着会把内部路径暴露给自己（仅管理员可见，普通用户无此页面）。
-      </p>
-      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-        <label class="sw">
-          <input type="checkbox" id="debug-switch" ${+g.enabled ? 'checked' : ''}>
-          <span class="sw-track"><span class="sw-knob"></span></span>
-          <span class="sw-label">当前：${+g.enabled ? '已开启' : '已关闭'}</span>
-        </label>
-        <button class="btn" id="debug-clear" type="button">清空 debug.log</button>
-        <span class="sw-note">日志 ${(+g.log_bytes / 1024).toFixed(1)} KB · 配置文件默认：${+g.config_default ? '开' : '关'}</span>
-      </div>
-    </div>
-
-    <div class="card" style="padding:18px 20px;">
-      <b>请求载荷记录</b>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
-        开启后，每次 /v1 请求的<b>完整请求体</b>与上游错误体会压缩落到
-        <code>runtime/logs/payload/</code>，请求日志页每行出现「查看请求」，可回看那次对话上游实际收到的参数。
-        <b>默认关闭</b>：单条载荷常有 MB 级（一个长对话约 1.4MB），记录属于纯排障开销。
-        关闭后不再记录新载荷，<b>历史已落盘的文件不受影响</b>；需要清理可在请求日志页用「清理日志」按保留期一并删除。
-        <br>开启时保证<b>不截断</b>：正文完整落盘（文件无大小上限），落盘失败降级写库时超长内容自动分段存储，绝不切掉 JSON 尾部参数。
-      </p>
-      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-        <label class="sw">
-          <input type="checkbox" id="payload-switch" ${+pl.enabled ? 'checked' : ''}>
-          <span class="sw-track"><span class="sw-knob"></span></span>
-          <span class="sw-label">当前：${+pl.enabled ? '已开启' : '已关闭'}</span>
-        </label>
-        <span class="sw-note">已落盘 ${+pl.files || 0} 个文件 · 占用 ${fmtBytes(pl.bytes)}</span>
-      </div>
-    </div>
-
-    <div class="card span-2" style="padding:18px 20px;">
-      <b>模型命名模式</b>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
-        决定 <code>/v1/models</code> 里所有模型 ID 的前缀样式，切换后<b>全局立即生效</b>（settings 无缓存）。
-        旧客户端兼容期内照常可用：<code>free/mid/high/paid</code> 始终能被解析，不必连夜改配置；
-        新客户端请按下方所选模式的示例调用。模型名变更不影响费率/标签（库中存的是不含前缀的裸名）。
-      </p>
-      <div id="naming-radios" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;">${namingRadios}</div>
-      <div style="margin:14px 0 4px;font-size:12.5px;color:var(--ink-dim);">当前模式示例（取自启用源真实模型）：</div>
-      <div id="naming-preview" style="display:flex;gap:8px;flex-wrap:wrap;">${namingPreview(n.mode)}</div>
-      <button class="btn primary" id="naming-save" style="margin-top:14px;">保存命名模式</button>
-    </div>
-
-    ${AdminSettingsRouting.card(rt)}
-
-    ${AdminSettingsCdn.card(cdn)}
-    </div>`;
-
+  AdminSettingsLayout.mount(view);
   AdminSettingsRouting.mount(view);
   AdminSettingsCdn.mount(view);
+  AdminSettingsQuality.mount(view);
 
   document.getElementById('idle-form').addEventListener('submit', async e => {
     e.preventDefault();

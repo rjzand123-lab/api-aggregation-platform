@@ -140,16 +140,21 @@ function try_source_keys(array $source, array $keys, array $body, bool $stream, 
             if (in_array((int)$at['result']['http'], rate_limit_codes_of($source), true)) {
                 key_cooldown_mark((int)$sk['id']);
             }
-            // 流式：仅 HTTP 2xx 空内容/部分内容才短路（避免客户端收到两段回复）
-            // 429/5xx 必须继续换 Key
-            if ($stream && $at['result']['http'] > 0 && $at['result']['http'] < 400) {
+            // 流式：仅 HTTP 2xx 且**已经向客户端输出过内容**才短路（避免客户端收到两段回复）。
+            // no_content=true 表示上游回 2xx 但一个字节都没产出（Trae 用 200 包业务错误码：
+            // 4026 上下文超限 / 4008 配额用尽），此时换账号或换源重试是安全的，不能直接判死。
+            // 429/5xx 必须继续换 Key。
+            if ($stream && $at['result']['http'] > 0 && $at['result']['http'] < 400 && empty($at['result']['no_content'])) {
                 return ['result' => $at['result'], 'source' => $source, 'source_key' => $sk, 'usage' => $at['usage']];
             }
             $passFail = $at['result'];
             // 上游明确说积分/额度用完：立刻把该账号缓存成 0，下一次请求直接跳过它，
             // 不必每个请求都去撞一次「余额不足」。
-            if (relay_upstream_credit_exhausted((string)($at['result']['body'] ?? ''))) {
-                relay_credit_gate_mark_empty($source, $keyPlain, upstream_fail_hint((string)($at['result']['body'] ?? '')));
+            // 必须同时看 error：流式 200-信封错误（Trae 4008）的 body 是空的，原因写在 error 里，
+            // 只查 body 会让这类账号永远不被标记（实测 91 次反复撞同一批已耗尽账号）。
+            $creditText = (string)($at['result']['body'] ?? '') . "\n" . (string)($at['result']['error'] ?? '');
+            if (relay_upstream_credit_exhausted($creditText)) {
+                relay_credit_gate_mark_empty($source, $keyPlain, upstream_fail_hint($creditText));
                 $passFail['no_credit'] = true;
             }
             $httpOfKey = (int)$at['result']['http'];

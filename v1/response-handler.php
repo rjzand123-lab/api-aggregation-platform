@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../common/responses.php';
 require_once __DIR__ . '/../common/anthropic.php';
+require_once __DIR__ . '/../common/response-state.php'; // 模块 E：响应五类状态
 
 function handle_successful_response(
     array $resp, 
@@ -52,8 +53,12 @@ function handle_successful_response(
         } else {
             $up = json_decode($r['body'], true);
             $tokens = extract_usage_tokens(is_array($up) ? ($up['usage'] ?? null) : null, false);
+            // 非流式：从完整响应体补采 finish_reason / 工具调用个数（流式在 stream-frames 采集）
+            response_state_capture_meta((string)$r['body']);
         }
     }
+    // 模块 E：响应完整性状态（默认不落库，response_integrity=1 才写 response_state）
+    response_state_classify($r, $stream, (string)$r['body']);
     
     log_request([
         'client'       => $client,
@@ -147,6 +152,8 @@ function handle_failed_response(
         fastcgi_finish_request();
     }
     
+    // 模块 E：失败侧的响应完整性分类（零输出 / 错误信封 / 解析失败 / 传输中断 / 客户端断开）
+    response_state_classify($r, $stream, (string)$r['body']);
     log_request([
         'client'       => $client,
         'source'       => $used,

@@ -23,7 +23,7 @@ function billing_rule_input(array $b): array
     $prices = [];
     foreach (['input_price', 'output_price', 'cached_price'] as $f) {
         $v = round((float)($b[$f] ?? 0), 6);
-        if ($v < 0 || $v > 1000) { api_err('单价须为 0 至 1000 之间的数字（元/千token）'); }
+        if ($v < 0 || $v > 100000) { api_err('单价须为 0 至 100000 之间的数字（元/每百万 token）'); }
         $prices[$f] = $v;
     }
     // 谷时价：未填写（空串/null）即 NULL = 该规则不分峰谷，保持向后兼容
@@ -35,7 +35,7 @@ function billing_rule_input(array $b): array
             continue;
         }
         $v = round((float)$raw, 6);
-        if ($v < 0 || $v > 1000) { api_err('谷时单价须为 0 至 1000 之间的数字（元/千token）'); }
+        if ($v < 0 || $v > 100000) { api_err('谷时单价须为 0 至 100000 之间的数字（元/每百万 token）'); }
         $offpeak[$f] = $v;
     }
     // 模型名归一：保证「同一模型的不同写法」落到同一条规则上（如 deepseek-v4-flash -> deepseek-flash）

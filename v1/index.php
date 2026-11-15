@@ -70,8 +70,17 @@ $hasMultimodal = $isAnthropic ? false : body_has_multimodal($body);
 
 // ---------- 协议转换 ----------
 require_once __DIR__ . '/protocol-convert.php';
+// 归一前的原始体：供模块 C 对比「system 是否丢失 / 角色顺序是否被打乱」
+$rawBody = $body;
 $body = convert_to_chat_format($body, $route, $isAnthropic);
 validate_messages($body['messages'] ?? [], $body);
+
+// ---------- 质量保障钩子（P1/P2）：入站结构诊断 + 协议校验 ----------
+// 客户端协议在这里一次算好：后面既用于日志的 protocol_in，也用于 upstream 输出协议。
+// 细节见 v1/quality-hooks.php（默认只记录；protocol_validate=1 才拦截非法 tool 配对）。
+$clientProtocol = $isResponses ? 'responses' : ($isAnthropic ? 'anthropic' : 'chat');
+require_once __DIR__ . '/quality-hooks.php';
+quality_hook_request($body, $clientProtocol, $rawBody);
 
 // ---------- 限流等待（流式不结束对话） ----------
 // 上游 429/源冷却时，流式请求不再直接回 429：发 SSE 注释行保活并等待配额恢复后继续。
@@ -148,8 +157,11 @@ while (true) {
     // 3) 请求预处理 + 转发
     require_once __DIR__ . '/request-prep.php';
     $upstreamBody = prepare_upstream_request($body, $source, $model, $keyType, $userId, $hasMultimodal);
+    // ---------- 质量保障钩子（P1/P3/P2/P4）：出站前处理 ----------
+    // 顺序按设计第 4 章：⑧ 上下文预算/裁剪 → 记录实际发送形态 → ⑦ 参数分级 → ⑤ 身份。
+    // 默认全部「只观察」：透明模式不裁剪、参数只记档案、身份只记录。
+    $upstreamBody = quality_hook_upstream($upstreamBody, $source, $model, $body, $client);
     $t0 = microtime(true);
-    $clientProtocol = $isResponses ? 'responses' : ($isAnthropic ? 'anthropic' : 'chat');
     // 密钥级复读熔断开关：默认关（原样透传）；开启的密钥流式输出挂载复读检测（防模型复读死循环烧额度）
     $repDetect = !empty($client['rep_detect']) ? true : false;
     $resp = proxy_with_failover($source, $upstreamBody, $stream, $model, $keyType, $clientProtocol, $userId, $autoMode, $modelTier, $repDetect);
@@ -177,6 +189,11 @@ $ttftMs = $ttftTs !== null ? max(0, (int)round(($ttftTs - $t0) * 1000)) : -1;
 $r = $resp['result'];
 $used = $resp['source'];
 $usedModel = $resp['model'] ?? $model;
+
+// ---------- 质量保障钩子（P4）：身份变更留痕 ----------
+// 换源/换模型会写 identity_change_reason；model_identity_guard=1 时拦截「显式指定却被换模型」。
+// 响应五类状态由 response-handler 在写完响应后判定（客户端断开只有那时才准确）。
+quality_hook_response($resp, $source, $model, !empty($autoMode));
 
 // ---------- 输出 ----------
 require_once __DIR__ . '/response-handler.php';

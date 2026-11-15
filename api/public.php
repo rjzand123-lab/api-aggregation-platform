@@ -108,7 +108,7 @@ if ($route === 'sources') {
     pub_ok(['models' => $out]);
 } elseif ($route === 'prices') {
     // 公开价目表（首页展示用）：只返回「全站+精确模型」规则，不含源级价与备注等内部信息。
-    // 单价单位「元/千 token」，与后台费率页一致；缺 *_offpeak 的模型表示该模型不分峰谷。
+    // 单价单位「元/每百万 token」，与后台费率页一致；缺 *_offpeak 的模型表示该模型不分峰谷。
     $rows = db()->query(
         'SELECT model, input_price, output_price, cached_price,
                 input_price_offpeak, output_price_offpeak, cached_price_offpeak
@@ -129,7 +129,7 @@ if ($route === 'sources') {
             'cached_offpeak' => $r['cached_price_offpeak'] === null ? null : (float)$r['cached_price_offpeak'],
         ];
     }
-    pub_ok(['prices' => $out, 'unit' => '元/千token']);
+    pub_ok(['prices' => $out, 'unit' => '元/每百万token']);
 } else {
     http_response_code(404);
     echo json_encode(['error' => 'unknown route']);

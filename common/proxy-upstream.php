@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/router.php';
 require_once __DIR__ . '/anthropic.php';
+// 质量诊断（reasoning_content_stripped 计数）：公共文件自带依赖，不指望调用方已加载
+require_once __DIR__ . '/quality-record.php';
 // WorkBuddy 相关文件不在此处顶层加载：本文件是所有渠道请求的必经之路，
 // 顶层 require 一旦因部署问题（权限位/文件缺失/语法错）失败，会把 OpenAI、
 // Anthropic 渠道一起拖成 500（2026-11-02 就因新文件权限 600 全站 500 过一次）。
@@ -82,10 +84,14 @@ function upstream_normalize_openai_body(array $body): array
 {
     if (isset($body['messages']) && is_array($body['messages'])) {
         $messages = [];
+        $stripped = 0; // 质量诊断（设计 8.3）：被剥掉 reasoning_content 的消息数
         foreach ($body['messages'] as $m) {
             if (!is_array($m)) {
                 $messages[] = $m;
                 continue;
+            }
+            if (isset($m['reasoning_content'])) {
+                $stripped++;
             }
             unset($m['reasoning_content']);
             if (($m['role'] ?? '') === 'assistant' && ($m['content'] ?? null) === null) {
@@ -94,6 +100,10 @@ function upstream_normalize_openai_body(array $body): array
             $messages[] = $m;
         }
         $body['messages'] = $messages;
+        // 只记录、不改行为：观察是否有模型因丢掉思考链路而表现异常（设计 8.3「先记录，再决定是否分级」）
+        if ($stripped > 0) {
+            quality_record(['reasoning_content_stripped' => $stripped]);
+        }
     }
     return $body;
 }

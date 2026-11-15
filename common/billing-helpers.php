@@ -11,6 +11,18 @@ require_once __DIR__ . '/billing-peak.php';
 require_once __DIR__ . '/billing-model-canonical.php';
 require_once __DIR__ . '/billing-family-price.php';
 
+/**
+ * 单价计价分母：price_rules 里存的是「元 / 每百万 token」。
+ *
+ * 历史上本系统存「元 / 每千 token」（厂商报价多为元/百万，折算成千是小数量级），
+ * 2026-11-15 起全站统一为「元 / 每百万 token」：与厂商官方报价同一口径，看数字不用换算。
+ * 迁移步骤 v46 已把 price_rules 存量数值 ×1000 一次性换算；此后改价一律按百万填。
+ *
+ * 禁止在别处再写 1000 / 1000000 字面量做计价除数——统一引用本常量，
+ * 否则改口径时必然漏改一处而算错钱。
+ */
+const BILLING_TOKENS_PER_UNIT = 1000000;
+
 /** 余额拦截开关：0=只记账不拦截（新装/升级默认，避免存量密钥因余额 0 被拒） 1=余额不足直接拒 */
 function billing_enforced(): bool
 {
@@ -112,7 +124,7 @@ function billing_price(int $sourceId, string $model): ?array
     return $row;
 }
 
-/** 按 token 计价：输入不含命中缓存的部分，缓存部分走 cached_price */
+/** 按 token 计价：输入不含命中缓存的部分，缓存部分走 cached_price（单价口径：元/每百万 token） */
 function billing_cost(?array $price, array $tokens): float
 {
     if ($price === null) {
@@ -124,7 +136,7 @@ function billing_cost(?array $price, array $tokens): float
     $gross = ($prompt - $cached) * (float)$price['input_price']
            + $cached * (float)$price['cached_price']
            + $output * (float)$price['output_price'];
-    return round($gross / 1000, 6);
+    return round($gross / BILLING_TOKENS_PER_UNIT, 6);
 }
 
 /**
@@ -148,9 +160,9 @@ function billing_spend_parts(int $uid, ?string $since, float $total): array
             continue;
         }
         $p = (int)$r['p']; $cached = (int)$r['cached']; $c = (int)$r['c'];
-        $unc += max(0, $p - $cached) * (float)$price['input_price'] / 1000;
-        $hit += $cached * (float)$price['cached_price'] / 1000;
-        $out += $c * (float)$price['output_price'] / 1000;
+        $unc += max(0, $p - $cached) * (float)$price['input_price'] / BILLING_TOKENS_PER_UNIT;
+        $hit += $cached * (float)$price['cached_price'] / BILLING_TOKENS_PER_UNIT;
+        $out += $c * (float)$price['output_price'] / BILLING_TOKENS_PER_UNIT;
     }
     $sum = $unc + $hit + $out;
     if ($sum > 0 && $total > 0 && abs($sum - $total) > 0.0000005) {

@@ -112,9 +112,9 @@ function migrate_source_cooldown(): void
 function migrate_billing_peak(): void
 {
     foreach ([
-        'input_price_offpeak'  => ['input_price',  '空闲时段输入单价 元/千token（NULL=不分峰谷）'],
-        'output_price_offpeak' => ['output_price', '空闲时段输出单价 元/千token（NULL=不分峰谷）'],
-        'cached_price_offpeak' => ['cached_price', '空闲时段缓存命中单价 元/千token（NULL=不分峰谷）'],
+        'input_price_offpeak'  => ['input_price',  '空闲时段输入单价 元/每百万token（NULL=不分峰谷）'],
+        'output_price_offpeak' => ['output_price', '空闲时段输出单价 元/每百万token（NULL=不分峰谷）'],
+        'cached_price_offpeak' => ['cached_price', '空闲时段缓存命中单价 元/每百万token（NULL=不分峰谷）'],
     ] as $col => [$after, $cmt]) {
         if (!db_has_column('price_rules', $col)) {
             db()->prepare("ALTER TABLE price_rules ADD COLUMN {$col} DECIMAL(12,6) NULL COMMENT '{$cmt}' AFTER {$after}")->execute();

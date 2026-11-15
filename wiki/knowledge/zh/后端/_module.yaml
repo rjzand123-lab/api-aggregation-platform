@@ -3,6 +3,7 @@ module_path: 后端
 title: 后端核心模块
 scope:
     - common/**
+    - v1/**
     - api/**
     - install/**
     - proxy/**

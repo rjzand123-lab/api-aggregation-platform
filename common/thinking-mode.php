@@ -91,3 +91,18 @@ function thinking_mode_label(int $mode): string
         default => '自动（deepseek 名才注入）',
     };
 }
+
+/**
+ * 本次请求最终生效的 thinking 模式（模型级优先 → 源级 → 自动）。
+ *
+ * 抽出来是为了让「真正决定注入策略的地方」（v1/request-prep.php）与
+ * 「只做记录的地方」（common/param-profile.php 的参数档案）用的是同一份判定，
+ * 否则档案里写的模式与实际发出去的行为可能不一致。
+ */
+function thinking_mode_effective(array $source, string $model): int
+{
+    $modelMode = thinking_mode_model((int)($source['id'] ?? 0), $model);
+    return $modelMode !== THINKING_MODE_AUTO
+        ? $modelMode
+        : thinking_mode_norm($source['thinking_mode'] ?? THINKING_MODE_AUTO);
+}

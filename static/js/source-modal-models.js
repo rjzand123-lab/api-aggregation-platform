@@ -52,6 +52,7 @@ const SourceModels = (() => {
               <option value="1" ${(+(m.thinkingMode || 0)) === 1 ? 'selected' : ''}>thinking 注入</option>
               <option value="2" ${(+(m.thinkingMode || 0)) === 2 ? 'selected' : ''}>thinking 不注入</option>
             </select>
+            ${typeof ModelCapabilityUI !== 'undefined' ? ModelCapabilityUI.html(m, i) : ''}
             <span class="mi-speed" title="最近测速结果">${m.meta.speed_ms ? m.meta.speed_ms + 'ms' : '—'}</span>
           </span>
         </div>`).join('');
@@ -71,6 +72,8 @@ const SourceModels = (() => {
       }));
       // 手工填档位：逗号分隔的原生档位（light/high/extra_high）。
       // 快照没解析出档位时用它补；填了即视为「支持思考」，清空即取消声明。
+      // 模型能力字段（上下文窗口/最大输出/工具支持/上下文模式）：写回 models[i].cap
+      if (typeof ModelCapabilityUI !== 'undefined') { ModelCapabilityUI.bind(box, models); }
       box.querySelectorAll('.mi-effort-input').forEach(inp => inp.addEventListener('input', () => {
         const m = models[+inp.dataset.i];
         const arr = inp.value.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean);

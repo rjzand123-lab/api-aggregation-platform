@@ -1,0 +1,112 @@
+/* ============================================================
+   模型能力控件（模块 A/D 的配置入口）
+   职责：在「API 源 → 模型列表」每行渲染 上下文窗口 / 最大输出 / 工具支持 / 上下文模式
+        四个能力字段，并把改动写回前端 models 状态（由 source-modal 随 model_meta 提交）。
+   为什么单独一个文件：source-modal-models.js 已接近 200 行上限，能力字段又是
+        admin 与 user 两个弹窗共用的同一套控件，抽出来避免两边各写一份。
+   三态约定（docs/MODEL_QUALITY_GUARD_DESIGN.md 8.4）：空 = 未知（后端存 NULL，
+        绝不推断）；工具支持/上下文模式是下拉选择，天然三态。
+   关联：static/js/source-modal-models.js（调用）、static/js/user-source-modal-models.js（调用）、
+        common/model-meta.php（落库）、common/context-budget.php（消费）。
+   ============================================================ */
+'use strict';
+
+const ModelCapabilityUI = (() => {
+
+  /** 三态下拉的选项（0/1/2 或空） */
+  const TRISTATE = (val, unknownText, yesText, noText, thirdValue, thirdText) => {
+    const v = (val === null || val === undefined || val === '') ? '' : String(val);
+    const opts = [
+      `<option value="" ${v === '' ? 'selected' : ''}>${unknownText}</option>`,
+      `<option value="1" ${v === '1' ? 'selected' : ''}>${yesText}</option>`,
+      `<option value="0" ${v === '0' ? 'selected' : ''}>${noText}</option>`,
+    ];
+    if (thirdValue !== undefined) {
+      opts.push(`<option value="${thirdValue}" ${v === String(thirdValue) ? 'selected' : ''}>${thirdText}</option>`);
+    }
+    return opts.join('');
+  };
+
+  /**
+   * 单行能力字段的 HTML（插到 .mi-meta 里）
+   * @param {object} m 模型状态项（含 cap 子对象）
+   * @param {number} i 原始索引（过滤不影响）
+   */
+  function html(m, i) {
+    const cap = m.cap || {};
+    return `
+      <input type="number" class="mi-ctxw-input" data-i="${i}" min="0" max="20000000" step="1000"
+        placeholder="窗口" value="${cap.context_window ? +cap.context_window : ''}"
+        title="模型上下文窗口（token，如 128000）。留空=未知：上下文模块对该模型走「透明模式」，绝不裁剪">
+      <input type="number" class="mi-maxout-input" data-i="${i}" min="0" max="1000000" step="256"
+        placeholder="最大输出" value="${cap.max_output_tokens ? +cap.max_output_tokens : ''}"
+        title="最大输出 token（如 8192）。留空=未知：预算计算只按客户端 max_tokens 预留">
+      <select class="mi-tools-sel" data-i="${i}" title="是否支持工具调用（tools）。选「不支持」且开启参数分级时，带 tools 的请求会被明确拒绝而不是静默摘掉">
+        ${TRISTATE(cap.supports_tools, '工具:未知', '工具:支持', '工具:不支持')}
+      </select>
+      <select class="mi-ctxmode-sel" data-i="${i}" title="上下文模式：跟随=用全局设置；透明=不裁剪只告警；平衡=超预算按完整轮次裁剪；保护=用窗口 60% 的更严预算">
+        ${TRISTATE(cap.context_mode === 2 ? 2 : (cap.context_mode === 1 ? 1 : (cap.context_mode === 0 ? 0 : '')), '上下文:跟随', '上下文:平衡', '上下文:透明', 2, '上下文:保护')}
+      </select>`;
+  }
+
+  /** 数字输入 → 整数或 null（清空即未知） */
+  const numOrNull = el => {
+    const raw = el ? String(el.value).trim() : '';
+    if (raw === '') return null;
+    const n = parseInt(raw, 10);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+
+  /** 三态下拉 → 0/1/2 或 null */
+  const triOrNull = el => {
+    const raw = el ? String(el.value).trim() : '';
+    if (raw === '') return null;
+    const n = parseInt(raw, 10);
+    return n === 0 || n === 1 || n === 2 ? n : null;
+  };
+
+  /**
+   * 绑定事件：一律写回 models[i].cap，保存时由 source-modal 一并提交
+   * @param {HTMLElement} box    模型列表容器
+   * @param {Array}       models 模型状态数组（引用共享）
+   */
+  function bind(box, models) {
+    if (!box || !Array.isArray(models)) return;
+    const capOf = i => (models[i].cap = models[i].cap || {});
+    box.querySelectorAll('.mi-ctxw-input').forEach(el => el.addEventListener('input', () => {
+      capOf(+el.dataset.i).context_window = numOrNull(el);
+    }));
+    box.querySelectorAll('.mi-maxout-input').forEach(el => el.addEventListener('input', () => {
+      capOf(+el.dataset.i).max_output_tokens = numOrNull(el);
+    }));
+    box.querySelectorAll('.mi-tools-sel').forEach(el => el.addEventListener('change', () => {
+      capOf(+el.dataset.i).supports_tools = triOrNull(el);
+    }));
+    box.querySelectorAll('.mi-ctxmode-sel').forEach(el => el.addEventListener('change', () => {
+      capOf(+el.dataset.i).context_mode = triOrNull(el);
+    }));
+  }
+
+  /** 从后端返回的 model_meta 行读取能力（编辑既有源时回填） */
+  function fromMeta(m) {
+    return {
+      context_window: (m && m.context_window !== undefined) ? m.context_window : null,
+      max_output_tokens: (m && m.max_output_tokens !== undefined) ? m.max_output_tokens : null,
+      supports_tools: (m && m.supports_tools !== undefined) ? m.supports_tools : null,
+      context_mode: (m && m.context_mode !== undefined) ? m.context_mode : null,
+    };
+  }
+
+  /** 保存时并入 model_meta 的那几个字段 */
+  function toPayload(cap) {
+    const c = cap || {};
+    return {
+      context_window: c.context_window === undefined ? null : c.context_window,
+      max_output_tokens: c.max_output_tokens === undefined ? null : c.max_output_tokens,
+      supports_tools: c.supports_tools === undefined ? null : c.supports_tools,
+      context_mode: c.context_mode === undefined ? null : c.context_mode,
+    };
+  }
+
+  return { html, bind, fromMeta, toPayload };
+})();

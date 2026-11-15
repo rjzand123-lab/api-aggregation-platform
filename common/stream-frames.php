@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/proxy-utils.php';
 require_once __DIR__ . '/responses.php';
+require_once __DIR__ . '/quality-record.php'; // 质量诊断（finish_reason / 工具调用个数）
 
 /** 选出「chat SSE → 客户端协议」出口转换器；chat 客户端无需转换 */
 function stream_client_converter(string $outProtocol, string $modelHint): ?callable
@@ -80,6 +81,17 @@ function stream_scan_chat(string $chunk, bool &$frSeen, array &$streamMeta, bool
         $choice = $j['choices'][0] ?? null;
         if (is_array($choice) && isset($choice['finish_reason']) && $choice['finish_reason'] !== null && $choice['finish_reason'] !== '') {
             $frSeen = true;
+            // 质量诊断（P1）：记录真实结束原因，事后可区分「正常 stop」与「被截断 length」
+            quality_record_finish((string)$choice['finish_reason']);
+        }
+        // 质量诊断（P1）：流式工具调用按 index 计数（同一 index 会分多帧增量，取最大 index+1）
+        $deltaTc = is_array($choice) ? ($choice['delta']['tool_calls'] ?? null) : null;
+        if (is_array($deltaTc)) {
+            $maxIdx = -1;
+            foreach ($deltaTc as $k => $tc) {
+                $maxIdx = max($maxIdx, is_array($tc) && isset($tc['index']) ? (int)$tc['index'] : (int)$k);
+            }
+            quality_record_tool_calls($maxIdx + 1);
         }
     }
 }

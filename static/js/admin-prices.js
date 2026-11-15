@@ -11,7 +11,15 @@
   const view = document.getElementById('app-view');
   const T = App.esc;
   const { apiErr } = AdminCommon;
-  const price = n => (+n || 0).toFixed(4);
+  // 单价展示：口径为「元/每百万 token」，数值量级 0~60 常见，极小值（如 0.02）也要看清
+  const price = n => {
+    const v = +n || 0;
+    if (v === 0) return '0';
+    if (v < 0.01) return v.toFixed(4);   // 0.0002 这类极小价保留有效小数
+    if (v < 1) return v.toFixed(3);
+    if (v < 100) return v.toFixed(2).replace(/\.?0+$/, '');
+    return v.toFixed(2);
+  };
   let sources = [];
 
   try {
@@ -36,7 +44,7 @@
       </div>
       <div class="card">
         <table>
-          <tr><th>适用范围</th><th>模型</th><th>输入(元/千)</th><th>输出(元/千)</th><th>缓存命中(元/千)</th><th>空闲时段(元/千)</th><th>状态</th><th>备注</th><th>操作</th></tr>
+          <tr><th>适用范围</th><th>模型</th><th>输入(元/百万)</th><th>输出(元/百万)</th><th>缓存命中(元/百万)</th><th>空闲时段(元/百万)</th><th>状态</th><th>备注</th><th>操作</th></tr>
           <tbody id="rule-rows"></tbody>
         </table>
         ${rules.length ? '' : '<p class="empty">还没有费率规则，所有调用都不计费</p>'}
@@ -84,25 +92,25 @@
       <div class="modal">
         <button class="modal-close" data-close>×</button>
         <h3>${isEdit ? '编辑费率' : '新增费率'}</h3>
-        <p class="modal-sub">单价单位：元 / 千 token。输入单价只作用于「未命中缓存」的输入部分。<br>空闲时段单价留空 = 该规则不分峰谷（全天同价）；填了就按 DeepSeek 官方峰谷口径生效：北京时间周一至周五 9:00-12:00 / 14:00-18:00 为高峰，其余为空闲。</p>
+        <p class="modal-sub">单价单位：元 / 每百万 token（与厂商官方报价同一口径，如 DeepSeek 输入 2 元/百万就填 2）。输入单价只作用于「未命中缓存」的输入部分。<br>空闲时段单价留空 = 该规则不分峰谷（全天同价）；填了就按 DeepSeek 官方峰谷口径生效：北京时间周一至周五 9:00-12:00 / 14:00-18:00 为高峰，其余为空闲。</p>
         <form id="rule-form">
           <label>适用源</label>
           <select name="source_id">${opts}</select>
           <label>模型（留空或 * 表示该范围内所有模型）</label>
           <input type="text" name="model" value="${App.esc(v(rule && rule.model))}" placeholder="deepseek-chat 或 *">
           <label>输入单价</label>
-          <input type="number" name="input_price" step="0.0001" min="0" value="${v(rule ? rule.input_price : 0)}">
+          <input type="number" name="input_price" step="0.01" min="0" value="${v(rule ? rule.input_price : 0)}">
           <label>输出单价</label>
-          <input type="number" name="output_price" step="0.0001" min="0" value="${v(rule ? rule.output_price : 0)}">
+          <input type="number" name="output_price" step="0.01" min="0" value="${v(rule ? rule.output_price : 0)}">
           <label>缓存命中单价</label>
-          <input type="number" name="cached_price" step="0.0001" min="0" value="${v(rule ? rule.cached_price : 0)}">
+          <input type="number" name="cached_price" step="0.01" min="0" value="${v(rule ? rule.cached_price : 0)}">
           <label>空闲时段：输入 / 输出 / 缓存命中（留空=不分峰谷）</label>
           <div class="row">
-            <input type="number" name="input_price_offpeak" step="0.00001" min="0" placeholder="留空"
+            <input type="number" name="input_price_offpeak" step="0.01" min="0" placeholder="留空"
               value="${rule && rule.input_price_offpeak !== null && rule.input_price_offpeak !== undefined ? v(rule.input_price_offpeak) : ''}">
-            <input type="number" name="output_price_offpeak" step="0.00001" min="0" placeholder="留空"
+            <input type="number" name="output_price_offpeak" step="0.01" min="0" placeholder="留空"
               value="${rule && rule.output_price_offpeak !== null && rule.output_price_offpeak !== undefined ? v(rule.output_price_offpeak) : ''}">
-            <input type="number" name="cached_price_offpeak" step="0.00001" min="0" placeholder="留空"
+            <input type="number" name="cached_price_offpeak" step="0.01" min="0" placeholder="留空"
               value="${rule && rule.cached_price_offpeak !== null && rule.cached_price_offpeak !== undefined ? v(rule.cached_price_offpeak) : ''}">
           </div>
           <label>备注</label>

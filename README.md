@@ -157,7 +157,7 @@ export ANTHROPIC_SMALL_FAST_MODEL=deepseek-flash
 ### 计费
 
 - `price_rules` 按权重匹配：**源+精确模型(3) > 全站+精确模型(2) > 源+通配(1) > 全站+通配(0)**
-- 单位「元 / 千 token」；输入、缓存命中、输出分开计
+- 单位「元 / 每百万 token」（与厂商官方报价同口径）；输入、缓存命中、输出分开计
 - **峰谷价**：部分厂商（如 DeepSeek）官方区分高峰/空闲时段，
   高峰 = 北京时间周一至周五 9:00–12:00、14:00–18:00（不含法定节假日），空闲价为高峰的一半。
   规则的 `*_price_offpeak` 为 NULL 表示该模型不分峰谷。节假日表在 `settings.billing_holidays`

@@ -123,6 +123,11 @@ if ($route === 'logs') {
             'SELECT r.id, r.client_key_id, r.source_id, r.source_key_id, r.source_key_note,
                     r.model, r.stream, r.status, r.status_code, r.response_ms, r.ttft_ms, r.prompt_chars,
                     r.error_message, r.prompt_tokens, r.completion_tokens, r.cached_tokens, r.cost,
+                    -- 质量保障诊断列（docs/MODEL_QUALITY_GUARD_DESIGN.md 12.1）：日志页「诊断」列与提示用
+                    r.upstream_model, r.messages_count, r.tools_count, r.tool_calls_count,
+                    r.prompt_chars_sent, r.trim_applied, r.trimmed_messages_count, r.attempt_count,
+                    r.finish_reason, r.protocol_in, r.protocol_out, r.model_identity_changed,
+                    r.identity_change_reason, r.parameter_profile, r.protocol_findings, r.response_state,
                     r.payload_path, r.requested_at, r.recv_at, r.sent_at, r.resp_at, r.created_at,
                     (r.payload_path IS NOT NULL OR (r.request_body IS NOT NULL AND r.request_body <> \'\')' . $partsExpr . ') AS has_payload,
                     c.name AS client_name, s.name AS source_name,

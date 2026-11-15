@@ -12,7 +12,7 @@
  *   越具体的写在越前面（glm.*flashx → glm.*flash → glm-5 → glm）。
  *   全部未命中返回 null，由调用方回落到「全站+通配」规则。
  *
- * 单价顺序：[输入, 输出, 缓存命中]，单位元/千 token（= 元每百万 / 1000）。
+ * 单价顺序：[输入, 输出, 缓存命中]，单位「元 / 每百万 token」（与厂商官方报价同口径）。
  * 改价只改这里，再重跑 scripts/billing-autoprice.php 把结果落到 price_rules。
  *
  * 关联：common/billing-helpers.php（billing_price 命中通配规则时用本表兜底）
@@ -27,29 +27,29 @@ function billing_family_patterns(): array
 {
     return [
         // ── DeepSeek（官方价，与 price_rules 的精确规则一致；这里只作兜底）──
-        ['/deepseek.*pro/', [0.009, 0.027, 0.0003], 'DeepSeek Pro 官方价'],
-        ['/deepseek/',      [0.002, 0.008, 0.00004], 'DeepSeek Flash 官方价（高峰）'],
+        ['/deepseek.*pro/', [9, 27, 0.3], 'DeepSeek Pro 官方价'],
+        ['/deepseek/',      [2, 8, 0.04], 'DeepSeek Flash 官方价（高峰）'],
         // ── 智谱 GLM（官方价）──
-        ['/glm.*flashx/',   [0.002, 0.007, 0.00057], 'GLM-5.3-FlashX 官方价'],
-        ['/glm.*flash/',    [0.0008, 0.0028, 0.00023], 'GLM-5.3-Flash 官方价'],
-        ['/glm-?5/',        [0.008, 0.028, 0.002], 'GLM-5.x 官方价'],
-        ['/glm/',           [0.001, 0.002, 0.0005], 'GLM-4.x 参考价'],
+        ['/glm.*flashx/',   [2, 7, 0.57], 'GLM-5.3-FlashX 官方价'],
+        ['/glm.*flash/',    [0.8, 2.8, 0.23], 'GLM-5.3-Flash 官方价'],
+        ['/glm-?5/',        [8, 28, 2], 'GLM-5.x 官方价'],
+        ['/glm/',           [1, 2, 0.5], 'GLM-4.x 参考价'],
         // ── 小米 MiMo（官方价）──
-        ['/mimo.*ultraspeed/', [0.03, 0.06, 0.00025], 'MiMo V2.6 Pro UltraSpeed 官方价'],
-        ['/mimo.*pro/',     [0.003, 0.006, 0.000025], 'MiMo V2.6 Pro 官方价'],
-        ['/mimo/',          [0.001, 0.002, 0.00002], 'MiMo V2.6 Flash 官方价'],
+        ['/mimo.*ultraspeed/', [30, 60, 0.25], 'MiMo V2.6 Pro UltraSpeed 官方价'],
+        ['/mimo.*pro/',     [3, 6, 0.025], 'MiMo V2.6 Pro 官方价'],
+        ['/mimo/',          [1, 2, 0.02], 'MiMo V2.6 Flash 官方价'],
         // ── 上游免费档：按历史惯例取参考价（非 0）──
-        ['/agnes/',         [0.001, 0.002, 0.0001], 'Agnes 免费档参考价'],
-        ['/sensenova/',     [0.001, 0.002, 0.0001], '日日新免费档参考价'],
-        ['/^hy\d/',         [0.001, 0.002, 0.0001], 'WorkBuddy 反代参考价'],
-        ['/gemini/',        [0.001, 0.002, 0.0001], 'Gemini 免费档参考价'],
+        ['/agnes/',         [1, 2, 0.1], 'Agnes 免费档参考价'],
+        ['/sensenova/',     [1, 2, 0.1], '日日新免费档参考价'],
+        ['/^hy\d/',         [1, 2, 0.1], 'WorkBuddy 反代参考价'],
+        ['/gemini/',        [1, 2, 0.1], 'Gemini 免费档参考价'],
         // ── 其它常见家族：先给统一参考价，用出真实账单后再精修 ──
-        ['/kimi|moonshot/', [0.001, 0.002, 0.0001], 'Kimi 参考价'],
-        ['/qwen/',          [0.001, 0.002, 0.0001], 'Qwen 参考价'],
-        ['/doubao/',        [0.001, 0.002, 0.0001], '豆包参考价'],
-        ['/claude/',        [0.001, 0.002, 0.0001], 'Claude 参考价'],
-        ['/gpt|^o\d/',      [0.001, 0.002, 0.0001], 'GPT 参考价'],
-        ['/glm|llama|mistral|gemma|codestral/', [0.001, 0.002, 0.0005], '开源模型参考价'],
+        ['/kimi|moonshot/', [1, 2, 0.1], 'Kimi 参考价'],
+        ['/qwen/',          [1, 2, 0.1], 'Qwen 参考价'],
+        ['/doubao/',        [1, 2, 0.1], '豆包参考价'],
+        ['/claude/',        [1, 2, 0.1], 'Claude 参考价'],
+        ['/gpt|^o\d/',      [1, 2, 0.1], 'GPT 参考价'],
+        ['/glm|llama|mistral|gemma|codestral/', [1, 2, 0.5], '开源模型参考价'],
     ];
 }
 

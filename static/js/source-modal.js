@@ -61,6 +61,8 @@ const SourceModal = (() => {
           mult: (m.multiplier === undefined || m.multiplier === null) ? null : m.multiplier,
           // thinking 注入覆盖（0跟随源/1注入/2不注入）：模型级优先于源级
           thinkingMode: +(m.thinking_mode || 0),
+          // 模型能力（窗口/输出上限/工具/上下文模式）：编辑时回填，保存时随 model_meta 提交
+          cap: (typeof ModelCapabilityUI !== 'undefined') ? ModelCapabilityUI.fromMeta(m) : {},
           reasoning: !!(ej && (Array.isArray(ej.options) || ej.by_function)),
           effortOptions: (ej && Array.isArray(ej.options)) ? ej.options : [],
           effortByFunction: (ej && ej.by_function && typeof ej.by_function === 'object') ? ej.by_function : null,
@@ -195,6 +197,8 @@ const SourceModal = (() => {
             // 思考档位声明：优先按 function 分组的原始声明，否则退化为合并档位集合。
             // 都为空则传 null（后端保留既有值），不清空已导入的配置。
             thinking_mode: m.thinkingMode || 0,
+            // 模型能力（docs/MODEL_QUALITY_GUARD_DESIGN.md 8.4）：null=未知，后端存 NULL
+            ...(typeof ModelCapabilityUI !== 'undefined' ? ModelCapabilityUI.toPayload(m.cap) : {}),
             effort_json: m.effortByFunction
               ? { by_function: m.effortByFunction, options: Array.isArray(m.effortOptions) ? m.effortOptions : [] }
               : (Array.isArray(m.effortOptions) && m.effortOptions.length ? { options: m.effortOptions } : null),

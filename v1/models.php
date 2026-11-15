@@ -105,15 +105,19 @@ function _models_dedup_and_attach_caps(array $list, array $capByModel, string $p
                     'coding_ref'      => $meta['coding_ref'] > 0 ? $meta['coding_ref'] : null,
                     'coding_ref_note' => $meta['coding_ref_note'] ?: null,
                     'coding_ref_at'   => $meta['coding_ref_at'] ?: null,
+                    // 模型能力（质量保障模块 A/D 的配置来源，见 docs/MODEL_QUALITY_GUARD_DESIGN.md 8.4）：
+                    // 未知一律输出 null（客户端不要据此推断能力）。
+                    'context_window'     => isset($meta['context_window']) && $meta['context_window'] !== null ? (int)$meta['context_window'] : null,
+                    'max_output_tokens'  => isset($meta['max_output_tokens']) && $meta['max_output_tokens'] !== null ? (int)$meta['max_output_tokens'] : null,
                 ];
                 if (!isset($item['capabilities'])) {
                     $item['capabilities'] = [];
                 }
                 $item['capabilities']['vision'] = ($item['capabilities']['vision'] ?? false) || $meta['vision'] === 1;
             } elseif (isset($item['capabilities']['vision']) && $item['capabilities']['vision']) {
-                $item['labels'] = ['speed_ms' => 0, 'is_free' => false, 'vision' => true, 'coding' => false, 'chat' => true, 'coding_ref' => null, 'coding_ref_note' => null, 'coding_ref_at' => null];
+                $item['labels'] = ['speed_ms' => 0, 'is_free' => false, 'vision' => true, 'coding' => false, 'chat' => true, 'coding_ref' => null, 'coding_ref_note' => null, 'coding_ref_at' => null, 'context_window' => null, 'max_output_tokens' => null];
             } else {
-                $item['labels'] = ['speed_ms' => 0, 'is_free' => false, 'vision' => false, 'coding' => false, 'chat' => true, 'coding_ref' => null, 'coding_ref_note' => null, 'coding_ref_at' => null];
+                $item['labels'] = ['speed_ms' => 0, 'is_free' => false, 'vision' => false, 'coding' => false, 'chat' => true, 'coding_ref' => null, 'coding_ref_note' => null, 'coding_ref_at' => null, 'context_window' => null, 'max_output_tokens' => null];
             }
             // 思考档位：只在模型确实有声明时输出，未声明不出现该字段
             if (isset($effortUnion[$mid])) {
