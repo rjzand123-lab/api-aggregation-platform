@@ -60,7 +60,7 @@
 - **依据**：common/probe-source.php source_probe_test()：body 去掉 max_tokens=1；Anthropic 协议由 chat_request_to_anthropic 缺省补 4096
 
 ## 费率定价
-- **结论**：source 9(日日新)的 deepseek-v4-flash 费率已对标 DeepSeek 官方价(入库规则 id=11: 输入0.001/输出0.002/缓存0.0001 元每千token),全站默认费率缓存价由0.0005对齐到0.0001(id=10);免费模型(智谱/英伟达)保持参考价不变。计价逻辑在 common/billing-helpers.php 的 billing_price/billing_cost。
+- **结论**：source 9(日日新)的 deepseek-v4-flash 费率已对标 DeepSeek 官方价(入库规则 id=11: 输入0.001/输出0.002/缓存0.0001 元每千token),全站默认费率缓存价由0.0005对齐到0.0001(id=10);免费模型(智谱/英伟达)保持参考价不变。计价逻辑在 common/billing-helpers.php 的 billing_price/billing_cost。〔2026-11-15 已失效：单价口径已改为「元/每百万 token」，本行数值为旧「元/千」口径，×1000 即现值〕
 - **依据**：2026-09-09 费率核对:source9 无费率规则曾落全站默认致缓存价5倍虚高(示例请求扣费0.0533 vs 官方0.0125),已修;price_rules 备份表 price_rules_bak_20260909
 
 ## 公网301自循环故障(CF Flexible回源)
@@ -433,7 +433,7 @@
 - **更新**：2026-11-13
 
 ## 其余模型官方价配置完成（含免费模型归零）
-- **结论**：所有启用源的模型都已按厂商官方价配成「全站+精确」规则（共 16 条）：GLM-5.3-Flash 0.0008/0.0028/0.00023、MiMo-V2.6-Flash 0.001/0.002/0.00002、Agnes 三款与 sensenova-6.8-flash-lite 与 hy4free/hy3 全部 0（官方免费/反代额度制），DeepSeek Flash 与 Pro 用官方峰谷价。
+- **结论**：所有启用源的模型都已按厂商官方价配成「全站+精确」规则（共 16 条）：GLM-5.3-Flash 0.0008/0.0028/0.00023、MiMo-V2.6-Flash 0.001/0.002/0.00002、Agnes 三款与 sensenova-6.8-flash-lite 与 hy4free/hy3 全部 0（官方免费/反代额度制），DeepSeek Flash 与 Pro 用官方峰谷价。〔2026-11-15 已失效：此后免费档由 0 改为参考价，且单价口径改为「元/每百万 token」；现值见「计价口径改为每百万token」一节，本行两处均已过期〕
 - **依据**：2026-11-13 实地抓取官方页：智谱 docs.bigmodel.cn/cn/guide/start/pricing（GLM-5.3-Flash 入0.8/出2.8/缓存0.23 元每百万）；小米 mimo.mi.com 首页价格卡（MiMo-V2.6-Flash 缓存0.02/未命中1/输出2 元每百万，且 V2.5 系列已于 2026.10.21 下线）；Agnes agnes-ai.cn 首页标注 Free Omni-Modal API；日日新 sensenova.cn/token-plan 公测期完全免费。scripts/seed-model-prices.php 建立 8 条全站精确规则并删除失效的 MiMo-V2.5 规则 id=8/9。验证：近30天在用的 12 种模型 100% 走专属价、0 种走兜底；零价模型 billing_charge=0 且不产生流水；glm-5.3-flash 10000入+2000出=¥0.0136、mimo-v2.6-flash=¥0.014 与手算一致。
 - **更新**：2026-11-13
 
@@ -443,8 +443,8 @@
 - **更新**：2026-11-13
 
 ## 模型家族自动定价与免费档参考价惯例
-- **结论**：新增模型自动定价已实现：家族正则表（common/billing-family-price.php）提供参考价，billing_price 在命中通配规则时自动套用；scripts/billing-autoprice.php 可把结果物化为显式规则。免费档模型按项目历史惯例取参考价（0.001/0.002/0.0001），不是 0。
-- **依据**：历史依据：price_rules_bak_20260909 中「glm-4.7-flash（免费模型）参考 glm-4-plus 定价 0.001/0.002/0.0005」「llama-3.3-70b（免费模型）参考 Llama 3 70B 定价 0.0008/0.0016/0.0004」——免费档按参考价计费而非 0。实现：common/billing-family-price.php 用正则列表按顺序匹配模型家族（glm.*flashx → glm.*flash → glm-5 → glm；mimo.*pro → mimo；deepseek.*pro → deepseek 等），billing_price 在命中的是通配规则(model='*')且家族命中时用家族价覆盖并置 auto_family=true。scripts/billing-autoprice.php 扫描启用源中无专属价的模型并落库为全站精确规则（幂等、dry-run）。实测：glm-5.4-flash（假想新模型）自动得 0.0008/0.0028/0.00023、deepseek-v5-flash 得 0.002/0.008/0.00004、未知模型回落通配；免费档 6 个模型由 0 改回 0.001/0.002/0.0001，扣费实测 agnes/hy4free/sensenova 均 ¥0.014。
+- **结论**：新增模型自动定价已实现：家族正则表（common/billing-family-price.php）提供参考价，billing_price 在命中通配规则时自动套用；scripts/billing-autoprice.php 可把结果物化为显式规则。免费档模型按项目历史惯例取参考价（0.001/0.002/0.0001），不是 0。〔2026-11-15 已失效：单价口径已改为「元/每百万 token」，本行数值为旧「元/千」口径，×1000 即现值〕
+- **依据**：历史依据：price_rules_bak_20260909 中「glm-4.7-flash（免费模型）参考 glm-4-plus 定价 0.001/0.002/0.0005」「llama-3.3-70b（免费模型）参考 Llama 3 70B 定价 0.0008/0.0016/0.0004」——免费档按参考价计费而非 0。实现：common/billing-family-price.php 用正则列表按顺序匹配模型家族（glm.*flashx → glm.*flash → glm-5 → glm；mimo.*pro → mimo；deepseek.*pro → deepseek 等），billing_price 在命中的是通配规则(model='*')且家族命中时用家族价覆盖并置 auto_family=true。scripts/billing-autoprice.php 扫描启用源中无专属价的模型并落库为全站精确规则（幂等、dry-run）。实测：glm-5.4-flash（假想新模型）自动得 0.0008/0.0028/0.00023、deepseek-v5-flash 得 0.002/0.008/0.00004、未知模型回落通配；免费档 6 个模型由 0 改回 0.001/0.002/0.0001，扣费实测 agnes/hy4free/sensenova 均 ¥0.014。〔2026-11-15 已失效：单价口径已改为「元/每百万 token」，本行数值为旧「元/千」口径，×1000 即现值〕
 - **更新**：2026-11-13
 
 ## 首页重构（数据驱动）与公开接口 models/prices
