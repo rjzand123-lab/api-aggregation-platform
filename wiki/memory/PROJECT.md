@@ -59,10 +59,6 @@
 - **结论**：上源「测试连接」请求不带 max_tokens（2026-09-09 修复）：原硬编码 max_tokens=1 会被推理类模型（DeepSeek-R1 等）及 o1 类上游拒绝/报 max token 相关错误并透传到前端「测试失败：HTTP 400：…」。去掉后 OpenAI 兼容上游用各自默认值，Anthropic 协议由 chat_request_to_anthropic 缺省补 4096；测试消息仅 'hi'，成本可忽略。admin/user 两端 source_test 与 balance 共用同一函数，一并修复。
 - **依据**：common/probe-source.php source_probe_test()：body 去掉 max_tokens=1；Anthropic 协议由 chat_request_to_anthropic 缺省补 4096
 
-## 费率定价
-- **结论**：source 9(日日新)的 deepseek-v4-flash 费率已对标 DeepSeek 官方价(入库规则 id=11: 输入0.001/输出0.002/缓存0.0001 元每千token),全站默认费率缓存价由0.0005对齐到0.0001(id=10);免费模型(智谱/英伟达)保持参考价不变。计价逻辑在 common/billing-helpers.php 的 billing_price/billing_cost。〔2026-11-15 已失效：单价口径已改为「元/每百万 token」，本行数值为旧「元/千」口径，×1000 即现值〕
-- **依据**：2026-09-09 费率核对:source9 无费率规则曾落全站默认致缓存价5倍虚高(示例请求扣费0.0533 vs 官方0.0125),已修;price_rules 备份表 price_rules_bak_20260909
-
 ## 公网301自循环故障(CF Flexible回源)
 - **结论**：aiapi.yiqit.top 公网 DNS(A+AAAA) 全走 Cloudflare 代理且 SSL 模式为 Flexible(回源80明文)：bootstrap.php 的「empty($_SERVER['HTTPS']) 强制 301→https」在 CF 回源请求上恒真 → https→CF→回源http→301→… 无限循环，全部动态端点(/api/*.php、/v1/*)对外 301 自循环、客户端报 Too many follow-up requests:21，而静态 html 正常。修复(bootstrap.php)：仅当请求带 CF 标记(CF-Connecting-IP/CF-Ray)时信任 X-Forwarded-Proto:https(客户端↔CF已是TLS)跳过跳转；无 CF 头的真实明文 http 仍 301。2026-09-10 线上生产故障。
 - **依据**：common/bootstrap.php（e509eba 引入的传层加固）+ DoH 实测 A=104.21.27.217/172.67.169.197、AAAA=2606:4700:... 全 CF anycast + 本地模拟 CF 头验证 401/不变
@@ -201,7 +197,7 @@
 - **更新**：2026-09-30
 
 ## 管理后台导航与设置页布局
-- **结论**：管理后台侧边栏「更多」为分组下拉（非弹窗）：点按钮向上展开运营/运维两组，点外部或 Esc 收起；导航项增减只改 sidebar.js SETS（kind:'more' + groups）。全站 16 个业务页统一走 sidebar.js 公共渲染（admin/index.php、login.html、panel.html 为跳转页无导航）——"新旧导航不一致"是浏览器缓存旧 HTML 所致，bump 版本号 + 强刷一次即全站一致，无需改 nginx（HTML 无强缓存；〔2026-11-13 已失效：js/css 的 12h 缓存已移除，现为 Cache-Control: no-cache + ETag/304，改 JS 不再需要改文件名〕）。
+- **结论**：管理后台侧边栏「更多」为分组下拉（非弹窗）：点按钮向上展开运营/运维两组，点外部或 Esc 收起；导航项增减只改 sidebar.js SETS（kind:'more' + groups）。全站 16 个业务页统一走 sidebar.js 公共渲染（admin/index.php、login.html、panel.html 为跳转页无导航）——"新旧导航不一致"是浏览器缓存旧 HTML 所致，bump 版本号 + 强刷一次即全站一致，无需改 nginx（HTML 无强缓存，仅 ETag/Last-Modified 协商；js/css 已为 Cache-Control: no-cache，改脚本刷新即生效）。
 - **依据**：2026-09-30 修订（sidebar.js v1.4.0、16 页 bump?v=4、layout css v9）：用户反馈"更多"弹窗改下拉——已实现：render 中 more 项包 .more-wrap，内 .more-btn + .more-drop（分组下拉：运营/财务费率卡密 + 运维/日志代理设置，当前页 active 高亮），点击展开、点外部/Esc 收起（菜单类允许点外部关闭）、展开态按钮高亮、底部小箭头；移动端抽屉里同样可用（more-btn click 用 stopPropagation 防止触发抽屉自动收起）。旧 .more-mask/.more-panel 弹窗样式已从 admin-layout.css 删除
 - **更新**：2026-09-30
 
@@ -236,7 +232,7 @@
 - **更新**：2026-11-09
 
 ## 模型分层改造 Step B/C/D 落地
-- **结论**：模型分层改造 Step B/C/D 已全部落地（2026-11-09）：①计费 billing_price 改三级权重 源+精确3 > 全站+精确2 > 源+通配1 > 全站+通配0（此前源通配会遮蔽全站精确价）；②模型标签以 model_catalog 为准（is_free/vision/coding/coding_ref/coding_manual），model_meta 只剩按源的 speed_ms/speed_at，标签保存同时写目录；③路由改查 abilities 物化索引（migrate v33 建表，4700 组新旧选源等价性比对 0 不一致），settings.route_use_abilities=1 已开、代码默认 '0' 可回滚，索引空时自动回退扫描保住 '*' 透传；④对外模型 ID 去档位前缀，/v1/models 输出裸名一模型一行且只出 status=1，旧前缀 ID 走 model_aliases 全兼容（516 条全量验证），settings.expose_bare_model_ids 默认 1 可回滚。auto 选源已排除隐藏模型。sidebar.js 按项目约定改文件名 static/js/sidebar-20261109.js（旧地址留兼容垫片）。
+- **结论**：模型分层改造 Step B/C/D 已全部落地（2026-11-09）：①计费 billing_price 改三级权重 源+精确3 > 全站+精确2 > 源+通配1 > 全站+通配0（此前源通配会遮蔽全站精确价）；②模型标签以 model_catalog 为准（is_free/vision/coding/coding_ref/coding_manual），model_meta 只剩按源的 speed_ms/speed_at，标签保存同时写目录；③路由改查 abilities 物化索引（migrate v33 建表，4700 组新旧选源等价性比对 0 不一致），settings.route_use_abilities=1 已开、代码默认 '0' 可回滚，索引空时自动回退扫描保住 '*' 透传；④对外模型 ID 去档位前缀，/v1/models 输出裸名一模型一行且只出 status=1，旧前缀 ID 走 model_aliases 全兼容（516 条全量验证），settings.expose_bare_model_ids 默认 1 可回滚。auto 选源已排除隐藏模型。（sidebar.js 当时改名为 sidebar-20261109.js 并留兼容垫片；该做法已不再需要——js/css 现为 no-cache，直接改原文件名即可。）
 - **依据**：common/billing-helpers.php、common/model-meta.php、common/abilities.php、common/source-selector.php、common/model-resolve.php、v1/models.php、v1/model-selector.php、migrate v33、settings.route_use_abilities/expose_bare_model_ids
 - **更新**：2026-11-09
 
@@ -286,7 +282,7 @@
 - **更新**：2026-11-10
 
 ## 反代渠道页改版（去掉普通接口Tab）
-- **结论**：反代渠道页改为「反代专用弹窗」，不再出现「普通接口/反代接口」Tab 切换：SourceModal.open 增加 relayOnly，视图只渲染 ①渠道信息（名称/优先级/模型分类/启用）②认证方式（协议面板+凭据）③账号凭据（默认折叠）④支持模型，普通源的 base_url/protocol 等改为隐藏字段由面板自动填充，提交逻辑不变；普通「API 源」页仍保留双 Tab。页面同时改版：顶部汇总 chips（渠道/账号/自动签到/合计剩余积分）、出境限制改为可折叠 details、标题行加一句说明。（历史做法：曾用换新文件名规避 12h 静态缓存；〔2026-11-13 已失效：js/css 的 12h 缓存已移除，现为 Cache-Control: no-cache + ETag/304，改 JS 不再需要改文件名〕）
+- **结论**：反代渠道页改为「反代专用弹窗」，不再出现「普通接口/反代接口」Tab 切换：SourceModal.open 增加 relayOnly，视图只渲染 ①渠道信息（名称/优先级/模型分类/启用）②认证方式（协议面板+凭据）③账号凭据（默认折叠）④支持模型，普通源的 base_url/protocol 等改为隐藏字段由面板自动填充，提交逻辑不变；普通「API 源」页仍保留双 Tab。页面同时改版：顶部汇总 chips（渠道/账号/自动签到/合计剩余积分）、出境限制改为可折叠 details、标题行加一句说明。
 - **依据**：static/js/source-modal-view-20261111-2.js（relayOnly 版式）、static/js/source-modal-relay-tabs-20261110-2.js（relayOnly 直接挂载）、static/js/source-modal-20261110-2.js、static/js/admin-relay-20261110-2.js、admin/relay.html
 - **更新**：2026-11-10
 
@@ -323,7 +319,7 @@
 - **依据**：历史实现 key_encrypt 在密钥缺失时 return $plain，会把上游密钥明文写库且事后无法区分密文/明文。调用点：api/admin-routes/source-manage.php 加 try/catch 转 api_err（详情 error_log，不回显路径）；api/user-routes/source-manage.php 已有事务 try/catch 可直接接住。migrate.php 的 router.php 是纯过程式文件（全站 common/v1/api 零 namespace/class），该包装一旦触发必 Fatal error；db_has_* 真实定义只在 common/source-cache.php。实测：密钥往返 PASS、旧明文兼容 PASS、生产 source_keys 8 条全部解密成功。
 - **更新**：2026-11-12
 ## 缓存体系盘点
-- **结论**：nginx 层改动回滚与统一（2026-09-09）：①HTML no-cache 配置已按用户要求还原，vhost 恢复宝塔标准模板（HTML 页面无显式缓存控制；〔2026-11-13 已失效：js/css 的 12h 缓存已移除，现为 Cache-Control: no-cache + ETag/304，改 JS 不再需要改文件名〕；图片 30d 未变）——改版看不到新页面的解决改由前端「登录页注册入口常显」承担；②/v1 网关 PHP 版本统一为 8.3（rewrite 文件 fastcgi_pass 从 php-cgi-82.sock 改为 83.sock，与站点主 PHP 一致），消除 8.2/8.3 双版本隐患。
+- **结论**：nginx 层改动回滚与统一（2026-09-09）：①静态缓存现状（2026-11-15 实测响应头）：HTML 无显式缓存控制（仅 ETag/Last-Modified）、js/css 为 Cache-Control: no-cache + ETag（命中 304，改动即时生效、无需改文件名或 bump 查询串）、图片 30d；改版看不到新页面的解决由前端「登录页注册入口常显」承担；②/v1 网关 PHP 版本统一为 8.3（rewrite 文件 fastcgi_pass 从 php-cgi-82.sock 改为 83.sock，与站点主 PHP 一致），消除 8.2/8.3 双版本隐患。
 - **依据**：/www/server/panel/vhost/nginx/aiapi.yiqit.top.conf 已还原（删 HTML no-cache 两段）；/www/server/panel/vhost/rewrite/aiapi.yiqit.top.conf 第22行 fastcgi_pass 82→83
 
 ## API源优先级
@@ -378,9 +374,8 @@
 - **结论**：`proxy-request-once.php` 原来 `CURLOPT_TIMEOUT=300`（5 分钟）。当上游「接了连接但不回数据」时，一条请求会白挂 5 分钟；而 `try_source_keys` 失败后会换下一个 key，5 个 key 就是 **5×300 秒**——体感就是「彻底卡死」。这与用户观察一致（没打限流也挂着）。修复：①`CURLOPT_TIMEOUT` 300→180；②新增停滞检测 `CURLOPT_LOW_SPEED_LIMIT=1` + `CURLOPT_LOW_SPEED_TIME=60`（连续 60 秒零字节即断开，正常长回答是持续有字节的，不受影响）；③`try_source_keys` 统计「连续无 HTTP 响应」次数，连续 2 个 key 都拿不到响应就 `break`，不再挨个耗完 5 个 key。
 - **依据**：文件: common/proxy.php、common/proxy-retry.php、v1/index.php、common/source-cooldown.php、common/key-cooldown.php、common/wait-no-source.php、common/proxy-request-once.php ｜ 实测: common/source-cooldown.php（限流固定 ≤60s；实测 source 9 撞 429 写入冷却 60s（retry_after=300；PHP 8.3 实测 min_remaining(293=60s,294=20s；实测 source 9 cooldown_until=03:46:55/剩 266s；nginx 03:15~03:40 每 ~5 分钟一次 200
 ## 前端 JS 版本与缓存（已终结）
-- **结论**：【纠正】「API源列表看不见 / App.arr is not a function」的真根因是代码缺陷：common.js 的 App.arr 函数定义了但 09-10 f0a76e9 引入时漏加进 return 导出对象 → App.arr === undefined，凡调用处（admin-sources/user-sources/admin-users/source-modal/user-source-modal）全部渲染中断。特征：无痕窗口/换浏览器/清缓存/改文件名全无效仍复现——这是区分「代码缺陷」与「浏览器缓存」的决定性判据（缓存问题无痕必好，缺陷必复现）。此前误判为缓存（bump 版本号/改文件名均无效）已浪费多轮；修复：common.js return 加 arr + 换新文件名 common-20260916.js 强制拉取。教训：JS 公共对象新增函数必须同步加进 return 导出，改 JS 后用无痕窗口先验。
-- **结论**：前端 JS 改版根治方案：直接改文件名（common.js→common-20260915.js）而非 bump 查询串 ?v=N。某些浏览器/代理的 HTTP 缓存键忽略查询串（?v=3/4/5 视为同一资源），bump 版本号 + Ctrl+Shift+R 强刷都可能仍命中旧内容（2026-09-15 实测 API源列表 App.arr is not a function 复发即此）；改文件名 = 全新缓存键，普通刷新即可强制拉新。经验：遇到「强刷无效的旧 JS」先试改文件名，别浪费时间反复 bump 查询串。
-- **结论**：【补充教训】①跨 <script> 的顶层 const 是全局词法绑定，不是 window 属性：判断另一个脚本里的模块是否存在必须用 `typeof Xxx !== 'undefined'`，写成 `window.Xxx` 恒为 undefined（本次导致反代 Tab 点击无反应，整块 mountTabs 被静默跳过）。②bump 查询串（?v=N）对 12h 静态缓存不可靠，本次仍踩坑：用户拿不到新 JS 导致修复不生效——改文件名（-20261102 后缀）才是根治，知识库此前已记录却仍先用 ?v=，以后改 JS 一律直接改文件名。③〔2026-11-13 已失效：js/css 的 12h 缓存已移除，现为 Cache-Control: no-cache + ETag/304，改 JS 不再需要改文件名〕③模块化 JS 缺依赖时不要静默失效：console.error + 用户可见提示，否则线上表现为「按钮点了没反应」且日志无痕迹。④脚本引用顺序应按依赖排列（被依赖的在前），并对可选模块做 typeof 降级兜底。
+- **结论**：【纠正】「API源列表看不见 / App.arr is not a function」的真根因是代码缺陷：common.js 的 App.arr 函数定义了但 09-10 f0a76e9 引入时漏加进 return 导出对象 → App.arr === undefined，凡调用处（admin-sources/user-sources/admin-users/source-modal/user-source-modal）全部渲染中断。特征：无痕窗口/换浏览器/清缓存/改文件名全无效仍复现——这是区分「代码缺陷」与「浏览器缓存」的决定性判据（缓存问题无痕必好，缺陷必复现）。此前误判为缓存（bump 版本号/改文件名均无效）已浪费多轮；修复：common.js return 加 arr（js/css 现为 no-cache，刷新即生效，无须换文件名）。教训：JS 公共对象新增函数必须同步加进 return 导出，改 JS 后用无痕窗口先验。
+- **结论**：【补充教训】①跨 <script> 的顶层 const 是全局词法绑定，不是 window 属性：判断另一个脚本里的模块是否存在必须用 `typeof Xxx !== 'undefined'`，写成 `window.Xxx` 恒为 undefined（本次导致反代 Tab 点击无反应，整块 mountTabs 被静默跳过）。②模块化 JS 缺依赖时不要静默失效：console.error + 用户可见提示，否则线上表现为「按钮点了没反应」且日志无痕迹。③脚本引用顺序应按依赖排列（被依赖的在前），并对可选模块做 typeof 降级兜底。
 - **依据**：文件: static/js/common.js、common-20260916.js、admin-common.js、common.js、common-20260915.js、source-modal-20261102.js、admin/sources.html ｜ 实测: 改文件名 common-20260915.js 后 19 个 HTML 引用同步、HTTP 200
 ## 反代后台体验与账号展示
 - **结论**：改密钥类型/档位弹窗此前没有反代勾选框（只有新建弹窗有），已补：特权用户或已是反代的密钥显示，保存传 relay 0/1，后端切换 key_type 并校验特权（非特权 403）。用户端密钥页行内 7 个按钮收拢为「设置 + 删除」，设置弹窗聚合档位/反代、封顶、DS、熔断、用途、启停。档位复选框改胶囊样式 CSS（主题变量，深/浅色通用）。
@@ -432,9 +427,9 @@
 - **依据**：官方价(api-docs.deepseek.com/zh-cn/quick_start/pricing，2026-11-13抓取)：deepseek-flash(=V4.1-Flash-1017) 缓存命中 空闲0.02/高峰0.04、未命中 1/2、输出 4/8 元每百万；deepseek-v4-pro(=V4-Pro-0813) 0.15/0.3、4.5/9、13.5/27。高峰=北京时间周一到周五 9-12、14-18（不含法定节假日）。实现：common/billing-peak.php(billing_is_peak + settings.billing_holidays)、common/billing-model-canonical.php(7种Flash写法归一到 deepseek-flash)，price_rules 加 3 个 *_price_offpeak 列(NULL=不分峰谷)，scripts/seed-deepseek-prices.php 建全站精确规则 id=14/15 并删源级重复 id=6/7/11。实测 1000入+1000出 高峰¥0.010/空闲¥0.005(恰为一半)，7 种 Flash 写法同价，agnes/glm/mimo/sensenova 未被并入。
 - **更新**：2026-11-13
 
-## 其余模型官方价配置完成（含免费模型归零）
-- **结论**：所有启用源的模型都已按厂商官方价配成「全站+精确」规则（共 16 条）：GLM-5.3-Flash 0.0008/0.0028/0.00023、MiMo-V2.6-Flash 0.001/0.002/0.00002、Agnes 三款与 sensenova-6.8-flash-lite 与 hy4free/hy3 全部 0（官方免费/反代额度制），DeepSeek Flash 与 Pro 用官方峰谷价。〔2026-11-15 已失效：此后免费档由 0 改为参考价，且单价口径改为「元/每百万 token」；现值见「计价口径改为每百万token」一节，本行两处均已过期〕
-- **依据**：2026-11-13 实地抓取官方页：智谱 docs.bigmodel.cn/cn/guide/start/pricing（GLM-5.3-Flash 入0.8/出2.8/缓存0.23 元每百万）；小米 mimo.mi.com 首页价格卡（MiMo-V2.6-Flash 缓存0.02/未命中1/输出2 元每百万，且 V2.5 系列已于 2026.10.21 下线）；Agnes agnes-ai.cn 首页标注 Free Omni-Modal API；日日新 sensenova.cn/token-plan 公测期完全免费。scripts/seed-model-prices.php 建立 8 条全站精确规则并删除失效的 MiMo-V2.5 规则 id=8/9。验证：近30天在用的 12 种模型 100% 走专属价、0 种走兜底；零价模型 billing_charge=0 且不产生流水；glm-5.3-flash 10000入+2000出=¥0.0136、mimo-v2.6-flash=¥0.014 与手算一致。
+## 其余模型官方价配置完成
+- **结论**：所有启用源的模型都已按厂商官方价配成「全站+精确」规则（共 16 条）：GLM-5.3-Flash 0.8/2.8/0.23、MiMo-V2.6-Flash 1/2/0.02（元/每百万 token）；Agnes 三款与 sensenova-6.8-flash-lite 与 hy4free/hy3 属上游免费/额度制，按项目惯例取参考价 1/2/0.1（非 0）；DeepSeek Flash 与 Pro 用官方峰谷价。
+- **依据**：2026-11-13 实地抓取官方页：智谱 docs.bigmodel.cn/cn/guide/start/pricing（GLM-5.3-Flash 入0.8/出2.8/缓存0.23 元每百万）；小米 mimo.mi.com 首页价格卡（MiMo-V2.6-Flash 缓存0.02/未命中1/输出2 元每百万，且 V2.5 系列已于 2026.10.21 下线）；Agnes agnes-ai.cn 首页标注 Free Omni-Modal API；日日新 sensenova.cn/token-plan 公测期完全免费。scripts/seed-model-prices.php 建立 8 条全站精确规则并删除失效的 MiMo-V2.5 规则 id=8/9。验证：近30天在用的 12 种模型 100% 走专属价、0 种走兜底；glm-5.3-flash 10000入+2000出=¥0.0136、mimo-v2.6-flash=¥0.014 与手算一致（扣费金额不随单价口径变化，×1000 与 ÷1000 相抵）。
 - **更新**：2026-11-13
 
 ## /v1/models 准确性诊断与搜索工具模型名修正
@@ -443,8 +438,8 @@
 - **更新**：2026-11-13
 
 ## 模型家族自动定价与免费档参考价惯例
-- **结论**：新增模型自动定价已实现：家族正则表（common/billing-family-price.php）提供参考价，billing_price 在命中通配规则时自动套用；scripts/billing-autoprice.php 可把结果物化为显式规则。免费档模型按项目历史惯例取参考价（0.001/0.002/0.0001），不是 0。〔2026-11-15 已失效：单价口径已改为「元/每百万 token」，本行数值为旧「元/千」口径，×1000 即现值〕
-- **依据**：历史依据：price_rules_bak_20260909 中「glm-4.7-flash（免费模型）参考 glm-4-plus 定价 0.001/0.002/0.0005」「llama-3.3-70b（免费模型）参考 Llama 3 70B 定价 0.0008/0.0016/0.0004」——免费档按参考价计费而非 0。实现：common/billing-family-price.php 用正则列表按顺序匹配模型家族（glm.*flashx → glm.*flash → glm-5 → glm；mimo.*pro → mimo；deepseek.*pro → deepseek 等），billing_price 在命中的是通配规则(model='*')且家族命中时用家族价覆盖并置 auto_family=true。scripts/billing-autoprice.php 扫描启用源中无专属价的模型并落库为全站精确规则（幂等、dry-run）。实测：glm-5.4-flash（假想新模型）自动得 0.0008/0.0028/0.00023、deepseek-v5-flash 得 0.002/0.008/0.00004、未知模型回落通配；免费档 6 个模型由 0 改回 0.001/0.002/0.0001，扣费实测 agnes/hy4free/sensenova 均 ¥0.014。〔2026-11-15 已失效：单价口径已改为「元/每百万 token」，本行数值为旧「元/千」口径，×1000 即现值〕
+- **结论**：新增模型自动定价已实现：家族正则表（common/billing-family-price.php）提供参考价，billing_price 在命中通配规则时自动套用；scripts/billing-autoprice.php 可把结果物化为显式规则。免费档模型按项目历史惯例取参考价（现值 1/2/0.1 元每百万 token），不是 0。
+- **依据**：惯例来源：price_rules_bak_20260909 中免费模型按同类付费模型取参考价（旧元/千口径记录，×1000 即现值）——免费档按参考价计费而非 0。实现：common/billing-family-price.php 用正则列表按顺序匹配模型家族（glm.*flashx → glm.*flash → glm-5 → glm；mimo.*pro → mimo；deepseek.*pro → deepseek 等），billing_price 在命中的是通配规则(model='*')且家族命中时用家族价覆盖并置 auto_family=true。scripts/billing-autoprice.php 扫描启用源中无专属价的模型并落库为全站精确规则（幂等、dry-run）。实测：glm-5.4-flash（假想新模型）自动得 0.8/2.8/0.23、deepseek-v5-flash 得 2/8/0.04（元/每百万 token）、未知模型回落通配；免费档 6 个模型取参考价 1/2/0.1，扣费实测 agnes/hy4free/sensenova 均 ¥0.014（金额不随口径变化）。
 - **更新**：2026-11-13
 
 ## 首页重构（数据驱动）与公开接口 models/prices
