@@ -506,6 +506,8 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 		})
 
 	case "source_fetch_models":
+		// 反代源在这里按协议分派到各自的目录接口（见 app/probe_relay.go），
+		// 普通源仍走标准 /models
 		res := s.App.ProbeModels(src)
 		if !res.OK {
 			apiErr(w, "获取失败："+res.Message, 400)
@@ -514,6 +516,7 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 		apiOK(w, map[string]any{
 			"models": res.Models,
 			"caps":   res.Caps,
+			"url":    res.URL,
 		})
 
 	case "source_speed_test":

@@ -127,14 +127,20 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 		return WorkBuddyCreditsResult{Error: "凭据无法解析"}
 	}
 	// 企业号（仅国区）走单周期额度接口；此处按个人号逻辑处理，企业号走同一路径
+	//
+	// 过滤字段名必须是 CycleEndTimeRange*（周期结束时间）。
+	// 早前写成 PackageEndTimeRange*，而上游的套餐记录里**没有 PackageEndTime 字段**
+	// ——名字对不上时上游不报错，直接回 0 条（HTTP 200 + TotalCount=0），
+	// 于是前端永远显示"剩余 0"。这是"积分逻辑不对"的真实原因之一。
 	now := time.Now()
 	body, _ := json.Marshal(map[string]any{
-		"PageNumber":               1,
-		"PageSize":                 100,
-		"ProductCode":              "p_tcaca",
-		"Status":                   []int{0, 3},
-		"PackageEndTimeRangeBegin": now.Format("2006-01-02 15:04:05"),
-		"PackageEndTimeRangeEnd":   now.AddDate(0, 0, 37).Format("2006-01-02 15:04:05"),
+		"PageNumber":             1,
+		"PageSize":               100,
+		"ProductCode":            "p_tcaca",
+		"Status":                 []int{0, 3},
+		"CycleEndTimeRangeBegin": now.Format("2006-01-02 15:04:05"),
+		// 窗口取 400 天：覆盖年付套餐，避免到期日较远的套餐被过滤掉
+		"CycleEndTimeRangeEnd": now.AddDate(0, 0, 400).Format("2006-01-02 15:04:05"),
 	})
 	url := workbuddyBillingBase(c.Domain) + "/v2/billing/meter/get-user-resource"
 	headers := a.workbuddyBillingHeaders(c)
@@ -189,12 +195,28 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 			remain = size
 		}
 		total += remain
+		// 字段名必须对齐上游真实返回（2026-11 实测）：
+		//   PackageName        套餐名（"Free Plan Subscription"）—— 不是 Name
+		//   CycleCapacitySize  本周期总额度
+		//   CycleCapacityRemain 本周期剩余（与 CapacityRemain 不同：后者是
+		//                      "本包总剩余"，跨周期累计，不能用来算本期可用）
+		//   CycleEndTime       本周期结束时间 —— 不是 PackageEndTime
+		//
+		// 早前这里读 Name / PackageEndTime，两者在上游根本不存在（恒为空串），
+		// 前端把它们拼进提示时就出现了「1500100100」这类没有分隔的数字乱码。
+		name := strOf(acc, "PackageName")
+		if name == "" {
+			name = strOf(acc, "SubProductName")
+		}
+		if name == "" {
+			name = "套餐"
+		}
 		accounts = append(accounts, map[string]any{
-			"name":     strOf(acc, "Name"),
+			"name":     name,
 			"capacity": size,
 			"remain":   remain,
 			"used":     size - remain,
-			"end_time": strOf(acc, "PackageEndTime"),
+			"end_time": strOf(acc, "CycleEndTime"),
 		})
 	}
 	return WorkBuddyCreditsResult{OK: true, Total: total, Accounts: accounts, Message: "剩余 " + trimNumStr(total)}

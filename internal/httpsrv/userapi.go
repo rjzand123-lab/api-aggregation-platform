@@ -980,12 +980,13 @@ func (s *Server) userSourceProbe(w http.ResponseWriter, r *http.Request, route s
 		apiOK(w, map[string]any{"status": "ok", "message": res.Message, "balance": res.Balance})
 
 	case "source_fetch_models":
+		// 与后台同一条分派：反代源走各自目录接口，普通源走标准 /models
 		res := s.App.ProbeModels(src)
 		if !res.OK {
 			apiErr(w, res.Message, 400)
 			return
 		}
-		apiOK(w, map[string]any{"models": res.Models, "caps": res.Caps})
+		apiOK(w, map[string]any{"models": res.Models, "caps": res.Caps, "url": res.URL})
 
 	case "source_speed_test":
 		models := toStringList(src["models"])

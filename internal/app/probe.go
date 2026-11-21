@@ -26,6 +26,8 @@ type ProbeResult struct {
 	Balance string
 	Models  []string
 	Caps    map[string]ModelCaps
+	// URL 本次实际请求的目录地址（前端提示里显示"已从 xxx 获取"，便于排错）
+	URL string
 }
 
 // probeKey 取该源第一个可用密钥明文
@@ -193,6 +195,11 @@ func (a *App) ProbeBalance(src map[string]any) ProbeResult {
 // 只信上游权威字段：supported_features（reasoning/tools/json_mode）与
 // input_modalities（含 image = 视觉），绝不按模型名猜测。
 func (a *App) ProbeModels(src map[string]any) ProbeResult {
+	// 反代协议先分派：它们各有专属目录来源，一律去打 /models 会 404
+	if res, handled := a.probeRelayModels(src); handled {
+		return res
+	}
+
 	key := a.probeKey(src)
 	if key == "" {
 		return ProbeResult{Message: "该源没有可用的上游密钥"}
@@ -217,20 +224,20 @@ func (a *App) ProbeModels(src map[string]any) ProbeResult {
 	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
 	res := a.probeHTTP(http.MethodGet, mURL, headers, nil, 20*time.Second)
 	if res.Err != nil {
-		return ProbeResult{Message: "请求失败：" + res.Err.Error()}
+		return ProbeResult{Message: "请求失败：" + res.Err.Error(), URL: mURL}
 	}
 	if res.HTTP < 200 || res.HTTP >= 300 {
 		msg := fmt.Sprintf("上游 HTTP %d", res.HTTP)
 		if res.HTTP >= 300 && res.HTTP < 400 && res.Location != "" {
 			msg += "（要求跳转到 " + res.Location + "）"
 		}
-		return ProbeResult{Message: msg}
+		return ProbeResult{Message: msg, URL: mURL}
 	}
 	var j struct {
 		Data []map[string]any `json:"data"`
 	}
 	if err := json.Unmarshal(res.Body, &j); err != nil {
-		return ProbeResult{Message: "响应无 data 数组"}
+		return ProbeResult{Message: "响应无 data 数组", URL: mURL}
 	}
 	models := make([]string, 0, len(j.Data))
 	caps := map[string]ModelCaps{}
@@ -249,7 +256,7 @@ func (a *App) ProbeModels(src map[string]any) ProbeResult {
 			Vision:    containsStr(mods, "image"),
 		}
 	}
-	return ProbeResult{OK: true, Models: models, Caps: caps}
+	return ProbeResult{OK: true, Models: models, Caps: caps, URL: mURL}
 }
 
 // ProbeSpeed 单模型测速（写 model_meta.speed_ms）
