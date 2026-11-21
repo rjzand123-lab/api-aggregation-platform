@@ -1,14 +1,37 @@
-# aiapigo —— aiapi.yiqit.top 的 Go 复刻版
+# aiapigo —— 纯 Go 的 AI API 聚合网关
 
-**零外部依赖**（`go list -m all` 仅输出 `aiapigo` 自身），复用现有 PHP 站点的数据库、
-Redis、加密密钥与配置文件，切换时无需迁移数据。
+**零外部依赖**（`go list -m all` 仅输出 `aiapigo` 自身），单一 Go 二进制即全部运行时。
 
-## 切换文档
+> ⚠️ **本项目不是 PHP 项目。** nginx 全站 `proxy_pass` 到 `127.0.0.1:23188`，
+> 没有任何 fastcgi/PHP 解析；原 PHP 站 `aiapi.yiqit.top` 已被删除。
+> `common/` 下的 `.php` 文件是**不执行的历史死代码**，唯一仍被读取的是
+> `common/config.php`（仅作配置载体解析 PHP 数组，不执行 PHP）。
+> **新增功能一律写 Go，不要写 PHP。**
 
-- [docs/SWITCHOVER.md](docs/SWITCHOVER.md) —— 切换检查清单、两种接入方案、回滚步骤
-- [docs/REPLAY.md](docs/REPLAY.md) —— 双端对拍测试说明
-- `scripts/smoke-test.sh` —— 切换后一键冒烟验证
-- `scripts/replay-prepare.sh` —— 创建/清理对拍用临时密钥
+## 快速开始
+
+```bash
+# 构建
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/aiapigo ./cmd/aiapigo
+
+# 全新安装（两种方式任选）
+#   ① Web 向导：启动服务后浏览器访问 http://<IP>:23188/install
+#   ② 命令行：
+./bin/aiapigo -install -install-db -root /www/wwwroot/api.yiqion.cn
+
+# 正常运行
+./bin/aiapigo -root /www/wwwroot/api.yiqion.cn -addr 0.0.0.0:23188
+
+# 健康检查
+curl -s http://127.0.0.1:23188/healthz
+```
+
+## 文档
+
+- [internal/install/README.md](internal/install/README.md) —— 全新安装原理与 DDL 生成方式
+- [docs/SWITCHOVER.md](docs/SWITCHOVER.md) —— 历史切换记录（**已完成，仅存档**）
+- [wiki/](wiki/) —— 知识库：架构、模块、约定、长期记忆
+- `scripts/smoke-test.sh` —— 一键冒烟验证
 
 ## 当前进度
 
@@ -53,7 +76,7 @@ GOCACHE=/tmp/gocache-aiapigo go build -o bin/aiapigo ./cmd/aiapigo
 端口占用 / MySQL+Redis / 启动），失败时直接给出修复命令。
 端口与站点根是脚本内的 `LISTEN_ADDR` / `SITE_ROOT` 两个变量，改配置只改这里。
 
-宝塔 Go 项目填法：可执行文件与执行命令都填 `/www/wwwroot/AIAPIGO/run.sh`，
+宝塔 Go 项目填法：可执行文件与执行命令都填 `/www/wwwroot/api.yiqion.cn/run.sh`，
 运行用户选 `www`，端口 `23188`，绑定域名留空。
 
 不用脚本时也可以直连：`./bin/aiapigo -root /www/wwwroot/aiapi.yiqit.top -addr 0.0.0.0:23188`

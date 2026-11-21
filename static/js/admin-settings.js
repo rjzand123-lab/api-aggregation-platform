@@ -134,7 +134,8 @@
   document.getElementById('naming-save').addEventListener('click', async () => {
     const mode = view.querySelector('input[name="naming_mode"]:checked').value;
     try {
-      await Api.call('/api/admin.php?route=naming_set', { method: 'POST', body: { mode }, csrf: true });
+      // 后端字段名是 naming_mode（读 body["naming_mode"]），早期前端发 mode 导致保存静默失效
+      await Api.call('/api/admin.php?route=naming_set', { method: 'POST', body: { naming_mode: mode }, csrf: true });
       App.flash('命名模式已保存：' + mode + '（/v1/models 已切换）');
     } catch (err) { AdminCommon.apiErr(err); }
   });

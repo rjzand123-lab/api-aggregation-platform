@@ -64,13 +64,15 @@
       rep_detect: f.rep_detect && f.rep_detect.checked ? 1 : 0,
       prefer: f.prefer ? f.prefer.value : 'chat',
     };
-    // 反代与档位并存：反代决定能否走反代源，tiers 决定能走哪些公共档位（纯反代时为空）
+    // 反代与档位并存：反代决定能否走反代源，key_tiers 掩码决定能走哪些公共档位（纯反代时为空）
+    // 后端只认整数掩码 key_tiers，不认 tiers 数组，这里必须转换后再发
     if (isRelay) body.key_type = 6;
-    if (tiers.length || !isRelay) body.tiers = tiers;
+    if (tiers.length || !isRelay) body.key_tiers = KeyTiers.maskOf(tiers);
     try {
       const r = await Api.call('/api/user.php?route=key_create', { method: 'POST', body, csrf: true });
       close();
-      showNewKey(r.key_value || '');
+      // 后端创建接口的明文字段名是 key（apiOK{"key": plain}），不是 key_value
+      showNewKey(r.key || '');
       App.flash('已创建');
       loadKeys();
     } catch (err) { /* Api 已提示 */ }
@@ -121,8 +123,11 @@
       const relay = relayEl ? (relayEl.checked ? 1 : 0) : (+key.key_type === 6 ? 1 : 0);
       if (!tiers.length && !relay) { App.flash('请至少选择一个模型档位', true); return; }
       try {
+        // 后端只认 id + key_tiers 掩码；key_type 由后端按掩码推导（原为反代则保持 6）。
+        // 已知限制：用户端接口不读 body.key_type，所以这里取消反代勾选不会生效，
+        // 要取消反代目前只能由管理员在管理端改（管理端 key_type_update 读 key_type）。
         await Api.call('/api/user.php?route=key_tiers_update', {
-          method: 'POST', body: { key_id: key.id, tiers, relay }, csrf: true,
+          method: 'POST', body: { id: key.id, key_tiers: KeyTiers.maskOf(tiers) }, csrf: true,
         });
         close(); App.flash('已更新密钥设置'); loadKeys();
       } catch (err) { /* Api 已提示 */ }
@@ -132,9 +137,13 @@
   /** 密钥设置：把封顶/档位/DS/熔断/用途/启停收进一个弹窗，行内只留「设置 + 删除」 */
   function openSettings(key) {
     const { loadKeys, money } = window.UserKeysCtx;
-    const act = async (route, label) => {
+    // 切换类接口按「传入的目标值」写库，字段缺失时后端当 0 处理，必须显式传目标值
+    const act = async (route, value, label) => {
+      const body = { id: key.id };
+      if (route === 'key_toggle') body.enabled = value;
+      else body.value = value;
       try {
-        await Api.call('/api/user.php?route=' + route, { method: 'POST', body: { key_id: key.id }, csrf: true });
+        await Api.call('/api/user.php?route=' + route, { method: 'POST', body, csrf: true });
         App.flash(label); loadKeys();
       } catch (e) { /* Api 已提示 */ }
     };
@@ -160,10 +169,10 @@
       close();
       if (what === 'tiers') { openTiers(key); return; }
       if (what === 'quota') { openQuota(key); return; }
-      if (what === 'ds') { await act('key_ds_toggle', '已切换 DeepSeek 优化'); return; }
-      if (what === 'rep') { await act('key_rep_toggle', '已切换复读熔断'); return; }
-      if (what === 'prefer') { await act('key_prefer_toggle', '已切换用途'); return; }
-      await act('key_toggle', '已切换状态');
+      if (what === 'ds') { await act('key_ds_toggle', key.ds_opt ? 0 : 1, '已切换 DeepSeek 优化'); return; }
+      if (what === 'rep') { await act('key_rep_toggle', key.rep_detect ? 0 : 1, '已切换复读熔断'); return; }
+      if (what === 'prefer') { await act('key_prefer_toggle', key.prefer === 'coding' ? 'chat' : 'coding', '已切换用途'); return; }
+      await act('key_toggle', key.enabled ? 0 : 1, '已切换状态');
     }));
   }
 
@@ -172,6 +181,8 @@
     let d;
     try { d = await Api.call('/api/user.php?route=keys', {}, true); } catch (e) { return; }
     const keys = (d.keys || []).filter(k => k.enabled);
+    // 后端回的是整数掩码 key_tiers，keyTypeText 依赖 tiers 数组，这里补齐
+    keys.forEach(k => { k.tiers = KeyTiers.listOf(k.key_tiers); });
     if (!keys.length) { App.flash('请先创建并启用密钥', true); return; }
     let allModels = [];
     const close = App.modal(`
@@ -197,7 +208,9 @@
       try { r = await Api.call('/api/user.php?route=models&key_id=' + sel.value, {}, true); } catch (e) { out.innerHTML = '<p class="empty">' + T(e.message) + '</p>'; return; }
       const rows = r.models || [];
       allModels = rows.map(m => m.id);
-      out.innerHTML = '<p class="modal-sub">共 ' + allModels.length + ' 个模型（密钥：' + T(r.key.name) + ' · ' + T(r.key.type_name) + '）</p>' +
+      // models 接口只返回 models 数组，不带密钥信息，标题里的密钥名从本地列表取
+      const picked = keys.find(k => String(k.id) === String(sel.value));
+      out.innerHTML = '<p class="modal-sub">共 ' + allModels.length + ' 个模型（密钥：' + T(picked ? picked.name : '') + ' · ' + (picked ? keyTypeText(picked) : '') + '）</p>' +
         '<div style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;">' +
         rows.map(m => '<div style="padding:6px 10px;border-bottom:1px solid var(--line);font-family:monospace;">' + T(m.id) +
           (Array.isArray(m.effort) && m.effort.length ? ' <span class="badge sm mid" title="该模型支持的思考档位">思考 ' + T(m.effort.join('/')) + '</span>' : '') +
@@ -231,7 +244,7 @@
       const v = +document.getElementById('quota-input').value;
       try {
         await Api.call('/api/user.php?route=key_quota', {
-          method: 'POST', csrf: true, body: { key_id: key.id, quota_limit: v },
+          method: 'POST', csrf: true, body: { id: key.id, quota_limit: v },
         });
         App.flash('已更新封顶');
         close();

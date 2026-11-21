@@ -72,18 +72,23 @@
   function renderRows(users) {
     const tbody = document.getElementById('user-rows');
     tbody.innerHTML = users.map(rowHtml).join('');
+    const byId = {};
+    users.forEach(u => { byId[u.id] = u; });
     tbody.querySelectorAll('.level-sel').forEach(sel => sel.addEventListener('change', () => {
       Api.call('/api/admin.php?route=user_set_level', { method: 'POST', body: { id: sel.dataset.id, level: +sel.value }, csrf: true })
         .then(() => { App.flash('已更新等级'); loadUsers(); }).catch(apiErr);
     }));
-    tbody.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => onRowAction(btn.dataset.act, btn.dataset.id)));
+    tbody.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => onRowAction(btn.dataset.act, btn.dataset.id, byId[btn.dataset.id])));
   }
 
   // 行内操作分发：接入源 / 启停 / 反代开关 / 重置密码（逻辑与改造前一致）
-  function onRowAction(act, id) {
+  function onRowAction(act, id, u) {
     if (act === 'sources') { openUserSources(id); return; }
     if (act === 'toggle') {
-      Api.call('/api/admin.php?route=user_toggle', { method: 'POST', body: { id }, csrf: true })
+      // 后端 user_toggle 按传入 enabled 写库，缺字段时 boolToIntVal 返回 0（永远停用），
+      // 必须按当前状态取反后显式下发，否则「启用」按钮永远点不动
+      const next = (u && +u.enabled) ? 0 : 1;
+      Api.call('/api/admin.php?route=user_toggle', { method: 'POST', body: { id, enabled: next }, csrf: true })
         .then(() => { App.flash('已切换'); loadUsers(); }).catch(apiErr);
       return;
     }

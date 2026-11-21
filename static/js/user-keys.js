@@ -49,6 +49,8 @@
       return;
     }
     const keys = d.keys || [];
+    // 后端列表回的是整数掩码 key_tiers，本页展示与改档位弹窗都用 tiers 数组，这里统一补齐
+    keys.forEach(k => { k.tiers = KeyTiers.listOf(k.key_tiers); });
     const onN = keys.filter(k => k.enabled).length;
     const offN = keys.length - onN;
     view.innerHTML = `
@@ -97,24 +99,25 @@
       }
       if (el.dataset.act === 'delete') {
         App.confirmDialog('确认删除该密钥？', async () => {
-          await Api.call('/api/user.php?route=key_delete', { method: 'POST', body: { key_id: id }, csrf: true });
+          await Api.call('/api/user.php?route=key_delete', { method: 'POST', body: { id: +id }, csrf: true });
           App.flash('已删除'); loadKeys();
         });
       } else if (el.dataset.act === 'quota') {
         window.UserKeysDialogs.openQuota(keyById[id]);
       } else if (el.dataset.act === 'ds') {
-        await Api.call('/api/user.php?route=key_ds_toggle', { method: 'POST', body: { key_id: id }, csrf: true });
+        // 切换类接口按「传入目标值」写库，字段缺失时后端当 0，必须显式传目标值
+        await Api.call('/api/user.php?route=key_ds_toggle', { method: 'POST', body: { id: +id, value: keyById[id].ds_opt ? 0 : 1 }, csrf: true });
         App.flash('已切换 DS 优化'); loadKeys();
       } else if (el.dataset.act === 'rep') {
-        await Api.call('/api/user.php?route=key_rep_toggle', { method: 'POST', body: { key_id: id }, csrf: true });
+        await Api.call('/api/user.php?route=key_rep_toggle', { method: 'POST', body: { id: +id, value: keyById[id].rep_detect ? 0 : 1 }, csrf: true });
         App.flash('已切换复读熔断'); loadKeys();
       } else if (el.dataset.act === 'tiers') {
         window.UserKeysDialogs.openTiers(keyById[id]);
       } else if (el.dataset.act === 'prefer') {
-        await Api.call('/api/user.php?route=key_prefer_toggle', { method: 'POST', body: { key_id: id }, csrf: true });
+        await Api.call('/api/user.php?route=key_prefer_toggle', { method: 'POST', body: { id: +id, value: keyById[id].prefer === 'coding' ? 'chat' : 'coding' }, csrf: true });
         App.flash('已切换用途'); loadKeys();
       } else {
-        await Api.call('/api/user.php?route=key_toggle', { method: 'POST', body: { key_id: id }, csrf: true });
+        await Api.call('/api/user.php?route=key_toggle', { method: 'POST', body: { id: +id, enabled: keyById[id].enabled ? 0 : 1 }, csrf: true });
         App.flash('已切换状态'); loadKeys();
       }
     }));

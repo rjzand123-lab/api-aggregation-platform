@@ -26,25 +26,39 @@ func sha256Sum(b []byte) []byte {
 }
 
 // workbuddyRefreshHeaders 刷新接口的请求头（含 refreshToken 与客户端身份块）
+//
+// 与 chat/billing 的差别：带 X-Refresh-Token 与 X-Auth-Refresh-Source，
+// 且**不带** X-Agent-* 与设备对 —— 刷新不是一次对话。
+//
+// X-Auth-Refresh-Source 的取值：两个在跑的插件此处互相矛盾（一个是 "plugin"，
+// 一个是 "workbuddy"）。这里保留 "plugin" —— 它是 App bundle 里三处刷新调用点的
+// 拼写，且本项目一直用它、线上刷新链路是通的。改它等于拿一条"失败即掉登录"的
+// 链路去赌一个没有失败证据的差异。
 func workbuddyRefreshHeaders(c *WorkBuddyCred) []HeaderKV {
 	origin := WorkBuddyOrigin(c.Domain)
 	headers := []HeaderKV{
 		{"Accept", "application/json, text/plain, */*"},
+		{"Accept-Language", workbuddyAcceptLanguage(c.Domain)},
 		{"Content-Type", "application/json"},
 		{"X-Requested-With", "XMLHttpRequest"},
 		{"Origin", origin},
 		{"Referer", origin + "/"},
-		{"X-Product", "SaaS"},
-		{"X-IDE-Type", "WorkBuddy"},
-		{"X-IDE-Name", "WorkBuddy"},
-		{"X-Private-Data", "true"},
-		{"x-codebuddy-request", "1"},
-		{"X-Refresh-Token", c.RefreshToken},
-		{"X-Auth-Refresh-Source", "plugin"},
+		{"User-Agent", workbuddyClientUA},
 		{"Authorization", "Bearer " + c.AccessToken},
 	}
+	headers = append(headers, workbuddyAttributionHeaders(workbuddyClientVersion)...)
+	headers = append(headers,
+		HeaderKV{"x-codebuddy-request", "1"},
+		HeaderKV{"X-Refresh-Token", c.RefreshToken},
+		HeaderKV{"X-Auth-Refresh-Source", "plugin"},
+	)
 	if c.UID != "" {
 		headers = append(headers, HeaderKV{"X-User-Id", c.UID})
+	}
+	if c.EnterpriseID != "" {
+		headers = append(headers,
+			HeaderKV{"X-Enterprise-Id", c.EnterpriseID},
+			HeaderKV{"X-Tenant-Id", c.EnterpriseID})
 	}
 	if c.Domain != "" {
 		headers = append(headers, HeaderKV{"X-Domain", c.Domain})

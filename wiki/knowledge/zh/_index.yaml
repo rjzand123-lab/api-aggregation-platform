@@ -6,7 +6,7 @@ exported_at: '2026-11-18 23:38:09Z'
 modules:
     '':
         dir_name: ''
-        title: aiapigo（aiapi.yiqit.top 的 Go 复刻版）
+        title: aiapigo（纯 Go 的 AI API 聚合网关）
         scope:
             - README.md
             - go.mod

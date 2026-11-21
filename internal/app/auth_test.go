@@ -2,14 +2,24 @@ package app
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"testing"
 )
 
 func testApp(t *testing.T) *App {
 	t.Helper()
-	a, err := New("/www/wwwroot/aiapi.yiqit.top")
+	// 不写死站点路径：测试随项目目录走。取本文件所在包目录的上两级
+	// （internal/app -> 项目根），换部署目录或换机器都不用改测试。
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve project root: %v", err)
+	}
+	a, err := New(root)
 	if err != nil {
 		t.Fatalf("init app: %v", err)
+	}
+	if a == nil {
+		t.Fatal("init app: returned nil without error")
 	}
 	return a
 }

@@ -24,7 +24,8 @@
     const users = await Api.call('/api/admin.php?route=users').catch(() => ({ users: [] }));
     const list = users.users || [];
     keyIndex = {}; levelOf = {};
-    (d.keys || []).forEach(k => { keyIndex[k.id] = k; });
+    // 后端列表回的是整数掩码 key_tiers，列表渲染与改类型弹窗都用 tiers 数组，这里统一补齐
+    (d.keys || []).forEach(k => { k.tiers = KeyTiers.listOf(k.key_tiers); keyIndex[k.id] = k; });
     list.forEach(u => { levelOf[u.id] = +u.level || 0; });
     view.innerHTML = AdminKeysRender.shell();
     const tbody = document.getElementById('key-rows');
@@ -35,11 +36,21 @@
   }
 
   // 行内操作：启停 / DS优化 / 复读熔断 / 用途 / 改类型 / 删除
+  //
+  // 切换类接口（key_toggle / key_ds_toggle / key_rep_toggle / key_prefer_toggle）
+  // 后端语义是「按传入的目标值写库」，不是「读现值再取反」：boolToIntVal(body["enabled"])
+  // 在字段缺失时返回 0。所以前端必须显式下发目标值，否则点一次只会把开关置 0（永远关）。
   function bindRowActions(tbody) {
     tbody.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => {
       const act = btn.dataset.act, id = +btn.dataset.id;
       if (act === 'type') { openTypeModal(id); return; }
-      const go = () => Api.call('/api/admin.php?route=key_' + act, { method: 'POST', body: { id }, csrf: true })
+      const k = keyIndex[id] || {};
+      const body = { id };
+      if (act === 'toggle') body.enabled = +k.enabled ? 0 : 1;
+      else if (act === 'ds_toggle') body.value = +k.ds_opt ? 0 : 1;
+      else if (act === 'rep_toggle') body.value = +k.rep_detect ? 0 : 1;
+      else if (act === 'prefer_toggle') body.value = k.prefer === 'coding' ? 'chat' : 'coding';
+      const go = () => Api.call('/api/admin.php?route=key_' + act, { method: 'POST', body, csrf: true })
         .then(() => { App.flash(act === 'ds_toggle' ? '已切换 DS 优化' : act === 'rep_toggle' ? '已切换复读熔断' : '已操作'); loadKeys(); }).catch(apiErr);
       act === 'delete' ? App.confirmDialog('确认删除该密钥？', go) : go();
     }));
@@ -145,7 +156,8 @@
     if (relay) body.key_type = 6;
     if (tiers.length || !relay) {
       if (!tiers.length) { App.flash('请至少选择一个模型档位', true); return; }
-      body.tiers = tiers;
+      // 后端只认整数掩码 key_tiers；不传会被当成 0 而回退成 15（全档位），属越权放大
+      body.key_tiers = KeyTiers.maskOf(tiers);
     }
     try {
       const r = await Api.call('/api/admin.php?route=key_create', { method: 'POST', body, csrf: true });
@@ -158,17 +170,18 @@
 
   // 密钥只在创建时展示一次，之后无法找回
   function showCreatedKey(r) {
+    const plain = r.key || ''; // 后端明文字段名是 key（apiOK{"key": plain}）
     App.modal(
       '<div class="modal" style="max-width:520px;">' +
       '<button class="modal-close" data-close>×</button>' +
       '<h3>密钥已创建</h3>' +
       '<p class="modal-sub">请立即复制保存，关闭后无法再次查看。</p>' +
-      '<div class="keygen-row"><code class="mono" id="adm-newkey-once" style="flex:1;padding:9px 12px;word-break:break-all;">' + T(r.key_value || '') + '</code>' +
+      '<div class="keygen-row"><code class="mono" id="adm-newkey-once" style="flex:1;padding:9px 12px;word-break:break-all;">' + T(plain) + '</code>' +
       '<button class="btn ghost" id="adm-newkey-copy">复制</button></div>' +
       '<div class="modal-actions"><button class="btn primary" data-close>我知道了</button></div>' +
       '</div>'
     );
-    document.getElementById('adm-newkey-copy').addEventListener('click', () => App.copyText(r.key_value || ''));
+    document.getElementById('adm-newkey-copy').addEventListener('click', () => App.copyText(plain));
   }
 
   // 改类型弹窗：按密钥所属用户 level 渲染可勾范围并回显当前 tiers
@@ -211,7 +224,7 @@
       const relay = relayEl ? (relayEl.checked ? 1 : 0) : (+k.key_type === 6 ? 1 : 0);
       if (!tiers.length && !relay) { App.flash('请至少选择一个模型档位', true); return; }
       try {
-        await Api.call('/api/admin.php?route=key_type_update', { method: 'POST', body: { id: keyId, tiers, relay }, csrf: true });
+        await Api.call('/api/admin.php?route=key_type_update', { method: 'POST', body: { id: keyId, key_tiers: KeyTiers.maskOf(tiers), key_type: relay ? 6 : KeyTiers.keyTypeOf(KeyTiers.maskOf(tiers)) }, csrf: true });
         App.flash('已修改');
         close();
         loadKeys();

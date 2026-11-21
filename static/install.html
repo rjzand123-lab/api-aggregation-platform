@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>安装向导 - API聚合网关</title>
+<style>
+  /* 浅色主题 + 液态毛玻璃：对比度按「浅底深字」保证可读 */
+  :root{
+    --bg:#eef2f8; --card:rgba(255,255,255,.72); --line:rgba(15,23,42,.10);
+    --text:#0f172a; --muted:#5b6b82; --primary:#2563eb;
+    --ok:#059669; --err:#dc2626;
+    --shadow:0 8px 32px rgba(15,23,42,.10);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+    padding:24px;background:var(--bg);color:var(--text);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background-image:
+      radial-gradient(circle at 15% 20%,rgba(37,99,235,.14),transparent 45%),
+      radial-gradient(circle at 85% 80%,rgba(16,185,129,.12),transparent 45%);
+  }
+  .wrap{width:100%;max-width:620px}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:18px;
+    box-shadow:var(--shadow);backdrop-filter:blur(18px) saturate(160%);
+    -webkit-backdrop-filter:blur(18px) saturate(160%);
+    padding:28px 30px 24px;
+  }
+  h1{margin:0 0 4px;font-size:21px;letter-spacing:.2px}
+  .sub{margin:0 0 20px;color:var(--muted);font-size:13px}
+
+  .steps{display:flex;gap:8px;margin:0 0 22px;padding:0;list-style:none}
+  .steps li{
+    flex:1;font-size:12px;color:var(--muted);padding:7px 8px;text-align:center;
+    border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.5);
+  }
+  .steps li.on{
+    color:#fff;background:var(--primary);border-color:var(--primary);
+    box-shadow:0 4px 14px rgba(37,99,235,.28);
+  }
+  .steps li.done{color:var(--ok);border-color:rgba(5,150,105,.35);background:rgba(5,150,105,.08)}
+
+  label{display:block;margin:14px 0 6px;font-size:13px;font-weight:600}
+  .hint{font-weight:400;color:var(--muted);font-size:12px;margin-left:6px}
+  input[type=text],input[type=password],input[type=number]{
+    width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;
+    background:rgba(255,255,255,.85);color:var(--text);font-size:14px;outline:none;
+    transition:border-color .15s,box-shadow .15s;
+  }
+  input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.14)}
+  .row{display:flex;gap:12px}
+  .row>div{flex:1}
+  .row>div.narrow{flex:0 0 120px}
+
+  .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:22px}
+  .btn{
+    padding:10px 20px;border-radius:10px;border:1px solid transparent;cursor:pointer;
+    font-size:14px;font-weight:600;transition:all .16s;
+  }
+  .btn.primary{background:var(--primary);color:#fff}
+  .btn.primary:hover{
+    background:rgba(37,99,235,.82);backdrop-filter:blur(10px);
+    box-shadow:0 6px 20px rgba(37,99,235,.32);transform:translateY(-1px);
+  }
+  .btn.ghost{background:rgba(255,255,255,.6);color:var(--text);border-color:var(--line)}
+  .btn.ghost:hover{background:rgba(255,255,255,.92);box-shadow:var(--shadow)}
+  .btn:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
+
+  .checks{margin:6px 0 0;padding:0;list-style:none}
+  .checks li{
+    display:flex;align-items:flex-start;gap:9px;padding:9px 12px;margin-bottom:7px;
+    border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.62);
+    font-size:13px;
+  }
+  .checks .icon{flex:0 0 18px;font-weight:700;line-height:1.4}
+  .checks .ok .icon{color:var(--ok)}
+  .checks .bad .icon{color:var(--err)}
+  .checks .bad{border-color:rgba(220,38,38,.30);background:rgba(220,38,38,.06)}
+  .checks .detail{color:var(--muted);font-size:12px;margin-top:2px;word-break:break-all}
+
+  .msg{padding:11px 14px;border-radius:10px;font-size:13px;margin-top:14px;display:none}
+  .msg.err{display:block;background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.3);color:#991b1b}
+  .msg.ok{display:block;background:rgba(5,150,105,.09);border:1px solid rgba(5,150,105,.3);color:#065f46}
+
+  code.k{
+    display:block;margin-top:8px;padding:10px 12px;border-radius:9px;
+    background:rgba(15,23,42,.06);border:1px solid var(--line);
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;
+    word-break:break-all;color:var(--text);
+  }
+  .hide{display:none}
+  .foot{margin-top:16px;color:var(--muted);font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>安装向导</h1>
+    <p class="sub">AI API 聚合网关 · 首次安装</p>
+
+    <ul class="steps">
+      <li id="s1" class="on">1 数据库配置</li>
+      <li id="s2">2 环境检查</li>
+      <li id="s3">3 完成</li>
+    </ul>
+
+    <!-- 步骤 1：数据库配置 -->
+    <section id="stepDB">
+      <div class="row">
+        <div><label>数据库主机</label><input type="text" id="f-host" value="localhost"></div>
+        <div class="narrow"><label>端口</label><input type="number" id="f-port" value="3306"></div>
+      </div>
+      <label>数据库名 <span class="hint">不存在会自动创建</span></label>
+      <input type="text" id="f-name" placeholder="例如 api_yiqion_cn">
+      <label>数据库用户名</label>
+      <input type="text" id="f-user" placeholder="例如 api_yiqion_cn">
+      <label>数据库密码</label>
+      <input type="password" id="f-pass" placeholder="留空表示无密码">
+
+      <div class="row">
+        <div><label>Redis 主机 <span class="hint">可选</span></label><input type="text" id="f-redis-host" value="127.0.0.1"></div>
+        <div class="narrow"><label>端口</label><input type="number" id="f-redis-port" value="6379"></div>
+      </div>
+      <label>Redis 键前缀 <span class="hint">主站与备份站必须不同</span></label>
+      <input type="text" id="f-redis-prefix" value="aiapi:">
+
+      <label>管理员用户名 <span class="hint">留空默认 admin</span></label>
+      <input type="text" id="f-admin-user" placeholder="admin">
+      <label>管理员密码 <span class="hint">留空自动生成 16 位随机密码</span></label>
+      <input type="password" id="f-admin-pass" placeholder="留空则自动生成">
+
+      <div id="db-msg" class="msg"></div>
+      <div class="actions">
+        <button class="btn primary" id="btn-check">下一步：检查环境</button>
+      </div>
+    </section>
+
+    <!-- 步骤 2：环境检查 -->
+    <section id="stepEnv" class="hide">
+      <p class="sub" style="margin-bottom:8px;">检查目录权限、加密密钥与数据库连通性，全部通过后才能安装。</p>
+      <div id="env-checks"></div>
+      <div id="env-msg" class="msg"></div>
+      <div class="actions">
+        <button class="btn ghost" id="btn-back1">上一步</button>
+        <button class="btn primary hide" id="btn-install">开始安装</button>
+      </div>
+    </section>
+
+    <!-- 步骤 3：完成 -->
+    <section id="step3" class="hide">
+      <div id="done-msg" class="msg ok"></div>
+      <div id="done-detail"></div>
+      <div class="actions">
+        <a class="btn primary" id="btn-login" href="/yqapi/login.html" style="text-decoration:none;display:inline-block">前往登录后台</a>
+      </div>
+    </section>
+
+    <p class="foot">安装完成后会生成 install/.installed 锁文件，重复访问将跳转首页。</p>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const show = (el, on) => el.classList.toggle('hide', !on);
+const msg = (el, text, kind) => {
+  el.className = 'msg' + (kind ? ' ' + kind : '');
+  el.textContent = text || '';
+};
+
+async function api(action, body) {
+  const r = await fetch('/install?action=' + action, {
+    method: body ? 'POST' : 'GET',
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+    credentials: 'same-origin',
+  });
+  let j = null;
+  try { j = await r.json(); } catch (e) {}
+  if (!j) throw new Error('服务端返回了非 JSON 响应（HTTP ' + r.status + '）');
+  if (!j.ok) throw new Error(j.error || ('请求失败 HTTP ' + r.status));
+  return j.data || {};
+}
+
+function formParams() {
+  return {
+    host: $('f-host').value.trim(),
+    port: +$('f-port').value || 3306,
+    name: $('f-name').value.trim(),
+    user: $('f-user').value.trim(),
+    pass: $('f-pass').value,
+    redis_host: $('f-redis-host').value.trim(),
+    redis_port: +$('f-redis-port').value || 6379,
+    redis_prefix: $('f-redis-prefix').value.trim(),
+    admin_user: $('f-admin-user').value.trim(),
+    admin_pass: $('f-admin-pass').value,
+  };
+}
+
+// 步骤 1 → 2：先校验必填，再进环境检查
+$('btn-check').addEventListener('click', async () => {
+  const p = formParams();
+  if (!p.name) { msg($('db-msg'), '请填写数据库名', 'err'); return; }
+  if (!p.user) { msg($('db-msg'), '请填写数据库用户名', 'err'); return; }
+  msg($('db-msg'), '');
+
+  show($('stepDB'), false); show($('stepEnv'), true);
+  $('s1').className = 'done'; $('s2').className = 'on';
+
+  const box = $('env-checks');
+  box.innerHTML = '<p class="sub" style="margin:0">正在检查…</p>';
+  msg($('env-msg'), '');
+  show($('btn-install'), false);
+  try {
+    const d = await api('check', p);
+    box.innerHTML = '<ul class="checks">' + d.checks.map(c => `
+      <li class="${c.ok ? 'ok' : 'bad'}">
+        <span class="icon">${c.ok ? '✓' : '✕'}</span>
+        <div>
+          <div>${esc(c.name)}${c.required ? '' : ' <span style="color:var(--muted)">（可选）</span>'}</div>
+          ${c.detail ? '<div class="detail">' + esc(c.detail) + '</div>' : ''}
+        </div>
+      </li>`).join('') + '</ul>';
+
+    if (d.can_install) {
+      msg($('env-msg'), '环境检查通过，可以开始安装。', 'ok');
+      show($('btn-install'), true);
+    } else {
+      msg($('env-msg'), '存在未通过的必需项，请修复后返回上一步重试。', 'err');
+    }
+  } catch (e) {
+    msg($('env-msg'), e.message, 'err');
+    box.innerHTML = '';
+  }
+});
+
+$('btn-back1').addEventListener('click', () => {
+  show($('stepEnv'), false); show($('stepDB'), true);
+  $('s1').className = 'on'; $('s2').className = '';
+});
+
+// 步骤 2 → 3：执行安装
+$('btn-install').addEventListener('click', async () => {
+  const btn = $('btn-install');
+  btn.disabled = true; btn.textContent = '安装中…';
+  msg($('env-msg'), '');
+  try {
+    const d = await api('run', formParams());
+    show($('stepEnv'), false); show($('step3'), true);
+    $('s2').className = 'done'; $('s3').className = 'on';
+
+    msg($('done-msg'), '安装成功！');
+    let html = '<ul class="checks">' +
+      row('数据库', d.database_created ? '已新建' : '已存在（复用）') +
+      row('数据表', '新建 ' + d.tables_created + ' 张' + (d.tables_existed ? '，已存在 ' + d.tables_existed + ' 张' : '')) +
+      row('配置文件', d.config_path) +
+      '</ul>';
+
+    if (d.admin_created) {
+      html += '<p class="sub" style="margin:14px 0 0">管理员账号：<b>' + esc(d.admin_user) + '</b></p>' +
+              '<p class="sub" style="margin:6px 0 0">初始密码（<b>只显示这一次</b>，请立即保存）：</p>' +
+              '<code class="k">' + esc(d.admin_password) + '</code>';
+    } else {
+      html += '<p class="sub" style="margin:14px 0 0">管理员已存在，未改动。</p>';
+    }
+    $('done-detail').innerHTML = html;
+    if (d.login_url) $('btn-login').href = d.login_url;
+  } catch (e) {
+    msg($('env-msg'), e.message, 'err');
+    btn.disabled = false; btn.textContent = '开始安装';
+  }
+});
+
+function row(k, v) {
+  return '<li class="ok"><span class="icon">✓</span><div><div>' + esc(k) +
+         '</div><div class="detail">' + esc(v) + '</div></div></li>';
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+</script>
+</body>
+</html>

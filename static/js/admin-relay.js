@@ -111,7 +111,11 @@
   }
 
   function toggleSource(id) {
-    Api.call('/api/admin.php?route=source_toggle', { method: 'POST', body: { id }, csrf: true })
+    // 后端 source_toggle 按传入 status 写库，缺字段时 boolToIntVal 返回 0（永远停用），
+    // 必须由前端按当前值取反后显式下发
+    const cur = sources.find(s => String(s.id) === String(id)) || {};
+    const next = +cur.status ? 0 : 1;
+    Api.call('/api/admin.php?route=source_toggle', { method: 'POST', body: { id, status: next }, csrf: true })
       .then(() => { App.flash('已切换'); load(); })
       .catch(e => App.flash(e.message, true));
   }

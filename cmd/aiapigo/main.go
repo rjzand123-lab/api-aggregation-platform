@@ -1,12 +1,12 @@
-// aiapigo —— PHP 网关的 Go 复刻版。
+// aiapigo —— 纯 Go 的 AI API 聚合网关。
 //
 // 用法：
 //
-//	./aiapigo -root /www/wwwroot/aiapi.yiqit.top -addr 0.0.0.0:23188
+//	./aiapigo -root /www/wwwroot/api.yiqion.cn -addr 0.0.0.0:23188
+//	./aiapigo -install -root /www/wwwroot/api.yiqion.cn   # 全新安装：建库建表 + 初始化管理员
 //
 // 设计约定：
-//   - 数据库 / Redis / 加密密钥全部复用现有 PHP 站点的配置与数据，
-//     切换目录时不需要迁移数据、不需要改配置。
+//   - 单一 Go 运行时：nginx 只做 proxy_pass 转发，不再有 PHP 解析。
 //   - 默认全地址（0.0.0.0）监听：回环、局域网 IP、外网域名、公网 IPv4
 //     都要能直连同一个端口，绑定回环会把后三者全部挡在外面。
 //   - 安全边界交给 nginx/防火墙，绝不动 nginx 配置本身。
@@ -18,20 +18,45 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"aiapigo/internal/app"
 	"aiapigo/internal/config"
 	"aiapigo/internal/httpsrv"
+	"aiapigo/internal/install"
 )
 
 func main() {
 	var (
-		root = flag.String("root", "/www/wwwroot/AIAPIGO", "站点根目录（含 common/config.php 与 .keys/）")
+		root = flag.String("root", "/www/wwwroot/api.yiqion.cn", "站点根目录（含 common/config.php 与 .keys/）")
 		addr = flag.String("addr", "0.0.0.0:23188", "监听地址（0.0.0.0 = 全地址，回环/局域网/公网同端口可直连）")
+
+		// 全新安装：建库建表 + 初始化管理员，装完即退出（不启动 HTTP 服务）
+		installMode = flag.Bool("install", false, "全新安装：建库建表并初始化管理员，完成后退出")
+		installDB   = flag.Bool("install-db", false, "安装时若数据库不存在则自动创建")
+		adminUser   = flag.String("admin-user", "", "安装时的管理员用户名（默认 admin）")
+		adminPass   = flag.String("admin-pass", "", "安装时的管理员密码（默认随机生成并打印）")
 	)
 	flag.Parse()
+
+	// -install 走独立分支：此时数据库可能还不存在，不能先 app.New（它要求配置与库都可用）
+	if *installMode {
+		runInstall(*root, *installDB, *adminUser, *adminPass)
+		return
+	}
+
+	// 未安装时（无安装锁）只启动安装向导，不初始化 App：
+	// 首次安装时 common/config.php 还不存在，app.New 必然失败，
+	// 若在这里 Fatal 就永远进不去安装页面了。
+	if st := install.Detect(*root); !st.Installed {
+		log.Printf("检测到未安装（缺少 %s），启动安装向导模式", st.LockPath)
+		log.Printf("请在浏览器打开 http://<本机IP>:%s/install 完成安装",
+			portOf(*addr))
+		runInstallServer(*root, *addr)
+		return
+	}
 
 	a, err := app.New(*root)
 	if err != nil {
@@ -94,4 +119,65 @@ func main() {
 	httpSrv.Close()
 	a.DB.Close()
 	a.Redis.Close()
+}
+
+// runInstall 执行全新安装并退出。
+//
+// 为什么单独一个分支：安装阶段数据库可能还不存在，而 app.New 需要配置与库都就绪
+// （它会建连接池并做结构自检）。这里只加载配置，不初始化 App。
+func runInstall(root string, createDB bool, adminUser, adminPass string) {
+	cfg, err := config.Load(root)
+	if err != nil {
+		log.Fatalf("读取配置失败（%s/common/config.php）：%v", root, err)
+	}
+	log.Printf("开始安装：库 %s@%s/%s", cfg.DB.User, cfg.DB.Host, cfg.DB.Name)
+
+	res, err := install.Run(cfg, install.Options{
+		Root:           root,
+		CreateDatabase: createDB,
+		AdminUser:      adminUser,
+		AdminPassword:  adminPass,
+		Out:            func(f string, a ...any) { log.Printf(f, a...) },
+	})
+	if err != nil {
+		log.Fatalf("安装失败：%v", err)
+	}
+
+	// 结果摘要：必须把管理员密码打印出来，否则用户无法登录（库里只有哈希）
+	log.Printf("安装完成：新建表 %d 个，已存在 %d 个",
+		len(res.TablesCreated), len(res.TablesExisted))
+	if res.AdminCreated {
+		log.Printf("管理员账号：%s", res.AdminUser)
+		log.Printf("管理员初始密码：%s", res.AdminPassword)
+		log.Printf("⚠ 该密码只显示这一次，请立即保存；登录后可自行修改。")
+	} else {
+		log.Printf("管理员已存在，未改动。如需重置密码请用后台「重置密码」功能。")
+	}
+	if res.MarkerWritten {
+		log.Printf("安装标记已写入 %s/install/.migrated", root)
+	}
+}
+
+// portOf 从 "host:port" 里取端口，用于日志提示
+func portOf(addr string) string {
+	if i := strings.LastIndex(addr, ":"); i >= 0 && i+1 < len(addr) {
+		return addr[i+1:]
+	}
+	return addr
+}
+
+// runInstallServer 未安装时的极简服务：只提供安装向导，不初始化 App。
+//
+// 装完后进程需要重启才能进入正式模式（因为 App 是单例、config 只读一次）。
+func runInstallServer(root, addr string) {
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           httpsrv.NewInstallServer(root).Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	log.Printf("安装向导监听 %s", addr)
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatalf("监听失败: %v", err)
+	}
 }

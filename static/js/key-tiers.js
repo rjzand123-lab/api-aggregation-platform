@@ -52,5 +52,37 @@
     return out.length ? out.join('+') : '未授权';
   }
 
-  window.KeyTiers = { LEVELS, TIERS, levelName, allowedMask, render, read, describe };
+  /** 档位数组 → 位掩码。后端 client_keys.key_tiers 存的是掩码，前端组件用的是数组，两边转换都走这里。 */
+  function maskOf(tiers) {
+    if (!Array.isArray(tiers)) return 0;
+    return tiers.reduce((m, t) => (+t >= 0 && +t <= 3 ? m | (1 << +t) : m), 0);
+  }
+
+  /** 位掩码 → 档位数组（列表回显用；反代密钥的掩码 0 返回空数组） */
+  function listOf(mask) {
+    const out = [];
+    for (let t = 0; t < TIERS.length; t++) {
+      if ((+mask & (1 << t)) !== 0) out.push(t);
+    }
+    return out;
+  }
+
+  /**
+   * 位掩码 → 兼容用 key_type（对齐后端 app.KeyTypeFromMask，见 internal/app/tiers.go）。
+   * 前端改档位时必须一并下发 key_type：后端在 body 缺 key_type 时会「原为反代就保持反代」，
+   * 只发掩码无法取消反代。
+   */
+  function keyTypeOf(mask) {
+    switch (+mask) {
+      case 1: return 0;
+      case 2: return 1;
+      case 4: return 2;
+      case 7: return 3;
+      case 8: return 4;
+      case 15: return 5;
+      default: return 3;
+    }
+  }
+
+  window.KeyTiers = { LEVELS, TIERS, levelName, allowedMask, render, read, describe, maskOf, listOf, keyTypeOf };
 })();

@@ -94,8 +94,11 @@
       }
     }));
     // 状态徽标：点击直接切换启用/停用
+    // 后端按传入 status 写库，缺字段时 boolToIntVal 返回 0（永远停用），必须显式下发取反后的目标值
     view.querySelectorAll('.src-status').forEach(b => b.addEventListener('click', () => {
-      Api.call('/api/admin.php?route=source_toggle', { method: 'POST', body: { id: b.dataset.id }, csrf: true })
+      const cur = srcs.find(x => String(x.id) === String(b.dataset.id)) || {};
+      const next = +cur.status ? 0 : 1;
+      Api.call('/api/admin.php?route=source_toggle', { method: 'POST', body: { id: b.dataset.id, status: next }, csrf: true })
         .then(() => { App.flash('已切换'); loadSources(); }).catch(apiErr);
     }));
     document.getElementById('src-add').addEventListener('click', () => openSourceModal(null));

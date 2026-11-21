@@ -1,54 +1,67 @@
-// WorkBuddy 渠道探活：模型目录、积分、签到（对应 PHP common/workbuddy-credits.php
-// + workbuddy-checkin.php + workbuddy-catalog.php）。
+// WorkBuddy 渠道探活：模型目录、积分、签到。
+//
+// 纯 Go 实现，无 PHP 依赖（common/ 下的 PHP 是不执行的历史死代码）。
 package app
 
 import (
 	"encoding/json"
-	"strconv"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // workbuddyBillingBase 计费/积分接口基址
+//
+// 注意：**与 chat 基址不同**。国区 chat 走 copilot.tencent.com，但积分/签到走
+// www.codebuddy.cn —— 把 chat 的域名套到计费上会让查积分/签到打到错误的域。
 func workbuddyBillingBase(domain string) string {
 	if WorkBuddyRegion(domain) == "global" {
 		return "https://www.workbuddy.ai"
 	}
-	return "https://copilot.tencent.com"
+	return "https://www.codebuddy.cn"
 }
 
 // workbuddyBillingHeaders 计费接口请求头（含客户端身份块）
+//
+// 与 chat 的差别：**不带** X-Agent-Intent / X-Agent-Purpose —— 它们描述一次对话，
+// 而查积分/签到不是对话。其余身份块（UA / 归属头 / 设备对 / X-No-* 约定）保持一致，
+// 否则同一账号在对话与计费两条链路上会表现为两台不同机器。
 func (a *App) workbuddyBillingHeaders(c *WorkBuddyCred) []HeaderKV {
 	origin := WorkBuddyOrigin(c.Domain)
 	headers := []HeaderKV{
-		{"Accept", "application/json, text/plain, */*"},
+		{"Accept", "application/json"},
+		{"Accept-Language", workbuddyAcceptLanguage(c.Domain)},
 		{"Content-Type", "application/json"},
 		{"X-Requested-With", "XMLHttpRequest"},
 		{"Origin", origin},
 		{"Referer", origin + "/"},
 		{"User-Agent", workbuddyClientUA},
-		{"X-Product", "SaaS"},
-		{"X-IDE-Type", "WorkBuddy"},
-		{"X-IDE-Name", "WorkBuddy"},
-		{"X-Private-Data", "true"},
-		{"x-codebuddy-request", "1"},
 		{"Authorization", "Bearer " + c.AccessToken},
-		{"X-IDE-Version", workbuddyClientVersion},
-		// 空 UA 已在 ForwardOnce 里特殊处理；这里走 probeHTTP 同样需要
-		{"User-Agent-Empty", ""},
 	}
+	headers = append(headers, workbuddyAttributionHeaders(workbuddyClientVersion)...)
+	headers = append(headers, HeaderKV{"x-codebuddy-request", "1"})
+
 	// 设备身份：与 chat 路必须是同一份（chat 与 billing 共用，见 relay-device）
 	if machine, session := a.relayDeviceWorkBuddy(c.UID); machine != "" && session != "" {
 		headers = append(headers,
 			HeaderKV{"X-Machine-ID", machine},
 			HeaderKV{"X-Session-ID", session})
 	}
+	if tok := relayDeviceToken(); tok != "" {
+		headers = append(headers, HeaderKV{"X-Device-Token", tok})
+	}
+
 	if c.UID != "" {
 		headers = append(headers, HeaderKV{"X-User-Id", c.UID})
+	} else {
+		headers = append(headers, HeaderKV{"X-No-User-Id", "1"})
 	}
 	if c.EnterpriseID != "" {
-		headers = append(headers, HeaderKV{"X-Enterprise-Id", c.EnterpriseID})
+		// 企业号：两个 ID 头成对发，缺一个对不上企业口径
+		headers = append(headers,
+			HeaderKV{"X-Enterprise-Id", c.EnterpriseID},
+			HeaderKV{"X-Tenant-Id", c.EnterpriseID})
 	}
 	if c.Domain != "" {
 		headers = append(headers, HeaderKV{"X-Domain", c.Domain})
@@ -75,8 +88,6 @@ func (a *App) WorkBuddyProbeModels(plainCredential string) ([]string, string, st
 	base := WorkBuddyChatBase(c.Domain)
 	url := base + "/v3/config"
 	headers := a.workbuddyBillingHeaders(c)
-	// 去掉空 UA 哨兵，改由 probe 层统一处理
-	headers = filterEmptyUA(headers)
 	res := a.probeHTTP(http.MethodGet, url, headers, nil, 20*time.Second)
 	if res.Err != nil {
 		return nil, url, "请求失败：" + res.Err.Error()
@@ -109,7 +120,7 @@ type WorkBuddyCreditsResult struct {
 //
 // 信封是多层嵌套：data.Response.Data.Accounts。
 // 每个套餐的剩余额度必须**逐个 clamp 后再相加**——先加总再 clamp 会让一个异常负值
-// 扣掉别家的额度（PHP 侧踩过这个坑）。
+// 扣掉别家的额度（上游偶发 CycleCapacityRemain > CycleCapacitySize，历史实测踩过）。
 func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResult {
 	c := WorkBuddyParseCredential(plainCredential)
 	if c == nil {
@@ -126,7 +137,7 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 		"PackageEndTimeRangeEnd":   now.AddDate(0, 0, 37).Format("2006-01-02 15:04:05"),
 	})
 	url := workbuddyBillingBase(c.Domain) + "/v2/billing/meter/get-user-resource"
-	headers := filterEmptyUA(a.workbuddyBillingHeaders(c))
+	headers := a.workbuddyBillingHeaders(c)
 	res := a.probeHTTP(http.MethodPost, url, headers, body, 20*time.Second)
 	if res.Err != nil {
 		return WorkBuddyCreditsResult{Error: "请求失败：" + res.Err.Error()}
@@ -179,11 +190,11 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 		}
 		total += remain
 		accounts = append(accounts, map[string]any{
-			"name":         strOf(acc, "Name"),
-			"capacity":     size,
-			"remain":       remain,
-			"used":         size - remain,
-			"end_time":     strOf(acc, "PackageEndTime"),
+			"name":     strOf(acc, "Name"),
+			"capacity": size,
+			"remain":   remain,
+			"used":     size - remain,
+			"end_time": strOf(acc, "PackageEndTime"),
 		})
 	}
 	return WorkBuddyCreditsResult{OK: true, Total: total, Accounts: accounts, Message: "剩余 " + trimNumStr(total)}
@@ -207,7 +218,7 @@ func (a *App) WorkBuddyCheckin(plainCredential string) WorkBuddyCheckinResult {
 		return WorkBuddyCheckinResult{OK: true, Status: "unsupported", Message: "企业账号不支持每日签到"}
 	}
 	url := workbuddyBillingBase(c.Domain) + "/v2/billing/meter/daily-checkin"
-	headers := filterEmptyUA(a.workbuddyBillingHeaders(c))
+	headers := a.workbuddyBillingHeaders(c)
 	res := a.probeHTTP(http.MethodPost, url, headers, []byte("{}"), 20*time.Second)
 	if res.Err != nil {
 		return WorkBuddyCheckinResult{Message: "请求失败：" + res.Err.Error()}
@@ -232,18 +243,6 @@ func (a *App) WorkBuddyCheckin(plainCredential string) WorkBuddyCheckinResult {
 }
 
 // ---------------------------------------------------------------- 工具
-
-// filterEmptyUA 去掉空 UA 哨兵（probeHTTP 与 ForwardOnce 的 UA 处理不同）
-func filterEmptyUA(headers []HeaderKV) []HeaderKV {
-	out := make([]HeaderKV, 0, len(headers))
-	for _, h := range headers {
-		if h.Name == "User-Agent-Empty" {
-			continue
-		}
-		out = append(out, h)
-	}
-	return out
-}
 
 // extractModelIDs 从响应里提取模型 ID 列表（兼容多种嵌套）
 func extractModelIDs(root map[string]any) []string {
@@ -296,7 +295,6 @@ func modelIDOf(m map[string]any) string {
 	}
 	return ""
 }
-
 
 // trimNumStr 浮点转字符串（去掉多余小数位）
 func trimNumStr(f float64) string {

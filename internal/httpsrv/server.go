@@ -45,6 +45,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/admin.php", s.handleAdminAPI)
 	// 公开接口（首页源/模型/价目表 + 代理节点延迟令牌）
 	mux.HandleFunc("/api/public.php", s.handlePublicAPI)
+	// 安装向导：仅在未安装时可用，已安装会 302 到首页。
+	// 必须在 "/" 静态托管之前注册，否则会被 static.go 的 /install 屏蔽规则吃掉。
+	mux.HandleFunc("/install", s.handleInstall)
+	mux.HandleFunc("/install/", s.handleInstall)
 	// 其余交给静态托管（index.html / static / user / admin 等目录）
 	mux.Handle("/", s.staticHandler())
 	// 统一套安全响应头（PHP 侧一直有，Go 复刻时漏了）

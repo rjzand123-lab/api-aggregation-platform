@@ -130,7 +130,7 @@
       const input = document.querySelector('.q-in[data-id="' + btn.dataset.id + '"]');
       try {
         await Api.request('/api/admin.php?route=key_quota_set', {
-          method: 'POST', csrf: true, body: { key_id: +btn.dataset.id, quota_limit: +input.value },
+          method: 'POST', csrf: true, body: { id: +btn.dataset.id, quota_limit: +input.value },
         });
         App.flash('已更新封顶');
       } catch (e) { apiErr(e); }
