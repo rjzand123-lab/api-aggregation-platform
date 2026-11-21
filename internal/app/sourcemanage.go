@@ -1,0 +1,262 @@
+// 用户自有 API 源的增删改。
+//
+// 对齐 PHP api/user-routes/source-manage.php。用户端是主要攻击面，因此：
+//   - base_url / balance_url 必须过 SSRF 校验（UrlGuardError）
+//   - 密钥落库前必须 AES-256-GCM 加密（KeyEncrypt，fail-closed）
+//   - 只能操作 user_id = 自己 的源（归属校验，防 IDOR）
+package app
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+// SaveSourceInput 源保存入参
+type SaveSourceInput struct {
+	ID           int
+	UserID       int
+	Name         string
+	BaseURL      string
+	Protocol     string
+	BalanceURL   string
+	Priority     int
+	Status       int
+	UseProxy     int
+	Models       []string
+	VisionModels []string
+	ModelMap     map[string]string
+	ExtraHeaders map[string]string
+	RateLimit    string
+	Keys         []SourceKeyInput
+}
+
+// SourceKeyInput 上游密钥入参
+type SourceKeyInput struct {
+	ID       int
+	Note     string
+	Value    string
+	Enabled  int
+}
+
+// SaveSourceResult 保存结果
+type SaveSourceResult struct {
+	ID  int
+	Err string
+}
+
+// SaveUserSource 保存用户自有源（新增或更新）
+func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
+	if strings.TrimSpace(in.Name) == "" {
+		return SaveSourceResult{Err: "名称不能为空"}
+	}
+	// 协议白名单：普通通道只有 openai/anthropic，但**反代渠道必须原样保留**。
+	//
+	// 早期这里只认 anthropic、其余一律写成 openai，后果是：在后台「反代渠道」页
+	// 新增或编辑一个 Trae/Qoder 渠道并保存，protocol 被改成 openai —— 该源立刻
+	// 掉出反代清单（relay_sources 查不到）、选源时被当普通源、凭据也不再按反代
+	// 协议解析，等于点一次「保存」就把渠道打坏。PHP 侧 source-manage.php 的判定是
+	// `($protocol === 'anthropic' || relay_is_relay_protocol($protocol))`，这里对齐。
+	proto := "openai"
+	raw := strings.ToLower(strings.TrimSpace(in.Protocol))
+	if raw == "anthropic" {
+		proto = "anthropic"
+	} else if RelayProtocols()[raw] {
+		proto = raw
+	}
+
+	// SSRF 防护：用户端是主要攻击面
+	if msg := UrlGuardError(in.BaseURL, "API 地址"); msg != "" {
+		return SaveSourceResult{Err: msg}
+	}
+	if strings.TrimSpace(in.BalanceURL) != "" {
+		if msg := UrlGuardError(in.BalanceURL, "余额查询URL"); msg != "" {
+			return SaveSourceResult{Err: msg}
+		}
+	}
+
+	// 限流状态码校验：逗号分隔的 400-599
+	rateLimit := strings.TrimSpace(in.RateLimit)
+	if rateLimit != "" {
+		parsed, ok := ParseRateLimitCodes(rateLimit)
+		if !ok {
+			return SaveSourceResult{Err: "限流状态码格式错误：仅支持逗号分隔的 400-599，例如 429,503"}
+		}
+		rateLimit = strings.Join(parsed, ",")
+	}
+
+	modelsJSON, err := json.Marshal(in.Models)
+	if err != nil {
+		return SaveSourceResult{Err: "模型列表格式错误"}
+	}
+	visionJSON, err := json.Marshal(in.VisionModels)
+	if err != nil {
+		return SaveSourceResult{Err: "视觉模型列表格式错误"}
+	}
+	mapJSON, err := json.Marshal(in.ModelMap)
+	if err != nil {
+		return SaveSourceResult{Err: "模型映射格式错误"}
+	}
+	headersJSON, err := json.Marshal(in.ExtraHeaders)
+	if err != nil {
+		return SaveSourceResult{Err: "附加请求头格式错误"}
+	}
+
+	if in.ID > 0 {
+		// 更新：必须校验归属（防 IDOR）
+		//
+		// 全局源的 api_sources.user_id 是 NULL（不是 0）。早期这里一律用
+		// `user_id = ?` 配 0 去比，SQL 里 NULL = 0 恒为假 —— 于是后台「反代渠道」
+		// 页编辑任何一个全局渠道都会拿到「源不存在或无权修改」，等于反代渠道
+		// 永远改不了。归属判定分两支：UserID>0 比本人，UserID==0 只认全局源。
+		var ownerRow map[string]any
+		var qerr error
+		if in.UserID > 0 {
+			ownerRow, qerr = a.DB.QueryRow(
+				"SELECT id FROM api_sources WHERE id = ? AND user_id = ?", in.ID, in.UserID)
+		} else {
+			ownerRow, qerr = a.DB.QueryRow(
+				"SELECT id FROM api_sources WHERE id = ? AND user_id IS NULL", in.ID)
+		}
+		if qerr != nil || ownerRow == nil {
+			return SaveSourceResult{Err: "源不存在或无权修改"}
+		}
+		// UPDATE 同样按归属分两支，避免 NULL = 0 让整条更新静默变成 0 行。
+		if in.UserID > 0 {
+			_, _, err = a.DB.Exec(
+				`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
+				        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, extra_headers=?,
+				        rate_limit_codes=?
+				 WHERE id = ? AND user_id = ?`,
+				in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority,
+				in.Status, in.UseProxy, string(modelsJSON), string(visionJSON),
+				string(mapJSON), string(headersJSON), rateLimit, in.ID, in.UserID)
+		} else {
+			_, _, err = a.DB.Exec(
+				`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
+				        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, extra_headers=?,
+				        rate_limit_codes=?
+				 WHERE id = ? AND user_id IS NULL`,
+				in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority,
+				in.Status, in.UseProxy, string(modelsJSON), string(visionJSON),
+				string(mapJSON), string(headersJSON), rateLimit, in.ID)
+		}
+		if err != nil {
+			return SaveSourceResult{Err: "保存失败"}
+		}
+		a.CacheClear("sources")
+		if err := a.saveSourceKeys(in.ID, in.Keys); err != nil {
+			return SaveSourceResult{Err: "密钥保存失败：" + err.Error()}
+		}
+		return SaveSourceResult{ID: in.ID}
+	}
+
+	// 新增
+	_, lastID, err := a.DB.Exec(
+		`INSERT INTO api_sources
+			(user_id, name, base_url, protocol, tier, balance_url, priority, status, use_proxy,
+			 models, vision_models, model_map, extra_headers, rate_limit_codes)
+		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?)`,
+		in.UserID, in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority, in.Status, in.UseProxy,
+		string(modelsJSON), string(visionJSON), string(mapJSON), string(headersJSON), rateLimit)
+	if err != nil {
+		return SaveSourceResult{Err: "保存失败"}
+	}
+	a.CacheClear("sources")
+	if err := a.saveSourceKeys(int(lastID), in.Keys); err != nil {
+		return SaveSourceResult{Err: "密钥保存失败：" + err.Error()}
+	}
+	return SaveSourceResult{ID: int(lastID)}
+}
+
+// saveSourceKeys 保存源的密钥列表（明文必须加密后落库）
+func (a *App) saveSourceKeys(sourceID int, keys []SourceKeyInput) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	// 现有密钥 id 集合（用于区分更新/新增）
+	existing := map[int]bool{}
+	rows, _ := a.DB.Query("SELECT id FROM source_keys WHERE source_id = ?", sourceID)
+	for _, r := range rows {
+		existing[intOf(r, "id")] = true
+	}
+	keep := map[int]bool{}
+	for _, k := range keys {
+		note := truncateUTF8(strings.TrimSpace(k.Note), 100)
+		val := strings.TrimSpace(k.Value)
+		if val == "" {
+			continue
+		}
+		// fail-closed：加密不可用就报错，绝不落明文
+		enc, err := a.KeyEncrypt(val)
+		if err != nil {
+			return err
+		}
+		if k.ID > 0 && existing[k.ID] {
+			a.DB.Exec("UPDATE source_keys SET note=?, key_value=?, enabled=? WHERE id=? AND source_id=?",
+				note, enc, k.Enabled, k.ID, sourceID)
+			keep[k.ID] = true
+			continue
+		}
+		_, lastID, err := a.DB.Exec(
+			"INSERT INTO source_keys (source_id, note, key_value, enabled) VALUES (?,?,?,?)",
+			sourceID, note, enc, k.Enabled)
+		if err != nil {
+			return err
+		}
+		keep[int(lastID)] = true
+	}
+	// 删除不再提交的密钥（保留历史 rem 语义：未提交即删除，与 PHP 一致）
+	for id := range existing {
+		if !keep[id] {
+			a.DB.Exec("DELETE FROM source_keys WHERE id = ? AND source_id = ?", id, sourceID)
+		}
+	}
+	a.CacheClear("sources")
+	return nil
+}
+
+// ToggleUserSource 启停用户自有源
+func (a *App) ToggleUserSource(sourceID, userID, status int) string {
+	row, err := a.DB.QueryRow("SELECT id FROM api_sources WHERE id = ? AND user_id = ?", sourceID, userID)
+	if err != nil || row == nil {
+		return "源不存在或无权修改"
+	}
+	a.DB.Exec("UPDATE api_sources SET status = ? WHERE id = ? AND user_id = ?", status, sourceID, userID)
+	a.CacheClear("sources")
+	return ""
+}
+
+// DeleteUserSource 删除用户自有源（连带密钥）
+func (a *App) DeleteUserSource(sourceID, userID int) string {
+	row, err := a.DB.QueryRow("SELECT id FROM api_sources WHERE id = ? AND user_id = ?", sourceID, userID)
+	if err != nil || row == nil {
+		return "源不存在或无权删除"
+	}
+	a.DB.Exec("DELETE FROM source_keys WHERE source_id = ?", sourceID)
+	a.DB.Exec("DELETE FROM api_sources WHERE id = ? AND user_id = ?", sourceID, userID)
+	a.CacheClear("sources")
+	return ""
+}
+
+// ParseRateLimitCodes 解析并校验限流状态码列表
+func ParseRateLimitCodes(raw string) ([]string, bool) {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	seen := map[int]bool{}
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		n, ok := toIntStrict(p)
+		if !ok || n < 400 || n > 599 {
+			return nil, false
+		}
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		out = append(out, itoa(n))
+	}
+	return out, true
+}

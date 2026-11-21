@@ -1,0 +1,190 @@
+/* ============================================================
+   仪表盘 · 布局与卡片（管理后台概览 / 个人中心概览共用）
+   依赖 admin-theme.css 变量；图表样式见 dashboard-chart-20261111.css
+   ============================================================ */
+
+/* ---------- 卡片悬停「Q 弹」动效变量 ----------
+   --ease-pop：弹性回弹曲线（越过 → 回拉 → 停稳），用于 :hover 入场
+   --ease-out：平滑缓出，用于离开 hover 与边框/投影等周边属性
+   入场用 @keyframes 定义轨迹（跃起-轻回落-再跃起停住），退场只走 transition，
+   两边各用各的曲线：进来负责弹，走开负责稳，回落时不二次顿挫。 */
+:root {
+  --ease-pop: cubic-bezier(.34, 1.56, .64, 1);
+  --ease-out: cubic-bezier(.22, .61, .36, 1);
+}
+
+/* ---------- 页头欢迎条 ---------- */
+.dx-hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 20px 22px; margin-bottom: 16px;
+  background: linear-gradient(135deg, rgba(var(--amber-rgb),.09), rgba(var(--teal-rgb),.05) 60%, transparent);
+  border: 1px solid var(--line-soft); border-radius: 14px; box-shadow: var(--shadow-card);
+}
+.dx-hero-main { min-width: 0; }
+.dx-hero-t { font-size: 19px; font-weight: 800; line-height: 1.35; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dx-hero-s { color: var(--ink-faint); font-size: 12.5px; margin-top: 5px; }
+.dx-hero-side { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dx-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+  border-radius: 999px; font-size: 12px; color: var(--ink-dim);
+  background: var(--bg-2); border: 1px solid var(--line-soft);
+}
+.dx-chip b { color: var(--ink); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.dx-chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+.dx-chip.warn i { background: var(--amber); }
+.dx-chip.bad i { background: var(--red); }
+
+/* ---------- KPI 卡片 ---------- */
+.dx-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(178px, 1fr)); gap: 13px; margin-bottom: 16px; }
+/* 悬停 Q 弹：按语义色区分，--kpi-c / --kpi-rgb 在下方语义配色规则里赋值（复用日/夜两套主题变量）
+   - :hover 挂 kpi-qpop 关键帧：0 → 22%（跃起）→ 55%（轻回落）→ 78%（再跃起停住）
+   - 同排卡片按 nth-child 依次加大幅度、错开起步：鼠标横扫过去是「弹—弹—弹」依次起跳
+   - 离开 hover 走 transition(--ease-out) 平滑落回；入场/退场各用各的曲线 */
+.dx-kpi {
+  --kpi-c: var(--amber); --kpi-rgb: var(--amber-rgb);
+  --kpi-jump: 6px; --kpi-lift: 6px; --kpi-grow: 1.022;
+  --kpi-mid: 1.0121; --kpi-mid2: 1.0202; /* 55% / 78% 时的缩放近似值 */
+  --kpi-delay: 0ms;
+  position: relative; overflow: hidden; padding: 15px 16px 14px;
+  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 13px;
+  box-shadow: var(--shadow-card);
+  transition: border-color .2s var(--ease-out), box-shadow .3s var(--ease-out);
+}
+.dx-kpi:hover {
+  animation: kpi-qpop .46s var(--ease-pop) var(--kpi-delay) 1 both;
+  border-color: color-mix(in srgb, var(--kpi-c) 58%, var(--line));
+  box-shadow:
+    var(--shadow-card),
+    0 16px 32px -14px rgba(var(--kpi-rgb), .45),
+    inset 0 1px 0 rgba(255, 255, 255, .10);
+  z-index: 2;
+}
+/* 同排越往后：幅度越大、起步越晚 → 「弹—弹—弹」依次起跳，而不是整排平移 */
+.dx-kpis > .dx-kpi:nth-child(n+2) { --kpi-jump: 8px; --kpi-lift: 8px; --kpi-grow: 1.026; --kpi-mid: 1.0143; --kpi-mid2: 1.024; --kpi-delay: 14ms; }
+.dx-kpis > .dx-kpi:nth-child(n+4) { --kpi-jump: 10px; --kpi-lift: 10px; --kpi-grow: 1.030; --kpi-mid: 1.0165; --kpi-mid2: 1.0276; --kpi-delay: 28ms; }
+.dx-kpis > .dx-kpi:nth-child(n+6) { --kpi-jump: 12px; --kpi-lift: 12px; --kpi-grow: 1.034; --kpi-mid: 1.0187; --kpi-mid2: 1.0313; --kpi-delay: 42ms; }
+@keyframes kpi-qpop {
+  0%   { transform: translateY(0) scale(1); }
+  22%  { transform: translateY(calc(-1 * var(--kpi-jump))) scale(var(--kpi-grow)); }
+  55%  { transform: translateY(calc(-.58 * var(--kpi-lift))) scale(var(--kpi-mid)); }
+  78%  { transform: translateY(calc(-.92 * var(--kpi-lift))) scale(var(--kpi-mid2)); }
+  100% { transform: translateY(calc(-1 * var(--kpi-lift))) scale(var(--kpi-grow)); }
+}
+.dx-kpi::after { transition: opacity .25s var(--ease-out); }
+/* 卡内图标轻摆、数值微涨：和卡片主体一起「弹」，但各有小节奏 */
+.dx-kpi .dx-kpi-ico, .dx-kpi .dx-kpi-v { transition: transform .4s var(--ease-pop), filter .25s var(--ease-out); }
+.dx-kpi:hover .dx-kpi-ico { transform: rotate(-6deg) scale(1.12); }
+.dx-kpi:hover .dx-kpi-v { transform: scale(1.04); }
+.dx-kpi:hover::after { opacity: .9; }
+
+/* ---------- 无障碍：系统开启「减弱动态效果」时去掉弹跳，只保留静态配色变化 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .dx-kpi:hover { animation: none; }
+  .dx-kpi, .dx-kpi::after, .dx-kpi .dx-kpi-ico,
+  .dx-kpi .dx-kpi-v { transition: none; }
+  .dx-kpi:hover .dx-kpi-ico, .dx-kpi:hover .dx-kpi-v { transform: none; }
+  .dx-kpis > .dx-kpi:nth-child(n+2),
+  .dx-kpis > .dx-kpi:nth-child(n+4),
+  .dx-kpis > .dx-kpi:nth-child(n+6) { --kpi-delay: 0ms; }
+}
+
+.dx-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dx-kpi-l { font-size: 12px; color: var(--ink-dim); letter-spacing: .01em; }
+.dx-kpi-ico {
+  width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; flex: none;
+  background: rgba(var(--amber-rgb),.1); color: var(--amber); border: 1px solid rgba(var(--amber-rgb),.18);
+}
+.dx-kpi-ico svg { width: 15px; height: 15px; }
+.dx-kpi-v {
+  margin-top: 6px; font-size: 26px; font-weight: 800; line-height: 1.1; letter-spacing: -.02em;
+  color: var(--amber-bright); font-variant-numeric: tabular-nums; font-family: var(--mono);
+}
+.dx-kpi-f { margin-top: 5px; font-size: 11.5px; color: var(--ink-faint); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dx-kpi-f b { color: var(--ink-dim); font-weight: 600; }
+/* 语义配色 */
+.dx-kpi.ok .dx-kpi-ico { background: rgba(var(--ok-rgb),.1); color: var(--ok); border-color: rgba(var(--ok-rgb),.2); }
+.dx-kpi.ok .dx-kpi-v { color: var(--ok); }
+.dx-kpi.ok::after { background: linear-gradient(90deg, transparent, rgba(var(--ok-rgb),.5), transparent); }
+.dx-kpi.bad .dx-kpi-ico { background: rgba(var(--red-rgb),.1); color: var(--red); border-color: rgba(var(--red-rgb),.2); }
+.dx-kpi.bad .dx-kpi-v { color: var(--red); }
+.dx-kpi.bad::after { background: linear-gradient(90deg, transparent, rgba(var(--red-rgb),.5), transparent); }
+.dx-kpi.teal .dx-kpi-ico { background: rgba(var(--teal-rgb),.1); color: var(--teal); border-color: rgba(var(--teal-rgb),.2); }
+.dx-kpi.teal .dx-kpi-v { color: var(--teal); }
+.dx-kpi.teal::after { background: linear-gradient(90deg, transparent, rgba(var(--teal-rgb),.5), transparent); }
+/* 语义色：供 hover 边框/投影统一取色（日/夜主题变量各自生效） */
+.dx-kpi.ok { --kpi-c: var(--ok); --kpi-rgb: var(--ok-rgb); }
+.dx-kpi.bad { --kpi-c: var(--red); --kpi-rgb: var(--red-rgb); }
+.dx-kpi.teal { --kpi-c: var(--teal); --kpi-rgb: var(--teal-rgb); }
+
+/* ---------- 内容栅格 ---------- */
+.dx-grid { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); gap: 14px; margin-bottom: 16px; }
+.dx-grid.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dx-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+/* ---------- 卡片 ---------- */
+.dx-card {
+  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 13px;
+  padding: 16px 18px 18px; box-shadow: var(--shadow-card); min-width: 0;
+}
+.dx-card-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.dx-card-t { font-size: 14px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.dx-card-t::before { content: "▍"; color: var(--amber); font-size: 12px; }
+.dx-card-s { font-size: 11.5px; color: var(--ink-faint); font-weight: 400; }
+
+/* ---------- 分段按钮（图表维度/范围切换） ---------- */
+.dx-tabs { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--bg-2); }
+.dx-tab {
+  border: 1px solid transparent; background: transparent; color: var(--ink-dim);
+  font-size: 12px; font-weight: 600; font-family: inherit; padding: 5px 12px; border-radius: 7px;
+  cursor: pointer; transition: color .15s, background .15s, border-color .15s; white-space: nowrap;
+}
+.dx-tab:hover { color: var(--ink); background: rgba(var(--amber-rgb),.06); }
+.dx-tab.active {
+  color: var(--accent-ink); background: linear-gradient(180deg, var(--grad-a), var(--grad-b));
+  box-shadow: 0 2px 8px rgba(var(--amber-rgb),.22);
+}
+
+/* ---------- 图例 ---------- */
+.dx-legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.dx-lg { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-dim); }
+.dx-lg i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+
+/* ---------- 环形图 + 侧栏数值 ---------- */
+.dx-ring { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; justify-content: center; padding: 6px 0 2px; }
+.dx-ring-wrap { position: relative; display: grid; place-items: center; flex: none; }
+.dx-ring-side { flex: 1 1 140px; min-width: 130px; display: flex; flex-direction: column; gap: 10px; }
+.dx-sub { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-dim); }
+.dx-sub b { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); font-size: 14px; }
+.dx-sub b.ok { color: var(--ok); }
+.dx-sub b.bad { color: var(--red); }
+
+/* ---------- 列表行（模型 Top / 状态明细） ---------- */
+.dx-rows { display: flex; flex-direction: column; }
+.dx-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line-soft); font-size: 12.5px; min-width: 0; }
+.dx-row:last-child { border-bottom: 0; }
+.dx-row-n { flex: none; width: 20px; text-align: center; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); }
+.dx-row-l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-dim); font-family: var(--mono); font-size: 11.5px; }
+.dx-row-v { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
+
+/* ---------- 快速指引（可折叠） ---------- */
+.dx-guide { margin-bottom: 16px; }
+.dx-guide > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; font-size: 14px; font-weight: 700; color: var(--ink);
+}
+.dx-guide > summary::-webkit-details-marker { display: none; }
+.dx-guide > summary .dx-caret { color: var(--ink-faint); font-size: 12px; transition: transform .18s; }
+.dx-guide[open] > summary .dx-caret { transform: rotate(90deg); }
+.dx-guide-body { margin-top: 14px; display: flex; flex-direction: column; gap: 9px; }
+.dx-guide-body p { font-size: 12.5px; color: var(--ink-dim); line-height: 1.75; }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 1080px) {
+  .dx-grid, .dx-grid.even { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .dx-hero { padding: 16px 16px; }
+  .dx-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .dx-kpi-v { font-size: 22px; }
+  .dx-card { padding: 14px 14px 16px; }
+}

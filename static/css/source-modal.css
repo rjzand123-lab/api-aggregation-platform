@@ -1,0 +1,140 @@
+/* ============================================================
+   API 源弹窗 · 版式（分区 + 两栏网格 + 固定页脚）
+   配套 source-modal-view-20261111.js；只做视觉，不改字段与逻辑
+   ============================================================ */
+
+/* 弹窗容器：比默认更宽，内容区滚动、页脚固定（App.modal 三段式） */
+.modal.modal-src { max-width: 940px; }
+.modal-src > .modal-head { padding: 20px 26px 0; }
+.modal-src > .modal-body { padding: 4px 26px 8px; }
+.modal-src > .modal-foot { padding: 13px 26px 18px; background: var(--panel); }
+
+/* 普通/反代 Tab：胶囊式，贴合弹窗头部 */
+.modal-src .src-tabs { display: inline-flex; gap: 3px; margin: 12px 0 2px; padding: 3px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--bg-2); }
+.modal-src .src-tab {
+  appearance: none; border: 1px solid transparent; background: none; padding: 6px 16px;
+  font-size: 12.5px; font-weight: 600; font-family: inherit; cursor: pointer;
+  color: var(--ink-dim); border-radius: 7px; transition: color .15s, background .15s;
+}
+.modal-src .src-tab:hover { color: var(--ink); background: rgba(var(--amber-rgb),.06); }
+.modal-src .src-tab.active { color: var(--accent-ink); background: linear-gradient(180deg, var(--grad-a), var(--grad-b)); font-weight: 700; }
+
+/* ---------- 分区 ---------- */
+.fsec { padding: 16px 0 4px; border-top: 1px solid var(--line-soft); }
+.fsec:first-child { border-top: 0; padding-top: 10px; }
+.fsec-h { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+.fsec-n {
+  flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
+  font-family: var(--mono); font-size: 11px; font-weight: 700;
+  color: var(--amber); background: rgba(var(--amber-rgb),.1); border: 1px solid rgba(var(--amber-rgb),.22);
+}
+.fsec-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.fsec-t b { font-size: 13.5px; font-weight: 700; color: var(--ink); line-height: 1.4; }
+.fsec-t span { font-size: 11.5px; color: var(--ink-faint); line-height: 1.5; }
+
+/* ---------- 字段网格 ---------- */
+.fgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.fld { min-width: 0; }
+.fld.wide { grid-column: 1 / -1; }
+.fld > label, .modal-src .fld > label {
+  display: block; margin: 0 0 6px; font-size: 12px; font-weight: 600;
+  color: var(--ink-dim); letter-spacing: .01em;
+}
+.fld-tip { font-weight: 400; font-size: 11px; color: var(--ink-faint); margin-left: 2px; }
+.fld-hint { margin: 5px 0 0; font-size: 11px; color: var(--ink-faint); line-height: 1.55; }
+
+/* 弹窗内输入控件统一主题色（含无 type 属性的输入） */
+.modal-src .fld input:not([type="checkbox"]),
+.modal-src .fld select,
+.modal-src .fld textarea,
+.modal-src .skey-row input:not([type="checkbox"]),
+.modal-src .mtool input {
+  width: 100%; padding: 8px 11px; background: var(--bg-2); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; font-size: 13px; outline: none;
+  font-family: inherit; transition: border-color .15s, box-shadow .15s;
+}
+.modal-src .fld input:focus, .modal-src .fld select:focus, .modal-src .fld textarea:focus,
+.modal-src .skey-row input:focus, .modal-src .mtool input:focus {
+  border-color: var(--amber); box-shadow: 0 0 0 3px rgba(var(--amber-rgb),.14);
+}
+.modal-src .fld textarea { min-height: 76px; font-family: var(--mono); font-size: 11.5px; line-height: 1.65; resize: vertical; }
+.modal-src .fld input[name="base_url"], .modal-src .fld input[name="balance_url"] { font-family: var(--mono); font-size: 12px; }
+
+/* 勾选行 */
+.modal-src .fcheck {
+  display: inline-flex; align-items: center; gap: 7px; margin: 6px 0 0; padding: 7px 11px;
+  font-size: 12.5px; font-weight: 500; color: var(--ink-dim); cursor: pointer;
+  background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px;
+  transition: border-color .15s, color .15s;
+}
+.modal-src .fcheck:hover { border-color: var(--line); color: var(--ink); }
+.modal-src .fcheck.wide { grid-column: 1 / -1; justify-self: start; }
+.modal-src .fcheck input[type="checkbox"] { accent-color: var(--amber); margin: 0; width: 14px; height: 14px; }
+
+/* ---------- 多密钥行 ---------- */
+.modal-src .skey-row {
+  display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto;
+  gap: 8px; align-items: center; margin: 0 0 8px;
+  padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 9px;
+}
+/* 显式行/列：账号标签独占第二行；不写死位置的话自动排布会把「启用/删除」挤到下一行 */
+.modal-src .skey-row .skey-note { grid-column: 1; grid-row: 1; width: 100%; }
+.modal-src .skey-row .skey-val { grid-column: 2; grid-row: 1; width: 100%; font-family: var(--mono); font-size: 11.5px; }
+.modal-src .skey-row .skey-en {
+  grid-column: 3; grid-row: 1;
+  display: inline-flex; align-items: center; gap: 5px; margin: 0;
+  font-size: 11.5px; color: var(--ink-dim); white-space: nowrap; cursor: pointer;
+}
+.modal-src .skey-row .skey-en input { width: 14px; height: 14px; margin: 0; accent-color: var(--amber); }
+.modal-src .skey-row .skey-del { grid-column: 4; grid-row: 1; white-space: nowrap; }
+/* 反代凭据行的账号信息（身份标签 + 积分）：换行显示在凭据框下方，
+   避免一大串 JSON 挤在同一行时看不出是哪个账号、还剩多少积分（空内容由 JS 整块隐藏） */
+.modal-src .skey-row .skey-meta {
+  grid-column: 1 / -1; grid-row: 2;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.modal-src .skey-row .skey-acc,
+.modal-src .skey-row .skey-credit {
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink-dim);
+  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 6px;
+  padding: 1px 8px; line-height: 1.7; word-break: break-all;
+}
+/* 「账号凭据」区顶部的一键签到（全部账号） */
+.modal-src .skey-bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 2px 0 6px; }
+.modal-src .skey-bulk .hint { margin: 0; }
+
+/* ---------- 模型工具栏与列表 ---------- */
+.mtool { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.mtool input { flex: 1 1 260px; min-width: 180px; }
+.modal-src .models-box {
+  max-height: 268px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+  padding: 8px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 9px;
+}
+.modal-src .model-item {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 7px 10px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: 8px;
+  font-size: 12px; transition: border-color .15s;
+}
+.modal-src .model-item:hover { border-color: var(--line); }
+.modal-src .model-item .mi-on { flex: none; }
+.modal-src .model-item .mi-name { flex: 1 1 200px; min-width: 0; font-size: 11.5px; }
+.modal-src .model-item .mi-meta {
+  flex: 1 1 100%; justify-content: flex-end; gap: 10px;
+  padding-top: 6px; border-top: 1px dashed var(--line-soft);
+}
+.modal-src .model-item .mi-meta label { font-size: 11px; }
+.modal-src .model-item input[type="text"] { width: 56px; }
+
+/* ---------- 页脚按钮 ---------- */
+.modal-src .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.modal-src .modal-actions .btn.primary { min-width: 92px; }
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 760px) {
+  .fgrid { grid-template-columns: minmax(0, 1fr); }
+  .modal-src .skey-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .modal-src .skey-row .skey-note { grid-column: 1 / -1; }
+  .modal-src > .modal-head { padding: 16px 18px 0; }
+  .modal-src > .modal-body { padding: 2px 18px 8px; }
+  .modal-src > .modal-foot { padding: 12px 18px 16px; }
+}

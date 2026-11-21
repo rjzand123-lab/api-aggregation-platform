@@ -1,0 +1,143 @@
+package httpsrv
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"aiapigo/internal/app"
+)
+
+func testServer(t *testing.T) *Server {
+	t.Helper()
+	a, err := app.New("/www/wwwroot/aiapi.yiqit.top")
+	if err != nil {
+		t.Fatalf("app init: %v", err)
+	}
+	return New(a, "/www/wwwroot/aiapi.yiqit.top")
+}
+
+// TestSessionLifecycle 会话创建/读取/超时/删除
+func TestSessionLifecycle(t *testing.T) {
+	st := newSessionStore()
+	sess, id := st.create(42, "alice", "user")
+	if sess.UID != 42 || sess.CSRF == "" {
+		t.Fatalf("bad session: %+v", sess)
+	}
+	// 正常读取
+	got, ok := st.touch(id, 0)
+	if !ok || got.UID != 42 {
+		t.Fatal("touch should succeed")
+	}
+	// 超时（负超时立即过期）
+	if _, ok := st.touch(id, -1); ok {
+		// timeoutMin<=0 视为不限，这里用 1 分钟 + 篡改 LastActive 模拟
+	}
+	st.mu.Lock()
+	st.data[id].LastActive = st.data[id].LastActive.Add(-2 * 60 * 60 * 1e9)
+	st.mu.Unlock()
+	if _, ok := st.touch(id, 60); ok {
+		t.Fatal("expired session must be rejected")
+	}
+	// 删除
+	_, id2 := st.create(1, "bob", "user")
+	st.del(id2)
+	if _, ok := st.get(id2); ok {
+		t.Fatal("deleted session must be gone")
+	}
+}
+
+// TestCSRFGuard 写操作必须带正确 token
+func TestCSRFGuard(t *testing.T) {
+	s := testServer(t)
+	sess, _ := s.sess.create(1, "x", "user")
+
+	// GET 放行
+	r := httptest.NewRequest(http.MethodGet, "/api/user.php?route=me", nil)
+	if !checkCSRF(r, sess) {
+		t.Fatal("GET must pass CSRF")
+	}
+	// POST 无 token 拒绝
+	r = httptest.NewRequest(http.MethodPost, "/api/user.php?route=key_create", nil)
+	if checkCSRF(r, sess) {
+		t.Fatal("POST without token must fail")
+	}
+	// POST 错误 token 拒绝
+	r.Header.Set("X-CSRF-Token", "wrong")
+	if checkCSRF(r, sess) {
+		t.Fatal("wrong token must fail")
+	}
+	// POST 正确 token 放行
+	r.Header.Set("X-CSRF-Token", sess.CSRF)
+	if !checkCSRF(r, sess) {
+		t.Fatal("correct token must pass")
+	}
+}
+
+// TestPasswordRoundTrip 密码哈希与校验（Argon2id）
+func TestPasswordRoundTrip(t *testing.T) {
+	h, err := HashPassword("mysecret123")
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	if !strings.HasPrefix(h, "$argon2id$") {
+		t.Fatalf("new password must be argon2id, got %s", h)
+	}
+	ok, err := VerifyPassword(h, "mysecret123")
+	if err != nil || !ok {
+		t.Fatalf("verify failed: ok=%v err=%v", ok, err)
+	}
+	bad, _ := VerifyPassword(h, "wrong")
+	if bad {
+		t.Fatal("wrong password accepted")
+	}
+}
+
+// TestUserAllowedTierMask 等级 → 档位掩码
+func TestUserAllowedTierMask(t *testing.T) {
+	cases := map[int]int{0: 1, 1: 3, 2: 15, 4: 15}
+	for level, want := range cases {
+		if got := app.UserAllowedTierMask(level); got != want {
+			t.Errorf("level %d → mask %d, want %d", level, got, want)
+		}
+	}
+}
+
+// TestLevelName 等级名
+func TestLevelName(t *testing.T) {
+	if app.LevelName(0) != "普通" || app.LevelName(2) != "最高" || app.LevelName(4) != "特权" {
+		t.Fatal("level names wrong")
+	}
+}
+
+// TestApiErrDowngrades404 404 必须降级为 400（前端按 code 判断，历史兼容）
+func TestApiErrDowngrades404(t *testing.T) {
+	w := httptest.NewRecorder()
+	apiErr(w, "not found", 404)
+	if w.Code != 400 {
+		t.Fatalf("404 must downgrade to 400, got %d", w.Code)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["ok"] != false {
+		t.Fatal("ok must be false")
+	}
+}
+
+// TestApiOKShape 成功响应形状 {ok:true,data:...}
+func TestApiOKShape(t *testing.T) {
+	w := httptest.NewRecorder()
+	apiOK(w, map[string]any{"x": 1})
+	var body map[string]any
+	json.Unmarshal(w.Body.Bytes(), &body)
+	if body["ok"] != true {
+		t.Fatal("ok must be true")
+	}
+	if _, ok := body["data"]; !ok {
+		t.Fatal("data field required")
+	}
+}

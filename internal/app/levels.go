@@ -1,0 +1,137 @@
+// 档位、运行期调试开关与用户额度（对齐 PHP common/levels.php）。
+//
+// 含：档位判定、调试开关读写（settings 表 + runtime/debug.on 双写）、
+// 以及管理员手动调额（BalanceAdjust）。
+//
+// 关联：tiers.go（档位常量）、settings.go（配置读写）、httpsrv/debug.go（开关生效点）。
+package app
+
+import (
+	"os"
+	"path/filepath"
+)
+
+func osWriteFile(p string, b []byte, m os.FileMode) error { return os.WriteFile(p, b, m) }
+
+func osRemove(p string) error { return os.Remove(p) }
+
+// LevelName 用户等级名（0=普通 1=中等 2=最高 3=… 4=特权）
+func LevelName(level int) string {
+	switch level {
+	case 0:
+		return "普通"
+	case 1:
+		return "中等"
+	case 2:
+		return "最高"
+	case 3:
+		return "高级"
+	case 4:
+		return "特权"
+	default:
+		return "普通"
+	}
+}
+
+// UserAllowedTierMask 某等级用户可创建的档位掩码
+//
+// 与 PHP common/users.php 一致：
+//
+//	0=普通 → 仅免费(bit0)
+//	1=中等 → 免费+中等(bit0,1)
+//	2=最高 → 免费+中等+高级+付费(全 15)
+//	>=4    → 全档位（特权，可建反代密钥）
+func UserAllowedTierMask(level int) int {
+	switch {
+	case level >= 4:
+		return 15
+	case level >= 2:
+		return 15
+	case level == 1:
+		return 3
+	default:
+		return 1
+	}
+}
+
+// RoundTo 四舍五入到指定小数位
+func RoundTo(v float64, dec int) float64 { return roundTo(v, dec) }
+
+// MaxInt 两数取大
+func MaxInt(a, b int) int { return maxInt(a, b) }
+
+// ThrottleFail 记录一次失败并返回窗口内累计次数
+func (a *App) ThrottleFail(key string) int {
+	a.RateHit(key, "win")
+	row, err := a.DB.QueryRow("SELECT count FROM rate_counters WHERE ckey = ? AND period = ?", key, "win")
+	if err != nil {
+		return 0
+	}
+	return intOf(row, "count")
+}
+
+// RegisterValidatePassword 注册/建号密码校验（与 PHP register_validate_password 一致）
+// 返回空串表示通过，否则返回可展示的错误文案。
+func RegisterValidatePassword(password string) string {
+	if len(password) < 8 || len(password) > 72 {
+		return "密码须为 8-72 个字符"
+	}
+	hasLetter, hasDigit := false, false
+	for i := 0; i < len(password); i++ {
+		c := password[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+			hasLetter = true
+		}
+		if c >= '0' && c <= '9' {
+			hasDigit = true
+		}
+	}
+	if !hasLetter || !hasDigit {
+		return "密码必须同时包含字母和数字"
+	}
+	return ""
+}
+
+// AtoiSafe 宽松整型解析（导出给 http 层用）
+func AtoiSafe(s string) int { return atoiSafe(s) }
+
+// BalanceAdjust 管理端手工调整余额（正=入账 负=扣减）
+func (a *App) BalanceAdjust(userID int, delta float64, remark, operator string) {
+	if remark == "" {
+		remark = "管理员调整"
+	}
+	a.billingApply(userID, delta, "adjust", remark, operator, billingMeta{})
+}
+
+// RuntimeDebugOn 运行期调试开关是否开启（runtime/debug.on）
+func (a *App) RuntimeDebugOn() bool {
+	row, err := a.DB.QueryRow("SELECT svalue FROM settings WHERE skey = 'debug_runtime' LIMIT 1")
+	if err != nil || row == nil {
+		return false
+	}
+	return strOf(row, "svalue") == "1"
+}
+
+// SetRuntimeDebug 切换运行期调试开关
+//
+// 与 PHP 一致：落 settings 表 + runtime/debug.on 文件双写，任一为真即 DEBUG。
+func (a *App) SetRuntimeDebug(on bool) error {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	if err := a.SettingPut("debug_runtime", v); err != nil {
+		return err
+	}
+	path := filepath.Join(a.Cfg.RuntimeDir, "debug.on")
+	if on {
+		// 目录不存在时先建：RuntimeDir 是按二进制位置推导的，换个部署路径
+		// （或二进制被放到别处调试）就可能还没建好，直接写会「保存失败」。
+		if err := os.MkdirAll(a.Cfg.RuntimeDir, 0755); err != nil {
+			return err
+		}
+		return osWriteFile(path, []byte("1\n"), 0644)
+	}
+	_ = osRemove(path)
+	return nil
+}

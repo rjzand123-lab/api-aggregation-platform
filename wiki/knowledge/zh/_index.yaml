@@ -1,0 +1,79 @@
+schema_version: 1
+locale: zh-CN
+branch: main
+nodes_managed: true
+exported_at: '2026-11-18 23:38:09Z'
+modules:
+    '':
+        dir_name: ''
+        title: aiapigo（aiapi.yiqit.top 的 Go 复刻版）
+        scope:
+            - README.md
+            - go.mod
+            - cmd/
+            - docs/
+            - deploy/
+            - scripts/
+        source_files: []
+        children:
+            - 基础底座
+            - 业务核心
+            - HTTP 服务
+            - 反代协议
+        depends_on: []
+        related_to: []
+    基础底座:
+        dir_name: internal/mydb
+        title: 基础底座（零依赖协议实现）
+        scope:
+            - internal/mydb/
+            - internal/redisclient/
+            - internal/password/
+            - internal/config/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - 业务核心
+    业务核心:
+        dir_name: internal/app
+        title: 业务核心（选源/计费/转发/协议）
+        scope:
+            - internal/app/
+        source_files: []
+        children:
+            - 反代协议
+        depends_on:
+            - 基础底座
+        related_to:
+            - HTTP 服务
+    HTTP 服务:
+        dir_name: internal/httpsrv
+        title: HTTP 服务（路由/会话/管理端/用户端）
+        scope:
+            - internal/httpsrv/
+            - cmd/aiapigo/
+        source_files: []
+        children: []
+        depends_on:
+            - 业务核心
+        related_to:
+            - 基础底座
+    反代协议:
+        dir_name: internal/app
+        title: 反代协议（7 套私有上游协议）
+        scope:
+            - internal/app/trae*.go
+            - internal/app/kiro*.go
+            - internal/app/workbuddy*.go
+            - internal/app/qoder*.go
+            - internal/app/qwencode.go
+            - internal/app/geminicli*.go
+            - internal/app/iflow.go
+        source_files: []
+        children: []
+        depends_on:
+            - 业务核心
+            - 基础底座
+        related_to:
+            - HTTP 服务

@@ -1,0 +1,24 @@
+schema_version: 1
+module_path: 反代协议
+title: 反代协议（7 套私有上游协议）
+scope:
+    - internal/app/trae*.go
+    - internal/app/kiro*.go
+    - internal/app/workbuddy*.go
+    - internal/app/qoder*.go
+    - internal/app/qwencode.go
+    - internal/app/geminicli*.go
+    - internal/app/iflow.go
+source_files:
+    - internal/app/trae.go
+    - internal/app/kiro_upstream.go
+    - internal/app/workbuddy.go
+    - internal/app/qoder_sign.go
+    - internal/app/qwencode.go
+    - internal/app/geminicli.go
+    - internal/app/iflow.go
+depends_on:
+    - 业务核心
+    - 基础底座
+related_to:
+    - HTTP 服务

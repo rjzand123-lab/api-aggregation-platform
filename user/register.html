@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>注册 - API聚合网站</title>
+<script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css">
+<link rel="stylesheet" href="/static/css/admin-layout-responsive.css">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=6">
+<link rel="stylesheet" href="/static/css/app.css?v=3">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="page-head">
+      <div class="ph-mark">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 6h10M4 12h16M4 18h7"/><circle cx="17" cy="6" r="2.2"/><circle cx="21" cy="12" r="2.2"/><circle cx="13" cy="18" r="2.2"/>
+        </svg>
+      </div>
+      <h1>用户注册</h1>
+      <div class="sub">API 聚合网站 · 注册后进入个人中心</div>
+    </div>
+    <div id="err-box"></div>
+    <div id="closed-box" style="display:none;"></div>
+    <form id="reg-form">
+      <label>用户名</label>
+      <input type="text" name="username" autocomplete="username" required>
+      <p style="margin:2px 0 10px;font-size:12px;color:var(--ink-dim);">3-50 位，仅限字母、数字、下划线、短横线和中文</p>
+      <label>密码</label>
+      <input type="password" name="password" autocomplete="new-password" required>
+      <p style="margin:2px 0 10px;font-size:12px;color:var(--ink-dim);">8-72 位，须同时包含字母和数字</p>
+      <label>确认密码</label>
+      <input type="password" name="password2" autocomplete="new-password" required>
+      <button class="btn btn-primary" type="submit">注册</button>
+    </form>
+    <p style="margin-top:16px;font-size:13px;color:var(--ink-dim);text-align:center;">已有账号？<a href="login.html">去登录</a></p>
+  </div>
+</div>
+<script src="/static/js/common.js"></script>
+<script src="/static/js/api.js"></script>
+<script src="/static/js/user-register.js?v=1"></script>
+</body>
+</html>

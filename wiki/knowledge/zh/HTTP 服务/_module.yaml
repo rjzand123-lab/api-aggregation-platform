@@ -1,0 +1,18 @@
+schema_version: 1
+module_path: HTTP 服务
+title: HTTP 服务（路由/会话/管理端/用户端）
+scope:
+    - internal/httpsrv/
+    - cmd/aiapigo/
+source_files:
+    - internal/httpsrv/server.go
+    - internal/httpsrv/chat.go
+    - internal/httpsrv/adminapi.go
+    - internal/httpsrv/userapi.go
+    - internal/httpsrv/session.go
+    - internal/httpsrv/debug.go
+    - cmd/aiapigo/main.go
+depends_on:
+    - 业务核心
+related_to:
+    - 基础底座

@@ -1,0 +1,308 @@
+// 源探活：测试连接、查余额、获取模型列表、单模型测速。
+//
+// 对齐 PHP common/probe-source.php + common/probe-models.php。
+// 关键经验（来自知识库）：
+//   - 「测试连接」请求**不带 max_tokens**：推理类模型与 o1 类上游会拒绝
+//     max_tokens=1 并把错误透传到前端「测试失败：HTTP 400」
+//   - 成功响应必须带 message 字段，否则前端 App.flash(d.message) 显示空白
+//   - 获取模型列表时只能信上游权威字段 input_modalities（含 image 才勾视觉），
+//     不按模型名猜测
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// ProbeResult 探活结果
+type ProbeResult struct {
+	OK      bool
+	Message string
+	Model   string
+	MS      int
+	Balance string
+	Models  []string
+	Caps    map[string]ModelCaps
+}
+
+// probeKey 取该源第一个可用密钥明文
+func (a *App) probeKey(src map[string]any) string {
+	keys := a.SourceKeysEnabled(intOf(src, "id"))
+	if len(keys) > 0 {
+		if p := a.KeyDecrypt(strOf(keys[0], "key_value")); p != "" {
+			return p
+		}
+	}
+	// 老库回退
+	return a.KeyDecrypt(strOf(src, "api_key"))
+}
+
+// probeHTTP GET 或 POST（不跟随重定向，防 SSRF 面扩大）
+func (a *App) probeHTTP(method, url string, headers []HeaderKV, body []byte, timeout time.Duration) *UpstreamResponse {
+	start := time.Now()
+	req, err := http.NewRequest(method, url, strings.NewReader(string(body)))
+	if err != nil {
+		return &UpstreamResponse{Err: err}
+	}
+	for _, h := range headers {
+		if strings.EqualFold(h.Name, "User-Agent") {
+			req.Header.Set("User-Agent", h.Value)
+			if h.Value == "" {
+				req.Header["User-Agent"] = []string{""}
+			}
+			continue
+		}
+		req.Header.Set(h.Name, h.Value)
+	}
+	client := &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
+	res := &UpstreamResponse{Duration: time.Since(start)}
+	if err != nil {
+		res.Err = err
+		return res
+	}
+	defer resp.Body.Close()
+	res.HTTP = resp.StatusCode
+	res.Header = resp.Header
+	res.Location = resp.Header.Get("Location")
+	res.RetryAfter = parseRetryAfter(resp.Header.Get("Retry-After"))
+	buf := make([]byte, 0, 4096)
+	tmp := make([]byte, 4096)
+	for {
+		n, rerr := resp.Body.Read(tmp)
+		if n > 0 {
+			buf = append(buf, tmp[:n]...)
+			if len(buf) > 4<<20 {
+				break
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	res.Body = buf
+	return res
+}
+
+// ProbeSource 测试连接：发一条最简请求确认真能跑通
+//
+// 注意：不带 max_tokens（推理类模型会拒绝），messages 只有 'hi'，成本可忽略。
+func (a *App) ProbeSource(src map[string]any) ProbeResult {
+	key := a.probeKey(src)
+	if key == "" {
+		return ProbeResult{Message: "该源没有可用的上游密钥（请先填写并启用一个 Key）"}
+	}
+	models := jsonStrings(strOf(src, "models"))
+	model := ""
+	for _, m := range models {
+		if m != "*" && m != "" {
+			model = m
+			break
+		}
+	}
+	if model == "" {
+		return ProbeResult{Message: "该源没有配置模型列表，无法测试"}
+	}
+
+	body := map[string]any{
+		"model":    SourceMapModel(src, model),
+		"messages": []any{map[string]any{"role": "user", "content": "hi"}},
+	}
+	up, err := a.BuildRequest(src, key, body, false)
+	if err != nil {
+		return ProbeResult{Message: err.Error()}
+	}
+	res := a.ForwardOnce(src, up, false)
+	if res.Err != nil {
+		return ProbeResult{Message: "请求失败：" + res.Err.Error()}
+	}
+	if res.HTTP < 200 || res.HTTP >= 300 {
+		detail := strings.TrimSpace(string(res.Body))
+		if len(detail) > 200 {
+			detail = detail[:200]
+		}
+		msg := fmt.Sprintf("上游 HTTP %d", res.HTTP)
+		if detail != "" {
+			msg += "：" + detail
+		}
+		if res.HTTP >= 300 && res.HTTP < 400 && res.Location != "" {
+			msg += "（上游要求跳转到 " + res.Location + "，请把 base_url 改成最终地址）"
+		}
+		return ProbeResult{Message: msg}
+	}
+	return ProbeResult{
+		OK:      true,
+		Message: "连接正常",
+		Model:   model,
+		MS:      int(res.Duration.Milliseconds()),
+	}
+}
+
+// ProbeBalance 查余额（DeepSeek 风格的 /user/balance）
+func (a *App) ProbeBalance(src map[string]any) ProbeResult {
+	key := a.probeKey(src)
+	if key == "" {
+		return ProbeResult{Message: "该源没有可用的上游密钥"}
+	}
+	balanceURL := strings.TrimSpace(strOf(src, "balance_url"))
+	if balanceURL == "" {
+		return ProbeResult{Message: "该源没有配置余额查询地址"}
+	}
+	headers := []HeaderKV{
+		{"Accept", "application/json"},
+		{"Authorization", "Bearer " + key},
+	}
+	res := a.probeHTTP(http.MethodGet, balanceURL, headers, nil, 20*time.Second)
+	if res.Err != nil {
+		return ProbeResult{Message: "请求失败：" + res.Err.Error()}
+	}
+	if res.HTTP < 200 || res.HTTP >= 300 {
+		return ProbeResult{Message: fmt.Sprintf("上游 HTTP %d", res.HTTP)}
+	}
+	var j struct {
+		IsAvailable  bool `json:"is_available"`
+		BalanceInfos []struct {
+			Currency     string `json:"currency"`
+			TotalBalance string `json:"total_balance"`
+		} `json:"balance_infos"`
+	}
+	if err := json.Unmarshal(res.Body, &j); err != nil {
+		return ProbeResult{Message: "上游返回的不是预期 JSON"}
+	}
+	parts := make([]string, 0, len(j.BalanceInfos))
+	for _, b := range j.BalanceInfos {
+		parts = append(parts, b.TotalBalance+" "+b.Currency)
+	}
+	bal := strings.Join(parts, " / ")
+	if bal == "" {
+		bal = "0"
+	}
+	return ProbeResult{OK: true, Message: "查询成功", Balance: bal}
+}
+
+// ProbeModels 获取上游模型列表（同时解析能力）
+//
+// 只信上游权威字段：supported_features（reasoning/tools/json_mode）与
+// input_modalities（含 image = 视觉），绝不按模型名猜测。
+func (a *App) ProbeModels(src map[string]any) ProbeResult {
+	key := a.probeKey(src)
+	if key == "" {
+		return ProbeResult{Message: "该源没有可用的上游密钥"}
+	}
+	base := strings.TrimRight(strOf(src, "base_url"), "/")
+	// 把 /chat/completions 或 /responses 换成 /models
+	mURL := base
+	for _, suffix := range []string{"/chat/completions", "/responses"} {
+		if strings.HasSuffix(mURL, suffix) {
+			mURL = strings.TrimSuffix(mURL, suffix)
+			break
+		}
+	}
+	if !strings.HasSuffix(mURL, "/models") {
+		mURL = strings.TrimRight(mURL, "/") + "/models"
+	}
+
+	headers := []HeaderKV{
+		{"Accept", "application/json"},
+		{"Authorization", "Bearer " + key},
+	}
+	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
+	res := a.probeHTTP(http.MethodGet, mURL, headers, nil, 20*time.Second)
+	if res.Err != nil {
+		return ProbeResult{Message: "请求失败：" + res.Err.Error()}
+	}
+	if res.HTTP < 200 || res.HTTP >= 300 {
+		msg := fmt.Sprintf("上游 HTTP %d", res.HTTP)
+		if res.HTTP >= 300 && res.HTTP < 400 && res.Location != "" {
+			msg += "（要求跳转到 " + res.Location + "）"
+		}
+		return ProbeResult{Message: msg}
+	}
+	var j struct {
+		Data []map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(res.Body, &j); err != nil {
+		return ProbeResult{Message: "响应无 data 数组"}
+	}
+	models := make([]string, 0, len(j.Data))
+	caps := map[string]ModelCaps{}
+	for _, m := range j.Data {
+		id, _ := m["id"].(string)
+		if id == "" {
+			continue
+		}
+		models = append(models, id)
+		feats := toStringList(m["supported_features"])
+		mods := toStringList(m["input_modalities"])
+		caps[id] = ModelCaps{
+			Reasoning: containsStr(feats, "reasoning"),
+			Tools:     containsStr(feats, "tools"),
+			JSONMode:  containsStr(feats, "json_mode"),
+			Vision:    containsStr(mods, "image"),
+		}
+	}
+	return ProbeResult{OK: true, Models: models, Caps: caps}
+}
+
+// ProbeSpeed 单模型测速（写 model_meta.speed_ms）
+func (a *App) ProbeSpeed(src map[string]any, model string) ProbeResult {
+	key := a.probeKey(src)
+	if key == "" {
+		return ProbeResult{Message: "该源没有可用的上游密钥"}
+	}
+	up, err := a.BuildRequest(src, key, map[string]any{
+		"model":      SourceMapModel(src, model),
+		"messages":   []any{map[string]any{"role": "user", "content": "hi"}},
+		"max_tokens": 16,
+	}, false)
+	if err != nil {
+		return ProbeResult{Message: err.Error()}
+	}
+	res := a.ForwardOnce(src, up, false)
+	if res.Err != nil {
+		return ProbeResult{Message: res.Err.Error()}
+	}
+	if res.HTTP < 200 || res.HTTP >= 300 {
+		return ProbeResult{Message: fmt.Sprintf("上游 HTTP %d", res.HTTP)}
+	}
+	return ProbeResult{OK: true, MS: int(res.Duration.Milliseconds())}
+}
+
+func containsStr(list []string, v string) bool {
+	for _, s := range list {
+		if s == v {
+			return true
+		}
+	}
+	return false
+}
+
+// toStringList 任意值 → []string（字符串或字符串数组都接受）
+func toStringList(v any) []string {
+	switch x := v.(type) {
+	case []string:
+		return x
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, item := range x {
+			if s, ok := item.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case string:
+		if x == "" {
+			return nil
+		}
+		return []string{x}
+	}
+	return nil
+}

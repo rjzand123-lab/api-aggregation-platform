@@ -1,0 +1,20 @@
+schema_version: 1
+module_path: 基础底座
+title: 基础底座（零依赖协议实现）
+scope:
+    - internal/mydb/
+    - internal/redisclient/
+    - internal/password/
+    - internal/config/
+source_files:
+    - internal/mydb/mydb.go
+    - internal/mydb/pool.go
+    - internal/mydb/sha.go
+    - internal/redisclient/redis.go
+    - internal/password/argon2.go
+    - internal/password/bcrypt.go
+    - internal/password/blake2b.go
+    - internal/config/config.go
+depends_on: []
+related_to:
+    - 业务核心

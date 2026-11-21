@@ -1,0 +1,1564 @@
+// 管理端业务实现：仪表盘、用户、密钥、日志、财务、费率、卡密、设置。
+//
+// 对齐 PHP api/admin-routes/*。所有输出字段名与类型与 PHP 保持一致，
+// 因为前端 JS 直接读这些字段（改名会导致后台页面静默失效）。
+package httpsrv
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"aiapigo/internal/app"
+)
+
+// boolInt 布尔转 0/1（PHP 侧的开关字段一律以整数下发，前端用 +g.xxx 强转）
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// ---------------------------------------------------------------- 仪表盘
+
+// adminDashboard 仪表盘统计
+func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
+	// q1 执行单值查询。
+	// 注意：不能按列名取值——无别名的聚合列（如 COALESCE(...)）列名不可预期，
+	// 必须取结果行里的第一个值。这就是 today_tokens/avg_ms 曾返回 0 的原因。
+	q1 := func(sql string) int {
+		rows, err := s.App.DB.Query(sql)
+		if err != nil || len(rows) == 0 {
+			return 0
+		}
+		for _, v := range rows[0] {
+			return intOfAny(map[string]any{"v": v}, "v")
+		}
+		return 0
+	}
+
+	stats := map[string]any{
+		"sources":    q1("SELECT COUNT(*) FROM api_sources"),
+		"sources_on": q1("SELECT COUNT(*) FROM api_sources WHERE status = 1"),
+		"keys":       q1("SELECT COUNT(*) FROM client_keys"),
+		"users":      q1("SELECT COUNT(*) FROM users"),
+		"today_ok":   q1("SELECT COUNT(*) FROM request_logs WHERE status = 1 AND created_at >= CURDATE()"),
+		"today_fail": q1("SELECT COUNT(*) FROM request_logs WHERE status = 0 AND created_at >= CURDATE()"),
+		"total_ok":   q1("SELECT COUNT(*) FROM request_logs WHERE status = 1"),
+		// 载荷降级告警：载荷记录关闭时不提示（没在记录，降级无意义）
+		"payload_alert": nil,
+	}
+
+	// 总 token（独立累计表 usage_totals：清空日志不影响累计、BIGINT 无上限）
+	stats["tokens"] = map[string]any{"total": q1("SELECT CAST(total_tokens AS SIGNED) FROM usage_totals WHERE id = 1")}
+
+	stats["today_tokens"] = q1(
+		`SELECT COALESCE(SUM(prompt_tokens + completion_tokens),0) AS v FROM request_logs
+		 WHERE status = 1 AND created_at >= CURDATE()`)
+	stats["avg_ms"] = q1(
+		`SELECT COALESCE(ROUND(AVG(response_ms)),0) AS v FROM request_logs
+		 WHERE status = 1 AND response_ms > 0 AND created_at >= CURDATE()`)
+
+	// 近 7 天趋势（前端按日期补齐空白天）
+	trendRows, _ := s.App.DB.Query(
+		`SELECT DATE(created_at) d,
+		        SUM(status = 1) ok,
+		        SUM(status = 0) fail,
+		        COALESCE(SUM(CASE WHEN status = 1 THEN prompt_tokens + completion_tokens ELSE 0 END),0) tok
+		 FROM request_logs
+		 WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+		 GROUP BY DATE(created_at) ORDER BY d ASC`)
+	trend := make([]map[string]any, 0, len(trendRows))
+	for _, row := range trendRows {
+		trend = append(trend, map[string]any{
+			"d":    strOf(row, "d"),
+			"ok":   intOfAny(row, "ok"),
+			"fail": intOfAny(row, "fail"),
+			"tok":  intOfAny(row, "tok"),
+		})
+	}
+	stats["trend"] = trend
+
+	// 今日模型 Top 6
+	topRows, _ := s.App.DB.Query(
+		`SELECT model, COUNT(*) n FROM request_logs
+		 WHERE created_at >= CURDATE() AND model <> ''
+		 GROUP BY model ORDER BY n DESC LIMIT 6`)
+	top := make([]map[string]any, 0, len(topRows))
+	for _, row := range topRows {
+		top = append(top, map[string]any{"model": strOf(row, "model"), "n": intOfAny(row, "n")})
+	}
+	stats["top_models"] = top
+
+	// 今日各源成功/失败
+	srcRows, _ := s.App.DB.Query(
+		`SELECT s.name, SUM(r.status = 1) ok_n, SUM(r.status = 0) fail_n
+		 FROM request_logs r JOIN api_sources s ON s.id = r.source_id
+		 WHERE r.created_at >= CURDATE() GROUP BY s.id ORDER BY ok_n DESC, s.id ASC LIMIT 20`)
+	sources := make([]map[string]any, 0, len(srcRows))
+	for _, row := range srcRows {
+		sources = append(sources, map[string]any{
+			"name":   strOf(row, "name"),
+			"ok_n":   intOfAny(row, "ok_n"),
+			"fail_n": intOfAny(row, "fail_n"),
+		})
+	}
+	stats["sources_today"] = sources
+
+	// 旧计数清理（30 天前）
+	s.App.DB.Exec("DELETE FROM rate_counters WHERE period < ?",
+		s.App.Now().AddDate(0, 0, -30).Format("2006-01-02 15:04"))
+
+	apiOK(w, stats)
+}
+
+// ---------------------------------------------------------------- 用户管理
+
+// adminUsers 用户管理
+func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "users":
+		rows, err := s.App.DB.Query(
+			`SELECT id, username, level, enabled, balance, granted_balance, created_at
+			 FROM users ORDER BY id DESC`)
+		if err != nil {
+			apiErr(w, "查询失败", 500)
+			return
+		}
+		list := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			uid := appInt(row, "id")
+			keyCount := 0
+			if kr, err := s.App.DB.QueryRow("SELECT COUNT(*) c FROM client_keys WHERE user_id = ?", uid); err == nil {
+				keyCount = intOfAny(kr, "c")
+			}
+			list = append(list, map[string]any{
+				"id":              uid,
+				"username":        strOf(row, "username"),
+				"level":           appInt(row, "level"),
+				"level_name":      app.LevelName(appInt(row, "level")),
+				"enabled":         appInt(row, "enabled"),
+				"balance":         floatOfAny(row["balance"]),
+				"granted_balance": floatOfAny(row["granted_balance"]),
+				"keys":            keyCount,
+				"created_at":      strOf(row, "created_at"),
+			})
+		}
+		apiOK(w, map[string]any{"users": list})
+
+	case "user_create":
+		body, err := decodeJSONBody(r)
+		if err != nil {
+			apiErr(w, "请求体必须是合法的 JSON", 400)
+			return
+		}
+		username := strings.TrimSpace(strOf(body, "username"))
+		password := strOf(body, "password")
+		if username == "" {
+			apiErr(w, "用户名不能为空", 400)
+			return
+		}
+		// 密码基线：复用注册校验（8 位起、含字母与数字）
+		if msg := app.RegisterValidatePassword(password); msg != "" {
+			apiErr(w, msg, 400)
+			return
+		}
+		if row, _ := s.App.DB.QueryRow("SELECT id FROM users WHERE username = ?", username); row != nil {
+			apiErr(w, "用户名已存在", 400)
+			return
+		}
+		hash, herr := HashPassword(password)
+		if herr != nil {
+			apiErr(w, "密码哈希失败", 500)
+			return
+		}
+		level := appInt(body, "level")
+		_, lastID, err := s.App.DB.Exec(
+			"INSERT INTO users (username, pass_hash, level, enabled) VALUES (?,?,?,1)",
+			username, hash, level)
+		if err != nil {
+			apiErr(w, "创建失败", 500)
+			return
+		}
+		apiOK(w, map[string]any{"id": lastID})
+
+	case "user_set_level":
+		body, _ := decodeJSONBody(r)
+		uid := appInt(body, "id")
+		level := appInt(body, "level")
+		if uid <= 0 {
+			apiErr(w, "参数错误", 400)
+			return
+		}
+		affected, _, err := s.App.DB.Exec("UPDATE users SET level = ? WHERE id = ?", level, uid)
+		if err != nil {
+			apiErr(w, "更新失败", 500)
+			return
+		}
+		if affected == 0 {
+			apiErr(w, "用户不存在", 400)
+			return
+		}
+		apiOK(w, map[string]any{"level": level})
+
+	case "user_toggle":
+		body, _ := decodeJSONBody(r)
+		uid := appInt(body, "id")
+		enabled := boolToIntVal(body["enabled"])
+		// 注意：users 表的列是 enabled，不是 status（历史 bug 曾误用 status 导致 500）
+		affected, _, err := s.App.DB.Exec("UPDATE users SET enabled = ? WHERE id = ?", enabled, uid)
+		if err != nil {
+			apiErr(w, "更新失败", 500)
+			return
+		}
+		if affected == 0 {
+			apiErr(w, "用户不存在", 400)
+			return
+		}
+		// 用户禁用后其密钥应即时失效
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{})
+
+	case "user_reset_pass":
+		body, _ := decodeJSONBody(r)
+		uid := appInt(body, "id")
+		password := strOf(body, "password")
+		if msg := app.RegisterValidatePassword(password); msg != "" {
+			apiErr(w, msg, 400)
+			return
+		}
+		hash, herr := HashPassword(password)
+		if herr != nil {
+			apiErr(w, "密码哈希失败", 500)
+			return
+		}
+		affected, _, err := s.App.DB.Exec("UPDATE users SET pass_hash = ? WHERE id = ?", hash, uid)
+		if err != nil || affected == 0 {
+			apiErr(w, "用户不存在", 400)
+			return
+		}
+		apiOK(w, map[string]any{})
+
+	case "user_sources":
+		// 管理端查看某用户的自有源
+		uid := 0
+		if v := r.URL.Query().Get("id"); v != "" {
+			uid = app.AtoiSafe(v)
+		}
+		if uid <= 0 {
+			apiErr(w, "参数错误", 400)
+			return
+		}
+		rows, _ := s.App.DB.Query(
+			`SELECT id, name, base_url, protocol, tier, status, priority FROM api_sources
+			 WHERE user_id = ? ORDER BY id DESC`, uid)
+		list := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			list = append(list, map[string]any{
+				"id":       appInt(row, "id"),
+				"name":     strOf(row, "name"),
+				"base_url": strOf(row, "base_url"),
+				"protocol": strOf(row, "protocol"),
+				"tier":     appInt(row, "tier"),
+				"status":   appInt(row, "status"),
+				"priority": appInt(row, "priority"),
+			})
+		}
+		apiOK(w, map[string]any{"sources": list})
+	}
+}
+
+// ---------------------------------------------------------------- 密钥管理
+
+// adminKeys 密钥管理
+func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "keys":
+		rows, err := s.App.DB.Query(
+			`SELECT k.id, k.user_id, k.name, k.key_type, k.key_tiers, k.enabled, k.ds_opt,
+			        k.rep_detect, k.daily_limit, k.quota_limit, k.quota_used,
+			        k.request_count, k.prefer, k.created_at, u.username owner_name
+			 FROM client_keys k LEFT JOIN users u ON u.id = k.user_id
+			 ORDER BY k.id DESC`)
+		if err != nil {
+			apiErr(w, "查询失败", 500)
+			return
+		}
+		list := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			list = append(list, map[string]any{
+				"id":            appInt(row, "id"),
+				"user_id":       nullableIntValue(row, "user_id"),
+				"owner_name":    strOf(row, "owner_name"),
+				"name":          strOf(row, "name"),
+				"key_type":      nullableIntValue(row, "key_type"),
+				"key_tiers":     appInt(row, "key_tiers"),
+				"enabled":       appInt(row, "enabled"),
+				"ds_opt":        appInt(row, "ds_opt"),
+				"rep_detect":    appInt(row, "rep_detect"),
+				"daily_limit":   appInt(row, "daily_limit"),
+				"quota_limit":   floatOfAny(row["quota_limit"]),
+				"quota_used":    floatOfAny(row["quota_used"]),
+				"request_count": appInt(row, "request_count"),
+				"prefer":        strOf(row, "prefer"),
+				"created_at":    strOf(row, "created_at"),
+			})
+		}
+		apiOK(w, map[string]any{"keys": list})
+
+	case "key_create":
+		body, err := decodeJSONBody(r)
+		if err != nil {
+			apiErr(w, "请求体必须是合法的 JSON", 400)
+			return
+		}
+		plain := "sk-" + randomHex(48)
+		keyHash := app.HashKey(plain)
+		name := defaultStr(strings.TrimSpace(strOf(body, "name")), "未命名密钥")
+		mask := appInt(body, "key_tiers")
+		if mask == 0 {
+			mask = 15
+		}
+		keyType := app.KeyTypeFromMask(mask)
+		if v, ok := body["key_type"]; ok && v != nil {
+			keyType = appInt(body, "key_type")
+		}
+		var userID any
+		if uid := appInt(body, "user_id"); uid > 0 {
+			userID = uid
+		}
+		_, _, err = s.App.DB.Exec(
+			`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled,
+			        ds_opt, rep_detect, daily_limit, prefer)
+			 VALUES (?,?,?,?,?,1,?,?,?,?)`,
+			userID, name, keyHash, keyType, mask,
+			appInt(body, "ds_opt"), appInt(body, "rep_detect"),
+			appInt(body, "daily_limit"), defaultStr(strOf(body, "prefer"), "chat"))
+		if err != nil {
+			apiErr(w, "创建失败", 500)
+			return
+		}
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{"key": plain, "key_tiers": mask, "key_type": keyType})
+
+	case "key_toggle", "key_ds_toggle", "key_rep_toggle", "key_prefer_toggle":
+		body, _ := decodeJSONBody(r)
+		keyID := appInt(body, "id")
+		if keyID <= 0 {
+			apiErr(w, "参数错误", 400)
+			return
+		}
+		var col string
+		var val any
+		switch route {
+		case "key_toggle":
+			col, val = "enabled", boolToIntVal(body["enabled"])
+		case "key_ds_toggle":
+			col, val = "ds_opt", appInt(body, "value")
+		case "key_rep_toggle":
+			col, val = "rep_detect", appInt(body, "value")
+		case "key_prefer_toggle":
+			p := defaultStr(strOf(body, "value"), "chat")
+			if p != "chat" && p != "coding" {
+				apiErr(w, "prefer 取值必须是 chat 或 coding", 400)
+				return
+			}
+			col, val = "prefer", p
+		}
+		// 必须检查影响行数：对不存在的 id 返回 200 会让前端以为操作成功，
+		// 实际什么都没改（静默失败）。key_delete / key_type_update 早已这样校验。
+		affected, _, err := s.App.DB.Exec("UPDATE client_keys SET "+col+" = ? WHERE id = ?", val, keyID)
+		if err != nil {
+			apiErr(w, "更新失败", 500)
+			return
+		}
+		if affected == 0 {
+			apiErr(w, "密钥不存在", 400)
+			return
+		}
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{})
+
+	case "key_delete":
+		body, _ := decodeJSONBody(r)
+		keyID := appInt(body, "id")
+		affected, _, err := s.App.DB.Exec("DELETE FROM client_keys WHERE id = ?", keyID)
+		if err != nil || affected == 0 {
+			apiErr(w, "密钥不存在", 400)
+			return
+		}
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{})
+
+	case "key_type_update":
+		body, _ := decodeJSONBody(r)
+		keyID := appInt(body, "id")
+		row, err := s.App.DB.QueryRow("SELECT id, key_type, key_tiers FROM client_keys WHERE id = ?", keyID)
+		if err != nil || row == nil {
+			apiErr(w, "密钥不存在", 400)
+			return
+		}
+		newMask := appInt(body, "key_tiers")
+		keyType := app.KeyTypeFromMask(newMask)
+		// 前端可能直接传 key_type（如反代 6），要尊重
+		if v, ok := body["key_type"]; ok && v != nil {
+			keyType = appInt(body, "key_type")
+		} else if nullableIntValue(row, "key_type") != nil && *nullableIntValue(row, "key_type") == app.KEYTypeRelay {
+			// 原为反代密钥时必须保持 6，否则会被降级
+			keyType = app.KEYTypeRelay
+		}
+		s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ? WHERE id = ?", newMask, keyType, keyID)
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType})
+
+	case "key_batch":
+		body, _ := decodeJSONBody(r)
+		action := strOf(body, "action")
+		ids := toIntList(body["ids"])
+		if len(ids) == 0 {
+			apiErr(w, "请选择密钥", 400)
+			return
+		}
+		// 数组全参数化 IN 占位符，杜绝注入
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		args := make([]any, 0, len(ids))
+		for _, id := range ids {
+			args = append(args, id)
+		}
+		var affected int64
+		var err error
+		switch action {
+		case "delete":
+			affected, _, err = s.App.DB.Exec("DELETE FROM client_keys WHERE id IN ("+placeholders+")", args...)
+		case "disable":
+			affected, _, err = s.App.DB.Exec("UPDATE client_keys SET enabled = 0 WHERE id IN ("+placeholders+")", args...)
+		case "enable":
+			affected, _, err = s.App.DB.Exec("UPDATE client_keys SET enabled = 1 WHERE id IN ("+placeholders+")", args...)
+		default:
+			apiErr(w, "action 必须是 delete/disable/enable", 400)
+			return
+		}
+		if err != nil {
+			apiErr(w, "批量操作失败", 500)
+			return
+		}
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{"affected": affected})
+	}
+}
+
+// ---------------------------------------------------------------- 日志
+
+// adminLogs 请求日志
+func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "logs":
+		// 参数与 PHP api/admin-routes/logs.php 对齐：per=30，支持 status/source/key/q/group
+		page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+		const per = 30
+
+		where := []string{"1=1"}
+		args := []any{}
+		// q：模型名模糊（PHP 用 ESCAPE '!' 处理 % _ 通配符）
+		if v := strings.TrimSpace(r.URL.Query().Get("q")); v != "" {
+			esc := strings.ReplaceAll(v, "!", "!!")
+			esc = strings.ReplaceAll(esc, "%", "!%")
+			esc = strings.ReplaceAll(esc, "_", "!_")
+			where = append(where, "r.model LIKE ? ESCAPE '!'")
+			args = append(args, "%"+esc+"%")
+		}
+		if v := strings.TrimSpace(r.URL.Query().Get("status")); v == "0" || v == "1" {
+			where = append(where, "r.status = ?")
+			args = append(args, app.AtoiSafe(v))
+		}
+		if v := app.AtoiSafe(r.URL.Query().Get("source")); v > 0 {
+			where = append(where, "r.source_id = ?")
+			args = append(args, v)
+		}
+		if v := app.AtoiSafe(r.URL.Query().Get("key")); v > 0 {
+			where = append(where, "r.client_key_id = ?")
+			args = append(args, v)
+		}
+		whereSQL := strings.Join(where, " AND ")
+
+		// 时间分组：none=不分组（每行一组）；10m/1h/1d=按窗口聚合
+		fGroup := strings.TrimSpace(r.URL.Query().Get("group"))
+		if fGroup != "10m" && fGroup != "1h" && fGroup != "1d" {
+			fGroup = "none"
+		}
+		winSize := map[string]int64{"10m": 600, "1h": 3600, "1d": 86400}[fGroup]
+
+		total := 0
+		if row, err := s.App.DB.QueryRow("SELECT COUNT(*) c FROM request_logs r WHERE "+whereSQL, args...); err == nil {
+			total = intOfAny(row, "c")
+		}
+
+		// 取当前页明细（PHP 同样是先算 total 再切页）
+		listArgs := append(append([]any{}, args...), per, (page-1)*per)
+		rows, err := s.App.DB.Query(
+			`SELECT r.id, r.client_key_id, r.source_id, r.source_key_note, r.model, r.stream,
+			        r.status, r.status_code, r.response_ms, r.ttft_ms, r.prompt_tokens,
+			        r.completion_tokens, r.cached_tokens, r.cost, r.finish_reason,
+			        r.protocol_in, r.error_message, r.requested_at, r.created_at,
+			        c.name AS client_name, s.name AS source_name
+			 FROM request_logs r
+			 LEFT JOIN client_keys c ON c.id = r.client_key_id
+			 LEFT JOIN api_sources s ON s.id = r.source_id
+			 WHERE `+whereSQL+`
+			 ORDER BY r.id DESC LIMIT ? OFFSET ?`, listArgs...)
+		if err != nil {
+			apiErr(w, "查询失败", 500)
+			return
+		}
+		list := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			list = append(list, map[string]any{
+				"id":              appInt(row, "id"),
+				"client_key_id":   nullableIntValue(row, "client_key_id"),
+				"client_name":     strOf(row, "client_name"),
+				"source_id":       nullableIntValue(row, "source_id"),
+				"source_name":     strOf(row, "source_name"),
+				"source_key_note": strOf(row, "source_key_note"),
+				"model":           strOf(row, "model"),
+				"stream":          appInt(row, "stream"),
+				"status":          appInt(row, "status"),
+				"status_code":     appInt(row, "status_code"),
+				"response_ms":     appInt(row, "response_ms"),
+				"ttft_ms":         appInt(row, "ttft_ms"),
+				"prompt_tokens":   appInt(row, "prompt_tokens"),
+				"completion_tokens": appInt(row, "completion_tokens"),
+				"cached_tokens":   appInt(row, "cached_tokens"),
+				"cost":            floatOfAny(row["cost"]),
+				"finish_reason":   strOf(row, "finish_reason"),
+				"protocol_in":     strOf(row, "protocol_in"),
+				"error_message":   strOf(row, "error_message"),
+				"has_payload":     0,
+				"requested_at":    strOf(row, "requested_at"),
+				"created_at":      strOf(row, "created_at"),
+			})
+		}
+
+		// 组装 groups：前端 admin-logs.js 读 d.groups（每组含 items）
+		groups := []map[string]any{}
+		if winSize > 0 && len(list) > 0 {
+			// 按「日期 + 窗口序号」聚合
+			order := []string{}
+			byKey := map[string]*map[string]any{}
+			for _, it := range list {
+				ts := parseLogTime(strOf(it, "created_at"))
+				day := time.Unix(ts, 0).Format("2006-01-02")
+				dayStart := parseLogTime(day + " 00:00:00")
+				win := (ts - dayStart) / winSize
+				key := day + "|" + itoa(int(win))
+				if g, ok := byKey[key]; ok {
+					items := (*g)["items"].([]map[string]any)
+					(*g)["items"] = append(items, it)
+				} else {
+					startSec := dayStart + win*winSize
+					endSec := dayStart + (win+1)*winSize - 1
+					if endSec > dayStart+86400-1 {
+						endSec = dayStart + 86400 - 1
+					}
+					g := map[string]any{
+						"window": ts,
+						"start":  time.Unix(startSec, 0).Format("2006-01-02 15:04"),
+						"end":    time.Unix(endSec, 0).Format("2006-01-02 15:04"),
+						"items":  []map[string]any{it},
+					}
+					byKey[key] = &g
+					order = append(order, key)
+				}
+			}
+			for _, k := range order {
+				groups = append(groups, *byKey[k])
+			}
+		} else {
+			for _, it := range list {
+				groups = append(groups, map[string]any{
+					"client_key_id": it["client_key_id"],
+					"model":         it["model"],
+					"window":        0,
+					"start":         it["created_at"],
+					"end":           it["created_at"],
+					"items":         []map[string]any{it},
+				})
+			}
+		}
+
+		pages := (total + per - 1) / per
+		if pages < 1 {
+			pages = 1
+		}
+
+		// 下拉筛选项：源列表与密钥列表（PHP 同样附带）
+		srcOpts := []map[string]any{}
+		if sr, err := s.App.DB.Query("SELECT id, name FROM api_sources ORDER BY priority ASC"); err == nil {
+			for _, x := range sr {
+				srcOpts = append(srcOpts, map[string]any{"id": appInt(x, "id"), "name": strOf(x, "name")})
+			}
+		}
+		keyOpts := []map[string]any{}
+		if kr, err := s.App.DB.Query("SELECT id, name FROM client_keys ORDER BY id ASC"); err == nil {
+			for _, x := range kr {
+				keyOpts = append(keyOpts, map[string]any{"id": appInt(x, "id"), "name": strOf(x, "name")})
+			}
+		}
+
+		// 字段名与 PHP 完全一致：前端 admin-logs.js 读 groups/group/pages/total/
+		// payload_log/payload_alert/sources/keys，缺任何一个日志页都渲染不出来。
+		apiOK(w, map[string]any{
+			"groups":        groups,
+			"group":         fGroup,
+			"total":         total,
+			"page":          page,
+			"pages":         pages,
+			"payload_log":   s.App.SettingInt("payload_log", 0),
+			"payload_alert": nil,
+			"sources":       srcOpts,
+			"keys":          keyOpts,
+		})
+
+	case "logs_purge":
+		body, _ := decodeJSONBody(r)
+		keepDays := appInt(body, "days")
+		if keepDays <= 0 {
+			// 清空全部
+			affected, _, err := s.App.DB.Exec("DELETE FROM request_logs")
+			if err != nil {
+				apiErr(w, "清理失败", 500)
+				return
+			}
+			s.App.CacheClear("all")
+			apiOK(w, map[string]any{"affected": affected})
+			return
+		}
+		cutoff := s.App.Now().AddDate(0, 0, -keepDays).Format("2006-01-02 15:04:05")
+		affected, _, err := s.App.DB.Exec("DELETE FROM request_logs WHERE created_at < ?", cutoff)
+		if err != nil {
+			apiErr(w, "清理失败", 500)
+			return
+		}
+		apiOK(w, map[string]any{"affected": affected})
+
+	case "log_payload":
+		// 载荷记录默认关闭：明确告知前端（前端据此隐藏按钮）
+		body, _ := decodeJSONBody(r)
+		logID := appInt(body, "id")
+		row, err := s.App.DB.QueryRow(
+			"SELECT request_body, upstream_error, payload_path FROM request_logs WHERE id = ?", logID)
+		if err != nil || row == nil {
+			apiErr(w, "日志不存在", 400)
+			return
+		}
+		apiOK(w, map[string]any{
+			"request_body":   strOf(row, "request_body"),
+			"upstream_error": strOf(row, "upstream_error"),
+			"payload_path":   strOf(row, "payload_path"),
+		})
+	}
+}
+
+// ---------------------------------------------------------------- 财务
+
+// adminBilling 余额调整 / 流水 / 密钥封顶
+func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "balance_adjust":
+		body, err := decodeJSONBody(r)
+		if err != nil {
+			apiErr(w, "请求体必须是合法的 JSON", 400)
+			return
+		}
+		uid := appInt(body, "user_id")
+		delta := floatOfAny(body["amount"])
+		remark := strOf(body, "remark")
+		if uid <= 0 || delta == 0 {
+			apiErr(w, "参数错误", 400)
+			return
+		}
+		operator := sess.Name
+		s.App.BalanceAdjust(uid, delta, remark, operator)
+		u, _ := s.App.UserByID(uid)
+		apiOK(w, map[string]any{"balance": floatOfAny(u["balance"])})
+
+	case "balance_logs":
+		page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+		limit := 50
+		offset := (page - 1) * limit
+		whereSQL := "1=1"
+		args := []any{}
+		if v := app.AtoiSafe(r.URL.Query().Get("user_id")); v > 0 {
+			whereSQL += " AND l.user_id = ?"
+			args = append(args, v)
+		}
+		total := 0
+		if row, err := s.App.DB.QueryRow("SELECT COUNT(*) c FROM balance_logs l WHERE "+whereSQL, args...); err == nil {
+			total = intOfAny(row, "c")
+		}
+		listArgs := append(append([]any{}, args...), limit, offset)
+		rows, _ := s.App.DB.Query(
+			`SELECT l.id, l.user_id, l.client_key_id, l.type, l.amount, l.balance_after,
+			        l.grant_part, l.model, l.source_id, l.prompt_tokens, l.completion_tokens,
+			        l.cached_tokens, l.remark, l.operator, l.created_at, u.username
+			 FROM balance_logs l LEFT JOIN users u ON u.id = l.user_id
+			 WHERE `+whereSQL+` ORDER BY l.id DESC LIMIT ? OFFSET ?`, listArgs...)
+		list := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			list = append(list, map[string]any{
+				"id":                appInt(row, "id"),
+				"user_id":           appInt(row, "user_id"),
+				"username":          strOf(row, "username"),
+				"client_key_id":     nullableIntValue(row, "client_key_id"),
+				"type":              strOf(row, "type"),
+				"amount":            floatOfAny(row["amount"]),
+				"balance_after":     floatOfAny(row["balance_after"]),
+				"grant_part":        floatOfAny(row["grant_part"]),
+				"model":             strOf(row, "model"),
+				"source_id":         nullableIntValue(row, "source_id"),
+				"prompt_tokens":     appInt(row, "prompt_tokens"),
+				"completion_tokens": appInt(row, "completion_tokens"),
+				"cached_tokens":     appInt(row, "cached_tokens"),
+				"remark":            strOf(row, "remark"),
+				"operator":          strOf(row, "operator"),
+				"created_at":        strOf(row, "created_at"),
+			})
+		}
+		pages := (total + limit - 1) / limit
+		if pages < 1 {
+			pages = 1
+		}
+		apiOK(w, map[string]any{"logs": list, "total": total, "page": page,
+			"pages": pages, "limit": limit})
+
+	case "key_quotas":
+		rows, _ := s.App.DB.Query(
+			`SELECT k.id, k.name, k.quota_limit, k.quota_used, u.username
+			 FROM client_keys k LEFT JOIN users u ON u.id = k.user_id
+			 ORDER BY k.id DESC`)
+		list := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			list = append(list, map[string]any{
+				"id":          appInt(row, "id"),
+				"name":        strOf(row, "name"),
+				"username":    strOf(row, "username"),
+				"quota_limit": floatOfAny(row["quota_limit"]),
+				"quota_used":  floatOfAny(row["quota_used"]),
+			})
+		}
+		apiOK(w, map[string]any{"keys": list})
+
+	case "key_quota_set":
+		body, _ := decodeJSONBody(r)
+		keyID := appInt(body, "id")
+		limit := floatOfAny(body["quota_limit"])
+		if limit < 0 {
+			apiErr(w, "封顶不能为负", 400)
+			return
+		}
+		affected, _, err := s.App.DB.Exec("UPDATE client_keys SET quota_limit = ? WHERE id = ?", limit, keyID)
+		if err != nil || affected == 0 {
+			apiErr(w, "密钥不存在", 400)
+			return
+		}
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{"quota_limit": limit})
+	}
+}
+
+// ---------------------------------------------------------------- 费率
+
+// adminPrices 费率列表 / 保存 / 删除 / 计费开关
+func (s *Server) adminPrices(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "billing_switch":
+		body, _ := decodeJSONBody(r)
+		// 字段名必须是 enforce：前端 admin-prices.js 提交的是 { enforce: 0|1 }，
+		// 早期读 billing_enforce 导致切换永远写回 0（后台点「开启拦截」实际没生效）。
+		enforced := boolToIntVal(body["enforce"])
+		if _, ok := body["enforce"]; !ok {
+			// 兼容旧客户端仍传 billing_enforce
+			enforced = boolToIntVal(body["billing_enforce"])
+		}
+		if err := s.App.SettingPut("billing_enforce", itoa(enforced)); err != nil {
+			apiErr(w, "保存失败", 500)
+			return
+		}
+		apiOK(w, map[string]any{"billing_enforce": enforced})
+
+	case "price_list":
+		rows, _ := s.App.DB.Query(
+			`SELECT id, source_id, model, input_price, output_price, cached_price,
+			        input_price_offpeak, output_price_offpeak, cached_price_offpeak,
+			        enabled, remark
+			 FROM price_rules ORDER BY id ASC`)
+		list := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			list = append(list, map[string]any{
+				"id":                   appInt(row, "id"),
+				"source_id":            nullableIntValue(row, "source_id"),
+				"model":                strOf(row, "model"),
+				"input_price":          floatOfAny(row["input_price"]),
+				"output_price":         floatOfAny(row["output_price"]),
+				"cached_price":         floatOfAny(row["cached_price"]),
+				"input_price_offpeak":  nullableFloatValue(row, "input_price_offpeak"),
+				"output_price_offpeak": nullableFloatValue(row, "output_price_offpeak"),
+				"cached_price_offpeak": nullableFloatValue(row, "cached_price_offpeak"),
+				"enabled":              appInt(row, "enabled"),
+				"remark":               strOf(row, "remark"),
+			})
+		}
+		apiOK(w, map[string]any{
+			"rules":   list,
+			"unit":    app.BillingTokensPerUnit,
+			// 字段名必须是 enforce：前端 admin-prices.js 读 d.enforce 决定
+			// 「拦截已开启/已关闭」按钮文案，用 billing_enforce 会让它永远显示已关闭。
+			"enforce": s.App.SettingInt("billing_enforce", 0),
+		})
+
+	case "price_save":
+		body, err := decodeJSONBody(r)
+		if err != nil {
+			apiErr(w, "请求体必须是合法的 JSON", 400)
+			return
+		}
+		model := strings.TrimSpace(strOf(body, "model"))
+		if model == "" {
+			apiErr(w, "模型名不能为空", 400)
+			return
+		}
+		input := floatOfAny(body["input_price"])
+		output := floatOfAny(body["output_price"])
+		cached := floatOfAny(body["cached_price"])
+		// 录入校验：0 ~ 100000（元/百万 token）
+		for _, v := range []float64{input, output, cached} {
+			if v < 0 || v > 100000 {
+				apiErr(w, "单价必须在 0 ~ 100000 之间（元/百万 token）", 400)
+				return
+			}
+		}
+		var sourceID any
+		if sid := appInt(body, "source_id"); sid > 0 {
+			sourceID = sid
+		}
+		affected, _, err := s.App.DB.Exec(
+			`UPDATE price_rules SET source_id=?, input_price=?, output_price=?, cached_price=?,
+			        input_price_offpeak=?, output_price_offpeak=?, cached_price_offpeak=?,
+			        enabled=?, remark=?
+			 WHERE model=?`,
+			sourceID, input, output, cached,
+			nullableFloatAny(body["input_price_offpeak"]),
+			nullableFloatAny(body["output_price_offpeak"]),
+			nullableFloatAny(body["cached_price_offpeak"]),
+			boolToIntVal(body["enabled"]), strOf(body, "remark"), model)
+		if err != nil {
+			apiErr(w, "保存失败", 500)
+			return
+		}
+		if affected == 0 {
+			_, lastID, err := s.App.DB.Exec(
+				`INSERT INTO price_rules
+					(source_id, model, input_price, output_price, cached_price,
+					 input_price_offpeak, output_price_offpeak, cached_price_offpeak, enabled, remark)
+				 VALUES (?,?,?,?,?,?,?,?,?,?)`,
+				sourceID, model, input, output, cached,
+				nullableFloatAny(body["input_price_offpeak"]),
+				nullableFloatAny(body["output_price_offpeak"]),
+				nullableFloatAny(body["cached_price_offpeak"]),
+				boolToIntVal(body["enabled"]), strOf(body, "remark"))
+			if err != nil {
+				apiErr(w, "保存失败", 500)
+				return
+			}
+			apiOK(w, map[string]any{"id": lastID})
+			return
+		}
+		apiOK(w, map[string]any{})
+
+	case "price_delete":
+		body, _ := decodeJSONBody(r)
+		id := appInt(body, "id")
+		affected, _, err := s.App.DB.Exec("DELETE FROM price_rules WHERE id = ?", id)
+		if err != nil || affected == 0 {
+			apiErr(w, "规则不存在", 400)
+			return
+		}
+		apiOK(w, map[string]any{})
+	}
+}
+
+// ---------------------------------------------------------------- 卡密
+
+// adminRedeem 卡密管理
+func (s *Server) adminRedeem(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "redeem_list":
+		rows, _ := s.App.DB.Query(
+			`SELECT r.id, r.code, r.amount, r.kind, r.status, r.used_by, r.used_at,
+			        r.used_ip, r.created_at, u.username
+			 FROM redeem_codes r LEFT JOIN users u ON u.id = r.used_by
+			 ORDER BY r.id DESC LIMIT 200`)
+		list := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			list = append(list, map[string]any{
+				"id":         appInt(row, "id"),
+				"code":       strOf(row, "code"),
+				"amount":     floatOfAny(row["amount"]),
+				"kind":       appInt(row, "kind"),
+				"status":     appInt(row, "status"),
+				"used_by":    nullableIntValue(row, "used_by"),
+				"username":   strOf(row, "username"),
+				"used_at":    strOf(row, "used_at"),
+				"used_ip":    strOf(row, "used_ip"),
+				"created_at": strOf(row, "created_at"),
+			})
+		}
+		// 契约对齐 PHP redeem.php：前端 admin-redeem.js 读 d.codes / d.page / d.pages / d.stat
+		// 并按 stat 渲染「已用/未用」统计，缺这些字段分页器与统计都失效。
+		statRows, _ := s.App.DB.Query(
+			`SELECT status, COUNT(*) n, COALESCE(SUM(amount),0) s
+			 FROM redeem_codes GROUP BY status`)
+		stat := []map[string]any{}
+		for _, x := range statRows {
+			stat = append(stat, map[string]any{
+				"status": appInt(x, "status"),
+				"n":      appInt(x, "n"),
+				"s":      floatOfAny(x["s"]),
+			})
+		}
+		totalCnt := 0
+		if row, err := s.App.DB.QueryRow("SELECT COUNT(*) c FROM redeem_codes"); err == nil {
+			totalCnt = intOfAny(row, "c")
+		}
+		per := 50
+		pages := (totalCnt + per - 1) / per
+		if pages < 1 {
+			pages = 1
+		}
+		page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+		if page > pages {
+			page = pages
+		}
+		apiOK(w, map[string]any{
+			"codes": list,
+			"total": totalCnt,
+			"page":  page,
+			"pages": pages,
+			"stat":  stat,
+		})
+
+	case "redeem_create":
+		body, _ := decodeJSONBody(r)
+		amount := floatOfAny(body["amount"])
+		if amount <= 0 {
+			apiErr(w, "金额必须大于 0", 400)
+			return
+		}
+		count := maxI(1, appInt(body, "count"))
+		if count > 100 {
+			count = 100
+		}
+		kind := appInt(body, "kind") // 1=赠送额度 0=充值额度
+		codes := make([]string, 0, count)
+		for i := 0; i < count; i++ {
+			code := strings.ToUpper(randomHex(16))
+			if _, _, err := s.App.DB.Exec(
+				"INSERT INTO redeem_codes (code, amount, kind, status) VALUES (?,?,?,0)",
+				code, amount, kind); err != nil {
+				continue
+			}
+			codes = append(codes, code)
+		}
+		apiOK(w, map[string]any{"codes": codes, "count": len(codes)})
+
+	case "redeem_void":
+		body, _ := decodeJSONBody(r)
+		id := appInt(body, "id")
+		// 只能作废未使用的卡密
+		affected, _, err := s.App.DB.Exec(
+			"UPDATE redeem_codes SET status = 2 WHERE id = ? AND status = 0", id)
+		if err != nil || affected == 0 {
+			apiErr(w, "卡密不存在或已被使用", 400)
+			return
+		}
+		apiOK(w, map[string]any{})
+	}
+}
+
+// ---------------------------------------------------------------- 设置
+
+// adminSettings 系统设置（注册/会话/营销/命名/路由/调试）
+func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "register_status":
+		// 对齐 PHP：附带最近 20 条注册记录（前端据此展示注册来源 IP）
+		recent := []map[string]any{}
+		if rows, err := s.App.DB.Query(
+			`SELECT username, ip, created_at FROM user_registrations ORDER BY id DESC LIMIT 20`); err == nil {
+			for _, x := range rows {
+				recent = append(recent, map[string]any{
+					"username":   strOf(x, "username"),
+					"ip":         strOf(x, "ip"),
+					"created_at": strOf(x, "created_at"),
+				})
+			}
+		}
+		apiOK(w, map[string]any{
+			"enabled": boolInt(s.App.SettingGet("register_enabled", "0") == "1"),
+			"recent":  recent,
+		})
+	case "register_set":
+		body, _ := decodeJSONBody(r)
+		v := boolToIntVal(body["enabled"])
+		if err := s.App.SettingPut("register_enabled", itoa(v)); err != nil {
+			apiErr(w, "保存失败", 500)
+			return
+		}
+		apiOK(w, map[string]any{"enabled": v == 1})
+
+	case "session_settings":
+		apiOK(w, map[string]any{
+			"idle_timeout": s.App.SettingInt("session_idle_timeout", 0),
+		})
+	case "session_set":
+		body, _ := decodeJSONBody(r)
+		mins := appInt(body, "idle_timeout")
+		if mins < 0 || mins > 10080 {
+			apiErr(w, "超时必须在 0 ~ 10080 分钟之间", 400)
+			return
+		}
+		s.App.SettingPut("session_idle_timeout", itoa(mins))
+		apiOK(w, map[string]any{"idle_timeout": mins})
+
+	case "marketing_settings":
+		apiOK(w, map[string]any{
+			"signup_bonus":    s.App.SettingGet("signup_bonus", "0"),
+			"checkin_enabled": s.App.SettingGet("checkin_enabled", "0"),
+			"checkin_min":     s.App.SettingGet("checkin_min", "0"),
+			"checkin_max":     s.App.SettingGet("checkin_max", "0"),
+		})
+	case "marketing_set":
+		body, _ := decodeJSONBody(r)
+		for _, k := range []string{"signup_bonus", "checkin_enabled", "checkin_min", "checkin_max"} {
+			if v, ok := body[k]; ok {
+				s.App.SettingPut(k, itoa(intOfAny(map[string]any{"v": v}, "v")))
+			}
+		}
+		// 金额字段用原始字符串以保留小数
+		for _, k := range []string{"signup_bonus", "checkin_min", "checkin_max"} {
+			if v, ok := body[k]; ok {
+				s.App.SettingPut(k, formatFloatAny(v))
+			}
+		}
+		apiOK(w, map[string]any{})
+
+	case "naming_settings":
+		// 契约必须与 PHP api/admin-routes/settings.php 的 naming_settings 完全一致：
+		// 前端 admin-settings.js 读 n.mode / n.modes / n.examples 渲染单选按钮和示例，
+		// 早期这里返回 naming_mode/expose_bare_model_ids，单选组因此渲染成空。
+		apiOK(w, map[string]any{
+			"mode":     s.App.NamingMode(),
+			"modes":    namingModeMeta(),
+			"examples": s.namingExamples(),
+		})
+	case "naming_set":
+		body, _ := decodeJSONBody(r)
+		if v := strOf(body, "naming_mode"); v != "" {
+			valid := false
+			for _, m := range app.NamingModes {
+				if m == v {
+					valid = true
+					break
+				}
+			}
+			if !valid {
+				apiErr(w, "命名模式取值非法", 400)
+				return
+			}
+			s.App.SettingPut("naming_mode", v)
+		}
+		if v, ok := body["expose_bare_model_ids"]; ok {
+			s.App.SettingPut("expose_bare_model_ids", itoa(boolToIntVal(v)))
+		}
+		apiOK(w, map[string]any{})
+
+	case "routing_settings":
+		// 契约对齐 PHP：前端 admin-settings-routing.js 读 use_abilities / expose_bare，
+		// 早期返回 route_use_abilities/failover_max_sources，路由开关页因此完全失效。
+		apiOK(w, map[string]any{
+			"use_abilities": s.App.SettingInt("route_use_abilities", 0),
+			"expose_bare":   s.App.SettingInt("expose_bare", 1),
+		})
+	case "routing_set":
+		body, _ := decodeJSONBody(r)
+		if v, ok := body["route_use_abilities"]; ok {
+			s.App.SettingPut("route_use_abilities", itoa(boolToIntVal(v)))
+		}
+		if v, ok := body["failover_max_sources"]; ok {
+			n := intOfAny(map[string]any{"v": v}, "v")
+			if n < 1 {
+				n = 1
+			}
+			if n > 8 {
+				n = 8
+			}
+			s.App.SettingPut("failover_max_sources", itoa(n))
+		}
+		apiOK(w, map[string]any{})
+
+	case "debug_status":
+		// 字段名必须与 PHP api/admin-routes/settings.php 完全一致：
+		// 前端 admin-settings-basics.js 读的是 enabled / config_default / log_bytes，
+		// 早期这里回的是 config_debug / runtime_on，导致开关永远渲染成「已关闭」，
+		// 管理员会误以为开关没保存（切页面后看起来又自动关了）。
+		flagOn := s.App.RuntimeDebugOn()
+		logBytes := 0
+		if fi, err := os.Stat(filepath.Join(s.App.Cfg.RuntimeDir, "debug.log")); err == nil {
+			logBytes = int(fi.Size())
+		}
+		apiOK(w, map[string]any{
+			"enabled":        boolInt(s.App.Cfg.Debug || flagOn),
+			"config_default": boolInt(s.App.Cfg.Debug),
+			"flag_file":      boolInt(flagOn),
+			"log_bytes":      logBytes,
+		})
+	case "debug_set":
+		body, _ := decodeJSONBody(r)
+		on := boolToIntVal(body["enabled"]) == 1
+		if err := s.App.SetRuntimeDebug(on); err != nil {
+			apiErr(w, "保存失败", 500)
+			return
+		}
+		// 立即同步到请求处理层：否则「点了开关但仍看不到原始错误」，
+		// 管理员会以为开关没生效（必须重启才生效在后台是不可接受的）
+		SetDebug(on || s.App.Cfg.Debug)
+		apiOK(w, map[string]any{"runtime_on": on})
+	}
+}
+
+// ---------------------------------------------------------------- 工具
+
+func nullableIntValue(m map[string]any, k string) *int {
+	v, ok := m[k]
+	if !ok || v == nil {
+		return nil
+	}
+	n := intOfAny(m, k)
+	return &n
+}
+
+func nullableFloatValue(m map[string]any, k string) *float64 {
+	v, ok := m[k]
+	if !ok || v == nil {
+		return nil
+	}
+	f := floatOfAny(v)
+	return &f
+}
+
+func nullableFloatAny(v any) any {
+	if v == nil {
+		return nil
+	}
+	return floatOfAny(v)
+}
+
+func formatFloatAny(v any) string {
+	return app.FmtMoney(floatOfAny(v), 6)
+}
+
+func toIntList(v any) []int {
+	arr, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]int, 0, len(arr))
+	for _, x := range arr {
+		n := intOfAny(map[string]any{"v": x}, "v")
+		if n > 0 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func maxI(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+var _ = json.Marshal
+var _ = time.Now
+
+// ---------------------------------------------------------------- 代理
+
+// adminProxy 代理与 mihomo 管理
+func (s *Server) adminProxy(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "proxy_get":
+		apiOK(w, s.App.ProxyGet())
+
+	case "proxy_save":
+		body, err := decodeJSONBody(r)
+		if err != nil {
+			apiErr(w, "请求体必须是合法的 JSON", 400)
+			return
+		}
+		cfg := app.ProxyConfig{
+			Mode:              defaultStr(strOf(body, "mode"), "manual"),
+			Type:              strOf(body, "type"),
+			Host:              strOf(body, "host"),
+			Port:              appInt(body, "port"),
+			User:              strOf(body, "user"),
+			Pass:              strOf(body, "pass"),
+			TunEnable:         boolToIntVal(body["tun_enable"]) == 1,
+			SpeedTestInterval: appInt(body, "speed_test_interval"),
+			SpeedTestURL:      strOf(body, "speed_test_url"),
+		}
+		// sub_url 可以是字符串（换行/逗号分隔）或数组
+		switch v := body["sub_url"].(type) {
+		case string:
+			for _, u := range strings.FieldsFunc(v, func(c rune) bool {
+				return c == '\n' || c == '\r' || c == ','
+			}) {
+				if u = strings.TrimSpace(u); u != "" {
+					cfg.SubURL = append(cfg.SubURL, u)
+				}
+			}
+		case []any:
+			for _, u := range v {
+				if str, ok := u.(string); ok && strings.TrimSpace(str) != "" {
+					cfg.SubURL = append(cfg.SubURL, str)
+				}
+			}
+		}
+		if err := s.App.ProxySave(cfg); err != nil {
+			apiErr(w, err.Error(), 400)
+			return
+		}
+		apiOK(w, map[string]any{})
+
+	case "mihomo_control":
+		body, _ := decodeJSONBody(r)
+		action := defaultStr(strOf(body, "action"), "status")
+		msg, err := s.App.MihomoControl(action)
+		if err != nil {
+			apiErr(w, err.Error(), 400)
+			return
+		}
+		apiOK(w, map[string]any{
+			"message": msg,
+			"running": app.ProxyMihomoRunning(),
+		})
+
+	case "proxy_nodes":
+		running, nodes, groups, aiNow := s.App.MihomoNodes()
+		apiOK(w, map[string]any{
+			"running": running,
+			"nodes":   nodes,
+			"groups":  groups,
+			"ai_now":  aiNow,
+		})
+
+	case "proxy_node_select":
+		body, _ := decodeJSONBody(r)
+		group := defaultStr(strOf(body, "group"), "AI服务")
+		node := strings.TrimSpace(strOf(body, "node"))
+		if node == "" {
+			apiErr(w, "节点名不能为空", 400)
+			return
+		}
+		if !s.App.MihomoSelect(group, node) {
+			apiErr(w, "切换节点失败（mihomo 未运行或节点不存在）", 500)
+			return
+		}
+		apiOK(w, map[string]any{"now": node})
+	}
+}
+
+// adminRelayList 反代渠道列表（源 + 账号标签）
+func (s *Server) adminRelayList(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	relayProtocols := []string{"trae", "kiro", "workbuddy", "gemini-cli", "qoder", "qwen-code", "iflow"}
+	ph := make([]string, len(relayProtocols))
+	args := make([]any, len(relayProtocols))
+	for i, p := range relayProtocols {
+		ph[i] = "?"
+		args[i] = p
+	}
+	rows, err := s.App.DB.Query(
+		`SELECT id, name, protocol, status, tier, base_url, models, priority, user_id
+		 FROM api_sources WHERE protocol IN (`+strings.Join(ph, ",")+`) ORDER BY priority ASC, id ASC`, args...)
+	if err != nil {
+		apiErr(w, "查询失败", 500)
+		return
+	}
+	// 状态缓存一次性读全：列表要按账号展示积分/签到，逐账号查库会放大成 N×M 次查询
+	states := s.App.RelayStateAll()
+	list := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		// relay_status 只用来数「每协议启用了几个源」，不需要账号投影（省一次解密）
+		if route == "relay_status" {
+			list = append(list, map[string]any{
+				"id":       appInt(row, "id"),
+				"name":     strOf(row, "name"),
+				"protocol": strOf(row, "protocol"),
+				"status":   appInt(row, "status"),
+				"models":   strOf(row, "models"),
+			})
+			continue
+		}
+		list = append(list, s.relaySourceItem(row, states))
+	}
+	if route == "relay_status" {
+		// relay_status 的 items 是「协议自检行」，不是源列表！
+		//
+		// 前端 admin-relay-probe-render.js 每行读的是：
+		//   id/name/note/credential/auth_kind/impl_files{total,present,missing}/
+		//   sources{enabled,total}/models/probe
+		// 早期把源列表直接塞进 items，字段全对不上，协议自检表显示
+		// 「0 / 0 缺失」（表现为反代渠道页残缺）。源列表由 relay_sources 提供。
+		apiOK(w, map[string]any{
+			"items":   s.relayProtocolItems(list),
+			"network": s.relayNetworkState(),
+		})
+		return
+	}
+	// relay_sources：PHP 侧契约是 items + total
+	apiOK(w, map[string]any{"items": list, "total": len(list)})
+}
+
+// relayNetworkState 网络状态（对齐 PHP relay_network_state）
+//
+// 前端用它显示「出口是否在海外」的提示条，缺字段不影响列表渲染，
+// 但必须给出一致的形状，避免前端读 undefined 报错。
+func (s *Server) relayNetworkState() map[string]any {
+	return map[string]any{
+		"overseas": false,
+		"checked":  0,
+		"state":    "unknown",
+	}
+}
+
+// ---------------------------------------------------------------- 命名模式（naming_settings 支撑）
+
+// namingModeMeta 四种命名模式的文案（与 PHP settings.php 的 modes 字段逐字一致）
+//
+// 前端直接把这些字符串渲染给管理员看，措辞不同会让两套实现的界面不一致。
+func namingModeMeta() map[string]any {
+	return map[string]any{
+		"english": map[string]any{
+			"label": "档位英文（默认）",
+			"note":  "调用必须以档位前缀开头（free/mid/high/paid）",
+		},
+		"english2": map[string]any{
+			"label": "英文直白",
+			"note":  "调用必须以档位前缀开头（free/standard/premium/paid）",
+		},
+		"chinese": map[string]any{
+			"label": "中文档位",
+			"note":  "调用必须以档位前缀开头（免费/中等/高级/付费）",
+		},
+		"family": map[string]any{
+			"label": "模型族",
+			"note":  "族名按模型自动生成；档位由密钥类型决定，同名跨档报错",
+		},
+	}
+}
+
+// namingExamples 各模式下前几个模型的实际 ID 示例（对齐 PHP naming_settings 的 examples）
+//
+// 取启用中的源、按 priority 排序，最多 4 个去重模型；
+// 每个示例给出四种模式下的完整调用名，让管理员一眼看出改名后长什么样。
+func (s *Server) namingExamples() []map[string]any {
+	rows, err := s.App.DB.Query(
+		`SELECT tier, models FROM api_sources WHERE status = 1 ORDER BY priority ASC, id ASC`)
+	if err != nil {
+		return []map[string]any{}
+	}
+	// 四种模式各自的档位前缀（顺序：free/mid/high/paid 等）
+	prefixByMode := map[string][4]string{
+		"english":  {"free", "mid", "high", "paid"},
+		"english2": {"free", "standard", "premium", "paid"},
+		"chinese":  {"免费", "中等", "高级", "付费"},
+	}
+	out := make([]map[string]any, 0, 4)
+	seen := map[string]bool{}
+	for _, row := range rows {
+		var models []string
+		if err := json.Unmarshal([]byte(strOf(row, "models")), &models); err != nil {
+			continue
+		}
+		tier := appInt(row, "tier")
+		if tier < 0 || tier > 3 {
+			tier = 0
+		}
+		for _, m := range models {
+			if m == "*" || m == "" || seen[m] {
+				continue
+			}
+			seen[m] = true
+			ids := map[string]any{}
+			for mode, prefixes := range prefixByMode {
+				ids[mode] = prefixes[tier] + "/" + m
+			}
+			// family 模式：族名/模型名
+			ids["family"] = app.FamilyPrefixForModel(m) + "/" + m
+			out = append(out, map[string]any{
+				"model": m,
+				"tier":  tier,
+				"ids":   ids,
+			})
+			if len(out) >= 4 {
+				return out
+			}
+		}
+	}
+	return out
+}
+
+// parseLogTime 解析日志时间字符串为 Unix 秒（对齐 PHP strtotime）
+//
+// 只处理本项目实际出现的两种格式；解析失败返回 0，
+// 调用方按「当日 00:00:00」兜底不会 panic。
+func parseLogTime(s string) int64 {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02"} {
+		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
+			return t.Unix()
+		}
+	}
+	return 0
+}
+
+// ---------------------------------------------------------------- 反代协议自检（relay_status 支撑）
+
+// relayProtocolItems 组装协议自检行（对齐 PHP relay_status_items）
+//
+// sources 的 enabled/total 从源列表统计；models 取该协议所有源里的模型并集
+// 再与 model_catalog 求交（PHP 同样用 catalog 过滤，避免展示未上架的模型）。
+func (s *Server) relayProtocolItems(sources []map[string]any) []map[string]any {
+	// 协议 → 启用/总数
+	type cnt struct{ enabled, total int }
+	stats := map[string]*cnt{}
+	for _, it := range sources {
+		proto, _ := it["protocol"].(string)
+		if proto == "" {
+			continue
+		}
+		if stats[proto] == nil {
+			stats[proto] = &cnt{}
+		}
+		stats[proto].total++
+		if appInt(map[string]any{"v": it["status"]}, "v") == 1 {
+			stats[proto].enabled++
+		}
+	}
+
+	// model_catalog 白名单
+	catalog := map[string]bool{}
+	if rows, err := s.App.DB.Query("SELECT model_name FROM model_catalog"); err == nil {
+		for _, r := range rows {
+			catalog[strOf(r, "model_name")] = true
+		}
+	}
+
+	out := make([]map[string]any, 0, len(relayProtocols))
+	for _, meta := range relayProtocols {
+		id := meta.ID
+
+		// 该协议所有源的模型并集
+		modelSet := map[string]bool{}
+		for _, it := range sources {
+			if proto, _ := it["protocol"].(string); proto != id {
+				continue
+			}
+			var ms []string
+			if json.Unmarshal([]byte(strOf(it, "models")), &ms) != nil {
+				continue
+			}
+			for _, m := range ms {
+				if m != "" && (len(catalog) == 0 || catalog[m]) {
+					modelSet[m] = true
+				}
+			}
+		}
+
+		st := stats[id]
+		enabled, total := 0, 0
+		if st != nil {
+			enabled, total = st.enabled, st.total
+		}
+
+		out = append(out, map[string]any{
+			"id":          id,
+			"name":        meta.Name,
+			"note":        meta.Note,
+			"credential":  meta.Credential,
+			"default_url": meta.DefaultURL,
+			"auth_kind":   meta.AuthKind,
+			"impl_files":  relayImplFiles(meta.FilePrefix, meta.Expected),
+			"sources":     map[string]any{"enabled": enabled, "total": total},
+			"models":      len(modelSet),
+			"probe":       map[string]any{"state": "unknown", "checked_at": 0},
+		})
+	}
+	return out
+}
+
+// relayImplFiles 统计某协议的实现文件
+//
+// 判据与 PHP 侧**刻意不同**：PHP 一个功能一个文件（workbuddy-auth.php /
+// workbuddy-refresh.php / ...），Go 按包内的职责合并（workbuddy.go 同时含
+// auth+refresh，workbuddy_probe.go 含 catalog+probe），文件数天然更少。
+// 若照抄 PHP 的「按后缀逐个比对」，Go 会永远显示「缺失 4 个」——
+// 那是把架构差异误报成缺陷，管理员会以为渠道没实现完整。
+//
+// 因此这里只判定「该协议是否有实现」：存在任意以协议前缀命名的实现文件即算完整，
+// 并把实际文件列在 present 里，方便对照排障。
+func relayImplFiles(prefix string, _ []string) map[string]any {
+	base := ""
+	if exe, err := os.Executable(); err == nil {
+		d := filepath.Dir(exe)
+		if filepath.Base(d) == "bin" {
+			d = filepath.Dir(d)
+		}
+		base = filepath.Join(d, "internal", "app")
+	}
+	if base == "" {
+		return map[string]any{"total": 0, "present": 0, "missing": []string{}, "files": []string{}}
+	}
+
+	files := []string{}
+	entries, _ := os.ReadDir(base)
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		if strings.HasPrefix(name, prefix+"_") || strings.HasPrefix(name, prefix+"-") ||
+			name == prefix+".go" {
+			files = append(files, name)
+		}
+	}
+	sort.Strings(files)
+
+	missing := []string{}
+	if len(files) == 0 {
+		missing = []string{prefix + ".go（未找到该协议的实现文件）"}
+	}
+	return map[string]any{
+		"total":   len(files),
+		"present": len(files),
+		"missing": missing,
+		"files":   files,
+	}
+}

@@ -1,0 +1,141 @@
+/* ============================================================
+   API聚合网站 · API源弹窗「反代接口」面板 · Qoder 协议
+    职责：Qoder 渠道的两步引导 + 凭据换取：
+      1) 「① 打开 Qoder PAT 生成页」直接跳转到官方 PAT 生成地址
+         （此前界面没给地址，用户不知道去哪生成 pt- 开头的 PAT）；
+      2) 粘贴 PAT → qoder_pat_login 换凭据，写进共享凭据框；
+      3) qoder_probe 拉模型目录，交给主弹窗的模型合并函数。
+    界面不回显 token（只提示「凭据已生成，保存后自动续期」），
+    PAT 输入框用完即清，PAT 不留在页面里。
+    隐藏的 WorkBuddy 专用控件由宿面板按协议不渲染。
+    依赖：寄生面板 SourceRelayPanel（source-modal-relay-*.js）
+    文件名说明：改版后改日期后缀（不用 ?v=），规避 12h 静态缓存拿不到新 JS。
+    ============================================================ */
+'use strict';
+
+const RelayQoder = (() => {
+  /** Qoder 官方 PAT 生成页。
+   *  来源：dsh-workbuddy-trae-qoder-connect 插件
+   *  lib/providers/qoder/index.js「请到 https://qoder.com.cn/account/integrations 建一个 pt- 开头的 PAT」。
+   *  硬编码常量，不接受任何用户输入，避免把外链做成可注入的拼接口。 */
+  const PAT_URL = 'https://qoder.com.cn/account/integrations';
+
+  /** 顶部：两步引导——① 跳转生成页 ② 粘贴 PAT 换凭据 */
+  const topHtml = () => `
+    <p class="hint">第 1 步：到 Qoder 网页端生成 PAT（通常以 <b>pt-</b> 开头），复制回下面输入框。</p>
+    <div class="row" style="margin-top:6px;">
+      <div><a class="btn ghost" href="${PAT_URL}" target="_blank" rel="noopener noreferrer"
+        style="width:100%;display:block;text-align:center;text-decoration:none;">① 打开 Qoder PAT 生成页 ↗</a></div>
+    </div>
+    <p class="hint mono" style="word-break:break-all;">${PAT_URL}</p>
+    <label>Qoder PAT</label>
+    <input type="password" id="relay-pat" autocomplete="off" spellcheck="false"
+      placeholder="粘贴网页端生成的 pt- 开头 PAT">
+    <div class="row" style="margin-top:10px;">
+      <div><button type="button" class="btn primary" id="relay-pat-login" style="width:100%;">② 用 PAT 换取凭据</button></div>
+    </div>`;
+
+  /** 操作区：拉模型目录 + 额度 / 每日签到（对齐 dsh 插件 qoder 面板的能力） */
+  const opsHtml = () => `
+    <div class="row" style="margin-top:10px;">
+      <div><button type="button" class="btn ghost" id="relay-fetch-models" style="width:100%;">获取模型列表</button></div>
+    </div>
+    <div class="row" style="margin-top:6px;">
+      <div><button type="button" class="btn ghost" id="relay-qoder-credits" style="width:100%;">查询额度</button></div>
+      <div><button type="button" class="btn ghost" id="relay-qoder-checkin" style="width:100%;">领取今日奖励</button></div>
+    </div>
+    <p class="hint" id="relay-qoder-tip" style="display:none;"></p>`;
+
+  /**
+   * @param {object} c
+   * @param {Function} c.call        (route, body) => Promise
+   * @param {Function} c.currentCred () => 凭据框内容
+   * @param {object}   c.ctx         面板上下文（onModels）
+   * @param {Function} c.setCredential (json, tip) => void
+   */
+  function bind(c) {
+    const { call, currentCred, ctx, setCredential } = c;
+    const tipEl = () => document.getElementById('relay-qoder-tip');
+    const showTip = t => { const el = tipEl(); if (el) { el.style.display = 'block'; el.textContent = t; } };
+
+    document.getElementById('relay-pat-login')?.addEventListener('click', async () => {
+      const inp = document.getElementById('relay-pat');
+      const btn = document.getElementById('relay-pat-login');
+      const pat = (inp?.value || '').trim();
+      if (!pat) { App.flash('请先填写 Qoder PAT（通常以 pt- 开头）', true); return; }
+      btn.disabled = true; btn.textContent = '换取中…';
+      showTip('正在用 PAT 换取凭据…');
+      try {
+        const r = await call('qoder_pat_login', { pat });
+        // 只把凭据写进凭据框（会同步主表单密钥框），不在界面回显 token
+        setCredential(r.credential, '凭据已生成，保存后自动续期');
+        if (inp) inp.value = '';
+        showTip('凭据已生成，保存后自动续期');
+      } catch (e) {
+        showTip('PAT 登录失败：' + e.message);
+      } finally {
+        btn.disabled = false; btn.textContent = '② 用 PAT 换取凭据';
+      }
+    });
+
+    document.getElementById('relay-fetch-models')?.addEventListener('click', async () => {
+      const cred = currentCred();
+      if (!cred) { App.flash('请先 PAT 登录获取凭据，或在凭据框粘贴凭据 JSON', true); return; }
+      const btn = document.getElementById('relay-fetch-models');
+      btn.disabled = true; btn.textContent = '获取中…';
+      showTip('正在从 Qoder 拉取模型目录…');
+      try {
+        const r = await call('qoder_probe', { credential: cred });
+        const list = r.models || [];
+        // 与 WorkBuddy 同路径：交给主弹窗的合并函数（保留已勾选、写入倍率）
+        if (ctx.onModels) ctx.onModels(list);
+        showTip('已获取 ' + list.length + ' 个模型；勾选后保存生效（倍率越低越便宜）');
+      } catch (e) {
+        showTip('获取失败：' + e.message);
+      } finally {
+        btn.disabled = false; btn.textContent = '获取模型列表';
+      }
+    });
+
+    // 额度：主额度 + 加油包合并账（服务端 QoderFetchCredits 的两条来源依次尝试）
+    document.getElementById('relay-qoder-credits')?.addEventListener('click', async () => {
+      const cred = currentCred();
+      if (!cred) { App.flash('请先 PAT 登录获取凭据，或在凭据框粘贴凭据 JSON', true); return; }
+      const btn = document.getElementById('relay-qoder-credits');
+      btn.disabled = true; btn.textContent = '查询中…';
+      showTip('正在向 Qoder 查询额度…');
+      try {
+        const r = await call('qoder_credits', { credential: cred });
+        const bits = [];
+        if (r.remain !== null && r.remain !== undefined) bits.push('剩余 ' + r.remain);
+        if (r.total !== null && r.total !== undefined) bits.push('总额 ' + r.total);
+        if (r.consumed !== null && r.consumed !== undefined) bits.push('已用 ' + r.consumed);
+        showTip(r.message || (bits.length ? bits.join(' · ') : '额度已查询'));
+      } catch (e) {
+        showTip('额度查询失败：' + e.message);
+      } finally {
+        btn.disabled = false; btn.textContent = '查询额度';
+      }
+    });
+
+    // 签到：真发 POST claim；claimed/already/unsupported 都算正常结论，只有网络/上游错误才报错
+    document.getElementById('relay-qoder-checkin')?.addEventListener('click', async () => {
+      const cred = currentCred();
+      if (!cred) { App.flash('请先 PAT 登录获取凭据，或在凭据框粘贴凭据 JSON', true); return; }
+      const btn = document.getElementById('relay-qoder-checkin');
+      btn.disabled = true; btn.textContent = '领取中…';
+      showTip('正在领取今日奖励…');
+      try {
+        const r = await call('qoder_checkin', { credential: cred });
+        showTip(r.message || '已处理');
+        App.flash(r.message || '已处理', r.state === 'unsupported');
+      } catch (e) {
+        showTip('领取失败：' + e.message);
+      } finally {
+        btn.disabled = false; btn.textContent = '领取今日奖励';
+      }
+    });
+  }
+
+  return { topHtml, opsHtml, bind };
+})();

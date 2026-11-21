@@ -1,0 +1,325 @@
+// 请求日志与计费扣款。
+//
+// 对齐 PHP common/proxy-logger.php（log_request）与 common/billing-core.php（billing_charge）。
+// 关键点：
+//   - 429 只计请求数、不累加 consecutive_fail（限流是源级状态，不是密钥失效；
+//     否则重试几轮后唯一的 Key 会被误降级，表现为「明明只有一个源却提示限流冷却」）
+//   - 400/404/413/422 与 2xx 只计失败数、不累加 consecutive_fail（是请求问题不是密钥问题）
+//   - 成功时累加 usage_totals（独立表，清空日志不影响累计，BIGINT 无上限）
+//   - 扣费后立即失效该密钥的 auth 缓存，否则封顶检查会滞后一个 TTL 被并发打穿
+package app
+
+import (
+	"strings"
+	"time"
+)
+
+// LogParams 日志参数
+type LogParams struct {
+	Client    *Client
+	Source    map[string]any
+	SourceKey map[string]any
+	Model     string
+	Stream    bool
+	Success   bool
+	HTTP      int
+	MS        int
+	TTFTMs    int
+	Chars     int
+	Error     string
+	Tokens    Usage
+	Body      []byte
+	ErrorBody []byte
+	RequestedAt time.Time
+	RecvAt      time.Time
+	SentAt      time.Time
+	RespAt      time.Time
+
+	// 质量诊断字段（与 request_logs 列同名，随同一次 INSERT 写入）
+	MessagesCount   int
+	PromptCharsSent int
+	TrimApplied     int
+	TrimmedMsgCount int
+	ToolsCount      int
+}
+
+// LogRequest 写请求日志并更新各类计数
+func (a *App) LogRequest(p LogParams) {
+	// 载荷记录默认关闭：只保留一小段上游错误供 429/400 排查
+	var dbBody, dbErrBody any
+	if len(p.ErrorBody) > 0 {
+		dbErrBody = truncateUTF8(string(p.ErrorBody), 1000)
+	}
+	if len(p.Body) > 0 && p.HTTP >= 400 && p.HTTP < 500 {
+		dbBody = truncateUTF8(string(p.Body), 65536)
+	}
+
+	var clientID, sourceID, sourceKeyID any
+	var keyNote string
+	if p.Client != nil {
+		clientID = p.Client.KeyID
+	}
+	if p.Source != nil {
+		sourceID = intOf(p.Source, "id")
+	}
+	if p.SourceKey != nil {
+		sourceKeyID = intOf(p.SourceKey, "id")
+		keyNote = truncateUTF8(strOf(p.SourceKey, "note"), 100)
+	}
+
+	ttft := p.TTFTMs
+	if !p.Stream {
+		ttft = -1
+	}
+
+	reqAt := p.RequestedAt
+	if reqAt.IsZero() {
+		reqAt = a.Now()
+	}
+
+	_, _, err := a.DB.Exec(
+		`INSERT INTO request_logs
+			(client_key_id, source_id, source_key_id, source_key_note, model, stream, status,
+			 status_code, response_ms, ttft_ms, prompt_chars, error_message,
+			 prompt_tokens, completion_tokens, cached_tokens, request_body, upstream_error, requested_at,
+			 messages_count, prompt_chars_sent, trim_applied, trimmed_messages_count, tools_count,
+			 recv_at, sent_at, resp_at)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		clientID, sourceID, sourceKeyID, keyNote,
+		truncateUTF8(p.Model, 100),
+		boolInt(p.Stream), boolInt(p.Success), p.HTTP, p.MS, ttft, p.Chars,
+		truncateUTF8(p.Error, 500),
+		p.Tokens.Prompt, p.Tokens.Completion, p.Tokens.Cached,
+		dbBody, dbErrBody,
+		reqAt.In(a.loc).Format("2006-01-02 15:04:05"),
+		p.MessagesCount, p.PromptCharsSent, p.TrimApplied, p.TrimmedMsgCount, p.ToolsCount,
+		dbTimeOrNil(p.RecvAt, a.loc), dbTimeOrNil(p.SentAt, a.loc), dbTimeOrNil(p.RespAt, a.loc),
+	)
+	if err != nil {
+		return // 日志失败不能影响响应
+	}
+
+	// 全站累计 token（独立表，BIGINT 无上限）
+	if p.Success {
+		sum := p.Tokens.Prompt + p.Tokens.Completion + p.Tokens.Cached
+		if sum > 0 {
+			a.DB.Exec(
+				`INSERT INTO usage_totals (id, total_tokens) VALUES (1, ?)
+				 ON DUPLICATE KEY UPDATE total_tokens = total_tokens + ?`, sum, sum)
+		}
+	}
+
+	// 客户端密钥请求数
+	if p.Client != nil {
+		a.DB.Exec("UPDATE client_keys SET request_count = request_count + 1 WHERE id = ?", p.Client.KeyID)
+	}
+
+	// 源累计
+	if p.Source != nil {
+		col := "fail_count"
+		if p.Success {
+			col = "success_count"
+		}
+		a.DB.Exec("UPDATE api_sources SET request_count = request_count + 1, "+col+" = "+col+" + 1 WHERE id = ?",
+			intOf(p.Source, "id"))
+	}
+
+	// 上游密钥计数
+	if p.SourceKey != nil {
+		a.sourceKeyCount(intOf(p.SourceKey, "id"), p.Success, p.HTTP)
+	}
+}
+
+// sourceKeyCount 更新上游密钥计数
+func (a *App) sourceKeyCount(keyID int, success bool, http int) {
+	switch {
+	case success:
+		a.DB.Exec(`UPDATE source_keys SET success_count = success_count + 1,
+			request_count = request_count + 1, consecutive_fail = 0, last_used = NOW() WHERE id = ?`, keyID)
+	case http == 429:
+		// 限流：只计请求数，不累计失败/降级
+		a.DB.Exec("UPDATE source_keys SET request_count = request_count + 1, last_used = NOW() WHERE id = ?", keyID)
+	case http == 400 || http == 404 || http == 413 || http == 422 || (http >= 200 && http < 300):
+		// 客户端/内容类错误：只计数不累计连续失败
+		a.DB.Exec(`UPDATE source_keys SET fail_count = fail_count + 1,
+			request_count = request_count + 1, last_used = NOW() WHERE id = ?`, keyID)
+	default:
+		a.DB.Exec(`UPDATE source_keys SET fail_count = fail_count + 1,
+			request_count = request_count + 1, consecutive_fail = consecutive_fail + 1,
+			last_used = NOW() WHERE id = ?`, keyID)
+	}
+}
+
+// BillingCharge 上游成功后的扣费：算价 → 扣余额 → 累加密钥已用额度 → 回写日志
+//
+// 返回本次消费（元）。
+func (a *App) BillingCharge(c *Client, sourceID int, model string, tokens Usage, requestLogID int64) float64 {
+	userID := BillingUserID(c)
+	if userID <= 0 {
+		return 0
+	}
+	price := a.BillingPrice(sourceID, model)
+	cost := BillingCost(price, BillingTokens{
+		Prompt: tokens.Prompt, Completion: tokens.Completion, Cached: tokens.Cached,
+	})
+	if cost <= 0 {
+		return 0
+	}
+
+	a.billingApply(userID, -cost, "consume", "模型 "+model+" 调用消费", "system", billingMeta{
+		KeyID:        c.KeyID,
+		Model:        model,
+		SourceID:     sourceID,
+		Tokens:       tokens,
+		RequestLogID: requestLogID,
+	})
+
+	// 累加密钥已用额度
+	if c.KeyID > 0 {
+		a.DB.Exec("UPDATE client_keys SET quota_used = quota_used + ? WHERE id = ?", cost, c.KeyID)
+		// 立即失效该密钥的 auth 缓存：封顶检查读的是缓存里的 quota_used，
+		// 不失效的话最多滞后一个 TTL（15s），会被并发请求打穿
+		if kv := strOf(c.Key, "key_value"); kv != "" {
+			a.l1.del("auth:" + kv)
+			a.Redis.Del("auth:" + kv)
+		}
+	}
+	return cost
+}
+
+// billingMeta 计费元信息
+type billingMeta struct {
+	KeyID        int
+	Model        string
+	SourceID     int
+	Tokens       Usage
+	RequestLogID int64
+	GrantPart    float64
+	ExpireDays   int
+}
+
+// billingApply 余额变动核心（入账与扣减同一入口）
+//
+// delta 正=入账、负=扣减；扣减按「先扣赠送、不足再扣充值」自动拆分。
+// 余额/赠送均 clamp ≥0：防止「充值少量后发起超大请求」把余额扣成负数（透支白嫖）。
+func (a *App) billingApply(userID int, delta float64, typ, remark, operator string, meta billingMeta) {
+	row, err := a.DB.QueryRow(
+		"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID)
+	if err != nil || row == nil {
+		return
+	}
+	delta = roundTo(delta, 6)
+
+	granted := floatOf(row, "granted_balance")
+	// 赠送额度过期清零
+	if exp := strOf(row, "granted_expire_at"); exp != "" {
+		if t, err := time.ParseInLocation("2006-01-02 15:04:05", exp, a.loc); err == nil && t.Before(time.Now()) {
+			granted = 0
+			a.DB.Exec("UPDATE users SET granted_balance = 0 WHERE id = ?", userID)
+		}
+	}
+
+	var grantDelta float64
+	if delta < 0 {
+		// 扣减：先扣赠送
+		grantDelta = -minFloat(granted, -delta)
+	} else {
+		grantDelta = roundTo(minFloat(maxFloat(meta.GrantPart, 0), delta), 6)
+		if grantDelta > 0 && meta.ExpireDays > 0 {
+			newExpire := time.Now().AddDate(0, 0, meta.ExpireDays)
+			cur := strOf(row, "granted_expire_at")
+			if cur == "" {
+				a.DB.Exec("UPDATE users SET granted_expire_at = ? WHERE id = ?",
+					newExpire.In(a.loc).Format("2006-01-02 15:04:05"), userID)
+			} else if ct, err := time.ParseInLocation("2006-01-02 15:04:05", cur, a.loc); err == nil && newExpire.Before(ct) {
+				a.DB.Exec("UPDATE users SET granted_expire_at = ? WHERE id = ?",
+					newExpire.In(a.loc).Format("2006-01-02 15:04:05"), userID)
+			}
+		}
+	}
+
+	// 余额与赠送均 clamp ≥0
+	a.DB.Exec("UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?), balance = GREATEST(0, balance + ?) WHERE id = ?",
+		grantDelta, delta, userID)
+
+	// 流水：balance_after 与 UPDATE 的 clamp 保持一致
+	balanceAfter := roundTo(maxFloat(0, floatOf(row, "balance")+delta), 6)
+
+	var clientKeyID any
+	if meta.KeyID > 0 {
+		clientKeyID = meta.KeyID
+	}
+	var sourceID any
+	if meta.SourceID > 0 {
+		sourceID = meta.SourceID
+	}
+	var logID any
+	if meta.RequestLogID > 0 {
+		logID = meta.RequestLogID
+	}
+	a.DB.Exec(
+		`INSERT INTO balance_logs
+			(user_id, client_key_id, type, amount, balance_after, grant_part, model, source_id,
+			 prompt_tokens, completion_tokens, cached_tokens, request_log_id, remark, operator)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		userID, clientKeyID, typ, delta, balanceAfter, absFloat(grantDelta),
+		truncateUTF8(meta.Model, 100), sourceID,
+		maxInt(0, meta.Tokens.Prompt), maxInt(0, meta.Tokens.Completion), maxInt(0, meta.Tokens.Cached),
+		logID, truncateUTF8(remark, 200), truncateUTF8(operator, 50))
+}
+
+// ---------------------------------------------------------------- 工具
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func minFloat(a, b float64) float64 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func maxFloat(a, b float64) float64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func absFloat(v float64) float64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// truncateUTF8 按 UTF-8 边界截断（对应 PHP 的 mb_strcut）
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && (s[cut]&0xC0) == 0x80 {
+		cut-- // 退到多字节字符起点
+	}
+	return s[:cut]
+}
+
+var _ = strings.TrimSpace
+
+// dbTimeOrNil 时间转 DB 值（零值写 NULL，避免 0000-00-00）
+//
+// recv_at / sent_at / resp_at 是毫秒级时间列，用于诊断「请求在哪一段耗时」。
+// 早期这三个字段只在结构体里定义、从未写入，导致日志里全是 NULL，
+// 出问题时无法区分是网络慢、上游慢还是我们自己处理慢。
+func dbTimeOrNil(t time.Time, loc *time.Location) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t.In(loc).Format("2006-01-02 15:04:05.000")
+}

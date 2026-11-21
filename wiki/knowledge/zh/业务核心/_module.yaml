@@ -1,0 +1,15 @@
+schema_version: 1
+module_path: 业务核心
+title: 业务核心（选源/计费/转发/协议）
+scope:
+    - internal/app/
+source_files:
+    - internal/app/app.go
+    - internal/app/selector.go
+    - internal/app/failover.go
+    - internal/app/billing.go
+    - internal/app/upstream.go
+depends_on:
+    - 基础底座
+related_to:
+    - HTTP 服务

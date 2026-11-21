@@ -1,0 +1,140 @@
+/* ============================================================
+   管理后台 · 反代渠道（admin/relay.html）- 「每个账号一行」渲染
+   职责：把后端 relay_sources 的 accounts[]（已按账号去重）渲染成
+         「账号标签 + 该账号自己的积分 + 签到状态 + 签到计划编辑器」。
+   为什么要按账号：一个渠道常有多个账号（Trae 两个号、WorkBuddy 主备登录态），
+         只看主行一个数字无法判断哪个号还能用；积分用完的账号会亮出「已用完」，
+         请求侧已不再选它（见 common/relay-credit-gate.php）。
+   依赖：App.esc（common-*.js）；交互（保存签到窗口 / 刷新积分 / 全部签到）
+         由 admin-relay-accounts-20261111.js 事件委托处理。
+   ============================================================ */
+'use strict';
+
+const RelayAccRender = (() => {
+  const T = App.esc;
+  const pad = n => String(n).padStart(2, '0');
+
+  /** 时间戳 → MM-DD HH:MM（积分缓存时间用，跨天也能看出来） */
+  const stamp = ts => {
+    if (!ts) return '';
+    const d = new Date(ts * 1000);
+    return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  };
+  const num = v => (v === null || v === undefined || v === '') ? null : String(Math.round(Number(v) * 100) / 100);
+
+  /** 签到状态一句话 */
+  function checkinSummary(ck) {
+    if (!ck || !ck.enabled) return '未开启自动签到';
+    const d = new Date();
+    const today = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    const signed = ck.last_date === today && (ck.state === 'claimed' || ck.state === 'already');
+    const parts = [];
+    if (signed) parts.push('今日已签');
+    else if (ck.state === 'failed') parts.push('上次失败');
+    else if (ck.state === 'unsupported') parts.push('无签到活动');
+    else if (ck.next_at) parts.push('待签到');
+    if (ck.next_at) parts.push('下次 ' + stamp(ck.next_at).slice(6));
+    return parts.join(' · ');
+  }
+
+  /** 积分一行：剩余 / 总额 + 更新时间；<=0 高亮「已用完」，未知给出原因 */
+  function creditLine(a) {
+    const c = a.credits || {};
+    const err = String(c.error || '').trim();
+    const remain = num(c.remain);
+    if (remain === null) {
+      return err
+        ? '<span class="badge err sm" title="' + T(err) + '">积分查询失败</span>'
+        : '<span class="muted">积分 —</span>';
+    }
+    const zero = Number(c.remain) <= 0;
+    let html = '<b' + (zero ? ' style="color:var(--red)"' : '') + '>剩余 ' + T(remain) + '</b>';
+    const total = num(c.total);
+    if (total !== null) html += '<span class="muted"> / 总额 ' + T(total) + '</span>';
+    if (zero) html += ' <span class="badge err sm" title="积分已用完，请求会自动跳过该账号">已用完</span>';
+    if (c.at) html += '<span class="muted"> · ' + T(stamp(c.at)) + ' 更新</span>';
+    return html;
+  }
+
+  /** 主行「账号」列：每个账号一行，标签后面直接跟着它自己的积分（不展开也能看） */
+  function accountCell(it) {
+    const list = Array.isArray(it.accounts) ? it.accounts : [];
+    if (!list.length) return T(it.account || '—');
+    return list.map(a => {
+      const remain = num((a.credits || {}).remain);
+      const zero = remain !== null && Number((a.credits || {}).remain) <= 0;
+      const tail = remain === null ? '<span class="muted"> · 积分 —</span>'
+        : '<span' + (zero ? ' style="color:var(--red)"' : '') + '> · 剩余 ' + T(remain) + '</span>';
+      return '<div class="mono" style="line-height:1.8;">' + T(a.account || '—')
+        + (a.enabled === false ? ' <span class="badge off sm">停用</span>' : '') + tail + '</div>';
+    }).join('');
+  }
+
+  /** 主行「积分 / 签到」列：合计剩余 + 已用完账号数 */
+  function creditCell(it) {
+    if (!it.account_supported) return '—';
+    const sum = num(it.credits_sum);
+    const exhausted = Number(it.accounts_exhausted || 0);
+    const unknown = Number(it.accounts_unknown || 0);
+    const bits = [];
+    if (exhausted > 0) bits.push('<span class="badge err sm">' + exhausted + ' 个账号积分已用完</span>');
+    if (unknown > 0) bits.push('<span class="badge off sm">' + unknown + ' 个待查询</span>');
+    return '<b>合计剩余 ' + T(sum === null ? '—' : sum) + '</b><div>' + (bits.join(' ') || '<span class="muted">全部可用</span>') + '</div>';
+  }
+
+  /** 单个账号块：身份 + 积分 + 签到计划 + 状态 */
+  function accountBlock(it, a) {
+    const ck = a.checkin || {};
+    const on = a.enabled !== false;
+    const notes = (a.keys || []).map(k => k.note).filter(Boolean).join(' / ');
+    return '<div class="relay-acc" data-src="' + T(it.id) + '" data-acc="' + T(a.account_key) + '"'
+      + ' style="padding:8px 10px;margin:0 0 8px;border:1px solid var(--line-soft);border-radius:8px;background:var(--bg-2);">'
+      + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;line-height:1.7;">'
+      + '<span class="badge ' + (on ? 'on' : 'off') + ' sm">' + (on ? '启用' : '停用') + '</span>'
+      + '<span class="mono">' + T(a.account || '—') + '</span>'
+      + (notes ? '<span class="muted">' + T(notes) + '</span>' : '')
+      + '<span>' + creditLine(a) + '</span>'
+      + '</div>'
+      + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;">'
+      + '<label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" class="relay-ck-en"' + (ck.enabled ? ' checked' : '') + '>自动签到</label>'
+      + '<input type="time" class="relay-ck-start" value="' + T(ck.start || '00:00') + '" style="width:110px;">'
+      + '<span class="muted">–</span>'
+      + '<input type="time" class="relay-ck-end" value="' + T(ck.end || '23:59') + '" style="width:110px;">'
+      + '<button type="button" class="btn sm ghost" data-ck-save>保存</button>'
+      + '<button type="button" class="btn sm ghost" data-ck-refresh>刷新积分</button>'
+      + '<span class="muted">' + T(checkinSummary(ck)) + (ck.message ? '（' + T(ck.message) + '）' : '') + '</span>'
+      + '</div></div>';
+  }
+
+  /**
+   * 明细行内容：顶部「一键签到（全部账号）」+ 账号块 + 模型块。
+   * 签到按钮放在**账号列表上方**，点一次给该渠道所有账号各签一次。
+   */
+  function detailBody(it) {
+    const list = Array.isArray(it.accounts) ? it.accounts : [];
+    const accs = list.length
+      ? list.map(a => accountBlock(it, a)).join('')
+      : '<div class="muted">该渠道没有可用账号</div>';
+    const mrows = Array.isArray(it.model_rows) ? it.model_rows : [];
+    const mdl = mrows.length ? mrows.map(m => {
+      const has = !(m.multiplier === null || m.multiplier === undefined || m.multiplier === '');
+      return '<div class="muted" style="line-height:1.9;">'
+        + '<span class="badge off sm">' + T(m.id) + '</span> '
+        + (has ? '<span class="badge mid sm">×' + T(+m.multiplier) + '</span>' : '<span class="muted" title="该渠道未提供倍率">—</span>')
+        + (m.vision ? ' <span title="支持图片输入">🖼</span>' : '') + '</div>';
+    }).join('') : '<div class="muted">该渠道暂无模型</div>';
+
+    const bar = it.account_supported
+      ? '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;">'
+        + '<button type="button" class="btn sm primary" data-ck-all data-src="' + T(it.id) + '">一键签到（全部 ' + list.length + ' 个账号）</button>'
+        + '<span class="muted" data-ck-all-tip></span></div>'
+      : '';
+    return bar
+      + '<div class="hint" style="display:inline;">账号 ' + list.length + '（每行一个账号，积分各自独立）：</div>'
+      + '<div style="margin:6px 0 12px;">' + accs + '</div>'
+      + '<div class="hint" style="display:inline;">模型 ' + mrows.length + '：</div>'
+      + '<div style="margin-top:6px;">' + mdl + '</div>';
+  }
+
+  return { accountCell, creditCell, detailBody, checkinSummary, creditLine };
+})();

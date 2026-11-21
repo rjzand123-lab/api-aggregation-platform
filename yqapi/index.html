@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>管理后台 - 正在校验登录状态…</title>
+<script>
+/**
+ * 后台入口页（目录名可自由修改：整个目录改名即可，无需改本文件）。
+ *
+ * 为什么用 HTML 而不是 index.php：切换 Go 托管后 Go 不执行 PHP，
+ * 旧的 index.php 会被当静态文件原文输出（源码泄露）且不跳转登录。
+ *
+ * ⚠ 关键：跳转必须用**基于当前目录的绝对路径**，不能用裸相对路径。
+ * 原因：访问 `/yqapi`（**不带尾斜杠**）时，浏览器把基础路径当成站点根 `/`，
+ * 此时 `location.replace('login.html')` 会跳到 `/login.html`
+ * ——根目录没有这个文件，于是 404。实测就是这个原因。
+ * 下面用 location.pathname 现算目录前缀，带不带尾斜杠都能正确跳。
+ *
+ * 关联：static/js/admin-common.js（requireLogin）、static/js/api.js（401 自动跳登录页）
+ */
+(function () {
+  // 当前目录的绝对前缀：/yqapi 或 /yqapi/ → /yqapi/
+  var p = window.location.pathname;
+  if (!/\/$/.test(p)) {
+    p = p.substring(0, p.lastIndexOf('/') + 1);
+  }
+  var LOGIN = p + 'login.html';
+  var HOME = p + 'dashboard.html';
+
+  // 默认跳登录页：脚本被阻断或校验超时也不会卡在空白页
+  window.location.replace(LOGIN);
+  try {
+    fetch('/api/admin.php?route=me', {
+      headers: { 'Accept': 'application/json' },
+      credentials: 'same-origin'
+    }).then(function (r) {
+      if (r.ok) { window.location.replace(HOME); }
+    }).catch(function () { /* 保持 LOGIN 兜底 */ });
+  } catch (e) { /* 保持 LOGIN 兜底 */ }
+})();
+</script>
+</head>
+<body>
+<p>正在校验登录状态…若长时间无响应请<a href="login.html">点击这里</a>。</p>
+<script src="/static/js/debug-overlay.js?v=4"></script>
+</body>
+</html>

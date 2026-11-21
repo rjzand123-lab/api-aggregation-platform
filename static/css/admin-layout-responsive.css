@@ -1,0 +1,85 @@
+/* ============================================================
+   管理后台 · 响应式与「更多」导航（admin-layout 拆分 3/3）
+   窄屏汉堡抽屉 / 媒体查询 / 侧栏「更多」分组 / 双栏网格
+   ============================================================ */
+
+/* ---------- 窄屏汉堡抽屉（≤900px）：桌面保持 240px 侧边栏，窄屏转汉堡菜单 ---------- */
+.hamburger {
+  display: none; align-items: center; justify-content: center; flex: none;
+  width: 32px; height: 32px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--bg-2); color: var(--ink-dim);
+  transition: color .15s, border-color .15s, background .15s;
+}
+.hamburger:hover { color: var(--amber); border-color: var(--amber); background: rgba(var(--amber-rgb),.06); }
+.hamburger span { display: block; width: 15px; height: 2px; border-radius: 2px; background: currentColor; margin: 2.5px auto; transition: transform .22s ease, opacity .18s ease; }
+.hamburger.is-open span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+.hamburger.is-open span:nth-child(2) { opacity: 0; }
+.hamburger.is-open span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+
+.drawer-close { display: none; }
+
+@media (max-width: 900px) {
+  .layout { display: block; }
+  /* 侧边栏转固定抽屉：默认滑出左侧，打开时滑入 */
+  .sidebar {
+    position: fixed; top: 0; left: 0; width: 264px; height: 100vh; z-index: 100;
+    transform: translateX(-100%); transition: transform .28s ease;
+    box-shadow: var(--shadow-lg); overflow-y: auto;
+  }
+  body.nav-open .sidebar { transform: translateX(0); }
+  /* 半透明遮罩：点按关闭 */
+  .nav-mask {
+    position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.4);
+    opacity: 0; pointer-events: none; transition: opacity .25s ease;
+  }
+  body.nav-open .nav-mask { opacity: 1; pointer-events: auto; }
+  body.nav-open { overflow: hidden; }
+  /* 汉堡按钮（顶栏左侧）只出现在窄屏 */
+  .hamburger { display: inline-flex; }
+  .drawer-close {
+    display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg-2); color: var(--ink-dim);
+    cursor: pointer; font-size: 17px; line-height: 1; position: absolute; top: 14px; right: 12px;
+    transition: color .15s, border-color .15s;
+  }
+  .drawer-close:hover { color: var(--red); border-color: var(--red); }
+  .maintop { padding: 0 14px; }
+  .sidebar .brand { padding-right: 44px; }
+}
+
+/* ---------- 侧边栏分组标题（Excel 表头式） ----------
+   设计取向：把每个分组看成一张表，分组标题就是表头——
+     · 铺底（--section-bg，中性叠加；实测 --panel-2 在浅色主题下亮度比仅 1.04 看不出）占一整行，
+       与下面缩进的导航项立刻分层，不会混成一列；
+     · 字号大于导航项（15px/700 vs 13px/500）、颜色用最强的 --ink；
+     · 左对齐、左右内边距与导航项一致（12px），左边缘严丝合缝；
+     · 不可点击、不可选中，避免被误当成导航项。
+   间距策略（关键）：
+     组内 gap=1px（条目彼此紧贴成"表格行"）；
+     组标题上边距 14px（首组 6px）——比组内 1px 大一个量级，分块才看得出来；
+     组标题下边距 6px + 与首项的 3px 呼吸位，往下不留空档。
+   关联：分组数据见 sidebar-data.js，渲染见 sidebar-render.js。 */
+.side-section {
+  margin: 14px 0 6px;
+  padding: 5px 12px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+  letter-spacing: .02em;
+  font-family: var(--sans);
+  background: var(--section-bg);
+  border-radius: 8px;
+  pointer-events: none;
+  user-select: none;
+}
+/* 首组紧跟 brand，用较小上边距；brand 自带下边框，已足够分隔 */
+.side-nav > .side-section:first-child { margin-top: 6px; }
+/* 表头与它下面第一行的呼吸位 */
+.side-section + .side-link { margin-top: 3px; }
+
+/* ---------- 双栏内容网格（设置页等）：大屏两列填满，窄屏自动单列 ---------- */
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start; }
+.grid-2 .card { margin-bottom: 0; min-width: 0; }
+.grid-2 .card.span-2 { grid-column: 1 / -1; }
+@media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }

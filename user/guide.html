@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>接入指南 - API聚合网站</title>
+<script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css">
+<link rel="stylesheet" href="/static/css/admin-layout-responsive.css">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=6">
+<link rel="stylesheet" href="/static/css/app.css?v=6">
+<link rel="stylesheet" href="/static/css/guide.css?v=1">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar" data-sidebar="user"></aside>
+
+  <div class="main">
+    <div class="maintop">
+      <span class="maintop-title">接入指南</span>
+      <div class="maintop-right"><b id="top-user"></b><a class="logout" href="#" id="logout-btn">退出</a></div>
+    </div>
+    <div class="container">
+
+      <div class="card g-sec">
+        <h2>三步接入</h2>
+        <ol class="g-steps">
+          <li>让管理员开通账号（或用管理员给的账号登录）。</li>
+          <li>在<b>「密钥管理」</b>创建密钥 —— 密钥类型决定你能调用哪一档模型。</li>
+          <li>在工具里填 <code>Base URL</code> 和密钥（调用 AI 就是调用接口）。地址分两种情况：<br>
+              · <b>工具自带「接口类型/协议」选项</b>（Cherry Studio / OpenWebUI 等多数组件都有）→ 选对协议再填：选 <b>OpenAI 兼容</b>填 <code class="api-base"></code>（带 <code>/v1</code>），选 <b>Anthropic</b>填 <code class="api-root"></code>（不带 <code>/v1</code>）；<br>
+              · <b>工具没有协议选项</b>、只有一个地址框且不会自动拼路径 → 填<b>完整接口地址</b>（含具体接口路径整串）：OpenAI 格式填 <code class="api-base"></code><code>/chat/completions</code>，Anthropic 格式填 <code class="api-base"></code><code>/messages</code>。<br>
+              密钥用上一步创建的 Key（OpenAI 风格放 <code>Authorization: Bearer</code>，Anthropic 风格放 <code>x-api-key</code>）。</li>
+        </ol>
+      </div>
+
+      <div class="card g-sec">
+        <h2>接口与鉴权</h2>
+        <table class="g-tbl">
+          <tr><th>接口</th><th>协议</th><th>说明</th></tr>
+          <tr><td><code>POST /v1/chat/completions</code></td><td>OpenAI Chat</td><td>最通用，几乎所有客户端都支持</td></tr>
+          <tr><td><code>POST /v1/responses</code></td><td>OpenAI Responses</td><td>事件流协议，<code>model</code> 可省略或填 <code>auto</code></td></tr>
+          <tr><td><code>POST /v1/messages</code></td><td>Anthropic Messages</td><td>供 Claude Code 等 Anthropic 生态客户端直连</td></tr>
+          <tr><td><code>POST /v1/messages/count_tokens</code></td><td>Anthropic</td><td>本地按字符近似估算，不打上游、不计费</td></tr>
+          <tr><td><code>GET /v1/models</code></td><td>OpenAI</td><td>列出<b>当前密钥</b>可用模型，ID 已带档位前缀</td></tr>
+          <tr><td><code>GET /v1/user/balance</code></td><td>DeepSeek 兼容</td><td>查钱包余额（Bearer 密钥即可），挂件/客户端可定时轮询；挂件余额地址固定为 <code>https://你的域名/v1/user/balance</code>，直接复制粘贴，不做拼接</td></tr>
+        </table>
+        <p class="g-note">鉴权两种方式等价，任选其一：<code>Authorization: Bearer &lt;你的密钥&gt;</code>（OpenAI 风格）或 <code>x-api-key: &lt;你的密钥&gt;</code>（Anthropic 风格）。走 <code>/v1/messages</code> 时建议同时带 <code>anthropic-version: 2023-06-01</code>。</p>
+      </div>
+
+      <div class="card g-sec">
+        <h2>模型 ID 前缀（命名模式可切换）</h2>
+        <p class="g-note">除 <code>auto</code> 外，模型名一律使用 <code>/v1/models</code> 返回的完整 ID（从那里复制最省事）。ID 前缀样式由管理员在后台「系统设置 → 模型命名模式」全局决定，当前可能是：档位英文（<span class="g-k">free/</span><span class="g-k">mid/</span><span class="g-k">high/</span><span class="g-k">paid/</span>）、英文直白（<span class="g-k">free/standard/premium/paid</span>）、中文档位（<span class="g-k">免费/中等/高级/付费</span>）或模型族（如 <span class="g-k">deepseek/</span>）。前缀决定用哪一档的上游；缺前缀直接返回 400。</p>
+        <div class="gcode"><pre>curl <span class="api-base"></span>/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer &lt;你的密钥&gt;" \
+  -d '{"model":"<span class="g-k">free/</span>glm-4.7-flash","max_tokens":64,"messages":[{"role":"user","content":"你好"}]}'</pre></div>
+        <div class="g-h3">密钥类型 ↔ 可调档位</div>
+        <table class="g-tbl">
+          <tr><th>密钥类型</th><th>可调用档位</th></tr>
+          <tr><td>免费 / 中等 / 高级</td><td>只对应 <code>free/</code> / <code>mid/</code> / <code>high/</code> 单一档</td></tr>
+          <tr><td>通用</td><td><code>free/</code> <code>mid/</code> <code>high/</code>（不含付费）</td></tr>
+          <tr><td>付费</td><td>仅 <code>paid/</code></td></tr>
+          <tr><td>全权限</td><td>全部档位</td></tr>
+        </table>
+        <p class="g-note">「我的API源」里自己接的上游属于你的账号，本人都可用你的任意密钥调用，不受上表限制。切换命名模式后旧前缀（<code>free/mid/high/paid</code>）仍可解析，客户端无需立即改动。</p>
+      </div>
+
+      <div class="card g-sec">
+        <h2>Anthropic 通道（Claude Code 等）</h2>
+        <p class="g-note">请求体是 Anthropic 格式（<code>system</code> 顶层 + <code>content</code> 块 + <code>max_tokens</code> 必填），网关负责与上游协议互转：上游是 OpenAI 兼容就转成 OpenAI 发，上游声明为 Anthropic 就原样发。</p>
+        <div class="gcode"><pre>curl <span class="api-base"></span>/messages \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: &lt;你的密钥&gt;" \
+  -H "anthropic-version: 2023-06-01" \
+  -d '{"model":"<span class="g-k">free/</span>glm-4.7-flash","max_tokens":64,"messages":[{"role":"user","content":"你好"}]}'</pre></div>
+        <div class="g-h3">Claude Code 环境变量</div>
+        <div class="gcode"><pre>export ANTHROPIC_BASE_URL="<span class="api-root"></span>"
+export ANTHROPIC_API_KEY="&lt;你的密钥&gt;"
+export ANTHROPIC_MODEL="<span class="g-k">free/</span>glm-4.7-flash"
+export ANTHROPIC_SMALL_FAST_MODEL="<span class="g-k">free/</span>glm-4.7-flash"
+claude</pre></div>
+        <p class="g-note"><code>ANTHROPIC_BASE_URL</code> 填<b>站点根地址</b>（不带 <code>/v1</code>）——Claude Code 会自己请求 <code>/v1/messages</code>。模型名必须换成本网关的完整 ID（带前缀），否则 Claude Code 用它默认的 <code>claude-*</code> 名字会被档位校验拒绝（400）。</p>
+      </div>
+
+      <div class="card g-sec">
+        <h2>SDK 里怎么填</h2>
+        <div class="gcode"><pre><span class="g-k"># Python · OpenAI SDK</span>
+client = OpenAI(base_url="<span class="api-base"></span>", api_key="&lt;你的密钥&gt;")
+r = client.chat.completions.create(
+    model="<span class="g-k">free/</span>glm-4.7-flash",
+    messages=[{"role": "user", "content": "你好"}])</pre></div>
+        <div class="gcode"><pre><span class="g-k"># Python · Anthropic SDK（base_url 填站根地址、不带 /v1，SDK 会自动拼 /v1/messages）</span>
+client = anthropic.Anthropic(base_url="<span class="api-root"></span>", api_key="&lt;你的密钥&gt;")
+r = client.messages.create(model="<span class="g-k">free/</span>glm-4.7-flash", max_tokens=64,
+                           messages=[{"role": "user", "content": "你好"}])</pre></div>
+        <div class="gcode"><pre><span class="g-k"># TypeScript · Vercel AI SDK（Anthropic Provider，baseURL 同样不含 /v1）</span>
+const anthropic = createAnthropic({
+  baseURL: '<span class="api-root"></span>',
+  apiKey: process.env.GW_KEY,
+})</pre></div>
+      </div>
+
+      <div class="card g-sec">
+        <h2>常见错误对照</h2>
+        <table class="g-tbl">
+          <tr><th>HTTP / type</th><th>含义</th><th>怎么办</th></tr>
+          <tr><td><code>400 model_prefix_required</code></td><td>模型名没带档位前缀</td><td>报错里已列出可用档位，按提示补前缀</td></tr>
+          <tr><td><code>400 model_not_found</code></td><td>模型族模式下该模型匹配不到任何源</td><td>从 <code>/v1/models</code> 复制完整模型 ID</td></tr>
+          <tr><td><code>400 model_tier_ambiguous</code></td><td>模型族模式下同名模型跨多档</td><td>改用带档位前缀调用，或让管理员切换命名模式</td></tr>
+          <tr><td><code>403 key_type_mismatch</code></td><td>该模型属于别的档位</td><td>换对应类型的密钥，或让管理员提升等级</td></tr>
+          <tr><td><code>503 no_source_available</code></td><td>该档位没有启用源，或全部限流</td><td>稍后重试，或改调其他模型</td></tr>
+          <tr><td><code>429 rate_limit_exceeded</code></td><td>该密钥今日请求数已达上限</td><td>次日重置，或让管理员调整日限额</td></tr>
+          <tr><td><code>400 unsupported_content_type</code></td><td>带了图片/附件</td><td>改用支持视觉的模型；Anthropic 通道暂不接受图片块</td></tr>
+          <tr><td><code>401</code></td><td>密钥缺失、停用或失效</td><td>检查是否用了网关密钥（不是上游 Key）</td></tr>
+        </table>
+      </div>
+
+      <div class="card g-sec">
+        <h2>已知边界</h2>
+        <ul class="g-list">
+          <li>图片/音频/文件：只在 <code>/v1/chat/completions</code> 与 <code>/v1/responses</code> 可用，且目标模型需在源的「多模态模型」清单内；<code>/v1/messages</code> 的 <code>image</code>/<code>document</code> 块会明确返回 400。</li>
+          <li>Anthropic 的 <code>cache_control</code>、<code>top_k</code>、<code>metadata</code> 不向上游透传（<code>cache_control</code> 静默忽略，不影响功能，只是拿不到上游缓存折扣）。</li>
+          <li><code>max_tokens</code> 超过 65536 会被截断到 65536，避免上游按 token 预留配额时直接拒了。</li>
+          <li>思考内容互通：Anthropic 的 <code>thinking</code> 块 ↔ OpenAI 的 <code>reasoning_content</code>，工具调用 <code>tool_use</code> ↔ <code>tool_calls</code> 双向转换。</li>
+          <li>用量与缓存命中率在「Token 用量」页查看；每次请求的成功/失败与上游错误都会记入日志。</li>
+        </ul>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/sidebar-data.js"></script>
+<script src="/static/js/sidebar-render.js"></script>
+<script src="/static/js/sidebar.js"></script>
+<script src="/static/js/common.js"></script>
+<script src="/static/js/api.js"></script>
+<script src="/static/js/user-common.js"></script>
+<script src="/static/js/user-guide.js?v=1"></script>
+</body>
+</html>

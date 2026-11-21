@@ -1,0 +1,117 @@
+// 反代来源的「账号展示串」（对应 PHP common/relay-account.php relay_account_label）。
+//
+// 职责：从已解密的凭据里提取「能认人、但不泄露完整凭据」的短标签，
+// 供后台「反代渠道」列表的「账号」列展示。
+//
+// 安全：只输出 uid 前几位、API Key 前 4 位、profileArn 末 6 位等截断信息，
+// 绝不回显 accessToken / refreshToken / 完整 Key。
+package app
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+// RelayAccountLabel 按协议提取账号展示串；无法识别时返回「—」
+func RelayAccountLabel(protocol, credentialJSON string) string {
+	raw := strings.TrimSpace(credentialJSON)
+	if raw == "" {
+		return "—"
+	}
+	var data map[string]any
+	if err := json.Unmarshal([]byte(raw), &data); err != nil || data == nil {
+		// iFlow 允许直接填裸 API Key（见 relay.py 的凭据提示），
+		// 这类凭据不是 JSON，按 Key 前缀展示而不是误报「格式异常」。
+		if protocol == "iflow" && !strings.HasPrefix(raw, "{") {
+			return runePrefix(raw, 4) + "***"
+		}
+		return "凭据格式异常"
+	}
+	str := func(key string) string {
+		switch v := data[key].(type) {
+		case string:
+			return strings.TrimSpace(v)
+		case float64, bool, int64, int:
+			return strings.TrimSpace(strOf(map[string]any{"v": v}, "v"))
+		}
+		return ""
+	}
+	join := func(parts ...string) string {
+		out := make([]string, 0, len(parts))
+		for _, p := range parts {
+			if p != "" {
+				out = append(out, p)
+			}
+		}
+		if len(out) == 0 {
+			return "—"
+		}
+		return strings.Join(out, " · ")
+	}
+
+	switch protocol {
+	case "workbuddy":
+		// 例：2bf0d2fc… · www.workbuddy.ai
+		uid := str("uid")
+		if uid != "" {
+			uid = runePrefix(uid, 8) + "…"
+		}
+		return join(uid, str("domain"))
+
+	case "qoder", "qwen-code":
+		uid := str("uid")
+		if uid == "" {
+			return "—"
+		}
+		return runePrefix(uid, 8)
+
+	case "kiro":
+		// 例：us-east-1 · …a1b2c3（profileArn 末 6 位足以区分账号）
+		arn := str("profileArn")
+		if arn != "" {
+			arn = "…" + runeSuffix(arn, 6)
+		}
+		return join(str("region"), arn)
+
+	case "iflow":
+		key := str("apiKey")
+		if key == "" {
+			return "—"
+		}
+		return runePrefix(key, 4) + "***"
+
+	case "gemini-cli":
+		project := str("project_id")
+		if project == "" {
+			return "—"
+		}
+		return runePrefix(project, 12)
+
+	case "trae":
+		// 例：张三 · UID uid-778…（账号名 + userId 前 8 位）
+		uid := str("userId")
+		if uid != "" {
+			uid = "UID " + runePrefix(uid, 8)
+		}
+		return join(str("username"), uid)
+	}
+	return "—"
+}
+
+// runePrefix 取前 n 个字符（按 rune 计，避免把多字节字符截断成乱码）
+func runePrefix(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}
+
+// runeSuffix 取末 n 个字符（按 rune 计）
+func runeSuffix(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[len(r)-n:])
+}
