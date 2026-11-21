@@ -108,11 +108,36 @@ func PipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	return PipeStreamProto(w, flusher, body, isResponses, isAnthropic, "", "")
 }
 
-// PipeStreamProto 带上游协议转换的流式转发
+// clientStreamConv 客户端协议出口转换器（chat SSE → responses / anthropic）
 //
-// proto="trae" 时把 Trae 私有 SSE 事件（event:metadata/output/token_usage/error/done）
-// 实时转换成 OpenAI chat.completion.chunk，否则客户端无法解析。
+// 两种客户端协议共用这一个接口，是为了让流式管道不必知道具体协议。
+type clientStreamConv interface {
+	Feed(chunk string) string
+	Finish() string
+}
+
+// PipeStreamRep 带复读熔断开关的流式转发
+//
+// repDetect 来自密钥级开关 client_keys.rep_detect，默认关闭：
+// 误伤面不小（Markdown 表格/代码块都是合法重复），只给需要的密钥开。
+func PipeStreamRep(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repDetect bool) StreamOutcome {
+	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, repDetect)
+}
+
+// PipeStreamProto 带上游协议转换的流式转发（复读熔断关闭）
 func PipeStreamProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string) StreamOutcome {
+	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, false)
+}
+
+// pipeStream 流式转发实现
+//
+// 两层转换，顺序不能反：
+//  1. 入向（上游 → chat）：proto="trae" 等私有 SSE 先翻成标准 chat 帧
+//  2. 出向（chat → 客户端）：isResponses / isAnthropic 时把 chat 帧翻成目标协议
+//
+// 出向转换是客户端契约的一部分：Anthropic 客户端只认 content_block_delta，
+// Responses 客户端只认 response.output_text.delta，收到 chat 帧会直接解析失败。
+func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repDetect bool) StreamOutcome {
 	var out StreamOutcome
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -140,29 +165,96 @@ func PipeStreamProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadCl
 		traeConv = NewTraeStreamConverter(modelHint)
 	}
 
+	// 出向转换器：只有非 chat 客户端才需要
+	var toClient clientStreamConv
+	var anthConv *AnthropicStreamConverter
+	switch {
+	case isAnthropic:
+		anthConv = NewAnthropicStreamConverter(modelHint)
+		toClient = anthConv
+	case isResponses:
+		toClient = NewResponsesStreamConverter()
+	}
+
+	// chat 客户端末帧兜底用的累加器
+	var meta streamMeta
+	frSeen := false
+
+	// 复读熔断：密钥级开关，默认不挂载
+	var repDet *RepetitionDetector
+	if repDetect {
+		repDet = NewRepetitionDetector()
+	}
+
+	write := func(s string) {
+		if s == "" {
+			return
+		}
+		_, _ = io.WriteString(w, s)
+		flusher.Flush()
+		out.WroteAny = true
+	}
+
 	for sc.Scan() {
 		line := sc.Text()
 		if traeConv != nil {
-			if conv := traeConv.Feed(line); conv != "" {
-				_, _ = io.WriteString(w, conv)
-				flusher.Flush()
-				out.WroteAny = true
+			// Trae 转换器逐行工作，输出已是 chat 帧
+			conv := traeConv.Feed(line)
+			if toClient != nil {
+				// 出向转换器按 "\n\n" 切帧：逐行喂并补回换行，
+				// 空行自然拼成帧边界，与上游原始文本等价。
+				write(toClient.Feed(conv))
+			} else {
+				write(conv)
 			}
+			continue
+		}
+
+		// 累计指标（两种客户端都要：写日志与扣费依赖它）
+		if strings.HasPrefix(line, "data:") {
+			payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+			if payload != "" && payload != "[DONE]" {
+				var frame map[string]any
+				if json.Unmarshal([]byte(payload), &frame) == nil {
+					collectFrameMetrics(frame, &out)
+				}
+			}
+			scan := scanChatFrames(line, &meta)
+			if scan.FrSeen {
+				frSeen = true
+			}
+			if toClient == nil && scan.DoneSeen && !frSeen {
+				// chat 客户端兜底：上游以 [DONE] 收尾但漏发 finish_reason 帧时，
+				// 在 [DONE] 前补一个合成末帧，否则严格客户端会丢弃已收到的内容。
+				write(ChatFinalChunk(&meta, &out.Usage))
+				frSeen = true
+			}
+		}
+
+		if toClient != nil {
+			// 复读检测只看正文增量（reasoning 不算，思考内容本就可能高度重复）
+			if repDet != nil {
+				if delta := StreamTextDelta(line); delta != "" && repDet.Feed(delta) {
+					// 判定复读：先给客户端一个正常收尾，再停止转发。
+					// 直接断流会让客户端卡住或报错，收尾事件必须发。
+					write(toClient.Finish())
+					out.FinishRsn = "repetition"
+					return out
+				}
+			}
+			write(toClient.Feed(line + "\n"))
 			continue
 		}
 		if line == "" {
 			continue
 		}
-		// 只处理 data 行；注释行（:）与 event/id/retry 行也照原样转发
-		if strings.HasPrefix(line, "data:") {
-			payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-			if payload == "[DONE]" {
-				writeSSELine(w, flusher, "data: [DONE]")
-				continue
-			}
-			var frame map[string]any
-			if json.Unmarshal([]byte(payload), &frame) == nil {
-				collectFrameMetrics(frame, &out)
+		// chat 客户端：复读检测命中后先补末帧再停止，保证客户端能正常结束
+		if repDet != nil {
+			if delta := StreamTextDelta(line); delta != "" && repDet.Feed(delta) {
+				write(ChatFinalChunk(&meta, &out.Usage))
+				write("data: [DONE]\n\n")
+				out.FinishRsn = "repetition"
+				return out
 			}
 		}
 		writeSSELine(w, flusher, line)
@@ -172,14 +264,31 @@ func PipeStreamProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadCl
 		out.Err = err
 	}
 	if traeConv != nil {
-		if fin := traeConv.Finish(); fin != "" {
-			_, _ = io.WriteString(w, fin)
-			flusher.Flush()
+		if toClient != nil {
+			write(toClient.Feed(traeConv.Finish()))
+		} else {
+			write(traeConv.Finish())
 		}
 		if u := traeConv.Usage(); u != nil {
 			out.Usage = *u
 		}
 		out.ErrMsg = traeConv.SSEError()
+	}
+
+	// 收尾：转换器补发各自协议的结束事件
+	if toClient != nil {
+		write(toClient.Finish())
+		if anthConv != nil {
+			if u := anthConv.Usage(); u != nil {
+				out.Usage = *u
+			}
+			if r := anthConv.FinishReason(); r != "" {
+				out.FinishRsn = r
+			}
+		}
+	} else if !frSeen {
+		// 上游直接断流（没有 [DONE]）时也给 chat 客户端补末帧
+		write(ChatFinalChunk(&meta, &out.Usage))
 	}
 	return out
 }

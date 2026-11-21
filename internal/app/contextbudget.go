@@ -104,6 +104,11 @@ func (a *App) ModelCapInt(sourceID int, model, column string) *int {
 	default:
 		return nil
 	}
+	// 未接数据库（安装向导阶段/单测）时按「能力未知」处理，
+	// 不能让 nil DB 直接 panic——未知是合法状态，不是错误。
+	if a.DB == nil {
+		return nil
+	}
 	row, err := a.DB.QueryRow(
 		"SELECT "+column+" FROM model_meta WHERE source_id = ? AND model_id = ? LIMIT 1",
 		sourceID, model)

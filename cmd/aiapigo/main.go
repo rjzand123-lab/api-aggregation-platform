@@ -30,7 +30,7 @@ import (
 
 func main() {
 	var (
-		root = flag.String("root", "/www/wwwroot/api.yiqion.cn", "站点根目录（含 common/config.php 与 .keys/）")
+		root = flag.String("root", "/www/wwwroot/api.yiqion.cn", "站点根目录（含 common/config.json 或 config.php、.keys/）")
 		addr = flag.String("addr", "0.0.0.0:23188", "监听地址（0.0.0.0 = 全地址，回环/局域网/公网同端口可直连）")
 
 		// 全新安装：建库建表 + 初始化管理员，装完即退出（不启动 HTTP 服务）
@@ -48,7 +48,7 @@ func main() {
 	}
 
 	// 未安装时（无安装锁）只启动安装向导，不初始化 App：
-	// 首次安装时 common/config.php 还不存在，app.New 必然失败，
+	// 首次安装时配置文件还不存在，app.New 必然失败，
 	// 若在这里 Fatal 就永远进不去安装页面了。
 	if st := install.Detect(*root); !st.Installed {
 		log.Printf("检测到未安装（缺少 %s），启动安装向导模式", st.LockPath)
@@ -66,7 +66,7 @@ func main() {
 		a.Cfg.DB.User, a.Cfg.DB.Host, a.Cfg.DB.Name,
 		a.Cfg.Redis.Host, a.Cfg.Redis.Port, a.Cfg.Redis.Prefix, a.Cfg.Timezone)
 	// 配置指纹与配置文件路径一起打印：排查时可直接比对「进程用的是哪一版配置」。
-	// 运行期改 config.php 不会生效（只读一次），/healthz 的 config_stale 会给出提示。
+	// 运行期改配置文件不会生效（只读一次），/healthz 的 config_stale 会给出提示。
 	log.Printf("配置文件: %s（指纹 %s，运行期修改需重启才生效）",
 		config.ConfigFilePath(*root), a.Cfg.Fingerprint)
 
@@ -90,7 +90,7 @@ func main() {
 	sched := app.NewScheduler(a)
 	sched.Start()
 
-	// 调试开关初始状态：config.php 的 debug 段 或 后台落库的运行时开关
+	// 调试开关初始状态：配置文件的 debug 段 或 后台落库的运行时开关
 	// （两者任一为真即视为调试开启，与 PHP debug_enabled() 语义一致）
 	httpsrv.SetDebug(a.Cfg.Debug || a.RuntimeDebugOn())
 
@@ -128,7 +128,7 @@ func main() {
 func runInstall(root string, createDB bool, adminUser, adminPass string) {
 	cfg, err := config.Load(root)
 	if err != nil {
-		log.Fatalf("读取配置失败（%s/common/config.php）：%v", root, err)
+		log.Fatalf("读取配置失败（%s）：%v", config.ConfigFilePath(root), err)
 	}
 	log.Printf("开始安装：库 %s@%s/%s", cfg.DB.User, cfg.DB.Host, cfg.DB.Name)
 

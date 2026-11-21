@@ -41,17 +41,50 @@ type LogParams struct {
 	TrimApplied     int
 	TrimmedMsgCount int
 	ToolsCount      int
+
+	// Quality 诊断袋快照：protocol_findings / response_state / parameter_profile /
+	// upstream_model / finish_reason / tool_calls_count / model_identity_changed 等。
+	// 为 nil 时这些列一律写 NULL（开关关闭时的默认路径）。
+	Quality map[string]any
 }
 
 // LogRequest 写请求日志并更新各类计数
 func (a *App) LogRequest(p LogParams) {
-	// 载荷记录默认关闭：只保留一小段上游错误供 429/400 排查
+	// 载荷记录：开关打开时正文压缩落盘（不截断），库里只留相对路径；
+	// 落盘失败自动降级写库（超 2MB 分段），全链路绝不截断。
+	// 开关关闭时只保留一小段上游错误供 429/400 排查。
 	var dbBody, dbErrBody any
-	if len(p.ErrorBody) > 0 {
-		dbErrBody = truncateUTF8(string(p.ErrorBody), 1000)
-	}
-	if len(p.Body) > 0 && p.HTTP >= 400 && p.HTTP < 500 {
-		dbBody = truncateUTF8(string(p.Body), 65536)
+	var payloadPath any
+	var parts []PayloadPart
+
+	if a.PayloadLogEnabled() {
+		var bodyPtr, errPtr *string
+		if len(p.Body) > 0 {
+			s := string(p.Body)
+			bodyPtr = &s
+		}
+		if len(p.ErrorBody) > 0 {
+			s := string(p.ErrorBody)
+			errPtr = &s
+		}
+		relPath, inlineBody, inlineErr, seg := a.PayloadStore(bodyPtr, errPtr)
+		if relPath != "" {
+			payloadPath = relPath
+		}
+		if inlineBody != nil {
+			dbBody = *inlineBody
+		}
+		if inlineErr != nil {
+			dbErrBody = *inlineErr
+		}
+		parts = seg
+	} else {
+		if len(p.ErrorBody) > 0 {
+			dbErrBody = truncateUTF8(string(p.ErrorBody), 1000)
+		}
+		if len(p.Body) > 0 && p.HTTP >= 400 && p.HTTP < 500 {
+			dbBody = truncateUTF8(string(p.Body), 65536)
+		}
 	}
 
 	var clientID, sourceID, sourceKeyID any
@@ -77,14 +110,26 @@ func (a *App) LogRequest(p LogParams) {
 		reqAt = a.Now()
 	}
 
-	_, _, err := a.DB.Exec(
+	// 质量诊断列：从诊断袋取（开关关闭时为 nil → 全部写 NULL）
+	ql := func(key string) any {
+		if p.Quality == nil {
+			return nil
+		}
+		return p.Quality[key]
+	}
+
+	insertID, _, err := a.DB.Exec(
 		`INSERT INTO request_logs
 			(client_key_id, source_id, source_key_id, source_key_note, model, stream, status,
 			 status_code, response_ms, ttft_ms, prompt_chars, error_message,
 			 prompt_tokens, completion_tokens, cached_tokens, request_body, upstream_error, requested_at,
 			 messages_count, prompt_chars_sent, trim_applied, trimmed_messages_count, tools_count,
-			 recv_at, sent_at, resp_at)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 recv_at, sent_at, resp_at, payload_path,
+			 upstream_model, tool_calls_count, finish_reason, protocol_in, protocol_out,
+			 model_identity_changed, identity_change_reason, parameter_profile,
+			 reasoning_content_stripped, protocol_findings, response_state)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
+		         ?,?,?,?,?,?,?,?,?,?,?)`,
 		clientID, sourceID, sourceKeyID, keyNote,
 		truncateUTF8(p.Model, 100),
 		boolInt(p.Stream), boolInt(p.Success), p.HTTP, p.MS, ttft, p.Chars,
@@ -94,9 +139,19 @@ func (a *App) LogRequest(p LogParams) {
 		reqAt.In(a.loc).Format("2006-01-02 15:04:05"),
 		p.MessagesCount, p.PromptCharsSent, p.TrimApplied, p.TrimmedMsgCount, p.ToolsCount,
 		dbTimeOrNil(p.RecvAt, a.loc), dbTimeOrNil(p.SentAt, a.loc), dbTimeOrNil(p.RespAt, a.loc),
+		payloadPath,
+		ql("upstream_model"), ql("tool_calls_count"), ql("finish_reason"),
+		ql("protocol_in"), ql("protocol_out"),
+		ql("model_identity_changed"), ql("identity_change_reason"), ql("parameter_profile"),
+		ql("reasoning_content_stripped"), ql("protocol_findings"), ql("response_state"),
 	)
 	if err != nil {
 		return // 日志失败不能影响响应
+	}
+
+	// 分段正文（落盘降级且单段超限时）：日志行插入后写，需要 log_id 关联
+	if len(parts) > 0 {
+		a.PayloadPartsWrite(insertID, parts)
 	}
 
 	// 全站累计 token（独立表，BIGINT 无上限）

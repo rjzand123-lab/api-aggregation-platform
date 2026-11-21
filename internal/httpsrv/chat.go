@@ -158,6 +158,32 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		}
 	}
 
+	// 诊断袋：一次请求一个实例（不用包级变量，Go handler 是并发的）
+	bag := s.App.NewQualityBag()
+
+	// 模块 C：协议结构校验（只读，不修改请求）
+	// 必须在协议归一之后、发给上游之前——此时 messages 已是 chat 形状。
+	// original 传 nil 表示本就是 chat 协议，无可对比对象（responses/anthropic 已在上面转换）。
+	var original map[string]any
+	if isResponses {
+		original = nil // 已由 ResponsesToChatRequest 转换，转换前结构不再可比
+	}
+	protocolRules := s.App.ProtocolValidate(body, original)
+	if len(protocolRules) > 0 {
+		bag.Set(map[string]any{"protocol_findings": app.FormatProtocolFindings(protocolRules)})
+		// 开关置 1 时，非法 tool 配对升级为 400（客户端能自己修）
+		if reject := s.App.ProtocolEnforceReject(protocolRules, body["messages"].([]any)); reject != "" {
+			clientAPIError(w, reject, 400, "invalid_tool_call_structure")
+			return
+		}
+	}
+
+	// 模块 D：P3 参数分级拒绝（开关关闭时恒放行）
+	if reason := s.App.ParamGuardRejectReason(body, src, model); reason != "" {
+		clientAPIError(w, reason, 400, "unsupported_parameter")
+		return
+	}
+
 	// 请求预处理（tools 归一化、参数收敛、thinking 注入）
 	upBody := s.App.PrepareUpstreamRequest(body, src, model, c)
 
@@ -169,6 +195,24 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		return
 	}
 	upBody = ctxRes.Body
+
+	// 模块 D：参数档案（只记录被改了哪些参数，便于事后回答「这次请求到底动了什么」）
+	bag.Set(map[string]any{
+		"parameter_profile": app.ParamProfile(upBody, s.App.EffectiveThinkingMode(src, model)),
+	})
+
+	// 模块 B：模型身份（补上游真实名 + 换源漂移检测）
+	s.App.ModelIdentityRecord(bag, body, src, c.KeyID, model, strOf(upBody, "model"))
+
+	// 协议入/出（写日志用：客户端协议 vs 实际发往上游的协议）
+	protoIn := "chat"
+	if isResponses {
+		protoIn = "responses"
+	}
+	bag.Set(map[string]any{
+		"protocol_in":  protoIn,
+		"protocol_out": strings.ToLower(strOf(src, "protocol")),
+	})
 
 	// 质量诊断元信息（裁剪前后都要记，后台日志页据此判断请求规模）
 	qmeta := qualityMeta{
@@ -206,6 +250,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		if msg == "" {
 			msg = "上游返回 HTTP " + itoa(code)
 		}
+		// 模块 E：响应状态（失败路径）
+		s.applyResponseState(bag, at, stream, r, false)
+		qmeta.Quality = bag.Snapshot()
 		// 上游失败也要落日志（否则日志里看不到失败请求）
 		s.logFailure(c, model, stream, code, msg, qmeta)
 		writeJSON(w, code, map[string]any{
@@ -222,6 +269,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		if at.StreamBody == nil {
 			// 上游返回 2xx 但没有流：按一次性响应处理
 			app.WriteChatResponse(w, at, isResponses, false)
+			s.applyResponseState(bag, at, false, r, true)
+			qmeta.Quality = bag.Snapshot()
 			s.finishLog(res, at, model, true, false, app.Usage{}, 0, qmeta)
 			return
 		}
@@ -232,9 +281,18 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		}
 		start := time.Now()
 		ttft := int(time.Since(start).Milliseconds())
-		outcome := app.PipeStreamProto(w, flusher, at.StreamBody, isResponses, false,
-			strings.ToLower(strOf(res.Source, "protocol")), model)
+		outcome := app.PipeStreamRep(w, flusher, at.StreamBody, isResponses, false,
+			strings.ToLower(strOf(res.Source, "protocol")), model, app.RepDetectEnabled(c.Key))
 		at.StreamBody.Close()
+		// 流式的 finish_reason / tool_calls_count 由转换器采集
+		if outcome.FinishRsn != "" {
+			bag.Finish(outcome.FinishRsn)
+		}
+		if outcome.ToolCalls > 0 {
+			bag.ToolCalls(outcome.ToolCalls)
+		}
+		s.applyResponseState(bag, at, true, r, outcome.WroteAny)
+		qmeta.Quality = bag.Snapshot()
 		s.finishLog(res, at, model, true, true, outcome.Usage, ttft, qmeta)
 		return
 	}
@@ -271,6 +329,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	if json.Unmarshal(at.Body, &up) == nil {
 		usage = app.ExtractUsageTokens(up["usage"])
 	}
+	// 非流式的 finish_reason / tool_calls_count 从响应体采
+	s.App.ResponseCaptureMeta(bag, string(at.Body))
+	s.applyResponseState(bag, at, false, r, true)
+	qmeta.Quality = bag.Snapshot()
 	s.finishLog(res, at, model, true, false, usage, -1, qmeta)
 }
 
@@ -314,6 +376,8 @@ type qualityMeta struct {
 	TrimApplied     int
 	TrimmedMsgCount int
 	ToolsCount      int
+	// Quality 诊断袋快照（模块 B/C/D/E）。nil 表示开关全关，相关列写 NULL。
+	Quality map[string]any
 }
 
 // finishLog 写请求日志并扣费（响应已发出，失败不影响客户端）
@@ -341,6 +405,7 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		TrimApplied:     q.TrimApplied,
 		TrimmedMsgCount: q.TrimmedMsgCount,
 		ToolsCount:      q.ToolsCount,
+		Quality:         q.Quality,
 	}
 	if success && res.Client != nil {
 		// 扣费（在日志之后，需要 request_logs.id 关联）
@@ -402,6 +467,26 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 		chatBody["model"] = bare
 	}
 
+	// 模块 C：协议结构校验（与 chat 端点一致）
+	protocolRules := s.App.ProtocolValidate(chatBody, nil)
+	if len(protocolRules) > 0 {
+		if reject := s.App.ProtocolEnforceReject(protocolRules, chatBody["messages"].([]any)); reject != "" {
+			writeJSON(w, 400, map[string]any{
+				"type":  "error",
+				"error": map[string]any{"type": "invalid_tool_call_structure", "message": reject},
+			})
+			return
+		}
+	}
+	// 模块 D：P3 参数分级拒绝
+	if reason := s.App.ParamGuardRejectReason(chatBody, src, model); reason != "" {
+		writeJSON(w, 400, map[string]any{
+			"type":  "error",
+			"error": map[string]any{"type": "unsupported_parameter", "message": reason},
+		})
+		return
+	}
+
 	upBody := s.App.PrepareUpstreamRequest(chatBody, src, model, c)
 	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto)
 	if res.Result == nil || !res.Result.OK {
@@ -424,8 +509,8 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	at := res.Result
 	if stream && at.StreamBody != nil {
 		flusher, _ := w.(http.Flusher)
-		app.PipeStreamProto(w, flusher, at.StreamBody, false, true,
-			strings.ToLower(strOf(res.Source, "protocol")), model)
+		app.PipeStreamRep(w, flusher, at.StreamBody, false, true,
+			strings.ToLower(strOf(res.Source, "protocol")), model, app.RepDetectEnabled(c.Key))
 		at.StreamBody.Close()
 		return
 	}
@@ -567,4 +652,32 @@ func sentChars(body map[string]any) int {
 		}
 	}
 	return n
+}
+
+// applyResponseState 判定并记录本次请求的响应状态（模块 E）
+//
+// 开关 response_integrity=0（默认）时不落状态列——判定本身不产生开销，
+// 但写库是纯诊断成本，默认关掉。
+//
+// wroteAny 表示是否真的往客户端写出过字节：流式成功但一个字节都没发，
+// 说明上游给了空流，属于 empty_no_content（可换号重试）。
+func (s *Server) applyResponseState(bag *app.QualityBag, at *app.AttemptResult, stream bool, r *http.Request, wroteAny bool) {
+	if bag == nil || at == nil {
+		return
+	}
+	if !s.App.QualityFlag("response_integrity") {
+		return
+	}
+	// 客户端断开：请求上下文已取消且连接不可写
+	clientAborted := r.Context().Err() != nil
+	state := s.App.ResponseStateClassify(app.ResponseStateInput{
+		OK:            at.OK,
+		HTTP:          at.HTTP,
+		NoContent:     at.NoContent || (at.OK && !wroteAny),
+		Body:          string(at.Body),
+		Error:         at.Error,
+		Stream:        stream,
+		ClientAborted: clientAborted,
+	})
+	bag.State(state)
 }

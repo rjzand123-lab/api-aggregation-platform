@@ -627,14 +627,16 @@ func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string,
 		body, _ := decodeJSONBody(r)
 		keepDays := appInt(body, "days")
 		if keepDays <= 0 {
-			// 清空全部
+			// 清空全部：日志与载荷文件一起清，避免留下孤儿文件白占磁盘
 			affected, _, err := s.App.DB.Exec("DELETE FROM request_logs")
 			if err != nil {
 				apiErr(w, "清理失败", 500)
 				return
 			}
+			s.App.DB.Exec("DELETE FROM request_payload_parts")
+			purged := s.App.PayloadPurgeAll()
 			s.App.CacheClear("all")
-			apiOK(w, map[string]any{"affected": affected})
+			apiOK(w, map[string]any{"affected": affected, "payload_files": purged})
 			return
 		}
 		cutoff := s.App.Now().AddDate(0, 0, -keepDays).Format("2006-01-02 15:04:05")
@@ -643,22 +645,21 @@ func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string,
 			apiErr(w, "清理失败", 500)
 			return
 		}
-		apiOK(w, map[string]any{"affected": affected})
+		// 同步清理该保留期之前的载荷文件（按日期目录整目录删，比逐条删快得多）
+		cutoffDay := s.App.Now().AddDate(0, 0, -keepDays).Format("2006-01-02")
+		purged := s.App.PayloadPurgeBefore(cutoffDay)
+		apiOK(w, map[string]any{"affected": affected, "payload_files": purged})
 
 	case "log_payload":
 		// 载荷记录默认关闭：明确告知前端（前端据此隐藏按钮）
 		body, _ := decodeJSONBody(r)
 		logID := appInt(body, "id")
-		row, err := s.App.DB.QueryRow(
-			"SELECT request_body, upstream_error, payload_path FROM request_logs WHERE id = ?", logID)
-		if err != nil || row == nil {
-			apiErr(w, "日志不存在", 400)
-			return
-		}
+		// 文件优先（完整无截断），读不到回落到库里正文与分段表
+		reqBody, upErr, path := s.App.PayloadDetail(int64(logID))
 		apiOK(w, map[string]any{
-			"request_body":   strOf(row, "request_body"),
-			"upstream_error": strOf(row, "upstream_error"),
-			"payload_path":   strOf(row, "payload_path"),
+			"request_body":   reqBody,
+			"upstream_error": upErr,
+			"payload_path":   path,
 		})
 	}
 }

@@ -28,6 +28,16 @@ func (a *App) SourceCandidates(model string, excludeIds []int, ctx SelectCtx) []
 	for _, id := range excludeIds {
 		skip[id] = true
 	}
+	// abilities 物化索引：开关开启时先用索引缩小候选。
+	// 索引未命中必须回退线性扫描——索引可能没重建、或该源是 '*' 透传源，
+	// 否则会出现「明明有可用源却报 503」。
+	var abilityIDs map[int]bool
+	if a.RouteUseAbilities() {
+		if ids, ok := a.SelectorAbilityIDs(model); ok {
+			abilityIDs = ids
+		}
+	}
+
 	cands := make([]map[string]any, 0, 8)
 	for _, src := range a.SourcesForUser(ctx.UserID) {
 		sid := intOf(src, "id")
@@ -36,6 +46,11 @@ func (a *App) SourceCandidates(model string, excludeIds []int, ctx SelectCtx) []
 			continue
 		}
 		if skip[sid] {
+			continue
+		}
+		// 索引过滤：只对「公共源」生效。用户自有源由用户端路由直接改写，
+		// 没有重建钩子，用索引会漏掉它们。
+		if abilityIDs != nil && src["user_id"] == nil && !abilityIDs[sid] {
 			continue
 		}
 		if !a.SourceRouteAllowed(ctx.KeyType, src, ctx.UserID, ctx.TierMask) {

@@ -392,3 +392,8 @@ func ValidateMessages(body map[string]any) (string, int, string) {
 	}
 	return "请求必须包含至少一条消息", 400, "invalid_request_error"
 }
+
+// EffectiveThinkingMode 导出版本：供 httpsrv 写参数档案用
+func (a *App) EffectiveThinkingMode(src map[string]any, model string) int {
+	return a.effectiveThinkingMode(src, model)
+}

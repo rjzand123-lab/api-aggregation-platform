@@ -1,0 +1,119 @@
+// 模块 D：模型参数与能力适配（分级记录 + 可选拒绝）
+//
+// 对应 PHP common/param-profile.php。
+//
+// 现状：网关对参数的策略是「按上游能力 unset」，但没有分级、没有记录，
+// 事后无法回答「这次请求到底被改了哪些参数」。本模块补齐分级与档案：
+//
+//	P0 透传 / P1 安全转换 / P2 安全忽略 / P3 必须拒绝 / P4 需实测（能力未知，按 P0 透传）
+//
+// 默认行为（param_guard=0）：保留现有策略，只把分级结果写成档案串落到
+// request_logs.parameter_profile，例如 `think:1,maxtok:65536,tools:keep`。
+//
+// 开关置 1：命中 P3（不支持且忽略会改变任务意图）时 400 拒绝并说明原因，
+// 而不是静默删掉参数。
+//
+// 能力未知的模型：三态列 NULL 一律按 P4 透传，绝不自行推断。
+package app
+
+import (
+	"strings"
+)
+
+// 参数等级常量
+const (
+	ParamP0Passthrough = "P0"
+	ParamP1Convert     = "P1"
+	ParamP2Ignore      = "P2"
+	ParamP3Reject      = "P3"
+	ParamP4Unknown     = "P4"
+)
+
+// ParamProfile 生成参数档案摘要
+//
+// 档案格式固定为 `k:v` 逗号分隔，便于后台按字符串搜索：
+//
+//	think     1=请求发往上游带了 thinking / 0=没有
+//	thinkmode 模型+源共同决定的模式（0 自动 / 1 总是 / 2 从不）
+//	maxtok    实际生效的最大输出 token（三种字段名归一后的值）
+//	tools     keep=保留 / drop=被摘掉 / none=本来没有
+//	effort    reasoning_effort 现值（无则省略）
+//	rf        response_format 的 type（无则省略）
+//	tc        tool_choice 是否透传
+//
+// upstreamBody 是实际发往上游的请求体（已按源适配过）。
+func ParamProfile(upstreamBody map[string]any, thinkMode int) string {
+	parts := make([]string, 0, 7)
+	if _, ok := upstreamBody["thinking"]; ok {
+		parts = append(parts, "think:1")
+	} else {
+		parts = append(parts, "think:0")
+	}
+	parts = append(parts, "thinkmode:"+itoa(thinkMode))
+
+	// 最大输出：三种字段名同时存在时取最大值
+	maxTok := 0
+	for _, f := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {
+		if v, ok := upstreamBody[f]; ok && v != nil {
+			if n, ok := toIntStrict(v); ok && n > maxTok {
+				maxTok = n
+			}
+		}
+	}
+	if maxTok > 0 {
+		parts = append(parts, "maxtok:"+itoa(maxTok))
+	}
+
+	if tools, ok := upstreamBody["tools"].([]any); ok {
+		if len(tools) > 0 {
+			parts = append(parts, "tools:keep")
+		} else {
+			parts = append(parts, "tools:keep0")
+		}
+	} else {
+		parts = append(parts, "tools:none")
+	}
+
+	if v, ok := upstreamBody["reasoning_effort"]; ok && v != nil {
+		if s, ok := v.(string); ok && s != "" {
+			parts = append(parts, "effort:"+truncateRunes(s, 16))
+		}
+	}
+	if rf, ok := upstreamBody["response_format"].(map[string]any); ok {
+		if t := strOf(rf, "type"); t != "" {
+			parts = append(parts, "rf:"+truncateRunes(t, 16))
+		}
+	}
+	if _, ok := upstreamBody["tool_choice"]; ok {
+		parts = append(parts, "tc:1")
+	}
+	return truncateRunes(strings.Join(parts, ","), 191)
+}
+
+// ParamGuardRejectReason P3 拒绝判定
+//
+// 只在 param_guard=1 且模型能力**明确为不支持**时才拒绝。
+//
+// 当前纳入 P3 的参数只有一类：客户端显式要求工具调用（tools 非空）而该模型
+// model_meta.supports_tools = 0。理由：静默摘掉 tools 会让模型改用纯文本回答，
+// 直接改变任务形态（客户端的 agent 循环会空转），属于「忽略会改变任务意图」。
+//
+// 能力为 NULL（未知）按 P4 透传，不在此拒绝。
+//
+// 返回拒绝原因；空串=不拒绝。
+func (a *App) ParamGuardRejectReason(body, source map[string]any, model string) string {
+	if !a.QualityFlag("param_guard") {
+		return ""
+	}
+	tools, ok := body["tools"].([]any)
+	if !ok || len(tools) == 0 {
+		return ""
+	}
+	sourceID := intOf(source, "id")
+	supports := a.ModelCapInt(sourceID, model, "supports_tools")
+	if supports == nil || *supports != 0 {
+		return "" // 1=支持 或 nil=未知（按 P4 透传），都不拒绝
+	}
+	return "模型 \"" + model + "\" 不支持工具调用（tools），无法完成本次任务；" +
+		"请移除 tools 后重发，或改用支持工具调用的模型"
+}

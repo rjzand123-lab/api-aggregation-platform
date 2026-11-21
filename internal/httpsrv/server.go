@@ -248,24 +248,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, c *app.Cli
 
 // handleBalance /v1/user/balance（DeepSeek 兼容形状）
 func (s *Server) handleBalance(w http.ResponseWriter, r *http.Request, c *app.Client) {
-	userID := app.BillingUserID(c)
-	balance := 0.0
-	if userID > 0 {
-		if u, err := s.App.UserByID(userID); err == nil && u != nil {
-			balance = floatOfAny(u["balance"])
-		}
-	}
-	writeJSON(w, 200, map[string]any{
-		"is_available": balance > 0,
-		"balance_infos": []any{
-			map[string]any{
-				"currency":          "CNY",
-				"total_balance":     app.FmtMoney(balance, 2),
-				"granted_balance":   "0.00",
-				"topped_up_balance": app.FmtMoney(balance, 2),
-			},
-		},
-	})
+	writeJSON(w, 200, s.App.BalanceAPIPayload(c))
 }
 
 func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request, c *app.Client) {

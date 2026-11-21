@@ -19,6 +19,11 @@ func (a *App) SettingGet(key, def string) string {
 			return s
 		}
 	}
+	// 未接数据库（安装向导阶段/单测）时按缺省值处理，不能让 nil DB panic
+	if a.DB == nil {
+		a.l1.set(cacheKey, def, 5*time.Second)
+		return def
+	}
 	row, err := a.DB.QueryRow("SELECT svalue FROM settings WHERE skey = ? LIMIT 1", key)
 	if err != nil {
 		if err != mydb.ErrNoRows {
@@ -34,6 +39,9 @@ func (a *App) SettingGet(key, def string) string {
 
 // SettingPut 写配置项（UPSERT）
 func (a *App) SettingPut(key, value string) error {
+	if a.DB == nil {
+		return nil
+	}
 	_, _, err := a.DB.Exec(
 		"INSERT INTO settings (skey, svalue) VALUES (?, ?) ON DUPLICATE KEY UPDATE svalue = VALUES(svalue)",
 		key, value)

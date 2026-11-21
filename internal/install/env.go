@@ -46,17 +46,29 @@ type Status struct {
 //
 // 判定「已安装」的条件是**两者之一**：
 //   - 安装锁 install/.installed 存在（由安装向导写入）
-//   - 配置文件 common/config.php 存在（历史站点：从 PHP 迁移过来的库没有安装锁）
+//   - 配置文件存在（common/config.json 或旧载体 common/config.php）
 //
 // 为什么不能只看安装锁：本项目在 PHP 时代就已部署，那时的 config.php 是 PHP
 // 安装器生成的，没有 .installed 文件。若只看锁，升级后重启会误判成「未安装」
 // 而进入安装向导，把生产站点挡在门外——这是不可接受的。
+//
+// 为什么同时认两种载体：新装生成 config.json，老部署仍是 config.php。
+// 只认其中一种会让另一类站点误入安装向导。
 func Detect(root string) Status {
+	// 新载体优先，回退旧载体（与 config.ConfigFilePath 的选择顺序一致）
+	jsonPath := filepath.Join(root, "common", "config.json")
+	phpPath := filepath.Join(root, "common", "config.php")
+	cfgPath := jsonPath
+	if _, err := os.Stat(jsonPath); err != nil {
+		if _, err := os.Stat(phpPath); err == nil {
+			cfgPath = phpPath
+		}
+	}
 	st := Status{
 		LockPath:   filepath.Join(root, "install", lockFile),
-		ConfigPath: filepath.Join(root, "common", "config.php"),
+		ConfigPath: cfgPath,
 	}
-	if _, err := os.Stat(st.ConfigPath); err == nil {
+	if _, err := os.Stat(cfgPath); err == nil {
 		st.ConfigExists = true
 	}
 	lockExists := false

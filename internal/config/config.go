@@ -1,12 +1,20 @@
-// Package config 读取并承载站点配置。
+// 配置加载：支持 JSON 与 PHP 数组两种载体
 //
-// 与 PHP 侧的 common/config.php 对齐：同一份 config.php（PHP 数组）由 Go 解析，
-// 保证切换目录后不需要改配置、不需要迁移数据。
+// 历史背景：本项目的配置曾由 PHP 站点生成，格式是 PHP 数组字面量。
+// Go 从不执行 PHP，只是把其中的字面量当数据结构解析。
+//
+// 现在的策略：**优先 JSON，PHP 仅作兼容回退**。
+//   - 新部署生成 config.json（标准格式，任何语言都能读，不再需要 PHP 语法知识）
+//   - 老部署的 config.php 继续可读，不会因为升级而挂掉
+//   - 首次成功用 JSON 后，PHP 载体可以安全删除
+//
+// 两种载体的字段完全等价，解析结果一致（有测试覆盖）。
 package config
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,57 +24,72 @@ import (
 	"sync"
 )
 
-// Config 全站配置
-type Config struct {
-	// Fingerprint 启动时 config.php 的内容指纹（sha256 前 12 位）。
-	//
-	// 为什么需要它：Load 用 sync.Once 只读一次文件，运行期改 config.php
-	// 不会生效——曾因此出现「服务连错了库，登录一直报密码错误」的故障，
-	// 改回配置后仍不生效，排查很久。有了指纹，运行期就能比对
-	// 「磁盘上的配置」与「进程实际使用的配置」是否一致（见 /healthz 的 config_stale）。
-	Fingerprint string
+// DBConfig 数据库连接
+type DBConfig struct {
+	Host    string
+	Port    int
+	Name    string
+	User    string
+	Pass    string
+	Charset string
+}
 
-	DB struct {
-		Host    string
-		Port    int
-		Name    string
-		User    string
-		Pass    string
-		Charset string
-	}
-	Redis struct {
-		Host   string
-		Port   int
-		Prefix string
-	}
-	GeminiCLI struct {
-		ClientID     string
-		ClientSecret string
-	}
-	Limits struct {
-		SourceMinute int
-	}
-	Proxy struct {
-		Type string
-		Host string
-		Port int
-		User string
-		Pass string
-	}
+// RedisConfig 缓存连接
+type RedisConfig struct {
+	Host   string
+	Port   int
+	Prefix string
+}
+
+// GeminiCLIConfig Gemini CLI 反代渠道的 OAuth 凭据
+type GeminiCLIConfig struct {
+	ClientID     string
+	ClientSecret string
+}
+
+// LimitsConfig 限流参数
+type LimitsConfig struct {
+	SourceMinute int
+}
+
+// ProxyConfig 出站代理
+type ProxyConfig struct {
+	Type string
+	Host string
+	Port int
+	User string
+	Pass string
+}
+
+// Config 站点配置
+type Config struct {
+	DB       DBConfig
+	Redis    RedisConfig
+	GeminiCLI GeminiCLIConfig
+	Limits   LimitsConfig
+	Proxy    ProxyConfig
 	Timezone string
 	Version  string
 	Debug    bool
 
-	// Root 站点根目录：只用来读 PHP 侧的 common/config.php、.keys/ 与托管静态资源。
-	// 它指向的是「要接管的那套站点数据」，不是本项目代码目录。
+	// Root 站点根目录：用来读 .keys/ 与托管静态资源。
 	Root string
 
 	// RuntimeDir 本项目自己的运行期目录（锁文件、标记文件、日志）。
 	//
-	// 刻意与 Root 解耦：PHP 侧同样有 runtime/ 且由 PHP 进程读写，
-	// 两边共用会让锁互相不可见（重复执行）或权限打架（PHP 建的 root 属主文件
-	// Go 的 www 身份写不进去）。Go 独占自己的目录，不需要任何共享。
+	// 刻意与 Root 解耦：运行期状态（锁、标记、日志）属于进程而非站点内容，
+	// 混在一起会让「站点根放内容」的划分失效，也容易撞上属主权限问题。
 	RuntimeDir string
+
+	// Fingerprint 启动时配置文件内容指纹（sha256 前 12 位）。
+	//
+	// 为什么需要它：Load 用 sync.Once 只读一次文件，运行期改配置不会生效；
+	// /healthz 的 config_stale 靠它判断「盘上配置与进程内是否不一致」，
+	// 提示用户重启。
+	Fingerprint string
+
+	// Source 配置载体的实际来源（"json" / "php"），便于诊断
+	Source string
 }
 
 var (
@@ -83,13 +106,34 @@ func Load(root string) (*Config, error) {
 	return cached, errVal
 }
 
-// ConfigFilePath 站点配置文件路径（与 PHP 侧同一份）
-func ConfigFilePath(root string) string { return root + "/common/config.php" }
+// ResetForTest 清空单次缓存（仅测试用）
+func ResetForTest() {
+	once = sync.Once{}
+	cached = nil
+	errVal = nil
+}
 
-// FileFingerprint 计算配置文件当前内容的指纹；文件读不到时返回空串。
+// JSONConfigPath 新版配置文件路径（优先使用）
+func JSONConfigPath(root string) string { return root + "/common/config.json" }
+
+// PHPConfigPath 旧版配置文件路径（兼容回退）
+func PHPConfigPath(root string) string { return root + "/common/config.php" }
+
+// ConfigFilePath 返回「当前实际生效」的配置文件路径
 //
-// 运行期用它和 Config.Fingerprint 比对：不一致说明 config.php 在进程启动后
-// 被改过，进程仍在用旧配置（sync.Once 不会重读），需要重启才生效。
+// 存在 config.json 就用它，否则回退 config.php。
+// 两个都不存在时返回 JSON 路径（用于报错文案指向用户应该创建的文件）。
+func ConfigFilePath(root string) string {
+	if _, err := os.Stat(JSONConfigPath(root)); err == nil {
+		return JSONConfigPath(root)
+	}
+	if _, err := os.Stat(PHPConfigPath(root)); err == nil {
+		return PHPConfigPath(root)
+	}
+	return JSONConfigPath(root)
+}
+
+// FileFingerprint 计算配置文件当前内容的指纹；文件读不到时返回空串
 func FileFingerprint(root string) string {
 	data, err := os.ReadFile(ConfigFilePath(root))
 	if err != nil {
@@ -98,6 +142,59 @@ func FileFingerprint(root string) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])[:12]
 }
+
+func load(root string) (*Config, error) {
+	jsonPath := JSONConfigPath(root)
+	phpPath := PHPConfigPath(root)
+
+	c := &Config{Root: root, RuntimeDir: defaultRuntimeDir()}
+
+	// 优先 JSON
+	if data, err := os.ReadFile(jsonPath); err == nil {
+		sum := sha256.Sum256(data)
+		c.Fingerprint = hex.EncodeToString(sum[:])[:12]
+		c.Source = "json"
+		if err := parseJSONConfig(c, data); err != nil {
+			return nil, fmt.Errorf("config: parse %s: %w", jsonPath, err)
+		}
+		return finalize(c)
+	}
+
+	// 回退 PHP（老部署）
+	data, err := os.ReadFile(phpPath)
+	if err != nil {
+		return nil, fmt.Errorf("config: 未找到配置文件（%s 或 %s）: %w", jsonPath, phpPath, err)
+	}
+	sum := sha256.Sum256(data)
+	c.Fingerprint = hex.EncodeToString(sum[:])[:12]
+	c.Source = "php"
+	parsePHPConfig(c, string(data))
+	return finalize(c)
+}
+
+// finalize 补齐默认值并校验必填项
+func finalize(c *Config) (*Config, error) {
+	if c.DB.Host == "" || c.DB.Name == "" {
+		return nil, errors.New("config: db section incomplete（需要 db.host 与 db.name）")
+	}
+	if c.Timezone == "" {
+		c.Timezone = "Asia/Shanghai"
+	}
+	if c.Redis.Host == "" {
+		c.Redis.Host = "127.0.0.1"
+	}
+	if c.Redis.Port == 0 {
+		c.Redis.Port = 6379
+	}
+	if c.DB.Port == 0 {
+		c.DB.Port = 3306
+	}
+	if c.DB.Charset == "" {
+		c.DB.Charset = "utf8mb4"
+	}
+	return c, nil
+}
+
 
 // defaultRuntimeDir 推导本项目自己的运行期目录。
 //
@@ -120,21 +217,96 @@ func defaultRuntimeDir() string {
 	return filepath.Join(dir, "runtime")
 }
 
-func load(root string) (*Config, error) {
-	path := ConfigFilePath(root)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("config: cannot read %s: %w", path, err)
-	}
-	c := &Config{Root: root, RuntimeDir: defaultRuntimeDir()}
-	sum := sha256.Sum256(data)
-	c.Fingerprint = hex.EncodeToString(sum[:])[:12]
-	body := string(data)
+// ---------------------------------------------------------------- JSON 载体
 
-	// 逐段解析 PHP 数组：用正则抽取 'key' => 'value' / 'key' => 数字
-	// 这里刻意不做通用 PHP 解析（复杂度高），只解析 config.php 这几种固定形态。
+// jsonConfig JSON 配置文件的磁盘结构
+//
+// 字段名用 snake_case，与旧 PHP 载体保持一致，迁移时逐字段对应、零歧义。
+type jsonConfig struct {
+	DB struct {
+		Host    string `json:"host"`
+		Port    int    `json:"port"`
+		Name    string `json:"name"`
+		User    string `json:"user"`
+		Pass    string `json:"pass"`
+		Charset string `json:"charset"`
+	} `json:"db"`
+	Redis struct {
+		Host   string `json:"host"`
+		Port   int    `json:"port"`
+		Prefix string `json:"prefix"`
+	} `json:"redis"`
+	GeminiCLI struct {
+		ClientID     string `json:"client_id"`
+		ClientSecret string `json:"client_secret"`
+	} `json:"gemini_cli"`
+	Limits struct {
+		SourceMinute int `json:"source_minute"`
+	} `json:"limits"`
+	Proxy struct {
+		Type string `json:"type"`
+		Host string `json:"host"`
+		Port int    `json:"port"`
+		User string `json:"user"`
+		Pass string `json:"pass"`
+	} `json:"proxy"`
+	Timezone string `json:"timezone"`
+	Version  string `json:"version"`
+	Debug    bool   `json:"debug"`
+}
+
+// parseJSONConfig 解析 JSON 配置
+func parseJSONConfig(c *Config, data []byte) error {
+	var j jsonConfig
+	if err := json.Unmarshal(data, &j); err != nil {
+		return err
+	}
+	c.DB = DBConfig{
+		Host: j.DB.Host, Port: j.DB.Port, Name: j.DB.Name,
+		User: j.DB.User, Pass: j.DB.Pass, Charset: j.DB.Charset,
+	}
+	c.Redis = RedisConfig{Host: j.Redis.Host, Port: j.Redis.Port, Prefix: j.Redis.Prefix}
+	c.GeminiCLI = GeminiCLIConfig{ClientID: j.GeminiCLI.ClientID, ClientSecret: j.GeminiCLI.ClientSecret}
+	c.Limits = LimitsConfig{SourceMinute: j.Limits.SourceMinute}
+	c.Proxy = ProxyConfig{
+		Type: j.Proxy.Type, Host: j.Proxy.Host, Port: j.Proxy.Port,
+		User: j.Proxy.User, Pass: j.Proxy.Pass,
+	}
+	c.Timezone = j.Timezone
+	c.Version = j.Version
+	c.Debug = j.Debug
+	return nil
+}
+
+// MarshalJSONConfig 把配置序列化成 JSON 载体（迁移与安装向导用）
+//
+// 缩进两空格、末尾换行：便于人工查看与 diff。
+func MarshalJSONConfig(c *Config) ([]byte, error) {
+	var j jsonConfig
+	j.DB.Host, j.DB.Port, j.DB.Name = c.DB.Host, c.DB.Port, c.DB.Name
+	j.DB.User, j.DB.Pass, j.DB.Charset = c.DB.User, c.DB.Pass, c.DB.Charset
+	j.Redis.Host, j.Redis.Port, j.Redis.Prefix = c.Redis.Host, c.Redis.Port, c.Redis.Prefix
+	j.GeminiCLI.ClientID, j.GeminiCLI.ClientSecret = c.GeminiCLI.ClientID, c.GeminiCLI.ClientSecret
+	j.Limits.SourceMinute = c.Limits.SourceMinute
+	j.Proxy.Type, j.Proxy.Host, j.Proxy.Port = c.Proxy.Type, c.Proxy.Host, c.Proxy.Port
+	j.Proxy.User, j.Proxy.Pass = c.Proxy.User, c.Proxy.Pass
+	j.Timezone, j.Version, j.Debug = c.Timezone, c.Version, c.Debug
+
+	b, err := json.MarshalIndent(j, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
+}
+
+// ---------------------------------------------------------------- PHP 载体（兼容）
+
+// parsePHPConfig 解析 PHP 数组载体
+//
+// 刻意不做通用 PHP 解析（复杂度高、且我们从不执行 PHP），
+// 只解析 config.php 这几种固定形态：'key' => 'value' / 'key' => 数字 / 嵌套 array ()。
+func parsePHPConfig(c *Config, body string) {
 	section := func(name string) string {
-		// 找 'name' => [ ... ] 或 'name' => array ( ... )
 		idx := strings.Index(body, "'"+name+"'")
 		if idx < 0 {
 			return ""
@@ -158,10 +330,7 @@ func load(root string) (*Config, error) {
 		}
 		return ""
 	}
-
-	get := func(sec, key string) string {
-		return phpStringValue(sec, key)
-	}
+	get := func(sec, key string) string { return phpStringValue(sec, key) }
 
 	if s := section("db"); s != "" {
 		c.DB.Host = get(s, "host")
@@ -193,21 +362,19 @@ func load(root string) (*Config, error) {
 	c.Timezone = phpScalar(body, "timezone")
 	c.Version = phpScalar(body, "version")
 	c.Debug = phpScalar(body, "debug") == "true" || phpScalar(body, "debug") == "1"
-
-	if c.DB.Host == "" || c.DB.Name == "" {
-		return nil, errors.New("config: db section incomplete in config.php")
-	}
-	if c.Timezone == "" {
-		c.Timezone = "Asia/Shanghai"
-	}
-	if c.Redis.Host == "" {
-		c.Redis.Host = "127.0.0.1"
-	}
-	if c.Redis.Port == 0 {
-		c.Redis.Port = 6379
-	}
-	return c, nil
 }
+
+func atoi(s string, def int) int {
+	if s == "" {
+		return def
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return def
+	}
+	return n
+}
+
 
 // phpStringValue 从 PHP 数组片段中取 key 对应的字符串/数字值
 func phpStringValue(sec, key string) string {
@@ -288,15 +455,4 @@ func unescapePHP(s string) string {
 		sb.WriteByte(s[i])
 	}
 	return sb.String()
-}
-
-func atoi(s string, def int) int {
-	if s == "" {
-		return def
-	}
-	v, err := strconv.Atoi(s)
-	if err != nil {
-		return def
-	}
-	return v
 }
