@@ -94,39 +94,20 @@ td b { color: var(--ink); font-weight: 600; }
   border-color: rgba(var(--red-rgb), .22);
 }
 
-/* 积分卡片：大数字 + 进度条 + 套餐明细 */
-.relay-credit-card {
-  margin-top: 10px; padding: 15px 16px; border-radius: 12px;
-  background: var(--panel-2);
-  border: 1px solid var(--line-soft);
-  box-shadow: var(--shadow-card);
+/* 账号行内「查积分」按钮：小号幽灵按钮，跟在积分数字后面 */
+.skey-meta .skey-credit-btn {
+  margin-left: 8px; padding: 2px 9px; font-size: 11px;
+  border-radius: 7px; white-space: nowrap;
+  background: rgba(var(--teal-rgb), .07);
+  border: 1px solid rgba(var(--teal-rgb), .22);
+  color: var(--teal);
+  cursor: pointer; transition: background .15s ease, border-color .15s ease;
 }
-.rc-total {
-  display: flex; align-items: baseline; justify-content: space-between;
-  gap: 12px; padding-bottom: 12px; margin-bottom: 12px;
-  border-bottom: 1px solid var(--line-soft);
+.skey-meta .skey-credit-btn:hover:not(:disabled) {
+  background: rgba(var(--teal-rgb), .14);
+  border-color: rgba(var(--teal-rgb), .38);
 }
-.rc-total-label { font-size: 12px; color: var(--ink-faint); letter-spacing: .02em; }
-.rc-total-value {
-  font-family: var(--mono); font-size: 26px; font-weight: 700; line-height: 1;
-  color: var(--amber);
-}
-.rc-row + .rc-row { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line-soft); }
-.rc-row-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
-.rc-name { font-size: 12.5px; font-weight: 600; color: var(--ink); word-break: break-word; }
-.rc-nums { font-family: var(--mono); font-size: 12px; color: var(--ink-dim); white-space: nowrap; }
-.rc-nums b { color: var(--ink); font-size: 14px; }
-.rc-nums i { font-style: normal; opacity: .72; }
-.rc-bar { height: 5px; border-radius: 999px; background: var(--line); overflow: hidden; }
-.rc-bar span {
-  display: block; height: 100%; border-radius: 999px;
-  background: linear-gradient(90deg, var(--grad-a), var(--grad-b));
-  transition: width .35s ease;
-}
-.rc-meta {
-  display: flex; flex-wrap: wrap; gap: 4px 14px;
-  margin-top: 7px; font-size: 11px; color: var(--ink-faint);
-}
+.skey-meta .skey-credit-btn:disabled { opacity: .55; cursor: default; }
 
 .model-item .mi-on, .model-item .mi-vis { display: flex; align-items: center; gap: 4px; color: var(--ink-dim); font-size: 11.5px; white-space: nowrap; }
 .model-item input[type=checkbox] { width: auto; accent-color: var(--amber); margin: 0; }

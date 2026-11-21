@@ -42,11 +42,17 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 
 	switch protocol {
 	case "workbuddy":
-		models, url, errMsg := a.WorkBuddyProbeModels(key)
+		items, url, errMsg := a.WorkBuddyProbeModelsRich(key)
 		if errMsg != "" {
 			return ProbeResult{Message: errMsg, URL: url}, true
 		}
-		return ProbeResult{OK: true, Models: models, URL: url}, true
+		ids := make([]string, 0, len(items))
+		caps := make(map[string]ModelCaps, len(items))
+		for _, m := range items {
+			ids = append(ids, m.ID)
+			caps[m.ID] = ModelCaps{Vision: m.Vision}
+		}
+		return ProbeResult{OK: true, Models: ids, Caps: caps, URL: url}, true
 
 	case "trae":
 		r := a.TraeProbeModels(src)

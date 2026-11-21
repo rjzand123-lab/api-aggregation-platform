@@ -39,33 +39,22 @@ const RelayWb = (() => {
     </div>`;
 
   /**
-   * 操作区：积分 / 模型列表 / 档位实测。
+   * 操作区：模型目录 / 档位实测。
+   *
+   * 积分查询不走这里——它已并入「账号凭据」区每一行账号的右侧（见
+   * SourceAccountInfo）：查出来的余额就近显示在该账号旁边，而不是在
+   * 面板底部单开一块，用户不用在"哪个号"和"多少积分"之间来回对照。
    *
    * 布局改版要点（原版是四个按钮裸露堆叠，结果只有一行灰色小字）：
-   *   1. 三个操作按「查额度 / 取目录 / 测档位」分成独立小节，各有标题与说明，
-   *      不再让用户猜每个按钮干什么；
-   *   2. 积分结果用卡片呈现（大数字 + 进度条 + 套餐明细），替代原来那行
-   *      "剩余 xxx　套餐名：剩 x / 共 y" 拼接文本——字段缺失时那行会变成
-   *      "1500100100" 这类无分隔乱码，卡片化后每个值有独立标签，缺值显示「—」；
-   *   3. 提示区统一 .relay-tip 样式，成功/失败用色区分，不再是同一种灰。
+   *   1. 两个操作各成一个分区，带标题与说明，不再让用户猜每个按钮干什么；
+   *   2. 提示区统一 .relay-tip 样式，成功/失败用色区分，不再是同一种灰。
    */
   const opsHtml = () => `
     <div class="fsec">
       <div class="fsec-h">
         <div class="fsec-t">
-          <b>额度</b>
-          <span>读取该账号的套餐余量（免费计划每月重置）</span>
-        </div>
-      </div>
-      <button type="button" class="btn ghost" id="relay-credits" style="width:100%;">查询积分</button>
-      <div id="relay-bill-tip" class="relay-tip" style="display:none;"></div>
-      <div id="relay-credits-card" class="relay-credit-card" style="display:none;"></div>
-    </div>
-    <div class="fsec">
-      <div class="fsec-h">
-        <div class="fsec-t">
           <b>模型目录</b>
-          <span>从上游拉取可用模型（含积分倍率，越低越便宜）</span>
+          <span>从上游拉取可用模型（含积分倍率，越低越便宜）；结果写入下方「支持模型」区</span>
         </div>
       </div>
       <button type="button" class="btn ghost" id="relay-fetch-models" style="width:100%;">获取模型列表（含倍率）</button>
@@ -86,7 +75,6 @@ const RelayWb = (() => {
   function bind(ops) {
     const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
     on('relay-login', ops.login);
-    on('relay-credits', ops.credits);
     on('relay-fetch-models', ops.fetchModels);
     on('relay-probe', ops.probe);
   }

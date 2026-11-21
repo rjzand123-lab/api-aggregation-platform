@@ -69,72 +69,6 @@ const RelayOps = (() => {
   };
 
 
-    /**
-     * 查积分：渲染成卡片（大数字 + 进度条 + 套餐明细）。
-     *
-     * 为什么不再拼一行字符串：原来拼的是
-     *   `　${a.packageName}：剩 ${a.remain}${a.size ? ' / 共 ' + a.size : ''}`
-     * 而后端返回的键是 name（不是 packageName），字段名对不上时模板里
-     * 会拼出 undefined，再叠加数字就成了「1500100100」这种无分隔乱码。
-     * 卡片化后每个值都有独立标签，缺值显式显示「—」，不会再糊成一串。
-     */
-    async function credits() {
-      const c = needCred(); if (!c) return;
-      const tip = document.getElementById('relay-bill-tip');
-      const card = document.getElementById('relay-credits-card');
-      tip.className = 'relay-tip';
-      tip.style.display = 'block'; tip.textContent = '查询中…';
-      if (card) card.style.display = 'none';
-      try {
-        const r = await call('wb_credits', { credential: c });
-        const total = Number(r.total || 0);
-        const accounts = r.accounts || [];
-        tip.style.display = 'none';
-        if (card) { card.innerHTML = creditsCardHtml(total, accounts); card.style.display = 'block'; }
-      } catch (e) {
-        tip.className = 'relay-tip is-err';
-        tip.textContent = '查询失败：' + e.message;
-      }
-    }
-
-    /** 积分卡片：总额 + 各套餐明细 */
-    function creditsCardHtml(total, accounts) {
-      const num = v => (v === undefined || v === null || v === '' || Number.isNaN(Number(v)))
-        ? '—' : Number(v);
-      const rows = accounts.map(a => {
-        const remain = num(a.remain);
-        const cap = num(a.capacity);
-        const pct = (typeof remain === 'number' && typeof cap === 'number' && cap > 0)
-          ? Math.max(0, Math.min(100, Math.round(remain / cap * 100))) : 0;
-        return `
-          <div class="rc-row">
-            <div class="rc-row-h">
-              <span class="rc-name">${esc(a.name || '套餐')}</span>
-              <span class="rc-nums"><b>${remain}</b><i>/ ${cap === '—' ? '—' : cap}</i></span>
-            </div>
-            <div class="rc-bar"><span style="width:${pct}%"></span></div>
-            <div class="rc-meta">
-              <span>本期已用 ${num(a.used)}</span>
-              ${a.end_time ? `<span>到期 ${esc(a.end_time)}</span>` : ''}
-            </div>
-          </div>`;
-      }).join('');
-      const body = rows || '<p class="hint" style="margin:0;">该账号当前没有可读的套餐记录</p>';
-      return `
-        <div class="rc-total">
-          <span class="rc-total-label">剩余积分</span>
-          <span class="rc-total-value">${num(total)}</span>
-        </div>
-        ${body}`;
-    }
-
-    /** 极简转义：套餐名来自上游，不能当 HTML 直接插进模板 */
-    function esc(s) {
-      return String(s).replace(/[&<>"']/g, ch => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-      })[ch]);
-    }
-
     /** 从 API 获取模型（带倍率/视觉/工具能力），交给主面板渲染 */
     async function fetchModels() {
       const c = needCred(); if (!c) return;
@@ -187,7 +121,7 @@ const RelayOps = (() => {
       }
     }
 
-    return { login, stopPoll, credits, fetchModels, probe };
+    return { login, stopPoll, fetchModels, probe };
   }
 
   return { create };

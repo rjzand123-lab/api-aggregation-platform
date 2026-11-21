@@ -76,11 +76,40 @@ type WorkBuddyModelProbe struct {
 	Error  string
 }
 
+// WorkBuddyModelItem 目录里的一条模型（形状对齐前端 mergeFromApi 的入参）
+//
+// 为什么不能只回 []string：前端 source-modal-models.js 的 mergeFromApi 读的是
+// m.id / m.name / m.multiplier / m.vision。只回字符串数组时 m.id 恒为
+// undefined，模型虽被 push 进列表但每行都是空的一片——用户划到底也"看不到
+// 模型"。这里直接给出结构化字段，前后端契约对齐。
+type WorkBuddyModelItem struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name,omitempty"`
+	Multiplier *float64 `json:"multiplier,omitempty"`
+	Vision     bool     `json:"vision,omitempty"`
+}
+
 // WorkBuddyProbeModels 从 /v3/config 拉模型目录
 //
 // 注意：旧的 /console/enterprises/personal/models 在国际版 500，国区也非权威；
 // /v3/config 才是产品文档与桌面客户端一致的路径。
+//
+// 返回 (结构化模型, 请求地址, 错误)。第二个返回值仍是 []string 兼容旧调用方，
+// 见 WorkBuddyProbeModelsRich。
 func (a *App) WorkBuddyProbeModels(plainCredential string) ([]string, string, string) {
+	rich, url, errMsg := a.WorkBuddyProbeModelsRich(plainCredential)
+	if errMsg != "" {
+		return nil, url, errMsg
+	}
+	ids := make([]string, 0, len(rich))
+	for _, m := range rich {
+		ids = append(ids, m.ID)
+	}
+	return ids, url, ""
+}
+
+// WorkBuddyProbeModelsRich 拉目录并保留倍率/显示名/视觉能力
+func (a *App) WorkBuddyProbeModelsRich(plainCredential string) ([]WorkBuddyModelItem, string, string) {
 	c := WorkBuddyParseCredential(plainCredential)
 	if c == nil {
 		return nil, "", "凭据无法解析：需要 accessToken（或完整 JSON）"
@@ -99,12 +128,105 @@ func (a *App) WorkBuddyProbeModels(plainCredential string) ([]string, string, st
 	if json.Unmarshal(res.Body, &j) != nil {
 		return nil, url, "响应不是 JSON"
 	}
-	// 模型目录在 data 或直接在根（不同版本结构略有不同）
-	models := extractModelIDs(j)
-	if len(models) == 0 {
+	items := extractModelItems(j)
+	if len(items) == 0 {
 		return nil, url, "响应中没有模型列表"
 	}
-	return models, url, ""
+	return items, url, ""
+}
+
+// workbuddyParseCredits 把上游的 "x0.15" 解析成 0.15
+//
+// 上游倍率有两种写法（"x0.15" 与裸 "0.15"），单位词不一定会出现；
+// 解析不出来就返回 nil（前端据此不显示倍率标签，而不是显示 ×NaN）。
+func workbuddyParseCredits(s string) *float64 {
+	t := strings.TrimSpace(strings.ToLower(s))
+	if t == "" {
+		return nil
+	}
+	t = strings.TrimPrefix(t, "x")
+	t = strings.TrimSuffix(t, "credits")
+	t = strings.TrimSpace(t)
+	if t == "" {
+		return nil
+	}
+	v, err := strconv.ParseFloat(t, 64)
+	if err != nil {
+		return nil
+	}
+	return &v
+}
+
+// mapOfAny 把任意值收敛成 map；不是对象时返回 nil（避免各处重复断言）
+func mapOfAny(v any) map[string]any {
+	if m, ok := v.(map[string]any); ok {
+		return m
+	}
+	return nil
+}
+
+// extractModelItems 从 /v3/config 里提取结构化模型列表（去重保序）
+//
+// 优先读顶层 data.models（实测最权威、带 credits）；找不到时退回递归扫描，
+// 兼容不同版本把目录放在别处的情况。
+func extractModelItems(root map[string]any) []WorkBuddyModelItem {
+	out := make([]WorkBuddyModelItem, 0, 32)
+	seen := map[string]bool{}
+
+	add := func(m map[string]any) {
+		id := strings.TrimSpace(strOf(m, "id"))
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, WorkBuddyModelItem{
+			ID:         id,
+			Name:       strings.TrimSpace(strOf(m, "name")),
+			Multiplier: workbuddyParseCredits(strOf(m, "credits")),
+			Vision:     boolOf(m, "supportsImages"),
+		})
+	}
+
+	// 首选：data.models（或根上的 models）
+	for _, holder := range []map[string]any{root, mapOfAny(root["data"])} {
+		if holder == nil {
+			continue
+		}
+		if arr, ok := holder["models"].([]any); ok {
+			for _, it := range arr {
+				if m, ok := it.(map[string]any); ok {
+					add(m)
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+
+	// 兜底：递归扫描（只收带 id 的对象）
+	var walk func(v any, depth int)
+	walk = func(v any, depth int) {
+		if depth > 6 || v == nil {
+			return
+		}
+		switch x := v.(type) {
+		case []any:
+			for _, item := range x {
+				if m, ok := item.(map[string]any); ok && strings.TrimSpace(strOf(m, "id")) != "" {
+					add(m)
+					continue
+				}
+				walk(item, depth+1)
+			}
+		case map[string]any:
+			for _, val := range x {
+				walk(val, depth+1)
+			}
+		}
+	}
+	walk(root, 0)
+	return out
 }
 
 // WorkBuddyCreditsResult 积分查询结果

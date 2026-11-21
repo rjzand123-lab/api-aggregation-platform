@@ -85,6 +85,21 @@ const SourceAccountInfo = (() => {
     return t;
   }
 
+  /** 积分悬停提示：把套餐明细放在 title，行内只留一行紧凑文案 */
+  function creditTitle(row) {
+    const c = row.__credit;
+    if (!c) return '';
+    if (c.error) return String(c.error);
+    const pkgs = Array.isArray(c.packages) ? c.packages : [];
+    if (!pkgs.length) return '';
+    return pkgs.map(p => {
+      const bits = [String(p.name || '套餐')];
+      bits.push('剩 ' + num(p.remain) + (p.capacity ? ' / 共 ' + num(p.capacity) : ''));
+      if (p.end_time) bits.push('到期 ' + p.end_time);
+      return bits.join('：');
+    }).join('\n');
+  }
+
   /** 刷新单行：身份 + 积分；两者都为空时整块隐藏，不占第二行 */
   function sync(row) {
     const meta = row.querySelector('.skey-meta');
@@ -110,11 +125,16 @@ const SourceAccountInfo = (() => {
     if (creditEl) {
       if (creditEl.textContent !== credit) creditEl.textContent = credit;
       creditEl.style.display = credit ? '' : 'none';
-      // 积分查询失败时把原因放 title，悬停可看，不占版面
-      creditEl.title = (row.__credit && row.__credit.error) ? String(row.__credit.error) : '';
+      // 悬停看套餐明细；查询失败时把原因也放这里，不占版面
+      const title = untouched ? creditTitle(row) : '';
+      if ((creditEl.title || '') !== title) creditEl.title = title;
     }
 
-    if (meta) meta.style.display = (accText || credit) ? '' : 'none';
+    // 「查积分」按钮：行内有凭据才显示（没凭据无从查起）
+    const cbtn = row.querySelector('[data-credit-btn]');
+    if (cbtn) cbtn.style.display = raw === '' ? 'none' : '';
+
+    if (meta) meta.style.display = (accText || credit || raw !== '') ? '' : 'none';
     return { label: accText, credit };
   }
 
@@ -141,6 +161,37 @@ const SourceAccountInfo = (() => {
     row.dataset.accBound = '1';
     input.addEventListener('input', refresh);
     input.addEventListener('change', refresh);
+  }
+
+  // 每行「查积分」按钮的调用上下文（由反代面板注入；普通源没有这个按钮）
+  let creditCtx = null;
+
+  /**
+   * 绑定每行「查积分」按钮。
+   *
+   * 用事件委托绑在列表容器上：凭据行会被反复增删（扫码登录会追加行、
+   * 删除按钮会移除行），逐行绑监听会在新行上失效。
+   *
+   * @param {Function} call    (route, body) => Promise
+   * @param {string}   route   积分路由（如 wb_credits）；空串表示当前协议不支持
+   */
+  function bindCreditButtons(call, route) {
+    creditCtx = { call, route };
+    const list = document.getElementById('skey-list');
+    if (!list || list.dataset.creditBound === '1') return;
+    list.dataset.creditBound = '1';
+    list.addEventListener('click', async ev => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-credit-btn]') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      if (!creditCtx || !creditCtx.route) {
+        App.flash('当前协议不支持查询积分', true);
+        return;
+      }
+      const row = btn.closest('.skey-row');
+      const r = await fetchCreditsForRow(row, creditCtx.call, creditCtx.route);
+      if (!r.ok && r.msg) App.flash('查询失败：' + r.msg, true);
+    });
   }
 
   /** 读出行上后端下发的积分 JSON（无则 null） */
@@ -178,5 +229,58 @@ const SourceAccountInfo = (() => {
     refresh();
   }
 
-  return { mount, refresh, bindRow, applyBulk, label };
+  /**
+   * 查询单行账号的积分并就地刷新（点该行「查积分」按钮时调用）。
+   *
+   * 为什么按行查而不是整源查一次：反代源可以是多个账号共存（一行一个号），
+   * 每个号的余额互不相同。整源查一次只能拿到"第一个可用密钥"的结果，
+   * 写到行上就是错的号配错的数。这里用该行自己的凭据查，结果也只写回该行。
+   *
+   * @param {Element} row    .skey-row
+   * @param {Function} call  (route, body) => Promise
+   * @param {string} route   协议对应的积分路由（如 wb_credits）
+   * @returns {Promise<{ok:boolean,msg?:string}>}
+   */
+  async function fetchCreditsForRow(row, call, route) {
+    if (!row) return { ok: false, msg: '行不存在' };
+    const input = row.querySelector('.skey-val');
+    const cred = input ? input.value.trim() : '';
+    if (!cred) return { ok: false, msg: '该行还没有凭据' };
+    const btn = row.querySelector('[data-credit-btn]');
+    const old = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '查询中…'; }
+    try {
+      const r = await call(route, { credential: cred });
+      // 两种返回结构：
+      //   workbuddy → { total, accounts:[{name,remain,capacity,end_time}] }
+      //   trae      → { total, remain, consumed, ratio }（顶层扁平，无 accounts）
+      // 统一收敛成行内需要的 { remain, total, packages }。
+      const accounts = Array.isArray(r.accounts) ? r.accounts : [];
+      let remain = r.total;
+      let totalCap = null;
+      if (accounts.length) {
+        totalCap = accounts.reduce((s, a) => s + (Number(a.capacity) || 0), 0) || null;
+        remain = r.total; // 后端已按套餐 clamp 后求和
+      } else if (r.remain !== undefined && r.remain !== null && r.remain !== '') {
+        remain = r.remain;
+        totalCap = (r.total !== undefined && r.total !== null && r.total !== '') ? r.total : null;
+      }
+      row.__credit = {
+        remain,
+        total: totalCap,
+        // 套餐明细留给 title 悬停看，行内只放"剩余 x / 总额 y"保持紧凑
+        packages: accounts,
+      };
+      refresh();
+      return { ok: true };
+    } catch (e) {
+      row.__credit = { error: e.message || '查询失败' };
+      refresh();
+      return { ok: false, msg: e.message };
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = old; }
+    }
+  }
+
+  return { mount, refresh, bindRow, applyBulk, label, fetchCreditsForRow, bindCreditButtons };
 })();

@@ -100,12 +100,14 @@ func (s *Server) adminRelay(w http.ResponseWriter, r *http.Request, route string
 			return
 		}
 		_ = cred
-		models, url, err := s.App.WorkBuddyProbeModels(plain)
-		if err != "" {
-			apiErr(w, err, 400)
+		// 返回结构化模型（id/name/multiplier/vision）：前端 mergeFromApi
+		// 读的是这些键，只回 id 字符串数组会渲染成一片空行
+		items, url, errMsg := s.App.WorkBuddyProbeModelsRich(plain)
+		if errMsg != "" {
+			apiErr(w, errMsg, 400)
 			return
 		}
-		apiOK(w, map[string]any{"models": models, "url": url})
+		apiOK(w, map[string]any{"models": items, "url": url})
 
 	case "wb_credits":
 		_, plain, msg := s.relayCredential(r)
