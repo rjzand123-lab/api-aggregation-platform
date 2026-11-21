@@ -22,7 +22,7 @@
 | 数据库 | MySQL，库 `api_yiqion_cn` |
 | 缓存 | Redis，前缀 `aiapi:` |
 | 配置 | `common/config.php`（PHP 数组语法，Go 只解析不执行） |
-| `common/*.php` | 192 个**历史死代码**，不执行、不加载 |
+| `common/*.php` | **已于 2026-11-22 全部删除**（能力已等价迁移为 Go） |
 | 全新安装 | `./bin/aiapigo -install -install-db -root <站点根>` |
 
 启动命令：

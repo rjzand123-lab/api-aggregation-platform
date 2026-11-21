@@ -1,5 +1,5 @@
 ## 项目定位与硬约束
-- **结论**：本项目是**纯 Go 服务**（module aiapigo，go 1.27，零外部依赖），**不再是 PHP 项目**：nginx 全站 proxy_pass 到 127.0.0.1:23188，没有任何 fastcgi/PHP 解析，Go 进程即唯一运行时。原 PHP 站 aiapi.yiqit.top 已被删除。common/ 下 192 个 .php 是**历史死代码**（不执行、不被加载），唯一仍被 Go 读取的是 common/config.php（仅当配置载体解析 PHP 数组，不执行 PHP）。**新功能一律写 Go，禁止再写 PHP**；硬约束是绝不改 nginx（配置片段放 deploy/ 由用户在宝塔操作）。
+- **结论**：本项目是**纯 Go 服务**（module aiapigo，go 1.27，零外部依赖）：nginx 全站 proxy_pass 到 127.0.0.1:23188，没有任何 fastcgi/PHP 解析，Go 进程即唯一运行时。**2026-11-22 起全仓库 0 个 .php 文件**（原 common/ 192 个 + proxy/ 5 个已全部删除，能力等价迁移为 Go）。配置载体是 common/config.json（标准 JSON），config.Load 仍兼容读旧 config.php 且 JSON 优先。**新功能一律写 Go**；硬约束是绝不改 nginx（配置片段放 deploy/ 由用户在宝塔操作）。
 - **依据**：go.mod、internal/config/config.go、internal/httpsrv/server.go、/www/server/panel/vhost/nginx/go_api聚合站备案.conf
 - **更新**：2026-11-18
 
@@ -24,7 +24,7 @@
 - **更新**：2026-11-18
 
 ## 禁止给 common/ 下的 PHP 写功能（硬红线）
-- **结论**：common/ 下 192 个 .php 是不执行的历史死代码（原 PHP 站 aiapi.yiqit.top 已删除，nginx 全站 proxy_pass 到 23188 无 fastcgi，crontab 无任何 PHP 任务）；改 bug 只改 Go。docs/SWITCHOVER.md 里「relay-cron.php 继续负责签到」等描述已过时，签到由 Go internal/app/relaycron.go 的 RelayCronRun 承担——判断「谁在跑」要 ls 目录 + 看 crontab + 查 nginx，不能只读 docs。
+- **结论**：**全仓库已无任何 .php 文件**（2026-11-22 删除完毕，回退点 tag `pre-php-removal-20261122`）；改 bug 只改 Go，不要再去找或新建 PHP。docs/ 与 wiki 里任何「xxx.php 负责 yyy」的描述都是历史遗留，判断「谁在跑」要 ls 目录 + 看 crontab + 查 nginx，不能只读 docs。签到由 Go internal/app/relaycron.go 的 RelayCronRun 承担。
 - **依据**：2026-11-22 复原事故：修 workbuddy 反代时误凭 docs/SWITCHOVER.md 的过时描述改了 3 个 PHP 文件（workbuddy-upstream/billing/relay-device），后经 ls 目录不存在 + crontab 无 PHP 任务确认属误改并回滚
 - **文件**：wiki/memory/PROJECT.md
 - **文件**：internal/app/relaycron.go
@@ -71,4 +71,13 @@
 - **文件**：internal/httpsrv/chat.go
 - **文件**：internal/app/payload.go
 - **文件**：internal/app/quality.go
+- **更新**：2026-11-21
+
+## PHP 已全部删除（2026-11-22）
+- **结论**：2026-11-22 **PHP 已全部删除，项目成为纯 Go**：全仓库 0 个 .php（原 common/ 192 + proxy/ 5）。删除前先补齐 Go 侧真实缺口（流式协议转换/余额拆分/复读熔断/载荷落盘/质量诊断 5 开关/abilities 索引/配置载体改 JSON），并打了回退 tag `pre-php-removal-20261122`。配置载体改为 common/config.json（标准 JSON），config.Load 仍兼容读旧 config.php 且 JSON 优先，安装向导已改为生成 JSON。**判断「谁在跑」的方法仍然有效：ls 目录 + crontab + nginx，不只看 docs**。迁移纪律：Go 已有等价实现的能力不再重写（否则同一上游跑两套代码无法排查），只补真实缺口再删 PHP。
+- **依据**：2026-11-22 执行：find 确认全仓库 .php 计数为 0；go build ./... 通过；纯 Go 二进制在无任何 PHP 文件的环境下启动并完成 DB 结构自检、管理端/静态页/安装检测均正常
+- **文件**：internal/config/config.go
+- **文件**：internal/install/dbparams.go
+- **文件**：README.md
+- **文件**：docs/SWITCHOVER.md
 - **更新**：2026-11-21

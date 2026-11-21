@@ -12,12 +12,13 @@
 # 凭据与密钥（绝不入库）
 #
 # 为什么必须排除：
-#   - common/config.php 含数据库明文密码与 Google client_secret，
+#   - common/config.json 含数据库明文密码与 Google client_secret，
 #     GitHub push protection 会直接拒绝含 client_secret 的提交；
 #   - .keys/enc.key 是上游密钥的加密主密钥，泄露等于所有上游 key 全裸；
 #   - proxy/ 下是机场订阅 token 与节点密码。
-# 部署时按 common/config.example.php 复制一份填真实值即可。
+# 部署时按 internal/install 向导生成，或照 README 手写一份填真实值。
 # ============================================================
+/common/config.json
 /common/config.php
 /.keys/
 /proxy/config.yaml

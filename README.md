@@ -9,12 +9,10 @@
 > | **`go`** | Go 重写版 | ✅ **当前唯一活跃分支，所有开发在此进行** |
 > | `main` | 旧 PHP 版本 | ❌ **已废弃**，仅作历史存档，不再更新 |
 >
-> 本项目**不是 PHP 项目**。nginx 全站 `proxy_pass` 到 `127.0.0.1:23188`，
-> 没有任何 fastcgi/PHP 解析；原 PHP 站 `aiapi.yiqit.top` 已被删除。
-> `common/` 下的 `.php` 文件是**不执行的历史死代码**，唯一仍被读取的是
-> `common/config.php`（仅作配置载体解析 PHP 数组，**不执行 PHP**）。
->
-> **新增功能一律写 Go，不要写 PHP。**
+> 本项目是**纯 Go 项目**：全仓库**没有任何 `.php` 文件**。
+> nginx 全站 `proxy_pass` 到 `127.0.0.1:23188`，没有 fastcgi/PHP 解析。
+> 原 PHP 站已删除，PHP 侧能力已全部等价迁移为 Go（见「PHP → Go 迁移记录」）。
+> 配置载体是 `common/config.json`（标准 JSON），Go 不再解析任何 PHP 语法。
 
 ---
 
@@ -39,7 +37,7 @@ CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/aiapigo ./cmd/aiapigo
 
 ```
 检测安装锁 → 填写数据库信息 → 环境检查 → 建库 → 建表
-→ 生成 common/config.php → 写安装锁
+→ 生成 common/config.json → 写安装锁
 ```
 
 - 数据库不存在会自动创建（需账号有 `CREATE` 权限）
@@ -166,10 +164,10 @@ internal/
   mydb/               手写 MySQL 协议客户端
   redisclient/        手写 Redis RESP 客户端
   password/           Argon2id / bcrypt / blake2b
-  config/             配置解析（读 common/config.php 的 PHP 数组字面量）
+  config/             配置解析（config.json；兼容读取旧 config.php）
 static/               前端资源（原生 HTML/CSS/JS）
 user/ yqapi/          用户端 / 管理端页面
-common/               配置载体 + 历史 PHP 死代码（不执行）
+common/               配置载体（config.json）
 wiki/                 知识库：架构、模块、约定、长期记忆
 ```
 
@@ -196,6 +194,34 @@ wiki/                 知识库：架构、模块、约定、长期记忆
 6. **切换类接口按「传入值」写库，不是「读现值取反」**：
    `boolToIntVal` 在字段缺失时返回 0，前端必须显式下发目标值，
    否则点一次只会把开关置 0（永远关）。
+
+---
+
+## PHP → Go 迁移记录（2026-11-22 完成）
+
+项目原为 PHP 站点，Go 重写后 `common/` 下仍留有 192 个、`proxy/` 下 5 个
+`.php` 文件。它们**不执行**（nginx 无 fastcgi，crontab 无 PHP 任务），
+但其中若干能力在 Go 侧其实**从未实现**——开关能点、列能建，行为是空的。
+2026-11-22 把这些能力补齐为等价 Go 实现后，PHP 文件已全部删除。
+
+补齐清单（都是「PHP 有、Go 没有」的真实缺口）：
+
+| 能力 | 原 PHP | 现 Go | 补齐前的问题 |
+|---|---|---|---|
+| Anthropic 流式 | `anthropic-stream-*.php` | `internal/app/anthropic_stream_out.go` | `/v1/messages` 流式吐的是 chat 帧，Claude Code 类客户端解析失败 |
+| Responses 流式 | `responses-stream.php` | `internal/app/responses_stream.go` | 缺 `response.output_text.delta` 等 10 类事件 |
+| chat 末帧兜底 | `stream-frames.php` | `internal/app/stream_frames.go` | 上游漏发 `finish_reason` 时严格客户端丢内容 |
+| 余额拆分 | `balance-api.php` | `internal/app/balance.go` | `granted_balance` 硬编码 `"0.00"`，赠送余额显示不出来 |
+| 复读熔断 | `proxy-repetition.php` | `internal/app/repetition.go` | `client_keys.rep_detect` 只存不用，开关无效 |
+| 载荷落盘 | `payload-*.php` | `internal/app/payload.go` | `payload_log` 打开也不产生任何文件 |
+| 质量诊断 | `protocol-validate*` / `param-profile` / `response-state` / `quality-*` / `model-identity*` | `internal/app/{quality,protocol_validate,param_profile,response_state,model_identity}.go` | 5 个开关「只存不用」，`request_logs` 诊断列永不写入 |
+| abilities 索引 | `abilities.php` | `internal/app/abilities.go` | `route_use_abilities` 只存取不用 |
+| 配置载体 | `config.php`（PHP 数组） | `common/config.json` | Go 需解析 PHP 语法，是最后一块 PHP 依赖 |
+
+迁移纪律：**Go 已有等价实现的能力不再重写一遍**（否则同一个上游会跑两套代码，
+出问题查不出来），只补真实缺口，然后删 PHP。
+
+回退点：`git tag pre-php-removal-20261122`（删除前最后一刻的完整状态）。
 
 ---
 
