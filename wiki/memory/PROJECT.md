@@ -57,3 +57,8 @@
 - **文件**：static/install.html
 - **文件**：cmd/aiapigo/main.go
 - **更新**：2026-11-21
+
+## 分支与远程仓库约定
+- **结论**：**分支约定**：`go` 分支 = Go 重写版，**唯一活跃分支，所有开发与推送都只针对它**；`main` 分支 = 旧 PHP 版本，**已废弃**，仅作历史存档不再更新。远程有两个：`gitee`（git@gitee.com:yiqirq/api-aggregation-platform.git）与 `github`（git@github.com:yiqi3/api-aggregation-platform.git），**两边都要推**。本地分支只跟踪 `gitee/go`，直接 `git push` 只会推 Gitee、漏掉 GitHub，因此配了别名 `git pushall`（= push gitee go && push github go）一次推两边。
+- **文件**：README.md
+- **更新**：2026-11-21
