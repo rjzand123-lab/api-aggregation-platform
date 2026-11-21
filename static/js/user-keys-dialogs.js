@@ -123,11 +123,17 @@
       const relay = relayEl ? (relayEl.checked ? 1 : 0) : (+key.key_type === 6 ? 1 : 0);
       if (!tiers.length && !relay) { App.flash('请至少选择一个模型档位', true); return; }
       try {
-        // 后端只认 id + key_tiers 掩码；key_type 由后端按掩码推导（原为反代则保持 6）。
-        // 已知限制：用户端接口不读 body.key_type，所以这里取消反代勾选不会生效，
-        // 要取消反代目前只能由管理员在管理端改（管理端 key_type_update 读 key_type）。
+        // 后端读 id + key_tiers 掩码，并显式读 key_type 决定反代标记：
+        //   勾选反代 → 传 6；取消勾选 → 传按掩码推导的普通类型。
+        // （此前后端不读 key_type，取消反代永远不生效）
         await Api.call('/api/user.php?route=key_tiers_update', {
-          method: 'POST', body: { id: key.id, key_tiers: KeyTiers.maskOf(tiers) }, csrf: true,
+          method: 'POST',
+          body: {
+            id: key.id,
+            key_tiers: KeyTiers.maskOf(tiers),
+            key_type: relay ? 6 : KeyTiers.keyTypeOf(KeyTiers.maskOf(tiers)),
+          },
+          csrf: true,
         });
         close(); App.flash('已更新密钥设置'); loadKeys();
       } catch (err) { /* Api 已提示 */ }

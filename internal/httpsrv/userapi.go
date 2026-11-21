@@ -457,8 +457,16 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 			return
 		}
 		keyType := app.KeyTypeFromMask(newMask)
-		// 原为反代密钥时必须保持 key_type=6，否则会被降级
-		if nullableInt(row, "key_type") != nil && *nullableInt(row, "key_type") == app.KEYTypeRelay {
+		// 反代标记的增删由前端显式控制：
+		//   - 传了 key_type=6 → 设为反代
+		//   - 传了 key_type 且非 6 → 取消反代（按掩码推导普通类型）
+		//   - 没传 key_type → 保持原状（原为反代则仍是反代）
+		//
+		// 此前无条件「原为反代就保持 6」，导致用户端取消反代勾选永远不生效，
+		// 只能找管理员在管理端改。
+		if v, ok := body["key_type"]; ok && v != nil {
+			keyType = appInt(body, "key_type")
+		} else if curType := nullableInt(row, "key_type"); curType != nil && *curType == app.KEYTypeRelay {
 			keyType = app.KEYTypeRelay
 		}
 		s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ? WHERE id = ?", newMask, keyType, keyID)
@@ -472,6 +480,32 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 			"SELECT id, quota_limit, quota_used FROM client_keys WHERE id = ? AND user_id = ?", keyID, uid)
 		if err != nil || row == nil {
 			apiErr(w, "密钥不存在", 404)
+			return
+		}
+		// 传了 quota_limit 就写库，否则只读。
+		//
+		// 此前这里只读不写：前端 openQuota() 保存后提示「已更新封顶」，
+		// 实际什么都没改（静默失败）。改成读写同路由，避免再新增一个路由。
+		// 归属校验已在上面用 user_id 条件完成，不会越权改他人密钥。
+		if v, ok := body["quota_limit"]; ok {
+			limit := floatOfAny(v)
+			if limit < 0 {
+				apiErr(w, "封顶金额不能为负", 400)
+				return
+			}
+			if _, _, err := s.App.DB.Exec(
+				"UPDATE client_keys SET quota_limit = ? WHERE id = ? AND user_id = ?",
+				limit, keyID, uid); err != nil {
+				apiErr(w, "保存失败", 500)
+				return
+			}
+			// 必须清缓存：封顶检查读的是缓存里的 quota_limit，
+			// 不清会让新值滞后一个 TTL 才生效。
+			s.App.CacheClear("keys")
+			apiOK(w, map[string]any{
+				"quota_limit": limit,
+				"quota_used":  floatOfAny(row["quota_used"]),
+			})
 			return
 		}
 		apiOK(w, map[string]any{

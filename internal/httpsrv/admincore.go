@@ -898,7 +898,7 @@ func (s *Server) adminRedeem(w http.ResponseWriter, r *http.Request, route strin
 	switch route {
 	case "redeem_list":
 		rows, _ := s.App.DB.Query(
-			`SELECT r.id, r.code, r.amount, r.kind, r.status, r.used_by, r.used_at,
+			`SELECT r.id, r.code, r.amount, r.kind, r.batch_no, r.status, r.used_by, r.used_at,
 			        r.used_ip, r.created_at, u.username
 			 FROM redeem_codes r LEFT JOIN users u ON u.id = r.used_by
 			 ORDER BY r.id DESC LIMIT 200`)
@@ -909,6 +909,7 @@ func (s *Server) adminRedeem(w http.ResponseWriter, r *http.Request, route strin
 				"code":       strOf(row, "code"),
 				"amount":     floatOfAny(row["amount"]),
 				"kind":       appInt(row, "kind"),
+				"batch_no":   strOf(row, "batch_no"),
 				"status":     appInt(row, "status"),
 				"used_by":    nullableIntValue(row, "used_by"),
 				"username":   strOf(row, "username"),
@@ -963,17 +964,28 @@ func (s *Server) adminRedeem(w http.ResponseWriter, r *http.Request, route strin
 			count = 100
 		}
 		kind := appInt(body, "kind") // 1=赠送额度 0=充值额度
+		// 批次号：一次创建的所有码共享同一个批次，便于日后按批作废/对账。
+		// 表里 batch_no 列早就存在，但此前插入时没写，导致前端显示 undefined。
+		batchNo := strings.ToUpper(randomHex(16))
 		codes := make([]string, 0, count)
 		for i := 0; i < count; i++ {
 			code := strings.ToUpper(randomHex(16))
 			if _, _, err := s.App.DB.Exec(
-				"INSERT INTO redeem_codes (code, amount, kind, status) VALUES (?,?,?,0)",
-				code, amount, kind); err != nil {
+				"INSERT INTO redeem_codes (code, amount, kind, batch_no, status) VALUES (?,?,?,?,0)",
+				code, amount, kind, batchNo); err != nil {
 				continue
 			}
 			codes = append(codes, code)
 		}
-		apiOK(w, map[string]any{"codes": codes, "count": len(codes)})
+		// 返回 amount / batch_no：前端 admin-redeem.js 的 showCodes() 要显示
+		// 「已生成 N 张 · ¥金额」与批次号，缺这两个字段会显示 ¥undefined。
+		apiOK(w, map[string]any{
+			"codes":    codes,
+			"count":    len(codes),
+			"amount":   amount,
+			"batch_no": batchNo,
+			"kind":     kind,
+		})
 
 	case "redeem_void":
 		body, _ := decodeJSONBody(r)
