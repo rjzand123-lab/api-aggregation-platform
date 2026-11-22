@@ -1,21 +1,17 @@
-// 后台定时任务（替代 PHP 侧的 cron + keepalive.sh 调度职责）。
+// 后台定时任务：mihomo 保活、coding-ref 每日抓取、反代账号积分刷新与签到。
 //
-// 现状（切换前）：
+// 全部由本服务的 ticker 驱动，**不依赖任何外部 cron 或 shell 脚本**
+// （项目已无 PHP，原 proxy/keepalive.sh 与 scripts/relay-cron.php 均已移除）。
 //
-//	php 由 www 用户 crontab 每分钟调用：
-//	  proxy/keepalive.sh   → mihomo 保活 + 订阅更新 + 每日一次 coding-ref 抓取
-//	  scripts/relay-cron.php → 反代账号签到/积分刷新调度
+// 各项职责：
+//   - mihomo 保活：处理 stop.flag / update.flag，未运行则拉起（见 mihomo.go）
+//   - coding-ref 每日抓取：用 runtime/coding-ref.last 标记「今天是否已跑」，
+//     保证同一进程重启后不会重复抓取
+//   - 反代账号积分刷新 + 自动签到：见 relaycron.go 的 RelayCronRun
 //
-// 切换后：
-//   - mihomo 保活**仍由 keepalive.sh 负责**（它要操作二进制进程，不适合放进 Web 服务）
-//   - coding-ref 每日抓取改由本服务的 ticker 驱动，不再依赖 cron
-//   - 反代账号积分刷新 + 自动签到改由本服务驱动，替代 scripts/relay-cron.php
-//   - 判定「今天是否已跑」仍用 runtime/coding-ref.last 标记文件，
-//     这样 PHP 与 Go 两套实现**不会重复抓取**，切换窗口内天然幂等
-//
-// 为什么不把 mihomo 保活也搬进来：那需要管理子进程生命周期（崩溃重启、日志轮转、
-// fd 继承），而 keepalive.sh 已经踩平了这些坑（含 3>&- 关闭继承锁 fd 的事故）。
-// Web 服务不该承担进程守护职责——职责边界清晰比「全都自己管」更可靠。
+// 为什么用 ticker 而不是 cron：cron 需要额外的 flock 防重入，而锁文件 fd 会被
+// 子进程继承，导致「锁永远拿不到、保活静默失效」（原 keepalive.sh 踩过这个坑，
+// 靠 3>&- 关闭 fd 才修好）。进程内 ticker + TryLock 天然没有这类问题。
 package app
 
 import (
