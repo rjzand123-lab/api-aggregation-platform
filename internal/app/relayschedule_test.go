@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-const phpSchedBoot = `require '/www/wwwroot/aiapi.yiqit.top/common/bootstrap.php'; require_once '/www/wwwroot/aiapi.yiqit.top/common/relay-schedule.php'; `
 
 // TestScheduleTimeValid 时间格式校验与 PHP 一致
 

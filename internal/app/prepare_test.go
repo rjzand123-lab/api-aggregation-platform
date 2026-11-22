@@ -4,7 +4,6 @@ import (
 	"testing"
 )
 
-const phpPrepareBoot = `require '/www/wwwroot/aiapi.yiqit.top/common/bootstrap.php'; require_once '/www/wwwroot/aiapi.yiqit.top/common/router.php'; require_once '/www/wwwroot/aiapi.yiqit.top/common/proxy.php'; require_once '/www/wwwroot/aiapi.yiqit.top/v1/request-prep.php'; `
 
 // phpNormalizeTools 用 PHP 的 normalize_tools 作为 oracle
 

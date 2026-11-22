@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// phpBoot PHP 侧引导：bootstrap 不含计费库，必须额外 require billing.php
-const phpBoot = `require '/www/wwwroot/aiapi.yiqit.top/common/bootstrap.php'; require '/www/wwwroot/aiapi.yiqit.top/common/billing.php'; `
 
 // TestCanonical 计费键归一：必须与 PHP 完全一致
 

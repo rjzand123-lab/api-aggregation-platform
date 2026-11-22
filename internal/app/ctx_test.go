@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-const phpCtxBoot = `require '/www/wwwroot/aiapi.yiqit.top/common/bootstrap.php'; require_once '/www/wwwroot/aiapi.yiqit.top/common/token-estimate.php'; `
 
 // phpEstText 用 PHP est_tokens_text 作 oracle
 
