@@ -156,6 +156,14 @@ type negSentinel struct{}
 // CacheClear 清除缓存：sources = 源变更, keys = 密钥变更, all = 全部
 // 必须与 PHP 侧 common/redis.php cache_clear 的清键范围一致。
 func (a *App) CacheClear(kind string) {
+	// 未接 Redis（安装向导阶段/单测）时只清进程内缓存，不能让 nil 直接 panic。
+	// Redis 不可用是合法状态（缓存降级），不是错误。
+	if a.Redis == nil {
+		a.l1.del("sources_enabled")
+		a.l1.delPrefix("sk:")
+		a.l1.delPrefix("auth:")
+		return
+	}
 	switch kind {
 	case "sources":
 		a.Redis.Del("sources_enabled")

@@ -114,8 +114,10 @@ func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
 			ownerRow, qerr = a.DB.QueryRow(
 				"SELECT id FROM api_sources WHERE id = ? AND user_id = ?", in.ID, in.UserID)
 		} else {
+			// 全局源：NULL 是规范写法；同时兼容历史脏数据 user_id=0
+			//（早期 INSERT 写 0 而非 NULL，导致这批源建完就改不了）。
 			ownerRow, qerr = a.DB.QueryRow(
-				"SELECT id FROM api_sources WHERE id = ? AND user_id IS NULL", in.ID)
+				"SELECT id FROM api_sources WHERE id = ? AND (user_id IS NULL OR user_id = 0)", in.ID)
 		}
 		if qerr != nil || ownerRow == nil {
 			return SaveSourceResult{Err: "源不存在或无权修改"}
@@ -135,7 +137,7 @@ func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
 				`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
 				        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, extra_headers=?,
 				        rate_limit_codes=?
-				 WHERE id = ? AND user_id IS NULL`,
+				 WHERE id = ? AND (user_id IS NULL OR user_id = 0)`,
 				in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority,
 				in.Status, in.UseProxy, string(modelsJSON), string(visionJSON),
 				string(mapJSON), string(headersJSON), rateLimit, in.ID)
@@ -151,12 +153,21 @@ func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
 	}
 
 	// 新增
+	//
+	// user_id 必须写 NULL 而不是 0：全局源（后台添加的反代/普通渠道）在库里
+	// 用 user_id IS NULL 表示。若写 0，后续编辑走 `WHERE id=? AND user_id IS NULL`
+	// 就永远匹配不到（NULL 与 0 不相等），表现为「新建成功但立刻改不了，
+	// 报源不存在或无权修改」。这条曾真实踩坑：后台添加反代后无法再编辑。
+	var owner any
+	if in.UserID > 0 {
+		owner = in.UserID
+	} // 否则保持 nil → 写入 NULL
 	_, lastID, err := a.DB.Exec(
 		`INSERT INTO api_sources
 			(user_id, name, base_url, protocol, tier, balance_url, priority, status, use_proxy,
 			 models, vision_models, model_map, extra_headers, rate_limit_codes)
 		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?)`,
-		in.UserID, in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority, in.Status, in.UseProxy,
+		owner, in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority, in.Status, in.UseProxy,
 		string(modelsJSON), string(visionJSON), string(mapJSON), string(headersJSON), rateLimit)
 	if err != nil {
 		return SaveSourceResult{Err: "保存失败"}
