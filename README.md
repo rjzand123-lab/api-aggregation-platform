@@ -12,7 +12,12 @@
 > 本项目是**纯 Go 项目**：全仓库**没有任何 `.php` 文件**。
 > nginx 全站 `proxy_pass` 到 `127.0.0.1:23188`，没有 fastcgi/PHP 解析。
 > 原 PHP 站已删除，PHP 侧能力已全部等价迁移为 Go（见「PHP → Go 迁移记录」）。
-> 配置载体是 `common/config.json`（标准 JSON），Go 不再解析任何 PHP 语法。
+> 配置载体是 `common/config.json`（标准 JSON）。
+>
+> 另：`internal/config` 里保留了一段**只读的 PHP 数组字面量解析器**，用于兼容
+> 老部署残留的 `common/config.php`（JSON 存在时优先 JSON）。它不执行 PHP，
+> 只把固定格式的文本当数据结构读——与读 JSON 无本质区别。当前站点已用 JSON，
+> 这段代码在本站不生效，保留是为升级兼容。
 
 ---
 
