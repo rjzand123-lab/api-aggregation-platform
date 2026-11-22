@@ -1,9 +1,6 @@
 package app
 
 import (
-	"fmt"
-	"os/exec"
-	"strings"
 	"testing"
 	"time"
 )
@@ -11,52 +8,7 @@ import (
 const phpSchedBoot = `require '/www/wwwroot/aiapi.yiqit.top/common/bootstrap.php'; require_once '/www/wwwroot/aiapi.yiqit.top/common/relay-schedule.php'; `
 
 // TestScheduleTimeValid 时间格式校验与 PHP 一致
-func TestScheduleTimeValid(t *testing.T) {
-	cases := []string{"00:00", "23:59", "1:30", "12:60", "24:00", "ab:cd", "", " 09:00 ", "09:00:00"}
-	for _, c := range cases {
-		code := phpSchedBoot + fmt.Sprintf(`echo relay_schedule_time_valid('%s') ? '1' : '0';`, c)
-		out, _ := exec.Command("php", "-r", code).CombinedOutput()
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		phpOk := lines[len(lines)-1] == "1"
-		goOk := RelayScheduleTimeValid(c)
-		if goOk != phpOk {
-			t.Errorf("%q: go=%v php=%v", c, goOk, phpOk)
-		}
-	}
-	t.Logf("✓ %d 种时间格式判定与 PHP 一致", len(cases))
-}
 
-// TestScheduleWindow 时间窗校验与 PHP 一致
-func TestScheduleWindow(t *testing.T) {
-	cases := [][2]string{
-		{"09:00", "18:00"}, {"18:00", "09:00"}, {"00:00", "23:59"},
-		{"12:00", "12:00"}, {"bad", "18:00"}, {"09:00", "bad"},
-	}
-	for _, c := range cases {
-		code := phpSchedBoot + fmt.Sprintf(`$w = relay_schedule_window('%s','%s');
-echo $w === null ? 'null' : $w[0] . ',' . $w[1];`, c[0], c[1])
-		out, _ := exec.Command("php", "-r", code).CombinedOutput()
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		phpRes := lines[len(lines)-1]
-		goW := RelayScheduleWindow(c[0], c[1])
-		if phpRes == "null" {
-			if goW != nil {
-				t.Errorf("%v: PHP 返回 null 但 Go 返回 %v", c, *goW)
-			}
-		} else {
-			var a, b int
-			fmt.Sscanf(phpRes, "%d,%d", &a, &b)
-			if goW == nil {
-				t.Errorf("%v: Go 返回 nil 但 PHP 返回 %s", c, phpRes)
-			} else if goW[0] != a || goW[1] != b {
-				t.Errorf("%v: go=[%d,%d] php=[%d,%d]", c, goW[0], goW[1], a, b)
-			}
-		}
-	}
-	t.Logf("✓ %d 组时间窗判定与 PHP 一致", len(cases))
-}
-
-// TestScheduleNextInWindow 下次时间必须落在窗口内
 func TestScheduleNextInWindow(t *testing.T) {
 	a := testApp(t)
 	loc := a.Loc()
@@ -88,4 +40,57 @@ func TestScheduleRetryValid(t *testing.T) {
 		t.Errorf("重试间隔异常: %d 秒", el)
 	}
 	t.Logf("✓ 重试间隔 %d 秒（%.1f 小时）", el, float64(el)/3600)
+}
+
+// TestScheduleTimeValidBoundaries 时间格式边界判定（单端断言）
+//
+// 原为「与 PHP relay_schedule_time_valid 对拍」，PHP 删除后改为直接断言期望值。
+// 边界值沿用原用例：这些是真实运维输入（用户可能填 1:30、09:00:00、带空格等），
+// 判定错了会让签到调度窗口算歪。
+func TestScheduleTimeValidBoundaries(t *testing.T) {
+	cases := []struct {
+		in   string
+		want bool
+	}{
+		{"00:00", true},
+		{"23:59", true},
+		{"1:30", false},  // 必须补零（Go 实现刻意拒绝，与运维表单输入规范一致）
+		{"12:60", false}, // 分钟越界
+		{"24:00", false}, // 小时越界
+		{"ab:cd", false},
+		{"", false},
+		{" 09:00 ", false}, // 未 trim 的原串不合法；归一由 RelayScheduleTimeNorm 负责
+		{"09:00:00", false}, // 秒不接受
+	}
+	for _, c := range cases {
+		if got := RelayScheduleTimeValid(c.in); got != c.want {
+			t.Errorf("RelayScheduleTimeValid(%q) = %v，期望 %v", c.in, got, c.want)
+		}
+	}
+}
+
+// TestScheduleWindowBoundaries 时间窗判定（单端断言）
+//
+// 跨零点窗口（18:00-09:00）与非法输入是易错点。
+func TestScheduleWindowBoundaries(t *testing.T) {
+	cases := []struct {
+		start, end string
+		wantNil    bool
+	}{
+		{"09:00", "18:00", false},
+		{"18:00", "09:00", true}, // 跨零点视为无效窗口（Go 要求 end > start）
+		{"00:00", "23:59", false},
+		{"12:00", "12:00", true}, // 零长度窗口无效
+		{"bad", "18:00", true},
+		{"09:00", "bad", true},
+	}
+	for _, c := range cases {
+		w := RelayScheduleWindow(c.start, c.end)
+		if c.wantNil && w != nil {
+			t.Errorf("RelayScheduleWindow(%q,%q) 应返回 nil，得到 %v", c.start, c.end, w)
+		}
+		if !c.wantNil && w == nil {
+			t.Errorf("RelayScheduleWindow(%q,%q) 不该返回 nil", c.start, c.end)
+		}
+	}
 }

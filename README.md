@@ -140,16 +140,34 @@ go test ./... -v       # 带详情
 LIVE_UPSTREAM=1 go test ./internal/app -run TestLiveWorkBuddy  # 真实调用上游
 ```
 
-> ⚠️ **`go test ./...` 目前不会全绿。** `internal/app`、`internal/config`、
-> `internal/httpsrv`、`internal/mydb`、`internal/password` 中有一批测试
-> 硬编码了已删除的 PHP 路径 `aiapi.yiqit.top`，会因连不上旧库而失败。
-> 这属于**测试环境缺失，不代表业务代码有错**。
+`go test ./...` **全绿**（2026-11-22 起）。此前有 20 个测试文件硬编码了
+已删除的旧站点 `aiapi.yiqit.top`、或用 `php -r` 拿 PHP 当 oracle，
+这些设施已随 PHP 一并清理：能保留的用例改成**单端断言**，
+依赖真实环境的改成从 `config.json` 读连接参数（找不到环境则 skip）。
+
+需要真实数据库的测试（`mydb` / `httpsrv` / `password` 的 live 测试）
+会从站点配置取连接参数，可用 `API_ROOT` 指定站点根：
+
+```bash
+API_ROOT=/www/wwwroot/api.yiqion.cn go test ./...
+```
 
 当前有效的验证方式：
 
 1. **真实数据库断言** —— 直调 handler 后查库比对（如 `internal/httpsrv` 的契约测试）
 2. **前后端字段契约比对** —— 前端 `Api.call` 的 body 键 vs 后端 `decodeJSONBody` 读取的键
 3. **真实 HTTP 请求** —— 打 `127.0.0.1:23188` 验证行为
+4. **运维脚本探活** —— `scripts/{smoke-test,security-audit,route-audit,user-route-audit}.sh`
+
+### 维护子命令
+
+删除 PHP 后，运维脚本原本靠 `php -r` 做的底层操作改由二进制提供：
+
+```bash
+bin/aiapigo -maintenance hash-password -value '<明文>'   # Argon2id 哈希
+bin/aiapigo -maintenance hash-key      -value '<明文>'   # 客户端密钥哈希（h:sha256）
+bin/aiapigo -maintenance sql           -value '<SQL>'    # 执行一条 SQL（脚本建/删测试数据用）
+```
 
 ---
 
@@ -220,6 +238,19 @@ wiki/                 知识库：架构、模块、约定、长期记忆
 
 迁移纪律：**Go 已有等价实现的能力不再重写一遍**（否则同一个上游会跑两套代码，
 出问题查不出来），只补真实缺口，然后删 PHP。
+
+**删除后的连带清理**（PHP 没了，但仍有设施指向它）：
+
+- `run.sh` 第 2 步检查 `common/config.php` → 会导致生产启动脚本直接失败，
+  改为接受 `config.json` 与旧 `config.php`
+- `scripts/*.sh` 用 `php -r` 查库/算哈希 → 改为调 `-maintenance` 子命令 +
+  mysql 客户端（凭据从 config.json 解析，不写死）
+- 20 个 `_test.go` 拿 PHP 当 oracle 或硬编码旧站点 → 能保留的改成单端断言，
+  依赖环境的改成读配置（找不到则 skip）；纯对拍设施（`internal/replay`、
+  `docs/REPLAY.md`、`replay-prepare.sh`、`billing-parity.sh`）整体删除
+- `proxy/keepalive.sh` → 其职责早已被 `internal/app/mihomo.go` 完整接管，删除
+
+结果：**`go test ./...` 首次全绿**（此前因连不上旧 PHP 站长期失败）。
 
 回退点：`git tag pre-php-removal-20261122`（删除前最后一刻的完整状态）。
 

@@ -10,7 +10,7 @@
 set -uo pipefail
 
 GO_BASE="${GO_BASE:-http://127.0.0.1:23188}"
-SITE_ROOT="${SITE_ROOT:-/www/wwwroot/aiapi.yiqit.top}"
+SITE_ROOT="${SITE_ROOT:-/www/wwwroot/api.yiqion.cn}"
 PASS=0
 FAIL=0
 
@@ -45,7 +45,7 @@ fi
 # ---------- 2. 敏感路径必须 404 ----------
 echo
 echo "[2/6] 敏感路径收口"
-for p in /common/config.php /.keys/enc.key /install/index.php /runtime/coding-ref.last /scripts/replay-prepare.sh; do
+for p in /common/config.json /common/config.php /.keys/enc.key /runtime/coding-ref.last /scripts/replay-prepare.sh; do
   c=$(code_of "$GO_BASE$p")
   if [[ "$c" == "404" ]]; then
     ok "$p → 404"
@@ -121,34 +121,43 @@ if [[ -f "$KEYFILE" ]]; then
   fi
 else
   note "跳过：未找到 $KEYFILE"
-  note "如需完整验证，先创建临时密钥："
-  note "  php -r 'require \"$SITE_ROOT/common/bootstrap.php\"; \$p=\"sk-smoke-\".bin2hex(random_bytes(8));"
-  note "    db()->prepare(\"INSERT INTO client_keys (user_id,name,key_value,key_type,key_tiers,enabled) VALUES (NULL,?,?,5,15,1)\")"
-  note "    ->execute([\"smoke-test\", key_hash(\$p)]); echo \$p;' > $KEYFILE"
+  note "如需完整验证，先创建一个临时密钥（在后台「密钥管理」页新建即可），"
+  note "然后：echo sk-xxxx > $KEYFILE"
 fi
 
 # ---------- 6. 数据库连通与计费 ----------
+#
+# 直连数据库查（不再依赖 PHP 脚本）：项目已无 PHP，config.json 提供连接参数。
+# 用 mysql 客户端而非 Go 程序，是为了让冒烟脚本保持「零编译依赖、随手可跑」。
 echo
 echo "[6/6] 数据与计费"
-if [[ -f "$SITE_ROOT/common/bootstrap.php" ]]; then
-  OUT=$(php -r "require '$SITE_ROOT/common/bootstrap.php';
-    \$r = db()->query('SELECT COUNT(*) c FROM request_logs WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 MINUTE)')->fetch();
-    \$b = db()->query('SELECT COUNT(*) c FROM balance_logs WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 MINUTE) AND type=\"consume\"')->fetch();
-    \$t = db()->query('SELECT total_tokens FROM usage_totals WHERE id=1')->fetchColumn();
-    echo \$r['c'], '|', \$b['c'], '|', \$t;" 2>/dev/null | tail -1)
-  REQ=$(echo "$OUT" | cut -d'|' -f1)
-  CONS=$(echo "$OUT" | cut -d'|' -f2)
-  TOT=$(echo "$OUT" | cut -d'|' -f3)
+CFG="$SITE_ROOT/common/config.json"
+if [[ -f "$CFG" ]] && command -v mysql >/dev/null 2>&1; then
+  # 从 config.json 取连接参数（python3 只做解析，不写死凭据）
+  read -r DB_HOST DB_PORT DB_NAME DB_USER DB_PASS < <(python3 - "$CFG" <<'PYEOF'
+import json,sys
+d=json.load(open(sys.argv[1]))["db"]
+print(d.get("host",""), d.get("port",3306), d.get("name",""), d.get("user",""), d.get("pass",""))
+PYEOF
+)
+  mysql_q() {
+    MYSQL_PWD="$DB_PASS" mysql -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" "$DB_NAME" -N -B -e "$1" 2>/dev/null
+  }
+  REQ=$(mysql_q "SELECT COUNT(*) FROM request_logs WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 MINUTE)" | tail -1)
+  CONS=$(mysql_q "SELECT COUNT(*) FROM balance_logs WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 MINUTE) AND type='consume'" | tail -1)
+  TOT=$(mysql_q "SELECT total_tokens FROM usage_totals WHERE id=1" | tail -1)
   if [[ -n "$REQ" ]]; then
-    ok "近30分钟请求 $REQ 次，消费流水 $CONS 笔，累计 token $TOT"
+    ok "近30分钟请求 $REQ 次，消费流水 ${CONS:-0} 笔，累计 token ${TOT:-0}"
     if [[ "$REQ" -eq 0 ]]; then
       note "请求数为 0 可能是确实没流量；若刚发过请求仍为 0，说明日志未落库"
     fi
   else
-    bad "数据库查询失败"
+    bad "数据库查询失败（检查 $CFG 的连接参数与 mysql 客户端）"
   fi
+elif [[ -f "$SITE_ROOT/common/config.php" ]] && command -v php >/dev/null 2>&1; then
+  note "跳过：只有旧 config.php 载体，本项目已无 PHP 依赖，建议迁移到 config.json"
 else
-  note "跳过：$SITE_ROOT/common/bootstrap.php 不存在"
+  note "跳过：$CFG 不存在或缺少 mysql 客户端"
 fi
 
 echo
@@ -165,7 +174,7 @@ echo
 if [[ -f "/tmp/smoke_key.txt" ]]; then
   gray "别忘了清理临时密钥："
   gray "  rm -f /tmp/smoke_key.txt"
-  gray "  php -r 'require \"$SITE_ROOT/common/bootstrap.php\"; db()->exec(\"DELETE FROM client_keys WHERE name=\\\"smoke-test\\\"\");'"
+  gray "  并在后台「密钥管理」页删除该测试密钥"
 fi
 
 exit $(( FAIL > 0 ? 1 : 0 ))

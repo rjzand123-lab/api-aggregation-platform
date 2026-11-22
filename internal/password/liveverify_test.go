@@ -4,7 +4,6 @@ import (
 	"os"
 	"testing"
 
-	"aiapigo/internal/mydb"
 )
 
 // TestLiveVerifyRealPassword 用真实库 + 环境变量里的明文验证登录链路
@@ -14,12 +13,7 @@ func TestLiveVerifyRealPassword(t *testing.T) {
 	if plain == "" {
 		t.Skip("TEST_ADMIN_PASS not set; skipping real-password verification")
 	}
-	p := mydb.Open(mydb.Config{
-		Host: "127.0.0.1", Port: 3306,
-		User: "aiapi_yiqit_top", Pass: "19dc7d46f3f7081f09716af7a65bb883",
-		DBName: "aiapi_yiqit_top", PoolSize: 2,
-	})
-	defer p.Close()
+	p := livePool(t)
 	rows, err := p.Query("SELECT username, pass_hash FROM admins LIMIT 1")
 	if err != nil || len(rows) == 0 {
 		t.Fatalf("query: %v", err)

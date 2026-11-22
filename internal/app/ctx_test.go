@@ -2,8 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"fmt"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -11,118 +9,6 @@ import (
 const phpCtxBoot = `require '/www/wwwroot/aiapi.yiqit.top/common/bootstrap.php'; require_once '/www/wwwroot/aiapi.yiqit.top/common/token-estimate.php'; `
 
 // phpEstText 用 PHP est_tokens_text 作 oracle
-func phpEstText(t *testing.T, text string, ratio *float64) int {
-	t.Helper()
-	r := "null"
-	if ratio != nil {
-		r = fmt.Sprintf("%v", *ratio)
-	}
-	code := phpCtxBoot + fmt.Sprintf(`echo est_tokens_text(%q, %s);`, text, r)
-	out, err := exec.Command("php", "-r", code).CombinedOutput()
-	if err != nil {
-		t.Fatalf("php: %v (%s)", err, out)
-	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	var n int
-	fmt.Sscanf(lines[len(lines)-1], "%d", &n)
-	return n
-}
-
-// TestEstTokensTextAgainstPHP 文本 token 估算必须与 PHP 一致
-func TestEstTokensTextAgainstPHP(t *testing.T) {
-	cases := []string{
-		"",
-		"hello",
-		"hello world, this is a test.",
-		"你好世界",
-		"中英混合 mixed content 测试 12345",
-		strings.Repeat("测试", 500),
-		strings.Repeat("abc ", 500),
-		"emoji 🎉🎊 test",
-		"日本語のテスト",
-		"한국어 테스트",
-	}
-	for _, c := range cases {
-		want := phpEstText(t, c, nil)
-		got := EstTokensText(c, nil)
-		if got != want {
-			t.Errorf("text=%.30q  go=%d php=%d", c, got, want)
-		}
-	}
-	// 带校准系数
-	ratio := 2.5
-	for _, c := range []string{"hello world", "你好世界测试"} {
-		want := phpEstText(t, c, &ratio)
-		got := EstTokensText(c, &ratio)
-		if got != want {
-			t.Errorf("ratio text=%.20q go=%d php=%d", c, got, want)
-		}
-	}
-}
-
-// TestCtxBudgetAgainstPHP 预算计算必须与 PHP 一致
-func TestCtxBudgetAgainstPHP(t *testing.T) {
-	a := testApp(t)
-	// 取一个真实有 context_window 的模型
-	row, err := a.DB.QueryRow(
-		`SELECT source_id, model_id, context_window, max_output_tokens FROM model_meta
-		 WHERE context_window IS NOT NULL AND context_window > 0 LIMIT 1`)
-	if err != nil || row == nil {
-		t.Skip("没有带 context_window 的模型")
-	}
-	sid := intOf(row, "source_id")
-	model := strOf(row, "model_id")
-	src, _ := a.DB.QueryRow("SELECT * FROM api_sources WHERE id = ?", sid)
-	t.Logf("测试模型: src=%d model=%s window=%d", sid, model, intOf(row, "context_window"))
-
-	body := map[string]any{
-		"model":      model,
-		"messages":   []any{map[string]any{"role": "user", "content": "hi"}},
-		"max_tokens": 4096,
-	}
-	for _, mode := range []int{CtxTransparent, CtxBalanced, CtxProtect} {
-		gotB := a.CtxBudgetFor(src, model, body, mode)
-		// PHP 对照
-		code := fmt.Sprintf(`require '/www/wwwroot/aiapi.yiqit.top/common/bootstrap.php';
-require_once '/www/wwwroot/aiapi.yiqit.top/common/context-budget.php';
-$src = json_decode('%s', true);
-$body = json_decode('%s', true);
-$b = ctx_budget($src, '%s', $body, %d);
-echo json_encode(['tokens'=>$b['tokens'],'window'=>$b['window'],'reserve'=>$b['reserve']]);`,
-			escapeSingleJSON(src), escapeSingleJSON(body), model, mode)
-		out, err := exec.Command("php", "-r", code).CombinedOutput()
-		if err != nil {
-			t.Logf("php err: %v (%s)", err, out)
-			continue
-		}
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		last := lines[len(lines)-1]
-		var php struct {
-			Tokens  *int `json:"tokens"`
-			Window  *int `json:"window"`
-			Reserve int  `json:"reserve"`
-		}
-		if err := jsonUnmarshalStr(last, &php); err != nil {
-			t.Logf("php parse fail: %s", last)
-			continue
-		}
-		gotTok := -1
-		if gotB.Tokens != nil {
-			gotTok = *gotB.Tokens
-		}
-		phpTok := -1
-		if php.Tokens != nil {
-			phpTok = *php.Tokens
-		}
-		if gotTok != phpTok {
-			t.Errorf("mode=%d tokens: go=%d php=%d", mode, gotTok, phpTok)
-		}
-		if gotB.Reserve != php.Reserve {
-			t.Errorf("mode=%d reserve: go=%d php=%d", mode, gotB.Reserve, php.Reserve)
-		}
-		t.Logf("mode=%d tokens go=%d php=%d reserve go=%d php=%d", mode, gotTok, phpTok, gotB.Reserve, php.Reserve)
-	}
-}
 
 func escapeSingleJSON(v any) string {
 	b, _ := jsonMarshal(v)
@@ -131,9 +17,7 @@ func escapeSingleJSON(v any) string {
 	s = strings.ReplaceAll(s, `'`, `\'`)
 	return s
 }
-
 func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }
-
 func jsonUnmarshalStr(s string, v any) error { return json.Unmarshal([]byte(s), v) }
 
 // TestCtxApplyNoChangeWithinBudget 预算内必须「一个字节都不改」

@@ -68,27 +68,37 @@ fi
 ok "$(stat -c '%s 字节，属主 %U:%G' "$BIN")"
 
 # ---------------------------------------------------------------- 2 站点根
-title "站点根目录与 PHP 配置可读"
+title "站点根目录与配置文件可读"
 if [ ! -d "$SITE_ROOT" ]; then
   fail "站点根不存在：$SITE_ROOT"
-  hint "确认 PHP 站点目录是否已改名或迁移，并同步本脚本的 SITE_ROOT"
+  hint "确认站点目录是否存在，并同步本脚本的 SITE_ROOT"
   die "站点根缺失"
 fi
 ok "目录存在"
-for f in common/config.php .keys/enc.key; do
-  if [ -r "$SITE_ROOT/$f" ]; then
-    ok "$f 可读"
-  else
-    fail "$f 不可读（当前用户 $(id -un) 权限不足）"
-    hint "chown www:www $SITE_ROOT/$f  或改用运行用户 www"
-  fi
+# 配置文件：新部署是 config.json，老部署可能仍是 config.php（Go 两者都认，JSON 优先）
+CONFIG_FILE=""
+for f in common/config.json common/config.php; do
+  if [ -r "$SITE_ROOT/$f" ]; then CONFIG_FILE="$f"; break; fi
 done
+if [ -n "$CONFIG_FILE" ]; then
+  ok "$CONFIG_FILE 可读"
+else
+  fail "配置文件不可读（common/config.json 与 common/config.php 都不存在或权限不足）"
+  hint "ls -l $SITE_ROOT/common/ ；未安装请先跑 ./bin/aiapigo -install -install-db -root $SITE_ROOT"
+  hint "已安装则 chown www:www $SITE_ROOT/common/config.json  或改用运行用户 www"
+fi
+if [ -r "$SITE_ROOT/.keys/enc.key" ]; then
+  ok ".keys/enc.key 可读"
+else
+  fail ".keys/enc.key 不可读（当前用户 $(id -un) 权限不足）"
+  hint "chown www:www $SITE_ROOT/.keys/enc.key  或改用运行用户 www"
+fi
 [ "$FAILED" -eq 1 ] && die "站点配置不可读，服务起来也读不到数据库与密钥"
 
 # ---------------------------------------------------------------- 3 runtime
 # 注意：这里是本项目自己的 runtime/（AIAPIGO/runtime），不是 SITE_ROOT/runtime。
-# 两套实现各用各的运行期目录：PHP 侧的文件由 PHP 进程以 root 创建，
-# Go 以 www 身份写不进去；共用还会让锁互不可见（重复执行）。
+# 运行期状态（锁、标记、日志）属于进程而非站点内容；与站点内容混在一起
+# 会让「站点根放内容」的划分失效，也容易撞上属主权限问题。
 title "runtime 目录可写（锁文件与每日标记）"
 RUNTIME_DIR="$PROJECT_ROOT/runtime"
 if [ ! -d "$RUNTIME_DIR" ]; then

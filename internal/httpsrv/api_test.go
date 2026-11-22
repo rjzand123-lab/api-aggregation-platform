@@ -4,19 +4,40 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"aiapigo/internal/app"
 )
 
+// siteRoot 取当前站点根；不可用时返回空串
+//
+// 不硬编码旧站点 aiapi.yiqit.top：该站已删除，硬编码会让所有 httpsrv 测试
+// 因连不上配置而失败，看起来像代码坏了，实际只是环境缺失。
+func siteRoot() string {
+	if r := os.Getenv("API_ROOT"); r != "" {
+		return r
+	}
+	const cur = "/www/wwwroot/api.yiqion.cn"
+	if _, err := os.Stat(filepath.Join(cur, "common")); err == nil {
+		return cur
+	}
+	return ""
+}
+
 func testServer(t *testing.T) *Server {
 	t.Helper()
-	a, err := app.New("/www/wwwroot/aiapi.yiqit.top")
+	root := siteRoot()
+	if root == "" {
+		t.Skip("未找到站点根（设置 API_ROOT 或确认 /www/wwwroot/api.yiqion.cn 存在）")
+	}
+	a, err := app.New(root)
 	if err != nil {
 		t.Fatalf("app init: %v", err)
 	}
-	return New(a, "/www/wwwroot/aiapi.yiqit.top")
+	return New(a, root)
 }
 
 // TestSessionLifecycle 会话创建/读取/超时/删除

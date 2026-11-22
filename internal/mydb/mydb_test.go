@@ -2,25 +2,53 @@ package mydb
 
 import (
 	"fmt"
+	"os"
 	"testing"
 	"time"
+
+	"aiapigo/internal/config"
 )
 
-const (
-	testHost = "127.0.0.1"
-	testPort = 3306
-	testUser = "aiapi_yiqit_top"
-	testPass = "19dc7d46f3f7081f09716af7a65bb883"
-	testDB   = "aiapi_yiqit_top"
-)
+// testConn 从站点配置读取连接参数
+//
+// 为什么不再硬编码：旧站点 aiapi.yiqit.top 及其库名/密码已随 PHP 站删除，
+// 硬编码会让这批「手写 MySQL 协议客户端」的测试永久失败——它们验证的是
+// 协议实现本身（握手/认证/转义/UTF-8/并发），这些能力仍然关键，
+// 不该因为连接串过期而失去保护。
+//
+// 站点根优先取 API_ROOT，其次当前部署路径；都不可用则 skip。
+func testConn(t *testing.T) (Config, bool) {
+	t.Helper()
+	roots := []string{}
+	if r := os.Getenv("API_ROOT"); r != "" {
+		roots = append(roots, r)
+	}
+	roots = append(roots, "/www/wwwroot/api.yiqion.cn")
+
+	for _, root := range roots {
+		cfg, err := config.Load(root)
+		if err != nil || cfg == nil {
+			continue
+		}
+		if cfg.DB.Host == "" || cfg.DB.Name == "" {
+			continue
+		}
+		return Config{
+			Host: cfg.DB.Host, Port: cfg.DB.Port,
+			User: cfg.DB.User, Pass: cfg.DB.Pass, DBName: cfg.DB.Name,
+			Timeout: 5 * time.Second, PoolSize: 4,
+		}, true
+	}
+	return Config{}, false
+}
 
 func testPool(t *testing.T) *Pool {
 	t.Helper()
-	p := Open(Config{
-		Host: testHost, Port: testPort,
-		User: testUser, Pass: testPass, DBName: testDB,
-		Timeout: 5 * time.Second, PoolSize: 4,
-	})
+	cfg, ok := testConn(t)
+	if !ok {
+		t.Skip("未找到可用站点配置（设置 API_ROOT 或确认 /www/wwwroot/api.yiqion.cn 存在）")
+	}
+	p := Open(cfg)
 	t.Cleanup(p.Close)
 	return p
 }

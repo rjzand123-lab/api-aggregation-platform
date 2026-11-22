@@ -2,54 +2,10 @@ package app
 
 import (
 	"encoding/json"
-	"fmt"
-	"os/exec"
 	"testing"
 )
 
 // TestAnthropicConvertAgainstPHP 用 PHP 的 chat_request_to_anthropic 逐字段对拍
-func TestAnthropicConvertAgainstPHP(t *testing.T) {
-	chat := map[string]any{
-		"model": "claude-test",
-		"messages": []any{
-			map[string]any{"role": "system", "content": "你是助手"},
-			map[string]any{"role": "user", "content": "你好"},
-			map[string]any{"role": "assistant", "content": nil, "tool_calls": []any{
-				map[string]any{"id": "call_1", "type": "function",
-					"function": map[string]any{"name": "get_weather", "arguments": `{"city":"北京"}`}},
-			}},
-			map[string]any{"role": "tool", "tool_call_id": "call_1", "content": "晴"},
-		},
-		"temperature": 0.7,
-		"max_tokens":  1024,
-		"tools": []any{
-			map[string]any{"type": "function", "function": map[string]any{
-				"name": "get_weather", "description": "查天气",
-				"parameters": map[string]any{"type": "object", "properties": map[string]any{"city": map[string]any{"type": "string"}}},
-			}},
-		},
-	}
-	raw, _ := json.Marshal(chat)
-	code := phpAnthropicBoot + fmt.Sprintf(`$chat = json_decode('%s', true); echo json_encode(chat_request_to_anthropic($chat), JSON_UNESCAPED_UNICODE);`, escapeSingle(string(raw)))
-	out, err := exec.Command("php", "-r", code).CombinedOutput()
-	if err != nil {
-		t.Fatalf("php: %v\n%s", err, out)
-	}
-	var want map[string]any
-	if err := json.Unmarshal([]byte(lastLine(string(out))), &want); err != nil {
-		t.Fatalf("php json: %v\n%s", err, out)
-	}
-	got := ChatRequestToAnthropic(chat)
-	gb, _ := json.Marshal(got)
-	wb, _ := json.Marshal(want)
-	t.Logf("go  = %s", gb)
-	t.Logf("php = %s", wb)
-	if string(gb) != string(wb) {
-		t.Fatalf("anthropic conversion mismatch:\n go=%s\nphp=%s", gb, wb)
-	}
-}
-
-const phpAnthropicBoot = `require '/www/wwwroot/aiapi.yiqit.top/common/bootstrap.php'; require '/www/wwwroot/aiapi.yiqit.top/common/anthropic-upstream.php'; `
 
 func escapeSingle(s string) string {
 	out := ""

@@ -7,7 +7,46 @@
 set -uo pipefail
 
 BASE="${GO_BASE:-http://127.0.0.1:23188}"
-SITE_ROOT="${SITE_ROOT:-/www/wwwroot/aiapi.yiqit.top}"
+SITE_ROOT="${SITE_ROOT:-/www/wwwroot/api.yiqion.cn}"
+
+# ---------- 数据库与哈希辅助（替代已删除的 PHP 脚本） ----------
+# 项目已无 PHP，脚本不能再 php -r 查库/算哈希。统一走两条路：
+#   1) 执行 SQL / 生成 Argon2id 与密钥哈希 → 调本项目的维护子命令（单一来源，不重复实现）
+#   2) 只读查询 → mysql 客户端直连（凭据从 config.json 解析，不写死）
+GOBIN="${GOBIN:-$SITE_ROOT/bin/aiapigo}"
+if [[ ! -x "$GOBIN" ]]; then
+  # 退回到 PATH 里的 aiapigo，便于在开发机直接跑
+  GOBIN="$(command -v aiapigo || true)"
+fi
+
+# m_sql "SQL 语句"：执行一条 SQL（用于建/删测试数据）
+m_sql() {
+  "$GOBIN" -root "$SITE_ROOT" -maintenance sql -value "$1" 2>/dev/null
+}
+
+# m_hash_key "明文"：客户端密钥哈希（h:sha256）
+m_hash_key() {
+  "$GOBIN" -root "$SITE_ROOT" -maintenance hash-key -value "$1" 2>/dev/null
+}
+
+# m_hash_password "明文"：Argon2id 密码哈希
+m_hash_password() {
+  "$GOBIN" -root "$SITE_ROOT" -maintenance hash-password -value "$1" 2>/dev/null
+}
+
+# m_query "SELECT ..."：只读查询，输出制表符分隔（无表头）
+m_query() {
+  local cfg="$SITE_ROOT/common/config.json"
+  [[ -f "$cfg" ]] || return 1
+  local host port name user pass
+  read -r host port name user pass < <(python3 - "$cfg" <<'PYEOF'
+import json,sys
+d=json.load(open(sys.argv[1]))["db"]
+print(d.get("host",""), d.get("port",3306), d.get("name",""), d.get("user",""), d.get("pass",""))
+PYEOF
+)
+  MYSQL_PWD="$pass" mysql -h"$host" -P"$port" -u"$user" "$name" -N -B -e "$1" 2>/dev/null
+}
 CK=/tmp/audit_cookies.txt
 rm -f "$CK"
 
@@ -16,11 +55,9 @@ green() { printf '\033[32m%s\033[0m\n' "$*"; }
 gray()  { printf '\033[90m%s\033[0m\n' "$*"; }
 
 # ---- 建临时管理员并登录 ----
-CRED=$(php -r "require '$SITE_ROOT/common/bootstrap.php';
-\$p = 'audit-' . bin2hex(random_bytes(6));
-db()->prepare('INSERT INTO admins (username,pass_hash,enabled) VALUES (?,?,1)')
-  ->execute(['audit_tmp', password_hash(\$p, PASSWORD_ARGON2ID)]);
-echo \$p;" 2>/dev/null | tail -1)
+CRED="audit-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
+m_sql "DELETE FROM admins WHERE username='audit_tmp'"
+m_sql "INSERT INTO admins (username,pass_hash,enabled) VALUES ('audit_tmp','$(m_hash_password "$CRED")',1)"
 if [[ -z "$CRED" ]]; then red "无法创建临时管理员"; exit 1; fi
 
 LOGIN=$(curl -s -c "$CK" -X POST "$BASE/api/admin.php?route=login" \
@@ -108,15 +145,14 @@ done
 
 echo
 echo "==================== 清理 ===================="
-php -r "require '$SITE_ROOT/common/bootstrap.php';
-db()->exec(\"DELETE FROM client_keys WHERE name LIKE 'audit_%'\");
-db()->exec(\"DELETE FROM api_sources WHERE name LIKE 'audit-%'\");
-db()->exec(\"DELETE FROM users WHERE username LIKE 'audit_%'\");
-db()->exec(\"DELETE FROM admins WHERE username = 'audit_tmp'\");
-db()->exec(\"DELETE FROM price_rules WHERE model = 'audit-model'\");
-db()->exec(\"DELETE FROM redeem_codes WHERE amount = 1 AND status = 0\");
-db()->exec(\"DELETE FROM rate_counters WHERE ckey LIKE 'thr:%'\");
-echo '已清理测试数据';" 2>/dev/null | tail -1
+m_sql "DELETE FROM client_keys WHERE name LIKE 'audit_%'"
+m_sql "DELETE FROM api_sources WHERE name LIKE 'audit-%'"
+m_sql "DELETE FROM users WHERE username LIKE 'audit_%'"
+m_sql "DELETE FROM admins WHERE username = 'audit_tmp'"
+m_sql "DELETE FROM price_rules WHERE model = 'audit-model'"
+m_sql "DELETE FROM redeem_codes WHERE amount = 1 AND status = 0"
+m_sql "DELETE FROM rate_counters WHERE ckey LIKE 'thr:%'"
+echo "已清理测试数据"
 rm -f "$CK" /tmp/audit_body.json
 
 echo

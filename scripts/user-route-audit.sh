@@ -10,7 +10,46 @@
 set -uo pipefail
 
 BASE="${GO_BASE:-http://127.0.0.1:23188}"
-SITE_ROOT="${SITE_ROOT:-/www/wwwroot/aiapi.yiqit.top}"
+SITE_ROOT="${SITE_ROOT:-/www/wwwroot/api.yiqion.cn}"
+
+# ---------- 数据库与哈希辅助（替代已删除的 PHP 脚本） ----------
+# 项目已无 PHP，脚本不能再 php -r 查库/算哈希。统一走两条路：
+#   1) 执行 SQL / 生成 Argon2id 与密钥哈希 → 调本项目的维护子命令（单一来源，不重复实现）
+#   2) 只读查询 → mysql 客户端直连（凭据从 config.json 解析，不写死）
+GOBIN="${GOBIN:-$SITE_ROOT/bin/aiapigo}"
+if [[ ! -x "$GOBIN" ]]; then
+  # 退回到 PATH 里的 aiapigo，便于在开发机直接跑
+  GOBIN="$(command -v aiapigo || true)"
+fi
+
+# m_sql "SQL 语句"：执行一条 SQL（用于建/删测试数据）
+m_sql() {
+  "$GOBIN" -root "$SITE_ROOT" -maintenance sql -value "$1" 2>/dev/null
+}
+
+# m_hash_key "明文"：客户端密钥哈希（h:sha256）
+m_hash_key() {
+  "$GOBIN" -root "$SITE_ROOT" -maintenance hash-key -value "$1" 2>/dev/null
+}
+
+# m_hash_password "明文"：Argon2id 密码哈希
+m_hash_password() {
+  "$GOBIN" -root "$SITE_ROOT" -maintenance hash-password -value "$1" 2>/dev/null
+}
+
+# m_query "SELECT ..."：只读查询，输出制表符分隔（无表头）
+m_query() {
+  local cfg="$SITE_ROOT/common/config.json"
+  [[ -f "$cfg" ]] || return 1
+  local host port name user pass
+  read -r host port name user pass < <(python3 - "$cfg" <<'PYEOF'
+import json,sys
+d=json.load(open(sys.argv[1]))["db"]
+print(d.get("host",""), d.get("port",3306), d.get("name",""), d.get("user",""), d.get("pass",""))
+PYEOF
+)
+  MYSQL_PWD="$pass" mysql -h"$host" -P"$port" -u"$user" "$name" -N -B -e "$1" 2>/dev/null
+}
 CK=/tmp/uaudit_cookies.txt
 rm -f "$CK"
 
@@ -19,22 +58,19 @@ green() { printf '\033[32m%s\033[0m\n' "$*"; }
 gray()  { printf '\033[90m%s\033[0m\n' "$*"; }
 
 # ---- 建临时用户（先清理同名残留，保证幂等） ----
-php -r "require '$SITE_ROOT/common/bootstrap.php';
-foreach (db()->query(\"SELECT id FROM users WHERE username LIKE 'uaudit%'\") as \$r) {
-  \$id = (int)\$r['id'];
-  db()->exec(\"DELETE FROM source_keys WHERE source_id IN (SELECT id FROM api_sources WHERE user_id=\$id)\");
-  db()->exec(\"DELETE FROM api_sources WHERE user_id=\$id\");
-  db()->exec(\"DELETE FROM client_keys WHERE user_id=\$id\");
-  db()->exec(\"DELETE FROM balance_logs WHERE user_id=\$id\");
-  db()->exec(\"DELETE FROM user_checkins WHERE user_id=\$id\");
-  db()->exec(\"DELETE FROM users WHERE id=\$id\");
-}" >/dev/null 2>&1
+for id in $(m_query "SELECT id FROM users WHERE username LIKE 'uaudit%'"); do
+  m_sql "DELETE FROM source_keys WHERE source_id IN (SELECT id FROM api_sources WHERE user_id=$id)"
+  m_sql "DELETE FROM api_sources WHERE user_id=$id"
+  m_sql "DELETE FROM client_keys WHERE user_id=$id"
+  m_sql "DELETE FROM balance_logs WHERE user_id=$id"
+  m_sql "DELETE FROM user_checkins WHERE user_id=$id"
+  m_sql "DELETE FROM users WHERE id=$id"
+done
 
-INFO=$(php -r "require '$SITE_ROOT/common/bootstrap.php';
-\$p = 'audit-' . bin2hex(random_bytes(6));
-db()->prepare('INSERT INTO users (username,pass_hash,level,enabled,balance,granted_balance) VALUES (?,?,2,1,10,0)')
-  ->execute(['uaudit_user', password_hash(\$p, PASSWORD_ARGON2ID)]);
-echo (int)db()->lastInsertId(), '|', \$p;" 2>/dev/null | tail -1)
+PASS="audit-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
+m_sql "INSERT INTO users (username,pass_hash,level,enabled,balance,granted_balance) VALUES ('uaudit_user','$(m_hash_password "$PASS")',2,1,10,0)"
+TUID=$(m_query "SELECT id FROM users WHERE username='uaudit_user' ORDER BY id DESC LIMIT 1")
+INFO="$TUID|$PASS"
 TUID=$(echo "$INFO" | cut -d'|' -f1)
 PASS=$(echo "$INFO" | cut -d'|' -f2)
 if [[ -z "$TUID" || -z "$PASS" ]]; then red "无法创建临时用户"; exit 1; fi
@@ -97,8 +133,7 @@ echo
 
 echo "==================== 写路由 ===================="
 check_post key_create '{"name":"uaudit_key","key_tiers":1}'
-KEYID=$(php -r "require '$SITE_ROOT/common/bootstrap.php';
-echo (int)db()->query(\"SELECT id FROM client_keys WHERE user_id=$TUID ORDER BY id DESC LIMIT 1\")->fetchColumn();" 2>/dev/null | tail -1)
+KEYID=$(m_query "SELECT id FROM client_keys WHERE user_id=$TUID ORDER BY id DESC LIMIT 1")
 KEYTIERS=1
 if [[ -n "$KEYID" && "$KEYID" != "0" ]]; then
   green "  已创建密钥 id=$KEYID"
@@ -114,8 +149,7 @@ else
 fi
 
 check_post source_save '{"name":"uaudit_src","base_url":"https://api.example.com/v1/chat/completions","protocol":"openai","status":0,"models":[],"keys":[]}'
-SRCID=$(php -r "require '$SITE_ROOT/common/bootstrap.php';
-echo (int)db()->query(\"SELECT id FROM api_sources WHERE user_id=$TUID ORDER BY id DESC LIMIT 1\")->fetchColumn();" 2>/dev/null | tail -1)
+SRCID=$(m_query "SELECT id FROM api_sources WHERE user_id=$TUID ORDER BY id DESC LIMIT 1")
 if [[ -n "$SRCID" && "$SRCID" != "0" ]]; then
   green "  已创建源 id=$SRCID"
   check_post source_toggle "{\"id\":$SRCID,\"status\":1}"
@@ -138,15 +172,14 @@ fi
 
 echo
 echo "==================== 清理 ===================="
-php -r "require '$SITE_ROOT/common/bootstrap.php';
-db()->exec(\"DELETE FROM source_keys WHERE source_id IN (SELECT id FROM api_sources WHERE user_id=$TUID)\");
-db()->exec(\"DELETE FROM api_sources WHERE user_id=$TUID\");
-db()->exec(\"DELETE FROM client_keys WHERE user_id=$TUID\");
-db()->exec(\"DELETE FROM balance_logs WHERE user_id=$TUID\");
-db()->exec(\"DELETE FROM user_checkins WHERE user_id=$TUID\");
-db()->exec(\"DELETE FROM users WHERE id=$TUID\");
-db()->exec(\"DELETE FROM rate_counters WHERE ckey LIKE 'thr:%'\");
-echo '已清理测试用户及其关联数据';" 2>/dev/null | tail -1
+m_sql "DELETE FROM source_keys WHERE source_id IN (SELECT id FROM api_sources WHERE user_id=$TUID)"
+m_sql "DELETE FROM api_sources WHERE user_id=$TUID"
+m_sql "DELETE FROM client_keys WHERE user_id=$TUID"
+m_sql "DELETE FROM balance_logs WHERE user_id=$TUID"
+m_sql "DELETE FROM user_checkins WHERE user_id=$TUID"
+m_sql "DELETE FROM users WHERE id=$TUID"
+m_sql "DELETE FROM rate_counters WHERE ckey LIKE 'thr:%'"
+echo "已清理测试用户及其关联数据"
 rm -f "$CK" /tmp/ub.json
 
 echo

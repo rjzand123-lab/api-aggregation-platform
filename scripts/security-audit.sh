@@ -12,7 +12,46 @@
 set -uo pipefail
 
 BASE="${GO_BASE:-http://127.0.0.1:23188}"
-SITE_ROOT="${SITE_ROOT:-/www/wwwroot/aiapi.yiqit.top}"
+SITE_ROOT="${SITE_ROOT:-/www/wwwroot/api.yiqion.cn}"
+# ---------- 数据库与哈希辅助（替代已删除的 PHP 脚本） ----------
+# 项目已无 PHP，脚本不能再 php -r 查库/算哈希。统一走两条路：
+#   1) 执行 SQL / 生成 Argon2id 与密钥哈希 → 调本项目的维护子命令（单一来源，不重复实现）
+#   2) 只读查询 → mysql 客户端直连（凭据从 config.json 解析，不写死）
+GOBIN="${GOBIN:-$SITE_ROOT/bin/aiapigo}"
+if [[ ! -x "$GOBIN" ]]; then
+  # 退回到 PATH 里的 aiapigo，便于在开发机直接跑
+  GOBIN="$(command -v aiapigo || true)"
+fi
+
+# m_sql "SQL 语句"：执行一条 SQL（用于建/删测试数据）
+m_sql() {
+  "$GOBIN" -root "$SITE_ROOT" -maintenance sql -value "$1" 2>/dev/null
+}
+
+# m_hash_key "明文"：客户端密钥哈希（h:sha256）
+m_hash_key() {
+  "$GOBIN" -root "$SITE_ROOT" -maintenance hash-key -value "$1" 2>/dev/null
+}
+
+# m_hash_password "明文"：Argon2id 密码哈希
+m_hash_password() {
+  "$GOBIN" -root "$SITE_ROOT" -maintenance hash-password -value "$1" 2>/dev/null
+}
+
+# m_query "SELECT ..."：只读查询，输出制表符分隔（无表头）
+m_query() {
+  local cfg="$SITE_ROOT/common/config.json"
+  [[ -f "$cfg" ]] || return 1
+  local host port name user pass
+  read -r host port name user pass < <(python3 - "$cfg" <<'PYEOF'
+import json,sys
+d=json.load(open(sys.argv[1]))["db"]
+print(d.get("host",""), d.get("port",3306), d.get("name",""), d.get("user",""), d.get("pass",""))
+PYEOF
+)
+  MYSQL_PWD="$pass" mysql -h"$host" -P"$port" -u"$user" "$name" -N -B -e "$1" 2>/dev/null
+}
+
 PASS=0; FAIL=0
 
 red()   { printf '\033[31m%s\033[0m\n' "$*"; }
@@ -22,17 +61,18 @@ ok()    { green "  ✓ $1"; PASS=$((PASS+1)); }
 bad()   { red   "  ✗ $1"; FAIL=$((FAIL+1)); }
 
 cleanup() {
-  php -r "require '$SITE_ROOT/common/bootstrap.php';
-foreach (db()->query(\"SELECT id FROM users WHERE username LIKE 'sectest%'\") as \$r) {
-  \$id=(int)\$r['id'];
-  db()->exec(\"DELETE FROM source_keys WHERE source_id IN (SELECT id FROM api_sources WHERE user_id=\$id)\");
-  db()->exec(\"DELETE FROM api_sources WHERE user_id=\$id\");
-  db()->exec(\"DELETE FROM client_keys WHERE user_id=\$id\");
-  db()->exec(\"DELETE FROM balance_logs WHERE user_id=\$id\");
-  db()->exec(\"DELETE FROM users WHERE id=\$id\");
-}
-db()->exec(\"DELETE FROM admins WHERE username LIKE 'sectest%'\");
-db()->exec(\"DELETE FROM rate_counters WHERE ckey LIKE 'thr:%'\");" 2>/dev/null
+  # 清理测试数据：先取 id 再按 id 级联删（顺序不能反，外键/依赖关系）
+  local ids
+  ids=$(m_query "SELECT id FROM users WHERE username LIKE 'sectest%'")
+  for id in $ids; do
+    m_sql "DELETE FROM source_keys WHERE source_id IN (SELECT id FROM api_sources WHERE user_id=$id)"
+    m_sql "DELETE FROM api_sources WHERE user_id=$id"
+    m_sql "DELETE FROM client_keys WHERE user_id=$id"
+    m_sql "DELETE FROM balance_logs WHERE user_id=$id"
+    m_sql "DELETE FROM users WHERE id=$id"
+  done
+  m_sql "DELETE FROM admins WHERE username LIKE 'sectest%'"
+  m_sql "DELETE FROM rate_counters WHERE ckey LIKE 'thr:%'"
 }
 trap cleanup EXIT
 cleanup
@@ -66,11 +106,8 @@ done
 if [[ "$INJ_VULN" -eq 0 ]]; then ok "登录接口 5 种注入载荷均被拒绝"; fi
 
 # 模型查询注入（带鉴权，看是否破坏查询）
-KEY_INFO=$(php -r "require '$SITE_ROOT/common/bootstrap.php';
-\$p='sk-sec-'.bin2hex(random_bytes(10));
-db()->prepare('INSERT INTO client_keys (user_id,name,key_value,key_type,key_tiers,enabled) VALUES (NULL,?,?,5,15,1)')
-  ->execute(['sectest-key', key_hash(\$p)]);
-echo \$p;" 2>/dev/null | tail -1)
+KEY_INFO="sk-sec-$(python3 -c 'import secrets;print(secrets.token_hex(10))')"
+m_sql "INSERT INTO client_keys (user_id,name,key_value,key_type,key_tiers,enabled) VALUES (NULL,'sectest-key','$(m_hash_key "$KEY_INFO")',5,15,1)"
 RESP=$(curl -s -m 15 -X POST "$BASE/v1/chat/completions" \
   -H "Authorization: Bearer $KEY_INFO" -H 'Content-Type: application/json' \
   -d "{\"model\":\"' OR '1'='1\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}" 2>/dev/null)
@@ -123,11 +160,8 @@ if [[ "$SENS_VULN" -eq 0 ]]; then ok "10 个敏感路径全部不可访问"; fi
 echo
 echo "[4] CSRF 保护"
 # 建管理员并登录
-ACRED=$(php -r "require '$SITE_ROOT/common/bootstrap.php';
-\$p='sectest-'.bin2hex(random_bytes(6));
-db()->prepare('INSERT INTO admins (username,pass_hash,enabled) VALUES (?,?,1)')
-  ->execute(['sectest_admin', password_hash(\$p, PASSWORD_ARGON2ID)]);
-echo \$p;" 2>/dev/null | tail -1)
+ACRED="sectest-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
+m_sql "INSERT INTO admins (username,pass_hash,enabled) VALUES ('sectest_admin','$(m_hash_password "$ACRED")',1)"
 curl -s -c /tmp/sec_ck.txt -X POST "$BASE/api/admin.php?route=login" \
   -H 'Content-Type: application/json' \
   -d "{\"username\":\"sectest_admin\",\"password\":\"$ACRED\"}" -o /dev/null 2>/dev/null
@@ -150,15 +184,16 @@ echo
 echo "[5] 越权访问"
 # 建两个用户
 mkuser() {
-  php -r "require '$SITE_ROOT/common/bootstrap.php';
-\$p='sectest-'.bin2hex(random_bytes(6));
-db()->prepare('INSERT INTO users (username,pass_hash,level,enabled,balance) VALUES (?,?,2,1,10)')
-  ->execute(['$1', password_hash(\$p, PASSWORD_ARGON2ID)]);
-\$uid=(int)db()->lastInsertId();
-\$k='sk-sec-'.bin2hex(random_bytes(10));
-db()->prepare('INSERT INTO client_keys (user_id,name,key_value,key_type,key_tiers,enabled) VALUES (?,?,?,5,15,1)')
-  ->execute([\$uid,'$1-key',key_hash(\$k)]);
-echo \$uid,'|',\$p,'|',\$k;" 2>/dev/null | tail -1
+  # $1 = 用户名。输出 uid|明文密码|密钥明文
+  local uname="$1"
+  local pass key uid
+  pass="sectest-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
+  key="sk-sec-$(python3 -c 'import secrets;print(secrets.token_hex(10))')"
+  m_sql "INSERT INTO users (username,pass_hash,level,enabled,balance) VALUES ('$uname','$(m_hash_password "$pass")',2,1,10)"
+  uid=$(m_query "SELECT id FROM users WHERE username='$uname' LIMIT 1")
+  if [[ -z "$uid" ]]; then echo ""; return 1; fi
+  m_sql "INSERT INTO client_keys (user_id,name,key_value,key_type,key_tiers,enabled) VALUES ($uid,'$uname-key','$(m_hash_key "$key")',5,15,1)"
+  echo "$uid|$pass|$key"
 }
 A_INFO=$(mkuser "sectest_a"); B_INFO=$(mkuser "sectest_b")
 A_UID=$(echo "$A_INFO"|cut -d'|' -f1); A_PASS=$(echo "$A_INFO"|cut -d'|' -f2)
@@ -171,14 +206,12 @@ curl -s -c /tmp/sec_a.txt -X POST "$BASE/api/user.php?route=login" \
 A_TOK=$(curl -s -b /tmp/sec_a.txt "$BASE/api/user.php?route=csrf" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["token"])' 2>/dev/null)
 
 # A 尝试删除 B 的密钥（B 的密钥 id）
-B_KEYID=$(php -r "require '$SITE_ROOT/common/bootstrap.php';
-echo (int)db()->query('SELECT id FROM client_keys WHERE user_id=$B_UID LIMIT 1')->fetchColumn();" 2>/dev/null|tail -1)
+B_KEYID=$(m_query "SELECT id FROM client_keys WHERE user_id=$B_UID LIMIT 1")
 CODE=$(curl -s -o /tmp/sec_i.json -w '%{http_code}' -b /tmp/sec_a.txt -X POST \
   "$BASE/api/user.php?route=key_delete" -H 'Content-Type: application/json' \
   -H "X-CSRF-Token: $A_TOK" -d "{\"id\":$B_KEYID}" 2>/dev/null)
 # 判据不只是状态码，还要确认 B 的密钥真的还在（防「返回错误但实际删了」）
-STILL=$(php -r "require '$SITE_ROOT/common/bootstrap.php';
-echo (int)db()->query('SELECT COUNT(*) FROM client_keys WHERE id=$B_KEYID')->fetchColumn();" 2>/dev/null | tail -1)
+STILL=$(m_query "SELECT COUNT(*) FROM client_keys WHERE id=$B_KEYID")
 if [[ "$CODE" != "200" && "$STILL" == "1" ]]; then
   ok "跨用户删除密钥被拒 ($CODE)，数据未受影响"
 elif [[ "$STILL" != "1" ]]; then

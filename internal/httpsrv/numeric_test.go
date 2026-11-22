@@ -1,6 +1,7 @@
 package httpsrv
 
 import (
+	"fmt"
 	"testing"
 
 	"aiapigo/internal/app"
@@ -37,7 +38,11 @@ func TestIntOfAnyHandlesAllNumericForms(t *testing.T) {
 // TestSumQueryReturnsString 验证 SUM/AVG 在驱动层确实还原为字符串
 // （这条测试锁定「为什么必须处理 string」这个前提）
 func TestSumQueryReturnsString(t *testing.T) {
-	a, err := app.New("/www/wwwroot/aiapi.yiqit.top")
+	root := siteRoot()
+	if root == "" {
+		t.Skip("未找到站点根（设置 API_ROOT 或确认 /www/wwwroot/api.yiqion.cn 存在）")
+	}
+	a, err := app.New(root)
 	if err != nil {
 		t.Fatalf("init: %v", err)
 	}
@@ -48,15 +53,30 @@ func TestSumQueryReturnsString(t *testing.T) {
 	}
 	v := rows[0]["v"]
 	t.Logf("SUM 结果类型 = %T, 值 = %v", v, v)
-	// 只要能被 intOfAny 正确解析即可（类型由驱动决定，不强绑）
-	if got := intOfAny(map[string]any{"v": v}, "v"); got <= 0 {
-		t.Errorf("SUM 解析失败，得到 %d（原始 %v）", got, v)
+	// 这条测试锁定的是「SUM 返回字符串时 intOfAny 能正确解析」这个前提，
+	// 不是「库里必须已有成功请求」。空库时 SUM=0 也是合法结果——
+	// 断言 >0 会让测试在无流量的环境上假失败。
+	// 关键断言：无论驱动返回 string 还是 int，intOfAny 都必须解析出数值
+	// （0 是空库的合法结果；这里验证的是「类型处理」而不是「有数据」）
+	got := intOfAny(map[string]any{"v": v}, "v")
+	if fmt.Sprint(v) == "0" || fmt.Sprint(v) == "0.0" {
+		if got != 0 {
+			t.Errorf("SUM 为 0 时应解析为 0，得到 %d", got)
+		}
+		return
+	}
+	if got == 0 {
+		t.Errorf("SUM 非零（%v）却解析为 0，说明字符串数值未正确处理", v)
 	}
 }
 
 // TestCountQueryStillWorks COUNT(*) 是 int64 路径，必须同样正确
 func TestCountQueryStillWorks(t *testing.T) {
-	a, err := app.New("/www/wwwroot/aiapi.yiqit.top")
+	root := siteRoot()
+	if root == "" {
+		t.Skip("未找到站点根（设置 API_ROOT 或确认 /www/wwwroot/api.yiqion.cn 存在）")
+	}
+	a, err := app.New(root)
 	if err != nil {
 		t.Fatalf("init: %v", err)
 	}

@@ -38,8 +38,18 @@ func main() {
 		installDB   = flag.Bool("install-db", false, "安装时若数据库不存在则自动创建")
 		adminUser   = flag.String("admin-user", "", "安装时的管理员用户名（默认 admin）")
 		adminPass   = flag.String("admin-pass", "", "安装时的管理员密码（默认随机生成并打印）")
+
+		// 维护子命令：供 scripts/ 下的运维脚本使用（替代已删除的 PHP 辅助能力）
+		maintenance = flag.String("maintenance", "", "维护动作：hash-password / hash-key / sql")
+		maintValue  = flag.String("value", "", "维护动作的输入值（密码明文 / 密钥明文 / SQL 语句）")
 	)
 	flag.Parse()
+
+	// -maintenance 走独立分支：只做单次原语操作，不启动 HTTP 服务
+	if *maintenance != "" {
+		runMaintenance(*root, *maintenance, *maintValue)
+		return
+	}
 
 	// -install 走独立分支：此时数据库可能还不存在，不能先 app.New（它要求配置与库都可用）
 	if *installMode {
@@ -86,7 +96,7 @@ func main() {
 		log.Printf("已修复 %d 个无 TTL 的限流计数键（这些键会让源永久不可用）", n)
 	}
 
-	// 定时任务（coding-ref 每日一次；mihomo 保活仍由 keepalive.sh 负责）
+	// 定时任务（mihomo 保活 / coding-ref 每日一次 / 反代积分与签到，全部内置）
 	sched := app.NewScheduler(a)
 	sched.Start()
 
