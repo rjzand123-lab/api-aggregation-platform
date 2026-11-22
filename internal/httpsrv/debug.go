@@ -19,8 +19,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync/atomic"
 )
 
@@ -33,6 +35,77 @@ func SetDebug(on bool) { debugOn.Store(on) }
 // DebugEnabled 当前是否开启调试
 func DebugEnabled() bool { return debugOn.Load() }
 
+// siteRootForTrim 站点根目录，用于把堆栈里的绝对路径裁成相对路径
+//
+// 为什么需要：调试开启时堆栈会带上 /www/wwwroot/api.yiqion.cn/internal/... 这样的
+// 绝对路径，等于把服务器目录结构告诉每一个能触发 5xx 的人。
+// 裁成 internal/httpsrv/xxx.go:120 后，行号、函数名、调用层次全部保留，
+// 排查体验没有任何损失，但不再泄露部署路径。
+var siteRootForTrim atomic.Value
+
+// SetDebugRoot 启动时登记站点根目录（裁剪堆栈用）
+func SetDebugRoot(root string) {
+	if root != "" {
+		siteRootForTrim.Store(root)
+	}
+}
+
+// trimStackPaths 把堆栈里的站点绝对路径替换成相对路径
+func trimStackPaths(s string) string {
+	if s == "" {
+		return s
+	}
+	if root, _ := siteRootForTrim.Load().(string); root != "" {
+		s = strings.ReplaceAll(s, root+string(filepath.Separator), "")
+		s = strings.ReplaceAll(s, root+"/", "")
+		s = strings.ReplaceAll(s, root, "")
+	}
+	return s
+}
+
+// debugAdminOnly 调试详情是否只给管理员看
+//
+// 语义（与「调试开着」不同）：
+//   - debugOn=false        → 谁都不返回调试信息（生产默认）
+//   - debugOn=true         → 管理员请求返回完整调试详情；普通用户只拿友好文案
+//
+// 为什么要有这一层：调试开关打开是为了「管理员自己能排查」，
+// 不是让注册进来的普通用户也看到 aiapigo/internal/... 的函数名与行号。
+// 早期实现只判断 debugOn，于是任何能触发 5xx 的登录用户都能拿到内部结构。
+var debugAdminOnly atomic.Bool
+
+// SetDebugAdminOnly 是否把调试详情限制为管理员可见（启动时按配置决定）
+func SetDebugAdminOnly(on bool) { debugAdminOnly.Store(on) }
+
+// DebugAdminOnly 当前是否限制为管理员可见
+func DebugAdminOnly() bool { return debugAdminOnly.Load() }
+
+// adminMarkWriter 标记「本次响应来自管理端」的 ResponseWriter 包装
+//
+// 为什么包 w 而不是给 apiErr 加参数：apiErr 有 248 处调用，
+// 逐个补 r 参数既容易漏、又让业务代码变脏。包一层 writer 只需在
+// 管理端入口改一处，apiErr 就能通过类型断言知道「这是管理员在看的错误」。
+type adminMarkWriter struct {
+	http.ResponseWriter
+}
+
+// IsAdminResponse 该响应是否来自管理端（apiErr 用它决定是否附调试详情）
+func (a *adminMarkWriter) IsAdminResponse() bool { return true }
+
+// markAdminResponse 管理端入口调用，把 w 包成可识别的形式
+func markAdminResponse(w http.ResponseWriter) http.ResponseWriter {
+	return &adminMarkWriter{ResponseWriter: w}
+}
+
+// isAdminWriter 判定响应是否来自管理端
+func isAdminWriter(w http.ResponseWriter) bool {
+	type adminMarker interface{ IsAdminResponse() bool }
+	if m, ok := w.(adminMarker); ok {
+		return m.IsAdminResponse()
+	}
+	return false
+}
+
 // debugInfo 采集调用点与堆栈，用于调试响应
 //
 // skip 从 debugInfo 自身起算的栈帧数，让输出的「文件:行号」落在真正的调用方
@@ -41,9 +114,9 @@ func debugInfo(skip int) map[string]any {
 	out := map[string]any{}
 	// 调用点（文件:行号）
 	if _, file, line, ok := runtime.Caller(skip); ok {
-		out["at"] = fmt.Sprintf("%s:%d", file, line)
+		out["at"] = fmt.Sprintf("%s:%d", trimStackPaths(file), line)
 	}
-	out["stack"] = string(debug.Stack())
+	out["stack"] = trimStackPaths(string(debug.Stack()))
 	return out
 }
 
@@ -51,6 +124,9 @@ func debugInfo(skip int) map[string]any {
 //
 // 约定：生产环境绝不暴露文件路径与堆栈；只有管理员把调试开关打开后
 // 才会带上这些信息，用于「线上出问题但看不到原因」的排查。
+//
+// 注意：调用方必须先用 debugAllowedAdmin 判断请求者是不是管理员——
+// 本函数本身不判断身份，只负责「调试开着就带上信息」。
 func errDebug(raw string) map[string]any {
 	if !debugOn.Load() {
 		return nil
@@ -98,12 +174,11 @@ func recoverPanic(next http.Handler) http.Handler {
 				"ok":    false,
 				"error": "服务器内部错误",
 			}
-			if debugOn.Load() {
-				body["debug"] = map[string]any{
-					"raw":   fmt.Sprint(rec),
-					"stack": stack,
-				}
-			}
+			// panic 发生在最外层中间件，此时拿不到「是不是管理端」的标记
+			// （markAdminResponse 在更内层）。这里保守处理：堆栈只写日志，
+			// 不放进响应体——日志里有完整堆栈，排查并无损失，
+			// 而返回给客户端会让任何能触发 panic 的人看到内部结构。
+			_ = stack
 			writeJSON(w, http.StatusInternalServerError, body)
 		}()
 		next.ServeHTTP(w, r)

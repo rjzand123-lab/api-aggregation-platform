@@ -103,6 +103,10 @@ func main() {
 	// 调试开关初始状态：配置文件的 debug 段 或 后台落库的运行时开关
 	// （两者任一为真即视为调试开启，与 PHP debug_enabled() 语义一致）
 	httpsrv.SetDebug(a.Cfg.Debug || a.RuntimeDebugOn())
+	// 调试详情只给管理员：普通用户触发 5xx 不应看到内部函数名与行号。
+	// 同时登记站点根，让堆栈里的绝对路径裁成相对路径（不泄露部署目录）。
+	httpsrv.SetDebugAdminOnly(true)
+	httpsrv.SetDebugRoot(a.Cfg.Root)
 
 	srv := httpsrv.New(a, *root)
 	httpSrv := &http.Server{

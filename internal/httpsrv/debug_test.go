@@ -65,13 +65,21 @@ func TestRecoverPanic(t *testing.T) {
 		t.Errorf("调试关闭时不应泄露 panic 原文: %s", body)
 	}
 
-	// 调试开启时附原文与堆栈
+	// 调试开启时也**不再**把 panic 原文与堆栈放进响应体。
+	//
+	// 语义变更说明：panic 发生在最外层中间件，此时无法判断请求者是否为管理员
+	// （markAdminResponse 在内层才包上）。旧实现只要 debugOn 就返回堆栈，
+	// 等于让任何能触发 panic 的人拿到内部函数名与行号。
+	// 现在的口径：堆栈只写服务端日志，响应体始终只给收敛文案。
 	SetDebug(true)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
 	body = w.Body.String()
-	if !strings.Contains(body, "boom") {
-		t.Errorf("调试开启时应带 panic 原文: %s", body)
+	if strings.Contains(body, "boom") {
+		t.Errorf("panic 原文不应出现在响应体（只应进日志）: %s", body)
+	}
+	if !strings.Contains(body, "服务器内部错误") {
+		t.Errorf("应仍返回收敛文案: %s", body)
 	}
 	SetDebug(false)
 

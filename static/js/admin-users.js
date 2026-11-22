@@ -6,6 +6,8 @@
 'use strict';
 
 (async () => {
+  // 失败时由 AdminCommon.requireLogin 负责在 #app-view 渲染可读提示
+  // （早期这里是静默 return，页面永远停在「加载中…」，看不出任何原因）
   if (!(await AdminCommon.requireLogin())) return;
   AdminCommon.bindLogout();
 

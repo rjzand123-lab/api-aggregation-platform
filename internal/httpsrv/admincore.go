@@ -117,6 +117,56 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, stats)
 }
 
+// queryUserID 从 query 里取用户 id，兼容 uid / user_id 两种写法。
+//
+// 前端各页历史命名不统一（有的传 uid，有的传 user_id），
+// 后端只认一种时筛选会被静默忽略——不报错、只是结果不对，
+// 属于最难发现的一类 bug。这里统一收口。
+func queryUserID(r *http.Request) int {
+	for _, k := range []string{"uid", "user_id"} {
+		if v := app.AtoiSafe(strings.TrimSpace(r.URL.Query().Get(k))); v > 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+// payloadSource 载荷来源标记，供前端决定展示方式
+//
+// 前端 admin-logs-render.js 依赖 d.source：'none' 时提示「该记录没有载荷」。
+// 早期后端根本没回这个字段，前端拿到 undefined 既不算 none 也不算有内容，
+// 弹窗打开是空的——用户以为功能坏了。
+func payloadSource(reqBody, upErr, path string) string {
+	if reqBody == "" && upErr == "" && path == "" {
+		return "none"
+	}
+	if path != "" {
+		return "file"
+	}
+	return "db"
+}
+
+// countByUser 按 user_id 聚合计数（用户列表一次查完，避免 N+1）
+//
+// table 只接受代码内常量（调用方写死 client_keys / api_sources），
+// 不来自用户输入，因此拼进 SQL 没有注入面。
+func (s *Server) countByUser(table string) map[int]int {
+	out := map[int]int{}
+	if table != "client_keys" && table != "api_sources" {
+		return out
+	}
+	rows, err := s.App.DB.Query(
+		"SELECT user_id, COUNT(*) c FROM " + table +
+			" WHERE user_id IS NOT NULL GROUP BY user_id")
+	if err != nil {
+		return out
+	}
+	for _, r := range rows {
+		out[intOfAny(r, "user_id")] = intOfAny(r, "c")
+	}
+	return out
+}
+
 // ---------------------------------------------------------------- 用户管理
 
 // adminUsers 用户管理
@@ -130,13 +180,16 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 			apiErr(w, "查询失败", 500)
 			return
 		}
+		// 密钥数 / 自有源数一次聚合查出（原来是逐用户 QueryRow，N+1 查询；
+		// 用户一多列表就明显变慢）。
+		keyCounts := s.countByUser("client_keys")
+		srcCounts := s.countByUser("api_sources")
+
 		list := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
 			uid := appInt(row, "id")
-			keyCount := 0
-			if kr, err := s.App.DB.QueryRow("SELECT COUNT(*) c FROM client_keys WHERE user_id = ?", uid); err == nil {
-				keyCount = intOfAny(kr, "c")
-			}
+			keyCount := keyCounts[uid]
+			srcCount := srcCounts[uid]
 			list = append(list, map[string]any{
 				"id":              uid,
 				"username":        strOf(row, "username"),
@@ -145,8 +198,13 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 				"enabled":         appInt(row, "enabled"),
 				"balance":         floatOfAny(row["balance"]),
 				"granted_balance": floatOfAny(row["granted_balance"]),
-				"keys":            keyCount,
-				"created_at":      strOf(row, "created_at"),
+				// 字段名必须与前端 admin-users.js 读取的完全一致（key_n / source_n）。
+				// 早期后端只回 keys，前端读 key_n 恒为 undefined，列表里
+				// 「密钥数」「接入源」两列永远显示空——管理员以为用户没数据。
+				"key_n":      keyCount,
+				"source_n":   srcCount,
+				"keys":       keyCount, // 保留旧键名，外部脚本可能还在读
+				"created_at": strOf(row, "created_at"),
 			})
 		}
 		apiOK(w, map[string]any{"users": list})
@@ -245,28 +303,51 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 		apiOK(w, map[string]any{})
 
 	case "user_sources":
-		// 管理端查看某用户的自有源
+		// 管理端查看某用户的自有源。
+		//
+		// 参数名兼容两种写法：前端 admin-users.js 传的是 user_id，
+		// 早期这里只读 id —— 结果前端永远拿到「参数错误」400，
+		// 「查看API源 / 接入源」按钮点下去只弹一个红条。
 		uid := 0
-		if v := r.URL.Query().Get("id"); v != "" {
-			uid = app.AtoiSafe(v)
+		for _, k := range []string{"user_id", "id"} {
+			if v := strings.TrimSpace(r.URL.Query().Get(k)); v != "" {
+				if n := app.AtoiSafe(v); n > 0 {
+					uid = n
+					break
+				}
+			}
 		}
 		if uid <= 0 {
 			apiErr(w, "参数错误", 400)
 			return
 		}
 		rows, _ := s.App.DB.Query(
-			`SELECT id, name, base_url, protocol, tier, status, priority FROM api_sources
-			 WHERE user_id = ? ORDER BY id DESC`, uid)
+			`SELECT id, name, base_url, protocol, tier, status, priority, models, vision_models
+			 FROM api_sources WHERE user_id = ? ORDER BY id DESC`, uid)
 		list := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
+			// 上游密钥只回备注名与启停状态，绝不下发 key_value 明文
+			keyRows, _ := s.App.DB.Query(
+				"SELECT note, enabled FROM source_keys WHERE source_id = ? ORDER BY id ASC",
+				appInt(row, "id"))
+			keys := make([]map[string]any, 0, len(keyRows))
+			for _, kr := range keyRows {
+				keys = append(keys, map[string]any{
+					"note":    strOf(kr, "note"),
+					"enabled": appInt(kr, "enabled"),
+				})
+			}
 			list = append(list, map[string]any{
-				"id":       appInt(row, "id"),
-				"name":     strOf(row, "name"),
-				"base_url": strOf(row, "base_url"),
-				"protocol": strOf(row, "protocol"),
-				"tier":     appInt(row, "tier"),
-				"status":   appInt(row, "status"),
-				"priority": appInt(row, "priority"),
+				"id":            appInt(row, "id"),
+				"name":          strOf(row, "name"),
+				"base_url":      strOf(row, "base_url"),
+				"protocol":      strOf(row, "protocol"),
+				"tier":          appInt(row, "tier"),
+				"models":        strOf(row, "models"),
+				"vision_models": strOf(row, "vision_models"),
+				"keys":          keys,
+				"status":        appInt(row, "status"),
+				"priority":      appInt(row, "priority"),
 			})
 		}
 		apiOK(w, map[string]any{"sources": list})
@@ -499,13 +580,23 @@ func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string,
 		}
 
 		// 取当前页明细（PHP 同样是先算 total 再切页）
+		//
+		// 诊断列（质量保障）必须一并查出来：前端 admin-logs-diag.js 的「诊断」
+		// 列读的就是 upstream_model / trim_applied / attempt_count /
+		// response_state / protocol_findings 等。早期 SELECT 里漏了这些列，
+		// 结果诊断列永远只显示「—」——PHP 版本能看到的诊断信息在 Go 版本里全丢了。
 		listArgs := append(append([]any{}, args...), per, (page-1)*per)
 		rows, err := s.App.DB.Query(
 			`SELECT r.id, r.client_key_id, r.source_id, r.source_key_note, r.model, r.stream,
 			        r.status, r.status_code, r.response_ms, r.ttft_ms, r.prompt_tokens,
 			        r.completion_tokens, r.cached_tokens, r.cost, r.finish_reason,
-			        r.protocol_in, r.error_message, r.requested_at, r.created_at,
-			        c.name AS client_name, s.name AS source_name
+			        r.protocol_in, r.protocol_out, r.error_message, r.requested_at, r.created_at,
+			        c.name AS client_name, s.name AS source_name,
+			        r.upstream_model, r.messages_count, r.prompt_chars_sent,
+			        r.trim_applied, r.trimmed_messages_count, r.tools_count, r.tool_calls_count,
+			        r.attempt_count, r.response_state, r.protocol_findings,
+			        r.model_identity_changed, r.identity_change_reason, r.parameter_profile,
+			        r.payload_path, r.recv_at, r.sent_at, r.resp_at
 			 FROM request_logs r
 			 LEFT JOIN client_keys c ON c.id = r.client_key_id
 			 LEFT JOIN api_sources s ON s.id = r.source_id
@@ -537,9 +628,32 @@ func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string,
 				"finish_reason":   strOf(row, "finish_reason"),
 				"protocol_in":     strOf(row, "protocol_in"),
 				"error_message":   strOf(row, "error_message"),
-				"has_payload":     0,
-				"requested_at":    strOf(row, "requested_at"),
-				"created_at":      strOf(row, "created_at"),
+				// has_payload 决定列表里是否出现「查看请求」按钮。
+				// payload_log 开启时正文落到 runtime/payload 文件、库里只存相对路径，
+				// 因此这里必须看 payload_path 是否非空，不能恒定写 0。
+				"has_payload":   boolToIntVal(strOf(row, "payload_path") != ""),
+				"requested_at":  strOf(row, "requested_at"),
+				"created_at":    strOf(row, "created_at"),
+				// ---- 质量保障诊断列（前端「诊断」列 + 明细弹窗依赖）----
+				"upstream_model":          strOf(row, "upstream_model"),
+				"messages_count":          appInt(row, "messages_count"),
+				"prompt_chars_sent":       appInt(row, "prompt_chars_sent"),
+				"trim_applied":            appInt(row, "trim_applied"),
+				"trimmed_messages_count":  appInt(row, "trimmed_messages_count"),
+				"tools_count":             appInt(row, "tools_count"),
+				"tool_calls_count":        appInt(row, "tool_calls_count"),
+				"attempt_count":           appInt(row, "attempt_count"),
+				"response_state":          strOf(row, "response_state"),
+				"protocol_findings":       strOf(row, "protocol_findings"),
+				"protocol_out":            strOf(row, "protocol_out"),
+				"model_identity_changed":  appInt(row, "model_identity_changed"),
+				"identity_change_reason":  strOf(row, "identity_change_reason"),
+				"parameter_profile":       strOf(row, "parameter_profile"),
+				"payload_path":            strOf(row, "payload_path"),
+				// 三段绝对时间点：前端首列 title 用它区分「网络 / 上游 / 自身处理」耗时
+				"recv_at":                 strOf(row, "recv_at"),
+				"sent_at":                 strOf(row, "sent_at"),
+				"resp_at":                 strOf(row, "resp_at"),
 			})
 		}
 
@@ -652,14 +766,30 @@ func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string,
 
 	case "log_payload":
 		// 载荷记录默认关闭：明确告知前端（前端据此隐藏按钮）
-		body, _ := decodeJSONBody(r)
-		logID := appInt(body, "id")
+		//
+		// id 的取法必须兼容两种传参：前端 admin-logs-render.js 用的是
+		// GET ?route=log_payload&id=N（query），早期这里只读 JSON body，
+		// 于是 logID 恒为 0，点「查看请求载荷」永远拿不到内容。
+		logID := 0
+		if v := strings.TrimSpace(r.URL.Query().Get("id")); v != "" {
+			logID = app.AtoiSafe(v)
+		}
+		if logID <= 0 {
+			if body, err := decodeJSONBody(r); err == nil {
+				logID = appInt(body, "id")
+			}
+		}
+		if logID <= 0 {
+			apiErr(w, "参数错误：缺少日志 id", 400)
+			return
+		}
 		// 文件优先（完整无截断），读不到回落到库里正文与分段表
 		reqBody, upErr, path := s.App.PayloadDetail(int64(logID))
 		apiOK(w, map[string]any{
 			"request_body":   reqBody,
 			"upstream_error": upErr,
 			"payload_path":   path,
+			"source":         payloadSource(reqBody, upErr, path),
 		})
 	}
 }
@@ -693,7 +823,7 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 		offset := (page - 1) * limit
 		whereSQL := "1=1"
 		args := []any{}
-		if v := app.AtoiSafe(r.URL.Query().Get("user_id")); v > 0 {
+		if v := queryUserID(r); v > 0 {
 			whereSQL += " AND l.user_id = ?"
 			args = append(args, v)
 		}
@@ -737,10 +867,19 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 			"pages": pages, "limit": limit})
 
 	case "key_quotas":
+		// 支持按用户筛选：前端 admin-billing-dialogs.js 传的是 uid=，
+		// 早期这里既不读 uid 也不读 user_id，筛选条件被静默忽略——
+		// 管理员点了「某用户的密钥配额」却看到全站所有密钥。
+		whereSQL := "1=1"
+		args := []any{}
+		if uid := queryUserID(r); uid > 0 {
+			whereSQL += " AND k.user_id = ?"
+			args = append(args, uid)
+		}
 		rows, _ := s.App.DB.Query(
 			`SELECT k.id, k.name, k.quota_limit, k.quota_used, u.username
 			 FROM client_keys k LEFT JOIN users u ON u.id = k.user_id
-			 ORDER BY k.id DESC`)
+			 WHERE `+whereSQL+` ORDER BY k.id DESC`, args...)
 		list := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
 			list = append(list, map[string]any{

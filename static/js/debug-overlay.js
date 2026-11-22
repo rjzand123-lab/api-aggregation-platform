@@ -1,13 +1,17 @@
 /* ============================================================
-   调试面板（页面底部独立区域，非悬浮遮罩）
+   调试浮层（管理端顶栏按钮 + 锚定展开面板）
    ------------------------------------------------------------
-   位置：挂在 .main 内部末尾，参与文档流，占据自己的高度。
-        展开时把页面内容往上顶，不会覆盖任何内容。
-   默认：折叠成一条细栏（约 34px），只显示状态与错误数。
-   出错：自动展开并高亮。
+   交互：顶栏「日夜切换」按钮旁边放一个调试按钮；点击后以该按钮为锚点
+        向外展开一块浮层面板（类似阿里云工单通知的展开方式），再点一次收起。
+        点击面板外部区域也会收起。
 
-   为什么要它：Go 侧原本只把调试信息塞进 JSON 的 debug 字段，
-   管理员必须按 F12 翻响应体才看得到；PHP 侧一直有 HTML 浮层。
+   为什么改成这样（上一版的教训）：
+   旧实现把面板插进 .main 末尾并让 body 变成「定高 + overflow:hidden」，
+   结果 .main 里的三个子元素（#app-view / #register-view / 面板）争抢高度，
+   #register-view 内容高又没有 flex 约束，把 #app-view 压成 0 高，
+   **用户列表整块看不见**，而控制台没有任何报错——极难定位。
+   现在面板是 position:absolute 的浮层，完全不参与文档流，
+   页面布局与关闭调试时完全一致，不会再有挤压。
 
    数据来源：
      /api/admin.php?route=debug_status  开关是否开启
@@ -21,83 +25,116 @@
   if (!isAdmin) return;
 
   var API = '/api/admin.php';
-  var localErrors = [];
-  var serverErrors = [];
-  var expanded = false;
+  var localErrors = [];   // 前端 JS 报错
+  var serverErrors = [];  // 后端 4xx/5xx 记录
   var enabled = false;
+  var open = false;
   var pollTimer = null;
+  var csrf = null;
 
+  // ---------------------------------------------------------- 样式
   var css = '' +
-    // 应用外壳：开启调试时，把整页变成「定高 + 内容区内部滚动」。
-    // 这样底部的调试面板就是永远可见的一块独立区域，不需要滚到页面末尾，
-    // 也不会盖住内容——内容区自己变矮、自己滚动。
-    'body.dbg-shell{overflow:hidden;height:100vh;}' +
-    'body.dbg-shell .layout{height:100vh;min-height:0;overflow:hidden;}' +
-    'body.dbg-shell .main{min-height:0;height:100%;overflow:hidden;}' +
-    // 内容区：占满 maintop 与调试面板之间的空间，内部滚动
-    'body.dbg-shell .main > #app-view{' +
-    'flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;}' +
-    '#dbg-panel{flex:none;width:100%;font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;' +
-    'background:rgba(16,20,29,.97);border-top:1px solid rgba(255,255,255,.16);color:#c9d1e0;' +
-    'z-index:50;box-shadow:0 -2px 14px rgba(0,0,0,.35);display:flex;flex-direction:column;' +
-    'max-height:44vh;}' +
-    '#dbg-panel.dbg-off{display:none;}' +
-    '.dbg-head{display:flex;align-items:center;gap:10px;padding:7px 16px;cursor:pointer;user-select:none;height:34px;box-sizing:border-box;flex:none;}' +
-    '.dbg-head:hover{background:rgba(255,255,255,.045);}' +
-    '.dbg-dot{width:8px;height:8px;border-radius:50%;background:#4ade80;flex:0 0 auto;}' +
-    '.dbg-dot.warn{background:#fbbf24;}' +
-    '.dbg-dot.err{background:#f87171;animation:dbg-pulse 1.4s infinite;}' +
+    /* 顶栏调试按钮：与 .theme-toggle 同一视觉语言 */
+    '#dbg-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;' +
+    'padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--bg-2);' +
+    'color:var(--ink-dim);cursor:pointer;font-size:12px;font-family:inherit;line-height:1;' +
+    'transition:color .15s,border-color .15s,background .15s,transform .14s;}' +
+    '#dbg-btn:hover{color:var(--amber);border-color:var(--amber);background:rgba(var(--amber-rgb),.06);}' +
+    '#dbg-btn:active{transform:scale(.95);}' +
+    '#dbg-btn[aria-expanded="true"]{color:var(--amber);border-color:var(--amber);' +
+    'background:rgba(var(--amber-rgb),.1);}' +
+    '#dbg-btn .dbg-dot{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none;}' +
+    '#dbg-btn .dbg-dot.warn{background:var(--amber);}' +
+    '#dbg-btn .dbg-dot.err{background:var(--red);animation:dbg-pulse 1.4s infinite;}' +
+    '#dbg-btn .dbg-n{font-variant-numeric:tabular-nums;font-weight:600;}' +
+    '#dbg-btn .dbg-svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;' +
+    'stroke-linecap:round;stroke-linejoin:round;}' +
     '@keyframes dbg-pulse{0%,100%{opacity:1}50%{opacity:.35}}' +
-    '.dbg-title{font-weight:600;letter-spacing:.3px;color:#e5e7eb;}' +
-    '.dbg-count{background:rgba(248,113,113,.18);color:#fca5a5;border-radius:10px;padding:1px 8px;font-size:11px;}' +
-    '.dbg-count.ok{background:rgba(74,222,128,.15);color:#86efac;}' +
-    '.dbg-spacer{flex:1;}' +
-    '.dbg-btn{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#c9d1e0;' +
-    'border-radius:6px;padding:2px 9px;cursor:pointer;font-size:11px;font-family:inherit;}' +
-    '.dbg-btn:hover{background:rgba(255,255,255,.14);}' +
-    '.dbg-body{border-top:1px solid rgba(255,255,255,.1);padding:10px 16px 14px;' +
-    'overflow:auto;min-height:0;flex:1 1 auto;}' +
-    '.dbg-body.hide{display:none;}' +
-    '.dbg-sec{margin:10px 0 5px;color:#8b96ab;font-size:11px;letter-spacing:.5px;}' +
-    '.dbg-grp{margin:6px 0 2px;color:#c9d1e0;font-size:12px;font-weight:600;}' +
-    '.dbg-item{padding:7px 10px;margin:5px 0;border-left:3px solid #f87171;background:rgba(248,113,113,.07);border-radius:0 5px 5px 0;}' +
-    '.dbg-item.warn{border-left-color:#fbbf24;background:rgba(251,191,36,.07);}' +
-    '.dbg-item .h{display:flex;gap:9px;flex-wrap:wrap;align-items:baseline;}' +
-    '.dbg-item .t{color:#7d8798;font-size:11px;}' +
-    '.dbg-item .scr{color:#93c5fd;font-weight:600;}' +
-    '.dbg-item .act{color:#c4b5fd;}' +
-    '.dbg-item .st{color:#fca5a5;font-weight:600;}' +
-    '.dbg-item .m{margin-top:4px;color:#e5e7eb;white-space:pre-wrap;word-break:break-all;}' +
-    '.dbg-item .raw{margin-top:4px;color:#9ca3af;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:120px;overflow:auto;}' +
-    '.dbg-empty{color:#6b7280;padding:16px 4px;text-align:center;}' +
-    '@media(max-width:820px){#dbg-panel{max-height:38vh;}}';
+
+    /* 浮层容器：锚定在按钮下方，不参与文档流 */
+    '#dbg-pop{position:fixed;z-index:120;width:min(560px,calc(100vw - 32px));' +
+    'max-height:min(62vh,520px);display:none;flex-direction:column;overflow:hidden;' +
+    'border-radius:12px;border:1px solid var(--line);background:var(--panel);' +
+    'box-shadow:var(--shadow-lg);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);}' +
+    '#dbg-pop.is-open{display:flex;animation:dbg-in .16s ease-out;}' +
+    '@keyframes dbg-in{from{opacity:0;transform:translateY(-6px) scale(.985);}' +
+    'to{opacity:1;transform:none;}}' +
+    /* 指向锚点按钮的小三角 */
+    '#dbg-pop::before{content:"";position:absolute;top:-6px;right:22px;width:11px;height:11px;' +
+    'background:var(--panel);border-left:1px solid var(--line);border-top:1px solid var(--line);' +
+    'transform:rotate(45deg);}' +
+
+    '.dbg-pop-head{display:flex;align-items:center;gap:9px;padding:11px 14px;flex:none;' +
+    'border-bottom:1px solid var(--line-soft);}' +
+    '.dbg-pop-title{font-weight:700;font-size:13px;color:var(--ink);}' +
+    '.dbg-pop-sub{font-size:11.5px;color:var(--ink-faint);font-family:var(--mono);}' +
+    '.dbg-pop-spacer{flex:1;}' +
+    '.dbg-mini{padding:3px 9px;border-radius:6px;border:1px solid var(--line);background:transparent;' +
+    'color:var(--ink-dim);cursor:pointer;font-size:11.5px;font-family:inherit;transition:all .14s;}' +
+    '.dbg-mini:hover{color:var(--amber);border-color:var(--amber);background:rgba(var(--amber-rgb),.07);}' +
+    '.dbg-close{width:24px;height:24px;padding:0;display:inline-flex;align-items:center;' +
+    'justify-content:center;font-size:15px;line-height:1;}' +
+
+    '.dbg-pop-body{padding:10px 14px 14px;overflow:auto;min-height:0;flex:1 1 auto;}' +
+    '.dbg-sec{margin:10px 0 4px;color:var(--ink-faint);font-size:11px;letter-spacing:.4em;' +
+    'text-transform:uppercase;}' +
+    '.dbg-grp{margin:8px 0 3px;color:var(--ink-dim);font-size:12px;font-weight:600;}' +
+    '.dbg-item{padding:7px 10px;margin:5px 0;border-left:3px solid var(--red);' +
+    'background:rgba(var(--red-rgb),.06);border-radius:0 5px 5px 0;}' +
+    '.dbg-item.warn{border-left-color:var(--amber);background:rgba(var(--amber-rgb),.06);}' +
+    '.dbg-item .h{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;}' +
+    '.dbg-item .t{color:var(--ink-faint);font-size:11px;font-family:var(--mono);}' +
+    '.dbg-item .scr{color:var(--teal);font-weight:600;font-size:12px;}' +
+    '.dbg-item .act{color:var(--mid);font-size:11.5px;}' +
+    '.dbg-item .st{color:var(--red);font-weight:600;font-size:11.5px;}' +
+    '.dbg-item .m{margin-top:4px;color:var(--ink);font-size:12.5px;white-space:pre-wrap;' +
+    'word-break:break-all;line-height:1.55;}' +
+    '.dbg-item .raw{margin-top:4px;color:var(--ink-faint);font-size:11px;white-space:pre-wrap;' +
+    'word-break:break-all;max-height:110px;overflow:auto;font-family:var(--mono);' +
+    'background:var(--bg-2);border-radius:5px;padding:6px 8px;}' +
+    '.dbg-empty{color:var(--ink-faint);padding:22px 4px;text-align:center;font-size:12.5px;}';
   var style = document.createElement('style');
   style.textContent = css;
   document.head.appendChild(style);
 
-  // 挂载点：优先 .main 内部末尾（参与文档流，占位），
-  // 找不到 .main 时退回 body 末尾，仍然参与文档流而非 fixed 悬浮。
-  var host = document.querySelector('.main') || document.body;
-  var bar = document.createElement('div');
-  bar.id = 'dbg-panel';
-  bar.className = 'dbg-off';
-  bar.innerHTML =
-    '<div class="dbg-head">' +
-    '  <span class="dbg-dot"></span>' +
-    '  <span class="dbg-title">调试面板</span>' +
-    '  <span class="dbg-count ok">0</span>' +
-    '  <span class="dbg-spacer"></span>' +
-    '  <button class="dbg-btn" data-act="refresh">刷新</button>' +
-    '  <button class="dbg-btn" data-act="clear">清空</button>' +
-    '  <button class="dbg-btn" data-act="toggle">展开</button>' +
-    '</div>' +
-    '<div class="dbg-body hide"></div>';
-  host.appendChild(bar);
+  // ---------------------------------------------------------- 顶栏按钮
+  var host = document.querySelector('.maintop-right');
+  if (!host) return;
 
-  var dot = bar.querySelector('.dbg-dot');
-  var countEl = bar.querySelector('.dbg-count');
-  var bodyEl = bar.querySelector('.dbg-body');
-  var toggleBtn = bar.querySelector('[data-act="toggle"]');
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'dbg-btn';
+  btn.setAttribute('aria-expanded', 'false');
+  btn.setAttribute('aria-label', '调试面板');
+  btn.title = '调试面板';
+  btn.innerHTML = '<span class="dbg-dot"></span>' +
+    '<svg class="dbg-svg" viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M8 9h8M8 13h5"/><path d="M21 12a9 9 0 1 1-3.2-6.9"/>' +
+    '<path d="M20 4v5h-5"/></svg>' +
+    '<span class="dbg-n">0</span>';
+  host.insertBefore(btn, host.firstChild);
+
+  var dotEl = btn.querySelector('.dbg-dot');
+  var countEl = btn.querySelector('.dbg-n');
+
+  // ---------------------------------------------------------- 浮层
+  var pop = document.createElement('div');
+  pop.id = 'dbg-pop';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', '调试面板');
+  pop.innerHTML =
+    '<div class="dbg-pop-head">' +
+    '  <span class="dbg-pop-title">调试面板</span>' +
+    '  <span class="dbg-pop-sub"></span>' +
+    '  <span class="dbg-pop-spacer"></span>' +
+    '  <button class="dbg-mini" data-act="refresh">刷新</button>' +
+    '  <button class="dbg-mini" data-act="clear">清空</button>' +
+    '  <button class="dbg-mini dbg-close" data-act="close" aria-label="关闭">✕</button>' +
+    '</div>' +
+    '<div class="dbg-pop-body"></div>';
+  document.body.appendChild(pop);
+  var bodyEl = pop.querySelector('.dbg-pop-body');
+  var subEl = pop.querySelector('.dbg-pop-sub');
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -124,9 +161,9 @@
   function render() {
     var total = localErrors.length + serverErrors.length;
     countEl.textContent = total;
-    countEl.className = 'dbg-count' + (total === 0 ? ' ok' : '');
-    dot.className = 'dbg-dot' + (total === 0 ? '' : (total >= 5 ? ' err' : ' warn'));
-    if (!expanded) return;
+    dotEl.className = 'dbg-dot' + (total === 0 ? '' : (total >= 5 ? ' err' : ' warn'));
+    subEl.textContent = enabled ? '已开启' : '未开启';
+    if (!open) return;
 
     var html = '';
     var byScreen = {};
@@ -136,7 +173,7 @@
     });
     var screens = Object.keys(byScreen).sort();
     if (screens.length) {
-      html += '<div class="dbg-sec">后端错误（按界面分组）</div>';
+      html += '<div class="dbg-sec">后端错误</div>';
       screens.forEach(function (k) {
         html += '<div class="dbg-grp">▸ ' + esc(k) + '（' + byScreen[k].length + '）</div>';
         byScreen[k].forEach(function (e) { html += renderItem(e, false); });
@@ -146,43 +183,57 @@
       html += '<div class="dbg-sec">前端 JS 报错（' + localErrors.length + '）</div>';
       localErrors.forEach(function (e) { html += renderItem(e, true); });
     }
-    if (!html) html = '<div class="dbg-empty">暂无错误。调试面板已开启，正常请求不记录。</div>';
+    if (!html) {
+      html = '<div class="dbg-empty">' +
+        (enabled ? '暂无错误。面板已开启，正常请求不记录。' : '调试未开启，仅显示本页 JS 报错。') +
+        '</div>';
+    }
     bodyEl.innerHTML = html;
   }
 
-  function toggle() {
-    expanded = !expanded;
-    bodyEl.classList.toggle('hide', !expanded);
-    toggleBtn.textContent = expanded ? '收起' : '展开';
-    if (expanded) loadServer();
+  /** 把浮层定位到按钮正下方（右对齐，留出安全边距） */
+  function place() {
+    var r = btn.getBoundingClientRect();
+    var w = pop.offsetWidth || 560;
+    // 右侧对齐按钮，但不超出视口
+    var left = r.right - w;
+    var minLeft = 12;
+    var maxLeft = window.innerWidth - w - 12;
+    if (left < minLeft) left = minLeft;
+    if (left > maxLeft) left = maxLeft;
+    pop.style.left = Math.round(left) + 'px';
+    // fixed 定位：直接用视口坐标，不需要叠加滚动偏移
+    pop.style.top = Math.round(r.bottom + 9) + 'px';
+  }
+
+  function show() {
+    open = true;
+    pop.classList.add('is-open');
+    btn.setAttribute('aria-expanded', 'true');
+    place();
+    loadServer();
     render();
   }
 
-  bar.querySelector('.dbg-head').addEventListener('click', function (ev) {
-    if (ev.target.getAttribute('data-act')) return;
-    toggle();
-  });
-  toggleBtn.addEventListener('click', function (ev) { ev.stopPropagation(); toggle(); });
-  bar.querySelector('[data-act="refresh"]').addEventListener('click', function (ev) {
-    ev.stopPropagation(); loadServer();
-  });
-  bar.querySelector('[data-act="clear"]').addEventListener('click', function (ev) {
-    ev.stopPropagation();
-    localErrors = [];
-    fetch(API + '?route=debug_clear_log', { method: 'POST', credentials: 'same-origin', headers: csrfHeaders() })
-      .then(function () { serverErrors = []; render(); })
-      .catch(function () { render(); });
-  });
+  function hide() {
+    open = false;
+    pop.classList.remove('is-open');
+    btn.setAttribute('aria-expanded', 'false');
+  }
 
+  function toggle() { open ? hide() : show(); }
+
+  // ---------------------------------------------------------- 网络
   function csrfHeaders() {
-    var t = window.__dbgCsrf;
-    return t ? { 'X-CSRF-Token': t, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
+    return csrf
+      ? { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' }
+      : { 'Content-Type': 'application/json' };
   }
 
   function primeCsrf() {
     return fetch(API + '?route=csrf', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
-      .then(function (j) { if (j && j.data && j.data.token) window.__dbgCsrf = j.data.token; })
+      .then(function (j) { if (j && j.data && j.data.token) csrf = j.data.token; })
       .catch(function () {});
   }
 
@@ -191,7 +242,7 @@
       .then(function (r) { return r.json(); })
       .then(function (j) {
         if (j && j.ok && j.data && Array.isArray(j.data.entries)) {
-          // 登录态探测（me/csrf 的 401）是正常行为，过滤历史残留
+          // 登录态探测（me/csrf 的 401）是正常行为，过滤掉
           serverErrors = j.data.entries.filter(function (e) {
             return !(e.status === 401 && (e.action === 'me' || e.action === 'csrf' || !e.action));
           });
@@ -205,15 +256,48 @@
     return fetch(API + '?route=debug_status', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        var on = !!(j && j.ok && j.data && +j.data.enabled === 1);
-        enabled = on;
-        bar.classList.toggle('dbg-off', !on);
-        document.body.classList.toggle('dbg-shell', on);
-        if (on) loadServer();
-        return on;
+        enabled = !!(j && j.ok && j.data && +j.data.enabled === 1);
+        // 未开启调试时隐藏按钮：顶栏只保留与当前状态相关的入口
+        btn.style.display = enabled ? '' : 'none';
+        if (enabled) loadServer();
+        render();
+        return enabled;
       })
-      .catch(function () { bar.classList.add('dbg-off'); document.body.classList.remove('dbg-shell'); return false; });
+      .catch(function () { btn.style.display = 'none'; return false; });
   }
+
+  // ---------------------------------------------------------- 事件
+  btn.addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    toggle();
+  });
+
+  pop.addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    var act = ev.target.getAttribute && ev.target.getAttribute('data-act');
+    if (act === 'close') { hide(); return; }
+    if (act === 'refresh') { loadServer(); return; }
+    if (act === 'clear') {
+      localErrors = [];
+      fetch(API + '?route=debug_clear_log', {
+        method: 'POST', credentials: 'same-origin', headers: csrfHeaders()
+      }).then(function () { serverErrors = []; render(); })
+        .catch(function () { render(); });
+    }
+  });
+
+  // 点外部收起
+  document.addEventListener('click', function () {
+    if (open) hide();
+  });
+
+  // Esc 收起
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && open) hide();
+  });
+
+  // fixed 定位：滚动时面板保持在按钮下方不动，只需在窗口尺寸变化时重算
+  window.addEventListener('resize', function () { if (open) place(); });
 
   window.addEventListener('error', function (ev) {
     if (!enabled) return;
@@ -222,11 +306,11 @@
       level: 'ERROR',
       screen: (location.pathname.split('/').pop() || '').replace('.html', '') || 'page',
       msg: ev.message || 'JS 运行时错误',
-      raw: (ev.filename || '') + ':' + (ev.lineno || '') + (ev.error && ev.error.stack ? '\n' + ev.error.stack : ''),
+      raw: (ev.filename || '') + ':' + (ev.lineno || '') +
+        (ev.error && ev.error.stack ? '\n' + ev.error.stack : ''),
       status: 500
     });
     render();
-    if (!expanded) toggle();
   });
 
   window.addEventListener('unhandledrejection', function (ev) {
@@ -241,12 +325,12 @@
       status: 500
     });
     render();
-    if (!expanded) toggle();
   });
 
   primeCsrf();
   checkEnabled().then(function (on) {
     if (!on) {
+      // 未开启时定期探测：管理员在设置页打开开关后，无需刷新页面即可出现按钮
       pollTimer = setInterval(function () {
         checkEnabled().then(function (nowOn) {
           if (nowOn && pollTimer) { clearInterval(pollTimer); pollTimer = null; }

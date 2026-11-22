@@ -849,6 +849,9 @@ func apiOK(w http.ResponseWriter, data any) {
 // 但为保持前端行为一致（它按 code 判断），仍沿用 400。
 //
 // 调试开关打开时额外带 debug 字段（调用点 + 堆栈），生产默认不带。
+//
+// 身份收口：只有「来自管理端」的响应才附调试详情。普通用户触发 5xx
+// 只看到友好文案——否则任何登录用户都能拿到内部函数名与行号。
 func apiErr(w http.ResponseWriter, msg string, code int) {
 	if code == 404 {
 		code = 400
@@ -856,7 +859,10 @@ func apiErr(w http.ResponseWriter, msg string, code int) {
 	// 5xx 才附调试信息：4xx 是客户端问题，堆栈对排查没有价值还泄露内部结构
 	var dbg map[string]any
 	if code >= 500 {
-		dbg = errDebug(msg)
+		// debugAdminOnly 为关时（单机自排查）保持旧行为；为开时仅管理端可见
+		if !DebugAdminOnly() || isAdminWriter(w) {
+			dbg = errDebug(msg)
+		}
 	}
 	writeJSON(w, code, errBody{OK: false, Error: msg, Debug: dbg})
 }

@@ -58,6 +58,10 @@ var adminRoutes = map[string]bool{
 
 // handleAdminAPI 管理端 API 入口
 func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
+	// 标记「本次响应来自管理端」：apiErr 据此决定是否附调试堆栈。
+	// 没有这一层时，普通用户触发 5xx 也能拿到内部函数名与行号。
+	w = markAdminResponse(w)
+
 	route := strings.TrimSpace(r.URL.Query().Get("route"))
 
 	// 公开路由

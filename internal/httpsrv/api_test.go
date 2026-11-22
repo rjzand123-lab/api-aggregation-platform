@@ -127,9 +127,16 @@ func TestUserAllowedTierMask(t *testing.T) {
 }
 
 // TestLevelName 等级名
+//
+// 文案必须与前端 static/js/key-tiers.js 的 LEVELS 逐位一致
+// （初级/中级/高级/赞助/特权）——后端曾用「普通/中等/最高/高级/特权」
+// 这套旧文案，导致后台列表显示「最高」而页面下拉标「高级」。
 func TestLevelName(t *testing.T) {
-	if app.LevelName(0) != "普通" || app.LevelName(2) != "最高" || app.LevelName(4) != "特权" {
-		t.Fatal("level names wrong")
+	want := []string{"初级", "中级", "高级", "赞助", "特权"}
+	for i, w := range want {
+		if got := app.LevelName(i); got != w {
+			t.Fatalf("LevelName(%d) = %q, want %q", i, got, w)
+		}
 	}
 }
 

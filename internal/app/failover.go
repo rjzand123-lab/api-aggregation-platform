@@ -46,6 +46,11 @@ type AttemptResult struct {
 	// Streamed 是否已向客户端输出过内容（流式短路判定用）
 	Streamed bool
 
+	// LastKey 最后尝试的那个密钥行（失败时也要落日志：否则
+	// request_logs 的 source_key_note 恒为空，排查时不知道是哪把 key 挂的）。
+	// 只在失败路径使用，成功路径由 FailoverResult.SourceKey 承载。
+	LastKey map[string]any
+
 	// 三段耗时绝对时间点（落 request_logs 的 recv_at/sent_at/resp_at）。
 	// 只有 Duration 总耗时无法区分瓶颈在网络、上游还是自身处理。
 	SentAt time.Time
@@ -155,12 +160,14 @@ func (a *App) ProxyWithFailover(
 	if final == nil {
 		final = &AttemptResult{Error: "上游请求失败（无可用密钥）"}
 	}
+	// 失败也要带上是哪把 key 挂的：之前恒为 nil，日志里
+	// source_key_id / source_key_note 全空，无法定位故障密钥。
 	return &FailoverResult{
 		RecvAt:    recvAt,
 		Client:    client,
 		Result:    final,
 		Source:    src,
-		SourceKey: nil,
+		SourceKey: final.LastKey,
 		Model:     clientModel,
 	}
 }
@@ -363,6 +370,10 @@ func (a *App) trySourceKeys(
 			}
 
 			passFail = at
+			// 记住最后一次真正发出请求的密钥：失败落日志时要写进
+			// request_logs.source_key_id / source_key_note，否则排查时
+			// 只知道「源内 N 个密钥均失败」，不知道是哪把 key。
+			passFail.LastKey = sk
 			roundCodes = append(roundCodes, at.HTTP)
 
 			// 连续 2 个 key 无 HTTP 响应：整条源可能有问题，停止本轮
@@ -430,14 +441,23 @@ func (a *App) trySourceKeys(
 		if passFail != nil {
 			*lastFail = passFail
 			if tried > 0 {
+				// 必须是「最后真正尝试的那把 key」，不能取 keys[0]：
+				// 密钥是随机起始顺序试的，取列表第一个会报错报成一把
+				// 根本没被尝试的 key，排查时直接找错对象。
 				who := "未知"
 				note := ""
-				for _, k := range keys {
-					if intOf(k, "id") > 0 {
-						who = "key#" + itoa(intOf(k, "id"))
-						note = strings.TrimSpace(strOf(k, "note"))
-						break
+				last := passFail.LastKey
+				if last == nil {
+					for _, k := range keys {
+						if intOf(k, "id") > 0 {
+							last = k
+							break
+						}
 					}
+				}
+				if last != nil {
+					who = "key#" + itoa(intOf(last, "id"))
+					note = strings.TrimSpace(strOf(last, "note"))
 				}
 				skipTxt := ""
 				if skipCnt > 0 {
@@ -448,8 +468,32 @@ func (a *App) trySourceKeys(
 				if hint != "" {
 					detail = "（" + hint + "）"
 				}
+				// 源名 + 实际发给上游的模型名：用户报障时最常问的就是
+				// 「到底调的是哪个模型、走的哪个源」，这些必须直接可读。
+				where := ""
+				if name := strings.TrimSpace(strOf(src, "name")); name != "" {
+					where = "源「" + name + "」"
+					if sid := intOf(src, "id"); sid > 0 {
+						where += "#" + itoa(sid)
+					}
+					where += " "
+				}
+				if m := strings.TrimSpace(strOf(body, "model")); m != "" {
+					where += "模型 " + m + "："
+				}
+				// passFail.Error 在「上游返回了 HTTP 错误但没有网络错误」时是空串
+				// （attempt 只在 res.Err != nil 时才填 Error）。这种情况直接展示
+				// 上游 HTTP 状态码，不要留一个空的消息再接括号提示。
+				reason := strings.TrimSpace(passFail.Error)
+				if reason == "" {
+					if passFail.HTTP > 0 {
+						reason = "上游返回 HTTP " + itoa(passFail.HTTP)
+					} else {
+						reason = "上游请求失败"
+					}
+				}
 				passFail.Error = "源内 " + itoa(tried) + " 个密钥均失败" + skipTxt +
-					"，最后尝试 " + who + "（" + note + "）：" + passFail.Error + detail
+					"，最后尝试 " + who + "（" + note + "）：" + where + reason + detail
 			}
 		}
 
@@ -648,6 +692,13 @@ func sanitizeChatMessages(body map[string]any) map[string]any {
 }
 
 // UpstreamFailHint 从上游错误体提取可读原因
+//
+// 顺序有讲究：**具体原因必须先于宽泛关键词**。
+// 历史 bug：`{"tool", "工具定义不被上游接受"}` 用了极宽的关键词 "tool"，
+// 且排在 model_not_found / rate_limit 之前 —— 于是上游返回
+// 「Model xxx is at capacity」这类错误体（其中可能含 tools 字段回显）
+// 也会被判成「工具定义不被上游接受」，真实原因被彻底掩盖。
+// 现在：精确短语在前，宽泛词在后，且 "tool" 只匹配工具相关的明确表述。
 func UpstreamFailHint(body string) string {
 	if body == "" {
 		return ""
@@ -655,19 +706,37 @@ func UpstreamFailHint(body string) string {
 	low := strings.ToLower(body)
 	type kw struct{ key, hint string }
 	for _, k := range []kw{
+		// —— 精确短语优先 ——
+		{"model_concurrency_rate_limit", "上游模型并发已达上限"},
+		{"model is at capacity", "上游模型并发已达上限"},
+		{"is at capacity", "上游模型并发已达上限"},
+		{"model_not_found", "上游无此模型"},
+		{"model not found", "上游无此模型"},
+		{"is not available", "上游无此模型（或该模型未开通）"},
+		{"does not exist", "模型不存在"},
+		{"context length exceeded", "上下文长度超限"},
 		{"context length", "上下文长度超限"},
 		{"context_length", "上下文长度超限"},
 		{"maximum context", "上下文长度超限"},
 		{"too many tokens", "token 数量超限"},
 		{"max_tokens", "max_tokens 参数超限"},
-		{"tool", "工具定义不被上游接受"},
-		{"model not found", "上游无此模型"},
-		{"does not exist", "模型不存在"},
 		{"insufficient", "上游额度不足"},
 		{"quota", "上游额度不足"},
+		{"rate_limit", "上游限流"},
 		{"rate limit", "上游限流"},
+		{"too many requests", "上游限流"},
 		{"unauthorized", "上游鉴权失败"},
 		{"invalid api key", "上游密钥无效"},
+		{"invalid_api_key", "上游密钥无效"},
+		// —— 工具相关：必须出现明确表述，避免 "tool" 误伤 ——
+		{"tool definition", "工具定义不被上游接受"},
+		{"tools is not supported", "该模型不支持工具调用"},
+		{"tool is not supported", "该模型不支持工具调用"},
+		{"does not support tools", "该模型不支持工具调用"},
+		{"unsupported tool", "工具定义不被上游接受"},
+		{"invalid tool", "工具定义不合法"},
+		{"tool_choice", "tool_choice 参数不被接受"},
+		{"function calling", "该模型不支持函数调用"},
 	} {
 		if strings.Contains(low, k.key) {
 			return k.hint

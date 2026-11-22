@@ -75,7 +75,13 @@ const Api = (() => {
           window.location.href = 'login.html';
         }
       }
-      throw new Error(msg);
+      // 调试开关打开时后端会附 debug:{at,raw,stack}。
+      // 早期这里把整个响应体丢掉，只剩一句「查询失败」，管理员开了调试
+      // 依然看不到文件:行号和堆栈——等于开关白开。这里挂到 Error 上供上层展示。
+      const err = new Error(msg);
+      if (j && j.debug) err.debug = j.debug;
+      err.status = resp.status;
+      throw err;
     }
     return j.data ?? {};
   }
@@ -85,7 +91,9 @@ const Api = (() => {
     try {
       return await request(url, opts);
     } catch (e) {
-      if (!silent) App.flash(e.message, true);
+      // 带 debug 详情时不在这里弹轻提示：调用方（AdminCommon.apiErr）
+      // 会用详情弹窗展示，两处都弹会连出两条重复提示。
+      if (!silent && !e.debug) App.flash(e.message, true);
       throw e;
     }
   }

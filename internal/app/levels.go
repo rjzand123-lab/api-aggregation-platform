@@ -15,21 +15,28 @@ func osWriteFile(p string, b []byte, m os.FileMode) error { return os.WriteFile(
 
 func osRemove(p string) error { return os.Remove(p) }
 
-// LevelName 用户等级名（0=普通 1=中等 2=最高 3=… 4=特权）
+// LevelName 用户等级名（与前端 KeyTiers.LEVELS 逐位一致）
+//
+// 五级：0 初级 / 1 中级 / 2 高级 / 3 赞助 / 4 特权。
+//
+// 历史 bug：这里曾用「普通/中等/最高/高级/特权」这套旧文案，
+// 而前端 static/js/key-tiers.js 的 LEVELS 是「初级/中级/高级/赞助/特权」。
+// 于是后台用户列表里 level=2 显示「最高」，前端下拉却标「高级」，
+// 同一行出现两个不同名字，管理员以为等级数据错乱。
 func LevelName(level int) string {
 	switch level {
 	case 0:
-		return "普通"
+		return "初级"
 	case 1:
-		return "中等"
+		return "中级"
 	case 2:
-		return "最高"
-	case 3:
 		return "高级"
+	case 3:
+		return "赞助"
 	case 4:
 		return "特权"
 	default:
-		return "普通"
+		return "初级"
 	}
 }
 
