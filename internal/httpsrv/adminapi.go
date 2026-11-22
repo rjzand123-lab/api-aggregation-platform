@@ -51,7 +51,9 @@ var adminRoutes = map[string]bool{
 	"geminicli_creds_check": true, "geminicli_probe": true, "iflow_probe": true,
 	"trae_probe": true, "trae_credits": true, "trae_checkin": true, "trae_rates": true,
 	"relay_checkin_save": true, "relay_checkin_all": true, "relay_credits_refresh": true,
-	"relay_probe": true, "trae_cred_parse": true, "trae_models_import": true,
+	"relay_device_reset": true, "relay_device_clear": true, "relay_credits_settings": true,
+	"relay_checkin_settings": true,
+	"relay_probe":            true, "trae_cred_parse": true, "trae_models_import": true,
 }
 
 // handleAdminAPI 管理端 API 入口
@@ -118,7 +120,9 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminSourceTest(w, r, route, sess)
 	case "models", "model_save", "model_toggle":
 		s.adminModels(w, r, route, sess)
-	case "relay_checkin_save", "relay_checkin_all", "relay_credits_refresh":
+	case "relay_checkin_save", "relay_checkin_all", "relay_credits_refresh",
+		"relay_device_reset", "relay_device_clear", "relay_credits_settings",
+		"relay_checkin_settings":
 		s.adminRelayAccount(w, r, route, sess)
 	case "relay_probe", "trae_cred_parse", "trae_models_import":
 		s.adminRelayProbeExtra(w, r, route, sess)

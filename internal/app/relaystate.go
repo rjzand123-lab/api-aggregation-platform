@@ -14,6 +14,9 @@ var RelayStateColumns = []string{
 	"last_checkin_state", "last_checkin_msg",
 	"credits_remain", "credits_total", "credits_consumed", "credits_ratio",
 	"credits_at", "credits_error",
+	// 设备身份：device_seed 非空时，machine/session 由它派生（后台可一键换一组）；
+	// 三个都为空 = 沿用按本机盐派生（默认行为，与升级前一致）
+	"device_seed", "device_machine", "device_session",
 }
 
 // RelayState 一个账号的反代状态
@@ -39,12 +42,12 @@ type RelayState struct {
 // RelayStateDefaults 默认值（与 PHP relay_state_defaults 一致）
 func RelayStateDefaults(accountKey string) RelayState {
 	return RelayState{
-		AccountKey:      accountKey,
-		CheckinStart:    "00:00",
-		CheckinEnd:      "23:59",
+		AccountKey:       accountKey,
+		CheckinStart:     "00:00",
+		CheckinEnd:       "23:59",
 		LastCheckinState: "",
-		LastCheckinMsg:  "",
-		CreditsError:    "",
+		LastCheckinMsg:   "",
+		CreditsError:     "",
 	}
 }
 

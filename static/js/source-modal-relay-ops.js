@@ -121,7 +121,167 @@ const RelayOps = (() => {
       }
     }
 
-    return { login, stopPoll, fetchModels, probe };
+    /**
+     * 设备身份设置：给选中的账号换一组新设备号。
+     *
+     * 下拉里的账号来自「账号凭据」区每一行的 account_key：
+     *   - 已保存的账号有 account_key（服务端派生，uid 或 k: 前缀）
+     *   - 新加未保存的行还没有，先保存再换
+     */
+    function bindDevice() {
+      const sel = document.getElementById('relay-device-account');
+      const btn = document.getElementById('relay-device-reset');
+      const tip = document.getElementById('relay-device-tip');
+      const out = document.getElementById('relay-device-result');
+      if (!sel || !btn) return;
+
+      const collect = () => {
+        const rows = Array.from(document.querySelectorAll('#skey-list .skey-row'));
+        sel.innerHTML = rows.map((row, i) => {
+          const key = row.dataset.accountKey || '';
+          const note = (row.querySelector('.skey-note') || {}).value || '';
+          const label = note || (key ? key.slice(0, 12) : '未保存账号 ' + (i + 1));
+          // 没有 account_key 的行不能换设备号（服务端定位不到）
+          return `<option value="${escAttr(key)}"${key ? '' : ' disabled'}>${escAttr(label)}${key ? '' : '（需先保存）'}</option>`;
+        }).join('') || '<option value="">还没有账号</option>';
+        if (tip) {
+          tip.textContent = rows.some(r => r.dataset.accountKey)
+            ? '选一个账号，点右侧按钮即可为该账号换一组新的设备号（只影响该账号）。'
+            : '还没有已保存的账号——先把凭据保存，再回来换设备号。';
+        }
+      };
+
+      sel.addEventListener('focus', collect);
+      sel.addEventListener('mousedown', collect);
+      collect();
+
+      btn.addEventListener('click', async () => {
+        const accountKey = sel.value || '';
+        if (!accountKey) { App.flash('请先选择一个已保存的账号', true); return; }
+        const sid = ctx.sourceId ? ctx.sourceId() : 0;
+        if (!sid) { App.flash('请先保存这个渠道，再更换设备号', true); return; }
+        btn.disabled = true;
+        const label = btn.textContent;
+        btn.textContent = '更换中…';
+        try {
+          const r = await call('relay_device_reset', { source_id: sid, account_key: accountKey });
+          if (out) {
+            out.style.display = '';
+            out.textContent = '已更换：Machine-ID ' + String(r.machine_id || '').slice(0, 12)
+              + '… / Session-ID ' + String(r.session_id || '').slice(0, 12) + '…（立即生效）';
+          }
+        } catch (e) {
+          App.flash('更换失败：' + e.message, true);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = label;
+        }
+      });
+    }
+
+    /** 自动化设置：积分刷新间隔 + 签到模式 */
+    function bindAutomation() {
+      const sel = document.getElementById('relay-credits-interval');
+      const customWrap = document.getElementById('relay-credits-custom-wrap');
+      const customInput = document.getElementById('relay-credits-custom');
+      const cTip = document.getElementById('relay-credits-interval-tip');
+      const modeSel = document.getElementById('relay-checkin-mode');
+      const fixedWrap = document.getElementById('relay-checkin-fixed-wrap');
+      const timeInput = document.getElementById('relay-checkin-time');
+      const mTip = document.getElementById('relay-checkin-mode-tip');
+      const sid = ctx.sourceId ? ctx.sourceId() : 0;
+
+      /** 把下拉的值换算成秒（自定义读输入框分钟数） */
+      const intervalSeconds = () => {
+        const v = sel ? sel.value : '';
+        if (v === 'custom') {
+          const m = Number(customInput ? customInput.value : 0);
+          return Math.max(1, Math.min(1440, m || 5)) * 60;
+        }
+        return Number(v) || 300;
+      };
+
+      const syncCustom = () => {
+        if (customWrap) customWrap.style.display = (sel && sel.value === 'custom') ? '' : 'none';
+      };
+      if (sel) sel.addEventListener('change', () => { syncCustom(); saveCreditsInterval(); });
+      if (customInput) customInput.addEventListener('change', saveCreditsInterval);
+
+      // 首次加载：读服务端当前值回填
+      call('relay_credits_settings', {}).then(r => {
+        const sec = Number(r.interval) || 300;
+        if (sel) {
+          const hit = Array.from(sel.options).find(o => Number(o.value) === sec);
+          if (hit) sel.value = String(sec);
+          else { sel.value = 'custom'; if (customInput) customInput.value = String(Math.round(sec / 60)); }
+        }
+        syncCustom();
+        if (cTip) cTip.textContent = '当前：每 ' + Math.round(sec / 60) + ' 分钟自动刷新一次积分（后台定时任务执行）。';
+      }).catch(() => { syncCustom(); });
+
+      async function saveCreditsInterval() {
+        const sec = intervalSeconds();
+        try {
+          const r = await call('relay_credits_settings', { interval: sec });
+          if (cTip) cTip.textContent = '已保存：每 ' + Math.round((r.interval || sec) / 60) + ' 分钟刷新一次。';
+        } catch (e) {
+          if (cTip) cTip.textContent = '保存失败：' + e.message;
+        }
+      }
+
+      // 签到模式：关 / 固定时间 / 当日随机
+      const syncFixed = () => {
+        if (fixedWrap) fixedWrap.style.display = (modeSel && modeSel.value === 'fixed') ? '' : 'none';
+      };
+      if (modeSel) modeSel.addEventListener('change', () => { syncFixed(); saveCheckinMode(); });
+      if (timeInput) timeInput.addEventListener('change', saveCheckinMode);
+
+      call('relay_checkin_settings', { source_id: sid }).then(r => {
+        if (!modeSel) return;
+        if (!r.enabled) modeSel.value = 'off';
+        else if (r.mode === 'fixed') modeSel.value = 'fixed';
+        else modeSel.value = 'random';
+        if (timeInput && r.start) timeInput.value = r.start === '00:00' ? '09:00' : r.start;
+        syncFixed();
+        if (mTip) mTip.textContent = r.enabled
+          ? (r.mode === 'fixed'
+            ? '每天固定 ' + r.start + ' 签到。'
+            : '每天在 ' + r.start + '–' + r.end + ' 之间随机挑一个时间签到（更像真人，降低风控概率）。')
+          : '自动签到已关闭，只能在账号区手动点「一键签到」。';
+      }).catch(() => { syncFixed(); });
+
+      async function saveCheckinMode() {
+        const mode = modeSel ? modeSel.value : 'random';
+        if (!sid) { if (mTip) mTip.textContent = '先保存渠道后才能设置自动签到。'; return; }
+        const time = timeInput ? timeInput.value : '09:00';
+        const body = {
+          source_id: sid,
+          enabled: mode === 'off' ? 0 : 1,
+          mode,
+        };
+        if (mode === 'fixed') { body.start = time; body.end = time; }
+        else { body.start = '00:00'; body.end = '23:59'; }
+        try {
+          await call('relay_checkin_settings', body);
+          if (mTip) {
+            mTip.textContent = mode === 'off'
+              ? '已关闭自动签到。'
+              : (mode === 'fixed' ? '已保存：每天 ' + time + ' 签到。' : '已保存：每天 00:00–23:59 内随机签到。');
+          }
+        } catch (e) {
+          if (mTip) mTip.textContent = '保存失败：' + e.message;
+        }
+      }
+    }
+
+    /** 属性值转义：账号备注来自用户输入，不能直接拼进 HTML 属性 */
+    function escAttr(s) {
+      return String(s).replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      })[ch]);
+    }
+
+    return { login, stopPoll, fetchModels, probe, bindDevice, bindAutomation };
   }
 
   return { create };

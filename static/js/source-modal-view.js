@@ -35,11 +35,13 @@ window.SourceModalView = (() => {
     <div class="mtool">
       <input type="text" id="models-input" placeholder="输入关键词过滤下方列表，或输入模型名（逗号分隔）后回车添加">
       <button type="button" class="btn ghost sm" id="models-add">添加</button>
-      <button type="button" class="btn ghost sm" id="models-fetch">从 API 获取</button>
+      <button type="button" class="btn ghost sm" id="models-fetch">获取模型列表（含倍率）</button>
+      <button type="button" class="btn ghost sm" id="relay-probe-inline" style="display:none;">实测思考档位</button>
       <button type="button" class="btn ghost sm" id="models-speed">一键测速</button>
     </div>
     ${isEdit ? '' : '<p class="fld-hint">为安全起见，需先保存该源，再重新打开编辑弹窗，才能从 API 获取模型列表。</p>'}
     <div id="models-tip" class="hint" style="display:none;"></div>
+    <div id="relay-effort-tip" class="relay-tip" style="display:none;"></div>
     <div class="models-box" id="models-box"></div>`);
 
   /** 模型分类下拉（0 免费 / 1 中等 / 2 高级 / 3 付费） */
@@ -87,6 +89,7 @@ window.SourceModalView = (() => {
 
         <div id="relay-ck-bar" style="display:none;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 4px;padding:8px 10px;border:1px solid var(--line-soft);border-radius:9px;background:var(--bg-2);">
           <span class="hint" style="margin:0;font-weight:600;">账号操作</span>
+          <button type="button" class="btn sm ghost" id="relay-credits-all" style="display:none;">一键查积分（全部账号）</button>
           <button type="button" class="btn sm primary" id="relay-checkin-all" style="display:none;">一键签到（全部账号）</button>
           <span class="hint" id="relay-checkin-all-tip" style="margin:0;display:none;"></span>
         </div>

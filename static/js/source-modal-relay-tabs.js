@@ -132,6 +132,8 @@ const SourceRelayTabs = (() => {
         // 复用模型子模块的合并逻辑（保留已有勾选、写入倍率）
         onModels: list => { if (c.mergeModels) c.mergeModels(list); },
         firstEnabledModel: () => (c.models.find(m => m.on) || {}).id || '',
+        // 当前源 id（0 = 新增未保存）：设备号更换、签到与积分设置都要它
+        sourceId: () => (c.src && c.src.id ? Number(c.src.id) : 0),
       });
     };
 

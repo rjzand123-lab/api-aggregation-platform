@@ -109,6 +109,22 @@ td b { color: var(--ink); font-weight: 600; }
 }
 .skey-meta .skey-credit-btn:disabled { opacity: .55; cursor: default; }
 
+/* 账号行内的套餐明细：多套餐时按条列出（单套餐不显示，避免冗余） */
+.skey-meta .skey-credit-detail {
+  display: flex; flex-wrap: wrap; gap: 6px 12px;
+  width: 100%; margin-top: 4px;
+}
+.skey-meta .skey-credit-pkg {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  padding: 2px 8px; border-radius: 7px;
+  background: rgba(var(--mid-rgb), .07);
+  border: 1px solid rgba(var(--mid-rgb), .18);
+  font-size: 11px; color: var(--ink-dim); white-space: nowrap;
+}
+.skey-meta .skey-credit-pkg b { color: var(--ink); font-weight: 600; }
+.skey-meta .skey-credit-pkg i { font-style: normal; font-family: var(--mono); }
+.skey-meta .skey-credit-pkg em { font-style: normal; opacity: .7; }
+
 .model-item .mi-on, .model-item .mi-vis { display: flex; align-items: center; gap: 4px; color: var(--ink-dim); font-size: 11.5px; white-space: nowrap; }
 .model-item input[type=checkbox] { width: auto; accent-color: var(--amber); margin: 0; }
 /* 模型标签区：免费/图片/编程/聊天 勾选 + 测速延迟 */

@@ -134,8 +134,34 @@ const SourceAccountInfo = (() => {
     const cbtn = row.querySelector('[data-credit-btn]');
     if (cbtn) cbtn.style.display = raw === '' ? 'none' : '';
 
+    // 套餐明细区：查到多套餐时按条列出（用户要的"详细积分列"）
+    const detail = row.querySelector('[data-credit-detail]');
+    if (detail) {
+      const pkgs = (untouched && row.__credit && Array.isArray(row.__credit.packages))
+        ? row.__credit.packages : [];
+      if (pkgs.length > 1) {
+        detail.innerHTML = pkgs.map(p => `
+          <span class="skey-credit-pkg">
+            <b>${escHtml(String(p.name || '套餐'))}</b>
+            <i>剩 ${num(p.remain)}${p.capacity ? ' / 共 ' + num(p.capacity) : ''}</i>
+            ${p.end_time ? `<em>到期 ${escHtml(String(p.end_time))}</em>` : ''}
+          </span>`).join('');
+        detail.style.display = '';
+      } else {
+        detail.innerHTML = '';
+        detail.style.display = 'none';
+      }
+    }
+
     if (meta) meta.style.display = (accText || credit || raw !== '') ? '' : 'none';
     return { label: accText, credit };
+  }
+
+  /** 极简转义：套餐名来自上游，不能直接当 HTML 插入 */
+  function escHtml(s) {
+    return String(s).replace(/[&<>"']/g, ch => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[ch]);
   }
 
   /** 刷新全部行，并把账号汇总写到「账号凭据」标题下（未展开也能看出有几个号） */
@@ -202,9 +228,10 @@ const SourceAccountInfo = (() => {
     try { row.__credit = JSON.parse(raw); } catch (e) { row.__credit = null; }
   }
 
-  /** 弹窗挂载后调用：protocolHint 为源自身协议（下拉尚未赋值时兜底） */
-  function mount(protocolHint) {
+  /** 弹窗挂载后调用：protocolHint 为源自身协议，srcId 为源 id（新增传 0） */
+  function mount(protocolHint, srcId) {
     fallbackProto = String(protocolHint || '').trim();
+    currentSrcId = Number(srcId) > 0 ? Number(srcId) : 0;
     document.querySelectorAll('#skey-list .skey-row').forEach(row => {
       const input = row.querySelector('.skey-val');
       row.__savedVal = input ? input.value : '';
@@ -250,7 +277,10 @@ const SourceAccountInfo = (() => {
     const old = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = '查询中…'; }
     try {
-      const r = await call(route, { credential: cred });
+      // 带上 source_id：后端据此把结果写进 relay_account_state，
+      // 否则弹窗一关积分就没了（只更新了前端内存）。
+      // 新源尚未保存时 source_id 为 0，后端只返回结果不写库。
+      const r = await call(route, { credential: cred, source_id: currentSourceId() });
       // 两种返回结构：
       //   workbuddy → { total, accounts:[{name,remain,capacity,end_time}] }
       //   trae      → { total, remain, consumed, ratio }（顶层扁平，无 accounts）
@@ -268,11 +298,12 @@ const SourceAccountInfo = (() => {
       row.__credit = {
         remain,
         total: totalCap,
-        // 套餐明细留给 title 悬停看，行内只放"剩余 x / 总额 y"保持紧凑
         packages: accounts,
       };
+      // 后端回传的 account_key 写回行，后续一键查询/刷新能精确定位该账号
+      if (r.account_key) row.dataset.accountKey = String(r.account_key);
       refresh();
-      return { ok: true };
+      return { ok: true, data: r };
     } catch (e) {
       row.__credit = { error: e.message || '查询失败' };
       refresh();
@@ -282,5 +313,12 @@ const SourceAccountInfo = (() => {
     }
   }
 
-  return { mount, refresh, bindRow, applyBulk, label, fetchCreditsForRow, bindCreditButtons };
+  // 当前弹窗的源 id（0 = 新增、尚未保存）。由 mount 注入，
+  // 因为弹窗 DOM 里没有承载源 id 的隐藏字段。
+  let currentSrcId = 0;
+
+  /** 当前弹窗正在编辑的源 id（新源为 0） */
+  function currentSourceId() {
+    return currentSrcId;
+  }  return { mount, refresh, bindRow, applyBulk, label, fetchCreditsForRow, bindCreditButtons, currentSourceId };
 })();

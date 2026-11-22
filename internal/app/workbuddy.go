@@ -273,10 +273,6 @@ func (a *App) relayDeviceDigest(purpose, accountKey string) string {
 //
 // 默认是本项目的常量；环境变量可覆盖成插件的命名空间，以便两边算出同一组设备号
 // （需同时指向同一份盐，见 workbuddyDeviceSaltFileEnv）。
-// relayDeviceNamespaceValue 实际使用的派生命名空间
-//
-// 默认是本项目的常量；环境变量可覆盖成插件的命名空间，以便两边算出同一组设备号
-// （需同时指向同一份盐，见 workbuddyDeviceSaltFileEnv）。
 // 用 sync.Once 缓存：本函数在每次上游请求的摘要计算里被调用。
 func relayDeviceNamespaceValue() string {
 	deviceNamespaceOnce.Do(func() {
@@ -290,7 +286,18 @@ func relayDeviceNamespaceValue() string {
 }
 
 // relayDeviceWorkBuddy WorkBuddy 设备头：36 位小写十六进制
+//
+// 两种来源（后者优先）：
+//  1. 默认：本机盐 + 账号 uid 派生 → 同一账号稳定，不同账号不同（自动隔离）
+//  2. 覆盖：relay_account_state 里为该账号存了 device_machine/device_session
+//     （后台「更换设备」按钮写入）→ 直接用存的值
+//
+// 之所以要覆盖档：上游把设备号当风控维度，用户被标记时需要换一组干净的设备号，
+// 而本机盐是全局的、改了会影响所有账号。按账号覆盖才是对的粒度。
 func (a *App) relayDeviceWorkBuddy(accountKey string) (machine, session string) {
+	if ov := a.relayDeviceOverride(accountKey); ov != nil {
+		return ov[0], ov[1]
+	}
 	m := a.relayDeviceDigest("machine", accountKey)
 	s := a.relayDeviceDigest("session", accountKey)
 	if m == "" || s == "" {

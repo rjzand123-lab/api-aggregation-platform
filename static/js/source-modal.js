@@ -36,6 +36,7 @@ const SourceModal = (() => {
           <span class="skey-credit" data-credit data-credit-json="${App.esc(k.credits ? JSON.stringify(k.credits) : '')}"></span>
           <button type="button" class="btn sm ghost skey-credit-btn" data-credit-btn
                   title="用本行凭据查询该账号的剩余积分（不消耗额度）">查积分</button>
+          <span class="skey-credit-detail" data-credit-detail style="display:none;"></span>
         </span>
         <label class="skey-en"><input type="checkbox" class="skey-on" ${k.enabled === false ? '' : 'checked'}>启用</label>
         <button type="button" class="btn sm danger skey-del">删除</button>
@@ -95,7 +96,8 @@ const SourceModal = (() => {
         + '<span class="skey-acc" data-acc data-fallback=""></span>'
         + '<span class="skey-credit" data-credit data-credit-json=""></span>'
         + '<button type="button" class="btn sm ghost skey-credit-btn" data-credit-btn'
-        + ' title="用本行凭据查询该账号的剩余积分（不消耗额度）">查积分</button></span>'
+        + ' title="用本行凭据查询该账号的剩余积分（不消耗额度）">查积分</button>'
+        + '<span class="skey-credit-detail" data-credit-detail style="display:none;"></span></span>'
         + '<label class="skey-en"><input type="checkbox" class="skey-on" checked>启用</label>'
         + '<button type="button" class="btn sm danger skey-del">删除</button>';
       list.appendChild(div);
@@ -113,7 +115,7 @@ const SourceModal = (() => {
     document.querySelectorAll('.skey-row').forEach(bindSkeyRow);
     // 反代凭据行显示账号身份与积分（Trae 账号名/UID、WorkBuddy uid·域名），
     // 未展开「账号凭据」时也能在标题下看到当前有几个号
-    if (typeof SourceAccountInfo !== 'undefined') SourceAccountInfo.mount(src?.protocol || '');
+    if (typeof SourceAccountInfo !== 'undefined') SourceAccountInfo.mount(src?.protocol || '', src ? src.id : 0);
     // 账号凭据上方的「一键签到（全部账号）」；新增渠道 srcId=0 时点击会提示先保存
     if (typeof SourceAccountBulk !== 'undefined') {
       SourceAccountBulk.init({ srcId: src ? src.id : 0, protocol: src?.protocol || '', apiBase });

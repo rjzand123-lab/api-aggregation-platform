@@ -209,6 +209,199 @@ func (s *Server) adminRelayAccount(w http.ResponseWriter, r *http.Request, route
 			"summary":   sum,
 		})
 
+	case "relay_checkin_settings":
+		// 自动签到的读/写：关 / 固定时间 / 当日窗口内随机
+		//
+		// 签名（写）：
+		//   source_id  必填
+		//   enabled    0 关闭 / 1 开启
+		//   mode       fixed | random（enabled=1 时有意义）
+		//   start/end  fixed 时两者相同；random 时通常 00:00–23:59
+		//
+		// 读（不带 enabled）返回该源当前配置，供弹窗回填下拉。
+		sid := appInt(body, "source_id")
+		if sid <= 0 {
+			apiErr(w, "缺少 source_id", 400)
+			return
+		}
+		if _, ok := body["enabled"]; !ok {
+			// 读：取该源第一个账号的状态行作为代表（同一源的签到设置是同源的）
+			var enabled, start, end any
+			row, qerr := s.App.DB.QueryRow(
+				"SELECT checkin_enabled, checkin_start, checkin_end FROM relay_account_state WHERE source_id = ? ORDER BY id ASC LIMIT 1", sid)
+			if qerr == nil && row != nil {
+				enabled = intOfAny(row, "checkin_enabled")
+				start = strOf(row, "checkin_start")
+				end = strOf(row, "checkin_end")
+			}
+			mode := "random"
+			if s, _ := start.(string); s != "" && end != nil {
+				if e, _ := end.(string); s != "" && s == e {
+					mode = "fixed"
+				}
+			}
+			isOn := false
+			if n, ok := enabled.(int); ok && n == 1 {
+				isOn = true
+			}
+			apiOK(w, map[string]any{
+				"enabled": isOn,
+				"mode":    mode,
+				"start":   start,
+				"end":     end,
+			})
+			return
+		}
+
+		on := appInt(body, "enabled") == 1
+		mode := strings.TrimSpace(strOf(body, "mode"))
+		if mode != "fixed" {
+			mode = "random"
+		}
+		start := strings.TrimSpace(strOf(body, "start"))
+		end := strings.TrimSpace(strOf(body, "end"))
+		if mode == "fixed" {
+			if app.RelayScheduleTimeNorm(start) == "" {
+				start = "09:00"
+			}
+			end = start
+		} else {
+			start, end = "00:00", "23:59"
+		}
+		// 时间窗必须同日且 end > start（跨零点明确拒绝，见 relayschedule.go）
+		if on && app.RelayScheduleWindow(start, end) == nil {
+			apiErr(w, "时间窗非法：结束时间必须晚于开始时间（不支持跨零点）", 400)
+			return
+		}
+
+		enabledVal := 0
+		if on {
+			enabledVal = 1
+		}
+		// 下次签到时间：开启时按新的时间窗重排一次，关闭时清空
+		var next any
+		if on {
+			next = app.RelayScheduleNext(time.Now().Unix(), start, end, s.App.Loc())
+		}
+		fields := map[string]any{
+			"checkin_enabled": enabledVal,
+			"checkin_start":   start,
+			"checkin_end":     end,
+			"next_checkin_at": next,
+		}
+		// 该源下所有账号一起改：签到策略是渠道级设置，不是单账号设置
+		keys := s.App.SourceKeysEnabled(sid)
+		src, qerr := s.App.DB.QueryRow("SELECT protocol FROM api_sources WHERE id = ?", sid)
+		protocol := ""
+		if qerr == nil && src != nil {
+			protocol = strOf(src, "protocol")
+		}
+		n := 0
+		for _, k := range keys {
+			plain := s.App.KeyDecrypt(strOf(k, "key_value"))
+			if plain == "" {
+				continue
+			}
+			acctKey := app.RelayAccountKey(protocol, plain)
+			if acctKey == "" {
+				continue
+			}
+			f := map[string]any{"protocol": protocol}
+			for kk, vv := range fields {
+				f[kk] = vv
+			}
+			if err := s.App.RelayStateUpsert(sid, acctKey, f); err != nil {
+				log.Printf("relay_checkin_settings: 保存失败 source=%d key=%s: %v", sid, acctKey, err)
+				continue
+			}
+			n++
+		}
+		apiOK(w, map[string]any{
+			"enabled": on,
+			"mode":    mode,
+			"start":   start,
+			"end":     end,
+			"updated": n,
+		})
+
+	case "relay_credits_settings":
+		// 积分自动刷新间隔的读写（GET 语义用 POST 也一样，避免多一条路由）
+		//
+		// options：GitHub 上常见的档位（5/10/20/30/60 分钟）+ 自定义秒数。
+		// 后端统一存秒，前端只管展示。
+		if len(body) == 0 || strOf(body, "interval") == "" {
+			apiOK(w, map[string]any{
+				"interval": s.App.RelayCreditsTTLSeconds(),
+				"options":  []int{300, 600, 1200, 1800, 3600},
+			})
+			return
+		}
+		sec := appInt(body, "interval")
+		if sec < 60 || sec > 86400 {
+			apiErr(w, "刷新间隔需在 1 分钟到 24 小时之间", 400)
+			return
+		}
+		if err := s.App.SettingPut(app.RelayCreditsIntervalKey, itoa(sec)); err != nil {
+			apiErr(w, "保存失败："+err.Error(), 500)
+			return
+		}
+		apiOK(w, map[string]any{"interval": s.App.RelayCreditsTTLSeconds()})
+
+	case "relay_device_reset":
+		// 一键给某账号换一组设备号（X-Machine-ID / X-Session-ID）
+		//
+		// 为什么需要：上游把设备号当风控维度。账号被标记时换一组干净的设备号
+		// 往往就能恢复，而默认设备号由本机盐派生、改盐会影响全站所有账号。
+		// 这里按账号覆盖，只影响被点的那一个。
+		sid := appInt(body, "source_id")
+		accountKey := strings.TrimSpace(strOf(body, "account_key"))
+		if sid <= 0 || accountKey == "" {
+			apiErr(w, "缺少 source_id 或 account_key", 400)
+			return
+		}
+		src, qerr := s.App.DB.QueryRow("SELECT * FROM api_sources WHERE id = ?", sid)
+		if qerr != nil || src == nil {
+			apiErr(w, "源不存在", 400)
+			return
+		}
+		machine, session := app.NewRelayDevicePair()
+		fields := map[string]any{
+			"protocol":       strOf(src, "protocol"),
+			"device_machine": machine,
+			"device_session": session,
+			"device_seed":    "manual-" + machine[:8],
+		}
+		if err := s.App.RelayStateUpsert(sid, accountKey, fields); err != nil {
+			apiErr(w, "保存设备号失败："+err.Error(), 500)
+			return
+		}
+		// 清缓存，让新设备号立刻生效（不必等 TTL）
+		app.RelayDeviceOverrideClear(accountKey)
+		apiOK(w, map[string]any{
+			"machine_id": machine,
+			"session_id": session,
+		})
+
+	case "relay_device_clear":
+		// 恢复默认：删掉覆盖档，回到"按本机盐派生"
+		sid := appInt(body, "source_id")
+		accountKey := strings.TrimSpace(strOf(body, "account_key"))
+		if sid <= 0 || accountKey == "" {
+			apiErr(w, "缺少 source_id 或 account_key", 400)
+			return
+		}
+		fields := map[string]any{
+			"device_machine": "",
+			"device_session": "",
+			"device_seed":    "",
+		}
+		if err := s.App.RelayStateUpsert(sid, accountKey, fields); err != nil {
+			apiErr(w, "恢复默认设备号失败："+err.Error(), 500)
+			return
+		}
+		app.RelayDeviceOverrideClear(accountKey)
+		apiOK(w, map[string]any{"ok": true})
+
 	case "relay_credits_refresh":
 		sid := appInt(body, "source_id")
 		accountKey := strings.TrimSpace(strOf(body, "account_key"))

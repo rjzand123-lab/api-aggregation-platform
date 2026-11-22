@@ -18,6 +18,7 @@ const SourceAccountBulk = (() => {
   let apiBase = '/api/admin.php';
 
   const btn = () => document.getElementById('relay-checkin-all');
+  const allBtn = () => document.getElementById('relay-credits-all');
   const tipEl = () => document.getElementById('relay-checkin-all-tip');
 
   function showTip(text) {
@@ -33,9 +34,12 @@ const SourceAccountBulk = (() => {
     const ok = SUPPORTED.indexOf(protocol) !== -1;
     const b = btn();
     if (b) b.style.display = ok ? '' : 'none';
+    // 一键查积分：只有实现了"按凭据查积分"的协议才给入口
+    const ab = allBtn();
+    if (ab) ab.style.display = creditsRouteOf() ? '' : 'none';
     // 整条「账号操作」栏一起显隐：不支持签到的渠道不该留下一条空壳
     const bar = document.getElementById('relay-ck-bar');
-    if (bar) bar.style.display = ok ? 'flex' : 'none';
+    if (bar) bar.style.display = (ok || creditsRouteOf()) ? 'flex' : 'none';
   }
 
   /** 进度/失败明细拼成一行提示，失败项带上服务端给的原因 */
@@ -85,8 +89,57 @@ const SourceAccountBulk = (() => {
       b.dataset.bound = '1';
       b.addEventListener('click', run);
     }
+    const ab = allBtn();
+    if (ab && ab.dataset.bound !== '1') {
+      ab.dataset.bound = '1';
+      ab.addEventListener('click', runAllCredits);
+    }
     setProtocol(o.protocol || '');
   }
+
+  /**
+   * 一键查询全部账号的积分。
+   *
+   * 与签到不同：积分查询是只读的（不消耗额度、不改上游状态），
+   * 所以这里逐个账号调用行内同一个查询接口，结果就地写回每一行，
+   * 复用的也是 SourceAccountInfo 那套渲染，两条路径不会出现
+   * "签到能更新、查积分不更新"的分叉。
+   *
+   * 未保存的新账号（source_id=0）无从查起，直接跳过并在提示里说明。
+   */
+  async function runAllCredits() {
+    const ab = allBtn();
+    if (!ab) return;
+    if (typeof SourceAccountInfo === 'undefined') return;
+    const rows = Array.from(document.querySelectorAll('#skey-list .skey-row'))
+      .filter(row => (row.querySelector('.skey-val') || {}).value);
+    if (!rows.length) {
+      showTip('还没有账号凭据可查询');
+      return;
+    }
+    ab.disabled = true;
+    const label = ab.textContent;
+    let ok = 0;
+    let fail = 0;
+    for (let i = 0; i < rows.length; i++) {
+      ab.textContent = '查询中 ' + (i + 1) + '/' + rows.length + '…';
+      const r = await SourceAccountInfo.fetchCreditsForRow(
+        rows[i],
+        (route, body) => Api.call(apiBase + '?route=' + route, { method: 'POST', body, csrf: true }),
+        creditsRouteOf()
+      );
+      if (r.ok) ok++; else fail++;
+    }
+    ab.disabled = false;
+    ab.textContent = label;
+    showTip('积分已刷新：成功 ' + ok + ' 个' + (fail ? '，失败 ' + fail + ' 个' : ''));
+  }
+
+  /** 积分路由：目前只有 WorkBuddy / Trae 实现了按凭据查询 */
+  function creditsRouteOf() {
+    return { workbuddy: 'wb_credits', trae: 'trae_credits' }[protocol] || '';
+  }
+
 
   return { init, setProtocol };
 })();

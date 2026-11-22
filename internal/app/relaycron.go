@@ -25,13 +25,37 @@ import (
 )
 
 const (
-	// RelayCreditsTTL 积分缓存时长（秒）
-	RelayCreditsTTL = 1800
+	// RelayCreditsTTLDefault 积分缓存时长默认值（秒）= 5 分钟
+	//
+	// 可被 settings 的 relay_credits_interval 覆盖（后台「积分刷新间隔」）。
+	// 默认 5 分钟：反代额度变化不频繁，但用户盯着数字时需要相对及时。
+	RelayCreditsTTLDefault = 300
+	// RelayCreditsIntervalKey settings 里保存积分刷新间隔的键（单位秒）
+	RelayCreditsIntervalKey = "relay_credits_interval"
 	// RelayCreditsPerRun 每轮最多刷新的账号数
 	RelayCreditsPerRun = 2
 	// RelayCheckinPerRun 每轮最多执行的签到次数
 	RelayCheckinPerRun = 3
 )
+
+// RelayCreditsTTLSeconds 当前生效的积分刷新间隔（秒）
+//
+// 读 settings，非法/未设置时回落到默认 5 分钟。下限 60 秒、上限 24 小时，
+// 防止配置成 0（每轮都刷，把上游打爆）或离谱的大值。
+func (a *App) RelayCreditsTTLSeconds() int {
+	raw := a.SettingGet(RelayCreditsIntervalKey, "")
+	if raw == "" {
+		return RelayCreditsTTLDefault
+	}
+	n := AtoiSafe(raw)
+	if n < 60 {
+		n = 60
+	}
+	if n > 86400 {
+		n = 86400
+	}
+	return n
+}
 
 // RelayAccountInfo 一个反代账号（含明文凭据）
 type RelayAccountInfo struct {
@@ -269,7 +293,7 @@ func (a *App) RelayCronRun() RelayCronSummary {
 	sum := RelayCronSummary{}
 	rows, err := a.DB.Query(
 		`SELECT id, protocol FROM api_sources
-		 WHERE user_id IS NULL AND status = 1 AND protocol IN (`+relayAccountProtocolSQL+`)
+		 WHERE user_id IS NULL AND status = 1 AND protocol IN (` + relayAccountProtocolSQL + `)
 		 ORDER BY id ASC`)
 	if err != nil {
 		return sum
@@ -295,6 +319,9 @@ func (a *App) RelayCronRun() RelayCronSummary {
 
 	var creditTasks []creditTask
 	var checkinTasks []checkinTask
+
+	// 积分刷新间隔（秒）：本轮统一取值，避免循环内反复读 settings
+	creditsTTL := a.RelayCreditsTTLSeconds()
 
 	for _, src := range sources {
 		for _, acc := range a.RelayAccountKeys(src.ID, src.Protocol) {
@@ -329,7 +356,7 @@ func (a *App) RelayCronRun() RelayCronSummary {
 			if st.CreditsAt != nil {
 				at = *st.CreditsAt
 			}
-			if at <= 0 || now.Unix()-at >= RelayCreditsTTL {
+			if at <= 0 || now.Unix()-at >= int64(creditsTTL) {
 				creditTasks = append(creditTasks, creditTask{
 					sid: acc.SourceID, at: at, keyID: acc.KeyID,
 					protocol: acc.Protocol, key: acc.AccountKey, plain: acc.Plain,

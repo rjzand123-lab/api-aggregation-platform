@@ -63,12 +63,67 @@ const RelayWb = (() => {
     <div class="fsec">
       <div class="fsec-h">
         <div class="fsec-t">
-          <b>思考档位实测</b>
-          <span>对首个已启用模型发探测请求，确认其接受哪些 reasoning_effort 档位（消耗少量积分）</span>
+          <b>设备身份</b>
+          <span>每个账号登录后自动生成一组专属设备号（互不相同）；被上游风控时可为该账号换一组新的</span>
         </div>
       </div>
-      <button type="button" class="btn ghost" id="relay-probe" style="width:100%;">实测思考档位</button>
-      <div id="relay-effort-tip" class="relay-tip" style="display:none;"></div>
+      <div id="relay-device-box" class="relay-callout">
+        <p class="hint" id="relay-device-tip" style="margin:0;">
+          点「查积分」定位到具体账号后，可在此为该账号更换设备号。
+        </p>
+        <div class="row" style="margin-top:8px;">
+          <div>
+            <label>目标账号</label>
+            <select id="relay-device-account"></select>
+          </div>
+          <div>
+            <label>&nbsp;</label>
+            <button type="button" class="btn ghost" id="relay-device-reset" style="width:100%;">随机更换设备号</button>
+          </div>
+        </div>
+        <p class="hint" id="relay-device-result" style="margin:8px 0 0;display:none;"></p>
+      </div>
+    </div>
+    <div class="fsec">
+      <div class="fsec-h">
+        <div class="fsec-t">
+          <b>自动化</b>
+          <span>积分多久刷新一次、是否自动签到以及签到时间策略</span>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>积分刷新间隔</label>
+          <select id="relay-credits-interval">
+            <option value="300">5 分钟（推荐）</option>
+            <option value="600">10 分钟</option>
+            <option value="1200">20 分钟</option>
+            <option value="1800">30 分钟</option>
+            <option value="3600">1 小时</option>
+            <option value="custom">自定义…</option>
+          </select>
+        </div>
+        <div id="relay-credits-custom-wrap" style="display:none;">
+          <label>自定义（分钟）</label>
+          <input type="number" id="relay-credits-custom" min="1" max="1440" value="5">
+        </div>
+      </div>
+      <p class="hint" id="relay-credits-interval-tip" style="margin:6px 0 0;"></p>
+      <div class="row" style="margin-top:10px;">
+        <div>
+          <label>自动签到</label>
+          <select id="relay-checkin-mode">
+            <option value="off">关闭（仅手动）</option>
+            <option value="fixed">开启 · 固定时间</option>
+            <option value="random">开启 · 当日 00:00–23:59 内随机</option>
+          </select>
+        </div>
+        <div id="relay-checkin-fixed-wrap" style="display:none;">
+          <label>每天签到时间</label>
+          <input type="time" id="relay-checkin-time" value="09:00">
+        </div>
+      </div>
+      <p class="hint" id="relay-checkin-mode-tip" style="margin:6px 0 0;"></p>
     </div>`;
 
   /** 把操作区按钮接到 RelayOps（每次重绘后重新接，旧 DOM 已丢弃） */
@@ -77,6 +132,11 @@ const RelayWb = (() => {
     on('relay-login', ops.login);
     on('relay-fetch-models', ops.fetchModels);
     on('relay-probe', ops.probe);
+    // 模型区内的「实测思考档位」按钮（位置按用户要求放在一键测速之前）
+    on('relay-probe-inline', ops.probe);
+    // 设备号与自动化设置
+    if (ops.bindDevice) ops.bindDevice();
+    if (ops.bindAutomation) ops.bindAutomation();
   }
 
   return { topHtml, opsHtml, bind };

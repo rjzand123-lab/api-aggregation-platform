@@ -9,8 +9,10 @@
 package httpsrv
 
 import (
+	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"aiapigo/internal/app"
 )
@@ -110,19 +112,70 @@ func (s *Server) adminRelay(w http.ResponseWriter, r *http.Request, route string
 		apiOK(w, map[string]any{"models": items, "url": url})
 
 	case "wb_credits":
-		_, plain, msg := s.relayCredential(r)
-		if msg != "" {
+		// 先解析 body：relayCredential 会消费请求体，之后再读就拿不到 source_id 了
+		var body map[string]any
+		if msg := decodeBodyInto(r, &body); msg != "" {
 			apiErr(w, msg, 400)
 			return
+		}
+		plain := strings.TrimSpace(strOf(body, "credential"))
+		sid := appInt(body, "source_id")
+		if plain == "" {
+			if sid <= 0 {
+				apiErr(w, "缺少凭据：请提供 credential（凭据 JSON）或 source_id（已保存的源）", 400)
+				return
+			}
+			// 已保存的源：按 account_key 定位具体账号，否则退回第一把密钥
+			keys := s.App.SourceKeysEnabled(sid)
+			want := strings.TrimSpace(strOf(body, "account_key"))
+			for _, k := range keys {
+				p := s.App.KeyDecrypt(strOf(k, "key_value"))
+				if p == "" {
+					continue
+				}
+				if want == "" || app.RelayAccountKey("workbuddy", p) == want {
+					plain = p
+					break
+				}
+			}
+			if plain == "" {
+				apiErr(w, "该源没有可用的上游凭据", 400)
+				return
+			}
 		}
 		res := s.App.WorkBuddyFetchCredits(plain)
 		if !res.OK {
 			apiErr(w, "查询积分失败："+res.Error, 400)
 			return
 		}
+		// 返回账号标识与套餐明细，并把结果写进 relay_account_state：
+		// 不写库的话，弹窗关掉再打开积分就是空的（前端只改了内存）。
+		acctKey := app.RelayAccountKey("workbuddy", plain)
+		totalCap := 0.0
+		for _, acc := range res.Accounts {
+			if v, ok := acc["capacity"].(float64); ok {
+				totalCap += v
+			}
+		}
+		// source_id 可能没有（弹窗里尚未保存的新源）：有则写库，没有就只返回结果
+		if sid > 0 && acctKey != "" {
+			fields := map[string]any{
+				"protocol":       "workbuddy",
+				"credits_at":     time.Now().Unix(),
+				"credits_error":  "",
+				"credits_remain": res.Total,
+			}
+			if totalCap > 0 {
+				fields["credits_total"] = totalCap
+			}
+			if e := s.App.RelayStateUpsert(sid, acctKey, fields); e != nil {
+				log.Printf("wb_credits: 保存积分失败 source=%d key=%s: %v", sid, acctKey, e)
+			}
+		}
 		apiOK(w, map[string]any{
-			"total":    res.Total,
-			"accounts": res.Accounts,
+			"total":       res.Total,
+			"accounts":    res.Accounts,
+			"account_key": acctKey,
 		})
 
 	case "wb_checkin":
