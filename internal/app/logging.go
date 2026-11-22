@@ -10,6 +10,7 @@
 package app
 
 import (
+	"log"
 	"strings"
 	"time"
 )
@@ -110,12 +111,32 @@ func (a *App) LogRequest(p LogParams) {
 		reqAt = a.Now()
 	}
 
-	// 质量诊断列：从诊断袋取（开关关闭时为 nil → 全部写 NULL）
+	// 质量诊断列：从诊断袋取。
+	//
+	// 关键缺陷（2026-11-22 修复）：这些列里有 3 个在库里是 NOT NULL
+	// （tool_calls_count / model_identity_changed / reasoning_content_stripped），
+	// 而早期实现对「诊断袋为空」一律写 NULL —— 只要相关质量开关没开
+	// （默认就是关的），整条 INSERT 就会报
+	//   1048 Column 'tool_calls_count' cannot be null
+	// 然后被下面的 `if err != nil { return }` 静默吞掉：
+	// 请求本身成功，但 request_logs 里**一条日志都没有**，
+	// 后台看日志像「没有请求」，实际是每次都被数据库拒了。
+	// 这里按列的可空性分开取值：NOT NULL 列缺值写 0，可空列仍写 NULL。
 	ql := func(key string) any {
 		if p.Quality == nil {
 			return nil
 		}
 		return p.Quality[key]
+	}
+	// qlInt 用于 NOT NULL 的诊断计数列：没有值时必须写 0（写 NULL 会整条失败）
+	qlInt := func(key string) any {
+		if p.Quality == nil {
+			return 0
+		}
+		if v, ok := p.Quality[key]; ok && v != nil {
+			return v
+		}
+		return 0
 	}
 
 	insertID, _, err := a.DB.Exec(
@@ -140,13 +161,16 @@ func (a *App) LogRequest(p LogParams) {
 		p.MessagesCount, p.PromptCharsSent, p.TrimApplied, p.TrimmedMsgCount, p.ToolsCount,
 		dbTimeOrNil(p.RecvAt, a.loc), dbTimeOrNil(p.SentAt, a.loc), dbTimeOrNil(p.RespAt, a.loc),
 		payloadPath,
-		ql("upstream_model"), ql("tool_calls_count"), ql("finish_reason"),
+		ql("upstream_model"), qlInt("tool_calls_count"), ql("finish_reason"),
 		ql("protocol_in"), ql("protocol_out"),
-		ql("model_identity_changed"), ql("identity_change_reason"), ql("parameter_profile"),
-		ql("reasoning_content_stripped"), ql("protocol_findings"), ql("response_state"),
+		qlInt("model_identity_changed"), ql("identity_change_reason"), ql("parameter_profile"),
+		qlInt("reasoning_content_stripped"), ql("protocol_findings"), ql("response_state"),
 	)
 	if err != nil {
-		return // 日志失败不能影响响应
+		// 日志失败不能影响响应，但绝不能静默：这条曾被吞掉，导致
+		// 「请求全成功、日志全没有」，排查时完全看不出原因。
+		log.Printf("[log] 请求日志写入失败（不影响本次响应）：%v", err)
+		return
 	}
 
 	// 分段正文（落盘降级且单段超限时）：日志行插入后写，需要 log_id 关联
@@ -207,13 +231,23 @@ func (a *App) sourceKeyCount(keyID int, success bool, http int) {
 
 // BillingCharge 上游成功后的扣费：算价 → 扣余额 → 累加密钥已用额度 → 回写日志
 //
+// model 是**源内真实模型名**（模块 F：别名只是对外展示名，计费按真名算，
+// 否则「同一个真模型通过不同别名调用」会按两套价格计费，账目对不上）。
+// fallbackModel 用于真名没有配费率时回落（通常传对外别名，例如别名
+// deepseek-flash 已配全站费率、而新接入的上游真名还没来得及配价）。
+//
 // 返回本次消费（元）。
-func (a *App) BillingCharge(c *Client, sourceID int, model string, tokens Usage, requestLogID int64) float64 {
+func (a *App) BillingCharge(c *Client, sourceID int, model, fallbackModel string, tokens Usage, requestLogID int64) float64 {
 	userID := BillingUserID(c)
 	if userID <= 0 {
 		return 0
 	}
 	price := a.BillingPrice(sourceID, model)
+	if price == nil && fallbackModel != "" && fallbackModel != model {
+		// 真名无规则：回落别名规则（别名往往是用户视角的「同一个模型」，
+		// 新建源漏配费率时不至于整单漏计费）
+		price = a.BillingPrice(sourceID, fallbackModel)
+	}
 	cost := BillingCost(price, BillingTokens{
 		Prompt: tokens.Prompt, Completion: tokens.Completion, Cached: tokens.Cached,
 	})

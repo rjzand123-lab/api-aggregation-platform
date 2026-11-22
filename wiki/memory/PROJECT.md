@@ -121,3 +121,58 @@
 - **文件**：internal/httpsrv/adminapi.go
 - **文件**：cmd/aiapigo/main.go
 - **更新**：2026-11-22
+
+## 模型别名（跨上游同名故障转移，模块 F）
+- **结论**：源级别名：api_sources.model_aliases 存 JSON `{源内模型名: 对外别名}`；多个源填同一别名即组成故障转移组（某条密钥限流/用满时 failover 自动切另一条）。真名永远优先于别名（SourceDeclaresRealModel 拦截劫持）；计费按源内真名、真名无费率时回落别名费率；/v1/models 用别名对外展示并跨源合并为一条。改别名必须重建 abilities 索引（AbilitiesRebuild），否则开 route_use_abilities 时索引里没有别名 → 候选一开始就空 → 表现为「配了别名仍 503」。
+- **依据**：代码实现 + 线上端到端验证（源9/75 配同一别名 deepseek-flash，停用源9密钥后请求自动切到源75）
+- **文件**：internal/app/model_alias.go
+- **文件**：internal/app/sources.go
+- **文件**：internal/app/sourcemanage.go
+- **文件**：internal/app/abilities.go
+- **文件**：internal/app/models.go
+- **更新**：2026-11-22
+
+## 请求日志落库的两个静默缺陷（2026-11-22 修复）
+- **结论**：request_logs 的 tool_calls_count / model_identity_changed / reasoning_content_stripped 三列是 NOT NULL，但诊断袋 Quality==nil（=质量开关全关，默认状态）时早期实现写 NULL，导致整条 INSERT 报 1048 被 `if err != nil { return }` 静默吞掉：请求成功、日志一条都没有，后台看日志像「根本没请求」。已修为 qlInt() 缺值写 0，并给失败路径加 log.Printf（不再静默）。同一类坑：upstream_model 必须在拿到最终源后算（UpstreamModelName(res.Source, model)），不能在转发前用初始 src 算，否则切换源后会写出「source_id=A、upstream_model=B 的模型」的矛盾记录。
+- **依据**：LogRequest 写库路径 + 线上实测（请求成功但 request_logs 一条都没有）
+- **文件**：internal/app/logging.go
+- **文件**：internal/httpsrv/chat.go
+- **文件**：internal/app/model_identity.go
+- **文件**：internal/app/logging_test.go
+- **更新**：2026-11-22
+
+## abilities 索引展开：models 列是 JSON 数组
+- **结论**：api_sources.models 列存的是 JSON 数组文本（如 `["a","b"]`），不是逗号分隔。AbilitiesExpandModels 早期只按逗号/空白切分，把 `["a"` `"b"]` 这些不是模型名的片段写进 abilities 索引，真名反而进不去 → 开 route_use_abilities 时「配了模型却一直 503」。已修为优先按 JSON 解析、失败才退回切分；重建后索引里不应出现含方括号的 model_name。
+- **依据**：abilities.go AbilitiesExpandModels 实现与索引实测
+- **文件**：internal/app/abilities.go
+- **更新**：2026-11-22
+
+## 窄屏表格溢出与背景断裂（table-scroll 容器）
+- **结论**：窄屏「表格溢出卡片、背景只有一小块」的根因：背景/圆角/边框画在 .card 上，而 table 的最小内容宽由 th（white-space:nowrap）+ 单元格决定，窗口更窄时 table 直接溢出父容器 → 右侧变成无背景的裸表格。修法：static/js/table-scroll.js 用 MutationObserver 自动给所有卡片内表格套 .table-scroll（width/max-width 100% + overflow-x:auto），内容在盒内横向滚动、背景始终包住内容。22 个页面已引入该脚本；已包过/带 .no-scroll 的表格跳过（幂等）。
+- **依据**：static/js/table-scroll.js + admin-layout-components.css 的 .table-scroll 规则
+- **文件**：static/js/table-scroll.js
+- **文件**：static/css/admin-layout-components.css
+- **更新**：2026-11-22
+
+## 上游 400：客户端 tools:null 被透传（2026-11-22 修复）
+- **结论**：上游 400「ZodError expected array received null path:["tools"]」的根因：客户端把「没有工具」写成 "tools":null，而 prepare.go 的条件是 `ok && tools != nil`，键存在值为 null 时整段跳过 → null 原样发上游，严格校验的网关（AMD）直接拒。修法两层：①prepare.go 改成只看 `ok`，归一后为 nil 就 delete；②BuildRequest 出口统一 StripNullFields 剔顶层 null（嵌套 null 有语义如 content:null 不动）。验证方法：发带 "tools":null 的请求，400 变 429 即说明 null 已剔除。
+- **依据**：线上事故 2026-11-22 AMD 源 400 ZodError + 代码修复
+- **文件**：internal/app/prepare.go
+- **文件**：internal/app/upstream.go
+- **文件**：internal/app/tools_null_test.go
+- **更新**：2026-11-22
+
+## 冷却拒绝的 error.type 必须与状态码一致
+- **结论**：冷却拒绝（源级/密钥级全在冷却）时曾把 error.type 硬编码成 no_source_available，而 HTTP 状态可能是 429，导致「HTTP 429 + type=no_source_available」自相矛盾；客户端 SDK 多按 error.type 决定是否退避重试，类型错会误判（该退避的直接失败）。已修为按状态码映射：429 → rate_limit_exceeded，其余 → no_source_available（chat.go 的 cooldownErrType）。
+- **依据**：chat.go cooldownErrType + 线上实测响应
+- **文件**：internal/httpsrv/chat.go
+- **更新**：2026-11-22
+
+## 费率价格组（同价折叠 + 勾选模型）
+- **结论**：费率「价格组」：不新增表，在管理界面层把同价规则折叠成组（PriceGroups.build 按「范围+三项主价+三项谷价+启用态」分键），改价整组生效。PriceGroupSave 的删除语义必须是「只删**原本属于本价位**且本次取消勾选的成员」——早期写成「本范围内不在勾选里的全删」，导致保存全站默认价那一组时把同范围其它 10 条不同价位的规则一并清空（deepseek-flash、glm-5.3-flash 等静默掉回默认价，资损）。价位匹配要用 <=> 做 NULL 安全比较（谷价常为 NULL）。另：测试必须用独一无二的价位（不能复用线上常见的 1/2/0.1），否则测试也会按「同价即同组」删掉线上数据。
+- **依据**：pricegroup.go 实现 + 2026-11-22 线上误删事故复盘
+- **文件**：internal/app/pricegroup.go
+- **文件**：internal/httpsrv/adminpricegroups.go
+- **文件**：static/js/admin-prices-groups.js
+- **文件**：internal/app/pricegroup_test.go
+- **更新**：2026-11-22

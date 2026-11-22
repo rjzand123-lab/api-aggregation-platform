@@ -38,6 +38,7 @@ const SourceModels = (() => {
         <div class="model-item">
           <label class="mi-on"><input type="checkbox" data-i="${i}" class="mi-on-cb" ${m.on ? 'checked' : ''}>启用</label>
           <span class="mi-name" title="上游 ID：${App.esc(m.id)}${m.display && m.display !== m.id ? '（界面显示名：' + App.esc(m.display) + '）' : ''}">${App.esc(m.display && m.display !== m.id ? m.display : m.id)}</span>${m.display && m.display !== m.id ? `<span class="mi-mult" title="上游真实 ID：${App.esc(m.id)}">${App.esc(m.id)}</span>` : ''}
+          <input type="text" class="mi-alias-input" data-i="${i}" maxlength="191" value="${App.esc(m.alias || '')}" placeholder="别名（可选）" title="给这个模型起一个对外统一的名字。多个源填同一个别名，就会组成故障转移组：某一条的密钥被限流/用满时自动切到另一条。留空 = 不改名，客户端按原名请求。">${m.alias ? `<span class="mi-alias-tag" title="客户端用这个名字请求，落到本源时自动换成上游真名 ${App.esc(m.id)}">⇄ 对外名</span>` : ''}
           ${m.mult !== undefined && m.mult !== null ? `<span class="mi-mult" title="积分倍率（越低越便宜；×0 表示当前免费）">×${(+m.mult)}</span>` : ''}
           ${m.reasoning === true ? `<span class="mi-mult" title="上游声明支持思考档位${Array.isArray(m.effortOptions) && m.effortOptions.length ? '：' + App.esc(m.effortOptions.join('/')) : ''}">思考${Array.isArray(m.effortOptions) && m.effortOptions.length ? ' ' + App.esc(m.effortOptions.join('/')) : ''}</span>` : ''}
           <span class="mi-meta">
@@ -64,6 +65,14 @@ const SourceModels = (() => {
       on('.mi-chat-cb', (i, v) => { models[i].meta.chat = v; });
       box.querySelectorAll('.mi-think-sel').forEach(sel => sel.addEventListener('change', () => {
         models[+sel.dataset.i].thinkingMode = +(sel.value || 0);
+      }));
+      // 别名：写回 models[i].alias；保存时统一收成 {源内模型名: 别名} 提交。
+      // 合法性不在这里判断——真正的校验在后端（含斜杠 / 同源重名 / auto 保留字），
+      // 前端再写一份必然与后端漂移，改成保存失败时由后端给出明确原因。
+      // 用 change（失焦/回车）而不是 input 重绘：边打字边重绘会不断丢焦点。
+      box.querySelectorAll('.mi-alias-input').forEach(inp => inp.addEventListener('change', () => {
+        models[+inp.dataset.i].alias = inp.value.trim();
+        renderModels(document.getElementById('models-input').value);
       }));
       box.querySelectorAll('.mi-ref-input').forEach(inp => inp.addEventListener('input', () => {
         const m = models[+inp.dataset.i];

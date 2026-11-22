@@ -43,6 +43,7 @@ var requiredColumns = []requiredColumn{
 	{"client_keys", "quota_used", "密钥累计消费"},
 	{"api_sources", "protocol", "协议路由"},
 	{"api_sources", "models", "模型匹配"},
+	{"api_sources", "model_aliases", "模型别名（跨上游同名故障转移）"},
 	{"api_sources", "cooldown_until", "源冷却"},
 	{"api_sources", "token_chars_ratio", "上下文预算校准"},
 	{"api_sources", "context_mode", "上下文模式覆盖"},

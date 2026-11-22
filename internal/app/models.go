@@ -84,7 +84,14 @@ func (a *App) ModelsList(keyType *int, userID *int, tierMask *int, prefer string
 			if m == "*" {
 				continue
 			}
-			pubID := a.ModelIDForTier(tier, m)
+			// 模块 F：配了别名的模型，对外 ID 用别名。
+			// 于是「日日新 deepseek-flash」与「魔塔 DeepSeek-V4.1-Flash-1017（别名 deepseek-flash）」
+			// 在列表里合并成同一个 ID，客户端只看到一条，请求时自动跨上游容灾。
+			pubName := m
+			if alias := SourceModelAliasOf(src, m); alias != "" {
+				pubName = alias
+			}
+			pubID := a.ModelIDForTier(tier, pubName)
 			ref := srcModelRef{srcID: sid, model: m, pubID: pubID, tier: tier}
 			refs = append(refs, ref)
 			byPubID[pubID] = append(byPubID[pubID], ref)

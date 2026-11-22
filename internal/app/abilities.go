@@ -109,10 +109,14 @@ func (a *App) AbilitiesRebuild(channelID int) int {
 	var rows []map[string]any
 	var srcs []map[string]any
 	var err error
+	// 必须把 model_aliases 一起查出来：漏掉这一列，别名永远进不了索引，
+	// 开着 route_use_abilities 时「配了别名仍 503」——选源第一步就被索引筛空了。
 	if channelID > 0 {
-		srcs, err = a.DB.Query("SELECT id, status, priority, models FROM api_sources WHERE id = ?", channelID)
+		srcs, err = a.DB.Query(
+			"SELECT id, status, priority, models, model_aliases FROM api_sources WHERE id = ?", channelID)
 	} else {
-		srcs, err = a.DB.Query("SELECT id, status, priority, models FROM api_sources")
+		srcs, err = a.DB.Query(
+			"SELECT id, status, priority, models, model_aliases FROM api_sources")
 	}
 	if err != nil {
 		return 0
@@ -124,7 +128,11 @@ func (a *App) AbilitiesRebuild(channelID int) int {
 		}
 		sid := intOf(src, "id")
 		prio := intOf(src, "priority")
-		for _, m := range AbilitiesExpandModels(strOf(src, "models"), catalog) {
+		models := AbilitiesExpandModels(strOf(src, "models"), catalog)
+		// 模块 F：别名也要进索引，否则开了 route_use_abilities 后
+		// 「用别名请求」会被索引挡在候选之外（明明有源却报 503）。
+		models = AbilitiesWithAliases(models, SourceAliasMap(src))
+		for _, m := range models {
 			rows = append(rows, map[string]any{
 				"model_name": m, "channel_id": sid, "priority": prio,
 			})
@@ -169,11 +177,18 @@ func (a *App) AbilitiesCatalogModels() map[string]bool {
 // AbilitiesExpandModels 展开一个源的模型列表
 //
 // 处理三种写法：
-//   - 逗号/换行分隔的模型名列表
+//   - JSON 数组（就是 api_sources.models 的实际存储格式）
+//   - 逗号/换行分隔的模型名列表（历史数据与手工填写）
 //   - "*" 透传源：展开成目录里全部模型
 //   - 空列表：无模型
 //
 // 返回去重后的模型名（保持原顺序，便于调试时对照配置）。
+//
+// 关键修复（2026-11-22）：早期实现**只**按逗号/空白切分，而 models 列实际存的是
+// JSON 数组文本 `["a","b"]`。于是切出来的片段带着方括号和引号，
+// 索引里会写进 `["deepseek-v4.1-flash-1017"]` 这种根本不是模型名的脏值——
+// 真正的模型名反而进不了索引，开着 route_use_abilities 时表现为
+// 「明明配了这个模型却一直 503」。现在优先按 JSON 解析，解析失败才退回切分。
 func AbilitiesExpandModels(models string, catalog map[string]bool) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, 8)
@@ -186,9 +201,23 @@ func AbilitiesExpandModels(models string, catalog map[string]bool) []string {
 		out = append(out, m)
 	}
 
-	for _, part := range strings.FieldsFunc(models, func(r rune) bool {
-		return r == ',' || r == '\n' || r == '\r' || r == ' ' || r == '\t'
-	}) {
+	// ① 先按 JSON 数组解析（models 列的规范格式）
+	var list []string
+	trimmed := strings.TrimSpace(models)
+	if strings.HasPrefix(trimmed, "[") {
+		var parsed []string
+		if err := json.Unmarshal([]byte(trimmed), &parsed); err == nil {
+			list = parsed
+		}
+	}
+	// ② 不是 JSON 才退回「逗号/换行/空白分隔」
+	if list == nil {
+		list = strings.FieldsFunc(models, func(r rune) bool {
+			return r == ',' || r == '\n' || r == '\r' || r == ' ' || r == '\t'
+		})
+	}
+
+	for _, part := range list {
 		m := strings.TrimSpace(part)
 		if m == "" {
 			continue

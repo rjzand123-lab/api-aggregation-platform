@@ -250,7 +250,16 @@ func (a *App) PrepareUpstreamRequest(body map[string]any, src map[string]any, mo
 	out["model"] = SourceMapModel(src, model)
 
 	// 2) tools 归一化
-	if tools, ok := out["tools"]; ok && tools != nil {
+	//
+	// 必须处理「键存在但值是 null」这种形态：`out["tools"]` 用两值取法拿到的
+	// tools 是 nil，早期条件写成 `ok && tools != nil` 就直接跳过了整段，
+	// **null 原样透传给上游**。实测后果（AMD 源）：
+	//   400 {"issues":[{"code":"invalid_type","expected":"array",
+	//        "received":"null","path":["tools"]}]}
+	// 很多 SDK 在没有工具时会把字段显式写成 null 而不是省略，所以这不是
+	// 边缘情况而是高频路径。统一口径：只要归一后拿不到有效数组，就删掉该键
+	// ——「没有工具」的正确表达是字段缺失，不是 null，也不是空数组。
+	if tools, ok := out["tools"]; ok {
 		if norm := NormalizeTools(tools); norm == nil {
 			delete(out, "tools")
 		} else {

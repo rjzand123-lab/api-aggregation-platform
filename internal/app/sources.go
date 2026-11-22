@@ -74,6 +74,11 @@ func (a *App) SourcesForUser(userID *int) []map[string]any {
 }
 
 // SourceSupports 源是否支持该模型（models 含 "*" 或明确列出）
+//
+// 模块 F（源级别名）：声明了该别名的源同样算「支持」。
+// 例如源 models=["deepseek-v4.1-flash"]、别名 {"deepseek-v4.1-flash":"deepseek-flash"}，
+// 客户端请求 deepseek-flash 时本源必须进候选——否则别名永远选不到这个源，
+// 「跨上游同名故障转移」就不成立。真名请求依旧可用（显式名字优先）。
 func SourceSupports(src map[string]any, model string) bool {
 	models := jsonStrings(strOf(src, "models"))
 	if models == nil || hasWildcard(models) {
@@ -83,6 +88,10 @@ func SourceSupports(src map[string]any, model string) bool {
 		if m == model {
 			return true
 		}
+	}
+	// 别名命中：本源某个模型对外就叫这个名字
+	if _, ok := SourceModelByAlias(src, model); ok {
+		return true
 	}
 	return false
 }
@@ -190,12 +199,29 @@ func (a *App) recoverCooledKeys(keys []map[string]any, redisKey string) {
 }
 
 // SourceMapModel 源级模型映射（客户端模型名 → 上游模型名）
+//
+// 两级，顺序固定：
+//  1. 别名层（模块 F）：请求名是本源的别名 → 换成源内真实模型名。
+//     源 A 真名 deepseek-v4.1-flash、别名 deepseek-flash；客户端请求 deepseek-flash 时
+//     先落到 deepseek-v4.1-flash。
+//  2. 映射层（model_map）：源内模型名 → 上游真实名字。
+//     若别名层已换过名，model_map 以**换后的真名**为键（别名键不再参与），
+//     这样「deepseek-v4.1-flash → DeepSeek-V4.1-Flash」这种大小写映射照样生效；
+//     别名与 model_map 混用时不至于互相覆盖。
 func SourceMapModel(src map[string]any, model string) string {
+	mapped := model
+	// 真名优先：请求名已经是本源真实模型名时不走别名层，
+	// 避免「别名恰好与本源另一模型的真名相同」时请求被劫持到别的模型。
+	if !SourceDeclaresRealModel(src, model) {
+		if real, ok := SourceModelByAlias(src, model); ok {
+			mapped = real
+		}
+	}
 	m := jsonMap(strOf(src, "model_map"))
-	if v, ok := m[model]; ok {
+	if v, ok := m[mapped]; ok {
 		return v
 	}
-	return model
+	return mapped
 }
 
 // SourceVisionModels 源的视觉模型列表（去掉 "*"）

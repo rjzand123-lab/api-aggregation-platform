@@ -20,6 +20,7 @@
         <div class="model-item">
           <label class="mi-on"><input type="checkbox" data-i="${i}" class="mi-on-cb" ${m.on ? 'checked' : ''}>启用</label>
           <span class="mi-name" title="${App.esc(m.id)}">${App.esc(m.id)}</span>
+          <input type="text" class="mi-alias-input" data-i="${i}" maxlength="191" value="${App.esc(m.alias || '')}" placeholder="别名（可选）" title="给这个模型起一个对外统一的名字。多个源填同一个别名即组成故障转移组：某条被限流/用满时自动切到另一条。留空 = 按原名请求。">
           ${(m.effortOptions && m.effortOptions.length) ? `<span class="mi-mult" title="上游声明支持思考档位">思考 ${App.esc(m.effortOptions.join('/'))}</span>` : ''}
           <span class="mi-meta">
             <label title="免费（不按量计费）"><input type="checkbox" data-i="${i}" class="mi-free-cb" ${m.meta.free ? 'checked' : ''}>免费</label>
@@ -37,6 +38,8 @@
       box.querySelectorAll('.mi-coding-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].meta.coding = cb.checked; }));
       box.querySelectorAll('.mi-chat-cb').forEach(cb => cb.addEventListener('change', () => { models[+cb.dataset.i].meta.chat = cb.checked; }));
       box.querySelectorAll('.mi-ref-input').forEach(inp => inp.addEventListener('input', () => { const m = models[+inp.dataset.i]; const v = parseInt(inp.value, 10); m.meta.coding_ref = (!isNaN(v) && v > 0 && v <= 100) ? v : 0; }));
+      // 别名用 change（失焦/回车）写回，避免边打字边重绘丢焦点；校验交给后端统一出错误文案
+      box.querySelectorAll('.mi-alias-input').forEach(inp => inp.addEventListener('change', () => { models[+inp.dataset.i].alias = inp.value.trim(); }));
       // 模型能力字段（窗口/输出上限/工具支持/上下文模式）：写回 models[i].cap
       if (typeof ModelCapabilityUI !== 'undefined') { ModelCapabilityUI.bind(box, models); }
   }

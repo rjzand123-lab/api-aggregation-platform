@@ -19,6 +19,7 @@ const SourceRelayPanel = (() => {
   let ctx = null;            // 主弹窗注入的上下文
   let ops = null;            // RelayOps 实例（WorkBuddy 操作区）
   let protoCache = null;     // 协议清单缓存（打开弹窗预取、打开面板复用）
+  let autoName = '';         // mountInline 自动填过的渠道名（用户手改后不再覆盖）
 
   const NO_PROTO = `<p class="hint">该协议未登记为反代渠道，按普通源处理：凭据当上游 API Key 用，保存后走普通转发链路。</p>`;
   // 展示名兜底：正常情况下用 wb_protocols 返回的 name（与 common/relay.php 一致），
@@ -178,14 +179,90 @@ const SourceRelayPanel = (() => {
     if (typeof RelayDevice !== 'undefined') RelayDevice.stop();
   }
 
-  /** 挂载 Tab 切换（主弹窗调用）；具体接线在 SourceRelayTabs */
-  function mountTabs(c) {
-    if (typeof SourceRelayTabs === 'undefined') {
-      console.error('[source-modal-relay] SourceRelayTabs 未加载，检查 source-modal-relay-tabs*.js');
+  /**
+   * 内联挂载（反代专用弹窗调用）：直接把面板放进 #pane-relay 并接线。
+   *
+   * 与旧 mountTabs 的区别：不再需要「普通接口 / 反代接口」Tab，
+   * 也不再依赖隐藏的普通面板承载「名称 / base_url」输入框——
+   * 那些字段现在由反代弹窗自己明面渲染（见 source-modal-relayentry.js）。
+   * 因此这里不做任何 DOM 隐藏/disabled 的补偿动作，逻辑只有一条直线。
+   *
+   * c 需要提供：apiBase / src / rows / mergeModels / models / isEdit
+   */
+  function mountInline(c) {
+    const pane = document.getElementById('pane-relay');
+    if (!pane) {
+      console.error('[source-modal-relay] 找不到 #pane-relay，反代弹窗结构异常');
       return;
     }
-    SourceRelayTabs.mountTabs({ html, bind, detach, loadProtocols }, c);
+    const srcProtocol = (c.src && c.src.protocol) || '';
+    pane.innerHTML = html();
+
+    // 当前源 id（0 = 新增未保存）：设备号更换、签到与积分设置都要它
+    const sourceId = () => (c.src && c.src.id ? Number(c.src.id) : 0);
+
+    // 区分「登录/扫码拿到新凭据」与「在凭据框里手动输入」：后者每敲一键都会回调，
+    // 若一律追加会刷出一堆账号行。捕获阶段打标，输入事件结束即复位。
+    let manualTyping = false;
+    pane.addEventListener('input', ev => {
+      if (ev.target && ev.target.id === 'relay-cred') {
+        manualTyping = true;
+        setTimeout(() => { manualTyping = false; }, 0);
+      }
+    }, true);
+
+    bind({
+      apiBase: c.apiBase,
+      srcProtocol,
+      existingKey: c.rows && c.rows[0] ? (c.rows[0].key_value || '') : '',
+      sourceId,
+      firstEnabledModel: () => (c.models.find(m => m.on) || {}).id || '',
+      onModels: list => { if (c.mergeModels) c.mergeModels(list); },
+      onCredential: json => {
+        const list = document.getElementById('skey-list');
+        let first = list && list.querySelector('.skey-row .skey-val');
+        if (!first) return;
+        // 第一行已有值且这次是登录/扫码拿到的新凭据 → 追加一行账号
+        // （旧账号保留，便于多账号并存）
+        if (first.value.trim() && !manualTyping) {
+          const before = list.querySelectorAll('.skey-row').length;
+          const add = document.getElementById('skey-add');
+          if (add) add.click();
+          const all = list.querySelectorAll('.skey-row');
+          const val = all.length > before ? all[all.length - 1].querySelector('.skey-val') : null;
+          if (val) {
+            first = val;
+            App.flash('已新增一个账号，可在上方备注区分');
+          }
+        }
+        first.value = json;
+        // 直接赋值不会触发 input 事件，主动通知账号信息刷新
+        first.dispatchEvent(new Event('input', { bubbles: true }));
+      },
+      onProtocol: meta => {
+        // 协议写进本弹窗自己的隐藏字段（不再是「隐藏面板里的可见控件」）
+        const pf = document.querySelector('#src-form input[name="protocol"]');
+        if (pf) pf.value = meta.id;
+        if (typeof SourceAccountInfo !== 'undefined') SourceAccountInfo.refresh();
+        if (typeof SourceAccountBulk !== 'undefined') SourceAccountBulk.setProtocol(meta.id);
+        // 名称：只在用户没手填过时按协议名自动带出
+        const label = (meta.name || meta.id || '').trim();
+        const nf = document.querySelector('#src-form input[name="name"]');
+        if (nf && label) {
+          const cur = nf.value.trim();
+          if (cur === '' || cur === autoName) {
+            autoName = label;
+            nf.value = autoName;
+          }
+        }
+        // base_url 由后端按协议默认值落库；这里只把它同步到隐藏字段，
+        // 保证「不手动改也能保存成正确的上游地址」。
+        const uf = document.querySelector('#src-form input[name="base_url"]');
+        if (uf && meta.url) uf.value = meta.url;
+      },
+    });
+    return true;
   }
 
-  return { html, bind, detach, mountTabs, bodyHtml };
+  return { html, bind, detach, mountInline, bodyHtml };
 })();

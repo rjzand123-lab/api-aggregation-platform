@@ -23,6 +23,56 @@ th:first-child { border-top-left-radius: 10px; } th:last-child { border-top-righ
 tr:hover td { background: var(--hover); }
 td b { color: var(--ink); font-weight: 600; }
 
+/* ---------- 表格横向滚动容器（窄屏内容不撑破卡片背景，见表 table-scroll.js） ----------
+   表格最小内容宽 = 表头（nowrap）+ 单元格；窗口更窄时就会溢出父元素。
+   背景/圆角/边框画在卡片上，一旦表格溢出，右侧就变成「没有背景的裸表格」。
+   由 table-scroll.js 自动给卡片内的表格套上这层盒子：
+     · width/max-width 100% → 盒宽永远等于卡片内容宽（自适应，不写死）；
+     · overflow auto → 超宽/超高部分在**盒子内部**滚动，背景始终包住内容。
+
+   overscroll-behavior 必须保持 auto（默认），**不能设 contain**：
+   设了 contain 会切断滚动链，滚轮在盒子内部滚到尽头后就不再带动整页，
+   表现就是「鼠标停在表格区，页面完全滚不动了」——这是真实踩过的坑。
+   本容器只在窄屏限高（见下方媒体查询），高度有限，
+   所以「盒子滚到底 → 继续滚页面」必须能正常接力。 */
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: auto;
+  padding-bottom: 2px;
+}
+.table-scroll > table { min-width: 100%; }
+
+/* 窄屏限高 + 内部滚动，**只给真正的触摸屏设备**（手机/平板）。
+   要解决的问题：横向滚动条画在盒子底部，而长表格比视口还高，
+   于是必须先滑到页面最底部才能看到那条滚动条、才能左右滑。
+
+   为什么用 hover:none + pointer:coarse 而不是 max-width：
+     桌面浏览器把窗口缩窄（用户实际用法）时，鼠标滚轮是主交互。
+     一旦给容器限高，滚轮会先滚容器，落到容器底部后整页就"卡住不滚"，
+     用户体感是页面滚不动了。而触摸设备用手指滑动没有这个歧义
+     （而且手机上"表格内部滑动"本来就是原生习惯）。
+     所以：触摸屏 → 限高 + 内部双向滚动 + 表头吸顶；
+           鼠标设备 → 只用横向滚动容器（不限高），纵向交给页面滚动。 */
+@media (hover: none) and (pointer: coarse) {
+  .table-scroll { max-height: min(70vh, 560px); }
+  .table-scroll > table > thead > tr > th,
+  .table-scroll > table > tr > th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    /* 表头必须不透明：透明表头在纵向滚动时会被下面的行透出来 */
+    background: var(--bg-2);
+  }
+}
+
+/* 滚动条细一点，避免在卡片里显得笨重 */
+.table-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.table-scroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+.table-scroll::-webkit-scrollbar-track { background: transparent; }
+
 /* ---------- 多上游密钥编辑行 ---------- */
 .skey-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .skey-row .skey-note { flex: 0 0 130px; width: auto; }
@@ -208,3 +258,21 @@ code { background: var(--bg-2); padding: 1px 7px; border-radius: 5px; font-size:
 .model-item .mi-meta .mi-effort-input { width: 118px; font-family: var(--mono); font-size: 10.5px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 6px; padding: 1px 5px; }
 .model-item .mi-meta .mi-effort-input::placeholder { color: var(--ink-dim); opacity: .6; }
 .model-item .mi-meta .mi-effort-input:focus { outline: none; border-color: var(--mid); background: rgba(var(--mid-rgb),.18); }
+
+/* 模型行「别名」输入（模块 F：跨上游同名故障转移）
+   放在模型名右侧、勾选框之后，语义上属于「这个名字怎么对外」。
+   已填别名时右侧出现 ⇄ 标记，提示「客户端用这个名字请求 → 上游用真名」。 */
+.model-item .mi-alias-input {
+  flex: 0 1 150px; min-width: 92px;
+  font-family: var(--mono); font-size: 10.5px;
+  color: var(--teal); background: rgba(var(--teal-rgb), .08);
+  border: 1px solid rgba(var(--teal-rgb), .30); border-radius: 6px; padding: 2px 6px;
+}
+.model-item .mi-alias-input::placeholder { color: var(--ink-dim); opacity: .65; }
+.model-item .mi-alias-input:hover { border-color: rgba(var(--teal-rgb), .5); }
+.model-item .mi-alias-input:focus { outline: none; border-color: var(--teal); background: rgba(var(--teal-rgb), .16); }
+.model-item .mi-alias-tag {
+  flex: none; font-size: 10.5px; color: var(--teal); white-space: nowrap;
+  background: rgba(var(--teal-rgb), .12); border: 1px solid rgba(var(--teal-rgb), .28);
+  border-radius: 999px; padding: 1px 7px;
+}

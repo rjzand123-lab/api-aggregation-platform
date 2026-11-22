@@ -913,7 +913,15 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 // ---------------------------------------------------------------- 费率
 
 // adminPrices 费率列表 / 保存 / 删除 / 计费开关
+//
+// 价格组相关接口（price_models / price_group_save / price_group_assign）
+// 拆在 adminpricegroups.go，这里统一转发，保持「一个 route 一个入口」。
 func (s *Server) adminPrices(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "price_models", "price_group_save", "price_group_assign":
+		s.adminPriceGroups(w, r, route, sess)
+		return
+	}
 	switch route {
 	case "billing_switch":
 		body, _ := decodeJSONBody(r)

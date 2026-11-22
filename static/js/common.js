@@ -142,12 +142,26 @@ const App = (() => {
     return Array.from(out);
   }
 
+  /**
+   * 把「后端以 JSON 文本下发的对象」解析成普通对象（解析失败/空值返回 {}）。
+   * 用于 model_aliases / model_map 这类 text 列：后端原样返回字符串，
+   * 前端每处各写一遍 try/JSON.parse 容易漏掉 null 与非法 JSON 两个分支。
+   */
+  function jsonObj(raw) {
+    if (raw && typeof raw === 'object') return raw;
+    if (typeof raw !== 'string' || !raw.trim()) return {};
+    try {
+      const v = JSON.parse(raw);
+      return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+    } catch (e) { return {}; }
+  }
+
   /** 等级/类型/分类名称映射 */
   const LEVELS = ['初级', '中级', '高级', '赞助', '特权'];
   const KEY_TYPES = ['免费', '中等', '高级', '通用', '付费', '全权限'];
   const TIERS = ['免费', '中等', '高级', '付费'];
 
-  return { esc, arr, genKey, copyText, flash, modal, confirmDialog, effortOpts, LEVELS, KEY_TYPES, TIERS };
+  return { esc, arr, jsonObj, genKey, copyText, flash, modal, confirmDialog, effortOpts, LEVELS, KEY_TYPES, TIERS };
 })();
 
 /* ============================================================

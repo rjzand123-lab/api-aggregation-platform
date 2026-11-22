@@ -21,11 +21,14 @@ const UserSourceModal = (() => {
       </div>`).join('');
     let models = [];
     const srcMeta = (src && typeof src.model_meta === 'object') ? (src.model_meta || {}) : {};
+    // 模块 F：源级模型别名 {源内模型名: 对外别名}，编辑时回填到各模型行
+    const aliasMap = App.jsonObj(src?.model_aliases);
     try {
       (JSON.parse(src?.models || '[]') || []).forEach(id => {
         const m = srcMeta[id] || {};
         models.push({
           id: String(id),
+          alias: aliasMap[id] || aliasMap[String(id).toLowerCase()] || '',
           on: true,
           vis: App.arr(src?.vision_models).indexOf(id) !== -1,
           // 该模型支持的思考档位（原生写法）；未声明为 []
@@ -142,6 +145,9 @@ const UserSourceModal = (() => {
         models: models.filter(m => m.on).map(m => m.id),
         vision_models: models.filter(m => m.on && m.vis).map(m => m.id),
         model_map: f.model_map.value,
+        // 模块 F：别名表（只提交启用且有别名的模型；后端负责校验并给出具体错误）
+        model_aliases: Object.fromEntries(
+          models.filter(m => m.on && m.alias && m.alias !== m.id).map(m => [m.id, m.alias])),
         extra_headers: f.extra_headers.value,
         // 限流状态码：留空由后端回落默认 429；填写则后端校验并归一化
         rate_limit_codes: (f.rate_limit_codes?.value || '').trim(),
@@ -160,9 +166,13 @@ const UserSourceModal = (() => {
         }])),
       };
       try {
-        await Api.call('/api/user.php?route=source_save', { method: 'POST', body, csrf: true });
+        const r = await Api.call('/api/user.php?route=source_save', { method: 'POST', body, csrf: true });
         close();
-        App.flash('已保存');
+        if (r && Array.isArray(r.warnings) && r.warnings.length) {
+          App.flash('已保存。注意：' + r.warnings.join('；'));
+        } else {
+          App.flash('已保存');
+        }
       } catch (err) { App.flash(err.message, true); }
     });
   }

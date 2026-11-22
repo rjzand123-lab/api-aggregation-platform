@@ -4,7 +4,9 @@
 //
 // 要解决的两个问题：
 //  1. 日志里 model 列存的是「源内模型名」，看不出实际打到哪个上游模型。
-//     这里补 upstream_model（model_map 映射后的真实名字），事后能回查。
+//     这里提供 UpstreamModelName，由调用方在**拿到最终源之后**补
+//     upstream_model（别名→真名→model_map 映射后的真实名字），事后能回查。
+//     不在请求前写：故障切换会换源，提前算会记成另一个源的上游模型名。
 //  2. 同一密钥+同一模型短时间内换源，会让用户观察到「同一个模型行为不一致」。
 //     这里用 Redis 记录上次走的源，检测漂移并留痕。
 //
@@ -23,39 +25,6 @@ import (
 //
 // 窗口内换源才算漂移；超过窗口视为正常调度，不告警。
 const ModelIdentityWindow = 600
-
-// ModelIdentityRecord 记录本次请求的模型身份，并检测短时间换源
-//
-// body       客户端原始请求体（取 public model）
-// clientKeyID 客户端密钥 id
-// source     实际使用的源
-// model      源内模型名（归一后）
-// upstreamModel model_map 映射后真正发给上游的名字
-func (a *App) ModelIdentityRecord(q *QualityBag, body, source map[string]any, clientKeyID int, model, upstreamModel string) {
-	if !a.QualityLogEnabled() {
-		return
-	}
-	// model 列已存「源内模型名」，这里补上游真实名
-	if upstreamModel != "" {
-		q.Set(map[string]any{"upstream_model": truncateRunes(upstreamModel, 100)})
-	}
-
-	sourceID := intOf(source, "id")
-	if sourceID <= 0 {
-		return
-	}
-	publicModel := strings.TrimSpace(strOf(body, "model"))
-	if publicModel == "" {
-		publicModel = model
-	}
-
-	prevSource, ok := a.ModelIdentityRemember(clientKeyID, publicModel, sourceID)
-	// 只有「之前记录过且不是同一个源」才算漂移；首次请求不告警
-	if !ok || prevSource == sourceID {
-		return
-	}
-	a.ModelIdentityRecordChange(q, "source_drift", prevSource, sourceID)
-}
 
 // ModelIdentityRemember 读写「上次这个密钥+模型走的源」
 //
@@ -90,6 +59,37 @@ func (a *App) ModelIdentityRemember(clientKeyID int, publicModel string, sourceI
 		return 0, false
 	}
 	return prevID, true
+}
+
+// ModelIdentityDriftCheck 只做「短时间换源」检测，不写 upstream_model
+//
+// 与 ModelIdentityRecord 的区别：那个在**请求前**用初始选源同时写 upstream_model，
+// 一旦发生故障切换就会留下「source_id 与 upstream_model 来自不同源」的矛盾记录。
+// 上游模型名必须等请求结束、知道最终源之后再写（见 UpstreamModelName）。
+func (a *App) ModelIdentityDriftCheck(q *QualityBag, publicModel string, clientKeyID, sourceID int) {
+	if !a.QualityLogEnabled() || sourceID <= 0 {
+		return
+	}
+	if strings.TrimSpace(publicModel) == "" {
+		return
+	}
+	prevSource, ok := a.ModelIdentityRemember(clientKeyID, publicModel, sourceID)
+	if !ok || prevSource == sourceID {
+		return
+	}
+	a.ModelIdentityRecordChange(q, "source_drift", prevSource, sourceID)
+}
+
+// UpstreamModelName 按**最终实际使用的源**计算上游模型名
+//
+// 供请求结束后写日志用：别名 → 源内真名 → model_map → 上游名。
+// 与 PrepareUpstreamRequest 用的同一个 SourceMapModel，保证日志与实发一致；
+// 差别只在于这里用的是 res.Source（可能已经切过源），而不是初始选源。
+func UpstreamModelName(finalSource map[string]any, requestedModel string) string {
+	if finalSource == nil {
+		return ""
+	}
+	return SourceMapModel(finalSource, requestedModel)
 }
 
 // ModelIdentityRecordChange 记录「模型身份被改变」及其原因

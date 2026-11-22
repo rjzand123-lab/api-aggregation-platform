@@ -58,3 +58,36 @@
 - **文件**：internal/httpsrv/adminapi.go
 - **文件**：cmd/aiapigo/main.go
 - **更新**：2026-11-22
+
+## 模型别名（跨上游同名故障转移，模块 F）
+- **结论**：源级别名：api_sources.model_aliases 存 JSON `{源内模型名: 对外别名}`；多个源填同一别名即组成故障转移组（某条密钥限流/用满时 failover 自动切另一条）。真名永远优先于别名（SourceDeclaresRealModel 拦截劫持）；计费按源内真名、真名无费率时回落别名费率；/v1/models 用别名对外展示并跨源合并为一条。改别名必须重建 abilities 索引（AbilitiesRebuild），否则开 route_use_abilities 时索引里没有别名 → 候选一开始就空 → 表现为「配了别名仍 503」。
+- **依据**：代码实现 + 线上端到端验证（源9/75 配同一别名 deepseek-flash，停用源9密钥后请求自动切到源75）
+- **文件**：internal/app/model_alias.go
+- **文件**：internal/app/sources.go
+- **文件**：internal/app/sourcemanage.go
+- **文件**：internal/app/abilities.go
+- **文件**：internal/app/models.go
+- **更新**：2026-11-22
+
+## 上游 400：客户端 tools:null 被透传（2026-11-22 修复）
+- **结论**：上游 400「ZodError expected array received null path:["tools"]」的根因：客户端把「没有工具」写成 "tools":null，而 prepare.go 的条件是 `ok && tools != nil`，键存在值为 null 时整段跳过 → null 原样发上游，严格校验的网关（AMD）直接拒。修法两层：①prepare.go 改成只看 `ok`，归一后为 nil 就 delete；②BuildRequest 出口统一 StripNullFields 剔顶层 null（嵌套 null 有语义如 content:null 不动）。验证方法：发带 "tools":null 的请求，400 变 429 即说明 null 已剔除。
+- **依据**：线上事故 2026-11-22 AMD 源 400 ZodError + 代码修复
+- **文件**：internal/app/prepare.go
+- **文件**：internal/app/upstream.go
+- **文件**：internal/app/tools_null_test.go
+- **更新**：2026-11-22
+
+## 冷却拒绝的 error.type 必须与状态码一致
+- **结论**：冷却拒绝（源级/密钥级全在冷却）时曾把 error.type 硬编码成 no_source_available，而 HTTP 状态可能是 429，导致「HTTP 429 + type=no_source_available」自相矛盾；客户端 SDK 多按 error.type 决定是否退避重试，类型错会误判（该退避的直接失败）。已修为按状态码映射：429 → rate_limit_exceeded，其余 → no_source_available（chat.go 的 cooldownErrType）。
+- **依据**：chat.go cooldownErrType + 线上实测响应
+- **文件**：internal/httpsrv/chat.go
+- **更新**：2026-11-22
+
+## 费率价格组（同价折叠 + 勾选模型）
+- **结论**：费率「价格组」：不新增表，在管理界面层把同价规则折叠成组（PriceGroups.build 按「范围+三项主价+三项谷价+启用态」分键），改价整组生效。PriceGroupSave 的删除语义必须是「只删**原本属于本价位**且本次取消勾选的成员」——早期写成「本范围内不在勾选里的全删」，导致保存全站默认价那一组时把同范围其它 10 条不同价位的规则一并清空（deepseek-flash、glm-5.3-flash 等静默掉回默认价，资损）。价位匹配要用 <=> 做 NULL 安全比较（谷价常为 NULL）。另：测试必须用独一无二的价位（不能复用线上常见的 1/2/0.1），否则测试也会按「同价即同组」删掉线上数据。
+- **依据**：pricegroup.go 实现 + 2026-11-22 线上误删事故复盘
+- **文件**：internal/app/pricegroup.go
+- **文件**：internal/httpsrv/adminpricegroups.go
+- **文件**：static/js/admin-prices-groups.js
+- **文件**：internal/app/pricegroup_test.go
+- **更新**：2026-11-22

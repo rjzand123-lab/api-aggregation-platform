@@ -534,6 +534,8 @@ func (s *Server) userSourcesList(w http.ResponseWriter, r *http.Request, route s
 			"protocol":      strOf(src, "protocol"),
 			"models":        strOf(src, "models"),
 			"vision_models": strOf(src, "vision_models"),
+			"model_map":     strOf(src, "model_map"),
+			"model_aliases": strOf(src, "model_aliases"),
 			"tier":          appInt(src, "tier"),
 			"status":        appInt(src, "status"),
 			"priority":      appInt(src, "priority"),
@@ -571,6 +573,7 @@ func (s *Server) userSourceManage(w http.ResponseWriter, r *http.Request, route 
 		models := toStringList(body["models"])
 		vision := toStringList(body["vision_models"])
 		modelMap := toStringMap(body["model_map"])
+		modelAliases := toStringMap(body["model_aliases"])
 		headers := toStringMap(body["extra_headers"])
 
 		res := s.App.SaveUserSource(app.SaveSourceInput{
@@ -586,6 +589,7 @@ func (s *Server) userSourceManage(w http.ResponseWriter, r *http.Request, route 
 			Models:       models,
 			VisionModels: vision,
 			ModelMap:     modelMap,
+			ModelAliases: modelAliases,
 			ExtraHeaders: headers,
 			RateLimit:    strOf(body, "rate_limit_codes"),
 			Keys:         keys,
@@ -594,7 +598,12 @@ func (s *Server) userSourceManage(w http.ResponseWriter, r *http.Request, route 
 			apiErr(w, res.Err, 400)
 			return
 		}
-		apiOK(w, map[string]any{"id": res.ID})
+		// 别名撞车这类提醒：保存成功但别名不会生效，必须让用户看到
+		out := map[string]any{"id": res.ID}
+		if len(res.Warnings) > 0 {
+			out["warnings"] = res.Warnings
+		}
+		apiOK(w, out)
 
 	case "source_toggle":
 		msg := s.App.ToggleUserSource(appInt(body, "id"), uid, boolToIntVal(body["status"]))

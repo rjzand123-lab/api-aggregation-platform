@@ -25,6 +25,8 @@ type SaveSourceInput struct {
 	Models       []string
 	VisionModels []string
 	ModelMap     map[string]string
+	// 模块 F：源内模型名 → 对外别名；多个源填同名别名即组成故障转移组
+	ModelAliases map[string]string
 	ExtraHeaders map[string]string
 	RateLimit    string
 	Keys         []SourceKeyInput
@@ -42,6 +44,10 @@ type SourceKeyInput struct {
 type SaveSourceResult struct {
 	ID  int
 	Err string
+	// Warnings 保存成功但值得提醒的事（不阻断保存）。
+	// 典型场景：别名与本源另一个真实模型名撞车——那种配置不会报错，
+	// 只是别名永远不会生效（真名优先），不提示用户会一直以为配好了。
+	Warnings []string
 }
 
 // SaveUserSource 保存用户自有源（新增或更新）
@@ -101,6 +107,33 @@ func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
 		return SaveSourceResult{Err: "附加请求头格式错误"}
 	}
 
+	// 模块 F：别名表归一化 + 校验（校验失败直接拒存，避免坏配置进库后
+	// 变成「请求莫名 404 / 莫名打到另一个模型」这种线上难排查问题）
+	aliases, aliasErr := NormalizeAliasMap(in.ModelAliases)
+	if aliasErr != "" {
+		return SaveSourceResult{Err: aliasErr}
+	}
+	// 别名落在已启用的模型上才有意义：未在 models 里声明的模型不会参与路由，
+	// 静默丢弃会让人误以为配好了却没生效，这里直接提示。
+	if len(aliases) > 0 {
+		declared := make(map[string]bool, len(in.Models))
+		for _, m := range in.Models {
+			declared[m] = true
+		}
+		for model := range aliases {
+			if !declared[model] {
+				return SaveSourceResult{Err: "别名指向的模型「" + model + "」不在本源的模型列表里（请先勾选该模型再配别名）"}
+			}
+		}
+	}
+	aliasesJSON, err := json.Marshal(aliases)
+	if err != nil {
+		return SaveSourceResult{Err: "模型别名格式错误"}
+	}
+	if aliases == nil {
+		aliasesJSON = []byte("{}")
+	}
+
 	if in.ID > 0 {
 		// 更新：必须校验归属（防 IDOR）
 		//
@@ -122,34 +155,48 @@ func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
 		if qerr != nil || ownerRow == nil {
 			return SaveSourceResult{Err: "源不存在或无权修改"}
 		}
+		// 保存前先记下旧别名：保存后据此判断「是否需要重建路由索引」。
+		// 不比对就每次保存都全量重建，源多时是无谓开销。
+		oldAliasRaw := ""
+		if prev, err := a.DB.QueryRow("SELECT model_aliases FROM api_sources WHERE id = ?", in.ID); err == nil && prev != nil {
+			oldAliasRaw = strOf(prev, "model_aliases")
+		}
 		// UPDATE 同样按归属分两支，避免 NULL = 0 让整条更新静默变成 0 行。
 		if in.UserID > 0 {
 			_, _, err = a.DB.Exec(
 				`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
-				        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, extra_headers=?,
-				        rate_limit_codes=?
+				        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, model_aliases=?,
+				        extra_headers=?, rate_limit_codes=?
 				 WHERE id = ? AND user_id = ?`,
 				in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority,
 				in.Status, in.UseProxy, string(modelsJSON), string(visionJSON),
-				string(mapJSON), string(headersJSON), rateLimit, in.ID, in.UserID)
+				string(mapJSON), string(aliasesJSON), string(headersJSON), rateLimit, in.ID, in.UserID)
 		} else {
 			_, _, err = a.DB.Exec(
 				`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
-				        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, extra_headers=?,
-				        rate_limit_codes=?
+				        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, model_aliases=?,
+				        extra_headers=?, rate_limit_codes=?
 				 WHERE id = ? AND (user_id IS NULL OR user_id = 0)`,
 				in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority,
 				in.Status, in.UseProxy, string(modelsJSON), string(visionJSON),
-				string(mapJSON), string(headersJSON), rateLimit, in.ID)
+				string(mapJSON), string(aliasesJSON), string(headersJSON), rateLimit, in.ID)
 		}
 		if err != nil {
 			return SaveSourceResult{Err: "保存失败"}
 		}
 		a.CacheClear("sources")
+		// 模块 F：别名进了模型集合，路由索引必须跟着更新。
+		// 开着 route_use_abilities 时，索引里没有别名 → 候选一开始就空 →
+		// SourceSupports 的别名判断根本没机会执行，表现为「配了别名还是 503」。
+		// 这里按「该源单源重建」而不是全量重建：开销只有几十行 DELETE/INSERT，
+		// 换来索引与源配置永不失配（models 改动同样依赖这条）。
+		if a.RouteUseAbilities() || AliasAffectsRouting(oldAliasRaw, aliases) {
+			a.AbilitiesRebuild(in.ID)
+		}
 		if err := a.saveSourceKeys(in.ID, in.Keys); err != nil {
 			return SaveSourceResult{Err: "密钥保存失败：" + err.Error()}
 		}
-		return SaveSourceResult{ID: in.ID}
+		return SaveSourceResult{ID: in.ID, Warnings: SourceAliasConflicts(aliases, in.Models)}
 	}
 
 	// 新增
@@ -165,18 +212,23 @@ func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
 	_, lastID, err := a.DB.Exec(
 		`INSERT INTO api_sources
 			(user_id, name, base_url, protocol, tier, balance_url, priority, status, use_proxy,
-			 models, vision_models, model_map, extra_headers, rate_limit_codes)
-		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?)`,
+			 models, vision_models, model_map, model_aliases, extra_headers, rate_limit_codes)
+		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?,?)`,
 		owner, in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority, in.Status, in.UseProxy,
-		string(modelsJSON), string(visionJSON), string(mapJSON), string(headersJSON), rateLimit)
+		string(modelsJSON), string(visionJSON), string(mapJSON), string(aliasesJSON),
+		string(headersJSON), rateLimit)
 	if err != nil {
 		return SaveSourceResult{Err: "保存失败"}
 	}
 	a.CacheClear("sources")
+	// 新建源同样要进路由索引（含别名），否则开了 route_use_abilities 后新源不可达
+	if a.RouteUseAbilities() || len(aliases) > 0 {
+		a.AbilitiesRebuild(int(lastID))
+	}
 	if err := a.saveSourceKeys(int(lastID), in.Keys); err != nil {
 		return SaveSourceResult{Err: "密钥保存失败：" + err.Error()}
 	}
-	return SaveSourceResult{ID: int(lastID)}
+	return SaveSourceResult{ID: int(lastID), Warnings: SourceAliasConflicts(aliases, in.Models)}
 }
 
 // saveSourceKeys 保存源的密钥列表（明文必须加密后落库）

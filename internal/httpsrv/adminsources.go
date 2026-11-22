@@ -16,7 +16,7 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, route stri
 	case "sources":
 		rows, err := s.App.DB.Query(
 			`SELECT s.id, s.user_id, s.name, s.base_url, s.protocol, s.tier, s.status,
-			        s.priority, s.models, s.vision_models, s.model_map, s.extra_headers,
+			        s.priority, s.models, s.vision_models, s.model_map, s.model_aliases, s.extra_headers,
 			        s.use_proxy, s.rate_limit_codes, s.thinking_mode, s.context_budget_chars,
 			        s.request_count, s.success_count, s.fail_count, s.cooldown_until,
 			        s.cooldown_reason, s.last_used, s.created_at, u.username owner_name
@@ -64,6 +64,7 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, route stri
 				"models":               strOf(row, "models"),
 				"vision_models":        strOf(row, "vision_models"),
 				"model_map":            strOf(row, "model_map"),
+				"model_aliases":        strOf(row, "model_aliases"),
 				"extra_headers":        strOf(row, "extra_headers"),
 				"use_proxy":            appInt(row, "use_proxy"),
 				"rate_limit_codes":     strOf(row, "rate_limit_codes"),
@@ -126,6 +127,7 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, route stri
 			Models:       toStringList(body["models"]),
 			VisionModels: toStringList(body["vision_models"]),
 			ModelMap:     toStringMap(body["model_map"]),
+			ModelAliases: toStringMap(body["model_aliases"]),
 			ExtraHeaders: toStringMap(body["extra_headers"]),
 			RateLimit:    strOf(body, "rate_limit_codes"),
 			Keys:         keys,
@@ -147,7 +149,13 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, route stri
 			}
 			s.App.CacheClear("sources")
 		}
-		apiOK(w, map[string]any{"id": res.ID})
+		// warnings：别名与真名撞车这类「保存成功但不会生效」的提醒，
+		// 前端展示为提示而非错误（不阻断保存）。
+		out := map[string]any{"id": res.ID}
+		if len(res.Warnings) > 0 {
+			out["warnings"] = res.Warnings
+		}
+		apiOK(w, out)
 
 	case "source_toggle":
 		body, _ := decodeJSONBody(r)
@@ -186,14 +194,15 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, route stri
 		_, lastID, err := s.App.DB.Exec(
 			`INSERT INTO api_sources
 				(user_id, name, base_url, protocol, api_key, balance_url, tier, models, vision_models,
-				 model_map, extra_headers, use_proxy, rate_limit_codes, context_budget_chars,
+				 model_map, model_aliases, extra_headers, use_proxy, rate_limit_codes, context_budget_chars,
 				 thinking_mode, priority, status)
-			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`,
+			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`,
 			nullableIntAny(row["user_id"]),
 			strOf(row, "name")+" 副本",
 			strOf(row, "base_url"), strOf(row, "protocol"), strOf(row, "api_key"),
 			strOf(row, "balance_url"), appInt(row, "tier"), strOf(row, "models"),
-			strOf(row, "vision_models"), strOf(row, "model_map"), strOf(row, "extra_headers"),
+			strOf(row, "vision_models"), strOf(row, "model_map"), strOf(row, "model_aliases"),
+			strOf(row, "extra_headers"),
 			appInt(row, "use_proxy"), strOf(row, "rate_limit_codes"),
 			appInt(row, "context_budget_chars"), appInt(row, "thinking_mode"),
 			appInt(row, "priority"))

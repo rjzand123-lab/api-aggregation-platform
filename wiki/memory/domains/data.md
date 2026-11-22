@@ -21,3 +21,18 @@
 - **文件**：internal/app/payload.go
 - **文件**：internal/app/quality.go
 - **更新**：2026-11-21
+
+## 请求日志落库的两个静默缺陷（2026-11-22 修复）
+- **结论**：request_logs 的 tool_calls_count / model_identity_changed / reasoning_content_stripped 三列是 NOT NULL，但诊断袋 Quality==nil（=质量开关全关，默认状态）时早期实现写 NULL，导致整条 INSERT 报 1048 被 `if err != nil { return }` 静默吞掉：请求成功、日志一条都没有，后台看日志像「根本没请求」。已修为 qlInt() 缺值写 0，并给失败路径加 log.Printf（不再静默）。同一类坑：upstream_model 必须在拿到最终源后算（UpstreamModelName(res.Source, model)），不能在转发前用初始 src 算，否则切换源后会写出「source_id=A、upstream_model=B 的模型」的矛盾记录。
+- **依据**：LogRequest 写库路径 + 线上实测（请求成功但 request_logs 一条都没有）
+- **文件**：internal/app/logging.go
+- **文件**：internal/httpsrv/chat.go
+- **文件**：internal/app/model_identity.go
+- **文件**：internal/app/logging_test.go
+- **更新**：2026-11-22
+
+## abilities 索引展开：models 列是 JSON 数组
+- **结论**：api_sources.models 列存的是 JSON 数组文本（如 `["a","b"]`），不是逗号分隔。AbilitiesExpandModels 早期只按逗号/空白切分，把 `["a"` `"b"]` 这些不是模型名的片段写进 abilities 索引，真名反而进不去 → 开 route_use_abilities 时「配了模型却一直 503」。已修为优先按 JSON 解析、失败才退回切分；重建后索引里不应出现含方括号的 model_name。
+- **依据**：abilities.go AbilitiesExpandModels 实现与索引实测
+- **文件**：internal/app/abilities.go
+- **更新**：2026-11-22

@@ -104,6 +104,9 @@ func (a *App) BuildRequest(src map[string]any, upstreamKey string, body map[stri
 		if stream {
 			payload["stream"] = true
 		}
+		// 出口统一剔除顶层 null：见 StripNullFields 说明（AMD 的 Zod 校验
+		// 会因 "tools":null 直接 400，而这类空字段分散在各个客户端/SDK）
+		payload = StripNullFields(payload)
 		raw, err := encodeJSON(payload)
 		if err != nil {
 			return nil, err
@@ -120,6 +123,7 @@ func (a *App) BuildRequest(src map[string]any, upstreamKey string, body map[stri
 		if stream {
 			anth["stream"] = true
 		}
+		anth = StripNullFields(anth)
 		raw, err := encodeJSON(anth)
 		if err != nil {
 			return nil, err
@@ -242,6 +246,36 @@ func mergeExtraHeaders(headers []HeaderKV, extraJSON string) []HeaderKV {
 		headers = append(headers, HeaderKV{k, v})
 	}
 	return headers
+}
+
+// StripNullFields 剔除请求体里值为 null 的顶层字段（发上游前的最后一道兜底）
+//
+// 为什么必须有：OpenAI 兼容网关普遍用 Zod/JSON-Schema 校验，且很多字段
+// 声明为「可选但必须是某种类型」。客户端（尤其是各家 SDK）在「没有该参数」
+// 时常见两种写法——省略字段，或显式写 null。前者无害，后者会被严格校验的
+// 上游直接拒掉。线上实测（AMD 源 DeepSeek-V4.1-Flash）：
+//
+//	400 {"success":false,"error":{"issues":[{"code":"invalid_type",
+//	     "expected":"array","received":"null","path":["tools"],
+//	     "message":"Expected array, received null"}],"name":"ZodError"}}
+//
+// 这类请求本该由各字段的归一逻辑处理，但那种「逐个字段打补丁」的做法必然
+// 遗漏（本项目里 prepare.go 修 tools 后，同样的坑还会出现在 tool_choice /
+// stop / stream_options 等任意字段上）。因此在**序列化前的唯一出口**统一清理：
+// 「没有这个参数」的规范表达是字段缺失，不是 null。
+//
+// 只处理顶层字段：嵌套结构里的 null 往往有语义（如 message.content=null
+// 表示纯 tool_calls），动它会改变语义。顶层 null 一律等价于「没传」。
+func StripNullFields(body map[string]any) map[string]any {
+	if body == nil {
+		return body
+	}
+	for k, v := range body {
+		if v == nil {
+			delete(body, k)
+		}
+	}
+	return body
 }
 
 // encodeJSON 序列化 JSON

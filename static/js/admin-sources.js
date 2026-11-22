@@ -22,11 +22,15 @@
     try { models = JSON.parse(s.models || '[]'); } catch (e) {}
     const keyN = (s.keys || []).filter(k => k.enabled).length;
     const visN = App.arr(s.vision_models).length;
+    // 模块 F：别名表 {源内模型名: 对外别名}，用于在模型列标注「真名 → 别名」
+    const aliases = App.jsonObj(s.model_aliases);
     // 模型后缀显示思考档位（来自 model_meta.effort_json），如 DeepSeek-V4-Flash[high/extra_high]
     const meta = (s && typeof s.model_meta === 'object') ? s.model_meta : {};
     const modelStr = models.map(id => {
       const eff = App.effortOpts(meta[id] && meta[id].effort_json);
-      return eff.length ? id + '[' + eff.join('/') + ']' : id;
+      const base = eff.length ? id + '[' + eff.join('/') + ']' : id;
+      const al = aliases[id];
+      return al ? base + ' ⇄ ' + al : base;
     }).join(', ') + (visN ? ' 🖼' + visN : '');
     const proto = s.protocol === 'anthropic' ? ' <span class="badge sm mid">Anthropic</span>' : '';
     return `
@@ -115,7 +119,8 @@
   }
 
   function openSourceModal(src) {
-    SourceModal.open({ src, mode: 'admin', hideRelay: true, onSaved: loadSources });
+    // 普通接口源专用弹窗（与反代渠道弹窗完全独立，见 source-modal-resource.js）
+    SourceModalResource.open({ src, isAdmin: true, onSaved: loadSources });
   }
 
   loadSources();

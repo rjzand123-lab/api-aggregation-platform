@@ -107,7 +107,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 					if retry > 0 {
 						w.Header().Set("Retry-After", itoa(retry))
 					}
-					clientAPIError(w, msg, code, "no_source_available")
+					clientAPIError(w, msg, code, cooldownErrType(code))
 					return
 				}
 				// key 级冷却（源级正常但该源所有密钥都在限流冷却）
@@ -141,7 +141,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 					if retry > 0 {
 						w.Header().Set("Retry-After", itoa(retry))
 					}
-					clientAPIError(w, msg, code, "no_source_available")
+					clientAPIError(w, msg, code, cooldownErrType(code))
 					return
 				}
 				if rem := s.App.KeyCooldownWaitScan(bare, c.KeyType, c.UserID, &c.TierMask); rem > 0 {
@@ -201,8 +201,13 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		"parameter_profile": app.ParamProfile(upBody, s.App.EffectiveThinkingMode(src, model)),
 	})
 
-	// 模块 B：模型身份（补上游真实名 + 换源漂移检测）
-	s.App.ModelIdentityRecord(bag, body, src, c.KeyID, model, strOf(upBody, "model"))
+	// 模块 B：换源漂移检测（记录「同一密钥+同一模型短时间换了源」）。
+	//
+	// 注意这里**不写 upstream_model**：此刻还没发请求，src 只是初始选源，
+	// 故障切换可能换到别的源，而不同源的上游模型名本就可能不同
+	// （这正是别名要解决的问题）。上游模型名在拿到最终结果后按
+	// 实际成功的源重算，见 resolveFinalUpstreamModel。
+	s.App.ModelIdentityDriftCheck(bag, strOf(body, "model"), c.KeyID, intOfAny(src, "id"))
 
 	// 协议入/出（写日志用：客户端协议 vs 实际发往上游的协议）
 	protoIn := "chat"
@@ -229,6 +234,14 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 
 	// 故障切换转发
 	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto)
+
+	// 模块 B/F：按**最终成功的源**补上游真实模型名。
+	// 必须在这里算：别名需要在「这个源」的上下文里才能换成真名，
+	// 而故障切换后最终源可能已不是初始 src——用初始 src 算会写出
+	// 「source_id=A、upstream_model=B 的模型」这种互相矛盾的日志。
+	if up := app.UpstreamModelName(res.Source, model); up != "" {
+		bag.Set(map[string]any{"upstream_model": truncRunes(up, 100)})
+	}
 
 	// 输出
 	if res.Result == nil {
@@ -498,9 +511,11 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 	}
 	if success && res.Client != nil {
 		// 扣费（在日志之后，需要 request_logs.id 关联）
+		// 模块 F：计费按源内真实模型名（别名只对外展示），真名无费率时回落别名费率。
+		billModel := app.SourceRequestModelName(res.Source, model)
 		go func() {
 			s.App.LogRequest(p)
-			s.App.BillingCharge(res.Client, intOfAny(res.Source, "id"), model, usage, 0)
+			s.App.BillingCharge(res.Client, intOfAny(res.Source, "id"), billModel, model, usage, 0)
 		}()
 		return
 	}
@@ -769,4 +784,20 @@ func (s *Server) applyResponseState(bag *app.QualityBag, at *app.AttemptResult, 
 		ClientAborted: clientAborted,
 	})
 	bag.State(state)
+}
+
+// cooldownErrType 冷却拒绝时的 error.type：必须与 HTTP 状态码语义一致
+//
+// 线上观察到的矛盾（2026-11-22）：同一处逻辑可能返回 429（上游限流）或
+// 503（其他冷却原因），但类型被硬编码成 "no_source_available"。
+// 于是出现「HTTP 429 + type=no_source_available」这种自相矛盾的响应，
+// 客户端 SDK 多数按 error.type 决定是否退避重试，类型错了就会：
+//   - 该退避的不退避（把限流当「配置错误」直接失败）
+//   - 该换模型的去重试（把永久性问题当临时限流）
+// 因此按状态码给出对应类型：429 → rate_limit_exceeded，其余 → no_source_available。
+func cooldownErrType(code int) string {
+	if code == 429 {
+		return "rate_limit_exceeded"
+	}
+	return "no_source_available"
 }

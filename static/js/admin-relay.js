@@ -85,9 +85,8 @@
   }
 
   function openModal(src) {
-    // relayOnly：本页只管理反代渠道，弹窗不带「普通接口/反代接口」Tab，
-    // 直接呈现反代面板（避免在反代页面暴露普通源的表单与概念）。
-    SourceModal.open({ src, mode: 'admin', relayOnly: true, onSaved: () => load() });
+    // 反代渠道专用弹窗（与普通接口源弹窗完全独立，见 source-modal-relayentry.js）
+    SourceModalRelayEntry.open({ src, onSaved: () => load() });
   }
 
   /** 编辑需要完整源记录（含解密后的密钥与模型标签），沿用 sources 路由取单条 */
