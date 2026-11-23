@@ -38,7 +38,19 @@ type ThinkCapability struct {
 
 // Known 能力是否已知（探测或手动配置过）
 func (c ThinkCapability) Known() bool {
-	return c.Form != "" && c.Form != FormNone
+	return c.Form != ""
+}
+
+// Unsupported 该源**明确**不支持思考（区别于「未知」）
+//
+// 这个区分很关键：
+//   - 未知（Form == ""）  → 不敢动，原样透传客户端字段
+//   - 明确不支持（FormNone）→ 走兼容策略：转换 / 舍弃 / 报错引导
+//
+// 早期实现把 FormNone 归入「未知」，导致上游明确不支持时
+// 网关仍按基线猜一个形态发出去，三种兼容策略全部失效。
+func (c ThinkCapability) Unsupported() bool {
+	return c.Form == FormNone
 }
 
 // ThinkRenderResult 翻译结果

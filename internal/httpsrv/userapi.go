@@ -19,7 +19,7 @@ import (
 // userRoutes 用户端路由表
 var userRoutes = map[string]bool{
 	"logout": true, "csrf": true, "me": true, "tokens": true, "overview": true,
-	"keys": true, "key_create": true, "key_toggle": true, "key_ds_toggle": true,
+	"keys": true, "key_create": true, "key_toggle": true, "key_ds_toggle": true, "key_compat_set": true,
 	"key_rep_toggle": true, "key_prefer_toggle": true, "key_tiers_update": true, "key_delete": true,
 	"models": true, "sources": true,
 	"source_save": true, "source_toggle": true, "source_delete": true,
@@ -76,7 +76,7 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	case "me", "overview", "tokens":
 		s.userProfile(w, r, route, sess, user)
 
-	case "keys", "key_create", "key_toggle", "key_ds_toggle", "key_rep_toggle",
+	case "keys", "key_create", "key_toggle", "key_ds_toggle", "key_compat_set", "key_rep_toggle",
 		"key_prefer_toggle", "key_tiers_update", "key_delete", "key_quota":
 		s.userKeys(w, r, route, sess, user)
 
@@ -334,7 +334,7 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 	case "keys":
 		rows, err := s.App.DB.Query(
 			`SELECT id, name, LEFT(key_value, 12) prefix, key_type, key_tiers, enabled, ds_opt, rep_detect,
-			        daily_limit, quota_limit, quota_used, request_count, prefer, created_at
+			        daily_limit, quota_limit, quota_used, request_count, prefer, compat_json, created_at
 			 FROM client_keys WHERE user_id = ? ORDER BY id DESC`, uid)
 		if err != nil {
 			apiErr(w, "查询失败", 500)
@@ -356,6 +356,9 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 				"quota_used":    floatOfAny(row["quota_used"]),
 				"request_count": appInt(row, "request_count"),
 				"prefer":        strOf(row, "prefer"),
+				// 字段兼容策略：前端据此显示「严格/转换/舍弃」，
+				// 未配置时回落到 strict（= 原样发送 + 报错引导）
+				"compat":        compatOfRow(row),
 				"created_at":    strOf(row, "created_at"),
 			})
 		}
@@ -462,6 +465,54 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 		s.App.DB.Exec("UPDATE client_keys SET "+col+" = ? WHERE id = ?", val, keyID)
 		s.App.CacheClear("keys")
 		apiOK(w, map[string]any{})
+
+	case "key_compat_set":
+		// 设置密钥的字段兼容策略
+		//
+		// 背景：上游不支持某字段（如思考控制）时，网关要么报错、要么转换、
+		// 要么舍弃。到底选哪个由管理员/用户在密钥上决定，不能悄悄替用户决定
+		// ——静默舍弃会让客户端拿到与预期相反的结果（要关思考却拿到思考结果）。
+		body, _ := decodeJSONBody(r)
+		keyID := appInt(body, "id")
+		if keyID <= 0 {
+			apiErr(w, "参数错误：缺少密钥 ID", 400)
+			return
+		}
+		// 归属校验：只能改自己的密钥
+		row, err := s.App.DB.QueryRow("SELECT id FROM client_keys WHERE id = ? AND user_id = ?", keyID, uid)
+		if err != nil || row == nil {
+			apiErr(w, "密钥不存在", 404)
+			return
+		}
+		mode := strings.ToLower(strings.TrimSpace(strOf(body, "mode")))
+		if !validCompatMode(mode) {
+			apiErr(w, "mode 取值必须是 strict / convert / drop", 400)
+			return
+		}
+		// fields：逐字段覆盖，形如 {"thinking":"drop"}
+		fields := map[string]string{}
+		if raw, ok := body["fields"].(map[string]any); ok {
+			for k, v := range raw {
+				sv, _ := v.(string)
+				sv = strings.ToLower(strings.TrimSpace(sv))
+				if sv == "" {
+					continue
+				}
+				if !validCompatMode(sv) {
+					apiErr(w, "字段 "+k+" 的策略取值必须是 strict / convert / drop", 400)
+					return
+				}
+				fields[strings.ToLower(strings.TrimSpace(k))] = sv
+			}
+		}
+		payload := map[string]any{"mode": mode, "fields": fields}
+		raw, _ := json.Marshal(payload)
+		if _, _, err := s.App.DB.Exec("UPDATE client_keys SET compat_json = ? WHERE id = ?", string(raw), keyID); err != nil {
+			apiErr(w, "保存失败："+err.Error(), 500)
+			return
+		}
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{"mode": mode, "fields": fields})
 
 	case "key_delete":
 		body, _ := decodeJSONBody(r)
@@ -1092,4 +1143,42 @@ func (s *Server) userSourceProbe(w http.ResponseWriter, r *http.Request, route s
 		s.App.CacheClear("sources")
 		apiOK(w, map[string]any{"results": results})
 	}
+}
+
+// validCompatMode 字段兼容策略的合法取值
+func validCompatMode(m string) bool {
+	switch m {
+	case "strict", "convert", "drop":
+		return true
+	}
+	return false
+}
+
+// compatOfRow 把 client_keys.compat_json 解析成前端可用的结构
+//
+// 空值返回 strict：与后端默认行为一致（原样发送，不支持就报错引导），
+// 前端不需要为「未配置」特判。
+func compatOfRow(row map[string]any) map[string]any {
+	out := map[string]any{"mode": "strict", "fields": map[string]string{}}
+	raw := strings.TrimSpace(strOf(row, "compat_json"))
+	if raw == "" {
+		return out
+	}
+	var doc map[string]any
+	if json.Unmarshal([]byte(raw), &doc) != nil || doc == nil {
+		return out
+	}
+	if m, ok := doc["mode"].(string); ok && validCompatMode(strings.ToLower(m)) {
+		out["mode"] = strings.ToLower(m)
+	}
+	fields := map[string]string{}
+	if fm, ok := doc["fields"].(map[string]any); ok {
+		for k, v := range fm {
+			if sv, ok := v.(string); ok && validCompatMode(strings.ToLower(sv)) {
+				fields[strings.ToLower(k)] = strings.ToLower(sv)
+			}
+		}
+	}
+	out["fields"] = fields
+	return out
 }

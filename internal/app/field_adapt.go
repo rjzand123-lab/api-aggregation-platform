@@ -60,14 +60,19 @@ func (a *App) AdaptFields(body map[string]any, ctx AdaptContext) AdaptResult {
 
 		form := a.fieldFormFor(ctx, codec.Semantic())
 		if form == "" {
-			// 形态未知：不敢动，保留客户端原字段（清掉的不算）
+			// ① 形态未知：不敢动，保留客户端原字段（清掉的不算）。
+			//    未知 ≠ 不支持，猜一个形态反而可能让请求被 400。
 			res.Notes = append(res.Notes,
 				string(codec.Semantic())+"：上游形态未知，原样透传")
 			continue
 		}
 
-		// 已知该源不认这个语义：走兼容策略（舍弃 / 报错），见 field_compat.go
-		if a.fieldUnsupported(unsupported, codec.Semantic()) {
+		// ② 该源明确不支持该语义（FormNone）：走密钥级兼容策略
+		//
+		//    三种策略见 field_compat.go：严格报错 / 尝试转换 / 直接舍弃。
+		//    必须由用户明确选择，不能悄悄替用户决定——静默舍弃会让客户端
+		//    拿到与预期相反的结果（要关思考却拿到思考结果）。
+		if form == string(FormNone) || a.fieldUnsupported(unsupported, codec.Semantic()) {
 			handled, note, reject, hint := a.applyCompatPolicy(ctx, codec, value, cleaned, form)
 			if reject != "" {
 				res.Reject = reject
@@ -82,7 +87,7 @@ func (a *App) AdaptFields(body map[string]any, ctx AdaptContext) AdaptResult {
 			continue
 		}
 
-		// 思考语义：渲染前先查能力，别等发出去被上游拒绝
+		// ③ 能力已知且可表达：渲染前再拦一次「关不掉思考」的情况
 		if codec.Semantic() == SemThinking {
 			if rj, hint := a.thinkingDisableGuard(ctx, value); rj != "" {
 				res.Reject = rj
@@ -92,25 +97,18 @@ func (a *App) AdaptFields(body map[string]any, ctx AdaptContext) AdaptResult {
 		}
 
 		if !codec.Render(cleaned, value, form) {
-			// 无法渲染：思考语义走兼容策略，其余按上游默认。
-			if codec.Semantic() == SemThinking {
-				handled, note, reject, hint := a.applyCompatPolicy(ctx, codec, value, cleaned, form)
-				if reject != "" {
-					res.Reject = reject
-					res.RejectHint = hint
-					return res
-				}
-				res.Notes = append(res.Notes, note)
-				if handled {
-					res.Body = cleaned
-					res.Applied = res.Applied || removedAny
-				}
-				continue
+			// 渲染失败：同样交给兼容策略裁决
+			handled, note, reject, hint := a.applyCompatPolicy(ctx, codec, value, cleaned, form)
+			if reject != "" {
+				res.Reject = reject
+				res.RejectHint = hint
+				return res
 			}
-			res.Notes = append(res.Notes,
-				string(codec.Semantic())+"：该源无法表达该语义，按上游默认")
-			res.Body = cleaned
-			res.Applied = res.Applied || removedAny
+			res.Notes = append(res.Notes, note)
+			if handled {
+				res.Body = cleaned
+				res.Applied = res.Applied || removedAny
+			}
 			continue
 		}
 		res.Body = cleaned

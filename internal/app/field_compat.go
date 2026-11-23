@@ -1,9 +1,10 @@
 // 兼容策略：上游不支持某字段时怎么办
 //
 // 用户需求（2026-11-23）：
-//   密钥上要有兼容开关，控制「上游不支持某字段时」的行为。
-//   默认是**原样发送**（不转换），只有开了开关才转换/舍弃。
-//   字段相关的处理必须能说明「为什么」。
+//
+//	密钥上要有兼容开关，控制「上游不支持某字段时」的行为。
+//	默认是**原样发送**（不转换），只有开了开关才转换/舍弃。
+//	字段相关的处理必须能说明「为什么」。
 //
 // 三种策略（密钥级，可逐字段覆盖）：
 //
@@ -115,6 +116,18 @@ func (a *App) applyCompatPolicy(
 ) (handled bool, note string, reject string, hint string) {
 	policy := ctx.Compat.PolicyFor(codec.Semantic())
 	sem := string(codec.Semantic())
+
+	// 该源明确不支持（FormNone）：任何渲染都没有意义，直接按策略处理
+	if form == string(FormNone) {
+		switch policy {
+		case CompatDrop, CompatConvert:
+			return true, sem + "：上游不支持该参数，已按密钥设置舍弃（" +
+				compatFieldLabel(sem) + "）", "", ""
+		default:
+			msg, h := a.compatRejectMessage(ctx, codec, value)
+			return false, "", msg, h
+		}
+	}
 
 	switch policy {
 	case CompatDrop:

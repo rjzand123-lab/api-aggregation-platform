@@ -84,3 +84,11 @@ type AdaptResult struct {
 	// Applied 是否真的改动了请求体
 	Applied bool
 }
+
+// keyOf 取密钥行（nil 安全）
+func keyOf(client *Client) map[string]any {
+	if client == nil {
+		return nil
+	}
+	return client.Key
+}

@@ -41,6 +41,7 @@ var requiredColumns = []requiredColumn{
 	{"client_keys", "key_tiers", "密钥档位掩码"},
 	{"client_keys", "quota_limit", "密钥消费封顶"},
 	{"client_keys", "quota_used", "密钥累计消费"},
+	{"client_keys", "compat_json", "密钥级字段兼容策略（上游不支持某字段时转换/舍弃/报错）"},
 	{"api_sources", "protocol", "协议路由"},
 	{"api_sources", "models", "模型匹配"},
 	{"api_sources", "model_aliases", "模型别名（跨上游同名故障转移）"},

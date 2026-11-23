@@ -273,9 +273,13 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 		SourceID: intOf(src, "id"),
 		Model:    model,
 		Proto:    strOf(src, "protocol"),
+		// 密钥级兼容策略：上游不支持某字段时转换/舍弃/报错，
+		// 由管理员在后台密钥里配置（client_keys.compat_json）。
+		Compat: ParseKeyCompat(keyOf(client)),
 	})
 	if adapt.Reject != "" {
-		return out, adapt.Reject
+		// 把「去哪改」的引导一并带回给客户端，避免只报错不给路径
+		return out, adapt.Reject + "。" + adapt.RejectHint
 	}
 	out = adapt.Body
 	intent := ParseClientIntent(body)
