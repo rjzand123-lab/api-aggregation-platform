@@ -67,6 +67,19 @@ func (s *Scheduler) tick() {
 	s.maybeMihomo()
 	s.maybeRelayCron()
 	s.maybeCodingRef()
+	s.maybeProbeFields()
+}
+
+// maybeProbeFields 补探「还没有能力记录」的源
+//
+// 为什么放在调度里：新加源已由保存时异步探测覆盖，但仍有漏网场景——
+// 缓存过期（24h）、探测当时因限流失败、或源是直接改库/导入进来的。
+// 每轮最多探 1 个源且带退避，不会把上游打到限流。
+func (s *Scheduler) maybeProbeFields() {
+	n := s.app.ProbeMissingSources()
+	if n > 0 {
+		log.Printf("字段能力补探：本轮探测 %d 个源", n)
+	}
 }
 
 // maybeMihomo mihomo 进程保活 + 标记文件处理

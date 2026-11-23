@@ -149,6 +149,15 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, route stri
 			}
 			s.App.CacheClear("sources")
 		}
+		// 新源/改过的源：异步探测其字段能力（思考形态等），不阻塞保存响应。
+		//
+		// 为什么必须自动做：通用字段适配依赖「该源认哪种形态」，
+		// 内置基线只覆盖常见情形；新源若没探测就全靠猜，猜错的表现是
+		// 「客户端要关思考 → 上游 400」或更糟的「静默按默认思考」。
+		// 探测有成本（数条真实请求），所以放 goroutine 里做。
+		if res.ID > 0 {
+			s.App.ScheduleProbeNewSource(res.ID)
+		}
 		// warnings：别名与真名撞车这类「保存成功但不会生效」的提醒，
 		// 前端展示为提示而非错误（不阻断保存）。
 		out := map[string]any{"id": res.ID}
