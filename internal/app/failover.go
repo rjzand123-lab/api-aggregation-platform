@@ -369,8 +369,20 @@ func (a *App) tryBackups(
 		backupBody["model"] = SourceMapModel(next, clientModel)
 		keys := a.SourceKeysEnabled(intOf(next, "id"))
 
+		// 备源必须用自己的 SourceID 重算 bindCtx（2026-11-23 修复）：
+		//
+		// bctx.SourceID 是会话绑定的隔离维度。若直接复用主源的 bctx，备源会
+		// 读写**主源**的绑定键 → 把备源的密钥 id 写进主源的绑定里，主源下次
+		// 读到一把不属于自己的密钥 id，orderKeysBySession 找不到 → 退回随机
+		// 顺序 → 账号漂移。这与「绑定键不含源 id」是同一类污染，只是发生在
+		// 换源路径上。
+		//
+		// 只改 SourceID，指纹与消息数沿用（同一段对话不变）。
+		nextBctx := bctx
+		nextBctx.SourceID = intOf(next, "id")
+
 		// 备源不等待（retryDeadline 零值）
-		r := a.trySource(ctx, next, backupBody, stream, clientModel, keys, false, time.Time{}, bctx, lastFail)
+		r := a.trySource(ctx, next, backupBody, stream, clientModel, keys, false, time.Time{}, nextBctx, lastFail)
 		if r != nil {
 			a.SourceCooldownClear(intOf(next, "id"))
 			r.Switched = true

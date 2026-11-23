@@ -164,6 +164,7 @@ const SourceModalRelayEntry = (() => {
   function accountRowHtml(k, i) {
     const v = s => (s === undefined || s === null) ? '' : s;
     const ck = k.checkin || {};
+    const hl = k.health || {};
     return `
       <div class="skey-row" data-idx="${i}" data-account-key="${App.esc(v(k.account_key))}"
            data-checkin-at="${App.esc(ck.last_at || '')}" data-checkin-state="${App.esc(ck.state || '')}">
@@ -172,6 +173,10 @@ const SourceModalRelayEntry = (() => {
                value="${App.esc(v(k.key_value))}">
         <span class="skey-meta" style="display:none;">
           <span class="skey-acc" data-acc data-fallback="${App.esc(v(k.account))}"></span>
+          <!-- 健康度徽标：直接展示该账号此刻能不能用、为什么不能用。
+               后端 keyHealthOf 已算好 level/label/seconds，前端只负责渲染，
+               避免前后端判定口径漂移（显示「可用」实际却被跳过）。 -->
+          ${healthBadge(k)}
           <span class="skey-credit" data-credit data-credit-json="${App.esc(k.credits ? JSON.stringify(k.credits) : '')}"></span>
           <button type="button" class="btn sm ghost skey-credit-btn" data-credit-btn
                   title="用本行凭据查询该账号的剩余积分（不消耗额度）">查积分</button>
@@ -183,6 +188,37 @@ const SourceModalRelayEntry = (() => {
         <label class="skey-en"><input type="checkbox" class="skey-on" ${k.enabled === false ? '' : 'checked'}>启用</label>
         <button type="button" class="btn sm danger skey-del">删除</button>
       </div>`;
+  }
+
+  /**
+   * 健康度徽标。
+   *
+   * 只展示「需要管理员注意」的状态，可用的账号也显示一个弱化的「可用」，
+   * 这样列表里每行状态一致、不会因为有的行有徽标有的没有而显得错位。
+   *
+   * 剩余时间格式：额度耗尽按「x小时/x天」（量级大），限流冷却按「Ns」。
+   */
+  function healthBadge(k) {
+    const h = k.health || {};
+    const level = h.level || 'ok';
+    const label = h.label || '可用';
+    const sec = +h.seconds || 0;
+    let suffix = '';
+    if (sec > 0) {
+      suffix = sec >= 3600
+        ? ' · ' + Math.floor(sec / 3600) + 'h' + (Math.floor(sec % 3600 / 60) || '') + 'm'
+        : ' · ' + sec + 's';
+    }
+    const titles = {
+      ok: '当前可用，参与转发',
+      cooling: '撞到限流（分钟级限速），冷却结束后自动恢复',
+      quota: '今日额度已耗尽（或日级限流），等到刷新时刻才恢复',
+      busy: '另一请求正在使用该账号（密钥独占租约持有中）',
+      degraded: '连续失败已达上限，被自动降级跳过；恢复成功一次即解除',
+      off: '已停用，不参与转发',
+    };
+    return `<span class="skey-health" data-health="${App.esc(level)}"
+                  title="${App.esc(titles[level] || '')}">${App.esc(label + suffix)}</span>`;
   }
 
   /**

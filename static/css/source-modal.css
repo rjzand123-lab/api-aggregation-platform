@@ -131,6 +131,59 @@
   border-color: rgba(var(--amber-rgb), .3);
 }
 
+/* 账号「健康度」徽标（2026-11-23）
+   回答管理员最关心的「这个账号现在能不能用、为什么不能用」。
+   六种状态各有明确颜色，且全部满足「深底浅字」对比度要求：
+     ok       绿   可用
+     cooling  橙   分钟级限流，等这分钟过去
+     quota    红   日级限流/额度耗尽，等刷新
+     busy     蓝   被其它请求占用（密钥独占）
+     degraded 灰红 连续失败已降级
+     off      灰   已停用
+   底色用半透明 + 细边框（液态毛玻璃），与签到徽标保持同一视觉语言。 */
+.modal-src .skey-health {
+  font-size: 11px;
+  line-height: 1.7;
+  padding: 1px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-family: var(--mono);
+  cursor: help;
+  color: var(--ink-dim);
+  background: rgba(var(--mid-rgb), .08);
+  border: 1px solid rgba(var(--mid-rgb), .2);
+}
+.modal-src .skey-health[data-health="ok"] {
+  color: var(--ok);
+  background: rgba(var(--ok-rgb), .1);
+  border-color: rgba(var(--ok-rgb), .28);
+}
+.modal-src .skey-health[data-health="cooling"] {
+  color: var(--amber);
+  background: rgba(var(--amber-rgb), .1);
+  border-color: rgba(var(--amber-rgb), .3);
+}
+.modal-src .skey-health[data-health="quota"] {
+  color: var(--red);
+  background: rgba(var(--red-rgb), .1);
+  border-color: rgba(var(--red-rgb), .3);
+}
+.modal-src .skey-health[data-health="busy"] {
+  color: var(--mid);
+  background: rgba(var(--mid-rgb), .12);
+  border-color: rgba(var(--mid-rgb), .3);
+}
+.modal-src .skey-health[data-health="degraded"] {
+  color: var(--red);
+  background: rgba(var(--red-rgb), .06);
+  border-color: rgba(var(--red-rgb), .22);
+}
+.modal-src .skey-health[data-health="off"] {
+  color: var(--ink-faint);
+  background: rgba(var(--mid-rgb), .05);
+  border-color: rgba(var(--mid-rgb), .15);
+}
+
 /* ---------- 模型工具栏与列表 ---------- */
 .mtool { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .mtool input { flex: 1 1 260px; min-width: 180px; }
