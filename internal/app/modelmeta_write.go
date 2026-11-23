@@ -190,3 +190,24 @@ func (a *App) AutoFillModelLength(sourceID int, modelID string, ctxLen, maxOut i
 		 WHERE source_id = ? AND model_id = ?`, c, m, sourceID, modelID)
 	a.l1.del("model_meta_all")
 }
+
+// AutoFillModelFlags 用上游声明自动填「工具调用」能力
+//
+// 只填 NULL（未配置），不覆盖手工值——与 AutoFillModelLength 同一原则。
+// reasoning 属于思考形态，已有 ThinkCapability 体系负责，这里不重复写。
+func (a *App) AutoFillModelFlags(sourceID int, modelID string, tools, reasoning bool) {
+	if sourceID <= 0 || modelID == "" {
+		return
+	}
+	if _, _, err := a.DB.Exec(
+		`INSERT INTO model_meta (source_id, model_id) VALUES (?, ?)
+		 ON DUPLICATE KEY UPDATE model_id = model_id`, sourceID, modelID); err != nil {
+		return
+	}
+	if tools {
+		a.DB.Exec(
+			`UPDATE model_meta SET supports_tools = COALESCE(supports_tools, 1)
+			 WHERE source_id = ? AND model_id = ?`, sourceID, modelID)
+		a.l1.del("model_meta_all")
+	}
+}

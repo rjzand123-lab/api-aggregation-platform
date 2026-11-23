@@ -91,6 +91,15 @@ func (a *App) probeThinkWithBackoff(src map[string]any, model string) (ThinkCapa
 //
 // 为什么异步：探测要发若干条真实请求、耗时数秒。若同步做，
 // 管理员保存一个源要等十几秒，体验很差，而且探测失败不该影响保存结果。
+//
+// 探测两件事（2026-11-24 补齐第二件）：
+//  1. 思考形态（thinking 字段认哪种写法）
+//  2. **模型目录** —— 拉 /models（反代走各自专属目录），据此自动填充
+//     上下文窗口 / 最大输出 / 工具调用能力。
+//
+// 为什么必须补第 2 件：此前新增源只探思考形态，模型目录要管理员手工点
+// 「获取模型列表」才拉一次；而上下文窗口的自动识别依赖这次拉取，
+// 于是「新加的源不会自动填窗口」——用户实测发现的问题。
 func (a *App) ScheduleProbeNewSource(sourceID int) {
 	if sourceID <= 0 {
 		return
@@ -99,6 +108,11 @@ func (a *App) ScheduleProbeNewSource(sourceID int) {
 		// 轻微延迟：等保存事务提交、缓存清理完成
 		time.Sleep(2 * time.Second)
 		a.ProbeThinkingForSource(sourceID)
+		// 再拉一次模型目录：内部会按协议分派（反代走专属目录），
+		// 并在解析时自动把窗口/输出上限/工具能力写入 model_meta。
+		if src := a.LoadSource(sourceID); src != nil {
+			a.ProbeModels(src)
+		}
 	}()
 }
 

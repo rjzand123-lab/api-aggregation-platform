@@ -51,11 +51,22 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 		catalog := make([]ProbeModelItem, 0, len(items))
 		for _, m := range items {
 			ids = append(ids, m.ID)
-			caps[m.ID] = ModelCaps{Vision: m.Vision}
+			caps[m.ID] = ModelCaps{
+				Vision: m.Vision, Tools: m.Tools, Reasoning: m.Reasoning,
+				ContextLength: m.ContextWindow, MaxOutputLength: m.MaxOutputTokens,
+			}
 			// 倍率透传：这就是「获取模型列表（含倍率）」要显示的值
 			catalog = append(catalog, ProbeModelItem{
 				ID: m.ID, Name: m.Name, Multiplier: m.Multiplier, Vision: m.Vision,
 			})
+			// 自动落库（2026-11-24）：上游 /v3/config 本来就给了窗口与输出上限，
+			// 拿到就填进 model_meta，管理员不必手工录。
+			// AutoFillModelLength 只填 NULL，不覆盖手工值。
+			if m.ContextWindow > 0 || m.MaxOutputTokens > 0 {
+				a.AutoFillModelLength(intOf(src, "id"), m.ID, m.ContextWindow, m.MaxOutputTokens)
+			}
+			// 工具调用 / 推理能力也用声明值补（同样只填未配置的）
+			a.AutoFillModelFlags(intOf(src, "id"), m.ID, m.Tools, m.Reasoning)
 		}
 		return ProbeResult{OK: true, Models: ids, Caps: caps, Items: catalog, URL: url}, true
 

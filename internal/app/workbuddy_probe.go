@@ -87,6 +87,15 @@ type WorkBuddyModelItem struct {
 	Name       string   `json:"name,omitempty"`
 	Multiplier *float64 `json:"multiplier,omitempty"`
 	Vision     bool     `json:"vision,omitempty"`
+	// 以下能力字段上游 /v3/config 本来就返回，此前全部丢弃
+	// （2026-11-24：实测 contextWindow.defaultLength=300000、
+	//  maxInputTokens=960000、maxOutputTokens=64000、supportsToolCall 等）。
+	// 拿到就能自动填 model_meta，不必管理员手工录。
+	ContextWindow   int  `json:"context_window,omitempty"`    // 默认窗口（contextWindow.defaultLength）
+	MaxInputTokens  int  `json:"max_input_tokens,omitempty"`  // 上限输入
+	MaxOutputTokens int  `json:"max_output_tokens,omitempty"` // 最大输出
+	Tools           bool `json:"tools,omitempty"`             // supportsToolCall
+	Reasoning       bool `json:"reasoning,omitempty"`         // supportsReasoning
 }
 
 // WorkBuddyProbeModels 从 /v3/config 拉模型目录
@@ -184,6 +193,14 @@ func extractModelItems(root map[string]any) []WorkBuddyModelItem {
 			Name:       strings.TrimSpace(strOf(m, "name")),
 			Multiplier: workbuddyParseCredits(strOf(m, "credits")),
 			Vision:     boolOf(m, "supportsImages"),
+			// 长度信息：优先 contextWindow.defaultLength，退回 maxInputTokens。
+			// 用 defaultLength 而不是上限 960000——默认值是产品实际用的窗口，
+			// 上限是理论可配的最大值，按上限填会让预算算得过于乐观。
+			ContextWindow:   workbuddyContextLen(m),
+			MaxInputTokens:  intOf(m, "maxInputTokens"),
+			MaxOutputTokens: intOf(m, "maxOutputTokens"),
+			Tools:           boolOf(m, "supportsToolCall"),
+			Reasoning:       boolOf(m, "supportsReasoning"),
 		})
 	}
 
@@ -446,4 +463,18 @@ func trimNumStr(f float64) string {
 		return itoa(int(f))
 	}
 	return strconv.FormatFloat(f, 'f', -1, 64)
+}
+
+// workbuddyContextLen 从模型对象取「默认上下文窗口」
+//
+// 上游形状：contextWindow: {defaultLength: 300000, supportedLengths: [...]}
+// 优先 defaultLength（产品实际用的窗口）；缺失时退回 maxInputTokens（理论上限）。
+// 两者都没有则返回 0（= 未知，调用方跳过写入）。
+func workbuddyContextLen(m map[string]any) int {
+	if cw := mapOfAny(m["contextWindow"]); cw != nil {
+		if n := intOf(cw, "defaultLength"); n > 0 {
+			return n
+		}
+	}
+	return intOf(m, "maxInputTokens")
 }
