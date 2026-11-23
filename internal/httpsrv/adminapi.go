@@ -111,6 +111,9 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	case "keys", "key_create", "key_toggle", "key_delete", "key_type_update",
 		"key_ds_toggle", "key_rep_toggle", "key_prefer_toggle", "key_batch":
 		s.adminKeys(w, r, route, sess)
+	case "key_compat_set":
+		// 独立处理（见 adminkeycompat.go），不塞进 admincore.go
+		s.adminKeyCompatSet(w, r)
 	case "logs", "logs_purge", "log_payload":
 		s.adminLogs(w, r, route, sess)
 	case "balance_adjust", "balance_logs", "key_quotas", "key_quota_set":

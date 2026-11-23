@@ -53,7 +53,7 @@ window.AdminKeysRender = (() => {
       </div>
       <div class="card">
         <table>
-          <tr><th style="width:32px"><input type="checkbox" id="key-check-all" title="全选"></th><th>备注</th><th>密钥</th><th>类型</th><th>所属用户</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>日限额</th><th>累计</th><th>状态</th><th>操作</th></tr>
+          <tr><th style="width:32px"><input type="checkbox" id="key-check-all" title="全选"></th><th>备注</th><th>密钥</th><th>类型</th><th>所属用户</th><th>DS优化</th><th>复读熔断</th><th>字段兼容</th><th>用途</th><th>日限额</th><th>累计</th><th>状态</th><th>操作</th></tr>
           <tbody id="key-rows"></tbody>
         </table>
       </div>`;
@@ -70,6 +70,7 @@ window.AdminKeysRender = (() => {
         <td>${k.user_id !== null && k.user_id !== undefined ? T(k.owner_name || '-') : '<span class="badge on">超级密钥</span>'}</td>
         <td>${+k.ds_opt ? '<span class="badge on" title="网关自动为 DeepSeek 模型注入 thinking+temperature=0.1">开</span>' : '<span class="badge off" title="默认关闭">关</span>'}</td>
         <td>${+k.rep_detect ? '<span class="badge on" title="检测到模型复读死循环时强制截断输出">开</span>' : '<span class="badge off" title="默认关闭，原样透传">关</span>'}</td>
+        <td>${window.AdminKeyCompat ? AdminKeyCompat.badge(k) : '<span class="badge off">严格</span>'}</td>
         <td>${k.prefer === 'coding' ? '<span class="badge on" title="模型列表按编程参考分从高到低排序">编程</span>' : '<span class="badge off" title="模型列表按免费优先→速度快排序">聊天</span>'}</td>
         <td>${+k.daily_limit > 0 ? fmt(k.daily_limit) + ' 次/日' : '不限'}</td>
         <td>${fmt(k.request_count)}</td>
@@ -79,6 +80,7 @@ window.AdminKeysRender = (() => {
           <button class="btn sm ghost" data-act="ds_toggle" data-id="${k.id}">${+k.ds_opt ? '关DS优化' : '开DS优化'}</button>
           <button class="btn sm ghost" data-act="rep_toggle" data-id="${k.id}">${+k.rep_detect ? '关熔断' : '开熔断'}</button>
           <button class="btn sm ghost" data-act="prefer_toggle" data-id="${k.id}" title="切换模型列表排序：聊天/编程倾向">${k.prefer === 'coding' ? '改聊天' : '改编程'}</button>
+          <button class="btn sm ghost" data-act="compat" data-id="${k.id}" title="上游不支持某参数时，按此设置转换或舍弃">字段兼容</button>
           ${k.user_id !== null && k.user_id !== undefined ? '<button class="btn sm ghost" data-act="type" data-id="' + k.id + '">改类型</button>' : ''}
           <button class="btn sm danger" data-act="delete" data-id="${k.id}">删除</button>
         </div></td>

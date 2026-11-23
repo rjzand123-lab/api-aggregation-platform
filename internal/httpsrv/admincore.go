@@ -363,7 +363,7 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 		rows, err := s.App.DB.Query(
 			`SELECT k.id, k.user_id, k.name, k.key_type, k.key_tiers, k.enabled, k.ds_opt,
 			        k.rep_detect, k.daily_limit, k.quota_limit, k.quota_used,
-			        k.request_count, k.prefer, k.created_at, u.username owner_name
+			        k.request_count, k.prefer, k.compat_json, k.created_at, u.username owner_name
 			 FROM client_keys k LEFT JOIN users u ON u.id = k.user_id
 			 ORDER BY k.id DESC`)
 		if err != nil {
@@ -387,6 +387,7 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 				"quota_used":    floatOfAny(row["quota_used"]),
 				"request_count": appInt(row, "request_count"),
 				"prefer":        strOf(row, "prefer"),
+				"compat":        compatOfRow(row),
 				"created_at":    strOf(row, "created_at"),
 			})
 		}

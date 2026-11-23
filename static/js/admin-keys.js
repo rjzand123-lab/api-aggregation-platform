@@ -33,6 +33,8 @@
     bindRowActions(tbody);
     bindBatch(tbody);
     document.getElementById('key-add').addEventListener('click', () => openKeyModal(list));
+    // 供独立弹窗模块（如 admin-keys-compat.js）保存后刷新列表用
+    window.AdminKeysReload = loadKeys;
   }
 
   // 行内操作：启停 / DS优化 / 复读熔断 / 用途 / 改类型 / 删除
@@ -44,6 +46,12 @@
     tbody.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => {
       const act = btn.dataset.act, id = +btn.dataset.id;
       if (act === 'type') { openTypeModal(id); return; }
+      if (act === 'compat') {
+        // 字段兼容策略：独立弹窗（见 admin-keys-compat.js），不走通用切换接口
+        const kk = keyIndex[id];
+        if (kk && window.AdminKeyCompat) AdminKeyCompat.open(kk);
+        return;
+      }
       const k = keyIndex[id] || {};
       const body = { id };
       if (act === 'toggle') body.enabled = +k.enabled ? 0 : 1;
