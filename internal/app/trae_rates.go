@@ -73,6 +73,13 @@ type traeRateInfo struct {
 	Rate         *float64 `json:"rate"`
 	RateDiscount *float64 `json:"rateDiscount"`
 	RateActivity *float64 `json:"rateActivity"`
+	// 上下文窗口（2026-11-24 新增）
+	//
+	// 实测 Trae 的 batch_get_detail_param 响应里带 context_window_tokens
+	// = {dev: 256000, max: 1000000}，此前整个字段被丢弃，导致 Trae 渠道
+	// 的模型上下文窗口只能手工填。取 max（账号实际可用上限），
+	// dev 是开发版限制，偏小。
+	ContextWindow int `json:"contextWindow"`
 }
 
 // TraeParseRates 从注册表文档抽出 model_id => 倍率（纯函数，不联网）
@@ -127,11 +134,18 @@ func TraeParseRates(doc map[string]any) map[string]traeRateInfo {
 			if activityCurrent != nil {
 				rateActivity = traeRateNumber(activityCurrent["consumption_rate"])
 			}
-			if rate == nil && rateDiscount == nil && rateActivity == nil {
+			// 上下文窗口（2026-11-24）：即使没有倍率也值得记下来，
+			// 因为窗口信息与倍率是独立的两类数据。
+			ctxWin := traeContextWindow(entry)
+			if rate == nil && rateDiscount == nil && rateActivity == nil && ctxWin == 0 {
 				continue
 			}
-			if _, exists := out[id]; !exists {
-				out[id] = traeRateInfo{Rate: rate, RateDiscount: rateDiscount, RateActivity: rateActivity}
+			if prev, exists := out[id]; !exists {
+				out[id] = traeRateInfo{Rate: rate, RateDiscount: rateDiscount, RateActivity: rateActivity, ContextWindow: ctxWin}
+			} else if prev.ContextWindow == 0 && ctxWin > 0 {
+				// 同一模型出现在多个 function 下：补齐窗口信息
+				prev.ContextWindow = ctxWin
+				out[id] = prev
 			}
 		}
 	}
@@ -270,4 +284,20 @@ func TraeCatalogFunctions(c map[string]any) []string {
 		slots = append(slots, f)
 	}
 	return uniqueStrings(slots)
+}
+
+// traeContextWindow 从 config 条目取上下文窗口
+//
+// 上游形状：context_window_tokens: {dev: 256000, max: 1000000}
+// 取 max（账号实际可用上限）；dev 是开发版限制，偏小不适合当默认。
+// 只有 dev 时退回 dev；都没有返回 0（=未知）。
+func traeContextWindow(entry map[string]any) int {
+	cw := mapOfAny(entry["context_window_tokens"])
+	if cw == nil {
+		return 0
+	}
+	if n := intOf(cw, "max"); n > 0 {
+		return n
+	}
+	return intOf(cw, "dev")
 }

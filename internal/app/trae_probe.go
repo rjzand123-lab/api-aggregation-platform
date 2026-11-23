@@ -93,13 +93,20 @@ func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 				matched++
 			}
 		}
+		// 上下文窗口（2026-11-24）：倍率注册表里带 context_window_tokens，
+		// 取到就一并下发，供上层自动填 model_meta。
+		ctxWin := 0
+		if info, ok := rates.Map[id]; ok {
+			ctxWin = info.ContextWindow
+		}
 		models = append(models, map[string]any{
-			"id":           id,
-			"name":         display,
-			"vision":       false,
-			"multiplier":   multiplier,
-			"rateDiscount": rateDiscount,
-			"rateActivity": rateActivity,
+			"id":             id,
+			"name":           display,
+			"vision":         false,
+			"multiplier":     multiplier,
+			"rateDiscount":   rateDiscount,
+			"rateActivity":   rateActivity,
+			"context_window": ctxWin,
 		})
 	}
 	return TraeModelProbe{

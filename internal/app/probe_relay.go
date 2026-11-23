@@ -71,13 +71,29 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 		return ProbeResult{OK: true, Models: ids, Caps: caps, Items: catalog, URL: url}, true
 
 	case "trae":
-		r := a.TraeProbeModels(src)
+		// 注意：TraeProbeModels 收的是**凭据 map**（TraeParseCredential 的产物），
+		// 不是源 map。此前这里直接传 src，TraeCredentialError 必然报错，
+		// 于是「获取模型列表」永远返回 0 个模型（2026-11-24 修复）。
+		traeCred := TraeParseCredential(key)
+		if traeCred == nil {
+			return ProbeResult{Message: "Trae 凭据无法解析（需要桌面端 state.vscdb 导出的 JSON）"}, true
+		}
+		r := a.TraeProbeModels(traeCred)
 		if !r.OK {
 			msg := r.Message
 			if msg == "" {
 				msg = r.Error
 			}
 			return ProbeResult{Message: msg, URL: r.URL}, true
+		}
+		// 自动落库上下文窗口（2026-11-24）：Trae 的倍率注册表带
+		// context_window_tokens，拿到就填进 model_meta，不必手工录。
+		// AutoFillModelLength 只填 NULL，不覆盖手工值。
+		for _, m := range r.Models {
+			mid := strOf(m, "id")
+			if cw := intOf(m, "context_window"); mid != "" && cw > 0 {
+				a.AutoFillModelLength(intOf(src, "id"), mid, cw, 0)
+			}
 		}
 		return ProbeResult{OK: true, Models: modelIDsFromMaps(r.Models), Items: itemsFromMaps(r.Models), URL: r.URL}, true
 
