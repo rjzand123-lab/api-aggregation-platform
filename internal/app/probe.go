@@ -306,6 +306,17 @@ func (a *App) ProbeModels(src map[string]any) ProbeResult {
 			Tools:     boolVal(decl.Tools),
 			JSONMode:  boolVal(decl.JSONMode),
 			Vision:    boolVal(decl.Vision),
+			// 长度信息一并带上（2026-11-24）：上游声明了就用于自动填
+			// model_meta，省掉管理员手工录入；未声明则为 0，调用方跳过。
+			ContextLength:   decl.ContextLength,
+			MaxOutputLength: decl.MaxOutputLength,
+		}
+		// 自动落库上下文窗口 / 最大输出（仅在管理员还没手工配过时）
+		//
+		// 为什么只写「未配置」的：管理员手工填的值可能来自实测（比如某个
+		// 上游声明 128k 但实际只收 32k），不能被声明值覆盖掉。
+		if decl.ContextLength > 0 || decl.MaxOutputLength > 0 {
+			a.AutoFillModelLength(intOf(src, "id"), id, decl.ContextLength, decl.MaxOutputLength)
 		}
 		// 声明里若带思考字段形态线索，直接记下来——省掉一次行为探测。
 		if cap, ok := ThinkCapabilityFromDecl(decl); ok {

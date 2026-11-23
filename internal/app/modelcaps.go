@@ -21,6 +21,15 @@ type ModelCaps struct {
 	Tools     bool `json:"tools"`
 	JSONMode  bool `json:"json_mode"`
 	Vision    bool `json:"vision"`
+	// ContextLength / MaxOutputLength 上游在 /models 里声明的长度信息
+	// （2026-11-24 新增）。
+	//
+	// 为什么必须带上：ParseModelDecl 早就解析出了这两个值，但 ModelCaps
+	// 只存了 4 个布尔，长度信息在这里被丢弃 → 自动识别形同虚设，
+	// 管理员只能手工填上下文窗口。
+	// 0 = 上游未声明（不能当成「窗口为 0」，写入时要跳过）。
+	ContextLength   int `json:"context_length,omitempty"`
+	MaxOutputLength int `json:"max_output_length,omitempty"`
 }
 
 // capsFromCache 读某源的能力缓存（Redis 优先，其次临时文件；与 PHP _probe_read_cache 一致）
