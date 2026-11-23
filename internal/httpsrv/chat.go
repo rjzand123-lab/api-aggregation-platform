@@ -194,8 +194,16 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		return
 	}
 
-	// 请求预处理（tools 归一化、参数收敛、thinking 注入）
-	upBody := s.App.PrepareUpstreamRequest(body, src, model, c)
+	// 请求预处理（思考语义翻译、tools 归一化、参数收敛、thinking 注入）
+	//
+	// 返回的 Reject 非空表示「客户端思考意图与该渠道能力无法调和」，
+	// 必须明确 400：宁可让客户端知道关不掉思考，也不要它以为自己关了、
+	// 实际拿到思考结果（详见 thinking_intent.go）。
+	upBody, thinkReject := s.App.PrepareUpstreamRequestEx(body, src, model, c)
+	if thinkReject != "" {
+		clientAPIError(w, thinkReject, 400, "thinking_not_supported")
+		return
+	}
 
 	// 上下文预算（模块 A）：透明模式只告警，平衡/保护模式超预算裁剪；
 	// system 本身超预算时明确 400，绝不发出去让上游静默截断。
@@ -638,7 +646,17 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	upBody := s.App.PrepareUpstreamRequest(chatBody, src, model, c)
+	upBody, thinkReject := s.App.PrepareUpstreamRequestEx(chatBody, src, model, c)
+	if thinkReject != "" {
+		writeJSON(w, 400, map[string]any{
+			"type": "error",
+			"error": map[string]any{
+				"type":    "invalid_request_error",
+				"message": thinkReject,
+			},
+		})
+		return
+	}
 	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto)
 	if res.Result == nil || !res.Result.OK {
 		code := 502

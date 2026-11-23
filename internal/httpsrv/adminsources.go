@@ -531,6 +531,27 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 			"url":    res.URL,
 		})
 
+	case "source_probe_thinking":
+		// 探测该源/模型的思考能力（认哪种字段形态、能否关闭、支持哪些档位）
+		//
+		// 为什么要这个接口：语义翻译必须知道上游认什么（见 app/thinking_intent.go）。
+		// 探测有成本（若干条最小请求），所以只在管理员显式点击时跑，
+		// 结果缓存 24h，请求路径上只读缓存。
+		model := strings.TrimSpace(strOf(body, "model"))
+		if model == "" {
+			apiErr(w, "请指定模型", 400)
+			return
+		}
+		cap, note := s.App.ProbeThinkCapability(src, model)
+		apiOK(w, map[string]any{
+			"form":        string(cap.Form),
+			"can_disable": cap.CanDisable,
+			"efforts":     cap.Efforts,
+			"default_on":  cap.DefaultOn,
+			"known":       cap.Known(),
+			"note":        note,
+		})
+
 	case "source_speed_test":
 		// 单模型测速：写 model_meta.speed_ms
 		model := strings.TrimSpace(strOf(body, "model"))

@@ -244,12 +244,38 @@ func CapMaxOutputTokens(body map[string]any) {
 //
 // src 用于取协议与 thinking 模式；client 用于取密钥级开关。
 func (a *App) PrepareUpstreamRequest(body map[string]any, src map[string]any, model string, client *Client) map[string]any {
+	out, _ := a.PrepareUpstreamRequestEx(body, src, model, client)
+	return out
+}
+
+// PrepareUpstreamRequestEx 带拒绝结果的预处理
+//
+// 为什么要返回 Reject：思考语义无法满足客户端意图时必须**明确报错**，
+// 而不能静默降级（详见 thinking_intent.go 的说明）。调用方拿到非空 Reject
+// 应直接以 400 返回给客户端。
+func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, model string, client *Client) (map[string]any, string) {
 	out := copyMap(body)
 
 	// 1) 按源映射模型名
 	out["model"] = SourceMapModel(src, model)
 
-	// 2) tools 归一化
+	// 2) 思考语义归一 + 按源翻译（必须在其它归一之前做）
+	//
+	// 顺序很关键：要先从**客户端原始请求体**解析意图（body，不是 out），
+	// 再按该源实际认的形态重建字段。若放在 NormalizeReasoningEffort 之后，
+	// 客户端那些非标准表达（preserve_thinking / enable_thinking）已经被
+	// 前面的逻辑动过，意图就解析不准了。
+	intent := ParseClientIntent(body)
+	if !intent.IsZero() {
+		cap := a.ResolveThinkCapability(src, model)
+		rr := RenderThinking(out, intent, cap)
+		if rr.Reject != "" {
+			return out, rr.Reject
+		}
+		out = rr.Body
+	}
+
+	// 3) tools 归一化
 	//
 	// 必须处理「键存在但值是 null」这种形态：`out["tools"]` 用两值取法拿到的
 	// tools 是 nil，早期条件写成 `ok && tools != nil` 就直接跳过了整段，
@@ -267,7 +293,8 @@ func (a *App) PrepareUpstreamRequest(body map[string]any, src map[string]any, mo
 		}
 	}
 
-	// 3) reasoning_effort：反代渠道原样透传，其余走通用归一化
+	// 4) reasoning_effort 兜底归一（上面的翻译层已处理带意图的场景；
+	//    这里只兜「客户端没表达意图、但带了非法值」的残余情况）
 	proto := strings.ToLower(strings.TrimSpace(strOf(src, "protocol")))
 	if proto == "workbuddy" || proto == "trae" {
 		if v, ok := out["reasoning_effort"]; ok {
@@ -275,17 +302,20 @@ func (a *App) PrepareUpstreamRequest(body map[string]any, src map[string]any, mo
 				delete(out, "reasoning_effort")
 			}
 		}
-	} else {
+	} else if intent.IsZero() {
 		NormalizeReasoningEffort(out)
 	}
 
-	// 4) 输出上限收敛
+	// 5) 输出上限收敛
 	CapMaxOutputTokens(out)
 
-	// 5) thinking / temperature 注入（两级开关）
-	a.applyThinkingMode(out, model, src, client)
+	// 6) thinking 注入（两级开关；仅在客户端未表达意图时才自动注入，
+	//    否则会覆盖掉上面翻译出来的结果）
+	if intent.IsZero() {
+		a.applyThinkingMode(out, model, src, client)
+	}
 
-	return out
+	return out, ""
 }
 
 // ThinkingMode 取值

@@ -30,7 +30,7 @@ var adminRoutes = map[string]bool{
 	"redeem_create": true, "redeem_list": true, "redeem_void": true,
 	"sources": true, "source_save": true, "source_delete": true,
 	"source_toggle": true, "source_clone": true,
-	"source_fetch_models": true, "source_test": true, "balance": true, "source_speed_test": true,
+	"source_fetch_models": true, "source_test": true, "balance": true, "source_speed_test": true, "source_probe_thinking": true,
 	"models": true, "model_save": true, "model_toggle": true,
 	"register_status": true, "register_set": true,
 	"session_settings": true, "session_set": true,
@@ -122,7 +122,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminRedeem(w, r, route, sess)
 	case "sources", "source_save", "source_delete", "source_toggle", "source_clone":
 		s.adminSources(w, r, route, sess)
-	case "source_fetch_models", "source_test", "balance", "source_speed_test":
+	case "source_fetch_models", "source_test", "balance", "source_speed_test", "source_probe_thinking":
 		s.adminSourceTest(w, r, route, sess)
 	case "models", "model_save", "model_toggle":
 		s.adminModels(w, r, route, sess)
