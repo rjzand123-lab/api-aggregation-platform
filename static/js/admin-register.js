@@ -39,7 +39,7 @@ const AdminRegister = (() => {
           用户仍只能由本页「新建用户」创建。注册审计记录自助注册的来源 IP。
         </p>
         ${d.recent && d.recent.length ? `
-        <div class="table-scroll" style="margin-top:12px;">
+        <div class="table-scroll table-sticky" style="margin-top:12px;max-height:240px;">
           <table>
             <thead><tr><th>用户名</th><th>来源IP</th><th>注册时间</th></tr></thead>
             <tbody>

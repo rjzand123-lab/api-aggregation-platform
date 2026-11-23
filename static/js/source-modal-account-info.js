@@ -139,12 +139,17 @@ const SourceAccountInfo = (() => {
     const cbtn = row.querySelector('[data-credit-btn]');
     if (cbtn) cbtn.style.display = raw === '' ? 'none' : '';
 
-    // 套餐明细区：查到多套餐时按条列出（用户要的"详细积分列"）
+    // 套餐明细区：查到套餐就按条列出（2026-11-23 需求第 1 条）
+    //
+    // 原来是 `pkgs.length > 1` 才显示——只有**一个**套餐时整块隐藏，
+    // 于是 WorkBuddy 这类「单套餐账号」点查积分只看到一个数字，
+    // 管理员以为不支持套餐。现在 >=1 就显示：一个套餐时那条明细本身就是
+    // 「剩余 X / 共 Y · 到期 Z」的完整说明，比一个裸数字有用。
     const detail = row.querySelector('[data-credit-detail]');
     if (detail) {
       const pkgs = (untouched && row.__credit && Array.isArray(row.__credit.packages))
         ? row.__credit.packages : [];
-      if (pkgs.length > 1) {
+      if (pkgs.length >= 1) {
         detail.innerHTML = pkgs.map(p => `
           <span class="skey-credit-pkg">
             <b>${escHtml(String(p.name || '套餐'))}</b>
@@ -335,16 +340,22 @@ const SourceAccountInfo = (() => {
         return { ok: false, msg: sid ? '该账号尚未保存，请先保存渠道再查询积分' : '请先保存该渠道，再查询积分' };
       }
       const r = await call(route, body);
-      // 两种返回结构：
-      //   workbuddy → { total, accounts:[{name,remain,capacity,end_time}] }
-      //   trae/qoder → { total, remain, consumed, ratio }（顶层扁平，无 accounts）
-      // 统一收敛成行内需要的 { remain, total, packages }。
-      const accounts = Array.isArray(r.accounts) ? r.accounts : [];
+      // 三种返回结构都要认（2026-11-23 需求第 1 条：查积分看不到套餐）：
+      //   wb_credits              → { total, accounts:[{name,remain,capacity,end_time}] }
+      //   relay_credits_refresh   → { remain, total, consumed, ratio, packages:[...] }
+      //   trae/qoder 旧路由        → { total, remain, consumed, ratio }（扁平，无明细）
+      // 原来只读 r.accounts，于是统一路由返回的 packages 被整段丢弃，
+      // 弹窗里「查积分」永远只有一个合计数字——看起来就像不支持套餐。
+      const accounts = Array.isArray(r.accounts) ? r.accounts
+        : (Array.isArray(r.packages) ? r.packages : []);
       let remain = r.remain;
       let totalCap = (r.total !== undefined && r.total !== null && r.total !== '') ? r.total : null;
       if (accounts.length) {
-        totalCap = accounts.reduce((s, a) => s + (Number(a.capacity) || 0), 0) || null;
-        remain = r.total; // 后端已按套餐 clamp 后求和
+        // 后端（workbuddy 分支）已按套餐逐个 clamp 后求和，直接用它当剩余；
+        // 总额 = 各套餐容量之和（任一缺容量时保持后端给的 null，不编造）
+        const capSum = accounts.reduce((s, a) => s + (Number(a.capacity) || 0), 0);
+        if (capSum > 0) totalCap = capSum;
+        if (remain === undefined || remain === null || remain === '') remain = r.total;
       } else if (remain === undefined || remain === null || remain === '') {
         remain = r.total;
       }

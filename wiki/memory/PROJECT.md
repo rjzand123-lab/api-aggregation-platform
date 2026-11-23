@@ -327,3 +327,46 @@
 - **文件**：internal/app/logging.go
 - **文件**：internal/app/redeem.go
 - **更新**：2026-11-23
+
+## 反代弹窗「查积分」不显示套餐的根因（明细被丢弃）
+- **结论**：**「查积分只出数字、看不到套餐」是三层各丢一次套餐明细导致的**：① `app.RelayAccountCredits` 的 workbuddy 分支只填 `Remain`，WorkBuddyFetchCredits 返回的 `Accounts`（套餐名/CycleCapacitySize/CycleCapacityRemain/CycleEndTime）被就地丢弃；② `relay_credits_refresh` 只回 remain/total/consumed/ratio，前端 `fetchCreditsForRow` 也只读 `r.accounts`，统一路由回的明细无人接；③ 缓存表没有套餐列，`credits_packages` 是 2026-11-23 新增列（迁移版本 2026112303），没它则关掉弹窗再打开只剩合计。修复：`RelayCreditsResult` 加 `Packages`，workbuddy 分支同时回填 `Packages` 与 `Total`（各套餐容量之和），`wb_credits`/`relay_credits_refresh` 统一回 `packages` 并落库，前端 `source-modal-account-info.js` 改为 `r.accounts || r.packages`，且明细显示条件从 `pkgs.length > 1` 改为 `>= 1`（单套餐账号以前整块隐藏）。
+- **依据**：读代码确认链条：workbuddy 分支丢 Accounts → 前端只读 r.accounts
+- **文件**：internal/app/relaycron.go
+- **文件**：internal/app/relaystate.go
+- **文件**：internal/httpsrv/adminrelay.go
+- **文件**：internal/httpsrv/adminrelayaccount.go
+- **文件**：internal/httpsrv/adminrelaysources.go
+- **文件**：static/js/source-modal-account-info.js
+- **更新**：2026-11-23
+
+## 反代弹窗「最近签到时间」不显示的根因（只回写积分）
+- **结论**：**弹窗「最近签到时间」不显示的根因是「前端拿了结果却只回写积分」**：`relay_checkin_all` 早期只回 `account_key/state/message/next_at/credits`，前端 `SourceAccountBulk.run()` 也只调 `SourceAccountInfo.applyBulk()` 写积分，**从不更新行上的 `data-checkin-at`** → 刚签完到，行内时间仍是打开弹窗时的旧值，新账号更是永久空白。另有两处放大问题：`checkinText()` 在时间戳为空时返回空串且 `refresh()` 整块 `display:none`（分不清「今天没签」「从没签过」「界面坏了」）；`.skey-checkin` 全项目没有 CSS。修复：后端 items 增加 `last_at`/`last_date`（用 `s.App.Loc()` 时区）；前端新增 `SourceAccountDevice.applyCheckin(items)` 写回 `dataset.checkinAt/checkinState` 并 `refresh()`，空时间戳显示「未签到」不再隐藏，未保存行显示「保存后可见」，补 `[data-signed]` 绿/橙徽标样式。另：`source-modal-account-device.js` 曾因属主 root + 600 权限被服务器 403（该文件缺失时签到时间与设备身份整块失效），巡检命令见「静态资源 403」条目。
+- **依据**：对比后端 items 字段与前端 applyBulk 的写入范围
+- **文件**：internal/httpsrv/adminrelayaccount.go
+- **文件**：static/js/source-modal-account-bulk.js
+- **文件**：static/js/source-modal-account-device.js
+- **文件**：static/js/source-modal-relayentry.js
+- **文件**：static/css/source-modal.css
+- **更新**：2026-11-23
+
+## 用户与财务合并 + 操作列收敛 + 表头吸顶实现要点
+- **结论**：**用户页与财务页已合并（2026-11-23），财务不再是独立页**：`yqapi/billing.html`、`admin-billing.js`、`admin-billing-dialogs.js` 已删除，侧边栏「财务」菜单项移除，`users.html` 标题改为「用户与资金」。职责拆分：`admin-users-render.js`（纯 HTML 片段）/`admin-users.js`（取数+事件+批量+新建用户，198 行）/`admin-user-settings.js`（设置弹窗：等级/启停/重置密码/资金/API源）/`admin-user-billing.js`（充值/流水/封顶，上下文由 `init({reload,apiErr})` 注入，不再靠 window.BillingCtx）/`admin-user-sources.js`（接入源只读）。操作列只剩「设置」「删除」，等级降为用户名下方灰字。**表头吸顶的关键：滚动容器必须是表格的父层** —— 表格放进 `.pane-scroll` 而 `.table-scroll` 自身不滚时，`th` 的 sticky 以外层为参照，表头照样滚走；正确结构是 `.pane-fill`（撑满、不滚动）> `.table-scroll.table-sticky`（内部双向滚动）。另需 `border-collapse: separate` + `box-shadow: inset 0 -1px 0`（`border-bottom` 在 sticky 时会滚走），表头背景必须不透明。**不要给整页滚动的表格加 sticky th**：那类表格被 `table-scroll.js` 自动包进限高容器后会出现双重滚动，桌面端滚轮会卡住。
+- **依据**：实施用户页合并财务 + 操作列收敛 + 表头吸顶，验证 sticky 参照物要求
+- **文件**：static/js/admin-users.js
+- **文件**：static/js/admin-users-render.js
+- **文件**：static/js/admin-user-settings.js
+- **文件**：static/js/admin-user-billing.js
+- **文件**：static/js/admin-user-sources.js
+- **文件**：static/css/admin-layout-responsive.css
+- **文件**：static/js/sidebar-data.js
+- **文件**：yqapi/users.html
+- **更新**：2026-11-23
+
+
+## 目录约定偏差：管理端目录名是 yqapi/（不是 admin/，显式例外）
+- **结论**：全局规则要求「admin/ 与 user/ 下各有首页」，本项目**管理端目录名是 `yqapi/`**（`yqapi/index.html` 标题即「管理后台 - 正在校验登录状态…」），全仓库**没有 admin/ 目录**；用户端是 `user/`（`user/index.html`），另有根目录 `index.html`（官网落地页）与 `404.html`。因此：① 跑全局规则检查清单时「admin/ 有首页」应判为**通过（映射到 yqapi/）**，不要报缺失；② 路径直映射规则照旧适用——`IP/yqapi` 直达管理端登录页（`yqapi/login.html`），改目录名即换后台路径；③ 新增管理端页面一律放 `yqapi/`、公共组件按角色分（管理端 admin-*、用户端 user-*），**禁止**为了迎合规则去新建一个空的 admin/ 目录。
+- **依据**：ls 根目录实测（无 admin/，有 yqapi/ 与 user/）；yqapi/index.html 的 title；yqapi/login.html
+- **文件**：yqapi/index.html
+- **文件**：yqapi/login.html
+- **文件**：user/index.html
+- **更新**：2026-11-23

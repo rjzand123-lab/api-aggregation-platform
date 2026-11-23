@@ -167,5 +167,7 @@
     });
   }
 
-  window.LogsRender = { ...(window.LogsRender || {}), renderExpanded };
+  // openPayload 必须导出：合并视图的明细弹窗要复用它打开载荷
+  // （否则「按窗口合并」模式下载荷入口依然缺失，这正是用户反馈的问题）
+  window.LogsRender = { ...(window.LogsRender || {}), renderExpanded, openPayload };
 }

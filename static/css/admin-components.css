@@ -166,3 +166,17 @@
 }
 /* 下拉框永远有值，标签恒浮起，因此给它多留一点顶部内边距 */
 .flabel > select { padding-top: 9px; }
+
+/* ---------- 用户「设置」弹窗（2026-11-23 需求第 4 条） ----------
+   每项操作一块、块间虚线分隔，让「等级 / 状态 / 资金 / 密钥与源 / 重置密码」
+   五组一眼分得开。把行内按钮收进弹窗的初衷就是避免挤成一片按钮墙，
+   弹窗内部如果又堆成一坨，等于白搬。 */
+.usec {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-soft);
+}
+.usec:first-of-type { margin-top: 8px; padding-top: 0; border-top: none; }
+.usec > label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-dim); margin: 0 0 8px; }
+.usec select { width: 100%; }
+.usec .hint { margin: 6px 0 0; }

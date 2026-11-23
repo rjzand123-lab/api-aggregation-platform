@@ -174,7 +174,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 	switch route {
 	case "users":
 		rows, err := s.App.DB.Query(
-			`SELECT id, username, level, enabled, balance, granted_balance, created_at
+			`SELECT id, username, level, enabled, balance, granted_balance, granted_expire_at, created_at
 			 FROM users ORDER BY id DESC`)
 		if err != nil {
 			apiErr(w, "查询失败", 500)
@@ -198,6 +198,9 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 				"enabled":         appInt(row, "enabled"),
 				"balance":         floatOfAny(row["balance"]),
 				"granted_balance": floatOfAny(row["granted_balance"]),
+				// 赠送余额过期时间：用户页合并财务后，这一列直接显示在列表里
+				// （原来是财务页独有的字段，合并后两个页面共用同一份 users 数据）
+				"granted_expire_at": nullableStrValue(row, "granted_expire_at"),
 				// 字段名必须与前端 admin-users.js 读取的完全一致（key_n / source_n）。
 				// 早期后端只回 keys，前端读 key_n 恒为 undefined，列表里
 				// 「密钥数」「接入源」两列永远显示空——管理员以为用户没数据。
@@ -878,7 +881,7 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 			apiErr(w, "请求体必须是合法的 JSON", 400)
 			return
 		}
-		// 兼容两种字段名：前端弹窗（admin-billing-dialogs.js）传 uid，
+		// 兼容两种字段名：前端弹窗（admin-user-billing.js）传 uid，
 		// 其它调用方/旧接口传 user_id。
 		//
 		// 历史缺陷（2026-11-23 修复）：这里原先只读 user_id，前端却只发 uid，
@@ -990,7 +993,7 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 			"pages": pages, "limit": limit})
 
 	case "key_quotas":
-		// 支持按用户筛选：前端 admin-billing-dialogs.js 传的是 uid=，
+		// 支持按用户筛选：前端 admin-user-billing.js 传的是 uid=，
 		// 早期这里既不读 uid 也不读 user_id，筛选条件被静默忽略——
 		// 管理员点了「某用户的密钥配额」却看到全站所有密钥。
 		whereSQL := "1=1"

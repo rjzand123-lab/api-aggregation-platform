@@ -30,6 +30,25 @@ type SaveSourceInput struct {
 	ExtraHeaders map[string]string
 	RateLimit    string
 	Keys         []SourceKeyInput
+	// SessionAffinity / KeyExclusive 防风控三态（-1 跟随全局 / 0 关 / 1 开）
+	//
+	// 2026-11-23 修复：这两个字段前端（source-modal-relayentry.js）早就在提交，
+	// 但本结构体不接、SQL 也不写这两列 → **渠道弹窗里选「开启」保存后
+	// 实际仍是 -1（跟随全局）**，而全局默认是关，于是会话粘性/密钥独占
+	// 看起来「明明开了却没生效」。用户日志里同一会话的密钥在多个账号间
+	// 轮换，就是这条链路断掉的直接表现。
+	//
+	// 为什么还必须配 PreserveFeatureFlags（见下）：零值是 0，而 0 的语义是
+	// 「强制关闭」不是「跟随全局」。调用方（用户端 source_save）的表单里
+	// 根本没有这两个控件，字段缺省 → 结构体零值 0 → UPDATE 把用户的
+	// 「跟随全局」悄悄改成「强制关」。用户端表单没有控件，读者永远无法
+	// 从界面把它改回来，只能靠这条开关保护。
+	SessionAffinity int
+	KeyExclusive    int
+	// PreserveFeatureFlags 为 true 时不写 session_affinity/key_exclusive 两列，
+	// 保持库里原值。用于「表单里没有这两个控件」的调用方（用户端 source_save）。
+	// 管理端有控件、必须能写，故它不设这个标记。
+	PreserveFeatureFlags bool
 }
 
 // SourceKeyInput 上游密钥入参
@@ -162,24 +181,40 @@ func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
 			oldAliasRaw = strOf(prev, "model_aliases")
 		}
 		// UPDATE 同样按归属分两支，避免 NULL = 0 让整条更新静默变成 0 行。
+		//
+		// 三态两列按 PreserveFeatureFlags 决定是否写：用户端表单没有这两个控件，
+		// 必须保持库中原值，否则保存一次就把「跟随全局」改成「强制关闭」。
+		featureCols, featureArgs := "", []any{}
+		if !in.PreserveFeatureFlags {
+			featureCols = ", session_affinity=?, key_exclusive=?"
+			featureArgs = []any{in.SessionAffinity, in.KeyExclusive}
+		}
 		if in.UserID > 0 {
+			args := []any{
+				in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority,
+				in.Status, in.UseProxy, string(modelsJSON), string(visionJSON),
+				string(mapJSON), string(aliasesJSON), string(headersJSON), rateLimit,
+			}
+			args = append(args, featureArgs...)
+			args = append(args, in.ID, in.UserID)
 			_, _, err = a.DB.Exec(
 				`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
 				        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, model_aliases=?,
-				        extra_headers=?, rate_limit_codes=?
-				 WHERE id = ? AND user_id = ?`,
-				in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority,
-				in.Status, in.UseProxy, string(modelsJSON), string(visionJSON),
-				string(mapJSON), string(aliasesJSON), string(headersJSON), rateLimit, in.ID, in.UserID)
+				        extra_headers=?, rate_limit_codes=?`+featureCols+`
+				 WHERE id = ? AND user_id = ?`, args...)
 		} else {
+			args := []any{
+				in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority,
+				in.Status, in.UseProxy, string(modelsJSON), string(visionJSON),
+				string(mapJSON), string(aliasesJSON), string(headersJSON), rateLimit,
+			}
+			args = append(args, featureArgs...)
+			args = append(args, in.ID)
 			_, _, err = a.DB.Exec(
 				`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
 				        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, model_aliases=?,
-				        extra_headers=?, rate_limit_codes=?
-				 WHERE id = ? AND (user_id IS NULL OR user_id = 0)`,
-				in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority,
-				in.Status, in.UseProxy, string(modelsJSON), string(visionJSON),
-				string(mapJSON), string(aliasesJSON), string(headersJSON), rateLimit, in.ID)
+				        extra_headers=?, rate_limit_codes=?`+featureCols+`
+				 WHERE id = ? AND (user_id IS NULL OR user_id = 0)`, args...)
 		}
 		if err != nil {
 			return SaveSourceResult{Err: "保存失败"}
@@ -209,14 +244,28 @@ func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
 	if in.UserID > 0 {
 		owner = in.UserID
 	} // 否则保持 nil → 写入 NULL
+
+	// 三态两列同样按 PreserveFeatureFlags 决定：用户端新建源时表单没有该控件，
+	// 不能写结构体零值 0（=强制关闭），而是**不写这两列**、交给列默认值 -1
+	// （跟随全局）。这正是 triState 在管理端缺省时回 -1 的同一意图。
+	insertCols, insertHolders, insertExtra := "", "", []any{}
+	if !in.PreserveFeatureFlags {
+		insertCols = ", session_affinity, key_exclusive"
+		insertHolders = ",?,?"
+		insertExtra = []any{in.SessionAffinity, in.KeyExclusive}
+	}
+	insertArgs := []any{
+		owner, in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority, in.Status, in.UseProxy,
+		string(modelsJSON), string(visionJSON), string(mapJSON), string(aliasesJSON),
+		string(headersJSON), rateLimit,
+	}
+	insertArgs = append(insertArgs, insertExtra...)
 	_, lastID, err := a.DB.Exec(
 		`INSERT INTO api_sources
 			(user_id, name, base_url, protocol, tier, balance_url, priority, status, use_proxy,
-			 models, vision_models, model_map, model_aliases, extra_headers, rate_limit_codes)
-		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?,?)`,
-		owner, in.Name, in.BaseURL, proto, in.BalanceURL, in.Priority, in.Status, in.UseProxy,
-		string(modelsJSON), string(visionJSON), string(mapJSON), string(aliasesJSON),
-		string(headersJSON), rateLimit)
+			 models, vision_models, model_map, model_aliases, extra_headers, rate_limit_codes`+
+			insertCols+`)
+		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?,?`+insertHolders+`)`, insertArgs...)
 	if err != nil {
 		return SaveSourceResult{Err: "保存失败"}
 	}

@@ -62,3 +62,16 @@
 - **文件**：internal/app/migrate.go
 - **文件**：cmd/aiapigo/main.go
 - **更新**：2026-11-23
+
+## 用户与财务合并 + 操作列收敛 + 表头吸顶实现要点
+- **结论**：**用户页与财务页已合并（2026-11-23），财务不再是独立页**：`yqapi/billing.html`、`admin-billing.js`、`admin-billing-dialogs.js` 已删除，侧边栏「财务」菜单项移除，`users.html` 标题改为「用户与资金」。职责拆分：`admin-users-render.js`（纯 HTML 片段）/`admin-users.js`（取数+事件+批量+新建用户，198 行）/`admin-user-settings.js`（设置弹窗：等级/启停/重置密码/资金/API源）/`admin-user-billing.js`（充值/流水/封顶，上下文由 `init({reload,apiErr})` 注入，不再靠 window.BillingCtx）/`admin-user-sources.js`（接入源只读）。操作列只剩「设置」「删除」，等级降为用户名下方灰字。**表头吸顶的关键：滚动容器必须是表格的父层** —— 表格放进 `.pane-scroll` 而 `.table-scroll` 自身不滚时，`th` 的 sticky 以外层为参照，表头照样滚走；正确结构是 `.pane-fill`（撑满、不滚动）> `.table-scroll.table-sticky`（内部双向滚动）。另需 `border-collapse: separate` + `box-shadow: inset 0 -1px 0`（`border-bottom` 在 sticky 时会滚走），表头背景必须不透明。**不要给整页滚动的表格加 sticky th**：那类表格被 `table-scroll.js` 自动包进限高容器后会出现双重滚动，桌面端滚轮会卡住。
+- **依据**：实施用户页合并财务 + 操作列收敛 + 表头吸顶，验证 sticky 参照物要求
+- **文件**：static/js/admin-users.js
+- **文件**：static/js/admin-users-render.js
+- **文件**：static/js/admin-user-settings.js
+- **文件**：static/js/admin-user-billing.js
+- **文件**：static/js/admin-user-sources.js
+- **文件**：static/css/admin-layout-responsive.css
+- **文件**：static/js/sidebar-data.js
+- **文件**：yqapi/users.html
+- **更新**：2026-11-23

@@ -111,6 +111,13 @@ type RelayCreditsResult struct {
 	Total    *float64
 	Consumed *float64
 	Ratio    *float64
+	// Packages 套餐/资源包明细（WorkBuddy 等按套餐记账的渠道才有）。
+	//
+	// 为什么必须有：这些渠道的「余额」是多个套餐各自的剩余额合计，只回一个
+	// 总数时管理员看不出「还剩多少、哪个套餐先到期」。早期这里不往下传，
+	// 于是编辑弹窗的「查积分」只显示一个数字，看起来像没查到套餐。
+	// 每条形如 {name, capacity, remain, used, end_time}。
+	Packages []map[string]any
 	Error    string
 	Message  string
 }
@@ -216,8 +223,24 @@ func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCredit
 		if !r.OK {
 			return RelayCreditsResult{Error: r.Error}
 		}
-		// WorkBuddy 只给「各套餐剩余额度合计」，没有总额/已用
-		return RelayCreditsResult{OK: true, Remain: r.Total, Message: r.Message}
+		// WorkBuddy 的余额是「各套餐本周期剩余额之和」，套餐之间互不共享，
+		// 所以总额 = 各套餐 CycleCapacitySize 之和（逐个 clamp 后再加，见
+		// WorkBuddyFetchCredits 的注释）。把明细一并带出去：
+		// 只回一个合计数字时，弹窗里「查积分」看不到是哪个套餐、各自还剩多少、
+		// 什么时候到期——这正是「查积分不显示套餐」的成因。
+		totalCap := 0.0
+		for _, acc := range r.Accounts {
+			if v, ok := acc["capacity"].(float64); ok && v > 0 {
+				totalCap += v
+			}
+		}
+		res := RelayCreditsResult{
+			OK: true, Remain: r.Total, Message: r.Message, Packages: r.Accounts,
+		}
+		if totalCap > 0 {
+			res.Total = &totalCap
+		}
+		return res
 	case "qoder":
 		// 额度是「主额度 + 加油包」的合并账，见 qoder_account.go
 		return a.QoderFetchCredits(plain, keyID)
@@ -395,6 +418,11 @@ func (a *App) RelayCronRun() RelayCronSummary {
 			if r.Ratio != nil {
 				cv["ratio"] = *r.Ratio
 			}
+			// 套餐明细一并缓存：后台列表与弹窗都读这份缓存，缺了它
+			// 就只能显示合计数字（WorkBuddy 明明有多个套餐）
+			if len(r.Packages) > 0 {
+				cv["packages"] = r.Packages
+			}
 			// 不再丢弃写库错误：失败要计入 Failed，否则日志报「成功」而库里没变
 			if e := a.RelayStateSaveCredits(t.sid, t.key, cv, ""); e != nil {
 				log.Printf("积分保存失败 sid=%d: %v", t.sid, e)
@@ -430,12 +458,16 @@ func (a *App) RelayCronRun() RelayCronSummary {
 			// 签到可能刚发放积分：立刻刷新，让账号旁边的数字当场恢复
 			cr := a.RelayAccountCredits(t.protocol, t.plain, t.keyID)
 			if cr.OK {
-				_ = a.RelayStateSaveCredits(t.sid, t.key, map[string]any{
+				cv := map[string]any{
 					"remain":   cr.Remain,
 					"total":    cr.Total,
 					"consumed": cr.Consumed,
 					"ratio":    cr.Ratio,
-				}, "")
+				}
+				if len(cr.Packages) > 0 {
+					cv["packages"] = cr.Packages
+				}
+				_ = a.RelayStateSaveCredits(t.sid, t.key, cv, "")
 			}
 		} else {
 			sum.CheckinFailed++

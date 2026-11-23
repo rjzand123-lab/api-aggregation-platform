@@ -44,10 +44,11 @@
         { href: 'prices.html', label: '费率定价', icon: 'price' },
         { href: 'proxy.html', label: '代理设置', icon: 'proxy' },
 
-        { section: '用户与资金' },
-        { href: 'users.html', label: '用户', icon: 'users' },
+        { section: '账户' },
+        // 「财务」已并入「用户与资金」一页（2026-11-23 需求第 3 条）：
+        // 充值/赠送/流水/封顶都在用户页的「设置」弹窗里，不再单独占一个菜单项。
+        { href: 'users.html', label: '用户与资金', icon: 'users' },
         { href: 'keys.html', label: '密钥', icon: 'keys' },
-        { href: 'billing.html', label: '财务', icon: 'wallet' },
         { href: 'redeem.html', label: '卡密', icon: 'redeem' },
 
         { section: '运维' },

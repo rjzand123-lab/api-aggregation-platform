@@ -133,6 +133,69 @@
 /* 副区没有自己的标题行，让内容自己贴边 */
 .split-pane-side .pane-scroll { padding-right: 4px; }
 
+/* ============================================================
+   框内表头吸顶（2026-11-23 需求第 6 条）
+   ------------------------------------------------------------
+   需求原话：「用户名那种看作框里面的页眉，滚动的时候不会移动，注册用户同理，
+   看看其他的是否也可以这样」→ 要把表头当作框的页眉，滚动列表时固定不动。
+
+   实现要点（踩坑点都在这）：
+     1) **滚动容器必须是表格的父层**。sticky 的参照物是最近的滚动祖先；
+        若表格放在 .pane-scroll 里、而 .table-scroll 自己不滚，
+        th 的 sticky 就以外层为参照，外层滚动时表头照样会滚出视野。
+        所以用 .pane-fill（撑满、不滚动）+ .table-scroll（内部双向滚动）。
+     2) 表头必须有**不透明背景**：半透明表头在滚动时会把下面的行透出来。
+     3) border-collapse 与 sticky th 会打架（边框随滚动消失），
+        改为 border-collapse:separate + border-spacing:0，边框画在 th 上。
+     4) 之前只在 @media (hover:none) 里给 th 吸顶（为触摸屏省滚动条），
+        桌面端滚长列表时表头会跑掉；现在 .table-sticky 在这种显式声明
+        的容器里对**所有设备**生效，普通表格维持原行为不受影响。
+   ============================================================ */
+
+/* 撑满父容器剩余高度且自身不滚动（滚动交给里面的 .table-scroll） */
+.pane-fill {
+  flex: 1 1 auto;
+  min-height: 0;              /* 关键：否则子项 overflow 不生效 */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 表头吸顶容器：高度由 .pane-fill 约束，横纵都在框内滚动 */
+.table-scroll.table-sticky {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  overflow: auto;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.table-sticky > table {
+  border-collapse: separate;   /* 与 sticky th 的边框配合，见上方第 3 点 */
+  border-spacing: 0;
+  min-width: 100%;
+}
+
+.table-sticky > table > thead > tr > th,
+.table-sticky > table > tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  /* 表头必须不透明：透明表头在纵向滚动时会被下面的行透出来 */
+  background: var(--bg-2);
+  /* 吸顶时下边框要保留：border-collapse:separate 下用 box-shadow 更稳
+     （border-bottom 在 sticky 时会随单元格滚走） */
+  box-shadow: inset 0 -1px 0 var(--line-soft);
+}
+
+/* 表头首/末列的圆角在吸顶后会被裁掉，这里补回来 */
+.table-sticky > table > thead > tr > th:first-child,
+.table-sticky > table > tr > th:first-child { border-top-left-radius: 10px; }
+.table-sticky > table > thead > tr > th:last-child,
+.table-sticky > table > tr > th:last-child { border-top-right-radius: 10px; }
+
+
 /* ---------- 窄屏（手机端）：两块改成等分，仍各自内部滚动 ---------- */
 @media (max-width: 900px) {
   .split-page {

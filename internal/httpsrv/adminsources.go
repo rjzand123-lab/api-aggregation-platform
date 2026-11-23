@@ -140,6 +140,12 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, route stri
 			ExtraHeaders: toStringMap(body["extra_headers"]),
 			RateLimit:    strOf(body, "rate_limit_codes"),
 			Keys:         keys,
+			// 防风控三态（-1 跟随全局 / 0 关 / 1 开）。
+			// 字段缺省时必须回 -1（跟随全局）而不是 0（强制关闭）：
+			// 普通源表单没有这两个控件，若按 0 写入，保存一次普通源就会
+			// 把它的行为从「跟随全局」改成「强制关」，与全局开关对不上。
+			SessionAffinity: triState(body, "session_affinity"),
+			KeyExclusive:    triState(body, "key_exclusive"),
 		})
 		if res.Err != "" {
 			apiErr(w, res.Err, 400)
@@ -655,4 +661,28 @@ func clampTriState(v int) int {
 		return v
 	}
 	return -1
+}
+
+// triState 解析三态开关（-1 跟随全局 / 0 关 / 1 开）。
+//
+// 字段缺省（普通源表单没有该控件、旧客户端不传）时回 -1 而不是 0：
+// 0 的语义是「强制关闭」，若拿缺省当 0，保存一次普通源就会把它从
+// 「跟随全局」悄悄改成「强制关」，与全局开关永远对不上。
+// 非 -1/0/1 的脏值同样回落到 -1（跟随全局），不猜测调用方意图。
+func triState(body map[string]any, key string) int {
+	if body == nil {
+		return app.FeatureFollowGlobal
+	}
+	v, ok := body[key]
+	if !ok || v == nil {
+		return app.FeatureFollowGlobal
+	}
+	switch intOfAny(map[string]any{"v": v}, "v") {
+	case app.FeatureOff:
+		return app.FeatureOff
+	case app.FeatureOn:
+		return app.FeatureOn
+	default:
+		return app.FeatureFollowGlobal
+	}
 }

@@ -717,6 +717,9 @@ func (s *Server) userSourceManage(w http.ResponseWriter, r *http.Request, route 
 			ExtraHeaders: headers,
 			RateLimit:    strOf(body, "rate_limit_codes"),
 			Keys:         keys,
+			// 用户端表单没有会话粘性/密钥独占控件：必须保持库里原值，
+			// 不能让结构体零值（0=强制关闭）覆盖「跟随全局」。
+			PreserveFeatureFlags: true,
 		})
 		if res.Err != "" {
 			apiErr(w, res.Err, 400)

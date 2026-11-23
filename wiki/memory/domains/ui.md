@@ -4,3 +4,24 @@
 - **文件**：static/js/table-scroll.js
 - **文件**：static/css/admin-layout-components.css
 - **更新**：2026-11-22
+
+## 反代弹窗「查积分」不显示套餐的根因（明细被丢弃）
+- **结论**：**「查积分只出数字、看不到套餐」是三层各丢一次套餐明细导致的**：① `app.RelayAccountCredits` 的 workbuddy 分支只填 `Remain`，WorkBuddyFetchCredits 返回的 `Accounts`（套餐名/CycleCapacitySize/CycleCapacityRemain/CycleEndTime）被就地丢弃；② `relay_credits_refresh` 只回 remain/total/consumed/ratio，前端 `fetchCreditsForRow` 也只读 `r.accounts`，统一路由回的明细无人接；③ 缓存表没有套餐列，`credits_packages` 是 2026-11-23 新增列（迁移版本 2026112303），没它则关掉弹窗再打开只剩合计。修复：`RelayCreditsResult` 加 `Packages`，workbuddy 分支同时回填 `Packages` 与 `Total`（各套餐容量之和），`wb_credits`/`relay_credits_refresh` 统一回 `packages` 并落库，前端 `source-modal-account-info.js` 改为 `r.accounts || r.packages`，且明细显示条件从 `pkgs.length > 1` 改为 `>= 1`（单套餐账号以前整块隐藏）。
+- **依据**：读代码确认链条：workbuddy 分支丢 Accounts → 前端只读 r.accounts
+- **文件**：internal/app/relaycron.go
+- **文件**：internal/app/relaystate.go
+- **文件**：internal/httpsrv/adminrelay.go
+- **文件**：internal/httpsrv/adminrelayaccount.go
+- **文件**：internal/httpsrv/adminrelaysources.go
+- **文件**：static/js/source-modal-account-info.js
+- **更新**：2026-11-23
+
+## 反代弹窗「最近签到时间」不显示的根因（只回写积分）
+- **结论**：**弹窗「最近签到时间」不显示的根因是「前端拿了结果却只回写积分」**：`relay_checkin_all` 早期只回 `account_key/state/message/next_at/credits`，前端 `SourceAccountBulk.run()` 也只调 `SourceAccountInfo.applyBulk()` 写积分，**从不更新行上的 `data-checkin-at`** → 刚签完到，行内时间仍是打开弹窗时的旧值，新账号更是永久空白。另有两处放大问题：`checkinText()` 在时间戳为空时返回空串且 `refresh()` 整块 `display:none`（分不清「今天没签」「从没签过」「界面坏了」）；`.skey-checkin` 全项目没有 CSS。修复：后端 items 增加 `last_at`/`last_date`（用 `s.App.Loc()` 时区）；前端新增 `SourceAccountDevice.applyCheckin(items)` 写回 `dataset.checkinAt/checkinState` 并 `refresh()`，空时间戳显示「未签到」不再隐藏，未保存行显示「保存后可见」，补 `[data-signed]` 绿/橙徽标样式。另：`source-modal-account-device.js` 曾因属主 root + 600 权限被服务器 403（该文件缺失时签到时间与设备身份整块失效），巡检命令见「静态资源 403」条目。
+- **依据**：对比后端 items 字段与前端 applyBulk 的写入范围
+- **文件**：internal/httpsrv/adminrelayaccount.go
+- **文件**：static/js/source-modal-account-bulk.js
+- **文件**：static/js/source-modal-account-device.js
+- **文件**：static/js/source-modal-relayentry.js
+- **文件**：static/css/source-modal.css
+- **更新**：2026-11-23

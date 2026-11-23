@@ -12,6 +12,7 @@
 package httpsrv
 
 import (
+	"encoding/json"
 	"log"
 	"net/http"
 	"strings"
@@ -179,6 +180,7 @@ func (s *Server) adminRelayAccount(w http.ResponseWriter, r *http.Request, route
 				creditDoc["total"] = cr.Total
 				creditDoc["consumed"] = cr.Consumed
 				creditDoc["ratio"] = cr.Ratio
+				creditDoc["packages"] = cr.Packages
 			} else {
 				creditDoc["error"] = cr.Error
 			}
@@ -195,7 +197,12 @@ func (s *Server) adminRelayAccount(w http.ResponseWriter, r *http.Request, route
 				"state":       r.State,
 				"message":     r.Message,
 				"next_at":     next,
-				"credits":     creditDoc,
+				// 签到时间要回给前端：弹窗里每行「最近签到时间」靠它即时刷新。
+				// 只回 state/message 时，一键签到后行内时间仍是打开弹窗时的旧值
+				// （新账号甚至一直是空白），看起来就像「签到没生效」。
+				"last_at":   now,
+				"last_date": time.Unix(now, 0).In(s.App.Loc()).Format("2006-01-02"),
+				"credits":   creditDoc,
 			})
 			if _, ok := sum[r.State]; ok {
 				sum[r.State]++
@@ -536,6 +543,13 @@ func (s *Server) adminRelayAccount(w http.ResponseWriter, r *http.Request, route
 			if ratio != nil {
 				fields["credits_ratio"] = ratio
 			}
+			// 套餐明细落库：弹窗关掉再打开时「查积分」仍要能看到套餐，
+			// 而不是只剩一个合计数字（WorkBuddy 的套餐是分开记账的）
+			if len(res.Packages) > 0 {
+				if b, jerr := json.Marshal(res.Packages); jerr == nil {
+					fields["credits_packages"] = string(b)
+				}
+			}
 		}
 		// account_key 必须是与签到一致的派生标识（RelayAccountKey），
 		// 不能用 note（人类可读名如「Trae 主账号8935」）——
@@ -559,10 +573,12 @@ func (s *Server) adminRelayAccount(w http.ResponseWriter, r *http.Request, route
 			return
 		}
 		apiOK(w, map[string]any{
-			"remain":   remain,
-			"total":    total,
-			"consumed": consumed,
-			"ratio":    ratio,
+			"remain":      remain,
+			"total":       total,
+			"consumed":    consumed,
+			"ratio":       ratio,
+			"packages":    res.Packages,
+			"account_key": accountKey,
 		})
 	}
 }

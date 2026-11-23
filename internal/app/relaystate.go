@@ -5,7 +5,10 @@
 // 共用这套读写，避免两处 SQL 漂移。
 package app
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // RelayStateColumns 允许写入的列（白名单，杜绝外部键名拼进 SQL）
 var RelayStateColumns = []string{
@@ -14,6 +17,10 @@ var RelayStateColumns = []string{
 	"last_checkin_state", "last_checkin_msg",
 	"credits_remain", "credits_total", "credits_consumed", "credits_ratio",
 	"credits_at", "credits_error",
+	// credits_packages：套餐/资源包明细 JSON（WorkBuddy 等按套餐记账的渠道）。
+	// 只存 credits_remain 一个合计时，弹窗重开后就看不出「哪个套餐还剩多少、
+	// 何时到期」；实测 WorkBuddy 明明有 5 个套餐，界面却只有一个数字。
+	"credits_packages",
 	// 设备身份：device_seed 非空时，machine/session 由它派生（后台可一键换一组）；
 	// 三个都为空 = 沿用按本机盐派生（默认行为，与升级前一致）
 	"device_seed", "device_machine", "device_session",
@@ -37,6 +44,8 @@ type RelayState struct {
 	CreditsRatio     *float64
 	CreditsAt        *int64
 	CreditsError     string
+	// CreditsPackages 套餐明细 JSON 原文（解析失败/未缓存时为空串）
+	CreditsPackages string
 }
 
 // RelayStateDefaults 默认值（与 PHP relay_state_defaults 一致）
@@ -109,6 +118,7 @@ func (a *App) RelayStateGet(sourceID int, accountKey string) RelayState {
 	st.LastCheckinState = strOf(row, "last_checkin_state")
 	st.LastCheckinMsg = strOf(row, "last_checkin_msg")
 	st.CreditsError = strOf(row, "credits_error")
+	st.CreditsPackages = strOf(row, "credits_packages")
 	if v, ok := row["next_checkin_at"]; ok && v != nil {
 		t := int64(intOf(row, "next_checkin_at"))
 		st.NextCheckinAt = &t
@@ -180,6 +190,13 @@ func (a *App) RelayStateSaveCredits(sourceID int, accountKey string, credits map
 		}
 		if f, ok := toFloatPtr(credits["ratio"]); ok {
 			fields["credits_ratio"] = f
+		}
+		// 套餐明细：有就存 JSON，没有则不动旧值（换协议/上游临时不返回明细时，
+		// 不该把上次查到的套餐清空——那会让界面突然「查不到套餐」）
+		if pkgs, ok := credits["packages"]; ok && pkgs != nil {
+			if b, err := json.Marshal(pkgs); err == nil {
+				fields["credits_packages"] = truncateString(string(b), 8000)
+			}
 		}
 	}
 	return a.RelayStateUpsert(sourceID, accountKey, fields)

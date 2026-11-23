@@ -9,6 +9,7 @@
 package httpsrv
 
 import (
+	"encoding/json"
 	"log"
 	"net/http"
 	"strings"
@@ -168,13 +169,22 @@ func (s *Server) adminRelay(w http.ResponseWriter, r *http.Request, route string
 			if totalCap > 0 {
 				fields["credits_total"] = totalCap
 			}
+			// 套餐明细一并落库：否则关掉弹窗再打开，「查积分」只剩合计数字
+			if len(res.Accounts) > 0 {
+				if b, jerr := json.Marshal(res.Accounts); jerr == nil {
+					fields["credits_packages"] = string(b)
+				}
+			}
 			if e := s.App.RelayStateUpsert(sid, acctKey, fields); e != nil {
 				log.Printf("wb_credits: 保存积分失败 source=%d key=%s: %v", sid, acctKey, e)
 			}
 		}
 		apiOK(w, map[string]any{
-			"total":       res.Total,
-			"accounts":    res.Accounts,
+			"total":    res.Total,
+			"accounts": res.Accounts,
+			// packages 与统一路由（relay_credits_refresh）同名同构，
+			// 前端只需认一套字段名，不必按路由分支
+			"packages":    res.Accounts,
 			"account_key": acctKey,
 		})
 

@@ -180,7 +180,22 @@ func relayCreditsDoc(st app.RelayState) map[string]any {
 		"ratio":    floatPtrVal(st.CreditsRatio),
 		"at":       int64PtrVal(st.CreditsAt),
 		"error":    st.CreditsError,
+		// 套餐明细：缓存里存的是 JSON 文本，解析失败时给空数组而不是 null，
+		// 前端可直接 pkgs.length 判断有无明细
+		"packages": parsePackages(st.CreditsPackages),
 	}
+}
+
+// parsePackages 套餐明细 JSON → 数组；空/损坏一律返回空数组
+func parsePackages(raw string) []map[string]any {
+	out := []map[string]any{}
+	if strings.TrimSpace(raw) == "" {
+		return out
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return []map[string]any{}
+	}
+	return out
 }
 
 // relayCheckinDoc 状态行 → 前端签到字段（口径与 PHP relay_source_checkin 一致）

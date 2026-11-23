@@ -26,7 +26,7 @@ const migrateMarkKey = "schema_migration_version"
 //
 // 每新增一条迁移就把这里 +1，并在 schemaMigrations 末尾追加同版本项。
 // 版本号单调递增，只前进不回退。
-const currentSchemaVersion = 2026112302
+const currentSchemaVersion = 2026112303
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {
@@ -91,6 +91,11 @@ var schemaMigrations = []schemaColumn{
 		Table: "redeem_codes", Column: "grant_expire_days",
 		DDL: "int(10) unsigned NOT NULL DEFAULT '7' COMMENT '赠送金额有效天数(kind=1时生效，0=永不过期)'",
 		Why: "卡密赠送金额的过期天数",
+	},
+	{
+		Table: "relay_account_state", Column: "credits_packages",
+		DDL: "text COLLATE utf8mb4_unicode_ci COMMENT '套餐明细JSON（WorkBuddy 等按套餐记账的渠道）'",
+		Why: "弹窗「查积分」要显示各套餐名称/剩余/到期，只有合计数字时看不出套餐",
 	},
 }
 

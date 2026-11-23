@@ -80,6 +80,10 @@ const SourceAccountBulk = (() => {
         csrf: true,
       });
       if (typeof SourceAccountInfo !== 'undefined') SourceAccountInfo.applyBulk(r.items || []);
+      // 签到时间必须同步回写（2026-11-23 需求第 2 条）：
+      // 服务端 items[] 带 last_at/state，只把积分写回行会让「最近签到时间」
+      // 停在打开弹窗时的旧值，新账号更是永远空白——看起来像签到没生效。
+      if (typeof SourceAccountDevice !== 'undefined') SourceAccountDevice.applyCheckin(r.items || []);
       showTip(resultText(r));
     } catch (e) {
       showTip('签到失败：' + e.message);

@@ -43,14 +43,21 @@ const SourceAccountDevice = (() => {
    *   今天 → 「今天 HH:MM」
    *   昨天 → 「昨天 HH:MM」
    *   更早 → 「MM-DD HH:MM」（跨年则带年份 YYYY-MM-DD）
+   *   从未签到 → 「未签到」
    *
-   * @param {number|string} ts 秒级时间戳（空/0 返回空串）
+   * 为什么「从未签到」也要出文案（2026-11-23 需求第 2 条）：
+   *   原来时间戳为空时整块 display:none 隐藏，管理员看到的是**一片空白**，
+   *   无法区分「这个号今天没签」「这个号从来没签过」和「界面坏了」。
+   *   现在空时间戳照样给一句明确的「未签到」，配合 data-saved 区分
+   *   未保存的新行（那种情况确实无从判断，显示「保存后可见」）。
+   *
+   * @param {number|string} ts 秒级时间戳（空/0 返回「未签到」）
    */
   function checkinText(ts) {
     const n = Number(ts);
-    if (!n || n <= 0) return '';
+    if (!n || n <= 0) return '未签到';
     const d = new Date(n * 1000);
-    if (isNaN(d.getTime())) return '';
+    if (isNaN(d.getTime())) return '未签到';
     const pad = v => String(v).padStart(2, '0');
     const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
     const now = new Date();
@@ -73,15 +80,59 @@ const SourceAccountDevice = (() => {
       // ---- 最近签到时间 ----
       const el = row.querySelector('[data-checkin]');
       if (el) {
-        const txt = checkinText(row.dataset.checkinAt);
+        // 未保存的新行：服务端没有它的状态，不能谎称「未签到」
+        const saved = (row.dataset.accountKey || '') !== '';
+        const txt = saved ? checkinText(row.dataset.checkinAt) : '保存后可见';
         if (el.textContent !== txt) el.textContent = txt;
-        el.style.display = txt ? '' : 'none';
-        el.title = txt ? '最近签到：' + txt : '';
+        // 一律显示：空状态本身就是要传达的信息（以前空就隐藏 → 看起来像故障）
+        el.style.display = '';
+        el.dataset.signed = saved && Number(row.dataset.checkinAt) > 0 ? '1' : '0';
+        const st = row.dataset.checkinState || '';
+        el.title = saved
+          ? ('最近签到：' + txt + (st ? '（' + stateText(st) + '）' : ''))
+          : '该账号尚未保存，保存后可看到最近签到时间';
       }
       // ---- 设备身份按钮：只有该协议有设备号概念时才显示 ----
       const btn = row.querySelector('[data-device-btn]');
       if (btn) btn.style.display = hasDevice(proto) ? '' : 'none';
     });
+  }
+
+  /** 签到状态码 → 人话（鼠标悬停看细节，行内只留时间） */
+  function stateText(state) {
+    switch (String(state || '')) {
+      case 'claimed': return '签到成功';
+      case 'already': return '今日已签过';
+      case 'failed': return '上次签到失败';
+      case 'unsupported': return '该账号无签到活动';
+      case 'disabled': return '签到已关闭';
+      default: return '';
+    }
+  }
+
+  /**
+   * 一键签到 / 单次签到返回后，把结果写回行并立即重绘。
+   *
+   * 为什么要这个入口（2026-11-23 需求第 2 条）：
+   *   服务端 relay_checkin_all 早就回了 last_at，但前端 applyBulk 只把积分
+   *   写回行、从不更新 data-checkin-at，于是**刚签完到，行内时间还是打开
+   *   弹窗时的旧值**（新账号更是一直空白）——看起来像签到没生效。
+   *
+   * @param {Array} items 服务端 items[]（含 account_key / last_at / state）
+   */
+  function applyCheckin(items) {
+    const map = {};
+    (items || []).forEach(it => {
+      if (it && it.account_key) map[String(it.account_key)] = it;
+    });
+    document.querySelectorAll('#skey-list .skey-row').forEach(row => {
+      const key = row.dataset.accountKey || '';
+      if (key === '' || !Object.prototype.hasOwnProperty.call(map, key)) return;
+      const it = map[key];
+      if (it.last_at) row.dataset.checkinAt = String(it.last_at);
+      if (it.state) row.dataset.checkinState = String(it.state);
+    });
+    refresh();
   }
 
   /** 当前弹窗协议（与 SourceAccountInfo 同口径：隐藏下拉是权威来源） */
@@ -247,5 +298,5 @@ const SourceAccountDevice = (() => {
     refresh();
   }
 
-  return { mount, refresh, checkinText, hasDevice, openDeviceModal };
+  return { mount, refresh, checkinText, stateText, applyCheckin, hasDevice, openDeviceModal };
 })();
