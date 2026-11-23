@@ -50,11 +50,6 @@ type bindCtx struct {
 	Exclusive bool
 }
 
-// active 是否任一功能开启（全关时热路径直接走原逻辑，零额外开销）
-func (b bindCtx) active() bool {
-	return (b.Affinity && b.Fingerprint != "") || b.Exclusive
-}
-
 // AttemptResult 一次上游尝试的结果
 type AttemptResult struct {
 	OK         bool
@@ -186,18 +181,25 @@ func (a *App) ProxyWithFailover(
 	keys := a.SourceKeysEnabled(intOf(src, "id"))
 
 	// 会话粘性 / 密钥独占（第 14 条）：按源的三态开关决定是否启用。
-	// session 为 nil（Anthropic 端点等未传会话信息的调用方）时功能自动关闭。
+	//
+	// 注意这里**不能用 len(session) > 0 作为前置条件**（曾经的写法，已修）：
+	// 绝大多数客户端根本不发 X-Session-Id 之类的头，session 恒为空 map。
+	// 若以「有头」为前提，会话粘性对这些客户端**完全失效**——而内容指纹
+	// （system + 首条 user 的哈希）恰恰就是为「客户端不配合」的场景准备的兜底。
+	// 现在只要开了粘性就尝试算指纹，算不出来（如空 messages）才自然退化。
+	affinity := a.SessionAffinityEnabled(src)
+	exclusive := a.KeyExclusiveEnabled(src)
 	bctx := bindCtx{}
-	if len(session) > 0 || a.KeyExclusiveEnabled(src) {
+	if affinity || exclusive {
 		fp := ""
-		if a.SessionAffinityEnabled(src) {
+		if affinity {
 			fp = SessionFingerprint(session, body)
 		}
 		bctx = bindCtx{
 			ClientKeyID: client.KeyID,
 			Fingerprint: fp,
-			Affinity:    a.SessionAffinityEnabled(src),
-			Exclusive:   a.KeyExclusiveEnabled(src),
+			Affinity:    affinity,
+			Exclusive:   exclusive,
 		}
 	}
 
