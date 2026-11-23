@@ -64,9 +64,19 @@ const AdminUserSettings = (() => {
         <div class="usec">
           <label style="margin-top:0;">资金 <span class="fld-tip">余额 ¥${T(money(u.balance))}（其中赠送 ¥${T(money(u.granted_balance))}）</span></label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn primary sm" id="uset-adjust">充值 / 赠送 / 扣减</button>
+            <button type="button" class="btn primary sm" id="uset-adjust">充值 / 赠送</button>
+            <button type="button" class="btn ghost sm" id="uset-reduce">扣减余额</button>
             <button type="button" class="btn ghost sm" id="uset-logs">余额流水</button>
             <button type="button" class="btn ghost sm" id="uset-quota">密钥消费封顶</button>
+          </div>
+        </div>
+
+        <div class="usec">
+          <label style="margin-top:0;">额外额度
+            <span class="fld-tip">临时开放更高档位 + token 封顶，用完自动回落</span></label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn ghost sm" id="uset-grant">配置额外额度</button>
+            <span id="uset-grant-badge" class="muted" style="font-size:13px;"></span>
           </div>
         </div>
 
@@ -134,11 +144,39 @@ const AdminUserSettings = (() => {
     document.getElementById('uset-adjust').addEventListener('click', () => {
       if (needBilling()) billing.openAdjust(u);
     });
+    // 扣减独立入口（2026-11-24）：原先只是调整弹窗下拉里的第三项，
+    // 用户反馈「找不到扣减入口」。这里直接预选 reduce，但弹窗仍可切换操作。
+    const reduceBtn = document.getElementById('uset-reduce');
+    if (reduceBtn) {
+      reduceBtn.addEventListener('click', () => {
+        if (needBilling()) billing.openAdjust(u, 'reduce');
+      });
+    }
     document.getElementById('uset-logs').addEventListener('click', () => {
       if (needBilling()) billing.openLogs(u);
     });
     document.getElementById('uset-quota').addEventListener('click', () => {
       if (needBilling()) billing.openQuota(u);
+    });
+
+    // ---- 额外额度 ----
+    // 列表行里带 grant_status 摘要（后端 users 路由已批量查好），
+    // 这里只做「有没有」的一眼可见提示，详情进子弹窗
+    const grantBadge = document.getElementById('uset-grant-badge');
+    if (grantBadge) {
+      if (u.grant_status && u.grant_status !== 'none') {
+        grantBadge.textContent = '当前：' + (u.grant_status_name || u.grant_status)
+          + (u.grant_tier_names ? '（' + u.grant_tier_names + '）' : '');
+      } else {
+        grantBadge.textContent = '当前：未设置';
+      }
+    }
+    document.getElementById('uset-grant').addEventListener('click', () => {
+      if (typeof AdminUserGrant !== 'undefined') {
+        AdminUserGrant.open(u, { apiErr, onChanged });
+      } else {
+        App.flash('额外额度模块未加载，请刷新页面（Ctrl+F5）后重试', true);
+      }
     });
 
     // ---- 接入源（只读）----

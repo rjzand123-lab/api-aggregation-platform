@@ -188,3 +188,34 @@
 - **文件**：internal/app/logging.go
 - **文件**：internal/app/redeem.go
 - **更新**：2026-11-23
+
+## 静态资源 403 根因与排查口径（补：不只看权限位，要 curl 实测）
+- **结论**：**新建前端文件必须以 www 属主 + 644 落盘，否则服务读不到（403）**：写文件工具以 root 身份创建，默认 600 root:root；服务以 www 运行 → 浏览器加载该 JS 失败 → 前端判断 `typeof 模块 === 'undefined'` 弹出「模块未加载，请刷新页面」。用户「Ctrl+F5 强制刷新仍不生效」即此因。修复：`chown www:www` + `chmod 644`，再用 curl 实测 200（只看权限位不够，644 root:root 是可读的、600 root:root 不是）。排查口径：`find static user yqapi -type f ! -perm -o=r`（会 403 的文件）、`find ... -type d ! -perm -o=x`（无法遍历的目录）、`ps -o user= -p <pid>` 确认服务真实身份。
+- **依据**：2026-11-24 全面权限排查：find static user yqapi -type f ! -perm -o=r 为空；但 curl /static/selfuse/*.js 返回 200 证实可直读
+- **文件**：internal/httpsrv/static.go
+- **文件**：static/js/admin-user-grant.js
+- **更新**：2026-11-23
+
+## 自用模式 selfuse 目录信息泄露（已修复）
+- **结论**：**`static/selfuse/` 目录必须在 blockedPrefixes 里拦截**（2026-11-24 补）。该目录只存放「自用模式下替换原文件」的副本（精简版前端，无余额/注册/卡密/费率菜单），由 staticHandler 内部按 SelfUseAssetOverride 读取并输出，**本不该被直接请求**。不拦截的后果：任何人访问 /static/selfuse/ 就能拿到那套精简版文件，据此推断本站存在「自用模式」切换机制并反推完整形态有哪些运营功能——这正是自用模式要隐藏的东西。拦截后不影响替换功能：内部走 os.Stat + http.ServeFile，不经 HTTP 路由。
+- **依据**：curl /static/selfuse/sidebar-data.js 返回 200 且内容可读，证实未拦截
+- **文件**：internal/httpsrv/static.go
+- **文件**：internal/app/selfuse.go
+- **更新**：2026-11-23
+
+## .then().catch() 吞掉渲染错误（调试面板看不到的原因）
+- **结论**：**`.then(渲染函数).catch(apiErr)` 会把渲染阶段的编程错误一并吞掉，导致调试面板也看不到**。原因：catch 消化异常后，该 Promise 不再 rejected，既不会触发 window.onerror 也不会触发 unhandledrejection（debug-overlay.js 只监听这两个）。实测症状：界面弹一句笼统「接口错误」，开发者以为是接口问题，而真实 TypeError 完全不可见。正确写法：拆成两段——接口调用包 try/catch 只处理接口失败，渲染调用放在 catch 之外（渲染函数需为 async 时记得加 async 关键字，否则 await 报语法错）。排查口诀：凡是 `.then(fn).catch(...)` 且 fn 会操作 DOM/取属性，都是潜在吞错点。
+- **依据**：admin-user-grant.js 原用 .then(render).catch(apiErr)，render 内 TypeError 被 catch 吞掉
+- **文件**：static/js/admin-user-grant.js
+- **文件**：static/js/debug-overlay.js
+- **更新**：2026-11-23
+
+## 额外额度支持反代权限（bit4=16，含回落与记账区分）
+- **结论**：**额外额度可授予「反代」权限，位值用 bit4=16（不是 TierRelay=4）**。关键区分：TierRelay=4 是「档位值」，掩码里用位语义，用 4 会与 bit2 高级档冲突，故反代取 bit4=16，`GrantMaskAll = 0x0F|16 = 31`。回落机制与四档完全一致：`UserExtraRelayAllowed` 每次实时判「启用 && 未过期 && 未用尽 && mask&16」，失效即 false。**权限收口在 `SourceRouteAllowed` 内部自动解析 relay**（按 userID 查等级+额度），因此 10+ 个既有调用点（选源/备源/冷却扫描/模型列表/族名解析）无需改签名就同时生效，避免「有的接口能用反代、有的不能」。Client 上必须区分 `RelayAllowed`（含额度授予）与 `RelayOwned`（密钥类型6/全权限5/等级>=4）：**记账只对 RelayOwned=false 的调用扣额度**，否则老用户调反代会被无故扣掉赠送额度。`UsedExtraTier` 对反代源原先是直接 return false，导致额度永远用不尽、永不回落 = 永久白送，已修。用户端 `can_relay` 与建密钥门槛从硬编码 `level>=4` 改为 `UserRelayAllowed`。
+- **依据**：vrelay 系列端到端验证：无额度 false → 有额度 true → 用尽 false 全部通过；12 个单元测试含 3 个反代专项
+- **文件**：internal/app/grantbridge.go
+- **文件**：internal/app/auth.go
+- **文件**：internal/app/sources.go
+- **文件**：internal/httpsrv/adminusergrant.go
+- **文件**：static/js/admin-user-grant.js
+- **更新**：2026-11-23

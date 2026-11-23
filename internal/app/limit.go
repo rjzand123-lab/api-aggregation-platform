@@ -62,3 +62,24 @@ func (a *App) RateHit(ckey, period string) {
 		a.Redis.Del(cacheKey)
 	}
 }
+
+// PurgeOldRateCounters 清理过期限流计数（保留近 30 天）
+//
+// 为什么需要：rate_counters 以 (ckey, period) 为主键，每个「密钥 × 时段」
+// 一行，只增不减。不清理的话，日限额计数会随时间无限累积。
+//
+// 为什么由调度器调用而不是挂在仪表盘接口里：它原本写在 adminDashboard 的
+// 读路径上——「打开后台首页」会顺带执行一次 DELETE，属于读接口产生写副作用，
+// 既是意外行为（管理员看统计不该改库），也让清理频率取决于「有没有人打开后台」。
+// 移到调度器后语义清晰：每分钟检查一次，与其它后台维护任务同源。
+func (a *App) PurgeOldRateCounters(keepDays int) int {
+	if keepDays <= 0 {
+		keepDays = 30
+	}
+	cutoff := a.Now().AddDate(0, 0, -keepDays).Format("2006-01-02 15:04")
+	n, _, err := a.DB.Exec("DELETE FROM rate_counters WHERE period < ?", cutoff)
+	if err != nil {
+		return 0
+	}
+	return int(n)
+}

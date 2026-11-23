@@ -75,3 +75,33 @@
 - **文件**：static/js/sidebar-data.js
 - **文件**：yqapi/users.html
 - **更新**：2026-11-23
+
+## 日用量 token 图表分三路（命中/未命中/输出）
+- **结论**：日用量图表的 token 维度必须拆成三条线（输入·命中 / 输入·未命中 / 输出），三路互不重叠且相加等于原总量。usage_daily 表本就有 prompt_tokens/completion_tokens/cached_tokens 三列，但 dashTrend 与用户端 overview 的 SQL 原先只返回 SUM(prompt+completion) 合计，前端因此只能画一条总量线，看不出「总 token 里多少是缓存命中」——而命中单价远低于未命中，这是判断成本结构的关键指标。**SQL 别名禁用 out/in 等 MySQL 保留字**：写成 `AS out` 会报 1064，且 Go 原始字符串用反引号定界，不能用反引号包裹别名，统一用 out_n 这类安全别名。
+- **依据**：SQL 验证：SUM(cached+GREATEST(prompt-cached,0)+completion) 与原 SUM(prompt+completion) 逐日完全相等
+- **文件**：internal/httpsrv/admindashboard.go
+- **文件**：internal/httpsrv/userapi.go
+- **文件**：static/js/admin-dashboard.js
+- **文件**：static/js/user-overview.js
+- **更新**：2026-11-23
+
+## 统计图表数据源（日用量汇总）
+- **结论**：所有趋势/统计图表读 usage_daily（日期×用户×源）与 usage_daily_model（日期×用户×模型），不再聚合 request_logs 明细，因此清理日志不影响任何历史图表；写入经 Redis 分钟桶（键 usage:min:<分钟起点秒>，半开区间 [n,n+1)）由调度器每分钟只刷已完成分钟，当前分钟不刷；消费金额仍读 balance_logs（request_logs.cost 是死列从未写入）。
+- **文件**：internal/app/usagedaily.go
+- **文件**：internal/httpsrv/admindashboard.go
+- **文件**：internal/app/migrate.go
+- **文件**：internal/httpsrv/admincore.go
+- **更新**：2026-11-23
+
+## 日志清理接口字段名
+- **结论**：logs_purge 前端发 keep_days、后端曾只读 days，字段不匹配导致「保留 N 天」被当成清空全部执行；现同时兼容两个字段名，缺失才按全部清空处理，保留期上限 365 天。
+- **文件**：internal/httpsrv/admincore.go
+- **文件**：static/js/admin-logs.js
+- **更新**：2026-11-23
+
+## 峰谷计费口径与文案
+- **结论**：峰谷时段：高峰=工作日（周一至周五）9:00-12:00、14:00-18:00，左闭右开；周末与法定节假日全天空闲。空闲价由各模型费率表决定（多数为半价，部分为 0 即免费），不存在固定比例，前端文案不得写死“一半”。
+- **文件**：internal/app/billing.go
+- **文件**：index.html
+- **文件**：static/js/user-docs.js
+- **更新**：2026-11-23

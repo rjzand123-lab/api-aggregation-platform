@@ -42,14 +42,22 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
 		return 0
 	}
 
+	// 今日日期（站点时区）：汇总表按日存，用参数绑定而不是 CURDATE()，
+	// 保证「今日」口径与 a.Now() 的站点时区一致（CURDATE() 取的是 MySQL 会话时区）
+	today := s.App.Now().Format("2006-01-02")
+	todayParts := s.dashTodayParts(today)
+	todayOK, todayFail, todayTok, avgMS := todayParts.OK, todayParts.Fail, todayParts.Total, todayParts.AvgMS
+
 	stats := map[string]any{
 		"sources":    q1("SELECT COUNT(*) FROM api_sources"),
 		"sources_on": q1("SELECT COUNT(*) FROM api_sources WHERE status = 1"),
 		"keys":       q1("SELECT COUNT(*) FROM client_keys"),
 		"users":      q1("SELECT COUNT(*) FROM users"),
-		"today_ok":   q1("SELECT COUNT(*) FROM request_logs WHERE status = 1 AND created_at >= CURDATE()"),
-		"today_fail": q1("SELECT COUNT(*) FROM request_logs WHERE status = 0 AND created_at >= CURDATE()"),
-		"total_ok":   q1("SELECT COUNT(*) FROM request_logs WHERE status = 1"),
+		// 今日与累计全部读日汇总表：清空明细（logs_purge）不再让这些数字归零。
+		// 累计成功数因此成为「只增不减」的运营指标，符合直觉。
+		"today_ok":   todayOK,
+		"today_fail": todayFail,
+		"total_ok":   s.dashTotalOK(),
 		// 载荷降级告警：载荷记录关闭时不提示（没在记录，降级无意义）
 		"payload_alert": nil,
 	}
@@ -57,62 +65,29 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
 	// 总 token（独立累计表 usage_totals：清空日志不影响累计、BIGINT 无上限）
 	stats["tokens"] = map[string]any{"total": q1("SELECT CAST(total_tokens AS SIGNED) FROM usage_totals WHERE id = 1")}
 
-	stats["today_tokens"] = q1(
-		`SELECT COALESCE(SUM(prompt_tokens + completion_tokens),0) AS v FROM request_logs
-		 WHERE status = 1 AND created_at >= CURDATE()`)
-	stats["avg_ms"] = q1(
-		`SELECT COALESCE(ROUND(AVG(response_ms)),0) AS v FROM request_logs
-		 WHERE status = 1 AND response_ms > 0 AND created_at >= CURDATE()`)
+	stats["today_tokens"] = todayTok
+	// 今日 token 分项（2026-11-24）：供概览卡片展示「总 token / 命中 / 未命中 / 输出」。
+	// 口径与 trend 一致，三路互不重叠：hit + uncached = 输入，out 独立。
+	stats["today_token_parts"] = map[string]any{
+		"total":    todayParts.Total,
+		"hit":      todayParts.Hit,
+		"uncached": todayParts.Uncached,
+		"out":      todayParts.Out,
+		"input":    todayParts.Hit + todayParts.Uncached,
+	}
+	stats["avg_ms"] = avgMS
 
 	// 近 7 天趋势（前端按日期补齐空白天）
-	trendRows, _ := s.App.DB.Query(
-		`SELECT DATE(created_at) d,
-		        SUM(status = 1) ok,
-		        SUM(status = 0) fail,
-		        COALESCE(SUM(CASE WHEN status = 1 THEN prompt_tokens + completion_tokens ELSE 0 END),0) tok
-		 FROM request_logs
-		 WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
-		 GROUP BY DATE(created_at) ORDER BY d ASC`)
-	trend := make([]map[string]any, 0, len(trendRows))
-	for _, row := range trendRows {
-		trend = append(trend, map[string]any{
-			"d":    strOf(row, "d"),
-			"ok":   intOfAny(row, "ok"),
-			"fail": intOfAny(row, "fail"),
-			"tok":  intOfAny(row, "tok"),
-		})
-	}
-	stats["trend"] = trend
+	stats["trend"] = s.dashTrend(7)
 
 	// 今日模型 Top 6
-	topRows, _ := s.App.DB.Query(
-		`SELECT model, COUNT(*) n FROM request_logs
-		 WHERE created_at >= CURDATE() AND model <> ''
-		 GROUP BY model ORDER BY n DESC LIMIT 6`)
-	top := make([]map[string]any, 0, len(topRows))
-	for _, row := range topRows {
-		top = append(top, map[string]any{"model": strOf(row, "model"), "n": intOfAny(row, "n")})
-	}
-	stats["top_models"] = top
+	stats["top_models"] = s.dashTopModels(today, 6)
 
 	// 今日各源成功/失败
-	srcRows, _ := s.App.DB.Query(
-		`SELECT s.name, SUM(r.status = 1) ok_n, SUM(r.status = 0) fail_n
-		 FROM request_logs r JOIN api_sources s ON s.id = r.source_id
-		 WHERE r.created_at >= CURDATE() GROUP BY s.id ORDER BY ok_n DESC, s.id ASC LIMIT 20`)
-	sources := make([]map[string]any, 0, len(srcRows))
-	for _, row := range srcRows {
-		sources = append(sources, map[string]any{
-			"name":   strOf(row, "name"),
-			"ok_n":   intOfAny(row, "ok_n"),
-			"fail_n": intOfAny(row, "fail_n"),
-		})
-	}
-	stats["sources_today"] = sources
+	stats["sources_today"] = s.dashSourcesToday(today, 20)
 
-	// 旧计数清理（30 天前）
-	s.App.DB.Exec("DELETE FROM rate_counters WHERE period < ?",
-		s.App.Now().AddDate(0, 0, -30).Format("2006-01-02 15:04"))
+	// 今日各用户用量（需求：分散显示每个用户今天用了多少、成功失败多少）
+	stats["users_today"] = s.dashUsersToday(today, 20)
 
 	apiOK(w, stats)
 }
@@ -184,6 +159,9 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 		// 用户一多列表就明显变慢）。
 		keyCounts := s.countByUser("client_keys")
 		srcCounts := s.countByUser("api_sources")
+		// 额外额度状态一次批量查出（不逐用户查，同样避免 N+1）。
+		// 列表只展示「有无 + 剩余」这种一眼可读的信息，详情进设置弹窗。
+		grantMap := s.grantStatusByUser()
 
 		list := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
@@ -207,7 +185,13 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 				"key_n":      keyCount,
 				"source_n":   srcCount,
 				"keys":       keyCount, // 保留旧键名，外部脚本可能还在读
-				"created_at": strOf(row, "created_at"),
+				// 额外额度标识：无额度时给空字符串，前端据此决定是否渲染徽标。
+				// 字段名与 admin-users-render.js 读取键逐字一致。
+				"grant_status":      grantMap[uid]["status"],
+				"grant_status_name": grantMap[uid]["status_name"],
+				"grant_tier_names":  grantMap[uid]["tier_names"],
+				"grant_remain":      grantMap[uid]["token_remain"],
+				"created_at":        strOf(row, "created_at"),
 			})
 		}
 		apiOK(w, map[string]any{"users": list})
@@ -815,9 +799,22 @@ func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string,
 
 	case "logs_purge":
 		body, _ := decodeJSONBody(r)
-		keepDays := appInt(body, "days")
+		// 兼容两种字段名：前端 admin-logs.js 发的是 keep_days，
+		// 而后端曾只读 days —— 字段名不匹配时 appInt 返回 0，于是
+		// 「保留最近 7 天」被当成「清空全部」执行。这是真实发生过的事故，
+		// 因此两个名字都认，且**都不存在**时才按「全部清空」处理。
+		keepDays := appInt(body, "keep_days")
 		if keepDays <= 0 {
-			// 清空全部：日志与载荷文件一起清，避免留下孤儿文件白占磁盘
+			keepDays = appInt(body, "days")
+		}
+		// 保留期上限 365 天：防止前端被改成极大值后「看似没清、实则全留」
+		if keepDays > 365 {
+			keepDays = 365
+		}
+		if keepDays <= 0 {
+			// 清空全部：日志与载荷文件一起清，避免留下孤儿文件白占磁盘。
+			// 注意：日汇总表 usage_daily 与累计表 usage_totals **不删**——
+			// 那正是「清日志后图表历史仍在」的实现基础。
 			affected, _, err := s.App.DB.Exec("DELETE FROM request_logs")
 			if err != nil {
 				apiErr(w, "清理失败", 500)
@@ -1412,6 +1409,9 @@ func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request, route str
 			"checkin_enabled": s.App.SettingGet("checkin_enabled", "0"),
 			"checkin_min":     s.App.SettingGet("checkin_min", "0"),
 			"checkin_max":     s.App.SettingGet("checkin_max", "0"),
+			// 赠送额度默认有效期（天，0 = 永久）。
+			// 只对「新入账且未单独指定有效期」的赠送生效，不改写已有批次。
+			"grant_expire_days": s.App.SettingInt(app.SettingGrantExpireDays, 0),
 		})
 	case "marketing_set":
 		body, _ := decodeJSONBody(r)
@@ -1425,6 +1425,18 @@ func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request, route str
 			if v, ok := body[k]; ok {
 				s.App.SettingPut(k, formatFloatAny(v))
 			}
+		}
+		// 赠送默认有效期：整数天数，夹紧到 0~3650（0 = 永久，10 年已足够表达「长期」）。
+		// 上限存在是为了挡住误输入（如手滑打成 99999 天）。
+		if v, ok := body["grant_expire_days"]; ok {
+			n := intOfAny(map[string]any{"v": v}, "v")
+			if n < 0 {
+				n = 0
+			}
+			if n > 3650 {
+				n = 3650
+			}
+			s.App.SettingPut(app.SettingGrantExpireDays, itoa(n))
 		}
 		apiOK(w, map[string]any{})
 

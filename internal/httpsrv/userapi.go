@@ -26,6 +26,8 @@ var userRoutes = map[string]bool{
 	"source_fetch_models": true, "source_test": true, "source_speed_test": true, "balance": true,
 	"wallet": true, "wallet_day": true, "wallet_redeem": true, "key_quota": true,
 	"checkin_status": true, "checkin": true,
+	// 用户文档：等级结算机制 + 错误码解释（登录后才可访问）
+	"docs": true,
 }
 
 // userReadOnlyRoutes 用户端只读路由白名单（允许 GET/HEAD）。
@@ -36,6 +38,7 @@ var userReadOnlyRoutes = map[string]bool{
 	"csrf": true, "me": true, "tokens": true, "overview": true,
 	"keys": true, "models": true, "sources": true, "balance": true,
 	"wallet": true, "wallet_day": true, "checkin_status": true,
+	"docs": true,
 }
 
 // publicUserRoutes 无需登录的路由
@@ -105,6 +108,9 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 
 	case "me", "overview", "tokens":
 		s.userProfile(w, r, route, sess, user)
+
+	case "docs":
+		s.userDocs(w, r)
 
 	case "keys", "key_create", "key_toggle", "key_ds_toggle", "key_compat_set", "key_rep_toggle",
 		"key_prefer_toggle", "key_tiers_update", "key_delete", "key_quota":
@@ -221,15 +227,17 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 
 	switch route {
 	case "me":
-		// 今日 token 统计
+		// 今日 token 统计：读日汇总表（清空明细后今日数字仍在，只滞后一分钟）
 		row, _ := s.App.DB.QueryRow(
-			`SELECT COALESCE(SUM(r.prompt_tokens),0) p, COALESCE(SUM(r.cached_tokens),0) cached,
-			        COALESCE(SUM(r.completion_tokens),0) c
-			 FROM request_logs r JOIN client_keys k ON k.id = r.client_key_id
-			 WHERE k.user_id = ? AND r.status = 1 AND r.created_at >= CURDATE()`, uid)
+			`SELECT COALESCE(SUM(prompt_tokens),0) p, COALESCE(SUM(cached_tokens),0) cached,
+			        COALESCE(SUM(completion_tokens),0) c,
+			        COALESCE(SUM(ok_n),0) ok_n, COALESCE(SUM(fail_n),0) fail_n
+			 FROM usage_daily WHERE user_id = ? AND day = CURDATE()`, uid)
 		prompt := intOfAny(row, "p")
 		cached := intOfAny(row, "cached")
 		completion := intOfAny(row, "c")
+		// 今日请求数含失败：用户关心的是「我发了多少次」，不是「成功几次」
+		usedToday := intOfAny(row, "ok_n") + intOfAny(row, "fail_n")
 
 		// 今日消费
 		costRow, _ := s.App.DB.QueryRow(
@@ -253,8 +261,22 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			"username":        strOf(user, "username"),
 			"level":           level,
 			"level_name":      app.LevelName(level),
+			// 额外额度（用户端展示）：只暴露「能用什么、还剩多少」，
+			// 不暴露内部 id 与扣费模式原始枚举（用 name 文案代替）
+			"extra": s.selfGrantView(r, uid),
+			// 可建密钥的档位掩码：等级 ∪ 有效额外额度。
+			// 前端建密钥弹窗据此渲染复选框——不返回这个字段的话，
+			// 用户明明有额外档位却看不到那几个勾选框（前端只有 KeyTiers 的
+			// 纯等级掩码可用），功能等于对用户不可见。
+			"tier_mask": s.App.EffectiveUserTierMaskFor(uid, level),
+			// 等级结算机制说明：由后端下发而不是前端硬编码，
+			// 这样调价/调倍率时只改一处，用户看到的永远与后端一致
+			"billing": s.levelBillingDoc(r),
 			"keys":            keyCount,
-			"used_today":      s.App.ClientUsedToday(0), // 占位：按密钥维度统计在 keys 路由
+			// 今日请求数：原先是 ClientUsedToday(0) 占位（恒为「0 号密钥」的计数，
+			// 对用户永远是 0）。改读日汇总表，口径与「今日 Token」一致，
+			// 且清空明细后依然有值。
+			"used_today":      usedToday,
 			"today_cached":    cached,
 			"today_uncached":  app.MaxInt(0, prompt-cached),
 			"today_hit_rate":  hitRate,
@@ -262,22 +284,31 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			"today_tokens":    prompt + completion,
 			"balance":         floatOfAny(user["balance"]),
 			"granted_balance": floatOfAny(user["granted_balance"]),
-			"can_relay":       level >= 4,
+			// 反代权限：等级>=4 或持有有效反代额度（额度用完自动变 false）
+			"can_relay": s.App.UserRelayAllowed(uid),
 		})
 
 	case "overview":
+		// 近 7 天用量：读日汇总表（usage_daily），不再聚合 request_logs 明细。
+		//
+		// 为什么必须换源：明细被管理员清理后，用户这边近 7 天曲线会整片空白，
+		// 而「我用过多少」属于用户侧的历史事实，不该因为后台清日志而消失。
+		// 汇总表按 (day, user_id, source_id) 存，这里按 user_id 过滤后按天求和，
+		// 因此仍然**只包含该用户自己**的数据（水平隔离由 SQL 条件保证）。
 		rows, _ := s.App.DB.Query(
-			`SELECT DATE(r.created_at) d, COUNT(*) req,
-			        COALESCE(SUM(r.prompt_tokens + r.completion_tokens),0) tok,
-			        COALESCE(SUM(r.cached_tokens),0) cached,
-			        COALESCE(SUM(r.prompt_tokens),0) prompt
-			 FROM request_logs r JOIN client_keys k ON k.id = r.client_key_id
-			 WHERE k.user_id = ? AND r.status = 1 AND r.created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
-			 GROUP BY DATE(r.created_at) ORDER BY d ASC`, uid)
+			`SELECT day d, COALESCE(SUM(ok_n),0) req,
+			        COALESCE(SUM(prompt_tokens + completion_tokens),0) tok,
+			        COALESCE(SUM(cached_tokens),0) cached,
+			        COALESCE(SUM(prompt_tokens),0) prompt
+			 FROM usage_daily
+			 WHERE user_id = ? AND day >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+			 GROUP BY day ORDER BY d ASC`, uid)
 		useByDay := map[string]map[string]any{}
 		for _, row := range rows {
 			useByDay[strOf(row, "d")] = row
 		}
+		// 消费仍读 balance_logs：它是计费流水的权威来源，本来就不随日志清理删除，
+		// 且金额只有这一份，不另存副本以免与账目对不上。
 		costRows, _ := s.App.DB.Query(
 			`SELECT DATE(created_at) d, COALESCE(SUM(-amount),0) cost FROM balance_logs
 			 WHERE user_id = ? AND type = 'consume' AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
@@ -302,31 +333,35 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 				"tokens":   intOfAny(u, "tok"),
 				"cached":   intOfAny(u, "cached"),
 				"prompt":   intOfAny(u, "prompt"),
+				// 输入·未命中 = 输入 - 命中（下限 0，防脏数据为负）。
+				// 前端图表按「命中/未命中/输出」三条线画，与后台看板口径一致。
+				"uncached": app.MaxInt(0, intOfAny(u, "prompt")-intOfAny(u, "cached")),
+				"completion": intOfAny(u, "tok") - intOfAny(u, "prompt"),
 				"cost":     costByDay[d],
 			})
 		}
 		apiOK(w, map[string]any{"days": days})
 
 	case "tokens":
-		// 总计
+		// 总计：读日汇总表（历史全量求和，不受明细清理影响）。
+		// 只含该用户自己的行（user_id = ?）。
 		totRow, _ := s.App.DB.QueryRow(
-			`SELECT COALESCE(SUM(r.prompt_tokens),0) p, COALESCE(SUM(r.completion_tokens),0) c,
-			        COALESCE(SUM(r.cached_tokens),0) cached
-			 FROM request_logs r JOIN client_keys k ON k.id = r.client_key_id
-			 WHERE k.user_id = ? AND r.status = 1`, uid)
+			`SELECT COALESCE(SUM(prompt_tokens),0) p, COALESCE(SUM(completion_tokens),0) c,
+			        COALESCE(SUM(cached_tokens),0) cached
+			 FROM usage_daily WHERE user_id = ?`, uid)
 		prompt := intOfAny(totRow, "p")
 		completion := intOfAny(totRow, "c")
 		cached := intOfAny(totRow, "cached")
 
-		// 每日数据（近 14 天）
+		// 每日数据（近 14 天）：同样读汇总表
 		dayRows, _ := s.App.DB.Query(
-			`SELECT DATE(r.created_at) d,
-			        COALESCE(SUM(r.prompt_tokens),0) p,
-			        COALESCE(SUM(r.completion_tokens),0) c,
-			        COALESCE(SUM(r.cached_tokens),0) cached
-			 FROM request_logs r JOIN client_keys k ON k.id = r.client_key_id
-			 WHERE k.user_id = ? AND r.status = 1 AND r.created_at >= DATE_SUB(CURDATE(), INTERVAL 13 DAY)
-			 GROUP BY DATE(r.created_at) ORDER BY d ASC`, uid)
+			`SELECT day d,
+			        COALESCE(SUM(prompt_tokens),0) p,
+			        COALESCE(SUM(completion_tokens),0) c,
+			        COALESCE(SUM(cached_tokens),0) cached
+			 FROM usage_daily
+			 WHERE user_id = ? AND day >= DATE_SUB(CURDATE(), INTERVAL 13 DAY)
+			 GROUP BY day ORDER BY d ASC`, uid)
 		days := make([]map[string]any, 0, len(dayRows))
 		for _, row := range dayRows {
 			days = append(days, map[string]any{
@@ -409,9 +444,14 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 		plain := "sk-" + randomHex(48)
 		keyHash := app.HashKey(plain)
 
-		// 档位：用户等级决定可创建范围
+		// 档位：用户等级 + 额外额度共同决定可创建范围
+		//
+		// 用 EffectiveUserTierMaskFor 而不是 UserAllowedTierMask：
+		// 持有有效额外额度的用户（免费→高级等）在这里才能勾到高档位。
+		// 额度用尽/过期后该函数自动回到纯等级掩码，已建好的密钥在运行时
+		// 由 EffectiveTierMask 裁剪回落，不需要回来改密钥。
 		mask := appInt(body, "key_tiers")
-		allowed := app.UserAllowedTierMask(level)
+		allowed := s.App.EffectiveUserTierMaskFor(uid, level)
 		// 反代标记：必须显式读 body.key_type。
 		//
 		// 曾经这里完全不读 key_type，只按 mask 推导类型：
@@ -430,7 +470,7 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 		}
 		// 反代等级门槛：前端用 me.can_relay（level >= 4）控制勾选框是否渲染，
 		// 但前端可见性不是权限——后端必须独立校验，否则直接构造请求即可绕过。
-		if isRelay && level < 4 {
+		if isRelay && !s.App.UserRelayAllowed(uid) {
 			apiErr(w, "当前等级不能创建反代渠道密钥", 403)
 			return
 		}
@@ -565,7 +605,7 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 			return
 		}
 		curMask := appInt(row, "key_tiers")
-		allowed := app.UserAllowedTierMask(level)
+		allowed := s.App.EffectiveUserTierMaskFor(uid, level)
 		// 允许保留历史已授过、按新规则超出等级的位，只禁止新增越权档位
 		if (newMask &^ (allowed | curMask)) != 0 {
 			apiErr(w, "所选档位超出你的等级权限", 403)
@@ -588,7 +628,7 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 		// 客户端无权指定 5 这种高权限类型。
 		if v, ok := body["key_type"]; ok && v != nil {
 			if appInt(body, "key_type") == app.KEYTypeRelay {
-				if level < 4 {
+				if !s.App.UserRelayAllowed(uid) {
 					apiErr(w, "当前等级不能使用反代渠道", 403)
 					return
 				}

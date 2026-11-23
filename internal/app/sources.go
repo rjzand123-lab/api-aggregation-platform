@@ -124,25 +124,77 @@ func SourceSupports(src map[string]any, model string) bool {
 }
 
 // SourceRouteAllowed 当前密钥能否路由到该源
+//
+// 反代权限在此**自动解析**（按 userID 查该用户的等级与额外额度），
+// 因此所有既有调用点无需改签名就能获得「额度授予的反代权限」。
+//
+// 为什么不要求调用方传 relayAllowed：这条路径有 10+ 个调用点
+// （选源/备源/冷却扫描/模型列表/族名解析），任何一处漏传都会造成
+// 「有的接口能用反代、有的不能」的不一致。把判定收口到本函数，
+// 调用方只关心「这个源能不能用」，不必关心反代是怎么算出来的。
 func (a *App) SourceRouteAllowed(keyType *int, src map[string]any, userID *int, tierMask *int) bool {
 	// 用户自有/赞助绑定的源：不看档位，绑上即用
 	suid := intPtrOf(src, "user_id")
 	if suid != nil && userID != nil && *suid == *userID {
 		return true
 	}
-	return a.SourceAllowedFor(keyType, src, tierMask)
+	return a.SourceAllowedForRelay(keyType, src, tierMask, a.userRelayAllowed(userID))
 }
 
-// SourceAllowedFor 纯档位/反代权限判定
+// userRelayAllowed 按用户 ID 判定反代权限（等级 >= 4 或持有有效反代额度）
+//
+// 超级密钥（userID=nil）返回 false 不表示「无权限」——它在
+// SourceAllowedForRelay 里因 keyType=nil 已直接放行，这里不必重复。
+func (a *App) userRelayAllowed(userID *int) bool {
+	if userID == nil || *userID <= 0 {
+		return false
+	}
+	if u, err := a.UserByID(*userID); err == nil && u != nil {
+		if intOf(u, "level") >= 4 {
+			return true
+		}
+	}
+	return a.UserExtraRelayAllowed(*userID)
+}
+
+// SourceRouteAllowedRelay 带「反代权限」的版本
+//
+// relayAllowed 由调用方按「用户等级 >= 4 或持有有效反代额度」算出
+// （见 App.ClientRelayAllowed）。为什么要单独传参而不是塞进 keyType：
+//
+//	keyType 是密钥的**固有属性**（建密钥时定死，存库），而反代额度是
+//	**会失效的临时授权**（token 用完就收回）。把额度折算进 keyType 就等于
+//	把临时授权写进固有属性，额度失效后必须回头改库才能收回——那正是
+//	我们极力避免的「需要补偿的中间态」。
+//
+// 传参则每次请求实时算，额度失效当次即回落。
+func (a *App) SourceRouteAllowedRelay(keyType *int, src map[string]any, userID *int, tierMask *int, relayAllowed bool) bool {
+	suid := intPtrOf(src, "user_id")
+	if suid != nil && userID != nil && *suid == *userID {
+		return true
+	}
+	return a.SourceAllowedForRelay(keyType, src, tierMask, relayAllowed)
+}
+
+// SourceAllowedFor 纯档位/反代权限判定（不含额外额度带来的反代权限）
 func (a *App) SourceAllowedFor(keyType *int, src map[string]any, tierMask *int) bool {
+	return a.SourceAllowedForRelay(keyType, src, tierMask, false)
+}
+
+// SourceAllowedForRelay 纯档位/反代权限判定，可叠加「额度授予的反代权限」
+//
+// relayAllowed=true 表示该用户因持有有效额外额度而临时获得反代权限，
+// 效果等同于 key_type=6。额度失效后传 false，反代源立即不再放行（自动回落）。
+func (a *App) SourceAllowedForRelay(keyType *int, src map[string]any, tierMask *int, relayAllowed bool) bool {
 	// 反代判定有两条来源（2026-11-23，需求第 5 条）：
 	//   ① 协议是反代协议（trae/workbuddy/...）—— 既有行为，保持不变
 	//   ② 档位显式声明为 tier=4（反代）—— 新增途径，让普通协议的源也能被
 	//      声明为「只给反代密钥用」（例如某家要求固定客户端指纹的渠道）
 	relay := IsRelaySource(src) || intOf(src, "tier") == TierRelay
 	if relay {
-		// 反代源只对反代类型密钥开放；超级密钥(nil)、全权限(5) 同样放行
-		return (keyType != nil && *keyType == KEYTypeRelay) || keyType == nil || (keyType != nil && *keyType == 5)
+		// 反代源只对反代类型密钥开放；超级密钥(nil)、全权限(5) 同样放行。
+		// relayAllowed：额度临时授予的反代权限（等同 key_type=6）
+		return relayAllowed || (keyType != nil && *keyType == KEYTypeRelay) || keyType == nil || (keyType != nil && *keyType == 5)
 	}
 	tier := intOf(src, "tier")
 	// 反代类型密钥可调用普通源：按该密钥携带的档位掩码判定

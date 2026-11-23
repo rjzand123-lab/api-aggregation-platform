@@ -29,23 +29,23 @@ const AdminSettingsRouting = (() => {
     // 自用模式（0/1）：缺失时按关闭处理，与后端缺省值一致
     const selfUse = +r.self_use_mode === 1;
     return `
-    <div class="card span-2" style="padding:18px 20px;" id="routing-card">
+    <div class="card span-2" id="routing-card">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <b>路由与模型 ID</b>
         ${bareBadge(bare)}
       </div>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+      <p class="set-desc">
         两个开关都是<b>运行时生效</b>的：切换即保存，不需要改数据库，也不用重启服务。
         开关后端行为与设置页其它项一致，仅管理员可改。
       </p>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;">
+      <div class="set-cols">
         <div>
           <label class="sw">
             <input type="checkbox" id="routing-abilities" ${abilities ? 'checked' : ''}>
             <span class="sw-track"><span class="sw-knob"></span></span>
             <span class="sw-label">路由用 abilities 索引</span>
           </label>
-          <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+          <p class="sw-note">
             开启后选源走预建索引（上游多了更快）；关闭则回退逐源扫描（旧逻辑）。<br>
             索引在保存 API 源时自动重建。
           </p>
@@ -56,7 +56,7 @@ const AdminSettingsRouting = (() => {
             <span class="sw-track"><span class="sw-knob"></span></span>
             <span class="sw-label">兼容裸模型名调用</span>
           </label>
-          <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+          <p class="sw-note">
             /v1/models 的模型 ID <b>始终</b>按「模型命名模式」输出（档位前缀或族前缀）；<br>
             此开关只决定是否额外接受<b>裸模型名</b>调用，方便旧客户端过渡；关闭后只认列表里的完整 ID。
           </p>
@@ -67,7 +67,7 @@ const AdminSettingsRouting = (() => {
             <span class="sw-track"><span class="sw-knob"></span></span>
             <span class="sw-label">会话粘性（默认值）</span>
           </label>
-          <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+          <p class="sw-note">
             同一段对话始终用<b>同一把密钥</b>。<br>
             反代渠道的上游本来就不允许第三方转发，同一对话在多账号间来回切换是明显的风控特征。
             会话标识优先取 <span class="mono">X-Session-Id</span> 等请求头，取不到则用
@@ -81,7 +81,7 @@ const AdminSettingsRouting = (() => {
             <span class="sw-track"><span class="sw-knob"></span></span>
             <span class="sw-label">密钥独占（默认值）</span>
           </label>
-          <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+          <p class="sw-note">
             某密钥正在处理请求时，其它请求<b>直接越过它</b>改用别的密钥。<br>
             目的是不把单个账号的每日额度瞬间打满（WorkBuddy 这类每日限额渠道尤其明显），
             也避免同一账号被并发请求打出异常流量特征。<br>
@@ -92,12 +92,12 @@ const AdminSettingsRouting = (() => {
     </div>
 
     <!-- 自用模式（2026-11-23）：把站点从「对外运营」切成「自用/小圈子」形态 -->
-    <div class="card span-2" style="padding:18px 20px;" id="selfuse-card">
+    <div class="card span-2" id="selfuse-card">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <b>自用模式</b>
         ${selfUseBadge(selfUse)}
       </div>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+      <p class="set-desc">
         开启后本站整体切换为「自用」形态：<b>注册、余额、钱包、卡密、费率定价、等级</b>
         相关的页面与接口一律按「不存在」处理（直接访问返回 404，与访问一个从未存在过的
         路径完全相同），前端菜单同步隐藏。关闭后立即恢复原样，无需重启。
@@ -107,7 +107,7 @@ const AdminSettingsRouting = (() => {
         <span class="sw-track"><span class="sw-knob"></span></span>
         <span class="sw-label">启用自用模式</span>
       </label>
-      <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+      <p class="sw-note">
         开启时会同时关闭「开放注册」开关（自用场景没有对外注册的概念）。<br>
         关闭自用模式<b>不会</b>自动打开注册 —— 那是一个独立决定。
       </p>

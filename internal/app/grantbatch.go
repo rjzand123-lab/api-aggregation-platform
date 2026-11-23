@@ -45,14 +45,62 @@ const (
 	GrantBatchSourceCheckin = "checkin"
 )
 
+// SettingGrantExpireDays 赠送额度默认有效期（天，0 = 永久有效）
+//
+// 语义：**只对「没有单独指定有效期」的赠送生效**，是缺省值而不是强制值。
+//
+// 为什么必须是「缺省值」而非「强制覆盖」（2026-11-24）：
+//
+//	已有 user_grant_batches 每批独立存 expire_at，不同有效期的赠送卡共存
+//	正是分批记账存在的理由（见文件头）。若全局开关去改写已有批次，就会
+//	把「用户第 3 天兑换的 30 天卡」压成 7 天——等于单方面缩短已承诺的
+//	权益，是数据事故，不是配置。所以本开关**永不回溯**已有批次。
+//
+// 与单笔设置的关系（优先级从高到低）：
+//
+//	① 调用方显式传 expireDays > 0  → 用它（后台赠送弹窗选的天数/日期）
+//	② 全局 SettingGrantExpireDays > 0 → 用全局默认
+//	③ 都没给 → 0，永久有效（改造前的既有行为）
+//
+// 调用方要表达「这一笔就是永久」，传 -1 可跳过全局默认（见 resolveGrantExpireDays）。
+const SettingGrantExpireDays = "grant_expire_days"
+
+// resolveGrantExpireDays 解析一批赠送实际使用的有效期天数
+//
+// 返回值语义：>0 天 / 0 永久有效。
+// 入参 -1 是「显式永久」的哨兵值：跳过全局默认，直接永久。
+func (a *App) resolveGrantExpireDays(expireDays int) int {
+	if expireDays < 0 {
+		return 0 // 显式永久：调用方明确不要全局默认
+	}
+	if expireDays > 0 {
+		return expireDays // 单笔优先
+	}
+	// 未指定：用全局默认（缺省 0 = 永久，与改造前一致）
+	n := a.SettingInt(SettingGrantExpireDays, 0)
+	if n < 0 {
+		return 0
+	}
+	return n
+}
+
 // GrantBatchAdd 新增一批赠送额度
 //
-// expireDays <= 0 表示永不过期（expire_at 写 NULL）。
+// expireDays 语义（2026-11-24 起）：
+//
+//	>0  用这个天数（单笔显式指定，优先级最高）
+//	 0  未指定 → 回退全局默认 grant_expire_days（全局也为 0 则永久）
+//	-1  显式永久：跳过全局默认，本批永不过期
+//
+// 注意全局默认**只影响新入账**，绝不改写已有批次的 expire_at——
+// 理由见 SettingGrantExpireDays 注释（那会缩短已承诺的权益）。
+//
 // 同时把 amount 加到 users.granted_balance（与既有入账口径一致）。
 func (a *App) GrantBatchAdd(userID int, amount float64, source, remark string, expireDays int) {
 	if userID <= 0 || amount <= 0 {
 		return
 	}
+	expireDays = a.resolveGrantExpireDays(expireDays)
 	now := a.Now()
 	var expire any
 	if expireDays > 0 {

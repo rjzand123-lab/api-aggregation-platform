@@ -188,6 +188,12 @@ func (a *App) LogRequest(p LogParams) {
 		}
 	}
 
+	// 日用量汇总（见 usagedaily.go）：只写 Redis 分钟桶，不直接写库。
+	//
+	// 必须放在「日志已成功写库」之后：统计与明细同源，日志没落库就不该计入，
+	// 否则会出现「图表有数、日志查不到」的对不上账。
+	a.UsageDailyAdd(p)
+
 	// 客户端密钥请求数
 	if p.Client != nil {
 		a.DB.Exec("UPDATE client_keys SET request_count = request_count + 1 WHERE id = ?", p.Client.KeyID)
@@ -229,12 +235,16 @@ func (a *App) sourceKeyCount(keyID int, success bool, http int) {
 	}
 }
 
-// BillingCharge 上游成功后的扣费：算价 → 扣余额 → 累加密钥已用额度 → 回写日志
+// BillingCharge 上游成功后的扣费：算价 → 折扣 → 扣余额 → 累加密钥已用额度 → 回写日志
 //
 // model 是**源内真实模型名**（模块 F：别名只是对外展示名，计费按真名算，
 // 否则「同一个真模型通过不同别名调用」会按两套价格计费，账目对不上）。
 // fallbackModel 用于真名没有配费率时回落（通常传对外别名，例如别名
 // deepseek-flash 已配全站费率、而新接入的上游真名还没来得及配价）。
+//
+// 「本次是否用到额外额度」由本函数**自行判定**（依据最终实际使用源的 tier
+// 是否超出密钥所有者的等级范围），不由调用方传参：调用链上有主源/备源/
+// 换模型重试多条路径，任何一处漏传都会让额度记账与折扣静默失效。
 //
 // 返回本次消费（元）。
 func (a *App) BillingCharge(c *Client, sourceID int, model, fallbackModel string, tokens Usage, requestLogID int64) float64 {
@@ -251,11 +261,36 @@ func (a *App) BillingCharge(c *Client, sourceID int, model, fallbackModel string
 	cost := BillingCost(price, BillingTokens{
 		Prompt: tokens.Prompt, Completion: tokens.Completion, Cached: tokens.Cached,
 	})
+
+	// 本次是否用到额外额度（超出原等级档位的调用）
+	usedExtra := a.UsedExtraTier(c, sourceID)
+
+	// 价格系数：等级折扣（仅超额调用）+ 额外额度扣费模式，取最低值。
+	//
+	// 注意这里必须在 cost<=0 的早退**之前**算：即使本次价格算出来是 0
+	// （如谷时价配成 0），也仍要记录 token 消耗，否则「免费模型调用」
+	// 会绕过额度计量，用户拿额度去刷零价模型等于额度永不消耗。
+	factor := a.GrantPriceFactor(c, usedExtra)
+	charged := roundTo(cost*factor, 6)
+
 	if cost <= 0 {
+		// 价格算出来是 0：不写余额流水（0 元流水会让账目里充满无意义记录），
+		// 但仍计 token 用量，保证额度不会被零价模型绕过。
+		if usedExtra {
+			a.GrantConsume(userID, int64(tokens.Prompt+tokens.Completion+tokens.Cached))
+		}
 		return 0
 	}
 
-	a.billingApply(userID, -cost, "consume", "模型 "+model+" 调用消费", "system", billingMeta{
+	if charged <= 0 {
+		// 系数为 0（不扣余额模式）：同上，只计用量不写流水。
+		if usedExtra {
+			a.GrantConsume(userID, int64(tokens.Prompt+tokens.Completion+tokens.Cached))
+		}
+		return 0
+	}
+
+	a.billingApply(userID, -charged, "consume", "模型 "+model+" 调用消费", "system", billingMeta{
 		KeyID:        c.KeyID,
 		Model:        model,
 		SourceID:     sourceID,
@@ -263,9 +298,10 @@ func (a *App) BillingCharge(c *Client, sourceID int, model, fallbackModel string
 		RequestLogID: requestLogID,
 	})
 
-	// 累加密钥已用额度
+	// 累加密钥已用额度（按实收金额，不是原价：否则「半价」在封顶校验里
+	// 仍按全价累计，用户会提前撞到 quota_limit）
 	if c.KeyID > 0 {
-		a.DB.Exec("UPDATE client_keys SET quota_used = quota_used + ? WHERE id = ?", cost, c.KeyID)
+		a.DB.Exec("UPDATE client_keys SET quota_used = quota_used + ? WHERE id = ?", charged, c.KeyID)
 		// 立即失效该密钥的 auth 缓存：封顶检查读的是缓存里的 quota_used，
 		// 不失效的话最多滞后一个 TTL（15s），会被并发请求打穿
 		if kv := strOf(c.Key, "key_value"); kv != "" {
@@ -273,7 +309,16 @@ func (a *App) BillingCharge(c *Client, sourceID int, model, fallbackModel string
 			a.Redis.Del("auth:" + kv)
 		}
 	}
-	return cost
+
+	// 额度消耗记账：按 token 总量（输入+输出+缓存命中）累加。
+	//
+	// 为什么用总量而不是「输入+输出」：缓存命中的 token 同样是上游实际
+	// 处理的量，且本项目 usage_totals 的全站口径也是三者之和，保持一处口径
+	// 才不会出现「用户看剩余额度还剩很多，后台按另一口径算已用尽」。
+	if usedExtra {
+		a.GrantConsume(userID, int64(tokens.Prompt+tokens.Completion+tokens.Cached))
+	}
+	return charged
 }
 
 // billingMeta 计费元信息

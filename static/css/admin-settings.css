@@ -1,36 +1,63 @@
 /* ============================================================
-   管理后台 · 系统设置页布局（admin-settings-layout.css）
+   管理后台 · 系统设置页布局（admin-settings.css）
    左：分组锚点导航（吸附）；右：分组 + 组内两列卡片
    窄屏 ≤900px：导航转为顶部横向滚动条，内容单列
-   只在 admin/settings.html 引用（其它页共用 admin-layout-*.css，不受影响）
+   只在 yqapi/settings.html 引用（其它页共用 admin-layout-*.css，不受影响）
+
+   2026-11-24 重构（按反馈「卡片尺寸与间距不匀 / 分组导航乱 / 卡片内部拥挤 /
+   配色与边框不统一」）：
+     · 统一尺度：所有间距走 --set-gap-* 变量，不再各处硬编码 12/16/18/26px
+     · 统一卡片规格：组内卡片同高、同内边距、同圆角、同边框
+     · 统一表单密度：卡片内 label/input 的垂直节奏固定，不再挤在一起
+     · 统一导航：宽度固定、项等宽等高、选中态与全局按钮语言一致
    ============================================================ */
 
+/* ---------- 统一尺度（唯一来源，改这里即可整体调松紧） ---------- */
+.settings-shell,
+.settings-body {
+  --set-gap-card: 18px;    /* 卡片之间 */
+  --set-gap-group: 32px;   /* 分组之间 */
+  --set-gap-nav: 22px;     /* 导航与内容之间 */
+  --set-pad-card: 20px;    /* 卡片内边距 */
+  --set-pad-nav: 10px;     /* 导航内边距 */
+  --set-radius-card: 14px; /* 卡片圆角 */
+  --set-radius-nav: 13px;  /* 导航圆角 */
+  --set-radius-item: 9px;  /* 导航项圆角 */
+  --set-nav-w: 200px;      /* 导航宽度（加宽到 200：中文分组名 4 字不再换行） */
+}
+
+/* ---------- 外层骨架 ---------- */
 .settings-shell {
   display: grid;
-  grid-template-columns: 186px minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: var(--set-nav-w) minmax(0, 1fr);
+  gap: var(--set-gap-nav);
   align-items: start;
 }
 
-/* ---------- 左侧分组导航（液态毛玻璃选中态） ---------- */
+/* ---------- 左侧分组导航 ---------- */
 .settings-nav {
   position: sticky;
   top: 14px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 10px;
+  gap: 2px;
+  padding: var(--set-pad-nav);
   background: var(--panel);
   border: 1px solid var(--line-soft);
-  border-radius: 12px;
+  border-radius: var(--set-radius-nav);
   box-shadow: var(--shadow-card);
 }
+
+/* 导航项：等宽等高、垂直居中，图标位留白统一（有无图标都不错位） */
 .settings-nav-item {
-  display: block;
-  padding: 9px 12px;
-  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: var(--set-radius-item);
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.35;
   color: var(--ink-dim);
   text-decoration: none;
   border: 1px solid transparent;
@@ -49,31 +76,109 @@
 
 /* ---------- 右侧分组 ---------- */
 .settings-body { min-width: 0; }
-.settings-group { margin-bottom: 26px; scroll-margin-top: 14px; }
+.settings-group { margin-bottom: var(--set-gap-group); scroll-margin-top: 14px; }
 .settings-group:last-child { margin-bottom: 0; }
-.settings-group-head { margin-bottom: 12px; }
-/* 分组标题：铺底 + 大字重，和组内卡片拉开层级（与侧栏分组标题同一套视觉语言） */
+
+/* 分组头：标题与说明的间距固定，不再随卡片内容漂移 */
+.settings-group-head { margin: 0 0 14px; }
 .settings-group-title {
   display: block;
   margin: 0;
-  padding: 9px 14px;
+  padding: 10px 15px;
   font-size: 15px;
   font-weight: 700;
   color: var(--ink);
   background: var(--section-bg);
   border-left: 3px solid var(--amber);
-  border-radius: 7px;
+  border-radius: 8px;
   letter-spacing: .02em;
 }
 .settings-group-note {
-  margin: 8px 2px 0;
+  margin: 9px 2px 0;
   font-size: 12.5px;
   line-height: 1.7;
   color: var(--ink-dim);
 }
 
-/* 组内卡片：沿用全局 .grid-2 的自适应两列；组内卡片间距由 grid gap 接管 */
-.settings-group .grid-2 .card { margin-bottom: 0; }
+/* ---------- 组内卡片：统一规格 ---------- */
+/*
+   关键修复：原实现只写了 .settings-group .grid-2 .card { margin-bottom: 0 }，
+   卡片的 padding 却由各卡片自己内联（18px 20px 混用），导致：
+     · 同一行两张卡内边距不一致，文字起始位置对不齐
+     · 卡片高度随内容长短参差，视觉上「大小不匀」
+   现在统一在 CSS 里定，内联样式不再负责尺寸。
+*/
+.settings-group .card {
+  margin-bottom: 0;
+  padding: var(--set-pad-card);
+  border-radius: var(--set-radius-card);
+  border: 1px solid var(--line-soft);
+  box-sizing: border-box;
+}
+/* 组内两列：等高对齐（stretch），避免一高一矮留下锯齿边缘 */
+.settings-group .grid-2 { align-items: stretch; }
+.settings-group .grid-2 > .card { height: 100%; }
+
+/* ---------- 卡片内部排版：统一表单节奏 ---------- */
+/*
+   原实现各卡片用内联 style 控制间距（gap:12px / margin:8px 0 14px 混用），
+   表现就是「有的地方挤、有的地方空」。这里统一：
+     · 卡片标题 → 说明：8px
+     · 说明 → 表单：14px
+     · 表单内每项之间：14px
+     · 字段内 label → 控件：6px
+*/
+.settings-group .card > b:first-child,
+.settings-group .card > h3:first-child {
+  display: block;
+  font-size: 14px;
+  line-height: 1.4;
+  margin-bottom: 8px;
+}
+.settings-group .card form { display: grid; gap: 14px; }
+.settings-group .card label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.settings-group .card label:last-child { margin-bottom: 0; }
+/* 开关类 label 自带布局，不套用上面的块级间距 */
+.settings-group .card label.sw { display: inline-flex; margin-bottom: 0; }
+.settings-group .card input[type="number"],
+.settings-group .card input[type="text"],
+.settings-group .card input[type="date"],
+.settings-group .card select {
+  width: 100%;
+  box-sizing: border-box;
+}
+/* 说明性小字：与控件保持 6px，不与下一个字段粘连 */
+.settings-group .card .sw-note,
+.settings-group .card p.sw-note {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-dim);
+}
+/* 卡片内的主按钮：不与上方字段贴边，也不无限拉宽 */
+.settings-group .card form > button.btn { justify-self: start; margin-top: 2px; }
+
+/* ---------- 卡片内的通用排版类（替代各文件的内联 style） ---------- */
+/* 卡片标题下的说明段：与标题 8px、与下方内容 14px */
+.settings-group .card .set-desc {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-dim);
+}
+/* 卡片内的多列布局：自适应，窄屏自动单列 */
+.settings-group .card .set-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--set-gap-card);
+  align-items: start;
+}
 
 /* ---------- 窄屏：导航变顶部横向条，内容单列 ---------- */
 @media (max-width: 900px) {
@@ -86,9 +191,14 @@
     padding: 8px;
     scrollbar-width: thin;
   }
-  .settings-nav-item { white-space: nowrap; padding: 7px 12px; }
+  .settings-nav-item {
+    min-height: 34px;
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+  .settings-group { margin-bottom: 24px; }
 }
 
 /* 单卡分组：限宽单列，卡片不随容器无限拉伸（表单类卡片过宽反而难填） */
-.grid-1 { display: grid; grid-template-columns: minmax(0, 680px); gap: 16px; align-items: start; }
+.grid-1 { display: grid; grid-template-columns: minmax(0, 680px); gap: var(--set-gap-card, 18px); align-items: start; }
 @media (max-width: 900px) { .grid-1 { grid-template-columns: 1fr; } }

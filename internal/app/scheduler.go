@@ -62,12 +62,45 @@ func (s *Scheduler) loop() {
 }
 
 func (s *Scheduler) tick() {
+	// 日用量汇总落库：把「已走完的分钟桶」刷入 usage_daily（见 usagedaily.go）。
+	// 放在最前：它是最轻的一步，且晚刷会让统计延迟到下一分钟才可见。
+	s.maybeFlushUsage()
+	s.maybePurgeRateCounters()
 	// mihomo 保活：替代 proxy/keepalive.sh（每分钟，与 cron 粒度一致）
 	// 放在最前：它决定代理是否可用，反代调度依赖代理出网。
 	s.maybeMihomo()
 	s.maybeRelayCron()
 	s.maybeCodingRef()
 	s.maybeProbeFields()
+}
+
+// maybeFlushUsage 把 Redis 里已完成的分钟桶刷入日汇总表
+//
+// 只在真的有桶时打日志，避免每分钟都刷一行无意义输出。
+func (s *Scheduler) maybeFlushUsage() {
+	buckets, rows := s.app.UsageDailyFlush()
+	if buckets > 0 {
+		log.Printf("[usage] 日汇总落库：%d 个分钟桶 / %d 行", buckets, rows)
+	}
+}
+
+// maybePurgeRateCounters 每日一次清理过期限流计数
+//
+// 用 Redis 的日期标记控制频率：每轮 tick 都跑 DELETE 是浪费
+// （大多数时候删不到行），而日期标记让它天然每天一次、幂等、可重入。
+// 标记 25 小时过期，跨天自动失效，不需要额外清理。
+func (s *Scheduler) maybePurgeRateCounters() {
+	const markKey = "purge:rate_counters"
+	today := s.app.Now().Format("2006-01-02")
+	if v, err := s.app.Redis.Get(markKey); err == nil && v == today {
+		return // 今天已清理过
+	}
+	n := s.app.PurgeOldRateCounters(30)
+	// 成功才写标记：Redis 不可用时下次 tick 会重试，不会漏掉清理
+	s.app.Redis.SetEX(markKey, 25*3600, today)
+	if n > 0 {
+		log.Printf("限流计数清理：删除 %d 行 30 天前的记录", n)
+	}
 }
 
 // maybeProbeFields 补探「还没有能力记录」的源

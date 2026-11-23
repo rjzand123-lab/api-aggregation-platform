@@ -21,8 +21,11 @@ const AdminSettingsLayout = (() => {
     ).join('');
     const body = groups.map(g => {
       const list = (g.cards || []).filter(Boolean);
-      // 单卡分组用单列（限宽），多卡分组用自适应两列：避免一张卡旁边留半行空白
-      const cls = list.length > 1 ? 'grid-2' : 'grid-1';
+      // 单卡分组用单列（限宽），多卡分组用自适应两列：避免一张卡旁边留半行空白。
+      // 2026-11-24：单卡但内容很宽的卡片（如质量保障的大表格）改用 grid-2，
+      // 让它和两列分组右侧对齐，不再缩在 680px 里显得「又窄又长」。
+      const wide = (g.cards || []).some(c => typeof c === 'string' && c.includes('data-wide="1"'));
+      const cls = (list.length > 1 || wide) ? 'grid-2' : 'grid-1';
       return `
       <section class="settings-group" id="${g.id}">
         <div class="settings-group-head">

@@ -20,6 +20,11 @@ type SelectCtx struct {
 	// 缺这个字段会导致带前缀的调用忽略档位——实测「中等/glm-5.3-flash」
 	// 在无 tier=1 源时仍被放行，而 PHP 返回 503。
 	TierHint *int
+	// RelayAllowed 用户是否因「等级>=4 或持有有效反代额度」而可访问反代源
+	//
+	// 缺省 false：不带这个字段的旧调用点行为完全不变（只有 key_type=6
+	// 的密钥能进反代源），因此加字段不会无意中放权。
+	RelayAllowed bool
 }
 
 // SourceCandidates 统一候选源列表：过滤（档位/权限/模型/限流/冷却）后排序
@@ -53,7 +58,7 @@ func (a *App) SourceCandidates(model string, excludeIds []int, ctx SelectCtx) []
 		if abilityIDs != nil && src["user_id"] == nil && !abilityIDs[sid] {
 			continue
 		}
-		if !a.SourceRouteAllowed(ctx.KeyType, src, ctx.UserID, ctx.TierMask) {
+		if !a.SourceRouteAllowedRelay(ctx.KeyType, src, ctx.UserID, ctx.TierMask, ctx.RelayAllowed) {
 			continue
 		}
 		if !SourceSupports(src, model) {
@@ -97,7 +102,7 @@ func (a *App) SourceTierBlocked(model string, ctx SelectCtx) bool {
 		if !SourceSupports(src, model) {
 			continue
 		}
-		if !a.SourceRouteAllowed(ctx.KeyType, src, ctx.UserID, ctx.TierMask) {
+		if !a.SourceRouteAllowedRelay(ctx.KeyType, src, ctx.UserID, ctx.TierMask, ctx.RelayAllowed) {
 			return true
 		}
 	}
@@ -108,7 +113,7 @@ func (a *App) SourceTierBlocked(model string, ctx SelectCtx) bool {
 func (a *App) PickRandomSource(ctx SelectCtx) (map[string]any, string) {
 	cands := make([]map[string]any, 0, 8)
 	for _, src := range a.SourcesForUser(ctx.UserID) {
-		if !a.SourceRouteAllowed(ctx.KeyType, src, ctx.UserID, ctx.TierMask) {
+		if !a.SourceRouteAllowedRelay(ctx.KeyType, src, ctx.UserID, ctx.TierMask, ctx.RelayAllowed) {
 			continue
 		}
 		if a.SourceRateLimited(intOf(src, "id"), "") {

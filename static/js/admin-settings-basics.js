@@ -25,7 +25,7 @@ const AdminSettingsBasics = (() => {
   /** 会话安全：管理端/个人中心各自独立的空闲超时 */
   function sessionCard(d) {
     return `
-    <div class="card" style="padding:18px 20px;">
+    <div class="card">
       <b>会话安全</b>
       <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
         管理端与个人中心各自独立的会话空闲超时：超过设定分钟数没有任何操作即自动登出
@@ -45,7 +45,7 @@ const AdminSettingsBasics = (() => {
   /** 营销激励：注册赠额 + 每日签到（配置存 settings 表） */
   function marketingCard(m) {
     return `
-    <div class="card" style="padding:18px 20px;">
+    <div class="card">
       <b>营销激励</b>
       <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
         注册赠额：新用户注册成功后自动入账（计入赠送余额，扣费优先扣赠送）。<b>0 = 不送。</b><br>
@@ -72,6 +72,16 @@ const AdminSettingsBasics = (() => {
             <input type="number" name="checkin_max" min="0" max="100" step="0.01" value="${m.checkin_max}">
           </div>
         </div>
+        <div>
+          <label>赠送额度默认有效期（天）</label>
+          <input type="number" name="grant_expire_days" min="0" max="3650" step="1" value="${m.grant_expire_days ?? 0}">
+          <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">
+            <b>0 = 永久有效。</b>只影响<b>以后新发</b>的赠送（注册赠额、签到、后台赠送）里
+            <b>没有单独指定有效期</b>的那些。<br>
+            单笔赠送在后台选的天数/日期<b>优先</b>于这里的默认值；
+            <b>已经发出去的赠送批次一律不改</b>（否则等于单方面缩短已承诺的权益）。
+          </p>
+        </div>
         <button class="btn primary" type="submit">保存营销激励</button>
       </form>
     </div>`;
@@ -81,7 +91,7 @@ const AdminSettingsBasics = (() => {
   /** 调试模式：统一调试开关（common/debug.php） */
   function debugCard(g) {
     return `
-    <div class="card" style="padding:18px 20px;">
+    <div class="card">
       <b>调试模式</b>
       <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
         打开后，页面右下角会出现错误浮层，逐条列出<b>级别 / 文件:行号 / 消息 / 堆栈</b>，
@@ -104,7 +114,7 @@ const AdminSettingsBasics = (() => {
   /** 请求载荷记录：开启才落盘完整请求体 */
   function payloadCard(pl) {
     return `
-    <div class="card" style="padding:18px 20px;">
+    <div class="card">
       <b>请求载荷记录</b>
       <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
         开启后，每次 /v1 请求的<b>完整请求体</b>与上游错误体会压缩落到
@@ -128,7 +138,7 @@ const AdminSettingsBasics = (() => {
   /** 模型命名模式：决定 /v1/models 模型 ID 前缀样式 */
   function namingCard(radiosHtml, previewHtml) {
     return `
-    <div class="card span-2" style="padding:18px 20px;">
+    <div class="card span-2">
       <b>模型命名模式</b>
       <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
         决定 <code>/v1/models</code> 里所有模型 ID 的前缀样式，切换后<b>全局立即生效</b>（settings 无缓存）。

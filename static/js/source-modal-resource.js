@@ -147,7 +147,8 @@ const SourceModalResource = (() => {
                 <option value="1" ${src && +src.session_affinity === 1 ? 'selected' : ''}>开启</option>
                 <option value="0" ${src && +src.session_affinity === 0 ? 'selected' : ''}>关闭</option>
               </select>
-              <p class="fld-hint">把同一段对话钉在同一把密钥上，避免多密钥之间来回切换。</p>
+              <p class="fld-hint">把同一段对话<b>钉死在同一把密钥</b>上：首次请求随机挑一把，之后该对话只用它；
+                它暂时不可用时宁可让客户端重试，也不换账号（换账号是上游风控要识别的特征）。</p>
             </div>
             <div class="fld"><label>密钥独占 <span class="fld-tip">忙的密钥先不用</span></label>
               <select name="key_exclusive">

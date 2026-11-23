@@ -103,6 +103,10 @@ var selfUseHiddenRoutes = map[string]bool{
 	// 签到：签到与赠送额度绑在一起，属于运营侧功能
 	"checkin_status": true,
 	"checkin":        true,
+	// 用户文档：等级结算机制与折扣属于付费运营概念。
+	// 注意这里只隐藏「文档」，/me 路由本身不能隐藏（它是核心接口），
+	// 自用模式下 /me 返回的 billing/extra 是空壳（见 usergrantview.go）。
+	"docs": true,
 }
 
 // SelfUseHidesRoute 该用户端路由在自用模式下是否应视为不存在
@@ -115,6 +119,14 @@ var selfUseHiddenPages = map[string]bool{
 	"/user/register.html": true, // 注册页
 	"/user/wallet.html":   true, // 钱包（余额/流水/兑换）
 	"/user/tokens.html":   true, // 卡密兑换
+	"/user/docs.html":     true, // 计费与错误码说明（等级折扣属于运营概念）
+	// 价格与计费详情页（2026-11-24 从首页拆出）。
+	//
+	// 自用模式下「价格」本身就是不该存在的概念——首页原版是靠
+	// selfUseAssetOverrides 里的替代版 index.html 整段移除价格区，
+	// 拆分后价格搬到了这个独立页，若不在此隐藏，直接访问
+	// /pricing.html 就能看到完整费率，等于绕过了首页的隐藏。
+	"/pricing.html": true,
 }
 
 // SelfUseHidesPage 该页面路径在自用模式下是否应视为不存在
@@ -142,6 +154,13 @@ func SelfUseHidesAdminPage(path string) bool {
 // selfUseHiddenAdminRoutes 自用模式下不存在的管理端路由。
 var selfUseHiddenAdminRoutes = map[string]bool{
 	"billing":     true, // 财务总览
+	// 用户额外额度：纯付费运营功能（送档位 + token 封顶 + 折扣），
+	// 自用模式没有「给某个用户加额度」的概念
+	"user_grant_get":   true,
+	"user_grant_save":  true,
+	"user_grant_reset": true,
+	"user_grant_del":   true,
+	"user_grant_usage": true,
 	"redeem":      true, // 卡密列表
 	"redeem_save": true,
 	"redeem_del":  true,

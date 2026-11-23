@@ -6,8 +6,11 @@
 <title>API 聚合网站 · 一套接口接入全部 AI 模型</title>
 <meta name="description" content="把多个 AI 服务商聚合成一套 OpenAI 兼容接口。同一地址、同一密钥，支持 chat/completions、responses 与 Anthropic messages，多上游自动容灾。">
 <script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
-<link rel="stylesheet" href="/static/css/home-theme.css">
-<link rel="stylesheet" href="/static/css/home-sections.css">
+<!-- 版本号规则：改了这两个 css 的内容就把 ?v= 递增，
+     否则浏览器会用启发式缓存（服务端未发 Cache-Control）继续加载旧文件，
+     表现为「HTML 更新了、样式没变」的错乱。 -->
+<link rel="stylesheet" href="/static/css/home-theme.css?v=2">
+<link rel="stylesheet" href="/static/css/home-sections.css?v=2">
 </head>
 <body>
 
@@ -27,11 +30,11 @@
       <span class="brand-name">API 聚合网站<small>Multi-Source Gateway</small></span>
     </a>
     <nav class="top-nav">
-      <a class="navlink" href="#models">支持模型</a>
-      <a class="navlink" href="#pricing">价格</a>
       <a class="navlink" href="#usage">接入方式</a>
-      <a class="navlink" href="#features">特性</a>
-      <a class="navlink" href="#faq">常见问题</a>
+      <a class="navlink" href="/pricing.html#models">支持模型</a>
+      <a class="navlink" href="/pricing.html#pricing">价格</a>
+      <a class="navlink" href="/pricing.html#features">特性</a>
+      <a class="navlink" href="/pricing.html#faq">常见问题</a>
     </nav>
     <div class="top-cta">
       <button class="theme-toggle theme-toggle-home" id="theme-toggle" aria-label="切换主题" title="切换主题"></button>
@@ -52,7 +55,7 @@
     </p>
     <div class="hero-cta rv rv-4">
       <a class="btn btn-primary" href="/user/login.html">登录使用 →</a>
-      <a class="btn btn-ghost" href="#pricing">查看价格</a>
+      <a class="btn btn-ghost" href="/pricing.html#pricing">查看价格</a>
     </div>
     <div class="hero-api rv rv-6">
       <span class="hero-api-label">接口地址</span>
@@ -101,17 +104,6 @@
     <span class="stat-num">99<span class="stat-unit">.9%</span></span>
     <span class="stat-lbl">故障自动切换</span>
   </div>
-</section>
-
-<!-- ============ 支持模型 ============ -->
-<section class="section" id="models">
-  <div class="sec-head">
-    <div class="sec-kicker">Models</div>
-    <h2 class="sec-title">一个模型，多条来源</h2>
-    <p class="sec-desc">同一模型可由多个上游提供，主渠道限流或故障时自动切到备用渠道。
-      模型名以 <code>/v1/models</code> 返回为准，调用时直接填该名称即可。</p>
-  </div>
-  <div class="model-grid" id="model-grid"><div class="loading">正在加载模型清单…</div></div>
 </section>
 
 <!-- ============ 快速接入 ============ -->
@@ -168,104 +160,6 @@ curl https://你的域名/v1/messages \
 <span class="kw">export</span> ANTHROPIC_MODEL=deepseek-flash
 <span class="kw">export</span> ANTHROPIC_SMALL_FAST_MODEL=deepseek-flash</pre></div>
     </div>
-  </div>
-</section>
-
-<!-- ============ 价格 ============ -->
-<section class="section" id="pricing">
-  <div class="sec-head">
-    <div class="sec-kicker">Pricing</div>
-    <h2 class="sec-title">按 Token 计费，价格透明</h2>
-    <p class="sec-desc">单价单位「元 / 每百万 token」，与厂商官方报价同一口径；输入与缓存命中分开计价。
-      部分模型按上游官方口径区分<b>高峰 / 空闲</b>时段（北京时间周一至周五 9:00–12:00、14:00–18:00 为高峰，其余为空闲），空闲单价为高峰的一半。</p>
-  </div>
-  <div class="price-wrap">
-    <table class="price-table">
-      <thead>
-        <tr>
-          <th>模型</th>
-          <th class="num">输入 · 未命中</th>
-          <th class="num">输入 · 缓存命中</th>
-          <th class="num">输出</th>
-        </tr>
-      </thead>
-      <tbody id="price-rows"><tr><td colspan="4" class="loading">正在加载价格…</td></tr></tbody>
-    </table>
-    <p class="price-note">
-      以上为全站价，可能与后台费率存在差异时以后台为准；完整模型清单见 <code>/v1/models</code>。
-      用量可在个人中心「Token 用量」逐日查看。
-    </p>
-  </div>
-</section>
-
-<!-- ============ 特性 ============ -->
-<section class="section" id="features">
-  <div class="sec-head">
-    <div class="sec-kicker">Features</div>
-    <h2 class="sec-title">为「聚合」而设计</h2>
-  </div>
-  <div class="grid-feat">
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
-      <div><h3>三协议互通</h3><p>OpenAI 的 chat/completions、responses 与 Anthropic 的 messages 相互转换，上游是哪种协议都能接。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6M12 9v6"/></svg></div>
-      <div><h3>自动选模型</h3><p>不传 model（或传 auto）时，在你密钥可用的档位内自动分配模型，失败自动换下一个。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3.2"/></svg></div>
-      <div><h3>用量与成本可见</h3><p>逐请求记录输入 / 输出 / 缓存命中 token，个人中心可按天、按模型查看消耗与金额。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/><circle cx="17" cy="6" r="2.2"/><circle cx="14" cy="12" r="2.2"/><circle cx="20" cy="18" r="2.2"/></svg></div>
-      <div><h3>多上游容灾</h3><p>优先渠道失败、限流或超时，自动切到同档位备用渠道；同平台多账号按密钥轮换分摊压力。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 6.2L21 9l-5 4.4 1.6 6.6-5.6-3.6L6.4 20 8 13.4 3 9l6.6-.8z"/></svg></div>
-      <div><h3>密钥档位隔离</h3><p>密钥按档位（免费 / 中等 / 高级 / 付费）授权，只能调用对应档位的模型，跨档位直接拒绝。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.5 8-10V5l-8-3-8 3v7c0 6.5 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg></div>
-      <div><h3>限流与审计</h3><p>密钥级日限额、账号与 IP 维度的每分钟限速；每个请求留痕，可按密钥、模型、状态追溯。</p></div>
-    </div>
-  </div>
-</section>
-
-<!-- ============ 常见问题 ============ -->
-<section class="section" id="faq">
-  <div class="sec-head">
-    <div class="sec-kicker">FAQ</div>
-    <h2 class="sec-title">常见问题</h2>
-  </div>
-  <div class="faq">
-    <details class="faq-item">
-      <summary>接口地址到底填哪个？</summary>
-      <div class="faq-body">工具里如果有「接口类型 / 协议」选项：选 OpenAI 兼容就填 <code>https://你的域名/v1</code>，选 Anthropic 就填 <code>https://你的域名</code>（工具会自己拼 <code>/v1/messages</code>）。
-        如果工具只有一个地址框、不会自动拼路径，就直接填完整地址：OpenAI 格式 <code>https://你的域名/v1/chat/completions</code>，Anthropic 格式 <code>https://你的域名/v1/messages</code>。</div>
-    </details>
-    <details class="faq-item">
-      <summary>模型名要怎么写？</summary>
-      <div class="faq-body">以 <code>/v1/models</code> 返回的 <code>id</code> 为准，直接填那个字符串。裸名（如 <code>deepseek-flash</code>）与带族前缀的写法（如 <code>deepseek/deepseek-flash</code>）都可用。填了不存在的名字会返回 <code>model_not_found</code>。</div>
-    </details>
-    <details class="faq-item">
-      <summary>返回 429 是什么原因？</summary>
-      <div class="faq-body">429 表示限流：可能是你本密钥触发了每分钟或每日上限，也可能是所有上游渠道都暂时被限流。
-        响应头里的 <code>Retry-After</code> 会给出建议等待秒数；流式请求会先保持连接、等配额恢复后继续，超过上限则返回 429 让你稍后重试。</div>
-    </details>
-    <details class="faq-item">
-      <summary>为什么不同模型价格不一样？</summary>
-      <div class="faq-body">价格按各上游厂商公布的官方价，单位是「元 / 每百万 token」。输入、缓存命中、输出分开计价；
-        部分模型的官方价区分高峰与空闲时段，本站在对应时段自动切换单价。</div>
-    </details>
-    <details class="faq-item">
-      <summary>密钥丢了能找回吗？</summary>
-      <div class="faq-body">不能。密钥只保存哈希值，创建时显示一次，之后无法还原。丢了就在个人中心重新创建一个，旧密钥可以停用或删除。</div>
-    </details>
-    <details class="faq-item">
-      <summary>怎么用 Claude Code 接入？</summary>
-      <div class="faq-body">设置四个环境变量即可：<code>ANTHROPIC_BASE_URL</code> 填站点根地址（不带 <code>/v1</code>）、<code>ANTHROPIC_API_KEY</code> 填你的密钥、<code>ANTHROPIC_MODEL</code> 与 <code>ANTHROPIC_SMALL_FAST_MODEL</code> 填模型名。详见上方接入示例。</div>
-    </details>
   </div>
 </section>
 
@@ -370,7 +264,6 @@ curl https://你的域名/v1/messages \
 /* 动态数据：上游渠道 / 模型清单 / 价格表 */
 (function () {
   var pipe = document.getElementById('pipe-ch');
-  var grid = document.getElementById('model-grid');
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -389,19 +282,11 @@ curl https://你的域名/v1/messages \
     }).join('') : '<div class="ch"><span class="ch-name">暂无配置</span><span class="ch-bar"></span></div>';
   }
 
-  /* ② 模型清单：只展示可直接调用的模型名；多源冗余用一个极简计数点表示，
-        不展示上游渠道名（渠道信息在 Hero 管道里已经表达过一次，重复反而干扰阅读） */
+  /* ② 模型计数：首页只保留数据条里的数字，完整模型清单在 /pricing.html#models。
+        原先这里还渲染 model-grid 网格，内容搬到独立页后网格已从首页移除，
+        因此**不能再用 grid 作为提前返回条件**——否则 st-model 会永远是「—」，
+        数据条上「可用模型」一直空着（实测过的坑）。 */
   function renderModels(models) {
-    if (!grid) return;
-    if (!models.length) { grid.innerHTML = '<div class="empty">暂未配置任何模型</div>'; return; }
-    grid.innerHTML = models.map(function (m) {
-      var n = (m.channels || []).length;
-      var multi = n > 1;
-      return '<div class="model-card' + (multi ? ' multi' : '') + '">' +
-        '<span class="model-id">' + esc(m.id) + '</span>' +
-        (multi ? '<span class="model-cnt" title="有 ' + n + ' 条渠道可提供，故障自动切换">' + n + '</span>' : '') +
-      '</div>';
-    }).join('');
     var st = document.getElementById('st-model');
     if (st) st.textContent = models.length;
   }
@@ -418,28 +303,6 @@ curl https://你的域名/v1/messages \
     if (n < 100) return n.toFixed(2).replace(/\.?0+$/, '');
     return n.toFixed(2);
   }
-  function renderPrices(prices) {
-    var tb = document.getElementById('price-rows');
-    if (!tb) return;
-    if (!prices || !prices.length) {
-      tb.innerHTML = '<tr><td colspan="4" class="loading">暂无价目</td></tr>';
-      return;
-    }
-    tb.innerHTML = prices.map(function (p) {
-      var hasPeak = p.input_offpeak !== null && p.input_offpeak !== undefined;
-      var row = function(peak, off) {
-        if (!hasPeak) return '<td class="num">' + fmt(peak) + '</td>';
-        return '<td class="num">' + fmt(peak) + '<span class="price-off">闲 ' + fmt(off) + '</span></td>';
-      };
-      return '<tr>' +
-        '<td><span class="model-name">' + esc(p.model) + '</span>' + (hasPeak ? '<span class="price-tag">峰谷</span>' : '') + '</td>' +
-        row(p.input, p.input_offpeak) +
-        row(p.cached, p.cached_offpeak) +
-        row(p.output, p.output_offpeak) +
-      '</tr>';
-    }).join('');
-  }
-
   fetch('/api/public.php?route=sources').then(function (r) { return r.json(); }).then(function (d) {
     var list = (d && d.data && d.data.sources) || [];
     renderPipe(list);
@@ -487,12 +350,6 @@ curl https://你的域名/v1/messages \
     if (grid) grid.innerHTML = '<div class="empty">模型清单加载失败，请刷新重试</div>';
   });
 
-  fetch('/api/public.php?route=prices').then(function (r) { return r.json(); }).then(function (d) {
-    renderPrices((d && d.data && d.data.prices) || []);
-  }).catch(function () {
-    var tb = document.getElementById('price-rows');
-    if (tb) tb.innerHTML = '<tr><td colspan="4" class="loading">价格加载失败，请刷新重试</td></tr>';
-  });
 })();
 </script>
 

@@ -370,6 +370,17 @@ func (p *Pool) HSet(key string, field string, val any) error {
 	return err
 }
 
+// HIncrByFloat 哈希字段浮点自增（字段不存在时按 0 起算）
+//
+// delta 显式用 'f' 格式化而不是交给 writeCommand 的 'g'：
+// 'g' 可能输出 1e+06 这类科学计数法，Redis 虽能解析，但键值在
+// redis-cli 里查看时可读性差，排查用量统计时容易看错。
+func (p *Pool) HIncrByFloat(key string, field string, delta float64) error {
+	_, err := p.DoPrefixed("HINCRBYFLOAT", key, field,
+		strconv.FormatFloat(delta, 'f', -1, 64))
+	return err
+}
+
 // ---------------------------------------------------------------- RESP 编解码
 
 func writeCommand(w io.Writer, args ...any) error {

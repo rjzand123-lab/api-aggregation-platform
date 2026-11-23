@@ -20,6 +20,16 @@ import (
 var blockedPrefixes = []string{
 	"/.keys", "/.git", "/common", "/wiki", "/install", "/proxy",
 	"/internal", "/runtime", "/scripts", "/docs",
+	// 自用模式的替代资源目录（2026-11-24 补）。
+	//
+	// 这些文件只用于「自用模式下替换原文件」，本身绝不该被直接请求——
+	// 它由 staticHandler 内部按 SelfUseAssetOverride 读取并输出。
+	//
+	// 不拦截的后果：任何人访问 /static/selfuse/ 都能看到一组「精简版」
+	// 前端文件（没有余额/注册/卡密/费率菜单），据此可直接推断本站存在
+	// 「自用模式」切换机制，进而猜测完整形态下有哪些运营功能。
+	// 这正是自用模式要隐藏的信息，属于典型的信息泄露。
+	"/static/selfuse",
 }
 
 // blockedFiles 根目录下的工程文件：不是前端资源，一律不对外输出。
@@ -111,6 +121,26 @@ func (s *Server) staticHandler() http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+
+		// 缓存策略（2026-11-24 补）。
+		//
+		// 为什么必须有：原先这里完全不发 Cache-Control，浏览器会启用
+		// **启发式缓存**（RFC 7234：无显式指令时按 Last-Modified 推算，
+		// 常缓存数天）。后果是「改了前端文件、用户看不到更新」——
+		// 实测踩过三次：首页样式不生效、管理员额外额度按钮不出现、
+		// 各类「改了没反应」，排查时都像功能坏了，实际是被旧缓存挡住。
+		//
+		// 取值理由：
+		//   no-cache 不是「不缓存」，而是「可以存，但每次必须回源校验」。
+		//   配合 http.ServeFile 自动输出的 Last-Modified/ETag，
+		//   未修改时返回 304（几乎零开销），修改后立刻拿到新内容。
+		//   比 max-age=0 更强：后者部分浏览器仍可能复用过期副本。
+		//
+		// 为什么不按扩展名区分（css/js 长缓存 + 文件名 hash）：
+		//   本项目大量 HTML 直接内联 <script>，且引用处普遍没有版本号参数，
+		//   做不到「内容变→URL 变」。在 URL 不稳定的前提下，长缓存必然
+		//   导致用户看不到更新，因此统一走回源校验是当前结构下唯一可靠的做法。
+		h.Set("Cache-Control", "no-cache")
 
 		// 目录请求：只认 index.html，**绝不列目录**
 		//

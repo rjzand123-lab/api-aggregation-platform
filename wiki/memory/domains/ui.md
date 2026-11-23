@@ -25,3 +25,10 @@
 - **文件**：static/js/source-modal-relayentry.js
 - **文件**：static/css/source-modal.css
 - **更新**：2026-11-23
+
+## 首页内容拆分到 pricing.html
+- **结论**：公开页 /pricing.html 承载支持模型、价格（含峰谷）、特性、FAQ 四块；首页只留 Hero、数据条、接入方式。新页必须同步加入 selfuse.go 的 selfUseHiddenPages（自用模式下返 404），否则绕过首页替代版直接访问该页会泄露完整费率。自用模式对内网 IP 自动绕过（SelfUseBypassActive），本机测试看不到隐藏效果，需伪造 X-Real-IP 公网地址验证。
+- **文件**：pricing.html
+- **文件**：index.html
+- **文件**：internal/app/selfuse.go
+- **更新**：2026-11-23

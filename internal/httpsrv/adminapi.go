@@ -21,6 +21,8 @@ var adminRoutes = map[string]bool{
 	"csrf": true, "logout": true, "me": true, "dashboard": true,
 	"users": true, "user_create": true, "user_set_level": true,
 	"user_toggle": true, "user_reset_pass": true, "user_sources": true, "user_batch": true,
+	"user_grant_get": true, "user_grant_save": true, "user_grant_reset": true,
+	"user_grant_del": true, "user_grant_usage": true,
 	"keys": true, "key_create": true, "key_toggle": true, "key_delete": true,
 	"key_type_update": true, "key_ds_toggle": true, "key_rep_toggle": true,
 	"key_prefer_toggle": true, "key_batch": true,
@@ -169,6 +171,8 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminDashboard(w, r)
 	case "users", "user_create", "user_set_level", "user_toggle", "user_reset_pass", "user_sources", "user_batch":
 		s.adminUsers(w, r, route, sess)
+	case "user_grant_get", "user_grant_save", "user_grant_reset", "user_grant_del", "user_grant_usage":
+		s.adminUserGrant(w, r, route, sess)
 	case "keys", "key_create", "key_toggle", "key_delete", "key_type_update",
 		"key_ds_toggle", "key_rep_toggle", "key_prefer_toggle", "key_batch":
 		s.adminKeys(w, r, route, sess)

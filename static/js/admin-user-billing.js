@@ -25,19 +25,38 @@ const AdminUserBilling = (() => {
     ctx = Object.assign(ctx, c || {});
   }
 
-  /** 充值 / 赠送 / 扣减 */
-  function openAdjust(u) {
+  /**
+   * 调整余额：充值 / 赠送 / 扣减
+   *
+   * @param {object} u     用户行（需 id / username / balance / granted_balance）
+   * @param {string} [preset] 预选操作（recharge / grant / reduce）
+   *
+   * 为什么要 preset（2026-11-24）：扣减原先只是下拉框第三项，用户反馈
+   * 「找不到扣减入口」。现在用户弹窗里拆出独立按钮，点击后直接把下拉
+   * 预选到目标操作，但仍保留切换能力——一个弹窗覆盖三种操作，不重复实现。
+   */
+  function openAdjust(u, preset) {
+    const action = ['recharge', 'grant', 'reduce'].includes(preset) ? preset : 'recharge';
+    // 扣减时把「赠送优先」的后果说清楚：管理员最容易在这里误判
+    // （以为扣的是充值余额，实际先吃赠送额）。
+    const reduceNote = action === 'reduce'
+      ? `<p class="modal-sub" style="margin-top:-4px;">
+           扣减按<b>先赠送、后充值</b>的顺序扣：赠送余额 ¥${money(u.granted_balance)} 会被优先吃掉，
+           余额不会扣成负数。${+u.granted_balance > 0 ? '<b>该用户有赠送余额，本次会先扣它。</b>' : ''}
+         </p>`
+      : '';
     const close = App.modal(`
       <div class="modal">
         <button class="modal-close" data-close>×</button>
-        <h3>调整余额 · ${App.esc(u.username)}</h3>
+        <h3>${action === 'reduce' ? '扣减余额' : '调整余额'} · ${App.esc(u.username)}</h3>
         <p class="modal-sub">当前余额 ¥${money(u.balance)}（其中赠送 ¥${money(u.granted_balance)}）</p>
+        ${reduceNote}
         <form id="adj-form">
           <label>操作</label>
           <select name="action">
-            <option value="recharge">充值（计入充值余额）</option>
-            <option value="grant">赠送（计入赠送余额）</option>
-            <option value="reduce">扣减（优先扣赠送）</option>
+            <option value="recharge"${action === 'recharge' ? ' selected' : ''}>充值（计入充值余额）</option>
+            <option value="grant"${action === 'grant' ? ' selected' : ''}>赠送（计入赠送余额）</option>
+            <option value="reduce"${action === 'reduce' ? ' selected' : ''}>扣减（优先扣赠送）</option>
           </select>
           <label>金额（元）</label>
           <input type="number" name="amount" step="any" min="0.000001" required placeholder="如 50 或 0.1">
@@ -66,9 +85,14 @@ const AdminUserBilling = (() => {
     const expireSection = document.getElementById('expire-section');
     const expirePreset = document.querySelector('#adj-form select[name="expire_preset"]');
     const expireDateInput = document.getElementById('expire-date-input');
-    actionSelect.addEventListener('change', () => {
+    // 同步有效期区块的可见性。
+    // 必须在初始化时调用一次：预选 grant 时该区块默认是 display:none，
+    // 不主动同步就会出现「选了赠送却看不到有效期」的死角。
+    const syncExpire = () => {
       expireSection.style.display = actionSelect.value === 'grant' ? 'block' : 'none';
-    });
+    };
+    syncExpire();
+    actionSelect.addEventListener('change', syncExpire);
     expirePreset.addEventListener('change', () => {
       expireDateInput.style.display = expirePreset.value === 'custom' ? 'block' : 'none';
     });
@@ -96,7 +120,10 @@ const AdminUserBilling = (() => {
           },
         });
         close();
-        App.flash('已调整，' + f.action.value + ' ' + money(r.changed) + ' 元，现余额 ¥' + money(r.balance));
+        // 提示语用中文动作名：原先直接拼 f.action.value，会显示成
+        // 「已调整，reduce 1.0000 元」这种半英半中的句子。
+        const actTxt = { recharge: '已充值', grant: '已赠送', reduce: '已扣减' }[f.action.value] || '已调整';
+        App.flash(actTxt + ' ' + money(Math.abs(+r.changed || 0)) + ' 元，现余额 ¥' + money(r.balance));
         ctx.reload();
       } catch (e) { ctx.apiErr(e); }
     });

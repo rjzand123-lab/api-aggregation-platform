@@ -39,3 +39,20 @@
 - **文件**：internal/app/failover.go
 - **文件**：internal/app/sessionbind.go
 - **更新**：2026-11-23
+
+## 用户额外额度（临时提档 + token 封顶）
+- **结论**：用户额外额度独立成 internal/app/usergrant 包（grant.go 判定 / level.go 等级折扣 / store.go 读写 / store_util.go 值转换），**原 UserAllowedTierMask 一行未改**。核心是 Client.EffectiveTierMask = key_tiers & (等级掩码 | 有效额外掩码)：额度失效时 ExtraTierMask=0，超出等级的位被自动剔除 = 自动回落，库里 key_tiers 不动，额度恢复后无需数据修复。回落不靠定时任务而靠读时计算，出错方向永远是「少放行」。三张表：user_extra_grants（user_id 唯一键）。扣费：等级折扣 1.0/0.9/0.8/0.7/0.6 与额度模式（0白送/1全价/2半价默认）**取最低值不叠加**，且仅对「源 tier 超出 BaseTierMask」的调用生效（由 BillingCharge 内 UsedExtraTier 按实际源判定，不靠调用方传参）。额度耗尽**不阻断请求**，只加 X-Extra-Grant-Status/Remain/Notice 响应头（中文需 urlEncode，HTTP 头只能 ASCII）。管理端路由 user_grant_get/save/reset/del/usage，用户端 docs 路由（登录后可见）。
+- **依据**：2026-11-24 需求实现，测试见 internal/app/usergrant/grant_test.go（9 组全通过）
+- **文件**：internal/app/usergrant/grant.go
+- **文件**：internal/app/grantbridge.go
+- **文件**：internal/app/auth.go
+- **文件**：internal/app/logging.go
+- **文件**：internal/httpsrv/adminusergrant.go
+- **更新**：2026-11-23
+
+## Api.call 已自动解包 data（前端禁止再取 .data）
+- **结论**：**`Api.call()` 返回的已经是 `data` 本身，前端禁止再取 `.data`**（static/js/api.js 末尾 `return j.data ?? {}`）。写成 `const res = await Api.call(...); res.data.xxx` 会得到 `Cannot read properties of undefined (reading 'xxx')`。正确写法：`const d = await Api.call(...); d.xxx`。例外：用原生 `fetch` 的地方（api.js 内部的 getCsrf、debug-overlay.js、admin-logs.js 的 csrf 请求）必须自己取 `j.data.token`，那些是对的，不要一并改。
+- **依据**：api.js:89 `return j.data ?? {}` —— Api.call 已解包，前端再用 res.data 必为 undefined
+- **文件**：static/js/api.js
+- **文件**：static/js/admin-user-grant.js
+- **更新**：2026-11-23

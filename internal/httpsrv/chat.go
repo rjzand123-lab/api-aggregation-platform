@@ -74,7 +74,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	model := bare
 	if isAuto {
 		picked, m := s.App.PickRandomSource(app.SelectCtx{
-			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.TierMask,
+			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed,
 		})
 		if picked == nil {
 			clientAPIError(w, "没有可用的 API 源（可能全部禁用或已限流）", 503, "no_source_available")
@@ -85,7 +85,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	} else {
 		// family 模式下裸名/族前缀走源推导；其它模式走档位前缀语义
 		if tier == nil && s.App.NamingMode() == "family" {
-			picked, matched, code, errStr := s.App.SelectFamilyModel(bare, c.KeyType, c.UserID, &c.TierMask)
+			picked, matched, code, errStr := s.App.SelectFamilyModel(bare, c.KeyType, c.UserID, &c.EffectiveTierMask)
 			if code != 0 {
 				typ, msg := splitTypMsg(errStr)
 				clientAPIError(w, msg, code, typ)
@@ -102,17 +102,17 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 				return
 			}
 			picked := s.App.PickSource(model, app.SelectCtx{
-				KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.TierMask, TierHint: tier,
+				KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, TierHint: tier,
 			})
 			if picked == nil {
 				if s.App.SourceTierBlocked(model, app.SelectCtx{
-					KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.TierMask,
+					KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed,
 				}) {
 					clientAPIError(w, "模型 \""+model+"\" 属于其他分类，你的密钥类型不可调用", 403, "key_type_mismatch")
 					return
 				}
 				// 选源失败：先看是不是可用源都在冷却（源级 → key 级），给出准确状态码
-				if wait := s.App.CooldownWaitScan(model, c.KeyType, c.UserID, &c.TierMask, false); wait.Seconds > 0 {
+				if wait := s.App.CooldownWaitScan(model, c.KeyType, c.UserID, &c.EffectiveTierMask, false); wait.Seconds > 0 {
 					msg, code, retry := s.App.CooldownReject(wait)
 					if retry > 0 {
 						w.Header().Set("Retry-After", itoa(retry))
@@ -121,13 +121,13 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 					return
 				}
 				// key 级冷却（源级正常但该源所有密钥都在限流冷却）
-				if rem := s.App.KeyCooldownWaitScan(model, c.KeyType, c.UserID, &c.TierMask); rem > 0 {
+				if rem := s.App.KeyCooldownWaitScan(model, c.KeyType, c.UserID, &c.EffectiveTierMask); rem > 0 {
 					w.Header().Set("Retry-After", itoa(rem))
 					clientAPIError(w, "模型服务暂时达到上游限流，约 "+itoa(rem)+" 秒后自动恢复",
 						429, "rate_limit_exceeded")
 					return
 				}
-				msg, mcode, mtyp := s.App.RejectBareModelName(model, c.KeyType, c.UserID, &c.TierMask)
+				msg, mcode, mtyp := s.App.RejectBareModelName(model, c.KeyType, c.UserID, &c.EffectiveTierMask)
 				clientAPIError(w, msg, mcode, mtyp)
 				return
 			}
@@ -137,16 +137,16 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 			// 带档位前缀时（如「中等/xxx」）必须把档位作为硬约束传下去，
 			// 否则无该档位源时会错误地选到别的档位（PHP 会正确返回 503）
 			picked := s.App.PickSource(bare, app.SelectCtx{
-				KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.TierMask, TierHint: tier,
+				KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, TierHint: tier,
 			})
 			if picked == nil {
 				if s.App.SourceTierBlocked(bare, app.SelectCtx{
-					KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.TierMask,
+					KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed,
 				}) {
 					clientAPIError(w, "模型 \""+bare+"\" 属于其他分类，你的密钥类型不可调用", 403, "key_type_mismatch")
 					return
 				}
-				if wait := s.App.CooldownWaitScan(bare, c.KeyType, c.UserID, &c.TierMask, false); wait.Seconds > 0 {
+				if wait := s.App.CooldownWaitScan(bare, c.KeyType, c.UserID, &c.EffectiveTierMask, false); wait.Seconds > 0 {
 					msg, code, retry := s.App.CooldownReject(wait)
 					if retry > 0 {
 						w.Header().Set("Retry-After", itoa(retry))
@@ -154,7 +154,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 					clientAPIError(w, msg, code, cooldownErrType(code))
 					return
 				}
-				if rem := s.App.KeyCooldownWaitScan(bare, c.KeyType, c.UserID, &c.TierMask); rem > 0 {
+				if rem := s.App.KeyCooldownWaitScan(bare, c.KeyType, c.UserID, &c.EffectiveTierMask); rem > 0 {
 					w.Header().Set("Retry-After", itoa(rem))
 					clientAPIError(w, "模型服务暂时达到上游限流，约 "+itoa(rem)+" 秒后自动恢复",
 						429, "rate_limit_exceeded")
@@ -254,6 +254,17 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	// 会话粘性 / 密钥独占（第 14 条）：把客户端的会话标识头传下去。
 	// 取不到头也没关系——app.SessionFingerprint 会用「system + 首条 user」
 	// 的内容哈希兜底，同样能识别出「同一段对话」。
+	// 额外额度状态提示（需求：额度耗尽**不打断请求**，但必须让客户端知道
+	// 「这份额度已用完/即将用完」）。
+	//
+	// 实现方式：写响应头而不是改响应体——改 body 会污染 OpenAI 兼容协议
+	// （客户端可能严格校验字段），而响应头对任何客户端都是无害的附加信息。
+	// 用 X- 前缀自定义头，避免与标准头冲突。
+	//
+	// 必须在转发**之前**写：响应头只能在首次 Write 之前设置，流式响应
+	// 一旦开始就无法再追加头。
+	s.annotateExtraGrant(w, c, src)
+
 	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto,
 		sessionHeaders(r))
 
@@ -620,7 +631,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	model := bare
 	if isAuto {
 		picked, m := s.App.PickRandomSource(app.SelectCtx{
-			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.TierMask,
+			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed,
 		})
 		if picked == nil {
 			clientAPIError(w, "没有可用的 API 源", 503, "no_source_available")
@@ -630,7 +641,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 		chatBody["model"] = m
 	} else {
 		picked := s.App.PickSource(bare, app.SelectCtx{
-			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.TierMask,
+			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed,
 		})
 		if picked == nil {
 			clientAPIError(w, "模型 \""+bare+"\" 没有可用的 API 源", 503, "no_source_available")

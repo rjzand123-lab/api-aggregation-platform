@@ -22,7 +22,39 @@ type Client struct {
 	KeyID  int
 	UserID *int
 	KeyType *int
+	// TierMask 密钥自身声明的档位掩码（client_keys.key_tiers 原值，**未经额度裁剪**）
+	//
+	// 注意：运行时选源**不要**直接用这个字段，用 EffectiveTierMask。
+	// 保留原值是为了「额度耗尽后能自动回落」——库里不改数据，靠运行时裁剪。
 	TierMask int
+	// BaseTierMask 该用户**等级**允许的档位掩码（不含额外额度）
+	//
+	// 用于判定「本次调用是否超出原等级」：源档位落在 TierMask 内但不在
+	// BaseTierMask 内 → 属于额外额度带来的权限，需要消耗 token 并按额度折扣计价。
+	BaseTierMask int
+	// ExtraTierMask 额外额度当前**有效**的档位掩码（停用/过期/用尽恒为 0）
+	ExtraTierMask int
+	// RelayAllowed 该密钥当前能否访问**反代源**
+	//
+	// 两个来源任一成立：
+	//	① 密钥本身是反代类型（key_type=6）
+	//	② 用户等级 >= 4，或持有「有效且未用尽」的额外反代额度
+	//
+	// 与 ExtraTierMask 同一套回落逻辑：额度用尽/过期/停用后此项变 false，
+	// 反代源当次即不再放行。库里 key_type 不动，额度恢复后自动再次生效。
+	RelayAllowed bool
+	// RelayOwned 反代权限是否**本来就属于该用户**（密钥类型=6 / 全权限=5 / 等级>=4）
+	//
+	// 与 RelayAllowed 的区别：RelayAllowed 还包含「额度临时授予」的情况。
+	// 记账时必须用 RelayOwned 区分——本来就有权限的调用不该消耗额度，
+	// 否则老用户调用反代会被无故扣掉一份赠送额度。
+	RelayOwned bool
+	// EffectiveTierMask 运行时真正生效的掩码 = TierMask & (BaseTierMask | ExtraTierMask)
+	//
+	// 这个「与」运算就是自动回落的实现：额度失效时 ExtraTierMask=0，
+	// 于是 EffectiveTierMask 里超出等级的位被自动剔除，用户回到原等级权限。
+	// 库里 key_tiers 保持不动，额度恢复后无需任何数据修复即可再次生效。
+	EffectiveTierMask int
 }
 
 // ExtractClientKey 取出请求里携带的客户端密钥明文
@@ -104,7 +136,7 @@ func (a *App) resolveClient(row map[string]any) *Client {
 	if len(m) == 0 {
 		return nil
 	}
-	return buildClient(m)
+	return a.buildClient(m)
 }
 
 // resolveUserInto 恢复 user 子对象：绑定用户则查库校验，用户被禁用/删除返回 nil
@@ -129,8 +161,8 @@ func (a *App) resolveUserInto(row map[string]any) {
 	row["user"] = user
 }
 
-// buildClient 组装认证上下文
-func buildClient(row map[string]any) *Client {
+// buildClient 组装认证上下文（方法形式：需要读用户的额外额度）
+func (a *App) buildClient(row map[string]any) *Client {
 	if len(row) == 0 {
 		return nil
 	}
@@ -141,6 +173,37 @@ func buildClient(row map[string]any) *Client {
 	}
 	c.KeyType = intPtrOf(row, "key_type")
 	c.TierMask = KeyTierMask(row)
+	// 额外额度：base（等级）与 extra（额度）分开存，运行时掩码按并集裁剪。
+	// 超级密钥（无绑定用户）没有任何额度概念，直接全权。
+	if c.UserID == nil {
+		c.BaseTierMask = 15
+		c.ExtraTierMask = 0
+		c.EffectiveTierMask = c.TierMask
+		// 超级密钥（无绑定用户）天然全权限
+		c.RelayAllowed = true
+		c.RelayOwned = true
+		return c
+	}
+	base := UserAllowedTierMask(intOf(c.User, "level"))
+	c.BaseTierMask = base
+	c.ExtraTierMask = a.UserExtraTierMask(*c.UserID)
+	// 与：密钥自身声明范围 ∩ 用户实际可用范围
+	//
+	// 用「与」而不是「直接等于 effective」，是因为密钥可能只勾了「免费档」，
+	// 而用户有高级档额外额度——此时这把密钥仍应只调免费档，不能因为
+	// 用户名下有额度就把所有密钥一并提权。
+	c.EffectiveTierMask = c.TierMask & (base | c.ExtraTierMask)
+
+	// 反代权限：密钥类型 / 等级 / 额外额度三者任一成立
+	isRelayKey := c.KeyType != nil && *c.KeyType == KEYTypeRelay
+	// 全权限密钥(5) 在 SourceAllowedForRelay 里本来就放行反代源，这里一并算上，
+	// 让 RelayAllowed 成为「是否可访问反代源」的唯一口径，避免两处判断不一致
+	fullPerm := c.KeyType != nil && *c.KeyType == 5
+	levelOK := intOf(c.User, "level") >= 4
+	c.RelayOwned = isRelayKey || fullPerm || levelOK
+	c.RelayAllowed = c.RelayOwned || a.UserExtraRelayAllowed(*c.UserID)
+	// 超级密钥语义（key_type=NULL 即全权限）在 KeyTierMask 里已返回 15，
+	// 与 base|extra 相与不会缩水；此处无需特判。
 	return c
 }
 

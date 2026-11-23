@@ -26,7 +26,9 @@ const migrateMarkKey = "schema_migration_version"
 //
 // 每新增一条迁移就把这里 +1，并在 schemaMigrations 末尾追加同版本项。
 // 版本号单调递增，只前进不回退。
-const currentSchemaVersion = 2026112401
+// 2026-11-24：新增 user_extra_grants（用户额外额度表）+ usage_daily / usage_daily_model
+// （日用量汇总，清理明细后图表与排行仍完整）
+const currentSchemaVersion = 2026112403
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {
@@ -120,6 +122,74 @@ var schemaMigrationTables = []string{
   PRIMARY KEY (` + "`id`" + `),
   KEY ` + "`idx_user_expire`" + ` (` + "`user_id`" + `,` + "`expire_at`" + `)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='赠送额度批次(按金额加权过期)'`,
+
+	// user_extra_grants：给单个用户临时提升可用档位并限定 token 总量（2026-11-24）。
+	//
+	// 为什么独立成表而不是往 users 加几列：
+	//   - 这是「运营活动/补偿」性质的临时授权，不是用户的固有属性，
+	//     放 users 会让 users 表语义被污染（level 是固有等级，这里是临时加码）
+	//   - 独立表可以整行删除（彻底收回），而 users 加列删除后留下 NULL 语义模糊
+	//   - user_id 唯一键保证「一个用户一份额度」，避免出现多行时判定口径歧义
+	`CREATE TABLE IF NOT EXISTS ` + "`user_extra_grants`" + ` (
+  ` + "`id`" + ` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  ` + "`user_id`" + ` int(10) unsigned NOT NULL COMMENT 'users.id',
+  ` + "`tier_mask`" + ` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '额外开放的档位掩码：免费1 中等2 高级4 付费8',
+  ` + "`token_limit`" + ` bigint(20) NOT NULL DEFAULT '0' COMMENT 'token总额度，0=不限量',
+  ` + "`token_used`" + ` bigint(20) NOT NULL DEFAULT '0' COMMENT '已用token(原子自增)',
+  ` + "`deduct_mode`" + ` tinyint(4) NOT NULL DEFAULT '2' COMMENT '扣费模式：0=不扣余额 1=照常扣费 2=半价扣费',
+  ` + "`expire_at`" + ` datetime DEFAULT NULL COMMENT '到期时间，NULL=永不过期',
+  ` + "`enabled`" + ` tinyint(4) NOT NULL DEFAULT '1' COMMENT '总开关：0=停用(立即回落) 1=启用',
+  ` + "`created_at`" + ` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ` + "`updated_at`" + ` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (` + "`id`" + `),
+  UNIQUE KEY ` + "`uk_user`" + ` (` + "`user_id`" + `)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户额外额度(临时提档+token封顶)'`,
+
+	// usage_daily：按「日期 × 用户 × 源」的日汇总（2026-11-24）。
+	//
+	// 为什么需要它：所有趋势图原先直接聚合 request_logs 明细。一旦
+	// 清理日志（logs_purge），近 7 天曲线与今日各源/排行立刻变成空白——
+	// 历史统计本不该被「删明细」抹掉。汇总表与明细同源产生、独立留存，
+	// 清理明细只影响可追溯的逐条记录，不影响统计。
+	//
+	// 为什么粒度到「源」而不是只做全站一行：需求要求管理端能看到
+	// 「每个用户今天用了多少、成功失败多少」以及「各上游分别多少」。
+	// 一行 = 一个用户在某天对某个源的用量，全站数据由这些行求和得到，
+	// 既满足分散展示，又避免再存一份冗余的总计行（总计可由 SUM 精确还原）。
+	//
+	// 体积：单行约 150 字节。1000 用户 × 每天命中 3 个源 × 365 天 ≈ 11 万行/年
+	// ≈ 17 MB/年，不到明细表的百分之一，可长期保留。
+	`CREATE TABLE IF NOT EXISTS ` + "`usage_daily`" + ` (
+  ` + "`day`" + ` date NOT NULL COMMENT '统计日（站点时区）',
+  ` + "`user_id`" + ` int(10) unsigned NOT NULL DEFAULT '0' COMMENT 'users.id；0=未绑定用户（超级密钥）',
+  ` + "`source_id`" + ` int(10) unsigned NOT NULL DEFAULT '0' COMMENT 'api_sources.id；0=未命中源(如鉴权失败)',
+  ` + "`ok_n`" + ` int(11) NOT NULL DEFAULT '0' COMMENT '成功请求数',
+  ` + "`fail_n`" + ` int(11) NOT NULL DEFAULT '0' COMMENT '失败请求数',
+  ` + "`prompt_tokens`" + ` bigint(20) NOT NULL DEFAULT '0' COMMENT '输入token(仅成功请求)',
+  ` + "`completion_tokens`" + ` bigint(20) NOT NULL DEFAULT '0' COMMENT '输出token(仅成功请求)',
+  ` + "`cached_tokens`" + ` bigint(20) NOT NULL DEFAULT '0' COMMENT '缓存命中token(仅成功请求)',
+  ` + "`ms_sum`" + ` bigint(20) NOT NULL DEFAULT '0' COMMENT '成功请求响应耗时合计(毫秒)，用于算平均',
+  ` + "`ms_n`" + ` int(11) NOT NULL DEFAULT '0' COMMENT '计入耗时平均的成功请求数(response_ms>0)',
+  ` + "`updated_at`" + ` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (` + "`day`" + `,` + "`user_id`" + `,` + "`source_id`" + `),
+  KEY ` + "`idx_user_day`" + ` (` + "`user_id`" + `,` + "`day`" + `),
+  KEY ` + "`idx_source_day`" + ` (` + "`source_id`" + `,` + "`day`" + `)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='日用量汇总(日期×用户×源，清空明细不受影响)'`,
+
+	// usage_daily_model：按「日期 × 用户 × 模型」的日汇总（2026-11-24）。
+	//
+	// 为什么单独一张表：模型 Top 与「某用户用了哪些模型」是两个不同维度的
+	// 组合（用户×模型），与 usage_daily 的（用户×源）无法互相推导。
+	// 行数同样受「每用户每日实际调用的模型数」限制，量级很小。
+	`CREATE TABLE IF NOT EXISTS ` + "`usage_daily_model`" + ` (
+  ` + "`day`" + ` date NOT NULL COMMENT '统计日（站点时区）',
+  ` + "`user_id`" + ` int(10) unsigned NOT NULL DEFAULT '0' COMMENT 'users.id；0=未绑定用户',
+  ` + "`model`" + ` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '请求模型',
+  ` + "`n`" + ` int(11) NOT NULL DEFAULT '0' COMMENT '成功请求数',
+  ` + "`updated_at`" + ` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (` + "`day`" + `,` + "`user_id`" + `,` + "`model`" + `),
+  KEY ` + "`idx_day_n`" + ` (` + "`day`" + `,` + "`n`" + `)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='日模型用量汇总(日期×用户×模型)'`,
 }
 
 // schemaMigrationIndexes 需要确保存在的索引（先查 information_schema 再建）

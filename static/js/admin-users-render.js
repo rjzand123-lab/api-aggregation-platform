@@ -65,7 +65,7 @@ const AdminUsersRender = (() => {
                   <tr>
                     <th style="width:34px;"><input type="checkbox" id="user-check-all" title="全选本页"></th>
                     <th>ID</th><th>用户名</th><th>余额(元)</th><th>其中赠送 / 有效期</th>
-                    <th>密钥数</th><th>接入源</th><th>状态</th><th>操作</th>
+                    <th>密钥数</th><th>接入源</th><th>额外额度</th><th>状态</th><th>操作</th>
                   </tr>
                 </thead>
                 <tbody id="user-rows"></tbody>
@@ -99,12 +99,28 @@ const AdminUsersRender = (() => {
         <td>${T(money(u.granted_balance))}<div class="muted">${expireText(u)}</div></td>
         <td>${fmt(u.key_n)}</td>
         <td>${+u.source_n ? '<button class="btn sm ghost" data-act="sources" data-id="' + +u.id + '">' + fmt(u.source_n) + ' 个源</button>' : '<span class="muted">—</span>'}</td>
+        <td>${grantCell(u)}</td>
         <td>${+u.enabled ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
         <td><div class="row-actions">
           <button class="btn sm ghost" data-act="settings" data-id="${+u.id}">设置</button>
           <button class="btn sm danger" data-act="delete" data-id="${+u.id}">删除</button>
         </div></td>
       </tr>`;
+  }
+
+  /**
+   * 额外额度列（2026-11-24）。
+   *
+   * 只显示「有没有 + 什么状态 + 哪几档」，不显示 token 剩余量：
+   * 列宽有限，剩余量放进来会把整行挤到换行；详情进设置弹窗看。
+   * 状态文案与颜色全部取后端 grant_status/grant_status_name，前端不自己判。
+   */
+  function grantCell(u) {
+    const st = u.grant_status;
+    if (!st || st === 'none') return '<span class="muted">—</span>';
+    const cls = st === 'active' ? 'on' : 'off';
+    const tier = u.grant_tier_names ? '<div class="muted" style="font-size:12px;">' + T(u.grant_tier_names) + '</div>' : '';
+    return '<span class="badge ' + cls + '">' + T(u.grant_status_name || st) + '</span>' + tier;
   }
 
   /** 资金概览（原财务页顶部统计卡，合并后放在列表标题下方一行） */
@@ -117,5 +133,5 @@ const AdminUsersRender = (() => {
       + '<span class="muted">　勾选左侧复选框可批量操作</span>';
   }
 
-  return { shell, row, statsHtml, expireText, money };
+  return { shell, row, statsHtml, expireText, money, grantCell };
 })();

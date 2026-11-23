@@ -71,7 +71,8 @@
         { href: '/user/sources.html', label: '我的API源', icon: 'sources' },
 
         { section: '帮助' },
-        { href: '/user/guide.html', label: '接入指南', icon: 'guide' }
+        { href: '/user/guide.html', label: '接入指南', icon: 'guide' },
+        { href: '/user/docs.html', label: '计费与错误码', icon: 'guide' }
       ]
     }
   };
@@ -98,6 +99,7 @@
     '/user/wallet.html',
     '/user/tokens.html',
     '/user/register.html',
+    '/user/docs.html',
     // 管理端（相对 href）
     'prices.html',
     'redeem.html'

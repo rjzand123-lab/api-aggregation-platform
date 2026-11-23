@@ -78,9 +78,21 @@
     } catch (err) { /* Api 已提示 */ }
   }
 
+  /**
+   * 可勾档位：优先用后端下发的 tier_mask（等级 ∪ 有效额外额度），
+   * 没有该字段时回落到纯等级掩码（兼容旧后端/缓存）。
+   *
+   * 为什么不能只用 KeyTiers.allowedMask(level)：那只是等级口径，
+   * 用户持有额外额度时后端会放行更高档位，前端不显示勾选框就等于
+   * 「有权限但界面看不到」，功能不可用。
+   */
+  function allowedMaskOf(me) {
+    return (+me.tier_mask > 0) ? (+me.tier_mask) : KeyTiers.allowedMask(me.level);
+  }
+
   function openCreate() {
     const { me, loadKeys } = window.UserKeysCtx;
-    const allowed = KeyTiers.allowedMask(me.level);
+    const allowed = allowedMaskOf(me);
     const close = App.modal(createFormHtml(me));
     const tierBox = document.getElementById('key-tier-checks');
     KeyTiers.render(tierBox, allowed, []);
@@ -93,7 +105,7 @@
   /** 修改已有密钥的模型档位：复用 KeyTiers，保存走 key_tiers_update；权限由后端二次校验 */
   function openTiers(key) {
     const { me, loadKeys } = window.UserKeysCtx;
-    const allowed = KeyTiers.allowedMask(me.level);
+    const allowed = allowedMaskOf(me);
     const picked = Array.isArray(key.tiers) ? key.tiers : [];
     const extra = picked.filter(t => +t >= 3); // 历史付费档不在复选表里，保存时保留
     const close = App.modal(`

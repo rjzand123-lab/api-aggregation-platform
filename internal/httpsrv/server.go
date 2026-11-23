@@ -238,7 +238,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, c *app.Cli
 	if strings.EqualFold(strOf(c.Key, "prefer"), "coding") {
 		prefer = "coding"
 	}
-	rows := s.App.ModelsList(c.KeyType, c.UserID, &c.TierMask, prefer)
+	rows := s.App.ModelsList(c.KeyType, c.UserID, &c.EffectiveTierMask, prefer)
 	// 诊断：源数量与模型数量同时暴露（排查「列表比 PHP 少」时第一眼就能定位）
 	h := w.Header()
 	h.Set("X-Sources", itoa(len(s.App.SourcesForUser(c.UserID))))

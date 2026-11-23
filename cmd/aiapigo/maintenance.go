@@ -9,6 +9,7 @@
 //	aiapigo -maintenance hash-password -value <明文>   # 输出 Argon2id 哈希
 //	aiapigo -maintenance hash-key      -value <明文>   # 输出客户端密钥哈希（h:sha256）
 //	aiapigo -maintenance sql           -value "<SQL>"  # 执行一条 SQL（脚本自建测试数据用）
+//	aiapigo -maintenance backfill-usage -value <天数>   # 用 request_logs 回填日汇总表
 //
 // 安全约束：
 //   - 必须显式传 -maintenance，正常启动路径完全不受影响
@@ -22,6 +23,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"aiapigo/internal/app"
@@ -64,8 +66,41 @@ func runMaintenance(root, action, value string) {
 			os.Exit(1)
 		}
 
+	case "backfill-usage":
+		// 用现有明细回填日汇总表（usage_daily / usage_daily_model）。
+		//
+		// 什么时候需要：功能上线时让图表立刻有历史曲线，而不是等新数据慢慢积累。
+		// value 为回填天数（空=默认 90 天）。回填是覆盖式 UPSERT，重复执行结果一致。
+		days := 90
+		if v := strings.TrimSpace(value); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n <= 0 || n > 3650 {
+				fmt.Fprintln(os.Stderr, "backfill-usage: 天数必须是 1~3650 的整数")
+				os.Exit(1)
+			}
+			days = n
+		}
+		a, err := app.New(root)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "backfill-usage: 初始化失败:", err)
+			os.Exit(1)
+		}
+		if a.DB == nil {
+			fmt.Fprintln(os.Stderr, "backfill-usage: 数据库不可用")
+			os.Exit(1)
+		}
+		// 先跑幂等迁移：汇总表是本功能新增的，全新部署或升级后
+		// 若服务还没重启过，这两张表尚不存在，回填必然失败。
+		a.RunMigrations()
+		rows, err := a.UsageDailyBackfill(days)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "backfill-usage:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("已回填最近 %d 天，usage_daily 现有 %d 行\n", days, rows)
+
 	default:
-		fmt.Fprintf(os.Stderr, "未知维护动作 %q（支持 hash-password / hash-key / sql）\n", action)
+		fmt.Fprintf(os.Stderr, "未知维护动作 %q（支持 hash-password / hash-key / sql / backfill-usage）\n", action)
 		os.Exit(2)
 	}
 }

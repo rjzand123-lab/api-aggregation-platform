@@ -370,3 +370,93 @@
 - **文件**：yqapi/login.html
 - **文件**：user/index.html
 - **更新**：2026-11-23
+
+## 用户额外额度（临时提档 + token 封顶）
+- **结论**：用户额外额度独立成 internal/app/usergrant 包（grant.go 判定 / level.go 等级折扣 / store.go 读写 / store_util.go 值转换），**原 UserAllowedTierMask 一行未改**。核心是 Client.EffectiveTierMask = key_tiers & (等级掩码 | 有效额外掩码)：额度失效时 ExtraTierMask=0，超出等级的位被自动剔除 = 自动回落，库里 key_tiers 不动，额度恢复后无需数据修复。回落不靠定时任务而靠读时计算，出错方向永远是「少放行」。三张表：user_extra_grants（user_id 唯一键）。扣费：等级折扣 1.0/0.9/0.8/0.7/0.6 与额度模式（0白送/1全价/2半价默认）**取最低值不叠加**，且仅对「源 tier 超出 BaseTierMask」的调用生效（由 BillingCharge 内 UsedExtraTier 按实际源判定，不靠调用方传参）。额度耗尽**不阻断请求**，只加 X-Extra-Grant-Status/Remain/Notice 响应头（中文需 urlEncode，HTTP 头只能 ASCII）。管理端路由 user_grant_get/save/reset/del/usage，用户端 docs 路由（登录后可见）。
+- **依据**：2026-11-24 需求实现，测试见 internal/app/usergrant/grant_test.go（9 组全通过）
+- **文件**：internal/app/usergrant/grant.go
+- **文件**：internal/app/grantbridge.go
+- **文件**：internal/app/auth.go
+- **文件**：internal/app/logging.go
+- **文件**：internal/httpsrv/adminusergrant.go
+- **更新**：2026-11-23
+
+## 日用量 token 图表分三路（命中/未命中/输出）
+- **结论**：日用量图表的 token 维度必须拆成三条线（输入·命中 / 输入·未命中 / 输出），三路互不重叠且相加等于原总量。usage_daily 表本就有 prompt_tokens/completion_tokens/cached_tokens 三列，但 dashTrend 与用户端 overview 的 SQL 原先只返回 SUM(prompt+completion) 合计，前端因此只能画一条总量线，看不出「总 token 里多少是缓存命中」——而命中单价远低于未命中，这是判断成本结构的关键指标。**SQL 别名禁用 out/in 等 MySQL 保留字**：写成 `AS out` 会报 1064，且 Go 原始字符串用反引号定界，不能用反引号包裹别名，统一用 out_n 这类安全别名。
+- **依据**：SQL 验证：SUM(cached+GREATEST(prompt-cached,0)+completion) 与原 SUM(prompt+completion) 逐日完全相等
+- **文件**：internal/httpsrv/admindashboard.go
+- **文件**：internal/httpsrv/userapi.go
+- **文件**：static/js/admin-dashboard.js
+- **文件**：static/js/user-overview.js
+- **更新**：2026-11-23
+
+## 统计图表数据源（日用量汇总）
+- **结论**：所有趋势/统计图表读 usage_daily（日期×用户×源）与 usage_daily_model（日期×用户×模型），不再聚合 request_logs 明细，因此清理日志不影响任何历史图表；写入经 Redis 分钟桶（键 usage:min:<分钟起点秒>，半开区间 [n,n+1)）由调度器每分钟只刷已完成分钟，当前分钟不刷；消费金额仍读 balance_logs（request_logs.cost 是死列从未写入）。
+- **文件**：internal/app/usagedaily.go
+- **文件**：internal/httpsrv/admindashboard.go
+- **文件**：internal/app/migrate.go
+- **文件**：internal/httpsrv/admincore.go
+- **更新**：2026-11-23
+
+## 日志清理接口字段名
+- **结论**：logs_purge 前端发 keep_days、后端曾只读 days，字段不匹配导致「保留 N 天」被当成清空全部执行；现同时兼容两个字段名，缺失才按全部清空处理，保留期上限 365 天。
+- **文件**：internal/httpsrv/admincore.go
+- **文件**：static/js/admin-logs.js
+- **更新**：2026-11-23
+
+## 峰谷计费口径与文案
+- **结论**：峰谷时段：高峰=工作日（周一至周五）9:00-12:00、14:00-18:00，左闭右开；周末与法定节假日全天空闲。空闲价由各模型费率表决定（多数为半价，部分为 0 即免费），不存在固定比例，前端文案不得写死“一半”。
+- **文件**：internal/app/billing.go
+- **文件**：index.html
+- **文件**：static/js/user-docs.js
+- **更新**：2026-11-23
+
+## 静态资源 403 根因与排查口径（补：不只看权限位，要 curl 实测）
+- **结论**：**新建前端文件必须以 www 属主 + 644 落盘，否则服务读不到（403）**：写文件工具以 root 身份创建，默认 600 root:root；服务以 www 运行 → 浏览器加载该 JS 失败 → 前端判断 `typeof 模块 === 'undefined'` 弹出「模块未加载，请刷新页面」。用户「Ctrl+F5 强制刷新仍不生效」即此因。修复：`chown www:www` + `chmod 644`，再用 curl 实测 200（只看权限位不够，644 root:root 是可读的、600 root:root 不是）。排查口径：`find static user yqapi -type f ! -perm -o=r`（会 403 的文件）、`find ... -type d ! -perm -o=x`（无法遍历的目录）、`ps -o user= -p <pid>` 确认服务真实身份。
+- **依据**：2026-11-24 全面权限排查：find static user yqapi -type f ! -perm -o=r 为空；但 curl /static/selfuse/*.js 返回 200 证实可直读
+- **文件**：internal/httpsrv/static.go
+- **文件**：static/js/admin-user-grant.js
+- **更新**：2026-11-23
+
+## 自用模式 selfuse 目录信息泄露（已修复）
+- **结论**：**`static/selfuse/` 目录必须在 blockedPrefixes 里拦截**（2026-11-24 补）。该目录只存放「自用模式下替换原文件」的副本（精简版前端，无余额/注册/卡密/费率菜单），由 staticHandler 内部按 SelfUseAssetOverride 读取并输出，**本不该被直接请求**。不拦截的后果：任何人访问 /static/selfuse/ 就能拿到那套精简版文件，据此推断本站存在「自用模式」切换机制并反推完整形态有哪些运营功能——这正是自用模式要隐藏的东西。拦截后不影响替换功能：内部走 os.Stat + http.ServeFile，不经 HTTP 路由。
+- **依据**：curl /static/selfuse/sidebar-data.js 返回 200 且内容可读，证实未拦截
+- **文件**：internal/httpsrv/static.go
+- **文件**：internal/app/selfuse.go
+- **更新**：2026-11-23
+
+## Api.call 已自动解包 data（前端禁止再取 .data）
+- **结论**：**`Api.call()` 返回的已经是 `data` 本身，前端禁止再取 `.data`**（static/js/api.js 末尾 `return j.data ?? {}`）。写成 `const res = await Api.call(...); res.data.xxx` 会得到 `Cannot read properties of undefined (reading 'xxx')`。正确写法：`const d = await Api.call(...); d.xxx`。例外：用原生 `fetch` 的地方（api.js 内部的 getCsrf、debug-overlay.js、admin-logs.js 的 csrf 请求）必须自己取 `j.data.token`，那些是对的，不要一并改。
+- **依据**：api.js:89 `return j.data ?? {}` —— Api.call 已解包，前端再用 res.data 必为 undefined
+- **文件**：static/js/api.js
+- **文件**：static/js/admin-user-grant.js
+- **更新**：2026-11-23
+
+## .then().catch() 吞掉渲染错误（调试面板看不到的原因）
+- **结论**：**`.then(渲染函数).catch(apiErr)` 会把渲染阶段的编程错误一并吞掉，导致调试面板也看不到**。原因：catch 消化异常后，该 Promise 不再 rejected，既不会触发 window.onerror 也不会触发 unhandledrejection（debug-overlay.js 只监听这两个）。实测症状：界面弹一句笼统「接口错误」，开发者以为是接口问题，而真实 TypeError 完全不可见。正确写法：拆成两段——接口调用包 try/catch 只处理接口失败，渲染调用放在 catch 之外（渲染函数需为 async 时记得加 async 关键字，否则 await 报语法错）。排查口诀：凡是 `.then(fn).catch(...)` 且 fn 会操作 DOM/取属性，都是潜在吞错点。
+- **依据**：admin-user-grant.js 原用 .then(render).catch(apiErr)，render 内 TypeError 被 catch 吞掉
+- **文件**：static/js/admin-user-grant.js
+- **文件**：static/js/debug-overlay.js
+- **更新**：2026-11-23
+
+## 额外额度支持反代权限（bit4=16，含回落与记账区分）
+- **结论**：**额外额度可授予「反代」权限，位值用 bit4=16（不是 TierRelay=4）**。关键区分：TierRelay=4 是「档位值」，掩码里用位语义，用 4 会与 bit2 高级档冲突，故反代取 bit4=16，`GrantMaskAll = 0x0F|16 = 31`。回落机制与四档完全一致：`UserExtraRelayAllowed` 每次实时判「启用 && 未过期 && 未用尽 && mask&16」，失效即 false。**权限收口在 `SourceRouteAllowed` 内部自动解析 relay**（按 userID 查等级+额度），因此 10+ 个既有调用点（选源/备源/冷却扫描/模型列表/族名解析）无需改签名就同时生效，避免「有的接口能用反代、有的不能」。Client 上必须区分 `RelayAllowed`（含额度授予）与 `RelayOwned`（密钥类型6/全权限5/等级>=4）：**记账只对 RelayOwned=false 的调用扣额度**，否则老用户调反代会被无故扣掉赠送额度。`UsedExtraTier` 对反代源原先是直接 return false，导致额度永远用不尽、永不回落 = 永久白送，已修。用户端 `can_relay` 与建密钥门槛从硬编码 `level>=4` 改为 `UserRelayAllowed`。
+- **依据**：vrelay 系列端到端验证：无额度 false → 有额度 true → 用尽 false 全部通过；12 个单元测试含 3 个反代专项
+- **文件**：internal/app/grantbridge.go
+- **文件**：internal/app/auth.go
+- **文件**：internal/app/sources.go
+- **文件**：internal/httpsrv/adminusergrant.go
+- **文件**：static/js/admin-user-grant.js
+- **更新**：2026-11-23
+
+## 静态资源缓存策略
+- **结论**：静态资源统一由 internal/httpsrv/static.go 的 staticHandler 输出，已设 Cache-Control: no-cache（配合 Last-Modified 走 304 协商）：未修改返回 304、修改后立刻拿到新内容。此前完全不发缓存头导致浏览器启发式缓存数天，是「改了前端但用户看不到」的根因（已踩坑三次）。项目引用处普遍无版本号参数，因此不做长缓存。
+- **文件**：internal/httpsrv/static.go
+- **更新**：2026-11-23
+
+## 首页内容拆分到 pricing.html
+- **结论**：公开页 /pricing.html 承载支持模型、价格（含峰谷）、特性、FAQ 四块；首页只留 Hero、数据条、接入方式。新页必须同步加入 selfuse.go 的 selfUseHiddenPages（自用模式下返 404），否则绕过首页替代版直接访问该页会泄露完整费率。自用模式对内网 IP 自动绕过（SelfUseBypassActive），本机测试看不到隐藏效果，需伪造 X-Real-IP 公网地址验证。
+- **文件**：pricing.html
+- **文件**：index.html
+- **文件**：internal/app/selfuse.go
+- **更新**：2026-11-23

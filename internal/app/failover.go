@@ -220,7 +220,7 @@ func (a *App) ProxyWithFailover(
 	// 先看还有没有别的源能接：有 → 本源内最多等 0 秒就切备源
 	altCount := 0
 	if cands := a.SourceCandidates(clientModel, []int{intOf(src, "id")}, SelectCtx{
-		KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.TierMask,
+		KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask, RelayAllowed: client.RelayAllowed,
 	}); len(cands) > 0 {
 		altCount = len(cands)
 	}
@@ -244,6 +244,21 @@ func (a *App) ProxyWithFailover(
 
 	var lastFail *AttemptResult
 
+	// 会话是否已锁定某把密钥（严格粘性生效的前提）。
+	//
+	// 在主源尝试**之前**先读一次，用途是决定「主源失败后要不要切备源」：
+	// 已锁定 = 该会话已有稳定账号，切备源会换账号（风控特征）→ 不切。
+	// 未锁定 = 首次请求，还没有账号可漂移 → 正常切源是纯收益。
+	//
+	// 这里多读一次 Redis 是有意的：trySource 内部还会再读一次（它要拿到
+	// 具体的 boundKeyID 去锁定候选）。这次读只为一个布尔判断，开销是
+	// 一次 GET，相比「切错账号被上游风控」的代价可以忽略。
+	sessionLocked := false
+	if bctx.Affinity && bctx.Fingerprint != "" {
+		sessionLocked = a.SessionBindGet(
+			bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount) > 0
+	}
+
 	// ① 优先源
 	if r := a.trySource(ctx, src, body, stream, clientModel, keys, allowModelSwitch, retryDeadline, bctx, &lastFail); r != nil {
 		a.SourceCooldownClear(intOf(src, "id"))
@@ -253,10 +268,25 @@ func (a *App) ProxyWithFailover(
 	}
 
 	// ② 多备源遍历
-	if r := a.tryBackups(ctx, src, body, stream, clientModel, client, tierHint, bctx, &lastFail); r != nil {
-		r.Client = client
-		r.RecvAt = recvAt
-		return r
+	//
+	// 严格锁定下**禁止跨源漂移**（2026-11-24）：
+	//
+	//	会话粘性锁定的是「主源上的某把密钥」。若主源失败就切备源，备源会
+	//	用自己的 SourceID 重算绑定键（见 tryBackups 注释），那里必然没有
+	//	绑定 → 重新随机挑一把 → 从上游看就是「同一段对话换了账号」，正是
+	//	要消除的风控特征。所以锁定生效时宁可直接失败，也不切源换人。
+	//
+	//	只有「本会话尚未绑定」（首次请求）时才允许正常切备源——此时还没
+	//	有账号可漂移，切源是纯收益。
+	if !sessionLocked {
+		if r := a.tryBackups(ctx, src, body, stream, clientModel, client, tierHint, bctx, &lastFail); r != nil {
+			r.Client = client
+			r.RecvAt = recvAt
+			return r
+		}
+	} else {
+		log.Printf("会话锁定: key=%d src=%d fp=%s 主源失败且已锁定账号，跳过备源（不换账号）",
+			bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8))
 	}
 
 	// 全部失败
@@ -356,7 +386,7 @@ func (a *App) tryBackups(
 		// 跨档切换等于替他换了模型等级（付费档可能更贵、免费档质量更差）。
 		// 显式档位前缀的调用本来就该「该档没有可用源就失败」，而不是悄悄降档成功。
 		cands := a.SourceCandidates(clientModel, tried, SelectCtx{
-			KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.TierMask,
+			KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask, RelayAllowed: client.RelayAllowed,
 			TierHint: tierHint,
 		})
 		if len(cands) == 0 {
@@ -449,15 +479,26 @@ func (a *App) trySourceKeys(
 		if len(shuffled) > 1 {
 			shuffleMaps(shuffled)
 		}
-		// 会话粘性（第 14 条）：把该会话已绑定的密钥提到最前。
+		// 会话粘性（第 14 条）：该会话已绑定密钥 → 严格锁定，只用它。
 		//
-		// 必须在洗牌**之后**做，否则洗牌会把刚提到前面的密钥又打乱。
+		// 必须在洗牌**之后**做，否则洗牌会把锁定结果覆盖掉。
 		// 未绑定时保持洗牌顺序（首次请求随机挑一个，然后绑定它）。
+		//
+		// lockedKeys 记录「本次候选被锁定成单把」的密钥 id。锁定后它的
+		// 独占租约必须**豁免**（见下方租约段）：否则本会话上一个请求还占着
+		// 租约，本请求就会把自己锁掉，只能返回 429 空等——把「稳定账号」
+		// 变成「自己和自己打架」。
 		boundKeyID := 0
+		lockedKeyID := 0
 		if bctx.Affinity && bctx.Fingerprint != "" {
 			boundKeyID = a.SessionBindGet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount)
 			if boundKeyID > 0 {
-				shuffled = orderKeysBySession(shuffled, boundKeyID)
+				if locked := orderKeysBySession(shuffled, boundKeyID); locked != nil {
+					shuffled = locked
+					lockedKeyID = boundKeyID
+				}
+				// locked == nil：绑定的密钥已不在候选（被停用/删除）→
+				// 保持洗牌顺序重新挑一把，成功后覆盖绑定（见下方 SessionBindSet）。
 			}
 		}
 		// 诊断日志（2026-11-23）：用户反馈「开了粘性仍偶尔换账号」，需要能区分
@@ -468,9 +509,13 @@ func (a *App) trySourceKeys(
 			if boundKeyID > 0 && len(shuffled) > 0 && intOf(shuffled[0], "id") == boundKeyID {
 				hit = "是"
 			}
-			log.Printf("会话粘性: key=%d src=%d fp=%s msgs=%d bound=%d 命中=%s 首选=%d 候选=%d",
+			lockTxt := "否"
+			if lockedKeyID > 0 {
+				lockTxt = "是"
+			}
+			log.Printf("会话粘性: key=%d src=%d fp=%s msgs=%d bound=%d 命中=%s 锁定=%s 首选=%d 候选=%d",
 				bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8),
-				bctx.MsgCount, boundKeyID, hit, firstKeyID(shuffled), len(shuffled))
+				bctx.MsgCount, boundKeyID, hit, lockTxt, firstKeyID(shuffled), len(shuffled))
 		}
 
 		for _, sk := range shuffled {
@@ -523,7 +568,18 @@ func (a *App) trySourceKeys(
 			// 因为发请求前才知道这个密钥是不是真的可用。
 			var leaseStop chan struct{}
 			if bctx.Exclusive {
-				if !a.KeyLeaseAcquire(keyID) {
+				// 锁定密钥豁免独占（2026-11-24）：
+				//
+				// 独占的本意是「避免并发请求把同一账号额度打满」。但会话被
+				// 严格锁定后，同一会话的连续请求**必须**用同一把密钥——若还
+				// 按独占拒绝，就会变成「自己上一个请求的租约挡住自己」，只能
+				// 空等 429，而换账号又是绝对不允许的。两害相权，这里放行。
+				//
+				// 代价可接受：被豁免的只是「同一会话的串行请求」，同一会话
+				// 本身就是串行发起的，不会真的并发打爆额度；其它会话的请求
+				// 仍受独占保护，不会来抢这把。
+				exempt := lockedKeyID > 0 && keyID == lockedKeyID
+				if !exempt && !a.KeyLeaseAcquire(keyID) {
 					skipCnt++
 					skipBusy++
 					if passFail == nil {
@@ -534,14 +590,16 @@ func (a *App) trySourceKeys(
 					}
 					continue
 				}
-				leaseStop = make(chan struct{})
-				// 长回答/流式可能持续数分钟，租约要一直续着，否则中途被别的请求挤进来
-				go a.KeyLeaseRenewLoop(keyID, leaseStop)
-				// 本函数可能通过多条路径 return，统一用 defer 保证释放
-				defer func(id int, stop chan struct{}) {
-					close(stop)
-					a.KeyLeaseRelease(id)
-				}(keyID, leaseStop)
+				if !exempt {
+					leaseStop = make(chan struct{})
+					// 长回答/流式可能持续数分钟，租约要一直续着，否则中途被别的请求挤进来
+					go a.KeyLeaseRenewLoop(keyID, leaseStop)
+					// 本函数可能通过多条路径 return，统一用 defer 保证释放
+					defer func(id int, stop chan struct{}) {
+						close(stop)
+						a.KeyLeaseRelease(id)
+					}(keyID, leaseStop)
+				}
 			}
 
 			keyPlain := a.KeyDecrypt(strOf(sk, "key_value"))

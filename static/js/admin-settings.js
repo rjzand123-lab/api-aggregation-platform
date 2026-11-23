@@ -156,6 +156,8 @@
           checkin_enabled: f.checkin_enabled.checked ? 1 : 0,
           checkin_min: +f.checkin_min.value,
           checkin_max: +f.checkin_max.value,
+          // 赠送默认有效期（天，0 = 永久）。漏传会让该输入框「改了但没保存」。
+          grant_expire_days: +(f.grant_expire_days?.value ?? 0) || 0,
         },
         csrf: true,
       });

@@ -43,7 +43,7 @@ const AdminSettingsQuality = (() => {
     const m = (q && q.meta) || {};
     const ctxMode = s.context_guard_mode ?? '0';
     return `
-    <div class="card span-2" style="padding:18px 20px;" id="quality-card">
+    <div class="card span-2" id="quality-card">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <b>质量保障</b>
         <span class="badge ${+ctxMode === 0 ? 'on' : 'mid'}" id="quality-ctx-badge">上下文：${+ctxMode === 0 ? '透明（不裁剪）' : (+ctxMode === 1 ? '平衡' : '保护')}</span>

@@ -56,6 +56,24 @@
   const locked = me.level < 2;
   const hr = +me.today_hit_rate || 0;
   const hrColor = hr >= 75 ? MiniChart.cssv('--ok', '#4fd69a') : hr >= 40 ? MiniChart.cssv('--amber', '#f0b45b') : MiniChart.cssv('--red', '#e0685f');
+
+  // 今日 token 三路拆解（2026-11-24 需求）：
+  //   命中   = 输入里被缓存命中的部分（单价低）
+  //   未命中 = 输入里实际计费的部分（单价高）
+  //   输出   = completion
+  // 三者互不重叠：hit + uncached = 输入，out 独立。
+  // 「总 Token」= 输入 + 输出 = hit + uncached + out，与 me.today_tokens 同口径。
+  //
+  // 为什么要拆开展示：只给一个「总 token」看不出成本结构——同样 100 万 token，
+  // 全是未命中 vs 八成命中，费用能差一个数量级。
+  const hitTok = +me.today_cached || 0;
+  const uncachedTok = +me.today_uncached || 0;
+  const inTok = hitTok + uncachedTok;
+  // 输出 token：优先用后端显式字段，缺失时用「总量 - 输入」兜底
+  // （老版本后端只回 today_tokens，不兜底会把输出显示成 0）
+  const outTok = me.today_completion != null
+    ? (+me.today_completion || 0)
+    : Math.max(0, (+me.today_tokens || 0) - inTok);
   const hour = new Date().getHours();
   const greet = hour < 6 ? '夜深了' : hour < 12 ? '上午好' : hour < 18 ? '下午好' : '晚上好';
 
@@ -73,9 +91,11 @@
     <div class="dx-kpis">
       ${kpi('', ICO.key, '我的密钥', fmt(me.keys), '可在「密钥」页管理')}
       ${kpi('teal', ICO.bolt, '今日请求', fmt(me.used_today), '网关已处理次数')}
-      ${kpi('teal', ICO.tok, '今日 Token', MiniChart.num(me.today_tokens), `输入 ${MiniChart.num((+me.today_cached || 0) + (+me.today_uncached || 0))}`)}
+      ${kpi('teal', ICO.tok, '今日总 Token', MiniChart.num(me.today_tokens),
+        `输入 <b>${MiniChart.num(inTok)}</b> · 输出 <b>${MiniChart.num(outTok)}</b>`)}
       ${selfUse ? '' : kpi('', ICO.wallet, '今日消费', money(me.today_spent), '按实际扣费统计')}
-      ${kpi(hr >= 75 ? 'ok' : hr >= 40 ? '' : 'bad', ICO.cache, '缓存命中率', hr + '%', `命中 ${MiniChart.num(me.today_cached)} / 输入 ${MiniChart.num((+me.today_cached || 0) + (+me.today_uncached || 0))}`)}
+      ${kpi(hr >= 75 ? 'ok' : hr >= 40 ? '' : 'bad', ICO.cache, '缓存命中率', hr + '%',
+        `命中 ${MiniChart.num(hitTok)} / 输入 ${MiniChart.num(inTok)}`)}
     </div>
     <div class="dx-grid">
       <section class="dx-card">
@@ -91,17 +111,19 @@
         <div class="dx-legend" id="dx-legend"></div>
       </section>
       <section class="dx-card">
-        <div class="dx-card-h"><div class="dx-card-t">今日缓存命中率</div></div>
+        <div class="dx-card-h"><div class="dx-card-t">今日 Token 构成 <span class="dx-card-s">输入命中 / 未命中 / 输出</span></div></div>
         <div class="dx-ring">
           <div class="dx-ring-wrap" id="dx-ring"></div>
           <div class="dx-ring-side">
-            <div class="dx-sub"><span>命中 Token</span><b class="ok">${MiniChart.num(me.today_cached)}</b></div>
-            <div class="dx-sub"><span>未命中 Token</span><b class="bad">${MiniChart.num(me.today_uncached)}</b></div>
-            <div class="dx-sub"><span>输入合计</span><b>${MiniChart.num((+me.today_cached || 0) + (+me.today_uncached || 0))}</b></div>
+            <div class="dx-sub"><span>输入·命中</span><b class="ok">${MiniChart.num(hitTok)}</b></div>
+            <div class="dx-sub"><span>输入·未命中</span><b class="bad">${MiniChart.num(uncachedTok)}</b></div>
+            <div class="dx-sub"><span>输出</span><b class="teal">${MiniChart.num(outTok)}</b></div>
+            <div class="dx-sub"><span>合计</span><b>${MiniChart.num(hitTok + uncachedTok + outTok)}</b></div>
           </div>
         </div>
       </section>
     </div>
+    ${extraCard(me.extra)}
     <div class="notice ${locked ? 'err' : 'ok'}">
       ${locked
         ? '⚠️ 当前等级 <b>' + T(me.level_name) + '</b>：只能创建 ' + App.KEY_TYPES.slice(0, me.level + 1).join(' / ') + ' 密钥。更高类型需管理员提升等级。'
@@ -121,6 +143,42 @@
       </div>
     </details>
   `;
+
+  /**
+   * 额外额度卡片（2026-11-24）。
+   *
+   * 只在「确实有额度」时渲染：没有额度却显示一个空卡片，等于告诉用户
+   * 「这里本来有个东西」（自用模式同理——后端返回 exists=false 时不渲染）。
+   *
+   * 状态文案与百分比全部来自后端，前端不自己判过期/用尽，避免与后端口径漂移。
+   */
+  function extraCard(ex) {
+    if (!ex || !ex.exists) return '';
+    const pct = Math.max(0, Math.min(100, +ex.percent || 0));
+    const st = ex.status;
+    const cls = st === 'active' ? 'on' : 'off';
+    const color = pct >= 90 ? '#e0685f' : pct >= 70 ? '#f0b45b' : '#4fd69a';
+    const remain = +ex.token_remain < 0
+      ? '<b>不限量</b>'
+      : '<b>' + MiniChart.num(ex.token_remain) + '</b> tokens';
+    return `
+      <details class="dx-card dx-guide" style="margin-top:14px;">
+        <summary>额外额度 · ${T(ex.tier_names)}档
+          <span class="badge ${cls}" style="margin-left:8px;">${T(ex.status_name)}</span>
+          <span class="dx-caret">▸</span></summary>
+        <div class="dx-guide-body">
+          <p>管理员为你开放了 <b>${T(ex.tier_names)}</b> 档模型的调用权限，可用额度：${remain}
+            ${ex.expire_at ? '　到期时间：<b>' + T(ex.expire_at) + '</b>' : '　<b>永不过期</b>'}
+            ${ex.deduct_name ? '　计费方式：<b>' + T(ex.deduct_name) + '</b>' : ''}</p>
+          ${ex.unlimited ? '' : `
+          <div style="margin:8px 0 4px;height:8px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden;">
+            <div style="height:100%;width:${pct}%;border-radius:4px;background:${color};"></div>
+          </div>
+          <p style="margin:0 0 8px;font-size:13px;opacity:.8;">已用 ${MiniChart.num(ex.token_used)} / ${MiniChart.num(ex.token_limit)}（${pct}%）</p>`}
+          <p style="margin:0;">额度用完后会自动回到你原等级（${T(me.level_name)}）可用的模型范围，不影响你已创建的密钥。</p>
+        </div>
+      </details>`;
+  }
 
   const copy = (id, text, msg) => document.getElementById(id).addEventListener('click', () => {
     App.copyText(text); if (msg) App.flash(msg);
@@ -165,6 +223,9 @@
             return p.length === 3 ? (+p[1]) + '/' + (+p[2]) : String(r.date || '');
           })(),
           tok: +r.tokens || 0,
+          cached: +r.cached || 0,
+          uncached: +r.uncached || 0,
+          out: +r.completion || 0,
           cost: +r.cost || 0,
           req: +r.requests || 0,
         }))
@@ -176,7 +237,7 @@
             dt.setDate(dt.getDate() - i);
             const k = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
             const r = map[k] || {};
-            out.push({ label: (dt.getMonth() + 1) + '/' + dt.getDate(), tok: +r.tokens || 0, cost: +r.cost || 0, req: +r.requests || 0 });
+            out.push({ label: (dt.getMonth() + 1) + '/' + dt.getDate(), tok: +r.tokens || 0, cached: 0, uncached: 0, out: 0, cost: +r.cost || 0, req: +r.requests || 0 });
           }
           return out;
         })();
@@ -188,17 +249,40 @@
     return;
   }
 
+  // Token 维度四条线（2026-11-24）：总 Token + 命中 / 未命中 / 输出。
+  //
+  // 为什么要有「总 Token」这条线：三路拆线能看出成本结构，但看不出规模——
+  // 用户想知道「我今天一共用了多少 token」时必须自己心算三数相加。
+  // 总 Token 线放最前、用最亮的颜色，作为主参照；三路拆线仍保留在下方，
+  // 悬停时每条都有明细，两者互补而不是重复。
+  //
+  // 口径：总 = 命中 + 未命中 + 输出（= 后端 tokens 字段，同一口径）。
   const dims = {
-    tok: { name: 'Token 用量', color: MiniChart.cssv('--teal', '#62c7d6'), vals: days.map(x => x.tok), yFmt: MiniChart.num },
-    cost: { name: '消费金额', color: MiniChart.cssv('--amber', '#f0b45b'), vals: days.map(x => x.cost), yFmt: v => '¥' + (+v).toFixed(2) },
-    req: { name: '请求数', color: MiniChart.cssv('--ok', '#4fd69a'), vals: days.map(x => x.req), yFmt: MiniChart.num },
+    tok: {
+      yFmt: MiniChart.num,
+      series: [
+        { name: '总 Token', color: MiniChart.cssv('--ink', '#e8edf5'), values: days.map(x => x.tok) },
+        { name: '输入·命中', color: MiniChart.cssv('--ok', '#4fd69a'), values: days.map(x => x.cached) },
+        { name: '输入·未命中', color: MiniChart.cssv('--amber', '#f0b45b'), values: days.map(x => x.uncached) },
+        { name: '输出', color: MiniChart.cssv('--teal', '#62c7d6'), values: days.map(x => x.out) },
+      ],
+    },
+    cost: {
+      yFmt: v => '¥' + (+v).toFixed(2),
+      series: [{ name: '消费金额', color: MiniChart.cssv('--amber', '#f0b45b'), values: days.map(x => x.cost) }],
+    },
+    req: {
+      yFmt: MiniChart.num,
+      series: [{ name: '请求数', color: MiniChart.cssv('--ok', '#4fd69a'), values: days.map(x => x.req) }],
+    },
   };
   let dim = 'tok';
   function draw(emptyText) {
     try {
       const cfg = dims[dim];
-      MiniChart.area({ el: chartEl, labels: days.map(x => x.label), series: [{ name: cfg.name, color: cfg.color, values: cfg.vals }], yFmt: cfg.yFmt, height: 224, emptyText });
-      legendEl.innerHTML = `<span class="dx-lg"><i style="background:${cfg.color}"></i>${cfg.name}</span>`;
+      MiniChart.area({ el: chartEl, labels: days.map(x => x.label), series: cfg.series, yFmt: cfg.yFmt, height: 224, emptyText });
+      legendEl.innerHTML = cfg.series
+        .map(s => `<span class="dx-lg"><i style="background:${s.color}"></i>${s.name}</span>`).join('');
     } catch (err) {
       chartEl.innerHTML = '<p class="mc-empty">图表渲染失败：' + err.message + '</p>';
     }

@@ -29,7 +29,7 @@ const AdminSettingsCdn = (() => {
     const mode = MODES.some(m => m[0] === c.cdn_mode) ? c.cdn_mode : 'off';
     const header = HEADERS.some(h => h[0] === c.cdn_ip_header) ? c.cdn_ip_header : 'x-forwarded-for';
     return `
-    <div class="card span-2" style="padding:18px 20px;" id="cdn-card">
+    <div class="card span-2" id="cdn-card">
       <b>CDN 真实 IP</b>
       <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
         套了 CDN/反向代理后，源站看到的 REMOTE_ADDR 是边缘节点地址，按 IP 限速与日志审计会全部失效。
