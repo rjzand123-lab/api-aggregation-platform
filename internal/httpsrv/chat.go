@@ -334,7 +334,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		start := time.Now()
 		ttft := int(time.Since(start).Milliseconds())
 		outcome := app.PipeStreamRep(w, flusher, at.StreamBody, isResponses, false,
-			strings.ToLower(strOf(res.Source, "protocol")), model, app.RepDetectEnabled(c.Key))
+			strings.ToLower(strOf(res.Source, "protocol")), model, s.App.RepCfgFor(c.Key))
 		at.StreamBody.Close()
 		// 流式的 finish_reason / tool_calls_count 由转换器采集
 		if outcome.FinishRsn != "" {
@@ -685,7 +685,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	if stream && at.StreamBody != nil {
 		flusher, _ := w.(http.Flusher)
 		app.PipeStreamRep(w, flusher, at.StreamBody, false, true,
-			strings.ToLower(strOf(res.Source, "protocol")), model, app.RepDetectEnabled(c.Key))
+			strings.ToLower(strOf(res.Source, "protocol")), model, s.App.RepCfgFor(c.Key))
 		at.StreamBody.Close()
 		return
 	}

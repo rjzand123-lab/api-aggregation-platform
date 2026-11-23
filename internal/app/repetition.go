@@ -20,6 +20,15 @@ import (
 	"strings"
 )
 
+// 默认值（后台 settings 未配置时使用）
+//
+// 这四项原本是编译期常量，改任何一个都要重新编译部署。
+// 现在改为运行时从 settings 读取（见 RepetitionConfig），后台可随时调整：
+//
+//	rep_window        滚动窗口字符数       默认 400
+//	rep_unit_min      候选单元最短长度     默认 2
+//	rep_unit_max      候选单元最长长度     默认 40
+//	rep_trigger       连续重复次数阈值     默认 6
 const (
 	// RepetitionWindow 滚动窗口保留的最大字符数（只检测最近这段输出）
 	RepetitionWindow = 400
@@ -37,11 +46,18 @@ const (
 type RepetitionDetector struct {
 	buf     []rune // 滚动窗口（按字符，不按字节，中文不会被切坏）
 	stopped bool
+	cfg     RepetitionConfig // 可调参数（后台 settings 驱动，见 repetition_config.go）
 }
 
 // NewRepetitionDetector 创建检测器
-func NewRepetitionDetector() *RepetitionDetector {
-	return &RepetitionDetector{}
+//
+// cfg 来自后台设置（App.RepetitionConfig）。传零值会回落到默认参数，
+// 这样调用方即使漏传也不会让检测彻底失效。
+func NewRepetitionDetector(cfg RepetitionConfig) *RepetitionDetector {
+	if cfg.Window <= 0 || cfg.Trigger <= 0 {
+		cfg = DefaultRepetitionConfig()
+	}
+	return &RepetitionDetector{cfg: cfg}
 }
 
 // Stopped 是否已判定复读（调用方据此停止转发）
@@ -57,28 +73,36 @@ func (d *RepetitionDetector) Feed(text string) bool {
 	}
 	d.buf = append(d.buf, []rune(text)...)
 	// 只保留窗口内字符，避免无限增长
-	if len(d.buf) > RepetitionWindow {
-		d.buf = d.buf[len(d.buf)-RepetitionWindow:]
+	if len(d.buf) > d.cfg.Window {
+		d.buf = d.buf[len(d.buf)-d.cfg.Window:]
 	}
-	if DetectRepetition(string(d.buf)) {
+	if DetectRepetitionWith(string(d.buf), d.cfg) {
 		d.stopped = true
 		return true
 	}
 	return false
 }
 
-// DetectRepetition 检测窗口末尾是否由某个短句连续重复构成
+// DetectRepetition 用默认参数检测（保留给不关心配置的调用方）
+func DetectRepetition(window string) bool {
+	return DetectRepetitionWith(window, DefaultRepetitionConfig())
+}
+
+// DetectRepetitionWith 用指定参数检测窗口末尾是否由某个短句连续重复构成
 //
 // 对每个候选单元长度 L，取末尾 L 个字符作为单元，向前数连续重复次数，
-// 达到 RepetitionTrigger 即判定复读。
-func DetectRepetition(window string) bool {
+// 达到 cfg.Trigger 即判定复读。
+func DetectRepetitionWith(window string, cfg RepetitionConfig) bool {
+	if cfg.Window <= 0 || cfg.Trigger <= 0 {
+		cfg = DefaultRepetitionConfig()
+	}
 	r := []rune(window)
 	n := len(r)
-	if n < RepetitionUnitMin*RepetitionTrigger {
+	if n < cfg.UnitMin*cfg.Trigger {
 		return false
 	}
-	for L := RepetitionUnitMin; L <= RepetitionUnitMax; L++ {
-		if L*RepetitionTrigger > n {
+	for L := cfg.UnitMin; L <= cfg.UnitMax; L++ {
+		if L*cfg.Trigger > n {
 			break
 		}
 		unit := r[n-L:]
@@ -93,7 +117,7 @@ func DetectRepetition(window string) bool {
 			count++
 			pos -= L
 		}
-		if count >= RepetitionTrigger {
+		if count >= cfg.Trigger {
 			return true
 		}
 	}

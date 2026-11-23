@@ -42,6 +42,7 @@ var adminRoutes = map[string]bool{
 	"proxy_nodes": true, "proxy_node_select": true,
 	"relay_sources": true, "relay_status": true,
 	"quality_settings": true, "quality_set": true,
+	"repetition_settings": true, "repetition_set": true,
 	"payload_settings": true, "payload_set": true,
 	"cdn_settings": true, "cdn_set": true, "debug_clear_log": true,
 	"wb_protocols": true, "wb_fetch_models": true, "wb_credits": true, "wb_checkin": true,
@@ -147,6 +148,13 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	case "quality_settings", "quality_set", "payload_settings", "payload_set",
 		"cdn_settings", "cdn_set", "debug_clear_log", "debug_log":
 		s.adminSettingsExt(w, r, route, sess)
+	case "repetition_settings", "repetition_set":
+		// 复读熔断参数（独立文件 adminrepetition.go）
+		if route == "repetition_settings" {
+			s.adminRepetitionSettings(w, r)
+		} else {
+			s.adminRepetitionSet(w, r)
+		}
 	case "proxy_get", "proxy_save", "mihomo_control", "proxy_nodes", "proxy_node_select":
 		s.adminProxy(w, r, route, sess)
 	case "relay_sources", "relay_status":

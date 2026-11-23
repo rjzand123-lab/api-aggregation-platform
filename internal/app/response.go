@@ -120,13 +120,13 @@ type clientStreamConv interface {
 //
 // repDetect 来自密钥级开关 client_keys.rep_detect，默认关闭：
 // 误伤面不小（Markdown 表格/代码块都是合法重复），只给需要的密钥开。
-func PipeStreamRep(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repDetect bool) StreamOutcome {
-	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, repDetect)
+func PipeStreamRep(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RepetitionConfig) StreamOutcome {
+	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, repCfg)
 }
 
 // PipeStreamProto 带上游协议转换的流式转发（复读熔断关闭）
 func PipeStreamProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string) StreamOutcome {
-	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, false)
+	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, nil)
 }
 
 // pipeStream 流式转发实现
@@ -137,7 +137,7 @@ func PipeStreamProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadCl
 //
 // 出向转换是客户端契约的一部分：Anthropic 客户端只认 content_block_delta，
 // Responses 客户端只认 response.output_text.delta，收到 chat 帧会直接解析失败。
-func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repDetect bool) StreamOutcome {
+func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RepetitionConfig) StreamOutcome {
 	var out StreamOutcome
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -180,10 +180,11 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	var meta streamMeta
 	frSeen := false
 
-	// 复读熔断：密钥级开关，默认不挂载
+	// 复读熔断：密钥级开关 + 后台可调参数，默认不挂载
+	// repCfg 为 nil 表示该密钥未开启熔断（见 RepDetectEnabled）。
 	var repDet *RepetitionDetector
-	if repDetect {
-		repDet = NewRepetitionDetector()
+	if repCfg != nil {
+		repDet = NewRepetitionDetector(*repCfg)
 	}
 
 	write := func(s string) {
