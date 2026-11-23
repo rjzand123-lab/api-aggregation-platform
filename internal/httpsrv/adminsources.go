@@ -193,6 +193,19 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, route stri
 		// 为什么必须自动做：通用字段适配依赖「该源认哪种形态」，
 		// 内置基线只覆盖常见情形；新源若没探测就全靠猜，猜错的表现是
 		// 「客户端要关思考 → 上游 400」或更糟的「静默按默认思考」。
+		// 模型级能力字段（上下文窗口 / 最大输出 / 工具支持 / 上下文模式 /
+		// 倍率 / 思考档位 / 速测分…）：2026-11-24 修复。
+		//
+		// 此前这里**完全没写 model_meta**：管理员在弹窗里填的上下文窗口等
+		// 存完就丢，再打开弹窗全部回退成空。实测库里 82 条记录的能力字段
+		// 几乎全是 NULL，正是因为这条链路从来没接过。
+		//
+		// 必须放在 res.ID 确定之后（新建时 ID 才存在）。
+		if res.ID > 0 {
+			if mm, ok := body["model_meta"].(map[string]any); ok && len(mm) > 0 {
+				s.App.ModelMetaSaveMap(res.ID, mm)
+			}
+		}
 		// 探测有成本（数条真实请求），所以放 goroutine 里做。
 		if res.ID > 0 {
 			s.App.ScheduleProbeNewSource(res.ID)

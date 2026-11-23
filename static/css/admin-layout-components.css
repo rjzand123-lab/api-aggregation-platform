@@ -177,10 +177,27 @@ td b { color: var(--ink); font-weight: 600; }
 
 .model-item .mi-on, .model-item .mi-vis { display: flex; align-items: center; gap: 4px; color: var(--ink-dim); font-size: 11.5px; white-space: nowrap; }
 .model-item input[type=checkbox] { width: auto; accent-color: var(--amber); margin: 0; }
-/* 模型标签区：免费/图片/编程/聊天 勾选 + 测速延迟 */
-.model-item .mi-meta { display: flex; align-items: center; gap: 8px; color: var(--ink-dim); font-size: 11px; white-space: nowrap; flex-wrap: nowrap; }
-.model-item .mi-meta label { display: flex; align-items: center; gap: 3px; cursor: pointer; }
+/* 模型标签区：免费/图片/编程/聊天 勾选 + 测速延迟 + 能力字段
+   2026-11-24 修复「具体模型栏排版乱」：
+   原来是 flex-wrap:nowrap + white-space:nowrap，而能力字段的 .flabel 是
+   inline-block 且没有宽度约束 → 四个输入框（上下文窗口/最大输出/工具调用/
+   上下文模式）被硬挤在一行、标签互相压叠，窗口一窄就完全糊在一起。
+   现在允许换行，并给每个 .flabel 固定基准宽度，标签才有稳定的落脚点。 */
+.model-item .mi-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-dim);
+  font-size: 11px;
+  flex-wrap: wrap;      /* 允许换行：字段多时自然折到下一行 */
+  row-gap: 10px;        /* 折行后留出标签浮起的高度，避免上下两行标签贴住 */
+}
+.model-item .mi-meta label { display: flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; }
 .model-item .mi-meta label:hover { color: var(--ink); }
+/* 能力字段（浮动标签）固定宽度：让四个控件等宽、对齐，不再随内容宽度乱跳 */
+.model-item .mi-meta .flabel { width: 116px; flex: 0 0 116px; }
+/* 「上下文模式」的选项文字更长，单独给宽一点 */
+.model-item .mi-meta .flabel:has(> .mi-ctxmode-sel) { width: 128px; flex: 0 0 128px; }
 .model-item .mi-meta .mi-speed { font-family: var(--mono); font-size: 10.5px; color: var(--ok); background: rgba(var(--ok-rgb),.15); padding: 1px 6px; border-radius: 999px; }
 .model-item .mi-meta .mi-ref-input { width: 52px; font-family: var(--mono); font-size: 10.5px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 6px; padding: 1px 5px; }
 .model-item .mi-meta .mi-ref-input::placeholder { color: var(--ink-dim); opacity: .6; }

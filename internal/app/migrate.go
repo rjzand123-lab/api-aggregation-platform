@@ -26,7 +26,7 @@ const migrateMarkKey = "schema_migration_version"
 //
 // 每新增一条迁移就把这里 +1，并在 schemaMigrations 末尾追加同版本项。
 // 版本号单调递增，只前进不回退。
-const currentSchemaVersion = 2026112303
+const currentSchemaVersion = 2026112401
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {
@@ -131,6 +131,30 @@ var schemaMigrationIndexes = []schemaIndex{
 	},
 }
 
+// schemaColumnFixes 修正既有列的属性（幂等：只在当前属性不符时执行）
+//
+// 与 schemaMigrations（只负责「新增列」）不同，这里处理「列已存在但默认值
+// /可空性不对」的情况——典型就是 context_budget_chars 曾经 NOT NULL
+// DEFAULT 18000，导致新建源自动带上一个凭空设定的字符预算。
+type schemaColumnFix struct {
+	Table  string
+	Column string
+	// Want 期望的属性描述（用于判断是否需要改，避免每次启动都 ALTER）
+	Want  string
+	DDL   string
+	Why   string
+}
+
+var schemaColumnFixes = []schemaColumnFix{
+	{
+		Table: "api_sources", Column: "context_budget_chars",
+		Want: "YES",
+		DDL: "int(11) DEFAULT NULL COMMENT '发上游前消息字符预算（NULL/0=不裁剪，由上游决定）'",
+		Why: "字符预算取决于上游实际能收多少，各家差别很大，不应有内置默认值；" +
+			"留空=不裁剪才是正确默认，发现问题再由管理员手工填",
+	},
+}
+
 // RunMigrations 执行幂等迁移（启动时若检测到版本落后则执行一次）
 //
 // 三条安全边界：
@@ -185,6 +209,23 @@ func (a *App) RunMigrations() {
 		}
 	}
 
+	// 列属性修正（幂等）：只在当前可空性与期望不符时才 ALTER
+	for _, f := range schemaColumnFixes {
+		if !a.columnExists(f.Table, f.Column) {
+			continue
+		}
+		if a.columnNullable(f.Table, f.Column) == (f.Want == "YES") {
+			continue
+		}
+		sql := "ALTER TABLE `" + f.Table + "` MODIFY COLUMN `" + f.Column + "` " + f.DDL
+		if _, _, err := a.DB.Exec(sql); err != nil {
+			log.Printf("migrate: 修正列 %s.%s 失败（影响：%s）: %v", f.Table, f.Column, f.Why, err)
+			failed++
+		} else {
+			log.Printf("migrate: 已修正列 %s.%s 为可空无默认（%s）", f.Table, f.Column, f.Why)
+		}
+	}
+
 	if failed == 0 {
 		// 标记只在全部成功时写：有失败项则下次启动重试（失败项都是幂等的）
 		if err := a.SettingPut(migrateMarkKey, itoa(currentSchemaVersion)); err == nil {
@@ -209,6 +250,18 @@ func (a *App) tableExists(table string) bool {
 		return true
 	}
 	return intOf(row, "c") > 0
+}
+
+// columnNullable 该列是否允许 NULL（查不到时按「已符合期望」处理，避免误 ALTER）
+func (a *App) columnNullable(table, column string) bool {
+	row, err := a.DB.QueryRow(
+		`SELECT IS_NULLABLE FROM information_schema.columns
+		 WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`,
+		table, column)
+	if err != nil || row == nil {
+		return true
+	}
+	return strings.EqualFold(strOf(row, "IS_NULLABLE"), "YES")
 }
 
 // columnExists 列是否存在

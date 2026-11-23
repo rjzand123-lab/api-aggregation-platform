@@ -95,11 +95,29 @@ const SourceModalRelayEntry = (() => {
           <div class="fgrid">
 
             <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
-              <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars) === '' ? 18000 : v(src?.context_budget_chars))}" placeholder="18000">
+              <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars))}" placeholder="留空 = 不裁剪">
               <p class="fld-hint">发往上游前把消息裁到该字符数以内。Trae 实测约 2.3 万字符可过、2.5 万起报 4026，建议 18000。</p>
             </div>
             <div class="fld"><label>限流状态码 <span class="fld-tip">留空 = 仅 429</span></label>
               <input type="text" name="rate_limit_codes" value="${App.esc(v(src?.rate_limit_codes))}" placeholder="如 429,503">
+            </div>
+            <!-- 额度耗尽识别（2026-11-24 补齐）
+                 反代渠道正是最容易撞「每日额度用完」的形态（WorkBuddy 一天有上限），
+                 但原来只有普通 API 源弹窗有这三项、反代弹窗没有提交 →
+                 保存时这三个字段被后端跳过，界面显示旧值，看起来像「改了没生效」。
+                 现在两个弹窗的字段集合保持一致。 -->
+            <div class="fld"><label>额度耗尽状态码 <span class="fld-tip">留空 = 仅 402</span></label>
+              <input type="text" name="quota_exhausted_codes" value="${App.esc(v(src?.quota_exhausted_codes))}" placeholder="如 402,403">
+              <p class="fld-hint">每日额度用完时上游返回的状态码。命中后该密钥冷却到「额度刷新整点」，期间直接越过。</p>
+            </div>
+            <div class="fld"><label>额度耗尽关键词 <span class="fld-tip">留空 = 内置一组</span></label>
+              <input type="text" name="quota_reset_keywords" value="${App.esc(v(src?.quota_reset_keywords))}" placeholder="如 insufficient_quota,额度已用完">
+              <p class="fld-hint">响应体命中这些词也判定为额度耗尽。各家文案不统一，建议按本渠道实际返回填写。</p>
+            </div>
+            <div class="fld"><label>额度刷新整点 <span class="fld-tip">0-23，默认 0 = 零点</span></label>
+              <input type="number" name="quota_reset_hour" min="0" max="23" step="1"
+                     value="${App.esc(v(src?.quota_reset_hour) === '' ? 0 : v(src?.quota_reset_hour))}">
+              <p class="fld-hint">每日额度渠道在此填刷新时刻，额度耗尽后冷却到该时刻自动恢复。</p>
             </div>
             <label class="fcheck wide"><input type="checkbox" name="use_proxy" ${src?.use_proxy ? 'checked' : ''}> 走代理</label>
           </div>
@@ -376,17 +394,37 @@ const SourceModalRelayEntry = (() => {
           extra_headers: fld('extra_headers').value,
           use_proxy: fld('use_proxy').checked ? 1 : 0,
           rate_limit_codes: (fld('rate_limit_codes')?.value || '').trim(),
+          // 额度耗尽三项（2026-11-24 补齐）：与普通 API 源弹窗保持一致。
+          // 缺这三项时后端「缺失就跳过」，反代渠道的额度配置永远存不进去。
+          quota_exhausted_codes: (fld('quota_exhausted_codes')?.value || '').trim(),
+          quota_reset_keywords: (fld('quota_reset_keywords')?.value || '').trim(),
+          quota_reset_hour: (() => {
+            const el = fld('quota_reset_hour');
+            const n = el ? parseInt(String(el.value).trim(), 10) : 0;
+            return Number.isFinite(n) && n >= 0 && n <= 23 ? n : 0;
+          })(),
           // thinking_mode 不再由反代弹窗设置（2026-11-23 第 11 条）：
           // 现有自动逻辑（thinking_intent.go 的语义翻译 + thinking_probe.go 的
           // 保存时自动探测）会接管它——第一次请求完全按探测结果渲染，
           // 探测到结论后缓存 24h 复用。再放一个手填下拉只会与自动结论打架。
           // 但**既有值必须原样回传**：老源可能已经手工设过，清掉会改变行为。
           thinking_mode: +(src?.thinking_mode || 0),
+          // 上下文预算：空 = 0（不裁剪），**不再回填 18000**
+          //
+          // 2026-11-24 修复「清空保存后重开又变回 18000」：
+          // 原来空值一律回填 18000，等于管理员的「清空」动作永远不生效——
+          // 保存后库里有值，下次打开弹窗又看到 18000，看起来像清理失败。
+          //
+          // 为什么默认不给 18000：字符预算完全取决于上游实际能收多少，
+          // 各家差别很大，凭空设一个数会让短上下文的上游被截断、长上下文的
+          // 上游被白白浪费。留空/0 = 不裁剪，由上游自己决定，这才是正确的
+          // 默认行为；发现问题时管理员再手工填。
           context_budget_chars: (() => {
             const el = fld('context_budget_chars');
             const raw = el ? String(el.value).trim() : '';
-            const n = raw === '' ? 18000 : parseInt(raw, 10);
-            return Number.isFinite(n) && n >= 0 ? n : 18000;
+            if (raw === '') return 0;
+            const n = parseInt(raw, 10);
+            return Number.isFinite(n) && n >= 0 ? n : 0;
           })(),
           status: fld('status').checked ? 1 : 0,
           // 第14条：三态开关（-1 跟随全局 / 0 关 / 1 开）

@@ -28,7 +28,7 @@ var adminRoutes = map[string]bool{
 	"balance_adjust": true, "balance_logs": true, "key_quotas": true, "key_quota_set": true,
 	"price_list": true, "price_save": true, "price_delete": true, "billing_switch": true,
 	"price_group_save": true, "price_group_assign": true, "price_models": true,
-	"redeem_create": true, "redeem_list": true, "redeem_void": true,
+	"redeem_create": true, "redeem_list": true, "redeem_void": true, "redeem_delete": true,
 	"sources": true, "source_save": true, "source_delete": true,
 	"source_toggle": true, "source_clone": true,
 	"source_fetch_models": true, "source_test": true, "balance": true, "source_speed_test": true, "source_probe_thinking": true,
@@ -182,7 +182,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	case "price_list", "price_save", "price_delete", "billing_switch",
 		"price_group_save", "price_group_assign", "price_models":
 		s.adminPrices(w, r, route, sess)
-	case "redeem_create", "redeem_list", "redeem_void":
+	case "redeem_create", "redeem_list", "redeem_void", "redeem_delete":
 		s.adminRedeem(w, r, route, sess)
 	case "sources", "source_save", "source_delete", "source_toggle", "source_clone":
 		s.adminSources(w, r, route, sess)

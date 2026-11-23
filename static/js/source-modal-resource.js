@@ -139,7 +139,7 @@ const SourceModalResource = (() => {
               <textarea name="extra_headers" placeholder='{"X-Api-Key":"sk-xxx"}'>${App.esc(v(src?.extra_headers))}</textarea>
             </div>
             <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
-              <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars) === '' ? 18000 : v(src?.context_budget_chars))}" placeholder="18000">
+              <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars))}" placeholder="留空 = 不裁剪">
             </div>
             <div class="fld"><label>会话粘性 <span class="fld-tip">同一对话固定用同一密钥</span></label>
               <select name="session_affinity">
@@ -291,11 +291,22 @@ const SourceModalResource = (() => {
           // thinking_intent.go 的语义层按结论渲染。手工下拉与自动结论冲突时
           // 只会让人以为「设置了没生效」，因此移除；既有值原样回传保留。
           thinking_mode: +(src?.thinking_mode || 0),
+          // 上下文预算：空 = 0（不裁剪），**不再回填 18000**
+          //
+          // 2026-11-24 修复「清空保存后重开又变回 18000」：
+          // 原来空值一律回填 18000，等于管理员的「清空」动作永远不生效——
+          // 保存后库里有值，下次打开弹窗又看到 18000，看起来像清理失败。
+          //
+          // 为什么默认不给 18000：字符预算完全取决于上游实际能收多少，
+          // 各家差别很大，凭空设一个数会让短上下文的上游被截断、长上下文的
+          // 上游被白白浪费。留空/0 = 不裁剪，由上游自己决定，这才是正确的
+          // 默认行为；发现问题时管理员再手工填。
           context_budget_chars: (() => {
             const el = fld('context_budget_chars');
             const raw = el ? String(el.value).trim() : '';
-            const n = raw === '' ? 18000 : parseInt(raw, 10);
-            return Number.isFinite(n) && n >= 0 ? n : 18000;
+            if (raw === '') return 0;
+            const n = parseInt(raw, 10);
+            return Number.isFinite(n) && n >= 0 ? n : 0;
           })(),
           status: fld('status').checked ? 1 : 0,
           session_affinity: +((fld('session_affinity') || {}).value ?? -1),
