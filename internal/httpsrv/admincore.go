@@ -1411,7 +1411,32 @@ func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request, route str
 			// 源级可在渠道弹窗里覆盖（三态 -1/0/1），这里是「没覆盖时用哪个」。
 			"session_affinity": s.App.SettingInt(app.SettingSessionAffinity, 0),
 			"key_exclusive":    s.App.SettingInt(app.SettingKeyExclusive, 0),
+			// 自用模式：开启后注册/余额/等级/卡密等运营功能整体下线
+			"self_use_mode": s.App.SettingInt(app.SettingSelfUseMode, 0),
 		})
+	case "self_use_set":
+		// 自用模式开关（独立路由，不塞进 routing_set）
+		//
+		// 为什么不并进 routing_set：那是「路由策略」的语义，自用模式影响的是
+		// 整个站点形态（页面/接口/后台菜单），语义完全不同；独立路由也让
+		// 前端那个开关的保存动作与其它开关互不牵连。
+		body, _ := decodeJSONBody(r)
+		if v, ok := body["self_use_mode"]; ok {
+			on := boolToIntVal(v)
+			if err := s.App.SettingPut(app.SettingSelfUseMode, itoa(on)); err != nil {
+				apiErr(w, "保存失败", 500)
+				return
+			}
+			// 顺带收口注册开关：自用模式下不应还能开放注册。
+			// 只「关」不「开」——关闭自用模式时不擅自帮管理员打开注册，
+			// 那是另一个独立的决定（他可能本来就想要关闭注册的公开站）。
+			if on == 1 {
+				s.App.SettingPut("register_enabled", "0")
+			}
+			apiOK(w, map[string]any{"self_use_mode": on})
+			return
+		}
+		apiErr(w, "缺少 self_use_mode 参数", 400)
 	case "routing_set":
 		body, _ := decodeJSONBody(r)
 		if v, ok := body["route_use_abilities"]; ok {

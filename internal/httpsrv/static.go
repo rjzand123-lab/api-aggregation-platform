@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"aiapigo/internal/app"
 )
 
 // blockedPrefixes 敏感路径前缀（切换后由 Go 承担与 nginx 同等的收口责任）
@@ -55,6 +57,20 @@ func (s *Server) staticHandler() http.Handler {
 		// 根目录工程文件收口（go.mod/README/run.sh 等，见 blockedFiles 注释）
 		for _, f := range blockedFiles {
 			if p == f {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		// 自用模式：被下线的页面视为「不存在」（2026-11-23）
+		//
+		// 用 404 而不是 403/重定向：
+		//   403 等于承认「这里有东西但你无权」，探测者会据此推断站点原有
+		//   注册/余额/卡密体系；重定向会留下 Location 痕迹。404 与访问一个
+		//   从未存在过的路径完全一致，无法区分。
+		//
+		// 判定放在静态层而非前端 JS：直接输入 URL 也要挡住，不能只靠菜单隐藏。
+		if s.App != nil && s.App.SelfUseModeOn() {
+			if app.SelfUseHidesPage(p) || app.SelfUseHidesAdminPage(p) {
 				http.NotFound(w, r)
 				return
 			}

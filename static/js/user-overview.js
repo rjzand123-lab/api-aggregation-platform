@@ -18,6 +18,22 @@
   }
   UserCommon.bindLogout();
 
+  /**
+   * 自用模式：隐藏一切「钱/等级」相关展示（2026-11-23）。
+   *
+   * 自用场景下余额、消费、等级都没有意义，留着等于告诉使用者
+   * 「这站原本是对外运营的」。这里在渲染前先取一次站点形态，
+   * 之后整页按「自用」分支渲染（不渲染对应 DOM，而不是 CSS 隐藏）。
+   *
+   * 取失败按公开站渲染：这只是展示层，真正拦截在服务端。
+   */
+  let selfUse = false;
+  try {
+    const mr = await fetch('/api/public.php?route=mode', { credentials: 'same-origin' });
+    const md = await mr.json();
+    selfUse = !!(md && md.data && md.data.self_use);
+  } catch (e) { selfUse = false; }
+
   document.getElementById('top-user').textContent = me.username;
   const view = document.getElementById('app-view');
   const T = App.esc;
@@ -46,19 +62,19 @@
   view.innerHTML = `
     <div class="dx-hero">
       <div class="dx-hero-main">
-        <div class="dx-hero-t">${T(me.username)}<span class="badge ${locked ? 'warn' : 'ok'}">${T(me.level_name)}</span></div>
+        <div class="dx-hero-t">${T(me.username)}${selfUse ? '' : `<span class="badge ${locked ? 'warn' : 'ok'}">${T(me.level_name)}</span>`}</div>
         <div class="dx-hero-s">${greet}，这里是你的 API 使用概览</div>
       </div>
       <div class="dx-hero-side">
-        <span class="dx-chip">余额 <b>${money(me.balance)}</b></span>
-        <span class="dx-chip">今日消费 <b>${money(me.today_spent)}</b></span>
+        ${selfUse ? '' : `<span class="dx-chip">余额 <b>${money(me.balance)}</b></span>
+        <span class="dx-chip">今日消费 <b>${money(me.today_spent)}</b></span>`}
       </div>
     </div>
     <div class="dx-kpis">
       ${kpi('', ICO.key, '我的密钥', fmt(me.keys), '可在「密钥」页管理')}
       ${kpi('teal', ICO.bolt, '今日请求', fmt(me.used_today), '网关已处理次数')}
       ${kpi('teal', ICO.tok, '今日 Token', MiniChart.num(me.today_tokens), `输入 ${MiniChart.num((+me.today_cached || 0) + (+me.today_uncached || 0))}`)}
-      ${kpi('', ICO.wallet, '今日消费', money(me.today_spent), '按实际扣费统计')}
+      ${selfUse ? '' : kpi('', ICO.wallet, '今日消费', money(me.today_spent), '按实际扣费统计')}
       ${kpi(hr >= 75 ? 'ok' : hr >= 40 ? '' : 'bad', ICO.cache, '缓存命中率', hr + '%', `命中 ${MiniChart.num(me.today_cached)} / 输入 ${MiniChart.num((+me.today_cached || 0) + (+me.today_uncached || 0))}`)}
     </div>
     <div class="dx-grid">

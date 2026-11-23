@@ -47,13 +47,29 @@ var publicUserRoutes = map[string]bool{
 func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	route := strings.TrimSpace(r.URL.Query().Get("route"))
 
+	// 自用模式：被下线的功能一律 404（2026-11-23）
+	//
+	// 必须放在**任何鉴权判断之前**：这样未登录探测与已登录调用得到的
+	// 都是同一个 404，不会因为「未登录返回 401、已登录返回 200」而让人
+	// 推断出「这个接口存在，只是需要登录」。
+	//
+	// 用 404 而非 403：403 表示「存在但无权」，等于承认余额/注册体系还在。
+	// 注意不能走 apiErr：它会把 404 改写成 400（见 apiErr 注释），而 400
+	// 意味着「参数不对、接口还在」，同样露端倪。这里直接写 404。
+	if s.App.SelfUseModeOn() && app.SelfUseHidesRoute(route) {
+		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
+		return
+	}
+
 	// 公开路由
 	if publicUserRoutes[route] {
 		s.userPublicRoute(w, r, route)
 		return
 	}
 	if !userRoutes[route] {
-		apiErr(w, "未知接口: "+route, 404)
+		// 与自用模式隐藏路由**同形状**：两者必须完全一致，否则探测者能
+		// 用「哪个返回 400、哪个返回 404」区分出「被隐藏的旧接口」。
+		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
 		return
 	}
 

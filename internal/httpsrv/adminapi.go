@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 
+	"aiapigo/internal/app"
 	"aiapigo/internal/mydb"
 )
 
@@ -37,6 +38,7 @@ var adminRoutes = map[string]bool{
 	"marketing_settings": true, "marketing_set": true,
 	"naming_settings": true, "naming_set": true,
 	"routing_settings": true, "routing_set": true,
+	"self_use_set": true,
 	"debug_status": true, "debug_set": true, "debug_log": true,
 	"proxy_get": true, "proxy_save": true, "mihomo_control": true,
 	"proxy_nodes": true, "proxy_node_select": true,
@@ -136,6 +138,15 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "未登录或没有后台权限", 401)
 		return
 	}
+	// 自用模式：纯付费运营相关的管理端接口一律 404（2026-11-23）
+	//
+	// 放在鉴权之后：管理端未登录本来就 401，这里只管「已登录但功能已下线」。
+	// 与用户端同口径用 404，避免暴露「原本有财务/卡密模块」。
+	// 不走 apiErr：它会把 404 改写成 400，而 400 意味着「接口还在、参数不对」。
+	if s.App.SelfUseModeOn() && app.SelfUseHidesAdminRoute(route) {
+		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
+		return
+	}
 	// 方法收口：写路由必须 POST（只读白名单除外），杜绝 GET 绕过 CSRF
 	if !requireWriteMethod(w, r, route, adminReadOnlyRoutes) {
 		return
@@ -210,10 +221,15 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminRelayList(w, r, route, sess)
 	case "register_status", "register_set", "session_settings", "session_set",
 		"marketing_settings", "marketing_set", "naming_settings", "naming_set",
-		"routing_settings", "routing_set", "debug_status", "debug_set":
+		"routing_settings", "routing_set", "self_use_set", "debug_status", "debug_set":
 		s.adminSettings(w, r, route, sess)
 	default:
-		apiErr(w, "后台接口尚未迁移到 Go 实现: "+route, 503)
+		// 自用模式隐藏的管理端路由也走这里：与「真的不存在」同形状。
+		//
+		// 原来这里回 503「尚未迁移到 Go 实现」，而自用模式的隐藏路由回 404——
+		// 两者状态码不同，探测者能据此区分「被隐藏的旧接口」。现在统一成
+		// 同一个 404 + 同一句文案，无法区分。
+		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
 	}
 }
 

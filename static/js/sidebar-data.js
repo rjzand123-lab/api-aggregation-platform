@@ -85,11 +85,69 @@
     return (p || '').replace(/index\.html$/i, '').replace(/\/+$/, '');
   }
 
+  // 自用模式下不出现的菜单项（按 href 精确匹配）
+  //
+  // 与服务端 app/selfuse.go 的隐藏清单保持一致：服务端负责「访问即 404」，
+  // 这里负责「菜单里看不到」。两层都做是因为——只隐藏菜单挡不住直接输 URL，
+  // 只做 404 又会让菜单上留一个点了就 404 的死链接，同样露出端倪。
+  //
+  // 管理端菜单用的是相对 href（如 'redeem.html'），用户端是绝对路径，
+  // 两种写法都要列上，否则管理端那两项过滤不掉。
+  var SELFUSE_HIDDEN = [
+    // 用户端（绝对路径）
+    '/user/wallet.html',
+    '/user/tokens.html',
+    '/user/register.html',
+    // 管理端（相对 href）
+    'prices.html',
+    'redeem.html'
+  ];
+
+  /**
+   * 按站点形态过滤菜单
+   * @param {object} cfg  某个 SETS 条目
+   * @param {boolean} selfUse 是否自用模式
+   * @returns {object} 过滤后的配置（不修改原对象）
+   */
+  function filterNav(cfg, selfUse) {
+    if (!selfUse || !cfg || !cfg.nav) return cfg;
+    var out = [];
+    var pendingSection = false;
+    cfg.nav.forEach(function (item) {
+      // 章节标题先挂起：若该章节下所有项都被过滤掉，标题也不该留下
+      if (item.section) { pendingSection = true; out.push(item); return; }
+      if (SELFUSE_HIDDEN.indexOf(item.href) !== -1) return;
+      if (pendingSection) {
+        // 章节标题下面已经有可见项了，保留标题（它已在 out 里）
+        pendingSection = false;
+      }
+      out.push(item);
+    });
+    // 清理「只剩标题、没有子项」的空章节
+    var cleaned = [];
+    out.forEach(function (item, i) {
+      if (item.section) {
+        // 看后面到下一个 section 之间是否有非 section 项
+        var hasChild = false;
+        for (var j = i + 1; j < out.length; j++) {
+          if (out[j].section) break;
+          hasChild = true; break;
+        }
+        if (hasChild) cleaned.push(item);
+        return;
+      }
+      cleaned.push(item);
+    });
+    return Object.assign({}, cfg, { nav: cleaned });
+  }
+
   window.SidebarData = {
     VERSION: VERSION,
     ICONS: ICONS,
     SETS: SETS,
     BRAND_SVG: BRAND_SVG,
-    norm: norm
+    norm: norm,
+    SELFUSE_HIDDEN: SELFUSE_HIDDEN,
+    filterNav: filterNav
   };
 })();

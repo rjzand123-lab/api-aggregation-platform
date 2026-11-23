@@ -75,6 +75,13 @@ func readUploadOrRaw(r *http.Request, maxBytes int64) (data []byte, fileName str
 // get_delay_token / sources / models / prices —— 前三者前端首页与代理节点页都在用。
 // 这条链路此前完全没实现（整块遗漏），不是「未启用协议」问题。
 func (s *Server) handlePublicExtra(w http.ResponseWriter, r *http.Request, route string) {
+	// 自用模式：价格表属于运营信息，不再对外提供（2026-11-23）
+	//
+	// 只挡 prices：sources/models 是客户端接入必需的，不能挡。
+	if route == "prices" && s.App.SelfUseModeOn() {
+		writeJSON(w, 404, map[string]any{"error": "unknown route"})
+		return
+	}
 	switch route {
 	case "sources":
 		s.publicSources(w)
@@ -84,6 +91,14 @@ func (s *Server) handlePublicExtra(w http.ResponseWriter, r *http.Request, route
 		return
 	case "prices":
 		s.publicPrices(w)
+		return
+	case "mode":
+		// 站点形态（前端据此隐藏注册/余额/价格入口）
+		//
+		// 只回一个布尔，不回任何运营细节；关闭时与普通站点无差别。
+		// 前端在渲染侧边栏/首页前取一次即可，不参与任何鉴权判断
+		//（真正的拦截在服务端路由层，前端隐藏只是不给人看入口）。
+		apiOK(w, map[string]any{"self_use": s.App.SelfUseModeOn()})
 		return
 	case "get_delay_token":
 		// 继续走下方逻辑

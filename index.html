@@ -449,6 +449,38 @@ curl https://你的域名/v1/messages \
     if (pipe) pipe.innerHTML = '<div class="ch"><span class="ch-name">加载失败</span><span class="ch-bar"></span></div>';
   });
 
+  /**
+   * 自用模式：整段移除价格区与相关导航/CTA。
+   *
+   * 用「移除 DOM」而不是「CSS 隐藏」：隐藏的元素仍在源码与 DOM 里，
+   * 打开开发者工具一眼就能看到「这里原本有个价格表」，等于没藏。
+   * 移除后页面结构与一个从未提供过计费信息的站点完全一致。
+   *
+   * 同时摘掉导航里的「价格」锚点与首屏 CTA 的「查看价格」按钮——
+   * 否则留下点了不动的死链接，同样露端倪。
+   */
+  function hidePricingForSelfUse() {
+    var sec = document.getElementById('pricing');
+    if (sec) sec.remove();
+    var navs = document.querySelectorAll('.top-nav a.navlink');
+    Array.prototype.forEach.call(navs, function (a) {
+      if ((a.getAttribute('href') || '') === '#pricing') a.remove();
+    });
+    var ctas = document.querySelectorAll('.top-cta a');
+    Array.prototype.forEach.call(ctas, function (a) {
+      if ((a.getAttribute('href') || '') === '#pricing') a.remove();
+    });
+  }
+
+  fetch('/api/public.php?route=mode').then(function (r) { return r.json(); }).then(function (d) {
+    var selfUse = !!(d && d.data && d.data.self_use);
+    if (!selfUse) return;
+    hidePricingForSelfUse();
+  }).catch(function () {
+    // 取不到形态就按公开站渲染（价格接口本身在自用模式下会 404，
+    // 那时价格表会显示「加载失败」，但正常情况走不到这里）
+  });
+
   fetch('/api/public.php?route=models').then(function (r) { return r.json(); }).then(function (d) {
     renderModels((d && d.data && d.data.models) || []);
   }).catch(function () {

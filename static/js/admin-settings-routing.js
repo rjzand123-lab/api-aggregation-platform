@@ -26,6 +26,8 @@ const AdminSettingsRouting = (() => {
     // 第14条：会话粘性 / 密钥独占的全局默认值（0/1）
     const affinity = +r.session_affinity === 1;
     const exclusive = +r.key_exclusive === 1;
+    // 自用模式（0/1）：缺失时按关闭处理，与后端缺省值一致
+    const selfUse = +r.self_use_mode === 1;
     return `
     <div class="card span-2" style="padding:18px 20px;" id="routing-card">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -87,7 +89,36 @@ const AdminSettingsRouting = (() => {
           </p>
         </div>
       </div>
+    </div>
+
+    <!-- 自用模式（2026-11-23）：把站点从「对外运营」切成「自用/小圈子」形态 -->
+    <div class="card span-2" style="padding:18px 20px;" id="selfuse-card">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <b>自用模式</b>
+        ${selfUseBadge(selfUse)}
+      </div>
+      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+        开启后本站整体切换为「自用」形态：<b>注册、余额、钱包、卡密、费率定价、等级</b>
+        相关的页面与接口一律按「不存在」处理（直接访问返回 404，与访问一个从未存在过的
+        路径完全相同），前端菜单同步隐藏。关闭后立即恢复原样，无需重启。
+      </p>
+      <label class="sw">
+        <input type="checkbox" id="selfuse-toggle" ${selfUse ? 'checked' : ''}>
+        <span class="sw-track"><span class="sw-knob"></span></span>
+        <span class="sw-label">启用自用模式</span>
+      </label>
+      <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+        开启时会同时关闭「开放注册」开关（自用场景没有对外注册的概念）。<br>
+        关闭自用模式<b>不会</b>自动打开注册 —— 那是一个独立决定。
+      </p>
     </div>`;
+  }
+
+  /** 自用模式状态徽标 */
+  function selfUseBadge(on) {
+    return on
+      ? '<span class="badge on" id="selfuse-badge">当前：自用模式</span>'
+      : '<span class="badge mid" id="selfuse-badge">当前：公开运营</span>';
   }
 
   /**
@@ -141,6 +172,28 @@ const AdminSettingsRouting = (() => {
     const exclusive = view.querySelector('#routing-exclusive');
     if (affinity) affinity.addEventListener('change', () => save(affinity, 'key_session_affinity', () => {}));
     if (exclusive) exclusive.addEventListener('change', () => save(exclusive, 'key_exclusive', () => {}));
+
+    // 自用模式：独立路由 self_use_set，切换即生效（无需重启）
+    const selfUseEl = view.querySelector('#selfuse-toggle');
+    if (selfUseEl) {
+      selfUseEl.addEventListener('change', async () => {
+        const on = selfUseEl.checked ? 1 : 0;
+        selfUseEl.disabled = true;
+        try {
+          await Api.call('/api/admin.php?route=self_use_set', {
+            method: 'POST', body: { self_use_mode: on }, csrf: true,
+          });
+          const badge = document.getElementById('selfuse-badge');
+          if (badge) badge.outerHTML = selfUseBadge(on);
+          App.flash(on ? '已开启自用模式' : '已关闭自用模式');
+        } catch (err) {
+          selfUseEl.checked = !selfUseEl.checked;   // 失败拨回原状态
+          AdminCommon.apiErr(err);
+        } finally {
+          selfUseEl.disabled = false;
+        }
+      });
+    }
   }
 
   return { card, mount };
