@@ -1,8 +1,8 @@
 // Argon2id 核心实现（RFC 9106）。
 //
 // 逐段对照 golang.org/x/crypto/argon2 的算法语义重写（该库采用 BSD 许可，
-// 本项目按其公开算法规范实现，不引入该依赖）。正确性由 password_test.go
-// 中与 PHP password_verify 的交叉验证保证。
+// 本项目按其公开算法规范实现，不引入该依赖）。正确性曾以与 PHP password_verify
+// 的交叉验证保证，该验证脚本按项目约定不留在代码库中。
 package password
 
 import (

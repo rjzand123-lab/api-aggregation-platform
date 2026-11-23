@@ -3,7 +3,7 @@
 // 为什么需要：数据库存量里有 $2y$ bcrypt 账号（知识库记录「登录成功时懒迁移为
 // Argon2id」），Go 侧必须能验证这些密码，否则老用户无法登录。
 //
-// 正确性由 password_test.go 与 PHP password_verify 双向交叉验证。
+// 正确性曾与 PHP password_verify 双向交叉验证（验证脚本按项目约定不留在代码库）。
 package password
 
 import (

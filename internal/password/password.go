@@ -2,7 +2,7 @@
 //
 // 为什么手写：标准库不含 Argon2 与 bcrypt，而项目要求 0 外部依赖。
 // 两者都有公开规范，且可用 PHP 的 password_hash/password_verify 作为 oracle
-// 交叉验证（见 password_test.go 的 TestPHPCrossVerify）。
+// 交叉验证（历史上曾以 password_test.go 与 PHP 双向比对，该测试文件按项目约定已删除）。
 //
 // 必须做到位的原因：数据库里已有 Argon2id 与 $2y$ bcrypt 混合存量
 // （知识库：登录成功时把旧 bcrypt 懒迁移为 Argon2id），
