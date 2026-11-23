@@ -54,6 +54,13 @@ func (a *App) ProbeThinkingForSource(sourceID int) bool {
 	if cap := a.CachedThinkCapability(sourceID, model); cap.Known() {
 		return true
 	}
+
+	// 先试「读接口声明」——免费且零额外请求（/v1/models 的数据已在 caps 缓存里）
+	if a.tryCapabilityFromModelsDecl(src, model) {
+		return true
+	}
+
+	// 声明里没有足够信息：退回行为探测（要发真实请求，有成本）
 	_, err := a.probeThinkWithBackoff(src, model)
 	return err == ""
 }
@@ -138,4 +145,40 @@ func (a *App) ProbeMissingSources() int {
 		probed++
 	}
 	return probed
+}
+
+// tryCapabilityFromModelsDecl 试着从已缓存的能力清单（/v1/models 解析结果）推断
+//
+// 为什么优先于行为探测：读声明是免费的（数据已在 caps:<sid> 缓存里），
+// 而行为探测要发若干条真实请求、耗时数秒、还可能触发上游限流。
+//
+// 返回 false 表示声明不足以判定，调用方应改为行为探测。
+func (a *App) tryCapabilityFromModelsDecl(src map[string]any, model string) bool {
+	sid := intOf(src, "id")
+	caps := a.capsFromCache(sid)
+	if len(caps) == 0 {
+		return false
+	}
+	mc, ok := caps[model]
+	if !ok {
+		return false
+	}
+	// capsFromCache 只保留了四个布尔，没有形态信息；
+	// 用它来判断「是否支持思考」这一最低限度事实。
+	if !mc.Reasoning {
+		// 声明明确说不支持思考：直接记一条「无思考能力」，
+		// 这样客户端要关思考时不会白跑一趟上游。
+		a.SaveThinkCapability(sid, model, ThinkCapability{
+			Form:       FormNone,
+			CanDisable: false,
+		})
+		return true
+	}
+	// 声明说支持思考，但**没说用哪个字段形态**，也没说能否关闭。
+	//
+	// 实测：日日新返回 supported_features=[tools,json_mode,reasoning]，
+	// 只说明「支持思考」，对 thinking.type 还是 reasoning_effort 毫无线索。
+	// 所以这里**不猜形态**，返回 false 让调用方走行为探测——
+	// 猜错形态的代价是客户端请求被上游 400，比多探一次昂贵得多。
+	return false
 }

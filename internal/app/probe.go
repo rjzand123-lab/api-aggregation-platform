@@ -298,13 +298,18 @@ func (a *App) ProbeModels(src map[string]any) ProbeResult {
 			continue
 		}
 		models = append(models, id)
-		feats := toStringList(m["supported_features"])
-		mods := toStringList(m["input_modalities"])
+		// 用通用解析器：兼容 OpenRouter 风格 / 聚合器风格 / 顶层布尔三种声明格式
+		// （旧实现只认 supported_features + input_modalities 一种，其余全丢）。
+		decl := ParseModelDecl(m)
 		caps[id] = ModelCaps{
-			Reasoning: containsStr(feats, "reasoning"),
-			Tools:     containsStr(feats, "tools"),
-			JSONMode:  containsStr(feats, "json_mode"),
-			Vision:    containsStr(mods, "image"),
+			Reasoning: boolVal(decl.Reasoning),
+			Tools:     boolVal(decl.Tools),
+			JSONMode:  boolVal(decl.JSONMode),
+			Vision:    boolVal(decl.Vision),
+		}
+		// 声明里若带思考字段形态线索，直接记下来——省掉一次行为探测。
+		if cap, ok := ThinkCapabilityFromDecl(decl); ok {
+			a.SaveThinkCapability(intOf(src, "id"), id, cap)
 		}
 	}
 	return ProbeResult{OK: true, Models: models, Caps: caps, URL: mURL}
