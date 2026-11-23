@@ -1,0 +1,91 @@
+// 思考能力缓存的读写
+//
+// 能力探测本身较贵（要发若干条真实请求），所以探测结果必须缓存，
+// 主请求路径只读缓存、绝不承担探测开销。
+//
+// 缓存键与 TTL：
+//
+//	thinkcap:<源id>:<模型>   TTL 24h
+//
+// 为什么是 24h 而不是永久：上游会升级（以前不认的字段后来认了、
+// 以前不能关思考后来能关了），永久固化会让结论越来越过时。
+// 24h 后自动重新探测，代价可接受。
+//
+// 探测逻辑见 thinking_probe.go，形态渲染见 thinking_render.go。
+package app
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+)
+
+// thinkProbeCacheKey 探测结果缓存键（按源+模型）
+func thinkProbeCacheKey(sourceID int, model string) string {
+	return "thinkcap:" + itoa(sourceID) + ":" + model
+}
+
+// thinkCapCache 序列化形态（ThinkCapability 含 slice，转成可存字符串）
+type thinkCapCache struct {
+	Form       string   `json:"form"`
+	CanDisable bool     `json:"can_disable"`
+	Efforts    []string `json:"efforts"`
+	DefaultOn  bool     `json:"default_on"`
+	ProbedAt   int64    `json:"probed_at"`
+}
+
+// CachedThinkCapability 读缓存的探测结果；无缓存返回零值
+func (a *App) CachedThinkCapability(sourceID int, model string) ThinkCapability {
+	if sourceID <= 0 || model == "" {
+		return ThinkCapability{}
+	}
+	raw, err := a.Redis.Get(thinkProbeCacheKey(sourceID, model))
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return ThinkCapability{}
+	}
+	var c thinkCapCache
+	if json.Unmarshal([]byte(raw), &c) != nil {
+		return ThinkCapability{}
+	}
+	cap := ThinkCapability{
+		Form:       thinkFieldForm(c.Form),
+		CanDisable: c.CanDisable,
+		DefaultOn:  c.DefaultOn,
+	}
+	for _, e := range c.Efforts {
+		cap.Efforts = append(cap.Efforts, Effort(e))
+	}
+	return cap
+}
+
+// SaveThinkCapability 存探测结果（TTL 24h：上游可能升级，不宜永久固化）
+func (a *App) SaveThinkCapability(sourceID int, model string, cap ThinkCapability) {
+	if sourceID <= 0 || model == "" || !cap.Known() {
+		return
+	}
+	c := thinkCapCache{
+		Form:       string(cap.Form),
+		CanDisable: cap.CanDisable,
+		DefaultOn:  cap.DefaultOn,
+		ProbedAt:   time.Now().Unix(),
+	}
+	for _, e := range cap.Efforts {
+		c.Efforts = append(c.Efforts, string(e))
+	}
+	if b, err := json.Marshal(c); err == nil {
+		a.Redis.SetEX(thinkProbeCacheKey(sourceID, model), 86400, string(b))
+	}
+}
+
+// ResolveThinkCapability 取该源/模型的思考能力
+//
+// 优先级：Redis 探测缓存 → 源手动配置 → 未知
+//
+// 不在这里做在线探测：那是耗时操作，不能挂在请求路径上。
+// 在线探测由后台「测试连接 / 探测能力」显式触发，或由调度补探。
+func (a *App) ResolveThinkCapability(src map[string]any, model string) ThinkCapability {
+	if cap := a.CachedThinkCapability(intOf(src, "id"), model); cap.Known() {
+		return cap
+	}
+	return CapabilityFromConfig(src)
+}

@@ -17,10 +17,6 @@
 //     对 enable_thinking 源发 false——各说各的方言，别混着发。
 package app
 
-import (
-	"strings"
-)
-
 // ThinkCapability 某个源/模型对思考的支持能力
 //
 // 由自动探测得出（见 ProbeThinkCapability），探测失败时回退到
@@ -198,81 +194,4 @@ func renderOn(body map[string]any, form thinkFieldForm, effort Effort, budget in
 		return body, true
 	}
 	return body, false
-}
-
-// effortSupported 该档位是否在支持列表里
-func effortSupported(list []Effort, e Effort) bool {
-	for _, x := range list {
-		if x == e {
-			return true
-		}
-	}
-	return false
-}
-
-// effortOrder 档位从低到高的排序值，用于「最接近档位」计算
-func effortOrder(e Effort) int {
-	switch e {
-	case EffortNone:
-		return 0
-	case EffortLow:
-		return 1
-	case EffortMedium:
-		return 2
-	case EffortHigh:
-		return 3
-	case EffortXHigh:
-		return 4
-	}
-	return 2
-}
-
-// nearestEffort 在支持列表里取与目标最接近的档位
-func nearestEffort(list []Effort, want Effort) Effort {
-	if len(list) == 0 {
-		return want
-	}
-	target := effortOrder(want)
-	best := list[0]
-	bestDiff := absInt(effortOrder(best) - target)
-	for _, e := range list[1:] {
-		d := absInt(effortOrder(e) - target)
-		if d < bestDiff {
-			best, bestDiff = e, d
-		}
-	}
-	return best
-}
-
-func absInt(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
-
-// CapabilityFromConfig 从源配置推断能力（探测失败时的降级路径）
-//
-// 后台可给源配 thinking_protocol（存 api_sources.extra_headers 旁边太脏，
-// 这里优先读 settings 之外的新列；没有配置时返回零值=未知）。
-//
-// form 为空时按源 protocol 猜一个最可能的（仅启发式，标注为未知更诚实）。
-func CapabilityFromConfig(src map[string]any) ThinkCapability {
-	if src == nil {
-		return ThinkCapability{}
-	}
-	raw := strings.ToLower(strings.TrimSpace(strOf(src, "thinking_protocol")))
-	switch raw {
-	case "thinking_object":
-		return ThinkCapability{Form: FormThinkingObject, CanDisable: true,
-			Efforts: []Effort{EffortLow, EffortMedium, EffortHigh}}
-	case "reasoning_effort":
-		return ThinkCapability{Form: FormReasoningEffort, CanDisable: true,
-			Efforts: []Effort{EffortNone, EffortLow, EffortMedium, EffortHigh}}
-	case "enable_thinking":
-		return ThinkCapability{Form: FormEnableThinking, CanDisable: true}
-	case "none", "unsupported":
-		return ThinkCapability{Form: FormNone}
-	}
-	return ThinkCapability{} // 未配置 = 未知
 }
