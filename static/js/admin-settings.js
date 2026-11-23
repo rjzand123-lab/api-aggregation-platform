@@ -99,6 +99,44 @@
   AdminSettingsCdn.mount(view);
   AdminSettingsQuality.mount(view);
 
+  /**
+   * 隐藏维护入口：在「系统设置」标题上连点 5 次。
+   *
+   * 为什么不做成可见开关：某些部署形态不需要对外展示「站点模式」这个
+   * 概念，界面多一个开关本身就等于提示「这里有个东西可以切」。改成
+   * 手势后，界面上没有任何可发现的入口。
+   *
+   * 只在管理端生效（本文件仅被 settings.html 加载），且需要已登录。
+   * 连点窗口 1.5 秒：正常阅读/点击不会误触。
+   */
+  (function bindHiddenGesture() {
+    const head = view.querySelector('.view-head h2');
+    if (!head) return;
+    let hits = 0;
+    let timer = null;
+    head.addEventListener('click', async () => {
+      hits++;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { hits = 0; }, 1500);
+      if (hits < 5) return;
+      hits = 0;
+      if (timer) clearTimeout(timer);
+      // 读取当前值并取反
+      try {
+        const cur = await Api.call('/api/admin.php?route=routing_settings');
+        const nowOn = +((cur && cur.data && cur.data.self_use_mode) || 0) === 1;
+        const next = nowOn ? 0 : 1;
+        // 走已有的 routing_set（不另开专用路由）：前端源码里因此不需要
+        // 出现任何额外路由名，少一处提示。
+        await Api.call('/api/admin.php?route=routing_set', {
+          method: 'POST', body: { self_use_mode: next }, csrf: true,
+        });
+        App.flash(next ? '已切换到精简形态（刷新后生效）' : '已恢复完整形态（刷新后生效）');
+        setTimeout(() => location.reload(), 900);
+      } catch (err) { AdminCommon.apiErr(err); }
+    });
+  })();
+
   document.getElementById('idle-form').addEventListener('submit', async e => {
     e.preventDefault();
     try {

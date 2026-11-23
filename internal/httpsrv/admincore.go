@@ -1458,6 +1458,24 @@ func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request, route str
 				s.App.SettingPut(k, itoa(boolToIntVal(v)))
 			}
 		}
+		// 站点形态开关：并进 routing_set，**不单独暴露一个路由名**（2026-11-24）
+		//
+		// 为什么不单开路由：前端 JS 里出现 /route=self_use_set 这样的字符串，
+		// 本身就在提示「有个叫自用模式的东西」。并进已有的 routing_set 后，
+		// 前端只需多发一个普通字段，源码里没有任何额外提示。
+		//
+		// 同时保留原先的 self_use_set 路由（运维脚本/旧书签仍可用），两条路径
+		// 写同一个键，互不冲突。
+		if v, ok := body["self_use_mode"]; ok {
+			on := boolToIntVal(v)
+			if err := s.App.SettingPut(app.SettingSelfUseMode, itoa(on)); err != nil {
+				apiErr(w, "保存失败", 500)
+				return
+			}
+			if on == 1 {
+				s.App.SettingPut("register_enabled", "0")
+			}
+		}
 		apiOK(w, map[string]any{})
 
 	case "debug_status":

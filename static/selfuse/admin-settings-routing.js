@@ -1,6 +1,6 @@
 /* ============================================================
    管理后台 · 系统设置 /「路由与模型 ID」卡片（admin-settings-routing.js）
-   职责：渲染两个运行时开关 + 切换即保存（无需改数据库/重启）
+   职责：渲染运行时开关 + 切换即保存（无需改数据库/重启）
    后端：GET  /api/admin.php?route=routing_settings  → { use_abilities, expose_bare }
          POST /api/admin.php?route=routing_set       → { message }
    用法：admin-settings-20261110.js 先 card(初始值) 拼进页面，再 mount(view) 绑定事件。
@@ -31,7 +31,63 @@ const AdminSettingsRouting = (() => {
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <b>路由与模型 ID</b>
         ${bareBadge(bare)}
-      </div>`;
+      </div>
+      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+        两个开关都是<b>运行时生效</b>的：切换即保存，不需要改数据库，也不用重启服务。
+        开关后端行为与设置页其它项一致，仅管理员可改。
+      </p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;">
+        <div>
+          <label class="sw">
+            <input type="checkbox" id="routing-abilities" ${abilities ? 'checked' : ''}>
+            <span class="sw-track"><span class="sw-knob"></span></span>
+            <span class="sw-label">路由用 abilities 索引</span>
+          </label>
+          <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+            开启后选源走预建索引（上游多了更快）；关闭则回退逐源扫描（旧逻辑）。<br>
+            索引在保存 API 源时自动重建。
+          </p>
+        </div>
+        <div>
+          <label class="sw">
+            <input type="checkbox" id="routing-bare" ${bare ? 'checked' : ''}>
+            <span class="sw-track"><span class="sw-knob"></span></span>
+            <span class="sw-label">兼容裸模型名调用</span>
+          </label>
+          <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+            /v1/models 的模型 ID <b>始终</b>按「模型命名模式」输出（档位前缀或族前缀）；<br>
+            此开关只决定是否额外接受<b>裸模型名</b>调用，方便旧客户端过渡；关闭后只认列表里的完整 ID。
+          </p>
+        </div>
+        <div>
+          <label class="sw">
+            <input type="checkbox" id="routing-affinity" ${affinity ? 'checked' : ''}>
+            <span class="sw-track"><span class="sw-knob"></span></span>
+            <span class="sw-label">会话粘性（默认值）</span>
+          </label>
+          <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+            同一段对话始终用<b>同一把密钥</b>。<br>
+            反代渠道的上游本来就不允许第三方转发，同一对话在多账号间来回切换是明显的风控特征。
+            会话标识优先取 <span class="mono">X-Session-Id</span> 等请求头，取不到则用
+            「system + 首条 user」的内容指纹兜底。<br>
+            渠道弹窗里可单独覆盖（跟随 / 开 / 关）。<b>默认关闭。</b>
+          </p>
+        </div>
+        <div>
+          <label class="sw">
+            <input type="checkbox" id="routing-exclusive" ${exclusive ? 'checked' : ''}>
+            <span class="sw-track"><span class="sw-knob"></span></span>
+            <span class="sw-label">密钥独占（默认值）</span>
+          </label>
+          <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+            某密钥正在处理请求时，其它请求<b>直接越过它</b>改用别的密钥。<br>
+            目的是不把单个账号的每日额度瞬间打满（WorkBuddy 这类每日限额渠道尤其明显），
+            也避免同一账号被并发请求打出异常流量特征。<br>
+            渠道弹窗里可单独覆盖。<b>默认关闭</b>（普通源一把 key 就是一条通道，开了会降低并发）。
+          </p>
+        </div>
+      </div>
+    </div>`;
   }
 
   /**
