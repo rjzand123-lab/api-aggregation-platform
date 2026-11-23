@@ -250,25 +250,43 @@ func countMsgList(v any) int {
 	return len(list)
 }
 
-// sessionBindKey 会话绑定键（带客户端密钥 id，避免不同用户互相干扰）
+// sessionBindKey 会话绑定键（客户端密钥 id + 源 id + 会话指纹）
 //
-// 为什么要掺 clientKeyID：会话指纹是内容哈希，两个不同用户**可能**发同一段
+// 为什么必须掺 clientKeyID：会话指纹是内容哈希，两个不同用户**可能**发同一段
 // 提示词（比如都用同一个模板）。不隔离的话，用户 A 的对话会把用户 B 的请求
 // 绑到 A 的账号上——既串号又不安全。
-func sessionBindKey(clientKeyID int, fingerprint string) string {
-	return "sess:" + itoa(clientKeyID) + ":" + fingerprint
+//
+// 为什么还必须掺 sourceID（2026-11-23 修复「同一对话仍换账号」）：
+//
+//	密钥 id 是 source_keys 表的全局主键，**不同源之间不通用**。若绑定键不含
+//	源 id，一次 failover 切到备源（源 9）并成功后，会把绑定写成源 9 的密钥 id
+//	（如 402）；之后回到源 79 读到的就是 402 —— 而 402 根本不在源 79 的候选
+//	列表里，orderKeysBySession 找不到它，只能退回随机顺序 → 账号漂移。
+//
+//	实测证据（2026-11-23 22:47）：
+//	  47078 源79 密钥469 → 写入 {k:469}
+//	  47079 源9  密钥402 → 覆盖成 {k:402}   ← 跨源污染
+//	  47080 源9  密钥404 → 覆盖成 {k:404}
+//	  47081 源79 密钥473 ← 读到 404，不在源79候选里 → 随机挑了 473
+//	  47082 源79 密钥469 ← 重新绑定后回到 469
+//
+//	掺入源 id 后，每个源各自维护自己的绑定，互不干扰。
+func sessionBindKey(clientKeyID, sourceID int, fingerprint string) string {
+	return "sess:" + itoa(clientKeyID) + ":" + itoa(sourceID) + ":" + fingerprint
 }
 
-// SessionBindGet 查该会话已绑定的密钥 id（0 = 未绑定或已判定为新对话）
+// SessionBindGet 查该会话在**该源**上已绑定的密钥 id（0 = 未绑定或已判定为新对话）
 //
+// sourceID 必须传：密钥 id 在不同源之间不通用，绑定必须按源隔离
+// （否则 failover 切源会互相覆盖，详见 sessionBindKey 注释）。
 // msgCount 为本次请求的 messages 条数。若比上次记录的**少**，说明消息数
 // 回退了 —— 同一段对话不可能变短，故判定为「新的对话」，返回 0 不继承。
 // msgCount 传 0 表示调用方不提供该信息（退回旧行为：只按指纹绑定）。
-func (a *App) SessionBindGet(clientKeyID int, fingerprint string, msgCount int) int {
+func (a *App) SessionBindGet(clientKeyID, sourceID int, fingerprint string, msgCount int) int {
 	if fingerprint == "" {
 		return 0
 	}
-	raw, err := a.Redis.Get(sessionBindKey(clientKeyID, fingerprint))
+	raw, err := a.Redis.Get(sessionBindKey(clientKeyID, sourceID, fingerprint))
 	if err != nil {
 		return 0
 	}
@@ -283,8 +301,8 @@ func (a *App) SessionBindGet(clientKeyID int, fingerprint string, msgCount int) 
 	return st.KeyID
 }
 
-// SessionBindSet 把会话绑定到某密钥（续期 TTL，同时记录本次消息数）
-func (a *App) SessionBindSet(clientKeyID int, fingerprint string, keyID int, msgCount int) {
+// SessionBindSet 把会话在该源上绑定到某密钥（续期 TTL，同时记录本次消息数）
+func (a *App) SessionBindSet(clientKeyID, sourceID int, fingerprint string, keyID int, msgCount int) {
 	if fingerprint == "" || keyID <= 0 {
 		return
 	}
@@ -292,7 +310,7 @@ func (a *App) SessionBindSet(clientKeyID int, fingerprint string, keyID int, msg
 	if err != nil {
 		return
 	}
-	a.Redis.SetEX(sessionBindKey(clientKeyID, fingerprint), sessionBindTTL, string(b))
+	a.Redis.SetEX(sessionBindKey(clientKeyID, sourceID, fingerprint), sessionBindTTL, string(b))
 }
 
 // ---------------------------------------------------------------- 密钥租约

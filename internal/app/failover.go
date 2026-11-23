@@ -43,6 +43,12 @@ const (
 type bindCtx struct {
 	// ClientKeyID 客户端密钥 id（会话绑定的隔离维度）
 	ClientKeyID int
+	// SourceID 当前源 id（会话绑定的隔离维度）
+	//
+	// 必须按源隔离：密钥 id 是 source_keys 的全局主键，不同源不通用。
+	// 不含源 id 时，failover 切到备源成功后会把绑定写成备源的密钥 id，
+	// 回到原源就读到一把不在自己候选里的 id → 账号漂移（实测复现）。
+	SourceID int
 	// Fingerprint 会话指纹（空 = 无法识别会话，不做绑定）
 	Fingerprint string
 	// MsgCount 本次请求的 messages 条数（识别「换了新对话」用）
@@ -203,6 +209,7 @@ func (a *App) ProxyWithFailover(
 		}
 		bctx = bindCtx{
 			ClientKeyID: client.KeyID,
+			SourceID:    intOf(src, "id"),
 			Fingerprint: fp,
 			MsgCount:    countMsgList(body["messages"]),
 			Affinity:    affinity,
@@ -436,7 +443,7 @@ func (a *App) trySourceKeys(
 		// 未绑定时保持洗牌顺序（首次请求随机挑一个，然后绑定它）。
 		boundKeyID := 0
 		if bctx.Affinity && bctx.Fingerprint != "" {
-			boundKeyID = a.SessionBindGet(bctx.ClientKeyID, bctx.Fingerprint, bctx.MsgCount)
+			boundKeyID = a.SessionBindGet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount)
 			if boundKeyID > 0 {
 				shuffled = orderKeysBySession(shuffled, boundKeyID)
 			}
@@ -445,9 +452,13 @@ func (a *App) trySourceKeys(
 		// 「未绑定→随机挑」「绑定的密钥被跳过→顺位换人」两种情形。
 		// 只在粘性开启时输出（粘性关闭时这行毫无意义且会刷屏）。
 		if bctx.Affinity {
-			log.Printf("会话粘性: key=%d src=%d fp=%s msgs=%d bound=%d 首选=%d 候选=%d",
-				bctx.ClientKeyID, intOf(src, "id"), truncateRunes(bctx.Fingerprint, 8),
-				bctx.MsgCount, boundKeyID, firstKeyID(shuffled), len(shuffled))
+			hit := "否"
+			if boundKeyID > 0 && len(shuffled) > 0 && intOf(shuffled[0], "id") == boundKeyID {
+				hit = "是"
+			}
+			log.Printf("会话粘性: key=%d src=%d fp=%s msgs=%d bound=%d 命中=%s 首选=%d 候选=%d",
+				bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8),
+				bctx.MsgCount, boundKeyID, hit, firstKeyID(shuffled), len(shuffled))
 		}
 
 		for _, sk := range shuffled {
@@ -612,7 +623,7 @@ func (a *App) trySourceKeys(
 				// 若不更新，后续请求还会先试那个已失效的，白白多打一次上游。
 				// 以「本次真正成功的密钥」为准，绑定始终指向当前可用且账号稳定的那把。
 				if bctx.Affinity && bctx.Fingerprint != "" {
-					a.SessionBindSet(bctx.ClientKeyID, bctx.Fingerprint, keyID, bctx.MsgCount)
+					a.SessionBindSet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, keyID, bctx.MsgCount)
 				}
 				return &FailoverResult{Result: at, Source: src, SourceKey: sk}
 			}
