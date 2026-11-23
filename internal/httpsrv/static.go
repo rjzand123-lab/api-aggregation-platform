@@ -7,6 +7,7 @@
 package httpsrv
 
 import (
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -69,10 +70,30 @@ func (s *Server) staticHandler() http.Handler {
 		//   从未存在过的路径完全一致，无法区分。
 		//
 		// 判定放在静态层而非前端 JS：直接输入 URL 也要挡住，不能只靠菜单隐藏。
-		if s.App != nil && s.App.SelfUseModeOn() {
+		selfUse := s.App != nil && s.App.SelfUseModeOn()
+		if selfUse {
 			if app.SelfUseHidesPage(p) || app.SelfUseHidesAdminPage(p) {
 				http.NotFound(w, r)
 				return
+			}
+			// 资源替代：前端 JS/HTML 本身也要换成不含敏感逻辑的版本。
+			//
+			// 为什么不能只靠「运行时隐藏」：JS/HTML 是浏览器必须下载才能
+			// 运行的源码，条件分支不渲染时，文件里仍留着「余额」「注册」
+			// 字样——F12 或直接访问该 URL 就能看到。必须换掉内容本身。
+			if name, ok := app.SelfUseAssetOverride(p); ok {
+				alt := filepath.Join(root, "static", "selfuse", name)
+				if _, err := os.Stat(alt); err == nil {
+					// 替代版不缓存：开关切换后要立刻拿到正确版本，
+					// 否则浏览器可能用旧副本继续显示价格区。
+					h := w.Header()
+					h.Set("Cache-Control", "no-store")
+					http.ServeFile(w, r, alt)
+					return
+				}
+				// 替代文件缺失：退回原文件并记日志（宁可显示旧内容，
+				// 也不要因为缺文件让整页脚本加载失败）
+				log.Printf("自用模式：替代资源缺失 %s（期望 static/selfuse/%s），已回退原文件", p, name)
 			}
 		}
 		// 绝不把 .php 当静态文件输出。
@@ -109,6 +130,22 @@ func (s *Server) staticHandler() http.Handler {
 			}
 			idx := filepath.Join(full, "index.html")
 			if _, err := os.Stat(idx); err == nil {
+				// 自用模式：目录首页同样要换替代版本（2026-11-23）
+				//
+				// 访问 / 时 r.URL.Path 是 "/" 而非 "/index.html"，走的正是
+				// 这个目录分支——若只在上面的精确路径匹配里做替代，首页
+				// 会绕过替代直接输出原文件（实测：/ 仍返回含价格区的原版）。
+				if selfUse {
+					if name, ok := app.SelfUseAssetOverride(p + "index.html"); ok {
+						alt := filepath.Join(root, "static", "selfuse", name)
+						if _, err := os.Stat(alt); err == nil {
+							w.Header().Set("Cache-Control", "no-store")
+							http.ServeFile(w, r, alt)
+							return
+						}
+						log.Printf("自用模式：替代资源缺失 %s（期望 static/selfuse/%s），已回退原文件", p+"index.html", name)
+					}
+				}
 				http.ServeFile(w, r, idx)
 				return
 			}
