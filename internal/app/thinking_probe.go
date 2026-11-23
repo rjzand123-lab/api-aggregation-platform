@@ -260,3 +260,29 @@ func thinkProbeSawReasoning(body []byte) bool {
 	}
 	return false
 }
+
+// ProbeSourceKey 取该源第一个可用密钥的明文（供外部诊断工具调用）
+func (a *App) ProbeSourceKey(sourceID int) string {
+	var src map[string]any
+	row, err := a.DB.QueryRow("SELECT * FROM api_sources WHERE id=?", sourceID)
+	if err != nil || row == nil {
+		return ""
+	}
+	src = row
+	return a.probeKey(src)
+}
+
+// LoadSource 按 id 读源（供外部诊断工具调用）
+func (a *App) LoadSource(sourceID int) map[string]any {
+	row, err := a.DB.QueryRow("SELECT * FROM api_sources WHERE id=?", sourceID)
+	if err != nil {
+		return nil
+	}
+	return row
+}
+
+// StringOfPublic 取 map 里的字符串（供外部诊断工具调用）
+func StringOfPublic(v any) string {
+	s, _ := v.(string)
+	return s
+}

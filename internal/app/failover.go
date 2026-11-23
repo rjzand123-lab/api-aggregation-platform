@@ -401,6 +401,14 @@ func (a *App) trySourceKeys(
 			}
 			at := a.attempt(ctx, src, sk, keyPlain, sendBody, stream)
 
+			// 上游明确拒绝「关闭思考」：不是网关翻译错了，而是该源确实没这能力。
+			// 记住它，后续请求直接在准备阶段拒绝，不再白打一次上游。
+			if !at.OK && at.HTTP == 400 && ThinkingDisableRejected(at.Body) {
+				a.recordThinkingDisableUnsupported(intOf(src, "id"), clientModel)
+				at.Error = "该渠道不支持关闭思考（上游原文：" +
+					truncateRunes(string(at.Body), 120) + "）"
+			}
+
 			// 上游 400 且错误像参数问题：逐级降级重试。
 			//
 			// 为什么要「逐级」而不是一次砍到底（2026-11-23 实测结论）：

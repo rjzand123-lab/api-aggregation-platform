@@ -259,21 +259,26 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 	// 1) 按源映射模型名
 	out["model"] = SourceMapModel(src, model)
 
-	// 2) 思考语义归一 + 按源翻译（必须在其它归一之前做）
+	// 2) 通用字段适配（思考 / 输出上限 / 停止词 …）
 	//
-	// 顺序很关键：要先从**客户端原始请求体**解析意图（body，不是 out），
-	// 再按该源实际认的形态重建字段。若放在 NormalizeReasoningEffort 之后，
-	// 客户端那些非标准表达（preserve_thinking / enable_thinking）已经被
-	// 前面的逻辑动过，意图就解析不准了。
-	intent := ParseClientIntent(body)
-	if !intent.IsZero() {
-		cap := a.ResolveThinkCapability(src, model)
-		rr := RenderThinking(out, intent, cap)
-		if rr.Reject != "" {
-			return out, rr.Reject
-		}
-		out = rr.Body
+	// 统一走 field_adapt.go 的流水线：识别语义 → 归一 → 按上游形态渲染。
+	// 顺序很关键：必须基于**客户端原始请求体**（body）识别，再改写 out；
+	// 若放在各字段归一之后，客户端那些非标准表达已经被前面的逻辑动过，
+	// 语义就识别不准了。
+	//
+	// 反代渠道（workbuddy/trae 等）内部直接原样透传，不做语义改写。
+	adapt := a.AdaptFields(out, AdaptContext{
+		App:      a,
+		Source:   src,
+		SourceID: intOf(src, "id"),
+		Model:    model,
+		Proto:    strOf(src, "protocol"),
+	})
+	if adapt.Reject != "" {
+		return out, adapt.Reject
 	}
+	out = adapt.Body
+	intent := ParseClientIntent(body)
 
 	// 3) tools 归一化
 	//
