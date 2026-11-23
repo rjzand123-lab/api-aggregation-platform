@@ -84,7 +84,12 @@ func main() {
 		log.Printf("警告: 加密密钥不可用（%s/.keys/enc.key），上游密钥将无法解密", *root)
 	}
 
-	// 启动自检：确认数据库结构与 Go 实现匹配（不做自动迁移，见 schemacheck.go）
+	// 幂等增量迁移（只新增表/列/索引，见 migrate.go）。
+	// 必须在自检**之前**：自检要求「Go 会用到的列必须存在」，
+	// 而新功能新增的列正是由迁移补齐的。迁移失败只告警，由自检给出明确报错。
+	a.RunMigrations()
+
+	// 启动自检：确认数据库结构与 Go 实现匹配（见 schemacheck.go）
 	if err := a.CheckSchema().Error(); err != nil {
 		log.Printf("%v", err)
 		os.Exit(1)

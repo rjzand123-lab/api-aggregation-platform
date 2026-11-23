@@ -121,64 +121,6 @@ const RelayOps = (() => {
       }
     }
 
-    /**
-     * 设备身份设置：给选中的账号换一组新设备号。
-     *
-     * 下拉里的账号来自「账号凭据」区每一行的 account_key：
-     *   - 已保存的账号有 account_key（服务端派生，uid 或 k: 前缀）
-     *   - 新加未保存的行还没有，先保存再换
-     */
-    function bindDevice() {
-      const sel = document.getElementById('relay-device-account');
-      const btn = document.getElementById('relay-device-reset');
-      const tip = document.getElementById('relay-device-tip');
-      const out = document.getElementById('relay-device-result');
-      if (!sel || !btn) return;
-
-      const collect = () => {
-        const rows = Array.from(document.querySelectorAll('#skey-list .skey-row'));
-        sel.innerHTML = rows.map((row, i) => {
-          const key = row.dataset.accountKey || '';
-          const note = (row.querySelector('.skey-note') || {}).value || '';
-          const label = note || (key ? key.slice(0, 12) : '未保存账号 ' + (i + 1));
-          // 没有 account_key 的行不能换设备号（服务端定位不到）
-          return `<option value="${escAttr(key)}"${key ? '' : ' disabled'}>${escAttr(label)}${key ? '' : '（需先保存）'}</option>`;
-        }).join('') || '<option value="">还没有账号</option>';
-        if (tip) {
-          tip.textContent = rows.some(r => r.dataset.accountKey)
-            ? '选一个账号，点右侧按钮即可为该账号换一组新的设备号（只影响该账号）。'
-            : '还没有已保存的账号——先把凭据保存，再回来换设备号。';
-        }
-      };
-
-      sel.addEventListener('focus', collect);
-      sel.addEventListener('mousedown', collect);
-      collect();
-
-      btn.addEventListener('click', async () => {
-        const accountKey = sel.value || '';
-        if (!accountKey) { App.flash('请先选择一个已保存的账号', true); return; }
-        const sid = ctx.sourceId ? ctx.sourceId() : 0;
-        if (!sid) { App.flash('请先保存这个渠道，再更换设备号', true); return; }
-        btn.disabled = true;
-        const label = btn.textContent;
-        btn.textContent = '更换中…';
-        try {
-          const r = await call('relay_device_reset', { source_id: sid, account_key: accountKey });
-          if (out) {
-            out.style.display = '';
-            out.textContent = '已更换：Machine-ID ' + String(r.machine_id || '').slice(0, 12)
-              + '… / Session-ID ' + String(r.session_id || '').slice(0, 12) + '…（立即生效）';
-          }
-        } catch (e) {
-          App.flash('更换失败：' + e.message, true);
-        } finally {
-          btn.disabled = false;
-          btn.textContent = label;
-        }
-      });
-    }
-
     /** 自动化设置：积分刷新间隔 + 签到模式 */
     function bindAutomation() {
       const sel = document.getElementById('relay-credits-interval');
@@ -281,7 +223,10 @@ const RelayOps = (() => {
       })[ch]);
     }
 
-    return { login, stopPoll, fetchModels, probe, bindDevice, bindAutomation };
+    // bindDevice 已移除（2026-11-23，需求第 10 条）：
+    // 设备身份改到「账号凭据」区每一行自己的按钮上（SourceAccountDevice），
+    // 不再需要在面板底部先选账号再点按钮。
+    return { login, stopPoll, fetchModels, probe, bindAutomation };
   }
 
   return { create };

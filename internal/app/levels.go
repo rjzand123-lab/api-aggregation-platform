@@ -143,13 +143,31 @@ func (a *App) UserBalance(userID int) float64 {
 	return floatOf(row, "balance")
 }
 
-// RuntimeDebugOn 运行期调试开关是否开启（runtime/debug.on）
+// RuntimeDebugOn 运行期调试开关是否开启
+//
+// 双写任一为真即视为开启（与 SetRuntimeDebug 的写入方式对称）：
+//  1. settings 表的 debug_runtime（后台按钮的主存储）
+//  2. runtime/debug.on 标记文件（运维可直接 touch/rm 切换，无需进后台）
+//
+// 为什么必须读文件：早期实现只写不读，文件成了永久无人读取的死代码——
+// 运维按注释「touch runtime/debug.on 即可开启调试」操作后毫无效果，
+// 排查时还会误判「开关坏了」。这里补上读取，让写入的两处都真正生效。
 func (a *App) RuntimeDebugOn() bool {
-	row, err := a.DB.QueryRow("SELECT svalue FROM settings WHERE skey = 'debug_runtime' LIMIT 1")
-	if err != nil || row == nil {
+	if row, err := a.DB.QueryRow("SELECT svalue FROM settings WHERE skey = 'debug_runtime' LIMIT 1"); err == nil && row != nil {
+		if strOf(row, "svalue") == "1" {
+			return true
+		}
+	}
+	return a.debugFileOn()
+}
+
+// debugFileOn runtime/debug.on 标记文件是否存在（运维手动开关通道）
+func (a *App) debugFileOn() bool {
+	if a.Cfg.RuntimeDir == "" {
 		return false
 	}
-	return strOf(row, "svalue") == "1"
+	_, err := os.Stat(filepath.Join(a.Cfg.RuntimeDir, "debug.on"))
+	return err == nil
 }
 
 // SetRuntimeDebug 切换运行期调试开关

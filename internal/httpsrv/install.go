@@ -198,7 +198,7 @@ func (s *Server) installRun(w http.ResponseWriter, r *http.Request) {
 			"admin_user":       res.AdminUser,
 			"admin_password":   res.AdminPassword,
 			"config_path":      cfgPath,
-			"login_url":        "/yqapi/login.html",
+			"login_url":        s.AdminLoginURL(),
 		},
 	})
 }

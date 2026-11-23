@@ -592,8 +592,20 @@ return 0
 `
 
 // SetNXEx 仅当键不存在时写入，并设置过期秒数
+//
+// 2026-11-23 修复：此前用 DoPrefixed 调 EVAL，而 DoPrefixed 会把 **args[1]**
+// 加上前缀——EVAL 的 args[1] 是 Lua 脚本本身，不是 key！
+// 结果是脚本被改成 "aiapi:local c = redis.call(...)"，Lua 直接编译失败，
+// 本函数永远返回 (false, err)。调用方（kiro 的 refresh 锁、密钥独占租约）
+// 因此全部失效：锁永远抢不到，独占永远认为「已被占用」。
+//
+// 正确写法与 IncrWithTTL/IncrWithTTLReset 一致：用 Do 直发，
+// 手动给 KEYS[1] 加前缀，脚本保持原样。
 func (p *Pool) SetNXEx(key string, val any, ttlSeconds int) (bool, error) {
-	v, err := p.DoPrefixed("EVAL", setNxExScript, 1, key, val, ttlSeconds)
+	if ttlSeconds < 1 {
+		ttlSeconds = 1
+	}
+	v, err := p.Do("EVAL", setNxExScript, 1, p.cfg.Prefix+key, val, ttlSeconds)
 	if err != nil {
 		return false, err
 	}

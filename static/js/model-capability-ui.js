@@ -34,19 +34,40 @@ const ModelCapabilityUI = (() => {
    */
   function html(m, i) {
     const cap = m.cap || {};
+    // 2026-11-23（第 12 条）：四个控件全部改成「浮动标签」结构。
+    //
+    // 原来只有 placeholder、没有可见标签，输入内容后 placeholder 消失，
+    // 就不知道这一格是什么了（「窗口」到底是上下文窗口还是最大输出？）。
+    // 现在标签浮在边框线上，任何时候都在。
+    //
+    // 结构必须是 input 在前、label 在后（CSS 用相邻兄弟选择器 + :placeholder-shown），
+    // 且 input 的 placeholder 必须是「一个空格」——空串会让 :placeholder-shown
+    // 恒为 false，标签就永远浮着不落回中间。
     return `
-      <input type="number" class="mi-ctxw-input" data-i="${i}" min="0" max="20000000" step="1000"
-        placeholder="窗口" value="${cap.context_window ? +cap.context_window : ''}"
-        title="模型上下文窗口（token，如 128000）。留空=未知：上下文模块对该模型走「透明模式」，绝不裁剪">
-      <input type="number" class="mi-maxout-input" data-i="${i}" min="0" max="1000000" step="256"
-        placeholder="最大输出" value="${cap.max_output_tokens ? +cap.max_output_tokens : ''}"
-        title="最大输出 token（如 8192）。留空=未知：预算计算只按客户端 max_tokens 预留">
-      <select class="mi-tools-sel" data-i="${i}" title="是否支持工具调用（tools）。选「不支持」且开启参数分级时，带 tools 的请求会被明确拒绝而不是静默摘掉">
-        ${TRISTATE(cap.supports_tools, '工具:未知', '工具:支持', '工具:不支持')}
-      </select>
-      <select class="mi-ctxmode-sel" data-i="${i}" title="上下文模式：跟随=用全局设置；透明=不裁剪只告警；平衡=超预算按完整轮次裁剪；保护=用窗口 60% 的更严预算">
-        ${TRISTATE(cap.context_mode === 2 ? 2 : (cap.context_mode === 1 ? 1 : (cap.context_mode === 0 ? 0 : '')), '上下文:跟随', '上下文:平衡', '上下文:透明', 2, '上下文:保护')}
-      </select>`;
+      <span class="flabel">
+        <input type="number" class="mi-ctxw-input" data-i="${i}" min="0" max="20000000" step="1000"
+          placeholder=" " value="${cap.context_window ? +cap.context_window : ''}"
+          title="模型上下文窗口（token，如 128000）。留空=未知：上下文模块对该模型走「透明模式」，绝不裁剪">
+        <label>上下文窗口</label>
+      </span>
+      <span class="flabel">
+        <input type="number" class="mi-maxout-input" data-i="${i}" min="0" max="1000000" step="256"
+          placeholder=" " value="${cap.max_output_tokens ? +cap.max_output_tokens : ''}"
+          title="最大输出 token（如 8192）。留空=未知：预算计算只按客户端 max_tokens 预留">
+        <label>最大输出</label>
+      </span>
+      <span class="flabel">
+        <select class="mi-tools-sel" data-i="${i}" title="是否支持工具调用（tools）。选「不支持」且开启参数分级时，带 tools 的请求会被明确拒绝而不是静默摘掉">
+          ${TRISTATE(cap.supports_tools, '未知', '支持', '不支持')}
+        </select>
+        <label>工具调用</label>
+      </span>
+      <span class="flabel">
+        <select class="mi-ctxmode-sel" data-i="${i}" title="上下文模式：跟随=用全局设置；透明=不裁剪只告警；平衡=超预算按完整轮次裁剪；保护=用窗口 60% 的更严预算">
+          ${TRISTATE(cap.context_mode === 2 ? 2 : (cap.context_mode === 1 ? 1 : (cap.context_mode === 0 ? 0 : '')), '跟随', '平衡', '透明', 2, '保护')}
+        </select>
+        <label>上下文模式</label>
+      </span>`;
   }
 
   /** 数字输入 → 整数或 null（清空即未知） */

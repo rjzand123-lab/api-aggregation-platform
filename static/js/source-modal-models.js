@@ -48,12 +48,17 @@ const SourceModels = (() => {
             <label title="多模态（支持图片输入）"><input type="checkbox" data-i="${i}" class="mi-vis-cb" ${(m.vis || m.meta.vision) ? 'checked' : ''}>图片</label>
             <label title="编程能力强"><input type="checkbox" data-i="${i}" class="mi-coding-cb" ${m.meta.coding ? 'checked' : ''}>编程</label>
             <label title="适合日常聊天"><input type="checkbox" data-i="${i}" class="mi-chat-cb" ${m.meta.chat ? 'checked' : ''}>聊天</label>
-            <input type="text" class="mi-ref-input" data-i="${i}" maxlength="3" placeholder="参考分" value="${m.meta.coding_ref ? +m.meta.coding_ref : ''}" title="编程参考分 0-100（公开数据自动打分，≥65 自动勾编程）">
-            <input type="text" class="mi-effort-input" data-i="${i}" placeholder="档位" value="${App.esc((Array.isArray(m.effortOptions) ? m.effortOptions : []).join(','))}" title="思考档位，逗号分隔（Trae 原生：light/high/extra_high）。留空 = 不声明档位。快照没解析出来时可在这里手工填。">
-            <select class="mi-think-sel" data-i="${i}" title="thinking 参数：该模型是否向上游发送 thinking 字段。AMD 这类严格校验的网关必须选「不注入」。">
-              <option value="0" ${(+(m.thinkingMode || 0)) === 0 ? 'selected' : ''}>thinking 跟随源</option>
-              <option value="1" ${(+(m.thinkingMode || 0)) === 1 ? 'selected' : ''}>thinking 注入</option>
-              <option value="2" ${(+(m.thinkingMode || 0)) === 2 ? 'selected' : ''}>thinking 不注入</option>
+            <span class="flabel"><input type="text" class="mi-ref-input" data-i="${i}" maxlength="3" placeholder=" " value="${m.meta.coding_ref ? +m.meta.coding_ref : ''}" title="编程参考分 0-100（公开数据自动打分，≥65 自动勾编程）"><label>参考分</label></span>
+            <span class="flabel"><input type="text" class="mi-effort-input" data-i="${i}" placeholder=" " value="${App.esc((Array.isArray(m.effortOptions) ? m.effortOptions : []).join(','))}" title="思考档位，逗号分隔（Trae 原生：light/high/extra_high）。留空 = 不声明档位。快照没解析出来时可在这里手工填。"><label>思考档位</label></span>
+            <!-- 思考覆盖：默认「跟随源」，即交给自动探测结论（thinking_probe.go 保存源时
+                 自动探测该源认哪种思考形态，结论缓存 24h，请求时由语义层渲染）。
+                 只有自动结论明显不对时，才在这里按模型单独覆盖。
+                 2026-11-23（第 12 条）：选项文案加上「思考:」前缀，
+                 避免只看到「注入/不注入」时不知道在说什么。 -->
+            <select class="mi-think-sel" data-i="${i}" title="思考字段覆盖：默认「跟随源」= 由保存时自动探测的结论决定（推荐）。只有自动结论明显不对时，才按模型单独强制注入或不注入。">
+              <option value="0" ${(+(m.thinkingMode || 0)) === 0 ? 'selected' : ''}>思考:跟随源</option>
+              <option value="1" ${(+(m.thinkingMode || 0)) === 1 ? 'selected' : ''}>思考:强制注入</option>
+              <option value="2" ${(+(m.thinkingMode || 0)) === 2 ? 'selected' : ''}>思考:强制不注入</option>
             </select>
             ${typeof ModelCapabilityUI !== 'undefined' ? ModelCapabilityUI.html(m, i) : ''}
             <span class="mi-speed" title="最近测速结果">${m.meta.speed_ms ? m.meta.speed_ms + 'ms' : '—'}</span>

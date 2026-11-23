@@ -76,12 +76,11 @@ window.AdminKeysRender = (() => {
         <td>${fmt(k.request_count)}</td>
         <td>${+k.enabled ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
         <td><div class="row-actions">
-          <button class="btn sm ghost" data-act="toggle" data-id="${k.id}">${+k.enabled ? '封禁' : '启用'}</button>
-          <button class="btn sm ghost" data-act="ds_toggle" data-id="${k.id}">${+k.ds_opt ? '关DS优化' : '开DS优化'}</button>
-          <button class="btn sm ghost" data-act="rep_toggle" data-id="${k.id}">${+k.rep_detect ? '关熔断' : '开熔断'}</button>
-          <button class="btn sm ghost" data-act="prefer_toggle" data-id="${k.id}" title="切换模型列表排序：聊天/编程倾向">${k.prefer === 'coding' ? '改聊天' : '改编程'}</button>
-          <button class="btn sm ghost" data-act="compat" data-id="${k.id}" title="上游不支持某参数时，按此设置转换或舍弃">字段兼容</button>
-          ${k.user_id !== null && k.user_id !== undefined ? '<button class="btn sm ghost" data-act="type" data-id="' + k.id + '">改类型</button>' : ''}
+          <!-- 2026-11-23（第 5 条）：除「删除」外的全部行内操作收进一个「设置」按钮。
+               原来一行有 6-7 个按钮，窄屏下整行按钮换行把表格撑得很宽，
+               且「封禁/开DS优化/关熔断」这类低频开关占了主要视觉权重。
+               删除仍单独留出：它是不可恢复操作，需要与设置明确分开、避免误点。 -->
+          <button class="btn sm ghost" data-act="settings" data-id="${k.id}" title="封禁/启用、DS优化、复读熔断、用途倾向、字段兼容、改类型">设置</button>
           <button class="btn sm danger" data-act="delete" data-id="${k.id}">删除</button>
         </div></td>
       </tr>`;

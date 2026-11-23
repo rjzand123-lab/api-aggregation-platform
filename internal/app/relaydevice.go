@@ -123,3 +123,49 @@ func randomHex36() string {
 	}
 	return hex.EncodeToString(b)
 }
+
+// RelayDeviceIdentity 取某账号「实际生效」的设备身份
+//
+// 返回 (machine, session, overridden, errMsg)：
+//   - overridden=true  用了 relay_account_state 里的覆盖档（后台随机过）
+//   - overridden=false 按本机盐 + 账号派生（默认行为）
+//
+// 为什么不直接读覆盖档：界面上必须显示「现在到底在用哪组设备号」。
+// 只读覆盖档时，没随机过的账号显示空白，管理员无法判断，也不敢点随机
+// （怕覆盖掉什么）。这里返回实际值，语义才完整。
+//
+// 派生口径与转发路径一致（relayDeviceWorkBuddy）：同一账号在这里看到的值，
+// 就是上游真正收到的值——否则「后台显示 A、上游收到 B」会让排查彻底失效。
+func (a *App) RelayDeviceIdentity(sourceID int, accountKey string) (machine, session string, overridden bool, errMsg string) {
+	key := strings.TrimSpace(accountKey)
+	if key == "" {
+		return "", "", false, "缺少 account_key"
+	}
+	if sourceID <= 0 {
+		return "", "", false, "缺少 source_id"
+	}
+	// 确认账号确实属于该源：否则可以拿任意 account_key 探测设备号
+	row, err := a.DB.QueryRow(
+		"SELECT device_machine, device_session FROM relay_account_state WHERE source_id = ? AND account_key = ? LIMIT 1",
+		sourceID, key)
+	if err == nil && row != nil {
+		m := strings.TrimSpace(strOf(row, "device_machine"))
+		s := strings.TrimSpace(strOf(row, "device_session"))
+		if m != "" && s != "" {
+			return m, s, true, ""
+		}
+	}
+	// 默认派生（与 relayDeviceWorkBuddy 完全同一口径）
+	m := a.relayDeviceDigest("machine", key)
+	s := a.relayDeviceDigest("session", key)
+	if m == "" || s == "" {
+		return "", "", false, "无法派生设备号（本机盐不可用）"
+	}
+	if len(m) > 36 {
+		m = m[:36]
+	}
+	if len(s) > 36 {
+		s = s[:36]
+	}
+	return m, s, false, ""
+}

@@ -79,3 +79,90 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; }
 }
+
+/* ============================================================
+   密钥「设置」弹窗内的开关行（2026-11-23 第 5 条）
+   ------------------------------------------------------------
+   每个开关一行：左侧「名称 + 灰色说明」，右侧一个动作按钮。
+   为什么不用 checkbox：这些动作有的不是纯布尔（「改为聊天/改为编程」
+   是二选一的标签切换），统一成按钮更一致，也不需要「保存」二次确认。
+   ============================================================ */
+.kcfg { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 4px; }
+.kcfg-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line-soft);
+  font-size: 13.5px;
+}
+.kcfg-row:last-child { border-bottom: 0; }
+.kcfg-row > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kcfg-row em {
+  font-style: normal; font-size: 11.5px; color: var(--ink-faint); line-height: 1.5;
+}
+.kcfg-row .btn { flex: none; }
+
+/* ============================================================
+   浮动标签输入框（2026-11-23 第 12 条）
+   ------------------------------------------------------------
+   问题：模型列表里「窗口 / 最大输出 / 参考分 / 档位」这几个输入框
+   只有 placeholder 没有可见标签。输入内容后 placeholder 消失，
+   管理员就不知道这一格是什么了（尤其窄屏、或隔天回来看时）。
+
+   解法：把标签做成「浮动在边框线上」的形式（Material notched-outline 思路）：
+     · 空且未聚焦 → 标签居中当 placeholder 用
+     · 有内容或聚焦 → 标签缩小上移到边框线，边框在该处留出空隙
+   这样**任何时候标签都在**，字段含义不会丢。
+
+   实现要点（纯 CSS，无需 JS 同步状态）：
+     依赖 input 的 :placeholder-shown 伪类 —— 所以 input 必须带
+     placeholder=" "（一个空格），否则 :placeholder-shown 恒为 false，
+     标签会一直浮着。HTML 结构必须是 input 在前、label 在后（相邻兄弟）。
+   ============================================================ */
+.flabel { position: relative; display: inline-block; min-width: 0; }
+.flabel > input,
+.flabel > select {
+  width: 100%;
+  /* 顶部留出标签的空间，避免文字与浮起的标签重叠 */
+  padding: 7px 8px 5px;
+  font-size: 11.5px;
+  background: var(--bg-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  outline: none;
+  font-family: inherit;
+  transition: border-color .15s, box-shadow .15s;
+}
+.flabel > input:focus,
+.flabel > select:focus {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 2px rgba(var(--amber-rgb), .14);
+}
+/* 标签：默认居中（当作 placeholder） */
+.flabel > label {
+  position: absolute;
+  left: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--ink-faint);
+  pointer-events: none;
+  white-space: nowrap;
+  transition: top .13s ease, font-size .13s ease, color .13s ease, transform .13s ease;
+  background: transparent;
+  padding: 0 3px;
+  line-height: 1.2;
+}
+/* 有内容 / 聚焦 / 下拉已选 → 标签浮到边框线上 */
+.flabel > input:not(:placeholder-shown) + label,
+.flabel > input:focus + label,
+.flabel > select + label,
+.flabel > select:focus + label {
+  top: 0;
+  transform: translateY(-50%);
+  font-size: 9.5px;
+  color: var(--amber);
+  /* 用与输入框一致的底色"切断"边框线，形成 notch 效果 */
+  background: var(--bg-2);
+}
+/* 下拉框永远有值，标签恒浮起，因此给它多留一点顶部内边距 */
+.flabel > select { padding-top: 9px; }

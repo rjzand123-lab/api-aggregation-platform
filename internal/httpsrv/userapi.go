@@ -28,6 +28,16 @@ var userRoutes = map[string]bool{
 	"checkin_status": true, "checkin": true,
 }
 
+// userReadOnlyRoutes 用户端只读路由白名单（允许 GET/HEAD）。
+//
+// 与 adminReadOnlyRoutes 同一套收口思路：写路由必须 POST，
+// 未登记的默认按写路由处理（更严格），避免 GET 绕过 CSRF。
+var userReadOnlyRoutes = map[string]bool{
+	"csrf": true, "me": true, "tokens": true, "overview": true,
+	"keys": true, "models": true, "sources": true, "balance": true,
+	"wallet": true, "wallet_day": true, "checkin_status": true,
+}
+
 // publicUserRoutes 无需登录的路由
 var publicUserRoutes = map[string]bool{
 	"login": true, "register": true, "register_status": true,
@@ -50,6 +60,10 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	sess, _, ok := s.currentSession(r, "user")
 	if !ok {
 		apiErr(w, "未登录", 401)
+		return
+	}
+	// 方法收口：写路由必须 POST（只读白名单除外），杜绝 GET 绕过 CSRF
+	if !requireWriteMethod(w, r, route, userReadOnlyRoutes) {
 		return
 	}
 	// 写操作必须校验 CSRF
@@ -356,8 +370,8 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 				"quota_used":    floatOfAny(row["quota_used"]),
 				"request_count": appInt(row, "request_count"),
 				"prefer":        strOf(row, "prefer"),
-				// 字段兼容策略：前端据此显示「严格/转换/舍弃」，
-				// 未配置时回落到 strict（= 原样发送 + 报错引导）
+				// 字段兼容策略：前端据此显示「仅转换 / 转换+保底 / 原样透传」，
+				// 未配置时回落到 convert_only（= 仅转换，转不了原样发送）
 				"compat":        compatOfRow(row),
 				"created_at":    strOf(row, "created_at"),
 			})
@@ -486,7 +500,7 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 		}
 		mode := strings.ToLower(strings.TrimSpace(strOf(body, "mode")))
 		if !validCompatMode(mode) {
-			apiErr(w, "mode 取值必须是 strict / convert / drop", 400)
+			apiErr(w, "mode 取值必须是 passthrough / convert_only / ensure", 400)
 			return
 		}
 		// fields：逐字段覆盖，形如 {"thinking":"drop"}
@@ -499,7 +513,7 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 					continue
 				}
 				if !validCompatMode(sv) {
-					apiErr(w, "字段 "+k+" 的策略取值必须是 strict / convert / drop", 400)
+					apiErr(w, "字段 "+k+" 的策略取值必须是 passthrough / convert_only / ensure", 400)
 					return
 				}
 				fields[strings.ToLower(strings.TrimSpace(k))] = sv
@@ -1146,20 +1160,26 @@ func (s *Server) userSourceProbe(w http.ResponseWriter, r *http.Request, route s
 }
 
 // validCompatMode 字段兼容策略的合法取值
+//
+// 三档语义见 internal/app/field_compat.go。旧三态（strict/convert/drop）
+// 仍接受，写入时会由 app.normalizeCompatPolicy 就近映射到新三档，
+// 避免老配置在升级后变成非法值。
 func validCompatMode(m string) bool {
 	switch m {
-	case "strict", "convert", "drop":
+	case "passthrough", "convert_only", "ensure":
 		return true
+	case "strict", "convert", "drop":
+		return true // 旧别名，兼容历史配置
 	}
 	return false
 }
 
 // compatOfRow 把 client_keys.compat_json 解析成前端可用的结构
 //
-// 空值返回 strict：与后端默认行为一致（原样发送，不支持就报错引导），
+// 空值返回 convert_only：与后端默认行为一致（仅做转换，转不了原样发送），
 // 前端不需要为「未配置」特判。
 func compatOfRow(row map[string]any) map[string]any {
-	out := map[string]any{"mode": "strict", "fields": map[string]string{}}
+	out := map[string]any{"mode": "convert_only", "fields": map[string]string{}}
 	raw := strings.TrimSpace(strOf(row, "compat_json"))
 	if raw == "" {
 		return out

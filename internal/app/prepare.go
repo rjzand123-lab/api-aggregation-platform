@@ -318,9 +318,25 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 	// 5) 输出上限收敛
 	CapMaxOutputTokens(out)
 
-	// 6) thinking 注入（两级开关；仅在客户端未表达意图时才自动注入，
-	//    否则会覆盖掉上面翻译出来的结果）
-	if intent.IsZero() {
+	// 6) thinking 注入（两级开关）
+	//
+	// 「从不发送」（thinking_mode=2）是源级的**能力声明**——管理员明确说
+	// 该源不吃 thinking 字段，与客户端意图无关，必须无条件生效。
+	//
+	// 早期实现把整段都套在 intent.IsZero() 里，于是客户端只要带上 thinking，
+	// 这个声明就被整个压掉：请求照发、上游 400，管理员在后台看到的设置
+	// 仿佛完全没生效（2026-11-23 AMD 源实测，连续 3 次 400）：
+	//
+	//	"thinking" is not supported on /v1/chat/completions and was not applied.
+	//
+	// 「总是发送」与「自动」才只在客户端未表达意图时介入，避免覆盖
+	// 上面翻译层已经算好的结果。
+	// 「从不发送」清的是**全部**思考类字段而不只是 thinking：客户端可能换用
+	// enable_thinking / preserve_thinking / reasoning 等方言表达同一意图，
+	// 只删 thinking 会漏掉它们，严格上游照样 400。
+	if a.effectiveThinkingMode(src, model) == ThinkingModeOff {
+		clearThinkFields(out)
+	} else if intent.IsZero() {
 		a.applyThinkingMode(out, model, src, client)
 	}
 
@@ -335,15 +351,14 @@ const (
 )
 
 // applyThinkingMode 按「模型级 → 源级 → 自动」的优先级决定是否注入 thinking
+//
+// 注意：ThinkingModeOff 不在这里处理。它是源级能力声明，必须无条件生效，
+// 由调用方在进入本函数前先判定并清理（见 PrepareUpstreamRequestEx 第 6 步），
+// 否则客户端一旦自带 thinking 就会把这个声明压掉。
 func (a *App) applyThinkingMode(body map[string]any, model string, src map[string]any, client *Client) {
 	mode := a.effectiveThinkingMode(src, model)
 
-	switch mode {
-	case ThinkingModeOff:
-		// 该上游不接受 thinking：我们自己注入的和客户端传入的都摘掉
-		delete(body, "thinking")
-		return
-	case ThinkingModeOn:
+	if mode == ThinkingModeOn {
 		if _, ok := body["thinking"]; !ok {
 			body["thinking"] = map[string]any{"type": "enabled"}
 		}

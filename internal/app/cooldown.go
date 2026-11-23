@@ -278,16 +278,17 @@ func toInt64Any(v any) (int64, bool) {
 	return 0, false
 }
 
-// keyCdSecondsToNextMinute 距下一分钟窗口的秒数，夹紧 5..60
+// KeyCooldownSeconds 密钥撞限流后的冷却时长（秒）
+//
+// 2026-11-23 按需求改为**固定 60 秒**：上游（魔塔社区等）的限流窗口就是
+// 「这一分钟内不许再打」，而旧实现按「到下一个整分钟」计算（5..60 秒），
+// 会在 12:00:59 撞限流时只冷却 1 秒——几乎立刻又被选中，等于没冷却。
+// 固定 60 秒保证「这次撞限流 → 接下来 60 秒内直接越过该密钥」。
+const KeyCooldownSeconds = 60
+
+// keyCdSecondsToNextMinute 兼容旧调用点的兜底秒数（现在恒为 60）
 func keyCdSecondsToNextMinute() int {
-	s := 60 - int(time.Now().Unix()%60)
-	if s < 5 {
-		return 5
-	}
-	if s > 60 {
-		return 60
-	}
-	return s
+	return KeyCooldownSeconds
 }
 
 // KeyCooldownActive 该密钥是否在限流冷却中
@@ -333,19 +334,22 @@ func (a *App) KeyCooldownMinRemaining(keyIDs []int) int {
 	return min
 }
 
-// KeyCooldownMark 标记密钥冷却（默认到下一分钟），返回本次冷却秒数
+// KeyCooldownMark 标记密钥冷却（默认 60 秒），返回本次冷却秒数
+//
+// 上限放宽到 24 小时：每日额度耗尽（QuotaExhausted）要冷却到「次日刷新时刻」，
+// 那可能远大于 60 秒。限流路径仍只传 nil（= KeyCooldownSeconds）。
 func (a *App) KeyCooldownMark(keyID int, seconds *int) int {
 	if keyID <= 0 {
 		return 0
 	}
-	sec := keyCdSecondsToNextMinute()
+	sec := KeyCooldownSeconds
 	if seconds != nil {
 		sec = *seconds
 		if sec < 1 {
 			sec = 1
 		}
-		if sec > 60 {
-			sec = 60
+		if sec > 86400 {
+			sec = 86400
 		}
 	}
 	a.Redis.SetEX("kcd:"+itoa(keyID), sec, "1")

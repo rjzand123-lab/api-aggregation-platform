@@ -22,6 +22,30 @@ const RelayAccRender = (() => {
   };
   const num = v => (v === null || v === undefined || v === '') ? null : String(Math.round(Number(v) * 100) / 100);
 
+  /**
+   * 最近签到时间（需求指定格式）：
+   *   今天 → 「今天 HH:MM」；昨天 → 「昨天 HH:MM」；更早 → 「MM-DD HH:MM」（跨年带年份）
+   *
+   * 与弹窗里的 source-modal-account-device.js 同一口径：两处若不一致，
+   * 同一账号在列表和弹窗里会显示不同的时间，排查时会误以为是两次签到。
+   */
+  function lastCheckinText(ck) {
+    const ts = Number((ck || {}).last_at);
+    if (!ts || ts <= 0) return '';
+    const d = new Date(ts * 1000);
+    if (isNaN(d.getTime())) return '';
+    const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    const now = new Date();
+    const dayOf = x => x.getFullYear() * 10000 + (x.getMonth() + 1) * 100 + x.getDate();
+    const yesterday = dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+    const target = dayOf(d);
+    if (target === dayOf(now)) return '今天 ' + hm;
+    if (target === yesterday) return '昨天 ' + hm;
+    const md = pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    if (d.getFullYear() === now.getFullYear()) return md + ' ' + hm;
+    return d.getFullYear() + '-' + md + ' ' + hm;
+  }
+
   /** 签到状态一句话 */
   function checkinSummary(ck) {
     if (!ck || !ck.enabled) return '未开启自动签到';
@@ -102,6 +126,8 @@ const RelayAccRender = (() => {
       + '<input type="time" class="relay-ck-end" value="' + T(ck.end || '23:59') + '" style="width:110px;">'
       + '<button type="button" class="btn sm ghost" data-ck-save>保存</button>'
       + '<button type="button" class="btn sm ghost" data-ck-refresh>刷新积分</button>'
+      // 最近签到时间：紧跟在操作按钮后，一眼能看出「今天几点签的」
+      + (lastCheckinText(ck) ? '<span class="muted" title="最近一次签到时间">🕒 ' + T(lastCheckinText(ck)) + '</span>' : '')
       + '<span class="muted">' + T(checkinSummary(ck)) + (ck.message ? '（' + T(ck.message) + '）' : '') + '</span>'
       + '</div></div>';
   }
@@ -136,5 +162,5 @@ const RelayAccRender = (() => {
       + '<div style="margin-top:6px;">' + mdl + '</div>';
   }
 
-  return { accountCell, creditCell, detailBody, checkinSummary, creditLine };
+  return { accountCell, creditCell, detailBody, checkinSummary, creditLine, lastCheckinText };
 })();

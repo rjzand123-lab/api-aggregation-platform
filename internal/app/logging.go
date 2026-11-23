@@ -299,31 +299,31 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 	}
 	delta = roundTo(delta, 6)
 
+	// 赠送额度按批次结算过期（2026-11-23）：
+	// 先让已到期批次清零，再读 granted_balance —— 否则「已过期但未结算」的
+	// 金额会被当成可用赠送参与扣费拆分，用户就白用了本该失效的额度。
+	// 结算差额的最后一步（granted_balance 减到未过期之和）在下面统一做。
+	a.expireGrantBatchesInto(userID)
+
 	granted := floatOf(row, "granted_balance")
-	// 赠送额度过期清零
-	if exp := strOf(row, "granted_expire_at"); exp != "" {
-		if t, err := time.ParseInLocation("2006-01-02 15:04:05", exp, a.loc); err == nil && t.Before(time.Now()) {
-			granted = 0
-			a.DB.Exec("UPDATE users SET granted_balance = 0 WHERE id = ?", userID)
-		}
-	}
 
 	var grantDelta float64
 	if delta < 0 {
-		// 扣减：先扣赠送
-		grantDelta = -minFloat(granted, -delta)
+		// 扣减：先扣赠送，扣的必须是**未过期**批次（FIFO：先到期的先扣）。
+		//
+		// 批次剩余之和可能小于 granted_balance（历史无批次入账的赠送），
+		// 那部分无法定位到批次，只能按「无批次赠送」随总额一起扣掉——
+		// 因此这里不比对 fromBatch 与 want 的差额，GrantBatchesConsume
+		// 能扣多少扣多少，剩下的由下面统一的 UPDATE 从总额里扣。
+		want := minFloat(granted, -delta)
+		a.GrantBatchesConsume(userID, want)
+		grantDelta = -want
 	} else {
 		grantDelta = roundTo(minFloat(maxFloat(meta.GrantPart, 0), delta), 6)
-		if grantDelta > 0 && meta.ExpireDays > 0 {
-			newExpire := time.Now().AddDate(0, 0, meta.ExpireDays)
-			cur := strOf(row, "granted_expire_at")
-			if cur == "" {
-				a.DB.Exec("UPDATE users SET granted_expire_at = ? WHERE id = ?",
-					newExpire.In(a.loc).Format("2006-01-02 15:04:05"), userID)
-			} else if ct, err := time.ParseInLocation("2006-01-02 15:04:05", cur, a.loc); err == nil && newExpire.Before(ct) {
-				a.DB.Exec("UPDATE users SET granted_expire_at = ? WHERE id = ?",
-					newExpire.In(a.loc).Format("2006-01-02 15:04:05"), userID)
-			}
+		if grantDelta > 0 {
+			// 每笔赠送入账都单独成批：这样不同有效期的赠送互不影响。
+			// ExpireDays <= 0 表示永不过期（写成 NULL 的批次）。
+			a.GrantBatchAdd(userID, grantDelta, grantBatchSourceOf(typ), remark, meta.ExpireDays)
 		}
 	}
 

@@ -35,6 +35,11 @@ import (
 // tools、reasoning_effort 这些标准或半标准字段绝不在此列，
 // 误删会改变请求语义（那是比 400 更严重的事故）。
 //
+// thinking 为什么收（2026-11-23 实测补充）：它**不在** OpenAI chat/completions
+// 规范内，且严格上游明确拒绝而非忽略。删掉后请求退回该上游的默认思考行为，
+// 属于「失去一个扩展能力」，不改变请求的任务语义——与 store/metadata 那类
+// 「删了会真的改变上游行为」的字段性质不同。
+//
 // 收录标准刻意保守：只收「纯能力开关/纯元信息，删掉只是失去扩展能力」的字段。
 // 以下字段**故意不收**，因为删掉会真的改变上游行为：
 //
@@ -47,6 +52,18 @@ import (
 //
 // 宁可多撞一次 400（用户侧有清晰文案），也不要静默改变请求语义。
 var nonStandardFields = []string{
+	// thinking 对象形态：OpenAI chat/completions 规范里没有，只有
+	// DeepSeek / Anthropic 兼容层等少数上游认。实测（2026-11-23，AMD 源
+	// deepseek-flash）严格上游直接 400：
+	//
+	//	"thinking" is not supported on /v1/chat/completions and was not applied.
+	//	Use "reasoning_effort" (or "reasoning.effort") to control thinking.
+	//
+	// 删掉它只是失去「思考开关」这一扩展能力，上游按自己的默认跑，
+	// 请求仍能成功——比整条请求 400 好得多。真正想保留思考控制的源，
+	// 应通过 thinking_protocol 配成它实际认的形态（如 reasoning_effort），
+	// 那样根本不会走到剥离这一步。
+	"thinking",
 	"preserve_thinking",     // 宝塔 Agent / 部分客户端：要求保留思考过程
 	"thinking_token_budget", // 思考预算（部分中转支持）
 	"enable_thinking",       // 通义千问风格

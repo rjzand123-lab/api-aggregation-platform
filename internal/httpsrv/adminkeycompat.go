@@ -32,7 +32,7 @@ func (s *Server) adminKeyCompatSet(w http.ResponseWriter, r *http.Request) {
 	}
 	mode := strings.ToLower(strings.TrimSpace(strOf(body, "mode")))
 	if !validCompatMode(mode) {
-		apiErr(w, "mode 取值必须是 strict / convert / drop", 400)
+		apiErr(w, "mode 取值必须是 passthrough / convert_only / ensure", 400)
 		return
 	}
 	fields := map[string]string{}
@@ -44,7 +44,7 @@ func (s *Server) adminKeyCompatSet(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if !validCompatMode(sv) {
-				apiErr(w, "字段 "+k+" 的策略取值必须是 strict / convert / drop", 400)
+				apiErr(w, "字段 "+k+" 的策略取值必须是 passthrough / convert_only / ensure", 400)
 				return
 			}
 			fields[strings.ToLower(strings.TrimSpace(k))] = sv

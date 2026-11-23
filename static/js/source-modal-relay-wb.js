@@ -39,51 +39,19 @@ const RelayWb = (() => {
     </div>`;
 
   /**
-   * 操作区：模型目录 / 档位实测。
+   * 操作区：自动化设置（积分刷新间隔 / 自动签到）。
    *
-   * 积分查询不走这里——它已并入「账号凭据」区每一行账号的右侧（见
-   * SourceAccountInfo）：查出来的余额就近显示在该账号旁边，而不是在
-   * 面板底部单开一块，用户不用在"哪个号"和"多少积分"之间来回对照。
-   *
-   * 布局改版要点（原版是四个按钮裸露堆叠，结果只有一行灰色小字）：
-   *   1. 两个操作各成一个分区，带标题与说明，不再让用户猜每个按钮干什么；
-   *   2. 提示区统一 .relay-tip 样式，成功/失败用色区分，不再是同一种灰。
+   * 2026-11-23 精简（需求第 10 条）：
+   *   - 「模型目录」区已移除。它的唯一作用是拉模型列表，而「支持模型」区
+   *     本来就有「获取模型列表」按钮，走的是同一个后端接口
+   *     （source_fetch_models → app.ProbeModels，内部按协议分派）。
+   *     两处入口做同一件事，反而让人以为它们拉的不是同一份目录。
+   *   - 「设备身份」区已移除。它要求先在下拉里选账号再点按钮，而每个账号
+   *     现在**自己那一行**就有「设备身份」按钮（见 SourceAccountDevice），
+   *     定位更准（不会选错号），也不必先「查积分」才能知道有哪些账号。
+   *   - 「实测思考档位」按钮保留在「支持模型」区（它作用于模型列表）。
    */
   const opsHtml = () => `
-    <div class="fsec">
-      <div class="fsec-h">
-        <div class="fsec-t">
-          <b>模型目录</b>
-          <span>从上游拉取可用模型（含积分倍率，越低越便宜）；结果写入下方「支持模型」区</span>
-        </div>
-      </div>
-      <button type="button" class="btn ghost" id="relay-fetch-models" style="width:100%;">获取模型列表（含倍率）</button>
-      <div id="relay-probe-tip" class="relay-tip" style="display:none;"></div>
-    </div>
-    <div class="fsec">
-      <div class="fsec-h">
-        <div class="fsec-t">
-          <b>设备身份</b>
-          <span>每个账号登录后自动生成一组专属设备号（互不相同）；被上游风控时可为该账号换一组新的</span>
-        </div>
-      </div>
-      <div id="relay-device-box" class="relay-callout">
-        <p class="hint" id="relay-device-tip" style="margin:0;">
-          点「查积分」定位到具体账号后，可在此为该账号更换设备号。
-        </p>
-        <div class="row" style="margin-top:8px;">
-          <div>
-            <label>目标账号</label>
-            <select id="relay-device-account"></select>
-          </div>
-          <div>
-            <label>&nbsp;</label>
-            <button type="button" class="btn ghost" id="relay-device-reset" style="width:100%;">随机更换设备号</button>
-          </div>
-        </div>
-        <p class="hint" id="relay-device-result" style="margin:8px 0 0;display:none;"></p>
-      </div>
-    </div>
     <div class="fsec">
       <div class="fsec-h">
         <div class="fsec-t">
@@ -130,12 +98,9 @@ const RelayWb = (() => {
   function bind(ops) {
     const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
     on('relay-login', ops.login);
-    on('relay-fetch-models', ops.fetchModels);
-    on('relay-probe', ops.probe);
-    // 模型区内的「实测思考档位」按钮（位置按用户要求放在一键测速之前）
+    // 「实测思考档位」按钮在「支持模型」区，作用于模型列表
     on('relay-probe-inline', ops.probe);
-    // 设备号与自动化设置
-    if (ops.bindDevice) ops.bindDevice();
+    // 自动化设置（积分刷新间隔 / 自动签到）
     if (ops.bindAutomation) ops.bindAutomation();
   }
 

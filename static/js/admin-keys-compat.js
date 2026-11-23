@@ -26,15 +26,24 @@ window.AdminKeyCompat = (() => {
   ];
 
   const MODES = [
-    { key: 'strict', label: '严格（默认）', tip: '原样发送；上游不支持就报错并提示用户来此设置' },
-    { key: 'convert', label: '转换优先', tip: '先尝试换成上游认的形态，实在转不了才舍弃' },
-    { key: 'drop', label: '直接舍弃', tip: '上游不支持就丢掉该字段，保证请求能跑通' },
+    {
+      key: 'convert_only', label: '仅转换（默认）',
+      tip: '转换成上游认的形态；转不了就原样发送，由上游裁决（可能报错）',
+    },
+    {
+      key: 'ensure', label: '转换 + 保底',
+      tip: '先转换成上游认的形态；实在转不了就丢弃该字段，保证请求能跑通',
+    },
+    {
+      key: 'passthrough', label: '原样透传',
+      tip: '完全不转换，客户端发什么就发什么；上游报错原样回传',
+    },
   ];
 
   // 读取该密钥当前配置（后端 keys 接口已回传 compat）
   function compatOf(k) {
     const c = (k && k.compat) || {};
-    return { mode: c.mode || 'strict', fields: c.fields || {} };
+    return { mode: c.mode || 'convert_only', fields: c.fields || {} };
   }
 
   // 下拉选项 HTML
@@ -65,10 +74,11 @@ window.AdminKeyCompat = (() => {
         <button class="modal-close" data-close>×</button>
         <h3>字段兼容策略 · ${T(k.name)}</h3>
         <p class="modal-sub">
-          上游不支持某些参数时（常见于「思考控制」），网关按这里的设置处理。<br>
-          <b>严格</b>：原样发送，上游不支持就报错并引导用户来此开启兼容；
-          <b>转换</b>：先尝试换形态，转不了才舍弃；
-          <b>舍弃</b>：直接丢掉该参数，保证请求跑通。
+          网关会自动识别客户端字段与上游能力并做转换。<br>
+          这里决定的是<b>「转换不了的时候怎么办」</b>——三档都会先尝试转换。<br><br>
+          <b>仅转换</b>：转不了就原样发送，由上游裁决，报错也原样回给你（默认）；<br>
+          <b>转换 + 保底</b>：转不了就丢弃该字段，保证请求一定能跑通；<br>
+          <b>原样透传</b>：完全不转换，客户端发什么就发什么。
         </p>
         <form id="compat-form">
           <label>总策略</label>
@@ -112,14 +122,15 @@ window.AdminKeyCompat = (() => {
   // 列表里那一行的简短展示
   function badge(k) {
     const c = compatOf(k);
-    if (c.mode === 'strict') {
-      return '<span class="badge off" title="原样发送；上游不支持会报错并引导设置">严格</span>';
-    }
-    const label = c.mode === 'convert' ? '转换' : '舍弃';
-    const cls = c.mode === 'convert' ? 'mid' : 'on';
     const n = Object.keys(c.fields || {}).length;
     const tip = n > 0 ? `总策略 + ${n} 个字段单独覆盖` : '全部字段按此策略处理';
-    return `<span class="badge ${cls}" title="${T(tip)}">${label}</span>`;
+    if (c.mode === 'passthrough') {
+      return `<span class="badge off" title="${T(tip)}">透传</span>`;
+    }
+    if (c.mode === 'ensure') {
+      return `<span class="badge on" title="${T(tip)}">转换+保底</span>`;
+    }
+    return `<span class="badge mid" title="${T(tip)}">仅转换</span>`;
   }
 
   return { open, badge };

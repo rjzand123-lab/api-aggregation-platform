@@ -57,6 +57,7 @@ const SourceModalRelayEntry = (() => {
                 <option value="1" ${src && +src.tier === 1 ? 'selected' : ''}>中等模型（中等密钥可调）</option>
                 <option value="2" ${src && +src.tier === 2 ? 'selected' : ''}>高级模型（高级密钥可调）</option>
                 <option value="3" ${src && +src.tier === 3 ? 'selected' : ''}>付费模型（仅付费密钥可调）</option>
+                <option value="4" ${src && +src.tier === 4 ? 'selected' : ''}>反代（仅反代密钥可调）</option>
               </select>
             </div>
             <label class="fcheck"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该渠道</label>
@@ -92,13 +93,7 @@ const SourceModalRelayEntry = (() => {
 
           ${sec(5, '高级选项', '反代渠道专用，不填保持默认', `
           <div class="fgrid">
-            <div class="fld"><label>thinking 参数 <span class="fld-tip">该上游是否接受 thinking</span></label>
-              <select name="thinking_mode">
-                <option value="0" ${!src || +(src.thinking_mode || 0) === 0 ? 'selected' : ''}>自动（模型名 deepseek 开头才发）</option>
-                <option value="1" ${src && +(src.thinking_mode || 0) === 1 ? 'selected' : ''}>总是发送</option>
-                <option value="2" ${src && +(src.thinking_mode || 0) === 2 ? 'selected' : ''}>从不发送</option>
-              </select>
-            </div>
+
             <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
               <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars) === '' ? 18000 : v(src?.context_budget_chars))}" placeholder="18000">
               <p class="fld-hint">发往上游前把消息裁到该字符数以内。Trae 实测约 2.3 万字符可过、2.5 万起报 4026，建议 18000。</p>
@@ -107,6 +102,35 @@ const SourceModalRelayEntry = (() => {
               <input type="text" name="rate_limit_codes" value="${App.esc(v(src?.rate_limit_codes))}" placeholder="如 429,503">
             </div>
             <label class="fcheck wide"><input type="checkbox" name="use_proxy" ${src?.use_proxy ? 'checked' : ''}> 走代理</label>
+          </div>
+
+          <!-- 防风控与省额度（第 14 条）
+               这两项默认「跟随全局设置」，可在全局路由设置里统一打开，
+               也可以只给某条渠道单独开关（WorkBuddy 这类每日限额渠道建议打开）。
+               两者可同时生效：
+                 · 会话粘性 → 同一段对话始终用同一账号（风控看到的是稳定账号）
+                 · 密钥独占 → 某账号正在处理请求时，其它请求直接越过它（不并发打爆） -->
+          <div class="fgrid" style="margin-top:10px;">
+            <div class="fld">
+              <label>会话粘性 <span class="fld-tip">同一对话固定用同一密钥</span></label>
+              <select name="session_affinity">
+                <option value="-1" ${!src || +(src.session_affinity ?? -1) === -1 ? 'selected' : ''}>跟随全局设置</option>
+                <option value="1" ${src && +src.session_affinity === 1 ? 'selected' : ''}>开启</option>
+                <option value="0" ${src && +src.session_affinity === 0 ? 'selected' : ''}>关闭</option>
+              </select>
+              <p class="fld-hint">按会话标识（X-Session-Id，或 system + 首条 user 的内容指纹）把同一段对话钉在同一账号上，
+                避免同一对话在多账号之间来回切换触发上游风控。</p>
+            </div>
+            <div class="fld">
+              <label>密钥独占 <span class="fld-tip">忙的账号先不用</span></label>
+              <select name="key_exclusive">
+                <option value="-1" ${!src || +(src.key_exclusive ?? -1) === -1 ? 'selected' : ''}>跟随全局设置</option>
+                <option value="1" ${src && +src.key_exclusive === 1 ? 'selected' : ''}>开启</option>
+                <option value="0" ${src && +src.key_exclusive === 0 ? 'selected' : ''}>关闭</option>
+              </select>
+              <p class="fld-hint">某账号正在处理请求时，其它请求直接越过它改用别的账号。
+                目的是不把单个账号的每日额度瞬间打满（每日限额渠道建议打开）。</p>
+            </div>
           </div>`)}
 
           <!-- 反代渠道不暴露、但保存时后端仍需要的字段：保持既有值原样回传 -->
@@ -126,11 +150,23 @@ const SourceModalRelayEntry = (() => {
       </div>`;
   }
 
-  /** 账号凭据行（反代：含账号身份/积分/查积分控件） */
+  /**
+   * 账号凭据行（反代：含账号身份 / 积分 / 查积分 / 设备身份 / 最近签到）
+   *
+   * 三个按钮必须**每个反代协议都有**（需求第 9 条）：
+   *   查积分    用本行凭据查余额（不消耗额度）
+   *   设备身份  二级弹窗查看/随机 Machine-ID 与 Session-ID（可单条随机或一键随机）
+   *   最近签到  展示最近一次签到时间（今天几点 / 昨天 / 具体日期）
+   *
+   * 为什么都放在账号行内：这些信息都是「按账号」的，放在渠道级会张冠李戴
+   * （一个渠道常有多账号，各自积分/签到/设备身份互不相同）。
+   */
   function accountRowHtml(k, i) {
     const v = s => (s === undefined || s === null) ? '' : s;
+    const ck = k.checkin || {};
     return `
-      <div class="skey-row" data-idx="${i}" data-account-key="${App.esc(v(k.account_key))}">
+      <div class="skey-row" data-idx="${i}" data-account-key="${App.esc(v(k.account_key))}"
+           data-checkin-at="${App.esc(ck.last_at || '')}" data-checkin-state="${App.esc(ck.state || '')}">
         <input type="text" class="skey-note" placeholder="备注（主账号/备用）" value="${App.esc(v(k.note))}">
         <input type="text" class="skey-val" placeholder="凭据 JSON（登录/上传后自动填入，保存时加密）"
                value="${App.esc(v(k.key_value))}">
@@ -139,6 +175,9 @@ const SourceModalRelayEntry = (() => {
           <span class="skey-credit" data-credit data-credit-json="${App.esc(k.credits ? JSON.stringify(k.credits) : '')}"></span>
           <button type="button" class="btn sm ghost skey-credit-btn" data-credit-btn
                   title="用本行凭据查询该账号的剩余积分（不消耗额度）">查积分</button>
+          <button type="button" class="btn sm ghost skey-device-btn" data-device-btn
+                  title="查看/随机该账号的设备身份（Machine-ID / Session-ID）">设备身份</button>
+          <span class="skey-checkin" data-checkin title="最近一次签到时间"></span>
           <span class="skey-credit-detail" data-credit-detail style="display:none;"></span>
         </span>
         <label class="skey-en"><input type="checkbox" class="skey-on" ${k.enabled === false ? '' : 'checked'}>启用</label>
@@ -221,10 +260,28 @@ const SourceModalRelayEntry = (() => {
       }
     });
 
-    // ---- 账号身份 / 一键签到 ----
+    // ---- 账号身份 / 积分 / 设备身份 / 最近签到 ----
+    //
+    // 统一在这里把 call 注入进去（2026-11-23 修复「查积分点了没反应」）：
+    // 之前 SourceAccountInfo.mount 只传了协议与源 id，「查积分」按钮的
+    // 事件委托（bindCreditButtons）全项目没人调用，按钮就是个死控件。
+    const adminCall = (route, body) =>
+      Api.call(apiBase + '?route=' + route, { method: 'POST', body, csrf: true });
     if (typeof SourceAccountInfo !== 'undefined') {
       document.querySelectorAll('.skey-row').forEach(el => SourceAccountInfo.bindRow(el));
-      SourceAccountInfo.mount(src?.protocol || '', src ? src.id : 0);
+      SourceAccountInfo.mount(
+        src?.protocol || '',
+        src ? src.id : 0,
+        adminCall,
+        SourceAccountInfo.defaultCreditRoute(src?.protocol || '')
+      );
+    }
+    if (typeof SourceAccountDevice !== 'undefined') {
+      SourceAccountDevice.mount({
+        call: adminCall,
+        sourceId: src ? src.id : 0,
+        protocol: src?.protocol || '',
+      });
     }
     if (typeof SourceAccountBulk !== 'undefined') {
       SourceAccountBulk.init({ srcId: src ? src.id : 0, protocol: src?.protocol || '', apiBase });
@@ -283,7 +340,12 @@ const SourceModalRelayEntry = (() => {
           extra_headers: fld('extra_headers').value,
           use_proxy: fld('use_proxy').checked ? 1 : 0,
           rate_limit_codes: (fld('rate_limit_codes')?.value || '').trim(),
-          thinking_mode: +(fld('thinking_mode')?.value || 0),
+          // thinking_mode 不再由反代弹窗设置（2026-11-23 第 11 条）：
+          // 现有自动逻辑（thinking_intent.go 的语义翻译 + thinking_probe.go 的
+          // 保存时自动探测）会接管它——第一次请求完全按探测结果渲染，
+          // 探测到结论后缓存 24h 复用。再放一个手填下拉只会与自动结论打架。
+          // 但**既有值必须原样回传**：老源可能已经手工设过，清掉会改变行为。
+          thinking_mode: +(src?.thinking_mode || 0),
           context_budget_chars: (() => {
             const el = fld('context_budget_chars');
             const raw = el ? String(el.value).trim() : '';
@@ -291,6 +353,9 @@ const SourceModalRelayEntry = (() => {
             return Number.isFinite(n) && n >= 0 ? n : 18000;
           })(),
           status: fld('status').checked ? 1 : 0,
+          // 第14条：三态开关（-1 跟随全局 / 0 关 / 1 开）
+          session_affinity: +((fld('session_affinity') || {}).value ?? -1),
+          key_exclusive: +((fld('key_exclusive') || {}).value ?? -1),
           model_meta: Object.fromEntries(models.map(m => [m.id, {
             is_free: m.meta.free ? 1 : 0,
             vision: (m.vis || m.meta.vision) ? 1 : 0,

@@ -32,6 +32,29 @@ const (
 	defaultFailoverMaxSources = 3
 )
 
+// bindCtx 会话绑定与密钥独占的上下文
+//
+// 单独打包成一个结构体而不是往每个函数再加两三个参数：
+// trySource → tryBackups → trySource → trySourceKeys 是四层调用链，
+// 逐个加参数会让签名迅速膨胀，且新增一项配置就要改四处。
+//
+// 零值 = 两个功能都关闭（行为与改造前完全一致），因此旧调用方无需感知。
+type bindCtx struct {
+	// ClientKeyID 客户端密钥 id（会话绑定的隔离维度）
+	ClientKeyID int
+	// Fingerprint 会话指纹（空 = 无法识别会话，不做绑定）
+	Fingerprint string
+	// Affinity 是否启用会话粘性
+	Affinity bool
+	// Exclusive 是否启用密钥独占
+	Exclusive bool
+}
+
+// active 是否任一功能开启（全关时热路径直接走原逻辑，零额外开销）
+func (b bindCtx) active() bool {
+	return (b.Affinity && b.Fingerprint != "") || b.Exclusive
+}
+
 // AttemptResult 一次上游尝试的结果
 type AttemptResult struct {
 	OK         bool
@@ -87,6 +110,13 @@ type AttemptResult struct {
 	// 只有 Duration 总耗时无法区分瓶颈在网络、上游还是自身处理。
 	SentAt time.Time
 	RespAt time.Time
+
+	// QuotaExhausted 本次失败是否因「上游每日额度耗尽」
+	//
+	// 单独标记的原因：额度耗尽也用 429 对外（客户端该退避），但**绝不能**
+	// 触发源级限流冷却——密钥级已按刷新时刻冷却，源级再锁 60 秒会让
+	// 同源其它还有额度的账号被连带跳过（多账号渠道直接少容量）。
+	QuotaExhausted bool
 }
 
 // FailoverResult 故障切换最终结果
@@ -150,9 +180,26 @@ func (a *App) ProxyWithFailover(
 	client *Client,
 	tierHint *int,
 	allowModelSwitch bool,
+	session map[string]string,
 ) *FailoverResult {
 	recvAt := time.Now()
 	keys := a.SourceKeysEnabled(intOf(src, "id"))
+
+	// 会话粘性 / 密钥独占（第 14 条）：按源的三态开关决定是否启用。
+	// session 为 nil（Anthropic 端点等未传会话信息的调用方）时功能自动关闭。
+	bctx := bindCtx{}
+	if len(session) > 0 || a.KeyExclusiveEnabled(src) {
+		fp := ""
+		if a.SessionAffinityEnabled(src) {
+			fp = SessionFingerprint(session, body)
+		}
+		bctx = bindCtx{
+			ClientKeyID: client.KeyID,
+			Fingerprint: fp,
+			Affinity:    a.SessionAffinityEnabled(src),
+			Exclusive:   a.KeyExclusiveEnabled(src),
+		}
+	}
 
 	// 先看还有没有别的源能接：有 → 本源内最多等 0 秒就切备源
 	altCount := 0
@@ -166,14 +213,23 @@ func (a *App) ProxyWithFailover(
 		retryMax = 0 // 有备源可切时完全不等待
 	}
 	retryDeadline := time.Time{}
-	if stream && retryMax > 0 {
+	// 流式与非流式**一致**挂起（2026-11-23 按需求改）：
+	//
+	// 旧实现只有流式才设 retryDeadline，非流式 retryMax 恒为 0 —— 于是同一个
+	// 上游、同样的 429，流式客户端会等到密钥恢复，非流式客户端立刻拿到 429。
+	// 用户体感是「同一个模型，有的客户端能用有的不能用」，且非流式调用方
+	// 往往不实现退避重试，直接失败。
+	//
+	// 现在两者共用同一条预算：SourceKeyRetryMax（55s）< 外层 60s。
+	// 有备源可切时仍是 0 秒（快速切源，不白等），逻辑与流式完全一致。
+	if retryMax > 0 {
 		retryDeadline = time.Now().Add(time.Duration(retryMax) * time.Second)
 	}
 
 	var lastFail *AttemptResult
 
 	// ① 优先源
-	if r := a.trySource(ctx, src, body, stream, clientModel, keys, allowModelSwitch, retryDeadline, &lastFail); r != nil {
+	if r := a.trySource(ctx, src, body, stream, clientModel, keys, allowModelSwitch, retryDeadline, bctx, &lastFail); r != nil {
 		a.SourceCooldownClear(intOf(src, "id"))
 		r.Client = client
 		r.RecvAt = recvAt
@@ -181,7 +237,7 @@ func (a *App) ProxyWithFailover(
 	}
 
 	// ② 多备源遍历
-	if r := a.tryBackups(ctx, src, body, stream, clientModel, client, tierHint, &lastFail); r != nil {
+	if r := a.tryBackups(ctx, src, body, stream, clientModel, client, tierHint, bctx, &lastFail); r != nil {
 		r.Client = client
 		r.RecvAt = recvAt
 		return r
@@ -222,11 +278,12 @@ func (a *App) trySource(
 	keys []map[string]any,
 	allowModelSwitch bool,
 	retryDeadline time.Time,
+	bctx bindCtx,
 	lastFail **AttemptResult,
 ) *FailoverResult {
 	*lastFail = nil // 失败结果只反映本源，避免沿用上一个源的错误去标记冷却
 
-	r := a.trySourceKeys(ctx, src, keys, body, stream, clientModel, lastFail, retryDeadline)
+	r := a.trySourceKeys(ctx, src, keys, body, stream, clientModel, bctx, lastFail, retryDeadline)
 	if r != nil {
 		return r
 	}
@@ -236,7 +293,7 @@ func (a *App) trySource(
 		for _, alt := range sourceOtherModels(src, clientModel) {
 			altBody := copyMap(body)
 			altBody["model"] = SourceMapModel(src, alt)
-			r := a.trySourceKeys(ctx, src, keys, altBody, stream, clientModel, lastFail, retryDeadline)
+			r := a.trySourceKeys(ctx, src, keys, altBody, stream, clientModel, bctx, lastFail, retryDeadline)
 			if r != nil {
 				r.Switched = true
 				r.Model = alt
@@ -267,6 +324,7 @@ func (a *App) tryBackups(
 	clientModel string,
 	client *Client,
 	tierHint *int,
+	bctx bindCtx,
 	lastFail **AttemptResult,
 ) *FailoverResult {
 	tried := []int{intOf(src, "id")}
@@ -296,7 +354,7 @@ func (a *App) tryBackups(
 		keys := a.SourceKeysEnabled(intOf(next, "id"))
 
 		// 备源不等待（retryDeadline 零值）
-		r := a.trySource(ctx, next, backupBody, stream, clientModel, keys, false, time.Time{}, lastFail)
+		r := a.trySource(ctx, next, backupBody, stream, clientModel, keys, false, time.Time{}, bctx, lastFail)
 		if r != nil {
 			a.SourceCooldownClear(intOf(next, "id"))
 			r.Switched = true
@@ -317,6 +375,7 @@ func (a *App) trySourceKeys(
 	body map[string]any,
 	stream bool,
 	clientModel string,
+	bctx bindCtx,
 	lastFail **AttemptResult,
 	retryDeadline time.Time,
 ) *FailoverResult {
@@ -348,6 +407,10 @@ func (a *App) trySourceKeys(
 		skipDegraded := 0
 		skipCooling := 0
 		skipNoCredit := 0
+		// quotaHits 本轮撞「额度耗尽」的密钥数（跳过原因与退避都用它）
+		quotaHits := 0
+		// skipBusy 本轮因「密钥正被占用」而越过的数量（独占开关生效时）
+		skipBusy := 0
 		var passFail *AttemptResult
 		var roundCodes []int
 		netFail := 0
@@ -357,6 +420,15 @@ func (a *App) trySourceKeys(
 		copy(shuffled, keys)
 		if len(shuffled) > 1 {
 			shuffleMaps(shuffled)
+		}
+		// 会话粘性（第 14 条）：把该会话已绑定的密钥提到最前。
+		//
+		// 必须在洗牌**之后**做，否则洗牌会把刚提到前面的密钥又打乱。
+		// 未绑定时保持洗牌顺序（首次请求随机挑一个，然后绑定它）。
+		if bctx.Affinity && bctx.Fingerprint != "" {
+			if bound := a.SessionBindGet(bctx.ClientKeyID, bctx.Fingerprint); bound > 0 {
+				shuffled = orderKeysBySession(shuffled, bound)
+			}
 		}
 
 		for _, sk := range shuffled {
@@ -386,6 +458,50 @@ func (a *App) trySourceKeys(
 				}
 				continue
 			}
+			// 今日额度已耗尽：直接越过，等到刷新时刻（不进 Retry-After 计算，
+			// 因为那可能是几小时——让客户端等这么久毫无意义）
+			if a.QuotaCooldownActive(keyID) {
+				skipCnt++
+				quotaHits++
+				if passFail == nil {
+					passFail = &AttemptResult{
+						HTTP: 429, Error: "该账号今日额度已用完，等待刷新",
+						RetryAfter: 60,
+					}
+				}
+				continue
+			}
+			// 密钥独占（第 14 条）：该密钥正被另一个请求使用 → 本轮越过它。
+			//
+			// 「正在被使用」用 Redis 租约表达（SetNX 抢，TTL 兜底，持有期间续期）。
+			// 目的：避免并发请求同时打在同一个账号上，把该账号的每日额度迅速打满
+			// （WorkBuddy 这类一天有限额的渠道尤其明显）。
+			//
+			// 注意顺序：必须在「积分/额度检查」之后、真正发请求之前抢租约，
+			// 因为发请求前才知道这个密钥是不是真的可用。
+			var leaseStop chan struct{}
+			if bctx.Exclusive {
+				if !a.KeyLeaseAcquire(keyID) {
+					skipCnt++
+					skipBusy++
+					if passFail == nil {
+						passFail = &AttemptResult{
+							HTTP: 429, Error: "该账号正在处理其它请求（密钥独占中）",
+							RetryAfter: 2,
+						}
+					}
+					continue
+				}
+				leaseStop = make(chan struct{})
+				// 长回答/流式可能持续数分钟，租约要一直续着，否则中途被别的请求挤进来
+				go a.KeyLeaseRenewLoop(keyID, leaseStop)
+				// 本函数可能通过多条路径 return，统一用 defer 保证释放
+				defer func(id int, stop chan struct{}) {
+					close(stop)
+					a.KeyLeaseRelease(id)
+				}(keyID, leaseStop)
+			}
+
 			keyPlain := a.KeyDecrypt(strOf(sk, "key_value"))
 			if keyPlain == "" {
 				continue
@@ -407,6 +523,27 @@ func (a *App) trySourceKeys(
 				a.recordThinkingDisableUnsupported(intOf(src, "id"), clientModel)
 				at.Error = "该渠道不支持关闭思考（上游原文：" +
 					truncateRunes(string(at.Body), 120) + "）"
+			}
+
+			// 上游点名了**正确的思考形态**（实测 AMD 源原文：
+			//   "thinking" is not supported ... Use "reasoning_effort" ...
+			//    to control thinking.）：先把请求转换过去重试，而不是直接剥离。
+			//
+			// 为什么要插在剥离之前：剥离只能让请求跑通，**思考控制彻底丢失**
+			// ——客户端要的开关与档位全部作废，只是不再报错。而错误信息本身
+			// 已说明「换成 reasoning_effort 就能表达同一意图」，转换明显更优：
+			// 既保证请求可用，又保住用户意图。转不了才落到下面的剥离级。
+			if !at.OK && at.HTTP == 400 {
+				if form := suggestFormFromError(string(at.Body)); form != "" {
+					if converted := ConvertBodyToForm(body, form); converted != nil {
+						if retry := a.attempt(ctx, src, sk, keyPlain, converted, stream); retry.OK || retry.HTTP != 400 {
+							at = retry
+							// 这是 400 换来的第一手形态事实，比基线猜测可靠，
+							// 记下来让后续同源请求在准备阶段就按对形态渲染。
+							a.recordSuggestedForm(intOf(src, "id"), clientModel, form)
+						}
+					}
+				}
 			}
 
 			// 上游 400 且错误像参数问题：逐级降级重试。
@@ -446,6 +583,18 @@ func (a *App) trySourceKeys(
 
 			if at.OK {
 				a.KeyCooldownClear(keyID)
+				// 成功即解除额度耗尽冷却：说明「今天额度用完了」这个判断已经不成立
+				// （上游可能重置了额度、或该账号换了计费方式）。
+				a.QuotaCooldownClear(keyID)
+				// 会话粘性：把「这次成功的密钥」记到该会话上。
+				//
+				// 为什么要在这里**重写**绑定而不是只在首次写：
+				// 绑定的密钥可能后来被限流/停用，这次实际用的是别的密钥——
+				// 若不更新，后续请求还会先试那个已失效的，白白多打一次上游。
+				// 以「本次真正成功的密钥」为准，绑定始终指向当前可用且账号稳定的那把。
+				if bctx.Affinity && bctx.Fingerprint != "" {
+					a.SessionBindSet(bctx.ClientKeyID, bctx.Fingerprint, keyID)
+				}
 				return &FailoverResult{Result: at, Source: src, SourceKey: sk}
 			}
 
@@ -474,8 +623,37 @@ func (a *App) trySourceKeys(
 				return &FailoverResult{Result: at, Source: src, SourceKey: sk}
 			}
 
-			// 限流码：该 key 在下一分钟窗口前不再尝试
+			// 额度耗尽（402 或响应体命中关键词）：不是限流，等到每日刷新时刻才恢复。
+			// 必须在「限流码」判断**之前**并且互斥：402 命中额度就不该再按 60 秒冷却。
+			if QuotaExhausted(src, at.HTTP, at.Body) {
+				if sec := a.QuotaCooldownMark(src, keyID); sec > 0 {
+					passFail = at
+					passFail.QuotaExhausted = true
+					passFail.LastKey = sk
+					passFail.LastSource = src
+					roundCodes = append(roundCodes, at.HTTP)
+					quotaHits++
+					// 本轮该密钥直接越过，继续试下一把
+					continue
+				}
+			}
+
+			// 限流码：该 key 冷却 60 秒，本轮及后续 60 秒内一律越过
 			if RateLimitCodes(src)[at.HTTP] {
+				a.KeyCooldownMark(keyID, nil)
+			}
+
+			// 其它「非客户端参数错误」的上游失败（401/403/404/5xx/网络错误）：
+			// **也一并让该密钥短暂冷却并继续试下一把密钥**。
+			//
+			// 2026-11-23 按需求统一：只要不是 400 这类「客户端自己请求错了」，
+			// 都要自动尝试下一个密钥。此前 401/403 只是继续循环，但**不标记冷却**，
+			// 于是同一个坏密钥在每一轮里都会被重新选中、重新撞一次上游
+			// （一轮内有 N 把 key 就是 N 次无效请求，且下一轮还会重复）。
+			//
+			// 冷却时长取 60 秒而不是额度耗尽的长冷却：401/403 可能只是这一把 key
+			// 被上游临时风控，长冷却会让管理员换了 key 也要等一整天才恢复。
+			if isUpstreamNonClientError(at.HTTP) && !RateLimitCodes(src)[at.HTTP] {
 				a.KeyCooldownMark(keyID, nil)
 			}
 
@@ -511,6 +689,10 @@ func (a *App) trySourceKeys(
 			// Retry-After 用「最早恢复的 key 还剩多少秒」而不是笼统的「到下一分钟」：
 			// 后者上限 60 秒，可能让客户端多等近一倍时间。
 			passFail.RetryAfter = keyCdSecondsToNextMinute()
+			// 只因「独占占用」而不可用：等 1-3 秒就有机会，不必让客户端等满一分钟
+			if skipBusy > 0 && skipCooling == 0 && quotaHits == 0 {
+				passFail.RetryAfter = 2
+			}
 			if skipCooling > 0 {
 				ids := make([]int, 0, len(keys))
 				for _, k := range keys {
@@ -521,7 +703,7 @@ func (a *App) trySourceKeys(
 				}
 			}
 
-			// 全部 key 都在冷却：**直接返回，不在请求内挂起等待**。
+			// 全部 key 都不可用：**直接返回 429，不在请求内挂起等待**。
 			//
 			// 为什么改掉旧的「精确等待最早恢复的 key」：高并发下（实测 20 并发）
 			// 请求是同时涌入的，冷却尚未建立时全部进入这里，然后每个请求各自
@@ -529,14 +711,28 @@ func (a *App) trySourceKeys(
 			// 而客户端拿到 Retry-After 自行退避，比在服务端挂起体验好得多——
 			// 挂起期间还占着连接与 goroutine（PHP 侧是占 FPM worker，问题更大）。
 			//
-			// 例外：wait-no-source（完全没有其他源可接）时仍保留等待，
-			// 因为那种场景下快速失败等于让客户端直接看到错误。
+			// 注意与「本轮真的打过上游、全部 429」区分：那种情况在下面
+			// allRateLimited 分支里按 55 秒预算挂起重试（流式与非流式一致）。
+			// 这里则是「一进来就知道没 key 可用」，等也没意义 → 立即 429。
 
 			// 全部积分用完：不是限流，等也不会恢复
 			if skipNoCredit > 0 && skipCooling == 0 && skipDegraded == 0 {
 				passFail.Error = "该渠道账号积分已全部用完，暂不请求（签到或充值拿到积分后自动恢复）"
 				passFail.ClientMessage = modelTxtFor(clientModel) +
 					"服务暂时不可用，请稍后重试或联系管理员"
+				*lastFail = passFail
+				return nil
+			}
+
+			// 全部额度耗尽：等到刷新时刻才恢复，可能是几小时，不能报「稍后重试」误导
+			if quotaHits > 0 && skipCooling == 0 && skipDegraded == 0 {
+				passFail.HTTP = 429
+				passFail.QuotaExhausted = true
+				passFail.Error = "源内账号今日额度均已用完，等待上游额度刷新（源「" +
+					strOf(src, "name") + "」#" + itoa(intOf(src, "id")) + "，刷新整点 " +
+					itoa(QuotaResetHour(src)) + ":00）"
+				passFail.ClientMessage = modelTxtFor(clientModel) +
+					"今日额度已用完，请稍后重试或明天再来"
 				*lastFail = passFail
 				return nil
 			}
@@ -548,9 +744,18 @@ func (a *App) trySourceKeys(
 			if skipCooling > 0 {
 				why = append(why, "限流冷却")
 			}
+			if quotaHits > 0 {
+				why = append(why, "今日额度已用完")
+			}
 			if skipNoCredit > 0 {
 				why = append(why, "账号积分已用完")
 			}
+			if skipBusy > 0 {
+				why = append(why, "账号正在处理其它请求")
+			}
+			// 全部不可用时统一回 429：客户端（含 SDK）按 429 会退避重试，
+			// 按 503 则会认为「服务挂了」直接报错给用户。
+			passFail.HTTP = 429
 			passFail.Error = "源内密钥均暂不可用（" + strings.Join(why, " + ") + "），约 " +
 				itoa(passFail.RetryAfter) + " 秒后自动重试"
 			// 对外文案：只说要等多久，不提「密钥/积分/降级」这些内部状态
@@ -627,18 +832,28 @@ func (a *App) trySourceKeys(
 			}
 		}
 
-		// 限流挂起重试：本轮尝试过的每个密钥都返回限流码
-		allRateLimited := tried > 0 && len(roundCodes) == tried
-		if allRateLimited {
-			limitSet := RateLimitCodes(src)
+		// 挂起重试的判定（2026-11-23 按需求放宽）
+		//
+		// 旧口径：只有「本轮尝试过的**每个**密钥都返回限流码」才挂起。
+		// 问题是上游的失败形态远不止限流码：401/403（密钥被临时风控）、
+		// 5xx（上游抖动）、网络错误（http=0）都会让本轮全部失败，而旧逻辑
+		// 对它们一律不重试，直接抛给客户端——但换个密钥、等几秒往往就好了。
+		//
+		// 新口径：只要本轮**真的发出过请求**、且失败原因里**没有**客户端参数类错误
+		// （400 已在上面短路返回，这里不会出现），就按挂起预算重试。
+		//
+		// 为什么排除「客户端参数类」：换密钥、等几秒都不会改变上游对同一份
+		// body 的判断，重试只是把同一个错误延迟几秒再返回。
+		allUpstreamFailed := tried > 0
+		if allUpstreamFailed {
 			for _, code := range roundCodes {
-				if !limitSet[code] {
-					allRateLimited = false
+				if isClientFaultCode(code) {
+					allUpstreamFailed = false
 					break
 				}
 			}
 		}
-		if allRateLimited && !retryDeadline.IsZero() {
+		if allUpstreamFailed && !retryDeadline.IsZero() {
 			remaining := int(time.Until(retryDeadline).Seconds())
 			if remaining > 0 {
 				retryRound++
@@ -646,8 +861,9 @@ func (a *App) trySourceKeys(
 				for _, k := range keys {
 					ids = append(ids, intOf(k, "id"))
 				}
+				// 等待时长优先级：密钥冷却剩余 → 上游给的 Retry-After → 固定探测间隔
 				wait := a.KeyCooldownMinRemaining(ids)
-				if wait < 1 && passFail != nil {
+				if wait < 1 && passFail != nil && passFail.RetryAfter > 0 {
 					wait = passFail.RetryAfter
 				}
 				if wait < 1 {
@@ -656,6 +872,11 @@ func (a *App) trySourceKeys(
 					} else {
 						wait = SourceKeyRetryProbeWait
 					}
+				}
+				// 额度耗尽/积分用完这类「等到明天才恢复」的冷却：挂起期间不会恢复，
+				// 直接放弃等待（否则会白等满 55 秒再返回同一个错误）。
+				if quotaHits > 0 && a.QuotaCooldownMinRemaining(ids) >= remaining {
+					return nil
 				}
 				if wait > remaining {
 					wait = remaining
@@ -670,6 +891,37 @@ func (a *App) trySourceKeys(
 		}
 		return nil
 	}
+}
+
+// isClientFaultCode 该状态码是否属于「客户端请求本身有问题」
+//
+// 400 已在调用点短路；这里再列出同族的 422（语义校验失败）与 413（请求体过大）：
+// 它们都是「改请求才有用」，换密钥/等待都不会变好。
+// 401/403 刻意**不**算客户端错：换一把 key 常常就好了。
+func isClientFaultCode(code int) bool {
+	switch code {
+	case 400, 413, 422:
+		return true
+	}
+	return false
+}
+
+// isUpstreamNonClientError 是否属于「上游侧临时问题」，应当换密钥重试
+//
+// 覆盖：鉴权失败（换 key 可能有效）、上游 5xx、网络无响应（http=0）、
+// 以及 404（该密钥所属账号未开通此模型——同一源的其它 key 可能开通了）。
+// 明确排除客户端参数错误（见 isClientFaultCode）。
+func isUpstreamNonClientError(code int) bool {
+	if code == 0 {
+		return true // 网络错误/无响应
+	}
+	if isClientFaultCode(code) {
+		return false
+	}
+	if code == 401 || code == 403 || code == 404 {
+		return true
+	}
+	return code >= 500
 }
 
 // attempt 单次上游请求
@@ -702,10 +954,19 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 		SentAt:     sentAt,
 		RespAt:     respAt,
 	}
-	// 失败时保留实际发往上游的请求体：上游 400 只回一句 invalid_request，
-	// 不说是哪个字段，没有原始 body 就只能靠猜（见 Payload 字段注释）。
-	// 成功路径不保留：几十上百 KB 的 body 没必要常驻内存。
-	if !at.OK {
+	// 保留实际发往上游的请求体，供 payload_log 落盘排查。
+	//
+	// 2026-11-23 修复（Bug：后台开了「请求载荷落盘」，有的请求能看原始请求、
+	// 有的不能）：此前只在 `!at.OK`（失败）时赋值，于是**成功的请求 Body 恒为
+	// nil** → LogRequest 里 body/errBody 都是 nil → PayloadWrite 直接返回空
+	// → payload_path 为空 → 列表里没有「查看请求」按钮。
+	// 表现就是「失败的能看、成功的一律不能看」，而排查问题时最需要看的
+	// 恰恰是成功请求到底发了什么参数。
+	//
+	// 代价控制：只有开关打开时才保留（开关关闭时保留纯属浪费内存，
+	// 此时日志只写库里截断的错误体）；且只保留本次请求的一份引用，
+	// 请求结束即释放，不是常驻。
+	if !at.OK || a.PayloadLogEnabled() {
 		at.Payload = up.Payload
 	}
 	if res.Err != nil {
@@ -729,6 +990,14 @@ func (a *App) cooldownOnFailure(src map[string]any, fail *AttemptResult) {
 	}
 	srcID := intOf(src, "id")
 	switch {
+	case fail.QuotaExhausted:
+		// 额度耗尽**不在源级冷却**：密钥级已经按「刷新时刻」冷却了，
+		// 而源级冷却的语义是「这个源本身坏了」。若也把源锁到明天，
+		// 同源其它还有额度的账号（多账号渠道）会被一并砍掉。
+		// 这里只留痕（供后台展示），不设 cooldown_until。
+		until := a.QuotaResetAt(src).Format("2006-01-02 15:04:05")
+		a.DB.Exec("UPDATE api_sources SET quota_exhausted_until = ? WHERE id = ?", until, srcID)
+		a.l1.del("sources_enabled")
 	case fail.HTTP == 401 || fail.HTTP == 403:
 		// 同样 403，性质可能完全不同，冷却时长要区分：
 		//
@@ -800,6 +1069,16 @@ func (a *App) publicFailMessage(fail *AttemptResult, clientModel string, stream 
 	switch {
 	case fail.HTTP == 400:
 		// 参数错是客户端能自己修的问题，明确说出来，但只提他请求的模型名。
+		//
+		// 关键：必须**告诉调用方怎么做**，不能只丢一句「参数不被接受」。
+		// 网关已经尽力转换过（转换失败才会走到这里），所以指引的重点是
+		// 「谁去改、改哪个开关」——否则客户端只能瞎试。
+		//
+		// 认出了具体原因就只给那一条指引，不要再缀一句泛泛的「检查字段结构」：
+		// 两句并列会让用户不知道该照哪句做。
+		if hint := a.paramHintFor(fail); hint != "" {
+			return modelTxt + "请求参数不被上游接受（HTTP 400）。" + hint
+		}
 		return modelTxt + "请求参数不被上游接受（HTTP 400）。" +
 			"请检查 messages/tools 等字段结构，或联系管理员"
 	case fail.HTTP == 401 || fail.HTTP == 403:

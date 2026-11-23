@@ -55,3 +55,10 @@
 - **文件**：internal/httpsrv/overview_contract_test.go
 - **文件**：internal/httpsrv/userwallet.go
 - **更新**：2026-11-22
+
+## Go 侧幂等自动迁移（migrate.go，2026-11-23 新增）
+- **结论**：PHP 删除后新增 internal/app/migrate.go 承担增量迁移：只做「新增表/列/索引」（先查 information_schema 判断，从不 DROP/MODIFY），失败仅告警不阻启动，成功后写 settings.schema_migration_version + Redis 标记；currentSchemaVersion 每次新增迁移须 +1。启动顺序：RunMigrations() 必须在 CheckSchema() 之前（自检要求新列已存在）。
+- **依据**：schemacheck 只自检不迁移；新功能（额度刷新、赠送批次、会话粘性）需要新列
+- **文件**：internal/app/migrate.go
+- **文件**：cmd/aiapigo/main.go
+- **更新**：2026-11-23

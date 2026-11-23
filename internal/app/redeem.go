@@ -127,15 +127,18 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 			}
 			return errAbort
 		}
-		row, qerr := tx.QueryRow("SELECT amount, kind FROM redeem_codes WHERE code = ?", want)
+		row, qerr := tx.QueryRow(
+			"SELECT amount, kind, grant_expire_days FROM redeem_codes WHERE code = ?", want)
 		if qerr != nil || row == nil {
 			return errAbort
 		}
 		amount := roundTo(floatOf(row, "amount"), 6)
 		// kind=1 全额计入赠送额度；kind=0 全额计入充值额度
 		grantPart := 0.0
+		expireDays := 0
 		if intOf(row, "kind") == 1 {
 			grantPart = amount
+			expireDays = intOf(row, "grant_expire_days")
 		}
 
 		// 事务内入账：直接复用 billingApply 会另开连接，故这里内联同样的写库逻辑
@@ -154,6 +157,29 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 				(user_id, type, amount, balance_after, grant_part, remark, operator)
 			 VALUES (?,?,?,?,?,?,?)`,
 			userID, "redeem", amount, balanceAfter, absFloat(grantDelta), "卡密兑换 "+want, "redeem")
+
+		// 赠送部分按批次记账（事务内直接写，避免另开连接）：
+		// 每张卡各自按自己的 grant_expire_days 到期，互不覆盖。
+		if grantDelta > 0 {
+			var expire any
+			if expireDays > 0 {
+				expire = time.Now().In(a.loc).AddDate(0, 0, expireDays).Format("2006-01-02 15:04:05")
+			}
+			tx.Exec(
+				`INSERT INTO user_grant_batches (user_id, amount, remain, source, remark, created_at, expire_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				userID, grantDelta, grantDelta, GrantBatchSourceRedeem, "卡密兑换 "+want,
+				time.Now().In(a.loc).Format("2006-01-02 15:04:05"), expire)
+			// 单一过期时间字段同步成「未过期批次里最晚的」（用户端展示用）
+			if expire != nil {
+				tx.Exec(
+					`UPDATE users SET granted_expire_at =
+					   CASE WHEN granted_expire_at IS NULL OR granted_expire_at < ? THEN ? ELSE granted_expire_at END
+					 WHERE id = ?`, expire, expire, userID)
+			} else {
+				tx.Exec("UPDATE users SET granted_expire_at = NULL WHERE id = ?", userID)
+			}
+		}
 
 		res = RedeemResult{OK: true, Amount: amount, Code: want}
 		return nil

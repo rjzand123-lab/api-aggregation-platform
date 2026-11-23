@@ -57,6 +57,7 @@ const SourceModalResource = (() => {
           <option value="1" ${src && +src.tier === 1 ? 'selected' : ''}>中等模型（中等密钥可调）</option>
           <option value="2" ${src && +src.tier === 2 ? 'selected' : ''}>高级模型（高级密钥可调）</option>
           <option value="3" ${src && +src.tier === 3 ? 'selected' : ''}>付费模型（仅付费密钥可调）</option>
+          <option value="4" ${src && +src.tier === 4 ? 'selected' : ''}>反代（仅反代密钥可调）</option>
         </select>
       </div>`;
 
@@ -91,7 +92,23 @@ const SourceModalResource = (() => {
             </div>
             <div class="fld"><label>限流状态码 <span class="fld-tip">留空 = 仅 429</span></label>
               <input type="text" name="rate_limit_codes" value="${App.esc(v(src?.rate_limit_codes))}" placeholder="如 429,503">
-              <p class="fld-hint">该源返回这些状态码时视为「限流」，流式请求会挂起重试。</p>
+              <p class="fld-hint">该源返回这些状态码时视为「限流」：该密钥冷却 60 秒并自动换下一个密钥重试。</p>
+            </div>
+            <div class="fld"><label>额度耗尽状态码 <span class="fld-tip">留空 = 仅 402</span></label>
+              <input type="text" name="quota_exhausted_codes" value="${App.esc(v(src?.quota_exhausted_codes))}" placeholder="如 402,403">
+              <p class="fld-hint">每日额度用完时上游返回的状态码。命中后该密钥冷却到下面的「额度刷新整点」，
+                期间直接越过；所有密钥都不可用时对客户端返回 429。</p>
+            </div>
+            <div class="fld"><label>额度耗尽关键词 <span class="fld-tip">留空 = 内置一组</span></label>
+              <input type="text" name="quota_reset_keywords" value="${App.esc(v(src?.quota_reset_keywords))}" placeholder="如 insufficient_quota,额度已用完">
+              <p class="fld-hint">响应体命中这些词（逗号分隔）也判定为额度耗尽。各家文案不统一，
+                建议按本渠道实际返回填写；留空用内置清单。</p>
+            </div>
+            <div class="fld"><label>额度刷新整点 <span class="fld-tip">0-23，默认 0 = 零点</span></label>
+              <input type="number" name="quota_reset_hour" min="0" max="23" step="1"
+                     value="${App.esc(v(src?.quota_reset_hour) === '' ? 0 : v(src?.quota_reset_hour))}">
+              <p class="fld-hint">魔塔社区这类「每日额度」渠道在此填刷新时刻。额度耗尽后冷却到该时刻自动恢复；
+                各渠道刷新时间不同，所以按源单独设置。</p>
             </div>
             <label class="fcheck wide"><input type="checkbox" name="use_proxy" ${src?.use_proxy ? 'checked' : ''}> 走代理 <span class="fld-hint" style="margin:0">该源国内无法直连时，经全局代理转发</span></label>
           </div>`)}
@@ -121,16 +138,24 @@ const SourceModalResource = (() => {
             <div class="fld"><label>附加请求头 <span class="fld-tip">JSON 对象，可选</span></label>
               <textarea name="extra_headers" placeholder='{"X-Api-Key":"sk-xxx"}'>${App.esc(v(src?.extra_headers))}</textarea>
             </div>
-            <div class="fld"><label>thinking 参数 <span class="fld-tip">该上游是否接受 thinking 字段</span></label>
-              <select name="thinking_mode">
-                <option value="0" ${!src || +(src.thinking_mode || 0) === 0 ? 'selected' : ''}>自动（模型名 deepseek 开头才发）</option>
-                <option value="1" ${src && +(src.thinking_mode || 0) === 1 ? 'selected' : ''}>总是发送 thinking</option>
-                <option value="2" ${src && +(src.thinking_mode || 0) === 2 ? 'selected' : ''}>从不发送（严格校验的上游选这个）</option>
-              </select>
-              <p class="fld-hint">AMD 这类 OpenAI 兼容网关不认识 thinking 会直接 400，选「从不」即改用客户端自带的 reasoning_effort。</p>
-            </div>
             <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
               <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars) === '' ? 18000 : v(src?.context_budget_chars))}" placeholder="18000">
+            </div>
+            <div class="fld"><label>会话粘性 <span class="fld-tip">同一对话固定用同一密钥</span></label>
+              <select name="session_affinity">
+                <option value="-1" ${!src || +(src.session_affinity ?? -1) === -1 ? 'selected' : ''}>跟随全局设置</option>
+                <option value="1" ${src && +src.session_affinity === 1 ? 'selected' : ''}>开启</option>
+                <option value="0" ${src && +src.session_affinity === 0 ? 'selected' : ''}>关闭</option>
+              </select>
+              <p class="fld-hint">把同一段对话钉在同一把密钥上，避免多密钥之间来回切换。</p>
+            </div>
+            <div class="fld"><label>密钥独占 <span class="fld-tip">忙的密钥先不用</span></label>
+              <select name="key_exclusive">
+                <option value="-1" ${!src || +(src.key_exclusive ?? -1) === -1 ? 'selected' : ''}>跟随全局设置</option>
+                <option value="1" ${src && +src.key_exclusive === 1 ? 'selected' : ''}>开启</option>
+                <option value="0" ${src && +src.key_exclusive === 0 ? 'selected' : ''}>关闭</option>
+              </select>
+              <p class="fld-hint">某密钥正在处理请求时，其它请求越过它改用别的密钥（避免单账号额度被瞬间打满）。</p>
             </div>
           </div>`)}
 
@@ -253,7 +278,19 @@ const SourceModalResource = (() => {
           extra_headers: fld('extra_headers').value,
           use_proxy: fld('use_proxy').checked ? 1 : 0,
           rate_limit_codes: (fld('rate_limit_codes')?.value || '').trim(),
-          thinking_mode: +(fld('thinking_mode')?.value || 0),
+          quota_exhausted_codes: (fld('quota_exhausted_codes')?.value || '').trim(),
+          quota_reset_keywords: (fld('quota_reset_keywords')?.value || '').trim(),
+          quota_reset_hour: (() => {
+            const el = fld('quota_reset_hour');
+            const n = el ? parseInt(String(el.value).trim(), 10) : 0;
+            return Number.isFinite(n) && n >= 0 && n <= 23 ? n : 0;
+          })(),
+          // thinking_mode 不再由弹窗设置（2026-11-23 第 12 条）：
+          // 思考形态已由自动逻辑接管——保存源时后台会异步探测该源认哪种
+          // 思考字段（thinking_probe.go），探测结论缓存 24h，请求时由
+          // thinking_intent.go 的语义层按结论渲染。手工下拉与自动结论冲突时
+          // 只会让人以为「设置了没生效」，因此移除；既有值原样回传保留。
+          thinking_mode: +(src?.thinking_mode || 0),
           context_budget_chars: (() => {
             const el = fld('context_budget_chars');
             const raw = el ? String(el.value).trim() : '';
@@ -261,6 +298,8 @@ const SourceModalResource = (() => {
             return Number.isFinite(n) && n >= 0 ? n : 18000;
           })(),
           status: fld('status').checked ? 1 : 0,
+          session_affinity: +((fld('session_affinity') || {}).value ?? -1),
+          key_exclusive: +((fld('key_exclusive') || {}).value ?? -1),
           model_meta: Object.fromEntries(models.map(m => [m.id, {
             is_free: m.meta.free ? 1 : 0,
             vision: (m.vis || m.meta.vision) ? 1 : 0,

@@ -43,7 +43,21 @@ func (a *App) BillingWallet(userID int) Wallet {
 	granted := floatOf(row, "granted_balance")
 	expireAt := strOf(row, "granted_expire_at")
 
-	// 赠送余额过期清零
+	// 赠送余额按批次结算过期（2026-11-23）：
+	// 已到期批次清零并把 granted_balance 扣到未过期之和，
+	// 然后重新读一次余额——否则用户会看到「有赠送余额」但扣费时用不上。
+	if exp := a.GrantBatchesExpire(userID); exp > 0 {
+		a.DB.Exec("UPDATE users SET granted_balance = GREATEST(0, granted_balance - ?) WHERE id = ?", exp, userID)
+		a.syncGrantedExpireAt(userID)
+		if row2, err2 := a.DB.QueryRow(
+			"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID); err2 == nil && row2 != nil {
+			balance = floatOf(row2, "balance")
+			granted = floatOf(row2, "granted_balance")
+			expireAt = strOf(row2, "granted_expire_at")
+		}
+	}
+
+	// 兜底：单一批次都没有的历史数据仍走「单一过期时间」判定
 	if expireAt != "" {
 		if t, err := time.ParseInLocation("2006-01-02 15:04:05", expireAt, a.loc); err == nil && t.Before(a.Now()) {
 			granted = 0

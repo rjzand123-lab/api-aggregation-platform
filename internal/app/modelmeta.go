@@ -25,6 +25,12 @@ type ModelMeta struct {
 	Multiplier    *float64
 	ContextWindow   *int
 	MaxOutputTokens *int
+	// 以下三项此前**未从库里读**，导致前端「工具支持 / 上下文模式」两个
+	// 下拉永远回显为空（编辑已配置的源时看起来像没保存）。
+	// 2026-11-23 补齐：三态（NULL=未知）。
+	SupportsTools *int
+	ContextMode   *int
+	InputBudget   *int
 }
 
 // ModelMetaAll 全部标签：map[sourceID]map[modelID]*ModelMeta
@@ -38,7 +44,8 @@ func (a *App) ModelMetaAll() map[int]map[string]*ModelMeta {
 	out := map[int]map[string]*ModelMeta{}
 	rows, err := a.DB.Query(`SELECT source_id, model_id, speed_ms, is_free, vision, coding, chat,
 		coding_ref, coding_ref_note, coding_ref_at, coding_manual, effort_json, thinking_mode,
-		multiplier, context_window, max_output_tokens FROM model_meta`)
+		multiplier, context_window, max_output_tokens,
+		supports_tools, context_mode, input_budget_tokens FROM model_meta`)
 	if err != nil {
 		a.l1.set("model_meta_all", out, 5*time.Second)
 		return out
@@ -72,6 +79,18 @@ func (a *App) ModelMetaAll() map[int]map[string]*ModelMeta {
 		if v, ok := r["max_output_tokens"]; ok && v != nil {
 			n := intOf(r, "max_output_tokens")
 			m.MaxOutputTokens = &n
+		}
+		if v, ok := r["supports_tools"]; ok && v != nil {
+			n := intOf(r, "supports_tools")
+			m.SupportsTools = &n
+		}
+		if v, ok := r["context_mode"]; ok && v != nil {
+			n := intOf(r, "context_mode")
+			m.ContextMode = &n
+		}
+		if v, ok := r["input_budget_tokens"]; ok && v != nil {
+			n := intOf(r, "input_budget_tokens")
+			m.InputBudget = &n
 		}
 		// 全局标签以目录为准（目录缺该模型则回退 model_meta 自身值）
 		if c, ok := catalog[mid]; ok {

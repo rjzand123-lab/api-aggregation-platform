@@ -18,6 +18,8 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, route stri
 			`SELECT s.id, s.user_id, s.name, s.base_url, s.protocol, s.tier, s.status,
 			        s.priority, s.models, s.vision_models, s.model_map, s.model_aliases, s.extra_headers,
 			        s.use_proxy, s.rate_limit_codes, s.thinking_mode, s.context_budget_chars,
+			        s.quota_exhausted_codes, s.quota_reset_keywords, s.quota_reset_hour,
+			        s.quota_exhausted_until, s.session_affinity, s.key_exclusive,
 			        s.request_count, s.success_count, s.fail_count, s.cooldown_until,
 			        s.cooldown_reason, s.last_used, s.created_at, u.username owner_name
 			 FROM api_sources s LEFT JOIN users u ON u.id = s.user_id
@@ -70,6 +72,13 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, route stri
 				"rate_limit_codes":     strOf(row, "rate_limit_codes"),
 				"thinking_mode":        appInt(row, "thinking_mode"),
 				"context_budget_chars": appInt(row, "context_budget_chars"),
+				"quota_exhausted_codes": strOf(row, "quota_exhausted_codes"),
+				"quota_reset_keywords":  strOf(row, "quota_reset_keywords"),
+				"quota_reset_hour":      appInt(row, "quota_reset_hour"),
+				"quota_exhausted_until": nullableStrValue(row, "quota_exhausted_until"),
+				// 会话粘性 / 密钥独占（第14条）：三态 -1跟随全局 / 0关 / 1开
+				"session_affinity": appInt(row, "session_affinity"),
+				"key_exclusive":    appInt(row, "key_exclusive"),
 				"request_count":        appInt(row, "request_count"),
 				"success_count":        appInt(row, "success_count"),
 				"fail_count":           appInt(row, "fail_count"),
@@ -146,6 +155,30 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, route stri
 			}
 			if v, ok := body["context_budget_chars"]; ok {
 				s.App.DB.Exec("UPDATE api_sources SET context_budget_chars = ? WHERE id = ?", intOfAny(map[string]any{"v": v}, "v"), res.ID)
+			}
+			// 额度耗尽识别与刷新时刻（第2条）：
+			// 空串表示「用内置默认」，必须原样写入空串而不是跳过——
+			// 跳过会让管理员「清空该字段」这个动作永远不生效（旧值残留）。
+			if v, ok := body["quota_exhausted_codes"]; ok {
+				s.App.DB.Exec("UPDATE api_sources SET quota_exhausted_codes = ? WHERE id = ?", strOf(map[string]any{"v": v}, "v"), res.ID)
+			}
+			if v, ok := body["quota_reset_keywords"]; ok {
+				s.App.DB.Exec("UPDATE api_sources SET quota_reset_keywords = ? WHERE id = ?", strOf(map[string]any{"v": v}, "v"), res.ID)
+			}
+			if v, ok := body["session_affinity"]; ok {
+				s.App.DB.Exec("UPDATE api_sources SET session_affinity = ? WHERE id = ?",
+					clampTriState(intOfAny(map[string]any{"v": v}, "v")), res.ID)
+			}
+			if v, ok := body["key_exclusive"]; ok {
+				s.App.DB.Exec("UPDATE api_sources SET key_exclusive = ? WHERE id = ?",
+					clampTriState(intOfAny(map[string]any{"v": v}, "v")), res.ID)
+			}
+			if v, ok := body["quota_reset_hour"]; ok {
+				h := intOfAny(map[string]any{"v": v}, "v")
+				if h < 0 || h > 23 {
+					h = 0
+				}
+				s.App.DB.Exec("UPDATE api_sources SET quota_reset_hour = ? WHERE id = ?", h, res.ID)
 			}
 			s.App.CacheClear("sources")
 		}
@@ -609,4 +642,17 @@ func defaultInt(v, def int) int {
 		return def
 	}
 	return v
+}
+
+// clampTriState 把三态值夹到 -1/0/1（跟随全局/关/开）
+//
+// 前端下拉只给这三个值，但接口是公开的：非法值直接落库会让开关语义
+// 变成「既不是开也不是关」，之后按 -1 处理反而又跟随了全局——
+// 结果比报错更难排查。这里统一收敛。
+func clampTriState(v int) int {
+	switch v {
+	case -1, 0, 1:
+		return v
+	}
+	return -1
 }

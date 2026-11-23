@@ -164,6 +164,7 @@
           <button class="btn ghost" data-set="ds">${key.ds_opt ? '关闭' : '开启'} DeepSeek 优化</button>
           <button class="btn ghost" data-set="rep">${key.rep_detect ? '关闭' : '开启'} 复读熔断</button>
           <button class="btn ghost" data-set="prefer">改为${key.prefer === 'coding' ? '聊天' : '编程'}倾向</button>
+          <button class="btn ghost" data-set="compat" title="上游不支持某参数时怎么办：仅转换 / 转换+保底 / 原样透传">字段兼容</button>
           <button class="btn ghost" data-set="toggle">${key.enabled ? '停用' : '启用'}密钥</button>
         </div>
         <div class="modal-actions">
@@ -178,6 +179,7 @@
       if (what === 'ds') { await act('key_ds_toggle', key.ds_opt ? 0 : 1, '已切换 DeepSeek 优化'); return; }
       if (what === 'rep') { await act('key_rep_toggle', key.rep_detect ? 0 : 1, '已切换复读熔断'); return; }
       if (what === 'prefer') { await act('key_prefer_toggle', key.prefer === 'coding' ? 'chat' : 'coding', '已切换用途'); return; }
+      if (what === 'compat') { window.UserKeyCompat.open(key); return; }
       await act('key_toggle', key.enabled ? 0 : 1, '已切换状态');
     }));
   }

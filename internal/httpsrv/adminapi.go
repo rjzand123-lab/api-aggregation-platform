@@ -19,7 +19,7 @@ import (
 var adminRoutes = map[string]bool{
 	"csrf": true, "logout": true, "me": true, "dashboard": true,
 	"users": true, "user_create": true, "user_set_level": true,
-	"user_toggle": true, "user_reset_pass": true, "user_sources": true,
+	"user_toggle": true, "user_reset_pass": true, "user_sources": true, "user_batch": true,
 	"keys": true, "key_create": true, "key_toggle": true, "key_delete": true,
 	"key_type_update": true, "key_ds_toggle": true, "key_rep_toggle": true,
 	"key_prefer_toggle": true, "key_batch": true,
@@ -53,9 +53,54 @@ var adminRoutes = map[string]bool{
 	"geminicli_creds_check": true, "geminicli_probe": true, "iflow_probe": true,
 	"trae_probe": true, "trae_credits": true, "trae_checkin": true, "trae_rates": true,
 	"relay_checkin_save": true, "relay_checkin_all": true, "relay_credits_refresh": true,
-	"relay_device_reset": true, "relay_device_clear": true, "relay_credits_settings": true,
+	"relay_device_reset": true, "relay_device_clear": true, "relay_device_get": true,
+	"relay_credits_settings": true,
 	"relay_checkin_settings": true,
 	"relay_probe":            true, "trae_cred_parse": true, "trae_models_import": true,
+}
+
+// adminReadOnlyRoutes 只读路由白名单（允许 GET/HEAD）。
+//
+// 为什么需要它：checkCSRF 对 GET/HEAD 直接放行（只读请求不该要求 token），
+// 于是「写路由用 GET 调用」就绕过了 CSRF 这一层。虽然前端写操作全部走 POST，
+// 但防护不能依赖前端自律——后端必须自己把方法收口。
+//
+// 收口方式用**白名单**而非黑名单：新增写路由时如果忘了在这里登记，
+// 默认就是「必须 POST」，漏登记只会更严格，不会更宽松。
+// 同理，新增只读路由忘了登记只会被拒（GET 收到 405），不会产生安全缺口。
+var adminReadOnlyRoutes = map[string]bool{
+	// 会话探针（前端用裸 fetch GET 取 token / 判登录态）
+	"csrf": true, "me": true,
+	// 各类只读列表与设置读取
+	"dashboard": true, "users": true, "user_sources": true, "keys": true,
+	"logs": true, "log_payload": true, "balance_logs": true, "key_quotas": true,
+	"price_list": true, "price_models": true,
+	"redeem_list": true,
+	"sources": true, "balance": true, "models": true,
+	"register_status": true, "session_settings": true, "marketing_settings": true,
+	"naming_settings": true, "routing_settings": true,
+	"debug_status": true, "debug_log": true,
+	"proxy_get": true, "proxy_nodes": true,
+	"relay_sources": true, "relay_status": true,
+	"quality_settings": true, "repetition_settings": true,
+	"payload_settings": true, "cdn_settings": true,
+	"wb_protocols": true, "wb_credits": true, "wb_probe_effort": true,
+	"qoder_probe": true, "qoder_credits": true,
+	"geminicli_creds_check": true, "geminicli_probe": true, "iflow_probe": true,
+	"trae_probe": true, "trae_credits": true, "trae_rates": true,
+	"relay_credits_settings": true, "relay_checkin_settings": true,
+}
+
+// requireWriteMethod 写路由必须是 POST（GET 只放行只读白名单）
+func requireWriteMethod(w http.ResponseWriter, r *http.Request, route string, readOnly map[string]bool) bool {
+	if r.Method == http.MethodPost {
+		return true
+	}
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && readOnly[route] {
+		return true
+	}
+	apiErr(w, "该接口仅支持 POST", 405)
+	return false
 }
 
 // handleAdminAPI 管理端 API 入口
@@ -91,6 +136,10 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "未登录或没有后台权限", 401)
 		return
 	}
+	// 方法收口：写路由必须 POST（只读白名单除外），杜绝 GET 绕过 CSRF
+	if !requireWriteMethod(w, r, route, adminReadOnlyRoutes) {
+		return
+	}
 	if !checkCSRF(r, sess) {
 		apiErr(w, "CSRF 校验失败，请刷新页面重试", 403)
 		return
@@ -107,7 +156,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		}})
 	case "dashboard":
 		s.adminDashboard(w, r)
-	case "users", "user_create", "user_set_level", "user_toggle", "user_reset_pass", "user_sources":
+	case "users", "user_create", "user_set_level", "user_toggle", "user_reset_pass", "user_sources", "user_batch":
 		s.adminUsers(w, r, route, sess)
 	case "keys", "key_create", "key_toggle", "key_delete", "key_type_update",
 		"key_ds_toggle", "key_rep_toggle", "key_prefer_toggle", "key_batch":
@@ -131,8 +180,8 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	case "models", "model_save", "model_toggle":
 		s.adminModels(w, r, route, sess)
 	case "relay_checkin_save", "relay_checkin_all", "relay_credits_refresh",
-		"relay_device_reset", "relay_device_clear", "relay_credits_settings",
-		"relay_checkin_settings":
+		"relay_device_reset", "relay_device_clear", "relay_device_get",
+		"relay_credits_settings", "relay_checkin_settings":
 		s.adminRelayAccount(w, r, route, sess)
 	case "relay_probe", "trae_cred_parse", "trae_models_import":
 		s.adminRelayProbeExtra(w, r, route, sess)

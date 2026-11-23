@@ -243,7 +243,24 @@ const SourceRelayPanel = (() => {
         // 协议写进本弹窗自己的隐藏字段（不再是「隐藏面板里的可见控件」）
         const pf = document.querySelector('#src-form input[name="protocol"]');
         if (pf) pf.value = meta.id;
-        if (typeof SourceAccountInfo !== 'undefined') SourceAccountInfo.refresh();
+        if (typeof SourceAccountInfo !== 'undefined') {
+          SourceAccountInfo.refresh();
+          // 协议变了，积分路由跟着变（按钮在 mount 时已绑好，这里只换路由）
+          if (typeof SourceAccountInfo.setCreditRoute === 'function') {
+            SourceAccountInfo.setCreditRoute(
+              (route, body) => Api.call(ctx.apiBase + '?route=' + route, { method: 'POST', body, csrf: true }),
+              SourceAccountInfo.defaultCreditRoute(meta.id)
+            );
+          }
+        }
+        if (typeof SourceAccountDevice !== 'undefined') {
+          // 设备身份按钮显隐随协议变化（不是每家上游都有设备号概念）
+          SourceAccountDevice.mount({
+            call: (route, body) => Api.call(ctx.apiBase + '?route=' + route, { method: 'POST', body, csrf: true }),
+            sourceId: ctx.sourceId ? ctx.sourceId() : 0,
+            protocol: meta.id,
+          });
+        }
         if (typeof SourceAccountBulk !== 'undefined') SourceAccountBulk.setProtocol(meta.id);
         // 名称：只在用户没手填过时按协议名自动带出
         const label = (meta.name || meta.id || '').trim();

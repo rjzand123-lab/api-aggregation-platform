@@ -251,7 +251,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	}
 
 	// 故障切换转发
-	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto)
+	// 会话粘性 / 密钥独占（第 14 条）：把客户端的会话标识头传下去。
+	// 取不到头也没关系——app.SessionFingerprint 会用「system + 首条 user」
+	// 的内容哈希兜底，同样能识别出「同一段对话」。
+	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto,
+		sessionHeaders(r))
 
 	// 模块 B/F：按**最终成功的源**补上游真实模型名。
 	// 必须在这里算：别名需要在「这个源」的上下文里才能换成真名，
@@ -273,6 +277,16 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		code := at.HTTP
 		if code < 400 {
 			code = 502
+		}
+		// 全密钥不可用/限流：必须带 Retry-After，客户端 SDK 据此退避。
+		// 此前只有「选源阶段就失败」的路径设了这个头，走到 failover 失败返回
+		// 的 429 没有头，SDK 会立刻重试 → 把已经限流的上游再打一遍。
+		if code == 429 {
+			retry := at.RetryAfter
+			if retry < 1 {
+				retry = 60
+			}
+			w.Header().Set("Retry-After", itoa(retry))
 		}
 
 		// 两条消息彻底分开：
@@ -657,7 +671,10 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 		})
 		return
 	}
-	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto)
+	// Anthropic 端点同样传会话头：SessionFingerprint 读的是 chat 形状的
+	// body（这里 upBody 已是 chat 形状，因为入口处做过 AnthropicToChat）。
+	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto,
+		sessionHeaders(r))
 	if res.Result == nil || !res.Result.OK {
 		code := 502
 		// 与 handleChat 同口径：对外只给脱敏文案，内部诊断只落日志。
@@ -872,4 +889,18 @@ func cooldownErrType(code int) string {
 		return "rate_limit_exceeded"
 	}
 	return "no_source_available"
+}
+
+// sessionHeaders 提取会话相关的请求头（供 app.SessionFingerprint 使用）
+//
+// 只取三个白名单头，不把整个 header 表传下去：一是没必要（指纹只用这几个），
+// 二是避免把 Authorization 之类的敏感头带进下游缓存键的计算路径。
+func sessionHeaders(r *http.Request) map[string]string {
+	out := make(map[string]string, 3)
+	for _, k := range []string{"X-Session-Id", "X-Conversation-Id", "X-Chat-Id"} {
+		if v := strings.TrimSpace(r.Header.Get(k)); v != "" {
+			out[k] = v
+		}
+	}
+	return out
 }

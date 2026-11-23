@@ -135,7 +135,11 @@ func (a *App) SourceRouteAllowed(keyType *int, src map[string]any, userID *int, 
 
 // SourceAllowedFor 纯档位/反代权限判定
 func (a *App) SourceAllowedFor(keyType *int, src map[string]any, tierMask *int) bool {
-	relay := IsRelaySource(src)
+	// 反代判定有两条来源（2026-11-23，需求第 5 条）：
+	//   ① 协议是反代协议（trae/workbuddy/...）—— 既有行为，保持不变
+	//   ② 档位显式声明为 tier=4（反代）—— 新增途径，让普通协议的源也能被
+	//      声明为「只给反代密钥用」（例如某家要求固定客户端指纹的渠道）
+	relay := IsRelaySource(src) || intOf(src, "tier") == TierRelay
 	if relay {
 		// 反代源只对反代类型密钥开放；超级密钥(nil)、全权限(5) 同样放行
 		return (keyType != nil && *keyType == KEYTypeRelay) || keyType == nil || (keyType != nil && *keyType == 5)

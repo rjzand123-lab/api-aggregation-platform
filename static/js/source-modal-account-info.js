@@ -130,7 +130,12 @@ const SourceAccountInfo = (() => {
       if ((creditEl.title || '') !== title) creditEl.title = title;
     }
 
-    // 「查积分」按钮：行内有凭据才显示（没凭据无从查起）
+    // 「查积分」按钮：行内有凭据就显示。
+    //
+    // 2026-11-23（需求第 9 条）：不再因为「协议不支持积分查询」就隐藏按钮。
+    // 隐藏会让管理员以为「这个渠道没有这个功能」，而实际原因是上游没提供
+    // 积分接口——点一下给出明确说明比默默消失清楚得多。
+    // 真正无凭据的行才隐藏（那种情况确实无从查起）。
     const cbtn = row.querySelector('[data-credit-btn]');
     if (cbtn) cbtn.style.display = raw === '' ? 'none' : '';
 
@@ -198,8 +203,14 @@ const SourceAccountInfo = (() => {
    * 用事件委托绑在列表容器上：凭据行会被反复增删（扫码登录会追加行、
    * 删除按钮会移除行），逐行绑监听会在新行上失效。
    *
+   * **历史缺陷（2026-11-23 修复）**：本函数写好了但**全项目从未被调用**，
+   * 于是每行「查积分」按钮点了完全没反应（既不发请求也不报错）——
+   * 用户看到的就是「点了没反应，不知道为什么」。
+   * 现在由 mount() 自动调用，协议变更时由 setRoute() 更新路由，
+   * 不再依赖调用方记得手动接线。
+   *
    * @param {Function} call    (route, body) => Promise
-   * @param {string}   route   积分路由（如 wb_credits）；空串表示当前协议不支持
+   * @param {string}   route   积分路由（如 relay_credits_refresh）；空串表示当前协议不支持
    */
   function bindCreditButtons(call, route) {
     creditCtx = { call, route };
@@ -211,13 +222,20 @@ const SourceAccountInfo = (() => {
       if (!btn) return;
       ev.preventDefault();
       if (!creditCtx || !creditCtx.route) {
-        App.flash('当前协议不支持查询积分', true);
+        // 说清「为什么没有」而不是只说不支持：上游没开放余额接口是渠道限制，
+        // 不是本站配置问题，管理员据此才不会反复去改配置。
+        App.flash('该渠道的上游没有提供积分查询接口（当前仅 Trae / WorkBuddy / Qoder 支持）', true);
         return;
       }
       const row = btn.closest('.skey-row');
       const r = await fetchCreditsForRow(row, creditCtx.call, creditCtx.route);
       if (!r.ok && r.msg) App.flash('查询失败：' + r.msg, true);
     });
+  }
+
+  /** 切换协议时更新积分路由（按钮已在 mount 时绑好，这里只改路由） */
+  function setCreditRoute(call, route) {
+    creditCtx = { call, route };
   }
 
   /** 读出行上后端下发的积分 JSON（无则 null） */
@@ -228,8 +246,15 @@ const SourceAccountInfo = (() => {
     try { row.__credit = JSON.parse(raw); } catch (e) { row.__credit = null; }
   }
 
-  /** 弹窗挂载后调用：protocolHint 为源自身协议，srcId 为源 id（新增传 0） */
-  function mount(protocolHint, srcId) {
+  /**
+   * 弹窗挂载后调用：protocolHint 为源自身协议，srcId 为源 id（新增传 0）
+   *
+   * @param {string}   protocolHint 源自身协议
+   * @param {number}   srcId        源 id（新增传 0）
+   * @param {Function} [call]       (route, body) => Promise，传入则自动接线「查积分」按钮
+   * @param {string}   [route]      积分路由；不传则按协议自动推导
+   */
+  function mount(protocolHint, srcId, call, route) {
     fallbackProto = String(protocolHint || '').trim();
     currentSrcId = Number(srcId) > 0 ? Number(srcId) : 0;
     document.querySelectorAll('#skey-list .skey-row').forEach(row => {
@@ -238,7 +263,23 @@ const SourceAccountInfo = (() => {
       readCredit(row);
       bindRow(row);
     });
+    // 自动接线「查积分」按钮（此前需要调用方手动调 bindCreditButtons，
+    // 而没人调 → 按钮点了没反应）
+    if (typeof call === 'function') {
+      bindCreditButtons(call, route !== undefined ? route : defaultCreditRoute(fallbackProto));
+    }
     refresh();
+  }
+
+  /**
+   * 按协议推导积分路由（与 source-modal-account-bulk.js 的 SUPPORTED 同口径）
+   *
+   * 服务端 relay_credits_refresh 内部按协议分发，所以支持账号视图的协议
+   * 统一走这一条；不支持的协议返回空串（按钮隐藏 + 点击给明确提示）。
+   */
+  function defaultCreditRoute(proto) {
+    const SUPPORTED = ['trae', 'workbuddy', 'qoder'];
+    return SUPPORTED.indexOf(String(proto || '').trim()) !== -1 ? 'relay_credits_refresh' : '';
   }
 
   /** 一键签到返回后：按 account_key 把新积分写回对应行，当场更新「账号旁边」的数字 */
@@ -277,23 +318,35 @@ const SourceAccountInfo = (() => {
     const old = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = '查询中…'; }
     try {
-      // 带上 source_id：后端据此把结果写进 relay_account_state，
-      // 否则弹窗一关积分就没了（只更新了前端内存）。
-      // 新源尚未保存时 source_id 为 0，后端只返回结果不写库。
-      const r = await call(route, { credential: cred, source_id: currentSourceId() });
+      // 请求体两种形态都要兼容（2026-11-23）：
+      //   relay_credits_refresh → { source_id, account_key }（服务端自己查库定位账号）
+      //   wb_credits / trae_credits → { credential, source_id }（内联凭据）
+      //
+      // 统一路由优先：它按 account_key 精确定位，多账号渠道不会张冠李戴
+      // （内联凭据方式在「同一行凭据未保存」时才用）。
+      const sid = currentSourceId();
+      const accountKey = row.dataset.accountKey || '';
+      const useUnified = route === 'relay_credits_refresh';
+      const body = useUnified
+        ? { source_id: sid, account_key: accountKey }
+        : { credential: cred, source_id: sid };
+      if (useUnified && (!sid || !accountKey)) {
+        // 未保存的源 / 新加未保存的账号：服务端定位不到，明确告知而不是静默失败
+        return { ok: false, msg: sid ? '该账号尚未保存，请先保存渠道再查询积分' : '请先保存该渠道，再查询积分' };
+      }
+      const r = await call(route, body);
       // 两种返回结构：
       //   workbuddy → { total, accounts:[{name,remain,capacity,end_time}] }
-      //   trae      → { total, remain, consumed, ratio }（顶层扁平，无 accounts）
+      //   trae/qoder → { total, remain, consumed, ratio }（顶层扁平，无 accounts）
       // 统一收敛成行内需要的 { remain, total, packages }。
       const accounts = Array.isArray(r.accounts) ? r.accounts : [];
-      let remain = r.total;
-      let totalCap = null;
+      let remain = r.remain;
+      let totalCap = (r.total !== undefined && r.total !== null && r.total !== '') ? r.total : null;
       if (accounts.length) {
         totalCap = accounts.reduce((s, a) => s + (Number(a.capacity) || 0), 0) || null;
         remain = r.total; // 后端已按套餐 clamp 后求和
-      } else if (r.remain !== undefined && r.remain !== null && r.remain !== '') {
-        remain = r.remain;
-        totalCap = (r.total !== undefined && r.total !== null && r.total !== '') ? r.total : null;
+      } else if (remain === undefined || remain === null || remain === '') {
+        remain = r.total;
       }
       row.__credit = {
         remain,
@@ -320,5 +373,9 @@ const SourceAccountInfo = (() => {
   /** 当前弹窗正在编辑的源 id（新源为 0） */
   function currentSourceId() {
     return currentSrcId;
-  }  return { mount, refresh, bindRow, applyBulk, label, fetchCreditsForRow, bindCreditButtons, currentSourceId };
+  }
+  return {
+    mount, refresh, bindRow, applyBulk, label, fetchCreditsForRow,
+    bindCreditButtons, setCreditRoute, defaultCreditRoute, currentSourceId,
+  };
 })();

@@ -65,7 +65,7 @@
       </div>
       <div class="card">
         <table>
-          <tr><th>备注</th><th>类型</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
+          <tr><th>备注</th><th>类型</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>字段兼容</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
           <tbody id="key-rows"></tbody>
         </table>
         ${keys.length ? '' : '<p class="empty">还没有密钥，点击右上角「新建密钥」创建</p>'}
@@ -80,12 +80,13 @@
         <td>${k.ds_opt ? '<span class="badge on" title="网关自动为 DeepSeek 模型注入 thinking+temperature=0.1">开</span>' : '<span class="badge off" title="默认关闭">关</span>'}</td>
         <td>${k.rep_detect ? '<span class="badge on" title="检测到模型复读死循环时强制截断输出">开</span>' : '<span class="badge off" title="默认关闭，原样透传">关</span>'}</td>
         <td>${k.prefer === 'coding' ? '<span class="badge on" title="模型列表按编程参考分从高到低排序">编程</span>' : '<span class="badge off" title="模型列表按免费优先→速度快排序">聊天</span>'}</td>
+        <td>${window.UserKeyCompat.badge(k)}</td>
         <td>${+k.daily_limit > 0 ? fmt(k.daily_limit) + ' 次/日' : '<span class="muted">不限</span>'}</td>
         <td>${fmt(k.request_count)}</td>
         <td>${k.enabled ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
         <td>
           <div class="row-actions">
-            <button class="btn sm ghost" data-act="settings" data-id="${k.id}" title="档位 / 封顶 / DS优化 / 熔断 / 用途 / 启停">设置</button>
+            <button class="btn sm ghost" data-act="settings" data-id="${k.id}" title="档位 / 封顶 / DS优化 / 熔断 / 用途 / 字段兼容 / 启停">设置</button>
             <button class="btn sm danger" data-act="delete" data-id="${k.id}">删除</button>
           </div>
         </td>

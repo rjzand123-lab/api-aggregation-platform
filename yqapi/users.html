@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="/static/css/admin-layout-base.css">
 <link rel="stylesheet" href="/static/css/admin-layout-components.css">
 <link rel="stylesheet" href="/static/css/admin-layout-responsive.css">
-<link rel="stylesheet" href="/static/css/admin-components.css?v=6">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=7">
 <link rel="stylesheet" href="/static/css/app.css?v=4">
 </head>
 <body>
@@ -23,8 +23,9 @@
       <span class="maintop-title">用户列表</span>
       <div class="maintop-right"><b>管理端</b><a class="logout" href="#" id="logout-btn">退出</a></div>
     </div>
+    <!-- 用户列表与前台注册的布局由 admin-users.js 的 shell() 统一渲染：
+         两块固定区域各自内部滚动（详见 admin-layout-responsive.css 的 .split-page） -->
     <div class="container" id="app-view"><div class="loading">加载中…</div></div>
-    <div class="container" id="register-view"><div class="loading">加载中…</div></div>
   </div>
 </div>
 
@@ -35,8 +36,8 @@
 <script src="/static/js/key-tiers.js?v=2"></script>
 <script src="/static/js/api.js?v=3"></script>
 <script src="/static/js/admin-common.js?v=3"></script>
-<script src="/static/js/admin-users.js?v=2"></script>
-<script src="/static/js/admin-register.js?v=1"></script>
+<script src="/static/js/admin-users.js?v=3"></script>
+<script src="/static/js/admin-register.js?v=2"></script>
 <script src="/static/js/debug-overlay.js?v=6"></script>
 <script src="/static/js/table-scroll.js"></script>
 </body>

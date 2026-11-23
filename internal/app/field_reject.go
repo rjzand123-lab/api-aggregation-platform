@@ -70,28 +70,21 @@ func (a *App) recordThinkingDisableUnsupported(sourceID int, model string) {
 	a.MarkSemanticUnsupported(sourceID, SemThinking)
 }
 
-// thinkingDisableGuard 客户端要关思考、但该源能力确认为不能关时，给出拒绝
+// thinkingDisableBlocked 判断「该源关不掉思考」是否构成需要特殊处理的情形
 //
-// 返回空串表示不拦（能力未知，或客户端没要求关闭）。
-func (a *App) thinkingDisableGuard(ctx AdaptContext, value any) (string, string) {
+// 返回非空说明文案表示需要处理；空串表示不构成障碍（正常渲染即可）。
+//
+// 为什么不再直接拒绝：三档策略里 ensure（默认）要保证请求可用，
+// 关不掉思考时丢弃思考控制即可，没必要让整条请求 400；
+// 只有 convert_only / passthrough 才把结果交给上游裁决。
+func (a *App) thinkingDisableBlocked(ctx AdaptContext, value any) string {
 	intent, ok := value.(ThinkingIntent)
 	if !ok || intent.Want != ThinkOff {
-		return "", ""
+		return ""
 	}
 	cap := a.ResolveThinkCapability(ctx.Source, ctx.Model)
 	if !cap.Known() || cap.CanDisable {
-		return "", ""
+		return ""
 	}
-	return a.thinkingDisableRejectMessage(ctx.Model, intent.Source)
-}
-
-// thinkingDisableRejectMessage 构造「不能关闭思考」的拒绝文案与引导
-//
-// 文案分两段：前半说清事实，后半告诉用户去哪操作（可被前端直接展示）。
-func (a *App) thinkingDisableRejectMessage(model, via string) (string, string) {
-	msg := "模型 " + model + " 所在渠道不支持关闭思考" +
-		"（客户端通过 " + via + " 要求不思考）"
-	hint := "请在后台「密钥管理」中为该密钥启用兼容模式（舍弃思考字段后继续使用），" +
-		"或改用支持关闭思考的模型"
-	return msg, hint
+	return "思考控制：该渠道无法关闭思考（客户端通过 " + intent.Source + " 要求不思考）"
 }

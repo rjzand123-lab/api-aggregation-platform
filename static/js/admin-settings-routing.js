@@ -23,6 +23,9 @@ const AdminSettingsRouting = (() => {
   function card(r) {
     const abilities = +r.use_abilities === 1;
     const bare = +r.expose_bare === 1;
+    // 第14条：会话粘性 / 密钥独占的全局默认值（0/1）
+    const affinity = +r.session_affinity === 1;
+    const exclusive = +r.key_exclusive === 1;
     return `
     <div class="card span-2" style="padding:18px 20px;" id="routing-card">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -54,6 +57,33 @@ const AdminSettingsRouting = (() => {
           <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
             /v1/models 的模型 ID <b>始终</b>按「模型命名模式」输出（档位前缀或族前缀）；<br>
             此开关只决定是否额外接受<b>裸模型名</b>调用，方便旧客户端过渡；关闭后只认列表里的完整 ID。
+          </p>
+        </div>
+        <div>
+          <label class="sw">
+            <input type="checkbox" id="routing-affinity" ${affinity ? 'checked' : ''}>
+            <span class="sw-track"><span class="sw-knob"></span></span>
+            <span class="sw-label">会话粘性（默认值）</span>
+          </label>
+          <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+            同一段对话始终用<b>同一把密钥</b>。<br>
+            反代渠道的上游本来就不允许第三方转发，同一对话在多账号间来回切换是明显的风控特征。
+            会话标识优先取 <span class="mono">X-Session-Id</span> 等请求头，取不到则用
+            「system + 首条 user」的内容指纹兜底。<br>
+            渠道弹窗里可单独覆盖（跟随 / 开 / 关）。<b>默认关闭。</b>
+          </p>
+        </div>
+        <div>
+          <label class="sw">
+            <input type="checkbox" id="routing-exclusive" ${exclusive ? 'checked' : ''}>
+            <span class="sw-track"><span class="sw-knob"></span></span>
+            <span class="sw-label">密钥独占（默认值）</span>
+          </label>
+          <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+            某密钥正在处理请求时，其它请求<b>直接越过它</b>改用别的密钥。<br>
+            目的是不把单个账号的每日额度瞬间打满（WorkBuddy 这类每日限额渠道尤其明显），
+            也避免同一账号被并发请求打出异常流量特征。<br>
+            渠道弹窗里可单独覆盖。<b>默认关闭</b>（普通源一把 key 就是一条通道，开了会降低并发）。
           </p>
         </div>
       </div>
@@ -105,6 +135,12 @@ const AdminSettingsRouting = (() => {
         if (badge) { badge.outerHTML = bareBadge(on); }
       });
     });
+
+    // 第14条：两个防风控开关（全局默认值，渠道可覆盖）
+    const affinity = view.querySelector('#routing-affinity');
+    const exclusive = view.querySelector('#routing-exclusive');
+    if (affinity) affinity.addEventListener('change', () => save(affinity, 'key_session_affinity', () => {}));
+    if (exclusive) exclusive.addEventListener('change', () => save(exclusive, 'key_exclusive', () => {}));
   }
 
   return { card, mount };

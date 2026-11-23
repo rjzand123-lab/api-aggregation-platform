@@ -43,10 +43,12 @@ func (s *Server) sourceModelMeta(sid int) map[string]any {
 			"thinking_mode":     m.ThinkingMode,
 			"context_window":    m.ContextWindow,
 			"max_output_tokens": m.MaxOutputTokens,
-			// 以下三项本包暂无来源列，显式给 null 而不是省略：
-			// 前端用「字段是否存在」区分「未配置」与「配置为未知」，缺键会被误读成已配置。
-			"supports_tools": nil,
-			"context_mode":   nil,
+			// 三态能力字段（NULL=未知）。必须真的读出来下发：
+			// 此前恒为 nil，前端编辑弹窗的「工具支持 / 上下文模式」永远显示
+			// 「未知」，管理员改了保存后再打开还是未知 —— 看起来像设置没生效。
+			"supports_tools":      intPtrAny(m.SupportsTools),
+			"context_mode":        intPtrAny(m.ContextMode),
+			"input_budget_tokens": intPtrAny(m.InputBudget),
 		}
 	}
 	return out
@@ -89,8 +91,20 @@ func (s *Server) sourceKeys(sid int, protocol string, relay bool, states map[int
 			item["account"] = app.RelayAccountLabel(protocol, plain)
 			item["account_key"] = accountKey
 			item["credits"] = relayCreditsDoc(states[sid][accountKey])
+			// 签到状态一并下发：账号行要在「设备身份」按钮后显示「最近签到时间」
+			// （今天 HH:MM / 昨天 HH:MM / MM-DD HH:MM）。缺这一项时前端只能显示空，
+			// 管理员看不出这个账号今天到底签没签到。
+			item["checkin"] = relayCheckinDoc(states[sid][accountKey])
 		}
 		out = append(out, item)
 	}
 	return out
+}
+
+// intPtrAny 指针 → any（nil 保持 null，供前端区分「未配置」与「配置为 0」）
+func intPtrAny(p *int) any {
+	if p == nil {
+		return nil
+	}
+	return *p
 }

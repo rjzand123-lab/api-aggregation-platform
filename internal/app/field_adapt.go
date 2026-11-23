@@ -1,9 +1,18 @@
 // 通用字段适配层：流水线调度
 //
 // 本文件只负责「调度」——按语义依次走识别 → 归一 → 渲染，
-// 并决定「拒绝还是降级」。具体语义的编解码在 field_codecs.go，
+// 并在渲染不了时按密钥的三档策略收尾。具体语义的编解码在 field_codecs.go，
 // 形态解析在 field_form.go + field_baseline.go，
-// 上游拒绝的识别与学习在 field_reject.go。
+// 上游拒绝的识别与学习在 field_reject.go / field_convert_retry.go。
+//
+// 三档策略的落点（见 field_compat.go 的说明）：
+//
+//	passthrough   整段跳过，body 一个字都不动
+//	convert_only  尝试转换；转不了就**原样发送**，交给上游裁决
+//	ensure        尝试转换；转不了就**丢弃该字段**，保证请求可用（默认）
+//
+// 注意「转换」本身始终要做（passthrough 除外）——三档的区别只在于
+// 「转换失败之后怎么办」，不是「要不要转换」。
 //
 // 语义与接口定义见 field_semantic.go。
 package app
@@ -24,8 +33,8 @@ func relayProtoPassthrough(proto string) bool {
 
 // AdaptFields 通用字段适配主入口
 //
-// 流水线：对每种语义 → 识别 → 归一 → 渲染 → 记忆。
-// 语义之间的处理相互独立；任一语义拒绝即整体拒绝（宁可明确报错）。
+// 流水线：对每种语义 → 识别 → 归一 → 渲染 → 按策略收尾。
+// 语义之间的处理相互独立。
 func (a *App) AdaptFields(body map[string]any, ctx AdaptContext) AdaptResult {
 	res := AdaptResult{Body: body}
 
@@ -41,14 +50,21 @@ func (a *App) AdaptFields(body map[string]any, ctx AdaptContext) AdaptResult {
 	unsupported := a.UnsupportedFields(ctx.SourceID)
 
 	for _, codec := range allFieldCodecs() {
-		// ① 识别
+		// ① 识别：客户端没表达该语义就跳过，绝不主动干预
 		value, ok := codec.Detect(body)
 		if !ok {
 			continue
 		}
-		// ② 归一由 codec.Detect 内部完成（返回的已是内部统一值）
 
-		// ③ 渲染：先摘掉该语义的所有客户端字段，再按目标形态重建
+		// ② 原样透传档：一个字都不动，上游报错原样回传。
+		//    必须在这里短路——下面所有分支都会改写 body。
+		if ctx.Compat.PolicyFor(codec.Semantic()) == CompatPassthrough {
+			res.Notes = append(res.Notes,
+				string(codec.Semantic())+"：原样透传（密钥策略 passthrough）")
+			continue
+		}
+
+		// ③ 摘掉该语义的所有客户端字段，准备按目标形态重建
 		cleaned := copyMap(res.Body)
 		removedAny := false
 		for _, f := range codec.Fields() {
@@ -59,62 +75,45 @@ func (a *App) AdaptFields(body map[string]any, ctx AdaptContext) AdaptResult {
 		}
 
 		form := a.fieldFormFor(ctx, codec.Semantic())
-		if form == "" {
-			// ① 形态未知：不敢动，保留客户端原字段（清掉的不算）。
-			//    未知 ≠ 不支持，猜一个形态反而可能让请求被 400。
-			res.Notes = append(res.Notes,
-				string(codec.Semantic())+"：上游形态未知，原样透传")
-			continue
-		}
 
-		// ② 该源明确不支持该语义（FormNone）：走密钥级兼容策略
-		//
-		//    三种策略见 field_compat.go：严格报错 / 尝试转换 / 直接舍弃。
-		//    必须由用户明确选择，不能悄悄替用户决定——静默舍弃会让客户端
-		//    拿到与预期相反的结果（要关思考却拿到思考结果）。
-		if form == string(FormNone) || a.fieldUnsupported(unsupported, codec.Semantic()) {
-			handled, note, reject, hint := a.applyCompatPolicy(ctx, codec, value, cleaned, form)
-			if reject != "" {
-				res.Reject = reject
-				res.RejectHint = hint
-				return res
+		// ④ 尝试转换：形态已知且该源没被判为不支持时，按形态渲染
+		if form != "" && form != string(FormNone) &&
+			!a.fieldUnsupported(unsupported, codec.Semantic()) {
+
+			// 「关不掉思考」优先按策略处理，不要盲目渲染后撞上游 400
+			if codec.Semantic() == SemThinking {
+				if rj := a.thinkingDisableBlocked(ctx, value); rj != "" {
+					res.Notes = append(res.Notes, rj)
+					if ctx.Compat.PolicyFor(codec.Semantic()) == CompatEnsure {
+						res.Body = cleaned // 丢弃思考控制，保证请求可用
+						res.Applied = res.Applied || removedAny
+					}
+					// convert_only：保留客户端原字段，交给上游裁决
+					continue
+				}
 			}
-			res.Notes = append(res.Notes, note)
-			if handled {
+
+			if codec.Render(cleaned, value, form) {
 				res.Body = cleaned
-				res.Applied = res.Applied || removedAny
-			}
-			continue
-		}
-
-		// ③ 能力已知且可表达：渲染前再拦一次「关不掉思考」的情况
-		if codec.Semantic() == SemThinking {
-			if rj, hint := a.thinkingDisableGuard(ctx, value); rj != "" {
-				res.Reject = rj
-				res.RejectHint = hint
-				return res
+				res.Applied = true
+				res.Notes = append(res.Notes,
+					string(codec.Semantic())+"：已按 "+form+" 渲染")
+				continue
 			}
 		}
 
-		if !codec.Render(cleaned, value, form) {
-			// 渲染失败：同样交给兼容策略裁决
-			handled, note, reject, hint := a.applyCompatPolicy(ctx, codec, value, cleaned, form)
-			if reject != "" {
-				res.Reject = reject
-				res.RejectHint = hint
-				return res
-			}
-			res.Notes = append(res.Notes, note)
-			if handled {
-				res.Body = cleaned
-				res.Applied = res.Applied || removedAny
-			}
-			continue
+		// ⑤ 转换失败：按三档策略收尾
+		handled, note, reject, hint := a.applyCompatPolicy(ctx, codec, value, cleaned, form)
+		if reject != "" {
+			res.Reject = reject
+			res.RejectHint = hint
+			return res
 		}
-		res.Body = cleaned
-		res.Applied = true
-		res.Notes = append(res.Notes,
-			string(codec.Semantic())+"：已按 "+form+" 渲染")
+		res.Notes = append(res.Notes, note)
+		if handled {
+			res.Body = cleaned
+			res.Applied = res.Applied || removedAny
+		}
 	}
 	return res
 }

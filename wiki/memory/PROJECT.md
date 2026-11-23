@@ -289,3 +289,41 @@
 - **文件**：internal/httpsrv/admincore.go
 - **文件**：internal/app/cooldown.go
 - **更新**：2026-11-23
+
+## Go 侧幂等自动迁移（migrate.go，2026-11-23 新增）
+- **结论**：PHP 删除后新增 internal/app/migrate.go 承担增量迁移：只做「新增表/列/索引」（先查 information_schema 判断，从不 DROP/MODIFY），失败仅告警不阻启动，成功后写 settings.schema_migration_version + Redis 标记；currentSchemaVersion 每次新增迁移须 +1。启动顺序：RunMigrations() 必须在 CheckSchema() 之前（自检要求新列已存在）。
+- **依据**：schemacheck 只自检不迁移；新功能（额度刷新、赠送批次、会话粘性）需要新列
+- **文件**：internal/app/migrate.go
+- **文件**：cmd/aiapigo/main.go
+- **更新**：2026-11-23
+
+## Redis EVAL 前缀陷阱（DoPrefixed 不可用于 EVAL）
+- **结论**：redisclient 的 EVAL 类调用必须手动给 KEYS[1] 加前缀（`p.Do("EVAL", script, 1, p.cfg.Prefix+key, ...)`），**绝不能用 DoPrefixed**：DoPrefixed 会给 args[1] 加前缀，而 EVAL 的 args[1] 是 Lua 脚本本身，加前缀后脚本编译失败、函数永远返回 false。IncrWithTTL/IncrWithTTLReset 是正确写法，SetNXEx 曾有此 bug（2026-11-23 修复，kiro refresh 锁与密钥独占租约因此长期失效）。
+- **依据**：租约/锁类 Redis 调用曾因 EVAL 前缀而全部静默失效
+- **文件**：internal/redisclient/redis.go
+- **文件**：internal/app/sessionbind.go
+- **文件**：internal/app/kiro_upstream.go
+- **更新**：2026-11-23
+
+## 前端「点了没反应」根因：函数无人调用（mount 内自动接线）
+- **结论**：前端「功能点了没反应」的高频根因是「函数写好了但没有任何调用点」（实测：SourceAccountInfo.bindCreditButtons 全项目从未被调用，导致每行「查积分」按钮是死控件）。防法：把接线放进 mount() 内部自动执行（SourceAccountInfo.mount(protocol, srcId, call, route) 内部调 bindCreditButtons），让调用方没有"忘记调用"的机会；不要依赖调用方手动接线。
+- **依据**：前端写了函数但没人调用这类 bug 的通用防法
+- **文件**：static/js/source-modal-account-info.js
+- **文件**：static/js/source-modal-relayentry.js
+- **更新**：2026-11-23
+
+## 一次请求可能打多次上游的 5 条路径（反代风控成因）
+- **结论**：「一次客户端请求 = 一次上游请求」只在正常路径成立。会打多次上游的路径共 5 条：①换密钥重试（429/401/403/5xx/网络错误，会跨**不同账号**）②换源/换模型 ③400 字段降级重试 ④后台能力探测（异步）⑤流式挂起重试。反代渠道（WorkBuddy 等）因此有风控风险：trySourceKeys 每轮随机打乱密钥顺序，同一对话会在多账号间来回切换。缓解手段：会话粘性（internal/app/sessionbind.go）+ 密钥独占，两开关默认关、可按源三态覆盖。
+- **依据**：一次客户端请求可能打多次上游的路径清单，风控相关
+- **文件**：internal/app/failover.go
+- **文件**：internal/app/sessionbind.go
+- **更新**：2026-11-23
+
+## 赠送额度分批记账（user_grant_batches，FIFO 过期）
+- **结论**：赠送额度过期改为**分批记账**（user_grant_batches 表，2026-11-23）：每笔赠送入账单独成批（amount/remain/expire_at），扣费按 FIFO（先到期先扣），读钱包时结算已过期批次并下调 users.granted_balance。users.granted_balance 仍是权威总额（余额门/扣费拆分读它），users.granted_expire_at 同步为「未过期批次里最晚的」仅供展示。历史迁移（GrantBatchMigrateLegacy）：已兑换的赠送卡密按各自 used_at + grant_expire_days 补批次；存量 granted_balance 与批次之和的差额补一条「永不过期」批次。
+- **依据**：赠送额度分批记账的语义与既有单字段的关系
+- **文件**：internal/app/grantbatch.go
+- **文件**：internal/app/balance.go
+- **文件**：internal/app/logging.go
+- **文件**：internal/app/redeem.go
+- **更新**：2026-11-23

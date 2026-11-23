@@ -37,31 +37,108 @@
     window.AdminKeysReload = loadKeys;
   }
 
-  // 行内操作：启停 / DS优化 / 复读熔断 / 用途 / 改类型 / 删除
+  // 行内操作：设置（弹窗）/ 删除
   //
+  // 2026-11-23（第 5 条）：除删除外的行内操作全部并入「设置」弹窗。
+  // 弹窗内的开关仍走各自的切换接口，语义与原来一致：
   // 切换类接口（key_toggle / key_ds_toggle / key_rep_toggle / key_prefer_toggle）
-  // 后端语义是「按传入的目标值写库」，不是「读现值再取反」：boolToIntVal(body["enabled"])
-  // 在字段缺失时返回 0。所以前端必须显式下发目标值，否则点一次只会把开关置 0（永远关）。
+  // 后端按传入的目标值写库，不是「读现值再取反」（boolToIntVal 缺字段返回 0），
+  // 所以前端必须显式下发目标值，否则点一次只会把开关置 0（永远关）。
   function bindRowActions(tbody) {
     tbody.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => {
       const act = btn.dataset.act, id = +btn.dataset.id;
-      if (act === 'type') { openTypeModal(id); return; }
-      if (act === 'compat') {
-        // 字段兼容策略：独立弹窗（见 admin-keys-compat.js），不走通用切换接口
-        const kk = keyIndex[id];
-        if (kk && window.AdminKeyCompat) AdminKeyCompat.open(kk);
-        return;
+      if (act === 'settings') { openSettingsModal(id); return; }
+      if (act === 'delete') {
+        App.confirmDialog('确认删除该密钥？', () => {
+          Api.call('/api/admin.php?route=key_delete', { method: 'POST', body: { id }, csrf: true })
+            .then(() => { App.flash('已删除'); loadKeys(); }).catch(apiErr);
+        });
       }
-      const k = keyIndex[id] || {};
-      const body = { id };
-      if (act === 'toggle') body.enabled = +k.enabled ? 0 : 1;
-      else if (act === 'ds_toggle') body.value = +k.ds_opt ? 0 : 1;
-      else if (act === 'rep_toggle') body.value = +k.rep_detect ? 0 : 1;
-      else if (act === 'prefer_toggle') body.value = k.prefer === 'coding' ? 'chat' : 'coding';
-      const go = () => Api.call('/api/admin.php?route=key_' + act, { method: 'POST', body, csrf: true })
-        .then(() => { App.flash(act === 'ds_toggle' ? '已切换 DS 优化' : act === 'rep_toggle' ? '已切换复读熔断' : '已操作'); loadKeys(); }).catch(apiErr);
-      act === 'delete' ? App.confirmDialog('确认删除该密钥？', go) : go();
     }));
+  }
+
+  /**
+   * 「设置」弹窗：把原来挤在行内的 6 个开关收进来。
+   *
+   * 交互取向：一次只改一项就立即生效并刷新列表（不要求「保存」），
+   * 因为这些都是独立的布尔开关，没有「组合提交」的语义；
+   * 弹窗在改动后保持打开，便于连续调整多项。
+   */
+  function openSettingsModal(keyId) {
+    const k = keyIndex[keyId] || {};
+    const close = App.modal(`
+      <div class="modal" style="max-width:460px;">
+        <button class="modal-close" data-close>×</button>
+        <h3>密钥设置</h3>
+        <p class="modal-sub">${T(k.name || '')} · 改动立即生效</p>
+        <div id="key-set-body"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" data-close>关闭</button>
+        </div>
+      </div>`);
+    const body = document.getElementById('key-set-body');
+
+    /** 重新渲染弹窗内容（每次改动后按最新数据刷新，避免显示与实际不一致） */
+    const renderBody = () => {
+      const cur = keyIndex[keyId] || {};
+      const isSuper = cur.user_id === null || cur.user_id === undefined;
+      body.innerHTML = `
+        <div class="kcfg">
+          <label class="kcfg-row">
+            <span>启用状态</span>
+            <button type="button" class="btn sm ghost" data-k="toggle">${+cur.enabled ? '封禁（当前启用）' : '启用（当前停用）'}</button>
+          </label>
+          <label class="kcfg-row">
+            <span>DeepSeek 优化<em>自动注入 thinking + temperature=0.1</em></span>
+            <button type="button" class="btn sm ghost" data-k="ds_toggle">${+cur.ds_opt ? '关闭' : '开启'}</button>
+          </label>
+          <label class="kcfg-row">
+            <span>复读熔断<em>检测到复读死循环时强制截断输出</em></span>
+            <button type="button" class="btn sm ghost" data-k="rep_toggle">${+cur.rep_detect ? '关闭' : '开启'}</button>
+          </label>
+          <label class="kcfg-row">
+            <span>模型排序倾向<em>影响模型列表排序，不影响可用范围</em></span>
+            <button type="button" class="btn sm ghost" data-k="prefer_toggle">${cur.prefer === 'coding' ? '改为聊天' : '改为编程'}</button>
+          </label>
+          <label class="kcfg-row">
+            <span>字段兼容策略<em>上游不支持某参数时如何转换或舍弃</em></span>
+            <button type="button" class="btn sm ghost" data-k="compat">打开</button>
+          </label>
+          ${isSuper ? '' : `<label class="kcfg-row">
+            <span>密钥类型<em>档位与反代权限</em></span>
+            <button type="button" class="btn sm ghost" data-k="type">修改</button>
+          </label>`}
+        </div>`;
+
+      body.querySelectorAll('[data-k]').forEach(btn => btn.addEventListener('click', () => {
+        const act = btn.dataset.k;
+        const c = keyIndex[keyId] || {};
+        if (act === 'compat') {
+          if (window.AdminKeyCompat) AdminKeyCompat.open(c);
+          return;
+        }
+        if (act === 'type') { close(); openTypeModal(keyId); return; }
+        const req = { id: keyId };
+        if (act === 'toggle') req.enabled = +c.enabled ? 0 : 1;
+        else if (act === 'ds_toggle') req.value = +c.ds_opt ? 0 : 1;
+        else if (act === 'rep_toggle') req.value = +c.rep_detect ? 0 : 1;
+        else if (act === 'prefer_toggle') req.value = c.prefer === 'coding' ? 'chat' : 'coding';
+        btn.disabled = true;
+        Api.call('/api/admin.php?route=key_' + act, { method: 'POST', body: req, csrf: true })
+          .then(async () => {
+            App.flash(act === 'ds_toggle' ? '已切换 DS 优化'
+              : act === 'rep_toggle' ? '已切换复读熔断'
+              : act === 'prefer_toggle' ? '已切换排序倾向' : '已操作');
+            // 重新拉数据并刷新弹窗内容：不能只翻转本地状态，
+            // 后端可能因校验（如超级密钥不允许某些操作）而没有真正改动。
+            await loadKeys();
+            renderBody();
+          })
+          .catch(e => { btn.disabled = false; apiErr(e); });
+      }));
+    };
+
+    renderBody();
   }
 
   // 批量选择与批量操作（作废=停用 / 删除）

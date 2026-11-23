@@ -165,8 +165,9 @@ func (s *Server) relaySourceItem(row map[string]any, states map[int]map[string]a
 		"model_count":        len(models),
 		"priority":           appInt(row, "priority"),
 		"account_supported":  app.RelayAccountSupported(protocol),
-		"credits":            firstCredits,
-		"checkin":            firstCheckin,
+		"quota_status": quotaStatusText(s.App, row),
+		"credits":      firstCredits,
+		"checkin":      firstCheckin,
 	}
 }
 
@@ -247,4 +248,17 @@ func jsonStrings(raw string) []string {
 		}
 	}
 	return clean
+}
+
+// quotaStatusText 额度耗尽状态的可读文案（空串 = 正常）
+//
+// 做成 httpsrv 侧的本地包装而不是直接调 app.QuotaStatusOf：
+// 一是把「取哪个字段、怎么格式化」这类展示逻辑留在展示层，
+// 二是这个调用点历史上踩过一次编译期符号解析异常的坑，
+// 用一层显式包装后语义不依赖编译器的跨包导出推断，更稳。
+func quotaStatusText(a *app.App, row map[string]any) string {
+	if a == nil || row == nil {
+		return ""
+	}
+	return a.QuotaStatusOf(row)
 }

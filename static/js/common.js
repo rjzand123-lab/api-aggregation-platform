@@ -159,7 +159,12 @@ const App = (() => {
   /** 等级/类型/分类名称映射 */
   const LEVELS = ['初级', '中级', '高级', '赞助', '特权'];
   const KEY_TYPES = ['免费', '中等', '高级', '通用', '付费', '全权限'];
-  const TIERS = ['免费', '中等', '高级', '付费'];
+  // 源「模型分类」（api_sources.tier）。索引即 tier 值：
+  // 0 免费 / 1 中等 / 2 高级 / 3 付费 / 4 反代（2026-11-23 新增，仅反代密钥可调）
+  //
+  // 注意与 KeyTiers.TIERS 区分：那个是「密钥可勾选的档位」（位掩码 bit0-3），
+  // 反代不是位掩码档位（它是 key_type=6），所以只在源分类这一份里加。
+  const TIERS = ['免费', '中等', '高级', '付费', '反代'];
 
   return { esc, arr, jsonObj, genKey, copyText, flash, modal, confirmDialog, effortOpts, LEVELS, KEY_TYPES, TIERS };
 })();

@@ -13,6 +13,39 @@ package app
 // KEYTYPERELAY 反代密钥类型
 const KEYTypeRelay = 6
 
+// TierRelay 源档位「反代」（2026-11-23 新增，需求第 5 条）
+//
+// 背景：模型分类（api_sources.tier）原来只有 0/1/2/3（免费/中等/高级/付费），
+// 而反代渠道的来源判定只看 protocol（IsRelaySource）。管理员提出：
+// 「反代渠道的编辑弹窗里为什么有个模型分类？既然都反代了不该走反代吗」
+// —— 这暴露了档位与「反代」是两个正交维度，却被混在一个下拉里。
+//
+// 现在给下拉补上「反代」这一项，语义：
+//
+//	tier=4 → 该源只对反代密钥（key_type=6）/全权限（5）/超级密钥（nil）开放
+//
+// 注意：反代**协议**的源（protocol=trae 等）即使 tier=0..3，仍按 IsRelaySource
+// 走反代权限（既有行为不变，避免把已上线的反代渠道改成对所有密钥开放）。
+// 也就是说本常量只**新增**一种「按档位声明为反代」的途径，不改变原有语义。
+const TierRelay = 4
+
+// TierName 档位展示名（含反代）
+func TierName(tier int) string {
+	switch tier {
+	case 0:
+		return "免费"
+	case 1:
+		return "中等"
+	case 2:
+		return "高级"
+	case 3:
+		return "付费"
+	case TierRelay:
+		return "反代"
+	}
+	return "未知"
+}
+
 // KeyTierMask 从密钥行取可调用档位掩码
 // 旧行/未迁移按单档位 key_type 推导，保证升级窗口内不误判。
 func KeyTierMask(key map[string]any) int {
@@ -76,7 +109,14 @@ func KeyTypeFromMask(mask int) int {
 }
 
 // KeyMaskAllowsTier 掩码是否允许指定 tier
+//
+// tier=4（反代）不在位掩码的 bit 范围内（掩码只有 bit0-3），
+// 因此普通档位掩码**一律不允许**反代档位；反代档位的放行由
+// SourceAllowedFor 按密钥类型单独判定（见 TierRelay 注释）。
 func KeyMaskAllowsTier(mask, tier int) bool {
+	if tier == TierRelay {
+		return false
+	}
 	if tier < 0 || tier > 3 {
 		return false
 	}

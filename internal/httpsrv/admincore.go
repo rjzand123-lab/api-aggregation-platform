@@ -264,6 +264,72 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 		}
 		apiOK(w, map[string]any{"level": level})
 
+	case "user_batch":
+		// 用户批量操作（封禁 / 启用 / 删除）
+		//
+		// 需求第 4 条：用户列表要能勾选后批量处理。单个 user_toggle 只能一次一个，
+		// 管理员清理一批违规账号要点几十次。
+		//
+		// 安全边界：
+		//   - ids 必须是正整数数组，逐个校验后参数化（不拼字符串）
+		//   - 最多 200 个/次，避免一次误操作删掉整库
+		//   - 删除是**物理删除**且级联清理该用户的密钥与源（否则留下孤儿行，
+		//     且残留的密钥仍然能通过鉴权——那才是最危险的）
+		body, err := decodeJSONBody(r)
+		if err != nil {
+			apiErr(w, "请求体必须是合法的 JSON", 400)
+			return
+		}
+		action := strings.TrimSpace(strOf(body, "action"))
+		if action != "ban" && action != "enable" && action != "delete" {
+			apiErr(w, "action 必须是 ban / enable / delete", 400)
+			return
+		}
+		ids := toIntList(body["ids"])
+		if len(ids) == 0 {
+			apiErr(w, "请至少选择一个用户", 400)
+			return
+		}
+		if len(ids) > 200 {
+			apiErr(w, "一次最多操作 200 个用户", 400)
+			return
+		}
+		done := 0
+		for _, uid := range ids {
+			if uid <= 0 {
+				continue
+			}
+			switch action {
+			case "ban", "enable":
+				enabled := 0
+				if action == "enable" {
+					enabled = 1
+				}
+				if affected, _, e := s.App.DB.Exec(
+					"UPDATE users SET enabled = ? WHERE id = ?", enabled, uid); e == nil && affected > 0 {
+					done++
+				}
+			case "delete":
+				// 级联：先删该用户的密钥与源（含源的密钥），再删用户。
+				// 顺序不能反：删了用户就查不到他有哪些源了。
+				if rows, e := s.App.DB.Query("SELECT id FROM api_sources WHERE user_id = ?", uid); e == nil {
+					for _, row := range rows {
+						sid := intOfAny(row, "id")
+						s.App.DB.Exec("DELETE FROM source_keys WHERE source_id = ?", sid)
+					}
+				}
+				s.App.DB.Exec("DELETE FROM api_sources WHERE user_id = ?", uid)
+				s.App.DB.Exec("DELETE FROM client_keys WHERE user_id = ?", uid)
+				if affected, _, e := s.App.DB.Exec("DELETE FROM users WHERE id = ?", uid); e == nil && affected > 0 {
+					done++
+				}
+			}
+		}
+		// 用户禁用/删除后其密钥必须即时失效（缓存里还有旧 enabled 状态）
+		s.App.CacheClear("keys")
+		s.App.CacheClear("sources")
+		apiOK(w, map[string]any{"affected": done, "requested": len(ids), "action": action})
+
 	case "user_toggle":
 		body, _ := decodeJSONBody(r)
 		uid := appInt(body, "id")
@@ -597,7 +663,8 @@ func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string,
 			        r.trim_applied, r.trimmed_messages_count, r.tools_count, r.tool_calls_count,
 			        r.attempt_count, r.response_state, r.protocol_findings,
 			        r.model_identity_changed, r.identity_change_reason, r.parameter_profile,
-			        r.payload_path, r.recv_at, r.sent_at, r.resp_at
+			        r.payload_path, r.recv_at, r.sent_at, r.resp_at,
+			        (r.request_body IS NOT NULL AND r.request_body <> '') AS has_inline_body
 			 FROM request_logs r
 			 LEFT JOIN client_keys c ON c.id = r.client_key_id
 			 LEFT JOIN api_sources s ON s.id = r.source_id
@@ -630,9 +697,14 @@ func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string,
 				"protocol_in":       strOf(row, "protocol_in"),
 				"error_message":     strOf(row, "error_message"),
 				// has_payload 决定列表里是否出现「查看请求」按钮。
-				// payload_log 开启时正文落到 runtime/payload 文件、库里只存相对路径，
-				// 因此这里必须看 payload_path 是否非空，不能恒定写 0。
-				"has_payload":  boolToIntVal(strOf(row, "payload_path") != ""),
+				//
+				// 两个来源都要认（2026-11-23 修复）：载荷正常落盘时正文在文件里、
+				// 库里只有 payload_path；但**落盘降级**时正文会回写 request_body 列
+				// （超 2MB 还拆到 request_payload_parts）。旧实现只看 payload_path，
+				// 于是降级期间（磁盘满/权限问题）所有请求的按钮集体消失，
+				// 明明库里有正文却打不开——这也是「有的能看有的不能看」的成因之一。
+				"has_payload": boolToIntVal(strOf(row, "payload_path") != "" ||
+					intOfAny(row, "has_inline_body") == 1),
 				"requested_at": strOf(row, "requested_at"),
 				"created_at":   strOf(row, "created_at"),
 				// ---- 质量保障诊断列（前端「诊断」列 + 明细弹窗依赖）----
@@ -1098,7 +1170,7 @@ func (s *Server) adminRedeem(w http.ResponseWriter, r *http.Request, route strin
 	case "redeem_list":
 		rows, _ := s.App.DB.Query(
 			`SELECT r.id, r.code, r.amount, r.kind, r.batch_no, r.status, r.used_by, r.used_at,
-			        r.used_ip, r.created_at, u.username
+			        r.used_ip, r.created_at, r.grant_expire_days, u.username
 			 FROM redeem_codes r LEFT JOIN users u ON u.id = r.used_by
 			 ORDER BY r.id DESC LIMIT 200`)
 		list := make([]map[string]any, 0, len(rows))
@@ -1112,9 +1184,14 @@ func (s *Server) adminRedeem(w http.ResponseWriter, r *http.Request, route strin
 				"status":     appInt(row, "status"),
 				"used_by":    nullableIntValue(row, "used_by"),
 				"username":   strOf(row, "username"),
+				// 前端 admin-redeem.js 读的是 used_by_name 渲染「兑换者」列：
+				// 只给 username 的话那一列永远显示「—」（前后端字段名错配）。
+				"used_by_name": strOf(row, "username"),
 				"used_at":    strOf(row, "used_at"),
 				"used_ip":    strOf(row, "used_ip"),
 				"created_at": strOf(row, "created_at"),
+				// 赠送有效期天数：前端在「计入」列后展示，便于核对这批卡什么时候过期
+				"grant_expire_days": appInt(row, "grant_expire_days"),
 			})
 		}
 		// 契约对齐 PHP redeem.php：前端 admin-redeem.js 读 d.codes / d.page / d.pages / d.stat
@@ -1163,6 +1240,29 @@ func (s *Server) adminRedeem(w http.ResponseWriter, r *http.Request, route strin
 			count = 100
 		}
 		kind := appInt(body, "kind") // 1=赠送额度 0=充值额度
+		// 赠送金额有效期（仅 kind=1 有意义）
+		//
+		// 入参两种写法：
+		//   expire_days 已换算好的天数（前端把「数量 + 单位」换算后传）
+		//   expire_value + expire_unit 原始数量与单位（供其它调用方直接用）
+		//
+		// 上限按单位夹紧（时≤24、分≤1440、秒≤86400、天≤3650、年≤10），
+		// 换算后的天数再统一夹到 0..3650：0 = 永不过期。
+		expireDays := 7 // 默认 7 天（需求指定）
+		if kind == 1 {
+			if _, ok := body["expire_days"]; ok {
+				expireDays = appInt(body, "expire_days")
+			} else if _, ok := body["expire_value"]; ok {
+				unit := strings.TrimSpace(strOf(body, "expire_unit"))
+				expireDays = redeemExpireDaysToUnitDays(appInt(body, "expire_value"), unit)
+			}
+			if expireDays < 0 {
+				expireDays = 0
+			}
+			if expireDays > 3650 {
+				expireDays = 3650
+			}
+		}
 		// 批次号：一次创建的所有码共享同一个批次，便于日后按批作废/对账。
 		// 表里 batch_no 列早就存在，但此前插入时没写，导致前端显示 undefined。
 		batchNo := strings.ToUpper(randomHex(16))
@@ -1170,8 +1270,8 @@ func (s *Server) adminRedeem(w http.ResponseWriter, r *http.Request, route strin
 		for i := 0; i < count; i++ {
 			code := strings.ToUpper(randomHex(16))
 			if _, _, err := s.App.DB.Exec(
-				"INSERT INTO redeem_codes (code, amount, kind, batch_no, status) VALUES (?,?,?,?,0)",
-				code, amount, kind, batchNo); err != nil {
+				"INSERT INTO redeem_codes (code, amount, kind, batch_no, status, grant_expire_days) VALUES (?,?,?,?,0,?)",
+				code, amount, kind, batchNo, expireDays); err != nil {
 				continue
 			}
 			codes = append(codes, code)
@@ -1179,11 +1279,12 @@ func (s *Server) adminRedeem(w http.ResponseWriter, r *http.Request, route strin
 		// 返回 amount / batch_no：前端 admin-redeem.js 的 showCodes() 要显示
 		// 「已生成 N 张 · ¥金额」与批次号，缺这两个字段会显示 ¥undefined。
 		apiOK(w, map[string]any{
-			"codes":    codes,
-			"count":    len(codes),
-			"amount":   amount,
-			"batch_no": batchNo,
-			"kind":     kind,
+			"codes":             codes,
+			"count":             len(codes),
+			"amount":            amount,
+			"batch_no":          batchNo,
+			"kind":              kind,
+			"grant_expire_days": expireDays,
 		})
 
 	case "redeem_void":
@@ -1303,6 +1404,10 @@ func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request, route str
 		apiOK(w, map[string]any{
 			"use_abilities": s.App.SettingInt("route_use_abilities", 0),
 			"expose_bare":   s.App.SettingInt("expose_bare", 1),
+			// 第14条：会话粘性 / 密钥独占的**全局默认值**。
+			// 源级可在渠道弹窗里覆盖（三态 -1/0/1），这里是「没覆盖时用哪个」。
+			"session_affinity": s.App.SettingInt(app.SettingSessionAffinity, 0),
+			"key_exclusive":    s.App.SettingInt(app.SettingKeyExclusive, 0),
 		})
 	case "routing_set":
 		body, _ := decodeJSONBody(r)
@@ -1318,6 +1423,12 @@ func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request, route str
 				n = 8
 			}
 			s.App.SettingPut("failover_max_sources", itoa(n))
+		}
+		// 第14条全局默认开关（0/1）
+		for _, k := range []string{app.SettingSessionAffinity, app.SettingKeyExclusive} {
+			if v, ok := body[k]; ok {
+				s.App.SettingPut(k, itoa(boolToIntVal(v)))
+			}
 		}
 		apiOK(w, map[string]any{})
 
@@ -1771,5 +1882,66 @@ func relayImplFiles(prefix string, _ []string) map[string]any {
 		"present": len(files),
 		"missing": missing,
 		"files":   files,
+	}
+}
+
+// redeemExpireDaysToUnitDays 把「数量 + 单位」换算成天数（卡密赠送有效期用）
+//
+// 单位与上限（需求指定，超限按上限夹紧而不是报错——管理员输入 999 小时
+// 时按 24 小时处理，比让保存失败更符合预期）：
+//
+//	second 秒  最多 86400（= 1 天）
+//	minute 分  最多 1440（= 1 天）
+//	hour   时  最多 24（= 1 天）
+//	day    天  最多 3650（= 10 年）
+//	year   年  最多 10
+//
+// 结果统一成天数（向上取整到至少 1 天，但 0 表示永不过期，必须原样保留）。
+func redeemExpireDaysToUnitDays(value int, unit string) int {
+	if value < 0 {
+		value = 0
+	}
+	if value == 0 {
+		return 0 // 0 = 永不过期
+	}
+	switch strings.ToLower(strings.TrimSpace(unit)) {
+	case "second", "s", "秒":
+		if value > 86400 {
+			value = 86400
+		}
+		// 秒级有效期不足 1 天时按 1 天算：天数是最小记账粒度
+		d := (value + 86399) / 86400
+		if d < 1 {
+			d = 1
+		}
+		return d
+	case "minute", "min", "分", "分钟":
+		if value > 1440 {
+			value = 1440
+		}
+		d := (value + 1439) / 1440
+		if d < 1 {
+			d = 1
+		}
+		return d
+	case "hour", "h", "时", "小时":
+		if value > 24 {
+			value = 24
+		}
+		d := (value + 23) / 24
+		if d < 1 {
+			d = 1
+		}
+		return d
+	case "year", "y", "年":
+		if value > 10 {
+			value = 10
+		}
+		return value * 365
+	default: // day / 天 / 空
+		if value > 3650 {
+			value = 3650
+		}
+		return value
 	}
 }
