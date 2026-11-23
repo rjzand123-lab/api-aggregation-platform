@@ -12,6 +12,7 @@ package app
 import (
 	"context"
 	"io"
+	"log"
 	"strings"
 	"time"
 )
@@ -44,6 +45,11 @@ type bindCtx struct {
 	ClientKeyID int
 	// Fingerprint 会话指纹（空 = 无法识别会话，不做绑定）
 	Fingerprint string
+	// MsgCount 本次请求的 messages 条数（识别「换了新对话」用）
+	//
+	// 同一段对话消息数只增不减，新对话一定从少量消息开始；据此判断
+	// 指纹相同但其实是新对话的情形（详见 sessionbind.go 的 sessionBindState）。
+	MsgCount int
 	// Affinity 是否启用会话粘性
 	Affinity bool
 	// Exclusive 是否启用密钥独占
@@ -198,6 +204,7 @@ func (a *App) ProxyWithFailover(
 		bctx = bindCtx{
 			ClientKeyID: client.KeyID,
 			Fingerprint: fp,
+			MsgCount:    countMsgList(body["messages"]),
 			Affinity:    affinity,
 			Exclusive:   exclusive,
 		}
@@ -427,10 +434,20 @@ func (a *App) trySourceKeys(
 		//
 		// 必须在洗牌**之后**做，否则洗牌会把刚提到前面的密钥又打乱。
 		// 未绑定时保持洗牌顺序（首次请求随机挑一个，然后绑定它）。
+		boundKeyID := 0
 		if bctx.Affinity && bctx.Fingerprint != "" {
-			if bound := a.SessionBindGet(bctx.ClientKeyID, bctx.Fingerprint); bound > 0 {
-				shuffled = orderKeysBySession(shuffled, bound)
+			boundKeyID = a.SessionBindGet(bctx.ClientKeyID, bctx.Fingerprint, bctx.MsgCount)
+			if boundKeyID > 0 {
+				shuffled = orderKeysBySession(shuffled, boundKeyID)
 			}
+		}
+		// 诊断日志（2026-11-23）：用户反馈「开了粘性仍偶尔换账号」，需要能区分
+		// 「未绑定→随机挑」「绑定的密钥被跳过→顺位换人」两种情形。
+		// 只在粘性开启时输出（粘性关闭时这行毫无意义且会刷屏）。
+		if bctx.Affinity {
+			log.Printf("会话粘性: key=%d src=%d fp=%s msgs=%d bound=%d 首选=%d 候选=%d",
+				bctx.ClientKeyID, intOf(src, "id"), truncateRunes(bctx.Fingerprint, 8),
+				bctx.MsgCount, boundKeyID, firstKeyID(shuffled), len(shuffled))
 		}
 
 		for _, sk := range shuffled {
@@ -595,7 +612,7 @@ func (a *App) trySourceKeys(
 				// 若不更新，后续请求还会先试那个已失效的，白白多打一次上游。
 				// 以「本次真正成功的密钥」为准，绑定始终指向当前可用且账号稳定的那把。
 				if bctx.Affinity && bctx.Fingerprint != "" {
-					a.SessionBindSet(bctx.ClientKeyID, bctx.Fingerprint, keyID)
+					a.SessionBindSet(bctx.ClientKeyID, bctx.Fingerprint, keyID, bctx.MsgCount)
 				}
 				return &FailoverResult{Result: at, Source: src, SourceKey: sk}
 			}
@@ -640,8 +657,31 @@ func (a *App) trySourceKeys(
 				}
 			}
 
-			// 限流码：该 key 冷却 60 秒，本轮及后续 60 秒内一律越过
+			// 限流码：按「分钟级」还是「日级」分流处理（2026-11-23 修复封号风险）
+			//
+			// 为什么必须分流：
+			//   · 分钟级限速（日日新这类「每分钟 N 次、每日额度很大」）——
+			//     过了这一分钟自动恢复，保持 60 秒短冷却。锁长了等于白白浪费
+			//     优质上游的容量，这是本项目主要使用的形态。
+			//   · 日级/小时级限流（魔塔这类 24 小时）——若仍按 60 秒冷却，
+			//     一天会重打 1440 次，上游风控视角就是「被限制后仍高频冲击」，
+			//     实测后果是账号被封 7 天。
+			//
+			// 分流依据见 isLongRateLimit：优先信上游的 Retry-After，
+			// 其次看响应体是否含「每天/24小时/明天再试」这类日级语义。
 			if RateLimitCodes(src)[at.HTTP] {
+				if isLongRateLimit(at.RetryAfter, at.Body) {
+					sec := a.LongRateLimitMark(src, keyID, at.RetryAfter)
+					log.Printf("日级限流：key=%d src=%d 冷却 %ds（Retry-After=%ds），不再按 60 秒循环重打",
+						keyID, intOf(src, "id"), sec, at.RetryAfter)
+					passFail = at
+					passFail.QuotaExhausted = true
+					passFail.LastKey = sk
+					passFail.LastSource = src
+					roundCodes = append(roundCodes, at.HTTP)
+					quotaHits++
+					continue
+				}
 				a.KeyCooldownMark(keyID, nil)
 			}
 
@@ -927,6 +967,14 @@ func isUpstreamNonClientError(code int) bool {
 }
 
 // attempt 单次上游请求
+// firstKeyID 取密钥列表首项的 id（仅用于诊断日志；空列表返回 0）
+func firstKeyID(keys []map[string]any) int {
+	if len(keys) == 0 {
+		return 0
+	}
+	return intOf(keys[0], "id")
+}
+
 func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any, keyPlain string, body map[string]any, stream bool) *AttemptResult {
 	// 源级分钟限流计数：**只在这里计数**，这是唯一真正发往上游的出口。
 	//
@@ -1021,11 +1069,31 @@ func (a *App) cooldownOnFailure(src map[string]any, fail *AttemptResult) {
 		sec := a.SourceCooldownSeconds(srcID, 0)
 		a.SourceCooldownMark(srcID, sec, "上游故障")
 	case RateLimitCodes(src)[fail.HTTP]:
-		// 限流冷却固定 ≤60 秒，**不走 60/300/900 退避阶梯**。
-		// 原因（PHP 侧实测结论）：限流 1~2 分钟即恢复；密钥级冷却已精确到「下一分钟窗口」，
-		// 源级只需短冷却即可。走阶梯会让同一源连续几次限流后被锁死 5~15 分钟，
-		// 而本项目常见「一个模型只有 1 个源」的部署形态，锁源等于整个模型不可用。
+		// 限流冷却：分钟级固定 ≤60 秒，**不走 60/300/900 退避阶梯**；
+		// 日级限流则按上游要求长锁（2026-11-23 修复封号风险）。
+		//
+		// 为什么分钟级不能走阶梯（PHP 侧实测结论）：限流 1~2 分钟即恢复；
+		// 密钥级冷却已精确到「下一分钟窗口」，源级只需短冷却即可。走阶梯会让
+		// 同一源连续几次限流后被锁死 5~15 分钟，而本项目常见「一个模型只有
+		// 1 个源」的部署形态，锁源等于整个模型不可用。
+		//
+		// 但日级限流必须长锁：60 秒后重打 24 小时限流的源，等于持续冲击
+		// 已被限制的账号，实测后果是封号。
 		sec := fail.RetryAfter
+		if isLongRateLimit(fail.RetryAfter, fail.Body) {
+			// 日级：按上游要求锁（上限 24 小时），不再压到 60 秒
+			if sec <= 0 {
+				sec = a.QuotaCooldownSeconds(src) // 上游没给时间 → 锁到下次刷新
+			}
+			if sec > 86400 {
+				sec = 86400
+			}
+			if sec < 1 {
+				sec = 1
+			}
+			a.SourceCooldownMark(srcID, sec, "日级限流 HTTP "+itoa(fail.HTTP))
+			break
+		}
 		if sec <= 0 {
 			sec = 60
 		}

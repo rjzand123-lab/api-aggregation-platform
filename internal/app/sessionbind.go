@@ -56,8 +56,10 @@ const (
 	// sessionBindTTL 会话绑定有效期（秒）
 	//
 	// 30 分钟：覆盖一次正常对话的间隔。太短会在用户思考/走开时失效
-	// （然后切到另一个账号，风控特征又出现），太长会让账号被长期钉住、
-	// 用户换新对话时也还在用旧账号。
+	// （然后切到另一个账号，风控特征又出现）。
+	//
+	// 「用户换新对话时还在用旧账号」不再靠缩短 TTL 解决——那会误伤长对话。
+	// 现在靠绑定值里的消息数快照判定（见 sessionBindState），TTL 保持较长。
 	sessionBindTTL = 1800
 	// keyLeaseTTL 密钥租约有效期（秒）
 	//
@@ -197,6 +199,57 @@ func hashStr(s string) string {
 
 // ---------------------------------------------------------------- 会话绑定
 
+// sessionBindState 会话绑定的存储值。
+//
+// 为什么要存 msgCount 而不只存 keyID（2026-11-23 修复「开新会话仍用旧账号」）：
+//
+//	指纹是 system + 首条 user 的内容哈希。用户开新对话时，**首条 user 常常
+//	还是同一句话**（实测：「跑一次全局规则」7 个字符），system 也基本相同，
+//	于是新会话算出与旧会话完全相同的指纹 → 直接继承旧绑定 → 新对话的第一条
+//	请求就打在旧对话的账号上。
+//
+//	消息数是天然的会话区分维度：同一段对话的 messages 只增不减（每轮追加
+//	user+assistant），而新对话一定从少量消息开始。所以：
+//	  · 本次消息数 < 上次记录 → 必然是新对话（消息不可能倒退）→ 不继承
+//	  · 本次消息数 >= 上次记录 → 同一对话继续 → 继承
+//
+//	这样不需要客户端配合，也不误伤长对话。
+type sessionBindState struct {
+	// KeyID 绑定的上游密钥 id
+	KeyID int `json:"k"`
+	// MsgCount 上次该会话的 messages 条数（用于识别「换了新对话」）
+	MsgCount int `json:"m"`
+}
+
+// parseSessionBindState 解析绑定值；兼容旧格式（纯数字 = 只有 keyID）
+//
+// 兼容旧值很重要：升级瞬间 Redis 里可能还是纯 "472"，若解析失败会被当成
+// 未绑定 → 所有进行中的对话集体换账号，反而制造风控特征。
+func parseSessionBindState(raw string) sessionBindState {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return sessionBindState{}
+	}
+	// 旧格式：纯整数
+	if n := atoiSafe(raw); n > 0 {
+		return sessionBindState{KeyID: n}
+	}
+	var st sessionBindState
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		return sessionBindState{}
+	}
+	return st
+}
+
+// countMsgList 数 messages 数组的条数（会话区分用；非数组/缺失返回 0）
+func countMsgList(v any) int {
+	list, ok := v.([]any)
+	if !ok {
+		return 0
+	}
+	return len(list)
+}
+
 // sessionBindKey 会话绑定键（带客户端密钥 id，避免不同用户互相干扰）
 //
 // 为什么要掺 clientKeyID：会话指纹是内容哈希，两个不同用户**可能**发同一段
@@ -206,24 +259,40 @@ func sessionBindKey(clientKeyID int, fingerprint string) string {
 	return "sess:" + itoa(clientKeyID) + ":" + fingerprint
 }
 
-// SessionBindGet 查该会话已绑定的密钥 id（0 = 未绑定）
-func (a *App) SessionBindGet(clientKeyID int, fingerprint string) int {
+// SessionBindGet 查该会话已绑定的密钥 id（0 = 未绑定或已判定为新对话）
+//
+// msgCount 为本次请求的 messages 条数。若比上次记录的**少**，说明消息数
+// 回退了 —— 同一段对话不可能变短，故判定为「新的对话」，返回 0 不继承。
+// msgCount 传 0 表示调用方不提供该信息（退回旧行为：只按指纹绑定）。
+func (a *App) SessionBindGet(clientKeyID int, fingerprint string, msgCount int) int {
 	if fingerprint == "" {
 		return 0
 	}
-	v, err := a.Redis.Get(sessionBindKey(clientKeyID, fingerprint))
+	raw, err := a.Redis.Get(sessionBindKey(clientKeyID, fingerprint))
 	if err != nil {
 		return 0
 	}
-	return atoiSafe(v)
+	st := parseSessionBindState(raw)
+	if st.KeyID <= 0 {
+		return 0
+	}
+	// 消息数回退 → 新对话，不继承旧账号
+	if msgCount > 0 && st.MsgCount > 0 && msgCount < st.MsgCount {
+		return 0
+	}
+	return st.KeyID
 }
 
-// SessionBindSet 把会话绑定到某密钥（续期 TTL）
-func (a *App) SessionBindSet(clientKeyID int, fingerprint string, keyID int) {
+// SessionBindSet 把会话绑定到某密钥（续期 TTL，同时记录本次消息数）
+func (a *App) SessionBindSet(clientKeyID int, fingerprint string, keyID int, msgCount int) {
 	if fingerprint == "" || keyID <= 0 {
 		return
 	}
-	a.Redis.SetEX(sessionBindKey(clientKeyID, fingerprint), sessionBindTTL, itoa(keyID))
+	b, err := json.Marshal(sessionBindState{KeyID: keyID, MsgCount: msgCount})
+	if err != nil {
+		return
+	}
+	a.Redis.SetEX(sessionBindKey(clientKeyID, fingerprint), sessionBindTTL, string(b))
 }
 
 // ---------------------------------------------------------------- 密钥租约

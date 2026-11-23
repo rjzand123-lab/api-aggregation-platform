@@ -27,6 +27,20 @@ import (
 	"time"
 )
 
+// LongRateLimitMinSeconds 「日级限流」的判定阈值（秒）
+//
+// 上游 Retry-After 超过它就不再当「分钟级限速」处理，而是锁到恢复时刻。
+//
+// 取值 120 秒（2 分钟）的依据：
+//   - 分钟级限速的恢复时间典型是 1~60 秒（日日新等「每分钟 N 次」的形态），
+//     120 秒足以覆盖并留余量，不会把它们误锁；
+//   - 日级限流的 Retry-After 典型是 3600（1 小时）或 86400（24 小时），
+//     远超 120 秒，能稳定识别。
+//
+// 落在 61~120 秒之间的上游要求按分钟级处理（冷却 60 秒后重试），
+// 因为这种量级更可能是「短时突发限流」，等太久反而损失容量。
+const LongRateLimitMinSeconds = 120
+
 // defaultQuotaCodes 默认视为「额度耗尽」的状态码
 //
 // 402 Payment Required 是标准语义；故意**不含** 429（那是限流，60 秒就恢复）
@@ -52,6 +66,51 @@ var defaultQuotaKeywords = []string{
 	"credit balance is too low",
 	"额度已用完", "额度不足", "额度已耗尽", "今日额度",
 	"余额不足", "余额已用完", "免费额度",
+}
+
+// longRateLimitKeywords 命中即视为「日级/小时级限流」的关键词（小写匹配）
+//
+// 为什么必须与 defaultQuotaKeywords 分开（2026-11-23 修复封号风险）：
+//
+//	上游的 429 有两种语义完全不同的情况——
+//	  · **分钟级限速**：每分钟 N 次，过了这一分钟就自动恢复（日日新这类）。
+//	    这是本项目大量使用的形态，必须保持 60 秒短冷却，否则锁一整天等于
+//	    把「每日额度很大、只是每分钟限速」的优质上游容量白白浪费。
+//	  · **日级/小时级限流**：24 小时或到次日才恢复（魔塔社区这类）。
+//	    若仍按 60 秒冷却，会一天重打 1440 次——从上游风控视角就是
+//	    「被限制后仍高频冲击」，实测后果是账号被封 7 天。
+//
+//	区分依据：响应体里出现「每天/24小时/明天再来」这类语义。
+//	真正的分钟级限流文案不会包含这些词。
+var longRateLimitKeywords = []string{
+	// 英文：明确的时间跨度
+	"24 hours", "24 hour", "per day", "per-day", "daily rate", "daily request",
+	"requests per day", "try again tomorrow", "resets at", "reset at",
+	"exceeded the daily", "exceeded your daily",
+	// 英文：明确的日额度语义（部分上游把日限流也写成 quota）
+	"daily quota",
+	// 中文：日级限流文案
+	"每天", "每日", "今日请求", "今日次数", "明天再", "次日",
+	"24小时", "二十四小时", "一天后", "今日上限",
+}
+
+// isLongRateLimit 判断一次 429/限流失败是否属于「日级/小时级」限流
+//
+// 判据（任一命中即算日级）：
+//  1. Retry-After 明确指出等待时间超过分钟级阈值（retryAfter > LongRateLimitMinSeconds）
+//  2. 响应体命中 longRateLimitKeywords
+//
+// 为什么优先看 Retry-After：这是上游最权威的表态。很多上游返回
+// `429 + Retry-After: 86400`，不依赖任何文案就能判定要等一天。
+//
+// 参数 retryAfter 为上游 Retry-After 解析出的秒数（0 = 未提供）。
+func isLongRateLimit(retryAfter int, body []byte) bool {
+	// ① 上游明确要求等待超过阈值
+	if retryAfter > LongRateLimitMinSeconds {
+		return true
+	}
+	// ② 响应体语义命中日级关键词
+	return quotaBodyMatch(longRateLimitKeywords, body)
 }
 
 // QuotaCodes 该源的「额度耗尽」状态码集合
@@ -179,6 +238,40 @@ func (a *App) QuotaCooldownMark(src map[string]any, keyID int) int {
 	// 写库是为了后台「渠道列表」能直接看出状态；不影响转发判定。
 	if sid := intOf(src, "id"); sid > 0 {
 		until := a.QuotaResetAt(src).Format("2006-01-02 15:04:05")
+		a.DB.Exec("UPDATE api_sources SET quota_exhausted_until = ? WHERE id = ?", until, sid)
+		a.l1.del("sources_enabled")
+	}
+	return sec
+}
+
+// LongRateLimitMark 把某密钥标记为「日级限流」长冷却
+//
+// 与 QuotaCooldownMark 的区别：冷却时长取「上游要求」与「到下次刷新」中
+// **较短**的那个——上游说 1 小时就锁 1 小时，不必锁到次日零点（多锁的
+// 时间是纯损失）；上游说 24 小时而刷新点是 3 小时后，就锁到刷新点。
+//
+// 为什么要单独一个函数而不是复用 QuotaCooldownMark：
+// QuotaCooldownMark 恒锁到「次日刷新时刻」，对「上游只说 1 小时」的场景
+// 会多锁十几小时，白白损失该账号的容量。
+//
+// 参数 retryAfter：上游 Retry-After 秒数（0 = 上游没给，按刷新时刻算）。
+func (a *App) LongRateLimitMark(src map[string]any, keyID int, retryAfter int) int {
+	toReset := a.QuotaCooldownSeconds(src) // 到刷新时刻的秒数（上限 24h）
+	sec := toReset
+	if retryAfter > 0 && retryAfter < sec {
+		sec = retryAfter
+	}
+	if sec < 1 {
+		sec = 1
+	}
+	if sec > 86400 {
+		sec = 86400
+	}
+	if keyID > 0 {
+		a.Redis.SetEX("qcd:"+itoa(keyID), sec, "1")
+	}
+	if sid := intOf(src, "id"); sid > 0 {
+		until := a.Now().Add(time.Duration(sec) * time.Second).Format("2006-01-02 15:04:05")
 		a.DB.Exec("UPDATE api_sources SET quota_exhausted_until = ? WHERE id = ?", until, sid)
 		a.l1.del("sources_enabled")
 	}
