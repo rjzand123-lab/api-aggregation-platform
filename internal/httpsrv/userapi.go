@@ -56,7 +56,7 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	// 用 404 而非 403：403 表示「存在但无权」，等于承认余额/注册体系还在。
 	// 注意不能走 apiErr：它会把 404 改写成 400（见 apiErr 注释），而 400
 	// 意味着「参数不对、接口还在」，同样露端倪。这里直接写 404。
-	if s.App.SelfUseModeOn() && app.SelfUseHidesRoute(route) {
+	if s.selfUseShrink(r) && app.SelfUseHidesRoute(route) {
 		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
 		return
 	}

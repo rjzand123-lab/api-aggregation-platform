@@ -70,7 +70,7 @@ func (s *Server) staticHandler() http.Handler {
 		//   从未存在过的路径完全一致，无法区分。
 		//
 		// 判定放在静态层而非前端 JS：直接输入 URL 也要挡住，不能只靠菜单隐藏。
-		selfUse := s.App != nil && s.App.SelfUseModeOn()
+		selfUse := s.selfUseShrink(r)
 		if selfUse {
 			if app.SelfUseHidesPage(p) || app.SelfUseHidesAdminPage(p) {
 				http.NotFound(w, r)

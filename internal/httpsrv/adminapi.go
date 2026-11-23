@@ -143,7 +143,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	// 放在鉴权之后：管理端未登录本来就 401，这里只管「已登录但功能已下线」。
 	// 与用户端同口径用 404，避免暴露「原本有财务/卡密模块」。
 	// 不走 apiErr：它会把 404 改写成 400，而 400 意味着「接口还在、参数不对」。
-	if s.App.SelfUseModeOn() && app.SelfUseHidesAdminRoute(route) {
+	if s.selfUseShrink(r) && app.SelfUseHidesAdminRoute(route) {
 		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
 		return
 	}

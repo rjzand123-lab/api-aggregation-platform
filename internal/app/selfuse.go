@@ -23,6 +23,13 @@
 // 关闭时所有判定返回 false，行为与改造前完全一致。
 package app
 
+import (
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
 // SettingSelfUseMode 自用模式开关（settings 表键名）
 const SettingSelfUseMode = "self_use_mode"
 
@@ -33,6 +40,50 @@ const SettingSelfUseMode = "self_use_mode"
 func (a *App) SelfUseModeOn() bool {
 	return a.SettingGet(SettingSelfUseMode, "0") == "1"
 }
+
+// SettingSelfUseBypassFile 强制完整形态的「开关文件」路径（settings 键）
+//
+// 语义：该文件**存在**时，无视自用模式，一律按完整形态响应。
+// 用于「人在外面、来源 IP 不是内网」时临时切回完整形态。
+//
+// 为什么用文件而不是设置项：文件可以在宝塔文件管理里新建/删除，
+// 不依赖登录后台，也不会因为忘记某个手势而失去入口。
+const SettingSelfUseBypassFile = "self_use_bypass_file"
+
+// selfUseBypassPath 默认的开关文件路径（相对站点根）
+//
+// 放在 runtime/ 下：该目录本来就被 static.go 拦截、不对公网输出，
+// 不会被探测到，也不会被误当成前端资源。
+const selfUseBypassPath = "runtime/self_use_bypass"
+
+// SelfUseBypassActive 是否处于「强制完整形态」
+//
+// 两个来源，任一成立即生效：
+//  1. 开关文件存在（settings 可自定义路径，缺省 runtime/self_use_bypass）
+//  2. 来源 IP 属于内网段（局域网访问时自动完整形态）
+//
+// clientIP 传空串表示调用方不提供 IP（此时只看文件）。
+func (a *App) SelfUseBypassActive(clientIP string) bool {
+	// ① 开关文件
+	p := strings.TrimSpace(a.SettingGet(SettingSelfUseBypassFile, ""))
+	if p == "" {
+		p = selfUseBypassPath
+	}
+	// 只允许相对路径，避免被配置成任意绝对路径去探测文件存在性
+	if !strings.HasPrefix(p, "/") {
+		if _, err := os.Stat(filepath.Join(a.Cfg.Root, p)); err == nil {
+			return true
+		}
+	}
+	// ② 内网来源 IP（复用 urlguard.go 已有的判定，避免两套口径）
+	if clientIP != "" {
+		if parsed := net.ParseIP(strings.TrimSpace(clientIP)); parsed != nil && isPrivateIP(parsed) {
+			return true
+		}
+	}
+	return false
+}
+
 
 // selfUseHiddenRoutes 自用模式下**不存在**的用户端接口路由。
 //

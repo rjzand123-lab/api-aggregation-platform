@@ -1,0 +1,33 @@
+// 自用模式的请求级判定（2026-11-24）
+//
+// 为什么不直接用 App.SelfUseModeOn：还要叠加「强制完整形态」的两条豁免
+// （开关文件 / 内网来源 IP）。集中在这里，保证静态层、接口层、公开接口
+// 三处口径完全一致——任何一处漏掉豁免，都会导致「外网进不去」或
+// 「内网还被拦」。
+package httpsrv
+
+import (
+	"net/http"
+
+	"aiapigo/internal/app"
+)
+
+// selfUseShrink 本次请求是否应按「精简形态」处理
+//
+// 判定顺序：
+//  1. 开关没开 → 不精简（原样）
+//  2. 开关文件存在 → 不精简（管理员在外网临时恢复）
+//  3. 来源是内网/回环 → 不精简（家里局域网访问自动完整）
+//  4. 其余 → 精简
+func (s *Server) selfUseShrink(r *http.Request) bool {
+	if s == nil || s.App == nil {
+		return false
+	}
+	if !s.App.SelfUseModeOn() {
+		return false
+	}
+	// 用 ResolveClientIP 而非 clientIP：前者按 cdn_mode 配置正确穿透
+	// nginx 的 X-Real-IP，后者只是简单的头优先读取，口径可能不一。
+	ip := app.ResolveClientIP(r.Header, r.RemoteAddr, s.App, nil)
+	return !s.App.SelfUseBypassActive(ip)
+}
