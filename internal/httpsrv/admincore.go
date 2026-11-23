@@ -609,51 +609,51 @@ func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string,
 		list := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
 			list = append(list, map[string]any{
-				"id":              appInt(row, "id"),
-				"client_key_id":   nullableIntValue(row, "client_key_id"),
-				"client_name":     strOf(row, "client_name"),
-				"source_id":       nullableIntValue(row, "source_id"),
-				"source_name":     strOf(row, "source_name"),
-				"source_key_note": strOf(row, "source_key_note"),
-				"model":           strOf(row, "model"),
-				"stream":          appInt(row, "stream"),
-				"status":          appInt(row, "status"),
-				"status_code":     appInt(row, "status_code"),
-				"response_ms":     appInt(row, "response_ms"),
-				"ttft_ms":         appInt(row, "ttft_ms"),
-				"prompt_tokens":   appInt(row, "prompt_tokens"),
+				"id":                appInt(row, "id"),
+				"client_key_id":     nullableIntValue(row, "client_key_id"),
+				"client_name":       strOf(row, "client_name"),
+				"source_id":         nullableIntValue(row, "source_id"),
+				"source_name":       strOf(row, "source_name"),
+				"source_key_note":   strOf(row, "source_key_note"),
+				"model":             strOf(row, "model"),
+				"stream":            appInt(row, "stream"),
+				"status":            appInt(row, "status"),
+				"status_code":       appInt(row, "status_code"),
+				"response_ms":       appInt(row, "response_ms"),
+				"ttft_ms":           appInt(row, "ttft_ms"),
+				"prompt_tokens":     appInt(row, "prompt_tokens"),
 				"completion_tokens": appInt(row, "completion_tokens"),
-				"cached_tokens":   appInt(row, "cached_tokens"),
-				"cost":            floatOfAny(row["cost"]),
-				"finish_reason":   strOf(row, "finish_reason"),
-				"protocol_in":     strOf(row, "protocol_in"),
-				"error_message":   strOf(row, "error_message"),
+				"cached_tokens":     appInt(row, "cached_tokens"),
+				"cost":              floatOfAny(row["cost"]),
+				"finish_reason":     strOf(row, "finish_reason"),
+				"protocol_in":       strOf(row, "protocol_in"),
+				"error_message":     strOf(row, "error_message"),
 				// has_payload 决定列表里是否出现「查看请求」按钮。
 				// payload_log 开启时正文落到 runtime/payload 文件、库里只存相对路径，
 				// 因此这里必须看 payload_path 是否非空，不能恒定写 0。
-				"has_payload":   boolToIntVal(strOf(row, "payload_path") != ""),
-				"requested_at":  strOf(row, "requested_at"),
-				"created_at":    strOf(row, "created_at"),
+				"has_payload":  boolToIntVal(strOf(row, "payload_path") != ""),
+				"requested_at": strOf(row, "requested_at"),
+				"created_at":   strOf(row, "created_at"),
 				// ---- 质量保障诊断列（前端「诊断」列 + 明细弹窗依赖）----
-				"upstream_model":          strOf(row, "upstream_model"),
-				"messages_count":          appInt(row, "messages_count"),
-				"prompt_chars_sent":       appInt(row, "prompt_chars_sent"),
-				"trim_applied":            appInt(row, "trim_applied"),
-				"trimmed_messages_count":  appInt(row, "trimmed_messages_count"),
-				"tools_count":             appInt(row, "tools_count"),
-				"tool_calls_count":        appInt(row, "tool_calls_count"),
-				"attempt_count":           appInt(row, "attempt_count"),
-				"response_state":          strOf(row, "response_state"),
-				"protocol_findings":       strOf(row, "protocol_findings"),
-				"protocol_out":            strOf(row, "protocol_out"),
-				"model_identity_changed":  appInt(row, "model_identity_changed"),
-				"identity_change_reason":  strOf(row, "identity_change_reason"),
-				"parameter_profile":       strOf(row, "parameter_profile"),
-				"payload_path":            strOf(row, "payload_path"),
+				"upstream_model":         strOf(row, "upstream_model"),
+				"messages_count":         appInt(row, "messages_count"),
+				"prompt_chars_sent":      appInt(row, "prompt_chars_sent"),
+				"trim_applied":           appInt(row, "trim_applied"),
+				"trimmed_messages_count": appInt(row, "trimmed_messages_count"),
+				"tools_count":            appInt(row, "tools_count"),
+				"tool_calls_count":       appInt(row, "tool_calls_count"),
+				"attempt_count":          appInt(row, "attempt_count"),
+				"response_state":         strOf(row, "response_state"),
+				"protocol_findings":      strOf(row, "protocol_findings"),
+				"protocol_out":           strOf(row, "protocol_out"),
+				"model_identity_changed": appInt(row, "model_identity_changed"),
+				"identity_change_reason": strOf(row, "identity_change_reason"),
+				"parameter_profile":      strOf(row, "parameter_profile"),
+				"payload_path":           strOf(row, "payload_path"),
 				// 三段绝对时间点：前端首列 title 用它区分「网络 / 上游 / 自身处理」耗时
-				"recv_at":                 strOf(row, "recv_at"),
-				"sent_at":                 strOf(row, "sent_at"),
-				"resp_at":                 strOf(row, "resp_at"),
+				"recv_at": strOf(row, "recv_at"),
+				"sent_at": strOf(row, "sent_at"),
+				"resp_at": strOf(row, "resp_at"),
 			})
 		}
 
@@ -805,17 +805,67 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 			apiErr(w, "请求体必须是合法的 JSON", 400)
 			return
 		}
+		// 兼容两种字段名：前端弹窗（admin-billing-dialogs.js）传 uid，
+		// 其它调用方/旧接口传 user_id。
+		//
+		// 历史缺陷（2026-11-23 修复）：这里原先只读 user_id，前端却只发 uid，
+		// 于是 uid 恒为 0 → 直接落进「参数错误」分支 → 后台「调整余额」
+		// 弹窗任何操作都失败，且 balance_logs 里查不到任何 balance_adjust 记录
+		// （因为在写库之前就被拒绝了）。表现为「点确认就提示参数错误」。
 		uid := appInt(body, "user_id")
-		delta := floatOfAny(body["amount"])
-		remark := strOf(body, "remark")
-		if uid <= 0 || delta == 0 {
-			apiErr(w, "参数错误", 400)
+		if uid <= 0 {
+			uid = appInt(body, "uid")
+		}
+		if uid <= 0 {
+			apiErr(w, "参数错误：缺少用户 ID", 400)
 			return
 		}
+
+		amount := floatOfAny(body["amount"])
+		if amount == 0 {
+			apiErr(w, "参数错误：金额不能为 0", 400)
+			return
+		}
+		if amount < 0 {
+			amount = -amount // 统一按金额绝对值处理，方向由 action 决定
+		}
+		remark := strOf(body, "remark")
+
+		// action 决定这笔钱进哪个口袋：
+		//   recharge 充值 → 全部计入普通余额
+		//   grant    赠送 → 全部计入赠送余额（可带有效期）
+		//   reduce   扣减 → 取负，billingApply 内部优先扣赠送
+		// 未传 action 时按 recharge 处理（兼容只传 amount 的老调用方）。
+		action := strings.ToLower(strings.TrimSpace(strOf(body, "action")))
+		if action == "" {
+			action = "recharge"
+		}
+
+		delta := amount
+		grantPart := 0.0
+		expireDays := 0
+		switch action {
+		case "recharge":
+			// 全部计入普通余额：grantPart 保持 0
+		case "grant":
+			grantPart = amount
+			expireDays = appInt(body, "expire_days")
+		case "reduce":
+			delta = -amount
+		default:
+			apiErr(w, "参数错误：未知操作 "+action, 400)
+			return
+		}
+
 		operator := sess.Name
-		s.App.BalanceAdjust(uid, delta, remark, operator)
-		u, _ := s.App.UserByID(uid)
-		apiOK(w, map[string]any{"balance": floatOfAny(u["balance"])})
+		before := s.App.UserBalance(uid)
+		s.App.BalanceAdjustPart(uid, delta, grantPart, expireDays, remark, operator)
+		after := s.App.UserBalance(uid)
+		apiOK(w, map[string]any{
+			"balance": after,
+			"changed": after - before,
+			"action":  action,
+		})
 
 	case "balance_logs":
 		page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
@@ -961,8 +1011,8 @@ func (s *Server) adminPrices(w http.ResponseWriter, r *http.Request, route strin
 			})
 		}
 		apiOK(w, map[string]any{
-			"rules":   list,
-			"unit":    app.BillingTokensPerUnit,
+			"rules": list,
+			"unit":  app.BillingTokensPerUnit,
 			// 字段名必须是 enforce：前端 admin-prices.js 读 d.enforce 决定
 			// 「拦截已开启/已关闭」按钮文案，用 billing_enforce 会让它永远显示已关闭。
 			"enforce": s.App.SettingInt("billing_enforce", 0),

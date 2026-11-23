@@ -129,16 +129,41 @@
   let days;
   try {
     const ov = await Api.call('/api/user.php?route=overview');
+    // 后端契约（route=overview）返回的是 **{days: [{date, requests, tokens, cached, prompt, cost}]}**，
+    // 且日期已由后端补齐成连续 7 天（缺失日补零）、格式为 "YYYY-MM-DD"。
+    //
+    // 这里曾经读 ov.trend 与 r.d / r.tok / r.req —— 三个字段名全都对不上，
+    // 于是 map 恒为空、每天都是 0，图表永远显示「近 7 天暂无用量记录」，
+    // 而库里其实有数据（实测某天 218 请求 / 2875 万 token / 消费 ¥1.95）。
+    // 教训：前后端字段名必须逐字一致，且改后端契约时要把读取方一起改。
+    const list = Array.isArray(ov.days) ? ov.days : [];
     const map = {};
-    (ov.trend || []).forEach(r => { map[String(r.d)] = r; });
-    days = [];
-    for (let i = 6; i >= 0; i--) {
-      const dt = new Date();
-      dt.setDate(dt.getDate() - i);
-      const k = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
-      const r = map[k] || {};
-      days.push({ label: (dt.getMonth() + 1) + '/' + dt.getDate(), tok: +r.tok || 0, cost: +r.cost || 0, req: +r.req || 0 });
-    }
+    list.forEach(r => { if (r && r.date) map[String(r.date)] = r; });
+
+    // 以后端给的日期为准；后端已补齐 7 天，这里再兜一层：
+    // 万一后端某天漏了（或前端拿到的是旧版本的 trend），也按今天往前推 7 天填零。
+    days = list.length
+      ? list.map(r => ({
+          label: (() => {
+            const p = String(r.date || '').split('-');
+            return p.length === 3 ? (+p[1]) + '/' + (+p[2]) : String(r.date || '');
+          })(),
+          tok: +r.tokens || 0,
+          cost: +r.cost || 0,
+          req: +r.requests || 0,
+        }))
+      : (() => {
+          // 降级：后端未返回 days 时按本地日期构造 7 天零值，避免图表直接空白
+          const out = [];
+          for (let i = 6; i >= 0; i--) {
+            const dt = new Date();
+            dt.setDate(dt.getDate() - i);
+            const k = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+            const r = map[k] || {};
+            out.push({ label: (dt.getMonth() + 1) + '/' + dt.getDate(), tok: +r.tokens || 0, cost: +r.cost || 0, req: +r.requests || 0 });
+          }
+          return out;
+        })();
   } catch (e) {
     days = [];
   }

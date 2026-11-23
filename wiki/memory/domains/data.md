@@ -36,3 +36,22 @@
 - **依据**：abilities.go AbilitiesExpandModels 实现与索引实测
 - **文件**：internal/app/abilities.go
 - **更新**：2026-11-22
+
+## 获取模型列表空白：字符串数组 vs 对象数组契约错位
+- **结论**：**`source_fetch_models` 返回的是字符串数组，前端曾按对象数组读 → 模型列表全空白**。后端 `ProbeResult.Models` 是 `[]string`（纯上游 ID），而 `source-modal-models.js` 的 `mergeFromApi` 却读 `m.id`/`m.multiplier`/`m.vision`，于是每个模型都变成 `id=undefined` 的空壳，且因 `String(undefined)` 全等而互相折叠——**API源和反代渠道点「获取模型列表」都显示空白**，只有走协议专属按钮（wb_fetch_models 等，返回对象数组）才正常。修复：①前端 `mergeFromApi` 同时兼容字符串与对象（`typeof raw === 'string' ? {id: raw} : raw`），并跳过无 id 脏数据；②渲染层 `filter(m => m.id && ...)` 防 `toLowerCase` 抛错；③用户端 `user-source-modal.js` 同一缺陷一并修。**倍率另需结构化通道**：workbuddy/trae/qoder 的目录函数本就有 multiplier，但归一成 `[]string` 时被丢弃，故新增 `ProbeResult.Items []ProbeModelItem`（含 id/name/multiplier/vision/reasoning），路由额外返回 `items`，前端优先用 `items` 再回落 `models`。上游不提供倍率时（如 workbuddy 国区）不得编造，显示「—」。
+- **文件**：static/js/source-modal-models.js
+- **文件**：static/js/user-source-modal.js
+- **文件**：static/js/user-source-modal-models.js
+- **文件**：internal/app/probe.go
+- **文件**：internal/app/probe_relay.go
+- **文件**：internal/httpsrv/adminsources.go
+- **更新**：2026-11-22
+
+## 用户概览近7天图表字段错配
+- **结论**：**用户概览「近7天用量图表」恒为空（2026-11-22 修复）：前后端字段名两层全错配**。后端 `route=overview` 返回 `{days:[{date,requests,tokens,cached,prompt,cost}]}`（日期已补齐连续 7 天、缺失补零、格式 YYYY-MM-DD），前端 `user-overview.js` 却读 `ov.trend` 以及 `r.d / r.tok / r.req` —— 顶层键和行内字段**全部对不上**，于是 map 恒空、每天补零，图表永远显示「近7天暂无用量记录」且**不报错**（最难排查的类型）。实测库里有数据（某天 230 请求 / 3135 万 token / 消费 ¥2.03）。修复：前端改读 `ov.days` + `r.tokens/r.requests`，并保留「后端未返回 days 时按本地日期构造 7 天零值」的降级分支；顺带把 overview 的 cost 解析从 `floatOfAny` 换成 `moneyOf`（前者遇 `-` 跳过符号会把扣费读成收入，当前 SQL 是 `SUM(-amount)` 已为正数才没出事）。**另注**：token/请求维度近几天为 0 是正常现象——`request_logs` 只有当天数据（管理员执行过 `logs_purge`，无自动轮转策略），而 `balance_logs` 保留完整历史，所以消费金额有 6/7 天、token 只有 1 天。新增 `overview_contract_test.go` 锁死契约（断言顶层是 days、7 条、字段名逐字匹配、日期递增，并静态扫描 JS 禁止再出现 `ov.trend`/旧字段名；扫描时先剥掉注释避免误报）。
+- **依据**：代码审查 + 真实后端响应实测 + 字段映射验证 + 契约回归测试
+- **文件**：static/js/user-overview.js
+- **文件**：internal/httpsrv/userapi.go
+- **文件**：internal/httpsrv/overview_contract_test.go
+- **文件**：internal/httpsrv/userwallet.go
+- **更新**：2026-11-22

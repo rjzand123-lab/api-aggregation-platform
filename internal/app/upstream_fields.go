@@ -1,0 +1,153 @@
+// 上游能力自适应：剥离非标准字段
+//
+// 为什么需要（2026-11-23 线上实证）：
+// 各上游对「非标准字段」的容忍度差异极大。同一份请求
+//
+//	{preserve_thinking: true, reasoning_effort: "low", ...}
+//
+// 实测结果分两派：
+//
+//	宽松派（忽略不认识字段，照常服务）：
+//	    deepseek-v4-flash / glm-5.3-flash / spark-x2.6 / agnes-3.0-flash → 200
+//	严格派（多一个非标准字段就整体拒绝）：
+//	    moss (api.mosi.cn) → 400 {"message":"invalid_request"}
+//
+// 而 preserve_thinking 是客户端（如宝塔面板 Agent）用来要求
+// 「保留思考过程」的合法诉求，不能对所有源都删掉——支持它的源应该照传。
+//
+// 因此策略是「按源自适应」而不是「一刀切」：
+//  1. 先原样发，谁支持就留给谁（不做任何预删）；
+//  2. 只有被 400 明确拒绝、且清洗消息后仍 400，才剥离非标准字段重试；
+//  3. 成功的剥离结果按源记入 Redis，**后续同源请求直接预剥离**，
+//     避免每个请求都要先撞一次 400 才降级（少一半上游请求量）。
+//
+// 这样「支持的上游继续吃全字段、不支持的上游自动降级」，无需人工维护白名单。
+package app
+
+import (
+	"strings"
+)
+
+// nonStandardFields 非 OpenAI 标准、但客户端可能发送的顶层字段。
+//
+// 命名判据：OpenAI chat/completions 规范里没有，属于厂商/客户端扩展。
+// 只收录「删掉不改变语义、只影响扩展能力」的字段——像 max_tokens、
+// tools、reasoning_effort 这些标准或半标准字段绝不在此列，
+// 误删会改变请求语义（那是比 400 更严重的事故）。
+//
+// 收录标准刻意保守：只收「纯能力开关/纯元信息，删掉只是失去扩展能力」的字段。
+// 以下字段**故意不收**，因为删掉会真的改变上游行为：
+//
+//	store                 影响上游是否留存对话（部分厂商据此计费/合规）
+//	metadata              上游可能用它做路由、审计、限流归属
+//	modalities            决定输出模态（纯文本 vs 文本+音频），删了整个请求语义就变了
+//	parallel_tool_calls   决定是否并行调用工具，删了会变成串行
+//	stream_options        控制 include_usage（用量统计）等，删了拿不到 usage
+//	reasoning_effort      半标准字段，多数上游认，删了会丢失思考强度控制
+//
+// 宁可多撞一次 400（用户侧有清晰文案），也不要静默改变请求语义。
+var nonStandardFields = []string{
+	"preserve_thinking",     // 宝塔 Agent / 部分客户端：要求保留思考过程
+	"thinking_token_budget", // 思考预算（部分中转支持）
+	"enable_thinking",       // 通义千问风格
+	"return_reasoning",      // 部分中转
+	"include_reasoning",     // OpenRouter 风格
+	"reasoning",             // 非标准形态的思考对象
+	"service_tier",          // 部分云厂商扩展（可降级为默认档）
+}
+
+// StripUnsupportedFields 剥离非标准顶层字段，返回新 body 与被删字段名
+//
+// 返回 nil 表示无可剥离字段（调用方据此跳过重试）。
+// 不修改入参：原地删除会污染调用方后续的换源尝试。
+func StripUnsupportedFields(body map[string]any) (map[string]any, []string) {
+	removed := make([]string, 0, 4)
+	for _, f := range nonStandardFields {
+		if _, ok := body[f]; ok {
+			removed = append(removed, f)
+		}
+	}
+	if len(removed) == 0 {
+		return nil, nil
+	}
+	cp := copyMap(body)
+	for _, f := range removed {
+		delete(cp, f)
+	}
+	return cp, removed
+}
+
+// unsupportedFieldsKey 记录「某源不认哪些字段」的 Redis 键
+func unsupportedFieldsKey(sourceID int) string {
+	return "src_nostd:" + itoa(sourceID)
+}
+
+// markUnsupportedFields 记住该源不认这些字段（TTL 1 小时，随上游行为变化自然收敛）
+//
+// 为什么用 Redis 而非库表：这是「运行期探测到的上游能力」，属于易变的运行时事实，
+// 不需要持久化，重启后重新探测即可；放库表还得操心清理与并发写。
+func (a *App) markUnsupportedFields(sourceID int, fields []string) {
+	if sourceID <= 0 || len(fields) == 0 {
+		return
+	}
+	key := unsupportedFieldsKey(sourceID)
+	existing := a.UnsupportedFields(sourceID)
+	set := map[string]bool{}
+	for _, f := range existing {
+		set[f] = true
+	}
+	for _, f := range fields {
+		set[f] = true
+	}
+	all := make([]string, 0, len(set))
+	for f := range set {
+		all = append(all, f)
+	}
+	a.Redis.SetEX(key, 3600, strings.Join(all, ","))
+}
+
+// UnsupportedFields 读该源已知不认的字段（无记录返回 nil）
+func (a *App) UnsupportedFields(sourceID int) []string {
+	if sourceID <= 0 {
+		return nil
+	}
+	v, err := a.Redis.Get(unsupportedFieldsKey(sourceID))
+	if err != nil || strings.TrimSpace(v) == "" {
+		return nil
+	}
+	parts := strings.Split(v, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// PreStripKnownFields 发请求前按「该源已知不认的字段」预先剥离
+//
+// 这是纯优化，不影响正确性：即使不预剥离，撞到 400 后也会自动降级。
+// 但预剥离能让**后续请求一次成功**，省掉一次必然失败的往返。
+//
+// 返回 nil 表示无需改动。
+func (a *App) PreStripKnownFields(body map[string]any, sourceID int) map[string]any {
+	known := a.UnsupportedFields(sourceID)
+	if len(known) == 0 {
+		return nil
+	}
+	hit := make([]string, 0, len(known))
+	for _, f := range known {
+		if _, ok := body[f]; ok {
+			hit = append(hit, f)
+		}
+	}
+	if len(hit) == 0 {
+		return nil
+	}
+	cp := copyMap(body)
+	for _, f := range hit {
+		delete(cp, f)
+	}
+	return cp
+}

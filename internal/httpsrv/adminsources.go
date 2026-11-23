@@ -522,8 +522,11 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 			apiErr(w, "获取失败："+res.Message, 400)
 			return
 		}
+		// items 是结构化目录（含倍率/显示名/能力），前端优先用它渲染；
+		// models 保留纯 ID 数组以兼容只认字符串的旧调用方。
 		apiOK(w, map[string]any{
 			"models": res.Models,
+			"items":  res.Items,
 			"caps":   res.Caps,
 			"url":    res.URL,
 		})

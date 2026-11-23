@@ -28,8 +28,10 @@ const SourceModels = (() => {
       if (!box) return;
       if (!models.length) { box.innerHTML = '<p class="empty" style="padding:12px;">暂无模型，从 API 获取或手动输入添加</p>'; return; }
       const kw = keyword.trim().toLowerCase();
+      // m.id 缺失的脏条目直接跳过：若放行，下面 m.id.toLowerCase() 会抛
+      // TypeError，整块列表渲染不出（这也是「获取模型后列表空白」的一种形态）
       const list = models.map((m, i) => ({ m, i }))
-        .filter(({ m }) => !kw || m.id.toLowerCase().includes(kw));
+        .filter(({ m }) => m.id && (!kw || String(m.id).toLowerCase().includes(kw)));
       if (!list.length) {
         box.innerHTML = `<p class="empty" style="padding:12px;">没有匹配「${App.esc(keyword.trim())}」的模型</p>`;
         return;
@@ -102,17 +104,43 @@ const SourceModels = (() => {
       renderModels();
     };
 
-    /** 把后端返回的模型合并进状态（保留已有勾选；倍率/视觉取上游声明） */
-    const mergeFromApi = list => {
-      (list || []).forEach(m => {
+    /**
+     * 把后端返回的模型合并进状态（保留已有勾选；倍率/视觉取上游声明）
+     *
+     * 兼容两种形状：
+     *   - 字符串数组：source_fetch_models（普通源与反代源共用）返回的是**纯 ID 字符串**
+     *   - 对象数组：各反代协议的专属路由返回带 multiplier / vision / reasoning 的对象
+     *
+     * 早期只按对象数组读，字符串被当成「无 id 的空壳」塞进列表，界面渲染成
+     * 一行行空白——API 源和反代渠道点「获取模型列表」都是这个症状，
+     * 必须走协议专属按钮才能拿到结果。
+     *
+     * @param {Array}  list  后端返回的 models
+     * @param {object} caps   后端返回的 caps（id → {vision,reasoning,tools,...}），可选
+     */
+    const mergeFromApi = (list, caps) => {
+      const capOf = id => {
+        const k = String(id);
+        return (caps && caps[k] && typeof caps[k] === 'object') ? caps[k] : null;
+      };
+      (list || []).forEach(raw => {
+        // 统一成对象：字符串 = 只有 id；对象 = 带倍率/能力等附加字段
+        const m = typeof raw === 'string' ? { id: raw } : (raw || {});
+        const id = m.id;
+        if (id === undefined || id === null || id === '') return; // 跳过无 id 脏数据，避免渲染空白行
+
         // 同模型只有大小写差异（Trae 内部 ID DeepSeek-V4-Flash vs 目录写法
         // deepseek-v4-flash）时也算同一个：保留已有条目的 ID，避免列表里出现两条。
-        const key = String(m.id || '').toLowerCase();
-        const hit = models.find(x => x.id === m.id) || (key ? models.find(x => String(x.id).toLowerCase() === key) : null);
+        const key = String(id).toLowerCase();
+        const hit = models.find(x => x.id === id) || models.find(x => String(x.id).toLowerCase() === key);
+
+        const vision = !!(m.vision !== undefined ? m.vision : (capOf(id) || {}).vision);
+        const reasoning = !!(m.reasoning !== undefined ? m.reasoning : (capOf(id) || {}).reasoning);
+
         if (hit) {
           if (m.multiplier !== undefined) hit.mult = m.multiplier;
-          hit.vis = !!m.vision;
-          hit.meta.vision = !!m.vision;
+          hit.vis = vision;
+          hit.meta.vision = vision;
           // 档位声明（Trae 的 models.json 会带；上游下发，不在前端猜）
           if (m.reasoning !== undefined) hit.reasoning = !!m.reasoning;
           if (Array.isArray(m.effort_options)) hit.effortOptions = m.effort_options;
@@ -125,10 +153,10 @@ const SourceModels = (() => {
           // 但界面上要显示 display，否则用户会以为「扫出来的不是 IDE 里那个」。
           if (typeof m.name === 'string' && m.name !== '') hit.display = m.name;
         } else {
-          models.push({ id: m.id, display: (typeof m.name === 'string' && m.name !== '') ? m.name : '', on: false, vis: !!m.vision, mult: m.multiplier,
-            reasoning: m.reasoning === true, effortOptions: Array.isArray(m.effort_options) ? m.effort_options : [],
+          models.push({ id, display: (typeof m.name === 'string' && m.name !== '') ? m.name : '', on: false, vis: vision, mult: m.multiplier,
+            reasoning, effortOptions: Array.isArray(m.effort_options) ? m.effort_options : [],
             effortByFunction: (m.effort_by_function && typeof m.effort_by_function === 'object') ? m.effort_by_function : null,
-            meta: { free: false, vision: !!m.vision, coding: false, chat: true, speed_ms: 0 } });
+            meta: { free: false, vision, coding: false, chat: true, speed_ms: 0 } });
         }
       });
       renderModels(document.getElementById('models-input').value);
@@ -150,14 +178,17 @@ const SourceModels = (() => {
         const tip = document.getElementById('models-tip');
         try {
           const r = await Api.call(apiBase + '?route=source_fetch_models', { method: 'POST', body: { id: src ? src.id : 0 }, csrf: true });
-          mergeFromApi(r.models);
+          // items = 结构化目录（带倍率/显示名），优先用；旧后端只回 models（纯 ID 数组）
+          const list = Array.isArray(r.items) && r.items.length ? r.items : r.models;
+          // caps 一并传入：该接口的 ID 数组不带能力，视觉/思考在 caps 里
+          mergeFromApi(list, r.caps);
           tip.style.display = 'block';
           tip.textContent = '已从 ' + r.url + ' 获取 ' + (r.models || []).length + ' 个模型，默认不启用（需手动勾选）；勾选"免费/图片/编程/聊天"可标注模型属性，点"一键测速"测量延迟。输入框可过滤模型列表';
         } catch (err) {
           tip.style.display = 'block';
           tip.textContent = '获取失败：' + err.message;
         } finally {
-          btn.disabled = false; btn.textContent = '从 API 获取';
+          btn.disabled = false; btn.textContent = '获取模型列表';
         }
       });
 

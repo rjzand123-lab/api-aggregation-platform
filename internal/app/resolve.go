@@ -230,21 +230,33 @@ func (a *App) SelectFamilyModel(model string, keyType *int, userID *int, tierMas
 		msg, code, typ := a.RejectBareModelName(model, keyType, userID, tierMask)
 		return nil, "", code, typ + "|" + msg
 	}
+	ctx := SelectCtx{KeyType: keyType, UserID: userID, TierMask: tierMask}
 	if len(reachable) > 1 {
-		firstTier := 0
+		// 同名模型跨多个档位都有可用源时，**不再报错**。
+		//
+		// 原实现在这里返回 400 model_tier_ambiguous，要求「改用带档位前缀调用」——
+		// 等于把 family 模式（对外 ID 形如 deepseek/xxx，本身不携带档位）打回档位
+		// 语义，用户明明设了模型族却被要求写「免费/xxx」。
+		//
+		// 不报错的依据：档位权限已经由 SourceRouteAllowed(keyType/tierMask) 过滤过，
+		// 能进 reachable 的档位都是该密钥有权访问的，任选其一都合法。
+		//
+		// 取**最小档位**（最宽松/最便宜的那档）作为约束，让选源结果可预测，
+		// 避免同名模型随机落到贵的档位。
+		low := -1
 		for t := range reachable {
-			firstTier = t
-			break
+			if low < 0 || t < low {
+				low = t
+			}
 		}
-		prefixes := make([]string, 0, 4)
-		for _, p := range a.ModelTierPrefixes() {
-			prefixes = append(prefixes, p.Prefix)
-		}
-		return nil, "", 400, "model_tier_ambiguous|模型 \"" + model + "\" 在多个档位（" +
-			strings.Join(prefixes, "/") + "）都有可用源，无法确定档位；请改用带档位前缀调用（如 " +
-			a.TierModelPrefix(firstTier) + "/" + matched + "），或在后台切换命名模式"
+		ctx.TierHint = &low
 	}
-	src := a.PickSource(matched, SelectCtx{KeyType: keyType, UserID: userID, TierMask: tierMask})
+	src := a.PickSource(matched, ctx)
+	if src == nil && ctx.TierHint != nil {
+		// 该档位此刻没有可用源（全部冷却/限流）：放开档位重选一次，
+		// 否则会把「换一档就能成功」误报成 503 没有可用源。
+		src = a.PickSource(matched, SelectCtx{KeyType: keyType, UserID: userID, TierMask: tierMask})
+	}
 	if src == nil {
 		return nil, "", 503, "no_source_available|模型 \"" + matched + "\" 没有可用的 API 源（不存在、已禁用或已限流）"
 	}

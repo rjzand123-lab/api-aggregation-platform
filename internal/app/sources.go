@@ -73,6 +73,33 @@ func (a *App) SourcesForUser(userID *int) []map[string]any {
 	return append(own, global...)
 }
 
+// OwnSources 某用户**自有**源（api_sources.user_id = 该用户）
+//
+// 与 SourcesForUser 的区别：那个是「路由视角」（本人源 + 全部全局源，用于选源），
+// 这个是「管理视角」（只有本人建的源）。
+//
+// 用户端「我的 API 源」页面必须用这个：全局源属于管理员后台配置，含上游
+// base_url / 真实模型名 / model_map / model_aliases，返回给普通用户等于泄露
+// 管理端的整份渠道清单（实际发生过）。而该页面的编辑/测试/删除全都按
+// user_id 校验归属，全局源在那里本来就不可操作，列出来只有害处。
+//
+// nil 或 <=0 的 userID 一律返回空（全局源没有「本人」语义）。
+//
+// 这里**不过滤 status**：用户端「我的 API 源」要能看到自己停用的源并重新启用，
+// 前端还按 status 统计「启用 N · 停用 N」。SourcesEnabled 只取 status=1，
+// 直接复用它会让停用源从列表里彻底消失（用户以为被删了）。
+func (a *App) OwnSources(userID *int) []map[string]any {
+	if userID == nil || *userID <= 0 {
+		return nil
+	}
+	rows, err := a.DB.Query(
+		"SELECT * FROM api_sources WHERE user_id = ? ORDER BY priority ASC, id ASC", *userID)
+	if err != nil {
+		return nil
+	}
+	return rows
+}
+
 // SourceSupports 源是否支持该模型（models 含 "*" 或明确列出）
 //
 // 模块 F（源级别名）：声明了该别名的源同样算「支持」。

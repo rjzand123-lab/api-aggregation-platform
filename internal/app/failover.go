@@ -51,6 +51,38 @@ type AttemptResult struct {
 	// 只在失败路径使用，成功路径由 FailoverResult.SourceKey 承载。
 	LastKey map[string]any
 
+	// LastSource 最后真正失败的那个源。
+	//
+	// 为什么必须单独记（2026-11-23 修复）：failover 会先试初始源、再依次试备源，
+	// 而落日志时用的是 FailoverResult.Source（初始选源）。于是「初始源 A、实际
+	// 失败在备源 B」的场景里，request_logs.source_id 记成 A、错误消息里却写着 B：
+	//
+	//	source_id = 74（超算中心）  错误消息 = 源「moss」#77 ...
+	//
+	// 后果是 A 被反复记失败并进入冷却，B 的 fail_count 始终为 0——真正坏的源
+	// 没被标记，无辜的源被砍掉，可用容量凭空减少。排查时也完全对不上号。
+	LastSource map[string]any
+
+	// Payload 实际发往上游的请求体（仅失败时保留，供 payload_log 落盘排查）。
+	//
+	// 为什么需要：上游 400 只说一句 invalid_request，不告诉你是哪个字段；
+	// 而没有原始请求体就无法逐字段比对「我们能发什么 / 上游不认什么」。
+	// 之前日志里 Body 恒为 nil（见 chat.go 的 Body: nil），导致这类问题只能靠猜。
+	// 只在失败时赋值：成功请求体通常是几十上百 KB，没必要常驻内存。
+	Payload []byte
+
+	// ClientMessage 可以安全返回给 API 调用方的错误消息（脱敏后）。
+	//
+	// 为什么要把「内部诊断」和「对外文案」分开：
+	// FailoverResult 的 Error 是给管理员排查用的，里面刻意写了源名、源 id、
+	// 密钥 id 与备注、以及**实际发给上游的真实模型名**（如 nex-n2.6-2026-11-05）。
+	// 这些一旦原样返回给终端用户，等于把后端的渠道结构、真实模型、密钥编号
+	// 全部泄出去——而用户那边看到的本该是自己请求的别名（如 deepseek-flash）。
+	//
+	// 所以：Error 只落日志；客户端拿 ClientMessage。为空时由上层回落为
+	// 一条通用文案（宁可少说，不可多说）。
+	ClientMessage string
+
 	// 三段耗时绝对时间点（落 request_logs 的 recv_at/sent_at/resp_at）。
 	// 只有 Duration 总耗时无法区分瓶颈在网络、上游还是自身处理。
 	SentAt time.Time
@@ -160,13 +192,21 @@ func (a *App) ProxyWithFailover(
 	if final == nil {
 		final = &AttemptResult{Error: "上游请求失败（无可用密钥）"}
 	}
-	// 失败也要带上是哪把 key 挂的：之前恒为 nil，日志里
+	// 失败也要带上是哪把 key、哪个源挂的：之前恒为 nil，日志里
 	// source_key_id / source_key_note 全空，无法定位故障密钥。
+	//
+	// Source 用「最后真正失败的那个源」而不是初始 src：failover 可能已切到备源，
+	// 用初始 src 会把失败记到无辜的源头上（并让它被冷却），真正坏的源却 fail_count=0。
+	// 注意 Model 仍用 clientModel —— 那是客户端请求的名字，与源无关。
+	finalSource := src
+	if final.LastSource != nil {
+		finalSource = final.LastSource
+	}
 	return &FailoverResult{
 		RecvAt:    recvAt,
 		Client:    client,
 		Result:    final,
-		Source:    src,
+		Source:    finalSource,
 		SourceKey: final.LastKey,
 		Model:     clientModel,
 	}
@@ -186,7 +226,7 @@ func (a *App) trySource(
 ) *FailoverResult {
 	*lastFail = nil // 失败结果只反映本源，避免沿用上一个源的错误去标记冷却
 
-	r := a.trySourceKeys(ctx, src, keys, body, stream, lastFail, retryDeadline)
+	r := a.trySourceKeys(ctx, src, keys, body, stream, clientModel, lastFail, retryDeadline)
 	if r != nil {
 		return r
 	}
@@ -196,7 +236,7 @@ func (a *App) trySource(
 		for _, alt := range sourceOtherModels(src, clientModel) {
 			altBody := copyMap(body)
 			altBody["model"] = SourceMapModel(src, alt)
-			r := a.trySourceKeys(ctx, src, keys, altBody, stream, lastFail, retryDeadline)
+			r := a.trySourceKeys(ctx, src, keys, altBody, stream, clientModel, lastFail, retryDeadline)
 			if r != nil {
 				r.Switched = true
 				r.Model = alt
@@ -233,8 +273,17 @@ func (a *App) tryBackups(
 	max := a.FailoverMaxSources()
 
 	for len(tried) <= max {
+		// 必须把 tierHint 传下去：主源是按「显式档位前缀」选的（如「高级/deepseek-flash」），
+		// 切备源时若丢掉档位约束，SourceCandidates 会在**所有**该密钥可达的档位里重排，
+		// 于是「请求高级档 → 主源挂了 → 备源落到免费档」这种档位漂移就发生了。
+		// 实测：deepseek-flash 请求档位=2，主源 #79(tier=2)，备源切到 #74(tier=0)。
+		//
+		// 这是越权语义问题：用户用档位前缀表达的意图是「只要这一档」，
+		// 跨档切换等于替他换了模型等级（付费档可能更贵、免费档质量更差）。
+		// 显式档位前缀的调用本来就该「该档没有可用源就失败」，而不是悄悄降档成功。
 		cands := a.SourceCandidates(clientModel, tried, SelectCtx{
 			KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.TierMask,
+			TierHint: tierHint,
 		})
 		if len(cands) == 0 {
 			break
@@ -267,6 +316,7 @@ func (a *App) trySourceKeys(
 	keys []map[string]any,
 	body map[string]any,
 	stream bool,
+	clientModel string,
 	lastFail **AttemptResult,
 	retryDeadline time.Time,
 ) *FailoverResult {
@@ -342,20 +392,77 @@ func (a *App) trySourceKeys(
 			}
 
 			tried++
-			at := a.attempt(ctx, src, sk, keyPlain, body, stream)
+			// 若该源此前已探测出「不认某些非标准字段」，这里预先剥离再发，
+			// 避免每个请求都先撞一次 400 才降级（省掉一次必然失败的往返）。
+			// 没有记录时返回 nil，body 原样使用——支持这些字段的源不受影响。
+			sendBody := body
+			if stripped := a.PreStripKnownFields(body, intOf(src, "id")); stripped != nil {
+				sendBody = stripped
+			}
+			at := a.attempt(ctx, src, sk, keyPlain, sendBody, stream)
 
-			// 上游 400 且错误像参数问题：清洗消息后重试一次
+			// 上游 400 且错误像参数问题：逐级降级重试。
+			//
+			// 为什么要「逐级」而不是一次砍到底（2026-11-23 实测结论）：
+			// 不同上游对非标准字段的容忍度差别很大。实测同一份带
+			// {preserve_thinking:true, reasoning_effort:"low"} 的请求：
+			//   deepseek-v4-flash / glm / spark / agnes → 200（忽略不认识的字段）
+			//   moss(api.mosi.cn)                      → 400（严格校验，多一个就整体拒绝）
+			// 所以不能一律删字段（会白白丢掉支持上游的能力，比如宝塔 Agent
+			// 靠 preserve_thinking 拿思考过程），正确做法是「先原样试，
+			// 被拒了再逐步剥离最可疑的非标准字段」，谁支持就留给谁。
+			//
+			// 三级降级，每级只在上一次仍 400 时才继续：
+			//   ① 清洗 messages（去 reasoning_content / 空 assistant）
+			//   ② 再剥离非标准顶层字段（preserve_thinking 等）
+			//   ③ 最后才放弃（交给客户端，见下面的短路返回）
 			if !at.OK && at.HTTP == 400 && upstreamInvalidParam(string(at.Body)) {
-				cleanBody := sanitizeChatMessages(body)
-				if cleanBody != nil {
+				// ① 清洗消息
+				if cleanBody := sanitizeChatMessages(body); cleanBody != nil {
 					if retry := a.attempt(ctx, src, sk, keyPlain, cleanBody, stream); retry.OK || retry.HTTP != 400 {
 						at = retry
+					}
+				}
+				// ② 仍 400：剥离上游可能不认的非标准字段，再试一次
+				if !at.OK && at.HTTP == 400 {
+					if stripped, removed := StripUnsupportedFields(body); stripped != nil {
+						if retry := a.attempt(ctx, src, sk, keyPlain, stripped, stream); retry.OK || retry.HTTP != 400 {
+							at = retry
+							// 记录该源实际不认这些字段，供后续同源请求直接预剥离，
+							// 避免每次都要先撞一次 400 才降级。
+							a.markUnsupportedFields(intOf(src, "id"), removed)
+						}
 					}
 				}
 			}
 
 			if at.OK {
 				a.KeyCooldownClear(keyID)
+				return &FailoverResult{Result: at, Source: src, SourceKey: sk}
+			}
+
+			// 上游 400 参数错误：**立即短路，不再换密钥、不再换备源、不冷却源**。
+			//
+			// 依据：400 是「你这次请求的参数不对」，与密钥、源的健康度都无关。
+			// 换 3 把密钥、再换 3 个备源，上游对这同一份 body 只会回同一个 400，
+			// 白白放大 6 倍上游请求量，还让客户端多等几秒才拿到同一个错误。
+			//
+			// 更糟的连带伤害（2026-11-23 排查实证）：这些 400 会被计入源失败，
+			// 而 failover 换源后落库的 source_id 又是初始源 —— 结果「moss 报 400」
+			// 被记成「超算中心失败 14 次」，超算因此被冷却，moss 的 fail_count 仍是 0。
+			// 真正坏的源没被标记，无辜的源被砍掉。
+			//
+			// 例外：上面的 sanitizeChatMessages 清洗重试已经试过一次，仍未通过
+			// 才走到这里，说明不是能被自动修复的脏数据，交给客户端自己修。
+			// 注意用 at.HTTP == 400 而非 4xx：401/403 是凭据问题，
+			// 必须继续换密钥（另一把 key 可能有效），429 也必须继续换。
+			if at.HTTP == 400 {
+				at.LastSource = src
+				at.LastKey = sk
+				// 400 直接返回客户端，所以这里必须给出脱敏文案
+				// （否则上层只能回落到「上游请求失败，请稍后重试」，
+				//  用户就不知道是自己的参数要改）。
+				at.ClientMessage = a.publicFailMessage(at, clientModel, stream)
 				return &FailoverResult{Result: at, Source: src, SourceKey: sk}
 			}
 
@@ -374,6 +481,9 @@ func (a *App) trySourceKeys(
 			// request_logs.source_key_id / source_key_note，否则排查时
 			// 只知道「源内 N 个密钥均失败」，不知道是哪把 key。
 			passFail.LastKey = sk
+			// 同时记住「最后失败在哪个源」：failover 可能已换到备源，
+			// 而落库用的 Source 是初始选源，不记这个就会张冠李戴（见字段注释）。
+			passFail.LastSource = src
 			roundCodes = append(roundCodes, at.HTTP)
 
 			// 连续 2 个 key 无 HTTP 响应：整条源可能有问题，停止本轮
@@ -417,6 +527,8 @@ func (a *App) trySourceKeys(
 			// 全部积分用完：不是限流，等也不会恢复
 			if skipNoCredit > 0 && skipCooling == 0 && skipDegraded == 0 {
 				passFail.Error = "该渠道账号积分已全部用完，暂不请求（签到或充值拿到积分后自动恢复）"
+				passFail.ClientMessage = modelTxtFor(clientModel) +
+					"服务暂时不可用，请稍后重试或联系管理员"
 				*lastFail = passFail
 				return nil
 			}
@@ -433,6 +545,9 @@ func (a *App) trySourceKeys(
 			}
 			passFail.Error = "源内密钥均暂不可用（" + strings.Join(why, " + ") + "），约 " +
 				itoa(passFail.RetryAfter) + " 秒后自动重试"
+			// 对外文案：只说要等多久，不提「密钥/积分/降级」这些内部状态
+			passFail.ClientMessage = modelTxtFor(clientModel) +
+				"请求过于频繁，请约 " + itoa(maxInt(1, passFail.RetryAfter)) + " 秒后重试"
 			*lastFail = passFail
 			return nil
 		}
@@ -494,6 +609,13 @@ func (a *App) trySourceKeys(
 				}
 				passFail.Error = "源内 " + itoa(tried) + " 个密钥均失败" + skipTxt +
 					"，最后尝试 " + who + "（" + note + "）：" + where + reason + detail
+
+				// 对外文案：**不暴露**源名/源id/密钥id/上游真实模型名。
+				//
+				// where 里的模型名是 body["model"]，即已按源映射过的**真实上游名**
+				// （如 nex-n2.6-2026-11-05）。而用户请求的是别名（如 deepseek-flash），
+				// 把上游真名回给他等于泄露渠道结构。这里统一用 clientModel。
+				passFail.ClientMessage = a.publicFailMessage(passFail, clientModel, stream)
 			}
 		}
 
@@ -544,6 +666,13 @@ func (a *App) trySourceKeys(
 
 // attempt 单次上游请求
 func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any, keyPlain string, body map[string]any, stream bool) *AttemptResult {
+	// 源级分钟限流计数：**只在这里计数**，这是唯一真正发往上游的出口。
+	//
+	// 不能放在选源阶段（SourceCandidates 遍历候选时）：那里每遍历一个源就会
+	// 记一次，等于「一次用户请求消耗 N 个源的配额」，兜底源越多耗尽越快，
+	// 最终所有源同时越线 → 503「没有可用的 API 源」。
+	// 详见 cooldown.go 的 SourceRateLimited 注释。
+	a.RateHitSource(intOf(src, "id"))
 	// WorkBuddy 等渠道需要 key id 才能把刷新后的 token 回写到对应 source_keys 行
 	if sk != nil {
 		src = copyMap(src)
@@ -564,6 +693,12 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 		Duration:   res.Duration,
 		SentAt:     sentAt,
 		RespAt:     respAt,
+	}
+	// 失败时保留实际发往上游的请求体：上游 400 只回一句 invalid_request，
+	// 不说是哪个字段，没有原始 body 就只能靠猜（见 Payload 字段注释）。
+	// 成功路径不保留：几十上百 KB 的 body 没必要常驻内存。
+	if !at.OK {
+		at.Payload = up.Payload
 	}
 	if res.Err != nil {
 		at.Error = res.Err.Error()
@@ -587,7 +722,22 @@ func (a *App) cooldownOnFailure(src map[string]any, fail *AttemptResult) {
 	srcID := intOf(src, "id")
 	switch {
 	case fail.HTTP == 401 || fail.HTTP == 403:
-		a.SourceCooldownMark(srcID, sourceCooldownAuthSeconds, "凭据失效")
+		// 同样 403，性质可能完全不同，冷却时长要区分：
+		//
+		//   a) 凭据真失效（Key 被撤销/写错）→ 长冷却，等管理员换 Key
+		//   b) 账号未完成验证/未实名/额度需激活 → 换 Key 也没用，
+		//      问题在账号面板侧，冷却多久都是白等，反而不必要地砍掉一个兜底源
+		//
+		// 实测案例（2026-11-22，源「麦块」#75）：上游返回
+		//   403「免费会员需要先验证 QQ 才能调用模型」
+		// 按旧逻辑一律冷却 1800 秒（30 分钟），而 deepseek-flash 只有 5 个源兜底，
+		// 砍掉一个就少了 20% 容量，期间更容易 503。
+		// 这类 403 给短冷却即可：验证完成后立刻恢复，也让管理员能持续看到它失败。
+		if isAccountVerification403(fail.Body) {
+			a.SourceCooldownMark(srcID, 120, "账号待验证")
+		} else {
+			a.SourceCooldownMark(srcID, sourceCooldownAuthSeconds, "凭据失效")
+		}
 	case fail.HTTP >= 500:
 		sec := a.SourceCooldownSeconds(srcID, 0)
 		a.SourceCooldownMark(srcID, sec, "上游故障")
@@ -608,6 +758,109 @@ func (a *App) cooldownOnFailure(src map[string]any, fail *AttemptResult) {
 		}
 		a.SourceCooldownMark(srcID, sec, "限流 HTTP "+itoa(fail.HTTP))
 	}
+}
+
+// modelTxtFor 对外文案的模型前缀（空则不加）
+//
+// 统一用**客户端请求的模型名**（别名），绝不用已映射的上游真名。
+func modelTxtFor(clientModel string) string {
+	if m := strings.TrimSpace(clientModel); m != "" {
+		return "模型 " + m + " "
+	}
+	return ""
+}
+
+// publicFailMessage 生成可以安全返回给 API 调用方的错误文案
+//
+// 原则：说清「谁能修、怎么修」，但不泄露后端结构。
+//
+// 绝不能出现在对外文案里的东西：
+//   - 源名称 / 源 id（暴露渠道商）
+//   - 密钥 id / 密钥备注（暴露账号信息）
+//   - 上游真实模型名（用户请求的是别名，真名属于内部实现）
+//
+// 可以说的：HTTP 状态码、客户端自己请求的模型别名、可操作的提示。
+func (a *App) publicFailMessage(fail *AttemptResult, clientModel string, stream bool) string {
+	if fail == nil {
+		return "上游请求失败，请稍后重试"
+	}
+	modelTxt := ""
+	if m := strings.TrimSpace(clientModel); m != "" {
+		modelTxt = "模型 " + m + " "
+	}
+
+	switch {
+	case fail.HTTP == 400:
+		// 参数错是客户端能自己修的问题，明确说出来，但只提他请求的模型名。
+		return modelTxt + "请求参数不被上游接受（HTTP 400）。" +
+			"请检查 messages/tools 等字段结构，或联系管理员"
+	case fail.HTTP == 401 || fail.HTTP == 403:
+		return modelTxt + "当前渠道拒绝访问（HTTP " + itoa(fail.HTTP) + "），请联系管理员检查渠道配置"
+	case fail.HTTP == 404:
+		return modelTxt + "在上游不存在（HTTP 404），请联系管理员"
+	case fail.HTTP == 413:
+		return modelTxt + "请求体过大（HTTP 413），请缩短对话历史或减少附带内容"
+	case fail.HTTP == 429:
+		sec := fail.RetryAfter
+		if sec < 1 {
+			sec = 60 // 上游没给 Retry-After：按一分钟窗口兜底
+		}
+		return modelTxt + "请求过于频繁，已触发限流，请约 " + itoa(sec) + " 秒后重试"
+	case fail.HTTP >= 500:
+		return modelTxt + "服务暂时不可用（HTTP " + itoa(fail.HTTP) + "），请稍后重试"
+	case fail.HTTP == 0:
+		return modelTxt + "网络异常或上游无响应，请稍后重试"
+	}
+	if fail.HTTP > 0 {
+		return modelTxt + "请求失败（HTTP " + itoa(fail.HTTP) + "），请稍后重试"
+	}
+	return modelTxt + "请求失败，请稍后重试"
+}
+
+// isAccountVerification403 判断 403 是否属于「账号未完成验证」而非「凭据失效」
+//
+// 两者对冷却策略的要求完全不同：
+//   - 凭据失效 → 必须长时间冷却，避免反复拿废 Key 打上游（也提醒管理员换 Key）
+//   - 账号待验证 → 换 Key 无效，问题在账号面板侧；给短冷却，验证完成后立即恢复
+//
+// 命中的关键词都来自上游真实原文，例如：
+//
+//	「免费会员需要先验证 QQ 才能调用模型」
+//	「账号未实名」「请完成实名认证」
+//	「需要先激活」「额度已用尽，请充值」
+//
+// 判据刻意用「包含」而非精确匹配：各家上游文案不统一，且会改措辞；
+// 宁可漏判（退化为旧的 30 分钟冷却）也不要误判（把真失效当作待验证）。
+func isAccountVerification403(body []byte) bool {
+	if len(body) == 0 {
+		return false
+	}
+	// 只检查前 4KB：错误响应通常很短，避免为一条错误把大响应体全文转小写
+	s := strings.ToLower(string(truncateBytes(body, 4096)))
+	for _, kw := range []string{
+		"验证 qq", "验证qq", "qq 未验证", "qq未验证",
+		"未实名", "实名认证", "实名验证",
+		"请先验证", "请先激活", "需要先验证", "需要先激活",
+		"账号未激活", "账号待验证", "额度已用尽",
+	} {
+		if strings.Contains(s, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// truncateBytes 截断字节切片（不切断 UTF-8 多字节字符的中间位置）
+func truncateBytes(b []byte, n int) []byte {
+	if len(b) <= n {
+		return b
+	}
+	// 从 n 往回找第一个 UTF-8 起始字节（最高两位不是 10xxxxxx）
+	i := n
+	for i > 0 && b[i]&0xC0 == 0x80 {
+		i--
+	}
+	return b[:i]
 }
 
 // sourceOtherModels 源内除当前模型外的其它模型

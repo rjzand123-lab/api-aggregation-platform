@@ -30,6 +30,16 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		clientAPIError(w, "已达今日请求上限", 429, "rate_limit_exceeded")
 		return
 	}
+	// 日限额计数：检查通过后立即 +1。
+	//
+	// 此前这里**只检查不计数**：ClientUsedToday 读的是 rate_counters 里
+	// `ckey='client:<id>'` 的行，而请求链路上没有任何地方写入这条计数
+	// （RateHit 只在用户端动作节流 ThrottleFail 里调用，与 API 请求无关）。
+	// 于是计数器恒为 0，daily_limit 设成任何值都不生效 —— 形同虚设。
+	// 实测库中 client:* 计数器为 0 条，证实该缺陷。
+	if daily > 0 {
+		s.App.RateHit("client:"+itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
+	}
 
 	// 余额拦截门
 	if gate := s.App.BillingGate(c); gate != nil {
@@ -256,29 +266,42 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		if code < 400 {
 			code = 502
 		}
-		msg := at.Error
-		if msg == "" {
-			msg = strings.TrimSpace(string(at.Body))
+
+		// 两条消息彻底分开：
+		//   logMsg     完整诊断，含源名/源id/密钥id/上游真实模型名 → **只落日志**
+		//   clientMsg  脱敏文案，只提客户端自己请求的模型别名      → **返回客户端**
+		//
+		// 之前把同一份 msg 既写日志又返回客户端，导致终端用户看到
+		// 「源「moss」#77 模型 nex-n2.6-2026-11-05：上游返回 HTTP 400」——
+		// 渠道商、源编号、真实模型名全泄了，而他请求的明明是别名 deepseek-flash。
+		logMsg := at.Error
+		if logMsg == "" {
+			logMsg = strings.TrimSpace(string(at.Body))
 		}
-		if msg == "" {
-			msg = "上游返回 HTTP " + itoa(code)
+		if logMsg == "" {
+			logMsg = "上游返回 HTTP " + itoa(code)
 		}
-		// 把上游真实报错原文附在后面（调试开关打开时才加）。
-		// 之前只给「源内 N 个密钥均失败…（工具定义不被上游接受）」这类
-		// 关键词猜测文案，管理员根本不知道上游拒的是哪个字段。
+		// 上游真实报错原文只写日志（调试开关打开时），不再拼进客户端可见文案。
+		// 管理员排查要的正是这段原文，而它对终端用户毫无用处、只会泄露内部细节。
 		if DebugEnabled() {
 			if raw := upstreamRawError(at.Body); raw != "" {
-				msg += "｜上游原文：" + raw
+				logMsg += "｜上游原文：" + raw
 			}
 		}
+
+		clientMsg := at.ClientMessage
+		if clientMsg == "" {
+			clientMsg = "上游请求失败，请稍后重试"
+		}
+
 		// 模块 E：响应状态（失败路径）
 		s.applyResponseState(bag, at, stream, r, false)
 		qmeta.Quality = bag.Snapshot()
 		// 上游失败也要落日志（否则日志里看不到失败请求）
-		s.logFailure(res, c, model, stream, code, msg, at.Body, qmeta)
+		s.logFailure(res, c, model, stream, code, logMsg, at.Body, qmeta)
 		writeJSON(w, code, map[string]any{
 			"error": map[string]any{
-				"message": msg,
+				"message": clientMsg,
 				"type":    "upstream_error",
 				"code":    code,
 			},
@@ -367,24 +390,32 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		return
 	}
 	var src, skeys map[string]any
+	var reqPayload []byte
 	if res != nil {
 		src = res.Source
 		skeys = res.SourceKey
+		// 失败时保留实际发往上游的请求体：上游 400 只回一句
+		// invalid_request，不说是哪个字段；没有原始 body 就只能靠猜。
+		// 之前这里没传，导致 payload_log 打开后 request_body 仍为 null。
+		if res.Result != nil {
+			reqPayload = res.Result.Payload
+		}
 	}
 	p := app.LogParams{
 		Client:    client,
 		Source:    src,
 		SourceKey: skeys,
 		Model:     model,
-		Stream:          stream,
-		Success:         false,
-		HTTP:            code,
-		MS:              0,
-		TTFTMs:          -1,
-		Chars:           q.PromptCharsSent,
-		Error:           errMsg,
+		Stream:    stream,
+		Success:   false,
+		HTTP:      code,
+		MS:        0,
+		TTFTMs:    -1,
+		Chars:     q.PromptCharsSent,
+		Error:     errMsg,
 		// 上游原始错误体必须落库：没有它，后台只能看到「（工具定义不被上游接受）」
 		// 这种关键词猜测文案，永远不知道上游到底报了什么字段。
+		Body:            reqPayload,
 		ErrorBody:       errBody,
 		RecvAt:          time.Now(),
 		SentAt:          time.Now(),
@@ -485,19 +516,23 @@ type qualityMeta struct {
 // finishLog 写请求日志并扣费（响应已发出，失败不影响客户端）
 func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model string, success, stream bool, usage app.Usage, ttft int, q qualityMeta) {
 	p := app.LogParams{
-		Client:          res.Client,
-		Source:          res.Source,
-		SourceKey:       res.SourceKey,
-		Model:           model,
-		Stream:          stream,
-		Success:         success,
-		HTTP:            at.HTTP,
-		MS:              int(at.Duration.Milliseconds()),
-		TTFTMs:          ttft,
-		Chars:           q.PromptCharsSent,
-		Error:           at.Error,
-		Tokens:          usage,
-		Body:            nil,
+		Client:    res.Client,
+		Source:    res.Source,
+		SourceKey: res.SourceKey,
+		Model:     model,
+		Stream:    stream,
+		Success:   success,
+		HTTP:      at.HTTP,
+		MS:        int(at.Duration.Milliseconds()),
+		TTFTMs:    ttft,
+		Chars:     q.PromptCharsSent,
+		Error:     at.Error,
+		Tokens:    usage,
+		// Body 是**实际发往上游**的请求体（不是客户端原始 body）：
+		// 排查上游 400 时真正有用的是「我们到底发了什么」，参数收敛、
+		// thinking 注入、模型改名都在这之后的 body 里。
+		// 之前这里恒为 nil，payload_log 打开也拿不到请求体，只能靠猜。
+		Body:            at.Payload,
 		ErrorBody:       at.Body,
 		RecvAt:          res.RecvAt,
 		SentAt:          at.SentAt,
@@ -532,6 +567,18 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 
 	// Anthropic 请求 → chat 形状（内部统一按 chat 处理）
 	chatBody := AnthropicToChat(body)
+
+	// 客户端日限额：与 handleChat 口径一致。
+	// 此前 Anthropic 端点漏了这一步，同一把密钥走 /v1/messages 可以绕过
+	// daily_limit —— 而 /v1/chat/completions 会拦。
+	daily := intOfMap(c.Key, "daily_limit")
+	if daily > 0 && s.App.ClientUsedToday(c.KeyID) >= daily {
+		clientAPIError(w, "已达今日请求上限", 429, "rate_limit_exceeded")
+		return
+	}
+	if daily > 0 {
+		s.App.RateHit("client:"+itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
+	}
 
 	if gate := s.App.BillingGate(c); gate != nil {
 		clientAPIError(w, gate.Message, gate.Code, gate.Type)
@@ -595,14 +642,20 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto)
 	if res.Result == nil || !res.Result.OK {
 		code := 502
-		msg := "上游请求失败"
+		// 与 handleChat 同口径：对外只给脱敏文案，内部诊断只落日志。
+		// 这里原先直接把 res.Result.Error（含源名/密钥/上游真名）返回给
+		// Anthropic 客户端，属于同一处信息泄露。
+		msg := "上游请求失败，请稍后重试"
 		if res.Result != nil {
 			if res.Result.HTTP >= 400 {
 				code = res.Result.HTTP
 			}
-			if res.Result.Error != "" {
-				msg = res.Result.Error
+			if res.Result.ClientMessage != "" {
+				msg = res.Result.ClientMessage
 			}
+		}
+		if res.Result != nil && res.Result.Error != "" {
+			s.logFailure(res, c, model, stream, code, res.Result.Error, res.Result.Body, qualityMeta{})
 		}
 		writeJSON(w, code, map[string]any{
 			"type":  "error",
@@ -794,6 +847,7 @@ func (s *Server) applyResponseState(bag *app.QualityBag, at *app.AttemptResult, 
 // 客户端 SDK 多数按 error.type 决定是否退避重试，类型错了就会：
 //   - 该退避的不退避（把限流当「配置错误」直接失败）
 //   - 该换模型的去重试（把永久性问题当临时限流）
+//
 // 因此按状态码给出对应类型：429 → rate_limit_exceeded，其余 → no_source_available。
 func cooldownErrType(code int) string {
 	if code == 429 {

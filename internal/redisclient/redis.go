@@ -549,6 +549,35 @@ func (p *Pool) IncrWithTTL(key string, ttlSeconds int) (int64, error) {
 	return n, nil
 }
 
+// incrWithTTLResetScript 每次 INCR 都**重置** TTL
+//
+// 与 incrWithTTLScript 的区别只在「TTL 是否续期」：
+//   - incrWithTTLScript：只首次设 TTL（适合「固定窗口内累计计数」，如每分钟限流，
+//     窗口从第一次请求开始算 60 秒，后续请求不应延长窗口）
+//   - 本脚本：每次都重置 TTL（适合「状态存活期 = 本次冷却时长」，
+//     每次失败都把寿命续到新冷却结束，冷却到期计数必然归零）
+const incrWithTTLResetScript = `
+local c = redis.call('INCR', KEYS[1])
+redis.call('EXPIRE', KEYS[1], ARGV[1])
+return c
+`
+
+// IncrWithTTLReset 原子计数并把 TTL 重置为 ttlSeconds，返回计数
+//
+// 用于「计数键的生命周期必须等于本次冷却时长」的场景（源级冷却退避阶梯）：
+// 冷却多久，计数就活多久，冷却一到期计数自动归零，不会跨窗口累积。
+func (p *Pool) IncrWithTTLReset(key string, ttlSeconds int) (int64, error) {
+	if ttlSeconds < 1 {
+		ttlSeconds = 1
+	}
+	v, err := p.Do("EVAL", incrWithTTLResetScript, 1, p.cfg.Prefix+key, ttlSeconds)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := v.(int64)
+	return n, nil
+}
+
 // SetNXEx 原子地设置键（不存在时才写）并带 TTL
 //
 // 用于并发续期锁：AWS 每次 refresh 可能轮换 refreshToken，

@@ -248,6 +248,27 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 		if line == "" {
 			continue
 		}
+		// chat 客户端只转发「完整的 data: 帧」。
+		//
+		// 为什么必须过滤（实测踩坑）：严格客户端（OpenAI SDK 的 SSE 解码器）
+		// 遇到 data 为空的事件会执行 JSON.parse('') 并抛
+		// "malformed server-sent event JSON"，整条流当场失败。而按行转发会把
+		// 上游的 `data:`（空帧）、`event: x`（无 data 的事件）原样送出去，
+		// 客户端必然报错——但网关这边仍是 HTTP 200、指标正常、日志无失败，
+		// 表现为「服务端一切正常，客户端却报解析错误」。
+		//   - `data:` 后无内容      → 丢弃（空帧，客户端无法解析）
+		//   - `event:`/`id:`/`retry:` → 丢弃（chat 协议不用命名事件，单独成帧就是无 data 事件）
+		//   - `:` 开头的注释行      → 原样转发（合法 SSE 注释，客户端忽略，可用作心跳保活）
+		if !strings.HasPrefix(line, "data:") {
+			if strings.HasPrefix(line, ":") {
+				writeSSELine(w, flusher, line)
+				out.WroteAny = true
+			}
+			continue
+		}
+		if strings.TrimSpace(strings.TrimPrefix(line, "data:")) == "" {
+			continue
+		}
 		// chat 客户端：复读检测命中后先补末帧再停止，保证客户端能正常结束
 		if repDet != nil {
 			if delta := StreamTextDelta(line); delta != "" && repDet.Feed(delta) {

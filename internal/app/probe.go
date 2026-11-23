@@ -17,6 +17,24 @@ import (
 	"time"
 )
 
+// ProbeModelItem 结构化模型条目（可带倍率等上游声明）
+//
+// 为什么需要它：ProbeResult.Models 只有 ID 字符串，装不下倍率/显示名/能力，
+// 于是后台「获取模型列表（含倍率）」只能显示 ID，倍率列全是「—」——
+// 数据在协议目录函数里明明取到了（workbuddy 的 multiplier、trae 的倍率
+// 注册表、qoder 的 price_factor），却在归一成 []string 时被丢弃。
+//
+// 用 omitempty：没有该字段的协议（iflow/gemini-cli 等静态目录）不输出，
+// 前端按「没有就不显示」处理，不会出现 ×NaN。
+type ProbeModelItem struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name,omitempty"`
+	Multiplier *float64 `json:"multiplier,omitempty"`
+	Vision     bool     `json:"vision,omitempty"`
+	Reasoning  bool     `json:"reasoning,omitempty"`
+	Note       string   `json:"note,omitempty"`
+}
+
 // ProbeResult 探活结果
 type ProbeResult struct {
 	OK      bool
@@ -26,8 +44,41 @@ type ProbeResult struct {
 	Balance string
 	Models  []string
 	Caps    map[string]ModelCaps
+	// Items 结构化模型列表（含倍率等）；为空时前端回落 Models
+	Items []ProbeModelItem
 	// URL 本次实际请求的目录地址（前端提示里显示"已从 xxx 获取"，便于排错）
 	URL string
+}
+
+// itemsFromMaps 把各协议目录函数返回的 []map 转成结构化条目
+//
+// 只搬运上游真实声明，不做任何猜测：没有 multiplier 键就不填倍率，
+// 让前端显示「—」而不是编一个值。
+func itemsFromMaps(rows []map[string]any) []ProbeModelItem {
+	out := make([]ProbeModelItem, 0, len(rows))
+	for _, m := range rows {
+		id := strings.TrimSpace(strOf(m, "id"))
+		if id == "" {
+			continue
+		}
+		it := ProbeModelItem{
+			ID:   id,
+			Name: strOf(m, "name"),
+			Note: strOf(m, "note"),
+		}
+		if b, ok := m["vision"].(bool); ok {
+			it.Vision = b
+		}
+		if b, ok := m["reasoning"].(bool); ok {
+			it.Reasoning = b
+		}
+		if f, ok := m["multiplier"].(float64); ok {
+			v := f
+			it.Multiplier = &v
+		}
+		out = append(out, it)
+	}
+	return out
 }
 
 // probeKey 取该源第一个可用密钥明文

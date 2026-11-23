@@ -10,6 +10,10 @@ import (
 )
 
 // 退避阶梯：第 1/2/3+ 次失败分别冷却 60/300/900 秒
+//
+// 阶梯只在「同一个源短时间内连续 5xx」时才有意义。计数键的生命周期必须与
+// 本次冷却时长严格对齐（见 sourceCooldownHits / SourceCooldownSeconds）：
+// 冷却一到期，计数随即归零，下次失败重新从 60 秒起步。
 var sourceCooldownBackoff = []int{60, 300, 900}
 
 const (
@@ -26,8 +30,28 @@ func (a *App) RouteCooldownEnabled() bool {
 	return a.SettingGet("route_cooldown_enabled", "1") == "1"
 }
 
-// sourceCooldownHits Redis 里的连续失败计数；inc=true 时自增并续期 1h
-func (a *App) sourceCooldownHits(sourceID int, inc bool) int {
+// sourceCooldownHits Redis 里的连续失败计数；inc=true 时自增
+//
+// ttlSeconds 是本次冷却时长：计数键的 TTL **必须等于本次冷却秒数**，
+// 这样「冷却结束」与「计数归零」是同一个时刻。
+//
+// 历史缺陷（2026-11-23 修复）：旧实现固定用 IncrWithTTL(key, 3600)，
+// 即计数键活 1 小时而冷却只有 60/300/900 秒。后果是自我强化的死循环：
+//
+//	第 1 次 5xx → 冷却 60s，hits=1
+//	60s 后冷却到期，但 hits 仍为 1（还差 1 小时才过期）
+//	第 2 次 5xx → hits=2 → 冷却 300s
+//	300s 后到期，hits 仍是 2 → 第 3 次 5xx 直接 900s
+//	此后每次失败都按最高档锁 15 分钟
+//
+// 更糟的是 SourceCooldownClear（唯一会删这个键的地方）只在**成功返回**时调用，
+// 而源在 900 秒冷却期里根本不会被选中 → 永远不可能成功 → 计数永远清不掉。
+// 实测线上 `aiapi:source_cd_hits:75 = 4` 而该源 `fail_count = 1`，
+// 计数与实际失败次数脱钩，坐实了这个累积。
+//
+// 修复：TTL 与本次冷却时长一致。冷却到期 = 计数归零，阶梯重新从 60 秒开始。
+// ttlSeconds <= 0 时按最高档兜底，避免写出 TTL=-1 的永久键。
+func (a *App) sourceCooldownHits(sourceID int, inc bool, ttlSeconds int) int {
 	key := "source_cd_hits:" + itoa(sourceID)
 	if !inc {
 		v, err := a.Redis.Get(key)
@@ -36,10 +60,15 @@ func (a *App) sourceCooldownHits(sourceID int, inc bool) int {
 		}
 		return atoiSafe(v)
 	}
-	// 原子 INCR + EXPIRE（同 SourceRateLimited 的修复）：
-	// 两步之间中断会留下 TTL=-1 的永久键，导致冷却命中次数永久累积，
-	// 该源每次失败都按最高档（900 秒）冷却，等于近乎永久不可用。
-	n, err := a.Redis.IncrWithTTL(key, 3600)
+	if ttlSeconds <= 0 {
+		ttlSeconds = sourceCooldownBackoff[len(sourceCooldownBackoff)-1]
+	}
+	// 原子 INCR + EXPIRE，且**每次都重置 TTL**：
+	// 必须用 IncrWithTTLReset 而不是 IncrWithTTL —— 后者只在首次 INCR 时设 TTL，
+	// 第二次失败时 TTL 仍是上一档的 60 秒（比 300 秒冷却短），
+	// 于是冷却还没结束计数就先过期，或被拉到与冷却不一致的长度，
+	// 两者都会破坏「冷却到期 == 计数归零」这个不变量。
+	n, err := a.Redis.IncrWithTTLReset(key, ttlSeconds)
 	if err != nil {
 		return 0
 	}
@@ -47,6 +76,9 @@ func (a *App) sourceCooldownHits(sourceID int, inc bool) int {
 }
 
 // SourceCooldownSeconds 计算本次冷却秒数：Retry-After 优先，否则按连续失败次数走退避阶梯
+//
+// 计数与 TTL 必须基于**同一档位**，所以这里先读当前 hits 定档位算出秒数，
+// 再把计数键的 TTL 设成这个秒数（见 sourceCooldownHits）。
 func (a *App) SourceCooldownSeconds(sourceID int, retryAfter int) int {
 	if retryAfter > 0 {
 		if retryAfter > sourceCooldownMaxSeconds {
@@ -57,7 +89,8 @@ func (a *App) SourceCooldownSeconds(sourceID int, retryAfter int) int {
 		}
 		return retryAfter
 	}
-	hits := a.sourceCooldownHits(sourceID, true)
+	// 先读当前档位（不自增），据此得到本次冷却秒数
+	hits := a.sourceCooldownHits(sourceID, false, 0) + 1
 	if hits < 1 {
 		hits = 1
 	}
@@ -65,7 +98,10 @@ func (a *App) SourceCooldownSeconds(sourceID int, retryAfter int) int {
 	if idx > len(sourceCooldownBackoff) {
 		idx = len(sourceCooldownBackoff)
 	}
-	return sourceCooldownBackoff[idx-1]
+	sec := sourceCooldownBackoff[idx-1]
+	// 自增并把 TTL 对齐到本次冷却时长：冷却结束 == 计数归零
+	a.sourceCooldownHits(sourceID, true, sec)
+	return sec
 }
 
 // SourceCooldownActive 源是否在冷却中
@@ -161,41 +197,66 @@ func (a *App) SourceCooldownClear(sourceID int) {
 
 // ---------------------------------------------------------------- 源级分钟限流
 
-// SourceRateLimited 源是否超过每分钟请求限制
-// 用 Redis INCR + 60s TTL，Redis 不可用时降级查库。
+// SourceRateLimited 源是否**已经**超过每分钟请求限制（纯只读判断）
+//
+// 重要：本函数只读，绝不计数。
+//
+// 历史缺陷（2026-11-22 修复）：本函数曾是「INCR 后返回是否超限」，
+// 而它的唯一调用点在 selector.SourceCandidates 的**候选源循环内部**——
+// 于是「一次用户请求」会对该请求能看到的**每一个源**都 +1。
+// 后果是灾难性的：
+//
+//	别名 deepseek-flash 后面挂 5 个源兜底，用户请求 1 次 → 5 个源各 +1；
+//	60 次请求后 → 5 个源全部到 61，同时越过 60/分钟上限；
+//	第 61 次请求 SourceCandidates 返回空 → 503「没有可用的 API 源」。
+//
+// 也就是「查询状态」被当成「消耗配额」，兜底源越多、耗尽得越快，
+// 本该靠 failover 分摊的设计反而被这一行代码抵消掉。
+//
+// 现在：判断只读；计数由 RateHitSource 在**真正向上游发请求前**显式调用。
 func (a *App) SourceRateLimited(sourceID int, model string) bool {
 	limit := a.Cfg.Limits.SourceMinute
 	if limit <= 0 {
 		limit = 60
 	}
 	redisKey := "rate:source:" + itoa(sourceID)
-	// 原子 INCR + EXPIRE：分开写会在两步之间产生 TTL=-1 的僵死键，
-	// 计数超过上限后该源永久不可用（线上实测 count=128/TTL=-1）。
-	n, err := a.Redis.IncrWithTTL(redisKey, 60)
-	if err == nil {
-		return int(n) > limit
+	if a.Redis != nil {
+		if v, err := a.Redis.Get(redisKey); err == nil {
+			if v == "" {
+				return false // 无计数 = 本分钟还没请求过
+			}
+			return atoiSafe(v) >= limit
+		}
 	}
-	// 降级：DB 计数（原子 UPSERT + 读回）
-	//
-	// 修复了一个两边都存在的缺陷：原实现只 SELECT 不 INSERT，而 rate_counters
-	// 由 rate_hit/rate_get 写入——这两个函数在降级路径里从未被调用。
-	// 结果是「Redis 不可用 = 限流完全失效」，所有压力直接传导到上游。
-	// 这里改为 UPSERT 递增后读回，与 Redis 路径语义一致。
+	// Redis 不可用：降级查库（同样只读）
 	period := a.Now().Format("2006-01-02 15:04")
 	ckey := "source:" + itoa(sourceID)
-	if _, _, err := a.DB.Exec(
-		`INSERT INTO rate_counters (ckey, period, count) VALUES (?, ?, 1)
-		 ON DUPLICATE KEY UPDATE count = count + 1`, ckey, period); err != nil {
-		// DB 也不可用：保守放行（宁可漏限流，不要全部拒绝服务）
-		return false
-	}
 	count := 0
 	if row, err := a.DB.QueryRow(
 		"SELECT count FROM rate_counters WHERE ckey = ? AND period = ?",
 		ckey, period); err == nil {
 		count = intOf(row, "count")
 	}
-	return count > limit
+	return count >= limit
+}
+
+// RateHitSource 记录「本源即将处理一次请求」（真正发往上游前调用）
+//
+// 与 SourceRateLimited 分离是本次修复的核心：只有真打上游才消耗配额。
+// 选源阶段遍历候选时不得调用本函数，否则又会退化成「查一次算一次」。
+func (a *App) RateHitSource(sourceID int) {
+	redisKey := "rate:source:" + itoa(sourceID)
+	// 原子 INCR + EXPIRE：分开写会在两步之间产生 TTL=-1 的僵死键，
+	// 计数超过上限后该源永久不可用（线上实测 count=128/TTL=-1）。
+	if _, err := a.Redis.IncrWithTTL(redisKey, 60); err == nil {
+		return
+	}
+	// 降级：DB 计数（原子 UPSERT）
+	period := a.Now().Format("2006-01-02 15:04")
+	ckey := "source:" + itoa(sourceID)
+	a.DB.Exec(
+		`INSERT INTO rate_counters (ckey, period, count) VALUES (?, ?, 1)
+		 ON DUPLICATE KEY UPDATE count = count + 1`, ckey, period)
 }
 
 // ---------------------------------------------------------------- 密钥级冷却

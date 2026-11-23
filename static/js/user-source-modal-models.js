@@ -11,7 +11,7 @@
       if (!models.length) { box.innerHTML = '<p class="empty" style="padding:12px;">暂无模型，从 API 获取或手动输入添加</p>'; return; }
       const kw = keyword.trim().toLowerCase();
       const list = models.map((m, i) => ({ m, i }))
-        .filter(({ m }) => !kw || m.id.toLowerCase().includes(kw));
+        .filter(({ m }) => m.id && (!kw || String(m.id).toLowerCase().includes(kw)));
       if (!list.length) {
         box.innerHTML = `<p class="empty" style="padding:12px;">没有匹配「${App.esc(keyword.trim())}」的模型</p>`;
         return;

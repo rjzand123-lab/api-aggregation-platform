@@ -91,3 +91,76 @@
 - **文件**：static/js/admin-prices-groups.js
 - **文件**：internal/app/pricegroup_test.go
 - **更新**：2026-11-22
+
+## 包装 ResponseWriter 必须实现 Flush/Hijack（否则流式全 500）
+- **结论**：**包装 http.ResponseWriter 的中间件必须显式实现 Flush() 与 Hijack()**，否则流式（SSE）请求全部 500。Go 的**内嵌接口只提升接口自身声明的方法**，`http.ResponseWriter` 上并没有 `Flush`/`Hijack`（它们在同名的可选接口 `http.Flusher`/`http.Hijacker` 上），所以 `statusRecorder{http.ResponseWriter}` 包装后 `w.(http.Flusher)` 断言必然失败。本项目曾因此让 `/v1/chat/completions` 的 `stream:true` 全部返回「500 服务器不支持流式响应」，而**非流式完全正常**，只测非流式永远发现不了。修复见 internal/httpsrv/debuglog.go：`statusRecorder` 显式实现 `Flush()`/`Hijack()` 并透传（Flush 需先断言底层是否支持）。今后新增任何 ResponseWriter 包装器都要照此处理。
+- **文件**：internal/httpsrv/debuglog.go
+- **文件**：internal/httpsrv/chat.go
+- **文件**：internal/httpsrv/server.go
+- **更新**：2026-11-22
+
+## 金额与日期字段的读写陷阱（moneyOf / 真实日历校验）
+- **结论**：**金额类字段禁止用 floatOfAny 读取**：它遇 `-` 直接跳过符号，会把扣费 `-1.234567` 读成 `+1.234567`（用户看到消费全是正数，比报错更难发现）。DECIMAL 列经 mydb 以**字符串**返回，读金额一律用 `moneyOf`（strconv.ParseFloat，保留负号）。同理**日期参数必须按真实日历校验**：只查「长度10 + 第5/8位是'-'」会放过 `2026-13-99`、`2026-02-30`，SQL 里 `DATE(created_at)='2026-13-99'` 恒为假，前端把「日期非法」误显示成「当天没有记录」。用 `time.ParseInLocation("2006-01-02", ...)` 校验。钱包这些字段曾因 Go 迁移只返回 {balance,granted_balance,logs} 而整页崩（Cannot read properties of undefined reading 'total'），前端 user-wallet.js 需要 spent 全部 12 分项 + days/page/pages/granted/topped_up。
+- **文件**：internal/httpsrv/userwallet.go
+- **文件**：internal/httpsrv/userwalletlogs.go
+- **文件**：internal/app/billingspendparts.go
+- **文件**：internal/httpsrv/userapi.go
+- **文件**：static/js/user-wallet.js
+- **更新**：2026-11-22
+
+## 静态资源 403（属主权限）与根目录文件泄露
+- **结论**：**静态资源的属主/权限会静默变成 403**：服务以 `www` 运行，用 root 身份编辑过的文件默认 `600`，浏览器拿到 403（不是 404，容易误判成文件不存在）。2026-11-22 实测 8 个文件因 `600 root:root` 全线 403，其中 `static/js/table-scroll.js` 被几乎所有页面引用，等于全站表格滚动功能残缺。巡检：`find static user yqapi index.html 404.html -type f ! -perm -o=r`，有输出即故障，修复统一 `chmod 644`。另外 `static.go` 的 `blockedPrefixes` 只拦目录前缀，**根目录单文件全放行**，曾导致 `/go.mod`、`/README.md`、`/run.sh` 可被公网下载（run.sh 含绝对路径/端口/部署结构），需靠 `blockedFiles` 逐个收口。
+- **文件**：internal/httpsrv/static.go
+- **文件**：static/js/table-scroll.js
+- **文件**：scripts/security-audit.sh
+- **更新**：2026-11-22
+
+## family 模式跨档同名不该报 model_tier_ambiguous
+- **结论**：**family（模型族）模式下同名模型跨档必须能直接调用，不得要求档位前缀**。原 `SelectFamilyModel` 在 `len(reachable)>1` 时返回 400 `model_tier_ambiguous`「在多个档位都有可用源，无法确定档位；请改用带档位前缀调用」——等于把 family 模式打回档位语义：管理员明明设了「模型族」（对外 ID 形如 `deepseek/deepseek-flash`，本身不带档位），却被要求写「免费/xxx」。**报错本身是误判**：能进 `reachable` 的档位都已被 `SourceRouteAllowed(keyType/tierMask)` 按密钥权限过滤过，任选其一都合法；且 `PickSource` 本就按 priority 排序。修复：多档时取**最小档位**（最宽松/最便宜）作 `TierHint` 让结果可预测，若该档此刻全在冷却则放开档位重选一次（避免把「换一档就能成功」误报 503）。显式档位前缀（`免费/`、`free/`、`高级/`）语义不变，仍严格按该档过滤——这两条路径互不影响（带档位词前缀走 tier!=nil 分支，不进 SelectFamilyModel）。
+- **文件**：internal/app/resolve.go
+- **文件**：internal/app/selector.go
+- **文件**：internal/httpsrv/chat.go
+- **更新**：2026-11-22
+
+## 反代密钥（key_type=6）提权漏洞
+- **结论**：**反代密钥存在提权漏洞（2026-11-22 发现并修复，疑长期存在）**。用户端 `key_create` 完全不读 `body.key_type`，只按 `key_tiers` 掩码推导类型；而前端勾「反代渠道」发的是 `{"key_type":6}` 且**纯反代不带 key_tiers** → `mask=0` 被 `if mask==0{mask=allowed}` 补成 15 → `KeyTypeFromMask(15)=5`（全权限），`key_type=6` 被丢弃。这不是「反代不生效」而是**提权**：`SourceAllowedFor` 对 5 是反代源+普通源全放行，而真正的 6 走普通源还受 tierMask 限制。同类第二处：`key_tiers_update` 曾直接采信客户端 `key_type`（`keyType=appInt(body,"key_type")`），传 5 即可自改全权限。**修复**：① key_create 显式读 key_type==6，纯反代 mask 保持 0 不补 allowed，并校验 `level>=4`（前端 can_relay 只是渲染控制，可见性≠权限）；② key_tiers_update 只接受「6」或「非6→按掩码重新推导」，拒绝客户端指定 5 并校验等级。**教训**：凡「前端传 key_type/用户等级」的字段，后端必须独立校验并做白名单收敛，不能原样入库。
+- **依据**：代码审查 + 接口层实测复现（修复前 key_type=6 提交入库变 5）+ 回归测试通过
+- **文件**：internal/httpsrv/userapi.go
+- **文件**：internal/app/tiers.go
+- **文件**：internal/app/sources.go
+- **文件**：static/js/key-tiers.js
+- **文件**：static/js/user-keys-dialogs.js
+- **文件**：internal/httpsrv/relaykey_perm_test.go
+- **更新**：2026-11-22
+
+## 权限矩阵验证与 failover 档位漂移修复
+- **结论**：**全量权限矩阵已验证（2026-11-22）**：8 种密钥类型（nil/0-6）× 16 种档位掩码 × 11 个源 = 1408 组合，`SourceAllowedFor` 越权 0 处；模型列表 vs 可达源一致性 0 处不一致。**另发现并修复第三处权限缺陷**：`failover.go` 的 `tryBackups` 构造 `SelectCtx` 时**漏传 `TierHint`**——`tierHint` 参数一路传到函数签名却从未使用，导致「高级/xxx」请求在主源失败后，备源会在**所有**可达档位里重排，实测 `deepseek-flash` 请求档位=2 时备源漂到 tier=0（免费档），反向也漂。这既是语义错误（档位前缀表达的意图是「只要这一档」）也可能造成计费差异。已修为传 `TierHint: tierHint`。**测试陷阱（重要）**：`SourceRateLimited` 每调用一次就 Redis `INCR`（默认 60/分钟），大规模矩阵测试会把源推过限流线导致后续候选全空、产生大量**假阳性**；写权限测试时必须用 `SourceAllowedFor`（不含限流/冷却）作判据，或在每次 `SourceCandidates` 前清 `rate:source:*`。另一坑：`ModelsList` 行的 `mid` 是**源内真名**不是请求名（配别名时不同），比对要用 ID 去前缀后的裸名。
+- **依据**：穷举测试 1408+240 组合 0 违规；failover 对照实验证明修复必要
+- **文件**：internal/app/failover.go
+- **文件**：internal/app/sources.go
+- **文件**：internal/app/tiers.go
+- **文件**：internal/app/selector.go
+- **文件**：internal/app/perm_matrix_test.go
+- **文件**：internal/app/cooldown.go
+- **更新**：2026-11-22
+
+## 密钥日限额daily_limit失效与限流体系排查
+- **结论**：**密钥日限额（daily_limit）完全失效（2026-11-22 修复）**。`handleChat` 在请求开头检查 `ClientUsedToday(c.KeyID) >= daily_limit`，但**请求链路上没有任何地方向 `rate_counters` 写入 `ckey='client:<id>'` 的计数**。`RateHit` 此前只在 `ThrottleFail`（用户端动作节流，如签到/兑换）里被调用，与 API 请求无关。实测库中 `client:*` 计数器为 **0 条**，证实该缺陷——daily_limit 设成任何值都不生效，形同虚设。**修复**：① `handleChat` 检查通过后立即 `RateHit("client:"+itoa(c.KeyID), today)`；② 补上 `/v1/messages`（Anthropic 端点）**完全缺失**的日限额检查——此前同一把密钥走 `/v1/messages` 可绕过 `/v1/chat/completions` 的限额。`daily_limit=0`（不限）的密钥不写入计数以节省 DB 写入。新增 `dailylimit_test.go` 五个回归测试覆盖：计数写入、达到限额拦截、不限密钥不计数、Anthropic 端点拦截与计数。**排查限流问题的方法论**：本项目限流分三层——① 源级每分钟（source_minute，按源计量、不区分模型，所有用户共享）；② 密钥级日限额（daily_limit，按密钥计量，**检查了但从未计数**）；③ 密钥级额度封顶（quota_limit）。另有密钥级冷却（上游 429 后到下一分钟）与源级冷却（401/403→30min，5xx→退避阶梯 60/300/900s，限流码→≤60s）。排查 503 时先看源级冷却状态，再看密钥级冷却。
+- **依据**：代码审查 + 数据库实测（client:* 计数器为 0 条） + 5 个回归测试通过
+- **文件**：internal/httpsrv/chat.go
+- **文件**：internal/app/limit.go
+- **文件**：internal/app/cooldown.go
+- **文件**：internal/app/failover.go
+- **文件**：internal/httpsrv/dailylimit_test.go
+- **更新**：2026-11-22
+
+## 流式SSE与上游适配修复（2026-11-23）
+- **结论**：chat 客户端转发必须丢弃空 data 帧与命名事件帧（否则严格客户端 JSON.parse('') 报 malformed server-sent event JSON）；错误文案须分 Error（落日志）与 ClientMessage（脱敏给客户端），不得暴露源名/密钥id/上游真名；非标准字段（preserve_thinking 等）按源探测自适应剥离，成功结果记 redis src_nostd:<id> TTL 1h 供后续预剥离。
+- **依据**：线上事故排查与修复：moss 严格校验导致 400、错误文案泄露内部信息、余额调整字段名不匹配
+- **文件**：internal/app/response.go
+- **文件**：internal/app/failover.go
+- **文件**：internal/app/upstream_fields.go
+- **文件**：internal/httpsrv/chat.go
+- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/app/cooldown.go
+- **更新**：2026-11-23

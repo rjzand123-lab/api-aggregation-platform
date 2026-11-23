@@ -48,11 +48,16 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 		}
 		ids := make([]string, 0, len(items))
 		caps := make(map[string]ModelCaps, len(items))
+		catalog := make([]ProbeModelItem, 0, len(items))
 		for _, m := range items {
 			ids = append(ids, m.ID)
 			caps[m.ID] = ModelCaps{Vision: m.Vision}
+			// 倍率透传：这就是「获取模型列表（含倍率）」要显示的值
+			catalog = append(catalog, ProbeModelItem{
+				ID: m.ID, Name: m.Name, Multiplier: m.Multiplier, Vision: m.Vision,
+			})
 		}
-		return ProbeResult{OK: true, Models: ids, Caps: caps, URL: url}, true
+		return ProbeResult{OK: true, Models: ids, Caps: caps, Items: catalog, URL: url}, true
 
 	case "trae":
 		r := a.TraeProbeModels(src)
@@ -63,20 +68,24 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 			}
 			return ProbeResult{Message: msg, URL: r.URL}, true
 		}
-		return ProbeResult{OK: true, Models: modelIDsFromMaps(r.Models), URL: r.URL}, true
+		return ProbeResult{OK: true, Models: modelIDsFromMaps(r.Models), Items: itemsFromMaps(r.Models), URL: r.URL}, true
 
 	case "qoder":
-		return fromIFlowResult(a.QoderProbeModels(src, key, keyID)), true
+		r := a.QoderProbeModels(src, key, keyID)
+		return withItems(fromIFlowResult(r), r), true
 
 	case "gemini-cli":
-		return fromIFlowResult(a.GeminiProbeModels(src, key, keyID)), true
+		r := a.GeminiProbeModels(src, key, keyID)
+		return withItems(fromIFlowResult(r), r), true
 
 	case "iflow":
 		// 不联网：只校验 Key，模型来自内置静态目录
-		return fromIFlowResult(IFlowProbeModels(src, key)), true
+		r := IFlowProbeModels(src, key)
+		return withItems(fromIFlowResult(r), r), true
 
 	case "qwen-code":
-		return fromIFlowResult(a.QwenProbeModels(src, key, keyID)), true
+		r := a.QwenProbeModels(src, key, keyID)
+		return withItems(fromIFlowResult(r), r), true
 
 	case "kiro":
 		// Kiro 上游（AWS CodeWhisperer）没有可用凭据拉的模型目录接口，
@@ -87,6 +96,16 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 
 	// 已登记但未在此分派：明确报错，而不是悄悄去打 /models 拿一个莫名的 404
 	return ProbeResult{Message: "协议 " + protocol + " 暂不支持从上游获取模型目录，请在下方手动填写模型 ID"}, true
+}
+
+// withItems 把 IFlowProbeResult 的 []map 目录提升为结构化 Items
+//
+// 只在探测成功时补：失败路径的 Items 无意义，前端会直接显示错误文案。
+func withItems(out ProbeResult, r IFlowProbeResult) ProbeResult {
+	if out.OK && len(r.Models) > 0 {
+		out.Items = itemsFromMaps(r.Models)
+	}
+	return out
 }
 
 // fromIFlowResult 把 IFlowProbeResult 归一成 ProbeResult

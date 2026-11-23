@@ -254,7 +254,11 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			 GROUP BY DATE(created_at)`, uid)
 		costByDay := map[string]float64{}
 		for _, row := range costRows {
-			costByDay[strOf(row, "d")] = floatOfAny(row["cost"])
+			// 金额必须用 moneyOf（strconv.ParseFloat）而不是 floatOfAny：
+			// floatOfAny 遇 '-' 直接跳过符号，把负数读成正数。
+			// 当前 SQL 写的是 SUM(-amount)（已是正数）所以暂未出错，
+			// 但只要有人把表达式改成 SUM(amount)，扣费就会变成「收入」。
+			costByDay[strOf(row, "d")] = moneyOf(row["cost"])
 		}
 		// 近 7 天（含今天）逐日填充，缺失日补零
 		now := s.App.Now()
@@ -375,17 +379,47 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 		// 档位：用户等级决定可创建范围
 		mask := appInt(body, "key_tiers")
 		allowed := app.UserAllowedTierMask(level)
+		// 反代标记：必须显式读 body.key_type。
+		//
+		// 曾经这里完全不读 key_type，只按 mask 推导类型：
+		//     keyType := app.KeyTypeFromMask(mask)
+		// 前端勾「反代渠道」发的是 {"key_type":6} 且纯反代不带 key_tiers，
+		// 于是 mask=0 → 被下面 `if mask == 0 { mask = allowed }` 补成该等级的最大掩码
+		// → KeyTypeFromMask(15) = 5（全权限），key_type=6 被彻底丢掉。
+		//
+		// 后果是**提权**：用户点「反代渠道」得到一把 key_type=5 的全权限密钥。
+		// 而 SourceAllowedFor 对 key_type=5 是「反代源和普通源全放行」
+		// （见 internal/app/sources.go 的 relay 分支），比真正的反代密钥(6)权限更大
+		// ——6 走普通源时还受 tierMask 限制，5 连这层限制都绕过。
+		isRelay := false
+		if v, ok := body["key_type"]; ok && v != nil && appInt(body, "key_type") == app.KEYTypeRelay {
+			isRelay = true
+		}
+		// 反代等级门槛：前端用 me.can_relay（level >= 4）控制勾选框是否渲染，
+		// 但前端可见性不是权限——后端必须独立校验，否则直接构造请求即可绕过。
+		if isRelay && level < 4 {
+			apiErr(w, "当前等级不能创建反代渠道密钥", 403)
+			return
+		}
 		if mask == 0 {
-			mask = allowed
+			// 纯反代密钥：掩码就该是 0（不授权任何公共档位），
+			// 不能再补成 allowed，否则等于顺手送了一份档位权限。
+			if !isRelay {
+				mask = allowed
+			}
 		}
 		if mask&^allowed != 0 {
 			apiErr(w, "所选档位超出你的等级权限", 403)
 			return
 		}
+		keyType := app.KeyTypeFromMask(mask)
+		if isRelay {
+			keyType = app.KEYTypeRelay
+		}
 		_, _, err = s.App.DB.Exec(
 			`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled, ds_opt, rep_detect, daily_limit, prefer)
 			 VALUES (?,?,?,?,?,1,?,?,?,?)`,
-			uid, name, keyHash, app.KeyTypeFromMask(mask), mask,
+			uid, name, keyHash, keyType, mask,
 			appInt(body, "ds_opt"), appInt(body, "rep_detect"), appInt(body, "daily_limit"),
 			defaultStr(strOf(body, "prefer"), "chat"))
 		if err != nil {
@@ -393,7 +427,7 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 			return
 		}
 		s.App.CacheClear("keys")
-		apiOK(w, map[string]any{"key": plain, "key_tiers": mask})
+		apiOK(w, map[string]any{"key": plain, "key_tiers": mask, "key_type": keyType})
 
 	case "key_toggle", "key_ds_toggle", "key_rep_toggle", "key_prefer_toggle":
 		body, _ := decodeJSONBody(r)
@@ -464,8 +498,22 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 		//
 		// 此前无条件「原为反代就保持 6」，导致用户端取消反代勾选永远不生效，
 		// 只能找管理员在管理端改。
+		//
+		// 安全要点：**不能直接采信客户端传的 key_type**。曾经这里写的是
+		//     keyType = appInt(body, "key_type")
+		// 即任意值原样入库——用户传 key_type=5 就把自己的密钥提成全权限
+		// （SourceAllowedFor 对 5 全放行，连档位限制都绕过）。
+		// 现在只接受两种输入：6（反代）或「非 6 的任意值」→ 一律按掩码重新推导，
+		// 客户端无权指定 5 这种高权限类型。
 		if v, ok := body["key_type"]; ok && v != nil {
-			keyType = appInt(body, "key_type")
+			if appInt(body, "key_type") == app.KEYTypeRelay {
+				if level < 4 {
+					apiErr(w, "当前等级不能使用反代渠道", 403)
+					return
+				}
+				keyType = app.KEYTypeRelay
+			}
+			// 非 6：保持上面按掩码推导的结果，忽略客户端给的具体值
 		} else if curType := nullableInt(row, "key_type"); curType != nil && *curType == app.KEYTypeRelay {
 			keyType = app.KEYTypeRelay
 		}
@@ -523,8 +571,15 @@ func (s *Server) userSourcesList(w http.ResponseWriter, r *http.Request, route s
 		apiOK(w, map[string]any{"models": rows})
 		return
 	}
-	// sources：本人源 + 可见全局源（脱敏，不返回密钥）
-	rows := s.App.SourcesForUser(&uid)
+	// sources：**只返回本人自有源**。
+	//
+	// 曾经这里用 SourcesForUser(&uid) 返回「本人源 + 全部全局源」，本意是让用户
+	// 看到自己能用到哪些渠道。这是越权泄露：全局源是管理员后台建的（user_id IS NULL），
+	// 里面带着上游 base_url、真实模型名、model_map、model_aliases 等后台核心配置，
+	// 普通用户打开「我的 API 源」就能看到管理端的整套渠道清单。
+	// 而且前端对全局源没有任何可操作项（编辑/测试/删除都会因归属校验失败），
+	// 说明它们本就不该出现在这个页面。宁可少给，不可多给。
+	rows := s.App.OwnSources(&uid)
 	out := make([]map[string]any, 0, len(rows))
 	for _, src := range rows {
 		out = append(out, map[string]any{
@@ -540,6 +595,10 @@ func (s *Server) userSourcesList(w http.ResponseWriter, r *http.Request, route s
 			"status":        appInt(src, "status"),
 			"priority":      appInt(src, "priority"),
 			"is_own":        intOfAny(src, "user_id") == uid,
+			// 反代判定由后端单一来源给出，前端不再镜像协议表。
+			// 必须真的返回：前端过滤器写的是 `!s.is_relay`，字段缺失时
+			// undefined 恒为假值 → 过滤等于没生效，反代源照样列出。
+			"is_relay": app.RelayProtocols()[strOf(src, "protocol")],
 		})
 	}
 	apiOK(w, map[string]any{"sources": out})
@@ -690,30 +749,14 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 
 	switch route {
 	case "wallet":
-		rows, err := s.App.DB.Query(
-			`SELECT id, type, amount, balance_after, model, remark, created_at
-			 FROM balance_logs WHERE user_id = ? ORDER BY id DESC LIMIT 50`, uid)
+		// 组装在 userwallet.go：需要按 PHP 契约输出 spent/days/logs 全套字段
+		page := app.AtoiSafe(r.URL.Query().Get("page"))
+		data, err := s.walletPayload(uid, r.URL.Query().Get("mode"), page)
 		if err != nil {
 			apiErr(w, "查询失败", 500)
 			return
 		}
-		logs := make([]map[string]any, 0, len(rows))
-		for _, row := range rows {
-			logs = append(logs, map[string]any{
-				"id":            appInt(row, "id"),
-				"type":          strOf(row, "type"),
-				"amount":        floatOfAny(row["amount"]),
-				"balance_after": floatOfAny(row["balance_after"]),
-				"model":         strOf(row, "model"),
-				"remark":        strOf(row, "remark"),
-				"created_at":    strOf(row, "created_at"),
-			})
-		}
-		apiOK(w, map[string]any{
-			"balance":         floatOfAny(user["balance"]),
-			"granted_balance": floatOfAny(user["granted_balance"]),
-			"logs":            logs,
-		})
+		apiOK(w, data)
 
 	case "checkin_status":
 		amt, done := s.App.CheckinToday(uid)
@@ -781,7 +824,10 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 
 	case "wallet_day":
 		date := strings.TrimSpace(r.URL.Query().Get("date"))
-		if len(date) != 10 || date[4] != '-' || date[7] != '-' {
+		// 必须按真实日历校验：只查位数与分隔符会放过 "2026-13-99"（13 月 99 日），
+		// 那样 SQL 里 DATE(created_at)= '2026-13-99' 恒为假，前端会以为「当天没有记录」
+		// 而不是提示日期非法。同时保证拼进 SQL 的只有合法日期形态。
+		if _, terr := time.ParseInLocation("2006-01-02", date, s.App.Loc()); terr != nil {
 			apiErr(w, "日期格式不正确", 400)
 			return
 		}
@@ -811,10 +857,12 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 		logs := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
 			logs = append(logs, map[string]any{
+				// moneyOf 而非 floatOfAny：decimal 列以字符串返回，floatOfAny
+				// 遇 '-' 直接跳过符号，会把扣费 -1.234567 显示成 +1.234567
 				"type":              strOf(row, "type"),
-				"amount":            floatOfAny(row["amount"]),
-				"balance_after":     floatOfAny(row["balance_after"]),
-				"grant_part":        floatOfAny(row["grant_part"]),
+				"amount":            moneyOf(row["amount"]),
+				"balance_after":     moneyOf(row["balance_after"]),
+				"grant_part":        moneyOf(row["grant_part"]),
 				"model":             strOf(row, "model"),
 				"prompt_tokens":     appInt(row, "prompt_tokens"),
 				"completion_tokens": appInt(row, "completion_tokens"),

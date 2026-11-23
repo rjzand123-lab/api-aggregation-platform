@@ -110,6 +110,39 @@ func (a *App) BalanceAdjust(userID int, delta float64, remark, operator string) 
 	a.billingApply(userID, delta, "adjust", remark, operator, billingMeta{})
 }
 
+// BalanceAdjustPart 管理端调整余额，可指定「其中多少计入赠送额度」与赠送有效期
+//
+// 与 BalanceAdjust 的区别：后者无法表达「赠送」语义（grant_part 恒为 0），
+// 而后台调整弹窗有 recharge/grant/reduce 三种动作，必须能分别落到
+// 普通余额与赠送余额两个口袋，否则「赠送」会变成普通充值。
+//
+// delta      带符号的总额变动（正=入账，负=扣减）
+// grantPart  入账中计入赠送余额的部分（仅 delta>0 时有意义）
+// expireDays 赠送有效期天数，0 = 永久
+func (a *App) BalanceAdjustPart(userID int, delta, grantPart float64, expireDays int, remark, operator string) {
+	if remark == "" {
+		remark = "管理员调整"
+	}
+	a.billingApply(userID, delta, "adjust", remark, operator, billingMeta{
+		GrantPart:  grantPart,
+		ExpireDays: expireDays,
+	})
+}
+
+// UserBalance 读用户当前余额（用户不存在或读失败返回 0）
+//
+// 供调用方在调整前后取值算「本次变动了多少」，避免依赖前端自己加减。
+func (a *App) UserBalance(userID int) float64 {
+	if userID <= 0 {
+		return 0
+	}
+	row, err := a.DB.QueryRow("SELECT balance FROM users WHERE id = ? LIMIT 1", userID)
+	if err != nil || row == nil {
+		return 0
+	}
+	return floatOf(row, "balance")
+}
+
 // RuntimeDebugOn 运行期调试开关是否开启（runtime/debug.on）
 func (a *App) RuntimeDebugOn() bool {
 	row, err := a.DB.QueryRow("SELECT svalue FROM settings WHERE skey = 'debug_runtime' LIMIT 1")

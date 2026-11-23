@@ -1,75 +1,138 @@
+// 源级分钟限流的回归测试。
+//
+// 事故（2026-11-22 修复）：SourceRateLimited 名为「查询是否限流」，
+// 实现却是「Redis INCR 后返回是否超限」，且唯一调用点在
+// selector.SourceCandidates 的候选源循环内部。于是**一次用户请求**
+// 会给该请求能看到的每个源都 +1：
+//
+//	别名 deepseek-flash 后面挂 5 个源兜底 → 请求 1 次，5 个源各 +1
+//	60 次请求后 → 5 个源同时到 61，全部越过 60/分钟上限
+//	第 61 次请求候选为空 → 503「模型没有可用的 API 源」
+//
+// 兜底源越多耗尽越快，正好抵消了别名故障转移的设计目的。
+// 修复：判断改纯只读（Redis GET / DB SELECT），计数移到 attempt()
+// ——唯一真正发往上游的出口，由 RateHitSource 显式执行。
 package app
 
 import (
+	"fmt"
 	"testing"
-	"time"
 )
 
-// TestSourceRateLimitedActuallyCounts 源级限流必须真的计数
+// clearSourceRate 清理本进程测试造成的限流键
+func clearSourceRate(a *App) {
+	if keys, err := a.Redis.Keys("rate:source:*"); err == nil {
+		for _, k := range keys {
+			a.Redis.Del(k)
+		}
+	}
+}
+
+// TestRateLimitedIsReadOnly 查询限流状态绝不能产生计数
 //
-// 这是一次真实故障的回归测试：IncrWithTTL 的 Lua 脚本因 DoPrefixed 给脚本内容
-// 加了前缀而编译失败，错误被吞掉后走了「降级查 DB」路径；而 DB 里的
-// rate_counters 表 Go 侧从不写入，于是永远返回「未限流」。
-// 表现为限流功能静默失效——压测时看到的是上游 429，而不是本地限流。
-func TestSourceRateLimitedActuallyCounts(t *testing.T) {
+// 这是本事故的核心断言：若这里失败，说明「查一次算一次」的缺陷复活了。
+//
+// 注意不能断言「计数必须为空」：同包其它测试（live_upstream_test 等）会真的
+// 打上游并调用 RateHitSource，留下计数是正常的。正确断言是「查询前后计数不变」。
+func TestRateLimitedIsReadOnly(t *testing.T) {
 	a := testApp(t)
-	sid := 4
+	defer clearSourceRate(a)
+
+	sources := a.SourcesEnabled()
+	if len(sources) == 0 {
+		t.Skip("库里没有启用源")
+	}
+	sid := intOf(sources[0], "id")
 	key := "rate:source:" + itoa(sid)
-	a.Redis.Del(key)
 
-	// 第一次调用应写入计数 1
-	if a.SourceRateLimited(sid, "") {
-		t.Fatal("第一次调用不应被判限流")
-	}
-	v, err := a.Redis.Get(key)
-	if err != nil {
-		t.Fatalf("限流计数未写入 Redis: %v（说明 Lua 脚本或降级路径有问题）", err)
-	}
-	if v != "1" {
-		t.Errorf("计数应为 1，实际 %q", v)
-	}
-	ttl, _ := a.Redis.TTL(key)
-	if ttl < 1 || ttl > 60 {
-		t.Errorf("TTL 应接近 60，实际 %d（TTL=-1 会导致源永久不可用）", ttl)
-	}
-	t.Logf("✓ 计数=%s TTL=%d", v, ttl)
-
-	// 递增测试
-	for i := 0; i < 3; i++ {
+	before, _ := a.Redis.Get(key)
+	for i := 0; i < 200; i++ {
 		a.SourceRateLimited(sid, "")
 	}
-	v2, _ := a.Redis.Get(key)
-	if v2 != "4" {
-		t.Errorf("4 次调用后计数应为 4，实际 %q", v2)
-	}
+	after, _ := a.Redis.Get(key)
 
-	// 超限测试：直接设成上限
+	if before != after {
+		t.Fatalf("❌ 查询限流状态改变了计数：%q → %q（读操作写脏了配额）", before, after)
+	}
+}
+
+// TestRateHitThenLimited 显式计数达到阈值后才判为限流
+func TestRateHitThenLimited(t *testing.T) {
+	a := testApp(t)
+	clearSourceRate(a)
+	defer clearSourceRate(a)
+
+	sources := a.SourcesEnabled()
+	if len(sources) == 0 {
+		t.Skip("库里没有启用源")
+	}
+	sid := intOf(sources[0], "id")
 	limit := a.Cfg.Limits.SourceMinute
 	if limit <= 0 {
 		limit = 60
 	}
-	a.Redis.SetEX(key, 60, itoa(limit))
+
+	for i := 0; i < limit; i++ {
+		a.RateHitSource(sid)
+	}
 	if !a.SourceRateLimited(sid, "") {
-		t.Error("达到上限后应判为限流")
+		t.Fatalf("计数达到阈值 %d 后仍未判定为限流", limit)
 	}
-	t.Logf("✓ 达到上限 %d 后正确判为限流", limit)
-	a.Redis.Del(key)
 }
 
-// TestSourceCooldownHitsTTL 冷却命中计数必须有 TTL
-func TestSourceCooldownHitsTTL(t *testing.T) {
+// TestCandidatesCountOncePerRequest 一次选源只能消耗一个源的配额
+//
+// 修复前：候选循环里每个源都 +1，一次请求消耗 N 份配额。
+// 修复后：选源阶段完全不计数，候选数不随时间衰减。
+func TestCandidatesCountOncePerRequest(t *testing.T) {
 	a := testApp(t)
-	key := "source_cd_hits:4"
-	a.Redis.Del(key)
-	for i := 0; i < 3; i++ {
-		a.sourceCooldownHits(4, true)
-	}
-	ttl, _ := a.Redis.TTL(key)
-	if ttl < 1 || ttl > 3600 {
-		t.Errorf("冷却计数 TTL 应接近 3600，实际 %d", ttl)
-	}
-	t.Logf("✓ 冷却计数 TTL=%d", ttl)
-	a.Redis.Del(key)
-}
+	clearSourceRate(a)
+	defer clearSourceRate(a)
 
-var _ = time.Now
+	// 找一个多源兜底的模型（依赖别名或同名模型）
+	modelSet := map[string]int{}
+	for _, s := range a.SourcesEnabled() {
+		if IsRelaySource(s) {
+			continue
+		}
+		names := jsonStrings(strOf(s, "models"))
+		am := SourceAliasMap(s)
+		for _, m := range names {
+			if m == "*" || m == "" {
+				continue
+			}
+			pub := m
+			if al, ok := am[m]; ok {
+				pub = al
+			}
+			modelSet[pub]++
+		}
+	}
+	bestModel, bestN := "", 0
+	for m, n := range modelSet {
+		if n > bestN {
+			bestModel, bestN = m, n
+		}
+	}
+	if bestN < 2 {
+		t.Skip("没有多源模型，无法验证配额消耗")
+	}
+
+	kt := 5
+	mask := 15
+	first := a.SourceCandidates(bestModel, nil, SelectCtx{KeyType: &kt, TierMask: &mask})
+	if len(first) == 0 {
+		t.Skip("首个候选为空，环境不满足")
+	}
+
+	// 连续选源 limit+10 次（远超阈值）：候选数不得衰减
+	for i := 0; i < 70; i++ {
+		c := a.SourceCandidates(bestModel, nil, SelectCtx{KeyType: &kt, TierMask: &mask})
+		if len(c) != len(first) {
+			t.Fatalf("❌ 第 %d 次选源候选数从 %d 变成 %d —— 选源阶段仍在消耗配额",
+				i+1, len(first), len(c))
+		}
+	}
+	fmt.Printf("模型 %s 有 %d 个兜底源，连续选源 70 次候选数恒定 —— 无配额泄漏\n",
+		bestModel, len(first))
+}

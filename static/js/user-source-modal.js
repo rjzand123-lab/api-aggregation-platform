@@ -80,8 +80,16 @@ const UserSourceModal = (() => {
       const tip = document.getElementById('models-tip');
       try {
         const r = await Api.call('/api/user.php?route=source_fetch_models', { method: 'POST', body: { id: src ? src.id : 0 }, csrf: true });
-        (r.models || []).forEach(m => {
-          if (!models.some(x => x.id === m.id)) models.push({ id: m.id, on: false, vis: !!m.vision, meta: { free: false, vision: !!m.vision, coding: false, chat: true, speed_ms: 0 } });
+        // 后端 source_fetch_models 返回的是**字符串数组**（纯上游 ID），不是对象数组。
+        // 早期按对象读：m.id 全是 undefined，所有模型折叠成一条空壳行，列表看起来是空白。
+        // 这里同时兼容字符串与对象两种形状，无 id 的脏数据直接跳过。
+        (r.models || []).forEach(raw => {
+          const m = typeof raw === 'string' ? { id: raw } : (raw || {});
+          const id = m.id;
+          if (id === undefined || id === null || id === '') return;
+          if (!models.some(x => x.id === id)) {
+            models.push({ id, on: false, vis: !!m.vision, meta: { free: false, vision: !!m.vision, coding: false, chat: true, speed_ms: 0 } });
+          }
         });
         tip.style.display = 'block';
         tip.textContent = '已从 ' + r.url + ' 获取 ' + (r.models || []).length + ' 个模型，默认不启用（需手动勾选）；勾选"免费/图片/编程/聊天"可标注模型属性，点"一键测速"测量延迟。输入框可过滤模型列表';

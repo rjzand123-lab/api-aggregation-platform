@@ -19,6 +19,19 @@ var blockedPrefixes = []string{
 	"/internal", "/runtime", "/scripts", "/docs",
 }
 
+// blockedFiles 根目录下的工程文件：不是前端资源，一律不对外输出。
+//
+// 为什么需要它：blockedPrefixes 只按「目录前缀」拦，根目录的**单个文件**全被
+// 放行。实测 /go.mod、/README.md、/run.sh 都能被公网直接读到——其中 run.sh
+// 含服务器绝对路径、监听端口与部署结构，README.md 含安装步骤与端口约定，
+// 属于典型的信息泄露（security-audit.sh 的「敏感文件」一项就是这样报出来的）。
+//
+// 用白名单思路更稳，但根目录既有 index.html、404.html，也有前端要引用的样式；
+// 逐个补黑名单可在不放宽任何现有页面的前提下收口，且新增此类文件时容易维护。
+var blockedFiles = []string{
+	"/go.mod", "/go.sum", "/README.md", "/run.sh", "/DEPLOY.md",
+}
+
 // staticHandler 托管静态文件
 func (s *Server) staticHandler() http.Handler {
 	root := s.Static
@@ -35,6 +48,13 @@ func (s *Server) staticHandler() http.Handler {
 		}
 		for _, b := range blockedPrefixes {
 			if p == b || strings.HasPrefix(p, b+"/") {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		// 根目录工程文件收口（go.mod/README/run.sh 等，见 blockedFiles 注释）
+		for _, f := range blockedFiles {
+			if p == f {
 				http.NotFound(w, r)
 				return
 			}

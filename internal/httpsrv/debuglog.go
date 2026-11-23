@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -345,6 +346,30 @@ func (s *statusRecorder) Write(b []byte) (int, error) {
 		}
 	}
 	return s.ResponseWriter.Write(b)
+}
+
+// Flush 把 Flush 透传给底层 ResponseWriter。
+//
+// 为什么必须显式实现：statusRecorder 内嵌的是 http.ResponseWriter **接口**，
+// 内嵌接口只提升接口上声明的方法，Flush/Hijack 这类可选能力不会自动继承。
+// 于是包装之后，chat.go 里的 w.(http.Flusher) 断言必然失败，所有流式请求
+// （stream:true）都会返回 500「服务器不支持流式响应」——即使底层连接完全
+// 支持流式。这是包装 ResponseWriter 最经典的坑，非流式请求不受影响，所以
+// 只测非流式根本发现不了。
+func (s *statusRecorder) Flush() {
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Hijack 透传连接劫持能力（WebSocket/协议升级场景需要）。
+// 与 Flush 同理：内嵌接口不会自动继承它。
+func (s *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := s.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, http.ErrNotSupported
+	}
+	return h.Hijack()
 }
 
 // debugCapture 中间件：把 4xx/5xx 响应记进 debug.log

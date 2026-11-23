@@ -176,3 +176,116 @@
 - **文件**：static/js/admin-prices-groups.js
 - **文件**：internal/app/pricegroup_test.go
 - **更新**：2026-11-22
+
+## 包装 ResponseWriter 必须实现 Flush/Hijack（否则流式全 500）
+- **结论**：**包装 http.ResponseWriter 的中间件必须显式实现 Flush() 与 Hijack()**，否则流式（SSE）请求全部 500。Go 的**内嵌接口只提升接口自身声明的方法**，`http.ResponseWriter` 上并没有 `Flush`/`Hijack`（它们在同名的可选接口 `http.Flusher`/`http.Hijacker` 上），所以 `statusRecorder{http.ResponseWriter}` 包装后 `w.(http.Flusher)` 断言必然失败。本项目曾因此让 `/v1/chat/completions` 的 `stream:true` 全部返回「500 服务器不支持流式响应」，而**非流式完全正常**，只测非流式永远发现不了。修复见 internal/httpsrv/debuglog.go：`statusRecorder` 显式实现 `Flush()`/`Hijack()` 并透传（Flush 需先断言底层是否支持）。今后新增任何 ResponseWriter 包装器都要照此处理。
+- **文件**：internal/httpsrv/debuglog.go
+- **文件**：internal/httpsrv/chat.go
+- **文件**：internal/httpsrv/server.go
+- **更新**：2026-11-22
+
+## 金额与日期字段的读写陷阱（moneyOf / 真实日历校验）
+- **结论**：**金额类字段禁止用 floatOfAny 读取**：它遇 `-` 直接跳过符号，会把扣费 `-1.234567` 读成 `+1.234567`（用户看到消费全是正数，比报错更难发现）。DECIMAL 列经 mydb 以**字符串**返回，读金额一律用 `moneyOf`（strconv.ParseFloat，保留负号）。同理**日期参数必须按真实日历校验**：只查「长度10 + 第5/8位是'-'」会放过 `2026-13-99`、`2026-02-30`，SQL 里 `DATE(created_at)='2026-13-99'` 恒为假，前端把「日期非法」误显示成「当天没有记录」。用 `time.ParseInLocation("2006-01-02", ...)` 校验。钱包这些字段曾因 Go 迁移只返回 {balance,granted_balance,logs} 而整页崩（Cannot read properties of undefined reading 'total'），前端 user-wallet.js 需要 spent 全部 12 分项 + days/page/pages/granted/topped_up。
+- **文件**：internal/httpsrv/userwallet.go
+- **文件**：internal/httpsrv/userwalletlogs.go
+- **文件**：internal/app/billingspendparts.go
+- **文件**：internal/httpsrv/userapi.go
+- **文件**：static/js/user-wallet.js
+- **更新**：2026-11-22
+
+## 静态资源 403（属主权限）与根目录文件泄露
+- **结论**：**静态资源的属主/权限会静默变成 403**：服务以 `www` 运行，用 root 身份编辑过的文件默认 `600`，浏览器拿到 403（不是 404，容易误判成文件不存在）。2026-11-22 实测 8 个文件因 `600 root:root` 全线 403，其中 `static/js/table-scroll.js` 被几乎所有页面引用，等于全站表格滚动功能残缺。巡检：`find static user yqapi index.html 404.html -type f ! -perm -o=r`，有输出即故障，修复统一 `chmod 644`。另外 `static.go` 的 `blockedPrefixes` 只拦目录前缀，**根目录单文件全放行**，曾导致 `/go.mod`、`/README.md`、`/run.sh` 可被公网下载（run.sh 含绝对路径/端口/部署结构），需靠 `blockedFiles` 逐个收口。
+- **文件**：internal/httpsrv/static.go
+- **文件**：static/js/table-scroll.js
+- **文件**：scripts/security-audit.sh
+- **更新**：2026-11-22
+
+## 获取模型列表空白：字符串数组 vs 对象数组契约错位
+- **结论**：**`source_fetch_models` 返回的是字符串数组，前端曾按对象数组读 → 模型列表全空白**。后端 `ProbeResult.Models` 是 `[]string`（纯上游 ID），而 `source-modal-models.js` 的 `mergeFromApi` 却读 `m.id`/`m.multiplier`/`m.vision`，于是每个模型都变成 `id=undefined` 的空壳，且因 `String(undefined)` 全等而互相折叠——**API源和反代渠道点「获取模型列表」都显示空白**，只有走协议专属按钮（wb_fetch_models 等，返回对象数组）才正常。修复：①前端 `mergeFromApi` 同时兼容字符串与对象（`typeof raw === 'string' ? {id: raw} : raw`），并跳过无 id 脏数据；②渲染层 `filter(m => m.id && ...)` 防 `toLowerCase` 抛错；③用户端 `user-source-modal.js` 同一缺陷一并修。**倍率另需结构化通道**：workbuddy/trae/qoder 的目录函数本就有 multiplier，但归一成 `[]string` 时被丢弃，故新增 `ProbeResult.Items []ProbeModelItem`（含 id/name/multiplier/vision/reasoning），路由额外返回 `items`，前端优先用 `items` 再回落 `models`。上游不提供倍率时（如 workbuddy 国区）不得编造，显示「—」。
+- **文件**：static/js/source-modal-models.js
+- **文件**：static/js/user-source-modal.js
+- **文件**：static/js/user-source-modal-models.js
+- **文件**：internal/app/probe.go
+- **文件**：internal/app/probe_relay.go
+- **文件**：internal/httpsrv/adminsources.go
+- **更新**：2026-11-22
+
+## family 模式跨档同名不该报 model_tier_ambiguous
+- **结论**：**family（模型族）模式下同名模型跨档必须能直接调用，不得要求档位前缀**。原 `SelectFamilyModel` 在 `len(reachable)>1` 时返回 400 `model_tier_ambiguous`「在多个档位都有可用源，无法确定档位；请改用带档位前缀调用」——等于把 family 模式打回档位语义：管理员明明设了「模型族」（对外 ID 形如 `deepseek/deepseek-flash`，本身不带档位），却被要求写「免费/xxx」。**报错本身是误判**：能进 `reachable` 的档位都已被 `SourceRouteAllowed(keyType/tierMask)` 按密钥权限过滤过，任选其一都合法；且 `PickSource` 本就按 priority 排序。修复：多档时取**最小档位**（最宽松/最便宜）作 `TierHint` 让结果可预测，若该档此刻全在冷却则放开档位重选一次（避免把「换一档就能成功」误报 503）。显式档位前缀（`免费/`、`free/`、`高级/`）语义不变，仍严格按该档过滤——这两条路径互不影响（带档位词前缀走 tier!=nil 分支，不进 SelectFamilyModel）。
+- **文件**：internal/app/resolve.go
+- **文件**：internal/app/selector.go
+- **文件**：internal/httpsrv/chat.go
+- **更新**：2026-11-22
+
+## 用户端「我的API源」越权泄露管理端全局源
+- **结论**：**事故（2026-11-22）**：用户端 `/api/user.php?route=sources` 曾用 `SourcesForUser(&uid)` 返回「本人源 + **全部全局源**」，而全局源是管理员后台配置的（`api_sources.user_id IS NULL`），含上游 `base_url`、真实模型名、`model_map`、`model_aliases`——普通用户打开「我的API源」页面即看到管理端整份渠道清单。**双重缺陷**：① 后端用错了查询口径（路由视角 vs 管理视角），② 前端过滤器写 `!s.is_relay` 但后端**从不返回 `is_relay` 字段**，`undefined` 恒为假值 → 过滤静默失效、反代源照样列出。**修复**：新增 `app.OwnSources(userID)` 只按 `user_id = 本人` 查（并**刻意不过滤 status**，否则用户停用的源会从列表消失、误以为被删），`userSourcesList` 改用它；同时补上 `is_relay` 字段由 `app.RelayProtocols()` 判定。注入点检查：`source_save/toggle/delete/probe` 早已有 `WHERE user_id = ?` 归属校验（防 IDOR），本次泄露只在「读列表」这一处。
+- **依据**：代码实现 + 线上库实测（api_sources 20 条全局源 user_id 全为 NULL）+ 接口层回归测试通过
+- **文件**：internal/app/sources.go
+- **文件**：internal/httpsrv/userapi.go
+- **文件**：internal/app/own_sources_test.go
+- **文件**：internal/httpsrv/usersources_leak_test.go
+- **文件**：static/js/user-sources.js
+- **更新**：2026-11-22
+
+## 反代密钥（key_type=6）提权漏洞
+- **结论**：**反代密钥存在提权漏洞（2026-11-22 发现并修复，疑长期存在）**。用户端 `key_create` 完全不读 `body.key_type`，只按 `key_tiers` 掩码推导类型；而前端勾「反代渠道」发的是 `{"key_type":6}` 且**纯反代不带 key_tiers** → `mask=0` 被 `if mask==0{mask=allowed}` 补成 15 → `KeyTypeFromMask(15)=5`（全权限），`key_type=6` 被丢弃。这不是「反代不生效」而是**提权**：`SourceAllowedFor` 对 5 是反代源+普通源全放行，而真正的 6 走普通源还受 tierMask 限制。同类第二处：`key_tiers_update` 曾直接采信客户端 `key_type`（`keyType=appInt(body,"key_type")`），传 5 即可自改全权限。**修复**：① key_create 显式读 key_type==6，纯反代 mask 保持 0 不补 allowed，并校验 `level>=4`（前端 can_relay 只是渲染控制，可见性≠权限）；② key_tiers_update 只接受「6」或「非6→按掩码重新推导」，拒绝客户端指定 5 并校验等级。**教训**：凡「前端传 key_type/用户等级」的字段，后端必须独立校验并做白名单收敛，不能原样入库。
+- **依据**：代码审查 + 接口层实测复现（修复前 key_type=6 提交入库变 5）+ 回归测试通过
+- **文件**：internal/httpsrv/userapi.go
+- **文件**：internal/app/tiers.go
+- **文件**：internal/app/sources.go
+- **文件**：static/js/key-tiers.js
+- **文件**：static/js/user-keys-dialogs.js
+- **文件**：internal/httpsrv/relaykey_perm_test.go
+- **更新**：2026-11-22
+
+## 权限矩阵验证与 failover 档位漂移修复
+- **结论**：**全量权限矩阵已验证（2026-11-22）**：8 种密钥类型（nil/0-6）× 16 种档位掩码 × 11 个源 = 1408 组合，`SourceAllowedFor` 越权 0 处；模型列表 vs 可达源一致性 0 处不一致。**另发现并修复第三处权限缺陷**：`failover.go` 的 `tryBackups` 构造 `SelectCtx` 时**漏传 `TierHint`**——`tierHint` 参数一路传到函数签名却从未使用，导致「高级/xxx」请求在主源失败后，备源会在**所有**可达档位里重排，实测 `deepseek-flash` 请求档位=2 时备源漂到 tier=0（免费档），反向也漂。这既是语义错误（档位前缀表达的意图是「只要这一档」）也可能造成计费差异。已修为传 `TierHint: tierHint`。**测试陷阱（重要）**：`SourceRateLimited` 每调用一次就 Redis `INCR`（默认 60/分钟），大规模矩阵测试会把源推过限流线导致后续候选全空、产生大量**假阳性**；写权限测试时必须用 `SourceAllowedFor`（不含限流/冷却）作判据，或在每次 `SourceCandidates` 前清 `rate:source:*`。另一坑：`ModelsList` 行的 `mid` 是**源内真名**不是请求名（配别名时不同），比对要用 ID 去前缀后的裸名。
+- **依据**：穷举测试 1408+240 组合 0 违规；failover 对照实验证明修复必要
+- **文件**：internal/app/failover.go
+- **文件**：internal/app/sources.go
+- **文件**：internal/app/tiers.go
+- **文件**：internal/app/selector.go
+- **文件**：internal/app/perm_matrix_test.go
+- **文件**：internal/app/cooldown.go
+- **更新**：2026-11-22
+
+## 503「没有可用API源」根因：限流查询被写成计数
+- **结论**：**答案：不是「没兜底」，而是限流计数被写成了「查询即计数」，一次请求消耗 N 个源的配额**。`SourceRateLimited`（名字是查询）实现为 `Redis INCR 后返回是否超限`，而它唯一的调用点在 `selector.SourceCandidates` 的**候选源循环内部** → 一次用户请求会给该请求可见的**每个源**各 +1。别名 `deepseek-flash` 挂 5 个源兜底时：60 次请求 → 5 个源全部到 61，同时越过 60/分钟上限 → 第 61 次候选为空 → 503「模型没有可用的 API 源」。**兜底源越多耗尽越快**，正好抵消别名故障转移的设计目的（实测复现：第 60 次请求 5 个源计数全是 61）。另有放大因素：计数键 `rate:source:<id>` **只按源不区分模型**，同名下挂的所有模型共享同一 60/分钟额度。**修复**：拆成两个函数——`SourceRateLimited` 改纯只读（Redis GET / DB SELECT），新增 `RateHitSource` 显式计数，只在 `failover.attempt()`（唯一的真实上游出口）调用。修复后 100 次选源候选恒为 6、计数为 0。同步改造了 `ratelimit_fallback_test.go`（原假设查询即计数），新增「降级路径查询也只读」断言。
+- **依据**：代码分析 + 线上 503 日志 + 复现实验（60次请求耗尽5源） + 修复后回归测试
+- **文件**：internal/app/cooldown.go
+- **文件**：internal/app/selector.go
+- **文件**：internal/app/failover.go
+- **文件**：internal/app/ratelimit_test.go
+- **文件**：internal/app/ratelimit_fallback_test.go
+- **文件**：common/config.json
+- **更新**：2026-11-22
+
+## 用户概览近7天图表字段错配
+- **结论**：**用户概览「近7天用量图表」恒为空（2026-11-22 修复）：前后端字段名两层全错配**。后端 `route=overview` 返回 `{days:[{date,requests,tokens,cached,prompt,cost}]}`（日期已补齐连续 7 天、缺失补零、格式 YYYY-MM-DD），前端 `user-overview.js` 却读 `ov.trend` 以及 `r.d / r.tok / r.req` —— 顶层键和行内字段**全部对不上**，于是 map 恒空、每天补零，图表永远显示「近7天暂无用量记录」且**不报错**（最难排查的类型）。实测库里有数据（某天 230 请求 / 3135 万 token / 消费 ¥2.03）。修复：前端改读 `ov.days` + `r.tokens/r.requests`，并保留「后端未返回 days 时按本地日期构造 7 天零值」的降级分支；顺带把 overview 的 cost 解析从 `floatOfAny` 换成 `moneyOf`（前者遇 `-` 跳过符号会把扣费读成收入，当前 SQL 是 `SUM(-amount)` 已为正数才没出事）。**另注**：token/请求维度近几天为 0 是正常现象——`request_logs` 只有当天数据（管理员执行过 `logs_purge`，无自动轮转策略），而 `balance_logs` 保留完整历史，所以消费金额有 6/7 天、token 只有 1 天。新增 `overview_contract_test.go` 锁死契约（断言顶层是 days、7 条、字段名逐字匹配、日期递增，并静态扫描 JS 禁止再出现 `ov.trend`/旧字段名；扫描时先剥掉注释避免误报）。
+- **依据**：代码审查 + 真实后端响应实测 + 字段映射验证 + 契约回归测试
+- **文件**：static/js/user-overview.js
+- **文件**：internal/httpsrv/userapi.go
+- **文件**：internal/httpsrv/overview_contract_test.go
+- **文件**：internal/httpsrv/userwallet.go
+- **更新**：2026-11-22
+
+## 密钥日限额daily_limit失效与限流体系排查
+- **结论**：**密钥日限额（daily_limit）完全失效（2026-11-22 修复）**。`handleChat` 在请求开头检查 `ClientUsedToday(c.KeyID) >= daily_limit`，但**请求链路上没有任何地方向 `rate_counters` 写入 `ckey='client:<id>'` 的计数**。`RateHit` 此前只在 `ThrottleFail`（用户端动作节流，如签到/兑换）里被调用，与 API 请求无关。实测库中 `client:*` 计数器为 **0 条**，证实该缺陷——daily_limit 设成任何值都不生效，形同虚设。**修复**：① `handleChat` 检查通过后立即 `RateHit("client:"+itoa(c.KeyID), today)`；② 补上 `/v1/messages`（Anthropic 端点）**完全缺失**的日限额检查——此前同一把密钥走 `/v1/messages` 可绕过 `/v1/chat/completions` 的限额。`daily_limit=0`（不限）的密钥不写入计数以节省 DB 写入。新增 `dailylimit_test.go` 五个回归测试覆盖：计数写入、达到限额拦截、不限密钥不计数、Anthropic 端点拦截与计数。**排查限流问题的方法论**：本项目限流分三层——① 源级每分钟（source_minute，按源计量、不区分模型，所有用户共享）；② 密钥级日限额（daily_limit，按密钥计量，**检查了但从未计数**）；③ 密钥级额度封顶（quota_limit）。另有密钥级冷却（上游 429 后到下一分钟）与源级冷却（401/403→30min，5xx→退避阶梯 60/300/900s，限流码→≤60s）。排查 503 时先看源级冷却状态，再看密钥级冷却。
+- **依据**：代码审查 + 数据库实测（client:* 计数器为 0 条） + 5 个回归测试通过
+- **文件**：internal/httpsrv/chat.go
+- **文件**：internal/app/limit.go
+- **文件**：internal/app/cooldown.go
+- **文件**：internal/app/failover.go
+- **文件**：internal/httpsrv/dailylimit_test.go
+- **更新**：2026-11-22
+
+## 流式SSE与上游适配修复（2026-11-23）
+- **结论**：chat 客户端转发必须丢弃空 data 帧与命名事件帧（否则严格客户端 JSON.parse('') 报 malformed server-sent event JSON）；错误文案须分 Error（落日志）与 ClientMessage（脱敏给客户端），不得暴露源名/密钥id/上游真名；非标准字段（preserve_thinking 等）按源探测自适应剥离，成功结果记 redis src_nostd:<id> TTL 1h 供后续预剥离。
+- **依据**：线上事故排查与修复：moss 严格校验导致 400、错误文案泄露内部信息、余额调整字段名不匹配
+- **文件**：internal/app/response.go
+- **文件**：internal/app/failover.go
+- **文件**：internal/app/upstream_fields.go
+- **文件**：internal/httpsrv/chat.go
+- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/app/cooldown.go
+- **更新**：2026-11-23

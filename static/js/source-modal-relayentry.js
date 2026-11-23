@@ -81,7 +81,7 @@ const SourceModalRelayEntry = (() => {
           <div class="mtool">
             <input type="text" id="models-input" placeholder="输入关键词过滤下方列表，或输入模型名（逗号分隔）后回车添加">
             <button type="button" class="btn ghost sm" id="models-add">添加</button>
-            <button type="button" class="btn ghost sm" id="models-fetch">获取模型列表（含倍率）</button>
+            <button type="button" class="btn ghost sm" id="models-fetch">获取模型列表</button>
             <button type="button" class="btn ghost sm" id="relay-probe-inline" style="display:none;">实测思考档位</button>
             <button type="button" class="btn ghost sm" id="models-speed">一键测速</button>
           </div>
