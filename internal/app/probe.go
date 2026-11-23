@@ -248,6 +248,13 @@ func (a *App) ProbeBalance(src map[string]any) ProbeResult {
 func (a *App) ProbeModels(src map[string]any) ProbeResult {
 	// 反代协议先分派：它们各有专属目录来源，一律去打 /models 会 404
 	if res, handled := a.probeRelayModels(src); handled {
+		// 统一收口：反代分支无论走哪条路径，只要探测结果带能力字段，
+		// 就在这里自动落库（2026-11-24）。
+		//
+		// 为什么放在这里而不是每个 case 里各写一遍：反代协议有 8 个分支，
+		// 逐个写容易漏（此前 workbuddy/trae 就是各自写、其它协议完全没接）。
+		// 放在统一出口，新增协议只要返回 Caps 就自动生效。
+		a.autoFillFromProbeResult(src, res)
 		return res
 	}
 
@@ -379,4 +386,26 @@ func toStringList(v any) []string {
 		return []string{x}
 	}
 	return nil
+}
+
+// autoFillFromProbeResult 把探测到的能力字段统一写入 model_meta
+//
+// 只填 NULL（未配置），不覆盖管理员手工值——手工值常来自实测，
+// 比上游声明更可信（上游声明 128k、实际只收 32k 的情况真实存在）。
+func (a *App) autoFillFromProbeResult(src map[string]any, res ProbeResult) {
+	sid := intOf(src, "id")
+	if sid <= 0 || len(res.Caps) == 0 {
+		return
+	}
+	for modelID, cap := range res.Caps {
+		if modelID == "" {
+			continue
+		}
+		if cap.ContextLength > 0 || cap.MaxOutputLength > 0 {
+			a.AutoFillModelLength(sid, modelID, cap.ContextLength, cap.MaxOutputLength)
+		}
+		if cap.Tools {
+			a.AutoFillModelFlags(sid, modelID, true, cap.Reasoning)
+		}
+	}
 }

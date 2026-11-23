@@ -147,6 +147,26 @@ func fromIFlowResult(r IFlowProbeResult) ProbeResult {
 	if len(out.Models) == 0 {
 		return ProbeResult{Message: "上游未返回任何模型", URL: r.URL}
 	}
+	// 能力字段统一走通用扫描器（2026-11-24）：
+	//
+	// qoder / gemini-cli / iflow / qwen-code 的目录结构各不相同，但都
+	// 返回 []map{id:...}。这里用 ScanContextWindow / ScanMaxOutput 按语义
+	// 识别长度信息，不必为每个协议写一套解析——新增协议只要模型项里
+	// 有类似 context_length / max_model_len 的键，就自动生效。
+	caps := make(map[string]ModelCaps, len(r.Models))
+	for _, m := range r.Models {
+		id := strings.TrimSpace(strOf(m, "id"))
+		if id == "" {
+			continue
+		}
+		caps[id] = ModelCaps{
+			ContextLength:   ScanContextWindow(m),
+			MaxOutputLength: ScanMaxOutput(m),
+		}
+	}
+	if len(caps) > 0 {
+		out.Caps = caps
+	}
 	return out
 }
 

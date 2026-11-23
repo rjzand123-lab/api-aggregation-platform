@@ -175,14 +175,14 @@ func ParseModelDecl(raw map[string]any) ModelsDeclCaps {
 	}
 
 	// ---- 5) 长度信息
-	out.ContextLength = intOf(raw, "context_length")
-	if out.ContextLength == 0 {
-		out.ContextLength = intOf(raw, "context_window")
-	}
-	out.MaxOutputLength = intOf(raw, "max_output_length")
-	if out.MaxOutputLength == 0 {
-		out.MaxOutputLength = intOf(raw, "max_output_tokens")
-	}
+	//
+	// 2026-11-24：改用通用扫描器替代逐个字段硬编码。
+	// 各上游写法差异极大（context_length / contextLength /
+	// context_window_tokens{dev,max} / contextWindow{defaultLength} /
+	// max_model_len …），逐个枚举永远漏；扫描器按「键名语义 + 值域」
+	// 识别，新增上游只要命中文义就自动生效，不必改代码。
+	out.ContextLength = ScanContextWindow(raw)
+	out.MaxOutputLength = ScanMaxOutput(raw)
 
 	return out
 }
