@@ -91,11 +91,18 @@
     <div class="dx-kpis">
       ${kpi('', ICO.key, '我的密钥', fmt(me.keys), '可在「密钥」页管理')}
       ${kpi('teal', ICO.bolt, '今日请求', fmt(me.used_today), '网关已处理次数')}
-      ${kpi('teal', ICO.tok, '今日总 Token', MiniChart.num(me.today_tokens),
-        `输入 <b>${MiniChart.num(inTok)}</b> · 输出 <b>${MiniChart.num(outTok)}</b>`)}
+      ${/* 总 Token 卡片只显示总数（2026-11-24）：分项已挪到右侧命中率卡片， */
+        /* 这里再重复一遍「输入/输出」就与那张卡片内容重叠，属于冗余。 */ ''}
+      ${kpi('teal', ICO.tok, '今日总 Token', MiniChart.num(me.today_tokens), '今日累计消耗')}
       ${selfUse ? '' : kpi('', ICO.wallet, '今日消费', money(me.today_spent), '按实际扣费统计')}
+      ${/* 命中率卡片：大字命中率，下面三项 token 明细。 */
+        /* 卡片宽度有限，用「命中 / 未命中 / 输出」三个短标签； */
+        /* 命中与未命中本身就是输入的两部分，加「输入·」前缀是重复信息。 */
+        /* 每项包一个 span，靠 .dx-kpi-f 的 flex-wrap 自动换行而不是溢出。 */ ''}
       ${kpi(hr >= 75 ? 'ok' : hr >= 40 ? '' : 'bad', ICO.cache, '缓存命中率', hr + '%',
-        `命中 ${MiniChart.num(hitTok)} / 输入 ${MiniChart.num(inTok)}`)}
+        `<span>命中 <b>${MiniChart.num(hitTok)}</b></span>` +
+        `<span>未命中 <b>${MiniChart.num(uncachedTok)}</b></span>` +
+        `<span>输出 <b>${MiniChart.num(outTok)}</b></span>`)}
     </div>
     <div class="dx-grid">
       <section class="dx-card">
@@ -124,6 +131,21 @@
       </section>
     </div>
     ${extraCard(me.extra)}
+    ${/* 余额预警（第7条）：只在「能算出天数且余额偏低」时提示， */
+      /* 余额充足时不必占版面——天天挂着一条绿色提示反而变成噪音。 */ ''}
+    ${balanceWarn(me)}
+    ${/* 第7条新增两块：模型用量排行 + 最近调用明细。 */
+      /* 都先占位，数据由 route=overview 回来后填充（失败时各自显示空态）。 */ ''}
+    <div class="dx-grid even" style="margin-top:14px;">
+      <section class="dx-card">
+        <div class="dx-card-h"><div class="dx-card-t">我最常用的模型 <span class="dx-card-s">近 7 天 · 按 Token 排序</span></div></div>
+        <div id="dx-my-models"></div>
+      </section>
+      <section class="dx-card">
+        <div class="dx-card-h"><div class="dx-card-t">最近调用 <span class="dx-card-s">最新 8 条</span></div></div>
+        <div id="dx-recent"></div>
+      </section>
+    </div>
     <div class="notice ${locked ? 'err' : 'ok'}">
       ${locked
         ? '⚠️ 当前等级 <b>' + T(me.level_name) + '</b>：只能创建 ' + App.KEY_TYPES.slice(0, me.level + 1).join(' / ') + ' 密钥。更高类型需管理员提升等级。'
@@ -143,6 +165,33 @@
       </div>
     </details>
   `;
+
+  /**
+   * 余额预警条（2026-11-24 第7条）。
+   *
+   * 只在「算得出预计可用天数」且天数偏少时显示：
+   *   - days_left < 0  → 近 7 天没消费过，无法预估，不显示（新用户不该被催充值）
+   *   - days_left >= 14 → 余额充足，不打扰
+   *   - 0 < days_left < 14 → 提示还能用几天
+   *   - days_left <= 0  → 余额已不足以支撑当前日均消费，红色告警
+   *
+   * 自用模式不显示：自用场景没有「余额不足」这回事（后端余额恒为 0，
+   * 显示出来只会莫名其妙）。
+   */
+  function balanceWarn(m) {
+    if (selfUse) return '';
+    const left = +m.days_left;
+    if (!isFinite(left) || left < 0) return '';
+    if (left >= 14) return '';
+    const urgent = left <= 3;
+    const txt = left <= 0
+      ? '余额已不足以支撑你近 7 天的日均消费（日均 <b>' + money(m.avg_spent_7d) + '</b>），请及时充值以免调用中断。'
+      : '按近 7 天日均消费 <b>' + money(m.avg_spent_7d) + '</b> 计算，余额预计还能用 <b>' +
+        (left >= 1 ? left.toFixed(0) + ' 天' : '不到 1 天') + '</b>。';
+    return `<div class="notice ${urgent ? 'err' : ''}" style="margin-top:14px;">
+      ${urgent ? '⚠️' : '💡'} ${txt}
+      <a href="/user/wallet.html" style="margin-left:6px;">去充值 →</a></div>`;
+  }
 
   /**
    * 额外额度卡片（2026-11-24）。
@@ -201,8 +250,10 @@
   const chartEl = document.getElementById('dx-chart');
   const legendEl = document.getElementById('dx-legend');
   let days;
+  let ovData = null;
   try {
     const ov = await Api.call('/api/user.php?route=overview');
+    ovData = ov;
     // 后端契约（route=overview）返回的是 **{days: [{date, requests, tokens, cached, prompt, cost}]}**，
     // 且日期已由后端补齐成连续 7 天（缺失日补零）、格式为 "YYYY-MM-DD"。
     //
@@ -223,9 +274,6 @@
             return p.length === 3 ? (+p[1]) + '/' + (+p[2]) : String(r.date || '');
           })(),
           tok: +r.tokens || 0,
-          cached: +r.cached || 0,
-          uncached: +r.uncached || 0,
-          out: +r.completion || 0,
           cost: +r.cost || 0,
           req: +r.requests || 0,
         }))
@@ -237,43 +285,107 @@
             dt.setDate(dt.getDate() - i);
             const k = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
             const r = map[k] || {};
-            out.push({ label: (dt.getMonth() + 1) + '/' + dt.getDate(), tok: +r.tokens || 0, cached: 0, uncached: 0, out: 0, cost: +r.cost || 0, req: +r.requests || 0 });
+            out.push({ label: (dt.getMonth() + 1) + '/' + dt.getDate(), tok: +r.tokens || 0, cost: +r.cost || 0, req: +r.requests || 0 });
           }
           return out;
         })();
   } catch (e) {
     days = [];
   }
+
+  /* ---- 第7条两块新内容：先渲染，再画趋势图 ---- */
+  /* 顺序有讲究：趋势图失败时下面有 return，若把这两块放在后面， */
+  /* 一次图表接口异常会把「最近调用」也一起吞掉——它们的数据来源不同， */
+  /* 不应该互相牵连。 */
+  renderModelRank(ovData);
+  renderRecent(ovData);
+
   if (!days.length) {
     chartEl.innerHTML = '<p class="mc-empty">趋势数据加载失败，请刷新重试</p>';
     return;
   }
 
-  // Token 维度四条线（2026-11-24）：总 Token + 命中 / 未命中 / 输出。
+  /* ---- 我最常用的模型（第7条） ---- */
   //
-  // 为什么要有「总 Token」这条线：三路拆线能看出成本结构，但看不出规模——
-  // 用户想知道「我今天一共用了多少 token」时必须自己心算三数相加。
-  // 总 Token 线放最前、用最亮的颜色，作为主参照；三路拆线仍保留在下方，
-  // 悬停时每条都有明细，两者互补而不是重复。
+  // 用横向条形（MiniChart.hbars）而不是环形：用户要看的是「哪个最费」，
+  // 条形按长度排序一眼可读，环形在 6 项时角度差异很难比。
+  // 按 Token 排序而非次数：次数多但都是短请求的模型并不消耗额度。
+  function renderModelRank(ov) {
+    const el = document.getElementById('dx-my-models');
+    if (!el) return;
+    const list = Array.isArray(ov && ov.model_rank) ? ov.model_rank : [];
+    if (!list.length) {
+      el.innerHTML = '<p class="empty">近 7 天还没有模型调用记录</p>';
+      return;
+    }
+    try {
+      MiniChart.hbars({
+        el,
+        items: list.map(m => ({
+          // 模型名来自请求参数（用户可自定义），属不可信内容，必须转义
+          label: T(m.model),
+          value: +m.tok || 0,
+          sub: fmt(m.n) + ' 次',
+          color: MiniChart.cssv('--teal', '#62c7d6'),
+        })),
+        fmt: MiniChart.num,
+        emptyText: '近 7 天还没有模型调用记录',
+      });
+    } catch (e) {
+      el.innerHTML = '<p class="empty">模型排行渲染失败</p>';
+    }
+  }
+
+  /* ---- 最近调用（第7条） ---- */
   //
-  // 口径：总 = 命中 + 未命中 + 输出（= 后端 tokens 字段，同一口径）。
+  // 只读展示，不做任何操作入口：用户想管理密钥去密钥页，想看完整日志去
+  // 对应页面。这里的作用是「概览页一眼看到我刚才那次调用成不成、花了多少」。
+  function renderRecent(ov) {
+    const el = document.getElementById('dx-recent');
+    if (!el) return;
+    const list = Array.isArray(ov && ov.recent) ? ov.recent : [];
+    if (!list.length) {
+      el.innerHTML = '<p class="empty">还没有调用记录</p>';
+      return;
+    }
+    el.innerHTML = '<div class="dx-rows">' + list.map(r => {
+      // 时间只显示「时:分」，同一天内足够辨识；跨天记录在概览页不常见，
+      // 真要精确到日期请去日志页。
+      const tm = String(r.time || '').replace('T', ' ').slice(11, 16) || '—';
+      return '<div class="dx-row">' +
+        '<span class="dx-row-n">' + (r.ok ? '✓' : '✕') + '</span>' +
+        '<span class="dx-row-l" title="' + T(r.model) + '">' + T(r.model || '未知模型') + '</span>' +
+        '<span class="dx-row-v">' + MiniChart.num(r.tokens) + ' tok · ' + fmt(r.ms) + 'ms · ' + T(tm) + '</span>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  // Token 维度只画一条线（2026-11-24 需求）。
+  //
+  // 原先画了四条（总 Token + 命中/未命中/输出三条拆线），图上线条互相压盖，
+  // 反而看不出「我每天用了多少」这个主要问题。用户的诉求是：一条线画出去，
+  // 在图里说明清楚它是什么就够了；拆解明细放在上方命中率卡片里呈现。
+  //
+  // 口径：总 = 输入（命中+未命中）+ 输出，= 后端 tokens 字段。
   const dims = {
     tok: {
       yFmt: MiniChart.num,
       series: [
-        { name: '总 Token', color: MiniChart.cssv('--ink', '#e8edf5'), values: days.map(x => x.tok) },
-        { name: '输入·命中', color: MiniChart.cssv('--ok', '#4fd69a'), values: days.map(x => x.cached) },
-        { name: '输入·未命中', color: MiniChart.cssv('--amber', '#f0b45b'), values: days.map(x => x.uncached) },
-        { name: '输出', color: MiniChart.cssv('--teal', '#62c7d6'), values: days.map(x => x.out) },
+        { name: '总 Token', color: MiniChart.cssv('--teal', '#62c7d6'), values: days.map(x => x.tok) },
       ],
+      // 图内说明（2026-11-24）：单线图必须自己讲清这条线是什么，
+      // 否则用户只看到一条波动曲线，不知道它代表总量还是某一项。
+      note: '这条线是每天的总 Token = 输入（命中＋未命中）＋ 输出',
     },
     cost: {
       yFmt: v => '¥' + (+v).toFixed(2),
       series: [{ name: '消费金额', color: MiniChart.cssv('--amber', '#f0b45b'), values: days.map(x => x.cost) }],
+      note: '这条线是每天的消费金额（按实际扣费统计）',
     },
     req: {
       yFmt: MiniChart.num,
       series: [{ name: '请求数', color: MiniChart.cssv('--ok', '#4fd69a'), values: days.map(x => x.req) }],
+      note: '这条线是每天的请求次数',
     },
   };
   let dim = 'tok';
@@ -282,7 +394,8 @@
       const cfg = dims[dim];
       MiniChart.area({ el: chartEl, labels: days.map(x => x.label), series: cfg.series, yFmt: cfg.yFmt, height: 224, emptyText });
       legendEl.innerHTML = cfg.series
-        .map(s => `<span class="dx-lg"><i style="background:${s.color}"></i>${s.name}</span>`).join('');
+        .map(s => `<span class="dx-lg"><i style="background:${s.color}"></i>${s.name}</span>`).join('') +
+        (cfg.note ? `<span class="dx-lg" style="opacity:.72;font-size:12px">${cfg.note}</span>` : '');
     } catch (err) {
       chartEl.innerHTML = '<p class="mc-empty">图表渲染失败：' + err.message + '</p>';
     }

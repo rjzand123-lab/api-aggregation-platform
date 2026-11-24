@@ -108,9 +108,22 @@ func (a *App) UsageDailyAdd(p LogParams) {
 			incr(base+metricMS, float64(p.MS))
 			incr(base+metricMSN, 1)
 		}
-		// 模型维度：用独立字段名承载，刷库时写入另一张表
+		// 模型维度：用独立字段名承载，刷库时写入另一张表。
+		//
+		// 除调用次数外还要累加 token（2026-11-24 追加）：管理端趋势图悬停
+		// 要展示「某用户某模型产生了多少 token」。字段后缀区分指标：
+		//   m:<模型名>        → 调用次数
+		//   m:<模型名>:pt     → 输入 token
+		//   m:<模型名>:ct     → 输出 token
+		//   m:<模型名>:cache  → 缓存命中 token
+		// 用后缀而不是另起前缀，保证「同一模型的所有指标」在桶里成组出现，
+		// 解析时按 :pt/:ct/:cache 结尾判别，模型名本身不会被误切
+		// （模型名不含这些后缀；即便含，SplitN 限 4 段后仍在 metric 内）。
 		if m := truncateUTF8(p.Model, 100); m != "" {
 			incr(base+modelPrefix+m, 1)
+			incr(base+modelPrefix+m+":pt", float64(p.Tokens.Prompt))
+			incr(base+modelPrefix+m+":ct", float64(p.Tokens.Completion))
+			incr(base+modelPrefix+m+":cache", float64(p.Tokens.Cached))
 		}
 	} else {
 		incr(base+metricFail, 1)
@@ -185,13 +198,22 @@ type usageSrcAgg struct {
 	ok, fail, pt, ct, cache, msSum, msN int64
 }
 
+// usageModelAgg 模型维度的累加值
+//
+// 除次数外还带 token 三路（2026-11-24）：管理端趋势图悬停要展示
+// 「某用户某模型产生了多少 token」，只有次数无法回答这个问题。
+// 口径与 usage_daily 一致：仅成功请求；cached 是 prompt 的子集。
+type usageModelAgg struct {
+	n, pt, ct, cache int64
+}
+
 // parseUsageBucket 把桶的字段集合解析成两个维度的聚合
 //
 // 纯函数（不碰 Redis/DB），便于单独验证字段解析规则。
-// 返回：源维度聚合、模型维度聚合（"day|uid|model" → n）。
-func parseUsageBucket(fields map[string]string) (map[usageSrcKey]*usageSrcAgg, map[string]int64) {
+// 返回：源维度聚合、模型维度聚合（"day|uid|model" → 次数与 token）。
+func parseUsageBucket(fields map[string]string) (map[usageSrcKey]*usageSrcAgg, map[string]*usageModelAgg) {
 	srcMap := map[usageSrcKey]*usageSrcAgg{}
-	modelMap := map[string]int64{}
+	modelMap := map[string]*usageModelAgg{}
 
 	for field, valStr := range fields {
 		// 字段名固定四段：day|uid|src|metric
@@ -206,15 +228,42 @@ func parseUsageBucket(fields map[string]string) (map[usageSrcKey]*usageSrcAgg, m
 		}
 		day, metric := parts[0], parts[3]
 
-		// 模型维度：第四段是 m:<模型名>。SplitN 限 4 段，
+		// 模型维度：第四段是 m:<模型名>[:pt|:ct|:cache]。SplitN 限 4 段，
 		// 因此模型名里即使含 '|' 也会完整保留在 metric 内。
 		if strings.HasPrefix(metric, modelPrefix) {
-			model := strings.TrimPrefix(metric, modelPrefix)
+			rest := strings.TrimPrefix(metric, modelPrefix)
+			if rest == "" {
+				continue
+			}
+			// 按后缀切出指标类型；模型名本身可能含冒号（如 ollama 的
+			// "llama3:8b"），所以只认结尾这三个精确后缀，其余整串当模型名。
+			kind, model := "", rest
+			for _, suf := range []string{":cache", ":pt", ":ct"} {
+				if strings.HasSuffix(rest, suf) {
+					kind, model = strings.TrimPrefix(suf, ":"), strings.TrimSuffix(rest, suf)
+					break
+				}
+			}
 			if model == "" {
 				continue
 			}
 			v, _ := strconv.ParseFloat(valStr, 64)
-			modelMap[day+"|"+itoa(uid)+"|"+model] += int64(v)
+			k := day + "|" + itoa(uid) + "|" + model
+			agg := modelMap[k]
+			if agg == nil {
+				agg = &usageModelAgg{}
+				modelMap[k] = agg
+			}
+			switch kind {
+			case "":
+				agg.n += int64(v)
+			case "pt":
+				agg.pt += int64(v)
+			case "ct":
+				agg.ct += int64(v)
+			case "cache":
+				agg.cache += int64(v)
+			}
 			continue
 		}
 
@@ -299,12 +348,16 @@ func (a *App) writeUsageSrcRows(srcMap map[usageSrcKey]*usageSrcAgg) (int, bool)
 }
 
 // writeUsageModelRows 写模型维度汇总行，返回（写入行数, 是否有失败）
-func (a *App) writeUsageModelRows(modelMap map[string]int64) (int, bool) {
+func (a *App) writeUsageModelRows(modelMap map[string]*usageModelAgg) (int, bool) {
 	n := 0
 	failed := false
-	for key, cnt := range modelMap {
+	for key, agg := range modelMap {
 		parts := strings.SplitN(key, "|", 3)
-		if len(parts) != 3 || cnt <= 0 {
+		if len(parts) != 3 || agg == nil {
+			continue
+		}
+		// 全零行不写：省掉无意义的空行（次数与 token 都为 0）
+		if agg.n == 0 && agg.pt == 0 && agg.ct == 0 && agg.cache == 0 {
 			continue
 		}
 		uid, err := strconv.Atoi(parts[1])
@@ -312,9 +365,15 @@ func (a *App) writeUsageModelRows(modelMap map[string]int64) (int, bool) {
 			continue
 		}
 		_, _, err = a.DB.Exec(
-			`INSERT INTO usage_daily_model (day, user_id, model, n) VALUES (?,?,?,?)
-			 ON DUPLICATE KEY UPDATE n = n + VALUES(n)`,
-			parts[0], uid, parts[2], cnt)
+			`INSERT INTO usage_daily_model
+				(day, user_id, model, n, prompt_tokens, completion_tokens, cached_tokens)
+			 VALUES (?,?,?,?,?,?,?)
+			 ON DUPLICATE KEY UPDATE
+				n = n + VALUES(n),
+				prompt_tokens = prompt_tokens + VALUES(prompt_tokens),
+				completion_tokens = completion_tokens + VALUES(completion_tokens),
+				cached_tokens = cached_tokens + VALUES(cached_tokens)`,
+			parts[0], uid, parts[2], agg.n, agg.pt, agg.ct, agg.cache)
 		if err != nil {
 			log.Printf("[usage] 写 usage_daily_model 失败（%s/%d/%s）：%v", parts[0], uid, parts[2], err)
 			failed = true
@@ -368,14 +427,25 @@ func (a *App) UsageDailyBackfill(days int) (int, error) {
 		return 0, err
 	}
 
-	// 模型维度回填
+	// 模型维度回填（含 token 三列，2026-11-24 追加）
+	//
+	// 覆盖式 UPSERT（= 而不是 +=）：回填是「重建某段历史」，重复执行结果一致。
+	// token 口径与 usage_daily 相同：仅 status=1 的成功请求计入。
 	_, _, err = a.DB.Exec(
-		`INSERT INTO usage_daily_model (day, user_id, model, n)
-		 SELECT DATE(r.created_at) d, COALESCE(k.user_id, 0) uid, r.model, COUNT(*)
+		`INSERT INTO usage_daily_model
+			(day, user_id, model, n, prompt_tokens, completion_tokens, cached_tokens)
+		 SELECT DATE(r.created_at) d, COALESCE(k.user_id, 0) uid, r.model, COUNT(*),
+		        COALESCE(SUM(r.prompt_tokens),0) pt,
+		        COALESCE(SUM(r.completion_tokens),0) ct,
+		        COALESCE(SUM(r.cached_tokens),0) cache
 		 FROM request_logs r LEFT JOIN client_keys k ON k.id = r.client_key_id
 		 WHERE r.created_at >= ? AND r.status = 1 AND r.model <> ''
 		 GROUP BY d, uid, r.model
-		 ON DUPLICATE KEY UPDATE n = VALUES(n)`,
+		 ON DUPLICATE KEY UPDATE
+			n = VALUES(n),
+			prompt_tokens = VALUES(prompt_tokens),
+			completion_tokens = VALUES(completion_tokens),
+			cached_tokens = VALUES(cached_tokens)`,
 		cutoff)
 	if err != nil {
 		return 0, err

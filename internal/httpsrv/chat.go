@@ -74,7 +74,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	model := bare
 	if isAuto {
 		picked, m := s.App.PickRandomSource(app.SelectCtx{
-			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed,
+			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
 		})
 		if picked == nil {
 			clientAPIError(w, "没有可用的 API 源（可能全部禁用或已限流）", 503, "no_source_available")
@@ -85,7 +85,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	} else {
 		// family 模式下裸名/族前缀走源推导；其它模式走档位前缀语义
 		if tier == nil && s.App.NamingMode() == "family" {
-			picked, matched, code, errStr := s.App.SelectFamilyModel(bare, c.KeyType, c.UserID, &c.EffectiveTierMask)
+			picked, matched, code, errStr := s.App.SelectFamilyModel(bare, c.KeyType, c.UserID, &c.EffectiveTierMask, c.ExtraOnlyTierMask())
 			if code != 0 {
 				typ, msg := splitTypMsg(errStr)
 				clientAPIError(w, msg, code, typ)
@@ -102,11 +102,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 				return
 			}
 			picked := s.App.PickSource(model, app.SelectCtx{
-				KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, TierHint: tier,
+				KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, TierHint: tier, ExtraTierMask: c.ExtraOnlyTierMask(),
 			})
 			if picked == nil {
 				if s.App.SourceTierBlocked(model, app.SelectCtx{
-					KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed,
+					KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
 				}) {
 					clientAPIError(w, "模型 \""+model+"\" 属于其他分类，你的密钥类型不可调用", 403, "key_type_mismatch")
 					return
@@ -137,11 +137,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 			// 带档位前缀时（如「中等/xxx」）必须把档位作为硬约束传下去，
 			// 否则无该档位源时会错误地选到别的档位（PHP 会正确返回 503）
 			picked := s.App.PickSource(bare, app.SelectCtx{
-				KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, TierHint: tier,
+				KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, TierHint: tier, ExtraTierMask: c.ExtraOnlyTierMask(),
 			})
 			if picked == nil {
 				if s.App.SourceTierBlocked(bare, app.SelectCtx{
-					KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed,
+					KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
 				}) {
 					clientAPIError(w, "模型 \""+bare+"\" 属于其他分类，你的密钥类型不可调用", 403, "key_type_mismatch")
 					return
@@ -631,7 +631,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	model := bare
 	if isAuto {
 		picked, m := s.App.PickRandomSource(app.SelectCtx{
-			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed,
+			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
 		})
 		if picked == nil {
 			clientAPIError(w, "没有可用的 API 源", 503, "no_source_available")
@@ -641,7 +641,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 		chatBody["model"] = m
 	} else {
 		picked := s.App.PickSource(bare, app.SelectCtx{
-			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed,
+			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
 		})
 		if picked == nil {
 			clientAPIError(w, "模型 \""+bare+"\" 没有可用的 API 源", 503, "no_source_available")

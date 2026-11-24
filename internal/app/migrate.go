@@ -28,7 +28,9 @@ const migrateMarkKey = "schema_migration_version"
 // 版本号单调递增，只前进不回退。
 // 2026-11-24：新增 user_extra_grants（用户额外额度表）+ usage_daily / usage_daily_model
 // （日用量汇总，清理明细后图表与排行仍完整）
-const currentSchemaVersion = 2026112403
+// 2026-11-24 追加：usage_daily_model 补 prompt/completion/cached 三列
+// （趋势图悬停要按「用户×模型」展示 token 量）
+const currentSchemaVersion = 2026112404
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {
@@ -98,6 +100,26 @@ var schemaMigrations = []schemaColumn{
 		Table: "relay_account_state", Column: "credits_packages",
 		DDL: "text COLLATE utf8mb4_unicode_ci COMMENT '套餐明细JSON（WorkBuddy 等按套餐记账的渠道）'",
 		Why: "弹窗「查积分」要显示各套餐名称/剩余/到期，只有合计数字时看不出套餐",
+	},
+	// usage_daily_model 的 token 三列（2026-11-24 追加）。
+	//
+	// 老库升级路径：建表语句带上了这三列，但已存在的表不会因
+	// CREATE TABLE IF NOT EXISTS 而变更结构，因此必须在这里补加。
+	// 历史数据由 UsageDailyBackfill 回填（见 usagedaily.go）。
+	{
+		Table: "usage_daily_model", Column: "prompt_tokens",
+		DDL: "bigint(20) NOT NULL DEFAULT '0' COMMENT '输入token合计(仅成功请求)'",
+		Why: "趋势图悬停要按「用户×模型」展示 token 量，只有次数 n 不够",
+	},
+	{
+		Table: "usage_daily_model", Column: "completion_tokens",
+		DDL: "bigint(20) NOT NULL DEFAULT '0' COMMENT '输出token合计(仅成功请求)'",
+		Why: "趋势图悬停要按「用户×模型」展示 token 量",
+	},
+	{
+		Table: "usage_daily_model", Column: "cached_tokens",
+		DDL: "bigint(20) NOT NULL DEFAULT '0' COMMENT '缓存命中token合计(仅成功请求)'",
+		Why: "趋势图悬停要按「用户×模型」展示 token 量，命中部分单列",
 	},
 }
 
@@ -181,11 +203,18 @@ var schemaMigrationTables = []string{
 	// 为什么单独一张表：模型 Top 与「某用户用了哪些模型」是两个不同维度的
 	// 组合（用户×模型），与 usage_daily 的（用户×源）无法互相推导。
 	// 行数同样受「每用户每日实际调用的模型数」限制，量级很小。
+	//
+	// token 三列（2026-11-24 追加）：管理端趋势图悬停要展示
+	// 「某个用户用某个模型产生了多少 token」，只有调用次数 n 做不到。
+	// 口径与 usage_daily 完全一致（仅成功请求；cached 是 prompt 的子集）。
 	`CREATE TABLE IF NOT EXISTS ` + "`usage_daily_model`" + ` (
   ` + "`day`" + ` date NOT NULL COMMENT '统计日（站点时区）',
   ` + "`user_id`" + ` int(10) unsigned NOT NULL DEFAULT '0' COMMENT 'users.id；0=未绑定用户',
   ` + "`model`" + ` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '请求模型',
   ` + "`n`" + ` int(11) NOT NULL DEFAULT '0' COMMENT '成功请求数',
+  ` + "`prompt_tokens`" + ` bigint(20) NOT NULL DEFAULT '0' COMMENT '输入token合计(仅成功请求)',
+  ` + "`completion_tokens`" + ` bigint(20) NOT NULL DEFAULT '0' COMMENT '输出token合计(仅成功请求)',
+  ` + "`cached_tokens`" + ` bigint(20) NOT NULL DEFAULT '0' COMMENT '缓存命中token合计(仅成功请求)',
   ` + "`updated_at`" + ` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (` + "`day`" + `,` + "`user_id`" + `,` + "`model`" + `),
   KEY ` + "`idx_day_n`" + ` (` + "`day`" + `,` + "`n`" + `)

@@ -18,7 +18,7 @@ import (
 
 // userRoutes 用户端路由表
 var userRoutes = map[string]bool{
-	"logout": true, "csrf": true, "me": true, "tokens": true, "overview": true,
+	"logout": true, "csrf": true, "me": true, "overview": true,
 	"keys": true, "key_create": true, "key_toggle": true, "key_ds_toggle": true, "key_compat_set": true,
 	"key_rep_toggle": true, "key_prefer_toggle": true, "key_tiers_update": true, "key_delete": true,
 	"models": true, "sources": true,
@@ -35,7 +35,7 @@ var userRoutes = map[string]bool{
 // 与 adminReadOnlyRoutes 同一套收口思路：写路由必须 POST，
 // 未登记的默认按写路由处理（更严格），避免 GET 绕过 CSRF。
 var userReadOnlyRoutes = map[string]bool{
-	"csrf": true, "me": true, "tokens": true, "overview": true,
+	"csrf": true, "me": true, "overview": true,
 	"keys": true, "models": true, "sources": true, "balance": true,
 	"wallet": true, "wallet_day": true, "checkin_status": true,
 	"docs": true,
@@ -106,7 +106,7 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	case "csrf":
 		apiOK(w, map[string]any{"token": sess.CSRF})
 
-	case "me", "overview", "tokens":
+	case "me", "overview":
 		s.userProfile(w, r, route, sess, user)
 
 	case "docs":
@@ -255,6 +255,26 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			hitRate = app.RoundTo(float64(cached)/float64(prompt)*100, 1)
 		}
 
+		// 余额预警（2026-11-24 第7条）：近 7 天平均日消费 → 预计还能用几天。
+		//
+		// 为什么用 7 天均值而不是「今天消费」：单日波动太大（周末不调用、
+		// 某天大任务），用今天推算会让预警数字天天跳；7 天均值更稳定。
+		// 口径与 overview 的消费来源一致（balance_logs 的 consume 流水），
+		// 避免「预警算出来的钱」与「钱包页看到的消费」对不上。
+		avg7 := 0.0
+		if cr, err := s.App.DB.QueryRow(
+			`SELECT COALESCE(SUM(-amount),0) s FROM balance_logs
+			 WHERE user_id = ? AND type = 'consume'
+			   AND created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)`, uid); err == nil {
+			avg7 = floatOfAny(cr["s"]) / 7
+		}
+		balance := floatOfAny(user["balance"])
+		// 预计可用天数：日均消费为 0（还没用过）时不推算，返回 -1 表示「无法预估」
+		daysLeft := -1.0
+		if avg7 > 0 {
+			daysLeft = app.RoundTo(balance/avg7, 1)
+		}
+
 		level := appInt(user, "level")
 		apiOK(w, map[string]any{
 			"id":              uid,
@@ -279,6 +299,10 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			"used_today":      usedToday,
 			"today_cached":    cached,
 			"today_uncached":  app.MaxInt(0, prompt-cached),
+			// 输出 token（2026-11-24）：概览页「命中率卡片」要分三项展示
+			// 命中/未命中/输出。此前只回了总量，前端只能拿「总量-输入」倒推，
+			// 一旦口径有偏差就会显示错误数字——显式回传，前端不再自己算。
+			"today_completion": completion,
 			"today_hit_rate":  hitRate,
 			"today_spent":     todaySpent,
 			"today_tokens":    prompt + completion,
@@ -286,6 +310,10 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			"granted_balance": floatOfAny(user["granted_balance"]),
 			// 反代权限：等级>=4 或持有有效反代额度（额度用完自动变 false）
 			"can_relay": s.App.UserRelayAllowed(uid),
+			// 余额预警（第7条）：近 7 天日均消费 + 预计可用天数
+			// days_left = -1 表示「无法预估」（近 7 天没有消费记录）
+			"avg_spent_7d": app.RoundTo(avg7, 4),
+			"days_left":    daysLeft,
 		})
 
 	case "overview":
@@ -340,54 +368,74 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 				"cost":     costByDay[d],
 			})
 		}
-		apiOK(w, map[string]any{"days": days})
-
-	case "tokens":
-		// 总计：读日汇总表（历史全量求和，不受明细清理影响）。
-		// 只含该用户自己的行（user_id = ?）。
-		totRow, _ := s.App.DB.QueryRow(
-			`SELECT COALESCE(SUM(prompt_tokens),0) p, COALESCE(SUM(completion_tokens),0) c,
-			        COALESCE(SUM(cached_tokens),0) cached
-			 FROM usage_daily WHERE user_id = ?`, uid)
-		prompt := intOfAny(totRow, "p")
-		completion := intOfAny(totRow, "c")
-		cached := intOfAny(totRow, "cached")
-
-		// 每日数据（近 14 天）：同样读汇总表
-		dayRows, _ := s.App.DB.Query(
-			`SELECT day d,
-			        COALESCE(SUM(prompt_tokens),0) p,
-			        COALESCE(SUM(completion_tokens),0) c,
-			        COALESCE(SUM(cached_tokens),0) cached
-			 FROM usage_daily
-			 WHERE user_id = ? AND day >= DATE_SUB(CURDATE(), INTERVAL 13 DAY)
-			 GROUP BY day ORDER BY d ASC`, uid)
-		days := make([]map[string]any, 0, len(dayRows))
-		for _, row := range dayRows {
-			days = append(days, map[string]any{
-				"d":      strOf(row, "d"),
-				"p":      intOfAny(row, "p"),
-				"c":      intOfAny(row, "c"),
-				"cached": intOfAny(row, "cached"),
-			})
-		}
-
 		apiOK(w, map[string]any{
-			"total": map[string]any{
-				"prompt_tokens":     prompt,
-				"completion_tokens": completion,
-				"cached_tokens":     cached,
-				"total_tokens":      prompt + completion,
-				"hit_rate": func() float64 {
-					if prompt == 0 {
-						return 0
-					}
-					return app.RoundTo(float64(cached)/float64(prompt)*100, 1)
-				}(),
-			},
 			"days": days,
+			"model_rank": s.userModelRank(uid, 7, 6),
+			"recent":     s.userRecentCalls(uid, 8),
 		})
 	}
+}
+
+// userModelRank 我近 N 天最常用的模型排行（第7条）
+//
+// 读 usage_daily_model（日期×用户×模型），按 token 降序取前 limit 个。
+// 为什么按 token 而不是次数排：用户关心「哪个模型最费」，次数多但都是
+// 短请求的模型并不消耗额度，按次数排会得到误导性结论。
+// 返回里同时带次数，前端可一并展示。
+func (s *Server) userModelRank(uid, days, limit int) []map[string]any {
+	rows, _ := s.App.DB.Query(
+		`SELECT model,
+		        COALESCE(SUM(n),0) n,
+		        COALESCE(SUM(prompt_tokens + completion_tokens),0) tok
+		 FROM usage_daily_model
+		 WHERE user_id = ? AND model <> ''
+		   AND day >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+		 GROUP BY model
+		 ORDER BY tok DESC, n DESC LIMIT ?`, uid, days-1, limit)
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, map[string]any{
+			"model": strOf(row, "model"),
+			"n":     intOfAny(row, "n"),
+			"tok":   intOfAny(row, "tok"),
+		})
+	}
+	return out
+}
+
+// userRecentCalls 我最近的调用明细（第7条）
+//
+// 读 request_logs 取最近 limit 条。这里**必须**限定 user_id——
+// 明细表是全站共用的，忘记加条件就是把所有人的调用记录泄露给任意用户。
+// 关联 client_keys 取得 user_id，并对密钥授权范围不做任何放宽。
+//
+// 注意：明细会被管理员清理（logs_purge），因此这只是「最近记录」，
+// 历史统计以 usage_daily 为准，两者语义不同，不能互相替代。
+func (s *Server) userRecentCalls(uid, limit int) []map[string]any {
+	rows, _ := s.App.DB.Query(
+		`SELECT r.created_at t, r.model model, r.status st, r.response_ms ms,
+		        r.prompt_tokens pt, r.completion_tokens ct, r.cached_tokens cache,
+		        COALESCE(s.name,'') src
+		 FROM request_logs r
+		 JOIN client_keys k ON k.id = r.client_key_id
+		 LEFT JOIN api_sources s ON s.id = r.source_id
+		 WHERE k.user_id = ?
+		 ORDER BY r.id DESC LIMIT ?`, uid, limit)
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		pt := intOfAny(row, "pt")
+		ct := intOfAny(row, "ct")
+		out = append(out, map[string]any{
+			"time":   strOf(row, "t"),
+			"model":  strOf(row, "model"),
+			"ok":     intOfAny(row, "st") == 1,
+			"ms":     intOfAny(row, "ms"),
+			"tokens": pt + ct,
+			"cached": intOfAny(row, "cache"),
+			"source": strOf(row, "src"),
+		})
+	}
+	return out
 }
 
 // userKeys 密钥管理

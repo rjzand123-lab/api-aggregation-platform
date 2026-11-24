@@ -284,12 +284,20 @@ const MiniChart = (() => {
           hoverDots[si].setAttribute('cy', Y(+v));
           hoverDots[si].setAttribute('opacity', 1);
         });
+        // 附加明细（可选）：由调用方按当前索引返回一段 HTML，追加在系列数值之后。
+        // 用于「悬停展示用户×模型 token」这类与 series 无关的补充信息
+        // （series 只能表达「一条线一个数值」，装不下二维明细）。
+        // 调用方负责转义：这里直接拼进 innerHTML，不可信内容必须自己 T() 过。
+        let extra = '';
+        if (typeof o.extraTip === 'function') {
+          try { extra = o.extraTip(idx) || ''; } catch (e) { extra = ''; }
+        }
         tip.innerHTML = '<div class="mc-tip-t">' + labels[idx] + '</div>' +
           series.map(s => {
             const v = (s.values || [])[idx];
             return '<div class="mc-tip-r"><i style="background:' + colorOf(s) + '"></i>' +
               '<span>' + (s.name || '') + '</span><b>' + (isVal(v) ? yFmt(+v) : '—') + '</b></div>';
-          }).join('');
+          }).join('') + extra;
         tip.hidden = false;
         const tw = tip.offsetWidth || 150;
         let left = X(idx) + 14;

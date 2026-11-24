@@ -219,3 +219,14 @@
 - **文件**：internal/httpsrv/adminusergrant.go
 - **文件**：static/js/admin-user-grant.js
 - **更新**：2026-11-23
+
+## 额外额度必须优先消耗（额度优先选源，2026-11-24 修复）
+- **结论**：**额外额度（user_extra_grants）必须「优先消耗」，不能只是叠加档位**。原实现有三个反向点：①选源排序是「免费→速度→priority→id」，完全不看额度，导致免费档有同名模型时永远选免费档；②family 模式同名跨档明确取**最小档位**；③`UsedExtraTier` 只在「源档位超出 BaseTierMask」时才算用到额度。结果：免费用户持高级额度调同名模型时，额度一个 token 都不消耗、响应头 `X-Extra-Grant-Used: 0`，用户体感「它根本没用我的赠送额度」。修法：新增 `Client.ExtraOnlyTierMask()`（= `EffectiveTierMask &^ BaseTierMask`，天然含回落语义），`SelectCtx.ExtraTierMask` 贯穿 6 处选源调用点，`SourceCandidatesSort` 把额度解锁档位排最前，`SelectFamilyModel` 有额度时取**最高**额度档、无额度时才取最小档。额度用尽后 ExtraOnlyTierMask=0 → 排序与取档自动回落，无需补偿逻辑。`UsedExtraTier` 改用 ExtraOnlyTierMask 而非 `c.TierMask`，否则额度用尽后密钥仍勾着高档会「花完了还在扣额度」。反代档(tier=4)不参与位掩码排序。测试见 usergrant/grant_test.go 的 TestGrantsExtraTierWithExtraOnlyMask。
+- **依据**：用户反馈「有赠送额度时却优先请求本来的额度，体验极差」，读码定位到选源排序/取档/记账三处口径反向，已修复并测试
+- **文件**：internal/app/auth.go
+- **文件**：internal/app/sources.go
+- **文件**：internal/app/selector.go
+- **文件**：internal/app/resolve.go
+- **文件**：internal/app/grantbridge.go
+- **文件**：internal/app/usergrant/grant_test.go
+- **更新**：2026-11-24

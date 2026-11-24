@@ -80,9 +80,11 @@ func (s *Server) dashTodayParts(day string) dashTodayTokens {
 func (s *Server) dashTrend(days int) []map[string]any {
 	// 分项返回输入命中 / 输入未命中 / 输出三路 token（2026-11-24）。
 	//
-	// 之前只返回合计 tok，前端图表因此只能画一条「总 token」线，
-	// 管理员看不出「总量里有多少是缓存命中、多少是真实消耗」——
-	// 而缓存命中恰恰是成本优化的关键指标（命中单价远低于未命中）。
+	// **当前前端已不读这三项**：趋势图改为「一条总 Token 线 + 悬停展示
+	// 用户×模型明细」，拆线会互相压盖反而看不清。但这里仍然返回——
+	// 接口契约只增不改，删字段会让任何还在读旧版的客户端静默拿到
+	// undefined（历史上已因字段名不一致踩过一次坑）。若确认永久不需要，
+	// 应作为一次明确的契约变更单独处理，而不是顺手删。
 	//
 	// 口径（三路互不重叠，相加等于总量）：
 	//   命中   = cached_tokens
@@ -126,6 +128,56 @@ func (s *Server) dashTopModels(day string, limit int) []map[string]any {
 		out = append(out, map[string]any{
 			"model": strOf(row, "model"),
 			"n":     intOfAny(row, "n"),
+		})
+	}
+	return out
+}
+
+// dashTrendUserModel 趋势图悬停明细：按天列出「用户 × 模型 → token」
+//
+// 需求（2026-11-24）：管理端趋势图悬停时，要能看到「每个用户调用的哪个模型
+// 产生了多少总 token」。这是 usage_daily（日期×用户×源）无法回答的——
+// 维度不同，只有 usage_daily_model 才有「用户×模型」的组合。
+//
+// 返回按天分组的嵌套结构：
+//
+//	{ "2026-11-24": [ {user:"alice", model:"gpt-4o", tok:1234, n:5, hit:100}, ... ] }
+//
+// 每用户每天最多取 limit 个模型（按 token 降序），避免单个重度用户
+// 把某天的数组撑到几百条——悬停提示卡也放不下。被截断的部分对总量无影响
+// （曲线本身仍来自 usage_daily，这里是纯补充信息）。
+//
+// user_id=0 是未绑定用户的超级密钥，显示为「超级密钥」而不是空白。
+func (s *Server) dashTrendUserModel(days, limit int) map[string][]map[string]any {
+	rows, _ := s.App.DB.Query(
+		`SELECT m.day d, m.user_id uid, COALESCE(us.username,'') username,
+		        m.model model,
+		        COALESCE(m.n,0) n,
+		        COALESCE(m.prompt_tokens,0) + COALESCE(m.completion_tokens,0) tok,
+		        COALESCE(m.cached_tokens,0) hit
+		 FROM usage_daily_model m LEFT JOIN users us ON us.id = m.user_id
+		 WHERE m.day >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+		   AND m.model <> ''
+		   AND (m.prompt_tokens > 0 OR m.completion_tokens > 0 OR m.n > 0)
+		 ORDER BY m.day ASC, tok DESC`, days-1)
+	out := map[string][]map[string]any{}
+	for _, row := range rows {
+		day := strOf(row, "d")
+		// 每天最多 limit 条：超出直接跳过（已按 token 降序，保留的是大头）
+		if len(out[day]) >= limit {
+			continue
+		}
+		name := strOf(row, "username")
+		if name == "" {
+			name = "超级密钥"
+		}
+		out[day] = append(out[day], map[string]any{
+			"uid":   intOfAny(row, "uid"),
+			"user":  name,
+			"model": strOf(row, "model"),
+			"n":     intOfAny(row, "n"),
+			"tok":   intOfAny(row, "tok"),
+			"hit":   intOfAny(row, "hit"),
 		})
 	}
 	return out

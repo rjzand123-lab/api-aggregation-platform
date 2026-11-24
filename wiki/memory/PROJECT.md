@@ -460,3 +460,55 @@
 - **文件**：index.html
 - **文件**：internal/app/selfuse.go
 - **更新**：2026-11-23
+
+## 额外额度必须优先消耗（额度优先选源，2026-11-24 修复）
+- **结论**：**额外额度（user_extra_grants）必须「优先消耗」，不能只是叠加档位**。原实现有三个反向点：①选源排序是「免费→速度→priority→id」，完全不看额度，导致免费档有同名模型时永远选免费档；②family 模式同名跨档明确取**最小档位**；③`UsedExtraTier` 只在「源档位超出 BaseTierMask」时才算用到额度。结果：免费用户持高级额度调同名模型时，额度一个 token 都不消耗、响应头 `X-Extra-Grant-Used: 0`，用户体感「它根本没用我的赠送额度」。修法：新增 `Client.ExtraOnlyTierMask()`（= `EffectiveTierMask &^ BaseTierMask`，天然含回落语义），`SelectCtx.ExtraTierMask` 贯穿 6 处选源调用点，`SourceCandidatesSort` 把额度解锁档位排最前，`SelectFamilyModel` 有额度时取**最高**额度档、无额度时才取最小档。额度用尽后 ExtraOnlyTierMask=0 → 排序与取档自动回落，无需补偿逻辑。`UsedExtraTier` 改用 ExtraOnlyTierMask 而非 `c.TierMask`，否则额度用尽后密钥仍勾着高档会「花完了还在扣额度」。反代档(tier=4)不参与位掩码排序。测试见 usergrant/grant_test.go 的 TestGrantsExtraTierWithExtraOnlyMask。
+- **依据**：用户反馈「有赠送额度时却优先请求本来的额度，体验极差」，读码定位到选源排序/取档/记账三处口径反向，已修复并测试
+- **文件**：internal/app/auth.go
+- **文件**：internal/app/sources.go
+- **文件**：internal/app/selector.go
+- **文件**：internal/app/resolve.go
+- **文件**：internal/app/grantbridge.go
+- **文件**：internal/app/usergrant/grant_test.go
+- **更新**：2026-11-24
+
+## 看板精简口径（用户端与管理端分工，2026-11-24）
+- **结论**：**管理端看板与用户端概览的信息密度必须反向设计**——管理端要「一屏看全站」，用户端要「一屏看自己那几件事」，把管理端的拆解维度搬到用户端只会变成噪音。定案口径：①用户端「今日总 Token」卡片**只显示总数**，分项挪到命中率卡片（三项：命中/未命中/输出，短标签不带「输入·」前缀，靠 `.dx-kpi-f` 的 flex-wrap 换行）；②用户端趋势图**只画一条总 Token 线**，用 legend 追加一行说明文字（MiniChart 不支持图内注释，说明放 legend 是唯一不侵入图表库的位置）；③管理端「总 Token」卡片主数字=今日、脚注=全站累积（`tokens_all` 优先读 `usage_totals`，为 0 时回退 `SUM(usage_daily)`）；④管理端趋势图 Token 维度排第一、请求数第二，Token 只画一条总 Token 线，悬停时用 `extraTip` 回调追加「用户 · 模型 → token」明细；⑤**删除**管理端「今日缓存命中率」KPI 卡片（命中率要具体到每个账户才有意义，放在全站看板只会臃肿）与用户端整个「Token 用量」页（柱形图与概览趋势图重复）。
+- **依据**：用户 2026-11-24 明确 8 条要求，逐条实现并端到端验证
+- **文件**：static/js/user-overview.js
+- **文件**：static/js/admin-dashboard.js
+- **文件**：static/js/chart.js
+- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/httpsrv/userapi.go
+- **更新**：2026-11-24
+
+## MiniChart.area 的 extraTip 回调（悬停附加明细）
+- **结论**：`MiniChart.area` 的提示卡只由 `series` 生成（一条线一个数值），**装不下「用户×模型」这类二维明细**。为此新增可选 `o.extraTip(idx)` 回调：调用方按当前索引返回一段 HTML，追加在系列数值之后。要点：①调用方**必须自己转义**（用户名/模型名来自数据库与请求参数，属不可信内容，直接拼 innerHTML = 存储型 XSS）；②提示卡 max-width 从 260px 放宽到 300px 以容纳明细；③明细样式用 `.mc-tip-sep / .mc-tip-hd / .mc-tip-x`，与系列行 `.mc-tip-r` 区分。
+- **依据**：需求「悬停展现每个用户调用的哪个模型产生了多少总 token」，series 表达不了
+- **文件**：static/js/chart.js
+- **文件**：static/css/dashboard-chart.css
+- **文件**：static/js/admin-dashboard.js
+- **更新**：2026-11-24
+
+## usage_daily_model 必须存 token（不只是次数）
+- **结论**：`usage_daily_model` 原本只有调用次数 `n`，**无法回答「某用户某模型产生了多少 token」**。2026-11-24 补 `prompt_tokens / completion_tokens / cached_tokens` 三列（迁移版本 2026112404）。分钟桶字段用后缀区分指标：`m:<模型名>` = 次数、`m:<模型名>:pt/ct/cache` = 三种 token；解析时**只认结尾这三个精确后缀**，模型名本身可含冒号（如 ollama 的 `llama3:8b`）不会被误切。老库升级靠 schemaMigrations 加列 + `UsageDailyBackfill` 回填（回填用覆盖式 UPSERT `=` 而非 `+=`，重复执行不翻倍）。注意：回填只能补齐「模型表已有行」的 token；今日仍在实时累加的部分与明细存在小幅差异（分钟桶未刷完），属预期。
+- **依据**：端到端验证：回填后模型表与明细表逐日核对，历史日完全一致；今日差额来自未刷完的分钟桶
+- **文件**：internal/app/migrate.go
+- **文件**：internal/app/usagedaily.go
+- **文件**：internal/httpsrv/admindashboard.go
+- **更新**：2026-11-24
+
+## 删除页面必须清理的 5 个位置
+- **结论**：删一个用户端页面（如 `user/tokens.html`）不止删 HTML，**必须同时清理 5 处**，漏一处就留死链或死代码：①页面 HTML；②其专属 JS（`static/js/user-tokens*.js`）；③`static/js/sidebar-data.js` 的 nav 菜单项与 `SELFUSE_HIDDEN` 清单（自用模式隐藏表）；④`internal/app/selfuse.go` 的 `selfUseHiddenPages`；⑤后端对应 `route=` 分支 + `userRoutes` / `userReadOnlyRoutes` 登记。验证：删后 `curl` 该页与 JS 应 404，请求旧路由应返回「未知接口」。
+- **依据**：2026-11-24 删除 Token 用量页，逐处清理并 curl 验证
+- **文件**：static/js/sidebar-data.js
+- **文件**：internal/app/selfuse.go
+- **文件**：internal/httpsrv/userapi.go
+- **更新**：2026-11-24
+
+## 用户端概览新增三块（余额预警/模型排行/最近调用）
+- **结论**：用户端概览原先只有「今日汇总 + 趋势图」，功能过少。2026-11-24 新增：①**余额预警条**——按近 7 天日均消费推算「还能用几天」，`days_left < 0`（无消费记录）或 `>= 14`（余额充足）时不渲染，避免变成常驻噪音，`<= 3` 转红色告警；②**我最常用的模型**——读 `usage_daily_model` 按 **token 降序**（不是次数：次数多但短请求不耗额度）；③**最近调用**——读 `request_logs` 最近 8 条，**必须按 `client_keys.user_id` 过滤**，漏掉就是把全站调用记录泄露给任意用户。三块都先渲染再画趋势图：趋势图接口失败时有 `return`，顺序反了会把新块一起吞掉。
+- **依据**：用户 2026-11-24 第7条「用户后台功能太少」，选定加用量预警、调用明细速查、模型用量排行三项（消费结构分析在钱包页已有）
+- **文件**：static/js/user-overview.js
+- **文件**：internal/httpsrv/userapi.go
+- **更新**：2026-11-24

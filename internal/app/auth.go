@@ -57,6 +57,25 @@ type Client struct {
 	EffectiveTierMask int
 }
 
+// ExtraOnlyTierMask 「仅因额外额度才解锁」的档位掩码
+//
+// 语义：密钥可用范围里，超出用户原等级的位。即
+//
+//	EffectiveTierMask &^ BaseTierMask
+//
+// 这些位只有在额度有效时才存在（见 buildClient 的与运算），因此它是
+// 「额度优先选源」的判据：传 0 = 无额度或额度已失效，排序回到原样。
+//
+// 与 UsedExtraTier 的分工：那个回答「本次实际用了哪一档」（事后记账），
+// 这个回答「哪几档是额度带来的」（事前选源）。两者都必须以「实际源档位」
+// 为准，否则额度记账与额度优先会各自看到不同的真相。
+func (c *Client) ExtraOnlyTierMask() int {
+	if c == nil {
+		return 0
+	}
+	return c.EffectiveTierMask &^ c.BaseTierMask
+}
+
 // ExtractClientKey 取出请求里携带的客户端密钥明文
 // 兼容 OpenAI（Authorization: Bearer）与 Anthropic（x-api-key）两种方式
 // —— Claude Code 等官方客户端只发 x-api-key + anthropic-version。

@@ -220,7 +220,7 @@ func (a *App) ProxyWithFailover(
 	// 先看还有没有别的源能接：有 → 本源内最多等 0 秒就切备源
 	altCount := 0
 	if cands := a.SourceCandidates(clientModel, []int{intOf(src, "id")}, SelectCtx{
-		KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask, RelayAllowed: client.RelayAllowed,
+		KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask, RelayAllowed: client.RelayAllowed, ExtraTierMask: client.ExtraOnlyTierMask(),
 	}); len(cands) > 0 {
 		altCount = len(cands)
 	}
@@ -386,7 +386,7 @@ func (a *App) tryBackups(
 		// 跨档切换等于替他换了模型等级（付费档可能更贵、免费档质量更差）。
 		// 显式档位前缀的调用本来就该「该档没有可用源就失败」，而不是悄悄降档成功。
 		cands := a.SourceCandidates(clientModel, tried, SelectCtx{
-			KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask, RelayAllowed: client.RelayAllowed,
+			KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask, RelayAllowed: client.RelayAllowed, ExtraTierMask: client.ExtraOnlyTierMask(),
 			TierHint: tierHint,
 		})
 		if len(cands) == 0 {

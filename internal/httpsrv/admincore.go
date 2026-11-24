@@ -80,6 +80,20 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
 	// 近 7 天趋势（前端按日期补齐空白天）
 	stats["trend"] = s.dashTrend(7)
 
+	// 趋势图悬停明细：按天「用户 × 模型 → token」（2026-11-24 需第5条）
+	stats["trend_user_model"] = s.dashTrendUserModel(7, 40)
+
+	// 全站累积 token（2026-11-24 第3条：总 Token 卡片要区分「今日」与「全站累积」）
+	//
+	// 优先级：usage_totals 是独立累计表（BIGINT 无上限、清空日志不受影响），
+	// 是权威来源；若该表还没被初始化（值为 0 或表不存在），退回
+	// SUM(usage_daily) 兜底，避免卡片显示一个恒定的 0。
+	allTok := q1("SELECT CAST(total_tokens AS SIGNED) FROM usage_totals WHERE id = 1")
+	if allTok <= 0 {
+		allTok = q1("SELECT COALESCE(SUM(prompt_tokens + completion_tokens),0) FROM usage_daily")
+	}
+	stats["tokens_all"] = allTok
+
 	// 今日模型 Top 6
 	stats["top_models"] = s.dashTopModels(today, 6)
 

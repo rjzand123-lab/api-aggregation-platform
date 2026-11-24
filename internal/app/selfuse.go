@@ -118,7 +118,6 @@ func SelfUseHidesRoute(route string) bool {
 var selfUseHiddenPages = map[string]bool{
 	"/user/register.html": true, // 注册页
 	"/user/wallet.html":   true, // 钱包（余额/流水/兑换）
-	"/user/tokens.html":   true, // 卡密兑换
 	"/user/docs.html":     true, // 计费与错误码说明（等级折扣属于运营概念）
 	// 价格与计费详情页（2026-11-24 从首页拆出）。
 	//

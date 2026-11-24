@@ -12,7 +12,7 @@
 
 /* 悬浮提示卡（毛玻璃） */
 .mc-tip {
-  position: absolute; z-index: 5; min-width: 128px; max-width: 260px;
+  position: absolute; z-index: 5; min-width: 128px; max-width: 300px;
   padding: 9px 11px; border-radius: 10px;
   background: color-mix(in srgb, var(--panel) 86%, transparent);
   border: 1px solid var(--line); box-shadow: var(--shadow-lg);
@@ -27,6 +27,14 @@
 .mc-tip-r i { width: 7px; height: 7px; border-radius: 2px; flex: none; }
 .mc-tip-r span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .mc-tip-r b { color: var(--ink); font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 700; }
+
+/* 提示卡内的附加明细区（用户×模型 token 之类，2026-11-24） */
+.mc-tip-sep { margin: 6px 0 4px; padding-top: 5px; border-top: 1px solid var(--line-soft); }
+.mc-tip-hd { font-size: 10.5px; color: var(--ink-faint); margin-bottom: 3px; }
+.mc-tip-x { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.mc-tip-x span { flex: 1; overflow: hidden; text-overflow: ellipsis; color: var(--ink-dim); }
+.mc-tip-x b { color: var(--ink); font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 700; }
+.mc-tip-x em { font-style: normal; font-size: 10px; color: var(--ink-faint); }
 
 /* ---------- 环形图 ---------- */
 .mc-donut { display: block; }

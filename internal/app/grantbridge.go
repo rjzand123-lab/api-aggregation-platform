@@ -175,7 +175,14 @@ func (a *App) UsedExtraTier(c *Client, sourceID int) bool {
 		return c.RelayAllowed && !c.RelayOwned
 	}
 	tier := intOf(src, "tier")
-	return usergrant.GrantsExtraTier(c.BaseTierMask, c.TierMask, tier)
+	// 用「额度解锁位」而不是密钥声明的 TierMask 判定（2026-11-24 修）：
+	//
+	// 原实现传 c.TierMask（密钥 key_tiers 原值），当密钥勾的档位超出用户
+	// 原等级时，即使额度已用尽（EffectiveTierMask 已裁掉该位），
+	// 这里仍会因为 TierMask 含该位而误判「用到了额度」→ 继续扣额度、
+	// 继续给折扣，形成「额度用完了还在花」的错误。
+	// ExtraOnlyTierMask = EffectiveTierMask &^ BaseTierMask 已经含回落语义。
+	return usergrant.GrantsExtraTier(c.BaseTierMask, c.ExtraOnlyTierMask()|c.BaseTierMask, tier)
 }
 
 // GrantPriceFactor 本次请求的最终价格系数

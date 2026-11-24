@@ -50,11 +50,6 @@
       days.push({
         label: (dt.getMonth() + 1) + '/' + dt.getDate(),
         ok: +r.ok || 0, fail: +r.fail || 0, tok: +r.tok || 0,
-        // token 三路分项（2026-11-24）：后端 dashTrend 已返回，之前前端没接，
-        // 导致「Token」维度的三条线取值全是 undefined → 画成零线。
-        cached: +r.cached || 0,
-        uncached: +r.uncached || 0,
-        out: +r.out || 0,
       });
     }
     // 无请求的日期按 0 计入：曲线连续、从 0 起波动（用户要的波动感），不做断点
@@ -62,17 +57,14 @@
 
     const todayTotal = (+d.today_ok || 0) + (+d.today_fail || 0);
     const todayRate = todayTotal > 0 ? (+d.today_ok / todayTotal * 100) : 0;
-    const totalTok = (d.tokens && +d.tokens.total) || 0;
+    // 全站累积 token（第3条）：后端 tokens_all 优先读 usage_totals 独立累计表，
+    // 缺失时回退 SUM(usage_daily)。老版本后端无此字段时按 0 兜底。
+    const allTok = +d.tokens_all || 0;
     // 今日 token 分项（2026-11-24）：后端 today_token_parts 提供。
     // 老版本后端没有该字段时按 0 兜底，卡片只是少显示分项，不会报错。
     const tp = d.today_token_parts || {};
-    const tpHit = +tp.hit || 0;
-    const tpUncached = +tp.uncached || 0;
     const tpOut = +tp.out || 0;
-    const tpInput = tp.input != null ? (+tp.input || 0) : tpHit + tpUncached;
-    const tpTotal = tp.total != null ? (+tp.total || 0) : tpInput + tpOut;
-    // 命中率 = 命中 / 输入（输入为 0 时显示 0，不做除零）
-    const tpHr = tpInput > 0 ? +(tpHit / tpInput * 100).toFixed(1) : 0;
+    const tpTotal = tp.total != null ? (+tp.total || 0) : (+tp.input || 0) + tpOut;
     const alert = d.payload_alert
       ? `<div class="alert err" style="margin-bottom:16px;"><b>⚠️ 载荷落盘降级中</b>：请求体/上游响应体写文件失败，正文已回落数据库（将被截断 65535）。原因：${T(d.payload_alert.reason)} · 自 ${T(d.payload_alert.since)} · 已失败 ${+d.payload_alert.count} 次。<br>处理：请在【请求日志】页查看详情；文件恢复可写后自动重新落盘并清除本提示。</div>`
       : '';
@@ -92,21 +84,23 @@
       <div class="dx-kpis">
         ${kpi('ok', ICO.ok, '今日成功', fmt(d.today_ok), `累计成功 <b>${fmt(d.total_ok)}</b>`)}
         ${kpi('bad', ICO.bad, '今日失败', fmt(d.today_fail), `占今日 <b>${todayTotal ? (100 - todayRate).toFixed(1) : 0}%</b>`)}
-        ${kpi('teal', ICO.tok, '今日总 Token', MiniChart.num(tpTotal),
-          `输入 <b>${MiniChart.num(tpInput)}</b> · 输出 <b>${MiniChart.num(tpOut)}</b>`)}
+        ${/* 第3条：总 Token 卡片区分「今日」与「全站累积」——上面今日、下面累积。 */
+          /* 主数字给今日（管理员最常看当天），脚注给全站累积并显式标注， */
+          /* 两者都带单位标签，避免被看混成一个数。 */ ''}
+        ${kpi('teal', ICO.tok, '总 Token',
+          MiniChart.num(tpTotal) + '<span style="font-size:12px;opacity:.62;margin-left:5px">今日</span>',
+          `全站累积 <b>${MiniChart.num(allTok)}</b>`)}
         ${kpi('', ICO.src, 'API 源', fmt(d.sources), `启用 <b>${fmt(d.sources_on)}</b> · 停用 <b>${fmt(d.sources - d.sources_on)}</b>`)}
         ${kpi('', ICO.user, '注册用户', fmt(d.users), `客户端密钥 <b>${fmt(d.keys)}</b>`)}
         ${kpi('', ICO.ms, '今日平均耗时', fmt(d.avg_ms) + '<span style="font-size:13px">ms</span>', '仅统计成功请求')}
-        ${kpi(tpHr >= 75 ? 'ok' : tpHr >= 40 ? '' : 'bad', ICO.tok, '今日缓存命中率', tpHr + '%',
-          `命中 ${MiniChart.num(tpHit)} / 输入 ${MiniChart.num(tpInput)}`)}
       </div>
       <div class="dx-grid">
         <section class="dx-card">
           <div class="dx-card-h">
             <div class="dx-card-t">近 7 天趋势 <span class="dx-card-s">悬停查看每日明细 · 无请求日按 0 计</span></div>
             <div class="dx-tabs" id="dx-tabs">
-              <button type="button" class="dx-tab active" data-dim="req">请求数</button>
-              <button type="button" class="dx-tab" data-dim="tok">Token</button>
+              <button type="button" class="dx-tab active" data-dim="tok">Token</button>
+              <button type="button" class="dx-tab" data-dim="req">请求数</button>
               <button type="button" class="dx-tab" data-dim="rate">成功率</button>
             </div>
           </div>
@@ -147,24 +141,48 @@
     /* ---- 趋势图 + 维度切换 ---- */
     const chartEl = document.getElementById('dx-chart');
     const legendEl = document.getElementById('dx-legend');
+
+    // 悬停明细：按天索引「用户 × 模型 → token」（2026-11-24 第5条）。
+    //
+    // 后端 trend_user_model 是 { "2026-11-24": [{user, model, tok, n, hit}, ...] }。
+    // 这里按 label（M/D）反查对应日期，因为图表横轴用的是 label 而不是原始日期。
+    const umByDay = {};
+    Object.keys(d.trend_user_model || {}).forEach(k => {
+      // k 是 "YYYY-MM-DD"，转成与 days 相同的 label 格式（M/D）后建索引
+      const p = String(k).split('-');
+      if (p.length === 3) umByDay[(+p[1]) + '/' + (+p[2])] = d.trend_user_model[k] || [];
+    });
+
+    // Token 维度悬停补充区：逐条列出「某用户 · 某模型 → 多少 token」。
+    // 只在该维度显示——请求数/成功率维度下这份明细与曲线对不上，容易误导。
+    function umTipHtml(label) {
+      const list = umByDay[label] || [];
+      if (!list.length) return '<div class="mc-tip-sep"><div class="mc-tip-hd">当天无模型级明细</div></div>';
+      const rows = list.map(x =>
+        '<div class="mc-tip-x">' +
+          '<span title="' + T(x.user) + ' / ' + T(x.model) + '">' + T(x.user) + ' · ' + T(x.model) + '</span>' +
+          '<b>' + MiniChart.num(x.tok) + '</b>' +
+          '<em>' + fmt(x.n) + '次</em>' +
+        '</div>').join('');
+      return '<div class="mc-tip-sep"><div class="mc-tip-hd">用户 · 模型 → 总 Token</div>' + rows + '</div>';
+    }
+
     const dims = {
+      // Token 维度放第一位（2026-11-24 第5条：token 第一、请求数第二）。
+      //
+      // 只画一条总 Token 线：管理员看趋势要的是「总量怎么变」，
+      // 三条拆线互相压盖反而看不清；成本结构（命中/未命中/输出）
+      // 已在悬停明细里按「用户×模型」逐条列出，信息更细且不占图面。
+      tok: {
+        series: [{ name: '总 Token', color: MiniChart.cssv('--teal', '#62c7d6'), values: days.map(x => x.tok) }],
+        yFmt: MiniChart.num,
+        // 图内说明：单线图必须自己讲清这条线代表什么
+        note: '每天的总 Token；悬停可看各用户各模型分别产生多少',
+        extraTip: (idx) => umTipHtml(days[idx] && days[idx].label),
+      },
       req: {
         series: [{ name: '成功', color: MiniChart.cssv('--ok', '#4fd69a'), values: days.map(x => x.ok) },
                  { name: '失败', color: MiniChart.cssv('--red', '#e0685f'), values: days.map(x => x.fail) }],
-        yFmt: MiniChart.num,
-      },
-      // Token 维度四条线（2026-11-24）：总 Token + 命中 / 未命中 / 输出。
-      //
-      // 「总 Token」线是主参照（规模），三路拆线看成本结构（命中单价远低于
-      // 未命中）。只给拆线时，管理员想看总量得自己把三个数相加。
-      // 口径：总 = 命中 + 未命中 + 输出，与后端 tok 字段一致。
-      tok: {
-        series: [
-          { name: '总 Token', color: MiniChart.cssv('--ink', '#e8edf5'), values: days.map(x => x.tok) },
-          { name: '输入·命中', color: MiniChart.cssv('--ok', '#4fd69a'), values: days.map(x => x.cached) },
-          { name: '输入·未命中', color: MiniChart.cssv('--amber', '#f0b45b'), values: days.map(x => x.uncached) },
-          { name: '输出', color: MiniChart.cssv('--teal', '#62c7d6'), values: days.map(x => x.out) },
-        ],
         yFmt: MiniChart.num,
       },
       rate: {
@@ -173,15 +191,20 @@
         max: 100, // 纵轴固定从 0 到 100%，波动从零基线开始
       },
     };
-    let dim = 'req';
+    let dim = 'tok';
     function draw(emptyText) {
       try {
-      const cfg = dims[dim];
-      MiniChart.area({ el: chartEl, labels: days.map(x => x.label), series: cfg.series, yFmt: cfg.yFmt, height: 224, emptyText, min: cfg.min, max: cfg.max });
-      legendEl.innerHTML = cfg.series.map(s => `<span class="dx-lg"><i style="background:${s.color}"></i>${s.name}</span>`).join('');
+        const cfg = dims[dim];
+        MiniChart.area({
+          el: chartEl, labels: days.map(x => x.label), series: cfg.series,
+          yFmt: cfg.yFmt, height: 224, emptyText, min: cfg.min, max: cfg.max,
+          extraTip: cfg.extraTip,
+        });
+        legendEl.innerHTML = cfg.series.map(s => `<span class="dx-lg"><i style="background:${s.color}"></i>${s.name}</span>`).join('') +
+          (cfg.note ? `<span class="dx-lg" style="opacity:.72;font-size:12px">${cfg.note}</span>` : '');
       } catch (err) { chartEl.innerHTML = '<p class="mc-empty">图表渲染失败：' + err.message + '</p>'; }
     }
-    draw('近 7 天暂无请求记录');
+    draw('近 7 天暂无用量记录');
     document.getElementById('dx-tabs').addEventListener('click', ev => {
       const btn = ev.target.closest('.dx-tab');
       if (!btn || btn.dataset.dim === dim) return;
@@ -239,7 +262,7 @@
     if (!window.__dxThemeWatch) {
       window.__dxThemeWatch = true;
       new MutationObserver(() => {
-        if (document.getElementById('dx-chart')) { draw(dim === 'req' ? '近 7 天暂无请求记录' : '该维度近 7 天暂无数据'); }
+        if (document.getElementById('dx-chart')) { draw('该维度近 7 天暂无数据'); }
       }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     }
   }

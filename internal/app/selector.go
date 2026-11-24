@@ -16,6 +16,15 @@ type SelectCtx struct {
 	UserID    *int
 	TierMask  *int
 	HasVision bool
+	// ExtraTierMask 额外额度当前开放的档位掩码（仅「因额度才解锁」的位）
+	//
+	// 用途：额度优先（2026-11-24 需求）。用户持有额外额度时，若同一模型在
+	// 「原等级档位」与「额度解锁档位」都有源，应优先走额度解锁的那条，
+	// 否则额度永远轮不到消耗（排序是免费优先，贵的档永远排后面）。
+	//
+	// 传 0（或缺省）→ 完全保持原排序，旧调用点行为不变。
+	// 额度用尽/过期时由调用方传 0 即可自动回到「免费优先」，不需要额外回落逻辑。
+	ExtraTierMask int
 	// TierHint 显式档位约束（来自「免费/模型」这类前缀）。
 	// 缺这个字段会导致带前缀的调用忽略档位——实测「中等/glm-5.3-flash」
 	// 在无 tier=1 源时仍被放行，而 PHP 返回 503。
@@ -75,7 +84,7 @@ func (a *App) SourceCandidates(model string, excludeIds []int, ctx SelectCtx) []
 	if len(cands) == 0 {
 		return nil
 	}
-	return a.SourceCandidatesSort(cands, model)
+	return a.SourceCandidatesSort(cands, model, ctx.ExtraTierMask)
 }
 
 // PickSource 主源：排序后的第一个候选

@@ -66,7 +66,6 @@
         { href: '/user/wallet.html', label: '钱包', icon: 'wallet' },
 
         { section: '使用' },
-        { href: '/user/tokens.html', label: 'Token 用量', icon: 'tokens' },
         { href: '/user/keys.html', label: '密钥管理', icon: 'keys' },
         { href: '/user/sources.html', label: '我的API源', icon: 'sources' },
 
@@ -97,7 +96,6 @@
   var SELFUSE_HIDDEN = [
     // 用户端（绝对路径）
     '/user/wallet.html',
-    '/user/tokens.html',
     '/user/register.html',
     '/user/docs.html',
     // 管理端（相对 href）
