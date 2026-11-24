@@ -261,14 +261,21 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 		// 某天大任务），用今天推算会让预警数字天天跳；7 天均值更稳定。
 		// 口径与 overview 的消费来源一致（balance_logs 的 consume 流水），
 		// 避免「预警算出来的钱」与「钱包页看到的消费」对不上。
+		//
+		// 窗口必须是「含今天在内的 7 个自然日」= INTERVAL 6 DAY。
+		// 写成 INTERVAL 7 DAY 时，条件覆盖的是 7 天前 00:00 至今，实际是 8 天，
+		// 却仍除以 7，日均会被系统性放大 → days_left 偏小 → 用户看到偏悲观的
+		// 「还能用几天」。overview 的消费曲线用的是 INTERVAL 6 DAY，这里必须对齐。
 		avg7 := 0.0
 		if cr, err := s.App.DB.QueryRow(
 			`SELECT COALESCE(SUM(-amount),0) s FROM balance_logs
 			 WHERE user_id = ? AND type = 'consume'
-			   AND created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)`, uid); err == nil {
-			avg7 = floatOfAny(cr["s"]) / 7
+			   AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)`, uid); err == nil {
+			// 金额一律走 moneyOf：floatOfAny 会吞掉负号（见 overview 里的同类注释），
+			// 一旦有人把 SUM(-amount) 改成 SUM(amount)，扣费就会被读成收入。
+			avg7 = moneyOf(cr["s"]) / 7
 		}
-		balance := floatOfAny(user["balance"])
+		balance := moneyOf(user["balance"])
 		// 预计可用天数：日均消费为 0（还没用过）时不推算，返回 -1 表示「无法预估」
 		daysLeft := -1.0
 		if avg7 > 0 {
