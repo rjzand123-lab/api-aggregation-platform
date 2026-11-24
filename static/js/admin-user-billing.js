@@ -52,29 +52,39 @@ const AdminUserBilling = (() => {
         <p class="modal-sub">当前余额 ¥${money(u.balance)}（其中赠送 ¥${money(u.granted_balance)}）</p>
         ${reduceNote}
         <form id="adj-form">
-          <label>操作</label>
-          <select name="action">
-            <option value="recharge"${action === 'recharge' ? ' selected' : ''}>充值（计入充值余额）</option>
-            <option value="grant"${action === 'grant' ? ' selected' : ''}>赠送（计入赠送余额）</option>
-            <option value="reduce"${action === 'reduce' ? ' selected' : ''}>扣减（优先扣赠送）</option>
-          </select>
-          <label>金额（元）</label>
-          <input type="number" name="amount" step="any" min="0.000001" required placeholder="如 50 或 0.1">
-          <div id="expire-section" style="display:none;">
-            <label>赠送有效期</label>
-            <select name="expire_preset">
-              <option value="0">永久有效</option>
-              <option value="7">7天</option>
-              <option value="30">30天</option>
-              <option value="90">90天</option>
-              <option value="180">180天</option>
-              <option value="365">365天</option>
-              <option value="custom">自定义...</option>
+          <div class="ff">
+            <select name="action">
+              <option value="recharge"${action === 'recharge' ? ' selected' : ''}>充值（计入充值余额）</option>
+              <option value="grant"${action === 'grant' ? ' selected' : ''}>赠送（计入赠送余额）</option>
+              <option value="reduce"${action === 'reduce' ? ' selected' : ''}>扣减（优先扣赠送）</option>
             </select>
+            <label>操作</label>
+          </div>
+          <div class="ff">
+            <input type="number" name="amount" step="any" min="0.000001" required placeholder=" ">
+            <label>金额（元）</label>
+          </div>
+          <p class="ff-hint">例：50 或 0.1</p>
+          <div id="expire-section" style="display:none;">
+            <div class="ff">
+              <select name="expire_preset">
+                <option value="0">永久有效</option>
+                <option value="7">7天</option>
+                <option value="30">30天</option>
+                <option value="90">90天</option>
+                <option value="180">180天</option>
+                <option value="365">365天</option>
+                <option value="custom">自定义...</option>
+              </select>
+              <label>赠送有效期</label>
+            </div>
             <input type="date" name="expire_date" id="expire-date-input" style="display:none;margin-top:8px;">
           </div>
-          <label>备注（写入流水）</label>
-          <input type="text" name="remark" placeholder="如 9 月预付款">
+          <div class="ff">
+            <input type="text" name="remark" placeholder=" ">
+            <label>备注（写入流水）</label>
+          </div>
+          <p class="ff-hint">例：9 月预付款</p>
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>
             <button type="submit" class="btn primary">确认</button>

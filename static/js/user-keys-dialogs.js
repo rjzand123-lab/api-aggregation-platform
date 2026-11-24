@@ -14,18 +14,26 @@
         <p class="modal-sub">密钥由系统自动生成，创建时只展示一次，之后无法找回。</p>
         <form id="create-form">
           <div class="row">
-            <div><label>备注名</label><input type="text" name="name" placeholder="如 我的ChatGPTNextWeb" required></div>
-            <div><label>每日请求上限（0=不限）</label><input type="number" name="daily_limit" value="0" min="0"></div>
+            <div class="ff">
+              <input type="text" name="name" placeholder=" " required>
+              <label>备注名</label>
+            </div>
+            <div class="ff">
+              <input type="number" name="daily_limit" value="0" min="0" placeholder=" ">
+              <label>每日请求上限（0=不限）</label>
+            </div>
           </div>
           <label>模型档位</label>
           <div id="key-tier-checks"></div>
           <p class="modal-sub" style="margin:-2px 0 10px;">可勾选多个模型档位（受账号等级限制），当前等级：${esc(KeyTiers.levelName(me.level))}</p>
           ${me.can_relay ? '<label><input type="checkbox" id="key-relay"> 反代渠道（可与上面档位同时生效；只勾反代=纯反代密钥）</label>' : ''}
-          <label>使用倾向（影响模型列表排序）</label>
-          <select name="prefer">
-            <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
-            <option value="coding">编程倾向（模型按编程参考分从高到低）</option>
-          </select>
+          <div class="ff">
+            <select name="prefer">
+              <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
+              <option value="coding">编程倾向（模型按编程参考分从高到低）</option>
+            </select>
+            <label>使用倾向（影响模型列表排序）</label>
+          </div>
           <label><input type="checkbox" name="ds_opt" value="1"> 启用 DeepSeek 优化（自动注入 thinking + temperature=0.1）</label>
           <label><input type="checkbox" name="rep_detect" value="1"> 启用复读熔断（检测到模型复读死循环时强制截断，防止烧额度；默认关=原样透传）</label>
           <div class="modal-actions">

@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/static/css/admin-layout-components.css">
 <link rel="stylesheet" href="/static/css/admin-layout-responsive.css">
 <link rel="stylesheet" href="/static/css/admin-components.css?v=7">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=1">
 <link rel="stylesheet" href="/static/css/app.css?v=3">
 </head>
 <body data-sidebar="user">
@@ -29,14 +30,26 @@
     <div id="err-box"></div>
     <div id="closed-box" style="display:none;"></div>
     <form id="reg-form">
-      <label>用户名</label>
-      <input type="text" name="username" autocomplete="username" required>
-      <p style="margin:2px 0 10px;font-size:12px;color:var(--ink-dim);">3-50 位，仅限字母、数字、下划线、短横线和中文</p>
-      <label>密码</label>
-      <input type="password" name="password" autocomplete="new-password" required>
-      <p style="margin:2px 0 10px;font-size:12px;color:var(--ink-dim);">8-72 位，须同时包含字母和数字</p>
-      <label>确认密码</label>
-      <input type="password" name="password2" autocomplete="new-password" required>
+      <!-- 浮动标签结构：input 在前、label 紧随其后，placeholder 必须是空格。
+           原来的说明文字从 label 后的小字改为 .ff-hint，位置不变，字号统一。 -->
+      <div>
+        <div class="ff">
+          <input type="text" name="username" autocomplete="username" placeholder=" " required>
+          <label>用户名</label>
+        </div>
+        <p class="ff-hint">3-50 位，仅限字母、数字、下划线、短横线和中文</p>
+      </div>
+      <div>
+        <div class="ff">
+          <input type="password" name="password" autocomplete="new-password" placeholder=" " required>
+          <label>密码</label>
+        </div>
+        <p class="ff-hint">8-72 位，须同时包含字母和数字</p>
+      </div>
+      <div class="ff">
+        <input type="password" name="password2" autocomplete="new-password" placeholder=" " required>
+        <label>确认密码</label>
+      </div>
       <button class="btn btn-primary" type="submit">注册</button>
     </form>
     <p style="margin-top:16px;font-size:13px;color:var(--ink-dim);text-align:center;">已有账号？<a href="login.html">去登录</a></p>

@@ -182,22 +182,32 @@
         <div class="modal-sub">可勾档位由所属用户等级决定；不绑定用户=超级密钥（全权限）。</div>
         <form id="key-form">
           <div class="row">
-            <div><label>备注名</label><input type="text" name="name" placeholder="如 我的ChatGPTNextWeb" required></div>
-            <div><label>每日上限（0=不限）</label><input type="number" name="daily_limit" value="0" min="0"></div>
+            <div class="ff">
+              <input type="text" name="name" placeholder=" " required>
+              <label>备注名</label>
+            </div>
+            <div class="ff">
+              <input type="number" name="daily_limit" value="0" min="0" placeholder=" ">
+              <label>每日上限（0=不限）</label>
+            </div>
           </div>
-          <label>所属用户</label>
-          <select name="user_id">
-            <option value="0">— 超级密钥（全权限）—</option>
-            ${users.map(u => '<option value="' + u.id + '">' + T(u.username) + '（' + KeyTiers.levelName(u.level) + '）</option>').join('')}
-          </select>
+          <div class="ff">
+            <select name="user_id">
+              <option value="0">— 超级密钥（全权限）—</option>
+              ${users.map(u => '<option value="' + u.id + '">' + T(u.username) + '（' + KeyTiers.levelName(u.level) + '）</option>').join('')}
+            </select>
+            <label>所属用户</label>
+          </div>
           <label>模型档位（可多选）</label>
           <div id="key-tier-box"></div>
           <label id="relay-wrap" style="margin-top:8px;display:none;"><input type="checkbox" name="relay" value="1"> 反代渠道（可与档位同时生效；只勾反代=纯反代密钥，仅特权等级可用）</label>
-          <label>使用倾向（影响模型列表排序）</label>
-          <select name="prefer">
-            <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
-            <option value="coding">编程倾向（模型按编程参考分从高到低）</option>
-          </select>
+          <div class="ff">
+            <select name="prefer">
+              <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
+              <option value="coding">编程倾向（模型按编程参考分从高到低）</option>
+            </select>
+            <label>使用倾向（影响模型列表排序）</label>
+          </div>
           <label><input type="checkbox" name="ds_opt" value="1"> 启用 DeepSeek 优化（自动注入 thinking + temperature=0.1）</label>
           <label><input type="checkbox" name="rep_detect" value="1"> 启用复读熔断（检测到模型复读死循环时强制截断，防止烧额度；默认关=原样透传）</label>
           <p class="modal-sub" style="margin-top:10px;">密钥由系统自动生成，创建时只展示一次，之后无法找回。</p>

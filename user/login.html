@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/static/css/admin-layout-components.css">
 <link rel="stylesheet" href="/static/css/admin-layout-responsive.css">
 <link rel="stylesheet" href="/static/css/admin-components.css?v=7">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=1">
 <link rel="stylesheet" href="/static/css/app.css?v=3">
 </head>
 <body data-sidebar="user">
@@ -28,10 +29,16 @@
     </div>
     <div id="err-box"></div>
     <form id="login-form">
-      <label>用户名</label>
-      <input type="text" name="username" autocomplete="username" required>
-      <label>密码</label>
-      <input type="password" name="password" autocomplete="current-password" required>
+      <!-- 浮动标签：input 必须在前、label 紧随其后（CSS 用相邻兄弟选择器），
+           且 placeholder 必须是一个空格，否则 :placeholder-shown 恒为 false。 -->
+      <div class="ff">
+        <input type="text" name="username" autocomplete="username" placeholder=" " required>
+        <label>用户名</label>
+      </div>
+      <div class="ff">
+        <input type="password" name="password" autocomplete="current-password" placeholder=" " required>
+        <label>密码</label>
+      </div>
       <button class="btn btn-primary" type="submit">登录</button>
     </form>
     <p style="margin-top:16px;font-size:13px;color:var(--ink-dim);text-align:center;">没有账号？<a href="register.html">立即注册</a>，或联系管理员开通</p>

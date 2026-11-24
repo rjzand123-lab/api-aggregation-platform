@@ -254,22 +254,43 @@ window.PriceDialog = (() => {
           空闲时段留空 = 不分峰谷。
         </p>
         <form id="pg-form">
-          <label>范围</label>
-          <input type="text" value="${g.source_id === null ? '全站默认' : T(g.source_name || ('源#' + g.source_id))}" disabled>
-          <label>输入单价</label>
-          <input type="number" name="input_price" step="0.01" min="0" value="${v(g.input_price)}">
-          <label>输出单价</label>
-          <input type="number" name="output_price" step="0.01" min="0" value="${v(g.output_price)}">
-          <label>缓存命中单价</label>
-          <input type="number" name="cached_price" step="0.01" min="0" value="${v(g.cached_price)}">
-          <label>空闲时段：输入 / 输出 / 缓存命中（留空=不分峰谷）</label>
-          <div class="row">
-            <input type="number" name="input_price_offpeak" step="0.01" min="0" placeholder="留空" value="${v(g.input_price_offpeak)}">
-            <input type="number" name="output_price_offpeak" step="0.01" min="0" placeholder="留空" value="${v(g.output_price_offpeak)}">
-            <input type="number" name="cached_price_offpeak" step="0.01" min="0" placeholder="留空" value="${v(g.cached_price_offpeak)}">
+          <!-- 浮动标签：input 在前、label 紧随其后，placeholder 必须是一个空格 -->
+          <div class="ff">
+            <input type="text" value="${g.source_id === null ? '全站默认' : T(g.source_name || ('源#' + g.source_id))}" disabled placeholder=" ">
+            <label>范围</label>
           </div>
-          <label>价格表名称 <span class="fld-tip">给人看的标签，不影响金额</span></label>
-          <input type="text" name="remark" maxlength="100" value="${T(g.name || '')}" placeholder="如：DeepSeek 官方价">
+          <div class="ff">
+            <input type="number" name="input_price" step="0.01" min="0" value="${v(g.input_price)}" placeholder=" ">
+            <label>输入单价</label>
+          </div>
+          <div class="ff">
+            <input type="number" name="output_price" step="0.01" min="0" value="${v(g.output_price)}" placeholder=" ">
+            <label>输出单价</label>
+          </div>
+          <div class="ff">
+            <input type="number" name="cached_price" step="0.01" min="0" value="${v(g.cached_price)}" placeholder=" ">
+            <label>缓存命中单价</label>
+          </div>
+          <div class="ff-row">
+            <div class="ff">
+              <input type="number" name="input_price_offpeak" step="0.01" min="0" value="${v(g.input_price_offpeak)}" placeholder=" ">
+              <label>空闲输入</label>
+            </div>
+            <div class="ff">
+              <input type="number" name="output_price_offpeak" step="0.01" min="0" value="${v(g.output_price_offpeak)}" placeholder=" ">
+              <label>空闲输出</label>
+            </div>
+            <div class="ff">
+              <input type="number" name="cached_price_offpeak" step="0.01" min="0" value="${v(g.cached_price_offpeak)}" placeholder=" ">
+              <label>空闲缓存命中</label>
+            </div>
+          </div>
+          <p class="ff-hint">空闲时段：留空 = 不分峰谷</p>
+          <div class="ff">
+            <input type="text" name="remark" maxlength="100" value="${T(g.name || '')}" placeholder=" ">
+            <label>价格表名称</label>
+          </div>
+          <p class="ff-hint">给人看的标签，不影响金额。如：DeepSeek 官方价</p>
           <label style="margin-top:10px;"><input type="checkbox" name="enabled" ${g.enabled ? 'checked' : ''}>启用</label>
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>

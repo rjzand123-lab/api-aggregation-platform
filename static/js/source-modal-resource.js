@@ -70,8 +70,9 @@ const SourceModalResource = (() => {
 
           ${sec(1, '基本信息', '用于在列表中识别这个源', `
           <div class="fgrid">
-            <div class="fld"><label>名称</label><input type="text" name="name" value="${App.esc(v(src?.name))}" placeholder="如：日日新 / DeepSeek 官方" required></div>
-            <div class="fld"><label>优先级 <span class="fld-tip">数字越小越先用</span></label><input type="number" name="priority" value="${v(src?.priority) || 100}"></div>
+            <div class="fld"><label>名称</label><input type="text" name="name" value="${App.esc(v(src?.name))}" placeholder=" " required>
+              <p class="fld-hint">如：日日新 / DeepSeek 官方</p></div>
+            <div class="fld"><label>优先级 <span class="fld-tip">数字越小越先用</span></label><input type="number" name="priority" value="${v(src?.priority) || 100}" placeholder=" "></div>
             ${isAdmin ? tierField : ''}
             <div class="fld"><label>上游协议</label>
               <select name="protocol">
@@ -85,28 +86,30 @@ const SourceModalResource = (() => {
           ${sec(2, '连接配置', '上游地址与网络选项', `
           <div class="fgrid">
             <div class="fld wide"><label>上游完整 URL <span class="fld-tip">必须含接口路径</span></label>
-              <input type="text" name="base_url" value="${App.esc(v(src?.base_url))}" placeholder="https://api.deepseek.com/v1/chat/completions" required>
+              <input type="text" name="base_url" value="${App.esc(v(src?.base_url))}" placeholder=" " required>
+              <p class="fld-hint">如 https://api.deepseek.com/v1/chat/completions</p>
             </div>
             <div class="fld"><label>余额查询 URL <span class="fld-tip">可选</span></label>
-              <input type="text" name="balance_url" value="${App.esc(v(src?.balance_url))}" placeholder="https://api.deepseek.com/user/balance">
+              <input type="text" name="balance_url" value="${App.esc(v(src?.balance_url))}" placeholder=" ">
+              <p class="fld-hint">如 https://api.deepseek.com/user/balance</p>
             </div>
             <div class="fld"><label>限流状态码 <span class="fld-tip">留空 = 仅 429</span></label>
-              <input type="text" name="rate_limit_codes" value="${App.esc(v(src?.rate_limit_codes))}" placeholder="如 429,503">
-              <p class="fld-hint">该源返回这些状态码时视为「限流」：该密钥冷却 60 秒并自动换下一个密钥重试。</p>
+              <input type="text" name="rate_limit_codes" value="${App.esc(v(src?.rate_limit_codes))}" placeholder=" ">
+              <p class="fld-hint">如 429,503。该源返回这些状态码时视为「限流」：该密钥冷却 60 秒并自动换下一个密钥重试。</p>
             </div>
             <div class="fld"><label>额度耗尽状态码 <span class="fld-tip">留空 = 仅 402</span></label>
-              <input type="text" name="quota_exhausted_codes" value="${App.esc(v(src?.quota_exhausted_codes))}" placeholder="如 402,403">
-              <p class="fld-hint">每日额度用完时上游返回的状态码。命中后该密钥冷却到下面的「额度刷新整点」，
+              <input type="text" name="quota_exhausted_codes" value="${App.esc(v(src?.quota_exhausted_codes))}" placeholder=" ">
+              <p class="fld-hint">如 402,403。每日额度用完时上游返回的状态码。命中后该密钥冷却到下面的「额度刷新整点」，
                 期间直接越过；所有密钥都不可用时对客户端返回 429。</p>
             </div>
             <div class="fld"><label>额度耗尽关键词 <span class="fld-tip">留空 = 内置一组</span></label>
-              <input type="text" name="quota_reset_keywords" value="${App.esc(v(src?.quota_reset_keywords))}" placeholder="如 insufficient_quota,额度已用完">
-              <p class="fld-hint">响应体命中这些词（逗号分隔）也判定为额度耗尽。各家文案不统一，
+              <input type="text" name="quota_reset_keywords" value="${App.esc(v(src?.quota_reset_keywords))}" placeholder=" ">
+              <p class="fld-hint">如 insufficient_quota,额度已用完。响应体命中这些词（逗号分隔）也判定为额度耗尽。各家文案不统一，
                 建议按本渠道实际返回填写；留空用内置清单。</p>
             </div>
             <div class="fld"><label>额度刷新整点 <span class="fld-tip">0-23，默认 0 = 零点</span></label>
               <input type="number" name="quota_reset_hour" min="0" max="23" step="1"
-                     value="${App.esc(v(src?.quota_reset_hour) === '' ? 0 : v(src?.quota_reset_hour))}">
+                     value="${App.esc(v(src?.quota_reset_hour) === '' ? 0 : v(src?.quota_reset_hour))}" placeholder=" ">
               <p class="fld-hint">魔塔社区这类「每日额度」渠道在此填刷新时刻。额度耗尽后冷却到该时刻自动恢复；
                 各渠道刷新时间不同，所以按源单独设置。</p>
             </div>
@@ -133,13 +136,16 @@ const SourceModalResource = (() => {
           ${sec(5, '高级选项', '不填保持默认', `
           <div class="fgrid">
             <div class="fld"><label>模型映射 <span class="fld-tip">JSON 对象，可选</span></label>
-              <textarea name="model_map" placeholder='{"glm-4":"glm-4.7-flash"}'>${App.esc(v(src?.model_map))}</textarea>
+              <textarea name="model_map" placeholder=" ">${App.esc(v(src?.model_map))}</textarea>
+              <p class="fld-hint">如 {"glm-4":"glm-4.7-flash"}</p>
             </div>
             <div class="fld"><label>附加请求头 <span class="fld-tip">JSON 对象，可选</span></label>
-              <textarea name="extra_headers" placeholder='{"X-Api-Key":"sk-xxx"}'>${App.esc(v(src?.extra_headers))}</textarea>
+              <textarea name="extra_headers" placeholder=" ">${App.esc(v(src?.extra_headers))}</textarea>
+              <p class="fld-hint">如 {"X-Api-Key":"sk-xxx"}</p>
             </div>
             <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
-              <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars))}" placeholder="留空 = 不裁剪">
+              <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars))}" placeholder=" ">
+              <p class="fld-hint">留空 = 不裁剪</p>
             </div>
             <div class="fld"><label>会话粘性 <span class="fld-tip">同一对话固定用同一密钥</span></label>
               <select name="session_affinity">

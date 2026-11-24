@@ -163,14 +163,22 @@
         <button class="modal-close" data-close>×</button>
         <h3>新建用户</h3>
         <form id="user-form">
-          <label>用户名（3-50位字母数字下划线）</label>
-          <input type="text" name="username" required>
-          <label>密码（8-72位，须含字母和数字）</label>
-          <input type="password" name="password" required>
-          <label>等级</label>
-          <select name="level" title="等级决定该用户可勾选的密钥档位">
-            ${KeyTiers.LEVELS.map((name, i) => `<option value="${i}">${T(name)}</option>`).join('')}
-          </select>
+          <div class="ff">
+            <input type="text" name="username" placeholder=" " required>
+            <label>用户名</label>
+          </div>
+          <p class="ff-hint">3-50 位，仅限字母、数字、下划线</p>
+          <div class="ff">
+            <input type="password" name="password" placeholder=" " required>
+            <label>密码</label>
+          </div>
+          <p class="ff-hint">8-72 位，须同时包含字母和数字</p>
+          <div class="ff">
+            <select name="level" title="等级决定该用户可勾选的密钥档位">
+              ${KeyTiers.LEVELS.map((name, i) => `<option value="${i}">${T(name)}</option>`).join('')}
+            </select>
+            <label>等级</label>
+          </div>
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>
             <button type="submit" class="btn primary">创建</button>

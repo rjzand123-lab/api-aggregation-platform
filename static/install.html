@@ -54,6 +54,23 @@
   .row>div{flex:1}
   .row>div.narrow{flex:0 0 120px}
 
+  /* ---------- 浮动标签（与全站 .ff 同形态，但走本页浅色主题变量） ----------
+     空且未聚焦 → 标签居中当 placeholder；聚焦或有内容 → 缩小浮到框内顶部。 */
+  .ff{position:relative;min-width:0}
+  .ff>input{padding:18px 12px 7px;box-sizing:border-box}
+  .ff>label{
+    position:absolute;left:12px;top:50%;transform:translateY(-50%);
+    margin:0;font-size:14px;font-weight:400;color:var(--muted);
+    line-height:1.2;white-space:nowrap;pointer-events:none;
+    transition:top .14s ease,font-size .14s ease,color .14s ease,transform .14s ease;
+  }
+  .ff>input:focus+label,
+  .ff>input:not(:placeholder-shown)+label{
+    top:9px;transform:translateY(-50%);font-size:10.5px;color:var(--primary);
+  }
+  .ff>input:not(:focus):not(:placeholder-shown)+label{color:var(--muted)}
+  .ff-hint{margin:5px 0 0;font-size:12px;color:var(--muted);line-height:1.55}
+
   .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:22px}
   .btn{
     padding:10px 20px;border-radius:10px;border:1px solid transparent;cursor:pointer;
@@ -108,28 +125,31 @@
 
     <!-- 步骤 1：数据库配置 -->
     <section id="stepDB">
+      <!-- 浮动标签：控件在前、label 紧随其后，placeholder 必须是一个空格。
+           安装页是独立的浅色主题（不加载 admin-theme.css），
+           因此浮动标签样式在本页 <style> 里单独定义，变量用本页的 --line/--text/--primary。 -->
       <div class="row">
-        <div><label>数据库主机</label><input type="text" id="f-host" value="localhost"></div>
-        <div class="narrow"><label>端口</label><input type="number" id="f-port" value="3306"></div>
+        <div class="ff"><input type="text" id="f-host" value="localhost" placeholder=" "><label>数据库主机</label></div>
+        <div class="ff narrow"><input type="number" id="f-port" value="3306" placeholder=" "><label>端口</label></div>
       </div>
-      <label>数据库名 <span class="hint">不存在会自动创建</span></label>
-      <input type="text" id="f-name" placeholder="例如 api_yiqion_cn">
-      <label>数据库用户名</label>
-      <input type="text" id="f-user" placeholder="例如 api_yiqion_cn">
-      <label>数据库密码</label>
-      <input type="password" id="f-pass" placeholder="留空表示无密码">
+      <div class="ff"><input type="text" id="f-name" placeholder=" "><label>数据库名</label></div>
+      <p class="ff-hint">不存在会自动创建。例如 api_yiqion_cn</p>
+      <div class="ff"><input type="text" id="f-user" placeholder=" "><label>数据库用户名</label></div>
+      <p class="ff-hint">例如 api_yiqion_cn</p>
+      <div class="ff"><input type="password" id="f-pass" placeholder=" "><label>数据库密码</label></div>
+      <p class="ff-hint">留空表示无密码</p>
 
       <div class="row">
-        <div><label>Redis 主机 <span class="hint">可选</span></label><input type="text" id="f-redis-host" value="127.0.0.1"></div>
-        <div class="narrow"><label>端口</label><input type="number" id="f-redis-port" value="6379"></div>
+        <div class="ff"><input type="text" id="f-redis-host" value="127.0.0.1" placeholder=" "><label>Redis 主机（可选）</label></div>
+        <div class="ff narrow"><input type="number" id="f-redis-port" value="6379" placeholder=" "><label>端口</label></div>
       </div>
-      <label>Redis 键前缀 <span class="hint">主站与备份站必须不同</span></label>
-      <input type="text" id="f-redis-prefix" value="aiapi:">
+      <div class="ff"><input type="text" id="f-redis-prefix" value="aiapi:" placeholder=" "><label>Redis 键前缀</label></div>
+      <p class="ff-hint">主站与备份站必须不同</p>
 
-      <label>管理员用户名 <span class="hint">留空默认 admin</span></label>
-      <input type="text" id="f-admin-user" placeholder="admin">
-      <label>管理员密码 <span class="hint">留空自动生成 16 位随机密码</span></label>
-      <input type="password" id="f-admin-pass" placeholder="留空则自动生成">
+      <div class="ff"><input type="text" id="f-admin-user" placeholder=" "><label>管理员用户名</label></div>
+      <p class="ff-hint">留空默认 admin</p>
+      <div class="ff"><input type="password" id="f-admin-pass" placeholder=" "><label>管理员密码</label></div>
+      <p class="ff-hint">留空自动生成 16 位随机密码</p>
 
       <div id="db-msg" class="msg"></div>
       <div class="actions">

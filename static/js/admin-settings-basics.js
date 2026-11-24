@@ -31,10 +31,11 @@ const AdminSettingsBasics = (() => {
         管理端与个人中心各自独立的会话空闲超时：超过设定分钟数没有任何操作即自动登出
         （<b>0 = 不限制</b>，默认）。适用于共用电脑或公网环境，降低会话被他人继续使用的风险。
       </p>
-      <form id="idle-form" style="display:flex;gap:10px;align-items:flex-end;">
-        <div style="flex:1;">
+      <form id="idle-form" style="display:flex;gap:10px;align-items:flex-start;">
+        <!-- 浮动标签：input 在前、label 紧随其后，placeholder 必须是一个空格 -->
+        <div class="ff" style="flex:1;">
+          <input type="number" name="minutes" min="0" max="10080" value="${+d.idle_timeout}" placeholder=" " required>
           <label>空闲超时（分钟）</label>
-          <input type="number" name="minutes" min="0" max="10080" value="${+d.idle_timeout}" required>
         </div>
         <button class="btn primary" type="submit">保存会话设置</button>
       </form>
@@ -52,9 +53,9 @@ const AdminSettingsBasics = (() => {
         每日签到：登录用户在「我的钱包」页每日可签到一次，金额在设置区间内随机。
       </p>
       <form id="marketing-form" style="display:grid;gap:12px;">
-        <div>
+        <div class="ff">
+          <input type="number" name="signup_bonus" min="0" max="1000" step="0.01" value="${m.signup_bonus}" placeholder=" ">
           <label>注册赠额（元）</label>
-          <input type="number" name="signup_bonus" min="0" max="1000" step="0.01" value="${m.signup_bonus}">
         </div>
         <div style="display:flex;gap:16px;align-items:center;">
           <label style="display:flex;align-items:center;gap:6px;margin:0;">
@@ -63,18 +64,20 @@ const AdminSettingsBasics = (() => {
           </label>
         </div>
         <div style="display:flex;gap:10px;">
-          <div style="flex:1;">
+          <div class="ff" style="flex:1;">
+            <input type="number" name="checkin_min" min="0" max="100" step="0.01" value="${m.checkin_min}" placeholder=" ">
             <label>签到金额下限（元）</label>
-            <input type="number" name="checkin_min" min="0" max="100" step="0.01" value="${m.checkin_min}">
           </div>
-          <div style="flex:1;">
+          <div class="ff" style="flex:1;">
+            <input type="number" name="checkin_max" min="0" max="100" step="0.01" value="${m.checkin_max}" placeholder=" ">
             <label>签到金额上限（元）</label>
-            <input type="number" name="checkin_max" min="0" max="100" step="0.01" value="${m.checkin_max}">
           </div>
         </div>
         <div>
-          <label>赠送额度默认有效期（天）</label>
-          <input type="number" name="grant_expire_days" min="0" max="3650" step="1" value="${m.grant_expire_days ?? 0}">
+          <div class="ff">
+            <input type="number" name="grant_expire_days" min="0" max="3650" step="1" value="${m.grant_expire_days ?? 0}" placeholder=" ">
+            <label>赠送额度默认有效期（天）</label>
+          </div>
           <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">
             <b>0 = 永久有效。</b>只影响<b>以后新发</b>的赠送（注册赠额、签到、后台赠送）里
             <b>没有单独指定有效期</b>的那些。<br>

@@ -38,19 +38,21 @@ const AdminSettingsCdn = (() => {
       </p>
       <form id="cdn-form" style="display:grid;gap:12px;">
         <div style="display:flex;gap:12px;flex-wrap:wrap;">
-          <div style="flex:1;min-width:220px;">
-            <label for="cdn-mode">模式</label>
+          <div class="ff" style="flex:1;min-width:220px;">
             <select id="cdn-mode" name="mode">${options(MODES, mode)}</select>
+            <label for="cdn-mode">模式</label>
           </div>
-          <div style="flex:1;min-width:220px;">
-            <label for="cdn-header">透传头（反向代理模式读取）</label>
+          <div class="ff" style="flex:1;min-width:220px;">
             <select id="cdn-header" name="ip_header">${options(HEADERS, header)}</select>
+            <label for="cdn-header">透传头（反向代理模式读取）</label>
           </div>
         </div>
         <div>
-          <label for="cdn-cidrs">可信网段（逗号分隔 IP / CIDR）</label>
-          <textarea id="cdn-cidrs" name="trusted_cidrs" rows="3" placeholder="例如：104.16.0.0/13, 2606:4700::/32, 192.168.1.0/24"
-            style="width:100%;box-sizing:border-box;">${T(c.cdn_trusted_cidrs || '')}</textarea>
+          <div class="ff">
+            <textarea id="cdn-cidrs" name="trusted_cidrs" rows="3" placeholder=" ">${T(c.cdn_trusted_cidrs || '')}</textarea>
+            <label for="cdn-cidrs">可信网段（逗号分隔 IP / CIDR）</label>
+          </div>
+          <p class="ff-hint">例如：104.16.0.0/13, 2606:4700::/32, 192.168.1.0/24</p>
           <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">
             Cloudflare 模式留空时自动使用内置官方网段；反向代理模式留空则不采信透传头。
             每项必须是合法 IP 或 CIDR，最多 2000 字符。

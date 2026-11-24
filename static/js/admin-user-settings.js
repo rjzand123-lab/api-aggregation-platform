@@ -90,7 +90,11 @@ const AdminUserSettings = (() => {
         <div class="usec">
           <label style="margin-top:0;">重置密码</label>
           <form id="uset-pass">
-            <input type="password" name="password" placeholder="新密码（8-72位，须含字母和数字）" required>
+            <div class="ff">
+              <input type="password" name="password" placeholder=" " required>
+              <label>新密码</label>
+            </div>
+            <p class="ff-hint">8-72 位，须同时包含字母和数字</p>
             <button type="submit" class="btn ghost sm" style="margin-top:8px;">重置密码</button>
           </form>
         </div>

@@ -140,26 +140,30 @@ const AdminUserGrant = (() => {
         </div>
 
         <div class="usec">
-          <label style="margin-top:0;">token 总额度
-            <span class="fld-tip">0 = 不限量；用完自动回落到原等级</span></label>
-          <input type="number" id="ugrant-limit" min="0" step="1000"
-            value="${g.exists ? +g.token_limit : 1000000}" placeholder="例如 1000000">
-        </div>
-
-        <div class="usec">
-          <label style="margin-top:0;">扣费模式
-            <span class="fld-tip">仅对「超出原等级」的调用生效</span></label>
-          <select id="ugrant-mode">${modeOpts}</select>
+          <!-- 分节标题保留（用于把「额度/扣费/有效期」几组分开），
+               字段本身的说明交给浮动标签，避免同一句话出现两遍 -->
+          <label style="margin-top:0;">额度与扣费</label>
+          <div class="ff">
+            <input type="number" id="ugrant-limit" min="0" step="1000"
+              value="${g.exists ? +g.token_limit : 1000000}" placeholder=" ">
+            <label>token 总额度</label>
+          </div>
+          <p class="ff-hint">0 = 不限量；用完自动回落到原等级。例：1000000</p>
+          <div class="ff" style="margin-top:12px;">
+            <select id="ugrant-mode">${modeOpts}</select>
+            <label>扣费模式</label>
+          </div>
           <p class="hint" style="margin:6px 0 0;">半价 = 按模型原价的 50% 结算（峰谷各按其时段单价）；等级折扣与它取较低者。</p>
         </div>
 
         <div class="usec">
           <label style="margin-top:0;">有效期</label>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <input type="number" id="ugrant-days" min="0" max="3650" style="max-width:120px;"
-              value="${d.default_expire_days || 7}" placeholder="天数">
-            <span class="muted">天后到期（0 = 永不过期）</span>
+          <div class="ff" style="max-width:180px;">
+            <input type="number" id="ugrant-days" min="0" max="3650"
+              value="${d.default_expire_days || 7}" placeholder=" ">
+            <label>有效天数</label>
           </div>
+          <p class="ff-hint">天后到期（0 = 永不过期）</p>
         </div>
 
         <div class="usec">

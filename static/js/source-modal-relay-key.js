@@ -20,9 +20,11 @@ const RelayKey = (() => {
 
   /** 顶部：API Key 输入 + 验证按钮 + 验证状态 */
   const topHtml = () => `
-    <label>API Key</label>
-    <input type="password" id="relay-apikey" autocomplete="off" spellcheck="false"
-      placeholder="粘贴该服务商控制台生成的 API Key">
+    <div class="ff">
+      <input type="password" id="relay-apikey" autocomplete="off" spellcheck="false" placeholder=" ">
+      <label>API Key</label>
+    </div>
+    <p class="ff-hint">粘贴该服务商控制台生成的 API Key</p>
     <div class="row" style="margin-top:10px;">
       <div>
         <button type="button" class="btn primary" id="relay-key-probe" style="width:100%;">验证并获取模型列表</button>

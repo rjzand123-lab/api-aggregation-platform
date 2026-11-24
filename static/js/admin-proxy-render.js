@@ -66,20 +66,35 @@
           </div>
         </div>
         <div id="manual-panel" style="${currentMode === 'off' ? '' : 'display:none;'}">
-          <label>代理类型</label>
-          <select id="m_type">
-            <option value="http" ${p.type === 'http' ? 'selected' : ''}>HTTP</option>
-            <option value="https" ${p.type === 'https' ? 'selected' : ''}>HTTPS</option>
-            <option value="socks5" ${p.type === 'socks5' ? 'selected' : ''}>SOCKS5</option>
-            <option value="socks4" ${p.type === 'socks4' ? 'selected' : ''}>SOCKS4</option>
-          </select>
-          <div class="row">
-            <div><label>代理地址（主机/IP）</label><input type="text" id="m_host" value="${T(p.host || '')}" placeholder="如 127.0.0.1"></div>
-            <div><label>端口</label><input type="number" id="m_port" value="${T(p.port || '')}" min="1" max="65535"></div>
+          <div class="ff">
+            <select id="m_type">
+              <option value="http" ${p.type === 'http' ? 'selected' : ''}>HTTP</option>
+              <option value="https" ${p.type === 'https' ? 'selected' : ''}>HTTPS</option>
+              <option value="socks5" ${p.type === 'socks5' ? 'selected' : ''}>SOCKS5</option>
+              <option value="socks4" ${p.type === 'socks4' ? 'selected' : ''}>SOCKS4</option>
+            </select>
+            <label>代理类型</label>
           </div>
           <div class="row">
-            <div><label>用户名（可选）</label><input type="text" id="m_user" value="${T(p.user || '')}" autocomplete="off"></div>
-            <div><label>密码（可选）</label><input type="password" id="m_pass" value="${T(p.pass || '')}" autocomplete="new-password"></div>
+            <div class="ff">
+              <input type="text" id="m_host" value="${T(p.host || '')}" placeholder=" ">
+              <label>代理地址（主机/IP）</label>
+            </div>
+            <div class="ff">
+              <input type="number" id="m_port" value="${T(p.port || '')}" min="1" max="65535" placeholder=" ">
+              <label>端口</label>
+            </div>
+          </div>
+          <p class="ff-hint">例：127.0.0.1</p>
+          <div class="row">
+            <div class="ff">
+              <input type="text" id="m_user" value="${T(p.user || '')}" autocomplete="off" placeholder=" ">
+              <label>用户名（可选）</label>
+            </div>
+            <div class="ff">
+              <input type="password" id="m_pass" value="${T(p.pass || '')}" autocomplete="new-password" placeholder=" ">
+              <label>密码（可选）</label>
+            </div>
           </div>
           <p class="hint">留空代理地址 = 不使用代理（所有源直连）。</p>
         </div>

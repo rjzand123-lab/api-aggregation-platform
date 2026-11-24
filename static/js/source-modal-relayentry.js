@@ -46,10 +46,11 @@ const SourceModalRelayEntry = (() => {
           ${sec(1, '渠道信息', '用于在列表中识别这个渠道', `
           <div class="fgrid">
             <div class="fld"><label>名称 <span class="fld-tip">选协议后自动带出，可改</span></label>
-              <input type="text" name="name" value="${App.esc(v(src?.name))}" placeholder="如：Trae 主账号" required>
+              <input type="text" name="name" value="${App.esc(v(src?.name))}" placeholder=" " required>
+              <p class="fld-hint">如：Trae 主账号</p>
             </div>
             <div class="fld"><label>优先级 <span class="fld-tip">数字越小越先用</span></label>
-              <input type="number" name="priority" value="${v(src?.priority) || 100}">
+              <input type="number" name="priority" value="${v(src?.priority) || 100}" placeholder=" ">
             </div>
             <div class="fld"><label>模型分类 <span class="fld-tip">决定哪个档位的密钥可调用</span></label>
               <select name="tier">
@@ -95,11 +96,13 @@ const SourceModalRelayEntry = (() => {
           <div class="fgrid">
 
             <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
-              <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars))}" placeholder="留空 = 不裁剪">
+              <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars))}" placeholder=" ">
+              <p class="fld-hint">留空 = 不裁剪</p>
               <p class="fld-hint">发往上游前把消息裁到该字符数以内。Trae 实测约 2.3 万字符可过、2.5 万起报 4026，建议 18000。</p>
             </div>
             <div class="fld"><label>限流状态码 <span class="fld-tip">留空 = 仅 429</span></label>
-              <input type="text" name="rate_limit_codes" value="${App.esc(v(src?.rate_limit_codes))}" placeholder="如 429,503">
+              <input type="text" name="rate_limit_codes" value="${App.esc(v(src?.rate_limit_codes))}" placeholder=" ">
+              <p class="fld-hint">如 429,503</p>
             </div>
             <!-- 额度耗尽识别（2026-11-24 补齐）
                  反代渠道正是最容易撞「每日额度用完」的形态（WorkBuddy 一天有上限），
@@ -107,16 +110,18 @@ const SourceModalRelayEntry = (() => {
                  保存时这三个字段被后端跳过，界面显示旧值，看起来像「改了没生效」。
                  现在两个弹窗的字段集合保持一致。 -->
             <div class="fld"><label>额度耗尽状态码 <span class="fld-tip">留空 = 仅 402</span></label>
-              <input type="text" name="quota_exhausted_codes" value="${App.esc(v(src?.quota_exhausted_codes))}" placeholder="如 402,403">
+              <input type="text" name="quota_exhausted_codes" value="${App.esc(v(src?.quota_exhausted_codes))}" placeholder=" ">
+              <p class="fld-hint">如 402,403</p>
               <p class="fld-hint">每日额度用完时上游返回的状态码。命中后该密钥冷却到「额度刷新整点」，期间直接越过。</p>
             </div>
             <div class="fld"><label>额度耗尽关键词 <span class="fld-tip">留空 = 内置一组</span></label>
-              <input type="text" name="quota_reset_keywords" value="${App.esc(v(src?.quota_reset_keywords))}" placeholder="如 insufficient_quota,额度已用完">
+              <input type="text" name="quota_reset_keywords" value="${App.esc(v(src?.quota_reset_keywords))}" placeholder=" ">
+              <p class="fld-hint">如 insufficient_quota,额度已用完</p>
               <p class="fld-hint">响应体命中这些词也判定为额度耗尽。各家文案不统一，建议按本渠道实际返回填写。</p>
             </div>
             <div class="fld"><label>额度刷新整点 <span class="fld-tip">0-23，默认 0 = 零点</span></label>
               <input type="number" name="quota_reset_hour" min="0" max="23" step="1"
-                     value="${App.esc(v(src?.quota_reset_hour) === '' ? 0 : v(src?.quota_reset_hour))}">
+                     value="${App.esc(v(src?.quota_reset_hour) === '' ? 0 : v(src?.quota_reset_hour))}" placeholder=" ">
               <p class="fld-hint">每日额度渠道在此填刷新时刻，额度耗尽后冷却到该时刻自动恢复。</p>
             </div>
             <label class="fcheck wide"><input type="checkbox" name="use_proxy" ${src?.use_proxy ? 'checked' : ''}> 走代理</label>

@@ -1,0 +1,227 @@
+/* ============================================================
+   表单浮动标签（浮动标签输入框 · 全站表单统一形态）
+   ------------------------------------------------------------
+   职责：为「标签 + 输入控件」提供统一的浮动标签外观。
+   与 admin-components.css 里的 .flabel 分工不同：
+     · .flabel —— 模型列表里的极窄内联小控件（11px，标签骑在边框线上）
+     · .ff     —— 常规表单字段（13px，标签浮到框内顶部，整行宽）
+   两者都做「标签常驻」，但密度与尺寸不同，不要互相复用。
+
+   形态（Material filled 变体）：
+     · 空且未聚焦 → 标签垂直居中，当 placeholder 用
+     · 聚焦 或 有内容 → 标签缩小并上移到输入框内顶部，一直显示
+   为什么不用「标签骑在边框线上 + 背景挖洞」那套：
+     本项目的输入框底色是 var(--bg-2)，而字段可能落在卡片
+     （var(--panel)）或弹窗（var(--panel)）里，标签的挖洞底色
+     很难在所有容器上都与父背景一致，容易出现「标签后一块色差」。
+     填充式把标签放在框内，天然无此问题。
+
+   HTML 结构（必须严格遵守）：
+     <div class="ff">
+       <input type="text" placeholder=" " ...>
+       <label>字段名</label>
+     </div>
+     <p class="ff-hint">原 placeholder 里的提示语</p>
+
+   两个硬性约束（错一个标签就会一直浮着不落回中间）：
+     ① 控件必须带 placeholder=" "（一个空格）。
+        CSS 依赖 :placeholder-shown 判断「空且未聚焦」，
+        没有 placeholder 属性时该伪类恒为 false，标签永远浮起。
+     ② label 必须是控件的**相邻后置兄弟**（CSS 用 + 选择器）。
+   ============================================================ */
+
+/* ---------- 容器 ---------- */
+.ff {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+/* ---------- 控件本体 ---------- */
+/* 顶部内边距留给浮起的标签；底部略大于顶部，文字视觉上仍居中 */
+.ff > input,
+.ff > select,
+.ff > textarea {
+  width: 100%;
+  box-sizing: border-box;
+  /* 上 18px 放标签，下 7px 保持呼吸感 */
+  padding: 18px 11px 7px;
+  background: var(--bg-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  font-family: inherit;
+  line-height: 1.4;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.ff > input:focus,
+.ff > select:focus,
+.ff > textarea:focus {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 3px rgba(var(--amber-rgb), .14);
+}
+
+/* 文本域天然更高，标签位置仍由同一个规则控制 */
+.ff > textarea {
+  min-height: 84px;
+  resize: vertical;
+  line-height: 1.65;
+}
+
+/* 下拉框永远有值 → 标签恒浮起，因此固定给足顶部内边距 */
+.ff > select {
+  padding-top: 18px;
+  /* 保留原生箭头区域，避免与右侧文字挤在一起 */
+  padding-right: 32px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%),
+    linear-gradient(135deg, var(--ink-dim) 50%, transparent 50%);
+  background-position: calc(100% - 18px) calc(50% + 3px), calc(100% - 13px) calc(50% + 3px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+/* ---------- 标签：默认居中（当 placeholder） ---------- */
+.ff > label {
+  position: absolute;
+  /* 与输入框左内边距对齐（11px）后再留 1px，视觉上与文字左缘齐平 */
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-faint);
+  letter-spacing: 0;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: top .14s ease, font-size .14s ease, color .14s ease, transform .14s ease;
+}
+
+/* ---------- 浮起态：聚焦 或 有内容 或 下拉框 ---------- */
+/* 标签落在顶部内边距区间内，不压住输入文字 */
+.ff > input:focus + label,
+.ff > input:not(:placeholder-shown) + label,
+.ff > textarea:focus + label,
+.ff > textarea:not(:placeholder-shown) + label,
+.ff > select + label {
+  top: 9px;
+  transform: translateY(-50%);
+  font-size: 10.5px;
+  color: var(--amber);
+}
+
+/* 聚焦时标签用强调色；已有内容但未聚焦时回到次要色，
+   避免满屏都在用高亮色喊「这里被填过了」 */
+.ff > input:not(:focus):not(:placeholder-shown) + label,
+.ff > textarea:not(:focus):not(:placeholder-shown) + label,
+.ff > select:not(:focus) + label {
+  color: var(--ink-dim);
+}
+
+/* ---------- 禁用态 ---------- */
+.ff > input:disabled,
+.ff > select:disabled,
+.ff > textarea:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+.ff > input:disabled + label,
+.ff > select:disabled + label,
+.ff > textarea:disabled + label {
+  opacity: .6;
+}
+
+/* ---------- 校验失败态（可选：给 .ff 加 .ff-err） ---------- */
+.ff.ff-err > input,
+.ff.ff-err > select,
+.ff.ff-err > textarea {
+  border-color: var(--red);
+}
+.ff.ff-err > input:focus,
+.ff.ff-err > select:focus,
+.ff.ff-err > textarea:focus {
+  box-shadow: 0 0 0 3px rgba(var(--red-rgb), .14);
+}
+
+/* ---------- 字段下方的提示小字 ----------
+   原 placeholder 里的说明文字搬到这里：placeholder 一旦输入就消失，
+   而这些说明（「留空 = 仅 429」「0 = 不限」）恰恰是在输入时才需要看的。 */
+.ff-hint {
+  margin: 5px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-faint);
+}
+
+/* ---------- 压制既有表单样式对本组件的干扰 ----------
+   admin-layout-components.css 有 `form label { display:block; margin:14px 0 6px; ... }`
+   admin-settings.css 有 `.settings-group .card label { display:block; margin-bottom:6px; ... }`
+   后者特异度 (0,0,2,1) 高于 `.ff > label` (0,0,1,1)，必须显式拉平，
+   否则设置页里的浮动标签会被打回「块级标签 + 6px 下边距」，布局崩掉。 */
+.settings-group .card .ff > label {
+  display: block;
+  position: absolute;
+  margin: 0;
+  font-weight: 400;
+  color: var(--ink-faint);
+}
+
+/* 设置卡片里的字段容器：不再需要额外间距（gap 已由 form 的 grid 提供） */
+.settings-group .card .ff {
+  margin: 0;
+}
+
+/* 同一字段内多个控件并排（如「数值 + 单位」）时的容器 */
+.ff-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-width: 0;
+}
+.ff-row > .ff { flex: 1 1 auto; }
+
+/* ---------- 与 source-modal.css 的 .fld 共存 ----------
+   source-modal.css 里有：
+     `.modal-src .fld input:not([type="checkbox"])` → (0,1,2,1)
+   用来给源编辑弹窗的字段上底色/圆角/内边距，特异性高于本文件的
+   `.ff > input` (0,0,1,1)。若不覆盖，浮动标签的顶部内边距会被
+   压回 8px，浮起的标签就会盖住输入文字。
+   这里用同等或更高特异性把内边距与背景重新声明一遍。 */
+.modal-src .fld .ff > input:not([type="checkbox"]),
+.modal-src .fld .ff > select,
+.modal-src .fld .ff > textarea {
+  padding: 18px 11px 7px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.modal-src .fld .ff > select {
+  padding-right: 32px;
+}
+/* 浮起的标签交给本文件统一控制，不被 .fld > label 的块级间距影响
+   （.fld > label 只命中直接子 label，而浮动标签在 .ff 内部） */
+.modal-src .fld .ff > label {
+  margin: 0;
+  display: block;
+  position: absolute;
+}
+
+/* ---------- 登录 / 注册卡片 ----------
+   这两处的表单原本没有自己的间距系统，字段之间的空隙全靠
+   `form label { margin: 14px 0 6px }` 撑开。换成 .ff 之后 label
+   变成绝对定位（不再参与文档流），若不补间距，字段会全部粘在一起。 */
+.login-card form {
+  display: grid;
+  gap: 12px;
+}
+/* 按钮与上方字段留出比字段间更大的呼吸 */
+.login-card form .btn { margin-top: 8px; }
+/* grid 已经负责间距，hint 不再自己叠 margin */
+.login-card form .ff-hint { margin: 0; }
