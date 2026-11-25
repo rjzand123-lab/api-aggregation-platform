@@ -53,6 +53,7 @@ var adminRoutes = map[string]bool{
 	"qwencode_device_start": true, "qwencode_device_poll": true,
 	"geminicli_creds_check": true, "geminicli_probe": true, "iflow_probe": true,
 	"trae_probe": true, "trae_credits": true, "trae_checkin": true, "trae_rates": true,
+	"trae_login_start": true, "trae_login_poll": true,
 	"relay_checkin_save": true, "relay_checkin_all": true, "relay_credits_refresh": true,
 	"relay_device_reset": true, "relay_device_clear": true, "relay_device_get": true,
 	"relay_credits_settings": true,

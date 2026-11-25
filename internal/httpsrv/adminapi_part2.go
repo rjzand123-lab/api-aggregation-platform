@@ -42,6 +42,18 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		setSessionCookie(w, r, "admin", id)
 		apiOK(w, map[string]any{"token": sess.CSRF})
 		return
+	case "trae_login_callback":
+		// Trae 扫码登录的回调页（2026-11-25）
+		//
+		// 必须在鉴权与 CSRF 之前处理：这是**用户手机/浏览器扫码后被跳转**
+		// 过来的地址，既没有管理端会话 Cookie，也不可能带 X-CSRF-Token。
+		// 若走正常分支会直接 401，扫码流程永远接不上。
+		//
+		// 安全性由 state 保证：state 是我们用 crypto/rand 生成、仅存于 Redis
+		// 的一次性随机串（TTL 10 分钟）。伪造者必须猜中它才能往会话里塞 code，
+		// 而即便塞进去，换 token 也需要我们持有的 PKCE verifier——拿不到。
+		s.adminTraeLoginCallback(w, r)
+		return
 	}
 
 	sess, _, ok := s.currentSession(r, "admin")

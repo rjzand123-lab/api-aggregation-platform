@@ -99,6 +99,10 @@ func (s *Server) adminRelay(w http.ResponseWriter, r *http.Request, route string
 		s.adminRelayTraeCheckin(w, r)
 	case "trae_rates":
 		s.adminRelayTraeRates(w, r)
+	case "trae_login_start":
+		s.adminTraeLoginStart(w, r)
+	case "trae_login_poll":
+		s.adminTraeLoginPoll(w, r)
 	default:
 		apiErr(w, "该反代路由尚未迁移到 Go 实现: "+route, 503)
 	}

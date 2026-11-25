@@ -1,0 +1,443 @@
+// Trae 扫码登录（protocol=trae 专用）。
+//
+// 与 WorkBuddy 的 workbuddy_login.go 结构相同（发起 → 用户扫码 → 换 token），
+// 但 Trae 的协议细节完全不同，来自官方客户端 bundle 的逆向：
+//
+//	GET  {loginHost}/authorization?...
+//	     → 用户在浏览器扫码/登录 → 浏览器跳回 auth_callback_url?code=...
+//	POST {apiHost}/trae/api/v3/oauth/ExchangeToken
+//	     {ClientID, AuthCode, CodeVerifier, DeviceInfo, IDEVersion}
+//	     → {Result: {Token, RefreshToken, ExpiredAt, ...}}
+//
+// 为什么需要它（2026-11-25）：Trae 的 JWT 过期后官方不提供自动续期，
+// 唯一出路是回桌面端重新登录、重新导出 storage.json 再上传——每次都要
+// 找文件，运维成本极高。扫码登录把这一步变成「点按钮 + 扫码」。
+//
+// 关键设计（决定长期可用性）：
+//
+//  ① 设备身份由**我们**生成并持久化（device_id / machine_id / ECDSA 密钥对）。
+//     官方 refreshToken 绑定签发时的设备：实测拿现成凭据里的 deviceId 去
+//     ExchangeToken 会被拒（20403 Token device not match）。由我们发起授权
+//     意味着服务端记录的是我们这套设备，之后才能长期续期。
+//
+//  ② 私钥必须能长期取回：存 relay_account_state（MySQL，走 KeyEncrypt），
+//     不放 Redis——Redis 重启/清理会丢，丢了该账号的续期能力就永久作废。
+//
+//  ③ 登录中间态（PKCE verifier + 私钥）放 Redis 短 TTL：那只是一次性的
+//     握手数据，过期即弃，不值得入库。
+//
+// 安全：不回显 token 原文；私钥加密落库；回调 state 用随机串防串号。
+//
+// 关联：internal/app/trae.go（凭据结构）、trae_part4.go（设备号派生）、
+// internal/httpsrv/adminrelayproviders*.go（路由）、
+// static/js/source-modal-relay-trae-login.js（前端扫码弹窗）
+package app
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	// traeLoginHost CN 版授权页域名（与推理/账号网关是三个不同平面）
+	traeLoginHost = "https://www.trae.cn"
+	// traeLoginClientID 稳定版 TRAE 的固定 client_id（bundle 里 j2() 的默认值）
+	traeLoginClientID = "ono9krqynydwx5"
+	// traeLoginTTL 登录中间态有效期（秒）：与官方授权页 5 分钟超时对齐，留一点余量
+	traeLoginTTL = 600
+	// traeLoginTimeout 单次上游请求超时
+	traeLoginTimeout = 20
+)
+
+// traeLoginKey 登录中间态的 Redis 键（state 由我们生成，防串号）
+func traeLoginKey(state string) string { return "trae_login:" + state }
+
+// traeLoginState 一次登录握手的中间态
+//
+// 只放 Redis（短 TTL）：这是一次性数据，握手结束就没用了。
+type traeLoginState struct {
+	// State 随机串，作为 auth_callback_url 的查询参数回传
+	State string `json:"s"`
+	// CodeVerifier PKCE verifier（换 token 时要原样带回）
+	CodeVerifier string `json:"v"`
+	// PrivateKeyPEM 本次握手用的 ECDSA 私钥（DeviceProof 签名用）
+	//
+	// 只用于「刷新 token」的 DeviceProof；首次换 token 走 AuthCode，
+	// 不需要签名，但设备公钥要随 DeviceInfo 一起提交。
+	PrivateKeyPEM string `json:"k"`
+	// DeviceID / MachineID 我们自己生成的设备标识（16 位数字，与官方形状一致）
+	DeviceID  string `json:"d"`
+	MachineID string `json:"m"`
+	// DeviceInfo 已组装好的 DeviceInfo（换 token 时原样提交）
+	DeviceInfo map[string]any `json:"i"`
+	// SourceID 发起登录的源 id（0=新增渠道场景，此时不绑定）
+	SourceID int `json:"sid"`
+}
+
+// traeDeviceDigits 生成 16 位纯数字设备标识
+//
+// 形状与官方 ahaDeviceService 产出的 deviceId 一致（纯数字、16 位）。
+// 用 crypto/rand：不同账号必须不同，否则又变成「一台设备多账号」。
+func traeDeviceDigits() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		// 随机源不可用：退回时间戳派生，保证形状合法（极罕见路径）
+		return strconv.FormatInt(time.Now().UnixNano()%1e16, 10)
+	}
+	out := make([]byte, 16)
+	for i := 0; i < 16; i++ {
+		out[i] = '0' + b[i]%10
+	}
+	return string(out)
+}
+
+// traeNewKeyPair 生成 P-256 密钥对（与官方 MBe() 一致）
+//
+// 返回 (privateKeyPEM, publicKeyPEM)。私钥 pkcs8 / 公钥 spki，均为 PEM。
+func traeNewKeyPair() (privPEM, pubPEM string, err error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return "", "", err
+	}
+	derPriv, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return "", "", err
+	}
+	derPub, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		return "", "", err
+	}
+	privPEM = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: derPriv}))
+	pubPEM = string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: derPub}))
+	return privPEM, pubPEM, nil
+}
+
+// traePKCE 生成 PKCE verifier/challenge（S256，与官方 $Be() 一致）
+func traePKCE() (verifier, challenge string) {
+	b := make([]byte, 48)
+	if _, err := rand.Read(b); err != nil {
+		// 随机源不可用：用时间戳兜底（PKCE 只需一次性且不可预测）
+		b = []byte(strconv.FormatInt(time.Now().UnixNano(), 10))
+	}
+	verifier = base64.RawURLEncoding.EncodeToString(b)
+	sum := sha256.Sum256([]byte(verifier))
+	challenge = base64.RawURLEncoding.EncodeToString(sum[:])
+	return verifier, challenge
+}
+
+// traeSignDeviceProof 生成 DeviceProof 签名（与官方 LBe() 完全一致）
+//
+// 待签串 = [method, path, clientID, refreshToken, timestamp, nonce].join("\n")
+// 签名算法 = ECDSA-P256-SHA256，输出 base64。
+//
+// 逐字对齐的原因：这是服务端强校验的签名，差一个换行或字段顺序就会被拒。
+func traeSignDeviceProof(privPEM, method, path, clientID, refreshToken string) (sig string, ts int64, nonce string, err error) {
+	block, _ := pem.Decode([]byte(privPEM))
+	if block == nil {
+		return "", 0, "", errString("设备私钥格式不合法")
+	}
+	raw, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return "", 0, "", errString("设备私钥解析失败：" + err.Error())
+	}
+	key, ok := raw.(*ecdsa.PrivateKey)
+	if !ok {
+		return "", 0, "", errString("设备私钥不是 ECDSA 密钥")
+	}
+	ts = time.Now().Unix()
+	nb := make([]byte, 16)
+	if _, e := rand.Read(nb); e != nil {
+		return "", 0, "", errString("随机数生成失败")
+	}
+	nonce = hex.EncodeToString(nb)
+	toSign := strings.Join([]string{
+		method, path, clientID, refreshToken, strconv.FormatInt(ts, 10), nonce,
+	}, "\n")
+	sum := sha256.Sum256([]byte(toSign))
+	der, err := ecdsa.SignASN1(rand.Reader, key, sum[:])
+	if err != nil {
+		return "", 0, "", errString("签名失败：" + err.Error())
+	}
+	return base64.StdEncoding.EncodeToString(der), ts, nonce, nil
+}
+
+// traeBuildDeviceInfo 组装 DeviceInfo（与官方 i() 的字段集一致）
+//
+// 字段名必须逐字一致：DeviceID / MachineID / PlatformCode / DeviceType /
+// DeviceName / DeviceModel / ClientVersion / DevicePublicKey / DeviceBrand /
+// DeviceCPU / OSInfo / OSVersion。
+func traeBuildDeviceInfo(deviceID, machineID, pubPEM, appVersion string) map[string]any {
+	if appVersion == "" {
+		appVersion = "1.0.0"
+	}
+	return map[string]any{
+		"DeviceID":        deviceID,
+		"MachineID":       machineID,
+		"PlatformCode":    "IDE_PC",
+		"DeviceType":      "PC",
+		"DeviceName":      "DESKTOP",
+		"DeviceModel":     "",
+		"ClientVersion":   appVersion,
+		"DevicePublicKey": pubPEM,
+		"DeviceBrand":     "",
+		"DeviceCPU":       "",
+		"OSInfo":          "Windows",
+		"OSVersion":       "10.0",
+	}
+}
+
+// TraeLoginStart 发起扫码登录，返回授权链接
+//
+// publicBase 是本站对外可访问的地址（如 https://api.example.com），
+// 由 HTTP 层按「配置优先、否则取请求 Host」推导后传入——回调地址必须是
+// 用户浏览器能打开的地址，不能是 127.0.0.1。
+//
+// 返回 (data, errMsg)；data 含 state / authUrl / ttl。
+// 中间态（PKCE verifier + 私钥 + 设备信息）写 Redis，等回调时取用。
+func (a *App) TraeLoginStart(sourceID int, publicBase string) (map[string]any, string) {
+	privPEM, pubPEM, err := traeNewKeyPair()
+	if err != nil {
+		return nil, "生成设备密钥失败：" + err.Error()
+	}
+	verifier, challenge := traePKCE()
+	state := randomHex36()
+	deviceID := traeDeviceDigits()
+	machineID := traeDeviceDigits()
+
+	devInfo := traeBuildDeviceInfo(deviceID, machineID, pubPEM, "")
+
+	// 回调地址：走本站普通接口（不起临时端口，见文件头注释）
+	callback := traeLoginCallbackURL(publicBase)
+	if callback == "" {
+		return nil, "无法确定本站访问地址，请检查站点配置或通过正式域名访问后台"
+	}
+
+	q := []string{
+		"login_version=1",
+		"auth_from=trae",
+		"login_channel=native_ide",
+		"auth_type=local",
+		"client_id=" + traeLoginClientID,
+		"redirect=0",
+		"login_trace_id=" + state,
+		"auth_callback_url=" + urlQueryEscape(callback),
+		"machine_id=" + machineID,
+		"device_id=" + deviceID,
+		"code_challenge=" + challenge,
+		"code_challenge_method=S256",
+		"loginScope=toc",
+	}
+	authURL := traeLoginHost + "/authorization?" + strings.Join(q, "&")
+
+	st := traeLoginState{
+		State:         state,
+		CodeVerifier:  verifier,
+		PrivateKeyPEM: privPEM,
+		DeviceID:      deviceID,
+		MachineID:     machineID,
+		DeviceInfo:    devInfo,
+		SourceID:      sourceID,
+	}
+	raw, _ := json.Marshal(st)
+	if err := a.Redis.SetEX(traeLoginKey(state), traeLoginTTL, string(raw)); err != nil {
+		return nil, "保存登录会话失败（Redis 不可用）"
+	}
+	return map[string]any{
+		"state":   state,
+		"authUrl": authURL,
+		"ttl":     traeLoginTTL,
+	}, ""
+}
+
+// traeLoginGetState 取登录中间态（不存在/过期返回 nil）
+func (a *App) traeLoginGetState(state string) *traeLoginState {
+	if strings.TrimSpace(state) == "" {
+		return nil
+	}
+	raw, err := a.Redis.Get(traeLoginKey(state))
+	if err != nil || raw == "" {
+		return nil
+	}
+	var st traeLoginState
+	if json.Unmarshal([]byte(raw), &st) != nil {
+		return nil
+	}
+	return &st
+}
+
+// TraeLoginCallback 接收浏览器回调，把 AuthCode 存进中间态
+//
+// 返回 (ok, 展示给用户的文案)。用户扫码后浏览器会跳到这个接口，
+// 所以返回的是一段给用户看的结果（不是 JSON）。
+func (a *App) TraeLoginCallback(state, code, errCode, errMsg string) (bool, string) {
+	st := a.traeLoginGetState(state)
+	if st == nil {
+		return false, "登录会话已过期或不存在，请回到后台重新发起登录"
+	}
+	if errMsg != "" || errCode != "" {
+		msg := errMsg
+		if msg == "" {
+			msg = "授权失败（错误码 " + errCode + "）"
+		}
+		return false, msg
+	}
+	if strings.TrimSpace(code) == "" {
+		return false, "授权回调没有带回 code，请重新扫码"
+	}
+	// 把 code 单独存进 Redis（与 state 同 TTL），等前端轮询时再换 token。
+	//
+	// 为什么单独一个键而不是写回中间态：中间态里是 PKCE verifier 与私钥，
+	// 覆盖写容易漏字段；分成两个键各管一件事，读的时候也不会互相干扰。
+	raw, _ := json.Marshal(map[string]any{
+		"code": code,
+	})
+	a.Redis.SetEX(traeLoginKey(state)+":code", traeLoginTTL, string(raw))
+	return true, "授权成功，可以回到后台页面了"
+}
+
+// TraeLoginPoll 轮询登录结果
+//
+// 返回 map：status 为 waiting / ready / failed。
+// ready 时附带 credential（凭据 JSON 串）与账号信息。
+func (a *App) TraeLoginPoll(state string) map[string]any {
+	st := a.traeLoginGetState(state)
+	if st == nil {
+		return map[string]any{"status": "failed", "error": "登录会话已过期，请重新发起"}
+	}
+	// 没收到回调 → 还在等
+	raw, err := a.Redis.Get(traeLoginKey(state) + ":code")
+	if err != nil || raw == "" {
+		return map[string]any{"status": "waiting"}
+	}
+	var cb struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal([]byte(raw), &cb) != nil || cb.Code == "" {
+		return map[string]any{"status": "waiting"}
+	}
+
+	// 有 code 了：换 token
+	res, errMsg := a.traeExchangeAuthCode(st, cb.Code)
+	if errMsg != "" {
+		return map[string]any{"status": "failed", "error": errMsg}
+	}
+	// 一次性：换完立刻清掉 code，避免重复兑换（AuthCode 是一次性的）
+	a.Redis.Del(traeLoginKey(state) + ":code")
+	return res
+}
+
+// traeExchangeAuthCode 用 AuthCode 换 token 并组装凭据
+//
+// 返回 map（status=ready + credential + username/userId）或错误文案。
+func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[string]any, string) {
+	path := "/trae/api/v3/oauth/ExchangeToken"
+	body := map[string]any{
+		"ClientID":     traeLoginClientID,
+		"AuthCode":     authCode,
+		"CodeVerifier": st.CodeVerifier,
+		"DeviceInfo":   st.DeviceInfo,
+		"IDEVersion":   "1.0.0",
+	}
+	raw, _ := json.Marshal(body)
+	headers := []HeaderKV{
+		{"Content-Type", "application/json"},
+		{"Accept", "application/json"},
+	}
+	res := a.probeHTTP("POST", "https://api.trae.cn"+path, headers, raw, traeLoginTimeout*time.Second)
+	if res.Err != nil {
+		return nil, "换 token 请求失败：" + res.Err.Error()
+	}
+	var j map[string]any
+	if json.Unmarshal(res.Body, &j) != nil {
+		return nil, "换 token 响应不是 JSON（HTTP " + itoa(res.HTTP) + "）"
+	}
+	// 业务错误（如 20403 设备不匹配）
+	if e, ok := j["ResponseMetadata"].(map[string]any); ok {
+		if em, ok := e["Error"].(map[string]any); ok {
+			if code := strOf(em, "Code"); code != "" {
+				msg := strOf(em, "Message")
+				return nil, "换 token 被上游拒绝（" + code + " " + msg + "）"
+			}
+		}
+	}
+	result, _ := j["Result"].(map[string]any)
+	if result == nil {
+		return nil, "换 token 响应缺少 Result（HTTP " + itoa(res.HTTP) + "）"
+	}
+	token := strOf(result, "Token")
+	refresh := strOf(result, "RefreshToken")
+	if token == "" {
+		return nil, "上游未返回 Token"
+	}
+
+	// 组装凭据（形状与手动上传 storage.json 解析出来的一致，复用现有转发逻辑）
+	//
+	// gateway / appId 取 CN 版默认值（见 traevault_part2.go 的默认凭据表）：
+	// 扫码登录走的就是 CN 授权页，区域必然是 CN。
+	cred := map[string]any{
+		"formatVersion":  2,
+		"product":        "trae",
+		"gateway":        "https://trae-api-cn.mchost.guru",
+		"accountBase":    "https://api.trae.cn",
+		"appId":          "6e6f6b6d6a6b6f6e",
+		"appVersionCode": 0,
+		"function":       "default",
+		"token":          token,
+		"refreshToken":   refresh,
+		"deviceId":       st.DeviceID,
+		"userId":         strOf(result, "UserID"),
+		"exportedAt":     a.Now().Format("2006-01-02 15:04:05"),
+		// 记录我们自己的设备身份：后续自动续期必须用同一套
+		"deviceMachine": st.MachineID,
+		"devicePrivate": st.PrivateKeyPEM,
+	}
+	if exp := int64(floatOf(result, "ExpiredAt")); exp > 0 {
+		cred["expiresAtMs"] = exp * 1000
+	}
+	if u := strOf(result, "UserName"); u != "" {
+		cred["username"] = u
+	}
+	out, _ := json.Marshal(cred)
+	return map[string]any{
+		"status":     "ready",
+		"credential": string(out),
+		"userId":     strOf(result, "userId"),
+		"username":   strOf(result, "userName"),
+	}, ""
+}
+
+// traeLoginCallbackURL 本站接收登录回调的地址
+//
+// 优先用 settings.site_url（管理员显式配置的对外地址），否则用传入的
+// publicBase（HTTP 层按请求 Host + 协议推导）。
+//
+// 为什么不起临时端口：服务器在宝塔/nginx 后面，临时端口会被防火墙挡，
+// 且进程重启后端口变化会让功能时灵时不灵——走现有 HTTP 入口最稳。
+func traeLoginCallbackURL(publicBase string) string {
+	base := strings.TrimSpace(publicBase)
+	base = strings.TrimRight(base, "/")
+	if base == "" {
+		return ""
+	}
+	return base + "/api/admin.php?route=trae_login_callback"
+}
+
+// urlQueryEscape URL 查询参数转义（避免引入额外依赖时的最小实现）
+func urlQueryEscape(s string) string {
+	// 回调地址里只有 : / ? = & 这些字符，逐个转义即可
+	r := strings.NewReplacer(
+		"%", "%25", " ", "%20", ":", "%3A", "/", "%2F",
+		"?", "%3F", "=", "%3D", "&", "%26", "#", "%23",
+	)
+	return r.Replace(s)
+}

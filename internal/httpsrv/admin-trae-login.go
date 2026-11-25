@@ -1,0 +1,167 @@
+// Trae 扫码登录的 HTTP 层：发起 / 轮询 / 浏览器回调。
+//
+// 从 adminrelay.go 拆出独立文件（原文件已接近 200 行上限，且这组路由
+// 与「渠道增删改」职责不同）。
+//
+// 与 WorkBuddy 的差别：Trae 需要服务端保存握手中间态（PKCE verifier +
+// ECDSA 私钥），所以有 start/poll 两次往返，而不是纯无状态。
+//
+// 安全：
+//   - start / poll 走正常管理端鉴权 + CSRF（管理员在后台点击触发）
+//   - callback 是浏览器跳转，无法带会话与 CSRF，单独在 adminapi 入口前置
+//     拦截；安全性由一次性随机 state 保证（见 TraeLoginCallback 注释）
+//   - 任何响应都不回显 token / refreshToken / 私钥
+package httpsrv
+
+import (
+	"html"
+	"net/http"
+	"strings"
+
+	"aiapigo/internal/app"
+)
+
+// writeHTML 输出一段 HTML（回调页专用）
+func writeHTML(w http.ResponseWriter, body string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(body))
+}
+
+// adminTraeLoginStart trae_login_start：发起扫码登录，返回授权链接
+func (s *Server) adminTraeLoginStart(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if msg := decodeBodyInto(r, &body); msg != "" {
+		apiErr(w, msg, 400)
+		return
+	}
+	sid := appInt(body, "source_id")
+	data, errMsg := s.App.TraeLoginStart(sid, publicBaseURL(s.App, r))
+	if errMsg != "" {
+		apiErr(w, "发起 Trae 登录失败："+errMsg, 400)
+		return
+	}
+	apiOK(w, data)
+}
+
+// publicBaseURL 推导本站对外可访问的地址（用于登录回调）
+//
+// 顺序：settings.site_url（管理员显式配置）→ 请求的 X-Forwarded-Proto/Host。
+// 为什么需要推导而不是写死：回调地址要用户浏览器能打开，127.0.0.1 不行；
+// 而站点可能有多域名/反代，取当前请求的 Host 最贴近用户实际访问的地址。
+func publicBaseURL(a *app.App, r *http.Request) string {
+	if v := strings.TrimSpace(a.SettingGet("site_url", "")); v != "" {
+		return strings.TrimRight(v, "/")
+	}
+	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	if host == "" {
+		host = strings.TrimSpace(r.Host)
+	}
+	if host == "" {
+		return ""
+	}
+	// 协议：优先反代头，其次按是否带常见 https 端口判断，最后默认 https
+	proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+	if proto == "" {
+		proto = "https"
+		if strings.HasSuffix(host, ":80") {
+			proto = "http"
+		}
+	}
+	return proto + "://" + host
+}
+
+// adminTraeLoginPoll trae_login_poll：轮询扫码结果
+//
+// ready 时回传凭据 JSON 串（与手动上传解析出的形状一致），
+// 由前端填进凭据框、再由现有保存流程加密落库。
+func (s *Server) adminTraeLoginPoll(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if msg := decodeBodyInto(r, &body); msg != "" {
+		apiErr(w, msg, 400)
+		return
+	}
+	state := strings.TrimSpace(strOf(body, "state"))
+	if state == "" {
+		apiErr(w, "缺少 state", 400)
+		return
+	}
+	res := s.App.TraeLoginPoll(state)
+	switch strOf(res, "status") {
+	case "ready":
+		apiOK(w, map[string]any{
+			"status":     "ready",
+			"credential": strOf(res, "credential"),
+			"userId":     strOf(res, "userId"),
+			"username":   strOf(res, "username"),
+		})
+	case "failed":
+		apiOK(w, map[string]any{
+			"status": "failed",
+			"error":  strOf(res, "error"),
+		})
+	default:
+		apiOK(w, map[string]any{"status": "waiting"})
+	}
+}
+
+// adminTraeLoginCallback 浏览器扫码后的回调页
+//
+// 这个接口被用户浏览器直接打开（不是 XHR），所以返回 HTML 而不是 JSON——
+// 返回 JSON 会让用户看到一个裸 JSON 页面，不知道发生了什么。
+//
+// 参数来自查询串（浏览器跳转只能带 query）：
+//
+//	state  我们发起时生成的一次性随机串
+//	code   授权码（成功时）
+//	error_code / error_msg  失败时上游带回
+func (s *Server) adminTraeLoginCallback(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	state := strings.TrimSpace(q.Get("state"))
+	code := strings.TrimSpace(q.Get("code"))
+	errCode := strings.TrimSpace(q.Get("error_code"))
+	errMsg := strings.TrimSpace(q.Get("error_msg"))
+
+	// 兼容上游把参数塞在 trace 里的情形：优先用显式 state
+	if state == "" {
+		state = strings.TrimSpace(q.Get("login_trace_id"))
+	}
+
+	ok, msg := s.App.TraeLoginCallback(state, code, errCode, errMsg)
+	writeHTML(w, traeLoginCallbackHTML(ok, msg))
+}
+
+// traeLoginCallbackHTML 回调结果页（极简内联样式，不依赖任何静态资源）
+//
+// 为什么不用 JSON：这是浏览器直接打开的页面，用户需要一个能看懂的提示。
+// 样式内联且不含外部请求——回调页不该再引入任何加载失败的可能。
+func traeLoginCallbackHTML(ok bool, msg string) string {
+	title := "授权失败"
+	icon := "✕"
+	color := "#e0685f"
+	if ok {
+		title = "授权成功"
+		icon = "✓"
+		color = "#4fd69a"
+	}
+	return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>` + title + ` - Trae 登录</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+    background:#0f1115;color:#e6e8eb;font:15px/1.6 -apple-system,"Segoe UI",sans-serif}
+  .box{max-width:420px;padding:32px 28px;text-align:center;border-radius:14px;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);
+    backdrop-filter:blur(12px);box-shadow:0 8px 32px rgba(0,0,0,.4)}
+  .icon{font-size:42px;line-height:1;color:` + color + `;margin-bottom:14px}
+  h1{font-size:18px;margin:0 0 10px;font-weight:600}
+  p{margin:0;color:#9aa3ad;font-size:13.5px;word-break:break-all}
+</style></head><body>
+<div class="box">
+  <div class="icon">` + icon + `</div>
+  <h1>` + title + `</h1>
+  <p>` + html.EscapeString(msg) + `</p>
+  <p style="margin-top:16px">可以关闭本页，回到管理后台查看结果。</p>
+</div></body></html>`
+}

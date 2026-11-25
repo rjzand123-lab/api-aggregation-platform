@@ -18,6 +18,46 @@ const RelayTrae = (() => {
   const topHtml = () => (window.RelayTraePaths || '') + RelayTraeView.topHtml();
   const opsHtml = () => RelayTraeView.opsHtml();
 
+  /** 从凭据 JSON 里取 userId（取不到返回空串） */
+  function traeUserIdOf(json) {
+    try {
+      const o = JSON.parse(json || '{}');
+      return String(o.userId || '').trim();
+    } catch (e) {
+      return '';
+    }
+  }
+
+  /**
+   * 按 userId 覆盖已有的同账号行。
+   *
+   * 做法：遍历账号行的凭据框，解析出各自的 userId，找到匹配的那一行，
+   * 把新凭据写进去并同步备注。返回 true 表示覆盖成功。
+   *
+   * 为什么在前端做而不是后端：账号行的「新增/删除」判定本来就发生在提交时
+   * （前端提交 id=0 即新增），覆盖同一行是同一层级的语义，放在这里最直接，
+   * 也不必改动服务端既有的「未提交即删除」逻辑。
+   */
+  function overwriteByUserId(uid, json, note) {
+    const list = document.getElementById('skey-list');
+    if (!list) return false;
+    const rows = list.querySelectorAll('.skey-row');
+    for (const row of rows) {
+      const valEl = row.querySelector('.skey-val');
+      if (!valEl) continue;
+      if (traeUserIdOf(valEl.value.trim()) !== uid) continue;
+      // 命中：替换凭据（旧 token 已失效，没有保留价值）
+      valEl.value = json;
+      valEl.dispatchEvent(new Event('input', { bubbles: true }));
+      // 备注只在空着时补，不覆盖管理员手写的内容
+      const noteEl = row.querySelector('.skey-note');
+      const name = String(note || '').trim();
+      if (noteEl && name && !noteEl.value.trim()) noteEl.value = name;
+      return true;
+    }
+    return false;
+  }
+
   /**
    * @param {object} c
    * @param {Function} c.call         (route, body) => Promise
@@ -159,6 +199,40 @@ const RelayTrae = (() => {
     document.getElementById('relay-trae-parse')?.addEventListener('click', parseFile);
     document.getElementById('relay-trae-paste')?.addEventListener('click', parsePaste);
     document.getElementById('relay-trae-models-import')?.addEventListener('click', importModels);
+
+    // 扫码登录：由后端生成授权链接与设备身份，前端只负责展示与轮询。
+    //
+    // sourceId 在 ctx 里是个函数（见 SourceModalRelayInline 的 sourceId），
+    // 新增渠道时为 0——此时不绑定源，仅用于「先登录、后保存」。
+    document.getElementById('relay-trae-login')?.addEventListener('click', () => {
+      if (typeof RelayTraeLogin === 'undefined') {
+        App.flash('扫码登录模块未加载，请刷新页面', true);
+        return;
+      }
+      const sid = (typeof ctx.sourceId === 'function') ? ctx.sourceId() : 0;
+      RelayTraeLogin.open({
+        call,
+        sourceId: sid,
+        onCredential: (json, note) => {
+          // 先尝试「按 userId 覆盖同名账号」（2026-11-25 需求）
+          //
+          // 场景：账号 token 过期后重新扫码，如果每次都新增一行，同一个
+          // 账号会在列表里堆出多行且旧行全是失效凭据，反而更难管理。
+          // 所以先按凭据里的 userId 找到已有行，直接替换其凭据与备注。
+          //
+          // 只在 userId 能解析且确实匹配上时覆盖；匹配不到才走新增。
+          const uid = traeUserIdOf(json);
+          if (uid && overwriteByUserId(uid, json, note)) {
+            setCredential(json, 'Trae 扫码成功，已覆盖同一账号的旧凭据，请点弹窗底部「保存」', note);
+            showTip('已覆盖账号 ' + uid + ' 的旧凭据（原凭据已失效，被替换）');
+          } else {
+            setCredential(json, 'Trae 扫码登录成功，请点弹窗底部「保存」', note);
+          }
+          showCredits();
+        },
+        onError: msg => showTip(msg),
+      });
+    });
 
     /** 需要凭据的操作统一前置检查 */
     const billTip = () => document.getElementById('relay-trae-bill-tip');
