@@ -58,12 +58,16 @@ const SourceModalRelayInline = (() => {
       sourceId,
       firstEnabledModel: () => (c.models.find(m => m.on) || {}).id || '',
       onModels: list => { if (c.mergeModels) c.mergeModels(list); },
-      onCredential: json => {
+      onCredential: (json, note) => {
         const list = document.getElementById('skey-list');
         let first = list && list.querySelector('.skey-row .skey-val');
         if (!first) return;
         // 第一行已有值且这次是登录/扫码拿到的新凭据 → 追加一行账号
         // （旧账号保留，便于多账号并存）
+        //
+        // 新增渠道时第一行为空：凭据直接填进第一行，这一行就是第一个账号。
+        // 不再额外预置空行——预置会让「新增渠道」一打开就多出一个空账号，
+        // 用户不填就保存会存下一条空凭据。
         if (first.value.trim() && !manualTyping) {
           const before = list.querySelectorAll('.skey-row').length;
           const add = document.getElementById('skey-add');
@@ -76,6 +80,14 @@ const SourceModalRelayInline = (() => {
           }
         }
         first.value = json;
+        // 账号名填进备注（Trae 的 username 等）：只在该行备注还空着时填，
+        // 不覆盖管理员手写的内容。多账号并存时这是区分「哪个是哪个」的唯一线索。
+        const row = first.closest('.skey-row');
+        const noteEl = row && row.querySelector('.skey-note');
+        const name = String(note || '').trim();
+        if (noteEl && name && !noteEl.value.trim()) {
+          noteEl.value = name;
+        }
         // 直接赋值不会触发 input 事件，主动通知账号信息刷新
         first.dispatchEvent(new Event('input', { bubbles: true }));
       },

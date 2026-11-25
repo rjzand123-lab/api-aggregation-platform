@@ -37,7 +37,11 @@ const RelayTrae = (() => {
 
     /** 把解析结果写进凭据框并给出账号摘要（绝不回显 token） */
     const apply = r => {
-      setCredential(r.credential, r.message || 'Trae 凭据已解析，请点弹窗底部「保存」');
+      // 第三个参数把账号名带下去：新增账号行时自动填进「备注」，
+      // 多账号并存时管理员不用再手工比对哪个是哪个。
+      // 优先 username（可读），退而用 userId（Trae 的 username 可能为空）。
+      const accName = (r.username || r.userId || '').trim();
+      setCredential(r.credential, r.message || 'Trae 凭据已解析，请点弹窗底部「保存」', accName);
       const bits = [];
       if (r.username) bits.push('账号 ' + r.username);
       if (r.userId) bits.push('UID ' + r.userId);

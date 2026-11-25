@@ -124,6 +124,21 @@ func randomHex36() string {
 	return hex.EncodeToString(b)
 }
 
+// sourceProtocolOf 取某源的协议标识（空串=源不存在）
+//
+// 用 LoadSource 而不是 SourceByID：后者只遍历**启用中**的源，编辑一个已停用
+// 的渠道时取不到协议，设备身份会错误地按通用口径派生。
+func (a *App) sourceProtocolOf(sourceID int) string {
+	if sourceID <= 0 {
+		return ""
+	}
+	src := a.LoadSource(sourceID)
+	if src == nil {
+		return ""
+	}
+	return strings.TrimSpace(strOf(src, "protocol"))
+}
+
 // RelayDeviceIdentity 取某账号「实际生效」的设备身份
 //
 // 返回 (machine, session, overridden, errMsg)：
@@ -155,7 +170,19 @@ func (a *App) RelayDeviceIdentity(sourceID int, accountKey string) (machine, ses
 			return m, s, true, ""
 		}
 	}
-	// 默认派生（与 relayDeviceWorkBuddy 完全同一口径）
+	// 默认派生（与转发路径完全同一口径）
+	//
+	// 注意 Trae 是特例：它的 x-device-id 是 16 位纯数字（见 relayDeviceTrae），
+	// 而其它协议是 36 位十六进制。若这里一律用 relayDeviceDigest，后台显示的
+	// 会和上游实际收到的不是同一个值——「后台显示 A、上游收到 B」会让排查
+	// 彻底失效（这正是本函数注释开头强调要避免的事）。
+	if proto := a.sourceProtocolOf(sourceID); proto == "trae" {
+		if d := a.relayDeviceTrae(key); d != "" {
+			// Trae 只用一个 deviceId 维度，session 维度对它无意义；
+			// 两个字段都回同一个值，避免界面上出现一个空字段让人误以为没配置。
+			return d, d, false, ""
+		}
+	}
 	m := a.relayDeviceDigest("machine", key)
 	s := a.relayDeviceDigest("session", key)
 	if m == "" || s == "" {

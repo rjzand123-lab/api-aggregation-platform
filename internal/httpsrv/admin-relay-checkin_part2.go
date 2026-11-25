@@ -49,10 +49,14 @@ func (s *Server) relayCheckinOne(sid int, protocol string, acc app.RelayAccountI
 		log.Printf("relay_checkin_all: 保存签到状态失败 source=%d key=%s: %v", sid, key, err)
 	}
 
-	// 只有「已了结」的结果才算一次真实签到时刻；失败不回写，避免
-	// 前端把失败渲染成「今天 HH:MM」（详见下方 last_at 的注释）
+	// 只有「真的签到成功」才回写签到时刻；失败、以及「该账号没有签到活动」
+	// 都不回写（详见 RelayCheckinSucceeded 的注释）。
+	//
+	// 这里刻意不用 settled：settled 含 unsupported/disabled（上游没有该活动），
+	// 那是「今天不必再签」而不是「签成功了」。用它判断会让 Trae 这类
+	// 返回 disabled 的账号在界面上显示成「今天已签到」的绿点。
 	var lastAt, lastDate any
-	if settled {
+	if app.RelayCheckinSucceeded(r.State) {
 		lastAt = now
 		lastDate = time.Unix(now, 0).In(s.App.Loc()).Format("2006-01-02")
 	}

@@ -60,13 +60,19 @@ const SourceRelayPanel = (() => {
   /** 当前可用的凭据串：优先已登录结果，其次手填内容 */
   const currentCred = () => (document.getElementById('relay-cred')?.value || '').trim();
 
-  /** 设置凭据（同时通知主表单写入密钥框；不回显 token 本身） */
-  function setCredential(json, tip) {
+  /** 设置凭据（同时通知主表单写入密钥框；不回显 token 本身）
+   *
+   *  note 可选：解析凭据时顺带拿到的账号名（如 Trae 的 username）。
+   *  传了它，新增账号行时会把账号名填进「备注」框，管理员一眼能分清
+   *  哪个账号是哪个——此前解析出的 username 只显示在提示文字里，
+   *  一保存就丢了，多账号并存时只能靠人工备注区分。
+   */
+  function setCredential(json, tip, note) {
     const el = document.getElementById('relay-cred');
     if (el) el.value = json;
     const t = document.getElementById('relay-cred-tip');
     if (t) t.textContent = tip || '凭据已就绪（保存后生效，token 会自动续期）';
-    if (ctx.onCredential) ctx.onCredential(json);
+    if (ctx.onCredential) ctx.onCredential(json, note || '');
   }
 
   /** 面板壳：协议下拉 + 协议主体（上段）+ 共享凭据框 + 操作区（下段） */

@@ -88,6 +88,12 @@ func (s *Server) adminRelayDeviceReset(w http.ResponseWriter, r *http.Request, b
 	}
 	// 清缓存，让新设备号立刻生效（不必等 TTL）
 	app.RelayDeviceOverrideClear(accountKey)
+	// 回给前端的必须是「实际生效值」而不是刚写入的原始值：
+	// Trae 的 x-device-id 是 16 位纯数字（见 app.traeDigitsFromHex），
+	// 直接回 36 位十六进制会让界面显示 A、上游实际收到 B。
+	if showM, showS, _, _ := s.App.RelayDeviceIdentity(sid, accountKey); showM != "" {
+		machine, session = showM, showS
+	}
 	apiOK(w, map[string]any{
 		"machine_id": machine,
 		"session_id": session,

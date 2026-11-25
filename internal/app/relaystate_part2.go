@@ -51,6 +51,31 @@ func RelayCheckinSettled(state string) bool {
 	return false
 }
 
+// RelayCheckinSucceeded 该状态是否代表「签到动作真的成功了」
+//
+// 与 RelayCheckinSettled 是**两个不同的语义**，不能混用（2026-11-25 修复）：
+//
+//	settled   = 今天不必再签（含「上游根本没有签到活动」）
+//	succeeded = 确实签到成功，可以显示「最近签到时间」
+//
+// 混用的后果（线上现象）：Trae 账号返回 disabled→unsupported（该账号无签到
+// 活动），settled 为真 → 前端写入 last_at → 账号旁边显示「今天 HH:MM」的
+// 绿点，看起来像签到成功了，实际一次都没签。用户据此以为额度已领，等到
+// 发现没有时已过了一天。
+//
+// 所以只有 claimed / already 才回写签到时间：
+//   - claimed  本次签到成功
+//   - already  上游说今天已经签过（时刻是真实的，只是不是这一刻）
+//
+// unsupported / disabled 只标记「已了结」，不写时间。
+func RelayCheckinSucceeded(state string) bool {
+	switch state {
+	case "claimed", "already":
+		return true
+	}
+	return false
+}
+
 // RelayCheckinClaim 尝试「抢占」某账号今天的签到权（跨进程互斥，返回是否抢到）
 //
 // 为什么需要它（备用站共库事故）：
@@ -102,15 +127,30 @@ func (a *App) RelayCheckinClaim(sourceID int, accountKey string, now int64) bool
 // 早期这里无条件写今天，导致**失败后当天永不重试**：cron 排出的
 // 「30 分钟后重试」时间写进 next_checkin_at，却因为日期已是今天而被入队条件
 // 直接拦掉，只能等第二天——表现为「昨天有账号没签到」。
+//
+// last_checkin_at 与 last_checkin_date **不是一回事**（2026-11-25 修复）：
+//
+//	date 回答「今天还要不要签」（settled 即写今天）
+//	at   回答「最近一次真正签成功是什么时候」（只有 succeeded 才写）
+//
+// 之前 at 也是无条件写，于是「该账号没有签到活动」（unsupported/disabled）
+// 和「签到失败」都会留下一个时间戳，前端拿它渲染成「今天 HH:MM」的绿点，
+// 把「根本没签」显示成「已签到」。现在失败/无活动时写 NULL，前端保留
+// 上一次真实签到时间（applyCheckin 对空值不覆盖）。
 func (a *App) RelayStateSaveCheckin(sourceID int, accountKey string, state, msg string, next *int64) error {
 	var lastDate any // nil → 写 NULL（失败时允许当天重试）
 	if RelayCheckinSettled(state) {
 		lastDate = a.Now().Format("2006-01-02")
 	}
+	// 只有真的签成功才留时刻；失败与「无签到活动」写 NULL
+	var lastAt any
+	if RelayCheckinSucceeded(state) {
+		lastAt = a.Now().Unix()
+	}
 	fields := map[string]any{
 		"last_checkin_state": truncateString(state, 16),
 		"last_checkin_msg":   truncateString(msg, 255),
-		"last_checkin_at":    a.Now().Unix(),
+		"last_checkin_at":    lastAt,
 		"last_checkin_date":  lastDate,
 	}
 	// next 是 *int64：必须解引用后传值，直接塞指针会被 driver 拼成 '<nil>'，
