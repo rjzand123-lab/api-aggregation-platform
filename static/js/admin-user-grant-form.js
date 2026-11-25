@@ -54,6 +54,56 @@ const AdminUserGrantForm = (() => {
       </div>`;
   }
 
+  /**
+   * 批次列表的两个显示开关（2026-11-25 需求）。
+   *
+   * 为什么需要：一个用户可能攒下十几份额度包，全部铺开会把弹窗撑得很长，
+   * 而管理员通常只关心「还有效的那几份」。默认两个都勾上：
+   *   · 显示具体额度包 —— 不勾选时只留汇总条，弹窗立刻变紧凑
+   *   · 隐藏已用完的额度包 —— 已用尽/已过期的不占位置
+   *
+   * 第二个依赖第一个：不显示列表时，「隐藏已用完」没有任何意义，
+   * 所以第一个取消勾选时它必须一并禁用（disabled），避免出现
+   * 「勾着一个不起作用的开关」这种自相矛盾的状态。
+   */
+  function batchFilterBoxes() {
+    return `
+      <div class="batch-filters" style="display:flex;flex-wrap:wrap;gap:16px;
+        align-items:center;margin:2px 0 10px;">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;
+          font-size:13px;cursor:pointer;"
+          title="取消勾选后只显示上面的汇总条，不展开每份额度包">
+          <input type="checkbox" id="ugrant-show-batches" checked> 显示具体额度包
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;
+          font-size:13px;cursor:pointer;"
+          title="已用尽、已过期、已停用的额度包不再显示">
+          <input type="checkbox" id="ugrant-hide-used" checked> 隐藏已用完的额度包
+        </label>
+      </div>`;
+  }
+
+  /**
+   * 按两个开关渲染批次列表。
+   *
+   * @param {Array}  batches    后端给出的批次明细
+   * @param {number} baseMask   用户本来就能用的档位掩码
+   * @param {boolean} showList  是否显示具体额度包
+   * @param {boolean} hideUsed  是否隐藏已用完的
+   */
+  function renderBatchList(batches, baseMask, showList, hideUsed) {
+    if (!showList) return '';
+    // 「已用完」的判定用后端给的 status，前端不自己算（过期/用尽的边界
+    // 依赖站内时区与服务端时间，前端判会漂移）。active 以外的都算失效：
+    // exhausted 已用尽 / expired 已过期 / off 已停用。
+    const list = hideUsed ? batches.filter(b => b.status === 'active') : batches;
+    if (!list.length) {
+      return `<p class="hint" style="margin:0 0 8px;font-size:12px;">
+        没有生效中的额度包（共 ${batches.length} 份已用尽/已过期，已按上方开关隐藏）。</p>`;
+    }
+    return list.map(b => batchRow(b, baseMask)).join('');
+  }
+
   /** 单份额度行 */
   function batchRow(b, baseMask) {
     const remText = b.unlimited
@@ -178,7 +228,8 @@ const AdminUserGrantForm = (() => {
           <div class="usec">
             <label style="margin-top:0;">已有额度（按批次）
               <span class="fld-tip">每份各自到期，互不影响</span></label>
-            ${batches.map(b => batchRow(b, baseMask)).join('')}
+            ${batchFilterBoxes()}
+            <div id="ugrant-batch-list">${renderBatchList(batches, baseMask, true, true)}</div>
           </div>` : ''}
 
         ${addForm(d)}
@@ -232,5 +283,6 @@ const AdminUserGrantForm = (() => {
       </div>`;
   }
 
-  return { build, editForm };
+  // renderBatchList 供动作层在勾选变化时重绘列表（见 admin-user-grant-actions.js）
+  return { build, editForm, renderBatchList };
 })();

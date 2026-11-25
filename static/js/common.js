@@ -99,6 +99,13 @@ const App = (() => {
       box.appendChild(foot);
     }
     const close = () => mask.remove();
+    // 暴露弹窗根节点，供调用方把事件委托绑在「随弹窗一起销毁」的元素上。
+    //
+    // 为什么需要（2026-11-25 修监听器泄漏）：把 click 委托绑在 document 上
+    // 的写法，每打开一次弹窗就多挂一个监听器，而 close 只 remove 遮罩、
+    // 从不摘除 document 上的监听器 → 打开 N 次后一次点击触发 N 次处理。
+    // 绑在 mask 上则随 mask.remove() 一起被回收，天然无泄漏。
+    close.root = mask;
     // 事件委托：点遮罩本身或任何 [data-close] 元素（×/取消/我知道了）都关闭，
     // 不依赖逐个绑定，动态添加的元素也生效
     mask.addEventListener('click', e => {

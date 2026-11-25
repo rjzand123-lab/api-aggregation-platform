@@ -83,6 +83,43 @@ const AdminUserGrantActions = (() => {
   }
 
   /**
+   * 批次列表的显示开关（2026-11-25 需求）
+   *
+   * 两个复选框：显示具体额度包 / 隐藏已用完的额度包。
+   * 第二个依赖第一个——不展开列表时「隐藏已用完」无意义，
+   * 因此第一个取消勾选时第二个要 disabled 并保持视觉上的从属关系。
+   *
+   * 状态不持久化：每次打开弹窗都回到「两个都勾选」的默认值。
+   * 理由是这个弹窗是按用户打开的操作面板，管理员不同次关注点不同，
+   * 记住上次选择反而会让人以为「数据没了」（列表被上次的勾选藏起来）。
+   */
+  function bindBatchFilters() {
+    const showBox = document.getElementById('ugrant-show-batches');
+    const hideBox = document.getElementById('ugrant-hide-used');
+    const listBox = document.getElementById('ugrant-batch-list');
+    if (!showBox || !hideBox || !listBox) return;
+
+    // 原始批次数据与档位掩码在渲染时挂到模块上（见 admin-user-grant.js），
+    // 重绘列表时复用，避免为了一次勾选变化再请求一遍接口。
+    const batches = AdminUserGrantActions._batches || [];
+    const baseMask = +(AdminUserGrantActions._d || {}).base_mask || 0;
+
+    const redraw = () => {
+      // 第一个没勾选：第二个失效，避免「勾着一个不起作用的开关」
+      hideBox.disabled = !showBox.checked;
+      // 防御：form 模块与 actions 模块分别带 ?v= 版本号，若浏览器缓存里
+      // 两者版本不一致（form 是旧版、没有 renderBatchList），这里不能抛错
+      // 把整个弹窗的交互打断，退化为「列表按初始渲染、开关不生效」即可。
+      if (typeof AdminUserGrantForm.renderBatchList !== 'function') return;
+      listBox.innerHTML = AdminUserGrantForm.renderBatchList(
+        batches, baseMask, showBox.checked, hideBox.checked);
+    };
+    showBox.addEventListener('change', redraw);
+    hideBox.addEventListener('change', redraw);
+    redraw();
+  }
+
+  /**
    * 绑定全部动作
    * @param {object} p {u, close, apiErr, onChanged, reopen}
    */
@@ -90,6 +127,8 @@ const AdminUserGrantActions = (() => {
     const { u, close, apiErr, onChanged, reopen } = p;
     // 弹窗已插入 DOM，把额度输入框升级成自动进位控件
     upgradeLimitInputs();
+    // 批次列表的显示开关（显示具体额度包 / 隐藏已用完）
+    bindBatchFilters();
     // 动作后重开弹窗刷新数据（多批次改动会改变整个列表，重开最简单可靠）
     const refresh = () => { close(); reopen(); onChanged(); };
 
@@ -123,7 +162,14 @@ const AdminUserGrantActions = (() => {
     }
 
     // ---- 批次级动作（事件委托：批次列表是动态渲染的） ----
-    document.addEventListener('click', async (ev) => {
+    //
+    // 委托根必须是**弹窗自身**（close.root），不能是 document（2026-11-25 修复）：
+    // bind 每次打开弹窗都会执行一次，绑在 document 上就是「打开 N 次 → 叠加
+    // N 个监听器」，而 close() 只 remove 遮罩、从不摘除 document 监听器。
+    // 后果是一次点击触发 N 次处理（重复调接口、编辑区被连续 toggle 两次
+    // 看起来像「点了没反应」）。绑在弹窗根节点上，随遮罩移除一起被回收。
+    const root = (typeof close === 'function' && close.root) || document;
+    root.addEventListener('click', async (ev) => {
       const btn = ev.target.closest('[data-act]');
       if (!btn) return;
       const act = btn.dataset.act;
