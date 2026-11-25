@@ -1,0 +1,161 @@
+// 用户端密钥管理路由（userKeys）。
+//
+// 从 userapi.go 拆出（原文件 1318 行，超 200 行硬上限）。
+// 说明：userKeys 单函数 294 行，内部按 route 分支且各分支共享 uid/level 前置计算，
+// 进一步拆分需改动局部变量作用域（有行为风险），故按「函数整体独立成文件」处理。
+package httpsrv
+
+import (
+	"aiapigo/internal/app"
+	"net/http"
+	"strings"
+)
+
+func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, sess *session, user map[string]any) {
+	switch route {
+	case "keys":
+		s.userKeysKeys(w, r, sess, user)
+	case "key_create":
+		s.userKeysKeyCreate(w, r, sess, user)
+	case "key_toggle":
+		s.userKeysKeyToggle(w, r, route, sess, user)
+	case "key_compat_set":
+		s.userKeysKeyCompatSet(w, r, sess, user)
+	case "key_delete":
+		s.userKeysKeyDelete(w, r, sess, user)
+	case "key_tiers_update":
+		s.userKeysKeyTiersUpdate(w, r, sess, user)
+	case "key_quota":
+		s.userKeysKeyQuota(w, r, sess, user)
+	}
+}
+
+// userKeysKeys keys 路由分支（从 userKeys 拆出）
+func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *session, user map[string]any) {
+	uid := appInt(user, "id")
+	level := appInt(user, "level")
+
+	rows, err := s.App.DB.Query(
+		`SELECT id, name, LEFT(key_value, 12) prefix, key_type, key_tiers, enabled, ds_opt, rep_detect,
+		        daily_limit, quota_limit, quota_used, request_count, prefer, compat_json, created_at
+		 FROM client_keys WHERE user_id = ? ORDER BY id DESC`, uid)
+	if err != nil {
+		apiErr(w, "查询失败", 500)
+		return
+	}
+	list := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		list = append(list, map[string]any{
+			"id":            appInt(row, "id"),
+			"name":          strOf(row, "name"),
+			"key_preview":   "已创建（明文仅创建时显示一次）",
+			"key_type":      nullableInt(row, "key_type"),
+			"key_tiers":     appInt(row, "key_tiers"),
+			"enabled":       appInt(row, "enabled"),
+			"ds_opt":        appInt(row, "ds_opt"),
+			"rep_detect":    appInt(row, "rep_detect"),
+			"daily_limit":   appInt(row, "daily_limit"),
+			"quota_limit":   floatOfAny(row["quota_limit"]),
+			"quota_used":    floatOfAny(row["quota_used"]),
+			"request_count": appInt(row, "request_count"),
+			"prefer":        strOf(row, "prefer"),
+			// 字段兼容策略：前端据此显示「仅转换 / 转换+保底 / 原样透传」，
+			// 未配置时回落到 convert_only（= 仅转换，转不了原样发送）
+			"compat":     compatOfRow(row),
+			"created_at": strOf(row, "created_at"),
+		})
+	}
+	apiOK(w, map[string]any{"keys": list, "level": level})
+}
+
+// userKeysKeyCreate key_create 路由分支（从 userKeys 拆出）
+func (s *Server) userKeysKeyCreate(w http.ResponseWriter, r *http.Request, sess *session, user map[string]any) {
+	uid := appInt(user, "id")
+	level := appInt(user, "level")
+
+	body, err := decodeJSONBody(r)
+	if err != nil {
+		apiErr(w, "请求体必须是合法的 JSON", 400)
+		return
+	}
+	name := strings.TrimSpace(strOf(body, "name"))
+	if name == "" {
+		apiErr(w, "请填写密钥名称", 400)
+		return
+	}
+	// 密钥明文：sk- + 32 位随机
+	plain := "sk-" + randomHex(48)
+	keyHash := app.HashKey(plain)
+
+	mask, keyType, errMsg := s.resolveKeyCreatePerms(uid, level, body)
+	if errMsg != "" {
+		apiErr(w, errMsg, 403)
+		return
+	}
+	_, _, err = s.App.DB.Exec(
+		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled, ds_opt, rep_detect, daily_limit, prefer)
+		 VALUES (?,?,?,?,?,1,?,?,?,?)`,
+		uid, name, keyHash, keyType, mask,
+		appInt(body, "ds_opt"), appInt(body, "rep_detect"), appInt(body, "daily_limit"),
+		defaultStr(strOf(body, "prefer"), "chat"))
+	if err != nil {
+		apiErr(w, "创建失败", 500)
+		return
+	}
+	s.App.CacheClear("keys")
+	apiOK(w, map[string]any{"key": plain, "key_tiers": mask, "key_type": keyType})
+}
+
+// resolveKeyCreatePerms 计算新建密钥的档位掩码与类型（含提权防护）
+//
+// 档位：用户等级 + 额外额度共同决定可创建范围。
+// 用 EffectiveUserTierMaskFor 而不是 UserAllowedTierMask：
+// 持有有效额外额度的用户（免费→高级等）在这里才能勾到高档位。
+// 额度用尽/过期后该函数自动回到纯等级掩码，已建好的密钥在运行时
+// 由 EffectiveTierMask 裁剪回落，不需要回来改密钥。
+//
+// 反代标记：必须显式读 body.key_type。
+//
+// 曾经这里完全不读 key_type，只按 mask 推导类型：
+//
+//	keyType := app.KeyTypeFromMask(mask)
+//
+// 前端勾「反代渠道」发的是 {"key_type":6} 且纯反代不带 key_tiers，
+// 于是 mask=0 → 被下面 `if mask == 0 { mask = allowed }` 补成该等级的最大掩码
+// → KeyTypeFromMask(15) = 5（全权限），key_type=6 被彻底丢掉。
+//
+// 后果是**提权**：用户点「反代渠道」得到一把 key_type=5 的全权限密钥。
+// 而 SourceAllowedFor 对 key_type=5 是「反代源和普通源全放行」
+// （见 internal/app/sources.go 的 relay 分支），比真正的反代密钥(6)权限更大
+// ——6 走普通源时还受 tierMask 限制，5 连这层限制都绕过。
+//
+// 返回 (掩码, 密钥类型, 错误文案)。
+func (s *Server) resolveKeyCreatePerms(uid, level int, body map[string]any) (int, int, string) {
+	mask := appInt(body, "key_tiers")
+	allowed := s.App.EffectiveUserTierMaskFor(uid, level)
+
+	isRelay := false
+	if v, ok := body["key_type"]; ok && v != nil && appInt(body, "key_type") == app.KEYTypeRelay {
+		isRelay = true
+	}
+	// 反代等级门槛：前端用 me.can_relay（level >= 4）控制勾选框是否渲染，
+	// 但前端可见性不是权限——后端必须独立校验，否则直接构造请求即可绕过。
+	if isRelay && !s.App.UserRelayAllowed(uid) {
+		return 0, 0, "当前等级不能创建反代渠道密钥"
+	}
+	if mask == 0 {
+		// 纯反代密钥：掩码就该是 0（不授权任何公共档位），
+		// 不能再补成 allowed，否则等于顺手送了一份档位权限。
+		if !isRelay {
+			mask = allowed
+		}
+	}
+	if mask&^allowed != 0 {
+		return 0, 0, "所选档位超出你的等级权限"
+	}
+	keyType := app.KeyTypeFromMask(mask)
+	if isRelay {
+		keyType = app.KEYTypeRelay
+	}
+	return mask, keyType, ""
+}

@@ -1,0 +1,59 @@
+// 管理端请求日志分组：按「日期 + 时间窗口」把明细聚合成 groups。
+//
+// 从 adminlogs.go 拆出（原文件超 200 行硬上限）。
+package httpsrv
+
+import "time"
+
+// logGroupByWindow 按「日期 + 窗口序号」把明细聚合成 groups
+//
+// winSize 为 0 时每行单独一组（group=none）。
+func logGroupByWindow(list []map[string]any, winSize int64) []map[string]any {
+	// 组装 groups：前端 admin-logs.js 读 d.groups（每组含 items）
+	groups := []map[string]any{}
+	if winSize > 0 && len(list) > 0 {
+		// 按「日期 + 窗口序号」聚合
+		order := []string{}
+		byKey := map[string]*map[string]any{}
+		for _, it := range list {
+			ts := parseLogTime(strOf(it, "created_at"))
+			day := time.Unix(ts, 0).Format("2006-01-02")
+			dayStart := parseLogTime(day + " 00:00:00")
+			win := (ts - dayStart) / winSize
+			key := day + "|" + itoa(int(win))
+			if g, ok := byKey[key]; ok {
+				items := (*g)["items"].([]map[string]any)
+				(*g)["items"] = append(items, it)
+			} else {
+				startSec := dayStart + win*winSize
+				endSec := dayStart + (win+1)*winSize - 1
+				if endSec > dayStart+86400-1 {
+					endSec = dayStart + 86400 - 1
+				}
+				g := map[string]any{
+					"window": ts,
+					"start":  time.Unix(startSec, 0).Format("2006-01-02 15:04"),
+					"end":    time.Unix(endSec, 0).Format("2006-01-02 15:04"),
+					"items":  []map[string]any{it},
+				}
+				byKey[key] = &g
+				order = append(order, key)
+			}
+		}
+		for _, k := range order {
+			groups = append(groups, *byKey[k])
+		}
+	} else {
+		for _, it := range list {
+			groups = append(groups, map[string]any{
+				"client_key_id": it["client_key_id"],
+				"model":         it["model"],
+				"window":        0,
+				"start":         it["created_at"],
+				"end":           it["created_at"],
+				"items":         []map[string]any{it},
+			})
+		}
+	}
+	return groups
+}

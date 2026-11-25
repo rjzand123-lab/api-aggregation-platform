@@ -1,0 +1,110 @@
+/* ============================================================
+   安装向导页样式
+   ------------------------------------------------------------
+   从 static/install.html 的内联 <style> 抽出（原文件 311 行，超 200 行硬上限）。
+   抽出的理由：内联样式让 HTML 与样式混在一起，改样式要读整页结构。
+   ============================================================ */
+  /* 浅色主题 + 液态毛玻璃：对比度按「浅底深字」保证可读 */
+  :root{
+    --bg:#eef2f8; --card:rgba(255,255,255,.72); --line:rgba(15,23,42,.10);
+    --text:#0f172a; --muted:#5b6b82; --primary:#2563eb;
+    --ok:#059669; --err:#dc2626;
+    --shadow:0 8px 32px rgba(15,23,42,.10);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+    padding:24px;background:var(--bg);color:var(--text);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background-image:
+      radial-gradient(circle at 15% 20%,rgba(37,99,235,.14),transparent 45%),
+      radial-gradient(circle at 85% 80%,rgba(16,185,129,.12),transparent 45%);
+  }
+  .wrap{width:100%;max-width:620px}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:18px;
+    box-shadow:var(--shadow);backdrop-filter:blur(18px) saturate(160%);
+    -webkit-backdrop-filter:blur(18px) saturate(160%);
+    padding:28px 30px 24px;
+  }
+  h1{margin:0 0 4px;font-size:21px;letter-spacing:.2px}
+  .sub{margin:0 0 20px;color:var(--muted);font-size:13px}
+
+  .steps{display:flex;gap:8px;margin:0 0 22px;padding:0;list-style:none}
+  .steps li{
+    flex:1;font-size:12px;color:var(--muted);padding:7px 8px;text-align:center;
+    border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.5);
+  }
+  .steps li.on{
+    color:#fff;background:var(--primary);border-color:var(--primary);
+    box-shadow:0 4px 14px rgba(37,99,235,.28);
+  }
+  .steps li.done{color:var(--ok);border-color:rgba(5,150,105,.35);background:rgba(5,150,105,.08)}
+
+  label{display:block;margin:14px 0 6px;font-size:13px;font-weight:600}
+  .hint{font-weight:400;color:var(--muted);font-size:12px;margin-left:6px}
+  input[type=text],input[type=password],input[type=number]{
+    width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;
+    background:rgba(255,255,255,.85);color:var(--text);font-size:14px;outline:none;
+    transition:border-color .15s,box-shadow .15s;
+  }
+  input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.14)}
+  .row{display:flex;gap:12px}
+  .row>div{flex:1}
+  .row>div.narrow{flex:0 0 120px}
+
+  /* ---------- 浮动标签（与全站 .ff 同形态，但走本页浅色主题变量） ----------
+     空且未聚焦 → 标签居中当 placeholder；聚焦或有内容 → 缩小浮到框内顶部。 */
+  .ff{position:relative;min-width:0}
+  .ff>input{padding:18px 12px 7px;box-sizing:border-box}
+  .ff>label{
+    position:absolute;left:12px;top:50%;transform:translateY(-50%);
+    margin:0;font-size:14px;font-weight:400;color:var(--muted);
+    line-height:1.2;white-space:nowrap;pointer-events:none;
+    transition:top .14s ease,font-size .14s ease,color .14s ease,transform .14s ease;
+  }
+  .ff>input:focus+label,
+  .ff>input:not(:placeholder-shown)+label{
+    top:9px;transform:translateY(-50%);font-size:10.5px;color:var(--primary);
+  }
+  .ff>input:not(:focus):not(:placeholder-shown)+label{color:var(--muted)}
+  .ff-hint{margin:5px 0 0;font-size:12px;color:var(--muted);line-height:1.55}
+
+  .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:22px}
+  .btn{
+    padding:10px 20px;border-radius:10px;border:1px solid transparent;cursor:pointer;
+    font-size:14px;font-weight:600;transition:all .16s;
+  }
+  .btn.primary{background:var(--primary);color:#fff}
+  .btn.primary:hover{
+    background:rgba(37,99,235,.82);backdrop-filter:blur(10px);
+    box-shadow:0 6px 20px rgba(37,99,235,.32);transform:translateY(-1px);
+  }
+  .btn.ghost{background:rgba(255,255,255,.6);color:var(--text);border-color:var(--line)}
+  .btn.ghost:hover{background:rgba(255,255,255,.92);box-shadow:var(--shadow)}
+  .btn:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
+
+  .checks{margin:6px 0 0;padding:0;list-style:none}
+  .checks li{
+    display:flex;align-items:flex-start;gap:9px;padding:9px 12px;margin-bottom:7px;
+    border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.62);
+    font-size:13px;
+  }
+  .checks .icon{flex:0 0 18px;font-weight:700;line-height:1.4}
+  .checks .ok .icon{color:var(--ok)}
+  .checks .bad .icon{color:var(--err)}
+  .checks .bad{border-color:rgba(220,38,38,.30);background:rgba(220,38,38,.06)}
+  .checks .detail{color:var(--muted);font-size:12px;margin-top:2px;word-break:break-all}
+
+  .msg{padding:11px 14px;border-radius:10px;font-size:13px;margin-top:14px;display:none}
+  .msg.err{display:block;background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.3);color:#991b1b}
+  .msg.ok{display:block;background:rgba(5,150,105,.09);border:1px solid rgba(5,150,105,.3);color:#065f46}
+
+  code.k{
+    display:block;margin-top:8px;padding:10px 12px;border-radius:9px;
+    background:rgba(15,23,42,.06);border:1px solid var(--line);
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;
+    word-break:break-all;color:var(--text);
+  }
+  .hide{display:none}
+  .foot{margin-top:16px;color:var(--muted);font-size:12px;text-align:center}

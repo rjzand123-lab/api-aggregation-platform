@@ -1,0 +1,137 @@
+/* ============================================================
+   弹窗字段浮动标签（2026-11-24）
+   ------------------------------------------------------------
+   从 source-modal.css 拆出（原文件 317 行，超 200 行硬上限）。
+   这一节是全文件最长的一段（130 行），且规则高度内聚：
+   全部围绕「标签在框内浮动」这一交互，与弹窗其它样式无耦合。
+   ============================================================ */
+
+/* ---------- 字段浮动标签（2026-11-24） ----------
+   本弹窗的字段结构是「label 在前、控件在后」，与 .ff 组件
+   （input 在前、label 紧随）相反。改造目标是标签常驻：空且未聚焦时
+   标签在框内当 placeholder，聚焦或有内容后缩小浮到框内顶部。
+
+   为什么用纯 CSS 反转顺序而不是改 HTML：
+   这两个文件里 .fld 共 43 处，逐处改结构出错风险远高于样式；
+   而且 label 在前对屏幕阅读器更友好（先读字段名再读控件），
+   保持 DOM 顺序、只在视觉上反序是更稳的做法。
+
+   实现：容器改 flex 列 + 控件 order:-1 提到前面，label 绝对定位。
+   依赖 :has() 判断「控件是否有内容/是否聚焦」——项目已在用该特性
+   （key-tiers.css 的 .tier-check:has(...)），现代浏览器均支持。
+   ------------------------------------------------------------ */
+.fld:has(> input:not([type="checkbox"]), > select, > textarea) {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+/* 控件提到视觉最前 */
+.fld:has(> input:not([type="checkbox"]), > select, > textarea) > input:not([type="checkbox"]),
+.fld:has(> input:not([type="checkbox"]), > select, > textarea) > select,
+.fld:has(> input:not([type="checkbox"]), > select, > textarea) > textarea {
+  order: -1;
+  /* 顶部留给浮起的标签 */
+  padding: 18px 11px 7px;
+  box-sizing: border-box;
+}
+/* 标签：默认在框内垂直居中，当 placeholder 用 */
+.fld > label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-dim);
+  letter-spacing: .01em;
+}
+.fld:has(> input:not([type="checkbox"]), > select, > textarea) > label {
+  position: absolute;
+  left: 11px;
+  /* 输入框高约 46px（18+21+7），居中位置约 23px；减去自身高度一半 */
+  top: 23px;
+  transform: translateY(-50%);
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-faint);
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: top .14s ease, font-size .14s ease, color .14s ease;
+}
+/* 文本域更高，标签居中位置按 38px 算 */
+.fld:has(> textarea) > label { top: 38px; }
+
+/* 浮起：聚焦 或 已有内容 或 下拉框（下拉恒有值） */
+.fld:has(> input:not([type="checkbox"]):focus) > label,
+.fld:has(> input:not([type="checkbox"]):not(:placeholder-shown)) > label,
+.fld:has(> textarea:focus) > label,
+.fld:has(> textarea:not(:placeholder-shown)) > label,
+.fld:has(> select) > label {
+  top: 9px;
+  transform: translateY(-50%);
+  font-size: 10.5px;
+  color: var(--amber);
+}
+/* 有内容但未聚焦：回到次要色，避免满屏高亮 */
+.fld:has(> input:not([type="checkbox"]):not(:focus):not(:placeholder-shown)) > label,
+.fld:has(> textarea:not(:focus):not(:placeholder-shown)) > label,
+.fld:has(> select:not(:focus)) > label {
+  color: var(--ink-dim);
+}
+
+/* 浮起态的「补充说明」(.fld-tip)：
+   浮起后标签变小并贴到框顶，tip 若仍以常规字号跟在标签后面，
+   内联显示容易顶到框右边界甚至溢出（尤其「模型分类」这类宽 tip）。
+   这里保留 tip 可见（它有实际信息量，不能藏），只把它压到更小字号、
+   并允许在框内换行——信息不丢，也不越界。 */
+.fld:has(> input:not([type="checkbox"]):focus) > label > .fld-tip,
+.fld:has(> input:not([type="checkbox"]):not(:placeholder-shown)) > label > .fld-tip,
+.fld:has(> textarea:focus) > label > .fld-tip,
+.fld:has(> textarea:not(:placeholder-shown)) > label > .fld-tip,
+.fld:has(> select) > label > .fld-tip {
+  font-size: 9.5px;
+  margin-left: 4px;
+  /* 不换行、不溢出：超出部分由 label 的 max-width 截断，完整内容见字段下方 hint */
+  white-space: nowrap;
+}
+/* 浮起态标签最大宽度限制在框内（左右各留 11px 内边距） */
+.fld:has(> input:not([type="checkbox"]):focus) > label,
+.fld:has(> input:not([type="checkbox"]):not(:placeholder-shown)) > label,
+.fld:has(> textarea:focus) > label,
+.fld:has(> textarea:not(:placeholder-shown)) > label,
+.fld:has(> select) > label {
+  max-width: calc(100% - 22px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fld-tip { font-weight: 400; font-size: 11px; color: var(--ink-faint); margin-left: 2px; }
+.fld-hint { margin: 5px 0 0; font-size: 11px; color: var(--ink-faint); line-height: 1.55; }
+
+/* 弹窗内输入控件统一主题色（含无 type 属性的输入） */
+.modal-src .fld input:not([type="checkbox"]),
+.modal-src .fld select,
+.modal-src .fld textarea,
+.modal-src .skey-row input:not([type="checkbox"]),
+.modal-src .mtool input {
+  width: 100%; padding: 8px 11px; background: var(--bg-2); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; font-size: 13px; outline: none;
+  font-family: inherit; transition: border-color .15s, box-shadow .15s;
+}
+.modal-src .fld input:focus, .modal-src .fld select:focus, .modal-src .fld textarea:focus,
+.modal-src .skey-row input:focus, .modal-src .mtool input:focus {
+  border-color: var(--amber); box-shadow: 0 0 0 3px rgba(var(--amber-rgb),.14);
+}
+.modal-src .fld textarea { min-height: 76px; font-family: var(--mono); font-size: 11.5px; line-height: 1.65; resize: vertical; }
+.modal-src .fld input[name="base_url"], .modal-src .fld input[name="balance_url"] { font-family: var(--mono); font-size: 12px; }
+
+/* 勾选行 */
+.modal-src .fcheck {
+  display: inline-flex; align-items: center; gap: 7px; margin: 6px 0 0; padding: 7px 11px;
+  font-size: 12.5px; font-weight: 500; color: var(--ink-dim); cursor: pointer;
+  background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px;
+  transition: border-color .15s, color .15s;
+}
+.modal-src .fcheck:hover { border-color: var(--line); color: var(--ink); }
+.modal-src .fcheck.wide { grid-column: 1 / -1; justify-self: start; }
+.modal-src .fcheck input[type="checkbox"] { accent-color: var(--amber); margin: 0; width: 14px; height: 14px; }

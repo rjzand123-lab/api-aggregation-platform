@@ -1,0 +1,190 @@
+// 管理端密钥路由：密钥列表与各类增删改开关。
+//
+// 从 admincore.go 拆出（原文件超 200 行硬上限）。
+package httpsrv
+
+import (
+	"aiapigo/internal/app"
+	"net/http"
+	"strings"
+)
+
+// adminKeys 密钥管理
+func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "keys":
+		rows, err := s.App.DB.Query(
+			`SELECT k.id, k.user_id, k.name, k.key_type, k.key_tiers, k.enabled, k.ds_opt,
+			        k.rep_detect, k.daily_limit, k.quota_limit, k.quota_used,
+			        k.request_count, k.prefer, k.compat_json, k.created_at, u.username owner_name
+			 FROM client_keys k LEFT JOIN users u ON u.id = k.user_id
+			 ORDER BY k.id DESC`)
+		if err != nil {
+			apiErr(w, "查询失败", 500)
+			return
+		}
+		list := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			list = append(list, map[string]any{
+				"id":            appInt(row, "id"),
+				"user_id":       nullableIntValue(row, "user_id"),
+				"owner_name":    strOf(row, "owner_name"),
+				"name":          strOf(row, "name"),
+				"key_type":      nullableIntValue(row, "key_type"),
+				"key_tiers":     appInt(row, "key_tiers"),
+				"enabled":       appInt(row, "enabled"),
+				"ds_opt":        appInt(row, "ds_opt"),
+				"rep_detect":    appInt(row, "rep_detect"),
+				"daily_limit":   appInt(row, "daily_limit"),
+				"quota_limit":   floatOfAny(row["quota_limit"]),
+				"quota_used":    floatOfAny(row["quota_used"]),
+				"request_count": appInt(row, "request_count"),
+				"prefer":        strOf(row, "prefer"),
+				"compat":        compatOfRow(row),
+				"created_at":    strOf(row, "created_at"),
+			})
+		}
+		apiOK(w, map[string]any{"keys": list})
+
+	case "key_create":
+		body, err := decodeJSONBody(r)
+		if err != nil {
+			apiErr(w, "请求体必须是合法的 JSON", 400)
+			return
+		}
+		plain := "sk-" + randomHex(48)
+		keyHash := app.HashKey(plain)
+		name := defaultStr(strings.TrimSpace(strOf(body, "name")), "未命名密钥")
+		mask := appInt(body, "key_tiers")
+		if mask == 0 {
+			mask = 15
+		}
+		keyType := app.KeyTypeFromMask(mask)
+		if v, ok := body["key_type"]; ok && v != nil {
+			keyType = appInt(body, "key_type")
+		}
+		var userID any
+		if uid := appInt(body, "user_id"); uid > 0 {
+			userID = uid
+		}
+		_, _, err = s.App.DB.Exec(
+			`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled,
+			        ds_opt, rep_detect, daily_limit, prefer)
+			 VALUES (?,?,?,?,?,1,?,?,?,?)`,
+			userID, name, keyHash, keyType, mask,
+			appInt(body, "ds_opt"), appInt(body, "rep_detect"),
+			appInt(body, "daily_limit"), defaultStr(strOf(body, "prefer"), "chat"))
+		if err != nil {
+			apiErr(w, "创建失败", 500)
+			return
+		}
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{"key": plain, "key_tiers": mask, "key_type": keyType})
+
+	case "key_toggle", "key_ds_toggle", "key_rep_toggle", "key_prefer_toggle":
+		body, _ := decodeJSONBody(r)
+		keyID := appInt(body, "id")
+		if keyID <= 0 {
+			apiErr(w, "参数错误", 400)
+			return
+		}
+		var col string
+		var val any
+		switch route {
+		case "key_toggle":
+			col, val = "enabled", boolToIntVal(body["enabled"])
+		case "key_ds_toggle":
+			col, val = "ds_opt", appInt(body, "value")
+		case "key_rep_toggle":
+			col, val = "rep_detect", appInt(body, "value")
+		case "key_prefer_toggle":
+			p := defaultStr(strOf(body, "value"), "chat")
+			if p != "chat" && p != "coding" {
+				apiErr(w, "prefer 取值必须是 chat 或 coding", 400)
+				return
+			}
+			col, val = "prefer", p
+		}
+		// 必须检查影响行数：对不存在的 id 返回 200 会让前端以为操作成功，
+		// 实际什么都没改（静默失败）。key_delete / key_type_update 早已这样校验。
+		affected, _, err := s.App.DB.Exec("UPDATE client_keys SET "+col+" = ? WHERE id = ?", val, keyID)
+		if err != nil {
+			apiErr(w, "更新失败", 500)
+			return
+		}
+		if affected == 0 {
+			apiErr(w, "密钥不存在", 400)
+			return
+		}
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{})
+
+	case "key_delete":
+		body, _ := decodeJSONBody(r)
+		keyID := appInt(body, "id")
+		affected, _, err := s.App.DB.Exec("DELETE FROM client_keys WHERE id = ?", keyID)
+		if err != nil || affected == 0 {
+			apiErr(w, "密钥不存在", 400)
+			return
+		}
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{})
+
+	case "key_type_update":
+		body, _ := decodeJSONBody(r)
+		keyID := appInt(body, "id")
+		row, err := s.App.DB.QueryRow("SELECT id, key_type, key_tiers FROM client_keys WHERE id = ?", keyID)
+		if err != nil || row == nil {
+			apiErr(w, "密钥不存在", 400)
+			return
+		}
+		newMask := appInt(body, "key_tiers")
+		keyType := app.KeyTypeFromMask(newMask)
+		// 前端可能直接传 key_type（如反代 6），要尊重
+		if v, ok := body["key_type"]; ok && v != nil {
+			keyType = appInt(body, "key_type")
+		} else if nullableIntValue(row, "key_type") != nil && *nullableIntValue(row, "key_type") == app.KEYTypeRelay {
+			// 原为反代密钥时必须保持 6，否则会被降级
+			keyType = app.KEYTypeRelay
+		}
+		s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ? WHERE id = ?", newMask, keyType, keyID)
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType})
+
+	case "key_batch":
+		body, _ := decodeJSONBody(r)
+		action := strOf(body, "action")
+		ids := toIntList(body["ids"])
+		if len(ids) == 0 {
+			apiErr(w, "请选择密钥", 400)
+			return
+		}
+		// 数组全参数化 IN 占位符，杜绝注入
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		args := make([]any, 0, len(ids))
+		for _, id := range ids {
+			args = append(args, id)
+		}
+		var affected int64
+		var err error
+		switch action {
+		case "delete":
+			affected, _, err = s.App.DB.Exec("DELETE FROM client_keys WHERE id IN ("+placeholders+")", args...)
+		case "disable":
+			affected, _, err = s.App.DB.Exec("UPDATE client_keys SET enabled = 0 WHERE id IN ("+placeholders+")", args...)
+		case "enable":
+			affected, _, err = s.App.DB.Exec("UPDATE client_keys SET enabled = 1 WHERE id IN ("+placeholders+")", args...)
+		default:
+			apiErr(w, "action 必须是 delete/disable/enable", 400)
+			return
+		}
+		if err != nil {
+			apiErr(w, "批量操作失败", 500)
+			return
+		}
+		s.App.CacheClear("keys")
+		apiOK(w, map[string]any{"affected": affected})
+	}
+}
+
+// ---------------------------------------------------------------- 日志

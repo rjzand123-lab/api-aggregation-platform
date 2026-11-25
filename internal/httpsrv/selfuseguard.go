@@ -8,6 +8,7 @@ package httpsrv
 
 import (
 	"net/http"
+	"strings"
 
 	"aiapigo/internal/app"
 )
@@ -30,4 +31,22 @@ func (s *Server) selfUseShrink(r *http.Request) bool {
 	// nginx 的 X-Real-IP，后者只是简单的头优先读取，口径可能不一。
 	ip := app.ResolveClientIP(r.Header, r.RemoteAddr, s.App, nil)
 	return !s.App.SelfUseBypassActive(ip)
+}
+
+// selfUseHidesAdminPath 自用模式下该路径是否属于「应隐藏的后台页面」
+//
+// 为什么不能直接用完整路径匹配：后台目录名可变（yqapi → 任意名字），
+// 全局规则要求「目录名即路径，改目录名即换路径，禁止写死后台路径字符串」。
+// 这里先用 admindir 探测出真实后台目录名，再比对目录内的文件名，
+// 目录改名后隐藏规则自动跟随，不会静默失效。
+func (s *Server) selfUseHidesAdminPath(p string) bool {
+	dir := s.AdminDirName()
+	if dir == "" {
+		return false
+	}
+	prefix := "/" + dir + "/"
+	if !strings.HasPrefix(p, prefix) {
+		return false
+	}
+	return app.SelfUseHidesAdminFile(strings.TrimPrefix(p, prefix))
 }

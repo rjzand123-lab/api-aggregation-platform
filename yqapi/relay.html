@@ -10,11 +10,18 @@
 <link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
 <link rel="stylesheet" href="/static/css/admin-layout-base.css">
 <link rel="stylesheet" href="/static/css/admin-layout-components.css">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css">
 <link rel="stylesheet" href="/static/css/admin-layout-responsive.css">
+<link rel="stylesheet" href="/static/css/admin-layout-split-pane.css">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css">
 <link rel="stylesheet" href="/static/css/admin-components.css?v=7">
 <link rel="stylesheet" href="/static/css/form-floating-label.css?v=1">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css">
 <link rel="stylesheet" href="/static/css/app.css?v=4">
 <link rel="stylesheet" href="/static/css/source-modal.css?v=2">
+<link rel="stylesheet" href="/static/css/source-modal-labels.css">
+<link rel="stylesheet" href="/static/css/source-modal-keys.css">
 </head>
 <body>
 <div class="layout">
@@ -33,11 +40,17 @@
 <script src="/static/js/sidebar-render.js"></script>
 <script src="/static/js/sidebar.js"></script>
 <script src="/static/js/common.js"></script>
+<script src="/static/js/common-theme.js"></script>
 <script src="/static/js/api.js?v=3"></script>
 <script src="/static/js/admin-common.js?v=3"></script>
 <!-- 反代源新增/编辑弹窗（SourceModal）及其分片，依赖顺序不可调换 -->
 <script src="/static/js/model-capability-ui.js"></script>
+<script src="/static/js/source-modal-models-render.js"></script>
+<script src="/static/js/source-modal-models-fetch.js"></script>
 <script src="/static/js/source-modal-models.js"></script>
+<script src="/static/js/source-modal-relay-ops-login.js"></script>
+<script src="/static/js/source-modal-relay-ops-probe.js"></script>
+<script src="/static/js/source-modal-relay-ops-automation.js"></script>
 <script src="/static/js/source-modal-relay-ops.js"></script>
 <script src="/static/js/source-modal-relay-wb.js"></script>
 <script src="/static/js/source-modal-relay-qoder.js"></script>
@@ -49,18 +62,36 @@
 <script src="/static/js/source-modal-relay-trae-view.js"></script>
 <script src="/static/js/source-modal-relay-trae-credits.js"></script>
 <script src="/static/js/source-modal-relay-trae.js"></script>
-<script src="/static/js/source-modal-account-info.js?v=2"></script>
-<script src="/static/js/source-modal-account-device.js?v=2"></script>
+<script src="/static/js/source-modal-account-info-label.js?v=1"></script>
+<script src="/static/js/source-modal-account-info-credit.js?v=1"></script>
+<script src="/static/js/source-modal-account-info-sync.js?v=1"></script>
+<script src="/static/js/source-modal-account-info-fetch.js?v=1"></script>
+<script src="/static/js/source-modal-account-info.js?v=3"></script>
+<script src="/static/js/source-modal-account-device-checkin.js?v=1"></script>
+<script src="/static/js/source-modal-account-device-modal.js?v=1"></script>
+<script src="/static/js/source-modal-account-device.js?v=3"></script>
 <script src="/static/js/source-modal-account-bulk.js?v=2"></script>
-<script src="/static/js/source-modal-relay.js"></script>
+<script src="/static/js/source-modal-relay-proto.js"></script>
+<script src="/static/js/source-modal-relay-inline.js"></script>
+<script src="/static/js/source-modal-relay.js?v=2"></script>
 <!-- 反代渠道专用弹窗（独立于普通接口源弹窗，不含普通源表单/Tab） -->
+<script src="/static/js/source-modal-relayentry-models.js"></script>
+<script src="/static/js/source-modal-relayentry-row.js"></script>
+<script src="/static/js/source-modal-relayentry-frag1.js"></script>
+<script src="/static/js/source-modal-relayentry-frag2.js"></script>
+<script src="/static/js/source-modal-relayentry-frag3.js"></script>
+<script src="/static/js/source-modal-relayentry-accounts.js"></script>
+<script src="/static/js/source-modal-relayentry-submit.js"></script>
 <script src="/static/js/source-modal-relayentry.js"></script>
 <script src="/static/js/admin-relay-probe-render.js"></script>
 <script src="/static/js/admin-relay-accounts-render.js"></script>
 <script src="/static/js/admin-relay-render.js"></script>
 <script src="/static/js/admin-relay-accounts.js"></script>
 <script src="/static/js/admin-relay.js"></script>
-<script src="/static/js/debug-overlay.js?v=6"></script>
+<script src="/static/js/debug-overlay-css.js"></script>
+<script src="/static/js/debug-overlay-render.js"></script>
+<script src="/static/js/debug-overlay-net.js"></script>
+<script src="/static/js/debug-overlay.js"></script>
 <script src="/static/js/table-scroll.js"></script>
 </body>
 </html>

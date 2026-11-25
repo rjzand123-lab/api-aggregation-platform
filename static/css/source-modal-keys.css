@@ -1,0 +1,155 @@
+/* ============================================================
+   弹窗多密钥行 / 模型工具栏 / 页脚 / 窄屏
+   ------------------------------------------------------------
+   从 source-modal.css 拆出（原文件 317 行，超 200 行硬上限）。
+   这一节都是「列表与工具栏」类规则，与表单字段样式无关。
+   ============================================================ */
+
+/* ---------- 多密钥行 ---------- */
+.modal-src .skey-row {
+  display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto;
+  gap: 8px; align-items: center; margin: 0 0 8px;
+  padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 9px;
+}
+/* 显式行/列：账号标签独占第二行；不写死位置的话自动排布会把「启用/删除」挤到下一行 */
+.modal-src .skey-row .skey-note { grid-column: 1; grid-row: 1; width: 100%; }
+.modal-src .skey-row .skey-val { grid-column: 2; grid-row: 1; width: 100%; font-family: var(--mono); font-size: 11.5px; }
+.modal-src .skey-row .skey-en {
+  grid-column: 3; grid-row: 1;
+  display: inline-flex; align-items: center; gap: 5px; margin: 0;
+  font-size: 11.5px; color: var(--ink-dim); white-space: nowrap; cursor: pointer;
+}
+.modal-src .skey-row .skey-en input { width: 14px; height: 14px; margin: 0; accent-color: var(--amber); }
+.modal-src .skey-row .skey-del { grid-column: 4; grid-row: 1; white-space: nowrap; }
+/* 反代凭据行的账号信息（身份标签 + 积分）：换行显示在凭据框下方，
+   避免一大串 JSON 挤在同一行时看不出是哪个账号、还剩多少积分（空内容由 JS 整块隐藏） */
+.modal-src .skey-row .skey-meta {
+  grid-column: 1 / -1; grid-row: 2;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.modal-src .skey-row .skey-acc,
+.modal-src .skey-row .skey-credit {
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink-dim);
+  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 6px;
+  padding: 1px 8px; line-height: 1.7; word-break: break-all;
+}
+/* 「账号凭据」区顶部的一键签到（全部账号） */
+.modal-src .skey-bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 2px 0 6px; }
+.modal-src .skey-bulk .hint { margin: 0; }
+
+/* 账号行「最近签到时间」（2026-11-23 需求第 2 条）
+   原来这个 span 没有任何样式，且时间戳为空时被 JS 整块 display:none，
+   管理员看到的是一片空白——分不清「今天没签」「从没签过」还是「界面坏了」。
+   现在它恒定显示（含「未签到」文案），这里给两种状态不同的视觉：
+     · 已签到 → 绿色徽标（一眼确认「今天签过了」）
+     · 未签到 → 橙色徽标（该签没签，需要处理） */
+.modal-src .skey-checkin {
+  font-size: 11px;
+  line-height: 1.7;
+  padding: 1px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-family: var(--mono);
+  color: var(--ink-dim);
+  background: rgba(var(--mid-rgb), .08);
+  border: 1px solid rgba(var(--mid-rgb), .2);
+}
+.modal-src .skey-checkin[data-signed="1"] {
+  color: var(--ok);
+  background: rgba(var(--ok-rgb), .1);
+  border-color: rgba(var(--ok-rgb), .28);
+}
+.modal-src .skey-checkin[data-signed="0"] {
+  color: var(--amber);
+  background: rgba(var(--amber-rgb), .1);
+  border-color: rgba(var(--amber-rgb), .3);
+}
+
+/* 账号「健康度」徽标（2026-11-23）
+   回答管理员最关心的「这个账号现在能不能用、为什么不能用」。
+   六种状态各有明确颜色，且全部满足「深底浅字」对比度要求：
+     ok       绿   可用
+     cooling  橙   分钟级限流，等这分钟过去
+     quota    红   日级限流/额度耗尽，等刷新
+     busy     蓝   被其它请求占用（密钥独占）
+     degraded 灰红 连续失败已降级
+     off      灰   已停用
+   底色用半透明 + 细边框（液态毛玻璃），与签到徽标保持同一视觉语言。 */
+.modal-src .skey-health {
+  font-size: 11px;
+  line-height: 1.7;
+  padding: 1px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-family: var(--mono);
+  cursor: help;
+  color: var(--ink-dim);
+  background: rgba(var(--mid-rgb), .08);
+  border: 1px solid rgba(var(--mid-rgb), .2);
+}
+.modal-src .skey-health[data-health="ok"] {
+  color: var(--ok);
+  background: rgba(var(--ok-rgb), .1);
+  border-color: rgba(var(--ok-rgb), .28);
+}
+.modal-src .skey-health[data-health="cooling"] {
+  color: var(--amber);
+  background: rgba(var(--amber-rgb), .1);
+  border-color: rgba(var(--amber-rgb), .3);
+}
+.modal-src .skey-health[data-health="quota"] {
+  color: var(--red);
+  background: rgba(var(--red-rgb), .1);
+  border-color: rgba(var(--red-rgb), .3);
+}
+.modal-src .skey-health[data-health="busy"] {
+  color: var(--mid);
+  background: rgba(var(--mid-rgb), .12);
+  border-color: rgba(var(--mid-rgb), .3);
+}
+.modal-src .skey-health[data-health="degraded"] {
+  color: var(--red);
+  background: rgba(var(--red-rgb), .06);
+  border-color: rgba(var(--red-rgb), .22);
+}
+.modal-src .skey-health[data-health="off"] {
+  color: var(--ink-faint);
+  background: rgba(var(--mid-rgb), .05);
+  border-color: rgba(var(--mid-rgb), .15);
+}
+
+/* ---------- 模型工具栏与列表 ---------- */
+.mtool { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.mtool input { flex: 1 1 260px; min-width: 180px; }
+.modal-src .models-box {
+  max-height: 268px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+  padding: 8px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 9px;
+}
+.modal-src .model-item {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 7px 10px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: 8px;
+  font-size: 12px; transition: border-color .15s;
+}
+.modal-src .model-item:hover { border-color: var(--line); }
+.modal-src .model-item .mi-on { flex: none; }
+.modal-src .model-item .mi-name { flex: 1 1 200px; min-width: 0; font-size: 11.5px; }
+.modal-src .model-item .mi-meta {
+  flex: 1 1 100%; justify-content: flex-end; gap: 10px;
+  padding-top: 6px; border-top: 1px dashed var(--line-soft);
+}
+.modal-src .model-item .mi-meta label { font-size: 11px; }
+.modal-src .model-item input[type="text"] { width: 56px; }
+
+/* ---------- 页脚按钮 ---------- */
+.modal-src .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.modal-src .modal-actions .btn.primary { min-width: 92px; }
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 760px) {
+  .fgrid { grid-template-columns: minmax(0, 1fr); }
+  .modal-src .skey-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .modal-src .skey-row .skey-note { grid-column: 1 / -1; }
+  .modal-src > .modal-head { padding: 16px 18px 0; }
+  .modal-src > .modal-body { padding: 2px 18px 8px; }
+  .modal-src > .modal-foot { padding: 12px 18px 16px; }
+}

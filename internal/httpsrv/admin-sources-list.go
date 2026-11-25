@@ -1,0 +1,164 @@
+// 管理端 API 源列表与单条操作：列表、启停、删除、克隆。
+//
+// 从 adminsources.go 拆出（原文件 701 行、原 adminSources 函数 268 行，均超硬上限）。
+package httpsrv
+
+import (
+	"net/http"
+
+	"aiapigo/internal/app"
+)
+
+// adminSourcesList 源列表（管理端全量，含反代状态与密钥数）
+func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.App.DB.Query(
+		`SELECT s.id, s.user_id, s.name, s.base_url, s.protocol, s.tier, s.status,
+		        s.priority, s.models, s.vision_models, s.model_map, s.model_aliases, s.extra_headers,
+		        s.use_proxy, s.rate_limit_codes, s.thinking_mode, s.context_budget_chars,
+		        s.quota_exhausted_codes, s.quota_reset_keywords, s.quota_reset_hour,
+		        s.quota_exhausted_until, s.session_affinity, s.key_exclusive,
+		        s.request_count, s.success_count, s.fail_count, s.cooldown_until,
+		        s.cooldown_reason, s.last_used, s.created_at, u.username owner_name
+		 FROM api_sources s LEFT JOIN users u ON u.id = s.user_id
+		 ORDER BY s.priority ASC, s.id ASC`)
+	if err != nil {
+		apiErr(w, "查询失败", 500)
+		return
+	}
+	list := make([]map[string]any, 0, len(rows))
+	// 反代账号状态（积分缓存）只查一次，按 [source_id][account_key] 取
+	states := s.App.RelayStateAll()
+	for _, row := range rows {
+		sid := appInt(row, "id")
+		// 密钥数量（不返回密钥明文）
+		keyCount := 0
+		if kr, err := s.App.DB.QueryRow(
+			"SELECT COUNT(*) c FROM source_keys WHERE source_id = ?", sid); err == nil {
+			keyCount = intOfAny(kr, "c")
+		}
+		protocol := strOf(row, "protocol")
+		isRelay := app.RelayProtocols()[protocol]
+		relayName := ""
+		if isRelay {
+			for _, m := range relayProtocols {
+				if m.ID == protocol {
+					relayName = m.Name
+					break
+				}
+			}
+			if relayName == "" {
+				relayName = protocol
+			}
+		}
+		list = append(list, map[string]any{
+			"id":                    sid,
+			"user_id":               nullableIntValue(row, "user_id"),
+			"owner_name":            strOf(row, "owner_name"),
+			"name":                  strOf(row, "name"),
+			"base_url":              strOf(row, "base_url"),
+			"protocol":              strOf(row, "protocol"),
+			"tier":                  appInt(row, "tier"),
+			"status":                appInt(row, "status"),
+			"priority":              appInt(row, "priority"),
+			"models":                strOf(row, "models"),
+			"vision_models":         strOf(row, "vision_models"),
+			"model_map":             strOf(row, "model_map"),
+			"model_aliases":         strOf(row, "model_aliases"),
+			"extra_headers":         strOf(row, "extra_headers"),
+			"use_proxy":             appInt(row, "use_proxy"),
+			"rate_limit_codes":      strOf(row, "rate_limit_codes"),
+			"thinking_mode":         appInt(row, "thinking_mode"),
+			"context_budget_chars":  appInt(row, "context_budget_chars"),
+			"quota_exhausted_codes": strOf(row, "quota_exhausted_codes"),
+			"quota_reset_keywords":  strOf(row, "quota_reset_keywords"),
+			"quota_reset_hour":      appInt(row, "quota_reset_hour"),
+			"quota_exhausted_until": nullableStrValue(row, "quota_exhausted_until"),
+			// 会话粘性 / 密钥独占（第14条）：三态 -1跟随全局 / 0关 / 1开
+			"session_affinity": appInt(row, "session_affinity"),
+			"key_exclusive":    appInt(row, "key_exclusive"),
+			"request_count":    appInt(row, "request_count"),
+			"success_count":    appInt(row, "success_count"),
+			"fail_count":       appInt(row, "fail_count"),
+			"cooldown_until":   nullableStrValue(row, "cooldown_until"),
+			"cooldown_reason":  strOf(row, "cooldown_reason"),
+			"last_used":        nullableStrValue(row, "last_used"),
+			"created_at":       strOf(row, "created_at"),
+			"key_count":        keyCount,
+			// 凭据明细：编辑弹窗要靠它回填「账号凭据」区。
+			// 缺这一项时弹窗只剩一行空白输入框，管理员会以为密钥丢了。
+			"keys": s.sourceKeys(sid, protocol, isRelay, states),
+			// 模型标签：倍率/思考档位/能力，编辑时回填勾选与徽标
+			"model_meta": s.sourceModelMeta(sid),
+			// 反代判定由后端单一来源给出（app.RelayProtocols），前端不再镜像协议表
+			"is_relay":   isRelay,
+			"relay_name": relayName,
+		})
+	}
+	apiOK(w, map[string]any{"sources": list})
+}
+
+// adminSourcesToggle 源启停
+func (s *Server) adminSourcesToggle(w http.ResponseWriter, r *http.Request) {
+	body, _ := decodeJSONBody(r)
+	sid := appInt(body, "id")
+	status := boolToIntVal(body["status"])
+	affected, _, err := s.App.DB.Exec("UPDATE api_sources SET status = ? WHERE id = ?", status, sid)
+	if err != nil || affected == 0 {
+		apiErr(w, "源不存在", 400)
+		return
+	}
+	// 启停必须立即生效：清 sources + source_keys + auth 缓存
+	s.App.CacheClear("sources")
+	apiOK(w, map[string]any{"status": status})
+}
+
+// adminSourcesDelete 删除源
+func (s *Server) adminSourcesDelete(w http.ResponseWriter, r *http.Request) {
+	body, _ := decodeJSONBody(r)
+	sid := appInt(body, "id")
+	s.App.DB.Exec("DELETE FROM source_keys WHERE source_id = ?", sid)
+	affected, _, err := s.App.DB.Exec("DELETE FROM api_sources WHERE id = ?", sid)
+	if err != nil || affected == 0 {
+		apiErr(w, "源不存在", 400)
+		return
+	}
+	s.App.CacheClear("sources")
+	apiOK(w, map[string]any{})
+}
+
+// adminSourcesClone 克隆源
+func (s *Server) adminSourcesClone(w http.ResponseWriter, r *http.Request) {
+	// 克隆：同平台多 Key 主备的刚需。副本默认停用，避免与主源抢流量。
+	body, _ := decodeJSONBody(r)
+	sid := appInt(body, "id")
+	row, err := s.App.DB.QueryRow("SELECT * FROM api_sources WHERE id = ?", sid)
+	if err != nil || row == nil {
+		apiErr(w, "源不存在", 400)
+		return
+	}
+	_, lastID, err := s.App.DB.Exec(
+		`INSERT INTO api_sources
+				(user_id, name, base_url, protocol, api_key, balance_url, tier, models, vision_models,
+				 model_map, model_aliases, extra_headers, use_proxy, rate_limit_codes, context_budget_chars,
+				 thinking_mode, priority, status)
+			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`,
+		nullableIntAny(row["user_id"]),
+		strOf(row, "name")+" 副本",
+		strOf(row, "base_url"), strOf(row, "protocol"), strOf(row, "api_key"),
+		strOf(row, "balance_url"), appInt(row, "tier"), strOf(row, "models"),
+		strOf(row, "vision_models"), strOf(row, "model_map"), strOf(row, "model_aliases"),
+		strOf(row, "extra_headers"),
+		appInt(row, "use_proxy"), strOf(row, "rate_limit_codes"),
+		appInt(row, "context_budget_chars"), appInt(row, "thinking_mode"),
+		appInt(row, "priority"))
+	if err != nil {
+		apiErr(w, "克隆失败", 500)
+		return
+	}
+	// 密钥一并复制（加密值原样搬运，无需解密）
+	s.App.DB.Exec(
+		`INSERT INTO source_keys (source_id, note, key_value, enabled)
+			 SELECT ?, note, key_value, enabled FROM source_keys WHERE source_id = ?`, lastID, sid)
+	s.App.CacheClear("sources")
+	apiOK(w, map[string]any{"id": int(lastID)})
+}

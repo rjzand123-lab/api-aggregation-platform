@@ -10,12 +10,18 @@
 <link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
 <link rel="stylesheet" href="/static/css/admin-layout-base.css">
 <link rel="stylesheet" href="/static/css/admin-layout-components.css">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css">
 <link rel="stylesheet" href="/static/css/admin-layout-responsive.css">
+<link rel="stylesheet" href="/static/css/admin-layout-split-pane.css">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css">
 <link rel="stylesheet" href="/static/css/admin-components.css?v=7">
 <link rel="stylesheet" href="/static/css/form-floating-label.css?v=1">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css">
 <link rel="stylesheet" href="/static/css/app.css?v=3">
 <!-- 设置页专属：左侧分组锚点 + 分组落卡（仅本页引用） -->
 <link rel="stylesheet" href="/static/css/admin-settings.css">
+<link rel="stylesheet" href="/static/css/admin-settings-cards.css">
 </head>
 <body>
 <div class="layout">
@@ -34,6 +40,7 @@
 <script src="/static/js/sidebar-render.js"></script>
 <script src="/static/js/sidebar.js"></script>
 <script src="/static/js/common.js"></script>
+<script src="/static/js/common-theme.js"></script>
 <script src="/static/js/api.js?v=3"></script>
 <script src="/static/js/admin-common.js?v=3"></script>
 <!-- 页面骨架（分组锚点导航），须先于 admin-settings.js 加载 -->
@@ -46,8 +53,13 @@
 <script src="/static/js/admin-settings-cdn.js"></script>
 <!-- 质量保障卡片（模块 A–E 开关），同样须先于 admin-settings.js 加载 -->
 <script src="/static/js/admin-settings-quality.js"></script>
-<script src="/static/js/admin-settings.js"></script>
-<script src="/static/js/debug-overlay.js?v=6"></script>
+<!-- 表单与开关绑定（命名模式/会话/营销/调试/载荷），须先于 admin-settings.js 加载 -->
+<script src="/static/js/admin-settings-forms.js"></script>
+<script src="/static/js/admin-settings.js?v=2"></script>
+<script src="/static/js/debug-overlay-css.js"></script>
+<script src="/static/js/debug-overlay-render.js"></script>
+<script src="/static/js/debug-overlay-net.js"></script>
+<script src="/static/js/debug-overlay.js"></script>
 <script src="/static/js/table-scroll.js"></script>
 </body>
 </html>

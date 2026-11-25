@@ -1,0 +1,132 @@
+// 数据面请求的上游预处理：协议校验 → 参数分级拒绝 → 思考语义翻译 → 上下文预算。
+//
+// 从 chat.go 的 handleChat 抽出（原函数 397 行，超 50 行硬上限）。
+// 这一阶段的共同点：**宁可明确 400 也不要静默改语义**——
+// 客户端以为自己关掉了思考、实际拿到思考结果，比直接报错更难排查。
+package httpsrv
+
+import (
+	"net/http"
+	"strings"
+
+	"aiapigo/internal/app"
+)
+
+// chatPrepare 预处理请求体，返回 (上游请求体, 诊断袋, 质量元信息, 是否继续)
+//
+// 返回 false 表示已写出错误响应，调用方应立即 return。
+func (s *Server) chatPrepare(w http.ResponseWriter, r *http.Request, body map[string]any, src map[string]any, model string, c *app.Client, isResponses bool) (map[string]any, *app.QualityBag, qualityMeta, bool) {
+	// 诊断袋：一次请求一个实例（不用包级变量，Go handler 是并发的）
+	bag := s.App.NewQualityBag()
+
+	// 模块 C + D：协议结构校验与参数分级拒绝
+	if !s.chatValidateRequest(w, body, src, model, bag) {
+		return nil, nil, qualityMeta{}, false
+	}
+
+	// 请求预处理（思考语义翻译、tools 归一化、参数收敛、thinking 注入）
+	//
+	// 返回的 Reject 非空表示「客户端思考意图与该渠道能力无法调和」，
+	// 必须明确 400：宁可让客户端知道关不掉思考，也不要它以为自己关了、
+	// 实际拿到思考结果（详见 thinking_intent.go）。
+	upBody, thinkReject := s.App.PrepareUpstreamRequestEx(body, src, model, c)
+	if thinkReject != "" {
+		clientAPIError(w, thinkReject, 400, "thinking_not_supported")
+		return nil, nil, qualityMeta{}, false
+	}
+
+	// 上下文预算（模块 A）
+	var trimApplied bool
+	var trimmedCount int
+	var budgetOK bool
+	upBody, trimApplied, trimmedCount, budgetOK = s.chatApplyContextBudget(w, upBody, src, model)
+	if !budgetOK {
+		return nil, nil, qualityMeta{}, false
+	}
+
+	// 诊断袋与质量元信息
+	s.chatFillDiagnostics(bag, body, upBody, src, model, c, isResponses)
+	qmeta := buildQualityMeta(upBody, trimApplied, trimmedCount)
+	return upBody, bag, qmeta, true
+}
+
+// chatFillDiagnostics 写入诊断袋：参数档案、换源漂移、协议出入
+func (s *Server) chatFillDiagnostics(bag *app.QualityBag, body, upBody map[string]any, src map[string]any, model string, c *app.Client, isResponses bool) {
+	// 模块 D：参数档案（只记录被改了哪些参数，便于事后回答「这次请求到底动了什么」）
+	bag.Set(map[string]any{
+		"parameter_profile": app.ParamProfile(upBody, s.App.EffectiveThinkingMode(src, model)),
+	})
+
+	// 模块 B：换源漂移检测（记录「同一密钥+同一模型短时间换了源」）。
+	//
+	// 注意这里**不写 upstream_model**：此刻还没发请求，src 只是初始选源，
+	// 故障切换可能换到别的源，而不同源的上游模型名本就可能不同
+	// （这正是别名要解决的问题）。上游模型名在拿到最终结果后按
+	// 实际成功的源重算，见 resolveFinalUpstreamModel。
+	s.App.ModelIdentityDriftCheck(bag, strOf(body, "model"), c.KeyID, intOfAny(src, "id"))
+
+	// 协议入/出（写日志用：客户端协议 vs 实际发往上游的协议）
+	protoIn := "chat"
+	if isResponses {
+		protoIn = "responses"
+	}
+	bag.Set(map[string]any{
+		"protocol_in":  protoIn,
+		"protocol_out": strings.ToLower(strOf(src, "protocol")),
+	})
+}
+
+// buildQualityMeta 组装质量诊断元信息（裁剪前后都要记，后台日志页据此判断请求规模）
+func buildQualityMeta(upBody map[string]any, trimApplied bool, trimmedCount int) qualityMeta {
+	q := qualityMeta{
+		MessagesCount:   countMessages(upBody["messages"]),
+		PromptCharsSent: sentChars(upBody),
+		TrimApplied:     0,
+		TrimmedMsgCount: 0,
+		ToolsCount:      countTools(upBody["tools"]),
+	}
+	if trimApplied {
+		q.TrimApplied = 1
+		q.TrimmedMsgCount = trimmedCount
+	}
+	return q
+}
+
+// chatValidateRequest 协议结构校验（模块 C）与参数分级拒绝（模块 D）
+//
+// 两者都是「只读判定、失败即拒」的纯校验，合并成一个函数便于与 PHP 对照。
+func (s *Server) chatValidateRequest(w http.ResponseWriter, body map[string]any, src map[string]any, model string, bag *app.QualityBag) bool {
+	// 模块 C：协议结构校验（只读，不修改请求）
+	// 必须在协议归一之后、发给上游之前——此时 messages 已是 chat 形状。
+	// original 传 nil 表示本就是 chat 协议，无可对比对象（responses/anthropic 已在上面转换）。
+	protocolRules := s.App.ProtocolValidate(body, nil)
+	if len(protocolRules) > 0 {
+		bag.Set(map[string]any{"protocol_findings": app.FormatProtocolFindings(protocolRules)})
+		// 开关置 1 时，非法 tool 配对升级为 400（客户端能自己修）
+		if reject := s.App.ProtocolEnforceReject(protocolRules, body["messages"].([]any)); reject != "" {
+			clientAPIError(w, reject, 400, "invalid_tool_call_structure")
+			return false
+		}
+	}
+	// 模块 D：P3 参数分级拒绝（开关关闭时恒放行）
+	if reason := s.App.ParamGuardRejectReason(body, src, model); reason != "" {
+		clientAPIError(w, reason, 400, "unsupported_parameter")
+		return false
+	}
+	return true
+}
+
+// chatApplyContextBudget 上下文预算裁剪（模块 A）
+//
+// 透明模式只告警，平衡/保护模式超预算裁剪；system 本身超预算时明确 400，
+// 绝不发出去让上游静默截断。
+//
+// 返回 (处理后的请求体, 是否裁剪过, 裁剪条数, 是否继续)。
+func (s *Server) chatApplyContextBudget(w http.ResponseWriter, upBody map[string]any, src map[string]any, model string) (map[string]any, bool, int, bool) {
+	ctxRes := s.App.CtxApply(upBody, src, model)
+	if ctxRes.Reject != "" {
+		clientAPIError(w, ctxRes.Reject, 400, "context_budget_exceeded")
+		return nil, false, 0, false
+	}
+	return ctxRes.Body, ctxRes.TrimApplied, ctxRes.TrimmedCount, true
+}

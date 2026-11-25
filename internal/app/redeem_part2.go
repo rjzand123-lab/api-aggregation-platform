@@ -1,0 +1,119 @@
+// 本文件由 redeem.go 按职责拆分而来（原文件超 200 行硬上限）。
+package app
+
+import (
+	"aiapigo/internal/mydb"
+	"time"
+)
+
+// RedeemTry 尝试兑换
+func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
+	want := RedeemNormalize(code)
+	if want == "" || len(want) > 32 {
+		return RedeemResult{Reason: "bad_code"}
+	}
+
+	var res RedeemResult
+	err := a.DB.Tx(func(tx *mydb.Tx) error {
+		// 条件 UPDATE 抢占：只有 status=0 才能成功，靠 rowCount==1 保证幂等
+		affected, _, err := tx.Exec(
+			"UPDATE redeem_codes SET status = 1, used_by = ?, used_at = NOW(), used_ip = ? WHERE code = ? AND status = 0",
+			userID, ip, want)
+		if err != nil {
+			return err
+		}
+		if affected != 1 {
+			// 区分「不存在」与「已使用」
+			row, qerr := tx.QueryRow("SELECT status FROM redeem_codes WHERE code = ?", want)
+			if qerr != nil || row == nil {
+				res.Reason = "not_found"
+			} else {
+				res.Reason = "used"
+			}
+			return errAbort
+		}
+		row, qerr := tx.QueryRow(
+			"SELECT amount, kind, grant_expire_days FROM redeem_codes WHERE code = ?", want)
+		if qerr != nil || row == nil {
+			return errAbort
+		}
+		amount := roundTo(floatOf(row, "amount"), 6)
+		// kind=1 全额计入赠送额度；kind=0 全额计入充值额度
+		grantPart := 0.0
+		expireDays := 0
+		if intOf(row, "kind") == 1 {
+			grantPart = amount
+			expireDays = intOf(row, "grant_expire_days")
+		}
+
+		// 事务内入账：直接复用 billingApply 会另开连接，故这里内联同样的写库逻辑
+		urow, uerr := tx.QueryRow(
+			"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID)
+		if uerr != nil || urow == nil {
+			return errAbort
+		}
+		grantDelta := grantPart
+		tx.Exec(
+			"UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?), balance = GREATEST(0, balance + ?) WHERE id = ?",
+			grantDelta, amount, userID)
+		balanceAfter := roundTo(maxFloat(0, floatOf(urow, "balance")+amount), 6)
+		tx.Exec(
+			`INSERT INTO balance_logs
+				(user_id, type, amount, balance_after, grant_part, remark, operator)
+			 VALUES (?,?,?,?,?,?,?)`,
+			userID, "redeem", amount, balanceAfter, absFloat(grantDelta), "卡密兑换 "+want, "redeem")
+
+		// 赠送部分按批次记账（事务内直接写，避免另开连接）：
+		// 每张卡各自按自己的 grant_expire_days 到期，互不覆盖。
+		if grantDelta > 0 {
+			var expire any
+			if expireDays > 0 {
+				expire = time.Now().In(a.loc).AddDate(0, 0, expireDays).Format("2006-01-02 15:04:05")
+			}
+			tx.Exec(
+				`INSERT INTO user_grant_batches (user_id, amount, remain, source, remark, created_at, expire_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				userID, grantDelta, grantDelta, GrantBatchSourceRedeem, "卡密兑换 "+want,
+				time.Now().In(a.loc).Format("2006-01-02 15:04:05"), expire)
+			// 单一过期时间字段同步成「未过期批次里最晚的」（用户端展示用）
+			if expire != nil {
+				tx.Exec(
+					`UPDATE users SET granted_expire_at =
+					   CASE WHEN granted_expire_at IS NULL OR granted_expire_at < ? THEN ? ELSE granted_expire_at END
+					 WHERE id = ?`, expire, expire, userID)
+			} else {
+				tx.Exec("UPDATE users SET granted_expire_at = NULL WHERE id = ?", userID)
+			}
+		}
+
+		res = RedeemResult{OK: true, Amount: amount, Code: want}
+		return nil
+	})
+	if err != nil && err != errAbort {
+		return RedeemResult{Reason: "error"}
+	}
+	return res
+}
+
+// errAbort 事务主动回滚信号
+var errAbort = errAbortType{}
+
+type errAbortType struct{}
+
+func (errAbortType) Error() string { return "app: abort transaction" }
+
+// RedeemFailText 兑换失败文案
+func RedeemFailText(reason string) string {
+	switch reason {
+	case "bad_code":
+		return "卡密格式不正确"
+	case "not_found":
+		return "卡密不存在"
+	case "used":
+		return "该卡密已被使用"
+	default:
+		return "兑换失败，请稍后重试"
+	}
+}
+
+var _ = time.Now

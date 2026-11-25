@@ -82,7 +82,7 @@ func (s *Server) staticHandler() http.Handler {
 		// 判定放在静态层而非前端 JS：直接输入 URL 也要挡住，不能只靠菜单隐藏。
 		selfUse := s.selfUseShrink(r)
 		if selfUse {
-			if app.SelfUseHidesPage(p) || app.SelfUseHidesAdminPage(p) {
+			if app.SelfUseHidesPage(p) || s.selfUseHidesAdminPath(p) {
 				http.NotFound(w, r)
 				return
 			}

@@ -1,0 +1,167 @@
+// 本文件由 prepare.go 按职责拆分而来（原文件超 200 行硬上限）。
+package app
+
+import (
+	"strings"
+)
+
+// PrepareUpstreamRequestEx 带拒绝结果的预处理
+//
+// 为什么要返回 Reject：思考语义无法满足客户端意图时必须**明确报错**，
+// 而不能静默降级（详见 thinking_intent.go 的说明）。调用方拿到非空 Reject
+// 应直接以 400 返回给客户端。
+func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, model string, client *Client) (map[string]any, string) {
+	out := copyMap(body)
+
+	// 1) 按源映射模型名
+	out["model"] = SourceMapModel(src, model)
+
+	// 2) 通用字段适配（思考 / 输出上限 / 停止词 …）
+	//
+	// 统一走 field_adapt.go 的流水线：识别语义 → 归一 → 按上游形态渲染。
+	// 顺序很关键：必须基于**客户端原始请求体**（body）识别，再改写 out；
+	// 若放在各字段归一之后，客户端那些非标准表达已经被前面的逻辑动过，
+	// 语义就识别不准了。
+	//
+	// 反代渠道（workbuddy/trae 等）内部直接原样透传，不做语义改写。
+	adapt := a.AdaptFields(out, AdaptContext{
+		App:      a,
+		Source:   src,
+		SourceID: intOf(src, "id"),
+		Model:    model,
+		Proto:    strOf(src, "protocol"),
+		// 密钥级兼容策略：上游不支持某字段时转换/舍弃/报错，
+		// 由管理员在后台密钥里配置（client_keys.compat_json）。
+		Compat: ParseKeyCompat(keyOf(client)),
+	})
+	if adapt.Reject != "" {
+		// 把「去哪改」的引导一并带回给客户端，避免只报错不给路径
+		return out, adapt.Reject + "。" + adapt.RejectHint
+	}
+	out = adapt.Body
+	intent := ParseClientIntent(body)
+
+	// 3) tools 归一化
+	//
+	// 必须处理「键存在但值是 null」这种形态：`out["tools"]` 用两值取法拿到的
+	// tools 是 nil，早期条件写成 `ok && tools != nil` 就直接跳过了整段，
+	// **null 原样透传给上游**。实测后果（AMD 源）：
+	//   400 {"issues":[{"code":"invalid_type","expected":"array",
+	//        "received":"null","path":["tools"]}]}
+	// 很多 SDK 在没有工具时会把字段显式写成 null 而不是省略，所以这不是
+	// 边缘情况而是高频路径。统一口径：只要归一后拿不到有效数组，就删掉该键
+	// ——「没有工具」的正确表达是字段缺失，不是 null，也不是空数组。
+	if tools, ok := out["tools"]; ok {
+		if norm := NormalizeTools(tools); norm == nil {
+			delete(out, "tools")
+		} else {
+			out["tools"] = norm
+		}
+	}
+
+	// 4) reasoning_effort 兜底归一（上面的翻译层已处理带意图的场景；
+	//    这里只兜「客户端没表达意图、但带了非法值」的残余情况）
+	proto := strings.ToLower(strings.TrimSpace(strOf(src, "protocol")))
+	if proto == "workbuddy" || proto == "trae" {
+		if v, ok := out["reasoning_effort"]; ok {
+			if _, isStr := v.(string); !isStr {
+				delete(out, "reasoning_effort")
+			}
+		}
+	} else if intent.IsZero() {
+		NormalizeReasoningEffort(out)
+	}
+
+	// 5) 输出上限收敛
+	CapMaxOutputTokens(out)
+
+	// 6) thinking 注入（两级开关）
+	//
+	// 「从不发送」（thinking_mode=2）是源级的**能力声明**——管理员明确说
+	// 该源不吃 thinking 字段，与客户端意图无关，必须无条件生效。
+	//
+	// 早期实现把整段都套在 intent.IsZero() 里，于是客户端只要带上 thinking，
+	// 这个声明就被整个压掉：请求照发、上游 400，管理员在后台看到的设置
+	// 仿佛完全没生效（2026-11-23 AMD 源实测，连续 3 次 400）：
+	//
+	//	"thinking" is not supported on /v1/chat/completions and was not applied.
+	//
+	// 「总是发送」与「自动」才只在客户端未表达意图时介入，避免覆盖
+	// 上面翻译层已经算好的结果。
+	// 「从不发送」清的是**全部**思考类字段而不只是 thinking：客户端可能换用
+	// enable_thinking / preserve_thinking / reasoning 等方言表达同一意图，
+	// 只删 thinking 会漏掉它们，严格上游照样 400。
+	if a.effectiveThinkingMode(src, model) == ThinkingModeOff {
+		clearThinkFields(out)
+	} else if intent.IsZero() {
+		a.applyThinkingMode(out, model, src, client)
+	}
+
+	return out, ""
+}
+
+// ThinkingMode 取值
+const (
+	ThinkingModeAuto = 0
+	ThinkingModeOn   = 1
+	ThinkingModeOff  = 2
+)
+
+// applyThinkingMode 按「模型级 → 源级 → 自动」的优先级决定是否注入 thinking
+//
+// 注意：ThinkingModeOff 不在这里处理。它是源级能力声明，必须无条件生效，
+// 由调用方在进入本函数前先判定并清理（见 PrepareUpstreamRequestEx 第 6 步），
+// 否则客户端一旦自带 thinking 就会把这个声明压掉。
+func (a *App) applyThinkingMode(body map[string]any, model string, src map[string]any, client *Client) {
+	mode := a.effectiveThinkingMode(src, model)
+
+	if mode == ThinkingModeOn {
+		if _, ok := body["thinking"]; !ok {
+			body["thinking"] = map[string]any{"type": "enabled"}
+		}
+		return
+	}
+
+	// 自动（旧规则）：密钥开启 ds_opt 且模型名 deepseek 开头才注入
+	dsOpt := 0
+	if client != nil {
+		dsOpt = intOf(client.Key, "ds_opt")
+	}
+	if dsOpt != 1 || !strings.HasPrefix(strings.ToLower(model), "deepseek") {
+		return
+	}
+	if _, ok := body["thinking"]; !ok {
+		body["thinking"] = map[string]any{"type": "enabled"}
+	}
+	if _, ok := body["temperature"]; !ok {
+		body["temperature"] = 0.1
+	}
+}
+
+// effectiveThinkingMode 模型级优先，其次源级，都未设置则自动
+func (a *App) effectiveThinkingMode(src map[string]any, model string) int {
+	// 模型级：model_meta.thinking_mode
+	if mm := a.ModelMetaAll()[intOf(src, "id")][model]; mm != nil {
+		if mm.ThinkingMode == ThinkingModeOn || mm.ThinkingMode == ThinkingModeOff {
+			return mm.ThinkingMode
+		}
+	}
+	// 源级：api_sources.thinking_mode
+	switch intOf(src, "thinking_mode") {
+	case ThinkingModeOn:
+		return ThinkingModeOn
+	case ThinkingModeOff:
+		return ThinkingModeOff
+	}
+	return ThinkingModeAuto
+}
+
+func toStr(v any) string {
+	if v == nil {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}

@@ -1,0 +1,52 @@
+/* ============================================================
+   定价页 · 价格表（含峰谷时段列）
+   ------------------------------------------------------------
+   从 home-sections-pricing.css 拆出（原文件超 200 行硬上限）。
+   价格表是全站最复杂的表格样式（数字右对齐 + 等宽数字 + 峰谷分栏），
+   单独成文件便于对照 pricing.html 的结构维护。
+   ============================================================ */
+
+/* ---------- 价格表：去掉外框，纯细线分栏（更像数据报表） ---------- */
+.price-wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+.price-table { width: 100%; border-collapse: collapse; }
+.price-table thead th {
+  padding: 0 0 12px; text-align: left;
+  font-size: 11.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--ink-faint); border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.price-table tbody td {
+  padding: 15px 0; font-size: 13.5px; color: var(--ink-dim);
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+.price-table tbody tr:last-child td { border-bottom: 1px solid var(--line); }
+.price-table tbody tr { transition: background .15s; }
+.price-table tbody tr:hover { background: rgba(var(--amber-rgb), .035); }
+.price-table .model-name { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+/* 数字右对齐 + 等宽数字，列与列才对得齐 */
+.price-table td.num, .price-table th.num { text-align: right; padding-right: 4px; }
+.price-table td.num { font-family: var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+/* 分时段单价：上高峰、下空闲，两行同一单元格内。
+   用颜色区分两档（高峰偏暖、空闲偏冷），比只靠深浅更容易扫读。
+
+   对比度注意：价格是核心信息，不能只看色相不看可读性。
+   主题里的 --teal / --ok 在浅色主题下对浅底只有约 2.2~2.5:1，
+   低于 WCAG AA 正文要求的 4.5:1（实测得出）。因此这里不复用它们，
+   而是各自定义一份「同一色相但压暗」的专用变量：
+     深色主题 teal/ok 本身已达 8~9:1，直接用；
+     浅色主题改用同色系更深的值，保证 ≥4.5:1。 */
+.p-hi, .p-lo { display: block; font-family: var(--mono); font-size: 12.5px; line-height: 1.5; }
+.p-hi { color: var(--ink); }
+.p-lo { color: var(--price-off, var(--teal)); }
+.p-lo.free { color: var(--price-free, var(--ok, #4fd69a)); }
+
+:root {
+  --price-off: var(--teal);
+  --price-free: var(--ok, #4fd69a);
+}
+[data-theme="light"] {
+  /* 浅色主题：同色相压暗，确保在 #fff0f5 浅底上达到正文对比度 */
+  --price-off: #26707e;
+  --price-free: #1f7a56;
+}

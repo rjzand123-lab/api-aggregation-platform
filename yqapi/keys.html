@@ -10,9 +10,14 @@
 <link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
 <link rel="stylesheet" href="/static/css/admin-layout-base.css">
 <link rel="stylesheet" href="/static/css/admin-layout-components.css">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css">
 <link rel="stylesheet" href="/static/css/admin-layout-responsive.css">
+<link rel="stylesheet" href="/static/css/admin-layout-split-pane.css">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css">
 <link rel="stylesheet" href="/static/css/admin-components.css?v=7">
 <link rel="stylesheet" href="/static/css/form-floating-label.css?v=1">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css">
 <link rel="stylesheet" href="/static/css/app.css?v=4">
 <link rel="stylesheet" href="/static/css/key-tiers.css">
 </head>
@@ -33,13 +38,22 @@
 <script src="/static/js/sidebar-render.js"></script>
 <script src="/static/js/sidebar.js"></script>
 <script src="/static/js/common.js"></script>
+<script src="/static/js/common-theme.js"></script>
 <script src="/static/js/key-tiers.js?v=2"></script>
 <script src="/static/js/api.js?v=3"></script>
 <script src="/static/js/admin-common.js?v=3"></script>
-<script src="/static/js/admin-keys-render.js"></script>
+<script src="/static/js/admin-keys-render.js?v=2"></script>
 <script src="/static/js/admin-keys-compat.js"></script>
-<script src="/static/js/admin-keys.js?v=2"></script>
-<script src="/static/js/debug-overlay.js?v=6"></script>
+<!-- 密钥页分片（设置/新建/改类型弹窗），须全部先于 admin-keys.js 加载：
+     控制文件靠这些全局对象打开弹窗，顺序无所谓，但都不能晚于它 -->
+<script src="/static/js/admin-keys-settings.js"></script>
+<script src="/static/js/admin-keys-create.js"></script>
+<script src="/static/js/admin-keys-type.js"></script>
+<script src="/static/js/admin-keys.js?v=3"></script>
+<script src="/static/js/debug-overlay-css.js"></script>
+<script src="/static/js/debug-overlay-render.js"></script>
+<script src="/static/js/debug-overlay-net.js"></script>
+<script src="/static/js/debug-overlay.js"></script>
 <script src="/static/js/table-scroll.js"></script>
 </body>
 </html>

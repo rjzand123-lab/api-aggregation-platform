@@ -84,7 +84,6 @@ func (a *App) SelfUseBypassActive(clientIP string) bool {
 	return false
 }
 
-
 // selfUseHiddenRoutes 自用模式下**不存在**的用户端接口路由。
 //
 // 这些路由在自用模式下统一返回 404（而非 403/400），因为 404 才表示
@@ -136,23 +135,9 @@ func SelfUseHidesPage(path string) bool {
 	return selfUseHiddenPages[path]
 }
 
-// selfUseHiddenAdminPages 自用模式下管理端应隐藏的页面。
-//
-// 管理端同样要「看不出端倪」：卡密、费率定价这类纯运营功能在自用场景
-// 没有意义，留着反而暴露「这站原本对外运营」。
-var selfUseHiddenAdminPages = map[string]bool{
-	"/yqapi/prices.html": true, // 费率定价
-	"/yqapi/redeem.html": true, // 卡密
-}
-
-// SelfUseHidesAdminPage 该管理端路径在自用模式下是否应视为不存在
-func SelfUseHidesAdminPage(path string) bool {
-	return selfUseHiddenAdminPages[path]
-}
-
 // selfUseHiddenAdminRoutes 自用模式下不存在的管理端路由。
 var selfUseHiddenAdminRoutes = map[string]bool{
-	"billing":     true, // 财务总览
+	"billing": true, // 财务总览
 	// 用户额外额度：纯付费运营功能（送档位 + token 封顶 + 折扣），
 	// 自用模式没有「给某个用户加额度」的概念
 	"user_grant_get":   true,
@@ -160,9 +145,9 @@ var selfUseHiddenAdminRoutes = map[string]bool{
 	"user_grant_reset": true,
 	"user_grant_del":   true,
 	"user_grant_usage": true,
-	"redeem":      true, // 卡密列表
-	"redeem_save": true,
-	"redeem_del":  true,
+	"redeem":           true, // 卡密列表
+	"redeem_save":      true,
+	"redeem_del":       true,
 }
 
 // SelfUseHidesAdminRoute 该管理端路由在自用模式下是否应视为不存在
@@ -179,6 +164,16 @@ func SelfUseHidesAdminRoute(route string) bool {
 var selfUseAssetOverrides = map[string]string{
 	// 用户概览：去掉余额、今日消费、等级徽标与等级提示、余额接口说明
 	"/static/js/user-overview.js": "user-overview.js",
+	// 概览的其余 4 个分片（2026-11-25 从 user-overview.js 拆出，原文件
+	// 414 行 > 200 行硬上限）。自用模式的替代版 user-overview.js 是完全
+	// 自包含的，不引用这些分片，但浏览器仍会把它们下载下来——里面留着
+	// 「余额」「今日消费」「等级」「消费金额」字样，等于从侧面暴露本站
+	// 原本对外运营。统一替换为空占位（内容无敏感逻辑），故 4 个路径共用
+	// 同一份 stub，避免维护 4 份空文件。
+	"/static/js/user-overview-hero.js":   "user-overview-shard-stub.js",
+	"/static/js/user-overview-cards.js":  "user-overview-shard-stub.js",
+	"/static/js/user-overview-panels.js": "user-overview-shard-stub.js",
+	"/static/js/user-overview-chart.js":  "user-overview-shard-stub.js",
 	// 侧边栏菜单：去掉钱包/用量/注册（用户端）与费率/卡密（管理端）
 	"/static/js/sidebar-data.js": "sidebar-data.js",
 	// 后台设置页：去掉「自用模式」开关卡片本身

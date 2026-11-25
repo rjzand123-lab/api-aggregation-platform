@@ -1,0 +1,173 @@
+// 单个密钥的尝试流程：抢独占租约 → 发请求 → 400 降级重试 → 结果分类。
+//
+// 从 failover_part4.go 的 trySourceKeys 抽出（原函数 591 行，超 50 行硬上限）。
+// 这段是数据面最热的路径，每个请求都会走，改动必须逐条对照注释里的实测依据。
+package app
+
+import (
+	"context"
+)
+
+// keyAttemptOutcome 单密钥尝试的结果分类
+type keyAttemptOutcome int
+
+const (
+	outcomeOK          keyAttemptOutcome = iota // 成功
+	outcomeClientFault                          // 400 客户端参数错误 → 立即短路，不再换密钥/源
+	outcomeQuota                                // 额度耗尽 → 长冷却
+	outcomeRateLimited                          // 限流
+	outcomeStreamOK                             // 流式已输出内容 → 短路
+	outcomeFailed                               // 其它失败 → 继续试下一把
+)
+
+// tryOneKey 尝试单个密钥，返回结果与分类
+//
+// 调用方（trySourceKeys）负责根据分类决定「继续 / 短路返回 / 标记冷却」。
+func (a *App) tryOneKey(ctx context.Context, src, sk map[string]any, body map[string]any, stream bool,
+	clientModel string, bctx bindCtx, lockedKeyID int) (*AttemptResult, keyAttemptOutcome) {
+
+	keyID := intOf(sk, "id")
+
+	// 密钥独占（第 14 条）：该密钥正被另一个请求使用 → 本轮越过它。
+	//
+	// 「正在被使用」用 Redis 租约表达（SetNX 抢，TTL 兜底，持有期间续期）。
+	// 目的：避免并发请求同时打在同一个账号上，把该账号的每日额度迅速打满
+	// （WorkBuddy 这类一天有限额的渠道尤其明显）。
+	//
+	// 注意顺序：必须在「积分/额度检查」之后、真正发请求之前抢租约，
+	// 因为发请求前才知道这个密钥是不是真的可用。
+	if busy, release := a.acquireKeyLease(keyID, bctx.Exclusive, lockedKeyID); busy != nil {
+		return busy, outcomeFailed
+	} else if release != nil {
+		defer release()
+	}
+
+	keyPlain := a.KeyDecrypt(strOf(sk, "key_value"))
+	if keyPlain == "" {
+		return nil, outcomeFailed
+	}
+
+	at := a.sendAndRepair(ctx, src, sk, keyPlain, body, stream, clientModel)
+
+	if at.OK {
+		a.onKeySuccess(keyID, bctx)
+		return at, outcomeOK
+	}
+
+	// 上游 400 参数错误：立即短路（见 shortCircuitOn400）
+	if at.HTTP == 400 {
+		return a.shortCircuitOn400(src, sk, at, clientModel, stream), outcomeClientFault
+	}
+
+	// 失败后果分类：额度耗尽 / 限流分流 / 其它上游失败的冷却标记
+	return a.classifyFailure(src, sk, at, stream)
+}
+
+// classifyFailure 失败后果分类：额度耗尽 / 限流分流 / 其它上游失败的冷却标记
+//
+// 顺序有讲究（与 PHP 及历史实测一致），改动前务必逐条核对：
+//  1. 额度耗尽（402 或响应体命中关键词）→ 长冷却，等到每日刷新
+//  2. 限流码 → 按分钟级/日级分流
+//  3. 其它非客户端错误 → 短冷却，继续换下一把
+//  4. 流式已输出 → 短路（避免客户端收到两段回复）
+func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream bool) (*AttemptResult, keyAttemptOutcome) {
+	keyID := intOf(sk, "id")
+	// 额度耗尽（402 或响应体命中关键词）：不是限流，等到每日刷新时刻才恢复。
+	// 必须在「限流码」判断**之前**并且互斥：402 命中额度就不该再按 60 秒冷却。
+	if QuotaExhausted(src, at.HTTP, at.Body) {
+		if sec := a.QuotaCooldownMark(src, keyID); sec > 0 {
+			return at, outcomeQuota
+		}
+	}
+
+	// 限流码：按「分钟级」还是「日级」分流处理（2026-11-23 修复封号风险）
+	//
+	// 为什么必须分流：
+	//   · 分钟级限速（日日新这类「每分钟 N 次、每日额度很大」）——
+	//     过了这一分钟自动恢复，保持 60 秒短冷却。锁长了等于白白浪费
+	//     优质上游的容量，这是本项目主要使用的形态。
+	//   · 日级/小时级限流（魔塔这类 24 小时）——若仍按 60 秒冷却，
+	//     一天会重打 1440 次，上游风控视角就是「被限制后仍高频冲击」，
+	//     实测后果是账号被封 7 天。
+	//
+	// 分流依据见 isLongRateLimit：优先信上游的 Retry-After，
+	// 其次看响应体是否含「每天/24小时/明天再试」这类日级语义。
+	if RateLimitCodes(src)[at.HTTP] {
+		if isLongRateLimit(at.RetryAfter, at.Body) {
+			sec := a.LongRateLimitMark(src, keyID, at.RetryAfter)
+			logQuotaOrRateLimit("日级限流", keyID, intOf(src, "id"), sec, at.RetryAfter)
+			return at, outcomeRateLimited
+		}
+		a.KeyCooldownMark(keyID, nil)
+	}
+
+	// 其它「非客户端参数错误」的上游失败（401/403/404/5xx/网络错误）：
+	// **也一并让该密钥短暂冷却并继续试下一把密钥**。
+	//
+	// 2026-11-23 按需求统一：只要不是 400 这类「客户端自己请求错了」，
+	// 都要自动尝试下一个密钥。此前 401/403 只是继续循环，但**不标记冷却**，
+	// 于是同一个坏密钥在每一轮里都会被重新选中、重新撞一次上游
+	// （一轮内有 N 把 key 就是 N 次无效请求，且下一轮还会重复）。
+	//
+	// 冷却时长取 60 秒而不是额度耗尽的长冷却：401/403 可能只是这一把 key
+	// 被上游临时风控，长冷却会让管理员换了 key 也要等一整天才恢复。
+	if isUpstreamNonClientError(at.HTTP) && !RateLimitCodes(src)[at.HTTP] {
+		a.KeyCooldownMark(keyID, nil)
+	}
+
+	return at, finalOutcome(at, stream)
+}
+
+// finalOutcome 兜底分类：流式已输出 → 短路；否则继续试下一把
+//
+// 流式必须「仅 2xx 且已输出内容」才短路，否则客户端会收到两段回复。
+func finalOutcome(at *AttemptResult, stream bool) keyAttemptOutcome {
+	if stream && at.HTTP > 0 && at.HTTP < 400 && !at.NoContent {
+		return outcomeStreamOK
+	}
+	return outcomeFailed
+}
+
+// onKeySuccess 密钥成功后的收尾：清冷却 + 更新会话绑定
+func (a *App) onKeySuccess(keyID int, bctx bindCtx) {
+	a.KeyCooldownClear(keyID)
+	// 成功即解除额度耗尽冷却：说明「今天额度用完了」这个判断已经不成立
+	// （上游可能重置了额度、或该账号换了计费方式）。
+	a.QuotaCooldownClear(keyID)
+	// 会话粘性：把「这次成功的密钥」记到该会话上。
+	//
+	// 为什么要在这里**重写**绑定而不是只在首次写：
+	// 绑定的密钥可能后来被限流/停用，这次实际用的是别的密钥——
+	// 若不更新，后续请求还会先试那个已失效的，白白多打一次上游。
+	// 以「本次真正成功的密钥」为准，绑定始终指向当前可用且账号稳定的那把。
+	if bctx.Affinity && bctx.Fingerprint != "" {
+		a.SessionBindSet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, keyID, bctx.MsgCount)
+	}
+}
+
+// shortCircuitOn400 上游 400 参数错误的短路处理
+//
+// **立即短路，不再换密钥、不再换备源、不冷却源。**
+//
+// 依据：400 是「你这次请求的参数不对」，与密钥、源的健康度都无关。
+// 换 3 把密钥、再换 3 个备源，上游对这同一份 body 只会回同一个 400，
+// 白白放大 6 倍上游请求量，还让客户端多等几秒才拿到同一个错误。
+//
+// 更糟的连带伤害（2026-11-23 排查实证）：这些 400 会被计入源失败，
+// 而 failover 换源后落库的 source_id 又是初始源 —— 结果「moss 报 400」
+// 被记成「超算中心失败 14 次」，超算因此被冷却，moss 的 fail_count 仍是 0。
+// 真正坏的源没被标记，无辜的源被砍掉。
+//
+// 例外：上面的 sanitizeChatMessages 清洗重试已经试过一次，仍未通过
+// 才走到这里，说明不是能被自动修复的脏数据，交给客户端自己修。
+// 注意用 at.HTTP == 400 而非 4xx：401/403 是凭据问题，
+// 必须继续换密钥（另一把 key 可能有效），429 也必须继续换。
+func (a *App) shortCircuitOn400(src, sk map[string]any, at *AttemptResult, clientModel string, stream bool) *AttemptResult {
+	at.LastSource = src
+	at.LastKey = sk
+	// 400 直接返回客户端，所以这里必须给出脱敏文案
+	// （否则上层只能回落到「上游请求失败，请稍后重试」，
+	//  用户就不知道是自己的参数要改）。
+	at.ClientMessage = a.publicFailMessage(at, clientModel, stream)
+	return at
+}

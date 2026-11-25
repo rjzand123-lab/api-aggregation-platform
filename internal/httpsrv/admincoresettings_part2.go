@@ -1,0 +1,111 @@
+// 本文件由 admincoresettings.go 按职责拆分而来（原文件超 200 行硬上限）。
+package httpsrv
+
+import (
+	"aiapigo/internal/app"
+	"net/http"
+	"os"
+	"path/filepath"
+)
+
+// adminSettingsSelfUseSet self_use_set 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsSelfUseSet(w http.ResponseWriter, r *http.Request) {
+	// 自用模式开关（独立路由，不塞进 routing_set）
+	//
+	// 为什么不并进 routing_set：那是「路由策略」的语义，自用模式影响的是
+	// 整个站点形态（页面/接口/后台菜单），语义完全不同；独立路由也让
+	// 前端那个开关的保存动作与其它开关互不牵连。
+	body, _ := decodeJSONBody(r)
+	if v, ok := body["self_use_mode"]; ok {
+		on := boolToIntVal(v)
+		if err := s.App.SettingPut(app.SettingSelfUseMode, itoa(on)); err != nil {
+			apiErr(w, "保存失败", 500)
+			return
+		}
+		// 顺带收口注册开关：自用模式下不应还能开放注册。
+		// 只「关」不「开」——关闭自用模式时不擅自帮管理员打开注册，
+		// 那是另一个独立的决定（他可能本来就想要关闭注册的公开站）。
+		if on == 1 {
+			s.App.SettingPut("register_enabled", "0")
+		}
+		apiOK(w, map[string]any{"self_use_mode": on})
+		return
+	}
+	apiErr(w, "缺少 self_use_mode 参数", 400)
+}
+
+// adminSettingsRoutingSet routing_set 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request) {
+	body, _ := decodeJSONBody(r)
+	if v, ok := body["route_use_abilities"]; ok {
+		s.App.SettingPut("route_use_abilities", itoa(boolToIntVal(v)))
+	}
+	if v, ok := body["failover_max_sources"]; ok {
+		n := intOfAny(map[string]any{"v": v}, "v")
+		if n < 1 {
+			n = 1
+		}
+		if n > 8 {
+			n = 8
+		}
+		s.App.SettingPut("failover_max_sources", itoa(n))
+	}
+	// 第14条全局默认开关（0/1）
+	for _, k := range []string{app.SettingSessionAffinity, app.SettingKeyExclusive} {
+		if v, ok := body[k]; ok {
+			s.App.SettingPut(k, itoa(boolToIntVal(v)))
+		}
+	}
+	// 站点形态开关：并进 routing_set，**不单独暴露一个路由名**（2026-11-24）
+	//
+	// 为什么不单开路由：前端 JS 里出现 /route=self_use_set 这样的字符串，
+	// 本身就在提示「有个叫自用模式的东西」。并进已有的 routing_set 后，
+	// 前端只需多发一个普通字段，源码里没有任何额外提示。
+	//
+	// 同时保留原先的 self_use_set 路由（运维脚本/旧书签仍可用），两条路径
+	// 写同一个键，互不冲突。
+	if v, ok := body["self_use_mode"]; ok {
+		on := boolToIntVal(v)
+		if err := s.App.SettingPut(app.SettingSelfUseMode, itoa(on)); err != nil {
+			apiErr(w, "保存失败", 500)
+			return
+		}
+		if on == 1 {
+			s.App.SettingPut("register_enabled", "0")
+		}
+	}
+	apiOK(w, map[string]any{})
+}
+
+// adminSettingsDebugStatus debug_status 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsDebugStatus(w http.ResponseWriter, r *http.Request) {
+	// 字段名必须与 PHP api/admin-routes/settings.php 完全一致：
+	// 前端 admin-settings-basics.js 读的是 enabled / config_default / log_bytes，
+	// 早期这里回的是 config_debug / runtime_on，导致开关永远渲染成「已关闭」，
+	// 管理员会误以为开关没保存（切页面后看起来又自动关了）。
+	flagOn := s.App.RuntimeDebugOn()
+	logBytes := 0
+	if fi, err := os.Stat(filepath.Join(s.App.Cfg.RuntimeDir, "debug.log")); err == nil {
+		logBytes = int(fi.Size())
+	}
+	apiOK(w, map[string]any{
+		"enabled":        boolInt(s.App.Cfg.Debug || flagOn),
+		"config_default": boolInt(s.App.Cfg.Debug),
+		"flag_file":      boolInt(flagOn),
+		"log_bytes":      logBytes,
+	})
+}
+
+// adminSettingsDebugSet debug_set 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsDebugSet(w http.ResponseWriter, r *http.Request) {
+	body, _ := decodeJSONBody(r)
+	on := boolToIntVal(body["enabled"]) == 1
+	if err := s.App.SetRuntimeDebug(on); err != nil {
+		apiErr(w, "保存失败", 500)
+		return
+	}
+	// 立即同步到请求处理层：否则「点了开关但仍看不到原始错误」，
+	// 管理员会以为开关没生效（必须重启才生效在后台是不可接受的）
+	SetDebug(on || s.App.Cfg.Debug)
+	apiOK(w, map[string]any{"runtime_on": on})
+}

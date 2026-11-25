@@ -1,0 +1,128 @@
+/* ============================================================
+   模型列表固定区域样式（勾选列表 / 倍率 / 能力徽标）
+   ------------------------------------------------------------
+   从 admin-layout-components.css 拆出（原文件超 200 行硬上限）。
+   这一节是「模型勾选控件」的专属样式，与卡片/表格等基础组件无关。
+   ============================================================ */
+
+/* ---------- 模型列表固定区域 ---------- */
+.models-box { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); padding: 6px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
+.model-item { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line-soft); font-size: 12.5px; }
+.model-item:hover { border-color: var(--line); }
+.model-item .mi-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; color: var(--ink); }
+
+/* 模型积分倍率（反代渠道）：越低越便宜，x0 = 当前免费 */
+.model-item .mi-mult { flex: none; font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border-radius: 4px;
+  background: color-mix(in srgb, var(--accent, #6ea8fe) 18%, transparent); color: var(--ink); white-space: nowrap; }
+
+/* API源弹窗顶部 Tab（普通接口 / 反代接口） */
+.src-tabs { display: flex; gap: 4px; margin: 10px 0 4px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+.src-tab { appearance: none; border: none; background: none; padding: 8px 14px; font-size: 13px; cursor: pointer;
+  color: var(--ink-dim); border-bottom: 2px solid transparent; margin-bottom: -1px; border-radius: 6px 6px 0 0; }
+.src-tab:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.src-tab.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent, #6ea8fe); }
+
+/* 反代面板 */
+.relay-pane { padding-top: 4px; }
+.relay-pane textarea { width: 100%; font-family: var(--mono); font-size: 11.5px; resize: vertical; }
+.relay-pane .hint { white-space: pre-wrap; }
+
+/* 面板内的说明浮块（登录授权链接等）：液态毛玻璃，与主表单分区视觉统一 */
+.relay-pane .relay-callout {
+  margin-top: 10px; padding: 12px 14px; border-radius: 11px;
+  background: rgba(255, 255, 255, .045);
+  border: 1px solid var(--line-soft);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.relay-pane .relay-callout .hint:last-child { margin-bottom: 0; }
+
+/* 浅色主题：白底上再叠白毛玻璃会糊成一片，改为浅色底 + 深色描边 */
+[data-theme="light"] .relay-pane .relay-callout {
+  background: rgba(255, 255, 255, .72);
+  border-color: rgba(var(--amber-rgb), .22);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .05), inset 0 1px 0 rgba(255, 255, 255, .85);
+}
+
+/* 操作结果提示：按结果类型着色，不再一律灰字 */
+.relay-tip {
+  margin: 9px 0 0; padding: 9px 12px; border-radius: 9px;
+  font-size: 12px; line-height: 1.55; white-space: pre-wrap;
+  color: var(--ink-dim);
+  background: rgba(var(--mid-rgb), .07);
+  border: 1px solid rgba(var(--mid-rgb), .18);
+}
+.relay-tip.is-ok {
+  color: var(--ok);
+  background: rgba(var(--ok-rgb), .08);
+  border-color: rgba(var(--ok-rgb), .22);
+}
+.relay-tip.is-warn {
+  color: var(--amber);
+  background: rgba(var(--amber-rgb), .08);
+  border-color: rgba(var(--amber-rgb), .22);
+}
+.relay-tip.is-err {
+  color: var(--red);
+  background: rgba(var(--red-rgb), .08);
+  border-color: rgba(var(--red-rgb), .22);
+}
+
+/* 账号行内「查积分」按钮：小号幽灵按钮，跟在积分数字后面 */
+.skey-meta .skey-credit-btn {
+  margin-left: 8px; padding: 2px 9px; font-size: 11px;
+  border-radius: 7px; white-space: nowrap;
+  background: rgba(var(--teal-rgb), .07);
+  border: 1px solid rgba(var(--teal-rgb), .22);
+  color: var(--teal);
+  cursor: pointer; transition: background .15s ease, border-color .15s ease;
+}
+.skey-meta .skey-credit-btn:hover:not(:disabled) {
+  background: rgba(var(--teal-rgb), .14);
+  border-color: rgba(var(--teal-rgb), .38);
+}
+.skey-meta .skey-credit-btn:disabled { opacity: .55; cursor: default; }
+
+/* 账号行内的套餐明细：多套餐时按条列出（单套餐不显示，避免冗余） */
+.skey-meta .skey-credit-detail {
+  display: flex; flex-wrap: wrap; gap: 6px 12px;
+  width: 100%; margin-top: 4px;
+}
+.skey-meta .skey-credit-pkg {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  padding: 2px 8px; border-radius: 7px;
+  background: rgba(var(--mid-rgb), .07);
+  border: 1px solid rgba(var(--mid-rgb), .18);
+  font-size: 11px; color: var(--ink-dim); white-space: nowrap;
+}
+.skey-meta .skey-credit-pkg b { color: var(--ink); font-weight: 600; }
+.skey-meta .skey-credit-pkg i { font-style: normal; font-family: var(--mono); }
+.skey-meta .skey-credit-pkg em { font-style: normal; opacity: .7; }
+
+.model-item .mi-on, .model-item .mi-vis { display: flex; align-items: center; gap: 4px; color: var(--ink-dim); font-size: 11.5px; white-space: nowrap; }
+.model-item input[type=checkbox] { width: auto; accent-color: var(--amber); margin: 0; }
+/* 模型标签区：免费/图片/编程/聊天 勾选 + 测速延迟 + 能力字段
+   2026-11-24 修复「具体模型栏排版乱」：
+   原来是 flex-wrap:nowrap + white-space:nowrap，而能力字段的 .flabel 是
+   inline-block 且没有宽度约束 → 四个输入框（上下文窗口/最大输出/工具调用/
+   上下文模式）被硬挤在一行、标签互相压叠，窗口一窄就完全糊在一起。
+   现在允许换行，并给每个 .flabel 固定基准宽度，标签才有稳定的落脚点。 */
+.model-item .mi-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-dim);
+  font-size: 11px;
+  flex-wrap: wrap;      /* 允许换行：字段多时自然折到下一行 */
+  row-gap: 10px;        /* 折行后留出标签浮起的高度，避免上下两行标签贴住 */
+}
+.model-item .mi-meta label { display: flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; }
+.model-item .mi-meta label:hover { color: var(--ink); }
+/* 能力字段（浮动标签）固定宽度：让四个控件等宽、对齐，不再随内容宽度乱跳 */
+.model-item .mi-meta .flabel { width: 116px; flex: 0 0 116px; }
+/* 「上下文模式」的选项文字更长，单独给宽一点 */
+.model-item .mi-meta .flabel:has(> .mi-ctxmode-sel) { width: 128px; flex: 0 0 128px; }
+.model-item .mi-meta .mi-speed { font-family: var(--mono); font-size: 10.5px; color: var(--ok); background: rgba(var(--ok-rgb),.15); padding: 1px 6px; border-radius: 999px; }
+.model-item .mi-meta .mi-ref-input { width: 52px; font-family: var(--mono); font-size: 10.5px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 6px; padding: 1px 5px; }
+.model-item .mi-meta .mi-ref-input::placeholder { color: var(--ink-dim); opacity: .6; }
+.model-item .mi-meta .mi-ref-input:focus { outline: none; border-color: var(--mid); background: rgba(var(--mid-rgb),.18); }

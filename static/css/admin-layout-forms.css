@@ -1,0 +1,96 @@
+/* ============================================================
+   表单控件 / 徽章 / 按钮 / 提示 / 分页 / 登录页样式
+   ------------------------------------------------------------
+   从 admin-layout-components.css 拆出（原文件超 200 行硬上限）。
+   ============================================================ */
+
+/* ---------- 徽章 ---------- */
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; border: 1px solid transparent; white-space: nowrap; }
+.badge.ok   { background: rgba(var(--ok-rgb),.25);  color: var(--ok);  border-color: rgba(var(--ok-rgb),.45); }
+.badge.err  { background: rgba(var(--red-rgb),.25);  color: var(--red); border-color: rgba(var(--red-rgb),.45); }
+.badge.on   { background: rgba(var(--teal-rgb),.25);  color: var(--teal); border-color: rgba(var(--teal-rgb),.45); }
+.badge.mid  { background: rgba(var(--mid-rgb),.28); color: var(--mid); border-color: rgba(var(--mid-rgb),.45); }
+.badge.warn { background: rgba(var(--amber-rgb),.28);  color: var(--amber); border-color: rgba(var(--amber-rgb),.45); }
+.badge.off  { background: rgba(92,106,126,.12); color: var(--ink-dim); border-color: rgba(92,106,126,.3); }
+
+/* ---------- 按钮 ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 15px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid transparent; cursor: pointer; text-decoration: none; transition: transform .14s, box-shadow .14s, border-color .14s, background .14s; white-space: nowrap; font-family: inherit; }
+.btn:hover { transform: translateY(-1px); text-decoration: none; }
+.btn:active { transform: translateY(0); }
+.btn.sm { padding: 5px 10px; font-size: 13px; }
+.btn.primary, .btn[type="submit"] { background: linear-gradient(180deg, var(--grad-a), var(--grad-b)); color: var(--accent-ink); box-shadow: 0 3px 14px rgba(var(--amber-rgb),.2), inset 0 1px 0 rgba(255,255,255,.35); }
+.btn.primary:hover, .btn[type="submit"]:hover { box-shadow: 0 5px 20px rgba(var(--amber-rgb),.32), inset 0 1px 0 rgba(255,255,255,.35); }
+.btn.ghost { background: transparent; color: var(--ink-dim); border-color: var(--line); }
+.btn.ghost:hover { border-color: var(--amber); color: var(--amber); background: rgba(var(--amber-rgb),.06); }
+.btn.danger { background: transparent; color: var(--red); border-color: rgba(var(--red-rgb),.35); }
+.btn.danger:hover { background: rgba(var(--red-rgb),.1); border-color: var(--red); }
+.btn[disabled] { opacity: .45; cursor: not-allowed; transform: none; }
+.row-actions .btn { padding: 4px 11px; font-size: 12px; border-radius: 7px; font-weight: 500; background: transparent; border-color: var(--line-soft); color: var(--ink-dim); }
+.row-actions .btn:hover { border-color: var(--amber); color: var(--amber); background: rgba(var(--amber-rgb),.06); }
+.row-actions .btn.danger { background: transparent; color: var(--red); border-color: rgba(var(--red-rgb),.3); }
+.row-actions .btn.danger:hover { background: rgba(var(--red-rgb),.1); border-color: var(--red); color: var(--red); }
+
+/* 可折叠单元格 */
+.cell-fold { max-width: 190px; height: 28px; line-height: 28px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; font-size: 13px; }
+.cell-fold.fold-open { height: auto; max-width: 440px; white-space: normal; word-break: break-all; text-overflow: clip; }
+
+/* ---------- 表单 ---------- */
+form label { display: block; font-size: 12.5px; font-weight: 600; margin: 14px 0 6px; color: var(--ink-dim); letter-spacing: .02em; }
+form input[type=text], form input[type=password], form input[type=number], form textarea, form select { width: 100%; padding: 9px 12px; background: var(--bg-2); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; outline: none; font-family: inherit; transition: border-color .15s, box-shadow .15s; }
+form input:focus, form textarea:focus, form select:focus { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(var(--amber-rgb),.14); }
+form textarea { min-height: 90px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; }
+.row { display: flex; gap: 14px; } .row > div { flex: 1; min-width: 0; }
+form .row { display: flex; gap: 14px; } form .row > div { flex: 1; }
+form input[type=checkbox] { width: auto; accent-color: var(--amber); margin-right: 6px; }
+form select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%), linear-gradient(135deg, var(--ink-dim) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 32px; appearance: none; -webkit-appearance: none; }
+
+/* ---------- 提示 ---------- */
+.muted { color: var(--ink-faint); font-size: 12px; }
+.mono { font-family: var(--mono); font-size: 12px; }
+.hint { font-size: 12px; color: var(--ink-faint); margin-top: 4px; line-height: 1.5; }
+code { background: var(--bg-2); padding: 1px 7px; border-radius: 5px; font-size: 12px; color: var(--amber); font-family: var(--mono); border: 1px solid rgba(var(--amber-rgb),.15); }
+.alert { border-radius: 10px; padding: 11px 15px; font-size: 13px; margin-bottom: 16px; border: 1px solid transparent; }
+.alert.ok  { background: rgba(var(--ok-rgb),.08);  border-color: rgba(var(--ok-rgb),.25);  color: var(--ok); }
+.alert.err { background: rgba(var(--red-rgb),.08);  border-color: rgba(var(--red-rgb),.25);  color: var(--red); }
+
+/* ---------- 分页 ---------- */
+.pager { margin-top: 16px; font-size: 13px; color: var(--ink-dim); display: flex; gap: 14px; align-items: center; }
+.pager a { color: var(--teal); }
+
+/* ---------- 复制按钮 ---------- */
+.copybtn { cursor: pointer; color: var(--teal); font-size: 12px; margin-left: 8px; opacity: .85; }
+.copybtn:hover { opacity: 1; text-decoration: underline; }
+
+/* ---------- 登录页 ---------- */
+.login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 0 16px; position: relative; overflow: hidden; }
+.login-wrap::before { content: ""; position: absolute; top: -200px; left: 50%; transform: translateX(-50%); width: 760px; height: 460px; background: radial-gradient(closest-side, rgba(var(--amber-rgb),.13), rgba(var(--teal-rgb),.05) 55%, transparent 75%); pointer-events: none; }
+.login-card { position: relative; width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 34px 32px; box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255,255,255,.04); }
+.login-card h1 { font-size: 20px; font-weight: 800; }
+.login-card .sub { color: var(--ink-faint); font-size: 13px; margin-bottom: 18px; }
+.login-card .btn { width: 100%; margin-top: 20px; padding: 11px; font-size: 14px; }
+.login-card p { margin-top: 16px; font-size: 13px; color: var(--ink-dim); }
+.login-card p a { color: var(--teal); }
+
+
+/* 模型行「档位」输入（手工填思考档位）：与参考分同风格，稍宽以容纳 light,high,extra_high */
+.model-item .mi-meta .mi-effort-input { width: 118px; font-family: var(--mono); font-size: 10.5px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 6px; padding: 1px 5px; }
+.model-item .mi-meta .mi-effort-input::placeholder { color: var(--ink-dim); opacity: .6; }
+.model-item .mi-meta .mi-effort-input:focus { outline: none; border-color: var(--mid); background: rgba(var(--mid-rgb),.18); }
+
+/* 模型行「别名」输入（模块 F：跨上游同名故障转移）
+   放在模型名右侧、勾选框之后，语义上属于「这个名字怎么对外」。
+   已填别名时右侧出现 ⇄ 标记，提示「客户端用这个名字请求 → 上游用真名」。 */
+.model-item .mi-alias-input {
+  flex: 0 1 150px; min-width: 92px;
+  font-family: var(--mono); font-size: 10.5px;
+  color: var(--teal); background: rgba(var(--teal-rgb), .08);
+  border: 1px solid rgba(var(--teal-rgb), .30); border-radius: 6px; padding: 2px 6px;
+}
+.model-item .mi-alias-input::placeholder { color: var(--ink-dim); opacity: .65; }
+.model-item .mi-alias-input:hover { border-color: rgba(var(--teal-rgb), .5); }
+.model-item .mi-alias-input:focus { outline: none; border-color: var(--teal); background: rgba(var(--teal-rgb), .16); }
+.model-item .mi-alias-tag {
+  flex: none; font-size: 10.5px; color: var(--teal); white-space: nowrap;
+  background: rgba(var(--teal-rgb), .12); border: 1px solid rgba(var(--teal-rgb), .28);
+  border-radius: 999px; padding: 1px 7px;
+}

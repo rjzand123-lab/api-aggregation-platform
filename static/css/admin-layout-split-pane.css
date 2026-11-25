@@ -1,0 +1,55 @@
+/* ============================================================
+   上下分栏页布局（主区列表 + 副区配置，各自内部滚动）
+   ------------------------------------------------------------
+   从 admin-layout-responsive.css 拆出（原文件超 200 行硬上限）。
+   布局意图与踩坑点见下方原注释。
+   ============================================================ */
+
+/* ============================================================
+   上下分栏页（2026-11-23 新增，用户页第 4 条）
+   ------------------------------------------------------------
+   布局意图：把页面切成「主区（列表）+ 副区（配置）」两块**固定高度**区域，
+   各自内部滚动，页面本身不滚。这样用户一多也不会把下方的配置卡挤出视野，
+   手机端也不会出现「整页很长、滚到一半忘了上面是什么」。
+
+   为什么用 flex + min-height:0 而不是固定 px 高度：
+     · 固定 px 在不同屏高上要么浪费空间、要么溢出
+     · flex 子项默认 min-height:auto，内部 overflow 会失效（经典陷阱），
+       必须显式 min-height:0 才能让 .pane-scroll 真正滚动
+   ============================================================ */
+
+.split-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* 撑满容器可用高度（容器有 padding，用 dvh 扣掉顶栏 56px 与上下 padding） */
+  height: calc(100vh - 56px - 78px);
+  min-height: 420px;
+}
+
+.split-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;               /* 关键：否则子项 overflow 不生效 */
+  background: var(--panel, var(--bg-2));
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  padding: 14px 16px;
+  overflow: hidden;
+}
+
+/* 主区（用户列表）占大头，副区（前台注册）按内容比例 */
+.split-pane-main { flex: 1 1 auto; }
+.split-pane-side { flex: 0 1 auto; max-height: 42%; }
+
+/* 内部滚动容器：唯一允许出现滚动条的地方 */
+.pane-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  /* 滚动时留一点内边距，避免最后一行贴着圆角边框 */
+  padding-right: 4px;
+}
+
+/* 副区没有自己的标题行，让内容自己贴边 */
+.split-pane-side .pane-scroll { padding-right: 4px; }

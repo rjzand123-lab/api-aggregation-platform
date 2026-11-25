@@ -1,0 +1,184 @@
+// 管理端系统设置路由：注册/会话/营销/命名/路由/自用模式/调试开关。
+//
+// 从 admincore.go 拆出（原文件超 200 行硬上限）。
+// 注意：与 adminsettings.go（质量/负载/CDN 扩展设置）不是同一个文件，别混。
+package httpsrv
+
+import (
+	"aiapigo/internal/app"
+	"net/http"
+)
+
+func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "register_status":
+		s.adminSettingsRegisterStatus(w, r)
+	case "register_set":
+		s.adminSettingsRegisterSet(w, r)
+	case "session_settings":
+		s.adminSettingsSessionSettings(w, r)
+	case "session_set":
+		s.adminSettingsSessionSet(w, r)
+	case "marketing_settings":
+		s.adminSettingsMarketingSettings(w, r)
+	case "marketing_set":
+		s.adminSettingsMarketingSet(w, r)
+	case "naming_settings":
+		s.adminSettingsNamingSettings(w, r)
+	case "naming_set":
+		s.adminSettingsNamingSet(w, r)
+	case "routing_settings":
+		s.adminSettingsRoutingSettings(w, r)
+	case "self_use_set":
+		s.adminSettingsSelfUseSet(w, r)
+	case "routing_set":
+		s.adminSettingsRoutingSet(w, r)
+	case "debug_status":
+		s.adminSettingsDebugStatus(w, r)
+	case "debug_set":
+		s.adminSettingsDebugSet(w, r)
+	}
+}
+
+// adminSettingsRegisterStatus register_status 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsRegisterStatus(w http.ResponseWriter, r *http.Request) {
+	// 对齐 PHP：附带最近 20 条注册记录（前端据此展示注册来源 IP）
+	recent := []map[string]any{}
+	if rows, err := s.App.DB.Query(
+		`SELECT username, ip, created_at FROM user_registrations ORDER BY id DESC LIMIT 20`); err == nil {
+		for _, x := range rows {
+			recent = append(recent, map[string]any{
+				"username":   strOf(x, "username"),
+				"ip":         strOf(x, "ip"),
+				"created_at": strOf(x, "created_at"),
+			})
+		}
+	}
+	apiOK(w, map[string]any{
+		"enabled": boolInt(s.App.SettingGet("register_enabled", "0") == "1"),
+		"recent":  recent,
+	})
+}
+
+// adminSettingsRegisterSet register_set 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsRegisterSet(w http.ResponseWriter, r *http.Request) {
+	body, _ := decodeJSONBody(r)
+	v := boolToIntVal(body["enabled"])
+	if err := s.App.SettingPut("register_enabled", itoa(v)); err != nil {
+		apiErr(w, "保存失败", 500)
+		return
+	}
+	apiOK(w, map[string]any{"enabled": v == 1})
+}
+
+// adminSettingsSessionSettings session_settings 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsSessionSettings(w http.ResponseWriter, r *http.Request) {
+	apiOK(w, map[string]any{
+		"idle_timeout": s.App.SettingInt("session_idle_timeout", 0),
+	})
+}
+
+// adminSettingsSessionSet session_set 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsSessionSet(w http.ResponseWriter, r *http.Request) {
+	body, _ := decodeJSONBody(r)
+	mins := appInt(body, "idle_timeout")
+	if mins < 0 || mins > 10080 {
+		apiErr(w, "超时必须在 0 ~ 10080 分钟之间", 400)
+		return
+	}
+	s.App.SettingPut("session_idle_timeout", itoa(mins))
+	apiOK(w, map[string]any{"idle_timeout": mins})
+}
+
+// adminSettingsMarketingSettings marketing_settings 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsMarketingSettings(w http.ResponseWriter, r *http.Request) {
+	apiOK(w, map[string]any{
+		"signup_bonus":    s.App.SettingGet("signup_bonus", "0"),
+		"checkin_enabled": s.App.SettingGet("checkin_enabled", "0"),
+		"checkin_min":     s.App.SettingGet("checkin_min", "0"),
+		"checkin_max":     s.App.SettingGet("checkin_max", "0"),
+		// 赠送额度默认有效期（天，0 = 永久）。
+		// 只对「新入账且未单独指定有效期」的赠送生效，不改写已有批次。
+		"grant_expire_days": s.App.SettingInt(app.SettingGrantExpireDays, 0),
+	})
+}
+
+// adminSettingsMarketingSet marketing_set 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsMarketingSet(w http.ResponseWriter, r *http.Request) {
+	body, _ := decodeJSONBody(r)
+	for _, k := range []string{"signup_bonus", "checkin_enabled", "checkin_min", "checkin_max"} {
+		if v, ok := body[k]; ok {
+			s.App.SettingPut(k, itoa(intOfAny(map[string]any{"v": v}, "v")))
+		}
+	}
+	// 金额字段用原始字符串以保留小数
+	for _, k := range []string{"signup_bonus", "checkin_min", "checkin_max"} {
+		if v, ok := body[k]; ok {
+			s.App.SettingPut(k, formatFloatAny(v))
+		}
+	}
+	// 赠送默认有效期：整数天数，夹紧到 0~3650（0 = 永久，10 年已足够表达「长期」）。
+	// 上限存在是为了挡住误输入（如手滑打成 99999 天）。
+	if v, ok := body["grant_expire_days"]; ok {
+		n := intOfAny(map[string]any{"v": v}, "v")
+		if n < 0 {
+			n = 0
+		}
+		if n > 3650 {
+			n = 3650
+		}
+		s.App.SettingPut(app.SettingGrantExpireDays, itoa(n))
+	}
+	apiOK(w, map[string]any{})
+}
+
+// adminSettingsNamingSettings naming_settings 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsNamingSettings(w http.ResponseWriter, r *http.Request) {
+	// 契约必须与 PHP api/admin-routes/settings.php 的 naming_settings 完全一致：
+	// 前端 admin-settings.js 读 n.mode / n.modes / n.examples 渲染单选按钮和示例，
+	// 早期这里返回 naming_mode/expose_bare_model_ids，单选组因此渲染成空。
+	apiOK(w, map[string]any{
+		"mode":     s.App.NamingMode(),
+		"modes":    namingModeMeta(),
+		"examples": s.namingExamples(),
+	})
+}
+
+// adminSettingsNamingSet naming_set 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsNamingSet(w http.ResponseWriter, r *http.Request) {
+	body, _ := decodeJSONBody(r)
+	if v := strOf(body, "naming_mode"); v != "" {
+		valid := false
+		for _, m := range app.NamingModes {
+			if m == v {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			apiErr(w, "命名模式取值非法", 400)
+			return
+		}
+		s.App.SettingPut("naming_mode", v)
+	}
+	if v, ok := body["expose_bare_model_ids"]; ok {
+		s.App.SettingPut("expose_bare_model_ids", itoa(boolToIntVal(v)))
+	}
+	apiOK(w, map[string]any{})
+}
+
+// adminSettingsRoutingSettings routing_settings 路由分支（从 adminSettings 拆出）
+func (s *Server) adminSettingsRoutingSettings(w http.ResponseWriter, r *http.Request) {
+	// 契约对齐 PHP：前端 admin-settings-routing.js 读 use_abilities / expose_bare，
+	// 早期返回 route_use_abilities/failover_max_sources，路由开关页因此完全失效。
+	apiOK(w, map[string]any{
+		"use_abilities": s.App.SettingInt("route_use_abilities", 0),
+		"expose_bare":   s.App.SettingInt("expose_bare", 1),
+		// 第14条：会话粘性 / 密钥独占的**全局默认值**。
+		// 源级可在渠道弹窗里覆盖（三态 -1/0/1），这里是「没覆盖时用哪个」。
+		"session_affinity": s.App.SettingInt(app.SettingSessionAffinity, 0),
+		"key_exclusive":    s.App.SettingInt(app.SettingKeyExclusive, 0),
+		// 自用模式：开启后注册/余额/等级/卡密等运营功能整体下线
+		"self_use_mode": s.App.SettingInt(app.SettingSelfUseMode, 0),
+	})
+}

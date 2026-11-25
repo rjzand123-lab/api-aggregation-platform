@@ -1,0 +1,171 @@
+// 本文件由 failover.go 按职责拆分而来（原文件超 200 行硬上限）。
+package app
+
+import (
+	"context"
+	"log"
+	"time"
+)
+
+// trySourceKeys 尝试源内所有密钥（随机起始、429 挂起重试）
+//
+// 实现拆在同目录（原函数 591 行，超 50 行硬上限）：
+//   - failover_keys.go    —— 候选准备（洗牌 / 会话粘性锁定 / 跳过判定）
+//   - failover_attempt.go —— 单密钥尝试（租约 / 400 降级重试 / 结果分类）
+//   - failover_round.go   —— 轮次收尾（失败文案 / Retry-After / 挂起重试）
+func (a *App) trySourceKeys(
+	ctx context.Context,
+	src map[string]any,
+	keys []map[string]any,
+	body map[string]any,
+	stream bool,
+	clientModel string,
+	bctx bindCtx,
+	lastFail **AttemptResult,
+	retryDeadline time.Time,
+) *FailoverResult {
+	// 无密钥：回退到老库 api_key 字段（不重试）
+	if len(keys) == 0 {
+		return a.tryLegacyAPIKey(ctx, src, body, stream, lastFail)
+	}
+
+	retryRound := 0
+	for {
+		// 客户端已断开：停止挂起
+		select {
+		case <-ctx.Done():
+			return nil
+		default:
+		}
+
+		// 本轮候选遍历（洗牌 / 会话锁定 / 单密钥尝试）
+		firstResult, tried, st, passFail, roundCodes := a.runOneRound(ctx, src, keys, body, stream, clientModel, bctx)
+		if firstResult != nil {
+			return firstResult
+		}
+
+		// 本轮收尾：全部冷却 / 汇总失败文案
+		if a.settleRound(src, body, keys, clientModel, stream, tried, st, passFail, lastFail) {
+			return nil
+		}
+
+		// 挂起重试
+		if !a.suspendAndRetry(ctx, keys, passFail, st, tried, roundCodes, retryDeadline, &retryRound) {
+			return nil
+		}
+	}
+}
+
+// suspendAndRetry 挂起等待后决定是否继续下一轮
+//
+// 返回 true 表示应 continue（进入下一轮），false 表示调用方应 return nil。
+func (a *App) suspendAndRetry(ctx context.Context, keys []map[string]any, passFail *AttemptResult,
+	st keySkipState, tried int, roundCodes []int, retryDeadline time.Time, retryRound *int) bool {
+
+	if !shouldRetryRound(tried, roundCodes, retryDeadline) {
+		return false
+	}
+	remaining := int(time.Until(retryDeadline).Seconds())
+	if remaining <= 0 {
+		return false
+	}
+	*retryRound++
+	wait := a.roundRetryWait(keys, passFail, *retryRound)
+	// 额度耗尽/积分用完这类「等到明天才恢复」的冷却：挂起期间不会恢复，
+	// 直接放弃等待（否则会白等满 55 秒再返回同一个错误）。
+	if st.quotaHits > 0 {
+		ids := make([]int, 0, len(keys))
+		for _, k := range keys {
+			ids = append(ids, intOf(k, "id"))
+		}
+		if a.QuotaCooldownMinRemaining(ids) >= remaining {
+			return false
+		}
+	}
+	if wait > remaining {
+		wait = remaining
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(time.Duration(wait) * time.Second):
+	}
+	return true
+}
+
+// logQuotaOrRateLimit 记录日级限流的冷却决策（供排查「为什么这个账号被锁了」）
+func logQuotaOrRateLimit(kind string, keyID, srcID, sec, retryAfter int) {
+	log.Printf("%s：key=%d src=%d 冷却 %ds（Retry-After=%ds），不再按 60 秒循环重打",
+		kind, keyID, srcID, sec, retryAfter)
+}
+
+// runOneRound 遍历一遍本轮候选密钥
+//
+// 返回 (提前成功的最终结果, 本轮统计)。若 firstResult 非空，调用方应立即返回它
+// （成功 / 400 短路 / 流式已输出三种情况都算「本轮定局」）。
+func (a *App) runOneRound(ctx context.Context, src map[string]any, keys []map[string]any, body map[string]any,
+	stream bool, clientModel string, bctx bindCtx) (*FailoverResult, int, keySkipState, *AttemptResult, []int) {
+
+	cand := a.prepareKeyCandidates(keys, bctx)
+
+	tried := 0
+	var st keySkipState
+	var passFail *AttemptResult
+	var roundCodes []int
+	netFail := 0
+
+	for _, sk := range cand.shuffled {
+		// 跳过判定：连续失败降级 / 限流冷却 / 额度耗尽
+		if skip, skipWhy := a.keySkippable(sk); skip != nil {
+			st.record(skipWhy)
+			if passFail == nil {
+				passFail = skip
+			}
+			continue
+		}
+
+		// 单密钥尝试（含租约、400 降级重试）
+		at, outcome := a.tryOneKey(ctx, src, sk, body, stream, clientModel, bctx, cand.lockedKeyID)
+		if outcome == outcomeFailed && at != nil && at.HTTP == 429 &&
+			at.Error == "该账号正在处理其它请求（密钥独占中）" {
+			st.skipCnt++
+			st.skipBusy++
+			if passFail == nil {
+				passFail = at
+			}
+			continue
+		}
+		if at == nil {
+			// 密钥解密失败：不计入 tried，继续下一把
+			continue
+		}
+
+		tried++
+
+		// 结果分发（见 dispatchOutcome）
+		var done *FailoverResult
+		var stop bool
+		done, stop, passFail = a.dispatchOutcome(src, sk, at, outcome, passFail, &st, &roundCodes, &netFail)
+		if done != nil {
+			return done, tried, st, passFail, roundCodes
+		}
+		if stop {
+			break
+		}
+	}
+	return nil, tried, st, passFail, roundCodes
+}
+
+// tryLegacyAPIKey 无密钥时回退到老库 api_key 字段（单次，不重试）
+func (a *App) tryLegacyAPIKey(ctx context.Context, src, body map[string]any, stream bool, lastFail **AttemptResult) *FailoverResult {
+	keyPlain := a.KeyDecrypt(strOf(src, "api_key"))
+	if keyPlain == "" {
+		return nil
+	}
+	at := a.attempt(ctx, src, nil, keyPlain, body, stream)
+	if at.OK {
+		return &FailoverResult{Result: at, Source: src}
+	}
+	*lastFail = at
+	return nil
+}

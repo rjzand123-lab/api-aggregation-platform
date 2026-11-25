@@ -1,0 +1,65 @@
+// 本文件由 userapi.go 按职责拆分而来（原文件超 200 行硬上限）。
+package httpsrv
+
+import (
+	"net/http"
+	"strings"
+)
+
+func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route string) {
+	switch route {
+	case "login":
+		if r.Method != http.MethodPost {
+			apiErr(w, "仅支持 POST", 405)
+			return
+		}
+		body, err := decodeJSONBody(r)
+		if err != nil {
+			apiErr(w, "请求体必须是合法的 JSON", 400)
+			return
+		}
+		username := strings.TrimSpace(strOf(body, "username"))
+		passwordPlain := strOf(body, "password")
+
+		// 登录失败限速（15 分钟窗口，≥5 次锁定）
+		ip := clientIP(r)
+		if s.throttleLocked("user", ip) {
+			apiErr(w, "尝试过于频繁，请 15 分钟后再试", 429)
+			return
+		}
+		u, okAuth, authErr := s.verifyUserCredential(r, username, passwordPlain)
+		if authErr != nil {
+			// 与管理员登录同一原则：数据库故障 ≠ 密码错，不能回 401 掩盖故障
+			apiErr(w, "服务暂时不可用，请稍后重试", 500)
+			return
+		}
+		if !okAuth {
+			s.throttleFail("user", ip)
+			apiErr(w, "用户名或密码错误", 401)
+			return
+		}
+		s.throttleClear("user", ip)
+
+		_, id := s.sess.create(appInt(u, "id"), strOf(u, "username"), "user")
+		setSessionCookie(w, r, "user", id)
+		apiOK(w, map[string]any{"user": map[string]any{
+			"id": appInt(u, "id"), "username": strOf(u, "username"), "level": appInt(u, "level"),
+		}})
+
+	case "register", "register_status":
+		// 注册开关（settings.register_enabled，默认关闭）
+		enabled := s.App.SettingGet("register_enabled", "0") == "1"
+		if route == "register_status" {
+			apiOK(w, map[string]any{"enabled": enabled})
+			return
+		}
+		if !enabled {
+			apiErr(w, "注册已关闭", 403)
+			return
+		}
+		apiErr(w, "注册接口迁移中", 503)
+
+	default:
+		apiErr(w, "未知接口", 404)
+	}
+}

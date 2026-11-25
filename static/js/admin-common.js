@@ -21,9 +21,28 @@ const AdminCommon = (() => {
 
   // 错误提示：调试开关打开时，把后端附带的 debug 详情（文件:行号 / 原因 / 堆栈）
   // 一并显示出来。否则管理员只能看到「查询失败」这种收敛文案，开了调试也白开。
+  /**
+   * 统一错误处理：区分「接口报错」与「渲染阶段报错」。
+   *
+   * 为什么必须区分：常见写法 `Api.call(...).then(渲染).catch(apiErr)`
+   * 会把**渲染函数内部的编程错误**（读 undefined 属性、字段名写错）
+   * 也送进这里。这类错误不是接口失败，后端 debug 字段根本没有，
+   * 于是只弹一句「Cannot read properties of undefined」——
+   * 界面空白 + 无堆栈，是最难定位的一类故障。
+   *
+   * 判定依据：接口错误由 Api.request 抛出并带 status；渲染错误没有 status。
+   * 渲染错误走 App.flash + console.error 双通道（控制台保留完整堆栈）。
+   */
   async function apiErr(e) {
     const base = (e && e.message) ? e.message : String(e || '未知错误');
     const dbg = e && e.debug;
+    const isRenderErr = !(e && (e.status || dbg));
+    if (isRenderErr) {
+      // 渲染/逻辑错误：没有后端调试信息可展示，但堆栈要留在控制台
+      console.error('[渲染错误] ' + base, e);
+      App.flash('页面渲染出错：' + base + '（详见浏览器控制台）', true);
+      return;
+    }
     if (!dbg) { App.flash(base, true); return; }
     const parts = [];
     if (dbg.raw) parts.push('原因：' + dbg.raw);

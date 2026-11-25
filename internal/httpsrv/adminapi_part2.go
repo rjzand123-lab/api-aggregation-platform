@@ -1,0 +1,174 @@
+// 本文件由 adminapi.go 按职责拆分而来（原文件超 200 行硬上限）。
+package httpsrv
+
+import (
+	"aiapigo/internal/app"
+	"aiapigo/internal/mydb"
+	"net/http"
+	"strings"
+)
+
+// handleAdminAPI 管理端 API 入口
+func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
+	// 标记「本次响应来自管理端」：apiErr 据此决定是否附调试堆栈。
+	// 没有这一层时，普通用户触发 5xx 也能拿到内部函数名与行号。
+	w = markAdminResponse(w)
+
+	route := strings.TrimSpace(r.URL.Query().Get("route"))
+
+	// 逻辑错误探针：调试开启时嗅探「200 但功能没生效」的响应
+	// （ok=false / 带 error 字段 / 主数据为空），见 debugprobe.go。
+	// 必须在 markAdminResponse 之后：探针靠这个标记判定「是管理端在看」。
+	if probeW, done := s.debugProbeWrap(w, r, route); probeW != w {
+		defer done()
+		w = probeW
+	}
+
+	// 公开路由
+	switch route {
+	case "login":
+		s.adminLogin(w, r)
+		return
+	case "csrf":
+		// csrf 供登录页获取 token（无需会话时给新会话）
+		if sess, _, ok := s.currentSession(r, "admin"); ok {
+			apiOK(w, map[string]any{"token": sess.CSRF})
+			return
+		}
+		// 新建的会话对象必须直接用返回值，不能再走 currentSession 从「请求」里找：
+		// Cookie 刚写进响应头，本次请求的 r.Cookie() 里根本没有它，
+		// 那样必定读到「会话初始化失败」，登录页拿不到 token，整个登录流程断开。
+		sess, id := s.sess.create(0, "", "admin")
+		setSessionCookie(w, r, "admin", id)
+		apiOK(w, map[string]any{"token": sess.CSRF})
+		return
+	}
+
+	sess, _, ok := s.currentSession(r, "admin")
+	if !ok {
+		apiErr(w, "未登录或没有后台权限", 401)
+		return
+	}
+	// 自用模式：纯付费运营相关的管理端接口一律 404（2026-11-23）
+	//
+	// 放在鉴权之后：管理端未登录本来就 401，这里只管「已登录但功能已下线」。
+	// 与用户端同口径用 404，避免暴露「原本有财务/卡密模块」。
+	// 不走 apiErr：它会把 404 改写成 400，而 400 意味着「接口还在、参数不对」。
+	if s.selfUseShrink(r) && app.SelfUseHidesAdminRoute(route) {
+		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
+		return
+	}
+	// 方法收口：写路由必须 POST（只读白名单除外），杜绝 GET 绕过 CSRF
+	if !requireWriteMethod(w, r, route, adminReadOnlyRoutes) {
+		return
+	}
+	if !checkCSRF(r, sess) {
+		apiErr(w, "CSRF 校验失败，请刷新页面重试", 403)
+		return
+	}
+
+	switch route {
+	case "logout":
+		s.sess.del(sessionID(r, "admin"))
+		clearSessionCookie(w, r, "admin")
+		apiOK(w, map[string]any{})
+	case "me":
+		apiOK(w, map[string]any{"admin": map[string]any{
+			"id": sess.UID, "username": sess.Name,
+		}})
+	case "dashboard":
+		s.adminDashboard(w, r)
+	case "users", "user_create", "user_set_level", "user_toggle", "user_reset_pass", "user_sources", "user_batch":
+		s.adminUsers(w, r, route, sess)
+	case "user_grant_get", "user_grant_save", "user_grant_reset", "user_grant_del", "user_grant_usage":
+		s.adminUserGrant(w, r, route, sess)
+	case "keys", "key_create", "key_toggle", "key_delete", "key_type_update",
+		"key_ds_toggle", "key_rep_toggle", "key_prefer_toggle", "key_batch":
+		s.adminKeys(w, r, route, sess)
+	case "key_compat_set":
+		// 独立处理（见 adminkeycompat.go），不塞进 admincore.go
+		s.adminKeyCompatSet(w, r)
+	case "logs", "logs_purge", "log_payload":
+		s.adminLogs(w, r, route, sess)
+	case "balance_adjust", "balance_logs", "key_quotas", "key_quota_set":
+		s.adminBilling(w, r, route, sess)
+	case "price_list", "price_save", "price_delete", "billing_switch",
+		"price_group_save", "price_group_assign", "price_models":
+		s.adminPrices(w, r, route, sess)
+	case "redeem_create", "redeem_list", "redeem_void", "redeem_delete":
+		s.adminRedeem(w, r, route, sess)
+	case "sources", "source_save", "source_delete", "source_toggle", "source_clone":
+		s.adminSources(w, r, route, sess)
+	case "source_fetch_models", "source_test", "balance", "source_speed_test", "source_probe_thinking":
+		s.adminSourceTest(w, r, route, sess)
+	case "models", "model_save", "model_toggle":
+		s.adminModels(w, r, route, sess)
+	case "relay_checkin_save", "relay_checkin_all", "relay_credits_refresh",
+		"relay_device_reset", "relay_device_clear", "relay_device_get",
+		"relay_credits_settings", "relay_checkin_settings":
+		s.adminRelayAccount(w, r, route, sess)
+	case "relay_probe", "trae_cred_parse", "trae_models_import":
+		s.adminRelayProbeExtra(w, r, route, sess)
+	case "wb_protocols", "wb_fetch_models", "wb_credits", "wb_checkin",
+		"wb_login_start", "wb_login_poll", "wb_probe_effort",
+		"trae_probe", "trae_credits", "trae_checkin", "trae_rates":
+		s.adminRelay(w, r, route, sess)
+	case "qoder_pat_login", "qoder_probe", "qoder_credits", "qoder_checkin",
+		"qwencode_device_start", "qwencode_device_poll",
+		"kiro_device_start", "kiro_device_poll",
+		"geminicli_creds_check", "geminicli_probe", "iflow_probe":
+		s.adminRelayProviders(w, r, route, sess)
+	case "quality_settings", "quality_set", "payload_settings", "payload_set",
+		"cdn_settings", "cdn_set", "debug_clear_log", "debug_log":
+		s.adminSettingsExt(w, r, route, sess)
+	case "repetition_settings", "repetition_set":
+		// 复读熔断参数（独立文件 adminrepetition.go）
+		if route == "repetition_settings" {
+			s.adminRepetitionSettings(w, r)
+		} else {
+			s.adminRepetitionSet(w, r)
+		}
+	case "proxy_get", "proxy_save", "mihomo_control", "proxy_nodes", "proxy_node_select":
+		s.adminProxy(w, r, route, sess)
+	case "relay_sources", "relay_status":
+		s.adminRelayList(w, r, route, sess)
+	case "register_status", "register_set", "session_settings", "session_set",
+		"marketing_settings", "marketing_set", "naming_settings", "naming_set",
+		"routing_settings", "routing_set", "self_use_set", "debug_status", "debug_set":
+		s.adminSettings(w, r, route, sess)
+	default:
+		// 自用模式隐藏的管理端路由也走这里：与「真的不存在」同形状。
+		//
+		// 原来这里回 503「尚未迁移到 Go 实现」，而自用模式的隐藏路由回 404——
+		// 两者状态码不同，探测者能据此区分「被隐藏的旧接口」。现在统一成
+		// 同一个 404 + 同一句文案，无法区分。
+		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
+	}
+}
+
+// verifyAdminCredential 校验管理员账号密码。
+//
+// 返回值语义（三者必须严格区分，混用会掩盖故障）：
+//   - ok=true            → 认证通过
+//   - ok=false, err=nil  → 账号不存在 / 已停用 / 密码不匹配（真正的 401）
+//   - err!=nil           → 数据库不可用等基础设施故障（500，且不计失败次数）
+//
+// 关联：adminLogin（调用方）、password.Verify（哈希校验，自动识别 Argon2id/bcrypt）。
+func (s *Server) verifyAdminCredential(r *http.Request, username, pass string) (map[string]any, bool, error) {
+	row, qerr := s.App.DB.QueryRow(
+		"SELECT id, username, pass_hash FROM admins WHERE username = ? AND enabled = 1 LIMIT 1", username)
+	if qerr == mydb.ErrNoRows {
+		return nil, false, nil // 账号不存在或已停用，属正常认证失败
+	}
+	if qerr != nil {
+		logErr("admin_login", r, "查询管理员账号失败（数据库不可用）", qerr)
+		return nil, false, qerr
+	}
+	verified, verr := VerifyPassword(strOf(row, "pass_hash"), pass)
+	if verr != nil {
+		// 哈希串损坏/算法不认识：不泄露细节，按认证失败处理，但留日志便于运维发现脏数据
+		logErr("admin_login", r, "管理员密码哈希无法解析", verr)
+		return row, false, nil
+	}
+	return row, verified, nil
+}

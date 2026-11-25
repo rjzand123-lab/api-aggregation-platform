@@ -1,0 +1,65 @@
+/* ============================================================
+   定价页 / 首页数据区块样式
+   ------------------------------------------------------------
+   从 home-sections.css 拆出（原文件 306 行，超 200 行硬上限）。
+
+   为什么这样拆：这些区块只出现在 pricing.html（以及首页的数据条），
+   与首页 Hero/特性/CTA 那批规则没有共享选择器，改定价页不必读首页样式。
+   ============================================================ */
+
+/* ============================================================
+   数据条 · 模型清单 · 价格表 · 常见问题
+   设计基调：靠「留白 + 细线 + 等宽数字」建立秩序感，不靠阴影和色块堆叠。
+   统一使用 1px 细线（--line-soft）做分隔，圆角只在真正需要包裹的容器上出现。
+   ============================================================ */
+
+/* ---------- 数据条：四格统计，上下细线包裹 ---------- */
+.stats {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  max-width: 1080px; margin: 8px auto 0; padding: 0 24px;
+}
+.stat {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 30px 16px;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  border-right: 1px solid var(--line-soft);
+}
+.stat:first-child { border-left: 1px solid var(--line-soft); border-radius: 14px 0 0 14px; }
+.stat:last-child { border-radius: 0 14px 14px 0; }
+.stat-num {
+  font-family: var(--mono); font-size: 30px; font-weight: 700; line-height: 1;
+  color: var(--ink); letter-spacing: -.03em; font-variant-numeric: tabular-nums;
+}
+/* 四个数字统一用主文字色：只强调其中一个会显得像营销横幅，整体克制才有秩序感 */
+.stat-unit { font-size: 15px; color: var(--ink-dim); margin-left: 1px; }
+.stat-lbl { font-size: 12px; color: var(--ink-dim); letter-spacing: .06em; }
+
+/* ---------- 模型清单：等宽字体的药丸云，弱化容器感 ---------- */
+.model-grid {
+  display: flex; flex-wrap: wrap; gap: 9px;
+  max-width: 1080px; margin: 0 auto; padding: 0 24px;
+}
+.model-card {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 14px; border-radius: 9px;
+  background: var(--panel); border: 1px solid var(--line-soft);
+  transition: border-color .18s, background .18s, transform .18s, box-shadow .18s;
+}
+.model-card:hover {
+  border-color: rgba(var(--amber-rgb), .45);
+  background: var(--panel-2);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
+}
+.model-id {
+  font-family: var(--mono); font-size: 13px; color: var(--ink);
+  letter-spacing: -.01em; white-space: nowrap;
+}
+/* 多源计数：不是渠道名，只是「几条冗余」的极简提示 */
+.model-cnt {
+  font-family: var(--mono); font-size: 10.5px; line-height: 1;
+  padding: 2px 6px; border-radius: 999px;
+  color: var(--amber); background: rgba(var(--amber-rgb), .12);
+  border: 1px solid rgba(var(--amber-rgb), .3);
+}

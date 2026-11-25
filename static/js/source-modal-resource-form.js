@@ -1,0 +1,171 @@
+/* ============================================================
+   管理后台 · 「普通接口」源编辑弹窗 · 表单 HTML
+   ------------------------------------------------------------
+   本文件从 source-modal-resource.js 拆出，原文件超 200 行硬上限。
+   拆法（片段模块 + 主模块编排）：本文件只负责「表单长什么样」——
+   密钥行 HTML + 弹窗整表 HTML；打开流程与提交逻辑见
+   source-modal-resource-submit.js 与主文件。
+
+   为什么按「渲染 / 提交」拆而不是按分节拆：这几节的字段与提交 payload
+   是一一对应的（连接配置 → 限流/额度字段、高级选项 → model_meta 等），
+   改字段时两边必须一起改，放在同一对文件里比切成 5 个片段更好对照。
+
+   安全：所有回显值都过 App.esc；模型映射/附加请求头是 JSON 文本，原样放进
+   textarea，由后端二次校验。
+   依赖：common.js（App.esc）、model-capability-ui.js（能力字段由模型区渲染）
+   ============================================================ */
+'use strict';
+
+const SourceModalResourceForm = (() => {
+
+  /** 普通源的密钥行（不需要反代那种账号/积分/查余额控件） */
+  function keyRowHtml(k, i, isAdmin) {
+    const v = s => (s === undefined || s === null) ? '' : s;
+    const ph = isAdmin ? '该服务商的 API Key' : '该服务商给你的 API Key';
+    return `
+      <div class="skey-row" data-idx="${i}">
+        <input type="text" class="skey-note" placeholder="备注（主账号/备用）" value="${App.esc(v(k.note))}">
+        <input type="text" class="skey-val" placeholder="${App.esc(ph)}" value="${App.esc(v(k.key_value))}">
+        <label class="skey-en"><input type="checkbox" class="skey-on" ${k.enabled === false ? '' : 'checked'}>启用</label>
+        <button type="button" class="btn sm danger skey-del">删除</button>
+      </div>`;
+  }
+
+  /** 弹窗 HTML（普通源专属，无 Tab、无反代字段） */
+  function buildHtml(p) {
+    const { src, isEdit, isAdmin, rowHtml } = p;
+    const v = s => (s === undefined || s === null) ? '' : s;
+    const sec = (n, title, desc, body) => `
+      <section class="fsec">
+        <div class="fsec-h">
+          <span class="fsec-n">${n}</span>
+          <div class="fsec-t"><b>${title}</b>${desc ? `<span>${desc}</span>` : ''}</div>
+        </div>
+        ${body}
+      </section>`;
+    const tierField = `
+      <div class="fld"><label>模型分类 <span class="fld-tip">决定哪个档位的密钥可调用</span></label>
+        <select name="tier">
+          <option value="0" ${!src || +src.tier === 0 ? 'selected' : ''}>免费模型（免费密钥可调）</option>
+          <option value="1" ${src && +src.tier === 1 ? 'selected' : ''}>中等模型（中等密钥可调）</option>
+          <option value="2" ${src && +src.tier === 2 ? 'selected' : ''}>高级模型（高级密钥可调）</option>
+          <option value="3" ${src && +src.tier === 3 ? 'selected' : ''}>付费模型（仅付费密钥可调）</option>
+          <option value="4" ${src && +src.tier === 4 ? 'selected' : ''}>反代（仅反代密钥可调）</option>
+        </select>
+      </div>`;
+
+    return `
+      <div class="modal modal-src">
+        <button class="modal-close" data-close>×</button>
+        <h3>${isEdit ? '编辑 API 源' : '新增 API 源'}</h3>
+        <div class="modal-sub">普通上游接口：一个源可配多个密钥，请求时随机起始、失败自动切换下一个。</div>
+        <form id="src-form">
+
+          ${sec(1, '基本信息', '用于在列表中识别这个源', `
+          <div class="fgrid">
+            <div class="fld"><label>名称</label><input type="text" name="name" value="${App.esc(v(src?.name))}" placeholder=" " required>
+              <p class="fld-hint">如：日日新 / DeepSeek 官方</p></div>
+            <div class="fld"><label>优先级 <span class="fld-tip">数字越小越先用</span></label><input type="number" name="priority" value="${v(src?.priority) || 100}" placeholder=" "></div>
+            ${isAdmin ? tierField : ''}
+            <div class="fld"><label>上游协议</label>
+              <select name="protocol">
+                <option value="openai" ${!src || (src.protocol || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
+                <option value="anthropic" ${src?.protocol === 'anthropic' ? 'selected' : ''}>Anthropic Messages（/v1/messages）</option>
+              </select>
+            </div>
+            <label class="fcheck"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该源</label>
+          </div>`)}
+
+          ${sec(2, '连接配置', '上游地址与网络选项', `
+          <div class="fgrid">
+            <div class="fld wide"><label>上游完整 URL <span class="fld-tip">必须含接口路径</span></label>
+              <input type="text" name="base_url" value="${App.esc(v(src?.base_url))}" placeholder=" " required>
+              <p class="fld-hint">如 https://api.deepseek.com/v1/chat/completions</p>
+            </div>
+            <div class="fld"><label>余额查询 URL <span class="fld-tip">可选</span></label>
+              <input type="text" name="balance_url" value="${App.esc(v(src?.balance_url))}" placeholder=" ">
+              <p class="fld-hint">如 https://api.deepseek.com/user/balance</p>
+            </div>
+            <div class="fld"><label>限流状态码 <span class="fld-tip">留空 = 仅 429</span></label>
+              <input type="text" name="rate_limit_codes" value="${App.esc(v(src?.rate_limit_codes))}" placeholder=" ">
+              <p class="fld-hint">如 429,503。该源返回这些状态码时视为「限流」：该密钥冷却 60 秒并自动换下一个密钥重试。</p>
+            </div>
+            <div class="fld"><label>额度耗尽状态码 <span class="fld-tip">留空 = 仅 402</span></label>
+              <input type="text" name="quota_exhausted_codes" value="${App.esc(v(src?.quota_exhausted_codes))}" placeholder=" ">
+              <p class="fld-hint">如 402,403。每日额度用完时上游返回的状态码。命中后该密钥冷却到下面的「额度刷新整点」，
+                期间直接越过；所有密钥都不可用时对客户端返回 429。</p>
+            </div>
+            <div class="fld"><label>额度耗尽关键词 <span class="fld-tip">留空 = 内置一组</span></label>
+              <input type="text" name="quota_reset_keywords" value="${App.esc(v(src?.quota_reset_keywords))}" placeholder=" ">
+              <p class="fld-hint">如 insufficient_quota,额度已用完。响应体命中这些词（逗号分隔）也判定为额度耗尽。各家文案不统一，
+                建议按本渠道实际返回填写；留空用内置清单。</p>
+            </div>
+            <div class="fld"><label>额度刷新整点 <span class="fld-tip">0-23，默认 0 = 零点</span></label>
+              <input type="number" name="quota_reset_hour" min="0" max="23" step="1"
+                     value="${App.esc(v(src?.quota_reset_hour) === '' ? 0 : v(src?.quota_reset_hour))}" placeholder=" ">
+              <p class="fld-hint">魔塔社区这类「每日额度」渠道在此填刷新时刻。额度耗尽后冷却到该时刻自动恢复；
+                各渠道刷新时间不同，所以按源单独设置。</p>
+            </div>
+            <label class="fcheck wide"><input type="checkbox" name="use_proxy" ${src?.use_proxy ? 'checked' : ''}> 走代理 <span class="fld-hint" style="margin:0">该源国内无法直连时，经全局代理转发</span></label>
+          </div>`)}
+
+          ${sec(3, '上游密钥', '可配多个，按顺序主备自动切换', `
+          <div id="skey-list">${rowHtml}</div>
+          <button type="button" class="btn ghost sm" id="skey-add">＋ 添加密钥</button>`)}
+
+          ${sec(4, '支持模型', '勾选 = 启用该模型；填「别名」= 多个源合成一个对外名', `
+          <div class="mtool">
+            <input type="text" id="models-input" placeholder="输入关键词过滤下方列表，或输入模型名（逗号分隔）后回车添加">
+            <button type="button" class="btn ghost sm" id="models-add">添加</button>
+            <button type="button" class="btn ghost sm" id="models-fetch">获取模型列表</button>
+            <button type="button" class="btn ghost sm" id="models-speed">一键测速</button>
+          </div>
+          <p class="fld-hint">别名（可选）：给模型起一个对外统一的名字。多个源填<strong>同一个别名</strong>就自动组成故障转移组——
+            客户端只用这个别名请求，某一条的密钥被限流/额度用满时，自动切到另一条。留空则按原名请求，行为不变。</p>
+          ${isEdit ? '' : '<p class="fld-hint">为安全起见，需先保存该源，再重新打开编辑弹窗，才能从 API 获取模型列表。</p>'}
+          <div id="models-tip" class="hint" style="display:none;"></div>
+          <div class="models-box" id="models-box"></div>`)}
+
+          ${sec(5, '高级选项', '不填保持默认', `
+          <div class="fgrid">
+            <div class="fld"><label>模型映射 <span class="fld-tip">JSON 对象，可选</span></label>
+              <textarea name="model_map" placeholder=" ">${App.esc(v(src?.model_map))}</textarea>
+              <p class="fld-hint">如 {"glm-4":"glm-4.7-flash"}</p>
+            </div>
+            <div class="fld"><label>附加请求头 <span class="fld-tip">JSON 对象，可选</span></label>
+              <textarea name="extra_headers" placeholder=" ">${App.esc(v(src?.extra_headers))}</textarea>
+              <p class="fld-hint">如 {"X-Api-Key":"sk-xxx"}</p>
+            </div>
+            <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
+              <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars))}" placeholder=" ">
+              <p class="fld-hint">留空 = 不裁剪</p>
+            </div>
+            <div class="fld"><label>会话粘性 <span class="fld-tip">同一对话固定用同一密钥</span></label>
+              <select name="session_affinity">
+                <option value="-1" ${!src || +(src.session_affinity ?? -1) === -1 ? 'selected' : ''}>跟随全局设置</option>
+                <option value="1" ${src && +src.session_affinity === 1 ? 'selected' : ''}>开启</option>
+                <option value="0" ${src && +src.session_affinity === 0 ? 'selected' : ''}>关闭</option>
+              </select>
+              <p class="fld-hint">把同一段对话<b>钉死在同一把密钥</b>上：首次请求随机挑一把，之后该对话只用它；
+                它暂时不可用时宁可让客户端重试，也不换账号（换账号是上游风控要识别的特征）。</p>
+            </div>
+            <div class="fld"><label>密钥独占 <span class="fld-tip">忙的密钥先不用</span></label>
+              <select name="key_exclusive">
+                <option value="-1" ${!src || +(src.key_exclusive ?? -1) === -1 ? 'selected' : ''}>跟随全局设置</option>
+                <option value="1" ${src && +src.key_exclusive === 1 ? 'selected' : ''}>开启</option>
+                <option value="0" ${src && +src.key_exclusive === 0 ? 'selected' : ''}>关闭</option>
+              </select>
+              <p class="fld-hint">某密钥正在处理请求时，其它请求越过它改用别的密钥（避免单账号额度被瞬间打满）。</p>
+            </div>
+          </div>`)}
+
+        </form>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" data-close>取消</button>
+          <button type="submit" form="src-form" class="btn primary">保存</button>
+        </div>
+      </div>`;
+  }
+
+  return { keyRowHtml, buildHtml };
+})();

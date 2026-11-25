@@ -1,0 +1,141 @@
+// 本文件由 response.go 按职责拆分而来（原文件超 200 行硬上限）。
+package app
+
+import (
+	"io"
+	"net/http"
+)
+
+func writeSSELine(w http.ResponseWriter, f http.Flusher, line string) {
+	_, _ = io.WriteString(w, line+"\n\n")
+	f.Flush()
+}
+
+// collectFrameMetrics 从流式帧里累计用量与结束原因
+func collectFrameMetrics(frame map[string]any, out *StreamOutcome) {
+	if u, ok := frame["usage"]; ok && u != nil {
+		out.Usage = ExtractUsageTokens(u)
+	}
+	if ch, ok := frame["choices"].([]any); ok && len(ch) > 0 {
+		if c, ok := ch[0].(map[string]any); ok {
+			if fr, ok := c["finish_reason"].(string); ok && fr != "" {
+				out.FinishRsn = fr
+			}
+			if tc, ok := c["delta"].(map[string]any); ok {
+				if calls, ok := tc["tool_calls"].([]any); ok {
+					out.ToolCalls += len(calls)
+				}
+			}
+		}
+	}
+	// Anthropic 形状：message_delta 里带 usage
+	if t, _ := frame["type"].(string); t == "message_delta" {
+		if u, ok := frame["usage"].(map[string]any); ok {
+			out.Usage = ExtractUsageTokens(u)
+		}
+		if d, ok := frame["delta"].(map[string]any); ok {
+			if sr, ok := d["stop_reason"].(string); ok && sr != "" {
+				out.FinishRsn = sr
+			}
+		}
+	}
+}
+
+// WriteJSONBody 直接输出 JSON body（已确认是合法 JSON）
+func WriteJSONBody(w http.ResponseWriter, code int, body []byte) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	w.Write(body)
+}
+
+// firstInt 取第一个存在的整型字段
+func firstInt(m map[string]any, keys ...string) int {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			if n, ok := toIntStrict(v); ok {
+				return n
+			}
+		}
+	}
+	return 0
+}
+
+// ---------------------------------------------------------------- responses 协议转换
+
+// ChatToResponses chat completion → Responses API 响应形状
+//
+// 严格对齐 PHP common/responses-convert.php responses_chat_to_response()：
+//   - id 用 resp_ 前缀（不是上游的 chatcmpl id）
+//   - output 项带 id（msg_/rsn_ 前缀）与 status
+//   - content 项带 annotations 空数组
+//   - reasoning_content → 独立的 reasoning 输出项
+//   - **没有** output_text 顶层字段（早期实现多加了这个，与 PHP 不一致）
+//   - usage 只有三个字段（无 input_tokens_details）
+func ChatToResponses(chat map[string]any) map[string]any {
+	if chat == nil {
+		return map[string]any{}
+	}
+	// 已经是 Responses 形状（有 object=response）则原样返回
+	if obj, _ := chat["object"].(string); obj == "response" {
+		return chat
+	}
+
+	output := make([]any, 0, 2)
+	choices, _ := chat["choices"].([]any)
+	if len(choices) > 0 {
+		if c, ok := choices[0].(map[string]any); ok {
+			msg, _ := c["message"].(map[string]any)
+			text := strOf(msg, "content")
+			// 思考内容 → reasoning 输出项
+			if reasoning := strOf(msg, "reasoning_content"); reasoning != "" {
+				output = append(output, map[string]any{
+					"id":   "rsn_" + randomHex(16),
+					"type": "reasoning",
+					"summary": []any{
+						map[string]any{"type": "summary_text", "text": reasoning},
+					},
+				})
+			}
+			role := strOf(msg, "role")
+			if role == "" {
+				role = "assistant"
+			}
+			output = append(output, map[string]any{
+				"id":     "msg_" + randomHex(16),
+				"type":   "message",
+				"role":   role,
+				"status": "completed",
+				"content": []any{
+					map[string]any{
+						"type":        "output_text",
+						"text":        text,
+						"annotations": []any{},
+					},
+				},
+			})
+		}
+	}
+
+	usage := map[string]any{
+		"input_tokens":  0,
+		"output_tokens": 0,
+		"total_tokens":  0,
+	}
+	if u, ok := chat["usage"].(map[string]any); ok {
+		usage = map[string]any{
+			"input_tokens":  firstInt(u, "prompt_tokens"),
+			"output_tokens": firstInt(u, "completion_tokens"),
+			"total_tokens":  firstInt(u, "total_tokens"),
+		}
+	}
+
+	return map[string]any{
+		"id":         "resp_" + randomHex(16),
+		"object":     "response",
+		"created_at": nowMs() / 1000,
+		"status":     "completed",
+		"model":      strOf(chat, "model"),
+		"output":     output,
+		"usage":      usage,
+	}
+}

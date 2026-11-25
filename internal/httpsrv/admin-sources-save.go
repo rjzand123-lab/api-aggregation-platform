@@ -1,0 +1,132 @@
+// 管理端源保存路由：写源主表、高级字段（tier/思考/上下文预算/额度识别）、
+// 模型能力元数据，并异步触发字段能力探测。
+//
+// 从 adminsources.go 拆出（原单函数超 50 行、文件超 200 行硬上限）。
+package httpsrv
+
+import (
+	"aiapigo/internal/app"
+	"net/http"
+)
+
+// adminSourcesSave 保存源（含高级字段与模型能力元数据）
+func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
+	body, err := decodeJSONBody(r)
+	if err != nil {
+		apiErr(w, "请求体必须是合法的 JSON", 400)
+		return
+	}
+	keysIn, _ := body["keys"].([]any)
+	keys := make([]app.SourceKeyInput, 0, len(keysIn))
+	for _, k := range keysIn {
+		km, ok := k.(map[string]any)
+		if !ok {
+			continue
+		}
+		keys = append(keys, app.SourceKeyInput{
+			ID:      appInt(km, "id"),
+			Note:    strOf(km, "note"),
+			Value:   strOf(km, "key_value"),
+			Enabled: boolToIntVal(km["enabled"]),
+		})
+	}
+	var userID int
+	if uid := appInt(body, "user_id"); uid > 0 {
+		userID = uid
+	}
+	res := s.App.SaveUserSource(app.SaveSourceInput{
+		ID:           appInt(body, "id"),
+		UserID:       userID,
+		Name:         strOf(body, "name"),
+		BaseURL:      strOf(body, "base_url"),
+		Protocol:     strOf(body, "protocol"),
+		BalanceURL:   strOf(body, "balance_url"),
+		Priority:     defaultInt(appInt(body, "priority"), 100),
+		Status:       boolToIntVal(body["status"]),
+		UseProxy:     boolToIntVal(body["use_proxy"]),
+		Models:       toStringList(body["models"]),
+		VisionModels: toStringList(body["vision_models"]),
+		ModelMap:     toStringMap(body["model_map"]),
+		ModelAliases: toStringMap(body["model_aliases"]),
+		ExtraHeaders: toStringMap(body["extra_headers"]),
+		RateLimit:    strOf(body, "rate_limit_codes"),
+		Keys:         keys,
+		// 防风控三态（-1 跟随全局 / 0 关 / 1 开）。
+		// 字段缺省时必须回 -1（跟随全局）而不是 0（强制关闭）：
+		// 普通源表单没有这两个控件，若按 0 写入，保存一次普通源就会
+		// 把它的行为从「跟随全局」改成「强制关」，与全局开关对不上。
+		SessionAffinity: triState(body, "session_affinity"),
+		KeyExclusive:    triState(body, "key_exclusive"),
+	})
+	if res.Err != "" {
+		apiErr(w, res.Err, 400)
+		return
+	}
+	// 管理端可设置 tier、thinking_mode 等高级字段
+	if res.ID > 0 {
+		if v, ok := body["tier"]; ok {
+			s.App.DB.Exec("UPDATE api_sources SET tier = ? WHERE id = ?", intOfAny(map[string]any{"v": v}, "v"), res.ID)
+		}
+		if v, ok := body["thinking_mode"]; ok {
+			s.App.DB.Exec("UPDATE api_sources SET thinking_mode = ? WHERE id = ?", intOfAny(map[string]any{"v": v}, "v"), res.ID)
+		}
+		if v, ok := body["context_budget_chars"]; ok {
+			s.App.DB.Exec("UPDATE api_sources SET context_budget_chars = ? WHERE id = ?", intOfAny(map[string]any{"v": v}, "v"), res.ID)
+		}
+		// 额度耗尽识别与刷新时刻（第2条）：
+		// 空串表示「用内置默认」，必须原样写入空串而不是跳过——
+		// 跳过会让管理员「清空该字段」这个动作永远不生效（旧值残留）。
+		if v, ok := body["quota_exhausted_codes"]; ok {
+			s.App.DB.Exec("UPDATE api_sources SET quota_exhausted_codes = ? WHERE id = ?", strOf(map[string]any{"v": v}, "v"), res.ID)
+		}
+		if v, ok := body["quota_reset_keywords"]; ok {
+			s.App.DB.Exec("UPDATE api_sources SET quota_reset_keywords = ? WHERE id = ?", strOf(map[string]any{"v": v}, "v"), res.ID)
+		}
+		if v, ok := body["session_affinity"]; ok {
+			s.App.DB.Exec("UPDATE api_sources SET session_affinity = ? WHERE id = ?",
+				clampTriState(intOfAny(map[string]any{"v": v}, "v")), res.ID)
+		}
+		if v, ok := body["key_exclusive"]; ok {
+			s.App.DB.Exec("UPDATE api_sources SET key_exclusive = ? WHERE id = ?",
+				clampTriState(intOfAny(map[string]any{"v": v}, "v")), res.ID)
+		}
+		if v, ok := body["quota_reset_hour"]; ok {
+			h := intOfAny(map[string]any{"v": v}, "v")
+			if h < 0 || h > 23 {
+				h = 0
+			}
+			s.App.DB.Exec("UPDATE api_sources SET quota_reset_hour = ? WHERE id = ?", h, res.ID)
+		}
+		s.App.CacheClear("sources")
+	}
+	// 新源/改过的源：异步探测其字段能力（思考形态等），不阻塞保存响应。
+	//
+	// 为什么必须自动做：通用字段适配依赖「该源认哪种形态」，
+	// 内置基线只覆盖常见情形；新源若没探测就全靠猜，猜错的表现是
+	// 「客户端要关思考 → 上游 400」或更糟的「静默按默认思考」。
+	// 模型级能力字段（上下文窗口 / 最大输出 / 工具支持 / 上下文模式 /
+	// 倍率 / 思考档位 / 速测分…）：2026-11-24 修复。
+	//
+	// 此前这里**完全没写 model_meta**：管理员在弹窗里填的上下文窗口等
+	// 存完就丢，再打开弹窗全部回退成空。实测库里 82 条记录的能力字段
+	// 几乎全是 NULL，正是因为这条链路从来没接过。
+	//
+	// 必须放在 res.ID 确定之后（新建时 ID 才存在）。
+	if res.ID > 0 {
+		if mm, ok := body["model_meta"].(map[string]any); ok && len(mm) > 0 {
+			s.App.ModelMetaSaveMap(res.ID, mm)
+		}
+	}
+	// 探测有成本（数条真实请求），所以放 goroutine 里做。
+	if res.ID > 0 {
+		s.App.ScheduleProbeNewSource(res.ID)
+	}
+	// warnings：别名与真名撞车这类「保存成功但不会生效」的提醒，
+	// 前端展示为提示而非错误（不阻断保存）。
+	out := map[string]any{"id": res.ID}
+	if len(res.Warnings) > 0 {
+		out["warnings"] = res.Warnings
+	}
+	apiOK(w, out)
+
+}
