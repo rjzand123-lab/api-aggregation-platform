@@ -15,17 +15,25 @@ import (
 // 额度一个 token 都消耗不到，用户体感是「它根本没用我的赠送额度」。
 // 因此有额度时把额度解锁的档位提到最前，额度用尽后 extraMask 变 0，
 // 排序自动回到免费优先 = 自动回落，无需额外的回落补偿逻辑。
+//
+// 反代位（2026-11-25 修复）：原先这里把 tier>3 一律排除，理由是
+// 「反代档不在位掩码范围内」。但**额度可以只授予反代权限**
+// （user_extra_grants.tier_mask=16），此时用户没有任何模型档位额度，
+// 唯一该优先的就是反代源。排除的结果是反代源永远排在普通源之后，
+// 用户明明有反代额度却一直走免费档 → 额度轮不到消耗。
+// 现在：反代位（TierRelayBit）在 extraMask 里时，反代源同样算「额度解锁」。
 func (a *App) SourceCandidatesSort(cands []map[string]any, model string, extraMask int) []map[string]any {
 	meta := a.ModelMetaAll()
 	// extraOn 某源的档位是否属于「额度解锁」的档位
-	//
-	// 反代档（tier=4）不在位掩码范围内（见 tiers.go 的 KeyMaskAllowsTier），
-	// 因此不参与额度优先排序——它的放行由 SourceAllowedForRelay 单独判定。
 	extraOn := func(src map[string]any) bool {
 		if extraMask == 0 {
 			return false
 		}
 		tier := intOf(src, "tier")
+		// 反代源：按 TierRelayBit 判定（不参与 bit0-3 的模型档位掩码）
+		if tier == TierRelay || IsRelaySource(src) {
+			return extraMask&TierRelayBit != 0
+		}
 		if tier < 0 || tier > 3 {
 			return false
 		}

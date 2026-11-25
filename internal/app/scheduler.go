@@ -66,6 +66,8 @@ func (s *Scheduler) tick() {
 	// 放在最前：它是最轻的一步，且晚刷会让统计延迟到下一分钟才可见。
 	s.maybeFlushUsage()
 	s.maybePurgeRateCounters()
+	// 日志过期清理（请求日志默认 7 天 / 余额流水默认 15 天，见 logretention.go）
+	s.maybePurgeExpiredLogs()
 	// mihomo 保活：替代 proxy/keepalive.sh（每分钟，与 cron 粒度一致）
 	// 放在最前：它决定代理是否可用，反代调度依赖代理出网。
 	s.maybeMihomo()

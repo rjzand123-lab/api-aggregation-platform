@@ -84,6 +84,11 @@
   copy('qb-chat-copy', apiBase + '/chat/completions', '已复制 OpenAI 完整地址');
   copy('qb-msg-copy', apiBase + '/messages', '已复制 Anthropic 完整地址');
   copy('qb-bal-copy', apiBase + '/user/balance', '已复制余额接口');
+  // 额度包接口（2026-11-25 新增）：元素可能因自用模式被后端裁剪掉，
+  // 直接取元素会抛错，因此先判存在再绑定。
+  if (document.getElementById('qb-quota-copy')) {
+    copy('qb-quota-copy', apiBase + '/user/quota', '已复制额度包接口');
+  }
 
   /* ---- 命中率环形 ---- */
   MiniChart.donut({

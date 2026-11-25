@@ -84,6 +84,8 @@ func (a *App) RunMigrations() {
 		}
 		// 数据迁移（历史赠送卡密 → 批次）：幂等，只在结构迁移全成功时跑一次
 		a.GrantBatchMigrateLegacy()
+		// 额外额度老表 → 多批次新表（幂等，只搬新表里还没有的用户）
+		a.GrantBatchMigrateExtra()
 	}
 	// 清掉可能残留的 L1/L2 源缓存：新增列后旧缓存里的 source map 不含它，
 	// 读配额配置时会一直拿到零值，表现得像「设置没生效」。

@@ -3,178 +3,198 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>模型、价格与常见问题 · API 聚合网站</title>
-<meta name="description" content="支持模型清单、按 Token 的实时价格（含峰谷时段单价）、平台特性与常见问题。">
+<title>文档中心 · 模型、价格与常见问题 · API 聚合网站</title>
+<meta name="description" content="API 聚合网站文档中心：支持的模型清单、按 Token 的实时价格（含峰谷时段单价）、平台能力与常见问题。">
 <script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <!-- 版本号规则：改这两个 css 内容就递增 ?v=，
      否则浏览器可能沿用旧缓存（服务端已发 no-cache，这里是双保险）。 -->
 <link rel="stylesheet" href="/static/css/home-theme.css?v=2">
-<link rel="stylesheet" href="/static/css/home-sections.css?v=2">
+<link rel="stylesheet" href="/static/css/docs-layout.css?v=1">
+<link rel="stylesheet" href="/static/css/docs-toc.css?v=1">
+<link rel="stylesheet" href="/static/css/docs-content.css?v=1">
+<link rel="stylesheet" href="/static/css/docs-content-2.css?v=1">
 </head>
 <body>
 
 <!-- 背景特效 + 顶栏：由 site-header.js 统一渲染（改导航只改这里） -->
 <script src="/static/js/site-header.js"></script>
-<script>SiteHeader.render({ cta: 'pricing', title: '定价页', nav: [
+<script>SiteHeader.render({ cta: 'pricing', title: '文档中心', nav: [
       { href: '#models', text: '支持模型' },
       { href: '#pricing', text: '价格' },
       { href: '#features', text: '特性' },
       { href: '#faq', text: '常见问题' }
     ] });</script>
 
-<!-- 页面标题 -->
-<section class="section" style="padding-bottom:0;">
-  <div class="sec-head">
-    <div class="sec-kicker">Details</div>
-    <h1 class="sec-title">模型、价格与常见问题</h1>
-    <p class="sec-desc">这一页汇总了首页里较长的说明内容：完整的模型清单、逐模型价格（含高峰/空闲两档）、
-      平台特性，以及常见问题的详细回答。快速接入示例仍保留在首页。</p>
-  </div>
-</section>
+<div class="doc-wrap">
 
-<section class="section" id="models">
-  <div class="sec-head">
-    <div class="sec-kicker">Models</div>
-    <h2 class="sec-title">一个模型，多条来源</h2>
-    <p class="sec-desc">同一模型可由多个上游提供，主渠道限流或故障时自动切到备用渠道。
-      模型名以 <code>/v1/models</code> 返回为准，调用时直接填该名称即可。</p>
-  </div>
-  <div class="model-grid" id="model-grid"><div class="loading">正在加载模型清单…</div></div>
-</section>
+  <!-- ============ 左目录（Scrollspy） ============ -->
+  <nav class="doc-toc" id="doc-toc" aria-label="文档目录">
+    <button type="button" class="doc-toc-toggle" id="doc-toc-toggle" aria-expanded="false">
+      <span>本页目录</span>
+      <span class="caret" aria-hidden="true">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+      </span>
+    </button>
+    <div class="doc-toc-body">
+      <div class="doc-toc-title">On this page</div>
+      <ul id="doc-toc-list">
+        <li><a href="#overview">概览</a></li>
+        <li><a href="#usage">接入方式</a></li>
+        <li><a href="#models">支持的模型</a></li>
+        <li><a href="#pricing">价格与计费</a></li>
+        <li><a href="#features">平台特性</a></li>
+        <li><a href="#faq">常见问题</a></li>
+        <li class="toc-sub"><a href="/user/guide.html">接入指南 →</a></li>
+      </ul>
+    </div>
+  </nav>
 
-<section class="section" id="pricing">
-  <div class="sec-head">
-    <div class="sec-kicker">Pricing</div>
-    <h2 class="sec-title">按 Token 计费，价格透明</h2>
-    <p class="sec-desc">单价单位「元 / 每百万 token」，与厂商官方报价同一口径；输入、缓存命中、输出三项分开计价。
-      部分模型按上游官方口径区分<b>高峰 / 空闲</b>时段，两档单价分别列出，<b>空闲时段更便宜</b>。</p>
-  </div>
+  <!-- ============ 正文 ============ -->
+  <main class="doc-main">
 
-  <!-- 峰谷时段对照：把「什么时间算高峰」讲清楚，而不是让用户去猜 -->
-  <div class="peak-band" id="peak-band">
-    <div class="peak-band-t">峰谷时段<b>（北京时间）</b></div>
-    <div class="peak-cols">
-      <div class="peak-col peak-hi">
-        <span class="peak-lbl">高峰</span>
-        <span class="peak-time">周一至周五 9:00–12:00、14:00–18:00</span>
+    <!-- 面包屑：层级路径（ui-navbars 第 7 种） -->
+    <nav class="doc-crumb" aria-label="面包屑">
+      <a href="/">首页</a>
+      <span class="sep" aria-hidden="true">/</span>
+      <span aria-current="page">文档中心</span>
+    </nav>
+
+    <header class="doc-head">
+      <h1>模型、价格与常见问题</h1>
+      <p>这一页是查阅型文档：怎么接入、支持哪些模型、逐模型价格（含高峰 / 空闲两档）、平台能力与常见问题。
+        想了解密钥、协议与错误码的细节，看<a class="inline" href="/user/guide.html">接入指南</a>。</p>
+    </header>
+
+    <!-- ---------- 概览 ---------- -->
+    <section class="doc-sec" id="overview">
+      <h2>概览<a class="anchor" href="#overview" aria-label="本节链接">#</a></h2>
+      <p class="doc-lead">平台把多个 AI 服务商聚合成一套标准接口。同一地址、同一密钥，
+        OpenAI 的 <code>chat/completions</code>、<code>responses</code> 与 Anthropic 的 <code>messages</code>
+        三种协议互通；上游限流或故障时自动切换备用渠道，客户端无需改一行代码。</p>
+      <div class="doc-stats">
+        <div class="doc-stat">
+          <span class="doc-stat-num" id="st-src">—</span>
+          <span class="doc-stat-lbl">上游渠道</span>
+        </div>
+        <div class="doc-stat">
+          <span class="doc-stat-num" id="st-model">—</span>
+          <span class="doc-stat-lbl">可用模型</span>
+        </div>
+        <div class="doc-stat">
+          <span class="doc-stat-num">3</span>
+          <span class="doc-stat-lbl">兼容协议</span>
+        </div>
+        <div class="doc-stat">
+          <span class="doc-stat-num">SSE</span>
+          <span class="doc-stat-lbl">流式响应</span>
+        </div>
       </div>
-      <div class="peak-col peak-lo">
-        <span class="peak-lbl">空闲</span>
-        <span class="peak-time">工作日其余时段 · 周六日 · 法定节假日（全天）</span>
+    </section>
+
+    <!-- 接入方式：由 doc-usage.js 渲染（文档版式；营销版在首页的 site-usage.js） -->
+    <script src="/static/js/doc-usage.js?v=1"></script><script>DocUsage.render();</script>
+
+    <!-- ---------- 支持的模型 ---------- -->
+    <section class="doc-sec" id="models">
+      <h2>支持的模型<a class="anchor" href="#models" aria-label="本节链接">#</a></h2>
+      <p class="doc-lead">同一模型可由多个上游提供，主渠道限流或故障时自动切到备用渠道；
+        徽标上的数字表示<b>有几条渠道可提供该模型</b>。模型名以 <code>/v1/models</code> 返回为准，
+        调用时直接填该名称即可。</p>
+      <div class="doc-models" id="model-grid"><div class="doc-empty">正在加载模型清单…</div></div>
+    </section>
+
+    <!-- ---------- 价格与计费 ---------- -->
+    <section class="doc-sec" id="pricing">
+      <h2>价格与计费<a class="anchor" href="#pricing" aria-label="本节链接">#</a></h2>
+      <p class="doc-lead">单价单位「元 / 每百万 token」，与厂商官方报价同一口径；输入、缓存命中、输出三项分开计价。
+        部分模型按上游官方口径区分<b>高峰 / 空闲</b>时段，两档单价分别列出，<b>空闲时段更便宜</b>。</p>
+
+      <!-- 峰谷时段对照：把「什么时间算高峰」讲清楚，而不是让用户去猜 -->
+      <div class="doc-peak" id="peak-band">
+        <div class="doc-peak-t">峰谷时段<b>（北京时间）</b></div>
+        <div class="doc-peak-cols">
+          <div class="doc-peak-col doc-peak-hi">
+            <span class="doc-peak-lbl">高峰</span>
+            <span class="doc-peak-time">周一至周五 9:00–12:00、14:00–18:00</span>
+          </div>
+          <div class="doc-peak-col doc-peak-lo">
+            <span class="doc-peak-lbl">空闲</span>
+            <span class="doc-peak-time">工作日其余时段 · 周六日 · 法定节假日（全天）</span>
+          </div>
+        </div>
       </div>
-    </div>
-  </div>
 
-  <div class="price-wrap">
-    <table class="price-table">
-      <thead>
-        <tr>
-          <th>模型</th>
-          <th class="num">输入 · 未命中</th>
-          <th class="num">输入 · 缓存命中</th>
-          <th class="num">输出</th>
-        </tr>
-      </thead>
-      <tbody id="price-rows"><tr><td colspan="4" class="loading">正在加载价格…</td></tr></tbody>
-    </table>
-    <p class="price-note">
-      表中每个单价分两行：上为<b>高峰价</b>，下为<b>空闲价</b>；只有高峰价的模型不分时段，全天同价。
-      以上为全站价，与后台费率不一致时以后台为准；完整模型清单见 <code>/v1/models</code>。
-      用量可在个人中心「Token 用量」逐日查看。
-      计费规则细节见 <a href="/user/docs.html#billing">计费说明</a>。
-    </p>
-  </div>
-</section>
+      <div class="doc-price-scroll">
+        <table class="doc-price-table">
+          <thead>
+            <tr>
+              <th>模型</th>
+              <th class="num">输入 · 未命中</th>
+              <th class="num">输入 · 缓存命中</th>
+              <th class="num">输出</th>
+            </tr>
+          </thead>
+          <tbody id="price-rows"><tr><td colspan="4" class="doc-empty">正在加载价格…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="doc-note">
+        表中每个单价分两行：上为<b>高峰价</b>，下为<b>空闲价</b>；只有高峰价的模型不分时段，全天同价。
+        以上为全站价，与后台费率不一致时以后台为准；完整模型清单见 <code>/v1/models</code>。
+        用量可在个人中心「Token 用量」逐日查看。
+        计费规则细节见 <a class="inline" href="/user/docs.html#billing">计费说明</a>。
+      </p>
+    </section>
 
-<section class="section" id="features">
-  <div class="sec-head">
-    <div class="sec-kicker">Features</div>
-    <h2 class="sec-title">为「聚合」而设计</h2>
-  </div>
-  <div class="grid-feat">
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
-      <div><h3>三协议互通</h3><p>OpenAI 的 chat/completions、responses 与 Anthropic 的 messages 相互转换，上游是哪种协议都能接。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6M12 9v6"/></svg></div>
-      <div><h3>自动选模型</h3><p>不传 model（或传 auto）时，在你密钥可用的档位内自动分配模型，失败自动换下一个。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3.2"/></svg></div>
-      <div><h3>用量与成本可见</h3><p>逐请求记录输入 / 输出 / 缓存命中 token，个人中心可按天、按模型查看消耗与金额。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/><circle cx="17" cy="6" r="2.2"/><circle cx="14" cy="12" r="2.2"/><circle cx="20" cy="18" r="2.2"/></svg></div>
-      <div><h3>多上游容灾</h3><p>优先渠道失败、限流或超时，自动切到同档位备用渠道；同平台多账号按密钥轮换分摊压力。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 6.2L21 9l-5 4.4 1.6 6.6-5.6-3.6L6.4 20 8 13.4 3 9l6.6-.8z"/></svg></div>
-      <div><h3>密钥档位隔离</h3><p>密钥按档位（免费 / 中等 / 高级 / 付费）授权，只能调用对应档位的模型，跨档位直接拒绝。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.5 8-10V5l-8-3-8 3v7c0 6.5 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg></div>
-      <div><h3>限流与审计</h3><p>密钥级日限额、账号与 IP 维度的每分钟限速；每个请求留痕，可按密钥、模型、状态追溯。</p></div>
-    </div>
-  </div>
-</section>
+    <!-- 平台特性：由 doc-features.js 渲染（与自用版首页的 features 同源，改一处即可） -->
+    <script src="/static/js/doc-features.js?v=1"></script>
+    <script>DocFeatures.render();</script>
 
-<section class="section" id="faq">
-  <div class="sec-head">
-    <div class="sec-kicker">FAQ</div>
-    <h2 class="sec-title">常见问题</h2>
-  </div>
-  <div class="faq">
-    <details class="faq-item">
-      <summary>接口地址到底填哪个？</summary>
-      <div class="faq-body">工具里如果有「接口类型 / 协议」选项：选 OpenAI 兼容就填 <code>https://你的域名/v1</code>，选 Anthropic 就填 <code>https://你的域名</code>（工具会自己拼 <code>/v1/messages</code>）。
-        如果工具只有一个地址框、不会自动拼路径，就直接填完整地址：OpenAI 格式 <code>https://你的域名/v1/chat/completions</code>，Anthropic 格式 <code>https://你的域名/v1/messages</code>。</div>
-    </details>
-    <details class="faq-item">
-      <summary>模型名要怎么写？</summary>
-      <div class="faq-body">以 <code>/v1/models</code> 返回的 <code>id</code> 为准，直接填那个字符串。裸名（如 <code>deepseek-flash</code>）与带族前缀的写法（如 <code>deepseek/deepseek-flash</code>）都可用。填了不存在的名字会返回 <code>model_not_found</code>。</div>
-    </details>
-    <details class="faq-item">
-      <summary>返回 429 是什么原因？</summary>
-      <div class="faq-body">429 表示限流：可能是你本密钥触发了每分钟或每日上限，也可能是所有上游渠道都暂时被限流。
-        响应头里的 <code>Retry-After</code> 会给出建议等待秒数；流式请求会先保持连接、等配额恢复后继续，超过上限则返回 429 让你稍后重试。</div>
-    </details>
-    <details class="faq-item">
-      <summary>为什么不同模型价格不一样？</summary>
-      <div class="faq-body">价格按各上游厂商公布的官方价，单位是「元 / 每百万 token」。输入、缓存命中、输出分开计价；
-        部分模型的官方价区分<b>高峰与空闲</b>时段，本站在对应时段自动切换单价：高峰为北京时间周一至周五 9:00–12:00、14:00–18:00；
-        工作日其余时段、周六日与法定节假日全天都按空闲价计费，各模型的空闲价见上方价格表（多数为高峰价的一半，部分模型空闲时段完全免费）。
-        完整规则见 <a href="/user/docs.html#billing">计费说明</a>。</div>
-    </details>
-    <details class="faq-item">
-      <summary>密钥丢了能找回吗？</summary>
-      <div class="faq-body">不能。密钥只保存哈希值，创建时显示一次，之后无法还原。丢了就在个人中心重新创建一个，旧密钥可以停用或删除。</div>
-    </details>
-    <details class="faq-item">
-      <summary>怎么用 Claude Code 接入？</summary>
-      <div class="faq-body">设置四个环境变量即可：<code>ANTHROPIC_BASE_URL</code> 填站点根地址（不带 <code>/v1</code>）、<code>ANTHROPIC_API_KEY</code> 填你的密钥、<code>ANTHROPIC_MODEL</code> 与 <code>ANTHROPIC_SMALL_FAST_MODEL</code> 填模型名。详见上方接入示例。</div>
-    </details>
-  </div>
-</section>
+    <!-- ---------- 常见问题 ---------- -->
+    <section class="doc-sec" id="faq">
+      <h2>常见问题<a class="anchor" href="#faq" aria-label="本节链接">#</a></h2>
+      <details class="doc-faq-item">
+        <summary>接口地址到底填哪个？</summary>
+        <div class="doc-faq-body">工具里如果有「接口类型 / 协议」选项：选 OpenAI 兼容就填 <code>https://你的域名/v1</code>，选 Anthropic 就填 <code>https://你的域名</code>（工具会自己拼 <code>/v1/messages</code>）。
+          如果工具只有一个地址框、不会自动拼路径，就直接填完整地址：OpenAI 格式 <code>https://你的域名/v1/chat/completions</code>，Anthropic 格式 <code>https://你的域名/v1/messages</code>。</div>
+      </details>
+      <details class="doc-faq-item">
+        <summary>模型名要怎么写？</summary>
+        <div class="doc-faq-body">以 <code>/v1/models</code> 返回的 <code>id</code> 为准，直接填那个字符串。裸名（如 <code>deepseek-flash</code>）与带族前缀的写法（如 <code>deepseek/deepseek-flash</code>）都可用。填了不存在的名字会返回 <code>model_not_found</code>。</div>
+      </details>
+      <details class="doc-faq-item">
+        <summary>返回 429 是什么原因？</summary>
+        <div class="doc-faq-body">429 表示限流：可能是你本密钥触发了每分钟或每日上限，也可能是所有上游渠道都暂时被限流。
+          响应头里的 <code>Retry-After</code> 会给出建议等待秒数；流式请求会先保持连接、等配额恢复后继续，超过上限则返回 429 让你稍后重试。</div>
+      </details>
+      <details class="doc-faq-item">
+        <summary>为什么不同模型价格不一样？</summary>
+        <div class="doc-faq-body">价格按各上游厂商公布的官方价，单位是「元 / 每百万 token」。输入、缓存命中、输出分开计价；
+          部分模型的官方价区分<b>高峰与空闲</b>时段，本站在对应时段自动切换单价：高峰为北京时间周一至周五 9:00–12:00、14:00–18:00；
+          工作日其余时段、周六日与法定节假日全天都按空闲价计费，各模型的空闲价见上方价格表（多数为高峰价的一半，部分模型空闲时段完全免费）。
+          完整规则见 <a class="inline" href="/user/docs.html#billing">计费说明</a>。</div>
+      </details>
+      <details class="doc-faq-item">
+        <summary>密钥丢了能找回吗？</summary>
+        <div class="doc-faq-body">不能。密钥只保存哈希值，创建时显示一次，之后无法还原。丢了就在个人中心重新创建一个，旧密钥可以停用或删除。</div>
+      </details>
+      <details class="doc-faq-item">
+        <summary>怎么用 Claude Code 接入？</summary>
+        <div class="doc-faq-body">设置四个环境变量即可：<code>ANTHROPIC_BASE_URL</code> 填站点根地址（不带 <code>/v1</code>）、<code>ANTHROPIC_API_KEY</code> 填你的密钥、<code>ANTHROPIC_MODEL</code> 与 <code>ANTHROPIC_SMALL_FAST_MODEL</code> 填模型名。详见<a class="inline" href="/user/guide.html">接入指南</a>。</div>
+      </details>
+    </section>
 
-<!-- ============ CTA ============ -->
-<section class="section" style="padding-top:20px;">
-  <div class="cta-band">
-    <h2>开始用一套接口接入全部模型</h2>
-    <p>账号由管理员开通。登录后在个人中心创建密钥，把它填进你的工具即可。</p>
-    <div class="cta-btns">
-      <a class="btn btn-primary" href="/user/login.html">登录个人中心</a>
-      <a class="btn btn-ghost" href="/">返回首页看接入示例</a>
-    </div>
-  </div>
-</section>
+    <!-- ---------- 下一步 ---------- -->
+    <section class="doc-sec">
+      <div class="doc-callout"><b>准备开始？</b>账号由管理员开通。登录后在个人中心创建密钥，把它填进你的工具即可。
+        <a class="inline" href="/user/login.html">登录个人中心</a> · <a class="inline" href="#usage">看接入示例</a></div>
+    </section>
+  </main>
+</div>
 
 <!-- ============ 页脚 ============ -->
 <!-- 页脚：由 site-header.js 统一渲染 -->
 <script>SiteHeader.renderFooter();</script>
 
-  <script src="/static/js/pricing.js"></script>
-
-<script src="/static/js/table-scroll.js"></script>
+<script src="/static/js/theme-toggle.js?v=1"></script><script src="/static/js/docs-toc.js?v=1"></script><script src="/static/js/pricing.js?v=3"></script><script>ThemeToggle.init();</script>
 </body>
 </html>

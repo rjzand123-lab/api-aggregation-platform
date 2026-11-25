@@ -5,6 +5,7 @@ import (
 	"aiapigo/internal/app"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // annotateExtraGrant 在响应头里标注「本次调用是否用到了额外额度、额度还剩多少」
@@ -24,8 +25,8 @@ func (s *Server) annotateExtraGrant(w http.ResponseWriter, c *app.Client, src ma
 	if c == nil || c.UserID == nil || *c.UserID <= 0 {
 		return
 	}
-	g := s.App.UserGrant(*c.UserID)
-	if g == nil {
+	gs := s.App.UserGrantSet(*c.UserID)
+	if gs.Len() == 0 {
 		return
 	}
 	// 本次是否真的用到了额外额度（看实际选中的源档位）
@@ -36,29 +37,54 @@ func (s *Server) annotateExtraGrant(w http.ResponseWriter, c *app.Client, src ma
 		w.Header().Set("X-Extra-Grant-Used", "0")
 	}
 
+	now := s.App.Now()
+	agg := gs.Aggregate(now)
 	status := "active"
 	notice := ""
-	expired := g.Expired(s.App.Now())
-	switch {
-	case !g.Enabled:
-		status = "off"
-		notice = "额外额度已停用，已回落到原等级档位"
-	case expired:
-		status = "expired"
-		notice = "额外额度已过期，已回落到原等级档位"
-	case g.Exhausted():
-		status = "exhausted"
-		notice = "额外额度已用尽，已回落到原等级档位；如需继续使用高档模型请联系管理员"
-	default:
+	if agg == nil {
+		// 全部批次都失效：区分「过期」与「用尽」给用户看
+		anyEnabled, anyUnexpired := false, false
+		for _, g := range gs.Grants {
+			if g == nil {
+				continue
+			}
+			if g.Enabled {
+				anyEnabled = true
+				if !g.Expired(now) {
+					anyUnexpired = true
+				}
+			}
+		}
+		switch {
+		case !anyEnabled:
+			status = "off"
+			notice = "额外额度已停用，已回落到原等级档位"
+		case !anyUnexpired:
+			status = "expired"
+			notice = "额外额度已过期，已回落到原等级档位"
+		default:
+			status = "exhausted"
+			notice = "额外额度已用尽，已回落到原等级档位；如需继续使用高档模型请联系管理员"
+		}
+	} else {
 		// 生效中：剩余量很少时提前提醒（避免「突然不能用」的困惑）
-		if rem := g.RemainingTokens(); rem >= 0 {
+		if rem := gs.RemainingTokens(now); rem >= 0 {
 			w.Header().Set("X-Extra-Grant-Remain", itoa64(rem))
-			// 剩余不足 5% 时给提示
-			if g.TokenLimit > 0 && rem*100 < g.TokenLimit*5 {
+			// 剩余不足 5% 时给提示（按各有效批次上限之和算基准）
+			if total := gs.TotalLimit(now); total > 0 && rem*100 < total*5 {
 				notice = "额外额度即将用尽（剩余 " + itoa64(rem) + " token）"
 			}
 		} else {
 			w.Header().Set("X-Extra-Grant-Remain", "-1")
+		}
+		// 有批次即将到期时也提醒：这是多批次后新增的信息，
+		// 用户需要知道「哪一份先失效」才不会觉得额度凭空变少
+		if earliest := gs.EarliestExpire(now); earliest != "" && notice == "" {
+			if t, err := time.ParseInLocation("2006-01-02 15:04:05", earliest, now.Location()); err == nil {
+				if d := t.Sub(now); d > 0 && d < 72*time.Hour {
+					notice = "有一份额外额度将在 " + earliest + " 到期"
+				}
+			}
 		}
 	}
 	w.Header().Set("X-Extra-Grant-Status", status)

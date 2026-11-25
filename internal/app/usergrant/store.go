@@ -1,4 +1,6 @@
-// 额外额度的读写与缓存。
+// 额外额度的读写与缓存（多批次版，2026-11-25 改造）。
+//
+// 表：user_extra_grant_batches（一个用户多行，每行一份独立额度）
 //
 // 缓存策略与项目其它热路径一致（L1 进程内 + Redis 短 TTL + DB 为准）：
 //
@@ -9,6 +11,9 @@
 // 缓存过长会让「额度刚用完还能继续调」的窗口变大，等于变相多送额度。
 // 3 秒窗口下单用户最多多花几次请求的量，可接受；但写入侧必须失效缓存，
 // 否则管理员「清零额度」后要等 TTL 才生效，看起来像按钮没反应。
+//
+// 缓存里存的是**整个 GrantSet**（全部批次），不是单份：
+// 判定要用到「哪些批次有效」「FIFO 先扣哪一份」，只缓存一份必然错。
 package usergrant
 
 import (
@@ -52,61 +57,99 @@ const (
 // cacheKey 某用户的额度缓存键
 func cacheKey(userID int) string { return cacheKeyPrefix + strconv.Itoa(userID) }
 
-// Get 读取某用户的额外额度
+// GetSet 读取某用户的**全部**额度批次
 //
-// 返回 (nil, nil) 表示该用户**没有**额外额度记录 —— 这是最常见的情况，
-// 调用方必须把 nil 当作「无额外权限」，不能当作错误。
-func (s *Store) Get(userID int) (*Grant, error) {
+// 返回空集合（而非 nil）表示该用户没有任何额度记录 —— 这是最常见的情况，
+// 调用方不需要判 nil，直接对空集合调 Active() 得到空切片即可。
+//
+// 为什么不返回 (*GrantSet, error) 里的 nil：调用点有 20+ 处，
+// 每处都写 `if s == nil` 只会制造遗漏点；空集合天然「没有有效批次」。
+func (s *Store) GetSet(userID int) *GrantSet {
 	if userID <= 0 {
-		return nil, nil
+		return NewGrantSet(nil)
 	}
 	key := cacheKey(userID)
 
 	// L1
 	if s.L1Cache != nil {
 		if v, ok := s.L1Cache.Get(key); ok {
-			if g, ok := v.(*Grant); ok {
-				return g, nil
-			}
-			// 负缓存：明确标记「无记录」，避免每次穿透到 DB
-			if v == nil {
-				return nil, nil
+			if gs, ok := v.(*GrantSet); ok {
+				return gs
 			}
 		}
 	}
 	// Redis
 	if s.Redis != nil {
 		if cached, err := s.Redis.Get(key); err == nil && cached != "" {
-			if cached == "null" {
+			var list []*Grant
+			if json.Unmarshal([]byte(cached), &list) == nil {
+				gs := NewGrantSet(list)
 				if s.L1Cache != nil {
-					s.L1Cache.Set(key, nil, l1TTL)
+					s.L1Cache.Set(key, gs, l1TTL)
 				}
-				return nil, nil
-			}
-			var g Grant
-			if json.Unmarshal([]byte(cached), &g) == nil {
-				if s.L1Cache != nil {
-					s.L1Cache.Set(key, &g, l1TTL)
-				}
-				return &g, nil
+				return gs
 			}
 		}
 	}
 	// DB
 	if s.DB == nil {
-		return nil, nil
+		return NewGrantSet(nil)
 	}
-	row, err := s.DB.QueryRow(
-		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled
-		 FROM user_extra_grants WHERE user_id = ? LIMIT 1`, userID)
-	if err != nil || row == nil {
-		// 无记录：写负缓存，防止每次请求都打一次 DB
-		s.cacheSet(userID, nil)
-		return nil, nil
+	rows, err := s.DB.Query(
+		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, remark
+		 FROM user_extra_grant_batches WHERE user_id = ? ORDER BY id ASC`, userID)
+	if err != nil {
+		// 查库失败按「无额度」处理：出错方向永远是「少放行」，
+		// 绝不能因为 DB 抖动就把额度当成有效（那是越权）。
+		return NewGrantSet(nil)
 	}
-	g := grantFromRow(row)
-	s.cacheSet(userID, g)
-	return g, nil
+	list := make([]*Grant, 0, len(rows))
+	for _, row := range rows {
+		list = append(list, grantFromRow(row))
+	}
+	gs := NewGrantSet(list)
+	s.cacheSet(userID, gs)
+	return gs
+}
+
+// Get 读取某用户的「聚合视图」（兼容既有单份调用点）
+//
+// 这是过渡层：项目里已有 20+ 处调用 a.UserGrant(uid) 拿单份做展示/判断，
+// 全部改成多批次会引入大量回归风险。这里返回**有效批次的聚合视图**，
+// 让那些调用点行为不变（剩余量是各批之和、档位是并集）。
+//
+// 返回 nil 表示**当前没有任何有效额度**（全部过期/用尽/停用/从未发放）。
+// 注意与「有额度记录但都已失效」等价 —— 展示层要区分这两种情况时
+// 必须用 GetSet 看 Len()，不能用这个。
+//
+// 重要：nil 判断的语义与改造前**完全一致**（改造前：无记录 → nil），
+// 因此既有调用点无需任何修改。
+func (s *Store) Get(userID int) *Grant {
+	gs := s.GetSet(userID)
+	if gs.Len() == 0 {
+		return nil
+	}
+	now := s.now()
+	// 没有任何有效批次时，返回 nil 还是「最后一份已失效」？
+	//
+	// 选 nil：既有调用点普遍写成 `if g == nil || !g.Enabled { 无额度 }`，
+	// 返回一份已失效的 Grant 会让它们继续走到「有额度」分支，
+	// 然后各自判 Expired/Exhausted —— 那就是改造前的散落判断，
+	// 正是这次要消灭的东西。统一返回 nil = 单一真相。
+	agg := gs.Aggregate(now)
+	if agg == nil {
+		// 全部失效：仍返回 nil。但展示层需要「历史存在」信息时用 GetSet。
+		return nil
+	}
+	return agg
+}
+
+// now 取当前时间（Now 未注入时用系统时间）
+func (s *Store) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 // grantFromRow 行 → Grant（字段名与 SQL 列逐字一致）
@@ -119,6 +162,7 @@ func grantFromRow(row map[string]any) *Grant {
 		TokenUsed:  asInt64(row["token_used"]),
 		DeductMode: NormalizeDeductMode(asInt(row["deduct_mode"])),
 		Enabled:    asInt(row["enabled"]) == 1,
+		Remark:     asString(row["remark"]),
 	}
 	if v := row["expire_at"]; v != nil {
 		g.ExpireAt = asString(v)
@@ -126,23 +170,14 @@ func grantFromRow(row map[string]any) *Grant {
 	return g
 }
 
-// cacheSet 写入两层缓存（g 为 nil 时写负缓存）
-func (s *Store) cacheSet(userID int, g *Grant) {
+// cacheSet 写入两层缓存
+func (s *Store) cacheSet(userID int, gs *GrantSet) {
 	key := cacheKey(userID)
-	if g == nil {
-		if s.L1Cache != nil {
-			s.L1Cache.Set(key, nil, l1TTL)
-		}
-		if s.Redis != nil {
-			s.Redis.SetEX(key, redisTTL, "null")
-		}
-		return
-	}
 	if s.L1Cache != nil {
-		s.L1Cache.Set(key, g, l1TTL)
+		s.L1Cache.Set(key, gs, l1TTL)
 	}
 	if s.Redis != nil {
-		if b, err := json.Marshal(g); err == nil {
+		if b, err := json.Marshal(gs.Grants); err == nil {
 			s.Redis.SetEX(key, redisTTL, string(b))
 		}
 	}

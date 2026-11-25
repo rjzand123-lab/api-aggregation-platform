@@ -39,9 +39,15 @@
 
 /* ---------- 控件本体 ---------- */
 /* 顶部内边距留给浮起的标签；底部略大于顶部，文字视觉上仍居中 */
-.ff > input,
-.ff > select,
-.ff > textarea {
+/* 特异度保险（2026-11-25）：写成 .ff.ff 是为了压过
+   admin-layout-forms.css 里的全局规则
+     form input[type=text|number|...] { padding: 9px 12px; font-size: 13.5px }
+   那条规则特异度 (0,1,1) 与本文件原本的 (0,1,1) 相同，且命中元素更具体，
+   会把这里的 18px 顶部留白压成 9px —— 标签就压到输入文字上了。
+   重复类名不改变语义，只提高权重。 */
+.ff.ff > input,
+.ff.ff > select,
+.ff.ff > textarea {
   width: 100%;
   box-sizing: border-box;
   /* 上 18px 放标签，下 7px 保持呼吸感 */
@@ -57,9 +63,9 @@
   transition: border-color .15s, box-shadow .15s;
 }
 
-.ff > input:focus,
-.ff > select:focus,
-.ff > textarea:focus {
+.ff.ff > input:focus,
+.ff.ff > select:focus,
+.ff.ff > textarea:focus {
   border-color: var(--amber);
   box-shadow: 0 0 0 3px rgba(var(--amber-rgb), .14);
 }
@@ -72,7 +78,7 @@
 }
 
 /* 下拉框永远有值 → 标签恒浮起，因此固定给足顶部内边距 */
-.ff > select {
+.ff.ff > select {
   padding-top: 18px;
   /* 保留原生箭头区域，避免与右侧文字挤在一起 */
   padding-right: 32px;
@@ -86,44 +92,43 @@
   background-repeat: no-repeat;
 }
 
-/* ---------- 标签：默认居中（当 placeholder） ---------- */
-.ff > label {
+/* ---------- 标签：**恒浮起**贴在框内顶部（2026-11-25 修复） ----------
+   原实现是「空时居中当 placeholder，有值/聚焦才浮起」。
+   两个问题：
+     ① textarea 高度 84px，标签居中时（top:50% ≈ 42px）离顶部很远，
+        而输入文字从 18px 就开始 —— 中间的空白让人以为「这个框没标签」，
+        实际是标签跑到框中间去了，视觉上就是错位/重叠。
+     ② 依赖 :placeholder-shown，任何让 placeholder 失效的因素
+        （框架改写、placeholder 非空、属性被移除）都会让标签卡在中间。
+   改成恒浮起后，任何控件、任何高度、任何值状态，标签都在顶部同一位置，
+   与输入文字永不重叠。 */
+.ff.ff > label {
   position: absolute;
-  /* 与输入框左内边距对齐（11px）后再留 1px，视觉上与文字左缘齐平 */
+  /* 与输入框左内边距对齐（11px） */
   left: 11px;
-  top: 50%;
+  right: 11px;
+  top: 9px;
   transform: translateY(-50%);
   margin: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: 10.5px;
   font-weight: 400;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   letter-spacing: 0;
   line-height: 1.2;
+  /* 单行省略：长字段名不会溢出到框外 */
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
-  transition: top .14s ease, font-size .14s ease, color .14s ease, transform .14s ease;
+  transition: color .14s ease;
 }
 
-/* ---------- 浮起态：聚焦 或 有内容 或 下拉框 ---------- */
-/* 标签落在顶部内边距区间内，不压住输入文字 */
-.ff > input:focus + label,
-.ff > input:not(:placeholder-shown) + label,
-.ff > textarea:focus + label,
-.ff > textarea:not(:placeholder-shown) + label,
-.ff > select + label {
-  top: 9px;
-  transform: translateY(-50%);
-  font-size: 10.5px;
+/* 聚焦时标签高亮，明确「正在填哪一格」 */
+.ff.ff > input:focus + label,
+.ff.ff > textarea:focus + label,
+.ff.ff > select:focus + label {
   color: var(--amber);
-}
-
-/* 聚焦时标签用强调色；已有内容但未聚焦时回到次要色，
-   避免满屏都在用高亮色喊「这里被填过了」 */
-.ff > input:not(:focus):not(:placeholder-shown) + label,
-.ff > textarea:not(:focus):not(:placeholder-shown) + label,
-.ff > select:not(:focus) + label {
-  color: var(--ink-dim);
 }
 
 /* ---------- 禁用态 ---------- */

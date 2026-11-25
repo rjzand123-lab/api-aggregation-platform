@@ -80,7 +80,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminDashboard(w, r)
 	case "users", "user_create", "user_set_level", "user_toggle", "user_reset_pass", "user_sources", "user_batch":
 		s.adminUsers(w, r, route, sess)
-	case "user_grant_get", "user_grant_save", "user_grant_reset", "user_grant_del", "user_grant_usage":
+	case "user_grant_get", "user_grant_add", "user_grant_save", "user_grant_reset", "user_grant_del", "user_grant_usage":
 		s.adminUserGrant(w, r, route, sess)
 	case "keys", "key_create", "key_toggle", "key_delete", "key_type_update",
 		"key_ds_toggle", "key_rep_toggle", "key_prefer_toggle", "key_batch":
@@ -119,7 +119,8 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		"geminicli_creds_check", "geminicli_probe", "iflow_probe":
 		s.adminRelayProviders(w, r, route, sess)
 	case "quality_settings", "quality_set", "payload_settings", "payload_set",
-		"cdn_settings", "cdn_set", "debug_clear_log", "debug_log":
+		"cdn_settings", "cdn_set", "debug_clear_log", "debug_log",
+		"log_retention_settings", "log_retention_set", "log_purge_now":
 		s.adminSettingsExt(w, r, route, sess)
 	case "repetition_settings", "repetition_set":
 		// 复读熔断参数（独立文件 adminrepetition.go）

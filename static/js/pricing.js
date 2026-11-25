@@ -1,29 +1,24 @@
 /* ============================================================
-   定价页交互（价格表渲染 / 峰谷时段提示 / FAQ 折叠）
+   文档页交互（pricing.html → 文档中心）
    ------------------------------------------------------------
-   从 pricing.html 的内联 <script> 抽出（原文件 324 行，超 200 行硬上限）。
+   职责三件：域名占位符替换、模型清单、价格表 + 概览数字。
+   主题切换已收口到 theme-toggle.js（原先这里与 home.js 各一份，
+   且本文件的版本漏写图标 → 文档中心按钮空白）。
+
+   为什么数据全部来自后端公开接口（/api/public.php?route=…）：
+   模型清单与价格是后端费率表的投影，前端硬编码一份必然漂移
+   （改了费率忘记改页面，用户看到的就是错价）。
+
+   与旧版差异：本页已从「营销版式」改成「左目录 + 窄正文」的文档版式，
+   因此元素 class 统一换成 doc-* 前缀（见 docs-content.css）。
+   概览数据条（上游渠道数 / 可用模型数）也搬到本页，
+   原先它在首页由 home.js 渲染。
+
+   依赖：common.js（App.copyText 不在此用）、无其它前端模块
    ============================================================ */
 'use strict';
 
-/* 主题切换（与首页同一套 localStorage 键，切换后两个页面保持一致） */
-(function () {
-  var btn = document.getElementById('theme-toggle');
-  if (!btn) return;
-  var sync = function () {
-    var light = document.documentElement.getAttribute('data-theme') === 'light';
-    btn.setAttribute('aria-pressed', light ? 'true' : 'false');
-  };
-  sync();
-  btn.addEventListener('click', function () {
-    var light = document.documentElement.getAttribute('data-theme') === 'light';
-    if (light) document.documentElement.removeAttribute('data-theme');
-    else document.documentElement.setAttribute('data-theme', 'light');
-    try { localStorage.setItem('apigw-theme', light ? 'dark' : 'light'); } catch (e) {}
-    sync();
-  });
-})();
-
-/* 域名占位符替换：把「https://你的域名」换成当前站点（FAQ 里有这类说明） */
+/* ---------- ① 域名占位符替换（FAQ 里的 https://你的域名） ---------- */
 (function () {
   var proto = location.protocol + '//' + location.host;
   var walk = function (node) {
@@ -37,7 +32,7 @@
   walk(document.body);
 })();
 
-/* 模型与价格数据（与本页同源接口，与首页一致） */
+/* ---------- ② 数据渲染 ---------- */
 (function () {
   var esc = function (s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -45,6 +40,8 @@
     });
   };
 
+  /* 价格口径为「元 / 每百万 token」：常见值 0.02 ~ 60，
+     按量级保留有效位并去掉多余的 0。 */
   function fmt(v) {
     if (v === null || v === undefined) return '—';
     var n = +v;
@@ -56,27 +53,37 @@
     return n.toFixed(2);
   }
 
+  function setNum(id, val) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = val;
+  }
+
+  /* 模型清单：药丸云。渠道数取自 channels 数组长度——
+     接口只返回 id/aliases/channels，没有 source_n 字段，
+     用错字段名会让多源徽标永远不显示（踩过的坑）。 */
   function renderModels(models) {
     var grid = document.getElementById('model-grid');
     if (!grid) return;
-    if (!models || !models.length) { grid.innerHTML = '<div class="empty">暂无可用模型</div>'; return; }
+    if (!models || !models.length) {
+      grid.innerHTML = '<div class="doc-empty">暂无可用模型</div>';
+      return;
+    }
     grid.innerHTML = models.map(function (m) {
-      // 渠道数取自 channels 数组长度（接口只返回 id/aliases/channels，
-      // 没有 source_n 字段——用错字段名会让多源标记永远不显示）
       var n = (m.channels || []).length;
-      var multi = n > 1;
-      return '<div class="model-card' + (multi ? ' multi' : '') + '">' +
-        '<span class="model-id">' + esc(m.id) + '</span>' +
-        (multi ? '<span class="model-cnt" title="有 ' + n + ' 条渠道可提供，故障自动切换">' + n + '</span>' : '') +
-      '</div>';
+      return '<span class="doc-model">' +
+        '<span class="doc-model-id">' + esc(m.id) + '</span>' +
+        (n > 1 ? '<span class="doc-model-cnt" title="有 ' + n + ' 条渠道可提供，故障自动切换">' + n + '</span>' : '') +
+      '</span>';
     }).join('');
+    setNum('st-model', models.length);
   }
 
+  /* 价格表：分时段模型的单价一格两行（上高峰 / 下空闲） */
   function renderPrices(prices) {
     var tb = document.getElementById('price-rows');
     if (!tb) return;
     if (!prices || !prices.length) {
-      tb.innerHTML = '<tr><td colspan="4" class="loading">暂无价目</td></tr>';
+      tb.innerHTML = '<tr><td colspan="4" class="doc-empty">暂无价目</td></tr>';
       return;
     }
     tb.innerHTML = prices.map(function (p) {
@@ -90,8 +97,8 @@
         '</td>';
       };
       return '<tr>' +
-        '<td><span class="model-name">' + esc(p.model) + '</span>' +
-          (hasPeak ? '<span class="price-tag">峰谷</span>' : '') + '</td>' +
+        '<td><span class="doc-model-name">' + esc(p.model) + '</span>' +
+          (hasPeak ? '<span class="doc-price-tag">峰谷</span>' : '') + '</td>' +
         cell(p.input, p.input_offpeak) +
         cell(p.cached, p.cached_offpeak) +
         cell(p.output, p.output_offpeak) +
@@ -99,17 +106,26 @@
     }).join('');
   }
 
+  /* ---------- ③ 取数 ---------- */
   fetch('/api/public.php?route=models').then(function (r) { return r.json(); }).then(function (d) {
     renderModels((d && d.data && d.data.models) || []);
   }).catch(function () {
     var g = document.getElementById('model-grid');
-    if (g) g.innerHTML = '<div class="empty">模型清单加载失败，请刷新重试</div>';
+    if (g) g.innerHTML = '<div class="doc-empty">模型清单加载失败，请刷新重试</div>';
   });
 
   fetch('/api/public.php?route=prices').then(function (r) { return r.json(); }).then(function (d) {
     renderPrices((d && d.data && d.data.prices) || []);
   }).catch(function () {
     var tb = document.getElementById('price-rows');
-    if (tb) tb.innerHTML = '<tr><td colspan="4" class="loading">价格加载失败，请刷新重试</td></tr>';
+    if (tb) tb.innerHTML = '<tr><td colspan="4" class="doc-empty">价格加载失败，请刷新重试</td></tr>';
+  });
+
+  /* 概览数据条：上游渠道数（只统计启用且非用户自有的公开源） */
+  fetch('/api/public.php?route=sources').then(function (r) { return r.json(); }).then(function (d) {
+    var list = (d && d.data && d.data.sources) || [];
+    setNum('st-src', list.length);
+  }).catch(function () {
+    setNum('st-src', '—');
   });
 })();

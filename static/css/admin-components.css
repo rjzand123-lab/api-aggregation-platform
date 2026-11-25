@@ -118,11 +118,36 @@
      标签会一直浮着。HTML 结构必须是 input 在前、label 在后（相邻兄弟）。
    ============================================================ */
 .flabel { position: relative; display: inline-block; min-width: 0; }
-.flabel > input,
-.flabel > select {
+
+/* ============================================================
+   2026-11-25 二次修复：彻底压制全局表单样式
+   ------------------------------------------------------------
+   为什么上次改完还是重叠：
+     admin-layout-forms.css 里有一条**全局**表单规则
+       form input[type=text], form input[type=number], ... {
+         width:100%; padding: 9px 12px; font-size: 13.5px; ...
+       }
+     它的特异度是 (0,1,1)，而上一版用的 `.flabel > input` 也是 (0,1,1)。
+     两者相同时按「后出现的赢」，但这条全局规则命中的元素更具体
+     （在 form 内），加上各页面加载顺序不同，最终它把 padding-top
+     从 17px 覆盖成 9px/10px、font-size 覆盖成 13.5px/14px
+     → 标签底部 13.7px > 文字顶部 9~10px = 又重叠了。
+
+   更糟的是 .mi-ref-input / .mi-effort-input 这类
+    `.model-item .mi-meta .mi-ref-input` 特异度 (0,3,0) 更高，
+    padding 被压成 1px，重叠更严重（参考分/思考档位那两格）。
+
+   修复策略：不再依赖「谁后加载」，而是把 .flabel 内控件的规则
+   提到**足够高的特异度**（.flabel.flabel > input，重复类名加倍特异度），
+   一次性压过上面所有竞争者。这是 CSS 里常用的「特异度保险」写法，
+   不改变选择器语义，只提高权重。
+   ============================================================ */
+.flabel.flabel > input,
+.flabel.flabel > select {
   width: 100%;
-  /* 顶部留出标签的空间，避免文字与浮起的标签重叠 */
-  padding: 7px 8px 5px;
+  /* 顶部留白 = 标签高度 + 间隙。标签 top:8px、字号 9.5px，
+     底部约 13.7px，这里给 18px 留出 4.3px 净空。 */
+  padding: 18px 8px 5px;
   font-size: 11.5px;
   background: var(--bg-2);
   color: var(--ink);
@@ -130,42 +155,48 @@
   border-radius: 7px;
   outline: none;
   font-family: inherit;
+  box-sizing: border-box;
   transition: border-color .15s, box-shadow .15s;
 }
-.flabel > input:focus,
-.flabel > select:focus {
+.flabel.flabel > input:focus,
+.flabel.flabel > select:focus {
   border-color: var(--amber);
   box-shadow: 0 0 0 2px rgba(var(--amber-rgb), .14);
 }
-/* 标签：默认居中（当作 placeholder） */
-.flabel > label {
+/* 标签：**恒浮起**贴在框内顶部（不再做「空时居中」那一态）
+   ------------------------------------------------------------
+   原实现靠 :placeholder-shown 判断，空字段的标签停在 top:50%
+   与输入文字重叠。这些字段大多本来就留空（未知），所以重叠是
+   常态而非偶发。改成恒浮起后空/有值都不会重叠，且始终能看到字段名。 */
+.flabel.flabel > label {
   position: absolute;
   left: 7px;
-  top: 50%;
+  right: 5px;
+  top: 9px;
   transform: translateY(-50%);
-  font-size: 11px;
+  font-size: 9.5px;
+  font-weight: 400;
   color: var(--ink-faint);
   pointer-events: none;
   white-space: nowrap;
-  transition: top .13s ease, font-size .13s ease, color .13s ease, transform .13s ease;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color .13s ease;
   background: transparent;
-  padding: 0 3px;
+  padding: 0;
+  margin: 0;
   line-height: 1.2;
+  letter-spacing: 0;
 }
-/* 有内容 / 聚焦 / 下拉已选 → 标签浮到边框线上 */
-.flabel > input:not(:placeholder-shown) + label,
-.flabel > input:focus + label,
-.flabel > select + label,
-.flabel > select:focus + label {
-  top: 0;
-  transform: translateY(-50%);
-  font-size: 9.5px;
+/* 聚焦时标签高亮，明确「正在填哪一格」 */
+.flabel.flabel > input:focus + label,
+.flabel.flabel > select:focus + label {
   color: var(--amber);
-  /* 用与输入框一致的底色"切断"边框线，形成 notch 效果 */
-  background: var(--bg-2);
+  font-weight: 500;
 }
-/* 下拉框永远有值，标签恒浮起，因此给它多留一点顶部内边距 */
-.flabel > select { padding-top: 9px; }
+/* 下拉框与输入框用同一套留白（上面的规则已覆盖，这里只兜底
+   全局 form select 的 padding-right:32px 箭头空间，避免文字被箭头挤） */
+.flabel.flabel > select { padding-right: 26px; }
 
 /* ---------- 用户「设置」弹窗（2026-11-23 需求第 4 条） ----------
    每项操作一块、块间虚线分隔，让「等级 / 状态 / 资金 / 密钥与源 / 重置密码」

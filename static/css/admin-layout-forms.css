@@ -73,7 +73,11 @@ code { background: var(--bg-2); padding: 1px 7px; border-radius: 5px; font-size:
 
 
 /* 模型行「档位」输入（手工填思考档位）：与参考分同风格，稍宽以容纳 light,high,extra_high */
-.model-item .mi-meta .mi-effort-input { width: 118px; font-family: var(--mono); font-size: 10.5px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 6px; padding: 1px 5px; }
+/* 思考档位输入框（在 .flabel 浮动标签内）
+   ------------------------------------------------------------
+   2026-11-25 修复：同 .mi-ref-input，原 padding:1px 5px 会让
+   绝对定位在框内顶部的标签压住文字。去掉 padding 由 .flabel 统一处理。 */
+.model-item .mi-meta .mi-effort-input { width: 118px; font-family: var(--mono); font-size: 10.5px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 6px; }
 .model-item .mi-meta .mi-effort-input::placeholder { color: var(--ink-dim); opacity: .6; }
 .model-item .mi-meta .mi-effort-input:focus { outline: none; border-color: var(--mid); background: rgba(var(--mid-rgb),.18); }
 

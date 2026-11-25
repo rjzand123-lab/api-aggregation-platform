@@ -28,7 +28,9 @@ const SourceModalRelayEntryFrag3 = (() => {
           <div class="fgrid">
 
             <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
-              <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars))}" placeholder=" ">
+              <!-- step="any"：step=1000 时非千位倍数会被原生校验静默拦下，
+                   整个表单无法提交（2026-11-25 修复，与普通源弹窗同步） -->
+              <input type="number" name="context_budget_chars" min="0" max="2000000" step="any" value="${App.esc(v(src?.context_budget_chars))}" placeholder=" ">
               <p class="fld-hint">留空 = 不裁剪</p>
               <p class="fld-hint">发往上游前把消息裁到该字符数以内。Trae 实测约 2.3 万字符可过、2.5 万起报 4026，建议 18000。</p>
             </div>

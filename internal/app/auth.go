@@ -69,11 +69,32 @@ type Client struct {
 // 与 UsedExtraTier 的分工：那个回答「本次实际用了哪一档」（事后记账），
 // 这个回答「哪几档是额度带来的」（事前选源）。两者都必须以「实际源档位」
 // 为准，否则额度记账与额度优先会各自看到不同的真相。
+//
+// **反代位必须单独并入（2026-11-25 修复）**：
+// 反代在掩码里是 bit4=16，但它**不在** EffectiveTierMask 里——反代权限
+// 走的是 RelayAllowed 那条独立通道（见 buildClient），因为反代不是「模型档位」
+// 而是「渠道类型」，KeyMaskAllowsTier 对 tier=4 恒返回 false。
+//
+// 后果（本次修复的 bug）：免费用户持有「仅反代」额度（tier_mask=16）时，
+//   base=1、extra=16 → EffectiveTierMask = 1 & (1|16) = 1
+//   ExtraOnlyTierMask = 1 &^ 1 = 0
+// 于是额度优先排序完全失效、反代源永远排在普通源后面，
+// 用户体感就是「给了反代额度却仍走免费档的普通源，额度轮不到消耗」。
+//
+// 因此这里把「额度授予的反代权限」显式补回：仅当反代权限**不是本来就有的**
+// （!RelayOwned）且当前确实放行（RelayAllowed）时才算额度带来的。
+// 本来就有反代权限的用户（key_type=6 / 全权限 / level>=4）不补，
+// 否则他们的普通反代调用会被误记成「消耗额度」。
 func (c *Client) ExtraOnlyTierMask() int {
 	if c == nil {
 		return 0
 	}
-	return c.EffectiveTierMask &^ c.BaseTierMask
+	mask := c.EffectiveTierMask &^ c.BaseTierMask
+	// 额度授予的反代权限：放行了但不是本来就有的 → 属于额度带来的
+	if c.RelayAllowed && !c.RelayOwned {
+		mask |= TierRelayBit
+	}
+	return mask
 }
 
 // ExtractClientKey 取出请求里携带的客户端密钥明文

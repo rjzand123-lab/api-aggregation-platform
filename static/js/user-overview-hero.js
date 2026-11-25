@@ -129,6 +129,7 @@ window.OverviewHero = (function () {
         <p>· OpenAI 格式填 <code id="qb-chat">${T(apiBase)}/chat/completions</code><button type="button" class="btn sm ghost" id="qb-chat-copy">复制</button>，密钥放 <code>Authorization: Bearer</code> 头。</p>
         <p>· Anthropic 格式填 <code id="qb-msg">${T(apiBase)}/messages</code><button type="button" class="btn sm ghost" id="qb-msg-copy">复制</button>，密钥放 <code>x-api-key</code> 头。</p>
         <p>余额接口（DeepSeek 兼容）：<code id="qb-bal">${T(apiBase)}/user/balance</code><button type="button" class="btn sm ghost" id="qb-bal-copy">复制</button>，Bearer 密钥 GET 即返回钱包余额，挂件/客户端定时轮询即可。</p>
+        <p>额度包接口（本站扩展）：<code id="qb-quota">${T(apiBase)}/user/quota</code><button type="button" class="btn sm ghost" id="qb-quota-copy">复制</button>，Bearer 密钥 GET 即返回额外额度：合计剩余 token、共几份、每份的档位与到期时间。只读，可反复轮询。</p>
       </div>
     </details>`;
   }

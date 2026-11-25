@@ -63,6 +63,45 @@ window.OverviewCards = (function () {
     const remain = +ex.token_remain < 0
       ? '<b>不限量</b>'
       : '<b>' + MiniChart.num(ex.token_remain) + '</b> tokens';
+    // 多份额度（2026-11-25）：合计剩余是各份之和，这里显式说明「共几份」
+    // 与「哪份先到期」，否则用户看到额度突然变少会以为被扣了。
+    const batchLine = (+ex.batch_count > 1)
+      ? `<p style="margin:0 0 8px;font-size:13px;opacity:.85;">
+          你共有 <b>${+ex.batch_count}</b> 份额额度，各自到期、互不影响
+          ${ex.earliest_expire ? '；其中一份将在 <b>' + T(ex.earliest_expire) + '</b> 到期' : ''}</p>`
+      : '';
+
+    // 逐份明细（2026-11-25）：只给合计数字的话，用户不知道「哪份先失效、
+    // 各剩多少」，额度突然变少时会以为被乱扣。逐份列出即可自证。
+    // 单份时不重复展示（上面那行已经说清楚了），避免同一信息出现两遍。
+    const list = Array.isArray(ex.batches) ? ex.batches : [];
+    const batchesHtml = (list.length > 1) ? `
+      <div style="margin:10px 0 8px;">
+        ${list.map(b => {
+          const bp = Math.max(0, Math.min(100, +b.percent || 0));
+          const bc = bp >= 90 ? '#e0685f' : bp >= 70 ? '#f0b45b' : '#4fd69a';
+          const br = +b.token_remain < 0
+            ? '<b>不限量</b>'
+            : '<b>' + MiniChart.num(b.token_remain) + '</b>';
+          return `<div style="border:1px solid rgba(255,255,255,.10);border-radius:8px;
+              padding:8px 10px;margin-bottom:6px;">
+            <div style="font-size:13px;">
+              <b>${T(b.tier_names)}</b>档 · 剩 ${br} tokens
+              ${b.expire_at ? ' · <span style="opacity:.8;">' + T(b.expire_at) + ' 到期</span>'
+                            : ' · <span style="opacity:.8;">永不过期</span>'}
+            </div>
+            ${+b.unlimited ? '' : `
+            <div style="margin:5px 0 2px;height:5px;border-radius:3px;
+                background:rgba(255,255,255,.08);overflow:hidden;">
+              <div style="height:100%;width:${bp}%;border-radius:3px;background:${bc};"></div>
+            </div>
+            <div style="font-size:12px;opacity:.7;">
+              已用 ${MiniChart.num(b.token_used)} / ${MiniChart.num(b.token_limit)}（${bp}%）
+            </div>`}
+          </div>`;
+        }).join('')}
+      </div>` : '';
+
     return `
       <details class="dx-card dx-guide" style="margin-top:14px;">
         <summary>额外额度 · ${T(ex.tier_names)}档
@@ -72,6 +111,8 @@ window.OverviewCards = (function () {
           <p>管理员为你开放了 <b>${T(ex.tier_names)}</b> 档模型的调用权限，可用额度：${remain}
             ${ex.expire_at ? '　到期时间：<b>' + T(ex.expire_at) + '</b>' : '　<b>永不过期</b>'}
             ${ex.deduct_name ? '　计费方式：<b>' + T(ex.deduct_name) + '</b>' : ''}</p>
+          ${batchLine}
+          ${batchesHtml}
           ${ex.unlimited ? '' : `
           <div style="margin:8px 0 4px;height:8px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden;">
             <div style="height:100%;width:${pct}%;border-radius:4px;background:${color};"></div>

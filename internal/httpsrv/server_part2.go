@@ -44,6 +44,10 @@ func (s *Server) handleV1(w http.ResponseWriter, r *http.Request) {
 	case "/user/balance":
 		s.handleBalance(w, r, client)
 		return
+	case "/user/quota":
+		// 额外额度包查询（新增独立接口，不改 balance 的 DeepSeek 形状）
+		s.handleUserQuota(w, r, client)
+		return
 	case "/chat/completions":
 		s.handleChat(w, r, client, false)
 		return

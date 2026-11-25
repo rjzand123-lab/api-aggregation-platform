@@ -25,7 +25,9 @@ const migrateMarkKey = "schema_migration_version"
 // （日用量汇总，清理明细后图表与排行仍完整）
 // 2026-11-24 追加：usage_daily_model 补 prompt/completion/cached 三列
 // （趋势图悬停要按「用户×模型」展示 token 量）
-const currentSchemaVersion = 2026112404
+// 2026-11-25 追加：新增 user_extra_grant_batches（额外额度**按批次**记账，
+// 取代 user_id 唯一键的 user_extra_grants；老数据由 GrantBatchMigrateExtra 搬迁）
+const currentSchemaVersion = 2026112502
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {
@@ -115,5 +117,21 @@ var schemaMigrations = []schemaColumn{
 		Table: "usage_daily_model", Column: "cached_tokens",
 		DDL: "bigint(20) NOT NULL DEFAULT '0' COMMENT '缓存命中token合计(仅成功请求)'",
 		Why: "趋势图悬停要按「用户×模型」展示 token 量，命中部分单列",
+	},
+
+	// 2026-11-25：请求日志增加「错误来源」列。
+	//
+	// 需求：管理员看日志时无法区分 502/429 到底是**平台返回的**还是
+	// **上游返回透传的**。两者排查方向完全相反：
+	//   upstream —— 上游限流/故障，要换源或等上游恢复
+	//   platform —— 我们自己拒绝（冷却/无源/参数校验），要调配置或代码
+	//   network  —— 连接失败/客户端断开，没有 HTTP 响应（502 的常见来源）
+	//
+	// 取值：upstream / platform / network / 空（无错误或未判定）。
+	// 用 varchar 而非 enum：后续新增分类不必再改表结构。
+	{
+		Table: "request_logs", Column: "error_source",
+		DDL: "varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '错误来源：upstream上游/ platform本站/ network网络或客户端断开/ NULL未判定'",
+		Why: "区分 502/429 是上游返回还是本站产生，否则排查方向会反",
 	},
 }

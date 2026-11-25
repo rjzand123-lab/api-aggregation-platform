@@ -11,6 +11,10 @@ import (
 //
 // 从 adminRelayCheckinAll 的循环体抽出（原函数 113 行，超 50 行硬上限）。
 // 同一账号可能配了多把密钥（主/备），调用方负责用 seen 去重。
+//
+// 与 cron 的差异：手动「一键签到」是用户明确要求「现在就签」，所以**不走
+// RelayCheckinClaim 抢占**——否则另一进程刚签完，用户点按钮会毫无反应。
+// 但仍要先看状态：今天已了结时直接回报 already，避免无谓地重复打上游。
 func (s *Server) relayCheckinOne(sid int, protocol string, acc app.RelayAccountInfo, now int64) map[string]any {
 	key := acc.AccountKey
 	st := s.App.RelayStateGet(sid, key)
@@ -22,17 +26,35 @@ func (s *Server) relayCheckinOne(sid int, protocol string, acc app.RelayAccountI
 		endT = st.CheckinEnd
 	}
 
-	r := s.App.RelayAccountCheckin(protocol, acc.Plain, acc.KeyID)
-	settled := r.State == "claimed" || r.State == "already" ||
-		r.State == "unsupported" || r.State == "disabled"
+	var r app.RelayCheckinResult
+	// 今天已了结（可能是本进程或备用站签的）：如实回报，不再打上游。
+	// 备用站与本站共用同一张表，它的签到结果在这里同样可见。
+	if st.LastCheckinDate == time.Unix(now, 0).In(s.App.Loc()).Format("2006-01-02") &&
+		app.RelayCheckinSettled(st.LastCheckinState) {
+		r = app.RelayCheckinResult{
+			State:   st.LastCheckinState,
+			Message: "今天已经签到过了（" + st.LastCheckinMsg + "）",
+		}
+	} else {
+		r = s.App.RelayAccountCheckin(protocol, acc.Plain, acc.KeyID)
+	}
+	settled := app.RelayCheckinSettled(r.State)
 	var next int64
 	if settled {
-		next = app.RelayScheduleNext(now+86400, startT, endT, s.App.Loc())
+		next = app.RelayScheduleNextDay(now, startT, endT, s.App.Loc())
 	} else {
-		next = app.RelayScheduleNext(now, startT, endT, s.App.Loc())
+		next = app.RelayScheduleRetry(now, startT, endT, s.App.Loc())
 	}
 	if err := s.App.RelayStateSaveCheckin(sid, key, r.State, r.Message, &next); err != nil {
 		log.Printf("relay_checkin_all: 保存签到状态失败 source=%d key=%s: %v", sid, key, err)
+	}
+
+	// 只有「已了结」的结果才算一次真实签到时刻；失败不回写，避免
+	// 前端把失败渲染成「今天 HH:MM」（详见下方 last_at 的注释）
+	var lastAt, lastDate any
+	if settled {
+		lastAt = now
+		lastDate = time.Unix(now, 0).In(s.App.Loc()).Format("2006-01-02")
 	}
 
 	// 签到后顺手刷新积分，让「账号旁边」的数字当场更新；积分失败不影响签到结论
@@ -66,8 +88,12 @@ func (s *Server) relayCheckinOne(sid int, protocol string, acc app.RelayAccountI
 		// 签到时间要回给前端：弹窗里每行「最近签到时间」靠它即时刷新。
 		// 只回 state/message 时，一键签到后行内时间仍是打开弹窗时的旧值
 		// （新账号甚至一直是空白），看起来就像「签到没生效」。
-		"last_at":   now,
-		"last_date": time.Unix(now, 0).In(s.App.Loc()).Format("2006-01-02"),
+		//
+		// 但**失败时不能回 now**：前端只要看到时间戳>0 就打绿点「今天 HH:MM」，
+		// 签到失败也会显示成「刚签过」，把失败伪装成成功。失败回 nil，
+		// 让行内保留上次真实签到时间（前端 applyCheckin 对空值不覆盖）。
+		"last_at":   lastAt,
+		"last_date": lastDate,
 		"credits":   creditDoc,
 	}
 }

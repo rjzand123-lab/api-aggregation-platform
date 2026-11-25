@@ -37,6 +37,10 @@
   // CDN 真实 IP 同理：失败按「关闭」契约默认值渲染，不阻塞整页
   try { cdn = await Api.call('/api/admin.php?route=cdn_settings', {}, true); }
   catch (e) { cdn = { cdn_mode: 'off', cdn_trusted_cidrs: '', cdn_ip_header: 'x-forwarded-for', cdn_trust_all: 0, detected_ip: '' }; }
+  // 日志保留期同理：失败按后端默认值（7 天 / 15 天）渲染，不阻塞整页
+  let lr;
+  try { lr = await Api.call('/api/admin.php?route=log_retention_settings', {}, true); }
+  catch (e) { lr = { log_retain_days: 7, balance_log_retain_days: 15, default_log_days: 7, default_balance_days: 15, min_days: 1, max_days: 3650 }; }
   // 质量保障开关同理：失败按设计默认值（全部只观察）渲染，不阻塞整页
   try { q = await Api.call('/api/admin.php?route=quality_settings', {}, true); }
   catch (e) {
@@ -74,7 +78,7 @@
       {
         id: 'g-diagnostic', title: '数据与诊断',
         note: '请求落盘与真实 IP 解析：影响成本、磁盘占用与按 IP 限速的准确性。',
-        cards: [AdminSettingsBasics.payloadCard(pl), AdminSettingsCdn.card(cdn)],
+        cards: [AdminSettingsBasics.payloadCard(pl), AdminSettingsLogRetention.card(lr), AdminSettingsCdn.card(cdn)],
       },
       {
         id: 'g-quality', title: '质量保障',
@@ -87,6 +91,7 @@
   AdminSettingsLayout.mount(view);
   AdminSettingsRouting.mount(view);
   AdminSettingsCdn.mount(view);
+  AdminSettingsLogRetention.mount(view);
   AdminSettingsQuality.mount(view);
   // 命名模式/会话/营销/调试/载荷的表单与开关绑定
   AdminSettingsForms.bind(view, n);

@@ -38,10 +38,16 @@ func (a *App) ProxyWithFailover(
 	// 这里多读一次 Redis 是有意的：trySource 内部还会再读一次（它要拿到
 	// 具体的 boundKeyID 去锁定候选）。这次读只为一个布尔判断，开销是
 	// 一次 GET，相比「切错账号被上游风控」的代价可以忽略。
+	//
+	// 绑定账号「今日额度耗尽」不算锁定（2026-11-25 修复无限重试）：
+	// 那是到次日刷新的长冷却，当天不可能恢复。若仍按锁定处理，主源必然
+	// 失败、又不许切备源，客户端每次重试都拿到同一个 429 —— 一次都成功
+	// 不了。额度耗尽时换账号的代价（风控特征）远小于「完全不可用」。
 	sessionLocked := false
 	if bctx.Affinity && bctx.Fingerprint != "" {
-		sessionLocked = a.SessionBindGet(
-			bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount) > 0
+		boundID := a.SessionBindGet(
+			bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount)
+		sessionLocked = boundID > 0 && !a.QuotaCooldownActive(boundID)
 	}
 
 	// ① 优先源 + ② 多备源遍历

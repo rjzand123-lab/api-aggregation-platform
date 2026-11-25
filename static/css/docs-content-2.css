@@ -1,0 +1,139 @@
+/* ============================================================
+   文档页内容组件 · 二（特性网格 / FAQ / 空态 / 响应式）
+   ------------------------------------------------------------
+   从 docs-content.css 拆出（原文件 262 行，超 200 行硬上限）。
+   拆法按「改哪块读哪份」：本文件是纯展示块（无数据渲染），
+   docs-content.css 是与接口数据绑定的块（模型清单 / 价格表）。
+   ============================================================ */
+
+/* ---------- 特性网格：细线网格（1px gap 铺底色） ---------- */
+.doc-feats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line-soft);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.doc-feat {
+  display: flex;
+  gap: 13px;
+  padding: 20px 18px;
+  background: var(--panel);
+  transition: background .2s;
+}
+.doc-feat:hover { background: var(--panel-2); }
+.doc-feat-ico {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(var(--amber-rgb), .22);
+  background: rgba(var(--amber-rgb), .08);
+  color: var(--amber);
+}
+.doc-feat h3 { margin: 0; font-size: 13.5px; font-weight: 700; }
+.doc-feat p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.7; color: var(--ink-dim); }
+
+/* ---------- FAQ：细线分隔，不套卡片 ---------- */
+.doc-faq-item {
+  border-top: 1px solid var(--line-soft);
+  padding: 0;
+}
+.doc-faq-item:last-child { border-bottom: 1px solid var(--line-soft); }
+.doc-faq-item summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 16px 2px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  transition: color .15s;
+}
+.doc-faq-item summary::-webkit-details-marker { display: none; }
+.doc-faq-item summary:hover { color: var(--amber); }
+.doc-faq-item summary::after {
+  content: "+";
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--ink-faint);
+  flex: none;
+  transition: color .15s;
+}
+.doc-faq-item[open] summary::after { content: "−"; color: var(--amber); }
+.doc-faq-body {
+  padding: 0 2px 18px;
+  font-size: 13px;
+  line-height: 1.9;
+  color: var(--ink-dim);
+  max-width: 780px;
+}
+
+/* ---------- 表单式空状态 / 加载态 ---------- */
+.doc-empty {
+  padding: 22px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-faint);
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 760px) {
+  .doc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .doc-stat:nth-child(2) { border-right: 0; }
+  .doc-stat:nth-child(1),
+  .doc-stat:nth-child(2) { border-bottom: 1px solid var(--line-soft); }
+  .doc-feats { grid-template-columns: 1fr; }
+  /* 价格表窄屏横向滚动，列宽不被挤压 */
+  .doc-price-scroll { overflow-x: auto; }
+  .doc-price-table { min-width: 480px; }
+  .doc-peak-col { flex-direction: column; align-items: flex-start; gap: 3px; }
+  .doc-peak-cols { gap: 10px; }
+}
+
+/* ---------- 代码块（接入方式章节） ---------- */
+/* 单栏布局：文档正文栏本来就窄，两列网格会把代码挤成需要横向滚动。
+   配色沿用首页代码块（深底 + 等宽 + 语法三色），保证两页观感一致；
+   但容器宽度交给 .doc-main，不再自带 max-width。 */
+.doc-code {
+  background: #0d1119;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+.doc-code:last-child { margin-bottom: 0; }
+.doc-code-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 13px;
+  border-bottom: 1px solid var(--line-soft);
+  background: #0f141b;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-dim);
+  letter-spacing: .02em;
+}
+.doc-code-body { padding: 14px 15px; overflow-x: auto; }
+.doc-code-body pre {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.75;
+  color: #b7c4d4;
+  white-space: pre;
+  tab-size: 2;
+}
+.doc-code-body .cm { color: #6b7a8f; }
+.doc-code-body .kw { color: var(--teal); }
+.doc-code-body .st { color: var(--amber); }

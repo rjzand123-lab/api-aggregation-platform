@@ -1,0 +1,169 @@
+/* ============================================================
+   文档页内容组件 · 一（概览数据条 / 模型清单 / 价格表）
+   ------------------------------------------------------------
+   这些组件原先住在 home-sections-pricing.css、home-sections-price-table.css 里，
+   每条规则都带 `.section` 的 max-width:1080 + padding:0 24px——那是
+   **营销页的容器约束**。放进「左目录 + 窄正文」的文档版式后，这些自带
+   容器宽度的规则会把内容顶出正文栏。
+
+   因此文档页换成一套不带外部容器约束的版本：宽度交给 .doc-main，
+   间距交给 .doc-sec，组件只负责自身外观。视觉基调保持一致
+   （细线分隔 + 等宽数字 + 留白），避免「文档页和首页是两套设计」。
+
+   特性网格与 FAQ 在 docs-content-2.css（本文件已接近 200 行硬上限）。
+   ============================================================ */
+
+/* ---------- 数据条：四格统计 ---------- */
+.doc-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.doc-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 20px 16px;
+  border-right: 1px solid var(--line-soft);
+}
+.doc-stat:last-child { border-right: 0; }
+.doc-stat-num {
+  font-family: var(--mono);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.doc-stat-lbl { font-size: 11.5px; color: var(--ink-dim); }
+
+/* ---------- 模型清单：等宽药丸云 ---------- */
+.doc-models { display: flex; flex-wrap: wrap; gap: 8px; }
+.doc-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  transition: border-color .18s, background .18s;
+}
+.doc-model:hover { border-color: rgba(var(--amber-rgb), .45); background: var(--panel-2); }
+.doc-model-id {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+/* 多源计数：只是「几条冗余」的提示，不喧宾夺主 */
+.doc-model-cnt {
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  color: var(--amber);
+  background: rgba(var(--amber-rgb), .12);
+  border: 1px solid rgba(var(--amber-rgb), .3);
+}
+
+/* ---------- 峰谷时段对照 ---------- */
+.doc-peak {
+  margin-bottom: 18px;
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-2);
+}
+.doc-peak-t {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 9px;
+}
+.doc-peak-t b { font-weight: 500; letter-spacing: 0; text-transform: none; opacity: .8; }
+.doc-peak-cols { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.doc-peak-col { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; }
+.doc-peak-lbl { font-size: 11px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.doc-peak-hi .doc-peak-lbl {
+  color: var(--amber);
+  background: rgba(var(--amber-rgb), .12);
+  border: 1px solid rgba(var(--amber-rgb), .3);
+}
+.doc-peak-lo .doc-peak-lbl {
+  color: var(--teal);
+  background: rgba(var(--teal-rgb), .1);
+  border: 1px solid rgba(var(--teal-rgb), .25);
+}
+.doc-peak-time { color: var(--ink-dim); }
+
+/* ---------- 价格表 ---------- */
+.doc-price-table { width: 100%; border-collapse: collapse; }
+.doc-price-table thead th {
+  padding: 0 0 10px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.doc-price-table tbody td {
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--ink-dim);
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+.doc-price-table tbody tr:last-child td { border-bottom: 0; }
+.doc-price-table tbody tr:hover { background: rgba(var(--amber-rgb), .035); }
+.doc-price-table .doc-model-name { font-family: var(--mono); font-size: 12.5px; color: var(--ink); }
+/* 数字右对齐 + 等宽数字，列才对得齐 */
+.doc-price-table th.num, .doc-price-table td.num { text-align: right; padding-right: 4px; }
+.doc-price-table td.num {
+  font-family: var(--mono);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 分时段单价：上高峰、下空闲。颜色区分两档，同时保证对比度
+   （浅色主题下 teal/ok 对浅底只有 2.2~2.5:1，不足 4.5:1，故压暗）。 */
+.doc-price-table .p-hi,
+.doc-price-table .p-lo { display: block; font-family: var(--mono); font-size: 12px; line-height: 1.5; }
+.doc-price-table .p-hi { color: var(--ink); }
+.doc-price-table .p-lo { color: var(--price-off, var(--teal)); }
+.doc-price-table .p-lo.free { color: var(--price-free, var(--ok, #4fd69a)); }
+
+:root { --price-off: var(--teal); --price-free: var(--ok, #4fd69a); }
+[data-theme="light"] { --price-off: #26707e; --price-free: #1f7a56; }
+
+/* 「峰谷」小标签 */
+.doc-price-tag {
+  margin-left: 6px;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: var(--teal);
+  background: rgba(var(--teal-rgb), .1);
+  border: 1px solid rgba(var(--teal-rgb), .25);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+.doc-note {
+  margin: 16px 0 0;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--ink-dim);
+  max-width: 760px;
+}
+.doc-note b { color: var(--ink); }

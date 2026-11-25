@@ -1,0 +1,96 @@
+/* ============================================================
+   首页专属组件（信任带 / Hero 数据带 / 渠道面板增强）
+   ------------------------------------------------------------
+   为什么单独成文件：home-sections.css 已承载区块通用样式（section/sec-head/
+   特性/代码/CTA/页脚），再往里塞首页独有组件会越过 200 行上限，
+   也会让「改首页」必须读整份通用样式。
+
+   设计基调沿用首页的暗色科技感（--amber 主色 + --teal 辅色 + 细线 + 等宽字），
+   不引入新色相，保证与 pricing 文档页是同一套语言。
+   ============================================================ */
+
+/* ---------- 兼容客户端信任带 ---------- */
+/* 作用：首屏下方用一行「这些工具填上地址就能用」建立可信度，
+   比再堆一段文案有效——用户真正关心的是「我的工具能不能接」。 */
+.trust {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 30px 24px 6px;
+}
+.trust-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 16px;
+}
+.trust-label::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line-soft);
+}
+.trust-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.trust-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--line-soft);
+  background: var(--panel);
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  transition: border-color .18s, color .18s, background .18s;
+}
+.trust-item:hover {
+  border-color: rgba(var(--amber-rgb), .42);
+  background: var(--panel-2);
+  color: var(--ink);
+}
+.trust-item i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  flex: none;
+  box-shadow: 0 0 8px rgba(var(--ok-rgb), .8);
+}
+
+/* ---------- 数据条：数字入场 ---------- */
+/* 数字由 home.js 逐帧写入，这里只负责「等宽对齐 + 上浮入场」，
+   避免数字变化时宽度抖动（tabular-nums）。 */
+.stat-num { font-variant-numeric: tabular-nums; }
+
+/* ---------- 渠道面板：空态与失败态 ---------- */
+/* 原实现加载失败与「暂无配置」共用一套灰条，用户分不清是没配还是坏了。
+   这里给失败态单独配色（红），让「真出问题」能被看见。 */
+.ch.is-error .ch-name { color: var(--red); }
+.ch.is-error .ch-bar { background: rgba(var(--red-rgb), .18); }
+
+/* ---------- 加载态 / 空态 ---------- */
+/* 公开页不引 app.css（那是后台样式表），而自用版首页的模型清单
+   用了 .loading / .empty 两个类。这里补最小定义，否则加载中与
+   「暂无模型」会以浏览器默认段落样式出现。 */
+.loading, .empty {
+  padding: 22px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-faint);
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+}
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 680px) {
+  .trust { padding: 22px 18px 4px; }
+  .trust-item { font-size: 12px; padding: 6px 11px; }
+}

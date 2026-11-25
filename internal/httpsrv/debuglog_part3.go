@@ -82,6 +82,19 @@ func debugCapture(next http.Handler) http.Handler {
 		if rec.status == 401 && (route == "me" || route == "csrf") {
 			return
 		}
-		logRequestError(r, rec.status, msg, "", "")
+
+		// raw 必须是**响应原文**，不是再解析一遍的 msg。
+		//
+		// 缺陷（2026-11-25 修复）：这里原先传的是 `""`，于是调试浮层的
+		// 「原始：」一行永远不出现——前端 debug-overlay-render.js 明明
+		// 有 `e.raw` 分支，但后端从来没填过。用户反馈「调试列表看不到
+		// 原始错误」的根因就在这里：不是前端不显示，是后端压根没采集。
+		//
+		// 取响应体的意义：msg 只保留了 error 字段的文案，而真实排查需要
+		// 看到完整 JSON（是否带 code/type/字段名、上游原文是否被包了一层）。
+		// 截断到 4KB：调试日志是给人看的，超长响应体对定位没有额外价值，
+		// 反而会让浮层一次渲染几 MB 文本卡死。
+		raw := truncRunes(rec.body.String(), 4096)
+		logRequestError(r, rec.status, msg, raw, "")
 	})
 }

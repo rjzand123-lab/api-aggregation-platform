@@ -7,7 +7,22 @@
 
 /* ---------- 模型列表固定区域 ---------- */
 .models-box { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); padding: 6px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
-.model-item { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line-soft); font-size: 12.5px; }
+/* 模型行（2026-11-25：支持折叠展开）
+   ------------------------------------------------------------
+   flex-wrap 让展开后的 .mi-meta（flex-basis:100%）自然折到第二行；
+   align-items:center 只作用于第一行内的控件——因为 .mi-meta 自己
+   撑满一行，不会把整行拉成「垂直居中」。 */
+.model-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  font-size: 12.5px;
+}
 .model-item:hover { border-color: var(--line); }
 .model-item .mi-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; color: var(--ink); }
 
@@ -101,28 +116,143 @@
 
 .model-item .mi-on, .model-item .mi-vis { display: flex; align-items: center; gap: 4px; color: var(--ink-dim); font-size: 11.5px; white-space: nowrap; }
 .model-item input[type=checkbox] { width: auto; accent-color: var(--amber); margin: 0; }
-/* 模型标签区：免费/图片/编程/聊天 勾选 + 测速延迟 + 能力字段
-   2026-11-24 修复「具体模型栏排版乱」：
-   原来是 flex-wrap:nowrap + white-space:nowrap，而能力字段的 .flabel 是
-   inline-block 且没有宽度约束 → 四个输入框（上下文窗口/最大输出/工具调用/
-   上下文模式）被硬挤在一行、标签互相压叠，窗口一窄就完全糊在一起。
-   现在允许换行，并给每个 .flabel 固定基准宽度，标签才有稳定的落脚点。 */
+/* 模型标签区：紧凑标签 + 可展开的高级设置
+   ============================================================
+   2026-11-25 重排（第四次改这一块，这次从信息密度上解决）：
+
+   历史问题回顾：
+     · 2026-11-24 第一次：nowrap 硬挤一行，标签互压
+     · 2026-11-25 第二次：标签与文字重叠（padding 被全局表单规则覆盖）
+     · 2026-11-25 第三次：固定 116px 导致 11 个控件挤不下、折行随机
+     · 本次：即便分行，每个模型仍固定占 3 行（勾选+评分+上下文），
+       一个源几十个模型时整个列表极长，滚动到崩溃，视觉上非常臃肿。
+
+   现在的结构（折叠式）：
+     [启用] 模型名  免费 图片 编程 [320ms]              [⚙]
+     └─ 收起时只有这一行，能力用彩色小标签一眼扫完
+     └─ 点 ⚙ 展开后才是三行分组设置（能力/评分/上下文）
+
+   视觉要点：
+     · 收起态：能力标签是**只读徽标**，不用勾选框——勾选框会让人以为
+       可以直接点，而实际需要展开才能改，容易误操作
+     · 展开态：每行左侧有固定宽度的组名（能力/评分/上下文），
+       让 10+ 个控件有明确的归属，不再是「一堆框糊在一起」
+     · ⚙ 按钮在右侧、固定尺寸，展开时不移动位置
+   ============================================================ */
+
+/* 能力徽标（收起态只读展示） */
+.model-item .mi-tags { display: flex; align-items: center; gap: 4px; flex: none; flex-wrap: nowrap; }
+.model-item .mi-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  color: var(--ink-faint);
+  background: rgba(255,255,255,.05);
+  border: 1px solid transparent;
+  line-height: 1.5;
+}
+/* 已开启的能力用点缀色（与项目主色一致，不用纯白以免整行太花） */
+.model-item .mi-tag.on {
+  color: var(--amber);
+  background: rgba(var(--amber-rgb),.12);
+  border-color: rgba(var(--amber-rgb),.28);
+}
+/* 测速徽标：用与 --ok 同色系的浅色，深色背景下足够亮；
+   不直接用 var(--ok) 是因为它在浅色主题下会变成偏暗的绿，
+   而这里徽标始终在深色面板上，用固定值更稳。 */
+.model-item .mi-tag.speed {
+  font-family: var(--mono);
+  color: #4fd69a;
+  background: rgba(79,214,154,.12);
+  border-color: rgba(79,214,154,.24);
+}
+
+/* 展开按钮：固定尺寸，展开时不位移 */
+.model-item .mi-expand {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--ink-faint);
+  background: transparent;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s, transform .2s;
+}
+.model-item .mi-expand:hover { color: var(--amber); border-color: rgba(var(--amber-rgb),.45); background: rgba(var(--amber-rgb),.08); }
+.model-item.mi-open .mi-expand { color: var(--amber); border-color: rgba(var(--amber-rgb),.45); transform: rotate(45deg); }
+
+/* 高级设置区：默认收起 */
 .model-item .mi-meta {
+  display: none;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-soft);
+  color: var(--ink-dim);
+  font-size: 11px;
+}
+.model-item.mi-open .mi-meta { display: flex; }
+
+/* 每行：左侧固定宽度组名 + 右侧控件 */
+.model-item .mi-meta-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--ink-dim);
-  font-size: 11px;
-  flex-wrap: wrap;      /* 允许换行：字段多时自然折到下一行 */
-  row-gap: 10px;        /* 折行后留出标签浮起的高度，避免上下两行标签贴住 */
+  flex-wrap: wrap;
+  row-gap: 8px;
+  min-height: 38px;
 }
+/* 组名：固定宽度让三行的控件左缘对齐，视觉成列 */
+.model-item .mi-meta-label {
+  flex: none;
+  width: 42px;
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  letter-spacing: .02em;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .model-item .mi-meta label { display: flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; }
 .model-item .mi-meta label:hover { color: var(--ink); }
-/* 能力字段（浮动标签）固定宽度：让四个控件等宽、对齐，不再随内容宽度乱跳 */
+/* 能力字段（浮动标签）统一基准宽度 */
 .model-item .mi-meta .flabel { width: 116px; flex: 0 0 116px; }
+/* 参考分：只需放 0-100 三位数字 */
+.model-item .mi-meta .flabel:has(> .mi-ref-input) { width: 74px; flex: 0 0 74px; }
+/* 思考档位：放 light,high,extra_high 这类值 */
+.model-item .mi-meta .flabel:has(> .mi-effort-input) { width: 132px; flex: 0 0 132px; }
 /* 「上下文模式」的选项文字更长，单独给宽一点 */
 .model-item .mi-meta .flabel:has(> .mi-ctxmode-sel) { width: 128px; flex: 0 0 128px; }
+/* 思考覆盖下拉：与 .flabel 同高同风格，不再按最长选项撑开 */
+.model-item .mi-meta .mi-think-sel {
+  width: 108px;
+  flex: 0 0 108px;
+  height: 38px;
+  padding: 0 24px 0 8px;
+  font-size: 11px;
+  background-color: var(--bg-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-sizing: border-box;
+}
 .model-item .mi-meta .mi-speed { font-family: var(--mono); font-size: 10.5px; color: var(--ok); background: rgba(var(--ok-rgb),.15); padding: 1px 6px; border-radius: 999px; }
-.model-item .mi-meta .mi-ref-input { width: 52px; font-family: var(--mono); font-size: 10.5px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 6px; padding: 1px 5px; }
+/* 参考分输入框（在 .flabel 浮动标签内）
+   ------------------------------------------------------------
+   2026-11-25 修复：原来写死 padding:1px 5px，而它外面的 .flabel
+   标签是绝对定位在框内顶部的 —— 1px 的上内边距让文字紧贴边框，
+   标签直接压在数字上。这里去掉 padding，交给 .flabel 统一给留白；
+   只保留视觉样式（等宽字体/颜色/边框）。 */
+.model-item .mi-meta .mi-ref-input { width: 52px; font-family: var(--mono); font-size: 10.5px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 6px; }
 .model-item .mi-meta .mi-ref-input::placeholder { color: var(--ink-dim); opacity: .6; }
 .model-item .mi-meta .mi-ref-input:focus { outline: none; border-color: var(--mid); background: rgba(var(--mid-rgb),.18); }

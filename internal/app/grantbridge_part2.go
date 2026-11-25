@@ -11,6 +11,9 @@ import (
 //
 // 参数 usedExtra 表示「本次调用是否真的用到了额外档位」（即调用了超出
 // 原等级范围的模型）。只有 true 时才考虑额外额度的扣费模式。
+//
+// 多批次语义：取所有有效批次里**最优惠**的扣费模式（系数最低），
+// 不叠加相乘（与等级折扣也是取最低）。
 func (a *App) GrantPriceFactor(c *Client, usedExtra bool) float64 {
 	levelFactor := 1.0
 	var g *usergrant.Grant
@@ -23,27 +26,42 @@ func (a *App) GrantPriceFactor(c *Client, usedExtra bool) float64 {
 	return usergrant.PriceFactor(levelFactor, g, usedExtra)
 }
 
-// GrantSetUsed 直接设置已用量（人工校正 / 端到端验证用）
-//
-// 正常消耗走 GrantConsume 的原子自增；这个入口用于「把额度改成已用尽」
-// 这种人工操作（Save 刻意不覆盖 token_used，见 store.Save 注释）。
-func (a *App) GrantSetUsed(userID int, used int64) error {
-	return a.grantStore().SetUsed(userID, used)
+// GrantAddBatch 新增一份额度（追加，不影响已有批次）
+func (a *App) GrantAddBatch(g *usergrant.Grant) error {
+	return a.grantStore().AddBatch(g)
 }
 
-// GrantSave 保存额外额度（写库 + 失效缓存）
-func (a *App) GrantSave(g *usergrant.Grant) error {
-	return a.grantStore().Save(g)
+// GrantUpdateBatch 修改指定批次的配置（不改已用量）
+func (a *App) GrantUpdateBatch(g *usergrant.Grant) error {
+	return a.grantStore().UpdateBatch(g)
 }
 
-// GrantDelete 彻底收回额外额度
+// GrantDeleteBatch 删除指定批次
+func (a *App) GrantDeleteBatch(userID, batchID int) error {
+	return a.grantStore().DeleteBatch(userID, batchID)
+}
+
+// GrantDelete 彻底收回该用户的**全部**额度
 func (a *App) GrantDelete(userID int) error {
-	return a.grantStore().Delete(userID)
+	return a.grantStore().DeleteAll(userID)
 }
 
-// GrantResetUsed 清零已用 token
+// GrantResetUsed 清零**全部批次**的已用量
 func (a *App) GrantResetUsed(userID int) error {
-	return a.grantStore().ResetUsed(userID)
+	return a.grantStore().ResetUsedAll(userID)
+}
+
+// GrantResetUsedBatch 清零**指定批次**的已用量
+func (a *App) GrantResetUsedBatch(userID, batchID int) error {
+	return a.grantStore().ResetUsedBatch(userID, batchID)
+}
+
+// GrantSetUsedBatch 直接设置指定批次的已用量（人工校正 / 端到端验证用）
+//
+// 正常消耗走 GrantConsume 的 FIFO 原子自增；这个入口用于「把额度改成已用尽」
+// 这种人工操作（UpdateBatch 刻意不覆盖 token_used）。
+func (a *App) GrantSetUsedBatch(userID, batchID int, used int64) error {
+	return a.grantStore().SetUsedBatch(userID, batchID, used)
 }
 
 // ---------------------------------------------------------------- 适配器

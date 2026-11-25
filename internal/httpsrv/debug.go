@@ -174,11 +174,19 @@ func recoverPanic(next http.Handler) http.Handler {
 				"ok":    false,
 				"error": "服务器内部错误",
 			}
-			// panic 发生在最外层中间件，此时拿不到「是不是管理端」的标记
-			// （markAdminResponse 在更内层）。这里保守处理：堆栈只写日志，
-			// 不放进响应体——日志里有完整堆栈，排查并无损失，
-			// 而返回给客户端会让任何能触发 panic 的人看到内部结构。
-			_ = stack
+			// 堆栈写进 debug.log（调试浮层要能看到原始错误与调用栈）。
+			//
+			// 缺陷（2026-11-25 修复）：这里原先只有 `_ = stack`——堆栈被
+			// 显式丢弃，只打到了进程 stdout。于是「调试模式的内容列表」
+			// 里 panic 类错误永远只有一句「服务器内部错误」，看不到任何
+			// 原始信息。用户反馈「不显示原始错误」的两个根因之一。
+			//
+			// 安全性：堆栈只进 debug.log（本地文件、仅管理员可读），
+			// **不放进响应体**——否则任何能触发 panic 的人都能看到内部结构。
+			// 这正是原注释想守住的原则，只是实现时把「不返回」误做成了
+			// 「也不记录」。
+			logRequestError(r, http.StatusInternalServerError,
+				"panic: "+truncRunes(fmt.Sprint(rec), 500), "", truncRunes(stack, 4000))
 			writeJSON(w, http.StatusInternalServerError, body)
 		}()
 		next.ServeHTTP(w, r)

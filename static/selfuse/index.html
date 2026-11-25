@@ -6,8 +6,15 @@
 <title>API 聚合网站 · 一套接口接入全部 AI 模型</title>
 <meta name="description" content="把多个 AI 服务商聚合成一套 OpenAI 兼容接口。同一地址、同一密钥，支持 chat/completions、responses 与 Anthropic messages，多上游自动容灾。">
 <script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
-<link rel="stylesheet" href="/static/css/home-theme.css">
-<link rel="stylesheet" href="/static/css/home-sections.css">
+<link rel="stylesheet" href="/static/css/home-theme.css?v=2">
+<link rel="stylesheet" href="/static/css/home-sections.css?v=4">
+<!-- 数据条 / 模型清单 / FAQ 的样式住在这两个文件里：
+     自用版页面同样用了 .stats / .model-grid / .faq，不引入就是裸样式
+     （旧版漏了这两条，导致数据条与 FAQ 在这页一直是浏览器默认排版）。 -->
+<link rel="stylesheet" href="/static/css/home-sections-pricing.css?v=4">
+<link rel="stylesheet" href="/static/css/home-sections-faq.css?v=4">
+<link rel="stylesheet" href="/static/css/docs-content-2.css?v=1">
+<link rel="stylesheet" href="/static/css/home-trust.css?v=1">
 </head>
 <body>
 
@@ -30,6 +37,7 @@
     </p>
     <div class="hero-cta rv rv-4">
       <a class="btn btn-primary" href="/user/login.html">登录使用 →</a>
+      <a class="btn btn-ghost" href="#usage">三分钟接入</a>
     </div>
     <div class="hero-api rv rv-6">
       <span class="hero-api-label">接口地址</span>
@@ -43,23 +51,25 @@
     </div>
   </div>
 
-  <div class="pipe rv rv-3" aria-label="上游汇聚示意">
-    <div class="pipe-head">
-      <span>UPSTREAM CHANNELS</span>
-      <span class="live"><i></i>LIVE</span>
-    </div>
-    <div class="channels" id="pipe-ch">
-      <div class="ch" style="opacity:.55"><span class="ch-name">加载中</span><span class="ch-bar"></span></div>
-    </div>
-    <div class="pipe-bus">
-      <span class="bus-label">ROUTER</span>
-      <span class="flow"></span>
-      <span class="bus-out">/v1 → 统一输出</span>
-    </div>
+</section>
+
+<!-- ============ 兼容客户端信任带 ============ -->
+<section class="trust" id="clients">
+  <div class="trust-label">填上地址就能用</div>
+  <div class="trust-row">
+    <span class="trust-item"><i></i>Cursor</span>
+    <span class="trust-item"><i></i>Claude Code</span>
+    <span class="trust-item"><i></i>Cherry Studio</span>
+    <span class="trust-item"><i></i>OpenWebUI</span>
+    <span class="trust-item"><i></i>OpenAI SDK</span>
+    <span class="trust-item"><i></i>Anthropic SDK</span>
+    <span class="trust-item"><i></i>Vercel AI SDK</span>
+    <span class="trust-item"><i></i>LangChain</span>
   </div>
 </section>
 
 <!-- ============ 数据条 ============ -->
+<!-- 自用模式不展示「可用模型」数字之外的运营指标，只留渠道/模型/协议三项 -->
 <section class="stats" id="stats">
   <div class="stat">
     <span class="stat-num" id="st-src">—</span>
@@ -74,8 +84,8 @@
     <span class="stat-lbl">兼容协议</span>
   </div>
   <div class="stat">
-    <span class="stat-num">99<span class="stat-unit">.9%</span></span>
-    <span class="stat-lbl">故障自动切换</span>
+    <span class="stat-num">SSE</span>
+    <span class="stat-lbl">流式响应</span>
   </div>
 </section>
 
@@ -95,38 +105,9 @@
 <script>SiteUsage.render();</script>
 
 <!-- ============ 特性 ============ -->
-<section class="section" id="features">
-  <div class="sec-head">
-    <div class="sec-kicker">Features</div>
-    <h2 class="sec-title">为「聚合」而设计</h2>
-  </div>
-  <div class="grid-feat">
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
-      <div><h3>三协议互通</h3><p>OpenAI 的 chat/completions、responses 与 Anthropic 的 messages 相互转换，上游是哪种协议都能接。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6M12 9v6"/></svg></div>
-      <div><h3>自动选模型</h3><p>不传 model（或传 auto）时，在你密钥可用的档位内自动分配模型，失败自动换下一个。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3.2"/></svg></div>
-      <div><h3>用量与成本可见</h3><p>逐请求记录输入 / 输出 / 缓存命中 token，个人中心可按天、按模型查看消耗与金额。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/><circle cx="17" cy="6" r="2.2"/><circle cx="14" cy="12" r="2.2"/><circle cx="20" cy="18" r="2.2"/></svg></div>
-      <div><h3>多上游容灾</h3><p>优先渠道失败、限流或超时，自动切到同档位备用渠道；同平台多账号按密钥轮换分摊压力。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 6.2L21 9l-5 4.4 1.6 6.6-5.6-3.6L6.4 20 8 13.4 3 9l6.6-.8z"/></svg></div>
-      <div><h3>密钥档位隔离</h3><p>密钥按档位授权，只能调用对应档位的模型，跨档位直接拒绝。</p></div>
-    </div>
-    <div class="feat">
-      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.5 8-10V5l-8-3-8 3v7c0 6.5 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg></div>
-      <div><h3>限流与审计</h3><p>密钥级日限额、账号与 IP 维度的每分钟限速；每个请求留痕，可按密钥、模型、状态追溯。</p></div>
-    </div>
-  </div>
-</section>
+<!-- 与文档中心共用同一份内容：由 doc-features.js 渲染 -->
+<script src="/static/js/doc-features.js?v=1"></script>
+<script>DocFeatures.render({ id: 'features', lead: '', sectionClass: 'section' });</script>
 
 <!-- ============ 常见问题 ============ -->
 <section class="section" id="faq">
@@ -176,7 +157,9 @@
 <!-- 页脚：由 site-header.js 统一渲染 -->
 <script>SiteHeader.renderFooter();</script>
 
-  <script src="/static/js/home-selfuse.js"></script>
+  <script src="/static/js/theme-toggle.js?v=1"></script>
+  <script src="/static/js/home-selfuse.js?v=3"></script>
+  <script>ThemeToggle.init();</script>
 
 <script src="/static/js/table-scroll.js"></script>
 </body>

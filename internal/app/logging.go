@@ -45,4 +45,34 @@ type LogParams struct {
 	// upstream_model / finish_reason / tool_calls_count / model_identity_changed 等。
 	// 为 nil 时这些列一律写 NULL（开关关闭时的默认路径）。
 	Quality map[string]any
+
+	// ErrorSource 错误来源（upstream / platform / network，空 = 未判定）
+	//
+	// 由调用方按「这次失败发生在哪一层」判定后传入：
+	//   upstream —— 上游真的返回了 HTTP 错误（我们把它的状态码透传出去）
+	//   platform —— 我们自己拒绝（冷却/无源/参数校验/密钥无效）
+	//   network  —— 没拿到上游 HTTP 响应（连接失败、超时、客户端断开）
+	//
+	// 为什么不让 LogRequest 自己猜：只有调用现场知道 at.HTTP 是上游给的
+	// 还是我们兜底写的（chatWriteFailure 里 code<400 时会改成 502）。
+	// 在日志层反推必然出错，而这正是要区分的东西。
+	ErrorSource string
+}
+
+// 错误来源常量（写入 request_logs.error_source）
+const (
+	// ErrSourceUpstream 上游返回了 HTTP 错误，我们把它的状态码透传给客户端
+	ErrSourceUpstream = "upstream"
+	// ErrSourcePlatform 本站自己拒绝（冷却/无源/参数校验/密钥无效）
+	ErrSourcePlatform = "platform"
+	// ErrSourceNetwork 没拿到上游 HTTP 响应（连接失败/超时/客户端断开）
+	ErrSourceNetwork = "network"
+)
+
+// dbErrSource 错误来源入库值：空串写 NULL（无错误或未判定）
+func dbErrSource(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }

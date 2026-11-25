@@ -137,7 +137,16 @@
   flex: 1 1 100%; justify-content: flex-end; gap: 10px;
   padding-top: 6px; border-top: 1px dashed var(--line-soft);
 }
-.modal-src .model-item .mi-meta label { font-size: 11px; }
+/* 勾选项（免费/图片/编程/聊天）的文字字号。
+   ------------------------------------------------------------
+   2026-11-25 修复：原规则写成 `.modal-src .model-item .mi-meta label`，
+   它同时命中了**能力字段的浮动标签**（.flabel > label），把标签字号
+   从 9.5px 顶回 11px —— 标签变高，压到输入文字上，模型列表那排
+   小输入框因此依旧重叠看不清。
+   现在把范围收窄到勾选项：勾选项是 `label > input[type=checkbox]` 结构，
+   浮动标签是 `input + label` 结构，用 :has(> input[type=checkbox])
+   精确区分两者。 */
+.modal-src .model-item .mi-meta label:has(> input[type="checkbox"]) { font-size: 11px; }
 .modal-src .model-item input[type="text"] { width: 56px; }
 
 /* ---------- 页脚按钮 ---------- */

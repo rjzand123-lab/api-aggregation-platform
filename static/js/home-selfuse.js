@@ -53,33 +53,11 @@
   });
 })();
 
-/* 日间/夜间主题切换（与后台共用 localStorage 键） */
+/* 动态数据：模型清单 + 渠道数
+   ------------------------------------------------------------
+   Hero 右侧的渠道面板已随首页重构移除，renderPipe / renderPipeError
+   一并删除（DOM 不存在，留着是死代码）。 */
 (function () {
-  var KEY = 'apigw-theme';
-  var ICONS = {
-    dark: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
-    light: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>'
-  };
-  var btn = document.getElementById('theme-toggle');
-  var cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-  function apply(t) {
-    cur = t;
-    document.documentElement.setAttribute('data-theme', t);
-    try { localStorage.setItem(KEY, t); } catch (e) {}
-    if (btn) {
-      btn.innerHTML = t === 'dark' ? ICONS.light : ICONS.dark;
-      btn.setAttribute('aria-label', t === 'dark' ? '切换到日间模式' : '切换到夜间模式');
-    }
-  }
-  if (btn) {
-    apply(cur);
-    btn.addEventListener('click', function () { apply(cur === 'dark' ? 'light' : 'dark'); });
-  }
-})();
-
-/* 动态数据：上游渠道 / 模型清单 */
-(function () {
-  var pipe = document.getElementById('pipe-ch');
   var grid = document.getElementById('model-grid');
 
   function esc(s) {
@@ -87,20 +65,14 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  /* ① 上游渠道管道（Hero 右侧，最多 5 条） */
-  function renderPipe(list) {
-    if (!pipe) return;
-    pipe.innerHTML = list.length ? list.slice(0, 5).map(function (s) {
-      var model = (s.models || [])[0] || '';
-      var b = (Math.min(Math.max(+s.tier || 0, 0), 2)) + 1;
-      return '<div class="ch"><span class="ch-name">' + esc(s.name) + '</span>' +
-        '<span class="ch-bar"><i class="b' + b + '"></i></span>' +
-        '<span class="ch-num">' + esc(model) + '</span></div>';
-    }).join('') : '<div class="ch"><span class="ch-name">暂无配置</span><span class="ch-bar"></span></div>';
+
+  function setNum(id, val) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = val;
   }
 
-  /* ② 模型清单：只展示可直接调用的模型名；多源冗余用一个极简计数点表示，
-        不展示上游渠道名（渠道信息在 Hero 管道里已经表达过一次，重复反而干扰阅读） */
+  /* 模型清单：只展示可直接调用的模型名；多源冗余用一个极简计数点表示，
+     不展示上游渠道名（渠道信息在数据条里已经表达过一次，重复反而干扰阅读） */
   function renderModels(models) {
     if (!grid) return;
     if (!models.length) { grid.innerHTML = '<div class="empty">暂未配置任何模型</div>'; return; }
@@ -112,12 +84,19 @@
         (multi ? '<span class="model-cnt" title="有 ' + n + ' 条渠道可提供，故障自动切换">' + n + '</span>' : '') +
       '</div>';
     }).join('');
-    var st = document.getElementById('st-model');
-    if (st) st.textContent = models.length;
+    setNum('st-model', models.length);
   }
 
   fetch('/api/public.php?route=models').then(function (r) { return r.json(); }).then(function (d) {
     renderModels((d && d.data && d.data.models) || []);
   }).catch(function () {
     if (grid) grid.innerHTML = '<div class="empty">模型清单加载失败，请刷新重试</div>';
-  });})();
+  });
+
+  /* 渠道数（面板已移除，只留数据条数字） */
+  fetch('/api/public.php?route=sources').then(function (r) { return r.json(); }).then(function (d) {
+    setNum('st-src', ((d && d.data && d.data.sources) || []).length);
+  }).catch(function () {
+    setNum('st-src', '—');
+  });
+})();

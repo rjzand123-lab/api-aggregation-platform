@@ -74,8 +74,11 @@ const SourceAccountDeviceCheckin = (() => {
     if (el.textContent !== txt) el.textContent = txt;
     // 一律显示：空状态本身就是要传达的信息（以前空就隐藏 → 看起来像故障）
     el.style.display = '';
-    el.dataset.signed = saved && Number(row.dataset.checkinAt) > 0 ? '1' : '0';
     const st = row.dataset.checkinState || '';
+    // 徽标绿/橙的判据必须同时看「时间」和「状态」：
+    // 只看时间戳>0 时，签到失败也会点亮绿点，把失败伪装成「今天已签」。
+    const ok = st === 'claimed' || st === 'already';
+    el.dataset.signed = saved && Number(row.dataset.checkinAt) > 0 && ok ? '1' : '0';
     el.title = saved
       ? ('最近签到：' + txt + (st ? '（' + stateText(st) + '）' : ''))
       : '该账号尚未保存，保存后可看到最近签到时间';

@@ -99,9 +99,10 @@ func (s *Server) walletSpent(uid int, todayStart, monthStart string) (map[string
 	total := moneyOf(row["total"])
 	today := moneyOf(row["today"])
 	month := moneyOf(row["month"])
-	tParts := s.App.BillingSpendParts(uid, "", total)
-	dParts := s.App.BillingSpendParts(uid, todayStart, today)
-	mParts := s.App.BillingSpendParts(uid, monthStart, month)
+	// 三个时间段一次算完：原实现分三次调用，每次都要把 balance_logs
+	// 按 (source_id, model) 重新聚合一遍，钱包页因此有三倍开销。
+	parts := s.App.BillingSpendPartsTriple(uid, todayStart, monthStart, [3]float64{total, today, month})
+	tParts, dParts, mParts := parts[0], parts[1], parts[2]
 
 	return map[string]any{
 		"total": total, "today": today, "month": month,

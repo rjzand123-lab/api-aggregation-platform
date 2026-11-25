@@ -23,9 +23,23 @@ type PriceRule struct {
 	Input        float64
 	Output       float64
 	Cached       float64
-	AutoFamily   bool
-	FamilyNote   string
-	OffpeakUsed  bool
+	AutoFamily  bool
+	FamilyNote  string
+	OffpeakUsed bool
+
+	// 峰谷缓存用字段：缓存里存「高峰基准价」，每次读取时按当前时刻重新套用。
+	//
+	// 为什么需要这些：BillingPrice 现在有 2 秒缓存，而高峰/空闲是整点切换的
+	// 事件——若在 11:59:59 缓存了高峰价，12:00:01 命中缓存会继续按高峰计费。
+	// 因此缓存里保存两套价，由 applyOffpeakIfNeeded 现场选。
+	PeakInput     float64
+	PeakOutput    float64
+	PeakCached    float64
+	OffpeakInput  float64
+	OffpeakOutput float64
+	OffpeakCached float64
+	// HasOffpeak 该规则是否配了谷价（未配则全天同价）
+	HasOffpeak bool
 }
 
 // BillingEnforced 余额拦截开关（0=只记账不拦截，1=余额不足直接拒）

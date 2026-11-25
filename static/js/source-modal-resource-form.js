@@ -137,8 +137,14 @@ const SourceModalResourceForm = (() => {
               <p class="fld-hint">如 {"X-Api-Key":"sk-xxx"}</p>
             </div>
             <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
-              <input type="number" name="context_budget_chars" min="0" max="2000000" step="1000" value="${App.esc(v(src?.context_budget_chars))}" placeholder=" ">
-              <p class="fld-hint">留空 = 不裁剪</p>
+              <!-- step="any" 而不是 step="1000"（2026-11-25 修复「无法保存」）：
+                   step=1000 时填 500、12345 这类非千位倍数的值，浏览器原生校验
+                   会判定 stepMismatch 并**静默阻止整个表单提交**，提示还是英文的
+                   "Constraints not satisfied"，管理员完全不知道哪里错了。
+                   预算本来就是任意字符数，没有「必须整千」的语义，
+                   因此放开 step，由后端做范围钳制。 -->
+              <input type="number" name="context_budget_chars" min="0" max="2000000" step="any" value="${App.esc(v(src?.context_budget_chars))}" placeholder=" ">
+              <p class="fld-hint">留空 = 不裁剪；填任意字符数即可</p>
             </div>
             <div class="fld"><label>会话粘性 <span class="fld-tip">同一对话固定用同一密钥</span></label>
               <select name="session_affinity">

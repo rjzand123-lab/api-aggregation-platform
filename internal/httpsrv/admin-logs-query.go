@@ -63,7 +63,7 @@ func (s *Server) logQueryRows(whereSQL string, args []any, per, page int) []map[
 		        r.trim_applied, r.trimmed_messages_count, r.tools_count, r.tool_calls_count,
 		        r.attempt_count, r.response_state, r.protocol_findings,
 		        r.model_identity_changed, r.identity_change_reason, r.parameter_profile,
-		        r.payload_path, r.recv_at, r.sent_at, r.resp_at,
+		        r.payload_path, r.recv_at, r.sent_at, r.resp_at, r.error_source,
 		        (r.request_body IS NOT NULL AND r.request_body <> '') AS has_inline_body
 		 FROM request_logs r
 		 LEFT JOIN client_keys c ON c.id = r.client_key_id

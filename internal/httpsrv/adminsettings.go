@@ -45,6 +45,12 @@ func (s *Server) adminSettingsExt(w http.ResponseWriter, r *http.Request, route 
 		s.adminSettingsExtDebugLog(w, r)
 	case "debug_clear_log":
 		s.adminSettingsExtDebugClearLog(w, r)
+	case "log_retention_settings":
+		s.adminSettingsExtLogRetentionSettings(w, r)
+	case "log_retention_set":
+		s.adminSettingsExtLogRetentionSet(w, r)
+	case "log_purge_now":
+		s.adminSettingsExtLogPurgeNow(w, r)
 	}
 }
 

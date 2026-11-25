@@ -52,6 +52,9 @@ func (a *App) RelayCronRun() RelayCronSummary {
 			st := a.RelayStateGet(acc.SourceID, acc.AccountKey)
 
 			// 首次发现该账号：默认开启全天随机签到
+			//
+			// 注意这里是「首次发现」而不是「每次同步」：状态行已存在时绝不覆盖
+			// 用户的开关（st.Protocol != "" 走下面的 else 分支）。
 			if st.Protocol == "" {
 				next := RelayScheduleNext(now.Unix(), "00:00", "23:59", a.Loc())
 				_ = a.RelayStateUpsert(acc.SourceID, acc.AccountKey, map[string]any{
@@ -131,37 +134,55 @@ func (a *App) RelayCronRun() RelayCronSummary {
 	}
 
 	// 签到：按下次时间排序，取前 3（最先到的优先）
+	//
+	// 预算：签到成功后还会顺手打一次积分接口，那是**额外的上游请求**。
+	// 必须把它计入 RelayCreditsPerRun 的剩余配额，否则单轮最多会打
+	// 3（签到）+ 2（积分任务）+ 3（签到后刷新）= 8 次上游请求，
+	// 既吃上游额度也更容易触发限流。这里用同一份预算记账。
+	creditsLeft := RelayCreditsPerRun - minInt(len(creditTasks), RelayCreditsPerRun)
 	sortCheckinTasks(checkinTasks)
 	for i := 0; i < len(checkinTasks) && i < RelayCheckinPerRun; i++ {
 		t := checkinTasks[i]
+		// 跨进程抢占：与备用站共用同一张表时，这里保证「同一账号今天只签一次」。
+		// 入队条件在 Go 侧已判过一遍，但两个进程会同时判成「该签」，
+		// 必须在库层面用原子 UPDATE 决出唯一赢家（见 RelayCheckinClaim）。
+		if !a.RelayCheckinClaim(t.sid, t.key, now.Unix()) {
+			continue
+		}
 		r := a.RelayAccountCheckin(t.protocol, t.plain, t.keyID)
 
 		// 已了结 → 下一个自然日窗口内随机；失败 → 今天窗口内 30 分钟后重试
-		settled := r.State == "claimed" || r.State == "already" ||
-			r.State == "unsupported" || r.State == "disabled"
+		// （注意 RelayScheduleNextDay 的语义差异，见 relayschedule.go）
+		settled := RelayCheckinSettled(r.State)
 		var next int64
 		if settled {
-			next = RelayScheduleNext(now.Unix()+86400, t.start, t.end, a.Loc())
+			next = RelayScheduleNextDay(now.Unix(), t.start, t.end, a.Loc())
 		} else {
 			next = RelayScheduleRetry(now.Unix(), t.start, t.end, a.Loc())
 		}
+		// 失败时 last_checkin_date 会被写成 NULL（见 RelayStateSaveCheckin），
+		// 于是今天仍可重试——这正是「失败 30 分钟后重试」能生效的前提。
 		_ = a.RelayStateSaveCheckin(t.sid, t.key, r.State, r.Message, &next)
 
 		if r.State == "claimed" || r.State == "already" {
 			sum.Checkin++
-			// 签到可能刚发放积分：立刻刷新，让账号旁边的数字当场恢复
-			cr := a.RelayAccountCredits(t.protocol, t.plain, t.keyID)
-			if cr.OK {
-				cv := map[string]any{
-					"remain":   cr.Remain,
-					"total":    cr.Total,
-					"consumed": cr.Consumed,
-					"ratio":    cr.Ratio,
+			// 签到可能刚发放积分：立刻刷新，让账号旁边的数字当场恢复。
+			// 只有在本轮积分预算还有余量时才打，避免超出上游调用预算。
+			if creditsLeft > 0 {
+				cr := a.RelayAccountCredits(t.protocol, t.plain, t.keyID)
+				creditsLeft--
+				if cr.OK {
+					cv := map[string]any{
+						"remain":   cr.Remain,
+						"total":    cr.Total,
+						"consumed": cr.Consumed,
+						"ratio":    cr.Ratio,
+					}
+					if len(cr.Packages) > 0 {
+						cv["packages"] = cr.Packages
+					}
+					_ = a.RelayStateSaveCredits(t.sid, t.key, cv, "")
 				}
-				if len(cr.Packages) > 0 {
-					cv["packages"] = cr.Packages
-				}
-				_ = a.RelayStateSaveCredits(t.sid, t.key, cv, "")
 			}
 		} else {
 			sum.CheckinFailed++

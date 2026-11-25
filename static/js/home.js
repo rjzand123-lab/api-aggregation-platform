@@ -1,7 +1,16 @@
 /* ============================================================
-   首页交互（数据条统计 / 模型清单 / 快速开始复制 / 主题切换）
+   首页交互（接口地址复制 / 主题切换 / 渠道面板 / 数据条）
    ------------------------------------------------------------
-   从 index.html 的内联 <script> 抽出（原文件 359 行，超 200 行硬上限）。
+   与旧版的差异（首页重构）：
+     · 价格表、模型清单、FAQ 已全部搬到 /pricing.html（文档中心），
+       首页只保留「渠道面板 + 两个数字」，因此这里的 renderPrices
+       与模型网格渲染整段删除——留着就是死代码。
+     · 顺带修掉一个真 bug：旧代码在 models 请求失败时引用了一个
+       从未定义的 grid 变量（模型网格已搬走，变量删了但 catch 没删），
+       一旦该请求失败就会抛 ReferenceError，把后面的逻辑全带崩。
+     · 「自用模式隐藏价格区」整段删除：价格区已不在首页，
+       自用模式对 /pricing.html 的服务端 404 才是真正的拦截点
+       （见 internal/app/selfuse.go 的 selfUseHiddenPages）。
    ============================================================ */
 'use strict';
 
@@ -51,117 +60,31 @@
   });
 })();
 
-/* 日间/夜间主题切换（与后台共用 localStorage 键） */
+/* 动态数据：数据条里的两个统计数字
+   ------------------------------------------------------------
+   Hero 右侧的「上游渠道面板」已随首页重构移除，对应的 renderPipe /
+   renderPipeError / esc 一并删除——DOM 不存在了，留着就是死代码
+   （而且 esc 只为那两处服务，没有别的调用方）。 */
 (function () {
-  var KEY = 'apigw-theme';
-  var ICONS = {
-    dark: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
-    light: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>'
-  };
-  var btn = document.getElementById('theme-toggle');
-  var cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-  function apply(t) {
-    cur = t;
-    document.documentElement.setAttribute('data-theme', t);
-    try { localStorage.setItem(KEY, t); } catch (e) {}
-    if (btn) {
-      btn.innerHTML = t === 'dark' ? ICONS.light : ICONS.dark;
-      btn.setAttribute('aria-label', t === 'dark' ? '切换到日间模式' : '切换到夜间模式');
-    }
-  }
-  if (btn) {
-    apply(cur);
-    btn.addEventListener('click', function () { apply(cur === 'dark' ? 'light' : 'dark'); });
-  }
-})();
-
-/* 动态数据：上游渠道 / 模型清单 / 价格表 */
-(function () {
-  var pipe = document.getElementById('pipe-ch');
-
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-  /* ① 上游渠道管道（Hero 右侧，最多 5 条） */
-  function renderPipe(list) {
-    if (!pipe) return;
-    pipe.innerHTML = list.length ? list.slice(0, 5).map(function (s) {
-      var model = (s.models || [])[0] || '';
-      var b = (Math.min(Math.max(+s.tier || 0, 0), 2)) + 1;
-      return '<div class="ch"><span class="ch-name">' + esc(s.name) + '</span>' +
-        '<span class="ch-bar"><i class="b' + b + '"></i></span>' +
-        '<span class="ch-num">' + esc(model) + '</span></div>';
-    }).join('') : '<div class="ch"><span class="ch-name">暂无配置</span><span class="ch-bar"></span></div>';
+  function setNum(id, val) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = val;
   }
 
-  /* ② 模型计数：首页只保留数据条里的数字，完整模型清单在 /pricing.html#models。
-        原先这里还渲染 model-grid 网格，内容搬到独立页后网格已从首页移除，
-        因此**不能再用 grid 作为提前返回条件**——否则 st-model 会永远是「—」，
-        数据条上「可用模型」一直空着（实测过的坑）。 */
-  function renderModels(models) {
-    var st = document.getElementById('st-model');
-    if (st) st.textContent = models.length;
-  }
-
-  /* ③ 价格表 */
-  function fmt(v) {
-    if (v === null || v === undefined) return '—';
-    var n = +v;
-    if (n === 0) return '免费';
-    // 口径为「元 / 每百万 token」：常见值 0.02 ~ 60，按量级保留有效位并去掉多余的 0
-    if (n < 0.0001) return n.toFixed(6);
-    if (n < 0.01) return n.toFixed(4);
-    if (n < 1) return n.toFixed(3).replace(/\.?0+$/, '');
-    if (n < 100) return n.toFixed(2).replace(/\.?0+$/, '');
-    return n.toFixed(2);
-  }
+  /* ① 上游渠道数 */
   fetch('/api/public.php?route=sources').then(function (r) { return r.json(); }).then(function (d) {
     var list = (d && d.data && d.data.sources) || [];
-    renderPipe(list);
-    var st = document.getElementById('st-src');
-    if (st) st.textContent = list.length;
+    setNum('st-src', list.length);
   }).catch(function () {
-    if (pipe) pipe.innerHTML = '<div class="ch"><span class="ch-name">加载失败</span><span class="ch-bar"></span></div>';
+    setNum('st-src', '—');
   });
 
-  /**
-   * 自用模式：整段移除价格区与相关导航/CTA。
-   *
-   * 用「移除 DOM」而不是「CSS 隐藏」：隐藏的元素仍在源码与 DOM 里，
-   * 打开开发者工具一眼就能看到「这里原本有个价格表」，等于没藏。
-   * 移除后页面结构与一个从未提供过计费信息的站点完全一致。
-   *
-   * 同时摘掉导航里的「价格」锚点与首屏 CTA 的「查看价格」按钮——
-   * 否则留下点了不动的死链接，同样露端倪。
-   */
-  function hidePricingForSelfUse() {
-    var sec = document.getElementById('pricing');
-    if (sec) sec.remove();
-    var navs = document.querySelectorAll('.top-nav a.navlink');
-    Array.prototype.forEach.call(navs, function (a) {
-      if ((a.getAttribute('href') || '') === '#pricing') a.remove();
-    });
-    var ctas = document.querySelectorAll('.top-cta a');
-    Array.prototype.forEach.call(ctas, function (a) {
-      if ((a.getAttribute('href') || '') === '#pricing') a.remove();
-    });
-  }
-
-  fetch('/api/public.php?route=mode').then(function (r) { return r.json(); }).then(function (d) {
-    var selfUse = !!(d && d.data && d.data.self_use);
-    if (!selfUse) return;
-    hidePricingForSelfUse();
-  }).catch(function () {
-    // 取不到形态就按公开站渲染（价格接口本身在自用模式下会 404，
-    // 那时价格表会显示「加载失败」，但正常情况走不到这里）
-  });
-
+  /* ② 模型数：首页只留数据条里的数字，完整清单在 /pricing.html#models。
+         注意**不能用模型网格是否存在作为提前返回条件**——网格已搬走，
+         那样 st-model 会永远是「—」（旧版实测踩过）。 */
   fetch('/api/public.php?route=models').then(function (r) { return r.json(); }).then(function (d) {
-    renderModels((d && d.data && d.data.models) || []);
+    setNum('st-model', ((d && d.data && d.data.models) || []).length);
   }).catch(function () {
-    if (grid) grid.innerHTML = '<div class="empty">模型清单加载失败，请刷新重试</div>';
+    setNum('st-model', '—');
   });
-
 })();

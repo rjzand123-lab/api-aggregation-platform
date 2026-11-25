@@ -230,3 +230,45 @@
 - **文件**：internal/app/grantbridge.go
 - **文件**：internal/app/usergrant/grant_test.go
 - **更新**：2026-11-24
+
+## Scrollspy 必须实时测量（IntersectionObserver entry 是快照）
+- **结论**：文档页目录 Scrollspy 不能用 entry.boundingClientRect.top 累积判断：IO 只在状态翻转时回调，entry 的 rect 是那一刻快照，累积使用会拿到过期位置（表现为滚到 FAQ 高亮仍停在 pricing、或跳回首节）。正确做法是 IO 只当触发信号，回调里对全部 section 实时 getBoundingClientRect()；判定取「top 最大且 ≤ 顶栏阈值」的那一节（写成取最小是反的）。
+- **依据**：2026-11-25 重构时发现并修复；IntersectionObserver 快照陷阱为通用前端知识。
+- **文件**：static/js/docs-toc.js
+- **文件**：pricing.html
+- **更新**：2026-11-25
+
+## 首页 JS 两个已修复缺陷（未定义 grid / renderPipe 无人调用）
+- **结论**：公开首页两个既存前端缺陷已在 2026-11-25 重构中修复：①home.js 的 models 请求 catch 里引用了已删除的 grid 变量（模型网格搬走后变量删了但 catch 没删），该请求一旦失败就抛 ReferenceError 把后续逻辑全带崩；②home-selfuse.js 的 renderPipe 定义了却从未被调用，导致自用版 Hero 右侧渠道面板永远停在「加载中」。改首页 JS 时注意这两个点别再退回。
+- **依据**：2026-11-25 修复 home.js 与 home-selfuse.js 两处实际缺陷。
+- **文件**：static/js/home.js
+- **文件**：static/js/home-selfuse.js
+- **更新**：2026-11-25
+
+## 仅反代额度被三处逻辑漏掉（ExtraOnlyTierMask / extraOn / 账号粒度）
+- **结论**：反代档（tier=4 / 反代协议）不参与位掩码，导致「仅反代额度」被三处逻辑漏掉（2026-11-25 修复）：①Client.ExtraOnlyTierMask 原本只算 EffectiveTierMask&^BaseTierMask，而反代权限走 RelayAllowed 独立通道、不在 EffectiveTierMask 里 → 免费用户持 tier_mask=16 时该值恒为 0；修法：当 RelayAllowed && !RelayOwned 时补 TierRelayBit。②SourceCandidatesSort 的 extraOn 原本把 tier>3 一律排除 → 反代源永远排普通源之后；修法：tier==TierRelay 或 IsRelaySource 时按 TierRelayBit 判定。③额度记账表 user_extra_grants 只有 user_id 粒度，**不记录消耗在哪个反代账号**，查账只能靠 request_logs.source_key_id 反推。
+- **依据**：2026-11-25 排查用户反馈「给了反代额度却不优先消耗」定位并修复。
+- **文件**：internal/app/auth.go
+- **文件**：internal/app/sources_part3.go
+- **文件**：internal/app/grantbridge.go
+- **文件**：internal/app/tiers.go
+- **更新**：2026-11-25
+
+## 调试浮层无原始错误的两处采集缺口
+- **结论**：调试浮层「看不到原始错误」不是前端问题，是后端两处从未采集（2026-11-25 修复）：①debugCapture 中间件调用 logRequestError 时 raw 恒传 ""，而前端 debug-overlay-render.js 有 e.raw 分支 → 「原始：」永不显示；修法：传响应体原文（truncRunes 截 4KB）。②recoverPanic 捕获了 stack 却用 `_ = stack` 丢弃，只打 stdout → panic 类错误在浮层里只有「服务器内部错误」；修法：logRequestError 写入 stack（截 4KB），仍不放进响应体。另注意 debug.log 只有调试开关打开且发生 4xx/5xx 才有内容，文件为 0 字节时先查开关（common/config.json 的 debug 字段 / 后台按钮）。
+- **依据**：2026-11-25 用户反馈「调试模式内容列表不显示原始错误」，定位到两处采集缺口。
+- **文件**：internal/httpsrv/debuglog_part3.go
+- **文件**：internal/httpsrv/debug.go
+- **文件**：static/js/debug-overlay-render.js
+- **更新**：2026-11-25
+
+## 日志自动过期 / 错误来源标记 / 钱包性能优化（2026-11-25）
+- **结论**：日志过期与错误来源（2026-11-25 新增）：①自动过期在 internal/app/logretention.go，settings 键 log_retain_days（默认 7）/ balance_log_retain_days（默认 15），调度器 maybePurgeExpiredLogs 用 Redis 日期标记保证每日一次；只删 request_logs 与 balance_logs，**绝不删** usage_daily/usage_totals/user_grant_batches（前者是「清明细后图表仍在」的基础）。越界值回落到默认而非边界值。②request_logs.error_source（upstream/platform/network）由 chat_part2.go 的 classifyErrorSource 判定，判据是 at.HTTP（上游真实状态码）而非对外 code——因为 chatWriteFailure 会把 code<400 改写成 502。502/429 本站和上游都会产生，不区分会导致排查方向反。③钱包性能：BillingPrice 加 2 秒 TTL 缓存（价表仅 32 行，6 处写入点逐个失效易漏故用自然过期）+ BillingSpendPartsTriple 把三次聚合合并为一次 + balance_logs 加 (user_id,type,created_at) 索引。
+- **依据**：2026-11-25 实施日志自动过期 + 错误来源标记 + 钱包性能优化。
+- **文件**：internal/app/logretention.go
+- **文件**：internal/httpsrv/adminsettings-logretention.go
+- **文件**：internal/httpsrv/chat_part2.go
+- **文件**：internal/app/billing_part2.go
+- **文件**：internal/app/billingspendparts.go
+- **文件**：static/js/admin-settings-logretention.js
+- **更新**：2026-11-25

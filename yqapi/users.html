@@ -10,13 +10,13 @@
 <link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
 <link rel="stylesheet" href="/static/css/admin-layout-base.css">
 <link rel="stylesheet" href="/static/css/admin-layout-components.css">
-<link rel="stylesheet" href="/static/css/admin-layout-models.css">
-<link rel="stylesheet" href="/static/css/admin-layout-forms.css">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=3">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=2">
 <link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=2">
 <link rel="stylesheet" href="/static/css/admin-layout-split-pane.css">
 <link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css">
-<link rel="stylesheet" href="/static/css/admin-components.css?v=8">
-<link rel="stylesheet" href="/static/css/form-floating-label.css?v=1">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=10">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=2">
 <link rel="stylesheet" href="/static/css/form-floating-label-compat.css">
 <link rel="stylesheet" href="/static/css/app.css?v=4">
 </head>
@@ -55,10 +55,13 @@
 <script src="/static/js/admin-user-billing-quota.js?v=1"></script>
 <script src="/static/js/admin-user-billing.js?v=2"></script>
 <!-- 额外额度弹窗分片 -->
-<script src="/static/js/admin-user-grant-util.js?v=1"></script>
-<script src="/static/js/admin-user-grant-form.js?v=1"></script>
-<script src="/static/js/admin-user-grant-actions.js?v=1"></script>
-<script src="/static/js/admin-user-grant.js?v=2"></script>
+<!-- num-unit-input.js 必须排在 grant-* 之前：actions 里的
+     upgradeLimitInputs() 会直接引用全局 NumUnitInput -->
+<script src="/static/js/num-unit-input.js?v=2"></script>
+<script src="/static/js/admin-user-grant-util.js?v=5"></script>
+<script src="/static/js/admin-user-grant-form.js?v=5"></script>
+<script src="/static/js/admin-user-grant-actions.js?v=5"></script>
+<script src="/static/js/admin-user-grant.js?v=5"></script>
 <!-- 设置弹窗分片 -->
 <script src="/static/js/admin-user-settings-form.js?v=1"></script>
 <script src="/static/js/admin-user-settings-actions.js?v=1"></script>

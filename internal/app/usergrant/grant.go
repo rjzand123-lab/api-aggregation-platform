@@ -107,16 +107,20 @@ func MaskTierNames(mask int) string {
 	return strings.Join(out, "+")
 }
 
-// Grant 一条用户额外额度记录（对应 user_extra_grants 一行）
+// Grant 一份用户额外额度记录（对应 user_extra_grant_batches 一行）
+//
+// 一个用户可以有**多行**（多份独立额度，各自到期），因此这个结构代表
+// 「一份」而不是「某用户的额度」。整体视角见 GrantSet。
 type Grant struct {
 	ID         int
 	UserID     int
-	TierMask   int    // 额外开放的档位（bit0=免费 bit1=中等 bit2=高级 bit3=付费）
+	TierMask   int    // 本份开放的档位（bit0=免费 bit1=中等 bit2=高级 bit3=付费 bit4=反代）
 	TokenLimit int64  // token 总额度，0 = 不限量
 	TokenUsed  int64  // 已用 token
 	DeductMode DeductMode
 	ExpireAt   string // 到期时间（站内时区 YYYY-MM-DD HH:MM:SS），空 = 永不过期
 	Enabled    bool
+	Remark     string // 备注：便于区分「哪一批是哪次赠送」
 }
 
 // RemainingTokens 剩余 token；不限量时返回 -1

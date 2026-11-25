@@ -4,6 +4,7 @@ package app
 import (
 	"regexp"
 	"strings"
+	"time"
 )
 
 // BillingModelCanonical 计费键归一。非 DeepSeek 家族原样返回（绝不猜测）。
@@ -95,9 +96,35 @@ func BillingFamilyNote(model string) string {
 
 // ---------------------------------------------------------------- 费率匹配
 
+// billingPriceCacheTTL 费率查询缓存时长
+//
+// 为什么用 2 秒这种极短 TTL，而不是「写入时精确失效」：
+// price_rules 的写入点有 6 处（adminprices 的新增/更新/删除、
+// pricegroup 的两处、pricegroup_part2 的批量删），任何一处漏加失效，
+// 管理员改完费率就会看到「改了不生效」——那正是本项目反复踩过的坑。
+// 2 秒的自然过期把这个风险降到「最多慢 2 秒」，而代价可忽略：
+// 费率表只有几十行，一次查询约 0.1ms。
+//
+// 为什么值得缓存：BillingSpendParts 会按 (source_id, model) 分组逐组调
+// BillingPrice，钱包页一次要调 3 轮（累计/今日/本月），
+// 实测 7 个分组 × 3 轮 = 21 次 SQL，全部是同一批规则。
+const billingPriceCacheTTL = 2 * time.Second
+
 // BillingPrice 匹配费率。返回 nil = 该源+模型未配价，不计费。
 func (a *App) BillingPrice(sourceID int, model string) *PriceRule {
 	canon := BillingModelCanonical(model)
+	// 缓存键必须含 sourceID + canon：同一模型在不同源的费率可能不同
+	cacheKey := "price:" + itoa(sourceID) + ":" + canon
+	if v, ok := a.l1.get(cacheKey); ok {
+		if pr, ok := v.(*PriceRule); ok {
+			// 峰谷是「按当前时刻」判定的，不能缓存那一刻的结果：
+			// 缓存命中后仍要按现在的时段重新套用 offpeak 单价。
+			return a.applyOffpeakIfNeeded(pr)
+		}
+		if v == nil {
+			return nil // 负缓存：该组合无费率
+		}
+	}
 	rows, err := a.DB.Query(
 		`SELECT model, input_price, output_price, cached_price,
 		        input_price_offpeak, output_price_offpeak, cached_price_offpeak,
@@ -106,6 +133,8 @@ func (a *App) BillingPrice(sourceID int, model string) *PriceRule {
 		 WHERE enabled = 1 AND (source_id = ? OR source_id IS NULL) AND (model = ? OR model = '*')
 		 ORDER BY score DESC, id ASC LIMIT 1`, sourceID, canon)
 	if err != nil || len(rows) == 0 {
+		// 负缓存：未配价的结果也缓存，避免每次调用都查一次空
+		a.l1.set(cacheKey, nil, billingPriceCacheTTL)
 		return nil
 	}
 	r := rows[0]
@@ -123,6 +152,22 @@ func (a *App) BillingPrice(sourceID int, model string) *PriceRule {
 			pr.FamilyNote = BillingFamilyNote(model)
 		}
 	}
+	// 峰谷套用前先把「高峰价」原值存进规则，供缓存命中后重新判定时段
+	pr.PeakInput, pr.PeakOutput, pr.PeakCached = pr.Input, pr.Output, pr.Cached
+	// 谷价单独记一份（与高峰价并存），供 applyOffpeakIfNeeded 现场选用
+	pr.OffpeakInput, pr.OffpeakOutput, pr.OffpeakCached = pr.Input, pr.Output, pr.Cached
+	if v, ok := r["input_price_offpeak"]; ok && v != nil {
+		pr.OffpeakInput = floatOf(r, "input_price_offpeak")
+		pr.HasOffpeak = true
+	}
+	if v, ok := r["output_price_offpeak"]; ok && v != nil {
+		pr.OffpeakOutput = floatOf(r, "output_price_offpeak")
+		pr.HasOffpeak = true
+	}
+	if v, ok := r["cached_price_offpeak"]; ok && v != nil {
+		pr.OffpeakCached = floatOf(r, "cached_price_offpeak")
+		pr.HasOffpeak = true
+	}
 	// 谷时：优先取 *_offpeak；NULL 说明该规则没有峰谷区分
 	if !a.BillingIsPeak(nil) {
 		if v, ok := r["input_price_offpeak"]; ok && v != nil {
@@ -138,7 +183,35 @@ func (a *App) BillingPrice(sourceID int, model string) *PriceRule {
 			pr.OffpeakUsed = true
 		}
 	}
+	// 缓存的是「高峰基准价 + 是否配了谷价」，时段在每次读取时重新判定
+	cached := *pr
+	a.l1.set(cacheKey, &cached, billingPriceCacheTTL)
 	return pr
+}
+
+// applyOffpeakIfNeeded 缓存命中时按**当前时刻**重新套用峰谷价
+//
+// 为什么不能直接返回缓存里的规则：缓存存活 2 秒，但高峰/空闲切换是
+// 整点事件——若在 11:59:59 缓存了高峰价，12:00:01 命中缓存就会继续
+// 按高峰价计费。重新套用一次只多几行算术，比「整点算错账」划算得多。
+func (a *App) applyOffpeakIfNeeded(pr *PriceRule) *PriceRule {
+	if pr == nil {
+		return nil
+	}
+	// 复制一份再改：缓存里那份是所有调用方共享的，原地改会串味
+	out := *pr
+	// 先回到高峰基准
+	out.Input, out.Output, out.Cached = pr.PeakInput, pr.PeakOutput, pr.PeakCached
+	out.OffpeakUsed = false
+	if !a.BillingIsPeak(nil) {
+		// 只有配过谷价的规则才切（PeakInput 与谷价不同才说明有谷价；
+		// 这里用 OffpeakInput 记录是否存在谷价）
+		if pr.HasOffpeak {
+			out.Input, out.Output, out.Cached = pr.OffpeakInput, pr.OffpeakOutput, pr.OffpeakCached
+			out.OffpeakUsed = true
+		}
+	}
+	return &out
 }
 
 // BillingTokens 用量

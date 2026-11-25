@@ -1,0 +1,95 @@
+/* ============================================================
+   文档页 · 左目录（Scrollspy）样式
+   ------------------------------------------------------------
+   从 docs-layout.css 拆出（原文件 213 行，超 200 行硬上限）。
+   目录的交互逻辑在 docs-toc.js，两者一一对应，单独成文件便于对照。
+
+   选中态用液态毛玻璃高亮（ui-conventions 要求），
+   颜色一律 var(--amber) 配 var(--panel)，深底浅字保证对比度。
+   ============================================================ */
+
+.doc-toc {
+  position: sticky;
+  /* 62px 是顶栏高度，留 20px 呼吸空间 */
+  top: 82px;
+  align-self: start;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.doc-toc-title {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 14px;
+}
+
+.doc-toc ul { list-style: none; margin: 0; padding: 0; }
+.doc-toc li { margin: 0; }
+
+.doc-toc a {
+  position: relative;
+  display: block;
+  padding: 7px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+  text-decoration: none;
+  border-radius: 7px;
+  border-left: 2px solid transparent;
+  transition: color .16s, background .16s, border-color .16s;
+}
+.doc-toc a:hover { color: var(--ink); background: var(--panel); }
+
+/* 当前区块：液态毛玻璃高亮 */
+.doc-toc a.active {
+  color: var(--amber);
+  background: rgba(var(--amber-rgb), .10);
+  border-left-color: var(--amber);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.doc-toc .toc-sub a { padding-left: 24px; font-size: 12.5px; }
+
+/* 窄屏的目录开关（宽屏隐藏） */
+.doc-toc-toggle { display: none; }
+
+/* ---------- 窄屏：目录折叠成面板 ---------- */
+@media (max-width: 980px) {
+  /* 折叠成可展开的面板，由按钮开合（不依赖点空白关闭） */
+  .doc-toc {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    padding: 0;
+  }
+  .doc-toc-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    gap: 10px;
+    padding: 12px 14px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+  }
+  .doc-toc-toggle:hover { color: var(--amber); }
+  .doc-toc-toggle .caret { transition: transform .2s; }
+  .doc-toc.open .doc-toc-toggle .caret { transform: rotate(180deg); }
+  .doc-toc-body { display: none; padding: 0 8px 10px; }
+  .doc-toc.open .doc-toc-body { display: block; }
+  .doc-toc-title { display: none; }
+}

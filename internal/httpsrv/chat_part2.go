@@ -13,6 +13,44 @@ import (
 // 为什么要单独做：早期只有成功路径写日志，导致「限流/无可用源」这类失败
 // 在 request_logs 里完全不可见——运维时看到的是「没有请求」，而不是「请求都失败了」。
 // 失败日志必须记录 status_code 与错误原因，才能判断是上游限流还是配置问题。
+// classifyErrorSource 判定这次失败发生在哪一层，用于日志的「来源」列
+//
+// 为什么要单独判定而不是看状态码：502 有两种来源——
+//   · 上游真的回了 502（透传）→ upstream
+//   · 我们没拿到任何 HTTP 响应（连接失败/客户端断开）→ network
+// 而 429 同样有两种：
+//   · 上游限流，我们把它的 429 透传 → upstream
+//   · 本站冷却/无源，自己写的 429 → platform
+//
+// 判据是 at.HTTP：它记录**上游实际返回的状态码**，没有响应时为 0。
+// 注意不能直接用 code（对外状态码）——chatWriteFailure 里 code<400 会被
+// 改写成 502，那时 code 已不是上游的真实状态。
+// resultOf 安全取出 res 里的上游尝试结果（res 可能为 nil）
+func resultOf(res *app.FailoverResult) *app.AttemptResult {
+	if res == nil {
+		return nil
+	}
+	return res.Result
+}
+
+func classifyErrorSource(at *app.AttemptResult, code int) string {
+	if at == nil {
+		// 没有尝试记录：选源阶段就失败了（无可用源/全部冷却）→ 本站产生
+		return app.ErrSourcePlatform
+	}
+	if at.HTTP == 0 {
+		// 上游没给状态码：连接失败、超时，或客户端主动断开
+		return app.ErrSourceNetwork
+	}
+	if at.HTTP >= 400 {
+		// 上游确实返回了错误码，我们透传 → 上游来源
+		return app.ErrSourceUpstream
+	}
+	// 上游成功但后续环节失败（如流式解析），归为本站
+	_ = code
+	return app.ErrSourcePlatform
+}
+
 func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model string, stream bool, code int, errMsg string, errBody []byte, q qualityMeta) {
 	if client == nil {
 		return
@@ -53,6 +91,7 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		TrimApplied:     q.TrimApplied,
 		TrimmedMsgCount: q.TrimmedMsgCount,
 		ToolsCount:      q.ToolsCount,
+		ErrorSource:     classifyErrorSource(resultOf(res), code),
 	}
 	go s.App.LogRequest(p)
 }

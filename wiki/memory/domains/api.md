@@ -56,3 +56,14 @@
 - **文件**：static/js/api.js
 - **文件**：static/js/admin-user-grant.js
 - **更新**：2026-11-23
+
+## 用户额外额度改为多批次独立记账（2026-11-25）
+- **结论**：额外额度从「一个用户一份」改为「多份、每份独立到期」。表 user_extra_grants（user_id 唯一键）已被 user_extra_grant_batches（user_id 普通索引）取代，老数据由 app.GrantBatchMigrateExtra 幂等搬迁（只搬新表里还没有该用户的记录，避免幽灵额度）。核心类型是 usergrant.GrantSet：Active(now) 过滤出「enabled && 未过期 && 未用尽」并按到期升序排列（= FIFO 扣减顺序，永不过期排最后）；TierMask 取各有效批次的并集；RemainingTokens 是各批剩余之和（任一不限量返回 -1）；Aggregate 产出「虚拟单份」让既有 20+ 处 a.UserGrant(uid) 调用点零改动。扣量 usergrant.Store.AddUsed 按 FIFO 分配到各批次（先到期的先扣，有限量批次扣满后溢出到下一批），不能简单对单行自增。路由：新增 user_grant_add（纯 INSERT 追加），user_grant_save/reset/del 改为必须传 batch_id 才能精确操作某一份，不传则作用于全部；batch_id 一律校验归属防越权。关键不变式：旧批到期只让旧批失效，绝不拖垮新批（TestBatchIndependence 钉死）；一批失效不参与档位并集也不影响其它批（TestUnionNotAllRequired）。
+- **文件**：internal/app/usergrant/grantset.go
+- **文件**：internal/app/usergrant/store.go
+- **文件**：internal/app/usergrant/store_part2.go
+- **文件**：internal/app/grantbridge.go
+- **文件**：internal/app/grantmigrate.go
+- **文件**：internal/httpsrv/adminusergrant.go
+- **文件**：internal/app/migrate_part2.go
+- **更新**：2026-11-25

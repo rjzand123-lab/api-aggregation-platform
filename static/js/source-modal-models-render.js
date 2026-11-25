@@ -41,26 +41,49 @@ const SourceModelsRender = (() => {
           <input type="text" class="mi-alias-input" data-i="${i}" maxlength="191" value="${App.esc(m.alias || '')}" placeholder="别名（可选）" title="给这个模型起一个对外统一的名字。多个源填同一个别名，就会组成故障转移组：某一条的密钥被限流/用满时自动切到另一条。留空 = 不改名，客户端按原名请求。">${m.alias ? `<span class="mi-alias-tag" title="客户端用这个名字请求，落到本源时自动换成上游真名 ${App.esc(m.id)}">⇄ 对外名</span>` : ''}
           ${m.mult !== undefined && m.mult !== null ? `<span class="mi-mult" title="积分倍率（越低越便宜；×0 表示当前免费）">×${(+m.mult)}</span>` : ''}
           ${m.reasoning === true ? `<span class="mi-mult" title="上游声明支持思考档位${Array.isArray(m.effortOptions) && m.effortOptions.length ? '：' + App.esc(m.effortOptions.join('/')) : ''}">思考${Array.isArray(m.effortOptions) && m.effortOptions.length ? ' ' + App.esc(m.effortOptions.join('/')) : ''}</span>` : ''}
-          <span class="mi-meta">
-            <label title="免费（不按量计费）"><input type="checkbox" data-i="${i}" class="mi-free-cb" ${m.meta.free ? 'checked' : ''}>免费</label>
-            <label title="多模态（支持图片输入）"><input type="checkbox" data-i="${i}" class="mi-vis-cb" ${(m.vis || m.meta.vision) ? 'checked' : ''}>图片</label>
-            <label title="编程能力强"><input type="checkbox" data-i="${i}" class="mi-coding-cb" ${m.meta.coding ? 'checked' : ''}>编程</label>
-            <label title="适合日常聊天"><input type="checkbox" data-i="${i}" class="mi-chat-cb" ${m.meta.chat ? 'checked' : ''}>聊天</label>
-            <span class="flabel"><input type="text" class="mi-ref-input" data-i="${i}" maxlength="3" placeholder=" " value="${m.meta.coding_ref ? +m.meta.coding_ref : ''}" title="编程参考分 0-100（公开数据自动打分，≥65 自动勾编程）"><label>参考分</label></span>
-            <span class="flabel"><input type="text" class="mi-effort-input" data-i="${i}" placeholder=" " value="${App.esc((Array.isArray(m.effortOptions) ? m.effortOptions : []).join(','))}" title="思考档位，逗号分隔（Trae 原生：light/high/extra_high）。留空 = 不声明档位。快照没解析出来时可在这里手工填。"><label>思考档位</label></span>
-            <!-- 思考覆盖：默认「跟随源」，即交给自动探测结论（thinking_probe.go 保存源时
-                 自动探测该源认哪种思考形态，结论缓存 24h，请求时由语义层渲染）。
-                 只有自动结论明显不对时，才在这里按模型单独覆盖。
-                 2026-11-23（第 12 条）：选项文案加上「思考:」前缀，
-                 避免只看到「注入/不注入」时不知道在说什么。 -->
-            <select class="mi-think-sel" data-i="${i}" title="思考字段覆盖：默认「跟随源」= 由保存时自动探测的结论决定（推荐）。只有自动结论明显不对时，才按模型单独强制注入或不注入。">
-              <option value="0" ${(+(m.thinkingMode || 0)) === 0 ? 'selected' : ''}>思考:跟随源</option>
-              <option value="1" ${(+(m.thinkingMode || 0)) === 1 ? 'selected' : ''}>思考:强制注入</option>
-              <option value="2" ${(+(m.thinkingMode || 0)) === 2 ? 'selected' : ''}>思考:强制不注入</option>
-            </select>
-            ${typeof ModelCapabilityUI !== 'undefined' ? ModelCapabilityUI.html(m, i) : ''}
-            <span class="mi-speed" title="最近测速结果">${m.meta.speed_ms ? m.meta.speed_ms + 'ms' : '—'}</span>
+          <!-- 紧凑态标签：只展示「已开启的能力」，一眼看清不用展开 -->
+          <span class="mi-tags">
+            ${m.meta.free ? '<span class="mi-tag on" title="免费（不按量计费）">免费</span>' : ''}
+            ${(m.vis || m.meta.vision) ? '<span class="mi-tag on" title="支持图片输入">图片</span>' : ''}
+            ${m.meta.coding ? '<span class="mi-tag on" title="编程能力强">编程</span>' : ''}
+            ${m.meta.chat ? '<span class="mi-tag" title="适合日常聊天">聊天</span>' : ''}
+            ${m.meta.speed_ms ? `<span class="mi-tag speed" title="最近测速结果">${m.meta.speed_ms}ms</span>` : ''}
           </span>
+          <!-- 展开按钮：高级设置默认收起，让列表一眼能扫完 -->
+          <button type="button" class="mi-expand" data-i="${i}"
+            title="展开/收起该模型的高级设置（能力勾选、上下文窗口、思考档位等）"
+            aria-expanded="false">⚙</button>
+          <!-- 高级设置区：默认 display:none，点 ⚙ 才展开。
+               2026-11-25 重排：原来每个模型固定占 3 行（勾选 + 能力字段），
+               模型一多整个列表就极长极臃肿。现在收起时只占 1 行，
+               需要精调时再展开，列表密度大幅提高。 -->
+          <div class="mi-meta">
+            <div class="mi-meta-row">
+              <span class="mi-meta-label">能力</span>
+              <label title="免费（不按量计费）"><input type="checkbox" data-i="${i}" class="mi-free-cb" ${m.meta.free ? 'checked' : ''}>免费</label>
+              <label title="多模态（支持图片输入）"><input type="checkbox" data-i="${i}" class="mi-vis-cb" ${(m.vis || m.meta.vision) ? 'checked' : ''}>图片</label>
+              <label title="编程能力强"><input type="checkbox" data-i="${i}" class="mi-coding-cb" ${m.meta.coding ? 'checked' : ''}>编程</label>
+              <label title="适合日常聊天"><input type="checkbox" data-i="${i}" class="mi-chat-cb" ${m.meta.chat ? 'checked' : ''}>聊天</label>
+            </div>
+            <div class="mi-meta-row">
+              <span class="mi-meta-label">评分</span>
+              <span class="flabel"><input type="text" class="mi-ref-input" data-i="${i}" maxlength="3" placeholder=" " value="${m.meta.coding_ref ? +m.meta.coding_ref : ''}" title="编程参考分 0-100（公开数据自动打分，≥65 自动勾编程）"><label>参考分</label></span>
+              <span class="mi-meta-label" style="margin-left:6px;">思考</span>
+              <span class="flabel"><input type="text" class="mi-effort-input" data-i="${i}" placeholder=" " value="${App.esc((Array.isArray(m.effortOptions) ? m.effortOptions : []).join(','))}" title="思考档位，逗号分隔（Trae 原生：light/high/extra_high）。留空 = 不声明档位。快照没解析出来时可在这里手工填。"><label>思考档位</label></span>
+              <!-- 思考覆盖：默认「跟随源」，即交给自动探测结论（thinking_probe.go 保存源时
+                   自动探测该源认哪种思考形态，结论缓存 24h，请求时由语义层渲染）。
+                   只有自动结论明显不对时，才在这里按模型单独覆盖。 -->
+              <select class="mi-think-sel" data-i="${i}" title="思考字段覆盖：默认「跟随源」= 由保存时自动探测的结论决定（推荐）。只有自动结论明显不对时，才按模型单独强制注入或不注入。">
+                <option value="0" ${(+(m.thinkingMode || 0)) === 0 ? 'selected' : ''}>跟随源</option>
+                <option value="1" ${(+(m.thinkingMode || 0)) === 1 ? 'selected' : ''}>强制注入</option>
+                <option value="2" ${(+(m.thinkingMode || 0)) === 2 ? 'selected' : ''}>强制不注入</option>
+              </select>
+            </div>
+            <div class="mi-meta-row">
+              <span class="mi-meta-label">上下文</span>
+              ${typeof ModelCapabilityUI !== 'undefined' ? ModelCapabilityUI.html(m, i) : ''}
+            </div>
+          </div>
         </div>`).join('');
     const on = (sel, fn) => box.querySelectorAll(sel).forEach(el => el.addEventListener('change', () => fn(+el.dataset.i, el.checked)));
     on('.mi-on-cb', (i, v) => { models[i].on = v; });
@@ -86,6 +109,24 @@ const SourceModelsRender = (() => {
     }));
     // 手工填档位：逗号分隔的原生档位（light/high/extra_high）。
     // 快照没解析出档位时用它补；填了即视为「支持思考」，清空即取消声明。
+    // 展开/收起高级设置（2026-11-25）
+    //
+    // 为什么用「点击切换 class」而不是重建列表：
+    // 展开状态是纯视觉的，不该写回 models 数据、更不该触发整表重绘
+    // （重绘会丢焦点、丢掉刚展开的状态）。这里只切 DOM class。
+    //
+    // 为什么用按钮而不是 <details>：
+    // <details> 无法与「整行 flex 布局 + 右侧按钮」自然结合，
+    // 且展开时会把按钮挤走。用独立按钮 + 受控 div 更可控。
+    box.querySelectorAll('.mi-expand').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const item = btn.closest('.model-item');
+        if (!item) return;
+        const open = item.classList.toggle('mi-open');
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        btn.title = open ? '收起高级设置' : '展开高级设置（能力勾选、上下文窗口、思考档位等）';
+      });
+    });
     // 模型能力字段（上下文窗口/最大输出/工具支持/上下文模式）：写回 models[i].cap
     if (typeof ModelCapabilityUI !== 'undefined') { ModelCapabilityUI.bind(box, models); }
     box.querySelectorAll('.mi-effort-input').forEach(inp => inp.addEventListener('input', () => {

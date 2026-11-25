@@ -10,19 +10,17 @@
      否则浏览器会用启发式缓存（服务端未发 Cache-Control）继续加载旧文件，
      表现为「HTML 更新了、样式没变」的错乱。 -->
 <link rel="stylesheet" href="/static/css/home-theme.css?v=2">
-<link rel="stylesheet" href="/static/css/home-sections.css?v=3">
-<link rel="stylesheet" href="/static/css/home-sections-pricing.css?v=3">
+<link rel="stylesheet" href="/static/css/home-sections.css?v=4">
+<link rel="stylesheet" href="/static/css/home-sections-pricing.css?v=4">
+<link rel="stylesheet" href="/static/css/home-trust.css?v=1">
 </head>
 <body>
 
 <!-- 背景特效 + 顶栏：由 site-header.js 统一渲染（改导航只改这里） -->
 <script src="/static/js/site-header.js"></script>
 <script>SiteHeader.render({ cta: 'home', title: '首页', nav: [
-      { href: '#usage', text: '接入方式' },
-      { href: '/pricing.html#models', text: '支持模型' },
-      { href: '/pricing.html#pricing', text: '价格' },
-      { href: '/pricing.html#features', text: '特性' },
-      { href: '/pricing.html#faq', text: '常见问题' }
+      { href: '/pricing.html#usage', text: '接入方式' },
+      { href: '/pricing.html', text: '文档中心' }
     ] });</script>
 
 <!-- ============ Hero ============ -->
@@ -37,7 +35,7 @@
     </p>
     <div class="hero-cta rv rv-4">
       <a class="btn btn-primary" href="/user/login.html">登录使用 →</a>
-      <a class="btn btn-ghost" href="/pricing.html#pricing">查看价格</a>
+      <a class="btn btn-ghost" href="/pricing.html#usage">三分钟接入</a>
     </div>
     <div class="hero-api rv rv-6">
       <span class="hero-api-label">接口地址</span>
@@ -52,19 +50,21 @@
     </div>
   </div>
 
-  <div class="pipe rv rv-3" aria-label="上游汇聚示意">
-    <div class="pipe-head">
-      <span>UPSTREAM CHANNELS</span>
-      <span class="live"><i></i>LIVE</span>
-    </div>
-    <div class="channels" id="pipe-ch">
-      <div class="ch" style="opacity:.55"><span class="ch-name">加载中</span><span class="ch-bar"></span></div>
-    </div>
-    <div class="pipe-bus">
-      <span class="bus-label">ROUTER</span>
-      <span class="flow"></span>
-      <span class="bus-out">/v1 → 统一输出</span>
-    </div>
+</section>
+
+<!-- ============ 兼容客户端信任带 ============ -->
+<!-- 用户真正关心的是「我的工具能不能接」，一行点名比再堆一段文案有效 -->
+<section class="trust" id="clients">
+  <div class="trust-label">填上地址就能用</div>
+  <div class="trust-row">
+    <span class="trust-item"><i></i>Cursor</span>
+    <span class="trust-item"><i></i>Claude Code</span>
+    <span class="trust-item"><i></i>Cherry Studio</span>
+    <span class="trust-item"><i></i>OpenWebUI</span>
+    <span class="trust-item"><i></i>OpenAI SDK</span>
+    <span class="trust-item"><i></i>Anthropic SDK</span>
+    <span class="trust-item"><i></i>Vercel AI SDK</span>
+    <span class="trust-item"><i></i>LangChain</span>
   </div>
 </section>
 
@@ -83,14 +83,36 @@
     <span class="stat-lbl">兼容协议</span>
   </div>
   <div class="stat">
-    <span class="stat-num">99<span class="stat-unit">.9%</span></span>
-    <span class="stat-lbl">故障自动切换</span>
+    <span class="stat-num">SSE</span>
+    <span class="stat-lbl">流式响应</span>
   </div>
 </section>
 
-<!-- 「三分钟接入」区块：由 site-usage.js 统一渲染（首页与自用版共用） -->
-<script src="/static/js/site-usage.js"></script>
-<script>SiteUsage.render();</script>
+<!-- ============ 能力三条 ============ -->
+<!-- 首页只讲「为什么选这套聚合」，细节（协议/特性/价格/FAQ）全部交给文档中心，
+     避免首页越堆越长、越堆越像文档 -->
+<section class="section" id="why">
+  <div class="sec-head">
+    <div class="sec-kicker">Why this gateway</div>
+    <h2 class="sec-title">聚合带来的三件事</h2>
+    <p class="sec-desc">不是「又一个中转站」，而是把多上游的可用性、协议差异与用量透明度统一收口。</p>
+  </div>
+  <div class="grid-feat">
+    <div class="feat">
+      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/><circle cx="17" cy="6" r="2.2"/><circle cx="14" cy="12" r="2.2"/><circle cx="20" cy="18" r="2.2"/></svg></div>
+      <div><h3>故障自动切源</h3><p>主渠道失败、限流或超时，自动切到同档位备用渠道；同一模型背后常有多条渠道，客户端无感。</p></div>
+    </div>
+    <div class="feat">
+      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
+      <div><h3>三协议互通</h3><p>OpenAI 的 chat/completions、responses 与 Anthropic 的 messages 相互转换，上游是哪种协议都能接。</p></div>
+    </div>
+    <div class="feat">
+      <div class="feat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3.2"/></svg></div>
+      <div><h3>用量与成本可见</h3><p>逐请求记录输入 / 输出 / 缓存命中 token，个人中心可按天、按模型查看消耗与金额。</p></div>
+    </div>
+  </div>
+  <p class="sec-more">想看完整的模型清单、逐模型价格与常见问题？<a href="/pricing.html">打开文档中心 →</a></p>
+</section>
 
 <!-- ============ CTA ============ -->
 <section class="section" style="padding-top:20px;">
@@ -108,7 +130,9 @@
 <!-- 页脚：由 site-header.js 统一渲染 -->
 <script>SiteHeader.renderFooter();</script>
 
-  <script src="/static/js/home.js"></script>
+  <script src="/static/js/theme-toggle.js?v=1"></script>
+  <script src="/static/js/home.js?v=3"></script>
+  <script>ThemeToggle.init();</script>
 
 <script src="/static/js/table-scroll.js"></script>
 </body>

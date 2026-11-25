@@ -1,15 +1,20 @@
-// 额外额度与 app 包的桥接层。
+// 额外额度与 app 包的桥接层（多批次版，2026-11-25 改造）。
 //
 // 为什么需要这一层：usergrant 包刻意不 import app（否则 app → usergrant →
 // app 循环引用），它只依赖 mydb.Pool 与最小缓存接口。本文件负责把 App 的
 // DB / L1 / Redis 注入进去，并对外提供 app 风格的便捷方法。
 //
+// 改造要点：一个用户可以有**多份**额度（每份独立到期）。
+// 所有「该用户能用什么、还剩多少」的判断都收敛到 UserGrantSet 上，
+// 单份的 UserGrant 保留为「有效批次的聚合视图」，让既有调用点零改动。
+//
 // 关联：
-//   - internal/app/usergrant/grant.go   判定逻辑（并集、回落、价格系数）
-//   - internal/app/usergrant/store.go   读写与缓存
-//   - internal/app/auth.go              Client 挂载快照
-//   - internal/httpsrv/userapi.go       建密钥时掩码并集
-//   - internal/app/logging.go           BillingCharge 扣费系数与用量累加
+//   - internal/app/usergrant/grant.go      单份判定（过期、用尽、折扣）
+//   - internal/app/usergrant/grantset.go   多份集合（并集、FIFO、聚合）
+//   - internal/app/usergrant/store.go      读写与缓存
+//   - internal/app/auth.go                 Client 挂载快照
+//   - internal/httpsrv/userapi.go          建密钥时掩码并集
+//   - internal/app/logging.go              BillingCharge 扣费系数与用量累加
 package app
 
 import (
@@ -29,32 +34,43 @@ func (a *App) grantStore() *usergrant.Store {
 	}
 }
 
-// UserGrant 读取某用户的额外额度（无记录返回 nil）
-func (a *App) UserGrant(userID int) *usergrant.Grant {
-	g, err := a.grantStore().Get(userID)
-	if err != nil {
-		return nil
-	}
-	return g
+// UserGrantSet 读取某用户的**全部**额度批次（含已失效的）
+//
+// 返回的集合永远非 nil（无额度时是空集合），调用方不必判 nil。
+// 要看「当前有效哪些档、还剩多少」用集合上的 TierMask/RemainingTokens。
+func (a *App) UserGrantSet(userID int) *usergrant.GrantSet {
+	return a.grantStore().GetSet(userID)
 }
 
-// UserExtraTierMask 某用户当前**有效**的额外档位掩码
+// UserGrant 读取某用户的**有效额度聚合视图**（无有效额度返回 nil）
+//
+// 语义与改造前完全一致（改造前：无记录 → nil），因此既有 20+ 处调用点
+// 不需要任何修改就能继续工作。聚合口径：
+//
+//	TokenLimit  各有效批次上限之和（任一不限量 → 0 = 不限量）
+//	TokenUsed   各有效批次已用之和
+//	TierMask    各有效批次档位并集
+//	ExpireAt    最晚到期时间（空 = 永不过期）
+//	DeductMode  最优惠的扣费模式
+//
+// 注意：返回的是**只读聚合**，不要拿它去 Save/UpdateBatch（会写出假批次）。
+func (a *App) UserGrant(userID int) *usergrant.Grant {
+	return a.grantStore().Get(userID)
+}
+
+// UserExtraTierMask 某用户当前**有效**的额外档位掩码（各批并集）
 //
 // 已停用/已过期/已用尽一律返回 0 —— 这是「自动回落」的对外唯一入口。
 // 调用方拿到 0 就等于「该用户没有额外权限」，不需要自己再判一次状态，
 // 避免各处漏判过期条件导致额度过期后仍能调用。
+//
+// 多批次语义：**任一**批次有效就贡献它的档位（并集），
+// 不是「全部有效才算」—— 旧批到期不该让新批的权限一起消失。
 func (a *App) UserExtraTierMask(userID int) int {
-	g := a.UserGrant(userID)
-	if g == nil || !g.Enabled {
+	if userID <= 0 {
 		return 0
 	}
-	if g.Expired(a.Now()) {
-		return 0
-	}
-	if g.Exhausted() {
-		return 0
-	}
-	return g.TierMask
+	return a.UserGrantSet(userID).TierMask(a.Now())
 }
 
 // TierRelayBit 额外额度里「反代」这一项在掩码中的位
@@ -70,19 +86,13 @@ const GrantMaskAll = 0x0F | TierRelayBit // 31
 
 // UserExtraRelayAllowed 该用户是否持有「有效且未用尽」的额外反代额度
 //
-// 与 UserExtraTierMask 同一套回落语义：停用/过期/用尽任一成立即返回 false。
+// 与 UserExtraTierMask 同一套回落语义：停用/过期/用尽任一成立即不算。
+// 多批次：任一批次带 bit4 且有效即放行。
 func (a *App) UserExtraRelayAllowed(userID int) bool {
 	if userID <= 0 {
 		return false
 	}
-	g := a.UserGrant(userID)
-	if g == nil || !g.Enabled {
-		return false
-	}
-	if g.Expired(a.Now()) || g.Exhausted() {
-		return false
-	}
-	return g.TierMask&TierRelayBit != 0
+	return a.UserGrantSet(userID).HasRelay(a.Now())
 }
 
 // UserRelayAllowed 该用户当前能否使用反代渠道（等级 >= 4 或持有有效反代额度）
@@ -105,7 +115,7 @@ func (a *App) UserRelayAllowed(userID int) bool {
 //
 // 这是建密钥/改密钥时「允许勾选哪些档位」的唯一口径：
 //
-//	原等级掩码 | 有效额外档位
+//	原等级掩码 | 有效额外档位（各批并集）
 //
 // 只做并集、绝不缩小：即使额外额度配置有误（如给了比原等级更低的档），
 // 也不会把用户原有权限收走。
@@ -118,6 +128,8 @@ func (a *App) EffectiveUserTierMaskFor(userID, level int) int {
 
 // GrantConsume 记录一次「使用了额外额度」的 token 消耗
 //
+// 按 FIFO 扣到各批次（先到期的先扣），见 usergrant.Store.AddUsed。
+//
 // 只累加用量，不判断是否超额 —— 超额由下一次请求的 EffectiveTierMask 拦截。
 // 这样做的原因：本次请求已经成功发出去了，无法「取消」，只能记账；
 // 让超额在下次请求时生效，才不会出现「用户正在用的流式响应被中途打断」。
@@ -125,8 +137,8 @@ func (a *App) GrantConsume(userID int, tokens int64) {
 	if userID <= 0 || tokens <= 0 {
 		return
 	}
-	// 只有确实存在额度记录时才写库，避免给没有额度的用户白跑一次 UPDATE
-	if g := a.UserGrant(userID); g == nil {
+	// 只有确实存在有效批次时才写库，避免给没有额度的用户白跑一次 UPDATE
+	if a.UserGrantSet(userID).Len() == 0 {
 		return
 	}
 	_ = a.grantStore().AddUsed(userID, tokens)

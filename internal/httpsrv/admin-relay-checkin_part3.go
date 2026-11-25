@@ -26,30 +26,72 @@ func (s *Server) adminRelayCheckinSettings(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if _, ok := body["enabled"]; !ok {
-		// 读：取该源第一个账号的状态行作为代表（同一源的签到设置是同源的）
-		var enabled, start, end any
-		row, qerr := s.App.DB.QueryRow(
-			"SELECT checkin_enabled, checkin_start, checkin_end FROM relay_account_state WHERE source_id = ? ORDER BY id ASC LIMIT 1", sid)
-		if qerr == nil && row != nil {
-			enabled = intOfAny(row, "checkin_enabled")
-			start = strOf(row, "checkin_start")
-			end = strOf(row, "checkin_end")
-		}
-		mode := "random"
-		if s, _ := start.(string); s != "" && end != nil {
-			if e, _ := end.(string); s != "" && s == e {
-				mode = "fixed"
+		// 读：渠道级签到配置。
+		//
+		// 曾经只取「该源第一个账号」作代表，但单账号行允许逐账号设不同窗口，
+		// 多账号渠道就会显示一个与部分账号不符的值（改了 A 号、B 号还是旧的，
+		// 下拉却只反映 A）。这里按真实分布回填：
+		//   enabled —— 任一账号开启即为 true（只要还有人自动签到就不该显示「关闭」）
+		//   start/end —— 取「已开启账号」里出现最多的窗口（并列取最早出现的）
+		//   mode —— 所有开启账号窗口一致且 start==end 才是 fixed，否则 random
+		rows, qerr := s.App.DB.Query(
+			"SELECT checkin_enabled, checkin_start, checkin_end FROM relay_account_state WHERE source_id = ? ORDER BY id ASC", sid)
+		isOn := false
+		var start, end string
+		type winKey struct{ s, e string }
+		counts := map[winKey]int{}
+		order := make([]winKey, 0, 4)
+		sameFixed := true
+		first := true
+		if qerr == nil {
+			for _, row := range rows {
+				if intOfAny(row, "checkin_enabled") != 1 {
+					continue
+				}
+				isOn = true
+				s := strOf(row, "checkin_start")
+				e := strOf(row, "checkin_end")
+				k := winKey{s, e}
+				if _, seen := counts[k]; !seen {
+					order = append(order, k)
+				}
+				counts[k]++
+				// fixed 判据：所有开启账号都是 start==end 且窗口相同
+				if first {
+					sameFixed = s != "" && s == e
+					first = false
+				} else if s != e || s != start {
+					sameFixed = false
+				}
+				if start == "" {
+					start, end = s, e
+				}
 			}
 		}
-		isOn := false
-		if n, ok := enabled.(int); ok && n == 1 {
-			isOn = true
+		// 取出现次数最多的窗口（并列保持首次出现顺序，结果稳定可预期）
+		best := 0
+		for _, k := range order {
+			if counts[k] > best {
+				best = counts[k]
+				start, end = k.s, k.e
+			}
+		}
+		mode := "random"
+		if isOn && sameFixed {
+			mode = "fixed"
+		}
+		var startVal, endVal any
+		if start != "" {
+			startVal = start
+		}
+		if end != "" {
+			endVal = end
 		}
 		apiOK(w, map[string]any{
 			"enabled": isOn,
 			"mode":    mode,
-			"start":   start,
-			"end":     end,
+			"start":   startVal,
+			"end":     endVal,
 		})
 		return
 	}

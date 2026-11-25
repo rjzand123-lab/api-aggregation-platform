@@ -104,9 +104,9 @@ func (a *App) LogRequest(p LogParams) {
 			 recv_at, sent_at, resp_at, payload_path,
 			 upstream_model, tool_calls_count, finish_reason, protocol_in, protocol_out,
 			 model_identity_changed, identity_change_reason, parameter_profile,
-			 reasoning_content_stripped, protocol_findings, response_state)
+			 reasoning_content_stripped, protocol_findings, response_state, error_source)
 		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
-		         ?,?,?,?,?,?,?,?,?,?,?)`,
+		         ?,?,?,?,?,?,?,?,?,?,?,?)`,
 		clientID, sourceID, sourceKeyID, keyNote,
 		truncateUTF8(p.Model, 100),
 		boolInt(p.Stream), boolInt(p.Success), p.HTTP, p.MS, ttft, p.Chars,
@@ -121,6 +121,7 @@ func (a *App) LogRequest(p LogParams) {
 		ql("protocol_in"), ql("protocol_out"),
 		qlInt("model_identity_changed"), ql("identity_change_reason"), ql("parameter_profile"),
 		qlInt("reasoning_content_stripped"), ql("protocol_findings"), ql("response_state"),
+		dbErrSource(p.ErrorSource),
 	)
 	if err != nil {
 		// 日志失败不能影响响应，但绝不能静默：这条曾被吞掉，导致

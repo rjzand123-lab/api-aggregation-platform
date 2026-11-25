@@ -73,7 +73,22 @@ func (a *App) SelectFamilyModel(model string, keyType *int, userID *int, tierMas
 		msg, code, typ := a.RejectBareModelName(model, keyType, userID, tierMask)
 		return nil, "", code, typ + "|" + msg
 	}
-	ctx := SelectCtx{KeyType: keyType, UserID: userID, TierMask: tierMask, ExtraTierMask: extraMask}
+	// RelayAllowed 必须在这里定出来（2026-11-25 修复）：
+	// 不传的话 SelectCtx.RelayAllowed=false，SourceCandidates 里
+	// SourceRouteAllowedRelay 会把反代源整体过滤掉 → ctx.TierHint=4 时
+	// 「该档位无可用源」→ 下面的放开档位重选又退回免费源，
+	// 表现为「反代额度明明有、却始终走免费档」。
+	//
+	// 注意这里不能直接调 a.UserRelayAllowed(userID) 之外的推导：
+	// 该函数已含「等级>=4 或 持有效反代额度」，与 buildClient 的
+	// RelayAllowed 口径一致（超级密钥走 keyType==nil 的放行分支）。
+	ctx := SelectCtx{
+		KeyType:       keyType,
+		UserID:        userID,
+		TierMask:      tierMask,
+		ExtraTierMask: extraMask,
+		RelayAllowed:  a.userRelayAllowed(userID),
+	}
 	if len(reachable) > 1 {
 		// 同名模型跨多个档位都有可用源时，**不再报错**。
 		//
@@ -84,18 +99,34 @@ func (a *App) SelectFamilyModel(model string, keyType *int, userID *int, tierMas
 		// 不报错的依据：档位权限已经由 SourceRouteAllowed(keyType/tierMask) 过滤过，
 		// 能进 reachable 的档位都是该密钥有权访问的，任选其一都合法。
 		//
-		// 取档规则（2026-11-24 改）：
-		//   ① 有额度解锁的档位可达 → 取其中**最高**的额度档（额度优先消耗）
+		// 取档规则（2026-11-24 改，2026-11-25 补反代档）：
+		//   ① 有额度解锁的档位可达 → 优先取额度档（额度优先消耗）
 		//   ② 否则取**最小档位**（最宽松/最便宜的那档），让选源结果可预测，
 		//      避免同名模型随机落到贵的档位。
 		// 额度用尽后 extraMask=0 → 走 ② = 自动回落，无需额外补偿逻辑。
+		//
+		// **反代档必须单独处理（2026-11-25 修复）**：
+		// 原条件 `t < 0 || t > 3` 把 tier=4（反代）排除在额度优先之外。
+		// 而「仅反代额度」（user_extra_grants.tier_mask=16）恰恰只有 tier=4 可用，
+		// 于是 ① 永远选不到 → 落到 ② 取最小档 = tier=0 的免费源。
+		// 这就是「免费用户拿了反代额度，却一直走免费档」的真正原因
+		// （family 模式走的是本函数，不经过 SourceCandidatesSort 的排序）。
+		//
+		// 反代档在掩码里用 TierRelayBit（bit4），与 tier 值 4 不是一回事，
+		// 因此这里用 tier==TierRelay 单独映射到位掩码判定。
 		target := -1
 		if extraMask != 0 {
 			for t := range reachable {
-				if t < 0 || t > 3 || extraMask&(1<<uint(t)) == 0 {
+				if !tierUnlockedByExtra(t, extraMask) {
 					continue
 				}
-				if target < 0 || t > target {
+				// 反代档优先级最高：它是「渠道类型」而非模型档位，
+				// 用户拿到的反代额度就该先用在反代源上。
+				if t == TierRelay {
+					target = TierRelay
+					break
+				}
+				if target < 0 || target == TierRelay || t > target {
 					target = t
 				}
 			}
@@ -115,10 +146,32 @@ func (a *App) SelectFamilyModel(model string, keyType *int, userID *int, tierMas
 		// 否则会把「换一档就能成功」误报成 503 没有可用源。
 		src = a.PickSource(matched, SelectCtx{
 			KeyType: keyType, UserID: userID, TierMask: tierMask, ExtraTierMask: extraMask,
+			// 同样要带反代权限，否则回落重选时反代源又被过滤掉，
+			// 反代额度用户会直接掉回免费档（正是本 bug 的第二个表现）。
+			RelayAllowed: a.userRelayAllowed(userID),
 		})
 	}
 	if src == nil {
 		return nil, "", 503, "no_source_available|模型 \"" + matched + "\" 没有可用的 API 源（不存在、已禁用或已限流）"
 	}
 	return src, matched, 0, ""
+}
+
+// tierUnlockedByExtra 某档位是否由「额外额度」解锁（含反代档）
+//
+// 反代档（tier=4）在额度掩码里对应 TierRelayBit（bit4=16），
+// 与模型档位 bit0-3 是两套位，必须单独映射——直接用 `1<<tier` 会得到
+// bit4 之外的值（1<<4 恰好也是 16，但语义不同，且 t>3 时 1<<t 会溢出到
+// 无意义的位），因此显式区分。
+func tierUnlockedByExtra(tier, extraMask int) bool {
+	if extraMask == 0 {
+		return false
+	}
+	if tier == TierRelay {
+		return extraMask&TierRelayBit != 0
+	}
+	if tier < 0 || tier > 3 {
+		return false
+	}
+	return extraMask&(1<<uint(tier)) != 0
 }

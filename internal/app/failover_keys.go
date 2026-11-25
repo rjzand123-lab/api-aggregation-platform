@@ -34,6 +34,11 @@ type keyCandidates struct {
 // 独占租约必须**豁免**（见 tryOneKey）：否则本会话上一个请求还占着
 // 租约，本请求就会把自己锁掉，只能返回 429 空等——把「稳定账号」
 // 变成「自己和自己打架」。
+//
+// 额度耗尽时**不锁定**（2026-11-25 修复无限重试）：
+// 绑定账号今日额度用完是长冷却（到次日刷新，最长 24 小时），继续锁定
+// 只会让本会话每次请求都返回同一个 429，客户端重试多少次都不可能成功。
+// 此时解绑并改用同源其它账号（见 orderKeysBySession 的注释）。
 func (a *App) prepareKeyCandidates(keys []map[string]any, bctx bindCtx) keyCandidates {
 	shuffled := make([]map[string]any, len(keys))
 	copy(shuffled, keys)
@@ -48,6 +53,14 @@ func (a *App) prepareKeyCandidates(keys []map[string]any, bctx bindCtx) keyCandi
 	}
 	c.boundKeyID = a.SessionBindGet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount)
 	if c.boundKeyID > 0 {
+		// 绑定的密钥今日额度已耗尽：长冷却，当天不可能恢复 → 不锁定，
+		// 换用同源其它账号。否则本会话会一直拿到「今日额度已用完」。
+		if a.QuotaCooldownActive(c.boundKeyID) {
+			log.Printf("会话粘性: key=%d src=%d fp=%s 绑定的 key=%d 今日额度已耗尽，解绑改选其它账号",
+				bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8), c.boundKeyID)
+			c.boundKeyID = 0
+			return c
+		}
 		if locked := orderKeysBySession(shuffled, c.boundKeyID); locked != nil {
 			c.shuffled = locked
 			c.lockedKeyID = c.boundKeyID

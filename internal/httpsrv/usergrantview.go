@@ -14,14 +14,16 @@ package httpsrv
 
 import (
 	"net/http"
+	"time"
 	"aiapigo/internal/app"
 	"aiapigo/internal/app/usergrant"
 )
 
-// selfGrantView 用户端看到的额外额度（只读、脱敏）
+// selfGrantView 用户端看到的额外额度（只读、脱敏，多批次聚合）
 func (s *Server) selfGrantView(r *http.Request, uid int) map[string]any {
 	empty := map[string]any{
 		"exists":      false,
+		"batch_count": 0,
 		"tier_names":  "",
 		"token_limit": 0,
 		"token_used":  0,
@@ -29,6 +31,7 @@ func (s *Server) selfGrantView(r *http.Request, uid int) map[string]any {
 		"unlimited":   false,
 		"percent":     0,
 		"expire_at":   "",
+		"earliest_expire": "",
 		"status":      "none",
 		"status_name": "",
 		"deduct_name": "",
@@ -37,40 +40,91 @@ func (s *Server) selfGrantView(r *http.Request, uid int) map[string]any {
 	if s.selfUseShrink(r) {
 		return empty
 	}
-	g := s.App.UserGrant(uid)
-	if g == nil || !g.Enabled {
+	gs := s.App.UserGrantSet(uid)
+	if gs.Len() == 0 {
 		return empty
 	}
-	expired := g.Expired(s.App.Now())
-	remain := g.RemainingTokens()
-	pct := 0
-	if g.TokenLimit > 0 {
-		used := g.TokenUsed
-		if used > g.TokenLimit {
-			used = g.TokenLimit
+	now := s.App.Now()
+	agg := gs.Aggregate(now)
+	if agg == nil {
+		// 有记录但全部失效：告诉用户「已过期/已用尽」，而不是当成没发过
+		last := gs.Grants[len(gs.Grants)-1]
+		status, statusName := "exhausted", "已用尽"
+		if last != nil && last.Expired(now) {
+			status, statusName = "expired", "已过期"
 		}
-		pct = int(used * 100 / g.TokenLimit)
+		return map[string]any{
+			"exists":      true,
+			"batch_count": gs.Len(),
+			"tier_names":  "",
+			"token_limit": 0,
+			"token_used":  0,
+			"token_remain": 0,
+			"unlimited":   false,
+			"percent":     0,
+			"expire_at":   "",
+			"earliest_expire": "",
+			"status":      status,
+			"status_name": statusName,
+			"deduct_name": "",
+		}
 	}
-	status, statusName := "active", "生效中"
-	switch {
-	case expired:
-		status, statusName = "expired", "已过期"
-	case g.Exhausted():
-		status, statusName = "exhausted", "已用尽"
+	pct := 0
+	if agg.TokenLimit > 0 {
+		used := agg.TokenUsed
+		if used > agg.TokenLimit {
+			used = agg.TokenLimit
+		}
+		pct = int(used * 100 / agg.TokenLimit)
 	}
 	return map[string]any{
 		"exists":      true,
-		"tier_names":  usergrant.MaskTierNames(g.TierMask),
-		"token_limit": g.TokenLimit,
-		"token_used":  g.TokenUsed,
-		"token_remain": remain,
-		"unlimited":   g.Unlimited(),
+		"batch_count": gs.Len(),
+		"tier_names":  usergrant.MaskTierNames(agg.TierMask),
+		"token_limit": agg.TokenLimit,
+		"token_used":  agg.TokenUsed,
+		"token_remain": gs.RemainingTokens(now),
+		"unlimited":   agg.Unlimited(),
 		"percent":     pct,
-		"expire_at":   g.ExpireAt,
-		"status":      status,
-		"status_name": statusName,
-		"deduct_name": usergrant.DeductModeName(g.DeductMode),
+		"expire_at":   agg.ExpireAt,
+		"earliest_expire": gs.EarliestExpire(now),
+		"status":      "active",
+		"status_name": "生效中",
+		"deduct_name": usergrant.DeductModeName(agg.DeductMode),
+		// 逐份明细：用户端也要能看「每份各剩多少、哪天到期」，
+		// 否则多份额度只给一个合计数字，用户不知道哪份先失效。
+		// 只列有效份（已作废的列出来只会让人困惑），且不带数据库 id（脱敏）。
+		"batches": s.selfGrantBatches(gs, now),
 	}
+}
+
+// selfGrantBatches 用户端逐份明细（脱敏：不含数据库 id、不含内部枚举）
+func (s *Server) selfGrantBatches(gs *usergrant.GrantSet, now time.Time) []map[string]any {
+	act := gs.Active(now)
+	out := make([]map[string]any, 0, len(act))
+	for _, g := range act {
+		remain := g.RemainingTokens()
+		pct := 0
+		if g.TokenLimit > 0 {
+			used := g.TokenUsed
+			if used > g.TokenLimit {
+				used = g.TokenLimit
+			}
+			pct = int(used * 100 / g.TokenLimit)
+		}
+		out = append(out, map[string]any{
+			"tier_names":   usergrant.MaskTierNames(g.TierMask),
+			"token_limit":  g.TokenLimit,
+			"token_used":   g.TokenUsed,
+			"token_remain": remain,
+			"unlimited":    g.Unlimited(),
+			"percent":      pct,
+			"expire_at":    g.ExpireAt,
+			"deduct_name":  usergrant.DeductModeName(g.DeductMode),
+			"remark":       g.Remark,
+		})
+	}
+	return out
 }
 
 // levelBillingDoc 等级结算机制说明（用户端「我的」页文档用）

@@ -141,6 +141,7 @@ var selfUseHiddenAdminRoutes = map[string]bool{
 	// 用户额外额度：纯付费运营功能（送档位 + token 封顶 + 折扣），
 	// 自用模式没有「给某个用户加额度」的概念
 	"user_grant_get":   true,
+	"user_grant_add":   true,
 	"user_grant_save":  true,
 	"user_grant_reset": true,
 	"user_grant_del":   true,
