@@ -206,7 +206,12 @@ const RelayTrae = (() => {
     // 新增渠道时为 0——此时不绑定源，仅用于「先登录、后保存」。
     document.getElementById('relay-trae-login')?.addEventListener('click', () => {
       if (typeof RelayTraeLogin === 'undefined') {
-        App.flash('扫码登录模块未加载，请刷新页面', true);
+        // 明确点出是哪个文件没加载：这类失败发生在浏览器加载 <script> 阶段，
+        // 前端代码根本捕获不到（只能在 F12 Console 看到一行 Failed to load
+        // resource），只写「模块未加载」会让人无从下手——实测踩过：
+        // 新文件权限是 600、服务以 www 运行读不到，返回 403，排查花了很久。
+        App.flash('扫码登录模块未加载：source-modal-relay-trae-login.js 加载失败'
+          + '（检查文件权限是否为 644、以及后台「调试日志」里的 403 记录）', true);
         return;
       }
       const sid = (typeof ctx.sourceId === 'function') ? ctx.sourceId() : 0;
