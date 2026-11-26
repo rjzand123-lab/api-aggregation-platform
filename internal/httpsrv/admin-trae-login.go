@@ -136,6 +136,34 @@ func isPrivateHost(host string) bool {
 	return false
 }
 
+// adminTraeLoginComplete trae_login_complete：粘贴回调地址完成登录
+//
+// 与 adminTraeLoginBridge 的区别：那个是给本机中转脚本用的（无会话，
+// 前置鉴权之外）；这个走**正常管理端鉴权 + CSRF**——是管理员在后台里
+// 主动粘贴，属于已登录用户的写操作，不该开前置口子。
+//
+// 这是「不装任何本地脚本」的主路径：Trae 只接受 127.0.0.1 回调，
+// 浏览器跳过去必然打不开，但地址栏里的 URL 带着 authCodeInfo，
+// 粘回来即可完成。
+func (s *Server) adminTraeLoginComplete(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if msg := decodeBodyInto(r, &body); msg != "" {
+		apiErr(w, msg, 400)
+		return
+	}
+	raw := strings.TrimSpace(strOf(body, "url"))
+	if raw == "" {
+		apiErr(w, "请粘贴浏览器地址栏里的完整回调地址", 400)
+		return
+	}
+	ok, msg := s.App.TraeLoginCallbackFromURL(raw)
+	if !ok {
+		apiErr(w, msg, 400)
+		return
+	}
+	apiOK(w, map[string]any{"message": msg})
+}
+
 // adminTraeLoginPoll trae_login_poll：轮询扫码结果
 //
 // ready 时回传凭据 JSON 串（与手动上传解析出的形状一致），
@@ -187,35 +215,6 @@ func (s *Server) adminTraeLoginCallback(w http.ResponseWriter, r *http.Request) 
 	}
 	ok, msg := s.App.TraeLoginCallback(rawQuery)
 	writeHTML(w, traeLoginCallbackHTML(ok, msg))
-}
-
-// adminTraeLoginBridge 本机中转提交 AuthCode 的入口
-//
-// 调用方是用户电脑上跑的 scripts/trae-login-bridge.mjs（**没有后台会话**），
-// 所以不能要求登录态与 CSRF。安全性由一次性 state 保证：中转只是把
-// 浏览器回调的原始 query 原样转来，伪造者必须猜中 crypto/rand 生成的
-// state 才能影响会话，而换 token 还需要服务端持有的 PKCE verifier。
-//
-// 与 adminTraeLoginCallback 的区别：那个是给「回调直接打到本站」用的
-// （已废弃，因为 Trae 只允许 127.0.0.1 回调）；这个是给本机中转用的，
-// 返回 JSON 而不是 HTML（中转脚本需要判断成功与否）。
-func (s *Server) adminTraeLoginBridge(w http.ResponseWriter, r *http.Request) {
-	var body map[string]any
-	if msg := decodeBodyInto(r, &body); msg != "" {
-		apiErr(w, msg, 400)
-		return
-	}
-	rawQuery := strings.TrimSpace(strOf(body, "raw_query"))
-	if rawQuery == "" {
-		apiErr(w, "缺少 raw_query", 400)
-		return
-	}
-	ok, msg := s.App.TraeLoginCallback(rawQuery)
-	if !ok {
-		apiErr(w, msg, 400)
-		return
-	}
-	apiOK(w, map[string]any{"message": msg})
 }
 
 // traeLoginCallbackHTML 回调结果页（极简内联样式，不依赖任何静态资源）

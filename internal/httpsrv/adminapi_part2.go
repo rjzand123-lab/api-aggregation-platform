@@ -42,13 +42,6 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		setSessionCookie(w, r, "admin", id)
 		apiOK(w, map[string]any{"token": sess.CSRF})
 		return
-	case "trae_login_bridge":
-		// 本机中转提交 AuthCode（2026-11-26）
-		//
-		// 与 trae_login_callback 同理必须在鉴权之前：调用方是用户电脑上
-		// 的中转脚本，没有后台会话与 CSRF。安全性由一次性 state 保证。
-		s.adminTraeLoginBridge(w, r)
-		return
 	case "trae_login_callback":
 		// Trae 扫码登录的回调页（2026-11-25）
 		//
@@ -135,7 +128,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		// 漏登记这里会落到 default 的「未知接口」——白名单（adminapi.go 的
 		// adminReadOnlyRoutes/adminWriteRoutes）只负责鉴权与方法收口，
 		// **真正的分发在这张 switch 表**，两处都要登记。
-		"trae_login_start", "trae_login_poll":
+		"trae_login_start", "trae_login_poll", "trae_login_complete":
 		s.adminRelay(w, r, route, sess)
 	case "qoder_pat_login", "qoder_probe", "qoder_credits", "qoder_checkin",
 		"qwencode_device_start", "qwencode_device_poll",

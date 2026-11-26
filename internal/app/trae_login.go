@@ -591,17 +591,52 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 //   3. i18n 文案明确写着 "回调地址不合法，仅允许本地地址"
 //
 // 所以服务器部署**不能**把本站地址当回调——那必然被授权页拒绝，表现为
-// 「网络错误，请刷新页面重试」。正确做法是在用户电脑上跑一个本机中转
-// （scripts/trae-login-bridge.mjs），由它接收 127.0.0.1 回调后转交本站。
+// 「网络错误，请刷新页面重试」。
 //
-// 端口可配置（settings.trae_bridge_port，默认 34567），必须与中转脚本
-// 启动时的 --port 一致。
+// 这里填的 127.0.0.1 不需要真的有人监听：Trae 只校验这个地址「合法」，
+// 授权完成后浏览器跳到它、连不上就报错——但**地址栏里那条 URL 带着
+// 全部授权数据**，用户把它粘回后台即可（见 TraeLoginCallbackFromURL）。
+// 这就是「纯项目内、不跑任何本地脚本」的完整方案。
+//
+// 端口可配置（settings.trae_bridge_port，默认 34567）：纯粹为了让粘贴
+// 回来的 URL 形状固定，随便一个端口都行。
 func (a *App) traeLoginCallbackURL() string {
 	port := a.SettingInt("trae_bridge_port", 34567)
 	if port < 1024 || port > 65535 {
 		port = 34567
 	}
 	return "http://127.0.0.1:" + itoa(port) + "/authorize"
+}
+
+// TraeLoginCallbackFromURL 管理员粘贴回调地址后手动完成登录
+//
+// 存在理由（2026-11-26）：Trae 强制回调到 127.0.0.1，而本站部署在服务器上，
+// 浏览器却在管理员自己的电脑上——那个 127.0.0.1 连不上任何东西。
+//
+// 关键观察：回调失败只是「页面打不开」，**授权数据本身是完整的**——浏览器
+// 地址栏里那条 http://127.0.0.1:<port>/authorize?authCodeInfo=... 就是我们
+// 要的全部内容。所以让管理员把它复制粘回来，等价于在电脑上跑中转脚本，
+// 且零依赖、零安装、跨平台。
+//
+// 入参是管理员粘贴的完整 URL（或只有 ? 后面的 query），解析交给
+// TraeLoginCallback 复用同一套逻辑——两条入口（中转/粘贴）不各写一份，
+// 避免将来改协议时漏掉一边。
+func (a *App) TraeLoginCallbackFromURL(input string) (bool, string) {
+	s := strings.TrimSpace(input)
+	if s == "" {
+		return false, "请粘贴浏览器地址栏里的完整回调地址"
+	}
+	// 只允许粘贴「回调地址」这一种东西：防止被当成任意 URL 抓取入口。
+	// 不校验 host 是否 127.0.0.1——端口可配、个别浏览器会改写，宽松些；
+	// 真正决定成败的是 query 里的 state（必须命中 Redis 里的一次性会话）。
+	rawQuery := s
+	if i := strings.Index(s, "?"); i >= 0 {
+		rawQuery = s[i+1:]
+	}
+	if !strings.Contains(rawQuery, "=") {
+		return false, "这段内容里没有授权参数：请确认复制的是扫码授权完成后浏览器地址栏里的完整地址"
+	}
+	return a.TraeLoginCallback(rawQuery)
 }
 
 // urlQueryEscape URL 查询参数转义（避免引入额外依赖时的最小实现）
