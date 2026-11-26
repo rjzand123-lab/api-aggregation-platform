@@ -348,3 +348,12 @@
 - **文件**：internal/app/relaycron_part3.go
 - **文件**：internal/httpsrv/admin-sources-save.go
 - **更新**：2026-11-26
+
+## 余额三分（充值/赠送）展示口径与额度互转（2026-11-27）
+- **结论**：users.balance 是总余额，granted_balance 是其中赠送部分，充值额 = balance - granted（无独立列）。前端三处必须用 topupOf() 做 clamp ≥0 再显示（admin-users-render.js / admin-user-settings-form.js / admin-user-billing-util.js 各一份，因 render 加载早于 billing-util 不能互相依赖）。额度互转 route=balance_convert（internal/app/balanceconvert.go + balanceconvert_part2.go）：双向 grant_to_topup/topup_to_grant，amount=0 表示全部，超额必须报错不可静默夹上限，只允许转未过期赠送批次，总额 balance 恒定不变，审计写 type=convert 且 amount=0 的流水（方向与金额记 remark）。
+- **依据**：实现与实测验证（部分/全额/双向/超额/过期不可转，总额恒不变）
+- **文件**：internal/app/balanceconvert.go
+- **文件**：internal/app/balanceconvert_part2.go
+- **文件**：internal/httpsrv/adminbillingconvert.go
+- **文件**：static/js/admin-user-billing-convert.js
+- **更新**：2026-11-26
