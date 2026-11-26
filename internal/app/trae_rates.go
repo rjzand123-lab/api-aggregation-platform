@@ -163,7 +163,7 @@ func (a *App) traeRatesHeaders(c map[string]any) []HeaderKV {
 		{"Content-Type", "application/json"},
 		{"Accept", "*/*"},
 		{"X-Ide-Token", strOf(c, "token")},
-		{"X-App-Id", strOf(c, "appId")},
+		{"X-App-Id", traeAppIDFor(a, c)},
 		{"X-Ide-Version-Code", itoa(intOf(c, "appVersionCode"))},
 		{"User-Agent", "TraeClient/TTNet"},
 	}

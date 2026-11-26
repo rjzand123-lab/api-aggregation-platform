@@ -41,10 +41,23 @@ func (c *TraeStreamConverter) handleOutput(data map[string]any) string {
 				"index": intOf(tcm, "index"),
 				"type":  "function",
 			}
-			// id / name 只在首片，后续片没有——不能按「无名」丢弃
-			if id := strOf(tcm, "id"); id != "" {
-				call["id"] = id
+			// id / name 只在首片，后续片没有——不能按「无名」丢弃。
+			//
+			// id 为空时必须补一个并按 index 记忆：下游客户端会把 tool_calls.id
+			// 当作 tool 结果的配对键，空 id 会让结果永远配不上，会话落盘时
+			// 直接报 toolCallId 与 tool source 不匹配。同一 index 后续分片沿用
+			// 同一 id，否则多片各生成一个同样会断配对。
+			idx := intOf(tcm, "index")
+			id := strOf(tcm, "id")
+			if id != "" {
+				c.toolIDs[idx] = id
+			} else if saved, ok := c.toolIDs[idx]; ok {
+				id = saved
+			} else {
+				id = "call_trae_" + randomHex(16)
+				c.toolIDs[idx] = id
 			}
+			call["id"] = id
 			if fn != nil {
 				fc := map[string]any{}
 				if n := strOf(fn, "name"); n != "" {

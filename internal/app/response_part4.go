@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -91,7 +92,7 @@ func chatMessageToAnthropicBlocks(msg map[string]any) []any {
 		blocks = append(blocks, map[string]any{"type": "text", "text": text})
 	}
 	if tcs, ok := msg["tool_calls"].([]any); ok {
-		for _, tc := range tcs {
+		for i, tc := range tcs {
 			tcm, ok := tc.(map[string]any)
 			if !ok {
 				continue
@@ -101,9 +102,16 @@ func chatMessageToAnthropicBlocks(msg map[string]any) []any {
 			if args := strOf(fn, "arguments"); args != "" {
 				json.Unmarshal([]byte(args), &input)
 			}
+			// tool_use.id 必须非空：下游客户端拿它作 tool 结果的配对键，
+			// 空 id 会让结果永远配不上（会话落盘时报 toolCallId 与 tool source
+			// 不匹配）。上游漏给时按序号兜底生成，保证同一响应内唯一。
+			id := strOf(tcm, "id")
+			if id == "" {
+				id = "toolu_" + randomHex(16) + strconv.Itoa(i)
+			}
 			blocks = append(blocks, map[string]any{
 				"type":  "tool_use",
-				"id":    strOf(tcm, "id"),
+				"id":    id,
 				"name":  strOf(fn, "name"),
 				"input": input,
 			})

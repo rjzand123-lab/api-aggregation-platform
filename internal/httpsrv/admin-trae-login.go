@@ -31,6 +31,9 @@ func writeHTML(w http.ResponseWriter, body string) {
 }
 
 // adminTraeLoginStart trae_login_start：发起扫码登录，返回授权链接
+//
+// body.region 可选：cn（默认）/ ai（国际版）/ enterprise（企业版）。
+// 缺省按 CN，保持既有前端不改也能用。
 func (s *Server) adminTraeLoginStart(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	if msg := decodeBodyInto(r, &body); msg != "" {
@@ -38,7 +41,9 @@ func (s *Server) adminTraeLoginStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid := appInt(body, "source_id")
-	data, errMsg := s.App.TraeLoginStart(sid, publicBaseURL(s.App, r))
+	regionRaw, _ := body["region"].(string)
+	region := app.TraeLoginRegionOf(regionRaw)
+	data, errMsg := s.App.TraeLoginStart(sid, publicBaseURL(s.App, r), region)
 	if errMsg != "" {
 		apiErr(w, "发起 Trae 登录失败："+errMsg, 400)
 		return

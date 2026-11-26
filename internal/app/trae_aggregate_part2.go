@@ -23,6 +23,10 @@ func TraeCompletionFromSSE(raw string, modelHint string) []byte {
 	content := ""
 	reasoning := ""
 	toolCalls := map[int]map[string]any{}
+	// toolIDs 跨帧记忆 tool_call id：上游首片不带 id 时兜底生成一次，
+	// 后续分片沿用同一值，保证合并后 tool_calls[].id 非空且唯一
+	//（空 id 会让下游客户端无法把 tool 结果配对回调用，见 TraeNormalizeToolCalls 注释）
+	toolIDs := map[int]string{}
 	finish := "stop"
 	var usage map[string]any
 	errText := ""
@@ -54,7 +58,7 @@ func TraeCompletionFromSSE(raw string, modelHint string) []byte {
 				content += TraeSanitizeText(rawText)
 			}
 			if tcs, ok := m["tool_calls"].([]any); ok && len(tcs) > 0 {
-				for _, call := range TraeNormalizeToolCalls(tcs, &sawToolCall) {
+				for _, call := range TraeNormalizeToolCalls(tcs, &sawToolCall, toolIDs) {
 					idx := intOf(call, "index")
 					if _, exists := toolCalls[idx]; !exists {
 						toolCalls[idx] = call

@@ -35,6 +35,14 @@ type TraeStreamConverter struct {
 	finalized bool
 	sseErr   string
 
+	// toolIDs 按 tool_call index 记忆已下发的 id。
+	//
+	// 上游首片可能不带 id，缺了就永远没有：下游会话把 tool 结果回填时
+	// 拿不到非空 id，配对校验直接失败（DSH 报
+	// "tool/result at seq N requires toolCallId matching its tool source"）。
+	// 因此首片缺 id 时生成一次并记忆，后续片沿用同一个值。
+	toolIDs map[int]string
+
 	lastEvent        string // 当前事件名（event: 行与 data: 行成对）
 	lastFinishReason string
 }
@@ -45,6 +53,7 @@ func NewTraeStreamConverter(modelHint string) *TraeStreamConverter {
 		id:      "chatcmpl-trae-" + randomHex(16),
 		created: nowMs() / 1000,
 		model:   modelHint,
+		toolIDs: map[int]string{},
 	}
 }
 

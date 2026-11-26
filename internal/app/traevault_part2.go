@@ -9,13 +9,25 @@ import (
 	"time"
 )
 
-// traeDefaultCredential 网关所需的最小凭据（缺省值取自 Trae CN IDE 3.4.2 实测常量）
+// traeDefaultCredential 网关所需的最小凭据
+//
+// appId 的取值（2026-11-26 修正）：原先硬编码 "6e6f6b6d6a6b6f6e"（ASCII 解码
+// 就是 "nokmjkon"），从最早的 Go 重构版本继承下来，早已被上游废弃——
+// 实测对任何模型、任何 function 都返回：
+//
+//	event:error data:{"code":2001,"message":"failed to get TCC config for appId=...: record not found"}
+//
+// 换成现役 Trae CN IDE 的 bootConfig.hub.appId（UUID 形状）后立刻打通。
+// 这个值来自 DSH 插件 dsh-workbuddy-trae-qoder-connect 的实测常量，
+// 与推理端点 /api/agent/v3/llm_utils_chat 配套。
+//
+// 做成可配置（settings.trae_app_id）：厂商换 appId 时不用改代码重发布。
 func traeDefaultCredential() map[string]any {
 	return map[string]any{
 		"product":        "cn",
 		"gateway":        "https://trae-api-cn.mchost.guru",
 		"accountBase":    "https://api.trae.cn",
-		"appId":          "6e6f6b6d6a6b6f6e",
+		"appId":          traeDefaultAppID,
 		"appVersionCode": 20250819,
 		"function":       "solo_agent",
 	}
@@ -170,4 +182,36 @@ func TraeJWTExp(token string) int64 {
 		}
 	}
 	return 0
+}
+
+// traeDefaultAppID 现役 Trae CN IDE 的产品级 App 身份
+//
+// 取值来自官方客户端 product.json 的 bootConfig.hub.appId（与 agent.appId 同串），
+// 实测依据见 DSH 插件 dsh-workbuddy-trae-qoder-connect 的 TRAE_PRODUCTS.cn。
+//
+// 历史踩坑（2026-11-26）：上一版是 "6e6f6b6d6a6b6f6e"（ASCII "nokmjkon"），
+// 上游已注销该 appId 的 TCC 配置，任何请求都回 code 2001
+// "failed to get TCC config for appId=...: record not found"，
+// 表现为「HTTP 200 但没有任何内容产出」——很容易被误判成账号失效。
+//
+// 需要覆盖时改 settings.trae_app_id，见 traeAppIDFor。
+const traeDefaultAppID = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8"
+
+// traeAppIDFor 取本次请求要用的 appId
+//
+// 优先级：设置项 trae_app_id → 凭据里上传的 appId → 内置默认值。
+//
+// 为什么设置项优先：凭据是从客户端导出的，里面的 appId 可能是导出时那一刻的值；
+// 而设置项是管理员显式指定的，厂商换 appId 时改一处即可全站生效，
+// 不必让所有账号重新上传凭据。
+func traeAppIDFor(a *App, cred map[string]any) string {
+	if v := strings.TrimSpace(a.SettingGet("trae_app_id", "")); v != "" {
+		return v
+	}
+	if cred != nil {
+		if v := strings.TrimSpace(strOf(cred, "appId")); v != "" && v != "6e6f6b6d6a6b6f6e" {
+			return v
+		}
+	}
+	return traeDefaultAppID
 }

@@ -31,12 +31,20 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 	}
 
 	payload := map[string]any{
-		"app_id":           strOf(cred, "appId"),
+		// appId 走 traeAppIDFor：设置项优先，其次凭据，最后内置默认值。
+		// 不能直接用 cred["appId"]——老凭据里存的是已注销的 "nokmjkon"，
+		// 上游会对它回 code 2001（详见 traevault_part2.go 的 traeDefaultAppID）。
+		"app_id":           traeAppIDFor(a, cred),
 		"app_version_code": appVersion,
 		"function":         function,
 		"model_name":       model,
 		"messages":         traeMessages(msgs),
 		"stream":           true, // 上游恒为 SSE，非流式由 stream 层聚合
+	}
+	// 企业版网关必须带 per-call session_id：个人版网关收到它会回 4001，
+	// 企业版网关缺它会回 4001，两者互斥，只能按网关分别处理。
+	if traeIsEnterpriseGateway(strOf(cred, "gateway")) {
+		payload["session_id"] = "sess_" + randomHex(32)
 	}
 	if mt := intOf(body, "max_tokens"); mt > 0 {
 		payload["max_tokens"] = mt

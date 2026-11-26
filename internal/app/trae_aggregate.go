@@ -50,8 +50,19 @@ func TraeSanitizeText(text string) string {
 
 // TraeNormalizeToolCalls 上游 tool_calls → OpenAI function 形状
 //
-// 分片规则：id/type/name 非空才下发，arguments 恒保留（含空串）。
-func TraeNormalizeToolCalls(raw []any, sawToolCall *bool) []map[string]any {
+// 分片规则：type/name 非空才下发，arguments 恒保留（含空串）。
+//
+// id 例外——**恒下发且必非空**：下游客户端把 tool_calls.id 当 tool 结果的
+// 配对键，空 id 会让结果永远配不上（DSH 落盘时直接报 toolCallId 与
+// tool source 不匹配）。上游首片可能不带 id，这里按 index 生成一次并记忆，
+// 同一次调用的后续分片沿用同一个值，保证多片合并后仍是同一 id。
+//
+// ids 为 id 记忆表，由调用方持有并跨帧传入（流式多帧共用一张表）；
+// 传 nil 表示本次调用内部临时建一张（单帧场景）。
+func TraeNormalizeToolCalls(raw []any, sawToolCall *bool, ids map[int]string) []map[string]any {
+	if ids == nil {
+		ids = map[int]string{}
+	}
 	out := []map[string]any{}
 	for _, tc := range raw {
 		tcm, ok := tc.(map[string]any)
@@ -64,12 +75,21 @@ func TraeNormalizeToolCalls(raw []any, sawToolCall *bool) []map[string]any {
 		} else if v, ok := tcm["function"].(map[string]any); ok {
 			fc = v
 		}
+		idx := intOf(tcm, "index")
 		entry := map[string]any{
-			"index": intOf(tcm, "index"),
+			"index": idx,
 		}
-		if id := strOf(tcm, "id"); id != "" {
-			entry["id"] = id
+		// id：上游给了就用，没给就按 index 兜底生成（见函数注释）
+		id := strOf(tcm, "id")
+		if id != "" {
+			ids[idx] = id
+		} else if saved, ok := ids[idx]; ok {
+			id = saved
+		} else {
+			id = "call_trae_" + randomHex(16)
+			ids[idx] = id
 		}
+		entry["id"] = id
 		if typ := strOf(tcm, "type"); typ != "" {
 			entry["type"] = typ
 		}

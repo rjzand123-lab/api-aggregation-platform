@@ -50,9 +50,11 @@ import (
 )
 
 const (
-	// traeLoginHost CN 版授权页域名（与推理/账号网关是三个不同平面）
-	traeLoginHost = "https://www.trae.cn"
 	// traeLoginClientID 稳定版 TRAE 的固定 client_id（bundle 里 j2() 的默认值）
+	//
+	// 按**版本**区分而非按区域：cn 与 ai（国际版）共用这个桌面版 ClientID，
+	// SOLO 包才用另一个（en1oxy7wnw8j9n）。用错会被 OAuth 客户端拒绝
+	// （10101 refresh token is not matched to the client）。
 	traeLoginClientID = "ono9krqynydwx5"
 	// traeLoginTTL 登录中间态有效期（秒）：与官方授权页 5 分钟超时对齐，留一点余量
 	traeLoginTTL = 600
@@ -89,6 +91,12 @@ type traeLoginState struct {
 	IDEVersion string `json:"iv"`
 	// SourceID 发起登录的源 id（0=新增渠道场景，此时不绑定）
 	SourceID int `json:"sid"`
+	// Region 本次登录的区域（cn / ai / enterprise）
+	//
+	// 必须存进中间态：换 token 的端点和写进凭据的网关都由它决定，而换 token
+	// 发生在另一次 HTTP 请求里（轮询），拿不到发起时的参数。缺失时按 cn
+	// 兜底（兼容部署前就在进行的登录）。
+	Region traeLoginRegion `json:"r"`
 }
 
 // traePluginVersion 授权页要求的 plugin_version
@@ -293,7 +301,14 @@ func (a *App) TraeIDEVersion() string {
 //
 // 返回 (data, errMsg)；data 含 state / authUrl / ttl。
 // 中间态（PKCE verifier + 私钥 + 设备信息）写 Redis，等回调时取用。
-func (a *App) TraeLoginStart(sourceID int, publicBase string) (map[string]any, string) {
+//
+// region 决定授权页、换 token 端点与写入凭据的网关（见 traeLoginEndpoints）。
+// 传空串按 CN 处理，保持既有调用方行为不变。
+func (a *App) TraeLoginStart(sourceID int, publicBase string, region traeLoginRegion) (map[string]any, string) {
+	if region == "" {
+		region = traeLoginRegionCN
+	}
+	ep := traeLoginEndpointOf(region)
 	privPEM, pubPEM, err := traeNewKeyPair()
 	if err != nil {
 		return nil, "生成设备密钥失败：" + err.Error()
@@ -346,7 +361,7 @@ func (a *App) TraeLoginStart(sourceID int, publicBase string) (map[string]any, s
 		"loginScope=toc",
 		"doubao_passport=1",
 	}
-	authURL := traeLoginHost + "/authorization?" + strings.Join(q, "&")
+	authURL := ep.AuthHost + "/authorization?" + strings.Join(q, "&")
 
 	st := traeLoginState{
 		State:         state,
@@ -357,6 +372,7 @@ func (a *App) TraeLoginStart(sourceID int, publicBase string) (map[string]any, s
 		DeviceInfo:    devInfo,
 		IDEVersion:    ideVer,
 		SourceID:      sourceID,
+		Region:        region,
 	}
 	raw, _ := json.Marshal(st)
 	if err := a.Redis.SetEX(traeLoginKey(state), traeLoginTTL, string(raw)); err != nil {
@@ -514,7 +530,9 @@ func (a *App) TraeLoginPoll(state string) map[string]any {
 //
 // 返回 map（status=ready + credential + username/userId）或错误文案。
 func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[string]any, string) {
-	path := "/trae/api/v3/oauth/ExchangeToken"
+	// 端点按本次登录的区域取：CN/国际版是新版路径，企业版是旧版路径
+	ep := traeLoginEndpointOf(st.Region)
+	path := ep.ExchangePath
 	body := map[string]any{
 		"ClientID":     traeLoginClientID,
 		"AuthCode":     authCode,
@@ -530,7 +548,7 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 		{"Content-Type", "application/json"},
 		{"x-cloudide-token", ""},
 	}
-	res := a.probeHTTP("POST", "https://api.trae.cn"+path, headers, raw, traeLoginTimeout*time.Second)
+	res := a.probeHTTP("POST", ep.ExchangeBase+path, headers, raw, traeLoginTimeout*time.Second)
 	if res.Err != nil {
 		return nil, "换 token 请求失败：" + res.Err.Error()
 	}
@@ -559,15 +577,19 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 
 	// 组装凭据（形状与手动上传 storage.json 解析出来的一致，复用现有转发逻辑）
 	//
-	// gateway / appId 取 CN 版默认值（见 traevault_part2.go 的默认凭据表）：
-	// 扫码登录走的就是 CN 授权页，区域必然是 CN。
+	// gateway / accountBase 按本次登录的区域取：写错区域会让凭据虽然能换到
+	// token，却在后续推理/积分请求时打到错误集群（表现为 401 或全 404）。
 	cred := map[string]any{
-		"formatVersion":  2,
-		"product":        "trae",
-		"gateway":        "https://trae-api-cn.mchost.guru",
-		"accountBase":    "https://api.trae.cn",
-		"appId":          "6e6f6b6d6a6b6f6e",
-		"appVersionCode": 0,
+		"formatVersion": 2,
+		"product":       "trae",
+		"gateway":       ep.Gateway,
+		"accountBase":   ep.AccountBase,
+		"appId":         traeAppIDFor(a, nil),
+		// 必须给真实版本号，不能留 0：倍率查询（trae_rates.go）与模型探测
+		// （trae_probe.go）把 appVersionCode 直接塞进 X-Ide-Version-Code 头，
+		// 上游要求该头是数字版本号，0 会被判非法客户端。推理链路
+		// （trae_part4.go）另有兜底值，但这两条链路没有，取默认凭据表的同款值。
+		"appVersionCode": 20250819,
 		"function":       "default",
 		"token":          token,
 		"refreshToken":   refresh,
@@ -588,8 +610,12 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 	return map[string]any{
 		"status":     "ready",
 		"credential": string(out),
-		"userId":     strOf(result, "userId"),
-		"username":   strOf(result, "userName"),
+		// 上游 Result 里的字段是大驼峰 UserID / UserName（与上面写进凭据的
+		// "userId" 同源）。这里曾误写成小驼峰 "userId"/"userName"，而 strOf
+		// 是大小写敏感的精确取值，于是扫码登录返回的 userId 恒为空——
+		// 前端因此拿不到 UID（无法按账号去重），设备号派生也退化成兜底值。
+		"userId":   strOf(result, "UserID"),
+		"username": strOf(result, "UserName"),
 	}, ""
 }
 

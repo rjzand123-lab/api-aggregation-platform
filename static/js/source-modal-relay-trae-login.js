@@ -46,6 +46,7 @@ const RelayTraeLogin = (() => {
    * @param {number}   c.sourceId      源 id（新增渠道时为 0）
    * @param {Function} c.onCredential  (json, note) => void 拿到凭据后的回调
    * @param {Function} c.onError       (msg) => void 可选
+   * @param {string}   c.region        可选：cn（默认）/ ai（国际版）/ enterprise（企业版）
    */
   async function open(c) {
     const { call, sourceId, onCredential, onError } = c;
@@ -53,9 +54,13 @@ const RelayTraeLogin = (() => {
       if (onError) onError(msg); else App.flash(msg, true);
     };
 
+    // 版本：决定授权页与换 token 端点（见 source-modal-relay-trae-region.js）。
+    // 默认国内版；企业版未用真实租户账号验证过，UI 上明确标注。
+    let region = RelayTraeRegion.normalize(c.region);
+
     let data;
     try {
-      data = await call('trae_login_start', { source_id: +sourceId || 0 });
+      data = await call('trae_login_start', { source_id: +sourceId || 0, region });
     } catch (e) {
       fail('发起登录失败：' + e.message);
       return;
@@ -67,43 +72,11 @@ const RelayTraeLogin = (() => {
 
     const state = data.state;
     const authUrl = data.authUrl;
+    // 切换版本时这两项会变，故用可变容器承载（下方 select 会重写它们）
+    let curState = state;
+    let curAuthUrl = authUrl;
 
-    closeFn = App.modal(`
-      <div class="modal" style="max-width:560px;">
-        <button class="modal-close" data-close>×</button>
-        <h3>扫码登录 Trae</h3>
-        <p class="modal-sub">三步走：打开授权页 → 完成登录 → 把地址栏的地址粘回下面。</p>
-
-        <div style="margin:14px 0;padding:12px;border-radius:9px;
-          border:1px solid var(--line-soft);background:var(--bg-2);">
-          <p style="margin:0 0 6px;font-size:13px;font-weight:600;">① 打开授权页</p>
-          <a href="${App.esc(authUrl)}" target="_blank" rel="noopener"
-             class="btn primary" style="display:block;text-align:center;text-decoration:none;">
-            点此打开 Trae 授权页</a>
-          <p class="mono" style="margin:8px 0 0;font-size:11px;opacity:.6;word-break:break-all;">${App.esc(authUrl)}</p>
-        </div>
-
-        <div style="margin:14px 0;padding:12px;border-radius:9px;
-          border:1px solid var(--line-soft);background:var(--bg-2);">
-          <p style="margin:0 0 6px;font-size:13px;font-weight:600;">② 完成登录后，复制地址栏</p>
-          <p class="hint" style="margin:0 0 8px;font-size:12px;">
-            登录成功后浏览器会跳到 <span class="mono">127.0.0.1</span> 并显示「无法访问」——
-            <b>这是正常的</b>，别关页面，直接复制地址栏里那条完整地址。</p>
-          <p style="margin:0 0 8px;font-size:13px;font-weight:600;">③ 粘贴到这里</p>
-          <textarea id="trae-login-url" rows="3" autocomplete="off" spellcheck="false"
-            placeholder="http://127.0.0.1:34567/authorize?authCodeInfo=..."></textarea>
-          <div class="row" style="margin-top:8px;">
-            <div><button type="button" class="btn primary" id="trae-login-submit" style="width:100%;">
-              完成登录并填入凭据</button></div>
-          </div>
-        </div>
-
-        <p class="hint" id="trae-login-status" style="margin:0;">也可以等授权成功后自动填入（若浏览器能连上 127.0.0.1）</p>
-
-        <div class="modal-actions">
-          <button type="button" class="btn ghost" data-close>取消</button>
-        </div>
-      </div>`);
+    closeFn = App.modal(RelayTraeLoginTpl.modal(curAuthUrl, region));
 
     const statusEl = () => document.getElementById('trae-login-status');
     const setStatus = (t, isErr) => {
@@ -123,7 +96,7 @@ const RelayTraeLogin = (() => {
 
     /** 轮询期间若后端已拿到 code（中转或粘贴都算），直接完成 */
     const pollOnce = async () => {
-      const r = await call('trae_login_poll', { state });
+      const r = await call('trae_login_poll', { state: curState });
       if (!r || !r.status || r.status === 'waiting') return false;
       if (r.status === 'failed') {
         setStatus(r.error || '授权失败', true);
@@ -157,6 +130,23 @@ const RelayTraeLogin = (() => {
         if (b) { b.disabled = false; b.textContent = '完成登录并填入凭据'; }
       }
     };
+
+    // 版本切换：交给独立模块处理（重新发起登录 + 刷新链接）
+    RelayTraeRegion.bind({
+      call,
+      sourceId,
+      getRegion: () => region,
+      setRegion: (next, d) => {
+        region = next;
+        curState = d.state;
+        curAuthUrl = d.authUrl;
+        const a = document.getElementById('trae-login-open');
+        if (a) a.setAttribute('href', curAuthUrl);
+        const t = document.getElementById('trae-login-urltext');
+        if (t) t.textContent = curAuthUrl;
+      },
+      setStatus,
+    });
 
     // 事件绑在弹窗容器上，随 DOM 一起销毁，不会泄漏
     const box = document.getElementById('trae-login-url');
