@@ -23,7 +23,31 @@ func collectFrameMetrics(frame map[string]any, out *StreamOutcome) {
 			}
 			if tc, ok := c["delta"].(map[string]any); ok {
 				if calls, ok := tc["tool_calls"].([]any); ok {
-					out.ToolCalls += len(calls)
+					// 按 index 取最大值，不能 `+= len(calls)` 累加。
+					//
+					// 2026-11-27 修复：OpenAI 流式协议里同一个工具调用的
+					// arguments 是**分片下发**的，每个分片都带相同的 index
+					// 并在 delta.tool_calls 里各占一项。累加等于把「一个调用
+					// 的 N 个参数字符片」数成 N 个工具调用——实测库里出现过
+					// tool_calls_count=857 / 6159 这种数字（真实只有 1~2 个
+					// 调用），导致「工具调用统计」完全不可信。
+					// 正确语义与 scanChatFrames 一致：工具调用个数 = 最大
+					// index + 1（index 从 0 开始，缺省按位置）。
+					maxIdx := -1
+					for k, item := range calls {
+						idx := k
+						if tcm, ok := item.(map[string]any); ok {
+							if _, has := tcm["index"]; has {
+								idx = firstInt(tcm, "index")
+							}
+						}
+						if idx > maxIdx {
+							maxIdx = idx
+						}
+					}
+					if maxIdx+1 > out.ToolCalls {
+						out.ToolCalls = maxIdx + 1
+					}
 				}
 			}
 		}

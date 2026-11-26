@@ -180,6 +180,27 @@ type qualityMeta struct {
 	Quality map[string]any
 }
 
+// errorBodyOf 决定「上游错误体」字段该不该写
+//
+// 2026-11-27 修复（字段语义错位）：此前 finishLog 无条件把 at.Body 写进
+// ErrorBody，而 at.Body 是**上游响应体**——成功时它就是正常的
+// chat.completion（含 tool_calls、usage）。于是每一次成功请求的
+// request_logs.upstream_error / payload 文件里的 "upstream_error" 都塞着
+// 一段合法响应，排查时极易误读成「上游报错了」。
+//
+// 实测后果：payload 文件里 36 条「upstream_error」解压后全是成功的
+// tool_calls 响应（finish_reason=tool_calls、usage 正常），据此一度误判
+// 「工具调用被吞」。真正该记的只有失败时的错误体。
+//
+// 成功时返回 nil：PayloadWrite 会跳过该字段，日志里 upstream_error 为 NULL，
+// 「有值 = 上游真的报错了」这条判读规则才成立。
+func errorBodyOf(success bool, at *app.AttemptResult) []byte {
+	if success || at == nil {
+		return nil
+	}
+	return at.Body
+}
+
 // finishLog 写请求日志并扣费（响应已发出，失败不影响客户端）
 func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model string, success, stream bool, usage app.Usage, ttft int, q qualityMeta) {
 	p := app.LogParams{
@@ -200,7 +221,7 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		// thinking 注入、模型改名都在这之后的 body 里。
 		// 之前这里恒为 nil，payload_log 打开也拿不到请求体，只能靠猜。
 		Body:            at.Payload,
-		ErrorBody:       at.Body,
+		ErrorBody:       errorBodyOf(success, at),
 		RecvAt:          res.RecvAt,
 		SentAt:          at.SentAt,
 		RespAt:          at.RespAt,

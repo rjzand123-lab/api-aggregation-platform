@@ -81,6 +81,35 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 		if traeConv != nil {
 			// Trae 转换器逐行工作，输出已是 chat 帧
 			conv := traeConv.Feed(line)
+			// 指标必须在这里采，不能 `continue` 跳过。
+			//
+			// 2026-11-27 修复：此前这里直接 continue，绕过了下方的
+			// collectFrameMetrics / scanChatFrames，于是 Trae 源的
+			// finish_reason 恒为 NULL、tool_calls_count 恒为 0、usage 靠
+			// 收尾的 traeConv.Usage() 兜。表现就是「Trae 源的工具调用
+			// 在日志里完全看不见」，排查时误判成「模型不肯调工具」。
+			// 转换器吐出的已经是标准 chat 帧，与下方 chat 路径同构，
+			// 因此复用同一套扫描逻辑即可。
+			if conv != "" {
+				for _, convLine := range strings.Split(conv, "\n") {
+					convLine = strings.TrimSpace(convLine)
+					if !strings.HasPrefix(convLine, "data:") {
+						continue
+					}
+					convPayload := strings.TrimSpace(strings.TrimPrefix(convLine, "data:"))
+					if convPayload == "" || convPayload == "[DONE]" {
+						continue
+					}
+					var frame map[string]any
+					if json.Unmarshal([]byte(convPayload), &frame) == nil {
+						collectFrameMetrics(frame, &out)
+					}
+					scan := scanChatFrames(convLine, &meta)
+					if scan.FrSeen {
+						frSeen = true
+					}
+				}
+			}
 			if toClient != nil {
 				// 出向转换器按 "\n\n" 切帧：逐行喂并补回换行，
 				// 空行自然拼成帧边界，与上游原始文本等价。
