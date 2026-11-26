@@ -169,14 +169,21 @@ const App = (() => {
   }
 
   /** 等级/类型/分类名称映射 */
-  const LEVELS = ['初级', '中级', '高级', '赞助', '特权'];
-  const KEY_TYPES = ['免费', '中等', '高级', '通用', '付费', '全权限'];
+  // 等级（2026-11-27 压缩为四级）：后端 internal/app/levels.go 的 LevelName，
+  // 原「赞助」是只影响折扣的空档、「特权」改为贡献者 flag（users.is_contributor）。
+  const LEVELS = ['初级', '中级', '高级', '最高'];
+  // 密钥类型（client_keys.key_type）：0-5 为档位组合的历史兼容值，6=反代。
+  // 这里的文案仅用于「无 tier 掩码的旧数据」回退显示，新数据一律走 KeyTiers.describe。
+  const KEY_TYPES = ['初级', '中级', '高级', '通用', '专享', '全权限'];
   // 源「模型分类」（api_sources.tier）。索引即 tier 值：
-  // 0 免费 / 1 中等 / 2 高级 / 3 付费 / 4 反代（2026-11-23 新增，仅反代密钥可调）
+  // 0 初级 / 1 中级 / 2 高级 / 3 专享 / 4 最高（反代渠道）
+  //
+  // 2026-11-27 更名：原「免费/中等/高级/付费/反代」→「初级/中级/高级/专享/最高」。
+  // 数值语义**完全不变**，只改展示名，因此无需数据迁移。
   //
   // 注意与 KeyTiers.TIERS 区分：那个是「密钥可勾选的档位」（位掩码 bit0-3），
   // 反代不是位掩码档位（它是 key_type=6），所以只在源分类这一份里加。
-  const TIERS = ['免费', '中等', '高级', '付费', '反代'];
+  const TIERS = ['初级', '中级', '高级', '专享', '最高'];
 
   return { esc, arr, jsonObj, genKey, copyText, flash, modal, confirmDialog, effortOpts, LEVELS, KEY_TYPES, TIERS };
 })();

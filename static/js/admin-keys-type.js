@@ -40,14 +40,14 @@ window.AdminKeysType = (() => {
     const box = document.getElementById('key-type-tier-box');
     const relayEl = document.getElementById('type-relay');
     if (relayEl) relayEl.checked = +k.key_type === 6;
-    // 空档位（反代/付费）传哨兵 -1，避免组件把“未选中”误解为全选
+    // 空档位（最高/专享）传哨兵 -1，避免组件把“未选中”误解为全选
     KeyTiers.render(box, KeyTiers.allowedMask(level), picked.length ? picked : [-1]);
-    // 历史授权里超出当前等级的档位（如旧全权限密钥的付费档）：复选表不展示，保存时原样保留
+    // 历史授权里超出当前等级的档位（如旧全权限密钥的专享档）：复选表不展示，保存时原样保留
     const extraTiers = picked.filter(t => t >= 3);
     if (extraTiers.length) {
       const tip = document.createElement('p');
       tip.className = 'modal-sub';
-      tip.textContent = '该密钥含历史授权的付费档，保存时会保留、不会自动收回。';
+      tip.textContent = '该密钥含历史授权的专享档，保存时会保留、不会自动收回。';
       box.parentNode.insertBefore(tip, box.nextSibling);
     }
     document.getElementById('type-form').addEventListener('submit', async e => {

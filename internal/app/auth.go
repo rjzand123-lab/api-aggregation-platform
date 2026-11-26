@@ -83,7 +83,7 @@ type Client struct {
 //
 // 因此这里把「额度授予的反代权限」显式补回：仅当反代权限**不是本来就有的**
 // （!RelayOwned）且当前确实放行（RelayAllowed）时才算额度带来的。
-// 本来就有反代权限的用户（key_type=6 / 全权限 / level>=4）不补，
+// 本来就有反代权限的用户（key_type=6 / 全权限 / level>=LevelMax）不补，
 // 否则他们的普通反代调用会被误记成「消耗额度」。
 func (c *Client) ExtraOnlyTierMask() int {
 	if c == nil {

@@ -74,12 +74,12 @@ func (s *Server) grantGet(w http.ResponseWriter, r *http.Request) {
 		// 只让管理员勾选「额外」那几档，避免误以为赠送了更多权限
 		"base_mask": app.UserAllowedTierMask(appInt(user, "level")),
 		"tier_names": []map[string]any{
-			{"v": 0, "name": "免费", "bit": 1},
-			{"v": 1, "name": "中等", "bit": 2},
+			{"v": 0, "name": "初级", "bit": 1},
+			{"v": 1, "name": "中级", "bit": 2},
 			{"v": 2, "name": "高级", "bit": 4},
-			{"v": 3, "name": "付费", "bit": 8},
+			{"v": 3, "name": "专享", "bit": 8},
 			// 反代是「渠道类型」而非模型档位，单独标注 bit 值供前端渲染
-			{"v": 4, "name": "反代", "bit": 16, "is_relay": true},
+			{"v": 4, "name": "最高", "bit": 16, "is_relay": true},
 		},
 		"relay_bit": 16,
 		"deduct_modes": []map[string]any{

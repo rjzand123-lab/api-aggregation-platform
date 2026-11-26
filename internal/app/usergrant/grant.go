@@ -79,7 +79,10 @@ func (m DeductMode) RateFactor() float64 {
 }
 
 // TierNames 档位展示名（与 app.TierName 保持一致，避免循环引用故本地保留一份）
-var tierNames = []string{"免费", "中等", "高级", "付费"}
+//
+// 2026-11-27 更名：免费/中等/高级/付费 → 初级/中级/高级/专享（数值未变）。
+// 必须与 app.TierName 的 0..3 逐字一致，否则后台与用户端会出现两套名字。
+var tierNames = []string{"初级", "中级", "高级", "专享"}
 
 // RelayBit 额外额度里「反代」在掩码中的位（bit4 = 16）
 //

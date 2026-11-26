@@ -1,17 +1,19 @@
 /* 密钥档位复选组件：管理端 / 用户端建密钥弹窗共用
- * 档位：免费/中等/高级 对所有等级；付费档仅「特权」等级可见（公共付费源只对特权开放）。
+ * 档位：初级/中级/高级 对所有等级；专享档(付费)仅「最高」等级可见（公共付费源只对最高开放）。
  * 用法：
  *   KeyTiers.render(container, allowedMask, selectedTiers)   // 渲染复选框，allowedMask 外的置灰/隐藏
  *   KeyTiers.read(container)                                 // → [0,1,2,3]
- *   KeyTiers.describe(mask)                                  // → "免费+中等"
+ *   KeyTiers.describe(mask)                                  // → "初级+中级"
  *   KeyTiers.levelName(level) / KeyTiers.allowedMask(level)
  */
 'use strict';
 (function () {
-  const LEVELS = ['初级', '中级', '高级', '赞助', '特权'];
-  const TIERS = ['免费', '中等', '高级', '付费'];
-  // 与 common/user-levels.php 的 user_level_defs() 保持一致
-  const LEVEL_MASK = [1, 3, 7, 7, 15];
+  // 四级（2026-11-27 压缩）：原「赞助」是空档、「特权」改为贡献者 flag，
+  // 后端对应 internal/app/levels.go 的 LevelName，两边必须逐位一致。
+  const LEVELS = ['初级', '中级', '高级', '最高'];
+  const TIERS = ['初级', '中级', '高级', '专享'];
+  // 与后端 app.UserAllowedTierMask 一致：0→1 / 1→3 / 2→7 / 3→15（逐级递进）
+  const LEVEL_MASK = [1, 3, 7, 15];
 
   function levelName(level) {
     return LEVELS[+level] || '未知';

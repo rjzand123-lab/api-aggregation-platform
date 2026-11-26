@@ -7,14 +7,18 @@
 const AdminCommon = (() => {
 
   const badge = (ok) => ok ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>';
+  // 档位徽标（api_sources.tier）。文案与后端 app.TierName 逐字一致：
+  // 0初级 1中级 2高级 3专享 4最高(反代渠道)。2026-11-27 更名，数值未变。
   const tierBadge = t => {
-    const map = [['badge ok', '免费'], ['badge mid', '中等'], ['badge err', '高级'], ['badge warn', '付费']];
+    const map = [['badge ok', '初级'], ['badge mid', '中级'], ['badge err', '高级'], ['badge warn', '专享'], ['badge on', '最高']];
     const [cls, name] = map[t] || map[0];
     return '<span class="badge ' + cls + '">' + name + '</span>';
   };
+  // 密钥类型徽标（client_keys.key_type 历史兼容值）。新数据走 KeyTiers.describe，
+  // 这里只负责「无 tier 掩码的旧行 / 反代密钥」的回退显示。
   const keyTypeBadge = t => {
     if (t === null || t === undefined) return '<span class="badge on">全权限</span>';
-    const map = [['badge ok', '免费'], ['badge mid', '中等'], ['badge err', '高级'], ['badge on', '通用'], ['badge warn', '付费'], ['badge on', '全权限']];
+    const map = [['badge ok', '初级'], ['badge mid', '中级'], ['badge err', '高级'], ['badge on', '通用'], ['badge warn', '专享'], ['badge on', '全权限'], ['badge on', '最高']];
     const [cls, name] = map[t] || map[0];
     return '<span class="badge ' + cls + '">' + name + '</span>';
   };

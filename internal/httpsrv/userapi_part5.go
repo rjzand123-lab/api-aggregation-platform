@@ -141,7 +141,7 @@ func (s *Server) resolveKeyCreatePerms(uid, level int, body map[string]any) (int
 	if v, ok := body["key_type"]; ok && v != nil && appInt(body, "key_type") == app.KEYTypeRelay {
 		isRelay = true
 	}
-	// 反代等级门槛：前端用 me.can_relay（level >= 4）控制勾选框是否渲染，
+	// 反代等级门槛：前端用 me.can_relay（level >= LevelMax=3）控制勾选框是否渲染，
 	// 但前端可见性不是权限——后端必须独立校验，否则直接构造请求即可绕过。
 	if isRelay && !s.App.UserRelayAllowed(uid) {
 		return 0, 0, "当前等级不能创建反代渠道密钥"

@@ -34,7 +34,9 @@ const migrateMarkKey = "schema_migration_version"
 // （反代账号行额度包显示开关）
 // 2026-11-27 追加：新增 balance_audit_logs（资金审计账本，只记资金事件、
 // 永不自动清理；见 auditschema.go）
-const currentSchemaVersion = 2026112701
+// 2026-11-27 追加：users.is_contributor（贡献者标记，等级压缩为四级后
+// 「特权」不再占等级位）；等级数据迁移见 migrate_levels.go
+const currentSchemaVersion = 2026112702
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {
@@ -182,5 +184,23 @@ var schemaMigrationsCore = []schemaColumn{
 		Table: "users", Column: "relay_protocols",
 		DDL: "varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '允许创建的反代协议白名单(逗号分隔，空=未授权任何渠道)'",
 		Why: "relay_enabled 只能表达开关，无法逐个渠道授权；各反代渠道成本与风控差异大，需精确授予",
+	},
+
+	// 2026-11-27：等级压缩为四级后，「特权」不再占等级位，改为独立标记。
+	//
+	// 背景：原五级体系里 level=4「特权」是反代权限的唯一门槛，而 level=3
+	// 「赞助」只影响折扣、无任何独立权限（空档）。压缩为四级后
+	// （初级/中级/高级/最高），需要另找地方承载「贡献者」这个身份。
+	//
+	// 为什么用独立列而不是继续占等级位：贡献者身份与「能用多少档位」
+	// 是正交的两件事——一个初级用户贡献上游后仍然是初级（调用自己的
+	// 账号按 ×0.1 计费），只是多了贡献者权益。把它塞进等级会让
+	// 「等级越高越便宜」的折扣逻辑失效（贡献者被误判成顶格用户）。
+	//
+	// 默认 0：历史数据无需迁移，所有存量用户都不是贡献者。
+	{
+		Table: "users", Column: "is_contributor",
+		DDL: "tinyint(4) NOT NULL DEFAULT '0' COMMENT '1=贡献者（贡献了上游渠道，享自有账号免费调用等权益），与等级正交'",
+		Why: "等级压缩为四级后「特权」不再占等级位，贡献者身份需要独立承载；混入等级会让折扣与权限判定互相污染",
 	},
 }

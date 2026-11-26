@@ -35,11 +35,11 @@ const SourceModalRelayEntryFrag1 = (() => {
             </div>
             <div class="fld"><label>模型分类 <span class="fld-tip">决定哪个档位的密钥可调用</span></label>
               <select name="tier">
-                <option value="0" ${!src || +src.tier === 0 ? 'selected' : ''}>免费模型（免费密钥可调）</option>
-                <option value="1" ${src && +src.tier === 1 ? 'selected' : ''}>中等模型（中等密钥可调）</option>
+                <option value="0" ${!src || +src.tier === 0 ? 'selected' : ''}>初级模型（初级密钥可调）</option>
+                <option value="1" ${src && +src.tier === 1 ? 'selected' : ''}>中级模型（中级密钥可调）</option>
                 <option value="2" ${src && +src.tier === 2 ? 'selected' : ''}>高级模型（高级密钥可调）</option>
-                <option value="3" ${src && +src.tier === 3 ? 'selected' : ''}>付费模型（仅付费密钥可调）</option>
-                <option value="4" ${src && +src.tier === 4 ? 'selected' : ''}>反代（仅反代密钥可调）</option>
+                <option value="3" ${src && +src.tier === 3 ? 'selected' : ''}>专享模型（仅专享密钥可调）</option>
+                <option value="4" ${src && +src.tier === 4 ? 'selected' : ''}>最高（反代渠道，仅最高级密钥可调）</option>
               </select>
             </div>
             <label class="fcheck"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该渠道</label>

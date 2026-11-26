@@ -109,7 +109,7 @@ window.OverviewHero = (function () {
     <div class="notice ${locked ? 'err' : 'ok'}">
       ${locked
         ? '⚠️ 当前等级 <b>' + T(me.level_name) + '</b>：只能创建 ' + App.KEY_TYPES.slice(0, me.level + 1).join(' / ') + ' 密钥。更高类型需管理员提升等级。'
-        : '✅ 最高等级：可创建 免费 / 中等 / 高级 / 通用 密钥；「通用」密钥可调用免费/中等/高级档位模型。'}
+        : '✅ 最高等级：可创建 初级 / 中级 / 高级 / 专享 密钥；「专享」密钥可调用全部档位模型。'}
     </div>
     ${guide(T, apiBase, apiRoot)}
   `;

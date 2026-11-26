@@ -17,12 +17,17 @@ func osRemove(p string) error { return os.Remove(p) }
 
 // LevelName 用户等级名（与前端 KeyTiers.LEVELS 逐位一致）
 //
-// 五级：0 初级 / 1 中级 / 2 高级 / 3 赞助 / 4 特权。
+// **四级**（2026-11-27 压缩）：0 初级 / 1 中级 / 2 高级 / 3 最高。
 //
-// 历史 bug：这里曾用「普通/中等/最高/高级/特权」这套旧文案，
-// 而前端 static/js/key-tiers.js 的 LEVELS 是「初级/中级/高级/赞助/特权」。
-// 于是后台用户列表里 level=2 显示「最高」，前端下拉却标「高级」，
-// 同一行出现两个不同名字，管理员以为等级数据错乱。
+// 历史沿革（务必读，否则会误以为数据错乱）：
+//   - 原为五级「初级/中级/高级/赞助/特权」，其中 level=3「赞助」在代码里
+//     只影响折扣系数（0.7），没有任何独立权限，属于空档；
+//   - 「特权」（原 level=4）是反代权限的唯一门槛，现改为**独立 flag**
+//     users.is_contributor（贡献者），不再占用等级位；
+//   - 故 level=3 由「赞助」升为「最高」，原 level=4 的历史数据迁移到
+//     level=3（见 migrate_levels.go 的 levelCompact 迁移）。
+//
+// 越界值一律回落「初级」：宁可少给权限，也不让脏数据意外提权。
 func LevelName(level int) string {
 	switch level {
 	case 0:
@@ -32,28 +37,36 @@ func LevelName(level int) string {
 	case 2:
 		return "高级"
 	case 3:
-		return "赞助"
-	case 4:
-		return "特权"
+		return "最高"
 	default:
 		return "初级"
 	}
 }
 
+// LevelMax 最高等级值（四级体系的顶格）
+//
+// 反代权限、跨档倍率等「顶格特权」判定统一引用本常量，
+// 禁止再散落写死数字 3 或历史遗留的 4。
+const LevelMax = 3
+
 // UserAllowedTierMask 某等级用户可创建的档位掩码
 //
-// 与 PHP common/users.php 一致：
+// 四级体系（2026-11-27 起）：
 //
-//	0=普通 → 仅免费(bit0)
-//	1=中等 → 免费+中等(bit0,1)
-//	2=最高 → 免费+中等+高级+付费(全 15)
-//	>=4    → 全档位（特权，可建反代密钥）
+//	0=初级 → 仅初级档(bit0)
+//	1=中级 → 初级+中级(bit0,1)
+//	2=高级 → 初级+中级+高级(bit0,1,2)
+//	3=最高 → 全档位(15)，含专享档(bit3)
+//
+// 注意：原实现里 level>=2 就给全 15（含 bit3 付费档），那是五级体系下
+// 「高级=原最高」的遗留口径。四级体系必须逐级递进，否则「初级调最高 ×2」
+// 的跨档倍率永远触发不到——用户本来就有全档位权限了。
 func UserAllowedTierMask(level int) int {
 	switch {
-	case level >= 4:
+	case level >= LevelMax:
 		return 15
-	case level >= 2:
-		return 15
+	case level == 2:
+		return 7
 	case level == 1:
 		return 3
 	default:

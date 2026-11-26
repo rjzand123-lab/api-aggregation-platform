@@ -9,12 +9,13 @@
 const AdminUserGrantUtil = (() => {
   const T = App.esc;
   // 档位定义：bit 与后端 app.GrantMaskAll 对齐（bit0-3 四档 + bit4 反代）
+  // 文案与后端 app.TierName 一致：0初级 1中级 2高级 3专享 4最高（2026-11-27 更名，位值未变）
   const TIERS = [
-    { name: '免费', bit: 1 },
-    { name: '中等', bit: 2 },
+    { name: '初级', bit: 1 },
+    { name: '中级', bit: 2 },
     { name: '高级', bit: 4 },
-    { name: '付费', bit: 8 },
-    { name: '反代', bit: 16, is_relay: true },
+    { name: '专享', bit: 8 },
+    { name: '最高', bit: 16, is_relay: true },
   ];
 
   /** 千分位数字（token 数量大，不加分隔符读不出量级） */

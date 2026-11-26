@@ -22,7 +22,7 @@ const UserKeysDialogTiers = (() => {
     const { me, loadKeys } = window.UserKeysCtx;
     const allowed = UserKeysDialogCreate.allowedMaskOf(me);
     const picked = Array.isArray(key.tiers) ? key.tiers : [];
-    const extra = picked.filter(t => +t >= 3); // 历史付费档不在复选表里，保存时保留
+    const extra = picked.filter(t => +t >= 3); // 历史专享档不在复选表里，保存时保留
     const close = App.modal(`
       <div class="modal" style="max-width:460px;">
         <button class="modal-close" data-close>×</button>
@@ -32,7 +32,7 @@ const UserKeysDialogTiers = (() => {
           <label>模型档位（可多选）</label>
           <div id="tiers-box"></div>
           ${me.can_relay ? '<label class="tier-check" style="margin-top:2px;"><input type="checkbox" id="tiers-relay"> 反代渠道（可与档位并存）</label>' : ''}
-          ${extra.length ? '<p class="modal-sub">该密钥含历史授权的付费档，保存时会保留。</p>' : ''}
+          ${extra.length ? '<p class="modal-sub">该密钥含历史授权的专享档，保存时会保留。</p>' : ''}
           <label class="tier-check" style="margin-top:8px;"><input type="checkbox" id="tiers-lock"${+key.tier_locked ? ' checked' : ''}> 锁定此密钥的档位范围</label>
           <p class="modal-sub" style="margin-top:4px;">
             不勾选（默认）：这把密钥自动跟随你当前的等级与额外额度，管理员给你加额度后立即生效。<br>
@@ -51,7 +51,7 @@ const UserKeysDialogTiers = (() => {
     const lockEl = document.getElementById('tiers-lock');
     document.getElementById('tiers-form').addEventListener('submit', async e => {
       e.preventDefault();
-      // 去重：特权用户勾了付费档时，extra 里也有 3，避免重复下发
+      // 去重：最高级用户勾了专享档时，extra 里也有 3，避免重复下发
       const tiers = [...new Set(KeyTiers.read(box).concat(extra))];
       const relay = relayEl ? (relayEl.checked ? 1 : 0) : (+key.key_type === 6 ? 1 : 0);
       if (!tiers.length && !relay) { App.flash('请至少选择一个模型档位', true); return; }

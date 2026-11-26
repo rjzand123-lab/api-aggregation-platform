@@ -110,6 +110,11 @@ func (s *Server) namingExamples() []map[string]any {
 		return []map[string]any{}
 	}
 	// 四种模式各自的档位前缀（顺序：free/mid/high/paid 等）
+	//
+	// ⚠️ 这些是**模型名前缀**（管理员在客户端里填的模型 ID 前缀），
+	// 属于对外接口契约。2026-11-27 展示名改成「初级/中级/高级/专享」时
+	// 故意不改这里——改了会让存量客户端配好的模型名全部失配。
+	// 本函数只是「改名后长什么样」的示例预览，必须与实际解析词表一致。
 	prefixByMode := map[string][4]string{
 		"english":  {"free", "mid", "high", "paid"},
 		"english2": {"free", "standard", "premium", "paid"},

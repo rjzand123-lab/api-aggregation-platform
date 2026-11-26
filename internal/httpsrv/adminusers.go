@@ -113,7 +113,14 @@ func (s *Server) adminUsersUserCreate(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "密码哈希失败", 500)
 		return
 	}
+	// 等级必须落在 0..LevelMax（四级体系）。原来不校验，传 level=9 会写进库，
+	// 之后 LevelName 回落「初级」而 UserAllowedTierMask 走 default 分支，
+	// 出现「显示初级、权限却是全档」的静默错乱。
 	level := appInt(body, "level")
+	if level < 0 || level > app.LevelMax {
+		apiErr(w, "等级超出范围", 400)
+		return
+	}
 	_, lastID, err := s.App.DB.Exec(
 		"INSERT INTO users (username, pass_hash, level, enabled) VALUES (?,?,?,1)",
 		username, hash, level)
@@ -196,6 +203,12 @@ func (s *Server) adminUsersUserSetLevel(w http.ResponseWriter, r *http.Request) 
 	level := appInt(body, "level")
 	if uid <= 0 {
 		apiErr(w, "参数错误", 400)
+		return
+	}
+	// 等级白名单校验（0..LevelMax=3）。四级体系下 level=4 已不存在，
+	// 不拦住会写出越界值，导致等级名回落「初级」而权限判定按 default 走。
+	if level < 0 || level > app.LevelMax {
+		apiErr(w, "等级超出范围", 400)
 		return
 	}
 	affected, _, err := s.App.DB.Exec("UPDATE users SET level = ? WHERE id = ?", level, uid)

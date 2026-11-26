@@ -140,16 +140,19 @@ func (a *App) SourceRouteAllowed(keyType *int, src map[string]any, userID *int, 
 	return a.SourceAllowedForRelay(keyType, src, tierMask, a.userRelayAllowed(userID))
 }
 
-// userRelayAllowed 按用户 ID 判定反代权限（等级 >= 4 或持有有效反代额度）
+// userRelayAllowed 按用户 ID 判定反代权限（等级达最高 或 持有有效反代额度）
 //
 // 超级密钥（userID=nil）返回 false 不表示「无权限」——它在
 // SourceAllowedForRelay 里因 keyType=nil 已直接放行，这里不必重复。
+//
+// 2026-11-27：门槛由 `level >= 4` 改为 `level >= LevelMax`（=3「最高」），
+// 与 UserRelayAllowed 保持同一口径（历史 level=4 已迁移到 3）。
 func (a *App) userRelayAllowed(userID *int) bool {
 	if userID == nil || *userID <= 0 {
 		return false
 	}
 	if u, err := a.UserByID(*userID); err == nil && u != nil {
-		if intOf(u, "level") >= 4 {
+		if intOf(u, "level") >= LevelMax {
 			return true
 		}
 	}

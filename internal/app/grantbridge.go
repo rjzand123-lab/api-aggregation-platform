@@ -96,16 +96,20 @@ func (a *App) UserExtraRelayAllowed(userID int) bool {
 	return a.UserGrantSet(userID).HasRelay(a.Now())
 }
 
-// UserRelayAllowed 该用户当前能否使用反代渠道（等级 >= 4 或持有有效反代额度）
+// UserRelayAllowed 该用户当前能否使用反代渠道（等级达最高 或 持有有效反代额度）
 //
 // 这是 httpsrv 层判断「能不能建反代密钥」的唯一口径，替代原先散落的
 // `level < 4` 硬编码——否则额度授予的反代权限在建密钥环节会被拦下。
+//
+// 2026-11-27 等级压缩后：门槛从 `level >= 4`（原「特权」）改为
+// `level >= LevelMax`（=3「最高」）。原 level=4 的历史数据已由
+// migrate_levels.go 迁移到 level=3，语义等价。
 func (a *App) UserRelayAllowed(userID int) bool {
 	if userID <= 0 {
 		return false
 	}
 	if u, err := a.UserByID(userID); err == nil && u != nil {
-		if intOf(u, "level") >= 4 {
+		if intOf(u, "level") >= LevelMax {
 			return true
 		}
 	}
@@ -275,7 +279,7 @@ func (a *App) UsedExtraTier(c *Client, sourceID int) bool {
 		//
 		// 判据：密钥本身不是反代类型、用户等级也不够，那就只可能是额度
 		// 授予的权限 → 本次消耗额度。反过来，本来就有反代权限的用户
-		// （level>=4 或 key_type=6）走反代不该被扣额度，否则等于惩罚老用户。
+		// （level>=LevelMax 或 key_type=6）走反代不该被扣额度，否则等于惩罚老用户。
 		//
 		// 之前这里直接 return false，导致反代调用完全不扣 token，
 		// 额度永远用不尽 → 永远不会回落 → 等于永久白送反代权限。

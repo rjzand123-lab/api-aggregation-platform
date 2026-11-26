@@ -59,7 +59,7 @@ func (a *App) buildClient(row map[string]any) *Client {
 	// 全权限密钥(5) 在 SourceAllowedForRelay 里本来就放行反代源，这里一并算上，
 	// 让 RelayAllowed 成为「是否可访问反代源」的唯一口径，避免两处判断不一致
 	fullPerm := c.KeyType != nil && *c.KeyType == 5
-	levelOK := intOf(c.User, "level") >= 4
+	levelOK := intOf(c.User, "level") >= LevelMax
 	c.RelayOwned = isRelayKey || fullPerm || levelOK
 	c.RelayAllowed = c.RelayOwned || a.UserExtraRelayAllowed(*c.UserID)
 	// 超级密钥语义（key_type=NULL 即全权限）在 KeyTierMask 里已返回 15，

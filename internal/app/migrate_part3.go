@@ -112,6 +112,15 @@ func (a *App) RunMigrations() {
 		if n := a.AuditBackfillFromBalanceLogs(); n > 0 {
 			log.Printf("migrate: 资金审计账本已回填 %d 条历史资金事件", n)
 		}
+		// 等级压缩：五级 → 四级（幂等，settings 标记 level_compact_v1）。
+		//
+		// 必须在结构迁移之后：它改的是 users.level 的值，而 level 列本来就存在，
+		// 但 is_contributor 列要先加上，迁移逻辑才有一致的语义基础。
+		if ran, n, err := a.MigrateLevelCompact(); err != nil {
+			log.Printf("migrate: 等级压缩迁移失败（下次启动重试）: %v", err)
+		} else if ran {
+			log.Printf("migrate: 等级已压缩为四级（初级/中级/高级/最高），共调整 %d 个用户", n)
+		}
 	}
 	// 清掉可能残留的 L1/L2 源缓存：新增列后旧缓存里的 source map 不含它，
 	// 读配额配置时会一直拿到零值，表现得像「设置没生效」。

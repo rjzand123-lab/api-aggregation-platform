@@ -30,18 +30,32 @@ const KEYTypeRelay = 6
 const TierRelay = 4
 
 // TierName 档位展示名（含反代）
+//
+// 2026-11-27 更名（**只改文案，数值语义完全不变**）：
+//
+//	0 免费 → 初级
+//	1 中等 → 中级
+//	2 高级 → 高级
+//	3 付费 → 专享
+//	4 反代 → 最高
+//
+// 为什么「付费」改叫「专享」：新体系里 3 档是「最高级用户专属的高端模型」，
+// 而「付费」会与「充值/按量付费」这类计费概念混淆。
+// 为什么 4 档改叫「最高」：反代渠道就是本站最高等级的渠道，按需求更名。
+//
+// 数值未变 → api_sources.tier、client_keys.key_tiers 等存量数据**无需迁移**。
 func TierName(tier int) string {
 	switch tier {
 	case 0:
-		return "免费"
+		return "初级"
 	case 1:
-		return "中等"
+		return "中级"
 	case 2:
 		return "高级"
 	case 3:
-		return "付费"
+		return "专享"
 	case TierRelay:
-		return "反代"
+		return "最高"
 	}
 	return "未知"
 }
