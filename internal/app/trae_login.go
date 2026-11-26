@@ -399,7 +399,15 @@ func (a *App) TraeLoginCallback(rawQuery string) (bool, string) {
 	// 关键：回调里**没有**裸 code 参数。上一版直接读 q.Get("code") 是错的，
 	// 这正是「授权成功但拿不到 token」的原因。
 	//
-	// state 用 login_trace_id（我们发起时填的就是它）带回。
+	// state 的取法（2026-11-26 实测修正）：
+	//
+	// 请求时我们用**下划线** `login_trace_id=<state>`，但 Trae 回传时把它
+	// 改写成**驼峰** `loginTraceID=<state>`——官方自己的命名不一致。上一版
+	// 只读 login_trace_id，于是永远取不到 state，被误判成「会话已过期」，
+	// 这是「扫码成功却提示过期」的真正原因（Redis 里中间态明明还在）。
+	//
+	// 三种写法都认：官方当前回 loginTraceID，历史/未来版本可能回下划线
+	// 或标准 state。都不命中才算真过期。
 	decoded := rawQuery
 	if d, err := url.QueryUnescape(rawQuery); err == nil && d != "" {
 		decoded = d
@@ -409,9 +417,12 @@ func (a *App) TraeLoginCallback(rawQuery string) (bool, string) {
 		vals, _ = url.ParseQuery(rawQuery)
 	}
 
-	state := strings.TrimSpace(vals.Get("login_trace_id"))
-	if state == "" {
-		state = strings.TrimSpace(vals.Get("state"))
+	state := ""
+	for _, k := range []string{"loginTraceID", "login_trace_id", "state"} {
+		if v := strings.TrimSpace(vals.Get(k)); v != "" {
+			state = v
+			break
+		}
 	}
 	st := a.traeLoginGetState(state)
 	if st == nil {
