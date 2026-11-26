@@ -36,6 +36,28 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 			"ms":      res.MS,
 		})
 
+	case "source_key_test":
+		// 单密钥测试（编辑弹窗里每行密钥旁的「测试」按钮）。
+		//
+		// 与 source_test 的区别：source_test 用 probeKey(src) 取**第一个可用**
+		// 密钥，多密钥的源里第 2 把 Key 是否可用它测不出来。这里用请求体里
+		// 传来的那把密钥（未保存的新行也能测），并允许指定模型。
+		//
+		// key 来自前端输入框明文；不落库、不记日志。
+		key := strings.TrimSpace(strOf(body, "key"))
+		model := strings.TrimSpace(strOf(body, "model"))
+		res := s.App.TestSourceKey(src, key, model)
+		out := map[string]any{
+			"ok":       res.OK,
+			"model":    res.Model,
+			"ms":       res.MS,
+			"reply":    res.Reply,
+			"reason":   res.Reason,
+			"http":     res.HTTPCode,
+		}
+		// 测试执行成功即 200，可用性由 ok 字段表达（同 trae_test_account）
+		apiOK(w, out)
+
 	case "balance":
 		res := s.App.ProbeBalance(src)
 		if !res.OK {

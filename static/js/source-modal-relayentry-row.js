@@ -44,6 +44,12 @@ const SourceModalRelayEntryRow = (() => {
                   title="用本行凭据查询该账号的剩余积分（不消耗额度）">查积分</button>
           <button type="button" class="btn sm ghost skey-device-btn" data-device-btn
                   title="查看/随机该账号的设备身份（Machine-ID / Session-ID）">设备身份</button>
+          <!-- 可用性测试：用本行凭据真实发一次最小对话。
+               与「查积分」的区别：查积分只读余额，余额有剩 ≠ 能产出内容
+               （账号被风控 / token 半失效 / appId 不配套时读接口照样 200）。
+               会消耗极少量额度，故按钮 title 里明示。 -->
+          <button type="button" class="btn sm ghost skey-test-btn" data-test-btn
+                  title="用本行凭据真实发一次最小对话，验证能否产出内容（消耗极少量额度）">测试</button>
           <span class="skey-checkin" data-checkin title="最近一次签到时间"></span>
           <span class="skey-credit-detail" data-credit-detail style="display:none;"></span>
         </span>

@@ -71,6 +71,19 @@ const SourceModalResource = (() => {
     modelPanel.bind();
     modelPanel.renderModels();
 
+    // ---- 密钥行「测试」按钮 ----
+    // 普通源走 source_key_test：按行传入该行的 Key 明文，服务端还需 source_id
+    // 定位 base_url / 协议。未保存的新源 source_id 为 0，仍可测（用弹窗里的 base_url）。
+    if (typeof SourceAccountTest !== 'undefined') {
+      const call = (route, body) => Api.call(apiBase + '?route=' + route, {
+        method: 'POST', body, csrf: true,
+      });
+      SourceAccountTest.bind(call, models, {
+        route: 'source_key_test',
+        sourceId: src ? src.id : 0,
+      });
+    }
+
     // ---- 提交 ----
     SourceModalResourceSubmit.bind({ src, models, apiBase, isAdmin, close, onSaved });
   }

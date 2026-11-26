@@ -67,7 +67,8 @@ ${SourceModalRelayEntryFrag1.html({ src, isEdit, sec })}${SourceModalRelayEntryF
     const close = App.modal(buildHtml({ src, isEdit, rowHtml }), false);
 
     // 账号行增删与子模块挂载（见 source-modal-relayentry-accounts.js）
-    SourceModalRelayEntryAccounts.bind({ src, apiBase });
+    // models 一并传入：账号行的「测试」按钮要从中挑一个已勾选的模型
+    SourceModalRelayEntryAccounts.bind({ src, apiBase, models });
 
     // ---- 模型区（无状态渲染模块复用）----
     const modelPanel = (typeof SourceModels !== 'undefined')

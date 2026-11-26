@@ -47,6 +47,9 @@ const SourceAccountInfo = (() => {
         route !== undefined ? route : SourceAccountInfoCredit.defaultCreditRoute(protocolHint)
       );
     }
+    // 说明：「测试」按钮的接线不在 mount 里做，而在
+    // source-modal-relayentry-accounts.js / 资源弹窗各自的挂载点完成——
+    // 那里才拿得到模型状态数组（models），mount 只有协议与源 id。
     SourceAccountInfoSync.refresh();
   }
 

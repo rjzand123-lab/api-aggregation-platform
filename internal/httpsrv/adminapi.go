@@ -29,7 +29,7 @@ var adminRoutes = map[string]bool{
 	"redeem_create": true, "redeem_list": true, "redeem_void": true, "redeem_delete": true,
 	"sources": true, "source_save": true, "source_delete": true,
 	"source_toggle": true, "source_clone": true,
-	"source_fetch_models": true, "source_test": true, "balance": true, "source_speed_test": true, "source_probe_thinking": true,
+	"source_fetch_models": true, "source_test": true, "source_key_test": true, "balance": true, "source_speed_test": true, "source_probe_thinking": true,
 	"models": true, "model_save": true, "model_toggle": true,
 	"register_status": true, "register_set": true,
 	"session_settings": true, "session_set": true,

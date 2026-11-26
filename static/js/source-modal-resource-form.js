@@ -27,6 +27,11 @@ const SourceModalResourceForm = (() => {
         <input type="text" class="skey-note" placeholder="备注（主账号/备用）" value="${App.esc(v(k.note))}">
         <input type="text" class="skey-val" placeholder="${App.esc(ph)}" value="${App.esc(v(k.key_value))}">
         <label class="skey-en"><input type="checkbox" class="skey-on" ${k.enabled === false ? '' : 'checked'}>启用</label>
+        <!-- 可用性测试：用本行 Key 真实发一次最小对话。
+             普通源没有余额接口可查，唯一能判断「这把 Key 还能不能用」的办法
+             就是真跑一次请求（消耗极少量额度）。 -->
+        <button type="button" class="btn sm ghost skey-test-btn" data-test-btn
+                title="用本行 Key 真实发一次最小对话，验证能否产出内容（消耗极少量额度）">测试</button>
         <button type="button" class="btn sm danger skey-del">删除</button>
       </div>`;
   }

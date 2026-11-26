@@ -14,10 +14,10 @@ const SourceModalRelayEntryAccounts = (() => {
 
   /**
    * 绑定账号行相关交互
-   * @param {object} ctx { src, apiBase }
+   * @param {object} ctx { src, apiBase, models }
    */
   function bind(ctx) {
-    const { src, apiBase } = ctx;
+    const { src, apiBase, models } = ctx;
 const bindSkeyRow = el => el.querySelector('.skey-del')?.addEventListener('click', () => {
   el.remove();
   if (typeof SourceAccountInfo !== 'undefined') SourceAccountInfo.refresh();
@@ -51,6 +51,14 @@ if (typeof SourceAccountInfo !== 'undefined') {
     adminCall,
     SourceAccountInfo.defaultCreditRoute(src?.protocol || '')
   );
+}
+// 账号行「测试」按钮：把模型列表交给它（弹窗里勾选的模型）
+// 反代走 trae_test_account（凭据 JSON 形态）
+if (typeof SourceAccountTest !== 'undefined') {
+  SourceAccountTest.bind(adminCall, models || [], {
+    route: 'trae_test_account',
+    sourceId: src ? src.id : 0,
+  });
 }
 if (typeof SourceAccountDevice !== 'undefined') {
   SourceAccountDevice.mount({
