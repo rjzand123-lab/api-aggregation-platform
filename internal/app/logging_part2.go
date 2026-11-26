@@ -9,7 +9,8 @@ import (
 func (a *App) LogRequest(p LogParams) {
 	// 载荷记录：开关打开时正文压缩落盘（不截断），库里只留相对路径；
 	// 落盘失败自动降级写库（超 2MB 分段），全链路绝不截断。
-	// 开关关闭时只保留一小段上游错误供 429/400 排查。
+	// 开关关闭时：上游错误体留一小段入库（429/400 排查用），
+	// **4xx 请求体改为落盘**（见下方 else 分支的说明）。
 	var dbBody, dbErrBody any
 	var payloadPath any
 	var parts []PayloadPart
@@ -39,8 +40,25 @@ func (a *App) LogRequest(p LogParams) {
 		if len(p.ErrorBody) > 0 {
 			dbErrBody = truncateUTF8(string(p.ErrorBody), 1000)
 		}
+		// 4xx 请求体：落盘而不是入库（2026-11-26 修）
+		//
+		// 原来这里写的是 truncateUTF8(body, 65536) 直接进 request_body
+		// （mediumtext，单条上限 16MB）。实测后果：
+		//   · 线上表 request_logs 实际数据只有 37MB，
+		//     但 Data_free（删除后的空洞）高达 1.22GB
+		//   · InnoDB 删除只标记不归还空间，每条 64KB 的大字段反复增删，
+		//     空洞越积越大；加一列 ALTER 要遍历这 1.2GB 重建整表，
+		//     实测跑了几十秒，超过连接读超时 → 迁移看起来「失败」但列其实加上了
+		//
+		// 现在改为走落盘（PayloadWrite），库里只留 payload_path：
+		// 排查 4xx 仍然能看到完整原始请求（文件里不截断，比原来 64KB 更完整），
+		// 而表不再随请求数膨胀。落盘失败时不回退写库——那是膨胀的根源，
+		// 宁可这一条看不到请求体，也不能让库继续无界增长。
 		if len(p.Body) > 0 && p.HTTP >= 400 && p.HTTP < 500 {
-			dbBody = truncateUTF8(string(p.Body), 65536)
+			bodyStr := string(p.Body)
+			if res := a.PayloadWrite(&bodyStr, nil); res.Error == "" && res.Path != "" {
+				payloadPath = res.Path
+			}
 		}
 	}
 
