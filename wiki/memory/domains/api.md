@@ -85,3 +85,10 @@
 - **文件**：static/js/user-wallet-grants.js
 - **文件**：internal/app/usergrant/grantset.go
 - **更新**：2026-11-26
+
+## 请求日志判读陷阱（Trae 源指标 / upstream_error 语义 / 工具调用计数）
+- **结论**：request_logs 有三处会让排查方向跑偏的陷阱，2026-11-27 已全部修复（提交 c929842）：① 此前 Trae 流式路径在 traeConv 分支 `continue`，绕过 collectFrameMetrics/scanChatFrames，导致 protocol_out=trae 的记录 finish_reason 恒 NULL、tool_calls_count 恒 0——判读时不能据此说「Trae 不调工具」，同客户端同模型换源对比（WorkBuddy 正常）才是有效对照；② tool_calls_count 原用 `+= len(calls)` 累加，而 OpenAI 流式 tool_calls 的 arguments 分片下发、每片带相同 index，于是出现 857/6159 这类虚高数字，真实调用数只有 1~2 个，正确语义是 max(index)+1；③ finishLog 原无条件 `ErrorBody: at.Body`，成功时 at.Body 就是正常 chat.completion，于是 payload 文件里 upstream_error 塞满成功响应（实测 36 条解压全是 finish_reason=tool_calls 的正常体），现改为成功写 NULL。结论：看日志时「upstream_error 有值」不等于上游报错（历史数据尤其如此），判断一次请求成败以 status/finish_reason 为准。
+- **文件**：internal/app/response_part2.go
+- **文件**：internal/app/response_part3.go
+- **文件**：internal/httpsrv/chat_part2.go
+- **更新**：2026-11-26
