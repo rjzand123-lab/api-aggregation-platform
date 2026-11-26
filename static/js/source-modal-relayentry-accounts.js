@@ -53,11 +53,18 @@ if (typeof SourceAccountInfo !== 'undefined') {
   );
 }
 // 账号行「测试」按钮：把模型列表交给它（弹窗里勾选的模型）
-// 反代走 trae_test_account（凭据 JSON 形态）
+//
+// 反代走 trae_test_account（路由名沿用历史，服务端已按源协议分派，
+// 不再假定 Trae——见 internal/httpsrv/adminrelay-trae-test.go）。
+// collect：把弹窗当前配置一并上传，未保存的新行/改过的 base_url 才能测。
 if (typeof SourceAccountTest !== 'undefined') {
   SourceAccountTest.bind(adminCall, models || [], {
     route: 'trae_test_account',
     sourceId: src ? src.id : 0,
+    protocol: src?.protocol || '',
+    collect: () => (typeof SourceModalTestConfig !== 'undefined')
+      ? SourceModalTestConfig.collect({ srcId: src ? src.id : 0, models })
+      : null,
   });
 }
 if (typeof SourceAccountDevice !== 'undefined') {

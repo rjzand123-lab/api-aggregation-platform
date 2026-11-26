@@ -72,8 +72,9 @@ const SourceModalResource = (() => {
     modelPanel.renderModels();
 
     // ---- 密钥行「测试」按钮 ----
-    // 普通源走 source_key_test：按行传入该行的 Key 明文，服务端还需 source_id
-    // 定位 base_url / 协议。未保存的新源 source_id 为 0，仍可测（用弹窗里的 base_url）。
+    // 普通源走 source_key_test：按行传入该行的 Key 明文，服务端还需源信息
+    // 定位 base_url / 协议。collect 把弹窗当前配置一并上传——
+    // 未保存的新源（source_id=0）与改过 base_url 的场景都能测。
     if (typeof SourceAccountTest !== 'undefined') {
       const call = (route, body) => Api.call(apiBase + '?route=' + route, {
         method: 'POST', body, csrf: true,
@@ -81,6 +82,10 @@ const SourceModalResource = (() => {
       SourceAccountTest.bind(call, models, {
         route: 'source_key_test',
         sourceId: src ? src.id : 0,
+        protocol: src?.protocol || 'openai',
+        collect: () => (typeof SourceModalTestConfig !== 'undefined')
+          ? SourceModalTestConfig.collect({ srcId: src ? src.id : 0, models })
+          : null,
       });
     }
 

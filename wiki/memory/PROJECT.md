@@ -587,3 +587,13 @@
 - **文件**：internal/httpsrv/adminusergrant.go
 - **文件**：internal/app/migrate_part2.go
 - **更新**：2026-11-25
+
+## 弹窗「测试」按钮必须走线上同一管线（2026-11-26 重做）
+- **结论**：**弹窗「测试」按钮曾另开影子管线，是「千奇百怪 bug」的根因，已收敛到 attempt 同一出口**。旧实现（internal/app/source_keytest.go 的 TestSourceKey）自己拼 BuildRequest+ForwardOnce，与线上真实转发有 5 处分叉：①绕过 sendAndRepair → 字段兼容/400 降级/思考纠偏全不生效 → 线上能通测试报 400；②没注入 _key_id → WorkBuddy/Kiro/Qoder/Qwen 的 token 续期回写失效；③不抢密钥独占租约 → 与线上并发撞上游限制；④响应只认 choices[0].message.content → Anthropic 的 content[] 与反代恒 SSE 全被判失败；⑤反代路由硬编码 trae_test_account → 其余 6 协议一律回「Trae 凭据不完整」。现统一走 app.TestSourceKey → AttemptOnce → sendAndRepair（source_test_pipeline.go / source_test_attempt.go / credential_check.go / response_normalize.go），非流式归一逻辑从 httpsrv 下沉为 app.NormalizeNonStream 供线上与测试共用。另有三个前端契约缺陷同批修复：普通源传 source_id 而后端读 id（必然 400）、pickModel 用 Math.random 导致同账号两次结论不一致（改固定取第一个启用模型）、结果 appendChild 到 4 列 grid 的第 3 行像没显示。副作用口径：写 request_logs 且 is_admin_test=1、client_key_id=NULL，**不调 BillingCharge（不扣任何用户钱包）**；request_logs.cost 列本就从未被写入，消费权威来源仍是 balance_logs。测试支持未保存配置（前端 SourceModalTestConfig.collect 上传弹窗当前配置，服务端拼内存态源）。
+- **文件**：internal/app/source_test_pipeline.go
+- **文件**：internal/app/credential_check.go
+- **文件**：internal/app/response_normalize.go
+- **文件**：internal/httpsrv/admin-source-key-test.go
+- **文件**：internal/httpsrv/adminrelay-trae-test.go
+- **文件**：static/js/source-modal-account-test.js
+- **更新**：2026-11-26

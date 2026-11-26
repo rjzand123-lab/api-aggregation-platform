@@ -27,7 +27,8 @@ const migrateMarkKey = "schema_migration_version"
 // （趋势图悬停要按「用户×模型」展示 token 量）
 // 2026-11-25 追加：新增 user_extra_grant_batches（额外额度**按批次**记账，
 // 取代 user_id 唯一键的 user_extra_grants；老数据由 GrantBatchMigrateExtra 搬迁）
-const currentSchemaVersion = 2026112502
+// 2026-11-26 追加：request_logs.is_admin_test（管理端单行测试标记）
+const currentSchemaVersion = 2026112601
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {
@@ -133,5 +134,10 @@ var schemaMigrations = []schemaColumn{
 		Table: "request_logs", Column: "error_source",
 		DDL: "varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '错误来源：upstream上游/ platform本站/ network网络或客户端断开/ NULL未判定'",
 		Why: "区分 502/429 是上游返回还是本站产生，否则排查方向会反",
+	},
+	{
+		Table: "request_logs", Column: "is_admin_test",
+		DDL: "tinyint(4) NOT NULL DEFAULT '0' COMMENT '1=管理端单行可用性测试（不属于任何客户端密钥、不扣用户钱包）'",
+		Why: "日志页要能分辨「管理员点的测试」与「用户真实调用」，且月度对账不得把测试算进营收",
 	},
 }

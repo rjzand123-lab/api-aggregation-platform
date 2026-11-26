@@ -8,29 +8,46 @@
      查积分只读余额；余额有剩 ≠ 能产出内容。账号被上游风控、token 半失效、
      appId 不配套时，读接口照样返回 200，只有真跑一次对话才暴露。
 
-   与渠道列表页的「测试」的区别：
-     列表页那个是渠道级（整源连通性）；这里是**行级**，多账号渠道里
-     每个账号各自测，互不影响。
+   与服务端的关系（2026-11-26 重做）：
+     服务端已把「测试」收敛到与线上**同一条**转发管线（app.TestSourceKey →
+     attempt → sendAndRepair）。前端只需如实传三样东西：
+       ① 该行凭据（未保存的新行直接读输入框）
+       ② 要测的模型（**固定**取该渠道第一个启用模型，不再随机）
+       ③ 弹窗当前配置（未保存时服务端拿它拼内存态源，否则改了 base_url 测不出来）
 
-   模型怎么选：优先用该行已勾选的模型（渠道 models 里勾选的那些），
-   勾多个随机挑一个，勾一个就用它；拿不到勾选列表时退回渠道第一个模型。
+   为什么模型不能随机（旧实现的 bug）：
+     同一账号连点两次测试会用不同模型，结论自然不一致；管理员会以为
+     「这个账号时好时坏」。测试的语义是「这一行能不能用」，
+     必须固定一个模型才有可比性。
 
-   依赖：App.flash、App.esc；由 SourceAccountInfo.mount() 接线
+   依赖：App.flash、App.esc；由两个弹窗的挂载点接线
    ============================================================ */
 'use strict';
 
 const SourceAccountTest = (() => {
-  let ctx = { call: null, models: [], route: 'trae_test_account' };
+  let ctx = {
+    call: null,
+    models: [],
+    route: 'trae_test_account',
+    protocol: '',
+    collect: null,   // () => 弹窗当前配置（未保存时上传）
+    sourceId: 0,
+  };
 
-  /** 从模型状态数组里挑一个：多个随机，单个直接用 */
+  /**
+   * 挑一个模型：固定取第一个「启用」的模型
+   *
+   * 不随机的原因见文件头。on 为 undefined 视为启用
+   * （普通源的模型数组可能没有勾选字段）。
+   */
   function pickModel(models) {
     const list = (Array.isArray(models) ? models : [])
       .map(m => (typeof m === 'string' ? { id: m } : m))
-      // on 为 undefined 视为启用（普通源的模型数组可能没有勾选字段）
       .filter(m => m && m.id && (m.on === undefined || m.on));
     if (!list.length) return '';
-    return list[Math.floor(Math.random() * list.length)].id;
+    return list[0].id;
   }
+
   /** 结果文案：成功说清模型/耗时/回复，失败说清原因 */
   function describe(r) {
     if (!r) return { text: '测试没有返回结果', bad: true };
@@ -49,13 +66,19 @@ const SourceAccountTest = (() => {
     return { text: '✗ 不可用 · ' + model + ' · ' + ms + ' · ' + why, bad: true };
   }
 
-  /** 该行凭据（未保存也能测：直接读输入框里的 JSON） */
+  /** 该行凭据（未保存也能测：直接读输入框里的值） */
   function rowCredential(row) {
     const input = row.querySelector('.skey-val');
     return input ? input.value.trim() : '';
   }
 
-  /** 结果写到行内（没有结果位就临时插一个） */
+  /**
+   * 结果写到行内专属结果位
+   *
+   * 必须插在 .skey-meta 里（反代）或 .skey-row 尾部（普通源）——
+   * 旧实现直接 appendChild 到 .skey-row，而该行是 4 列 grid，
+   * 追加的元素会掉到第 3 行第 1 列，视觉上像「结果没显示」。
+   */
   function writeOut(row, d) {
     let out = row.querySelector('[data-test-out]');
     if (!out) {
@@ -63,7 +86,9 @@ const SourceAccountTest = (() => {
       out.className = 'skey-test-out';
       out.setAttribute('data-test-out', '');
       out.style.cssText = 'font-size:12px;margin-left:6px;';
-      row.appendChild(out);
+      // 反代行有 .skey-meta（第二行的 flex 容器），结果放那里才不会挤坏栅格
+      const meta = row.querySelector('.skey-meta');
+      (meta || row).appendChild(out);
     }
     out.textContent = d.text;
     out.style.color = d.bad ? 'var(--danger, #e0685f)' : 'var(--ok, #4caf7d)';
@@ -87,12 +112,25 @@ const SourceAccountTest = (() => {
     btn.textContent = '测试中…';
     writeOut(row, { text: '正在用 ' + model + ' 发起真实对话…', bad: false });
     try {
-      // 两种弹窗的凭据形态不同，请求体随之不同：
-      //   反代（Trae 等）→ { credential: <凭据 JSON>, model }
-      //   普通源        → { key: <API Key 明文>, model }（服务端还需 source_id 定位 base_url）
+      // 两种弹窗的请求体不同：
+      //   反代 → { credential, model, protocol, source_id, source? }
+      //   普通源 → { key, model, source_id, key_id?, source? }
+      // source 为弹窗当前配置：未保存的新行靠它才能测（见服务端 testSourceRecord）
+      const extra = (typeof ctx.collect === 'function') ? (ctx.collect() || null) : null;
       const body = ctx.route === 'source_key_test'
-        ? { key: cred, model, source_id: ctx.sourceId || 0 }
-        : { credential: cred, model };
+        ? {
+            key: cred, model,
+            source_id: ctx.sourceId || 0,
+            // key_id：日志要记到具体哪把密钥（未保存的新行为 0）
+            key_id: +(row.dataset.keyId || 0),
+            source: extra,
+          }
+        : {
+            credential: cred, model,
+            protocol: ctx.protocol || '',
+            source_id: ctx.sourceId || 0,
+            source: extra,
+          };
       const r = await ctx.call(ctx.route, body);
       const d = describe(r);
       writeOut(row, d);
@@ -110,16 +148,19 @@ const SourceAccountTest = (() => {
   /**
    * 接线（事件委托绑在 #skey-list：账号行会被反复增删，逐行绑会失效）
    *
-   * @param {Function} call   (route, body) => Promise
-   * @param {Array}    models 模型状态数组（勾选状态在 m.on）
-   * @param {object}   [opt]  { route: 'trae_test_account' | 'source_key_test', sourceId }
+   * @param {Function} call    (route, body) => Promise
+   * @param {Array}    models  模型状态数组（勾选状态在 m.on）
+   * @param {object}   [opt]   { route, sourceId, protocol, collect }
    */
   function bind(call, models, opt) {
+    const o = opt || {};
     ctx = {
       call,
       models: Array.isArray(models) ? models : [],
-      route: (opt && opt.route) || 'trae_test_account',
-      sourceId: (opt && opt.sourceId) || 0,
+      route: o.route || 'trae_test_account',
+      protocol: o.protocol || '',
+      collect: o.collect || null,
+      sourceId: o.sourceId || 0,
     };
     const list = document.getElementById('skey-list');
     if (!list) {

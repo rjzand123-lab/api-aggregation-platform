@@ -1,17 +1,44 @@
-// 管理端源测试路由：连通性测试、查余额、获取模型列表、思考能力探测、单模型测速。
+// 管理端源测试路由：连通性测试、单密钥测试、查余额、获取模型列表、思考能力探测、单模型测速。
 //
 // 从 adminsources.go 拆出（原文件 701 行，超 200 行硬上限）。
+//
+// 2026-11-26 重做 source_test / source_key_test：两者都改为走 app.TestSourceKey
+// （线上同一条 attempt 出口），差别只在「用哪把密钥」：
+//
+//	source_test      渠道级：取该源第一把启用密钥（与 probeKey 同口径），
+//	                 用于列表页的「测试」按钮
+//	source_key_test  行级：用请求体里那一把（未保存的新行也能测），
+//	                 用于编辑弹窗每行密钥旁的「测试」按钮
+//
+// 两者都会写 request_logs（is_admin_test=1）并按费率记录 token 用量，
+// 但**不从任何用户钱包扣款**——测试是管理员行为。
 package httpsrv
 
 import (
 	"net/http"
 	"strings"
+
+	"aiapigo/internal/app"
 )
 
-// adminSourceTest 源连通性测试 / 获取模型列表 / 查余额 / 测速
+// adminSourceTest 源连通性测试 / 单密钥测试 / 获取模型列表 / 查余额 / 测速
 func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route string, sess *session) {
 	body, _ := decodeJSONBody(r)
+	// 兼容两种入参：前端历史上传过 source_id（行级测试）与 id（渠道级测试），
+	// 两个键都认，否则「参数错误」会让按钮看起来完全没反应。
 	sid := appInt(body, "id")
+	if sid <= 0 {
+		sid = appInt(body, "source_id")
+	}
+
+	// 单密钥测试：允许「尚未保存的新源」——此时没有 api_sources 行可查，
+	// 由前端把弹窗里的当前配置（base_url / protocol / models 等）一并传上来，
+	// 服务端拼一条内存态源记录。缺这一步时新填的 base_url 改错根本测不出来。
+	if route == "source_key_test" {
+		s.adminSourceKeyTest(w, body, sid)
+		return
+	}
+
 	if sid <= 0 {
 		apiErr(w, "参数错误", 400)
 		return
@@ -24,39 +51,20 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 
 	switch route {
 	case "source_test":
-		res := s.App.ProbeSource(src)
-		if !res.OK {
-			apiErr(w, "测试失败："+res.Message, 400)
-			return
-		}
+		// 渠道级：用第一把启用密钥测一次真实对话（与行级测试同一出口）
+		keyPlain, sk := s.firstEnabledKey(sid)
+		res := s.App.TestSourceKey(src, sk, keyPlain, strings.TrimSpace(strOf(body, "model")))
+		s.logSourceTest(src, sk, res)
 		apiOK(w, map[string]any{
-			"status":  "ok",
-			"message": res.Message,
+			"status":  statusText(res.OK),
+			"message": testMessage(res),
+			"ok":      res.OK,
 			"model":   res.Model,
 			"ms":      res.MS,
+			"reply":   res.Reply,
+			"reason":  res.Reason,
+			"http":    res.HTTPCode,
 		})
-
-	case "source_key_test":
-		// 单密钥测试（编辑弹窗里每行密钥旁的「测试」按钮）。
-		//
-		// 与 source_test 的区别：source_test 用 probeKey(src) 取**第一个可用**
-		// 密钥，多密钥的源里第 2 把 Key 是否可用它测不出来。这里用请求体里
-		// 传来的那把密钥（未保存的新行也能测），并允许指定模型。
-		//
-		// key 来自前端输入框明文；不落库、不记日志。
-		key := strings.TrimSpace(strOf(body, "key"))
-		model := strings.TrimSpace(strOf(body, "model"))
-		res := s.App.TestSourceKey(src, key, model)
-		out := map[string]any{
-			"ok":       res.OK,
-			"model":    res.Model,
-			"ms":       res.MS,
-			"reply":    res.Reply,
-			"reason":   res.Reason,
-			"http":     res.HTTPCode,
-		}
-		// 测试执行成功即 200，可用性由 ok 字段表达（同 trae_test_account）
-		apiOK(w, out)
 
 	case "balance":
 		res := s.App.ProbeBalance(src)
@@ -128,4 +136,20 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 		s.App.CacheClear("sources")
 		apiOK(w, map[string]any{"model": model, "ms": res.MS})
 	}
+}
+
+// statusText 测试结论的简短文案（兼容列表页旧渲染，它读的是 status/message）
+func statusText(ok bool) string {
+	if ok {
+		return "ok"
+	}
+	return "fail"
+}
+
+// testMessage 列表页展示的一行结论
+func testMessage(res app.SourceTestResult) string {
+	if res.OK {
+		return "可用 · 模型 " + res.Model
+	}
+	return res.Reason
 }

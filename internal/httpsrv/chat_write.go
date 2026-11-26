@@ -111,7 +111,7 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 // 部分反代上游**恒为 SSE**（即使客户端要非流式），必须先把整段事件流
 // 聚合成 chat.completion，否则会把原始私有帧直接吐给客户端。
 func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, isResponses bool, bag *app.QualityBag, qmeta qualityMeta) {
-	at.Body = normalizeNonStreamBody(at.Body, strings.ToLower(strOf(res.Source, "protocol")), model)
+	at.Body = s.App.NormalizeNonStream(at.Body, strings.ToLower(strOf(res.Source, "protocol")), model)
 	app.WriteChatResponse(w, at, isResponses, false)
 
 	// 非流式：从响应体提取 usage 后写日志与扣费
@@ -127,28 +127,7 @@ func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.
 	s.finishLog(res, at, model, true, false, usage, -1, qmeta)
 }
 
-// normalizeNonStreamBody 把「恒 SSE」上游的非流式响应归一成标准 completion
-func normalizeNonStreamBody(body []byte, protocol, model string) []byte {
-	switch protocol {
-	case "trae":
-		// Trae 私有事件流：event:progress_notice / event:metadata ...
-		return app.TraeCompletionFromSSE(string(body), model)
-	case "qoder":
-		// Qoder 即使 stream=false 也回 SSE 信封
-		return []byte(app.QoderCompletionFromSSE(string(body)))
-	case "gemini-cli":
-		// Code Assist 非流式回单个 JSON（包在 response 信封里）
-		return []byte(app.GeminiCompletionFromJSON(string(body), model))
-	case "iflow":
-		// iFlow 无效 Key 实测回 HTTP 200 + 应用层错误信封；归一成 OpenAI error，
-		// 避免客户端把 {"status":"434","msg":"..."} 当成正常 completion。
-		if msg := app.IFlowAppError(string(body)); msg != "" {
-			if b, err := json.Marshal(map[string]any{
-				"error": map[string]any{"message": msg, "type": "iflow_error"},
-			}); err == nil {
-				return b
-			}
-		}
-	}
-	return body
-}
+// 说明：非流式响应归一已下沉到 app.NormalizeNonStream（internal/app/response_normalize.go），
+// 因为「单行可用性测试」必须与线上输出路径共用同一份归一逻辑——复制一份就必然
+// 再次分叉成「线上能用、测试说不可用」。
+
