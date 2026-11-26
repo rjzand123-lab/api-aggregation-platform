@@ -188,5 +188,62 @@ func (a *App) RelayCronRun() RelayCronSummary {
 			sum.CheckinFailed++
 		}
 	}
+
+	// 贡献权益失效扫描（2026-11-27）：
+	// 需求「他上游没了的时候 / 账号没额度了，就取消他使用」。
+	//
+	// 放在定时任务末尾而不是每请求判定：这是「账号级状态变化」，
+	// 每次请求都扫一遍贡献者表代价过高且无必要——
+	// 请求路径上已有 IsOwnContributedKey 的实时判定（归属失效当次即不生效），
+	// 这里只负责把 status 落库、让界面与后续扫描不再看到它。
+	if n := a.SweepRevokedContribKeys(); n > 0 {
+		log.Printf("贡献权益: 本轮解除 %d 个失效的贡献归属", n)
+	}
 	return sum
+}
+
+// SweepRevokedContribKeys 解除已失效上游的贡献归属，返回解除数量
+//
+// 判定「失效」的依据（两条，任一成立即解除）：
+//
+//	① 密钥被停用/删除：source_keys.enabled=0 或行已不存在
+//	② 反代账号积分耗尽：relay_account_state.credits_remain 为 0
+//
+// 不解除的情况：积分未知（credits_remain IS NULL）——未知不等于耗尽，
+// 贸然解除会让「还没查过积分的账号」被误判失效，用户无故失去权益。
+func (a *App) SweepRevokedContribKeys() int {
+	rows, err := a.DB.Query(
+		`SELECT o.source_key_id, o.source_id, k.enabled,
+		        (SELECT r.credits_remain FROM relay_account_state r
+		          WHERE r.source_id = o.source_id LIMIT 1) AS credits_remain
+		 FROM source_key_owners o
+		 LEFT JOIN source_keys k ON k.id = o.source_key_id
+		 WHERE o.status = 1`)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, r := range rows {
+		keyID := intOf(r, "source_key_id")
+		if keyID <= 0 {
+			continue
+		}
+		reason := ""
+		// ① 密钥不存在或已停用
+		if _, ok := r["enabled"]; !ok || r["enabled"] == nil {
+			reason = "上游密钥已删除"
+		} else if intOf(r, "enabled") != 1 {
+			reason = "上游密钥已停用"
+		} else if v, ok := r["credits_remain"]; ok && v != nil && floatOf(r, "credits_remain") <= 0 {
+			// ② 积分明确为 0（NULL 表示未知，不解除）
+			reason = "上游账号积分已耗尽"
+		}
+		if reason == "" {
+			continue
+		}
+		if err := a.RevokeKeyOwner(keyID, reason); err == nil {
+			n++
+		}
+	}
+	return n
 }

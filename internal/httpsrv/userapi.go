@@ -24,7 +24,7 @@ var userRoutes = map[string]bool{
 	"wallet": true, "wallet_day": true, "wallet_redeem": true, "key_quota": true,
 	"checkin_status": true, "checkin": true,
 	// 我的额度包（只读）：用户自查「哪些档位是额度给的、还剩多少、何时到期」
-	"grants": true,
+	"grants": true, "contrib_submit": true, "contrib_list": true,
 	// 反代渠道账号操作（2026-11-26）：用户可建自己的反代源后，需要签到/积分/
 	// 设备指纹/探测这些能力。全部经 relaySourceForUser 校验「只能操作自己的源」，
 	// 详见 internal/httpsrv/relay-owner.go。
@@ -47,7 +47,7 @@ var userRoutes = map[string]bool{
 var userReadOnlyRoutes = map[string]bool{
 	"csrf": true, "me": true, "overview": true,
 	"keys": true, "models": true, "sources": true, "balance": true,
-	"wallet": true, "wallet_day": true, "checkin_status": true, "grants": true,
+	"wallet": true, "wallet_day": true, "checkin_status": true, "grants": true, "contrib_list": true,
 	// 反代只读：探测/查积分/查协议（不写任何数据）
 	"trae_probe": true, "trae_credits": true, "trae_rates": true, "trae_cred_parse": true,
 	"relay_probe": true, "wb_protocols": true, "wb_fetch_models": true, "wb_credits": true,
@@ -146,6 +146,10 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 
 	case "grants":
 		s.userGrants(w, r, sess, user)
+
+	// 贡献上游（用户贡献自己的免费/限量渠道，换取免费调用或额度包）
+	case "contrib_submit", "contrib_list":
+		s.userContrib(w, r, route, user)
 
 	// 反代渠道账号操作（用户可建自己的反代源后开放）
 	//

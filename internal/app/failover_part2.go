@@ -100,9 +100,19 @@ func buildAllFailedResult(src map[string]any, lastFail *AttemptResult, recvAt ti
 func (a *App) buildBindCtx(src, body map[string]any, client *Client, session map[string]string) bindCtx {
 	affinity := a.SessionAffinityEnabled(src)
 	exclusive := a.KeyExclusiveEnabled(src)
-	bctx := bindCtx{}
+
+	// UserID 必须**无条件**带上（2026-11-27）：
+	// 贡献者优先排序不依赖会话粘性/密钥独占，它由「该用户是否贡献了
+	// 本源的密钥」决定。若跟着下面那个「两个功能都关就提前返回」的
+	// 分支一起丢，绝大多数渠道（默认两个开关都是关）的贡献者
+	// 永远优先不到自己的账号，权益形同虚设。
+	uid := 0
+	if client != nil && client.UserID != nil {
+		uid = *client.UserID
+	}
+
 	if !affinity && !exclusive {
-		return bctx
+		return bindCtx{UserID: uid}
 	}
 	fp := ""
 	if affinity {
@@ -115,6 +125,7 @@ func (a *App) buildBindCtx(src, body map[string]any, client *Client, session map
 		MsgCount:    countMsgList(body["messages"]),
 		Affinity:    affinity,
 		Exclusive:   exclusive,
+		UserID:      uid,
 	}
 }
 

@@ -33,7 +33,7 @@ func (a *App) sourceKeyCount(keyID int, success bool, http int) {
 // 换模型重试多条路径，任何一处漏传都会让额度记账与折扣静默失效。
 //
 // 返回本次消费（元）。
-func (a *App) BillingCharge(c *Client, sourceID int, model, fallbackModel string, tokens Usage, requestLogID int64) float64 {
+func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbackModel string, tokens Usage, requestLogID int64) float64 {
 	userID := BillingUserID(c)
 	if userID <= 0 {
 		return 0
@@ -68,6 +68,24 @@ func (a *App) BillingCharge(c *Client, sourceID int, model, fallbackModel string
 	// 存在于多个档位的源上（family 模式），只有看实际源才知道这次
 	// 究竟跨了几档。这与 UsedExtraTier 的判定口径一致。
 	factor = combineCrossTierAndDiscount(factor, a.CrossTierFactorFor(c, sourceID))
+
+	// 贡献者调用自己的上游账号（2026-11-27）：不扣额度包 token，
+	// 只收平台服务费（平台当时价格 ×0.1）。
+	//
+	// 判定依据是**本次实际使用的上游密钥**归属，不是源归属：
+	// 一个源下可能同时挂管理员主账号与用户贡献的账号，只有看
+	// source_key_id 才知道这次究竟用了谁的账号。
+	//
+	// 为什么直接覆盖 factor 而不是相乘：需求是「只收那一点钱」，
+	// 即最终价 = 平台价 × 0.1。若相乘会叠上等级折扣/跨档倍率，
+	// 结果既不是 0.1 也不是原价，与需求不符。
+	//
+	// 注意 usedExtra 仍要按原逻辑记账：贡献者用自己账号不消耗额度包，
+	// 但若他调的是**别人**的档位资源，该扣的还是要扣（见下方 GrantConsume）。
+	ownKey := a.IsOwnContributedKey(userID, sourceKeyID)
+	if ownKey {
+		factor = PlatformFeeFactor
+	}
 	charged := roundTo(cost*factor, 6)
 
 	if cost <= 0 {

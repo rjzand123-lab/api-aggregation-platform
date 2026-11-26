@@ -238,7 +238,13 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		billModel := app.SourceRequestModelName(res.Source, model)
 		go func() {
 			s.App.LogRequest(p)
-			s.App.BillingCharge(res.Client, intOfAny(res.Source, "id"), billModel, model, usage, 0)
+			// sourceKeyID 用于判定「是否用了贡献者自己的上游账号」——
+			// 用到则只收平台服务费（×0.1）且不扣额度包 token
+			keyID := 0
+			if res.SourceKey != nil {
+				keyID = intOfAny(res.SourceKey, "id")
+			}
+			s.App.BillingCharge(res.Client, intOfAny(res.Source, "id"), keyID, billModel, model, usage, 0)
 		}()
 		return
 	}

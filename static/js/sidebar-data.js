@@ -40,6 +40,7 @@
         { section: '渠道与模型' },
         { href: 'sources.html', label: 'API源', icon: 'sources' },
         { href: 'relay.html', label: '反代渠道', icon: 'proxy' },
+        { href: 'contrib.html', label: '贡献审核', icon: 'users' },
         { href: 'models.html', label: '模型', icon: 'tokens' },
         { href: 'prices.html', label: '费率定价', icon: 'price' },
         { href: 'proxy.html', label: '代理设置', icon: 'proxy' },
@@ -68,6 +69,7 @@
         { section: '使用' },
         { href: '/user/keys.html', label: '密钥管理', icon: 'keys' },
         { href: '/user/sources.html', label: '我的API源', icon: 'sources' },
+        { href: '/user/contrib.html', label: '我的贡献', icon: 'users' },
 
         { section: '帮助' },
         { href: '/user/guide.html', label: '接入指南', icon: 'guide' },

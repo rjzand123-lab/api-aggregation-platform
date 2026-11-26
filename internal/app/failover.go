@@ -31,7 +31,6 @@ const (
 	defaultFailoverMaxSources = 3
 )
 
-
 // bindCtx 会话绑定与密钥独占的上下文
 //
 // 单独打包成一个结构体而不是往每个函数再加两三个参数：
@@ -59,8 +58,13 @@ type bindCtx struct {
 	Affinity bool
 	// Exclusive 是否启用密钥独占
 	Exclusive bool
+	// UserID 调用者用户 id（0 = 超级密钥/未知）
+	//
+	// 用途：贡献者调用时**优先选中自己贡献的上游密钥**。
+	// 不传这个字段的话，贡献者贡献了账号却轮不到自己用，
+	// 「免费调用自己的账号」这个权益就形同虚设。
+	UserID int
 }
-
 
 // AttemptResult 一次上游尝试的结果
 type AttemptResult struct {
@@ -126,7 +130,6 @@ type AttemptResult struct {
 	QuotaExhausted bool
 }
 
-
 // FailoverResult 故障切换最终结果
 type FailoverResult struct {
 	Client      *Client
@@ -146,7 +149,6 @@ type FailoverResult struct {
 	RespAt time.Time // 上游响应返回
 }
 
-
 // FailoverMaxSources 备源遍历上限（夹紧 1-8）
 func (a *App) FailoverMaxSources() int {
 	n := a.SettingInt("failover_max_sources", defaultFailoverMaxSources)
@@ -158,7 +160,6 @@ func (a *App) FailoverMaxSources() int {
 	}
 	return n
 }
-
 
 // RateLimitCodes 该源的限流状态码集合（默认仅 429）
 func RateLimitCodes(src map[string]any) map[int]bool {

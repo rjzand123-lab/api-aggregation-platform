@@ -142,6 +142,9 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		"cdn_settings", "cdn_set", "debug_clear_log", "debug_log",
 		"log_retention_settings", "log_retention_set", "log_purge_now":
 		s.adminSettingsExt(w, r, route, sess)
+	case "contrib_list", "contrib_approve", "contrib_reject",
+		"source_rating_list", "source_rating_set":
+		s.adminContrib(w, r, route, sess)
 	case "repetition_settings", "repetition_set":
 		// 复读熔断参数（独立文件 adminrepetition.go）
 		if route == "repetition_settings" {

@@ -46,6 +46,23 @@ func (a *App) prepareKeyCandidates(keys []map[string]any, bctx bindCtx) keyCandi
 		shuffleMaps(shuffled)
 	}
 
+	// 贡献者优先（2026-11-27）：调用者自己贡献的密钥排到最前。
+	//
+	// 为什么必须在洗牌**之后**：洗牌是为了在多账号间分摊压力/规避风控，
+	// 而「用自己的账号」是用户花钱换来的权益，不能靠运气。
+	// 洗牌后再把自有密钥提到队首，既保留其余账号的随机性，
+	// 又保证贡献者每次都能优先命中自己的账号。
+	//
+	// 为什么在会话粘性**之前**：粘性是「同一对话固定用同一账号」的
+	// 风控诉求，它一旦锁定就只用那把。若自有密钥排在粘性之后，
+	// 已绑定到别人账号的会话永远切不回自己的——而切回自己的正是
+	// 本需求的收益点。因此自有密钥优先于粘性绑定。
+	if bctx.UserID > 0 {
+		if own := a.OwnContributedKeyIDs(bctx.UserID); len(own) > 0 {
+			shuffled = prioritizeOwnKeys(shuffled, own)
+		}
+	}
+
 	var c keyCandidates
 	c.shuffled = shuffled
 	if !bctx.Affinity || bctx.Fingerprint == "" {
@@ -176,4 +193,33 @@ func (a *App) acquireKeyLease(keyID int, exclusive bool, lockedKeyID int) (*Atte
 		close(stop)
 		a.KeyLeaseRelease(keyID)
 	}
+}
+
+// prioritizeOwnKeys 把自有密钥提到队首，其余保持原顺序
+//
+// 稳定性：用两趟遍历（先自有、后其余）而不是排序函数，
+// 保证非自有密钥之间的相对顺序完全不变（它们已经洗过牌，
+// 再排一次会破坏随机性）。
+//
+// 空 own 时原样返回（调用方已判过 len>0，这里是防御）。
+func prioritizeOwnKeys(keys []map[string]any, own map[int]bool) []map[string]any {
+	if len(own) == 0 || len(keys) == 0 {
+		return keys
+	}
+	out := make([]map[string]any, 0, len(keys))
+	for _, k := range keys {
+		if own[intOf(k, "id")] {
+			out = append(out, k)
+		}
+	}
+	// 一把自有密钥都不在候选里：原样返回，不做无意义的重排
+	if len(out) == 0 {
+		return keys
+	}
+	for _, k := range keys {
+		if !own[intOf(k, "id")] {
+			out = append(out, k)
+		}
+	}
+	return out
 }
