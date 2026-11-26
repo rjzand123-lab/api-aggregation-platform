@@ -1,0 +1,155 @@
+// 跨档倍率：用户调用「高于自己等级」的档位时的加价系数（2026-11-27）。
+//
+// 与等级折扣（usergrant/level.go）是**两个正交维度**，最终相乘：
+//
+//	最终价 = 原价 × 跨档倍率 × 等级折扣
+//
+// 为什么要区分这两个概念（需求方明确指出过一次混淆）：
+//
+//	等级折扣   —— 「等级越高越便宜」，是给老用户的优惠，全站普适
+//	跨档倍率   —— 「想用买不起的东西就多花钱」，是**跨等级调用的加价**
+//
+// 举例：初级用户调用最高档模型（跨 3 档）→ ×2.0。
+// 同一用户调用初级档模型（不跨档）→ ×1.0，不享受也不承受任何倍率。
+//
+// 倍率只由「跨了几档」决定，与具体档位组合无关。这样只需一个长度 4 的
+// 数组，规则统一、不会漏档；也不存在「初级→高级」和「中级→最高」这种
+// 同为跨 2 档却取值不同的特例。
+package app
+
+// crossTierFactors 跨档数 → 价格倍率（索引即跨档数，越界回落 1.0）
+//
+//	0 档（不跨档） 1.0 原价
+//	1 档          1.3
+//	2 档          1.6
+//	3 档          2.0
+//
+// 单调递增且方向为「越级越多越贵」，与「等级越高越便宜」的折扣方向相反，
+// 两者相乘才是用户实际看到的价。
+var crossTierFactors = []float64{1.0, 1.3, 1.6, 2.0}
+
+// CrossTierFactor 某用户等级调用某档位时的跨档倍率
+//
+// 只算**向上跨档**：向下调用（最高级用户调初级模型）永远 1.0——
+// 那本来就在他的权限内，不该因为「档位低」而被加价（更不该被减免）。
+//
+// 参数越界一律回落 1.0：倍率是直接乘在钱上的，
+// 出错方向必须是「不多收」而不是「少收」？——不，这里反过来：
+// 回落 1.0 等于原价，既不多收也不少收，是唯一安全的默认值。
+func CrossTierFactor(userLevel, targetTier int) float64 {
+	// 负等级是脏数据（users.level 有 unsigned 约束，正常不可能为负）。
+	// 若不拦，level=-1 + tier=0 会算出 span=1，把「权限内调用」误判成
+	// 跨档加价 1.3——这是会真扣钱的错误，必须显式拒绝而不是靠算术兜住。
+	if userLevel < 0 || targetTier < 0 {
+		return 1.0
+	}
+	// 反代档（TierRelay=4）不参与跨档倍率：它走的是另一套权限体系
+	// （密钥类型而非档位掩码），硬套档位会得出「最高级用户调反代也要加价」
+	// 这种明显错误的结论。
+	if targetTier == TierRelay {
+		return 1.0
+	}
+	span := targetTier - userLevel
+	if span <= 0 {
+		return 1.0
+	}
+	if span >= len(crossTierFactors) {
+		// 理论上不会发生（档位只有 0..3、等级只有 0..3，最多跨 3 档），
+		// 但脏数据可能造出更极端的值。取数组末项（最高倍率）而不是 1.0：
+		// 宁可多收也不要让异常值变成免费通道。
+		return crossTierFactors[len(crossTierFactors)-1]
+	}
+	return crossTierFactors[span]
+}
+
+// CrossTierFactorFor 本次请求的跨档倍率（从 Client + 实际源推导）
+//
+// 这是计费链路的唯一入口，BillingCharge 调它。
+//
+// 取值的两个来源：
+//
+//	用户等级 → c.User["level"]（超级密钥 c.User=nil → 1.0）
+//	目标档位 → 实际使用的源（sourceID）的 api_sources.tier
+//
+// 为什么必须看实际源而不是请求里的模型名：同一模型名可能同时存在于
+// 多个档位的源上（family 模式），只看模型名无法判断这次到底调的是
+// 哪一档的配额，跨了几档也就无从谈起。看实际源则精确到「这次真的
+// 用了最高档的上游」。
+//
+// 失败一律返回 1.0（原价）：倍率直接乘在钱上，任何取不到值的情况
+// 都不该凭空加价或减价。
+func (a *App) CrossTierFactorFor(c *Client, sourceID int) float64 {
+	if c == nil || c.User == nil {
+		// 超级密钥（无绑定用户）：视为顶格，不跨档
+		return 1.0
+	}
+	if sourceID <= 0 {
+		return 1.0
+	}
+	src := a.SourceByID(sourceID)
+	if src == nil {
+		return 1.0
+	}
+	level := intOf(c.User, "level")
+	tier := intOf(src, "tier")
+	return CrossTierFactor(level, tier)
+}
+//
+// 返回形如 [{"span":0,"factor":1.0,"label":"原价"}, ...]，
+// 避免前端硬编码一份会与后端漂移的数值。
+func CrossTierFactorTable() []map[string]any {
+	out := make([]map[string]any, 0, len(crossTierFactors))
+	for span, f := range crossTierFactors {
+		out = append(out, map[string]any{
+			"span":   span,
+			"factor": f,
+			"label":  crossTierLabel(f),
+		})
+	}
+	return out
+}
+
+// crossTierLabel 倍率 → 可读文案（1.0 → "原价"，2.0 → "×2"）
+func crossTierLabel(f float64) string {
+	if f <= 1 {
+		return "原价"
+	}
+	// 2.0 → "×2"；1.3 → "×1.3"（保留一位小数，与 factorLabel 的「折」区分开）
+	if f == float64(int(f)) {
+		return "×" + itoaSafe(int(f))
+	}
+	return "×" + formatOneDecimal(f)
+}
+
+// formatOneDecimal 一位小数格式化（如 1.3）
+func formatOneDecimal(v float64) string {
+	whole := int(v)
+	frac := int((v-float64(whole))*10 + 0.5) // 四舍五入，避免 1.2999 显示成 1.2
+	if frac < 0 {
+		frac = -frac
+	}
+	return itoaSafe(whole) + "." + itoaSafe(frac)
+}
+
+// itoaSafe 整数转字符串（避免为此引入 strconv 依赖）
+func itoaSafe(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [12]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}

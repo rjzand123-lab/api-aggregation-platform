@@ -57,6 +57,17 @@ func (a *App) BillingCharge(c *Client, sourceID int, model, fallbackModel string
 	// （如谷时价配成 0），也仍要记录 token 消耗，否则「免费模型调用」
 	// 会绕过额度计量，用户拿额度去刷零价模型等于额度永不消耗。
 	factor := a.GrantPriceFactor(c, usedExtra)
+
+	// 跨档倍率（2026-11-27 新增）：用户调用高于自己等级的档位时加价。
+	//
+	// 与等级折扣**相乘**（需求明确）：最终价 = 原价 × 跨档倍率 × 等级折扣。
+	// 两者是正交维度——折扣是「等级越高越便宜」的普适优惠，
+	// 跨档倍率是「想用买不起的东西就多花钱」的越级加价。
+	//
+	// 档位取自**实际使用的源**而非请求里的模型名：同一模型名可能同时
+	// 存在于多个档位的源上（family 模式），只有看实际源才知道这次
+	// 究竟跨了几档。这与 UsedExtraTier 的判定口径一致。
+	factor *= a.CrossTierFactorFor(c, sourceID)
 	charged := roundTo(cost*factor, 6)
 
 	if cost <= 0 {
