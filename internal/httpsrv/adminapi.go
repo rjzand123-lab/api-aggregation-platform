@@ -53,6 +53,7 @@ var adminRoutes = map[string]bool{
 	"qwencode_device_start": true, "qwencode_device_poll": true,
 	"geminicli_creds_check": true, "geminicli_probe": true, "iflow_probe": true,
 	"trae_probe": true, "trae_credits": true, "trae_checkin": true, "trae_rates": true,
+	"trae_test_account": true,
 	"trae_login_start": true, "trae_login_poll": true,
 	"relay_checkin_save": true, "relay_checkin_all": true, "relay_credits_refresh": true,
 	"relay_device_reset": true, "relay_device_clear": true, "relay_device_get": true,
@@ -93,6 +94,9 @@ var adminReadOnlyRoutes = map[string]bool{
 	"trae_probe": true, "trae_credits": true, "trae_rates": true,
 	"relay_credits_settings": true, "relay_checkin_settings": true,
 }
+
+// 说明：trae_test_account（单账号真实对话测试）**故意不登记在只读白名单**，
+// 因为它会真实发起一次对话、消耗额度，必须走 POST 写路由。
 
 // requireWriteMethod 写路由必须是 POST（GET 只放行只读白名单）
 func requireWriteMethod(w http.ResponseWriter, r *http.Request, route string, readOnly map[string]bool) bool {

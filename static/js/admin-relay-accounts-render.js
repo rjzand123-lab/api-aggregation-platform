@@ -126,10 +126,16 @@ const RelayAccRender = (() => {
       + '<input type="time" class="relay-ck-end" value="' + T(ck.end || '23:59') + '" style="width:110px;">'
       + '<button type="button" class="btn sm ghost" data-ck-save>保存</button>'
       + '<button type="button" class="btn sm ghost" data-ck-refresh>刷新积分</button>'
+      // 可用性测试：真实发一次对话（消耗极少量额度），结果写在下方 data-test-out
+      + '<button type="button" class="btn sm ghost" data-test-acc data-src="' + T(it.id) + '"'
+      + ' data-acc="' + T(a.account_key) + '" title="真实发一次最小对话，会消耗极少量额度">测试</button>'
       // 最近签到时间：紧跟在操作按钮后，一眼能看出「今天几点签的」
       + (lastCheckinText(ck) ? '<span class="muted" title="最近一次签到时间">🕒 ' + T(lastCheckinText(ck)) + '</span>' : '')
       + '<span class="muted">' + T(checkinSummary(ck)) + (ck.message ? '（' + T(ck.message) + '）' : '') + '</span>'
-      + '</div></div>';
+      + '</div>'
+      // 测试结果位：无论成功失败都显示在这里，便于对照（不依赖 flash 一闪而过）
+      + '<div class="muted" data-test-out="' + T(a.account_key) + '" style="margin-top:6px;font-size:12px;"></div>'
+      + '</div>';
   }
 
   /**

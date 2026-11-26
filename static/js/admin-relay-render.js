@@ -38,7 +38,12 @@ const RelayRender = (() => {
 
   /** ① 明细行（默认折叠）：顶部一键签到 + 每个账号一块（积分/签到）+ 模型块 */
   function detailRow(it) {
-    return '<tr data-detail="1" style="display:none;"><td colspan="9" style="padding:8px 14px;">'
+    // data-models 挂上该渠道已勾选的模型：账号块的「测试」按钮从这里随机挑一个
+    //（勾选结果就是 source.models，未勾选的模型不会存进该字段）
+    const mrows = Array.isArray(it.model_rows) ? it.model_rows : [];
+    const picked = mrows.filter(m => m && m.id).map(m => ({ id: m.id }));
+    return '<tr data-detail="1" data-models="' + T(JSON.stringify(picked)) + '"'
+      + ' style="display:none;"><td colspan="9" style="padding:8px 14px;">'
       + RelayAccRender.detailBody(it) + '</td></tr>';
   }
 

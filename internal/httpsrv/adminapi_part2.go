@@ -124,6 +124,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	case "wb_protocols", "wb_fetch_models", "wb_credits", "wb_checkin",
 		"wb_login_start", "wb_login_poll", "wb_probe_effort",
 		"trae_probe", "trae_credits", "trae_checkin", "trae_rates",
+		"trae_test_account",
 		// Trae 扫码登录（2026-11-26）：发起与轮询都走 adminRelay 分发。
 		// 漏登记这里会落到 default 的「未知接口」——白名单（adminapi.go 的
 		// adminReadOnlyRoutes/adminWriteRoutes）只负责鉴权与方法收口，

@@ -110,7 +110,13 @@ const RelayAccounts = (() => {
       const saveBtn = e.target.closest('[data-ck-save]');
       if (saveBtn) { e.preventDefault(); saveCheckin(saveBtn, reload); return; }
       const refreshBtn = e.target.closest('[data-ck-refresh]');
-      if (refreshBtn) { e.preventDefault(); refreshCredits(refreshBtn, reload); }
+      if (refreshBtn) { e.preventDefault(); refreshCredits(refreshBtn, reload); return; }
+      // 单账号可用性测试：真实发一次对话，成功/失败都会写回该账号块下方
+      const testBtn = e.target.closest('[data-test-acc]');
+      if (testBtn) {
+        e.preventDefault();
+        RelayTraeTest.run(testBtn, reload);
+      }
     });
   }
 

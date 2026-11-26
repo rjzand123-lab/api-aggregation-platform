@@ -93,6 +93,8 @@ func (s *Server) adminRelay(w http.ResponseWriter, r *http.Request, route string
 		s.adminRelayWbProbeEffort(w, r)
 	case "trae_probe":
 		s.adminRelayTraeProbe(w, r)
+	case "trae_test_account":
+		s.adminRelayTraeTestAccount(w, r)
 	case "trae_credits":
 		s.adminRelayTraeCredits(w, r)
 	case "trae_checkin":
