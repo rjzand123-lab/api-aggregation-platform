@@ -20,21 +20,30 @@ const SourceModalRelayEntrySubmit = (() => {
     const { src, models, apiBase, close, onSaved } = ctx;
 document.getElementById('src-form').addEventListener('submit', async ev => {
   ev.preventDefault();
-  const f = ev.target;
-  const fld = n => f.elements.namedItem(n);
-  const keys = [];
-  document.querySelectorAll('#skey-list .skey-row').forEach(el => {
-    const kv = el.querySelector('.skey-val').value.trim();
-    if (!kv) return;
-    keys.push({
-      id: 0,
-      note: el.querySelector('.skey-note').value.trim(),
-      key_value: kv,
-      enabled: el.querySelector('.skey-on').checked ? 1 : 0,
-    });
-  });
-  if (!keys.length) { App.flash('至少填写一个账号凭据', true); return; }
+  // 整个处理器包在 try 里：handler 是 async，任何漏网的异常都会变成
+  // 未捕获的 Promise 拒绝 —— 界面上**一点反应都没有**（连 flash 都没有），
+  // 这是最难排查的失败形态（2026-11-26「workbuddy 点保存没反应」）。
+  // 之前只包住了 body 构造，而「收集账号凭据」那段在 try 之外，
+  // 一旦某行 DOM 结构异常（如 .skey-val 不存在）就整段静默中止。
   try {
+    const f = ev.target;
+    const fld = n => f.elements.namedItem(n);
+    const keys = [];
+    document.querySelectorAll('#skey-list .skey-row').forEach(el => {
+      const valEl = el.querySelector('.skey-val');
+      if (!valEl) return; // 结构异常的行直接跳过，不拖垮整个保存
+      const kv = String(valEl.value || '').trim();
+      if (!kv) return;
+      const noteEl = el.querySelector('.skey-note');
+      const onEl = el.querySelector('.skey-on');
+      keys.push({
+        id: 0,
+        note: noteEl ? noteEl.value.trim() : '',
+        key_value: kv,
+        enabled: (onEl && onEl.checked) ? 1 : 0,
+      });
+    });
+    if (!keys.length) { App.flash('至少填写一个账号凭据', true); return; }
     const body = {
       id: src ? src.id : 0,
       name: fld('name').value.trim(),
@@ -123,7 +132,12 @@ document.getElementById('src-form').addEventListener('submit', async ev => {
       App.flash('已保存');
     }
     if (onSaved) onSaved();
-  } catch (err) { App.flash(err.message, true); }
+  } catch (err) {
+    // 必须给可见反馈：静默失败会让管理员以为「按钮坏了」，
+    // 而真正原因（某个字段取值失败 / 接口报错）无处可查。
+    console.error('[relayentry-submit] 保存失败：', err);
+    App.flash((err && err.message) ? err.message : '保存失败，请按 F12 查看控制台错误', true);
+  }
 });
   }
 
