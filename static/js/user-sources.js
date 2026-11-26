@@ -16,6 +16,16 @@
   const T = App.esc;
   const typeBadge = UserCommon.typeBadge;
 
+  // 反代渠道权限上下文：供 user-source-modal-form.js 决定是否渲染反代协议选项
+  //
+  // can_create_relay 由后端 /api/user.php?route=me 返回，源自 users.relay_enabled
+  // （管理员逐用户开通）。用户端建反代源后，协议下拉才出现 WorkBuddy/Trae 等选项。
+  window.UserSourceRelayCtx = {
+    canCreate: !!me.can_create_relay,
+    // 具体被授权的渠道（后端 me 返回 relay_protocols）；空数组 = 未授权任何渠道
+    protocols: Array.isArray(me.relay_protocols) ? me.relay_protocols : []
+  };
+
   const HEAD = '<tr><th>名称</th><th>分类</th><th>上游URL</th><th>模型</th><th>状态</th><th>操作</th></tr>';
 
   /** 单行：普通源保留原有 Anthropic 标记 */
@@ -48,8 +58,10 @@
     view.innerHTML = '<div class="loading">加载中…</div>';
     let d;
     try { d = await Api.call('/api/user.php?route=sources', {}, true); } catch (e) { return; }
-    // 反代源属于管理端全局渠道，用户端不展示（is_relay 由后端按 relay_protocols() 判定）
-    const srcs = (d.sources || []).filter(s => !s.is_relay);
+    // 2026-11-26：用户可建自己的反代源，因此不再过滤反代协议。
+    // 后端 userapi_part6.go 已保证只返回 user_id = 本人的源（水平隔离），
+    // 管理端全局源不会出现在这里。
+    const srcs = d.sources || [];
     const onN = srcs.filter(s => +s.status).length;
     const offN = srcs.length - onN;
     const rows = srcs.length ? srcs.map(rowHtml).join('')

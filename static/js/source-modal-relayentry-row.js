@@ -65,7 +65,9 @@ const SourceModalRelayEntryRow = (() => {
    * 只展示「需要管理员注意」的状态，可用的账号也显示一个弱化的「可用」，
    * 这样列表里每行状态一致、不会因为有的行有徽标有的没有而显得错位。
    *
-   * 剩余时间格式：额度耗尽按「x小时/x天」（量级大），限流冷却按「Ns」。
+   * 剩余时间格式按量级区分：
+   *   限流冷却（分钟级）   → 「45s」
+   *   积分用完/额度耗尽    → 「3h20m」或「2d3h」（这类常跨到次日）
    */
   function healthBadge(k) {
     const h = k.health || {};
@@ -74,14 +76,29 @@ const SourceModalRelayEntryRow = (() => {
     const sec = +h.seconds || 0;
     let suffix = '';
     if (sec > 0) {
-      suffix = sec >= 3600
-        ? ' · ' + Math.floor(sec / 3600) + 'h' + (Math.floor(sec % 3600 / 60) || '') + 'm'
-        : ' · ' + sec + 's';
+      // 单位只在数值非 0 时拼接：`(0 || '')` 会拼出「1hm」「2dh」这种
+      // 带空单位的怪串（0 是 falsy，但模板里仍接上了后面的单位字母）。
+      const part = (v, unit) => (v > 0 ? v + unit : '');
+      if (sec >= 86400) {
+        suffix = ' · ' + Math.floor(sec / 86400) + 'd' + part(Math.floor(sec % 86400 / 3600), 'h');
+      } else if (sec >= 3600) {
+        suffix = ' · ' + Math.floor(sec / 3600) + 'h' + part(Math.floor(sec % 3600 / 60), 'm');
+      } else if (sec >= 60) {
+        // 分钟档：积分用完/额度耗尽的倒计时常在几分钟到几十分钟，
+        // 之前一律落到「1200s」这种秒数，读起来要心算，不如「20m」。
+        suffix = ' · ' + Math.floor(sec / 60) + 'm';
+      } else {
+        suffix = ' · ' + sec + 's';
+      }
     }
     const titles = {
       ok: '当前可用，参与转发',
       cooling: '撞到限流（分钟级限速），冷却结束后自动恢复',
       quota: '今日额度已耗尽（或日级限流），等到刷新时刻才恢复',
+      // 积分用完：反代账号的余额被上游记为 0。恢复途径有两条，都取决于
+      // 弹窗「高级选项」里的设置：开了自动签到就到签到时刻，否则到
+      // 「额度刷新整点」。倒计时就是算到那个时刻。
+      ncredit: '账号积分已用完，恢复前不会参与转发；到点自动签到或额度刷新后恢复',
       busy: '另一请求正在使用该账号（密钥独占租约持有中）',
       degraded: '连续失败已达上限，被自动降级跳过；恢复成功一次即解除',
       off: '已停用，不参与转发',

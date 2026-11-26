@@ -36,7 +36,7 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 	level := appInt(user, "level")
 
 	rows, err := s.App.DB.Query(
-		`SELECT id, name, LEFT(key_value, 12) prefix, key_type, key_tiers, enabled, ds_opt, rep_detect,
+		`SELECT id, name, LEFT(key_value, 12) prefix, key_type, key_tiers, tier_locked, enabled, ds_opt, rep_detect,
 		        daily_limit, quota_limit, quota_used, request_count, prefer, compat_json, created_at
 		 FROM client_keys WHERE user_id = ? ORDER BY id DESC`, uid)
 	if err != nil {
@@ -51,6 +51,9 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 			"key_preview":   "已创建（明文仅创建时显示一次）",
 			"key_type":      nullableInt(row, "key_type"),
 			"key_tiers":     appInt(row, "key_tiers"),
+			// 档位锁定：1=该密钥严格按 key_tiers（用户主动限制），
+			// 0=跟随用户等级+额外额度（默认）。前端据此渲染开关。
+			"tier_locked":   appInt(row, "tier_locked"),
 			"enabled":       appInt(row, "enabled"),
 			"ds_opt":        appInt(row, "ds_opt"),
 			"rep_detect":    appInt(row, "rep_detect"),

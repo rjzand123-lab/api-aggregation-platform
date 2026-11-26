@@ -102,6 +102,13 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			"granted_balance":  floatOfAny(user["granted_balance"]),
 			// 反代权限：等级>=4 或持有有效反代额度（额度用完自动变 false）
 			"can_relay": s.App.UserRelayAllowed(uid),
+			// can_create_relay：能否创建**自己的反代渠道源**（需管理员开通 relay_enabled）。
+			// 与 can_relay 是两个语义：can_relay 是「能用反代密钥消费」，
+			// 本字段是「能建反代源（托管自己的上游账号）」。前端据此显示/隐藏入口。
+			"can_create_relay": s.App.UserCanCreateRelaySource(uid),
+			// 具体被授权的反代渠道（前端据此只渲染这些协议选项，
+			// 而不是让用户看到一个选了就报 403 的假选项）
+			"relay_protocols": s.App.UserRelayProtocols(uid),
 			// 余额预警（第7条）：近 7 天日均消费 + 预计可用天数
 			// days_left = -1 表示「无法预估」（近 7 天没有消费记录）
 			"avg_spent_7d": app.RoundTo(avg7, 4),

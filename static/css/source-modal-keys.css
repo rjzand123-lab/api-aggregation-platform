@@ -102,6 +102,13 @@
   background: rgba(var(--red-rgb), .1);
   border-color: rgba(var(--red-rgb), .3);
 }
+/* 积分用完：与「额度耗尽」同为红色告警（都是「现在用不了、等到某时刻」），
+   但用虚线边框区分来源——额度耗尽来自上游拒绝，积分用完来自余额为 0。 */
+.modal-src .skey-health[data-health="ncredit"] {
+  color: var(--red);
+  background: rgba(var(--red-rgb), .1);
+  border: 1px dashed rgba(var(--red-rgb), .45);
+}
 .modal-src .skey-health[data-health="busy"] {
   color: var(--mid);
   background: rgba(var(--mid-rgb), .12);

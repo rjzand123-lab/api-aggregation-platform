@@ -72,8 +72,14 @@ const SourceAccountInfoSync = (() => {
     // 「剩余 X / 共 Y · 到期 Z」的完整说明，比一个裸数字有用。
     const detail = row.querySelector('[data-credit-detail]');
     if (detail) {
-      const pkgs = (untouched && row.__credit && Array.isArray(row.__credit.packages))
+      const pkgsRaw = (untouched && row.__credit && Array.isArray(row.__credit.packages))
         ? row.__credit.packages : [];
+      // 额度包显示开关（渠道级，见 source-modal-credit-pkg.js）：
+      //   ①关 → 不显示明细；②开 → 过滤掉用完的包。
+      // 过滤放在渲染前而不是 CSS 隐藏：用完的包不该占 flex 位置，
+      // 否则关掉后仍留一圈空白。模块未加载时不过滤（退回旧行为）。
+      const pkgs = (typeof SourceModalCreditPkg !== 'undefined')
+        ? SourceModalCreditPkg.filterPackages(pkgsRaw) : pkgsRaw;
       if (pkgs.length >= 1) {
         detail.innerHTML = pkgs.map(p => `
           <span class="skey-credit-pkg">

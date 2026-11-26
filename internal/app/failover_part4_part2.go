@@ -78,5 +78,10 @@ func (s *keySkipState) record(why string) {
 		s.skipCooling++
 	case "quota":
 		s.quotaHits++
+	case "ncredit":
+		// 积分用完与额度耗尽同属「等到某个时刻才恢复」的长冷却：
+		// 都记进 quotaHits，让挂起重试逻辑别白等 55 秒（见 suspendAndRetry）。
+		s.skipNoCredit++
+		s.quotaHits++
 	}
 }

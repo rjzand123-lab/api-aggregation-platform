@@ -11,7 +11,7 @@ import (
 )
 
 // adminRelayWbCredits wb_credits 路由分支（从 adminRelay 拆出）
-func (s *Server) adminRelayWbCredits(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminRelayWbCredits(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
 	// 先解析 body：relayCredential 会消费请求体，之后再读就拿不到 source_id 了
 	var body map[string]any
 	if msg := decodeBodyInto(r, &body); msg != "" {
@@ -89,8 +89,8 @@ func (s *Server) adminRelayWbCredits(w http.ResponseWriter, r *http.Request) {
 }
 
 // adminRelayWbCheckin wb_checkin 路由分支（从 adminRelay 拆出）
-func (s *Server) adminRelayWbCheckin(w http.ResponseWriter, r *http.Request) {
-	_, plain, msg := s.relayCredential(r)
+func (s *Server) adminRelayWbCheckin(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
+	_, plain, msg := s.relayCredential(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return

@@ -75,12 +75,28 @@ const RelayAccRender = (() => {
     let html = '<b' + (zero ? ' style="color:var(--red)"' : '') + '>剩余 ' + T(remain) + '</b>';
     const total = num(c.total);
     if (total !== null) html += '<span class="muted"> / 总额 ' + T(total) + '</span>';
-    if (zero) html += ' <span class="badge err sm" title="积分已用完，请求会自动跳过该账号">已用完</span>';
+    // 「已用完」只说状态，「什么时候能再用」才是管理员真正要的——
+    // 徽标与倒计时的拼装统一在 admin-relay-recover-text.js。
+    if (zero) html += (typeof RelayRecoverText !== 'undefined')
+      ? RelayRecoverText.usedUpHtml(a) : ' <span class="badge err sm">已用完</span>';
     if (c.at) html += '<span class="muted"> · ' + T(stamp(c.at)) + ' 更新</span>';
     return html;
   }
 
-  /** 主行「账号」列：每个账号一行，标签后面直接跟着它自己的积分（不展开也能看） */
+  /**
+   * 账号展示名口径统一在 admin-relay-account-name.js（RelayAccName）：
+   * 优先备注名，没备注才回退凭据派生标识。这里只做兜底转发，
+   * 避免本文件在没加载该模块时直接抛错导致整列空白。
+   */
+  const AccName = typeof RelayAccName !== 'undefined' ? RelayAccName : {
+    display: a => String((a || {}).account || '').trim() || '—',
+    title: () => '',
+    hasNote: () => false,
+  };
+  const accountName = a => AccName.display(a);
+  const accountTitle = a => AccName.title(a);
+
+  /** 主行「账号」列：每个账号一行，备注名后面直接跟着它自己的积分（不展开也能看） */
   function accountCell(it) {
     const list = Array.isArray(it.accounts) ? it.accounts : [];
     if (!list.length) return T(it.account || '—');
@@ -89,7 +105,9 @@ const RelayAccRender = (() => {
       const zero = remain !== null && Number((a.credits || {}).remain) <= 0;
       const tail = remain === null ? '<span class="muted"> · 积分 —</span>'
         : '<span' + (zero ? ' style="color:var(--red)"' : '') + '> · 剩余 ' + T(remain) + '</span>';
-      return '<div class="mono" style="line-height:1.8;">' + T(a.account || '—')
+      const tip = accountTitle(a);
+      return '<div class="mono" style="line-height:1.8;"'
+        + (tip ? ' title="' + T(tip) + '"' : '') + '>' + T(accountName(a))
         + (a.enabled === false ? ' <span class="badge off sm">停用</span>' : '') + tail + '</div>';
     }).join('');
   }
@@ -110,13 +128,16 @@ const RelayAccRender = (() => {
   function accountBlock(it, a) {
     const ck = a.checkin || {};
     const on = a.enabled !== false;
-    const notes = (a.keys || []).map(k => k.note).filter(Boolean).join(' / ');
+    // 标题用备注名（见 admin-relay-account-name.js）；有备注时把派生标识降为次要信息，仍可对照
+    const name = accountName(a);
+    const raw = String(a.account || '').trim();
+    const sub = AccName.hasNote(a) && raw && raw !== '—' && raw !== name ? raw : '';
     return '<div class="relay-acc" data-src="' + T(it.id) + '" data-acc="' + T(a.account_key) + '"'
       + ' style="padding:8px 10px;margin:0 0 8px;border:1px solid var(--line-soft);border-radius:8px;background:var(--bg-2);">'
       + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;line-height:1.7;">'
       + '<span class="badge ' + (on ? 'on' : 'off') + ' sm">' + (on ? '启用' : '停用') + '</span>'
-      + '<span class="mono">' + T(a.account || '—') + '</span>'
-      + (notes ? '<span class="muted">' + T(notes) + '</span>' : '')
+      + '<span class="mono"' + (accountTitle(a) ? ' title="' + T(accountTitle(a)) + '"' : '') + '>' + T(name) + '</span>'
+      + (sub ? '<span class="muted">' + T(sub) + '</span>' : '')
       + '<span>' + creditLine(a) + '</span>'
       + '</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;">'

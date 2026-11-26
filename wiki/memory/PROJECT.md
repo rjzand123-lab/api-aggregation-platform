@@ -597,3 +597,78 @@
 - **文件**：internal/httpsrv/adminrelay-trae-test.go
 - **文件**：static/js/source-modal-account-test.js
 - **更新**：2026-11-26
+
+## 反代渠道权限只看 tier，不看协议（2026-11-26 修正）
+- **结论**：**反代「协议」不再自动等于反代「档位」，访问权限只由 api_sources.tier 决定**：tier=4 才要求反代密钥/全权限/超级密钥/额度授予；tier=0..3 的反代协议渠道（workbuddy/trae/kiro…）与普通渠道同一套档位规则，弹窗「模型分类」选高级就高级密钥可调。判定收口在 internal/app/sources_part2.go 的 SourceAllowedForRelay（旧实现用 `IsRelaySource(src) || tier==4`，导致反代渠道的分类下拉形同虚设）；sources_part3.go 的 SourceCandidatesSort.extraOn 与 grantbridge.go 的 UsedExtraTier 同步改为只看 tier=4，否则「高级档额度+高级档反代渠道」会被误记成反代额度消费。IsRelaySource 保留但只用于渠道形态归类（列表页分组、账号/积分机制），不再参与权限判定。另：admin-sources-save.go 对 tier 做 0..4 夹紧——tier>4 的源对任何密钥都不可达（KeyMaskAllowsTier 对 >3 恒 false，tier!=4 又进不了反代放行分支），表现为「源启用了但谁都调不到」。
+- **依据**：internal/app/sources_part2.go、internal/app/sources_part3.go、internal/app/grantbridge.go、internal/httpsrv/admin-sources-save.go
+- **文件**：internal/app/sources_part2.go
+- **文件**：internal/app/sources_part3.go
+- **文件**：internal/app/grantbridge.go
+- **文件**：internal/httpsrv/admin-sources-save.go
+- **更新**：2026-11-26
+
+## 日志列表筛选维度与实现结构（2026-11-26 扩展）
+- **结论**：**日志筛选扩展为 11 个维度，后端拆成 logCond* 一族、前端拆成独立表单文件**：后端 internal/httpsrv/admin-logs-filters.go 每个函数只造一个 WHERE 片段（logCondModel/Status/SourceKey/Time/StatusCode/ErrorSource/Protocol/Stream/Attempt/Diag），admin-logs-query.go 的 logFilter 只做拼接——空片段直接跳过，所以「乱传参数」表现为条件不生效而不是 500。安全口径：全部参数绑定；枚举走白名单（error_source 限 upstream/platform/network，proto 限小写字母数字连字符，diag 限 trim/identity/any）；时间经 logTimeLiteral 归一成 `YYYY-MM-DD HH:MM:SS` 再落库；状态码支持 429 / 500-599 / 5xx 三种写法。前端 static/js/admin-logs-filter-form.js 用 LogsFilterForm.html/read/queryParts 三段式，admin-logs.js 只调这三处。注意：internal/httpsrv/adminutil.go 已有同名 parseLogTime 返回 Unix 秒，新函数必须叫 logTimeLiteral，重名会编译失败。
+- **依据**：internal/httpsrv/admin-logs-filters.go、static/js/admin-logs-filter-form.js
+- **文件**：internal/httpsrv/admin-logs-filters.go
+- **文件**：internal/httpsrv/admin-logs-query.go
+- **文件**：static/js/admin-logs-filter-form.js
+- **更新**：2026-11-26
+
+## 源优先级排序链路与 2026-11-26 重排结果
+- **结论**：**源优先级已重排（2026-11-26，数据改动不是代码）**：魔塔社区=1、WorkBuddy=2、Trae=3，其余按原 priority,id 顺序顺延 4..19（日日新4 超算中心5 智谱GLM6 NVIDIA NIM7 Claudeflare8 openruter9 Agents10 DeepSeek11 小米MiMo12 谷歌13 麦块14 moss15 AMD16 讯飞17 groq18 b.ai19）。表备份在 /tmp/api_sources_backup_20261126144222.sql。注意 priority 只是排序链路 `SourceCandidatesSort` 的**第四顺位**，前面还有 ①额度解锁档优先 ②免费优先（model_meta.is_free）③速度优先（model_meta.speed_ms，0 视为最慢）。当前 model_meta 全表 is_free=0、speed_ms=0（同一 key 下所有源打平），所以 priority 实际生效；一旦有人给某个源标了「免费」或测了速，它会先于 priority 被选中——调优先级不生效时先查这两个字段。
+- **依据**：数据库 api_sources 表当前排序；internal/app/sources_part3.go 排序链路
+- **文件**：internal/app/sources_part3.go
+- **更新**：2026-11-26
+
+## 用户端额度包展示（grants 路由 + 钱包页卡片）
+- **结论**：**用户端「我的额度包」已上线（2026-11-26）**：原先后台只有管理员能看到额外额度批次，用户遇到「高级档突然不能用了」无从判断是耗尽/过期/被收回。现 route=`grants`（只读，登记在 userRoutes + userReadOnlyRoutes）返回 batches（复用管理端 grantBatchesView，剔除 remark）+ base_tiers/extra_tiers/effective_tiers/relay_allowed/server_now。前端 static/js/user-wallet-grants.js 挂在钱包页 #grants-box，不新增菜单项（用户查额度先看钱包）；生效中批次直出、失效批次折叠到 details。关键口径：effective = UserAllowedTierMask(level) | UserExtraTierMask(uid)，额度失效时 extra 变 0 自动回落。**注意**：会话存进程内存（internal/httpsrv/session.go 的 s.data map），无法从外部伪造 cookie 做端到端验证，改动涉及登录态时只能代码层验证或让用户在浏览器实测。
+- **依据**：internal/httpsrv/userapi-grants.go、static/js/user-wallet-grants.js、internal/app/usergrant/grantset.go
+- **文件**：internal/httpsrv/userapi-grants.go
+- **文件**：static/js/user-wallet-grants.js
+- **文件**：internal/app/usergrant/grantset.go
+- **更新**：2026-11-26
+
+## 用户可建反代渠道 + 越权防护收口（relay-owner.go）
+- **结论**：**用户可建自己的反代渠道（2026-11-26），权限由 users.relay_enabled 逐用户开通**：该列早已存在于 schema（注释即「是否允许创建反代类型密钥，管理员逐用户启用」）但此前无任何代码读取，现由 app.UserCanCreateRelaySource 收口判定，后续改付费功能只需改这一个函数。**两个语义别混**：UserRelayAllowed = 能用反代密钥消费；UserCanCreateRelaySource = 能建反代源（托管自己的上游凭据）。**越权防护是本次核心**：原先这些接口一律写 `WHERE id = ? AND user_id IS NULL`（只认全局源，不可能越权也不可能给用户用），开放后必须放宽成「全局源 或 本人源」，统一收口在 internal/httpsrv/relay-owner.go 的 relaySourceFor(sourceID, ownerUID)/relaySourceForUser，ownerUID=0 表示管理端、>0 表示用户端只能碰自己的源；「不存在」与「无权」必须返回同一句「渠道不存在或无权操作」404，否则可枚举他人 source_id。**最危险的坑**：relayCredential / relayCredentialWithKey 在传 source_id 时会解密该源的上游凭据，不改就是「用户传别人 source_id 直接拿到别人账号凭据」；两者已改为可变参数 ownerUID（缺省 0 = 管理端，11 个既有调用点无需改动，漏传只退化为管理端语义而不会变成「谁都能读」）。用户端刻意不开放 relay_checkin_settings / relay_credits_settings（改全局配置）与 trae_test_account（运维成本）。
+- **依据**：internal/httpsrv/relay-owner.go、internal/app/grantbridge.go、internal/httpsrv/userapi.go、internal/httpsrv/userapi_part6.go
+- **文件**：internal/httpsrv/relay-owner.go
+- **文件**：internal/httpsrv/admin-relay-dispatch.go
+- **文件**：internal/app/grantbridge.go
+- **文件**：internal/httpsrv/userapi_part6.go
+- **更新**：2026-11-26
+
+## 反代授权按渠道多选 + 全局源越权修复（2026-11-26）
+- **结论**：**反代授权改为按渠道多选（2026-11-26）+ 修复了一处严重越权**。①越权修复：relay-owner.go 的 relaySourceFor 曾对全局源（user_id IS NULL）**无条件 return true**，而所有 handler 都调它（relaySourceForUser 只写在注释里、从未被调用），等于用户端能操作管理员的 Trae/WorkBuddy 全局渠道，且 relayCredential 会解密返回**管理员的上游凭据**。现已改为 `if userID != 0 { return false }`——全局源只有管理端(ownerUID=0)可操作。②按渠道授权：新增 users.relay_protocols（逗号分隔协议 id），app.UserRelayProtocols 三态语义——relay_enabled=0→空；enabled=1+白名单空→**全部协议**（兼容旧数据，不能静默收回）；enabled=1+有白名单→仅白名单（非法协议过滤、去重、大小写归一）。建源校验改用 UserCanCreateRelayProtocol 精确到渠道。**关键一致性**：保存时若白名单为空必须同时把 relay_enabled 置 0，否则「开关开+白名单空」会被解释成全部授权（权限放大而非收回）。app.RelayProtocolList() 与 tiers.go 的 RelayProtocols() 是两份手写清单，必须同集合（有测试守护）。
+- **依据**：internal/httpsrv/relay-owner.go、internal/app/grantbridge.go、internal/httpsrv/adminusers.go
+- **文件**：internal/httpsrv/relay-owner.go
+- **文件**：internal/app/grantbridge.go
+- **文件**：internal/httpsrv/adminusers.go
+- **更新**：2026-11-26
+
+## 反代渠道账号列显示口径（备注名优先）
+- **结论**：「已配置的反代渠道」表里账号列**必须显示管理员填的备注名**（source_keys.note，如「主账号」「备用」），不能显示凭据派生标识（Trae uid / 邮箱前缀 / Key 前 4 位）——后者管理员认不出是哪个号。口径单一来源在 static/js/admin-relay-account-name.js（RelayAccName.display/title/hasNote）：备注名 > 派生标识 > 「—」；同账号多把凭据时主显示第一条备注，全部备注 + 派生标识进 title；明细账号块有备注时把派生标识降为次要信息仍可对照。列表主行（accountCell）与展开明细（accountBlock）必须走同一口径，否则同一个号显示成两个名字。改完要同步 yqapi/relay.html 的 ?v= 版本号。
+- **依据**：internal/httpsrv/adminrelaysources.go 的 accounts[] 同时下发 account（派生标识）与 keys[].note（备注名）；渲染层原用 a.account 展示
+- **文件**：static/js/admin-relay-account-name.js
+- **文件**：static/js/admin-relay-accounts-render.js
+- **文件**：yqapi/relay.html
+- **更新**：2026-11-26
+
+## 反代账号行额度包显示开关（渠道级两开关）
+- **结论**：反代渠道弹窗的「额度包」显示由**渠道级**两个开关控制（不是账号级）：①`api_sources.credits_pkg_show`（是否显示额度包，默认1=开）②`api_sources.credits_pkg_hide_used`（是否隐藏已用完的包，默认1=开，且必须在①打开时才可操作——关①时②置灰禁用但保留勾选值）。两者放在弹窗第3节「账号凭据」标题下，逻辑单一来源 `static/js/source-modal-credit-pkg.js`（html/bind/init/filterPackages）：`source-modal-account-info-sync.js` 渲染 `[data-credit-detail]` 前用 `filterPackages()` **在渲染前过滤**（不是 CSS 隐藏，否则留空白），`remain<=0` 判为用完、`remain` 缺失(null)不算用完。保存链：submit 用 `name="credits_pkg_show"/"credits_pkg_hide_used"` 回传 0/1 → admin-sources-save 仅在 body 带该键时 UPDATE（普通源弹窗无此控件，无条件写会把默认「开」改成「关」）→ admin-sources-list 投影回前端。迁移项拆到 `internal/app/migrate_relaypkg.go`（migrate.go 已近 200 行上限），由 migrate_part3 合并 `schemaMigrationsCore`+`schemaMigrationsRelayPkg` 执行，版本号 2026112604。
+- **依据**：source-modal-credit-pkg.js 为单一来源；sync 渲染明细前调用 filterPackages；api_sources 两列经 migrate_relaypkg.go 添加
+- **文件**：static/js/source-modal-credit-pkg.js
+- **文件**：static/js/source-modal-account-info-sync.js
+- **文件**：internal/app/migrate_relaypkg.go
+- **文件**：internal/httpsrv/admin-sources-save.go
+- **更新**：2026-11-26
+
+## 反代账号积分用完的健康判定与转发跳过
+- **结论**：反代账号「积分用完」曾显示「可用」——根因是 health 徽标只看 Redis 冷却键（kcd:/qcd:），而积分耗尽是上游按账号记账的事实，不会自动留冷却键；同时代码里「积分用完就跳过」的 skipNoCredit **从未被赋值**（死字段），转发链路根本不读积分。修复（2026-11-26）：新增 `internal/app/relaycreditrecover.go` 作为「何时恢复」单一来源 `RelayCreditRecover(src, st, now)`，口径按弹窗第5节设置：开自动签到→下次签到时刻，否则→源 quota_reset_hour（默认次日0点）；积分 nil（未知）返回0不判定（否则新渠道全被锁死），恢复点已过返回60秒兜底（返回0会被上层当已恢复）。徽标 `keyHealthOf` 新增 level=`ncredit`「积分已用完」，必须在 relay 分支补完 credit_seconds **之后**才算（顺序错就仍显示可用）；转发 `keySkippable(src, sk)` 新增 ncredit 跳过，且 ncredit 同时累加 skipNoCredit 与 quotaHits（让挂起重试别白等55秒）。前端倒计时单一来源 `admin-relay-recover-text.js`（humanize/usedUpHtml），徽标分档 s/m/h/d 用 part() 拼单位（`(0||'')+'h'` 会拼出「1hm」「2dh」）。
+- **依据**：relaycreditrecover.go 为恢复时刻单一来源；keySkippable 新增 ncredit 分支；keyHealthOf 新增 credit_seconds 判定；单元测试 7 例覆盖边界
+- **文件**：internal/app/relaycreditrecover.go
+- **文件**：internal/app/relaycreditrecover_test.go
+- **文件**：internal/httpsrv/adminsourceproject.go
+- **文件**：internal/app/failover_keys.go
+- **文件**：static/js/admin-relay-recover-text.js
+- **更新**：2026-11-26

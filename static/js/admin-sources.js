@@ -16,6 +16,27 @@
 
   const HEAD = '<tr><th>优先级</th><th>名称</th><th>分类</th><th>上游URL</th><th>密钥</th><th>模型</th><th>累计</th><th>状态</th><th>操作</th></tr>';
 
+  // 等级（档位）筛选状态：'' = 全部。档位取值与后端 app.TierName 一致：
+  // 0=免费 1=中等 2=高级 3=付费 4=反代。仅前端过滤（列表数据本就一次全量拉回），
+  // 这样切档位不需要重新请求，也不会影响「启用/停用」计数口径。
+  let allSrcs = [];
+  let tierFilter = '';
+
+  const TIER_OPTS = [
+    ['', '全部等级'],
+    ['0', '免费'],
+    ['1', '中等'],
+    ['2', '高级'],
+    ['3', '付费'],
+    ['4', '反代'],
+  ];
+
+  /** 按当前等级筛选过滤源列表 */
+  function filtered() {
+    if (tierFilter === '') return allSrcs;
+    return allSrcs.filter(s => String(+s.tier) === tierFilter);
+  }
+
   /** 单行：普通源保留原有 Anthropic 标记（反代源不在此页展示） */
   function rowHtml(s) {
     let models = [];
@@ -58,22 +79,41 @@
     let d;
     try { d = await Api.call('/api/admin.php?route=sources'); } catch (e) { return apiErr(e); }
     // 反代渠道（is_relay 由后端按 relay_protocols() 判定）统一在「反代渠道」页维护
-    const srcs = (d.sources || []).filter(s => !s.is_relay);
+    allSrcs = (d.sources || []).filter(s => !s.is_relay);
+    renderList();
+  }
+
+  /** 渲染列表（含等级筛选条）。切换筛选只重渲染，不重新请求后端 */
+  function renderList() {
+    const srcs = filtered();
     const onN = srcs.filter(s => +s.status).length;
     const offN = srcs.length - onN;
+    const totalN = allSrcs.length;
     const rows = srcs.length ? srcs.map(rowHtml).join('')
-      : '<tr><td colspan="9" class="empty">还没有普通接口源，点右上角「＋ 新增源」添加</td></tr>';
+      : (totalN
+        ? '<tr><td colspan="9" class="empty">当前等级下没有源，换个等级或选「全部等级」</td></tr>'
+        : '<tr><td colspan="9" class="empty">还没有普通接口源，点右上角「＋ 新增源」添加</td></tr>');
     view.innerHTML = `
       <div class="view-head">
         <h2>API 源列表</h2>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <span class="muted">启用 ${onN} · 停用 ${offN}</span>
+          <span class="muted">启用 ${onN} · 停用 ${offN}${tierFilter === '' ? '' : ' · 共 ' + totalN}</span>
           <button class="btn primary" id="src-add" style="margin-left:6px;">＋ 新增源</button>
         </div>
       </div>
       <p class="muted" style="font-size:12.5px;margin-bottom:12px;line-height:1.7;">反代渠道已迁至「反代渠道」页统一管理 → <a href="relay.html">前往管理</a></p>
-      <div class="card"><table>${HEAD}<tbody>${rows}</tbody></table></div>
+      <div class="card">
+        <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px;">
+          <div style="min-width:150px;"><label>等级筛选</label>
+            <select id="src-tier-filter">${TIER_OPTS.map(([v, t]) =>
+              '<option value="' + v + '"' + (tierFilter === v ? ' selected' : '') + '>' + t + '</option>').join('')}</select>
+          </div>
+        </div>
+        <table>${HEAD}<tbody>${rows}</tbody></table>
+      </div>
     `;
+    const tierSel = document.getElementById('src-tier-filter');
+    if (tierSel) tierSel.addEventListener('change', () => { tierFilter = tierSel.value; renderList(); });
 
     // 上游URL / 模型列表：默认截断为一行，点击单元格展开/收起
     view.querySelectorAll('.cell-fold').forEach(td => td.addEventListener('click', () => {

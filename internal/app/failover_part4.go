@@ -115,8 +115,8 @@ func (a *App) runOneRound(ctx context.Context, src map[string]any, keys []map[st
 	netFail := 0
 
 	for _, sk := range cand.shuffled {
-		// 跳过判定：连续失败降级 / 限流冷却 / 额度耗尽
-		if skip, skipWhy := a.keySkippable(sk); skip != nil {
+		// 跳过判定：连续失败降级 / 限流冷却 / 额度耗尽 / 积分用完
+		if skip, skipWhy := a.keySkippable(src, sk); skip != nil {
 			st.record(skipWhy)
 			if passFail == nil {
 				passFail = skip

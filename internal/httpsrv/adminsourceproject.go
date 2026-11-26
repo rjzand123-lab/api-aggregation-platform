@@ -66,7 +66,11 @@ func nullableEmptyString(v string) any {
 //
 // relay 为 true 时才补 account/account_key/credits：普通源的密钥只是一串 Key，
 // 没有「账号」概念，多算一次解密只是浪费。
-func (s *Server) sourceKeys(sid int, protocol string, relay bool, states map[int]map[string]app.RelayState,
+//
+// src 是该源的数据库行：反代账号的「积分用完后何时恢复」要读源的
+// quota_reset_hour（刷新整点），没有它算不出倒计时。
+func (s *Server) sourceKeys(sid int, protocol string, relay bool, src map[string]any,
+	states map[int]map[string]app.RelayState,
 ) []map[string]any {
 	rows, err := s.App.DB.Query(
 		`SELECT id, note, key_value, enabled, request_count, success_count, fail_count
@@ -105,10 +109,12 @@ func (s *Server) sourceKeys(sid int, protocol string, relay bool, states map[int
 		item["cooldown_seconds"] = s.App.KeyCooldownRemaining(keyID)
 		item["quota_seconds"] = s.App.QuotaCooldownRemaining(keyID)
 		item["busy"] = s.App.KeyLeaseActive(keyID)
-		// health 是给前端直接用的结论（后端算好，避免前后端判定口径漂移）
-		item["health"] = keyHealthOf(item)
 		if relay {
 			accountKey := app.RelayAccountKey(protocol, plain)
+			// 积分耗尽的恢复倒计时：**必须在算 health 之前算好**，
+			// 否则徽标会在「积分已用完」的账号上显示「可用」——
+			// 因为积分耗尽不会在 Redis 留下冷却键（见 relaycreditrecover.go）。
+			item["credit_seconds"] = s.App.RelayCreditRecover(src, states[sid][accountKey], s.App.Now())
 			item["account"] = app.RelayAccountLabel(protocol, plain)
 			item["account_key"] = accountKey
 			item["credits"] = relayCreditsDoc(states[sid][accountKey])
@@ -117,6 +123,9 @@ func (s *Server) sourceKeys(sid int, protocol string, relay bool, states map[int
 			// 管理员看不出这个账号今天到底签没签到。
 			item["checkin"] = relayCheckinDoc(states[sid][accountKey])
 		}
+		// health 是给前端直接用的结论（后端算好，避免前后端判定口径漂移）。
+		// 放在 relay 分支之后：反代账号要先补上 credit_seconds 才能正确判定。
+		item["health"] = keyHealthOf(item)
 		out = append(out, item)
 	}
 	return out
@@ -133,9 +142,10 @@ func intPtrAny(p *int) any {
 // keyHealthOf 把密钥的实时状态归一成给前端直接用的结论
 //
 // 返回 {level, label, seconds}：
-//   level   ok / cooling / quota / busy / degraded / off
-//   label   中文短标签（前端直接显示，不必自己判断）
-//   seconds 剩余秒数（0 = 不适用）
+//
+//	level   ok / cooling / quota / ncredit / busy / degraded / off
+//	label   中文短标签（前端直接显示，不必自己判断）
+//	seconds 剩余秒数（0 = 不适用）
 //
 // 为什么由后端算而不让前端算：判定顺序有语义（额度耗尽优先于限流、
 // 降级优先于冷却），前端各写一套很容易漂移，出现「徽标显示可用、
@@ -157,6 +167,13 @@ func keyHealthOf(item map[string]any) map[string]any {
 	// 额度耗尽优先：它代表「今天都用不了」，比限流严重
 	if q := sec("quota_seconds"); q > 0 {
 		return map[string]any{"level": "quota", "label": "额度耗尽", "seconds": q}
+	}
+	// 积分用完（反代账号）：与「额度耗尽」同属「等到某个时刻才恢复」，
+	// 但来源不同——额度耗尽来自上游 402/关键词判定，积分用完来自
+	// 后台刷到的积分余额。两者都不在 Redis 冷却键里，所以必须单独判定，
+	// 否则就是本次的 bug：余额 0 的账号一路显示「可用」。
+	if c := sec("credit_seconds"); c > 0 {
+		return map[string]any{"level": "ncredit", "label": "积分已用完", "seconds": c}
 	}
 	if c := sec("cooldown_seconds"); c > 0 {
 		return map[string]any{"level": "cooling", "label": "限流冷却", "seconds": c}

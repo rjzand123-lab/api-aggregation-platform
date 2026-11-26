@@ -36,6 +36,27 @@
     const cls = (m & 4) ? 'err' : (m & 2) ? 'mid' : 'ok';
     return '<span class="badge ' + cls + '">' + T(KeyTiers.describe(m)) + '</span>';
   };
+  /**
+   * 「档位范围」单元格：把「密钥档位是否锁定」直接摊在列表里
+   *
+   * 为什么必须露出这一步：tier_locked=0（跟随）时密钥随用户等级+额外额度
+   * 自动变化，管理员发额度后立即生效；tier_locked=1（已锁定）则严格只用
+   * 勾选的档位，之后加额度也不放开。这个区别只在「改档位」弹窗第三层才看得到，
+   * 用户和管理员都容易忽略「额度为什么没生效」，所以在列表里直接给状态 + 一键切换。
+   *
+   * 后端字段：client_keys.tier_locked（见 internal/app/tiers.go 的 keyTierLocked）
+   */
+  const tierScopeCell = k => {
+    const locked = +k.tier_locked;
+    const txt = locked
+      ? '<span class="badge mid" title="严格只用勾选的档位，之后新增的额外额度不会自动开放">已锁定</span>'
+      : '<span class="badge ok" title="随你的等级与额外额度自动变化，加额度后立即生效">跟随</span>';
+    return '<span class="tier-scope" style="display:inline-flex;align-items:center;gap:6px;">' + txt +
+      '<button class="btn sm ghost" data-act="tierlock" data-id="' + k.id +
+      '" title="' + (locked ? '改为跟随等级与额外额度' : '锁定为当前勾选的档位') + '">' +
+      (locked ? '解锁' : '锁定') + '</button></span>';
+  };
+
   const fmt = n => (n || 0).toLocaleString();
   const money = n => (+n || 0).toFixed(4);
 
@@ -65,7 +86,7 @@
       </div>
       <div class="card">
         <table>
-          <tr><th>备注</th><th>类型</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>字段兼容</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
+          <tr><th>备注</th><th>类型</th><th title="跟随=随你的等级与额外额度自动变化；已锁定=严格只用勾选的档位">档位范围</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>字段兼容</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
           <tbody id="key-rows"></tbody>
         </table>
         ${keys.length ? '' : '<p class="empty">还没有密钥，点击右上角「新建密钥」创建</p>'}
@@ -77,6 +98,7 @@
       <tr>
         <td><b>${T(k.name)}</b></td>
         <td>${keyTypeText(k)}</td>
+        <td>${tierScopeCell(k)}</td>
         <td>${k.ds_opt ? '<span class="badge on" title="网关自动为 DeepSeek 模型注入 thinking+temperature=0.1">开</span>' : '<span class="badge off" title="默认关闭">关</span>'}</td>
         <td>${k.rep_detect ? '<span class="badge on" title="检测到模型复读死循环时强制截断输出">开</span>' : '<span class="badge off" title="默认关闭，原样透传">关</span>'}</td>
         <td>${k.prefer === 'coding' ? '<span class="badge on" title="模型列表按编程参考分从高到低排序">编程</span>' : '<span class="badge off" title="模型列表按免费优先→速度快排序">聊天</span>'}</td>
@@ -96,6 +118,28 @@
       const id = el.dataset.id;
       if (el.dataset.act === 'settings') {
         window.UserKeysDialogs.openSettings(keyById[id]);
+        return;
+      }
+      if (el.dataset.act === 'tierlock') {
+        // 只翻转开关，不动档位掩码：下发当前 key_tiers 原样 + 新的 tier_locked。
+        // 后端 key_tiers_update 在缺 key_type 时会「原为反代就保持反代」，
+        // 这里显式回传当前 key_type，避免翻转锁定状态时把反代标记弄丢。
+        const k = keyById[id];
+        const next = +k.tier_locked ? 0 : 1;
+        try {
+          await Api.call('/api/user.php?route=key_tiers_update', {
+            method: 'POST',
+            body: {
+              id: +id,
+              key_tiers: +k.key_tiers || 0,
+              key_type: k.key_type === null || k.key_type === undefined ? undefined : +k.key_type,
+              tier_locked: next,
+            },
+            csrf: true,
+          });
+          App.flash(next ? '已锁定档位范围' : '已改为跟随等级与额度');
+          loadKeys();
+        } catch (e) { /* Api 已提示 */ }
         return;
       }
       if (el.dataset.act === 'delete') {

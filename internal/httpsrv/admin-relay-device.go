@@ -11,7 +11,7 @@ import (
 )
 
 // adminRelayDeviceGet 读取设备指纹
-func (s *Server) adminRelayDeviceGet(w http.ResponseWriter, r *http.Request, body map[string]any) {
+func (s *Server) adminRelayDeviceGet(w http.ResponseWriter, r *http.Request, body map[string]any, ownerUID int) {
 	// 读取某账号当前的设备身份（只读，供「设备身份」二级弹窗回显）
 	//
 	// 返回「实际生效的值」而不是「覆盖档里存了什么」：
@@ -21,6 +21,12 @@ func (s *Server) adminRelayDeviceGet(w http.ResponseWriter, r *http.Request, bod
 	accountKey := strings.TrimSpace(strOf(body, "account_key"))
 	if sid <= 0 || accountKey == "" {
 		apiErr(w, "缺少 source_id 或 account_key", 400)
+		return
+	}
+	// 归属校验：用户端只能操作自己的源（见 relay-owner.go）
+	if _, ok := s.relaySourceFor(sid, ownerUID); !ok {
+		msg, code := relayErrNotFound()
+		apiErr(w, msg, code)
 		return
 	}
 	machine, session, overridden, errMsg := s.App.RelayDeviceIdentity(sid, accountKey)
@@ -36,7 +42,7 @@ func (s *Server) adminRelayDeviceGet(w http.ResponseWriter, r *http.Request, bod
 }
 
 // adminRelayDeviceReset 重置设备指纹（可选 machine / session）
-func (s *Server) adminRelayDeviceReset(w http.ResponseWriter, r *http.Request, body map[string]any) {
+func (s *Server) adminRelayDeviceReset(w http.ResponseWriter, r *http.Request, body map[string]any, ownerUID int) {
 	// 给某账号换一组设备号（X-Machine-ID / X-Session-ID）
 	//
 	// 为什么需要：上游把设备号当风控维度。账号被标记时换一组干净的设备号
@@ -54,6 +60,12 @@ func (s *Server) adminRelayDeviceReset(w http.ResponseWriter, r *http.Request, b
 	accountKey := strings.TrimSpace(strOf(body, "account_key"))
 	if sid <= 0 || accountKey == "" {
 		apiErr(w, "缺少 source_id 或 account_key", 400)
+		return
+	}
+	// 归属校验：用户端只能操作自己的源（见 relay-owner.go）
+	if _, ok := s.relaySourceFor(sid, ownerUID); !ok {
+		msg, code := relayErrNotFound()
+		apiErr(w, msg, code)
 		return
 	}
 	src, qerr := s.App.DB.QueryRow("SELECT * FROM api_sources WHERE id = ?", sid)
@@ -102,12 +114,18 @@ func (s *Server) adminRelayDeviceReset(w http.ResponseWriter, r *http.Request, b
 }
 
 // adminRelayDeviceClear 清空设备指纹
-func (s *Server) adminRelayDeviceClear(w http.ResponseWriter, r *http.Request, body map[string]any) {
+func (s *Server) adminRelayDeviceClear(w http.ResponseWriter, r *http.Request, body map[string]any, ownerUID int) {
 	// 恢复默认：删掉覆盖档，回到"按本机盐派生"
 	sid := appInt(body, "source_id")
 	accountKey := strings.TrimSpace(strOf(body, "account_key"))
 	if sid <= 0 || accountKey == "" {
 		apiErr(w, "缺少 source_id 或 account_key", 400)
+		return
+	}
+	// 归属校验：用户端只能操作自己的源（见 relay-owner.go）
+	if _, ok := s.relaySourceFor(sid, ownerUID); !ok {
+		msg, code := relayErrNotFound()
+		apiErr(w, msg, code)
 		return
 	}
 	fields := map[string]any{

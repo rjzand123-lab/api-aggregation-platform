@@ -15,7 +15,7 @@ import (
 // adminRoutes 已迁移的管理端路由
 var adminRoutes = map[string]bool{
 	"csrf": true, "logout": true, "me": true, "dashboard": true,
-	"users": true, "user_create": true, "user_set_level": true,
+	"users": true, "user_create": true, "user_set_level": true, "user_set_relay_enabled": true,
 	"user_toggle": true, "user_reset_pass": true, "user_sources": true, "user_batch": true,
 	"user_grant_get": true, "user_grant_add": true, "user_grant_save": true, "user_grant_reset": true,
 	"user_grant_del": true, "user_grant_usage": true,

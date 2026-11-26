@@ -78,8 +78,12 @@
 /* 表头与它下面第一行的呼吸位 */
 .side-section + .side-link { margin-top: 3px; }
 
-/* ---------- 双栏内容网格（设置页等）：大屏两列填满，窄屏自动单列 ---------- */
-.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start; }
+/* ---------- 双栏内容网格（设置页等）：大屏两列填满，窄屏自动单列 ----------
+   minmax 的下界必须用 `min(100%, 380px)` 而不是写死 380px：
+   写死时若容器内容宽 < 380px（窄窗口、或嵌在带内边距的父容器里），
+   grid 轨道仍按 380px 撑开 → 整个网格横向溢出卡片，右侧背景断裂。
+   用 min() 后：容器够宽就按 380px 分两列，不够宽则退化为「一列占满」。 */
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
 .grid-2 .card { margin-bottom: 0; min-width: 0; }
 .grid-2 .card.span-2 { grid-column: 1 / -1; }
 @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }

@@ -55,6 +55,11 @@ ${SourceModalRelayEntryFrag1.html({ src, isEdit, sec })}${SourceModalRelayEntryF
     const onSaved = opts.onSaved;
     const apiBase = '/api/admin.php';
 
+    // 额度包显示偏好（渠道级）：必须在账号行渲染前初始化——
+    // 账号行里的套餐明细由 SourceAccountInfo.sync 按该偏好过滤，
+    // 晚一步就会先按默认值画一遍再闪一下（见 source-modal-credit-pkg.js）。
+    if (typeof SourceModalCreditPkg !== 'undefined') SourceModalCreditPkg.init(src);
+
     const rows = (src?.keys && src.keys.length)
       ? src.keys
       : [{ id: 0, note: '', key_value: '', enabled: true }];
@@ -66,30 +71,45 @@ ${SourceModalRelayEntryFrag1.html({ src, isEdit, sec })}${SourceModalRelayEntryF
 
     const close = App.modal(buildHtml({ src, isEdit, rowHtml }), false);
 
+    // ---- 表单提交：**必须最先绑定** ----
+    //
+    // 这里踩过坑（2026-11-26「点保存没反应」）：原来 Submit.bind 是 open()
+    // 的最后一步，前面任何个子模块（账号行 / 模型区 / 反代面板）只要抛一次
+    // 异常，就轮到它不执行 —— 表现为保存按钮点了完全没反应，且**没有任何提示**，
+    // 因为连提交处理器都没挂上。把提交接线提前到最前面，任何后续子模块出错
+    // 都不会影响保存主链路。
+    SourceModalRelayEntrySubmit.bind({ src, models, apiBase, close, onSaved });
+
+    // 以下子模块互不依赖，任一失败只降级它自己的功能，不连累保存。
+    // 每个都单独 try：抛出时 console.error 留痕，方便对照排查。
+    const guard = (name, fn) => {
+      try {
+        fn();
+      } catch (e) {
+        console.error('[source-modal-relayentry] 子模块 ' + name + ' 初始化失败：', e);
+      }
+    };
+
     // 账号行增删与子模块挂载（见 source-modal-relayentry-accounts.js）
     // models 一并传入：账号行的「测试」按钮要从中挑一个已勾选的模型
-    SourceModalRelayEntryAccounts.bind({ src, apiBase, models });
+    guard('账号行', () => SourceModalRelayEntryAccounts.bind({ src, apiBase, models }));
 
     // ---- 模型区（无状态渲染模块复用）----
     const modelPanel = (typeof SourceModels !== 'undefined')
       ? SourceModels.create({ models, apiBase, src, isAdmin: true, isEdit })
       : { renderModels() {}, mergeFromApi() {}, bind() {} };
-    modelPanel.bind();
-    modelPanel.renderModels();
+    guard('模型区', () => { modelPanel.bind(); modelPanel.renderModels(); });
 
     // ---- 反代协议面板：直接挂载（本弹窗没有普通面板，不需要 Tab）----
     if (typeof SourceRelayPanel !== 'undefined') {
-      SourceRelayPanel.mountInline({
+      guard('反代面板', () => SourceRelayPanel.mountInline({
         models, apiBase, src, rows, isEdit,
         mergeModels: list => modelPanel.mergeFromApi(list),
-      });
+      }));
     } else {
       console.error('[source-modal-relayentry] SourceRelayPanel 未加载，检查 source-modal-relay*.js');
       App.flash('反代面板未加载，请刷新页面（Ctrl+F5）后重试', true);
     }
-
-    // 表单提交（见 source-modal-relayentry-submit.js）
-    SourceModalRelayEntrySubmit.bind({ src, models, apiBase, close, onSaved });
   }
 
   return { open };

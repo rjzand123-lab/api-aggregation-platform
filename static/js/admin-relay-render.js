@@ -73,7 +73,7 @@ const RelayRender = (() => {
     return '<div class="card">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">' +
       '<h3 style="margin:0;font-size:14.5px;">已配置的反代渠道</h3>' + summary(items) + '</div>' +
-      '<table><tr><th>名称</th><th>协议</th><th>账号 / 各自积分</th><th>合计 / 可用性</th><th>上游URL</th><th>密钥数</th>' +
+      '<table><tr><th>名称</th><th>协议</th><th>账号（备注名）/ 各自积分</th><th>合计 / 可用性</th><th>上游URL</th><th>密钥数</th>' +
       '<th>模型数</th><th>状态</th><th>操作</th></tr><tbody>' + body + '</tbody></table>' +
       '<p class="hint" style="margin:10px 0 0;">积分显示最近一次缓存值（后台每 30 分钟刷新一轮），展开渠道可「刷新积分 / 一键签到全部账号」；' +
       '积分已用完的账号不会被请求，签到或充值拿到积分后自动恢复。</p></div>';

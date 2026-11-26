@@ -9,6 +9,40 @@
   // 与原实现一致的空值归一化（避免 null/undefined 直接进 value）
   function v(s) { return (s === undefined || s === null) ? '' : s; }
 
+  /**
+   * 反代协议选项（2026-11-26）
+   *
+   * 只有管理员给该用户开通「创建反代渠道」权限（users.relay_enabled）后才渲染。
+   * 权限来自 /api/user.php?route=me 的 can_create_relay 字段，由 window.UserSourceRelayCtx 传入。
+   *
+   * 为什么用户端只给「填凭据」这条路，不搬管理端那套登录/签到/积分弹窗：
+   * 那些是 18 个专用脚本 + 十余个管理端接口，整体搬到用户端会显著扩大攻击面。
+   * 用户端当前支持：选协议 → 填凭据 JSON → 填模型 → 保存后即可调用；
+   * 签到/积分/设备指纹等运维操作在「我的API源」列表页另行提供（复用同一批接口，
+   * 后端按 uid 校验归属，只能操作自己的源）。
+   */
+  function relayOpts(src) {
+    const ctx = window.UserSourceRelayCtx;
+    if (!ctx || !ctx.canCreate) return '';
+    // 编辑既有反代源时，即使权限被回收也要能显示当前值，否则下拉会跳回 openai
+    const cur = src && src.protocol ? String(src.protocol) : '';
+    // 只渲染**该用户被授权**的渠道（后端 me 返回 relay_protocols 数组）。
+    // 不渲染未授权项，避免用户选了一个提交后才被 403 的假选项。
+    const allowed = Array.isArray(ctx.protocols) ? ctx.protocols : [];
+    const names = {
+      workbuddy: 'WorkBuddy（腾讯 CodeBuddy 通道）',
+      trae: 'Trae（字节 Trae CN）',
+      kiro: 'Kiro（AWS Kiro IDE）',
+      qoder: 'Qoder（阿里 Qoder CN）',
+      'qwen-code': 'Qwen Code（阿里通义 CLI）',
+      iflow: 'iFlow（心流）',
+      'gemini-cli': 'Gemini CLI'
+    };
+    return allowed.filter(p => names[p]).map(p =>
+      '<option value="' + p + '"' + (cur === p ? ' selected' : '') + '>' + App.esc(names[p]) + '</option>'
+    ).join('');
+  }
+
   function html(src, isEdit, rowHtml) {
     return `
       <div class="modal">
@@ -38,6 +72,7 @@
             <select name="protocol">
               <option value="openai" ${!src || (src.protocol || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
               <option value="anthropic" ${src?.protocol === 'anthropic' ? 'selected' : ''}>Anthropic Messages（/v1/messages）</option>
+              ${relayOpts(src)}
             </select>
             <label>上游协议</label>
           </div>

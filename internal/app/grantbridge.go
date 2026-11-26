@@ -18,6 +18,7 @@
 package app
 
 import (
+	"strings"
 	"aiapigo/internal/app/usergrant"
 )
 
@@ -111,6 +112,98 @@ func (a *App) UserRelayAllowed(userID int) bool {
 	return a.UserExtraRelayAllowed(userID)
 }
 
+// UserCanCreateRelaySource 该用户能否**创建自己的反代渠道源**（2026-11-26 新增）
+//
+// 与 UserRelayAllowed 的区别（两个不同语义，别混用）：
+//
+//	UserRelayAllowed        → 「能用反代**密钥**调用」反代渠道（消费侧）
+//	UserCanCreateRelaySource → 「能建自己的反代**源**」（供给侧，本函数）
+//
+// 为什么必须分开：建反代源意味着用户要自己持有上游账号凭据（Trae/WorkBuddy
+// 等），并让本站代其登录/签到/查积分——这比「用反代密钥消费」重得多，
+// 涉及凭据托管与上游风控。等级够高只代表能消费，不代表被授权托管凭据。
+//
+// 开通方式：users.relay_enabled = 1，由管理员逐用户勾选（该列早已存在，
+// 注释即「是否允许创建反代类型密钥，管理员逐用户启用」，此前无代码读取）。
+//
+// 后续演进（需求：以后做成付费功能）：把本函数换成「查订单/套餐是否含该权益」，
+// 调用点（用户端建源、前端按钮可见性）一行都不用改——这正是把它收口成
+// 单一函数的原因。
+func (a *App) UserCanCreateRelaySource(userID int) bool {
+	return len(a.UserRelayProtocols(userID)) > 0
+}
+
+// UserRelayProtocols 该用户被授权可创建的反代协议白名单（2026-11-26）
+//
+// 返回空切片 = 未授权任何渠道（最小权限默认）。
+//
+// 两列的组合语义（保持向后兼容）：
+//
+//	relay_enabled = 0                    → 空（总开关关着，忽略白名单）
+//	relay_enabled = 1 且 relay_protocols 为空 → 返回**全部协议**
+//	                                        （兼容「只勾了总开关、还没选具体渠道」
+//	                                         的历史数据与早期版本行为）
+//	relay_enabled = 1 且有白名单        → 只返回白名单里的协议
+//
+// 为什么「开关开 + 白名单空」要退化为全部：早期版本（本文件上一版）
+// 只判断 relay_enabled，管理员当时勾了开关就表示「全部允许」。
+// 升级后如果把它解释成「一个都不允许」，会静默收回所有已开通用户的权限。
+func (a *App) UserRelayProtocols(userID int) []string {
+	if userID <= 0 {
+		return nil
+	}
+	u, err := a.UserByID(userID)
+	if err != nil || u == nil {
+		return nil
+	}
+	if intOf(u, "relay_enabled") != 1 {
+		return nil
+	}
+	raw := strings.TrimSpace(strOf(u, "relay_protocols"))
+	if raw == "" {
+		// 兼容：只开了总开关、未指定白名单 → 视为全部渠道
+		return RelayProtocolList()
+	}
+	out := make([]string, 0, 8)
+	seen := map[string]bool{}
+	for _, p := range strings.Split(raw, ",") {
+		p = strings.ToLower(strings.TrimSpace(p))
+		// 白名单必须再校验一遍协议合法性：库里可能有历史脏数据或
+		// 已被下线的协议，直接透传会让前端渲染出不存在的选项
+		if p == "" || seen[p] || !RelayProtocols()[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out
+}
+
+// UserCanCreateRelayProtocol 该用户能否创建指定协议的反代源
+//
+// 建源时的精确校验入口（用户端 source_save 调用）。
+// protocol 非法或不在白名单内一律拒绝。
+func (a *App) UserCanCreateRelayProtocol(userID int, protocol string) bool {
+	protocol = strings.ToLower(strings.TrimSpace(protocol))
+	if protocol == "" {
+		return false
+	}
+	for _, p := range a.UserRelayProtocols(userID) {
+		if p == protocol {
+			return true
+		}
+	}
+	return false
+}
+
+// RelayProtocolList 全部反代协议 id（顺序固定，便于前端稳定渲染）
+//
+// 与 httpsrv 层的 relayProtocols 元数据表保持同一集合；本函数只给 id，
+// 因为 app 层不该依赖 httpsrv 的展示字段（默认 URL / 凭据说明等）。
+func RelayProtocolList() []string {
+	return []string{"workbuddy", "trae", "kiro", "qoder", "qwen-code", "iflow", "gemini-cli"}
+}
+
 // EffectiveUserTierMaskFor 某用户等级 + 额外额度合并后的档位掩码
 //
 // 这是建密钥/改密钥时「允许勾选哪些档位」的唯一口径：
@@ -155,8 +248,13 @@ func (a *App) GrantConsume(userID int, tokens int64) {
 // 只看模型名无法判断这次到底花的是哪一档的配额。看实际源则精确到「这次
 // 真的调了高级档的上游」，计价与记账才对得上。
 //
-// 反代源（tier=4 或反代协议）不参与档位折扣：它走的是另一套权限体系
+// 反代档（tier=4）不参与档位折扣：它走的是另一套权限体系
 // （密钥类型而非档位掩码），硬套档位会得出错误结论。
+//
+// **2026-11-26 修正**：不再按「反代协议」判反代，只看 tier=4。
+// 反代协议渠道若把模型分类设成 0..3，它就是一个普通档位的源，
+// 该不该扣额度要按它自己的档位算——否则「高级档额度 + 高级档反代渠道」
+// 会被误判成反代额度消费（记账、折扣全错）。
 func (a *App) UsedExtraTier(c *Client, sourceID int) bool {
 	if c == nil || c.UserID == nil || *c.UserID <= 0 {
 		return false
@@ -172,8 +270,8 @@ func (a *App) UsedExtraTier(c *Client, sourceID int) bool {
 	if src == nil {
 		return false
 	}
-	if IsRelaySource(src) || intOf(src, "tier") == TierRelay {
-		// 反代源：本次是否「靠额度才被允许」
+	if intOf(src, "tier") == TierRelay {
+		// 反代档：本次是否「靠额度才被允许」
 		//
 		// 判据：密钥本身不是反代类型、用户等级也不够，那就只可能是额度
 		// 授予的权限 → 本次消耗额度。反过来，本来就有反代权限的用户

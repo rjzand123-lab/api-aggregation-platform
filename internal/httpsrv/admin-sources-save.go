@@ -65,7 +65,17 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 	// 管理端可设置 tier、thinking_mode 等高级字段
 	if res.ID > 0 {
 		if v, ok := body["tier"]; ok {
-			s.App.DB.Exec("UPDATE api_sources SET tier = ? WHERE id = ?", intOfAny(map[string]any{"v": v}, "v"), res.ID)
+			// 档位必须夹紧到合法范围（0=免费 1=中等 2=高级 3=付费 4=反代）。
+			//
+			// 2026-11-26 起 tier 是**唯一的反代访问判定依据**（不再看协议），
+			// 越界值（如 5、负数）会让该源对任何密钥都不可达：KeyMaskAllowsTier
+			// 对 >3 恒 false，而 tier!=4 又走不到反代放行分支 —— 表现为
+			// 「源看起来启用了，但谁都调不到」，排查成本极高。写入前夹紧即可。
+			t := intOfAny(map[string]any{"v": v}, "v")
+			if t < 0 || t > app.TierRelay {
+				t = 0
+			}
+			s.App.DB.Exec("UPDATE api_sources SET tier = ? WHERE id = ?", t, res.ID)
 		}
 		if v, ok := body["thinking_mode"]; ok {
 			s.App.DB.Exec("UPDATE api_sources SET thinking_mode = ? WHERE id = ?", intOfAny(map[string]any{"v": v}, "v"), res.ID)
@@ -96,6 +106,19 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 				h = 0
 			}
 			s.App.DB.Exec("UPDATE api_sources SET quota_reset_hour = ? WHERE id = ?", h, res.ID)
+		}
+		// 额度包显示开关（2026-11-26）：渠道级查看偏好。
+		//
+		// 只在 body 带该键时才写：普通 API 源弹窗没有这两个控件，
+		// 若无条件写 0 会把它们从默认的「开」改成「关」。
+		// 值一律夹成 0/1（tinyint 不接受其它数字）。
+		if v, ok := body["credits_pkg_show"]; ok {
+			s.App.DB.Exec("UPDATE api_sources SET credits_pkg_show = ? WHERE id = ?",
+				boolToIntVal(v), res.ID)
+		}
+		if v, ok := body["credits_pkg_hide_used"]; ok {
+			s.App.DB.Exec("UPDATE api_sources SET credits_pkg_hide_used = ? WHERE id = ?",
+				boolToIntVal(v), res.ID)
 		}
 		s.App.CacheClear("sources")
 	}

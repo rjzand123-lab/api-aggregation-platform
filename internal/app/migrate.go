@@ -28,7 +28,11 @@ const migrateMarkKey = "schema_migration_version"
 // 2026-11-25 追加：新增 user_extra_grant_batches（额外额度**按批次**记账，
 // 取代 user_id 唯一键的 user_extra_grants；老数据由 GrantBatchMigrateExtra 搬迁）
 // 2026-11-26 追加：request_logs.is_admin_test（管理端单行测试标记）
-const currentSchemaVersion = 2026112601
+// 2026-11-26 追加：client_keys.tier_locked（密钥档位锁定开关，默认不锁=跟随用户权限）
+// 2026-11-26 追加：users.relay_protocols（用户可创建的反代渠道白名单）
+// 2026-11-26 追加：api_sources.credits_pkg_show / credits_pkg_hide_used
+// （反代账号行额度包显示开关）
+const currentSchemaVersion = 2026112604
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {
@@ -58,7 +62,7 @@ type schemaIndex struct {
 //   - api_sources.quota_exhausted_until  额度耗尽冷却到期时间（Redis 为主要载体，库里留痕）
 //   - redeem_codes.grant_expire_days     该批次卡密的赠送金额有效天数（0 = 永不过期）
 //   - user_grant_batches                 赠送额度按批次分别记账（金额加权过期）
-var schemaMigrations = []schemaColumn{
+var schemaMigrationsCore = []schemaColumn{
 	{
 		Table: "api_sources", Column: "quota_reset_hour",
 		DDL: "tinyint(4) NOT NULL DEFAULT '0' COMMENT '上游每日额度刷新整点(0-23)，额度耗尽后冷却到该时刻'",
@@ -139,5 +143,42 @@ var schemaMigrations = []schemaColumn{
 		Table: "request_logs", Column: "is_admin_test",
 		DDL: "tinyint(4) NOT NULL DEFAULT '0' COMMENT '1=管理端单行可用性测试（不属于任何客户端密钥、不扣用户钱包）'",
 		Why: "日志页要能分辨「管理员点的测试」与「用户真实调用」，且月度对账不得把测试算进营收",
+	},
+
+	// 2026-11-26：密钥档位「锁定」开关。
+	//
+	// 背景（真实故障）：`key_tiers` 同时承担了两种语义，代码却当成一种：
+	//
+	//	A. 默认值——建密钥时用户权限就是免费档，存了 1，用户并没有主动限制
+	//	B. 主动限制——用户有高级额度，自己只想让这把密钥用免费档
+	//
+	// 运行时 `EffectiveTierMask = key_tiers & (base|extra)` 把 A 也当硬限制，
+	// 于是**管理员发额度后，所有已存在的密钥立即失效**（它们建的时候还没有那个
+	// 档位），管理员完全想不到「还要回去逐把改密钥」，额度永远消耗不掉。
+	//
+	// 新语义：tier_locked=0（默认）→ 密钥随用户权限+额度走，额度一发即生效；
+	// tier_locked=1 → 用户显式勾了「限制此密钥档位」，严格按 key_tiers。
+	// 默认 0 保证历史数据无需迁移，且旧行为（自我限制）通过勾选开关仍可保留。
+	{
+		Table: "client_keys", Column: "tier_locked",
+		DDL: "tinyint(4) NOT NULL DEFAULT '0' COMMENT '1=该密钥显式锁定档位(key_tiers 生效) 0=跟随用户等级+额外额度'",
+		Why: "不锁定则密钥随用户权限自动放宽，管理员发额度后无需逐把改密钥；锁定则保留「免费专用密钥」的自我限制能力",
+	},
+
+	// 2026-11-26：用户可创建的反代渠道**白名单**。
+	//
+	// 需求：「授权的时候多选框选择让用户使用的反代渠道」。
+	// users.relay_enabled 只能表达「开/关」，无法表达「只给他 Trae，不给 WorkBuddy」——
+	// 而各反代渠道的上游账号成本、风控强度、可用性差别很大，必须能逐个授予。
+	//
+	// 存储：逗号分隔的协议 id（trae/workbuddy/kiro/qoder/qwen-code/iflow/gemini-cli）。
+	// 用 varchar 而不是 SET/JSON：
+	//   - SET 改协议要 ALTER TABLE，而协议表在代码里随时可能增删；
+	//   - JSON 在 MySQL 5.7 上可用但本项目的 mydb 层统一按字符串读，多一层解析无收益。
+	// 空串语义：**没有授权任何渠道**（比「全部授权」安全，符合最小权限原则）。
+	{
+		Table: "users", Column: "relay_protocols",
+		DDL: "varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '允许创建的反代协议白名单(逗号分隔，空=未授权任何渠道)'",
+		Why: "relay_enabled 只能表达开关，无法逐个渠道授权；各反代渠道成本与风控差异大，需精确授予",
 	},
 }

@@ -38,6 +38,7 @@ func (s *Server) relaySourceItem(row map[string]any, states map[int]map[string]a
 	labelByAccount := map[string]string{}
 	enabledByAccount := map[string]bool{}
 	notesByAccount := map[string][]map[string]any{}
+	recoverByAccount := map[string]int{}
 	order := make([]string, 0, 4)
 
 	if rows, err := s.App.DB.Query(
@@ -87,6 +88,10 @@ func (s *Server) relaySourceItem(row map[string]any, states map[int]map[string]a
 				if _, ok := creditsByAccount[accKey]; !ok {
 					creditsByAccount[accKey] = credits
 					checkinByAccount[accKey] = checkin
+					// 积分用完的恢复倒计时（秒）：与徽标同一口径，见 relaycreditrecover.go。
+					// 列表页账号块要显示「约 3小时20分后恢复」，否则管理员只知道
+					// 「已用完」却不知道什么时候能再用。
+					recoverByAccount[accKey] = s.App.RelayCreditRecover(row, st, s.App.Now())
 				}
 			}
 		}
@@ -106,6 +111,8 @@ func (s *Server) relaySourceItem(row map[string]any, states map[int]map[string]a
 			"checkin":     checkinByAccount[accKey],
 			"enabled":     enabledByAccount[accKey],
 			"keys":        notesByAccount[accKey],
+			// 恢复倒计时（0 = 不需要等）；前端按它显示「约 N 后恢复」
+			"credit_seconds": recoverByAccount[accKey],
 		})
 		remain, ok := credits["remain"].(float64)
 		if !ok {
@@ -162,8 +169,8 @@ func (s *Server) relaySourceItem(row map[string]any, states map[int]map[string]a
 		"model_count":        len(models),
 		"priority":           appInt(row, "priority"),
 		"account_supported":  app.RelayAccountSupported(protocol),
-		"quota_status": quotaStatusText(s.App, row),
-		"credits":      firstCredits,
-		"checkin":      firstCheckin,
+		"quota_status":       quotaStatusText(s.App, row),
+		"credits":            firstCredits,
+		"checkin":            firstCheckin,
 	}
 }

@@ -51,8 +51,8 @@ func (s *Server) adminRelayWbProbeEffort(w http.ResponseWriter, r *http.Request)
 }
 
 // adminRelayTraeProbe trae_probe 路由分支（从 adminRelay 拆出）
-func (s *Server) adminRelayTraeProbe(w http.ResponseWriter, r *http.Request) {
-	_, plain, msg := s.relayCredential(r)
+func (s *Server) adminRelayTraeProbe(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
+	_, plain, msg := s.relayCredential(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return
@@ -75,8 +75,8 @@ func (s *Server) adminRelayTraeProbe(w http.ResponseWriter, r *http.Request) {
 }
 
 // adminRelayTraeCredits trae_credits 路由分支（从 adminRelay 拆出）
-func (s *Server) adminRelayTraeCredits(w http.ResponseWriter, r *http.Request) {
-	_, plain, msg := s.relayCredential(r)
+func (s *Server) adminRelayTraeCredits(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
+	_, plain, msg := s.relayCredential(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return
@@ -104,8 +104,8 @@ func (s *Server) adminRelayTraeCredits(w http.ResponseWriter, r *http.Request) {
 }
 
 // adminRelayTraeCheckin trae_checkin 路由分支（从 adminRelay 拆出）
-func (s *Server) adminRelayTraeCheckin(w http.ResponseWriter, r *http.Request) {
-	_, plain, msg := s.relayCredential(r)
+func (s *Server) adminRelayTraeCheckin(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
+	_, plain, msg := s.relayCredential(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return
@@ -124,8 +124,8 @@ func (s *Server) adminRelayTraeCheckin(w http.ResponseWriter, r *http.Request) {
 }
 
 // adminRelayTraeRates trae_rates 路由分支（从 adminRelay 拆出）
-func (s *Server) adminRelayTraeRates(w http.ResponseWriter, r *http.Request) {
-	_, plain, msg := s.relayCredential(r)
+func (s *Server) adminRelayTraeRates(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
+	_, plain, msg := s.relayCredential(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return

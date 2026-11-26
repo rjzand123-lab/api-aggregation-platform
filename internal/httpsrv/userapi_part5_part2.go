@@ -120,13 +120,22 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 
 	body, _ := decodeJSONBody(r)
 	keyID := appInt(body, "id")
-	newMask := appInt(body, "key_tiers")
-	row, err := s.App.DB.QueryRow("SELECT id, key_tiers, key_type FROM client_keys WHERE id = ? AND user_id = ?", keyID, uid)
+	row, err := s.App.DB.QueryRow("SELECT id, key_tiers, key_type, tier_locked FROM client_keys WHERE id = ? AND user_id = ?", keyID, uid)
 	if err != nil || row == nil {
 		apiErr(w, "密钥不存在", 404)
 		return
 	}
 	curMask := appInt(row, "key_tiers")
+	// key_tiers 缺省时保持原值，**不能**当成 0。
+	//
+	// 为什么必须特判：本路由现在也承担「只翻转档位锁定开关」的请求
+	// （密钥列表行内的「锁定/解锁」按钮），那种请求不携带档位。
+	// 若按 appInt 的缺省语义取 0，就会把密钥的档位全部清空——
+	// 表现为「点了一下锁定，密钥突然什么模型都调不了」，且没有任何报错。
+	newMask := curMask
+	if v, ok := body["key_tiers"]; ok && v != nil {
+		newMask = appInt(body, "key_tiers")
+	}
 	allowed := s.App.EffectiveUserTierMaskFor(uid, level)
 	// 允许保留历史已授过、按新规则超出等级的位，只禁止新增越权档位
 	if (newMask &^ (allowed | curMask)) != 0 {
@@ -160,7 +169,20 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 	} else if curType := nullableInt(row, "key_type"); curType != nil && *curType == app.KEYTypeRelay {
 		keyType = app.KEYTypeRelay
 	}
-	s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ? WHERE id = ?", newMask, keyType, keyID)
+	// 档位锁定开关（2026-11-26）：不传则保持原值，传了按 0/1 写入。
+	//
+	// 语义见 internal/app/tiers.go 的 keyTierLocked：
+	//   locked=1 → 该密钥严格按 key_tiers（用户主动限制，比如「免费专用」）
+	//   locked=0 → 跟随用户等级+额外额度（默认，额度一发即生效）
+	tierLocked := appInt(row, "tier_locked")
+	if v, ok := body["tier_locked"]; ok && v != nil {
+		tierLocked = appInt(body, "tier_locked")
+		if tierLocked != 0 {
+			tierLocked = 1
+		}
+	}
+	s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ?, tier_locked = ? WHERE id = ?",
+		newMask, keyType, tierLocked, keyID)
 	s.App.CacheClear("keys")
-	apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType})
+	apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType, "tier_locked": tierLocked})
 }

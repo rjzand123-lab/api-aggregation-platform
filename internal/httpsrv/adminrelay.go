@@ -113,7 +113,7 @@ func (s *Server) adminRelay(w http.ResponseWriter, r *http.Request, route string
 }
 
 // adminRelayWbProtocols wb_protocols 路由分支（从 adminRelay 拆出）
-func (s *Server) adminRelayWbProtocols(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminRelayWbProtocols(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
 	out := make([]map[string]any, 0, len(relayProtocols))
 	for _, p := range relayProtocols {
 		out = append(out, map[string]any{
@@ -128,9 +128,9 @@ func (s *Server) adminRelayWbProtocols(w http.ResponseWriter, r *http.Request) {
 }
 
 // adminRelayWbFetchModels wb_fetch_models 路由分支（从 adminRelay 拆出）
-func (s *Server) adminRelayWbFetchModels(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminRelayWbFetchModels(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
 	// 取凭据（source_id 查库 或 内联 credential）
-	cred, plain, msg := s.relayCredential(r)
+	cred, plain, msg := s.relayCredential(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return

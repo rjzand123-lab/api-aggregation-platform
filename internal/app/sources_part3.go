@@ -22,6 +22,11 @@ import (
 // 唯一该优先的就是反代源。排除的结果是反代源永远排在普通源之后，
 // 用户明明有反代额度却一直走免费档 → 额度轮不到消耗。
 // 现在：反代位（TierRelayBit）在 extraMask 里时，反代源同样算「额度解锁」。
+//
+// **2026-11-26 修正**：这里同样不再按协议判反代，只看 tier。
+// 反代协议渠道若把「模型分类」设成 0..3，它就是一个普通档位的源，
+// 额度解锁要按它自己的档位位判定；只有 tier=4 才对应 TierRelayBit。
+// 否则「高级档额度 + 高级档的反代渠道」会被当成反代额度源，记账口径跟着错。
 func (a *App) SourceCandidatesSort(cands []map[string]any, model string, extraMask int) []map[string]any {
 	meta := a.ModelMetaAll()
 	// extraOn 某源的档位是否属于「额度解锁」的档位
@@ -30,8 +35,8 @@ func (a *App) SourceCandidatesSort(cands []map[string]any, model string, extraMa
 			return false
 		}
 		tier := intOf(src, "tier")
-		// 反代源：按 TierRelayBit 判定（不参与 bit0-3 的模型档位掩码）
-		if tier == TierRelay || IsRelaySource(src) {
+		// 反代档（tier=4）：按 TierRelayBit 判定（不参与 bit0-3 的模型档位掩码）
+		if tier == TierRelay {
 			return extraMask&TierRelayBit != 0
 		}
 		if tier < 0 || tier > 3 {

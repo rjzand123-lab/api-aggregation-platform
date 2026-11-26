@@ -67,20 +67,34 @@ window.WalletCtx.logRow = logRow;
         <div class="stat"><div class="num">¥${money(d.granted, 2)}</div><div class="label">其中赠送</div></div>
         <div class="stat"><div class="num">¥${money(d.topped_up, 2)}</div><div class="label">充值余额</div></div>
       </div>
-      <div class="card">
-        <h2>🎁 每日签到</h2>
-        <div id="checkin-box" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-          <div style="color:var(--ink-dim);font-size:13px;">加载签到状态…</div>
+      <!-- 第一排：两张无表格的短卡片并排（宽屏两列，窄屏自动单列） -->
+      <div class="grid-2">
+        <div class="card">
+          <h2>🎁 每日签到</h2>
+          <div id="checkin-box" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="color:var(--ink-dim);font-size:13px;">加载签到状态…</div>
+          </div>
+        </div>
+        <div class="card">
+          <h2>🔑 余额接口</h2>
+          <p class="muted" style="margin:0 0 8px;">挂件/客户端查钱包余额：</p>
+          <code id="bal-api" style="display:block;word-break:break-all;font-size:12px;">${T(balanceApi)}</code>
+          <div class="row-actions" style="margin-top:8px;">
+            <button type="button" class="btn sm ghost" id="bal-copy">复制地址</button>
+          </div>
         </div>
       </div>
-      <div class="card">
-        <h2>余额接口（DeepSeek 兼容）</h2>
-        <p class="muted">挂件/客户端查钱包余额：<code id="bal-api">${T(balanceApi)}</code>
-          <button type="button" class="btn sm ghost" id="bal-copy">复制</button>
-        </p>
+
+      <!-- 额度包：整行（多批次需要横向空间并排展示） -->
+      <div id="grants-box" class="card">
+        <h2>🎫 我的额度包</h2>
+        <p class="hint" style="margin:0;">加载中…</p>
       </div>
+
+      <!-- 含表格的卡片一律整行：表格有最小内容宽（th nowrap），
+           塞进双栏会被压窄成「横向滚动的半张表」，比纵向堆叠更难看。 -->
       <div class="card">
-        <h2>消费统计</h2>
+        <h2>📊 消费统计</h2>
         <table>
           <tr><th></th><th>累计</th><th>今日</th><th>本月</th></tr>
           <tr><td>消费总额(元)</td><td>${money(d.spent.total)}</td><td>${money(d.spent.today)}</td><td>${money(d.spent.month)}</td></tr>
@@ -88,18 +102,20 @@ window.WalletCtx.logRow = logRow;
           <tr><td>命中缓存(元)</td><td>${money(d.spent.total_hit_cost)}</td><td>${money(d.spent.today_hit_cost)}</td><td>${money(d.spent.month_hit_cost)}</td></tr>
           <tr><td>输出(元)</td><td>${money(d.spent.total_output_cost)}</td><td>${money(d.spent.today_output_cost)}</td><td>${money(d.spent.month_output_cost)}</td></tr>
         </table>
-        <p class="hint">分项按当前费率估算并与消费总额对齐；token 数明细见「Token 用量」页。</p>
+        <p class="hint" style="margin:8px 0 0;">分项按当前费率估算并与消费总额对齐。</p>
       </div>
+
       <div class="card">
-        <h2>卡密兑换</h2>
+        <h2>💰 卡密兑换</h2>
         <div class="row-actions">
-          <input type="text" id="rd-code" placeholder="RDM-XXXX-XXXX-XXXX" style="width:260px;padding:8px 12px;">
+          <input type="text" id="rd-code" placeholder="RDM-XXXX-XXXX-XXXX" style="flex:1;min-width:0;padding:8px 12px;">
           <button class="btn primary" id="rd-go">兑换</button>
         </div>
         <p class="hint">兑换所得优先用于扣费；赠送余额会先于充值余额消耗。</p>
       </div>
+
       <div class="card">
-        <h2>余额流水</h2>
+        <h2>🧾 余额流水</h2>
         <div class="row-actions">
           <button type="button" class="btn sm ${mode === 'summary' ? 'primary' : 'ghost'}" id="mode-summary">按天汇总</button>
           <button type="button" class="btn sm ${mode === 'detail' ? 'primary' : 'ghost'}" id="mode-detail">全部明细</button>
@@ -109,6 +125,19 @@ window.WalletCtx.logRow = logRow;
       </div>`;
 
     document.getElementById('bal-copy').addEventListener('click', () => { App.copyText(balanceApi); App.flash('已复制余额接口'); });
+
+    // 额度包卡片：异步挂载，失败只影响该卡片，不打断钱包页其余内容。
+    //
+    // 注意这里不能只判 window.WalletGrants 就静默跳过：脚本缺失/缓存旧版时
+    // 卡片会永远停在「加载中…」，用户完全不知道发生了什么（实测踩过）。
+    // 取不到模块就把占位文字换成明确的失败提示，至少能看出「这里坏了」。
+    const grantsBox = document.getElementById('grants-box');
+    if (window.WalletGrants) {
+      window.WalletGrants.mount(grantsBox);
+    } else if (grantsBox) {
+      grantsBox.innerHTML = '<h2>🎫 我的额度包</h2>' +
+        '<p class="hint" style="margin:0;">额度包模块未加载，请强制刷新页面（Ctrl+Shift+R）后重试。</p>';
+    }
 
     // 每日签到卡片
     (async () => {

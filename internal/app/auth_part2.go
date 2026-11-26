@@ -31,12 +31,28 @@ func (a *App) buildClient(row map[string]any) *Client {
 	base := UserAllowedTierMask(intOf(c.User, "level"))
 	c.BaseTierMask = base
 	c.ExtraTierMask = a.UserExtraTierMask(*c.UserID)
-	// 与：密钥自身声明范围 ∩ 用户实际可用范围
+	// 密钥档位是否「显式锁定」（2026-11-26 修正）
 	//
-	// 用「与」而不是「直接等于 effective」，是因为密钥可能只勾了「免费档」，
-	// 而用户有高级档额外额度——此时这把密钥仍应只调免费档，不能因为
-	// 用户名下有额度就把所有密钥一并提权。
-	c.EffectiveTierMask = c.TierMask & (base | c.ExtraTierMask)
+	// 历史问题：`key_tiers` 同时承担两种语义，代码却当成一种——
+	//
+	//	A. 默认值：建密钥时用户权限就是免费档，存了 1，用户并未主动限制
+	//	B. 主动限制：用户有高级额度，自己只想让这把密钥用免费档
+	//
+	// 旧实现一律 `key_tiers & (base|extra)`，把 A 也当硬限制。后果是
+	// **管理员发额度后，所有已存在的密钥立即失效**（它们建的时候还没有那个
+	// 档位），管理员想不到要回去逐把改密钥，额度永远消耗不掉——实测就是
+	// 「免费用户送了高级额度，额度一分没动」。
+	//
+	// 现在按 tier_locked 区分：
+	//   tier_locked=1 → 严格按 key_tiers（B，保留自我限制能力）
+	//   tier_locked=0 → 跟随用户等级+额度（A，额度一发即生效）
+	//
+	// 反代密钥（key_type=6）不参与模型档位，保持原样传 0。
+	if keyTierLocked(row) {
+		c.EffectiveTierMask = c.TierMask & (base | c.ExtraTierMask)
+	} else {
+		c.EffectiveTierMask = base | c.ExtraTierMask
+	}
 
 	// 反代权限：密钥类型 / 等级 / 额外额度三者任一成立
 	isRelayKey := c.KeyType != nil && *c.KeyType == KEYTypeRelay

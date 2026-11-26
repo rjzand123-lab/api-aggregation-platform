@@ -22,6 +22,36 @@ const AdminUserSettingsForm = (() => {
    * @param {object} u 用户行（含 balance/granted_balance 等）
    * @returns {string}
    */
+  // 反代渠道清单（与后端 app.RelayProtocolList 保持同一集合与顺序）
+  //
+  // 只列 id + 展示名：默认 URL / 凭据说明属于「建源时」的信息，
+  // 授权弹窗里不需要（多列一屏放不下，也没人靠它决策）。
+  const RELAY_PROTO_OPTS = [
+    ['workbuddy', 'WorkBuddy'],
+    ['trae', 'Trae'],
+    ['kiro', 'Kiro'],
+    ['qoder', 'Qoder'],
+    ['qwen-code', 'Qwen Code'],
+    ['iflow', 'iFlow'],
+    ['gemini-cli', 'Gemini CLI'],
+  ];
+
+  /** 已授权的协议集合（后端回 relay_protocols 逗号串） */
+  function relayPicked(u) {
+    const raw = String(u && u.relay_protocols ? u.relay_protocols : '');
+    return raw.split(',').map(x => x.trim()).filter(Boolean);
+  }
+
+  /** 反代渠道多选框 */
+  function relayProtoChecks(u) {
+    const picked = relayPicked(u);
+    return RELAY_PROTO_OPTS.map(([v, t]) =>
+      '<label class="tier-check" style="display:inline-flex;align-items:center;gap:6px;margin:0;">' +
+      '<input type="checkbox" class="uset-relay-proto" value="' + v + '"' +
+      (picked.indexOf(v) >= 0 ? ' checked' : '') + '> ' + T(t) + '</label>'
+    ).join('');
+  }
+
   function build(u) {
     return `
       <div class="modal" style="max-width:520px;">
@@ -35,6 +65,19 @@ const AdminUserSettingsForm = (() => {
             ${levelOptions(+u.level)}
           </select>
           <p class="hint" id="uset-level-tip">可勾档位：${T(KeyTiers.describe(KeyTiers.allowedMask(+u.level)))}</p>
+        </div>
+
+        <div class="usec">
+          <label style="margin-top:0;">反代渠道权限 <span class="fld-tip">勾选后该用户才能创建对应渠道的源</span></label>
+          <div id="uset-relay-proto-box" style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:6px;">
+            ${relayProtoChecks(u)}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn ghost sm" id="uset-relay-all">全选</button>
+            <button type="button" class="btn ghost sm" id="uset-relay-none">全不选</button>
+          </div>
+          <p class="hint" style="margin:6px 0 0;">反代渠道需要托管用户自己的上游账号凭据，并代其登录、签到、查积分，
+            因此默认关闭、需逐个渠道授予。一个都不勾 = 关闭该能力。</p>
         </div>
 
         <div class="usec">
@@ -90,5 +133,5 @@ const AdminUserSettingsForm = (() => {
       </div>`;
   }
 
-  return { build, levelOptions, money };
+  return { build, levelOptions, money, RELAY_PROTO_OPTS, relayProtoChecks };
 })();

@@ -19,9 +19,12 @@ const SourceModalRelayEntryFrag2 = (() => {
    * @returns {string} HTML
    */
   function html(ctx) {
-    const { rowHtml, isEdit, sec } = ctx;
+    const { src, rowHtml, isEdit, sec } = ctx;
     return `
           ${sec(3, '账号凭据', '可保存多个账号，每行一个；请求自动在账号间轮换', `
+          <!-- 额度包显示开关（渠道级查看偏好，见 source-modal-credit-pkg.js）
+               放在「账号凭据」标题下：它控制的正是下方每个账号行里的额度包明细。 -->
+          ${typeof SourceModalCreditPkg !== 'undefined' ? SourceModalCreditPkg.html(src) : ''}
           <p class="hint" id="skey-acc-summary" style="display:none;"></p>
           <div id="skey-list">${rowHtml}</div>
           <button type="button" class="btn ghost sm" id="skey-add">＋ 添加账号</button>`)}

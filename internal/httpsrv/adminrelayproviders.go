@@ -94,8 +94,8 @@ func (s *Server) adminRelayProvidersQoderPatLogin(w http.ResponseWriter, r *http
 }
 
 // adminRelayProvidersQoderProbe qoder_probe 路由分支（从 adminRelayProviders 拆出）
-func (s *Server) adminRelayProvidersQoderProbe(w http.ResponseWriter, r *http.Request) {
-	plain, keyID, msg := s.relayCredentialWithKey(r)
+func (s *Server) adminRelayProvidersQoderProbe(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
+	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return
@@ -109,9 +109,9 @@ func (s *Server) adminRelayProvidersQoderProbe(w http.ResponseWriter, r *http.Re
 }
 
 // adminRelayProvidersQoderCredits qoder_credits 路由分支（从 adminRelayProviders 拆出）
-func (s *Server) adminRelayProvidersQoderCredits(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminRelayProvidersQoderCredits(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
 	// 额度：主额度 + 加油包合并账（口径见 app/qoder_account.go）
-	plain, keyID, msg := s.relayCredentialWithKey(r)
+	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return
@@ -131,9 +131,9 @@ func (s *Server) adminRelayProvidersQoderCredits(w http.ResponseWriter, r *http.
 }
 
 // adminRelayProvidersQoderCheckin qoder_checkin 路由分支（从 adminRelayProviders 拆出）
-func (s *Server) adminRelayProvidersQoderCheckin(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminRelayProvidersQoderCheckin(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
 	// 每日活动「领取」：真的发 POST claim（与 trae/workbuddy 的签到语义一致）
-	plain, keyID, msg := s.relayCredentialWithKey(r)
+	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return

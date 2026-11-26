@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="/static/css/admin-layout-components.css">
 <link rel="stylesheet" href="/static/css/admin-layout-models.css?v=3">
 <link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=2">
-<link rel="stylesheet" href="/static/css/admin-layout-responsive.css">
+<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=2">
 <link rel="stylesheet" href="/static/css/admin-layout-split-pane.css">
 <link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css">
 <link rel="stylesheet" href="/static/css/admin-components.css?v=10">
@@ -20,8 +20,8 @@
 <link rel="stylesheet" href="/static/css/form-floating-label-compat.css">
 <link rel="stylesheet" href="/static/css/app.css?v=4">
 <link rel="stylesheet" href="/static/css/source-modal.css?v=2">
-<link rel="stylesheet" href="/static/css/source-modal-labels.css?v=2">
-<link rel="stylesheet" href="/static/css/source-modal-keys.css?v=2">
+<link rel="stylesheet" href="/static/css/source-modal-labels.css?v=3">
+<link rel="stylesheet" href="/static/css/source-modal-keys.css?v=3">
 </head>
 <body>
 <div class="layout">
@@ -67,7 +67,9 @@
 <script src="/static/js/source-modal-relay-trae.js"></script>
 <script src="/static/js/source-modal-account-info-label.js?v=1"></script>
 <script src="/static/js/source-modal-account-info-credit.js?v=1"></script>
-<script src="/static/js/source-modal-account-info-sync.js?v=1"></script>
+<!-- 额度包显示开关（渠道级偏好）：sync 渲染明细时按它过滤，必须先于 sync 定义 -->
+<script src="/static/js/source-modal-credit-pkg.js?v=1"></script>
+<script src="/static/js/source-modal-account-info-sync.js?v=2"></script>
 <script src="/static/js/source-modal-account-info-fetch.js?v=1"></script>
 <script src="/static/js/source-modal-account-info.js?v=3"></script>
 <script src="/static/js/source-modal-account-device-checkin.js?v=1"></script>
@@ -81,16 +83,18 @@
 <script src="/static/js/source-modal-relayentry-models.js"></script>
 <script src="/static/js/source-modal-test-config.js?v=1"></script>
 <script src="/static/js/source-modal-account-test.js?v=4"></script>
-<script src="/static/js/source-modal-relayentry-row.js?v=4"></script>
+<script src="/static/js/source-modal-relayentry-row.js?v=5"></script>
 <script src="/static/js/source-modal-relayentry-frag1.js"></script>
-<script src="/static/js/source-modal-relayentry-frag2.js"></script>
+<script src="/static/js/source-modal-relayentry-frag2.js?v=1"></script>
 <script src="/static/js/source-modal-relayentry-frag3.js?v=2"></script>
-<script src="/static/js/source-modal-relayentry-accounts.js?v=4"></script>
-<script src="/static/js/source-modal-relayentry-submit.js"></script>
-<script src="/static/js/source-modal-relayentry.js?v=3"></script>
+<script src="/static/js/source-modal-relayentry-accounts.js?v=5"></script>
+<script src="/static/js/source-modal-relayentry-submit.js?v=1"></script>
+<script src="/static/js/source-modal-relayentry.js?v=5"></script>
 <script src="/static/js/admin-relay-probe-render.js"></script>
-<script src="/static/js/admin-relay-accounts-render.js?v=2"></script>
-<script src="/static/js/admin-relay-render.js?v=2"></script>
+<script src="/static/js/admin-relay-recover-text.js?v=1"></script>
+<script src="/static/js/admin-relay-account-name.js?v=1"></script>
+<script src="/static/js/admin-relay-accounts-render.js?v=5"></script>
+<script src="/static/js/admin-relay-render.js?v=3"></script>
 <script src="/static/js/admin-relay-trae-test.js?v=1"></script>
 <script src="/static/js/admin-relay-accounts.js?v=2"></script>
 <script src="/static/js/admin-relay.js"></script>

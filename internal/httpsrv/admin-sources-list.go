@@ -17,6 +17,7 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 		        s.use_proxy, s.rate_limit_codes, s.thinking_mode, s.context_budget_chars,
 		        s.quota_exhausted_codes, s.quota_reset_keywords, s.quota_reset_hour,
 		        s.quota_exhausted_until, s.session_affinity, s.key_exclusive,
+		        s.credits_pkg_show, s.credits_pkg_hide_used,
 		        s.request_count, s.success_count, s.fail_count, s.cooldown_until,
 		        s.cooldown_reason, s.last_used, s.created_at, u.username owner_name
 		 FROM api_sources s LEFT JOIN users u ON u.id = s.user_id
@@ -76,17 +77,20 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 			// 会话粘性 / 密钥独占（第14条）：三态 -1跟随全局 / 0关 / 1开
 			"session_affinity": appInt(row, "session_affinity"),
 			"key_exclusive":    appInt(row, "key_exclusive"),
-			"request_count":    appInt(row, "request_count"),
-			"success_count":    appInt(row, "success_count"),
-			"fail_count":       appInt(row, "fail_count"),
-			"cooldown_until":   nullableStrValue(row, "cooldown_until"),
-			"cooldown_reason":  strOf(row, "cooldown_reason"),
-			"last_used":        nullableStrValue(row, "last_used"),
-			"created_at":       strOf(row, "created_at"),
-			"key_count":        keyCount,
+			// 额度包显示开关（2026-11-26）：渠道级查看偏好，弹窗账号行据此过滤
+			"credits_pkg_show":      appInt(row, "credits_pkg_show"),
+			"credits_pkg_hide_used": appInt(row, "credits_pkg_hide_used"),
+			"request_count":         appInt(row, "request_count"),
+			"success_count":         appInt(row, "success_count"),
+			"fail_count":            appInt(row, "fail_count"),
+			"cooldown_until":        nullableStrValue(row, "cooldown_until"),
+			"cooldown_reason":       strOf(row, "cooldown_reason"),
+			"last_used":             nullableStrValue(row, "last_used"),
+			"created_at":            strOf(row, "created_at"),
+			"key_count":             keyCount,
 			// 凭据明细：编辑弹窗要靠它回填「账号凭据」区。
 			// 缺这一项时弹窗只剩一行空白输入框，管理员会以为密钥丢了。
-			"keys": s.sourceKeys(sid, protocol, isRelay, states),
+			"keys": s.sourceKeys(sid, protocol, isRelay, row, states),
 			// 模型标签：倍率/思考档位/能力，编辑时回填勾选与徽标
 			"model_meta": s.sourceModelMeta(sid),
 			// 反代判定由后端单一来源给出（app.RelayProtocols），前端不再镜像协议表

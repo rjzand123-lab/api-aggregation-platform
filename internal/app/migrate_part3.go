@@ -49,7 +49,12 @@ func (a *App) RunMigrations() {
 		}
 	}
 
-	for _, c := range schemaMigrations {
+	// 迁移项按职责分散在多个文件（migrate.go 的 Core + 各专项文件），
+	// 这里按固定顺序合并执行：顺序只影响日志先后，不影响结果（全部幂等）。
+	allCols := make([]schemaColumn, 0, len(schemaMigrationsCore)+len(schemaMigrationsRelayPkg))
+	allCols = append(allCols, schemaMigrationsCore...)
+	allCols = append(allCols, schemaMigrationsRelayPkg...)
+	for _, c := range allCols {
 		if a.columnExists(c.Table, c.Column) {
 			continue
 		}

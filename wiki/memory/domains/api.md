@@ -77,3 +77,11 @@
 - **文件**：internal/httpsrv/adminrelay-trae-test.go
 - **文件**：static/js/source-modal-account-test.js
 - **更新**：2026-11-26
+
+## 用户端额度包展示（grants 路由 + 钱包页卡片）
+- **结论**：**用户端「我的额度包」已上线（2026-11-26）**：原先后台只有管理员能看到额外额度批次，用户遇到「高级档突然不能用了」无从判断是耗尽/过期/被收回。现 route=`grants`（只读，登记在 userRoutes + userReadOnlyRoutes）返回 batches（复用管理端 grantBatchesView，剔除 remark）+ base_tiers/extra_tiers/effective_tiers/relay_allowed/server_now。前端 static/js/user-wallet-grants.js 挂在钱包页 #grants-box，不新增菜单项（用户查额度先看钱包）；生效中批次直出、失效批次折叠到 details。关键口径：effective = UserAllowedTierMask(level) | UserExtraTierMask(uid)，额度失效时 extra 变 0 自动回落。**注意**：会话存进程内存（internal/httpsrv/session.go 的 s.data map），无法从外部伪造 cookie 做端到端验证，改动涉及登录态时只能代码层验证或让用户在浏览器实测。
+- **依据**：internal/httpsrv/userapi-grants.go、static/js/user-wallet-grants.js、internal/app/usergrant/grantset.go
+- **文件**：internal/httpsrv/userapi-grants.go
+- **文件**：static/js/user-wallet-grants.js
+- **文件**：internal/app/usergrant/grantset.go
+- **更新**：2026-11-26

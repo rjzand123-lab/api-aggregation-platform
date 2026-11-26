@@ -17,11 +17,8 @@
 
   async function loadLogs(page = 1) {
     view.innerHTML = '<div class="loading">加载中…</div>';
-    const qs = ['group=' + logGroup];
-    if (logFilter.source) qs.push('source=' + logFilter.source);
-    if (logFilter.status !== undefined && logFilter.status !== null) qs.push('status=' + logFilter.status);
-    if (logFilter.key) qs.push('key=' + logFilter.key);
-    if (logFilter.q) qs.push('q=' + encodeURIComponent(logFilter.q));
+    // 筛选条件统一由 LogsFilterForm 序列化（新增维度只需改那一个文件）
+    const qs = ['group=' + logGroup].concat(LogsFilterForm.queryParts(logFilter));
     let d;
     try { d = await Api.call('/api/admin.php?route=logs&page=' + page + (qs.length ? '&' + qs.join('&') : '')); } catch (e) { return apiErr(e); }
     // 载荷落盘降级横幅（payload_alert=null 表示正常，不渲染）
@@ -36,25 +33,7 @@
     view.innerHTML = payloadOff + payloadAlert + `
       <div class="view-head"><h2>请求日志（${d.total} ${d.group === 'none' ? '条' : '组'}）</h2></div>
       <div class="card">
-        <form id="log-filter" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
-          <div style="min-width:150px;"><label>API源</label><select name="source" id="f-source">
-            <option value="0">全部</option>
-            ${d.sources.map(s => '<option value="' + s.id + '"' + (logFilter.source == s.id ? ' selected' : '') + '>' + T(s.name) + '</option>').join('')}
-          </select></div>
-          <div style="min-width:130px;"><label>状态</label><select name="status" id="f-status">
-            <option value="-1" ${logFilter.status === undefined ? 'selected' : ''}>全部</option>
-            <option value="1" ${logFilter.status === 1 ? 'selected' : ''}>成功</option>
-            <option value="0" ${logFilter.status === 0 ? 'selected' : ''}>失败</option>
-          </select></div>
-          <div style="min-width:140px;"><label>密钥</label><select name="key" id="f-key">
-            <option value="0">全部</option>
-            ${d.keys.map(k => '<option value="' + k.id + '"' + (logFilter.key == k.id ? ' selected' : '') + '>' + T(k.name) + '</option>').join('')}
-          </select></div>
-          <div style="min-width:130px;"><label>模型包含</label><input type="text" name="q" id="f-q" value="${T(logFilter.q || '')}"></div>
-          <button class="btn" type="submit">筛选</button>
-          ${Object.keys(logFilter).length ? '<button class="btn ghost" type="button" id="f-reset">重置</button>' : ''}
-          <button class="btn ghost" style="margin-left:auto;" type="button" id="btn-purge">清理日志</button>
-        </form>
+        ${LogsFilterForm.html(d, logFilter)}
         <div class="log-grpbar">
           <span class="hint">合并查看：</span>
           ${[['none', '展开'], ['10m', '每10分钟'], ['1h', '每1小时'], ['1d', '每天']].map(([v, t]) =>
@@ -117,13 +96,7 @@
     // 筛选表单
     document.getElementById('log-filter').addEventListener('submit', ev => {
       ev.preventDefault();
-      const s = document.getElementById('f-source').value, st = document.getElementById('f-status').value,
-            k = document.getElementById('f-key').value, q = document.getElementById('f-q').value.trim();
-      logFilter = {};
-      if (s !== '0') logFilter.source = s;
-      if (st !== '-1') logFilter.status = +st;
-      if (k !== '0') logFilter.key = k;
-      if (q) logFilter.q = q;
+      logFilter = LogsFilterForm.read();
       loadLogs(1);
     });
     const reset = document.getElementById('f-reset');

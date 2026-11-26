@@ -35,11 +35,20 @@ func (s *Server) findRelayAccount(sourceID int, accountKey string) map[string]an
 }
 
 // adminRelayCheckinSave 单账号签到开关保存
-func (s *Server) adminRelayCheckinSave(w http.ResponseWriter, r *http.Request, body map[string]any) {
+//
+// ownerUID：调用方身份（0 = 管理端，可操作全局源；>0 = 用户端，只能操作自己的源）。
+// 见 relay-owner.go 的越权说明——这个参数就是那道关卡。
+func (s *Server) adminRelayCheckinSave(w http.ResponseWriter, r *http.Request, body map[string]any, ownerUID int) {
 	sid := appInt(body, "source_id")
 	accountKey := strings.TrimSpace(strOf(body, "account_key"))
 	if sid <= 0 || accountKey == "" {
 		apiErr(w, "缺少 source_id 或 account_key", 400)
+		return
+	}
+	// 归属校验必须在任何读写之前
+	if _, ok := s.relaySourceFor(sid, ownerUID); !ok {
+		msg, code := relayErrNotFound()
+		apiErr(w, msg, code)
 		return
 	}
 	if s.findRelayAccount(sid, accountKey) == nil {
@@ -93,19 +102,21 @@ func (s *Server) adminRelayCheckinSave(w http.ResponseWriter, r *http.Request, b
 //   - 还会拿 source_keys.note（人类可读名，如「GitHub」「269」）当 account_key，
 //     而真实 account_key 是凭据派生标识（如 trae 的 1945470076989146），
 //     于是往 relay_account_state 里写入一批永远对不上真实账号的垃圾行
-func (s *Server) adminRelayCheckinAll(w http.ResponseWriter, r *http.Request, body map[string]any) {
+func (s *Server) adminRelayCheckinAll(w http.ResponseWriter, r *http.Request, body map[string]any, ownerUID int) {
 	sid := appInt(body, "source_id")
 	if sid <= 0 {
 		apiErr(w, "缺少 source_id", 400)
 		return
 	}
-	row, err := s.App.DB.QueryRow(
-		"SELECT protocol FROM api_sources WHERE id = ? AND user_id IS NULL", sid)
-	if err != nil || row == nil {
-		apiErr(w, "该渠道暂不支持签到", 404)
+	// 归属校验（原来写死 user_id IS NULL 只认全局源，用户自有源永远匹配不到；
+	// 开放给用户端后必须按 ownerUID 判定，否则用户 A 可对 B 的源发起签到）
+	owner, ok := s.relaySourceFor(sid, ownerUID)
+	if !ok {
+		msg, code := relayErrNotFound()
+		apiErr(w, msg, code)
 		return
 	}
-	protocol := strOf(row, "protocol")
+	protocol := owner.Protocol
 	if !app.RelayAccountSupported(protocol) {
 		apiErr(w, "该渠道暂不支持签到", 404)
 		return

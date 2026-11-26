@@ -15,18 +15,24 @@ func (a *App) SourceAllowedFor(keyType *int, src map[string]any, tierMask *int) 
 //
 // relayAllowed=true 表示该用户因持有有效额外额度而临时获得反代权限，
 // 效果等同于 key_type=6。额度失效后传 false，反代源立即不再放行（自动回落）。
+//
+// **2026-11-26 修正：反代「协议」不再自动等于反代「档位」**
+//
+// 旧实现用 `IsRelaySource(src) || tier==4` 判定，等于「只要是反代协议
+// （workbuddy/trae/kiro…），不管弹窗里模型分类选了什么，一律只认反代密钥」。
+// 后果：管理员把 WorkBuddy 的「模型分类」选成「高级模型」，高级密钥依然调不动，
+// 那个下拉对反代渠道形同虚设——与「分类决定哪个档位密钥可调」的文案自相矛盾。
+//
+// 现在**只看档位**：tier=4 才是反代档（只给反代/全权限/超级密钥/额度授予），
+// tier=0..3 的反代渠道与普通渠道同一套档位规则。协议归属（列表页归类、
+// 账号/积分机制）仍由 IsRelaySource 决定，那是「渠道形态」不是「访问权限」。
 func (a *App) SourceAllowedForRelay(keyType *int, src map[string]any, tierMask *int, relayAllowed bool) bool {
-	// 反代判定有两条来源（2026-11-23，需求第 5 条）：
-	//   ① 协议是反代协议（trae/workbuddy/...）—— 既有行为，保持不变
-	//   ② 档位显式声明为 tier=4（反代）—— 新增途径，让普通协议的源也能被
-	//      声明为「只给反代密钥用」（例如某家要求固定客户端指纹的渠道）
-	relay := IsRelaySource(src) || intOf(src, "tier") == TierRelay
-	if relay {
-		// 反代源只对反代类型密钥开放；超级密钥(nil)、全权限(5) 同样放行。
+	tier := intOf(src, "tier")
+	if tier == TierRelay {
+		// 反代档：只对反代类型密钥开放；超级密钥(nil)、全权限(5) 同样放行。
 		// relayAllowed：额度临时授予的反代权限（等同 key_type=6）
 		return relayAllowed || (keyType != nil && *keyType == KEYTypeRelay) || keyType == nil || (keyType != nil && *keyType == 5)
 	}
-	tier := intOf(src, "tier")
 	// 反代类型密钥可调用普通源：按该密钥携带的档位掩码判定
 	if keyType != nil && *keyType == KEYTypeRelay {
 		return tierMask != nil && KeyMaskAllowsTier(*tierMask, tier)

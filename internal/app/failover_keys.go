@@ -85,10 +85,14 @@ func (a *App) prepareKeyCandidates(keys []map[string]any, bctx bindCtx) keyCandi
 	return c
 }
 
-// keySkippable 判定该密钥本轮是否应跳过（连续失败降级 / 限流冷却 / 额度耗尽）
+// keySkippable 判定该密钥本轮是否应跳过
+// （连续失败降级 / 限流冷却 / 额度耗尽 / 积分用完）
 //
 // 返回 (是否跳过, 用于失败文案的占位结果)；调用方负责累加 keySkipState。
-func (a *App) keySkippable(sk map[string]any) (*AttemptResult, string) {
+//
+// src 用于反代账号的积分判定：要读 quota_reset_hour 才能算出恢复时刻。
+// 非反代源传 nil 即可（那些源没有账号积分概念，下面会跳过该项）。
+func (a *App) keySkippable(src, sk map[string]any) (*AttemptResult, string) {
 	keyID := intOf(sk, "id")
 
 	// 连续失败超限：自动降级跳过
@@ -112,6 +116,22 @@ func (a *App) keySkippable(sk map[string]any) (*AttemptResult, string) {
 			HTTP: 429, Error: "该账号今日额度已用完，等待刷新",
 			RetryAfter: 60,
 		}, "quota"
+	}
+	// 反代账号积分用完：直接越过该账号。
+	//
+	// 这条判定此前**从未生效**——skipNoCredit 字段与 allNoCreditOrQuota 的
+	// 文案都写好了，但没有任何地方给它赋值，转发链路也根本不读积分。
+	// 结果是「余额 0 的账号照常被选中、每次都打上游拿 402」，既浪费
+	// 一次往返、又让上游看到无谓的失败请求。
+	if src != nil {
+		if st, ok := a.relayStateOf(src, sk); ok {
+			if sec := a.RelayCreditRecover(src, st, a.Now()); sec > 0 {
+				return &AttemptResult{
+					HTTP: 429, Error: "该账号积分已用完，等待签到或刷新恢复",
+					RetryAfter: 60,
+				}, "ncredit"
+			}
+		}
 	}
 	return nil, ""
 }

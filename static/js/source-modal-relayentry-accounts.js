@@ -36,6 +36,16 @@ document.getElementById('skey-add').addEventListener('click', () => {
   }
 });
 
+// ---- 额度包显示开关（渠道级，见 source-modal-credit-pkg.js）----
+//
+// 联动规则：①关 → ②置灰禁用。切换后要立刻重画账号行里的套餐明细，
+// 否则开关看起来没生效（明细是渲染时过滤的，不是 CSS 隐藏）。
+if (typeof SourceModalCreditPkg !== 'undefined') {
+  SourceModalCreditPkg.bind(() => {
+    if (typeof SourceAccountInfo !== 'undefined') SourceAccountInfo.refresh();
+  });
+}
+
 // ---- 账号身份 / 积分 / 设备身份 / 最近签到 ----
 //
 // 统一在这里把 call 注入进去（2026-11-23 修复「查积分点了没反应」）：

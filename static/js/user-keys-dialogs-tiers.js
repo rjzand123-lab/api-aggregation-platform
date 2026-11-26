@@ -33,6 +33,11 @@ const UserKeysDialogTiers = (() => {
           <div id="tiers-box"></div>
           ${me.can_relay ? '<label class="tier-check" style="margin-top:2px;"><input type="checkbox" id="tiers-relay"> 反代渠道（可与档位并存）</label>' : ''}
           ${extra.length ? '<p class="modal-sub">该密钥含历史授权的付费档，保存时会保留。</p>' : ''}
+          <label class="tier-check" style="margin-top:8px;"><input type="checkbox" id="tiers-lock"${+key.tier_locked ? ' checked' : ''}> 锁定此密钥的档位范围</label>
+          <p class="modal-sub" style="margin-top:4px;">
+            不勾选（默认）：这把密钥自动跟随你当前的等级与额外额度，管理员给你加额度后立即生效。<br>
+            勾选：严格只允许上面勾选的档位，<b>之后新增的额度也不会自动开放</b>（适合「免费专用」这类固定用途的密钥）。
+          </p>
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>
             <button type="submit" class="btn primary">保存</button>
@@ -43,6 +48,7 @@ const UserKeysDialogTiers = (() => {
     KeyTiers.render(box, allowed, picked.length ? picked : [-1]);
     const relayEl = document.getElementById('tiers-relay');
     if (relayEl) relayEl.checked = +key.key_type === 6;
+    const lockEl = document.getElementById('tiers-lock');
     document.getElementById('tiers-form').addEventListener('submit', async e => {
       e.preventDefault();
       // 去重：特权用户勾了付费档时，extra 里也有 3，避免重复下发
@@ -59,6 +65,8 @@ const UserKeysDialogTiers = (() => {
             id: key.id,
             key_tiers: KeyTiers.maskOf(tiers),
             key_type: relay ? 6 : KeyTiers.keyTypeOf(KeyTiers.maskOf(tiers)),
+            // 档位锁定：1=严格按上面勾选（自我限制），0=跟随等级+额外额度
+            tier_locked: lockEl && lockEl.checked ? 1 : 0,
           },
           csrf: true,
         });

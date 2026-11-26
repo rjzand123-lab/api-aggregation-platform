@@ -9,8 +9,8 @@ import (
 )
 
 // adminRelayProvidersGeminicliCredsCheck geminicli_creds_check 路由分支（从 adminRelayProviders 拆出）
-func (s *Server) adminRelayProvidersGeminicliCredsCheck(w http.ResponseWriter, r *http.Request) {
-	plain, keyID, msg := s.relayCredentialWithKey(r)
+func (s *Server) adminRelayProvidersGeminicliCredsCheck(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
+	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return
@@ -62,8 +62,8 @@ func (s *Server) adminRelayProvidersGeminicliCredsCheck(w http.ResponseWriter, r
 }
 
 // adminRelayProvidersGeminicliProbe geminicli_probe 路由分支（从 adminRelayProviders 拆出）
-func (s *Server) adminRelayProvidersGeminicliProbe(w http.ResponseWriter, r *http.Request) {
-	plain, keyID, msg := s.relayCredentialWithKey(r)
+func (s *Server) adminRelayProvidersGeminicliProbe(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
+	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return

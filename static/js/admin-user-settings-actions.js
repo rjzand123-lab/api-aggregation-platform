@@ -35,6 +35,61 @@ const AdminUserSettingsActions = (() => {
       }
     });
 
+    // ---- 反代渠道授权：多选框，勾选/取消即保存 ----
+    //
+    // 需求（2026-11-26）：管理员可以逐个渠道授权（只给 Trae、不给 WorkBuddy）。
+    // 后端 user_set_relay_enabled 接收 relay_protocols 数组；空数组 = 关闭该能力
+    // （后端会把 relay_enabled 一并置 0，避免「开关开着但白名单空」被解释成全部授权）。
+    const protoBox = document.getElementById('uset-relay-proto-box');
+    if (protoBox) {
+      const saveProtos = async (nextBoxes) => {
+        const protos = Array.prototype.slice
+          .call(protoBox.querySelectorAll('.uset-relay-proto'))
+          .filter(c => c.checked)
+          .map(c => c.value);
+        try {
+          await Api.call('/api/admin.php?route=user_set_relay_enabled', {
+            method: 'POST',
+            body: { id: +u.id, enabled: protos.length ? 1 : 0, relay_protocols: protos },
+            csrf: true,
+          });
+          App.flash(protos.length
+            ? '已授权反代渠道：' + protos.join('、')
+            : '已关闭该用户的反代渠道创建权限');
+          onChanged();
+        } catch (e) {
+          // 失败时还原勾选状态，避免界面显示成「改成功了」
+          if (nextBoxes) {
+            protoBox.querySelectorAll('.uset-relay-proto').forEach(c => {
+              c.checked = nextBoxes[c.value] === true;
+            });
+          }
+          apiErr(e);
+        }
+      };
+      // 记录改动前的状态，失败时用于还原
+      protoBox.querySelectorAll('.uset-relay-proto').forEach(cb => {
+        cb.addEventListener('change', () => {
+          const snapshot = {};
+          protoBox.querySelectorAll('.uset-relay-proto').forEach(c => {
+            // 还原目标是「本次点击前的状态」：当前被点的那个取反
+            snapshot[c.value] = c === cb ? !cb.checked : c.checked;
+          });
+          saveProtos(snapshot);
+        });
+      });
+      const allBtn = document.getElementById('uset-relay-all');
+      const noneBtn = document.getElementById('uset-relay-none');
+      if (allBtn) allBtn.addEventListener('click', () => {
+        protoBox.querySelectorAll('.uset-relay-proto').forEach(c => { c.checked = true; });
+        saveProtos();
+      });
+      if (noneBtn) noneBtn.addEventListener('click', () => {
+        protoBox.querySelectorAll('.uset-relay-proto').forEach(c => { c.checked = false; });
+        saveProtos();
+      });
+    }
+
     // ---- 启停 ----
     document.getElementById('uset-toggle').addEventListener('click', async () => {
       // 后端 user_toggle 按传入 enabled 写库，缺字段时 boolToIntVal 返回 0（永远停用），

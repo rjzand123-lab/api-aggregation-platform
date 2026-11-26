@@ -23,6 +23,18 @@ var userRoutes = map[string]bool{
 	"source_fetch_models": true, "source_test": true, "source_speed_test": true, "balance": true,
 	"wallet": true, "wallet_day": true, "wallet_redeem": true, "key_quota": true,
 	"checkin_status": true, "checkin": true,
+	// 我的额度包（只读）：用户自查「哪些档位是额度给的、还剩多少、何时到期」
+	"grants": true,
+	// 反代渠道账号操作（2026-11-26）：用户可建自己的反代源后，需要签到/积分/
+	// 设备指纹/探测这些能力。全部经 relaySourceForUser 校验「只能操作自己的源」，
+	// 详见 internal/httpsrv/relay-owner.go。
+	"relay_checkin_save": true, "relay_checkin_all": true, "relay_credits_refresh": true,
+	"relay_device_reset": true, "relay_device_clear": true, "relay_device_get": true,
+	"trae_probe": true, "trae_credits": true, "trae_checkin": true, "trae_rates": true,
+	"trae_cred_parse": true, "trae_models_import": true, "relay_probe": true,
+	"wb_protocols": true, "wb_fetch_models": true, "wb_credits": true, "wb_checkin": true,
+	"trae_login_start": true, "trae_login_poll": true, "trae_login_complete": true,
+	"wb_login_start": true, "wb_login_poll": true, "wb_probe_effort": true,
 	// 用户文档：等级结算机制 + 错误码解释（登录后才可访问）
 	"docs": true,
 }
@@ -35,7 +47,11 @@ var userRoutes = map[string]bool{
 var userReadOnlyRoutes = map[string]bool{
 	"csrf": true, "me": true, "overview": true,
 	"keys": true, "models": true, "sources": true, "balance": true,
-	"wallet": true, "wallet_day": true, "checkin_status": true,
+	"wallet": true, "wallet_day": true, "checkin_status": true, "grants": true,
+	// 反代只读：探测/查积分/查协议（不写任何数据）
+	"trae_probe": true, "trae_credits": true, "trae_rates": true, "trae_cred_parse": true,
+	"relay_probe": true, "wb_protocols": true, "wb_fetch_models": true, "wb_credits": true,
+	"relay_device_get": true,
 	"docs": true,
 }
 
@@ -127,6 +143,24 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 
 	case "wallet", "wallet_day", "wallet_redeem", "checkin_status", "checkin":
 		s.userWallet(w, r, route, sess, user)
+
+	case "grants":
+		s.userGrants(w, r, sess, user)
+
+	// 反代渠道账号操作（用户可建自己的反代源后开放）
+	//
+	// 全部走 userRelayAccount / userRelayRoute，内部以当前登录用户 ID 做归属校验：
+	// 用户只能操作 user_id = 自己的源，碰不到别人的源，也碰不到管理端全局源。
+	case "relay_checkin_save", "relay_checkin_all", "relay_credits_refresh",
+		"relay_device_reset", "relay_device_clear", "relay_device_get":
+		s.userRelayAccount(w, r, route, appInt(user, "id"))
+
+	case "trae_probe", "trae_credits", "trae_checkin", "trae_rates",
+		"trae_cred_parse", "trae_models_import", "relay_probe",
+		"wb_protocols", "wb_fetch_models", "wb_credits", "wb_checkin",
+		"trae_login_start", "trae_login_poll", "trae_login_complete",
+		"wb_login_start", "wb_login_poll", "wb_probe_effort":
+		s.userRelayRoute(w, r, route, appInt(user, "id"))
 
 	default:
 		apiErr(w, "接口尚未迁移到 Go 实现: "+route, 503)

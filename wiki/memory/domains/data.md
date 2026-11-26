@@ -105,3 +105,11 @@
 - **文件**：index.html
 - **文件**：static/js/user-docs.js
 - **更新**：2026-11-23
+
+## 日志列表筛选维度与实现结构（2026-11-26 扩展）
+- **结论**：**日志筛选扩展为 11 个维度，后端拆成 logCond* 一族、前端拆成独立表单文件**：后端 internal/httpsrv/admin-logs-filters.go 每个函数只造一个 WHERE 片段（logCondModel/Status/SourceKey/Time/StatusCode/ErrorSource/Protocol/Stream/Attempt/Diag），admin-logs-query.go 的 logFilter 只做拼接——空片段直接跳过，所以「乱传参数」表现为条件不生效而不是 500。安全口径：全部参数绑定；枚举走白名单（error_source 限 upstream/platform/network，proto 限小写字母数字连字符，diag 限 trim/identity/any）；时间经 logTimeLiteral 归一成 `YYYY-MM-DD HH:MM:SS` 再落库；状态码支持 429 / 500-599 / 5xx 三种写法。前端 static/js/admin-logs-filter-form.js 用 LogsFilterForm.html/read/queryParts 三段式，admin-logs.js 只调这三处。注意：internal/httpsrv/adminutil.go 已有同名 parseLogTime 返回 Unix 秒，新函数必须叫 logTimeLiteral，重名会编译失败。
+- **依据**：internal/httpsrv/admin-logs-filters.go、static/js/admin-logs-filter-form.js
+- **文件**：internal/httpsrv/admin-logs-filters.go
+- **文件**：internal/httpsrv/admin-logs-query.go
+- **文件**：static/js/admin-logs-filter-form.js
+- **更新**：2026-11-26

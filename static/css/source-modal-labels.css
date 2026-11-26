@@ -156,3 +156,17 @@
 .modal-src .fcheck:hover { border-color: var(--line); color: var(--ink); }
 .modal-src .fcheck.wide { grid-column: 1 / -1; justify-self: start; }
 .modal-src .fcheck input[type="checkbox"] { accent-color: var(--amber); margin: 0; width: 14px; height: 14px; }
+
+/* 额度包显示开关行（source-modal-credit-pkg.js）
+   放在第 3 节「账号凭据」标题下：一行两个开关 + 一句状态说明。
+   用 .sw 开关（ui-components 规范：开=绿、关=灰），
+   与 .fcheck 复选框区分开——这里表达的是持续生效的显示偏好。 */
+.modal-src .pkg-switches {
+  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  margin: 0 0 10px; padding: 9px 12px;
+  background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 9px;
+}
+.modal-src .pkg-switches .sw { gap: 8px; }
+.modal-src .pkg-switches .sw-label { font-size: 12.5px; color: var(--ink); }
+.modal-src .pkg-switches .sw-note { font-size: 11.5px; color: var(--ink-dim); }
+.modal-src .pkg-switches #pkg-hide-used-wrap { transition: opacity .18s ease; }

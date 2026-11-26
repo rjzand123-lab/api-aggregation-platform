@@ -2,6 +2,7 @@
 package httpsrv
 
 import (
+	"strings"
 	"aiapigo/internal/app"
 	"encoding/json"
 	"net/http"
@@ -59,6 +60,22 @@ func (s *Server) userSourceManage(w http.ResponseWriter, r *http.Request, route 
 
 	switch route {
 	case "source_save":
+		// 反代协议需要管理员逐用户开通（users.relay_enabled）。
+		//
+		// 为什么在这里拦：反代渠道意味着本站代为托管用户的上游账号凭据
+		// （Trae/WorkBuddy 等），并代其登录/签到/查积分——比普通 API 源重得多。
+		// 需求明确「先只能由管理员开通，后续做成付费功能」，所以入口必须先卡住。
+		//
+		// 判定收口在 app.UserCanCreateRelaySource（见 grantbridge.go）：
+		// 以后改成「查订单/套餐」只需改那一个函数，这里不用动。
+		if proto := strings.ToLower(strings.TrimSpace(strOf(body, "protocol"))); app.RelayProtocols()[proto] {
+			// 按**具体渠道**校验（2026-11-26）：管理员可以只授权 Trae、
+			// 不授权 WorkBuddy（各渠道的上游账号成本与风控强度差异很大）。
+			if !s.App.UserCanCreateRelayProtocol(uid, proto) {
+				apiErr(w, "当前账号未开通该反代渠道的创建权限，请联系管理员", 403)
+				return
+			}
+		}
 		keysIn, _ := body["keys"].([]any)
 		keys := make([]app.SourceKeyInput, 0, len(keysIn))
 		for _, k := range keysIn {

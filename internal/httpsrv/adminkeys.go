@@ -14,7 +14,7 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 	switch route {
 	case "keys":
 		rows, err := s.App.DB.Query(
-			`SELECT k.id, k.user_id, k.name, k.key_type, k.key_tiers, k.enabled, k.ds_opt,
+			`SELECT k.id, k.user_id, k.name, k.key_type, k.key_tiers, k.tier_locked, k.enabled, k.ds_opt,
 			        k.rep_detect, k.daily_limit, k.quota_limit, k.quota_used,
 			        k.request_count, k.prefer, k.compat_json, k.created_at, u.username owner_name
 			 FROM client_keys k LEFT JOIN users u ON u.id = k.user_id
@@ -32,6 +32,8 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 				"name":          strOf(row, "name"),
 				"key_type":      nullableIntValue(row, "key_type"),
 				"key_tiers":     appInt(row, "key_tiers"),
+				// 档位锁定：1=严格按 key_tiers（自我限制），0=跟随用户等级+额度
+				"tier_locked":   appInt(row, "tier_locked"),
 				"enabled":       appInt(row, "enabled"),
 				"ds_opt":        appInt(row, "ds_opt"),
 				"rep_detect":    appInt(row, "rep_detect"),
@@ -133,12 +135,17 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 	case "key_type_update":
 		body, _ := decodeJSONBody(r)
 		keyID := appInt(body, "id")
-		row, err := s.App.DB.QueryRow("SELECT id, key_type, key_tiers FROM client_keys WHERE id = ?", keyID)
+		row, err := s.App.DB.QueryRow("SELECT id, key_type, key_tiers, tier_locked FROM client_keys WHERE id = ?", keyID)
 		if err != nil || row == nil {
 			apiErr(w, "密钥不存在", 400)
 			return
 		}
-		newMask := appInt(body, "key_tiers")
+		// key_tiers 缺省保持原值（同 userapi 的 key_tiers_update）：
+		// 本路由也承担「只翻转 tier_locked」的请求，缺省取 0 会清空档位
+		newMask := appInt(row, "key_tiers")
+		if v, ok := body["key_tiers"]; ok && v != nil {
+			newMask = appInt(body, "key_tiers")
+		}
 		keyType := app.KeyTypeFromMask(newMask)
 		// 前端可能直接传 key_type（如反代 6），要尊重
 		if v, ok := body["key_type"]; ok && v != nil {
@@ -147,9 +154,18 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 			// 原为反代密钥时必须保持 6，否则会被降级
 			keyType = app.KEYTypeRelay
 		}
-		s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ? WHERE id = ?", newMask, keyType, keyID)
+		// 档位锁定开关：不传保持原值（见 internal/app/tiers.go 的 keyTierLocked）
+		tierLocked := appInt(row, "tier_locked")
+		if v, ok := body["tier_locked"]; ok && v != nil {
+			tierLocked = appInt(body, "tier_locked")
+			if tierLocked != 0 {
+				tierLocked = 1
+			}
+		}
+		s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ?, tier_locked = ? WHERE id = ?",
+			newMask, keyType, tierLocked, keyID)
 		s.App.CacheClear("keys")
-		apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType})
+		apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType, "tier_locked": tierLocked})
 
 	case "key_batch":
 		body, _ := decodeJSONBody(r)

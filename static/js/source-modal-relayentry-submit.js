@@ -88,6 +88,17 @@ document.getElementById('src-form').addEventListener('submit', async ev => {
       // 第14条：三态开关（-1 跟随全局 / 0 关 / 1 开）
       session_affinity: +((fld('session_affinity') || {}).value ?? -1),
       key_exclusive: +((fld('key_exclusive') || {}).value ?? -1),
+      // 额度包显示开关（渠道级查看偏好，2026-11-26）：
+      // 缺这两个键时后端「跳过不写」，于是界面改了也不生效——
+      // 必须无条件按开关当前状态回传 0/1。
+      credits_pkg_show: (() => {
+        const el = fld('credits_pkg_show');
+        return el ? (el.checked ? 1 : 0) : 1;
+      })(),
+      credits_pkg_hide_used: (() => {
+        const el = fld('credits_pkg_hide_used');
+        return el ? (el.checked ? 1 : 0) : 1;
+      })(),
       model_meta: Object.fromEntries(models.map(m => [m.id, {
         is_free: m.meta.free ? 1 : 0,
         vision: (m.vis || m.meta.vision) ? 1 : 0,

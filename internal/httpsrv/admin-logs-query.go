@@ -7,38 +7,32 @@ import (
 	"net/http"
 	"strings"
 
-	"aiapigo/internal/app"
 )
 
 // logFilter 解析日志筛选条件，返回 WHERE 子句与参数
 //
-// 参数与 PHP api/admin-routes/logs.php 对齐：支持 status/source/key/q。
-// q 里的 % _ 按 ESCAPE '!' 转义，避免用户输入被当成通配符。
+// 参数与 PHP api/admin-routes/logs.php 对齐：支持 status/source/key/q，
+// 2026-11-26 起新增 from/to（时间范围）、code（状态码）、error_source、
+// proto（入/出站协议）、stream、attempt_min、diag（诊断类）。
+//
+// 每个维度由 admin-logs-filters.go 的 logCond* 单独构造，本函数只负责拼接：
+// 空片段（条件未启用或参数非法）直接跳过，因此「乱传参数」表现为
+// 「该条件不生效」，不会 500，也不会退化成全表条件。
 func (s *Server) logFilter(r *http.Request) (string, []any) {
+	conds := []func(*http.Request) (string, []any){
+		logCondModel, logCondStatus, logCondSourceKey, logCondTime,
+		logCondStatusCode, logCondErrorSource, logCondProtocol,
+		logCondStream, logCondAttempt, logCondDiag,
+	}
 	where := []string{"1=1"}
 	args := []any{}
-	// q：模型名模糊（PHP 用 ESCAPE '!' 处理 % _ 通配符）
-	if v := strings.TrimSpace(r.URL.Query().Get("q")); v != "" {
-		esc := strings.ReplaceAll(v, "!", "!!")
-		esc = strings.ReplaceAll(esc, "%", "!%")
-		esc = strings.ReplaceAll(esc, "_", "!_")
-		where = append(where, "r.model LIKE ? ESCAPE '!'")
-		args = append(args, "%"+esc+"%")
+	for _, cond := range conds {
+		if frag, a := cond(r); frag != "" {
+			where = append(where, frag)
+			args = append(args, a...)
+		}
 	}
-	if v := strings.TrimSpace(r.URL.Query().Get("status")); v == "0" || v == "1" {
-		where = append(where, "r.status = ?")
-		args = append(args, app.AtoiSafe(v))
-	}
-	if v := app.AtoiSafe(r.URL.Query().Get("source")); v > 0 {
-		where = append(where, "r.source_id = ?")
-		args = append(args, v)
-	}
-	if v := app.AtoiSafe(r.URL.Query().Get("key")); v > 0 {
-		where = append(where, "r.client_key_id = ?")
-		args = append(args, v)
-	}
-	whereSQL := strings.Join(where, " AND ")
-	return whereSQL, args
+	return strings.Join(where, " AND "), args
 }
 
 // logCount 统计符合筛选条件的日志总数

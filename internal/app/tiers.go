@@ -46,6 +46,29 @@ func TierName(tier int) string {
 	return "未知"
 }
 
+// KeyTierLocked 该密钥是否「显式锁定档位」（2026-11-26 新增）
+//
+// 语义（见 auth_part2.go 的 buildClient 与 migrate.go 的 tier_locked 迁移）：
+//
+//	true  → 用户主动限制这把密钥只能用 key_tiers 里的档位，运行时严格相与
+//	false → 密钥跟随用户等级 + 额外额度，管理员发额度后立即生效
+//
+// 默认 false（列默认值 0），所以历史密钥无需迁移即自动获得「额度跟随」行为；
+// 想保留「免费专用密钥」的用户在密钥设置里勾一下即可变 true。
+//
+// 容错：列不存在（老库未迁移）时按 false 处理 —— 宁可放宽也不要因为
+// 缺列让所有密钥突然收窄权限（那是更严重的故障方向）。
+func keyTierLocked(key map[string]any) bool {
+	v, ok := key["tier_locked"]
+	if !ok || v == nil {
+		return false
+	}
+	if s, ok := v.(string); ok {
+		return atoiSafe(s) != 0
+	}
+	return intOf(key, "tier_locked") != 0
+}
+
 // KeyTierMask 从密钥行取可调用档位掩码
 // 旧行/未迁移按单档位 key_type 推导，保证升级窗口内不误判。
 func KeyTierMask(key map[string]any) int {
