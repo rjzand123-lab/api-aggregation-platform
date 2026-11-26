@@ -119,7 +119,7 @@ func (a *App) BillingPrice(sourceID int, model string) *PriceRule {
 		if pr, ok := v.(*PriceRule); ok {
 			// 峰谷是「按当前时刻」判定的，不能缓存那一刻的结果：
 			// 缓存命中后仍要按现在的时段重新套用 offpeak 单价。
-			return a.applyOffpeakIfNeeded(pr)
+			return a.applyOffpeakIfNeeded(pr, canon)
 		}
 		if v == nil {
 			return nil // 负缓存：该组合无费率
@@ -168,25 +168,16 @@ func (a *App) BillingPrice(sourceID int, model string) *PriceRule {
 		pr.OffpeakCached = floatOf(r, "cached_price_offpeak")
 		pr.HasOffpeak = true
 	}
-	// 谷时：优先取 *_offpeak；NULL 说明该规则没有峰谷区分
-	if !a.BillingIsPeak(nil) {
-		if v, ok := r["input_price_offpeak"]; ok && v != nil {
-			pr.Input = floatOf(r, "input_price_offpeak")
-			pr.OffpeakUsed = true
-		}
-		if v, ok := r["output_price_offpeak"]; ok && v != nil {
-			pr.Output = floatOf(r, "output_price_offpeak")
-			pr.OffpeakUsed = true
-		}
-		if v, ok := r["cached_price_offpeak"]; ok && v != nil {
-			pr.Cached = floatOf(r, "cached_price_offpeak")
-			pr.OffpeakUsed = true
-		}
-	}
-	// 缓存的是「高峰基准价 + 是否配了谷价」，时段在每次读取时重新判定
+	// 缓存的是「高峰基准价 + 谷价 + 是否配了谷价」，时段与节假日
+	// 在每次读取时由 applyOffpeakIfNeeded 重新判定。
+	//
+	// 2026-11-27 修正：原来这里就地套用谷价、然后把**套用后**的 pr 缓存，
+	// 于是缓存里的 PeakInput 其实是谷价，缓存命中路径再按峰谷重算时
+	// 基准就错了（峰时读到谷价）。现在只缓存基准与谷价两份原始值，
+	// 当前时刻的单价统一由 applyOffpeakIfNeeded 算，两条路径行为一致。
 	cached := *pr
 	a.l1.set(cacheKey, &cached, billingPriceCacheTTL)
-	return pr
+	return a.applyOffpeakIfNeeded(pr, canon)
 }
 
 // applyOffpeakIfNeeded 缓存命中时按**当前时刻**重新套用峰谷价
@@ -194,7 +185,7 @@ func (a *App) BillingPrice(sourceID int, model string) *PriceRule {
 // 为什么不能直接返回缓存里的规则：缓存存活 2 秒，但高峰/空闲切换是
 // 整点事件——若在 11:59:59 缓存了高峰价，12:00:01 命中缓存就会继续
 // 按高峰价计费。重新套用一次只多几行算术，比「整点算错账」划算得多。
-func (a *App) applyOffpeakIfNeeded(pr *PriceRule) *PriceRule {
+func (a *App) applyOffpeakIfNeeded(pr *PriceRule, model string) *PriceRule {
 	if pr == nil {
 		return nil
 	}
@@ -209,6 +200,19 @@ func (a *App) applyOffpeakIfNeeded(pr *PriceRule) *PriceRule {
 		if pr.HasOffpeak {
 			out.Input, out.Output, out.Cached = pr.OffpeakInput, pr.OffpeakOutput, pr.OffpeakCached
 			out.OffpeakUsed = true
+		}
+		// 节假日半价（2026-11-27）：在**已经套用谷价之后**再乘 0.5。
+		//
+		// 顺序至关重要——需求说的是「在他的空闲时段的价格去乘以 0.5」，
+		// 即在源自己配的谷价基础上再打五折。若放在峰谷判断之前，
+		// 就会变成「按峰价半价」而忽略源配置的谷价，两者结果完全不同。
+		//
+		// 只在空闲时段内生效（HolidayHalfApplies 内部还会再判一次高峰，
+		// 这里的 BillingIsPeak 分支已经保证是空闲时段，双保险）。
+		if a.HolidayHalfApplies(nil, model) {
+			out.Input = ApplyHolidayHalf(out.Input)
+			out.Output = ApplyHolidayHalf(out.Output)
+			out.Cached = ApplyHolidayHalf(out.Cached)
 		}
 	}
 	return &out

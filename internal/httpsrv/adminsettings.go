@@ -51,6 +51,10 @@ func (s *Server) adminSettingsExt(w http.ResponseWriter, r *http.Request, route 
 		s.adminSettingsExtLogRetentionSet(w, r)
 	case "log_purge_now":
 		s.adminSettingsExtLogPurgeNow(w, r)
+	case "holiday_settings":
+		s.adminSettingsHolidaySettings(w, r)
+	case "holiday_set":
+		s.adminSettingsHolidaySet(w, r)
 	}
 }
 

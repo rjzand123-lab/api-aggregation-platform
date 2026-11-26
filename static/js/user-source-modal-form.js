@@ -67,7 +67,7 @@
             <input type="text" name="base_url" value="${App.esc(v(src?.base_url))}" placeholder=" " required>
             <label>上游完整URL（含路径）</label>
           </div>
-          <p class="ff-hint">例：https://api.deepseek.com/v1/chat/completions</p>
+          <p class="ff-hint">例：https://api.deepseek.com/v1 —— 末尾接口路径可省略，保存时自动补全；重复的路径会自动去重</p>
           <div class="ff">
             <select name="protocol">
               <option value="openai" ${!src || (src.protocol || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>

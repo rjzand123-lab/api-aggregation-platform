@@ -14,6 +14,7 @@ import (
 // saveSourceNormalized 归一化后的可入库字段
 type saveSourceNormalized struct {
 	proto       string
+	baseURL     string
 	rateLimit   string
 	modelsJSON  []byte
 	visionJSON  []byte
@@ -48,6 +49,14 @@ func normalizeSaveSource(in SaveSourceInput) (saveSourceNormalized, string) {
 	}
 
 	// SSRF 防护 + 限流码校验
+	//
+	// 2026-11-27 顺序调整：**先归一化 base_url，再校验**。
+	// 归一化会补全/去重路径后缀（见 baseurl.go），若先校验再补全，
+	// 校验的是用户原始输入、实际发出去的是补全后的地址——两者不一致，
+	// 等于 SSRF 白名单校验可以被「先写合法地址再靠补全改成别的」绕过。
+	// 先归一化则校验对象就是最终落库值，不存在这个缺口。
+	in.BaseURL = NormalizeBaseURL(in.BaseURL, out.proto)
+	out.baseURL = in.BaseURL
 	rateLimit, msg := normalizeSourceURLsAndRateLimit(in)
 	if msg != "" {
 		return out, msg

@@ -83,9 +83,9 @@ const SourceModalResourceForm = (() => {
 
           ${sec(2, '连接配置', '上游地址与网络选项', `
           <div class="fgrid">
-            <div class="fld wide"><label>上游完整 URL <span class="fld-tip">必须含接口路径</span></label>
+            <div class="fld wide"><label>上游 URL <span class="fld-tip">末尾接口路径可省略</span></label>
               <input type="text" name="base_url" value="${App.esc(v(src?.base_url))}" placeholder=" " required>
-              <p class="fld-hint">如 https://api.deepseek.com/v1/chat/completions</p>
+              <p class="fld-hint">如 https://api.deepseek.com/v1 —— 保存时自动补全为 /chat/completions（重复的路径会自动去重）</p>
             </div>
             <div class="fld"><label>余额查询 URL <span class="fld-tip">可选</span></label>
               <input type="text" name="balance_url" value="${App.esc(v(src?.balance_url))}" placeholder=" ">

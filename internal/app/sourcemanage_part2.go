@@ -12,6 +12,11 @@ func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
 	if errMsg != "" {
 		return SaveSourceResult{Err: errMsg}
 	}
+	// 归一化后的地址必须回写到 in：写库两处（update/insert）用的都是
+	// in.BaseURL，而 in 是值传递，normalizeSaveSource 里改的是副本。
+	// 不回写就等于「校验的是补全后的地址、存进去的是用户原始输入」，
+	// 归一化白做。
+	in.BaseURL = n.baseURL
 	if in.ID > 0 {
 		return a.saveSourceUpdate(in, n)
 	}

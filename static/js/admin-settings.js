@@ -41,6 +41,21 @@
   let lr;
   try { lr = await Api.call('/api/admin.php?route=log_retention_settings', {}, true); }
   catch (e) { lr = { log_retain_days: 7, balance_log_retain_days: 15, default_log_days: 7, default_balance_days: 15, min_days: 1, max_days: 3650 }; }
+  // 节假日半价同理：失败按默认（仅 DeepSeek）渲染，不阻塞整页
+  let hd;
+  try { hd = await Api.call('/api/admin.php?route=holiday_settings', {}, true); }
+  catch (e) {
+    hd = {
+      mode: 'deepseek',
+      options: [
+        { v: 'deepseek', label: '仅 DeepSeek 模型（默认）' },
+        { v: 'all', label: '全站所有模型' },
+        { v: 'off', label: '关闭' },
+      ],
+      holidays: '',
+      note: '仅国庆与春节生效',
+    };
+  }
   // 质量保障开关同理：失败按设计默认值（全部只观察）渲染，不阻塞整页
   try { q = await Api.call('/api/admin.php?route=quality_settings', {}, true); }
   catch (e) {
@@ -68,7 +83,7 @@
       {
         id: 'g-funding', title: '资金与激励',
         note: '新用户进门就与钱相关的两项：注册赠额、每日签到。',
-        cards: [AdminSettingsBasics.marketingCard(m)],
+        cards: [AdminSettingsBasics.marketingCard(m), AdminSettingsHoliday.card(hd)],
       },
       {
         id: 'g-security', title: '安全与调试',
@@ -93,6 +108,7 @@
   AdminSettingsCdn.mount(view);
   AdminSettingsLogRetention.mount(view);
   AdminSettingsQuality.mount(view);
+  AdminSettingsHoliday.mount(view);
   // 命名模式/会话/营销/调试/载荷的表单与开关绑定
   AdminSettingsForms.bind(view, n);
 
