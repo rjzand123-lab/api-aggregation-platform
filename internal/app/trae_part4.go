@@ -26,7 +26,17 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 		appVersion = 1238630385922
 	}
 	function := strings.TrimSpace(strOf(cred, "function"))
-	if function == "" {
+	// "default" 不是合法槽位，一律按 solo_agent 处理（2026-11-26 修）
+	//
+	// 扫码登录曾把 function 写死成 "default"（见 trae_login.go 的同批修复）。
+	// 上游只认 solo_agent / chat_v3 / builder_v3，遇到 "default" 直接回
+	//   no function config found for appId=..., function=default
+	// 这里兜住**存量凭据**：它们已经写进库了，若只在生成端修，那些账号
+	// 必须重新扫码才能恢复。管理员不该为我们的 bug 重新登录一遍。
+	//
+	// 只改写这一个已知非法值，其它值原样透传——不排除将来上游真的
+	// 增加了名为 default 的槽位，届时删掉这一行即可。
+	if function == "" || function == "default" {
 		function = "solo_agent"
 	}
 

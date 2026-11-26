@@ -590,7 +590,21 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 		// 上游要求该头是数字版本号，0 会被判非法客户端。推理链路
 		// （trae_part4.go）另有兜底值，但这两条链路没有，取默认凭据表的同款值。
 		"appVersionCode": 20250819,
-		"function":       "default",
+		// function 必须是 solo_agent，不能写 "default"（2026-11-26 修）
+		//
+		// 这是扫码登录通道的一个真实事故：此处曾写死 "default"，而上游只认
+		// solo_agent / chat_v3 / builder_v3 这几个槽位。后果是**扫码登录得到的
+		// 账号一律不可用**，上游回：
+		//   no function config found for appId=..., function=default
+		// 而手动上传 storage.json 的账号（走 traeDefaultCredential 的 solo_agent）
+		// 一切正常 —— 表现为「有的账号能用、有的不能用」，很难联想到是生成端
+		// 写死了一个不存在的槽位。
+		//
+		// 口径与其它三处保持一致（都取 solo_agent）：
+		//   trae_part4.go   请求构造时 function 为空的兜底
+		//   trae_probe.go   目录探测的兜底
+		//   traevault_part2.go 默认凭据表
+		"function":       "solo_agent",
 		"token":          token,
 		"refreshToken":   refresh,
 		"deviceId":       st.DeviceID,
