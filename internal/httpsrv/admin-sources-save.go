@@ -5,8 +5,10 @@
 package httpsrv
 
 import (
-	"aiapigo/internal/app"
+	"log"
 	"net/http"
+
+	"aiapigo/internal/app"
 )
 
 // adminSourcesSave 保存源（含高级字段与模型能力元数据）
@@ -121,6 +123,23 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 				boolToIntVal(v), res.ID)
 		}
 		s.App.CacheClear("sources")
+		// 反代渠道：保存后立即为所有账号建签到状态行。
+		//
+		// 为什么必须在这里做（2026-11-26 用户反馈「新增账号后要手动点一键签到」）：
+		// 状态行原本只由每分钟一轮的定时调度在「首次发现账号」时创建，
+		// 保存完立刻打开明细，账号块显示「自动签到未勾选」、也没有下次签到时间，
+		// 看起来就是「这个账号没被纳入签到」。主动初始化把这段时序差抹掉。
+		//
+		// 协议以**库里刚写好的值**为准，不信前端传参：编辑普通源时 body 里
+		// 也可能是 openai/anthropic，靠前端值判断会误把非反代源当反代处理。
+		// RelayInitAccountStates 内部还会再校验一次协议是否在反代清单里。
+		proto := ""
+		if row, e := s.App.DB.QueryRow("SELECT protocol FROM api_sources WHERE id = ?", res.ID); e == nil && row != nil {
+			proto = strOf(row, "protocol")
+		}
+		if n := s.App.RelayInitAccountStates(res.ID, proto); n > 0 {
+			log.Printf("relay: 保存渠道 %d 后初始化 %d 个账号的签到状态", res.ID, n)
+		}
 	}
 	// 新源/改过的源：异步探测其字段能力（思考形态等），不阻塞保存响应。
 	//

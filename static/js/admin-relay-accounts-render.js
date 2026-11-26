@@ -177,9 +177,15 @@ const RelayAccRender = (() => {
         + (m.vision ? ' <span title="支持图片输入">🖼</span>' : '') + '</div>';
     }).join('') : '<div class="muted">该渠道暂无模型</div>';
 
+    // 批量签到设置（2026-11-26 用户反馈「要一个一个勾选保存」）：
+    // 全选/全不选 + 一次保存全部。原来每个账号块各有独立的勾选框与保存按钮，
+    // 多账号渠道要逐个点，极易漏掉某个账号（漏掉就等于它永远不自动签到）。
     const bar = it.account_supported
       ? '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;">'
         + '<button type="button" class="btn sm primary" data-ck-all data-src="' + T(it.id) + '">一键签到（全部 ' + list.length + ' 个账号）</button>'
+        + '<span class="muted">｜</span>'
+        + '<button type="button" class="btn sm ghost" data-ck-bulk="1" data-src="' + T(it.id) + '" title="把本渠道所有账号的「自动签到」勾上并保存">全选自动签到</button>'
+        + '<button type="button" class="btn sm ghost" data-ck-bulk="0" data-src="' + T(it.id) + '" title="把本渠道所有账号的「自动签到」取消并保存">全部取消</button>'
         + '<span class="muted" data-ck-all-tip></span></div>'
       : '';
     return bar

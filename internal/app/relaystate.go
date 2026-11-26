@@ -48,9 +48,19 @@ type RelayState struct {
 }
 
 // RelayStateDefaults 默认值（与 PHP relay_state_defaults 一致）
+//
+// CheckinEnabled 默认 **1**（2026-11-26 改）：
+// 反代账号的自动签到本来就是「默认开启」的产品语义（cron 首次发现时会写
+// checkin_enabled=1），但状态行尚未建立时（刚新增账号、cron 还没跑到）
+// 这里返回 0，前端账号块就显示「自动签到未勾选」——管理员以为要手动开，
+// 于是逐个勾选保存。默认值与「首次发现」口径保持一致，消除这段错觉。
+//
+// 注意：这只是**未建行时的展示默认值**；已存在的状态行以库里的值为准，
+// 管理员手动关掉的签到不会被这里改回来。
 func RelayStateDefaults(accountKey string) RelayState {
 	return RelayState{
 		AccountKey:       accountKey,
+		CheckinEnabled:   1,
 		CheckinStart:     "00:00",
 		CheckinEnd:       "23:59",
 		LastCheckinState: "",

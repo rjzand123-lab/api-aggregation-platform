@@ -55,9 +55,12 @@
     view.querySelectorAll('.cell-fold').forEach(td => td.addEventListener('click', () => {
       td.classList.toggle('fold-open');
     }));
-    // 明细行展开：默认 display:none，点主行「模型数」切换（与模型管理页渠道明细同一写法）
-    view.querySelectorAll('[data-ex]').forEach(btn => btn.addEventListener('click', () => {
-      const det = btn.closest('tr').nextElementSibling;
+    // 明细行展开：默认 display:none，点主行切换。
+    // 2026-11-26：入口从「只有模型数按钮」扩到账号列 / 积分列 / 模型数列
+    // 三格（都带 data-ex），整格可点——管理员的直觉是「点账号看账号明细」。
+    // closest('tr') 对 td/button 都成立，故选择器无需区分。
+    view.querySelectorAll('[data-ex]').forEach(cell => cell.addEventListener('click', () => {
+      const det = cell.closest('tr').nextElementSibling;
       if (det && det.hasAttribute('data-detail')) {
         det.style.display = det.style.display === 'none' ? '' : 'none';
       }

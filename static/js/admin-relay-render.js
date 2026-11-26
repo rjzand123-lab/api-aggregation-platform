@@ -14,19 +14,29 @@ const RelayRender = (() => {
   const num = v => (v === null || v === undefined || v === '') ? '—'
     : String(Math.round(Number(v) * 100) / 100);
 
-  /** ① 反代渠道单行：账号列 = 每个账号 + 它自己的剩余积分（展开前也能看） */
+  /**
+   * ① 反代渠道单行：账号列 = 每个账号 + 它自己的剩余积分（展开前也能看）
+   *
+   * 展开入口（2026-11-26 用户反馈「为什么要点模型数才能看账号明细」）：
+   * 原来只有「模型数」那格是按钮，而账号/积分明明就在旁边却点不动——
+   * 管理员的直觉是「点账号看账号明细」。现在账号列、积分列、模型数列
+   * 三格都可点（都带 data-ex），整格命中，不必瞄准小按钮。
+   */
   function sourceRow(it) {
     const on = !!it.enabled;
+    // 整格可点：cursor + title 提示，避免看起来像静态文本
+    const exCell = (inner, title) =>
+      '<td data-ex="1" style="cursor:pointer;" title="' + T(title) + '">' + inner + '</td>';
     return '<tr>' +
       '<td><b>' + T(it.name) + '</b><div class="muted">优先级 ' + T(it.priority) + '</div></td>' +
       '<td><span class="badge sm mid">' + T(it.protocol_name) + '</span>' +
       '<div class="muted">' + T(it.protocol) + '</div></td>' +
-      '<td>' + RelayAccRender.accountCell(it) + '</td>' +
-      '<td>' + RelayAccRender.creditCell(it) + '</td>' +
+      exCell(RelayAccRender.accountCell(it), '点击展开/收起账号与模型明细') +
+      exCell(RelayAccRender.creditCell(it), '点击展开/收起账号与模型明细') +
       '<td class="cell-fold mono" title="点击展开/收起完整URL">' + T(it.base_url) + '</td>' +
       '<td><span class="badge ' + (it.key_count ? 'on' : 'off') + '">' + T(it.key_count) + ' 个密钥</span></td>' +
-      '<td><button type="button" class="btn sm ghost" data-ex="1" title="展开/收起账号与模型明细">' +
-      T(it.model_count || 0) + '</button></td>' +
+      exCell('<span class="badge off sm">' + T(it.model_count || 0) + '</span>',
+        '点击展开/收起账号与模型明细') +
       '<td><span class="badge ' + (on ? 'on' : 'off') + ' relay-status" data-id="' + T(it.id) +
       '" style="cursor:pointer;" title="点击切换启用/停用">' + (on ? '启用' : '停用') + '</span></td>' +
       '<td><div class="row-actions">' +
