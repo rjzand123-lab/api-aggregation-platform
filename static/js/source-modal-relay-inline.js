@@ -60,14 +60,27 @@ const SourceModalRelayInline = (() => {
       onModels: list => { if (c.mergeModels) c.mergeModels(list); },
       onCredential: (json, note) => {
         const list = document.getElementById('skey-list');
-        let first = list && list.querySelector('.skey-row .skey-val');
+        if (!list) return;
+
+        // 列表为空（新增渠道、或用户删光了所有行）时先建一行。
+        //
+        // 这就是「上传解析成功但账号列表里看不到账号」的真正原因：
+        // 原实现直接 `if (!first) return`，而新增渠道时 #skey-list 里
+        // 一个 .skey-row 都没有 → first 为 null → 直接返回，凭据既不填入
+        // 也不建行，界面上什么都没发生（连报错都没有）。
+        //
+        // 修法：没有行就点一次「＋ 添加账号」，复用既有的建行逻辑
+        // （它会把身份/积分/设备/签到子模块一并挂好），再取第一行。
+        let first = list.querySelector('.skey-row .skey-val');
+        if (!first) {
+          const add = document.getElementById('skey-add');
+          if (add) add.click();
+          first = list.querySelector('.skey-row .skey-val');
+        }
         if (!first) return;
+
         // 第一行已有值且这次是登录/扫码拿到的新凭据 → 追加一行账号
         // （旧账号保留，便于多账号并存）
-        //
-        // 新增渠道时第一行为空：凭据直接填进第一行，这一行就是第一个账号。
-        // 不再额外预置空行——预置会让「新增渠道」一打开就多出一个空账号，
-        // 用户不填就保存会存下一条空凭据。
         if (first.value.trim() && !manualTyping) {
           const before = list.querySelectorAll('.skey-row').length;
           const add = document.getElementById('skey-add');

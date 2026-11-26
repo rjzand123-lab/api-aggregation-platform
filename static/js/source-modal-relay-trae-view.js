@@ -14,6 +14,9 @@ const RelayTraeView = (() => {
     </div>
     <p class="hint" style="margin:6px 0 0;font-size:12px;">
       点上方按钮打开授权页，用手机/浏览器登录后凭据自动填入；设备身份由本站生成并保存，可长期自动续期。</p>
+    <p class="hint" style="margin:6px 0 0;font-size:12px;opacity:.8;">
+      ⚠ 扫码需要先在你电脑上运行本机中转（Trae 授权页只接受 127.0.0.1 回调）：
+      <span class="mono">node scripts/trae-login-bridge.mjs --server https://api.yiqion.cn</span></p>
 
     <div class="row" style="margin-top:14px;">
       <div><label>① storage.json（凭据）</label>

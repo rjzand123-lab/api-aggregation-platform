@@ -91,6 +91,22 @@ type traeLoginState struct {
 	SourceID int `json:"sid"`
 }
 
+// traePluginVersion 授权页要求的 plugin_version
+//
+// 官方取 product.json 的 tronBuildVersion（CN 版 3.4.24 对应 "2.3.106768"），
+// 不是 "local"——"local" 只在源码/dev 环境出现。
+//
+// 做成配置项（settings.trae_plugin_version）而不是硬编码：客户端升级后
+// 这个值会变，而写死会让扫码在某次客户端更新后突然失效。
+func traePluginVersion(a *App) string {
+	v := strings.TrimSpace(a.SettingGet("trae_plugin_version", ""))
+	if v == "" {
+		// 兜底用已知的 CN 稳定版值，避免空参数被授权页判非法
+		v = "2.3.106768"
+	}
+	return v
+}
+
 // traeMachineID 生成 MachineID（64 位 hex）
 //
 // 官方取值：SHA256(主网卡 MAC) 的 hex 串，首次算完写进 storage.json 的
@@ -269,7 +285,7 @@ func (a *App) TraeIDEVersion() string {
 // TraeLoginStart 发起扫码登录，返回授权链接
 //
 // publicBase 是 HTTP 层按请求推导的候选地址（可能为空或内网），
-// 最终采用哪个由 traeLoginCallbackURL 决定：**配置优先**。
+// 回调地址固定为本机回环（见 traeLoginCallbackURL 注释）。
 //
 // 为什么把优先级放在这里而不是 HTTP 层：配置（settings.site_url）是管理员
 // 的明确意图，必须压过任何请求头推导。放在 HTTP 层时，只要调用方直接传
@@ -291,16 +307,25 @@ func (a *App) TraeLoginStart(sourceID int, publicBase string) (map[string]any, s
 	devInfo := traeBuildDeviceInfo(deviceID, machineID, pubPEM, ideVer)
 
 	// 回调地址：走本站普通接口（不起临时端口，见文件头注释）
-	callback := a.traeLoginCallbackURL(publicBase)
+	callback := a.traeLoginCallbackURL()
 	if callback == "" {
 		return nil, "无法确定本站公网地址：请用公网域名访问后台，或在系统设置里填写「站点地址」" +
 			"（当前通过内网 IP 访问时，Trae 授权页打不开该回调地址）"
 	}
 
+	// 参数逐字对齐客户端 buildLoginUrl（缺一个都可能被授权页判定为非法）：
+	//   login_version / auth_from / login_channel / plugin_version / auth_type
+	//   client_id / redirect / login_trace_id / auth_callback_url
+	//   machine_id / device_id / 一组 x_* / code_challenge(+method)
+	//   loginScope / doubao_passport
+	osInfo := traeOSInfo()
 	q := []string{
 		"login_version=1",
 		"auth_from=trae",
 		"login_channel=native_ide",
+		// plugin_version 官方取 tronBuildVersion（product.json 里是 2.3.106768），
+		// 不是 "local"（"local" 只在源码/dev 环境出现）
+		"plugin_version=" + traePluginVersion(a),
 		"auth_type=local",
 		"client_id=" + traeLoginClientID,
 		"redirect=0",
@@ -308,9 +333,18 @@ func (a *App) TraeLoginStart(sourceID int, publicBase string) (map[string]any, s
 		"auth_callback_url=" + urlQueryEscape(callback),
 		"machine_id=" + machineID,
 		"device_id=" + deviceID,
+		// x_* 是客户端 querystring.stringify 的一组设备上下文
+		"x_device_id=" + deviceID,
+		"x_machine_id=" + machineID,
+		"x_device_brand=",
+		"x_device_type=" + osInfo,
+		"x_os_version=",
+		"x_app_version=" + ideVer,
+		"x_app_type=stable",
 		"code_challenge=" + challenge,
 		"code_challenge_method=S256",
 		"loginScope=toc",
+		"doubao_passport=1",
 	}
 	authURL := traeLoginHost + "/authorization?" + strings.Join(q, "&")
 
@@ -548,25 +582,26 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 	}, ""
 }
 
-// traeLoginCallbackURL 本站接收登录回调的地址
+// traeLoginCallbackURL 授权回调地址（**本机回环**，不是本站地址）
 //
-// 优先级：settings.site_url（管理员显式配置）→ 传入的 publicBase（请求推导）。
+// Trae 授权页只接受 http://127.0.0.1:<port>/authorize，理由有三（均为客户端
+// 源码里的硬事实）：
+//   1. 客户端 buildLoginUrl 里回调地址是写死的 `http://127.0.0.1:${i}/authorize`
+//   2. 配套的本地 HTTP 服务只 `listen(0, "127.0.0.1")`，公网连不进来
+//   3. i18n 文案明确写着 "回调地址不合法，仅允许本地地址"
 //
-// 为什么配置必须优先：回调地址要交给 Trae 授权页，它和用户手机都得能打开。
-// 管理员通过内网 IP（如 192.168.2.4）访问后台时，请求 Host 推导出内网地址，
-// Trae 直接判为不可用并报「网络错误」。配置项是管理员的明确意图，压过推导。
+// 所以服务器部署**不能**把本站地址当回调——那必然被授权页拒绝，表现为
+// 「网络错误，请刷新页面重试」。正确做法是在用户电脑上跑一个本机中转
+// （scripts/trae-login-bridge.mjs），由它接收 127.0.0.1 回调后转交本站。
 //
-// 为什么不起临时端口：服务器在宝塔/nginx 后面，临时端口会被防火墙挡，
-// 且进程重启后端口变化会让功能时灵时不灵——走现有 HTTP 入口最稳。
-func (a *App) traeLoginCallbackURL(publicBase string) string {
-	base := strings.TrimRight(strings.TrimSpace(a.SettingGet("site_url", "")), "/")
-	if base == "" {
-		base = strings.TrimRight(strings.TrimSpace(publicBase), "/")
+// 端口可配置（settings.trae_bridge_port，默认 34567），必须与中转脚本
+// 启动时的 --port 一致。
+func (a *App) traeLoginCallbackURL() string {
+	port := a.SettingInt("trae_bridge_port", 34567)
+	if port < 1024 || port > 65535 {
+		port = 34567
 	}
-	if base == "" {
-		return ""
-	}
-	return base + "/api/admin.php?route=trae_login_callback"
+	return "http://127.0.0.1:" + itoa(port) + "/authorize"
 }
 
 // urlQueryEscape URL 查询参数转义（避免引入额外依赖时的最小实现）

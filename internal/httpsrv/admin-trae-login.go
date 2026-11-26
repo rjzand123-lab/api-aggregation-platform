@@ -189,6 +189,35 @@ func (s *Server) adminTraeLoginCallback(w http.ResponseWriter, r *http.Request) 
 	writeHTML(w, traeLoginCallbackHTML(ok, msg))
 }
 
+// adminTraeLoginBridge 本机中转提交 AuthCode 的入口
+//
+// 调用方是用户电脑上跑的 scripts/trae-login-bridge.mjs（**没有后台会话**），
+// 所以不能要求登录态与 CSRF。安全性由一次性 state 保证：中转只是把
+// 浏览器回调的原始 query 原样转来，伪造者必须猜中 crypto/rand 生成的
+// state 才能影响会话，而换 token 还需要服务端持有的 PKCE verifier。
+//
+// 与 adminTraeLoginCallback 的区别：那个是给「回调直接打到本站」用的
+// （已废弃，因为 Trae 只允许 127.0.0.1 回调）；这个是给本机中转用的，
+// 返回 JSON 而不是 HTML（中转脚本需要判断成功与否）。
+func (s *Server) adminTraeLoginBridge(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if msg := decodeBodyInto(r, &body); msg != "" {
+		apiErr(w, msg, 400)
+		return
+	}
+	rawQuery := strings.TrimSpace(strOf(body, "raw_query"))
+	if rawQuery == "" {
+		apiErr(w, "缺少 raw_query", 400)
+		return
+	}
+	ok, msg := s.App.TraeLoginCallback(rawQuery)
+	if !ok {
+		apiErr(w, msg, 400)
+		return
+	}
+	apiOK(w, map[string]any{"message": msg})
+}
+
 // traeLoginCallbackHTML 回调结果页（极简内联样式，不依赖任何静态资源）
 //
 // 为什么不用 JSON：这是浏览器直接打开的页面，用户需要一个能看懂的提示。
