@@ -43,15 +43,27 @@ const ModelCapabilityUI = (() => {
     // 结构必须是 input 在前、label 在后（CSS 用相邻兄弟选择器 + :placeholder-shown），
     // 且 input 的 placeholder 必须是「一个空格」——空串会让 :placeholder-shown
     // 恒为 false，标签就永远浮着不落回中间。
+    // step 必须用 any（2026-11-26 修复「反代渠道保存点了没反应」）
+    //
+    // 原来写的是 step="1000" / step="256"：HTML 的原生校验要求输入值必须是
+    // step 的整数倍。管理员填 50000（最大输出，50000/256=195.31）或 65536
+    // （上下文窗口，/1000 不整除）时表单就判定 invalid，浏览器**静默阻止
+    // 提交**——而且这两个控件在折叠区里不可聚焦，连「请填写有效值」的气泡
+    // 都弹不出来，控制台只有一句 "An invalid form control with name='' is
+    // not focusable"。表现为「保存按钮点了完全没反应」。
+    //
+    // 这两个字段本质是「任意非负整数」（token 数），没有任何步进语义，
+    // 所以 step="any" 才是正确表达。min/max 仍保留做范围校验。
+    // 同一坑在 context_budget_chars 上已踩过一次，见 source-modal-relayentry-frag3.js。
     return `
       <span class="flabel">
-        <input type="number" class="mi-ctxw-input" data-i="${i}" min="0" max="20000000" step="1000"
+        <input type="number" class="mi-ctxw-input" data-i="${i}" min="0" max="20000000" step="any"
           placeholder=" " value="${cap.context_window ? +cap.context_window : ''}"
           title="模型上下文窗口（token，如 128000）。留空=未知：上下文模块对该模型走「透明模式」，绝不裁剪">
         <label>上下文窗口</label>
       </span>
       <span class="flabel">
-        <input type="number" class="mi-maxout-input" data-i="${i}" min="0" max="1000000" step="256"
+        <input type="number" class="mi-maxout-input" data-i="${i}" min="0" max="1000000" step="any"
           placeholder=" " value="${cap.max_output_tokens ? +cap.max_output_tokens : ''}"
           title="最大输出 token（如 8192）。留空=未知：预算计算只按客户端 max_tokens 预留">
         <label>最大输出</label>

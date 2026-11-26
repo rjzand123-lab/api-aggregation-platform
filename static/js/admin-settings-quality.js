@@ -69,7 +69,10 @@ const AdminSettingsQuality = (() => {
 
         <div>
           <label>超限告警阈值（估算 token）</label>
-          <input type="number" id="quality-warn-tokens" min="1" max="100000000" step="10000"
+          <!-- step="any" 而不是 10000：原生校验要求值是 step 整数倍，
+               填 250000 这类常见阈值（不整除）时表单直接判定 invalid，
+               浏览器静默拦住保存且不给提示。这是任意整数阈值，无步进语义。 -->
+          <input type="number" id="quality-warn-tokens" min="1" max="100000000" step="any"
             value="${+s.context_guard_warn_tokens || 200000}" style="max-width:220px;">
           <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">
             估算总量超过该值即记一条告警（写进日志的 MSG-DIAG 与 PHP error_log）。
