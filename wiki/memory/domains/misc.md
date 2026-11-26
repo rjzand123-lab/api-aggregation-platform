@@ -339,3 +339,12 @@
 - **文件**：static/js/admin-settings-quality.js
 - **文件**：static/js/source-modal-relayentry-frag3.js
 - **更新**：2026-11-26
+
+## 反代账号签到状态行的创建与幂等规则
+- **结论**：**反代账号签到状态行的创建时机**：`relay_account_state` 行由两处创建——①每分钟一轮的 `RelayCronRun`（`relaycron_part3.go`，判据 `st.Protocol == ""` 即「首次发现」）②保存渠道后主动调 `App.RelayInitAccountStates(sourceID, protocol)`（`internal/app/relayinit.go`）。②是 2026-11-26 为解决「新增账号后要手动点一键签到」加的：只靠 ① 时，保存完立刻打开明细会看到「自动签到未勾选、无下次签到时间」，因为 cron 还没跑到。两处口径必须一致（`checkin_enabled=1` + `RelayScheduleNext(now,"00:00","23:59")` 随机排期）。**幂等铁律**：`RelayInitAccountStates` 遇到已有状态行（`st.Protocol != ""`）只补协议，绝不覆盖 `checkin_enabled` —— 管理员手动关掉的签到不能被一次保存重新打开。`RelayStateDefaults().CheckinEnabled` 已改为 1（未建行时的展示默认值，让前端首次渲染就显示已勾选），但 `relaycron_part3.go` 的入队条件 `CheckinEnabled==1 && NextCheckinAt!=nil` 中 `NextCheckinAt` 才是真正的门闩，故默认值改 1 不会导致误签。协议参数须以库里实际值为准，不能信前端 body（普通源弹窗也发 protocol=openai/anthropic）。
+- **依据**：relayinit.go 新增 RelayInitAccountStates；RelayStateDefaults.CheckinEnabled 改 1
+- **文件**：internal/app/relayinit.go
+- **文件**：internal/app/relaystate.go
+- **文件**：internal/app/relaycron_part3.go
+- **文件**：internal/httpsrv/admin-sources-save.go
+- **更新**：2026-11-26
