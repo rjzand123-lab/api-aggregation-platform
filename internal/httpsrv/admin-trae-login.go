@@ -16,6 +16,7 @@ package httpsrv
 import (
 	"html"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"aiapigo/internal/app"
@@ -174,24 +175,17 @@ func (s *Server) adminTraeLoginPoll(w http.ResponseWriter, r *http.Request) {
 // 这个接口被用户浏览器直接打开（不是 XHR），所以返回 HTML 而不是 JSON——
 // 返回 JSON 会让用户看到一个裸 JSON 页面，不知道发生了什么。
 //
-// 参数来自查询串（浏览器跳转只能带 query）：
-//
-//	state  我们发起时生成的一次性随机串
-//	code   授权码（成功时）
-//	error_code / error_msg  失败时上游带回
+// 把**原始查询串**整体交给 App 层解析（不在这里挑字段）：
+// 官方回调里授权码藏在 authCodeInfo 这个 JSON 字符串里，而不是裸 code 参数；
+// 且需要先 decodeURIComponent 一次再解析。这些细节集中在 TraeLoginCallback，
+// HTTP 层只负责把原始串递过去。
 func (s *Server) adminTraeLoginCallback(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	state := strings.TrimSpace(q.Get("state"))
-	code := strings.TrimSpace(q.Get("code"))
-	errCode := strings.TrimSpace(q.Get("error_code"))
-	errMsg := strings.TrimSpace(q.Get("error_msg"))
-
-	// 兼容上游把参数塞在 trace 里的情形：优先用显式 state
-	if state == "" {
-		state = strings.TrimSpace(q.Get("login_trace_id"))
+	rawQuery := r.URL.RawQuery
+	// 少数网关会把整串再包一层，这里解一次便于 App 层统一处理
+	if d, err := url.QueryUnescape(rawQuery); err == nil && d != "" && strings.Contains(d, "=") {
+		rawQuery = d
 	}
-
-	ok, msg := s.App.TraeLoginCallback(state, code, errCode, errMsg)
+	ok, msg := s.App.TraeLoginCallback(rawQuery)
 	writeHTML(w, traeLoginCallbackHTML(ok, msg))
 }
 

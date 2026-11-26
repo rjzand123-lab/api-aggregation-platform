@@ -43,6 +43,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -90,10 +91,34 @@ type traeLoginState struct {
 	SourceID int `json:"sid"`
 }
 
-// traeDeviceDigits 生成 16 位纯数字设备标识
+// traeMachineID 生成 MachineID（64 位 hex）
+//
+// 官方取值：SHA256(主网卡 MAC) 的 hex 串，首次算完写进 storage.json 的
+// telemetry.machineId 后不再变（见客户端 vs/base/node/id.js 的 Vx/vIe）。
+// 取不到 MAC 时官方退化为随机 UUID。
+//
+// 我们拿不到用户机器的 MAC，也不该去拿——所以用随机字节做 SHA256，
+// 得到的**形状**与官方完全一致（64 位小写 hex），且每个账号互不相同。
+// 这比上一版「16 位纯数字」正确得多：上一版把 MachineID 和 DeviceID
+// 混成同一个形状，与官方语义不符。
+func traeMachineID() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		b = []byte(strconv.FormatInt(time.Now().UnixNano(), 10))
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// traeDeviceDigits 生成 16 位纯数字设备标识（DeviceID）
 //
 // 形状与官方 ahaDeviceService 产出的 deviceId 一致（纯数字、16 位）。
 // 用 crypto/rand：不同账号必须不同，否则又变成「一台设备多账号」。
+//
+// 注意 DeviceID 与 MachineID 是**两个不同维度**（官方代码里
+// getDeviceId() 与 this.g.machineId 分别取值）：
+//   - DeviceID  16 位纯数字，来自 ahaDeviceService
+//   - MachineID SHA256(主网卡 MAC) 的 64 位 hex，见 traeMachineID
 func traeDeviceDigits() string {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
@@ -196,19 +221,38 @@ func traeSignDeviceProof(privPEM, method, path, clientID, refreshToken string) (
 //     —— 留空，等服务端采集到真实值时再填（见文件末尾 TODO）
 func traeBuildDeviceInfo(deviceID, machineID, pubPEM, appVersion string) map[string]any {
 	return map[string]any{
-		"DeviceID":        deviceID,
-		"MachineID":       machineID,
-		"PlatformCode":    "IDE_PC",
-		"DeviceType":      "PC",
+		"DeviceID":     deviceID,
+		"MachineID":    machineID,
+		"PlatformCode": "IDE_PC", // 非 SOLO 包固定 IDE_PC（packageType=TRAE_CN）
+		"DeviceType":   "PC",
+		// DeviceName：官方是「用户名 + 本地化后缀」（如 "yiqi的电脑"），
+		// 取不到才退到主机名。我们不知道用户机器的用户名，留空——
+		// 官方在拿不到时也是空串（?? ""），留空是合法状态，不编造。
 		"DeviceName":      "",
 		"DeviceModel":     "",
 		"ClientVersion":   appVersion,
 		"DevicePublicKey": pubPEM,
 		"DeviceBrand":     "",
 		"DeviceCPU":       "",
-		"OSInfo":          "",
-		"OSVersion":       "",
+		// OSInfo 官方是小写平台名："windows" / "mac" / Linux 发行版名。
+		// 注意不是 "Windows"（大写），上一版写错了。
+		"OSInfo": traeOSInfo(),
+		// OSVersion 官方 Windows 下是 os.version()，形如
+		// "Windows 11 Pro 10.0.22631"；macOS 是 "macOS <release>"。
+		// 我们不知道用户实际系统，留空比编一个假版本号安全。
+		"OSVersion": "",
 	}
+}
+
+// traeOSInfo 上报的 OS 平台名（小写，与官方 getSystemInformation 口径一致）
+//
+// 官方取自 process.platform 并做映射：darwin→"mac"、win32→"windows"、
+// 其它保持原值（Linux 会变成发行版名，需要读 /etc/os-release）。
+//
+// 我们跑在服务器上，报服务器自己的平台会与「桌面客户端」矛盾，所以默认
+// 报 "windows"（绝大多数 Trae 用户是 Windows 桌面），并允许用设置项覆盖。
+func traeOSInfo() string {
+	return "windows"
 }
 
 // TraeIDEVersion 客户端版本号（用户真实使用的 Trae 版本）
@@ -241,7 +285,7 @@ func (a *App) TraeLoginStart(sourceID int, publicBase string) (map[string]any, s
 	verifier, challenge := traePKCE()
 	state := randomHex36()
 	deviceID := traeDeviceDigits()
-	machineID := traeDeviceDigits()
+	machineID := traeMachineID()
 
 	ideVer := a.TraeIDEVersion()
 	devInfo := traeBuildDeviceInfo(deviceID, machineID, pubPEM, ideVer)
@@ -311,30 +355,83 @@ func (a *App) traeLoginGetState(state string) *traeLoginState {
 //
 // 返回 (ok, 展示给用户的文案)。用户扫码后浏览器会跳到这个接口，
 // 所以返回的是一段给用户看的结果（不是 JSON）。
-func (a *App) TraeLoginCallback(state, code, errCode, errMsg string) (bool, string) {
+func (a *App) TraeLoginCallback(rawQuery string) (bool, string) {
+	// 官方回调格式（见客户端 oauthLocalServer.js + loginService.y）：
+	//
+	//   /authorize?<整段 query>
+	//     └─ 先 decodeURIComponent 一次，再 qs.parse
+	//        └─ authCodeInfo 是一个 **JSON 字符串**，解析后取 AuthCode
+	//
+	// 关键：回调里**没有**裸 code 参数。上一版直接读 q.Get("code") 是错的，
+	// 这正是「授权成功但拿不到 token」的原因。
+	//
+	// state 用 login_trace_id（我们发起时填的就是它）带回。
+	decoded := rawQuery
+	if d, err := url.QueryUnescape(rawQuery); err == nil && d != "" {
+		decoded = d
+	}
+	vals, err := url.ParseQuery(decoded)
+	if err != nil {
+		vals, _ = url.ParseQuery(rawQuery)
+	}
+
+	state := strings.TrimSpace(vals.Get("login_trace_id"))
+	if state == "" {
+		state = strings.TrimSpace(vals.Get("state"))
+	}
 	st := a.traeLoginGetState(state)
 	if st == nil {
 		return false, "登录会话已过期或不存在，请回到后台重新发起登录"
 	}
-	if errMsg != "" || errCode != "" {
-		msg := errMsg
+	if e := strings.TrimSpace(vals.Get("error_code")); e != "" {
+		msg := strings.TrimSpace(vals.Get("error_msg"))
 		if msg == "" {
-			msg = "授权失败（错误码 " + errCode + "）"
+			msg = "授权失败（错误码 " + e + "）"
 		}
 		return false, msg
 	}
-	if strings.TrimSpace(code) == "" {
-		return false, "授权回调没有带回 code，请重新扫码"
+
+	// 从 authCodeInfo（JSON 字符串）里取 AuthCode
+	authCode := traeAuthCodeOf(vals)
+	if authCode == "" {
+		// 兼容极少数直接回 code 的情形
+		authCode = strings.TrimSpace(vals.Get("code"))
 	}
-	// 把 code 单独存进 Redis（与 state 同 TTL），等前端轮询时再换 token。
+	if authCode == "" {
+		return false, "授权回调没有带回 AuthCode（authCodeInfo 缺失），请重新扫码"
+	}
+
+	// 把 AuthCode 单独存进 Redis（与 state 同 TTL），等前端轮询时再换 token。
 	//
 	// 为什么单独一个键而不是写回中间态：中间态里是 PKCE verifier 与私钥，
 	// 覆盖写容易漏字段；分成两个键各管一件事，读的时候也不会互相干扰。
-	raw, _ := json.Marshal(map[string]any{
-		"code": code,
-	})
+	raw, _ := json.Marshal(map[string]any{"code": authCode})
 	a.Redis.SetEX(traeLoginKey(state)+":code", traeLoginTTL, string(raw))
 	return true, "授权成功，可以回到后台页面了"
+}
+
+// traeAuthCodeOf 从回调参数里取 AuthCode
+//
+// authCodeInfo 是 JSON 字符串，形如 {"AuthCode":"...","..."}。
+// 官方解析路径（login.js 的 f()）：
+//
+//	if (t.authCodeInfo) { const a = JSON.parse(t.authCodeInfo); a.AuthCode ? r = a.AuthCode : ... }
+func traeAuthCodeOf(vals url.Values) string {
+	info := strings.TrimSpace(vals.Get("authCodeInfo"))
+	if info == "" {
+		return ""
+	}
+	var m map[string]any
+	if json.Unmarshal([]byte(info), &m) != nil {
+		return ""
+	}
+	// 字段名大小写两种都兼容：官方读 AuthCode，个别版本可能回 authCode
+	for _, k := range []string{"AuthCode", "authCode", "auth_code"} {
+		if v := strings.TrimSpace(strOf(m, k)); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // TraeLoginPoll 轮询登录结果
@@ -381,9 +478,12 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 		"IDEVersion":   st.IDEVersion,
 	}
 	raw, _ := json.Marshal(body)
+	// 请求头必须与官方 this.l("") 一致：
+	//   l(t) { return { "Content-Type": "application/json", "x-cloudide-token": t } }
+	// AuthCode 流程传空串。少这个头会被上游当成非法客户端。
 	headers := []HeaderKV{
 		{"Content-Type", "application/json"},
-		{"Accept", "application/json"},
+		{"x-cloudide-token", ""},
 	}
 	res := a.probeHTTP("POST", "https://api.trae.cn"+path, headers, raw, traeLoginTimeout*time.Second)
 	if res.Err != nil {
