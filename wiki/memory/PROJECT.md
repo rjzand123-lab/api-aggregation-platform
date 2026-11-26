@@ -672,3 +672,11 @@
 - **文件**：internal/app/failover_keys.go
 - **文件**：static/js/admin-relay-recover-text.js
 - **更新**：2026-11-26
+
+## 数字输入 step 不匹配导致保存被静默拦截
+- **结论**：**数字输入框的 step 必须与「值的语义」匹配，否则原生校验静默拦截整个表单提交**。HTML 规范要求 `type=number` 的值 = min + n*step；写 `step="256"` 而管理员填 50000（50000/256=195.3125）或 `step="1000"` 填 65536，表单即判定 invalid，浏览器**静默阻止 submit**——若该控件还在折叠区/不可聚焦，连「请填写有效值」气泡都弹不出来，控制台只留一句 `An invalid form control with name='' is not focusable`，表现为「保存按钮点了完全没反应、零提示」。凡语义是「任意整数」（token 数、阈值、字符数）一律用 `step="any"`，min/max 保留做范围校验；只有真有步进语义（价格 step=0.01、天数 step=1）才写具体步长。已踩过的三处：`context_budget_chars`、`mi-ctxw-input`（上下文窗口）、`mi-maxout-input`（最大输出）、`quality-warn-tokens`（超限告警阈值）。排查「点保存没反应」时，先看控制台有无 `invalid form control ... not focusable`，再看 `form.checkValidity()`。
+- **依据**：model-capability-ui.js 两个 token 输入框 step 改为 any；同坑历史见 context_budget_chars
+- **文件**：static/js/model-capability-ui.js
+- **文件**：static/js/admin-settings-quality.js
+- **文件**：static/js/source-modal-relayentry-frag3.js
+- **更新**：2026-11-26
