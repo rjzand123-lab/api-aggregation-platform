@@ -122,7 +122,13 @@ const SourceAccountTest = (() => {
       sourceId: (opt && opt.sourceId) || 0,
     };
     const list = document.getElementById('skey-list');
-    if (!list || list.dataset.testBound === '1') return;
+    if (!list) {
+      // 容器不在：说明调用发生在弹窗 DOM 就绪之前，按钮会点了没反应。
+      // 打印出来便于定位（而不是静默失败）。
+      console.warn('[SourceAccountTest] 找不到 #skey-list，测试按钮未接线');
+      return;
+    }
+    if (list.dataset.testBound === '1') return;
     list.dataset.testBound = '1';
     list.addEventListener('click', ev => {
       const btn = ev.target && ev.target.closest ? ev.target.closest('[data-test-btn]') : null;
@@ -130,6 +136,8 @@ const SourceAccountTest = (() => {
       ev.preventDefault();
       run(btn);
     });
+    // 接线成功标记：按钮上挂 data-test-ready，方便在开发者工具里确认是否已生效
+    list.querySelectorAll('[data-test-btn]').forEach(b => { b.dataset.testReady = '1'; });
   }
 
   /** 模型列表变化时更新（弹窗里勾选/取消勾选后不用重新绑事件） */
