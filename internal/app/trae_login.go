@@ -198,9 +198,12 @@ func traeBuildDeviceInfo(deviceID, machineID, pubPEM, appVersion string) map[str
 
 // TraeLoginStart 发起扫码登录，返回授权链接
 //
-// publicBase 是本站对外可访问的地址（如 https://api.example.com），
-// 由 HTTP 层按「配置优先、否则取请求 Host」推导后传入——回调地址必须是
-// 用户浏览器能打开的地址，不能是 127.0.0.1。
+// publicBase 是 HTTP 层按请求推导的候选地址（可能为空或内网），
+// 最终采用哪个由 traeLoginCallbackURL 决定：**配置优先**。
+//
+// 为什么把优先级放在这里而不是 HTTP 层：配置（settings.site_url）是管理员
+// 的明确意图，必须压过任何请求头推导。放在 HTTP 层时，只要调用方直接传
+// publicBase 就会绕过配置——实测踩过：内网 IP 被当成回调地址。
 //
 // 返回 (data, errMsg)；data 含 state / authUrl / ttl。
 // 中间态（PKCE verifier + 私钥 + 设备信息）写 Redis，等回调时取用。
@@ -217,9 +220,10 @@ func (a *App) TraeLoginStart(sourceID int, publicBase string) (map[string]any, s
 	devInfo := traeBuildDeviceInfo(deviceID, machineID, pubPEM, "")
 
 	// 回调地址：走本站普通接口（不起临时端口，见文件头注释）
-	callback := traeLoginCallbackURL(publicBase)
+	callback := a.traeLoginCallbackURL(publicBase)
 	if callback == "" {
-		return nil, "无法确定本站访问地址，请检查站点配置或通过正式域名访问后台"
+		return nil, "无法确定本站公网地址：请用公网域名访问后台，或在系统设置里填写「站点地址」" +
+			"（当前通过内网 IP 访问时，Trae 授权页打不开该回调地址）"
 	}
 
 	q := []string{
@@ -418,14 +422,19 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 
 // traeLoginCallbackURL 本站接收登录回调的地址
 //
-// 优先用 settings.site_url（管理员显式配置的对外地址），否则用传入的
-// publicBase（HTTP 层按请求 Host + 协议推导）。
+// 优先级：settings.site_url（管理员显式配置）→ 传入的 publicBase（请求推导）。
+//
+// 为什么配置必须优先：回调地址要交给 Trae 授权页，它和用户手机都得能打开。
+// 管理员通过内网 IP（如 192.168.2.4）访问后台时，请求 Host 推导出内网地址，
+// Trae 直接判为不可用并报「网络错误」。配置项是管理员的明确意图，压过推导。
 //
 // 为什么不起临时端口：服务器在宝塔/nginx 后面，临时端口会被防火墙挡，
 // 且进程重启后端口变化会让功能时灵时不灵——走现有 HTTP 入口最稳。
-func traeLoginCallbackURL(publicBase string) string {
-	base := strings.TrimSpace(publicBase)
-	base = strings.TrimRight(base, "/")
+func (a *App) traeLoginCallbackURL(publicBase string) string {
+	base := strings.TrimRight(strings.TrimSpace(a.SettingGet("site_url", "")), "/")
+	if base == "" {
+		base = strings.TrimRight(strings.TrimSpace(publicBase), "/")
+	}
 	if base == "" {
 		return ""
 	}

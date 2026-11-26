@@ -47,9 +47,13 @@ func (s *Server) adminTraeLoginStart(w http.ResponseWriter, r *http.Request) {
 
 // publicBaseURL 推导本站对外可访问的地址（用于登录回调）
 //
-// 顺序：settings.site_url（管理员显式配置）→ 请求的 X-Forwarded-Proto/Host。
-// 为什么需要推导而不是写死：回调地址要用户浏览器能打开，127.0.0.1 不行；
-// 而站点可能有多域名/反代，取当前请求的 Host 最贴近用户实际访问的地址。
+// 顺序：settings.site_url（管理员显式配置）→ 请求 Host（但**排除内网地址**）。
+//
+// 为什么必须排除内网：回调地址要交给 Trae 授权页，它和用户手机都要能打开。
+// 实测踩过：管理员通过 192.168.2.4 访问后台时，按 Host 推导出
+// https://192.168.2.4/... ，Trae 直接判为不可用并报「网络错误」——
+// 而且即便授权成功，手机扫码后也跳不回内网 IP。
+// 所以内网地址不能作为回调，宁可明确报错让管理员去配 site_url。
 func publicBaseURL(a *app.App, r *http.Request) string {
 	if v := strings.TrimSpace(a.SettingGet("site_url", "")); v != "" {
 		return strings.TrimRight(v, "/")
@@ -61,7 +65,14 @@ func publicBaseURL(a *app.App, r *http.Request) string {
 	if host == "" {
 		return ""
 	}
-	// 协议：优先反代头，其次按是否带常见 https 端口判断，最后默认 https
+	// 去掉端口后再判内网：192.168.2.4:8080 同样是内网
+	hostOnly := host
+	if i := strings.LastIndex(hostOnly, ":"); i > 0 && !strings.Contains(hostOnly[i:], "]") {
+		hostOnly = hostOnly[:i]
+	}
+	if isPrivateHost(hostOnly) {
+		return ""
+	}
 	proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
 	if proto == "" {
 		proto = "https"
@@ -70,6 +81,58 @@ func publicBaseURL(a *app.App, r *http.Request) string {
 		}
 	}
 	return proto + "://" + host
+}
+
+// isPrivateHost 判断是否内网/回环地址（这些不能作为登录回调）
+func isPrivateHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "" || h == "localhost" {
+		return true
+	}
+	// IPv4 字面量
+	parts := strings.Split(h, ".")
+	if len(parts) == 4 {
+		var n [4]int
+		ok := true
+		for i, p := range parts {
+			v := 0
+			if p == "" {
+				ok = false
+				break
+			}
+			for _, c := range p {
+				if c < '0' || c > '9' {
+					ok = false
+					break
+				}
+				v = v*10 + int(c-'0')
+			}
+			if !ok || v > 255 {
+				ok = false
+				break
+			}
+			n[i] = v
+		}
+		if ok {
+			// 10.x / 172.16-31.x / 192.168.x / 127.x / 169.254.x / 0.x
+			if n[0] == 10 || n[0] == 127 || n[0] == 0 || (n[0] == 169 && n[1] == 254) {
+				return true
+			}
+			if n[0] == 192 && n[1] == 168 {
+				return true
+			}
+			if n[0] == 172 && n[1] >= 16 && n[1] <= 31 {
+				return true
+			}
+			return false
+		}
+	}
+	// IPv6 回环/链路本地
+	if strings.HasPrefix(h, "[::1]") || strings.HasPrefix(h, "::1") ||
+		strings.HasPrefix(h, "fe80:") || strings.HasPrefix(h, "fc") || strings.HasPrefix(h, "fd") {
+		return true
+	}
+	return false
 }
 
 // adminTraeLoginPoll trae_login_poll：轮询扫码结果
