@@ -80,6 +80,12 @@ type traeLoginState struct {
 	MachineID string `json:"m"`
 	// DeviceInfo 已组装好的 DeviceInfo（换 token 时原样提交）
 	DeviceInfo map[string]any `json:"i"`
+	// IDEVersion 客户端版本号（发起时取一次，换 token 时必须用同一个）
+	//
+	// 为什么存中间态而不是换 token 时再读设置：管理员可能在两次请求之间改了
+	// 设置项，那样 DeviceInfo 里的 ClientVersion 与 IDEVersion 就会不一致，
+	// 服务端若做一致性校验会直接拒。
+	IDEVersion string `json:"iv"`
 	// SourceID 发起登录的源 id（0=新增渠道场景，此时不绑定）
 	SourceID int `json:"sid"`
 }
@@ -176,24 +182,44 @@ func traeSignDeviceProof(privPEM, method, path, clientID, refreshToken string) (
 // 字段名必须逐字一致：DeviceID / MachineID / PlatformCode / DeviceType /
 // DeviceName / DeviceModel / ClientVersion / DevicePublicKey / DeviceBrand /
 // DeviceCPU / OSInfo / OSVersion。
+//
+// 取值原则（2026-11-26 修正）：**不编造**。
+//
+// 上一版这里写了 "DESKTOP" / "Windows" / "10.0" / "1.0.0" 这类占位值，
+// 那是假的设备指纹——与真实客户端的取值格式毫无关系。伪造一个似真实假的
+// 值，比自己明确留空更危险：留空是客户端在拿不到系统信息时的正常表现
+// （官方代码即 `?? ""`），假值则可能触发一致性校验。
+//
+// 现取值来源：
+//   · ClientVersion —— 管理员在设置里填的**真实**客户端版本（trae_ide_version）
+//   · DeviceName / DeviceModel / DeviceBrand / DeviceCPU / OSInfo / OSVersion
+//     —— 留空，等服务端采集到真实值时再填（见文件末尾 TODO）
 func traeBuildDeviceInfo(deviceID, machineID, pubPEM, appVersion string) map[string]any {
-	if appVersion == "" {
-		appVersion = "1.0.0"
-	}
 	return map[string]any{
 		"DeviceID":        deviceID,
 		"MachineID":       machineID,
 		"PlatformCode":    "IDE_PC",
 		"DeviceType":      "PC",
-		"DeviceName":      "DESKTOP",
+		"DeviceName":      "",
 		"DeviceModel":     "",
 		"ClientVersion":   appVersion,
 		"DevicePublicKey": pubPEM,
 		"DeviceBrand":     "",
 		"DeviceCPU":       "",
-		"OSInfo":          "Windows",
-		"OSVersion":       "10.0",
+		"OSInfo":          "",
+		"OSVersion":       "",
 	}
+}
+
+// TraeIDEVersion 客户端版本号（用户真实使用的 Trae 版本）
+//
+// 为什么做成配置项而不是硬编码：上游可能校验版本下限，而客户端会持续升级。
+// 写死一个版本号，升级后就必然失效；做成设置项只需管理员改个数字。
+//
+// 默认值仍是空串——宁可让上游明确报「版本不合法」，也不要编一个假版本
+// 假装自己是客户端（那只会让排查时更难判断真实原因）。
+func (a *App) TraeIDEVersion() string {
+	return strings.TrimSpace(a.SettingGet("trae_ide_version", ""))
 }
 
 // TraeLoginStart 发起扫码登录，返回授权链接
@@ -217,7 +243,8 @@ func (a *App) TraeLoginStart(sourceID int, publicBase string) (map[string]any, s
 	deviceID := traeDeviceDigits()
 	machineID := traeDeviceDigits()
 
-	devInfo := traeBuildDeviceInfo(deviceID, machineID, pubPEM, "")
+	ideVer := a.TraeIDEVersion()
+	devInfo := traeBuildDeviceInfo(deviceID, machineID, pubPEM, ideVer)
 
 	// 回调地址：走本站普通接口（不起临时端口，见文件头注释）
 	callback := a.traeLoginCallbackURL(publicBase)
@@ -250,6 +277,7 @@ func (a *App) TraeLoginStart(sourceID int, publicBase string) (map[string]any, s
 		DeviceID:      deviceID,
 		MachineID:     machineID,
 		DeviceInfo:    devInfo,
+		IDEVersion:    ideVer,
 		SourceID:      sourceID,
 	}
 	raw, _ := json.Marshal(st)
@@ -350,7 +378,7 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 		"AuthCode":     authCode,
 		"CodeVerifier": st.CodeVerifier,
 		"DeviceInfo":   st.DeviceInfo,
-		"IDEVersion":   "1.0.0",
+		"IDEVersion":   st.IDEVersion,
 	}
 	raw, _ := json.Marshal(body)
 	headers := []HeaderKV{
