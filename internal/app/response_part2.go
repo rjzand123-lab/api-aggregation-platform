@@ -139,12 +139,28 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 		// 表现为「服务端一切正常，客户端却报解析错误」。
 		//   - `data:` 后无内容      → 丢弃（空帧，客户端无法解析）
 		//   - `event:`/`id:`/`retry:` → 丢弃（chat 协议不用命名事件，单独成帧就是无 data 事件）
-		//   - `:` 开头的注释行      → 原样转发（合法 SSE 注释，客户端忽略，可用作心跳保活）
+		//   - `:` 开头的注释行      → **也丢弃**（见下）
+		//
+		// 注释行为什么不能转发（2026-11-26 修）：
+		// 按 SSE 规范 `: xxx` 是注释，客户端应当忽略。但实测手机端 App
+		// （Flutter/Dart 的 SSE 客户端）不实现注释语法，它把整段当作
+		// 「一个事件的 data」去 JSON.parse，于是上游的保活心跳
+		//
+		//	: heartbeat
+		//	data: {"id":"01a21..."}
+		//
+		// 被拼成 ": heartbeat\ndata: {...}"，客户端报
+		//   Unexpected JSON token at offset 0: ... unexpected colon ':' at path: $
+		//   JSON input: : heartbeat
+		// 整条流当场失败。网关侧仍是一切正常（HTTP 200、WroteAny=true），
+		// 这正是「服务端看不出问题、手机端报解析错误」的典型表现。
+		//
+		// 丢弃心跳的代价：客户端失去「长时间无输出时判断连接还活着」的信号。
+		// 但这个信号本就可有可无——浏览器 EventSource 与主流 SDK 都不依赖它，
+		// 而连接真的断了客户端会收到传输层错误。相比之下让手机端整条流失败
+		// 严重得多。若将来确实需要保活，应发**合法的 data 帧**
+		// （如 `data: {"choices":[{"delta":{}}]}`）而不是注释行。
 		if !strings.HasPrefix(line, "data:") {
-			if strings.HasPrefix(line, ":") {
-				writeSSELine(w, flusher, line)
-				out.WroteAny = true
-			}
 			continue
 		}
 		if strings.TrimSpace(strings.TrimPrefix(line, "data:")) == "" {
