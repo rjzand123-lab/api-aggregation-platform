@@ -10,6 +10,8 @@
 const AdminUserSettingsForm = (() => {
   const T = App.esc;
   const money = (n, d = 4) => (+n || 0).toFixed(d);
+  // 充值余额 clamp ≥0（与后端 BillingWallet 同口径）；billing-util 先于本文件加载
+  const topupOf = u => Math.max(0, (+u.balance || 0) - (+u.granted_balance || 0));
 
   /** 等级下拉：文案取自 KeyTiers.LEVELS，不硬编码 */
   function levelOptions(level) {
@@ -90,10 +92,11 @@ const AdminUserSettingsForm = (() => {
         </div>
 
         <div class="usec">
-          <label style="margin-top:0;">资金 <span class="fld-tip">余额 ¥${T(money(u.balance))}（其中赠送 ¥${T(money(u.granted_balance))}）</span></label>
+          <label style="margin-top:0;">资金 <span class="fld-tip">余额 ¥${T(money(u.balance))}（充值 ¥${T(money(topupOf(u)))} / 赠送 ¥${T(money(u.granted_balance))}）</span></label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn primary sm" id="uset-adjust">充值 / 赠送</button>
             <button type="button" class="btn ghost sm" id="uset-reduce">扣减余额</button>
+            <button type="button" class="btn ghost sm" id="uset-convert">额度互转</button>
             <button type="button" class="btn ghost sm" id="uset-logs">余额流水</button>
             <button type="button" class="btn ghost sm" id="uset-quota">密钥消费封顶</button>
           </div>

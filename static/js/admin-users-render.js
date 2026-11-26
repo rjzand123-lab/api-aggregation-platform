@@ -21,6 +21,16 @@ const AdminUsersRender = (() => {
   const money = (n, d = 4) => (+n || 0).toFixed(d);
 
   /**
+   * 充值余额 = 总余额 − 赠送余额（clamp ≥0）
+   *
+   * 本文件刻意不依赖 AdminUserBillingUtil：脚本加载顺序里 render 在前、
+   * billing-util 在后（见 users.html），引用它会 ReferenceError。
+   * clamp 的理由同后端 BillingWallet：历史数据可能出现 granted > balance，
+   * 直接相减会渲染出「充值 ¥-0.0001」。
+   */
+  const topupOf = u => Math.max(0, (+u.balance || 0) - (+u.granted_balance || 0));
+
+  /**
    * 赠送余额有效期文案（对齐原财务页口径）。
    *   · 无赠送 / 无有效期 → 「—」
    *   · 已过期           → 红色「已过期」徽标
@@ -64,7 +74,7 @@ const AdminUsersRender = (() => {
                 <thead>
                   <tr>
                     <th style="width:34px;"><input type="checkbox" id="user-check-all" title="全选本页"></th>
-                    <th>ID</th><th>用户名</th><th>余额(元)</th><th>其中赠送 / 有效期</th>
+                    <th>ID</th><th>用户名</th><th>余额(元)<br><span class="muted" style="font-weight:400;font-size:11px;">下行为充值额</span></th><th>其中赠送 / 有效期</th>
                     <th>密钥数</th><th>接入源</th><th>额外额度</th><th>状态</th><th>操作</th>
                   </tr>
                 </thead>
@@ -95,7 +105,7 @@ const AdminUsersRender = (() => {
         <td><input type="checkbox" class="user-check" data-id="${+u.id}"></td>
         <td>${+u.id}</td>
         <td><b>${T(u.username)}</b><div class="muted">${T(KeyTiers.levelName(+u.level))}</div></td>
-        <td>${T(money(u.balance))}</td>
+        <td>${T(money(u.balance))}<div class="muted">充值 ¥${T(money(topupOf(u)))}</div></td>
         <td>${T(money(u.granted_balance))}<div class="muted">${expireText(u)}</div></td>
         <td>${fmt(u.key_n)}</td>
         <td>${+u.source_n ? '<button class="btn sm ghost" data-act="sources" data-id="' + +u.id + '">' + fmt(u.source_n) + ' 个源</button>' : '<span class="muted">—</span>'}</td>

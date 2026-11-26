@@ -60,6 +60,14 @@ const AdminUserSettings = (() => {
         if (needBilling()) billing.openAdjust(u, 'reduce');
       });
     }
+    // 额度互转（2026-11-27）：赠送额 ↔ 充值额，总额不变、只改归属。
+    // 独立入口而非塞进调整弹窗——调整会改总额，互转不会，混在一起最易误操作。
+    const convertBtn = document.getElementById('uset-convert');
+    if (convertBtn) {
+      convertBtn.addEventListener('click', () => {
+        if (needBilling()) billing.openConvert(u);
+      });
+    }
     document.getElementById('uset-logs').addEventListener('click', () => {
       if (needBilling()) billing.openLogs(u);
     });

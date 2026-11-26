@@ -9,7 +9,7 @@
 window.WalletCtx = {
   T: App.esc,
   money: (n, d = 4) => (+n || 0).toFixed(d),
-  typeName: { recharge: '充值', grant: '赠送', consume: '消费', redeem: '卡密兑换', adjust: '调整' },
+  typeName: { recharge: '充值', grant: '赠送', consume: '消费', redeem: '卡密兑换', adjust: '调整', convert: '额度转换' },
   apiErr: e => App.flash(e.message, true),
 };
 const { T, money, typeName, apiErr } = window.WalletCtx;
@@ -26,10 +26,32 @@ function logRow(l, shortTime) {
     <td>${money(l.balance_after)}</td>
     <td>${T(l.model || '—')}</td>
     <td class="muted">${l.prompt_tokens}/${l.completion_tokens}/${l.cached_tokens}</td>
-    <td class="muted">${T(l.remark || '')}</td>
+    <td class="muted">${T(l.remark || '')}${partTag(l)}</td>
   </tr>`;
 }
 window.WalletCtx.logRow = logRow;
+
+/**
+ * 「本次动的是赠送还是充值」标注（2026-11-27 新增）
+ *
+ * 为什么需要：流水原本只显示总变动额，用户看到 -0.62 不知道扣的是哪部分钱，
+ * 遇到「赠送快到期」的困惑时无法自查。后端 balance_logs.grant_part 已记了
+ * 本次涉及的赠送金额，这里据此渲染：
+ *   - grant_part 与 amount 同额 → 全额动的是赠送
+ *   - grant_part 为 0         → 全额动的是充值
+ *   - 介于两者之间            → 先扣赠送、不足再扣充值（拆分显示）
+ * 转换流水（type=convert，amount=0）不适用本规则，直接跳过。
+ */
+function partTag(l) {
+  const amt = Math.abs(+l.amount || 0);
+  const gp = Math.abs(+l.grant_part || 0);
+  if (amt <= 0 || l.type === 'convert') return '';
+  let txt;
+  if (gp >= amt - 1e-9) txt = '赠送';
+  else if (gp <= 1e-9) txt = '充值';
+  else txt = `赠送 ${money(gp, 4)} + 充值 ${money(amt - gp, 4)}`;
+  return ` <span class="muted" style="font-size:11px;">（${T(txt)}）</span>`;
+}
 
 (async () => {
   let me;

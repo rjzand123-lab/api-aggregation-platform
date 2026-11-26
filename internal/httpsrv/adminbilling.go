@@ -12,6 +12,9 @@ import (
 // adminBilling 余额调整 / 流水 / 密钥封顶
 func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route string, sess *session) {
 	switch route {
+	case "balance_convert":
+		s.adminBalanceConvert(w, r, sess)
+
 	case "balance_adjust":
 		body, err := decodeJSONBody(r)
 		if err != nil {

@@ -10,8 +10,10 @@
      · admin-user-billing-adjust.js  充值 / 赠送 / 扣减
      · admin-user-billing-logs.js    余额流水
      · admin-user-billing-quota.js   密钥消费封顶
-   对外接口保持不变：AdminUserBilling.{init, openAdjust, openLogs, openQuota,
-   money, typeName}，调用点（admin-user-settings.js / admin-users.js）无需改动。
+     · admin-user-billing-convert.js 赠送额 ↔ 充值额 互转（2026-11-27）
+   对外接口保持不变：AdminUserBilling.{init, openAdjust, openConvert, openLogs,
+   openQuota, money, typeName}，调用点（admin-user-settings.js / admin-users.js）
+   无需改动。
    依赖：common.js（App.modal / App.flash）、api.js
    ============================================================ */
 'use strict';
@@ -31,6 +33,7 @@ const AdminUserBilling = (() => {
   return {
     init,
     openAdjust: (u, preset) => AdminUserBillingAdjust.openAdjust(u, preset, ctx),
+    openConvert: u => AdminUserBillingConvert.openConvert(u, ctx),
     openLogs: u => AdminUserBillingLogs.openLogs(u, ctx),
     openQuota: u => AdminUserBillingQuota.openQuota(u, ctx),
     money,

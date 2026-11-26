@@ -102,7 +102,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminKeyCompatSet(w, r)
 	case "logs", "logs_purge", "log_payload":
 		s.adminLogs(w, r, route, sess)
-	case "balance_adjust", "balance_logs", "key_quotas", "key_quota_set":
+	case "balance_adjust", "balance_logs", "key_quotas", "key_quota_set", "balance_convert":
 		s.adminBilling(w, r, route, sess)
 	case "price_list", "price_save", "price_delete", "billing_switch",
 		"price_group_save", "price_group_assign", "price_models":

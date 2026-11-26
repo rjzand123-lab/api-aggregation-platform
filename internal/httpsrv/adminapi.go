@@ -24,6 +24,7 @@ var adminRoutes = map[string]bool{
 	"key_prefer_toggle": true, "key_batch": true,
 	"logs": true, "logs_purge": true, "log_payload": true,
 	"balance_adjust": true, "balance_logs": true, "key_quotas": true, "key_quota_set": true,
+	"balance_convert": true,
 	"price_list": true, "price_save": true, "price_delete": true, "billing_switch": true,
 	"price_group_save": true, "price_group_assign": true, "price_models": true,
 	"redeem_create": true, "redeem_list": true, "redeem_void": true, "redeem_delete": true,
