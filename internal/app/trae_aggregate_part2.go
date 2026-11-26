@@ -83,7 +83,19 @@ func TraeCompletionFromSSE(raw string, modelHint string) []byte {
 		case "error":
 			msg := TraeErrorText(data)
 			lastErrorHint = msg
-			content += "\n\n[Trae 错误] " + msg
+			// 只记录错误，**不拼进 content**（2026-11-26 修）
+			//
+			// 原实现是 content += "\n\n[Trae 错误] " + msg。后果：
+			// 下方第 98 行的判定是「有错误且 content 为空 → 返回 error 信封」，
+			// 而错误文本自己把 content 填满了，该判定永远不成立 →
+			// 上游错误被当成**成功的回复内容**返回给调用方。
+			//
+			// 实测表现（管理端单账号测试）：Trae 账号缺 function 配置时上游回
+			//   no function config found for appId=..., function=default
+			// 测试按钮却显示「✓ 可用 · deepseek-v4-flash · 74ms · 回复「[Trae 错误] ...」」
+			// 即：明明不可用，却被判成可用，还把上游报错原文当成模型回答。
+			//
+			// 真正的正文（content 事件）照常累加，两者互不干扰。
 		case "done":
 			if m, ok := data.(map[string]any); ok {
 				if sawToolCall {
@@ -95,8 +107,17 @@ func TraeCompletionFromSSE(raw string, modelHint string) []byte {
 		}
 	}
 
-	if lastErrorHint != "" && strings.TrimSpace(content) == "" {
+	// 上游发了 error 帧 → 一律判失败，即使之前已经流出了部分正文。
+	//
+	// 为什么不能「有正文就算成功」（2026-11-26）：错误帧意味着这次生成没有
+	// 正常完成，残缺正文对调用方毫无价值，而把它当成功返回会让调用方
+	// （尤其是管理端的可用性测试）得到「可用」的错误结论。
+	// 部分正文一并放进错误信息里，方便排查时看到「错之前说了什么」。
+	if lastErrorHint != "" {
 		errText = lastErrorHint
+		if partial := strings.TrimSpace(content); partial != "" {
+			errText += "（错误前已输出：" + truncateRunes(partial, 200) + "）"
+		}
 	}
 	if errText != "" {
 		b, _ := json.Marshal(map[string]any{
