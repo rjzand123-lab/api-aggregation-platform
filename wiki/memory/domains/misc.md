@@ -357,3 +357,13 @@
 - **文件**：internal/httpsrv/adminbillingconvert.go
 - **文件**：static/js/admin-user-billing-convert.js
 - **更新**：2026-11-26
+
+## 资金审计账本 balance_audit_logs（永不清理，2026-11-27）
+- **结论**：balance_audit_logs 是资金审计账本，与 balance_logs 分工明确：balance_logs=逐笔流水（含模型调用消费、按 balance_log_retain_days 自动清理）；balance_audit_logs=只记资金事件（checkin/redeem/adjust/convert/grant_expire）、**永不自动清理**、不含消费。核心字段是变动前后各三项余额快照（balance/granted/topup_before 与 _after 共6列），只存变动额不够——排查时要看「这笔之后有多少钱会过期」。写入走 internal/app/auditlog.go 的 AuditWrite/AuditWriteAfter，是旁路（失败只记日志不影响主流程）。接入点4处：CheckinDo、RedeemTry（卡密号存 ref_id，卡密表删了也能搜）、BalanceAdjustPart、BalanceConvert；BalanceAdjust 已改为委托 BalanceAdjustPart 避免绕过审计。历史回填 AuditBackfillFromBalanceLogs 幂等（按 balance_log_id 去重）、必须传原始 created_at，赠送快照只能近似反推故 remark 标「历史回填（赠送快照为近似值）」。管理端查询 route=audit_logs（internal/httpsrv/adminauditlogs.go），前端弹窗 admin-user-billing-audit.js。
+- **依据**：实现与实测验证（回填12条历史事件、实时写入各类型快照正确、互转总额恒定）
+- **文件**：internal/app/auditschema.go
+- **文件**：internal/app/auditlog.go
+- **文件**：internal/app/auditbackfill.go
+- **文件**：internal/httpsrv/adminauditlogs.go
+- **文件**：static/js/admin-user-billing-audit.js
+- **更新**：2026-11-26
