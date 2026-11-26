@@ -67,7 +67,7 @@ func (a *App) BillingCharge(c *Client, sourceID int, model, fallbackModel string
 	// 档位取自**实际使用的源**而非请求里的模型名：同一模型名可能同时
 	// 存在于多个档位的源上（family 模式），只有看实际源才知道这次
 	// 究竟跨了几档。这与 UsedExtraTier 的判定口径一致。
-	factor *= a.CrossTierFactorFor(c, sourceID)
+	factor = combineCrossTierAndDiscount(factor, a.CrossTierFactorFor(c, sourceID))
 	charged := roundTo(cost*factor, 6)
 
 	if cost <= 0 {

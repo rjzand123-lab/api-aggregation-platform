@@ -62,6 +62,52 @@ func CrossTierFactor(userLevel, targetTier int) float64 {
 	return crossTierFactors[span]
 }
 
+// crossTierMinDiscount 跨档调用时，折扣系数的下限
+//
+// 为什么需要它：额外额度包有三种扣费模式，其中 DeductFree 的系数是 **0**
+// （完全不扣钱）。若直接相乘：
+//
+//	charged = 原价 × 0（额度包免费） × 1.6（跨档倍率） = 0
+//
+// 跨档倍率被彻底抵消，「越级要加价」的规则对发过额度包的用户完全失效。
+// 这不是理论问题——管理员给初级用户发一份免费额度包让他用高级档，
+// 正是这个需求最典型的场景。
+//
+// 取 0.1 而不是别的值：既保留「额度包确实很划算」的体感（打 1 折），
+// 又不让平台白送。0 是唯一不可接受的值，因为它让倍率失效。
+const crossTierMinDiscount = 0.1
+
+// combineCrossTierAndDiscount 合并「折扣系数」与「跨档倍率」
+//
+// 需求选择（方案 A）：**倍率优先**——额度包的免费/半价只作用于基础价，
+// 跨档加价部分不受折扣影响。
+//
+// 具体规则：
+//
+//	不跨档（crossFactor == 1.0）→ 直接返回 discount，行为与改造前完全一致
+//	跨档                          → discount 先抬到 [0.1, 1.0] 区间再相乘
+//
+// 为什么「不跨档时完全不动」至关重要：额度包「不扣余额」是既有功能，
+// 大量存量用户正在用。若无条件套 0.1 下限，这些人调自己权限内的模型
+// 会突然开始扣钱——属于破坏性变更，且用户完全无法理解。
+// 只在跨档这条新路径上收紧，才不碰存量语义。
+//
+// discount 大于 1 时压到 1：折扣系数语义上不该加价，
+// 真正的加价由 crossFactor 承担，两者职责不混。
+func combineCrossTierAndDiscount(discount, crossFactor float64) float64 {
+	if crossFactor <= 1.0 {
+		// 不跨档（含向下调用、反代档、脏数据兜底）：折扣原样生效
+		return discount
+	}
+	if discount > 1 {
+		discount = 1
+	}
+	if discount < crossTierMinDiscount {
+		discount = crossTierMinDiscount
+	}
+	return discount * crossFactor
+}
+
 // CrossTierFactorFor 本次请求的跨档倍率（从 Client + 实际源推导）
 //
 // 这是计费链路的唯一入口，BillingCharge 调它。
@@ -94,6 +140,8 @@ func (a *App) CrossTierFactorFor(c *Client, sourceID int) float64 {
 	tier := intOf(src, "tier")
 	return CrossTierFactor(level, tier)
 }
+
+// CrossTierFactorTable 倍率表的可读说明（供用户端文档展示）
 //
 // 返回形如 [{"span":0,"factor":1.0,"label":"原价"}, ...]，
 // 避免前端硬编码一份会与后端漂移的数值。
