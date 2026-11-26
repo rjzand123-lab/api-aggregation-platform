@@ -32,7 +32,9 @@ const migrateMarkKey = "schema_migration_version"
 // 2026-11-26 追加：users.relay_protocols（用户可创建的反代渠道白名单）
 // 2026-11-26 追加：api_sources.credits_pkg_show / credits_pkg_hide_used
 // （反代账号行额度包显示开关）
-const currentSchemaVersion = 2026112604
+// 2026-11-27 追加：新增 balance_audit_logs（资金审计账本，只记资金事件、
+// 永不自动清理；见 auditschema.go）
+const currentSchemaVersion = 2026112701
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {

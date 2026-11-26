@@ -104,6 +104,8 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminLogs(w, r, route, sess)
 	case "balance_adjust", "balance_logs", "key_quotas", "key_quota_set", "balance_convert":
 		s.adminBilling(w, r, route, sess)
+	case "audit_logs":
+		s.adminAuditLogs(w, r)
 	case "price_list", "price_save", "price_delete", "billing_switch",
 		"price_group_save", "price_group_assign", "price_models":
 		s.adminPrices(w, r, route, sess)

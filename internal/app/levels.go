@@ -103,11 +103,13 @@ func RegisterValidatePassword(password string) string {
 func AtoiSafe(s string) int { return atoiSafe(s) }
 
 // BalanceAdjust 管理端手工调整余额（正=入账 负=扣减）
+//
+// 已无调用点（当前管理端走 BalanceAdjustPart，因为调整弹窗需要
+// 「其中多少计入赠送」的能力）。保留为对外语义完整的入口，但**改为委托**
+// 给 BalanceAdjustPart——否则将来有人从这里调额，会绕过审计账本与赠送批次，
+// 出现「钱变了但账本没记」的静默缺口。
 func (a *App) BalanceAdjust(userID int, delta float64, remark, operator string) {
-	if remark == "" {
-		remark = "管理员调整"
-	}
-	a.billingApply(userID, delta, "adjust", remark, operator, billingMeta{})
+	a.BalanceAdjustPart(userID, delta, 0, 0, remark, operator)
 }
 
 // BalanceAdjustPart 管理端调整余额，可指定「其中多少计入赠送额度」与赠送有效期
@@ -123,10 +125,15 @@ func (a *App) BalanceAdjustPart(userID int, delta, grantPart float64, expireDays
 	if remark == "" {
 		remark = "管理员调整"
 	}
+	// 审计快照在入账前读（入账后 before 就等于 after 了）
+	before := a.SnapshotOf(userID)
 	a.billingApply(userID, delta, "adjust", remark, operator, billingMeta{
 		GrantPart:  grantPart,
 		ExpireDays: expireDays,
 	})
+	// 只有管理员主动调整才进账本；余额互转由 BalanceConvert 自己记。
+	a.AuditWriteAfter(userID, AuditTypeAdjust, delta, before,
+		remark, operator, "adjust", "")
 }
 
 // UserBalance 读用户当前余额（用户不存在或读失败返回 0）

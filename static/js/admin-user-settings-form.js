@@ -98,6 +98,7 @@ const AdminUserSettingsForm = (() => {
             <button type="button" class="btn ghost sm" id="uset-reduce">扣减余额</button>
             <button type="button" class="btn ghost sm" id="uset-convert">额度互转</button>
             <button type="button" class="btn ghost sm" id="uset-logs">余额流水</button>
+            <button type="button" class="btn ghost sm" id="uset-audit">资金账本</button>
             <button type="button" class="btn ghost sm" id="uset-quota">密钥消费封顶</button>
           </div>
         </div>

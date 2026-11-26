@@ -35,7 +35,11 @@ func (a *App) RunMigrations() {
 
 	failed := 0
 
-	for _, sql := range schemaMigrationTables {
+	// 建表清单 = 核心表 + 资金审计账本（auditschema.go）
+	allTables := make([]string, 0, len(schemaMigrationTables)+len(schemaMigrationAuditTables))
+	allTables = append(allTables, schemaMigrationTables...)
+	allTables = append(allTables, schemaMigrationAuditTables...)
+	for _, sql := range allTables {
 		table := tableNameOfCreate(sql)
 		if table == "" {
 			continue
@@ -103,6 +107,11 @@ func (a *App) RunMigrations() {
 		a.GrantBatchMigrateLegacy()
 		// 额外额度老表 → 多批次新表（幂等，只搬新表里还没有的用户）
 		a.GrantBatchMigrateExtra()
+		// 资金审计账本回填（幂等，按 balance_log_id 去重）：
+		// balance_logs 会按保留期清理，不回填则历史资金事件会永久丢失。
+		if n := a.AuditBackfillFromBalanceLogs(); n > 0 {
+			log.Printf("migrate: 资金审计账本已回填 %d 条历史资金事件", n)
+		}
 	}
 	// 清掉可能残留的 L1/L2 源缓存：新增列后旧缓存里的 source map 不含它，
 	// 读配额配置时会一直拿到零值，表现得像「设置没生效」。

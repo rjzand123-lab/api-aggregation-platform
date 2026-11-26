@@ -71,6 +71,14 @@ const AdminUserSettings = (() => {
     document.getElementById('uset-logs').addEventListener('click', () => {
       if (needBilling()) billing.openLogs(u);
     });
+    // 资金账本（2026-11-27）：只含资金事件、永不清理，排查「钱哪来的」用它，
+    // 而不是被几百条模型调用淹没的「余额流水」。
+    const auditBtn = document.getElementById('uset-audit');
+    if (auditBtn) {
+      auditBtn.addEventListener('click', () => {
+        if (needBilling()) billing.openAudit(u);
+      });
+    }
     document.getElementById('uset-quota').addEventListener('click', () => {
       if (needBilling()) billing.openQuota(u);
     });

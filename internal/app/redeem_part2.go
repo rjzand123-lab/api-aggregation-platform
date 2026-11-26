@@ -14,6 +14,8 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 	}
 
 	var res RedeemResult
+	// 事务内取到的「兑换前」快照，事务提交成功后再写审计账本
+	var beforeSnap BalanceSnapshot
 	err := a.DB.Tx(func(tx *mydb.Tx) error {
 		// 条件 UPDATE 抢占：只有 status=0 才能成功，靠 rowCount==1 保证幂等
 		affected, _, err := tx.Exec(
@@ -52,6 +54,13 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 		if uerr != nil || urow == nil {
 			return errAbort
 		}
+		// 变动前快照：直接用事务内已读到的 urow（不再查一次，保证与入账同一时刻）
+		beforeSnap = BalanceSnapshot{
+			Balance: roundTo(floatOf(urow, "balance"), 6),
+			Granted: roundTo(floatOf(urow, "granted_balance"), 6),
+		}
+		beforeSnap.Topup = roundTo(maxFloat(0, beforeSnap.Balance-beforeSnap.Granted), 6)
+
 		grantDelta := grantPart
 		tx.Exec(
 			"UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?), balance = GREATEST(0, balance + ?) WHERE id = ?",
@@ -91,6 +100,12 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 	})
 	if err != nil && err != errAbort {
 		return RedeemResult{Reason: "error"}
+	}
+	// 兑换成功才写审计（事务已提交，此时读到的 after 才是最终值）。
+	// 卡密号记进 ref_id：卡密表可被管理员删除，但账本永久留存，事后仍能搜到。
+	if res.OK {
+		a.AuditWriteAfter(userID, AuditTypeRedeem, res.Amount, beforeSnap,
+			"卡密兑换 "+res.Code, "redeem", "redeem_code", res.Code)
 	}
 	return res
 }

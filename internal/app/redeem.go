@@ -76,9 +76,13 @@ func (a *App) CheckinDo(userID int) CheckinResult {
 	}
 
 	// 入账（全额计入赠送额度）
+	// 审计快照必须在入账**之前**读，否则 before 会等于 after。
+	before := a.SnapshotOf(userID)
 	a.billingApply(userID, amount, "grant", "每日签到奖励", "system", billingMeta{
 		GrantPart: amount,
 	})
+	a.AuditWriteAfter(userID, AuditTypeCheckin, amount, before,
+		"每日签到奖励", "system", "checkin", "")
 	return CheckinResult{OK: true, Amount: amount}
 }
 

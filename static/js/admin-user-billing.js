@@ -11,6 +11,7 @@
      · admin-user-billing-logs.js    余额流水
      · admin-user-billing-quota.js   密钥消费封顶
      · admin-user-billing-convert.js 赠送额 ↔ 充值额 互转（2026-11-27）
+     · admin-user-billing-audit.js   资金账本（永不清理，2026-11-27）
    对外接口保持不变：AdminUserBilling.{init, openAdjust, openConvert, openLogs,
    openQuota, money, typeName}，调用点（admin-user-settings.js / admin-users.js）
    无需改动。
@@ -34,6 +35,7 @@ const AdminUserBilling = (() => {
     init,
     openAdjust: (u, preset) => AdminUserBillingAdjust.openAdjust(u, preset, ctx),
     openConvert: u => AdminUserBillingConvert.openConvert(u, ctx),
+    openAudit: u => AdminUserBillingAudit.openAudit(u, ctx),
     openLogs: u => AdminUserBillingLogs.openLogs(u, ctx),
     openQuota: u => AdminUserBillingQuota.openQuota(u, ctx),
     money,

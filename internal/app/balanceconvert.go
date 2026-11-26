@@ -181,5 +181,28 @@ func (a *App) BalanceConvert(userID int, direction string, amount float64, expir
 
 	// 事务外同步「赠送到期时间」展示字段（读批次表，必须在批次写完后再算）
 	a.syncGrantedExpireAt(userID)
+
+	// 写审计账本：互转总额不变，但归属变了，属于必须留痕的资金事件。
+	// before/after 用事务内算好的值（res.GrantBefore/TopupBefore 与 res.*After），
+	// 不再重查一次——避免事务与审计之间被别的请求改动导致快照对不上。
+	dirTxt := "赠送转充值"
+	if res.Direction == ConvertTopupToGrant {
+		dirTxt = "充值转赠送"
+	}
+	note := dirTxt + " " + FmtMoney(res.Amount, 6) + " 元"
+	if remark != "" {
+		note += "：" + remark
+	}
+	a.AuditWrite(AuditEvent{
+		UserID:   userID,
+		Type:     AuditTypeConvert,
+		Amount:   0, // 总额不变
+		Before:   BalanceSnapshot{Balance: res.Balance, Granted: res.GrantBefore, Topup: res.TopupBefore},
+		After:    BalanceSnapshot{Balance: res.Balance, Granted: res.Granted, Topup: res.ToppedUp},
+		Remark:   note,
+		Operator: operator,
+		RefType:  "convert",
+		RefID:    res.Direction,
+	})
 	return res, nil
 }
