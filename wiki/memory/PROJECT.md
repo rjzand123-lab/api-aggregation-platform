@@ -194,10 +194,12 @@
 - **更新**：2026-11-22
 
 ## 静态资源 403（属主权限）与根目录文件泄露
-- **结论**：**静态资源的属主/权限会静默变成 403**：服务以 `www` 运行，用 root 身份编辑过的文件默认 `600`，浏览器拿到 403（不是 404，容易误判成文件不存在）。2026-11-22 实测 8 个文件因 `600 root:root` 全线 403，其中 `static/js/table-scroll.js` 被几乎所有页面引用，等于全站表格滚动功能残缺。巡检：`find static user yqapi index.html 404.html -type f ! -perm -o=r`，有输出即故障，修复统一 `chmod 644`。另外 `static.go` 的 `blockedPrefixes` 只拦目录前缀，**根目录单文件全放行**，曾导致 `/go.mod`、`/README.md`、`/run.sh` 可被公网下载（run.sh 含绝对路径/端口/部署结构），需靠 `blockedFiles` 逐个收口。
+- **结论**：**静态资源的属主/权限会静默变成 403**：服务以 `www` 运行，用 root 身份编辑过的文件默认 `600`，浏览器拿到 403（不是 404，容易误判成文件不存在）。已发生两次：2026-11-22 有 8 个文件（含被几乎所有页面引用的 `static/js/table-scroll.js`，等于全站表格滚动残缺）；2026-11-27 是 `static/js/admin-logs-{rounds,payload-core,payload-heavy,payload-view}.js` 四个（日志页「请求载荷」对话视图整块打不开），成因相同。**巡检判据必须用「以运行用户去试」，不要用 `find ! -perm -o=r`**——后者已实测证伪：文件 `www:www 750` 时属主本就有 rwx、HTTP 全 200、功能完全正常，却被 o+r 判成「不可读」（误报）；反过来目录少 x 时文件自身可能仍是 644，o+r 判通过而实际整棵子树 403（漏报）。正确做法：`bash scripts/asset-audit.sh`（内部 `su` 到 `RUNAS_USER` 跑 `test -r`/`test -x`，并逐个发 HTTP 请求验证被引用资源；失败退出码 1，可直接接 CI），权限判定库在 `scripts/lib-permcheck.sh`，`security-audit.sh` 的 `[3.5]` 节复用它做汇总。处理方式：`chmod 644` + `chown www:www`。**另注**：属主非 www 但权限够用时访问正常，不算故障，只是「下次被覆盖成 600 就 403」的隐患（当前有 51 个）。另外 `static.go` 的 `blockedPrefixes` 只拦目录前缀，**根目录单文件全放行**，曾导致 `/go.mod`、`/README.md`、`/run.sh` 可被公网下载（run.sh 含绝对路径/端口/部署结构），需靠 `blockedFiles` 逐个收口。
 - **文件**：internal/httpsrv/static.go
 - **文件**：static/js/table-scroll.js
 - **文件**：scripts/security-audit.sh
+- **文件**：scripts/asset-audit.sh
+- **文件**：scripts/lib-permcheck.sh
 - **更新**：2026-11-22
 
 ## 获取模型列表空白：字符串数组 vs 对象数组契约错位
