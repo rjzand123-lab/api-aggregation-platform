@@ -13,7 +13,17 @@ import (
 	"aiapigo/internal/mydb"
 )
 
-// userRoutes 用户端路由表
+// userRoutes 用户端路由表（**接口是否存在**的总登记）
+//
+// ⚠ 新增用户端接口必须同时登三处，缺任何一处都会出问题：
+//
+//	① 本表            —— 漏登 → 404「未知接口」（接口写好了却调不到）
+//	② userReadOnlyRoutes —— 只读接口漏登 → GET 被 405「仅支持 POST」
+//	③ handleUserAPI 的 switch —— 漏登 → 200 但什么都不做（静默失败）
+//
+// 2026-11-27 踩过：新增 model_prices 时只登了 ②③，漏了本表，
+// 结果接口 404，排查时容易误判成「服务没重启 / 编译没生效」。
+// ②③ 只管「方法是否允许」「怎么处理」，**不负责接口是否存在**。
 var userRoutes = map[string]bool{
 	"logout": true, "csrf": true, "me": true, "overview": true,
 	"keys": true, "key_create": true, "key_toggle": true, "key_ds_toggle": true, "key_compat_set": true,
@@ -37,6 +47,12 @@ var userRoutes = map[string]bool{
 	"wb_login_start": true, "wb_login_poll": true, "wb_probe_effort": true,
 	// 用户文档：等级结算机制 + 错误码解释（登录后才可访问）
 	"docs": true,
+	// 模型价格（2026-11-27）：按登录用户等级算实际单价。
+	//
+	// **这张表是路由总登记**，漏登会直接落到「未知接口」404——
+	// 与只读白名单是两回事：那个只管「允不允许 GET」，不负责「接口是否存在」。
+	// 两处都要登，缺一处就是「接口明明写好了却 404」。
+	"model_prices": true,
 }
 
 
