@@ -102,3 +102,11 @@
 - **文件**：internal/app/response_state.go
 - **文件**：internal/app/param_profile.go
 - **更新**：2026-11-27
+
+## Trae 槽位选择与复读伪成功（2026-11-27 二次修正）
+- **结论**：Trae 默认槽位必须是 solo_agent，不是 chat_v3：chat_v3 会把请求里最后一条 user 消息当待续写文本复读（HTTP 200 + 大量 output 事件 + 不发 token_usage + 正文 9.8 万字重复），靠状态码完全看不出问题。判定槽位可用不能只看「有 token 流」，必须看正文是否在干活。已新增 trae_echo.go 做复读检测（echoed_user_message），口径是回复里重复「最后一条 user 前 48 字符」3 次以上。
+- **依据**：18:40 用真实凭据直连上游对照实测：solo_agent 1.8s 返回 tool_calls；chat_v3 11.6s 复读注入文本，连测三次稳定复现。提交 9de243c。
+- **文件**：internal/app/traevault_part2.go
+- **文件**：internal/app/trae_echo.go
+- **文件**：internal/app/response_state.go
+- **更新**：2026-11-27
