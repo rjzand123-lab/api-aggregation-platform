@@ -759,8 +759,8 @@
 - **更新**：2026-11-27
 
 ## 签到失败的指数退避（对齐官方插件）
-- **结论**：签到「插件能签满、我们不能」的根因是重试节奏：官方 dsh-connect-trae 用指数退避（30s→60s→120s→…→30min 封顶，步长 30*2^(n-1)），本项目原为固定 30 分钟，导致 9074「没抢到名额」这类几分钟内就恢复的情况白等到名额被抢完。已改为指数退避（relayschedule.go 的 relayCheckinRetryDelay），新增 relay_account_state.checkin_failures 记连败次数，成功即清零；MaxShift 必须取 7（取 6 只能到 960 秒，够不到 1800 封顶）。插件 perAccountCheckinDevice 默认 false 与本站一致，设备号派生不是差距所在。
-- **依据**：对照官方 dsh-connect-trae auto-checkin.ts：指数退避 30s→60s→…→30min 封顶（FIRST_ATTEMPT_SPREAD_MS 12e5、3e4*2^failures）；本项目原为固定 1800 秒。插件 perAccountCheckinDevice 默认 false，与本站一致，故差距在退避节奏而非设备号派生。提交 c156d05。
+- **结论**：签到退避必须与插件 4.19.3 逐字对齐：step = min(1800, 30 * 2^min(failures,6)) 秒，即 60→120→240→480→960→1800 秒封顶（首次失败是 60 秒不是 30 秒；写成 30*2^(n-1) 会整体差一档），另叠加 0~20% 正向抖动（RETRY_SPREAD_RATIO=0.2，只加不减以免退避变热循环），MaxShift=6。本项目原为固定 1800 秒，导致 9074「没抢到名额」这类几分钟内就恢复的情况白等到名额被抢完。已用 relay_account_state.checkin_failures 记连败次数（成功即清零）。插件 tick 为每 30 秒一次。4.19.3 的「9074 换号重试按轮次换新」不移植：该路径由 busyRetry 驱动，仅在 perAccountCheckinDevice=true 时注入，而该开关默认 false 与本站一致；且本站实测签到设备号必须用聊天路径那个号，换陌生号只会把 9074 变成 9004。
+- **依据**：插件 4.19.3 源码 lib/index.js：foldCheckin 的 step=min(1800,30000*2**min(failures,6))（毫秒，60s 起）、RETRY_SPREAD_RATIO=0.2、tick 每 3e4 毫秒、checkinRetryDeviceIdOf 加 round 盐但由 busyRetry 驱动而 busyRetry 仅在 perAccountCheckinDevice=true 时注入（默认 false）。提交 c156d05（初版，口径差一档）→ be78248（校正为 60s 起 + 抖动）。
 - **文件**：internal/app/relayschedule.go
 - **文件**：internal/app/relaycron_part3.go
 - **文件**：internal/app/relaystate_part2.go
