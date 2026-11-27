@@ -30,6 +30,8 @@ var adminRoutes = map[string]bool{
 	// 页面拿不到数据又触发重新登录，表现为「点贡献审核被踢回登录页」。
 	"contrib_list": true, "contrib_approve": true, "contrib_reject": true,
 	"source_rating_list": true, "source_rating_set": true,
+	// 批量保存评级（2026-11-27）：评级页「一键保存全部改动」用。
+	"source_rating_set_bulk": true,
 	"price_list": true, "price_save": true, "price_delete": true, "billing_switch": true,
 	"price_group_save": true, "price_group_assign": true, "price_models": true,
 	"redeem_create": true, "redeem_list": true, "redeem_void": true, "redeem_delete": true,

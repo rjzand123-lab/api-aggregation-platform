@@ -162,9 +162,13 @@ func GrantTokensForRating(base int64, rating string) int64 {
 //
 // 管理端评级页用：管理员需要在一个列表里看到「所有源当前是什么级别」，
 // 未评级的也要出现（否则新加的源永远评不到）。
+//
+// 2026-11-27 补查 base_url：评级表前端一直有「上游地址」列，但这里从来没
+// 查过该字段，那一列永远空白——管理员评定评级时最需要的恰恰是「这是哪个
+// 上游」，只能靠源名猜。属于「前端有列、后端没给值」的静默契约缺口。
 func (a *App) ListSourceRatings() []map[string]any {
 	rows, err := a.DB.Query(
-		`SELECT s.id, s.name, s.tier, s.protocol,
+		`SELECT s.id, s.name, s.base_url, s.tier, s.protocol,
 		        COALESCE(r.rating, '') AS rating,
 		        COALESCE(r.note, '') AS note
 		 FROM api_sources s
@@ -181,6 +185,7 @@ func (a *App) ListSourceRatings() []map[string]any {
 		out = append(out, map[string]any{
 			"source_id":    intOf(r, "id"),
 			"name":         strOf(r, "name"),
+			"base_url":     strOf(r, "base_url"),
 			"tier":         intOf(r, "tier"),
 			"tier_name":    TierName(intOf(r, "tier")),
 			"protocol":     strOf(r, "protocol"),

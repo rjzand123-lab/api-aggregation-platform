@@ -187,5 +187,12 @@ func (s *Server) adminSettingsRoutingSettings(w http.ResponseWriter, r *http.Req
 		"quota_cooldown_follow_reset": s.App.SettingInt("quota_cooldown_follow_reset", 0),
 		// 自用模式：开启后注册/余额/等级/卡密等运营功能整体下线
 		"self_use_mode": s.App.SettingInt(app.SettingSelfUseMode, 0),
+		// 故障转移上限 + 冷却总开关（2026-11-27 补露：后端早已支持，
+		// routing_set 也能写，但界面上一直没有对应控件，只能改库）。
+		"failover_max_sources":   s.App.FailoverMaxSources(),
+		"route_cooldown_enabled": s.App.SettingInt("route_cooldown_enabled", 1),
+		// 编程参考分阈值（coding_ref_threshold，默认 50）：
+		// 决定模型列表里哪些模型被自动打上「编程」标记，之前也只在库里可改。
+		"coding_ref_threshold": s.App.CodingRefThreshold(),
 	})
 }

@@ -24,10 +24,7 @@ import (
 //	source_rating_set     设置源评级
 func (s *Server) adminContrib(w http.ResponseWriter, r *http.Request, route string, sess *session) {
 	// 操作者名：用于审核留痕（谁通过的、谁拒绝的）
-	operator := "admin"
-	if sess != nil && sess.Name != "" {
-		operator = sess.Name
-	}
+	operator := contribOperator(sess)
 	switch route {
 	case "contrib_list":
 		s.adminContribList(w, r)
@@ -40,6 +37,18 @@ func (s *Server) adminContrib(w http.ResponseWriter, r *http.Request, route stri
 	case "source_rating_set":
 		s.adminSourceRatingSet(w, r, operator)
 	}
+}
+
+// contribOperator 取审核/评级留痕用的操作者名
+//
+// 抽成函数是为了让「单条保存」与「批量保存」（admincontrib-bulk.go）
+// 用同一套取值规则：两处各写一份必然漂移，留痕字段就会出现
+// 「单条保存记 admin、批量保存记空」这种不一致。
+func contribOperator(sess *session) string {
+	if sess != nil && sess.Name != "" {
+		return sess.Name
+	}
+	return "admin"
 }
 
 // atoiOr 解析整数，失败返回默认值

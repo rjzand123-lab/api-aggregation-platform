@@ -126,22 +126,25 @@ const AdminSettingsQuality = (() => {
     };
 
     // 上下文模式
-    const modeSel = view.querySelector('#quality-ctx-mode');
+    // 注意：回调里必须用 cardEl 而不是 view —— 弹窗打开后卡片节点已被移出
+    // #app-view 子树，view.querySelector 会返回 null（徽标就不会更新，
+    // 看起来像「切了没生效」）。mount 时刻取到的 cardEl 引用全程有效。
+    const modeSel = cardEl.querySelector('#quality-ctx-mode');
+    const ctxBadge = cardEl.querySelector('#quality-ctx-badge');
     if (modeSel) {
       modeSel.addEventListener('change', () => {
         const v = +modeSel.value;
         save('context_guard_mode', v, () => {
-          const badge = view.querySelector('#quality-ctx-badge');
-          if (badge) {
-            badge.textContent = '上下文：' + (v === 0 ? '透明（不裁剪）' : (v === 1 ? '平衡' : '保护'));
-            badge.className = 'badge ' + (v === 0 ? 'on' : 'mid');
+          if (ctxBadge) {
+            ctxBadge.textContent = '上下文：' + (v === 0 ? '透明（不裁剪）' : (v === 1 ? '平衡' : '保护'));
+            ctxBadge.className = 'badge ' + (v === 0 ? 'on' : 'mid');
           }
         });
       });
     }
 
     // 告警阈值（失焦保存，避免每敲一个数字就发一次请求）
-    const warn = view.querySelector('#quality-warn-tokens');
+    const warn = cardEl.querySelector('#quality-warn-tokens');
     if (warn) {
       warn.addEventListener('change', () => {
         const v = Math.max(1, Math.min(100000000, parseInt(warn.value, 10) || 200000));
@@ -159,7 +162,7 @@ const AdminSettingsQuality = (() => {
       ['#quality-log-fields', 'quality_log_fields'],
     ];
     pairs.forEach(([sel, key]) => {
-      const el = view.querySelector(sel);
+      const el = cardEl.querySelector(sel);
       if (!el) { return; }
       el.addEventListener('change', async () => {
         const on = el.checked ? 1 : 0;

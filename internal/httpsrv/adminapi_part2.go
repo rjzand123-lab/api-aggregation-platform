@@ -145,6 +145,9 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	case "contrib_list", "contrib_approve", "contrib_reject",
 		"source_rating_list", "source_rating_set":
 		s.adminContrib(w, r, route, sess)
+	case "source_rating_set_bulk":
+		// 批量保存评级（2026-11-27，独立文件 admincontrib-bulk.go）
+		s.adminSourceRatingSetBulk(w, r, contribOperator(sess))
 	case "repetition_settings", "repetition_set":
 		// 复读熔断参数（独立文件 adminrepetition.go）
 		if route == "repetition_settings" {

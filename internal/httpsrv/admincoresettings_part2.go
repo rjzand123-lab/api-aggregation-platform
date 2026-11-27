@@ -78,6 +78,25 @@ func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request)
 	if v, ok := body["quota_cooldown_follow_reset"]; ok {
 		s.App.SettingPut("quota_cooldown_follow_reset", itoa(boolToIntVal(v)))
 	}
+	// 冷却总开关（2026-11-27 补露）：关掉后所有源都不再进冷却，
+	// 每次都直接打上游。这是「上游全都不可用时的应急开关」，
+	// 默认开；后台可关掉用来排除「是不是冷却逻辑本身在误伤」。
+	if v, ok := body["route_cooldown_enabled"]; ok {
+		s.App.SettingPut("route_cooldown_enabled", itoa(boolToIntVal(v)))
+	}
+	// 编程参考分阈值（2026-11-27 补露）：0~100，超出范围夹紧。
+	// 后端 CodingRefThreshold 自己也会兜底（<10 或 >100 时回落 50），
+	// 这里再夹一次是为了让「保存后回读」的值与界面上看到的一致。
+	if v, ok := body["coding_ref_threshold"]; ok {
+		n := appInt(map[string]any{"v": v}, "v")
+		if n < 10 {
+			n = 10
+		}
+		if n > 100 {
+			n = 100
+		}
+		s.App.SettingPut("coding_ref_threshold", itoa(n))
+	}
 	// 站点形态开关：并进 routing_set，**不单独暴露一个路由名**（2026-11-24）
 	//
 	// 为什么不单开路由：前端 JS 里出现 /route=self_use_set 这样的字符串，

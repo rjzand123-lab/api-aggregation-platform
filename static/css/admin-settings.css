@@ -142,3 +142,50 @@
 /* 新骨架只有「宫格 + 隐藏仓库」两个子元素。旧的 .settings-shell 是
    「左导航 + 右内容」两列 grid，会让宫格被挤进 220px 的窄列，这里改回单列。 */
 .settings-shell { display: block; }
+
+/* ============================================================
+   节假日日期选择器（2026-11-27）
+   需求：「那个日期我希望是做成日期选择器呀，这个输入框的形式是真不习惯」。
+   已选日期用标签（chips）呈现：一眼看清这一年填了哪几天，单个可删。
+   颜色用半透明叠加，深浅主题都成立（不写字面色值）。
+   ============================================================ */
+.hd-picker {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.hd-picker input[type="date"] {
+  flex: 0 1 200px;
+  min-width: 160px;
+}
+.hd-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  min-height: 30px;
+  align-items: center;
+}
+.hd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-family: var(--mono, monospace);
+  border: 1px solid rgba(110, 140, 255, .38);
+  background: rgba(110, 140, 255, .13);
+}
+.hd-chip-x {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  opacity: .62;
+}
+.hd-chip-x:hover { opacity: 1; color: var(--red, #ff6b6b); }

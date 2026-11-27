@@ -17,8 +17,11 @@
   const HEAD = '<tr><th>优先级</th><th>名称</th><th>分类</th><th>上游URL</th><th>密钥</th><th>模型</th><th>累计</th><th>状态</th><th>操作</th></tr>';
 
   // 等级（档位）筛选状态：'' = 全部。档位取值与后端 app.TierName 一致：
-  // 0=初级 1=中级 2=高级 3=专享 4=最高(反代渠道)。仅前端过滤（列表数据本就一次全量拉回），
+  // 0=初级 1=中级 2=高级 3=最高 4=最高（反代渠道）。仅前端过滤（列表数据本就一次全量拉回），
   // 这样切档位不需要重新请求，也不会影响「启用/停用」计数口径。
+  //
+  // 2026-11-27：源档位只有 4 个等级（初级/中级/高级/最高），本页只列普通源，
+  // 所以 3 与 4 合并为「最高」一项——分开列会出现两个同名选项，选哪个都看不出区别。
   let allSrcs = [];
   let tierFilter = '';
 
@@ -28,13 +31,15 @@
     ['1', '中级'],
     ['2', '高级'],
     ['3', '最高'],
-    ['4', '最高'],
   ];
 
-  /** 按当前等级筛选过滤源列表 */
+  /** 按当前等级筛选过滤源列表（「最高」同时含 3 与 4） */
   function filtered() {
     if (tierFilter === '') return allSrcs;
-    return allSrcs.filter(s => String(+s.tier) === tierFilter);
+    return allSrcs.filter(s => {
+      const t = +s.tier;
+      return tierFilter === '3' ? (t === 3 || t === 4) : String(t) === tierFilter;
+    });
   }
 
   /** 单行：普通源保留原有 Anthropic 标记（反代源不在此页展示） */

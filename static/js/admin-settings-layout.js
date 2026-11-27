@@ -65,7 +65,22 @@ const AdminSettingsLayout = (() => {
     });
   }
 
-  /** 打开某分组的弹窗 */
+  /**
+   * 打开某分组的弹窗
+   *
+   * 2026-11-27 新增「保存本组全部」：需求原话「所有的设置之后，居然没办法
+   * 一键保存，只能一个一个改」。旧版每组弹窗里每张卡都有自己的保存按钮，
+   * 改三项就要点三次、看三条 toast，还容易漏掉其中一张。
+   *
+   * 实现方式：底部按钮向组内**每张卡**派发一个 `settings-save` 冒泡事件，
+   * 各卡片模块自己监听并执行自己的保存（它们最清楚自己的接口契约）。
+   * 用事件而不是「注册 saver 函数表」的理由：模块不需要知道自己被分到哪个
+   * 组，也不需要在 mount 顺序上依赖 layout——卡片在哪一组由骨架决定，
+   * 派发到卡片本身即可，新增/挪动分组时不用改模块代码。
+   *
+   * 只对「填完要按保存」的卡片有意义；切换即保存的开关（路由、质量保障）
+   * 不监听这个事件，也就不会被重复提交。
+   */
   function openGroup(view, btn) {
     const id = btn.getAttribute('data-settings-group');
     const pane = view.querySelector('#pane-' + id);
@@ -80,13 +95,54 @@ const AdminSettingsLayout = (() => {
     const close = App.modal(
       `<div class="modal">
          <h3>${App.esc(tileTitle(btn))}</h3>
-         <p class="modal-sub">改动后按各项自己的「保存」按钮生效。</p>
+         <p class="modal-sub">改动后按各项自己的「保存」按钮生效，也可以直接点下方「保存本组全部」。</p>
          <div class="settings-modal-slot"></div>
+         <div class="modal-actions">
+           <button type="button" class="btn ghost" data-close>关闭</button>
+           <button type="button" class="btn primary" data-save-group>保存本组全部</button>
+         </div>
        </div>`
     );
     const slot = close.root.querySelector('.settings-modal-slot');
     if (!slot) { close(); return; }
     nodes.forEach(n => slot.appendChild(n));
+
+    // 统一保存：向组内每张卡派发事件，收集各自的 Promise 后一起等
+    const saveAll = close.root.querySelector('[data-save-group]');
+    if (saveAll) {
+      saveAll.addEventListener('click', async () => {
+        saveAll.disabled = true;
+        const pending = [];
+        nodes.forEach(n => {
+          // dispatchEvent 是**同步**的：若某张卡的 saver 抛的是同步异常
+          // （而不是返回 rejected Promise），异常会从这里直接抛出，
+          // 后面所有卡片的保存就都被跳过了。包一层 try 保证逐卡隔离。
+          try {
+            n.dispatchEvent(new CustomEvent('settings-save', {
+              bubbles: true,
+              detail: { collect: p => pending.push(p) },
+            }));
+          } catch (err) {
+            pending.push(Promise.reject(err));
+          }
+        });
+        if (!pending.length) {
+          saveAll.disabled = false;
+          App.flash('本组没有需要手动保存的项（开关类改动已即时生效）');
+          return;
+        }
+        // allSettled：某一张卡保存失败不应阻止其余卡片提交，
+        // 否则「一键保存」在出现一个坏值时会把其它项也一起卡住。
+        const results = await Promise.allSettled(pending);
+        const failed = results.filter(r => r.status === 'rejected').length;
+        saveAll.disabled = false;
+        if (failed) {
+          App.flash(`有 ${failed} 项保存失败，请查看具体提示`, true);
+        } else {
+          App.flash('本组已全部保存');
+        }
+      });
+    }
 
     // 关闭后把节点移回仓库：不回收的话下一次点开该分组会是空的。
     // 用 setTimeout(0) 是因为 App.modal 的内部关闭逻辑（点遮罩/×）先执行

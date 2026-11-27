@@ -77,7 +77,7 @@ const AdminContrib = (() => {
       </div>`;
   }
 
-  /** 源评级表格 */
+  /** 源评级表格（2026-11-27 改为一键批量保存，见下方注释） */
   function ratingTable(items, levels) {
     const lvOpts = (lv) => (levels || ['S', 'A', 'B', 'C', 'D']).map(v =>
       `<option value="${v}"${String(lv) === v ? ' selected' : ''}>${v}</option>`).join('');
@@ -88,12 +88,16 @@ const AdminContrib = (() => {
             <td class="mono">${it.source_id}</td>
             <td><b>${T(it.name || ('源 #' + it.source_id))}</b></td>
             <td class="mono muted" style="max-width:240px;word-break:break-all;">${T(it.base_url || '')}</td>
-            <td><select id="rt-${it.source_id}">${lvOpts(it.rating || 'C')}</select></td>
-            <td><input type="text" id="rtn-${it.source_id}" value="${T(it.note || '')}" placeholder="如：限流宽松、速度快" style="width:100%;"></td>
-            <td><button class="btn sm primary" data-rating-save="${it.source_id}">保存</button></td>
+            <td><select id="rt-${it.source_id}" data-rt="${it.source_id}">${lvOpts(it.rating || 'C')}</select></td>
+            <td><input type="text" id="rtn-${it.source_id}" data-rtn="${it.source_id}"
+                  value="${T(it.note || '')}" placeholder="如：限流宽松、速度快" style="width:100%;"></td>
           </tr>`).join('')
-      : '<tr><td colspan="6" class="empty">还没有源</td></tr>';
+      : '<tr><td colspan="5" class="empty">还没有源</td></tr>';
 
+    // 为什么去掉每行的「保存」按钮（2026-11-27 需求）：
+    // 管理员改 20 个源的评级要点 20 次，每次保存都会重拉列表 + 整表重渲染，
+    // 改到第 10 个时滚动位置和焦点全丢。现在全表共用一个「保存全部改动」，
+    // 只有真正改动过的行才提交（由 admin-contrib-page.js 比对原始值）。
     return `
       <div class="card">
         <div class="card-h"><div class="card-t">源评级（决定贡献礼包档位）</div></div>
@@ -101,8 +105,12 @@ const AdminContrib = (() => {
           S 最高、D 最低。评级越高，贡献者获得的额度包越多（S×2.0 / A×1.5 / B×1.2 / C×1.0 / D×0.6）。
           建议按上游的速度与限流宽松度评定。
         </p>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+          <button class="btn primary" type="button" id="rt-save-all">保存全部改动</button>
+          <span class="hint" id="rt-dirty-tip" style="font-size:12.5px;">改动会累计，改完点一次保存即可</span>
+        </div>
         <table>
-          <tr><th>源 ID</th><th>名称</th><th>上游地址</th><th>评级</th><th>说明</th><th>操作</th></tr>
+          <tr><th>源 ID</th><th>名称</th><th>上游地址</th><th>评级</th><th>说明</th></tr>
           <tbody>${rows}</tbody>
         </table>
       </div>`;

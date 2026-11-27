@@ -28,9 +28,18 @@
   // 调试开关读取失败不应阻塞整页设置
   try { g = await Api.call('/api/admin.php?route=debug_status', {}, true); }
   catch (e) { g = { enabled: 0, config_default: 0, flag_file: 0, log_bytes: 0 }; }
-  // 路由开关同理：失败按契约默认值（索引关 / 对外裸名开）渲染，不阻塞整页
+  // 路由开关同理：失败按契约默认值（索引关 / 对外裸名开）渲染，不阻塞整页。
+  // 2026-11-27 补齐「容错与冷却」卡要读的字段（故障转移/冷却/编程参考分阈值），
+  // 否则读取失败时那张卡会渲染成 0 或空，管理员会以为线上值被清空了。
   try { rt = await Api.call('/api/admin.php?route=routing_settings', {}, true); }
-  catch (e) { rt = { use_abilities: 0, expose_bare: 1 }; }
+  catch (e) {
+    rt = {
+      use_abilities: 0, expose_bare: 1,
+      failover_max_sources: 3, route_cooldown_enabled: 1,
+      key_cooldown_sec: 60, quota_cooldown_sec: 3600, credit_cooldown_sec: 3600,
+      coding_ref_threshold: 50,
+    };
+  }
   // 载荷记录开关同理：失败按「关闭」渲染
   try { pl = await Api.call('/api/admin.php?route=payload_settings', {}, true); }
   catch (e) { pl = { enabled: 0, files: 0, bytes: 0 }; }
@@ -68,10 +77,15 @@
     };
   }
 
+  // 复读熔断参数同理：失败按「无可调参数」渲染，不阻塞整页
+  let rep;
+  try { rep = await Api.call('/api/admin.php?route=repetition_settings', {}, true); }
+  catch (e) { rep = { items: [], effective: {} }; }
+
   const namingRadios = AdminSettingsForms.namingRadios(n);
   const namingPreview = modeKey => AdminSettingsForms.namingPreview(n, modeKey);
 
-  // ---------- 页面骨架：5 组锚点导航 + 分组落卡 ----------
+  // ---------- 页面骨架：6 组按钮宫格 + 分组落卡 ----------
   view.innerHTML = `
     <div class="view-head"><h2>系统设置</h2></div>
     ${AdminSettingsLayout.shell([
@@ -79,6 +93,11 @@
         id: 'g-access', title: '接入与模型',
         note: '决定对外模型 ID 的形态与选源方式——客户端拿到的模型名、网关怎么挑源都在这里。',
         cards: [AdminSettingsBasics.namingCard(namingRadios, namingPreview(n.mode)), AdminSettingsRouting.card(rt)],
+      },
+      {
+        id: 'g-fault', title: '容错与冷却',
+        note: '上游失败时的行为：换几个源、失败后冷却多久、复读怎么截断。',
+        cards: [AdminSettingsRoutingAdvanced.card(rt), AdminSettingsRepetition.card(rep)],
       },
       {
         id: 'g-funding', title: '资金与激励',
@@ -105,6 +124,8 @@
 
   AdminSettingsLayout.mount(view);
   AdminSettingsRouting.mount(view);
+  AdminSettingsRoutingAdvanced.mount(view);
+  AdminSettingsRepetition.mount(view);
   AdminSettingsCdn.mount(view);
   AdminSettingsLogRetention.mount(view);
   AdminSettingsQuality.mount(view);

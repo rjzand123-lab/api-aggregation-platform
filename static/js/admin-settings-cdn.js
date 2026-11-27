@@ -74,6 +74,10 @@ const AdminSettingsCdn = (() => {
   /**
    * 绑定保存事件（保存成功后重新拉取一次配置，刷新「当前识别到」的 IP）
    * @param {HTMLElement} view 设置页容器（#app-view）
+   *
+   * 注意：卡片节点在打开弹窗时会被移进弹窗 slot（不在 view 子树内），
+   * 所以这里只在 mount 时取一次节点引用，后续一律用缓存引用，
+   * 不再用 view.querySelector（否则弹窗内保存会拿到 null）。
    */
   function mount(view) {
     const form = view.querySelector('#cdn-form');
@@ -85,32 +89,47 @@ const AdminSettingsCdn = (() => {
     const btn = form.querySelector('#cdn-save');
     const ipEl = form.querySelector('#cdn-detected-ip');
 
+    /** 保存（供按钮与「保存本组全部」共用） */
+    const save = async () => {
+      const d = await Api.call('/api/admin.php?route=cdn_set', {
+        method: 'POST',
+        body: {
+          mode: mode.value,
+          trusted_cidrs: cidrs.value,
+          ip_header: header.value,
+          trust_all: trust.checked ? 1 : 0,
+        },
+        csrf: true,
+      });
+      // 配置已改变，重读一次让展示位反映新的解析结果；失败不影响「保存成功」提示
+      try {
+        const fresh = await Api.call('/api/admin.php?route=cdn_settings', {}, true);
+        if (ipEl) ipEl.textContent = fresh.detected_ip || '—';
+      } catch (e2) { /* 刷新失败忽略 */ }
+      App.flash(d.message || '已保存');
+    };
+
     form.addEventListener('submit', async e => {
       e.preventDefault();
       btn.disabled = true;
       try {
-        const d = await Api.call('/api/admin.php?route=cdn_set', {
-          method: 'POST',
-          body: {
-            mode: mode.value,
-            trusted_cidrs: cidrs.value,
-            ip_header: header.value,
-            trust_all: trust.checked ? 1 : 0,
-          },
-          csrf: true,
-        });
-        // 配置已改变，重读一次让展示位反映新的解析结果；失败不影响「保存成功」提示
-        try {
-          const fresh = await Api.call('/api/admin.php?route=cdn_settings', {}, true);
-          ipEl.textContent = fresh.detected_ip || '—';
-        } catch (e2) { /* 刷新失败忽略 */ }
-        App.flash(d.message || '已保存');
+        await save();
       } catch (err) {
         AdminCommon.apiErr(err);
       } finally {
         btn.disabled = false;
       }
     });
+
+    // 「保存本组全部」（见 admin-settings-layout.js 的 settings-save 派发）
+    const cardEl = form.closest('.card');
+    if (cardEl) {
+      cardEl.addEventListener('settings-save', e => {
+        const p = save();
+        if (e.detail && typeof e.detail.collect === 'function') e.detail.collect(p);
+        e.stopPropagation();
+      });
+    }
   }
 
   return { card, mount };

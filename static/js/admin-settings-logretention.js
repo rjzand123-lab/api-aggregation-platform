@@ -82,34 +82,55 @@ const AdminSettingsLogRetention = (() => {
       msgEl.style.color = bad ? 'var(--red)' : 'var(--ink-dim)';
     };
 
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
+    /**
+     * 保存保留期（供按钮与「保存本组全部」共用）
+     * @returns {Promise<void>} 非法值直接抛出，由调用方统一提示
+     */
+    const save = async () => {
       const logDays = parseInt(logsEl.value, 10);
       const balDays = parseInt(balEl.value, 10);
       // 前端先挡一次明显的非法值：后端仍会再校验（前端校验不是权限）
       if (!Number.isFinite(logDays) || !Number.isFinite(balDays)) {
         say('请填写整数天数', true);
-        return;
+        throw new Error('请填写整数天数');
       }
+      const d = await Api.call('/api/admin.php?route=log_retention_set', {
+        method: 'POST',
+        body: { log_retain_days: logDays, balance_log_retain_days: balDays },
+        csrf: true,
+      });
+      // 用后端回写的值刷新输入框：越界被夹紧时用户能立刻看到真实生效值
+      if (d) {
+        if (d.log_retain_days) logsEl.value = d.log_retain_days;
+        if (d.balance_log_retain_days) balEl.value = d.balance_log_retain_days;
+      }
+      say('已保存');
+    };
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
       saveBtn.disabled = true;
       try {
-        const d = await Api.call('/api/admin.php?route=log_retention_set', {
-          method: 'POST',
-          body: { log_retain_days: logDays, balance_log_retain_days: balDays },
-          csrf: true,
-        });
-        // 用后端回写的值刷新输入框：越界被夹紧时用户能立刻看到真实生效值
-        if (d) {
-          if (d.log_retain_days) logsEl.value = d.log_retain_days;
-          if (d.balance_log_retain_days) balEl.value = d.balance_log_retain_days;
-        }
-        say('已保存');
+        await save();
       } catch (err) {
         say(err && err.message ? err.message : '保存失败', true);
       } finally {
         saveBtn.disabled = false;
       }
     });
+
+    // 「保存本组全部」（见 admin-settings-layout.js 的 settings-save 派发）
+    const cardEl = form.closest('.card');
+    if (cardEl) {
+      cardEl.addEventListener('settings-save', e => {
+        const p = save().catch(err => {
+          say(err && err.message ? err.message : '保存失败', true);
+          throw err;   // 交给 layout 统计失败数
+        });
+        if (e.detail && typeof e.detail.collect === 'function') e.detail.collect(p);
+        e.stopPropagation();
+      });
+    }
 
     purgeBtn.addEventListener('click', async () => {
       // 破坏性动作：明确确认，避免误点后大量历史明细消失
