@@ -38,11 +38,22 @@ var ctxWindowKeyPatterns = []string{
 }
 
 // maxOutKeyPatterns 「看起来是最大输出」的键名（小写，按优先级）
+//
+// 2026-11-27 补充三个常见写法（需求：能自动就自动，手动兜底）：
+// maxnewtokens 是 HuggingFace/vLLM 系的叫法，completiontokenlimit 见于
+// 少数聚合站，maxcompletions 是简写形式。
+//
+// **故意不收 max_tokens**：这个键在多数 OpenAI 兼容接口里表示
+// 「本次请求的输出上限」（用户自己填的），把它当模型能力会得出
+// 严重偏小的错误值——误命中比漏填更糟。
 var maxOutKeyPatterns = []string{
 	"maxoutputtokens",   // 归一后：maxOutputTokens / max_output_tokens
 	"maxoutputlength",   // maxOutputLength / max_output_length
 	"maxcompletiontokens", // max_completion_tokens（OpenAI 新版）
+	"completiontokenlimit", // 少数聚合站
+	"maxnewtokens",         // HuggingFace / vLLM
 	"outputtokenlimit",
+	"maxcompletions", // 简写形式
 }
 
 // 合理区间：小于 512 的多半不是上下文窗口（可能是温度、线程数之类）；
