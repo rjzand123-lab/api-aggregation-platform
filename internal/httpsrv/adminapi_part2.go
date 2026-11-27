@@ -140,7 +140,12 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminRelayProviders(w, r, route, sess)
 	case "quality_settings", "quality_set", "payload_settings", "payload_set",
 		"cdn_settings", "cdn_set", "debug_clear_log", "debug_log",
-		"log_retention_settings", "log_retention_set", "log_purge_now":
+		"log_retention_settings", "log_retention_set", "log_purge_now",
+		// 节假日半价（2026-11-27）：adminSettingsExt 里有对应分支，
+		// 但这里漏登记，于是请求落到 default 的「未知接口: holiday_settings」（404）。
+		// 白名单（adminapi.go 的 adminReadOnlyRoutes）只负责鉴权与方法收口，
+		// **真正的分发是这张 switch 表**——两处都要登记，漏一处就 404。
+		"holiday_settings", "holiday_set":
 		s.adminSettingsExt(w, r, route, sess)
 	case "contrib_list", "contrib_approve", "contrib_reject",
 		"source_rating_list", "source_rating_set":

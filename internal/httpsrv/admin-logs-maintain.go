@@ -37,7 +37,12 @@ func (s *Server) adminLogsPurge(w http.ResponseWriter, r *http.Request) {
 		s.App.DB.Exec("DELETE FROM request_payload_parts")
 		purged := s.App.PayloadPurgeAll()
 		s.App.CacheClear("all")
-		apiOK(w, map[string]any{"affected": affected, "payload_files": purged})
+		// affected 与 deleted **都返回**：前者是既有契约（老前端/脚本在用），
+		// 后者是前端 admin-logs.js 实际读的字段名。之前只给 affected，
+		// 前端读 result.data.deleted 得到 undefined，于是提示「已清理 undefined 条日志」。
+		apiOK(w, map[string]any{
+			"affected": affected, "deleted": affected, "payload_files": purged,
+		})
 		return
 	}
 	cutoff := s.App.Now().AddDate(0, 0, -keepDays).Format("2006-01-02 15:04:05")
@@ -49,7 +54,10 @@ func (s *Server) adminLogsPurge(w http.ResponseWriter, r *http.Request) {
 	// 同步清理该保留期之前的载荷文件（按日期目录整目录删，比逐条删快得多）
 	cutoffDay := s.App.Now().AddDate(0, 0, -keepDays).Format("2006-01-02")
 	purged := s.App.PayloadPurgeBefore(cutoffDay)
-	apiOK(w, map[string]any{"affected": affected, "payload_files": purged})
+	// affected 与 deleted **都返回**（同上）：前端读的是 deleted。
+	apiOK(w, map[string]any{
+		"affected": affected, "deleted": affected, "payload_files": purged,
+	})
 }
 
 // adminLogPayload 查看单条请求的完整载荷

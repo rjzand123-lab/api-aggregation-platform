@@ -122,7 +122,13 @@
         });
         const result = await resp.json();
         if (!resp.ok || !result.ok) throw new Error((result && result.error) || '清理失败（HTTP ' + resp.status + '）');
-        App.flash('已清理 ' + result.data.deleted + ' 条日志');
+        // 字段名兜底：后端历史上只给 affected，前端曾读 deleted → 显示
+        // 「已清理 undefined 条日志」。现在两边都给了，但这里仍做兜底，
+        // 免得以后再改字段名时又出一句 undefined。
+        const d = result.data || {};
+        const n = (d.deleted !== undefined && d.deleted !== null) ? d.deleted
+          : (d.affected !== undefined && d.affected !== null) ? d.affected : null;
+        App.flash(n === null ? '日志清理完成' : ('已清理 ' + n + ' 条日志'));
         loadLogs(1);
       } catch (e) { App.flash(e.message || '清理失败', true); }
     });
