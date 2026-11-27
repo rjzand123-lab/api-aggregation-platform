@@ -53,8 +53,22 @@ var probeOnce sync.Map
 // 逐轮推进即可覆盖全部已勾选模型；不去遍历 model_meta 的全量目录，
 // 未勾选的模型不该消耗上游额度（详见 file_probe_auto.go 的说明）。
 func (a *App) ProbeMissingSources() int {
+	// 按「最近 24h 实际调用量」降序：流量大的源优先拿到档位数据。
+	//
+	// 为什么不能按 id 排：线上表现是 WorkBuddy 占 87% 流量、id 却排在第 10 位，
+	// 每个源一轮要等一分钟，于是最该修的源最后才被探到——档位数据晚到多久，
+	// 客户端就在「思考被压到最低档」的状态下多跑多久。
+	// 流量为准也让「没人用的源」自然排到队尾，不浪费上游额度。
 	rows, err := a.DB.Query(
-		"SELECT id, name, models, protocol FROM api_sources WHERE status = 1 ORDER BY id")
+		`SELECT s.id, s.name, s.models, s.protocol, COALESCE(v.n, 0) AS recent
+		   FROM api_sources s
+		   LEFT JOIN (
+		     SELECT source_id, COUNT(*) AS n FROM request_logs
+		      WHERE created_at >= NOW() - INTERVAL 24 HOUR
+		      GROUP BY source_id
+		   ) v ON v.source_id = s.id
+		  WHERE s.status = 1
+		  ORDER BY recent DESC, s.id`)
 	if err != nil {
 		return 0
 	}
