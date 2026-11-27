@@ -68,6 +68,11 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 				delete(out, "reasoning_effort")
 			}
 		}
+		// 反代渠道不做语义改写（字段形态一律不动），但**取值**仍需按实测能力
+		// 归一到该源支持的最接近档。实测案例：WorkBuddy 的客户端发 low，
+		// 而这类网关最低只认 high，low 被上游按自己的默认处理，
+		// 表现为「明明开了思考却明显变傻」（见 relay_effort_normalize.go）。
+		out = a.NormalizeRelayEffort(out, src, model)
 	} else if intent.IsZero() {
 		NormalizeReasoningEffort(out)
 	}

@@ -40,9 +40,10 @@ func (a *App) ProbeThinkingForSource(sourceID int) bool {
 	if src == nil {
 		return false
 	}
-	// 反代/私有协议不探测（语义体系不同，也不套用 OpenAI 基线）
+	// 反代渠道不走 OpenAI 基线探测，但它们同样需要档位数据（否则客户端
+	// 要 low 时会被原样透传，见 relay_effort_probe.go），改走各自的专用实现。
 	if relayProtoPassthrough(strOf(src, "protocol")) {
-		return false
+		return a.probeRelaySource(src)
 	}
 	// 只探源上**已勾选启用**的模型（api_sources.models 列）。
 	//

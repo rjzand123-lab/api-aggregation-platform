@@ -90,5 +90,13 @@ func (a *App) ResolveThinkCapability(src map[string]any, model string) ThinkCapa
 	if cap := a.CachedThinkCapability(intOf(src, "id"), model); cap.Known() {
 		return cap
 	}
+	// 第二步：model_meta.effort_json 里的长期档位声明。
+	//
+	// 必须加这条：Redis 探测缓存只保 24h，过期就退回「能力未知」并开始原样
+	// 透传客户端参数；effort_json 是持久声明（探测落库 / IDE 快照导入如 Trae），
+	// 不读它等于「探测落库了但请求路径看不见」（见 relay_effort_normalize.go）。
+	if cap, ok := a.effortJSONCapability(intOf(src, "id"), model); ok {
+		return cap
+	}
 	return CapabilityFromConfig(src)
 }
