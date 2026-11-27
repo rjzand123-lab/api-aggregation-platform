@@ -122,6 +122,12 @@ func QoderFrameData(frame string) string {
 type QoderStreamConverter struct {
 	buf       string
 	streamErr string
+	// usage 流里出现过的最后一次用量（Qoder 带的是累计值，取最新即可）
+	//
+	// 为什么必须在这里收集：转换器是流式管道里唯一逐帧看到上游 chunk 的地方。
+	// 此前它只把 chunk 转给客户端、从不留存用量，pipeQoderStream 也就
+	// 无从得知这次调用烧了多少 token → request_logs 里 token 全 0。
+	usage map[string]any
 }
 
 // NewQoderStreamConverter 构造转换器
@@ -148,6 +154,9 @@ func (c *QoderStreamConverter) Feed(chunk string) string {
 		ev := QoderUnwrapEvent(data)
 		switch ev.Kind {
 		case "chunk":
+			if u, ok := ev.Chunk["usage"].(map[string]any); ok && len(u) > 0 {
+				c.usage = u
+			}
 			if b, err := json.Marshal(ev.Chunk); err == nil {
 				out.WriteString("data: ")
 				out.Write(b)
@@ -169,3 +178,6 @@ func (c *QoderStreamConverter) Feed(chunk string) string {
 
 // SSEError 上游业务错误文案
 func (c *QoderStreamConverter) SSEError() string { return c.streamErr }
+
+// Usage 本次流里观察到的用量（可能为 nil：上游没给）
+func (c *QoderStreamConverter) Usage() map[string]any { return c.usage }

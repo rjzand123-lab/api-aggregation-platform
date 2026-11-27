@@ -42,6 +42,12 @@ func (a *App) RelayCreditRecover(src map[string]any, st RelayState, now time.Tim
 		return 0
 	}
 
+	// 统一到站内时区再算：QuotaResetAtFrom 内部用 time.Date 构造当天整点，
+	// 若 now 还挂在 UTC 上，年月日与时刻会各按各的时区取，跨零点附近
+	// 会整整差一天。归一是幂等操作，调用方传本地时间也不受影响。
+	if a.loc != nil {
+		now = now.In(a.loc)
+	}
 	target := a.relayCreditRecoverAt(src, st, now)
 	sec := int(target.Sub(now).Seconds())
 	if sec < 1 {
@@ -75,7 +81,7 @@ func (a *App) relayCreditRecoverAt(src map[string]any, st RelayState, now time.T
 		// 签到时刻已过：交回调用方按「即将恢复」处理，不编造更远的时刻。
 		return now
 	}
-	return a.QuotaResetAt(src)
+	return a.QuotaResetAtFrom(src, now)
 }
 
 // relayStateOf 取某个密钥行对应的账号状态（非反代源 / 无账号标识时 ok=false）

@@ -22,7 +22,20 @@ func QuotaResetHour(src map[string]any) int {
 //
 // resetHour=0 时即「次日零点」，与需求默认值一致。
 func (a *App) QuotaResetAt(src map[string]any) time.Time {
-	now := a.Now()
+	return a.QuotaResetAtFrom(src, a.Now())
+}
+
+// QuotaResetAtFrom 「以给定时刻为基准」的下一次刷新点
+//
+// 为什么需要这个版本：RelayCreditRecover 接收调用方传入的 now
+// （便于测试注入、也便于在一次请求里用同一个时刻算多处），
+// 但内部若改调 QuotaResetAt 就会偷偷用真实时钟 a.Now()，
+// 于是「传入时刻」与「实际计算基准」不一致——测试里注入的时间
+// 完全失效，线上也会让同一请求内两处判断出现秒级漂移。
+func (a *App) QuotaResetAtFrom(src map[string]any, now time.Time) time.Time {
+	if a.loc != nil {
+		now = now.In(a.loc)
+	}
 	h := QuotaResetHour(src)
 	next := time.Date(now.Year(), now.Month(), now.Day(), h, 0, 0, 0, now.Location())
 	if !next.After(now) {

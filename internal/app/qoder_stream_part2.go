@@ -19,7 +19,29 @@ func qoderMergeChunk(chunk map[string]any, acc map[string]any) {
 		acc["created"] = firstInt(chunk, "created")
 	}
 	if u, ok := chunk["usage"].(map[string]any); ok {
-		acc["usage"] = u
+		// 累加用量：Qoder 的 usage 是**累计值**（每个 chunk 都带到目前为止的总量），
+		// 不是增量。所以这里必须「取最新」而不是「相加」——相加会把用量翻好几倍。
+		//
+		// 历史缺陷（2026-11-27）：原来只是 acc["usage"] = u 直接覆盖，
+		// 而 acc 初始为 nil map 且从不清空，末尾 out["usage"] 只在
+		// acc["usage"] 是 map 时才写出。上游若把 usage 放在**最后一个** chunk，
+		// 覆盖本身没问题；但一旦某个 chunk 的 usage 是 null/缺失，
+		// 聚合结果就整块丢掉，日志里 token 全 0。
+		cur, _ := acc["usage"].(map[string]any)
+		merged := map[string]any{}
+		for k, v := range cur {
+			merged[k] = v
+		}
+		for k, v := range u {
+			// 0 不覆盖已有正值：上游部分字段缺失时别把已知数字抹成 0
+			if f, ok := toFloat(v); ok && f == 0 {
+				if old, ok2 := toFloat(merged[k]); ok2 && old > 0 {
+					continue
+				}
+			}
+			merged[k] = v
+		}
+		acc["usage"] = merged
 	}
 	choices, ok := chunk["choices"].([]any)
 	if !ok || len(choices) == 0 {

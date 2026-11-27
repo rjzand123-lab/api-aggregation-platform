@@ -177,5 +177,11 @@ func pipeQoderStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCl
 	if conv.SSEError() != "" {
 		out.ErrMsg = conv.SSEError()
 	}
+	// 把流里收集到的用量回填给计费/日志。
+	//
+	// 这一步此前缺失，导致 qoder 渠道「调用成功但 token 全是 0」：
+	// 日志与扣费都靠 out.Usage，而 qoder 走的是独立管道，
+	// 不像 PipeStreamProto 那样有 out.Usage = ExtractUsageTokens(u)。
+	out.Usage = ExtractUsageTokens(conv.Usage())
 	return out
 }
