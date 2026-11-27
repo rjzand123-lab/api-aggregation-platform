@@ -157,6 +157,14 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 func (a *App) relayDeviceTrae(accountKey string) string {
 	// ① 账号级覆盖优先
 	if ov := a.relayDeviceOverride(accountKey); ov != nil {
+		// 覆盖档里已经是合法的 16 位纯数字 → 直接用，不要再哈希一次。
+		//
+		// 这一步是「签到换号写回」能生效的前提：签到换出的新号是 16 位数字，
+		// 写回覆盖档后若还被 traeDigitsFromHex 二次哈希，读出来就变成了
+		// 另一个号——写回等于白写，下次照样撞 9074。
+		if traeCheckinDeviceValid(ov[0]) {
+			return ov[0]
+		}
 		if d := traeDigitsFromHex(ov[0]); d != "" {
 			return d
 		}

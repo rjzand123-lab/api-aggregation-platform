@@ -102,9 +102,20 @@ func TraeCredentialError(cred map[string]any) string {
 //
 // 不用凭据里原样的 deviceId：多个账号常从同一台桌面机导出，实测两个账号的
 // deviceId 完全相同（3845421931986395），上游看到的就是「一台设备反复换号」。
-func (a *App) traeDeviceID(cred map[string]any) string {
+//
+// accountKey 可选：传了就用它查设备覆盖档，没传则退回 userId。
+//
+// 为什么必须支持 accountKey（2026-11-27 修正）：站内多数 Trae 凭据的
+// userId 是空的，而覆盖档是按 account_key 存的。只用 userId 查会让覆盖档
+// **永远读不到**——表现为「后台改了设备号，实际发出去的还是凭据里那个」，
+// 以及「签到换号写回后不生效」。
+func (a *App) traeDeviceID(cred map[string]any, accountKey ...string) string {
+	key := strings.TrimSpace(strOf(cred, "userId"))
+	if len(accountKey) > 0 && strings.TrimSpace(accountKey[0]) != "" {
+		key = strings.TrimSpace(accountKey[0])
+	}
 	// relayDeviceTrae 见 relay_device.go
-	if d := a.relayDeviceTrae(strOf(cred, "userId")); d != "" {
+	if d := a.relayDeviceTrae(key); d != "" {
 		return d
 	}
 	return strings.TrimSpace(strOf(cred, "deviceId"))
