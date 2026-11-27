@@ -4,8 +4,9 @@
 //   - 时间窗只支持同日（end > start），跨零点（23:00–01:00）明确拒绝。
 //     签到场景没必要跨零点，明确拒绝比悄悄算错好。
 //   - 下次执行时间在窗口内**随机**，避免同一批账号在同一秒集中签到被上游风控。
-//   - 失败重试：30 分钟后若仍在今天窗口内则今天重试，否则排到明天，
-//     防止失败后每 30 分钟无限重试。
+//   - 失败重试：**指数退避**（60s → 120s → … → 30min 封顶，另加 0～20% 抖动），
+//     对齐官方 dsh-connect-trae。早期固定 30 分钟会错过上游几分钟内就放开的
+//     名额，导致站内多个账号一天只签到少数几个，详见 relayCheckinRetryDelay。
 package app
 
 import (
@@ -136,10 +137,18 @@ func RelayScheduleNextDay(from int64, start, end string, loc *time.Location) int
 // 上游 9074「当前参与用户太多」是抢名额没抢到，名额是别人陆续释放的，
 // 往往几分钟内就能再抢。固定 30 分钟等于「第一分钟没抢到就等到半小时后」，
 // 而那时名额早被别人抢完——站内 5 个账号一天下来只有 3 个签到的直接原因
-// 就在这里。官方插件用的是 30s → 60s → 120s → … → 30min 封顶，
-// 前期密集试探，后期放弃，才能把「等一会儿就能签」的那些账号签下来。
+// 就在这里。
+//
+// 插件原式（lib/index.js 的 foldCheckin）：
+//
+//	step = min(1800, 30000 * 2 ** min(failures, 6))   // 毫秒
+//
+// 即 60s → 120s → 240s → 480s → 960s → 1800s 封顶。
+// 注意它从 **60 秒**起步（failures=1 时 30*2^1），不是 30 秒。
 const (
-	// relayCheckinRetryBase 首次失败后的重试间隔（秒）
+	// relayCheckinRetryBase 退避基数（秒）
+	//
+	// 实际间隔是 base * 2^failures，所以首次失败（failures=1）得 60 秒。
 	relayCheckinRetryBase = 30
 	// relayCheckinRetryCap 退避上限（秒）
 	//
@@ -147,16 +156,19 @@ const (
 	relayCheckinRetryCap = 1800
 	// relayCheckinRetryMaxShift 参与位移的最大失败次数
 	//
-	// 30 * 2^6 = 1920 秒才超过 1800 的封顶，所以需要允许 7 次（shift 到 6）。
-	// 取 7 而不是 6：6 次只能到 30*2^5=960，永远够不到 1800 的封顶
-	// （这个差一格曾让退避序列停在 16 分钟）。
-	relayCheckinRetryMaxShift = 7
+	// 与插件 `min(failures, 6)` 完全一致：failures 超过 6 后
+	// 30*2^6=1920 已超封顶，再算没有意义且会溢出。
+	relayCheckinRetryMaxShift = 6
+	// relayCheckinRetrySpreadPct 退避上额外叠加的抖动百分比（0～该值）
+	//
+	// 对齐插件 RETRY_SPREAD_RATIO=0.2。只加不减：缩短等待会让退避变成热循环。
+	relayCheckinRetrySpreadPct = 20
 )
 
 // relayCheckinRetryDelay 连续失败 failures 次之后的重试间隔（秒）
 //
 // 纯函数，便于单测锁定「递增 + 封顶」两条性质。
-// failures<=0 按首次失败处理（与官方插件 `2^min(failures,6)` 口径一致）。
+// failures<=0 按首次失败处理；公式与插件逐项对齐：base * 2^min(failures,6)。
 func relayCheckinRetryDelay(failures int) int {
 	if failures < 1 {
 		failures = 1
@@ -165,7 +177,7 @@ func relayCheckinRetryDelay(failures int) int {
 		failures = relayCheckinRetryMaxShift
 	}
 	delay := relayCheckinRetryBase
-	for i := 1; i < failures; i++ {
+	for i := 0; i < failures; i++ {
 		delay *= 2
 	}
 	if delay > relayCheckinRetryCap {
@@ -177,12 +189,21 @@ func relayCheckinRetryDelay(failures int) int {
 // RelayScheduleRetry 签到失败后的重试时间戳（指数退避）
 //
 // failures 是该账号的**连续**失败次数（relay_account_state.checkin_failures）：
-// 首次失败 30 秒后再试，之后 60s / 120s / 240s… 最多 30 分钟。
+// 首次失败 60 秒后再试，之后 120s / 240s / 480s / 960s，最多 30 分钟。
+//
+// 叠加 0～20% 的**正向**抖动（对齐插件 RETRY_SPREAD_RATIO）：
+// 站内多个账号同时失败时，没有抖动会让它们在同一秒一起重试，
+// 把上游的拥挤原样复现一遍。只加不减——抖动缩短等待会把退避变成热循环。
 //
 // 若退避时刻已越过今天窗口末尾，则排到明天窗口起点之后——
 // 继续在今天窗口外重试只会空转。
 func RelayScheduleRetry(now int64, start, end string, loc *time.Location, failures int) int64 {
-	retry := now + int64(relayCheckinRetryDelay(failures))
+	delay := relayCheckinRetryDelay(failures)
+	// 0～20% 正向抖动
+	if j := delay * relayCheckinRetrySpreadPct / 100; j > 0 {
+		delay += rand.Intn(j + 1)
+	}
+	retry := now + int64(delay)
 	if w := RelayScheduleWindow(start, end); w != nil {
 		_, hi := relayScheduleTodayRange(now, *w, loc)
 		if retry < hi {
