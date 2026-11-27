@@ -10,7 +10,7 @@ const AdminCommon = (() => {
   // 档位徽标（api_sources.tier）。文案与后端 app.TierName 逐字一致：
   // 0初级 1中级 2高级 3专享 4最高(反代渠道)。2026-11-27 更名，数值未变。
   const tierBadge = t => {
-    const map = [['badge ok', '初级'], ['badge mid', '中级'], ['badge err', '高级'], ['badge warn', '专享'], ['badge on', '最高']];
+    const map = [['badge ok', '初级'], ['badge mid', '中级'], ['badge err', '高级'], ['badge warn', '最高'], ['badge on', '最高（反代）']];
     const [cls, name] = map[t] || map[0];
     return '<span class="badge ' + cls + '">' + name + '</span>';
   };

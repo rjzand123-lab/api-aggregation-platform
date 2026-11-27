@@ -14,7 +14,7 @@ const AdminUserGrantUtil = (() => {
     { name: '初级', bit: 1 },
     { name: '中级', bit: 2 },
     { name: '高级', bit: 4 },
-    { name: '专享', bit: 8 },
+    { name: '最高', bit: 8 },
     { name: '最高', bit: 16, is_relay: true },
   ];
 
