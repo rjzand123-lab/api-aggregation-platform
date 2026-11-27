@@ -61,7 +61,7 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 	}
 
 	// 模块 E：响应状态（失败路径）
-	s.applyResponseState(bag, at, stream, r, false)
+	s.applyResponseState(bag, at, stream, r, false, app.Usage{})
 	qmeta.Quality = bag.Snapshot()
 	// 上游失败也要落日志（否则日志里看不到失败请求）
 	s.logFailure(res, c, model, stream, code, logMsg, at.Body, qmeta)
@@ -79,7 +79,8 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 	if at.StreamBody == nil {
 		// 上游返回 2xx 但没有流：按一次性响应处理
 		app.WriteChatResponse(w, at, isResponses, false)
-		s.applyResponseState(bag, at, false, r, true)
+		// 无流可读：没有 usage 来源，按零用量判（成功且有内容时会标 zero_usage）
+		s.applyResponseState(bag, at, false, r, true, app.Usage{})
 		qmeta.Quality = bag.Snapshot()
 		s.finishLog(res, at, model, true, false, app.Usage{}, 0, qmeta)
 		return
@@ -101,7 +102,7 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 	if outcome.ToolCalls > 0 {
 		bag.ToolCalls(outcome.ToolCalls)
 	}
-	s.applyResponseState(bag, at, true, r, outcome.WroteAny)
+	s.applyResponseState(bag, at, true, r, outcome.WroteAny, outcome.Usage)
 	qmeta.Quality = bag.Snapshot()
 	s.finishLog(res, at, model, true, true, outcome.Usage, ttft, qmeta)
 }
@@ -122,7 +123,7 @@ func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.
 	}
 	// 非流式的 finish_reason / tool_calls_count 从响应体采
 	s.App.ResponseCaptureMeta(bag, string(at.Body))
-	s.applyResponseState(bag, at, false, r, true)
+	s.applyResponseState(bag, at, false, r, true, usage)
 	qmeta.Quality = bag.Snapshot()
 	s.finishLog(res, at, model, true, false, usage, -1, qmeta)
 }

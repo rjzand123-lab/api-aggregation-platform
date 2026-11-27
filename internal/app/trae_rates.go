@@ -71,12 +71,12 @@ type traeRateInfo struct {
 	Rate         *float64 `json:"rate"`
 	RateDiscount *float64 `json:"rateDiscount"`
 	RateActivity *float64 `json:"rateActivity"`
-	// 上下文窗口（2026-11-24 新增）
+	// 上下文窗口（2026-11-24 新增，2026-11-27 修正取值）
 	//
 	// 实测 Trae 的 batch_get_detail_param 响应里带 context_window_tokens
-	// = {dev: 256000, max: 1000000}，此前整个字段被丢弃，导致 Trae 渠道
-	// 的模型上下文窗口只能手工填。取 max（账号实际可用上限），
-	// dev 是开发版限制，偏小。
+	// = {dev: 256000, max: 1000000}。**取 dev 而非 max**——理由与实测数据
+	// 见 trae_rates_part2.go 的 traeContextWindow 注释：取 max 会让预算
+	// 判定「大请求安全」，实际上游接不住、返回空流、token 记 0。
 	ContextWindow int `json:"contextWindow"`
 }
 

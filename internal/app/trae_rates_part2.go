@@ -106,15 +106,34 @@ func TraeCatalogFunctions(c map[string]any) []string {
 // traeContextWindow 从 config 条目取上下文窗口
 //
 // 上游形状：context_window_tokens: {dev: 256000, max: 1000000}
-// 取 max（账号实际可用上限）；dev 是开发版限制，偏小不适合当默认。
-// 只有 dev 时退回 dev；都没有返回 0（=未知）。
+//
+// **2026-11-27 修正：改为取 dev（256000），不再取 max（1000000）。**
+//
+// 原实现取 max，理由是「dev 是开发版限制、偏小」。实测证明这个判断是错的：
+// 拿 max=100 万填进 model_meta.context_window 后，预算模块算出「56 万字符
+// ≈21 万 token 远小于 100 万」→ 判定完全安全 → 原样发给上游 → 上游接不住，
+// 400~800ms 就返回一个 status=200 的空流，token_usage 事件根本不发。
+// 结果 request_logs 里记成 prompt_tokens=0/completion_tokens=0（既不计费、
+// 也看不出失败），2026-11-27 一天就有 38 条这样的记录、约 2009 万字符白跑。
+//
+// 数据佐证（当日 188 条 Trae 请求，按 prompt 字符数分档看零 token 占比）：
+//
+//	<10 万字符    0%
+//	30-40 万     50%
+//	>50 万       52.5%
+//
+// 分界正好落在 dev=256000 附近，说明**真实可用上限就是 dev**，max 是账号
+// 理论上限、实际请求打不满。宁可按 dev 保守裁剪（多裁几轮历史），
+// 也不要发出一个上游必然接不住的请求——后者的代价是用户白等 + 账单失真。
+//
+// 只有 max 没有 dev 时退回 max；都没有返回 0（=未知）。
 func traeContextWindow(entry map[string]any) int {
 	cw := mapOfAny(entry["context_window_tokens"])
 	if cw == nil {
 		return 0
 	}
-	if n := intOf(cw, "max"); n > 0 {
+	if n := intOf(cw, "dev"); n > 0 {
 		return n
 	}
-	return intOf(cw, "dev")
+	return intOf(cw, "max")
 }

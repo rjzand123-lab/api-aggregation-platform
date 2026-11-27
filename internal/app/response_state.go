@@ -9,11 +9,25 @@
 //
 //	ok                       —— 正常结束且有内容
 //	empty_no_content         —— HTTP 2xx 但零字节发给客户端（可换号重试）
+//	zero_usage               —— HTTP 2xx、有内容，但上游没报任何 token 用量（2026-11-27 新增）
 //	upstream_error_envelope  —— HTTP 2xx 但上游用错误信封（Trae 4026/4008 等）
 //	parse_failed             —— 上游有输出但网关解析失败（不重试，记录 + 明确报错）
 //	client_write_failed      —— 网关正常但客户端断开（立即停止，不重试）
 //	upstream_http_error      —— 上游返回 4xx/5xx
 //	transport_error          —— 连接失败/超时/传输中断（http=0）
+//
+// 为什么需要 zero_usage 这个独立状态（2026-11-27）：
+//
+// Trae 渠道的实测现象——大 prompt（>25 万字符）请求 400~800ms 就返回 HTTP 200，
+// 正文看起来正常，但上游的 token_usage 事件根本不发，于是 request_logs 里
+// prompt_tokens/completion_tokens 双双为 0。这类请求：
+//
+//	· 计费为 0（BillingCharge 见 cost<=0 直接 return）→ 平台白送算力
+//	· 日志看起来「成功」→ 从状态码完全看不出异常
+//	· 一天实测 38 条、约 2009 万字符 → 不是偶发
+//
+// 之前它只能落成 ok，与真正的正常请求无法区分。现在单独标记，
+// 后台可按 response_state='zero_usage' 精确筛出「跑了但没记账」的请求。
 //
 // 开关：response_integrity=0（默认）时不落状态列，判定逻辑本身也只在
 // 被调用时才算，因此默认路径零额外开销。
@@ -28,6 +42,7 @@ import (
 const (
 	RespOK            = "ok"
 	RespEmpty         = "empty_no_content"
+	RespZeroUsage     = "zero_usage"
 	RespErrEnvelope   = "upstream_error_envelope"
 	RespParseFailed   = "parse_failed"
 	RespClientAbort   = "client_write_failed"
@@ -51,6 +66,11 @@ type ResponseStateInput struct {
 	Stream    bool   // 是否流式
 	// ClientAborted 客户端是否主动断开（由调用方从 request.Context() 判定）
 	ClientAborted bool
+	// ZeroUsage 成功、有内容，但上游没报任何 token 用量（2026-11-27）
+	//
+	// 判定依据由调用方给出（它才知道 usage 对象是否为空），本包只负责
+	// 把它翻译成状态值。为 false 时完全不影响既有判定。
+	ZeroUsage bool
 }
 
 // ResponseStateClassify 判定本次请求的响应状态
@@ -59,6 +79,8 @@ type ResponseStateInput struct {
 //   - http=0 先判（连接层失败），不能落到「2xx 解析失败」
 //   - 2xx 但判失败要再区分「错误信封」与「解析失败」
 //   - 客户端断开优先级最高（网关正常，是客户端走了）
+//   - zero_usage 排在 empty_no_content 之后：零字节更严重（客户端什么都没拿到），
+//     两者都成立时优先报零字节，避免把「空流」误标成「有内容但没记账」
 func (a *App) ResponseStateClassify(in ResponseStateInput) string {
 	state := RespOK
 	switch {
@@ -66,6 +88,9 @@ func (a *App) ResponseStateClassify(in ResponseStateInput) string {
 		// 成功但当次一个字节都没写给客户端 → 零输出
 		if in.NoContent {
 			state = RespEmpty
+		} else if in.ZeroUsage {
+			// 有内容但上游没报 token：账没记上，需要能被筛出来
+			state = RespZeroUsage
 		}
 	case in.HTTP == 0:
 		// 连接失败/超时/传输中断 → 传输层问题，不是解析问题

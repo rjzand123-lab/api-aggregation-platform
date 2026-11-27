@@ -147,7 +147,11 @@ func sentChars(body map[string]any) int {
 //
 // wroteAny 表示是否真的往客户端写出过字节：流式成功但一个字节都没发，
 // 说明上游给了空流，属于 empty_no_content（可换号重试）。
-func (s *Server) applyResponseState(bag *app.QualityBag, at *app.AttemptResult, stream bool, r *http.Request, wroteAny bool) {
+//
+// usage 用于识别 zero_usage（2026-11-27 新增）：成功且有内容，但上游
+// 一个 token 都没报。这类请求计费为 0、状态码却是 200，不单独标记就
+// 和正常请求完全无法区分（Trae 大 prompt 场景实测一天 38 条）。
+func (s *Server) applyResponseState(bag *app.QualityBag, at *app.AttemptResult, stream bool, r *http.Request, wroteAny bool, usage app.Usage) {
 	if bag == nil || at == nil {
 		return
 	}
@@ -156,6 +160,10 @@ func (s *Server) applyResponseState(bag *app.QualityBag, at *app.AttemptResult, 
 	}
 	// 客户端断开：请求上下文已取消且连接不可写
 	clientAborted := r.Context().Err() != nil
+	// 零用量判定：三个 token 计数全为 0 才算。只看 Total 不够——
+	// 部分上游只填 prompt/completion 不填 total（Trae 就是这种），
+	// 用 Total==0 会把它误判成「没用量」而实际有。
+	zeroUsage := at.OK && usage.Prompt == 0 && usage.Completion == 0 && usage.Cached == 0
 	state := s.App.ResponseStateClassify(app.ResponseStateInput{
 		OK:            at.OK,
 		HTTP:          at.HTTP,
@@ -164,6 +172,7 @@ func (s *Server) applyResponseState(bag *app.QualityBag, at *app.AttemptResult, 
 		Error:         at.Error,
 		Stream:        stream,
 		ClientAborted: clientAborted,
+		ZeroUsage:     zeroUsage,
 	})
 	bag.State(state)
 }

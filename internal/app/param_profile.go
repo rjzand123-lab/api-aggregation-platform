@@ -42,6 +42,23 @@ const (
 //	tc        tool_choice 是否透传
 //
 // upstreamBody 是实际发往上游的请求体（已按源适配过）。
+//
+// **重要语义边界（2026-11-27 补充说明）**：本函数看到的是**归一成 OpenAI chat
+// 形状**的请求体，而私有协议的源（如 trae / qoder）在真正发出前还会再做一次
+// 格式转换——转换后上游收到的是它自己的私有字段（Trae 是
+// custom_model/function/messages 那套，根本没有 max_tokens / thinking）。
+//
+// 因此本档案回答的是「**我们打算向上游请求什么参数**」，不是「上游最终收到的
+// 字段名」。排查时的正确读法：
+//
+//	maxtok:8192 + protocol_out:trae → 我们请求了 8192 输出上限，由 Trae 转换层
+//	                                   按自己的口径承载（不会出现 max_tokens 字段）
+//	think:1                        → 我们带上了思考意图，转换层会翻成私有语义
+//
+// 曾经踩过的误判：看到档案里 maxtok:8192 就以为载荷里应该有 max_tokens，
+// 查不到便认定「档案在编造」。实际是转换层吃掉了这个字段——档案本身没错，
+// 错在没人说明这两层的关系。要确认上游真实收到的参数，看 payload 文件里的
+// request_body（那才是最终发出的字节）。
 func ParamProfile(upstreamBody map[string]any, thinkMode int) string {
 	parts := make([]string, 0, 7)
 	if _, ok := upstreamBody["thinking"]; ok {
