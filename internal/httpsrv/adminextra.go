@@ -72,13 +72,6 @@ func readUploadOrRaw(r *http.Request, maxBytes int64) (data []byte, fileName str
 // get_delay_token / sources / models / prices —— 前三者前端首页与代理节点页都在用。
 // 这条链路此前完全没实现（整块遗漏），不是「未启用协议」问题。
 func (s *Server) handlePublicExtra(w http.ResponseWriter, r *http.Request, route string) {
-	// 自用模式：价格表属于运营信息，不再对外提供（2026-11-23）
-	//
-	// 只挡 prices：sources/models 是客户端接入必需的，不能挡。
-	if route == "prices" && s.selfUseShrink(r) {
-		writeJSON(w, 404, map[string]any{"error": "unknown route"})
-		return
-	}
 	switch route {
 	case "sources":
 		s.publicSources(w)
@@ -87,7 +80,16 @@ func (s *Server) handlePublicExtra(w http.ResponseWriter, r *http.Request, route
 		s.publicModels(w)
 		return
 	case "prices":
-		s.publicPrices(w)
+		// 公开价格表已下线（2026-11-27）。
+		//
+		// 需求：「移除文档中心的模型定价，模型定价在用户后台登录之后显示，
+		// 根据其账号等级显示」。价格从此是**按等级不同的钱**，公开给一个
+		// 未登录也能拿到的原价表既没有意义（用户还得自己乘跨档倍率），
+		// 又是一处不必要的运营信息暴露。
+		//
+		// 保留这个 case 只为回 404 而不是「未知路由」——后者会让仍在缓存里
+		// 的旧页面拿到 404 时误以为接口挂了。新入口见 /api/user.php?route=model_prices。
+		writeJSON(w, 404, map[string]any{"error": "route removed", "hint": "请登录后在个人中心查看模型价格"})
 		return
 	case "mode":
 		// 站点形态（前端据此隐藏注册/余额/价格入口）

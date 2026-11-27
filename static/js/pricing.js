@@ -1,7 +1,13 @@
 /* ============================================================
    文档页交互（pricing.html → 文档中心）
    ------------------------------------------------------------
-   职责三件：域名占位符替换、模型清单、价格表 + 概览数字。
+   职责两件：域名占位符替换、模型清单 + 概览数字。
+
+   2026-11-27 变更：**价格表已从本页移除**（需求：「移除文档中心的模型定价，
+   模型定价在用户后台登录之后显示，根据其账号等级显示」）。
+   价格是「按等级不同的钱」，公开页只能给原价、用户还得自己乘倍率，
+   容易引起「页面价与账单不符」的投诉。现在见 /user/model-price.html。
+   本页因此不再请求 route=prices，也不再渲染价格表。
    主题切换已收口到 theme-toggle.js（原先这里与 home.js 各一份，
    且本文件的版本漏写图标 → 文档中心按钮空白）。
 
@@ -78,47 +84,12 @@
     setNum('st-model', models.length);
   }
 
-  /* 价格表：分时段模型的单价一格两行（上高峰 / 下空闲） */
-  function renderPrices(prices) {
-    var tb = document.getElementById('price-rows');
-    if (!tb) return;
-    if (!prices || !prices.length) {
-      tb.innerHTML = '<tr><td colspan="4" class="doc-empty">暂无价目</td></tr>';
-      return;
-    }
-    tb.innerHTML = prices.map(function (p) {
-      var hasPeak = p.input_offpeak !== null && p.input_offpeak !== undefined;
-      var cell = function (peak, off) {
-        if (!hasPeak) return '<td class="num">' + fmt(peak) + '</td>';
-        var isFree = +off === 0;
-        return '<td class="num">' +
-          '<span class="p-hi">' + fmt(peak) + '</span>' +
-          '<span class="p-lo' + (isFree ? ' free' : '') + '">' + fmt(off) + '</span>' +
-        '</td>';
-      };
-      return '<tr>' +
-        '<td><span class="doc-model-name">' + esc(p.model) + '</span>' +
-          (hasPeak ? '<span class="doc-price-tag">峰谷</span>' : '') + '</td>' +
-        cell(p.input, p.input_offpeak) +
-        cell(p.cached, p.cached_offpeak) +
-        cell(p.output, p.output_offpeak) +
-      '</tr>';
-    }).join('');
-  }
-
   /* ---------- ③ 取数 ---------- */
   fetch('/api/public.php?route=models').then(function (r) { return r.json(); }).then(function (d) {
     renderModels((d && d.data && d.data.models) || []);
   }).catch(function () {
     var g = document.getElementById('model-grid');
     if (g) g.innerHTML = '<div class="doc-empty">模型清单加载失败，请刷新重试</div>';
-  });
-
-  fetch('/api/public.php?route=prices').then(function (r) { return r.json(); }).then(function (d) {
-    renderPrices((d && d.data && d.data.prices) || []);
-  }).catch(function () {
-    var tb = document.getElementById('price-rows');
-    if (tb) tb.innerHTML = '<tr><td colspan="4" class="doc-empty">价格加载失败，请刷新重试</td></tr>';
   });
 
   /* 概览数据条：上游渠道数（只统计启用且非用户自有的公开源） */

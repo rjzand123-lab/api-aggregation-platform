@@ -106,6 +106,10 @@ var selfUseHiddenRoutes = map[string]bool{
 	// 注意这里只隐藏「文档」，/me 路由本身不能隐藏（它是核心接口），
 	// 自用模式下 /me 返回的 billing/extra 是空壳（见 usergrantview.go）。
 	"docs": true,
+	// 模型价格（2026-11-27）：价格是付费运营概念，自用模式下不存在。
+	// 与 /user/docs.html 同一口径——那个隐藏了「等级结算机制」，
+	// 这个直接列出逐模型单价，不隐藏等于把整套定价表暴露出去。
+	"model_prices": true,
 }
 
 // SelfUseHidesRoute 该用户端路由在自用模式下是否应视为不存在
@@ -118,6 +122,8 @@ var selfUseHiddenPages = map[string]bool{
 	"/user/register.html": true, // 注册页
 	"/user/wallet.html":   true, // 钱包（余额/流水/兑换）
 	"/user/docs.html":     true, // 计费与错误码说明（等级折扣属于运营概念）
+	// 模型价格页（2026-11-27）：同属付费运营概念，自用模式下视为不存在
+	"/user/model-price.html": true,
 	// 价格与计费详情页（2026-11-24 从首页拆出）。
 	//
 	// 自用模式下「价格」本身就是不该存在的概念——首页原版是靠

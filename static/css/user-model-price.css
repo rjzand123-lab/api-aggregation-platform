@@ -1,0 +1,38 @@
+/* ============================================================
+   用户端 · 模型价格页（/user/model-price.html）
+   ------------------------------------------------------------
+   只补三样后端页面样式里没有的东西：分时段单元格、模型名、原价对照。
+   表格骨架/卡片/徽标全部复用 admin-* 那套（与本目录其它页面一致），
+   不重复定义，避免换主题时这里掉队。
+
+   为什么颜色用变量而不是字面色值：本项目支持深浅两套主题，
+   写死颜色在亮色主题下会变成「浅字浅底」看不见。
+   ============================================================ */
+
+/* 模型名：等宽，与文档中心价格表同口径 */
+.doc-model-name {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+/* 分时段单价：一格两行（上高峰 / 下空闲） */
+.p-hi,
+.p-lo {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.p-hi { color: var(--ink); }
+.p-lo { color: var(--price-off, var(--teal)); }
+.p-lo.free { color: var(--price-free, var(--ok, #4fd69a)); }
+
+/* 原价对照：小字挂在模型名下方，供用户核对「原价 × 倍率」 */
+.mp-base {
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  opacity: .62;
+  line-height: 1.4;
+}

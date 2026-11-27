@@ -61,46 +61,6 @@ func (s *Server) publicModels(w http.ResponseWriter) {
 	apiOK(w, map[string]any{"models": out})
 }
 
-// publicPrices 公开价目表（只含全站精确模型规则，不含源级价与备注）
-func (s *Server) publicPrices(w http.ResponseWriter) {
-	rows, err := s.App.DB.Query(
-		`SELECT model, input_price, output_price, cached_price,
-		        input_price_offpeak, output_price_offpeak, cached_price_offpeak
-		   FROM price_rules
-		  WHERE enabled = 1 AND source_id IS NULL AND model <> '*'
-		  ORDER BY model ASC`)
-	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": "查询失败"})
-		return
-	}
-	out := make([]map[string]any, 0, len(rows))
-	for _, r := range rows {
-		item := map[string]any{
-			"model":  strOf(r, "model"),
-			"input":  floatOfAny(r["input_price"]),
-			"output": floatOfAny(r["output_price"]),
-			"cached": floatOfAny(r["cached_price"]),
-		}
-		// 谷时价：NULL 表示不分峰谷（前端据此显示「空闲同价」）
-		for _, pair := range [][2]string{
-			{"input_offpeak", "input_price_offpeak"},
-			{"output_offpeak", "output_price_offpeak"},
-			{"cached_offpeak", "cached_price_offpeak"},
-		} {
-			if v, ok := r[pair[1]]; ok && v != nil {
-				item[pair[0]] = floatOfAny(v)
-			} else {
-				item[pair[0]] = nil
-			}
-		}
-		out = append(out, item)
-	}
-	writeJSON(w, 200, map[string]any{
-		"ok":   true,
-		"data": map[string]any{"prices": out, "unit": "元/每百万token"},
-	})
-}
-
 // containsStr 切片是否含某字符串
 func containsStr(list []string, s string) bool {
 	for _, x := range list {

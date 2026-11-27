@@ -53,6 +53,8 @@ var userReadOnlyRoutes = map[string]bool{
 	"relay_probe": true, "wb_protocols": true, "wb_fetch_models": true, "wb_credits": true,
 	"relay_device_get": true,
 	"docs": true,
+	// 模型价格：纯只读查询（前端 model-price.js 用 GET）
+	"model_prices": true,
 }
 
 
@@ -134,6 +136,10 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 
 	case "models", "sources":
 		s.userSourcesList(w, r, route, sess, user)
+
+	case "model_prices":
+		// 模型价格（按登录用户等级算实际单价，2026-11-27）
+		s.userModelPrices(w, r, user)
 
 	case "source_save", "source_toggle", "source_delete":
 		s.userSourceManage(w, r, route, sess, user)

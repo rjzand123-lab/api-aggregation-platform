@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>文档中心 · 模型、价格与常见问题 · API 聚合网站</title>
-<meta name="description" content="API 聚合网站文档中心：支持的模型清单、按 Token 的实时价格（含峰谷时段单价）、平台能力与常见问题。">
+<title>文档中心 · 模型、接入与常见问题 · API 聚合网站</title>
+<meta name="description" content="API 聚合网站文档中心：支持的模型清单、接入方式、平台能力与常见问题。">
 <script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <!-- 版本号规则：改这两个 css 内容就递增 ?v=，
      否则浏览器可能沿用旧缓存（服务端已发 no-cache，这里是双保险）。 -->
@@ -20,7 +20,6 @@
 <script src="/static/js/site-header.js"></script>
 <script>SiteHeader.render({ cta: 'pricing', title: '文档中心', nav: [
       { href: '#models', text: '支持模型' },
-      { href: '#pricing', text: '价格' },
       { href: '#features', text: '特性' },
       { href: '#faq', text: '常见问题' }
     ] });</script>
@@ -41,7 +40,6 @@
         <li><a href="#overview">概览</a></li>
         <li><a href="#usage">接入方式</a></li>
         <li><a href="#models">支持的模型</a></li>
-        <li><a href="#pricing">价格与计费</a></li>
         <li><a href="#features">平台特性</a></li>
         <li><a href="#faq">常见问题</a></li>
         <li class="toc-sub"><a href="/user/guide.html">接入指南 →</a></li>
@@ -60,8 +58,9 @@
     </nav>
 
     <header class="doc-head">
-      <h1>模型、价格与常见问题</h1>
-      <p>这一页是查阅型文档：怎么接入、支持哪些模型、逐模型价格（含高峰 / 空闲两档）、平台能力与常见问题。
+      <h1>模型、接入与常见问题</h1>
+      <p>这一页是查阅型文档：怎么接入、支持哪些模型、平台能力与常见问题。
+        模型价格请登录后在个人中心「模型价格」页查看——那里按你的账号等级显示实际单价。
         想了解密钥、协议与错误码的细节，看<a class="inline" href="/user/guide.html">接入指南</a>。</p>
     </header>
 
@@ -103,48 +102,6 @@
       <div class="doc-models" id="model-grid"><div class="doc-empty">正在加载模型清单…</div></div>
     </section>
 
-    <!-- ---------- 价格与计费 ---------- -->
-    <section class="doc-sec" id="pricing">
-      <h2>价格与计费<a class="anchor" href="#pricing" aria-label="本节链接">#</a></h2>
-      <p class="doc-lead">单价单位「元 / 每百万 token」，与厂商官方报价同一口径；输入、缓存命中、输出三项分开计价。
-        部分模型按上游官方口径区分<b>高峰 / 空闲</b>时段，两档单价分别列出，<b>空闲时段更便宜</b>。</p>
-
-      <!-- 峰谷时段对照：把「什么时间算高峰」讲清楚，而不是让用户去猜 -->
-      <div class="doc-peak" id="peak-band">
-        <div class="doc-peak-t">峰谷时段<b>（北京时间）</b></div>
-        <div class="doc-peak-cols">
-          <div class="doc-peak-col doc-peak-hi">
-            <span class="doc-peak-lbl">高峰</span>
-            <span class="doc-peak-time">周一至周五 9:00–12:00、14:00–18:00</span>
-          </div>
-          <div class="doc-peak-col doc-peak-lo">
-            <span class="doc-peak-lbl">空闲</span>
-            <span class="doc-peak-time">工作日其余时段 · 周六日 · 法定节假日（全天）</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="doc-price-scroll">
-        <table class="doc-price-table">
-          <thead>
-            <tr>
-              <th>模型</th>
-              <th class="num">输入 · 未命中</th>
-              <th class="num">输入 · 缓存命中</th>
-              <th class="num">输出</th>
-            </tr>
-          </thead>
-          <tbody id="price-rows"><tr><td colspan="4" class="doc-empty">正在加载价格…</td></tr></tbody>
-        </table>
-      </div>
-      <p class="doc-note">
-        表中每个单价分两行：上为<b>高峰价</b>，下为<b>空闲价</b>；只有高峰价的模型不分时段，全天同价。
-        以上为全站价，与后台费率不一致时以后台为准；完整模型清单见 <code>/v1/models</code>。
-        用量可在个人中心「Token 用量」逐日查看。
-        计费规则细节见 <a class="inline" href="/user/docs.html#billing">计费说明</a>。
-      </p>
-    </section>
-
     <!-- 平台特性：由 doc-features.js 渲染（与自用版首页的 features 同源，改一处即可） -->
     <script src="/static/js/doc-features.js?v=1"></script>
     <script>DocFeatures.render();</script>
@@ -170,7 +127,9 @@
         <summary>为什么不同模型价格不一样？</summary>
         <div class="doc-faq-body">价格按各上游厂商公布的官方价，单位是「元 / 每百万 token」。输入、缓存命中、输出分开计价；
           部分模型的官方价区分<b>高峰与空闲</b>时段，本站在对应时段自动切换单价：高峰为北京时间周一至周五 9:00–12:00、14:00–18:00；
-          工作日其余时段、周六日与法定节假日全天都按空闲价计费，各模型的空闲价见上方价格表（多数为高峰价的一半，部分模型空闲时段完全免费）。
+          工作日其余时段、周六日与法定节假日全天都按空闲价计费（多数为高峰价的一半，部分模型空闲时段完全免费）。
+          逐模型的实际单价（已按你的账号等级算好）请登录后在
+          <a class="inline" href="/user/model-price.html">模型价格</a> 页查看；
           完整规则见 <a class="inline" href="/user/docs.html#billing">计费说明</a>。</div>
       </details>
       <details class="doc-faq-item">

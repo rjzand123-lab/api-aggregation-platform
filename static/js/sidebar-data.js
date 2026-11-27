@@ -70,6 +70,10 @@
         { href: '/user/keys.html', label: '密钥管理', icon: 'keys' },
         { href: '/user/sources.html', label: '我的API源', icon: 'sources' },
         { href: '/user/contrib.html', label: '我的贡献', icon: 'users' },
+        // 模型价格（2026-11-27）：从文档中心挪到登录后，按账号等级显示实际单价。
+        // 放在「使用」组而非「帮助」：它回答的是「我用这个模型要花多少钱」，
+        // 属于日常使用决策，不是查阅型文档。
+        { href: '/user/model-price.html', label: '模型价格', icon: 'price' },
 
         { section: '帮助' },
         { href: '/user/guide.html', label: '接入指南', icon: 'guide' },
@@ -100,6 +104,7 @@
     '/user/wallet.html',
     '/user/register.html',
     '/user/docs.html',
+    '/user/model-price.html',
     // 管理端（相对 href）
     'prices.html',
     'redeem.html'
