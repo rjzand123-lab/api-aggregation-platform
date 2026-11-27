@@ -79,9 +79,66 @@ const SourceAccountDeviceCheckin = (() => {
     // 只看时间戳>0 时，签到失败也会点亮绿点，把失败伪装成「今天已签」。
     const ok = st === 'claimed' || st === 'already';
     el.dataset.signed = saved && Number(row.dataset.checkinAt) > 0 && ok ? '1' : '0';
-    el.title = saved
-      ? ('最近签到：' + txt + (st ? '（' + stateText(st) + '）' : ''))
-      : '该账号尚未保存，保存后可看到最近签到时间';
+    el.title = saved ? checkinTooltip(row, txt, st, ok) : '该账号尚未保存，保存后可看到最近签到时间';
+  }
+
+  /**
+   * 悬停提示：把「最近一次结果 + 是否还会重试 + 下次何时」一次说清。
+   *
+   * 为什么必须显示这些（2026-11-27 需求）：
+   *   原来只显示「最近签到：今天 15:00（上次签到失败）」，管理员 5 点回来看
+   *   还是 3 点那条，无法判断是「系统没重试」还是「重试了但文案没更新」——
+   *   这两种情况处置完全不同（前者查调度、后者查前端），但界面上一样。
+   *
+   * 现在补三条信息：
+   *   ① 连续失败几次 → 说明系统确实在重试
+   *   ② 下次什么时候试 → 说明还会继续
+   *   ③ 上游原话       → 说明为什么失败（如「当前参与用户太多」）
+   */
+  function checkinTooltip(row, txt, st, ok) {
+    const lines = ['最近签到：' + txt + (st ? '（' + stateText(st) + '）' : '')];
+
+    // ① 连续失败次数
+    const fails = Number(row.dataset.checkinFailures || 0);
+    if (fails > 0) lines.push('已连续失败 ' + fails + ' 次');
+
+    // ② 下次重试时间（只对未了结的失败有意义）
+    const next = Number(row.dataset.checkinNext || 0);
+    if (!ok && row.dataset.checkinEnabled === '1') {
+      if (next > 0) {
+        lines.push('下次自动签到：' + futureText(next));
+      } else {
+        lines.push('下次自动签到：未排期');
+      }
+    } else if (row.dataset.checkinEnabled !== '1') {
+      lines.push('该账号的自动签到已关闭');
+    }
+
+    // ③ 上游原话：失败原因往往就在这句里，藏起来只能靠猜
+    const msg = row.dataset.checkinMsg || '';
+    if (msg && !ok) lines.push('上游返回：' + msg);
+
+    return lines.join('\n');
+  }
+
+  /**
+   * 未来时间的人话（与 checkinText 的过去时区分）。
+   *
+   * 只用于「下次签到」，所以强调「多久之后」——管理员真正关心的是
+   * 「还要等多久才会再试一次」，而不是一个绝对时刻。
+   */
+  function futureText(ts) {
+    const n = Number(ts);
+    if (!n || n <= 0) return '未排期';
+    const d = new Date(n * 1000);
+    if (isNaN(d.getTime())) return '未排期';
+    const pad = v => String(v).padStart(2, '0');
+    const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    const diff = Math.round((n * 1000 - Date.now()) / 1000);
+    if (diff <= 0) return hm + '（已到点，等待下一轮调度）';
+    if (diff < 60) return hm + '（约 ' + diff + ' 秒后）';
+    if (diff < 3600) return hm + '（约 ' + Math.round(diff / 60) + ' 分钟后）';
+    return hm + '（约 ' + Math.round(diff / 3600) + ' 小时后）';
   }
 
   /**
@@ -106,9 +163,14 @@ const SourceAccountDeviceCheckin = (() => {
       const it = map[key];
       if (it.last_at) row.dataset.checkinAt = String(it.last_at);
       if (it.state) row.dataset.checkinState = String(it.state);
+      // 失败原因与下次时间同样要立刻刷新：否则刚点完签到，
+      // 悬停提示还是上一次的说法（「是否重试」就永远看不出来）。
+      if (it.message !== undefined) row.dataset.checkinMsg = String(it.message || '');
+      if (it.next_at !== undefined) row.dataset.checkinNext = String(it.next_at || '');
+      if (it.failures !== undefined) row.dataset.checkinFailures = String(it.failures || 0);
     });
     if (typeof refresh === 'function') refresh();
   }
 
-  return { checkinText, stateText, renderRow, applyCheckin };
+  return { checkinText, stateText, futureText, renderRow, applyCheckin };
 })();

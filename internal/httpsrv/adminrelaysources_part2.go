@@ -35,6 +35,10 @@ func parsePackages(raw string) []map[string]any {
 }
 
 // relayCheckinDoc 状态行 → 前端签到字段（口径与 PHP relay_source_checkin 一致）
+//
+// 2026-11-27 补上 failures：界面要能回答「重试了几次、还会不会再试」。
+// 只给 state/message 时，管理员看到「上次签到失败」却不知道系统有没有
+// 在继续尝试、下次什么时候试——于是只能反复手动点，或者以为功能坏了。
 func relayCheckinDoc(st app.RelayState) map[string]any {
 	// last_date 必须是 null 或字符串：前端拿它和「今天」逐字比对判「今日已签」
 	var lastDate any
@@ -50,6 +54,8 @@ func relayCheckinDoc(st app.RelayState) map[string]any {
 		"last_date": lastDate,
 		"state":     st.LastCheckinState,
 		"message":   st.LastCheckinMsg,
+		// failures 连续失败次数：0=没失败过，>0 表示正在退避重试中
+		"failures": st.CheckinFailures,
 	}
 }
 

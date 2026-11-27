@@ -5,26 +5,56 @@ import (
 	"log"
 )
 
+// relayCronSourceSQL cron 的选源 SQL
+//
+// 抽成函数只为一个目的：让「不得按 status 过滤」这条约束可被单测断言。
+// 它曾经是 `status = 1`，导致停用源连签到一起停（详见 RelayCronRun 注释）。
+//
+// 条件只剩两条：
+//   - user_id IS NULL  站内源，用户自建渠道不该由定时任务代签
+//   - protocol IN (...) 协议白名单
+func relayCronSourceSQL() string {
+	return `SELECT id, protocol, status FROM api_sources
+		 WHERE user_id IS NULL AND protocol IN (` + relayAccountProtocolSQL + `)
+		 ORDER BY id ASC`
+}
+
 // RelayCronRun 执行一次反代账号调度（对齐 PHP relay_cron_run）
+//
+// **源 status 不参与筛选**（2026-11-27 修正）。
+//
+// 原来的条件是 `status = 1`，于是「停用一个源」会连它的每日签到一起停掉。
+// 但这两件事的语义完全不同：
+//
+//	status=0  意思是「不要拿它接客户请求」（流量层面）
+//	签到      意思是「去上游把这个账号的每日积分领回来」（账号层面）
+//
+// 停用源往往只是不想让它被调度到，账号本身还有额度、还能签到来涨积分。
+// 用一个开关同时管两件事，结果就是「源一停，账号的每日积分全部白丢」，
+// 而且界面上完全看不出来——签到行只会一直显示上一次的失败。
+//
+// 现在改为只排除「属于用户自己的源」（user_id IS NOT NULL，那是用户自建渠道，
+// 不该由站内定时任务代签），协议与账号级开关各自把关：
+//   - 协议必须在 relayAccountProtocols 里
+//   - 账号自己的 checkin_enabled=1（在下面的入队条件里判）
 func (a *App) RelayCronRun() RelayCronSummary {
 	sum := RelayCronSummary{}
-	rows, err := a.DB.Query(
-		`SELECT id, protocol FROM api_sources
-		 WHERE user_id IS NULL AND status = 1 AND protocol IN (` + relayAccountProtocolSQL + `)
-		 ORDER BY id ASC`)
+	rows, err := a.DB.Query(relayCronSourceSQL())
 	if err != nil {
 		return sum
 	}
 	var sources []struct {
 		ID       int
 		Protocol string
+		Status   int
 	}
 	for _, r := range rows {
 		sources = append(sources, struct {
 			ID       int
 			Protocol string
+			Status   int
 		}{
-			ID: intOf(r, "id"), Protocol: strOf(r, "protocol"),
+			ID: intOf(r, "id"), Protocol: strOf(r, "protocol"), Status: intOf(r, "status"),
 		})
 	}
 
@@ -41,6 +71,12 @@ func (a *App) RelayCronRun() RelayCronSummary {
 	creditsTTL := a.RelayCreditsTTLSeconds()
 
 	for _, src := range sources {
+		// 源已停用：只跳过**积分刷新**，签到照做。
+		//
+		// 为什么区别对待：积分刷新是为了让后台显示「这号还剩多少」，
+		// 停用的源不再接流量，余额数字不急着更新（省上游请求）；
+		// 而签到是**收益动作**，停了就是真金白银的损失。
+		srcActive := src.Status == 1
 		for _, acc := range a.RelayAccountKeys(src.ID, src.Protocol) {
 			once := itoa(acc.SourceID) + "|" + acc.AccountKey
 			if seen[once] {
@@ -71,19 +107,19 @@ func (a *App) RelayCronRun() RelayCronSummary {
 				})
 			}
 
-			// 积分刷新任务
+			// 积分刷新任务（源停用时跳过：不再接流量，余额不急着更新）
 			at := int64(0)
 			if st.CreditsAt != nil {
 				at = *st.CreditsAt
 			}
-			if at <= 0 || now.Unix()-at >= int64(creditsTTL) {
+			if srcActive && (at <= 0 || now.Unix()-at >= int64(creditsTTL)) {
 				creditTasks = append(creditTasks, creditTask{
 					sid: acc.SourceID, at: at, keyID: acc.KeyID,
 					protocol: acc.Protocol, key: acc.AccountKey, plain: acc.Plain,
 				})
 			}
 
-			// 到点签到任务
+			// 到点签到任务（**不看源 status**：签到是收益动作，停用源也该继续领）
 			if st.CheckinEnabled == 1 && st.NextCheckinAt != nil &&
 				*st.NextCheckinAt > 0 && *st.NextCheckinAt <= now.Unix() &&
 				st.LastCheckinDate != today {

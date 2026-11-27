@@ -51,6 +51,13 @@ func (s *Server) relayCheckinOne(sid int, protocol string, acc app.RelayAccountI
 		log.Printf("relay_checkin_all: 保存签到状态失败 source=%d key=%s: %v", sid, key, err)
 	}
 
+	// 回读连败次数：SaveCheckin 里已经 +1 或清零，直接读库拿到**落库后**的真值，
+	// 不在这里重算——重算就得复制一份「什么算 settled」的判断，容易与存储层漂移。
+	failures := 0
+	if st2 := s.App.RelayStateGet(sid, key); st2.AccountKey != "" {
+		failures = st2.CheckinFailures
+	}
+
 	// 只有「真的签到成功」才回写签到时刻；失败、以及「该账号没有签到活动」
 	// 都不回写（详见 RelayCheckinSucceeded 的注释）。
 	//
@@ -101,5 +108,8 @@ func (s *Server) relayCheckinOne(sid int, protocol string, acc app.RelayAccountI
 		"last_at":   lastAt,
 		"last_date": lastDate,
 		"credits":   creditDoc,
+		// failures 连续失败次数：前端靠它显示「已连续失败 N 次」，
+		// 让管理员一眼看出系统确实在重试（而不是只看到一条陈旧的失败文案）。
+		"failures": failures,
 	}
 }

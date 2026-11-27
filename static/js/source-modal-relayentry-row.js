@@ -30,7 +30,9 @@ const SourceModalRelayEntryRow = (() => {
     return `
       <div class="skey-row" data-idx="${i}" data-account-key="${App.esc(v(k.account_key))}"
            data-key-id="${+(k.id || 0)}"
-           data-checkin-at="${App.esc(ck.last_at || '')}" data-checkin-state="${App.esc(ck.state || '')}">
+           data-checkin-at="${App.esc(ck.last_at || '')}" data-checkin-state="${App.esc(ck.state || '')}"
+           data-checkin-next="${App.esc(ck.next_at || '')}" data-checkin-failures="${+(ck.failures || 0)}"
+           data-checkin-msg="${App.esc(ck.message || '')}" data-checkin-enabled="${ck.enabled ? '1' : '0'}">
         <input type="text" class="skey-note" placeholder="备注（主账号/备用）" value="${App.esc(v(k.note))}">
         <input type="text" class="skey-val" placeholder="凭据 JSON（登录/上传后自动填入，保存时加密）"
                value="${App.esc(v(k.key_value))}">
