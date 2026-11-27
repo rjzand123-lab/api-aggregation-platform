@@ -85,18 +85,12 @@ func (a *App) ProbeThinkCapability(src map[string]any, model string) (ThinkCapab
 		canDisable := offRes != nil && offRes.HTTP >= 200 && offRes.HTTP < 300 &&
 			!thinkProbeSawReasoning(offRes.Body)
 
-		// 试开高思考，确认能否调档
-		efforts := []Effort{}
-		onBody := copyMap(base)
-		onBody, okOn := renderOn(onBody, form, EffortHigh, 0)
-		canOn := false
-		if okOn {
-			onRes := a.thinkProbeOnce(upURL, headers, onBody)
-			canOn = onRes != nil && onRes.HTTP >= 200 && onRes.HTTP < 300
-		}
-		if canOn {
-			efforts = []Effort{EffortLow, EffortMedium, EffortHigh}
-		}
+		// 试开高思考，并逐档实测该形态真实支持的强度集合。
+		//
+		// 旧实现只试 EffortHigh 一次，成功就断言 [low,medium,high]，
+		// 会把「最低就是 high」的源误判成支持 low（详见 thinking_probe_effort.go）。
+		efforts := a.probeEffortsForForm(upURL, headers, base, form)
+		canOn := len(efforts) > 0
 
 		if canDisable || canOn {
 			best = ThinkCapability{

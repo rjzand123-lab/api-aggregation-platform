@@ -75,6 +75,9 @@ func (a *App) SaveThinkCapability(sourceID int, model string, cap ThinkCapabilit
 	if b, err := json.Marshal(c); err == nil {
 		a.Redis.SetEX(thinkProbeCacheKey(sourceID, model), 86400, string(b))
 	}
+	// 档位集合额外持久化到 model_meta.effort_json：Redis 只保 24h，
+	// 而档位是长期能力声明（见 thinking_cap_persist.go 头注释）。
+	a.persistEffortJSON(sourceID, model, cap.Efforts)
 }
 
 // ResolveThinkCapability 取该源/模型的思考能力

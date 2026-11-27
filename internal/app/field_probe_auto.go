@@ -20,7 +20,6 @@ package app
 
 import (
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -45,24 +44,39 @@ func (a *App) ProbeThinkingForSource(sourceID int) bool {
 	if relayProtoPassthrough(strOf(src, "protocol")) {
 		return false
 	}
+	// 只探源上**已勾选启用**的模型（api_sources.models 列）。
+	//
+	// 绝不遍历 model_meta 的全量目录：上游免费额度与限流都有限，
+	// 实测 openruter 目录有 438 个模型、WorkBuddy 有 39 个，
+	// 全跑一遍会直接烧穿额度；而未勾选的模型本来就不对外提供，探它没有收益。
 	models := jsonStrings(strOf(src, "models"))
 	if len(models) == 0 {
 		return false
 	}
-	// 已有新鲜缓存就跳过（探测有成本，别重复做）
-	model := models[0]
-	if cap := a.CachedThinkCapability(sourceID, model); cap.Known() {
-		return true
+	okAny := false
+	for _, model := range models {
+		// 已有新鲜结论就跳过（探测有成本，别重复做）
+		if cap := a.CachedThinkCapability(sourceID, model); cap.Known() {
+			okAny = true
+			continue
+		}
+		// 先试「读接口声明」——免费且零额外请求
+		if a.tryCapabilityFromModelsDecl(src, model) {
+			okAny = true
+			continue
+		}
+		cap, note := a.probeThinkWithBackoff(src, model)
+		if cap.Known() {
+			okAny = true
+		}
+		// 已经限流：继续探只会让整个源更久不可用，本轮到此为止
+		if strings.Contains(note, "429") || strings.Contains(note, "限流") {
+			break
+		}
+		// 逐模型之间留间隔：同一源连续请求过多会被上游限流
+		time.Sleep(probeBackoff)
 	}
-
-	// 先试「读接口声明」——免费且零额外请求（/v1/models 的数据已在 caps 缓存里）
-	if a.tryCapabilityFromModelsDecl(src, model) {
-		return true
-	}
-
-	// 声明里没有足够信息：退回行为探测（要发真实请求，有成本）
-	_, err := a.probeThinkWithBackoff(src, model)
-	return err == ""
+	return okAny
 }
 
 // probeThinkWithBackoff 带退避的思考能力探测
@@ -85,80 +99,6 @@ func (a *App) probeThinkWithBackoff(src map[string]any, model string) (ThinkCapa
 		return cap, note
 	}
 	return ThinkCapability{}, "探测失败（上游限流或无响应）"
-}
-
-// ScheduleProbeNewSource 保存源后异步探测（不阻塞调用方）
-//
-// 为什么异步：探测要发若干条真实请求、耗时数秒。若同步做，
-// 管理员保存一个源要等十几秒，体验很差，而且探测失败不该影响保存结果。
-//
-// 探测两件事（2026-11-24 补齐第二件）：
-//  1. 思考形态（thinking 字段认哪种写法）
-//  2. **模型目录** —— 拉 /models（反代走各自专属目录），据此自动填充
-//     上下文窗口 / 最大输出 / 工具调用能力。
-//
-// 为什么必须补第 2 件：此前新增源只探思考形态，模型目录要管理员手工点
-// 「获取模型列表」才拉一次；而上下文窗口的自动识别依赖这次拉取，
-// 于是「新加的源不会自动填窗口」——用户实测发现的问题。
-func (a *App) ScheduleProbeNewSource(sourceID int) {
-	if sourceID <= 0 {
-		return
-	}
-	go func() {
-		// 轻微延迟：等保存事务提交、缓存清理完成
-		time.Sleep(2 * time.Second)
-		a.ProbeThinkingForSource(sourceID)
-		// 再拉一次模型目录：内部会按协议分派（反代走专属目录），
-		// 并在解析时自动把窗口/输出上限/工具能力写入 model_meta。
-		if src := a.LoadSource(sourceID); src != nil {
-			a.ProbeModels(src)
-		}
-	}()
-}
-
-// probeOnce 进程内去重：同一轮调度里不重复探同一个源
-var probeOnce sync.Map
-
-// ProbeMissingSources 补探「尚无能力记录」的源（供调度器每轮调用）
-//
-// 返回本轮探测了多少个源。为防止拖慢调度，每轮最多探 1 个。
-// 这样即使有很多源未探测，也不会在某一轮里集中打上游（容易触发整体限流）。
-func (a *App) ProbeMissingSources() int {
-	rows, err := a.DB.Query(
-		"SELECT id, name, models, protocol FROM api_sources WHERE status = 1 ORDER BY id")
-	if err != nil {
-		return 0
-	}
-	probed := 0
-	for _, row := range rows {
-		if probed >= 1 {
-			break // 每轮最多一个，避免集中探测触发限流
-		}
-		sid := intOf(row, "id")
-		if relayProtoPassthrough(strOf(row, "protocol")) {
-			continue
-		}
-		models := jsonStrings(strOf(row, "models"))
-		if len(models) == 0 {
-			continue
-		}
-		// 已有能力记录：跳过（缓存 24h，过期后会被重新探到）
-		if cap := a.CachedThinkCapability(sid, models[0]); cap.Known() {
-			continue
-		}
-		if _, busy := probeOnce.LoadOrStore(sid, true); busy {
-			continue
-		}
-		src := a.LoadSource(sid)
-		if src == nil {
-			probeOnce.Delete(sid)
-			continue
-		}
-		a.probeThinkWithBackoff(src, models[0])
-		probeOnce.Delete(sid)
-		probed++
-	}
-	return probed
 }
 
 // tryCapabilityFromModelsDecl 试着从已缓存的能力清单（/v1/models 解析结果）推断

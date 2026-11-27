@@ -1,0 +1,98 @@
+// 探测调度：新源保存后的异步探测、以及调度器的逐轮补探。
+//
+// 从 field_probe_auto.go 按职责拆出（原文件超 200 行硬上限）：
+// 那个文件管「怎么探」（探测执行与退避），本文件管「什么时候探」。
+//
+// 两条自动路径：
+//  1. 保存源后立即异步探测（不阻塞保存响应，失败不影响保存）
+//  2. 调度器每轮补探一个源，兜住漏网的与新勾选的模型
+//
+// 关联：field_probe_auto.go（ProbeThinkingForSource / probeThinkWithBackoff）、
+// thinking_probe.go（单模型探测本体）、thinking_cap_persist.go（档位落库）。
+package app
+
+import (
+	"sync"
+	"time"
+)
+
+// ScheduleProbeNewSource 保存源后异步探测（不阻塞调用方）
+//
+// 为什么异步：探测要发若干条真实请求、耗时数秒。若同步做，
+// 管理员保存一个源要等十几秒，体验很差，而且探测失败不该影响保存结果。
+//
+// 探测两件事：
+//  1. 思考形态与档位（thinking 字段认哪种写法、支持哪几档强度）
+//  2. **模型目录** —— 拉 /models（反代走各自专属目录），据此自动填充
+//     上下文窗口 / 最大输出 / 工具调用能力。
+func (a *App) ScheduleProbeNewSource(sourceID int) {
+	if sourceID <= 0 {
+		return
+	}
+	go func() {
+		// 轻微延迟：等保存事务提交、缓存清理完成
+		time.Sleep(2 * time.Second)
+		a.ProbeThinkingForSource(sourceID)
+		// 再拉一次模型目录：内部会按协议分派（反代走专属目录），
+		// 并在解析时自动把窗口/输出上限/工具能力写入 model_meta。
+		if src := a.LoadSource(sourceID); src != nil {
+			a.ProbeModels(src)
+		}
+	}()
+}
+
+// probeOnce 进程内去重：同一轮调度里不重复探同一个源
+var probeOnce sync.Map
+
+// ProbeMissingSources 补探「还有模型没探测过」的源（供调度器每轮调用）
+//
+// 返回本轮探测了多少个源。为防止拖慢调度，每轮最多探 1 个——
+// 这样即使很多源未探测，也不会在某一轮里集中打上游（容易触发整体限流）。
+//
+// 目标模型的选择：取该源**第一个还没有能力结论的已勾选模型**，
+// 逐轮推进即可覆盖全部已勾选模型；不去遍历 model_meta 的全量目录，
+// 未勾选的模型不该消耗上游额度（详见 file_probe_auto.go 的说明）。
+func (a *App) ProbeMissingSources() int {
+	rows, err := a.DB.Query(
+		"SELECT id, name, models, protocol FROM api_sources WHERE status = 1 ORDER BY id")
+	if err != nil {
+		return 0
+	}
+	probed := 0
+	for _, row := range rows {
+		if probed >= 1 {
+			break // 每轮最多一个，避免集中探测触发限流
+		}
+		sid := intOf(row, "id")
+		if relayProtoPassthrough(strOf(row, "protocol")) {
+			continue
+		}
+		models := jsonStrings(strOf(row, "models"))
+		if len(models) == 0 {
+			continue
+		}
+		// 找第一个还没结论的已勾选模型；全都探过就跳过该源
+		target := ""
+		for _, m := range models {
+			if !a.CachedThinkCapability(sid, m).Known() {
+				target = m
+				break
+			}
+		}
+		if target == "" {
+			continue
+		}
+		if _, busy := probeOnce.LoadOrStore(sid, true); busy {
+			continue
+		}
+		src := a.LoadSource(sid)
+		if src == nil {
+			probeOnce.Delete(sid)
+			continue
+		}
+		a.probeThinkWithBackoff(src, target)
+		probeOnce.Delete(sid)
+		probed++
+	}
+	return probed
+}
