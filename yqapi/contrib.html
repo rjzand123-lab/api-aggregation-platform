@@ -5,38 +5,55 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>我的贡献 - API聚合网站</title>
+<title>贡献审核 - API聚合网站</title>
 <script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
-<link rel="stylesheet" href="/static/css/user-theme.css?v=5">
-<link rel="stylesheet" href="/static/css/user-layout-base.css">
-<link rel="stylesheet" href="/static/css/user-layout-components.css">
-<link rel="stylesheet" href="/static/css/user-layout-responsive.css?v=2">
-<link rel="stylesheet" href="/static/css/user-components.css?v=10">
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=2">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=2">
+<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=2">
+<link rel="stylesheet" href="/static/css/admin-layout-split-pane.css">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=10">
 <link rel="stylesheet" href="/static/css/form-floating-label.css?v=2">
 <link rel="stylesheet" href="/static/css/form-floating-label-compat.css">
 <link rel="stylesheet" href="/static/css/app.css?v=3">
 </head>
 <body>
 <div class="layout">
-  <aside class="sidebar" data-sidebar="user"></aside>
+  <!-- data-sidebar="admin"：本页属于管理端，侧边栏必须渲染管理端菜单。
+       若写成 user（历史错误），侧边栏会渲染成用户菜单，点菜单会跳到用户端页面。 -->
+  <aside class="sidebar" data-sidebar="admin"></aside>
 
   <div class="main">
     <div class="maintop">
-      <span class="maintop-title">我的贡献</span>
+      <span class="maintop-title">贡献审核</span>
       <div class="maintop-right"><b id="top-user"></b><a class="logout" href="#" id="logout-btn">退出</a></div>
     </div>
     <div class="container" id="app-view"><div class="loading">加载中…</div></div>
   </div>
 </div>
 
+<!--
+  管理与用户两端的贡献页面是**两套东西**，不能混用：
+    yqapi/contrib.html  → admin-contrib-page.js（/api/admin.php，审核别人）
+    user/contrib.html   → user-contrib.js      （/api/user.php，提交自己的）
+
+  历史问题（2026-11-27）：本页曾误用用户端版式（user-theme.css、
+  data-sidebar="user"、user-contrib.js）。管理员打开后前端去请求
+  /api/user.php，拿不到用户会话 → 401 → 被踢回登录页；同时后端
+  adminRoutes 白名单里也没登记 contrib_list（返回未迁移），两个问题叠加。
+-->
 <script src="/static/js/sidebar-data.js"></script>
 <script src="/static/js/sidebar-render.js"></script>
 <script src="/static/js/sidebar.js"></script>
 <script src="/static/js/common.js"></script>
 <script src="/static/js/common-theme.js"></script>
 <script src="/static/js/api.js?v=3"></script>
-<script src="/static/js/user-common.js?v=3"></script>
-<script src="/static/js/user-contrib.js?v=1"></script>
+<script src="/static/js/admin-common.js?v=3"></script>
+<script src="/static/js/admin-contrib.js?v=1"></script>
+<script src="/static/js/admin-contrib-page.js?v=1"></script>
 <script src="/static/js/debug-overlay-css.js"></script>
 <script src="/static/js/debug-overlay-render.js"></script>
 <script src="/static/js/debug-overlay-net.js"></script>

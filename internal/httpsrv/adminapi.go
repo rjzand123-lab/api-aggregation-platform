@@ -25,6 +25,11 @@ var adminRoutes = map[string]bool{
 	"logs": true, "logs_purge": true, "log_payload": true,
 	"balance_adjust": true, "balance_logs": true, "key_quotas": true, "key_quota_set": true,
 	"balance_convert": true, "audit_logs": true,
+	// 贡献审核与源评级（2026-11-27 补登记）。
+	// 漏登记时 /yqapi/contrib.html 请求 contrib_list 会落到「未迁移路由」，
+	// 页面拿不到数据又触发重新登录，表现为「点贡献审核被踢回登录页」。
+	"contrib_list": true, "contrib_approve": true, "contrib_reject": true,
+	"source_rating_list": true, "source_rating_set": true,
 	"price_list": true, "price_save": true, "price_delete": true, "billing_switch": true,
 	"price_group_save": true, "price_group_assign": true, "price_models": true,
 	"redeem_create": true, "redeem_list": true, "redeem_void": true, "redeem_delete": true,
@@ -82,6 +87,8 @@ var adminReadOnlyRoutes = map[string]bool{
 	// audit_logs：资金账本查询，纯只读（前端 admin-user-billing-audit.js 用 GET）。
 	// 漏登记会导致点「资金账本」只得到 405「该接口仅支持 POST」。
 	"audit_logs": true,
+	// 贡献审核的两个列表接口：纯只读查询，前端 admin-contrib-page.js 用 GET
+	"contrib_list": true, "source_rating_list": true,
 	"price_list": true, "price_models": true,
 	"redeem_list": true,
 	"sources": true, "balance": true, "models": true,
