@@ -38,7 +38,7 @@ const UserKeysDialogCreate = (() => {
           <label>模型档位</label>
           <div id="key-tier-checks"></div>
           <p class="modal-sub" style="margin:-2px 0 10px;">可勾选多个模型档位（受账号等级限制），当前等级：${esc(KeyTiers.levelName(me.level))}</p>
-          ${me.can_relay ? '<label><input type="checkbox" id="key-relay"> 反代渠道（可与上面档位同时生效；只勾反代=纯反代密钥）</label>' : ''}
+          <label><input type="checkbox" id="key-relay"> 反代渠道（等同最高档；可与上面档位同时生效，只勾反代=纯反代密钥）</label>
           <div class="ff">
             <select name="prefer">
               <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
@@ -124,7 +124,13 @@ const UserKeysDialogCreate = (() => {
     const allowed = allowedMaskOf(me);
     const close = App.modal(createFormHtml(me));
     const tierBox = document.getElementById('key-tier-checks');
-    KeyTiers.render(tierBox, allowed, []);
+    // 默认只勾「等级自带档位」，不默认全选。
+    //
+    // 四个档位都可勾之后，picked=[] 会让组件把**全部档位**默认勾上
+    // （render 的 `!picked.length && ok` 分支），于是新建的密钥默认带上
+    // 最高档，用户一调用最高档模型就按 ×2.0 计费——他并没有主动选择加价。
+    // 想用更高档位必须显式勾选。
+    KeyTiers.render(tierBox, allowed, KeyTiers.listOf(KeyTiers.allowedMask(+me.level || 0)));
     document.getElementById('create-form').addEventListener('submit', e => {
       e.preventDefault();
       submitCreate(e.target, tierBox, close, loadKeys);

@@ -141,11 +141,22 @@ func (s *Server) resolveKeyCreatePerms(uid, level int, body map[string]any) (int
 	if v, ok := body["key_type"]; ok && v != nil && appInt(body, "key_type") == app.KEYTypeRelay {
 		isRelay = true
 	}
-	// 反代等级门槛：前端用 me.can_relay（level >= LevelMax=3）控制勾选框是否渲染，
-	// 但前端可见性不是权限——后端必须独立校验，否则直接构造请求即可绕过。
-	if isRelay && !s.App.UserRelayAllowed(uid) {
-		return 0, 0, "当前等级不能创建反代渠道密钥"
-	}
+	// 反代标记：**不再有等级门槛**（2026-11-27）。
+	//
+	// 需求：「反代渠道现在等于最高等级的……初级也可以调用，但是是走阶梯的，
+	// 反正我们有倍率在那儿」。反代渠道既然等同最高档，能否使用它就应当由
+	// **档位勾选 + 跨档倍率**决定，而不是再额外要求 level>=3：
+	//
+	//	勾了最高档（bit3）→ 可调反代渠道，按 ×2.0 计费
+	//	没勾最高档        → 调不到反代渠道
+	//
+	// 因此这里删掉了原先的 `if isRelay && !UserRelayAllowed(uid) → 拒绝`。
+	// 注意 key_type=6 仍保留为「纯反代密钥」的标记（不授权任何公共档位），
+	// 它现在与「勾了最高的普通密钥」在访问反代渠道上等价。
+	//
+	// 安全边界不变：能不能**创建反代渠道源**（供给侧、要托管上游凭据）
+	// 仍由 users.relay_enabled 逐用户开通（见 UserCanCreateRelaySource），
+	// 那是完全不同的一件事，不受本次放开影响。
 	if mask == 0 {
 		// 纯反代密钥：掩码就该是 0（不授权任何公共档位），
 		// 不能再补成 allowed，否则等于顺手送了一份档位权限。

@@ -1,5 +1,14 @@
 /* 密钥档位复选组件：管理端 / 用户端建密钥弹窗共用
- * 档位：初级/中级/高级 对所有等级；专享档(付费)仅「最高」等级可见（公共付费源只对最高开放）。
+ * 档位：初级 / 中级 / 高级 / 最高（四级，2026-11-27 校准）。
+ *
+ * **四个档位全部可勾**（2026-11-27）：权限不再按用户等级裁剪，
+ * 超出等级的部分由跨档倍率加价（后端 crosstier.go）：
+ *
+ *	跨 1 档 ×1.3 / 跨 2 档 ×1.6 / 跨 3 档 ×2.0
+ *
+ * 反代渠道（api_sources.tier=4）等于最高档，勾了「最高」即可调用，
+ * 同样按上述阶梯计费。
+ *
  * 用法：
  *   KeyTiers.render(container, allowedMask, selectedTiers)   // 渲染复选框，allowedMask 外的置灰/隐藏
  *   KeyTiers.read(container)                                 // → [0,1,2,3]
@@ -11,9 +20,18 @@
   // 四级（2026-11-27 压缩）：原「赞助」是空档、「特权」改为贡献者 flag，
   // 后端对应 internal/app/levels.go 的 LevelName，两边必须逐位一致。
   const LEVELS = ['初级', '中级', '高级', '最高'];
-  const TIERS = ['初级', '中级', '高级', '专享'];
+  // 密钥档位名：与源档位（common.js 的 App.TIERS）统一为四级。
+  // 原名「专享」是错位的——它让人以为是第五档特权，实际就是最高档。
+  const TIERS = ['初级', '中级', '高级', '最高'];
   // 与后端 app.UserAllowedTierMask 一致：0→1 / 1→3 / 2→7 / 3→15（逐级递进）
+  //
+  // 注意：这个表**不再用于限制勾选**（见各调用点直接传 15），
+  // 保留它是因为「用户等级对应的基础档位」在额度判定里仍有意义
+  // （后端 BaseTierMask 用它算「哪些档位是等级自带、哪些靠额度解锁」）。
   const LEVEL_MASK = [1, 3, 7, 15];
+
+  /** 四个档位的完整掩码：建/改密钥时全部可勾 */
+  const ALL_TIER_MASK = 15;
 
   function levelName(level) {
     return LEVELS[+level] || '未知';
@@ -86,5 +104,5 @@
     }
   }
 
-  window.KeyTiers = { LEVELS, TIERS, levelName, allowedMask, render, read, describe, maskOf, listOf, keyTypeOf };
+  window.KeyTiers = { LEVELS, TIERS, ALL_TIER_MASK, levelName, allowedMask, render, read, describe, maskOf, listOf, keyTypeOf };
 })();

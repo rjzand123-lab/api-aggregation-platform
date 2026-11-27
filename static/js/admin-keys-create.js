@@ -11,16 +11,22 @@
 window.AdminKeysCreate = (() => {
   const T = App.esc;
 
+  /** 四个模型档位的完整掩码（bit0-3）——全部可勾，见 syncTiers 注释 */
+  const ALL_TIER_MASK = 15;
+
+  /** 用户等级顶格值（0 初级 / 1 中级 / 2 高级 / 3 最高），与后端 app.LevelMax 一致 */
+  function LevelMaxForUI() { return 3; }
+
   /** 新建弹窗入口 */
   function open(ctx) {
     const { users, reload, apiErr } = ctx;
-    const lv = { 0: 4 }; // 超级密钥按特权等级放行三档
+    const lv = { 0: LevelMaxForUI() }; // 超级密钥（不绑定用户）视为顶格
     users.forEach(u => { lv[u.id] = +u.level || 0; });
     const close = App.modal(`
       <div class="modal">
         <button class="modal-close" data-close>×</button>
         <h3>新建密钥</h3>
-        <div class="modal-sub">可勾档位由所属用户等级决定；不绑定用户=超级密钥（全权限）。</div>
+        <div class="modal-sub">四个模型档位全部可勾；超出所属用户等级的档位按跨档倍率加价。不绑定用户=超级密钥（全权限）。</div>
         <form id="key-form">
           <div class="row">
             <div class="ff">
@@ -41,7 +47,7 @@ window.AdminKeysCreate = (() => {
           </div>
           <label>模型档位（可多选）</label>
           <div id="key-tier-box"></div>
-          <label id="relay-wrap" style="margin-top:8px;display:none;"><input type="checkbox" name="relay" value="1"> 反代渠道（可与档位同时生效；只勾反代=纯反代密钥，仅特权等级可用）</label>
+          <label id="relay-wrap" style="margin-top:8px;"><input type="checkbox" name="relay" value="1"> 反代渠道（等同最高档；可与档位同时生效，只勾反代=纯反代密钥）</label>
           <div class="ff">
             <select name="prefer">
               <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
@@ -62,13 +68,31 @@ window.AdminKeysCreate = (() => {
     const box = document.getElementById('key-tier-box');
     const syncTiers = () => {
       const lvl = lv[+form.user_id.value] ?? 0;
-      KeyTiers.render(box, KeyTiers.allowedMask(lvl), []);
-      // 反代已并入「特权」等级：非特权用户不显示反代勾选框
+      // 档位全部可勾（2026-11-27）：不再按用户等级置灰。
+      //
+      // 新口径是「超出等级的档位按跨档倍率加价」（后端 crosstier.go：
+      // 跨 1 档 ×1.3 / 跨 2 档 ×1.6 / 跨 3 档 ×2.0），而不是「没权限就不能勾」。
+      // 用户端建密钥早已按此放开（user-keys-dialogs-create.js 的 allowedMaskOf
+      // 直接返回 15），管理端却还在按等级裁剪——同一个用户在两端能勾的档位
+      // 不一致，且管理员无法替初级用户建一把「可用但加价」的最高档密钥。
+      //
+      // 默认只勾「等级自带档位」：勾选全部会让新建的密钥默认带上最高档，
+      // 用户一调用最高档模型就按 ×2.0 计费——他并没有主动选择这个加价。
+      // 想用更高档位必须显式勾选，这是「加价需知情」的最小要求。
+      //
+      // 安全边界不变：余额不足仍由 billing_enforce 在计费处拦截，
+      // 不存在「白用最高档」。
+      KeyTiers.render(box, ALL_TIER_MASK, KeyTiers.listOf(KeyTiers.allowedMask(lvl)));
+      // 反代勾选框：**所有用户都可见**（2026-11-27）。
+      //
+      // 旧判断是 lvl >= 4，而等级已压缩成 0..3（最高=3），该条件**永远为假**
+      // ——反代勾选框在管理端从来没出现过。
+      //
+      // 现在反代渠道等同最高档，能否访问由「勾了最高档 + 跨档倍率」决定，
+      // 不再需要单独的等级门槛，因此勾选框对所有用户可见。
+      // 后端 resolveKeyCreatePerms 也不再按等级拒绝（见 userapi_part5.go）。
       const rw = document.getElementById('relay-wrap');
-      if (rw) {
-        rw.style.display = lvl >= 4 ? '' : 'none';
-        if (lvl < 4) { const r = form.querySelector('[name=relay]'); if (r) r.checked = false; }
-      }
+      if (rw) { rw.style.display = ''; }
     };
     syncTiers();
     form.user_id.addEventListener('change', syncTiers);

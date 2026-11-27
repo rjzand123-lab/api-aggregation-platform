@@ -108,8 +108,8 @@ window.OverviewHero = (function () {
     </div>
     <div class="notice ${locked ? 'err' : 'ok'}">
       ${locked
-        ? '⚠️ 当前等级 <b>' + T(me.level_name) + '</b>：只能创建 ' + App.KEY_TYPES.slice(0, me.level + 1).join(' / ') + ' 密钥。更高类型需管理员提升等级。'
-        : '✅ 最高等级：可创建 初级 / 中级 / 高级 / 专享 密钥；「专享」密钥可调用全部档位模型。'}
+        ? '⚠️ 当前等级 <b>' + T(me.level_name) + '</b>：等级自带 ' + App.KEY_TYPES.slice(0, me.level + 1).join(' / ') + ' 档位。更高档位也能创建，按跨档倍率加价（×1.3 / ×1.6 / ×2.0）。'
+        : '✅ 最高等级：四个档位（初级 / 中级 / 高级 / 最高）均不加价；反代渠道也按原价。'}
     </div>
     ${guide(T, apiBase, apiRoot)}
   `;

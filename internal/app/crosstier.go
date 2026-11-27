@@ -46,13 +46,15 @@ func CrossTierFactor(userLevel, targetTier int) float64 {
 	if userLevel < 0 || targetTier < 0 {
 		return 1.0
 	}
-	// 反代档（TierRelay=4）不参与跨档倍率：它走的是另一套权限体系
-	// （密钥类型而非档位掩码），硬套档位会得出「最高级用户调反代也要加价」
-	// 这种明显错误的结论。
-	if targetTier == TierRelay {
-		return 1.0
-	}
-	span := targetTier - userLevel
+	// 反代档（TierRelay=4）**等于最高档**（2026-11-27 修正）：
+	// 归一后按 tier=3 参与跨档计算，而不是直接返回 1.0。
+	//
+	// 旧实现这里 return 1.0，理由是「反代走另一套权限体系」。但需求已明确
+	// 「反代渠道现在等于最高等级的……初级也可以调用，但是是走阶梯的，
+	// 反正我们有倍率在那儿」——初级用户调反代渠道应当按「跨 3 档 ×2.0」
+	// 计费，而不是白拿原价。这也是「勾了最高就能调反代」这条权限放开
+	// 的前提：权限放开了，计价必须跟上。
+	span := TierEffective(targetTier) - userLevel
 	if span <= 0 {
 		return 1.0
 	}

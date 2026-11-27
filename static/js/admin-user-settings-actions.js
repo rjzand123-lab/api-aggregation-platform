@@ -25,7 +25,9 @@ const AdminUserSettingsActions = (() => {
         await Api.call('/api/admin.php?route=user_set_level', {
           method: 'POST', body: { id: +u.id, level }, csrf: true,
         });
-        if (lvTip) lvTip.textContent = '可勾档位：' + KeyTiers.describe(KeyTiers.allowedMask(level));
+        // 文案口径（2026-11-27）：档位不再按等级限制勾选，等级只决定
+        // 「哪些档位是自带、不加价」，超出部分按跨档倍率加价。
+        if (lvTip) lvTip.textContent = '等级自带档位：' + KeyTiers.describe(KeyTiers.allowedMask(level));
         App.flash('等级已更新为「' + KeyTiers.levelName(level) + '」');
         onChanged();
       } catch (e) {

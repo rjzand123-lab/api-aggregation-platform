@@ -70,29 +70,25 @@ type Client struct {
 // 这个回答「哪几档是额度带来的」（事前选源）。两者都必须以「实际源档位」
 // 为准，否则额度记账与额度优先会各自看到不同的真相。
 //
-// **反代位必须单独并入（2026-11-25 修复）**：
-// 反代在掩码里是 bit4=16，但它**不在** EffectiveTierMask 里——反代权限
-// 走的是 RelayAllowed 那条独立通道（见 buildClient），因为反代不是「模型档位」
-// 而是「渠道类型」，KeyMaskAllowsTier 对 tier=4 恒返回 false。
+// **反代位（2026-11-27 口径变更后已不再是必要项）**：
 //
-// 后果（本次修复的 bug）：免费用户持有「仅反代」额度（tier_mask=16）时，
-//   base=1、extra=16 → EffectiveTierMask = 1 & (1|16) = 1
-//   ExtraOnlyTierMask = 1 &^ 1 = 0
-// 于是额度优先排序完全失效、反代源永远排在普通源后面，
-// 用户体感就是「给了反代额度却仍走免费档的普通源，额度轮不到消耗」。
+// 历史上反代在掩码里是 bit4=16、且不在 EffectiveTierMask 里，必须在此显式
+// 补回，否则「仅反代额度」用户拿不到额度优先排序。
 //
-// 因此这里把「额度授予的反代权限」显式补回：仅当反代权限**不是本来就有的**
-// （!RelayOwned）且当前确实放行（RelayAllowed）时才算额度带来的。
-// 本来就有反代权限的用户（key_type=6 / 全权限 / level>=LevelMax）不补，
-// 否则他们的普通反代调用会被误记成「消耗额度」。
+// 2026-11-27 起反代渠道等同最高档（见 tiers.go 的 TierEffective），
+// 额度解锁与倍率统一按 bit3 判定，bit4 不再被任何判定读取。
+// 这里保留这段补位只为兼容**存量额度数据**（user_extra_grant_batches 里
+// 可能存着 tier_mask=16 的「仅反代」批次）：把它们映射成 bit3 才能继续
+// 解锁反代渠道，否则这些历史额度会突然失效——属于破坏性变更。
 func (c *Client) ExtraOnlyTierMask() int {
 	if c == nil {
 		return 0
 	}
 	mask := c.EffectiveTierMask &^ c.BaseTierMask
-	// 额度授予的反代权限：放行了但不是本来就有的 → 属于额度带来的
+	// 额度授予的反代权限：放行了但不是本来就有的 → 属于额度带来的。
+	// 同时补 bit3（最高档位）——反代渠道现在由它放行。
 	if c.RelayAllowed && !c.RelayOwned {
-		mask |= TierRelayBit
+		mask |= 1 << 3
 	}
 	return mask
 }

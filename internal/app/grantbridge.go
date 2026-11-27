@@ -277,13 +277,19 @@ func (a *App) UsedExtraTier(c *Client, sourceID int) bool {
 	if intOf(src, "tier") == TierRelay {
 		// 反代档：本次是否「靠额度才被允许」
 		//
-		// 判据：密钥本身不是反代类型、用户等级也不够，那就只可能是额度
-		// 授予的权限 → 本次消耗额度。反过来，本来就有反代权限的用户
-		// （level>=LevelMax 或 key_type=6）走反代不该被扣额度，否则等于惩罚老用户。
+		// **2026-11-27 口径变更**：反代渠道已等同最高档（见 tiers.go 的
+		// TierEffective），权限由「最高档位掩码」（bit3）决定，不再依赖
+		// key_type=6 或等级顶格。因此「是否消耗额度」也应按 bit3 判定，
+		// 与普通最高档完全一致：
 		//
-		// 之前这里直接 return false，导致反代调用完全不扣 token，
-		// 额度永远用不尽 → 永远不会回落 → 等于永久白送反代权限。
-		return c.RelayAllowed && !c.RelayOwned
+		//	初级用户（base 无 bit3）+ 额度授予 bit3 → 本次消耗额度
+		//	最高级用户（base 已含 bit3）           → 不消耗额度
+		//
+		// 旧实现用 `c.RelayAllowed && !c.RelayOwned`（反代权限体系），
+		// 在「勾了最高就能调反代」之后会判错：初级用户靠密钥勾选（而非额度）
+		// 调反代时 RelayOwned=false、RelayAllowed 也可能为 false，
+		// 结果是「用了额度却不扣额度」→ 额度永远用不尽。
+		return usergrant.GrantsExtraTier(c.BaseTierMask, c.ExtraOnlyTierMask()|c.BaseTierMask, 3)
 	}
 	tier := intOf(src, "tier")
 	// 用「额度解锁位」而不是密钥声明的 TierMask 判定（2026-11-24 修）：

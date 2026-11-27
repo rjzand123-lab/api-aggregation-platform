@@ -62,11 +62,11 @@ const AdminUserSettingsForm = (() => {
         <p class="modal-sub">ID ${+u.id} · 注册于 ${T(u.created_at || '—')}</p>
 
         <div class="usec">
-          <label style="margin-top:0;">等级 <span class="fld-tip">决定该用户可勾选的密钥档位</span></label>
-          <select id="uset-level" title="${T('可勾档位：' + KeyTiers.describe(KeyTiers.allowedMask(+u.level)))}">
+          <label style="margin-top:0;">等级 <span class="fld-tip">决定自带哪些档位（超出部分按跨档倍率加价）</span></label>
+          <select id="uset-level" title="${T('等级自带档位：' + KeyTiers.describe(KeyTiers.allowedMask(+u.level)))}">
             ${levelOptions(+u.level)}
           </select>
-          <p class="hint" id="uset-level-tip">可勾档位：${T(KeyTiers.describe(KeyTiers.allowedMask(+u.level)))}</p>
+          <p class="hint" id="uset-level-tip">等级自带档位：${T(KeyTiers.describe(KeyTiers.allowedMask(+u.level)))}</p>
         </div>
 
         <div class="usec">

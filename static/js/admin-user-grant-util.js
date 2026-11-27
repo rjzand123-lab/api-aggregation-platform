@@ -9,7 +9,8 @@
 const AdminUserGrantUtil = (() => {
   const T = App.esc;
   // 档位定义：bit 与后端 app.GrantMaskAll 对齐（bit0-3 四档 + bit4 反代）
-  // 文案与后端 app.TierName 一致：0初级 1中级 2高级 3专享 4最高（2026-11-27 更名，位值未变）
+  // 文案与后端 app.TierName 一致：0初级 1中级 2高级 3最高 4最高(反代渠道，等同最高)
+  // 2026-11-27：源档位只有 0-3 四档，反代渠道在权限与倍率上等同最高。
   const TIERS = [
     { name: '初级', bit: 1 },
     { name: '中级', bit: 2 },

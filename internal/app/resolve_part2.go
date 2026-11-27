@@ -159,19 +159,20 @@ func (a *App) SelectFamilyModel(model string, keyType *int, userID *int, tierMas
 
 // tierUnlockedByExtra 某档位是否由「额外额度」解锁（含反代档）
 //
-// 反代档（tier=4）在额度掩码里对应 TierRelayBit（bit4=16），
-// 与模型档位 bit0-3 是两套位，必须单独映射——直接用 `1<<tier` 会得到
-// bit4 之外的值（1<<4 恰好也是 16，但语义不同，且 t>3 时 1<<t 会溢出到
-// 无意义的位），因此显式区分。
+// **2026-11-27 口径变更**：反代档（tier=4）已等同最高档（见 tiers.go 的
+// TierEffective），因此它按 bit3 判定，不再走 TierRelayBit（bit4）。
+//
+// 为什么不再用 bit4：需求「勾了最高就能调反代」之后，反代渠道的访问权
+// 由最高档位掩码决定，额度若仍用 bit4 授予，就会出现「额度发了但
+// 掩码里 bit3 没给 → 反代渠道依旧不可达」的错位。统一到 bit3 后，
+// 「发一份最高档额度」就能同时解锁最高档模型与反代渠道，语义一致。
 func tierUnlockedByExtra(tier, extraMask int) bool {
 	if extraMask == 0 {
 		return false
 	}
-	if tier == TierRelay {
-		return extraMask&TierRelayBit != 0
-	}
-	if tier < 0 || tier > 3 {
+	if tier < 0 || tier > TierRelay {
 		return false
 	}
-	return extraMask&(1<<uint(tier)) != 0
+	// 反代档归一到最高档（3）再取位
+	return extraMask&(1<<uint(TierEffective(tier))) != 0
 }

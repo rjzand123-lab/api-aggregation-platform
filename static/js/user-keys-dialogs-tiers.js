@@ -17,22 +17,32 @@
 
 const UserKeysDialogTiers = (() => {
 
-  /** 修改已有密钥的模型档位：复用 KeyTiers，保存走 key_tiers_update；权限由后端二次校验 */
+  /** 修改已有密钥的模型档位：复用 KeyTiers，保存走 key_tiers_update */
   function openTiers(key) {
     const { me, loadKeys } = window.UserKeysCtx;
-    const allowed = UserKeysDialogCreate.allowedMaskOf(me);
+    // 四个档位全部可勾（2026-11-27）：不再按等级裁剪。
+    //
+    // 新口径是「超出等级的档位按跨档倍率加价」（后端 crosstier.go：
+    // 跨 1 档 ×1.3 / 跨 2 档 ×1.6 / 跨 3 档 ×2.0），而不是「没权限不能勾」。
+    // 反代渠道（tier=4）等同最高档，勾了「最高」即可调用。
+    const allowed = KeyTiers.ALL_TIER_MASK;
     const picked = Array.isArray(key.tiers) ? key.tiers : [];
-    const extra = picked.filter(t => +t >= 3); // 历史专享档不在复选表里，保存时保留
+    // 超出 bit0-3 的历史档位（掩码里存在更高位）不展示，保存时原样保留。
+    // 注意阈值是 >= 4：bit3（最高）现在是正常可勾档位，若按 >= 3 过滤，
+    // 用户勾的「最高」会被当成历史遗留项重复处理。
+    const extra = picked.filter(t => +t >= 4);
     const close = App.modal(`
       <div class="modal" style="max-width:460px;">
         <button class="modal-close" data-close>×</button>
         <h3>修改密钥档位</h3>
-        <p class="modal-sub">只改档位，密钥值不变，AI 工具无需重新配置。不能超出你的等级（${App.esc(KeyTiers.levelName(me.level))}）。</p>
+        <p class="modal-sub">只改档位，密钥值不变，AI 工具无需重新配置。
+          四个档位都可勾；超出你等级（${App.esc(KeyTiers.levelName(me.level))}）的部分按跨档倍率加价
+          （跨 1 档 ×1.3 / 跨 2 档 ×1.6 / 跨 3 档 ×2.0）。</p>
         <form id="tiers-form">
           <label>模型档位（可多选）</label>
           <div id="tiers-box"></div>
-          ${me.can_relay ? '<label class="tier-check" style="margin-top:2px;"><input type="checkbox" id="tiers-relay"> 反代渠道（可与档位并存）</label>' : ''}
-          ${extra.length ? '<p class="modal-sub">该密钥含历史授权的专享档，保存时会保留。</p>' : ''}
+          <label class="tier-check" style="margin-top:2px;"><input type="checkbox" id="tiers-relay"> 反代渠道（等同最高档，可与档位并存）</label>
+          ${extra.length ? '<p class="modal-sub">该密钥含历史授权的高档位，保存时会保留。</p>' : ''}
           <label class="tier-check" style="margin-top:8px;"><input type="checkbox" id="tiers-lock"${+key.tier_locked ? ' checked' : ''}> 锁定此密钥的档位范围</label>
           <p class="modal-sub" style="margin-top:4px;">
             不勾选（默认）：这把密钥自动跟随你当前的等级与额外额度，管理员给你加额度后立即生效。<br>
@@ -51,7 +61,8 @@ const UserKeysDialogTiers = (() => {
     const lockEl = document.getElementById('tiers-lock');
     document.getElementById('tiers-form').addEventListener('submit', async e => {
       e.preventDefault();
-      // 去重：最高级用户勾了专享档时，extra 里也有 3，避免重复下发
+      // 去重：extra 里是 bit4 以上的历史档位，正常不会与复选表重叠，
+      // 但用 Set 兜一层，避免将来放宽范围时重复下发。
       const tiers = [...new Set(KeyTiers.read(box).concat(extra))];
       const relay = relayEl ? (relayEl.checked ? 1 : 0) : (+key.key_type === 6 ? 1 : 0);
       if (!tiers.length && !relay) { App.flash('请至少选择一个模型档位', true); return; }

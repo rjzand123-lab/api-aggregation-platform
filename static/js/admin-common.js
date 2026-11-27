@@ -18,7 +18,7 @@ const AdminCommon = (() => {
   // 这里只负责「无 tier 掩码的旧行 / 反代密钥」的回退显示。
   const keyTypeBadge = t => {
     if (t === null || t === undefined) return '<span class="badge on">全权限</span>';
-    const map = [['badge ok', '初级'], ['badge mid', '中级'], ['badge err', '高级'], ['badge on', '通用'], ['badge warn', '专享'], ['badge on', '全权限'], ['badge on', '最高']];
+    const map = [['badge ok', '初级'], ['badge mid', '中级'], ['badge err', '高级'], ['badge on', '通用'], ['badge warn', '最高'], ['badge on', '全权限'], ['badge on', '最高']];
     const [cls, name] = map[t] || map[0];
     return '<span class="badge ' + cls + '">' + name + '</span>';
   };

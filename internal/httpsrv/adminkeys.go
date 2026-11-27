@@ -57,13 +57,27 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 		plain := "sk-" + randomHex(48)
 		keyHash := app.HashKey(plain)
 		name := defaultStr(strings.TrimSpace(strOf(body, "name")), "未命名密钥")
+		// 档位掩码：只允许 bit0-3（初级/中级/高级/最高）。
+		//
+		// 档位不再按用户等级裁剪（2026-11-27）：超出等级的档位由跨档倍率
+		// 加价（见 app/crosstier.go），与用户端建密钥口径一致。
+		// 但非法位必须拒绝——见 key_type_update 处的同类校验。
 		mask := appInt(body, "key_tiers")
 		if mask == 0 {
 			mask = 15
 		}
+		if mask&^15 != 0 {
+			apiErr(w, "档位取值非法（只能是初级/中级/高级/最高）", 400)
+			return
+		}
 		keyType := app.KeyTypeFromMask(mask)
 		if v, ok := body["key_type"]; ok && v != nil {
-			keyType = appInt(body, "key_type")
+			kt := appInt(body, "key_type")
+			if kt < 0 || kt > app.KEYTypeRelay {
+				apiErr(w, "密钥类型取值非法", 400)
+				return
+			}
+			keyType = kt
 		}
 		var userID any
 		if uid := appInt(body, "user_id"); uid > 0 {
@@ -146,10 +160,26 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 		if v, ok := body["key_tiers"]; ok && v != nil {
 			newMask = appInt(body, "key_tiers")
 		}
+		// 掩码合法性：只有 bit0-3 是模型档位（初级/中级/高级/最高）。
+		//
+		// 与用户端 userKeysKeyTiersUpdate 保持一致：档位不再按等级拦截
+		// （超出等级的档位由跨档倍率加价，见 app/crosstier.go），
+		// 但**非法位必须拒绝**——脏掩码会让 KeyMaskAllowsTier 出现
+		// 「谁都匹配不上」的源，表现为「密钥看着正常却什么都调不了」。
+		if newMask&^15 != 0 {
+			apiErr(w, "档位取值非法（只能是初级/中级/高级/最高）", 400)
+			return
+		}
 		keyType := app.KeyTypeFromMask(newMask)
-		// 前端可能直接传 key_type（如反代 6），要尊重
+		// 前端可能直接传 key_type（如反代 6），要尊重；但只接受合法枚举值，
+		// 不接受任意整数（防脏值入库后权限判定出现意外分支）。
 		if v, ok := body["key_type"]; ok && v != nil {
-			keyType = appInt(body, "key_type")
+			kt := appInt(body, "key_type")
+			if kt < 0 || kt > app.KEYTypeRelay {
+				apiErr(w, "密钥类型取值非法", 400)
+				return
+			}
+			keyType = kt
 		} else if nullableIntValue(row, "key_type") != nil && *nullableIntValue(row, "key_type") == app.KEYTypeRelay {
 			// 原为反代密钥时必须保持 6，否则会被降级
 			keyType = app.KEYTypeRelay

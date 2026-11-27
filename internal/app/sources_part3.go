@@ -17,16 +17,17 @@ import (
 // 排序自动回到免费优先 = 自动回落，无需额外的回落补偿逻辑。
 //
 // 反代位（2026-11-25 修复）：原先这里把 tier>3 一律排除，理由是
-// 「反代档不在位掩码范围内」。但**额度可以只授予反代权限**
-// （user_extra_grants.tier_mask=16），此时用户没有任何模型档位额度，
-// 唯一该优先的就是反代源。排除的结果是反代源永远排在普通源之后，
-// 用户明明有反代额度却一直走免费档 → 额度轮不到消耗。
-// 现在：反代位（TierRelayBit）在 extraMask 里时，反代源同样算「额度解锁」。
+// 「反代档不在位掩码范围内」。但**额度可以只授予反代权限**，此时用户
+// 没有任何模型档位额度，唯一该优先的就是反代源。排除的结果是反代源
+// 永远排在普通源之后，用户明明有反代额度却一直走免费档 → 额度轮不到消耗。
 //
 // **2026-11-26 修正**：这里同样不再按协议判反代，只看 tier。
 // 反代协议渠道若把「模型分类」设成 0..3，它就是一个普通档位的源，
-// 额度解锁要按它自己的档位位判定；只有 tier=4 才对应 TierRelayBit。
-// 否则「高级档额度 + 高级档的反代渠道」会被当成反代额度源，记账口径跟着错。
+// 额度解锁要按它自己的档位位判定。
+//
+// **2026-11-27 修正**：反代档（tier=4）已等同最高档（见 tiers.go 的
+// TierEffective），额度解锁统一按 bit3 判定，不再用 TierRelayBit（bit4）。
+// 否则「发了最高档额度」只解锁最高档模型、却解锁不了反代渠道，两处口径错位。
 func (a *App) SourceCandidatesSort(cands []map[string]any, model string, extraMask int) []map[string]any {
 	meta := a.ModelMetaAll()
 	// extraOn 某源的档位是否属于「额度解锁」的档位
@@ -35,14 +36,11 @@ func (a *App) SourceCandidatesSort(cands []map[string]any, model string, extraMa
 			return false
 		}
 		tier := intOf(src, "tier")
-		// 反代档（tier=4）：按 TierRelayBit 判定（不参与 bit0-3 的模型档位掩码）
-		if tier == TierRelay {
-			return extraMask&TierRelayBit != 0
-		}
-		if tier < 0 || tier > 3 {
+		if tier < 0 || tier > TierRelay {
 			return false
 		}
-		return extraMask&(1<<uint(tier)) != 0
+		// 反代档归一到最高档（3）再取位
+		return extraMask&(1<<uint(TierEffective(tier))) != 0
 	}
 	sort.SliceStable(cands, func(i, j int) bool {
 		// 额度优先：额度解锁档位的源排在前面

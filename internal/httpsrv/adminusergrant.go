@@ -77,9 +77,11 @@ func (s *Server) grantGet(w http.ResponseWriter, r *http.Request) {
 			{"v": 0, "name": "初级", "bit": 1},
 			{"v": 1, "name": "中级", "bit": 2},
 			{"v": 2, "name": "高级", "bit": 4},
-			{"v": 3, "name": "专享", "bit": 8},
-			// 反代是「渠道类型」而非模型档位，单独标注 bit 值供前端渲染
-			{"v": 4, "name": "最高", "bit": 16, "is_relay": true},
+			// 2026-11-27：源档位只有 0-3 四档，3 就是最高档（原名「专享」错位）。
+			{"v": 3, "name": "最高", "bit": 8},
+			// 反代渠道等同最高档（权限与倍率都按 bit3 走），这里不再单独给 bit16；
+			// 保留 v=4 这一项只为兼容前端「渠道类型」的展示位置，is_relay 标明来源。
+			{"v": 4, "name": "最高（反代）", "bit": 8, "is_relay": true},
 		},
 		"relay_bit": 16,
 		"deduct_modes": []map[string]any{

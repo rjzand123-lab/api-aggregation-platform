@@ -158,19 +158,44 @@ func KeyTypeFromMask(mask int) int {
 	}
 }
 
+// TierEffective 档位归一到「等级档」——把反代渠道折算成最高档（2026-11-27）。
+//
+// 需求原话：「反代渠道现在等于最高等级的……根据密钥所对应的账号等级，
+// 去换算那个阶梯式跨等级消费」。
+//
+// 也就是说：反代渠道（tier=4）不再是「第五档特权」，它就是**最高档**
+// （tier=3）的一种渠道形态。凡是要算「跨了几档、该乘多少倍率」的地方，
+// 都必须先经本函数归一，否则：
+//
+//	初级用户调反代渠道 → tier=4 - level=0 = 跨 4 档 → 越界取末项，
+//	与「反代=最高」的实际语义（跨 3 档 ×2.0）不一致，且看不出规律。
+//
+// 档位值本身**不改**（api_sources.tier 保持 4）：那一位还承担
+// 「这是反代渠道」的来源标记（列表归类、账号/积分机制都靠它），
+// 抹掉会丢信息。只在这里做「计费与权限口径」的归一。
+func TierEffective(tier int) int {
+	if tier == TierRelay {
+		return 3
+	}
+	return tier
+}
+
 // KeyMaskAllowsTier 掩码是否允许指定 tier
 //
-// tier=4（反代）不在位掩码的 bit 范围内（掩码只有 bit0-3），
-// 因此普通档位掩码**一律不允许**反代档位；反代档位的放行由
-// SourceAllowedFor 按密钥类型单独判定（见 TierRelay 注释）。
+// **2026-11-27 修正**：反代渠道（tier=4）现在由「最高档位」（掩码 bit3）
+// 放行，不再是位掩码之外的特例。
+//
+// 需求：「初级也可以调用，但是是走阶梯的……反正我们有倍率在那儿」——
+// 权限不再由「是不是反代密钥」拦，而是「想用就多花钱」（跨档倍率）。
+// 因此勾了「最高」的密钥（bit3）即可访问反代渠道，初级密钥勾上最高
+// 也能调，只是按 ×2.0 计费。
+//
+// 安全边界不变：余额不足仍由 billing_enforce 在计费处拦截。
 func KeyMaskAllowsTier(mask, tier int) bool {
-	if tier == TierRelay {
+	if tier < 0 || tier > TierRelay {
 		return false
 	}
-	if tier < 0 || tier > 3 {
-		return false
-	}
-	return mask&(1<<uint(tier)) != 0
+	return mask&(1<<uint(TierEffective(tier))) != 0
 }
 
 // KeyTypeAllowsTier 密钥类型可访问的源 tier（严格对应）
