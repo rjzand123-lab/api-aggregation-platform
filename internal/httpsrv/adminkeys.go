@@ -16,7 +16,8 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 		rows, err := s.App.DB.Query(
 			`SELECT k.id, k.user_id, k.name, k.key_type, k.key_tiers, k.tier_locked, k.enabled, k.ds_opt,
 			        k.rep_detect, k.daily_limit, k.quota_limit, k.quota_used,
-			        k.request_count, k.prefer, k.compat_json, k.created_at, u.username owner_name
+			        k.request_count, k.prefer, k.compat_json, k.created_at, u.username owner_name,
+			        COALESCE(u.is_contributor, 0) owner_contributor
 			 FROM client_keys k LEFT JOIN users u ON u.id = k.user_id
 			 ORDER BY k.id DESC`)
 		if err != nil {
@@ -29,6 +30,9 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 				"id":            appInt(row, "id"),
 				"user_id":       nullableIntValue(row, "user_id"),
 				"owner_name":    strOf(row, "owner_name"),
+				// 所属用户是否贡献者：前端据此把「专享」渲染成只读已勾。
+				// 不下发的话管理端看不到该用户的专享档位。
+				"owner_contributor": appInt(row, "owner_contributor"),
 				"name":          strOf(row, "name"),
 				"key_type":      nullableIntValue(row, "key_type"),
 				"key_tiers":     appInt(row, "key_tiers"),

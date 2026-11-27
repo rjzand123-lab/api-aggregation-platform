@@ -68,7 +68,10 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 			"created_at": strOf(row, "created_at"),
 		})
 	}
-	apiOK(w, map[string]any{"keys": list, "level": level})
+	// is_contributor：该用户是否贡献者 → 前端据此在密钥列表与档位弹窗
+	// 显示「专享」（专享由身份派生，不存 key_tiers）。
+	apiOK(w, map[string]any{"keys": list, "level": level,
+		"is_contributor": appInt(user, "is_contributor") == 1})
 }
 
 // userKeysKeyCreate key_create 路由分支（从 userKeys 拆出）

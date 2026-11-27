@@ -17,10 +17,6 @@
 //	③ 记账必须归属到具体密钥：消耗要能回答「哪把密钥在花这份额度」
 package usergrant
 
-import (
-	"strings"
-)
-
 // DeductMode 使用额外额度时的扣费模式
 //
 // 需求明确三种，默认半价（DeductHalf）：
@@ -76,41 +72,6 @@ func (m DeductMode) RateFactor() float64 {
 	default:
 		return 0.5
 	}
-}
-
-// TierNames 档位展示名（与 app.TierName 保持一致，避免循环引用故本地保留一份）
-//
-// 2026-11-27 校准：源档位只有 0-3 四档 → 初级/中级/高级/最高。
-// 原名「专享」是错位的——它让人以为是第五档特权，实际就是最高档；
-// 反代渠道（api_sources.tier=4）在权限与倍率上等同最高档。
-//
-// 必须与 app.TierName 的 0..3 逐字一致，否则后台与用户端会出现两套名字。
-var tierNames = []string{"初级", "中级", "高级", "最高"}
-
-// RelayBit 额外额度里「反代」在掩码中的位（bit4 = 16）
-//
-// 与 app.TierRelayBit 必须一致。这里本地再定义一份是因为 usergrant 包
-// 不能 import app（会循环引用），故以常量形式对齐，并在测试里断言相等。
-const RelayBit = 1 << 4
-
-// MaskTierNames 把档位掩码转成可读文案，如 6 → "中等+高级"、18 → "中等+反代"
-//
-// 反代（bit4）排在四档之后展示：它是「渠道类型」而非模型档位，
-// 混在中间会让人误以为它是第五个模型等级。
-func MaskTierNames(mask int) string {
-	out := make([]string, 0, 5)
-	for t := 0; t < len(tierNames); t++ {
-		if mask&(1<<uint(t)) != 0 {
-			out = append(out, tierNames[t])
-		}
-	}
-	if mask&RelayBit != 0 {
-		out = append(out, "反代")
-	}
-	if len(out) == 0 {
-		return "无"
-	}
-	return strings.Join(out, "+")
 }
 
 // Grant 一份用户额外额度记录（对应 user_extra_grant_batches 一行）

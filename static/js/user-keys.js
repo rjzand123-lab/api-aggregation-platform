@@ -22,7 +22,9 @@
   // 没有 tiers（旧接口/旧数据/反代密钥）时返回 -1，由旧 key_type 兜底。
   const tiersMask = k => {
     if (!k || !Array.isArray(k.tiers) || !k.tiers.length) return -1;
-    return k.tiers.reduce((m, t) => (+t >= 0 && +t <= 3 ? m | (1 << +t) : m), 0);
+    // 含专享（4）：describe 能把它渲染成「…+专享」；但写库仍由
+    // KeyTiers.maskOf 过滤掉 bit4（专享不落库，见 key-tiers.js）。
+    return k.tiers.reduce((m, t) => (+t >= 0 && +t <= 4 ? m | (1 << +t) : m), 0);
   };
   const keyTypeText = k => {
     const m = tiersMask(k);
@@ -37,24 +39,29 @@
     return '<span class="badge ' + cls + '">' + T(KeyTiers.describe(m)) + '</span>';
   };
   /**
-   * 「档位范围」单元格：把「密钥档位是否锁定」直接摊在列表里
+   * 「资源包」单元格：该密钥是否先不动额外额度包
    *
-   * 为什么必须露出这一步：tier_locked=0（跟随）时密钥随用户等级+额外额度
-   * 自动变化，管理员发额度后立即生效；tier_locked=1（已锁定）则严格只用
-   * 勾选的档位，之后加额度也不放开。这个区别只在「改档位」弹窗第三层才看得到，
-   * 用户和管理员都容易忽略「额度为什么没生效」，所以在列表里直接给状态 + 一键切换。
+   * **2026-11-27 语义修正**：tier_locked 的真实含义是「我有额度包，但这次先别用」，
+   * 不是「限制档位范围」。
    *
-   * 后端字段：client_keys.tier_locked（见 internal/app/tiers.go 的 keyTierLocked）
+   *	未锁定（默认）→ 勾选的档位 + 额度包叠加
+   *	已锁定        → 只用勾选的档位，额度包一律不参与
+   *
+   * 旧文案写「已锁定/跟随」会让用户以为它是「权限收紧开关」，而实际它只影响
+   * 「额度包要不要现在消耗」——名字与行为不符正是「设了高档却一直走初级」的
+   * 认知来源之一。这里直接按真实语义命名。
+   *
+   * 后端字段：client_keys.tier_locked（见 internal/app/auth_part2.go）
    */
   const tierScopeCell = k => {
     const locked = +k.tier_locked;
     const txt = locked
-      ? '<span class="badge mid" title="严格只用勾选的档位，之后新增的额外额度不会自动开放">已锁定</span>'
-      : '<span class="badge ok" title="随你的等级与额外额度自动变化，加额度后立即生效">跟随</span>';
+      ? '<span class="badge mid" title="只按上面勾选的档位走，资源包（额外额度）一律不使用">不用资源包</span>'
+      : '<span class="badge ok" title="勾选的档位 + 资源包（额外额度）叠加使用">用资源包</span>';
     return '<span class="tier-scope" style="display:inline-flex;align-items:center;gap:6px;">' + txt +
       '<button class="btn sm ghost" data-act="tierlock" data-id="' + k.id +
-      '" title="' + (locked ? '改为跟随等级与额外额度' : '锁定为当前勾选的档位') + '">' +
-      (locked ? '解锁' : '锁定') + '</button></span>';
+      '" title="' + (locked ? '改为同时使用资源包' : '改为先不使用资源包') + '">' +
+      (locked ? '改用资源包' : '先不用') + '</button></span>';
   };
 
   const fmt = n => (n || 0).toLocaleString();
@@ -71,7 +78,12 @@
     }
     const keys = d.keys || [];
     // 后端列表回的是整数掩码 key_tiers，本页展示与改档位弹窗都用 tiers 数组，这里统一补齐
-    keys.forEach(k => { k.tiers = KeyTiers.listOf(k.key_tiers); });
+    keys.forEach(k => {
+      k.tiers = KeyTiers.listOf(k.key_tiers);
+      // 专享（4）不在 key_tiers 里：它由贡献者身份派生（后端 auth_part2.go）。
+      // 补进来才能在本页与档位弹窗显示「专享」。
+      if (d.is_contributor && k.tiers.indexOf(4) < 0) k.tiers.push(4);
+    });
     const onN = keys.filter(k => k.enabled).length;
     const offN = keys.length - onN;
     view.innerHTML = `
@@ -86,7 +98,7 @@
       </div>
       <div class="card">
         <table>
-          <tr><th>备注</th><th>类型</th><th title="跟随=随你的等级与额外额度自动变化；已锁定=严格只用勾选的档位">档位范围</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>字段兼容</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
+          <tr><th>备注</th><th>类型</th><th title="资源包=额外额度包。默认叠加使用；选「先不用」则只按勾选的档位走">资源包</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>字段兼容</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
           <tbody id="key-rows"></tbody>
         </table>
         ${keys.length ? '' : '<p class="empty">还没有密钥，点击右上角「新建密钥」创建</p>'}
@@ -137,7 +149,7 @@
             },
             csrf: true,
           });
-          App.flash(next ? '已锁定档位范围' : '已改为跟随等级与额度');
+          App.flash(next ? '已改为先不使用资源包' : '已改为同时使用资源包');
           loadKeys();
         } catch (e) { /* Api 已提示 */ }
         return;

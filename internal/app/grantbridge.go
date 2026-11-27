@@ -76,14 +76,22 @@ func (a *App) UserExtraTierMask(userID int) int {
 
 // TierRelayBit 额外额度里「反代」这一项在掩码中的位
 //
-// 为什么用 bit4（值 16）而不是复用 TierRelay(4)：
-// 档位掩码是「位」语义（bit n = 第 n 档），而 TierRelay=4 是「档位值」。
-// 若把 4 直接当位用会与「bit2=高级档」冲突，因此反代在掩码里取 bit4=16，
-// 与四个模型档位（bit0-3）互不干扰。
-const TierRelayBit = 1 << 4 // 16
+// **2026-11-27 变更：bit4 → bit3（= 最高档位）**
+//
+// 需求原话：「最高已经等于反代了」。反代渠道在权限与倍率上都等同最高档
+// （见 tiers.go 的 TierEffective），所以额度里再留一个独立的「反代」位
+// 就是重复授权——发一份最高档额度本该同时解锁反代渠道。
+//
+// bit4 现在属于**专享档**（TierExclusiveBit）：专享由贡献者身份派生，
+// 与额度包无关，额度里不允许出现这一位。
+const TierRelayBit = 1 << 3 // 8
 
-// GrantMaskAll 额外额度允许勾选的全部位（bit0-3 四档 + bit4 反代）
-const GrantMaskAll = 0x0F | TierRelayBit // 31
+// GrantMaskAll 额外额度允许勾选的全部位（bit0-3 四档，其中 bit3 = 最高/反代）
+//
+// **不再包含 bit4**：bit4 是专享，只能由贡献者身份派生。
+// 允许管理员在这里发 bit4 等于手工给某人发「专享」，与
+// 「专享是给他们贡献的，而且是自动绑定」的口径冲突。
+const GrantMaskAll = TierMaskUserEditable // 15
 
 // UserExtraRelayAllowed 该用户是否持有「有效且未用尽」的额外反代额度
 //

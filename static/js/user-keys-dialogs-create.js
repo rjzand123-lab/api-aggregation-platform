@@ -130,7 +130,8 @@ const UserKeysDialogCreate = (() => {
     // （render 的 `!picked.length && ok` 分支），于是新建的密钥默认带上
     // 最高档，用户一调用最高档模型就按 ×2.0 计费——他并没有主动选择加价。
     // 想用更高档位必须显式勾选。
-    KeyTiers.render(tierBox, allowed, KeyTiers.listOf(KeyTiers.allowedMask(+me.level || 0)));
+    // 第 4 参 exclusive：贡献者时把「专享」渲染成只读已勾（后端按身份自动叠加）。
+    KeyTiers.render(tierBox, allowed, KeyTiers.listOf(KeyTiers.allowedMask(+me.level || 0)), !!me.is_contributor);
     document.getElementById('create-form').addEventListener('submit', e => {
       e.preventDefault();
       submitCreate(e.target, tierBox, close, loadKeys);

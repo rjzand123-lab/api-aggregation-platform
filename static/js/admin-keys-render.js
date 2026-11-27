@@ -23,6 +23,14 @@ window.AdminKeysRender = (() => {
     return map[+k.key_type] || [];
   }
 
+  // 专享：由贡献者身份派生，**不在 key_tiers 里**。
+  // 列表的「类型」列靠这里补上，否则贡献者看不到自己那把密钥带专享。
+  function withExclusive(k, contribOf) {
+    const tiers = tiersOf(k).slice();
+    if (contribOf && contribOf[k.user_id] && tiers.indexOf(4) < 0) tiers.push(4);
+    return tiers;
+  }
+
   // 类型列：有 tiers 时按档位组合显示；无 tiers（旧数据/反代/付费）回退 keyTypeBadge
   function typeCell(k) {
     const isRelay = +k.key_type === 6;
@@ -90,5 +98,5 @@ window.AdminKeysRender = (() => {
     return (keys || []).map(row).join('');
   }
 
-  return { shell, rows, typeCell, tierMask, tiersOf };
+  return { shell, rows, typeCell, tierMask, tiersOf, withExclusive };
 })();

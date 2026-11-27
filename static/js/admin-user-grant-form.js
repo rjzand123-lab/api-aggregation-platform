@@ -30,15 +30,13 @@ const AdminUserGrantForm = (() => {
     return TIERS.map(t => {
       const owned = (baseMask & t.bit) !== 0;
       const checked = (curMask & t.bit) !== 0 || owned;
-      const tip = owned
-        ? (t.is_relay ? '该用户等级本来就能用反代' : '该等级本来就能用这一档')
-        : (t.is_relay ? '勾选后该用户可创建反代密钥（受 token 额度限制，用完自动收回）' : '勾选后额外开放这一档');
+      // 反代已等同最高档（t.is_relay 已从档位表移除），这里只需区分有无权限
+      const tip = owned ? '该等级本来就能用这一档' : '勾选后额外开放这一档';
       return `<label class="tier-check${owned ? ' is-off' : ''}"
         style="display:inline-flex;align-items:center;gap:6px;margin:0 14px 8px 0;"
         title="${tip}">
         <input type="checkbox" value="${t.bit}" data-role="tier" data-prefix="${idPrefix}"
           ${checked ? ' checked' : ''}${owned ? ' disabled' : ''}> ${T(t.name)}
-        ${t.is_relay ? '<span class="muted" style="font-size:11px;">渠道类型</span>' : ''}
         ${owned ? '<span class="muted" style="font-size:11px;">（本来就有）</span>' : ''}
       </label>`;
     }).join('');

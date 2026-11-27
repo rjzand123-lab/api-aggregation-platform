@@ -82,7 +82,9 @@ window.AdminKeysCreate = (() => {
       //
       // 安全边界不变：余额不足仍由 billing_enforce 在计费处拦截，
       // 不存在「白用最高档」。
-      KeyTiers.render(box, ALL_TIER_MASK, KeyTiers.listOf(KeyTiers.allowedMask(lvl)));
+      // 第 4 参：所选用户是否贡献者（决定「专享」是否显示为只读已勾）
+      const contrib = !!(users.find(u => +u.id === +form.user_id.value) || {}).is_contributor;
+      KeyTiers.render(box, ALL_TIER_MASK, KeyTiers.listOf(KeyTiers.allowedMask(lvl)), contrib);
       // 反代勾选框：**所有用户都可见**（2026-11-27）。
       //
       // 旧判断是 lvl >= 4，而等级已压缩成 0..3（最高=3），该条件**永远为假**

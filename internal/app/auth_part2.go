@@ -31,36 +31,60 @@ func (a *App) buildClient(row map[string]any) *Client {
 	base := UserAllowedTierMask(intOf(c.User, "level"))
 	c.BaseTierMask = base
 	c.ExtraTierMask = a.UserExtraTierMask(*c.UserID)
-	// 密钥档位是否「显式锁定」（2026-11-26 修正）
+	c.TierLocked = keyTierLocked(row)
+
+	// 运行时生效掩码（**2026-11-27 口径修正，需求方明确**）
 	//
-	// 历史问题：`key_tiers` 同时承担两种语义，代码却当成一种——
+	// 需求原话：「除非是有资源包的情况，否则勾选什么就是什么」+
+	// 「假如说有额度包了，但是我不想先使用额度包的，那么就需要打开这个功能」。
 	//
-	//	A. 默认值：建密钥时用户权限就是免费档，存了 1，用户并未主动限制
-	//	B. 主动限制：用户有高级额度，自己只想让这把密钥用免费档
+	// 于是权限只有一个来源：**密钥勾选的档位**。等级（base）只决定跨档倍率
+	// （见 crosstier.go：跨 1 档 ×1.3 / 2 档 ×1.6 / 3 档 ×2.0），不再授予档位。
 	//
-	// 旧实现一律 `key_tiers & (base|extra)`，把 A 也当硬限制。后果是
-	// **管理员发额度后，所有已存在的密钥立即失效**（它们建的时候还没有那个
-	// 档位），管理员想不到要回去逐把改密钥，额度永远消耗不掉——实测就是
-	// 「免费用户送了高级额度，额度一分没动」。
+	//	未锁定（默认）→ TierMask | ExtraTierMask   勾选 + 资源包叠加
+	//	已锁定        → TierMask                    只用勾选，资源包先不动
 	//
-	// 现在按 tier_locked 区分：
-	//   tier_locked=1 → 严格按 key_tiers（B，保留自我限制能力）
-	//   tier_locked=0 → 跟随用户等级+额度（A，额度一发即生效）
+	// 旧实现是 `base | ExtraTierMask | TierMask`，把等级全档位也并了进来。
+	// 而 UserAllowedTierMask(3)=15（最高等级=全档位），结果就是
+	// **最高等级用户勾什么都等于全档位**：密钥弹窗里勾「最高+高级」，
+	// 运行时照样能走初级源，且 family 模式取最小档 → 实际一直落在初级源上。
+	// 这就是「设了高级却总走初级」的真正根因，与密钥独占无关。
+	//
+	// 为什么等级不能继续授予档位：等级若自带全档位，「勾选」就永远无法收窄，
+	// 密钥弹窗里那个多选框就是装饰品；而用户真正需要表达的是
+	// 「这把密钥只走这几档」，等级表达的是「我最多愿意付多少加价」，两者正交。
 	//
 	// 反代密钥（key_type=6）不参与模型档位，保持原样传 0。
-	if keyTierLocked(row) {
-		c.EffectiveTierMask = c.TierMask & (base | c.ExtraTierMask)
+	if c.TierLocked {
+		c.EffectiveTierMask = c.TierMask
 	} else {
-		// 未锁定：等级基础档 ∪ 额度档 ∪ **密钥自身声明的档位**（2026-11-27）。
-		//
-		// 为什么把密钥声明的档位也算进来：新的收费口径不再用「权限」拦高档位，
-		// 而是「想用买不起的东西就多花钱」——超出等级的档位由跨档倍率
-		// （crosstier.go 的 CrossTierFactor，1.3/1.6/2.0）在计费时加价。
-		// 若这里仍把超标档裁掉，倍率永远触发不到，也就退化成「必须先买额度」，
-		// 与需求不符。
-		//
-		// 余额不足仍由 billing_enforce 在计费处拦截，不存在「白用」。
-		c.EffectiveTierMask = base | c.ExtraTierMask | c.TierMask
+		c.EffectiveTierMask = c.TierMask | c.ExtraTierMask
+	}
+
+	// 纯反代密钥（key_type=6 且未勾任何公共档位）必须补上 bit3（最高档）。
+	//
+	// 为什么必须补：反代渠道的访问判定是 KeyMaskAllowsTier(mask, TierRelay)，
+	// 而 TierEffective 把 tier=4 折成 3 → 实际判 bit3。纯反代密钥的
+	// key_tiers 是 0（「纯反代」在库里就是这么存的，见 resolveKeyCreatePerms），
+	// 若不补位，掩码里没有 bit3 → 连自己该走的反代源都进不去。
+	//
+	// 旧公式下这个问题被掩盖了：base | extra | 0 对最高等级用户等于 15，
+	// 顺手带上了 bit3；而等级不再授予档位后，0 就是真的 0，必须显式补。
+	//
+	// 语义上也成立：「最高 = 反代」（TierEffective），所以一把纯反代密钥
+	// 就是「一把只勾了最高档的密钥」，两者不该有权限差异。
+	if c.TierMask == 0 && c.KeyType != nil && *c.KeyType == KEYTypeRelay {
+		c.EffectiveTierMask |= 1 << 3
+	}
+	// 专享（2026-11-27）：贡献者身份自动叠加，用户不可手动勾选/取消。
+	//
+	// 语义是「这条通道属于我」——能调用自己贡献的上游账号。它由
+	// users.is_contributor 派生（见 keyowner.go 的 source_key_owners），
+	// 因此**不写进 key_tiers**：贡献解除时无需回头清理每把密钥，
+	// 下次请求自然消失。锁定档位时也照样叠加——锁的是「别动我的额度包」，
+	// 不是「别用我自己贡献的账号」。
+	if intOf(c.User, "is_contributor") == 1 {
+		c.EffectiveTierMask |= TierExclusiveBit
 	}
 
 	// 反代权限：密钥类型 / 等级 / 额外额度三者任一成立

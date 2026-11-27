@@ -54,7 +54,11 @@ window.AdminKeysType = (() => {
     const relayEl = document.getElementById('type-relay');
     if (relayEl) relayEl.checked = +k.key_type === 6;
     // 空档位（如纯反代密钥掩码为 0）传哨兵 -1，避免组件把“未选中”误解为全选
-    KeyTiers.render(box, ALL_TIER_MASK, picked.length ? picked : [-1]);
+    // 第 4 参：该密钥所属用户是否贡献者（决定「专享」显示为只读已勾）。
+    // 优先用密钥行自带的 owner_contributor（逐行下发，不依赖 users 列表）；
+    // 超级密钥（不绑定用户）没有归属，不显示专享。
+    const ownerContrib = +k.owner_contributor === 1;
+    KeyTiers.render(box, ALL_TIER_MASK, picked.length ? picked : [-1], ownerContrib);
     // 存量密钥里超出本次可勾范围的档位（旧数据/纯反代）：复选表不展示，保存时原样保留
     const extraTiers = picked.filter(t => +t >= 4);
     if (extraTiers.length) {

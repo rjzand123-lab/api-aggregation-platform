@@ -18,8 +18,9 @@
 
   const view = document.getElementById('app-view');
   const { apiErr } = AdminCommon;
-  let keyIndex = {}; // id → 密钥对象（改类型弹窗回显档位用）
-  let levelOf = {};  // user_id → level（决定可勾档位范围）
+  let keyIndex = {};  // id → 密钥对象（改类型弹窗回显档位用）
+  let levelOf = {};   // user_id → level（决定可勾档位范围）
+  let contribOf = {}; // user_id → 0/1（贡献者标记，决定「专享」是否只读已勾）
 
   // 拉取密钥列表 + 用户等级，渲染外壳与行，再绑定事件
   async function loadKeys() {
@@ -28,10 +29,20 @@
     try { d = await Api.call('/api/admin.php?route=keys'); } catch (e) { return apiErr(e); }
     const users = await Api.call('/api/admin.php?route=users').catch(() => ({ users: [] }));
     const list = users.users || [];
-    keyIndex = {}; levelOf = {};
+    keyIndex = {}; levelOf = {}; contribOf = {};
     // 后端列表回的是整数掩码 key_tiers，列表渲染与改类型弹窗都用 tiers 数组，这里统一补齐
-    (d.keys || []).forEach(k => { k.tiers = KeyTiers.listOf(k.key_tiers); keyIndex[k.id] = k; });
-    list.forEach(u => { levelOf[u.id] = +u.level || 0; });
+    list.forEach(u => {
+      levelOf[u.id] = +u.level || 0;
+      contribOf[u.id] = +u.is_contributor === 1 ? 1 : 0;
+    });
+    (d.keys || []).forEach(k => {
+      // tiers 必须含专享（4）——它不在 key_tiers 里，由贡献者身份派生，
+      // 否则列表「类型」列与改档位弹窗都看不到专享。
+      // 归属优先用后端逐行下发的 owner_contributor（超级密钥为 0）。
+      const ownerMap = k.user_id === null || k.user_id === undefined ? {} : { [k.user_id]: +k.owner_contributor === 1 ? 1 : 0 };
+      k.tiers = AdminKeysRender.withExclusive(k, ownerMap);
+      keyIndex[k.id] = k;
+    });
     view.innerHTML = AdminKeysRender.shell();
     const tbody = document.getElementById('key-rows');
     tbody.innerHTML = AdminKeysRender.rows(d.keys);

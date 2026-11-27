@@ -102,6 +102,12 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			"granted_balance":  floatOfAny(user["granted_balance"]),
 			// 反代权限：等级>=4 或持有有效反代额度（额度用完自动变 false）
 			"can_relay": s.App.UserRelayAllowed(uid),
+			// is_contributor：是否贡献者（决定密钥档位里「专享」那一项是否显示）。
+			//
+			// 专享由贡献者身份派生（见 app.TierExclusiveBit），前端必须知道
+			// 该不该把「专享」渲染成只读已勾——不下发的话，贡献者看不到自己
+			// 本该有的档位，会以为权益丢了。
+			"is_contributor": appInt(user, "is_contributor") == 1,
 			// can_create_relay：能否创建**自己的反代渠道源**（需管理员开通 relay_enabled）。
 			// 与 can_relay 是两个语义：can_relay 是「能用反代密钥消费」，
 			// 本字段是「能建反代源（托管自己的上游账号）」。前端据此显示/隐藏入口。

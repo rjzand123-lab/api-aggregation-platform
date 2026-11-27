@@ -55,7 +55,7 @@ const UserKeysDialogTiers = (() => {
         </form>
       </div>`);
     const box = document.getElementById('tiers-box');
-    KeyTiers.render(box, allowed, picked.length ? picked : [-1]);
+    KeyTiers.render(box, allowed, picked.length ? picked : [-1], !!me.is_contributor);
     const relayEl = document.getElementById('tiers-relay');
     if (relayEl) relayEl.checked = +key.key_type === 6;
     const lockEl = document.getElementById('tiers-lock');

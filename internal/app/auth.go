@@ -49,48 +49,25 @@ type Client struct {
 	// 记账时必须用 RelayOwned 区分——本来就有权限的调用不该消耗额度，
 	// 否则老用户调用反代会被无故扣掉一份赠送额度。
 	RelayOwned bool
-	// EffectiveTierMask 运行时真正生效的掩码 = TierMask & (BaseTierMask | ExtraTierMask)
+	// EffectiveTierMask 运行时真正生效的掩码
 	//
-	// 这个「与」运算就是自动回落的实现：额度失效时 ExtraTierMask=0，
-	// 于是 EffectiveTierMask 里超出等级的位被自动剔除，用户回到原等级权限。
-	// 库里 key_tiers 保持不动，额度恢复后无需任何数据修复即可再次生效。
+	// **2026-11-27 口径修正（需求方明确）**：权限的唯一来源是密钥**勾选的档位**，
+	// 等级只决定「跨档要加多少价」（crosstier.go），**不再授予档位**。
+	//
+	//	未锁定（默认）→ TierMask | ExtraTierMask   勾选 + 资源包
+	//	已锁定        → TierMask                    只用勾选，资源包先不动
+	//
+	// 旧实现把等级掩码 base 并进来（`base | extra | key_tiers`），而
+	// UserAllowedTierMask(3)=15，于是**最高等级用户勾什么都等于全档位**，
+	// 密钥弹窗里勾的档位形同虚设——这正是「设了最高+高级却一直走初级」的根因。
 	EffectiveTierMask int
-}
-
-// ExtraOnlyTierMask 「仅因额外额度才解锁」的档位掩码
-//
-// 语义：密钥可用范围里，超出用户原等级的位。即
-//
-//	EffectiveTierMask &^ BaseTierMask
-//
-// 这些位只有在额度有效时才存在（见 buildClient 的与运算），因此它是
-// 「额度优先选源」的判据：传 0 = 无额度或额度已失效，排序回到原样。
-//
-// 与 UsedExtraTier 的分工：那个回答「本次实际用了哪一档」（事后记账），
-// 这个回答「哪几档是额度带来的」（事前选源）。两者都必须以「实际源档位」
-// 为准，否则额度记账与额度优先会各自看到不同的真相。
-//
-// **反代位（2026-11-27 口径变更后已不再是必要项）**：
-//
-// 历史上反代在掩码里是 bit4=16、且不在 EffectiveTierMask 里，必须在此显式
-// 补回，否则「仅反代额度」用户拿不到额度优先排序。
-//
-// 2026-11-27 起反代渠道等同最高档（见 tiers.go 的 TierEffective），
-// 额度解锁与倍率统一按 bit3 判定，bit4 不再被任何判定读取。
-// 这里保留这段补位只为兼容**存量额度数据**（user_extra_grant_batches 里
-// 可能存着 tier_mask=16 的「仅反代」批次）：把它们映射成 bit3 才能继续
-// 解锁反代渠道，否则这些历史额度会突然失效——属于破坏性变更。
-func (c *Client) ExtraOnlyTierMask() int {
-	if c == nil {
-		return 0
-	}
-	mask := c.EffectiveTierMask &^ c.BaseTierMask
-	// 额度授予的反代权限：放行了但不是本来就有的 → 属于额度带来的。
-	// 同时补 bit3（最高档位）——反代渠道现在由它放行。
-	if c.RelayAllowed && !c.RelayOwned {
-		mask |= 1 << 3
-	}
-	return mask
+	// TierLocked 该密钥是否勾了「暂不使用资源包」
+	//
+	// 需求原话：「假如说有额度包了，但是我不想先使用额度包的，那么就需要打开这个功能」。
+	//
+	// 语义**不是**「限制档位范围」（旧注释的理解），而是「本次先别动我的额度包」：
+	// 勾上后运行时掩码只取密钥勾选的档位，额外额度包一律不参与。
+	TierLocked bool
 }
 
 // ExtractClientKey 取出请求里携带的客户端密钥明文

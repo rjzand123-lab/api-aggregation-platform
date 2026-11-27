@@ -34,7 +34,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.App.DB.Query(
 		`SELECT id, username, level, enabled, balance, granted_balance, granted_expire_at,
-		        relay_enabled, relay_protocols, created_at
+		        relay_enabled, relay_protocols, is_contributor, created_at
 		 FROM users ORDER BY id DESC`)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
@@ -59,6 +59,9 @@ func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 			"level":           appInt(row, "level"),
 			"level_name":      app.LevelName(appInt(row, "level")),
 			"enabled":         appInt(row, "enabled"),
+			// 贡献者标记：管理端建密钥/改档位时，前端据此把「专享」渲染成
+			// 只读已勾（专享由贡献者身份派生，不可手动勾选）。
+			"is_contributor":  appInt(row, "is_contributor"),
 			// 反代渠道创建权限（管理员逐用户开通，见 app.UserCanCreateRelaySource）
 			"relay_enabled":   appInt(row, "relay_enabled"),
 			// 已授权的渠道白名单（逗号分隔协议 id）；前端据此回显多选框
