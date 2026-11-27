@@ -48,6 +48,10 @@ func (s *Server) walletPayload(uid int, mode string, page int) (map[string]any, 
 		out["enforce"] = 1
 	}
 
+	// 消费去向：按源档位拆分，回答「钱花在哪一档、有没有跨档加价」。
+	// 组装细节见 userwallettier.go（本文件只负责把它挂进响应）。
+	out["spend_tiers"] = s.walletSpendTiers(uid, todayStart, monthStart)
+
 	if mode != "detail" {
 		days, page2, pages, err := s.walletDays(uid, page)
 		if err != nil {

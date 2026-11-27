@@ -26,7 +26,8 @@ const migrateMarkKey = "schema_migration_version"
 // 2026-11-24 追加：usage_daily_model 补 prompt/completion/cached 三列
 // （趋势图悬停要按「用户×模型」展示 token 量）
 // 2026-11-25 追加：新增 user_extra_grant_batches（额外额度**按批次**记账，
-// 取代 user_id 唯一键的 user_extra_grants；老数据由 GrantBatchMigrateExtra 搬迁）
+// 取代 user_id 唯一键的 user_extra_grants；老数据由 GrantBatchMigrateExtra 搬迁，
+// 该搬迁函数与老表建表语句已于 2026-11-27 一并移除，详见 migrate_part2.go）
 // 2026-11-26 追加：request_logs.is_admin_test（管理端单行测试标记）
 // 2026-11-26 追加：client_keys.tier_locked（密钥档位锁定开关，默认不锁=跟随用户权限）
 // 2026-11-26 追加：users.relay_protocols（用户可创建的反代渠道白名单）

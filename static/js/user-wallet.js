@@ -14,7 +14,6 @@ window.WalletCtx = {
 };
 const { T, money, typeName, apiErr } = window.WalletCtx;
 
-const balanceApi = location.protocol + '//' + location.host + '/v1/user/balance';
 
 /* 单条流水行（全部明细表 + 当天明细弹窗共用）；shortTime 时只显示时分秒 */
 function logRow(l, shortTime) {
@@ -97,14 +96,7 @@ function partTag(l) {
             <div style="color:var(--ink-dim);font-size:13px;">加载签到状态…</div>
           </div>
         </div>
-        <div class="card">
-          <h2>🔑 余额接口</h2>
-          <p class="muted" style="margin:0 0 8px;">挂件/客户端查钱包余额：</p>
-          <code id="bal-api" style="display:block;word-break:break-all;font-size:12px;">${T(balanceApi)}</code>
-          <div class="row-actions" style="margin-top:8px;">
-            <button type="button" class="btn sm ghost" id="bal-copy">复制地址</button>
-          </div>
-        </div>
+        ${window.WalletBalanceApi ? window.WalletBalanceApi.card() : ''}
       </div>
 
       <!-- 额度包：整行（多批次需要横向空间并排展示） -->
@@ -114,27 +106,11 @@ function partTag(l) {
       </div>
 
       <!-- 含表格的卡片一律整行：表格有最小内容宽（th nowrap），
-           塞进双栏会被压窄成「横向滚动的半张表」，比纵向堆叠更难看。 -->
-      <div class="card">
-        <h2>📊 消费统计</h2>
-        <table>
-          <tr><th></th><th>累计</th><th>今日</th><th>本月</th></tr>
-          <tr><td>消费总额(元)</td><td>${money(d.spent.total)}</td><td>${money(d.spent.today)}</td><td>${money(d.spent.month)}</td></tr>
-          <tr><td>未命中缓存(元)</td><td>${money(d.spent.total_uncached_cost)}</td><td>${money(d.spent.today_uncached_cost)}</td><td>${money(d.spent.month_uncached_cost)}</td></tr>
-          <tr><td>命中缓存(元)</td><td>${money(d.spent.total_hit_cost)}</td><td>${money(d.spent.today_hit_cost)}</td><td>${money(d.spent.month_hit_cost)}</td></tr>
-          <tr><td>输出(元)</td><td>${money(d.spent.total_output_cost)}</td><td>${money(d.spent.today_output_cost)}</td><td>${money(d.spent.month_output_cost)}</td></tr>
-        </table>
-        <p class="hint" style="margin:8px 0 0;">分项按当前费率估算并与消费总额对齐。</p>
-      </div>
+           塞进双栏会被压窄成「横向滚动的半张表」，比纵向堆叠更难看。
+           「消费统计」整块由 user-wallet-spend-tiers.js 渲染（含消费去向）。 -->
+      ${window.WalletSpendTiers ? window.WalletSpendTiers.card(d.spent) : ''}
 
-      <div class="card">
-        <h2>💰 卡密兑换</h2>
-        <div class="row-actions">
-          <input type="text" id="rd-code" placeholder="RDM-XXXX-XXXX-XXXX" style="flex:1;min-width:0;padding:8px 12px;">
-          <button class="btn primary" id="rd-go">兑换</button>
-        </div>
-        <p class="hint">兑换所得优先用于扣费；赠送余额会先于充值余额消耗。</p>
-      </div>
+      ${window.WalletRedeem ? window.WalletRedeem.card() : ''}
 
       <div class="card">
         <h2>🧾 余额流水</h2>
@@ -146,7 +122,13 @@ function partTag(l) {
         <div class="pager" id="pager"></div>
       </div>`;
 
-    document.getElementById('bal-copy').addEventListener('click', () => { App.copyText(balanceApi); App.flash('已复制余额接口'); });
+    if (window.WalletBalanceApi) window.WalletBalanceApi.bind();
+
+    // 消费去向（按档位拆 + 跨档加价说明）：模块缺失或数据为空都只是不显示，
+    // 不影响钱包页其余内容——这块是「解释性信息」，不该成为故障点。
+    if (window.WalletSpendTiers) {
+      window.WalletSpendTiers.render(document.getElementById('spend-tiers-box'), d.spend_tiers);
+    }
 
     // 额度包卡片：异步挂载，失败只影响该卡片，不打断钱包页其余内容。
     //
@@ -161,41 +143,13 @@ function partTag(l) {
         '<p class="hint" style="margin:0;">额度包模块未加载，请强制刷新页面（Ctrl+Shift+R）后重试。</p>';
     }
 
-    // 每日签到卡片
-    (async () => {
-      const box = document.getElementById('checkin-box');
-      let st;
-      try { st = await Api.call('/api/user.php?route=checkin_status'); } catch (e) { box.innerHTML = '<div class="hint">签到状态加载失败</div>'; return; }
-      if (!st.enabled) { box.innerHTML = '<div class="hint">每日签到暂未开启，敬请期待</div>'; return; }
-      if (st.done) {
-        box.innerHTML = `<div style="color:var(--ink-dim);font-size:13px;">今日已签到，获得 <b style="color:var(--primary);">¥${money(st.amount, 2)}</b>，明天再来吧～</div>
-          <span class="badge ok">✓ 已签到</span>`;
-        return;
-      }
-      const [rmin, rmax] = st.range || [0, 0];
-      box.innerHTML = `<div style="color:var(--ink-dim);font-size:13px;">签到领随机余额（¥${money(rmin, 2)} ~ ¥${money(rmax, 2)}），每天一次</div>
-        <button type="button" class="btn primary" id="checkin-go">立即签到</button>`;
-      document.getElementById('checkin-go').addEventListener('click', async (e) => {
-        const btn = e.currentTarget;
-        btn.disabled = true; btn.textContent = '签到中…';
-        try {
-          const r = await Api.call('/api/user.php?route=checkin', { method: 'POST', csrf: true });
-          App.flash('签到成功，到账 ¥' + money(r.amount, 2));
-          load();
-        } catch (err) {
-          btn.disabled = false; btn.textContent = '立即签到';
-          apiErr(err);
-        }
-      });
-    })();
+    // 每日签到卡片：由 user-wallet-checkin.js 独立渲染（含签到交互）。
+    if (window.WalletCheckin) {
+      window.WalletCheckin.mount(document.getElementById('checkin-box'), load);
+    }
 
-    document.getElementById('rd-go').addEventListener('click', () => {
-      const code = document.getElementById('rd-code').value.trim();
-      if (!code) return App.flash('请输入卡密', true);
-      Api.call('/api/user.php?route=wallet_redeem', { method: 'POST', body: { code }, csrf: true })
-        .then(r => { App.flash('兑换成功，到账 ¥' + money(r.amount, 2)); load(); })
-        .catch(apiErr);
-    });
+    // 卡密兑换：由 user-wallet-redeem.js 独立处理（含输入校验与成功刷新）
+    if (window.WalletRedeem) window.WalletRedeem.bind(load);
 
     document.getElementById('mode-summary').addEventListener('click', () => setMode('summary'));
     document.getElementById('mode-detail').addEventListener('click', () => setMode('detail'));

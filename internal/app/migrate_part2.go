@@ -23,31 +23,17 @@ var schemaMigrationTables = []string{
   KEY ` + "`idx_user_expire`" + ` (` + "`user_id`" + `,` + "`expire_at`" + `)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='赠送额度批次(按金额加权过期)'`,
 
-	// user_extra_grants：给单个用户临时提升可用档位并限定 token 总量（2026-11-24）。
+	// user_extra_grants 建表语句已于 2026-11-27 **移除**（不是注释掉）。
 	//
-	// 为什么独立成表而不是往 users 加几列：
-	//   - 这是「运营活动/补偿」性质的临时授权，不是用户的固有属性，
-	//     放 users 会让 users 表语义被污染（level 是固有等级，这里是临时加码）
-	//   - 独立表可以整行删除（彻底收回），而 users 加列删除后留下 NULL 语义模糊
-	//   - user_id 唯一键保证「一个用户一份额度」，避免出现多行时判定口径歧义
+	// 该表（user_id 唯一键，一个用户一份）早已被 user_extra_grant_batches
+	// 取代，运行期不再读写。但它原先留在这里的 `CREATE TABLE IF NOT EXISTS`
+	// 有个致命后果：**手工 DROP 掉这张表后，下次进程启动会把它重新建出来**，
+	// 于是「已清理」的假象反复出现，管理员在后台/查询里又能看到一张空表，
+	// 误以为额度数据丢了或配置没生效。
 	//
-	// 已废弃（2026-11-25）：本表被 user_extra_grant_batches 取代。
-	// 保留建表语句只为「老库启动不报错」，运行期不再读写它；
-	// 历史数据由 GrantBatchMigrateExtra 一次性搬到新表（幂等）。
-	`CREATE TABLE IF NOT EXISTS ` + "`user_extra_grants`" + ` (
-  ` + "`id`" + ` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  ` + "`user_id`" + ` int(10) unsigned NOT NULL COMMENT 'users.id',
-  ` + "`tier_mask`" + ` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '额外开放的档位掩码：免费1 中等2 高级4 付费8',
-  ` + "`token_limit`" + ` bigint(20) NOT NULL DEFAULT '0' COMMENT 'token总额度，0=不限量',
-  ` + "`token_used`" + ` bigint(20) NOT NULL DEFAULT '0' COMMENT '已用token(原子自增)',
-  ` + "`deduct_mode`" + ` tinyint(4) NOT NULL DEFAULT '2' COMMENT '扣费模式：0=不扣余额 1=照常扣费 2=半价扣费',
-  ` + "`expire_at`" + ` datetime DEFAULT NULL COMMENT '到期时间，NULL=永不过期',
-  ` + "`enabled`" + ` tinyint(4) NOT NULL DEFAULT '1' COMMENT '总开关：0=停用(立即回落) 1=启用',
-  ` + "`created_at`" + ` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  ` + "`updated_at`" + ` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (` + "`id`" + `),
-  UNIQUE KEY ` + "`uk_user`" + ` (` + "`user_id`" + `)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户额外额度(临时提档+token封顶)'`,
+	// 现在连同建表语句一起删除，表与代码同时消失，不会再复活。
+	// 存量数据的搬迁函数 GrantBatchMigrateExtra 也一并下线（见 grantmigrate.go）。
+	// 若历史库仍有该表，它只是静默闲置，不影响启动与运行。
 
 	// user_extra_grant_batches：额外额度**按批次**分别记账（2026-11-25）。
 	//

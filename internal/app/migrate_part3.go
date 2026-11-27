@@ -106,8 +106,9 @@ func (a *App) RunMigrations() {
 		}
 		// 数据迁移（历史赠送卡密 → 批次）：幂等，只在结构迁移全成功时跑一次
 		a.GrantBatchMigrateLegacy()
-		// 额外额度老表 → 多批次新表（幂等，只搬新表里还没有的用户）
-		a.GrantBatchMigrateExtra()
+		// 额外额度老表 user_extra_grants 已于 2026-11-27 正式下线：
+		// 建表语句已删、本搬迁调用也已删（见 migrate_part2.go 与 grantmigrate.go）。
+		// 继续调用只会在每次启动时白读一次不存在的表。
 		// 资金审计账本回填（幂等，按 balance_log_id 去重）：
 		// balance_logs 会按保留期清理，不回填则历史资金事件会永久丢失。
 		if n := a.AuditBackfillFromBalanceLogs(); n > 0 {

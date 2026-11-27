@@ -367,3 +367,11 @@
 - **文件**：internal/httpsrv/adminauditlogs.go
 - **文件**：static/js/admin-user-billing-audit.js
 - **更新**：2026-11-26
+
+## 跨档倍率生产对账验证（2026-11-27）
+- **结论**：跨档倍率已在生产环境生效并对账验证无误：余额「今日消费」高于「按费率原价估算」不是金额计算 bug，而是用户调用高于自己等级档位的源时按 crossTierFactors（跨1档×1.3 / 跨2档×1.6 / 跨3档×2.0）加价。排查套路：balance_logs 逐笔按 (prompt-cached)×输入价+cached×缓存价+completion×输出价÷1e6 重算基础价，再按源分组对比 charged/base 比值即可还原倍率；比值分组后逐源恒定即计费正确。实例：aaa（初级 level=0）2026-11-27 消费 6.2749 元，原价 4.9898 元，差额全部来自「日日新」源（tier=2，跨 2 档 ×1.6，3.4269/2.1418）；麦块/tokenrouter/AMD 均 tier=0 按原价 ×1.0。注意 request_logs.cost 恒为 0 不落库，真实扣费只在 balance_logs（含 prompt/cached/completion_tokens 可重算）。
+- **依据**：生产库逐笔对账：charged/base 比值按源分组恒定（日日新=1.6，其余=1.0），总额 6.274927 与 balance_logs 汇总分毫不差
+- **文件**：internal/app/crosstier.go
+- **文件**：internal/app/logging_part3.go
+- **文件**：internal/app/billing_part2.go
+- **更新**：2026-11-27
