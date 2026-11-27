@@ -71,6 +71,20 @@ func ScanMaxOutput(obj map[string]any) int {
 // 同一优先级内按键名排序遍历，保证结果稳定（Go map 遍历顺序随机，
 // 不排序会导致同一份数据两次扫描结果不同）。
 func scanByPatterns(obj map[string]any, patterns []string, lo, hi int) int {
+	return scanByPatternsDepth(obj, patterns, lo, hi, 0)
+}
+
+// maxScanDepth 允许向下扫描的嵌套层数
+//
+// 2026-11-27 新增：原来只看顶层键，导致 OpenRouter 等上游的
+// 「top_provider.max_completion_tokens」这类嵌套声明全部漏掉
+// ——实测 max_output_tokens 覆盖率只有 12%，嵌套是主因之一。
+//
+// 只下潜一层：再深就是各厂商的自由结构，键名匹配的可靠性会明显下降，
+// 误命中（把无关数字当上限）的代价比漏填更高。
+const maxScanDepth = 1
+
+func scanByPatternsDepth(obj map[string]any, patterns []string, lo, hi, depth int) int {
 	if obj == nil {
 		return 0
 	}
@@ -86,6 +100,18 @@ func scanByPatterns(obj map[string]any, patterns []string, lo, hi int) int {
 				continue
 			}
 			if n := ctxValueOf(obj[k], lo, hi); n > 0 {
+				return n
+			}
+		}
+	}
+	// 顶层没命中：向下扫一层嵌套对象（见 maxScanDepth 的说明）
+	if depth < maxScanDepth {
+		for _, k := range keys {
+			sub, ok := obj[k].(map[string]any)
+			if !ok {
+				continue
+			}
+			if n := scanByPatternsDepth(sub, patterns, lo, hi, depth+1); n > 0 {
 				return n
 			}
 		}
