@@ -75,6 +75,23 @@ func FetchOpenRouterCatalog() map[string]ORModel {
 						entry.CodingIndex = &n
 					}
 				}
+				// coding_index 目前全量为 null（2026-11-27 实测：219 个有 AA
+				// 数据的模型里非空 0 个），只认它等于永远拿不到参考值。
+				// 回落用同对象下真实有值的两项加权：
+				//   0.7 × engineering_index（工程/编码维度）+ 0.3 × intelligence_index
+				// 实测该综合分最低 9、中位 35.3、最高 70.4。
+				if entry.CodingIndex == nil {
+					eng, _ := toFloat(aa["engineering_index"])
+					intel, _ := toFloat(aa["intelligence_index"])
+					switch {
+					case eng > 0 && intel > 0:
+						n := roundHalfUp(eng*0.7 + intel*0.3)
+						entry.CodingIndex = &n
+					case eng > 0:
+						n := roundHalfUp(eng)
+						entry.CodingIndex = &n
+					}
+				}
 			}
 			// DesignArena 代码类 ELO
 			if da, ok := bench["design_arena"].([]any); ok {
@@ -137,9 +154,16 @@ func ORFindModel(model string, catalog map[string]ORModel) string {
 	return ""
 }
 
-// CodingRefThreshold 编程勾选阈值（settings，默认 65）
+// CodingRefThreshold 编程勾选阈值（settings，默认 50）
+//
+// 2026-11-27 由 65 下调到 50：参考值的口径从「coding_index」换成了
+// 「0.7×工程指数 + 0.3×综合智能」，后者分布更低（实测最低 9、中位 35.3、
+// 最高 70.4），沿用 65 只能命中 12 个左右，几乎等于不标。
+// 取 50 命中 26/108（约前 24%），且明显高于中位数，不会滥标。
+//
+// 仍可由后台 settings 的 coding_ref_threshold 覆盖。
 func (a *App) CodingRefThreshold() int {
-	v := a.SettingInt("coding_ref_threshold", 65)
+	v := a.SettingInt("coding_ref_threshold", 50)
 	if v >= 10 && v <= 100 {
 		return v
 	}
