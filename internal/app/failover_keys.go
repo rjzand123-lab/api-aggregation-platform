@@ -119,15 +119,16 @@ func (a *App) keySkippable(src, sk map[string]any) (*AttemptResult, string) {
 				itoa(intOf(sk, "consecutive_fail")) + " 次已降级",
 		}, "degraded"
 	}
-	// 本分钟内已撞过限流：跳过
+	// 已撞过限流：跳过。时长按源可配（默认 60 秒）。
 	if a.KeyCooldownActive(keyID) {
 		return &AttemptResult{
 			HTTP: 429, Error: "密钥正在限流冷却",
-			RetryAfter: keyCdSecondsToNextMinute(),
+			RetryAfter: a.KeyCooldownSec(src),
 		}, "cooling"
 	}
-	// 今日额度已耗尽：直接越过，等到刷新时刻（不进 Retry-After 计算，
-	// 因为那可能是几小时——让客户端等这么久毫无意义）
+	// 今日额度已耗尽：直接越过。
+	// Retry-After 恒给 60 秒（让客户端稍后重试其它账号），
+	// 真正的跳过时长由 Redis 的 qcd: 键决定（默认 24 小时，见 QuotaCooldownSec）。
 	if a.QuotaCooldownActive(keyID) {
 		return &AttemptResult{
 			HTTP: 429, Error: "该账号今日额度已用完，等待刷新",
@@ -143,8 +144,9 @@ func (a *App) keySkippable(src, sk map[string]any) (*AttemptResult, string) {
 	if src != nil {
 		if st, ok := a.relayStateOf(src, sk); ok {
 			if sec := a.RelayCreditRecover(src, st, a.Now()); sec > 0 {
+				// 文案带出真实等待时长，方便管理员判断是签到未到还是额度未刷新
 				return &AttemptResult{
-					HTTP: 429, Error: "该账号积分已用完，等待签到或刷新恢复",
+					HTTP: 429, Error: "该账号积分已用完，" + cooldownWaitText(sec) + "后恢复",
 					RetryAfter: 60,
 				}, "ncredit"
 			}

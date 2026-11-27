@@ -178,6 +178,13 @@ func (s *Server) adminSettingsRoutingSettings(w http.ResponseWriter, r *http.Req
 		// 源级可在渠道弹窗里覆盖（三态 -1/0/1），这里是「没覆盖时用哪个」。
 		"session_affinity": s.App.SettingInt(app.SettingSessionAffinity, 0),
 		"key_exclusive":    s.App.SettingInt(app.SettingKeyExclusive, 0),
+		// 三档冷却时长的**全局默认值**（秒）。源级可在渠道弹窗单独覆盖：
+		// 源级配 0 = 跟随这里，>0 = 该源用自己的值。
+		"key_cooldown_sec":    s.App.KeyCooldownSec(nil),
+		"quota_cooldown_sec":  s.App.QuotaCooldownSec(nil),
+		"credit_cooldown_sec": s.App.CreditCooldownSec(nil),
+		// 额度冷却是否改为「锁到刷新整点」（默认 0 = 用固定时长）
+		"quota_cooldown_follow_reset": s.App.SettingInt("quota_cooldown_follow_reset", 0),
 		// 自用模式：开启后注册/余额/等级/卡密等运营功能整体下线
 		"self_use_mode": s.App.SettingInt(app.SettingSelfUseMode, 0),
 	})

@@ -56,6 +56,28 @@ func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request)
 			s.App.SettingPut(k, itoa(boolToIntVal(v)))
 		}
 	}
+	// 三档冷却时长的全局默认值（秒）
+	//
+	// 用 appInt 而不是 boolToIntVal：这里要的是秒数，不是开关。
+	// 夹到 [1, 7天]——0 会让「默认值」变成 0 秒即冷却失效，
+	// 而配置项本身没有「跟随」语义（源级才有 0=跟随）。
+	for _, k := range []string{
+		app.SettingKeyCooldownSec, app.SettingQuotaCooldownSec, app.SettingCreditCooldownSec,
+	} {
+		if v, ok := body[k]; ok {
+			n := appInt(map[string]any{"v": v}, "v")
+			if n < 1 {
+				n = 1
+			}
+			if n > 7*86400 {
+				n = 7 * 86400
+			}
+			s.App.SettingPut(k, itoa(n))
+		}
+	}
+	if v, ok := body["quota_cooldown_follow_reset"]; ok {
+		s.App.SettingPut("quota_cooldown_follow_reset", itoa(boolToIntVal(v)))
+	}
 	// 站点形态开关：并进 routing_set，**不单独暴露一个路由名**（2026-11-24）
 	//
 	// 为什么不单开路由：前端 JS 里出现 /route=self_use_set 这样的字符串，

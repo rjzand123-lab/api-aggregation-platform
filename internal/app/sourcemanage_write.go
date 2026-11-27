@@ -38,8 +38,18 @@ func (a *App) saveSourceUpdate(in SaveSourceInput, n saveSourceNormalized) SaveS
 	// 必须保持库中原值，否则保存一次就把「跟随全局」改成「强制关闭」。
 	featureCols, featureArgs := "", []any{}
 	if !in.PreserveFeatureFlags {
-		featureCols = ", session_affinity=?, key_exclusive=?"
-		featureArgs = []any{in.SessionAffinity, in.KeyExclusive}
+		// 三态开关 + 三档冷却时长（2026-11-27）：都属「管理端专属控件」，
+		// 用户端表单没有它们，必须整体保持库中原值。
+		featureCols = ", session_affinity=?, key_exclusive=?" +
+			", key_cooldown_sec=?, quota_cooldown_sec=?, credit_cooldown_sec=?" +
+			", quota_cooldown_follow_reset=?"
+		featureArgs = []any{
+			in.SessionAffinity, in.KeyExclusive,
+			clampCooldownInput(in.KeyCooldownSec),
+			clampCooldownInput(in.QuotaCooldownSec),
+			clampCooldownInput(in.CreditCooldownSec),
+			boolToInt(in.QuotaCooldownFollowReset == 1),
+		}
 	}
 	if err := a.execSourceUpdate(in, n, featureCols, featureArgs); err != nil {
 		return SaveSourceResult{Err: "保存失败"}
@@ -76,9 +86,17 @@ func (a *App) saveSourceInsert(in SaveSourceInput, n saveSourceNormalized) SaveS
 	// （跟随全局）。这正是 triState 在管理端缺省时回 -1 的同一意图。
 	insertCols, insertHolders, insertExtra := "", "", []any{}
 	if !in.PreserveFeatureFlags {
-		insertCols = ", session_affinity, key_exclusive"
-		insertHolders = ",?,?"
-		insertExtra = []any{in.SessionAffinity, in.KeyExclusive}
+		insertCols = ", session_affinity, key_exclusive" +
+			", key_cooldown_sec, quota_cooldown_sec, credit_cooldown_sec" +
+			", quota_cooldown_follow_reset"
+		insertHolders = ",?,?,?,?,?,?"
+		insertExtra = []any{
+			in.SessionAffinity, in.KeyExclusive,
+			clampCooldownInput(in.KeyCooldownSec),
+			clampCooldownInput(in.QuotaCooldownSec),
+			clampCooldownInput(in.CreditCooldownSec),
+			boolToInt(in.QuotaCooldownFollowReset == 1),
+		}
 	}
 	insertArgs := []any{
 		owner, in.Name, in.BaseURL, n.proto, in.BalanceURL, in.Priority, in.Status, in.UseProxy,

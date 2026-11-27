@@ -48,40 +48,29 @@ func (a *App) RelayCreditRecover(src map[string]any, st RelayState, now time.Tim
 	if a.loc != nil {
 		now = now.In(a.loc)
 	}
-	target := a.relayCreditRecoverAt(src, st, now)
-	sec := int(target.Sub(now).Seconds())
-	if sec < 1 {
-		// 已过恢复点却仍是 0：说明签到/刷新没成功（或刷新时刻已过）。
-		// 给 60 秒而不是 0：0 会被上层当作「已恢复」，导致每轮都重试
-		// 一个注定失败的账号，把上游打出一串 402。
-		return 60
-	}
-	if sec > 86400 {
-		sec = 86400
-	}
-	return sec
-}
 
-// relayCreditRecoverAt 计算恢复时刻（RelayCreditRecover 的时间点版本）
-//
-// 优先用「下次签到时刻」：这是积分回来的真实途径（签到给额度）。
-// 签到未开启时退回「额度刷新整点」——部分渠道（魔塔社区）是每日额度，
-// 到点自动重置，不需要签到。
-//
-// 签到时刻**已过**时不再退回刷新整点（2026-11-26 修）：
-// 那种情况说明这次签到没跑成（或还没轮到），退到次日 0 点会给出
-// 一个 9 小时级别的倒计时，把「其实马上就该重试签到」误报成「等一天」。
-// 返回 now 让调用方走「兜底 60 秒」分支，让调度器尽快再试一次。
-func (a *App) relayCreditRecoverAt(src map[string]any, st RelayState, now time.Time) time.Time {
+	// 签到已排定 → 按签到时刻恢复（2026-11-27 需求）。
+	//
+	// 签到才是积分回来的真实途径：签到给额度，签完就该能用了。
+	// 若这时还硬套「固定 24 小时」，会把签到的意义完全抵消——
+	// 账号 21:11 签到拿到额度，却要等到次日同一时刻才被启用。
 	if st.CheckinEnabled == 1 && st.NextCheckinAt != nil && *st.NextCheckinAt > 0 {
 		t := time.Unix(*st.NextCheckinAt, 0).In(a.Loc())
 		if t.After(now) {
-			return t
+			if sec := int(t.Sub(now).Seconds()); sec > 0 {
+				if sec > cooldownSecMax {
+					sec = cooldownSecMax
+				}
+				return sec
+			}
 		}
-		// 签到时刻已过：交回调用方按「即将恢复」处理，不编造更远的时刻。
-		return now
+		// 签到时刻已过却仍是 0：这次签到没跑成（或还没轮到）。
+		// 给 60 秒让调度器尽快再试一次签到，而不是编造更远的时刻。
+		return 60
 	}
-	return a.QuotaResetAtFrom(src, now)
+
+	// 没有排定签到 → 固定时长（源级可覆盖，全局默认 24 小时）。
+	return a.CreditCooldownSec(src)
 }
 
 // relayStateOf 取某个密钥行对应的账号状态（非反代源 / 无账号标识时 ok=false）

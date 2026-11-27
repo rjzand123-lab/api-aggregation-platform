@@ -90,6 +90,44 @@ const SourceModalRelayEntryFrag3 = (() => {
               <p class="fld-hint">某账号正在处理请求时，其它请求直接越过它改用别的账号。
                 目的是不把单个账号的每日额度瞬间打满（每日限额渠道建议打开）。</p>
             </div>
+          </div>
+
+          <!-- 冷却时长（2026-11-27）
+               三档按「跳过原因」分开配，互不影响。留空 = 跟随全局默认：
+                 · 密钥限流   → 默认 60 秒（上游限流窗口通常就是这一分钟）
+                 · 额度耗尽   → 默认 24 小时
+                 · 积分用完   → 默认 24 小时；但已排定签到的账号按签到时刻恢复，
+                                签到才是积分回来的真实途径，锁满 24 小时会抵消签到 -->
+          <div class="fgrid" style="margin-top:10px;">
+            <div class="fld">
+              <label>密钥限流冷却 <span class="fld-tip">秒，留空=跟随全局</span></label>
+              <input type="number" name="key_cooldown_sec" min="0" step="1"
+                     value="${src && +src.key_cooldown_sec > 0 ? +src.key_cooldown_sec : ''}"
+                     placeholder="默认 60">
+              <p class="fld-hint">撞限流后该密钥多久内不再被选中。留空或 0 = 用全局默认值。</p>
+            </div>
+            <div class="fld">
+              <label>额度耗尽冷却 <span class="fld-tip">秒，留空=跟随全局</span></label>
+              <input type="number" name="quota_cooldown_sec" min="0" step="1"
+                     value="${src && +src.quota_cooldown_sec > 0 ? +src.quota_cooldown_sec : ''}"
+                     placeholder="默认 86400（24 小时）">
+              <p class="fld-hint">账号今日额度用完后跳过多久。留空或 0 = 用全局默认值。</p>
+            </div>
+            <div class="fld">
+              <label>额度冷却方式</label>
+              <select name="quota_cooldown_follow_reset">
+                <option value="0" ${!src || +src.quota_cooldown_follow_reset !== 1 ? 'selected' : ''}>按上面填的固定时长</option>
+                <option value="1" ${src && +src.quota_cooldown_follow_reset === 1 ? 'selected' : ''}>锁到每日额度刷新整点</option>
+              </select>
+              <p class="fld-hint">每日额度到点自动重置的渠道，选「锁到刷新整点」比固定 24 小时更准。</p>
+            </div>
+            <div class="fld">
+              <label>积分用完冷却 <span class="fld-tip">秒，留空=跟随全局</span></label>
+              <input type="number" name="credit_cooldown_sec" min="0" step="1"
+                     value="${src && +src.credit_cooldown_sec > 0 ? +src.credit_cooldown_sec : ''}"
+                     placeholder="默认 86400（24 小时）">
+              <p class="fld-hint">积分耗尽的账号跳过多久。已排定自动签到的账号按<b>签到时刻</b>恢复，不受此项影响。</p>
+            </div>
           </div>`)}
     `;
   }

@@ -40,21 +40,29 @@ type SaveSourceInput struct {
 	// 从界面把它改回来，只能靠这条开关保护。
 	SessionAffinity int
 	KeyExclusive    int
+	// 三档冷却时长（秒）：0 = 跟随全局/代码默认，>0 = 该源单独指定
+	//
+	// 与上面两个三态开关共用 PreserveFeatureFlags：用户端表单没有这些控件，
+	// 若照写零值会把管理端配好的时长冲掉（0 虽表示跟随默认，
+	// 但语义上仍应「不动」而不是「重置」）。
+	KeyCooldownSec    int
+	QuotaCooldownSec  int
+	CreditCooldownSec int
+	// QuotaCooldownFollowReset 额度冷却改为「锁到刷新整点」（1）而非固定时长（0）
+	QuotaCooldownFollowReset int
 	// PreserveFeatureFlags 为 true 时不写 session_affinity/key_exclusive 两列，
 	// 保持库里原值。用于「表单里没有这两个控件」的调用方（用户端 source_save）。
 	// 管理端有控件、必须能写，故它不设这个标记。
 	PreserveFeatureFlags bool
 }
 
-
 // SourceKeyInput 上游密钥入参
 type SourceKeyInput struct {
-	ID       int
-	Note     string
-	Value    string
-	Enabled  int
+	ID      int
+	Note    string
+	Value   string
+	Enabled int
 }
-
 
 // SaveSourceResult 保存结果
 type SaveSourceResult struct {

@@ -98,7 +98,9 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 			logQuotaOrRateLimit("日级限流", keyID, intOf(src, "id"), sec, at.RetryAfter)
 			return at, outcomeRateLimited
 		}
-		a.KeyCooldownMark(keyID, nil)
+		// 限流冷却时长按源可配（默认 60 秒，见 cooldown_sec.go）
+		kcs := a.KeyCooldownSec(src)
+		a.KeyCooldownMark(keyID, &kcs)
 	}
 
 	// 其它「非客户端参数错误」的上游失败（401/403/404/5xx/网络错误）：
@@ -112,7 +114,10 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 	// 冷却时长取 60 秒而不是额度耗尽的长冷却：401/403 可能只是这一把 key
 	// 被上游临时风控，长冷却会让管理员换了 key 也要等一整天才恢复。
 	if isUpstreamNonClientError(at.HTTP) && !RateLimitCodes(src)[at.HTTP] {
-		a.KeyCooldownMark(keyID, nil)
+		// 401/403/5xx 这类也按可配置时长冷却：默认仍是 60 秒，
+		// 管理员若把该源配成一天，说明他清楚这些 key 短期救不回来。
+		kcs := a.KeyCooldownSec(src)
+		a.KeyCooldownMark(keyID, &kcs)
 	}
 
 	return at, finalOutcome(at, stream)

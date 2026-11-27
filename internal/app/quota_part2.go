@@ -46,12 +46,24 @@ func (a *App) QuotaResetAtFrom(src map[string]any, now time.Time) time.Time {
 
 // QuotaCooldownSeconds 额度耗尽时该密钥还要冷却多少秒（至少 1 秒）
 //
-// 上限 86400（24 小时）：resetHour 配置异常时也不会写出超长键。
+// 两种口径（2026-11-27 需求）：
+//   - 默认：固定时长，取自 QuotaCooldownSec（源级可覆盖，全局默认 24 小时）
+//   - 该源配了 quota_cooldown_follow_reset=1：锁到下次刷新整点
+//
+// 上限 86400（24 小时）：固定时长口径下再长也不超过一天，
+// 因为「每日额度」本身就是按天刷新的。
 func (a *App) QuotaCooldownSeconds(src map[string]any) int {
-	sec := int(a.QuotaResetAt(src).Sub(a.Now()).Seconds())
-	if sec < 1 {
-		sec = 1
+	if a.QuotaCooldownUsesReset(src) {
+		sec := int(a.QuotaResetAt(src).Sub(a.Now()).Seconds())
+		if sec < 1 {
+			sec = 1
+		}
+		if sec > 86400 {
+			sec = 86400
+		}
+		return sec
 	}
+	sec := a.QuotaCooldownSec(src)
 	if sec > 86400 {
 		sec = 86400
 	}
@@ -69,7 +81,9 @@ func (a *App) QuotaCooldownMark(src map[string]any, keyID int) int {
 	// 源级留痕：额度耗尽通常意味着**这个源今天都没额度了**（同一账号池），
 	// 写库是为了后台「渠道列表」能直接看出状态；不影响转发判定。
 	if sid := intOf(src, "id"); sid > 0 {
-		until := a.QuotaResetAt(src).Format("2006-01-02 15:04:05")
+		// 留痕必须与 Redis 的 TTL 用同一个口径，否则后台显示的到期时间
+		// 与转发实际跳过的时长对不上（固定时长口径下不再等于刷新整点）。
+		until := a.Now().Add(time.Duration(sec) * time.Second).Format("2006-01-02 15:04:05")
 		a.DB.Exec("UPDATE api_sources SET quota_exhausted_until = ? WHERE id = ?", until, sid)
 		a.l1.del("sources_enabled")
 	}

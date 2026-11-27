@@ -13,6 +13,11 @@ import (
 
 // SettingGet 读配置项，键不存在返回 def
 func (a *App) SettingGet(key, def string) string {
+	// 缓存未初始化（单测里只构造了最小 App）时直接走缺省：
+	// l1 为 nil 时调 a.l1.get 会 panic，而这段逻辑本身与缓存无关。
+	if a.l1 == nil {
+		return def
+	}
 	cacheKey := "setting:" + key
 	if v, ok := a.l1.get(cacheKey); ok {
 		if s, ok := v.(string); ok {

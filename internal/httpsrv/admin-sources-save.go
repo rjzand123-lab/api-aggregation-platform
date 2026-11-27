@@ -59,6 +59,13 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 		// 把它的行为从「跟随全局」改成「强制关」，与全局开关对不上。
 		SessionAffinity: triState(body, "session_affinity"),
 		KeyExclusive:    triState(body, "key_exclusive"),
+		// 三档冷却时长（秒）：0 = 跟随全局默认，>0 = 该源单独指定。
+		// 表单没填时 appInt 返回 0，正好落到「跟随全局」，不需要额外哨兵值。
+		KeyCooldownSec:    appInt(body, "key_cooldown_sec"),
+		QuotaCooldownSec:  appInt(body, "quota_cooldown_sec"),
+		CreditCooldownSec: appInt(body, "credit_cooldown_sec"),
+		// 额度冷却是否锁到刷新整点（1=是，0=用固定时长）
+		QuotaCooldownFollowReset: appInt(body, "quota_cooldown_follow_reset"),
 	})
 	if res.Err != "" {
 		apiErr(w, res.Err, 400)

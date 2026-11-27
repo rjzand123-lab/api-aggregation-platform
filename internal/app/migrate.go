@@ -36,7 +36,7 @@ const migrateMarkKey = "schema_migration_version"
 // 永不自动清理；见 auditschema.go）
 // 2026-11-27 追加：users.is_contributor（贡献者标记，等级压缩为四级后
 // 「特权」不再占等级位）；等级数据迁移见 migrate_levels.go
-const currentSchemaVersion = 2026112702
+const currentSchemaVersion = 2026112703
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {
@@ -96,6 +96,26 @@ var schemaMigrationsCore = []schemaColumn{
 		Table: "api_sources", Column: "key_exclusive",
 		DDL: "tinyint(4) NOT NULL DEFAULT '-1' COMMENT '密钥独占：-1跟随全局 0关 1开（密钥被占用时其它请求跳过它）'",
 		Why: "密钥独占开关（第14条）",
+	},
+	{
+		Table: "api_sources", Column: "key_cooldown_sec",
+		DDL: "int(10) unsigned NOT NULL DEFAULT '0' COMMENT '密钥限流冷却秒数：0跟随全局(key_cooldown_sec，默认60)'",
+		Why: "密钥冷却时长可按源单独设置",
+	},
+	{
+		Table: "api_sources", Column: "quota_cooldown_sec",
+		DDL: "int(10) unsigned NOT NULL DEFAULT '0' COMMENT '额度耗尽冷却秒数：0跟随全局(quota_cooldown_sec，默认86400)'",
+		Why: "额度冷却时长可按源单独设置",
+	},
+	{
+		Table: "api_sources", Column: "credit_cooldown_sec",
+		DDL: "int(10) unsigned NOT NULL DEFAULT '0' COMMENT '反代积分用完冷却秒数：0跟随全局(credit_cooldown_sec，默认86400)'",
+		Why: "积分用完冷却时长可按源单独设置",
+	},
+	{
+		Table: "api_sources", Column: "quota_cooldown_follow_reset",
+		DDL: "tinyint(4) NOT NULL DEFAULT '0' COMMENT '额度冷却是否锁到刷新整点：0用固定时长 1锁到刷新整点'",
+		Why: "每日额度到点重置的渠道需要锁到整点而非固定24小时",
 	},
 	{
 		Table: "redeem_codes", Column: "grant_expire_days",
