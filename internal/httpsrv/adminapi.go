@@ -79,6 +79,9 @@ var adminReadOnlyRoutes = map[string]bool{
 	// 各类只读列表与设置读取
 	"dashboard": true, "users": true, "user_sources": true, "keys": true,
 	"logs": true, "log_payload": true, "balance_logs": true, "key_quotas": true,
+	// audit_logs：资金账本查询，纯只读（前端 admin-user-billing-audit.js 用 GET）。
+	// 漏登记会导致点「资金账本」只得到 405「该接口仅支持 POST」。
+	"audit_logs": true,
 	"price_list": true, "price_models": true,
 	"redeem_list": true,
 	"sources": true, "balance": true, "models": true,
