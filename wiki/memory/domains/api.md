@@ -92,3 +92,13 @@
 - **文件**：internal/app/response_part3.go
 - **文件**：internal/httpsrv/chat_part2.go
 - **更新**：2026-11-26
+
+## Trae 零 token 根因：context_window 取错（max vs dev）
+- **结论**：Trae 零 token 请求根因（2026-11-27 定位并修）：上游 context_window_tokens 返回 {dev:256000, max:1000000}，代码原取 max 填进 model_meta.context_window → 预算模块判定 56 万字符安全 → 原样发给上游 → 上游 400~800ms 返回 status 200 空流、不发 token_usage 事件 → prompt_tokens/completion_tokens 双 0（BillingCharge 见 cost<=0 直接 return，不计费也看不出失败）。真实可用上限是 dev=256000（当日 188 条按字符分档：<10万 0%失败、30-40万 50%、>50万 52.5%，分界正好在 25.6 万）。修复三处：①traeContextWindow 改取 dev；②DB 里 9 条 model_meta.context_window 1000000→256000；③api_sources id=66 配 context_budget_chars=1200000（TraeTrimMessages 的 budgetChars<=0 时完全不裁剪，之前是 0 所以这个为 Trae 定制的截断功能从未生效）、token_chars_ratio=1.75、context_mode=1。注意 messageChars 用 len(s) 算**字节**不是字符，中文 3 字节/字，配预算值必须按字节。另新增 response_state=zero_usage 状态（成功有内容但 token 全 0），此前只能落 ok 与正常请求无法区分；该列还受 settings.response_integrity 开关控制（默认 0 不写，已置 1）。param_profile 记录的是归一后 OpenAI 形状参数，私有协议源（trae/qoder）转换后上游并无 max_tokens/thinking，看到 maxtok 别误判为编造。
+- **依据**：实测：188条Trae请求中38条零token；>50万字符失败率52.5%，分界落在dev=256000；真实字符/token比稳定1.75
+- **文件**：internal/app/trae_rates_part2.go
+- **文件**：internal/app/trae_part4.go
+- **文件**：internal/app/trae_part5.go
+- **文件**：internal/app/response_state.go
+- **文件**：internal/app/param_profile.go
+- **更新**：2026-11-27
