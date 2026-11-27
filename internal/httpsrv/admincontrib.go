@@ -104,10 +104,14 @@ func (s *Server) adminContribList(w http.ResponseWriter, r *http.Request) {
 			"upstream_kind":   it.UpstreamKind,
 			"reward_plan":     it.RewardPlan,
 			"status":          it.Status,
-			"review_note":     it.ReviewNote,
-			"reviewed_by":     it.ReviewedBy,
-			"reviewed_at":     it.ReviewedAt,
-			"created_at":      it.CreatedAt,
+			// 自动审核通过（reviewed_by=system）单独标记：
+			// 管理员需要一眼区分「程序实测通过」与「我亲手批的」，
+			// 前者出问题时要优先怀疑自动判定条件，而不是自己的判断。
+			"auto":        it.ReviewedBy == "system",
+			"review_note": it.ReviewNote,
+			"reviewed_by": it.ReviewedBy,
+			"reviewed_at": it.ReviewedAt,
+			"created_at":  it.CreatedAt,
 		})
 	}
 	apiOK(w, map[string]any{

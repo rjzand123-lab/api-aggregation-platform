@@ -136,7 +136,25 @@ func (a *App) SubmitContribution(in ContribSubmitInput) ContribSubmitResult {
 	if err != nil {
 		return ContribSubmitResult{Err: "提交失败，请稍后重试"}
 	}
-	return ContribSubmitResult{SubmissionID: int(lastID)}
+	submissionID := int(lastID)
+
+	// ⑦ 尝试自动审核（2026-11-27 需求：「自动程序审核通过后自动绑定上去」）
+	//
+	// 只对「能实测」的情形生效：这里刚判定过 sourceID<=0（全新源），
+	// 没有模型清单就无法实测，因此**必然转人工**——但保留这次调用，
+	// 让「以后新增了模型清单的源」自动获得这条能力，不必再改这里。
+	//
+	// 自动通过失败不改任何状态，记录照旧待审（原因写进 review_note）。
+	auto := a.TryAutoApprove(submissionID)
+	if auto.Approved {
+		return ContribSubmitResult{
+			AutoBound:   true,
+			SourceID:    auto.SourceID,
+			SourceKeyID: auto.SourceKeyID,
+			SubmissionID: submissionID,
+		}
+	}
+	return ContribSubmitResult{SubmissionID: submissionID}
 }
 
 // ContribKeyMask 生成密钥掩码（仅用于界面展示，**绝不返回明文**）

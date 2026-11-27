@@ -109,6 +109,13 @@ const AdminUserSettings = (() => {
       else App.flash('接入源模块未加载，请刷新页面后重试', true);
     });
 
+    // ---- 绑定的上游账号（贡献归属，2026-11-27）----
+    const bindBtn = document.getElementById('uset-bindings');
+    if (bindBtn) bindBtn.addEventListener('click', () => {
+      if (typeof AdminUserBinding !== 'undefined') AdminUserBinding.open(u);
+      else App.flash('绑定管理模块未加载，请刷新页面（Ctrl+F5）后重试', true);
+    });
+
     void (o.users);
   }
 

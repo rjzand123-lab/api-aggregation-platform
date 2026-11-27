@@ -148,6 +148,9 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	case "source_rating_set_bulk":
 		// 批量保存评级（2026-11-27，独立文件 admincontrib-bulk.go）
 		s.adminSourceRatingSetBulk(w, r, contribOperator(sess))
+	case "user_bindings", "user_binding_del", "user_binding_add":
+		// 用户绑定的上游密钥：查看/解绑/手工绑定（独立文件 admin-user-binding.go）
+		s.adminUserBinding(w, r, route)
 	case "repetition_settings", "repetition_set":
 		// 复读熔断参数（独立文件 adminrepetition.go）
 		if route == "repetition_settings" {

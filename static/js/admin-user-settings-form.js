@@ -116,7 +116,10 @@ const AdminUserSettingsForm = (() => {
           <label style="margin-top:0;">密钥与源</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn ghost sm" id="uset-sources">查看接入的 API 源（${+u.source_n || 0} 个）</button>
+            <button type="button" class="btn ghost sm" id="uset-bindings">绑定的上游账号</button>
           </div>
+          <p class="hint" style="margin:6px 0 0;">「绑定的上游账号」= 该用户贡献给本站的上游密钥。
+            生效时他调用这些账号不扣额度包、只按模型价 ×0.1 收平台服务费。</p>
         </div>
 
         <div class="usec">

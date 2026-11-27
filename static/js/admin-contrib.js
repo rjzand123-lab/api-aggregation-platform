@@ -11,14 +11,16 @@ const AdminContrib = (() => {
   const T = App.esc;
 
   /** 状态徽标 */
-  function statusBadge(st) {
+  function statusBadge(st, auto) {
     const map = {
       0: ['warn', '待审核'],
       1: ['ok', '已通过'],
       2: ['off', '已拒绝'],
     };
     const [cls, name] = map[+st] || ['off', '未知'];
-    return `<span class="badge ${cls}">${T(name)}</span>`;
+    // 自动审核通过（程序实测通过）：单独标记，便于管理员区分责任来源
+    const tag = (auto && +st === 1) ? ' <span class="badge mid sm">自动</span>' : '';
+    return `<span class="badge ${cls}">${T(name)}</span>${tag}`;
   }
 
   /** 回报方案文案（需求：A=免费调用+小额包 / B=大额包） */
@@ -50,7 +52,7 @@ const AdminContrib = (() => {
             <td class="mono">${T(it.key_mask)}</td>
             <td>${T(planText(it.reward_plan))}</td>
             <td>${+it.match_source_id > 0 ? '已有源 #' + it.match_source_id : '<span class="muted">新源</span>'}</td>
-            <td>${statusBadge(it.status)}</td>
+            <td>${statusBadge(it.status, it.auto)}</td>
             <td class="muted" style="max-width:200px;">${T(it.review_note || '—')}</td>
             <td class="muted">${T(it.created_at || '')}</td>
             <td>${acts}</td>

@@ -32,6 +32,8 @@ var adminRoutes = map[string]bool{
 	"source_rating_list": true, "source_rating_set": true,
 	// 批量保存评级（2026-11-27）：评级页「一键保存全部改动」用。
 	"source_rating_set_bulk": true,
+	// 用户绑定的上游密钥（2026-11-27）：查看/解绑/手工绑定贡献归属。
+	"user_bindings": true, "user_binding_del": true, "user_binding_add": true,
 	"price_list": true, "price_save": true, "price_delete": true, "billing_switch": true,
 	"price_group_save": true, "price_group_assign": true, "price_models": true,
 	"redeem_create": true, "redeem_list": true, "redeem_void": true, "redeem_delete": true,
@@ -91,6 +93,8 @@ var adminReadOnlyRoutes = map[string]bool{
 	"audit_logs": true,
 	// 贡献审核的两个列表接口：纯只读查询，前端 admin-contrib-page.js 用 GET
 	"contrib_list": true, "source_rating_list": true,
+	// 用户绑定密钥列表：纯只读查询（前端 admin-user-binding.js 用 GET）
+	"user_bindings": true,
 	"price_list": true, "price_models": true,
 	"redeem_list": true,
 	"sources": true, "balance": true, "models": true,
