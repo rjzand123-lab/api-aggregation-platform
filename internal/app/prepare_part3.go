@@ -73,6 +73,13 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 		// 而这类网关最低只认 high，low 被上游按自己的默认处理，
 		// 表现为「明明开了思考却明显变傻」（见 relay_effort_normalize.go）。
 		out = a.NormalizeRelayEffort(out, src, model)
+		// 思考字段去矛盾（2026-11-27）：只留该源实测支持的那一个。
+		//
+		// 实测故障：客户端同时发 reasoning_effort=low 与 thinking_token_budget=2048，
+		// 两者互斥，上游行为不可预测。NormalizeRelayEffort 只归一取值，
+		// 不删多余字段，所以矛盾字段会一起透传上去。
+		// 详见 relay_think_strip.go。
+		out = a.StripRelayThinkConflicts(out, src, model)
 	} else if intent.IsZero() {
 		NormalizeReasoningEffort(out)
 	}
