@@ -17,8 +17,10 @@ func (a *App) autoFillFromProbeResult(src map[string]any, res ProbeResult) {
 		if cap.ContextLength > 0 || cap.MaxOutputLength > 0 {
 			a.AutoFillModelLength(sid, modelID, cap.ContextLength, cap.MaxOutputLength)
 		}
-		if cap.Tools {
-			a.AutoFillModelFlags(sid, modelID, true, cap.Reasoning)
-		}
+		// 无条件调用：vision / reasoning 与 tools 是相互独立的维度。
+		// 原来这里是 `if cap.Tools { AutoFillModelFlags(..., true, ...) }`，
+		// 后果是「不支持工具调用但支持图片」的模型连 vision 都写不进去，
+		// 而且 reasoning 参数当时根本没被使用。函数内部各自判断是否落库。
+		a.AutoFillModelFlags(sid, modelID, cap.Tools, cap.Reasoning, cap.Vision)
 	}
 }

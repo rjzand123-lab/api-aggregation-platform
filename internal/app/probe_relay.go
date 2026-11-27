@@ -61,12 +61,12 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 			})
 			// 自动落库（2026-11-24）：上游 /v3/config 本来就给了窗口与输出上限，
 			// 拿到就填进 model_meta，管理员不必手工录。
-			// AutoFillModelLength 只填 NULL，不覆盖手工值。
+			// 2026-11-27 起改为覆盖写入（上游声明优先，手动仍可在弹窗里改）。
 			if m.ContextWindow > 0 || m.MaxOutputTokens > 0 {
 				a.AutoFillModelLength(intOf(src, "id"), m.ID, m.ContextWindow, m.MaxOutputTokens)
 			}
-			// 工具调用 / 推理能力也用声明值补（同样只填未配置的）
-			a.AutoFillModelFlags(intOf(src, "id"), m.ID, m.Tools, m.Reasoning)
+			// 工具调用 / 推理 / 视觉三项用声明值补（vision 此前被漏掉）
+			a.AutoFillModelFlags(intOf(src, "id"), m.ID, m.Tools, m.Reasoning, m.Vision)
 		}
 		return ProbeResult{OK: true, Models: ids, Caps: caps, Items: catalog, URL: url}, true
 
