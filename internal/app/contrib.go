@@ -104,7 +104,18 @@ func (a *App) SubmitContribution(in ContribSubmitInput) ContribSubmitResult {
 	sourceID := a.matchSourceByURL(url)
 
 	if sourceID > 0 {
-		// 已有源：直接绑定，无需审核
+		// 已有源：**先实测再绑定**（2026-11-27 需求）。
+		//
+		// 用「用户提交的密钥 + 该源已勾选的模型」真发一次最小请求：
+		// 跑通才绑定并发放回报。只看地址和密钥格式是不够的——密钥可能无效、
+		// 可能没有该模型的权限、可能额度已耗尽，这些写库时都看不出来，
+		// 等管理员点通过才发现，用户已经拿到回报。
+		//
+		// 只在这条路径实测：全新源此刻还没有模型清单，无从测起，
+		// 由管理员导入模型后的审核环节负责（adminContribApprove）。
+		if msg := a.VerifyContributionSource(sourceID, in.KeyValue); msg != "" {
+			return ContribSubmitResult{Err: msg}
+		}
 		keyID, errMsg := a.bindContributionKey(sourceID, in.UserID, in.KeyValue, in.RewardPlan)
 		if errMsg != "" {
 			return ContribSubmitResult{Err: errMsg}
@@ -126,59 +137,6 @@ func (a *App) SubmitContribution(in ContribSubmitInput) ContribSubmitResult {
 		return ContribSubmitResult{Err: "提交失败，请稍后重试"}
 	}
 	return ContribSubmitResult{SubmissionID: int(lastID)}
-}
-
-// matchSourceByURL 按 base_url 精确匹配已有源（0 = 未匹配）
-//
-// 只匹配全局源（user_id IS NULL）与任意用户源——用户贡献的是「上游」，
-// 与源归属无关。禁用源不参与匹配：绑到一个已停用的源上等于白绑。
-//
-// 为什么用 TRIM 与大小写不敏感：用户手填地址常有大小写/尾随空格差异，
-// 严格字节比较会把同一个源判成两个。
-func (a *App) matchSourceByURL(url string) int {
-	if url == "" {
-		return 0
-	}
-	row, err := a.DB.QueryRow(
-		"SELECT id FROM api_sources WHERE status = 1 AND LOWER(TRIM(base_url)) = LOWER(?) LIMIT 1",
-		strings.TrimSpace(url))
-	if err != nil || row == nil {
-		return 0
-	}
-	return intOf(row, "id")
-}
-
-// bindContributionKey 把用户贡献的密钥写入 source_keys 并建立归属
-//
-// 返回 (source_key_id, 错误文案)。
-//
-// 校验：
-//   - 同一用户对同一源不能重复提交同一把密钥（避免重复绑定刷额度包）
-//   - 同一把密钥不能被两个用户同时认领（唯一索引 uk_source_key 兜底）
-func (a *App) bindContributionKey(sourceID, userID int, keyValue string, rewardPlan int) (int, string) {
-	enc, err := a.KeyEncrypt(keyValue)
-	if err != nil {
-		return 0, "密钥加密失败"
-	}
-	// 该用户在本源是否已有贡献密钥：有则拒绝重复提交
-	// （需求：「千万不要出问题」——重复提交会重复发额度包）
-	if row, err := a.DB.QueryRow(
-		"SELECT id FROM source_key_owners WHERE source_id = ? AND owner_user_id = ? AND status = 1 LIMIT 1",
-		sourceID, userID); err == nil && row != nil {
-		return 0, "你在该上游已有贡献记录，无需重复提交"
-	}
-
-	_, lastID, err := a.DB.Exec(
-		"INSERT INTO source_keys (source_id, note, key_value, enabled) VALUES (?, ?, ?, 1)",
-		sourceID, "贡献者 "+itoaSafe(userID), enc)
-	if err != nil {
-		return 0, "保存密钥失败"
-	}
-	keyID := int(lastID)
-	if err := a.UpsertKeyOwner(sourceID, keyID, userID, rewardPlan); err != nil {
-		return 0, "建立归属失败"
-	}
-	return keyID, ""
 }
 
 // ContribKeyMask 生成密钥掩码（仅用于界面展示，**绝不返回明文**）

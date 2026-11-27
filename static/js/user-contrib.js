@@ -68,8 +68,8 @@
           <b>只接受免费或限量渠道，不接受按量付费渠道。</b>
         </p>
         <form id="contrib-form">
-          <div class="fld wide"><label>上游 API 地址 <span class="fld-tip">必须含接口路径</span></label>
-            <input type="text" name="base_url" placeholder="如 https://api.deepseek.com/v1/chat/completions" required>
+          <div class="fld wide"><label>上游 API 地址 <span class="fld-tip">填到域名或 /v1 即可，接口路径会按协议自动补全</span></label>
+            <input type="text" name="base_url" placeholder="如 https://api.deepseek.com/v1" required>
           </div>
           <div class="fld wide"><label>上游 API 密钥</label>
             <input type="text" name="key_value" placeholder="sk-xxxxxx" required>
