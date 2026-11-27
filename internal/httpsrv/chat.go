@@ -61,10 +61,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		return
 	}
 	if stream {
-		s.chatWriteStream(w, r, res, at, model, c, isResponses, bag, qmeta)
+		s.chatWriteStream(w, r, res, at, model, c, isResponses, bag, qmeta, upBody)
 		return
 	}
-	s.chatWriteOnce(w, r, res, at, model, isResponses, bag, qmeta)
+	s.chatWriteOnce(w, r, res, at, model, isResponses, bag, qmeta, upBody)
 }
 
 // chatForward 执行故障切换转发，并按最终成功的源补上游真实模型名

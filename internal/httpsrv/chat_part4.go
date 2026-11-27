@@ -151,7 +151,11 @@ func sentChars(body map[string]any) int {
 // usage 用于识别 zero_usage（2026-11-27 新增）：成功且有内容，但上游
 // 一个 token 都没报。这类请求计费为 0、状态码却是 200，不单独标记就
 // 和正常请求完全无法区分（Trae 大 prompt 场景实测一天 38 条）。
-func (s *Server) applyResponseState(bag *app.QualityBag, at *app.AttemptResult, stream bool, r *http.Request, wroteAny bool, usage app.Usage) {
+//
+// replyHead 是本次回复正文的开头（见 app.StreamOutcome.Head），用于识别
+// 「上游把最后一条 user 消息原样抄回来」这种伪成功响应（Trae chat_v3 槽位
+// 实测故障，见 internal/app/trae_echo.go）。请求消息取自 reqBody。
+func (s *Server) applyResponseState(bag *app.QualityBag, at *app.AttemptResult, stream bool, r *http.Request, wroteAny bool, usage app.Usage, replyHead string, reqBody map[string]any) {
 	if bag == nil || at == nil {
 		return
 	}
@@ -165,16 +169,29 @@ func (s *Server) applyResponseState(bag *app.QualityBag, at *app.AttemptResult, 
 	// 用 Total==0 会把它误判成「没用量」而实际有。
 	zeroUsage := at.OK && usage.Prompt == 0 && usage.Completion == 0 && usage.Cached == 0
 	state := s.App.ResponseStateClassify(app.ResponseStateInput{
-		OK:            at.OK,
-		HTTP:          at.HTTP,
-		NoContent:     at.NoContent || (at.OK && !wroteAny),
-		Body:          string(at.Body),
-		Error:         at.Error,
-		Stream:        stream,
-		ClientAborted: clientAborted,
-		ZeroUsage:     zeroUsage,
+		OK:                at.OK,
+		HTTP:              at.HTTP,
+		NoContent:         at.NoContent || (at.OK && !wroteAny),
+		Body:              string(at.Body),
+		Error:             at.Error,
+		Stream:            stream,
+		ClientAborted:     clientAborted,
+		ZeroUsage:         zeroUsage,
+		EchoedUserMessage: at.OK && app.TraeEchoedUserMessage(replyHead, reqMessages(reqBody)),
 	})
 	bag.State(state)
+}
+
+// reqMessages 从请求体里取 messages 列表（判定复读用）
+//
+// 只读不写，且对形状做防御：body 可能来自不同客户端协议，
+// 拿不到就是空切片（判定层据此不做判定）。
+func reqMessages(reqBody map[string]any) []any {
+	if reqBody == nil {
+		return nil
+	}
+	msgs, _ := reqBody["messages"].([]any)
+	return msgs
 }
 
 // cooldownErrType 冷却拒绝时的 error.type：必须与 HTTP 状态码语义一致

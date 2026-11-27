@@ -43,6 +43,7 @@ const (
 	RespOK            = "ok"
 	RespEmpty         = "empty_no_content"
 	RespZeroUsage     = "zero_usage"
+	RespEchoedUser    = "echoed_user_message"
 	RespErrEnvelope   = "upstream_error_envelope"
 	RespParseFailed   = "parse_failed"
 	RespClientAbort   = "client_write_failed"
@@ -71,6 +72,12 @@ type ResponseStateInput struct {
 	// 判定依据由调用方给出（它才知道 usage 对象是否为空），本包只负责
 	// 把它翻译成状态值。为 false 时完全不影响既有判定。
 	ZeroUsage bool
+	// EchoedUserMessage 成功、有内容，但正文在大段复读请求里最后一条 user 消息
+	// （2026-11-27，见 trae_echo.go）
+	//
+	// 这类响应是伪成功：HTTP 200、有 output 事件、无 error 帧，只有正文内容
+	// 异常。由调用方用 TraeEchoedUserMessage 判定后传入。
+	EchoedUserMessage bool
 }
 
 // ResponseStateClassify 判定本次请求的响应状态
@@ -88,6 +95,10 @@ func (a *App) ResponseStateClassify(in ResponseStateInput) string {
 		// 成功但当次一个字节都没写给客户端 → 零输出
 		if in.NoContent {
 			state = RespEmpty
+		} else if in.EchoedUserMessage {
+			// 复读用户消息：比 zero_usage 更严重（用户看到的是错的内容，
+			// 不只是账没记上），因此排在 zero_usage 之前判定。
+			state = RespEchoedUser
 		} else if in.ZeroUsage {
 			// 有内容但上游没报 token：账没记上，需要能被筛出来
 			state = RespZeroUsage

@@ -22,6 +22,18 @@ func collectFrameMetrics(frame map[string]any, out *StreamOutcome) {
 				out.FinishRsn = fr
 			}
 			if tc, ok := c["delta"].(map[string]any); ok {
+				// 只留正文开头（见 StreamOutcome.Head）：复读判定看的是开头
+				// 是否与用户消息重合，攒全文毫无必要且有内存风险。
+				//
+				// 按 rune 截断而非字节：中文一个字符占 3 字节，按字节切
+				// 会切出半个字符，后续字符串比较必然对不上（判定直接失效）。
+				if txt, ok := tc["content"].(string); ok && txt != "" {
+					if r := []rune(out.Head + txt); len(r) > echoHeadLimit {
+						out.Head = string(r[:echoHeadLimit])
+					} else {
+						out.Head = string(r)
+					}
+				}
 				if calls, ok := tc["tool_calls"].([]any); ok {
 					// 按 index 取最大值，不能 `+= len(calls)` 累加。
 					//

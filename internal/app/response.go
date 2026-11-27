@@ -95,7 +95,22 @@ type StreamOutcome struct {
 	ToolCalls int
 	Err       error
 	ErrMsg    string // 上游业务错误（如 Trae 的 event:error 文案）
+
+	// Head 本次回复正文的前若干个字符（只留判定用的开头，不累积全文）
+	//
+	// 用途：识别「上游把请求里最后一条 user 消息原样抄回来」这种伪成功响应
+	// （见 trae_echo.go）。判定只需要正文开头那段是否与用户消息重合，
+	// 因此只保留前 echoHeadLimit 个字符——复读响应可能有几万字，
+	// 全文累积会白占内存且毫无必要。
+	Head string
 }
+
+// echoHeadLimit 正文开头保留的字符数上限（按 rune 计，不是字节）
+//
+// 取 2048：远大于复读指纹（48 字符）与判定所需长度，
+// 又小到即使并发上千请求也只占几 MB。
+// 按 rune 而非字节：中文一个字符占 3 字节，按字节截断会切坏字符。
+const echoHeadLimit = 2048
 
 
 // PipeStream 逐帧转发上游 SSE 到客户端

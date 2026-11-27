@@ -61,7 +61,7 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 	}
 
 	// 模块 E：响应状态（失败路径）
-	s.applyResponseState(bag, at, stream, r, false, app.Usage{})
+	s.applyResponseState(bag, at, stream, r, false, app.Usage{}, "", nil)
 	qmeta.Quality = bag.Snapshot()
 	// 上游失败也要落日志（否则日志里看不到失败请求）
 	s.logFailure(res, c, model, stream, code, logMsg, at.Body, qmeta)
@@ -75,12 +75,15 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 }
 
 // chatWriteStream 流式输出路径
-func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, isResponses bool, bag *app.QualityBag, qmeta qualityMeta) {
+//
+// reqBody 是发往上游的请求体：仅用于「复读最后一条 user 消息」这类
+// 伪成功响应的判定（见 app.TraeEchoedUserMessage），不参与输出。
+func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, isResponses bool, bag *app.QualityBag, qmeta qualityMeta, reqBody map[string]any) {
 	if at.StreamBody == nil {
 		// 上游返回 2xx 但没有流：按一次性响应处理
 		app.WriteChatResponse(w, at, isResponses, false)
 		// 无流可读：没有 usage 来源，按零用量判（成功且有内容时会标 zero_usage）
-		s.applyResponseState(bag, at, false, r, true, app.Usage{})
+		s.applyResponseState(bag, at, false, r, true, app.Usage{}, "", nil)
 		qmeta.Quality = bag.Snapshot()
 		s.finishLog(res, at, model, true, false, app.Usage{}, 0, qmeta)
 		return
@@ -102,7 +105,7 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 	if outcome.ToolCalls > 0 {
 		bag.ToolCalls(outcome.ToolCalls)
 	}
-	s.applyResponseState(bag, at, true, r, outcome.WroteAny, outcome.Usage)
+	s.applyResponseState(bag, at, true, r, outcome.WroteAny, outcome.Usage, outcome.Head, reqBody)
 	qmeta.Quality = bag.Snapshot()
 	s.finishLog(res, at, model, true, true, outcome.Usage, ttft, qmeta)
 }
@@ -111,7 +114,7 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 //
 // 部分反代上游**恒为 SSE**（即使客户端要非流式），必须先把整段事件流
 // 聚合成 chat.completion，否则会把原始私有帧直接吐给客户端。
-func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, isResponses bool, bag *app.QualityBag, qmeta qualityMeta) {
+func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, isResponses bool, bag *app.QualityBag, qmeta qualityMeta, reqBody map[string]any) {
 	at.Body = s.App.NormalizeNonStream(at.Body, strings.ToLower(strOf(res.Source, "protocol")), model)
 	app.WriteChatResponse(w, at, isResponses, false)
 
@@ -123,9 +126,20 @@ func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.
 	}
 	// 非流式的 finish_reason / tool_calls_count 从响应体采
 	s.App.ResponseCaptureMeta(bag, string(at.Body))
-	s.applyResponseState(bag, at, false, r, true, usage)
+	s.applyResponseState(bag, at, false, r, true, usage, nonStreamHead(at.Body), reqBody)
 	qmeta.Quality = bag.Snapshot()
 	s.finishLog(res, at, model, true, false, usage, -1, qmeta)
+}
+
+// nonStreamHead 从非流式响应体里取正文开头，供复读判定
+//
+// 解析失败返回空串：判定层拿不到正文时不做判定（宁可不报，不误报）。
+func nonStreamHead(body []byte) string {
+	var j map[string]any
+	if json.Unmarshal(body, &j) != nil {
+		return ""
+	}
+	return app.ChatReplyText(j)
 }
 
 // 说明：非流式响应归一已下沉到 app.NormalizeNonStream（internal/app/response_normalize.go），
