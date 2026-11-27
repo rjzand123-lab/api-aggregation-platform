@@ -117,3 +117,11 @@
 - **文件**：internal/app/trae_checkin_device.go
 - **文件**：internal/app/trae_account.go
 - **更新**：2026-11-27
+
+## 签到失败的指数退避（对齐官方插件）
+- **结论**：签到「插件能签满、我们不能」的根因是重试节奏：官方 dsh-connect-trae 用指数退避（30s→60s→120s→…→30min 封顶，步长 30*2^(n-1)），本项目原为固定 30 分钟，导致 9074「没抢到名额」这类几分钟内就恢复的情况白等到名额被抢完。已改为指数退避（relayschedule.go 的 relayCheckinRetryDelay），新增 relay_account_state.checkin_failures 记连败次数，成功即清零；MaxShift 必须取 7（取 6 只能到 960 秒，够不到 1800 封顶）。插件 perAccountCheckinDevice 默认 false 与本站一致，设备号派生不是差距所在。
+- **依据**：对照官方 dsh-connect-trae auto-checkin.ts：指数退避 30s→60s→…→30min 封顶（FIRST_ATTEMPT_SPREAD_MS 12e5、3e4*2^failures）；本项目原为固定 1800 秒。插件 perAccountCheckinDevice 默认 false，与本站一致，故差距在退避节奏而非设备号派生。提交 c156d05。
+- **文件**：internal/app/relayschedule.go
+- **文件**：internal/app/relaycron_part3.go
+- **文件**：internal/app/relaystate_part2.go
+- **更新**：2026-11-27
