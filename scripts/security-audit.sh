@@ -156,6 +156,32 @@ for p in "${SENS[@]}"; do
 done
 if [[ "$SENS_VULN" -eq 0 ]]; then ok "10 个敏感路径全部不可访问"; fi
 
+# ---------- 3.5 静态资源完整性（该能访问的是否真能访问）----------
+#
+# 与本节 [3] 恰好互补：[3] 查「不该能访问的竟然能访问」，这里查「该能访问的
+# 却访问不了」——返回 403 而不是 404，表现为「页面上某块功能凭空消失」，
+# 只有用到那个脚本的功能静默失效，最难被发现。实测两次同类故障：
+# 2026-11-22（source-modal-account-device.js 等 8 个）与
+# 2026-11-27（admin-logs 的 4 个脚本），成因都是 root:root 600 文件。
+#
+# 实现放在 scripts/asset-audit.sh，可单独运行（带详细修复命令）；这里只做
+# 汇总失败数，避免两个脚本各维护一份判据而逐渐分叉。
+echo
+echo "[3.5] 静态资源完整性"
+ASSET_OUT=$(bash "$(dirname "$0")/asset-audit.sh" 2>&1)
+ASSET_FAIL=$(grep -c '✗' <<< "$ASSET_OUT")
+if [[ "$ASSET_FAIL" -eq 0 ]]; then
+  ok "静态资源对运行用户可读可进入，被引用资源全部可访问"
+else
+  # 注意：asset-audit 内部按 REPORT_LIMIT 限流，故这里的 ✗ 计数是「输出的
+  # 问题条数」，真实故障总数见独立脚本末行的「失败 N 项」。不在这里再算一遍。
+  bad "静态资源存在故障（权限导致 403，输出 $ASSET_FAIL 条）"
+  # 只摘「修复 / 归一 / 未逐条列出」提示行，不刷屏——完整清单看独立脚本
+  grep -E '修复：|归一：|另有 .* 个同类问题' <<< "$ASSET_OUT" \
+    | sed 's/^/    /' | head -12
+  gray "    → 完整清单：bash scripts/asset-audit.sh"
+fi
+
 # ---------- 4. CSRF ----------
 echo
 echo "[4] CSRF 保护"
