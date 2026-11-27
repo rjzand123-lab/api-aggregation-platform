@@ -38,7 +38,7 @@ func (a *App) traeProbeEndpoint(c map[string]any) (string, string) {
 	}
 	function := strings.TrimSpace(strOf(c, "function"))
 	if function == "" {
-		function = "solo_agent"
+		function = traeDefaultFunction
 	}
 	body, _ := json.Marshal(map[string]any{
 		"functions":           []string{function},

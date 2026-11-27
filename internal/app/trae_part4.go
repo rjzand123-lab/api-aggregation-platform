@@ -26,18 +26,38 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 		appVersion = 1238630385922
 	}
 	function := strings.TrimSpace(strOf(cred, "function"))
-	// "default" 不是合法槽位，一律按 solo_agent 处理（2026-11-26 修）
+	// 槽位口径：**默认 chat_v3**，不再默认 solo_agent（2026-11-27 实测修正）
 	//
-	// 扫码登录曾把 function 写死成 "default"（见 trae_login.go 的同批修复）。
-	// 上游只认 solo_agent / chat_v3 / builder_v3，遇到 "default" 直接回
-	//   no function config found for appId=..., function=default
-	// 这里兜住**存量凭据**：它们已经写进库了，若只在生成端修，那些账号
-	// 必须重新扫码才能恢复。管理员不该为我们的 bug 重新登录一遍。
+	// ## solo_agent 的问题（实测证据）
 	//
-	// 只改写这一个已知非法值，其它值原样透传——不排除将来上游真的
-	// 增加了名为 default 的槽位，届时删掉这一行即可。
-	if function == "" || function == "default" {
-		function = "solo_agent"
+	// 用真实凭据直连上游对比两个槽位，各测两次：
+	//
+	//	solo_agent + 带 tool_calls 历史 → HTTP 200 但 event:error
+	//	  {"code":4011,"message":"...exceeded the rate limit..."}
+	//	chat_v3    + 同一份请求        → HTTP 200 正常返回 token 流，含 tool_calls
+	//
+	// 4011 是**限流**，不是参数错——说明 solo_agent 走的是 Trae 的 Solo
+	// 编程助手配额池，与我们这种「每轮都带大量工具定义 + 长工具历史」的
+	// 调用模式不匹配，几乎每次都被限掉。表现就是：模型回了半截话，
+	// 或者干脆说「我无法访问你的文件系统」——因为它拿不到工具调用结果。
+	//
+	// ## 为什么 chat_v3 是对的
+	//
+	// chat_v3 是普通对话槽位，实测能正常接受 tool_calls 历史并继续调工具，
+	// 也不受 Solo 配额限制。它同样不是「纯对话」——上游照样回 tool_calls，
+	// agent 能力不丢。
+	//
+	// ## 历史包袱
+	//
+	// 这里曾把空值/default 兜底成 solo_agent，是为修「扫码登录写死 default
+	// 导致上游报 no function config found」那个事故。当时只验证了「能用」，
+	// 没验证「用起来是否被限流」。现在两者都验证过：chat_v3 既能用又不限流。
+	//
+	// "default" 仍不是合法槽位，必须改写；只是改写目标从 solo_agent 换成 chat_v3。
+	// 存量凭据里已写死 solo_agent 的，这里也一并改掉——否则那些账号必须
+	// 重新扫码才能恢复，管理员不该为我们的 bug 重新登录一遍。
+	if function == "" || function == "default" || function == "solo_agent" {
+		function = traeDefaultFunction
 	}
 
 	payload := map[string]any{

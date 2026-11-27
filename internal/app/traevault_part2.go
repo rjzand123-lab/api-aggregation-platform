@@ -29,7 +29,7 @@ func traeDefaultCredential() map[string]any {
 		"accountBase":    "https://api.trae.cn",
 		"appId":          traeDefaultAppID,
 		"appVersionCode": 20250819,
-		"function":       "solo_agent",
+		"function":       traeDefaultFunction,
 	}
 }
 
@@ -196,6 +196,23 @@ func TraeJWTExp(token string) int64 {
 //
 // 需要覆盖时改 settings.trae_app_id，见 traeAppIDFor。
 const traeDefaultAppID = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8"
+
+// traeDefaultFunction 默认槽位
+//
+// **chat_v3 而不是 solo_agent**（2026-11-27 实测修正）。
+//
+// 上游三个槽位：solo_agent / chat_v3 / builder_v3。
+// 用真实凭据直连实测（各两次，可复现）：
+//
+//	solo_agent → HTTP 200 + event:error {"code":4011,"message":"...rate limit..."}
+//	chat_v3    → HTTP 200 + 正常 token 流，且照样回 tool_calls
+//
+// 4011 是限流。solo_agent 是 Trae 的 Solo 编程助手配额池，与我们
+// 「每轮带上百个工具定义 + 长工具历史」的调用模式不匹配，几乎必被限。
+// 表现：模型答一半、或声称「无法访问你的文件系统」（拿不到工具结果）。
+//
+// chat_v3 是普通对话槽位，实测能正常处理 tool_calls 历史，agent 能力不丢。
+const traeDefaultFunction = "chat_v3"
 
 // traeAppIDFor 取本次请求要用的 appId
 //
