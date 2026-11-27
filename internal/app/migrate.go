@@ -37,7 +37,9 @@ const migrateMarkKey = "schema_migration_version"
 // 永不自动清理；见 auditschema.go）
 // 2026-11-27 追加：users.is_contributor（贡献者标记，等级压缩为四级后
 // 「特权」不再占等级位）；等级数据迁移见 migrate_levels.go
-const currentSchemaVersion = 2026112703
+// 2026-11-27 追加：relay_account_state.checkin_failures（签到连续失败次数，
+// 决定指数退避步长——固定 30 分钟会错过上游早放开的窗口）
+const currentSchemaVersion = 2026112704
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {
@@ -127,6 +129,21 @@ var schemaMigrationsCore = []schemaColumn{
 		Table: "relay_account_state", Column: "credits_packages",
 		DDL: "text COLLATE utf8mb4_unicode_ci COMMENT '套餐明细JSON（WorkBuddy 等按套餐记账的渠道）'",
 		Why: "弹窗「查积分」要显示各套餐名称/剩余/到期，只有合计数字时看不出套餐",
+	},
+	// 签到连续失败次数（2026-11-27 追加）。
+	//
+	// 为什么需要它：签到失败后的重试间隔要从「固定 30 分钟」改成
+	// 「指数退避（30s 起，30min 封顶）」，而退避步长取决于**已经连败几次**。
+	// 没有这个计数就只能一律等 30 分钟，于是上游 9074「没抢到名额」这种
+	// 几分钟就能恢复的情况也要白等半小时——这正是站内多个账号
+	// 一天下来只有少数几个签到的直接原因（官方 dsh-connect-trae 用
+	// 30s→60s→…→30min 的退避，所以它能签满）。
+	//
+	// 语义：连续失败计数，签到成功或判定「今天已签」时清零。
+	{
+		Table: "relay_account_state", Column: "checkin_failures",
+		DDL: "int(10) unsigned NOT NULL DEFAULT '0' COMMENT '签到连续失败次数（决定指数退避步长，成功即清零）'",
+		Why: "签到重试要按连败次数做指数退避，固定 30 分钟会错过上游早放开的窗口",
 	},
 	// usage_daily_model 的 token 三列（2026-11-24 追加）。
 	//

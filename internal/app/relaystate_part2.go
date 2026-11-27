@@ -153,6 +153,14 @@ func (a *App) RelayStateSaveCheckin(sourceID int, accountKey string, state, msg 
 		"last_checkin_at":    lastAt,
 		"last_checkin_date":  lastDate,
 	}
+	// 连续失败计数（2026-11-27）：决定下一次的退避步长。
+	//
+	// 成功或「今天已签」都算本轮结束，计数清零；失败才 +1。
+	if RelayCheckinSettled(state) {
+		fields["checkin_failures"] = 0
+	} else {
+		fields["checkin_failures"] = a.relayCheckinFailures(sourceID, accountKey) + 1
+	}
 	// next 是 *int64：必须解引用后传值，直接塞指针会被 driver 拼成 '<nil>'，
 	// MySQL 报 Data truncated 1265，整条签到结果写不进去。
 	if next != nil {
@@ -169,6 +177,20 @@ func truncateString(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
+}
+
+// relayCheckinFailures 该账号当前的签到连续失败次数
+//
+// 读不到（新账号/查询失败）一律按 0 处理：退避从 30 秒起，
+// 这是最积极的一档，宁可多试一次也不要把新账号晾半小时。
+func (a *App) relayCheckinFailures(sourceID int, accountKey string) int {
+	row, err := a.DB.QueryRow(
+		"SELECT checkin_failures FROM relay_account_state WHERE source_id = ? AND account_key = ?",
+		sourceID, accountKey)
+	if err != nil || row == nil {
+		return 0
+	}
+	return intOf(row, "checkin_failures")
 }
 
 // sourceProtocol 按源 id 取协议名（用于补齐 relay_account_state.protocol 必填列）

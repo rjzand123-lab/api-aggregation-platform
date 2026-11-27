@@ -151,17 +151,23 @@ func (a *App) RelayCronRun() RelayCronSummary {
 		}
 		r := a.RelayAccountCheckin(t.protocol, t.plain, t.keyID)
 
-		// 已了结 → 下一个自然日窗口内随机；失败 → 今天窗口内 30 分钟后重试
-		// （注意 RelayScheduleNextDay 的语义差异，见 relayschedule.go）
+		// 已了结 → 下一个自然日窗口内随机；
+		// 失败 → 按**连续失败次数**指数退避（30s 起，30min 封顶）。
+		//
+		// 为什么不是固定 30 分钟：上游 9074「没抢到名额」往往几分钟内就能
+		// 再抢，固定等半小时等于把当日窗口让给别人。详见 relayschedule.go。
 		settled := RelayCheckinSettled(r.State)
 		var next int64
 		if settled {
 			next = RelayScheduleNextDay(now.Unix(), t.start, t.end, a.Loc())
 		} else {
-			next = RelayScheduleRetry(now.Unix(), t.start, t.end, a.Loc())
+			// 用**本次失败之前**的次数算退避：本次失败会被 SaveCheckin +1，
+			// 若先写后算，第一次失败就会被当成第二次（起步 60s 而非 30s）。
+			next = RelayScheduleRetry(now.Unix(), t.start, t.end, a.Loc(),
+				a.relayCheckinFailures(t.sid, t.key)+1)
 		}
 		// 失败时 last_checkin_date 会被写成 NULL（见 RelayStateSaveCheckin），
-		// 于是今天仍可重试——这正是「失败 30 分钟后重试」能生效的前提。
+		// 于是今天仍可重试——这正是「失败后退避重试」能生效的前提。
 		_ = a.RelayStateSaveCheckin(t.sid, t.key, r.State, r.Message, &next)
 
 		if r.State == "claimed" || r.State == "already" {

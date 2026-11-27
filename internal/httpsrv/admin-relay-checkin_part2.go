@@ -43,7 +43,9 @@ func (s *Server) relayCheckinOne(sid int, protocol string, acc app.RelayAccountI
 	if settled {
 		next = app.RelayScheduleNextDay(now, startT, endT, s.App.Loc())
 	} else {
-		next = app.RelayScheduleRetry(now, startT, endT, s.App.Loc())
+		// 指数退避：按连续失败次数算下一次（见 relayschedule.go）。
+		// 手工点签到同样要遵守，否则连点会一直撞 9074。
+		next = app.RelayScheduleRetry(now, startT, endT, s.App.Loc(), st.CheckinFailures+1)
 	}
 	if err := s.App.RelayStateSaveCheckin(sid, key, r.State, r.Message, &next); err != nil {
 		log.Printf("relay_checkin_all: 保存签到状态失败 source=%d key=%s: %v", sid, key, err)

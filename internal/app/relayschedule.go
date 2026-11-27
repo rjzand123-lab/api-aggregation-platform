@@ -129,11 +129,60 @@ func RelayScheduleNextDay(from int64, start, end string, loc *time.Location) int
 	return lo + rand.Int63n(hi-lo+1)
 }
 
-// RelayScheduleRetry 签到失败后的重试时间戳
+// 签到失败后的退避参数（对齐官方 dsh-connect-trae 的 auto-checkin.ts）
 //
-// 30 分钟后仍落在今天窗口内就今天重试，否则排到明天窗口。
-func RelayScheduleRetry(now int64, start, end string, loc *time.Location) int64 {
-	retry := now + 1800
+// 为什么必须是**指数**退避而不是固定 30 分钟：
+//
+// 上游 9074「当前参与用户太多」是抢名额没抢到，名额是别人陆续释放的，
+// 往往几分钟内就能再抢。固定 30 分钟等于「第一分钟没抢到就等到半小时后」，
+// 而那时名额早被别人抢完——站内 5 个账号一天下来只有 3 个签到的直接原因
+// 就在这里。官方插件用的是 30s → 60s → 120s → … → 30min 封顶，
+// 前期密集试探，后期放弃，才能把「等一会儿就能签」的那些账号签下来。
+const (
+	// relayCheckinRetryBase 首次失败后的重试间隔（秒）
+	relayCheckinRetryBase = 30
+	// relayCheckinRetryCap 退避上限（秒）
+	//
+	// 30 分钟：到这一步说明上游确实一直在拒，再密集试探只是浪费请求。
+	relayCheckinRetryCap = 1800
+	// relayCheckinRetryMaxShift 参与位移的最大失败次数
+	//
+	// 30 * 2^6 = 1920 秒才超过 1800 的封顶，所以需要允许 7 次（shift 到 6）。
+	// 取 7 而不是 6：6 次只能到 30*2^5=960，永远够不到 1800 的封顶
+	// （这个差一格曾让退避序列停在 16 分钟）。
+	relayCheckinRetryMaxShift = 7
+)
+
+// relayCheckinRetryDelay 连续失败 failures 次之后的重试间隔（秒）
+//
+// 纯函数，便于单测锁定「递增 + 封顶」两条性质。
+// failures<=0 按首次失败处理（与官方插件 `2^min(failures,6)` 口径一致）。
+func relayCheckinRetryDelay(failures int) int {
+	if failures < 1 {
+		failures = 1
+	}
+	if failures > relayCheckinRetryMaxShift {
+		failures = relayCheckinRetryMaxShift
+	}
+	delay := relayCheckinRetryBase
+	for i := 1; i < failures; i++ {
+		delay *= 2
+	}
+	if delay > relayCheckinRetryCap {
+		delay = relayCheckinRetryCap
+	}
+	return delay
+}
+
+// RelayScheduleRetry 签到失败后的重试时间戳（指数退避）
+//
+// failures 是该账号的**连续**失败次数（relay_account_state.checkin_failures）：
+// 首次失败 30 秒后再试，之后 60s / 120s / 240s… 最多 30 分钟。
+//
+// 若退避时刻已越过今天窗口末尾，则排到明天窗口起点之后——
+// 继续在今天窗口外重试只会空转。
+func RelayScheduleRetry(now int64, start, end string, loc *time.Location, failures int) int64 {
+	retry := now + int64(relayCheckinRetryDelay(failures))
 	if w := RelayScheduleWindow(start, end); w != nil {
 		_, hi := relayScheduleTodayRange(now, *w, loc)
 		if retry < hi {

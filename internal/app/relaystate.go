@@ -23,6 +23,10 @@ var RelayStateColumns = []string{
 	// 设备身份：device_seed 非空时，machine/session 由它派生（后台可一键换一组）；
 	// 三个都为空 = 沿用按本机盐派生（默认行为，与升级前一致）
 	"device_seed", "device_machine", "device_session",
+	// checkin_failures：签到连续失败次数（2026-11-27）。
+	// 决定下一次重试的退避步长——固定 30 分钟会错过上游早放开的窗口，
+	// 详见 relayschedule.go 的 relayCheckinRetryDelay。
+	"checkin_failures",
 }
 
 // RelayState 一个账号的反代状态
@@ -45,6 +49,10 @@ type RelayState struct {
 	CreditsError     string
 	// CreditsPackages 套餐明细 JSON 原文（解析失败/未缓存时为空串）
 	CreditsPackages string
+	// CheckinFailures 签到连续失败次数（2026-11-27）
+	//
+	// 决定下一次重试的指数退避步长；成功或「今天已签」时归零。
+	CheckinFailures int
 }
 
 // RelayStateDefaults 默认值（与 PHP relay_state_defaults 一致）
@@ -128,6 +136,7 @@ func (a *App) RelayStateGet(sourceID int, accountKey string) RelayState {
 	st.LastCheckinMsg = strOf(row, "last_checkin_msg")
 	st.CreditsError = strOf(row, "credits_error")
 	st.CreditsPackages = strOf(row, "credits_packages")
+	st.CheckinFailures = intOf(row, "checkin_failures")
 	if v, ok := row["next_checkin_at"]; ok && v != nil {
 		t := int64(intOf(row, "next_checkin_at"))
 		st.NextCheckinAt = &t
