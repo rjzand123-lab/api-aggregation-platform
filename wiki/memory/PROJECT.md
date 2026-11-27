@@ -765,3 +765,11 @@
 - **文件**：internal/app/relaycron_part3.go
 - **文件**：internal/app/relaystate_part2.go
 - **更新**：2026-11-27
+
+## 签到不执行的根因：cron 选源按 status 过滤
+- **结论**：签到「不重试、文案不更新」的根因是 cron 选源 SQL 带了 `status = 1`：源停用后整批账号从不进入签到队列，所以 next_checkin_at 不推进、checkin_failures 恒为 0、界面永远显示上一次失败。判别方法：看 credits_at 是否也停滞（积分刷新与签到同在 RelayCronRun，一起停即证明任务没跑）。已改为选源不过滤 status（只保留 user_id IS NULL + 协议白名单），停用源仅跳过积分刷新、签到照做——status 是流量开关，签到是收益动作，必须解耦。前端此前丢弃了服务端下发的 next_at/message，现补显示「已连续失败 N 次 + 下次自动签到 HH:MM + 上游原话」。
+- **依据**：实测：api_sources id=66（Trae）status=0，cron 选源 SQL 带 status=1 导致整批 Trae 账号从未入队；next_checkin_at 过期两小时未推进、credits_at 停在 19:36（TTL 5 分钟）、checkin_failures 恒 0。修复提交 de7c1bb：选源去掉 status 过滤，停用源只跳过积分刷新、签到照做；前端补齐 next_at/message/failures 显示。
+- **文件**：internal/app/relaycron_part3.go
+- **文件**：internal/httpsrv/adminrelaysources_part2.go
+- **文件**：static/js/source-modal-account-device-checkin.js
+- **更新**：2026-11-27
