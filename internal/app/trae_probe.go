@@ -37,7 +37,13 @@ func (a *App) traeProbeEndpoint(c map[string]any) (string, string) {
 		{"User-Agent", "TraeClient/TTNet"},
 	}
 	function := strings.TrimSpace(strOf(c, "function"))
-	if function == "" {
+	// 与聊天请求同一套白名单：目录查询也不能用未开通/被限流的槽位。
+	//
+	// 曾经只判空：凭据里存着 solo_agent 时这里会拿它去查目录，而该槽位
+	// 在本 appId 下要么 2001 未开通、要么 4011 限流，结果就是目录永远查不到，
+	// 表现为「探测模型列表失败」——但聊天却能成功（聊天侧已改写成 chat_v3），
+	// 两个功能对不上，很难联想到是同一个根因。
+	if function == "" || !traeIsChatCallableFunction(function) {
 		function = traeDefaultFunction
 	}
 	body, _ := json.Marshal(map[string]any{

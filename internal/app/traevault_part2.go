@@ -197,22 +197,68 @@ func TraeJWTExp(token string) int64 {
 // 需要覆盖时改 settings.trae_app_id，见 traeAppIDFor。
 const traeDefaultAppID = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8"
 
-// traeDefaultFunction 默认槽位
+// traeDefaultFunction 默认槽位 —— **chat_v3**
 //
-// **chat_v3 而不是 solo_agent**（2026-11-27 实测修正）。
+// ## 实测矩阵（2026-11-27，CN 个人版网关 + 本项目真实请求形态）
 //
-// 上游三个槽位：solo_agent / chat_v3 / builder_v3。
-// 用真实凭据直连实测（各两次，可复现）：
+// 同一把凭据、同一份请求（含 tool_calls 历史 + 工具定义），逐个槽位各打一次：
 //
-//	solo_agent → HTTP 200 + event:error {"code":4011,"message":"...rate limit..."}
-//	chat_v3    → HTTP 200 + 正常 token 流，且照样回 tool_calls
+//	solo_work_remote   → 2001 no function config found（该 appId 未开通）
+//	solo_work_lite     → 2001 no function config found（同上）
+//	solo_agent_remote  → 4011 限流
+//	chat_v3            → ✅ 正常 token 流，含 tool_calls
+//	solo_coder         → 4011 限流
+//	solo_agent         → 4011 限流
 //
-// 4011 是限流。solo_agent 是 Trae 的 Solo 编程助手配额池，与我们
-// 「每轮带上百个工具定义 + 长工具历史」的调用模式不匹配，几乎必被限。
-// 表现：模型答一半、或声称「无法访问你的文件系统」（拿不到工具结果）。
+// chat_v3 是**唯一可用**的槽位。
 //
-// chat_v3 是普通对话槽位，实测能正常处理 tool_calls 历史，agent 能力不丢。
+// ## 两个错误码必须分清
+//
+//	2001 = 该 appId 根本没开通这个 function（权限问题，换槽位才有救）
+//	4011 = 限流（配额池问题，等一等或换槽位）
+//	4001 = 该路由不服务这个模型（模型与槽位错配）
+//
+// ## 为什么不能用官方 dsh-connect-trae 的优先级
+//
+// 官方插件（v4.19.2）把 CN 的优先级排成
+// solo_work_remote → solo_work_lite → solo_agent_remote → chat_v3 → solo_coder，
+// chat_v3 排第四。但那是**面向有 Remote/SOLO 套餐的账号**测出来的。
+// 我们这批凭据实测前三个全是 2001（未开通），照抄会全军覆没。
+//
+// 所以：**不要照搬官方优先级，以本账号的实测结果为准**。
+// 换账号/换套餐后要重新跑一遍上面的矩阵。
+//
+// ## solo_agent 的历史包袱
+//
+// 这里曾把空值/default 兜底成 solo_agent，是为修「扫码登录写死 default
+// 导致上游报 no function config found」那个事故。当时只验证了「能拿到响应」，
+// 没验证「响应里是不是真在干活」——solo_agent 回的是 4011 限流错误，
+// HTTP 状态码却是 200，所以看起来"成功"了。
+//
+// 表现就是模型答一半、或声称「我无法访问你的文件系统」：它拿不到工具结果。
 const traeDefaultFunction = "chat_v3"
+
+// traeChatFunctionFallbacks 可尝试的聊天槽位，按本账号实测可用性排序
+//
+// 目前只有 chat_v3 实测可用，所以列表只有它一个。
+// 留着这个切片而不是直接写死常量，是为了将来换账号/开套餐后
+// 能按实测结果往里加，而不必改动调用点。
+//
+// **顺序即优先级**，第一个可用的胜出。
+var traeChatFunctionFallbacks = []string{"chat_v3"}
+
+// traeIsChatCallableFunction 该槽位是否属于「可发聊天请求」的候选
+//
+// 用于把凭据里可能存在的历史值（solo_agent / default 等）挡在外面：
+// 它们要么被限流、要么未开通，一律改写成 traeDefaultFunction。
+func traeIsChatCallableFunction(fn string) bool {
+	for _, f := range traeChatFunctionFallbacks {
+		if f == fn {
+			return true
+		}
+	}
+	return false
+}
 
 // traeAppIDFor 取本次请求要用的 appId
 //
