@@ -100,22 +100,64 @@
     const reqClip = clip(reqFull, PREVIEW_MAX);
     const errClip = clip(errFull, PREVIEW_MAX);
 
+    // 对话视图（2026-11-27 新增）：把 messages 解析成「系统提示词 / 轮次」，
+    // 不再让人在几十 KB 的 JSON 里找 "role":"user"。
+    //
+    // 解析用**原始** request_body（未美化的 JSON 文本），解析失败返回 null，
+    // 此时对话视图给出明确说明并引导切到原始 JSON —— 绝不显示空白
+    // （空白会让人误以为「这条日志没内容」，而真相是「它不是合法 JSON」）。
+    const parsed = (typeof LogPayloadRounds !== 'undefined')
+      ? LogPayloadRounds.parseText(String(d.request_body || ''))
+      : null;
+    const convHtml = (typeof LogPayloadView !== 'undefined')
+      ? LogPayloadView.render(parsed)
+      : '<div style="opacity:.8;">（对话视图脚本未加载，请刷新页面）</div>';
+
     App.modal(`
       <div class="modal modal-wide">
         <button class="modal-close" data-close>×</button>
         <h3>请求载荷</h3>
-        <p class="modal-sub">${App.esc(sourceNote(d))}。这是网关转发给上游的完整请求体与上游返回的错误体，可确认上游实际收到的参数（thinking/temperature 等在 JSON 尾部）。</p>
+        <p class="modal-sub">${App.esc(sourceNote(d))}。可在「对话视图」按轮次阅读，或切到「原始 JSON」查看原文（两者内容一致，对话视图只是把它排版成可读形式）。</p>
         <p class="modal-sub">${metaHtml(reqFull, errFull, reqClip, errClip)}</p>
-        <div class="modal-actions" style="justify-content:flex-start;">
-          <button class="btn ghost" type="button" id="pl-copy-req">复制请求体全文</button>
-          <button class="btn ghost" type="button" id="pl-dl-req">下载请求体 JSON</button>
-          ${errFull === '' ? '' : '<button class="btn ghost" type="button" id="pl-copy-err">复制错误体全文</button>'}
+        <div class="pl-tabs" role="tablist" style="display:flex;gap:6px;margin:10px 0 0;">
+          <button class="btn sm" type="button" id="pl-tab-conv" role="tab" aria-selected="true">对话视图</button>
+          <button class="btn sm ghost" type="button" id="pl-tab-raw" role="tab" aria-selected="false">原始 JSON</button>
         </div>
-        <h4 style="margin:10px 0 4px;">请求体（原始 JSON）</h4>
-        <pre id="pl-req" style="${PRE_STYLE}"></pre>
-        <h4 style="margin:10px 0 4px;">上游错误体</h4>
-        <pre id="pl-err" style="${PRE_STYLE}"></pre>
+        <div id="pl-pane-conv">${convHtml}</div>
+        <div id="pl-pane-raw" style="display:none;">
+          <div class="modal-actions" style="justify-content:flex-start;">
+            <button class="btn ghost" type="button" id="pl-copy-req">复制请求体全文</button>
+            <button class="btn ghost" type="button" id="pl-dl-req">下载请求体 JSON</button>
+            ${errFull === '' ? '' : '<button class="btn ghost" type="button" id="pl-copy-err">复制错误体全文</button>'}
+          </div>
+          <h4 style="margin:10px 0 4px;">请求体（原始 JSON）</h4>
+          <pre id="pl-req" style="${PRE_STYLE}"></pre>
+          <h4 style="margin:10px 0 4px;">上游错误体</h4>
+          <pre id="pl-err" style="${PRE_STYLE}"></pre>
+        </div>
       </div>`);
+
+    // 对话视图的懒渲染挂载：工具/复杂参数默认只有摘要行，展开时才写正文。
+    // 必须在这里调用（弹窗 DOM 已插入后），否则没有元素可绑事件。
+    const convPaneEl = document.getElementById('pl-pane-conv');
+    if (convPaneEl && typeof LogPayloadView !== 'undefined' && LogPayloadView.attach) {
+      LogPayloadView.attach(convPaneEl, parsed);
+    }
+
+    // Tab 切换：只改 display，不重建 DOM（重建会让大段 pre 重新排版一次）
+    const convBtn = document.getElementById('pl-tab-conv');
+    const rawBtn = document.getElementById('pl-tab-raw');
+    const convPane = document.getElementById('pl-pane-conv');
+    const rawPane = document.getElementById('pl-pane-raw');
+    const showTab = conv => {
+      if (!convPane || !rawPane) return;
+      convPane.style.display = conv ? '' : 'none';
+      rawPane.style.display = conv ? 'none' : '';
+      if (convBtn) { convBtn.classList.toggle('ghost', !conv); convBtn.setAttribute('aria-selected', conv ? 'true' : 'false'); }
+      if (rawBtn) { rawBtn.classList.toggle('ghost', conv); rawBtn.setAttribute('aria-selected', conv ? 'false' : 'true'); }
+    };
+    if (convBtn) convBtn.addEventListener('click', () => showTab(true));
+    if (rawBtn) rawBtn.addEventListener('click', () => showTab(false));
 
     // 大文本用 textContent 写入：不经过 HTML 实体解码，也不产生巨型 innerHTML 字符串
     const preReq = document.getElementById('pl-req');
