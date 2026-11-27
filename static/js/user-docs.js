@@ -2,7 +2,7 @@
    用户端 · 「计费与错误码说明」页（/user/docs.html）
 
    需求（2026-11-24）：
-     ① 等级结算机制（各级折扣倍率）—— **登录后才能看**，不放首页
+     ① 结算机制（跨档加价倍率）—— **登录后才能看**，不放首页
      ② 错误码解释表 —— 同样是登录后可见
 
    为什么数据全部来自后端 /api/user.php?route=docs：
@@ -38,7 +38,7 @@
   /**
    * 峰谷计费章节（独立成块，不依赖等级卡片）。
    *
-   * 为什么独立：峰谷是「单价随时刻变化」，等级折扣是「单价按用户打折」，
+   * 为什么独立：峰谷是「单价随时刻变化」，跨档加价是「单价按跨档数上浮」，
    * 两件事互不依赖——自用模式下没有等级概念，但峰谷照样生效。
    * 原先 peak_hours 只在等级卡片里显示一行，自用模式整块不渲染，
    * 等于用户完全看不到峰谷规则。
@@ -83,21 +83,21 @@
       </ul>
     </div>`;
 
-  // 等级结算卡片：billing.enabled=false（自用模式）时不渲染整块
+  // 计费卡片：billing.enabled=false（自用模式）时不渲染整块
   const billingHtml = !billing.enabled ? '' : `
     <div class="card" style="padding:18px 20px;margin-bottom:16px;">
       <h2 style="margin:0 0 6px;">等级与计费</h2>
-      <p class="hint" style="margin:0 0 14px;">不同等级调用<b>超出自身档位</b>的模型时享受不同折扣。</p>
+      <p class="hint" style="margin:0 0 14px;">任何等级都能调用全部档位的模型；调用<b>高于自身等级</b>的档位时按跨档数加价。</p>
 
       <div class="table-scroll">
         <table>
-          <thead><tr><th>等级</th><th>计费倍率</th><th>说明</th></tr></thead>
+          <thead><tr><th>跨档情况</th><th>计费倍率</th><th>说明</th></tr></thead>
           <tbody>
-            ${(billing.levels || []).map(l => `
+            ${(billing.cross_tier || []).map(t => `
               <tr>
-                <td><b>${T(l.name)}</b></td>
-                <td>${T(l.label)}${+l.factor < 1 ? '（×' + (+l.factor).toFixed(2) + '）' : ''}</td>
-                <td class="muted">${+l.factor >= 1 ? '按模型原价结算' : '超出自身档位的调用按此倍率结算'}</td>
+                <td><b>${+t.span > 0 ? '跨 ' + (+t.span) + ' 档' : '未跨档'}</b></td>
+                <td>${T(t.label)}</td>
+                <td class="muted">${+t.factor > 1 ? '高于自身等级的调用按此倍率结算' : '按模型原价结算'}</td>
               </tr>`).join('')}
           </tbody>
         </table>
@@ -106,7 +106,7 @@
       <h3 style="margin:18px 0 8px;font-size:15px;">结算规则</h3>
       <ul style="margin:0;padding-left:20px;line-height:1.9;font-size:14px;">
         ${(billing.notes || []).map(n => '<li>' + T(n) + '</li>').join('')}
-        <li>时段单价（高峰 / 空闲）见上方「峰谷计费」章节；等级折扣是在<b>时段单价</b>基础上再打折，两者叠加生效。</li>
+        <li>时段单价（高峰 / 空闲）见上方「峰谷计费」章节；跨档加价是在<b>时段单价</b>基础上相乘，两者叠加生效。</li>
       </ul>
 
       <h3 style="margin:18px 0 8px;font-size:15px;">额外额度</h3>
