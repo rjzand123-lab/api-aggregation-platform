@@ -107,7 +107,16 @@ const UserKeysDialogCreate = (() => {
    * 「有权限但界面看不到」，功能不可用。
    */
   function allowedMaskOf(me) {
-    return (+me.tier_mask > 0) ? (+me.tier_mask) : KeyTiers.allowedMask(me.level);
+    // 2026-11-27：档位不再按等级限制勾选。
+    //
+    // 新的收费口径是「超出等级的档位按跨档倍率加价」（后端 crosstier.go：
+    // 跨 1 档 ×1.3、跨 2 档 ×1.6、跨 3 档 ×2.0），而不是「没权限就不能勾」。
+    // 因此这里直接放开四个模型档位（bit0-3 = 15）；反代档不走这里，
+    // 仍由 key_type=6 与反代权限单独控制。
+    //
+    // 之所以不再回落 me.tier_mask：那只是「等级 ∪ 额度」的口径，
+    // 用户看到灰掉的档位就无法使用跨档付费能力，功能等于不可见。
+    return 15;
   }
 
   function openCreate() {

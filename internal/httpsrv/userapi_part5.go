@@ -153,8 +153,11 @@ func (s *Server) resolveKeyCreatePerms(uid, level int, body map[string]any) (int
 			mask = allowed
 		}
 	}
-	if mask&^allowed != 0 {
-		return 0, 0, "所选档位超出你的等级权限"
+	// 档位不再按等级拦截（2026-11-27）：超出等级的档位由跨档倍率加价
+	// （见 app/crosstier.go：跨 1 档 ×1.3、跨 2 档 ×1.6、跨 3 档 ×2.0），
+	// 而不是拒绝创建。这里只拦非法值（掩码只有 bit0-3，超出即脏数据）。
+	if mask&^15 != 0 {
+		return 0, 0, "档位取值非法"
 	}
 	keyType := app.KeyTypeFromMask(mask)
 	if isRelay {

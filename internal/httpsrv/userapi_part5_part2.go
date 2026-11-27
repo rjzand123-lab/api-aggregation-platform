@@ -116,7 +116,6 @@ func (s *Server) userKeysKeyDelete(w http.ResponseWriter, r *http.Request, sess 
 // userKeysKeyTiersUpdate key_tiers_update 路由分支（从 userKeys 拆出）
 func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, sess *session, user map[string]any) {
 	uid := appInt(user, "id")
-	level := appInt(user, "level")
 
 	body, _ := decodeJSONBody(r)
 	keyID := appInt(body, "id")
@@ -136,10 +135,11 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 	if v, ok := body["key_tiers"]; ok && v != nil {
 		newMask = appInt(body, "key_tiers")
 	}
-	allowed := s.App.EffectiveUserTierMaskFor(uid, level)
-	// 允许保留历史已授过、按新规则超出等级的位，只禁止新增越权档位
-	if (newMask &^ (allowed | curMask)) != 0 {
-		apiErr(w, "所选档位超出你的等级权限", 403)
+	// 档位不再按等级拦截（2026-11-27）：超出等级的档位由跨档倍率加价
+	// （见 app/crosstier.go：跨 1 档 ×1.3、跨 2 档 ×1.6、跨 3 档 ×2.0），
+	// 与建密钥的口径保持一致。这里只拦非法值（掩码只有 bit0-3）。
+	if newMask&^15 != 0 {
+		apiErr(w, "档位取值非法", 400)
 		return
 	}
 	keyType := app.KeyTypeFromMask(newMask)

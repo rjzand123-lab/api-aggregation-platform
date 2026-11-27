@@ -51,7 +51,16 @@ func (a *App) buildClient(row map[string]any) *Client {
 	if keyTierLocked(row) {
 		c.EffectiveTierMask = c.TierMask & (base | c.ExtraTierMask)
 	} else {
-		c.EffectiveTierMask = base | c.ExtraTierMask
+		// 未锁定：等级基础档 ∪ 额度档 ∪ **密钥自身声明的档位**（2026-11-27）。
+		//
+		// 为什么把密钥声明的档位也算进来：新的收费口径不再用「权限」拦高档位，
+		// 而是「想用买不起的东西就多花钱」——超出等级的档位由跨档倍率
+		// （crosstier.go 的 CrossTierFactor，1.3/1.6/2.0）在计费时加价。
+		// 若这里仍把超标档裁掉，倍率永远触发不到，也就退化成「必须先买额度」，
+		// 与需求不符。
+		//
+		// 余额不足仍由 billing_enforce 在计费处拦截，不存在「白用」。
+		c.EffectiveTierMask = base | c.ExtraTierMask | c.TierMask
 	}
 
 	// 反代权限：密钥类型 / 等级 / 额外额度三者任一成立
