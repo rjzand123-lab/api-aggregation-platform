@@ -375,3 +375,12 @@
 - **文件**：internal/app/logging_part3.go
 - **文件**：internal/app/billing_part2.go
 - **更新**：2026-11-27
+
+## 钱包消费去向（按档位拆分 + 跨档加价说明，2026-11-27）
+- **结论**：钱包「消费去向」按源档位拆分消费（2026-11-27 新增）：internal/app/billingspendtiers.go 的 SpendTiers 按 TierEffective 归一的档位聚合 balance_logs，返回金额/原价估算/倍率/笔数/是否跨档；倍率必须**按档各自校准**（Amount/Base 每档独立），全局等比缩放会把真实倍率抹平（实测把 1.6 和 1.0 算成 1.27 和 0.80）。源已删除时档位记为 -1「未知档位」而非 tier=0，否则无法归属的消费会伪装成免费档。前端 static/js/user-wallet-spend-tiers.js 渲染「钱花在哪了（今日）」，跨档加价>0 时才提示。同时废弃表 user_extra_grants 正式下线：migrate_part2.go 的 CREATE TABLE IF NOT EXISTS 必须一并删除（只 DROP 表会让它在下次启动复活），GrantBatchMigrateExtra 已删。钱包页已拆成 user-wallet.js(198行)+spend-tiers/checkin/balance-api/redeem 四个独立部件。
+- **依据**：实测：aaa 今日高级档 3.426891/原价 2.141807=1.6，初级档 2.848036/原价 2.848038=1.0，跨档加价 1.285084 与退款金额一致
+- **文件**：internal/app/billingspendtiers.go
+- **文件**：internal/httpsrv/userwallettier.go
+- **文件**：static/js/user-wallet-spend-tiers.js
+- **文件**：internal/app/migrate_part2.go
+- **更新**：2026-11-27
