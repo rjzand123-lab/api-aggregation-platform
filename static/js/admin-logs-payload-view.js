@@ -3,7 +3,7 @@
    ------------------------------------------------------------
    把 LogPayloadRounds 的解析结果画成可读界面：
      · 系统提示词  顶部独立折叠块（默认收起，通常很长）
-     · 对话轮次    用户/助手成对卡片
+     · 对话轮次    每轮一个折叠块（默认只展开最新一轮，标题带提问首行）
      · 工具调用    交给 LogPayloadHeavy 懒渲染
      · 其它参数    交给 LogPayloadHeavy 懒渲染
 
@@ -32,9 +32,23 @@ const LogPayloadView = (() => {
     </details>`;
   }
 
-  /** 对话轮次：每轮一张卡片，用户在上、助手在下 */
+  /** 摘要用：取首行、压空白、截断，避免长问题把折叠标题撑爆 */
+  function preview(text, max) {
+    const line = String(text || '').split('\n').map(s => s.trim()).find(s => s !== '') || '';
+    const flat = line.replace(/\s+/g, ' ');
+    return flat.length > max ? flat.slice(0, max) + '…' : flat;
+  }
+
+  /**
+   * 对话轮次：每轮一个可折叠块，用户在上、助手在下
+   *
+   * 默认只展开**最新一轮**，其余收起：长对话（实测 776 条消息）里
+   * 全展开会把最新问题推到几屏之外，排查时反而要先滚动。折叠块标题
+   * 带轮号 + 用户提问首行，收起状态也能一眼扫到每轮问了什么。
+   */
   function roundsBlock(rounds) {
     if (!rounds || rounds.length === 0) return '';
+    const last = rounds.length;
     const cards = rounds.map(r => {
       const parts = [];
       if (r.user) parts.push(core().msgBlock('user', r.user.text));
@@ -46,12 +60,29 @@ const LogPayloadView = (() => {
         parts.push(`<div style="font-size:12px;opacity:.6;margin:4px 0 8px;">
           （本轮助手没有文字回复，可能只发起了工具调用——见下方「工具调用 / 结果」）</div>`);
       }
-      return `<div style="margin:10px 0;">
-        <div style="font-size:12px;opacity:.7;margin-bottom:4px;">第 ${r.no} 轮</div>
-        ${parts.join('')}
-      </div>`;
+      const head = r.user ? (preview(r.user.text, 48) || '（空提问）') : '（无用户消息）';
+      const stat = '用户 ' + (r.user ? core().sizeOf(r.user.text) : '0 字')
+        + ' · 助手 ' + r.assistant.length + ' 段';
+      // 折叠块本身不套卡片边框（内部每条消息已是卡片，双层边框很脏），
+      // 用一条左侧竖线表示「这几条属于同一轮」。
+      return `<details data-lp-round="${r.no}"${r.no === last ? ' open' : ''}
+        style="margin:8px 0;border-left:2px solid var(--line,#333);padding-left:8px;">
+        <summary style="cursor:pointer;font-size:13px;line-height:1.6;">
+          <strong>第 ${r.no} 轮</strong>
+          <span style="opacity:.6;font-size:12px;">· ${esc(stat)}</span>
+          <span style="opacity:.8;">— ${esc(head)}</span>
+        </summary>
+        <div style="margin-top:6px;">${parts.join('')}</div>
+      </details>`;
     });
-    return `<h4 style="margin:14px 0 4px;">对话轮次（${rounds.length} 轮）</h4>${cards.join('')}`;
+    return `<div style="display:flex;justify-content:space-between;align-items:center;
+        gap:8px;flex-wrap:wrap;margin:14px 0 4px;">
+        <h4 style="margin:0;">对话轮次（${rounds.length} 轮）</h4>
+        <div style="display:flex;gap:6px;">
+          <button class="btn sm ghost" type="button" data-lp-round-all="open">全部展开</button>
+          <button class="btn sm ghost" type="button" data-lp-round-all="close">全部收起</button>
+        </div>
+      </div>${cards.join('')}`;
   }
 
   /** 其它角色（罕见结构）——原样保留，不丢信息 */
@@ -95,8 +126,20 @@ const LogPayloadView = (() => {
     ].join('');
   }
 
-  /** 懒渲染挂载（委托给 LogPayloadHeavy） */
+  /** 轮次折叠的「全部展开 / 全部收起」 */
+  function bindRoundToggles(root) {
+    const btns = root.querySelectorAll('[data-lp-round-all]');
+    if (!btns.length) return;
+    btns.forEach(btn => btn.addEventListener('click', () => {
+      const open = btn.dataset.lpRoundAll === 'open';
+      root.querySelectorAll('[data-lp-round]').forEach(el => { el.open = open; });
+    }));
+  }
+
+  /** 挂载交互：轮次折叠按钮 + 重内容懒渲染（委托给 LogPayloadHeavy） */
   function attach(root, parsed) {
+    if (!root) return;
+    bindRoundToggles(root);
     if (typeof LogPayloadHeavy === 'undefined') return;
     LogPayloadHeavy.attach(root, parsed);
   }
