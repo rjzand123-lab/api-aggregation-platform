@@ -35,6 +35,20 @@ func (s *Server) chatPrepare(w http.ResponseWriter, r *http.Request, body map[st
 		return nil, nil, qualityMeta{}, false
 	}
 
+	// 输出上限封顶（2026-11-27）：请求值不得超过上游真实能给的量
+	//
+	// 必须在上下文预算**之前**：预算计算会用 max_tokens 预留输出空间
+	//（见 CtxBudgetFor 的 reserve），先封顶才能让预算也算对。
+	//
+	// 实测故障：WorkBuddy 的 deepseek-v4-flash 探测到 max_output_tokens=50000，
+	// 但客户端请求 65536，我们照原样发了出去。上游接不住这个数字时
+	// 要么截短回复（体感「回答变浅」），要么直接 400。
+	//
+	// 探测不到时用通用兜底值（见 maxoutput_clamp.go），并异步补探（最多 3 次）。
+	if limit, from := s.App.ClampMaxOutput(upBody, src, model); limit > 0 {
+		bag.Set(map[string]any{"max_output_clamped": limit, "max_output_source": from})
+	}
+
 	// 上下文预算（模块 A）
 	var trimApplied bool
 	var trimmedCount int

@@ -1,0 +1,126 @@
+// 输出上限（max_tokens）的封顶：让请求值不超过上游真实能给的量。
+//
+// ## 为什么需要这个（2026-11-27）
+//
+// 实测到的真实故障：源 79（WorkBuddy）的 deepseek-v4-flash
+//   · 探测到的 max_output_tokens = 50000（已正确落库）
+//   · 客户端请求 max_completion_tokens = 65536
+//   · 结果：我们把一个**上游接不住**的数字发了出去
+//
+// 探测结果明明已经在库里，但请求路径从来没读过它——只用于上下文预算计算，
+// 没用于封顶实际发出的 max_tokens。这就是「探了不用」。
+//
+// ## 需求口径（用户原话）
+//
+//	「该是什么样子就是什么样子……如果超过三次都没有探测出来，
+//	 那么就取数值最通用的那一种填进去」
+//
+// 因此本文件做三件事：
+//
+//	① 探到的值 → 请求不得超过它（该是什么就是什么）
+//	② 没探到 → 重试最多 3 次
+//	③ 3 次都失败 → 用通用兜底值 CtxFallbackMaxOutput
+//
+// ## 为什么不在探测端写死，而在请求端封顶
+//
+// 探测是异步的、可能失败、可能过期；请求是同步的、必须每次都对。
+// 在请求端封顶能兜住所有情形（探测没跑过、跑失败、结果过期），
+// 而且不需要等待探测完成，不增加请求延迟。
+package app
+
+// 输出上限的来源标记（写日志与诊断用，便于回答「这个数字哪来的」）
+const (
+	// MaxOutFromProbe 来自 model_meta.max_output_tokens（探测或人工录入）
+	MaxOutFromProbe = "probe"
+	// MaxOutFromFallback 探测不到，用了通用兜底值
+	MaxOutFromFallback = "fallback"
+	// MaxOutFromWindow 没有输出上限，按上下文窗口的保守比例推导
+	MaxOutFromWindow = "window"
+	// MaxOutFromClient 上游上限未知且不需要封顶，保留客户端原值
+	MaxOutFromClient = "client"
+)
+
+// MaxOutputLimit 解析某源+模型的输出上限，返回 (上限, 来源)
+//
+// 返回 0 表示「无可用上限」——调用方应保持客户端原值不动。
+// 这个方向是刻意的：没有依据时不要凭猜改用户的请求。
+//
+// 解析顺序（越靠前越可信）：
+//
+//	① 探测到/人工录入的 max_output_tokens  —— 该是什么就是什么
+//	② 没有输出上限但有上下文窗口           —— 按窗口的保守比例推导
+//	③ 两者都没有                          —— 通用兜底值 + 异步补探（最多 3 次）
+//
+// 为什么要有 ②：实测 qoder 的 13 个模型全都探到了 context_window、
+// 却一个都没探到 max_output_tokens。若直接压到兜底的 8192，
+// 一个 18 万窗口的模型会被限制成只能输出 8K——这是**新引入的伤害**，
+// 比原来的「超一点」更糟。有窗口时按比例推，才是「该是什么就是什么」。
+func (a *App) MaxOutputLimit(src map[string]any, model string) (int, string) {
+	if src == nil {
+		return 0, ""
+	}
+	sid := intOf(src, "id")
+	if sid <= 0 {
+		return 0, ""
+	}
+	// ① 已探测到（或人工录入）的输出上限
+	if p := a.ModelCapInt(sid, model, "max_output_tokens"); p != nil && *p > 0 {
+		return *p, MaxOutFromProbe
+	}
+	// ② 无输出上限但有窗口：按窗口比例推导
+	//
+	// 比例取 1/4：这是业界常见的保守默认（窗口的大部分要留给输入）。
+	// 再与兜底值取较大者——窗口很小时不至于比兜底还小。
+	if w := a.ModelCapInt(sid, model, "context_window"); w != nil && *w > 0 {
+		n := *w / 4
+		if n < CtxFallbackMaxOutput {
+			n = CtxFallbackMaxOutput
+		}
+		// 不超过全局硬上限，避免推出荒谬的大数
+		if n > CtxMaxOutputCap {
+			n = CtxMaxOutputCap
+		}
+		return n, MaxOutFromWindow
+	}
+	// ③ 都没有：用通用兜底值，并异步补探（不阻塞本次请求）
+	//
+	// 这里**不阻塞等待探测**：探测要发真实请求、耗时数秒，
+	// 让用户请求等它是不可接受的。兜底值足够安全，探到之后下次自然生效。
+	a.ScheduleMaxOutputProbe(sid, model)
+	return CtxFallbackMaxOutput, MaxOutFromFallback
+}
+
+// ClampMaxOutput 把请求体里的 max_tokens 三字段封顶到上游上限
+//
+// 返回实际生效的上限值与来源；未改动请求体时返回 (0, "")。
+//
+// 三个字段一起处理：不同客户端用不同字段名（max_tokens / max_completion_tokens /
+// max_output_tokens），只封一个会漏掉另外两个。
+func (a *App) ClampMaxOutput(body map[string]any, src map[string]any, model string) (int, string) {
+	if body == nil {
+		return 0, ""
+	}
+	limit, from := a.MaxOutputLimit(src, model)
+	if limit <= 0 {
+		return 0, ""
+	}
+	changed := false
+	for _, f := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {
+		v, ok := body[f]
+		if !ok || v == nil {
+			continue
+		}
+		n, ok := toIntStrict(v)
+		if !ok || n <= 0 {
+			continue
+		}
+		if n > limit {
+			body[f] = limit
+			changed = true
+		}
+	}
+	if !changed {
+		return 0, ""
+	}
+	return limit, from
+}
