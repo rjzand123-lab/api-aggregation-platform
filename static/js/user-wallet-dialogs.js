@@ -1,6 +1,7 @@
 /* ============================================================
    个人中心 · 钱包 · 当天流水明细弹窗（user/wallet.html 按天汇总点击打开）
-   工具函数从 window.WalletCtx 取（user-wallet.js 挂载）
+   工具函数从 window.WalletCtx 取（user-wallet-ctx.js 挂载），
+   其中 logRow 由 user-wallet.js 补挂 —— 故本文件必须排在它之后加载。
    ============================================================ */
 'use strict';
 

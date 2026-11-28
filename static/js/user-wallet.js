@@ -5,13 +5,13 @@
    ============================================================ */
 'use strict';
 
-/* 弹窗文件复用的共享工具（同步挂载，dialogs 文件可安全读取） */
-window.WalletCtx = {
-  T: App.esc,
-  money: (n, d = 4) => (+n || 0).toFixed(d),
-  typeName: { recharge: '充值', grant: '赠送', consume: '消费', redeem: '卡密兑换', adjust: '调整', convert: '额度转换' },
-  apiErr: e => App.flash(e.message, true),
-};
+/* 共享工具由 user-wallet-ctx.js 先行挂载（必须在本文件之前加载）。
+ *
+ * 为什么不能在这里定义：wallet.html 里的 -checkin / -redeem 片段会在顶层
+ * 立即解构 window.WalletCtx，它们必须能看到已定义的值。曾经 WalletCtx
+ * 定义在本文件、片段却先加载，两个片段当场 TypeError → 签到卡片永远
+ * 停在「加载中…」、卡密兑换整块消失（见 user-wallet-ctx.js 文件头）。
+ */
 const { T, money, typeName, apiErr } = window.WalletCtx;
 
 

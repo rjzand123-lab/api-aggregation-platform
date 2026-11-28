@@ -6,6 +6,7 @@
    留在 user-wallet.js 里既拉高行数又混职责。
 
    后端：internal/app 的 RedeemTry（见 wiki 记忆「卡密兑换」相关条目）。
+   依赖：window.WalletCtx（user-wallet-ctx.js 挂载，必须在本文件之前加载）。
    ============================================================ */
 'use strict';
 

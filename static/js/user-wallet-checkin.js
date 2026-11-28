@@ -3,7 +3,8 @@
    独立成文件：签到是独立业务单元（有自己的接口、状态机与按钮交互），
    留在 user-wallet.js 里会让主文件越过 200 行上限并混两个职责。
 
-   依赖：window.WalletCtx（user-wallet.js 同步挂载的共享工具）
+   依赖：window.WalletCtx（user-wallet-ctx.js 挂载，必须在本文件之前加载）
+        本文件在顶层立即解构它，所以加载顺序错了会整块抛 TypeError。
    接口：?route=checkin_status（查状态）、?route=checkin（签到）
    ============================================================ */
 'use strict';
