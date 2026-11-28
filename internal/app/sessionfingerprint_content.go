@@ -1,4 +1,4 @@
-// 内容指纹：system + 首条 user + 首条 assistant 的哈希。
+// 内容指纹：system + 首条 user（+ 首条 assistant 若有）的哈希。
 //
 // 从 sessionfingerprint.go 拆出（原文件超 240 行死线）。
 //
@@ -10,17 +10,28 @@ import (
 	"strings"
 )
 
-// contentFingerprint 内容指纹（system + 首条 user + 首条 assistant）
+// contentFingerprint 内容指纹
 //
-// 为什么要首条 assistant（2026-11-28 修复「新开对话仍用旧账号」）：
+// 2026-11-28 修正：**单轮请求（无 assistant）也要能绑定**。
 //
-//	只用 system + 首条 user 时，两个「都发你好」的新对话指纹完全相同，
-//	于是第二个对话直接继承第一个的绑定——用户明明开了新对话，
-//	却用着上一个对话的账号。实测复现：两段 [system,你好] 指纹逐字节相同。
+// 原实现要求「必须有 assistant 回复」才生成指纹，理由是「只有 system +
+// 你好 的两段请求在字节层面无法区分，误绑会让新对话用旧账号」。
+// 那个理由对**交互式多轮对话**成立，但对**子代理单轮任务**是有害的：
 //
-//	加上首条 assistant 后，两个对话一旦各自拿到回复（内容通常不同），
-//	指纹就分开了。首条 assistant 在多轮里同样恒定（客户端每次回传完整
-//	历史，历史不会改写），所以不会破坏「同一对话指纹稳定」。
+//	子代理大多是「派发 → 干完 → 返回」的一次性请求，只有 system + user。
+//	指纹恒为空 → 永不绑定 → 每一轮都重新洗牌挑密钥。
+//	多个子代理并发时，从上游看就是「同一设备上多个账号同时活跃」，
+//	而这正是反代渠道被风控识别的典型特征。
+//
+// 现在的判据改为「内容是否足够独特」：
+//
+//	有 assistant      → 用 system + 首条 user + 首条 assistant（最稳）
+//	无 assistant      → 用 system + 首条 user，但要求 user 内容足够长
+//	                    （见 singleTurnMinRunes），避免「你好」这类通用开场
+//	                    把无关对话绑到一起
+//
+// 这样单轮子代理能稳定在自己挑的账号上，而「都发你好」的交互式新对话
+// 仍然不会互相串号——因为它们的 user 内容太短，不参与绑定。
 func contentFingerprint(body map[string]any) string {
 	msgs, _ := body["messages"].([]any)
 	if len(msgs) == 0 {
@@ -55,7 +66,7 @@ func contentFingerprint(body map[string]any) string {
 				// **空 assistant 不贡献区分度**：既无 content 也无 tool_calls 的
 				// assistant 在每条对话里摘要都一样，把它当「已出现」会让指纹退化
 				// 成「只有 system + 首条 user」，碰撞照旧。此时继续往后找真正
-				// 有内容的 assistant；整段都没有则 asstSeen 保持 false → 不绑定。
+				// 有内容的 assistant。
 				if !isEmptyAssistant(mm) {
 					asstSeen = true
 					firstAsst = d
@@ -73,21 +84,28 @@ func contentFingerprint(body map[string]any) string {
 		}
 		return ""
 	}
-	// **还没有 assistant 回复 → 指纹不可靠，直接返回空串（=不绑定）**
+	if asstSeen {
+		return hashStr("c3:" + sys + "\x00" + firstUser + "\x00" + firstAsst)
+	}
+	// 单轮：内容足够独特才绑定
 	//
-	// 这是「新开对话发你好却绑到上一个对话账号」的确定性修复：
-	// 一段只有 system + 你好 的请求，与另一段完全相同的请求在字节层面
-	// 无法区分——服务端没有任何信息能判断它们是两个会话。
-	// 所以**第一轮根本不参与绑定**（不读也不写），等第二轮拿到 assistant
-	// 回复后再绑：那时两段对话的回复内容通常不同，指纹自然分开。
-	//
-	// 代价：首轮不粘性。但首轮本来就没有「已建立的账号」可粘，
-	// 而误绑的代价是用户新开对话却用着旧对话的账号（正是本次要修的问题）。
-	if !asstSeen {
+	// 阈值见 singleTurnMinRunes。不设阈值的话，「你好」「在吗」这类
+	// 通用开场会让所有新对话绑到同一个账号上——那正是原实现禁用单轮
+	// 绑定的原因，现在用长度判据把它精确地挡在门外。
+	if len([]rune(firstUser)) < singleTurnMinRunes {
 		return ""
 	}
-	return hashStr("c2:" + sys + "\x00" + firstUser + "\x00" + firstAsst)
+	return hashStr("s3:" + sys + "\x00" + firstUser)
 }
+
+// singleTurnMinRunes 单轮请求参与绑定所需的最小 user 内容长度（按 rune 计）
+//
+// 取 24：实测「你好」「帮我写个函数」这类通用开场都远低于此，
+// 而子代理的真实任务描述（「检查 internal/app/foo.go 的实现」）通常超过。
+//
+// 这个阈值的意义是**区分「通用寒暄」与「具体任务」**，不是长度本身：
+// 具体任务天然更长，且不同任务的内容几乎不可能相同。
+const singleTurnMinRunes = 24
 
 // isEmptyAssistant assistant 消息是否「空」（既无文本也无 tool_calls）
 //
