@@ -40,3 +40,11 @@
 - **文件**：static/selfuse/index.html
 - **文件**：static/css/home-sections-pricing.css
 - **更新**：2026-11-25
+
+## 弹窗关闭语义：用 onClose 回调，不要给 close.root 挂 click
+- **结论**：App.modal 返回的 close.root 是**遮罩层**，弹窗内容全是它的子节点，点弹窗内部任何位置事件都会冒泡到遮罩层。因此不能用 close.root 的 click 事件判断「弹窗是否关闭」——2026-11-28 设置页据此把卡片节点搬回隐藏仓库，导致点一下输入框弹窗就变白板。关闭语义改由 App.modal(html, backdropClose, onClose) 的 onClose 回调表达（点遮罩/点×/点[data-close] 三条路径都触发，且幂等只触发一次）。
+- **依据**：2026-11-28 修复系统设置弹窗变白板；弹层实现已从 common.js 拆到 common-modal.js，24 个页面均已在其后加载该文件。
+- **文件**：static/js/common-modal.js
+- **文件**：static/js/common.js
+- **文件**：static/js/admin-settings-layout.js
+- **更新**：2026-11-28

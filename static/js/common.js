@@ -75,62 +75,6 @@ const App = (() => {
     flashTimer = setTimeout(() => { el.style.opacity = '0'; }, 2200);
   }
 
-  /** 弹层（返回关闭函数）；backdropClose=false 时仅可通过按钮(data-close)关闭，点击空白无效。
-   *  自动重组成三段式：头部(h3/modal-sub/关闭按钮)固定、内容区可滚动、底部(modal-actions)固定。 */
-  function modal(html, backdropClose = true) {
-    const mask = document.createElement('div');
-    mask.className = 'modal-mask';
-    mask.innerHTML = html;
-    // 三段式重组：只处理未标记过的 .modal，避免重复包装及 confirmDialog 等
-    const box = mask.querySelector('.modal');
-    if (box && !box.dataset.modalStructured) {
-      box.dataset.modalStructured = '1';
-      const head = document.createElement('div'); head.className = 'modal-head';
-      const body = document.createElement('div'); body.className = 'modal-body';
-      const foot = document.createElement('div'); foot.className = 'modal-foot';
-      Array.from(box.children).forEach(el => {
-        if (el.classList.contains('modal-close')) { head.appendChild(el); }
-        else if (el.tagName === 'H3' || el.classList.contains('modal-sub')) { head.appendChild(el); }
-        else if (el.classList.contains('modal-actions')) { foot.appendChild(el); }
-        else { body.appendChild(el); }
-      });
-      box.appendChild(head);
-      box.appendChild(body);
-      box.appendChild(foot);
-    }
-    const close = () => mask.remove();
-    // 暴露弹窗根节点，供调用方把事件委托绑在「随弹窗一起销毁」的元素上。
-    //
-    // 为什么需要（2026-11-25 修监听器泄漏）：把 click 委托绑在 document 上
-    // 的写法，每打开一次弹窗就多挂一个监听器，而 close 只 remove 遮罩、
-    // 从不摘除 document 上的监听器 → 打开 N 次后一次点击触发 N 次处理。
-    // 绑在 mask 上则随 mask.remove() 一起被回收，天然无泄漏。
-    close.root = mask;
-    // 事件委托：点遮罩本身或任何 [data-close] 元素（×/取消/我知道了）都关闭，
-    // 不依赖逐个绑定，动态添加的元素也生效
-    mask.addEventListener('click', e => {
-      if (e.target === mask) {
-        if (backdropClose) close();
-        return;
-      }
-      if (e.target.closest('[data-close]')) close();
-    });
-    document.body.appendChild(mask);
-    return close;
-  }
-
-  /** 轻量确认 */
-  function confirmDialog(msg, onOk) {
-    const close = modal(
-      '<div class="modal"><h3>确认操作</h3><p style="color:var(--ink-dim);font-size:13.5px;margin-top:8px;">' + esc(msg) + '</p>' +
-      '<div class="modal-actions">' +
-      '<button class="btn ghost" data-close>取消</button>' +
-      '<button class="btn danger" id="cfm-ok">确认</button></div></div>'
-    );
-    document.getElementById('cfm-ok').addEventListener('click', () => { close(); onOk(); });
-  }
-
-
   /**
    * 从 model_meta.effort_json（或已解析对象）取出该模型支持的思考档位（原生写法）。
    * 返回 [] 表示未声明/不支持思考；后台与用户端共用同一套展示口径。
@@ -189,5 +133,29 @@ const App = (() => {
   // 与后端 internal/app/tiers.go 的 TierName 逐字一致。
   const TIERS = ['初级', '中级', '高级', '最高', '最高（反代）'];
 
-  return { esc, arr, jsonObj, genKey, copyText, flash, modal, confirmDialog, effortOpts, LEVELS, KEY_TYPES, TIERS };
+  // 弹层组件已拆到 common-modal.js（2026-11-28）。
+  //
+  // 这里先给占位实现，是为了让「common.js 之后、common-modal.js 之前」
+  // 就调用 App.modal 的脚本不会拿到 undefined 直接崩（历史上曾因加载顺序
+  // 问题出现过「点了没反应」，见 wiki「前端『点了没反应』根因」）。
+  // 真正实现由 common-modal.js 用 App.mountModal 覆盖。
+  let modalImpl = function () {
+    if (window.console) console.error('[App.modal] common-modal.js 未加载，请检查页面脚本顺序');
+    return { root: document.createElement('div') };
+  };
+  let confirmImpl = function () { modalImpl(''); };
+
+  /** 由 common-modal.js 注入真实实现（外部不要调用） */
+  function mountModal(impl) {
+    if (impl && typeof impl.modal === 'function') modalImpl = impl.modal;
+    if (impl && typeof impl.confirmDialog === 'function') confirmImpl = impl.confirmDialog;
+  }
+
+  return {
+    esc, arr, jsonObj, genKey, copyText, flash, effortOpts, LEVELS, KEY_TYPES, TIERS,
+    mountModal,
+    // 用 getter 包一层：调用时取当时已注入的实现，保证加载顺序不影响行为
+    get modal() { return modalImpl; },
+    get confirmDialog() { return confirmImpl; },
+  };
 })();

@@ -92,6 +92,14 @@ const AdminSettingsLayout = (() => {
       return;
     }
 
+    // 节点必须**在弹窗真正关闭时**才搬回仓库。
+    //
+    // 2026-11-28 修「点弹窗内部就整片变白」：此前用
+    // `close.root.addEventListener('click', ...)` 判断关闭，而 close.root 就是
+    // 遮罩层、弹窗内容全是它的子节点——用户点输入框/点空白处，事件冒泡到
+    // 遮罩层即触发，卡片被搬回隐藏仓库，弹窗里瞬间什么都不剩。
+    // 关闭语义改由 App.modal 的 onClose 回调表达（点遮罩/点×/点[data-close]
+    // 三条路径都会触发，且只触发一次）。
     const close = App.modal(
       `<div class="modal">
          <h3>${App.esc(tileTitle(btn))}</h3>
@@ -101,7 +109,9 @@ const AdminSettingsLayout = (() => {
            <button type="button" class="btn ghost" data-close>关闭</button>
            <button type="button" class="btn primary" data-save-group>保存本组全部</button>
          </div>
-       </div>`
+       </div>`,
+      true,
+      () => { nodes.forEach(n => pane.appendChild(n)); }
     );
     const slot = close.root.querySelector('.settings-modal-slot');
     if (!slot) { close(); return; }
@@ -143,15 +153,6 @@ const AdminSettingsLayout = (() => {
         }
       });
     }
-
-    // 关闭后把节点移回仓库：不回收的话下一次点开该分组会是空的。
-    // 用 setTimeout(0) 是因为 App.modal 的内部关闭逻辑（点遮罩/×）先执行
-    // mask.remove()，节点此刻仍在（只是脱离文档），移回完全安全。
-    close.root.addEventListener('click', () => {
-      setTimeout(() => {
-        nodes.forEach(n => pane.appendChild(n));
-      }, 0);
-    });
   }
 
   return { shell, mount };
