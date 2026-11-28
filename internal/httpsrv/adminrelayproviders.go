@@ -54,6 +54,10 @@ func (s *Server) adminRelayProviders(w http.ResponseWriter, r *http.Request, rou
 		s.adminRelayProvidersKiroDeviceStart(w, r)
 	case "kiro_device_poll":
 		s.adminRelayProvidersKiroDevicePoll(w, r)
+	case "doubao_creds_check":
+		s.adminRelayProvidersDoubaoCredsCheck(w, r)
+	case "doubao_probe":
+		s.adminRelayProvidersDoubaoProbe(w, r)
 	default:
 		apiErr(w, "未知反代路由: "+route, 400)
 	}

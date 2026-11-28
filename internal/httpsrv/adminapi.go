@@ -65,6 +65,7 @@ var adminRoutes = map[string]bool{
 	"qoder_pat_login": true, "qoder_probe": true, "qoder_credits": true, "qoder_checkin": true,
 	"qwencode_device_start": true, "qwencode_device_poll": true,
 	"geminicli_creds_check": true, "geminicli_probe": true, "iflow_probe": true,
+	"doubao_creds_check": true, "doubao_probe": true,
 	"trae_probe": true, "trae_credits": true, "trae_checkin": true, "trae_rates": true,
 	"trae_test_account": true,
 	"trae_login_start": true, "trae_login_poll": true,
@@ -111,6 +112,7 @@ var adminReadOnlyRoutes = map[string]bool{
 	"wb_protocols": true, "wb_credits": true, "wb_probe_effort": true,
 	"qoder_probe": true, "qoder_credits": true,
 	"geminicli_creds_check": true, "geminicli_probe": true, "iflow_probe": true,
+	"doubao_creds_check": true, "doubao_probe": true,
 	"trae_probe": true, "trae_credits": true, "trae_rates": true,
 	"relay_credits_settings": true, "relay_checkin_settings": true,
 	// 上游密钥列表：纯只读查询（管理端打开「密钥管理」时拉取）。

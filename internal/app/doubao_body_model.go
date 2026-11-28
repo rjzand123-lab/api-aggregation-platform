@@ -8,15 +8,40 @@ import (
 	"strings"
 )
 
-// doubaoTaskModels 「工作任务」模式的模型集合
+// doubaoTaskModels 「工作任务」模式的固定模型集合
 //
-// 这三个走会员付费额度，请求形态与普通对话不同（agent_mode=1、
+// 这几个走会员付费额度，请求形态与普通对话不同（agent_mode=1、
 // mode_id="3"、need_deep_think=10001）。判据是 model_item_key 本身，
 // 不依赖显示名——上游菜单的显示名会改，key 不会。
 var doubaoTaskModels = map[string]bool{
 	"seed-lite-7b": true,
 	"5":            true,
 	"9":            true,
+}
+
+// doubaoTaskModelPrefixes 任务模式模型的 key 前缀
+//
+// 网页菜单里的第三方模型（DeepSeek / Kimi / GLM）key 形如
+// "person-deepseek-v4-pro-ga-260813"，它们同样是**任务模式**：菜单的
+// default_mode 是 3，与 5 / 9 / seed-lite-7b 同一档。
+//
+// 为什么必须在这里判定而不能只靠白名单：菜单会不断加新第三方模型，
+// 逐个登记必然漏（漏了就会按对话形态发请求，agent_mode=2 + mode_id="1"，
+// 上游照样回 200，只是走错模式——没有任何错误可查）。
+// 前缀是稳定的，模型名不是。
+var doubaoTaskModelPrefixes = []string{"person-"}
+
+// doubaoIsTaskModel 该 model_item_key 是否走工作任务模式
+func doubaoIsTaskModel(model string) bool {
+	if doubaoTaskModels[model] {
+		return true
+	}
+	for _, p := range doubaoTaskModelPrefixes {
+		if strings.HasPrefix(model, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // doubaoReasoningWire 把档位名/数字统一成上游 wire 数值
@@ -73,7 +98,7 @@ func doubaoReasoningName(n int) string {
 // 只有任务模型有内容；seed-lite-7b 额外带 reasoning_effort，值是**档位名**
 // （low/mid/high…）而不是数字——这是同一字段的第三种类型。
 func doubaoModelExtra(model string, effort int) map[string]any {
-	if !doubaoTaskModels[model] {
+	if !doubaoIsTaskModel(model) {
 		return map[string]any{}
 	}
 	out := map[string]any{"input_token_limit": "256k"}

@@ -48,6 +48,9 @@ const SourceRelayPanel = (() => {
       RelayCreds.bind(Object.assign({ call, setCredential, ctx }, RelayCreds.meta(id)));
     } else if (id === 'iflow' && typeof RelayKey !== 'undefined') {
       RelayKey.bind({ call, setCredential, ctx, probeRoute: 'iflow_probe' });
+    } else if (id === 'doubao' && typeof window !== 'undefined' && window.RelayDoubao) {
+      // 豆包：裸 Cookie 凭据 + 静态模型候选（上游无稳定 /models）
+      RelayDoubao.bind(Object.assign({ call, setCredential, ctx }, RelayDoubao.meta()));
     } else if (id === 'trae' && typeof RelayTrae !== 'undefined') {
       // Trae 需要 apiBase 供 FormData 上传（Api.call 会 JSON.stringify，不适用）
       RelayTrae.bind({ call, currentCred, ctx, setCredential, apiBase: ctx.apiBase });

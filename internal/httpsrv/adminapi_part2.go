@@ -150,7 +150,8 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	case "qoder_pat_login", "qoder_probe", "qoder_credits", "qoder_checkin",
 		"qwencode_device_start", "qwencode_device_poll",
 		"kiro_device_start", "kiro_device_poll",
-		"geminicli_creds_check", "geminicli_probe", "iflow_probe":
+		"geminicli_creds_check", "geminicli_probe", "iflow_probe",
+		"doubao_creds_check", "doubao_probe":
 		s.adminRelayProviders(w, r, route, sess)
 	case "quality_settings", "quality_set", "payload_settings", "payload_set",
 		"cdn_settings", "cdn_set", "debug_clear_log", "debug_log",

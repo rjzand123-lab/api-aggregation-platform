@@ -37,6 +37,8 @@ const SourceRelayProto = (() => {
     'gemini-cli': { mod: () => (typeof RelayCreds !== 'undefined' ? RelayCreds : pick('RelayCreds')), label: '凭据 JSON', file: 'creds' },
     iflow:        { mod: () => (typeof RelayKey !== 'undefined' ? RelayKey : null),      label: 'API Key',     file: 'key' },
     trae:         { mod: () => (typeof RelayTrae !== 'undefined' ? RelayTrae : null),    label: 'Trae',        file: 'trae' },
+    // 豆包是「裸 Cookie 头」而不是 JSON，故不复用 RelayCreds
+    doubao:       { mod: () => (typeof window !== 'undefined' && window.RelayDoubao ? window.RelayDoubao : null), label: '豆包', file: 'doubao' },
   };
 
   /** 某协议的面板片段：[顶部控件, 操作区]（中间夹共享凭据框，故拆两段） */

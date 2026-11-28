@@ -7,7 +7,7 @@ package app
 
 // doubaoBuildBody 组装完整请求体
 func doubaoBuildBody(model, prompt string, body map[string]any) map[string]any {
-	task := doubaoTaskModels[model]
+	task := doubaoIsTaskModel(model)
 	effort := doubaoReasoningWire(body["reasoning_effort"])
 
 	agentMode := DoubaoAgentModeChat
@@ -110,7 +110,7 @@ func doubaoAggregate(model string, effort, agentMode int, modeID string, deepThi
 		"mention_skill_list":  "[]",
 		"mention_plugin_list": "[]",
 		"mention_ext":         "[{}]",
-		"conversation_mode":   doubaoConvMode(doubaoTaskModels[model], deepThink),
+		"conversation_mode":   doubaoConvMode(doubaoIsTaskModel(model), deepThink),
 		"mode_id":             modeID,
 		"model_item_key":      model,
 		"agent_mode":          itoa(agentMode),

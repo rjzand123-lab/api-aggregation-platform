@@ -80,6 +80,19 @@ const RelayOpsAutomation = (() => {
     if (modeSel) modeSel.addEventListener('change', () => { syncFixed(); saveCheckinMode(); });
     if (timeInput) timeInput.addEventListener('change', saveCheckinMode);
 
+    // 新增渠道时还没有 source_id（sid=0）：**不能发这个请求**。
+    //
+    // 后端的读分支要求 source_id > 0，sid=0 会被拒成
+    // 400「缺少 source_id」。而下面的 .catch 为了不让弹窗报错把异常吞了，
+    // 于是这条 400 只在服务端日志里可见——表现为「页面一切正常，
+    // 日志里每次打开弹窗都刷一条 400」。
+    // 保存渠道（拿到 id）后重开弹窗才会真正读取配置。
+    if (!sid) {
+      if (mTip) mTip.textContent = '先保存渠道后才能设置自动签到。';
+      if (modeSel) modeSel.value = 'off';
+      syncFixed();
+      return;
+    }
     call('relay_checkin_settings', { source_id: sid }).then(r => {
       if (!modeSel) return;
       if (!r.enabled) modeSel.value = 'off';
