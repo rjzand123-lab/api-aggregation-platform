@@ -19,8 +19,7 @@
 
 /* 显式挂到 window：顶层 const 在浏览器里是**脚本作用域**变量，不会成为
  * window 属性。调用方（user-logs.js）用 window.UserLogPayload 判断模块是否
- * 加载，若这里只写 const，那个判断永远为假 → 「查看请求」点了没反应。
- * 与 user-logs-amounts.js 的挂载方式保持一致。 */
+ * 加载，若这里只写 const，那个判断永远为假 → 「查看请求」点了没反应。 */
 window.UserLogPayload = (() => {
 
   const PREVIEW_MAX = 200000; // 预览字符上限（20 万字符布局 <100ms）

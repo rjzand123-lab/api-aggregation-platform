@@ -1,7 +1,7 @@
 /* ============================================================
    个人中心 · 请求日志
    ------------------------------------------------------------
-   用户自查：我的请求花了多少、有没有失败、上游到底收到了什么。
+   用户自查：我的请求有没有失败、走了多少 token、上游到底收到了什么。
    会话粘性/密钥绑定出问题时，这是最快的定位手段——不用管理员翻后台。
 
    数据隔离由后端保证（internal/httpsrv/userlogs.go 按 client_keys.user_id
@@ -11,9 +11,8 @@
      接收时间 / 返回时间 / 客户端（密钥备注名）/ 模型 / 流 / 状态 / 码 /
      耗时 / 输入-输出-缓存 / 错误 / 操作
 
-   · 顶部金额条（余额 / 今日消费 / 累计消费）来自同一个 route=logs 响应
-     的 amounts 字段——省掉「去钱包页看一眼再回来」这一步。自用模式下
-     后端不给 amounts（null），这里就不渲染金额条。
+   · 金额（余额 / 今日消费 / 累计消费）**不在本页展示**：钱包页
+     （user/wallet.html）是唯一入口。本页只回答「这一次请求发生了什么」。
    · 操作列的「查看请求」走 route=log_payload，后端先校验归属再读盘。
    ============================================================ */
 'use strict';
@@ -25,8 +24,6 @@
   let page = 1;
   let filter = { key: '', model: '', status: '' };
   let keysCache = [];
-  // 金额条只在第一次渲染时插到最前面，翻页/筛选时不重复插入（避免闪烁）
-  let amountsHtml = '';
 
   const fmtMs = n => {
     n = +n || 0;
@@ -48,10 +45,6 @@
     const out = t.slice(0, withMs ? 23 : 19);
     return withMs ? out.replace(/\.000$/, '') : out;
   };
-
-  // ---------------------------------------------------------------- 金额条
-  /** 顶部三个数：余额 / 今日消费 / 累计消费（模块缺失或 amounts 为 null 时返回空串） */
-  const amountsCard = a => (window.UserLogAmounts ? window.UserLogAmounts.card(a) : '');
 
   // ---------------------------------------------------------------- 渲染
   const rowHtml = r => {
@@ -81,12 +74,11 @@
 
   const render = data => {
     const list = data.list || [];
-    if (!amountsHtml) amountsHtml = amountsCard(data.amounts);
     const keyOpts = ['<option value="">全部密钥</option>']
       .concat(keysCache.map(k => `<option value="${T(k.id)}"${String(filter.key) === String(k.id) ? ' selected' : ''}>${T(k.name)}</option>`))
       .join('');
 
-    view.innerHTML = amountsHtml + `
+    view.innerHTML = `
       <div class="card">
         <div class="card-head">
           <h2>请求日志</h2>

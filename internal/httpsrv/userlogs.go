@@ -36,7 +36,6 @@ func (s *Server) userLogs(w http.ResponseWriter, r *http.Request, sess *session)
 		// 没有密钥 = 没有请求，直接返回空页（不要退化成全表查询）
 		apiOK(w, map[string]any{
 			"list": []any{}, "total": 0, "page": page, "pages": 1, "per": per,
-			"amounts": s.userLogAmountsIfBillable(r, sess.UID),
 		})
 		return
 	}
@@ -76,9 +75,9 @@ func (s *Server) userLogs(w http.ResponseWriter, r *http.Request, sess *session)
 		"page":  page,
 		"pages": pages,
 		"per":   per,
-		// 顶部金额条（余额/今日消费/累计消费）：口径与钱包页一致，
-		// 见 userlogs_amounts.go。只能是自己的一份，uid 取自会话。
-		"amounts": s.userLogAmountsIfBillable(r, sess.UID),
+		// 金额（余额/消费）不在本接口下发：钱包页是唯一入口，见 user/wallet.html。
+		// 曾经在这里加过顶部金额条，2026-11-28 按需求移除——日志页只负责
+		// 「这一次请求发生了什么」，金额归钱包。
 	})
 }
 
