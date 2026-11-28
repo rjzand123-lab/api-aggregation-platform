@@ -100,6 +100,13 @@ func main() {
 		log.Printf("已修复 %d 个无 TTL 的限流计数键（这些键会让源永久不可用）", n)
 	}
 
+	// abilities 索引自愈：开着 route_use_abilities 时，索引缺条目 = 该源
+	// 一次都不会被选中，且没有任何报错（见 abilities_selfheal.go）。
+	// 必须在定时任务之前：选源从第一个请求就要用到它。
+	if n := a.AbilitiesSelfHeal(); n > 0 {
+		log.Printf("abilities 索引自愈：补建 %d 个源（此前它们永远不会被路由选中）", n)
+	}
+
 	// 定时任务（mihomo 保活 / coding-ref 每日一次 / 反代积分与签到，全部内置）
 	sched := app.NewScheduler(a)
 	sched.Start()
