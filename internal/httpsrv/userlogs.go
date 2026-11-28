@@ -36,6 +36,7 @@ func (s *Server) userLogs(w http.ResponseWriter, r *http.Request, sess *session)
 		// 没有密钥 = 没有请求，直接返回空页（不要退化成全表查询）
 		apiOK(w, map[string]any{
 			"list": []any{}, "total": 0, "page": page, "pages": 1, "per": per,
+			"amounts": s.userLogAmountsIfBillable(r, sess.UID),
 		})
 		return
 	}
@@ -49,14 +50,15 @@ func (s *Server) userLogs(w http.ResponseWriter, r *http.Request, sess *session)
 
 	listArgs := append(append([]any{}, args...), per, (page-1)*per)
 	rows, err := s.App.DB.Query(
-		`SELECT r.id, r.client_key_id, r.source_id, r.model, r.stream,
+		`SELECT r.id, r.client_key_id, r.model, r.stream,
 		        r.status, r.status_code, r.response_ms, r.ttft_ms,
-		        r.prompt_tokens, r.completion_tokens, r.cost, r.finish_reason,
-		        r.error_message, r.created_at, r.messages_count,
-		        c.name AS client_name, s.name AS source_name, s.protocol AS source_protocol
+		        r.prompt_tokens, r.completion_tokens, r.cached_tokens, r.cost, r.finish_reason,
+		        r.error_message, r.created_at, r.requested_at, r.recv_at, r.messages_count,
+		        (r.payload_path IS NOT NULL AND r.payload_path <> '')
+		          OR (r.request_body IS NOT NULL AND r.request_body <> '') AS has_payload,
+		        c.name AS client_name
 		   FROM request_logs r
 		   LEFT JOIN client_keys c ON c.id = r.client_key_id
-		   LEFT JOIN api_sources s ON s.id = r.source_id
 		  WHERE `+where+`
 		  ORDER BY r.id DESC LIMIT ? OFFSET ?`, listArgs...)
 	if err != nil {
@@ -74,6 +76,9 @@ func (s *Server) userLogs(w http.ResponseWriter, r *http.Request, sess *session)
 		"page":  page,
 		"pages": pages,
 		"per":   per,
+		// 顶部金额条（余额/今日消费/累计消费）：口径与钱包页一致，
+		// 见 userlogs_amounts.go。只能是自己的一份，uid 取自会话。
+		"amounts": s.userLogAmountsIfBillable(r, sess.UID),
 	})
 }
 

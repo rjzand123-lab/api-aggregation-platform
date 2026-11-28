@@ -35,6 +35,19 @@
 <script src="/static/js/common-theme.js"></script>
 <script src="/static/js/api.js?v=3"></script>
 <script src="/static/js/user-common.js"></script>
-<script src="/static/js/user-logs.js?v=1"></script>
+<!-- 「查看请求」载荷弹窗的复用模块：解析（rounds）+ 共用核心 + 懒渲染 + 编排。
+     这四个文件是管理端 logs 页的同一套（无管理端依赖，只依赖 App.esc），
+     复用而不是复制一份，避免「对话视图」在两端的排版/性能策略分叉。 -->
+<script src="/static/js/admin-logs-rounds.js?v=1"></script>
+<script src="/static/js/admin-logs-payload-core.js?v=1"></script>
+<script src="/static/js/admin-logs-payload-heavy.js?v=1"></script>
+<script src="/static/js/admin-logs-payload-view.js?v=2"></script>
+<script src="/static/js/user-logs-payload.js?v=1"></script>
+<!-- 金额条单独一份：自用模式下由 selfUseAssetOverrides 整份替换为空占位，
+     后端同时不返回 amounts（userlogs_amounts.go），两条路都堵住。 -->
+<script src="/static/js/user-logs-amounts.js?v=1"></script>
+<script src="/static/js/user-logs.js?v=2"></script>
+<!-- 表格横向滚动：11 列在窄屏/手机必然超出卡片宽度，靠它统一套容器 -->
+<script src="/static/js/table-scroll.js"></script>
 </body>
 </html>

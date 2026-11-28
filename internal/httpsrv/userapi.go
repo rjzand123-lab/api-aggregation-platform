@@ -1,89 +1,27 @@
-// 用户端 API（/api/user.php?route=...）。
+// 用户端 API（/api/user.php?route=...）—— 分发入口。
 //
 // 对齐 PHP api/user.php + api/user-routes/*：
 //
 //	route 查询参数分发，POST 写操作必须带 X-CSRF-Token，
 //	响应统一 {"ok":true,"data":...} / {"ok":false,"error":"..."}
+//
+// 文件划分（2026-11-28 按职责拆开，原单文件超 240 行死线）：
+//
+//	userapi_routes.go     —— 三张路由登记表（存在性 / 只读白名单 / 公开路由）
+//	userapi_credential.go —— 登录凭据校验
+//	本文件                —— 自用模式屏蔽 + 鉴权收口 + route 分发
+//
+// 新增接口时三处都要动：登记表（userapi_routes.go）、只读白名单（同文件，
+// 仅只读接口需要）、本文件的分发 switch。漏哪一处都会出问题，详见
+// userapi_routes.go 文件头。
 package httpsrv
 
 import (
 	"net/http"
 	"strings"
+
 	"aiapigo/internal/app"
-	"aiapigo/internal/mydb"
 )
-
-// userRoutes 用户端路由表（**接口是否存在**的总登记）
-//
-// ⚠ 新增用户端接口必须同时登三处，缺任何一处都会出问题：
-//
-//	① 本表            —— 漏登 → 404「未知接口」（接口写好了却调不到）
-//	② userReadOnlyRoutes —— 只读接口漏登 → GET 被 405「仅支持 POST」
-//	③ handleUserAPI 的 switch —— 漏登 → 200 但什么都不做（静默失败）
-//
-// 2026-11-27 踩过：新增 model_prices 时只登了 ②③，漏了本表，
-// 结果接口 404，排查时容易误判成「服务没重启 / 编译没生效」。
-// ②③ 只管「方法是否允许」「怎么处理」，**不负责接口是否存在**。
-var userRoutes = map[string]bool{
-	"logout": true, "csrf": true, "me": true, "overview": true,
-	"keys": true, "key_create": true, "key_toggle": true, "key_ds_toggle": true, "key_compat_set": true,
-	"key_rep_toggle": true, "key_prefer_toggle": true, "key_tiers_update": true, "key_delete": true,
-	"models": true, "sources": true,
-	"source_save": true, "source_toggle": true, "source_delete": true,
-	"source_fetch_models": true, "source_test": true, "source_speed_test": true, "balance": true,
-	"wallet": true, "wallet_day": true, "wallet_redeem": true, "key_quota": true,
-	"checkin_status": true, "checkin": true,
-	// 我的额度包（只读）：用户自查「哪些档位是额度给的、还剩多少、何时到期」
-	"grants": true, "contrib_submit": true, "contrib_list": true,
-	// 反代渠道账号操作（2026-11-26）：用户可建自己的反代源后，需要签到/积分/
-	// 设备指纹/探测这些能力。全部经 relaySourceForUser 校验「只能操作自己的源」，
-	// 详见 internal/httpsrv/relay-owner.go。
-	"relay_checkin_save": true, "relay_checkin_all": true, "relay_credits_refresh": true,
-	"relay_device_reset": true, "relay_device_clear": true, "relay_device_get": true,
-	"trae_probe": true, "trae_credits": true, "trae_checkin": true, "trae_rates": true,
-	"trae_cred_parse": true, "trae_models_import": true, "relay_probe": true,
-	"wb_protocols": true, "wb_fetch_models": true, "wb_credits": true, "wb_checkin": true,
-	"trae_login_start": true, "trae_login_poll": true, "trae_login_complete": true,
-	"wb_login_start": true, "wb_login_poll": true, "wb_probe_effort": true,
-	// 用户文档：等级结算机制 + 错误码解释（登录后才可访问）
-	"docs": true,
-	// 模型价格（2026-11-27）：按登录用户等级算实际单价。
-	//
-	// **这张表是路由总登记**，漏登会直接落到「未知接口」404——
-	// 与只读白名单是两回事：那个只管「允不允许 GET」，不负责「接口是否存在」。
-	// 两处都要登，缺一处就是「接口明明写好了却 404」。
-	"model_prices": true,
-	// 请求日志（2026-11-28）：用户自查自己的请求落在哪个源/密钥上。
-	// 隔离靠 client_keys.user_id，详见 userlogs.go 的安全边界说明。
-	"logs": true,
-}
-
-
-// userReadOnlyRoutes 用户端只读路由白名单（允许 GET/HEAD）。
-//
-// 与 adminReadOnlyRoutes 同一套收口思路：写路由必须 POST，
-// 未登记的默认按写路由处理（更严格），避免 GET 绕过 CSRF。
-var userReadOnlyRoutes = map[string]bool{
-	"csrf": true, "me": true, "overview": true,
-	"keys": true, "models": true, "sources": true, "balance": true,
-	"wallet": true, "wallet_day": true, "checkin_status": true, "grants": true, "contrib_list": true,
-	// 反代只读：探测/查积分/查协议（不写任何数据）
-	"trae_probe": true, "trae_credits": true, "trae_rates": true, "trae_cred_parse": true,
-	"relay_probe": true, "wb_protocols": true, "wb_fetch_models": true, "wb_credits": true,
-	"relay_device_get": true,
-	"docs": true,
-	// 模型价格：纯只读查询（前端 model-price.js 用 GET）
-	"model_prices": true,
-	// 请求日志：纯只读查询
-	"logs": true,
-}
-
-
-// publicUserRoutes 无需登录的路由
-var publicUserRoutes = map[string]bool{
-	"login": true, "register": true, "register_status": true,
-}
-
 
 // handleUserAPI 用户端 API 入口
 func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +74,15 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.dispatchUserRoute(w, r, route, sess, user)
+}
+
+// dispatchUserRoute 已通过鉴权后的 route 分发
+//
+// 从 handleUserAPI 拆出：前者只做「能不能进来」，这里只做「进来后去哪」。
+// 两个职责混在一起时，新增一个 case 就要改动鉴权函数，审阅时容易漏看
+// 鉴权部分有没有被意外改动。
+func (s *Server) dispatchUserRoute(w http.ResponseWriter, r *http.Request, route string, sess *session, user map[string]any) {
 	switch route {
 	case "logout":
 		s.sess.del(sessionID(r, "user"))
@@ -165,6 +112,10 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	case "logs":
 		// 请求日志：只能看自己密钥产生的记录（userlogs.go）
 		s.userLogs(w, r, sess)
+
+	case "log_payload":
+		// 单条载荷：先校验归属再读盘（userlogpayload.go）
+		s.userLogPayload(w, r, sess)
 
 	case "source_save", "source_toggle", "source_delete":
 		s.userSourceManage(w, r, route, sess, user)
@@ -200,35 +151,4 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	default:
 		apiErr(w, "接口尚未迁移到 Go 实现: "+route, 503)
 	}
-}
-
-
-// userPublicRoute 公开路由（登录/注册）
-// verifyUserCredential 校验用户账号密码。
-//
-// 返回值语义与 verifyAdminCredential 一致（管理端/用户端各留一份，避免跨文件耦合）：
-//   - ok=true            → 认证通过
-//   - ok=false, err=nil  → 账号不存在 / 已停用 / 密码不匹配（真正的 401）
-//   - err!=nil           → 数据库不可用等基础设施故障（500，且不计失败次数）
-//
-// 关联：userPublicRoute 的 login 分支、password.Verify（Argon2id/bcrypt 自动识别）。
-func (s *Server) verifyUserCredential(r *http.Request, username, pass string) (map[string]any, bool, error) {
-	row, qerr := s.App.DB.QueryRow(
-		"SELECT id, username, pass_hash, level, enabled FROM users WHERE username = ? LIMIT 1", username)
-	if qerr == mydb.ErrNoRows {
-		return nil, false, nil
-	}
-	if qerr != nil {
-		logErr("user_login", r, "查询用户账号失败（数据库不可用）", qerr)
-		return nil, false, qerr
-	}
-	if appInt(row, "enabled") != 1 {
-		return row, false, nil // 已停用按认证失败处理，不暴露「账号存在但被禁用」
-	}
-	verified, verr := VerifyPassword(strOf(row, "pass_hash"), pass)
-	if verr != nil {
-		logErr("user_login", r, "用户密码哈希无法解析", verr)
-		return row, false, nil
-	}
-	return row, verified, nil
 }

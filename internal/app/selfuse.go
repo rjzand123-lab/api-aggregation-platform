@@ -186,6 +186,11 @@ var selfUseAssetOverrides = map[string]string{
 	// 后台设置页：去掉「自用模式」开关卡片本身
 	// （开关留在界面上等于宣告「这里有个东西被藏起来了」）
 	"/static/js/admin-settings-routing.js": "admin-settings-routing.js",
+	// 日志页金额条（2026-11-28 新增）：日志页本身自用模式仍可用，但
+	// 「当前余额 / 今日消费 / 累计消费」属于付费运营概念，必须整份替换。
+	// 后端已对自用模式不返回 amounts（userlogs_amounts.go），这里堵的是
+	// 「直接访问静态文件仍能看到字样」这条侧信道。
+	"/static/js/user-logs-amounts.js": "user-logs-amounts-stub.js",
 	// 首页：去掉价格区整段与相关导航/FAQ
 	"/index.html": "index.html",
 }
