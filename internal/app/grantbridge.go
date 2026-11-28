@@ -213,7 +213,7 @@ func (a *App) UserCanCreateRelayProtocol(userID int, protocol string) bool {
 // 与 httpsrv 层的 relayProtocols 元数据表保持同一集合；本函数只给 id，
 // 因为 app 层不该依赖 httpsrv 的展示字段（默认 URL / 凭据说明等）。
 func RelayProtocolList() []string {
-	return []string{"workbuddy", "trae", "kiro", "qoder", "qwen-code", "iflow", "gemini-cli"}
+	return []string{"workbuddy", "trae", "kiro", "qoder", "qwen-code", "iflow", "gemini-cli", "doubao"}
 }
 
 // EffectiveUserTierMaskFor 某用户等级 + 额外额度合并后的档位掩码

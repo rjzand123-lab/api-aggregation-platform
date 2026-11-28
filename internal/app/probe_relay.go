@@ -114,6 +114,12 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 		r := a.QwenProbeModels(src, key, keyID)
 		return withItems(fromIFlowResult(r), r), true
 
+	case "doubao":
+		// 豆包模型清单来自网页菜单（brief_list），条目是 model_item_key 而不是
+		// 模型名，且「选哪个模型」实际由 mode_id + agent_mode 决定。
+		// 这里**不假装能拉**：让管理员按菜单手填 key，比拉一个对不上的列表安全。
+		return ProbeResult{Message: "豆包上游的模型清单来自网页菜单（model_item_key），请在下方手动填写模型 key，例如 0 / 3 / 5 / 9 / seed-lite-7b"}, true
+
 	case "kiro":
 		// Kiro 上游（AWS CodeWhisperer）没有可用凭据拉的模型目录接口，
 		// 官方 IDE 的模型清单是客户端内置的。这里**不假装能拉**：

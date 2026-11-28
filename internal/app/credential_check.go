@@ -68,6 +68,9 @@ func CredentialError(protocol, plain string) string {
 		if IFlowParseCredential(plain) == nil {
 			return "iFlow 凭据不可用：请填写有效 API Key"
 		}
+
+	case "doubao":
+		return DoubaoCredentialError(plain)
 	}
 	return ""
 }

@@ -25,6 +25,14 @@ func RelayAccountLabel(protocol, credentialJSON string) string {
 		if protocol == "iflow" && !strings.HasPrefix(raw, "{") {
 			return runePrefix(raw, 4) + "***"
 		}
+		// 豆包同样允许直接粘贴裸 Cookie 头（非 JSON），按 sessionid 前缀展示
+		if protocol == "doubao" {
+			pairs := doubaoCookiePairs(raw)
+			if v := pairs["sessionid"]; v != "" {
+				return runePrefix(v, 4) + "***"
+			}
+			return "凭据格式异常（缺少 sessionid）"
+		}
 		return "凭据格式异常"
 	}
 	str := func(key string) string {
@@ -86,6 +94,20 @@ func RelayAccountLabel(protocol, credentialJSON string) string {
 			return "—"
 		}
 		return runePrefix(project, 12)
+
+	case "doubao":
+		// 豆包凭据是浏览器会话：只展示 sessionid 前 4 位，绝不回显完整 cookie
+		cookie := str("cookie")
+		if cookie == "" {
+			// 裸 cookie 串形态：credentialJSON 本身不是 JSON，走不到这里，
+			// 由下面的 fallback 兜底
+			return "—"
+		}
+		pairs := doubaoCookiePairs(cookie)
+		if v := pairs["sessionid"]; v != "" {
+			return runePrefix(v, 4) + "***"
+		}
+		return "—"
 
 	case "trae":
 		// 例：张三 · UID uid-778…（账号名 + userId 前 8 位）

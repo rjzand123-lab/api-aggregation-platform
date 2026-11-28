@@ -46,6 +46,14 @@ func (a *App) NormalizeNonStream(body []byte, protocol, model string) []byte {
 	case "gemini-cli":
 		// Code Assist 非流式回单个 JSON（包在 response 信封里）
 		return []byte(GeminiCompletionFromJSON(string(body), model))
+	case "doubao":
+		// 豆包上游恒为「id:/event:/data:」三行帧，通用 SSE 聚合器认不出来
+		// （它只找 data: 行会聚出空内容），必须走专用聚合。
+		if agg := DoubaoCompletionFromFrames(string(body), model); agg != nil {
+			return agg
+		}
+		return body
+
 	case "iflow":
 		// iFlow 无效 Key 实测回 HTTP 200 + 应用层错误信封；归一成 OpenAI error，
 		// 避免客户端把 {"status":"434","msg":"..."} 当成正常 completion。

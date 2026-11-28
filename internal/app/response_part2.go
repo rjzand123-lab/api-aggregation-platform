@@ -45,6 +45,13 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 		traeConv = NewTraeStreamConverter(modelHint)
 	}
 
+	// 豆包是「id:/event:/data:」三行帧，不是标准 SSE：
+	// 按行 Scanner 会把 event 行与 data 行拆散，转换器必须自己按空行切帧。
+	// 这里用累积缓冲读，不走上方的按行循环。
+	if proto == "doubao" {
+		return pipeDoubaoStream(w, flusher, body, isResponses, isAnthropic, modelHint, out)
+	}
+
 	// 出向转换器：只有非 chat 客户端才需要
 	var toClient clientStreamConv
 	var anthConv *AnthropicStreamConverter

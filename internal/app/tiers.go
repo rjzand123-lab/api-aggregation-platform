@@ -264,6 +264,7 @@ func RelayProtocols() map[string]bool {
 		"qoder":      true,
 		"qwen-code":  true,
 		"iflow":      true,
+		"doubao":     true,
 	}
 }
 

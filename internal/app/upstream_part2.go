@@ -112,6 +112,14 @@ func (a *App) BuildRequest(src map[string]any, upstreamKey string, body map[stri
 		}
 		return IFlowBuildRequest(src, cred, body, stream)
 
+	case "doubao":
+		// 豆包：网页会话 cookie + 私有 JSON + 字节跳动三行帧（非标准 SSE）。
+		cred := DoubaoParseCredential(upstreamKey)
+		if cred == nil {
+			return nil, fmt.Errorf("豆包渠道凭据不可用：缺少必需 cookie（sessionid / sessionid_ss / sid_tt / uid_tt）")
+		}
+		return DoubaoBuildRequest(src, cred, body, stream)
+
 	case "gemini-cli":
 		// Gemini CLI：Code Assist 私有 JSON；凭据续期 + 项目号发现在 GeminiPrepareRequest 内。
 		return a.GeminiPrepareRequest(src, upstreamKey, body, stream)

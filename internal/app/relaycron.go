@@ -153,6 +153,12 @@ func RelayAccountKey(protocol, plain string) string {
 		if cred := QoderParseCredential(plain); cred != nil {
 			uid = strings.TrimSpace(cred.UID)
 		}
+	case "doubao":
+		// 豆包按 uid_tt 归属：同一账号重新扫码后 sessionid 会变，
+		// 但 uid_tt 不变，用 cookie 内容指纹会让账号在重新登录后分裂。
+		if cred := DoubaoParseCredential(plain); cred != nil {
+			uid = strings.TrimSpace(doubaoCookiePairs(cred.Cookie)["uid_tt"])
+		}
 	}
 	if uid != "" {
 		if len([]rune(uid)) > 64 {
