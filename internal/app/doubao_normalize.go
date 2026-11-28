@@ -121,7 +121,9 @@ func doubaoErrorBody(code int, msg string) []byte {
 		"error": map[string]any{
 			"message": text,
 			"type":    "doubao_error",
-			"code":    code,
+			// code 统一为字符串：与 httpsrv 的错误信封同类型，
+			// 避免同一个 JSON 字段在不同路径下类型不一致（客户端强类型解析会失败）。
+			"code": itoa(code),
 		},
 	})
 	if err != nil {

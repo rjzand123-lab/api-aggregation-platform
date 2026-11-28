@@ -94,6 +94,11 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 		at.Error = res.Err.Error()
 		at.OK = false
 	}
+	// 上游业务码：只有失败时才解析（成功响应的 body 里也有 code 字段，
+	// 但那是正常响应结构，解析它没有意义且会误判）。
+	if !at.OK {
+		at.UpstreamCode, at.UpstreamCodeNorm = UpstreamCodePair(res.Body)
+	}
 	if res.StreamBody != nil {
 		at.StreamBody = res.StreamBody
 		// 2xx 但流式尚未产出：由上层读取时再判定 no_content

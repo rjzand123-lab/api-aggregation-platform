@@ -384,3 +384,14 @@
 - **文件**：static/js/user-wallet-spend-tiers.js
 - **文件**：internal/app/migrate_part2.go
 - **更新**：2026-11-27
+
+## 上游错误码与对外错误契约
+- **结论**：上游业务码经 app.UpstreamCodeOf 取原值、NormalizeUpstreamCode 归一成固定对外码；客户端 error.type 由 httpsrv.errcodeTable 单一登记表派生（upstreamFailType 优先归一码，否则 errorTypeForStatus 按状态码）；流式错误只能走流内事件帧（responses/anthropic 必须有顶层 type:error），并须显式 bag.State(RespErrEnvelope)，否则会因 at.OK=true 落成 ok 被当成功扣费。
+- **依据**：2026-11-28 改造：此前 outcome.ErrMsg 全仓无人读取，流式上游报错被当成功扣费；错误码文档与实际返回长期漂移。
+- **文件**：internal/app/upstream_code.go
+- **文件**：internal/app/upstream_code_norm.go
+- **文件**：internal/httpsrv/errcodes.go
+- **文件**：internal/httpsrv/streamfail.go
+- **文件**：internal/httpsrv/errorwrite.go
+- **文件**：internal/httpsrv/anthropicfail.go
+- **更新**：2026-11-28

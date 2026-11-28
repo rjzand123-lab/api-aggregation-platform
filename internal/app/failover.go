@@ -122,6 +122,19 @@ type AttemptResult struct {
 	SentAt time.Time
 	RespAt time.Time
 
+	// UpstreamCode 上游原样报的业务错误码（日志用，便于对照上游文档）
+	//
+	// 与 HTTP 状态码互补：Trae 的 4026（上下文超限）、豆包的 710022004
+	// （人机验证）、iFlow 的 434（apiKey 无效）都是 HTTP 200 里的业务码，
+	// 光看状态码完全分辨不出来。提取逻辑见 upstream_code.go。
+	UpstreamCode string
+
+	// UpstreamCodeNorm 归一后的稳定对外错误码（返回客户端用）
+	//
+	// 上游措辞会变（context_length_exceeded / maximum context length …），
+	// 客户端不能跟着漂移，因此对外只给这一组固定值。
+	UpstreamCodeNorm string
+
 	// QuotaExhausted 本次失败是否因「上游每日额度耗尽」
 	//
 	// 单独标记的原因：额度耗尽也用 429 对外（客户端该退避），但**绝不能**

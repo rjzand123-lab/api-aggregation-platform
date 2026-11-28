@@ -157,28 +157,11 @@ func (s *Server) levelBillingDoc(r *http.Request) map[string]any {
 	}
 }
 
-// apiErrorDocs 错误码解释表（用户端展示用）
-//
-// 为什么由后端下发：错误码是后端产生的，前端硬编码一份说明必然漂移
-// （新增错误码时前端不知道，用户只看到一个陌生 code）。这里作为唯一来源，
-// 前端渲染成表格即可。
-//
-// 覆盖范围：本项目实际会返回给客户端的全部错误码（含 OpenAI 兼容类型名）。
-func (s *Server) apiErrorDocs() []map[string]any {
-	return []map[string]any{
-		{"code": 400, "type": "invalid_request_error", "msg": "请求体不合法或缺少必填字段（如 messages 为空、JSON 解析失败）"},
-		{"code": 401, "type": "invalid_api_key", "msg": "密钥无效、已被删除，或所属用户已被禁用"},
-		{"code": 402, "type": "insufficient_user_quota", "msg": "账户余额不足，请充值后再试"},
-		{"code": 403, "type": "quota_exceeded", "msg": "密钥累计消费已达封顶，或该模型超出当前等级/额外额度权限"},
-		{"code": 403, "type": "model_not_allowed", "msg": "当前密钥档位无权调用该模型"},
-		{"code": 404, "type": "model_not_found", "msg": "模型不存在或未在任何可用源上配置"},
-		{"code": 429, "type": "rate_limit_exceeded", "msg": "已达今日请求上限，或上游限流（稍后自动恢复）"},
-		{"code": 500, "type": "internal_error", "msg": "服务端内部错误，可稍后重试"},
-		{"code": 502, "type": "upstream_error", "msg": "上游返回异常，已自动尝试其它源仍失败"},
-		{"code": 503, "type": "no_source_available", "msg": "没有可用的 API 源（可能全部禁用、限流或额度耗尽）"},
-		{"code": 504, "type": "upstream_timeout", "msg": "上游响应超时"},
-	}
-}
+// 说明：错误码解释表已迁至 errcodes.go 的 errCodeTable（包级单一来源）。
+// 原来这里手写了一份，与 clientAPIError 的实际调用点长期漂移
+// （文档写 404 model_not_found 实际返回 400；文档写 504 upstream_timeout
+// 全仓没有产生点；真实会返回的 key_type_mismatch 等表里没有）。
+// 现在文档与返回都从 errCodeTable 取，改一处即两边同步。
 
 // userDocs 用户文档：等级结算机制 + 错误码解释
 //
@@ -190,7 +173,7 @@ func (s *Server) userDocs(w http.ResponseWriter, r *http.Request) {
 	billing := s.levelBillingDoc(r)
 	resp := map[string]any{
 		"billing": billing,
-		"errors":  s.apiErrorDocs(),
+		"errors":  apiErrorDocs(),
 	}
 	// 自用模式下错误码仍有意义（用户仍会拿到 4xx/5xx），但等级结算没有
 	if enabled, _ := billing["enabled"].(bool); !enabled {

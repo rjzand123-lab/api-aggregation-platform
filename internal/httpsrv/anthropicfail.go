@@ -1,0 +1,115 @@
+// Anthropic 端点（/v1/messages）的错误响应与流式收尾。
+//
+// 从 chat_part3.go 拆出（那里 handleAnthropicMessages 已 134 行，超 50 行上限）。
+// 这里的每个决定都与 chat 端点对齐，原因是之前 Anthropic 端点整段漏掉了：
+//
+//  1. **没有 Retry-After**：429 时不带这个头，Anthropic SDK 会立刻重试，
+//     把已经限流的上游再打一遍（chat 端点早就在 chat_write.go 里设了）。
+//  2. **error.type 恒为 upstream_error**：上游 429 时变成
+//     「HTTP 429 + type=upstream_error」，SDK 按 type 判断时不退避。
+//  3. **4xx 文案统一说「请稍后重试」**：400 参数错也让用户重试，
+//     而真正该做的是改请求。方向指错，用户只会反复撞同一面墙。
+//  4. **流式错误帧丢失**：PipeStreamRep 的返回值被直接丢弃，
+//     上游流内报错时客户端只拿到半截内容 + 正常收尾。
+package httpsrv
+
+import (
+	"net/http"
+	"strings"
+
+	"aiapigo/internal/app"
+)
+
+// anthropicFail 上游失败时的 Anthropic 形状错误响应
+//
+// Anthropic 的错误体形状与 OpenAI 不同：顶层有 "type":"error"，
+// 错误详情在 error 里（type + message），没有数字 code 字段。
+func anthropicFail(w http.ResponseWriter, res *app.FailoverResult, model string, stream bool, c *app.Client) {
+	code := 502
+	msg := "上游请求失败，请稍后重试"
+	norm := ""
+	var at *app.AttemptResult
+	if res != nil && res.Result != nil {
+		at = res.Result
+		norm = at.UpstreamCodeNorm
+		if at.HTTP >= 400 {
+			code = at.HTTP
+		}
+		if at.ClientMessage != "" {
+			msg = at.ClientMessage
+		}
+	}
+	// 429 必须带 Retry-After：缺了它 Anthropic SDK 会立刻重试（同 chat 端点）
+	if code == 429 {
+		retry := 60
+		if at != nil && at.RetryAfter > 0 {
+			retry = at.RetryAfter
+		}
+		w.Header().Set("Retry-After", itoa(retry))
+	}
+	// 内部诊断（at.Error）只落日志，绝不返回客户端——它含源名/密钥/上游真名。
+	writeJSON(w, code, map[string]any{
+		"type":  "error",
+		"error": map[string]any{"type": upstreamFailType(code, norm), "message": msg},
+	})
+}
+
+// anthropicAPIError Anthropic 形状的错误响应
+//
+// Anthropic 客户端按 "type":"error" 分派，且**不认** OpenAI 的
+// {"error":{"message":..,"type":..,"code":<int>}} 形状：
+// 顶层缺 type 时官方 SDK 会抛出「unexpected response shape」，
+// 用户看到的是一条无法定位的解析错误，而不是我们写的原因。
+//
+// 改造前 /v1/messages 的前置校验（JSON 解析失败、日限额、余额门、
+// 选源失败）全部走的 clientAPIError（OpenAI 形状），属于同一类问题。
+func anthropicAPIError(w http.ResponseWriter, code int, msg, typ string) {
+	if typ == "" {
+		typ = errorTypeForStatus(code)
+	}
+	if code == 429 {
+		if w.Header().Get("Retry-After") == "" {
+			w.Header().Set("Retry-After", "60")
+		}
+	}
+	writeJSON(w, code, anthropicErrorBody{Type: "error", Error: anthropicErrorDetail{Type: typ, Message: msg}})
+}
+
+// anthropicErrorBody Anthropic 错误响应体
+//
+// 用结构体而不是 map：Go 的 json.Marshal 对 map 按键名字母序输出，
+// 会把 {"type":"error","error":{...}} 排成 {"error":{...},"type":"error"}。
+// 语义等价，但官方 SDK 的抓包/日志对照会显得不一致，且部分严格客户端
+// 按「首个键必须是 type」的假设做快速分派。结构体按声明顺序序列化。
+type anthropicErrorBody struct {
+	Type  string               `json:"type"`
+	Error anthropicErrorDetail `json:"error"`
+}
+
+// anthropicErrorDetail Anthropic 错误详情（无数字 code 字段，与官方一致）
+type anthropicErrorDetail struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
+// anthropicStream 流式转发 + 失败收尾
+//
+// 返回 true 表示本次已判失败并写入了错误事件。
+func anthropicStream(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client) bool {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		clientAPIError(w, "服务器不支持流式响应", 500, "internal_server_error")
+		return true
+	}
+	out := app.PipeStreamRep(w, flusher, at.StreamBody, false, true,
+		strings.ToLower(strOf(res.Source, "protocol")), model, nil)
+	at.StreamBody.Close()
+	if !streamFailed(out) {
+		return false
+	}
+	code := streamFailCode(at)
+	writeStreamError(w, flusher, false, true,
+		streamErrorMessage(streamFailReason(out), code),
+		upstreamFailType(code, at.UpstreamCodeNorm), code)
+	return true
+}

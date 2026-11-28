@@ -3,37 +3,18 @@ package httpsrv
 
 import (
 	"aiapigo/internal/app"
-	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 )
 
 // handleV1 /v1 入口
 func (s *Server) handleV1(w http.ResponseWriter, r *http.Request) {
-	// CORS：与 PHP cors_headers() 一致
-	h := w.Header()
-	h.Set("Access-Control-Allow-Origin", "*")
-	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, x-api-key, anthropic-version")
-	h.Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-	if r.Method == http.MethodOptions {
-		w.WriteHeader(http.StatusNoContent)
+	if applyV1CORS(w, r) {
 		return
 	}
-
-	route := strings.ToLower("/" + strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1"), "/"))
-	if route == "/" {
-		route = "/" + strings.ToLower(strings.Trim(r.URL.Query().Get("route"), "/"))
-		if route == "/" {
-			route = "/"
-		}
-	}
-
-	// 鉴权
-	key := app.ExtractClientKey(r.Header.Get("Authorization"), r.Header.Get("x-api-key"))
-	client := s.App.AuthBearer(key)
-	if client == nil {
-		clientAPIError(w, "无效的 API 密钥：请在 Authorization 头使用 Bearer 格式，或在 x-api-key 头中携带密钥", 401, "invalid_api_key")
+	route := v1Route(r)
+	client, ok := s.v1Auth(w, r, route)
+	if !ok {
 		return
 	}
 
@@ -61,7 +42,67 @@ func (s *Server) handleV1(w http.ResponseWriter, r *http.Request) {
 		s.handleCountTokens(w, r, client)
 		return
 	}
-	clientAPIError(w, "接口不存在: "+route, 404, "not_found")
+	clientAPIError(w, "接口不存在: "+route+"（聊天为 /v1/chat/completions，Responses 为 /v1/responses，Anthropic 为 /v1/messages）", 404, "not_found")
+}
+
+// applyV1CORS 写 /v1 的 CORS 头（与 PHP cors_headers() 一致）
+//
+// 返回 true 表示这是预检请求、已处理完毕，调用方应直接 return。
+func applyV1CORS(w http.ResponseWriter, r *http.Request) bool {
+	h := w.Header()
+	h.Set("Access-Control-Allow-Origin", "*")
+	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, x-api-key, anthropic-version")
+	h.Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	return false
+}
+
+// v1Route 从请求里解析出 /v1 之后的子路由（小写、带前导斜杠）
+//
+// 两种写法都支持：
+//
+//	/v1/chat/completions       路径式
+//	/v1?route=chat/completions 查询参数式（老客户端）
+func v1Route(r *http.Request) string {
+	route := strings.ToLower("/" + strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1"), "/"))
+	if route != "/" {
+		return route
+	}
+	if q := strings.Trim(r.URL.Query().Get("route"), "/"); q != "" {
+		return "/" + strings.ToLower(q)
+	}
+	return "/"
+}
+
+// v1Auth /v1 鉴权，返回 (客户端, 是否继续)
+//
+// 单独成函数的原因：鉴权发生在路由分派**之前**，此时还不知道客户端用的是
+// 哪种协议。但错误体的形状必须与协议匹配——Anthropic 客户端只认顶层
+// type:error，给它 OpenAI 形状会抛「unexpected response shape」，
+// 用户看到的是一条无法定位的解析错误，而不是「密钥无效」。
+//
+// 因此按 route 判断协议后再选错误形状，这段判定逻辑集中在这里。
+func (s *Server) v1Auth(w http.ResponseWriter, r *http.Request, route string) (*app.Client, bool) {
+	key := app.ExtractClientKey(r.Header.Get("Authorization"), r.Header.Get("x-api-key"))
+	client := s.App.AuthBearer(key)
+	if client != nil {
+		return client, true
+	}
+	const msg = "无效的 API 密钥：请在 Authorization 头使用 Bearer 格式，或在 x-api-key 头中携带密钥"
+	if isAnthropicRoute(route) {
+		anthropicAPIError(w, 401, msg, "invalid_api_key")
+		return nil, false
+	}
+	clientAPIError(w, msg, 401, "invalid_api_key")
+	return nil, false
+}
+
+// isAnthropicRoute 该路由是否由 Anthropic 协议客户端调用
+func isAnthropicRoute(route string) bool {
+	return route == "/messages" || route == "/messages/count_tokens"
 }
 
 // handleModels /v1/models
@@ -92,86 +133,4 @@ func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request, c *ap
 	writeJSON(w, 200, app.AnthropicCountTokensResponse(body))
 }
 
-// ---------------------------------------------------------------- 工具
 
-// 错误响应体（OpenAI 兼容形状）
-//
-// 用结构体而非 map：Go 的 json.Marshal 对 map 按键名字母序输出，
-// 而 PHP 保持定义顺序。用 map 会让响应变成 code/message/type，
-// 与 PHP 的 message/type/code 字节不同（语义等价，但字节对拍会失败，
-// 且严格依赖键序的客户端会出问题）。结构体字段按声明顺序序列化，与 PHP 一致。
-type errorBody struct {
-	Message string `json:"message"`
-	Type    string `json:"type"`
-	Code    int    `json:"code"`
-}
-
-type errorResponse struct {
-	Error errorBody `json:"error"`
-}
-
-// writeJSON 输出 JSON 响应
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		http.Error(w, `{"error":{"message":"内部错误","type":"internal_server_error"}}`, 500)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(code)
-	w.Write(b)
-}
-
-// clientAPIError 客户端错误响应（OpenAI 兼容形状）
-//
-// 键序与 PHP client_api_error 一致：message → type → code
-func clientAPIError(w http.ResponseWriter, msg string, code int, typ string) {
-	writeJSON(w, code, errorResponse{
-		Error: errorBody{Message: msg, Type: typ, Code: code},
-	})
-}
-
-func decodeJSONBody(r *http.Request) (map[string]any, error) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
-	if err != nil {
-		return nil, err
-	}
-	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, err
-	}
-	return m, nil
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
-}
-
-func strOf(m map[string]any, k string) string {
-	v, ok := m[k]
-	if !ok || v == nil {
-		return ""
-	}
-	if s, ok := v.(string); ok {
-		return s
-	}
-	return ""
-}

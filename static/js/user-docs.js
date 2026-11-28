@@ -143,6 +143,19 @@
         遇到 <code>429</code> 请按响应头 <code>Retry-After</code> 的秒数退避重试；
         遇到 <code>402</code>/<code>403</code> 请先在「钱包」页确认余额，或联系管理员调整额度。
       </p>
+      <p class="hint" style="margin:10px 0 0;">
+        <strong>流式调用（stream: true）的错误提示：</strong>
+        流式响应的 HTTP 状态码在开始输出时就已确定，之后发生的上游错误
+        只能以「流内错误事件」的形式送达：
+      </p>
+      <ul class="hint" style="margin:6px 0 0;padding-left:20px;">
+        <li><code>chat</code> 协议：<code>data: {"error":{"message":"…","type":"…","code":"…"}}</code>，随后紧跟 <code>data: [DONE]</code>；</li>
+        <li><code>responses</code> / <code>messages</code>（Anthropic）协议：<code>event: error</code> + <code>{"type":"error","error":{…}}</code>。</li>
+      </ul>
+      <p class="hint" style="margin:6px 0 0;">
+        收到这类事件时本次生成<strong>没有完成</strong>，已收到的内容不完整，
+        请按 <code>error.message</code> 里的说明处理后重试，不要把它当作正常结束。
+      </p>
     </div>`;
 
   // 顺序：峰谷（对所有人可见）→ 等级结算（仅公开模式）→ 错误码

@@ -8,31 +8,126 @@ import (
 	"strings"
 )
 
+// anthropicWriteSuccess 成功路径输出（流式转发 / 非流式协议转换）
+func (s *Server) anthropicWriteSuccess(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, stream bool) {
+	if stream && at.StreamBody != nil {
+		anthropicStream(w, res, at, model, c)
+		return
+	}
+	// 非流式：chat → anthropic 形状
+	var up map[string]any
+	if err := json.Unmarshal(at.Body, &up); err != nil {
+		WriteJSONRaw(w, at.HTTP, at.Body)
+		return
+	}
+	out, _ := json.Marshal(app.ChatToAnthropicResponse(up))
+	WriteJSONRaw(w, http.StatusOK, out)
+}
+
+// anthropicFailLog 失败时写日志
+//
+// 对外只给脱敏文案，内部诊断（含源名/密钥/上游真名）只落日志——
+// 这里原先直接把 res.Result.Error 返回给 Anthropic 客户端，属于信息泄露。
+func (s *Server) anthropicFailLog(res *app.FailoverResult, c *app.Client, model string, stream bool) {
+	at := res.Result
+	if at == nil || at.Error == "" {
+		return
+	}
+	code := 502
+	if at.HTTP >= 400 {
+		code = at.HTTP
+	}
+	s.logFailure(res, c, model, stream, code, at.Error, at.Body, qualityMeta{})
+}
+
+// anthropicQuotaGate 客户端日限额 + 余额门
+//
+// 与 handleChat 口径一致：此前 Anthropic 端点漏了日限额这一步，
+// 同一把密钥走 /v1/messages 可以绕过 daily_limit，而 /v1/chat/completions 会拦。
+//
+// 返回 false 表示已写出错误响应。
+func (s *Server) anthropicQuotaGate(w http.ResponseWriter, c *app.Client) bool {
+	daily := intOfMap(c.Key, "daily_limit")
+	if daily > 0 && s.App.ClientUsedToday(c.KeyID) >= daily {
+		anthropicAPIError(w, 429, "已达今日请求上限，请明天再来或联系管理员提高上限", "rate_limit_exceeded")
+		return false
+	}
+	if daily > 0 {
+		s.App.RateHit("client:"+itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
+	}
+	if gate := s.App.BillingGate(c); gate != nil {
+		anthropicAPIError(w, gate.Code, gate.Message, gate.Type)
+		return false
+	}
+	return true
+}
+
+// anthropicSelectSource 选源并把实际模型名写回请求体
+//
+// 返回 (源, 模型名, 是否继续)。返回 false 表示已写出错误响应。
+func (s *Server) anthropicSelectSource(w http.ResponseWriter, chatBody map[string]any, bare string, c *app.Client) (map[string]any, string, bool) {
+	ctx := app.SelectCtx{
+		KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask,
+		RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
+	}
+	if bare == "" || strings.EqualFold(bare, "auto") {
+		picked, m := s.App.PickRandomSource(ctx)
+		if picked == nil {
+			anthropicAPIError(w, 503, "没有可用的 API 源（可能全部禁用或已限流），请稍后重试", "no_source_available")
+			return nil, "", false
+		}
+		chatBody["model"] = m
+		return picked, m, true
+	}
+	picked := s.App.PickSource(bare, ctx)
+	if picked == nil {
+		anthropicAPIError(w, 503, "模型 \""+bare+"\" 没有可用的 API 源（不存在、已禁用或已限流），请核对模型名或稍后重试", "no_source_available")
+		return nil, "", false
+	}
+	chatBody["model"] = bare
+	return picked, bare, true
+}
+
+// anthropicPrepare 协议结构校验 → 参数分级拒绝 → 思考语义翻译
+//
+// 三步的顺序与 chat 端点完全一致（见 chat_prepare.go），错误形状换成
+// Anthropic 的。返回 false 表示已写出错误响应。
+func (s *Server) anthropicPrepare(w http.ResponseWriter, chatBody map[string]any, src map[string]any, model string, c *app.Client) (map[string]any, bool) {
+	// 模块 C：协议结构校验
+	if rules := s.App.ProtocolValidate(chatBody, nil); len(rules) > 0 {
+		if reject := s.App.ProtocolEnforceReject(rules, chatBody["messages"].([]any)); reject != "" {
+			anthropicAPIError(w, 400, reject, "invalid_tool_call_structure")
+			return nil, false
+		}
+	}
+	// 模块 D：P3 参数分级拒绝
+	if reason := s.App.ParamGuardRejectReason(chatBody, src, model); reason != "" {
+		anthropicAPIError(w, 400, reason, "unsupported_parameter")
+		return nil, false
+	}
+	upBody, thinkReject := s.App.PrepareUpstreamRequestEx(chatBody, src, model, c)
+	if thinkReject != "" {
+		// type 与 chat 端点对齐为 thinking_not_supported：此前这里用
+		// invalid_request_error，同一语义在两条端点上报不同 type，
+		// 客户端按 type 分支时行为不一致。
+		anthropicAPIError(w, 400, thinkReject, "thinking_not_supported")
+		return nil, false
+	}
+	return upBody, true
+}
+
 // handleAnthropicMessages /v1/messages（Anthropic 客户端协议）
 func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request, c *app.Client) {
 	body, err := decodeJSONBody(r)
 	if err != nil {
-		clientAPIError(w, "请求体必须是合法的 JSON", 400, "invalid_request_error")
+		anthropicAPIError(w, 400, "请求体必须是合法的 JSON", "invalid_request_error")
 		return
 	}
 
 	// Anthropic 请求 → chat 形状（内部统一按 chat 处理）
 	chatBody := AnthropicToChat(body)
 
-	// 客户端日限额：与 handleChat 口径一致。
-	// 此前 Anthropic 端点漏了这一步，同一把密钥走 /v1/messages 可以绕过
-	// daily_limit —— 而 /v1/chat/completions 会拦。
-	daily := intOfMap(c.Key, "daily_limit")
-	if daily > 0 && s.App.ClientUsedToday(c.KeyID) >= daily {
-		clientAPIError(w, "已达今日请求上限", 429, "rate_limit_exceeded")
-		return
-	}
-	if daily > 0 {
-		s.App.RateHit("client:"+itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
-	}
-
-	if gate := s.App.BillingGate(c); gate != nil {
-		clientAPIError(w, gate.Message, gate.Code, gate.Type)
+	if !s.anthropicQuotaGate(w, c) {
 		return
 	}
 
@@ -45,59 +140,13 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	bare, tier := s.App.SplitModelPrefix(rawModel)
 	isAuto := bare == "" || strings.EqualFold(bare, "auto")
 
-	var src map[string]any
-	model := bare
-	if isAuto {
-		picked, m := s.App.PickRandomSource(app.SelectCtx{
-			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
-		})
-		if picked == nil {
-			clientAPIError(w, "没有可用的 API 源", 503, "no_source_available")
-			return
-		}
-		src, model = picked, m
-		chatBody["model"] = m
-	} else {
-		picked := s.App.PickSource(bare, app.SelectCtx{
-			KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
-		})
-		if picked == nil {
-			clientAPIError(w, "模型 \""+bare+"\" 没有可用的 API 源", 503, "no_source_available")
-			return
-		}
-		src = picked
-		chatBody["model"] = bare
-	}
-
-	// 模块 C：协议结构校验（与 chat 端点一致）
-	protocolRules := s.App.ProtocolValidate(chatBody, nil)
-	if len(protocolRules) > 0 {
-		if reject := s.App.ProtocolEnforceReject(protocolRules, chatBody["messages"].([]any)); reject != "" {
-			writeJSON(w, 400, map[string]any{
-				"type":  "error",
-				"error": map[string]any{"type": "invalid_tool_call_structure", "message": reject},
-			})
-			return
-		}
-	}
-	// 模块 D：P3 参数分级拒绝
-	if reason := s.App.ParamGuardRejectReason(chatBody, src, model); reason != "" {
-		writeJSON(w, 400, map[string]any{
-			"type":  "error",
-			"error": map[string]any{"type": "unsupported_parameter", "message": reason},
-		})
+	src, model, ok := s.anthropicSelectSource(w, chatBody, bare, c)
+	if !ok {
 		return
 	}
 
-	upBody, thinkReject := s.App.PrepareUpstreamRequestEx(chatBody, src, model, c)
-	if thinkReject != "" {
-		writeJSON(w, 400, map[string]any{
-			"type": "error",
-			"error": map[string]any{
-				"type":    "invalid_request_error",
-				"message": thinkReject,
-			},
-		})
+	upBody, ok := s.anthropicPrepare(w, chatBody, src, model, c)
+	if !ok {
 		return
 	}
 	// Anthropic 端点同样传会话头：SessionFingerprint 读的是 chat 形状的
@@ -105,42 +154,9 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto,
 		sessionHeaders(r))
 	if res.Result == nil || !res.Result.OK {
-		code := 502
-		// 与 handleChat 同口径：对外只给脱敏文案，内部诊断只落日志。
-		// 这里原先直接把 res.Result.Error（含源名/密钥/上游真名）返回给
-		// Anthropic 客户端，属于同一处信息泄露。
-		msg := "上游请求失败，请稍后重试"
-		if res.Result != nil {
-			if res.Result.HTTP >= 400 {
-				code = res.Result.HTTP
-			}
-			if res.Result.ClientMessage != "" {
-				msg = res.Result.ClientMessage
-			}
-		}
-		if res.Result != nil && res.Result.Error != "" {
-			s.logFailure(res, c, model, stream, code, res.Result.Error, res.Result.Body, qualityMeta{})
-		}
-		writeJSON(w, code, map[string]any{
-			"type":  "error",
-			"error": map[string]any{"type": "upstream_error", "message": msg},
-		})
+		s.anthropicFailLog(res, c, model, stream)
+		anthropicFail(w, res, model, stream, c)
 		return
 	}
-	at := res.Result
-	if stream && at.StreamBody != nil {
-		flusher, _ := w.(http.Flusher)
-		app.PipeStreamRep(w, flusher, at.StreamBody, false, true,
-			strings.ToLower(strOf(res.Source, "protocol")), model, s.App.RepCfgFor(c.Key))
-		at.StreamBody.Close()
-		return
-	}
-	// 非流式：chat → anthropic 形状
-	var up map[string]any
-	if err := json.Unmarshal(at.Body, &up); err != nil {
-		WriteJSONRaw(w, at.HTTP, at.Body)
-		return
-	}
-	out, _ := json.Marshal(app.ChatToAnthropicResponse(up))
-	WriteJSONRaw(w, http.StatusOK, out)
+	s.anthropicWriteSuccess(w, res, res.Result, model, c, stream)
 }

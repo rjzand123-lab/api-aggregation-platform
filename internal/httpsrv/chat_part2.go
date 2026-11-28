@@ -46,6 +46,12 @@ func classifyErrorSource(at *app.AttemptResult, code int) string {
 		// 上游确实返回了错误码，我们透传 → 上游来源
 		return app.ErrSourceUpstream
 	}
+	// 上游 2xx 但报错（业务错误信封 / 流内错误帧）：错误是上游给的，
+	// 不是本站拒绝。判成 platform 会让后台「失败来源」统计把上游问题
+	// 记到本站头上，排查时先查自己的配置，方向就错了。
+	if at.UpstreamCodeNorm != "" || at.UpstreamCode != "" {
+		return app.ErrSourceUpstream
+	}
 	// 上游成功但后续环节失败（如流式解析），归为本站
 	_ = code
 	return app.ErrSourcePlatform

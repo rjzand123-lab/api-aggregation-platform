@@ -40,38 +40,20 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 		w.Header().Set("Retry-After", itoa(retry))
 	}
 
-	logMsg := at.Error
-	if logMsg == "" {
-		logMsg = strings.TrimSpace(string(at.Body))
-	}
-	if logMsg == "" {
-		logMsg = "上游返回 HTTP " + itoa(code)
-	}
-	// 上游真实报错原文只写日志（调试开关打开时），不再拼进客户端可见文案。
-	// 管理员排查要的正是这段原文，而它对终端用户毫无用处、只会泄露内部细节。
-	if DebugEnabled() {
-		if raw := upstreamRawError(at.Body); raw != "" {
-			logMsg += "｜上游原文：" + raw
-		}
-	}
-
-	clientMsg := at.ClientMessage
-	if clientMsg == "" {
-		clientMsg = "上游请求失败，请稍后重试"
-	}
+	logMsg := failureLogMessage(at, code)
+	clientMsg := failureClientMessage(at, model)
 
 	// 模块 E：响应状态（失败路径）
 	s.applyResponseState(bag, at, stream, r, false, app.Usage{}, "", nil)
 	qmeta.Quality = bag.Snapshot()
 	// 上游失败也要落日志（否则日志里看不到失败请求）
 	s.logFailure(res, c, model, stream, code, logMsg, at.Body, qmeta)
-	writeJSON(w, code, map[string]any{
-		"error": map[string]any{
-			"message": clientMsg,
-			"type":    "upstream_error",
-			"code":    code,
-		},
-	})
+
+	// error.type 必须与状态码语义一致，否则客户端 SDK 的重试策略会失准：
+	// 上游回 429 时若仍写 upstream_error，SDK 会认为「不是限流」而立刻重试，
+	// 把已经限流的上游再打一遍。这里优先用上游归一码（最精确），
+	// 取不到时按状态码派生（见 errcodes.go 的 upstreamFailType）。
+	writeClientError(w, code, clientMsg, upstreamFailType(code, at.UpstreamCodeNorm))
 }
 
 // chatWriteStream 流式输出路径
@@ -105,6 +87,18 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 	if outcome.ToolCalls > 0 {
 		bag.ToolCalls(outcome.ToolCalls)
 	}
+
+	// 上游在流内报错（Trae event:error / 豆包 STREAM_ERROR / Qoder error）：
+	// 必须让客户端看见，并按失败记账。
+	//
+	// 此前 outcome.ErrMsg 被采集了却**没有任何地方读**，于是
+	// 「HTTP 200 + 半截正文 + 正常 [DONE]」被当成成功，还照常扣费。
+	// 详见 streamfail.go 的模块注释。
+	if streamFailed(outcome) {
+		s.chatStreamFailure(w, r, res, at, model, isResponses, bag, qmeta, outcome)
+		return
+	}
+
 	s.applyResponseState(bag, at, true, r, outcome.WroteAny, outcome.Usage, outcome.Head, reqBody)
 	qmeta.Quality = bag.Snapshot()
 	s.finishLog(res, at, model, true, true, outcome.Usage, ttft, qmeta)
@@ -116,6 +110,27 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 // 聚合成 chat.completion，否则会把原始私有帧直接吐给客户端。
 func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, isResponses bool, bag *app.QualityBag, qmeta qualityMeta, reqBody map[string]any) {
 	at.Body = s.App.NormalizeNonStream(at.Body, strings.ToLower(strOf(res.Source, "protocol")), model)
+
+	// 上游 HTTP 200 但用错误信封报失败（Trae 4026/4008、豆包 710022004 等）。
+	//
+	// 必须在**归一之后**判定：Trae/Qoder 即使 stream=false 也回 SSE，
+	// 归一前是一段事件流，看不出里面是错误帧；归一后才是标准 error 信封。
+	//
+	// 改造前这类响应会带着 200 状态码透传给客户端，并被计费——
+	// 用户拿到「成功」但内容是错误，平台还照收钱。现在按失败处理：
+	// 正确的错误码 + 可操作文案 + 不扣费。
+	// 用严格结构判定（IsDefiniteErrorEnvelope），不能用带关键词的
+	// ResponseIsErrorEnvelope：后者会把「正文里恰好出现 4026」的正常回复
+	// 判成失败——用户问「4026 是什么意思」就会触发。
+	if app.IsDefiniteErrorEnvelope(at.Body) {
+		at.OK = false
+		at.UpstreamCode, at.UpstreamCodeNorm = app.UpstreamCodePair(at.Body)
+		// 文案由 chatWriteFailure 按归一码从登记表取（含「怎么做」），
+		// 这里不另写一份，避免两处文案分叉。
+		s.chatWriteFailure(w, r, res, at, res.Client, model, false, bag, qmeta)
+		return
+	}
+
 	app.WriteChatResponse(w, at, isResponses, false)
 
 	// 非流式：从响应体提取 usage 后写日志与扣费

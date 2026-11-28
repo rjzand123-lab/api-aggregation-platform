@@ -36,6 +36,7 @@ package app
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 )
 
 // 响应状态常量（取值与 request_logs.response_state 的注释一致）
@@ -122,6 +123,47 @@ func (a *App) ResponseStateClassify(in ResponseStateInput) string {
 		state = RespClientAbort
 	}
 	return state
+}
+
+// IsDefiniteErrorEnvelope 是否「确定是错误信封」（严格结构判定）
+//
+// 与 ResponseIsErrorEnvelope 的区别：后者带业务码关键词匹配，
+// 给**日志分类**用（误判只是标签不准）。本函数用于**决定是否判失败、
+// 是否扣费**，误判代价完全不同——把正常回复判成失败会让用户拿不到内容。
+//
+// 因此这里只认结构，不认关键词：
+//
+//	有 error 键           且  没有 choices / output 键   → 是错误信封
+//
+// 为什么排除 choices：正常 chat.completion 一定有 choices，而错误信封没有。
+// 用户问「4026 是什么意思」时，回复正文里就会出现 4026——
+// 用关键词匹配会把这条正常回复判成失败，这正是必须收紧的原因。
+func IsDefiniteErrorEnvelope(body []byte) bool {
+	if len(body) == 0 {
+		return false
+	}
+	var doc map[string]any
+	if json.Unmarshal(body, &doc) != nil {
+		return false
+	}
+	if _, hasErr := doc["error"]; !hasErr {
+		return false
+	}
+	// 正常完成响应一定带 choices（chat）或 output（responses）
+	if _, has := doc["choices"]; has {
+		return false
+	}
+	if _, has := doc["output"]; has {
+		return false
+	}
+	// 错误信封的 error 必须是非空对象/字符串
+	switch v := doc["error"].(type) {
+	case map[string]any:
+		return len(v) > 0
+	case string:
+		return strings.TrimSpace(v) != ""
+	}
+	return false
 }
 
 // ResponseIsErrorEnvelope 是否「上游 2xx + 错误信封」
