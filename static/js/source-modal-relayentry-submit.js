@@ -36,8 +36,20 @@ document.getElementById('src-form').addEventListener('submit', async ev => {
       if (!kv) return;
       const noteEl = el.querySelector('.skey-note');
       const onEl = el.querySelector('.skey-on');
+      // **必须回传原有 id（2026-11-28 修复）**
+      //
+      // 原来这里硬编码 id: 0，后端 saveSourceKeys 见到 id<=0 就走 INSERT，
+      // 于是每次保存都「插入新行 + 删除旧行」：
+      //
+      //   · source_keys.id 全部变化 → 历史 request_count/success_count 归零
+      //   · enabled 状态随之重置（新行按本次复选框的值，看似正常）
+      //   · 更要紧的是 source_key_owners 等按 id 关联的表全部指向失效行
+      //
+      // 账号行渲染时已带 data-key-id（见 source-modal-relayentry-row.js），
+      // 这里取回来即可让后端走 UPDATE 分支，保住 id 与全部历史。
+      const keyId = +(el.dataset.keyId || 0);
       keys.push({
-        id: 0,
+        id: keyId,
         note: noteEl ? noteEl.value.trim() : '',
         key_value: kv,
         enabled: (onEl && onEl.checked) ? 1 : 0,

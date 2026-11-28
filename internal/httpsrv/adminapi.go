@@ -41,6 +41,7 @@ var adminRoutes = map[string]bool{
 	"source_toggle": true, "source_clone": true,
 	"source_fetch_models": true, "source_test": true, "source_key_test": true, "balance": true, "source_speed_test": true, "source_probe_thinking": true,
 	"source_probe_input_budget": true,
+	"source_key_list": true, "source_key_toggle": true, "source_keys_toggle_all": true,
 	"models": true, "model_save": true, "model_toggle": true,
 	"register_status": true, "register_set": true,
 	"session_settings": true, "session_set": true,
@@ -112,6 +113,9 @@ var adminReadOnlyRoutes = map[string]bool{
 	"geminicli_creds_check": true, "geminicli_probe": true, "iflow_probe": true,
 	"trae_probe": true, "trae_credits": true, "trae_rates": true,
 	"relay_credits_settings": true, "relay_checkin_settings": true,
+	// 上游密钥列表：纯只读查询（管理端打开「密钥管理」时拉取）。
+	// 同组的 toggle / toggle_all 是写操作，**不在此登记**（必须 POST）。
+	"source_key_list": true,
 }
 
 // 说明：trae_test_account（单账号真实对话测试）**故意不登记在只读白名单**，

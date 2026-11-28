@@ -7,7 +7,8 @@
 
 /* ---------- 多密钥行 ---------- */
 .modal-src .skey-row {
-  display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto;
+  /* 2026-11-28：末列从 auto auto 扩成 auto auto auto，容纳新增的「启停」按钮 */
+  display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto auto;
   gap: 8px; align-items: center; margin: 0 0 8px;
   padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 9px;
 }
@@ -20,7 +21,14 @@
   font-size: 11.5px; color: var(--ink-dim); white-space: nowrap; cursor: pointer;
 }
 .modal-src .skey-row .skey-en input { width: 14px; height: 14px; margin: 0; accent-color: var(--amber); }
-.modal-src .skey-row .skey-del { grid-column: 4; grid-row: 1; white-space: nowrap; }
+.modal-src .skey-row .skey-toggle { grid-column: 4; grid-row: 1; white-space: nowrap; }
+.modal-src .skey-row .skey-del { grid-column: 5; grid-row: 1; white-space: nowrap; }
+/* 已禁用的账号：整行降透明度并划线，一眼看出「相当于不存在」
+   （数据仍在库里，只是不参与选源与轮换）。
+   不用 display:none：管理员必须能看到它才能重新启用。 */
+.modal-src .skey-row.is-disabled { opacity: .55; }
+.modal-src .skey-row.is-disabled .skey-val { text-decoration: line-through; }
+.modal-src .skey-row.is-disabled .skey-toggle { color: var(--green, #4dd4ac); }
 /* 反代凭据行的账号信息（身份标签 + 积分）：换行显示在凭据框下方，
    避免一大串 JSON 挤在同一行时看不出是哪个账号、还剩多少积分（空内容由 JS 整块隐藏） */
 .modal-src .skey-row .skey-meta {

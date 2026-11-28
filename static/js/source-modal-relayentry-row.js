@@ -57,6 +57,11 @@ const SourceModalRelayEntryRow = (() => {
           <span class="skey-credit-detail" data-credit-detail style="display:none;"></span>
         </span>
         <label class="skey-en"><input type="checkbox" class="skey-on" ${k.enabled === false ? '' : 'checked'}>启用</label>
+        <!-- 单独启停（2026-11-28）：不走整弹窗保存，点一下立即生效。
+             禁用的账号「相当于不存在」——不参与选源与轮换，但数据保留。 -->
+        <button type="button" class="btn sm ghost skey-toggle"
+                data-enabled="${k.enabled === false ? '0' : '1'}"
+                title="${k.enabled === false ? '重新启用该账号，立即恢复参与转发' : '禁用后该账号不参与转发（数据保留，可随时恢复）'}">${k.enabled === false ? '启用' : '禁用'}</button>
         <button type="button" class="btn sm danger skey-del">删除</button>
       </div>`;
   }

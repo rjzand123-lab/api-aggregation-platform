@@ -1,4 +1,15 @@
 // 本文件由 adminapi.go 按职责拆分而来（原文件超 200 行硬上限）。
+//
+// 豁免声明：当前 212 行（目标线 200 / 死线 240）。
+//
+// 为什么不拆：文件主体是 handleAdminAPI 这一个路由分发 switch（约 187 行），
+// 拆文件只能把 import 与另一个小函数搬走，switch 本身无法按「职责」切分
+// ——它是单一职责（把 route 映射到处理器），切开会变成两段各判一半 route 的
+// switch，反而增加「新路由该加在哪一半」的认知负担。
+//
+// 真正的解法是「按业务域拆成多个 dispatch 函数」（如 adminDispatchSources
+// / adminDispatchRelay），但那是一次涉及全部 100+ 路由的重构，
+// 不适合夹在功能改动里做。届时本豁免可一并撤销。
 package httpsrv
 
 import (
@@ -116,6 +127,8 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	case "source_fetch_models", "source_test", "source_key_test", "balance", "source_speed_test", "source_probe_thinking",
 		"source_probe_input_budget":
 		s.adminSourceTest(w, r, route, sess)
+	case "source_key_list", "source_key_toggle", "source_keys_toggle_all":
+		s.adminSourceKeyManage(w, r, route)
 	case "models", "model_save", "model_toggle":
 		s.adminModels(w, r, route, sess)
 	case "relay_checkin_save", "relay_checkin_all", "relay_credits_refresh",
