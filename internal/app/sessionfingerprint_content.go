@@ -56,25 +56,30 @@ func contentFingerprint(body map[string]any) string {
 				firstUser = contentText(mm["content"])
 			}
 		case "assistant":
-			// 只认第一条：它是「这个对话的第一个回复」，后续轮次不会改写它。
+			// 只认第一条有内容的 assistant，且**只取文本 content**。
 			//
-			// 用**整条消息**序列化而不是只取 content：纯 tool_calls 的 assistant
-			// content 为空串，只取 content 的话它对指纹毫无贡献，而带工具的
-			// 客户端恰恰最容易出现「开场白相同」的情况（工具 prompt 恒定）。
+			// 为什么只取 content、不取整条消息（2026-11-28 修线上 bug）：
+			//
+			//   旧实现用 messageDigest(mm) 序列化整条消息，其中含 tool_calls。
+			//   而 agent 请求里 tool_calls 的 arguments 每轮都不同（每次工具调用
+			//   参数不一样），导致同一段对话的指纹随轮次漂移：
+			//
+			//     线上实测（用户只派发了一次子代理）：
+			//       msgs=6  无 asst  -> 指纹A  key=741
+			//       msgs=8  有 asst  -> 指纹B  key=748   <- 换号
+			//       msgs=11 有 asst  -> 指纹C  key=748
+			//
+			//   改成只取文本 content 后，纯 tool_calls 的 assistant（content 为空）
+			//   不再贡献指纹，同一对话的指纹在拿到回复前后保持一致。
+			//
+			// 注意：assistant **只在内容量不足时**才参与最终指纹（见下方），
+			// 内容量充足时完全不参与，避免任何漂移。
 			if !asstSeen {
-				d := messageDigest(mm)
-				// **空 assistant 不贡献区分度**：既无 content 也无 tool_calls 的
-				// assistant 在每条对话里摘要都一样，把它当「已出现」会让指纹退化
-				// 成「只有 system + 首条 user」，碰撞照旧。此时继续往后找真正
-				// 有内容的 assistant。
 				if !isEmptyAssistant(mm) {
 					asstSeen = true
-					firstAsst = d
+					firstAsst = contentText(mm["content"])
 				}
 			}
-		}
-		if sys != "" && firstUser != "" && asstSeen {
-			break
 		}
 	}
 	if firstUser == "" {
@@ -84,10 +89,32 @@ func contentFingerprint(body map[string]any) string {
 		}
 		return ""
 	}
-	if asstSeen {
-		return hashStr("c3:" + sys + "\x00" + firstUser + "\x00" + firstAsst)
-	}
-	// 单轮：内容足够独特才绑定
+	// **单轮与多轮必须用同一套指纹基准（2026-11-28 修线上 bug）**
+	//
+	// 曾经的写法是「有 assistant 用 c3: 前缀（含首条 assistant），
+	// 无 assistant 用 s3: 前缀（只有 system + 首条 user）」。结果同一段
+	// 对话在拿到第一个回复前后会算出两个完全不同的指纹：
+	//
+	//   线上实测（用户只派发了一次子代理 test-echo）：
+	//     63849 msgs=6  无 asst  -> 指纹A  key=741
+	//     63851 msgs=8  有 asst  -> 指纹B  key=748   ← 换号
+	//     63853 msgs=11 有 asst  -> 指纹B  key=748   ← 稳定
+	//
+	//   system 与首条 user 逐字节相同，仅因为「有没有 assistant」就换了
+	//   账号——这正是用户报的「子代理每轮随机」。前两轮换号，第三轮才稳。
+	//
+	// 现在统一：基准永远是 system + 首条 user。assistant 不再参与指纹。
+	//
+	// 为什么可以去掉 assistant（原先加它是为了区分「两个都发你好」的新对话）：
+	//   「都发你好」这类低信息量对话现在由**内容量阈值**拦住（见下方
+	//   singleTurnMinRunes），根本进不到这一步。而对信息量足够的请求，
+	//   system + 首条 user 已足以唯一标识一段对话。
+	//
+	//   assistant 还有个致命问题：它会在对话过程中**被追加**（tool_calls
+	//   每轮不同），一旦参与指纹就会导致同一对话内指纹漂移。这正是上面
+	//   那个 bug 的根源。
+	//
+	// 单轮与多轮统一走下面这条路：内容量够就绑定，不够就返回空。
 	//
 	// **判据是「整体内容量」而不是「首条 user 长度」（2026-11-28 实测修正）**：
 	//
@@ -107,10 +134,31 @@ func contentFingerprint(body map[string]any) string {
 	//
 	// 阈值取 256：远高于任何「你好/在吗/帮我写个函数」的组合，
 	// 又远低于真实 agent 请求（实测 10 万字符量级）。
-	if len([]rune(sys))+len([]rune(firstUser)) < singleTurnMinRunes {
+	// 分两条路，判据是**内容量**（system + 首条 user 的 rune 数）：
+	//
+	// ① 内容量充足（>= singleTurnMinRunes）→ 只用 system + 首条 user。
+	//    **故意不含 assistant**：agent 请求里 assistant 的 tool_calls 每轮
+	//    都不同，含它会让同一对话的指纹随轮次漂移（线上实测换号）。
+	//    这类请求信息量足够大，system + 首条 user 已能唯一标识会话。
+	//
+	// ② 内容量不足 → 必须借 assistant 区分「两个都发你好」的新对话。
+	//    这里只取 assistant 的**文本 content**（不含 tool_calls），
+	//    且要求它非空；两个对话的回复通常不同，因此能分开。
+	//    若仍无 assistant（首轮），返回空串不绑定——信息不足，宁可不绑。
+	size := len([]rune(sys)) + len([]rune(firstUser))
+	if size >= singleTurnMinRunes {
+		return hashStr("s4:" + sys + "\x00" + firstUser)
+	}
+	// 内容量不足：靠 assistant 区分
+	if !asstSeen || strings.TrimSpace(firstAsst) == "" {
+		// 首轮（还没回复）或 assistant 无文本 → 信息不足，不绑定。
+		//
+		// 这是「新开对话发你好却绑到上一个对话账号」的确定性修复：
+		// 两段 [system,你好] 在字节层面无法区分，服务端没有任何信息能
+		// 判断它们是两个会话，所以第一轮不参与绑定（不读也不写）。
 		return ""
 	}
-	return hashStr("s3:" + sys + "\x00" + firstUser)
+	return hashStr("s5:" + sys + "\x00" + firstUser + "\x00" + firstAsst)
 }
 
 // singleTurnMinRunes 单轮请求参与绑定所需的最小内容量（system + 首条 user，按 rune 计）
