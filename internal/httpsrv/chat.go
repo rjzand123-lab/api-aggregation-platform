@@ -84,6 +84,14 @@ func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, src, upBody
 	// 一旦开始就无法再追加头。
 	s.annotateExtraGrant(w, c, src)
 
+	// 会话头观测（调试开启时才写）：把「客户端到底发了哪些会话头」
+	// 留成证据，避免「以为框架会发、其实没发」导致子代理每轮随机换账号。
+	// 只在粘性/独占对该源生效时观测——关着的源这条日志毫无意义。
+	if s.App.SessionAffinityEnabled(src) || s.App.KeyExclusiveEnabled(src) {
+		sh := sessionHeaders(r)
+		s.observeSessionHeaders(sh, app.SessionFingerprint(sh, upBody), intOfAny(src, "id"))
+	}
+
 	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto,
 		sessionHeaders(r))
 
