@@ -89,23 +89,45 @@ func contentFingerprint(body map[string]any) string {
 	}
 	// 单轮：内容足够独特才绑定
 	//
-	// 阈值见 singleTurnMinRunes。不设阈值的话，「你好」「在吗」这类
-	// 通用开场会让所有新对话绑到同一个账号上——那正是原实现禁用单轮
-	// 绑定的原因，现在用长度判据把它精确地挡在门外。
-	if len([]rune(firstUser)) < singleTurnMinRunes {
+	// **判据是「整体内容量」而不是「首条 user 长度」（2026-11-28 实测修正）**：
+	//
+	// 最初用「首条 user >= 24 rune」当判据，线上真实数据直接打脸：
+	// 用户的子代理请求首条 user 是「调用一下子代理，我测试东西，随便弄一下
+	// 就好了」——22 rune，差 2 个字符就永远绑不上。用固定长度卡一个自然
+	// 语言句子，本来就是在赌用户怎么写提示词。
+	//
+	// 真正的区分信号是**整段请求的信息量**。对比线上实测：
+	//
+	//   新对话发「你好」:  system「你是助手。」+ user「你好」   ≈ 10 字符
+	//   真实子代理请求:    system 108KB + 5 条 system-reminder 注入 ≈ 108KB
+	//
+	// 两者差四个数量级。所以判据改为「system + 首条 user 的总长度」：
+	// 通用寒暄的内容量天然极小，具体任务（尤其带注入上下文的 agent 请求）
+	// 天然极大，不需要猜用户的措辞习惯。
+	//
+	// 阈值取 256：远高于任何「你好/在吗/帮我写个函数」的组合，
+	// 又远低于真实 agent 请求（实测 10 万字符量级）。
+	if len([]rune(sys))+len([]rune(firstUser)) < singleTurnMinRunes {
 		return ""
 	}
 	return hashStr("s3:" + sys + "\x00" + firstUser)
 }
 
-// singleTurnMinRunes 单轮请求参与绑定所需的最小 user 内容长度（按 rune 计）
+// singleTurnMinRunes 单轮请求参与绑定所需的最小内容量（system + 首条 user，按 rune 计）
 //
-// 取 24：实测「你好」「帮我写个函数」这类通用开场都远低于此，
-// 而子代理的真实任务描述（「检查 internal/app/foo.go 的实现」）通常超过。
+// 取 256。这个数字的来历（2026-11-28 用线上真实 payload 校准）：
 //
-// 这个阈值的意义是**区分「通用寒暄」与「具体任务」**，不是长度本身：
-// 具体任务天然更长，且不同任务的内容几乎不可能相同。
-const singleTurnMinRunes = 24
+//	新对话发「你好」       system「你是助手。」+ user「你好」        ≈ 10
+//	「帮我写个函数」        system 同上 + user 7 字                   ≈ 17
+//	真实 agent 单轮请求     system 108335 + user 22（实测 payload）  ≈ 108357
+//
+// 256 落在两簇之间极宽的空白地带，因此判据对措辞完全不敏感：
+// 无论用户怎么寒暄都不会误绑，无论任务描述多短只要带注入上下文就会绑定。
+//
+// 早期版本用「首条 user >= 24 rune」，被真实数据证伪：子代理提示词是
+// 22 rune 的自然语言句子，差 2 个字符就永远绑不上。用固定长度卡自然
+// 语言句子等于赌用户怎么写提示词，不可靠。
+const singleTurnMinRunes = 256
 
 // isEmptyAssistant assistant 消息是否「空」（既无文本也无 tool_calls）
 //
