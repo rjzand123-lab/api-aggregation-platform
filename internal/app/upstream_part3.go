@@ -69,6 +69,13 @@ func (a *App) ForwardOnceCtx(parent context.Context, src map[string]any, up *Ups
 	start := time.Now()
 	res := &UpstreamResponse{}
 
+	// 防御：context.WithTimeout 的 parent 为 nil 会 panic
+	// （"cannot create context from nil parent"），而调度器 goroutine 没有 recover，
+	// 一个 nil 就能让整个网关进程退出。入口处兜底成 Background，
+	// 让误传 nil 退化成「没有父级取消」而不是崩溃。
+	if parent == nil {
+		parent = context.Background()
+	}
 	ctx, cancel := context.WithTimeout(parent, 180*time.Second)
 	// 不在这里 cancel：流式响应的 Body 需要活到调用方读完。由调用方或超时自动回收。
 

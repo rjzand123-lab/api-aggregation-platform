@@ -30,6 +30,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 )
@@ -148,7 +149,10 @@ func (a *App) probeInputBudgetOnce(src map[string]any, model string) inputProbeR
 // 只看状态码会把它当成功，于是探出一个虚高的上限。
 func (a *App) probeInputAtSize(src map[string]any, model, key string, tokens int) bool {
 	body := buildProbeInputBody(model, tokens)
-	at := a.attempt(nil, src, map[string]any{"key_value": key}, key, body, false)
+	// ctx 必须是非 nil：attempt 会把它交给 context.WithTimeout，
+	// 传 nil 直接 panic("cannot create context from nil parent")，
+	// 而本函数跑在调度器 goroutine 里且无 recover → 整个进程被带走。
+	at := a.attempt(context.Background(), src, map[string]any{"key_value": key}, key, body, false)
 	if at == nil || !at.OK || at.HTTP < 200 || at.HTTP >= 300 {
 		return false
 	}
