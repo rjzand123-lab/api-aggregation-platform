@@ -58,6 +58,19 @@ func (a *App) RelayCreditRecover(src map[string]any, st RelayState, now time.Tim
 		t := time.Unix(*st.NextCheckinAt, 0).In(a.Loc())
 		if t.After(now) {
 			if sec := int(t.Sub(now).Seconds()); sec > 0 {
+				// 受 credit_cooldown_sec 封顶（2026-11-28 用户反馈）。
+				//
+				// 线上现象：账号今天 10:28 已签到（last_checkin_at 有值）、积分仍是 0，
+				// 于是 next_checkin_at 被排到「明天窗口内随机」→ 徽标显示
+				// 「距恢复 1 天 1 小时」甚至 1 天 8 小时，看起来像冷却失控。
+				//
+				// 时长本身没算错（今天确实签不了了，只能等明天），但**不该超过
+				// 管理员配置的 credit_cooldown_sec**——那一项的语义就是「积分用完
+				// 最多等多久」，默认 24 小时。签到只是「可能更早恢复的机会」，
+				// 不该反而让账号等得比固定口径更久。想更早恢复就把该值调小。
+				if limit := a.CreditCooldownSec(src); limit > 0 && sec > limit {
+					sec = limit
+				}
 				if sec > cooldownSecMax {
 					sec = cooldownSecMax
 				}

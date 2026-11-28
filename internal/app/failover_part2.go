@@ -47,7 +47,11 @@ func (a *App) ProxyWithFailover(
 	if bctx.Affinity && bctx.Fingerprint != "" {
 		boundID := a.SessionBindGet(
 			bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount)
-		sessionLocked = boundID > 0 && !a.QuotaCooldownActive(boundID)
+		// 绑定的 key 若「额度耗尽」或「积分用完」，都已不可能在本源恢复，
+		// 此时不算锁定 → 允许正常切备源（与 prepareKeyCandidates 的解绑口径一致）。
+		sessionLocked = boundID > 0 &&
+			!a.QuotaCooldownActive(boundID) &&
+			!a.keyCreditExhausted(src, keys, boundID)
 	}
 
 	// ① 优先源 + ② 多备源遍历

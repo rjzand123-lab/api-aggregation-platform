@@ -13,8 +13,20 @@ import (
 func (a *App) allNoCreditOrQuota(src map[string]any, clientModel string, st keySkipState,
 	passFail *AttemptResult, lastFail **AttemptResult) bool {
 
-	// 全部积分用完：不是限流，等也不会恢复
-	if st.skipNoCredit > 0 && st.skipCooling == 0 && st.skipDegraded == 0 {
+	// 全部积分用完：不是限流，等也不会恢复。
+	//
+	// 判据必须是「本轮**所有**候选都因积分/额度不可用」，而不是「只要有一个」。
+	//
+	// 2026-11-28 线上故障：源 79 有 11 个账号，其中 9 个积分充足，仅因会话锁定
+	// 在积分已用完的 743 上，候选集只剩它一个 → skipNoCredit=1 → 这里判定
+	// 「该渠道账号积分已全部用完」，把个别账号的冷却放大成整条渠道不可用，
+	// 请求全被推到另一个渠道。
+	//
+	// 「全部」还必须**按原因逐一对齐**：若候选 2 把、1 把积分用完 + 1 把正在
+	// 独占，skipCnt 也是 2，但真实原因是两种，此时说「积分已全部用完」就是错的。
+	allNoCredit := st.candTotal > 0 && st.skipNoCredit >= st.candTotal
+	allQuota := st.candTotal > 0 && st.quotaHits >= st.candTotal
+	if allNoCredit && st.skipCooling == 0 && st.skipDegraded == 0 {
 		passFail.Error = "该渠道账号积分已全部用完，暂不请求（签到或充值拿到积分后自动恢复）"
 		passFail.ClientMessage = modelTxtFor(clientModel) +
 			"服务暂时不可用，请稍后重试或联系管理员"
@@ -22,7 +34,7 @@ func (a *App) allNoCreditOrQuota(src map[string]any, clientModel string, st keyS
 		return true
 	}
 	// 全部额度耗尽：等到刷新时刻才恢复，可能是几小时，不能报「稍后重试」误导
-	if st.quotaHits > 0 && st.skipCooling == 0 && st.skipDegraded == 0 {
+	if allQuota && st.skipCooling == 0 && st.skipDegraded == 0 {
 		passFail.HTTP = 429
 		passFail.QuotaExhausted = true
 		passFail.Error = "源内账号今日额度均已用完，等待上游额度刷新（源「" +

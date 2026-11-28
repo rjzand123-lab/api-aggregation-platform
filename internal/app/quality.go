@@ -27,6 +27,7 @@ func QualityDefaults() map[string]string {
 	return map[string]string{
 		"context_guard_mode":        "0",
 		"context_guard_warn_tokens": "200000",
+		"context_trim_accept":       "0",
 		"model_identity_guard":      "0",
 		"protocol_validate":         "0",
 		"param_guard":               "0",

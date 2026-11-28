@@ -15,7 +15,7 @@ const AdminSettingsQuality = (() => {
   /** 上下文模式三选（0 透明 / 1 平衡 / 2 保护） */
   const ctxModeSelect = v => {
     const opts = [
-      [0, '透明（只记录不裁剪，默认）'],
+      [0, '透明（超限默认拒绝，需手动开「接受降智」才裁剪）'],
       [1, '平衡（超预算按完整轮次裁剪）'],
       [2, '保护（用窗口 60% 的更严预算）'],
     ];
@@ -46,7 +46,7 @@ const AdminSettingsQuality = (() => {
     <div class="card span-2" id="quality-card">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <b>质量保障</b>
-        <span class="badge ${+ctxMode === 0 ? 'on' : 'mid'}" id="quality-ctx-badge">上下文：${+ctxMode === 0 ? '透明（不裁剪）' : (+ctxMode === 1 ? '平衡' : '保护')}</span>
+        <span class="badge ${+ctxMode === 0 ? 'on' : 'mid'}" id="quality-ctx-badge">上下文：${+ctxMode === 0 ? '透明（超限拒绝）' : (+ctxMode === 1 ? '平衡' : '保护')}</span>
       </div>
       <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
         五个模块的开关，<b>默认全部只观察不干预</b>：先把数据攒起来，再逐个放开。
@@ -59,12 +59,20 @@ const AdminSettingsQuality = (() => {
           <label>上下文模式（模块 A）</label>
           <select id="quality-ctx-mode" style="max-width:340px;">${ctxModeSelect(ctxMode)}</select>
           <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">
-            <b>透明</b>＝只估算、超限只记告警，请求原样发出（窗口未知的模型永远走这条）；
+            <b>透明</b>＝估算后判断是否超预算：<b>超了就拒绝</b>（返回 400 并告诉调用方怎么改），
+            没超原样发出（窗口未知的模型无从判断，只记告警照常发出）；
             <b>平衡</b>＝超出预算时按「完整轮次」从旧到新裁剪，system 永不删、tool_calls 与 tool 结果不拆散；
             <b>保护</b>＝同平衡但用窗口 60% 的更严预算。<br>
             当前已配置窗口的模型：<b>${+m.with_window || 0}</b> / ${+m.models_total || 0} 个
-            （在「API 源 → 模型列表」每行填「窗口」后才可能触发裁剪，未填=未知=不裁剪）。
+            （在「API 源 → 模型列表」每行填「窗口」后才会判断超限，未填=未知=不拒绝也不裁剪）。
           </p>
+        </div>
+
+        <div>
+          ${toggle('quality-trim-accept', '接受降智（超限自动裁剪）', s.context_trim_accept,
+            '默认<b>关闭</b>：请求超过模型上下文上限时直接拒绝，返回文案会写明超了多少、上限多少、该改哪里。' +
+            '开启后改为「按完整轮次裁掉最早的历史再放行」——客户端不再报错，但回答质量会下降，故称降智。' +
+            '平衡/保护两种模式本身就是「接受裁剪」，此开关只影响透明模式。')}
         </div>
 
         <div>
@@ -76,7 +84,8 @@ const AdminSettingsQuality = (() => {
             value="${+s.context_guard_warn_tokens || 200000}" style="max-width:220px;">
           <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">
             估算总量超过该值即记一条告警（写进日志的 MSG-DIAG 与 PHP error_log）。
-            透明模式下这是<b>唯一</b>动作——用来验证「估算是否准、超限有多频繁」，据此再决定是否开裁剪。
+            超限本身由上面的「上下文模式」处置（拒绝或裁剪）；这个阈值只决定「要不要额外记一条告警」，
+            用来验证「估算是否准、超限有多频繁」，据此再决定是否开裁剪。
           </p>
         </div>
 
@@ -136,7 +145,7 @@ const AdminSettingsQuality = (() => {
         const v = +modeSel.value;
         save('context_guard_mode', v, () => {
           if (ctxBadge) {
-            ctxBadge.textContent = '上下文：' + (v === 0 ? '透明（不裁剪）' : (v === 1 ? '平衡' : '保护'));
+            ctxBadge.textContent = '上下文：' + (v === 0 ? '透明（超限拒绝）' : (v === 1 ? '平衡' : '保护'));
             ctxBadge.className = 'badge ' + (v === 0 ? 'on' : 'mid');
           }
         });
@@ -155,6 +164,7 @@ const AdminSettingsQuality = (() => {
 
     // 五个开关
     const pairs = [
+      ['#quality-trim-accept', 'context_trim_accept'],
       ['#quality-identity-guard', 'model_identity_guard'],
       ['#quality-protocol-validate', 'protocol_validate'],
       ['#quality-param-guard', 'param_guard'],

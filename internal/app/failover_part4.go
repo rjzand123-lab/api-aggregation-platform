@@ -106,10 +106,13 @@ func logQuotaOrRateLimit(kind string, keyID, srcID, sec, retryAfter int) {
 func (a *App) runOneRound(ctx context.Context, src map[string]any, keys []map[string]any, body map[string]any,
 	stream bool, clientModel string, bctx bindCtx) (*FailoverResult, int, keySkipState, *AttemptResult, []int) {
 
-	cand := a.prepareKeyCandidates(keys, bctx)
+	cand := a.prepareKeyCandidates(src, keys, bctx)
 
 	tried := 0
-	var st keySkipState
+	// candTotal 记「本轮实际参与判定的候选数」而不是 keys 总数：
+	// 会话锁定时候选只有一个，此时「全部账号积分用完」的说法必须基于这一个，
+	// 不能拿整源 11 个账号去比对（否则永远判不出「全部」，文案会变得模棱两可）。
+	st := keySkipState{candTotal: len(cand.shuffled)}
 	var passFail *AttemptResult
 	var roundCodes []int
 	netFail := 0

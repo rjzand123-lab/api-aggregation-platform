@@ -93,6 +93,20 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 	// 分流依据见 isLongRateLimit：优先信上游的 Retry-After，
 	// 其次看响应体是否含「每天/24小时/明天再试」这类日级语义。
 	if RateLimitCodes(src)[at.HTTP] {
+		// 限流码里也可能藏着「额度已用尽」（2026-11-28 线上实证）：
+		//
+		//	HTTP 429 {"error":{"data":{"code":14018,
+		//	  "msg":"额度已用尽，请访问以下链接，购买加量包以获取更多额度…"}}}
+		//
+		// 上游用 429 表达「今天没额度了」。若按普通限流只冷却 60 秒，
+		// 60 秒后同一个已空的账号又会被选中、又打一次上游、又回同一个 429，
+		// 全天反复空打（这正是「账号明明冷却了还在往上面请求」的第二个成因）。
+		// 命中额度关键词时按「锁到刷新时刻」的长冷却处理。
+		if quotaBodyMatch(QuotaKeywords(src), at.Body) {
+			sec := a.LongRateLimitMark(src, keyID, at.RetryAfter)
+			logQuotaOrRateLimit("额度耗尽(429)", keyID, intOf(src, "id"), sec, at.RetryAfter)
+			return at, outcomeQuota
+		}
 		if isLongRateLimit(at.RetryAfter, at.Body) {
 			sec := a.LongRateLimitMark(src, keyID, at.RetryAfter)
 			logQuotaOrRateLimit("日级限流", keyID, intOf(src, "id"), sec, at.RetryAfter)

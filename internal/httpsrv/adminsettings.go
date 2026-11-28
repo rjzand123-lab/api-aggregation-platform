@@ -18,6 +18,9 @@ var qualitySpec = []struct {
 	Label string
 }{
 	{"context_guard_mode", 0, 2, "上下文模式：0 透明 / 1 平衡 / 2 保护"},
+	// context_trim_accept「接受降智」（2026-11-28）：透明模式下超限的默认处置。
+	// 0 = 直接 400 拒绝并告知怎么设置（默认）；1 = 允许按完整轮次裁剪历史后放行。
+	{"context_trim_accept", 0, 1, "接受降智：0 超限拒绝 / 1 自动裁剪后放行"},
 	{"context_guard_warn_tokens", 1, 100000000, "超此估算 token 数记录告警"},
 	{"model_identity_guard", 0, 1, "模型身份保护：0 记录 only / 1 记录+阻断"},
 	{"protocol_validate", 0, 1, "协议校验：0 只记录 / 1 记录+拦截非法 tool 配对"},
