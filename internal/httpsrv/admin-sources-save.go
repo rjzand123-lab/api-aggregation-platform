@@ -169,6 +169,9 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 	// 探测有成本（数条真实请求），所以放 goroutine 里做。
 	if res.ID > 0 {
 		s.App.ScheduleProbeNewSource(res.ID)
+		// 输入预算探测：新源的模型还没历史请求，反推不出结论，只能主动探。
+		// 已有历史数据的老源不会走到这里（保存时不重复探），由调度器兜底。
+		s.App.ScheduleInputBudgetProbe(res.ID)
 	}
 	// warnings：别名与真名撞车这类「保存成功但不会生效」的提醒，
 	// 前端展示为提示而非错误（不阻断保存）。

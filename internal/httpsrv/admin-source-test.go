@@ -115,6 +115,8 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 			"known":       cap.Known(),
 			"note":        note,
 		})
+	case "source_probe_input_budget":
+		s.adminSourceProbeInputBudget(w, r, src, body)
 
 	case "source_speed_test":
 		// 单模型测速：写 model_meta.speed_ms

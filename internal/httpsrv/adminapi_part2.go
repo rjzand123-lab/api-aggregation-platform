@@ -113,7 +113,8 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminRedeem(w, r, route, sess)
 	case "sources", "source_save", "source_delete", "source_toggle", "source_clone":
 		s.adminSources(w, r, route, sess)
-	case "source_fetch_models", "source_test", "source_key_test", "balance", "source_speed_test", "source_probe_thinking":
+	case "source_fetch_models", "source_test", "source_key_test", "balance", "source_speed_test", "source_probe_thinking",
+		"source_probe_input_budget":
 		s.adminSourceTest(w, r, route, sess)
 	case "models", "model_save", "model_toggle":
 		s.adminModels(w, r, route, sess)
