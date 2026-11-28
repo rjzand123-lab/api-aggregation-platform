@@ -68,6 +68,10 @@
 
         { section: '使用' },
         { href: '/user/keys.html', label: '密钥管理', icon: 'keys' },
+        // 请求日志（2026-11-28）：自查每个请求走了哪个源/密钥。
+        // 放在「使用」组紧跟密钥管理——它回答的是「我刚才那次请求到底
+        // 落到哪了」，是密钥使用过程的延伸，不是查阅型文档。
+        { href: '/user/logs.html', label: '请求日志', icon: 'logs' },
         { href: '/user/sources.html', label: '我的API源', icon: 'sources' },
         { href: '/user/contrib.html', label: '我的贡献', icon: 'users' },
         // 模型价格（2026-11-27）：从文档中心挪到登录后，按账号等级显示实际单价。

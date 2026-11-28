@@ -53,6 +53,9 @@ var userRoutes = map[string]bool{
 	// 与只读白名单是两回事：那个只管「允不允许 GET」，不负责「接口是否存在」。
 	// 两处都要登，缺一处就是「接口明明写好了却 404」。
 	"model_prices": true,
+	// 请求日志（2026-11-28）：用户自查自己的请求落在哪个源/密钥上。
+	// 隔离靠 client_keys.user_id，详见 userlogs.go 的安全边界说明。
+	"logs": true,
 }
 
 
@@ -71,6 +74,8 @@ var userReadOnlyRoutes = map[string]bool{
 	"docs": true,
 	// 模型价格：纯只读查询（前端 model-price.js 用 GET）
 	"model_prices": true,
+	// 请求日志：纯只读查询
+	"logs": true,
 }
 
 
@@ -156,6 +161,10 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	case "model_prices":
 		// 模型价格（按登录用户等级算实际单价，2026-11-27）
 		s.userModelPrices(w, r, user)
+
+	case "logs":
+		// 请求日志：只能看自己密钥产生的记录（userlogs.go）
+		s.userLogs(w, r, sess)
 
 	case "source_save", "source_toggle", "source_delete":
 		s.userSourceManage(w, r, route, sess, user)
