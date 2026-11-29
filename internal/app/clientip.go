@@ -5,10 +5,11 @@
 //   - 否则一律用来源地址，避免攻击者直连源站伪造 X-Forwarded-For 绕过 IP 限速
 //
 // 配置（settings 表）：
-//   cdn_mode          off(默认) | cloudflare | proxy
-//   cdn_trusted_cidrs 自定义受信网段，逗号分隔；cloudflare 模式为空时用内置 CF 网段
-//   cdn_ip_header     proxy 模式读取的头，默认 x-forwarded-for
-//   cdn_trust_all     1=不校验来源网段（仅限全站强制走同一 CDN 且有其他防护时使用）
+//
+//	cdn_mode          off(默认) | cloudflare | proxy
+//	cdn_trusted_cidrs 自定义受信网段，逗号分隔；cloudflare 模式为空时用内置 CF 网段
+//	cdn_ip_header     proxy 模式读取的头，默认 x-forwarded-for
+//	cdn_trust_all     1=不校验来源网段（仅限全站强制走同一 CDN 且有其他防护时使用）
 package app
 
 import (
@@ -93,15 +94,60 @@ func (a *App) cdnSourceTrusted(remote, mode string) bool {
 	return false
 }
 
+// isLoopbackAddr 是否为回环地址（含 IPv6 ::1）
+//
+// 与 httpsrv/server.go 的 isLoopbackIP 同口径，但本函数在 app 包内，
+// 不能反向依赖 httpsrv（会形成循环依赖），故各自保留一份。
+func isLoopbackAddr(ip string) bool {
+	if ip == "" {
+		return false
+	}
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
+		return false
+	}
+	return parsed.IsLoopback()
+}
+
 // ResolveClientIP 解析真实客户端 IP
 //
 // fallback 是直接来源地址。headers 允许为 nil（此时只用 fallback）。
+//
+// 判定顺序：
+//  1. 来源是本机回环（同机反代）→ 只认 X-Real-IP（见下方 isLoopbackAddr 分支）
+//  2. 未开 CDN 模式 → 只认直连地址
+//  3. 来源不在受信网段 → 只认直连地址（防伪造）
+//  4. 受信 → 按 cdn_mode 采信透传头
 func ResolveClientIP(headers http.Header, fallback string, a *App, _ any) string {
 	remote := IPNormalize(fallback)
 	if remote == "" {
 		return fallback
 	}
 	if a == nil {
+		return remote
+	}
+	// 同机反向代理：来源是回环但请求带了转发头。
+	//
+	// 为什么单独处理（2026-11-29）：生产是 nginx 同机反代
+	// （proxy_pass http://127.0.0.1:23188），所以 RemoteAddr 恒为 127.0.0.1。
+	// 若不在这里取真实地址，所有请求都会被解析成 127.0.0.1 ——
+	// 限速的 rate_counters 会退化成全站共用一个键（任意 5 次失败锁全站），
+	// 日志里的来源 IP 也全是 127.0.0.1，完全失去意义。
+	//
+	// 为什么可以安全采信 X-Real-IP：nginx 侧是
+	//   proxy_set_header X-Real-IP $remote_addr;
+	// 这是**覆盖写**，客户端自带的同名头会被丢弃。而 X-Forwarded-For 用的是
+	// $proxy_add_x_forwarded_for（**追加**），最左一跳可能是客户端伪造的，
+	// 因此这里只认 X-Real-IP，绝不读 XFF。
+	//
+	// 为什么不可伪造：只有真正从本机连进来（RemoteAddr 为回环）才会走这条分支，
+	// 公网直连 23188 的 RemoteAddr 永远不是回环。
+	if isLoopbackAddr(remote) {
+		if headers != nil {
+			if rip := IPNormalize(headers.Get("X-Real-IP")); rip != "" {
+				return rip
+			}
+		}
 		return remote
 	}
 	mode := strings.ToLower(strings.TrimSpace(a.SettingGet("cdn_mode", "off")))

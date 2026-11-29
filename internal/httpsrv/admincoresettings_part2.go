@@ -37,8 +37,23 @@ func (s *Server) adminSettingsSelfUseSet(w http.ResponseWriter, r *http.Request)
 // adminSettingsRoutingSet routing_set 路由分支（从 adminSettings 拆出）
 func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
-	if v, ok := body["route_use_abilities"]; ok {
+	// abilities 索引开关：前端 admin-settings-routing.js 提交的是 use_abilities，
+	// 运行时读的是 route_use_abilities。早期这里只认 route_use_abilities，
+	// 前端那个开关 POST 回来 ok:true 但库值不变——典型的「键名不一致静默失效」。
+	// 两个入参名都收，写库统一写运行时真正使用的 route_use_abilities。
+	if v, ok := body["use_abilities"]; ok {
 		s.App.SettingPut("route_use_abilities", itoa(boolToIntVal(v)))
+	} else if v, ok := body["route_use_abilities"]; ok {
+		s.App.SettingPut("route_use_abilities", itoa(boolToIntVal(v)))
+	}
+	// 裸模型名开关：前端提交 expose_bare，运行时读 expose_bare_model_ids
+	// （internal/app/selector_part3.go 的 ExposeBareModelIDs）。早期 routing_set
+	// 完全没有这个分支，所以「关掉开关」也是 ok:true 但库值不变。
+	// 两个入参名都收，写库统一写 expose_bare_model_ids（naming_set 也写这个键）。
+	if v, ok := body["expose_bare"]; ok {
+		s.App.SettingPut("expose_bare_model_ids", itoa(boolToIntVal(v)))
+	} else if v, ok := body["expose_bare_model_ids"]; ok {
+		s.App.SettingPut("expose_bare_model_ids", itoa(boolToIntVal(v)))
 	}
 	if v, ok := body["failover_max_sources"]; ok {
 		n := intOfAny(map[string]any{"v": v}, "v")

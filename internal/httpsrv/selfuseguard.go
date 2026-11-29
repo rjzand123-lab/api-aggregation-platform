@@ -27,10 +27,18 @@ func (s *Server) selfUseShrink(r *http.Request) bool {
 	if !s.App.SelfUseModeOn() {
 		return false
 	}
-	// 用 ResolveClientIP 而非 clientIP：前者按 cdn_mode 配置正确穿透
-	// nginx 的 X-Real-IP，后者只是简单的头优先读取，口径可能不一。
+	// 用 ResolveClientIP 而非直接读头：前者只在来源网段受信时才采信透传头，
+	// 无法被伪造（限速与自用模式必须同一口径）。
 	ip := app.ResolveClientIP(r.Header, r.RemoteAddr, s.App, nil)
-	return !s.App.SelfUseBypassActive(ip)
+	// 回环 + 任意转发头 = 请求经过本机反向代理，真实客户端在公网。
+	//
+	// 生产部署就是 nginx 同机反代（proxy_pass http://127.0.0.1:23188），
+	// RemoteAddr 恒为 127.0.0.1、且 nginx 一定带上 X-Real-IP/X-Forwarded-For。
+	// 不排除这种组合，内网豁免会把所有公网请求都判成「本机运维」，
+	// 自用模式等于没开（实测隐藏页仍 200）。口径与 server.go 的
+	// isLoopbackRequest 完全一致：回环直连且不带任何转发头才是真本机。
+	loopbackViaProxy := hasForwardHeaders(r.Header) && isLoopbackIP(app.IPNormalize(r.RemoteAddr))
+	return !s.App.SelfUseBypassActive(ip, loopbackViaProxy)
 }
 
 // selfUseHidesAdminPath 自用模式下该路径是否属于「应隐藏的后台页面」

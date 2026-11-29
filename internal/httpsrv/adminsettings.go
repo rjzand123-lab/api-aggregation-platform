@@ -4,10 +4,10 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"net/http"
 	"os"
 	"path/filepath"
-	"aiapigo/internal/app"
 )
 
 // qualitySpec 质量开关规格：[最小值, 最大值, 说明]
@@ -28,7 +28,6 @@ var qualitySpec = []struct {
 	{"response_integrity", 0, 1, "响应完整性：0 不落状态 / 1 五类状态落库"},
 	{"quality_log_fields", 0, 1, "诊断字段：0 不写 / 1 写（纯增列）"},
 }
-
 
 func (s *Server) adminSettingsExt(w http.ResponseWriter, r *http.Request, route string, sess *session) {
 	switch route {
@@ -169,6 +168,10 @@ func (s *Server) adminSettingsExtCdnSettings(w http.ResponseWriter, r *http.Requ
 		"cdn_trusted_cidrs": s.App.SettingGet("cdn_trusted_cidrs", ""),
 		"cdn_ip_header":     s.App.SettingGet("cdn_ip_header", "x-forwarded-for"),
 		"cdn_trust_all":     s.App.SettingGet("cdn_trust_all", "0"),
-		"detected_ip":       app.ResolveClientIP(nil, clientIP(r), s.App, nil),
+		// header 必须传 r.Header：原先传 nil，等于让 CDN 模式永远无法穿透，
+		// 后台「检测到的 IP」恒为反代的 127.0.0.1，管理员据此排查 CDN 配置会被误导。
+		// fallback 用 r.RemoteAddr（原始来源地址），不能用 clientIP(r)——
+		// 后者已是解析结果，再当 fallback 会丢掉透传头。
+		"detected_ip": app.ResolveClientIP(r.Header, r.RemoteAddr, s.App, nil),
 	})
 }

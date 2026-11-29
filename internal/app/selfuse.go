@@ -62,8 +62,8 @@ const selfUseBypassPath = "runtime/self_use_bypass"
 //  1. 开关文件存在（settings 可自定义路径，缺省 runtime/self_use_bypass）
 //  2. 来源 IP 属于内网段（局域网访问时自动完整形态）
 //
-// clientIP 传空串表示调用方不提供 IP（此时只看文件）。
-func (a *App) SelfUseBypassActive(clientIP string) bool {
+// clientIP 传空串表示调用方不提供 IP（此时只看文件）。loopbackViaProxy 见 ②。
+func (a *App) SelfUseBypassActive(clientIP string, loopbackViaProxy bool) bool {
 	// ① 开关文件
 	p := strings.TrimSpace(a.SettingGet(SettingSelfUseBypassFile, ""))
 	if p == "" {
@@ -75,8 +75,9 @@ func (a *App) SelfUseBypassActive(clientIP string) bool {
 			return true
 		}
 	}
-	// ② 内网来源 IP（复用 urlguard.go 已有的判定，避免两套口径）
-	if clientIP != "" {
+	// ② 内网来源 IP（复用 urlguard.go 已有的判定，避免两套口径）。
+	// loopbackViaProxy（回环+带转发头=本机反代转来的公网请求）不算内网来源，判定见 httpsrv/selfuseguard.go
+	if clientIP != "" && !loopbackViaProxy {
 		if parsed := net.ParseIP(strings.TrimSpace(clientIP)); parsed != nil && isPrivateIP(parsed) {
 			return true
 		}

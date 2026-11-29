@@ -31,20 +31,29 @@ func (a *App) ModelResolveMaps() (catalog map[string]bool, alias map[string]stri
 			catalog[strOf(r, "model_name")] = true
 		}
 	}
-	// 别名表：alias → model（并记录该别名强制绑定的档位，若有）
-	if rows, err := a.DB.Query("SELECT * FROM model_aliases"); err == nil {
+	// 别名表：alias → model_name。
+	//
+	// 列名必须是 model_name：model_aliases 实际只有 (alias, model_name) 两列。
+	// 2026-11 这里曾写成 strOf(r, "model")，而 strOf 对缺失键返回空串，
+	// 于是每行都在下面 continue 掉——574 条别名整表被静默忽略，
+	// 别名调用全部退化成 model_not_found。不要把列名改回 model。
+	//
+	// 该表**没有 tier 列**（SHOW COLUMNS FROM model_aliases 确认：只有 alias /
+	// model_name），所以别名不强制绑定档位；档位由密钥类型与源档位决定。
+	// 不要再在这里加 if r["tier"] ... 之类的分支——它永远不成立，是死代码。
+	if rows, err := a.DB.Query("SELECT alias, model_name FROM model_aliases"); err == nil {
 		for _, r := range rows {
 			al := strOf(r, "alias")
-			md := strOf(r, "model")
+			md := strOf(r, "model_name")
 			if al == "" || md == "" {
 				continue
 			}
 			alias[al] = md
-			if v, ok := r["tier"]; ok && v != nil {
-				aliasTier[al] = intOf(r, "tier")
-			}
 		}
 	}
+	// aliasTier 恒为空（上表无 tier 列）。保留这个返回值只为不扩散改动到
+	// ResolveRequest 的签名；别名命中时 Tier 因此恒为 nil，语义上正确：
+	// 别名只是换名字，不改变档位约束。
 	return catalog, alias, aliasTier
 }
 

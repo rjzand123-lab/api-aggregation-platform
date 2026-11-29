@@ -2,7 +2,7 @@
    管理后台 · 系统设置 /「路由与模型 ID」卡片（admin-settings-routing.js）
    职责：渲染运行时开关 + 切换即保存（无需改数据库/重启）
    后端：GET  /api/admin.php?route=routing_settings  → { use_abilities, expose_bare }
-         POST /api/admin.php?route=routing_set       → { message }
+         POST /api/admin.php?route=routing_set       → { message }（后端转写到 expose_bare_model_ids）
    用法：admin-settings-20261110.js 先 card(初始值) 拼进页面，再 mount(view) 绑定事件。
    依赖：common.js（App.esc / App.flash）、api.js（Api.call）、admin-common.js
    ============================================================ */
@@ -18,7 +18,7 @@ const AdminSettingsRouting = (() => {
   /**
    * 生成卡片 HTML
    * @param {{use_abilities:number, expose_bare:number}} r routing_settings 返回值
-   *        （读取失败时由调用方给默认值 0 / 1，避免整页设置被一个开关拖垮）
+   *        （读取失败时由调用方给默认值 0 / 1；expose_bare 由后端转写到 expose_bare_model_ids）
    */
   function card(r) {
     const abilities = +r.use_abilities === 1;
@@ -102,7 +102,7 @@ const AdminSettingsRouting = (() => {
     /**
      * 提交单个开关
      * @param {HTMLInputElement} el    触发开关
-     * @param {string}           field 契约字段名（use_abilities / expose_bare）
+     * @param {string}           field 契约字段名（use_abilities / expose_bare，后端转写到运行时键）
      * @param {Function}         after 保存成功后的附属 UI 更新
      */
     const save = async (el, field, after) => {

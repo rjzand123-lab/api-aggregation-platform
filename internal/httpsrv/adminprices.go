@@ -90,16 +90,26 @@ func (s *Server) adminPrices(w http.ResponseWriter, r *http.Request, route strin
 		if sid := appInt(body, "source_id"); sid > 0 {
 			sourceID = sid
 		}
+		// WHERE 必须带 source 范围：price_rules 的主键是 id，source_id+model
+		// 只是普通索引，同一 model 在全站组（source_id IS NULL）与各源组里
+		// 可以各存一条。原来只按 model 匹配，会把「源专属价」和「全站价」
+		// 一起改掉，并把 source_id 覆盖成当前值——那等于抹掉源专属价（资损）。
+		// 口径与价格组接口一致（app.priceGroupScopeSQL）：全站组只动
+		// source_id IS NULL 的行，源组只动该源的行。
+		//
+		// <=> 是 MySQL 的 NULL 安全等于：source_id 为 NULL（全站）时
+		// `source_id = NULL` 恒不成立，必须用 <=> 才能匹配到全站那一条。
 		affected, _, err := s.App.DB.Exec(
 			`UPDATE price_rules SET source_id=?, input_price=?, output_price=?, cached_price=?,
 			        input_price_offpeak=?, output_price_offpeak=?, cached_price_offpeak=?,
 			        enabled=?, remark=?
-			 WHERE model=?`,
+			 WHERE model=? AND (source_id <=> ?)`,
 			sourceID, input, output, cached,
 			nullableFloatAny(body["input_price_offpeak"]),
 			nullableFloatAny(body["output_price_offpeak"]),
 			nullableFloatAny(body["cached_price_offpeak"]),
-			boolToIntVal(body["enabled"]), strOf(body, "remark"), model)
+			// 最后两个参数：WHERE 的 model 与 source 范围（与 SET 里的 source_id 同值）
+			boolToIntVal(body["enabled"]), strOf(body, "remark"), model, sourceID)
 		if err != nil {
 			apiErr(w, "保存失败", 500)
 			return

@@ -171,9 +171,10 @@ func (s *Server) adminSettingsNamingSet(w http.ResponseWriter, r *http.Request) 
 func (s *Server) adminSettingsRoutingSettings(w http.ResponseWriter, r *http.Request) {
 	// 契约对齐 PHP：前端 admin-settings-routing.js 读 use_abilities / expose_bare，
 	// 早期返回 route_use_abilities/failover_max_sources，路由开关页因此完全失效。
+	// 取值键必须是运行时读的键：expose_bare ← expose_bare_model_ids（键名对照见 routing_set）。
 	apiOK(w, map[string]any{
 		"use_abilities": s.App.SettingInt("route_use_abilities", 0),
-		"expose_bare":   s.App.SettingInt("expose_bare", 1),
+		"expose_bare":   s.App.SettingInt("expose_bare_model_ids", 1),
 		// 第14条：会话粘性 / 密钥独占的**全局默认值**。
 		// 源级可在渠道弹窗里覆盖（三态 -1/0/1），这里是「没覆盖时用哪个」。
 		"session_affinity": s.App.SettingInt(app.SettingSessionAffinity, 0),
