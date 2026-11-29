@@ -46,7 +46,12 @@ func (s *Server) anthropicFailLog(res *app.FailoverResult, c *app.Client, model 
 // 同一把密钥走 /v1/messages 可以绕过 daily_limit，而 /v1/chat/completions 会拦。
 //
 // 返回 false 表示已写出错误响应。
-func (s *Server) anthropicQuotaGate(w http.ResponseWriter, c *app.Client) bool {
+func (s *Server) anthropicQuotaGate(w http.ResponseWriter, r *http.Request, c *app.Client) bool {
+	// 每分钟限速：与 chat 路径同一套口径（账号 + IP 双维度）
+	if sec := s.App.RPMExceeded(c, app.ResolveClientIP(r.Header, r.RemoteAddr, s.App, nil)); sec > 0 {
+		anthropicAPIError(w, 429, rpmRejectMessage(s.App, c, sec), "rpm_limit_exceeded")
+		return false
+	}
 	daily := intOfMap(c.Key, "daily_limit")
 	if daily > 0 && s.App.ClientUsedToday(c.KeyID) >= daily {
 		anthropicAPIError(w, 429, "已达今日请求上限，请明天再来或联系管理员提高上限", "rate_limit_exceeded")
@@ -127,7 +132,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	// Anthropic 请求 → chat 形状（内部统一按 chat 处理）
 	chatBody := AnthropicToChat(body)
 
-	if !s.anthropicQuotaGate(w, c) {
+	if !s.anthropicQuotaGate(w, r, c) {
 		return
 	}
 

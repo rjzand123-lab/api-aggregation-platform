@@ -20,11 +20,11 @@ import (
 
 // CtxApplyResult 上下文处理结果
 type CtxApplyResult struct {
-	Body           map[string]any
-	TrimApplied    bool
-	TrimmedCount   int
-	Warned         bool
-	Note           string
+	Body         map[string]any
+	TrimApplied  bool
+	TrimmedCount int
+	Warned       bool
+	Note         string
 	// Reject 非空表示应拒绝该请求（400 context_budget_exceeded）
 	Reject string
 }
@@ -32,10 +32,12 @@ type CtxApplyResult struct {
 // CtxApply 应用上下文预算（在 PrepareUpstreamRequest 之后、发上游之前调用一次）
 //
 // 返回处理后的请求体（未裁剪时与原入参逐键相同）。
-func (a *App) CtxApply(body map[string]any, src map[string]any, model string) CtxApplyResult {
+// key 是该请求所用密钥的 client_keys 行（可为 nil），用于读取密钥级的
+// trim_accept 覆盖全局口径；传 nil 时等同「跟随全局」。
+func (a *App) CtxApply(body map[string]any, src map[string]any, model string, key map[string]any) CtxApplyResult {
 	mode := a.CtxModeResolve(src, model)
 	budget := a.CtxBudgetFor(src, model, body, mode)
-	return a.ctxApplyWithBudget(body, src, mode, budget)
+	return a.ctxApplyWithBudget(body, src, mode, budget, key)
 }
 
 // CtxApplyWithBudget 同 CtxApply，但预算由调用方给定（测试与离线校验用）
@@ -44,11 +46,11 @@ func (a *App) CtxApply(body map[string]any, src map[string]any, model string) Ct
 // 分开之后策略可以被单测直接钉住，不必为了测拒绝/裁剪去造一套 DB 夹具。
 func (a *App) CtxApplyWithBudget(body map[string]any, src map[string]any, model string, budget CtxBudget) CtxApplyResult {
 	mode := a.CtxModeResolve(src, model)
-	return a.ctxApplyWithBudget(body, src, mode, budget)
+	return a.ctxApplyWithBudget(body, src, mode, budget, nil)
 }
 
 // ctxApplyWithBudget 预算已知的处置主流程
-func (a *App) ctxApplyWithBudget(body, src map[string]any, mode int, budget CtxBudget) CtxApplyResult {
+func (a *App) ctxApplyWithBudget(body, src map[string]any, mode int, budget CtxBudget, key map[string]any) CtxApplyResult {
 	res := CtxApplyResult{Body: body}
 
 	msgs, ok := body["messages"].([]any)
@@ -77,7 +79,7 @@ func (a *App) ctxApplyWithBudget(body, src map[string]any, mode int, budget CtxB
 	// 只有管理员显式开了「接受降智」才裁剪放行（2026-11-29 收紧：
 	// 平衡/保护模式不再自带放行，处置只看开关）。
 	// 未开开关 = 拒绝，且文案要告诉调用方怎么改（见 contextaccept.go）。
-	if !a.ctxTrimAllowed(mode) {
+	if !a.ctxTrimAllowed(key) {
 		res.Warned, res.Note = a.ctxWarnIfNeeded(est+toolsTokens, budget, mode)
 		res.Reject = a.ctxOverflowReject(est+toolsTokens, msgBudget, budget)
 		return res
@@ -103,7 +105,7 @@ func (a *App) ctxApplyWithBudget(body, src map[string]any, mode int, budget CtxB
 
 // CtxApplyToBody 便捷封装：直接返回处理后的 body（拒绝时返回原 body 并由调用方检查）
 func (a *App) CtxApplyToBody(body map[string]any, src map[string]any, model string) map[string]any {
-	return a.CtxApply(body, src, model).Body
+	return a.CtxApply(body, src, model, nil).Body
 }
 
 var _ = strings.TrimSpace

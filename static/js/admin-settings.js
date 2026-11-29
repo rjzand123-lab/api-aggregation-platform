@@ -21,7 +21,7 @@
   const view = document.getElementById('app-view');
   // 字节格式化已随载荷卡片迁到 admin-settings-basics.js（fmtBytes），此处不再重复定义
 
-  let d, m, n, g, rt, pl, cdn, q;
+  let d, m, n, g, rt, pl, cdn, q, rpm;
   try { d = await Api.call('/api/admin.php?route=session_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
   try { m = await Api.call('/api/admin.php?route=marketing_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
   try { n = await Api.call('/api/admin.php?route=naming_settings', {}, true); } catch (e) { return AdminCommon.apiErr(e); }
@@ -46,6 +46,12 @@
   // CDN 真实 IP 同理：失败按「关闭」契约默认值渲染，不阻塞整页
   try { cdn = await Api.call('/api/admin.php?route=cdn_settings', {}, true); }
   catch (e) { cdn = { cdn_mode: 'off', cdn_trusted_cidrs: '', cdn_ip_header: 'x-forwarded-for', cdn_trust_all: 0, detected_ip: '' }; }
+  // 每分钟限速等级默认值：失败按后端兜底值渲染（初级10/中级20/高级40/最高不限）
+  try { rpm = await Api.call('/api/admin.php?route=rpm_settings', {}, true); }
+  catch (e) {
+    rpm = { rpm_level_0: 10, rpm_level_1: 20, rpm_level_2: 40, rpm_level_3: -1,
+            level_names: ['初级', '中级', '高级', '最高'] };
+  }
   // 日志保留期同理：失败按后端默认值（7 天 / 15 天）渲染，不阻塞整页
   let lr;
   try { lr = await Api.call('/api/admin.php?route=log_retention_settings', {}, true); }
@@ -115,6 +121,11 @@
         cards: [AdminSettingsBasics.payloadCard(pl), AdminSettingsLogRetention.card(lr), AdminSettingsCdn.card(cdn)],
       },
       {
+        id: 'g-rpm', title: '限速',
+        note: '每分钟请求上限：保护本站不被刷爆。账号与 IP 双重锁定，多开账号绕不过。',
+        cards: [AdminSettingsRpm.card(rpm)],
+      },
+      {
         id: 'g-quality', title: '质量保障',
         note: '模型上下文、协议结构、参数与响应的分级防护，默认全部只观察不干预。',
         cards: [AdminSettingsQuality.card(q)],
@@ -127,6 +138,7 @@
   AdminSettingsRoutingAdvanced.mount(view);
   AdminSettingsRepetition.mount(view);
   AdminSettingsCdn.mount(view);
+  AdminSettingsRpm.mount(view);
   AdminSettingsLogRetention.mount(view);
   AdminSettingsQuality.mount(view);
   AdminSettingsHoliday.mount(view);

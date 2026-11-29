@@ -37,6 +37,19 @@ func (s *Server) chatPreflight(w http.ResponseWriter, r *http.Request, c *app.Cl
 		s.App.RateHit("client:"+itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
 	}
 
+	// 每分钟限速（主动限流，保护本站）。
+	//
+	// 与上游限流应对是两回事：那套是「上游嫌我们快，换账号重试」，
+	// 目的是让用户能调通；这里是「我们嫌用户快，直接拒绝」，目的是
+	// 保护本站不被脚本刷爆。两套并存，互不替代。
+	//
+	// 账号 + IP 双维度，用同一套等级阈值（需求方口径）：单密钥刷爆会被
+	// 账号维度拦住，多开密钥绕过会被 IP 维度拦住。
+	if sec := s.App.RPMExceeded(c, app.ResolveClientIP(r.Header, r.RemoteAddr, s.App, nil)); sec > 0 {
+		clientAPIError(w, rpmRejectMessage(s.App, c, sec), 429, "rpm_limit_exceeded")
+		return nil, false
+	}
+
 	// 余额拦截门
 	if gate := s.App.BillingGate(c); gate != nil {
 		clientAPIError(w, gate.Message, gate.Code, gate.Type)

@@ -21,7 +21,8 @@ var userRoutes = map[string]bool{
 	"logout": true, "csrf": true, "me": true, "overview": true,
 	"keys": true, "key_create": true, "key_toggle": true, "key_ds_toggle": true, "key_compat_set": true,
 	"key_rep_toggle": true, "key_prefer_toggle": true, "key_tiers_update": true, "key_delete": true,
-	"models": true, "sources": true,
+	"key_limit_update": true,
+	"models":           true, "sources": true,
 	"source_save": true, "source_toggle": true, "source_delete": true,
 	"source_fetch_models": true, "source_test": true, "source_speed_test": true, "balance": true,
 	"wallet": true, "wallet_day": true, "wallet_redeem": true, "key_quota": true,
@@ -63,11 +64,11 @@ var userReadOnlyRoutes = map[string]bool{
 	"trae_probe": true, "trae_credits": true, "trae_rates": true, "trae_cred_parse": true,
 	"relay_probe": true, "wb_protocols": true, "wb_fetch_models": true, "wb_credits": true,
 	"relay_device_get": true,
-	"docs": true,
+	"docs":             true,
 	// 模型价格：纯只读查询（前端 model-price.js 用 GET）
 	"model_prices": true,
 	// 请求日志：纯只读查询
-	"logs": true,
+	"logs":        true,
 	"log_payload": true,
 }
 

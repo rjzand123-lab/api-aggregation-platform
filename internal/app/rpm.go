@@ -1,0 +1,176 @@
+// 每分钟请求限速（主动限流，保护本站）。
+//
+// ## 与「上游限流应对」的区别（需求方明确强调，勿混淆）
+//
+//	上游限流应对（failover/cooldown）：
+//	    上游嫌我们太快 → 自动换账号重试 → 目的：保证用户能调通
+//	本文件（每分钟限速）：
+//	    我们嫌用户太快 → 直接拒绝并告知 → 目的：保护本站不被刷爆
+//
+// 两者独立存在，互不替代：上游限流再完善，也拦不住一个脚本每分钟打一万次
+// （每次都能被成功转发到某个上游账号）；本文件再严格，也解决不了上游
+// 对单账号的并发/频次限制。
+//
+// ## 为什么账号与 IP 用同一套规则
+//
+// 需求原话：「IP 限速等于等级限速，也就是同一套规则；账号级可以通过多开
+// 账号绕过，再加上 IP 之后双重锁定」。
+//
+// 所以两个维度**共用同一个等级阈值**，只是计数键不同：
+//
+//	账号维度 key = client:<keyID>  → 防单密钥刷爆
+//	IP   维度 key = ip:<真实IP>    → 防同一人多开密钥绕过
+//
+// 任一超限即拒绝（取更严的那个），这样「多开账号」也无法突破 IP 上限。
+//
+// ## 真实 IP 从哪来
+//
+// 生产是 FRP 内网穿透（见 frp_ip.go），ResolveClientIP 会从
+// X-Forwarded-For 里取 frps 写入的权威值。取不到时退化为来源地址，
+// 此时 IP 维度会退化成「所有人共用一个键」——所以调用方必须传
+// ResolveClientIP 的结果，不能直接用 RemoteAddr。
+package app
+
+import "time"
+
+// SettingRPMLevelPrefix 各级别每分钟默认上限的 settings 键前缀
+//
+// 实际键名形如 rpm_level_0 / rpm_level_1 / rpm_level_2 / rpm_level_3。
+// 取 -1 表示该级别不限制。
+const SettingRPMLevelPrefix = "rpm_level_"
+
+// rpmDefaults 各级别默认每分钟上限（settings 未配置时使用）
+//
+// 取值依据（需求方给定）：
+//
+//	初级 10 —— 正常聊天够用，脚本刷立刻撞墙
+//	中级 20
+//	高级 40
+//	最高 不限（-1）
+//
+// 这些只是**兜底默认**：管理员可在后台逐级修改，也可给单把密钥
+// 设 rpm_limit 覆盖（见 RPMLimitFor）。
+var rpmDefaults = map[int]int{
+	0: 10,
+	1: 20,
+	2: 40,
+	3: -1,
+}
+
+// RPMLevelDefault 某用户等级的每分钟默认上限（-1 = 不限）
+func (a *App) RPMLevelDefault(level int) int {
+	def, ok := rpmDefaults[level]
+	if !ok {
+		def = rpmDefaults[0] // 越界等级按初级处理，宁可严不放过
+	}
+	// 后台配置优先；键不存在时用上面的兜底值
+	if a.DB == nil || a.l1 == nil {
+		return def
+	}
+	return a.SettingInt(SettingRPMLevelPrefix+itoa(level), def)
+}
+
+// RPMLimitFor 本次请求实际生效的每分钟上限（-1 = 不限）
+//
+// 优先级：密钥 rpm_limit > 用户等级默认值。
+//
+// 为什么不因「密钥调用了更高档模型」而放宽：需求方明确要求限流级别
+// 按**用户等级**走，额度包只能让用户调用更高档的模型，不改变限流档位
+// ——否则用户买一个额度包就能绕过限速。
+func (a *App) RPMLimitFor(c *Client) int {
+	if c == nil {
+		return -1
+	}
+	// 密钥显式设置优先（0 表示「按等级默认」，-1 表示不限）
+	if v, ok := c.Key["rpm_limit"]; ok && v != nil {
+		n := intOf(c.Key, "rpm_limit")
+		if n < 0 {
+			return -1
+		}
+		if n > 0 {
+			return n
+		}
+	}
+	level := 0
+	if c.User != nil {
+		level = intOf(c.User, "level")
+	}
+	return a.RPMLevelDefault(level)
+}
+
+// RPMExceeded 检查并消耗一次配额；超限返回需要等待的秒数（0 = 放行）
+//
+// 计数用 Redis 的「分钟桶 + 原子自增」，键含分钟号，天然按分钟过期。
+// Redis 不可用时**放行**（不因为缓存故障把全站锁死），但会退化为不限。
+func (a *App) RPMExceeded(c *Client, clientIP string) int {
+	if c == nil {
+		return 0
+	}
+	limit := a.RPMLimitFor(c)
+	if limit <= 0 {
+		return 0 // 不限
+	}
+	minute := a.Now().Format("200601021504")
+	keyCKey := "rpm:key:" + itoa(c.KeyID)
+	ipCKey := ""
+	if clientIP != "" {
+		ipCKey = "rpm:ip:" + clientIP
+	}
+
+	// **先判断两个维度，都通过才计数**（2026-11-29 修正）。
+	//
+	// 原实现是「账号维度自增并判断 → 通过则 IP 维度自增并判断」，问题在于：
+	// 一次请求会同时消耗两个维度的配额，于是实际阈值被腰斩——设 10 次/分
+	// 时第 6 次就撞墙（因为 IP 维度也在涨），实测第 13 次才拦是因为每次
+	// 测试换了 IP，反而把账号维度单独暴露出来。
+	//
+	// 现在：两个维度先查（只读），任一超限即拒绝且**不计数**；
+	// 都通过才各自 +1。这样「10 次/分」就是真的 10 次。
+	if a.rpmExceededOnly(keyCKey, minute, limit) {
+		return secondsToNextMinute(a.Now())
+	}
+	if ipCKey != "" && a.rpmExceededOnly(ipCKey, minute, limit) {
+		return secondsToNextMinute(a.Now())
+	}
+	a.rpmHit(keyCKey, minute)
+	if ipCKey != "" {
+		a.rpmHit(ipCKey, minute)
+	}
+	return 0
+}
+
+// rpmExceededOnly 只读判断该维度是否已到上限（不计数）
+//
+// 为什么要拆成「只读判断 + 单独计数」两步：一次请求要同时检查账号与 IP
+// 两个维度，若检查本身带副作用，两个维度会互相消耗配额，实际阈值腰斩。
+func (a *App) rpmExceededOnly(key, minute string, limit int) bool {
+	if a.Redis == nil {
+		return false // 无 Redis：放行（宁可少限，不可误锁全站）
+	}
+	v, err := a.Redis.Get(key + ":" + minute)
+	if err != nil || v == "" {
+		return false // 缓存故障或本分钟还没请求过
+	}
+	return atoiSafe(v) >= limit
+}
+
+// rpmHit 单个维度计数 +1
+//
+// 用 Lua 保证 INCR 与 EXPIRE 的原子性：先自增再设过期，若中间失败会留下
+// 永不过期的键，把该用户永久锁死。Lua 在 Redis 内单线程执行，不会被打断。
+func (a *App) rpmHit(key, minute string) {
+	if a.Redis == nil {
+		return
+	}
+	// TTL 120 秒：比一分钟窗口多留一分钟，避免边界上刚好过期导致计数提前归零
+	a.Redis.IncrWithTTL(key+":"+minute, 120)
+}
+
+// secondsToNextMinute 距下一分钟还有多少秒（至少 1，避免返回 0 被当成放行）
+func secondsToNextMinute(now time.Time) int {
+	s := 60 - now.Second()
+	if s <= 0 {
+		return 1
+	}
+	return s
+}

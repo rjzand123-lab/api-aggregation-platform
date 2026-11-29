@@ -41,15 +41,31 @@ func (a *App) CtxTrimAccepted() bool {
 
 // ctxTrimAllowed 本次请求是否允许「裁剪后放行」
 //
-// **唯一依据是 context_trim_accept**（2026-11-29 需求）：
-//   - 0（默认）→ 超限一律拒绝，由 ctxOverflowReject 告知怎么改
-//   - 1 → 允许按完整轮次裁剪历史后放行
+// 判定顺序（2026-11-29 需求：用户按密钥自选）：
+//  1. 密钥显式设了 trim_accept（0 或 1）→ 以密钥为准
+//  2. 密钥是 -1（跟随全局）→ 看 settings.context_trim_accept
 //
-// 与 context_guard_mode 完全无关：平衡/保护模式不再自带「允许裁剪」。
-// 参数 mode 当前不参与判定，保留签名是为了将来做**密钥级覆盖**时
-// 判定入口仍在这一处（mode 与密钥档位一起看），调用点不必再改签名。
-func (a *App) ctxTrimAllowed(_ int) bool {
-	return a.CtxTrimAccepted()
+// 与 context_guard_mode 完全无关：平衡/保护模式不再自带「允许裁剪」，
+// 该模式现在只管「预算怎么算」。
+//
+// 为什么密钥级优先于全局：全局是管理员的兜底口径，而「我这条请求
+// 宁可报错也不要被偷偷砍历史」是用户的个人偏好，个人偏好应当能覆盖兜底。
+func (a *App) ctxTrimAllowed(key map[string]any) bool {
+	// 必须区分「字段存在且为 0」与「字段不存在」：intOf 对缺失键返回 0，
+	// 若直接 switch 会把「没表态」误判成「明确拒绝」，导致全局开关失效。
+	// 因此先判断键是否存在，再决定是否采信密钥级设置。
+	if key != nil {
+		if v, ok := key["trim_accept"]; ok && v != nil {
+			switch intOf(key, "trim_accept") {
+			case 0:
+				return false // 该密钥明确拒绝裁剪
+			case 1:
+				return true // 该密钥明确接受裁剪
+			}
+			// 其他值（含 -1）都视为跟随全局
+		}
+	}
+	return a.CtxTrimAccepted() // 跟随全局
 }
 
 // ctxOverflowReject 超限拒绝文案

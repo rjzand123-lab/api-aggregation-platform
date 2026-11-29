@@ -53,7 +53,7 @@ func (s *Server) chatPrepare(w http.ResponseWriter, r *http.Request, body map[st
 	var trimApplied bool
 	var trimmedCount int
 	var budgetOK bool
-	upBody, trimApplied, trimmedCount, budgetOK = s.chatApplyContextBudget(w, upBody, src, model)
+	upBody, trimApplied, trimmedCount, budgetOK = s.chatApplyContextBudget(w, upBody, src, model, c)
 	if !budgetOK {
 		return nil, nil, qualityMeta{}, false
 	}
@@ -137,8 +137,12 @@ func (s *Server) chatValidateRequest(w http.ResponseWriter, body map[string]any,
 // system 本身超预算时无论如何都明确 400，绝不发出去让上游静默截断。
 //
 // 返回 (处理后的请求体, 是否裁剪过, 裁剪条数, 是否继续)。
-func (s *Server) chatApplyContextBudget(w http.ResponseWriter, upBody map[string]any, src map[string]any, model string) (map[string]any, bool, int, bool) {
-	ctxRes := s.App.CtxApply(upBody, src, model)
+func (s *Server) chatApplyContextBudget(w http.ResponseWriter, upBody map[string]any, src map[string]any, model string, c *app.Client) (map[string]any, bool, int, bool) {
+	var key map[string]any
+	if c != nil {
+		key = c.Key
+	}
+	ctxRes := s.App.CtxApply(upBody, src, model, key)
 	if ctxRes.Reject != "" {
 		clientAPIError(w, ctxRes.Reject, 400, "context_budget_exceeded")
 		return nil, false, 0, false

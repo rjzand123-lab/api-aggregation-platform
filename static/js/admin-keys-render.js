@@ -61,7 +61,7 @@ window.AdminKeysRender = (() => {
       </div>
       <div class="card">
         <table>
-          <tr><th style="width:32px"><input type="checkbox" id="key-check-all" title="全选"></th><th>备注</th><th>密钥</th><th>类型</th><th>所属用户</th><th>DS优化</th><th>复读熔断</th><th>字段兼容</th><th>用途</th><th>日限额</th><th>累计</th><th>状态</th><th>操作</th></tr>
+          <tr><th style="width:32px"><input type="checkbox" id="key-check-all" title="全选"></th><th>备注</th><th>密钥</th><th>类型</th><th>所属用户</th><th>DS优化</th><th>复读熔断</th><th>字段兼容</th><th>用途</th><th>日限额</th><th title="每分钟请求上限：0=按等级默认，-1=不限">每分钟</th><th>累计</th><th>状态</th><th>操作</th></tr>
           <tbody id="key-rows"></tbody>
         </table>
       </div>`;
@@ -81,6 +81,7 @@ window.AdminKeysRender = (() => {
         <td>${window.AdminKeyCompat ? AdminKeyCompat.badge(k) : '<span class="badge off">严格</span>'}</td>
         <td>${k.prefer === 'coding' ? '<span class="badge on" title="模型列表按编程参考分从高到低排序">编程</span>' : '<span class="badge off" title="模型列表按免费优先→速度快排序">聊天</span>'}</td>
         <td>${+k.daily_limit > 0 ? fmt(k.daily_limit) + ' 次/日' : '不限'}</td>
+        <td>${window.AdminKeysRender && AdminKeysRender.rpmText ? AdminKeysRender.rpmText(k) : '—'}</td>
         <td>${fmt(k.request_count)}</td>
         <td>${+k.enabled ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
         <td><div class="row-actions">
@@ -98,5 +99,17 @@ window.AdminKeysRender = (() => {
     return (keys || []).map(row).join('');
   }
 
-  return { shell, rows, typeCell, tierMask, tiersOf, withExclusive };
+  // rpmText 每分钟上限的展示文案
+  //
+  //   rpm_limit > 0  → 显示具体数值
+  //   rpm_limit = -1 → 不限
+  //   rpm_limit = 0  → 跟随用户等级（显示"按等级"，具体值取决于该密钥所属用户）
+  function rpmText(k) {
+    const n = +(k.rpm_limit || 0);
+    if (n < 0) return '不限';
+    if (n > 0) return fmt(n) + ' 次/分';
+    return '<span class="muted" title="跟随所属用户的等级默认值">按等级</span>';
+  }
+
+  return { shell, rows, typeCell, tierMask, tiersOf, withExclusive, rpmText };
 })();

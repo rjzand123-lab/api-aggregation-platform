@@ -144,11 +144,22 @@ func ResolveClientIP(headers http.Header, fallback string, a *App, _ any) string
 	// 公网直连 23188 的 RemoteAddr 永远不是回环。
 	if isLoopbackAddr(remote) {
 		if headers != nil {
+			// FRP 优先：内网穿透部署下，nginx 的 X-Real-IP 会被覆盖成本机地址，
+			// 真实客户端只存在于 frps 追加的 X-Forwarded-For 里。
+			if ip := a.frpClientIP(headers, remote); ip != "" {
+				return ip
+			}
 			if rip := IPNormalize(headers.Get("X-Real-IP")); rip != "" {
 				return rip
 			}
 		}
 		return remote
+	}
+	// 非回环但属内网（frpc 从局域网 IP 连入的部署形态）同样按 FRP 处理。
+	if isPrivateAddr(remote) {
+		if ip := a.frpClientIP(headers, remote); ip != "" {
+			return ip
+		}
 	}
 	mode := strings.ToLower(strings.TrimSpace(a.SettingGet("cdn_mode", "off")))
 	if mode != "cloudflare" && mode != "proxy" {

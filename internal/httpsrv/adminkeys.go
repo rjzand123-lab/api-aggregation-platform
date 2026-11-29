@@ -17,7 +17,8 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 			`SELECT k.id, k.user_id, k.name, k.key_type, k.key_tiers, k.tier_locked, k.enabled, k.ds_opt,
 			        k.rep_detect, k.daily_limit, k.quota_limit, k.quota_used,
 			        k.request_count, k.prefer, k.compat_json, k.created_at, u.username owner_name,
-			        COALESCE(u.is_contributor, 0) owner_contributor
+			        COALESCE(u.is_contributor, 0) owner_contributor,
+			        k.rpm_limit, k.trim_accept
 			 FROM client_keys k LEFT JOIN users u ON u.id = k.user_id
 			 ORDER BY k.id DESC`)
 		if err != nil {
@@ -27,21 +28,25 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 		list := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
 			list = append(list, map[string]any{
-				"id":            appInt(row, "id"),
-				"user_id":       nullableIntValue(row, "user_id"),
-				"owner_name":    strOf(row, "owner_name"),
+				"id":         appInt(row, "id"),
+				"user_id":    nullableIntValue(row, "user_id"),
+				"owner_name": strOf(row, "owner_name"),
 				// 所属用户是否贡献者：前端据此把「专享」渲染成只读已勾。
 				// 不下发的话管理端看不到该用户的专享档位。
 				"owner_contributor": appInt(row, "owner_contributor"),
-				"name":          strOf(row, "name"),
-				"key_type":      nullableIntValue(row, "key_type"),
-				"key_tiers":     appInt(row, "key_tiers"),
+				"name":              strOf(row, "name"),
+				"key_type":          nullableIntValue(row, "key_type"),
+				"key_tiers":         appInt(row, "key_tiers"),
 				// 档位锁定：1=严格按 key_tiers（自我限制），0=跟随用户等级+额度
-				"tier_locked":   appInt(row, "tier_locked"),
-				"enabled":       appInt(row, "enabled"),
-				"ds_opt":        appInt(row, "ds_opt"),
-				"rep_detect":    appInt(row, "rep_detect"),
-				"daily_limit":   appInt(row, "daily_limit"),
+				"tier_locked": appInt(row, "tier_locked"),
+				"enabled":     appInt(row, "enabled"),
+				"ds_opt":      appInt(row, "ds_opt"),
+				"rep_detect":  appInt(row, "rep_detect"),
+				"daily_limit": appInt(row, "daily_limit"),
+				// 每分钟上限：0=按用户等级默认，-1=不限，>0=该密钥专属
+				"rpm_limit": appInt(row, "rpm_limit"),
+				// 超长处置：-1=跟随全局，0=拒绝裁剪，1=接受裁剪
+				"trim_accept":   appInt(row, "trim_accept"),
 				"quota_limit":   floatOfAny(row["quota_limit"]),
 				"quota_used":    floatOfAny(row["quota_used"]),
 				"request_count": appInt(row, "request_count"),
@@ -89,11 +94,12 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 		}
 		_, _, err = s.App.DB.Exec(
 			`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled,
-			        ds_opt, rep_detect, daily_limit, prefer)
-			 VALUES (?,?,?,?,?,1,?,?,?,?)`,
+			        ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept)
+			 VALUES (?,?,?,?,?,1,?,?,?,?,?,?)`,
 			userID, name, keyHash, keyType, mask,
 			appInt(body, "ds_opt"), appInt(body, "rep_detect"),
-			appInt(body, "daily_limit"), defaultStr(strOf(body, "prefer"), "chat"))
+			appInt(body, "daily_limit"), defaultStr(strOf(body, "prefer"), "chat"),
+			keyRPMLimit(body), keyTrimAccept(body))
 		if err != nil {
 			apiErr(w, "创建失败", 500)
 			return
@@ -201,40 +207,10 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 		s.App.CacheClear("keys")
 		apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType, "tier_locked": tierLocked})
 
+	case "key_limit_update":
+		s.adminKeyLimitUpdate(w, r)
+
 	case "key_batch":
-		body, _ := decodeJSONBody(r)
-		action := strOf(body, "action")
-		ids := toIntList(body["ids"])
-		if len(ids) == 0 {
-			apiErr(w, "请选择密钥", 400)
-			return
-		}
-		// 数组全参数化 IN 占位符，杜绝注入
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-		args := make([]any, 0, len(ids))
-		for _, id := range ids {
-			args = append(args, id)
-		}
-		var affected int64
-		var err error
-		switch action {
-		case "delete":
-			affected, _, err = s.App.DB.Exec("DELETE FROM client_keys WHERE id IN ("+placeholders+")", args...)
-		case "disable":
-			affected, _, err = s.App.DB.Exec("UPDATE client_keys SET enabled = 0 WHERE id IN ("+placeholders+")", args...)
-		case "enable":
-			affected, _, err = s.App.DB.Exec("UPDATE client_keys SET enabled = 1 WHERE id IN ("+placeholders+")", args...)
-		default:
-			apiErr(w, "action 必须是 delete/disable/enable", 400)
-			return
-		}
-		if err != nil {
-			apiErr(w, "批量操作失败", 500)
-			return
-		}
-		s.App.CacheClear("keys")
-		apiOK(w, map[string]any{"affected": affected})
+		s.adminKeyBatch(w, r)
 	}
 }
-
-// ---------------------------------------------------------------- 日志

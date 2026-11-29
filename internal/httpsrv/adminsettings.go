@@ -33,6 +33,10 @@ var qualitySpec = []struct {
 
 func (s *Server) adminSettingsExt(w http.ResponseWriter, r *http.Request, route string, sess *session) {
 	switch route {
+	case "rpm_settings":
+		s.adminSettingsRPMSettings(w, r)
+	case "rpm_set":
+		s.adminSettingsRPMSet(w, r)
 	case "quality_settings":
 		s.adminSettingsExtQualitySettings(w, r)
 	case "quality_set":

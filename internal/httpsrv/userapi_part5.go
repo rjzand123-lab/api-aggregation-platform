@@ -27,6 +27,8 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 		s.userKeysKeyTiersUpdate(w, r, sess, user)
 	case "key_quota":
 		s.userKeysKeyQuota(w, r, sess, user)
+	case "key_limit_update":
+		s.userKeysKeyLimitUpdate(w, r, user)
 	}
 }
 
@@ -37,7 +39,8 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 
 	rows, err := s.App.DB.Query(
 		`SELECT id, name, LEFT(key_value, 12) prefix, key_type, key_tiers, tier_locked, enabled, ds_opt, rep_detect,
-		        daily_limit, quota_limit, quota_used, request_count, prefer, compat_json, created_at
+		        daily_limit, quota_limit, quota_used, request_count, prefer, compat_json, created_at,
+		        rpm_limit, trim_accept
 		 FROM client_keys WHERE user_id = ? ORDER BY id DESC`, uid)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
@@ -46,18 +49,22 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 	list := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		list = append(list, map[string]any{
-			"id":            appInt(row, "id"),
-			"name":          strOf(row, "name"),
-			"key_preview":   "已创建（明文仅创建时显示一次）",
-			"key_type":      nullableInt(row, "key_type"),
-			"key_tiers":     appInt(row, "key_tiers"),
+			"id":          appInt(row, "id"),
+			"name":        strOf(row, "name"),
+			"key_preview": "已创建（明文仅创建时显示一次）",
+			"key_type":    nullableInt(row, "key_type"),
+			"key_tiers":   appInt(row, "key_tiers"),
 			// 档位锁定：1=该密钥严格按 key_tiers（用户主动限制），
 			// 0=跟随用户等级+额外额度（默认）。前端据此渲染开关。
-			"tier_locked":   appInt(row, "tier_locked"),
-			"enabled":       appInt(row, "enabled"),
-			"ds_opt":        appInt(row, "ds_opt"),
-			"rep_detect":    appInt(row, "rep_detect"),
-			"daily_limit":   appInt(row, "daily_limit"),
+			"tier_locked": appInt(row, "tier_locked"),
+			"enabled":     appInt(row, "enabled"),
+			"ds_opt":      appInt(row, "ds_opt"),
+			"rep_detect":  appInt(row, "rep_detect"),
+			"daily_limit": appInt(row, "daily_limit"),
+			// 每分钟上限：0=按等级默认，-1=不限，>0=专属值
+			"rpm_limit": appInt(row, "rpm_limit"),
+			// 超长处置：-1=跟随全局，0=拒绝裁剪，1=接受裁剪
+			"trim_accept":   appInt(row, "trim_accept"),
 			"quota_limit":   floatOfAny(row["quota_limit"]),
 			"quota_used":    floatOfAny(row["quota_used"]),
 			"request_count": appInt(row, "request_count"),
@@ -99,11 +106,12 @@ func (s *Server) userKeysKeyCreate(w http.ResponseWriter, r *http.Request, sess 
 		return
 	}
 	_, _, err = s.App.DB.Exec(
-		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled, ds_opt, rep_detect, daily_limit, prefer)
-		 VALUES (?,?,?,?,?,1,?,?,?,?)`,
+		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled, ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept)
+		 VALUES (?,?,?,?,?,1,?,?,?,?,?,?)`,
 		uid, name, keyHash, keyType, mask,
 		appInt(body, "ds_opt"), appInt(body, "rep_detect"), appInt(body, "daily_limit"),
-		defaultStr(strOf(body, "prefer"), "chat"))
+		defaultStr(strOf(body, "prefer"), "chat"),
+		keyRPMLimit(body), keyTrimAccept(body))
 	if err != nil {
 		apiErr(w, "创建失败", 500)
 		return
