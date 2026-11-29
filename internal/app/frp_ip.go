@@ -58,19 +58,86 @@ func (a *App) frpClientIP(headers http.Header, remote string) string {
 		return ""
 	}
 	parts := strings.Split(raw, ",")
-	// 从右往左跳过「本机/内网」的跳（nginx 与 frpc 追加的都是它们），
-	// 第一个非内网的合法地址就是真实客户端。
+
+	// 从右往左，跳过「本机/内网」和「CDN 节点」，取第一个剩余的可信地址。
+	//
+	// 实测链路（2026-11-29，tcpdump 抓 tcp port 92 得到）：
+	//
+	//	用户 → 阿里云 ESA CDN(219.153.159.x) → frps(101.201.75.239)
+	//	     → frpc(本机) → nginx:92 → Go:23188
+	//
+	// 抵达 nginx 的 XFF 形如：
+	//
+	//	<客户端伪造值>, <真实客户端IP>, <CDN 回源节点IP>
+	//
+	// 三条实测样本：
+	//	101.91.110.164, 61.170.77.45
+	//	27.115.124.70, 121.89.63.74
+	//	240e:330:8a7b:5600:1eff:55cf:6cbd:7305, 219.153.159.34
+	//
+	// 为什么要跳过 CDN 节点（最右）：所有用户共用那一小批节点 IP，
+	// 若取它做限速键，全站会退化成同一个键（任意用户超限锁住所有人）。
+	//
+	// 为什么不取最左：客户端可自带 XFF，实测伪造 "X-Forwarded-For: 1.2.3.4"
+	// 后 nginx 收到 "1.2.3.4, <真实IP>, <CDN节点>" —— 伪造值排在最左。
+	// 取最左等于把限速交给攻击者控制。
+	//
+	// 所以：**跳过所有「我们自己这一侧」的跳（本机/内网/CDN 节点），
+	// 剩下最靠右的那个才是 frps 写入的真实客户端**。
 	for i := len(parts) - 1; i >= 0; i-- {
 		ip := IPNormalize(parts[i])
 		if ip == "" {
 			continue
 		}
 		if ip == remote || isPrivateAddr(ip) || isLoopbackAddr(ip) {
-			continue // 我们自己这一侧追加的，继续往左找
+			continue // 本机 / 内网：我们自己这一侧
+		}
+		if a.isCDNNodeIP(ip) {
+			continue // CDN 回源节点：所有用户共用，不能当限速键
 		}
 		return ip
 	}
 	return ""
+}
+
+// isCDNNodeIP 该地址是否属于 CDN 回源节点（这些 IP 由众多用户共用）
+//
+// 判定依据（按可靠度排序）：
+//  1. 显式配置的网段 cdn_trusted_cidrs（管理员最清楚自己的 CDN 出口）
+//  2. cloudflare 模式下的内置 CF 网段
+//  3. 配置的 cdn_mode=proxy 且未配网段时，退回「不跳过」（无法判断，不猜）
+//
+// 为什么不干脆把「所有非内网的倒数第二个」当答案：某些部署下 CDN 会追加
+// 多跳，写死位置不可靠。用「按网段排除」更稳，且管理员可通过
+// cdn_trusted_cidrs 精确控制。
+func (a *App) isCDNNodeIP(ip string) bool {
+	mode := strings.ToLower(strings.TrimSpace(a.SettingGet("cdn_mode", "off")))
+	if mode != "cloudflare" && mode != "proxy" {
+		return false // 未启用 CDN 模式：不存在 CDN 节点概念
+	}
+	// 显式配置优先
+	raw := strings.TrimSpace(a.SettingGet("cdn_trusted_cidrs", ""))
+	if raw != "" {
+		for _, cidr := range strings.Split(raw, ",") {
+			cidr = strings.TrimSpace(cidr)
+			if cidr == "" {
+				continue
+			}
+			if IPInCIDR(ip, cidr) {
+				return true
+			}
+		}
+		return false
+	}
+	// 未配置时，cloudflare 模式用内置 CF 网段
+	if mode == "cloudflare" {
+		for _, cidr := range cdnCloudflareCIDRs() {
+			if IPInCIDR(ip, cidr) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // isPrivateAddr 是否为内网地址（RFC1918 / 回环 / 链路本地）
