@@ -395,3 +395,13 @@
 - **文件**：internal/httpsrv/errorwrite.go
 - **文件**：internal/httpsrv/anthropicfail.go
 - **更新**：2026-11-28
+
+## Trae 思考不生效：网关已正确下发，是上游不产出 reasoning_content
+- **结论**：Trae 源「开了思考却没思考」不是网关 bug。实测（2026-11-29，直连 trae-api-cn.mchost.guru）：请求体里 custom_model.reasoning_effort_level 已正确写入 high/extra_high，function=solo_agent；但上游返回的 SSE 中 reasoning_content 片段恒为 0，且传档位与不传档位的响应完全一致。四个模型（DeepSeek-V4-Flash / DeepSeek-V4-Pro / glm-5.3 / kimi-k3）全部零思考产出。chat_v3 槽位同样零思考且会复读正文，不可用。effort_json 的 support_thinking/options 只是「上游接受哪些档位值」的能力声明，不代表上游真的产出思考内容。排查这类问题必须先看 request_logs.parameter_profile（本例为 effort:high 证明网关侧正确），再看上游真实响应，不要先改网关。
+- **依据**：2026-11-29 排查用户报障「Trae 有思考字段但没进思考模式」。逐层验证：parameter_profile=effort:high → payload 落盘 custom_model.reasoning_effort_level=high → 直连上游多模型多档位对照，结论为上游不产出。
+- **文件**：internal/app/trae_part4.go
+- **文件**：internal/app/trae_part2.go
+- **文件**：internal/app/trae_stream_part2.go
+- **文件**：internal/app/relay_effort_normalize.go
+- **文件**：internal/app/prepare_part3.go
+- **更新**：2026-11-29
