@@ -5,8 +5,9 @@
 //     只把字符预算换算成与当前请求自洽的字符数（chars × budget / est），
 //     因此不需要第二套裁剪算法
 //   - system 本身就超预算 → 明确 400，绝不伪装成功、也绝不发出去让上游静默截断
-//   - **超限默认拒绝**（2026-11-28）：透明模式下估算超预算直接 400 并给出
-//     怎么设置的指引；只有显式开启「接受降智」才裁剪放行。详见 contextaccept.go
+//   - **超限默认拒绝**（2026-11-28）：估算超预算直接 400 并给出怎么设置的
+//     指引；只有显式开启「接受降智」才裁剪放行（与 context_guard_mode 无关）。
+//     详见 contextaccept.go
 //   - 预算未知（窗口未配置）时无从判断超限，只告警、原样放行
 package app
 
@@ -73,8 +74,9 @@ func (a *App) ctxApplyWithBudget(body, src map[string]any, mode int, budget CtxB
 	}
 
 	// 超限。默认**直接拒绝**（2026-11-28 需求）：
-	// 只有管理员显式开了「接受降智」（或模式本身已是平衡/保护）才裁剪放行。
-	// 透明模式 + 未开开关 = 拒绝，且文案要告诉调用方怎么改（见 contextaccept.go）。
+	// 只有管理员显式开了「接受降智」才裁剪放行（2026-11-29 收紧：
+	// 平衡/保护模式不再自带放行，处置只看开关）。
+	// 未开开关 = 拒绝，且文案要告诉调用方怎么改（见 contextaccept.go）。
 	if !a.ctxTrimAllowed(mode) {
 		res.Warned, res.Note = a.ctxWarnIfNeeded(est+toolsTokens, budget, mode)
 		res.Reject = a.ctxOverflowReject(est+toolsTokens, msgBudget, budget)

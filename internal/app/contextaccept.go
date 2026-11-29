@@ -13,9 +13,15 @@
 // 现在的口径：
 //   - 预算可算（窗口/显式预算已知）且估算超预算 → 默认 400 拒绝，
 //     文案给出估算值、可用预算与两条可操作的出路；
-//   - 开了「接受降智」（或模式本身已是平衡/保护）→ 按完整轮次裁剪后放行；
+//   - 开了「接受降智」→ 按完整轮次裁剪后放行；
 //   - 窗口未知 → 仍然放行：不知道上限就无从判断，拒绝等于把所有
 //     未配置窗口的渠道一刀切掉。
+//
+// **超限怎么处置只看 context_trim_accept，与 context_guard_mode 无关**
+// （2026-11-29 需求）。context_guard_mode 现在只决定「预算怎么算」——
+// 保护模式用窗口 60% 的更严预算——不再决定「超了是砍还是拒」。
+// 此前写成「平衡/保护模式直接放行裁剪」，等于让开关完全不参与判定：
+// 用户的历史被静默砍掉、且照常扣费，故收紧为「一律看开关」。
 package app
 
 import (
@@ -35,12 +41,14 @@ func (a *App) CtxTrimAccepted() bool {
 
 // ctxTrimAllowed 本次请求是否允许「裁剪后放行」
 //
-// 平衡(1)/保护(2)两种模式本身就是「接受裁剪」的显式选择，等价于已开开关；
-// 透明(0)模式必须显式开启 context_trim_accept，否则超限一律拒绝。
-func (a *App) ctxTrimAllowed(mode int) bool {
-	if mode == CtxBalanced || mode == CtxProtect {
-		return true
-	}
+// **唯一依据是 context_trim_accept**（2026-11-29 需求）：
+//   - 0（默认）→ 超限一律拒绝，由 ctxOverflowReject 告知怎么改
+//   - 1 → 允许按完整轮次裁剪历史后放行
+//
+// 与 context_guard_mode 完全无关：平衡/保护模式不再自带「允许裁剪」。
+// 参数 mode 当前不参与判定，保留签名是为了将来做**密钥级覆盖**时
+// 判定入口仍在这一处（mode 与密钥档位一起看），调用点不必再改签名。
+func (a *App) ctxTrimAllowed(_ int) bool {
 	return a.CtxTrimAccepted()
 }
 

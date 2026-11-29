@@ -7,7 +7,39 @@ import (
 )
 
 // BillingGate 请求前余额门。返回 nil 放行，否则返回错误描述。
+//
+// 两道门**必须互相独立**（2026-11-29 修复）：
+//
+//	① 密钥级消费封顶 quota_limit —— 密钥自己的属性
+//	② 用户余额不足拦截        —— 由 billing_enforce 开关控制
+//
+// 历史缺陷：旧实现把 ① 写在 ② 的短路判断之后
+//
+//	if !a.BillingEnforced() || BillingUserID(c) <= 0 { return nil }
+//	... 余额检查 ...
+//	... quota_limit 检查 ...
+//
+// 于是管理员为了「让欠费用户继续用」关掉 billing_enforce=0 时，
+// 所有密钥的消费封顶也一起失效 —— 用户可以无限花钱，这正是本次修复的缺陷。
+//
+// 关于 BillingUserID(c) <= 0（超级密钥未绑定用户）：quota_limit 存在
+// client_keys 上，是**密钥级**属性，与「这个密钥属于哪个用户」无关；
+// 超级密钥同样可能被管理员设了封顶，所以它也必须受 ① 约束，
+// 不能因为「未绑定用户」就跳过封顶检查。
 func (a *App) BillingGate(c *Client) *GateError {
+	if c == nil {
+		return nil
+	}
+	// ① 密钥级消费封顶：不受 billing_enforce 与用户绑定状态影响
+	limit := floatOf(c.Key, "quota_limit")
+	if limit > 0 && floatOf(c.Key, "quota_used") >= limit {
+		return &GateError{
+			Code:    403,
+			Type:    "quota_exceeded",
+			Message: "本密钥累计消费已达上限 " + FmtMoney(limit, 4) + " 元，如需继续请联系管理员调整",
+		}
+	}
+	// ② 用户余额不足拦截：开关关闭或超级密钥（未绑定用户）时放行
 	if !a.BillingEnforced() || BillingUserID(c) <= 0 {
 		return nil
 	}
@@ -17,14 +49,6 @@ func (a *App) BillingGate(c *Client) *GateError {
 			Code:    402,
 			Type:    "insufficient_user_quota",
 			Message: "余额不足，请充值后再试（当前 " + FmtMoney(balance, 4) + " 元）",
-		}
-	}
-	limit := floatOf(c.Key, "quota_limit")
-	if limit > 0 && floatOf(c.Key, "quota_used") >= limit {
-		return &GateError{
-			Code:    403,
-			Type:    "quota_exceeded",
-			Message: "本密钥累计消费已达上限 " + FmtMoney(limit, 4) + " 元，如需继续请联系管理员调整",
 		}
 	}
 	return nil

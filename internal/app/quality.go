@@ -10,7 +10,7 @@
 //	protocol_validate         0 记录 / 1 记录 + 拦截非法 tool 配对（模块 C）
 //	param_guard               0 现有策略 / 1 分级策略（P3 拒绝）（模块 D）
 //	response_integrity        0 不落状态 / 1 五类状态落库（模块 E）
-//	quality_log_fields        0 不写诊断列 / 1 写（默认 1，纯增列）
+//	quality_log_fields        0 不写**纯统计**诊断列 / 1 全写（功能驱动列不受其约束，见 QualityFeatureDrivenColumns）
 //
 // 性能红线：所有开关在单次请求内只读一次（进程内 TTL 缓存），不产生重复查询。
 package app
@@ -85,18 +85,8 @@ func (a *App) QualityAnyGuard() bool {
 
 // ---------------------------------------------------------------- 诊断收集器
 
-// QualityColumns 允许落库的诊断列白名单
-//
-// 任何不在表内的键一律丢弃，防止拼错列名导致 INSERT 失败。
-func QualityColumns() []string {
-	return []string{
-		"upstream_model", "messages_count", "tools_count", "tool_calls_count",
-		"prompt_chars_sent", "trim_applied", "trimmed_messages_count", "attempt_count",
-		"finish_reason", "protocol_in", "protocol_out", "model_identity_changed",
-		"identity_change_reason", "parameter_profile", "reasoning_content_stripped",
-		"protocol_findings", "response_state",
-	}
-}
+// QualityColumns / QualityFeatureDrivenColumns 见 quality_fields.go
+// （列白名单与「功能驱动 vs 纯统计」分类放在一起，便于同步维护）
 
 // QualityBag 请求内诊断袋
 //
@@ -113,16 +103,34 @@ func (a *App) NewQualityBag() *QualityBag {
 }
 
 // Set 合并写入诊断字段（只接受白名单列；未知键静默丢弃）
+//
+// quality_log_fields=0 时**只挡纯统计字段**（2026-11-29 修复）。
+//
+// 历史缺陷：旧实现开头一句
+//
+//	if q == nil || !q.app.QualityLogEnabled() { return }
+//
+// 把整个诊断袋都挡掉了。于是管理员为了省日志体积关掉 quality_log_fields=0，
+// 同时打开 response_integrity=1 想做响应完整性排查，response_state 却永远
+// 落不了库 —— 一个纯日志开关静默废掉了整个功能开关的效果。
+//
+// 现在按字段分类判断（分类依据见 QualityFeatureDrivenColumns）：
+//   - 功能开关驱动的字段：无视 quality_log_fields，功能开着就写
+//   - 纯统计字段：仍受 quality_log_fields 约束，保持原有「关掉即不采集」行为
 func (q *QualityBag) Set(patch map[string]any) {
-	if q == nil || !q.app.QualityLogEnabled() {
+	if q == nil {
 		return
 	}
+	logEnabled := q.app.QualityLogEnabled()
 	allow := map[string]bool{}
 	for _, c := range QualityColumns() {
 		allow[c] = true
 	}
 	for k, v := range patch {
 		if !allow[k] {
+			continue
+		}
+		if !logEnabled && !QualityFeatureDriven(k) {
 			continue
 		}
 		q.vals[k] = v

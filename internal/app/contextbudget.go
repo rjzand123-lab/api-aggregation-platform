@@ -63,10 +63,14 @@ const (
 )
 
 // 上下文模式
+//
+// 自 2026-11-29 起，这三种模式**只决定「预算怎么算」**，
+// 不决定「超限怎么处置」——超了是拒绝还是裁剪，只看 settings.context_trim_accept
+// （判定入口 app.ctxTrimAllowed，见 contextaccept.go）。
 const (
-	CtxTransparent = 0 // 透明：只算预算、超限只记录告警，不裁剪
-	CtxBalanced    = 1 // 平衡：预算内原样传递；超预算按完整轮次从旧到新裁剪
-	CtxProtect     = 2 // 保护：先用更严格的模型级预算（窗口的 60%），其余同平衡
+	CtxTransparent = 0 // 透明：预算 = 窗口 - 输出预留 - 5% 安全边际
+	CtxBalanced    = 1 // 平衡：预算同透明（当前无额外收紧），超限处置同样看开关
+	CtxProtect     = 2 // 保护：用更严格的预算（窗口的 60%），其余同平衡
 )
 
 // EstTokensText 估算一段文本的 token 数

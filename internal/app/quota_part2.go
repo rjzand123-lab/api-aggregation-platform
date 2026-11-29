@@ -125,8 +125,12 @@ func (a *App) LongRateLimitMark(src map[string]any, keyID int, retryAfter int) i
 }
 
 // QuotaCooldownActive 该密钥是否处于「额度耗尽」冷却
+//
+// 受总开关 route_cooldown_enabled 控制（2026-11-29 修复，与 KeyCooldownActive
+// 同批）：关掉开关即不再用额度冷却拦请求。QuotaCooldownRemaining 是展示用的
+// 剩余时长查询，不加开关判断（见 KeyCooldownActive 的说明）。
 func (a *App) QuotaCooldownActive(keyID int) bool {
-	if keyID <= 0 {
+	if !a.RouteCooldownEnabled() || keyID <= 0 {
 		return false
 	}
 	ttl, err := a.Redis.TTL("qcd:" + itoa(keyID))

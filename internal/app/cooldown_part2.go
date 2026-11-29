@@ -8,8 +8,14 @@ import (
 // SourceCooldownMark 标记源冷却
 //
 // reason: 限流 / 凭据失效 / 上游故障（只作展示与审计）
+//
+// 总开关 route_cooldown_enabled=0 时直接返回、不写库（2026-11-29 修复）：
+// 判定侧（SourceCooldownActive）早就受开关控制，但标记侧不受控，
+// 于是「关掉开关排查问题」期间冷却仍被写进 api_sources.cooldown_until
+// 与 Redis —— 管理员把开关重新打开的那一刻，这些冷却立刻全部复活，
+// 看起来像「开关没生效」。开关关闭 = 整个冷却机制停摆，读写两侧必须一致。
 func (a *App) SourceCooldownMark(sourceID int, seconds int, reason string) {
-	if sourceID <= 0 {
+	if !a.RouteCooldownEnabled() || sourceID <= 0 {
 		return
 	}
 	until := time.Now().Add(time.Duration(seconds) * time.Second)
@@ -130,8 +136,15 @@ func keyCdSecondsToNextMinute() int {
 }
 
 // KeyCooldownActive 该密钥是否在限流冷却中
+//
+// 受总开关 route_cooldown_enabled 控制（2026-11-29 修复）：此前只有源级
+// SourceCooldownActive 看开关，密钥级与额度级冷却照旧拦请求 —— 管理员
+// 关掉开关排查故障时，实际仍被这两种冷却挡住，开关只关了一半。
+//
+// 注意：KeyCooldownRemaining / QuotaCooldownRemaining 是「还剩多久」的
+// 展示查询，**不加**开关判断 —— 后台该显示真实剩余时间，开关只管「是否拦」。
 func (a *App) KeyCooldownActive(keyID int) bool {
-	if keyID <= 0 {
+	if !a.RouteCooldownEnabled() || keyID <= 0 {
 		return false
 	}
 	// EXISTS 语义：TTL >= 0 表示存在

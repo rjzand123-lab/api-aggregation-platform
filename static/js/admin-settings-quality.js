@@ -16,7 +16,7 @@ const AdminSettingsQuality = (() => {
   const ctxModeSelect = v => {
     const opts = [
       [0, '透明（超限默认拒绝，需手动开「接受降智」才裁剪）'],
-      [1, '平衡（超预算按完整轮次裁剪）'],
+      [1, '平衡（预算同透明）'],
       [2, '保护（用窗口 60% 的更严预算）'],
     ];
     return opts.map(([val, label]) =>
@@ -59,10 +59,12 @@ const AdminSettingsQuality = (() => {
           <label>上下文模式（模块 A）</label>
           <select id="quality-ctx-mode" style="max-width:340px;">${ctxModeSelect(ctxMode)}</select>
           <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">
-            <b>透明</b>＝估算后判断是否超预算：<b>超了就拒绝</b>（返回 400 并告诉调用方怎么改），
+            <b>透明</b>＝预算按窗口算：估算超预算后的处置由下面的「接受降智」决定
+            （关闭＝返回 400 并告诉调用方怎么改；开启＝按完整轮次裁剪后放行），
             没超原样发出（窗口未知的模型无从判断，只记告警照常发出）；
-            <b>平衡</b>＝超出预算时按「完整轮次」从旧到新裁剪，system 永不删、tool_calls 与 tool 结果不拆散；
-            <b>保护</b>＝同平衡但用窗口 60% 的更严预算。<br>
+            <b>平衡</b>＝预算同透明；
+            <b>保护</b>＝用窗口 60% 的更严预算（更容易判定为超限）。<br>
+            <b>三种模式都只管「预算怎么算」，超限是拒绝还是裁剪只看「接受降智」开关。</b><br>
             当前已配置窗口的模型：<b>${+m.with_window || 0}</b> / ${+m.models_total || 0} 个
             （在「API 源 → 模型列表」每行填「窗口」后才会判断超限，未填=未知=不拒绝也不裁剪）。
           </p>
@@ -72,7 +74,7 @@ const AdminSettingsQuality = (() => {
           ${toggle('quality-trim-accept', '接受降智（超限自动裁剪）', s.context_trim_accept,
             '默认<b>关闭</b>：请求超过模型上下文上限时直接拒绝，返回文案会写明超了多少、上限多少、该改哪里。' +
             '开启后改为「按完整轮次裁掉最早的历史再放行」——客户端不再报错，但回答质量会下降，故称降智。' +
-            '平衡/保护两种模式本身就是「接受裁剪」，此开关只影响透明模式。')}
+            '这是超限处置的<b>唯一</b>依据，与上面的上下文模式无关（模式只管预算怎么算）。')}
         </div>
 
         <div>

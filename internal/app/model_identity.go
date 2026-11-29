@@ -67,7 +67,10 @@ func (a *App) ModelIdentityRemember(clientKeyID int, publicModel string, sourceI
 // 一旦发生故障切换就会留下「source_id 与 upstream_model 来自不同源」的矛盾记录。
 // 上游模型名必须等请求结束、知道最终源之后再写（见 UpstreamModelName）。
 func (a *App) ModelIdentityDriftCheck(q *QualityBag, publicModel string, clientKeyID, sourceID int) {
-	if !a.QualityLogEnabled() || sourceID <= 0 {
+	// 不再看 quality_log_fields（2026-11-29）：model_identity_changed /
+	// identity_change_reason 属于功能驱动字段，由 model_identity_guard 决定是否
+	// 有值；再被纯日志开关挡住，会让「开了身份保障却查不到任何换模型记录」。
+	if sourceID <= 0 {
 		return
 	}
 	if strings.TrimSpace(publicModel) == "" {

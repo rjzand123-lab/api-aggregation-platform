@@ -132,8 +132,9 @@ func (s *Server) chatValidateRequest(w http.ResponseWriter, body map[string]any,
 
 // chatApplyContextBudget 上下文预算裁剪（模块 A）
 //
-// 透明模式只告警，平衡/保护模式超预算裁剪；system 本身超预算时明确 400，
-// 绝不发出去让上游静默截断。
+// 超预算的处置只看 settings.context_trim_accept（与 context_guard_mode 无关）：
+// 关闭（默认）→ 400 拒绝并告知怎么改；开启 → 裁剪后放行。
+// system 本身超预算时无论如何都明确 400，绝不发出去让上游静默截断。
 //
 // 返回 (处理后的请求体, 是否裁剪过, 裁剪条数, 是否继续)。
 func (s *Server) chatApplyContextBudget(w http.ResponseWriter, upBody map[string]any, src map[string]any, model string) (map[string]any, bool, int, bool) {
