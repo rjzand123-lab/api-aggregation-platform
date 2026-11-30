@@ -71,13 +71,6 @@ const AdminSettingsQuality = (() => {
         </div>
 
         <div>
-          ${toggle('quality-trim-accept', '接受降智（超限自动裁剪）', s.context_trim_accept,
-            '默认<b>关闭</b>：请求超过模型上下文上限时直接拒绝，返回文案会写明超了多少、上限多少、该改哪里。' +
-            '开启后改为「按完整轮次裁掉最早的历史再放行」——客户端不再报错，但回答质量会下降，故称降智。' +
-            '这是超限处置的<b>唯一</b>依据，与上面的上下文模式无关（模式只管预算怎么算）。')}
-        </div>
-
-        <div>
           <label>超限告警阈值（估算 token）</label>
           <!-- step="any" 而不是 10000：原生校验要求值是 step 整数倍，
                填 250000 这类常见阈值（不整除）时表单直接判定 invalid，
@@ -166,7 +159,6 @@ const AdminSettingsQuality = (() => {
 
     // 五个开关
     const pairs = [
-      ['#quality-trim-accept', 'context_trim_accept'],
       ['#quality-identity-guard', 'model_identity_guard'],
       ['#quality-protocol-validate', 'protocol_validate'],
       ['#quality-param-guard', 'param_guard'],

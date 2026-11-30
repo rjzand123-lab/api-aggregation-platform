@@ -32,7 +32,15 @@ func keyRPMLimit(body map[string]any) int {
 //
 // 其他值一律归 -1（跟随全局），不让脏值把用户锁死在某一档。
 func keyTrimAccept(body map[string]any) int {
-	// 2026-11-30 合并：超长处置只剩系统设置一处，密钥一律「跟随全局」。
-	_ = body
+	// 2026-11-30：超长处置回到**密钥级**（用户自选），取值收敛为两态：
+	//   1  = 接受降智（超长时允许网关裁掉最早的历史后放行）
+	//   0  = 不接受（默认，超长直接报错并告知怎么改）
+	// 未传时返回 -1，表示「没表态」，判定层按 0 处理（默认不裁）。
+	if v, ok := body["trim_accept"]; ok && v != nil {
+		if appInt(body, "trim_accept") == 1 {
+			return 1
+		}
+		return 0
+	}
 	return -1
 }

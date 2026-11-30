@@ -52,9 +52,20 @@ func (a *App) CtxTrimAccepted() bool {
 // 三种说法，分散在系统设置与密钥两处，只会出现「全局开、密钥关」这种
 // 自相矛盾的状态。现在判定只看系统设置 context_trim_accept 一处。
 func (a *App) CtxTrimAllowed(key map[string]any) bool {
-	// key 参数保留只为兼容既有调用点，它不再参与判定。
-	_ = key
-	return a.CtxTrimAccepted()
+	// 2026-11-30 改回**密钥级**：这个开关决定「超长时允不允许网关悄悄删我的历史」，
+	// 是用户自己的取舍，不该由管理员在系统设置里一刀切。
+	//
+	// 语义收敛为一个布尔：只有显式设成 1 才允许裁剪，其余（未设置 / 0 / -1）
+	// 一律拒绝并给出明确报错——「默认不裁剪」是安全的一侧，宁可让用户看到
+	// 「超了多少、怎么改」，也不要他以为在正常对话、其实历史已被删掉一半。
+	if key == nil {
+		return false
+	}
+	v, ok := key["trim_accept"]
+	if !ok || v == nil {
+		return false
+	}
+	return intOf(key, "trim_accept") == 1
 }
 
 // ctxOverflowReject 超限拒绝文案
