@@ -66,14 +66,6 @@
 
   const fmt = n => (n || 0).toLocaleString();
 
-  // rpmText 每分钟上限的展示文案（与后台 admin-keys-render.js 口径一致）
-  //   >0 → 具体数值；-1 → 不限；0 → 按等级默认
-  function rpmText(k) {
-    const n = +(k.rpm_limit || 0);
-    if (n < 0) return '<span class="muted">不限</span>';
-    if (n > 0) return fmt(n) + ' 次/分';
-    return '<span class="muted" title="跟随你的等级默认值">按等级</span>';
-  }
   const money = n => (+n || 0).toFixed(4);
 
   async function loadKeys() {
@@ -107,7 +99,7 @@
       </div>
       <div class="card">
         <table>
-          <tr><th>备注</th><th>类型</th><th title="资源包=额外额度包。默认叠加使用；选「先不用」则只按勾选的档位走">资源包</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>字段兼容</th><th>日限额</th><th title="每分钟请求上限。0=按你的等级自动取值；超限直接拒绝并提示">每分钟</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
+          <tr><th>备注</th><th>类型</th><th title="资源包=额外额度包。默认叠加使用；选「先不用」则只按勾选的档位走">资源包</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>字段兼容</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
           <tbody id="key-rows"></tbody>
         </table>
         ${keys.length ? '' : '<p class="empty">还没有密钥，点击右上角「新建密钥」创建</p>'}
@@ -125,7 +117,6 @@
         <td>${k.prefer === 'coding' ? '<span class="badge on" title="模型列表按编程参考分从高到低排序">编程</span>' : '<span class="badge off" title="模型列表按免费优先→速度快排序">聊天</span>'}</td>
         <td>${window.UserKeyCompat.badge(k)}</td>
         <td>${+k.daily_limit > 0 ? fmt(k.daily_limit) + ' 次/日' : '<span class="muted">不限</span>'}</td>
-        <td>${rpmText(k)}</td>
         <td>${fmt(k.request_count)}</td>
         <td>${k.enabled ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
         <td>

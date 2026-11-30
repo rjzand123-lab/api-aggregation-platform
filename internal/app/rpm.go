@@ -81,16 +81,12 @@ func (a *App) RPMLimitFor(c *Client) int {
 	if c == nil {
 		return -1
 	}
-	// 密钥显式设置优先（0 表示「按等级默认」，-1 表示不限）
-	if v, ok := c.Key["rpm_limit"]; ok && v != nil {
-		n := intOf(c.Key, "rpm_limit")
-		if n < 0 {
-			return -1
-		}
-		if n > 0 {
-			return n
-		}
-	}
+	// 2026-11-30 合并：密钥级限速下线。
+	//
+	// 需求：终端用户不再自设每分钟上限，限速只由「用户等级默认值」决定；
+	// 计数维度仍是「密钥 + 客户端 IP」两个桶（见 RPMExceeded）。
+	// client_keys.rpm_limit 列保留只为兼容存量数据，这里**不再读取**——
+	// 否则老密钥上残留的自设值会继续生效，界面与实际口径就对不上。
 	level := 0
 	if c.User != nil {
 		level = intOf(c.User, "level")

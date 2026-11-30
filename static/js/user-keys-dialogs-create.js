@@ -35,24 +35,6 @@ const UserKeysDialogCreate = (() => {
               <label>每日请求上限（0=不限）</label>
             </div>
           </div>
-          <div class="row">
-            <div class="ff">
-              <input type="number" name="rpm_limit" value="0" min="0" placeholder=" ">
-              <label>每分钟上限（0=按等级默认）</label>
-            </div>
-            <div class="ff">
-              <select name="trim_accept">
-                <option value="-1">跟随全站设置（推荐）</option>
-                <option value="0">内容超长时报错，不要裁剪</option>
-                <option value="1">内容超长时自动裁剪历史</option>
-              </select>
-              <label>内容超长怎么办</label>
-            </div>
-          </div>
-          <p class="modal-sub" style="margin:-2px 0 10px;">
-            每分钟上限：0 = 按你的等级自动取值。超过后会直接拒绝并提示。
-            内容超长：选「报错」会明确告诉你超了多少、怎么改；选「裁剪」会自动删掉最早的对话，但回答可能变浅。
-          </p>
           <label>模型档位</label>
           <div id="key-tier-checks"></div>
           <p class="modal-sub" style="margin:-2px 0 10px;">可勾选多个模型档位（受账号等级限制），当前等级：${esc(KeyTiers.levelName(me.level))}</p>
@@ -98,8 +80,6 @@ const UserKeysDialogCreate = (() => {
     const body = {
       name: f.name.value.trim(),
       daily_limit: +f.daily_limit.value,
-      rpm_limit: +f.rpm_limit.value,
-      trim_accept: +f.trim_accept.value,
       ds_opt: f.ds_opt && f.ds_opt.checked ? 1 : 0,
       rep_detect: f.rep_detect && f.rep_detect.checked ? 1 : 0,
       prefer: f.prefer ? f.prefer.value : 'chat',

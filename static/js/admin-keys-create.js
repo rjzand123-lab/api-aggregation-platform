@@ -38,20 +38,6 @@ window.AdminKeysCreate = (() => {
               <label>每日上限（0=不限）</label>
             </div>
           </div>
-          <div class="row">
-            <div class="ff">
-              <input type="number" name="rpm_limit" value="0" min="0" placeholder=" ">
-              <label>每分钟上限（0=按等级默认，-1=不限）</label>
-            </div>
-            <div class="ff">
-              <select name="trim_accept">
-                <option value="-1">跟随全站设置</option>
-                <option value="0">内容超长时报错</option>
-                <option value="1">内容超长时自动裁剪</option>
-              </select>
-              <label>内容超长怎么办</label>
-            </div>
-          </div>
           <div class="ff">
             <select name="user_id">
               <option value="0">— 超级密钥（全权限）—</option>
@@ -125,8 +111,6 @@ window.AdminKeysCreate = (() => {
       name: f.name.value.trim(),
       user_id: +f.user_id.value,
       daily_limit: +f.daily_limit.value,
-      rpm_limit: +f.rpm_limit.value,
-      trim_accept: +f.trim_accept.value,
       ds_opt: f.ds_opt && f.ds_opt.checked ? 1 : 0,
       rep_detect: f.rep_detect && f.rep_detect.checked ? 1 : 0,
       prefer: f.prefer ? f.prefer.value : 'chat',

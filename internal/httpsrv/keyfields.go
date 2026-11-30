@@ -16,14 +16,10 @@ package httpsrv
 // 负数只接受 -1，其余负数一律归 0（跟随等级）：避免脏入参造出
 // 「负上限」这种既不是不限也不是限定的中间态。
 func keyRPMLimit(body map[string]any) int {
-	n := appInt(body, "rpm_limit")
-	if n < 0 {
-		if n == -1 {
-			return -1
-		}
-		return 0
-	}
-	return n
+	// 2026-11-30 合并：密钥级限速下线，一律写「跟随等级默认」。
+	// 前端已不再提交该字段；这里固定返回 0，保证老表单/老脚本传值也不生效。
+	_ = body
+	return 0
 }
 
 // keyTrimAccept 解析超长处置开关
@@ -36,15 +32,7 @@ func keyRPMLimit(body map[string]any) int {
 //
 // 其他值一律归 -1（跟随全局），不让脏值把用户锁死在某一档。
 func keyTrimAccept(body map[string]any) int {
-	if v, ok := body["trim_accept"]; !ok || v == nil {
-		return -1
-	}
-	switch appInt(body, "trim_accept") {
-	case 0:
-		return 0
-	case 1:
-		return 1
-	default:
-		return -1
-	}
+	// 2026-11-30 合并：超长处置只剩系统设置一处，密钥一律「跟随全局」。
+	_ = body
+	return -1
 }

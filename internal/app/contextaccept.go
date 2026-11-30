@@ -48,24 +48,13 @@ func (a *App) CtxTrimAccepted() bool {
 // 与 context_guard_mode 完全无关：平衡/保护模式不再自带「允许裁剪」，
 // 该模式现在只管「预算怎么算」。
 //
-// 为什么密钥级优先于全局：全局是管理员的兜底口径，而「我这条请求
-// 宁可报错也不要被偷偷砍历史」是用户的个人偏好，个人偏好应当能覆盖兜底。
+// 2026-11-30 合并：「超长内容怎么办」「接受降智」「自动裁剪」是同一件事的
+// 三种说法，分散在系统设置与密钥两处，只会出现「全局开、密钥关」这种
+// 自相矛盾的状态。现在判定只看系统设置 context_trim_accept 一处。
 func (a *App) CtxTrimAllowed(key map[string]any) bool {
-	// 必须区分「字段存在且为 0」与「字段不存在」：intOf 对缺失键返回 0，
-	// 若直接 switch 会把「没表态」误判成「明确拒绝」，导致全局开关失效。
-	// 因此先判断键是否存在，再决定是否采信密钥级设置。
-	if key != nil {
-		if v, ok := key["trim_accept"]; ok && v != nil {
-			switch intOf(key, "trim_accept") {
-			case 0:
-				return false // 该密钥明确拒绝裁剪
-			case 1:
-				return true // 该密钥明确接受裁剪
-			}
-			// 其他值（含 -1）都视为跟随全局
-		}
-	}
-	return a.CtxTrimAccepted() // 跟随全局
+	// key 参数保留只为兼容既有调用点，它不再参与判定。
+	_ = key
+	return a.CtxTrimAccepted()
 }
 
 // ctxOverflowReject 超限拒绝文案
