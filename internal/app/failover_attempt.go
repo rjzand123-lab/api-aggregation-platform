@@ -160,6 +160,16 @@ func (a *App) onKeySuccess(keyID int, bctx bindCtx) {
 	// 若不更新，后续请求还会先试那个已失效的，白白多打一次上游。
 	// 以「本次真正成功的密钥」为准，绑定始终指向当前可用且账号稳定的那把。
 	if bctx.Affinity && bctx.Fingerprint != "" {
+		// 2026-11-30 整改：改为写**全局会话绑定**（channel+account 组合）。
+		//
+		// 旧写法只写按源键 sess:{key}:{src}:{fp}，导致「换源=换键=读不到绑定」，
+		// 于是渠道排序一变会话就迁移渠道。新写法把组合写进全局键，
+		// 并带 generation 做 CAS，防旧请求覆盖新绑定。
+		//
+		// 旧键**同时**写入，仅用于回滚期兼容（新代码读新键优先）。
+		// 待兼容层移除时一并删掉（见 sessionroute_legacy.go 移除条件）。
+		a.CommitSessionRoute(bctx.ClientKeyID, bctx.Fingerprint, bctx.BoundRoute,
+			bctx.SourceID, keyID, bctx.MsgCount, bctx.ClientModel)
 		a.SessionBindSet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, keyID, bctx.MsgCount)
 	}
 }

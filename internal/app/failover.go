@@ -56,6 +56,14 @@ type bindCtx struct {
 	MsgCount int
 	// Affinity 是否启用会话粘性
 	Affinity bool
+	// BoundRoute 选源阶段命中的全局会话绑定（nil = 新会话）
+	//
+	// 2026-11-30 整改新增：成功写绑定时需要知道「上一代绑定是什么」，
+	// 才能正确算出 generation 与迁移原因。放在 ctx 里传递，
+	// 避免为了一个只读值再加函数参数（failover 调用链已经很深）。
+	BoundRoute *SessionRoute
+	// ClientModel 客户端请求的模型名（写绑定时记 LastModel 供审计）
+	ClientModel string
 	// Exclusive 是否启用密钥独占
 	Exclusive bool
 	// UserID 调用者用户 id（0 = 超级密钥/未知）

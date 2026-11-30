@@ -9,6 +9,17 @@ import (
 	"time"
 )
 
+// Key 给键加上全局前缀
+//
+// 为什么需要：EVAL 的 args[1] 是脚本内容，DoPrefixed 会给它加前缀导致
+// Lua 编译失败（见 redis_part4.go 的注释）。所以需要 EVAL 的调用方
+// 必须自己给 KEYS 加前缀，而不是走 DoPrefixed。
+//
+// 本方法把「前缀规则」收在 Pool 内部，调用方不必知道前缀字符串。
+func (p *Pool) Key(key string) string {
+	return p.cfg.Prefix + key
+}
+
 // DoPrefixed 对第一个 key 参数自动加前缀
 func (p *Pool) DoPrefixed(args ...any) (any, error) {
 	if len(args) < 2 {

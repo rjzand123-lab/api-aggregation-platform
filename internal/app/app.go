@@ -8,11 +8,11 @@
 package app
 
 import (
-	"sync"
-	"time"
 	"aiapigo/internal/config"
 	"aiapigo/internal/mydb"
 	"aiapigo/internal/redisclient"
+	"sync"
+	"time"
 )
 
 // App 全局运行时
@@ -57,12 +57,12 @@ func New(root string) (*App, error) {
 			DB: mydb.Open(mydb.Config{
 				Host: cfg.DB.Host, Port: cfg.DB.Port,
 				User: cfg.DB.User, Pass: cfg.DB.Pass,
-				DBName: cfg.DB.Name,
+				DBName:  cfg.DB.Name,
 				Timeout: 8 * time.Second, PoolSize: 24,
 			}),
 			Redis: redisclient.Open(redisclient.Config{
 				Host: cfg.Redis.Host, Port: cfg.Redis.Port,
-				Prefix: cfg.Redis.Prefix,
+				Prefix:  cfg.Redis.Prefix,
 				Timeout: 2 * time.Second, PoolSize: 16,
 			}),
 			loc: loc,
@@ -80,7 +80,19 @@ func Get() *App { return inst }
 func (a *App) Loc() *time.Location { return a.loc }
 
 // Now 站点本地时间
-func (a *App) Now() time.Time { return time.Now().In(a.loc) }
+//
+// 未设置时区时退回 UTC，而不是 panic。
+// 2026-11-30 修复：time.Time.In(nil) 会 panic，
+// 而 a.loc 只在完整启动流程里赋值；单测、安装向导早期、
+// 以及任何「App 尚未初始化完」的路径都会踩到。
+// Now 在请求路径上被大量调用（会话绑定、冷却、限流），
+// 一次 panic 就是整个请求失败，所以这里必须兜底。
+func (a *App) Now() time.Time {
+	if a == nil || a.loc == nil {
+		return time.Now().UTC()
+	}
+	return time.Now().In(a.loc)
+}
 
 // ---------------------------------------------------------------- L1 缓存
 

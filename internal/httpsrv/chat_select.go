@@ -30,6 +30,23 @@ func (s *Server) chatSelectSource(w http.ResponseWriter, r *http.Request, body m
 		return picked, m, true
 	}
 
+	// ★ 会话绑定优先（2026-11-30 整改）
+	//
+	// 必须在 SelectFamilyModel / chatSelectBare 之前：
+	// 那些函数内部会走 SourceCandidates 排序，一旦先排序，
+	// 已绑定会话就会随渠道 priority/新增渠道迁移，
+	// 违背「同一有效会话保持原渠道+原账号」的产品规则。
+	//
+	// 绑定命中时不进入任何排序路径。
+	if tier == nil {
+		if out := s.tryBoundSource(w, r, body, c); out.Handled {
+			return nil, "", false
+		} else if out.Source != nil {
+			body["model"] = out.Model
+			return out.Source, out.Model, true
+		}
+	}
+
 	// family 模式下裸名/族前缀走源推导；其它模式走档位前缀语义
 	if tier == nil && s.App.NamingMode() == "family" {
 		picked, matched, code, errStr := s.App.SelectFamilyModel(bare, c.KeyType, c.UserID, &c.EffectiveTierMask, c.ExtraOnlyTierMask())
