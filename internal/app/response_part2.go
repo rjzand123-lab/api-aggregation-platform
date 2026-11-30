@@ -28,14 +28,8 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	// Qoder / Gemini CLI 的 SSE 转换器按「原始字节块」工作（帧边界跨行、
-	// Qoder 更是 data 里套一层字符串信封），不能用下面的按行 Scanner。
-	// 这两个分支在这里直接接管整个读取循环。
-	switch proto {
-	case "qoder":
-		return pipeQoderStream(w, flusher, body, out)
-	case "gemini-cli":
-		return pipeGeminiStream(w, flusher, body, modelHint, out)
+	if o, done := pipeSpecialProto(w, flusher, body, proto, modelHint, isResponses, isAnthropic, out); done {
+		return o
 	}
 
 	sc := bufio.NewScanner(body)
@@ -45,13 +39,6 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	var traeConv *TraeStreamConverter
 	if proto == "trae" {
 		traeConv = NewTraeStreamConverter(modelHint)
-	}
-
-	// 豆包是「id:/event:/data:」三行帧，不是标准 SSE：
-	// 按行 Scanner 会把 event 行与 data 行拆散，转换器必须自己按空行切帧。
-	// 这里用累积缓冲读，不走上方的按行循环。
-	if proto == "doubao" {
-		return pipeDoubaoStream(w, flusher, body, isResponses, isAnthropic, modelHint, out)
 	}
 
 	// 出向转换器：只有非 chat 客户端才需要
@@ -87,6 +74,10 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 
 	for sc.Scan() {
 		line := sc.Text()
+		// [DONE] 是上游的「正文结束」信号：转发完就收尾，不再等上游 EOF。
+		// 客户端读到它会立刻关闭连接，而我们继续读上游时 r.Context() 已被取消，
+		// 读操作返回 context.Canceled，整条成功请求就被记成 502。
+		isDoneFrame := line == "data: [DONE]"
 		if traeConv != nil {
 			// Trae 转换器逐行工作，输出已是 chat 帧
 			conv := traeConv.Feed(line)
@@ -162,42 +153,20 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 				}
 			}
 			write(toClient.Feed(line + "\n"))
+			if isDoneFrame {
+				break
+			}
 			continue
 		}
 		if line == "" {
 			continue
 		}
-		// chat 客户端只转发「完整的 data: 帧」。
-		//
-		// 为什么必须过滤（实测踩坑）：严格客户端（OpenAI SDK 的 SSE 解码器）
-		// 遇到 data 为空的事件会执行 JSON.parse('') 并抛
-		// "malformed server-sent event JSON"，整条流当场失败。而按行转发会把
-		// 上游的 `data:`（空帧）、`event: x`（无 data 的事件）原样送出去，
-		// 客户端必然报错——但网关这边仍是 HTTP 200、指标正常、日志无失败，
-		// 表现为「服务端一切正常，客户端却报解析错误」。
-		//   - `data:` 后无内容      → 丢弃（空帧，客户端无法解析）
-		//   - `event:`/`id:`/`retry:` → 丢弃（chat 协议不用命名事件，单独成帧就是无 data 事件）
-		//   - `:` 开头的注释行      → **也丢弃**（见下）
-		//
-		// 注释行为什么不能转发（2026-11-26 修）：
-		// 按 SSE 规范 `: xxx` 是注释，客户端应当忽略。但实测手机端 App
-		// （Flutter/Dart 的 SSE 客户端）不实现注释语法，它把整段当作
-		// 「一个事件的 data」去 JSON.parse，于是上游的保活心跳
-		//
-		//	: heartbeat
-		//	data: {"id":"01a21..."}
-		//
-		// 被拼成 ": heartbeat\ndata: {...}"，客户端报
-		//   Unexpected JSON token at offset 0: ... unexpected colon ':' at path: $
-		//   JSON input: : heartbeat
-		// 整条流当场失败。网关侧仍是一切正常（HTTP 200、WroteAny=true），
-		// 这正是「服务端看不出问题、手机端报解析错误」的典型表现。
-		//
-		// 丢弃心跳的代价：客户端失去「长时间无输出时判断连接还活着」的信号。
-		// 但这个信号本就可有可无——浏览器 EventSource 与主流 SDK 都不依赖它，
-		// 而连接真的断了客户端会收到传输层错误。相比之下让手机端整条流失败
-		// 严重得多。若将来确实需要保活，应发**合法的 data 帧**
-		// （如 `data: {"choices":[{"delta":{}}]}`）而不是注释行。
+		// chat 客户端只转发「完整的 data: 帧」：空 data、event:/id:/retry: 命名事件、
+		// 以及 `:` 开头的注释行一律丢弃。实测严格客户端（OpenAI SDK）遇到空 data 会
+		// JSON.parse('') 抛错；手机端 Flutter 的 SSE 实现还会把注释行当 data 拼接，
+		// 于是上游保活心跳 `: heartbeat` 会让整条流解析失败——网关侧却始终 200、
+		// 指标正常。真要保活应发合法 data 帧（如 `data: {"choices":[{"delta":{}}]}`）。
+		// 代价是客户端失去心跳信号，但浏览器 EventSource 与主流 SDK 都不依赖它。
 		if !strings.HasPrefix(line, "data:") {
 			continue
 		}
@@ -215,6 +184,9 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 		}
 		writeSSELine(w, flusher, line)
 		out.WroteAny = true
+		if isDoneFrame {
+			break
+		}
 	}
 	// 2026-11-30：客户端在流末尾关闭连接会让上游读取返回 context.Canceled，
 	// 这不是上游失败——内容已经全部写给客户端了（nginx 侧是 200 + 完整正文）。
