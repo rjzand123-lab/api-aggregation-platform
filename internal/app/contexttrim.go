@@ -79,7 +79,7 @@ func (a *App) ctxApplyWithBudget(body, src map[string]any, mode int, budget CtxB
 	// 只有管理员显式开了「接受降智」才裁剪放行（2026-11-29 收紧：
 	// 平衡/保护模式不再自带放行，处置只看开关）。
 	// 未开开关 = 拒绝，且文案要告诉调用方怎么改（见 contextaccept.go）。
-	if !a.ctxTrimAllowed(key) {
+	if !a.CtxTrimAllowed(key) {
 		res.Warned, res.Note = a.ctxWarnIfNeeded(est+toolsTokens, budget, mode)
 		res.Reject = a.ctxOverflowReject(est+toolsTokens, msgBudget, budget)
 		return res

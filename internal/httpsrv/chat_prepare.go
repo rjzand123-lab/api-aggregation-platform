@@ -147,5 +147,10 @@ func (s *Server) chatApplyContextBudget(w http.ResponseWriter, upBody map[string
 		clientAPIError(w, ctxRes.Reject, 400, "context_budget_exceeded")
 		return nil, false, 0, false
 	}
+	// 把「本次是否允许裁剪」传下去：Trae 协议有自己的字符预算裁剪
+	// （api_sources.context_budget_chars，默认 18000 字符），它拿不到密钥，
+	// 只能靠这个私有键与主链路保持同一口径，否则会出现
+	// 「主链路不裁、Trae 照裁」的不一致。发上游前由 StripTrimCtx 剔除。
+	app.SetTrimCtx(ctxRes.Body, s.App.CtxTrimAllowed(key))
 	return ctxRes.Body, ctxRes.TrimApplied, ctxRes.TrimmedCount, true
 }

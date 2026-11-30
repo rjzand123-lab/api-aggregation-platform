@@ -27,12 +27,16 @@ func QualityDefaults() map[string]string {
 	return map[string]string{
 		"context_guard_mode":        "0",
 		"context_guard_warn_tokens": "200000",
-		"context_trim_accept":       "0",
-		"model_identity_guard":      "0",
-		"protocol_validate":         "0",
-		"param_guard":               "0",
-		"response_integrity":        "0",
-		"quality_log_fields":        "1",
+		// 「接受降智」全局兜底：0 = 不裁剪（默认安全）。
+		// 密钥级 trim_accept 可覆盖：-1 跟随此值 / 0 拒绝 / 1 接受。
+		// 默认 0 的理由：不表态的用户应当得到「历史不被删除」的保护，
+		// 想要裁剪的人自己到密钥里开。
+		"context_trim_accept":  "0",
+		"model_identity_guard": "0",
+		"protocol_validate":    "0",
+		"param_guard":          "0",
+		"response_integrity":   "0",
+		"quality_log_fields":   "1",
 	}
 }
 

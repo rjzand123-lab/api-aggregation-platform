@@ -50,7 +50,7 @@ func (a *App) CtxTrimAccepted() bool {
 //
 // 为什么密钥级优先于全局：全局是管理员的兜底口径，而「我这条请求
 // 宁可报错也不要被偷偷砍历史」是用户的个人偏好，个人偏好应当能覆盖兜底。
-func (a *App) ctxTrimAllowed(key map[string]any) bool {
+func (a *App) CtxTrimAllowed(key map[string]any) bool {
 	// 必须区分「字段存在且为 0」与「字段不存在」：intOf 对缺失键返回 0，
 	// 若直接 switch 会把「没表态」误判成「明确拒绝」，导致全局开关失效。
 	// 因此先判断键是否存在，再决定是否采信密钥级设置。

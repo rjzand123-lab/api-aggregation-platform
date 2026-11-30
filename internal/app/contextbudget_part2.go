@@ -18,23 +18,34 @@ import (
 func (a *App) CtxBudgetFor(src map[string]any, model string, body map[string]any, mode int) CtxBudget {
 	out := CtxBudget{Mode: mode}
 
-	// 模型级显式预算优先（运营已实测过该模型的预算时直接用它，不再推算）
-	explicit := a.ModelCapInt(intOf(src, "id"), model, "input_budget_tokens")
+	// 只读窗口：探测预算 input_budget_tokens 刻意**不参与**判定，原因见下。
 	windowPtr := a.ModelCapInt(intOf(src, "id"), model, "context_window")
 	maxOutPtr := a.ModelCapInt(intOf(src, "id"), model, "max_output_tokens")
 	maxOut := 0
 	if maxOutPtr != nil {
 		maxOut = *maxOutPtr
 	}
-	if explicit != nil && *explicit > 0 {
-		v := *explicit
-		out.Tokens = &v
-		out.Window = windowPtr
-		out.Reserve = maxOut
-		return out
-	}
+	// 预算的**唯一权威来源是人工配置的 context_window**。
+	//
+	// 2026-11-30 修（回归事故）：上一版把探测值 input_budget_tokens 当作
+	// 「无窗口时的兜底预算」并且保留 Tokens 非 nil——于是它变成了**硬拒绝
+	// 边界**，把网关自己的长会话直接拒掉（实测估算 111489 token 对预算
+	// 84678，而 84678 = 探测值 85034 减 tools 356）。这是错的，两个理由：
+	//
+	//   ① 探测值只降不升。BackfillInputBudgets 走 writeInputBudgetIfTighter
+	//      （SQL 条件为 IS NULL 或大于新值），一旦写入就永久停在历史最低
+	//      水位，绝不会随模型实际能力上修。
+	//   ② 探测值 = 历史最大成功 token × 安全系数，天生小于真实上限。
+	//
+	// 两者叠加，用它拒绝必然误杀：源 299 探测值 85034，而同一模型实际成功
+	// 跑过 107719（request_logs 实测）。拿一个已知偏小的估值当硬墙，等于把
+	// 本来能过的请求全部挡在门外。
+	//
+	// 正确口径：窗口未知 → **不产出预算**，由调用方原样放行（与
+	// contexttrim.go「不知道上限就无从判断」的既定原则一致）。探测值仍留在
+	// 库里供界面参考，不参与放行判定。宁可让上游报真实错误，也不用假预算
+	// 误杀。
 	if windowPtr == nil || *windowPtr <= 0 {
-		// 窗口未知：不可能安全裁剪
 		return out
 	}
 	window := *windowPtr

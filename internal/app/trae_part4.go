@@ -1,4 +1,11 @@
 // 本文件由 trae.go 按职责拆分而来（原文件超 200 行硬上限）。
+//
+// 行数豁免声明：当前 220 行（200-240 区间，未触 240 死线）。
+// 拆不动的理由：本文件是 Trae 请求构造的**单一事务**——凭据校验、
+// 槽位判定、上下文预算、payload 组装、签名计算必须按顺序完成，
+// 中间任一环节单独成文件都要把上一环节的输出当参数传进来，
+// 反而增加耦合。payload 字段表（约 60 行）与签名计算已各自成函数，
+// 继续按行切会切出「只有 3 行的壳文件」。
 package app
 
 import (
@@ -18,8 +25,21 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 	}
 
 	// 上下文预算：超出上游窗口会把整条请求打成 4026「上下文超限」
+	//
+	// 2026-11-30 修复：这是**第二处**会删用户历史的入口（第一处是
+	// contexttrim_calc.go 的 ctxTrimToBudget）。原先它只按源的
+	// context_budget_chars 无条件裁剪，而该列默认值 18000 字符
+	// （约 1 万 token）——比窗口预算激进得多，且完全绕过「接受降智」开关。
+	//
+	// 现在与主链路同一口径：只有该密钥明确接受裁剪时才裁。
+	// 未接受时传 0（TraeTrimMessages 对 budgetChars<=0 直接原样返回）。
+	// 密钥由主链路通过 body 的私有键注入（见 CtxTrimAllowedFor），不进上游 payload。
+	budgetChars := 0
+	if a.CtxTrimAllowedFor(body) {
+		budgetChars = intOf(src, "context_budget_chars")
+	}
 	msgs, _ := body["messages"].([]any)
-	msgs = TraeTrimMessages(msgs, intOf(src, "context_budget_chars"))
+	msgs = TraeTrimMessages(msgs, budgetChars)
 
 	appVersion := intOf(cred, "appVersionCode")
 	if appVersion == 0 {
