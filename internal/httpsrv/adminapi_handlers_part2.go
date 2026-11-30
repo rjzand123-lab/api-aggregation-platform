@@ -1,0 +1,174 @@
+// 管理端路由表（续）：日志 / 资金 / 价格 / 卡密 / 源 / 模型 / 反代 / 设置。
+//
+// 从 adminapi_handlers.go 按体积拆出（原文件 262 行，超 240 死线）。
+// Go 不允许把一个 map 字面量拆到两个文件，因此这里用「分部 + init 合并」：
+// 本文件的表叫 adminHandlersPart2，由 adminapi_handlers.go 的 init()
+// 合并进 adminHandlers，合并时做重名检测（重名 = 两条登记抢同一 route）。
+package httpsrv
+
+// adminHandlersPart2 管理端路由表第二部分
+var adminHandlersPart2 = map[string]adminRoute{
+	// —— 日志 ——
+	"logs":        {h: (*Server).adminLogs, ro: true},
+	"logs_purge":  {h: (*Server).adminLogs},
+	"log_payload": {h: (*Server).adminLogs, ro: true},
+
+	// —— 资金 ——
+	"balance_adjust":  {h: (*Server).adminBilling},
+	"balance_logs":    {h: (*Server).adminBilling, ro: true},
+	"key_quotas":      {h: (*Server).adminBilling, ro: true},
+	"key_quota_set":   {h: (*Server).adminBilling},
+	"balance_convert": {h: (*Server).adminBilling},
+	// 资金账本：纯只读（前端 admin-user-billing-audit.js 用 GET）
+	"audit_logs": {h: adminAuditLogsHandler, ro: true},
+
+	// —— 价格 ——
+	"price_list":         {h: (*Server).adminPrices, ro: true},
+	"price_save":         {h: (*Server).adminPrices},
+	"price_delete":       {h: (*Server).adminPrices},
+	"billing_switch":     {h: (*Server).adminPrices},
+	"price_group_save":   {h: (*Server).adminPrices},
+	"price_group_assign": {h: (*Server).adminPrices},
+	"price_models":       {h: (*Server).adminPrices, ro: true},
+
+	// —— 卡密 ——
+	"redeem_create": {h: (*Server).adminRedeem},
+	"redeem_list":   {h: (*Server).adminRedeem, ro: true},
+	"redeem_void":   {h: (*Server).adminRedeem},
+	"redeem_delete": {h: (*Server).adminRedeem},
+
+	// —— 源 ——
+	"sources":       {h: (*Server).adminSources, ro: true},
+	"source_save":   {h: (*Server).adminSources},
+	"source_delete": {h: (*Server).adminSources},
+	"source_toggle": {h: (*Server).adminSources},
+	"source_clone":  {h: (*Server).adminSources},
+
+	// —— 源测试 ——
+	"source_fetch_models":       {h: (*Server).adminSourceTest},
+	"source_test":               {h: (*Server).adminSourceTest},
+	"source_key_test":           {h: (*Server).adminSourceTest},
+	"balance":                   {h: (*Server).adminSourceTest, ro: true},
+	"source_speed_test":         {h: (*Server).adminSourceTest},
+	"source_probe_thinking":     {h: (*Server).adminSourceTest},
+	"source_probe_input_budget": {h: (*Server).adminSourceTest},
+
+	// —— 源密钥 ——
+	// list 只读；toggle / toggle_all 是写操作，**不登记 ro**
+	"source_key_list":        {h: adminSourceKeyManageHandler, ro: true},
+	"source_key_toggle":      {h: adminSourceKeyManageHandler},
+	"source_keys_toggle_all": {h: adminSourceKeyManageHandler},
+
+	// —— 模型 ——
+	"models":       {h: (*Server).adminModels, ro: true},
+	"model_save":   {h: (*Server).adminModels},
+	"model_toggle": {h: (*Server).adminModels},
+
+	// —— 反代账号 ——
+	"relay_checkin_save":     {h: (*Server).adminRelayAccount},
+	"relay_checkin_all":      {h: (*Server).adminRelayAccount},
+	"relay_credits_refresh":  {h: (*Server).adminRelayAccount},
+	"relay_device_reset":     {h: (*Server).adminRelayAccount},
+	"relay_device_clear":     {h: (*Server).adminRelayAccount},
+	"relay_device_get":       {h: (*Server).adminRelayAccount},
+	"relay_credits_settings": {h: (*Server).adminRelayAccount, ro: true},
+	"relay_checkin_settings": {h: (*Server).adminRelayAccount, ro: true},
+
+	// —— 反代探测扩展 ——
+	"relay_probe":        {h: (*Server).adminRelayProbeExtra},
+	"trae_cred_parse":    {h: (*Server).adminRelayProbeExtra},
+	"trae_models_import": {h: (*Server).adminRelayProbeExtra},
+
+	// —— 反代上游 ——
+	"wb_protocols":        {h: (*Server).adminRelay, ro: true},
+	"wb_fetch_models":     {h: (*Server).adminRelay},
+	"wb_credits":          {h: (*Server).adminRelay, ro: true},
+	"wb_checkin":          {h: (*Server).adminRelay},
+	"wb_login_start":      {h: (*Server).adminRelay},
+	"wb_login_poll":       {h: (*Server).adminRelay},
+	"wb_probe_effort":     {h: (*Server).adminRelay, ro: true},
+	"trae_probe":          {h: (*Server).adminRelay, ro: true},
+	"trae_credits":        {h: (*Server).adminRelay, ro: true},
+	"trae_checkin":        {h: (*Server).adminRelay},
+	"trae_rates":          {h: (*Server).adminRelay, ro: true},
+	"trae_test_account":   {h: (*Server).adminRelay},
+	"trae_login_start":    {h: (*Server).adminRelay},
+	"trae_login_poll":     {h: (*Server).adminRelay},
+	"trae_login_complete": {h: (*Server).adminRelay},
+
+	// —— 反代厂商 ——
+	"qoder_pat_login":       {h: (*Server).adminRelayProviders},
+	"qoder_probe":           {h: (*Server).adminRelayProviders, ro: true},
+	"qoder_credits":         {h: (*Server).adminRelayProviders, ro: true},
+	"qoder_checkin":         {h: (*Server).adminRelayProviders},
+	"qwencode_device_start": {h: (*Server).adminRelayProviders},
+	"qwencode_device_poll":  {h: (*Server).adminRelayProviders},
+	"kiro_device_start":     {h: (*Server).adminRelayProviders},
+	"kiro_device_poll":      {h: (*Server).adminRelayProviders},
+	"geminicli_creds_check": {h: (*Server).adminRelayProviders, ro: true},
+	"geminicli_probe":       {h: (*Server).adminRelayProviders, ro: true},
+	"iflow_probe":           {h: (*Server).adminRelayProviders, ro: true},
+	"doubao_creds_check":    {h: (*Server).adminRelayProviders, ro: true},
+	"doubao_probe":          {h: (*Server).adminRelayProviders, ro: true},
+
+	// —— 设置扩展 ——
+	"rpm_settings":           {h: (*Server).adminSettingsExt, ro: true},
+	"rpm_set":                {h: (*Server).adminSettingsExt},
+	"quality_settings":       {h: (*Server).adminSettingsExt, ro: true},
+	"quality_set":            {h: (*Server).adminSettingsExt},
+	"payload_settings":       {h: (*Server).adminSettingsExt, ro: true},
+	"payload_set":            {h: (*Server).adminSettingsExt},
+	"cdn_settings":           {h: (*Server).adminSettingsExt, ro: true},
+	"cdn_set":                {h: (*Server).adminSettingsExt},
+	"debug_clear_log":        {h: (*Server).adminSettingsExt},
+	"debug_log":              {h: (*Server).adminSettingsExt, ro: true},
+	"log_retention_settings": {h: (*Server).adminSettingsExt, ro: true},
+	"log_retention_set":      {h: (*Server).adminSettingsExt},
+	"log_purge_now":          {h: (*Server).adminSettingsExt},
+	"holiday_settings":       {h: (*Server).adminSettingsExt, ro: true},
+	"holiday_set":            {h: (*Server).adminSettingsExt},
+
+	// —— 贡献与评级 ——
+	"contrib_list":       {h: (*Server).adminContrib, ro: true},
+	"contrib_approve":    {h: (*Server).adminContrib},
+	"contrib_reject":     {h: (*Server).adminContrib},
+	"source_rating_list": {h: (*Server).adminContrib, ro: true},
+	"source_rating_set":  {h: (*Server).adminContrib},
+	// 批量保存评级（独立文件 admincontrib-bulk.go）
+	"source_rating_set_bulk": {h: adminSourceRatingSetBulkHandler},
+
+	// —— 用户绑定 ——
+	"user_bindings":    {h: adminUserBindingHandler, ro: true},
+	"user_binding_del": {h: adminUserBindingHandler},
+	"user_binding_add": {h: adminUserBindingHandler},
+
+	// —— 复读熔断 ——
+	"repetition_settings": {h: adminRepetitionHandler, ro: true},
+	"repetition_set":      {h: adminRepetitionHandler},
+
+	// —— 代理 ——
+	"proxy_get":         {h: (*Server).adminProxy, ro: true},
+	"proxy_save":        {h: (*Server).adminProxy},
+	"mihomo_control":    {h: (*Server).adminProxy},
+	"proxy_nodes":       {h: (*Server).adminProxy, ro: true},
+	"proxy_node_select": {h: (*Server).adminProxy},
+
+	// —— 反代列表 ——
+	"relay_sources": {h: (*Server).adminRelayList, ro: true},
+	"relay_status":  {h: (*Server).adminRelayList, ro: true},
+
+	// —— 基础设置 ——
+	"register_status":    {h: (*Server).adminSettings, ro: true},
+	"register_set":       {h: (*Server).adminSettings},
+	"session_settings":   {h: (*Server).adminSettings, ro: true},
+	"session_set":        {h: (*Server).adminSettings},
+	"marketing_settings": {h: (*Server).adminSettings, ro: true},
+	"marketing_set":      {h: (*Server).adminSettings},
+	"naming_settings":    {h: (*Server).adminSettings, ro: true},
+	"naming_set":         {h: (*Server).adminSettings},
+	"routing_settings":   {h: (*Server).adminSettings, ro: true},
+	"routing_set":        {h: (*Server).adminSettings},
+	"self_use_set":       {h: (*Server).adminSettings},
+	"debug_status":       {h: (*Server).adminSettings, ro: true},
+	"debug_set":          {h: (*Server).adminSettings},
+}

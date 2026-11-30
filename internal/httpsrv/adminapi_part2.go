@@ -35,35 +35,19 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		w = probeW
 	}
 
-	// 公开路由
-	switch route {
-	case "login":
-		s.adminLogin(w, r)
+	entry, known := adminHandlers[route]
+	if !known {
+		// 与自用模式隐藏路由**同形状**：两者必须完全一致，否则探测者能
+		// 用「哪个 404、哪个别的状态码」区分出「被隐藏的旧接口」。
+		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
 		return
-	case "csrf":
-		// csrf 供登录页获取 token（无需会话时给新会话）
-		if sess, _, ok := s.currentSession(r, "admin"); ok {
-			apiOK(w, map[string]any{"token": sess.CSRF})
-			return
-		}
-		// 新建的会话对象必须直接用返回值，不能再走 currentSession 从「请求」里找：
-		// Cookie 刚写进响应头，本次请求的 r.Cookie() 里根本没有它，
-		// 那样必定读到「会话初始化失败」，登录页拿不到 token，整个登录流程断开。
-		sess, id := s.sess.create(0, "", "admin")
-		setSessionCookie(w, r, "admin", id)
-		apiOK(w, map[string]any{"token": sess.CSRF})
-		return
-	case "trae_login_callback":
-		// Trae 扫码登录的回调页（2026-11-25）
-		//
-		// 必须在鉴权与 CSRF 之前处理：这是**用户手机/浏览器扫码后被跳转**
-		// 过来的地址，既没有管理端会话 Cookie，也不可能带 X-CSRF-Token。
-		// 若走正常分支会直接 401，扫码流程永远接不上。
-		//
-		// 安全性由 state 保证：state 是我们用 crypto/rand 生成、仅存于 Redis
-		// 的一次性随机串（TTL 10 分钟）。伪造者必须猜中它才能往会话里塞 code，
-		// 而即便塞进去，换 token 也需要我们持有的 PKCE verifier——拿不到。
-		s.adminTraeLoginCallback(w, r)
+	}
+
+	// 公开路由：鉴权与 CSRF 之前分发（login / csrf / trae_login_callback）。
+	// trae_login_callback 是手机扫码后被跳转回来的地址，既无管理端会话
+	// 也不可能带 CSRF 头；安全性由 crypto/rand 生成的一次性 state 保证。
+	if entry.pub {
+		entry.h(s, w, r, route, nil)
 		return
 	}
 
@@ -81,8 +65,10 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
 		return
 	}
-	// 方法收口：写路由必须 POST（只读白名单除外），杜绝 GET 绕过 CSRF
-	if !requireWriteMethod(w, r, route, adminReadOnlyRoutes) {
+	// 方法收口：写路由必须 POST（只读除外），杜绝 GET 绕过 CSRF。
+	// 只读性来自 adminHandlers 的 ro 标记，不再查独立的 adminReadOnlyRoutes
+	// ——与用户端同构：少一张表就少一处漂移。
+	if !requireWriteMethodRO(w, r, entry.ro) {
 		return
 	}
 	if !checkCSRF(r, sess) {
@@ -90,113 +76,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch route {
-	case "logout":
-		s.sess.del(sessionID(r, "admin"))
-		clearSessionCookie(w, r, "admin")
-		apiOK(w, map[string]any{})
-	case "me":
-		apiOK(w, map[string]any{"admin": map[string]any{
-			"id": sess.UID, "username": sess.Name,
-		}})
-	case "dashboard":
-		s.adminDashboard(w, r)
-	case "users", "user_create", "user_set_level", "user_toggle", "user_reset_pass", "user_sources", "user_batch":
-		s.adminUsers(w, r, route, sess)
-	case "user_grant_get", "user_grant_add", "user_grant_save", "user_grant_reset", "user_grant_del", "user_grant_usage":
-		s.adminUserGrant(w, r, route, sess)
-	case "keys", "key_create", "key_toggle", "key_delete", "key_type_update",
-		"key_ds_toggle", "key_rep_toggle", "key_prefer_toggle", "key_batch",
-		"key_limit_update":
-		s.adminKeys(w, r, route, sess)
-	case "key_compat_set":
-		// 独立处理（见 adminkeycompat.go），不塞进 admincore.go
-		s.adminKeyCompatSet(w, r)
-	case "logs", "logs_purge", "log_payload":
-		s.adminLogs(w, r, route, sess)
-	case "balance_adjust", "balance_logs", "key_quotas", "key_quota_set", "balance_convert":
-		s.adminBilling(w, r, route, sess)
-	case "audit_logs":
-		s.adminAuditLogs(w, r)
-	case "price_list", "price_save", "price_delete", "billing_switch",
-		"price_group_save", "price_group_assign", "price_models":
-		s.adminPrices(w, r, route, sess)
-	case "redeem_create", "redeem_list", "redeem_void", "redeem_delete":
-		s.adminRedeem(w, r, route, sess)
-	case "sources", "source_save", "source_delete", "source_toggle", "source_clone":
-		s.adminSources(w, r, route, sess)
-	case "source_fetch_models", "source_test", "source_key_test", "balance", "source_speed_test", "source_probe_thinking",
-		"source_probe_input_budget":
-		s.adminSourceTest(w, r, route, sess)
-	case "source_key_list", "source_key_toggle", "source_keys_toggle_all":
-		s.adminSourceKeyManage(w, r, route)
-	case "models", "model_save", "model_toggle":
-		s.adminModels(w, r, route, sess)
-	case "relay_checkin_save", "relay_checkin_all", "relay_credits_refresh",
-		"relay_device_reset", "relay_device_clear", "relay_device_get",
-		"relay_credits_settings", "relay_checkin_settings":
-		s.adminRelayAccount(w, r, route, sess)
-	case "relay_probe", "trae_cred_parse", "trae_models_import":
-		s.adminRelayProbeExtra(w, r, route, sess)
-	case "wb_protocols", "wb_fetch_models", "wb_credits", "wb_checkin",
-		"wb_login_start", "wb_login_poll", "wb_probe_effort",
-		"trae_probe", "trae_credits", "trae_checkin", "trae_rates",
-		"trae_test_account",
-		// Trae 扫码登录（2026-11-26）：发起与轮询都走 adminRelay 分发。
-		// 漏登记这里会落到 default 的「未知接口」——白名单（adminapi.go 的
-		// adminReadOnlyRoutes/adminWriteRoutes）只负责鉴权与方法收口，
-		// **真正的分发在这张 switch 表**，两处都要登记。
-		"trae_login_start", "trae_login_poll", "trae_login_complete":
-		s.adminRelay(w, r, route, sess)
-	case "qoder_pat_login", "qoder_probe", "qoder_credits", "qoder_checkin",
-		"qwencode_device_start", "qwencode_device_poll",
-		"kiro_device_start", "kiro_device_poll",
-		"geminicli_creds_check", "geminicli_probe", "iflow_probe",
-		"doubao_creds_check", "doubao_probe":
-		s.adminRelayProviders(w, r, route, sess)
-	case "rpm_settings", "rpm_set":
-		s.adminSettingsExt(w, r, route, sess)
-	case "quality_settings", "quality_set", "payload_settings", "payload_set",
-		"cdn_settings", "cdn_set", "debug_clear_log", "debug_log",
-		"log_retention_settings", "log_retention_set", "log_purge_now",
-		// 节假日半价（2026-11-27）：adminSettingsExt 里有对应分支，
-		// 但这里漏登记，于是请求落到 default 的「未知接口: holiday_settings」（404）。
-		// 白名单（adminapi.go 的 adminReadOnlyRoutes）只负责鉴权与方法收口，
-		// **真正的分发是这张 switch 表**——两处都要登记，漏一处就 404。
-		"holiday_settings", "holiday_set":
-		s.adminSettingsExt(w, r, route, sess)
-	case "contrib_list", "contrib_approve", "contrib_reject",
-		"source_rating_list", "source_rating_set":
-		s.adminContrib(w, r, route, sess)
-	case "source_rating_set_bulk":
-		// 批量保存评级（2026-11-27，独立文件 admincontrib-bulk.go）
-		s.adminSourceRatingSetBulk(w, r, contribOperator(sess))
-	case "user_bindings", "user_binding_del", "user_binding_add":
-		// 用户绑定的上游密钥：查看/解绑/手工绑定（独立文件 admin-user-binding.go）
-		s.adminUserBinding(w, r, route)
-	case "repetition_settings", "repetition_set":
-		// 复读熔断参数（独立文件 adminrepetition.go）
-		if route == "repetition_settings" {
-			s.adminRepetitionSettings(w, r)
-		} else {
-			s.adminRepetitionSet(w, r)
-		}
-	case "proxy_get", "proxy_save", "mihomo_control", "proxy_nodes", "proxy_node_select":
-		s.adminProxy(w, r, route, sess)
-	case "relay_sources", "relay_status":
-		s.adminRelayList(w, r, route, sess)
-	case "register_status", "register_set", "session_settings", "session_set",
-		"marketing_settings", "marketing_set", "naming_settings", "naming_set",
-		"routing_settings", "routing_set", "self_use_set", "debug_status", "debug_set":
-		s.adminSettings(w, r, route, sess)
-	default:
-		// 自用模式隐藏的管理端路由也走这里：与「真的不存在」同形状。
-		//
-		// 原来这里回 503「尚未迁移到 Go 实现」，而自用模式的隐藏路由回 404——
-		// 两者状态码不同，探测者能据此区分「被隐藏的旧接口」。现在统一成
-		// 同一个 404 + 同一句文案，无法区分。
-		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
-	}
+	entry.h(s, w, r, route, sess)
 }
 
 // verifyAdminCredential 校验管理员账号密码。

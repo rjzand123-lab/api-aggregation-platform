@@ -1,0 +1,83 @@
+// 管理端路由的签名适配器（从 adminapi_handlers.go 按职责拆出）。
+//
+// 表里能直接放 method expression 的都直接放；签名不一致的在这里套一层。
+package httpsrv
+
+import "net/http"
+
+// adminCSRFHandler 登录页取 CSRF token。
+//
+// 有会话就复用，没有就新建一个（并把 Cookie 写进响应）。
+// 注意：新建的会话对象必须直接用返回值，不能再走 currentSession 从请求里找
+// ——Cookie 刚写进响应头，本次请求的 r.Cookie() 里根本没有它。
+func adminCSRFHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session) {
+	if sess, _, ok := s.currentSession(r, "admin"); ok {
+		apiOK(w, map[string]any{"token": sess.CSRF})
+		return
+	}
+	sess, id := s.sess.create(0, "", "admin")
+	setSessionCookie(w, r, "admin", id)
+	apiOK(w, map[string]any{"token": sess.CSRF})
+}
+
+// adminLogoutHandler 退出登录
+func adminLogoutHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session) {
+	s.sess.del(sessionID(r, "admin"))
+	clearSessionCookie(w, r, "admin")
+	apiOK(w, map[string]any{})
+}
+
+// adminMeHandler 当前管理员身份
+func adminMeHandler(_ *Server, w http.ResponseWriter, _ *http.Request, _ string, sess *session) {
+	apiOK(w, map[string]any{"admin": map[string]any{
+		"id": sess.UID, "username": sess.Name,
+	}})
+}
+
+// adminSourceRatingSetBulkHandler 批量保存源评级（独立文件 admincontrib-bulk.go）
+func adminSourceRatingSetBulkHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, sess *session) {
+	s.adminSourceRatingSetBulk(w, r, contribOperator(sess))
+}
+
+// adminRepetitionHandler 复读熔断参数（独立文件 adminrepetition.go）
+//
+// 两条路由共用同一个处理器，按 route 分流到读/写两个函数。
+func adminRepetitionHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, _ *session) {
+	if route == "repetition_settings" {
+		s.adminRepetitionSettings(w, r)
+		return
+	}
+	s.adminRepetitionSet(w, r)
+}
+
+// —— 签名适配器：(w, r) 型 ——
+
+func adminLoginHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session) {
+	s.adminLogin(w, r)
+}
+
+func adminTraeLoginCallbackHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session) {
+	s.adminTraeLoginCallback(w, r)
+}
+
+func adminDashboardHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session) {
+	s.adminDashboard(w, r)
+}
+
+func adminKeyCompatSetHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session) {
+	s.adminKeyCompatSet(w, r)
+}
+
+func adminAuditLogsHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session) {
+	s.adminAuditLogs(w, r)
+}
+
+// —— 签名适配器：(w, r, route) 型 ——
+
+func adminSourceKeyManageHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, _ *session) {
+	s.adminSourceKeyManage(w, r, route)
+}
+
+func adminUserBindingHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, _ *session) {
+	s.adminUserBinding(w, r, route)
+}
