@@ -3,7 +3,9 @@ package app
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -214,7 +216,11 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 		writeSSELine(w, flusher, line)
 		out.WroteAny = true
 	}
-	if err := sc.Err(); err != nil {
+	// 2026-11-30：客户端在流末尾关闭连接会让上游读取返回 context.Canceled，
+	// 这不是上游失败——内容已经全部写给客户端了（nginx 侧是 200 + 完整正文）。
+	// 把这种取消判成失败，会写一条 502，并让密钥 consecutive_fail 累计到降级，
+	// 表现为「日志全是 502、账号莫名其妙换人」。这里只放行真正的读错。
+	if err := sc.Err(); err != nil && !errors.Is(err, context.Canceled) {
 		out.Err = err
 	}
 	if traeConv != nil {

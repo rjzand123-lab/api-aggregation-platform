@@ -2,6 +2,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 )
@@ -23,7 +25,8 @@ func pipeGeminiStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 			}
 		}
 		if err != nil {
-			if err != io.EOF {
+			// 客户端断开导致的 context.Canceled 不算上游失败（同 response_part2）
+			if err != io.EOF && !errors.Is(err, context.Canceled) {
 				out.Err = err
 			}
 			break

@@ -73,6 +73,16 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 			reqPayload = res.Result.Payload
 		}
 	}
+	// 失败也要记真实耗时：此前 MS 写死 0，日志页全是「0ms」，
+	// 看起来像「请求立刻失败」，掩盖了它其实是流末尾才出的事。
+	recvAt := time.Now()
+	if res != nil && !res.RecvAt.IsZero() {
+		recvAt = res.RecvAt
+	}
+	ms := int(time.Since(recvAt).Milliseconds())
+	if ms < 0 {
+		ms = 0
+	}
 	p := app.LogParams{
 		Client:    client,
 		Source:    src,
@@ -81,7 +91,7 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		Stream:    stream,
 		Success:   false,
 		HTTP:      code,
-		MS:        0,
+		MS:        ms,
 		TTFTMs:    -1,
 		Chars:     q.PromptCharsSent,
 		Error:     errMsg,
@@ -89,8 +99,8 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		// 这种关键词猜测文案，永远不知道上游到底报了什么字段。
 		Body:            reqPayload,
 		ErrorBody:       errBody,
-		RecvAt:          time.Now(),
-		SentAt:          time.Now(),
+		RecvAt:          recvAt,
+		SentAt:          recvAt,
 		RespAt:          time.Now(),
 		MessagesCount:   q.MessagesCount,
 		PromptCharsSent: q.PromptCharsSent,
