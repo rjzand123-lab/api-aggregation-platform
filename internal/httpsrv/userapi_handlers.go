@@ -1,0 +1,151 @@
+// 用户端 route → 处理器映射（**唯一权威登记**）。
+//
+// 重构由来（2026-11-30）：原来三个维度各自登记、靠人工同步——
+//
+//	① userRoutes（map[string]bool）      → 接口是否存在
+//	② handleUserAPI 的 switch 字面量列表  → 怎么处理
+//	③ userReadOnlyRoutes / publicUserRoutes → 方法收口 / 免登录
+//
+// 漏登 ② 不会编译报错，请求落到 default 返回 503
+// 「接口尚未迁移到 Go 实现: xxx」——key_limit_update 就是这样坏的：
+// 实现（userapi_keylimit.go）早就写好、①也登了，唯独 ② 漏了它，
+// 用户点「保存密钥偏好」（每分钟上限/超长处置）必然失败。
+//
+// 现在三个维度合并进**一张表**：键 = 接口是否存在，值里的 h = 去处，
+// ro = 是否只读（允许 GET），pub = 是否免登录。
+// 少写 h 会被 init() 的启动期自检拦下，「存在但无处可去」
+// 「放行了却不认识」这类漂移结构上不可能发生。
+//
+// 新增用户端接口 = 在这里加一行。没有第二处要登记。
+// 处理器签名适配器与 requireWriteMethodRO 在同目录 userapi_handlerfns.go。
+package httpsrv
+
+import "net/http"
+
+// userRouteHandler 用户端统一处理器签名。
+//
+// 用 type alias（"="）而非 defined type：method expression
+// （如 (*Server).userProfile，类型为 func(*Server, w, r, route, sess, user)）
+// 可直接赋值，不必逐个套包装。签名对不上的少数几个在 userapi_handlerfns.go 适配。
+type userRouteHandler = func(s *Server, w http.ResponseWriter, r *http.Request,
+	route string, sess *session, user map[string]any)
+
+// userRoute 一条用户端路由的完整登记
+type userRoute struct {
+	// h 处理器（必需）。nil 会被启动期自检拦下——登记了却没有去处。
+	h userRouteHandler
+	// ro 只读：允许 GET/HEAD。写路由必须 POST，杜绝 GET 绕过 CSRF。
+	ro bool
+	// pub 免登录：在鉴权之前分发（login / register / register_status）。
+	pub bool
+}
+
+// userHandlers 用户端路由表
+//
+// 分组顺序与前端页面顺序一致，便于核对。零值字段可省略。
+var userHandlers = map[string]userRoute{
+	// —— 公开路由：无需登录（pub）——
+	"login":           {h: userPublicHandler, pub: true},
+	"register":        {h: userPublicHandler, pub: true},
+	"register_status": {h: userPublicHandler, pub: true},
+
+	// —— 会话 ——
+	"logout": {h: userLogoutHandler},
+	"csrf":   {h: userCSRFHandler, ro: true},
+	"me":     {h: (*Server).userProfile, ro: true},
+	// overview 是「首页概览」，纯只读查询
+	"overview": {h: (*Server).userProfile, ro: true},
+
+	// 用户文档：等级结算机制 + 错误码解释（登录后才可访问）
+	"docs": {h: userDocsHandler, ro: true},
+
+	// —— 密钥管理：全部经 userKeys 按 route 分支 ——
+	// （userapi_part5.go / userapi_part5_part2.go / userapi_keylimit.go）
+	"keys":              {h: (*Server).userKeys, ro: true},
+	"key_create":        {h: (*Server).userKeys},
+	"key_toggle":        {h: (*Server).userKeys},
+	"key_ds_toggle":     {h: (*Server).userKeys},
+	"key_compat_set":    {h: (*Server).userKeys},
+	"key_rep_toggle":    {h: (*Server).userKeys},
+	"key_prefer_toggle": {h: (*Server).userKeys},
+	"key_tiers_update":  {h: (*Server).userKeys},
+	"key_delete":        {h: (*Server).userKeys},
+	"key_quota":         {h: (*Server).userKeys},
+	// 每分钟上限 + 超长处置（偏好，非权限；用户可改但不得超等级默认）
+	"key_limit_update": {h: (*Server).userKeys},
+
+	// —— 模型与源 ——
+	"models":       {h: (*Server).userSourcesList, ro: true},
+	"sources":      {h: (*Server).userSourcesList, ro: true},
+	"model_prices": {h: userModelPricesHandler, ro: true},
+
+	// 请求日志与载荷：只能看自己密钥产生的记录（userlogs.go / userlogpayload.go）
+	"logs":        {h: userLogsHandler, ro: true},
+	"log_payload": {h: userLogPayloadHandler, ro: true},
+
+	"source_save":   {h: (*Server).userSourceManage},
+	"source_toggle": {h: (*Server).userSourceManage},
+	"source_delete": {h: (*Server).userSourceManage},
+
+	// 源探测：balance 只读；其余三条原本不在只读白名单，保持「必须 POST」，
+	// 本次重构**不借机放宽方法收口**（GET 会绕过 CSRF 这一层）。
+	"source_fetch_models": {h: (*Server).userSourceProbe},
+	"source_test":         {h: (*Server).userSourceProbe},
+	"source_speed_test":   {h: (*Server).userSourceProbe},
+	"balance":             {h: (*Server).userSourceProbe, ro: true},
+
+	// —— 钱包 / 签到 / 额度包 ——
+	"wallet":         {h: (*Server).userWallet, ro: true},
+	"wallet_day":     {h: (*Server).userWallet, ro: true},
+	"wallet_redeem":  {h: (*Server).userWallet},
+	"checkin_status": {h: (*Server).userWallet, ro: true},
+	"checkin":        {h: (*Server).userWallet},
+	"grants":         {h: userGrantsHandler, ro: true},
+
+	// —— 贡献上游 ——
+	"contrib_submit": {h: userContribHandler},
+	"contrib_list":   {h: userContribHandler, ro: true},
+
+	// —— 反代渠道账号操作 ——
+	// 全部经 relaySourceForUser 校验「只能操作自己的源」，详见 relay-owner.go。
+	"relay_checkin_save":    {h: userRelayAccountHandler},
+	"relay_checkin_all":     {h: userRelayAccountHandler},
+	"relay_credits_refresh": {h: userRelayAccountHandler},
+	"relay_device_reset":    {h: userRelayAccountHandler},
+	"relay_device_clear":    {h: userRelayAccountHandler},
+	"relay_device_get":      {h: userRelayAccountHandler, ro: true},
+
+	// —— 反代渠道探测（trae / wb / relay 等上游能力）——
+	"trae_probe":          {h: userRelayRouteHandler, ro: true},
+	"trae_credits":        {h: userRelayRouteHandler, ro: true},
+	"trae_checkin":        {h: userRelayRouteHandler},
+	"trae_rates":          {h: userRelayRouteHandler, ro: true},
+	"trae_cred_parse":     {h: userRelayRouteHandler, ro: true},
+	"trae_models_import":  {h: userRelayRouteHandler},
+	"relay_probe":         {h: userRelayRouteHandler, ro: true},
+	"wb_protocols":        {h: userRelayRouteHandler, ro: true},
+	"wb_fetch_models":     {h: userRelayRouteHandler, ro: true},
+	"wb_credits":          {h: userRelayRouteHandler, ro: true},
+	"wb_checkin":          {h: userRelayRouteHandler},
+	"trae_login_start":    {h: userRelayRouteHandler},
+	"trae_login_poll":     {h: userRelayRouteHandler},
+	"trae_login_complete": {h: userRelayRouteHandler},
+	"wb_login_start":      {h: userRelayRouteHandler},
+	"wb_login_poll":       {h: userRelayRouteHandler},
+	"wb_probe_effort":     {h: userRelayRouteHandler},
+}
+
+// init 启动期自检：登记了却没有处理器的路由直接让进程起不来。
+//
+// 为什么用 panic 而不是打日志：h 为 nil 只可能是编码错误（编译能过、
+// 逻辑错），静默放行等于把「接口存在但永远 500」带到线上。
+// fail fast 让错误在部署那一刻暴露，而不是等用户点保存才发现。
+//
+// 注意：**不要**在表里留 nil 占位——那不是占位，是启动失败。
+func init() {
+	for route, e := range userHandlers {
+		if e.h == nil {
+			panic("userHandlers: route " + route + " 没有处理器（登记了却没有去处）")
+		}
+	}
+}

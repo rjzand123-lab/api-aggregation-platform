@@ -126,13 +126,9 @@ var adminReadOnlyRoutes = map[string]bool{
 // 因为它会真实发起一次对话、消耗额度，必须走 POST 写路由。
 
 // requireWriteMethod 写路由必须是 POST（GET 只放行只读白名单）
+//
+// 判据委托给 requireWriteMethodRO（userapi_handlerfns.go）：两者语义相同，
+// 区别只在「只读性从哪来」——管理端按 map 查，用户端已内联进路由表。
 func requireWriteMethod(w http.ResponseWriter, r *http.Request, route string, readOnly map[string]bool) bool {
-	if r.Method == http.MethodPost {
-		return true
-	}
-	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && readOnly[route] {
-		return true
-	}
-	apiErr(w, "该接口仅支持 POST", 405)
-	return false
+	return requireWriteMethodRO(w, r, readOnly[route])
 }
