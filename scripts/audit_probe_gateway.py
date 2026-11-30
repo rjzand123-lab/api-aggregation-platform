@@ -12,7 +12,7 @@ h:sha256(明文)，无法反推）。本脚本从 /tmp/aiapigo-audit/client.key 
 import argparse, json, os, sys, time, urllib.request, urllib.error
 
 GW = "http://127.0.0.1:23188/v1/chat/completions"
-OUT = "/tmp/aiapigo-audit/results_B.jsonl"
+OUT = "/tmp/aiapigo-audit/results_B_src3.jsonl"
 
 def synth(n_tokens, chars_per_token=2.0):
     word = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor "
