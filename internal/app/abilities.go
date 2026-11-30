@@ -48,8 +48,15 @@ func (a *App) AbilitiesLookup(model string) []map[string]any {
 	if a.DB == nil {
 		return nil
 	}
+	// 2026-11-30 清理死字段 weight：
+	// 它此前被 SELECT 出来、放进 map、还进了 Redis 缓存，但**没有任何
+	// 排序或选择逻辑读它**（SelectorAbilityIDs 只取 channel_id/enabled）。
+	// 生产 30 行 abilities 的 weight 全部是 0，写入侧也恒写 0。
+	//
+	// 保留一个「配置了却不生效」的字段比删掉更危险：运营会以为调它有用。
+	// 因此查询侧不再取它，缓存里的旧数据即使带 weight 也无人读取。
 	rows, err := a.DB.Query(
-		`SELECT channel_id, enabled, priority, weight FROM abilities
+		`SELECT channel_id, enabled, priority FROM abilities
 		 WHERE model_name = ? AND enabled = 1 ORDER BY priority ASC, channel_id ASC`, model)
 	if err != nil {
 		return nil
@@ -60,7 +67,6 @@ func (a *App) AbilitiesLookup(model string) []map[string]any {
 			"channel_id": intOf(r, "channel_id"),
 			"enabled":    intOf(r, "enabled"),
 			"priority":   intOf(r, "priority"),
-			"weight":     intOf(r, "weight"),
 		})
 	}
 	if a.Redis != nil {
@@ -145,9 +151,12 @@ func (a *App) AbilitiesRebuild(channelID int) int {
 		a.DB.Exec("DELETE FROM abilities")
 	}
 	for _, r := range rows {
+		// 不再写 weight 列（2026-11-30）：该列已无消费方。
+		// 列本身仍保留在表里——存量库已有该列，删列属破坏性 DDL，
+		// 不在本次范围。新库建表也保留它（默认 0），保证新旧库结构一致。
 		a.DB.Exec(
-			`INSERT INTO abilities (model_name, channel_id, enabled, priority, weight)
-			 VALUES (?, ?, 1, ?, 0)
+			`INSERT INTO abilities (model_name, channel_id, enabled, priority)
+			 VALUES (?, ?, 1, ?)
 			 ON DUPLICATE KEY UPDATE priority = VALUES(priority), enabled = 1`,
 			r["model_name"], r["channel_id"], r["priority"])
 	}
