@@ -99,7 +99,7 @@ func (s *Server) dispatchUserRoute(w http.ResponseWriter, r *http.Request, route
 		s.userDocs(w, r)
 
 	case "keys", "key_create", "key_toggle", "key_ds_toggle", "key_compat_set", "key_rep_toggle",
-		"key_prefer_toggle", "key_tiers_update", "key_delete", "key_quota":
+		"key_prefer_toggle", "key_tiers_update", "key_delete", "key_quota", "key_limit_update":
 		s.userKeys(w, r, route, sess, user)
 
 	case "models", "sources":
