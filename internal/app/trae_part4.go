@@ -107,10 +107,21 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 
 	// 思考档位：挂在 custom_model 里，config_source 必须是数字 1
 	var requested *string
-	if v, ok := body["reasoning_effort"].(string); ok {
+	if v, ok := body["reasoning_effort"].(string); ok && strings.TrimSpace(v) != "" {
 		requested = &v
-	} else if v, ok := body["reasoning"].(string); ok {
+	} else if v, ok := body["reasoning"].(string); ok && strings.TrimSpace(v) != "" {
 		requested = &v
+	}
+	// 统一意图兜底（2026-11-30）：客户端常用 thinking:{type:enabled} /
+	// enable_thinking / preserve_thinking 表达「要思考」，而 Trae 私有协议
+	// 只认 custom_model.reasoning_effort_level。此前这里只看 reasoning_effort /
+	// reasoning，别的方言整条丢失——客户端开了思考，Trae 却直接给答案，
+	// 表现就是「明显呆、不推理」。档位取 high：Trae 只认 light/high/extra_high。
+	if requested == nil {
+		if it := ParseClientIntent(body); it.Want == ThinkOn {
+			lvl := "high"
+			requested = &lvl
+		}
 	}
 	effort := a.traeEffortResolve(src, model, strOf(cred, "function"), requested)
 	if effort != nil {
