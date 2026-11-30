@@ -62,6 +62,24 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 	// 4) reasoning_effort 兜底归一（上面的翻译层已处理带意图的场景；
 	//    这里只兜「客户端没表达意图、但带了非法值」的残余情况）
 	proto := strings.ToLower(strings.TrimSpace(strOf(src, "protocol")))
+
+	// 反代渠道统一补一次「思考意图 → 档位」翻译（2026-11-30）。
+	//
+	// 这些协议不认 OpenAI 的 thinking 字段形态，只认各自的档位字段
+	// （Trae 走 custom_model.reasoning_effort_level，其余走 reasoning_effort）。
+	// 客户端只发 thinking:{type:enabled} 时，意图会在整条链路上丢失，
+	// 上游按自己的默认（多数是不思考）处理 —— 表现就是「明显变呆」。
+	//
+	// 放在这里而不是逐个协议里改：反代协议有七个，逐个补必然漏，
+	// 而「客户端要思考」这层语义与协议无关，入口统一翻译一次即可。
+	if relayProtoPassthrough(proto) {
+		if _, has := out["reasoning_effort"]; !has {
+			if it := ParseClientIntent(out); it.Want == ThinkOn && it.Effort != EffortNone {
+				out["reasoning_effort"] = "high"
+			}
+		}
+	}
+
 	if proto == "workbuddy" || proto == "trae" {
 		if v, ok := out["reasoning_effort"]; ok {
 			if _, isStr := v.(string); !isStr {
