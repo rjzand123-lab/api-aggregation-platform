@@ -133,6 +133,12 @@ func (a *App) QuotaCooldownActive(keyID int) bool {
 	if !a.RouteCooldownEnabled() || keyID <= 0 {
 		return false
 	}
+	// 未接 Redis 时无冷却状态（单测 / 安装向导阶段）。
+	// 2026-11-30 修复：改造前这里直接解引用 nil Pool 会 panic，
+	// 而本函数在请求路径上（prepareKeyCandidates 逐个候选账号调用）。
+	if a.Redis == nil {
+		return false
+	}
 	ttl, err := a.Redis.TTL("qcd:" + itoa(keyID))
 	if err != nil {
 		return false
@@ -142,7 +148,7 @@ func (a *App) QuotaCooldownActive(keyID int) bool {
 
 // QuotaCooldownRemaining 该密钥额度冷却剩余秒数（0 = 不在冷却）
 func (a *App) QuotaCooldownRemaining(keyID int) int {
-	if keyID <= 0 {
+	if keyID <= 0 || a.Redis == nil {
 		return 0
 	}
 	ttl, err := a.Redis.TTL("qcd:" + itoa(keyID))

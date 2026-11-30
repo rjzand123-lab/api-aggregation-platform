@@ -69,7 +69,20 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 	if !bctx.Affinity || bctx.Fingerprint == "" {
 		return c
 	}
-	c.boundKeyID = a.SessionBindGet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount)
+	// 2026-11-30 整改：优先用**全局会话绑定**里的账号。
+	//
+	// 全局绑定（session_route）在选源阶段就已决定渠道，
+	// 这里只需确认「绑定的账号是否属于当前源」：
+	//   - 属于 → 直接锁定它，不再查旧键
+	//   - 不属于（如刚发生渠道迁移）→ 回退到旧键查询，
+	//     旧键仍按源隔离，语义与改造前一致
+	//
+	// 这样改造后账号层行为与旧实现完全兼容，只是数据源更准。
+	if br := bctx.BoundRoute; br.Valid() && br.SourceID == bctx.SourceID {
+		c.boundKeyID = br.KeyID
+	} else {
+		c.boundKeyID = a.SessionBindGet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount)
+	}
 	if c.boundKeyID > 0 {
 		// 绑定的密钥今日额度已耗尽：长冷却，当天不可能恢复 → 不锁定，
 		// 换用同源其它账号。否则本会话会一直拿到「今日额度已用完」。

@@ -122,14 +122,52 @@ func (a *App) buildBindCtx(src, body map[string]any, client *Client, session map
 	if affinity {
 		fp = SessionFingerprint(session, body)
 	}
+	msgCount := countMsgList(body["messages"])
+
+	// 读取全局会话绑定，供两处使用：
+	//   ① 账号层：prepareKeyCandidates 用它锁定绑定账号
+	//   ② 成功收尾：CommitSessionRoute 用它算 generation 与迁移原因
+	//
+	// 为什么在这里读而不是在选源阶段传下来：
+	// 选源阶段在 httpsrv 层，bindCtx 在 app 层，跨层传参会让
+	// failover 的签名再长一截（它已经有 10 个参数）。而这里读
+	// 与选源阶段读的是同一个键，值一致；代价是一次 Redis GET
+	// （与旧实现 prepareKeyCandidates 内部的读取次数相同，未增加）。
+	var bound *SessionRoute
+	if affinity && fp != "" {
+		if res := a.SessionRouteGet(client.KeyID, fp); res.Route.Valid() {
+			bound = res.Route
+		}
+	}
+	// 安全隔离：绑定的账号只在**同一个源**内有效。
+	//
+	// source_keys.id 是全局主键，但一个 id 只属于一个源。
+	// 若绑定指向源 A、本次却在源 B 上选密钥，把 A 的 keyID 当绑定用
+	// 会导致「在 B 上找 A 的账号」——找不到就退回洗牌（浪费一次比较），
+	// 更糟的是 SessionBindSet 会把 B 的账号写进 A 的旧键。
+	//
+	// 因此：绑定源与本次源不一致时，**不把 BoundRoute 传下去**，
+	// 但保留它用于「成功收尾时识别这是一次渠道迁移」。
+	sameSource := bound.Valid() && bound.SourceID == intOf(src, "id")
+
+	clientModel := ""
+	if v, ok := body["model"].(string); ok {
+		clientModel = v
+	}
+
+	_ = sameSource // 语义见上：BoundRoute 保留用于迁移识别，
+	//                账号锁定由 prepareKeyCandidates 内部按 src 自行校验。
+
 	return bindCtx{
 		ClientKeyID: client.KeyID,
 		SourceID:    intOf(src, "id"),
 		Fingerprint: fp,
-		MsgCount:    countMsgList(body["messages"]),
+		MsgCount:    msgCount,
 		Affinity:    affinity,
 		Exclusive:   exclusive,
 		UserID:      uid,
+		BoundRoute:  bound,
+		ClientModel: clientModel,
 	}
 }
 

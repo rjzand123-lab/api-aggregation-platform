@@ -95,6 +95,11 @@ func (a *App) SessionBindGet(clientKeyID, sourceID int, fingerprint string, msgC
 	if fingerprint == "" {
 		return 0
 	}
+	// 未接 Redis 时无绑定（单测 / 安装向导阶段）。
+	// 2026-11-30 修复：改造前直接解引用 nil Pool 会 panic。
+	if a.Redis == nil {
+		return 0
+	}
 	raw, err := a.Redis.Get(sessionBindKey(clientKeyID, sourceID, fingerprint))
 	if err != nil {
 		return 0
@@ -112,7 +117,7 @@ func (a *App) SessionBindGet(clientKeyID, sourceID int, fingerprint string, msgC
 
 // SessionBindSet 把会话在该源上绑定到某密钥（续期 TTL，同时记录本次消息数）
 func (a *App) SessionBindSet(clientKeyID, sourceID int, fingerprint string, keyID int, msgCount int) {
-	if fingerprint == "" || keyID <= 0 {
+	if fingerprint == "" || keyID <= 0 || a.Redis == nil {
 		return
 	}
 	b, err := json.Marshal(sessionBindState{KeyID: keyID, MsgCount: msgCount})
