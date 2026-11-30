@@ -50,6 +50,12 @@ func (a *App) ScheduleMaxOutputProbe(sourceID int, model string) {
 	if sourceID <= 0 || model == "" {
 		return
 	}
+	// 未接数据库时无法探测（单测 / 安装向导阶段）。
+	// 改造前这个 goroutine 会解引用 nil Pool 直接 panic ——
+	// 而 goroutine 里的 panic 会带崩整个进程，比请求路径上的 panic 更危险。
+	if a == nil || a.DB == nil {
+		return
+	}
 	key := maxOutputProbeKey(sourceID, model)
 
 	maxOutProbeMu.Lock()

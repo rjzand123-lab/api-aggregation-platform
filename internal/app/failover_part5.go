@@ -63,6 +63,15 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	if err != nil {
 		return &AttemptResult{Error: err.Error()}
 	}
+	// 尝试计数（2026-11-30 修复 P0-4）：必须在真正发出请求前累加。
+	//
+	// 放在 BuildRequest 之后：构建失败不算一次上游尝试（请求根本没出去）。
+	// 放在 ForwardOnceCtx 之前：与「实际发出的上游请求数」严格一一对应，
+	// 含换密钥、换源、400 降级重试——这正是 attempt_count 的语义。
+	//
+	// 改造前 QualityBag.Attempt() 定义后从未被调用，生产 2306 条记录
+	// attempt_count 全为 0（见 attempt_counter.go 注释）。
+	attemptCount(ctx)
 	sentAt := time.Now()
 	res := a.ForwardOnceCtx(ctx, src, up, stream)
 	respAt := time.Now()

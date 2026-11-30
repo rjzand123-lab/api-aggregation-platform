@@ -39,6 +39,13 @@ func (a *App) CachedThinkCapability(sourceID int, model string) ThinkCapability 
 	if sourceID <= 0 || model == "" {
 		return ThinkCapability{}
 	}
+	// 未接 Redis 时（单测 / 安装向导阶段）按「无缓存」处理。
+	// 与 ModelCapInt 对 a.DB == nil 的处理一致：能力未知是合法状态，不是错误。
+	// 改造前这里直接解引用 nil Pool 会 panic，而 ResolveThinkCapability 位于
+	// 请求路径上（StripRelayThinkConflicts → 所有 workbuddy/trae 请求）。
+	if a.Redis == nil {
+		return ThinkCapability{}
+	}
 	raw, err := a.Redis.Get(thinkProbeCacheKey(sourceID, model))
 	if err != nil || strings.TrimSpace(raw) == "" {
 		return ThinkCapability{}
@@ -87,6 +94,10 @@ func (a *App) SaveThinkCapability(sourceID int, model string, cap ThinkCapabilit
 // 不在这里做在线探测：那是耗时操作，不能挂在请求路径上。
 // 在线探测由后台「测试连接 / 探测能力」显式触发，或由调度补探。
 func (a *App) ResolveThinkCapability(src map[string]any, model string) ThinkCapability {
+	// 2026-11-30 修（P1-1）：model 可能是对外别名，而探测缓存与
+	// model_meta.effort_json 都按**源内真名**录入。先归一，
+	// 否则别名请求永远查不到档位声明，退回「能力未知」并原样透传。
+	model = SourceRequestModelName(src, model)
 	if cap := a.CachedThinkCapability(intOf(src, "id"), model); cap.Known() {
 		return cap
 	}

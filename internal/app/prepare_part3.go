@@ -151,9 +151,15 @@ func (a *App) applyThinkingMode(body map[string]any, model string, src map[strin
 }
 
 // effectiveThinkingMode 模型级优先，其次源级，都未设置则自动
+//
+// 2026-11-30 修（P1-1）：模型级读取必须用**归一后的源内模型身份**。
+// 原实现直接拿请求链路上的 model 查 ModelMetaAll，而该值可能是对外别名
+// （family 模式下 SelectFamilyModel 返回的就是别名），于是
+// model_meta.thinking_mode 永远读不到，配置形同虚设。
+// 与 ModelCapIntFor 的修复是同一类错位，这里补上。
 func (a *App) effectiveThinkingMode(src map[string]any, model string) int {
-	// 模型级：model_meta.thinking_mode
-	if mm := a.ModelMetaAll()[intOf(src, "id")][model]; mm != nil {
+	// 模型级：model_meta.thinking_mode（别名归一后再查）
+	if mm := a.ModelMetaAll()[intOf(src, "id")][SourceRequestModelName(src, model)]; mm != nil {
 		if mm.ThinkingMode == ThinkingModeOn || mm.ThinkingMode == ThinkingModeOff {
 			return mm.ThinkingMode
 		}

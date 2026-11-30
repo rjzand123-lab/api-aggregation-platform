@@ -31,6 +31,16 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		stream = v
 	}
 
+	// 1.5) 建立不可变原始请求快照（2026-11-30 架构改造）
+	//
+	// 必须在选源**之前**：chatSelectSource 会原地改写 body["model"]，
+	// 之后再建快照就取不到客户端原始请求名了。
+	//
+	// 这份快照一路带到故障转移，使备用源能够「从原始请求重新构建」，
+	// 而不是继承主源裁剪后的结果（见 app/attempt_build.go 与 failover_raw.go）。
+	clientModel, _ := body["model"].(string)
+	raw := app.NewRawRequest(body, clientModel, stream, isResponses)
+
 	// 2) 选源
 	src, model, ok := s.chatSelectSource(w, r, body, c)
 	if !ok {
@@ -46,8 +56,16 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		return
 	}
 
-	// 4) 故障切换转发
-	res := s.chatForward(w, r, src, upBody, stream, model, c, tier, isAuto, bag)
+	// 4) 故障切换转发（传原始快照，使切源能从原始请求重建）
+	//
+	// 同时挂上尝试计数器：每次真正发上游就 +1，并实时写进诊断袋。
+	// 改造前 attempt_count 恒为 0（QualityBag.Attempt 从未被调用），
+	// 生产 7 天 2306 条记录全部为 0，导致「切源发生了几次」无法回答。
+	counter := app.NewAttemptCounter(func(total int) {
+		bag.Set(map[string]any{"attempt_count": total})
+	})
+	r = r.WithContext(app.WithAttemptCounter(r.Context(), counter))
+	res := s.chatForward(w, r, raw, src, upBody, stream, model, c, tier, isAuto, bag)
 
 	// 5) 输出
 	if res.Result == nil {
@@ -68,7 +86,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 }
 
 // chatForward 执行故障切换转发，并按最终成功的源补上游真实模型名
-func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, src, upBody map[string]any, stream bool, model string, c *app.Client, tier *int, isAuto bool, bag *app.QualityBag) *app.FailoverResult {
+func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, raw *app.RawRequest, src, upBody map[string]any, stream bool, model string, c *app.Client, tier *int, isAuto bool, bag *app.QualityBag) *app.FailoverResult {
 	// 会话粘性 / 密钥独占（第 14 条）：把客户端的会话标识头传下去。
 	// 取不到头也没关系——app.SessionFingerprint 会用「system + 首条 user」
 	// 的内容哈希兜底，同样能识别出「同一段对话」。
@@ -92,7 +110,7 @@ func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, src, upBody
 		s.observeSessionHeaders(sh, app.SessionFingerprint(sh, upBody), intOfAny(src, "id"))
 	}
 
-	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto,
+	res := s.App.ProxyWithFailoverRaw(r.Context(), raw, src, upBody, stream, model, c, tier, isAuto,
 		sessionHeaders(r))
 
 	// 模块 B/F：按**最终成功的源**补上游真实模型名。

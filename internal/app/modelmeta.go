@@ -36,6 +36,13 @@ type ModelMeta struct {
 // ModelMetaAll 全部标签：map[sourceID]map[modelID]*ModelMeta
 // 进程内缓存 5s（PHP 侧无缓存，但这里只用于排序，5s 的偏差不影响正确性）。
 func (a *App) ModelMetaAll() map[int]map[string]*ModelMeta {
+	// 未接数据库或未初始化 L1 缓存时（单测 / 安装向导阶段）返回空表。
+	// 与 ModelCapInt 对 a.DB == nil 的处理一致：能力未知是合法状态，不是错误。
+	// 改造前这里会解引用 nil 缓存或 nil DB 而 panic，而 ModelMetaAll 位于
+	// 请求路径上（ResolveThinkCapability / effectiveThinkingMode / effortJSONCapability）。
+	if a == nil || a.l1 == nil || a.DB == nil {
+		return map[int]map[string]*ModelMeta{}
+	}
 	if v, ok := a.l1.get("model_meta_all"); ok {
 		if m, ok := v.(map[int]map[string]*ModelMeta); ok {
 			return m

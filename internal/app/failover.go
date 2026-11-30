@@ -160,6 +160,17 @@ type FailoverResult struct {
 	RecvAt time.Time // 收到客户端请求
 	SentAt time.Time // 发出上游请求
 	RespAt time.Time // 上游响应返回
+
+	// AttemptBody 本次成功尝试实际使用的请求体（仅 raw 路径填充）。
+	//
+	// 用途：切换备源后日志与诊断要能反映「这次真正发出去的是什么」，
+	// 而不是主源那份——两者可能因预算不同而消息条数不同。
+	AttemptBody map[string]any
+	// AttemptIdentity 本次成功尝试的模型身份（仅 raw 路径填充）。
+	//
+	// 用途：落 upstream_model / capability_model_id，使日志能回答
+	// 「这个请求在哪个源上用了哪个能力配置」。
+	AttemptIdentity ModelIdentity
 }
 
 // FailoverMaxSources 备源遍历上限（夹紧 1-8）
