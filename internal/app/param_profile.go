@@ -126,8 +126,8 @@ func (a *App) ParamGuardRejectReason(body, source map[string]any, model string) 
 	if !ok || len(tools) == 0 {
 		return ""
 	}
-	sourceID := intOf(source, "id")
-	supports := a.ModelCapInt(sourceID, model, "supports_tools")
+	// 别名感知：能力列按真名录入，model 可能是别名（见 modelcap_for.go）
+	supports := a.ModelCapIntFor(source, model, "supports_tools")
 	if supports == nil || *supports != 0 {
 		return "" // 1=支持 或 nil=未知（按 P4 透传），都不拒绝
 	}

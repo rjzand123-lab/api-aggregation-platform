@@ -19,8 +19,12 @@ func (a *App) CtxBudgetFor(src map[string]any, model string, body map[string]any
 	out := CtxBudget{Mode: mode}
 
 	// 只读窗口：探测预算 input_budget_tokens 刻意**不参与**判定，原因见下。
-	windowPtr := a.ModelCapInt(intOf(src, "id"), model, "context_window")
-	maxOutPtr := a.ModelCapInt(intOf(src, "id"), model, "max_output_tokens")
+	//
+	// 用 ModelCapIntFor 而不是 ModelCapInt：请求链路上的 model 可能是**对外别名**，
+	// 而能力列按源内**真名**录入。直接查别名行会读到 NULL，预算就此失效
+	// （2026-11-30 实测：源 79 别名行窗口 NULL、真名行 1000000）。详见 modelcap_for.go。
+	windowPtr := a.ModelCapIntFor(src, model, "context_window")
+	maxOutPtr := a.ModelCapIntFor(src, model, "max_output_tokens")
 	maxOut := 0
 	if maxOutPtr != nil {
 		maxOut = *maxOutPtr
@@ -51,8 +55,20 @@ func (a *App) CtxBudgetFor(src map[string]any, model string, body map[string]any
 	window := *windowPtr
 	out.Window = &window
 
-	// 输出预留：模型上限与客户端请求取较大者，封顶 65536
-	reserve := maxOut
+	// 输出预留：取客户端实际请求的输出量，模型上限只在客户端要得更多时才封顶
+	//
+	// 2026-11-30 修（审计实测发现）：原实现是
+	//     reserve = max(模型 max_output_tokens, 客户端 max_tokens)
+	// 于是模型上限**无条件**挤占输入空间。实测源 9：
+	//     模型 max_output_tokens = 65536，客户端只请求 max_tokens = 64，
+	//     预算仍被硬扣 65536 → 可用输入 183500，而客户端根本不需要这么多输出。
+	// 上游同一份内容实测只算 159631 token、能吃 259387，网关却在 118918 就拒绝。
+	//
+	// 正确口径：
+	//   - 客户端明确要了 N → 预留 N（不能少给，否则回复会被截断）
+	//   - 客户端没要（没传 max_tokens）→ 按模型上限预留（它随时可能被用满）
+	//   - 客户端要的比模型上限还大 → 按模型上限（多出的部分上游也给不了，
+	//     已在 ClampMaxOutput 里封顶，这里再兜一次底）
 	clientMax := 0
 	for _, f := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {
 		if v, ok := body[f]; ok && v != nil {
@@ -61,8 +77,13 @@ func (a *App) CtxBudgetFor(src map[string]any, model string, body map[string]any
 			}
 		}
 	}
-	if clientMax > reserve {
-		reserve = clientMax
+	reserve := clientMax
+	if reserve == 0 {
+		// 客户端没声明输出量 → 按模型上限预留（保守）
+		reserve = maxOut
+	} else if maxOut > 0 && reserve > maxOut {
+		// 客户端要得比模型能给的多 → 以模型上限为准
+		reserve = maxOut
 	}
 	if reserve > CtxMaxOutputCap {
 		reserve = CtxMaxOutputCap

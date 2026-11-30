@@ -64,14 +64,15 @@ func (a *App) MaxOutputLimit(src map[string]any, model string) (int, string) {
 		return 0, ""
 	}
 	// ① 已探测到（或人工录入）的输出上限
-	if p := a.ModelCapInt(sid, model, "max_output_tokens"); p != nil && *p > 0 {
+	// 别名感知：能力列按真名录入，model 可能是别名（见 modelcap_for.go）
+	if p := a.ModelCapIntFor(src, model, "max_output_tokens"); p != nil && *p > 0 {
 		return *p, MaxOutFromProbe
 	}
 	// ② 无输出上限但有窗口：按窗口比例推导
 	//
 	// 比例取 1/4：这是业界常见的保守默认（窗口的大部分要留给输入）。
 	// 再与兜底值取较大者——窗口很小时不至于比兜底还小。
-	if w := a.ModelCapInt(sid, model, "context_window"); w != nil && *w > 0 {
+	if w := a.ModelCapIntFor(src, model, "context_window"); w != nil && *w > 0 {
 		n := *w / 4
 		if n < CtxFallbackMaxOutput {
 			n = CtxFallbackMaxOutput

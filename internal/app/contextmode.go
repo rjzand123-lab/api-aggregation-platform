@@ -36,7 +36,8 @@ func (a *App) ModelCapInt(sourceID int, model, column string) *int {
 
 // CtxModeResolve 本次请求生效的上下文模式：模型级 → 源级 → 全局
 func (a *App) CtxModeResolve(src map[string]any, model string) int {
-	if m := a.ModelCapInt(intOf(src, "id"), model, "context_mode"); m != nil {
+	// 别名感知：能力列按真名录入，model 可能是别名（见 modelcap_for.go）
+	if m := a.ModelCapIntFor(src, model, "context_mode"); m != nil {
 		if *m >= 0 && *m <= 2 {
 			return *m
 		}
