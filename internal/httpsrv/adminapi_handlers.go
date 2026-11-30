@@ -84,3 +84,27 @@ var adminHandlers = map[string]adminRoute{
 	// 字段兼容策略（独立文件 adminkeycompat.go）
 	"key_compat_set": {h: adminKeyCompatSetHandler},
 }
+
+// registerAdminRoutes 把一张「分表」合并进上面的权威表 adminHandlers。
+//
+// 为什么需要这个函数：Go 不允许把一个 map 字面量拆到两个文件，而本表有
+// 150+ 条路由、单文件放不下（240 行死线）。分表文件各自在 init() 里调用
+// 本函数合并，**合并点必须跟着分表文件走**——2026-11-30 拆表时把合并写在
+// 主文件却漏了这段代码，导致分表整张（123 条路由）没人合并，线上一律回
+// 404「未知接口」。教训：新增分表时，分表文件自己带一行 init 合并，不要
+// 依赖主文件记得它。
+//
+// 两条校验都是 fail fast（与 userHandlers 的 nil 自检同一策略）：
+//   - 重名：两条登记抢同一 route，属编码错误
+//   - nil 处理器：登记了却没有去处，静默放行等于「接口存在但永远 500」
+func registerAdminRoutes(part map[string]adminRoute) {
+	for route, e := range part {
+		if _, dup := adminHandlers[route]; dup {
+			panic("adminHandlers: route " + route + " 重复登记（主表与分表各一条）")
+		}
+		if e.h == nil {
+			panic("adminHandlers: route " + route + " 没有处理器（登记了却没有去处）")
+		}
+		adminHandlers[route] = e
+	}
+}

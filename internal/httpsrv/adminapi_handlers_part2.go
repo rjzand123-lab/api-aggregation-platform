@@ -172,3 +172,15 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"debug_status":       {h: (*Server).adminSettings, ro: true},
 	"debug_set":          {h: (*Server).adminSettings},
 }
+
+// init 把本分表合并进权威表 adminHandlers。
+//
+// 放在定义表的同一个文件里是刻意的：2026-11-30 拆表时合并点写在了主文件
+// （adminapi_handlers.go），却漏掉这段代码，结果本表 123 条路由全部没登记，
+// 管理后台每个页面都回 404「未知接口」。谁定义表谁负责注册，新增分表照抄
+// 这一行即可，不依赖主文件记得它的存在。
+//
+// 包级变量先于所有 init 完成初始化，所以这里 adminHandlers 一定已就绪。
+func init() {
+	registerAdminRoutes(adminHandlersPart2)
+}

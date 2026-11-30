@@ -24,10 +24,31 @@ type Server struct {
 
 // New 构造
 func New(a *app.App, staticRoot string) *Server {
+	assertAdminRoutes()
 	s := &Server{App: a, Static: staticRoot, sess: newSessionStore()}
 	// 让包级错误路径（recoverPanic / apiErr 等）也能落到 debug.log
 	RegisterErrLogger(s)
 	return s
+}
+
+// assertAdminRoutes 管理端路由表启动自检（fail fast）。
+//
+// 为什么不在 init() 里做：分表各自在 init() 里合并（谁来定义表谁负责注册），
+// 而 init 的执行顺序由文件名字典序决定，任何一处 init 都看不到「全部合并
+// 完成」的状态。New() 是进程启动必经之路，跑完它才开始接受请求，此时所有
+// init 都已执行完毕，是唯一安全的校验点。
+//
+// 下限 100 的依据：主表约 30 条、分表合计 120+ 条，全表 150+。跌破 100 只
+// 可能是某张分表没被合并——2026-11-30 的线上事故正是如此：part2 的 123 条
+// 管理端路由从未合并进 adminHandlers，管理后台每个页面都回 404「未知接口」，
+// 而编译、启动全无报错。
+//
+// 维护规则：新增/删除个别路由不用改这个数字；只有当全表真降到 100 以下
+// （一次性删掉 50 多条）才需要同步下调。
+func assertAdminRoutes() {
+	if n := len(adminHandlers); n < 100 {
+		panic("adminHandlers 只有 " + itoa(n) + " 条路由（应 ≥100），疑似有分表未合并（见 adminapi_handlers.go）")
+	}
 }
 
 // Handler 返回根 handler
