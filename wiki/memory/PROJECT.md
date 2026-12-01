@@ -821,3 +821,39 @@
 - **文件**：internal/httpsrv/chat_select.go
 - **文件**：internal/httpsrv/chat.go
 - **更新**：2026-12-01
+
+## 会话绑定从按源改成全局（2026-11-30）
+- **结论**：会话绑定键已从 sess:{clientKeyID}:{sourceID}:{fingerprint} 改成 session_route:{clientKeyID}:{fingerprint}：源 ID 从键里挪到值里，与 keyID 组成原子组合。旧设计把 sourceID 掺在键上，导致「换源=换键=读不到原绑定」——管理员调整渠道 priority 或新增更高优先级的渠道，已绑定会话就会迁移到别的渠道，违背「同一有效会话必须持续使用首次成功建立的 channel+account 组合」这条产品规则。旧键只读不写，由 SessionRouteGet 兼容：一条有效则迁移、多条同源取消息数最大、多条不同源返回 LegacyConflict 不猜（TTL 1800s 自然过期，兼容层可在上线满 48 小时后移除）。改绑定时必须先看 sessionroute.go 的 SessionRoute 结构（Generation 用于 CAS，LastModel 仅审计不作绑定条件），不要只看 sessionbind.go 的旧函数名。
+- **依据**：2026-11-30 审计确认渠道排序会打断已绑定会话；新键保证渠道层排序只影响新会话
+- **文件**：internal/app/sessionroute.go
+- **文件**：internal/app/sessionroute_commit.go
+- **文件**：internal/app/sessionroute_legacy.go
+- **文件**：internal/app/sessionbind.go
+- **更新**：2026-12-01
+
+## 路由表驱动：新增接口只加一行（2026-11-30）
+- **结论**：管理端与用户端路由已合并为单张表：adminHandlers（adminapi_handlers.go 31 条 + _part2 124 条，registerAdminRoutes 在 init 合并，重名/空处理器直接 panic）与 userHandlers（userapi_handlers.go L46，init 校验 h 非空）。表项同时承载存在性/分发去向/只读 ro/免登录 pub，用 type alias 让 method expression 直接赋值。改造前「存在性」与「分发」分属两张表、靠人工同步，漏登不编译报错只让线上接口静默 404/503——真实事故：key_limit_update（用户端漏登 switch，保存密钥偏好必失败）、user_set_relay_enabled / key_compat_set / trae_login_complete（管理端漏登，前端在调后端 404）、以及一次分表未合并导致管理端 123 条路由全部 404。新增接口只在对应表加一行，没有第二处要登记；写回旧的「在 adminRoutes map 里登记 + 在 switch 里加 case」三步法就是退回事故。
+- **依据**：2026-11-30 用脚本比对两表差集查出的线上已坏路由；当前管理端 155 条、用户端 62 条
+- **文件**：internal/httpsrv/adminapi_handlers.go
+- **文件**：internal/httpsrv/adminapi_handlers_part2.go
+- **文件**：internal/httpsrv/userapi_handlers.go
+- **文件**：internal/httpsrv/userapi_handlerfns.go
+- **更新**：2026-12-01
+
+## 上下文超限处置只看 context_trim_accept（2026-11-29 解耦）
+- **结论**：超限是「拒绝」还是「裁剪放行」只看 settings.context_trim_accept（默认 0=拒绝），与 context_guard_mode 完全无关——guard_mode 现在只决定预算怎么算（保护模式=窗口 60%）。此前写成「平衡/保护模式直接放行裁剪」，等于让开关不参与判定：用户历史被静默砍掉还照常扣费。判定顺序：密钥级 trim_accept 显式设了就以密钥为准，否则看全局。窗口未知时仍然放行（不知道上限就无从判断，拒绝等于一刀切掉所有未配窗口的渠道）。裁剪算法不是「按 user+assistant 成对删除」，而是 TraeTrimMessages 的保头保尾：保留首条 system、其余从尾部往前保留到预算、始终保留最新一条（否则当前问题被裁掉，表现为答非所问）。新增质量开关要同时登记 quality.go 的 QualityDefaults() 与 adminsettings.go 的 qualitySpec 表（不在 spec 里的键后台根本改不了）。
+- **依据**：线上实测 request_logs 65037：prompt_chars 494037 / prompt_tokens 214005 → 1.97 字符/token，故 CJK 系数取 0.6 而非 1.0
+- **文件**：internal/app/contextaccept.go
+- **文件**：internal/app/contextmode.go
+- **文件**：internal/app/contextbudget.go
+- **文件**：internal/app/contexttrim_calc.go
+- **文件**：internal/app/trae_part5.go
+- **文件**：internal/httpsrv/adminsettings.go
+- **更新**：2026-12-01
+
+## 知识库快照被 runtime/.gocache 污染导致漏报变更（2026-12-01）
+- **结论**：新的 wiki 图谱服务（/root/wiki-knowledge-graph）在 2026-12-01 22:20 重建快照后，8804 条里 7857 条是 runtime/.gocache 的 Go 编译缓存（ignore.mjs 的 IGNORE_DIRS 不含 runtime/），于是 kb_check_changes 只报 runtime/debug.log 一个变更，把 11-28 之后 51 个 commit、178 个源码文件的真实变更全部吞掉；kb_stats 的 coverage 0.9% 也是被污染的分母（8804 而非真实约 900）。判断知识库是否过期不能只看 kb_check_changes，要用「知识产物最新 mtime vs git log --since 该时间 --name-only」自己算增量集。runtime/ 已在 .gitignore 里但索引器不读 .gitignore，需要时在 ignore.mjs 的 IGNORE_DIRS 补 runtime。
+- **依据**：2026-12-01 实测：快照 old 357 条 → new 8804 条，added 8522 中 7857 为 runtime/.gocache；知识产物最新 mtime 为 2026-11-28T13:00
+- **文件**：wiki/.meta/file-snapshot.json
+- **文件**：wiki/knowledge/zh/_index.yaml
+- **更新**：2026-12-01

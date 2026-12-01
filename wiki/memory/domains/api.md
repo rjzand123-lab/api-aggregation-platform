@@ -133,3 +133,14 @@
 - **文件**：internal/httpsrv/adminrelaysources_part2.go
 - **文件**：static/js/source-modal-account-device-checkin.js
 - **更新**：2026-11-27
+
+## 上下文超限处置只看 context_trim_accept（2026-11-29 解耦）
+- **结论**：超限是「拒绝」还是「裁剪放行」只看 settings.context_trim_accept（默认 0=拒绝），与 context_guard_mode 完全无关——guard_mode 现在只决定预算怎么算（保护模式=窗口 60%）。此前写成「平衡/保护模式直接放行裁剪」，等于让开关不参与判定：用户历史被静默砍掉还照常扣费。判定顺序：密钥级 trim_accept 显式设了就以密钥为准，否则看全局。窗口未知时仍然放行（不知道上限就无从判断，拒绝等于一刀切掉所有未配窗口的渠道）。裁剪算法不是「按 user+assistant 成对删除」，而是 TraeTrimMessages 的保头保尾：保留首条 system、其余从尾部往前保留到预算、始终保留最新一条（否则当前问题被裁掉，表现为答非所问）。新增质量开关要同时登记 quality.go 的 QualityDefaults() 与 adminsettings.go 的 qualitySpec 表（不在 spec 里的键后台根本改不了）。
+- **依据**：线上实测 request_logs 65037：prompt_chars 494037 / prompt_tokens 214005 → 1.97 字符/token，故 CJK 系数取 0.6 而非 1.0
+- **文件**：internal/app/contextaccept.go
+- **文件**：internal/app/contextmode.go
+- **文件**：internal/app/contextbudget.go
+- **文件**：internal/app/contexttrim_calc.go
+- **文件**：internal/app/trae_part5.go
+- **文件**：internal/httpsrv/adminsettings.go
+- **更新**：2026-12-01
