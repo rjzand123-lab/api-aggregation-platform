@@ -21,6 +21,7 @@ package app
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -74,6 +75,14 @@ func TraeParseCredential(plain string) map[string]any {
 	for _, f := range traeRequiredFields {
 		if strings.TrimSpace(strOf(j, f)) == "" {
 			return nil
+		}
+	}
+	// 存量凭据补 userId（2026-12-01）：扫码登录时代一直没写这个字段，
+	// 已经落库的账号不该因为我们的 bug 全部重新扫码。JWT 里本来就有，
+	// 解析时补一次即可；已有值不动。
+	if strings.TrimSpace(strOf(j, "userId")) == "" {
+		if uid := TraeUserIDFromToken(strOf(j, "token")); uid != "" {
+			j["userId"] = uid
 		}
 	}
 	return j
@@ -172,4 +181,43 @@ func traeEffortLevel(effort string) *string {
 		return &v
 	}
 	return nil
+}
+
+// TraeUserIDFromToken 从 JWT 的 data.id 取用户标识
+//
+// ## 为什么必须补这一步（2026-12-01 实测）
+//
+// 扫码登录的换 token 接口**不返回 userId**（Result 里只有 Token / RefreshToken），
+// 于是凭据里的 userId 一直是空串。实测 7 个账号：只有「上传 storage.json」
+// 那一个有 userId，扫码登录的 6 个全空。
+//
+// userId 为空不只是显示问题：上游靠它认账号，认不出来就拿不到该账号下的
+// 模型目录，于是 deepseek-v4-flash 这类模型根本不可见，请求被兜底到
+// solo_agent 槽位，而那个槽位没有聊天模型，最终由 gemini-2.5-flash 应答——
+// 表现就是「Trae 明显变呆、像网页聊天、不思考」。
+//
+// JWT 的 payload 里本来就有：data.id 就是用户标识（实测
+// 763 号上传账号 data.id=1945470076989146，与凭据里的 userId 完全一致）。
+// 所以不需要任何额外接口，解一次 base64 即可。
+//
+// 只在凭据里没有 userId 时使用，已有值一律不动（上传凭据的 userId 是
+// 官方客户端写的，比我们解出来的更权威）。
+func TraeUserIDFromToken(token string) string {
+	parts := strings.Split(strings.TrimSpace(token), ".")
+	if len(parts) < 2 {
+		return ""
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var claims map[string]any
+	if json.Unmarshal(raw, &claims) != nil {
+		return ""
+	}
+	data, ok := claims["data"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(strOf(data, "id"))
 }

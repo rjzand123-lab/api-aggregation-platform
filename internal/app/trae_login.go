@@ -15,16 +15,16 @@
 //
 // 关键设计（决定长期可用性）：
 //
-//  ① 设备身份由**我们**生成并持久化（device_id / machine_id / ECDSA 密钥对）。
-//     官方 refreshToken 绑定签发时的设备：实测拿现成凭据里的 deviceId 去
-//     ExchangeToken 会被拒（20403 Token device not match）。由我们发起授权
-//     意味着服务端记录的是我们这套设备，之后才能长期续期。
+//	① 设备身份由**我们**生成并持久化（device_id / machine_id / ECDSA 密钥对）。
+//	   官方 refreshToken 绑定签发时的设备：实测拿现成凭据里的 deviceId 去
+//	   ExchangeToken 会被拒（20403 Token device not match）。由我们发起授权
+//	   意味着服务端记录的是我们这套设备，之后才能长期续期。
 //
-//  ② 私钥必须能长期取回：存 relay_account_state（MySQL，走 KeyEncrypt），
-//     不放 Redis——Redis 重启/清理会丢，丢了该账号的续期能力就永久作废。
+//	② 私钥必须能长期取回：存 relay_account_state（MySQL，走 KeyEncrypt），
+//	   不放 Redis——Redis 重启/清理会丢，丢了该账号的续期能力就永久作废。
 //
-//  ③ 登录中间态（PKCE verifier + 私钥）放 Redis 短 TTL：那只是一次性的
-//     握手数据，过期即弃，不值得入库。
+//	③ 登录中间态（PKCE verifier + 私钥）放 Redis 短 TTL：那只是一次性的
+//	   握手数据，过期即弃，不值得入库。
 //
 // 安全：不回显 token 原文；私钥加密落库；回调 state 用随机串防串号。
 //
@@ -240,9 +240,10 @@ func traeSignDeviceProof(privPEM, method, path, clientID, refreshToken string) (
 // （官方代码即 `?? ""`），假值则可能触发一致性校验。
 //
 // 现取值来源：
-//   · ClientVersion —— 管理员在设置里填的**真实**客户端版本（trae_ide_version）
-//   · DeviceName / DeviceModel / DeviceBrand / DeviceCPU / OSInfo / OSVersion
-//     —— 留空，等服务端采集到真实值时再填（见文件末尾 TODO）
+//
+//	· ClientVersion —— 管理员在设置里填的**真实**客户端版本（trae_ide_version）
+//	· DeviceName / DeviceModel / DeviceBrand / DeviceCPU / OSInfo / OSVersion
+//	  —— 留空，等服务端采集到真实值时再填（见文件末尾 TODO）
 func traeBuildDeviceInfo(deviceID, machineID, pubPEM, appVersion string) map[string]any {
 	return map[string]any{
 		"DeviceID":     deviceID,
@@ -604,12 +605,16 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 		//   trae_part4.go   请求构造时 function 为空的兜底
 		//   trae_probe.go   目录探测的兜底
 		//   traevault_part2.go 默认凭据表
-		"function":       traeDefaultFunction,
-		"token":          token,
-		"refreshToken":   refresh,
-		"deviceId":       st.DeviceID,
-		"userId":         strOf(result, "UserID"),
-		"exportedAt":     a.Now().Format("2006-01-02 15:04:05"),
+		"function":     traeDefaultFunction,
+		"token":        token,
+		"refreshToken": refresh,
+		"deviceId":     st.DeviceID,
+		// 换 token 接口不返回 userId，必须从 JWT 的 data.id 里取。
+		// 拿不到 userId 会让上游认不出账号 → 模型目录里看不到 deepseek-v4-flash
+		// → 请求被兜底到 solo_agent 槽位 → 由 gemini-2.5-flash 应答（明显变呆）。
+		// 详见 trae.go 的 TraeUserIDFromToken。
+		"userId":     firstNonEmpty(strOf(result, "UserID"), TraeUserIDFromToken(token)),
+		"exportedAt": a.Now().Format("2006-01-02 15:04:05"),
 		// 记录我们自己的设备身份：后续自动续期必须用同一套
 		"deviceMachine": st.MachineID,
 		"devicePrivate": st.PrivateKeyPEM,
@@ -637,9 +642,9 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 //
 // Trae 授权页只接受 http://127.0.0.1:<port>/authorize，理由有三（均为客户端
 // 源码里的硬事实）：
-//   1. 客户端 buildLoginUrl 里回调地址是写死的 `http://127.0.0.1:${i}/authorize`
-//   2. 配套的本地 HTTP 服务只 `listen(0, "127.0.0.1")`，公网连不进来
-//   3. i18n 文案明确写着 "回调地址不合法，仅允许本地地址"
+//  1. 客户端 buildLoginUrl 里回调地址是写死的 `http://127.0.0.1:${i}/authorize`
+//  2. 配套的本地 HTTP 服务只 `listen(0, "127.0.0.1")`，公网连不进来
+//  3. i18n 文案明确写着 "回调地址不合法，仅允许本地地址"
 //
 // 所以服务器部署**不能**把本站地址当回调——那必然被授权页拒绝，表现为
 // 「网络错误，请刷新页面重试」。
