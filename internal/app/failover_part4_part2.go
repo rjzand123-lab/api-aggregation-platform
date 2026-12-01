@@ -8,10 +8,12 @@ func (a *App) settleRound(src, body map[string]any, keys []map[string]any, clien
 	stream bool, tried int, st keySkipState, passFail *AttemptResult, lastFail **AttemptResult) bool {
 
 	// 本轮没有任何密钥真正发出请求（全部在冷却中）
+	//
+	// finishRoundNoTried 返回 true 表示「不可等待的终态」（额度耗尽/积分用完），
+	// 返回 false 表示「可等待」——此时 passFail 已填好文案与 Retry-After，
+	// 由 trySourceKeys 决定是否挂起（见 failover_nokey_wait.go）。
 	if tried == 0 && st.skipCnt > 0 && passFail != nil {
-		if a.finishRoundNoTried(src, keys, clientModel, st, passFail, lastFail) {
-			return true
-		}
+		return a.finishRoundNoTried(src, keys, clientModel, st, passFail, lastFail)
 	}
 	// 汇总本轮结果
 	if passFail != nil {

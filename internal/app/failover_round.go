@@ -10,7 +10,10 @@ import (
 
 // finishRoundNoTried 本轮没有任何密钥真正发出请求（全部在冷却中）的收尾
 //
-// 返回 (是否已产出终态结果)。true 表示调用方应直接 return nil。
+// 返回 (是否已产出终态结果)。
+//   - true  → 调用方应直接 return nil（额度耗尽/积分用完等不可等待的终态）
+//   - false → 本轮可等待，调用方应在预算内挂起后重来一轮
+//     （见 failover_part4.go 的 suspendNoKeyRound）
 func (a *App) finishRoundNoTried(src map[string]any, keys []map[string]any, clientModel string,
 	st keySkipState, passFail *AttemptResult, lastFail **AttemptResult) bool {
 
@@ -19,22 +22,40 @@ func (a *App) finishRoundNoTried(src map[string]any, keys []map[string]any, clie
 	}
 	passFail.RetryAfter = a.noKeyRetryAfter(keys, st)
 
-	// 全部 key 都不可用：**直接返回 429，不在请求内挂起等待**。
+	// 全部 key 都不可用时的终态判定。
 	//
-	// 为什么改掉旧的「精确等待最早恢复的 key」：高并发下（实测 20 并发）
-	// 请求是同时涌入的，冷却尚未建立时全部进入这里，然后每个请求各自
-	// 等 22 秒、重试、发现仍在冷却、再等，累积到 54 秒才失败。
-	// 而客户端拿到 Retry-After 自行退避，比在服务端挂起体验好得多——
-	// 挂起期间还占着连接与 goroutine（PHP 侧是占 FPM worker，问题更大）。
+	// 2026-12-01 调整：**限流冷却不再直接 429**，改为在预算内挂起等待
+	// （见 failover_part4.go 的 suspendNoKeyRound）。原因是生产实测
+	// （request_logs 76606–76610）「一个账号被上游限流 60 秒 → 整个会话
+	// 连续 5 个并发请求全部立即失败」，而源内另外 10 个账号完全健康。
 	//
-	// 注意与「本轮真的打过上游、全部 429」区分：那种情况在挂起重试分支里
-	// 按 55 秒预算挂起重试（流式与非流式一致）。
-	// 这里则是「一进来就知道没 key 可用」，等也没意义 → 立即 429。
+	// 仍然立即终态的两种情形：
+	//   · 额度耗尽 / 积分用完：当天不会恢复，等也没用（allNoCreditOrQuota）
+	//   · 只有独占占用：等 2 秒即可，由 suspendNoKeyRound 快速重试
+	//
+	// 这里只负责把「不可等待」的终态判掉，可等待的交给调用方。
 
 	if a.allNoCreditOrQuota(src, clientModel, st, passFail, lastFail) {
 		return true
 	}
 
+	// 先把失败文案填好：等待超时后原样返回，不重新组装（两处口径一致）。
+	a.fillNoKeyFailMessage(keys, clientModel, st, passFail, lastFail)
+
+	// 只有「分钟级限流冷却」与「独占占用」值得等：两者都在 60 秒内自动恢复。
+	// 其它跳过原因（连续失败降级等）没有明确的恢复时刻，等也等不到。
+	return !(st.skipCooling > 0 || st.skipBusy > 0)
+}
+
+// fillNoKeyFailMessage 填充「源内密钥均不可用」的失败文案
+//
+// 等待路径与终态路径共用同一段文案，避免两处口径漂移。
+func (a *App) fillNoKeyFailMessage(keys []map[string]any, clientModel string,
+	st keySkipState, passFail *AttemptResult, lastFail **AttemptResult) {
+
+	if passFail == nil {
+		return
+	}
 	why := skipReasons(st)
 	// 全部不可用时统一回 429：客户端（含 SDK）按 429 会退避重试，
 	// 按 503 则会认为「服务挂了」直接报错给用户。
@@ -45,7 +66,6 @@ func (a *App) finishRoundNoTried(src map[string]any, keys []map[string]any, clie
 	passFail.ClientMessage = modelTxtFor(clientModel) +
 		"请求过于频繁，请约 " + itoa(maxInt(1, passFail.RetryAfter)) + " 秒后重试"
 	*lastFail = passFail
-	return true
 }
 
 // buildRoundFailMessage 汇总本轮失败文案（详细给日志，脱敏给客户端）

@@ -118,6 +118,31 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 				}
 			}
 		}
+		// 绑定的密钥正在**限流冷却**中：不再严格锁定成单把（2026-12-01 修复）。
+		//
+		// 现象（生产 request_logs 76606–76610，2026-12-01 20:25:41 同一秒 5 条）：
+		//
+		//	src=79 key=NULL 429 attempt_count=0 msgs=46
+		//	源内密钥均暂不可用（限流冷却），约 60 秒后自动重试
+		//
+		// attempt_count=0 说明**一个请求都没发出去**。链路是：
+		// 绑定 key 撞 429 → KeyCooldownMark(60s) → orderKeysBySession 只保留它
+		// → keySkippable 跳过 → tried=0 → 直接 429。而源 79 另外还有 10 个
+		// 健康账号（748/747/745 …）全程没被尝试过。
+		//
+		// 判定与「额度耗尽/积分用完」同一条理由：严格锁定只在「绑定账号仍然
+		// 可用」时有意义。它只是被限流 60 秒，这期间换同源其它账号，
+		// 60 秒后该账号自然恢复、下次请求又会按洗牌顺序命中它。
+		//
+		// 与 orderKeysBySession 注释里「宁可 429 也不换账号」的取舍不同：
+		// 那条针对的是**不可用**（账号没了/额度空了）；这里是**暂时被限流**，
+		// 而「一个账号限流 → 整个会话 60 秒全挂」是纯可用性损失，
+		// 用户体感就是「一限流就整个用不了」。
+		if a.KeyCooldownActive(c.boundKeyID) {
+			log.Printf("会话粘性: key=%d src=%d fp=%s 绑定的 key=%d 正在限流冷却，本轮不锁定，改用同源其它账号",
+				bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8), c.boundKeyID)
+			return c
+		}
 		if locked := orderKeysBySession(shuffled, c.boundKeyID); locked != nil {
 			c.shuffled = locked
 			c.lockedKeyID = c.boundKeyID

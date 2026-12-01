@@ -154,10 +154,11 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-	// Anthropic 端点同样传会话头：SessionFingerprint 读的是 chat 形状的
-	// body（这里 upBody 已是 chat 形状，因为入口处做过 AnthropicToChat）。
-	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto,
-		sessionHeaders(r))
+	// 会话身份用 **chatBody（协议转换后、尚未裁剪）** 算，与 chat 端点同口径：
+	// 绝不能拿 upBody 重算（它可能已被上下文裁剪，指纹会漂移）。
+	// 详见 app/failover_bindctx.go 文件头。
+	sess := app.SessionIdentityOf(sessionHeaders(r), chatBody)
+	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto, sess)
 	if res.Result == nil || !res.Result.OK {
 		s.anthropicFailLog(res, c, model, stream)
 		anthropicFail(w, res, model, stream, c)

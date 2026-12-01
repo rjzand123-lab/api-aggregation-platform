@@ -147,6 +147,15 @@ func (a *App) KeyCooldownActive(keyID int) bool {
 	if !a.RouteCooldownEnabled() || keyID <= 0 {
 		return false
 	}
+	// Redis 未接（单测 / 安装向导 / 缓存故障）：按「未冷却」处理。
+	//
+	// 2026-12-01 修复：此前没有这层守卫，nil Pool 会直接解引用 panic。
+	// 生产上 Redis 一挂就会把每个请求打成 500，而冷却本身只是优化项——
+	// 判不出来就该放行，不能反过来让整站不可用（与 KeyLeaseAcquire
+	// 里「Redis 不可用时放行」同一口径）。
+	if a.Redis == nil {
+		return false
+	}
 	// EXISTS 语义：TTL >= 0 表示存在
 	ttl, err := a.Redis.TTL("kcd:" + itoa(keyID))
 	if err != nil {
@@ -157,7 +166,7 @@ func (a *App) KeyCooldownActive(keyID int) bool {
 
 // KeyCooldownRemaining 该密钥还要冷却多少秒（0=未在冷却）
 func (a *App) KeyCooldownRemaining(keyID int) int {
-	if keyID <= 0 {
+	if keyID <= 0 || a.Redis == nil {
 		return 0
 	}
 	ttl, err := a.Redis.TTL("kcd:" + itoa(keyID))

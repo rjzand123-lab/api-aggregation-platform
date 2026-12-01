@@ -804,3 +804,20 @@
 - **文件**：internal/app/relay_effort_normalize.go
 - **文件**：internal/app/prepare_part3.go
 - **更新**：2026-11-29
+
+## 限流时挂起等待而非立即 429（2026-12-01 修复）
+- **结论**：会话粘性锁定账号撞 429 时，不再立即返回 429，而是在 SourceKeyRetryMax 预算内挂起等到最早恢复的密钥。三处必须同时成立：① prepareKeyCandidates 对「限流冷却中」的绑定账号不锁定（否则候选只剩一把冷却的 key→tried=0）；② finishRoundNoTried 只把「额度耗尽/积分用完」当不可等待终态；③ retryDeadlineFor 的预算判定必须与会话锁定一致——锁定时不切备源，预算不得置 0。生产实证 request_logs 76606–76610：attempt_count=0 而源内 11 个账号有 10 个健康。
+- **依据**：request_logs 76606-76610（2026-12-01 20:25:41）attempt_count=0；外层无 WriteTimeout、nginx proxy_read_timeout 86400s 故挂起不断连
+- **文件**：internal/app/failover_nokey_wait.go
+- **文件**：internal/app/failover_keys.go
+- **文件**：internal/app/failover_round.go
+- **文件**：internal/app/failover_part2.go
+- **更新**：2026-12-01
+
+## 会话指纹必须在选源与转发两阶段共用同一份（2026-12-01 修复）
+- **结论**：转发阶段不得用 upBody 重算会话指纹。upBody 经上下文裁剪后 messages 与原始请求不同，而内容指纹取「system+首条 user」，被裁掉就变成另一个值→读不到选源阶段刚写的绑定→重新洗牌换账号并把新绑定写到另一个指纹键下（表现为「切源再切回来会话数据错乱」）。正确做法：httpsrv 层用原始 body 调 SessionIdentityOf 算一次，chat 与 anthropic 两条端点都透传给 ProxyWithFailover/Raw。
+- **依据**：近 2 天 trim_applied=1：源 66 共 43 次、源 299 共 147 次、源 79 共 1 次；客户端密钥 76 的 trim_accept=1
+- **文件**：internal/app/failover_bindctx.go
+- **文件**：internal/httpsrv/chat_select.go
+- **文件**：internal/httpsrv/chat.go
+- **更新**：2026-12-01

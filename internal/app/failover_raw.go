@@ -41,24 +41,22 @@ func (a *App) ProxyWithFailoverRaw(
 	client *Client,
 	tierHint *int,
 	allowModelSwitch bool,
-	session map[string]string,
+	sess sessionIdentity,
 ) *FailoverResult {
 	recvAt := time.Now()
 	keys := a.SourceKeysEnabled(intOf(src, "id"))
 
-	bctx := a.buildBindCtx(src, upBody, client, session)
-	retryDeadline := a.retryDeadlineFor(src, clientModel, client)
+	// ★ 会话身份用调用方传入的 sess（由客户端原始请求算出），
+	// **不用 upBody 重算**：upBody 已经过上下文裁剪，裁剪后 messages
+	// 与原始请求不同 → 指纹漂移 → 读写不到同一个绑定键
+	// （详见 failover_bindctx.go 文件头）。
+	bctx := a.buildBindCtx(src, client, sess.Fingerprint, sess.MsgCount, clientModel)
+	// 预算在 bctx 之后算：锁定时不切源，必须在本源等冷却结束（见 retryDeadlineFor）。
+	retryDeadline := a.retryDeadlineFor(src, clientModel, client, keys, bctx)
 
 	var lastFail *AttemptResult
 
-	sessionLocked := false
-	if bctx.Affinity && bctx.Fingerprint != "" {
-		boundID := a.SessionBindGet(
-			bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount)
-		sessionLocked = boundID > 0 &&
-			!a.QuotaCooldownActive(boundID) &&
-			!a.keyCreditExhausted(src, keys, boundID)
-	}
+	sessionLocked, _ := a.sessionLockedState(src, bctx, keys)
 
 	if r := a.fallbackChainRaw(ctx, raw, src, upBody, stream, clientModel, client, tierHint,
 		keys, allowModelSwitch, retryDeadline, bctx, sessionLocked, &lastFail); r != nil {

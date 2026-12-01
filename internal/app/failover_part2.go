@@ -19,40 +19,27 @@ func (a *App) ProxyWithFailover(
 	client *Client,
 	tierHint *int,
 	allowModelSwitch bool,
-	session map[string]string,
+	sess sessionIdentity,
 ) *FailoverResult {
 	recvAt := time.Now()
 	keys := a.SourceKeysEnabled(intOf(src, "id"))
 
-	bctx := a.buildBindCtx(src, body, client, session)
-	retryDeadline := a.retryDeadlineFor(src, clientModel, client)
+	bctx := a.buildBindCtx(src, client, sess.Fingerprint, sess.MsgCount, clientModel)
+	// 预算必须在 bctx 之后算：它要用「会不会切源」来决定等不等，
+	// 而会不会切源取决于会话是否已锁定（见 retryDeadlineFor 注释）。
+	retryDeadline := a.retryDeadlineFor(src, clientModel, client, keys, bctx)
 
 	var lastFail *AttemptResult
 
-	// 会话是否已锁定某把密钥（严格粘性生效的前提）。
+	// 会话是否已锁定某个账号（严格粘性生效的前提）。
 	//
-	// 在主源尝试**之前**先读一次，用途是决定「主源失败后要不要切备源」：
+	// 在主源尝试**之前**先判定一次，用途是决定「主源失败后要不要切备源」：
 	// 已锁定 = 该会话已有稳定账号，切备源会换账号（风控特征）→ 不切。
 	// 未锁定 = 首次请求，还没有账号可漂移 → 正常切源是纯收益。
 	//
-	// 这里多读一次 Redis 是有意的：trySource 内部还会再读一次（它要拿到
-	// 具体的 boundKeyID 去锁定候选）。这次读只为一个布尔判断，开销是
-	// 一次 GET，相比「切错账号被上游风控」的代价可以忽略。
-	//
-	// 绑定账号「今日额度耗尽」不算锁定（2026-11-25 修复无限重试）：
-	// 那是到次日刷新的长冷却，当天不可能恢复。若仍按锁定处理，主源必然
-	// 失败、又不许切备源，客户端每次重试都拿到同一个 429 —— 一次都成功
-	// 不了。额度耗尽时换账号的代价（风控特征）远小于「完全不可用」。
-	sessionLocked := false
-	if bctx.Affinity && bctx.Fingerprint != "" {
-		boundID := a.SessionBindGet(
-			bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount)
-		// 绑定的 key 若「额度耗尽」或「积分用完」，都已不可能在本源恢复，
-		// 此时不算锁定 → 允许正常切备源（与 prepareKeyCandidates 的解绑口径一致）。
-		sessionLocked = boundID > 0 &&
-			!a.QuotaCooldownActive(boundID) &&
-			!a.keyCreditExhausted(src, keys, boundID)
-	}
+	// 判定逻辑统一在 sessionLockedState（见 failover_bindctx.go）：
+	// 与 prepareKeyCandidates 读同一个绑定来源、用同一套解绑口径。
+	sessionLocked, _ := a.sessionLockedState(src, bctx, keys)
 
 	// ① 优先源 + ② 多备源遍历
 	if r := a.fallbackChain(ctx, src, body, stream, clientModel, client, tierHint,
@@ -94,82 +81,8 @@ func buildAllFailedResult(src map[string]any, lastFail *AttemptResult, recvAt ti
 	}
 }
 
-// buildBindCtx 构建会话绑定上下文（会话粘性 / 密钥独占，第 14 条）
-//
-// 注意这里**不能用 len(session) > 0 作为前置条件**（曾经的写法，已修）：
-// 绝大多数客户端根本不发 X-Session-Id 之类的头，session 恒为空 map。
-// 若以「有头」为前提，会话粘性对这些客户端**完全失效**——而内容指纹
-// （system + 首条 user 的哈希）恰恰就是为「客户端不配合」的场景准备的兜底。
-// 现在只要开了粘性就尝试算指纹，算不出来（如空 messages）才自然退化。
-func (a *App) buildBindCtx(src, body map[string]any, client *Client, session map[string]string) bindCtx {
-	affinity := a.SessionAffinityEnabled(src)
-	exclusive := a.KeyExclusiveEnabled(src)
-
-	// UserID 必须**无条件**带上（2026-11-27）：
-	// 贡献者优先排序不依赖会话粘性/密钥独占，它由「该用户是否贡献了
-	// 本源的密钥」决定。若跟着下面那个「两个功能都关就提前返回」的
-	// 分支一起丢，绝大多数渠道（默认两个开关都是关）的贡献者
-	// 永远优先不到自己的账号，权益形同虚设。
-	uid := 0
-	if client != nil && client.UserID != nil {
-		uid = *client.UserID
-	}
-
-	if !affinity && !exclusive {
-		return bindCtx{UserID: uid}
-	}
-	fp := ""
-	if affinity {
-		fp = SessionFingerprint(session, body)
-	}
-	msgCount := countMsgList(body["messages"])
-
-	// 读取全局会话绑定，供两处使用：
-	//   ① 账号层：prepareKeyCandidates 用它锁定绑定账号
-	//   ② 成功收尾：CommitSessionRoute 用它算 generation 与迁移原因
-	//
-	// 为什么在这里读而不是在选源阶段传下来：
-	// 选源阶段在 httpsrv 层，bindCtx 在 app 层，跨层传参会让
-	// failover 的签名再长一截（它已经有 10 个参数）。而这里读
-	// 与选源阶段读的是同一个键，值一致；代价是一次 Redis GET
-	// （与旧实现 prepareKeyCandidates 内部的读取次数相同，未增加）。
-	var bound *SessionRoute
-	if affinity && fp != "" {
-		if res := a.SessionRouteGet(client.KeyID, fp); res.Route.Valid() {
-			bound = res.Route
-		}
-	}
-	// 安全隔离：绑定的账号只在**同一个源**内有效。
-	//
-	// source_keys.id 是全局主键，但一个 id 只属于一个源。
-	// 若绑定指向源 A、本次却在源 B 上选密钥，把 A 的 keyID 当绑定用
-	// 会导致「在 B 上找 A 的账号」——找不到就退回洗牌（浪费一次比较），
-	// 更糟的是 SessionBindSet 会把 B 的账号写进 A 的旧键。
-	//
-	// 因此：绑定源与本次源不一致时，**不把 BoundRoute 传下去**，
-	// 但保留它用于「成功收尾时识别这是一次渠道迁移」。
-	sameSource := bound.Valid() && bound.SourceID == intOf(src, "id")
-
-	clientModel := ""
-	if v, ok := body["model"].(string); ok {
-		clientModel = v
-	}
-
-	_ = sameSource // 语义见上：BoundRoute 保留用于迁移识别，
-	//                账号锁定由 prepareKeyCandidates 内部按 src 自行校验。
-
-	return bindCtx{
-		ClientKeyID: client.KeyID,
-		SourceID:    intOf(src, "id"),
-		Fingerprint: fp,
-		MsgCount:    msgCount,
-		Affinity:    affinity,
-		Exclusive:   exclusive,
-		UserID:      uid,
-		BoundRoute:  bound,
-		ClientModel: clientModel,
-	}
-}
+// buildBindCtx 已拆到 failover_bindctx.go（本文件曾 238 行，逼近 240 死线）。
+// 改造要点：指纹由调用方用客户端**原始请求**算出后传入，不在此重算。
 
 // retryDeadlineFor 计算本源内挂起等待的截止时刻
 //
@@ -184,16 +97,25 @@ func (a *App) buildBindCtx(src, body map[string]any, client *Client, session map
 //
 // 现在两者共用同一条预算：SourceKeyRetryMax（55s）< 外层 60s。
 // 有备源可切时仍是 0 秒（快速切源，不白等），逻辑与流式完全一致。
-func (a *App) retryDeadlineFor(src map[string]any, clientModel string, client *Client) time.Time {
-	altCount := 0
-	if cands := a.SourceCandidates(clientModel, []int{intOf(src, "id")}, SelectCtx{
-		KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask, RelayAllowed: client.RelayAllowed, ExtraTierMask: client.ExtraOnlyTierMask(),
-	}); len(cands) > 0 {
-		altCount = len(cands)
-	}
+func (a *App) retryDeadlineFor(src map[string]any, clientModel string, client *Client, keys []map[string]any, bctx bindCtx) time.Time {
+	// 有备源可切时**不等待**：白等十几秒后才发现备源能用，用户体感就是没反应。
+	//
+	// ★ 2026-12-01 修正：这里原本只看「有没有备源」，没有考虑**会话锁定**。
+	// 锁定生效时 fallbackChain 根本不切备源（见 fallbackChain 的 sessionLocked
+	// 分支），于是「有备源」这个前提不成立，预算被错误地置 0 →
+	// 「全部密钥在冷却」的挂起等待（suspendNoKeyRound）永远不生效，
+	// 又退回到「一个账号被限流就整个会话立刻 429」。
+	//
+	// 因此预算的判定必须与「实际会不会切源」一致：
+	// 锁定 → 不切源 → 必须在本源等冷却结束（产品要求：不换账号也不打断客户端）。
+	locked, _ := a.sessionLockedState(src, bctx, keys)
 	retryMax := SourceKeyRetryMax
-	if altCount > 0 {
-		retryMax = 0 // 有备源可切时完全不等待
+	if !locked {
+		if cands := a.SourceCandidates(clientModel, []int{intOf(src, "id")}, SelectCtx{
+			KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask, RelayAllowed: client.RelayAllowed, ExtraTierMask: client.ExtraOnlyTierMask(),
+		}); len(cands) > 0 {
+			retryMax = 0
+		}
 	}
 	if retryMax <= 0 {
 		return time.Time{}

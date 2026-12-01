@@ -81,15 +81,17 @@ func (a *App) AdaptFields(body map[string]any, ctx AdaptContext) AdaptResult {
 			!a.fieldUnsupported(unsupported, codec.Semantic()) {
 
 			// 「关不掉思考」优先按策略处理，不要盲目渲染后撞上游 400
+			//
+			// 2026-11-30 修（P0）：旧实现在 convert_only（默认档）下
+			// 「原样透传 + continue」，于是客户端明确要求 OFF 却拿到思考结果。
+			// 现在 thinkingDisableBlocked 只在「支持思考但关不掉」时返回非空，
+			// 此时默认**明确拒绝**（不再静默），只有密钥显式配 ensure/passthrough
+			// 才会走到这里（它返回空串，走正常流程）。
 			if codec.Semantic() == SemThinking {
 				if rj := a.thinkingDisableBlocked(ctx, value); rj != "" {
-					res.Notes = append(res.Notes, rj)
-					if ctx.Compat.PolicyFor(codec.Semantic()) == CompatEnsure {
-						res.Body = cleaned // 丢弃思考控制，保证请求可用
-						res.Applied = res.Applied || removedAny
-					}
-					// convert_only：保留客户端原字段，交给上游裁决
-					continue
+					res.Reject = rj
+					res.RejectHint = "在后台「密钥 → 兼容设置」里把 thinking 策略改为 ensure 可接受降级"
+					return res
 				}
 			}
 

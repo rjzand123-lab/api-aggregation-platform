@@ -17,22 +17,13 @@ import (
 //   - Handled=true：已写响应（如无可用源），调用方 return
 //   - Source!=nil：绑定命中，直接用它
 //   - 其余：未命中绑定或需迁移，调用方继续普通调度
-func (s *Server) tryBoundSource(w http.ResponseWriter, r *http.Request, body map[string]any, c *app.Client) boundSelectOutcome {
-	fingerprint, msgCount := s.boundFingerprint(r, body)
-	if fingerprint == "" {
+func (s *Server) tryBoundSource(w http.ResponseWriter, r *http.Request, body map[string]any,
+	c *app.Client, sess app.SessionIdentity) boundSelectOutcome {
+
+	if sess.Fingerprint == "" {
 		return boundSelectOutcome{}
 	}
-	return s.chatSelectBound(w, r, body, c, fingerprint, msgCount)
-}
-
-// boundFingerprint 推导会话指纹与消息数
-//
-// 与 chatForward 里传 sessionHeaders 的口径一致：
-// 取客户端会话头，取不到则用「system + 首条 user」内容哈希兜底。
-func (s *Server) boundFingerprint(r *http.Request, body map[string]any) (string, int) {
-	sh := sessionHeaders(r)
-	fp := app.SessionFingerprint(sh, body)
-	return fp, app.MessageCountOf(body)
+	return s.chatSelectBound(w, r, body, c, sess.Fingerprint, sess.MsgCount)
 }
 
 // boundRouteForLog 供后续日志使用：把绑定信息塞进诊断袋

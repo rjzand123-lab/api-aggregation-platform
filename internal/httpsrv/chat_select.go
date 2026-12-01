@@ -12,10 +12,21 @@ import (
 	"aiapigo/internal/app"
 )
 
-// chatSelectSource 选源，返回 (源, 模型名, 是否继续)
+// chatSelectSource 选源，返回 (源, 模型名, 会话身份, 是否继续)
 //
 // 返回 false 表示已写出错误响应，调用方应立即 return。
-func (s *Server) chatSelectSource(w http.ResponseWriter, r *http.Request, body map[string]any, c *app.Client) (map[string]any, string, bool) {
+//
+// ★ 会话身份（指纹 + 消息数）在这里用**客户端原始 body** 算出并返回，
+// 由调用方一路传给转发层。转发层绝不能用 upBody 重算：upBody 已经过
+// 上下文裁剪，裁剪后 messages 与原始请求不同 → 指纹漂移 → 读写不到
+// 同一个绑定键（详见 app/failover_bindctx.go 文件头）。
+func (s *Server) chatSelectSource(w http.ResponseWriter, r *http.Request, body map[string]any, c *app.Client) (map[string]any, string, app.SessionIdentity, bool) {
+	// 会话身份只算一次：选源用它读绑定，转发用它写绑定。
+	//
+	// 用 r 里的会话头 + 原始 body 计算；sessionHeaders 只取三个白名单头，
+	// 不会把 Authorization 之类带进缓存键（见 chat_part5.go）。
+	sess := app.SessionIdentityOf(sessionHeaders(r), body)
+
 	// auto 模式才允许同源换模型
 	rawModel, _ := body["model"].(string)
 	bare, tier := s.App.SplitModelPrefix(rawModel)
@@ -24,10 +35,10 @@ func (s *Server) chatSelectSource(w http.ResponseWriter, r *http.Request, body m
 	if isAuto {
 		picked, m, ok := s.chatSelectAuto(w, c)
 		if !ok {
-			return nil, "", false
+			return nil, "", sess, false
 		}
 		body["model"] = m
-		return picked, m, true
+		return picked, m, sess, true
 	}
 
 	// ★ 会话绑定优先（2026-11-30 整改）
@@ -39,11 +50,11 @@ func (s *Server) chatSelectSource(w http.ResponseWriter, r *http.Request, body m
 	//
 	// 绑定命中时不进入任何排序路径。
 	if tier == nil {
-		if out := s.tryBoundSource(w, r, body, c); out.Handled {
-			return nil, "", false
+		if out := s.tryBoundSource(w, r, body, c, sess); out.Handled {
+			return nil, "", sess, false
 		} else if out.Source != nil {
 			body["model"] = out.Model
-			return out.Source, out.Model, true
+			return out.Source, out.Model, sess, true
 		}
 	}
 
@@ -53,28 +64,28 @@ func (s *Server) chatSelectSource(w http.ResponseWriter, r *http.Request, body m
 		if code != 0 {
 			typ, msg := splitTypMsg(errStr)
 			clientAPIError(w, msg, code, typ)
-			return nil, "", false
+			return nil, "", sess, false
 		}
 		body["model"] = matched
-		return picked, matched, true
+		return picked, matched, sess, true
 	}
 
 	if tier == nil && s.App.ExposeBareModelIDs() {
 		picked, model, ok := s.chatSelectBare(w, bare, tier, c)
 		if !ok {
-			return nil, "", false
+			return nil, "", sess, false
 		}
 		body["model"] = model
-		return picked, model, true
+		return picked, model, sess, true
 	}
 
 	// 带档位前缀时走档位语义
 	picked, ok := s.chatSelectTiered(w, bare, tier, c)
 	if !ok {
-		return nil, "", false
+		return nil, "", sess, false
 	}
 	body["model"] = bare
-	return picked, bare, true
+	return picked, bare, sess, true
 }
 
 // chatSelectAuto auto 模式：随机选一个可用源，并在同源内换模型

@@ -41,8 +41,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	clientModel, _ := body["model"].(string)
 	raw := app.NewRawRequest(body, clientModel, stream, isResponses)
 
-	// 2) 选源
-	src, model, ok := s.chatSelectSource(w, r, body, c)
+	// 2) 选源（同时得到会话身份，转发层复用同一个值，不重算）
+	src, model, sess, ok := s.chatSelectSource(w, r, body, c)
 	if !ok {
 		return
 	}
@@ -65,7 +65,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		bag.Set(map[string]any{"attempt_count": total})
 	})
 	r = r.WithContext(app.WithAttemptCounter(r.Context(), counter))
-	res := s.chatForward(w, r, raw, src, upBody, stream, model, c, tier, isAuto, bag)
+	res := s.chatForward(w, r, raw, src, upBody, stream, model, c, tier, isAuto, bag, sess)
 
 	// 5) 输出
 	if res.Result == nil {
@@ -86,10 +86,14 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 }
 
 // chatForward 执行故障切换转发，并按最终成功的源补上游真实模型名
-func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, raw *app.RawRequest, src, upBody map[string]any, stream bool, model string, c *app.Client, tier *int, isAuto bool, bag *app.QualityBag) *app.FailoverResult {
-	// 会话粘性 / 密钥独占（第 14 条）：把客户端的会话标识头传下去。
-	// 取不到头也没关系——app.SessionFingerprint 会用「system + 首条 user」
-	// 的内容哈希兜底，同样能识别出「同一段对话」。
+func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, raw *app.RawRequest, src, upBody map[string]any, stream bool, model string, c *app.Client, tier *int, isAuto bool, bag *app.QualityBag, sess app.SessionIdentity) *app.FailoverResult {
+	// 会话粘性 / 密钥独占（第 14 条）：sess 由选源阶段用**客户端原始请求**
+	// 算出，这里原样传给转发层。
+	//
+	// 为什么不在这里用 upBody 重算（2026-12-01 修复）：upBody 已经过上下文
+	// 裁剪，裁剪后 messages 与原始请求不同 → 指纹漂移 → 转发层读写不到
+	// 选源阶段刚写的绑定键，表现为「切源再切回来会话数据错乱 / 账号漂移」。
+	// 详见 app/failover_bindctx.go 文件头。
 	//
 	// 额外额度状态提示（需求：额度耗尽**不打断请求**，但必须让客户端知道
 	// 「这份额度已用完/即将用完」）。
@@ -106,12 +110,12 @@ func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, raw *app.Ra
 	// 留成证据，避免「以为框架会发、其实没发」导致子代理每轮随机换账号。
 	// 只在粘性/独占对该源生效时观测——关着的源这条日志毫无意义。
 	if s.App.SessionAffinityEnabled(src) || s.App.KeyExclusiveEnabled(src) {
-		sh := sessionHeaders(r)
-		s.observeSessionHeaders(sh, app.SessionFingerprint(sh, upBody), intOfAny(src, "id"))
+		// 观测也用 sess.Fingerprint（与绑定读写同一个值），
+		// 否则日志里看到的指纹和实际用的绑定键对不上，排查时会误判。
+		s.observeSessionHeaders(sessionHeaders(r), sess.Fingerprint, intOfAny(src, "id"))
 	}
 
-	res := s.App.ProxyWithFailoverRaw(r.Context(), raw, src, upBody, stream, model, c, tier, isAuto,
-		sessionHeaders(r))
+	res := s.App.ProxyWithFailoverRaw(r.Context(), raw, src, upBody, stream, model, c, tier, isAuto, sess)
 
 	// 模块 B/F：按**最终成功的源**补上游真实模型名。
 	// 必须在这里算：别名需要在「这个源」的上下文里才能换成真名，

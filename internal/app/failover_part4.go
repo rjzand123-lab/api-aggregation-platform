@@ -49,6 +49,22 @@ func (a *App) trySourceKeys(
 			return nil
 		}
 
+		// 「本轮一个请求都没发出」：全部密钥在冷却中。
+		//
+		// 与下面的 suspendAndRetry 分开：那条要求 tried>0（真的打过上游），
+		// 而这里是「一进来就知道没 key 可用」。旧实现直接返回 429，
+		// 生产实测表现为「一个账号被限流 60 秒 → 整个会话连续多个并发请求
+		// 全部立即失败」（request_logs 76606–76610，attempt_count 均为 0）。
+		//
+		// 现在改为：在 retryDeadline 预算内等到最早恢复的密钥，再重来一轮。
+		// 预算为 0（有备源可切 / 调用方不等待）时立即返回，行为与旧实现一致。
+		if tried == 0 {
+			if !a.suspendNoKeyRound(ctx, keys, passFail, st, retryDeadline, &retryRound) {
+				return nil
+			}
+			continue
+		}
+
 		// 挂起重试
 		if !a.suspendAndRetry(ctx, keys, passFail, st, tried, roundCodes, retryDeadline, &retryRound) {
 			return nil
