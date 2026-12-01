@@ -95,6 +95,10 @@ const AdminSettingsQuality = (() => {
             '开启后把 ok / 零输出 / 上游错误信封 / 解析失败 / 客户端断开（另含上游 HTTP 错误、传输中断）写进日志 response_state 列，便于按状态统计。')}
           ${toggle('quality-log-fields', '写诊断字段（默认开）', s.quality_log_fields,
             '把上游真实模型名、消息/工具条数、是否裁剪、实际尝试次数、finish_reason 等写进请求日志（纯增列，同一条 INSERT）。关闭后落库语句与改造前一致。')}
+          <div style="margin-top:10px;">
+            <button class="btn ghost" id="quality-import-budget" title="扫描 docs 下历史探测记录（csv/jsonl），把实测输入上限写进模型配置；只填空值，不覆盖已有配置">从历史探测记录导入实测预算</button>
+            <span class="muted" style="margin-left:8px;">扫描 docs/，只填空白项</span>
+          </div>
         </div>
       </div>
     </div>`;
@@ -165,6 +169,23 @@ const AdminSettingsQuality = (() => {
       ['#quality-response-integrity', 'response_integrity'],
       ['#quality-log-fields', 'quality_log_fields'],
     ];
+    // 一次性动作：扫描 docs/ 下历史探测记录并写库（服务端执行，命令行连不上库）
+    const importBtn = cardEl.querySelector('#quality-import-budget');
+    if (importBtn) {
+      importBtn.addEventListener('click', async () => {
+        importBtn.disabled = true;
+        try {
+          const r = await Api.call('/api/admin.php?route=import_measured_budget', {
+            method: 'POST', csrf: true, body: {},
+          });
+          App.flash(`导入完成：写入 ${r.updated} 条，跳过 ${r.skipped} 条（扫描 ${r.files} 个文件）`);
+        } catch (e) {
+          App.flash(e.message || '导入失败', true);
+        }
+        importBtn.disabled = false;
+      });
+    }
+
     pairs.forEach(([sel, key]) => {
       const el = cardEl.querySelector(sel);
       if (!el) { return; }

@@ -47,6 +47,7 @@ var adminHandlersPart2 = map[string]adminRoute{
 	// —— 源测试 ——
 	"source_fetch_models":       {h: (*Server).adminSourceTest},
 	"source_test":               {h: (*Server).adminSourceTest},
+	"import_measured_budget":    {h: (*Server).adminImportMeasuredBudget},
 	"source_key_test":           {h: (*Server).adminSourceTest},
 	"balance":                   {h: (*Server).adminSourceTest, ro: true},
 	"source_speed_test":         {h: (*Server).adminSourceTest},
