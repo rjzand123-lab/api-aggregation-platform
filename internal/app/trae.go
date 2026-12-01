@@ -85,6 +85,13 @@ func TraeParseCredential(plain string) map[string]any {
 			j["userId"] = uid
 		}
 	}
+	// 存量凭据升级构建号（2026-12-01）：20250819 是我们自己写进默认凭据表的
+	// 假版本号，上游会因此把客户端判成过旧、降级到 gemini-2.5-flash 兜底
+	// （详见 trae_identity.go 的 traeDefaultVersionCode）。用户上传的凭据若带
+	// 真实构建号则不动——只把我们自己写进去的那个假值换掉。
+	if intOf(j, "appVersionCode") == traeLegacyVersionCode {
+		j["appVersionCode"] = traeDefaultVersionCode
+	}
 	return j
 }
 

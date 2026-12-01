@@ -28,7 +28,7 @@ func traeDefaultCredential() map[string]any {
 		"gateway":        "https://trae-api-cn.mchost.guru",
 		"accountBase":    "https://api.trae.cn",
 		"appId":          traeDefaultAppID,
-		"appVersionCode": 20250819,
+		"appVersionCode": traeDefaultVersionCode,
 		"function":       traeDefaultFunction,
 	}
 }
@@ -183,74 +183,6 @@ func TraeJWTExp(token string) int64 {
 	}
 	return 0
 }
-
-// traeDefaultAppID 现役 Trae CN IDE 的产品级 App 身份
-//
-// 取值来自官方客户端 product.json 的 bootConfig.hub.appId（与 agent.appId 同串），
-// 实测依据见 DSH 插件 dsh-workbuddy-trae-qoder-connect 的 TRAE_PRODUCTS.cn。
-//
-// 历史踩坑（2026-11-26）：上一版是 "6e6f6b6d6a6b6f6e"（ASCII "nokmjkon"），
-// 上游已注销该 appId 的 TCC 配置，任何请求都回 code 2001
-// "failed to get TCC config for appId=...: record not found"，
-// 表现为「HTTP 200 但没有任何内容产出」——很容易被误判成账号失效。
-//
-// 需要覆盖时改 settings.trae_app_id，见 traeAppIDFor。
-const traeDefaultAppID = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8"
-
-// traeDefaultFunction 默认槽位 —— **solo_agent**（2026-11-27 晚二次实测修正）
-//
-// ## 为什么从 chat_v3 改回 solo_agent
-//
-// 15:11 的提交 f59bdfe 把默认槽位从 solo_agent 改成 chat_v3，理由是
-// solo_agent 会回 4011 限流。那次只验证了「响应里有 token 流」，
-// **没验证「token 流的内容是不是真在干活」**。
-//
-// 18:40 用同一份真实请求（119 个工具定义 + 6 条消息、末尾是注入的时间上下文）
-// 直连上游做对照，结果完全相反：
-//
-//	solo_agent → 1.8s，event:output 返回 tool_calls(skill)，prompt_tokens=22116 ✅
-//	chat_v3    → 11.6s，逐字复读最后一条 user 的注入文本，连发 20000 个 output
-//	              事件、**不发 token_usage**，正文 9.8 万字全是重复内容 ❌
-//
-// chat_v3 连测三次全部复读，稳定复现。这不是限流（限流会回 4011 错误帧），
-// 是上游把「最后一条 user 消息」当成待续写文本接着往下抄。
-//
-// 表现就是用户看到的：会话里模型回答变成一长串
-// 「Elapsed since the preceding model-visible message: unavailable.」。
-//
-// ## 教训（写在这里防止再被改回去）
-//
-// 判定槽位可用**不能只看 HTTP 200 或「有 token 流」**。上游的失败方式有三种：
-//
-//	2001 / 4011 / 4001 → 有明确的 event:error 帧，容易发现
-//	复读注入文本        → 200 + 正常 SSE + 大量 output 事件，**最容易误判为成功**
-//
-// 第二种只能靠看正文内容识别，见 trae_echo.go。
-//
-// ## 实测矩阵（2026-11-27，CN 个人版网关 + 本项目真实请求形态）
-//
-//	solo_work_remote   → 2001 no function config found（该 appId 未开通）
-//	solo_work_lite     → 2001 no function config found（同上）
-//	solo_agent_remote  → 4011 限流
-//	solo_agent         → ✅ 正常 token 流，含 tool_calls
-//	chat_v3            → ❌ 复读最后一条 user（2026-11-27 18:40 起实测）
-//	solo_coder         → 4011 限流
-//
-// 换账号/换套餐后要重新跑一遍上面的矩阵，**并且检查正文是否在复读**。
-//
-// ## 为什么不用官方 dsh-connect-trae 的优先级
-//
-// 官方插件（v4.19.2）把 CN 排成
-// solo_work_remote → solo_work_lite → solo_agent_remote → chat_v3 → solo_coder。
-// 那是**面向有 Remote/SOLO 套餐的账号**测出来的，我们这批凭据前三个全是 2001。
-// 以本账号的实测结果为准。
-const traeDefaultFunction = "solo_agent"
-
-// traeChatFunctionFallbacks 可尝试的聊天槽位，按本账号实测可用性排序
-//
-// **顺序即优先级**，第一个可用的胜出。solo_agent 排首位（实测唯一正常）；
-// chat_v3 保留在列表里，便于换账号/上游修复后直接切换验证。
-var traeChatFunctionFallbacks = []string{"solo_agent", "chat_v3"}
 
 // traeIsChatCallableFunction 该槽位是否属于「可发聊天请求」的候选
 //

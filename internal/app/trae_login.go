@@ -590,7 +590,7 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 		// （trae_probe.go）把 appVersionCode 直接塞进 X-Ide-Version-Code 头，
 		// 上游要求该头是数字版本号，0 会被判非法客户端。推理链路
 		// （trae_part4.go）另有兜底值，但这两条链路没有，取默认凭据表的同款值。
-		"appVersionCode": 20250819,
+		"appVersionCode": traeDefaultVersionCode,
 		// function 取 traeDefaultFunction（= chat_v3），不能写 "default"
 		//
 		// 两次修正叠加在这里：
