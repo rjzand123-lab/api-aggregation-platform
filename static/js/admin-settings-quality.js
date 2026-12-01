@@ -96,8 +96,9 @@ const AdminSettingsQuality = (() => {
           ${toggle('quality-log-fields', '写诊断字段（默认开）', s.quality_log_fields,
             '把上游真实模型名、消息/工具条数、是否裁剪、实际尝试次数、finish_reason 等写进请求日志（纯增列，同一条 INSERT）。关闭后落库语句与改造前一致。')}
           <div style="margin-top:10px;">
-            <button class="btn ghost" id="quality-import-budget" title="扫描 docs 下历史探测记录（csv/jsonl），把实测输入上限写进模型配置；只填空值，不覆盖已有配置">从历史探测记录导入实测预算</button>
-            <span class="muted" style="margin-left:8px;">扫描 docs/，只填空白项</span>
+            <button class="btn ghost" id="quality-import-budget" title="扫描 docs 下历史探测记录（csv/jsonl），把实测输入上限写进模型配置；只填空值，不覆盖已有配置">导入实测预算（只填空白）</button>
+            <button class="btn ghost" id="quality-import-budget-force" title="用实测值覆盖已有配置。确认旧值是错的再用">导入并覆盖已有值</button>
+            <span class="muted" style="margin-left:8px;">扫描 docs/ 下的 csv 与 jsonl</span>
           </div>
         </div>
       </div>
@@ -170,21 +171,24 @@ const AdminSettingsQuality = (() => {
       ['#quality-log-fields', 'quality_log_fields'],
     ];
     // 一次性动作：扫描 docs/ 下历史探测记录并写库（服务端执行，命令行连不上库）
+    const runImport = async (overwrite, btn) => {
+      if (overwrite && !window.confirm('将用实测值覆盖已有的输入预算配置，确定继续？')) { return; }
+      btn.disabled = true;
+      try {
+        const r = await Api.call('/api/admin.php?route=import_measured_budget', {
+          method: 'POST', csrf: true, body: { overwrite: overwrite ? 1 : 0 },
+        });
+        App.flash((overwrite ? '覆盖完成：' : '导入完成：') +
+          `写入 ${r.updated} 条，跳过 ${r.skipped} 条（扫描 ${r.files} 个文件）`);
+      } catch (e) {
+        App.flash(e.message || '导入失败', true);
+      }
+      btn.disabled = false;
+    };
     const importBtn = cardEl.querySelector('#quality-import-budget');
-    if (importBtn) {
-      importBtn.addEventListener('click', async () => {
-        importBtn.disabled = true;
-        try {
-          const r = await Api.call('/api/admin.php?route=import_measured_budget', {
-            method: 'POST', csrf: true, body: {},
-          });
-          App.flash(`导入完成：写入 ${r.updated} 条，跳过 ${r.skipped} 条（扫描 ${r.files} 个文件）`);
-        } catch (e) {
-          App.flash(e.message || '导入失败', true);
-        }
-        importBtn.disabled = false;
-      });
-    }
+    if (importBtn) { importBtn.addEventListener('click', () => runImport(false, importBtn)); }
+    const importForceBtn = cardEl.querySelector('#quality-import-budget-force');
+    if (importForceBtn) { importForceBtn.addEventListener('click', () => runImport(true, importForceBtn)); }
 
     pairs.forEach(([sel, key]) => {
       const el = cardEl.querySelector(sel);

@@ -13,6 +13,10 @@
 package main
 
 import (
+	"aiapigo/internal/app"
+	"aiapigo/internal/config"
+	"aiapigo/internal/httpsrv"
+	"aiapigo/internal/install"
 	"flag"
 	"log"
 	"net/http"
@@ -21,10 +25,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"aiapigo/internal/app"
-	"aiapigo/internal/config"
-	"aiapigo/internal/httpsrv"
-	"aiapigo/internal/install"
 )
 
 func main() {
@@ -106,6 +106,17 @@ func main() {
 	if n := a.AbilitiesSelfHeal(); n > 0 {
 		log.Printf("abilities 索引自愈：补建 %d 个源（此前它们永远不会被路由选中）", n)
 	}
+
+	// 历史探测结果自动入库（只填空值，绝不覆盖人工配置）
+	//
+	// docs/ 下的阶梯探测记录是「该模型实际能吃多少输入」的唯一实测来源。
+	// 启动时异步跑一次：新部署或新接源，重启即自动补齐，不必管理员手点。
+	// 异步是为了不拖慢启动——扫描几十个文件的耗时与 DB 往返都不该阻塞监听。
+	go func() {
+		if r := a.ImportMeasuredBudgets(a.Cfg.Root, false); r.Updated > 0 {
+			log.Printf("实测输入预算自动导入：写入 %d 条，跳过 %d 条（扫描 %d 个文件）", r.Updated, r.Skipped, r.Files)
+		}
+	}()
 
 	// 定时任务（mihomo 保活 / coding-ref 每日一次 / 反代积分与签到，全部内置）
 	sched := app.NewScheduler(a)

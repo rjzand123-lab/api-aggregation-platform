@@ -16,7 +16,7 @@
 //   - 源按 label 里的「源NN」编号识别；模型名同时尝试它本身与别名表反查
 //     出的真名（同一份数据两个方向都写，避免别名/真名错位再次吞掉结果）
 //
-// 行数豁免声明：当前 211 行（200-240 区间，未触 240 死线）。
+// 行数豁免声明：当前 217 行（200-240 区间，未触 240 死线）。
 // 拆不动的理由：解析（csv/jsonl）+ 归并 + 别名反查 + 写库是同一次导入的
 // 单一事务，拆开就要把聚合表一路传参；文件内每个函数都短，没有超长函数，
 // 拆出来的只会是「三行壳文件」。
@@ -48,7 +48,11 @@ type BudgetImportResult struct {
 var srcIDPattern = regexp.MustCompile("源\\s*(\\d+)")
 
 // ImportMeasuredBudgets 扫描 root/docs 下的探测记录并写库
-func (a *App) ImportMeasuredBudgets(root string) BudgetImportResult {
+//
+// overwrite=false 只填 input_budget_tokens 为 NULL 的行（默认，安全）；
+// overwrite=true 用实测值覆盖已有配置——这是「我确认旧值是错的」时才该做的动作，
+// 所以只从后台按钮触发，启动时的自动导入永远传 false。
+func (a *App) ImportMeasuredBudgets(root string, overwrite bool) BudgetImportResult {
 	res := BudgetImportResult{}
 	if a.DB == nil {
 		res.Details = append(res.Details, "数据库不可用")
@@ -82,9 +86,11 @@ func (a *App) ImportMeasuredBudgets(root string) BudgetImportResult {
 			names := aliasCandidates(table, model)
 			hit := false
 			for _, name := range names {
-				affected, _, err := a.DB.Exec(
-					"UPDATE model_meta SET input_budget_tokens = ? WHERE source_id = ? AND model_id = ? AND input_budget_tokens IS NULL",
-					tokens, sid, name)
+				sql := "UPDATE model_meta SET input_budget_tokens = ? WHERE source_id = ? AND model_id = ?"
+				if !overwrite {
+					sql += " AND input_budget_tokens IS NULL"
+				}
+				affected, _, err := a.DB.Exec(sql, tokens, sid, name)
 				if err != nil {
 					res.Details = append(res.Details, fmt.Sprintf("源%d/%s 写入失败：%v", sid, name, err))
 					continue
