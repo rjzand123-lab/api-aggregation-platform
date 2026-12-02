@@ -164,7 +164,7 @@ func (a *App) prepareForAttempt(body, src map[string]any, id ModelIdentity, key 
 	if a.effectiveThinkingMode(src, id.CapabilityModelID) == ThinkingModeOff {
 		clearThinkFields(out)
 	} else if intent.IsZero() {
-		a.applyThinkingMode(out, id.CapabilityModelID, src, nil)
+		a.applyThinkingMode(out, id.CapabilityModelID, src, key)
 	}
 
 	return out, ""

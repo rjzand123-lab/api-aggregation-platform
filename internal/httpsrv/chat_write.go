@@ -111,6 +111,27 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, isResponses bool, bag *app.QualityBag, qmeta qualityMeta, reqBody map[string]any) {
 	at.Body = s.App.NormalizeNonStream(at.Body, strings.ToLower(strOf(res.Source, "protocol")), model)
 
+	// 「思考吃光输出预算导致空回答」检测（2026-12-02 P0 修复）。
+	//
+	// 必须在归一之后判定：部分反代上游（Trae/Qoder）即使 stream=false 也回 SSE，
+	// 归一前是事件流，解析不出 usage/reasoning_tokens。归一后才是标准
+	// chat.completion，检测才有意义。
+	//
+	// 命中时改判为失败：给用户可操作的文案、不扣费、记失败日志。
+	// 详见 app/response_empty.go 的模块注释。
+	if empty := app.DetectEmptyReplyFromReasoning(at.Body); empty.Matched {
+		at.OK = false
+		at.HTTP = 400
+		at.UpstreamCodeNorm = "empty_reply_reasoning"
+		at.Error = "空回答：finish_reason=length，reasoning_tokens=" + itoa(empty.ReasoningTokens) +
+			" 吃光输出预算，正文为空（completion_tokens=" + itoa(empty.CompletionTokens) + "）"
+		at.ClientMessage = "模型 " + model + " 本次回答为空：思考过程已消耗全部输出预算" +
+			"（reasoning " + itoa(empty.ReasoningTokens) + " token），未生成正文。" +
+			"请调大 max_tokens / max_completion_tokens，或关闭思考后重试。"
+		s.chatWriteFailure(w, r, res, at, res.Client, model, false, bag, qmeta)
+		return
+	}
+
 	// 上游 HTTP 200 但用错误信封报失败（Trae 4026/4008、豆包 710022004 等）。
 	//
 	// 必须在**归一之后**判定：Trae/Qoder 即使 stream=false 也回 SSE，

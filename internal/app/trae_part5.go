@@ -22,16 +22,19 @@ func TraeTrimMessages(messages []any, budgetChars int) []any {
 	if total <= budgetChars {
 		return messages
 	}
-	// 保留首条 system（若有），其余从尾部往前保留直到预算
-	var system []any
-	rest := messages
-	if len(messages) > 0 {
-		if m, ok := messages[0].(map[string]any); ok {
-			if role, _ := m["role"].(string); role == "system" {
-				system = messages[:1]
-				rest = messages[1:]
+	// 保护所有 system 消息（不论位置），与 contexttrim_calc.go 的 estTokensSystem
+	// 口径统一。旧实现只认 messages[0]，导致 agent 请求里的非首条 system（session-reminder、
+	// AGENTS.md 注入、工具约束等行为规则）一旦触发裁剪就全部丢失，模型立刻失去规则约束。
+	system := make([]any, 0, 4)
+	rest := make([]any, 0, len(messages))
+	for _, m := range messages {
+		if mm, ok := m.(map[string]any); ok {
+			if role, _ := mm["role"].(string); role == "system" {
+				system = append(system, m)
+				continue
 			}
 		}
+		rest = append(rest, m)
 	}
 	keptRev := make([]any, 0, len(rest))
 	used := 0
@@ -52,6 +55,52 @@ func TraeTrimMessages(messages []any, budgetChars int) []any {
 	out = append(out, system...)
 	for i := len(keptRev) - 1; i >= 0; i-- {
 		out = append(out, keptRev[i])
+	}
+	return dropOrphanToolMessages(out)
+}
+
+// dropOrphanToolMessages 裁掉中间历史后，tool 消息可能失去对应的 assistant.tool_calls。
+// 上游会 400（tool_call_id not found）或模型无法把工具结果对应到调用。这里扫描输出，
+// 丢弃没有匹配 tool_calls 的孤儿 tool 消息。
+func dropOrphanToolMessages(msgs []any) []any {
+	if len(msgs) == 0 {
+		return msgs
+	}
+	known := map[string]bool{}
+	for _, m := range msgs {
+		mm, ok := m.(map[string]any)
+		if !ok {
+			continue
+		}
+		if role, _ := mm["role"].(string); role != "assistant" {
+			continue
+		}
+		if tcs, ok := mm["tool_calls"].([]any); ok {
+			for _, tc := range tcs {
+				if tcm, ok := tc.(map[string]any); ok {
+					if id := strOf(tcm, "id"); id != "" {
+						known[id] = true
+					}
+				}
+			}
+		}
+	}
+	out := msgs[:0]
+	changed := false
+	for _, m := range msgs {
+		mm, ok := m.(map[string]any)
+		if ok {
+			if role, _ := mm["role"].(string); role == "tool" {
+				if id := strOf(mm, "tool_call_id"); id != "" && !known[id] {
+					changed = true
+					continue
+				}
+			}
+		}
+		out = append(out, m)
+	}
+	if !changed {
+		return msgs
 	}
 	return out
 }

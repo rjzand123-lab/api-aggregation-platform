@@ -73,6 +73,48 @@ var nonStandardFields = []string{
 	"service_tier",          // 部分云厂商扩展（可降级为默认档）
 }
 
+// thinkingStripFields 「思考控制类」字段——剥离后**不得**记入 1 小时预剥离缓存。
+//
+// 为什么区别对待（2026-12-02 修复，对应「思考控制被静默清除」P0）：
+// nonStandardFields 里大多是「纯扩展能力」（service_tier 等），某源不认就
+// 永久不认，缓存预剥离是纯收益。但思考类字段不同：
+//
+//   · 它可能只是「本次请求形态不对」被 400，而不是「上游不支持思考」。
+//     failover_degrade.go 在剥离前会先尝试 retryWithSuggestedForm（转成
+//     reasoning_effort 等上游认的形态），只有转换不了才落到剥离。
+//   · 一旦把 thinking/preserve_thinking 记进 Redis 缓存，接下来 1 小时内
+//     该源的**所有**请求（包括那些形态正确、本该保住思考的请求）都会被
+//     PreStripKnownFields 提前删掉思考字段 → 用户明明开了思考，模型却
+//     全程不思考，表现为「明显变呆」。
+//
+// 代价：思考字段不缓存，同源后续请求若又撞 400 会多一次降级往返。但这是
+// 正确的取舍——一次 400 重试远好过「1 小时静默降智」，且思考意图翻译
+// （retryWithSuggestedForm / NormalizeRelayEffort）已覆盖大部分上游，
+// 真正落到剥离+400 的场景很少。
+var thinkingStripFields = map[string]bool{
+	"thinking":              true,
+	"preserve_thinking":     true,
+	"thinking_token_budget": true,
+	"enable_thinking":       true,
+	"return_reasoning":      true,
+	"include_reasoning":     true,
+	"reasoning":             true,
+}
+
+// isThinkingStripField 是否是思考控制类字段（不进预剥离缓存）
+//
+// 2026-12-02 补：field_reject.go 的 recordThinkingDisableUnsupported 在「上游拒绝
+// 关闭思考」时调 MarkSemanticUnsupported，写入的是 "sem:thinking"（语义标记而非
+// 字段名）。此前 isThinkingStripField 只认字段名，"sem:thinking" 漏网被写进
+// 1 小时缓存 → 该源接下来所有请求的思考渲染都被 field_adapt.go 跳过（fieldUnsupported
+// 命中 sem: 前缀）→ 客户端开了思考却不思考，是第二条「1 小时静默降智」路径。
+func isThinkingStripField(f string) bool {
+	if thinkingStripFields[f] {
+		return true
+	}
+	return strings.HasPrefix(f, "sem:") && FieldSemantic(strings.TrimPrefix(f, "sem:")) == SemThinking
+}
+
 // StripUnsupportedFields 剥离非标准顶层字段，返回新 body 与被删字段名
 //
 // 返回 nil 表示无可剥离字段（调用方据此跳过重试）。
@@ -114,6 +156,11 @@ func (a *App) markUnsupportedFields(sourceID int, fields []string) {
 		set[f] = true
 	}
 	for _, f := range fields {
+		// 思考控制类字段不进预剥离缓存（见 thinkingStripFields 注释）：
+		// 本次剥离让请求跑通即可，不能因此让该源 1 小时内失去思考能力。
+		if isThinkingStripField(f) {
+			continue
+		}
 		set[f] = true
 	}
 	all := make([]string, 0, len(set))
@@ -135,9 +182,15 @@ func (a *App) UnsupportedFields(sourceID int) []string {
 	parts := strings.Split(v, ",")
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
+		if p = strings.TrimSpace(p); p == "" {
+			continue
 		}
+		// 历史缓存里可能残留思考字段（修复前的版本写入的），
+		// 读取时也过滤掉，避免它们继续被预剥离。
+		if isThinkingStripField(p) {
+			continue
+		}
+		out = append(out, p)
 	}
 	return out
 }

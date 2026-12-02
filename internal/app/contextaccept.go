@@ -52,20 +52,27 @@ func (a *App) CtxTrimAccepted() bool {
 // 三种说法，分散在系统设置与密钥两处，只会出现「全局开、密钥关」这种
 // 自相矛盾的状态。现在判定只看系统设置 context_trim_accept 一处。
 func (a *App) CtxTrimAllowed(key map[string]any) bool {
-	// 2026-11-30 改回**密钥级**：这个开关决定「超长时允不允许网关悄悄删我的历史」，
-	// 是用户自己的取舍，不该由管理员在系统设置里一刀切。
+	// 三态（与 contextcooldown_test.go / 上方注释一致）：
+	//   密钥 trim_accept = 1  → 显式接受，允许裁剪（即使全局关闭）
+	//   密钥 trim_accept = 0  → 显式拒绝，不允许（即使全局开启）
+	//   密钥 trim_accept = -1 或缺省 → 跟随全局 SettingCtxTrimAccept
 	//
-	// 语义收敛为一个布尔：只有显式设成 1 才允许裁剪，其余（未设置 / 0 / -1）
-	// 一律拒绝并给出明确报错——「默认不裁剪」是安全的一侧，宁可让用户看到
-	// 「超了多少、怎么改」，也不要他以为在正常对话、其实历史已被删掉一半。
-	if key == nil {
-		return false
+	// 2026-12-02 修：旧实现把语义收敛成「只有密钥=1 才允许」，导致全局开关
+	// context_trim_accept 完全失效——管理员开了、但用户没逐个密钥设 1 时，
+	// 所有超长请求都被拒绝，用户看到的是「模型不行/答不了长文」，而非预期的
+	// 自动裁剪放行。恢复三态，让全局开关在「跟随」态下生效。
+	if key != nil {
+		if v, ok := key["trim_accept"]; ok && v != nil {
+			switch intOf(key, "trim_accept") {
+			case 1:
+				return true
+			case 0:
+				return false
+			}
+			// -1 或其它值：跟随全局
+		}
 	}
-	v, ok := key["trim_accept"]
-	if !ok || v == nil {
-		return false
-	}
-	return intOf(key, "trim_accept") == 1
+	return a.CtxTrimAccepted()
 }
 
 // ctxOverflowReject 超限拒绝文案

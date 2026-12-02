@@ -83,12 +83,15 @@ func (a *App) MaxOutputLimit(src map[string]any, model string) (int, string) {
 		}
 		return n, MaxOutFromWindow
 	}
-	// ③ 都没有：用通用兜底值，并异步补探（不阻塞本次请求）
+	// ③ 都没有：不封顶，保持客户端原值，并异步补探（不阻塞本次请求）。
 	//
-	// 这里**不阻塞等待探测**：探测要发真实请求、耗时数秒，
-	// 让用户请求等它是不可接受的。兜底值足够安全，探到之后下次自然生效。
+	// 2026-12-02 修（P0）：旧实现返回 CtxFallbackMaxOutput(8192) 并强制封顶，
+	// 与本函数注释「返回 0 表示无可用上限，调用方应保持客户端原值不动」矛盾。
+	// 后果：尚未探测/探测失败/model_meta 无对应行的源，客户端传 max_tokens=32768
+	// 会被无声改成 8192，长文档/代码生成全部截断，客户端看到 finish_reason=length
+	// 却不知自己被压了。没有依据时不凭猜改用户请求；探到后下次自然按 ①/② 生效。
 	a.ScheduleMaxOutputProbe(sid, model)
-	return CtxFallbackMaxOutput, MaxOutFromFallback
+	return 0, MaxOutFromClient
 }
 
 // ClampMaxOutput 把请求体里的 max_tokens 三字段封顶到上游上限

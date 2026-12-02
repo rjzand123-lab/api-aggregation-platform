@@ -130,7 +130,11 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 	if a.effectiveThinkingMode(src, model) == ThinkingModeOff {
 		clearThinkFields(out)
 	} else if intent.IsZero() {
-		a.applyThinkingMode(out, model, src, client)
+		var ck map[string]any
+		if client != nil {
+			ck = client.Key
+		}
+		a.applyThinkingMode(out, model, src, ck)
 	}
 
 	return out, ""
@@ -148,7 +152,7 @@ const (
 // 注意：ThinkingModeOff 不在这里处理。它是源级能力声明，必须无条件生效，
 // 由调用方在进入本函数前先判定并清理（见 PrepareUpstreamRequestEx 第 6 步），
 // 否则客户端一旦自带 thinking 就会把这个声明压掉。
-func (a *App) applyThinkingMode(body map[string]any, model string, src map[string]any, client *Client) {
+func (a *App) applyThinkingMode(body map[string]any, model string, src map[string]any, key map[string]any) {
 	mode := a.effectiveThinkingMode(src, model)
 
 	if mode == ThinkingModeOn {
@@ -158,20 +162,19 @@ func (a *App) applyThinkingMode(body map[string]any, model string, src map[strin
 		return
 	}
 
-	// 自动（旧规则）：密钥开启 ds_opt 且模型名 deepseek 开头才注入
-	dsOpt := 0
-	if client != nil {
-		dsOpt = intOf(client.Key, "ds_opt")
-	}
+	// 自动（旧规则）：密钥开启 ds_opt 且模型名 deepseek 开头才注入。
+	// 2026-12-02 修：参数从 client *Client 改为 key map[string]any，让备源路径
+	// （prepareForAttempt 之前传 nil）也能读到密钥的 ds_opt——否则切到备源后
+	// ds_opt=1 的用户不再注入 thinking，同一对话主源思考、备源不思考，表现变呆。
+	dsOpt := intOf(key, "ds_opt")
 	if dsOpt != 1 || !strings.HasPrefix(strings.ToLower(model), "deepseek") {
 		return
 	}
 	if _, ok := body["thinking"]; !ok {
 		body["thinking"] = map[string]any{"type": "enabled"}
 	}
-	if _, ok := body["temperature"]; !ok {
-		body["temperature"] = 0.1
-	}
+	// 不再注入 temperature=0.1：无需求依据，且是静默改写。0.1 显著抑制多样性，
+	// 对需要发散/多方案的场景直接变呆。客户端不传就交给上游默认，符合未指定不干预铁律。
 }
 
 // effectiveThinkingMode 模型级优先，其次源级，都未设置则自动

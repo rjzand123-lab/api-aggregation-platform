@@ -147,6 +147,12 @@ func messageText(mm map[string]any) string {
 			}
 		}
 	}
+	// reasoning_content：历史消息里的思考过程（DeepSeek/部分中转把上一轮
+	// 思考随 assistant 消息回传）。它会计入上游上下文，若不计入估算会
+	// 低估请求大小 → 误以为没超窗口 → 上游静默截断。（2026-12-02 补漏）
+	if rc, ok := mm["reasoning_content"].(string); ok {
+		b.WriteString(rc)
+	}
 	return b.String()
 }
 

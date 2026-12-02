@@ -28,6 +28,12 @@ func renderOn(body map[string]any, form thinkFieldForm, effort Effort, budget in
 			th["budget_tokens"] = budget
 		}
 		body["thinking"] = th
+		// 强度另行叠加（field_baseline.go 注释明确：thinking.type 管开关，强度另行叠加）。
+		// FormThinkingObject 只表达开关无法承载强度，必须同时写 reasoning_effort，
+		// 否则客户端要 high 却拿到上游默认档，是覆盖面最广的变笨缺陷。
+		if effort != EffortEmpty && effort != EffortMedium {
+			body["reasoning_effort"] = string(effort)
+		}
 		return body, true
 	case FormReasoningEffort:
 		body["reasoning_effort"] = string(effort)
