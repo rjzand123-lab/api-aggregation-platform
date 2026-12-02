@@ -48,16 +48,28 @@ const AdminSettingsRepetition = (() => {
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <b>复读熔断</b>
         <span class="badge mid" id="rep-eff-badge">
-          生效：窗口 ${+eff.window || 0} / 单元 ${+eff.unit_min || 0}~${+eff.unit_max || 0} / 触发 ${+eff.trigger || 0}
+          生效：窗口 ${+eff.window || 0} / 单元 ${+eff.unit_min || 0}~${+eff.unit_max || 0} / 连续重复 ${+eff.trigger || 0} 字符
         </span>
       </div>
       <p class="set-desc">
-        模型陷入「同一句话反复输出」时，网关会在滚动窗口里检测并主动截断，避免白烧上游额度。
-        下面四项是判定参数，<b>改完立即生效</b>（下次流式请求即读新值），不需要重启。
+        模型陷入「同一句话反复输出」时，网关会在滚动窗口里检测并主动中止，
+        避免白烧上游额度。<b>改完立即生效</b>（下次流式请求即读新值），不需要重启。
       </p>
       <p class="set-desc">
-        调参取向：<b>小模型容易复读</b> → 触发次数调低（如 4）及时截断；
-        <b>输出代码/表格的密钥</b> → 触发次数调高（如 10），避免合法的重复结构被误伤。
+        <b>正文与思维链各自独立判定</b>：两条通道任一命中都会中止本轮生成，
+        并向客户端说明中止原因（正文 / 思考过程）。
+      </p>
+      <p class="set-desc">
+        判据是「<b>连续重复了多少字符</b>」，不是「重复了几次」。<br>
+        为什么换判据：按次数判定对短单元过于敏感——Markdown 表格分隔行
+        <code>|---|---|</code>、分隔线、ASCII 边框在字符层面与真复读完全同构，
+        会被误砍。改成数字符之后，这些合法结构（重复不到 100 字符）天然放行，
+        而死循环（重复几百上千字符）照砍。
+      </p>
+      <p class="set-desc">
+        调参取向：<b>小模型容易复读</b> → 阈值调低（如 150）更早截断；
+        <b>输出超长重复结构的密钥</b>（压测数据、固定格式表格）→ 阈值调高（如 600）。
+        注意窗口必须大于阈值，否则死循环累积不到阈值就被截断（后端会自动放大）。
       </p>
       <div style="display:grid;gap:14px;">${rows || '<p class="hint">后端未返回可调参数</p>'}</div>
       <div class="modal-actions" style="justify-content:flex-start;margin-top:14px;">

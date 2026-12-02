@@ -96,6 +96,12 @@ type StreamOutcome struct {
 	Err       error
 	ErrMsg    string // 上游业务错误（如 Trae 的 event:error 文案）
 
+	// RepetitionHit 复读熔断命中的通道："" 未命中 / "content" 正文 / "reasoning" 思维链
+	//
+	// 供调用方（chat_write.go）写日志与给客户端说明用：
+	// 正文死循环与思维链死循环是两种不同故障，排障时要知道是哪一种。
+	RepetitionHit string
+
 	// Head 本次回复正文的前若干个字符（只留判定用的开头，不累积全文）
 	//
 	// 用途：识别「上游把请求里最后一条 user 消息原样抄回来」这种伪成功响应
@@ -135,9 +141,10 @@ type clientStreamConv interface {
 
 // PipeStreamRep 带复读熔断开关的流式转发
 //
-// repDetect 来自密钥级开关 client_keys.rep_detect，默认关闭：
-// 误伤面不小（Markdown 表格/代码块都是合法重复），只给需要的密钥开。
-func PipeStreamRep(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RepetitionConfig) StreamOutcome {
+// repCfg 来自密钥级开关 client_keys.rep_detect，默认关闭：
+// 判据再准，误伤也无法归零（某些合法输出确实会长时间重复），
+// 所以只给明确需要的密钥开，由密钥所有者在自己的场景里权衡。
+func PipeStreamRep(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig) StreamOutcome {
 	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, repCfg)
 }
 

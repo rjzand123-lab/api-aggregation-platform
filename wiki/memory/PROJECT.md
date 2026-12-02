@@ -857,3 +857,18 @@
 - **文件**：wiki/.meta/file-snapshot.json
 - **文件**：wiki/knowledge/zh/_index.yaml
 - **更新**：2026-12-01
+
+## 模型变呆的静默缺陷清单(2026-12-02修复)
+- **结论**：一组让模型'变呆'的静默缺陷已修复，核心不变式：1)thinking.type只表达开关,强度必须另行叠加reasoning_effort(thinking_render_part2.go的FormThinkingObject分支曾丢effort);2)无能力数据时不得凭猜改用户请求(max_tokens的8192兜底曾静默截断长文,改为返回0保持原值);3)上下文裁剪必须保护所有system消息而非仅首条,且裁后要清理孤儿tool消息(否则上游400);4)思考控制类字段(thinking/preserve_thinking/sem:thinking)绝不能写进1小时预剥离缓存,否则该源1小时内静默降智(两条路径:字段名过滤漏网+sem:前缀漏网);5)备源路径必须透传key.ds_opt(applyThinkingMode签名曾用client*Client导致备源传nil丢思考注入);6)不得静默注入temperature=0.1等无依据参数;7)reasoning_content必须计入上下文预算估算,否则低估导致静默截断;8)思考吃光输出预算致正文为空(空回答)时应改判失败给可操作文案而非返回空。HEAD曾预存CtxTrimAllowed三态失效(全局context_trim_accept开关不生效),恢复-1跟随全局/0拒绝/1接受。
+- **依据**：生产实证+子代理审计报告:模型回答明显变笨、空回答、截断、agent规则丢失;git提交749d1db部署PID238439;全量go test通过
+- **文件**：internal/app/thinking_render_part2.go
+- **文件**：internal/app/maxoutput_clamp.go
+- **文件**：internal/app/trae_part5.go
+- **文件**：internal/app/responses.go
+- **文件**：internal/app/upstream_fields.go
+- **文件**：internal/app/attempt_build.go
+- **文件**：internal/app/prepare_part3.go
+- **文件**：internal/app/contextaccept.go
+- **文件**：internal/app/response_empty.go
+- **文件**：internal/app/contextbudget.go
+- **更新**：2026-12-02

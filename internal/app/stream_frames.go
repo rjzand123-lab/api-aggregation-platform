@@ -107,6 +107,24 @@ func scanChatFrames(chunk string, meta *streamMeta) streamScanResult {
 //
 // 返回完整的一帧 SSE 文本（含结尾的两个换行）。
 func ChatFinalChunk(meta *streamMeta, usage *Usage) string {
+	return ChatFinalChunkWithReason(meta, usage, "stop")
+}
+
+// ChatFinalChunkWithReason 合成指定 finish_reason 的 chat 流式末帧
+//
+// 为什么需要它（2026-12-02）：复读熔断中止生成时，此前一律用 ChatFinalChunk
+// 写死 finish_reason="stop"，客户端因此**完全不知道输出是被截断的**——它以为
+// 模型正常说完了。用户拿到半截回答却没有任何提示，日志里虽有
+// finish_reason=repetition，但那是事后翻日志才看得到的。
+//
+// 现在截断路径显式传 "length"（OpenAI 标准语义：因长度被截断），
+// 所有 SDK 都认这个值，客户端会显示「回答被截断」，也能据此重试。
+//
+// reason 为空时回落 "stop"，保证调用方传空串不会产出非法帧。
+func ChatFinalChunkWithReason(meta *streamMeta, usage *Usage, reason string) string {
+	if reason == "" {
+		reason = "stop"
+	}
 	id := ""
 	created := time.Now().Unix()
 	model := ""
@@ -131,7 +149,7 @@ func ChatFinalChunk(meta *streamMeta, usage *Usage) string {
 			map[string]any{
 				"index":         0,
 				"delta":         map[string]any{},
-				"finish_reason": "stop",
+				"finish_reason": reason,
 			},
 		},
 	}

@@ -19,7 +19,7 @@ import (
 //
 // 出向转换是客户端契约的一部分：Anthropic 客户端只认 content_block_delta，
 // Responses 客户端只认 response.output_text.delta，收到 chat 帧会直接解析失败。
-func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RepetitionConfig) StreamOutcome {
+func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig) StreamOutcome {
 	var out StreamOutcome
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -58,6 +58,9 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 
 	// 复读熔断：密钥级开关 + 后台可调参数，默认不挂载
 	// repCfg 为 nil 表示该密钥未开启熔断（见 RepDetectEnabled）。
+	//
+	// 2026-12-02：检测器改为双通道（正文 + 思维链各自独立判定），
+	// 判据也从「重复 N 次」换成「连续重复多少字符」。详见 repetition_detect.go。
 	var repDet *RepetitionDetector
 	if repCfg != nil {
 		repDet = NewRepetitionDetector(*repCfg)
@@ -79,43 +82,23 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 		// 读操作返回 context.Canceled，整条成功请求就被记成 502。
 		isDoneFrame := line == "data: [DONE]"
 		if traeConv != nil {
-			// Trae 转换器逐行工作，输出已是 chat 帧
-			conv := traeConv.Feed(line)
-			// 指标必须在这里采，不能 `continue` 跳过。
+			// 私有协议单帧处理（转换 + 指标 + 复读检测），见 repetition_trae.go。
 			//
-			// 2026-11-27 修复：此前这里直接 continue，绕过了下方的
-			// collectFrameMetrics / scanChatFrames，于是 Trae 源的
-			// finish_reason 恒为 NULL、tool_calls_count 恒为 0、usage 靠
-			// 收尾的 traeConv.Usage() 兜。表现就是「Trae 源的工具调用
-			// 在日志里完全看不见」，排查时误判成「模型不肯调工具」。
-			// 转换器吐出的已经是标准 chat 帧，与下方 chat 路径同构，
-			// 因此复用同一套扫描逻辑即可。
-			if conv != "" {
-				for _, convLine := range strings.Split(conv, "\n") {
-					convLine = strings.TrimSpace(convLine)
-					if !strings.HasPrefix(convLine, "data:") {
-						continue
-					}
-					convPayload := strings.TrimSpace(strings.TrimPrefix(convLine, "data:"))
-					if convPayload == "" || convPayload == "[DONE]" {
-						continue
-					}
-					var frame map[string]any
-					if json.Unmarshal([]byte(convPayload), &frame) == nil {
-						collectFrameMetrics(frame, &out)
-					}
-					scan := scanChatFrames(convLine, &meta)
-					if scan.FrSeen {
-						frSeen = true
-					}
-				}
+			// 2026-12-02 修复：此前这段直接 continue，**绕过了复读检测**，
+			// 于是 Trae 源的复读熔断从来没生效过（开了开关也拦不住）。
+			res := handleTraeFrame(traeConv, line, &out, &meta, &frSeen, repDet)
+			if res.Fired {
+				abortForRepetition(write, toClient, &meta, &out, repDet)
+				return out
 			}
-			if toClient != nil {
-				// 出向转换器按 "\n\n" 切帧：逐行喂并补回换行，
-				// 空行自然拼成帧边界，与上游原始文本等价。
-				write(toClient.Feed(conv))
-			} else {
-				write(conv)
+			if res.Conv != "" {
+				if toClient != nil {
+					// 出向转换器按 "\n\n" 切帧：逐行喂并补回换行，
+					// 空行自然拼成帧边界，与上游原始文本等价。
+					write(toClient.Feed(res.Conv))
+				} else {
+					write(res.Conv)
+				}
 			}
 			continue
 		}
@@ -142,15 +125,11 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 		}
 
 		if toClient != nil {
-			// 复读检测只看正文增量（reasoning 不算，思考内容本就可能高度重复）
-			if repDet != nil {
-				if delta := StreamTextDelta(line); delta != "" && repDet.Feed(delta) {
-					// 判定复读：先给客户端一个正常收尾，再停止转发。
-					// 直接断流会让客户端卡住或报错，收尾事件必须发。
-					write(toClient.Finish())
-					out.FinishRsn = "repetition"
-					return out
-				}
+			// 复读检测：正文与思维链两条通道各自独立判定，任一命中即中止。
+			// 直接断流会让客户端卡住或报错，收尾事件必须发（见 repetition_abort.go）。
+			if repDet != nil && repDet.FeedFrame(line) {
+				abortForRepetition(write, toClient, &meta, &out, repDet)
+				return out
 			}
 			write(toClient.Feed(line + "\n"))
 			if isDoneFrame {
@@ -173,14 +152,11 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 		if strings.TrimSpace(strings.TrimPrefix(line, "data:")) == "" {
 			continue
 		}
-		// chat 客户端：复读检测命中后先补末帧再停止，保证客户端能正常结束
-		if repDet != nil {
-			if delta := StreamTextDelta(line); delta != "" && repDet.Feed(delta) {
-				write(ChatFinalChunk(&meta, &out.Usage))
-				write("data: [DONE]\n\n")
-				out.FinishRsn = "repetition"
-				return out
-			}
+		// chat 客户端：复读命中后补「截断」末帧再停止，保证客户端能正常结束
+		// 且**知道这是被截断的**（finish_reason=length，不是 stop）。
+		if repDet != nil && repDet.FeedFrame(line) {
+			abortForRepetition(write, nil, &meta, &out, repDet)
+			return out
 		}
 		writeSSELine(w, flusher, line)
 		out.WroteAny = true
