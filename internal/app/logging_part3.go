@@ -57,6 +57,18 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 	// 本次是否用到额外额度（超出原等级档位的调用）
 	usedExtra := a.UsedExtraTier(c, sourceID)
 
+	// 免费模型（2026-12-02）：目录里标了 is_free 的模型既不扣钱、
+	// 也**不扣额度包**。必须在下面 cost<=0 的分支之前把 usedExtra 清掉，
+	// 因为那个分支的语义是「价格算出来是 0 但模型不免费」——那种情况
+	// 仍要照扣额度包，否则「把单价配成 0」就成了刷额度包的后门。
+	//
+	// 两者靠 freeModel 区分，而不是靠 cost 是否为 0：
+	//   freeModel=true  → cost 是 0 因为模型免费 → 不扣额度包
+	//   freeModel=false → cost 是 0 因为单价配成 0 → 照扣额度包
+	// 两个名字都判：源内真实模型名（model）与对外模型名（fallbackModel）。
+	// 目录以对外名为准，但计费链路两个都有，任一命中即按免费处理。
+	freeModel := a.IsFreeModelAny(model, fallbackModel)
+
 	// 价格系数：等级折扣（仅超额调用）+ 额外额度扣费模式，取最低值。
 	//
 	// 注意这里必须在 cost<=0 的早退**之前**算：即使本次价格算出来是 0
@@ -93,6 +105,15 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 		factor = PlatformFeeFactor
 	}
 	charged := roundTo(cost*factor, 6)
+
+	// 免费模型：价格系数直接归零，且不消耗额度包。
+	// 放在 factor 计算之后、charged 之前，是为了让上面的折扣/跨档倍率
+	// 逻辑保持原样（免费模型不参与任何加价/打折的计算路径）。
+	if freeModel {
+		factor = 0
+		charged = 0
+		usedExtra = false
+	}
 
 	if cost <= 0 {
 		// 价格算出来是 0：不写余额流水（0 元流水会让账目里充满无意义记录），
