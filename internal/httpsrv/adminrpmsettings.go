@@ -1,7 +1,10 @@
 // 每分钟限速的等级默认值设置（后台可改）。
 //
 // 从 adminsettings.go 拆出：加这段会让原文件超 200 行目标线。
-// 职责单一——只读写 rpm_level_0..3 与 rpm_ip_limit 这几个键，其余设置不在此处。
+// 职责单一——只读写 rpm_level_0..3 四个键，其余设置不在此处。
+//
+// IP 维度**没有独立配置**：它与账号维度共用同一个等级阈值
+// （口径见 app/rpmlimit.go），所以这里不需要、也不应该多一个输入框。
 package httpsrv
 
 import (
@@ -34,9 +37,6 @@ func (s *Server) adminSettingsRPMSettings(w http.ResponseWriter, r *http.Request
 		names = append(names, app.LevelName(level))
 	}
 	out["level_names"] = names
-	// IP 维度阈值（2026-12-02 新增）：与等级维度并列，但语义不同——
-	// 它是「同一出口整体能打多少」，不分等级，见 app/rpmlimit.go。
-	out[app.SettingRPMIPPrefix] = s.App.RPMIPLimit()
 	apiOK(w, out)
 }
 
@@ -50,13 +50,12 @@ func (s *Server) adminSettingsRPMSet(w http.ResponseWriter, r *http.Request) {
 
 	// **先把全部键校验完，再统一写入**（2026-12-02 修正）。
 	//
-	// 原实现是「校验一个写一个」，于是 IP 维度（排在最后）校验失败时，
-	// 前面四个等级键**已经写进库了**，接口却返回 400。管理员看到「保存失败」，
-	// 实际配置已被部分修改——这类半截写入排查起来极难，必须避免。
+	// 原实现是「校验一个写一个」：四个等级键逐个校验并立即落库，
+	// 任一键校验失败时前面几个**已经写进库了**，接口却返回 400。
+	// 管理员看到「保存失败」，实际配置已被部分修改——这类半截写入排查起来极难。
 	//
 	// 现在：两轮循环，第一轮只校验并暂存，第二轮才落库。
-	// 校验函数提取为 rpmLimitValid，等级与 IP 共用同一套规则。
-	pending := make(map[string]int, len(rpmLevelKeys)+1)
+	pending := make(map[string]int, len(rpmLevelKeys))
 	for _, key := range rpmLevelKeys {
 		v, ok := body[key]
 		if !ok || v == nil {
@@ -68,16 +67,6 @@ func (s *Server) adminSettingsRPMSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		pending[key] = n
-	}
-	// IP 维度阈值：规则与等级维度一致，但**允许单独提交**——
-	// 管理员只改 IP 阈值时不必重复提交四个等级键。
-	if v, ok := body[app.SettingRPMIPPrefix]; ok && v != nil {
-		n := appInt(body, app.SettingRPMIPPrefix)
-		if msg := rpmLimitInvalidMsg(n); msg != "" {
-			apiErr(w, msg, 400)
-			return
-		}
-		pending[app.SettingRPMIPPrefix] = n
 	}
 
 	saved := make(map[string]any, len(pending))
@@ -93,10 +82,9 @@ func (s *Server) adminSettingsRPMSet(w http.ResponseWriter, r *http.Request) {
 
 // rpmLimitInvalidMsg 校验单个每分钟上限取值；合法返回空串
 //
-// 规则对等级维度与 IP 维度**完全一致**（-1 不限，1..100000），
-// 提取成一处避免两份校验规则日后漂移。
+// 规则：-1（不限）或 1..100000。
 //
-// 拒绝 0 的理由：0 在密钥字段里表示「按等级默认」，但在等级/ IP 的
+// 拒绝 0 的理由：0 在密钥字段里表示「按等级默认」，但在等级的
 // 默认值这里没有可跟随的对象，会让链路自指。要表达不限请用 -1。
 func rpmLimitInvalidMsg(n int) string {
 	if n == 0 {
