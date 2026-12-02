@@ -872,3 +872,13 @@
 - **文件**：internal/app/response_empty.go
 - **文件**：internal/app/contextbudget.go
 - **更新**：2026-12-02
+
+## 复读熔断判据：数连续重复字符数，不数次数（2026-12-02 重写）
+- **结论**：复读检测判据从「同一单元重复N次(默认6)」换成「连续重复覆盖的字符总长度(默认300)」。旧判据对短单元过于敏感，实测12个典型输出里8个合法结构被误砍(md表格分隔行|---|---|、分隔线、ASCII边框、连续空行)；新判据下正常输出连续重复恒为0、死循环迅速累积到几百字符，两者无灰色地带，因此不再需要「正文占比」护栏。同时检测从只读 delta.content 改为 content+reasoning_content 双通道独立判定——旧实现思维链一个字都不看，用户实际故障(思维链反复「好，这么做。」烧光预算)完全拦不住。中止时 finish_reason 发 length(三方协议都认的截断)，日志仍记 repetition 以便区分「真到长度上限」与「被网关砍掉」；并向客户端发中文说明帧。Trae 源此前直接 continue 绕过检测，现已接入。
+- **依据**：用户 2026-12-02 报告思维区反复输出「好，这么做」直到预算烧光、正文空白；实测旧算法 12 个典型输出 8 个误判；15 个用例回归测试通过
+- **文件**：internal/app/repetition_run.go
+- **文件**：internal/app/repetition_detect.go
+- **文件**：internal/app/repetition_abort.go
+- **文件**：internal/app/repetition_trae.go
+- **文件**：internal/app/repetition_config.go
+- **更新**：2026-12-02
