@@ -18,10 +18,15 @@
 //
 // 所以两个维度**共用同一个等级阈值**，只是计数键不同：
 //
-//	账号维度 key = client:<keyID>  → 防单密钥刷爆
-//	IP   维度 key = ip:<真实IP>    → 防同一人多开密钥绕过
+//	账号维度 key = rpm:key:<keyID>  → 防单密钥刷爆（阈值按用户等级）
+//	IP   维度 key = rpm:ip:<真实IP>  → 防同一人多开密钥绕过（阈值全站常量）
 //
 // 任一超限即拒绝（取更严的那个），这样「多开账号」也无法突破 IP 上限。
+//
+// **2026-12-02 修正**：两个维度的阈值原先共用同一个等级值，导致
+// 「同 IP 的两个初级用户合计只能跑一个人的量」，而「高级用户与初级用户
+// 同 IP 时把 IP 桶抬到 40，初级用户白嫖 4 倍额度」。现已拆开，
+// 决策逻辑见 rpmlimit.go。
 //
 // ## 真实 IP 从哪来
 //
@@ -99,38 +104,38 @@ func (a *App) RPMLimitFor(c *Client) int {
 // 计数用 Redis 的「分钟桶 + 原子自增」，键含分钟号，天然按分钟过期。
 // Redis 不可用时**放行**（不因为缓存故障把全站锁死），但会退化为不限。
 func (a *App) RPMExceeded(c *Client, clientIP string) int {
-	if c == nil {
+	dims := a.rpmDimensions(c, clientIP)
+	if len(dims) == 0 {
 		return 0
 	}
-	limit := a.RPMLimitFor(c)
-	if limit <= 0 {
-		return 0 // 不限
-	}
 	minute := a.Now().Format("200601021504")
-	keyCKey := "rpm:key:" + itoa(c.KeyID)
-	ipCKey := ""
-	if clientIP != "" {
-		ipCKey = "rpm:ip:" + clientIP
-	}
 
-	// **先判断两个维度，都通过才计数**（2026-11-29 修正）。
+	// **先判断所有维度，都通过才计数**（2026-11-29 修正）。
 	//
 	// 原实现是「账号维度自增并判断 → 通过则 IP 维度自增并判断」，问题在于：
 	// 一次请求会同时消耗两个维度的配额，于是实际阈值被腰斩——设 10 次/分
 	// 时第 6 次就撞墙（因为 IP 维度也在涨），实测第 13 次才拦是因为每次
 	// 测试换了 IP，反而把账号维度单独暴露出来。
 	//
-	// 现在：两个维度先查（只读），任一超限即拒绝且**不计数**；
+	// 现在：所有维度先查（只读），任一超限即拒绝且**不计数**；
 	// 都通过才各自 +1。这样「10 次/分」就是真的 10 次。
-	if a.rpmExceededOnly(keyCKey, minute, limit) {
-		return secondsToNextMinute(a.Now())
+	//
+	// 阈值 <= 0 的维度直接跳过（该维度不限），但**不影响其他维度**：
+	// 最高等级用户账号维度不限，其所在 IP 仍受 IP 维度约束——
+	// 这正是 2026-12-02 拆分两个维度阈值要解决的问题。
+	for _, d := range dims {
+		if d.Limit <= 0 {
+			continue
+		}
+		if a.rpmExceededOnly(d.Key, minute, d.Limit) {
+			return secondsToNextMinute(a.Now())
+		}
 	}
-	if ipCKey != "" && a.rpmExceededOnly(ipCKey, minute, limit) {
-		return secondsToNextMinute(a.Now())
-	}
-	a.rpmHit(keyCKey, minute)
-	if ipCKey != "" {
-		a.rpmHit(ipCKey, minute)
+	for _, d := range dims {
+		if d.Limit <= 0 {
+			continue
+		}
+		a.rpmHit(d.Key, minute)
 	}
 	return 0
 }

@@ -114,14 +114,13 @@
 - **更新**：2026-11-22
 
 ## 调试信息安全收敛（身份+路径）
-- **结论**：调试详情已做双重收敛：①身份——只有「来自管理端」的响应才附 debug 字段，普通用户触发 5xx 只拿友好文案（实现：handleAdminAPI 入口用 markAdminResponse 把 w 包成 adminMarkWriter，apiErr 用 isAdminWriter 类型断言判断，避免给 248 处 apiErr 调用加参数）；②路径——堆栈里的站点绝对路径由 trimStackPaths 裁成相对路径（internal/httpsrv/xxx.go:120），行号函数名全保留。panic 路径因在最外层中间件拿不到管理端标记，改为堆栈只写日志、响应体始终只给收敛文案。开关：SetDebugAdminOnly(true) 在 main.go 启动时设置。
+- **结论**：调试详情已做双重收敛：①身份——只有「来自管理端」的响应才附 debug 字段，普通用户触发 5xx 只拿友好文案（实现：handleAdminAPI 入口用 markAdminResponse 把 w 包成 adminMarkWriter，apiErr 用 isAdminWriter 类型断言判断，避免给 248 处 apiErr 调用加参数）；②路径——堆栈里的站点绝对路径由 trimStackPaths 裁成相对路径（internal/httpsrv/debug.go 的 trimStackPaths，站点根由 SetDebugRoot 登记），行号函数名全保留。panic 路径因在最外层中间件拿不到管理端标记，改为堆栈只写日志、响应体始终只给收敛文案。开关：SetDebugAdminOnly(true) 在 main.go 启动时设置。
 - **依据**：internal/httpsrv/debug.go、internal/httpsrv/userapi.go（apiErr）、internal/httpsrv/adminapi.go（markAdminResponse）、cmd/aiapigo/main.go
 - **文件**：internal/httpsrv/debug.go
 - **文件**：internal/httpsrv/userapi.go
 - **文件**：internal/httpsrv/adminapi.go
 - **文件**：cmd/aiapigo/main.go
 - **更新**：2026-11-22
-
 ## 模型别名（跨上游同名故障转移，模块 F）
 - **结论**：源级别名：api_sources.model_aliases 存 JSON `{源内模型名: 对外别名}`；多个源填同一别名即组成故障转移组（某条密钥限流/用满时 failover 自动切另一条）。真名永远优先于别名（SourceDeclaresRealModel 拦截劫持）；计费按源内真名、真名无费率时回落别名费率；/v1/models 用别名对外展示并跨源合并为一条。改别名必须重建 abilities 索引（AbilitiesRebuild），否则开 route_use_abilities 时索引里没有别名 → 候选一开始就空 → 表现为「配了别名仍 503」。
 - **依据**：代码实现 + 线上端到端验证（源9/75 配同一别名 deepseek-flash，停用源9密钥后请求自动切到源75）

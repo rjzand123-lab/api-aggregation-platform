@@ -31,9 +31,11 @@ func rpmRejectMessage(a *app.App, c *app.Client, waitSeconds int) string {
 	}
 	levelName := app.LevelName(level)
 
+	// 2026-12-02 修正：原文案还在引导用户「为当前密钥单独设置每分钟上限」，
+	// 但密钥级限速已于 2026-11-30 下线（见 app/rpm.go 的 RPMLimitFor），
+	// 用户照着做只会找到一个不生效的输入框。现在只保留真实可用的途径。
 	return "请求过于频繁：当前账户等级（" + levelName + "）每分钟最多 " +
 		strconv.Itoa(limit) + " 次请求，已超出限制。请在 " +
 		strconv.Itoa(waitSeconds) + " 秒后重试；" +
-		"如需更高频率，请联系管理员提升账户等级，或为当前密钥单独设置更高的每分钟上限" +
-		"（后台「密钥管理」→ 编辑密钥 → 每分钟上限）。"
+		"如需更高频率，请联系管理员提升账户等级。"
 }

@@ -51,14 +51,13 @@
 - **更新**：2026-11-22
 
 ## 调试信息安全收敛（身份+路径）
-- **结论**：调试详情已做双重收敛：①身份——只有「来自管理端」的响应才附 debug 字段，普通用户触发 5xx 只拿友好文案（实现：handleAdminAPI 入口用 markAdminResponse 把 w 包成 adminMarkWriter，apiErr 用 isAdminWriter 类型断言判断，避免给 248 处 apiErr 调用加参数）；②路径——堆栈里的站点绝对路径由 trimStackPaths 裁成相对路径（internal/httpsrv/xxx.go:120），行号函数名全保留。panic 路径因在最外层中间件拿不到管理端标记，改为堆栈只写日志、响应体始终只给收敛文案。开关：SetDebugAdminOnly(true) 在 main.go 启动时设置。
+- **结论**：调试详情已做双重收敛：①身份——只有「来自管理端」的响应才附 debug 字段，普通用户触发 5xx 只拿友好文案（实现：handleAdminAPI 入口用 markAdminResponse 把 w 包成 adminMarkWriter，apiErr 用 isAdminWriter 类型断言判断，避免给 248 处 apiErr 调用加参数）；②路径——堆栈里的站点绝对路径由 trimStackPaths 裁成相对路径（internal/httpsrv/debug.go 的 trimStackPaths，站点根由 SetDebugRoot 登记），行号函数名全保留。panic 路径因在最外层中间件拿不到管理端标记，改为堆栈只写日志、响应体始终只给收敛文案。开关：SetDebugAdminOnly(true) 在 main.go 启动时设置。
 - **依据**：internal/httpsrv/debug.go、internal/httpsrv/userapi.go（apiErr）、internal/httpsrv/adminapi.go（markAdminResponse）、cmd/aiapigo/main.go
 - **文件**：internal/httpsrv/debug.go
 - **文件**：internal/httpsrv/userapi.go
 - **文件**：internal/httpsrv/adminapi.go
 - **文件**：cmd/aiapigo/main.go
 - **更新**：2026-11-22
-
 ## 模型别名（跨上游同名故障转移，模块 F）
 - **结论**：源级别名：api_sources.model_aliases 存 JSON `{源内模型名: 对外别名}`；多个源填同一别名即组成故障转移组（某条密钥限流/用满时 failover 自动切另一条）。真名永远优先于别名（SourceDeclaresRealModel 拦截劫持）；计费按源内真名、真名无费率时回落别名费率；/v1/models 用别名对外展示并跨源合并为一条。改别名必须重建 abilities 索引（AbilitiesRebuild），否则开 route_use_abilities 时索引里没有别名 → 候选一开始就空 → 表现为「配了别名仍 503」。
 - **依据**：代码实现 + 线上端到端验证（源9/75 配同一别名 deepseek-flash，停用源9密钥后请求自动切到源75）
@@ -109,10 +108,12 @@
 - **更新**：2026-11-22
 
 ## 静态资源 403（属主权限）与根目录文件泄露
-- **结论**：**静态资源的属主/权限会静默变成 403**：服务以 `www` 运行，用 root 身份编辑过的文件默认 `600`，浏览器拿到 403（不是 404，容易误判成文件不存在）。2026-11-22 实测 8 个文件因 `600 root:root` 全线 403，其中 `static/js/table-scroll.js` 被几乎所有页面引用，等于全站表格滚动功能残缺。巡检：`find static user yqapi index.html 404.html -type f ! -perm -o=r`，有输出即故障，修复统一 `chmod 644`。另外 `static.go` 的 `blockedPrefixes` 只拦目录前缀，**根目录单文件全放行**，曾导致 `/go.mod`、`/README.md`、`/run.sh` 可被公网下载（run.sh 含绝对路径/端口/部署结构），需靠 `blockedFiles` 逐个收口。
+- **结论**：**静态资源的属主/权限会静默变成 403**：服务以 `www` 运行，用 root 身份编辑过的文件默认 `600`，浏览器拿到 403（不是 404，容易误判成文件不存在）。已发生两次：2026-11-22 有 8 个文件（含被几乎所有页面引用的 `static/js/table-scroll.js`，等于全站表格滚动残缺）；2026-11-27 是 `static/js/admin-logs-{rounds,payload-core,payload-heavy,payload-view}.js` 四个（日志页「请求载荷」对话视图整块打不开），成因相同。**巡检判据必须用「以运行用户去试」，不要用 `find ! -perm -o=r`**——后者已实测证伪：文件 `www:www 750` 时属主本就有 rwx、HTTP 全 200、功能完全正常，却被 o+r 判成「不可读」（误报）；反过来目录少 x 时文件自身可能仍是 644，o+r 判通过而实际整棵子树 403（漏报）。正确做法：`bash scripts/asset-audit.sh`（内部 `su` 到 `RUNAS_USER` 跑 `test -r`/`test -x`，并逐个发 HTTP 请求验证被引用资源；失败退出码 1，可直接接 CI），权限判定库在 `scripts/lib-permcheck.sh`，`security-audit.sh` 的 `[3.5]` 节复用它做汇总。处理方式：`chmod 644` + `chown www:www`。**另注**：属主非 www 但权限够用时访问正常，不算故障，只是「下次被覆盖成 600 就 403」的隐患（当前有 51 个）。另外 `static.go` 的 `blockedPrefixes` 只拦目录前缀，**根目录单文件全放行**，曾导致 `/go.mod`、`/README.md`、`/run.sh` 可被公网下载（run.sh 含绝对路径/端口/部署结构），需靠 `blockedFiles` 逐个收口。
 - **文件**：internal/httpsrv/static.go
 - **文件**：static/js/table-scroll.js
 - **文件**：scripts/security-audit.sh
+- **文件**：scripts/asset-audit.sh
+- **文件**：scripts/lib-permcheck.sh
 - **更新**：2026-11-22
 
 ## family 模式跨档同名不该报 model_tier_ambiguous
