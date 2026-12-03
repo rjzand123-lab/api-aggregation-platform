@@ -19,7 +19,11 @@ import (
 //
 // 出向转换是客户端契约的一部分：Anthropic 客户端只认 content_block_delta，
 // Responses 客户端只认 response.output_text.delta，收到 chat 帧会直接解析失败。
-func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig) StreamOutcome {
+//
+// guard 是流式透支限制器（见 stream_overdraft.go）：nil 表示余额充足，
+// 这是绝大多数请求的路径，此时行为与改造前**完全一致**——不解析、不计数。
+// 非 nil 时才在 write 里累计输出字符数，超限按协议正常收尾后停止转发。
+func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig, guard *StreamGuard) StreamOutcome {
 	var out StreamOutcome
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -66,16 +70,19 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 		repDet = NewRepetitionDetector(*repCfg)
 	}
 
-	write := func(s string) {
-		if s == "" {
-			return
-		}
-		_, _ = io.WriteString(w, s)
-		flusher.Flush()
-		out.WroteAny = true
-	}
+	// 唯一的写入口（含透支掐断判定），见 stream_overdraft_write.go。
+	// guard 为 nil 时它只做「写 + flush + 标记已输出」，与改造前等价。
+	sw := newStreamWriter(w, flusher, toClient, &meta, &out, guard)
+	write := sw.write
 
 	for sc.Scan() {
+		// 透支掐断后立刻停止读上游：继续转发只会白烧额度，且写入口已闭嘴，
+		// 读到的帧也发不出去。放在循环顶部而不是各分支里，是因为
+		// 三条转发路径（trae / toClient / chat）的退出点各不相同，
+		// 逐个加 break 迟早漏掉一条。
+		if sw.Stop() {
+			break
+		}
 		line := sc.Text()
 		// [DONE] 是上游的「正文结束」信号：转发完就收尾，不再等上游 EOF。
 		// 客户端读到它会立刻关闭连接，而我们继续读上游时 r.Context() 已被取消，
@@ -92,6 +99,11 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 				return out
 			}
 			if res.Conv != "" {
+				// 透支计数按上游 chat 帧走（见 feedUpstream 的注释）：
+				// 超限时它已写好收尾序列，直接 return 停止读上游。
+				if sw.feedUpstream(res.Conv) {
+					return out
+				}
 				if toClient != nil {
 					// 出向转换器按 "\n\n" 切帧：逐行喂并补回换行，
 					// 空行自然拼成帧边界，与上游原始文本等价。
@@ -131,6 +143,10 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 				abortForRepetition(write, toClient, &meta, &out, repDet)
 				return out
 			}
+			// 计数点在出向转换**之前**：转换后已不是 chat 形状，解析不出正文
+			if sw.feedUpstream(line) {
+				return out
+			}
 			write(toClient.Feed(line + "\n"))
 			if isDoneFrame {
 				break
@@ -158,8 +174,11 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 			abortForRepetition(write, nil, &meta, &out, repDet)
 			return out
 		}
-		writeSSELine(w, flusher, line)
-		out.WroteAny = true
+		// chat 路径同样要过透支限制器，否则最主流的协议反而是唯一不受限的一条。
+		if sw.feedUpstream(line) {
+			return out
+		}
+		write(line + "\n\n")
 		if isDoneFrame {
 			break
 		}
@@ -171,32 +190,8 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	if err := sc.Err(); err != nil && !errors.Is(err, context.Canceled) {
 		out.Err = err
 	}
-	if traeConv != nil {
-		if toClient != nil {
-			write(toClient.Feed(traeConv.Finish()))
-		} else {
-			write(traeConv.Finish())
-		}
-		if u := traeConv.Usage(); u != nil {
-			out.Usage = *u
-		}
-		out.ErrMsg = traeConv.SSEError()
-	}
-
-	// 收尾：转换器补发各自协议的结束事件
-	if toClient != nil {
-		write(toClient.Finish())
-		if anthConv != nil {
-			if u := anthConv.Usage(); u != nil {
-				out.Usage = *u
-			}
-			if r := anthConv.FinishReason(); r != "" {
-				out.FinishRsn = r
-			}
-		}
-	} else if !frSeen {
-		// 上游直接断流（没有 [DONE]）时也给 chat 客户端补末帧
-		write(ChatFinalChunk(&meta, &out.Usage))
-	}
+	// 收尾补帧见 response_finish.go：顺序与「透支掐断后不能再发第二份
+	// 结束事件」的理由都写在那个文件里。
+	finishStream(sw, toClient, anthConv, traeConv, frSeen)
 	return out
 }

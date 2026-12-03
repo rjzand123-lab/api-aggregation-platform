@@ -58,10 +58,19 @@ func abortForRepetition(w func(string), toClient clientStreamConv, meta *streamM
 
 // repetitionAbort 复读命中后的收尾
 //
+// 只是把复读专用文案交给 abortWithNote——收尾序列与透支掐断共用一份，
+// 两处各写一份的话，将来改协议收尾只改一处就会分叉。
+func repetitionAbort(toClient clientStreamConv, meta *streamMeta, usage *Usage, channel string) string {
+	return abortWithNote(toClient, meta, usage, RepetitionClientNote(channel))
+}
+
+// abortWithNote 任意「中途掐断」场景的统一收尾
+//
 // 返回要写给客户端的文本。调用方写完即应 return。
+// 目前两个使用者：复读熔断（repetitionAbort）与流式透支掐断（overdraftAbort）。
 //
 // 收尾分两步，顺序不能反：
-//  1. **说明帧**：把 RepetitionClientNote 作为正文增量发出去
+//  1. **说明帧**：把说明文案作为正文增量发出去
 //     （用户明确要求「返回给客户端为什么」，只给 finish_reason 不够——
 //     绝大多数客户端只把 length 显示成「已截断」，不会说明原因）
 //  2. **结束帧**：finish_reason=length + [DONE]（chat）或转换器 Finish()
@@ -73,8 +82,7 @@ func abortForRepetition(w func(string), toClient clientStreamConv, meta *streamM
 // 为什么用 "length" 而不是自定义结束原因：三套协议的 stop_reason 都是
 // 封闭枚举，自定义值同样会被丢弃。 "length" 是三方都认的「因长度/预算
 // 被截断」，语义上最接近，客户端会显示截断提示并允许重试。
-func repetitionAbort(toClient clientStreamConv, meta *streamMeta, usage *Usage, channel string) string {
-	note := RepetitionClientNote(channel)
+func abortWithNote(toClient clientStreamConv, meta *streamMeta, usage *Usage, note string) string {
 	if toClient != nil {
 		// 出向转换器：先把说明当成一个普通 chat 增量喂进去，
 		// 它会按目标协议转成对应的文本事件，再补发收尾序列。

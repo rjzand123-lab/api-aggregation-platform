@@ -144,12 +144,16 @@ type clientStreamConv interface {
 // repCfg 来自密钥级开关 client_keys.rep_detect，默认关闭：
 // 判据再准，误伤也无法归零（某些合法输出确实会长时间重复），
 // 所以只给明确需要的密钥开，由密钥所有者在自己的场景里权衡。
-func PipeStreamRep(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig) StreamOutcome {
-	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, repCfg)
+//
+// guard 是流式透支限制器（app.StreamOverdraftGuard 的返回值），nil 表示
+// 余额充足、不挂载——绝大多数请求走这条路，行为与改造前完全一致。
+func PipeStreamRep(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig, guard *StreamGuard) StreamOutcome {
+	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, repCfg, guard)
 }
 
 
 // PipeStreamProto 带上游协议转换的流式转发（复读熔断关闭）
 func PipeStreamProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string) StreamOutcome {
-	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, nil)
+	// 不透支限制器：本入口用于后台探活/可用性测试，不涉及用户钱包
+	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, nil, nil)
 }

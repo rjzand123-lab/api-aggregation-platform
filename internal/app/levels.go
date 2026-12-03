@@ -143,7 +143,7 @@ func (a *App) BalanceAdjustPart(userID int, delta, grantPart float64, expireDays
 	a.billingApply(userID, delta, "adjust", remark, operator, billingMeta{
 		GrantPart:  grantPart,
 		ExpireDays: expireDays,
-	})
+	}, false)
 	// 只有管理员主动调整才进账本；余额互转由 BalanceConvert 自己记。
 	a.AuditWriteAfter(userID, AuditTypeAdjust, delta, before,
 		remark, operator, "adjust", "")

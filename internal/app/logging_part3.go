@@ -38,8 +38,13 @@ func (a *App) sourceKeyCount(keyID int, success bool, http int) {
 // 是否超出密钥所有者的等级范围），不由调用方传参：调用链上有主源/备源/
 // 换模型重试多条路径，任何一处漏传都会让额度记账与折扣静默失效。
 //
+// stream 为 true 时本次扣费允许把余额扣到 -MaxNegativeBalanceYuan（流式透支，
+// 见 stream_overdraft.go）。判定放在这里而不是由调用方直接改 billingApply：
+// 扣费入口只有一个，透支口子必须与「这是一次流式调用」这个事实绑定，
+// 任何新调用点漏传 stream 都只会退回钳 0 的安全行为，不会白开透支。
+//
 // 返回本次消费（元）。
-func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbackModel string, tokens Usage, requestLogID int64) float64 {
+func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbackModel string, tokens Usage, requestLogID int64, stream bool) float64 {
 	userID := BillingUserID(c)
 	if userID <= 0 {
 		return 0
@@ -132,13 +137,15 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 		return 0
 	}
 
+	// allowNegative 只在流式路径放行：非流式请求没有「已发出但还没计费的内容」，
+	// 扣成负数没有任何正当理由（见 billingApply 的函数注释）。
 	a.billingApply(userID, -charged, "consume", "模型 "+model+" 调用消费", "system", billingMeta{
 		KeyID:        c.KeyID,
 		Model:        model,
 		SourceID:     sourceID,
 		Tokens:       tokens,
 		RequestLogID: requestLogID,
-	})
+	}, stream)
 
 	// 累加密钥已用额度（按实收金额，不是原价：否则「半价」在封顶校验里
 	// 仍按全价累计，用户会提前撞到 quota_limit）

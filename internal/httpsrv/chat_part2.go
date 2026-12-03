@@ -260,7 +260,8 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 			if res.SourceKey != nil {
 				keyID = intOfAny(res.SourceKey, "id")
 			}
-			s.App.BillingCharge(res.Client, intOfAny(res.Source, "id"), keyID, billModel, model, usage, 0)
+			// stream 透传：只有流式请求的消费才允许把余额扣成负数（透支口径）
+			s.App.BillingCharge(res.Client, intOfAny(res.Source, "id"), keyID, billModel, model, usage, 0, stream)
 		}()
 		return
 	}

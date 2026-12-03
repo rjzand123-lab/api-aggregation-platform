@@ -95,14 +95,25 @@ type anthropicErrorDetail struct {
 // anthropicStream 流式转发 + 失败收尾
 //
 // 返回 true 表示本次已判失败并写入了错误事件。
-func anthropicStream(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client) bool {
+//
+// 挂 *Server 方法是为了取 s.App 造透支限制器（与 chat 端点同口径）：
+// 此前它是自由函数，拿不到 App 实例，于是 /v1/messages 成了唯一
+// 不受流式透支限制的入口——用户换个端点就能绕过。
+func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client) bool {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		clientAPIError(w, "服务器不支持流式响应", 500, "internal_server_error")
 		return true
 	}
+	// 透支限制器与 chat 端点同口径（Anthropic 端点此前漏挂会让用户
+	// 换一个端点就能无限透支，与「余额门只在 chat 上生效」是同一类缺陷）。
+	//
+	// 已知缺口（不在本次范围）：本端点整条成功路径都不调 BillingCharge，
+	// 所以掐断后不会有对应扣费——那是 Anthropic 端点计费缺失的既有问题，
+	// 与本限制器无关。挂上限制器仍然有价值：至少不会无限送出内容。
+	guard := s.App.StreamOverdraftGuard(c, intOfAny(res.Source, "id"), app.SourceRequestModelName(res.Source, model))
 	out := app.PipeStreamRep(w, flusher, at.StreamBody, false, true,
-		strings.ToLower(strOf(res.Source, "protocol")), model, nil)
+		strings.ToLower(strOf(res.Source, "protocol")), model, nil, guard)
 	at.StreamBody.Close()
 	if !streamFailed(out) {
 		return false

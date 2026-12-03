@@ -11,7 +11,7 @@ import (
 // anthropicWriteSuccess 成功路径输出（流式转发 / 非流式协议转换）
 func (s *Server) anthropicWriteSuccess(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, stream bool) {
 	if stream && at.StreamBody != nil {
-		anthropicStream(w, res, at, model, c)
+		s.anthropicStream(w, res, at, model, c)
 		return
 	}
 	// 非流式：chat → anthropic 形状

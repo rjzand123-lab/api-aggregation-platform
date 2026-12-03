@@ -80,7 +80,7 @@ func (a *App) CheckinDo(userID int) CheckinResult {
 	before := a.SnapshotOf(userID)
 	a.billingApply(userID, amount, "grant", "每日签到奖励", "system", billingMeta{
 		GrantPart: amount,
-	})
+	}, false)
 	a.AuditWriteAfter(userID, AuditTypeCheckin, amount, before,
 		"每日签到奖励", "system", "checkin", "")
 	return CheckinResult{OK: true, Amount: amount}

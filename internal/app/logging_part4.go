@@ -9,8 +9,20 @@ import (
 // billingApply 余额变动核心（入账与扣减同一入口）
 //
 // delta 正=入账、负=扣减；扣减按「先扣赠送、不足再扣充值」自动拆分。
-// 余额/赠送均 clamp ≥0：防止「充值少量后发起超大请求」把余额扣成负数（透支白嫖）。
-func (a *App) billingApply(userID int, delta float64, typ, remark, operator string, meta billingMeta) {
+// 余额/赠送默认 clamp ≥0：防止「充值少量后发起超大请求」把余额扣成负数（透支白嫖）。
+//
+// allowNegative（2026-12-03）只有**流式请求的消费扣费**传 true，其余全部 false：
+//
+//	false → GREATEST(0, balance + delta)
+//	true  → GREATEST(-MaxNegativeBalanceYuan, balance + delta)
+//
+// 为什么非流式绝不能透支：非流式请求的钱在响应回来时就结清了，扣成负数
+// 没有任何「已发出但还没计费的内容」需要对冲，纯粹是开了后门。
+// 流式不同——流中余额可能被并发请求扣光，本次已经吐出去的内容必须能落地。
+//
+// 赠送余额（granted_balance）**永远**钳 0，不跟着 allowNegative 放开：
+// 赠送额度是平台白给的，透支它等于把赠品变成负债，账目上无法解释。
+func (a *App) billingApply(userID int, delta float64, typ, remark, operator string, meta billingMeta, allowNegative bool) {
 	row, err := a.DB.QueryRow(
 		"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID)
 	if err != nil || row == nil {
@@ -46,12 +58,16 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 		}
 	}
 
-	// 余额与赠送均 clamp ≥0
-	a.DB.Exec("UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?), balance = GREATEST(0, balance + ?) WHERE id = ?",
-		grantDelta, delta, userID)
+	// 余额下限：默认 0，流式透支路径 -MaxNegativeBalanceYuan（见函数注释）
+	balanceFloor := balanceFloorFor(allowNegative)
+	a.DB.Exec("UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?), balance = GREATEST(?, balance + ?) WHERE id = ?",
+		grantDelta, balanceFloor, delta, userID)
 
-	// 流水：balance_after 与 UPDATE 的 clamp 保持一致
-	balanceAfter := roundTo(maxFloat(0, floatOf(row, "balance")+delta), 6)
+	// 流水：balance_after 必须与 UPDATE 的 clamp 逐字一致
+	//
+	// 这里曾用 maxFloat(0, ...)，于是透支扣费在流水里记成 0、而库里是负数，
+	// 对账时「用户余额」与「流水末笔」对不上，且差额随每笔透支累积。
+	balanceAfter := roundTo(maxFloat(balanceFloor, floatOf(row, "balance")+delta), 6)
 
 	var clientKeyID any
 	if meta.KeyID > 0 {
@@ -74,6 +90,18 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 		truncateUTF8(meta.Model, 100), sourceID,
 		maxInt(0, meta.Tokens.Prompt), maxInt(0, meta.Tokens.Completion), maxInt(0, meta.Tokens.Cached),
 		logID, truncateUTF8(remark, 200), truncateUTF8(operator, 50))
+}
+
+// balanceFloorFor 余额钳位下限：普通扣费钳 0，流式透支钳 -MaxNegativeBalanceYuan
+//
+// 单独提成函数是为了能被单测钉住：这条 SQL 的 clamp 一旦写错（比如把
+// allowNegative 的反向传进 GREATEST），只会表现为「偶尔透支一点点」或
+// 「用户余额变成负数但没人发现」，编译期与常规回归都看不出来。
+func balanceFloorFor(allowNegative bool) float64 {
+	if allowNegative {
+		return -MaxNegativeBalanceYuan
+	}
+	return 0
 }
 
 // ---------------------------------------------------------------- 工具

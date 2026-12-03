@@ -22,7 +22,7 @@ func (a *App) PayCreditBalance(userID int, amountYuan float64, remark string) {
 	}
 	// 审计快照必须在入账前读（入账后 before 就等于 after 了）
 	before := a.SnapshotOf(userID)
-	a.billingApply(userID, amountYuan, "recharge", remark, "pay", billingMeta{})
+	a.billingApply(userID, amountYuan, "recharge", remark, "pay", billingMeta{}, false)
 	a.AuditWriteAfter(userID, AuditTypeRecharge, amountYuan, before,
 		remark, "pay", "recharge", "")
 }
