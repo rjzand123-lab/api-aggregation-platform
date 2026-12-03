@@ -76,7 +76,16 @@ const AdminSettingsPay = (() => {
         body[el.name] = el.value;
       });
       try {
-        await Api.call('/api/admin.php?route=pay_set', body);
+        // method/body/csrf 三个都不能省：
+        //   method: 'POST' —— Api.call 的默认方法是 GET（见 api.js 的
+        //     request 默认值），而 pay_set 在 adminHandlers 里没登记 ro，
+        //     requireWriteMethodRO 会直接回 405「该接口仅支持 POST」。
+        //     这就是「点保存提示仅支持 POST」的那个 bug（2026-12-03）。
+        //   body —— 参数必须走请求体，拼进 URL 会被当查询串且无法承载空串。
+        //   csrf —— 写路由必须带 CSRF 头，否则 403。
+        await Api.call('/api/admin.php?route=pay_set', {
+          method: 'POST', body, csrf: true,
+        });
         App.flash('已保存', 'ok');
       } catch (e) {
         App.flash(e.message || '保存失败', 'err');

@@ -61,7 +61,12 @@ const AdminSettingsRpm = (() => {
         body[el.name] = +el.value;
       });
       try {
-        await Api.call('/api/admin.php?route=rpm_set', body);
+        // method/body/csrf 缺一不可：Api.call 默认 GET，而 rpm_set 未登记
+        // ro，requireWriteMethodRO 会回 405「该接口仅支持 POST」。
+        // 与 pay_set 同一个 bug（2026-12-03 一并修）。
+        await Api.call('/api/admin.php?route=rpm_set', {
+          method: 'POST', body, csrf: true,
+        });
         App.flash('已保存', 'ok');
       } catch (e) {
         App.flash(e.message || '保存失败', 'err');
