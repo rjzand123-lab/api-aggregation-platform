@@ -6,12 +6,12 @@
    展示支付链接、复制、轮询到账、到账后通知调用方刷新。
    它不关心商品长什么样、也不决定买什么。
 
-   关于二维码（重要）：项目里**没有任何 QR 实现**（grep qrcode / 二维码
-   只命中注释）。不引第三方库、不用外部 CDN 是硬约束，而手写一个符合
-   ISO/IEC 18004 的编码器（多版本 × 多纠错级别 + 掩码评估）要几百行，
-   出错时用户扫不出来却看不出原因，风险与收益不成比例。
-   因此这里把 pay_url 当**链接**处理：可点击跳转 + 一键复制，
-   手机端复制到支付 App、桌面端直接点开都能完成付款。
+   关于二维码：本站**不需要**生成二维码。pay_url 是支付平台的收银台链接，
+   跳转过去由平台自己展示二维码（微信/支付宝的码由平台渲染）。
+   所谓「自己渲染二维码」是另一回事——那是解析收款码协议再转换，与本流程无关。
+
+   因此这里把 pay_url 当**链接**处理：新窗口跳转 + 一键复制，
+   手机端复制到浏览器、桌面端直接点开都能完成付款。
 
    后端：
      POST ?route=pay_status body { out_trade_no } → { status, paid }
@@ -90,8 +90,8 @@ window.WalletShopPay = (() => {
       + '<h3>支付 ¥' + money((+d.amount || 0) / 100, 2) + '</h3>'
       + '<p class="modal-sub">' + T(d.subject || (p && p.name) || '') + ' · 订单号 ' + T(d.out_trade_no) + '</p>'
       + '<p class="hint" style="margin:0 0 10px;">'
-      + '点击下方链接前往支付页完成付款（手机端也可复制链接后粘贴到支付 App）。'
-      + '本站不生成二维码图片：二维码内容串就是这条支付链接，任何设备都能直接打开。</p>'
+      + '点击「打开支付页」前往平台收银台完成付款，二维码由支付平台展示。'
+      + '手机端可复制链接后粘贴到浏览器打开。</p>'
       + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">'
       + '<a class="btn primary" href="' + T(url || '#') + '" target="_blank" rel="noopener noreferrer"'
       + ' style="text-decoration:none;">打开支付页</a>'

@@ -28,7 +28,7 @@ var schemaMigrationPayTables = []string{
   ` + "`subject`" + ` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '订单标题',
   ` + "`product_id`" + ` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '买了什么(预留：后续额度包等虚拟商品)',
   ` + "`status`" + ` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'CREATED' COMMENT 'CREATED/PAYING/PAID/CLOSED/REFUNDED/FAILED；只有 PAID 代表钱到账',
-  ` + "`pay_url`" + ` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '二维码内容串(前端自行渲染成二维码)',
+  ` + "`pay_url`" + ` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '支付平台收银台链接(前端跳转，二维码由平台展示)',
   ` + "`expire_at`" + ` datetime DEFAULT NULL COMMENT '平台给的过期时间，超时后不可再支付',
   ` + "`paid_at`" + ` datetime DEFAULT NULL COMMENT '入账时间(以我方标记 PAID 的时刻为准)',
   ` + "`created_at`" + ` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,

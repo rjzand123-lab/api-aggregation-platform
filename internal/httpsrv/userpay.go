@@ -88,8 +88,8 @@ func (s *Server) payCreate(w http.ResponseWriter, r *http.Request, uid int) {
 		"amount":       order.Amount,
 		"subject":      order.Subject,
 		"status":       order.Status,
-		// 二维码**内容**（不是图片）：前端用本地 QR 库渲染，避免把
-		// 二维码图片地址暴露给第三方，也不用后端生成图片
+		// pay_url 是支付平台的收银台链接：前端新窗口跳转过去，
+		// 二维码由平台自己展示，本站不生成也不需要生成二维码图片
 		"pay_url":   order.PayURL,
 		"expire_at": order.ExpireAt,
 	})
