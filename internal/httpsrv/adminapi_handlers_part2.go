@@ -128,6 +128,10 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"log_purge_now":          {h: (*Server).adminSettingsExt},
 	"holiday_settings":       {h: (*Server).adminSettingsExt, ro: true},
 	"holiday_set":            {h: (*Server).adminSettingsExt},
+	// 在线支付配置（2026-12-03）：商户号 / 签名密钥 / 回调地址。
+	// pay_settings 只读（密钥脱敏），pay_set 写入。
+	"pay_settings": {h: (*Server).adminSettingsExt, ro: true},
+	"pay_set":      {h: (*Server).adminSettingsExt},
 
 	// —— 贡献与评级 ——
 	"contrib_list":       {h: (*Server).adminContrib, ro: true},

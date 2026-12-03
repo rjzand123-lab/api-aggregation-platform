@@ -56,6 +56,10 @@
   let lr;
   try { lr = await Api.call('/api/admin.php?route=log_retention_settings', {}, true); }
   catch (e) { lr = { log_retain_days: 7, balance_log_retain_days: 15, default_log_days: 7, default_balance_days: 15, min_days: 1, max_days: 3650 }; }
+  // 在线支付配置：失败按「未配置」渲染（密钥永不下发，只有布尔标记）
+  let pay;
+  try { pay = await Api.call('/api/admin.php?route=pay_settings', {}, true); }
+  catch (e) { pay = { pay_biz_line: '', pay_api_key_set: false, pay_notify_base: '', ready: false }; }
   // 节假日半价同理：失败按默认（仅 DeepSeek）渲染，不阻塞整页
   let hd;
   try { hd = await Api.call('/api/admin.php?route=holiday_settings', {}, true); }
@@ -121,6 +125,11 @@
         cards: [AdminSettingsBasics.payloadCard(pl), AdminSettingsLogRetention.card(lr), AdminSettingsCdn.card(cdn)],
       },
       {
+        id: 'g-pay', title: '在线支付',
+        note: '聚合支付平台接入：商户号与签名密钥填齐后用户端才能下单充值。',
+        cards: [AdminSettingsPay.card(pay)],
+      },
+      {
         id: 'g-rpm', title: '限速',
         note: '每分钟请求上限：保护本站不被刷爆。账号与 IP 双重锁定，多开账号绕不过。',
         cards: [AdminSettingsRpm.card(rpm)],
@@ -139,6 +148,7 @@
   AdminSettingsRepetition.mount(view);
   AdminSettingsCdn.mount(view);
   AdminSettingsRpm.mount(view);
+  AdminSettingsPay.mount(view);
   AdminSettingsLogRetention.mount(view);
   AdminSettingsQuality.mount(view);
   AdminSettingsHoliday.mount(view);

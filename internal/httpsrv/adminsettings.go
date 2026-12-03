@@ -63,6 +63,10 @@ func (s *Server) adminSettingsExt(w http.ResponseWriter, r *http.Request, route 
 		s.adminSettingsHolidaySettings(w, r)
 	case "holiday_set":
 		s.adminSettingsHolidaySet(w, r)
+	case "pay_settings":
+		s.adminSettingsPaySettings(w, r)
+	case "pay_set":
+		s.adminSettingsPaySet(w, r)
 	}
 }
 
