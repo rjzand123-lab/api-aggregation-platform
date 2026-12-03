@@ -61,10 +61,15 @@
 <!-- num-unit-input.js 必须排在 grant-* 之前：actions 里的
      upgradeLimitInputs() 会直接引用全局 NumUnitInput -->
 <script src="/static/js/num-unit-input.js?v=2"></script>
-<script src="/static/js/admin-user-grant-util.js?v=6"></script>
-<script src="/static/js/admin-user-grant-form.js?v=7"></script>
-<script src="/static/js/admin-user-grant-actions.js?v=6"></script>
-<script src="/static/js/admin-user-grant.js?v=5"></script>
+<script src="/static/js/admin-user-grant-util.js?v=7"></script>
+<!-- 批次列表渲染（2026-12-03 从 form 拆出：原文件 286 行超死线），
+     须先于 form 加载：form 在顶层立即解构它 -->
+<script src="/static/js/admin-user-grant-batches.js?v=1"></script>
+<script src="/static/js/admin-user-grant-form.js?v=8"></script>
+<!-- 输入控件（自动进位 token 框）与消耗明细，actions 在顶层解构它 -->
+<script src="/static/js/admin-user-grant-inputs.js?v=1"></script>
+<script src="/static/js/admin-user-grant-actions.js?v=7"></script>
+<script src="/static/js/admin-user-grant.js?v=6"></script>
 <!-- 设置弹窗分片 -->
 <script src="/static/js/admin-user-binding.js?v=1"></script>
 <script src="/static/js/admin-user-settings-form.js?v=4"></script>

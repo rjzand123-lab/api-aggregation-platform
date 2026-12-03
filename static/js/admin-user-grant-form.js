@@ -8,7 +8,7 @@
    弹窗结构：
      ① 汇总条：共几份、合计还剩多少、哪份最先到期
      ② 批次列表：每份一行，带自己的状态徽标与「清零/收回」按钮
-     ③ 新增一份：档位 + token 额度 + 扣费模式 + 有效期 + 备注
+     ③ 新增一份：类型（赠送/付费）+ 档位 + token 额度 + 扣费模式 + 有效期 + 备注
      ④ 密钥消耗明细
 
    设计约束：
@@ -18,119 +18,19 @@
      - 所有状态文案由后端 status_name 给出，前端不自己判过期/用尽
      - 保存/新增都传 batch_id 或走 add 路由，不存在「覆盖整份」的入口
 
-   依赖：key-tiers.js（KeyTiers）、admin-user-grant-util.js
+   2026-12-03 两次拆分（原文件 286 行超 240 死线）：
+     · 批次列表渲染 → admin-user-grant-batches.js
+     · 档位复选框 / 类型下拉 → admin-user-grant-util.js
+   本文件只剩「弹窗骨架 + 新增表单 + 编辑表单」，并新增 kind 下拉。
+
+   依赖：key-tiers.js（KeyTiers）、admin-user-grant-util.js、
+         admin-user-grant-batches.js（均须先于本文件加载）
    ============================================================ */
 'use strict';
 
-const AdminUserGrantForm = (() => {
-  const { T, TIERS, num, badge } = AdminUserGrantUtil;
-
-  /** 档位复选框（本来就有权限的置灰但可见） */
-  function tierBoxes(baseMask, curMask, idPrefix) {
-    return TIERS.map(t => {
-      const owned = (baseMask & t.bit) !== 0;
-      const checked = (curMask & t.bit) !== 0 || owned;
-      // 反代已等同最高档（t.is_relay 已从档位表移除），这里只需区分有无权限
-      const tip = owned ? '该等级本来就能用这一档' : '勾选后额外开放这一档';
-      return `<label class="tier-check${owned ? ' is-off' : ''}"
-        style="display:inline-flex;align-items:center;gap:6px;margin:0 14px 8px 0;"
-        title="${tip}">
-        <input type="checkbox" value="${t.bit}" data-role="tier" data-prefix="${idPrefix}"
-          ${checked ? ' checked' : ''}${owned ? ' disabled' : ''}> ${T(t.name)}
-        ${owned ? '<span class="muted" style="font-size:11px;">（本来就有）</span>' : ''}
-      </label>`;
-    }).join('');
-  }
-
-  /** 进度条（不限量时不显示） */
-  function bar(b) {
-    if (b.unlimited) return '';
-    const pct = Math.max(0, Math.min(100, +b.percent || 0));
-    const color = pct >= 90 ? '#ff6b6b' : pct >= 70 ? '#ffa94d' : '#4dd4ac';
-    return `<div style="margin:6px 0 2px;height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;">
-        <div style="height:100%;width:${pct}%;border-radius:3px;background:${color};"></div>
-      </div>`;
-  }
-
-  /**
-   * 批次列表的两个显示开关（2026-11-25 需求）。
-   *
-   * 为什么需要：一个用户可能攒下十几份额度包，全部铺开会把弹窗撑得很长，
-   * 而管理员通常只关心「还有效的那几份」。默认两个都勾上：
-   *   · 显示具体额度包 —— 不勾选时只留汇总条，弹窗立刻变紧凑
-   *   · 隐藏已用完的额度包 —— 已用尽/已过期的不占位置
-   *
-   * 第二个依赖第一个：不显示列表时，「隐藏已用完」没有任何意义，
-   * 所以第一个取消勾选时它必须一并禁用（disabled），避免出现
-   * 「勾着一个不起作用的开关」这种自相矛盾的状态。
-   */
-  function batchFilterBoxes() {
-    return `
-      <div class="batch-filters" style="display:flex;flex-wrap:wrap;gap:16px;
-        align-items:center;margin:2px 0 10px;">
-        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;
-          font-size:13px;cursor:pointer;"
-          title="取消勾选后只显示上面的汇总条，不展开每份额度包">
-          <input type="checkbox" id="ugrant-show-batches" checked> 显示具体额度包
-        </label>
-        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;
-          font-size:13px;cursor:pointer;"
-          title="已用尽、已过期、已停用的额度包不再显示">
-          <input type="checkbox" id="ugrant-hide-used" checked> 隐藏已用完的额度包
-        </label>
-      </div>`;
-  }
-
-  /**
-   * 按两个开关渲染批次列表。
-   *
-   * @param {Array}  batches    后端给出的批次明细
-   * @param {number} baseMask   用户本来就能用的档位掩码
-   * @param {boolean} showList  是否显示具体额度包
-   * @param {boolean} hideUsed  是否隐藏已用完的
-   */
-  function renderBatchList(batches, baseMask, showList, hideUsed) {
-    if (!showList) return '';
-    // 「已用完」的判定用后端给的 status，前端不自己算（过期/用尽的边界
-    // 依赖站内时区与服务端时间，前端判会漂移）。active 以外的都算失效：
-    // exhausted 已用尽 / expired 已过期 / off 已停用。
-    const list = hideUsed ? batches.filter(b => b.status === 'active') : batches;
-    if (!list.length) {
-      return `<p class="hint" style="margin:0 0 8px;font-size:12px;">
-        没有生效中的额度包（共 ${batches.length} 份已用尽/已过期，已按上方开关隐藏）。</p>`;
-    }
-    return list.map(b => batchRow(b, baseMask)).join('');
-  }
-
-  /** 单份额度行 */
-  function batchRow(b, baseMask) {
-    const remText = b.unlimited
-      ? '不限量'
-      : `剩 ${T(num(b.token_remain))} / ${T(num(b.token_limit))}`;
-    // 已失效的批次只能删（清零/改配置无意义），按钮据此显隐
-    const canReset = b.status === 'active' || b.status === 'exhausted';
-    return `
-      <div class="grant-batch" data-batch="${b.id}"
-        style="border:1px solid rgba(255,255,255,.10);border-radius:8px;padding:10px 12px;margin-bottom:8px;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          ${badge(b.status, b.status_name)}
-          <b>${T(b.tier_names || '无档位')}</b>
-          <span class="muted" style="font-size:12px;">${remText}</span>
-          <span class="muted" style="font-size:12px;">·
-            ${b.expire_at ? '到期 ' + T(b.expire_at) : '永不过期'}</span>
-          <span class="muted" style="font-size:12px;">· 扣费：${T(b.deduct_name)}</span>
-        </div>
-        ${bar(b)}
-        ${b.remark ? `<p class="hint" style="margin:4px 0 0;font-size:12px;">备注：${T(b.remark)}</p>` : ''}
-        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
-          <button type="button" class="btn ghost sm" data-act="edit" data-batch="${b.id}">改这份</button>
-          ${canReset ? `<button type="button" class="btn ghost sm" data-act="reset" data-batch="${b.id}">清零已用</button>` : ''}
-          <button type="button" class="btn danger sm" data-act="del" data-batch="${b.id}">收回这份</button>
-        </div>
-        <div class="grant-edit" data-edit-for="${b.id}" style="display:none;margin-top:10px;
-          border-top:1px dashed rgba(255,255,255,.12);padding-top:10px;"></div>
-      </div>`;
-  }
+window.AdminUserGrantForm = (() => {
+  const { T, num, tierBoxes, kindOptions } = window.AdminUserGrantUtil;
+  const Batches = window.AdminUserGrantBatches;
 
   /** 「新增一份」表单（多批次后这是主入口） */
   function addForm(d) {
@@ -138,47 +38,41 @@ const AdminUserGrantForm = (() => {
     const modes = d.deduct_modes || [];
     const curMode = +d.default_deduct_mode;
     const modeOpts = modes.map(m =>
-      `<option value="${+m.v}"${+m.v === curMode ? ' selected' : ''}>${T(m.name)}</option>`).join('');
-    return `
-      <div class="usec" style="border-top:1px dashed rgba(255,255,255,.12);padding-top:12px;">
-        <label style="margin-top:0;">新增一份额度
-          <span class="fld-tip">旧的批次完全不受影响，各自到期</span></label>
-
-        <div id="ugrant-add-tiers">${tierBoxes(baseMask, 0, 'add')}</div>
-
-        <div class="ff">
-          <!-- type=text 而非 number：number 会拒绝 "1万" 这种内容，
-               浏览器直接清空输入。真正的整数存在 dataset.raw 里，
-               由 NumUnitInput 负责显示与解析。 -->
-          <input type="text" id="ugrant-add-limit" inputmode="numeric"
-            data-unit-input="1" data-exact-for="ugrant-add-limit-exact"
-            value="1000000" placeholder=" ">
-          <label>token 总额度</label>
-        </div>
-        <!-- 实时精确值：输入框显示可能带小数（如 123.46万），
-             这里给出不带进位的原始数字，避免「看到 123.46万 但不知道确切是多少」 -->
-        <p class="ff-hint">精确值：<b id="ugrant-add-limit-exact">1,000,000</b>
-          <span class="muted">（边打边自动进位，可直接写 100万 / 1.5万 / 2千）</span></p>
-        <p class="ff-hint">0 = 不限量；这份用完/到期后自动失效，不影响其它份</p>
-
-        <div class="ff" style="margin-top:12px;">
-          <select id="ugrant-add-mode">${modeOpts}</select>
-          <label>扣费模式</label>
-        </div>
-
-        <div class="ff" style="margin-top:12px;max-width:180px;">
-          <input type="number" id="ugrant-add-days" min="0" max="3650"
-            value="${d.default_expire_days || 7}" placeholder=" ">
-          <label>有效天数</label>
-        </div>
-        <p class="ff-hint">天后到期（0 = 永不过期）</p>
-
-        <div class="ff" style="margin-top:12px;">
-          <input type="text" id="ugrant-add-remark" maxlength="200" value="" placeholder=" ">
-          <label>备注（可选）</label>
-        </div>
-        <p class="ff-hint">写点备注便于以后区分是哪次赠送，例：11月活动补发</p>
-      </div>`;
+      '<option value="' + (+m.v) + '"' + (+m.v === curMode ? ' selected' : '') + '>'
+      + T(m.name) + '</option>').join('');
+    return '<div class="usec" style="border-top:1px dashed rgba(255,255,255,.12);padding-top:12px;">'
+      + '<label style="margin-top:0;">新增一份额度'
+      + '<span class="fld-tip">旧的批次完全不受影响，各自到期</span></label>'
+      + '<div id="ugrant-add-tiers">' + tierBoxes(baseMask, 0, 'add') + '</div>'
+      + '<div class="ff">'
+      // type=text 而非 number：number 会拒绝 "1万" 这种内容，浏览器直接清空输入。
+      // 真正的整数存在 dataset.raw 里，由 NumUnitInput 负责显示与解析。
+      + '<input type="text" id="ugrant-add-limit" inputmode="numeric"'
+      + ' data-unit-input="1" data-exact-for="ugrant-add-limit-exact"'
+      + ' value="1000000" placeholder=" ">'
+      + '<label>token 总额度</label></div>'
+      // 实时精确值：输入框显示可能带小数（如 123.46万），
+      // 这里给出不带进位的原始数字，避免「看到 123.46万 但不知道确切是多少」
+      + '<p class="ff-hint">精确值：<b id="ugrant-add-limit-exact">1,000,000</b>'
+      + '<span class="muted">（边打边自动进位，可直接写 100万 / 1.5万 / 2千）</span></p>'
+      + '<p class="ff-hint">0 = 不限量；这份用完/到期后自动失效，不影响其它份</p>'
+      + '<div class="ff" style="margin-top:12px;">'
+      + '<select id="ugrant-add-mode">' + modeOpts + '</select><label>扣费模式</label></div>'
+      + '<div class="ff" style="margin-top:12px;max-width:180px;">'
+      + '<input type="number" id="ugrant-add-days" min="0" max="3650"'
+      + ' value="' + (d.default_expire_days || 7) + '" placeholder=" ">'
+      + '<label>有效天数</label></div>'
+      + '<p class="ff-hint">天后到期（0 = 永不过期）</p>'
+      + '<div class="ff" style="margin-top:12px;">'
+      + '<select id="ugrant-add-kind" name="kind">' + kindOptions('gift') + '</select>'
+      + '<label>额度包类型</label></div>'
+      + '<p class="ff-hint">赠送包：能用高档模型，但每分钟限速仍按账号等级；'
+      + '付费包：限速按包内档位（用户付了钱就该爽用）</p>'
+      + '<div class="ff" style="margin-top:12px;">'
+      + '<input type="text" id="ugrant-add-remark" maxlength="200" value="" placeholder=" ">'
+      + '<label>备注（可选）</label></div>'
+      + '<p class="ff-hint">写点备注便于以后区分是哪次赠送，例：11月活动补发</p>'
+      + '</div>';
   }
 
   /**
@@ -196,54 +90,41 @@ const AdminUserGrantForm = (() => {
     // 汇总条：多份时最需要的是「合计还剩多少、哪份最先到期」
     let summary;
     if (!batches.length) {
-      summary = `<p class="hint" style="margin:0 0 10px;">该用户当前<b>没有</b>额外额度，
-        仅能使用「${T(KeyTiers.describe(baseMask))}」档。</p>`;
+      summary = '<p class="hint" style="margin:0 0 10px;">该用户当前<b>没有</b>额外额度，'
+        + '仅能使用「' + T(KeyTiers.describe(baseMask)) + '」档。</p>';
     } else {
       const rem = +g.token_remain;
       const remText = rem < 0 ? '不限量' : num(rem);
-      summary = `<div style="margin:0 0 10px;">
-        <p class="hint" style="margin:0 0 6px;">
-          共 <b>${batches.length}</b> 份，其中生效中 <b>${active.length}</b> 份；
-          合计剩余 <b>${T(remText)}</b> token
-          ${g.earliest_expire ? `；<b>${T(g.earliest_expire)}</b> 有一份先到期` : ''}
-        </p>
-        <p class="hint" style="margin:0;font-size:12px;">
-          各份独立到期：一份作废不影响其它份。合计档位：${T(g.tier_names || '无')}
-        </p>
-      </div>`;
+      summary = '<div style="margin:0 0 10px;">'
+        + '<p class="hint" style="margin:0 0 6px;">共 <b>' + batches.length + '</b> 份，'
+        + '其中生效中 <b>' + active.length + '</b> 份；合计剩余 <b>' + T(remText) + '</b> token'
+        + (g.earliest_expire ? '；<b>' + T(g.earliest_expire) + '</b> 有一份先到期' : '') + '</p>'
+        + '<p class="hint" style="margin:0;font-size:12px;">各份独立到期：一份作废不影响其它份。'
+        + '合计档位：' + T(g.tier_names || '无') + '</p></div>';
     }
 
-    return `
-      <div class="modal" style="max-width:640px;max-height:85vh;overflow-y:auto;">
-        <button class="modal-close" data-close>×</button>
-        <h3>额外额度 · ${T(u.username)}</h3>
-        <p class="modal-sub">当前等级：${T(d.level_name || KeyTiers.levelName(d.level))}
-          （本来可用：${T(KeyTiers.describe(baseMask))}）</p>
-
-        ${summary}
-
-        ${batches.length ? `
-          <div class="usec">
-            <label style="margin-top:0;">已有额度（按批次）
-              <span class="fld-tip">每份各自到期，互不影响</span></label>
-            ${batchFilterBoxes()}
-            <div id="ugrant-batch-list">${renderBatchList(batches, baseMask, true, true)}</div>
-          </div>` : ''}
-
-        ${addForm(d)}
-
-        <div class="usec">
-          <label style="margin-top:0;">密钥消耗明细
-            <span class="fld-tip">哪把密钥在花这份额度</span></label>
-          <div id="ugrant-usage" class="muted" style="font-size:13px;">加载中…</div>
-        </div>
-
-        <div class="modal-actions" style="flex-wrap:wrap;gap:8px;">
-          ${batches.length ? '<button type="button" class="btn danger sm" id="ugrant-del-all">收回全部</button>' : ''}
-          <button type="button" class="btn ghost" data-close>关闭</button>
-          <button type="button" class="btn primary" id="ugrant-add">新增这份</button>
-        </div>
-      </div>`;
+    return '<div class="modal" style="max-width:640px;max-height:85vh;overflow-y:auto;">'
+      + '<button class="modal-close" data-close>×</button>'
+      + '<h3>额外额度 · ' + T(u.username) + '</h3>'
+      + '<p class="modal-sub">当前等级：' + T(d.level_name || KeyTiers.levelName(d.level))
+      + '（本来可用：' + T(KeyTiers.describe(baseMask)) + '）</p>'
+      + summary
+      + (batches.length
+        ? '<div class="usec"><label style="margin-top:0;">已有额度（按批次）'
+        + '<span class="fld-tip">每份各自到期，互不影响</span></label>'
+        + Batches.filterBoxes()
+        + '<div id="ugrant-batch-list">'
+        + Batches.renderList(batches, baseMask, true, true) + '</div></div>'
+        : '')
+      + addForm(d)
+      + '<div class="usec"><label style="margin-top:0;">密钥消耗明细'
+      + '<span class="fld-tip">哪把密钥在花这份额度</span></label>'
+      + '<div id="ugrant-usage" class="muted" style="font-size:13px;">加载中…</div></div>'
+      + '<div class="modal-actions" style="flex-wrap:wrap;gap:8px;">'
+      + (batches.length ? '<button type="button" class="btn danger sm" id="ugrant-del-all">收回全部</button>' : '')
+      + '<button type="button" class="btn ghost" data-close>关闭</button>'
+      + '<button type="button" class="btn primary" id="ugrant-add">新增这份</button>'
+      + '</div></div>';
   }
 
   /** 单批「改这份」展开的编辑表单 */
@@ -251,36 +132,36 @@ const AdminUserGrantForm = (() => {
     const baseMask = +d.base_mask || 0;
     const modes = d.deduct_modes || [];
     const modeOpts = modes.map(m =>
-      `<option value="${+m.v}"${+m.v === +b.deduct_mode ? ' selected' : ''}>${T(m.name)}</option>`).join('');
-    return `
-      <div id="ugrant-edit-tiers-${b.id}">${tierBoxes(baseMask, b.tier_mask, 'edit' + b.id)}</div>
-      <div class="ff">
-        <input type="text" id="ugrant-edit-limit-${b.id}" inputmode="numeric"
-          data-unit-input="1" data-exact-for="ugrant-edit-limit-exact-${b.id}"
-          value="${+b.token_limit}" placeholder=" ">
-        <label>token 总额度</label>
-      </div>
-      <p class="ff-hint">精确值：<b id="ugrant-edit-limit-exact-${b.id}">${T(num(b.token_limit))}</b>
-        <span class="muted">（边打边自动进位）</span></p>
-      <p class="ff-hint">0 = 不限量；已用 ${T(num(b.token_used))}，改上限不会清零已用量。
-        可直接写 <b>100万</b> / <b>1.5万</b></p>
-      <div class="ff" style="margin-top:10px;">
-        <select id="ugrant-edit-mode-${b.id}">${modeOpts}</select>
-        <label>扣费模式</label>
-      </div>
-      <div class="ff" style="margin-top:10px;max-width:180px;">
-        <input type="number" id="ugrant-edit-days-${b.id}" min="0" max="3650"
-          value="${b.expire_at ? '' : 0}" placeholder=" ">
-        <label>有效天数</label>
-      </div>
-      <p class="ff-hint">当前到期：${b.expire_at ? T(b.expire_at) : '永不过期'}；
-        填天数会从今天重算（0 = 永不过期）</p>
-      <div style="display:flex;gap:6px;margin-top:10px;">
-        <button type="button" class="btn ghost sm" data-act="edit-cancel" data-batch="${b.id}">取消</button>
-        <button type="button" class="btn primary sm" data-act="edit-save" data-batch="${b.id}">保存这份</button>
-      </div>`;
+      '<option value="' + (+m.v) + '"' + (+m.v === +b.deduct_mode ? ' selected' : '') + '>'
+      + T(m.name) + '</option>').join('');
+    return '<div id="ugrant-edit-tiers-' + b.id + '">' + tierBoxes(baseMask, b.tier_mask, 'edit' + b.id) + '</div>'
+      + '<div class="ff"><input type="text" id="ugrant-edit-limit-' + b.id + '" inputmode="numeric"'
+      + ' data-unit-input="1" data-exact-for="ugrant-edit-limit-exact-' + b.id + '"'
+      + ' value="' + (+b.token_limit) + '" placeholder=" ">'
+      + '<label>token 总额度</label></div>'
+      + '<p class="ff-hint">精确值：<b id="ugrant-edit-limit-exact-' + b.id + '">' + T(num(b.token_limit)) + '</b>'
+      + '<span class="muted">（边打边自动进位）</span></p>'
+      + '<p class="ff-hint">0 = 不限量；已用 ' + T(num(b.token_used)) + '，改上限不会清零已用量。'
+      + '可直接写 <b>100万</b> / <b>1.5万</b></p>'
+      + '<div class="ff" style="margin-top:10px;">'
+      + '<select id="ugrant-edit-mode-' + b.id + '">' + modeOpts + '</select><label>扣费模式</label></div>'
+      // 编辑时也要能改类型：发错了「赠送/付费」必须能就地纠正，
+      // 否则只能收回重发，而收回会连已用量一起丢
+      + '<div class="ff" style="margin-top:10px;">'
+      + '<select id="ugrant-edit-kind-' + b.id + '">' + kindOptions(b.kind) + '</select>'
+      + '<label>额度包类型</label></div>'
+      + '<div class="ff" style="margin-top:10px;max-width:180px;">'
+      + '<input type="number" id="ugrant-edit-days-' + b.id + '" min="0" max="3650"'
+      + ' value="' + (b.expire_at ? '' : 0) + '" placeholder=" ">'
+      + '<label>有效天数</label></div>'
+      + '<p class="ff-hint">当前到期：' + (b.expire_at ? T(b.expire_at) : '永不过期')
+      + '；填天数会从今天重算（0 = 永不过期）</p>'
+      + '<div style="display:flex;gap:6px;margin-top:10px;">'
+      + '<button type="button" class="btn ghost sm" data-act="edit-cancel" data-batch="' + b.id + '">取消</button>'
+      + '<button type="button" class="btn primary sm" data-act="edit-save" data-batch="' + b.id + '">保存这份</button>'
+      + '</div>';
   }
 
   // renderBatchList 供动作层在勾选变化时重绘列表（见 admin-user-grant-actions.js）
-  return { build, editForm, renderBatchList };
+  return { build, editForm, renderBatchList: Batches.renderList };
 })();

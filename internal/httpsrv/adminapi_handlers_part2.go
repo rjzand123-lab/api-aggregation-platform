@@ -133,6 +133,14 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"pay_settings": {h: (*Server).adminSettingsExt, ro: true},
 	"pay_set":      {h: (*Server).adminSettingsExt},
 
+	// —— 商品 ——
+	// products_list 只读；其余三条是写操作（不登记 ro）。
+	// 上下架不单独开路由：走 product_save 改 enabled，见 adminproducts.go。
+	"products_list":   {h: (*Server).adminProducts, ro: true},
+	"product_save":    {h: (*Server).adminProducts},
+	"product_delete":  {h: (*Server).adminProducts},
+	"product_restock": {h: (*Server).adminProducts},
+
 	// —— 贡献与评级 ——
 	"contrib_list":       {h: (*Server).adminContrib, ro: true},
 	"contrib_approve":    {h: (*Server).adminContrib},

@@ -1,0 +1,104 @@
+/* ============================================================
+   管理后台 · 商品 · 共享工具（admin-products-util.js）
+
+   为什么单独成文件：商品页有「列表渲染」「新建/编辑弹窗」「补货弹窗」
+   三个模块，它们都要用同一套类型定义与金额换算。放在任一模块里，
+   另外两个就得跨模块取私有值（或在页面里挂隐式全局），
+   一旦加载顺序变化就是静默 undefined。
+
+   依赖：common.js（App.esc）
+   ============================================================ */
+'use strict';
+
+window.AdminProductsUtil = (() => {
+  const T = App.esc;
+
+  // 商品类型：值与后端 products.kind 逐字一致（见 docs/商品系统设计.md）。
+  // 三种类型的发货逻辑完全不同，所以下拉下面必须写出差异——
+  // 否则管理员只能靠猜「档位包和额度包到底差在哪」。
+  const KINDS = [
+    { v: 'tier', name: '档位包', tip: '发货时：插一条付费额度包 + 把用户等级提升到包内档位' },
+    { v: 'quota', name: '额度包', tip: '发货时：只插一条付费额度包，不改用户等级' },
+    { v: 'topup', name: '充值', tip: '发货时：余额增加「售价」等额的钱，不含额度也不改等级' },
+  ];
+
+  // 档位勾选：bit0-3，与后端 app.GrantMaskAll 的取值对齐。
+  // 只有 tier / quota 用得到，topup 必须为 0（否则会白送档位）。
+  const TIER_BITS = [
+    { name: '初级', bit: 1 },
+    { name: '中级', bit: 2 },
+    { name: '高级', bit: 4 },
+    { name: '最高', bit: 8 },
+  ];
+
+  /** 类型值 → 中文名；未知值原样回显，便于发现后端加了新类型 */
+  function kindName(k) {
+    const hit = KINDS.find(x => x.v === k);
+    return hit ? hit.name : String(k || '—');
+  }
+
+  /** 类型徽标（充值/额度包/档位包用不同颜色，一眼分出三类商品） */
+  function kindBadge(k) {
+    const cls = k === 'tier' ? 'on' : k === 'quota' ? 'mid' : 'warn';
+    return '<span class="badge ' + cls + '">' + T(kindName(k)) + '</span>';
+  }
+
+  /**
+   * 元 → 分。
+   *
+   * 必须先四舍五入再取整：0.29 * 100 在 IEEE754 下是 28.999999999999996，
+   * 直接取整会变成 28 分 —— 每次保存少一分钱，金额越小错得越多。
+   */
+  function yuanToFen(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.round(n * 100);
+  }
+
+  /** 分 → 元（展示用，两位小数） */
+  function fenToYuan(fen) {
+    return ((+fen || 0) / 100).toFixed(2);
+  }
+
+  /** 分 → 带 ¥ 的展示串 */
+  function priceText(fen) {
+    return '¥' + fenToYuan(fen);
+  }
+
+  /** 档位复选框；prefix 区分不同表单，避免两个弹窗同时存在时选择器串到对方 */
+  function tierBoxes(mask, prefix) {
+    return TIER_BITS.map(t =>
+      '<label class="tier-check" style="display:inline-flex;align-items:center;gap:6px;margin:0 14px 8px 0;">' +
+      '<input type="checkbox" data-role="tier" data-prefix="' + prefix + '" value="' + t.bit + '"' +
+      ((+mask & t.bit) ? ' checked' : '') + '> ' + t.name + '</label>').join('');
+  }
+
+  /** 收集某前缀下已勾选的档位掩码 */
+  function readMask(prefix) {
+    return Array.prototype.slice
+      .call(document.querySelectorAll('input[data-role="tier"][data-prefix="' + prefix + '"]'))
+      .filter(c => c.checked)
+      .reduce((m, c) => m | (+c.value), 0);
+  }
+
+  /** 掩码 → 档位中文名串（列表里显示「高级+最高」比 12 好读得多） */
+  function maskText(mask) {
+    const out = TIER_BITS.filter(t => (+mask & t.bit) !== 0).map(t => t.name);
+    return out.length ? out.join('+') : '—';
+  }
+
+  /** token 数量按「万/亿」压缩，避免 44205987 这种长串占满表格一列 */
+  function tok(n) {
+    n = Number(n) || 0;
+    if (n <= 0) return '不限量';
+    if (n >= 1e8) return (n / 1e8).toFixed(2) + ' 亿';
+    if (n >= 1e4) return (n / 1e4).toFixed(1) + ' 万';
+    return String(n);
+  }
+
+  return {
+    T, KINDS, TIER_BITS, kindName, kindBadge,
+    yuanToFen, fenToYuan, priceText,
+    tierBoxes, readMask, maskText, tok,
+  };
+})();

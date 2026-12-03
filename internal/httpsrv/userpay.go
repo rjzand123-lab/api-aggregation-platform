@@ -16,7 +16,6 @@
 package httpsrv
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
@@ -48,14 +47,20 @@ func (s *Server) userPay(w http.ResponseWriter, r *http.Request, route string, u
 
 // payCreate 创建订单并返回二维码内容
 //
-// 请求体：{"amount": 600, "subject": "余额充值"}
-// amount 单位是**分**（与平台口径一致），前端负责「元 → 分」的换算。
+// 两种下单形态共用这一条路由（设计文档「四、用户端 / 下单」）：
+//
+//	传 product_id → 买商品：价格取自商品表、同时原子扣库存
+//	不传        → 自定义金额充值：金额由用户填写（现有行为，不变）
+//
+// 为什么不让前端传「商品 id + 金额」两个字段：金额一旦由客户端提供，
+// 就必须在服务端比对一次「它是否等于商品价」，而比对代码与「直接用商品价」
+// 得到的结果完全一样——多一个字段只是多一个能被篡改的输入。
 func (s *Server) payCreate(w http.ResponseWriter, r *http.Request, uid int) {
 	if r.Method != http.MethodPost {
 		apiErr(w, "仅支持 POST", 405)
 		return
 	}
-	amount, subject, err := parsePayCreateBody(r)
+	req, err := parsePayCreateBody(r)
 	if err != nil {
 		apiErr(w, err.Error(), 400)
 		return
@@ -66,14 +71,13 @@ func (s *Server) payCreate(w http.ResponseWriter, r *http.Request, uid int) {
 		apiErr(w, "下单过于频繁，请稍后再试", 429)
 		return
 	}
-	order, err := s.App.CreatePayOrder(uid, amount, subject, s.payNotifyURL())
+	order, err := s.createPayOrderByReq(uid, req)
 	if err != nil {
 		s.throttleFail("pay_create", ip)
 		// 只回我们自己写的业务文案；平台/网络错误一律折叠成一句通用提示，
 		// 避免把外部 URL、平台原始 message 这类内部细节漏给前端
-		var ue *app.PayUserError
-		if errors.As(err, &ue) {
-			apiErr(w, ue.Msg, 400)
+		if msg, ok := payUserMessage(err); ok {
+			apiErr(w, msg, 400)
 			return
 		}
 		apiErr(w, "下单失败，请稍后重试", 500)
@@ -89,28 +93,6 @@ func (s *Server) payCreate(w http.ResponseWriter, r *http.Request, uid int) {
 		"pay_url":   order.PayURL,
 		"expire_at": order.ExpireAt,
 	})
-}
-
-// parsePayCreateBody 解析并校验下单入参
-//
-// 校验放在这里（而不是只靠建单函数）是有意的双重保险：建单函数是业务权威，
-// 但处理器需要把「参数错」与「外部失败」分开处理——参数错不计进限速，
-// 否则用户手滑输错一次金额就被锁 15 分钟。
-func parsePayCreateBody(r *http.Request) (int, string, error) {
-	body, err := decodeJSONBody(r)
-	if err != nil {
-		return 0, "", errors.New("请求体必须是合法的 JSON")
-	}
-	amount := appInt(body, "amount")
-	subject := strings.TrimSpace(strOf(body, "subject"))
-	if subject == "" {
-		subject = "余额充值"
-	}
-	// ValidatePayAmount 的文案是我们自己写的固定句子，可以原样展示给用户
-	if err := app.ValidatePayAmount(amount); err != nil {
-		return 0, "", err
-	}
-	return amount, subject, nil
 }
 
 // payStatus 查询订单状态（前端轮询用）

@@ -52,7 +52,7 @@ func NewOutTradeNo() (string, error) {
 // 拆开的理由是「调平台」这一步有四种失败面（未配置/网络/平台报错/金额不符），
 // 与建单本身无关，混在一个函数里会让主流程读不出主线。
 func (a *App) CreatePayOrder(userID, amount int, subject string, notifyURL string) (*PayOrder, error) {
-	order, err := a.newPayOrderRow(userID, amount, subject)
+	order, err := a.newPayOrderRow(userID, amount, subject, "")
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,10 @@ func (a *App) CreatePayOrder(userID, amount int, subject string, notifyURL strin
 }
 
 // newPayOrderRow 校验入参并落一条 CREATED 记录
-func (a *App) newPayOrderRow(userID, amount int, subject string) (*PayOrder, error) {
+//
+// productID 为空串表示「自定义金额充值」（不挂商品）；非空时它是商品 id 的
+// 字符串形式，落进 pay_orders.product_id，供超时归还在关单时找回库存对象。
+func (a *App) newPayOrderRow(userID, amount int, subject, productID string) (*PayOrder, error) {
 	subject = strings.TrimSpace(subject)
 	if userID <= 0 {
 		return nil, payUserErr("未登录")
@@ -86,12 +89,14 @@ func (a *App) newPayOrderRow(userID, amount int, subject string) (*PayOrder, err
 	order := &PayOrder{
 		OutTradeNo: outTradeNo, UserID: userID,
 		Amount: amount, Subject: subject, Status: PayStatusCreated,
+		ProductID: productID,
 	}
 	// 唯一键冲突只可能是随机串撞了（12 位十六进制 = 48 位随机），直接报错让人重试，
 	// 不要「换个号重试」——那会把一次异常掩盖成偶发成功
 	if _, _, err := a.DB.Exec(
-		"INSERT INTO pay_orders (out_trade_no, user_id, amount, subject, status) VALUES (?,?,?,?,?)",
-		order.OutTradeNo, order.UserID, order.Amount, order.Subject, order.Status); err != nil {
+		"INSERT INTO pay_orders (out_trade_no, user_id, amount, subject, product_id, status) VALUES (?,?,?,?,?,?)",
+		order.OutTradeNo, order.UserID, order.Amount, order.Subject,
+		nilIfEmpty(productID), order.Status); err != nil {
 		return nil, payUserErr("创建订单失败，请稍后重试")
 	}
 	return order, nil

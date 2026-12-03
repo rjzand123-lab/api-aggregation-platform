@@ -43,7 +43,9 @@ const migrateMarkKey = "schema_migration_version"
 // client_keys.rpm_limit（密钥级每分钟上限），见 migrate_keyprefs.go
 // 2026-12-03 追加：user_extra_grant_batches.kind（额度包区分赠送/付费，
 // 付费包才提升限速），见 migrate_grantkind.go
-const currentSchemaVersion = 2026120301
+// 2026-12-03 追加：新增 products（可购买的商品，库存靠行锁扣减、
+// 超时未付自动归还），见 migrate_products.go
+const currentSchemaVersion = 2026120302
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {

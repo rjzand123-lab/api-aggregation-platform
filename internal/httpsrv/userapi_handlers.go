@@ -102,6 +102,8 @@ var userHandlers = map[string]userRoute{
 	// CSRF 校验——等于给了「让已登录用户被动触发一次入账」的口子。
 	"pay_create": {h: userPayHandler},
 	"pay_status": {h: userPayHandler},
+	// 可购买商品列表（只读，含 stock=0 的行供前端显示「已售罄」）
+	"products_public": {h: userProductsHandler, ro: true},
 
 	"wallet":         {h: (*Server).userWallet, ro: true},
 	"wallet_day":     {h: (*Server).userWallet, ro: true},

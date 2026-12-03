@@ -1,0 +1,72 @@
+// 按商品建单：把「买货」接进既有的支付建单流程。
+//
+// 为什么单独一个文件而不是塞进 payorder.go：那个文件已经 190 行，
+// 再放这一支会撞 240 行死线。更实际的理由是职责——payorder.go 管的是
+// 「怎么跟平台打交道」（落库、调平台、回填、失败标记），本文件管的是
+// 「买的是哪件货、货够不够、扣了要不要还」。两者的失败面完全不同：
+// 前者怕平台抖动，后者怕超卖。
+package app
+
+// CreatePayOrderWithProduct 按商品建单：查商品 → 校验上架与库存 → 原子扣减 → 建单
+//
+// ## 为什么扣库存要早于调平台
+//
+// 一旦平台下单成功、用户拿到二维码，这份库存就已经「被承诺」出去了。
+// 反过来先调平台再扣库存的话，扣减失败（刚好被别人买走）就得去平台撤单，
+// 而撤单接口的失败面比建单还大。所以顺序是：先占住货，再让人付钱。
+//
+// ## 扣了库存但建单失败怎么办
+//
+// 必须还回去，否则一次平台抖动就永久吃掉一份库存（而且没人会发现）。
+// 归还走 ProductReturnStock（带 sold > 0 条件，重复归还不会凭空加货）。
+//
+// ## 为什么价格取自商品而不接受前端传的金额
+//
+// 前端传的金额是**不可信输入**。若按它建单，攻击者可以把 500 元的商品
+// 改成 1 分钱下单——而支付平台只校验「实付 = 我方订单金额」，
+// 整个链路都会认为这笔交易是对的。价格只能来自数据库。
+func (a *App) CreatePayOrderWithProduct(userID, productID int, notifyURL string) (*PayOrder, error) {
+	product, err := a.ProductByID(productID)
+	if err != nil {
+		return nil, err
+	}
+	if product == nil || product.Enabled != 1 {
+		return nil, ErrProductGone
+	}
+	// 扣库存放在标题校验之前：标题由商品名生成，不可能为空，
+	// 而「有没有货」是这个接口最可能失败的地方，越早失败代价越小
+	affected, err := a.ProductTakeStock(product.ID)
+	if err != nil {
+		return nil, err
+	}
+	if affected == 0 {
+		return nil, ErrProductSoldOut
+	}
+	// 订单标题用商品名：它会出现在支付平台的收银台与用户账单上，
+	// 「高级月卡」比「余额充值」更能让用户确认自己买对了东西
+	order, err := a.newPayOrderRow(userID, product.PriceFen, product.Name,
+		itoa(product.ID))
+	if err != nil {
+		// 建单失败必须把刚占的库存还回去，否则这份货永远卡在「已售出」状态
+		a.ProductReturnStock(product.ID)
+		return nil, err
+	}
+	if err := a.requestPayOrder(order, notifyURL); err != nil {
+		// 平台交互失败同理：订单已标 FAILED，库存也得还——
+		// 用户拿不到二维码就不可能付款，这份货应当重新可售
+		a.ProductReturnStock(product.ID)
+		return nil, err
+	}
+	return order, nil
+}
+
+// nilIfEmpty 空串写 NULL（pay_orders.product_id 是「预留位」，空串会污染查询）
+//
+// 超时归还的扫描条件里有 product_id 判断，NULL 与空串在 SQL 里语义不同
+// （NULL 不参与比较），统一写 NULL 才不会让「没挂商品」的单被误判。
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}

@@ -17,8 +17,9 @@ package app
 // 且失效是静默的——运营功能会照常暴露。现在由调用方传入探测到的
 // 后台目录名来拼接（见 httpsrv.Server.selfUseHidesAdminPath）。
 var selfUseHiddenAdminPages = map[string]bool{
-	"prices.html": true, // 费率定价
-	"redeem.html": true, // 卡密
+	"prices.html":   true, // 费率定价
+	"redeem.html":   true, // 卡密
+	"products.html": true, // 商品（自用模式没有「用户购买」这件事）
 }
 
 // SelfUseHidesAdminFile 该管理端**文件名**在自用模式下是否应视为不存在

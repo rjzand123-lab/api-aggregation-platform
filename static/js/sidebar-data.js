@@ -50,6 +50,9 @@
         // 充值/赠送/流水/封顶都在用户页的「设置」弹窗里，不再单独占一个菜单项。
         { href: 'users.html', label: '用户与资金', icon: 'users' },
         { href: 'keys.html', label: '密钥', icon: 'keys' },
+        // 商品（2026-12-03）：用户端「购买」区块的货源。放在「卡密」旁边，
+        // 两者都是「用户拿钱换额度」的入口，相邻便于对照
+        { href: 'products.html', label: '商品', icon: 'tokens' },
         { href: 'redeem.html', label: '卡密', icon: 'redeem' },
 
         { section: '运维' },
@@ -111,7 +114,10 @@
     '/user/model-price.html',
     // 管理端（相对 href）
     'prices.html',
-    'redeem.html'
+    'redeem.html',
+    // 商品（2026-12-03）：自用模式下没有「用户购买」这件事，
+    // 留着会暴露本站原本对外运营
+    'products.html'
   ];
 
   /**

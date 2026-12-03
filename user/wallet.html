@@ -49,7 +49,12 @@
 <script src="/static/js/user-wallet-checkin.js?v=2"></script>
 <script src="/static/js/user-wallet-balance-api.js?v=1"></script>
 <script src="/static/js/user-wallet-redeem.js?v=2"></script>
-<script src="/static/js/user-wallet.js?v=11"></script>
+<!-- 购买商品（2026-12-03）：主脚本只负责「有哪些商品、买哪个」，
+     下单后的支付弹窗与到账轮询在 user-wallet-shop-pay.js。
+     两个都须先于 user-wallet.js 加载：主控会在渲染时读 window.WalletShop.card()。 -->
+<script src="/static/js/user-wallet-shop-pay.js?v=1"></script>
+<script src="/static/js/user-wallet-shop.js?v=1"></script>
+<script src="/static/js/user-wallet.js?v=12"></script>
 <script src="/static/js/user-wallet-dialogs.js?v=2"></script>
 <script src="/static/js/table-scroll.js"></script>
 </body>

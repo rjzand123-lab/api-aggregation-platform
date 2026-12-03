@@ -82,4 +82,10 @@ type PayOrder struct {
 	PayURL     string // 二维码内容串（不是图片地址）
 	ExpireAt   string
 	PaidAt     string
+	// ProductID 买的商品 id（空串 = 自定义金额充值，不挂商品）
+	//
+	// 存字符串而不是 int：pay_orders.product_id 是历史遗留的 varchar(64)
+	// （当初留作「买了什么」的扩展位），改成 int 要动既有列类型，
+	// 而超时归还只需要把它解析回 id，字符串完全够用。
+	ProductID string
 }

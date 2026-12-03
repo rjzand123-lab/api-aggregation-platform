@@ -105,6 +105,13 @@ function partTag(l) {
         <p class="hint" style="margin:0;">加载中…</p>
       </div>
 
+      <!-- 购买商品（2026-12-03）：整行。商品卡是网格，塞进 grid-2 的双栏里
+           窄屏下每张卡会被压成一行两三个字，反而更难读。 -->
+      <div id="shop-box" class="card">
+        <h2>🛒 购买商品</h2>
+        <p class="hint" style="margin:0;">加载中…</p>
+      </div>
+
       <!-- 含表格的卡片一律整行：表格有最小内容宽（th nowrap），
            塞进双栏会被压窄成「横向滚动的半张表」，比纵向堆叠更难看。
            「消费统计」整块由 user-wallet-spend-tiers.js 渲染（含消费去向）。 -->
@@ -141,6 +148,19 @@ function partTag(l) {
     } else if (grantsBox) {
       grantsBox.innerHTML = '<h2>🎫 我的额度包</h2>' +
         '<p class="hint" style="margin:0;">额度包模块未加载，请强制刷新页面（Ctrl+Shift+R）后重试。</p>';
+    }
+
+    // 购买商品：异步挂载，失败只影响该卡片，不打断钱包页其余内容。
+    // 到账回调传 load：充值类商品成功后余额变了，统计条要跟着变。
+    //
+    // 与额度包同样的处理：脚本缺失时把占位换成明确提示，
+    // 不能静默跳过——那样卡片会永远停在「加载中…」，用户完全不知道发生了什么。
+    const shopBox = document.getElementById('shop-box');
+    if (window.WalletShop) {
+      window.WalletShop.mount(shopBox, load);
+    } else if (shopBox) {
+      shopBox.innerHTML = '<h2>🛒 购买商品</h2>' +
+        '<p class="hint" style="margin:0;">商品模块未加载，请强制刷新页面（Ctrl+Shift+R）后重试。</p>';
     }
 
     // 每日签到卡片：由 user-wallet-checkin.js 独立渲染（含签到交互）。
