@@ -26,6 +26,12 @@ const (
 	AuditTypeAdjust    = "adjust"     // 管理员调整（充值/赠送/扣减统一归此，方向看 amount）
 	AuditTypeConvert   = "convert"    // 额度互转（赠送↔充值，总额不变）
 	AuditTypeGrantExp  = "grant_expire" // 赠送批次到期清零（被动事件，也值得留痕）
+	// AuditTypeRecharge 在线支付到账（2026-12-03 新增）
+	//
+	// 为什么不并入 adjust：adjust 的语义是「管理员手工改的」，排查资金异常时
+	// 第一件事就是看「有多少是人工动的」。支付到账是用户自己付的钱，
+	// 混进 adjust 会让这个筛选彻底失去意义。
+	AuditTypeRecharge = "recharge"
 )
 
 // schemaMigrationAuditTables 资金审计表建表语句
@@ -40,7 +46,7 @@ var schemaMigrationAuditTables = []string{
 	`CREATE TABLE IF NOT EXISTS ` + "`balance_audit_logs`" + ` (
   ` + "`id`" + ` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   ` + "`user_id`" + ` int(10) unsigned NOT NULL COMMENT 'users.id',
-  ` + "`type`" + ` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'checkin签到 redeem卡密 adjust调整 convert互转 grant_expire赠送到期',
+  ` + "`type`" + ` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'checkin签到 redeem卡密 adjust调整 convert互转 grant_expire赠送到期 recharge在线支付',
 
   ` + "`amount`" + ` decimal(12,6) NOT NULL DEFAULT '0.000000' COMMENT '本次总余额变动额(入账正/扣减负；convert为0)',
 
