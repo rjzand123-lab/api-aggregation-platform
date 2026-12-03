@@ -99,6 +99,12 @@ func (s *Server) handlePublicExtra(w http.ResponseWriter, r *http.Request, route
 		//（真正的拦截在服务端路由层，前端隐藏只是不给人看入口）。
 		apiOK(w, map[string]any{"self_use": s.selfUseShrink(r)})
 		return
+	case "pay_notify":
+		// 支付平台回调：平台服务器直接 POST，既无 cookie 也无 CSRF token，
+		// 因此只能挂公开入口。真正的安全边界在 app.HandlePayNotify（验签 +
+		// 主动查单 + 幂等入账），不在这里。见 httpsrv/paynotify.go。
+		s.payNotify(w, r)
+		return
 	case "get_delay_token":
 		// 继续走下方逻辑
 	default:

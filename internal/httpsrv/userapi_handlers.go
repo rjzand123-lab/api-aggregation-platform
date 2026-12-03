@@ -95,6 +95,14 @@ var userHandlers = map[string]userRoute{
 	"balance":             {h: (*Server).userSourceProbe, ro: true},
 
 	// —— 钱包 / 签到 / 额度包 ——
+	// 在线支付：两条都必须 POST（见 userpay.go / paynotify.go）。
+	//
+	// pay_status 虽然名字像查询，但它会**主动调平台查单并在确认到账后写库**
+	//（标记 PAID + 入账）。因此不能标 ro：标了就等于允许 GET，而 GET 会绕过
+	// CSRF 校验——等于给了「让已登录用户被动触发一次入账」的口子。
+	"pay_create": {h: userPayHandler},
+	"pay_status": {h: userPayHandler},
+
 	"wallet":         {h: (*Server).userWallet, ro: true},
 	"wallet_day":     {h: (*Server).userWallet, ro: true},
 	"wallet_redeem":  {h: (*Server).userWallet},

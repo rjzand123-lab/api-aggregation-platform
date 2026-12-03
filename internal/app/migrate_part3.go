@@ -36,10 +36,12 @@ func (a *App) RunMigrations() {
 	failed := 0
 
 	// 建表清单 = 核心表 + 资金审计账本（auditschema.go）
-	allTables := make([]string, 0, len(schemaMigrationTables)+len(schemaMigrationAuditTables)+len(schemaMigrationContribTables))
+	allTables := make([]string, 0, len(schemaMigrationTables)+len(schemaMigrationAuditTables)+len(schemaMigrationContribTables)+len(schemaMigrationPayTables))
 	allTables = append(allTables, schemaMigrationTables...)
 	allTables = append(allTables, schemaMigrationAuditTables...)
 	allTables = append(allTables, schemaMigrationContribTables...)
+	// 在线支付订单表（migrate_orders.go）
+	allTables = append(allTables, schemaMigrationPayTables...)
 	for _, sql := range allTables {
 		table := tableNameOfCreate(sql)
 		if table == "" {
