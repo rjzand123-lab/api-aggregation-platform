@@ -10,7 +10,9 @@
           售罄的商品必须仍然可见（按钮置灰），否则用户会以为商品下架了，
           转而去找管理员问「那个高级月卡怎么没了」。
      POST /api/user.php?route=pay_create  body { product_id }
-          → { out_trade_no, amount, subject, pay_url, expire_at }
+          → { out_trade_no, order_no, amount, pay_amount, subject,
+              status, pay_url, pay_page, expire_at }
+          pay_page 是平台支付页（推荐的付款入口），pay_url 只是内容串兜底
 
    下单之后的支付弹窗与到账轮询在 user-wallet-shop-pay.js（本文件只负责
    「有哪些商品、买哪个」，不负责「怎么付款」）。

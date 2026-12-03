@@ -18,12 +18,20 @@ const (
 	PayStatusFailed   = "FAILED"
 )
 
-// errPayAmountMismatch 金额不一致（回调/查单返回的金额与订单不符）
+// errPayAmountMismatch 金额不一致（平台返回的实付金额与我方订单对不上）
 //
 // 单独一个错误值而不是每次 new：调用方（回调与轮询）需要把「金额不符」
 // 与「平台调用失败」区分开——前者说明报文有问题，必须记日志并拒绝，
 // 后者只是网络/平台抖动，重试即可。
 var errPayAmountMismatch = errors.New("金额不一致")
+
+// errPaySurchargeChanged 平台回报的附加费在两次交互间变了
+//
+// 下单时平台回报「订单金额 + 附加费 = 实付」，入账时查单/回调也回报一次。
+// 两次不一致说明通道在中间被改过配置，此时既不能按旧附加费入账、也不能
+// 静默按新的来——留给人看（记日志 + 拒绝本次），因为「用户到底该付多少」
+// 已经没有可信答案了。
+var errPaySurchargeChanged = errors.New("附加费与下单时不一致")
 
 // 建单参数约束（单位：分）
 const (
@@ -79,9 +87,23 @@ type PayOrder struct {
 	Amount     int // 分
 	Subject    string
 	Status     string
-	PayURL     string // 二维码内容串（不是图片地址）
-	ExpireAt   string
-	PaidAt     string
+	// PayURL 平台返回的支付内容串。**不保证是可跳转网址**：当面付是
+	// https://qr.alipay.com/... 内容串、微信 Native 是 weixin:// 协议，
+	// 只有电脑/手机网站支付才是跳转网址。所以前端优先跳平台支付页
+	// （payPageURL），把它当网址用只对部分渠道成立。
+	PayURL   string
+	ExpireAt string
+	PaidAt   string
+	// PayAmount 平台回报的**实付**金额（分）= 订单金额 + 附加费。
+	//
+	// 必须与 Amount（我方订单金额，也是要入账的金额）分开存：附加费是
+	// 平台按通道配的，我们既算不出也不该收进余额。两者混成一个字段的结果
+	// 就是「平台开了附加费 → 下单金额校验失败 → 全部订单下不了单」，
+	// 而平台侧订单已经建了，用户仍可能付钱（2026-12-03 修）。
+	//
+	// 为 0 表示「平台没回这个字段」（旧数据或旧平台版本），此时按
+	// Amount 处理，与改造前行为一致。
+	PayAmount int
 	// ProductID 买的商品 id（空串 = 自定义金额充值，不挂商品）
 	//
 	// 存字符串而不是 int：pay_orders.product_id 是历史遗留的 varchar(64)

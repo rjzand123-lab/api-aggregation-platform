@@ -66,13 +66,27 @@ func PayYuanToFen(s string) (int, error) {
 //
 // 解析失败就写 NULL（不阻断建单）：过期时间只用于前端倒计时与「超时不可付」
 // 的提示，真正的过期判定在平台侧。为了它让整笔单子失败是本末倒置。
-func payExpireValue(s string) any {
+//
+// ## 必须先 In(loc) 再格式化（2026-12-03 修）
+//
+// t.Format 直接丢掉时区偏移，输出的是「报文里写的那个墙上时间」。平台给的
+// 是 +08:00 时恰好等于本站本地时间，看着没问题；但一旦平台改发 UTC（Z 或
+// +00:00），同一个 Format 会把 UTC 的 12:00 存成 12:00，而库里 NOW() 是
+// 本地 20:00 —— 这笔单会被判定「已过期」，用户拿着还能付的二维码却始终
+// 被 productexpire 关掉。显式 In(loc) 让两种偏移都落到同一套本地时间上。
+//
+// loc 为空时退回 UTC（与 App.Now 的兜底一致）：单测与安装向导早期没有时区。
+func payExpireValue(s string, loc *time.Location) any {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return nil
 	}
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t.Format("2006-01-02 15:04:05")
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return nil
 	}
-	return nil
+	if loc == nil {
+		loc = time.UTC
+	}
+	return t.In(loc).Format("2006-01-02 15:04:05")
 }

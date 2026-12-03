@@ -83,16 +83,35 @@ func (s *Server) payCreate(w http.ResponseWriter, r *http.Request, uid int) {
 		apiErr(w, "下单失败，请稍后重试", 500)
 		return
 	}
-	apiOK(w, map[string]any{
+	apiOK(w, payCreateResponse(order))
+}
+
+// payCreateResponse 下单成功的响应体
+//
+// 单独一个函数只是为了让 payCreate 主流程读得完（原函数 53 行，超目标线），
+// 字段口径都写在下面这段注释里：
+//
+//	order_no   平台单号，前端用它拼支付页地址。此前没回这个字段，前端只能
+//	           拿 pay_url 当链接跳转——而文档 4.1 写明 pay_url 不保证是可
+//	           跳转网址（当面付是内容串、微信是 weixin:// 协议）
+//	amount     订单金额（入账金额）
+//	pay_amount 实付（含平台附加费）：前端展示「应付」用它，用户才不会看到
+//	           6 元、到收银台却要付 6.3 元
+//	pay_url    平台返回的支付内容串（不保证可跳转），兜底展示
+//	pay_page   平台支付页：推荐的付款入口，自动适配手机/电脑，二维码由
+//	           平台渲染，本站不生成也不需要生成二维码图片
+func payCreateResponse(order *app.PayOrder) map[string]any {
+	return map[string]any{
 		"out_trade_no": order.OutTradeNo,
+		"order_no":     order.OrderNo,
 		"amount":       order.Amount,
+		"pay_amount":   order.PayAmount,
 		"subject":      order.Subject,
 		"status":       order.Status,
-		// pay_url 是支付平台的收银台链接：前端新窗口跳转过去，
-		// 二维码由平台自己展示，本站不生成也不需要生成二维码图片
-		"pay_url":   order.PayURL,
-		"expire_at": order.ExpireAt,
-	})
+		"pay_url":      order.PayURL,
+		"pay_page":     app.PayPageURL(order.OrderNo),
+		"expire_at":    order.ExpireAt,
+	}
 }
 
 // payStatus 查询订单状态（前端轮询用）
@@ -130,6 +149,7 @@ func (s *Server) payStatus(w http.ResponseWriter, r *http.Request, uid int) {
 	}
 	apiOK(w, map[string]any{
 		"out_trade_no": order.OutTradeNo,
+		"order_no":     order.OrderNo,
 		"amount":       order.Amount,
 		"status":       order.Status,
 		"paid":         order.Status == app.PayStatusPaid,

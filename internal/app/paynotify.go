@@ -97,13 +97,17 @@ func (a *App) HandlePayNotify(body []byte) error {
 		log.Printf("pay: 回调订单不存在 out_trade_no=%s", n.OutTradeNo)
 		return errors.New("订单不存在")
 	}
-	// 回调体里的金额换算成「分」，与订单金额严格比对。
+	// 回调体里的金额换算成「分」，与**实付**金额严格比对。
 	// 这一步不能省：平台侧金额若被篡改（或报文被换单号重放），
 	// 唯一能发现的地方就是这里。
+	//
+	// 比的是 PayAmount（实付 = 订单金额 + 附加费）而不是 Amount：
+	// 平台按通道配附加费，回调回报的也是实付，拿订单金额去比必然不等。
+	// 期望值走 expectedPayFen（旧单缺 pay_amount 列时退回订单金额）。
 	notifyFen, err := PayYuanToFen(n.Amount)
-	if err != nil || notifyFen != order.Amount {
-		log.Printf("pay: 回调金额与订单不一致 out_trade_no=%s 订单=%d 回调=%q，已拒绝",
-			order.OutTradeNo, order.Amount, n.Amount)
+	if err != nil || notifyFen != expectedPayFen(order) {
+		log.Printf("pay: 回调金额与订单不一致 out_trade_no=%s 应付(含附加费)=%d 回调=%q，已拒绝",
+			order.OutTradeNo, expectedPayFen(order), n.Amount)
 		return errors.New("金额不一致")
 	}
 	return a.confirmAndSettle(client, order)
@@ -142,10 +146,13 @@ func (a *App) confirmAndSettle(client *PayClient, order *PayOrder) error {
 	if err != nil {
 		return err
 	}
-	// 状态机判定抽在 paystate.go（纯函数，可穷举单测）：
-	// 只有「本地 CREATED + 平台 PAID + 金额相等」才入账。
+	// 判据只有一个出口：paystate.go 的纯函数（可穷举单测）。
+	// 只有「本地 CREATED + 平台 PAID + 实付金额相等」才入账。
+	//
+	// 期望值取 order.PayAmount（下单时回填的实付），旧单没有该列时为 0，
+	// 由 expectedPayFen 退回订单金额——与改造前的口径一致。
 	return a.applyPayDecision(
-		paySettleDecision(order.Status, order.Amount, data.Status, data.Amount),
+		paySettleDecision(order.Status, expectedPayFen(order), data.Status, platformPayAmount(data, order.Amount)),
 		order, data.OrderNo)
 }
 

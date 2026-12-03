@@ -120,21 +120,30 @@ func (a *App) requestPayOrder(order *PayOrder, notifyURL string) error {
 		a.markPayOrderFailed(order.OutTradeNo)
 		return err
 	}
-	// 平台返回的金额必须与我们下单时一致：不一致说明中间被改过（或平台
-	// 把手续费算进了实付金额），此时既不能信也不能给用户展示一个错的二维码
-	if data.Amount != order.Amount {
+	// 平台返回的 amount 是**实付**（订单金额 + 附加费），不是订单金额。
+	// 这里只做「不能少收」的方向性校验：实付小于订单金额说明平台把我们的
+	// 金额改小了，那笔钱不该认；大于等于都是正常的附加费。
+	//
+	// 不能要求严格相等：文档七写明实付 = 商品金额 + 附加费，附加费由通道
+	// 配置决定。2026-12-03 之前的实现比的是严格相等，平台一旦给通道配了
+	// 附加费就会「所有下单都失败」，而平台侧订单已建、用户仍可能付钱。
+	// 平台未返回 amount（字段缺失）时按订单金额处理，与 platformPayAmount
+	// 的兜底口径一致——否则 0 < 订单金额会把这笔单误判成「平台改小了金额」。
+	if payFen := platformPayAmount(data, order.Amount); payFen < order.Amount {
 		a.markPayOrderFailed(order.OutTradeNo)
-		log.Printf("pay: 下单金额不一致 out_trade_no=%s 我方=%d 平台=%d，已拒绝",
-			order.OutTradeNo, order.Amount, data.Amount)
+		log.Printf("pay: 下单金额小于订单金额 out_trade_no=%s 订单=%d 平台实付=%d，已拒绝",
+			order.OutTradeNo, order.Amount, payFen)
 		return errPayAmountMismatch
 	}
 	order.OrderNo = data.OrderNo
 	order.Status = data.Status
 	order.PayURL = data.PayURL
 	order.ExpireAt = data.ExpireAt
+	order.PayAmount = platformPayAmount(data, order.Amount)
 	if _, _, err := a.DB.Exec(
-		"UPDATE pay_orders SET order_no=?, status=?, pay_url=?, expire_at=? WHERE out_trade_no=?",
-		order.OrderNo, order.Status, order.PayURL, payExpireValue(data.ExpireAt), order.OutTradeNo); err != nil {
+		"UPDATE pay_orders SET order_no=?, status=?, pay_url=?, expire_at=?, pay_amount=? WHERE out_trade_no=?",
+		order.OrderNo, order.Status, order.PayURL, payExpireValue(data.ExpireAt, a.loc),
+		order.PayAmount, order.OutTradeNo); err != nil {
 		return errors.New("保存订单失败")
 	}
 	return nil
@@ -160,7 +169,7 @@ func (a *App) PayOrderByNo(outTradeNo string) (*PayOrder, error) {
 	// product_id 必须读出来：入账后的发货分支（productdeliver.go）靠它
 	// 决定发什么货。漏读的表现是「买了高级月卡只充了余额」，且不报任何错。
 	row, err := a.DB.QueryRow(
-		"SELECT id, out_trade_no, order_no, user_id, amount, subject, status, pay_url, product_id "+
+		"SELECT id, out_trade_no, order_no, user_id, amount, pay_amount, subject, status, pay_url, product_id "+
 			"FROM pay_orders WHERE out_trade_no = ? LIMIT 1",
 		outTradeNo)
 	if err != nil || row == nil {
@@ -172,6 +181,10 @@ func (a *App) PayOrderByNo(outTradeNo string) (*PayOrder, error) {
 		OrderNo:    strOf(row, "order_no"),
 		UserID:     intOf(row, "user_id"),
 		Amount:     intOf(row, "amount"),
+		// pay_amount 必须读出来：入账时的金额比对用它（实付含附加费）。
+		// 漏读会退化成 0，而 0 在 paySettleDecision 里会被当成
+		// 「平台实付 ≠ 0」→ 每笔单都被判金额不符而拒绝入账。
+		PayAmount:  intOf(row, "pay_amount"),
 		Subject:    strOf(row, "subject"),
 		Status:     strOf(row, "status"),
 		PayURL:     strOf(row, "pay_url"),

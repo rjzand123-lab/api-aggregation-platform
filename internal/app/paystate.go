@@ -29,13 +29,42 @@ const (
 	payDecisionReject = "reject" // 金额不符：拒绝
 )
 
+// expectedPayFen 我方期望的实付金额（分）：下单时回填的实付，缺失时退回订单金额
+//
+// pay_amount 列是 2026-12-03 才加的，此前建的单一律为 0；此时按订单金额
+// 处理——正是改造前的口径，不会让历史单因为缺这一列而全部判金额不符。
+func expectedPayFen(order *PayOrder) int {
+	if order == nil {
+		return 0
+	}
+	if order.PayAmount > 0 {
+		return order.PayAmount
+	}
+	return order.Amount
+}
+
+// platformPayAmount 平台回报的实付金额（分），字段缺失时退回订单金额
+//
+// 平台的下单/查单响应里有 amount（实付 = 订单金额 + 附加费）。旧平台版本
+// 或旧数据可能不带这个字段，此时按订单金额处理——这正是改造前的行为，
+// 因此这里退回而不是报错。
+func platformPayAmount(d *PayOrderData, fallback int) int {
+	if d != nil && d.Amount > 0 {
+		return d.Amount
+	}
+	return fallback
+}
+
 // paySettleDecision 纯决策：这次查单结果该怎么处理
 //
 // 参数全部是「已从外部取回的事实」，函数本身不产生任何副作用，
 // 因此可以在单测里穷举全部状态组合。
-func paySettleDecision(localStatus string, orderAmount int, platformStatus string, platformAmount int) string {
+//
+// payAmount 是**平台回报的实付金额**（不是订单金额）：附加费是平台按通道
+// 配的，我们既算不出也不该收进余额，因此比对一律拿实付口径。
+func paySettleDecision(localStatus string, payAmount int, platformStatus string, platformAmount int) string {
 	// 金额先比：金额不对说明报文与订单对不上，任何情况下都不能入账
-	if orderAmount != platformAmount {
+	if payAmount != platformAmount {
 		return payDecisionReject
 	}
 	if platformStatus != PayStatusPaid {
@@ -66,8 +95,10 @@ func (a *App) applyPayDecision(decision string, order *PayOrder, platformOrderNo
 		// 对平台而言这不是「失败」：钱确实收到了，让它别重试，人来看
 		return nil
 	default:
-		log.Printf("pay: 查单金额与订单不一致 out_trade_no=%s 订单=%d，已拒绝",
-			order.OutTradeNo, order.Amount)
+		// 打 expectedPayFen 而不是 order.PayAmount：旧单该列为 0，
+		// 直接打会让日志显示「应付 0 元」，误导排障。
+		log.Printf("pay: 查单实付金额与订单不一致 out_trade_no=%s 应付(含附加费)=%d，已拒绝",
+			order.OutTradeNo, expectedPayFen(order))
 		return errPayAmountMismatch
 	}
 }

@@ -6,14 +6,15 @@
    展示支付链接、复制、轮询到账、到账后通知调用方刷新。
    它不关心商品长什么样、也不决定买什么。
 
-   关于二维码：本站**不需要**生成二维码。pay_url 是支付平台的收银台链接，
-   跳转过去由平台自己展示二维码（微信/支付宝的码由平台渲染）。
-   所谓「自己渲染二维码」是另一回事——那是解析收款码协议再转换，与本流程无关。
-
-   因此这里把 pay_url 当**链接**处理：新窗口跳转 + 一键复制，
-   手机端复制到浏览器、桌面端直接点开都能完成付款。
+   关于付款入口：跳的是**平台支付页** /pay/{order_no}，不是 pay_url。
+   平台文档写明 pay_url「不保证是可跳转网址」——支付宝当面付给的是
+   https://qr.alipay.com/... 内容串（需自行渲染成二维码），微信 Native
+   给的是 weixin:// 协议（浏览器直接打不开），只有电脑/手机网站支付才是
+   跳转网址。支付页按设备给对应入口（扫码 / 直接打开），两种设备都能付，
+   二维码由平台渲染，本站不生成也不需要解析任何二维码。
 
    后端：
+     POST ?route=pay_create body { product_id } → { out_trade_no, order_no, pay_page, … }
      POST ?route=pay_status body { out_trade_no } → { status, paid }
 
    依赖：window.WalletCtx、api.js、common.js（App.modal / App.copyText）
@@ -83,15 +84,22 @@ window.WalletShopPay = (() => {
    * @param {Function} onPaid 到账/关闭后的回调
    */
   function show(d, p, onPaid) {
-    const url = String(d.pay_url || '');
+    // 优先平台支付页（/pay/{order_no}）：它是唯一「两种设备都能付」的入口。
+    // pay_page 为空（老后端或平台没回单号）才退回 pay_url——那对当面付
+    // 只是内容串、对微信是 weixin:// 协议，都跳不过去，所以同时保留复制。
+    const page = String(d.pay_page || '');
+    const url = page || String(d.pay_url || '');
+    // 展示口径用实付（含平台附加费）：只显示订单金额的话，用户会看到
+    // 「应付 6 元」，到收银台却要付 6.3 元。pay_amount 缺失时退回 amount。
+    const payFen = +(d.pay_amount || d.amount || 0);
     const close = App.modal(
       '<div class="modal" style="max-width:480px;">'
       + '<button class="modal-close" data-close>×</button>'
-      + '<h3>支付 ¥' + money((+d.amount || 0) / 100, 2) + '</h3>'
+      + '<h3>支付 ¥' + money(payFen / 100, 2) + '</h3>'
       + '<p class="modal-sub">' + T(d.subject || (p && p.name) || '') + ' · 订单号 ' + T(d.out_trade_no) + '</p>'
       + '<p class="hint" style="margin:0 0 10px;">'
-      + '点击「打开支付页」前往平台收银台完成付款，二维码由支付平台展示。'
-      + '手机端可复制链接后粘贴到浏览器打开。</p>'
+      + '点击「打开支付页」前往平台收银台完成付款：电脑显示二维码供手机扫，'
+      + '手机显示「打开支付宝/微信」按钮，二维码由支付平台展示。</p>'
       + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">'
       + '<a class="btn primary" href="' + T(url || '#') + '" target="_blank" rel="noopener noreferrer"'
       + ' style="text-decoration:none;">打开支付页</a>'

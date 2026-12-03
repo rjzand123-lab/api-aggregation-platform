@@ -106,5 +106,10 @@ func (s *Scheduler) maybePayExpire() {
 	if s == nil || s.app == nil {
 		return
 	}
+	// 先查单再关单：顺序不能反。反过来的话，一笔「刚付完但回调丢了」的单
+	// 会先被关成 CLOSED，随后查单落到 payDecisionManual（钱收了只留日志，
+	// 要人工补），而先查单就能直接入账。查询条件也互斥：本函数关的是
+	// 已过期单，查单扫的是未过期单，两边不会处理同一笔。
+	s.app.PaySweepPending()
 	s.app.PayExpireOrders()
 }

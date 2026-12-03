@@ -2,7 +2,7 @@
 //
 // 平台约定：
 //
-//	基地址   http://pay.yiqion.cn
+//	基地址   https://pay.yiqion.cn（**必须 https**，见下方 payBaseURL 注释）
 //	接口     POST /api/v1/pay/create、/api/v1/pay/query、/api/v1/pay/refund
 //	金额     整数分（6 元 = 600），禁止浮点
 //	时间戳   Unix 秒，偏差 > 300 秒即拒
@@ -27,8 +27,12 @@ import (
 )
 
 // 平台接口地址与 settings 键名
+//
+// 必须 https（2026-12-03 实测）：平台对 http 回 301 → https，而 Go 跟随 301
+// 时把 POST 降级成 GET 并丢弃请求体 → 每一笔下单都回「仅支持 POST」。
+// 单测 TestPayBaseURLIsHTTPS 钉住，详见卡片「在线支付对接（协议与契约）」。
 const (
-	payBaseURL   = "http://pay.yiqion.cn"
+	payBaseURL   = "https://pay.yiqion.cn"
 	payCreateAPI = payBaseURL + "/api/v1/pay/create"
 	payQueryAPI  = payBaseURL + "/api/v1/pay/query"
 
@@ -84,6 +88,8 @@ type PayOrderData struct {
 type PayClient struct {
 	BizLine string
 	APIKey  string
+	// PayType 支付方式（alipay / wechat / alipayhk / alipayglobal）
+	PayType string
 	HTTP    *http.Client
 }
 
@@ -97,7 +103,11 @@ func (a *App) NewPayClient() (*PayClient, error) {
 	if biz == "" || key == "" {
 		return nil, payUserErr("在线支付未配置，请联系管理员")
 	}
-	return &PayClient{BizLine: biz, APIKey: key, HTTP: &http.Client{Timeout: payHTTPTimeout}}, nil
+	return &PayClient{
+		BizLine: biz, APIKey: key,
+		PayType: a.payTypeSetting(),
+		HTTP:    &http.Client{Timeout: payHTTPTimeout},
+	}, nil
 }
 
 // post 发一次签名请求并解析统一响应
@@ -163,12 +173,14 @@ type PayCreateReq struct {
 	NotifyURL  string
 }
 
-// CreateOrder 创建支付单，返回平台单号与二维码内容（pay_url）
+// CreateOrder 创建支付单，返回平台单号与支付内容串（pay_url）
 func (c *PayClient) CreateOrder(req PayCreateReq) (*PayOrderData, error) {
 	params := map[string]string{
 		"out_trade_no": req.OutTradeNo,
 		"amount":       strconv.Itoa(req.Amount),
 		"subject":      req.Subject,
+		// pay_type 显式传（平台不传时会静默回落，跨境单可能被国内渠道接走）
+		"pay_type": c.PayType,
 	}
 	// user_id / notify_url 是可选参数：为空就不写进参数表，
 	// 显式不写比传空串更贴合「可选」语义（也少一次「空值是否被排除」的推理）
