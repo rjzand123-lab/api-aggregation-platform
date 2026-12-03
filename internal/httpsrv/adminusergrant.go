@@ -21,11 +21,10 @@
 package httpsrv
 
 import (
-	"net/http"
-	"strings"
-	"time"
 	"aiapigo/internal/app"
 	"aiapigo/internal/app/usergrant"
+	"net/http"
+	"strings"
 )
 
 // adminUserGrant 用户额外额度管理
@@ -66,9 +65,9 @@ func (s *Server) grantGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiOK(w, map[string]any{
-		"grant":     s.grantView(uid, s.App.UserGrantSet(uid)),
-		"batches":   s.grantBatchesView(uid),
-		"level":     appInt(user, "level"),
+		"grant":      s.grantView(uid, s.App.UserGrantSet(uid)),
+		"batches":    s.grantBatchesView(uid),
+		"level":      appInt(user, "level"),
 		"level_name": app.LevelName(appInt(user, "level")),
 		// 该等级本身的档位掩码：前端据此把「本来就有」的档位置灰，
 		// 只让管理员勾选「额外」那几档，避免误以为赠送了更多权限
@@ -176,6 +175,12 @@ func (s *Server) grantSave(w http.ResponseWriter, r *http.Request) {
 	if g.Remark == "" {
 		g.Remark = cur.Remark // 没传备注就保留原备注，避免保存一次就丢
 	}
+	// 没传 kind 就保留原值，理由同 remark：老前端不带这个字段，
+	// 若按「不传=赠送」处理，管理员改一次有效期就会把付费包悄悄降成赠送，
+	// 用户限速跟着掉，而界面上什么提示都没有。
+	if _, ok := body["kind"]; !ok || strings.TrimSpace(strOf(body, "kind")) == "" {
+		g.Kind = cur.Kind
+	}
 	if v, ok := body["enabled"]; ok && v != nil {
 		g.Enabled = appInt(body, "enabled") == 1
 	}
@@ -188,66 +193,6 @@ func (s *Server) grantSave(w http.ResponseWriter, r *http.Request) {
 		"grant":   s.grantView(uid, s.App.UserGrantSet(uid)),
 		"batches": s.grantBatchesView(uid),
 	})
-}
-
-// parseGrantFields 解析并校验档位/额度/扣费/有效期（add 与 save 共用）
-//
-// 校验失败时已写好错误响应并返回 ok=false，调用方直接 return。
-func (s *Server) parseGrantFields(w http.ResponseWriter, body map[string]any, uid int) (*usergrant.Grant, bool) {
-	mask := appInt(body, "tier_mask")
-	// 允许 bit0-3（免费/中等/高级/付费）+ bit4（反代）。
-	// 超范围**拒绝**而不是截断：截断会把 0b111111 悄悄变成 0b11111，
-	// 管理员以为设成功了，实际少了档位。bit5+ 仍属非法。
-	if mask < 0 || mask&^app.GrantMaskAll != 0 {
-		apiErr(w, "档位掩码包含非法位（只允许 免费/中等/高级/付费/反代）", 400)
-		return nil, false
-	}
-	if mask == 0 {
-		apiErr(w, "请至少勾选一个档位", 400)
-		return nil, false
-	}
-
-	tokenLimit := appInt(body, "token_limit")
-	if tokenLimit < 0 {
-		apiErr(w, "token 额度不能为负数", 400)
-		return nil, false
-	}
-
-	deductMode := usergrant.NormalizeDeductMode(appInt(body, "deduct_mode"))
-
-	// 有效期：前端传 expire_days（天数，0=永不过期），后端换算成绝对时间。
-	// 也接受直接传 expire_at（便于脚本精确指定），两者都不传则默认 7 天。
-	expireAt := strings.TrimSpace(strOf(body, "expire_at"))
-	if expireAt == "" {
-		days := usergrant.DefaultExpireDays
-		if v, ok := body["expire_days"]; ok && v != nil {
-			days = appInt(body, "expire_days")
-		}
-		if days < 0 {
-			days = 0
-		}
-		// 上限 10 年：防止误填超大天数写出溢出/无意义日期
-		if days > 3650 {
-			days = 3650
-		}
-		if days > 0 {
-			expireAt = s.App.Now().AddDate(0, 0, days).Format("2006-01-02 15:04:05")
-		}
-	} else if _, err := time.ParseInLocation("2006-01-02 15:04:05", expireAt, s.App.Now().Location()); err != nil {
-		// 也接受纯日期（前端 date 控件可能只给 YYYY-MM-DD）
-		if _, err2 := time.ParseInLocation("2006-01-02", expireAt, s.App.Now().Location()); err2 != nil {
-			apiErr(w, "到期时间格式必须是 YYYY-MM-DD 或 YYYY-MM-DD HH:MM:SS", 400)
-			return nil, false
-		}
-	}
-
-	return &usergrant.Grant{
-		UserID:     uid,
-		TierMask:   mask,
-		TokenLimit: int64(tokenLimit),
-		DeductMode: deductMode,
-		ExpireAt:   expireAt,
-	}, true
 }
 
 // findBatch 在用户的批次里找指定 id（找不到返回 nil）

@@ -17,15 +17,14 @@
 package usergrant
 
 import (
-	"encoding/json"
-	"strconv"
-	"time"
 	"aiapigo/internal/mydb"
+	"encoding/json"
+	"time"
 )
 
 // Store 额外额度存储（依赖注入 App 的 DB / 缓存，避免包间循环引用）
 type Store struct {
-	DB    *mydb.Pool
+	DB *mydb.Pool
 	// L1 进程内缓存（由 app 包注入，实现见 app.ttlCache）
 	L1Cache L1
 	// Redis 缓存（可为 nil，nil 时只用 L1 + DB）
@@ -49,13 +48,10 @@ type Redis interface {
 }
 
 const (
-	l1TTL   = 3 * time.Second
-	redisTTL = 5
+	l1TTL          = 3 * time.Second
+	redisTTL       = 5
 	cacheKeyPrefix = "grant:user:"
 )
-
-// cacheKey 某用户的额度缓存键
-func cacheKey(userID int) string { return cacheKeyPrefix + strconv.Itoa(userID) }
 
 // GetSet 读取某用户的**全部**额度批次
 //
@@ -95,8 +91,10 @@ func (s *Store) GetSet(userID int) *GrantSet {
 	if s.DB == nil {
 		return NewGrantSet(nil)
 	}
+	// kind 必须带上：限速判定（app/rpmtier.go）要区分赠送/付费，
+	// 漏读会让所有付费包都被当成赠送 → 付费用户永远拿不到应有的限速。
 	rows, err := s.DB.Query(
-		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, remark
+		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, kind, remark
 		 FROM user_extra_grant_batches WHERE user_id = ? ORDER BY id ASC`, userID)
 	if err != nil {
 		// 查库失败按「无额度」处理：出错方向永远是「少放行」，
@@ -161,8 +159,11 @@ func grantFromRow(row map[string]any) *Grant {
 		TokenLimit: asInt64(row["token_limit"]),
 		TokenUsed:  asInt64(row["token_used"]),
 		DeductMode: NormalizeDeductMode(asInt(row["deduct_mode"])),
-		Enabled:    asInt(row["enabled"]) == 1,
-		Remark:     asString(row["remark"]),
+		// 列缺失/空串一律回落 gift（NormalizeGrantKind 内收口）：
+		// 迁移未跑完或老缓存里没有该字段时，方向必须是「不提速」。
+		Kind:    NormalizeGrantKind(asString(row["kind"])),
+		Enabled: asInt(row["enabled"]) == 1,
+		Remark:  asString(row["remark"]),
 	}
 	if v := row["expire_at"]; v != nil {
 		g.ExpireAt = asString(v)

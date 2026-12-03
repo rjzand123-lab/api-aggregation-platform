@@ -30,9 +30,10 @@ func (s *Store) AddBatch(g *Grant) error {
 	}
 	_, _, err := s.DB.Exec(
 		`INSERT INTO user_extra_grant_batches
-			(user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, remark)
-		 VALUES (?,?,?,?,?,?,?,?)`,
-		g.UserID, g.TierMask, g.TokenLimit, g.TokenUsed, int(g.DeductMode), expire, enabled,
+			(user_id, tier_mask, token_limit, token_used, deduct_mode, kind, expire_at, enabled, remark)
+		 VALUES (?,?,?,?,?,?,?,?,?)`,
+		g.UserID, g.TierMask, g.TokenLimit, g.TokenUsed, int(g.DeductMode),
+		NormalizeGrantKind(g.Kind), expire, enabled,
 		truncate(g.Remark, 200))
 	if err != nil {
 		return err
@@ -57,11 +58,13 @@ func (s *Store) UpdateBatch(g *Grant) error {
 	if strings.TrimSpace(g.ExpireAt) != "" {
 		expire = strings.TrimSpace(g.ExpireAt)
 	}
+	// kind 一并写：管理员把「赠送」改成「付费」是本次改造的常规操作
+	// （用户补款后升级为付费包），漏写会让界面上的改动静默失效。
 	if _, _, err := s.DB.Exec(
 		`UPDATE user_extra_grant_batches
-		 SET tier_mask = ?, token_limit = ?, deduct_mode = ?, expire_at = ?, enabled = ?, remark = ?
+		 SET tier_mask = ?, token_limit = ?, deduct_mode = ?, kind = ?, expire_at = ?, enabled = ?, remark = ?
 		 WHERE id = ?`,
-		g.TierMask, g.TokenLimit, int(g.DeductMode), expire, enabled,
+		g.TierMask, g.TokenLimit, int(g.DeductMode), NormalizeGrantKind(g.Kind), expire, enabled,
 		truncate(g.Remark, 200), g.ID); err != nil {
 		return err
 	}

@@ -10,6 +10,18 @@ import (
 	"strings"
 )
 
+// ---------------------------------------------------------------- 缓存键
+
+// cacheKey 某用户的额度缓存键
+func cacheKey(userID int) string { return cacheKeyPrefix + strconv.Itoa(userID) }
+
+// CacheKey 导出给包外使用（测试注入与排障时手工定位缓存）
+//
+// 为什么必须导出而不是让调用方自己拼字符串：键格式一旦变化（改前缀、
+// 加租户维度），所有拼字面量的地方会静默失效——读不到缓存就退回查库，
+// 在测试里表现为「明明塞了额度却读不到」，排查成本很高。
+func CacheKey(userID int) string { return cacheKey(userID) }
+
 // ---------------------------------------------------------------- 值转换
 
 func asInt(v any) int {

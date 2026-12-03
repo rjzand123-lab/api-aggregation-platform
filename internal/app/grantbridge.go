@@ -25,13 +25,23 @@ import (
 //
 // 不缓存 Store 实例：它只持有指针，重复构造不产生分配压力，
 // 而缓存实例会在 App 的 DB/Redis 被替换（如测试注入）后指向旧对象。
+//
+// **为什么 nil 时传 nil 接口而不是包一层适配器**（2026-12-03 修）：
+// redisAdapter{a.Redis} 是一个**非 nil 的接口值**，即使 a.Redis 为 nil，
+// Store 里 `if s.Redis != nil` 也会判真，然后调用 nil *Pool 的方法 → panic。
+//
+// 以前这条路径只在「用户有额度」时才被走到，影响面小；现在限速判定
+// （rpmtier.go）**每个请求**都要读额度集合，Redis 未就绪就会让全站 500。
+// 语义上也该如此：Store 的 nil 判断本来就是为「缓存不可用则退化为查库」准备的。
 func (a *App) grantStore() *usergrant.Store {
-	return &usergrant.Store{
-		DB:      a.DB,
-		L1Cache: l1Adapter{a.l1},
-		Redis:   redisAdapter{a.Redis},
-		Now:     a.Now,
+	s := &usergrant.Store{DB: a.DB, Now: a.Now}
+	if a.l1 != nil {
+		s.L1Cache = l1Adapter{a.l1}
 	}
+	if a.Redis != nil {
+		s.Redis = redisAdapter{a.Redis}
+	}
+	return s
 }
 
 // UserGrantSet 读取某用户的**全部**额度批次（含已失效的）
@@ -122,7 +132,6 @@ func (a *App) UserRelayAllowed(userID int) bool {
 	}
 	return a.UserExtraRelayAllowed(userID)
 }
-
 
 // EffectiveUserTierMaskFor 某用户等级 + 额外额度合并后的档位掩码
 //

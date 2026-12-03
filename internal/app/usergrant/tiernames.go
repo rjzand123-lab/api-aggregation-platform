@@ -32,6 +32,13 @@ var tierNames = []string{"初级", "中级", "高级", "最高"}
 // 这里本地定义是因为 usergrant 包不能 import app（会循环引用）。
 const RelayBit = 1 << 3
 
+// TierMaskMaxTier 额度包可授予的最高档位序号（bit0-3 四档，3 = 最高）
+//
+// 与 app.GrantMaskAll（15）一致，本地重复一份是因为本包不能 import app
+// （会循环引用）。bit4 是专享位，由贡献者身份派生，额度里不允许出现，
+// 因此档位序号的合法上界就是 3（见 grantset_tier.go 的 MaskMaxTier）。
+const TierMaskMaxTier = 3
+
 // MaskTierNames 把档位掩码转成可读文案，如 6 → "中级+高级"
 //
 // **2026-11-27 变更**：不再单独输出「反代」。
@@ -51,4 +58,3 @@ func MaskTierNames(mask int) string {
 	}
 	return strings.Join(out, "+")
 }
-

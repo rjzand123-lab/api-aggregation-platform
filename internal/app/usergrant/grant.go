@@ -81,13 +81,18 @@ func (m DeductMode) RateFactor() float64 {
 type Grant struct {
 	ID         int
 	UserID     int
-	TierMask   int    // 本份开放的档位（bit0=免费 bit1=中等 bit2=高级 bit3=付费 bit4=反代）
-	TokenLimit int64  // token 总额度，0 = 不限量
-	TokenUsed  int64  // 已用 token
+	TierMask   int   // 本份开放的档位（bit0=免费 bit1=中等 bit2=高级 bit3=付费 bit4=反代）
+	TokenLimit int64 // token 总额度，0 = 不限量
+	TokenUsed  int64 // 已用 token
 	DeductMode DeductMode
-	ExpireAt   string // 到期时间（站内时区 YYYY-MM-DD HH:MM:SS），空 = 永不过期
-	Enabled    bool
-	Remark     string // 备注：便于区分「哪一批是哪次赠送」
+	// Kind 本份额度是赠送还是付费（GrantKindGift / GrantKindPaid）
+	//
+	// 只影响**限速**：赠送包不提升限速档位，付费包按 TierMask 提升
+	// （见 app/rpmtier.go）。权限、扣费模式、有效期与它无关。
+	Kind     string
+	ExpireAt string // 到期时间（站内时区 YYYY-MM-DD HH:MM:SS），空 = 永不过期
+	Enabled  bool
+	Remark   string // 备注：便于区分「哪一批是哪次赠送」
 }
 
 // RemainingTokens 剩余 token；不限量时返回 -1
@@ -111,6 +116,11 @@ func (g *Grant) RemainingTokens() int64 {
 // Unlimited 是否不限量
 func (g *Grant) Unlimited() bool {
 	return g != nil && g.TokenLimit <= 0
+}
+
+// IsPaid 本份额度是否为付费包（空 Kind 按赠送处理，与列默认值一致）
+func (g *Grant) IsPaid() bool {
+	return g != nil && NormalizeGrantKind(g.Kind) == GrantKindPaid
 }
 
 // Exhausted 额度是否已用尽

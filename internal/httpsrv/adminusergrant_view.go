@@ -23,26 +23,26 @@ import (
 // 口径不一致（例如前端用浏览器本地时间判过期，跨时区就错）。
 func (s *Server) grantView(uid int, gs *usergrant.GrantSet) map[string]any {
 	out := map[string]any{
-		"exists":       false,
-		"batch_count":  0,
-		"active_count": 0,
-		"tier_mask":    0,
-		"tier_names":   "",
-		"token_limit":  0,
-		"token_used":   0,
-		"token_remain": 0,
-		"unlimited":    false,
-		"percent":      0,
-		"deduct_mode":  int(usergrant.DefaultDeductMode),
-		"deduct_name":  usergrant.DeductModeName(usergrant.DefaultDeductMode),
-		"expire_at":    "",
+		"exists":          false,
+		"batch_count":     0,
+		"active_count":    0,
+		"tier_mask":       0,
+		"tier_names":      "",
+		"token_limit":     0,
+		"token_used":      0,
+		"token_remain":    0,
+		"unlimited":       false,
+		"percent":         0,
+		"deduct_mode":     int(usergrant.DefaultDeductMode),
+		"deduct_name":     usergrant.DeductModeName(usergrant.DefaultDeductMode),
+		"expire_at":       "",
 		"earliest_expire": "",
-		"enabled":      false,
-		"expired":      false,
-		"exhausted":    false,
+		"enabled":         false,
+		"expired":         false,
+		"exhausted":       false,
 		// status 取值：none 无额度 / off 已停用 / expired 已过期 /
 		// exhausted 已用尽 / active 生效中
-		"status": "none",
+		"status":      "none",
 		"status_name": "未设置",
 	}
 	if gs == nil || gs.Len() == 0 {
@@ -158,16 +158,21 @@ func (s *Server) grantBatchesView(uid int) []map[string]any {
 			status, statusName = "exhausted", "已用尽"
 		}
 		out = append(out, map[string]any{
-			"id":          g.ID,
-			"tier_mask":   g.TierMask,
-			"tier_names":  usergrant.MaskTierNames(g.TierMask),
-			"token_limit": g.TokenLimit,
-			"token_used":  g.TokenUsed,
+			"id":           g.ID,
+			"tier_mask":    g.TierMask,
+			"tier_names":   usergrant.MaskTierNames(g.TierMask),
+			"token_limit":  g.TokenLimit,
+			"token_used":   g.TokenUsed,
 			"token_remain": remain,
-			"unlimited":   g.Unlimited(),
-			"percent":     pct,
-			"deduct_mode": int(g.DeductMode),
-			"deduct_name": usergrant.DeductModeName(g.DeductMode),
+			"unlimited":    g.Unlimited(),
+			"percent":      pct,
+			"deduct_mode":  int(g.DeductMode),
+			"deduct_name":  usergrant.DeductModeName(g.DeductMode),
+			// 赠送/付费：只有付费包会提升限速（见 app/rpmtier.go），
+			// 界面上必须能看出这一批是哪种，否则管理员无从判断
+			// 「为什么这个用户的限速没变」。
+			"kind":        g.Kind,
+			"kind_name":   usergrant.GrantKindName(g.Kind),
 			"expire_at":   g.ExpireAt,
 			"enabled":     g.Enabled,
 			"expired":     expired,
@@ -177,89 +182,6 @@ func (s *Server) grantBatchesView(uid int) []map[string]any {
 			"remark":      g.Remark,
 			"created_at":  "", // 需要时再补；当前表有该列但 Grant 未取，避免多一次转换
 		})
-	}
-	return out
-}
-
-// grantStatusByUser 批量查所有用户的额度状态（用户列表用）
-//
-// 为什么单独一次全表查而不是逐用户调 UserGrantSet：用户列表可能有几百行，
-// 逐用户查会变成 N+1（即使有缓存，首次加载仍会打几百次 DB）。
-// 全表查一次然后内存分组，是列表页的正确做法。
-//
-// 返回 map[userID]map[...]，缺失的用户就是「没有额度」。
-//
-// 多批次：同一用户的多行先分组，再按「有效批次」聚合出状态。
-// 状态判定与 grantView 保持同一口径（生效中优先，其次按失效原因）。
-func (s *Server) grantStatusByUser() map[int]map[string]any {
-	out := map[int]map[string]any{}
-	if s.App.DB == nil {
-		return out
-	}
-	rows, err := s.App.DB.Query(
-		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled
-		 FROM user_extra_grant_batches`)
-	if err != nil {
-		// 表还没建（迁移未跑）时不能 500 掉整个用户列表：额度标识只是附加信息
-		return out
-	}
-	now := s.App.Now()
-	grouped := map[int][]*usergrant.Grant{}
-	order := make([]int, 0, 16)
-	for _, row := range rows {
-		uid := intOfAny(row, "user_id")
-		if uid <= 0 {
-			continue
-		}
-		g := &usergrant.Grant{
-			ID:         intOfAny(row, "id"),
-			UserID:     uid,
-			TierMask:   intOfAny(row, "tier_mask"),
-			TokenLimit: int64(intOfAny(row, "token_limit")),
-			TokenUsed:  int64(intOfAny(row, "token_used")),
-			DeductMode: usergrant.NormalizeDeductMode(intOfAny(row, "deduct_mode")),
-			Enabled:    intOfAny(row, "enabled") == 1,
-		}
-		if v := row["expire_at"]; v != nil {
-			g.ExpireAt = strOf(row, "expire_at")
-		}
-		if _, seen := grouped[uid]; !seen {
-			order = append(order, uid)
-		}
-		grouped[uid] = append(grouped[uid], g)
-	}
-
-	for _, uid := range order {
-		gs := usergrant.NewGrantSet(grouped[uid])
-		act := gs.Active(now)
-		status, statusName := "active", "生效中"
-		if len(act) == 0 {
-			anyEnabled, anyUnexpired := false, false
-			for _, g := range grouped[uid] {
-				if g.Enabled {
-					anyEnabled = true
-					if !g.Expired(now) {
-						anyUnexpired = true
-					}
-				}
-			}
-			switch {
-			case !anyEnabled:
-				status, statusName = "off", "已停用"
-			case !anyUnexpired:
-				status, statusName = "expired", "已过期"
-			default:
-				status, statusName = "exhausted", "已用尽"
-			}
-		}
-		out[uid] = map[string]any{
-			"status":       status,
-			"status_name":  statusName,
-			"tier_names":   usergrant.MaskTierNames(gs.TierMask(now)),
-			"token_remain": gs.RemainingTokens(now),
-			"batch_count":  gs.Len(),
-			"active_count": len(act),
-		}
 	}
 	return out
 }
