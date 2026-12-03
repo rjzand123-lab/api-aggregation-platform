@@ -1,0 +1,78 @@
+---
+kind: cross_cutting
+name: Anthropic 端点计费
+category: cross_cutting
+scope:
+    - 'internal/httpsrv/chat_part3.go'
+    - 'internal/httpsrv/anthropicfail.go'
+    - 'internal/httpsrv/anthropicbill.go'
+source_files:
+    - internal/httpsrv/anthropicbill.go
+    - internal/httpsrv/chat_part3.go
+    - internal/httpsrv/anthropicfail.go
+    - internal/httpsrv/chat_part2.go
+    - internal/app/logging_part3.go
+    - internal/app/response.go
+---
+
+## 结论
+
+`/v1/messages`（Anthropic 协议）的**两条成功路径都必须扣费**，且计费出口
+与 chat 端点共用同一个 `finishLog`：
+
+| 路径 | 计费点 | usage 来源 |
+|---|---|---|
+| 非流式 | `anthropicWriteSuccess` 的 else 分支 | 上游 chat 响应体的 `usage` |
+| 流式 | `anthropicStream` 收尾后 | `StreamOutcome.Usage`（管道从末帧采集） |
+| 失败（流内错误 / 读流中断） | **不计费** | — |
+
+### 缺陷历史（2026-12-03 修复）
+
+改造前 Anthropic 端点整条成功路径都不调 `BillingCharge`：用户只要把 SDK 的
+base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一分钱不花**。
+这不是理论风险，是直接的收入损失——所以它必须与 chat 端点走同一个出口，
+而不是"再写一份计费调用"。
+
+### 为什么必须复用 finishLog 而不是自己调 BillingCharge
+
+`finishLog`（`chat_part2.go`）在调 `BillingCharge` 前做了三件事，任何一件漏掉
+都会让账目与 chat 端点分叉：
+
+1. `billModel = SourceRequestModelName(res.Source, model)` —— 按**源内真实模型名**
+   计价，别名只对外展示。自己传 `model` 会让「同一真模型走不同别名」按两套价算。
+2. `keyID = intOfAny(res.SourceKey, "id")` —— 贡献者用自己的上游账号时只收平台
+   服务费（×0.1），不传就按全价扣。
+3. `stream` 透传 —— 只有流式才允许把余额扣成负数（透支口径）。
+
+因此 `anthropicbill.go` 只包一层变量 `anthropicBill` 指向 `finishLog`，
+不复制逻辑。
+
+### usage 口径
+
+- 非流式：解析**上游 chat 响应体**的 `usage`，用 `app.ExtractUsageTokens`。
+  不能从转换后的 Anthropic 体重取——转换会把 `prompt_tokens` 改名成
+  `input_tokens`，且缓存字段可能被丢掉，两边会算出两个不同的数。
+- 流式：`StreamOutcome.Usage`，由 `app.collectFrameMetrics` 从末帧采集
+  （chat 帧的 `usage`，或 Anthropic `message_delta` 的 `usage`）。
+- **上游没给 usage 时按零用量照记**，与 chat 端点一致：零用量不是"不调用计费"，
+  而是"这次没有量"。若改成直接 return，上游漏报 usage 就等于免费。
+
+### 为什么计费放在响应之后
+
+与 `finishLog` 的既有约定一致：响应字节已经写给客户端，扣费/写日志失败都不能
+再改变客户端看到的东西。所以调用点都排在 `WriteJSONRaw` / 流式收尾**之后**。
+
+## 测试
+
+`internal/httpsrv/anthropicbill_test.go`（`.gitignore` 忽略 `_test.go`，本地跑）：
+
+- 非流式成功计费一次，usage 取自上游响应体，`stream=false`
+- 流式成功计费一次，usage 取自末帧，`stream=true`
+- 流式失败（读流中断）**一次都不调用**
+- 无 usage 的成功响应仍走计费（零用量）
+
+## 关联
+
+- 计费实现与折扣/额度包口径见 `internal/app/logging_part3.go` 的 `BillingCharge`
+- 流式透支限制器见「流式透支掐断与余额下限」
+- 失败错误形状见「上游错误码与对外错误契约」

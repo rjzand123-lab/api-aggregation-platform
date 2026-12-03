@@ -11,17 +11,27 @@ import (
 // anthropicWriteSuccess 成功路径输出（流式转发 / 非流式协议转换）
 func (s *Server) anthropicWriteSuccess(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, stream bool) {
 	if stream && at.StreamBody != nil {
+		// 计费在 anthropicStream 内部收尾：usage 只有读完流才知道
 		s.anthropicStream(w, res, at, model, c)
 		return
 	}
 	// 非流式：chat → anthropic 形状
 	var up map[string]any
-	if err := json.Unmarshal(at.Body, &up); err != nil {
+	var usage app.Usage
+	if err := json.Unmarshal(at.Body, &up); err == nil {
+		// usage 必须从**上游 chat 响应体**取，而不是从转换后的 Anthropic 体：
+		// 转换会把 prompt_tokens 改名成 input_tokens 且缓存字段可能被丢掉，
+		// 用转换后的体重算会与 chat 端点算出两个不同的数。
+		usage = app.ExtractUsageTokens(up["usage"])
+		out, _ := json.Marshal(app.ChatToAnthropicResponse(up))
+		WriteJSONRaw(w, http.StatusOK, out)
+	} else {
+		// 上游返回的不是 JSON：原样透传（与 chat 端点同口径），
+		// 此时解析不出 usage，按零用量记账——不是「不计费」，只是这次没有量。
 		WriteJSONRaw(w, at.HTTP, at.Body)
-		return
 	}
-	out, _ := json.Marshal(app.ChatToAnthropicResponse(up))
-	WriteJSONRaw(w, http.StatusOK, out)
+	// 响应已发出后才计费：扣费失败/写日志失败都不能再影响客户端
+	anthropicBill(s, res, at, model, false, usage)
 }
 
 // anthropicFailLog 失败时写日志

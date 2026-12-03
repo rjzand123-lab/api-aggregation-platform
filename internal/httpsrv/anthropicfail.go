@@ -107,15 +107,16 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 	}
 	// 透支限制器与 chat 端点同口径（Anthropic 端点此前漏挂会让用户
 	// 换一个端点就能无限透支，与「余额门只在 chat 上生效」是同一类缺陷）。
-	//
-	// 已知缺口（不在本次范围）：本端点整条成功路径都不调 BillingCharge，
-	// 所以掐断后不会有对应扣费——那是 Anthropic 端点计费缺失的既有问题，
-	// 与本限制器无关。挂上限制器仍然有价值：至少不会无限送出内容。
 	guard := s.App.StreamOverdraftGuard(c, intOfAny(res.Source, "id"), app.SourceRequestModelName(res.Source, model))
 	out := app.PipeStreamRep(w, flusher, at.StreamBody, false, true,
 		strings.ToLower(strOf(res.Source, "protocol")), model, nil, guard)
 	at.StreamBody.Close()
 	if !streamFailed(out) {
+		// 成功才计费：usage 由管道从上游末帧采集（chat 帧的 usage，
+		// 或 Anthropic message_delta 的 usage，见 app.collectFrameMetrics）。
+		// 上游没给 usage 时 out.Usage 为零值，与 chat 端点完全一致——
+		// 那条路径也是零值照记（价格算出来是 0，但额度包照扣）。
+		anthropicBill(s, res, at, model, true, out.Usage)
 		return false
 	}
 	code := streamFailCode(at)
