@@ -38,11 +38,10 @@ const SourceModalRelayEntryFrag1 = (() => {
                 <option value="0" ${!src || +src.tier === 0 ? 'selected' : ''}>初级模型（初级密钥可调）</option>
                 <option value="1" ${src && +src.tier === 1 ? 'selected' : ''}>中级模型（中级密钥可调）</option>
                 <option value="2" ${src && +src.tier === 2 ? 'selected' : ''}>高级模型（高级密钥可调）</option>
-                <option value="3" ${src && +src.tier === 3 ? 'selected' : ''}>最高模型（最高级密钥可调）</option>
-                <option value="4" ${src && +src.tier === 4 ? 'selected' : ''}>最高（反代渠道，仅最高级密钥可调）</option>
+                <option value="3" ${!src || +src.tier >= 3 ? 'selected' : ''}>最高模型（最高级密钥可调）</option>
               </select>
-              <p class="fld-hint">反代渠道通常选「最高（反代渠道）」：tier=4 只对反代/全权限/超级密钥开放。
-                改成 0~3 会让该渠道对相应档位的普通密钥也开放，请确认后再改。</p>
+              <p class="fld-hint">2026-12-03 起反代渠道不再是独立档位，就是普通源，按档位选即可（通常选「最高」）。
+                存量 tier=4 的源已自动并入最高档。</p>
             </div>
             <label class="fcheck"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该渠道</label>
           </div>`)}

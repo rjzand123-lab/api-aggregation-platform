@@ -8,10 +8,11 @@ const AdminCommon = (() => {
 
   const badge = (ok) => ok ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>';
   // 档位徽标（api_sources.tier）。文案与后端 app.TierName 逐字一致：
-  // 0初级 1中级 2高级 3专享 4最高(反代渠道)。2026-11-27 更名，数值未变。
+  // 0初级 1中级 2高级 3最高。2026-12-03 起反代不再是第五档，
+  // 源档位只有 0..3；历史值 4 按 3 显示（迁移会改写存量数据）。
   const tierBadge = t => {
-    const map = [['badge ok', '初级'], ['badge mid', '中级'], ['badge err', '高级'], ['badge warn', '最高'], ['badge on', '最高（反代）']];
-    const [cls, name] = map[t] || map[0];
+    const map = [['badge ok', '初级'], ['badge mid', '中级'], ['badge err', '高级'], ['badge warn', '最高']];
+    const [cls, name] = map[t] || map[3];
     return '<span class="badge ' + cls + '">' + name + '</span>';
   };
   // 密钥类型徽标（client_keys.key_type 历史兼容值）。新数据走 KeyTiers.describe，

@@ -50,37 +50,18 @@ const SourceModalResourceForm = (() => {
       </section>`;
     // 模型分类（源档位）下拉：**只有 4 档**，与后端 app.TierName 逐字一致。
     //
-    // 2026-11-27 修正（需求：「只有初级，中级，高级，最高=反代，一共只有4个等级」）：
-    // 旧版有 5 项，把 tier=3 叫「专享模型」、tier=4 叫「最高（反代渠道）」，
-    // 于是「源」凭空多出第五档。而「专享」本该只属于**密钥档位**
-    // （前端 KeyTiers.TIERS = 初级/中级/高级/专享），源与密钥是两套名字。
-    // 现在：tier 0/1/2/3 = 初级/中级/高级/最高，tier=4 只作为「最高档的
-    // 反代形态」存在（权限等同最高，保留来源标记），普通源弹窗不展示它。
+    // 2026-12-03：反代不再是第五档，tier 只有 0..3。
+    // 存量 tier=4 由启动迁移改写成 3，后端保存时也会把 4 夹紧成 3，
+    // 所以这里不再需要「存量 4 的兜底选项」。
     const tierField = `
       <div class="fld"><label>模型分类 <span class="fld-tip">决定哪个档位的密钥可调用</span></label>
         <select name="tier">
           <option value="0" ${!src || +src.tier === 0 ? 'selected' : ''}>初级模型（初级密钥可调）</option>
           <option value="1" ${src && +src.tier === 1 ? 'selected' : ''}>中级模型（中级密钥可调）</option>
           <option value="2" ${src && +src.tier === 2 ? 'selected' : ''}>高级模型（高级密钥可调）</option>
-          <option value="3" ${src && +src.tier === 3 ? 'selected' : ''}>最高模型（最高级密钥可调）</option>
-          ${legacyRelayTierOption(src)}
+          <option value="3" ${!src || +src.tier >= 3 ? 'selected' : ''}>最高模型（最高级密钥可调）</option>
         </select>
       </div>`;
-
-    /**
-     * 存量 tier=4 的普通源：保留一项「最高（反代）」并选中。
-     *
-     * 为什么必须留这个兜底（否则是权限事故）：tier=4 只对反代/全权限/超级密钥
-     * 开放。若下拉里没有 4 这一项，浏览器会默认选中第一个选项（初级），
-     * 管理员哪怕只改了个名称点保存，也会把 tier 从 4 写成 0 ——
-     * 这个源就对所有低级密钥敞开了，属于静默的越权。
-     *
-     * 只在**编辑一个已经是 4 的源**时出现，新增时看不到（新源请用反代渠道页）。
-     */
-    function legacyRelayTierOption(s) {
-      if (!s || +s.tier !== 4) return '';
-      return '<option value="4" selected>最高（反代渠道，仅最高级密钥可调）</option>';
-    }
 
     return `
       <div class="modal modal-src">

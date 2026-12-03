@@ -123,6 +123,15 @@ func (a *App) RunMigrations() {
 		} else if ran {
 			log.Printf("migrate: 等级已压缩为四级（初级/中级/高级/最高），共调整 %d 个用户", n)
 		}
+		// 反代档位并入最高档（幂等，settings 标记 tier_relay_merge_v1）。
+		//
+		// 反代不再是第五档：源档位只有 0/1/2/3。存量 tier=4 改写成 3，
+		// 否则列表页会继续显示一个前端已经没有的档位名。
+		if ran, n, err := a.MigrateTierRelayToMax(); err != nil {
+			log.Printf("migrate: 反代档位合并迁移失败（下次启动重试）: %v", err)
+		} else if ran {
+			log.Printf("migrate: 反代档位已并入最高档，共调整 %d 个源", n)
+		}
 	}
 	// 清掉可能残留的 L1/L2 源缓存：新增列后旧缓存里的 source map 不含它，
 	// 读配额配置时会一直拿到零值，表现得像「设置没生效」。

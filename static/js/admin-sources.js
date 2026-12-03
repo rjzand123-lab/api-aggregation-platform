@@ -33,9 +33,12 @@
     ['3', '最高'],
   ];
 
-  /** 按当前等级筛选过滤源列表（「最高」同时含 3 与 4） */
+  /** 按当前等级筛选过滤源列表 */
   function filtered() {
     if (tierFilter === '') return allSrcs;
+    // 2026-12-03：反代不再是第五档，源档位只有 0..3。
+    // 历史值 4 仍按「最高」显示（迁移会改写，但迁移前可能还有），
+    // 所以筛「最高」时把 4 一并算上，避免迁移窗口内漏显示。
     return allSrcs.filter(s => {
       const t = +s.tier;
       return tierFilter === '3' ? (t === 3 || t === 4) : String(t) === tierFilter;

@@ -74,14 +74,17 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 	// 管理端可设置 tier、thinking_mode 等高级字段
 	if res.ID > 0 {
 		if v, ok := body["tier"]; ok {
-			// 档位必须夹紧到合法范围（0=免费 1=中等 2=高级 3=付费 4=反代）。
+			// 档位夹紧到合法范围 0..3（初级/中级/高级/最高）。
 			//
-			// 2026-11-26 起 tier 是**唯一的反代访问判定依据**（不再看协议），
-			// 越界值（如 5、负数）会让该源对任何密钥都不可达：KeyMaskAllowsTier
-			// 对 >3 恒 false，而 tier!=4 又走不到反代放行分支 —— 表现为
-			// 「源看起来启用了，但谁都调不到」，排查成本极高。写入前夹紧即可。
+			// **2026-12-03**：反代不再是第五档，档位只有 0..3。
+			// 前端已不再提供 4，但老接口调用方可能仍传 4——**映射成 3 最高**
+			// 而不是夹成 0：语义上「反代渠道 = 最高档」，降成初级会把
+			// 一个本该最高档的源悄悄变成免费源（用户能白嫖），方向错误。
+			// 其它越界值（负数、>4）仍夹成 0。
 			t := intOfAny(map[string]any{"v": v}, "v")
-			if t < 0 || t > app.TierRelay {
+			if t == app.TierRelay {
+				t = app.TierMax
+			} else if t < 0 || t > app.TierMax {
 				t = 0
 			}
 			s.App.DB.Exec("UPDATE api_sources SET tier = ? WHERE id = ?", t, res.ID)

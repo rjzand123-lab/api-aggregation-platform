@@ -53,21 +53,27 @@ const TierExclusiveBit = 1 << 4 // 16
 // 让任何人都能给自己发一份「专享」权限。
 const TierMaskUserEditable = 0x0F
 
-// TierRelay 源档位「反代」（2026-11-23 新增，需求第 5 条）
+// TierRelay 源档位的**历史值** 4（已废弃，仅用于兼容存量数据）
 //
-// 背景：模型分类（api_sources.tier）原来只有 0/1/2/3（免费/中等/高级/付费），
-// 而反代渠道的来源判定只看 protocol（IsRelaySource）。管理员提出：
-// 「反代渠道的编辑弹窗里为什么有个模型分类？既然都反代了不该走反代吗」
-// —— 这暴露了档位与「反代」是两个正交维度，却被混在一个下拉里。
+// **2026-12-03 废弃**：源档位只有 0/1/2/3 四档
 //
-// 现在给下拉补上「反代」这一项，语义：
+//	0 初级（后续的免费档） / 1 中级 / 2 高级 / 3 最高
 //
-//	tier=4 → 该源只对反代密钥（key_type=6）/全权限（5）/超级密钥（nil）开放
+// 「反代」不再是第五个档位——反代渠道就是普通源，档位由管理员照常选
+// （通常选 3 最高）。历史上它是 tier=4 的特例，2026-11-27 起权限已等同
+// 最高档（见 TierEffective），2026-12-03 起连这个值本身也停用：
+// 新建/编辑源时前端只提供 0..3，后端把 4 夹紧成 3，存量数据由
+// MigrateTierRelayToMax 一次性改写。
 //
-// 注意：反代**协议**的源（protocol=trae 等）即使 tier=0..3，仍按 IsRelaySource
-// 走反代权限（既有行为不变，避免把已上线的反代渠道改成对所有密钥开放）。
-// 也就是说本常量只**新增**一种「按档位声明为反代」的途径，不改变原有语义。
+// 本常量保留的唯一用途：让「读老数据」的代码还能认出 4，
+// 并把它按 3 处理（TierEffective）。**不要在新代码里写 tier=4。**
 const TierRelay = 4
+
+// TierMax 源档位的最大值（合法范围 0..TierMax）
+//
+// 用于入参夹紧与前端选项生成。**不含** TierRelay——那是历史值，
+// 不再是可写入的合法档位。
+const TierMax = 3
 
 // TierName 档位展示名（含反代）
 //
@@ -80,15 +86,17 @@ const TierRelay = 4
 //	4 反代 → 最高
 //
 // 为什么「付费」改叫「最高」：源档位第 4 档就是最高档，「付费」会与
-// 充值/按量付费这类计费概念混淆；反代（tier=4）展示为「最高（反代）」，
-// 权限等同最高但保留来源标记。
+// 充值/按量付费这类计费概念混淆。
+//
+// **2026-12-03 再变更**：反代不再是独立档位，「最高（反代）」这个名字
+// 也随之取消。源档位只有 0/1/2/3，历史值 4 一律按 3 展示。
 //
 // 数值未变 → api_sources.tier、client_keys.key_tiers 等存量数据**无需迁移**。
 //
 // **2026-11-27 再次校准（需求方明确口径）**：
 //
 //	源档位只有 0/1/2/3 四档：初级 / 中级 / 高级 / 最高
-//	反代渠道（tier=4）在权限与展示上都**等于最高**
+//	反代渠道在权限与展示上都**等于最高**
 //
 // 上一版把 3 档叫「专享」、4 档叫「最高」是错位的：那让「源」出现了第五档，
 // 而「专享」本该只属于**密钥档位**（贡献后自动绑定自己所贡献账号的那一把，
@@ -107,98 +115,19 @@ func TierName(tier int) string {
 	case 3:
 		return "最高"
 	case TierRelay:
-		// 反代渠道 = 最高档（权限上等同），展示上保留来源标记便于运维区分
-		return "最高（反代）"
+		// 历史值：反代渠道曾独立成档，现已并入最高档（2026-12-03）。
+		// 展示上直接按最高档输出，不再出现「最高（反代）」这个第五档名字——
+		// 界面上不该存在一个用户无法选择的档位名。
+		return "最高"
 	}
 	return "未知"
 }
 
-// KeyTierLocked 该密钥是否「显式锁定档位」（2026-11-26 新增）
+// TierEffective 档位归一到「等级档」——把历史值 4 折算成最高档。
 //
-// 语义（见 auth_part2.go 的 buildClient 与 migrate.go 的 tier_locked 迁移）：
-//
-//	true  → 用户主动限制这把密钥只能用 key_tiers 里的档位，运行时严格相与
-//	false → 密钥跟随用户等级 + 额外额度，管理员发额度后立即生效
-//
-// 默认 false（列默认值 0），所以历史密钥无需迁移即自动获得「额度跟随」行为；
-// 想保留「免费专用密钥」的用户在密钥设置里勾一下即可变 true。
-//
-// 容错：列不存在（老库未迁移）时按 false 处理 —— 宁可放宽也不要因为
-// 缺列让所有密钥突然收窄权限（那是更严重的故障方向）。
-func keyTierLocked(key map[string]any) bool {
-	v, ok := key["tier_locked"]
-	if !ok || v == nil {
-		return false
-	}
-	if s, ok := v.(string); ok {
-		return atoiSafe(s) != 0
-	}
-	return intOf(key, "tier_locked") != 0
-}
-
-// KeyTierMask 从密钥行取可调用档位掩码
-// 旧行/未迁移按单档位 key_type 推导，保证升级窗口内不误判。
-func KeyTierMask(key map[string]any) int {
-	// key_tiers 可能是 int64（直接查库）或 float64（经 JSON 缓存往返）——
-	// 只判 int64 会让缓存路径静默回退到 key_type，导致权限被缩小（实测：15 → 1）。
-	if v, ok := key["key_tiers"]; ok && v != nil {
-		if s, ok := v.(string); ok {
-			if s != "" {
-				return atoiSafe(s)
-			}
-		} else {
-			return intOf(key, "key_tiers")
-		}
-	}
-	kt, exists := key["key_type"]
-	if !exists || kt == nil {
-		return 15 // 超级密钥：全档位
-	}
-	n := intOf(key, "key_type")
-	if s, ok := kt.(string); ok {
-		n = atoiSafe(s)
-	}
-	switch n {
-	case 0:
-		return 1
-	case 1:
-		return 2
-	case 2:
-		return 4
-	case 3:
-		return 7
-	case 4:
-		return 8
-	case 5:
-		return 15
-	case 6:
-		return 0
-	default:
-		return 1
-	}
-}
-
-// KeyTypeFromMask 档位掩码 → 兼容用 key_type
-func KeyTypeFromMask(mask int) int {
-	switch mask {
-	case 1:
-		return 0
-	case 2:
-		return 1
-	case 4:
-		return 2
-	case 7:
-		return 3
-	case 8:
-		return 4
-	case 15:
-		return 5
-	default:
-		return 3
-	}
-}
-
-// TierEffective 档位归一到「等级档」——把反代渠道折算成最高档（2026-11-27）。
+// **2026-12-03 后本函数只剩兼容用途**：新数据里不会再出现 tier=4
+// （入参夹紧 + 迁移改写），保留它是为了让存量行在迁移前也能正确计费。
+// 新代码不需要主动调用它。
 //
 // 需求原话：「反代渠道现在等于最高等级的……根据密钥所对应的账号等级，
 // 去换算那个阶梯式跨等级消费」。
@@ -210,9 +139,12 @@ func KeyTypeFromMask(mask int) int {
 //	初级用户调反代渠道 → tier=4 - level=0 = 跨 4 档 → 越界取末项，
 //	与「反代=最高」的实际语义（跨 3 档 ×2.0）不一致，且看不出规律。
 //
-// 档位值本身**不改**（api_sources.tier 保持 4）：那一位还承担
-// 「这是反代渠道」的来源标记（列表归类、账号/积分机制都靠它），
-// 抹掉会丢信息。只在这里做「计费与权限口径」的归一。
+// **2026-12-03 变更**：档位值本身也不再保留 4——迁移把存量源改写成 3，
+// 新建/编辑时 4 被夹紧成 3。本函数因此只在「迁移尚未跑完」的窗口里
+// 还有实际作用，之后就是纯粹的防御性代码。
+//
+// 之所以不删：迁移是启动时跑的，而启动顺序无法保证「迁移先于第一个请求」；
+// 且回滚到旧版本时库里可能重新出现 4。留着零成本。
 func TierEffective(tier int) int {
 	if tier == TierRelay {
 		return 3
@@ -232,6 +164,9 @@ func TierEffective(tier int) int {
 //
 // 安全边界不变：余额不足仍由 billing_enforce 在计费处拦截。
 func KeyMaskAllowsTier(mask, tier int) bool {
+	// 上限仍是 TierRelay(4) 而不是 TierMax(3)：这是**读取**路径，
+	// 存量数据里还有 tier=4 的源，必须能被正确判定（归一成 3）。
+	// 写入路径才用 TierMax 夹紧。
 	if tier < 0 || tier > TierRelay {
 		return false
 	}
