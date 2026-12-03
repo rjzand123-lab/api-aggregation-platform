@@ -172,14 +172,17 @@ func (a *App) settlePaidOrder(order *PayOrder, platformOrderNo string) error {
 		// 对平台而言这是成功，回 success 让它别再重试。
 		return nil
 	}
-	// 金额从分转元；PayCreditBalance 内部走 billingApply 写流水与资金审计账本，
-	// 并正确处理赠送批次结算——不自己拼 UPDATE users 就是为了不绕过这些。
+	// 发货按商品类型走（productdeliver.go）：充值只加余额，档位包/额度包
+	// 发一份付费额度包，档位包额外提等级。
 	//
-	// 用 PayCreditBalance 而不是 BalanceAdjust：后者把流水类型写成 adjust
-	// （管理员调整），充值混进调整统计会让对账时分不清「哪些是人工动的」。
-	a.PayCreditBalance(order.UserID, float64(order.Amount)/100,
-		"在线支付充值 "+order.OutTradeNo)
-	log.Printf("pay: 入账成功 user_id=%d out_trade_no=%s amount_fen=%d",
-		order.UserID, order.OutTradeNo, order.Amount)
+	// **必须在上面的条件 UPDATE 影响 1 行之后**：那条 UPDATE 是唯一的幂等闸，
+	// 把发货放在它之前（或另开一条入账路径）等于给重复发货开后门。
+	//
+	// deliverPaidOrder 刻意不返回错误：钱已到账，此时报错会让平台重试回调，
+	// 而重试会因为订单已是 PAID 被跳过 —— 反而永远发不出去。失败由它自己
+	// 记醒目日志并把订单标成需人工补发。
+	a.deliverPaidOrder(order)
+	log.Printf("pay: 入账成功 user_id=%d out_trade_no=%s amount_fen=%d product_id=%s",
+		order.UserID, order.OutTradeNo, order.Amount, order.ProductID)
 	return nil
 }

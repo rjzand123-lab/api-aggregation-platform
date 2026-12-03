@@ -45,7 +45,7 @@ const migrateMarkKey = "schema_migration_version"
 // 付费包才提升限速），见 migrate_grantkind.go
 // 2026-12-03 追加：新增 products（可购买的商品，库存靠行锁扣减、
 // 超时未付自动归还），见 migrate_products.go
-const currentSchemaVersion = 2026120302
+const currentSchemaVersion = 2026120303 // + pay_orders.deliver_state（见 migrate_deliver.go）
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {

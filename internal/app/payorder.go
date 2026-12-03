@@ -157,8 +157,11 @@ func (a *App) PayOrderByNo(outTradeNo string) (*PayOrder, error) {
 	if outTradeNo == "" || len(outTradeNo) > 64 {
 		return nil, nil
 	}
+	// product_id 必须读出来：入账后的发货分支（productdeliver.go）靠它
+	// 决定发什么货。漏读的表现是「买了高级月卡只充了余额」，且不报任何错。
 	row, err := a.DB.QueryRow(
-		"SELECT id, out_trade_no, order_no, user_id, amount, subject, status, pay_url FROM pay_orders WHERE out_trade_no = ? LIMIT 1",
+		"SELECT id, out_trade_no, order_no, user_id, amount, subject, status, pay_url, product_id "+
+			"FROM pay_orders WHERE out_trade_no = ? LIMIT 1",
 		outTradeNo)
 	if err != nil || row == nil {
 		return nil, nil
@@ -172,5 +175,6 @@ func (a *App) PayOrderByNo(outTradeNo string) (*PayOrder, error) {
 		Subject:    strOf(row, "subject"),
 		Status:     strOf(row, "status"),
 		PayURL:     strOf(row, "pay_url"),
+		ProductID:  strOf(row, "product_id"),
 	}, nil
 }
