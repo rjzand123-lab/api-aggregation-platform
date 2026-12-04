@@ -48,6 +48,12 @@
 <script src="/static/js/common-theme.js?v=7e9b6bed"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
 <script src="/static/js/user-common.js?v=e6b09b9b"></script>
+<!-- WalletCtx 必须最先加载：支付模块在**顶层立即解构** window.WalletCtx
+     （const { T, money } = window.WalletCtx），晚一步就整块抛
+     "Cannot destructure property 'T' of 'window.WalletCtx' as it is undefined"，
+     表现为点购买完全没反应（window.WalletShopPay 从未注册）。
+     钱包页也有同样的顺序要求，见 user-wallet-ctx.js 文件头。 -->
+<script src="/static/js/user-wallet-ctx.js?v=6b7c6b3e"></script>
 <!-- 支付弹窗复用钱包页那一份，不重写：下单/轮询/到账提示的逻辑
      与「钱」直接相关，两份实现必然有一处先腐坏。 -->
 <script src="/static/js/user-wallet-shop-pay.js?v=693fa671"></script>
