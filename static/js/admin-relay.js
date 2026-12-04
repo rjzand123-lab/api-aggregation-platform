@@ -49,6 +49,7 @@
         const act = btn.dataset.act, id = btn.dataset.id;
         if (act === 'edit') editSource(id);
         else if (act === 'test') testSource(id);
+        else if (act === 'health') SourceHealth.open(id);
         else if (act === 'delete') deleteSource(id);
       });
     });

@@ -42,6 +42,7 @@ const RelayRender = (() => {
       '<td><div class="row-actions">' +
       '<button type="button" class="btn sm ghost" data-act="edit" data-id="' + T(it.id) + '">编辑</button>' +
       '<button type="button" class="btn sm ghost" data-act="test" data-id="' + T(it.id) + '">测试</button>' +
+      '<button type="button" class="btn sm ghost" data-act="health" data-id="' + T(it.id) + '" title="只读检查冷却原因与剩余时间">检查</button>' +
       '<button type="button" class="btn sm danger" data-act="delete" data-id="' + T(it.id) + '">删除</button>' +
       '</div></td></tr>' + detailRow(it);
   }
