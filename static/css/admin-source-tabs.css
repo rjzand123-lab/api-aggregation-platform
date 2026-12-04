@@ -1,0 +1,98 @@
+
+/* ============================================================
+   源列表 · 等级 TAB 与排序条（2026-12-04）
+
+   为什么是分段控件而不是下拉：四个档位是并列的固定集合，
+   管理员切档位是高频动作（排查「某等级为什么调不到模型」要在
+   四档间来回看）。TAB 把「每档几个源」摊在标签上，切档位一次点击；
+   下拉要点两下且看不见数量。
+
+   设计要点（对齐 ui-design/tabs.md 分段控件）：
+   · 容器一个圆角轨道，选中项是内部滑块，选项 4 个（2~4 区间上限）
+   · 选中态三重表达：底色 + 字重 + 边框，不只靠颜色微变
+   · 数量用等宽数字，切换档位时不跳动（details.md）
+   ============================================================ */
+.src-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.src-tabs::-webkit-scrollbar { display: none; }
+
+.src-tab {
+  flex: 1 1 auto;
+  min-width: 96px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-dim);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .14s, color .14s, border-color .14s, box-shadow .14s;
+}
+.src-tab:hover { color: var(--ink); background: rgba(255, 255, 255, .04); }
+
+.src-tab.is-on {
+  background: var(--panel);
+  color: var(--ink);
+  border-color: var(--line);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
+}
+
+/* 数量徽标：等宽数字，切换档位时不左右跳动 */
+.src-tab-n {
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .07);
+  color: var(--ink-faint);
+}
+.src-tab.is-on .src-tab-n {
+  background: rgba(var(--amber-rgb), .16);
+  color: var(--amber);
+}
+
+/* 排序条：一行，标签与下拉基线对齐 */
+.src-sortbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.src-sortbar label {
+  font-size: 12.5px;
+  color: var(--ink-dim);
+}
+.src-sortbar select {
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+/* 移动端：标签不压缩文字，改为横向滚动（tabs.md 通用要求） */
+@media (max-width: 640px) {
+  .src-tab { flex: 0 0 auto; min-width: 0; }
+}

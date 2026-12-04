@@ -114,7 +114,7 @@ func (a *App) HolidayHalfApplies(ts *time.Time, model string) bool {
 	} else {
 		t = *ts
 	}
-	t = t.In(a.loc)
+	t = t.In(a.locOrUTC())
 
 	// 高峰时段不适用：需求说的是「空闲时段的价格再乘 0.5」
 	if a.BillingIsPeak(&t) {

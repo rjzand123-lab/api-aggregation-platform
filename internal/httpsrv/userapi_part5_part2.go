@@ -150,6 +150,10 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 		apiErr(w, "档位取值非法", 400)
 		return
 	}
+	// 单档位收敛（2026-12-04）：一把密钥只属于一个档位，多档位取最高的一档。
+	// 必须放在裁剪之后：先按用户可用上限裁掉他买不起的档位，再收敛成单档，
+	// 否则「勾了最高但没额度」的用户会得到最高档掩码而实际调不动。
+	newMask = app.SingleTierMask(newMask)
 	keyType := app.KeyTypeFromMask(newMask)
 	// 反代标记的增删由前端显式控制：
 	//   - 传了 key_type=6 → 设为反代

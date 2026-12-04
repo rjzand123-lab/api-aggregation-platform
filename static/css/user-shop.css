@@ -19,13 +19,6 @@
 .shop-head h1 { font-size: 20px; font-weight: 800; letter-spacing: -.2px; }
 .shop-head p { margin-top: 6px; font-size: 13px; color: var(--ink-dim); }
 
-/* ---------- 分组标题（组间距 > 组内间距，metrics.md 第四节） ---------- */
-.shop-group { margin-bottom: 32px; }
-.shop-group:last-child { margin-bottom: 0; }
-.shop-group-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
-.shop-group-head h2 { font-size: 15px; font-weight: 700; }
-.shop-group-head span { font-size: 12px; color: var(--ink-faint); }
-
 /* ---------- 商品网格 ----------
    自适应列数：窄屏 1 列、平板 2 列、宽屏 3 列。
    不用固定像素宽度，避免窄屏溢出（cross-platform 触屏 44px 底线见 .shop-buy）。 */
@@ -40,26 +33,43 @@
 .shop-card {
   position: relative;
   display: flex; flex-direction: column; gap: 10px;
-  padding: 18px;
+  padding: 20px 18px 18px;
   background: var(--panel);
   border: 1px solid var(--line-soft);
-  border-radius: 14px;
-  transition: border-color .18s ease-out, transform .18s ease-out;
+  border-radius: 16px;
+  /* 多层柔和阴影（details.md）：一层贴边、一层扩散，比单层重影自然 */
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 6px 18px -12px rgba(0, 0, 0, .16);
+  transition: border-color .2s ease-out, transform .2s ease-out, box-shadow .2s ease-out;
 }
-.shop-card:hover { border-color: var(--line); transform: translateY(-1px); }
+.shop-card:hover {
+  border-color: var(--line);
+  transform: translateY(-2px);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 14px 28px -16px rgba(0, 0, 0, .22);
+}
 
 /* 售罄：整体降透明，但文字仍可读（不弱到看不清，cards.md 硬规则） */
 .shop-card.is-out { opacity: .58; }
 .shop-card.is-out:hover { transform: none; }
 
-/* 推荐档：靠边框加重 + 底色微变，不用徽章/渐变/发光（anti-ai-slop 第七节） */
-.shop-card.is-featured { border-color: rgba(var(--amber-rgb), .45); }
-.shop-card.is-featured::before {
-  content: '推荐';
-  position: absolute; top: -1px; right: 14px;
-  padding: 2px 8px; font-size: 11px; font-weight: 700;
-  color: var(--accent-ink); background: var(--amber);
-  border-radius: 0 0 6px 6px;
+/* 推荐档：靠边框加重 + 底色微变，不用渐变/发光（anti-ai-slop 第七节）。
+   「推荐」文字由 JS 渲染成 .shop-tag 元素（见 user-shop.js），
+   这里只管它的样子——用 ::before 生成会在元素与伪元素同时出现时重复。 */
+.shop-card.is-featured {
+  border-color: rgba(var(--amber-rgb), .42);
+  background: linear-gradient(180deg, rgba(var(--amber-rgb), .045), transparent 92px), var(--panel);
+}
+
+.shop-tag {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .3px;
+  color: var(--amber);
+  background: rgba(var(--amber-rgb), .14);
+  border-radius: 999px;
 }
 
 /* 名称：次要层，不与价格抢焦点 */

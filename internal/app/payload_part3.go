@@ -116,7 +116,7 @@ func truncateRunes(s string, n int) string {
 
 // ParseLocal 解析站点时区的 "YYYY-MM-DD HH:MM:SS"
 func (a *App) ParseLocal(s string) (time.Time, error) {
-	return time.ParseInLocation("2006-01-02 15:04:05", s, a.loc)
+	return time.ParseInLocation("2006-01-02 15:04:05", s, a.locOrUTC())
 }
 
 // PayloadStore 一次请求载荷的存储编排（写文件失败自动降级并告警）

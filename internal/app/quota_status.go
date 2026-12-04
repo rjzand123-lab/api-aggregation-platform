@@ -21,7 +21,7 @@ func (a *App) QuotaStatusOf(row map[string]any) string {
 	if raw == "" {
 		return ""
 	}
-	t, err := time.ParseInLocation("2006-01-02 15:04:05", raw, a.loc)
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", raw, a.locOrUTC())
 	if err != nil {
 		return ""
 	}

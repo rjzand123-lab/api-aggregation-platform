@@ -152,6 +152,16 @@ func (a *App) RunMigrations() {
 		} else if ran {
 			log.Printf("migrate: 反代档位已并入最高档，共调整 %d 个源", n)
 		}
+		// 密钥档位收敛为单档位（幂等，settings 标记 key_tier_single_v1）。
+		//
+		// 2026-12-04：密钥不再支持多档位混用，一把密钥只属于一个档位。
+		// 存量多档位密钥降为「勾选的最高档」（不丢权限，只收窄）。
+		// 见 keytier_single.go 与 migrate_keytier_single.go。
+		if ran, n, err := a.MigrateKeyTierSingle(); err != nil {
+			log.Printf("migrate: 密钥单档位迁移失败（下次启动重试）: %v", err)
+		} else if ran {
+			log.Printf("migrate: 密钥档位已收敛为单档位，共调整 %d 把密钥", n)
+		}
 	}
 	// 清掉可能残留的 L1/L2 源缓存：新增列后旧缓存里的 source map 不含它，
 	// 读配额配置时会一直拿到零值，表现得像「设置没生效」。

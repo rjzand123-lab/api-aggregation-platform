@@ -35,7 +35,7 @@ func (a *App) convertConsumeBatches(tx *mydb.Tx, userID int, want float64) float
 		}
 		// 已过期批次不参与（由 expireGrantBatchesInto 清零）
 		if exp := strOf(r, "expire_at"); exp != "" {
-			if t, perr := time.ParseInLocation("2006-01-02 15:04:05", exp, a.loc); perr == nil && !t.After(now) {
+			if t, perr := time.ParseInLocation("2006-01-02 15:04:05", exp, a.locOrUTC()); perr == nil && !t.After(now) {
 				continue
 			}
 		}

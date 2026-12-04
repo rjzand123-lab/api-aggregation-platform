@@ -79,6 +79,31 @@ func Get() *App { return inst }
 // Loc 站点时区
 func (a *App) Loc() *time.Location { return a.loc }
 
+// locOrUTC 站点时区，未设置时退回 UTC
+//
+// ## 为什么必须存在（2026-12-04 修复）
+//
+// time.ParseInLocation(fmt, s, nil) 与 t.In(nil) 都会 **panic**，不是返回零值。
+// 而 a.loc 只在完整启动流程（app.go 的 New）里赋值；单测里直接构造
+// &App{DB: pool} 就会留下 nil。
+//
+// 实测踩到：TestDeliverTopupOnlyBalance 走发货链路 →
+// PayCreditBalance → billingApply → expireGrantBatchesInto → GrantBatches
+// → ParseInLocation(..., nil) → panic，整个测试包崩掉。
+//
+// 同一个坑在 Now() 里已经修过一次（见上面的注释），但当时只兜了 Now，
+// 其余 16 处直接读 a.loc 的地方仍然是裸的。修一处不如把「读时区」这件事
+// 收敛成一个方法：任何新增代码写 a.locOrUTC() 就天然安全。
+//
+// 不用 Loc() 兜底是因为它是对外 API，语义是「站点时区是什么」，
+// 把 nil 悄悄变成 UTC 会让「时区没配好」这个事实被藏起来。
+func (a *App) locOrUTC() *time.Location {
+	if a == nil || a.loc == nil {
+		return time.UTC
+	}
+	return a.loc
+}
+
 // Now 站点本地时间
 //
 // 未设置时区时退回 UTC，而不是 panic。

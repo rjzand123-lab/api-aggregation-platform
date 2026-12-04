@@ -122,7 +122,7 @@ func (a *App) GrantBatchMigrateLegacy() {
 			// 过期时间以**兑换时刻**为基准（不是现在）：迁移不能凭空延长有效期
 			base := a.Now()
 			if s := strOf(r, "used_at"); s != "" {
-				if t, e := time.ParseInLocation("2006-01-02 15:04:05", s, a.loc); e == nil {
+				if t, e := time.ParseInLocation("2006-01-02 15:04:05", s, a.locOrUTC()); e == nil {
 					base = t
 				}
 			}

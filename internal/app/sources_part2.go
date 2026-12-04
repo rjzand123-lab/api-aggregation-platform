@@ -116,7 +116,7 @@ func (a *App) recoverCooledKeys(keys []map[string]any, redisKey string) {
 			toReset = append(toReset, intOf(k, "id"))
 			continue
 		}
-		if t, err := time.ParseInLocation("2006-01-02 15:04:05", lastUsed, a.loc); err == nil {
+		if t, err := time.ParseInLocation("2006-01-02 15:04:05", lastUsed, a.locOrUTC()); err == nil {
 			if t.Before(cutoff) {
 				toReset = append(toReset, intOf(k, "id"))
 			}

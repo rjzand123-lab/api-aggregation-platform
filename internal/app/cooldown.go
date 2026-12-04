@@ -146,7 +146,7 @@ func (a *App) sourceCooldownFromDB(sourceID int) int64 {
 	if s == "" {
 		return 0
 	}
-	t, err := time.ParseInLocation("2006-01-02 15:04:05", s, a.loc)
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", s, a.locOrUTC())
 	if err != nil {
 		return 0
 	}

@@ -102,7 +102,7 @@ func (a *App) BillingIsPeak(ts *time.Time) bool {
 	} else {
 		t = *ts
 	}
-	t = t.In(a.loc)
+	t = t.In(a.locOrUTC())
 	dow := int(t.Weekday()) // 0=周日
 	if dow == 0 || dow == 6 {
 		return false // 周末全天空闲

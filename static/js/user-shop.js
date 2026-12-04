@@ -1,29 +1,26 @@
 /* ============================================================
    用户端 · 购买商品（user-shop.js）
 
-   独立成页（2026-12-04）。原先是钱包页里的一块卡片，
-   夹在签到/额度包/消费统计中间，用户根本找不到入口。
+   职责：拉商品 → 按档位分组 → 渲染卡片 → 点购买弹支付。
+   不负责支付本身（在 user-wallet-shop-pay.js，复用）。
 
-   职责：拉商品 → 分组 → 渲染卡片 → 点购买弹支付。
-   不负责支付本身（在 user-wallet-shop-pay.js）。
+   ## 5 个 TAB（2026-12-04）
 
-   后端：GET /api/user.php?route=products_public
-         → { items:[{ id,name,kind,price_fen,stock,token_limit,
-                      expire_days,tier_mask,sold,remark }] }
-         **stock=0 的也会返回**，前端负责显示「已售罄」并禁用按钮：
-         直接过滤掉会让用户以为商品下架，那是完全不同的观感。
+   需求原话：「商城中心里面也做 TAB 标签，一种是免费，一种是因为我们有
+   额度包跟那个直接进行的充值，那么额度包那边就分为初级、中级、高级、
+   最高这四种不同的额度包，包括还有余额单独一个 tab 标签，也就是需要 5 个 TAB」。
 
-   ## 描述文案一律来自后台（2026-12-04 需求）
+   所以：
 
-   需求原话：「那个描述不要明说有哪些，或者这个描述改成管理员后台可配置」。
+     初级（免费） / 中级 / 高级 / 最高 / 余额
 
-   所以这里**不再硬编码任何渠道名或话术**：
-     - 商品名、价格、额度、剩余份数、描述 —— 全部由管理员在后台填写
-     - 前端只做格式化（金额、token 单位），不写死任何业务文案
-     - 描述为空就不显示那一行，不塞默认话术
+   初级 TAB 就是「免费」——初级档的模型本来就免费可用，初级额度包
+   只是**加量**（买更多免费档的 token）。这是需求方选定的口径。
 
-   为什么这样更好：渠道会变（Trae/WorkBuddy 今天在，明天可能换），
-   写死在前端等于每次换渠道都要改代码、发版本、清缓存。
+   ## 描述文案一律来自后台
+
+   商品名、价格、额度、剩余份数、描述 —— 全部由管理员在后台填写，
+   前端不硬编码任何渠道名或话术（渠道会变，写死等于每次换渠道都要发版）。
    ============================================================ */
 (function () {
   'use strict';
@@ -54,41 +51,6 @@
     return String(n);
   }
 
-  /** 分组：充值 / 额度包 —— 两类决策逻辑不同，混排会让用户比错对象 */
-  function groupOf(p) {
-    return p.kind === 'topup' ? 'topup' : 'pack';
-  }
-
-  /** 单张商品卡 */
-  function cardHTML(p) {
-    const stock = +p.stock || 0;
-    const out = stock <= 0;
-    const quota = quotaText(p.token_limit);
-    const desc = (p.remark || '').trim();
-    // 「推荐」标记：额度最大且未售罄的那一档。
-    // 不用后端加字段——推荐是纯展示逻辑，加字段就要加迁移与后台勾选，
-    // 收益远小于成本。
-    const cls = ['shop-card'];
-    if (out) cls.push('is-out');
-    if (p.__featured && !out) cls.push('is-featured');
-
-    return '<div class="' + cls.join(' ') + '">'
-      + '<div class="shop-name">' + esc(p.name) + '</div>'
-      + '<div class="shop-price">'
-      +   '<span class="cur">¥</span>'
-      +   '<span class="num">' + money(p.price_fen) + '</span>'
-      + '</div>'
-      + (quota ? '<div class="shop-quota">额度 <b>' + esc(quota) + '</b> token</div>' : '')
-      + (desc ? '<div class="shop-desc">' + esc(desc) + '</div>' : '')
-      + '<div class="shop-stock">' + (out ? '已售罄' : '剩余 ' + stock + ' 份') + '</div>'
-      + '<button type="button" class="shop-buy" data-buy="' + (+p.id) + '"'
-      +   ' data-name="' + esc(p.name) + '"'
-      +   (out ? ' disabled' : '') + '>'
-      +   (out ? '已售罄' : '购买')
-      + '</button>'
-      + '</div>';
-  }
-
   /** 转义：商品名/描述来自后台，必须转义（防后台被注入时影响用户端） */
   function esc(s) {
     return String(s == null ? '' : s)
@@ -96,34 +58,100 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  /** 一组商品 */
-  function groupHTML(title, hint, items) {
-    if (!items.length) return '';
-    return '<section class="shop-group">'
-      + '<div class="shop-group-head"><h2>' + esc(title) + '</h2>'
-      + (hint ? '<span>' + esc(hint) + '</span>' : '') + '</div>'
-      + '<div class="shop-grid">' + items.map(cardHTML).join('') + '</div>'
-      + '</section>';
+  /**
+   * TAB 定义：5 个标签，与需求方口径逐字对应
+   *
+   * tier 是**档位掩码**（后端 products.tier_mask）：
+   *   1=初级 2=中级 4=高级 8=最高 0=余额充值
+   *
+   * 为什么用掩码而不是「序号」：商品表里存的就是掩码，多一次映射
+   * 就多一处可能对不上的地方。
+   */
+  const TABS = [
+    { key: 'tier1', mask: 1, name: '初级', badge: '免费可用',
+      hint: '基础模型通道。初级档不买额度包也能用，这里买的是更多 token。' },
+    { key: 'tier2', mask: 2, name: '中级', badge: '',
+      hint: '响应更稳、并发更宽松，适合每天都要用一阵的重度日常。' },
+    { key: 'tier3', mask: 4, name: '高级', badge: '',
+      hint: '接入高能力模型，长上下文与复杂推理不掉链子。' },
+    { key: 'tier4', mask: 8, name: '最高', badge: '',
+      hint: '全量渠道与顶配模型，关键任务、长链路 Agent 用它。' },
+    { key: 'topup', mask: 0, name: '余额', badge: '',
+      hint: '按实际调用量扣费，余额不过期，可用于任何一档模型。' },
+  ];
+
+  /** 商品 → 所属 TAB（按 kind 与 tier_mask） */
+  function tabOf(p) {
+    if (p.kind === 'topup') return 'topup';
+    const m = +p.tier_mask || 0;
+    for (let i = 0; i < TABS.length; i++) {
+      if (TABS[i].mask === m) return TABS[i].key;
+    }
+    // 未知档位落到初级：宁可让它在最低档出现，也不要「商品消失了」
+    return 'tier1';
+  }
+
+  /** 按 TAB 分组 */
+  function groupByTab(items) {
+    const out = {};
+    TABS.forEach(t => { out[t.key] = []; });
+    items.forEach(p => { (out[tabOf(p)] || out.tier1).push(p); });
+    return out;
+  }
+
+  /**
+   * 单张商品卡
+   *
+   * 设计（对齐 ui-design/cards.md）：
+   *   · 一个焦点：价格 26px / 800 字重，其余全部降权
+   *   · 底色分隔而非硬边框，深浅主题自动适配
+   *   · 无渐变、无发光、无 emoji；推荐档只靠边框加重 + 底色微变
+   *   · 售罄整体降透明到 .58，文字仍可读，按钮 disabled 但不消失
+   */
+  function cardHTML(p) {
+    const stock = +p.stock || 0;
+    const out = stock <= 0;
+    const quota = quotaText(p.token_limit);
+    const desc = (p.remark || '').trim();
+    const cls = ['shop-card'];
+    if (out) cls.push('is-out');
+    if (p.__featured && !out) cls.push('is-featured');
+
+    return '<div class="' + cls.join(' ') + '">'
+      + (p.__featured && !out ? '<span class="shop-tag">推荐</span>' : '')
+      + '<div class="shop-name">' + esc(p.name) + '</div>'
+      + '<div class="shop-price">'
+      +   '<span class="cur">¥</span>'
+      +   '<span class="num">' + money(p.price_fen) + '</span>'
+      + '</div>'
+      + (quota ? '<div class="shop-quota"><b>' + esc(quota) + '</b> token</div>' : '')
+      + (desc ? '<div class="shop-desc">' + esc(desc) + '</div>' : '')
+      + '<div class="shop-stock">' + (out ? '已售罄' : '剩余 ' + stock + ' 份') + '</div>'
+      + '<button type="button" class="shop-buy" data-buy="' + (+p.id) + '"'
+      +   ' data-name="' + esc(p.name) + '"'
+      +   (out ? ' disabled' : '') + '>'
+      +   (out ? '已售罄' : '立即购买')
+      + '</button>'
+      + '</div>';
   }
 
   /**
    * 标记「推荐」档
    *
-   * 规则：每个分组内额度最大、且未售罄的那个。
+   * 规则：每个 TAB 内额度最大、且未售罄的那个。
    * 刻意不做「销量最高」或「性价比最优」——前者需要真实销量，
    * 后者是主观判断，都会让标记失去意义。
+   *
+   * 余额 TAB 没有额度概念（token_limit 全为 0），规则退化为
+   * 「价格最高的那个」会变成「推荐最贵的」，所以余额 TAB 不标推荐。
    */
   function markFeatured(items) {
-    const byGroup = {};
-    items.forEach(function (p) {
-      const g = groupOf(p);
-      (byGroup[g] = byGroup[g] || []).push(p);
-    });
-    Object.keys(byGroup).forEach(function (g) {
-      const cands = byGroup[g].filter(function (p) { return (+p.stock || 0) > 0; });
+    const groups = groupByTab(items);
+    TABS.forEach(t => {
+      if (t.key === 'topup') return; // 余额不标推荐
+      const cands = (groups[t.key] || []).filter(p => (+p.stock || 0) > 0);
       if (!cands.length) return;
-      // 取额度最大；额度相同（如充值都是 0）则取价格最低的那档
-      cands.sort(function (a, b) {
+      cands.sort((a, b) => {
         const d = (+b.token_limit || 0) - (+a.token_limit || 0);
         return d !== 0 ? d : (+a.price_fen || 0) - (+b.price_fen || 0);
       });
@@ -132,12 +160,13 @@
   }
 
   window.UserShop = {
+    TABS: TABS,
     money: money,
     quotaText: quotaText,
     esc: esc,
-    groupOf: groupOf,
+    tabOf: tabOf,
+    groupByTab: groupByTab,
     cardHTML: cardHTML,
-    groupHTML: groupHTML,
     markFeatured: markFeatured
   };
 })();

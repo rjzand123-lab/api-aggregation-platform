@@ -1,0 +1,112 @@
+/* ============================================================
+   用户端 · 购买商品页 · 档位 TAB（user-shop-tabs.css）
+
+   从 user-shop.css 拆出（2026-12-04）：原文件加完 TAB 后 243 行，
+   超 240 行死线。拆的依据是**职责**——本文件只管「在 5 个档位之间
+   切换」这件导航性的事，user-shop.css 管「一张商品卡长什么样」。
+   两者改动的理由不同（前者随档位数量变，后者随视觉规范变）。
+
+   选型（ui-design/tabs.md 第三节）：5 个标签、并列分类、非有序流程
+   → 分段控件。它是「模式切换」而不是「步骤」。
+   ============================================================ */
+
+/* ---------- 档位 TAB（2026-12-04，5 个标签） ----------
+
+   选型（ui-design/tabs.md 第三节）：5 个标签、并列分类、非有序流程
+   → 分段控件。它是「模式切换」而不是「步骤」，用户在这里做的事是
+   「我想看哪一档」，不是「我要走完哪几步」。
+
+   选中态三重表达：底色 + 字重 + 边框。只靠颜色微变在深色主题下
+   几乎看不出来（conventions.md 底线：选中态必须可感知）。
+
+   移动端横向滚动，不压缩文字（tabs.md 通用要求）。 */
+.shop-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 18px;
+  background: var(--bg-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.shop-tabs::-webkit-scrollbar { display: none; }
+
+.shop-tab {
+  flex: 1 1 auto;
+  min-width: 84px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-dim);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .16s ease-out, color .16s ease-out,
+              border-color .16s ease-out, box-shadow .16s ease-out;
+}
+.shop-tab:hover { color: var(--ink); background: rgba(127, 127, 127, .07); }
+
+.shop-tab.is-on {
+  background: var(--panel);
+  color: var(--ink);
+  border-color: var(--line);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
+}
+
+/* 初级档的「免费可用」小标：它是唯一一档「不买也能用」的，
+   值得单独说一句，但用小字降权，不与标签名抢。 */
+.shop-tab-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(var(--amber-rgb), .16);
+  color: var(--amber);
+  letter-spacing: .2px;
+}
+
+/* 在售数量：等宽数字，切 TAB 时不左右跳（details.md） */
+.shop-tab-n {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  min-width: 16px;
+  text-align: center;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, .12);
+  color: var(--ink-faint);
+}
+.shop-tab.is-on .shop-tab-n {
+  background: rgba(var(--amber-rgb), .18);
+  color: var(--amber);
+}
+
+/* ---------- 面板 ---------- */
+.shop-panel { margin-bottom: 8px; }
+
+/* 档位说明：一句话交代「这一档适合谁」，辅助层 */
+.shop-hint {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-faint);
+}
+
+/* 切换 TAB 时面板淡入（motion.md：入场用 ease-out，禁匀速；
+   退场不做——退场要等，会让切换变慢） */
+.shop-panel { animation: shopFadeIn .18s ease-out; }
+@keyframes shopFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}

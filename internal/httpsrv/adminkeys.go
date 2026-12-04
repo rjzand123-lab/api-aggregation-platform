@@ -73,12 +73,16 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 		// 但非法位必须拒绝——见 key_type_update 处的同类校验。
 		mask := appInt(body, "key_tiers")
 		if mask == 0 {
-			mask = 15
+			mask = 8 // 未指定：给最高档（管理端建密钥通常是为了能用全部）
 		}
 		if mask&^15 != 0 {
 			apiErr(w, "档位取值非法（只能是初级/中级/高级/最高）", 400)
 			return
 		}
+		// 单档位收敛（2026-12-04）：一把密钥只属于一个档位。
+		// 传了多档位掩码不报错，而是取其中最高的一档——与存量迁移口径一致，
+		// 避免管理员按旧习惯勾多个时被一句 400 挡住却不知道该选哪个。
+		mask = app.SingleTierMask(mask)
 		keyType := app.KeyTypeFromMask(mask)
 		if v, ok := body["key_type"]; ok && v != nil {
 			kt := appInt(body, "key_type")
@@ -170,6 +174,9 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 		if v, ok := body["key_tiers"]; ok && v != nil {
 			newMask = appInt(body, "key_tiers")
 		}
+		// 单档位收敛（2026-12-04）：同创建路径，多档位取最高的一档。
+		// 存量密钥即便没被迁移覆盖，任何一次编辑也会被自动纠正。
+		newMask = app.SingleTierMask(newMask)
 		// 掩码合法性：只有 bit0-3 是模型档位（初级/中级/高级/最高）。
 		//
 		// 与用户端 userKeysKeyTiersUpdate 保持一致：档位不再按等级拦截

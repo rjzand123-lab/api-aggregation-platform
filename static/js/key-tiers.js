@@ -65,41 +65,64 @@
   }
 
   /**
-   * 渲染档位复选框
+   * 渲染档位**单选**（2026-12-04：密钥不再支持多档位）
+   *
+   * 需求原话：「现在我们的 API 密钥不支持多等级使用了，只支持单等级模式」。
+   *
+   * ## 为什么用 radio 而不是 checkbox
+   *
+   * 语义上就是互斥的：一把密钥只能属于一个档位。用 checkbox 表达互斥，
+   * 用户能勾上两个，然后由后端悄悄取最高——他以为自己买了两档权限，
+   * 实际只有一档。控件形态必须与规则一致，否则规则只能靠「解释」传达。
+   *
+   * ## 为什么保留 value 为掩码下标（0..3）而不是直接存掩码
+   *
+   * 与 read() / maskOf() 的既有契约一致：内部统一用「档位下标数组」，
+   * 只在最终写入时转掩码。改这一层会让所有调用点都要跟着改。
    *
    * @param {HTMLElement} el      容器
    * @param {number} allowed      可勾选掩码（只含 bit0-3）
-   * @param {number[]} selected   已选档位下标数组（可含 4=专享）
-   * @param {boolean} [exclusive] 该用户是否贡献者（true 时把「专享」渲染成只读已勾）
+   * @param {number[]} selected   已选档位下标数组（单档位改造后最多一个）
+   * @param {boolean} [exclusive] 该用户是否贡献者（true 时把「专享」渲染成只读项）
    */
   function render(el, allowed, selected, exclusive) {
     if (!el) return;
     allowed = +allowed || 0;
     const picked = Array.isArray(selected) ? selected.map(Number) : [];
+    // 单选：取已选里的最高档作为默认选中（与后端 SingleTierMask 口径一致）。
+    // 存量多档位密钥打开弹窗时，显示的就是它收敛后会变成的那一档，
+    // 而不是「四个都没选」——后者会让用户以为密钥没配档位。
+    const pickedMax = picked.filter(editable).length
+      ? Math.max.apply(null, picked.filter(editable)) : -1;
     el.innerHTML = TIERS.map((name, t) => {
-      // 专享：只读项。有贡献才显示（无贡献时不渲染，避免让人以为能勾）
+      // 专享：只读项。有贡献才显示（无贡献时不渲染，避免让人以为能选）
       if (!editable(t)) {
         if (!exclusive) return '';
         return '<label class="tier-check is-locked" title="贡献者自动获得，不可手动勾选" ' +
           'style="display:inline-flex;align-items:center;gap:6px;margin:0 14px 8px 0;opacity:.75;">' +
-          '<input type="checkbox" value="' + t + '" checked disabled> ' + name +
+          '<input type="radio" checked disabled> ' + name +
           '<span style="font-size:11px;opacity:.7;">（自动）</span></label>';
       }
       const ok = (allowed & (1 << t)) !== 0;
-      const wasPicked = picked.indexOf(t) >= 0;
       // 既不允许、又不是历史已有档位：不渲染（避免普通用户看到灰框）
-      if (!ok && !wasPicked) return '';
-      const on = wasPicked || (!picked.length && ok);
+      if (!ok && picked.indexOf(t) < 0) return '';
+      // 默认选中：优先用户已选中的最高档；都没选时取 allowed 里最高的可用档
+      let on = pickedMax === t;
+      if (pickedMax < 0 && ok) {
+        for (let b = 3; b >= 0; b--) {
+          if ((allowed & (1 << b)) !== 0) { on = (b === t); break; }
+        }
+      }
       return '<label class="tier-check' + (ok ? '' : ' is-off') + '" style="display:inline-flex;align-items:center;gap:6px;margin:0 14px 8px 0;">' +
-        '<input type="checkbox" value="' + t + '"' + (on && ok ? ' checked' : '') + (ok ? '' : ' disabled') + '> ' + name +
+        '<input type="radio" name="key-tier" value="' + t + '"' + (on && ok ? ' checked' : '') + (ok ? '' : ' disabled') + '> ' + name +
         '</label>';
     }).join('');
   }
 
-  /** 读用户勾选的档位（**不含专享**：它由后端按贡献者身份派生） */
+  /** 读用户选中的档位（单选，返回 0 或 1 个元素；**不含专享**） */
   function read(el) {
     if (!el) return [];
-    return Array.prototype.slice.call(el.querySelectorAll('input[type=checkbox]'))
+    return Array.prototype.slice.call(el.querySelectorAll('input[type=radio]'))
       .filter(c => c.checked && !c.disabled && editable(c.value))
       .map(c => +c.value);
   }

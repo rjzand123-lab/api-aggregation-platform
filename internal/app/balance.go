@@ -59,7 +59,7 @@ func (a *App) BillingWallet(userID int) Wallet {
 
 	// 兜底：单一批次都没有的历史数据仍走「单一过期时间」判定
 	if expireAt != "" {
-		if t, err := time.ParseInLocation("2006-01-02 15:04:05", expireAt, a.loc); err == nil && t.Before(a.Now()) {
+		if t, err := time.ParseInLocation("2006-01-02 15:04:05", expireAt, a.locOrUTC()); err == nil && t.Before(a.Now()) {
 			granted = 0
 			a.DB.Exec("UPDATE users SET granted_balance = 0 WHERE id = ?", userID)
 		}

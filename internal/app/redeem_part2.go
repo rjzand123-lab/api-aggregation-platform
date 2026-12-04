@@ -77,13 +77,13 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 		if grantDelta > 0 {
 			var expire any
 			if expireDays > 0 {
-				expire = time.Now().In(a.loc).AddDate(0, 0, expireDays).Format("2006-01-02 15:04:05")
+				expire = time.Now().In(a.locOrUTC()).AddDate(0, 0, expireDays).Format("2006-01-02 15:04:05")
 			}
 			tx.Exec(
 				`INSERT INTO user_grant_batches (user_id, amount, remain, source, remark, created_at, expire_at)
 				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 				userID, grantDelta, grantDelta, GrantBatchSourceRedeem, "卡密兑换 "+want,
-				time.Now().In(a.loc).Format("2006-01-02 15:04:05"), expire)
+				time.Now().In(a.locOrUTC()).Format("2006-01-02 15:04:05"), expire)
 			// 单一过期时间字段同步成「未过期批次里最晚的」（用户端展示用）
 			if expire != nil {
 				tx.Exec(

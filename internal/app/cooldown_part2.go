@@ -19,7 +19,7 @@ func (a *App) SourceCooldownMark(sourceID int, seconds int, reason string) {
 		return
 	}
 	until := time.Now().Add(time.Duration(seconds) * time.Second)
-	untilStr := until.In(a.loc).Format("2006-01-02 15:04:05")
+	untilStr := until.In(a.locOrUTC()).Format("2006-01-02 15:04:05")
 	a.DB.Exec("UPDATE api_sources SET cooldown_until = ?, cooldown_reason = ? WHERE id = ?",
 		untilStr, reason, sourceID)
 	// 覆盖 Redis 键，跨进程即时生效

@@ -1,9 +1,15 @@
 /* ============================================================
    用户端 · 购买商品页主控（user-shop-page.js）
 
-   只做三件事：拉数据 → 渲染 → 绑定购买点击。
+   只做三件事：拉数据 → 渲染 TAB 与卡片 → 绑定购买点击。
    卡片 HTML 与格式化在 user-shop.js（纯函数），
    支付弹窗在 user-wallet-shop-pay.js（复用，不重写）。
+
+   ## 为什么 TAB 状态不放在 URL
+
+   商城是「逛一下决定买什么」的页面，用户很少需要分享「我在高级 TAB」。
+   放 URL 要处理 pushState/popstate，还要防后退键把 TAB 跳乱；
+   收益是零，成本是一堆边界情况。用内存变量即可。
    ============================================================ */
 (function () {
   'use strict';
@@ -11,6 +17,11 @@
   const S = window.UserShop;
   const view = document.getElementById('shop-view');
   if (!view || !S) return;
+
+  // 当前 TAB 与已拉到的商品（切 TAB 不重新请求）
+  let curTab = 'tier1';
+  let allItems = [];
+  let groups = {};
 
   function apiErr(e) {
     if (window.App && App.flash) App.flash((e && e.message) || '操作失败', true);
@@ -24,42 +35,77 @@
       + '</div>';
   }
 
-  /**
-   * 渲染
-   *
-   * 事件用**委托绑在容器上，且只绑一次**（模块级 flag）。
-   * 曾经写成每次 render 都 addEventListener，刷新三次后点一下购买会弹三个窗口——
-   * 因为旧的监听器没有随 innerHTML 消失（容器本身没被替换）。
-   */
-  function render(items, bal) {
-    const packs = [], topups = [];
-    items.forEach(function (p) {
-      (S.groupOf(p) === 'topup' ? topups : packs).push(p);
-    });
-    // 分组内按价格升序：用户决策路径是「我预算多少」，
+  /** TAB 条：每个标签带该档在售数量，用户一眼看到哪档有货 */
+  function tabsHTML() {
+    return '<div class="shop-tabs" role="tablist">'
+      + S.TABS.map(t => {
+        const n = (groups[t.key] || []).length;
+        const on = t.key === curTab;
+        return '<button type="button" class="shop-tab' + (on ? ' is-on' : '') + '"'
+          + ' role="tab" aria-selected="' + on + '" data-tab="' + t.key + '">'
+          + '<span class="shop-tab-name">' + S.esc(t.name) + '</span>'
+          + (t.badge ? '<span class="shop-tab-badge">' + S.esc(t.badge) + '</span>' : '')
+          + (n ? '<span class="shop-tab-n">' + n + '</span>' : '')
+          + '</button>';
+      }).join('')
+      + '</div>';
+  }
+
+  /** 当前 TAB 的面板：提示语 + 卡片网格 */
+  function panelHTML() {
+    const t = S.TABS.find(x => x.key === curTab) || S.TABS[0];
+    // 同档内按价格升序：用户决策路径是「我预算多少」，
     // 按价格排比按 id 排更贴近真实选择顺序。
-    const byPrice = function (a, b) { return (+a.price_fen || 0) - (+b.price_fen || 0); };
-    packs.sort(byPrice);
-    topups.sort(byPrice);
+    const items = (groups[t.key] || []).slice()
+      .sort((a, b) => (+a.price_fen || 0) - (+b.price_fen || 0));
+    const body = items.length
+      ? '<div class="shop-grid">' + items.map(S.cardHTML).join('') + '</div>'
+      : '<div class="shop-empty">这一档暂时没有在售商品</div>';
+    return '<div class="shop-panel" role="tabpanel">'
+      + (t.hint ? '<p class="shop-hint">' + S.esc(t.hint) + '</p>' : '')
+      + body
+      + '</div>';
+  }
 
-    S.markFeatured(items);
-
-    const body = S.groupHTML('额度包', '按量购买，用完再买', packs)
-      + S.groupHTML('余额充值', '按实际调用量扣费', topups);
-
+  /**
+   * 渲染（TAB 条 + 当前面板）
+   *
+   * 购买点击用**委托绑在容器上，且只绑一次**（见文件底部）。
+   * 曾经写成每次 render 都 addEventListener，刷新三次后点一下会弹三个窗口——
+   * 因为旧监听器没有随 innerHTML 消失（容器本身没被替换）。
+   */
+  function render(bal) {
+    const empty = !allItems.length;
     view.innerHTML = (bal === null ? '' : balanceHTML(bal))
-      + (body || '<div class="shop-empty">暂无在售商品</div>');
+      + (empty
+        ? '<div class="shop-empty">暂无在售商品</div>'
+        : tabsHTML() + panelHTML());
+  }
+
+  /** 只重绘 TAB 条与面板（切 TAB 用，不动余额条） */
+  function renderBody() {
+    const tabsEl = view.querySelector('.shop-tabs');
+    const panelEl = view.querySelector('.shop-panel');
+    if (!tabsEl || !panelEl) { render(null); return; }
+    tabsEl.outerHTML = tabsHTML();
+    panelEl.outerHTML = panelHTML();
+    bindTabs();
+  }
+
+  function bindTabs() {
+    view.querySelectorAll('[data-tab]').forEach(b => {
+      b.addEventListener('click', () => {
+        if (b.dataset.tab === curTab) return;
+        curTab = b.dataset.tab;
+        renderBody();
+      });
+    });
   }
 
   /**
    * 点购买 → 下单 → 弹支付
    *
-   * 流程与原钱包页一致（user-wallet-shop.js 的 buy）：
-   *   POST pay_create {product_id} → 拿订单 → WalletShopPay.show(d, p, onPaid)
-   *
-   * 不直接复用 WalletShop.buy：它把「找到商品行 + 禁用按钮 + 恢复按钮」
-   * 都耦合在钱包页的 DOM 结构里。这里商品行就在事件目标上，
-   * 自己处理更简单，也避免为一个按钮引入整块依赖。
+   * POST pay_create {product_id} → 拿订单 → WalletShopPay.show(d, p, onPaid)
    */
   async function onClick(ev) {
     const btn = ev.target.closest('[data-buy]');
@@ -103,6 +149,13 @@
         + S.esc((e && e.message) || '未知错误') + '</div>';
       return;
     }
+    allItems = list;
+    S.markFeatured(allItems);
+    groups = S.groupByTab(allItems);
+    // 默认停在第一个有货的 TAB：全空时停在初级，避免一进来就是空页面
+    const firstWithStock = S.TABS.find(t => (groups[t.key] || []).some(p => (+p.stock || 0) > 0));
+    curTab = firstWithStock ? firstWithStock.key : S.TABS[0].key;
+
     // 余额单独拉且**失败不影响商品展示**：能不能买到是主信息，
     // 余额只是辅助。整页因为余额接口失败而空白是最差的降级。
     let wallet = null;
@@ -111,7 +164,8 @@
       wallet = w && typeof w.balance !== 'undefined' ? w.balance : null;
     } catch (e) { wallet = null; }
 
-    render(list, wallet);
+    render(wallet);
+    bindTabs();
   }
 
   load();

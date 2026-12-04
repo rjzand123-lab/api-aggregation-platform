@@ -121,6 +121,12 @@ func (s *Server) resolveKeyCreatePerms(uid, level int, body map[string]any) (int
 	if mask&^15 != 0 {
 		return 0, 0, "档位取值非法"
 	}
+	// 单档位收敛（2026-12-04）：一把密钥只属于一个档位，多档位取最高的一档。
+	//
+	// 放在 mask &= allowed 之后：先裁掉他买不起的档位，再收敛。
+	// 反过来的话，「勾了最高但没包支撑」的用户会先收敛成最高档、
+	// 再被裁成 0，得到一把调不到任何源的密钥。
+	mask = app.SingleTierMask(mask)
 	keyType := app.KeyTypeFromMask(mask)
 	if isRelay {
 		keyType = app.KEYTypeRelay

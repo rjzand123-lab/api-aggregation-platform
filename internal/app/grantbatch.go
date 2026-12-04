@@ -141,12 +141,12 @@ func (a *App) GrantBatches(userID int) []GrantBatch {
 			Remark: strOf(r, "remark"),
 		}
 		if s := strOf(r, "created_at"); s != "" {
-			if t, e := time.ParseInLocation("2006-01-02 15:04:05", s, a.loc); e == nil {
+			if t, e := time.ParseInLocation("2006-01-02 15:04:05", s, a.locOrUTC()); e == nil {
 				b.CreateAt = t
 			}
 		}
 		if s := strOf(r, "expire_at"); s != "" {
-			if t, e := time.ParseInLocation("2006-01-02 15:04:05", s, a.loc); e == nil {
+			if t, e := time.ParseInLocation("2006-01-02 15:04:05", s, a.locOrUTC()); e == nil {
 				b.ExpireAt = &t
 			}
 		}
