@@ -96,10 +96,16 @@ func (a *App) refreshOneWorkBuddy(sk map[string]any) map[string]any {
 	// 成功时返回新指针。用指针判断，避免把“没刷新”误报成成功。
 	if fresh == nil || fresh == cred || fresh.AccessToken == "" {
 		item["error"] = "刷新失败（refreshToken 可能已过期或被撤销）"
+		if a.Redis != nil {
+			a.Redis.SetEX("wb:refresh:denied:"+itoa(id), 24*3600, "1")
+		}
 		log.Printf("WorkBuddy 续期: 账号%d 失败", id)
 		return item
 	}
 
+	if a.Redis != nil {
+		a.Redis.Del("wb:refresh:denied:" + itoa(id))
+	}
 	item["ok"] = true
 	item["new_expires_at_ms"] = fresh.ExpiresAtMs
 	log.Printf("WorkBuddy 续期: 账号%d 成功", id)

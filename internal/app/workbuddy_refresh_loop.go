@@ -28,7 +28,7 @@ const (
 // force=true 时忽略 6 小时节流（诊断/手动调用用）。
 // 返回成功/失败账号数；失败通常是 refreshToken 已被上游吊销，需要重新登录。
 func (a *App) RefreshWorkBuddyTokens(force bool) (okN, failN int) {
-	if a == nil || a.DB == nil {
+	if a == nil || a.DB == nil || a.Redis == nil {
 		return 0, 0
 	}
 	if !force {
@@ -57,15 +57,23 @@ func (a *App) RefreshWorkBuddyTokens(force bool) (okN, failN int) {
 		sid := intOf(src, "id")
 		for _, sk := range a.SourceKeysEnabled(sid) {
 			kid := intOf(sk, "id")
+			// 401/刷新失败的账号退避 24 小时，避免每 6 小时反复打上游；
+			// 手动一键续期成功后由 refreshOneWorkBuddy 清掉这个标记。
+			denyKey := "wb:refresh:denied:" + itoa(kid)
+			if v, e := a.Redis.Get(denyKey); e == nil && v != "" {
+				continue
+			}
 			cred := WorkBuddyParseCredential(a.SourceKeyPlain(sk))
 			if cred == nil || cred.RefreshToken == "" || !workbuddyShouldRefresh(cred) {
 				continue
 			}
 			fresh := a.WorkBuddyRefresh(cred, kid)
 			if fresh == nil || fresh == cred || fresh.AccessToken == "" {
+				a.Redis.SetEX(denyKey, 24*3600, "1")
 				failN++
 				continue
 			}
+			a.Redis.Del(denyKey)
 			okN++
 			a.invalidateSourceKeys(sid)
 			// 串行间隔 300ms，避免同一出口短时间内连续刷新触发风控。
