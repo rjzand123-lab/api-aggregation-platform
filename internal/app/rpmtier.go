@@ -42,25 +42,38 @@ func (a *App) UserPaidGrantMaxTier(userID int) int {
 
 // EffectiveRPMLevel 本次请求实际生效的限速档位
 //
-//	生效档位 = max(用户等级, 有效付费包的最高档位)
+// **2026-12-04 起：只返回用户等级（免费 0 / 付费 1），额度包不再参与。**
 //
-// 取 max 而不是「有包就用包的档位」：用户等级本来就高于包内档位时
-// （最高等级用户买了个高级档的包），不能反而被降速。
+// ## 为什么取消「付费包提限速」
+//
+// 旧口径（2026-12-03）是「生效档位 = max(用户等级, 有效付费包的最高档位）」，
+// 理由是「用户付了钱就该爽用」。这个理由本身没错，但在双通道体系下
+// 它制造了一个说不清的问题：
+//
+//	用户买了 1 亿 token 的包，用完的那一刻限速从 60 掉回 10，
+//	而他的钱（余额通道）一分没少。他会问：「我付过钱，凭什么降速？」
+//
+// 答案只能是「你的包用完了」——但这把「限速」和「额度」两个正交的东西
+// 绑在了一起。限速该防的是**滥用**（一个密钥卖给 20 个人），
+// 额度该管的是**计量**（你买了多少 token）。用额度去驱动限速，
+// 等于让「量用完了」这个正常事件表现成「被惩罚」。
+//
+// 所以现在：限速只看「这个人是不是付费用户」，与买了多少、还剩多少无关。
+// 付费用户在额度用尽后，速度不变，只是发不出新请求（余额不足）或
+// 需要再买包——**这是「该买货了」，不是「你被降级了」**。
+//
+// ## 用户等级本身已经只有两级
+//
+// 见 levels.go：0=免费、1=付费。所以返回值只可能是 0 或 1，
+// 而 rpm.go 的 RPMLimitFor 按 rpm_level_0 / rpm_level_1 取值。
 func (a *App) EffectiveRPMLevel(c *Client) int {
 	if c == nil {
-		return 0
+		return LevelFree
 	}
-	level := 0
 	if c.User != nil {
-		level = intOf(c.User, "level")
+		if lv := intOf(c.User, "level"); lv >= LevelPaid {
+			return LevelPaid
+		}
 	}
-	// 超级密钥（未绑定用户）没有额度概念，直接按原样返回等级，
-	// 不查库也不提升——RPMLimitFor 会把它单独判成不限（-1）。
-	if c.UserID == nil || *c.UserID <= 0 {
-		return level
-	}
-	if t := a.UserPaidGrantMaxTier(*c.UserID); t > level {
-		level = t
-	}
-	return level
+	return LevelFree
 }

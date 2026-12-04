@@ -18,7 +18,7 @@ const AdminSettingsRpm = (() => {
    * @param {object} s rpm_settings 返回值
    */
   function card(s) {
-    const names = s.level_names || ['初级', '中级', '高级', '最高'];
+    const names = s.level_names || ['免费', '付费'];
     const rows = names.map((name, level) => {
       const key = 'rpm_level_' + level;
       const v = s[key];

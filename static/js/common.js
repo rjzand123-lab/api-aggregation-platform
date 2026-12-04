@@ -115,7 +115,9 @@ const App = (() => {
   /** 等级/类型/分类名称映射 */
   // 等级（2026-11-27 压缩为四级）：后端 internal/app/levels.go 的 LevelName，
   // 原「赞助」是只影响折扣的空档、「特权」改为贡献者 flag（users.is_contributor）。
-  const LEVELS = ['初级', '中级', '高级', '最高'];
+  // 用户等级：两级（2026-12-04）。与后端 internal/app/levels.go 的 LevelName 一致。
+  // 注意与下面的 TIERS（模型档位，仍是四档）区分：那是「模型贵不贵」，这是「用户付没付钱」。
+  const LEVELS = ['免费', '付费'];
   // 密钥类型（client_keys.key_type）：0-5 为档位组合的历史兼容值，6=反代。
   // 这里的文案仅用于「无 tier 掩码的旧数据」回退显示，新数据一律走 KeyTiers.describe。
   //

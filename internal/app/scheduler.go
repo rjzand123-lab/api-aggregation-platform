@@ -76,6 +76,7 @@ func (s *Scheduler) tick() {
 	s.maybeProbeFields()
 	s.maybeProbeInputBudget()
 	s.maybePayExpire()
+	s.maybeFreeDaily()
 }
 
 // maybeFlushUsage 把 Redis 里已完成的分钟桶刷入日汇总表

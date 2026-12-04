@@ -20,16 +20,16 @@
 // 同为跨 2 档却取值不同的特例。
 package app
 
-// crossTierFactors 跨档数 → 价格倍率（索引即跨档数，越界回落 1.0）
+// crossTierFactors 跨档数 → 价格倍率（**2026-12-04 起全部为 1.0**）
 //
-//	0 档（不跨档） 1.0 原价
-//	1 档          1.3
-//	2 档          1.6
-//	3 档          2.0
+// 保留这个数组而不是删掉，唯一用途是给 CrossTierFactorTable 生成
+// 「倍率说明」的前端数据。数组长度仍是 4（跨 0..3 档），因为档位本身
+// 还有 4 档；只是每一档的系数都是 1.0，即「不因跨档加价」。
 //
-// 单调递增且方向为「越级越多越贵」，与「等级越高越便宜」的折扣方向相反，
-// 两者相乘才是用户实际看到的价。
-var crossTierFactors = []float64{1.0, 1.3, 1.6, 2.0}
+// 为什么留着全 1.0 的数组而不是返回空表：前端 usergrantview.go 与
+// 用户端文档页都在渲染这张表，返回空表会让那些页面出现空白区块；
+// 而「全部原价」是一句用户看得懂、也不会误解的话。
+var crossTierFactors = []float64{1.0, 1.0, 1.0, 1.0}
 
 // CrossTierFactor 某用户等级调用某档位时的跨档倍率
 //
@@ -46,25 +46,39 @@ func CrossTierFactor(userLevel, targetTier int) float64 {
 	if userLevel < 0 || targetTier < 0 {
 		return 1.0
 	}
-	// 反代档（TierRelay=4）**等于最高档**（2026-11-27 修正）：
-	// 归一后按 tier=3 参与跨档计算，而不是直接返回 1.0。
+	// **2026-12-04 起恒为 1.0：跨档倍率整体取消。**
 	//
-	// 旧实现这里 return 1.0，理由是「反代走另一套权限体系」。但需求已明确
-	// 「反代渠道现在等于最高等级的……初级也可以调用，但是是走阶梯的，
-	// 反正我们有倍率在那儿」——初级用户调反代渠道应当按「跨 3 档 ×2.0」
-	// 计费，而不是白拿原价。这也是「勾了最高就能调反代」这条权限放开
-	// 的前提：权限放开了，计价必须跟上。
-	span := TierEffective(targetTier) - userLevel
-	if span <= 0 {
-		return 1.0
-	}
-	if span >= len(crossTierFactors) {
-		// 理论上不会发生（档位只有 0..3、等级只有 0..3，最多跨 3 档），
-		// 但脏数据可能造出更极端的值。取数组末项（最高倍率）而不是 1.0：
-		// 宁可多收也不要让异常值变成免费通道。
-		return crossTierFactors[len(crossTierFactors)-1]
-	}
-	return crossTierFactors[span]
+	// ## 为什么取消（需求方原话）
+	//
+	// 「他如果走按量付费贵一点，但是走额度包便宜的话，那他心中肯定就是
+	// 很埋怨的那一种」「买额度包，他们就会觉得我们是专门为了推销额度包
+	// 这么做的」。
+	//
+	// 这个判断是对的，而且有准确的名字：**价格歧视**。用户不会因为「贵」
+	// 愤怒，只会因为「同一个东西别人比我便宜」愤怒。旧体系下同一个
+	// deepseek-v4-flash、同一个源，免费用户调 ×2.0、付费用户 ×1.0，
+	// 用户立刻能看出「这个倍率不是成本，是逼我买包」——他的判断完全正确，
+	// 因为事实就是如此。
+	//
+	// ## 成本差异现在怎么表达
+	//
+	// 走 **price_rules 的源级单价**（BillingPrice 支持 source_id 维度，
+	// 见 billing_part2.go:133）。好渠道（Trae/WorkBuddy）单价配高，
+	// 免费渠道单价配低或标 is_free。用户看到的是「这个模型多少钱」，
+	// 而不是「我要被罚多少倍」——前者是产品差异，后者是歧视。
+	//
+	// ## 为什么不删掉这个函数
+	//
+	// 调用点有三处（logging_part3.go 的计费、以及两侧的展示文案），
+	// 删函数要同时改三处并保证没有第四处漏掉；而恒返回 1.0 是
+	// **零风险且可逆**的——将来若要恢复分级倍率（例如按渠道质量分档），
+	// 只改本函数体即可，调用链一行不动。
+	//
+	// 保留参数签名也是同理：调用方拿得到 userLevel/targetTier，
+	// 未来若要按「源档位」做别的差异化计价（如高端源收固定附加费），
+	// 不必再回头改签名。
+	_, _ = userLevel, targetTier
+	return 1.0
 }
 
 // crossTierMinDiscount 跨档调用时，折扣系数的下限
@@ -146,63 +160,5 @@ func (a *App) CrossTierFactorFor(c *Client, sourceID int) float64 {
 	return CrossTierFactor(level, tier)
 }
 
-// CrossTierFactorTable 倍率表的可读说明（供用户端文档展示）
-//
-// 返回形如 [{"span":0,"factor":1.0,"label":"原价"}, ...]，
-// 避免前端硬编码一份会与后端漂移的数值。
-func CrossTierFactorTable() []map[string]any {
-	out := make([]map[string]any, 0, len(crossTierFactors))
-	for span, f := range crossTierFactors {
-		out = append(out, map[string]any{
-			"span":   span,
-			"factor": f,
-			"label":  crossTierLabel(f),
-		})
-	}
-	return out
-}
-
-// crossTierLabel 倍率 → 可读文案（1.0 → "原价"，2.0 → "×2"）
-func crossTierLabel(f float64) string {
-	if f <= 1 {
-		return "原价"
-	}
-	// 2.0 → "×2"；1.3 → "×1.3"（保留一位小数，与 factorLabel 的「折」区分开）
-	if f == float64(int(f)) {
-		return "×" + itoaSafe(int(f))
-	}
-	return "×" + formatOneDecimal(f)
-}
-
-// formatOneDecimal 一位小数格式化（如 1.3）
-func formatOneDecimal(v float64) string {
-	whole := int(v)
-	frac := int((v-float64(whole))*10 + 0.5) // 四舍五入，避免 1.2999 显示成 1.2
-	if frac < 0 {
-		frac = -frac
-	}
-	return itoaSafe(whole) + "." + itoaSafe(frac)
-}
-
-// itoaSafe 整数转字符串（避免为此引入 strconv 依赖）
-func itoaSafe(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [12]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
-}
+// CrossTierFactorTable / crossTierLabel / formatOneDecimal / itoaSafe
+// 已拆到 crosstier_doc.go（展示层与计费层分离）。

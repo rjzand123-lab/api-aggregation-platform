@@ -1,32 +1,6 @@
 // 本文件由 logging.go 按职责拆分而来（原文件超 200 行硬上限）。
 package app
 
-// sourceKeyCount 更新上游密钥计数
-func (a *App) sourceKeyCount(keyID int, success bool, http int) {
-	switch {
-	case success:
-		a.DB.Exec(`UPDATE source_keys SET success_count = success_count + 1,
-			request_count = request_count + 1, consecutive_fail = 0, last_used = NOW() WHERE id = ?`, keyID)
-	case http == 429:
-		// 限流：只计请求数，不累计失败/降级
-		a.DB.Exec("UPDATE source_keys SET request_count = request_count + 1, last_used = NOW() WHERE id = ?", keyID)
-	case http == 502:
-		// 2026-11-30：502 绝大多数是「客户端断开 / 流末尾取消」这类网络类失败，
-		// 不代表密钥本身失效。若照常累加 consecutive_fail，攒满 3 次就会把
-		// 一把好好的密钥标成「已降级」跳过——表现就是账号被自动换掉。
-		// 这里只计 fail_count，不参与降级判定；密钥真失效会由 401/403 分支处理。
-		a.DB.Exec("UPDATE source_keys SET fail_count = fail_count + 1, request_count = request_count + 1, last_used = NOW() WHERE id = ?", keyID)
-	case http == 400 || http == 404 || http == 413 || http == 422 || (http >= 200 && http < 300):
-		// 客户端/内容类错误：只计数不累计连续失败
-		a.DB.Exec(`UPDATE source_keys SET fail_count = fail_count + 1,
-			request_count = request_count + 1, last_used = NOW() WHERE id = ?`, keyID)
-	default:
-		a.DB.Exec(`UPDATE source_keys SET fail_count = fail_count + 1,
-			request_count = request_count + 1, consecutive_fail = consecutive_fail + 1,
-			last_used = NOW() WHERE id = ?`, keyID)
-	}
-}
-
 // BillingCharge 上游成功后的扣费：算价 → 折扣 → 扣余额 → 累加密钥已用额度 → 回写日志
 //
 // model 是**源内真实模型名**（模块 F：别名只是对外展示名，计费按真名算，
@@ -137,6 +111,37 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 		return 0
 	}
 
+	// ===== 2026-12-04 双通道分流 =====
+	//
+	// 到这里 charged 已算出（含折扣与倍率），但「走哪条通道」还没决定。
+	// 两条通道互斥：
+	//
+	//	余额通道     → 照旧扣 users.balance（下面的 billingApply）
+	//	Token Plan   → 扣额度包 token，**不扣余额**，charged 归零
+	//
+	// 为什么在 charged 算完之后才分流、而不是提前短路：价格仍然要算，
+	// 因为 request_logs 要记录「这次按原价值多少钱」（成本可追溯），
+	// 而且密钥的 quota_limit 封顶也要按金额累计。只是「从哪个口袋出」不同。
+	channel := a.PickBillingChannel(c)
+	if channel == ChannelTokenPlan {
+		// Token Plan 通道：不动余额，只消耗包内 token。
+		//
+		// 注意这里**不再调用 billingApply**：那会写一条余额流水，
+		// 用户会在钱包页看到「余额没变但有一条消费记录」，非常困惑。
+		// 包的量由 GrantConsume 记在 user_extra_grant_batches.token_used 上。
+		a.GrantConsume(userID, TokenPlanTokens(tokens))
+		// 密钥封顶仍要累计：封顶是「这把密钥一共花了多少钱」的闸门，
+		// 与从哪个口袋出无关（否则用户可以靠买包绕开封顶）。
+		if c.KeyID > 0 {
+			a.DB.Exec("UPDATE client_keys SET quota_used = quota_used + ? WHERE id = ?", charged, c.KeyID)
+			if kv := strOf(c.Key, "key_value"); kv != "" {
+				a.l1.del("auth:" + kv)
+				a.Redis.Del("auth:" + kv)
+			}
+		}
+		return charged
+	}
+
 	// allowNegative 只在流式路径放行：非流式请求没有「已发出但还没计费的内容」，
 	// 扣成负数没有任何正当理由（见 billingApply 的函数注释）。
 	a.billingApply(userID, -charged, "consume", "模型 "+model+" 调用消费", "system", billingMeta{
@@ -159,14 +164,12 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 		}
 	}
 
-	// 额度消耗记账：按 token 总量（输入+输出+缓存命中）累加。
+	// **2026-12-04 移除**：这里原有一段「usedExtra 时 GrantConsume」。
 	//
-	// 为什么用总量而不是「输入+输出」：缓存命中的 token 同样是上游实际
-	// 处理的量，且本项目 usage_totals 的全站口径也是三者之和，保持一处口径
-	// 才不会出现「用户看剩余额度还剩很多，后台按另一口径算已用尽」。
-	if usedExtra {
-		a.GrantConsume(userID, int64(tokens.Prompt+tokens.Completion+tokens.Cached))
-	}
+	// 旧语义下额度包是「折扣券」，所以走余额扣费的同时还要记一笔额度消耗。
+	// 双通道体系下两者互斥（见 billingchannel.go）：走余额通道就**不动额度包**。
+	// 若保留这段，用户会看到「余额扣了钱，包的量也少了」——正是我们要消灭的
+	// 那种「算不清自己花了什么」。
 	return charged
 }
 

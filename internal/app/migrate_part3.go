@@ -127,6 +127,16 @@ func (a *App) RunMigrations() {
 		} else if ran {
 			log.Printf("migrate: 等级已压缩为四级（初级/中级/高级/最高），共调整 %d 个用户", n)
 		}
+		// 等级两级化：四级 → 免费/付费（幂等，settings 标记 level_binary_v1）。
+		//
+		// 必须排在 MigrateLevelCompact 之后：先让旧数据归一到 0..3，
+		// 再压成 0/1。两者顺序其实无关（见 migrate_levelbinary.go 的论证），
+		// 但「先归一、再压缩」更符合直觉，将来加第三级压缩时也自然顺延。
+		if ran, n, err := a.MigrateLevelBinary(); err != nil {
+			log.Printf("migrate: 等级两级化迁移失败（下次启动重试）: %v", err)
+		} else if ran {
+			log.Printf("migrate: 等级已压成两级（免费/付费），共调整 %d 个用户", n)
+		}
 		// 反代档位并入最高档（幂等，settings 标记 tier_relay_merge_v1）。
 		//
 		// 反代不再是第五档：源档位只有 0/1/2/3。存量 tier=4 改写成 3，

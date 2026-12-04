@@ -116,9 +116,10 @@ func (s *Server) adminUsersUserCreate(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "密码哈希失败", 500)
 		return
 	}
-	// 等级必须落在 0..LevelMax（四级体系）。原来不校验，传 level=9 会写进库，
-	// 之后 LevelName 回落「初级」而 UserAllowedTierMask 走 default 分支，
-	// 出现「显示初级、权限却是全档」的静默错乱。
+	// 等级必须落在 0..LevelMax（**两级体系**，2026-12-04：0 免费 / 1 付费）。
+	// 原来不校验，传 level=9 会写进库，之后 LevelName 回落「免费」
+	// 而 UserAllowedTierMask 走 >= LevelPaid 分支给全档，
+	// 出现「显示免费、权限却是全档」的静默错乱。
 	level := appInt(body, "level")
 	if level < 0 || level > app.LevelMax {
 		apiErr(w, "等级超出范围", 400)

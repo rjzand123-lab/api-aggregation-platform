@@ -65,9 +65,9 @@ window.WalletSpendTiers = (() => {
     box.innerHTML = html;
   }
 
-  /* 等级名（与后端 app.LevelName 一致：0 初级 / 1 中级 / 2 高级 / 3 最高） */
+  /* 等级名（与后端 app.LevelName 一致：0 免费 / 1 付费，2026-12-04 两级） */
   function levelName(lv) {
-    return ['初级', '中级', '高级', '最高'][+lv || 0] || '初级';
+    return ['免费', '付费'][+lv || 0] || '免费';
   }
 
   /**

@@ -17,6 +17,15 @@ source_files:
 
 ## 结论
 
+> **2026-12-04 双通道改造**：本卡片的计费链路说明仍然有效（算价 → 折扣 → 扣费），
+> 但「扣到哪个口袋」已改为双通道分流（见「双通道计费体系」卡片）：
+> `BillingCharge` 在算出 `charged` 后由 `PickBillingChannel` 决定走余额还是
+> Token Plan。Anthropic 端点与 OpenAI 端点走的是同一条 `BillingCharge`，
+> 因此这个改动对两者同时生效。
+>
+> 另：原卡片提到的「额度包消耗记账（usedExtra 时 GrantConsume）」已在余额
+> 通道中移除——两条通道互斥，走余额时不动额度包。
+
 `/v1/messages`（Anthropic 协议）的**两条成功路径都必须扣费**，且计费出口
 与 chat 端点共用同一个 `finishLog`：
 

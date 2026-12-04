@@ -135,23 +135,23 @@ func (s *Server) levelBillingDoc(r *http.Request) map[string]any {
 		// 自用模式没有「等级/计费」概念，返回空壳让前端整块跳过
 		return map[string]any{"enabled": false}
 	}
-	names := []string{
-		app.LevelName(0), app.LevelName(1), app.LevelName(2),
-		app.LevelName(3), app.LevelName(4),
-	}
+	// 两级（2026-12-04）：免费 / 付费
+	names := []string{app.LevelName(app.LevelFree), app.LevelName(app.LevelPaid)}
 	return map[string]any{
 		"enabled": true,
 		"levels":  usergrant.LevelFactorNames(names),
-		// 跨档倍率表（2026-11-27 新口径）：等级折扣已废弃，改为「越档加价」。
+		// 跨档倍率表：2026-12-04 起**全部为原价**（倍率已取消）。
 		//
-		// 不跨档 = 原价；跨 1/2/3 档 = ×1.3/×1.6/×2.0。数值由
-		// app.CrossTierFactorTable 提供（与计费用的 crossTierFactors 同源），
-		// 前端不硬编码，避免展示一份、实际收另一份。
+		// 仍下发这张表而不是删掉字段：前端有渲染逻辑依赖它，
+		// 返回空表会出现空白区块；「全部原价」是用户看得懂的话。
+		// 数值由 app.CrossTierFactorTable 提供，与计费同源。
 		"cross_tier": app.CrossTierFactorTable(),
 		"notes": []string{
-			"任何等级都可以调用全部档位的模型；调用自己档位内的模型按原价结算。",
-			"调用高于自身等级的档位时，按「跨了几档」加价：跨 1 档 ×1.3、跨 2 档 ×1.6、跨 3 档 ×2.0。",
-			"若同时持有额外额度，额度包的扣费模式仍生效，但跨档加价的部分不打折。",
+			"平台有两条计费通道：余额（按量付费）与 Token Plan（额度包）。",
+			"余额通道按模型单价扣余额，用多少扣多少，不设期限。",
+			"Token Plan 通道扣额度包里的量，**不扣余额**；包用完或到期后自动回落到余额通道。",
+			"两条通道互斥：一次调用只走其中一条，不会重复扣费。",
+			"调用任何档位的模型都是原价，不再按跨档加价。",
 		},
 		"peak_hours": "工作日 09:00-12:00、14:00-18:00 为高峰时段；周末与法定节假日全天空闲时段。",
 	}

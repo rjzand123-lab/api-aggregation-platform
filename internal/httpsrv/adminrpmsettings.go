@@ -13,15 +13,18 @@ import (
 	"aiapigo/internal/app"
 )
 
-// rpmLevelKeys 各级别的 settings 键（下标即 level）
+// rpmLevelKeys 各等级的 settings 键（下标即 level）
 //
 // 与 app.rpmDefaults 的兜底值对应，但这里读的是**库里实际值**，
 // 后台改了就立刻生效（5 秒 L1 缓存过期后）。
+//
+// **2026-12-04 两级**：只保留免费(0) / 付费(1) 两项。
+// 旧的 rpm_level_2 / rpm_level_3 键留在 settings 表里不删——
+// 它们是历史配置，删了无法回滚；现在没人读，属于无害残留。
+// 若将来重新引入中间档，把键加回本切片即可。
 var rpmLevelKeys = []string{
 	app.SettingRPMLevelPrefix + "0",
 	app.SettingRPMLevelPrefix + "1",
-	app.SettingRPMLevelPrefix + "2",
-	app.SettingRPMLevelPrefix + "3",
 }
 
 // adminSettingsRPMSettings 读取各级别每分钟默认上限

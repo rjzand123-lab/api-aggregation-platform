@@ -1,10 +1,8 @@
 // 本文件由 billing.go 按职责拆分而来（原文件超 200 行硬上限）。
+//
+// 职责：**余额门**——请求发出前判断「这个人现在能不能发请求」。
+// 通用数字工具（floatOf / roundTo 等）已拆到 numberutil.go。
 package app
-
-import (
-	"math"
-	"strings"
-)
 
 // BillingGate 请求前余额门。返回 nil 放行，否则返回错误描述。
 //
@@ -44,14 +42,44 @@ func (a *App) BillingGate(c *Client) *GateError {
 		return nil
 	}
 	balance := floatOf(c.User, "balance")
-	if balance <= 0 {
-		return &GateError{
-			Code:    402,
-			Type:    "insufficient_user_quota",
-			Message: "余额不足，请充值后再试（当前 " + FmtMoney(balance, 4) + " 元）",
-		}
+	if balance > 0 {
+		return nil
 	}
-	return nil
+
+	// ③ **2026-12-04 双通道体系**：余额为 0 但还有可用 Token Plan 时放行。
+	//
+	// ## 为什么这条必须存在
+	//
+	// 旧体系里额度包**不抵钱**（见 logging_part3.go：算完 charged 照样从
+	// 余额扣，额度包只在跨档时消耗 token 并给折扣）。于是出现过这样的
+	// 荒谬组合：用户花 29 元买了「1 亿 token 的月卡」，余额为 0，
+	// 发第一个请求就被这道门拒了 —— 他买的额度一次都用不了。
+	//
+	// 现在额度包（Token Plan）是**独立的一条通道**：扣 token，不动余额。
+	// 所以「余额 0」不再等于「不能发请求」，还要问一句「他有没有包」。
+	//
+	// ## 为什么判定用「有任一有效包」而不是「包内档位够」
+	//
+	// 档位是否够是**选源阶段**的事（auth_part2.go 的 EffectiveTierMask）。
+	// 这里若再判一次档位，就要把选源逻辑复制一份，两处迟早漂移。
+	// 本门只回答一个问题：**这个人现在能不能发请求**。
+	// 答：余额有钱，或者手上有没用完的包。至于这次要调的模型他的包
+	// 够不够，由权限链在选源时决定（够就调，不够就 404/model_not_allowed）。
+	//
+	// ## 免费用户的每日额度也是「包」
+	//
+	// 免费用户每天自动获得一份当日有效的免费 Token Plan（见
+	// freedaily.go 的实现说明）。所以这条分支同时覆盖了免费用户，
+	// 不需要为「免费用户」再写一条特判。
+	if a.HasUsableTokenPlan(*c.UserID) {
+		return nil
+	}
+
+	return &GateError{
+		Code:    402,
+		Type:    "insufficient_user_quota",
+		Message: "余额不足且没有可用额度包，请充值或购买额度包后再试（当前 " + FmtMoney(balance, 4) + " 元）",
+	}
 }
 
 // GateError 余额门拒绝
@@ -79,108 +107,5 @@ func floatOf(m map[string]any, key string) float64 {
 	return 0
 }
 
-// parseFloatLoose 宽松浮点解析（十进制字符串，允许负号与小数点）
-func parseFloatLoose(s string) float64 {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0
-	}
-	neg := false
-	i := 0
-	if s[0] == '-' {
-		neg = true
-		i++
-	} else if s[0] == '+' {
-		i++
-	}
-	var intPart, fracPart float64
-	div := 1.0
-	seenDot := false
-	for ; i < len(s); i++ {
-		c := s[i]
-		if c == '.' && !seenDot {
-			seenDot = true
-			continue
-		}
-		if c < '0' || c > '9' {
-			break
-		}
-		if seenDot {
-			div *= 10
-			fracPart += float64(c-'0') / div
-		} else {
-			intPart = intPart*10 + float64(c-'0')
-		}
-	}
-	v := intPart + fracPart
-	if neg {
-		v = -v
-	}
-	return v
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-// roundTo 四舍五入到指定小数位（对应 PHP round）
-func roundTo(v float64, dec int) float64 {
-	p := math.Pow(10, float64(dec))
-	return math.Round(v*p) / p
-}
-
-// formatFloatFixed 定点格式化（对应 PHP number_format 无千分位）
-func formatFloatFixed(v float64, dec int) string {
-	neg := v < 0
-	if neg {
-		v = -v
-	}
-	p := math.Pow(10, float64(dec))
-	r := math.Round(v * p)
-	intPart := math.Floor(r / p)
-	frac := r - intPart*p
-	s := formatInt(int64(intPart))
-	if dec > 0 {
-		fs := formatInt(int64(frac))
-		for len(fs) < dec {
-			fs = "0" + fs
-		}
-		s += "." + fs
-	}
-	if neg && (intPart != 0 || frac != 0) {
-		s = "-" + s
-	}
-	return s
-}
-
-func formatInt(v int64) string {
-	if v == 0 {
-		return "0"
-	}
-	neg := v < 0
-	if neg {
-		v = -v
-	}
-	var buf [24]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
-}
+// floatOf / parseFloatLoose / maxInt / minInt / roundTo / formatFloatFixed
+// 已拆到 numberutil.go（本文件只保留余额门相关的逻辑）。
