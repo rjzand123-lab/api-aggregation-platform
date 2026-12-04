@@ -154,4 +154,25 @@ func (a *App) forwardRaw(up *UpstreamRequest, timeout time.Duration) *UpstreamRe
 	return a.ForwardOnce(src, up, false)
 }
 
+// workbuddyRetryCredential 401/403 兜底刷新：返回可直接重试的凭据 JSON
+//
+// 与 WorkBuddyResolveCredential 的分工：
+//   - Resolve 在**请求前**按 expiresAtMs 判断是否需要刷新；
+//   - 本函数在**收到 401/403 后**兜底刷新一次，覆盖旧凭据没有 expiresAtMs、
+//     或本地时钟偏移导致 Resolve 没判断出来的情况。
+//
+// 刷新失败 / 没有 refreshToken / 抢不到并发锁（返回原 token）→ 空串，
+// 调用方按原 401 处理，不重复打同一个坏 token。
+func (a *App) workbuddyRetryCredential(src map[string]any, plainKey string) string {
+	cred := WorkBuddyParseCredential(plainKey)
+	if cred == nil || cred.RefreshToken == "" {
+		return ""
+	}
+	fresh := a.WorkBuddyRefresh(cred, intOf(src, "_key_id"))
+	if fresh == nil || fresh.AccessToken == "" || fresh.AccessToken == cred.AccessToken {
+		return ""
+	}
+	return WorkBuddySerializeCredential(fresh)
+}
+
 var _ = strings.TrimSpace

@@ -44,6 +44,21 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	attemptCount(ctx)
 	sentAt := time.Now()
 	res := a.ForwardOnceCtx(ctx, src, up, stream)
+	// WorkBuddy 401/403 兜底刷新（2026-12-04）：
+	// WorkBuddyNeedsRefresh 依赖 expiresAtMs，旧凭据可能没有这个字段，
+	// 401 时不会主动刷新，只会把账号冷却 60 秒。这里在真正拿到 401/403
+	// 后先用 refreshToken 换新 token，再重试一次；刷新失败才走冷却。
+	if (res.HTTP == 401 || res.HTTP == 403) && strOf(src, "protocol") == "workbuddy" {
+		if fresh := a.workbuddyRetryCredential(src, keyPlain); fresh != "" {
+			if up2, err2 := a.BuildRequest(src, fresh, body, stream); err2 == nil {
+				keyPlain = fresh
+				up = up2
+				attemptCount(ctx)
+				sentAt = time.Now()
+				res = a.ForwardOnceCtx(ctx, src, up2, stream)
+			}
+		}
+	}
 	respAt := time.Now()
 	at := &AttemptResult{
 		OK:         res.Err == nil && res.HTTP >= 200 && res.HTTP < 300,
