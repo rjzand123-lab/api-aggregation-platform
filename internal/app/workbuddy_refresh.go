@@ -25,43 +25,31 @@ func sha256Sum(b []byte) []byte {
 	return sum[:]
 }
 
-// workbuddyRefreshHeaders 刷新接口的请求头（含 refreshToken 与客户端身份块）
+// workbuddyRefreshHeaders 刷新接口的请求头（与 DSH WorkBuddy 插件 refreshHeaders 对齐）
 //
-// 与 chat/billing 的差别：带 X-Refresh-Token 与 X-Auth-Refresh-Source，
-// 且**不带** X-Agent-* 与设备对 —— 刷新不是一次对话。
+// 2026-12-04 修正：此前照 App bundle 的写法用 "plugin"、且带了
+// Authorization / X-CodeBuddy-Request / X-User-Id / X-Domain，实测所有账号
+// 刷新都失败。对照 DSH 插件 dsh-connect-workbuddy 的 refreshHeaders：
+//   - X-Auth-Refresh-Source = "workbuddy"（不是 "plugin"）
+//   - refresh 路径**不带 Authorization**（它只用 X-Refresh-Token）
+//   - 不带 Content-Type（无 body）
+//   - 不带 X-CodeBuddy-Request / X-User-Id / X-Domain / Accept-Language
+//   - 仅在企业账号时带 X-Enterprise-Id
 //
-// X-Auth-Refresh-Source 的取值：两个在跑的插件此处互相矛盾（一个是 "plugin"，
-// 一个是 "workbuddy"）。这里保留 "plugin" —— 它是 App bundle 里三处刷新调用点的
-// 拼写，且本项目一直用它、线上刷新链路是通的。改它等于拿一条"失败即掉登录"的
-// 链路去赌一个没有失败证据的差异。
+// 这条链路"失败即掉登录"，字节必须与插件一致，不再凭 App bundle 的旧写法猜。
 func workbuddyRefreshHeaders(c *WorkBuddyCred) []HeaderKV {
 	origin := WorkBuddyOrigin(c.Domain)
 	headers := []HeaderKV{
 		{"Accept", "application/json, text/plain, */*"},
-		{"Accept-Language", workbuddyAcceptLanguage(c.Domain)},
-		{"Content-Type", "application/json"},
 		{"X-Requested-With", "XMLHttpRequest"},
 		{"Origin", origin},
 		{"Referer", origin + "/"},
 		{"User-Agent", workbuddyClientUA},
-		{"Authorization", "Bearer " + c.AccessToken},
-	}
-	headers = append(headers, workbuddyAttributionHeaders(workbuddyClientVersion)...)
-	headers = append(headers,
-		HeaderKV{"x-codebuddy-request", "1"},
-		HeaderKV{"X-Refresh-Token", c.RefreshToken},
-		HeaderKV{"X-Auth-Refresh-Source", "plugin"},
-	)
-	if c.UID != "" {
-		headers = append(headers, HeaderKV{"X-User-Id", c.UID})
+		{"X-Refresh-Token", c.RefreshToken},
+		{"X-Auth-Refresh-Source", "workbuddy"},
 	}
 	if c.EnterpriseID != "" {
-		headers = append(headers,
-			HeaderKV{"X-Enterprise-Id", c.EnterpriseID},
-			HeaderKV{"X-Tenant-Id", c.EnterpriseID})
-	}
-	if c.Domain != "" {
-		headers = append(headers, HeaderKV{"X-Domain", c.Domain})
+		headers = append(headers, HeaderKV{"X-Enterprise-Id", c.EnterpriseID})
 	}
 	return headers
 }
