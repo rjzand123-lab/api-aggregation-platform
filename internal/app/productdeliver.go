@@ -130,26 +130,41 @@ func (a *App) addGrantPack(order *PayOrder, p *Product) error {
 	return nil
 }
 
-// raiseUserLevel 把用户等级提到档位掩码里的**最高**档（只升不降）
+// raiseUserLevel 把用户提到「付费」等级（只升不降）
 //
-// WHERE level < ? 是「只升不降」的唯一实现点：已最高档的用户买高级档包，
-// 条件不成立 → 影响 0 行 → 等级不动。这**不算失败**（他本来就是最高档），
-// 所以不检查影响行数。也不先读出来再判断：读与写之间管理员可能改过等级，
-// 判断通过后写进去就把管理员的操作覆盖了，带条件的 UPDATE 交给行锁处理。
+// ## 2026-12-04 简化：不再看 tier_mask
+//
+// 旧实现用 `MaskMaxTier(tierMask)` 从掩码里取最高档作为新等级——那是
+// 四级体系的逻辑（买高级包 → level=2，买最高档包 → level=3）。
+//
+// 两级体系下等级只有 0/1，任何档位包的效果都是「把他变成付费用户」，
+// 包内档位差异体现在额度包的 tier_mask 与额度上，与等级无关。
+// 所以现在直接提到 LevelPaid，不再解析掩码。
+//
+// ## 为什么仍然保留 tierMask 参数
+//
+// 调用点要打印日志（哪个商品配了哪个掩码），且将来若重新引入多级，
+// 签名不用改。当前实现刻意不使用它——用 `_ = tierMask` 明示这一点，
+// 而不是删掉参数让调用点跟着改。
+//
+// ## WHERE level < ? 是「只升不降」的唯一实现点
+//
+// 已是付费用户的买第二个档位包，条件不成立 → 影响 0 行 → 等级不动。
+// 这**不算失败**（他本来就是付费用户），所以不检查影响行数。
+// 也不先读出来再判断：读与写之间管理员可能改过等级，判断通过后写进去
+// 就把管理员的操作覆盖了，带条件的 UPDATE 交给行锁处理。
 func (a *App) raiseUserLevel(userID, tierMask int) error {
-	tier := usergrant.MaskMaxTier(tierMask)
-	if tier < 0 {
-		// 掩码没有任何档位位（商品配错），没有可提的档。不报错：
-		// 额度包已经发出去了，这里再报失败会把整单标成需人工，
-		// 而人工也没什么可补的。
-		log.Printf("pay: 商品档位掩码为空（tier_mask=%d），跳过等级提升 user_id=%d", tierMask, userID)
+	if userID <= 0 {
 		return nil
 	}
-	if tier > LevelMax {
-		tier = LevelMax
+	// 掩码为 0 说明商品配错了（没有任何档位位）。不报错：
+	// 额度包已经发出去了，这里再报失败会把整单标成需人工，而人工也无从补起。
+	if tierMask == 0 {
+		log.Printf("pay: 商品档位掩码为空（tier_mask=0），跳过等级提升 user_id=%d", userID)
+		return nil
 	}
 	_, _, err := a.DB.Exec(
-		"UPDATE users SET level = ? WHERE id = ? AND level < ?", tier, userID, tier)
+		"UPDATE users SET level = ? WHERE id = ? AND level < ?", LevelPaid, userID, LevelPaid)
 	return err
 }
 

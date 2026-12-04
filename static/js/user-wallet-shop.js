@@ -29,11 +29,23 @@ window.WalletShop = (() => {
   // 不用全局函数约定——那种隐式契约在别人重构页面时会静默失效。
   let onPaidHook = null;
 
-  /** 商品类型 → 用户能看懂的一句话（不写后端术语 tier/quota） */
+  /** 商品类型 → 用户能看懂的一句话（不写后端术语 tier/quota）
+   *
+   * 2026-12-04 双通道体系改写：
+   *
+   *   tier 档位包  → 提升为付费等级（解锁高级渠道）+ 带一份 token 量
+   *   quota 加量包 → 只加 token 量，**不提等级**
+   *   topup 充值   → 加余额（按量付费通道）
+   *
+   * 关键区别必须说清：额度包不再授予档位权限（见 app/auth_part2.go
+   * 的 2026-12-04 口径）。免费用户买加量包只能用免费渠道的模型，
+   * 想用 Trae/WorkBuddy 这类高级渠道必须买档位包。文案若含糊，
+   * 用户会以为买了加量包就能用高级模型，那是必然的客诉。
+   */
   function kindHint(k) {
-    if (k === 'tier') return '提升账号等级 + 附赠额度';
-    if (k === 'quota') return '临时解锁更高档模型 + 附赠额度';
-    if (k === 'topup') return '直接充值到余额';
+    if (k === 'tier') return '升级为付费会员，解锁全部高级渠道 + 含 token 额度';
+    if (k === 'quota') return '只增加 token 额度（不升级等级，仅能用当前等级渠道）';
+    if (k === 'topup') return '充值到余额，按实际用量扣费';
     return '';
   }
 
