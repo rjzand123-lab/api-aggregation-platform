@@ -143,6 +143,12 @@ func (a *App) WorkBuddyRefresh(c *WorkBuddyCred, sourceKeyID int) *WorkBuddyCred
 	if enc, eerr := a.KeyEncrypt(WorkBuddySerializeCredential(fresh)); eerr == nil {
 		a.DB.Exec("UPDATE source_keys SET key_value = ? WHERE id = ?", enc, sourceKeyID)
 	}
+	// 回写后清缓存：否则后续请求/检查仍会读到刷新前的 token（10s l1 + 30s Redis）。
+	if row, qerr := a.DB.QueryRow("SELECT source_id FROM source_keys WHERE id = ?", sourceKeyID); qerr == nil && row != nil {
+		if sid := intOf(row, "source_id"); sid > 0 {
+			a.invalidateSourceKeys(sid)
+		}
+	}
 	return fresh
 }
 

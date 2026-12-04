@@ -72,21 +72,12 @@ func (s *Scheduler) tick() {
 	// 放在最前：它决定代理是否可用，反代调度依赖代理出网。
 	s.maybeMihomo()
 	s.maybeRelayCron()
+	s.maybeRefreshWorkBuddy()
 	s.maybeCodingRef()
 	s.maybeProbeFields()
 	s.maybeProbeInputBudget()
 	s.maybePayExpire()
 	s.maybeFreeDaily()
-}
-
-// maybeFlushUsage 把 Redis 里已完成的分钟桶刷入日汇总表
-//
-// 只在真的有桶时打日志，避免每分钟都刷一行无意义输出。
-func (s *Scheduler) maybeFlushUsage() {
-	buckets, rows := s.app.UsageDailyFlush()
-	if buckets > 0 {
-		log.Printf("[usage] 日汇总落库：%d 个分钟桶 / %d 行", buckets, rows)
-	}
 }
 
 // maybePurgeRateCounters 每日一次清理过期限流计数
