@@ -87,7 +87,11 @@
 
     view.innerHTML = '<div class="view-head">'
       + '<h2>商品</h2>'
-      + '<button class="btn primary" id="prod-add">＋ 新建商品</button></div>'
+      + '<div class="row-actions">'
+      + '<button class="btn ghost" id="prod-bulk-restock">批量补货</button>'
+      + '<button class="btn ghost" id="prod-bulk-deduct">批量扣减</button>'
+      + '<button class="btn primary" id="prod-add">＋ 新建商品</button>'
+      + '</div></div>'
       + '<p class="hint" style="margin:-8px 0 14px;">'
       + '商品是用户端「购买」区块的货源：用户下单即扣 1 份库存，超时未付款会自动归还。'
       + '库存为 0 时用户端显示「已售罄」且无法下单，需要手动点「补货」。</p>'
@@ -97,7 +101,30 @@
     document.getElementById('prod-add').addEventListener('click', () => {
       window.AdminProductsForm.open(null, { onDone: load, apiErr });
     });
+    bindBulk();
     bindRows();
+  }
+
+  /**
+   * 批量库存动作（补货 / 扣减，作用于全部商品）
+   *
+   * 为什么放在统计条而不是每行：需求是「一键」，作用于整货架；
+   * 单行的「补货」按钮仍然保留（那是「这件商品到货了」的日常操作）。
+   *
+   * total / count 从当前 items 现算：批量操作后 load() 会重算，
+   * 弹窗里的「当前合计」始终与列表显示一致。
+   */
+  function bindBulk() {
+    const total = items.reduce((s, p) => s + (+p.stock || 0), 0);
+    const opts = { total: total, count: items.length, onDone: load, apiErr };
+    const restock = document.getElementById('prod-bulk-restock');
+    const deduct = document.getElementById('prod-bulk-deduct');
+    if (restock) restock.addEventListener('click', () => {
+      window.AdminProductsBulk.open('restock', opts);
+    });
+    if (deduct) deduct.addEventListener('click', () => {
+      window.AdminProductsBulk.open('deduct', opts);
+    });
   }
 
   /** 行内动作（事件委托：表格随 load 重建，逐个绑定会随刷新泄漏监听器） */

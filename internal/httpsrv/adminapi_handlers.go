@@ -52,6 +52,11 @@ var adminHandlers = map[string]adminRoute{
 	// —— 仪表盘 ——
 	"dashboard": {h: adminDashboardHandler, ro: true},
 
+	// —— 商品库存批量调整 ——
+	// 单条商品增删改在 adminapi_handlers_part2.go；批量补货/扣减是
+	// 「整货架」动作，语义与风险都不同，独立成文件 adminproducts-bulk.go。
+	"product_stock_bulk": {h: adminProductStockBulkHandler},
+
 	// —— 用户 ——
 	"users":                  {h: (*Server).adminUsers, ro: true},
 	"user_create":            {h: (*Server).adminUsers},

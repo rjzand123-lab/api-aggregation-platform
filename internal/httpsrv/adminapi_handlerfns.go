@@ -39,6 +39,11 @@ func adminSourceRatingSetBulkHandler(s *Server, w http.ResponseWriter, r *http.R
 	s.adminSourceRatingSetBulk(w, r, contribOperator(sess))
 }
 
+// adminProductStockBulkHandler 商品库存批量补货/扣减（独立文件 adminproducts-bulk.go）
+func adminProductStockBulkHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session) {
+	s.adminProductStockBulk(w, r)
+}
+
 // adminRepetitionHandler 复读熔断参数（独立文件 adminrepetition.go）
 //
 // 两条路由共用同一个处理器，按 route 分流到读/写两个函数。

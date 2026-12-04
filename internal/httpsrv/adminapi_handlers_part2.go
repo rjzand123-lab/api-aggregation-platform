@@ -138,6 +138,7 @@ var adminHandlersPart2 = map[string]adminRoute{
 	// —— 商品 ——
 	// products_list 只读；其余三条是写操作（不登记 ro）。
 	// 上下架不单独开路由：走 product_save 改 enabled，见 adminproducts.go。
+	// 批量补货/扣减（product_stock_bulk）登记在主表 adminapi_handlers.go。
 	"products_list":   {h: (*Server).adminProducts, ro: true},
 	"product_save":    {h: (*Server).adminProducts},
 	"product_delete":  {h: (*Server).adminProducts},
