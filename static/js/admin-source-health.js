@@ -48,9 +48,12 @@ const SourceHealth = (() => {
     const credit = (k.credits_remain === null || k.credits_remain === undefined) ? '—' : k.credits_remain;
     const note = T(k.note || '') || '<span class="muted">未命名</span>';
     const checkin = +k.checkin_enabled ? ' · 自动签到' : '';
+    const exp = +k.expires_at_ms > 0 ? new Date(+k.expires_at_ms).toLocaleString() : '未知';
+    const refresh = k.has_refresh ? '可续期' : '无 refreshToken';
     const err = T(k.last_error || '—');
     return '<tr>' +
-      '<td><b>' + note + '</b><br><span class="muted" style="font-size:11.5px;">#' + (+k.id || 0) + checkin + '</span></td>' +
+      '<td><b>' + note + '</b><br><span class="muted" style="font-size:11.5px;">#' + (+k.id || 0) + checkin +
+        ' · Token 过期 ' + T(exp) + ' · ' + T(refresh) + '</span></td>' +
       '<td style="color:' + st[1] + ';white-space:nowrap;">' + T(st[0]) + '</td>' +
       '<td style="white-space:nowrap;">' + fmtSec(k.remaining) + '</td>' +
       '<td style="white-space:nowrap;">' + T(k.last_used || '—') + '</td>' +

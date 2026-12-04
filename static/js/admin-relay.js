@@ -50,6 +50,7 @@
         if (act === 'edit') editSource(id);
         else if (act === 'test') testSource(id);
         else if (act === 'health') SourceHealth.open(id);
+        else if (act === 'refresh-all') RelayRefresh.open(id);
         else if (act === 'delete') deleteSource(id);
       });
     });

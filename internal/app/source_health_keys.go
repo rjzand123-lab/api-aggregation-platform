@@ -16,6 +16,8 @@ func (a *App) sourceKeyHealth(src, sk map[string]any, lastErr string) map[string
 	var creditsRemain any
 	var nextCheckin any
 	checkinEnabled := 0
+	hasRefresh := false
+	var expiresAtMs int64
 	if st, ok := a.relayStateOf(src, sk); ok {
 		checkinEnabled = st.CheckinEnabled
 		if st.CreditsRemain != nil {
@@ -25,6 +27,13 @@ func (a *App) sourceKeyHealth(src, sk map[string]any, lastErr string) map[string
 			nextCheckin = *st.NextCheckinAt
 		}
 		creditSec = a.RelayCreditRecover(src, st, a.Now())
+	}
+	// WorkBuddy：只返回「是否有 refreshToken / 过期时间」，不返回 token。
+	if strOf(src, "protocol") == "workbuddy" {
+		if cred := WorkBuddyParseCredential(a.SourceKeyPlain(sk)); cred != nil {
+			hasRefresh = cred.RefreshToken != ""
+			expiresAtMs = cred.ExpiresAtMs
+		}
 	}
 
 	remaining := kcd
@@ -73,6 +82,8 @@ func (a *App) sourceKeyHealth(src, sk map[string]any, lastErr string) map[string
 		"credits_remain":   creditsRemain,
 		"next_checkin_at":  nextCheckin,
 		"checkin_enabled":  checkinEnabled,
+		"has_refresh":      hasRefresh,
+		"expires_at_ms":    expiresAtMs,
 		"last_error":       lastErr,
 	}
 }
