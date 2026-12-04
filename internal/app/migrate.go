@@ -46,7 +46,9 @@ const migrateMarkKey = "schema_migration_version"
 // 2026-12-03 追加：新增 products（可购买的商品，库存靠行锁扣减、
 // 超时未付自动归还），见 migrate_products.go
 // 2026-12-03 追加：pay_orders.pay_amount（平台实付=订单+附加费），见 migrate_payamount.go
-const currentSchemaVersion = 2026120304
+// 2026-12-04 追加：pay_orders.pay_url 500→2048（支付宝完整收银台 URL 实测 1100+ 字符），
+// 见 migrate_payurl.go
+const currentSchemaVersion = 2026120401
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {

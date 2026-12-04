@@ -144,6 +144,12 @@ func (a *App) requestPayOrder(order *PayOrder, notifyURL string) error {
 		"UPDATE pay_orders SET order_no=?, status=?, pay_url=?, expire_at=?, pay_amount=? WHERE out_trade_no=?",
 		order.OrderNo, order.Status, order.PayURL, payExpireValue(data.ExpireAt, a.loc),
 		order.PayAmount, order.OutTradeNo); err != nil {
+		// 必须把原始错误记下来：2026-12-04 pay_url varchar(500) 装不下
+		// 支付宝收银台 URL（实测 1100+ 字符），这里却只回一句「保存订单失败」，
+		// 日志里没有任何 DB 错误，排查时完全看不到是 Data too long。
+		// 订单保持 CREATED（不标 FAILED）：平台单已建，定时查单仍可兜底入账。
+		log.Printf("pay: 保存平台下单结果失败 out_trade_no=%s order_no=%s url_chars=%d pay_amount=%d: %v",
+			order.OutTradeNo, order.OrderNo, len([]rune(order.PayURL)), order.PayAmount, err)
 		return errors.New("保存订单失败")
 	}
 	return nil

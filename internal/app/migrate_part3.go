@@ -103,6 +103,12 @@ func (a *App) RunMigrations() {
 		}
 	}
 
+	// pay_url 扩容单独走 information_schema 长度判断：
+	// schemaColumnFixes 只比较可空性，表达不了「varchar 长度不够」。
+	if !a.fixPayURLLength() {
+		failed++
+	}
+
 	if failed == 0 {
 		// 标记只在全部成功时写：有失败项则下次启动重试（失败项都是幂等的）
 		if err := a.SettingPut(migrateMarkKey, itoa(currentSchemaVersion)); err == nil {
