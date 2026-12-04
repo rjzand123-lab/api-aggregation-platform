@@ -135,17 +135,17 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 	if v, ok := body["key_tiers"]; ok && v != nil {
 		newMask = appInt(body, "key_tiers")
 	}
-	// **2026-12-04：档位按等级裁剪**，与建密钥的口径一致。
+	// **2026-12-04：档位按「等级 | 有效额度包」裁剪**，与建密钥口径一致。
 	//
-	// 旧口径（2026-11-27）是「不拦截，超出等级的部分靠跨档倍率加价」。
-	// 倍率已取消（见 app/crosstier.go），且额度包不再授予档位权限
-	// （见 app/auth_part2.go 的 2026-12-04 口径），所以这里必须同样裁剪——
-	// 否则用户可以在建密钥时拿到 bit0，再通过本接口把掩码改成 15，
-	// 绕开 resolveKeyCreatePerms 的裁剪。
+	// 上限必须用 EffectiveUserTierMaskFor 而不是 UserAllowedTierMask：
+	// 高级量包（tier_mask=8）靠它才能被勾进密钥。
 	//
 	// 裁剪而不是报错：与建密钥保持一致，且存量密钥（掩码含高档位的）
 	// 用户下次修改时会被自动纠正，而不是卡住无法操作。
-	newMask &= app.UserAllowedTierMask(appInt(user, "level"))
+	//
+	// 注意：必须与 resolveKeyCreatePerms 用同一个函数，否则两条路径
+	// 的上限不一致 —— 用户可以在建密钥时被裁，再通过本接口改回去。
+	newMask &= s.App.EffectiveUserTierMaskFor(uid, appInt(user, "level"))
 	if newMask&^15 != 0 {
 		apiErr(w, "档位取值非法", 400)
 		return

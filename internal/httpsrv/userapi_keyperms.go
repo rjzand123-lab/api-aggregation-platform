@@ -55,9 +55,15 @@ import "aiapigo/internal/app"
 // 返回 (掩码, 密钥类型, 错误文案)。
 func (s *Server) resolveKeyCreatePerms(uid, level int, body map[string]any) (int, int, string) {
 	mask := appInt(body, "key_tiers")
-	// 只按等级取上限（2026-12-04）：额度包不再授予档位权限。
-	// 详见本函数头部的说明。
-	allowed := app.UserAllowedTierMask(level)
+	// 上限 = 等级上限 | 有效额度包开放的档位（2026-12-04 最终口径）。
+	//
+	// 用 EffectiveUserTierMaskFor 而不是 UserAllowedTierMask：
+	// 高级量包（tier_mask=8）的语义就是「临时解锁高级渠道」，
+	// 用户必须能把它勾进密钥，否则那个包白买。
+	//
+	// 包失效（用完/到期）后该函数自动回到纯等级掩码，
+	// 已建好的密钥在运行时由 auth_part2.go 的 EffectiveTierMask 裁剪回落。
+	allowed := s.App.EffectiveUserTierMaskFor(uid, level)
 
 	isRelay := false
 	if v, ok := body["key_type"]; ok && v != nil && appInt(body, "key_type") == app.KEYTypeRelay {
@@ -86,20 +92,31 @@ func (s *Server) resolveKeyCreatePerms(uid, level int, body map[string]any) (int
 			mask = allowed
 		}
 	}
-	// **2026-12-04：档位按等级裁剪**（推翻 2026-11-27 的「不拦截」）。
+	// **2026-12-04 最终口径：允许勾选「有包支撑」的高档位。**
 	//
-	// 旧口径是「任何等级都能勾任意档位，超出部分靠跨档倍率加价」——
-	// 倍率已取消（见 app/crosstier.go），这条前提没了。
-	// 新口径：免费用户只能建只含 bit0 的密钥，付费用户可建全档位。
+	// ## 为什么不再一律裁到等级上限
 	//
-	// 用 `mask &= allowed` 而不是「超限就报错」：前者对**存量密钥**
-	// 也安全（用户改密钥时不会被拒），且语义是「你要的比你能拿的多，
-	// 就拿你能拿的」。报错会让免费用户完全无法建密钥。
+	// 上一版是 `mask &= UserAllowedTierMask(level)`，免费用户只能勾 bit0。
+	// 但需求方要「让用户自己选加免费量还是加高级量」——高级量包
+	// （tier_mask=8）的语义就是临时解锁高级渠道。若密钥连 bit3 都勾不上，
+	// 那个包就白买了（运行时并集里有 bit3，但密钥没有，与运算后仍是 0）。
 	//
-	// 注意：这里裁剪的是「新建/修改密钥时写入的掩码」。存量密钥里若
-	// 已有高档位，运行时由 auth_part2.go 的 EffectiveTierMask 直接
-	// 等于 key_tiers —— 所以**必须同时把存量密钥裁一次**，
-	// 见 migrate_keytiers_level.go。
+	// 所以上限改为「等级上限 | 当前有效额度包开放的档位」，
+	// 也就是 EffectiveUserTierMaskFor —— 回到 2026-11-27 的写法。
+	//
+	// ## 那「免费用户 9.9 元撬掉高级渠道」的顾虑怎么办
+	//
+	// 靠**商品定价**解决，不靠剥夺机制：
+	//
+	//	免费量包（tier_mask=0）  → 便宜，但勾不到高档位
+	//	高级量包（tier_mask=8）  → 贵约 2.5 倍，能勾 bit3
+	//
+	// 用户看得见差价。这比「买包也用不了」的隐性限制好卖得多。
+	//
+	// ## 仍然裁剪而不是报错
+	//
+	// 对**存量密钥**安全（用户改密钥时不会被拒），语义是「你要的比你能拿的
+	// 多，就拿你能拿的」。报错会让免费用户完全无法建密钥。
 	mask &= allowed
 	if mask&^15 != 0 {
 		return 0, 0, "档位取值非法"

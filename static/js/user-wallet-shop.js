@@ -31,22 +31,30 @@ window.WalletShop = (() => {
 
   /** 商品类型 → 用户能看懂的一句话（不写后端术语 tier/quota）
    *
-   * 2026-12-04 双通道体系改写：
+   * 2026-12-04 最终版：商品分两类加量包，靠 **tier_mask** 区分：
    *
-   *   tier 档位包  → 提升为付费等级（解锁高级渠道）+ 带一份 token 量
-   *   quota 加量包 → 只加 token 量，**不提等级**
-   *   topup 充值   → 加余额（按量付费通道）
+   *   quota + tier_mask=0  → 免费渠道的量（慢，但便宜）
+   *   quota + tier_mask=8  → 高级渠道的量（快，贵约 50%）
+   *   topup                → 加余额（按量付费，走免费渠道）
    *
-   * 关键区别必须说清：额度包不再授予档位权限（见 app/auth_part2.go
-   * 的 2026-12-04 口径）。免费用户买加量包只能用免费渠道的模型，
-   * 想用 Trae/WorkBuddy 这类高级渠道必须买档位包。文案若含糊，
-   * 用户会以为买了加量包就能用高级模型，那是必然的客诉。
+   * 关键：普通加量包（tier_mask=0）买完**只能用免费渠道**，
+   * 高级渠道需要买「高级量」包（tier_mask=8，临时解锁到包用完为止）。
+   * 文案必须让用户一眼看出这个差别，否则买错必然客诉。
    */
-  function kindHint(k) {
-    if (k === 'tier') return '升级为付费会员，解锁全部高级渠道 + 含 token 额度';
-    if (k === 'quota') return '只增加 token 额度（不升级等级，仅能用当前等级渠道）';
-    if (k === 'topup') return '充值到余额，按实际用量扣费';
-    return '';
+  function kindHint(p) {
+    if (p && p.kind === 'topup') return '充值到余额，按实际用量扣费（免费渠道）';
+    // 档位掩码 bit3（值 8）= 开放最高档，也就是 Trae/WorkBuddy 这类高级渠道
+    const pro = p && ((+p.tier_mask || 0) & 8) !== 0;
+    if (pro) return '✅ 可用高级渠道（Trae / WorkBuddy，快且稳定）';
+    return '⚠️ 仅免费渠道（较慢，高峰期可能排队）';
+  }
+
+  /** 额度 → 可读文案（token_limit 单位是「计费 token」） */
+  function quotaHint(p) {
+    const n = +(p.token_limit || 0);
+    if (n <= 0) return '';
+    if (n >= 100000000) return '额度 ' + (n / 100000000).toFixed(n % 100000000 === 0 ? 0 : 1) + ' 亿 token';
+    return '额度 ' + Math.round(n / 10000) + ' 万 token';
   }
 
   /** 单个商品卡 */
@@ -69,7 +77,8 @@ window.WalletShop = (() => {
       + '<b style="font-size:14px;">' + T(p.name) + '</b>'
       + '<span style="font-size:17px;font-weight:800;">¥' + money((+p.price_fen || 0) / 100, 2) + '</span>'
       + '</div>'
-      + (kindHint(p.kind) ? '<div class="hint" style="margin:0;font-size:12px;">' + T(kindHint(p.kind)) + '</div>' : '')
+      + (quotaHint(p) ? '<div class="hint" style="margin:0;font-size:12px;font-weight:600;">' + T(quotaHint(p)) + '</div>' : '')
+      + (kindHint(p) ? '<div class="hint" style="margin:0;font-size:12px;">' + T(kindHint(p)) + '</div>' : '')
       + '<div class="hint" style="margin:0;font-size:12px;' + stockCls + '">' + T(stockTxt) + '</div>'
       + '<div style="margin-top:auto;">' + btn + '</div>'
       + '</div>';
