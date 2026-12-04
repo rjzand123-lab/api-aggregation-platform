@@ -86,11 +86,13 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 	if c.boundKeyID > 0 {
 		// 绑定的密钥今日额度已耗尽：长冷却，当天不可能恢复 → 不锁定，
 		// 换用同源其它账号。否则本会话会一直拿到「今日额度已用完」。
-		if a.QuotaCooldownActive(c.boundKeyID) {
-			log.Printf("会话粘性: key=%d src=%d fp=%s 绑定的 key=%d 今日额度已耗尽，解绑改选其它账号",
-				bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8), c.boundKeyID)
-			c.boundKeyID = 0
-			return c
+		if sk := findKeyByID(keys, c.boundKeyID); sk != nil {
+			if active, _ := a.quotaCooldownForAccount(src, sk); active {
+				log.Printf("会话粘性: key=%d src=%d fp=%s 绑定的 key=%d 今日额度已耗尽，解绑改选其它账号",
+					bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8), c.boundKeyID)
+				c.boundKeyID = 0
+				return c
+			}
 		}
 		// 绑定的密钥「积分已用完」同样必须解绑（2026-11-28 修复线上故障）。
 		//

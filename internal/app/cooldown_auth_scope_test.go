@@ -43,3 +43,57 @@ func TestSourceAuthFailureCoolsWholeSourceNilDB(t *testing.T) {
 		t.Fatal("无 DB 时应保守返回 true")
 	}
 }
+
+// TestEarliestRecovery 源级锁定时长必须取「最早恢复」的账号
+func TestEarliestRecovery(t *testing.T) {
+	keys := []map[string]any{{"id": 1}, {"id": 2}}
+
+	// 只要有一个账号可用，就不应锁源
+	if sec, all := earliestRecovery(keys, func(sk map[string]any) int {
+		if intOf(sk, "id") == 1 {
+			return 0
+		}
+		return 60
+	}); all || sec != 0 {
+		t.Fatalf("存在可用账号时不应锁源，得到 sec=%d all=%v", sec, all)
+	}
+
+	// 全部不可用：取最早恢复的剩余秒数，而不是固定 30 分钟
+	if sec, all := earliestRecovery(keys, func(sk map[string]any) int {
+		if intOf(sk, "id") == 1 {
+			return 60
+		}
+		return 120
+	}); !all || sec != 60 {
+		t.Fatalf("应锁到最早恢复 60 秒，得到 sec=%d all=%v", sec, all)
+	}
+
+	// 空列表：没有可判定账号，不应锁源
+	if sec, all := earliestRecovery(nil, func(map[string]any) int { return 1 }); all || sec != 0 {
+		t.Fatalf("空列表不应锁源，得到 sec=%d all=%v", sec, all)
+	}
+}
+
+// TestSourceEarliestRecoveryNilDB 无 DB 时安全返回「不锁源」
+func TestSourceEarliestRecoveryNilDB(t *testing.T) {
+	a := &App{}
+	if sec, all := a.sourceEarliestRecovery(map[string]any{"id": 79}); all || sec != 0 {
+		t.Fatalf("无 DB 时不应锁源，得到 sec=%d all=%v", sec, all)
+	}
+}
+
+// TestKeyRecoveryRemainingNil 空账号安全返回 0
+func TestKeyRecoveryRemainingNil(t *testing.T) {
+	a := &App{}
+	if got := a.keyRecoveryRemaining(nil, nil); got != 0 {
+		t.Fatalf("空账号应返回 0，得到 %d", got)
+	}
+}
+
+// TestQuotaCooldownForAccountNil 空账号不拦截
+func TestQuotaCooldownForAccountNil(t *testing.T) {
+	a := &App{}
+	if active, _ := a.quotaCooldownForAccount(nil, nil); active {
+		t.Fatal("空账号不应被额度冷却拦截")
+	}
+}

@@ -103,6 +103,11 @@ func (a *App) cooldownOnFailure(src map[string]any, fail *AttemptResult) {
 		until := a.QuotaResetAt(src).Format("2006-01-02 15:04:05")
 		a.DB.Exec("UPDATE api_sources SET quota_exhausted_until = ? WHERE id = ?", until, srcID)
 		a.l1.del("sources_enabled")
+		// 单账号额度耗尽只冷却该账号；只有全账号都不可用时才锁源，
+		// 且锁到最早恢复时刻，避免时间一到又空打上游。
+		if sec, all := a.sourceEarliestRecovery(src); all {
+			a.SourceCooldownMark(srcID, sec, "额度耗尽")
+		}
 	case fail.HTTP == 401 || fail.HTTP == 403:
 		// 同样 403，性质可能完全不同，冷却时长要区分：
 		//
@@ -145,12 +150,18 @@ func (a *App) cooldownOnFailure(src map[string]any, fail *AttemptResult) {
 		//
 		// 但日级限流必须长锁：60 秒后重打 24 小时限流的源，等于持续冲击
 		// 已被限制的账号，实测后果是封号。
-		sec := fail.RetryAfter
+		// 限流是账号级事实：单账号 429 只冷却该账号（key 级 60 秒），
+		// 不锁源。只有全账号都不可用时才锁源，并锁到最早恢复时刻。
+		sec, all := a.sourceEarliestRecovery(src)
+		if !all {
+			log.Printf("源%d 单账号限流，仅冷却该账号，不锁整源", srcID)
+			break
+		}
+		if sec <= 0 {
+			sec = 60
+		}
 		if isLongRateLimit(fail.RetryAfter, fail.Body) {
-			// 日级：按上游要求锁（上限 24 小时），不再压到 60 秒
-			if sec <= 0 {
-				sec = a.QuotaCooldownSeconds(src) // 上游没给时间 → 锁到下次刷新
-			}
+			// 日级：锁到最早恢复时刻（qcd 已按签到/刷新时刻写入）
 			if sec > 86400 {
 				sec = 86400
 			}
@@ -159,9 +170,6 @@ func (a *App) cooldownOnFailure(src map[string]any, fail *AttemptResult) {
 			}
 			a.SourceCooldownMark(srcID, sec, "日级限流 HTTP "+itoa(fail.HTTP))
 			break
-		}
-		if sec <= 0 {
-			sec = 60
 		}
 		if sec > 60 {
 			sec = 60

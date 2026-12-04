@@ -93,8 +93,9 @@ func (a *App) ResolveBoundSource(clientKeyID int, fingerprint, clientModel strin
 	if bound == nil {
 		return BoundSourceDecision{Route: route, MigrateReason: MigrateReasonKeyGone}
 	}
-	// 额度耗尽 / 积分用完：当天不可能恢复，迁移到同渠道其他账号
-	if a.QuotaCooldownActive(route.KeyID) {
+	// 额度耗尽 / 积分用完：当天不可能恢复，迁移到同渠道其他账号。
+	// 用 quotaCooldownForAccount：积分恢复（签到成功）后立即解除冷却。
+	if active, _ := a.quotaCooldownForAccount(src, bound); active {
 		return BoundSourceDecision{Route: route, MigrateReason: MigrateReasonKeyQuota}
 	}
 	if a.keyCreditExhausted(src, keys, route.KeyID) {

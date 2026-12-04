@@ -67,12 +67,17 @@ func (a *App) keySkippable(src, sk map[string]any) (*AttemptResult, string) {
 		}, "cooling"
 	}
 	// 今日额度已耗尽：直接越过。
-	// Retry-After 恒给 60 秒（让客户端稍后重试其它账号），
-	// 真正的跳过时长由 Redis 的 qcd: 键决定（默认 24 小时，见 QuotaCooldownSec）。
-	if a.QuotaCooldownActive(keyID) {
+	//
+	// 2026-12-04：改走 quotaCooldownForAccount —— 反代账号的积分一旦
+	// 恢复（签到成功/充值到账），立即清除 qcd 并放行，不再死等 24 小时。
+	// 非反代账号仍按 qcd 剩余时间跳过。
+	if active, sec := a.quotaCooldownForAccount(src, sk); active {
+		if sec <= 0 {
+			sec = 60
+		}
 		return &AttemptResult{
 			HTTP: 429, Error: "该账号今日额度已用完，等待刷新",
-			RetryAfter: 60,
+			RetryAfter: sec,
 		}, "quota"
 	}
 	// 反代账号积分用完：直接越过该账号。

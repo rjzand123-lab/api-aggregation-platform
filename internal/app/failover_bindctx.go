@@ -144,9 +144,12 @@ func (a *App) sessionLockedState(src map[string]any, bctx bindCtx, keys []map[st
 	if findKeyByID(keys, boundID) == nil {
 		return false, 0
 	}
-	// 长冷却：当天不可能恢复，解绑改选同源其它账号
-	if a.QuotaCooldownActive(boundID) {
-		return false, 0
+	// 长冷却：当天不可能恢复，解绑改选同源其它账号。
+	// 积分恢复（签到成功）后立即解除冷却。
+	if sk := findKeyByID(keys, boundID); sk != nil {
+		if active, _ := a.quotaCooldownForAccount(src, sk); active {
+			return false, 0
+		}
 	}
 	if a.keyCreditExhausted(src, keys, boundID) {
 		return false, 0
