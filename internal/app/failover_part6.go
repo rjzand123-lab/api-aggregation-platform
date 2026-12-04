@@ -5,6 +5,37 @@ import (
 	"strings"
 )
 
+// isClientFaultCode 该状态码是否属于「客户端请求本身有问题」
+//
+// 400 已在调用点短路；这里再列出同族的 422（语义校验失败）与 413（请求体过大）：
+// 它们都是「改请求才有用」，换密钥/等待都不会变好。
+// 401/403 刻意**不**算客户端错：换一把 key 常常就好了。
+func isClientFaultCode(code int) bool {
+	switch code {
+	case 400, 413, 422:
+		return true
+	}
+	return false
+}
+
+// isUpstreamNonClientError 是否属于「上游侧临时问题」，应当换密钥重试
+//
+// 覆盖：鉴权失败（换 key 可能有效）、上游 5xx、网络无响应（http=0）、
+// 以及 404（该密钥所属账号未开通此模型——同一源的其它 key 可能开通了）。
+// 明确排除客户端参数错误（见 isClientFaultCode）。
+func isUpstreamNonClientError(code int) bool {
+	if code == 0 {
+		return true // 网络错误/无响应
+	}
+	if isClientFaultCode(code) {
+		return false
+	}
+	if code == 401 || code == 403 || code == 404 {
+		return true
+	}
+	return code >= 500
+}
+
 // modelTxtFor 对外文案的模型前缀（空则不加）
 //
 // 统一用**客户端请求的模型名**（别名），绝不用已映射的上游真名。

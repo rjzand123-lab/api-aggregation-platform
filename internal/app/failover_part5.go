@@ -3,39 +3,9 @@ package app
 
 import (
 	"context"
+	"log"
 	"time"
 )
-
-// isClientFaultCode 该状态码是否属于「客户端请求本身有问题」
-//
-// 400 已在调用点短路；这里再列出同族的 422（语义校验失败）与 413（请求体过大）：
-// 它们都是「改请求才有用」，换密钥/等待都不会变好。
-// 401/403 刻意**不**算客户端错：换一把 key 常常就好了。
-func isClientFaultCode(code int) bool {
-	switch code {
-	case 400, 413, 422:
-		return true
-	}
-	return false
-}
-
-// isUpstreamNonClientError 是否属于「上游侧临时问题」，应当换密钥重试
-//
-// 覆盖：鉴权失败（换 key 可能有效）、上游 5xx、网络无响应（http=0）、
-// 以及 404（该密钥所属账号未开通此模型——同一源的其它 key 可能开通了）。
-// 明确排除客户端参数错误（见 isClientFaultCode）。
-func isUpstreamNonClientError(code int) bool {
-	if code == 0 {
-		return true // 网络错误/无响应
-	}
-	if isClientFaultCode(code) {
-		return false
-	}
-	if code == 401 || code == 403 || code == 404 {
-		return true
-	}
-	return code >= 500
-}
 
 // attempt 单次上游请求
 // firstKeyID 取密钥列表首项的 id（仅用于诊断日志；空列表返回 0）
@@ -145,6 +115,17 @@ func (a *App) cooldownOnFailure(src map[string]any, fail *AttemptResult) {
 		// 按旧逻辑一律冷却 1800 秒（30 分钟），而 deepseek-flash 只有 5 个源兜底，
 		// 砍掉一个就少了 20% 容量，期间更容易 503。
 		// 这类 403 给短冷却即可：验证完成后立刻恢复，也让管理员能持续看到它失败。
+		//
+		// 2026-12-04 修复：401/403 是账号级事实，不再无条件锁整源。
+		// 多账号渠道（如 WorkBuddy 11 个账号）里一把坏 key 会把其它仍有
+		// 积分的账号一起砍掉 30 分钟，请求被迫落到 priority 更低的渠道。
+		// 只有源内所有启用账号都不可用时，才判定为“整源凭据失效”。
+		// 先判范围，再定时长：单账号 401/403 一律只冷却该账号；
+		// 只有全源都不可用时，才按“待验证 120 秒 / 凭据失效 30 分钟”锁源。
+		if !a.sourceAuthFailureCoolsWholeSource(src) {
+			log.Printf("源%d 单账号认证失败，仅冷却该账号，不锁整源", srcID)
+			break
+		}
 		if isAccountVerification403(fail.Body) {
 			a.SourceCooldownMark(srcID, 120, "账号待验证")
 		} else {
