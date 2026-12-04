@@ -74,7 +74,7 @@ echo
 GET_ROUTES="dashboard users keys sources models logs balance_logs key_quotas price_list redeem_list
 quality_settings payload_settings cdn_settings routing_settings naming_settings marketing_settings
 session_settings register_status debug_status proxy_get proxy_nodes relay_sources relay_status
-wb_protocols me"
+wb_protocols me source_health"
 
 # ---- 路由清单：POST 型（写操作，用最小合法载荷） ----
 # 格式：route|json_body
@@ -112,7 +112,14 @@ POST_ROUTES=(
 echo "==================== 只读路由 ===================="
 FAILED=0
 for r in $GET_ROUTES; do
-  code=$(curl -s -o /tmp/audit_body.json -w '%{http_code}' -b "$CK" "$BASE/api/admin.php?route=$r" 2>/dev/null)
+  url="$BASE/api/admin.php?route=$r"
+  # source_health 需要 id：取任意一个源做只读探活；无源则跳过。
+  if [[ "$r" == "source_health" ]]; then
+    sid=$(m_query "SELECT id FROM api_sources ORDER BY id LIMIT 1")
+    [[ -z "$sid" ]] && continue
+    url="$url&id=$sid"
+  fi
+  code=$(curl -s -o /tmp/audit_body.json -w '%{http_code}' -b "$CK" "$url" 2>/dev/null)
   if [[ "$code" == "200" ]]; then
     green "  ✓ $r → 200"
   else

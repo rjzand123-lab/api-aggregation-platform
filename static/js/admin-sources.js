@@ -76,6 +76,7 @@
           <button class="btn sm ghost" data-act="edit" data-id="${s.id}">编辑</button>
           <button class="btn sm ghost" data-act="clone" data-id="${s.id}" title="复制为「(副本)」并停用，用于同平台多 Key 主备">克隆</button>
           <button class="btn sm ghost" data-act="test" data-id="${s.id}">测试</button>
+          <button class="btn sm ghost" data-act="health" data-id="${s.id}" title="只读检查冷却原因与剩余时间">检查</button>
           ${(s.balance_url || '').trim() ? '<button class="btn sm ghost" data-act="balance" data-id="' + s.id + '">查余额</button>' : '<span class="btn sm ghost" style="opacity:.3;">—</span>'}
           <button class="btn sm danger" data-act="delete" data-id="${s.id}">删除</button>
         </div></td>
@@ -132,6 +133,7 @@
       const act = btn.dataset.act, id = btn.dataset.id;
       if (act === 'edit') { const s = srcs.find(x => x.id == id); openSourceModal(s); }
       else if (act === 'test' || act === 'balance') { sourceProbe(act, id); }
+      else if (act === 'health') { SourceHealth.open(id); }
       else if (act === 'clone') {
         App.confirmDialog('确认克隆该 API 源？副本将停用，名称追加「(副本)」，密钥一并复制。', () => {
           Api.call('/api/admin.php?route=source_clone', { method: 'POST', body: { id }, csrf: true })
