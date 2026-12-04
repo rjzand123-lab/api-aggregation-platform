@@ -1,0 +1,131 @@
+/* ============================================================
+   用户端 · 购买商品页（user/shop.html）
+
+   独立成页（2026-12-04）：原先是钱包页里的一块卡片，
+   塞在签到/额度包/消费统计中间，用户找不到，也不像个「商城」。
+   购买是完整的浏览→比较→决策流程，值得独占一屏。
+
+   设计基准（量自 home-theme.css + app.css）：
+     B = 14px 正文，S = 4px 间距刻度
+     圆角：小 8 / 中 12 / 大 16（同级同档）
+     色：只用主题变量，不写死颜色，浅深两套自动跟随
+
+   分层原则（cards.md 第一节）：每张卡只有一个焦点——价格。
+   额度与描述一律降权，靠字号/颜色区分，不靠彩色徽章。
+   ============================================================ */
+
+/* ---------- 页头 ---------- */
+.shop-head { margin-bottom: 24px; }
+.shop-head h1 { font-size: 20px; font-weight: 800; letter-spacing: -.2px; }
+.shop-head p { margin-top: 6px; font-size: 13px; color: var(--ink-dim); }
+
+/* ---------- 分组标题（组间距 > 组内间距，metrics.md 第四节） ---------- */
+.shop-group { margin-bottom: 32px; }
+.shop-group:last-child { margin-bottom: 0; }
+.shop-group-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+.shop-group-head h2 { font-size: 15px; font-weight: 700; }
+.shop-group-head span { font-size: 12px; color: var(--ink-faint); }
+
+/* ---------- 商品网格 ----------
+   自适应列数：窄屏 1 列、平板 2 列、宽屏 3 列。
+   不用固定像素宽度，避免窄屏溢出（cross-platform 触屏 44px 底线见 .shop-buy）。 */
+.shop-grid { display: grid; gap: 14px; grid-template-columns: 1fr; }
+@media (min-width: 620px) { .shop-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 980px) { .shop-grid { grid-template-columns: repeat(3, 1fr); } }
+
+/* ---------- 商品卡 ----------
+   底色分隔而非硬边框（cards.md 第二节）：浅色用柔和底色，
+   深色才补 1px 淡边框。这里统一用 --panel + --line-soft，
+   两者在深/浅主题下都由变量给出合适对比度。 */
+.shop-card {
+  position: relative;
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  transition: border-color .18s ease-out, transform .18s ease-out;
+}
+.shop-card:hover { border-color: var(--line); transform: translateY(-1px); }
+
+/* 售罄：整体降透明，但文字仍可读（不弱到看不清，cards.md 硬规则） */
+.shop-card.is-out { opacity: .58; }
+.shop-card.is-out:hover { transform: none; }
+
+/* 推荐档：靠边框加重 + 底色微变，不用徽章/渐变/发光（anti-ai-slop 第七节） */
+.shop-card.is-featured { border-color: rgba(var(--amber-rgb), .45); }
+.shop-card.is-featured::before {
+  content: '推荐';
+  position: absolute; top: -1px; right: 14px;
+  padding: 2px 8px; font-size: 11px; font-weight: 700;
+  color: var(--accent-ink); background: var(--amber);
+  border-radius: 0 0 6px 6px;
+}
+
+/* 名称：次要层，不与价格抢焦点 */
+.shop-name { font-size: 13.5px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+
+/* 价格：卡片唯一焦点——最大字号 + 最重字重 + 最强对比 */
+.shop-price { display: flex; align-items: baseline; gap: 3px; }
+.shop-price .cur { font-size: 13px; font-weight: 600; color: var(--ink-dim); }
+.shop-price .num {
+  font-size: 26px; font-weight: 800; letter-spacing: -.5px;
+  font-variant-numeric: tabular-nums; color: var(--ink);
+}
+.shop-price .unit { font-size: 12px; color: var(--ink-faint); }
+
+/* 额度：辅助信息，但比描述重要一档 */
+.shop-quota { font-size: 13px; color: var(--ink-dim); }
+.shop-quota b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* 描述：管理员在后台配置的自由文本，辅助层，允许两行 */
+.shop-desc {
+  font-size: 12.5px; color: var(--ink-faint); line-height: 1.6;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 剩余份数：最弱，仅做提示；不制造焦虑所以不上红色 */
+.shop-stock { font-size: 12px; color: var(--ink-faint); }
+
+/* 购买按钮：整宽、触屏够大（44px 底线） */
+.shop-buy {
+  margin-top: auto; width: 100%; min-height: 40px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13.5px; font-weight: 700;
+  color: var(--accent-ink); background: var(--amber);
+  border: 0; border-radius: 10px; cursor: pointer;
+  transition: filter .15s ease-out, opacity .15s ease-out;
+}
+.shop-buy:hover { filter: brightness(1.06); }
+.shop-buy:active { filter: brightness(.96); }
+.shop-buy:disabled {
+  cursor: not-allowed; opacity: .5;
+  background: var(--bg-2); color: var(--ink-faint);
+}
+
+/* ---------- 空态 / 加载态 ---------- */
+.shop-empty {
+  padding: 40px 20px; text-align: center;
+  font-size: 13px; color: var(--ink-faint);
+  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 14px;
+}
+
+/* ---------- 余额条 ----------
+   购买前让用户知道自己有多少钱，避免点了才发现不够。 */
+.shop-balance {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+  padding: 12px 16px; margin-bottom: 22px;
+  background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 12px;
+  font-size: 13px; color: var(--ink-dim);
+}
+.shop-balance b { color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+.shop-balance a { color: var(--amber); text-decoration: none; font-size: 12.5px; }
+.shop-balance a:hover { text-decoration: underline; }
+
+/* 尊重系统「减少动效」设置（cards.md 第三节） */
+@media (prefers-reduced-motion: reduce) {
+  .shop-card, .shop-buy { transition: none; }
+  .shop-card:hover { transform: none; }
+}

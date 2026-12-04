@@ -42,6 +42,11 @@ func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request) {
 			"expire_days": p.ExpireDays,
 			"tier_mask":   p.TierMask,
 			"sold":        p.Sold,
+			// remark 是管理员在后台填的商品描述（2026-12-04）。
+			// 用户端展示什么渠道、什么卖点，一律由这里给，
+			// **前端不硬编码任何渠道名或话术**——渠道会变，
+			// 写死在前端等于每次换渠道都要改代码 + 清缓存。
+			"remark": p.Remark,
 			// sold_out 是给前端的显式信号：让它不必依赖「stock==0」这个
 			// 隐含约定。约定写在前端，将来后端改口径就悄悄失效；
 			// 写成一个字段，两边改起来都看得见。

@@ -105,11 +105,16 @@ function partTag(l) {
         <p class="hint" style="margin:0;">加载中…</p>
       </div>
 
-      <!-- 购买商品（2026-12-03）：整行。商品卡是网格，塞进 grid-2 的双栏里
-           窄屏下每张卡会被压成一行两三个字，反而更难读。 -->
-      <div id="shop-box" class="card">
-        <h2>🛒 购买商品</h2>
-        <p class="hint" style="margin:0;">加载中…</p>
+      <!-- 购买商品已提成独立页面（2026-12-04）：/user/shop.html
+           原来是这里的一块卡片，夹在签到/额度包/消费统计中间，
+           用户根本找不到入口。购买是浏览→比较→决策的完整流程，
+           值得独占一屏，所以这里只留一个跳转入口。 -->
+      <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+        <div>
+          <h2 style="margin-bottom:4px;">购买商品</h2>
+          <p class="hint" style="margin:0;">额度包与余额充值，按需购买，用完再买。</p>
+        </div>
+        <a class="btn primary" href="/user/shop.html" style="text-decoration:none;">前往购买</a>
       </div>
 
       <!-- 含表格的卡片一律整行：表格有最小内容宽（th nowrap），
@@ -155,13 +160,8 @@ function partTag(l) {
     //
     // 与额度包同样的处理：脚本缺失时把占位换成明确提示，
     // 不能静默跳过——那样卡片会永远停在「加载中…」，用户完全不知道发生了什么。
-    const shopBox = document.getElementById('shop-box');
-    if (window.WalletShop) {
-      window.WalletShop.mount(shopBox, load);
-    } else if (shopBox) {
-      shopBox.innerHTML = '<h2>🛒 购买商品</h2>' +
-        '<p class="hint" style="margin:0;">商品模块未加载，请强制刷新页面（Ctrl+Shift+R）后重试。</p>';
-    }
+    // 购买商品已迁到独立页面 /user/shop.html（2026-12-04），
+    // 钱包页只保留跳转入口，不再挂载商品模块。
 
     // 每日签到卡片：由 user-wallet-checkin.js 独立渲染（含签到交互）。
     if (window.WalletCheckin) {

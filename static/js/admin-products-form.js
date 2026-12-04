@@ -124,9 +124,10 @@ window.AdminProductsForm = (() => {
 
           <div class="ff" style="margin-top:12px;">
             <input type="text" name="remark" maxlength="200" value="${T(d.remark || '')}" placeholder=" ">
-            <label>后台备注（可选）</label>
+            <label>商品描述（可选，用户端可见）</label>
           </div>
-          <p class="ff-hint">只给管理员看，用户端不展示</p>
+          <p class="ff-hint">显示在用户端商品卡片上。写卖点，不要写具体渠道名——
+            渠道会变，写死就得改代码。<br>留空则不显示描述行。</p>
 
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>

@@ -68,6 +68,11 @@
         { section: '账户' },
         { href: '/user/index.html', label: '概览', icon: 'dashboard' },
         { href: '/user/wallet.html', label: '钱包', icon: 'wallet' },
+        // 购买商品（2026-12-04）：从钱包页里的一块卡片提成独立页面。
+        // 放在「钱包」正下方——两者都是「钱」的入口，相邻便于对照；
+        // 而购买本身是浏览→比较→决策的完整流程，塞在钱包里
+        // 夹在签到/额度包/消费统计之间，用户找不到，也不像商城。
+        { href: '/user/shop.html', label: '购买商品', icon: 'price' },
 
         { section: '使用' },
         { href: '/user/keys.html', label: '密钥管理', icon: 'keys' },
