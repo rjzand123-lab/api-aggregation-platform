@@ -8,6 +8,7 @@ package app
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,9 @@ const (
 	workbuddyRefreshTimeout = 15 * time.Second
 	// 并发刷新锁的持有时间
 	workbuddyRefreshLockTTL = 20
+	// 刷新接口的 UA：与 DSH 插件 refreshHeaders 的 CLIENT_UA 一致（CLI 形态）。
+	// 桌面 UA 是 chat 的身份；刷新路径上游按 CLI 校验，混用会被拒。
+	workbuddyRefreshUA = "CLI/2.63.2 CodeBuddy/2.63.2"
 )
 
 func sha256Sum(b []byte) []byte {
@@ -44,7 +48,7 @@ func workbuddyRefreshHeaders(c *WorkBuddyCred) []HeaderKV {
 		{"X-Requested-With", "XMLHttpRequest"},
 		{"Origin", origin},
 		{"Referer", origin + "/"},
-		{"User-Agent", workbuddyClientUA},
+		{"User-Agent", workbuddyRefreshUA},
 		{"X-Refresh-Token", c.RefreshToken},
 		{"X-Auth-Refresh-Source", "workbuddy"},
 	}
@@ -70,7 +74,13 @@ func (a *App) workbuddyRefreshToken(c *WorkBuddyCred) *WorkBuddyCred {
 		Payload: []byte{},
 	}
 	res := a.forwardRaw(up, workbuddyRefreshTimeout)
-	if res.Err != nil || res.HTTP < 200 || res.HTTP >= 300 {
+	if res.Err != nil {
+		// 只记错误类型/状态，不记请求头（X-Refresh-Token 在这里）。
+		log.Printf("WorkBuddy 刷新失败: 网络错误 %v", res.Err)
+		return nil
+	}
+	if res.HTTP < 200 || res.HTTP >= 300 {
+		log.Printf("WorkBuddy 刷新失败: HTTP %d", res.HTTP)
 		return nil
 	}
 	var j struct {
@@ -86,6 +96,7 @@ func (a *App) workbuddyRefreshToken(c *WorkBuddyCred) *WorkBuddyCred {
 		return nil
 	}
 	if j.Code != 0 || j.Data.AccessToken == "" {
+		log.Printf("WorkBuddy 刷新失败: 上游 code=%d", j.Code)
 		return nil
 	}
 	fresh := &WorkBuddyCred{
