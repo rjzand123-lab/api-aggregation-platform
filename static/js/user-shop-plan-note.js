@@ -87,10 +87,13 @@ window.ShopPlanNote = (() => {
     const rows = (items || []).map(p => {
       const c = compare(p);
       if (!c) return '';
+      // 「多 43% 的量」与「便宜 30%」是同一件事的两种说法
+      // （数量比 = 1/单价比）。只给一个数字用户会怀疑，
+      // 两个都给才对得上他自己按单价算的结果。
       const pct = Math.round(c.diff * 100);
       const tag = pct >= 0
-        ? '<span class="pn-badge pn-good">多 ' + pct + '%</span>'
-        : '<span class="pn-badge pn-warn">少 ' + Math.abs(pct) + '%</span>';
+        ? '<span class="pn-badge pn-good">多 ' + pct + '% 的量</span>'
+        : '<span class="pn-badge pn-warn">少 ' + Math.abs(pct) + '% 的量</span>';
       return '<tr>'
         + '<td>' + T(p.name) + '</td>'
         + '<td class="pn-num">¥' + yuan(c.priceFen) + '</td>'
@@ -148,7 +151,8 @@ window.ShopPlanNote = (() => {
       + '每百万原始 token → ' + (billingRatio() * 1e6 / 1e4).toFixed(1) + ' 万计费 token\n'
       + '即 1 个计费 token ≈ ' + (1 / billingRatio()).toFixed(2) + ' 个原始 token</pre>'
       + '<p class="pn-dim">所以「8000 万额度」在 90% 缓存命中的编程场景下，'
-      + '实际能跑约 ' + (80 / (billingRatio() * 1e6 / 1e6)).toFixed(1) + ' 亿原始 token。</p>'
+      + '实际能跑约 ' + (80 / (billingRatio() * 1e6 / 1e6)).toFixed(1)
+      + ' 亿原始 token——额度数字小不等于能用的量少。</p>'
       + '</div>'
 
       + '<div class="pn-block">'
@@ -156,7 +160,8 @@ window.ShopPlanNote = (() => {
       + '<p>按量付费折合 <b>¥' + payg.toFixed(4) + ' / 百万计费 token</b>。'
       + '下表把「同样的钱买包」与「同样的钱按量付」放在一起对比：</p>'
       + tableHTML(items)
-      + '<p class="pn-dim">「多 X%」表示同样的钱，买包能拿到的额度比按量付费多 X%。</p>'
+      + '<p class="pn-dim">「多 X% 的量」表示同样的钱，买包拿到的额度比按量付费多 X%；'
+      + '换算成单价就是便宜 1/(1+X%)。例如「多 43%」= 单价打 7 折 = 便宜 30%。</p>'
       + '</div>'
 
       + '</div>';
