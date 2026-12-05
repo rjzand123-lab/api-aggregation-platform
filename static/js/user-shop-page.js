@@ -35,23 +35,25 @@
       + '</div>';
   }
 
-  /** TAB 条：每个标签带该档在售数量，用户一眼看到哪档有货 */
-  function tabsHTML() {
-    return '<div class="shop-tabs" role="tablist">'
-      + S.TABS.map(t => {
-        const n = (groups[t.key] || []).length;
-        const on = t.key === curTab;
-        return '<button type="button" class="shop-tab' + (on ? ' is-on' : '') + '"'
-          + ' role="tab" aria-selected="' + on + '" data-tab="' + t.key + '">'
-          + '<span class="shop-tab-name">' + S.esc(t.name) + '</span>'
-          + (t.badge ? '<span class="shop-tab-badge">' + S.esc(t.badge) + '</span>' : '')
-          + (n ? '<span class="shop-tab-n">' + n + '</span>' : '')
-          + '</button>';
-      }).join('')
-      + '</div>';
+  // TAB 条的 HTML 在 user-shop.js（纯格式化模块）：它与商品卡一样是
+  // 「给定数据产出 HTML」，没有状态、不发请求。
+
+  /**
+   * 自定义金额充值（只在「余额」TAB 出现）
+   *
+   * 为什么放在预设商品卡**之前**：预设是「10/50/100/500」这类快捷选择，
+   * 而自定义是「我要充别的数」——用户进余额 TAB 多半已经想好金额，
+   * 把它放在预设上方少一次滚动。预设卡片仍在，两者并存不互斥。
+   *
+   * 模块缺失时返回空串而不是报错：自定义充值只是补充入口，
+   * 缺了它预设商品照样能买，不该让整个 TAB 白屏。
+   */
+  function customHTML(isTopup) {
+    if (!window.UserShopCustom) return '';
+    return window.UserShopCustom.section(isTopup);
   }
 
-  /** 当前 TAB 的面板：提示语 + 卡片网格 */
+  /** 当前 TAB 的面板：提示语 + 自定义充值 + 卡片网格 */
   function panelHTML() {
     const t = S.TABS.find(x => x.key === curTab) || S.TABS[0];
     // 同档内按价格升序：用户决策路径是「我预算多少」，
@@ -63,8 +65,20 @@
       : '<div class="shop-empty">这一档暂时没有在售商品</div>';
     return '<div class="shop-panel" role="tabpanel">'
       + (t.hint ? '<p class="shop-hint">' + S.esc(t.hint) + '</p>' : '')
+      + customHTML(curTab === 'topup')
       + body
       + '</div>';
+  }
+
+  /**
+   * 绑定自定义充值的输入与提交
+   *
+   * 必须**每次重绘后重新绑**：renderBody 用 outerHTML 替换了面板节点，
+   * 旧节点上的监听器随节点一起被丢弃（与购买按钮的委托绑定不同——
+   * 那个绑在容器 #shop-view 上，容器没被替换）。
+   */
+  function bindCustom() {
+    if (window.UserShopCustom) window.UserShopCustom.bind(load);
   }
 
   /**
@@ -76,10 +90,14 @@
    */
   function render(bal) {
     const empty = !allItems.length;
+    // 商品全空时仍保留自定义充值：预设商品是管理员配的，而「充多少钱」
+    // 是用户自己的事——全店没上架商品不代表用户不该能充值。
+    // （此前这里只显示一句「暂无在售商品」，等于把充值入口一起关掉了。）
     view.innerHTML = (bal === null ? '' : balanceHTML(bal))
       + (empty
-        ? '<div class="shop-empty">暂无在售商品</div>'
-        : tabsHTML() + panelHTML());
+        ? '<div class="shop-empty">暂无在售商品</div>' + customHTML(true)
+        : S.tabsHTML(groups, curTab) + panelHTML());
+    bindCustom();
   }
 
   /** 只重绘 TAB 条与面板（切 TAB 用，不动余额条） */
@@ -87,9 +105,10 @@
     const tabsEl = view.querySelector('.shop-tabs');
     const panelEl = view.querySelector('.shop-panel');
     if (!tabsEl || !panelEl) { render(null); return; }
-    tabsEl.outerHTML = tabsHTML();
+    tabsEl.outerHTML = S.tabsHTML(groups, curTab);
     panelEl.outerHTML = panelHTML();
     bindTabs();
+    bindCustom();
   }
 
   function bindTabs() {

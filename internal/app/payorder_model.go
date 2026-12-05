@@ -135,6 +135,12 @@ type PayOrder struct {
 	// 为 0 表示「平台没回这个字段」（旧数据或旧平台版本），此时按
 	// Amount 处理，与改造前行为一致。
 	PayAmount int
+	// CanPay 平台算好的「现在还能不能付」（不落库，只在本轮请求内有效）
+	//
+	// 只用于给前端一个「别展示收银台了」的结论，不参与入账判定——入账判据
+	// 永远是 paystate.go 的状态机。nil 表示平台没返回该字段（旧平台版本），
+	// 此时前端按状态自行兜底。
+	CanPay *bool
 	// ProductID 买的商品 id（空串 = 自定义金额充值，不挂商品）
 	//
 	// 存字符串而不是 int：pay_orders.product_id 是历史遗留的 varchar(64)

@@ -75,6 +75,10 @@ func (a *App) applyPayCreateResult(order *PayOrder, data *PayOrderData) {
 		order.ExpireAt = exp.(string)
 	}
 	order.PayAmount = platformPayAmount(data, order.Amount)
+	// can_pay 原样带上去（文档：判断能不能付只认它，不认 status 也不认
+	// expire_at 与本地时间的比较）。不落库：它是一份实时快照，存下来第二天
+	// 就是错的。
+	order.CanPay = data.CanPay
 }
 
 // savePayCreateResult 把平台下单结果落库

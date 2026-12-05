@@ -100,8 +100,11 @@ func (s *Server) payCreate(w http.ResponseWriter, r *http.Request, uid int) {
 //	pay_url    平台返回的支付内容串（不保证可跳转），兜底展示
 //	pay_page   平台支付页：推荐的付款入口，自动适配手机/电脑，二维码由
 //	           平台渲染，本站不生成也不需要生成二维码图片
+//	can_pay    平台算好的「现在还能不能付」。false 时前端不该展示收银台
+//	           （文档 4.1：幂等重试可能拿回一张已过期的单，pay_url 为空串）。
+//	           平台没返回该字段时不下发，前端按「能付」兜底。
 func payCreateResponse(order *app.PayOrder) map[string]any {
-	return map[string]any{
+	resp := map[string]any{
 		"out_trade_no": order.OutTradeNo,
 		"order_no":     order.OrderNo,
 		"amount":       order.Amount,
@@ -112,6 +115,10 @@ func payCreateResponse(order *app.PayOrder) map[string]any {
 		"pay_page":     app.PayPageURL(order.OrderNo),
 		"expire_at":    order.ExpireAt,
 	}
+	if order.CanPay != nil {
+		resp["can_pay"] = *order.CanPay
+	}
+	return resp
 }
 
 // payStatus 查询订单状态（前端轮询用）

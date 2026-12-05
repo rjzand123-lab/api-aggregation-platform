@@ -59,31 +59,6 @@ func (e *PayAPIError) Error() string {
 	return "支付平台返回错误 code=" + strconv.Itoa(e.Code) + " message=" + e.Msg
 }
 
-// payResponse 平台统一响应外壳
-type payResponse struct {
-	Code    int             `json:"code"`
-	Message string          `json:"message"`
-	Data    json.RawMessage `json:"data"`
-}
-
-// PayOrderData 下单 / 查单的 data 段
-//
-// 两个接口字段不完全一致，共用一个结构并按需读：
-//
-//	create: order_no / out_trade_no / amount / status / pay_url / expire_at
-//	query:  order_no / out_trade_no / amount / status / channel / channel_trade_no / paid_at
-type PayOrderData struct {
-	OrderNo        string `json:"order_no"`
-	OutTradeNo     string `json:"out_trade_no"`
-	Amount         int    `json:"amount"` // 分
-	Status         string `json:"status"`
-	PayURL         string `json:"pay_url"`
-	ExpireAt       string `json:"expire_at"`
-	Channel        string `json:"channel"`
-	ChannelTradeNo string `json:"channel_trade_no"`
-	PaidAt         string `json:"paid_at"`
-}
-
 // PayClient 平台客户端（商户号与密钥在构造时注入，避免每次调用重复读库）
 type PayClient struct {
 	BizLine string

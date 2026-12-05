@@ -159,6 +159,27 @@
     });
   }
 
+  /**
+   * TAB 条：每个标签带该档在售数量，用户一眼看到哪档有货
+   *
+   * @param {object} groups  groupByTab 的结果
+   * @param {string} curTab  当前选中的 key
+   */
+  function tabsHTML(groups, curTab) {
+    return '<div class="shop-tabs" role="tablist">'
+      + TABS.map(t => {
+        const n = (groups[t.key] || []).length;
+        const on = t.key === curTab;
+        return '<button type="button" class="shop-tab' + (on ? ' is-on' : '') + '"'
+          + ' role="tab" aria-selected="' + on + '" data-tab="' + t.key + '">'
+          + '<span class="shop-tab-name">' + esc(t.name) + '</span>'
+          + (t.badge ? '<span class="shop-tab-badge">' + esc(t.badge) + '</span>' : '')
+          + (n ? '<span class="shop-tab-n">' + n + '</span>' : '')
+          + '</button>';
+      }).join('')
+      + '</div>';
+  }
+
   window.UserShop = {
     TABS: TABS,
     money: money,
@@ -167,6 +188,7 @@
     tabOf: tabOf,
     groupByTab: groupByTab,
     cardHTML: cardHTML,
-    markFeatured: markFeatured
+    markFeatured: markFeatured,
+    tabsHTML: tabsHTML
   };
 })();

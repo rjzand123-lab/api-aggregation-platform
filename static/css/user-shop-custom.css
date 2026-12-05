@@ -1,0 +1,124 @@
+/* ============================================================
+   用户端 · 购买商品页 · 自定义金额充值（user-shop-custom.css）
+
+   从 user-shop.css 独立出来的理由与 user-shop-tabs.css 相同：职责不同。
+   user-shop.css 管「一张商品卡长什么样」（随视觉规范变），本文件管
+   「一个输入框 + 一个提交按钮」（随充值规则变）。
+
+   设计基准沿用 user-shop.css：B = 14px，S = 4px 间距刻度，
+   圆角小 8 / 中 12 / 大 16，颜色只用主题变量（浅深两套自动跟随）。
+
+   层级（cards.md 第一节）：这一块只有一个焦点——输入框里的金额。
+   标题与说明一律降权，不抢输入框。
+   ============================================================ */
+
+/* ---------- 容器 ----------
+   与商品卡同档圆角（16px）、同底色、同淡边框，让它在网格里看起来
+   是「一张横向的卡」而不是外挂的一段表单。 */
+.shop-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  margin-bottom: 14px;             /* 与下方商品网格同档（网格 gap 也是 14px） */
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 6px 18px -12px rgba(0, 0, 0, .16);
+}
+
+.shop-custom-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.shop-custom-sub { margin-top: 2px; font-size: 12.5px; color: var(--ink-faint); line-height: 1.6; }
+
+/* ---------- 输入 + 提交 ----------
+   宽屏一行（输入占满剩余宽度、按钮固定宽），窄屏自动换行成上下两块。
+   用 flex-wrap 而不是固定断点：容器宽度才是真依据，断点只是近似。 */
+.shop-custom-row { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+
+/* 输入框外壳：¥ 前缀与输入框同属一个可点击区域（点 ¥ 也能聚焦输入框，
+   因为 label 包住了 input）。 */
+.shop-custom-field {
+  flex: 1 1 180px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;                 /* 触屏点击区下限（metrics.md 第七节） */
+  padding: 0 12px;
+  background: var(--bg-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  cursor: text;
+  transition: border-color .16s ease-out;
+}
+/* 聚焦态必须可感知：只变边框颜色，不加发光（anti-ai-slop 第一节禁发光投影） */
+.shop-custom-field:focus-within { border-color: var(--line); }
+
+.shop-custom-cur { font-size: 14px; font-weight: 600; color: var(--ink-dim); }
+
+/* 输入框本体：去掉浏览器默认外观，字号 ≥16px 防 iOS 聚焦自动放大
+   （小于 16px 时 Safari 会整页缩放，用户会以为页面坏了）。 */
+.shop-custom-field input {
+  flex: 1 1 auto;
+  min-width: 0;                     /* 关键：不加会让 flex 项撑破容器 */
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;   /* 等宽数字，输入时字符不左右跳 */
+  line-height: 1.5;
+}
+.shop-custom-field input::placeholder {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-faint);
+}
+
+/* 提交按钮：实心主色（与商品卡「立即购买」同一套语义——都是主操作），
+   但不整宽、不 margin-top:auto，所以单独定义而不是复用 .shop-buy。 */
+.shop-custom-submit {
+  flex: 0 0 auto;
+  min-width: 104px;
+  min-height: 44px;                 /* 与输入框同高，视觉上成一组 */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 18px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  background: var(--amber);
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: filter .15s ease-out, opacity .15s ease-out;
+}
+.shop-custom-submit:hover { filter: brightness(1.06); }
+.shop-custom-submit:active { filter: brightness(.96); }
+.shop-custom-submit:disabled {
+  cursor: not-allowed;
+  opacity: .5;
+  background: var(--bg-2);
+  color: var(--ink-faint);
+}
+
+/* ---------- 提示 / 错误 ----------
+   同一行位置承担两种文案：常态是范围说明，错误态换成具体原因。
+   错误用主题的 --red（语义色，属于「真正需要区分」的场合，不算装饰）。 */
+.shop-custom-hint { font-size: 12px; color: var(--ink-faint); line-height: 1.6; }
+.shop-custom-hint.is-err { color: var(--red); }
+
+/* 手机端：输入与按钮上下排，按钮整宽（拇指更容易点中） */
+@media (max-width: 600px) {
+  .shop-custom { padding: 14px; }
+  .shop-custom-submit { flex: 1 1 100%; }
+}
+
+/* 尊重系统「减少动效」设置 */
+@media (prefers-reduced-motion: reduce) {
+  .shop-custom-field, .shop-custom-submit { transition: none; }
+}

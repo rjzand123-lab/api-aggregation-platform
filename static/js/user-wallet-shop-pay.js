@@ -84,6 +84,28 @@ window.WalletShopPay = (() => {
    * @param {Function} onPaid 到账/关闭后的回调
    */
   function show(d, p, onPaid) {
+    // 平台明确说这笔单现在付不了（can_pay=false）就别展示收银台
+    //
+    // 文档 4.1：幂等重试可能拿回一张**已过期**的原订单，此时 pay_url 是空串、
+    // can_pay 为 false。若照常弹出「打开支付页」，用户点进去看到的是一张
+    // 已关闭的单，付不了也不知道为什么。这里直接说清楚并让他重新下单。
+    //
+    // 只在平台**明确**返回 false 时走这条路：can_pay 缺失（旧平台版本）时
+    // 不下发该字段，前端按原行为当作能付，不能凭空拒付。
+    if (d && d.can_pay === false) {
+      App.modal(
+        '<div class="modal" style="max-width:480px;">'
+        + '<button class="modal-close" data-close>×</button>'
+        + '<h3>这笔订单已不能支付</h3>'
+        + '<p class="modal-sub">订单号 ' + T(d.out_trade_no) + '</p>'
+        + '<p class="hint" style="margin:0 0 10px;">平台返回该订单已过期或已关闭，'
+        + '收银台不再可用。请关闭本窗口后重新下单，新订单会重新生成支付入口。</p>'
+        + '<div class="modal-actions"><button type="button" class="btn ghost" data-close>知道了</button></div>'
+        + '</div>');
+      // 让调用方刷新列表与余额：库存/余额的展示要与真实状态对齐
+      if (typeof onPaid === 'function') onPaid();
+      return;
+    }
     // 优先平台支付页（/pay/{order_no}）：它是唯一「两种设备都能付」的入口。
     // pay_page 为空（老后端或平台没回单号）才退回 pay_url——那对当面付
     // 只是内容串、对微信是 weixin:// 协议，都跳不过去，所以同时保留复制。
