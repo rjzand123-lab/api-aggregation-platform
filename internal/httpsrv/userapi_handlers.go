@@ -112,6 +112,9 @@ var userHandlers = map[string]userRoute{
 	// 列表只读；续付是写（关旧单 + 归还库存 + 建新单），必须 POST 且不标 ro。
 	"user_orders": {h: userOrdersHandler, ro: true},
 	"pay_repay":   {h: userOrdersHandler},
+	// 取消未支付订单：写（改状态 + 归还库存），必须 POST。
+	// 只对 CREATED 生效——已支付的单要走退款，不是这条。
+	"pay_cancel": {h: userPayCancelHandler},
 
 	"wallet":         {h: (*Server).userWallet, ro: true},
 	"wallet_day":     {h: (*Server).userWallet, ro: true},

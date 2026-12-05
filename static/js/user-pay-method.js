@@ -1,0 +1,164 @@
+/* ============================================================
+   用户端 · 支付方式选择弹窗（user-pay-method.js）
+
+   ## 背景（2026-12-05）
+
+   聚合平台那边只剩支付宝了，而支付宝分两种支付产品：
+
+     电脑网站支付（pc）  → 展示二维码，用手机扫码付
+     手机网站支付（mobile）→ 拉起支付宝 App 直接付
+
+   平台靠下单参数 app_type 决定用哪个。**选错不报错**，只表现为收银台
+   打不开或二维码扫不了——所以必须让用户自己选，且要说清区别。
+
+   ## 为什么做成下单前的弹窗
+
+   app_type 是**下单参数**，下单后就固定了（平台那张单已经按某个产品
+   建好）。所以「选方式」必须在建单之前，不能等建完单再改。
+
+   ## 为什么两个都列出来，而不是按 UA 自动选
+
+   用户可能用手机浏览器打开电脑版页面（想扫码让另一台设备付），
+   也可能在电脑上想用手机 App 付。UA 判断从来不可靠，猜错的后果是
+   用户点了没反应且不知道为什么。列出来让他点，一次点击换确定性。
+
+   依赖：window.WalletCtx（T）、common.js（App.modal）
+   ============================================================ */
+'use strict';
+
+window.PayMethod = (() => {
+  const { T } = window.WalletCtx;
+
+  const LS_KEY = 'apigw-pay-device';
+
+  /** 上次选的方式（作为默认高亮，省一次判断） */
+  function remembered() {
+    try {
+      const v = localStorage.getItem(LS_KEY);
+      if (v === 'pc' || v === 'mobile') return v;
+    } catch (e) { /* 隐私模式不可用，忽略 */ }
+    return '';
+  }
+
+  function remember(v) {
+    try { localStorage.setItem(LS_KEY, v); } catch (e) { /* 忽略 */ }
+  }
+
+  /** 按 UA 猜一个（仅当用户从没选过时用作默认高亮） */
+  function guess() {
+    const saved = remembered();
+    if (saved) return saved;
+    const touch = (navigator.maxTouchPoints || 0) > 0;
+    const narrow = Math.min(window.innerWidth, window.screen ? window.screen.width : 9999) < 768;
+    return touch && narrow ? 'mobile' : 'pc';
+  }
+
+  // 两种方式的说明文案。
+  //
+  // 为什么写「扫码」与「拉起 App」而不是「电脑 / 手机」：用户关心的是
+  // **接下来会发生什么**，不是平台内部的设备分类。说「电脑支付」时用
+  // 手机访问的人会以为自己选错了。
+  const OPTIONS = [
+    {
+      value: 'pc',
+      title: '扫码支付',
+      desc: '页面显示二维码，用手机支付宝扫一扫完成付款',
+      icon: 'qr',
+    },
+    {
+      value: 'mobile',
+      title: '手机支付',
+      desc: '直接拉起支付宝 App 付款（需在手机上打开本页）',
+      icon: 'phone',
+    },
+  ];
+
+  /** 一个选项的 HTML */
+  function optionHTML(o, cur) {
+    return '<button type="button" class="pm-opt' + (cur === o.value ? ' is-on' : '') + '"'
+      + ' data-method="' + o.value + '" role="radio" aria-checked="' + (cur === o.value) + '">'
+      + '<span class="pm-opt-icon" aria-hidden="true">' + iconSVG(o.icon) + '</span>'
+      + '<span class="pm-opt-text">'
+      + '<span class="pm-opt-title">' + T(o.title) + '</span>'
+      + '<span class="pm-opt-desc">' + T(o.desc) + '</span>'
+      + '</span>'
+      + '<span class="pm-opt-check" aria-hidden="true"></span>'
+      + '</button>';
+  }
+
+  /** 内联 SVG 图标（禁止外部 CDN，见 file-organization 规则） */
+  function iconSVG(kind) {
+    if (kind === 'phone') {
+      return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"'
+        + ' stroke="currentColor" stroke-width="1.8" stroke-linecap="round"'
+        + ' stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/>'
+        + '<line x1="10.5" y1="18.5" x2="13.5" y2="18.5"/></svg>';
+    }
+    return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"'
+      + ' stroke="currentColor" stroke-width="1.8" stroke-linecap="round"'
+      + ' stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/>'
+      + '<rect x="14" y="3" width="7" height="7" rx="1"/>'
+      + '<rect x="3" y="14" width="7" height="7" rx="1"/>'
+      + '<path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h1"/></svg>';
+  }
+
+  /**
+   * 弹出支付方式选择
+   *
+   * @param {object}   opts { subject, amountFen }  仅用于标题展示
+   * @param {Function} done (method) => void  用户选定后回调（method = pc|mobile）
+   *
+   * 用户关掉弹窗时不回调 —— 调用方据此知道「他没选」。
+   */
+  function choose(opts, done) {
+    const o = opts || {};
+    const cur = guess();
+    let picked = cur;
+
+    const body = '<div class="modal pm-modal" style="max-width:420px;">'
+      + '<button class="modal-close" data-close>×</button>'
+      + '<h3>选择支付方式</h3>'
+      + (o.subject
+        ? '<p class="modal-sub">' + T(o.subject)
+          + (o.amountFen ? ' · ¥' + ((+o.amountFen || 0) / 100).toFixed(2) : '')
+          + '</p>'
+        : '')
+      + '<div class="pm-list" role="radiogroup" aria-label="支付方式">'
+      + OPTIONS.map(x => optionHTML(x, cur)).join('')
+      + '</div>'
+      + '<p class="hint" style="margin:10px 0 0;">选好后会立即创建订单并跳转支付宝。</p>'
+      + '<div class="modal-actions">'
+      + '<button type="button" class="btn ghost" data-close>取消</button>'
+      + '<button type="button" class="btn primary" id="pm-go">去支付</button>'
+      + '</div>'
+      + '</div>';
+
+    const close = App.modal(body);
+    const root = document.querySelector('.pm-modal');
+    if (!root) return;
+
+    // 点选项只改高亮与 picked，不立即提交：
+    // 误触一个选项就跳走会让用户莫名付款，多一次「去支付」确认更安全
+    root.querySelectorAll('[data-method]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        picked = btn.dataset.method;
+        root.querySelectorAll('[data-method]').forEach(b => {
+          const on = b.dataset.method === picked;
+          b.classList.toggle('is-on', on);
+          b.setAttribute('aria-checked', String(on));
+        });
+      });
+    });
+
+    const go = root.querySelector('#pm-go');
+    if (go) {
+      go.addEventListener('click', () => {
+        remember(picked);
+        if (typeof close === 'function') close();
+        if (typeof done === 'function') done(picked);
+      });
+    }
+  }
+
+  return { choose, guess, OPTIONS };
+})();

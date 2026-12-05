@@ -129,8 +129,11 @@
       + (quota ? '<div class="shop-quota"><b>' + esc(quota) + '</b> token</div>' : '')
       + (desc ? '<div class="shop-desc">' + esc(desc) + '</div>' : '')
       + '<div class="shop-stock">' + (out ? '已售罄' : '剩余 ' + stock + ' 份') + '</div>'
+      // data-amount：支付方式弹窗要显示「商品名 · ¥金额」，
+      // 让用户在选扫码还是拉起 App 之前确认自己买的是哪一档
       + '<button type="button" class="shop-buy" data-buy="' + (+p.id) + '"'
       +   ' data-name="' + esc(p.name) + '"'
+      +   ' data-amount="' + (+p.price_fen || 0) + '"'
       +   (out ? ' disabled' : '') + '>'
       +   (out ? '已售罄' : '立即购买')
       + '</button>'

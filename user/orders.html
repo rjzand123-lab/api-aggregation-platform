@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="/static/css/form-floating-label-compat.css">
 <link rel="stylesheet" href="/static/css/app.css?v=3">
 <link rel="stylesheet" href="/static/css/user-orders.css">
+<link rel="stylesheet" href="/static/css/user-pay-method.css">
 <link rel="stylesheet" href="/static/css/mobile.css">
 <link rel="stylesheet" href="/static/css/mobile-content.css">
 </head>
@@ -61,8 +62,11 @@
 <!-- 设备判断（app_type）：续付时告诉平台用电脑还是手机支付产品 -->
 <script src="/static/js/user-pay-options.js?v=d23671c8"></script>
 <!-- 渲染是纯函数模块，必须先于主控 -->
-<script src="/static/js/user-orders-render.js?v=a7fb2efe"></script>
-<script src="/static/js/user-orders.js?v=2e909493"></script>
+<script src="/static/js/user-orders-render.js?v=0d5e67cd"></script>
+<!-- 续付同样要选支付方式（扫码 / 拉起 App）：app_type 是下单参数，
+     续付本质是重新建一笔，所以必须先选再建单。 -->
+<script src="/static/js/user-pay-method.js?v=a1cbe602"></script>
+<script src="/static/js/user-orders.js?v=0ca3d135"></script>
 <script src="/static/js/table-scroll.js?v=2a91b53d"></script>
 </body>
 </html>

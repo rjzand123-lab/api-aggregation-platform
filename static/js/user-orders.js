@@ -62,6 +62,10 @@
     view.querySelectorAll('[data-repay]').forEach(b => {
       b.addEventListener('click', () => repay(b));
     });
+
+    view.querySelectorAll('[data-cancel]').forEach(b => {
+      b.addEventListener('click', () => cancel(b));
+    });
   }
 
   /**
@@ -78,14 +82,23 @@
    * 平台用它决定用「电脑网站支付」还是「手机网站支付」，选错不报错、
    * 只表现为收银台打不开。这里按当前设备传，与购买页同口径。
    */
-  async function repay(btn) {
+  function repay(btn) {
     if (btn.disabled) return;
     const no = btn.dataset.repay;
+    // 与购买页同一套逻辑：app_type 是下单参数，必须先选再建单。
+    // 续付本质是「重新建一笔」，所以同样需要问用户用扫码还是拉起 App。
+    if (!window.PayMethod || typeof window.PayMethod.choose !== 'function') {
+      doRepay(btn, no, '');
+      return;
+    }
+    window.PayMethod.choose({ subject: '续付订单' }, m => doRepay(btn, no, m));
+  }
+
+  async function doRepay(btn, no, appType) {
     const old = btn.textContent;
     btn.disabled = true;
     btn.textContent = '下单中…';
     try {
-      const appType = window.PayOptions ? window.PayOptions.guessDevice() : '';
       const d = await Api.call('/api/user.php?route=pay_repay', {
         method: 'POST',
         body: { out_trade_no: no, app_type: appType },
@@ -103,6 +116,53 @@
     } finally {
       btn.disabled = false;
       btn.textContent = old;
+    }
+  }
+
+  /**
+   * 取消未支付订单
+   *
+   * ## 为什么值得做
+   *
+   * 库存是「下单即扣」的。用户反悔后，那份货要等 expire_at 到期（30 分钟）
+   * 才由扫单任务归还。这半小时里货架显示售罄、别人买不到——只是一个人
+   * 点了下单没付钱，却让一件商品白等半小时。
+   *
+   * 用户主动取消能立刻放回库存。
+   *
+   * ## 为什么必须二次确认
+   *
+   * 取消后这张单**不能再付**（要重新下单，价格可能已变）。这是一个不可
+   * 逆动作，且按钮就在「继续支付」旁边——误触代价不小。
+   */
+  function cancel(btn) {
+    if (btn.disabled) return;
+    const no = btn.dataset.cancel;
+    // App.confirmDialog 是回调式（msg, onOk），不是 Promise
+    App.confirmDialog(
+      '取消后订单将关闭，库存立即释放。若还想购买需要重新下单（价格可能已调整）。',
+      () => doCancel(btn, no),
+    );
+  }
+
+  async function doCancel(btn, no) {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '取消中…';
+    try {
+      await Api.call('/api/user.php?route=pay_cancel', {
+        method: 'POST', body: { out_trade_no: no }, csrf: true,
+      });
+      App.flash('订单已取消，库存已释放');
+      load();
+    } catch (e) {
+      App.flash((e && e.message) || '取消失败', true);
+      // 失败时也刷新：可能是「刚好付款成功」导致取消被拒，
+      // 刷新让用户看到真实状态而不是一个失效的按钮
+      load();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
     }
   }
 

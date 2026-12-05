@@ -1,0 +1,106 @@
+/* ============================================================
+   支付方式选择弹窗（user-pay-method.css）
+
+   设计基准：B = 14px，S = 4px 间距刻度，圆角小 8 / 中 12，
+   颜色只用主题变量（浅深两套自动跟随）。
+
+   为什么用「大块选项卡」而不是分段控件：两个选项各有解释文案
+   （扫码 vs 拉起 App），分段控件放不下说明，用户会选错。
+   选项卡能同时给出标题 + 一句解释 + 选中态，一次点击就懂。
+   ============================================================ */
+
+.pm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.pm-opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;              /* 触屏点击区远高于 44px 下限 */
+  padding: 12px 14px;
+  text-align: left;
+  font-family: inherit;
+  color: var(--ink);
+  background: var(--bg-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: border-color .16s ease-out, background .16s ease-out;
+}
+.pm-opt:hover { border-color: var(--line); background: var(--hover); }
+
+/* 选中态：边框 + 底色 + 勾选标记三重表达，不只靠颜色
+   （深色主题下纯颜色差异几乎看不出来，conventions.md 底线） */
+.pm-opt.is-on {
+  border-color: var(--brand);
+  background: rgba(var(--brand-rgb), .08);
+}
+
+.pm-opt-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--ink-dim);
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+}
+.pm-opt.is-on .pm-opt-icon {
+  color: var(--brand);
+  border-color: rgba(var(--brand-rgb), .35);
+}
+
+.pm-opt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.pm-opt-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.pm-opt-desc {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-dim);
+}
+
+/* 勾选标记：未选中时是空心圈，选中时变实心勾 */
+.pm-opt-check {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  position: relative;
+}
+.pm-opt.is-on .pm-opt-check {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+.pm-opt.is-on .pm-opt-check::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--panel);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pm-opt { transition: none; }
+}

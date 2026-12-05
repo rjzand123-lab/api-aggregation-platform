@@ -91,15 +91,6 @@ window.UserShopCustom = (() => {
       // 塞进这一行会把输入框挤成一条缝。独立类名，样式在 user-shop-custom.css。
       + '<button type="button" class="shop-custom-submit" id="shop-custom-submit">去支付</button>'
       + '</div>'
-      // 设备与支付方式：必须在**下单前**选，因为它们是下单参数（app_type /
-      // pay_type），下单后就固定了——支付页不会再改选渠道与产品。
-      + '<div class="shop-custom-opts" id="shop-custom-opts"'
-      + ' data-device="' + (window.PayOptions ? window.PayOptions.guessDevice() : '') + '">'
-      + '<span class="shop-custom-opt-label">付款设备</span>'
-      + (window.PayOptions ? window.PayOptions.deviceHTML(window.PayOptions.guessDevice()) : '')
-      + '<span class="shop-custom-opt-label" id="shop-custom-ch-label" hidden>支付方式</span>'
-      + '<span id="shop-custom-channels"></span>'
-      + '</div>'
       + '<p class="shop-custom-hint" id="shop-custom-hint">单笔 '
       + money(MIN_FEN / 100, 0) + ' ~ ' + money(MAX_FEN / 100, 0)
       + ' 元；付款成功后余额即时到账。</p>'
@@ -133,19 +124,7 @@ window.UserShopCustom = (() => {
       if (ev.key === 'Enter') { ev.preventDefault(); btn.click(); }
     });
 
-    // 设备/支付方式选择：切换设备要重新拉一次可用支付方式（各产品的
-    // 可用性与限额不同），所以 onChange 里重拉而不是只在初始化时拉一次。
-    const opts = document.getElementById('shop-custom-opts');
-    const chBox = document.getElementById('shop-custom-channels');
-    const chLabel = document.getElementById('shop-custom-ch-label');
-    if (opts && window.PayOptions) {
-      window.PayOptions.bind(opts, ({ device }) => {
-        if (device) window.PayOptions.loadChannels(opts, chBox, chLabel);
-      });
-      window.PayOptions.loadChannels(opts, chBox, chLabel);
-    }
-
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => {
       if (btn.disabled) return;
       const parsed = yuanToFen(input.value);
       if (parsed.err) {
@@ -159,16 +138,33 @@ window.UserShopCustom = (() => {
         apiErr(new Error('支付模块未加载，请强制刷新页面（Ctrl+F5）后重试'));
         return;
       }
-      // 设备与支付方式必须在**下单时**传给平台：它们决定平台用哪个产品
-      // （电脑网站支付 / 手机网站支付），下单后无法更改。
-      const device = opts ? opts.dataset.device : '';
-      const payType = opts ? (opts.dataset.paytype || '') : '';
+      // 支付方式（扫码 / 拉起 App）必须在下单前选定：app_type 是下单参数，
+      // 下单后平台那张单已按某个产品建好，改不了。
+      //
+      // 与购买页用同一个弹窗（PayMethod.choose），不再内嵌一套选择器——
+      // 两套交互会让用户在不同入口看到不一样的东西。
+      if (!window.PayMethod || typeof window.PayMethod.choose !== 'function') {
+        submitCustom(btn, hint, parsed.fen, '', '', onPaid);
+        return;
+      }
+      window.PayMethod.choose(
+        { subject: '余额充值', amountFen: parsed.fen },
+        method => submitCustom(btn, hint, parsed.fen, method, '', onPaid),
+      );
+    });
 
+    /**
+     * 真正提交充值下单
+     *
+     * 抽成独立函数是因为它要被两条路径调用（有弹窗 / 弹窗模块缺失时的降级），
+     * 内联在 click 回调里会导致同一段代码写两遍。
+     */
+    function submitCustom(btn, hint, fen, device, payType, onPaid) {
       // 下单前按该支付方式的真实限额预检：平台会以 50002「该支付方式不支持
       // 当前设备」或「金额超限」拒单，提前拦下能给出准确原因，也省一次
       // 白跑的外部请求（下单会同步打平台）。
       const ch = window.PayOptions ? window.PayOptions.findChannel(payType) : null;
-      if (ch && window.PayOptions && !window.PayOptions.covers(ch, device, parsed.fen)) {
+      if (ch && window.PayOptions && !window.PayOptions.covers(ch, device, fen)) {
         hint.dataset.err = '1';
         hint.classList.add('is-err');
         hint.textContent = '该支付方式在当前设备上不支持这个金额，请换金额或换支付方式';
@@ -178,25 +174,24 @@ window.UserShopCustom = (() => {
       // 下单期间禁用：连点会建出多张订单，用户可能付两笔
       btn.disabled = true;
       btn.textContent = '下单中…';
-      try {
-        const d = await Api.call('/api/user.php?route=pay_create', {
-          method: 'POST',
-          body: {
-            amount: parsed.fen,
-            subject: '余额充值',
-            app_type: device,
-            pay_type: payType,
-          },
-          csrf: true,
-        });
+      Api.call('/api/user.php?route=pay_create', {
+        method: 'POST',
+        body: {
+          amount: fen,
+          subject: '余额充值',
+          app_type: device,
+          pay_type: payType,
+        },
+        csrf: true,
+      }).then(d => {
         window.WalletShopPay.show(d, { name: '余额充值' }, onPaid);
-      } catch (e) {
+      }).catch(e => {
         apiErr(e);
-      } finally {
+      }).finally(() => {
         btn.disabled = false;
         btn.textContent = '去支付';
-      }
-    });
+      });
+    }
   }
 
   return { section, cardHTML, bind, yuanToFen, MIN_FEN, MAX_FEN };

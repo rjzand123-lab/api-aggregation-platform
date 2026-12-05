@@ -58,8 +58,12 @@ window.UserOrdersRender = (() => {
       + '<div class="uo-card-foot">'
       + '<span class="uo-no">订单号 ' + T(o.out_trade_no) + '</span>'
       + (canRepay
-        ? '<button type="button" class="btn primary uo-repay" data-repay="'
+        ? '<span class="uo-actions">'
+          + '<button type="button" class="btn ghost uo-cancel" data-cancel="'
+          + T(o.out_trade_no) + '">取消订单</button>'
+          + '<button type="button" class="btn primary uo-repay" data-repay="'
           + T(o.out_trade_no) + '">继续支付</button>'
+          + '</span>'
         : (o.paid_at ? '<span class="uo-meta">支付于 ' + T(o.paid_at) + '</span>' : ''))
       + '</div>'
       + '</div>';

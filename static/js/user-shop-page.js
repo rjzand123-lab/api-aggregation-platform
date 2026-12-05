@@ -140,29 +140,29 @@
       apiErr(new Error('支付模块未加载，请强制刷新页面（Ctrl+F5）后重试'));
       return;
     }
-    // 下单期间禁用按钮：重复点击会建出多张订单（库存被占用两次，
-    // 且用户可能付两笔）。恢复放在 finally，失败也要能再点。
-    const label = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = '下单中…';
-    try {
-      // app_type 决定平台用哪个支付产品（电脑网站支付 / 手机网站支付），
-      // 下单后不可更改。用户没显式选过时按 UA 猜一个作默认值——
-      // 猜错不会报错，只会让收银台打不开，所以这只是默认而非唯一依据。
-      const appType = window.PayOptions ? window.PayOptions.guessDevice() : '';
-      const d = await Api.call('/api/user.php?route=pay_create', {
-        method: 'POST', body: { product_id: id, app_type: appType }, csrf: true,
-      });
-      const p = { id: id, name: btn.dataset.name || '' };
-      window.WalletShopPay.show(d, p, load);
-    } catch (e) {
-      apiErr(e);
-      // 库存不足/商品下架时顺手刷新，让界面与真实库存对齐
-      load();
-    } finally {
-      btn.disabled = false;
-      btn.textContent = label;
+    // 先选支付方式再下单（2026-12-05）
+    //
+    // app_type 是**下单参数**，下单后就固定了（平台那张单已按某个产品建好）。
+    // 所以「选扫码还是拉起 App」必须在建单之前问，不能等建完单再改。
+    //
+    // 为什么让用户选而不是按 UA 猜：用户可能用手机浏览器打开电脑版页面
+    // （想扫码让另一台设备付），也可能在电脑上想用手机 App 付。猜错的
+    // 后果是点了没反应且不知道为什么——一次点击换确定性。
+    const p = { id: id, name: btn.dataset.name || '', amountFen: +btn.dataset.amount || 0 };
+    const go = method => {
+      if (window.ShopPayCreate) window.ShopPayCreate.run(btn, p, method, load);
+    };
+    if (!window.PayMethod || typeof window.PayMethod.choose !== 'function') {
+      // 模块缺失（浏览器缓存了旧版）：传空 app_type，即**不指定设备**。
+      //
+      // 为什么不回退到按 UA 猜：平台文档明确「不建议自己按 UA 猜」——
+      // iPad（iPadOS 13+ 默认发桌面 UA）、安卓平板、精简 UA 的浏览器都会
+      // 判错，而判错的后果是支付宝报「请在电脑上操作」，用户只觉得网站坏了。
+      // 不传则维持平台原有选路，至少不会给出一张打不开的收银台。
+      go('');
+      return;
     }
+    window.PayMethod.choose({ subject: p.name, amountFen: p.amountFen }, go);
   }
   view.addEventListener('click', onClick);
 
