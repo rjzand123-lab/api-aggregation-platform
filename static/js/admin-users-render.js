@@ -104,7 +104,7 @@ const AdminUsersRender = (() => {
       <tr>
         <td><input type="checkbox" class="user-check" data-id="${+u.id}"></td>
         <td>${+u.id}</td>
-        <td><b>${T(u.username)}</b><div class="muted">${T(KeyTiers.levelName(+u.level))}</div></td>
+        <td><b>${T(u.username)}</b><div class="muted">${T(KeyTiers.levelName(+u.level))}</div>${+u.rpm_unlimited ? '<span class="badge" title="该账号不受每分钟限速约束">免限速</span>' : ''}</td>
         <td>${T(money(u.balance))}<div class="muted">充值 ¥${T(money(topupOf(u)))}</div></td>
         <td>${T(money(u.granted_balance))}<div class="muted">${expireText(u)}</div></td>
         <td>${fmt(u.key_n)}</td>

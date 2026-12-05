@@ -113,12 +113,14 @@ func (a *App) RPMLimitFor(c *Client) int {
 	if c == nil {
 		return -1
 	}
-	// 2026-11-30 合并：密钥级限速下线。
-	//
-	// 需求：终端用户不再自设每分钟上限，限速只由「生效档位」决定；
-	// 计数维度仍是「密钥 + 客户端 IP」两个桶（见 RPMExceeded）。
-	// client_keys.rpm_limit 列保留只为兼容存量数据，这里**不再读取**——
-	// 否则老密钥上残留的自设值会继续生效，界面与实际口径就对不上。
+	// 用户级免限速（2026-12-06）：必须在等级判定之前——这类账号与普通
+	// 付费用户同等级，按等级算一定是 20/分，只有账号标记能区分。
+	// 返回 -1 而非大数：-1 让 IP 维度也一并放行（见 rpmlimit.go 文件头）。
+	if a.UserRPMUnlimited(c) {
+		return -1
+	}
+	// 密钥级限速已于 2026-11-30 下线：client_keys.rpm_limit 保留只为兼容
+	// 存量数据，这里不读取——否则老密钥的残留值会让界面与实际口径对不上。
 	return a.RPMLevelDefault(a.EffectiveRPMLevel(c))
 }
 

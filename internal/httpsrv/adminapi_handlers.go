@@ -63,6 +63,9 @@ var adminHandlers = map[string]adminRoute{
 	"user_set_level":         {h: (*Server).adminUsers},
 	"user_set_relay_enabled": {h: (*Server).adminUsers},
 	"user_toggle":            {h: (*Server).adminUsers},
+	// 免限速开关（2026-12-06）：写 users.rpm_unlimited，仅对单个账号生效。
+	// 不能复用 user_toggle（那是启用/禁用账号），两者语义完全不同。
+	"user_set_rpm_unlimited": {h: (*Server).adminUsers},
 	"user_reset_pass":        {h: (*Server).adminUsers},
 	"user_sources":           {h: (*Server).adminUsers, ro: true},
 	"user_batch":             {h: (*Server).adminUsers},

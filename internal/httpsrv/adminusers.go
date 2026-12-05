@@ -34,7 +34,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.App.DB.Query(
 		`SELECT id, username, level, enabled, balance, granted_balance, granted_expire_at,
-		        relay_enabled, relay_protocols, is_contributor, created_at
+		        relay_enabled, relay_protocols, is_contributor, rpm_unlimited, created_at
 		 FROM users ORDER BY id DESC`)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
@@ -83,6 +83,9 @@ func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 			"grant_status_name": grantMap[uid]["status_name"],
 			"grant_tier_names":  grantMap[uid]["tier_names"],
 			"grant_remain":      grantMap[uid]["token_remain"],
+			// 免限速标记（2026-12-06）：1 = 该账号不受每分钟限速约束。
+			// 前端据此渲染开关；只在个别运营/内部账号上为 1。
+			"rpm_unlimited":     appInt(row, "rpm_unlimited"),
 			"created_at":        strOf(row, "created_at"),
 		})
 	}

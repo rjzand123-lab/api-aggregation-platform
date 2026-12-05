@@ -70,6 +70,18 @@ const AdminUserSettingsForm = (() => {
         </div>
 
         <div class="usec">
+          <label style="margin-top:0;">免限速 <span class="fld-tip">开启后该账号不受每分钟限速约束</span></label>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+            <label class="switch" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="uset-rpm-unlimited" ${+u.rpm_unlimited ? 'checked' : ''}>
+              <span>该账号免限速</span>
+            </label>
+          </div>
+          <p class="hint">仅对单个账号生效。用于运营/内部测试号——不要给普通付费用户开，
+            那等于让他绕过全站限流保护。</p>
+        </div>
+
+        <div class="usec">
           <label style="margin-top:0;">反代渠道权限 <span class="fld-tip">勾选后该用户才能创建对应渠道的源</span></label>
           <div id="uset-relay-proto-box" style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:6px;">
             ${relayProtoChecks(u)}

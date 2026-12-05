@@ -37,6 +37,28 @@ const AdminUserSettingsActions = (() => {
       }
     });
 
+    // ---- 免限速开关：勾选/取消即保存 ----
+    //
+    // 为什么单独一个路由而不是并入 user_set_level：限速与等级是两个维度，
+    // 运营号可能与普通用户同为「付费」等级，只有账号标记能区分它们。
+    const unlim = document.getElementById('uset-rpm-unlimited');
+    if (unlim) {
+      unlim.addEventListener('change', async () => {
+        const want = unlim.checked ? 1 : 0;
+        try {
+          await Api.call('/api/admin.php?route=user_set_rpm_unlimited', {
+            method: 'POST', body: { id: +u.id, unlimited: want }, csrf: true,
+          });
+          App.flash(want ? '已开启免限速' : '已关闭免限速');
+          onChanged();
+        } catch (e) {
+          // 失败还原勾选状态，避免界面显示成「改成功了」
+          unlim.checked = !want;
+          apiErr(e);
+        }
+      });
+    }
+
     // ---- 反代渠道授权：多选框，勾选/取消即保存 ----
     //
     // 需求（2026-11-26）：管理员可以逐个渠道授权（只给 Trae、不给 WorkBuddy）。
