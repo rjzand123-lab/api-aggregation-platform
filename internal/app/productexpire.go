@@ -23,7 +23,11 @@
 // 卡住几十秒——调度器是单 goroutine 的，卡住会影响其它定时任务。
 package app
 
-import "log"
+import (
+	"errors"
+	"log"
+	"strings"
+)
 
 // payExpireBatch 单轮最多关闭多少笔超时订单
 //
@@ -77,6 +81,40 @@ func (a *App) PayExpireOrders() int {
 		log.Printf("pay: 超时未支付订单已关闭 %d 笔，库存已归还", closed)
 	}
 	return closed
+}
+
+// ClosePayOrderForRepay 用户点「续付」时关闭原订单并归还库存
+//
+// ## 为什么必须关掉旧单
+//
+// 续付是「重新建一笔」而不是「把旧链接再拿出来」——旧单在平台侧可能已
+// 过期或关闭，而且它的 expire_at 已过（或即将过），扫单任务会在下一轮
+// 把它关掉并归还库存。若不在这里先关，会出现「用户付了钱、货已还回去」。
+//
+// ## 为什么复用 closeExpiredOrder 的判据
+//
+// 与超时关单是同一件事：把 CREATED 改成 CLOSED 且归还库存，幂等靠
+// UPDATE 的 status 条件。另写一套会让两条路径的竞态行为不一致——
+// 而竞态恰恰是这块最容易出错的地方（用户点续付的同一刻可能刚付款成功）。
+//
+// 返回 nil 表示「旧单已不再是 CREATED」（被关掉、或刚好付款成功），
+// 这两种情况都不该阻止调用方继续建新单：
+//
+//	已关闭 → 正常，继续建新单
+//	已付款 → 用户其实付成功了，建新单会让它多付一次，所以由调用方
+//	         重新查一次状态再决定（见 userPayRepay 的二次校验）
+func (a *App) ClosePayOrderForRepay(outTradeNo string) error {
+	outTradeNo = strings.TrimSpace(outTradeNo)
+	if outTradeNo == "" {
+		return errors.New("订单号不能为空")
+	}
+	row, err := a.DB.QueryRow(
+		"SELECT id, product_id FROM pay_orders WHERE out_trade_no = ? LIMIT 1", outTradeNo)
+	if err != nil || row == nil {
+		return errors.New("订单不存在")
+	}
+	a.closeExpiredOrder(intOf(row, "id"), outTradeNo, strOf(row, "product_id"))
+	return nil
 }
 
 // closeExpiredOrder 关闭一笔订单并归还库存（返回是否真的关闭了）

@@ -1,0 +1,126 @@
+/* ============================================================
+   用户端 · 我的订单样式（user-orders.css）
+
+   设计基准沿用全站：B = 14px，S = 4px 间距刻度，圆角小 8 / 中 12，
+   颜色只用主题变量（浅深两套自动跟随）。
+
+   为什么用卡片而不是表格：订单有 5 个字段，手机上表格必然横向溢出，
+   卡片天然纵向堆叠。桌面端也是全宽单列，与钱包流水视觉一致。
+   ============================================================ */
+
+.uo-filter {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.uo-filter select {
+  min-height: 36px;              /* 点击区下限（metrics.md 第七节） */
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--bg-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  outline: none;
+}
+.uo-filter select:focus { border-color: var(--line); }
+
+/* ---------- 列表 ---------- */
+.uo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.uo-card {
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+}
+
+.uo-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.uo-subject {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uo-card-body {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+/* 等宽数字：金额对齐时不左右跳（conventions.md） */
+.uo-amount {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -.3px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.uo-meta {
+  font-size: 12px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.uo-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+.uo-no {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-faint);
+  word-break: break-all;         /* 单号长，允许换行不撑破卡片 */
+}
+
+/* ---------- 状态标签 ----------
+   用主题语义色，不加渐变/发光。文字色与底色对比度足够。 */
+.uo-tag {
+  display: inline-block;
+  flex-shrink: 0;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+.uo-tag-ok    { color: var(--ok);   background: rgba(var(--ok-rgb), .12);   border-color: rgba(var(--ok-rgb), .28); }
+.uo-tag-err   { color: var(--red);  background: rgba(var(--red-rgb), .12);  border-color: rgba(var(--red-rgb), .28); }
+.uo-tag-warn  { color: var(--amber); background: rgba(var(--amber-rgb), .12); border-color: rgba(var(--amber-rgb), .28); }
+.uo-tag-muted { color: var(--ink-faint); background: var(--bg-2); border-color: var(--line-soft); }
+
+/* ---------- 翻页 ---------- */
+.uo-pager {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+/* 手机端：筛选整宽、按钮整宽（拇指更容易点中，44px 硬性下限） */
+@media (max-width: 600px) {
+  .uo-filter select { flex: 1 1 100%; min-height: 44px; }
+  .uo-card-foot { flex-direction: column; align-items: stretch; }
+  .uo-repay { min-height: 44px; width: 100%; }
+}

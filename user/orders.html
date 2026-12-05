@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>我的订单 - API聚合网站</title>
+<script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=2">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=2">
+<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=2">
+<link rel="stylesheet" href="/static/css/admin-layout-split-pane.css">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=10">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=2">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css">
+<link rel="stylesheet" href="/static/css/app.css?v=3">
+<link rel="stylesheet" href="/static/css/user-orders.css">
+<link rel="stylesheet" href="/static/css/mobile.css">
+<link rel="stylesheet" href="/static/css/mobile-content.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar" data-sidebar="user"></aside>
+
+  <div class="main">
+    <div class="maintop">
+      <span class="maintop-title">我的订单</span>
+      <div class="maintop-right"><b id="top-user"></b><a class="logout" href="#" id="logout-btn">退出</a></div>
+    </div>
+    <div class="container" id="app-view">
+      <div class="view-head">
+        <h2>我的订单</h2>
+        <p class="hint" style="margin:4px 0 0;">充值或购买产生的支付单据。
+          待支付的订单可点「继续支付」接着付款。</p>
+      </div>
+      <div id="orders-view"><div class="loading">加载中…</div></div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/sidebar-data.js?v=00a63c7d"></script>
+<script src="/static/js/sidebar-render.js?v=aff6be36"></script>
+<script src="/static/js/sidebar.js?v=0a36c0b1"></script>
+<script src="/static/js/common.js?v=9e30b11d"></script>
+<script src="/static/js/common-modal.js?v=91a1c269"></script>
+<script src="/static/js/common-theme.js?v=7e9b6bed"></script>
+<script src="/static/js/api.js?v=8c600cbe"></script>
+<script src="/static/js/user-common.js?v=e6b09b9b"></script>
+<!-- WalletCtx 必须最先：下面的模块在顶层立即解构它（T / money），
+     晚一步就整块抛 TypeError 且 window 上什么都不注册。 -->
+<script src="/static/js/user-wallet-ctx.js?v=6b7c6b3e"></script>
+<!-- 支付弹窗复用购买页那一份：续付与首次购买是同一件事，
+     两份实现必然有一处先腐坏。它依赖 WalletCtx，故在其后。 -->
+<script src="/static/js/user-pay-wechat.js?v=b87e95f4"></script>
+<script src="/static/js/user-wallet-shop-pay.js?v=f1a58960"></script>
+<!-- 设备判断（app_type）：续付时告诉平台用电脑还是手机支付产品 -->
+<script src="/static/js/user-pay-options.js?v=d23671c8"></script>
+<!-- 渲染是纯函数模块，必须先于主控 -->
+<script src="/static/js/user-orders-render.js?v=a7fb2efe"></script>
+<script src="/static/js/user-orders.js?v=2e909493"></script>
+<script src="/static/js/table-scroll.js?v=2a91b53d"></script>
+</body>
+</html>

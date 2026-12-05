@@ -108,6 +108,11 @@ var userHandlers = map[string]userRoute{
 	// 可购买商品列表（只读，含 stock=0 的行供前端显示「已售罄」）
 	"products_public": {h: userProductsHandler, ro: true},
 
+	// —— 我的订单 ——
+	// 列表只读；续付是写（关旧单 + 归还库存 + 建新单），必须 POST 且不标 ro。
+	"user_orders": {h: userOrdersHandler, ro: true},
+	"pay_repay":   {h: userOrdersHandler},
+
 	"wallet":         {h: (*Server).userWallet, ro: true},
 	"wallet_day":     {h: (*Server).userWallet, ro: true},
 	"wallet_redeem":  {h: (*Server).userWallet},

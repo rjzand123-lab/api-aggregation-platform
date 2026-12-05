@@ -76,6 +76,8 @@
         // 而购买本身是浏览→比较→决策的完整流程，塞在钱包里
         // 夹在签到/额度包/消费统计之间，用户找不到，也不像商城。
         { href: '/user/shop.html', label: '购买商品', icon: 'price' },
+        // 我的订单：支付单据（付了哪一笔、能不能续付），与钱包流水不同
+        { href: '/user/orders.html', label: '我的订单', icon: 'logs' },
 
         { section: '使用' },
         { href: '/user/keys.html', label: '密钥管理', icon: 'keys' },
