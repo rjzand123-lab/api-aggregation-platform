@@ -25,12 +25,6 @@ import (
 	"strings"
 )
 
-// toolBaseIndex 工具调用输出项的起始 output_index
-//
-// 0 留给 message（历史契约，见 responses_stream.go 的说明），
-// reasoning 在 PHP 里也写 0，这里同样不占用高位。
-const toolBaseIndex = 10
-
 // responsesToolCall 累积中的工具调用
 type responsesToolCall struct {
 	id    string

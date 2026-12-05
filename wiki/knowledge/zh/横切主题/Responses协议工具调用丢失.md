@@ -9,6 +9,9 @@ scope:
 source_files:
   - internal/app/responses_stream.go
   - internal/app/responses_stream_part2.go
+  - internal/app/responses_stream_emit.go
+  - internal/app/responses_stream_finish.go
+  - internal/app/responses_stream_items.go
   - internal/app/responses_stream_tool.go
   - internal/app/responses_toolitems.go
   - internal/app/response_part3.go

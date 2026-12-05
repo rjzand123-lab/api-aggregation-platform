@@ -40,15 +40,23 @@ func (c *ResponsesStreamConverter) handleDelta(data string, out *strings.Builder
 		c.toolDelta(toolCalls, out)
 	}
 
-	if textDelta == "" {
-		return
+	if textDelta != "" {
+		c.textDelta(textDelta, out)
 	}
+}
+
+// textDelta 处理正文增量（message 项懒发 + 逐片输出）
+func (c *ResponsesStreamConverter) textDelta(textDelta string, out *strings.Builder) {
+	// message 项懒发：只有真的出现正文才声明。
+	// 与 reasoning 项分开编号（见 responses_stream_items.go 的 index 常量），
+	// 否则两者都占 0 时客户端会互相覆盖槽位、正文增量全部丢失。
+	c.messageStart(out)
 	c.st.seq++
 	c.st.fullText += textDelta
 	responsesEmit(out, "response.output_text.delta", map[string]any{
 		"type":            "response.output_text.delta",
 		"item_id":         c.st.outputID,
-		"output_index":    0,
+		"output_index":    messageIndex,
 		"content_index":   0,
 		"sequence_number": c.st.seq,
 		"delta":           textDelta,
@@ -62,58 +70,15 @@ func (c *ResponsesStreamConverter) finish(out *strings.Builder) {
 	}
 	c.st.tailSent = true
 
-	finalItems := make([]any, 0, 2)
-	if c.st.fullReason != "" {
-		finalItems = append(finalItems, map[string]any{
-			"id":   c.st.reasoningID,
-			"type": "reasoning",
-			"summary": []any{
-				map[string]any{"type": "summary_text", "text": c.st.fullReason},
-			},
-		})
-	}
-	finalItems = append(finalItems, map[string]any{
-		"id":     c.st.outputID,
-		"type":   "message",
-		"role":   "assistant",
-		"status": "completed",
-		"content": []any{
-			map[string]any{"type": "output_text", "text": c.st.fullText, "annotations": []any{}},
-		},
-	})
-	// message 项在 finalItems 里的位置：工具项会追加在它之后，
-	// 因此不能再用 len(finalItems)-1 取（那会取到工具项，
-	// 把 message 的 done 事件错发成工具项，客户端的文本块永远收不到收尾）。
-	msgIdx := len(finalItems) - 1
-
-	responsesEmit(out, "response.output_text.done", map[string]any{
-		"type":          "response.output_text.done",
-		"item_id":       c.st.outputID,
-		"output_index":  msgIdx,
-		"content_index": 0,
-		"text":          c.st.fullText,
-	})
-	responsesEmit(out, "response.content_part.done", map[string]any{
-		"type":          "response.content_part.done",
-		"item_id":       c.st.outputID,
-		"output_index":  msgIdx,
-		"content_index": 0,
-		"part": map[string]any{
-			"type":        "output_text",
-			"text":        c.st.fullText,
-			"annotations": []any{},
-		},
-	})
-	responsesEmit(out, "response.output_item.done", map[string]any{
-		"type":         "response.output_item.done",
-		"output_index": msgIdx,
-		"item":         finalItems[msgIdx],
-	})
-	// 工具项收尾（function_call_arguments.done + output_item.done）放在文本
-	// 收尾之后：文本块先闭合，再逐个闭合工具块，与 Responses 的项序一致。
+	finalItems, msgItem := c.finalOutput()
+	// 收尾事件的 output_index 一律用项编号常量，**不用数组下标**
+	// （两者的区别见 finalOutput 的注释）。
+	c.emitMessageDone(out, msgItem)
+	// 工具项收尾放在文本收尾之后：文本块先闭合，再逐个闭合工具块。
 	// 工具项还必须并进最终 output——response.completed 里的 output 是客户端
 	// 校验/补齐工具调用的最后依据（见 responses_stream_tool.go）。
 	finalItems = append(finalItems, c.toolItems(out)...)
+
 	completed := responsesResponseObj(c.st.responseID, "completed", finalItems)
 	responsesEmit(out, "response.completed", map[string]any{
 		"type":     "response.completed",

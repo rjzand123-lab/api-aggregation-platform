@@ -123,3 +123,12 @@
 - **文件**：internal/app/responses_toolitems.go
 - **文件**：internal/app/response_part3.go
 - **更新**：2026-12-05
+
+## Anthropic 接口用不了的根因：入向转换漏 tools/tool_use/tool_result（2026-12-05 修复）
+- **结论**：AnthropicToChat 只搬 model/stream/max_tokens/temperature/top_p，完全没搬 tools/tool_choice，也把 content 块里的 tool_use/tool_result 丢成空文本 → 上游收不到工具定义（模型答「我没有 bash 工具」）、多轮历史工具调用全消失。另有一处直接 400：为承载 tool_result 的 user 消息也生成了 role=user content="" 的空消息，讯飞 spark 实测 HTTP 400。修法：新增 app/anthropic_request_in.go（input_schema→parameters、any→required、tool_use→tool_calls 且 input 字符串化、tool_result→独立 role=tool 消息、thinking 块丢弃），httpsrv 侧把消息组装拆成 anthropicMessagesToChat，判据改为「有正文或有 tool_calls 才保留消息」。出向 chat→anthropic 一直是完整的，缺的只有入向——两份实现必须对称。
+- **依据**：生产实证：/v1/messages 带 tools 时模型回答「我没有 bash 工具」；临时测试实例实测 三种请求对比（无工具单轮 OK / 带工具单轮 OK / 带工具多轮 400）；修复后多轮 tool_result 回灌正常，模型读到 pwd 结果并发起 ls
+- **文件**：internal/httpsrv/anthropic_to_chat.go
+- **文件**：internal/app/anthropic_request_in.go
+- **文件**：internal/app/anthropic.go
+- **文件**：internal/app/anthropic_stream_out.go
+- **更新**：2026-12-05

@@ -24,7 +24,6 @@ package app
 
 import (
 	"strings"
-	"time"
 )
 
 // responsesStreamState Responses 转换器的流状态
@@ -39,6 +38,7 @@ type responsesStreamState struct {
 	fullText    string
 	fullReason  string
 	reasonAdded bool
+	msgAdded    bool
 	// 工具调用累积（见 responses_stream_part3.go）
 	toolCalls map[int]*responsesToolCall
 	toolOrder []int
@@ -103,94 +103,3 @@ func (c *ResponsesStreamConverter) Finish() string {
 	return out.String()
 }
 
-// ---------------------------------------------------------------- 内部
-
-// emit 输出一条 event+data 双行 SSE 帧
-func responsesEmit(out *strings.Builder, event string, data map[string]any) {
-	out.WriteString("event: " + event + "\n")
-	out.WriteString("data: " + mustJSONLine(data) + "\n\n")
-}
-
-// responsesParseData 从一帧原始文本里取 data 行的内容
-func responsesParseData(raw string) string {
-	for _, line := range strings.Split(raw, "\n") {
-		if strings.HasPrefix(line, "data:") {
-			return strings.TrimSpace(line[5:])
-		}
-	}
-	return ""
-}
-
-// responsesResponseObj 构造 responses 响应对象
-//
-// model 固定空串：PHP 的 responses_response_obj() 不填 model，
-// 客户端以 output 内容为准。保持一致避免契约漂移。
-func responsesResponseObj(id, status string, output []any) map[string]any {
-	if output == nil {
-		output = []any{}
-	}
-	return map[string]any{
-		"id":         id,
-		"object":     "response",
-		"created_at": time.Now().Unix(),
-		"status":     status,
-		"model":      "",
-		"output":     output,
-	}
-}
-
-// started 发出开头三件套：created + output_item.added + content_part.added
-func (c *ResponsesStreamConverter) startedEvents(out *strings.Builder) {
-	responsesEmit(out, "response.created", map[string]any{
-		"type":     "response.created",
-		"response": responsesResponseObj(c.st.responseID, "in_progress", nil),
-	})
-	responsesEmit(out, "response.output_item.added", map[string]any{
-		"type":         "response.output_item.added",
-		"output_index": 0,
-		"item_id":      c.st.outputID,
-		"item": map[string]any{
-			"id":      c.st.outputID,
-			"type":    "message",
-			"role":    "assistant",
-			"status":  "in_progress",
-			"content": []any{},
-		},
-	})
-	responsesEmit(out, "response.content_part.added", map[string]any{
-		"type":          "response.content_part.added",
-		"item_id":       c.st.outputID,
-		"output_index":  0,
-		"content_index": 0,
-		"part": map[string]any{
-			"type":        "output_text",
-			"text":        "",
-			"annotations": []any{},
-		},
-	})
-}
-
-// reasoning 处理思考增量：首现时补发 reasoning 项声明
-func (c *ResponsesStreamConverter) reasoning(delta string, out *strings.Builder) {
-	if !c.st.reasonAdded {
-		c.st.reasonAdded = true
-		responsesEmit(out, "response.output_item.added", map[string]any{
-			"type":         "response.output_item.added",
-			"output_index": 0,
-			"item_id":      c.st.reasoningID,
-			"item": map[string]any{
-				"id":      c.st.reasoningID,
-				"type":    "reasoning",
-				"summary": []any{},
-			},
-		})
-	}
-	c.st.fullReason += delta
-	responsesEmit(out, "response.reasoning_summary_text.delta", map[string]any{
-		"type":          "response.reasoning_summary_text.delta",
-		"item_id":       c.st.reasoningID,
-		"output_index":  0,
-		"content_index": 0,
-		"delta":         delta,
-	})
-}

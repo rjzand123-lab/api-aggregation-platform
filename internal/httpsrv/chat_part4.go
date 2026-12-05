@@ -10,46 +10,8 @@ import (
 	"strings"
 )
 
-// AnthropicToChat Anthropic messages 请求 → chat 形状
-func AnthropicToChat(body map[string]any) map[string]any {
-	out := map[string]any{}
-	if m, ok := body["model"]; ok {
-		out["model"] = m
-	}
-	if b, ok := body["stream"]; ok {
-		out["stream"] = b
-	}
-	if v, ok := body["max_tokens"]; ok {
-		out["max_tokens"] = v
-	}
-	if v, ok := body["temperature"]; ok {
-		out["temperature"] = v
-	}
-	if v, ok := body["top_p"]; ok {
-		out["top_p"] = v
-	}
-
-	msgs := make([]any, 0, 8)
-	// system → system 消息
-	if sys := app.AnthropicSystemText(body["system"]); sys != "" {
-		msgs = append(msgs, map[string]any{"role": "system", "content": sys})
-	}
-	if arr, ok := body["messages"].([]any); ok {
-		for _, m := range arr {
-			mm, ok := m.(map[string]any)
-			if !ok {
-				continue
-			}
-			role, _ := mm["role"].(string)
-			msgs = append(msgs, map[string]any{
-				"role":    role,
-				"content": app.AnthropicTextOf(mm["content"]),
-			})
-		}
-	}
-	out["messages"] = msgs
-	return out
-}
+// AnthropicToChat 已移至 anthropic_to_chat.go（补齐 tools 转换后本文件超 240 行）。
+// 这里只保留文件头说明，避免调用方找不到实现位置。
 
 // handleCountTokens 已在 server.go 定义，这里复用 app.AnthropicCountTokensResponse
 
