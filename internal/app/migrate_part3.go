@@ -24,17 +24,8 @@ func (a *App) RunMigrations() {
 	// 但随后 DB 被还原（备份回滚/换库）」的场景都会踩到。
 	//
 	// 现在：以 DB 为准，Redis 仅用于「DB 也确认完成后」的短期免查缓存。
-	markKey := "migrate:" + migrateMarkKey
-	if a.SettingGet(migrateMarkKey, "") == itoa(currentSchemaVersion) {
-		a.Redis.SetEX(markKey, 3600, itoa(currentSchemaVersion))
-		return
-	}
-	// 走到这里说明 DB 标记落后：无论 Redis 说什么都必须重新执行迁移。
-	// 顺带清掉 Redis 里的陈旧标记，避免下次启动又被它误导。
-	a.Redis.Del(markKey)
-
-	failed := 0
-
+	// 清单必须先建好：标记值要覆盖「清单内容」，比对才有意义。
+	//
 	// 建表清单 = 核心表 + 资金审计账本（auditschema.go）
 	allTables := make([]string, 0, len(schemaMigrationTables)+len(schemaMigrationAuditTables)+len(schemaMigrationContribTables)+len(schemaMigrationPayTables)+len(schemaMigrationProductsTables)+len(schemaMigrationTierPlanTables))
 	allTables = append(allTables, schemaMigrationTables...)
@@ -46,6 +37,25 @@ func (a *App) RunMigrations() {
 	allTables = append(allTables, schemaMigrationProductsTables...)
 	// 档位月卡（migrate_tierplans.go）：与额度包独立，见 tierplan.go
 	allTables = append(allTables, schemaMigrationTierPlanTables...)
+
+	// 迁移项按职责分散在多个文件（migrate.go 的 Core + 各专项文件），
+	// 这里按固定顺序合并执行：顺序只影响日志先后，不影响结果（全部幂等）。
+	allCols := make([]schemaColumn, 0, len(schemaMigrationsCore)+len(schemaMigrationsRelayPkg))
+	allCols = append(allCols, schemaMigrationsCore...)
+	allCols = append(allCols, schemaMigrationsRelayPkg...)
+
+	sig := migrationMark(allCols, schemaMigrationIndexes, allTables)
+	markKey := "migrate:" + migrateMarkKey
+	if a.SettingGet(migrateMarkKey, "") == sig {
+		a.Redis.SetEX(markKey, 3600, sig)
+		return
+	}
+	// 走到这里说明 DB 标记落后：无论 Redis 说什么都必须重新执行迁移。
+	// 顺带清掉 Redis 里的陈旧标记，避免下次启动又被它误导。
+	a.Redis.Del(markKey)
+
+	failed := 0
+
 	for _, sql := range allTables {
 		table := tableNameOfCreate(sql)
 		if table == "" {
@@ -60,11 +70,6 @@ func (a *App) RunMigrations() {
 		}
 	}
 
-	// 迁移项按职责分散在多个文件（migrate.go 的 Core + 各专项文件），
-	// 这里按固定顺序合并执行：顺序只影响日志先后，不影响结果（全部幂等）。
-	allCols := make([]schemaColumn, 0, len(schemaMigrationsCore)+len(schemaMigrationsRelayPkg))
-	allCols = append(allCols, schemaMigrationsCore...)
-	allCols = append(allCols, schemaMigrationsRelayPkg...)
 	for _, c := range allCols {
 		if a.columnExists(c.Table, c.Column) {
 			continue
@@ -113,8 +118,8 @@ func (a *App) RunMigrations() {
 
 	if failed == 0 {
 		// 标记只在全部成功时写：有失败项则下次启动重试（失败项都是幂等的）
-		if err := a.SettingPut(migrateMarkKey, itoa(currentSchemaVersion)); err == nil {
-			a.Redis.SetEX(markKey, 3600, itoa(currentSchemaVersion))
+		if err := a.SettingPut(migrateMarkKey, sig); err == nil {
+			a.Redis.SetEX(markKey, 3600, sig)
 		}
 		// 数据迁移（历史赠送卡密 → 批次）：幂等，只在结构迁移全成功时跑一次
 		a.GrantBatchMigrateLegacy()
