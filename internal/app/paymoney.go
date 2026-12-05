@@ -81,12 +81,58 @@ func payExpireValue(s string, loc *time.Location) any {
 	if s == "" {
 		return nil
 	}
-	t, err := time.Parse(time.RFC3339, s)
-	if err != nil {
+	t, ok := parsePayTime(s)
+	if !ok {
 		return nil
 	}
 	if loc == nil {
 		loc = time.UTC
 	}
 	return t.In(loc).Format("2006-01-02 15:04:05")
+}
+
+// parsePayTime 解析平台返回的过期时间，容忍几种常见写法（2026-12-05）
+//
+// 为什么不能只认 RFC3339：解析失败会返回 nil，而调用方拿 nil 写库就是
+// expire_at=NULL —— 那笔单从此永不关闭、库存永久锁死。平台换个格式
+// （Go 的 time.Time 直接 JSON 序列化是 RFC3339，但 PHP 侧常给
+// "Y-m-d H:i:s"，也有给 Unix 时间戳的）就会踩中。
+//
+// 兼容顺序：RFC3339 → 常见日期时间格式 → Unix 时间戳（纯数字）。
+// 都不匹配才返回 false，让调用方保留本地兜底值而不是清空。
+func parsePayTime(s string) (time.Time, bool) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, true
+	}
+	// 无时区信息的墙上时间：按站点本地时区解释（与库里的 NOW() 同口径）。
+	// 不按 UTC 解释，否则会整体偏 8 小时，把还能付的单判成已过期。
+	for _, layout := range []string{
+		"2006-01-02 15:04:05",
+		"2006-01-02T15:04:05",
+		"2006-01-02 15:04",
+	} {
+		if t, err := time.ParseInLocation(layout, s, payLocalLoc()); err == nil {
+			return t, true
+		}
+	}
+	// 纯数字按 Unix 时间戳（秒）。平台若给毫秒（13 位）会在这里被识别出来：
+	// 除以 1000 再解析，避免把 1.7e12 当成「5 万年后」这种荒谬时间。
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 0 {
+		if n > 1e12 {
+			n /= 1000
+		}
+		return time.Unix(n, 0), true
+	}
+	return time.Time{}, false
+}
+
+// payLocalLoc 站点本地时区（解析无时区时间用）
+//
+// 不复用 App 上的 loc：本文件是纯函数区，不持有 App 实例。
+// 读不到时区数据时退回 UTC —— 与 App.locOrUTC 的兜底口径一致。
+func payLocalLoc() *time.Location {
+	if loc, err := time.LoadLocation("Asia/Shanghai"); err == nil {
+		return loc
+	}
+	return time.UTC
 }

@@ -33,25 +33,29 @@ func (a *App) CreatePayOrderWithProduct(userID, productID int, notifyURL string)
 	if product == nil || product.Enabled != 1 {
 		return nil, ErrProductGone
 	}
-	// ## 充值商品不扣库存（2026-12-04 修复）
+	// ## 所有商品一律锁定库存（2026-12-05 改回）
 	//
-	// 旧实现对所有 kind 一视同仁地扣库存，于是「充值 10 元」这种
-	// **无限供应的商品**也要管理员先去点「补货」才能下单 —— 全站
-	// stock=0 时连充值都做不了，用户想付钱都付不了。
+	// 2026-12-04 曾让 topup 跳过库存，理由是「充值没有份数概念，不该
+	// 因为管理员忘补货就没人能充值」。但那样留下一个真实的超卖口子：
 	//
-	// 库存的本义是「这批货有多少份」，而充值卖的是「往余额里加钱」，
-	// 没有份数概念。所以 topup 跳过库存环节，也不参与 sold 统计。
-	trackStock := product.Kind != ProductKindTopup
-	if trackStock {
-		// 扣库存放在标题校验之前：标题由商品名生成，不可能为空，
-		// 而「有没有货」是这个接口最可能失败的地方，越早失败代价越小
-		affected, err := a.ProductTakeStock(product.ID)
-		if err != nil {
-			return nil, err
-		}
-		if affected == 0 {
-			return nil, ErrProductSoldOut
-		}
+	//	10 份库存 → 甲下单不付款（未占库存）→ 乙~癸 10 人付款买走 10 份
+	//	→ 甲这时付款成功 → 11 个人都付了钱，货只有 10 份
+	//
+	// 根因是「未付款的订单不占货」。所以现在下单即扣减，无论 kind：
+	// 甲下单的那一刻就锁住 1 份，乙~癸只剩 9 份可买；甲若最终不付，
+	// 订单过期（见 productexpire.go）再把这份还回货架。
+	//
+	// 代价是 topup 也需要管理员补货。这是有意接受的：宁可让管理员点一次
+	// 「补货」，也不能出现「收了 11 份钱只有 10 份货」。
+	//
+	// 扣库存放在标题校验之前：标题由商品名生成，不可能为空，
+	// 而「有没有货」是这个接口最可能失败的地方，越早失败代价越小。
+	affected, err := a.ProductTakeStock(product.ID)
+	if err != nil {
+		return nil, err
+	}
+	if affected == 0 {
+		return nil, ErrProductSoldOut
 	}
 	// 订单标题用商品名：它会出现在支付平台的收银台与用户账单上，
 	// 「高级月卡」比「余额充值」更能让用户确认自己买对了东西
@@ -59,17 +63,13 @@ func (a *App) CreatePayOrderWithProduct(userID, productID int, notifyURL string)
 		itoa(product.ID))
 	if err != nil {
 		// 建单失败必须把刚占的库存还回去，否则这份货永远卡在「已售出」状态
-		if trackStock {
-			a.ProductReturnStock(product.ID)
-		}
+		a.ProductReturnStock(product.ID)
 		return nil, err
 	}
 	if err := a.requestPayOrder(order, notifyURL); err != nil {
 		// 平台交互失败同理：订单已标 FAILED，库存也得还——
 		// 用户拿不到二维码就不可能付款，这份货应当重新可售
-		if trackStock {
-			a.ProductReturnStock(product.ID)
-		}
+		a.ProductReturnStock(product.ID)
 		return nil, err
 	}
 	return order, nil

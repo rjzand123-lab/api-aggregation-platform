@@ -40,11 +40,30 @@ func (a *App) PayExpireOrders() int {
 	if a == nil || a.DB == nil {
 		return 0
 	}
+	// 扫描条件分两支（2026-12-05）
+	//
+	//	① expire_at 有值且已过期  —— 正常路径，平台给了或本地兜底写的
+	//	② expire_at 为 NULL 且建单已超过 payExpireOrphanAfter —— 孤儿单
+	//
+	// 第二支是本次修复的核心：旧条件要求 expire_at IS NOT NULL，
+	// 平台不返回该字段的单永远不会被扫到，库存被永久占用而无人察觉
+	// （订单 293 卡了 21 小时即此）。按 created_at 兜底才能让这类单
+	// 最终释放库存。
+	//
+	// 为什么要留 payExpireOrphanAfter 这个缓冲：建单与平台回填之间有时间差，
+	// 若把「expire_at 为空」立刻当过期，会在平台还没回填时就把刚生成的
+	// 二维码作废，用户拿着还能付的码却付不进去。
 	rows, err := a.DB.Query(
 		`SELECT id, out_trade_no, product_id FROM pay_orders
-		 WHERE status = ? AND expire_at IS NOT NULL AND expire_at < NOW()
+		 WHERE status = ?
+		   AND (
+		     (expire_at IS NOT NULL AND expire_at < NOW())
+		     OR (expire_at IS NULL AND created_at < ?)
+		   )
 		 ORDER BY id ASC LIMIT ?`,
-		PayStatusCreated, payExpireBatch)
+		PayStatusCreated,
+		a.Now().Add(-payExpireOrphanAfter).Format("2006-01-02 15:04:05"),
+		payExpireBatch)
 	if err != nil {
 		return 0
 	}
