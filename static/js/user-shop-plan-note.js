@@ -33,7 +33,21 @@ window.ShopPlanNote = (() => {
   const { T } = window.WalletCtx;
 
   // ---- 与后端同源的计算参数 ----
-  const PRICE = { in: 1.6, out: 6.4, cache: 0.032 }; // 元 / 百万 token
+  //
+  // 2026-12-06 改用**峰谷均值**而不是峰价：
+  // 真实流量横跨高峰与空闲时段，只按峰价算会让用户觉得「买贵了」——
+  // 谷价正好是峰价的一半（见 price_rules.*_price_offpeak），
+  // 取均值才是全天候的真实均价。
+  //
+  // 注意是**同类项各自取均值**，不能把缓存价与输入价混起来平均：
+  // 缓存价 ¥0.032 与输入价 ¥1.6 量级差 50 倍，混算会得出荒谬的高价。
+  const PEAK = { in: 1.6, out: 6.4, cache: 0.032 };  // 峰价（元/百万 token）
+  const OFF = { in: 0.8, out: 3.2, cache: 0.016 };   // 谷价
+  const PRICE = {
+    in: (PEAK.in + OFF.in) / 2,       // 1.20
+    out: (PEAK.out + OFF.out) / 2,    // 4.80
+    cache: (PEAK.cache + OFF.cache) / 2, // 0.024
+  };
   const HIT = 0.90;        // 缓存命中率
   const OUT_RATIO = 0.0055; // 输出占输入比例
   const CACHE_DIV = 10;    // 缓存按 1/10 计入额度（TokenPlanTokens）
@@ -132,12 +146,17 @@ window.ShopPlanNote = (() => {
 
       + '<div class="pn-block">'
       + '<h4>2. 我们按什么价格折算</h4>'
-      + '<p>以 DeepSeek Flash 峰价为基准：输入 ¥' + PRICE.in
-      + ' / 输出 ¥' + PRICE.out + ' / 缓存 ¥' + PRICE.cache
-      + '（元每百万 token），并假设缓存命中率 ' + (HIT * 100) + '%、'
-      + '输出占输入 ' + (OUT_RATIO * 100).toFixed(2) + '%。</p>'
+      + '<p>以 DeepSeek Flash 的<b>峰谷均价</b>为基准（元每百万 token）：'
+      + '输入 ¥' + PRICE.in.toFixed(2) + ' / 输出 ¥' + PRICE.out.toFixed(2)
+      + ' / 缓存 ¥' + PRICE.cache.toFixed(3) + '。</p>'
+      + '<p class="pn-dim">峰价（¥' + PEAK.in.toFixed(2) + ' / ¥' + PEAK.out.toFixed(2)
+      + ' / ¥' + PEAK.cache.toFixed(3) + '）与谷价（¥' + OFF.in.toFixed(2) + ' / ¥'
+      + OFF.out.toFixed(2) + ' / ¥' + OFF.cache.toFixed(3) + '）各取一半——'
+      + '真实调用横跨高峰与空闲时段，只按峰价算会显得比实际贵。</p>'
+      + '<p>另假设缓存命中率 ' + (HIT * 100) + '%、输出占输入 '
+      + (OUT_RATIO * 100).toFixed(2) + '%。</p>'
       + '<pre class="pn-calc">每百万原始 token 成本\n'
-      + '  = 未命中输入 10% × ' + PRICE.in.toFixed(2) + '  = ' + (0.10 * PRICE.in).toFixed(4) + '\n'
+      + '  = 未命中输入 10% × ' + PRICE.in.toFixed(2) + ' = ' + (0.10 * PRICE.in).toFixed(4) + '\n'
       + '  + 缓存命中   90% × ' + PRICE.cache.toFixed(3) + ' = ' + (0.90 * PRICE.cache).toFixed(4) + '\n'
       + '  + 输出      0.55% × ' + PRICE.out.toFixed(2) + ' = ' + (OUT_RATIO * PRICE.out).toFixed(4) + '\n'
       + '  = ¥' + raw.toFixed(4) + ' / 百万原始 token</pre>'
