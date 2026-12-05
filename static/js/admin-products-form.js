@@ -86,11 +86,13 @@ window.AdminProductsForm = (() => {
           <p class="ff-hint" id="prod-kind-tip"></p>
 
           <div class="ff">
-            <input type="number" name="price" step="0.01" min="1" max="50000"
+            <input type="number" name="price" step="0.01" min="0.01" max="50000"
               value="${fenToYuan(d.price_fen)}" placeholder=" " required>
             <label>售价（元）</label>
           </div>
-          <p class="ff-hint">单笔 1 – 50000 元（支付平台的下限与上限，超出会被拒单）</p>
+          <p class="ff-hint">单笔 0.01 – 50000 元。下限放到 0.01 是为了能建测试包
+            验证支付链路（平台实测 1 分可下单）；正式售卖不要定这么低——
+            平台手续费会高于订单金额本身。</p>
 
           <div id="prod-grant-box">
             <label style="margin-top:10px;">解锁档位</label>
@@ -142,9 +144,10 @@ window.AdminProductsForm = (() => {
       ev.preventDefault();
       const name = (fld('name').value || '').trim();
       if (!name) { App.flash('商品名称不能为空', true); return; }
+      // 下限 0.01 元（1 分）：允许建测试包，与后端 ValidateProductPrice 同口径
       const priceFen = yuanToFen(fld('price').value);
-      if (priceFen < 100 || priceFen > 5000000) {
-        App.flash('售价必须在 1 – 50000 元之间', true);
+      if (priceFen < 1 || priceFen > 5000000) {
+        App.flash('售价必须在 0.01 – 50000 元之间', true);
         return;
       }
       const kind = fld('kind').value;

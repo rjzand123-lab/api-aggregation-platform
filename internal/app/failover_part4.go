@@ -89,14 +89,21 @@ func (a *App) suspendAndRetry(ctx context.Context, keys []map[string]any, passFa
 	wait := a.roundRetryWait(keys, passFail, *retryRound)
 	// 额度耗尽/积分用完这类「等到明天才恢复」的冷却：挂起期间不会恢复，
 	// 直接放弃等待（否则会白等满 55 秒再返回同一个错误）。
-	if st.quotaHits > 0 {
-		ids := make([]int, 0, len(keys))
-		for _, k := range keys {
-			ids = append(ids, intOf(k, "id"))
-		}
-		if a.QuotaCooldownMinRemaining(ids) >= remaining {
-			return false
-		}
+	//
+	// 2026-12-05 修复：判据必须看**本轮候选**，不能看全源密钥。
+	//
+	// 旧写法拿 keys（全源 11 把）算「最早恢复」，只要源里还有一把没冷却，
+	// QuotaCooldownMinRemaining 就返回 0 → 条件不成立 → 继续挂起 → 白等满
+	// 55 秒预算才返回同一个 429。而会话粘性锁定时本轮候选只有 1 把，
+	// 那把已锁 24 小时，等下去毫无意义。
+	//
+	// 生产实证（2026-12-05 18:05–18:11）：request_logs 87409/87422/87423/87426
+	// 各耗时约 55 秒，前端表现为「对话卡在那里」。
+	//
+	// 现在：本轮候选**全部**撞了额度冷却（quotaHits >= candTotal）就立刻
+	// 放弃等待，快速把 429 交给客户端，由它换密钥或提示用户。
+	if st.quotaHits > 0 && st.candTotal > 0 && st.quotaHits >= st.candTotal {
+		return false
 	}
 	if wait > remaining {
 		wait = remaining

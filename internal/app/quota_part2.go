@@ -77,6 +77,10 @@ func (a *App) QuotaCooldownMark(src map[string]any, keyID int) int {
 	sec := a.QuotaCooldownSeconds(src)
 	if keyID > 0 {
 		a.Redis.SetEX("qcd:"+itoa(keyID), sec, "1")
+		// 同步记录建立时刻：quotaCooldownForAccount 要靠它判断「缓存积分
+		// 是不是冷却之后刷新的」，否则过期缓存会立刻把这条冷却清掉
+		// （见 quota_cooldown_stamp.go）。
+		a.QuotaCooldownMarkStamp(keyID, sec)
 	}
 	// 源级留痕：额度耗尽通常意味着**这个源今天都没额度了**（同一账号池），
 	// 写库是为了后台「渠道列表」能直接看出状态；不影响转发判定。
@@ -115,6 +119,8 @@ func (a *App) LongRateLimitMark(src map[string]any, keyID int, retryAfter int) i
 	}
 	if keyID > 0 {
 		a.Redis.SetEX("qcd:"+itoa(keyID), sec, "1")
+		// 与 QuotaCooldownMark 同一口径：日级限流写 qcd 也要留建立时刻
+		a.QuotaCooldownMarkStamp(keyID, sec)
 	}
 	if sid := intOf(src, "id"); sid > 0 {
 		until := a.Now().Add(time.Duration(sec) * time.Second).Format("2006-01-02 15:04:05")

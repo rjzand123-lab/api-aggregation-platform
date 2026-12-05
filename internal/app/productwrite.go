@@ -37,10 +37,13 @@ func (a *App) ProductSave(p Product) (int, error) {
 	if !productKindValid(p.Kind) {
 		return 0, ErrProductBad
 	}
-	// 价格复用支付域的金额校验：最终这块钱要交给支付平台，
-	// 平台的下限（1 元）与上限（5 万元）就是硬约束，这里提前挡住，
-	// 避免「商品建好了、用户点了下单却被平台拒单」这种事后才发现的坑
-	if err := ValidatePayAmount(p.PriceFen); err != nil {
+	// 价格用商品专用的校验：下限 0.01 元（允许建测试包），上限与充值共用。
+	//
+	// 曾经这里复用 ValidatePayAmount（下限 1 元），后果是「想建一个 0.01 元
+	// 的测试包验证支付链路」做不到，只能真金白银付 1 元去测。
+	// 平台侧实测 1 分能下单，所以下限由我方运营口径决定——商品价与
+	// 自助充值分开，因为前者只有管理员能设，后者任何用户都能触发。
+	if err := ValidateProductPrice(p.PriceFen); err != nil {
 		return 0, err
 	}
 	if p.TokenLimit < 0 || p.TokenLimit > productTokenMax {

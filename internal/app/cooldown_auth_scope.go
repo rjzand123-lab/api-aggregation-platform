@@ -157,37 +157,3 @@ func (a *App) sourceEarliestRecovery(src map[string]any) (int, bool) {
 	return sec, true
 }
 
-// quotaCooldownForAccount 该账号的额度冷却是否仍应拦住请求
-//
-// 与单纯的 QuotaCooldownActive 不同：反代账号的积分一旦恢复（签到成功），
-// 立即清除 qcd 并放行，避免“签到拿到额度了，却还要等 24 小时”。
-//
-// 返回 (active, retrySec)：
-//   - active=true：仍应跳过，retrySec 为建议的 Retry-After
-//   - active=false：不应跳过
-func (a *App) quotaCooldownForAccount(src, sk map[string]any) (bool, int) {
-	if a == nil || sk == nil {
-		return false, 0
-	}
-	keyID := intOf(sk, "id")
-	if !a.QuotaCooldownActive(keyID) {
-		return false, 0
-	}
-	if src != nil {
-		if st, ok := a.relayStateOf(src, sk); ok && st.CreditsRemain != nil {
-			// 积分已经恢复（签到成功/充值到账）：qcd 是过期状态，立即清除。
-			if *st.CreditsRemain > 0 {
-				a.QuotaCooldownClear(keyID)
-				return false, 0
-			}
-			if sec := a.RelayCreditRecover(src, st, a.Now()); sec > 0 {
-				return true, sec
-			}
-		}
-	}
-	sec := a.QuotaCooldownRemaining(keyID)
-	if sec <= 0 {
-		sec = 60
-	}
-	return true, sec
-}
