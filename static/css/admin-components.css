@@ -50,9 +50,17 @@
 ::-webkit-scrollbar-thumb:hover { background: var(--line); filter: brightness(1.4); }
 
 /* ---------- 响应式 ---------- */
-/* 窄屏断点统一交给 admin-layout.css 的汉堡抽屉处理；此处仅保留表单纵向堆叠 */
+/* 窄屏断点统一交给 mobile.css 处理（2026-12-05 收拢）。
+
+   这里原先有：
+       .container { padding: 18px 14px 30px }
+   mobile.css 也定义了 .container 的窄屏内边距（18px 16px 40px）。
+   两处并存 → 值不同 → 靠加载顺序决定谁生效，改的人看不出哪个是真的。
+   已删除本处，统一由 mobile.css 提供（16px 与顶栏 padding 对齐）。
+
+   form .row 的纵向堆叠保留在这里：它是「表单布局」而非「页面骨架」，
+   与 .container 的内边距不是同一件事。 */
 @media (max-width: 900px) {
-  .container { padding: 18px 14px 30px; }
   form .row { flex-direction: column; gap: 0; }
 }
 

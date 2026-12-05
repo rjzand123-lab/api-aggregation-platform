@@ -43,7 +43,9 @@
     transition: color .15s, border-color .15s;
   }
   .drawer-close:hover { color: var(--red); border-color: var(--red); }
-  .maintop { padding: 0 14px; }
+  /* .maintop 的窄屏内边距已收拢到 mobile.css（2026-12-05）：
+     那里统一用 16px，与 .container 的左右内边距对齐，卡片左边缘
+     与顶栏标题才不会差 2px。本处不再重复定义。 */
   .sidebar .brand { padding-right: 44px; }
 }
 

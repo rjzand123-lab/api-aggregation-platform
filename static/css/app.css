@@ -207,5 +207,18 @@
   .modal > .modal-head { padding: 16px 18px 12px; }
   .modal > .modal-body { padding: 14px 18px; }
   .modal > .modal-foot { padding: 12px 18px 16px; }
+
+  /* .row-actions 竖排：**这是正确的，不要改成 row**（2026-12-05 核实）
+
+     .row-actions 有 16 处调用点，几乎全在**表格操作列**里
+     （admin-products-list.js、admin-sources-row.js、admin-keys-render.js…）。
+     表格操作列宽约 100px，横排会让「删除」挤成两行或溢出被截断；
+     竖排每个按钮占一行、宽度撑满列，反而整齐。
+
+     移动端适配时曾误改成 row（以为更省高度），已改回。
+
+     例外：页面头部（.view-head 内）的按钮组是横排的——
+     那里空间充足，竖排会把头部撑成三大行。该例外定义在
+     mobile-content.css 的 .view-head .row-actions 里。 */
   .row-actions { flex-direction: column; align-items: flex-start; }
 }

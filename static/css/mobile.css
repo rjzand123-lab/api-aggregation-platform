@@ -48,11 +48,24 @@
    一、容器与顶栏（≤900px）
    ============================================================ */
 @media (max-width: 900px) {
-  /* 内边距收窄：32px 在 320px 屏上占掉 20% 宽度。
-     收到 16px 后内容区仍有 ~288px，卡片与表单才站得住。 */
+  /* 内边距收窄：桌面 30px 32px 在 320px 屏上占掉 20% 宽度。
+     收到 16px 后内容区仍有 ~288px，卡片与表单才站得住。
+
+     ## 为什么这里要写（旧值已存在）
+     admin-components.css 的 @media(max-width:900px) 里已有
+         .container { padding: 18px 14px 30px }
+     那个值本身可用（14px 也行），但它**与本文件的 16px 不一致**——
+     顶栏 padding 用的是 16px，两者不等宽时卡片左边缘与顶栏标题
+     差 2px，视觉上「标题比卡片更靠左」。统一到 16px 消除这个错位。
+
+     这是「规则并存但值不同」的典型：两处都生效，后者胜，但代码里
+     留着两个值，下次改的人不知道哪个才是真的。见文件末尾的「旧规则
+     清理记录」。 */
   .container { padding: 18px 16px 40px; }
 
-  /* 顶栏：高度收到 52px，左右内边距与 container 对齐（视觉一条竖线） */
+  /* 顶栏：高度收到 52px，左右内边距与 container 对齐（视觉一条竖线）
+     旧值在 admin-layout-responsive.css 是 0 14px，与 container 的
+     16px 同样不等宽，一并统一。 */
   .maintop { padding: 0 16px; height: 52px; }
 
   /* 顶栏标题：过长时省略而不是把「退出」挤走。
@@ -121,107 +134,47 @@
   .stat .num { font-size: 20px; }
   .stat .label { font-size: 11.5px; }
 
-  /* 双栏网格统一单列 */
-  .grid-2 { grid-template-columns: 1fr; gap: 12px; }
+  /* 双栏网格：**列数规则不在这里重复定义**。
+     admin-layout-responsive.css 的 @media(max-width:900px) 已有
+         .grid-2 { grid-template-columns: 1fr }
+     同值重复写一遍没有收益，只会让「改哪个才生效」变模糊。
+     这里只补它没有的 gap（900px 那条没设 gap，沿用桌面的 16px 偏大）。 */
+  .grid-2 { gap: 12px; }
 }
 
 /* ============================================================
    四、行内操作按钮（≤600px）
    ============================================================ */
 @media (max-width: 600px) {
-  /* 行内动作：桌面横排紧凑；手机改为整行均分，
-     每个按钮 ≥44px 高（触屏底线）。
-     不能只是 wrap —— 换行后按钮宽度不一，视觉上参差不齐。 */
-  .row-actions {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
+  /* ## 表格内操作列：保持**竖排**（2026-12-05 修正）
+
+     我第一版把 .row-actions 改成 flex-direction: row（横排），
+     以为「横排更省高度」。实际查了 16 处调用点，几乎全在**表格操作列**里
+     （admin-products-list.js、admin-sources-row.js 等）。
+
+     表格列本来就窄（操作列约 100px），横排会变成「删除」两个字挤成两行、
+     或按钮溢出列宽被截断。竖排每个按钮占一行、宽度撑满列，反而整齐。
+
+     所以：**保留旧规则（column）**，这里只补触屏高度。
+     app.css 的 @media(max-width:600px) 已有 column 规则，
+     本文件不再重复声明方向——重复声明只会制造「到底哪个生效」的困惑。 */
+
+  /* 触屏高度底线：竖排时每个按钮仍要够得着 */
   .row-actions .btn {
-    flex: 1 1 auto;
     min-height: 40px;
-    min-width: 0;
     padding: 8px 10px;
   }
 
-  /* 表格里的操作列不再挤成一行小按钮 */
-  td .row-actions { justify-content: flex-start; }
-}
-
-/* ============================================================
-   五、表单控件（≤900px）
-   ============================================================ */
-@media (max-width: 900px) {
-  /* 输入框 16px 字号：iOS Safari 在 <16px 时聚焦会自动放大页面，
-     放大后用户要手动缩回，观感就是「点一下整个页面跳了一下」。
-     16px 是消除该行为的最小值，不是审美选择。
-
-     ## 为什么必须带 form 前缀（2026-12-05 实测）
-     admin-layout-forms.css 的规则是
-         form input[type=text] { font-size: 13.5px }
-     权重 (0,2,1)。写成裸 input[type="text"] 只有 (0,1,1)，
-     同权重比的是出现顺序，但**权重更低就一定输**——那行会赢，
-     iOS 依然会放大。加 form 前缀后权重 (0,2,1)，靠加载顺序（mobile.css 在最后）胜出。 */
-  form input[type="text"],
-  form input[type="number"],
-  form input[type="password"],
-  form input[type="email"],
-  form input[type="search"],
-  form input[type="datetime-local"],
-  form input[type="date"],
-  form select,
-  form textarea {
-    font-size: 16px;
+  /* ## 页面头部的按钮组：横排均分
+     与表格操作列相反——头部的按钮（新建/批量补货/批量扣减）
+     空间充足，横排一屏放得下，竖排会把头部撑成三大行。 */
+  .view-head .row-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
   }
-
-  /* 输入框高度：触屏 ≥44px（同样需要 form 前缀才压得住原始 padding 规则） */
-  form input[type="text"],
-  form input[type="number"],
-  form input[type="password"],
-  form input[type="email"],
-  form input[type="search"],
-  form input[type="datetime-local"],
-  form input[type="date"],
-  form select {
-    min-height: 44px;
+  .view-head .row-actions .btn {
+    flex: 1 1 auto;
+    min-width: 0;
   }
-
-  /* 按钮触屏底线 */
-  .btn { min-height: 40px; }
-  .btn.sm { min-height: 36px; }
-
-  /* 浮动标签里的输入框：必须用 .ff.ff 双类名才压得住
-     form-floating-label.css 的 .ff.ff > input（权重 0,3,1）。
-     写成 .ff input 只有 0,1,1 —— 覆盖不了，iOS 仍会放大页面。
-     标签的浮起位置由 padding-top:18px 决定，字号变大后文字仍居中，
-     不会与标签重叠（标签在 padding 区里）。 */
-  .ff.ff > input,
-  .ff.ff > select,
-  .ff.ff > textarea {
-    font-size: 16px;
-    /* 字号变大后 18px 顶部留白略紧，给到 20px 让标签与文字都有呼吸 */
-    padding-top: 20px;
-  }
-}
-
-/* ============================================================
-   六、弹窗（≤600px）
-   ============================================================ */
-@media (max-width: 600px) {
-  /* 弹窗贴边：桌面 max-width 620px 在 375px 屏上会溢出。
-     改为左右各留 12px，高度不超视口，内部滚动。 */
-  .modal {
-    max-width: none;
-    width: calc(100vw - 24px);
-    max-height: 88vh;
-    border-radius: 12px;
-  }
-  .modal.modal-wide { max-width: none; }
-
-  /* 弹窗内按钮整行均分，拇指区 */
-  .modal-actions { flex-direction: row; flex-wrap: wrap; gap: 8px; }
-  .modal-actions .btn { flex: 1 1 auto; min-height: 44px; }
-
-  /* 弹窗内表格同样横向滚动，不撑破弹窗 */
-  .modal-body { overflow-x: auto; }
 }
