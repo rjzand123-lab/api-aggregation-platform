@@ -1,13 +1,12 @@
 /* ============================================================
    用户端 · 购买商品页主控（user-shop-page.js）
 
-   只做三件事：拉数据 → 渲染 TAB 与卡片 → 绑定购买点击。
+   拉数据 → 渲染 TAB 与卡片 → 绑定购买点击。
    卡片 HTML 在 user-shop.js，支付弹窗在 user-wallet-shop-pay.js，
    额度包说明在 user-shop-plan-note.js。
 
-   TAB 状态不放 URL：商城是「逛一下决定买什么」，用户很少分享
-   「我在高级 TAB」，放 URL 要处理 pushState/popstate 与后退键，
-   收益为零、成本一堆边界情况。
+   TAB 状态不放 URL：商城是「逛一下决定买什么」，很少需要分享
+   「我在高级 TAB」，放 URL 要处理 pushState 与后退键，收益为零。
    ============================================================ */
 (function () {
   'use strict';
@@ -26,13 +25,7 @@
     if (window.App && App.flash) App.flash((e && e.message) || '操作失败', true);
   }
 
-  /**
-   * 余额条
-   *
-   * 单位陷阱（2026-12-05 修）：不能用 S.money（分→元），wallet.balance
-   * 本身就是元。曾用错，100.21 元被再除 100 显示成「¥1.00」。
-   * 商品价格 price_fen 是分，那里用 S.money 才对。
-   */
+  /** 余额条：balance 本身是元，不能用 S.money（分→元），price_fen 才是分 */
   function balanceHTML(bal) {
     return '<div class="shop-balance">'
       + '<span>当前余额 <b>¥' + W.money(bal, 2) + '</b></span>'
@@ -42,12 +35,7 @@
 
   // TAB 条 HTML 在 user-shop.js（纯格式化模块，无状态、不发请求）
 
-  /**
-   * 自定义金额充值（只在「余额」TAB 出现）
-   *
-   * 放在预设商品卡之前：用户进余额 TAB 多半已想好金额，少一次滚动。
-   * 模块缺失时返回空串：自定义充值只是补充入口，缺了它预设商品照样能买。
-   */
+  /** 自定义金额充值（只在余额 TAB 出现；模块缺失返回空串，不影响预设商品） */
   function customHTML(isTopup) {
     if (!window.UserShopCustom) return '';
     return window.UserShopCustom.section(isTopup);
@@ -63,26 +51,34 @@
     const body = items.length
       ? '<div class="shop-grid">' + items.map(S.cardHTML).join('') + '</div>'
       : '<div class="shop-empty">这一档暂时没有在售商品</div>';
-    // 额度包说明与价格对照：只挂在额度包档位，充值档不显示
-    // （充值不产生额度包，包内折算对充值用户是噪音）
+    // 说明与对照只挂额度包档位：充值不产生额度包，包内折算对充值用户是噪音
     const note = (curTab !== 'topup' && items.length && window.ShopPlanNote)
       ? window.ShopPlanNote.cardHTML(items)
+      : '';
+    // 重看入口：弹窗只弹一次，用户想再确认计价规则时点这里
+    const relook = (curTab !== 'topup' && window.PricingNotice)
+      ? '<p class="shop-relook"><a href="#" id="shop-relook-pricing">'
+        + '额度包是怎么算的？</a></p>'
       : '';
     return '<div class="shop-panel" role="tabpanel">'
       + (t.hint ? '<p class="shop-hint">' + S.esc(t.hint) + '</p>' : '')
       + customHTML(curTab === 'topup')
+      + relook
       + body
       + note
       + '</div>';
   }
 
-  /**
-   * 绑定自定义充值
-   *
-   * 必须每次重绘后重新绑：renderBody 用 outerHTML 替换了面板节点，
-   * 旧监听器随节点一起被丢弃（购买按钮的委托绑在 #shop-view 上，不受影响）。
-   */
+  /** 绑定自定义充值（每次重绘后重绑：面板节点被 outerHTML 替换了） */
   function bindCustom() {
+    // 重看定价说明（每次重绘后要重绑，节点被替换了）
+    const relook = document.getElementById('shop-relook-pricing');
+    if (relook && window.PricingNotice) {
+      relook.addEventListener('click', ev => {
+        ev.preventDefault();
+        window.PricingNotice.openAgain();
+      });
+    }
     if (window.UserShopCustom) window.UserShopCustom.bind(load);
   }
 
@@ -164,6 +160,9 @@
     }
     window.PayMethod.choose({ subject: p.name, amountFen: p.amountFen }, go);
   }
+  // 首次访问弹一次定价变更说明（已读存服务端，换设备也不再弹）
+  if (window.PricingNotice) window.PricingNotice.show();
+
   view.addEventListener('click', onClick);
 
   async function load() {

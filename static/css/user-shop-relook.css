@@ -1,0 +1,23 @@
+/* ============================================================
+   额度包「重看定价说明」链接（user-shop-relook.css）
+
+   独立小文件：只有一个元素，塞进 user-shop.css 会让那边职责变杂。
+   ============================================================ */
+
+.shop-relook {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+}
+
+.shop-relook a {
+  color: var(--ink-dim);
+  text-decoration: none;
+  border-bottom: 1px dashed var(--line);
+  padding-bottom: 1px;
+}
+
+/* hover 才变主色：常驻高亮会让这个次要入口抢走商品卡的注意力 */
+.shop-relook a:hover {
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+}

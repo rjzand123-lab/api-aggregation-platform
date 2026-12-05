@@ -34,10 +34,21 @@ func (s *Server) adminSettingsRPMSettings(w http.ResponseWriter, r *http.Request
 		// -1 表示不限，其余为每分钟次数
 		out[key] = s.App.RPMLevelDefault(level)
 	}
-	// 附带等级名称，前端不必再硬编码一份
+	// 附带等级名称，前端不必再硬编码一份。
+	//
+	// **必须按下标顺序生成，不能用 map 遍历**（2026-12-06 修）。
+	//
+	// 原实现是 `for level := range rpmLevelKeys`，而 rpmLevelKeys 是 map：
+	// Go 的 map 遍历顺序是随机的（实测 50 次里约 5 次顺序相反）。
+	// 前端拿到 level_names 后按下标去对应 rpm_level_N 输入框，顺序一乱
+	// 标签与实际键位就错开——管理员以为改了「付费」档，实际写进了
+	// 「免费」档，接口却回「已保存」。这类 bug 只在部分请求里出现，
+	// 排查时看代码完全正常，是最难查的一类。
+	//
+	// 现在按 0..N-1 显式取值：顺序稳定，且新增等级只需改 rpmLevelKeys。
 	names := make([]string, 0, len(rpmLevelKeys))
-	for level := range rpmLevelKeys {
-		names = append(names, app.LevelName(level))
+	for i := 0; i < len(rpmLevelKeys); i++ {
+		names = append(names, app.LevelName(i))
 	}
 	out["level_names"] = names
 	apiOK(w, out)

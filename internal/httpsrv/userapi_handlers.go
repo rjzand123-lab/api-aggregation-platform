@@ -105,6 +105,10 @@ var userHandlers = map[string]userRoute{
 	// 支付方式查询：只读（不写库、不打平台的下单接口，只问一次可用性），
 	// 因此可以 GET。它不含任何凭据，前端拿来渲染收银台的支付方式选项。
 	"pay_channels": {h: userPayChannelsHandler, ro: true},
+	// 通知已读（2026-12-06）：定价变更弹窗「看过一次就不再弹」。
+	// get 只读；seen 写 Redis，所以不标 ro。
+	"user_notice_get":  {h: userNoticeGetHandler, ro: true},
+	"user_notice_seen": {h: userNoticeSeenHandler},
 	// 可购买商品列表（只读，含 stock=0 的行供前端显示「已售罄」）
 	"products_public": {h: userProductsHandler, ro: true},
 

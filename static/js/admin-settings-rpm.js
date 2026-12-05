@@ -48,6 +48,20 @@ const AdminSettingsRpm = (() => {
     </div>`;
   }
 
+  /**
+   * 把保存接口返回的实际值回填到输入框
+   *
+   * 后端返回形如 { rpm_level_0: 10, rpm_level_1: 50 }（只含本次提交的键）。
+   * 只回填返回里有的键：没提交的键保持原样，不能拿空值覆盖。
+   */
+  function applySaved(view, res) {
+    if (!res || typeof res !== 'object') return;
+    view.querySelectorAll('input[name^="rpm_level_"]').forEach(el => {
+      const v = res[el.name];
+      if (typeof v === 'number' && isFinite(v)) el.value = v;
+    });
+  }
+
   /** 绑定保存事件 */
   function mount(view) {
     const btn = view.querySelector('#rpm-save');
@@ -64,9 +78,16 @@ const AdminSettingsRpm = (() => {
         // method/body/csrf 缺一不可：Api.call 默认 GET，而 rpm_set 未登记
         // ro，requireWriteMethodRO 会回 405「该接口仅支持 POST」。
         // 与 pay_set 同一个 bug（2026-12-03 一并修）。
-        await Api.call('/api/admin.php?route=rpm_set', {
+        const res = await Api.call('/api/admin.php?route=rpm_set', {
           method: 'POST', body, csrf: true,
         });
+        // 把后端实际落库的值回填到输入框（2026-12-06 加）。
+        //
+        // 为什么必须回填而不是只 flash「已保存」：管理员改完保存后，
+        // 关掉弹窗再打开看到的是**重新从服务端拉的值**。如果这次保存
+        // 因为任何原因没写进去，他会看到旧值却以为自己刚才改成功了——
+        // 回填能让「保存了什么」当场可见，不必等下次打开才发现不一致。
+        applySaved(view, res);
         App.flash('已保存', 'ok');
       } catch (e) {
         App.flash(e.message || '保存失败', 'err');
