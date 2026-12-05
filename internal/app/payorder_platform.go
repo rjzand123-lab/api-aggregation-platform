@@ -25,15 +25,22 @@ import (
 //
 // 任何一步失败都把订单标成 FAILED（带状态条件，不会误伤已 PAID 的单），
 // 这样「用户说下单失败了」时能查到痕迹，而不是查无此单。
-func (a *App) requestPayOrder(order *PayOrder, notifyURL string) error {
+func (a *App) requestPayOrder(order *PayOrder, notifyURL, appType string) error {
 	client, err := a.NewPayClient()
 	if err != nil {
 		a.markPayOrderFailed(order.OutTradeNo)
 		return err
 	}
+	// 支付方式：订单上带了（用户自己选的）就用它，否则用配置的默认值。
+	// 在客户端构造后覆盖而不是给 NewPayClient 加参数：那个函数被查单、
+	// 回调等多处调用，它们都只关心「配置的默认方式」，不该被迫传一个空值。
+	if order.PayType != "" {
+		client.PayType = a.PayTypeOrDefault(order.PayType)
+	}
 	data, err := client.CreateOrder(PayCreateReq{
 		OutTradeNo: order.OutTradeNo, Amount: order.Amount,
 		Subject: order.Subject, UserID: order.UserID, NotifyURL: notifyURL,
+		AppType: appType,
 	})
 	if err != nil {
 		a.markPayOrderFailed(order.OutTradeNo)
@@ -79,6 +86,9 @@ func (a *App) applyPayCreateResult(order *PayOrder, data *PayOrderData) {
 	// expire_at 与本地时间的比较）。不落库：它是一份实时快照，存下来第二天
 	// 就是错的。
 	order.CanPay = data.CanPay
+	// JSAPI 调起参数（微信内浏览器）：有就带上去，前端据此调起微信支付。
+	// 这类订单的 pay_url 恒为空串，前端不能再当二维码渲染。
+	order.JSAPI = data.JSAPI
 }
 
 // savePayCreateResult 把平台下单结果落库

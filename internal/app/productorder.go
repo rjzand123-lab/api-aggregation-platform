@@ -26,6 +26,20 @@ package app
 // 改成 1 分钱下单——而支付平台只校验「实付 = 我方订单金额」，
 // 整个链路都会认为这笔交易是对的。价格只能来自数据库。
 func (a *App) CreatePayOrderWithProduct(userID, productID int, notifyURL string) (*PayOrder, error) {
+	return a.CreatePayOrderWithProductDevice(userID, productID, notifyURL, "")
+}
+
+// CreatePayOrderWithProductDevice 按商品建单并指定付款人设备（pc / mobile）
+//
+// 设备只影响「平台用哪个支付产品」（电脑网站支付 / 手机网站支付），
+// 不影响价格、库存与发货——因此它与 CreatePayOrderWithProduct 共用同一套
+// 扣库存与定价逻辑，只是把 appType 透传下去。
+func (a *App) CreatePayOrderWithProductDevice(userID, productID int, notifyURL, appType string) (*PayOrder, error) {
+	return a.CreatePayOrderWithProductFull(userID, productID, notifyURL, appType, "")
+}
+
+// CreatePayOrderWithProductFull 按商品建单的完整入口（设备 + 支付方式都可指定）
+func (a *App) CreatePayOrderWithProductFull(userID, productID int, notifyURL, appType, payType string) (*PayOrder, error) {
 	product, err := a.ProductByID(productID)
 	if err != nil {
 		return nil, err
@@ -70,12 +84,15 @@ func (a *App) CreatePayOrderWithProduct(userID, productID int, notifyURL string)
 	// 「高级月卡」比「余额充值」更能让用户确认自己买对了东西
 	order, err := a.newPayOrderRow(userID, payAmount, product.Name,
 		itoa(product.ID))
+	if err == nil {
+		order.PayType = payType
+	}
 	if err != nil {
 		// 建单失败必须把刚占的库存还回去，否则这份货永远卡在「已售出」状态
 		a.ProductReturnStock(product.ID)
 		return nil, err
 	}
-	if err := a.requestPayOrder(order, notifyURL); err != nil {
+	if err := a.requestPayOrder(order, notifyURL, appType); err != nil {
 		// 平台交互失败同理：订单已标 FAILED，库存也得还——
 		// 用户拿不到二维码就不可能付款，这份货应当重新可售
 		a.ProductReturnStock(product.ID)

@@ -141,8 +141,12 @@
     btn.disabled = true;
     btn.textContent = '下单中…';
     try {
+      // app_type 决定平台用哪个支付产品（电脑网站支付 / 手机网站支付），
+      // 下单后不可更改。用户没显式选过时按 UA 猜一个作默认值——
+      // 猜错不会报错，只会让收银台打不开，所以这只是默认而非唯一依据。
+      const appType = window.PayOptions ? window.PayOptions.guessDevice() : '';
       const d = await Api.call('/api/user.php?route=pay_create', {
-        method: 'POST', body: { product_id: id }, csrf: true,
+        method: 'POST', body: { product_id: id, app_type: appType }, csrf: true,
       });
       const p = { id: id, name: btn.dataset.name || '' };
       window.WalletShopPay.show(d, p, load);

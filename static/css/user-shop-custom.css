@@ -122,3 +122,72 @@
 @media (prefers-reduced-motion: reduce) {
   .shop-custom-field, .shop-custom-submit { transition: none; }
 }
+
+/* ---------- 付款设备 / 支付方式选择（2026-12-05） ----------
+
+   为什么需要：支付宝的「电脑网站支付」与「手机网站支付」是两个独立产品，
+   下单时要用 app_type 告诉平台用哪个。猜错不会报错，只会让收银台打不开，
+   所以必须让用户看得见、能改。
+
+   控件选型（ui-design/controls.md）：2 个互斥选项 + 模式切换语义 → 分段控件。
+   选中态用「底色 + 字重 + 边框」三重表达，不只靠颜色（深色主题下颜色差
+   几乎看不出来，conventions.md 底线）。 */
+.shop-custom-opts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.shop-custom-opt-label {
+  font-size: 12.5px;
+  color: var(--ink-faint);
+}
+
+.pay-device,
+.pay-channels {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  background: var(--bg-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+}
+
+.pay-seg {
+  min-height: 32px;               /* 桌面点击区下限（metrics.md 第七节） */
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .16s ease-out, color .16s ease-out, border-color .16s ease-out;
+}
+.pay-seg:hover { color: var(--ink); background: rgba(127, 127, 127, .07); }
+.pay-seg.is-on {
+  color: var(--ink);
+  background: var(--panel);
+  border-color: var(--line);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .10);
+}
+
+/* 手机端：触屏点击区下限 44px（metrics.md 硬性下限），
+   并让两个分段均分宽度——拇指更容易点中。 */
+@media (max-width: 600px) {
+  .shop-custom-opts { gap: 6px; }
+  .pay-device, .pay-channels { flex: 1 1 100%; }
+  .pay-seg { flex: 1 1 0; min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pay-seg { transition: none; }
+}
+

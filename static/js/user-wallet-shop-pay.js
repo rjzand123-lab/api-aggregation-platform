@@ -106,6 +106,21 @@ window.WalletShopPay = (() => {
       if (typeof onPaid === 'function') onPaid();
       return;
     }
+    // 微信 JSAPI（微信内置浏览器）：平台返回的是调起参数，不是二维码。
+    //
+    // 文档 4.6 写死两件事：这类订单 pay_url **恒为空串**（没有可扫的码），
+    // 且 jsapi 对象必须**原样**交给 WeixinJSBridge——字段名大小写都不能改，
+    // 改了会调起失败且没有任何错误提示。paySign 由平台算好（需要商户私钥），
+    // 我方不参与签名。
+    if (d && d.jsapi) {
+      if (window.PayWechat) {
+        window.PayWechat.show(d, p, onPaid, poll);
+      } else {
+        // 模块缺失（缓存旧版）：明确告知而不是静默无反应
+        App.flash('微信支付模块未加载，请强制刷新页面（Ctrl+F5）后重试', true);
+      }
+      return;
+    }
     // 优先平台支付页（/pay/{order_no}）：它是唯一「两种设备都能付」的入口。
     // pay_page 为空（老后端或平台没回单号）才退回 pay_url——那对当面付
     // 只是内容串、对微信是 weixin:// 协议，都跳不过去，所以同时保留复制。

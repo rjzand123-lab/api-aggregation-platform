@@ -42,6 +42,25 @@ var payTypes = map[string]bool{
 	"alipay": true, "wechat": true, "alipayhk": true, "alipayglobal": true,
 }
 
+// PayTypeValid 是否是平台支持的支付方式
+//
+// 导出给 httpsrv 用：用户在下单时可以自己选支付方式，那个值来自前端、
+// 属于不可信输入。校验必须与这里同一份取值表，否则「前端放行、平台拒单」
+// 会让用户看到一句笼统的「下单失败」。
+func PayTypeValid(v string) bool { return payTypes[v] }
+
+// PayTypeOrDefault 用户选了就用选的，没选（或选了个不认识的）用配置默认值
+//
+// 为什么不认识的退回默认值而不是报错：调用方已经用 PayTypeValid 挡过一次，
+// 走到这里还非法只可能是内部传参出错。此时「用默认渠道下单」至少能付，
+// 而报错会让一个配错字符把整条支付链路停掉。
+func (a *App) PayTypeOrDefault(v string) string {
+	if payTypes[v] {
+		return v
+	}
+	return a.payTypeSetting()
+}
+
 // payTypeSetting 读支付方式配置，只接受平台文档列出的四个值
 //
 // 传了不认识的值平台会返回 40004（文档 4.1：**不会**静默回落）。与其让

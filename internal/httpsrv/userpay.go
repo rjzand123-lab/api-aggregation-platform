@@ -118,6 +118,12 @@ func payCreateResponse(order *app.PayOrder) map[string]any {
 	if order.CanPay != nil {
 		resp["can_pay"] = *order.CanPay
 	}
+	// JSAPI 调起参数（微信内浏览器）：原样下发，前端交给 WeixinJSBridge。
+	// 这类订单的 pay_url 恒为空串，前端必须按 jsapi 存在与否切换渲染方式，
+	// 不能一律当二维码展示（那会渲染出一个空码）。
+	if order.JSAPI != nil {
+		resp["jsapi"] = order.JSAPI
+	}
 	return resp
 }
 

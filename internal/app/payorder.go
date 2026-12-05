@@ -50,11 +50,30 @@ func NewOutTradeNo() (string, error) {
 // 拆开的理由是「调平台」这一步有四种失败面（未配置/网络/平台报错/金额不符），
 // 与建单本身无关，混在一个函数里会让主流程读不出主线。
 func (a *App) CreatePayOrder(userID, amount int, subject string, notifyURL string) (*PayOrder, error) {
+	return a.CreatePayOrderWithDevice(userID, amount, subject, notifyURL, "")
+}
+
+// CreatePayOrderWithDevice 建单并指定付款人设备（pc / mobile，空 = 不指定）
+//
+// 单独一个入口而不是给 CreatePayOrder 加参数：那个函数被旧调用点依赖，
+// 加参数会迫使所有调用点跟着改（哪怕它们并不关心设备）。而「设备」
+// 是 2026-12-05 平台新增的维度，只有用户端下单需要它。
+func (a *App) CreatePayOrderWithDevice(userID, amount int, subject, notifyURL, appType string) (*PayOrder, error) {
+	return a.CreatePayOrderFull(userID, amount, subject, notifyURL, appType, "")
+}
+
+// CreatePayOrderFull 建单的完整入口：可指定设备与支付方式（都为空 = 全部用默认）
+//
+// 参数已经到 6 个，仍用位置参数而不是结构体：调用点只有两个（用户端下单的
+// 两条分支），引入一个只用一次的结构体反而多一层跳转。若将来参数继续增加，
+// 再换成结构体。
+func (a *App) CreatePayOrderFull(userID, amount int, subject, notifyURL, appType, payType string) (*PayOrder, error) {
 	order, err := a.newPayOrderRow(userID, amount, subject, "")
 	if err != nil {
 		return nil, err
 	}
-	if err := a.requestPayOrder(order, notifyURL); err != nil {
+	order.PayType = payType
+	if err := a.requestPayOrder(order, notifyURL, appType); err != nil {
 		return nil, err
 	}
 	return order, nil
