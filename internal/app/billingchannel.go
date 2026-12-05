@@ -40,6 +40,31 @@ func (ch BillingChannel) String() string {
 	return "balance"
 }
 
+// IsFreeUser 该密钥所属用户是否为免费用户（level < LevelPaid）
+//
+// 判定口径与 freedaily.go 的 GrantFreeDaily 一致（那边用 users.level < LevelPaid
+// 决定「发不发日额度」），两处必须同源——否则会出现「不给他发日额度、
+// 却按免费用户锁死」或反过来的错配。
+//
+// ## 为什么用 Client 而不是 userID
+//
+// 等级挂在 c.User 快照上（buildClient 时从 users 表一并读出），
+// 每请求不必再打一次库。超级密钥（未绑定用户）没有等级概念，
+// 返回 false —— 它走管理员通道，不该被免费额度限制。
+//
+// ## 方向选择：判错一律「不是免费」
+//
+// 等级字段缺失/脏数据时 intOf 返回 0，而 0 就是 LevelFree —— 会被判成免费。
+// 这里**刻意保持这个方向**：免费用户被误判成付费只是「少给限制」，
+// 而付费用户被误判成免费会被锁死，那是客诉。所以宁可偏向免费。
+// 真正的脏数据由 AdminUsers 的等级白名单（0..LevelMax）在写入侧拦住。
+func (a *App) IsFreeUser(c *Client) bool {
+	if c == nil || c.UserID == nil || *c.UserID <= 0 {
+		return false
+	}
+	return intOf(c.User, "level") < LevelPaid
+}
+
 // HasUsableTokenPlan 该用户当前是否有**任一可用**的 Token Plan
 //
 // 「可用」= 启用中 且 未过期 且 未用尽，与 usergrant.GrantSet.Active()
@@ -66,9 +91,16 @@ func (a *App) HasUsableTokenPlan(userID int) bool {
 // ## 判定顺序（顺序本身是规则的一部分，不要重排）
 //
 //	① 免费模型            → 两条都不走（调用方另行处理，见 BillingCharge 的 freeModel 分支）
-//	② 用户主动锁定档位     → 余额通道（TierLocked 的语义是「先别动我的包」）
-//	③ 有可用 Token Plan   → Token Plan 通道
-//	④ 其余                → 余额通道
+//	② 免费用户            → Token Plan 通道（永不走余额，见下）
+//	③ 用户主动锁定档位     → 余额通道（TierLocked 的语义是「先别动我的包」）
+//	④ 有可用 Token Plan   → Token Plan 通道
+//	⑤ 其余                → 余额通道
+//
+// ## ② 为什么免费用户直接返回 Token Plan（2026-12-05）
+//
+// 免费用户只有「日额度包」这一个口袋，没有余额可花。锁定开关对他
+// 没有语义（他无法选择按量付费），却能把通道切到余额 → 扣成负数。
+// 详见函数内 ① 的事故记录。
 //
 // ## 为什么「有包就用包」而不是「按档位判断」
 //
@@ -80,7 +112,7 @@ func (a *App) HasUsableTokenPlan(userID int) bool {
 // 新判据直接对齐用户心智：**你买了包，就先花包里的量；包用完了，
 // 自动回落到余额。** 不需要用户理解「档位」「跨档」这些内部概念。
 //
-// ## 为什么 TierLocked 要单独排在第 ②
+// ## 为什么 TierLocked 要单独排在第 ③
 //
 // 这是 2026-11-27 就有的功能（密钥上的「锁定档位」开关），语义是
 // 「我有包，但这次我想走按量付费」——典型场景是用户想保留包给
@@ -89,6 +121,29 @@ func (a *App) HasUsableTokenPlan(userID int) bool {
 func (a *App) PickBillingChannel(c *Client) BillingChannel {
 	if c == nil || c.UserID == nil || *c.UserID <= 0 {
 		return ChannelBalance
+	}
+	// ① **免费用户永不走余额通道**（2026-12-05）。
+	//
+	// ## 为什么必须排在 TierLocked 之前
+	//
+	// 免费用户的余额本来就是 0（余额门也保证他发不出请求），走余额通道
+	// 唯一的结果就是**扣成负数**。实测事故：user 22 的密钥 tier_locked=1，
+	// 2026-12-05 当天 158 笔调用被扣 1.395 元，余额 -0.084。
+	//
+	// 这不是「用户主动选择按量付费」，而是**免费的日额度被绕过**：
+	// 余额门的第 ③ 条「有可用包就放行」让他通过了，通道判定又因为
+	// tier_locked 选了余额 —— 两条规则各自都对，拼起来就是白扣钱。
+	//
+	// ## 语义上也站得住
+	//
+	// TierLocked 的含义是「我有包，但这次先别动我的包，我走按量付费」。
+	// 免费用户根本没有「按量付费」这个选项（他没有余额可花），
+	// 所以这个开关对他没有意义 —— 他有包就只能用包，没包就该被门拦。
+	//
+	// 免费用户手里若有**付费包**（买的额度包/月卡），同样走 Token Plan，
+	// 这也正是需求要的「优先走额度包」。
+	if a.IsFreeUser(c) {
+		return ChannelTokenPlan
 	}
 	// ② 用户主动锁定：不动额度包
 	if c.TierLocked {

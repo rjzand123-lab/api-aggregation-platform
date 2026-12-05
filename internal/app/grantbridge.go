@@ -161,6 +161,23 @@ func (a *App) EffectiveUserTierMaskFor(userID, level int) int {
 // 这样做的原因：本次请求已经成功发出去了，无法「取消」，只能记账；
 // 让超额在下次请求时生效，才不会出现「用户正在用的流式响应被中途打断」。
 func (a *App) GrantConsume(userID int, tokens int64) {
+	a.GrantConsumeTier(userID, tokens, -1)
+}
+
+// GrantConsumeTier 按档位记录一次额度消耗（tier<0 = 不限档位）
+//
+// ## 为什么要带档位（2026-12-05）
+//
+// 「每天送的 1000 万只能用于初级模型」这条要求，靠的就是扣减时匹配档位：
+// 日额度包 tier_mask=1，只覆盖 bit0，所以高级档调用扣不到它。
+// 详见 usergrant/store_part2.go 的 AddUsedTier。
+//
+// ## 传错档位会怎样
+//
+// 传一个包没覆盖的档位 → 一次都不扣 → 等于白送额度。
+// 传负数 → 退回旧的「不限档位」行为 → 日额度又会被高级调用吃掉。
+// 所以计费链路必须传**实际使用源的档位**（TierEffective 归一后）。
+func (a *App) GrantConsumeTier(userID int, tokens int64, tier int) {
 	if userID <= 0 || tokens <= 0 {
 		return
 	}
@@ -168,7 +185,7 @@ func (a *App) GrantConsume(userID int, tokens int64) {
 	if a.UserGrantSet(userID).Len() == 0 {
 		return
 	}
-	_ = a.grantStore().AddUsed(userID, tokens)
+	_ = a.grantStore().AddUsedTier(userID, tokens, tier)
 }
 
 // UsedExtraTier 本次调用是否「用到了额外额度」

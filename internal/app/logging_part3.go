@@ -139,8 +139,18 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 		//
 		// 注意这里**不再调用 billingApply**：那会写一条余额流水，
 		// 用户会在钱包页看到「余额没变但有一条消费记录」，非常困惑。
-		// 包的量由 GrantConsume 记在 user_extra_grant_batches.token_used 上。
-		a.GrantConsume(userID, TokenPlanTokens(tokens))
+		// 包的量由 GrantConsumeTier 记在 user_extra_grant_batches.token_used 上。
+		//
+		// **必须传实际源的档位**（2026-12-05）：日额度包只开 bit0，
+		// 传档位后它只会被初级档调用消耗，不会被高级模型吃掉。
+		// 用 TierEffective 归一：历史值 tier=4（反代）折成 3，与权限判定同源。
+		// 源查不到时传 -1（不限档位）而不是 0：传 0 会让「查不到源」的
+		// 调用去扣日额度，比不扣更糟。
+		tier := -1
+		if src := a.SourceByID(sourceID); src != nil {
+			tier = TierEffective(intOf(src, "tier"))
+		}
+		a.GrantConsumeTier(userID, TokenPlanTokens(tokens), tier)
 		// 密钥封顶仍要累计：封顶是「这把密钥一共花了多少钱」的闸门，
 		// 与从哪个口袋出无关（否则用户可以靠买包绕开封顶）。
 		if c.KeyID > 0 {

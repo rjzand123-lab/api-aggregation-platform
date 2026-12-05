@@ -27,6 +27,10 @@ source_files:
 > 另：原卡片提到的「额度包消耗记账（usedExtra 时 GrantConsume）」已在余额
 > 通道中移除——两条通道互斥，走余额时不动额度包。
 
+> **2026-12-05 关联变更**：`BillingCharge` 的 Token Plan 分支改为按档位扣减
+> （`GrantConsumeTier`）。Anthropic 端点走同一条 `BillingCharge`，
+> 因此同样生效——日额度不会被 Anthropic 端点的初级档调用之外的请求消耗。
+
 `/v1/messages`（Anthropic 协议）的**两条成功路径都必须扣费**，且计费出口
 与 chat 端点共用同一个 `finishLog`：
 

@@ -18,7 +18,6 @@
 package app
 
 import (
-	"log"
 	"strings"
 
 	"aiapigo/internal/app/usergrant"
@@ -63,12 +62,16 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 	switch product.Kind {
 	case ProductKindTopup:
 		a.creditOrderToBalance(order)
+		// **2026-12-05**：充钱即升级。免费用户的日额度用完后「余额再多
+		// 也不放行」（见 billing_part3.go 的第 ② 道门），若充值不升级，
+		// 他充的钱永远花不出去 —— 那是「收钱不发货」。
+		// 买任何付费商品都把他变成付费用户，与「甲方案」口径一致。
+		a.promoteToPaid(order, product)
 		a.markDeliver(order, DeliverStateDone)
 	case ProductKindTier:
-		// 档位月卡（2026-12-05 改造）：发 user_tier_plans 一行，**不发额度包**、
-		// **不改 users.level**。
+		// 档位月卡：发 user_tier_plans 一行，**不发额度包**。
 		//
-		// ## 为什么不再提等级
+		// ## 为什么发月卡而不是直接提等级
 		//
 		// users.level 是标量、没有到期时间，写进去就是永久升级
 		// （raiseUserLevel 用 `WHERE level < 1` 只升不降）。于是用户买一次
@@ -77,12 +80,19 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 		//
 		// 月卡自带 expire_at，过期后 TierPlanMask 返回 0，基准档位当场回落
 		// （见 crosstier.go 的 ClientTierLevel）。不需要降级任务。
+		//
+		// ## 2026-12-05：等级照样提（但只提到「付费」，与月卡到期无关）
+		//
+		// 提等级与「月卡能反复卖」并不冲突：月卡控制的是**档位**
+		// （TierPlanMask，会过期），而 users.level 只表达「他是不是付过钱的
+		// 用户」（0/1 两档，不随月卡到期回退）。日额度锁死看的是后者。
 		if err := a.TierPlanAdd(order.UserID, product.TierMask,
 			a.TierPlanExpireAt(product.ExpireDays), order.OutTradeNo,
 			"购买商品#"+itoa(product.ID)+"「"+product.Name+"」"); err != nil {
 			a.deliverNeedManual(order, "档位月卡发放失败："+err.Error()+"（需补发月卡）")
 			return
 		}
+		a.promoteToPaid(order, product)
 		a.markDeliver(order, DeliverStateDone)
 	case ProductKindQuota:
 		if err := a.addGrantPack(order, product); err != nil {
@@ -90,6 +100,7 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 			a.deliverNeedManual(order, "额度包发放失败："+err.Error()+"（需补发额度包）")
 			return
 		}
+		a.promoteToPaid(order, product)
 		a.markDeliver(order, DeliverStateDone)
 	default:
 		// kind 是发货分支的唯一依据，出现未知值说明数据被改脏。
@@ -141,72 +152,4 @@ func (a *App) addGrantPack(order *PayOrder, p *Product) error {
 		return err
 	}
 	return nil
-}
-
-// raiseUserLevel 把用户提到「付费」等级（只升不降）
-//
-// ## 2026-12-04 简化：不再看 tier_mask
-//
-// 旧实现用 `MaskMaxTier(tierMask)` 从掩码里取最高档作为新等级——那是
-// 四级体系的逻辑（买高级包 → level=2，买最高档包 → level=3）。
-//
-// 两级体系下等级只有 0/1，任何档位包的效果都是「把他变成付费用户」，
-// 包内档位差异体现在额度包的 tier_mask 与额度上，与等级无关。
-// 所以现在直接提到 LevelPaid，不再解析掩码。
-//
-// ## 为什么仍然保留 tierMask 参数
-//
-// 调用点要打印日志（哪个商品配了哪个掩码），且将来若重新引入多级，
-// 签名不用改。当前实现刻意不使用它——用 `_ = tierMask` 明示这一点，
-// 而不是删掉参数让调用点跟着改。
-//
-// ## WHERE level < ? 是「只升不降」的唯一实现点
-//
-// 已是付费用户的买第二个档位包，条件不成立 → 影响 0 行 → 等级不动。
-// 这**不算失败**（他本来就是付费用户），所以不检查影响行数。
-// 也不先读出来再判断：读与写之间管理员可能改过等级，判断通过后写进去
-// 就把管理员的操作覆盖了，带条件的 UPDATE 交给行锁处理。
-func (a *App) raiseUserLevel(userID, tierMask int) error {
-	if userID <= 0 {
-		return nil
-	}
-	// 掩码为 0 说明商品配错了（没有任何档位位）。不报错：
-	// 额度包已经发出去了，这里再报失败会把整单标成需人工，而人工也无从补起。
-	if tierMask == 0 {
-		log.Printf("pay: 商品档位掩码为空（tier_mask=0），跳过等级提升 user_id=%d", userID)
-		return nil
-	}
-	_, _, err := a.DB.Exec(
-		"UPDATE users SET level = ? WHERE id = ? AND level < ?", LevelPaid, userID, LevelPaid)
-	return err
-}
-
-// grantExpireAt 有效期天数 → 到期时间串
-//
-// 0（或负数）= 永不过期，返回空串：Grant.ExpireAt 的约定是「空 = 永不过期」，
-// 落库时 AddBatch 会把空串写成 NULL（见 usergrant/store_part2.go）。
-// 格式必须与 Grant.ExpireAt 的注释一致（站内时区 YYYY-MM-DD HH:MM:SS），
-// 用 a.Now() 而不是 time.Now()：服务器时区与站点时区不一致时，
-// 到期日会整体偏移一天，用户看到的「30 天」实际只有 29 天。
-func (a *App) grantExpireAt(days int) string {
-	if days <= 0 {
-		return ""
-	}
-	return a.Now().AddDate(0, 0, days).Format("2006-01-02 15:04:05")
-}
-
-// grantRemarkOf 额度包备注（含订单号，便于对账）
-func (a *App) grantRemarkOf(order *PayOrder, p *Product) string {
-	return truncRunes("订单 "+order.OutTradeNo+" 购买商品#"+itoa(p.ID)+"「"+p.Name+"」", 200)
-}
-
-// creditOrderToBalance 把订单金额全额充进余额（分 → 元）
-//
-// PayCreditBalance 内部走 billingApply 写流水与资金审计账本、并正确处理
-// 赠送批次结算——不自己拼 UPDATE users 就是为了不绕过这些。用它而不是
-// BalanceAdjust：后者把流水写成 adjust（管理员调整），充值混进调整统计
-// 会让对账时分不清「哪些是人工动的」。
-func (a *App) creditOrderToBalance(order *PayOrder) {
-	a.PayCreditBalance(order.UserID, float64(order.Amount)/100,
-		"在线支付充值 "+order.OutTradeNo)
 }
