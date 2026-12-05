@@ -74,6 +74,10 @@ var adminHandlers = map[string]adminRoute{
 	"user_grant_reset": {h: (*Server).adminUserGrant},
 	"user_grant_del":   {h: (*Server).adminUserGrant},
 	"user_grant_usage": {h: (*Server).adminUserGrant},
+	// 档位月卡（2026-12-05）：与额度包是两条独立通道，见 adminuserplan.go
+	"user_plan_get": {h: (*Server).adminUserPlan},
+	"user_plan_add": {h: (*Server).adminUserPlan},
+	"user_plan_del": {h: (*Server).adminUserPlan},
 
 	// —— 密钥 ——
 	"keys":              {h: (*Server).adminKeys, ro: true},

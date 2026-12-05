@@ -48,7 +48,9 @@ const migrateMarkKey = "schema_migration_version"
 // 2026-12-03 追加：pay_orders.pay_amount（平台实付=订单+附加费），见 migrate_payamount.go
 // 2026-12-04 追加：pay_orders.pay_url 500→2048（支付宝完整收银台 URL 实测 1100+ 字符），
 // 见 migrate_payurl.go
-const currentSchemaVersion = 2026120401
+// 2026-12-05 追加：新增 user_tier_plans（档位月卡：只授予档位、不带 token 量，
+// 与额度包是两条独立通道；过期当场回落，无需降级任务），见 migrate_tierplans.go
+const currentSchemaVersion = 2026120501
 
 // schemaColumn 一条「确保某列存在」的迁移
 type schemaColumn struct {

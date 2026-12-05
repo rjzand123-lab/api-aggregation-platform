@@ -49,13 +49,25 @@ type Client struct {
 	// 记账时必须用 RelayOwned 区分——本来就有权限的调用不该消耗额度，
 	// 否则老用户调用反代会被无故扣掉一份赠送额度。
 	RelayOwned bool
+	// PlanTierMask 档位月卡当前开放的档位（0 = 没有月卡或已过期）
+	//
+	// **与 ExtraTierMask 分开存，不能合并**：两者语义不同，且必须能从
+	// EffectiveTierMask 的差集里排掉——ExtraOnlyTierMask 的语义是
+	// 「靠额度包才拿到的档位」（要扣包内 token），月卡带来的档位**不扣包**
+	// （它根本不是一个包）。合并成一个字段会让月卡用户每调一次高档源
+	// 都被判定「消耗额度包」，去扣一份他可能根本没有的包量。
+	PlanTierMask int
 	// EffectiveTierMask 运行时真正生效的掩码
 	//
 	// **2026-11-27 口径修正（需求方明确）**：权限的唯一来源是密钥**勾选的档位**，
 	// 等级只决定「跨档要加多少价」（crosstier.go），**不再授予档位**。
 	//
-	//	未锁定（默认）→ TierMask | ExtraTierMask   勾选 + 资源包
-	//	已锁定        → TierMask                    只用勾选，资源包先不动
+	//	未锁定（默认）→ TierMask | ExtraTierMask | PlanTierMask   勾选 + 资源包 + 月卡
+	//	已锁定        → TierMask | PlanTierMask                    只用勾选 + 月卡，资源包先不动
+	//
+	// 月卡（PlanTierMask）在**锁定状态下也叠加**：锁定的语义是
+	// 「先别动我的额度包」（见 TierLocked 注释），不是「别用我买的月卡」。
+	// 月卡是买来的档位本身，锁掉等于用户付了钱却用不了。
 	//
 	// 旧实现把等级掩码 base 并进来（`base | extra | key_tiers`），而
 	// UserAllowedTierMask(3)=15，于是**最高等级用户勾什么都等于全档位**，

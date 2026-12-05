@@ -15,6 +15,28 @@ func userProductsHandler(s *Server, w http.ResponseWriter, r *http.Request, _ st
 	s.userProductsPublic(w, r)
 }
 
+// planKindLabel 商品类型 → 用户能看懂的通道名（2026-12-05）
+//
+// 用户端只有两种买法，但商品表里有三种 kind。必须把它翻译成
+// 「这条通道怎么计费」，否则用户在「档位月卡」和「额度包」之间
+// 只能看名字猜，而这两个商品的计费方式**完全不同**：
+//
+//	tier  档位月卡 → 按量付费时不再被跨档加价（钱还是从余额扣）
+//	quota 额度包   → 扣包内 token，不动余额
+//
+// 不在前端硬编码这张映射：渠道与话术会变，写死在前端等于每次改都要发版。
+func planKindLabel(kind string) (channel, billing string) {
+	switch kind {
+	case "tier":
+		return "档位月卡", "按量付费（余额扣费，不再跨档加价）"
+	case "quota":
+		return "额度包", "Token Plan（扣包内 token，不动余额）"
+	case "topup":
+		return "余额充值", "直接充进余额"
+	}
+	return kind, ""
+}
+
 // userProductsPublic 可购买的商品列表
 //
 // **库存为 0 的商品也会返回**，这是本接口唯一容易写错的地方：
@@ -32,10 +54,15 @@ func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request) {
 	}
 	items := make([]map[string]any, 0, len(list))
 	for _, p := range list {
+		channel, billing := planKindLabel(p.Kind)
 		items = append(items, map[string]any{
 			"id":          p.ID,
 			"name":        p.Name,
 			"kind":        p.Kind,
+			// 通道名与计费方式：用户端的「对比」就是靠这两行文字，
+			// 而不是靠商品名去猜（见 planKindLabel 的说明）。
+			"channel": channel,
+			"billing": billing,
 			"price_fen":   p.PriceFen,
 			"stock":       p.Stock,
 			"token_limit": p.TokenLimit,

@@ -36,7 +36,7 @@ func (a *App) RunMigrations() {
 	failed := 0
 
 	// 建表清单 = 核心表 + 资金审计账本（auditschema.go）
-	allTables := make([]string, 0, len(schemaMigrationTables)+len(schemaMigrationAuditTables)+len(schemaMigrationContribTables)+len(schemaMigrationPayTables)+len(schemaMigrationProductsTables))
+	allTables := make([]string, 0, len(schemaMigrationTables)+len(schemaMigrationAuditTables)+len(schemaMigrationContribTables)+len(schemaMigrationPayTables)+len(schemaMigrationProductsTables)+len(schemaMigrationTierPlanTables))
 	allTables = append(allTables, schemaMigrationTables...)
 	allTables = append(allTables, schemaMigrationAuditTables...)
 	allTables = append(allTables, schemaMigrationContribTables...)
@@ -44,6 +44,8 @@ func (a *App) RunMigrations() {
 	allTables = append(allTables, schemaMigrationPayTables...)
 	// 商品表（migrate_products.go）：库存靠行锁扣减，见 productstock.go
 	allTables = append(allTables, schemaMigrationProductsTables...)
+	// 档位月卡（migrate_tierplans.go）：与额度包独立，见 tierplan.go
+	allTables = append(allTables, schemaMigrationTierPlanTables...)
 	for _, sql := range allTables {
 		table := tableNameOfCreate(sql)
 		if table == "" {

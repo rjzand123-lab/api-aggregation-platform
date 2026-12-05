@@ -144,8 +144,13 @@ func (a *App) UserRelayAllowed(userID int) bool {
 //
 // 为什么不复用 UserAllowedTierMask：那个是「纯等级」口径，语义上不该被
 // 额外额度污染（超级密钥、后台建密钥等场景仍需要纯等级值）。
+// 2026-12-05：并上档位月卡（PlanTierMask）。
+//
+// 不加这一项会出现「买了月卡却建不了高档位密钥」：建密钥的上限由本函数
+// 决定（见 httpsrv/userapi_keyperms.go），月卡档位不在里面就被裁掉，
+// 用户付了钱却发现密钥勾不上最高档——比不给权限更糟，因为收过钱了。
 func (a *App) EffectiveUserTierMaskFor(userID, level int) int {
-	return UserAllowedTierMask(level) | a.UserExtraTierMask(userID)
+	return UserAllowedTierMask(level) | a.UserExtraTierMask(userID) | a.TierPlanMask(userID)
 }
 
 // GrantConsume 记录一次「使用了额外额度」的 token 消耗

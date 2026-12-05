@@ -52,7 +52,15 @@ func (c *Client) ExtraOnlyTierMask() int {
 	if base == 0 && c.KeyType != nil && *c.KeyType == KEYTypeRelay {
 		base = 1 << 3
 	}
-	return (c.EffectiveTierMask &^ base) &^ TierExclusiveBit
+	// 档位月卡带来的位必须排掉（2026-12-05）：月卡**不是额度包**，
+	// 它不扣 token，也没有「用尽」的概念。若不排掉，月卡用户每次调用
+	// 高档源都会被判成「用到了额度包」→ GrantConsume 去扣一份他可能
+	// 根本没有的包量，额度凭空少掉一截。
+	//
+	// 与上面 bit4 专享、bit3 纯反代两处补位是同一类问题：差集基准必须是
+	// 「密钥勾选」而不是「生效掩码」，否则任何**不来自额度包**的授权
+	// 都会被误记成额度消耗。
+	return (c.EffectiveTierMask &^ base &^ c.PlanTierMask) &^ TierExclusiveBit
 }
 
 // HasExclusive 该密钥是否带「专享」（可调用自己贡献的上游账号）

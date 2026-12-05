@@ -31,6 +31,10 @@ func (a *App) buildClient(row map[string]any) *Client {
 	base := UserAllowedTierMask(intOf(c.User, "level"))
 	c.BaseTierMask = base
 	c.ExtraTierMask = a.UserExtraTierMask(*c.UserID)
+	// 档位月卡（2026-12-05）：与额度包**分开**取，不并进 ExtraTierMask。
+	// 理由见 auth.go 的 PlanTierMask 注释：并进去会让 ExtraOnlyTierMask
+	// 把月卡带来的档位误判成「消耗额度包」。
+	c.PlanTierMask = a.TierPlanMask(*c.UserID)
 	c.TierLocked = keyTierLocked(row)
 
 	// 运行时生效掩码（**2026-12-04 最终口径：包可以临时解锁高级渠道**）
@@ -76,10 +80,12 @@ func (a *App) buildClient(row map[string]any) *Client {
 	// 用户主动锁定 = 「先别动我的包」，此时按纯密钥勾选走。
 	// 这既是权限语义（锁住档位），也是计费语义（走余额通道，
 	// 见 billingchannel.go 的第 ② 条）——两处口径一致。
+	// 月卡在锁定状态下**也叠加**：锁定的语义是「先别动我的额度包」，
+	// 不是「别用我花钱买的月卡」。见 auth.go 的 TierLocked 注释。
 	if c.TierLocked {
-		c.EffectiveTierMask = c.TierMask
+		c.EffectiveTierMask = c.TierMask | c.PlanTierMask
 	} else {
-		c.EffectiveTierMask = c.TierMask | c.ExtraTierMask
+		c.EffectiveTierMask = c.TierMask | c.ExtraTierMask | c.PlanTierMask
 	}
 
 	// 纯反代密钥（key_type=6 且未勾任何公共档位）必须补上 bit3（最高档）。

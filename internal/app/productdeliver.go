@@ -64,18 +64,31 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 	case ProductKindTopup:
 		a.creditOrderToBalance(order)
 		a.markDeliver(order, DeliverStateDone)
-	case ProductKindTier, ProductKindQuota:
+	case ProductKindTier:
+		// 档位月卡（2026-12-05 改造）：发 user_tier_plans 一行，**不发额度包**、
+		// **不改 users.level**。
+		//
+		// ## 为什么不再提等级
+		//
+		// users.level 是标量、没有到期时间，写进去就是永久升级
+		// （raiseUserLevel 用 `WHERE level < 1` 只升不降）。于是用户买一次
+		// 最便宜的档位包就永久变成付费用户，第二张月卡再也卖不出去——
+		// 而「卖月卡」的全部意义就是**能反复卖**。
+		//
+		// 月卡自带 expire_at，过期后 TierPlanMask 返回 0，基准档位当场回落
+		// （见 crosstier.go 的 ClientTierLevel）。不需要降级任务。
+		if err := a.TierPlanAdd(order.UserID, product.TierMask,
+			a.TierPlanExpireAt(product.ExpireDays), order.OutTradeNo,
+			"购买商品#"+itoa(product.ID)+"「"+product.Name+"」"); err != nil {
+			a.deliverNeedManual(order, "档位月卡发放失败："+err.Error()+"（需补发月卡）")
+			return
+		}
+		a.markDeliver(order, DeliverStateDone)
+	case ProductKindQuota:
 		if err := a.addGrantPack(order, product); err != nil {
 			// 什么都没发出去，人工可以安全地补一整份
 			a.deliverNeedManual(order, "额度包发放失败："+err.Error()+"（需补发额度包）")
 			return
-		}
-		if product.Kind == ProductKindTier {
-			if err := a.raiseUserLevel(order.UserID, product.TierMask); err != nil {
-				// 包已经落库了，这里绝不能标成整体失败
-				a.deliverPartial(order, "额度包已发放，等级提升失败："+err.Error()+"（只需补等级）")
-				return
-			}
 		}
 		a.markDeliver(order, DeliverStateDone)
 	default:
