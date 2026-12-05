@@ -1,0 +1,100 @@
+/* ============================================================
+   站内公告（user-announcements.css）
+
+   三种级别用左侧色条 + 徽标双重表达，不只靠颜色——
+   深色主题下纯色差几乎看不出来（conventions.md 底线）。
+   ============================================================ */
+
+/* ---- 横幅 ---- */
+.ance-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--line);
+  border-radius: 8px;
+}
+.ance-banner-main {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+.ance-banner-main b {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--ink);
+}
+.ance-banner-text { display: block; }
+
+.ance-banner-close {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--ink-dim);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ance-banner-close:hover { color: var(--ink); background: var(--hover); }
+
+/* ---- 级别色条 ---- */
+.ance-banner.is-info,
+.ance-modal .ance-badge.is-info {
+  border-left-color: var(--brand);
+}
+.ance-banner.is-warn,
+.ance-modal .ance-badge.is-warn {
+  border-left-color: var(--warn, #d97706);
+}
+.ance-banner.is-important,
+.ance-modal .ance-badge.is-important {
+  border-left-color: var(--danger, #dc2626);
+}
+
+/* ---- 弹窗 ---- */
+.ance-meta { margin: 8px 0 10px; }
+.ance-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 999px;
+  border-left: 0;
+}
+.ance-modal .ance-badge.is-info {
+  color: var(--brand);
+  background: rgba(var(--brand-rgb), .12);
+}
+.ance-modal .ance-badge.is-warn {
+  color: var(--warn, #d97706);
+  background: rgba(217, 119, 6, .12);
+}
+.ance-modal .ance-badge.is-important {
+  color: var(--danger, #dc2626);
+  background: rgba(220, 38, 38, .12);
+}
+
+/* 正文：保留换行，长内容可滚动（避免超长公告把按钮顶出屏幕） */
+.ance-body {
+  max-height: 50vh;
+  overflow-y: auto;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--ink-dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 640px) {
+  .ance-banner { padding: 10px 12px; }
+  .ance-body { max-height: 45vh; }
+}

@@ -1,0 +1,31 @@
+/* ============================================================
+   注册页 · 协议同意勾选（user-register-agree.css）
+
+   单独小文件：注册页已有 5 个样式表，把这一条塞进任何一个都会
+   让那个文件的职责变杂。
+   ============================================================ */
+
+.reg-agree {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 14px 0 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+
+/* 顶部对齐：文字换行时勾选框不应跟着下沉到中间 */
+.reg-agree input[type="checkbox"] {
+  flex-shrink: 0;
+  margin-top: 3px;
+  cursor: pointer;
+}
+
+.reg-agree a {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+.reg-agree a:hover { text-decoration: underline; }

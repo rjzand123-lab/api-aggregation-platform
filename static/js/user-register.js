@@ -43,6 +43,16 @@
       errBox.innerHTML = '<div class="alert err">两次输入的密码不一致</div>';
       return;
     }
+    // 协议同意：未勾选不允许提交。
+    //
+    // 放在最后检查而不是最前：用户填完账号密码才看到「请先同意协议」，
+    // 会觉得自己白填了；反过来先检查协议、后指出密码问题，同样别扭。
+    // 依次指出第一个问题更符合填表直觉。
+    const agree = document.getElementById('reg-agree');
+    if (agree && !agree.checked) {
+      errBox.innerHTML = '<div class="alert err">请先阅读并同意《用户协议》和《隐私协议》</div>';
+      return;
+    }
 
     btn.disabled = true; btn.textContent = '注册中…';
     try {

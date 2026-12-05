@@ -59,6 +59,9 @@
         { href: 'redeem.html', label: '卡密', icon: 'redeem' },
 
         { section: '运维' },
+        // 站内公告（2026-12-06）：用户端的通知通道。放在「运维」组，
+        // 因为它是运营动作（发通知），不是日常业务数据维护。
+        { href: 'announcements.html', label: '公告', icon: 'logs' },
         { href: 'logs.html', label: '日志', icon: 'logs' },
         { href: 'settings.html', label: '系统设置', icon: 'settings' }
       ]
@@ -94,7 +97,11 @@
 
         { section: '帮助' },
         { href: '/user/guide.html', label: '接入指南', icon: 'guide' },
-        { href: '/user/docs.html', label: '计费与错误码', icon: 'guide' }
+        { href: '/user/docs.html', label: '计费与错误码', icon: 'guide' },
+        // 法律条款（2026-12-06）：放在帮助组末尾。用普通导航而非页脚，
+        // 因为项目没有统一 footer，而侧栏在所有用户端页面都渲染。
+        { href: '/user/terms.html', label: '用户协议', icon: 'guide' },
+        { href: '/user/privacy.html', label: '隐私协议', icon: 'guide' }
       ]
     }
   };

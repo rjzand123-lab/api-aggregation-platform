@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>用户协议 - API聚合网站</title>
+<script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
+<link rel="stylesheet" href="/static/css/app.css?v=6">
+<link rel="stylesheet" href="/static/css/mobile.css">
+<link rel="stylesheet" href="/static/css/legal.css">
+</head>
+<body>
+<div class="legal-wrap">
+  <div class="legal-head">
+    <h1>用户协议</h1>
+    <div class="legal-meta">生效日期：2026 年 12 月 6 日</div>
+    <div class="legal-nav">
+      <a href="/user/privacy.html">隐私协议</a>
+      <a href="/user/index.html">返回个人中心</a>
+    </div>
+  </div>
+
+  <div class="legal-body">
+    <h2>一、服务内容</h2>
+    <p>本站提供 AI 模型 API 的聚合接入服务：你把请求发给我们，我们转发给上游模型厂商，
+      把结果返回给你。同时提供额度包购买、余额充值、用量统计与密钥管理。</p>
+    <p>本站是<strong>接入与计费层</strong>，不是模型的所有者。模型本身的能力、
+      输出内容与可用性由上游厂商决定。</p>
+
+    <h2>二、账号与密钥</h2>
+    <ul>
+      <li>你需提供真实可用的注册信息，并对账号下的一切活动负责</li>
+      <li>API 密钥等同于密码，<strong>泄露后他人可消耗你的额度</strong>。请勿提交到公开仓库</li>
+      <li>密钥泄露导致的额度损失由你承担；发现泄露请立即删除该密钥并新建</li>
+      <li>账号仅限本人使用，<strong>不得转售、出租或共享</strong>给他人</li>
+    </ul>
+
+    <h2>三、禁止行为</h2>
+    <p>使用本站服务时，你不得：</p>
+    <ul>
+      <li>生成、传播违反法律法规的内容</li>
+      <li>利用服务从事欺诈、骚扰、侵犯他人权利的行为</li>
+      <li>尝试绕过限流、用量上限或计费机制</li>
+      <li>多开账号或使用代理池规避限制</li>
+      <li>对本站进行压力测试、扫描、渗透，除非事先获得书面授权</li>
+      <li>将服务转售给第三方或包装成自有产品对外销售</li>
+    </ul>
+    <p>违反上述任一条，我们可<strong>暂停或终止</strong>你的账号，且不退还剩余额度。</p>
+
+    <h2>四、付费与退款</h2>
+    <p><strong>充值余额</strong>：充值到账后计入账户余额，用于按实际用量扣费。</p>
+    <p><strong>额度包</strong>：一次性购买固定数量的 token 额度，用完即止。</p>
+    <div class="legal-note">
+      <strong>已支付的订单原则上不退款。</strong>额度包属于虚拟商品，一经购买即已交付。
+      这是行业通行做法，也是我们能给出较低价格的前提。请在购买前确认金额与规格。
+    </div>
+    <p><strong>未支付的订单</strong>可以自行取消，不产生任何费用。
+      订单创建后若长时间未支付，会自动关闭。</p>
+    <p>若因我们的原因导致服务无法提供（如长期停服），我们会按未使用部分退款。
+      因上游厂商故障导致的个别调用失败，我们按失败调用不计费处理，但不作为整单退款理由。</p>
+
+    <h2>五、额度规则</h2>
+    <ul>
+      <li>额度包有有效期，过期未用完的部分失效</li>
+      <li>计费按实际消耗的 token 数计算，不同模型单价不同</li>
+      <li>具体单价与折算规则见购买页的定价说明</li>
+      <li>定价规则调整会通过站内公告提前通知；<strong>已购额度不受调价影响</strong></li>
+    </ul>
+
+    <h2>六、服务可用性</h2>
+    <p>我们尽力保持服务稳定，但<strong>不承诺 100% 可用</strong>。
+      上游厂商维护、网络波动、突增流量都可能导致调用失败或延迟。</p>
+    <p>我们会做计划内维护并尽量提前通知。因不可抗力或上游原因导致的中断，
+      我们不承担赔偿责任。</p>
+
+    <h2>七、内容与责任</h2>
+    <p>模型输出由算法生成，<strong>不保证准确、完整或适用</strong>。
+      你不应将输出直接用于医疗、法律、金融等需要专业判断的场景。</p>
+    <p>你对自己通过本服务发送的内容与使用输出的方式负责。</p>
+
+    <h2>八、免责</h2>
+    <p>在法律允许的最大范围内，我们不对以下情况承担责任：
+      第三方（含上游厂商、支付平台）的行为；你违反本协议造成的损失；
+      你密钥保管不当造成的额度损失；不可抗力。</p>
+
+    <h2>九、协议变更</h2>
+    <p>我们可能调整本协议。实质性变更会通过站内公告通知。
+      变更后继续使用服务即视为接受新条款；不接受可停止使用并申请结算剩余额度。</p>
+
+    <h2>十、适用法律</h2>
+    <p>本协议适用中华人民共和国法律。发生争议时双方应友好协商；
+      协商不成，提交本站运营方所在地有管辖权的人民法院。</p>
+  </div>
+
+  <div class="legal-foot">
+    <p>本页内容与系统实际实现一致。若发现描述与实际行为不符，请告知我们更正。</p>
+  </div>
+</div>
+</body>
+</html>

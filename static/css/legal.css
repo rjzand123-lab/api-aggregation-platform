@@ -1,0 +1,71 @@
+/* ============================================================
+   法律条款页（隐私协议 / 用户协议）
+
+   与后台样式表隔离：这两页要给未登录用户看（注册前就要能读），
+   不该依赖 sidebar 与登录态。只复用主题变量，排版自己写。
+   ============================================================ */
+
+.legal-wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 32px 20px 64px;
+}
+
+.legal-head {
+  margin-bottom: 28px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.legal-head h1 {
+  margin: 0 0 8px;
+  font-size: 24px;
+  color: var(--ink);
+}
+.legal-meta {
+  font-size: 12.5px;
+  color: var(--ink-dim);
+}
+.legal-nav {
+  display: flex;
+  gap: 16px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.legal-nav a { color: var(--brand); text-decoration: none; }
+.legal-nav a:hover { text-decoration: underline; }
+
+.legal-body { font-size: 14px; line-height: 1.85; color: var(--ink-dim); }
+.legal-body h2 {
+  margin: 30px 0 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.legal-body h2:first-child { margin-top: 0; }
+.legal-body p { margin: 0 0 12px; }
+.legal-body ul { margin: 0 0 12px; padding-left: 22px; }
+.legal-body li { margin-bottom: 6px; }
+.legal-body strong { color: var(--ink); }
+
+/* 重点提示块：用于「不退款」「禁止转售」这类用户容易忽略的条款 */
+.legal-note {
+  margin: 14px 0;
+  padding: 12px 14px;
+  background: var(--panel);
+  border-left: 3px solid var(--warn, #d97706);
+  border-radius: 6px;
+  font-size: 13.5px;
+}
+
+.legal-foot {
+  margin-top: 36px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 12.5px;
+  color: var(--ink-dim);
+}
+
+@media (max-width: 640px) {
+  .legal-wrap { padding: 20px 16px 48px; }
+  .legal-head h1 { font-size: 20px; }
+}
