@@ -102,8 +102,14 @@ func (a *App) GrantFreeDaily(userID int, day string) bool {
 		TokenLimit: FreeDailyTokens,
 		// 免费额度不参与「半价」等扣费模式（它走的是独立通道）
 		DeductMode: usergrant.DeductHalf,
-		// gift：赠送包（不提升限速，语义正确 —— 免费用户本就该按免费档限速）
-		Kind:     usergrant.GrantKindGift,
+		// daily：每日免费额度专用类型（2026-12-05）。
+		//
+		// 与 gift 在计费上等价（都走 Token Plan、不扣余额），但 daily 多一层
+		// 语义：它是「这个用户手上只有免费额度」的判定依据
+		// （见 usergrant.GrantSet.OnlyDailyFree）。
+		// 若这里用 gift，管理员手工发的赠送包就会和日额度混为一谈，
+		// 「只有免费包 → 锁初级档」这条规则会误锁管理员授权的用户。
+		Kind:     usergrant.GrantKindDaily,
 		ExpireAt: expireAt,
 		Enabled:  true,
 		Remark:   FreeDailyRemark(day),

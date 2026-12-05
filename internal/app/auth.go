@@ -17,10 +17,10 @@ import (
 
 // Client 认证后的客户端上下文
 type Client struct {
-	Key    map[string]any // client_keys 全字段
-	User   map[string]any // 绑定用户；nil = 超级密钥
-	KeyID  int
-	UserID *int
+	Key     map[string]any // client_keys 全字段
+	User    map[string]any // 绑定用户；nil = 超级密钥
+	KeyID   int
+	UserID  *int
 	KeyType *int
 	// TierMask 密钥自身声明的档位掩码（client_keys.key_tiers 原值，**未经额度裁剪**）
 	//
@@ -80,6 +80,26 @@ type Client struct {
 	// 语义**不是**「限制档位范围」（旧注释的理解），而是「本次先别动我的额度包」：
 	// 勾上后运行时掩码只取密钥勾选的档位，额外额度包一律不参与。
 	TierLocked bool
+	// GrantExhaustStop 额度包用尽后是否「用完即停」（2026-12-05 方案 A）
+	//
+	// 来源：client_keys.grant_exhaust_action，0=stop（默认）/ 1=balance。
+	//
+	//	true  → 包用尽即拒绝，即便余额有钱（免费用户默认）
+	//	false → 包用尽后回落余额继续扣费（用户显式打开）
+	//
+	// ## 为什么默认 true（停）
+	//
+	// 判错方向必须偏「不花钱」：判成停但用户想花，他打开开关即可；
+	// 判成扣钱但用户想停，就是静默扣钱 —— 那是资损 + 客诉。
+	// 存量密钥全部默认停，保证升级后不会有人被意外扣钱。
+	//
+	// ## 与 TierLocked 的区别
+	//
+	//	TierLocked          有包时「先别动我的包」，走余额（有包也可能扣钱）
+	//	GrantExhaustStop    包**用完之后**怎么办：停，还是继续扣
+	//
+	// 两者正交，可以同时存在。
+	GrantExhaustStop bool
 }
 
 // ExtractClientKey 取出请求里携带的客户端密钥明文

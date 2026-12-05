@@ -119,7 +119,7 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 
 	body, _ := decodeJSONBody(r)
 	keyID := appInt(body, "id")
-	row, err := s.App.DB.QueryRow("SELECT id, key_tiers, key_type, tier_locked FROM client_keys WHERE id = ? AND user_id = ?", keyID, uid)
+	row, err := s.App.DB.QueryRow("SELECT id, key_tiers, key_type, tier_locked, grant_exhaust_action FROM client_keys WHERE id = ? AND user_id = ?", keyID, uid)
 	if err != nil || row == nil {
 		apiErr(w, "密钥不存在", 404)
 		return
@@ -193,8 +193,25 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 			tierLocked = 1
 		}
 	}
-	s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ?, tier_locked = ? WHERE id = ?",
-		newMask, keyType, tierLocked, keyID)
+	// 额度包用尽后的行为（2026-12-05 方案 A）：不传则保持原值。
+	//
+	//	0 → stop    用完即停（默认）
+	//	1 → balance 继续扣余额
+	//
+	// 只在 0/1 之间归一，其它值一律按 0（停）：方向偏「不花钱」，
+	// 见 migrate_keyprefs.go 的字段说明。
+	exhaust := appInt(row, "grant_exhaust_action")
+	if v, ok := body["grant_exhaust_action"]; ok && v != nil {
+		exhaust = appInt(body, "grant_exhaust_action")
+		if exhaust != 1 {
+			exhaust = 0
+		}
+	}
+	s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ?, tier_locked = ?, grant_exhaust_action = ? WHERE id = ?",
+		newMask, keyType, tierLocked, exhaust, keyID)
 	s.App.CacheClear("keys")
-	apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType, "tier_locked": tierLocked})
+	apiOK(w, map[string]any{
+		"key_tiers": newMask, "key_type": keyType, "tier_locked": tierLocked,
+		"grant_exhaust_action": exhaust,
+	})
 }

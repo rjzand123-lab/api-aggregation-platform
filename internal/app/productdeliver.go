@@ -61,12 +61,17 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 	}
 	switch product.Kind {
 	case ProductKindTopup:
+		// 只充余额，**不提等级**（2026-12-05 方案 A 定稿）。
+		//
+		// 需求原话：「每天送的用完了就自动停，即便充钱也不行，必须要把
+		// 开关打开继续扣余额才行。」
+		//
+		// 所以充值不该自动解套：用户要解除「用完即停」，只能自己打开
+		// 密钥上的「额度用尽后 → 继续扣余额」开关（grant_exhaust_action）。
+		//
+		// 顺带避免一个提权路径：提等级会让 resolveKeyCreatePerms 允许他
+		// 新建一把能勾高档位的密钥，从而绕过「只有免费包 → 锁初级档」。
 		a.creditOrderToBalance(order)
-		// **2026-12-05**：充钱即升级。免费用户的日额度用完后「余额再多
-		// 也不放行」（见 billing_part3.go 的第 ② 道门），若充值不升级，
-		// 他充的钱永远花不出去 —— 那是「收钱不发货」。
-		// 买任何付费商品都把他变成付费用户，与「甲方案」口径一致。
-		a.promoteToPaid(order, product)
 		a.markDeliver(order, DeliverStateDone)
 	case ProductKindTier:
 		// 档位月卡：发 user_tier_plans 一行，**不发额度包**。
@@ -80,19 +85,17 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 		//
 		// 月卡自带 expire_at，过期后 TierPlanMask 返回 0，基准档位当场回落
 		// （见 crosstier.go 的 ClientTierLevel）。不需要降级任务。
+		// ## 2026-12-05 方案 A：也不提等级
 		//
-		// ## 2026-12-05：等级照样提（但只提到「付费」，与月卡到期无关）
-		//
-		// 提等级与「月卡能反复卖」并不冲突：月卡控制的是**档位**
-		// （TierPlanMask，会过期），而 users.level 只表达「他是不是付过钱的
-		// 用户」（0/1 两档，不随月卡到期回退）。日额度锁死看的是后者。
+		// 月卡本身就是「档位授权」，由 TierPlanMask 实时生效（过期自动回落），
+		// 不需要 users.level 参与。而提等级会顺带放宽建密钥时的档位上限
+		// （resolveKeyCreatePerms），等于给了用户一条绕过「只有免费包锁初级」的路。
 		if err := a.TierPlanAdd(order.UserID, product.TierMask,
 			a.TierPlanExpireAt(product.ExpireDays), order.OutTradeNo,
 			"购买商品#"+itoa(product.ID)+"「"+product.Name+"」"); err != nil {
 			a.deliverNeedManual(order, "档位月卡发放失败："+err.Error()+"（需补发月卡）")
 			return
 		}
-		a.promoteToPaid(order, product)
 		a.markDeliver(order, DeliverStateDone)
 	case ProductKindQuota:
 		if err := a.addGrantPack(order, product); err != nil {
@@ -100,7 +103,7 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 			a.deliverNeedManual(order, "额度包发放失败："+err.Error()+"（需补发额度包）")
 			return
 		}
-		a.promoteToPaid(order, product)
+		// quota 包本身就是「可用包」，余额门 ② 会放行，无需提等级。
 		a.markDeliver(order, DeliverStateDone)
 	default:
 		// kind 是发货分支的唯一依据，出现未知值说明数据被改脏。

@@ -38,6 +38,23 @@ const (
 	GrantKindGift = "gift"
 	// GrantKindPaid 付费额度包：限速按包内档位
 	GrantKindPaid = "paid"
+	// GrantKindDaily 每日免费额度（2026-12-05 新增）
+	//
+	// 与 gift 的区别：gift 是「管理员手工送的」，daily 是「平台每天自动发的
+	// 1000 万福利」。两者在计费上等价（都走 Token Plan、都不扣余额），
+	// 但 daily 多一层语义：**它是判断「这个用户手上只有免费额度」的依据**。
+	//
+	// 需求原话：「给我们的免费额度包，用一种额外的定义名……如果在检测到
+	// 额度包只有免费额度包的情况下，且密钥设置的开关是额度包用完不进行扣费，
+	// 就是优先调用初级模型额度包。」
+	//
+	// 有了这个 kind，「只有免费包」就是一句确定性的判断：
+	//
+	//	Active() 里没有任何 kind=paid 的批次
+	//
+	// 不需要去比对 remark 前缀（free-daily: 是展示用的，不是判定依据），
+	// 也不需要猜「这份包是不是日额度」。
+	GrantKindDaily = "daily"
 )
 
 // NormalizeGrantKind 宽松解析额度包类型（任何无法识别的值一律回落 gift）
@@ -49,6 +66,8 @@ func NormalizeGrantKind(v string) string {
 	switch v {
 	case GrantKindPaid:
 		return GrantKindPaid
+	case GrantKindDaily:
+		return GrantKindDaily
 	default:
 		return GrantKindGift
 	}
@@ -56,8 +75,11 @@ func NormalizeGrantKind(v string) string {
 
 // GrantKindName 额度包类型的展示名
 func GrantKindName(kind string) string {
-	if NormalizeGrantKind(kind) == GrantKindPaid {
+	switch NormalizeGrantKind(kind) {
+	case GrantKindPaid:
 		return "付费"
+	case GrantKindDaily:
+		return "每日免费"
 	}
 	return "赠送"
 }
@@ -78,6 +100,53 @@ func MaskMaxTier(mask int) int {
 		}
 	}
 	return -1
+}
+
+// OnlyDailyFree 该用户手上**只有每日免费额度**（没有任何付费包）
+//
+// 这是「优先调用初级模型额度包」的判定入口（2026-12-05 方案 A）。
+//
+// ## 为什么看 kind 而不是看 tier_mask
+//
+// 管理员手工发的赠送包（gift）可能开高档位，那属于「平台允许他用高档」，
+// 不该被当成「只有免费额度」而锁死在初级档。只有 kind=daily 是
+// **平台每天固定发放的福利**，语义上明确「只够初级」。
+//
+// ## 为什么「没有任何 paid 批次」而不是「没有 paid 且没有 gift」
+//
+// 用户可能同时持有管理员送的 gift 和每日 daily。此时他仍然「没有花钱」，
+// 但 gift 可能带高档位 —— 那种情况下他确实能用高档（管理员授权）。
+// 所以判据精确到：**没有任何 paid 批次**才算「只有免费额度」。
+// 这个方向是保守的：宁可少锁，也不把管理员授权的高级档误锁掉。
+//
+// ## 返回 false 的常见情形
+//
+//   - 有 paid 包（买过额度包/月卡）
+//   - 一个包都没有（Active 为空）—— 那种情况由余额门拦截，不是本函数的职责
+func (s *GrantSet) OnlyDailyFree(now time.Time) bool {
+	act := s.Active(now)
+	if len(act) == 0 {
+		return false // 没有包 ≠ 只有免费包
+	}
+	for _, g := range act {
+		if g.IsPaid() {
+			return false
+		}
+	}
+	return true
+}
+
+// HasDailyFree 当前是否有可用的每日免费额度
+//
+// 与 OnlyDailyFree 的区别：本函数只问「有没有日额度」，
+// 不管他手上还有没有别的包。用于「日额度是否已用完」的提示文案。
+func (s *GrantSet) HasDailyFree(now time.Time) bool {
+	for _, g := range s.Active(now) {
+		if NormalizeGrantKind(g.Kind) == GrantKindDaily {
+			return true
+		}
+	}
+	return false
 }
 
 // PaidMaxTier 有效**付费**批次的最高档位（无付费包返回 -1）

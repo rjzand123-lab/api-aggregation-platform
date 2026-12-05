@@ -36,6 +36,11 @@ func (a *App) buildClient(row map[string]any) *Client {
 	// 把月卡带来的档位误判成「消耗额度包」。
 	c.PlanTierMask = a.TierPlanMask(*c.UserID)
 	c.TierLocked = keyTierLocked(row)
+	// 额度包用尽后的行为：默认 stop（用完即停），见 auth.go 的 GrantExhaustStop。
+	//
+	// 用 == 0 判定「停」而不是 == 1 判定「扣钱」：列缺失/脏数据时 intOf 返回 0
+	// → 判成停 → 不扣钱。方向偏保守，见字段注释。
+	c.GrantExhaustStop = intOf(row, "grant_exhaust_action") == 0
 
 	// 运行时生效掩码（**2026-12-04 最终口径：包可以临时解锁高级渠道**）
 	//
@@ -103,6 +108,43 @@ func (a *App) buildClient(row map[string]any) *Client {
 	if c.TierMask == 0 && c.KeyType != nil && *c.KeyType == KEYTypeRelay {
 		c.EffectiveTierMask |= 1 << 3
 	}
+	// 只有每日免费额度时**锁死在初级档**（2026-12-05 方案 A）。
+	//
+	// ## 需求原话
+	//
+	// 「只要检测到有这个包，且没有其他高级的包，就是没有付费买的包，
+	// 那就优先调用这个……只有没有付费的额度包，那么优先用初级模型额度包。」
+	//
+	// ## 规则
+	//
+	//	手上有 paid 包（买过额度包/月卡）→ 不限制，按密钥勾选照常走
+	//	手上没有任何 paid 包             → 掩码收窄到 bit0（只能调初级）
+	//
+	// ## 为什么收窄掩码而不是在计费侧拦
+	//
+	// 权限必须只有一个判定点（本函数算出的 EffectiveTierMask），计费侧
+	// 只回答「从哪个口袋出」。若在计费侧拦，用户会先成功调到高级模型、
+	// 再在扣费时报错 —— 那是「先发货再收钱」的错序，且用户已经消耗了
+	// 上游成本。
+	//
+	// ## 为什么只砍到 bit0 而不是清零
+	//
+	// 免费用户本来就该能调初级档（UserAllowedTierMask(0)=1）。清零会让
+	// 他连免费模型都调不到，与「每天送 1000 万额度」直接矛盾。
+	//
+	// ## 不会误伤管理员授权
+	//
+	// 判据是「没有任何 paid 包」，不是「没有 gift 包」。管理员手工发的
+	// 赠送包（gift）可以开高档位，那种情况下用户仍能用高档 —— 那是
+	// 平台明确给的授权。只有「一分钱没花」才被锁初级。
+	//
+	// 注意：月卡（PlanTierMask）是买来的，必然伴随 paid 语义，
+	// 但月卡本身不写进 user_extra_grant_batches。为不让「买了月卡却被锁初级」
+	// 出现，这里同时要求 PlanTierMask 为 0。
+	if c.PlanTierMask == 0 && a.UserGrantSet(*c.UserID).OnlyDailyFree(a.Now()) {
+		c.EffectiveTierMask &= 1 // 只留 bit0
+	}
+
 	// 专享（2026-11-27）：贡献者身份自动叠加，用户不可手动勾选/取消。
 	//
 	// 语义是「这条通道属于我」——能调用自己贡献的上游账号。它由
