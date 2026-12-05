@@ -36,6 +36,10 @@
 
 .shop-tab {
   flex: 1 1 auto;
+  /* min-width 在桌面是「别挤得太瘦」，在手机上反而成了溢出来源：
+     5 个标签 × 84px + gap + padding = 444px，375px 屏上放不下
+     （实测计算：444 > 375 - 32 内边距 = 343）。
+     窄屏用下面的媒体查询把它放开，桌面仍保底 84px。 */
   min-width: 84px;
   display: inline-flex;
   align-items: center;
@@ -109,4 +113,35 @@
 @keyframes shopFadeIn {
   from { opacity: 0; transform: translateY(4px); }
   to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ---------- 手机端（≤600px）：5 个标签挤进一屏 ----------
+
+   375px 屏减去 container 左右各 16px = 343px 可用。
+   5 个标签要平分这 343px，每个约 66px。
+
+   66px 放得下「初级」两个字（13px × 2 + 左右 padding）。
+   但放不下「免费可用」小标与数量徽标 —— 所以窄屏隐藏它们，
+   改为「选中项显示数量」。这是取舍：手机上先要能一眼看全 5 档，
+   细节信息点进去再看。
+
+   为什么不用横向滚动：横向滚动能放下全部内容，但用户看不到
+   「后面还有两个档位」——滚动条在移动端几乎不可见，表现出来就是
+   「最高档和余额档不见了」。5 个并列档位必须一屏可见。 */
+@media (max-width: 600px) {
+  .shop-tabs { gap: 2px; padding: 3px; }
+  .shop-tab {
+    flex: 1 1 0;
+    min-width: 0;          /* 关键：放开桌面保底宽度 */
+    padding: 9px 4px;
+    gap: 0;
+    font-size: 12.5px;
+  }
+  /* 窄屏隐藏「免费可用」小标与数量：挤不下，且会让文字被截断 */
+  .shop-tab-badge,
+  .shop-tab-n { display: none; }
+  /* 选中项用底部指示条替代数量，选中态依然明确（不只靠颜色） */
+  .shop-tab.is-on {
+    box-shadow: inset 0 -2px 0 0 var(--amber);
+  }
 }

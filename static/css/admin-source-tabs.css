@@ -92,7 +92,27 @@
   cursor: pointer;
 }
 
-/* 移动端：标签不压缩文字，改为横向滚动（tabs.md 通用要求） */
+/* ---------- 手机端（≤640px）：4 个标签平分一屏 ----------
+
+   桌面保底 96px，4 个 × 96 + gap + padding = 404px，
+   375px 屏上放不下（可用 343px）。
+
+   原先这里写的是 flex: 0 0 auto（保持自然宽度 + 横向滚动）。
+   但滚动条在手机上几乎不可见，表现出来就是「最高档那个 TAB 不见了」——
+   4 个并列档位必须一屏可见，否则用户以为只有三档。
+
+   改为 flex: 1 1 0 平分，每个约 82px，放得下「初级」「最高」两个汉字。
+   同时隐藏数量徽标（挤不下），改为选中项底部指示条。 */
 @media (max-width: 640px) {
-  .src-tab { flex: 0 0 auto; min-width: 0; }
+  .src-tabs { gap: 2px; padding: 3px; }
+  .src-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 9px 4px;
+    gap: 3px;
+    font-size: 12.5px;
+  }
+  /* 「初级（免费）」在窄屏缩成「初级」，括号说明靠 TAB 上的徽标表达 */
+  .src-tab .src-tab-n { display: none; }
+  .src-tab.is-on { box-shadow: inset 0 -2px 0 0 var(--amber); }
 }
