@@ -88,7 +88,20 @@ func (a *App) newPayOrderRow(userID, amount int, subject, productID string) (*Pa
 	if userID <= 0 {
 		return nil, payUserErr("未登录")
 	}
-	if err := ValidatePayAmount(amount); err != nil {
+	// 金额下限按「这笔单是什么」分流（2026-12-05 修正）
+	//
+	// 曾经这里无条件用 ValidatePayAmount（自助充值下限 1 元），后果是
+	// 商品价虽然放开了 0.01 元，**购买商品时仍被充值下限拦下**——
+	// 报「金额超出允许范围」，而那个错误看起来像是商品价格填错了。
+	//
+	// 两条链路的风险面本来就不同，共用校验是错的：
+	//
+	//	商品单：价格由管理员在后台设定，用户改不了 → 下限 0.01 元
+	//	充值单：任何登录用户都能触发，金额由用户自己填 → 下限 1 元
+	//
+	// 判据用 productID 是否为空（与「落不落 pay_orders.product_id」同源），
+	// 不另加一个 bool 参数——那会多一处可能与 productID 不一致的状态。
+	if err := validateOrderAmount(amount, productID != ""); err != nil {
 		return nil, err
 	}
 	if subject == "" {
