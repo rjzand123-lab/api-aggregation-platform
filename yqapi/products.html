@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/static/css/admin-layout-components.css">
 <link rel="stylesheet" href="/static/css/admin-layout-models.css?v=3">
 <link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=2">
+<link rel="stylesheet" href="/static/css/admin-products-plan-calc.css">
 <link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=2">
 <link rel="stylesheet" href="/static/css/admin-layout-split-pane.css">
 <link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css">
@@ -47,7 +48,11 @@
      util 先（另两个模块在顶层立即解构它的工具，晚一步就整块抛 TypeError），
      然后 form / list 各自独立，最后由 admin-products.js 主控调度。 -->
 <script src="/static/js/admin-products-util.js?v=7020a943"></script>
-<script src="/static/js/admin-products-form.js?v=634b1fcb"></script>
+<!-- 定价换算纯函数：前后台共用同一套公式，避免两边算出的结果漂移 -->
+<script src="/static/js/plan-pricing.js?v=68e76f67"></script>
+<!-- 售价 ↔ token 自动换算控件 -->
+<script src="/static/js/admin-products-plan-calc.js?v=7a82aed7"></script>
+<script src="/static/js/admin-products-form.js?v=387c11bb"></script>
 <script src="/static/js/admin-products-list.js?v=53fdde0d"></script>
 <script src="/static/js/admin-products-bulk.js?v=6c028dc6"></script>
 <script src="/static/js/admin-products.js?v=7d587006"></script>

@@ -103,6 +103,19 @@ window.AdminProductsForm = (() => {
               <label>token 总额度</label>
             </div>
             <p class="ff-hint">0 = 不限量；发货时写进额度包的 token_limit</p>
+
+            <!-- 自动换算（2026-12-06）：售价与 token 双向联动 -->
+            <div class="plan-calc" id="plan-calc">
+              <div class="plan-calc-row">
+                <button type="button" class="btn ghost sm" id="plan-fill-token">
+                  按售价算 token
+                </button>
+                <button type="button" class="btn ghost sm" id="plan-fill-price">
+                  按 token 算售价
+                </button>
+              </div>
+              <p class="plan-calc-out" id="plan-calc-out">—</p>
+            </div>
             <div class="ff">
               <input type="number" name="expire_days" min="0" max="3650"
                 value="${+d.expire_days || 0}" placeholder=" ">
@@ -139,6 +152,8 @@ window.AdminProductsForm = (() => {
       </div>`, false);
 
     bindKindSwitch();
+    // 售价 ↔ token 自动换算（实现在 admin-products-plan-calc.js）
+    if (window.AdminProductsPlanCalc) window.AdminProductsPlanCalc.bind();
 
     document.getElementById('prod-form').addEventListener('submit', async ev => {
       ev.preventDefault();
@@ -180,6 +195,7 @@ window.AdminProductsForm = (() => {
       } catch (e) { apiErr(e); }
     });
   }
+
 
   return { open };
 })();

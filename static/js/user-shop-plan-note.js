@@ -32,39 +32,33 @@
 window.ShopPlanNote = (() => {
   const { T } = window.WalletCtx;
 
-  // ---- 与后端同源的计算参数 ----
+  // ---- 计算基准委托给 plan-pricing.js ----
   //
-  // 2026-12-06 改用**峰谷均值**而不是峰价：
-  // 真实流量横跨高峰与空闲时段，只按峰价算会让用户觉得「买贵了」——
-  // 谷价正好是峰价的一半（见 price_rules.*_price_offpeak），
-  // 取均值才是全天候的真实均价。
-  //
-  // 注意是**同类项各自取均值**，不能把缓存价与输入价混起来平均：
-  // 缓存价 ¥0.032 与输入价 ¥1.6 量级差 50 倍，混算会得出荒谬的高价。
-  const PEAK = { in: 1.6, out: 6.4, cache: 0.032 };  // 峰价（元/百万 token）
-  const OFF = { in: 0.8, out: 3.2, cache: 0.016 };   // 谷价
-  const PRICE = {
-    in: (PEAK.in + OFF.in) / 2,       // 1.20
-    out: (PEAK.out + OFF.out) / 2,    // 4.80
-    cache: (PEAK.cache + OFF.cache) / 2, // 0.024
-  };
-  const HIT = 0.90;        // 缓存命中率
-  const OUT_RATIO = 0.0055; // 输出占输入比例
-  const CACHE_DIV = 10;    // 缓存按 1/10 计入额度（TokenPlanTokens）
+  // 公式必须只有一份：后台建包按 A 算、用户端按 B 显示，两者漂移后
+  // 用户按页面上的算式验算会与真实扣费对不上，信任一次性崩塌。
+  // plan-pricing.js 是纯函数模块，前后台共用。
+  const P = window.PlanPricing;
+
+  // 常量转发：本文件其余部分（文案里的峰价/谷价展示）仍需要它们
+  const PEAK = P ? P.PEAK : { in: 1.6, out: 6.4, cache: 0.032 };
+  const OFF = P ? P.OFF : { in: 0.8, out: 3.2, cache: 0.016 };
+  const PRICE = P ? P.AVG : { in: 1.2, out: 4.8, cache: 0.024 };
+  const HIT = P ? P.HIT : 0.90;
+  const OUT_RATIO = P ? P.OUT_RATIO : 0.0055;
 
   /** 每百万原始 token 的实际成本（元） */
   function costPerMillionRaw() {
-    return (1 - HIT) * PRICE.in + HIT * PRICE.cache + OUT_RATIO * PRICE.out;
+    return P ? P.costPerMillionRaw() : 0;
   }
 
   /** 每 1 个原始 prompt token 折成多少计费 token */
   function billingRatio() {
-    return (1 - HIT) + OUT_RATIO + HIT / CACHE_DIV;
+    return P ? P.billingRatio() : 0;
   }
 
   /** 按量付费折合「每百万计费 token」多少钱 */
   function paygPerMillionBilling() {
-    return costPerMillionRaw() / billingRatio();
+    return P ? P.paygPerMillionBilling() : 0;
   }
 
   /** 金额格式化（分 → 元） */
