@@ -57,9 +57,18 @@ func (a *App) CreatePayOrderWithProduct(userID, productID int, notifyURL string)
 	if affected == 0 {
 		return nil, ErrProductSoldOut
 	}
+	// 实付价按**用户档位**调整（2026-12-05）：同一个额度包，初级用户买
+	// 「最高档包」要付跨 3 档的价（×2.0），最高档用户买就是原价。
+	// 理由见 productprice.go 文件头：这与他按量付费调最高档要多付的倍率
+	// 是同一件事，价格理应一致，否则「买包」比「直接调」还便宜，
+	// 等于用买包绕开跨档加价。
+	//
+	// 价格仍然**只来自数据库 + 服务端计算**，不接受前端传的金额
+	// （见本文件头的安全说明）。
+	payAmount := a.ProductPriceFor(userID, product)
 	// 订单标题用商品名：它会出现在支付平台的收银台与用户账单上，
 	// 「高级月卡」比「余额充值」更能让用户确认自己买对了东西
-	order, err := a.newPayOrderRow(userID, product.PriceFen, product.Name,
+	order, err := a.newPayOrderRow(userID, payAmount, product.Name,
 		itoa(product.ID))
 	if err != nil {
 		// 建单失败必须把刚占的库存还回去，否则这份货永远卡在「已售出」状态

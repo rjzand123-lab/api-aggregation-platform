@@ -8,11 +8,64 @@
 // 属于经营信息，不该出现在用户页面。
 package httpsrv
 
-import "net/http"
+import (
+	"aiapigo/internal/app"
+	"net/http"
+	"strconv"
+)
+
+// productQuote 组装单个商品的完整报价（含可自证字段）
+//
+// ## 为什么单独一个函数
+//
+// 用户端的「对比」不是一句文案，而是一组必须能互相验证的数字：
+//
+//	pay_fen              这次你要付多少（按你的档位算过）
+//	unit_price           折算单价（元/百万计费 token）
+//	payg_unit_price      不买包、走按量付费的等效单价
+//	save_percent         买包比按量付费省百分之几
+//	raw_token_estimate   额度约合多少原始 token
+//
+// 任何一项算错，用户拿去问 AI 一验就露馅，比不给更糟。
+// 所以这些数全部由后端算，前端只负责展示（见 app/productquote.go）。
+func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billing string) map[string]any {
+	unit := app.ProductUnitPrice(payFen, p.TokenLimit)
+	// 按量付费单价只对带档位的商品有意义：topup 没有档位概念
+	paygUnit := 0.0
+	savePct := 0
+	if p.Kind != app.ProductKindTopup && p.TierMask != 0 {
+		productTier := app.SingleTierOf(p.TierMask)
+		userTier := s.App.ProductUserTier(uid)
+		paygUnit = s.App.PayAsYouGoUnitPrice(productTier, userTier)
+		if paygUnit > 0 && unit > 0 {
+			savePct = int((1 - unit/paygUnit) * 100)
+		}
+	}
+	return map[string]any{
+		"id":        p.ID,
+		"name":      p.Name,
+		"kind":      p.Kind,
+		"channel":   channel,
+		"billing":   billing,
+		"price_fen": p.PriceFen,
+		"pay_fen":   payFen,
+		"stock":     p.Stock,
+		"sold":      p.Sold,
+		"expire_days": p.ExpireDays,
+		"tier_mask":   p.TierMask,
+		"token_limit": p.TokenLimit,
+		"unit_price":  unit,
+		"payg_unit_price": paygUnit,
+		"save_percent":    savePct,
+		"raw_token_estimate": int64(float64(p.TokenLimit) * app.PlanRawTokenEstimate()),
+		"remark":   p.Remark,
+		"sold_out": p.Stock <= 0,
+	}
+}
 
 // userProductsHandler 路由适配器（签名收窄到本域需要的参数）
-func userProductsHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session, _ map[string]any) {
-	s.userProductsPublic(w, r)
+func userProductsHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session, user map[string]any) {
+	s.userProductsPublic(w, r, appInt(user, "id"))
 }
 
 // planKindLabel 商品类型 → 用户能看懂的通道名（2026-12-05）
@@ -46,7 +99,9 @@ func planKindLabel(kind string) (channel, billing string) {
 //
 // 下架（enabled=0）的商品不返回：下架就是「不让卖了」，
 // 与「卖完了」是两件事，前者不该让用户看到。
-func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request) {
+// uid 用于按等级定价（见 app/productprice.go）。为 0 时按初级档算价——
+// 这是「先按最贵算」的安全方向，不会给未登录用户一个不该有的折扣。
+func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request, uid int) {
 	list, err := s.App.ProductsPublic()
 	if err != nil {
 		apiErr(w, "读取商品失败", 500)
@@ -55,30 +110,27 @@ func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request) {
 	items := make([]map[string]any, 0, len(list))
 	for _, p := range list {
 		channel, billing := planKindLabel(p.Kind)
-		items = append(items, map[string]any{
-			"id":          p.ID,
-			"name":        p.Name,
-			"kind":        p.Kind,
-			// 通道名与计费方式：用户端的「对比」就是靠这两行文字，
-			// 而不是靠商品名去猜（见 planKindLabel 的说明）。
-			"channel": channel,
-			"billing": billing,
-			"price_fen":   p.PriceFen,
-			"stock":       p.Stock,
-			"token_limit": p.TokenLimit,
-			"expire_days": p.ExpireDays,
-			"tier_mask":   p.TierMask,
-			"sold":        p.Sold,
-			// remark 是管理员在后台填的商品描述（2026-12-04）。
-			// 用户端展示什么渠道、什么卖点，一律由这里给，
-			// **前端不硬编码任何渠道名或话术**——渠道会变，
-			// 写死在前端等于每次换渠道都要改代码 + 清缓存。
-			"remark": p.Remark,
-			// sold_out 是给前端的显式信号：让它不必依赖「stock==0」这个
-			// 隐含约定。约定写在前端，将来后端改口径就悄悄失效；
-			// 写成一个字段，两边改起来都看得见。
-			"sold_out": p.Stock <= 0,
-		})
+		// 实付价按当前登录用户的档位算（2026-12-05）：同一个包，
+		// 初级用户买「最高档包」要付 ×2.0，最高档用户买是原价。
+		// 列表必须直接给「他要付的价」，不能只给基准价让前端自己乘——
+		// 用户看到「9.9 元」下单却扣 19.8，那就是误导性定价。
+		payFen := s.App.ProductPriceFor(uid, &p)
+		items = append(items, s.productQuote(uid, p, payFen, channel, billing))
 	}
-	apiOK(w, map[string]any{"items": items})
+	// 换算依据随列表一起下发：用户拿这个数就能自己复算，
+	// 不必去猜「计费 token 和原始 token 怎么换算」（见 app/productquote.go）。
+	//
+	// 命中率与倍数都取自 app 包，**不在这里写死**：写死的话改了估算参数
+	// 页面说明就会与实际算额度用的口径不一致，而用户正是按这行说明复算的。
+	apiOK(w, map[string]any{
+		"items": items,
+		"estimate": map[string]any{
+			"cache_hit":    app.PlanEstimateCacheHit(),
+			"raw_per_bill": app.PlanRawTokenEstimate(),
+			"note": "额度按「计费 token」计：未命中输入 + 输出 + 缓存命中/10。" +
+				"按该命中率估算，1 计费 token 约合 " +
+				strconv.FormatFloat(app.PlanRawTokenEstimate(), 'f', 2, 64) +
+				" 个原始 token。",
+		},
+	})
 }

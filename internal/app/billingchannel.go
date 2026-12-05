@@ -122,11 +122,41 @@ func (a *App) PickBillingChannel(c *Client) BillingChannel {
 const tokenPlanCacheDivisor = 10
 
 // TokenPlanTokens 见上方说明
+//
+// ## 2026-12-05 修复：cached 被算了两次
+//
+// 旧实现是 `Prompt + Completion + Cached/10`，但 **Prompt 已经包含 Cached**
+// （证据：BillingCost 里 `cached := minInt(prompt, cached)`，见
+// billing_part2.go:235）。于是缓存命中的 token 既算进 Prompt 全量，
+// 又额外加了一次 Cached/10。
+//
+// 实测影响（90% 命中、输出占 0.55%）：
+//
+//	旧口径  每百万原始 token → 1.096 百万「计费 token」
+//	正确口径 每百万原始 token → 0.196 百万「计费 token」
+//	虚增 460%
+//
+// 后果是用户买的包额度凭空少 5 倍——买「1 亿 token」实际只能用到
+// 1.83 亿原始 token，而不是 5.11 亿。按 90% 命中率定价时这个偏差
+// 会让所有商品的额度标定全错。
+//
+// 现在与 BillingCost 完全同口径：**未命中输入 + 输出 + 缓存/10**。
 func TokenPlanTokens(u Usage) int64 {
 	if u.Prompt <= 0 && u.Completion <= 0 && u.Cached <= 0 {
 		return 0
 	}
-	n := int64(u.Prompt) + int64(u.Completion) + int64(u.Cached)/tokenPlanCacheDivisor
+	// 未命中输入 = Prompt - Cached，与 BillingCost 的 (prompt-cached) 同源。
+	// 钳到 0：脏数据里 Cached 可能大于 Prompt（上游改字段口径时会出现），
+	// 不钳会算出负的未命中量，把额度「倒赚」回去。
+	cached := int64(u.Cached)
+	if cached < 0 {
+		cached = 0
+	}
+	uncached := int64(u.Prompt) - cached
+	if uncached < 0 {
+		uncached = 0
+	}
+	n := uncached + int64(u.Completion) + cached/tokenPlanCacheDivisor
 	if n < 0 {
 		// 脏数据（负 token）不得变成「倒赚额度」
 		return 0
