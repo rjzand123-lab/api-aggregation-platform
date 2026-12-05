@@ -7,19 +7,19 @@
 
    ## 为什么 TAB 状态不放在 URL
 
-   商城是「逛一下决定买什么」的页面，用户很少需要分享「我在高级 TAB」。
-   放 URL 要处理 pushState/popstate，还要防后退键把 TAB 跳乱；
-   收益是零，成本是一堆边界情况。用内存变量即可。
+   商城是「逛一下决定买什么」的页面，用户很少要分享「我在高级 TAB」。
+   放 URL 要处理 pushState/popstate 与后退键，收益为零、成本一堆边界情况。
    ============================================================ */
 (function () {
   'use strict';
 
   const S = window.UserShop;
+  // W = WalletCtx：余额用它 money（接受元），与 S.money（分→元）区分
+  const W = window.WalletCtx;
   const view = document.getElementById('shop-view');
   if (!view || !S) return;
 
-  // 当前 TAB 与已拉到的商品（切 TAB 不重新请求）
-  let curTab = 'tier1';
+  let curTab = 'tier1';  // 切 TAB 不重新请求
   let allItems = [];
   let groups = {};
 
@@ -27,16 +27,21 @@
     if (window.App && App.flash) App.flash((e && e.message) || '操作失败', true);
   }
 
-  /** 余额条：买之前先让用户知道自己有多少钱，避免点了才发现不够 */
+  /**
+   * 余额条
+   *
+   * 单位陷阱（2026-12-05 修）：不能用 S.money（分→元），wallet.balance
+   * 本身就是元。曾用错，100.21 元被再除 100 显示成「¥1.00」。
+   * 商品价格 price_fen 是分，那里用 S.money 才对。
+   */
   function balanceHTML(bal) {
     return '<div class="shop-balance">'
-      + '<span>当前余额 <b>¥' + S.money(bal) + '</b></span>'
+      + '<span>当前余额 <b>¥' + W.money(bal, 2) + '</b></span>'
       + '<a href="wallet.html">去钱包充值 →</a>'
       + '</div>';
   }
 
-  // TAB 条的 HTML 在 user-shop.js（纯格式化模块）：它与商品卡一样是
-  // 「给定数据产出 HTML」，没有状态、不发请求。
+  // TAB 条 HTML 在 user-shop.js（纯格式化模块，无状态、不发请求）
 
   /**
    * 自定义金额充值（只在「余额」TAB 出现）
