@@ -17,13 +17,32 @@
 //	③ 记账必须归属到具体密钥：消耗要能回答「哪把密钥在花这份额度」
 package usergrant
 
-// DeductMode 使用额外额度时的扣费模式
+// DeductMode 使用额外额度时的价格系数模式
 //
-// 需求明确三种，默认半价（DeductHalf）：
+// ## 它不决定「扣多少钱」，只决定「记多少账」（2026-12-06 澄清）
 //
-//	DeductFree  不扣余额（纯白送）
-//	DeductFull  照常扣全价
-//	DeductHalf  只扣一半（按模型原价的 0.5 结算，峰谷按各自时段单价）
+// 走 Token Plan 通道时**根本不扣余额**（见 app/billingchannel.go 的
+// PickBillingChannel 与 logging_part3.go 的分流）：额度包用一分少一分，
+// 用完为止。这一点由通道选择决定，与 DeductMode 无关。
+//
+// 那这个系数影响什么？只有一处——密钥的金额封顶累计：
+//
+//	quota_used += charged        // charged = 原价 × 系数
+//
+// 所以系数 < 1 会让「这把密钥累计花了多少钱」被算少，用户能跑更多量
+// 才触顶。它调的是封顶的宽严，不是钱包的厚薄。
+//
+// ## 为什么默认改成 DeductFull（2026-12-06）
+//
+// 原本默认 DeductHalf。既然这条链路不扣钱，半价就失去了「让利」的
+// 语义，只剩一个副作用：**封顶失真 50%**——用户设了「累计 ¥10 封顶」，
+// 实际要跑出 ¥20 的价值才停。这不是让利，是让封顶这个保护机制失效。
+//
+// 三种取值保留，含义如下：
+//
+//	DeductFree  系数 0   封顶完全不累计（等于关掉封顶）
+//	DeductFull  系数 1   封顶按真实价值累计（默认，唯一正确的封顶口径）
+//	DeductHalf  系数 0.5 封顶按半价累计（历史值，存量数据仍在用）
 type DeductMode int
 
 const (
@@ -32,26 +51,33 @@ const (
 	DeductHalf DeductMode = 2
 )
 
-// DefaultDeductMode 默认扣费模式（需求指定：默认半价）
-const DefaultDeductMode = DeductHalf
+// DefaultDeductMode 默认模式
+//
+// 2026-12-06 从 DeductHalf 改为 DeductFull：Token Plan 通道不扣余额，
+// 系数只影响密钥封顶累计，半价会让封顶失真一半。
+const DefaultDeductMode = DeductFull
 
 // DefaultExpireDays 新建额外额度时的默认有效期天数（需求指定：默认 7 天）
 const DefaultExpireDays = 7
 
 // DeductModeName 扣费模式展示名
+// DeductModeName 模式的展示名
+//
+// 措辞避开「扣费」二字：Token Plan 通道不扣余额，叫「扣费」会让用户
+// 以为在花他的钱包。这里描述的是**封顶记账口径**。
 func DeductModeName(m DeductMode) string {
 	switch m {
 	case DeductFree:
-		return "不扣余额"
+		return "不累计封顶"
 	case DeductFull:
-		return "照常扣费"
+		return "按实价累计"
 	case DeductHalf:
-		return "半价扣费"
+		return "按半价累计"
 	}
-	return "半价扣费"
+	return "按实价累计"
 }
 
-// NormalizeDeductMode 宽松解析扣费模式（越界回落到默认半价）
+// NormalizeDeductMode 宽松解析模式（越界回落到默认）
 func NormalizeDeductMode(v int) DeductMode {
 	switch DeductMode(v) {
 	case DeductFree, DeductFull, DeductHalf:
@@ -60,18 +86,26 @@ func NormalizeDeductMode(v int) DeductMode {
 	return DefaultDeductMode
 }
 
-// RateFactor 扣费模式对应的价格系数
+// RateFactor 模式对应的价格系数
 //
-// 与等级折扣叠加时取**两者较低值**（需求：取最低值，不叠加相乘）。
+// ## 这个系数乘在哪（决定它的实际影响范围）
+//
+// charged = 原价 × 系数，而 charged 在 Token Plan 通道里只用于
+// 密钥封顶累计（quota_used）。**不从用户余额扣钱**。
+//
+// 与等级折扣叠加时取两者较低值（等级折扣目前恒为 1.0，见 level.go）。
 func (m DeductMode) RateFactor() float64 {
 	switch m {
 	case DeductFree:
 		return 0
 	case DeductFull:
 		return 1
-	default:
+	case DeductHalf:
 		return 0.5
 	}
+	// 未知值按 1（照常）而不是 0.5：半价会让封顶失真一半，
+	// 脏数据不该让保护机制悄悄失效
+	return 1
 }
 
 // Grant 一份用户额外额度记录（对应 user_extra_grant_batches 一行）

@@ -2,13 +2,12 @@
    用户端 · 购买商品页主控（user-shop-page.js）
 
    只做三件事：拉数据 → 渲染 TAB 与卡片 → 绑定购买点击。
-   卡片 HTML 与格式化在 user-shop.js（纯函数），
-   支付弹窗在 user-wallet-shop-pay.js（复用，不重写）。
+   卡片 HTML 在 user-shop.js，支付弹窗在 user-wallet-shop-pay.js，
+   额度包说明在 user-shop-plan-note.js。
 
-   ## 为什么 TAB 状态不放在 URL
-
-   商城是「逛一下决定买什么」的页面，用户很少要分享「我在高级 TAB」。
-   放 URL 要处理 pushState/popstate 与后退键，收益为零、成本一堆边界情况。
+   TAB 状态不放 URL：商城是「逛一下决定买什么」，用户很少分享
+   「我在高级 TAB」，放 URL 要处理 pushState/popstate 与后退键，
+   收益为零、成本一堆边界情况。
    ============================================================ */
 (function () {
   'use strict';
@@ -46,12 +45,8 @@
   /**
    * 自定义金额充值（只在「余额」TAB 出现）
    *
-   * 为什么放在预设商品卡**之前**：预设是「10/50/100/500」这类快捷选择，
-   * 而自定义是「我要充别的数」——用户进余额 TAB 多半已经想好金额，
-   * 把它放在预设上方少一次滚动。预设卡片仍在，两者并存不互斥。
-   *
-   * 模块缺失时返回空串而不是报错：自定义充值只是补充入口，
-   * 缺了它预设商品照样能买，不该让整个 TAB 白屏。
+   * 放在预设商品卡之前：用户进余额 TAB 多半已想好金额，少一次滚动。
+   * 模块缺失时返回空串：自定义充值只是补充入口，缺了它预设商品照样能买。
    */
   function customHTML(isTopup) {
     if (!window.UserShopCustom) return '';
@@ -68,19 +63,24 @@
     const body = items.length
       ? '<div class="shop-grid">' + items.map(S.cardHTML).join('') + '</div>'
       : '<div class="shop-empty">这一档暂时没有在售商品</div>';
+    // 额度包说明与价格对照：只挂在额度包档位，充值档不显示
+    // （充值不产生额度包，包内折算对充值用户是噪音）
+    const note = (curTab !== 'topup' && items.length && window.ShopPlanNote)
+      ? window.ShopPlanNote.cardHTML(items)
+      : '';
     return '<div class="shop-panel" role="tabpanel">'
       + (t.hint ? '<p class="shop-hint">' + S.esc(t.hint) + '</p>' : '')
       + customHTML(curTab === 'topup')
       + body
+      + note
       + '</div>';
   }
 
   /**
-   * 绑定自定义充值的输入与提交
+   * 绑定自定义充值
    *
-   * 必须**每次重绘后重新绑**：renderBody 用 outerHTML 替换了面板节点，
-   * 旧节点上的监听器随节点一起被丢弃（与购买按钮的委托绑定不同——
-   * 那个绑在容器 #shop-view 上，容器没被替换）。
+   * 必须每次重绘后重新绑：renderBody 用 outerHTML 替换了面板节点，
+   * 旧监听器随节点一起被丢弃（购买按钮的委托绑在 #shop-view 上，不受影响）。
    */
   function bindCustom() {
     if (window.UserShopCustom) window.UserShopCustom.bind(load);
@@ -89,9 +89,9 @@
   /**
    * 渲染（TAB 条 + 当前面板）
    *
-   * 购买点击用**委托绑在容器上，且只绑一次**（见文件底部）。
-   * 曾经写成每次 render 都 addEventListener，刷新三次后点一下会弹三个窗口——
-   * 因为旧监听器没有随 innerHTML 消失（容器本身没被替换）。
+   * 购买点击用委托绑在容器上且只绑一次：曾写成每次 render 都
+   * addEventListener，刷新三次后点一下会弹三个窗口（容器没被替换，
+   * 旧监听器不会消失）。
    */
   function render(bal) {
     const empty = !allItems.length;

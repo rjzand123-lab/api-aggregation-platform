@@ -75,7 +75,10 @@ const WalletGrants = (() => {
       '<div class="muted" style="font-size:12px;">' + expireTxt + '</div>' +
       '</div>' +
       progressBar(b) +
-      '<div class="hint" style="margin:4px 0 0;">使用此额度时按「' + T(b.deduct_name) + '」结算</div>' +
+      // 说明清楚：额度包不扣余额，这里的口径只影响密钥封顶记账。
+      // 不写这句的话，用户看到「按实价累计」会以为在扣他的钱包。
+      '<div class="hint" style="margin:4px 0 0;">使用本额度期间<b>不扣账户余额</b>，'
+        + '只消耗包内 token。密钥封顶按「' + T(b.deduct_name) + '」记账。</div>' +
       '</div>';
   }
 
