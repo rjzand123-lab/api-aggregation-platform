@@ -10,6 +10,9 @@ package httpsrv
 var adminHandlersPart2 = map[string]adminRoute{
 	// —— 日志 ——
 	"logs":        {h: (*Server).adminLogs, ro: true},
+	// 订单列表（2026-12-05）：只读 pay_orders，不写库、不打平台。
+	// 手动「同步查单」是另一条路由——列表页刷新不该有副作用。
+	"pay_orders": {h: adminPayOrdersHandler, ro: true},
 	"logs_purge":  {h: (*Server).adminLogs},
 	"log_payload": {h: (*Server).adminLogs, ro: true},
 

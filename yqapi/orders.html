@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>订单管理 - API聚合网站管理后台</title>
+<script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=3">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=2">
+<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=2">
+<link rel="stylesheet" href="/static/css/admin-layout-split-pane.css">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=10">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=2">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css">
+<link rel="stylesheet" href="/static/css/app.css?v=8">
+<link rel="stylesheet" href="/static/css/admin-pay-orders.css">
+<link rel="stylesheet" href="/static/css/mobile.css">
+<link rel="stylesheet" href="/static/css/mobile-content.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar" data-sidebar="admin"></aside>
+
+  <div class="main">
+    <div class="maintop">
+      <span class="maintop-title">订单管理</span>
+      <div class="maintop-right"><b>管理端</b><a class="logout" href="#" id="logout-btn">退出</a></div>
+    </div>
+    <div class="container" id="app-view"><div class="loading">加载中…</div></div>
+  </div>
+</div>
+
+<script src="/static/js/sidebar-data.js?v=d516d6eb"></script>
+<script src="/static/js/sidebar-render.js?v=aff6be36"></script>
+<script src="/static/js/sidebar.js?v=0a36c0b1"></script>
+<script src="/static/js/common.js?v=9e30b11d"></script>
+<script src="/static/js/common-modal.js?v=91a1c269"></script>
+<script src="/static/js/common-theme.js?v=7e9b6bed"></script>
+<script src="/static/js/api.js?v=8c600cbe"></script>
+<script src="/static/js/admin-common.js?v=26d8e1f3"></script>
+<!-- 渲染是纯函数模块（无副作用），必须先于主控加载 -->
+<script src="/static/js/admin-pay-orders-render.js?v=26103e29"></script>
+<script src="/static/js/admin-pay-orders.js?v=36ce70ba"></script>
+<script src="/static/js/table-scroll.js?v=2a91b53d"></script>
+</body>
+</html>

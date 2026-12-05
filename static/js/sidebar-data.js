@@ -53,6 +53,9 @@
         // 商品（2026-12-03）：用户端「购买」区块的货源。放在「卡密」旁边，
         // 两者都是「用户拿钱换额度」的入口，相邻便于对照
         { href: 'products.html', label: '商品', icon: 'tokens' },
+        // 订单是支付单据（用户付了哪一笔、平台单号、发货结果），
+        // 与「卡密」和「钱包流水」都不同，单独一页
+        { href: 'orders.html', label: '订单', icon: 'price' },
         { href: 'redeem.html', label: '卡密', icon: 'redeem' },
 
         { section: '运维' },
