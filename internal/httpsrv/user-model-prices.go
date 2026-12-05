@@ -53,7 +53,17 @@ import (
 //	  }]
 //	}
 func (s *Server) userModelPrices(w http.ResponseWriter, r *http.Request, user map[string]any) {
-	level := appInt(user, "level")
+	// 基准档位 = 该用户密钥的生效档位（0..3），**不是 users.level**（只有 0/1）。
+	//
+	// 2026-12-05：计费侧已改成 app.ClientTierLevel（密钥档位），本页若还用
+	// users.level 算倍率，用户会看到「页面说 ×1.0、账单却是 ×2.0」——
+	// 这正是这个接口存在的意义所反对的事（见文件头：把原价摆在用户面前
+	// 让他自己乘，是最容易被投诉成乱收费的做法）。
+	//
+	// 复用钱包页的 walletUserLevel：两处展示口径必须同源，
+	// 否则同一个用户在钱包页和价格页会看到两套倍率。
+	uid := appInt(user, "id")
+	level := s.walletUserLevel(uid)
 	if level < 0 {
 		level = 0
 	}

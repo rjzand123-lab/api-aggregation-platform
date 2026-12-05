@@ -12,6 +12,7 @@ source_files:
     - internal/httpsrv/anthropicfail.go
     - internal/httpsrv/chat_part2.go
     - internal/app/logging_part3.go
+    - internal/app/logging_cost.go
     - internal/app/response.go
 ---
 

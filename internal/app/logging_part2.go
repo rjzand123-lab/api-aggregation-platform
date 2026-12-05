@@ -6,7 +6,21 @@ import (
 )
 
 // LogRequest 写请求日志并更新各类计数
-func (a *App) LogRequest(p LogParams) {
+//
+// 返回新插入的 request_logs.id（0 = 写入失败）。
+//
+// **为什么必须返回 id**（2026-12-05）：cost 列原先没有任何写入点——
+// 扣费发生在 LogRequest 之后（需要 request_log_id 关联余额流水），
+// 而 BillingCharge 拿到的是调用方传进去的 0，于是 request_logs.cost
+// 永远是默认值 0.000000。实测生产库 3541 条日志 SUM(cost)=0，
+// 而 balance_logs 有 22442 笔、合计 -327 元，两者完全对不上：
+// 钱包「消费去向」按档位拆分、按模型算成本全部归零，
+// 定价决策没有任何数据支撑。
+//
+// 所以由本函数把 id 交回去，BillingCharge 再用它回写 cost。
+// 调用方必须在**同一个 goroutine 内**先 LogRequest 再 BillingCharge，
+// 否则 UPDATE 会跑在 INSERT 之前（行还不存在，影响 0 行，静默丢失）。
+func (a *App) LogRequest(p LogParams) int64 {
 	// 载荷落盘/降级决策见 logging_payload.go 的 resolvePayload
 	dbBody, dbErrBody, payloadPath, parts := a.resolvePayload(p)
 
@@ -95,7 +109,7 @@ func (a *App) LogRequest(p LogParams) {
 		// 日志失败不能影响响应，但绝不能静默：这条曾被吞掉，导致
 		// 「请求全成功、日志全没有」，排查时完全看不出原因。
 		log.Printf("[log] 请求日志写入失败（不影响本次响应）：%v", err)
-		return
+		return 0
 	}
 
 	// 分段正文（落盘降级且单段超限时）：日志行插入后写，需要 log_id 关联
@@ -138,4 +152,5 @@ func (a *App) LogRequest(p LogParams) {
 	if p.SourceKey != nil {
 		a.sourceKeyCount(intOf(p.SourceKey, "id"), p.Success, p.HTTP)
 	}
+	return insertID
 }

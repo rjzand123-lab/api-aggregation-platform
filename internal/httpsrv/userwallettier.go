@@ -30,19 +30,46 @@ func (s *Server) walletSpendTiers(uid int, todayStart, monthStart string) map[st
 	}
 }
 
-// walletUserLevel 读用户等级（users.level），读不到按 0（初级）处理。
+// walletUserLevel 该用户**跨档倍率的基准档位**（0..3），读不到按 0 处理。
+//
+// ## 2026-12-05 改造：基准从 users.level 换成密钥档位
+//
+// 计费侧（app.ClientTierLevel）已经改成「密钥生效档位」，钱包页若还用
+// users.level（只有 0/1）反算，会出现两个错：
+//
+//	① 用户的 cross_tier 标记与真实扣费口径不一致
+//	② 倍率反算出来的 Factor 与账单里的实际倍率对不上，
+//	   用户看到「标记说跨档、金额却没加价」或反过来
+//
+// 所以这里取「该用户所有密钥里最高的那个生效档位」：
+//
+//	生效档位 = key_tiers | 有效额度包档位     （与 buildClient 同口径）
+//
+// 取最高而不是逐把密钥算：钱包是用户级视图，而倍率是密钥级的。
+// 用户有多把不同档位的密钥时，用最高档当基准是**对用户有利**的方向
+// （倍率更低、更少显示「你被加价了」）——展示口径宁可少报加价，
+// 也不能凭空多报一个用户其实没付的金额。
 //
 // 为什么要容错而不是报错：等级只影响「是否标记为跨档」这一展示语义，
 // 不影响任何金额（金额全部来自流水）。为了一个展示字段让整个钱包接口
-// 失败是不划算的——读不到就按最低等级，用户看到的是「有跨档提示」，
-// 方向上是多提示而不是隐瞒。
+// 失败是不划算的——读不到就按最低档，方向上是多提示而不是隐瞒。
 func (s *Server) walletUserLevel(uid int) int {
 	if uid <= 0 {
 		return 0
 	}
-	row, err := s.App.DB.QueryRow("SELECT level FROM users WHERE id = ? LIMIT 1", uid)
-	if err != nil || row == nil {
+	rows, err := s.App.DB.Query(
+		"SELECT key_tiers, key_type FROM client_keys WHERE user_id = ?", uid)
+	if err != nil {
 		return 0
 	}
-	return intOfAny(row, "level")
+	extra := s.App.UserExtraTierMask(uid)
+	best := 0
+	for _, row := range rows {
+		// KeyTierMask 负责 key_tiers 缺失时按 key_type 兜底推导
+		mask := app.KeyTierMask(row) | extra
+		if lv := app.SingleTierOf(mask); lv > best {
+			best = lv
+		}
+	}
+	return best
 }

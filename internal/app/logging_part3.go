@@ -94,6 +94,17 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 		usedExtra = false
 	}
 
+	// 先把「这次按原价值多少钱」写进 request_logs。
+	//
+	// **必须在所有 return 之前做**（2026-12-05 修）：cost 列原先没有任何
+	// 写入点，生产库 3541 条日志 SUM(cost)=0 而余额流水有 -327 元，
+	// 导致按档位/按模型的成本统计全部归零，定价无从依据。
+	//
+	// 写的是 cost（原价）而不是 charged（实收）：cost 的语义是
+	// 「这次调用值多少钱」，用于成本追溯；实收金额在 balance_logs 里。
+	// 两条通道都要写——Token Plan 通道不扣余额，但照样消耗了上游成本。
+	a.writeRequestLogCost(requestLogID, cost)
+
 	if cost <= 0 {
 		// 价格算出来是 0：不写余额流水（0 元流水会让账目里充满无意义记录），
 		// 但仍计 token 用量，保证额度不会被零价模型绕过。

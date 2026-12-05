@@ -20,16 +20,33 @@
 // 同为跨 2 档却取值不同的特例。
 package app
 
-// crossTierFactors 跨档数 → 价格倍率（**2026-12-04 起全部为 1.0**）
+// crossTierFactors 跨档数 → 价格倍率（**2026-12-05 恢复**）
 //
-// 保留这个数组而不是删掉，唯一用途是给 CrossTierFactorTable 生成
-// 「倍率说明」的前端数据。数组长度仍是 4（跨 0..3 档），因为档位本身
-// 还有 4 档；只是每一档的系数都是 1.0，即「不因跨档加价」。
+// 下标 = 跨了几档（0..3），值 = 价格倍率。
 //
-// 为什么留着全 1.0 的数组而不是返回空表：前端 usergrantview.go 与
-// 用户端文档页都在渲染这张表，返回空表会让那些页面出现空白区块；
-// 而「全部原价」是一句用户看得懂、也不会误解的话。
-var crossTierFactors = []float64{1.0, 1.0, 1.0, 1.0}
+// ## 为什么恢复（需求方 2026-12-05 原话）
+//
+// 「免费用户用高级别的要么按量付费多倍花费，要么走额度包；我们从档位
+// 上面下手，直接赚一波肥的，他想要赚回来就必须超过这个使用价格」。
+//
+// ## 与 2026-12-04 那次取消的关系
+//
+// 上次取消的理由是**价格歧视**：同一个模型，免费用户 ×2.0、付费用户 ×1.0，
+// 用户能看出「这不是成本，是逼我买包」。那个判断在当时是对的——因为
+// 当时的基准是 users.level，而 level 只有 0/1，所谓「免费 vs 付费」
+// 就是「没付钱 vs 付了钱」，确实是身份歧视。
+//
+// 现在的基准换成了**密钥生效档位**（0..3），倍率表达的不再是
+// 「你穷所以你贵」，而是「你调的这一档比你手上那一档贵」——
+// 这是**产品差异**，用户可以靠「买更高档位的包」把它消掉，
+// 而且档位是明码标价的商品。可购买的身份差异不是歧视。
+//
+// ## 取值依据
+//
+// 1.0 / 1.3 / 1.6 / 2.0：与旧表一致，用户端文档页与倍率说明表
+// （CrossTierFactorTable）不用改口径。跨 3 档 ×2.0 意味着
+// 「初级密钥调最高档源」付双倍——这就是档位包的卖点。
+var crossTierFactors = []float64{1.0, 1.3, 1.6, 2.0}
 
 // CrossTierFactor 某用户等级调用某档位时的跨档倍率
 //
@@ -46,39 +63,15 @@ func CrossTierFactor(userLevel, targetTier int) float64 {
 	if userLevel < 0 || targetTier < 0 {
 		return 1.0
 	}
-	// **2026-12-04 起恒为 1.0：跨档倍率整体取消。**
-	//
-	// ## 为什么取消（需求方原话）
-	//
-	// 「他如果走按量付费贵一点，但是走额度包便宜的话，那他心中肯定就是
-	// 很埋怨的那一种」「买额度包，他们就会觉得我们是专门为了推销额度包
-	// 这么做的」。
-	//
-	// 这个判断是对的，而且有准确的名字：**价格歧视**。用户不会因为「贵」
-	// 愤怒，只会因为「同一个东西别人比我便宜」愤怒。旧体系下同一个
-	// deepseek-v4-flash、同一个源，免费用户调 ×2.0、付费用户 ×1.0，
-	// 用户立刻能看出「这个倍率不是成本，是逼我买包」——他的判断完全正确，
-	// 因为事实就是如此。
-	//
-	// ## 成本差异现在怎么表达
-	//
-	// 走 **price_rules 的源级单价**（BillingPrice 支持 source_id 维度，
-	// 见 billing_part2.go:133）。好渠道（Trae/WorkBuddy）单价配高，
-	// 免费渠道单价配低或标 is_free。用户看到的是「这个模型多少钱」，
-	// 而不是「我要被罚多少倍」——前者是产品差异，后者是歧视。
-	//
-	// ## 为什么不删掉这个函数
-	//
-	// 调用点有三处（logging_part3.go 的计费、以及两侧的展示文案），
-	// 删函数要同时改三处并保证没有第四处漏掉；而恒返回 1.0 是
-	// **零风险且可逆**的——将来若要恢复分级倍率（例如按渠道质量分档），
-	// 只改本函数体即可，调用链一行不动。
-	//
-	// 保留参数签名也是同理：调用方拿得到 userLevel/targetTier，
-	// 未来若要按「源档位」做别的差异化计价（如高端源收固定附加费），
-	// 不必再回头改签名。
-	_, _ = userLevel, targetTier
-	return 1.0
+	span := targetTier - userLevel
+	if span <= 0 {
+		// 向下调用或同级调用：原价。不减免也不加价。
+		return 1.0
+	}
+	if span >= len(crossTierFactors) {
+		span = len(crossTierFactors) - 1
+	}
+	return crossTierFactors[span]
 }
 
 // crossTierMinDiscount 跨档调用时，折扣系数的下限
@@ -144,8 +137,7 @@ func combineCrossTierAndDiscount(discount, crossFactor float64) float64 {
 // 失败一律返回 1.0（原价）：倍率直接乘在钱上，任何取不到值的情况
 // 都不该凭空加价或减价。
 func (a *App) CrossTierFactorFor(c *Client, sourceID int) float64 {
-	if c == nil || c.User == nil {
-		// 超级密钥（无绑定用户）：视为顶格，不跨档
+	if c == nil {
 		return 1.0
 	}
 	if sourceID <= 0 {
@@ -155,9 +147,44 @@ func (a *App) CrossTierFactorFor(c *Client, sourceID int) float64 {
 	if src == nil {
 		return 1.0
 	}
-	level := intOf(c.User, "level")
 	tier := intOf(src, "tier")
-	return CrossTierFactor(level, tier)
+	return CrossTierFactor(ClientTierLevel(c), tier)
+}
+
+// ClientTierLevel 该密钥当前生效的档位序号（0..3），**跨档倍率的基准**
+//
+// ## 为什么不再用 users.level（2026-12-05 改造）
+//
+// users.level 已经压成两级（0 免费 / 1 付费），拿它当基准时
+// 「跨 1 档」和「跨 2 档」之外根本不存在第三、第四档：
+//
+//	免费 level=0 → 调 tier3 是跨 3 档 ×2.0
+//	付费 level=1 → 调 tier3 还是跨 2 档 ×1.6
+//
+// 于是「中级 / 高级 / 最高」这三个档位在计价上完全不可区分，
+// 档位包也就失去了卖点——用户只要变成付费（买一次最便宜的包），
+// 基准就永久固定在 1，之后再也没有升级空间。
+//
+// ## 为什么是 EffectiveTierMask
+//
+// 它已经包含「密钥勾选 | 有效额度包档位」（见 auth_part2.go 的 buildClient），
+// 而额度包档位在包过期/用尽时会自动回落为 0——所以拿它当基准，
+// **买档位包 = 临时提高基准 = 免掉跨档加价，包用完自动恢复加价**。
+// 这正是「档位包可以反复卖」的实现基础，不需要额外的降级逻辑。
+//
+// ## 为什么用 SingleTierOf 而不是自己取最高位
+//
+// 一把密钥只属于一个档位（SingleTierMask 的单档位收敛，见 keytier_single.go），
+// 但历史数据可能有多个位。SingleTierOf 已经实现了「取最高档」，
+// 两处口径必须一致，否则「密钥显示最高档、计费按初级算」这类错位会回来。
+//
+// 超级密钥（无绑定用户）没有额度概念：KeyTierMask 对 key_type=NULL 返回 15，
+// SingleTierOf(15)=3，即顶格、永不跨档，与旧行为一致。
+func ClientTierLevel(c *Client) int {
+	if c == nil {
+		return 0
+	}
+	return SingleTierOf(c.EffectiveTierMask)
 }
 
 // CrossTierFactorTable / crossTierLabel / formatOneDecimal / itoaSafe
