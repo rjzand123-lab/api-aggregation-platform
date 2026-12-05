@@ -113,3 +113,13 @@
 - **文件**：internal/httpsrv/admin-logs-query.go
 - **文件**：static/js/admin-logs-filter-form.js
 - **更新**：2026-11-26
+
+## Responses 协议转换器必须转 tool_calls，否则 agent 只回两三句话就结束（2026-12-05 修复）
+- **结论**：responses_stream.go 的 handleDelta 原本只认 delta.content / delta.reasoning_content，把 delta.tool_calls 整段吞掉，/v1/responses 的 agent 客户端拿不到 function_call → 本轮无工具可执行直接收尾；表现为「模型只回两三句话就结束」而网关 200、completion_tokens 正常、finish_reason 可能 stop，服务端完全静默。判据：request_logs.protocol_in=responses 的 key 中招，chat 客户端不受影响。修法：新增 responses_stream_tool.go（按 index 归并分片，产出 function_call 的 added/arguments.delta/arguments.done/output_item.done 并并进 response.completed.output）与 responses_toolitems.go（非流式 message.tool_calls → function_call 项）；工具项 output_index 从 toolBaseIndex=10 起，message 项恒 0，收尾时 msgIdx 必须在追加工具项之前取。
+- **依据**：生产实证：key 266（user 22 免费用户）21 条请求全为 protocol_in=responses，日志显示 tool_calls_count>0 但客户端未执行任何工具；responses_stream.go:24-25 只读 content/reasoning_content；go build + go test 通过
+- **文件**：internal/app/responses_stream.go
+- **文件**：internal/app/responses_stream_part2.go
+- **文件**：internal/app/responses_stream_tool.go
+- **文件**：internal/app/responses_toolitems.go
+- **文件**：internal/app/response_part3.go
+- **更新**：2026-12-05

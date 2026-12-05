@@ -39,6 +39,9 @@ type responsesStreamState struct {
 	fullText    string
 	fullReason  string
 	reasonAdded bool
+	// 工具调用累积（见 responses_stream_part3.go）
+	toolCalls map[int]*responsesToolCall
+	toolOrder []int
 }
 
 // ResponsesStreamConverter chat SSE → responses SSE 的流式转换器
@@ -53,6 +56,7 @@ func NewResponsesStreamConverter() *ResponsesStreamConverter {
 			responseID:  "resp_" + randomHex(16),
 			reasoningID: "rsn_" + randomHex(16),
 			outputID:    "msg_" + randomHex(16),
+			toolCalls:   make(map[int]*responsesToolCall),
 		},
 	}
 }

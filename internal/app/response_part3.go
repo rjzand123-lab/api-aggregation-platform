@@ -149,6 +149,10 @@ func ChatToResponses(chat map[string]any) map[string]any {
 					},
 				},
 			})
+			// 工具调用是 Responses 的一等输出项，非流式同样不能丢：
+			// agent 客户端拿不到 function_call 就会认为模型只是说了句话、
+			// 然后结束整个循环（流式版本的同一缺陷见 responses_stream_tool.go）。
+			output = append(output, chatToolCallItems(msg)...)
 		}
 	}
 

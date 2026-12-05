@@ -23,6 +23,7 @@ func (c *ResponsesStreamConverter) handleDelta(data string, out *strings.Builder
 
 	textDelta, _ := delta["content"].(string)
 	reasonDelta, _ := delta["reasoning_content"].(string)
+	toolCalls, _ := delta["tool_calls"].([]any)
 
 	if !c.st.started {
 		c.st.started = true
@@ -31,6 +32,12 @@ func (c *ResponsesStreamConverter) handleDelta(data string, out *strings.Builder
 
 	if reasonDelta != "" {
 		c.reasoning(reasonDelta, out)
+	}
+
+	// 工具调用是 Responses 协议的一等输出项，必须转成 function_call 事件，
+	// 否则 agent 客户端只拿到纯文本、拿不到任何工具调用（见 responses_stream_tool.go）。
+	if len(toolCalls) > 0 {
+		c.toolDelta(toolCalls, out)
 	}
 
 	if textDelta == "" {
@@ -74,19 +81,22 @@ func (c *ResponsesStreamConverter) finish(out *strings.Builder) {
 			map[string]any{"type": "output_text", "text": c.st.fullText, "annotations": []any{}},
 		},
 	})
-	lastIdx := len(finalItems) - 1
+	// message 项在 finalItems 里的位置：工具项会追加在它之后，
+	// 因此不能再用 len(finalItems)-1 取（那会取到工具项，
+	// 把 message 的 done 事件错发成工具项，客户端的文本块永远收不到收尾）。
+	msgIdx := len(finalItems) - 1
 
 	responsesEmit(out, "response.output_text.done", map[string]any{
 		"type":          "response.output_text.done",
 		"item_id":       c.st.outputID,
-		"output_index":  lastIdx,
+		"output_index":  msgIdx,
 		"content_index": 0,
 		"text":          c.st.fullText,
 	})
 	responsesEmit(out, "response.content_part.done", map[string]any{
 		"type":          "response.content_part.done",
 		"item_id":       c.st.outputID,
-		"output_index":  lastIdx,
+		"output_index":  msgIdx,
 		"content_index": 0,
 		"part": map[string]any{
 			"type":        "output_text",
@@ -96,9 +106,14 @@ func (c *ResponsesStreamConverter) finish(out *strings.Builder) {
 	})
 	responsesEmit(out, "response.output_item.done", map[string]any{
 		"type":         "response.output_item.done",
-		"output_index": lastIdx,
-		"item":         finalItems[lastIdx],
+		"output_index": msgIdx,
+		"item":         finalItems[msgIdx],
 	})
+	// 工具项收尾（function_call_arguments.done + output_item.done）放在文本
+	// 收尾之后：文本块先闭合，再逐个闭合工具块，与 Responses 的项序一致。
+	// 工具项还必须并进最终 output——response.completed 里的 output 是客户端
+	// 校验/补齐工具调用的最后依据（见 responses_stream_tool.go）。
+	finalItems = append(finalItems, c.toolItems(out)...)
 	completed := responsesResponseObj(c.st.responseID, "completed", finalItems)
 	responsesEmit(out, "response.completed", map[string]any{
 		"type":     "response.completed",
