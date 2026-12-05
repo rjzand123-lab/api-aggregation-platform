@@ -141,7 +141,7 @@ func (a *App) buildClient(row map[string]any) *Client {
 	// 注意：月卡（PlanTierMask）是买来的，必然伴随 paid 语义，
 	// 但月卡本身不写进 user_extra_grant_batches。为不让「买了月卡却被锁初级」
 	// 出现，这里同时要求 PlanTierMask 为 0。
-	if c.PlanTierMask == 0 && a.UserGrantSet(*c.UserID).OnlyDailyFree(a.Now()) {
+	if c.PlanTierMask == 0 && a.UserGrantSet(*c.UserID).OnlyFreeTier(a.Now()) {
 		c.EffectiveTierMask &= 1 // 只留 bit0
 	}
 
