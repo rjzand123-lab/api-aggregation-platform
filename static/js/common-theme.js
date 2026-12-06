@@ -60,13 +60,7 @@ const Theme = (() => {
     host.insertBefore(btn, host.firstChild);
   }
 
-  /**
-   * 注入通知铃铛
-   *
-   * 为什么动态加载而不是改 11 个 html：铃铛与主题按钮同在 .maintop-right，
-   * 由同一处注入才能保证顺序；逐个 html 加漏一个就少一个入口，
-   * 新增页面还要记得加。只在 .maintop-right 存在时加载（登录页没有它）。
-   */
+  /** 注入通知铃铛：与主题按钮同在 .maintop-right，同一处注入保证顺序 */
   function bootBell() {
     if (!document.querySelector('.maintop-right')) return;
     addCss('notice-bell-css', '/static/css/user-notice-bell.css');
@@ -88,12 +82,7 @@ const Theme = (() => {
     inject();
   }
 
-  /**
-   * 加载站内公告
-   *
-   * 公告必须出现在**所有**登录后页面，不能只挂概览与购买页——
-   * 用户从钱包、密钥、日志页进来同样要被告知。
-   */
+  /** 加载站内公告（必须出现在所有用户端页面，不能只挂概览与购买页） */
   /** 注入一个样式表（幂等） */
   function addCss(id, href) {
     if (document.getElementById(id)) return;
@@ -146,13 +135,7 @@ const Theme = (() => {
     });
   }
 
-  /**
-   * 等 Api 就绪（内联版，避免多一个请求依赖）
-   *
-   * 与 api-wait.js 功能相同，但这里内联：common-theme.js 是被所有页面
-   * 同步引入的基础脚本，若它再去动态加载另一个脚本，会多一次往返，
-   * 反而拖慢首屏。
-   */
+  /** 等 Api 就绪（内联：本文件是同步引入的基础脚本，不该再引外部依赖） */
   function waitApi(fn) {
     let tries = 0;
     const tick = () => {
@@ -180,13 +163,31 @@ const Theme = (() => {
     try { return localStorage.getItem('apigw-notice-debug') === '1'; } catch (e) { return false; }
   }
 
+  /**
+   * 是否用户端页面
+   *
+   * **必须有这个判断**（2026-12-06 踩过严重 bug）：本文件被后台
+   * （yqapi/*.html）与用户端（user/*.html）共用，后台同样有
+   * .maintop-right。若不区分，铃铛与公告会在后台去拉 user.php 接口，
+   * 管理员没有用户端会话 → 401 → api.js 跳 login.html →
+   * **表现为「登录后立刻被踢回登录页」**。
+   *
+   * 判据用 [data-sidebar]：用户端为 user，后台为 admin。
+   */
+  function isUserSide() {
+    const el = document.querySelector('[data-sidebar]');
+    return !!el && el.getAttribute('data-sidebar') === 'user';
+  }
+
   function bootAll() {
     window.__noticeDebug = debugOn();
     if (window.__noticeDebug) {
-      const host = document.querySelector('.maintop-right');
-      console.info('[notice] bootAll 开始；maintop-right =', host ? '存在' : '不存在');
+      console.info('[notice] bootAll；maintop-right =',
+        !!document.querySelector('.maintop-right'), '用户端 =', isUserSide());
     }
     boot();
+    // 铃铛与公告只属于用户端：后台没有这两个接口的会话
+    if (!isUserSide()) return;
     bootBell();
     bootAnnouncements();
   }
