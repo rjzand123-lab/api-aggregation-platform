@@ -1,0 +1,188 @@
+/* ============================================================
+   通知中心铃铛（user-notice-bell.css）
+
+   与主题切换按钮同尺寸同风格，两者并排出现在顶栏右侧。
+   面板用绝对定位挂在按钮容器上，不占文档流。
+   ============================================================ */
+
+/* ---- 铃铛按钮：与 .theme-toggle 保持一致 ---- */
+.notice-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--ink-dim);
+  cursor: pointer;
+  line-height: 1;
+  transition: color .15s, border-color .15s, background .15s, transform .14s;
+}
+.notice-bell:hover {
+  color: var(--amber);
+  border-color: var(--amber);
+  background: rgba(var(--amber-rgb), .06);
+}
+.notice-bell:active { transform: scale(.95); }
+.notice-bell svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- 未读数红点 ---- */
+.nb-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  color: #fff;
+  background: var(--danger, #dc2626);
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+/* ---- 下拉面板 ---- */
+.nb-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 50;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .28);
+  overflow: hidden;
+}
+
+.nb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+  color: var(--ink);
+}
+.nb-unread {
+  font-size: 11.5px;
+  color: var(--amber);
+}
+
+.nb-list { max-height: 380px; overflow-y: auto; }
+.nb-empty {
+  padding: 28px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+/* ---- 列表项 ---- */
+.nb-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 11px 14px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+  transition: background .14s;
+}
+.nb-item:last-child { border-bottom: 0; }
+.nb-item:hover { background: var(--hover); }
+
+/* 未读项：标题加粗、底色微亮。不只用红点区分——
+   色弱用户看不出红点，字重与底色是第二重线索 */
+.nb-item.is-unread .nb-item-title { color: var(--ink); font-weight: 600; }
+.nb-item.is-unread { background: rgba(var(--amber-rgb), .04); }
+
+.nb-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.nb-item.is-unread .nb-dot.is-info { background: var(--brand); }
+.nb-item.is-unread .nb-dot.is-warn { background: var(--warn, #d97706); }
+.nb-item.is-unread .nb-dot.is-important { background: var(--danger, #dc2626); }
+
+.nb-item-main { flex: 1; min-width: 0; }
+.nb-item-title {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 13px;
+  color: var(--ink-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-item-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-faint, var(--ink-dim));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-item-date {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--ink-faint, var(--ink-dim));
+}
+
+/* ---- 详情弹窗 ---- */
+.nb-detail-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 12px;
+}
+/* 级别徽标：类名用 nb-level 而非 nb-badge——
+   后者已被顶栏未读数红点占用，两者尺寸与定位完全不同，同名会互相覆盖 */
+.nb-level {
+  padding: 2px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 999px;
+}
+.nb-level.is-info { color: var(--brand); background: rgba(var(--brand-rgb), .12); }
+.nb-level.is-warn { color: var(--warn, #d97706); background: rgba(217, 119, 6, .12); }
+.nb-level.is-important { color: var(--danger, #dc2626); background: rgba(220, 38, 38, .12); }
+.nb-detail-date { font-size: 12px; color: var(--ink-dim); }
+
+/* 正文保留换行，长内容可滚动 */
+.nb-detail-body {
+  max-height: 55vh;
+  overflow-y: auto;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--ink-dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 640px) {
+  .nb-panel { width: calc(100vw - 24px); right: -6px; }
+  .nb-list { max-height: 55vh; }
+}

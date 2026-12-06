@@ -111,6 +111,8 @@ var userHandlers = map[string]userRoute{
 	"user_notice_seen": {h: userNoticeSeenHandler},
 	// 站内公告（2026-12-06）：get 只读；ack 写 Redis 已读标记，不标 ro。
 	"user_announcements":    {h: userAnnouncementsHandler, ro: true},
+	// 通知中心（铃铛）：历史全部公告，含已过期。只读。
+	"user_announcement_history": {h: userAnnouncementHistoryHandler, ro: true},
 	"user_announcement_ack": {h: userAnnouncementAckHandler},
 	// 可购买商品列表（只读，含 stock=0 的行供前端显示「已售罄」）
 	"products_public": {h: userProductsHandler, ro: true},

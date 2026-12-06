@@ -42,6 +42,46 @@ func userAnnouncementAckHandler(s *Server, w http.ResponseWriter, r *http.Reques
 	s.userAnnouncementAck(w, r, appInt(user, "id"))
 }
 
+// userAnnouncementHistoryHandler user_announcement_history 路由适配器
+//
+// 通知中心（铃铛）用：返回历史全部公告（含已过期），带已读状态。
+func userAnnouncementHistoryHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session, user map[string]any) {
+	s.userAnnouncementHistory(w, r, appInt(user, "id"))
+}
+
+// userAnnouncementHistory 通知中心列表
+//
+// 与 userAnnouncements 的差别：那个只回「当前生效中」的（用于弹窗与横幅），
+// 这个回历史全部（用于铃铛面板）。两者的已读判定共用同一套 Redis 键，
+// 所以在一处点掉，另一处也同步显示已读。
+func (s *Server) userAnnouncementHistory(w http.ResponseWriter, r *http.Request, uid int) {
+	list, err := s.App.AnnouncementHistory()
+	if err != nil {
+		// 通知中心拉不到数据时回空列表而非报错：铃铛面板显示「暂无通知」
+		// 比弹一个红色错误合理
+		apiOK(w, map[string]any{"items": []any{}, "unread": 0})
+		return
+	}
+	items := make([]map[string]any, 0, len(list))
+	unread := 0
+	for _, x := range list {
+		acked := s.announcementAcked(x.ID, uid)
+		if !acked {
+			unread++
+		}
+		items = append(items, map[string]any{
+			"id":          x.ID,
+			"title":       x.Title,
+			"content":     x.Content,
+			"level":       x.Level,
+			"require_ack": x.RequireAck,
+			"created_at":  x.CreatedAt,
+			"acked":       acked,
+		})
+	}
+	apiOK(w, map[string]any{"items": items, "unread": unread})
+}
+
 // userAnnouncements 当前生效公告 + 已读状态
 func (s *Server) userAnnouncements(w http.ResponseWriter, r *http.Request, uid int) {
 	list, err := s.App.AnnouncementsActive()

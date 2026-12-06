@@ -60,6 +60,42 @@ const Theme = (() => {
     host.insertBefore(btn, host.firstChild);
   }
 
-  document.addEventListener('DOMContentLoaded', boot);
+  /**
+   * 注入通知铃铛（2026-12-06）
+   *
+   * 为什么在这里动态加载而不是改 11 个 html 各加一行 script：
+   *   1. 铃铛与主题按钮是同一个位置（.maintop-right）的邻居，
+   *      由同一处负责注入才能保证顺序稳定（铃铛在主题按钮左边）
+   *   2. 用户端 11 个页面都有 maintop，逐个加漏一个就少一个入口，
+   *      而且以后新增页面还要记得加
+   *
+   * 只在 .maintop-right 存在时加载：登录页没有它，也就不需要铃铛。
+   * 脚本加载失败静默——通知不是关键路径，不能因此让页面报错。
+   */
+  function bootBell() {
+    if (!document.querySelector('.maintop-right')) return;
+    // 样式也动态注入：与脚本同理，避免为一行 link 改 11 个 html
+    if (!document.getElementById('notice-bell-css')) {
+      const l = document.createElement('link');
+      l.id = 'notice-bell-css';
+      l.rel = 'stylesheet';
+      l.href = '/static/css/user-notice-bell.css';
+      document.head.appendChild(l);
+    }
+    if (window.NoticeBell) { window.NoticeBell.boot(); return; }
+    const s = document.createElement('script');
+    s.src = '/static/js/user-notice-bell.js';
+    // 加载完成后自行注入；失败不抛错
+    s.onload = () => { if (window.NoticeBell) window.NoticeBell.boot(); };
+    s.onerror = () => { /* 静默 */ };
+    document.body.appendChild(s);
+  }
+
+  function bootAll() {
+    boot();
+    bootBell();
+  }
+
+  document.addEventListener('DOMContentLoaded', bootAll);
   return { current, apply, toggle };
 })();

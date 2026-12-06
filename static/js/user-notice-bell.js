@@ -1,0 +1,200 @@
+/* ============================================================
+   用户端 · 通知中心铃铛（user-notice-bell.js）
+
+   顶栏注入铃铛，点击展开列表：只显示标题 + 摘要，点某条才看详情。
+
+   **为什么是「列表 → 详情」两级**：公告正文可能几百字，全部铺开会让
+   面板变成一篇长文，用户扫不到「有哪些通知」。
+
+   **未读数** = 没点开过详情的公告数。点开即标已读，红点随阅读递减，
+   而不是一次性清空——用户能看到「还剩几条没看」。
+
+   依赖：window.App（modal/esc）、Api.call
+   ============================================================ */
+'use strict';
+
+window.NoticeBell = (() => {
+  // 面板是否已展开
+  let open = false;
+  // 最近一次拉到的数据
+  let items = [];
+  let unread = 0;
+
+  function esc(s) {
+    return window.App && App.esc ? App.esc(s) : String(s || "");
+  }
+
+  /** 级别 → 中文名与样式类 */
+  function levelMeta(level) {
+    switch (level) {
+      case 'important': return { name: '重要', cls: 'is-important' };
+      case 'warn':      return { name: '警告', cls: 'is-warn' };
+      default:          return { name: '通知', cls: 'is-info' };
+    }
+  }
+
+  /** 摘要：取正文前 N 字，换行压成空格 */
+  function summary(text, n) {
+    const flat = String(text || '').replace(/\s+/g, ' ').trim();
+    return flat.length > n ? flat.slice(0, n) + '…' : flat;
+  }
+
+  /** 时间：只显示日期，同年省略年份 */
+  function dateText(v) {
+    if (!v) return '';
+    const s = String(v).slice(0, 10);
+    const now = new Date();
+    const y = now.getFullYear();
+    return s.slice(0, 4) === String(y) ? s.slice(5) : s;
+  }
+
+  /** 单条列表项 */
+  function itemHTML(a) {
+    const m = levelMeta(a.level);
+    return '<button type="button" class="nb-item' + (a.acked ? '' : ' is-unread') + '"'
+      + ' data-id="' + (+a.id) + '">'
+      + '<span class="nb-dot ' + m.cls + '"></span>'
+      + '<span class="nb-item-main">'
+      + '<span class="nb-item-title">' + esc(a.title) + '</span>'
+      + '<span class="nb-item-sub">' + esc(summary(a.content, 60)) + '</span>'
+      + '</span>'
+      + '<span class="nb-item-date">' + esc(dateText(a.created_at)) + '</span>'
+      + '</button>';
+  }
+
+  /** 面板 HTML */
+  function panelHTML() {
+    const body = items.length
+      ? items.map(itemHTML).join('')
+      : '<div class="nb-empty">暂时没有通知</div>';
+    return '<div class="nb-panel">'
+      + '<div class="nb-head">'
+      + '<b>通知</b>'
+      + (unread ? '<span class="nb-unread">' + unread + ' 条未读</span>' : '')
+      + '</div>'
+      + '<div class="nb-list">' + body + '</div>'
+      + '</div>';
+  }
+
+  /** 详情弹窗：正文可能几百字，单独一个函数便于与列表逻辑分开看 */
+  function showDetail(a) {
+    const m = levelMeta(a.level);
+    const close = App.modal(
+      '<div class="modal nb-detail" style="max-width:560px;">'
+      + '<h3>' + esc(a.title) + '</h3>'
+      + '<p class="nb-detail-meta">'
+      + '<span class="nb-level ' + m.cls + '">' + m.name + '</span>'
+      + '<span class="nb-detail-date">' + esc(String(a.created_at || '').slice(0, 16)) + '</span>'
+      + '</p>'
+      + '<div class="nb-detail-body">' + esc(a.content) + '</div>'
+      + '<div class="modal-actions">'
+      + '<button type="button" class="btn primary" id="nb-detail-ok">知道了</button>'
+      + '</div></div>'
+    );
+    const ok = document.getElementById('nb-detail-ok');
+    if (ok) ok.addEventListener('click', () => { if (typeof close === 'function') close(); });
+  }
+
+  /** 标记已读并刷新红点（已读的不重复请求） */
+  function ack(id) {
+    const a = items.find(x => +x.id === +id);
+    if (a && a.acked) return;
+    if (a) a.acked = true;
+    unread = Math.max(0, unread - 1);
+    paintBadge();
+    if (!window.Api || !Api.call) return;
+    Api.call('/api/user.php?route=user_announcement_ack', {
+      method: 'POST', body: { id: +id }, csrf: true,
+    }).catch(() => { /* 失败下次进页面还会显示未读 */ });
+  }
+
+  /** 更新铃铛红点 */
+  function paintBadge() {
+    const bell = document.getElementById('notice-bell');
+    if (!bell) return;
+    const dot = bell.querySelector('.nb-badge');
+    if (!dot) return;
+    if (unread > 0) {
+      dot.textContent = unread > 99 ? '99+' : String(unread);
+      dot.style.display = '';
+    } else {
+      dot.style.display = 'none';
+    }
+  }
+
+  /** 关闭面板 */
+  function closePanel() {
+    const p = document.querySelector('.nb-panel');
+    if (p) p.remove();
+    open = false;
+  }
+
+  /** 展开/收起面板 */
+  function togglePanel() {
+    if (open) { closePanel(); return; }
+    const bell = document.getElementById('notice-bell');
+    if (!bell) return;
+    const wrap = document.createElement('div');
+    wrap.innerHTML = panelHTML();
+    const panel = wrap.firstChild;
+    bell.parentElement.style.position = 'relative';
+    bell.parentElement.appendChild(panel);
+    open = true;
+    // 点列表项 → 详情 + 标已读
+    panel.querySelectorAll('.nb-item').forEach(el => {
+      el.addEventListener('click', ev => {
+        ev.stopPropagation();
+        const id = +el.dataset.id;
+        const a = items.find(x => +x.id === id);
+        if (!a) return;
+        closePanel();
+        showDetail(a);
+        ack(id);
+      });
+    });
+    // 点面板外关闭
+    setTimeout(() => {
+      document.addEventListener('click', onOutside, { once: true });
+    }, 0);
+  }
+
+  /** 点面板外关闭 */
+  function onOutside(ev) {
+    if (ev.target.closest && ev.target.closest('.nb-panel')) return;
+    closePanel();
+  }
+
+  /** 拉数据 */
+  function load() {
+    if (!window.Api || !Api.call) return;
+    Api.call('/api/user.php?route=user_announcement_history')
+      .then(d => {
+        items = (d && Array.isArray(d.items)) ? d.items : [];
+        unread = (d && typeof d.unread === 'number') ? d.unread : 0;
+        paintBadge();
+      })
+      .catch(() => { /* 静默：通知不是关键路径 */ });
+  }
+
+  /** 注入铃铛按钮（插在主题切换按钮前） */
+  function boot() {
+    const host = document.querySelector('.maintop-right');
+    if (!host || document.getElementById('notice-bell')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'notice-bell';
+    btn.className = 'notice-bell';
+    btn.setAttribute('aria-label', '通知');
+    btn.title = '通知';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">'
+      + '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>'
+      + '<path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>'
+      + '<span class="nb-badge" style="display:none;"></span>';
+    btn.addEventListener('click', ev => { ev.stopPropagation(); togglePanel(); });
+    host.insertBefore(btn, host.firstChild);
+    load();
+  }
+
+  document.addEventListener('DOMContentLoaded', boot);
+  return { load, boot };
+})();

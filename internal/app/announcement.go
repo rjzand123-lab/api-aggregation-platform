@@ -117,6 +117,32 @@ func (a *App) AnnouncementsActive() ([]Announcement, error) {
 	return out, nil
 }
 
+// AnnouncementHistory 通知中心的历史列表（用户端铃铛用）
+//
+// 与 AnnouncementsActive 的区别：**不限制生效窗口**，已过期的也返回，
+// 因为用户点开通知中心就是想翻看过去收到过什么。
+//
+// 但**仍然过滤 enabled=0**：下架意味着管理员撤回，撤回的公告不该
+// 出现在用户的历史里——那等于「发出去的话收不回」，与下架的本意冲突。
+//
+// 排序按 id 倒序（新的在前），不分级别：历史列表是时间线，
+// 用户找的是「最近有什么」，不是「哪条最重要」。
+func (a *App) AnnouncementHistory() ([]Announcement, error) {
+	if a.DB == nil {
+		return nil, nil
+	}
+	rows, err := a.DB.Query("SELECT " + announceColumns +
+		" FROM announcements WHERE enabled = 1 ORDER BY id DESC")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Announcement, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, announceFromRow(row))
+	}
+	return out, nil
+}
+
 // sortAnnouncements 按级别分桶排序（稳定，同级别保持原有顺序）
 func sortAnnouncements(list []Announcement) {
 	if len(list) < 2 {
