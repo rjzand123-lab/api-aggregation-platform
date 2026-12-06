@@ -66,6 +66,26 @@ func runMaintenance(root, action, value string) {
 			os.Exit(1)
 		}
 
+	case "import-content":
+		// 把站点根下的 HTML 正文导入 content_blocks。
+		//
+		// 为什么需要独立子命令：启动时会自动导入一次，但「先把内容灌进去、
+		// 确认无误后再切换」是更稳妥的上线顺序——自动导入发生在服务启动时，
+		// 那时已经对外服务了。有了这个入口，可以先灌数据、只读核对，再重启。
+		//
+		// 幂等且只补缺：库里已有的键一律不动，不会覆盖管理员改过的文案。
+		a, err := app.New(root)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "import-content: 初始化失败:", err)
+			os.Exit(1)
+		}
+		if a.DB == nil {
+			fmt.Fprintln(os.Stderr, "import-content: 数据库不可用")
+			os.Exit(1)
+		}
+		n := a.ContentImportFromFiles(root)
+		fmt.Printf("import-content: 新增 %d 个页面（已存在的键已跳过，未覆盖）\n", n)
+
 	case "backfill-usage":
 		// 用现有明细回填日汇总表（usage_daily / usage_daily_model）。
 		//

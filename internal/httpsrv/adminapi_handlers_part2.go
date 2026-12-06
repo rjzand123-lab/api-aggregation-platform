@@ -17,6 +17,12 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"announcement_list":   {h: adminAnnouncementHandler, ro: true},
 	"announcement_save":   {h: adminAnnouncementHandler},
 	"announcement_delete": {h: adminAnnouncementHandler},
+	// 页面内容（2026-12-06）：list/get 只读；save/toggle 写库并失效缓存。
+	// 正文不进列表，点开再走 content_get，见 admincontent.go 头注释。
+	"content_list":   {h: adminContentHandler, ro: true},
+	"content_get":    {h: adminContentHandler, ro: true},
+	"content_save":   {h: adminContentHandler},
+	"content_toggle": {h: adminContentHandler},
 	"logs_purge":  {h: (*Server).adminLogs},
 	"log_payload": {h: (*Server).adminLogs, ro: true},
 

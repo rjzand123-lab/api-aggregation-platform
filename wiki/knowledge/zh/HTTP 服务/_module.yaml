@@ -11,6 +11,10 @@ source_files:
     - internal/httpsrv/userapi.go
     - internal/httpsrv/session.go
     - internal/httpsrv/debug.go
+    # 页面内容库（2026-12-06）：静态托管多了「库优先、文件兜底」分支
+    - internal/httpsrv/static.go
+    - internal/httpsrv/static_content.go
+    - internal/httpsrv/admincontent.go
     - cmd/aiapigo/main.go
 depends_on:
     - 业务核心

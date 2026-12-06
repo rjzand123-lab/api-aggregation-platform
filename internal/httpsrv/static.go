@@ -160,6 +160,11 @@ func (s *Server) staticHandler() http.Handler {
 			}
 			idx := filepath.Join(full, "index.html")
 			if _, err := os.Stat(idx); err == nil {
+				// 内容库优先：数据库里这一页有内容就输出它，否则回退文件。
+				// 自用模式的替代资源在上面已经先行返回，不会被这里覆盖。
+				if !selfUse && s.servePageFromContent(w, r, p+"index.html") {
+					return
+				}
 				// 自用模式：目录首页同样要换替代版本（2026-11-23）
 				//
 				// 访问 / 时 r.URL.Path 是 "/" 而非 "/index.html"，走的正是
@@ -180,6 +185,11 @@ func (s *Server) staticHandler() http.Handler {
 				return
 			}
 			http.NotFound(w, r)
+			return
+		}
+		// 内容库优先（普通 .html 文件）：数据库有内容就用数据库的，
+		// 没有则落到 fs.ServeHTTP 输出文件。文件永远是兜底。
+		if isHTMLLike(p) && !selfUse && s.servePageFromContent(w, r, p) {
 			return
 		}
 		fs.ServeHTTP(w, r)

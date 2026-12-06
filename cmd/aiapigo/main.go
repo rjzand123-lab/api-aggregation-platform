@@ -39,7 +39,7 @@ func main() {
 		adminPass   = flag.String("admin-pass", "", "安装时的管理员密码（默认随机生成并打印）")
 
 		// 维护子命令：供 scripts/ 下的运维脚本使用（替代已删除的 PHP 辅助能力）
-		maintenance = flag.String("maintenance", "", "维护动作：hash-password / hash-key / sql")
+		maintenance = flag.String("maintenance", "", "维护动作：hash-password / hash-key / sql / import-content")
 		maintValue  = flag.String("value", "", "维护动作的输入值（密码明文 / 密钥明文 / SQL 语句）")
 	)
 	flag.Parse()
@@ -87,6 +87,13 @@ func main() {
 	// 必须在自检**之前**：自检要求「Go 会用到的列必须存在」，
 	// 而新功能新增的列正是由迁移补齐的。迁移失败只告警，由自检给出明确报错。
 	a.RunMigrations()
+
+	// 页面内容一次性导入：把现有 HTML 正文补进 content_blocks。
+	//
+	// 幂等且**只补缺**（见 contentimport.go）：库里已有的键一律不动，
+	// 否则管理员在后台改过的文案会在下次重启时被文件里的旧版冲掉。
+	// 放在迁移之后：content_blocks 表由迁移建出来，先导会报「表不存在」。
+	a.ContentImportFromFiles(*root)
 
 	// 启动自检：确认数据库结构与 Go 实现匹配（见 schemacheck.go）
 	if err := a.CheckSchema().Error(); err != nil {

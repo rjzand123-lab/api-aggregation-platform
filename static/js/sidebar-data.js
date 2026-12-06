@@ -62,6 +62,9 @@
         // 站内公告（2026-12-06）：用户端的通知通道。放在「运维」组，
         // 因为它是运营动作（发通知），不是日常业务数据维护。
         { href: 'announcements.html', label: '公告', icon: 'logs' },
+        // 页面内容（2026-12-06）：把首页/文档/条款等正文从文件搬进了数据库，
+        // 后台在这里改，保存即对访问者生效（Redis 只做减负层，DB 是唯一真源）。
+        { href: 'content.html', label: '页面内容', icon: 'logs' },
         { href: 'logs.html', label: '日志', icon: 'logs' },
         { href: 'settings.html', label: '系统设置', icon: 'settings' }
       ]
