@@ -1,0 +1,43 @@
+/* ============================================================
+   公告正文标记样式（announce-format.css）
+
+   配合 announce-format.js：**加粗** / ==高亮== / 行首项目符号。
+
+   ## 为什么高亮用「底纹 + 加粗」而不是只换颜色
+
+   深色主题下单纯换个颜色，对比度很难做到既醒目又不刺眼；
+   而且色弱用户区分不出细微色差。底纹 + 字重是两重线索。
+
+   ## 为什么用 --amber 系
+
+   本站的强调色是琥珀（--amber）。用琥珀底纹的透明版做高亮，
+   与整体风格一致，也不会像红色那样看起来像报错。
+   ============================================================ */
+
+/* 加粗：关键结论 */
+.af-body strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+/* 高亮：生效时间、数字这类要跳出来的信息 */
+.af-body mark {
+  padding: 1px 4px;
+  color: var(--ink);
+  font-weight: 700;
+  background: rgba(var(--amber-rgb), .18);
+  border-radius: 3px;
+}
+
+/* 项目符号：用缩进 + 圆点，不依赖 <ul>（正文是纯文本，不该引入列表语义） */
+.af-body .af-li {
+  display: block;
+  position: relative;
+  padding-left: 14px;
+}
+.af-body .af-li::before {
+  content: '·';
+  position: absolute;
+  left: 3px;
+  color: var(--ink-faint, var(--ink-dim));
+}

@@ -84,8 +84,12 @@ window.AdminAnnouncements = (() => {
       + '<h3>' + (a ? '编辑公告' : '发布公告') + '</h3>'
       + '<div class="ff"><input type="text" id="ance-title" maxlength="200" value="'
       + esc(d.title || '') + '" placeholder=" "><label>标题</label></div>'
-      + '<div class="ff"><textarea id="ance-content" rows="6" placeholder=" ">'
-      + esc(d.content || '') + '</textarea><label>正文（纯文本，换行会保留）</label></div>'
+      + '<div class="ff"><textarea id="ance-content" rows="8" placeholder=" ">'
+      + esc(d.content || '') + '</textarea><label>正文</label></div>'
+      // 标记语法提示：不写出来管理员不知道能用，写太长又占地方
+      + '<p class="modal-sub" style="margin:-4px 0 10px;">'
+      + '支持划重点：<b>**加粗**</b>、<mark>==高亮==</mark>、行首 - 或 · 做项目符号。'
+      + '换行会保留。</p>'
       + '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0;">'
       + '<div class="ff" style="flex:1;min-width:140px;"><select id="ance-level">'
       + ['info', 'warn', 'important'].map(v =>

@@ -1,18 +1,11 @@
-/* ============================================================
-   用户端 · 通知中心铃铛（user-notice-bell.js）
-
+/* 用户端 · 通知中心铃铛（user-notice-bell.js）
    顶栏注入铃铛，点开是列表（标题+摘要），点某条才看详情。
-   正文可能几百字，全铺开会让人扫不到「有哪些通知」。
-
-   未读 = 没点开过详情的条数，点开即标已读，红点随阅读递减。
-   ============================================================ */
+   未读 = 没点开过详情的条数，点开即标已读，红点随阅读递减。 */
 'use strict';
 
 window.NoticeBell = (() => {
-  // 面板是否已展开
-  let open = false;
-  // 最近一次拉到的数据
-  let items = [];
+  let open = false;   // 面板是否已展开
+  let items = [];     // 最近一次拉到的数据
   let unread = 0;
 
   function esc(s) {
@@ -29,20 +22,18 @@ window.NoticeBell = (() => {
     }
   }
 
-  /** 摘要：取正文前 N 字，换行压成空格 */
+  /** 摘要：剥掉 ** == 标记再截断，否则用户看到一堆星号 */
   function summary(text, n) {
-    const flat = String(text || '').replace(/\s+/g, ' ').trim();
-    return flat.length > n ? flat.slice(0, n) + '…' : flat;
+    if (window.AnnounceFormat) return window.AnnounceFormat.plain(text, n);
+    const f = String(text || '').replace(/\*\*|==/g, '').replace(/\s+/g, ' ').trim();
+    return f.length > n ? f.slice(0, n) + '…' : f;
   }
-
 
   /** 时间：只显示日期，同年省略年份 */
   function dateText(v) {
     if (!v) return '';
     const s = String(v).slice(0, 10);
-    const now = new Date();
-    const y = now.getFullYear();
-    return s.slice(0, 4) === String(y) ? s.slice(5) : s;
+    return s.slice(0, 4) === String(new Date().getFullYear()) ? s.slice(5) : s;
   }
 
   /** 单条列表项 */
@@ -71,6 +62,11 @@ window.NoticeBell = (() => {
       + '</div>';
   }
 
+  /** 详情正文：支持 **加粗** / ==高亮==；无解析器时退回纯文本 */
+  function detailBody(text) {
+    return window.AnnounceFormat ? window.AnnounceFormat.toHTML(text) : esc(text).replace(/\n/g, '<br>');
+  }
+
   /** 详情弹窗 */
   function showDetail(a) {
     const m = levelMeta(a.level);
@@ -81,7 +77,7 @@ window.NoticeBell = (() => {
       + '<span class="nb-level ' + m.cls + '">' + m.name + '</span>'
       + '<span class="nb-detail-date">' + esc(String(a.created_at || '').slice(0, 16)) + '</span>'
       + '</p>'
-      + '<div class="nb-detail-body">' + esc(a.content) + '</div>'
+      + '<div class="nb-detail-body af-body">' + detailBody(a.content) + '</div>'
       + '<div class="modal-actions">'
       + '<button type="button" class="btn primary" id="nb-detail-ok">知道了</button>'
       + '</div></div>'

@@ -61,27 +61,15 @@ const Theme = (() => {
   }
 
   /**
-   * 注入通知铃铛（2026-12-06）
+   * 注入通知铃铛
    *
-   * 为什么在这里动态加载而不是改 11 个 html 各加一行 script：
-   *   1. 铃铛与主题按钮是同一个位置（.maintop-right）的邻居，
-   *      由同一处负责注入才能保证顺序稳定（铃铛在主题按钮左边）
-   *   2. 用户端 11 个页面都有 maintop，逐个加漏一个就少一个入口，
-   *      而且以后新增页面还要记得加
-   *
-   * 只在 .maintop-right 存在时加载：登录页没有它，也就不需要铃铛。
-   * 脚本加载失败静默——通知不是关键路径，不能因此让页面报错。
+   * 为什么动态加载而不是改 11 个 html：铃铛与主题按钮同在 .maintop-right，
+   * 由同一处注入才能保证顺序；逐个 html 加漏一个就少一个入口，
+   * 新增页面还要记得加。只在 .maintop-right 存在时加载（登录页没有它）。
    */
   function bootBell() {
     if (!document.querySelector('.maintop-right')) return;
-    // 样式也动态注入：与脚本同理，避免为一行 link 改 11 个 html
-    if (!document.getElementById('notice-bell-css')) {
-      const l = document.createElement('link');
-      l.id = 'notice-bell-css';
-      l.rel = 'stylesheet';
-      l.href = '/static/css/user-notice-bell.css';
-      document.head.appendChild(l);
-    }
+    addCss('notice-bell-css', '/static/css/user-notice-bell.css');
     const inject = () => {
       if (window.NoticeBell) { window.NoticeBell.boot(); return; }
       const s = document.createElement('script');
@@ -101,23 +89,34 @@ const Theme = (() => {
   }
 
   /**
-   * 加载站内公告（2026-12-06）
+   * 加载站内公告
    *
-   * 为什么要在这里统一加载：公告弹窗必须出现在**所有**登录后页面，
-   * 不能只挂在概览与购买页——用户从钱包、密钥、日志页进来同样要被告知。
-   * 逐个 html 加 script 会漏，且新增页面还要记得加。
-   *
-   * 与铃铛同样只在 .maintop-right 存在时加载：登录页没有它，
-   * 也就不该弹公告（未登录用户不是公告的目标读者）。
+   * 公告必须出现在**所有**登录后页面，不能只挂概览与购买页——
+   * 用户从钱包、密钥、日志页进来同样要被告知。
    */
+  /** 注入一个样式表（幂等） */
+  function addCss(id, href) {
+    if (document.getElementById(id)) return;
+    const l = document.createElement('link');
+    l.id = id;
+    l.rel = 'stylesheet';
+    l.href = href;
+    document.head.appendChild(l);
+  }
+
   function bootAnnouncements() {
     if (!document.querySelector('.maintop-right')) return;
-    if (!document.getElementById('announcements-css')) {
-      const l = document.createElement('link');
-      l.id = 'announcements-css';
-      l.rel = 'stylesheet';
-      l.href = '/static/css/user-announcements.css';
-      document.head.appendChild(l);
+    addCss('announcements-css', '/static/css/user-announcements.css');
+    // 正文标记样式（**加粗** / ==高亮==）：铃铛详情与弹窗共用
+    addCss('announce-format-css', '/static/css/announce-format.css');
+    // 标记解析器须先于公告脚本就绪，故串行加载
+    if (!window.AnnounceFormat) {
+      const fs = document.createElement('script');
+      fs.src = '/static/js/announce-format.js';
+      fs.onload = bootAnnouncements;
+      fs.onerror = () => { /* 静默：无解析器时退回纯文本 */ };
+      document.body.appendChild(fs);
+      return;
     }
     if (window.UserAnnouncements) { deferAnnounceLoad(); return; }
     const s = document.createElement('script');

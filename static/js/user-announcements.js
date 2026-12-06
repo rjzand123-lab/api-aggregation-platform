@@ -43,8 +43,9 @@ window.UserAnnouncements = (() => {
     return typeof App !== 'undefined' && App.esc ? App.esc(s) : String(s || "");
   }
 
-  /** 换行保留：内容按纯文本处理，不解析 HTML */
+  /** 正文渲染：支持 **加粗** 与 ==高亮==，转义后再替换标记（见 announce-format.js） */
   function bodyHTML(text) {
+    if (window.AnnounceFormat) return window.AnnounceFormat.toHTML(text);
     return esc(text).replace(/\n/g, '<br>');
   }
 
@@ -73,7 +74,7 @@ window.UserAnnouncements = (() => {
       + '<h3>' + esc(a.title) + '</h3>'
       + '<p class="ance-meta"><span class="ance-badge ' + m.cls + '">'
       + m.name + '</span></p>'
-      + '<div class="ance-body">' + bodyHTML(a.content) + '</div>'
+      + '<div class="ance-body af-body">' + bodyHTML(a.content) + '</div>'
       + '<div class="modal-actions">'
       + '<button type="button" class="btn primary" id="ance-ok">我知道了</button>'
       + '</div></div>',
