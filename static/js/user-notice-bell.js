@@ -117,9 +117,7 @@ window.NoticeBell = (() => {
     if (unread > 0) {
       dot.textContent = unread > 99 ? '99+' : String(unread);
       dot.style.display = '';
-    } else {
-      dot.style.display = 'none';
-    }
+    } else dot.style.display = 'none';
   }
 
   /** 关闭面板 */
@@ -128,6 +126,7 @@ window.NoticeBell = (() => {
     if (p) p.remove();
     open = false;
   }
+
 
   /** 展开/收起面板 */
   function togglePanel() {
@@ -152,10 +151,8 @@ window.NoticeBell = (() => {
         ack(id);
       });
     });
-    // 点面板外关闭
-    setTimeout(() => {
-      document.addEventListener('click', onOutside, { once: true });
-    }, 0);
+    // 点面板外关闭：延到本轮事件结束再挂，否则打开它的那次点击会立即触发
+    setTimeout(() => document.addEventListener('click', onOutside, { once: true }), 0);
   }
 
   /** 点面板外关闭 */
@@ -192,7 +189,10 @@ window.NoticeBell = (() => {
       + '<span class="nb-badge" style="display:none;"></span>';
     btn.addEventListener('click', ev => { ev.stopPropagation(); togglePanel(); });
     host.insertBefore(btn, host.firstChild);
-    load();
+    // 等 Api 就绪再拉：本脚本由 common-theme.js 动态插入，那一刻 api.js
+    // 可能还没执行完，直接 load() 会被其开头的 !window.Api 判断挡掉
+    if (window.Theme && Theme.waitApi) Theme.waitApi(load);
+    else load();
   }
 
   document.addEventListener('DOMContentLoaded', boot);

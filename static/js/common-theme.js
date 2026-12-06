@@ -82,13 +82,15 @@ const Theme = (() => {
       l.href = '/static/css/user-notice-bell.css';
       document.head.appendChild(l);
     }
-    if (window.NoticeBell) { window.NoticeBell.boot(); return; }
-    const s = document.createElement('script');
-    s.src = '/static/js/user-notice-bell.js';
-    // 加载完成后自行注入；失败不抛错
-    s.onload = () => { if (window.NoticeBell) window.NoticeBell.boot(); };
-    s.onerror = () => { /* 静默 */ };
-    document.body.appendChild(s);
+    const inject = () => {
+      if (window.NoticeBell) { window.NoticeBell.boot(); return; }
+      const s = document.createElement('script');
+      s.src = '/static/js/user-notice-bell.js';
+      s.onload = () => { if (window.NoticeBell) window.NoticeBell.boot(); };
+      s.onerror = () => { /* 静默 */ };
+      document.body.appendChild(s);
+    };
+    inject();
   }
 
   /**
@@ -110,12 +112,49 @@ const Theme = (() => {
       l.href = '/static/css/user-announcements.css';
       document.head.appendChild(l);
     }
-    if (window.UserAnnouncements) { window.UserAnnouncements.load(); return; }
+    if (window.UserAnnouncements) { deferAnnounceLoad(); return; }
     const s = document.createElement('script');
     s.src = '/static/js/user-announcements.js';
-    s.onload = () => { if (window.UserAnnouncements) window.UserAnnouncements.load(); };
+    s.onload = deferAnnounceLoad;
     s.onerror = () => { /* 静默：公告不是关键路径 */ };
     document.body.appendChild(s);
+  }
+
+  /**
+   * 等 Api 就绪后再拉公告（2026-12-06 修）
+   *
+   * 本文件在页面里排在 api.js **之前**（各页面统一顺序：
+   * common.js → common-modal.js → common-theme.js → api.js）。
+   * 而 UserAnnouncements.load() 第一句是 if (!window.Api) return，
+   * 若在 api.js 加载前调用，会静默返回、永远不加载数据。
+   *
+   * 这就是「后台有公告、铃铛却显示没有通知」的真正原因：
+   * 铃铛与公告的 load() 都在 Api 就绪前就被调了。
+   *
+   * 修法：轮询等 Api 出现（最多 3 秒），就绪后再拉。
+   * 不用 DOMContentLoaded 是因为 api.js 可能在那之后才执行完。
+   */
+  function deferAnnounceLoad() {
+    waitApi(() => {
+      if (window.UserAnnouncements) window.UserAnnouncements.load();
+    });
+  }
+
+  /**
+   * 等 Api 就绪（内联版，避免多一个请求依赖）
+   *
+   * 与 api-wait.js 功能相同，但这里内联：common-theme.js 是被所有页面
+   * 同步引入的基础脚本，若它再去动态加载另一个脚本，会多一次往返，
+   * 反而拖慢首屏。
+   */
+  function waitApi(fn) {
+    let tries = 0;
+    const tick = () => {
+      if (window.Api && Api.call) { fn(); return; }
+      if (++tries > 60) return;
+      setTimeout(tick, 50);
+    };
+    tick();
   }
 
   function bootAll() {
@@ -125,5 +164,5 @@ const Theme = (() => {
   }
 
   document.addEventListener('DOMContentLoaded', bootAll);
-  return { current, apply, toggle };
+  return { current, apply, toggle, waitApi };
 })();
