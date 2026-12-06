@@ -14,8 +14,11 @@ package app
 //
 // 正常情况下待补删表为空，这一步只是读一个 len()，零开销。
 func (s *Scheduler) maybeRetryContentInvalidate() {
-	if s.app.ContentInvalidatePendingCount() == 0 {
-		return
+	if s.app.ContentInvalidatePendingCount() > 0 {
+		s.app.ContentRetryInvalidations()
 	}
-	s.app.ContentRetryInvalidations()
+	// 公告缓存同理：永久缓存删失败会让旧公告永远不消失
+	if s.app.AnnouncementInvalidatePendingCount() > 0 {
+		s.app.AnnouncementRetryInvalidations()
+	}
 }

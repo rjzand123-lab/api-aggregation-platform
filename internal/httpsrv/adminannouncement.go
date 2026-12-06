@@ -123,6 +123,8 @@ func (s *Server) adminAnnouncementSave(w http.ResponseWriter, r *http.Request) {
 			apiErr(w, "公告不存在", 400)
 			return
 		}
+		// 写库成功后才失效缓存（与内容库同序：反过来会留下「缓存空+库里旧值」）
+		s.App.AnnouncementInvalidate()
 		apiOK(w, map[string]any{"id": id})
 		return
 	}
@@ -134,6 +136,7 @@ func (s *Server) adminAnnouncementSave(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "创建失败", 500)
 		return
 	}
+	s.App.AnnouncementInvalidate()
 	apiOK(w, map[string]any{"id": newID})
 }
 
@@ -150,9 +153,11 @@ func (s *Server) adminAnnouncementDelete(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if _, _, err := s.App.DB.Exec("DELETE FROM announcements WHERE id = ?", id); err != nil {
+		// 删除失败不失效缓存：库里还在，缓存里也还应该显示
 		apiErr(w, "删除失败", 500)
 		return
 	}
+	s.App.AnnouncementInvalidate()
 	apiOK(w, map[string]any{"id": id})
 }
 

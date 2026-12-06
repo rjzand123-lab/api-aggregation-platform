@@ -55,7 +55,7 @@ func userAnnouncementHistoryHandler(s *Server, w http.ResponseWriter, r *http.Re
 // 这个回历史全部（用于铃铛面板）。两者的已读判定共用同一套 Redis 键，
 // 所以在一处点掉，另一处也同步显示已读。
 func (s *Server) userAnnouncementHistory(w http.ResponseWriter, r *http.Request, uid int) {
-	list, err := s.App.AnnouncementHistory()
+	list, err := s.App.AnnouncementHistoryCached()
 	if err != nil {
 		// 通知中心拉不到数据时回空列表而非报错：铃铛面板显示「暂无通知」
 		// 比弹一个红色错误合理
@@ -84,7 +84,7 @@ func (s *Server) userAnnouncementHistory(w http.ResponseWriter, r *http.Request,
 
 // userAnnouncements 当前生效公告 + 已读状态
 func (s *Server) userAnnouncements(w http.ResponseWriter, r *http.Request, uid int) {
-	list, err := s.App.AnnouncementsActive()
+	list, err := s.App.AnnouncementsActiveCached()
 	if err != nil {
 		// 公告不是关键路径：查询失败回空列表，前端安静地不显示，
 		// 不弹错误——那比不显示公告更让人困惑
