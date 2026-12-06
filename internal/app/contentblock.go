@@ -31,6 +31,7 @@
 package app
 
 import (
+	"log"
 	"strings"
 )
 
@@ -123,16 +124,43 @@ func (a *App) contentCacheL1(cacheKey string, cb *ContentBlock) {
 //
 // 写操作与「导入/重建」都走这里，保证只有一处失效逻辑，
 // 不会出现「改了 DB 忘了删 Redis」这种最难排查的不一致。
+//
+// ## 语义澄清（2026-12-06，用户提问后补）
+//
+// 内容缓存**不是**「永不更新」，而是「不设过期时间 + 每次修改立即失效」：
+//
+//	首次访问 → 查库 → 写缓存
+//	管理员改 → 立刻删缓存 → 下次访问查库拿最新的 → 再写缓存
+//	此后一直用这份缓存，直到下一次修改
+//
+// 所以正确性完全押在「这次 DEL 必须成功」上。过期时间以前还能兜住
+// 「删失败」的情况（最多 1 小时后自愈），现在没有这个兜底了。
+//
+// ## 为什么删失败必须留痕并重试
+//
+// 原实现是 `_, _ = a.Redis.Del(...)`，把错误吞掉。后果是：
+// Redis 短暂不可用（连接池耗尽、网络抖动、或连续失败 2 次触发 30 秒熔断）时，
+// 删除静默失败，而数据库已经写入新内容——于是旧内容被**永久**读下去，
+// 且日志里一条记录都没有，管理员只会看到「后台改了没反应」。
+//
+// 现在：失败就记日志，并登记一条待补偿的失效键，由调度器在
+// Redis 恢复后补删（见 contentinvalidate_retry.go）。
 func (a *App) ContentInvalidate(key string) {
 	if key == "" {
 		return
 	}
 	cacheKey := "content:" + key
+	// L1 在本进程内，删除不会失败
 	if a.l1 != nil {
 		a.l1.del(cacheKey)
 	}
-	if a.Redis != nil {
-		_, _ = a.Redis.Del(cacheKey)
+	if a.Redis == nil {
+		return
+	}
+	if _, err := a.Redis.Del(cacheKey); err != nil {
+		// 删不掉就留痕：既记日志，也登记待补删
+		log.Printf("内容缓存失效失败（已登记重试）%s：%v", cacheKey, err)
+		a.contentInvalidatePending(cacheKey)
 	}
 }
 

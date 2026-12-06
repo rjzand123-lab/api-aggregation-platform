@@ -62,6 +62,10 @@ func (s *Scheduler) loop() {
 }
 
 func (s *Scheduler) tick() {
+	// 内容缓存补删：ContentInvalidate 删失败时登记的键在这里补上。
+	// 放在最前——它关系到「后台改完用户能不能看到新内容」，比其他维护更重要。
+	s.maybeRetryContentInvalidate()
+
 	// 日用量汇总落库：把「已走完的分钟桶」刷入 usage_daily（见 usagedaily.go）。
 	// 放在最前：它是最轻的一步，且晚刷会让统计延迟到下一分钟才可见。
 	s.maybeFlushUsage()
