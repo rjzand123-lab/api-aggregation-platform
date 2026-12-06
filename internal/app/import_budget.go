@@ -16,7 +16,7 @@
 //   - 源按 label 里的「源NN」编号识别；模型名同时尝试它本身与别名表反查
 //     出的真名（同一份数据两个方向都写，避免别名/真名错位再次吞掉结果）
 //
-// 行数豁免声明：当前 217 行（200-240 区间，未触 240 死线）。
+// 行数豁免声明：当前 221 行（200-240 区间，未触 240 死线）。
 // 拆不动的理由：解析（csv/jsonl）+ 归并 + 别名反查 + 写库是同一次导入的
 // 单一事务，拆开就要把聚合表一路传参；文件内每个函数都短，没有超长函数，
 // 拆出来的只会是「三行壳文件」。
@@ -108,6 +108,10 @@ func (a *App) ImportMeasuredBudgets(root string, overwrite bool) BudgetImportRes
 	}
 	if len(res.Details) > 40 {
 		res.Details = append(res.Details[:40], fmt.Sprintf("……还有 %d 条", len(res.Details)-40))
+	}
+	// 写库成功后失效缓存：ModelMetaAll 的 Redis 层是永久的，不删会一直读旧预算
+	if res.Updated > 0 {
+		a.ModelMetaInvalidate()
 	}
 	return res
 }

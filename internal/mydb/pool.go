@@ -9,6 +9,7 @@ package mydb
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -20,6 +21,10 @@ type Pool struct {
 	idle []*Conn
 	sem  chan struct{} // 容量 = max
 	max  int
+
+	// stats 语句观察钩子（见 statshook.go）。未注册时是 typed nil，
+	// 热路径上只有一次 atomic.Load + nil 判断。
+	stats atomic.Value // StatsHook
 }
 
 // WaitTimeout 池满时等待空闲连接的最长时间

@@ -88,11 +88,14 @@ func (s *Server) userSourceProbe(w http.ResponseWriter, r *http.Request, route s
 			if best > 0 {
 				item["ms"] = best
 				// 写入 model_meta.speed_ms（供选源排序用）
-				s.App.DB.Exec(
+				if _, _, err := s.App.DB.Exec(
 					`INSERT INTO model_meta (source_id, model_id, speed_ms, speed_at)
 					 VALUES (?,?,?,NOW())
 					 ON DUPLICATE KEY UPDATE speed_ms=VALUES(speed_ms), speed_at=VALUES(speed_at)`,
-					sid, m, best)
+					sid, m, best); err == nil {
+					// 写库成功后才失效：ModelMetaAll 的 Redis 层永久，不删读不到新速度
+					s.App.ModelMetaInvalidate()
+				}
 			} else {
 				item["error"] = errMsg
 			}

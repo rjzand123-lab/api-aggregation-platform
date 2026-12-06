@@ -134,7 +134,7 @@ func (a *App) BackfillInputBudgets(sinceDays int) int {
 		}
 	}
 	if written > 0 {
-		a.l1.del("model_meta_all")
+		a.ModelMetaInvalidate()
 		log.Printf("输入预算回填: 写入 %d 个模型（扫描 %d 个）", written, len(samples))
 	}
 	return written

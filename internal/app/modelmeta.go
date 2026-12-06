@@ -34,7 +34,11 @@ type ModelMeta struct {
 }
 
 // ModelMetaAll 全部标签：map[sourceID]map[modelID]*ModelMeta
-// 进程内缓存 5s（PHP 侧无缓存，但这里只用于排序，5s 的偏差不影响正确性）。
+//
+// 读路径：L1(5s) → Redis(永久) → DB，命中后逐层回填。
+// 写路径必须先写 DB 再调 ModelMetaInvalidate（见 modelmeta_cache.go）。
+// 这是每个 API 请求都要走的路径（能力 / 上下文长度 / 思考模式判断），
+// 改造前只有 5 秒 L1，过期后每个实例都要重扫全表。
 func (a *App) ModelMetaAll() map[int]map[string]*ModelMeta {
 	// 未接数据库或未初始化 L1 缓存时（单测 / 安装向导阶段）返回空表。
 	// 与 ModelCapInt 对 a.DB == nil 的处理一致：能力未知是合法状态，不是错误。
@@ -43,18 +47,18 @@ func (a *App) ModelMetaAll() map[int]map[string]*ModelMeta {
 	if a == nil || a.l1 == nil || a.DB == nil {
 		return map[int]map[string]*ModelMeta{}
 	}
-	if v, ok := a.l1.get("model_meta_all"); ok {
-		if m, ok := v.(map[int]map[string]*ModelMeta); ok {
-			return m
-		}
-	}
+	return a.modelMetaCached(a.loadModelMetaAll)
+}
+
+// loadModelMetaAll 从库里读全量表（缓存未命中时的回源路径）
+func (a *App) loadModelMetaAll() map[int]map[string]*ModelMeta {
 	out := map[int]map[string]*ModelMeta{}
 	rows, err := a.DB.Query(`SELECT source_id, model_id, speed_ms, is_free, vision, coding, chat,
 		coding_ref, coding_ref_note, coding_ref_at, coding_manual, effort_json, thinking_mode,
 		multiplier, context_window, max_output_tokens,
 		supports_tools, context_mode, input_budget_tokens FROM model_meta`)
 	if err != nil {
-		a.l1.set("model_meta_all", out, 5*time.Second)
+		// 查库失败返回空表且不写缓存（见 modelmeta_cache.go「空结果不写缓存」）
 		return out
 	}
 	catalog := a.ModelCatalogLabels()
@@ -117,7 +121,6 @@ func (a *App) ModelMetaAll() map[int]map[string]*ModelMeta {
 		}
 		out[sid][mid] = m
 	}
-	a.l1.set("model_meta_all", out, 5*time.Second)
 	return out
 }
 

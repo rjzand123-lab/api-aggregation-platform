@@ -81,8 +81,9 @@ func (a *App) ModelMetaSave(sourceID int, modelID string, in ModelMetaInput) err
 	if err != nil {
 		return err
 	}
-	// 使缓存失效：ModelMetaAll 有 5s L1 缓存，不失效会让刚保存的值读不到
-	a.l1.del("model_meta_all")
+	// 使缓存失效：ModelMetaAll 有 L1(5s) + Redis(永久) 两层，不失效会让
+	// 刚保存的值读不到（Redis 层没有过期兜底，必须主动删）
+	a.ModelMetaInvalidate()
 	return nil
 }
 

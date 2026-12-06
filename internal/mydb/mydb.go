@@ -118,11 +118,15 @@ func Open(cfg Config) *Pool {
 
 // Query 执行查询，返回行集合
 func (p *Pool) Query(sql string, args ...any) ([]map[string]any, error) {
+	// 统计旁路先于取连接：池满/连不上也算一次「访问尝试」，
+	// 频率统计要的是需求而不是成功数（hook 未注册时只有一次原子读）。
+	s := expand(sql, args...)
+	p.noteSQL(s, false)
 	c, err := p.get()
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.query(expand(sql, args...))
+	rows, err := c.query(s)
 	if err != nil {
 		c.markIfBroken(err)
 	}
@@ -144,11 +148,13 @@ func (p *Pool) QueryRow(sql string, args ...any) (map[string]any, error) {
 
 // Exec 执行写语句，返回影响行数与自增 ID
 func (p *Pool) Exec(sql string, args ...any) (int64, int64, error) {
+	s := expand(sql, args...)
+	p.noteSQL(s, true)
 	c, err := p.get()
 	if err != nil {
 		return 0, 0, err
 	}
-	affected, lastID, err := c.exec(expand(sql, args...))
+	affected, lastID, err := c.exec(s)
 	if err != nil {
 		c.markIfBroken(err)
 	}

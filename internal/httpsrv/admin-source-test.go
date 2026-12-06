@@ -130,11 +130,14 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 			apiErr(w, "测速失败："+res.Message, 400)
 			return
 		}
-		s.App.DB.Exec(
+		if _, _, err := s.App.DB.Exec(
 			`INSERT INTO model_meta (source_id, model_id, speed_ms, speed_at)
 			 VALUES (?,?,?,NOW())
 			 ON DUPLICATE KEY UPDATE speed_ms = VALUES(speed_ms), speed_at = VALUES(speed_at)`,
-			sid, model, res.MS)
+			sid, model, res.MS); err == nil {
+			// 写库成功后才失效：ModelMetaAll 的 Redis 层永久，不删读不到新速度
+			s.App.ModelMetaInvalidate()
+		}
 		s.App.CacheClear("sources")
 		apiOK(w, map[string]any{"model": model, "ms": res.MS})
 	}

@@ -86,6 +86,10 @@ func (s *Server) adminModelToggle(w http.ResponseWriter, r *http.Request) {
 		s.App.DB.Exec(
 			"INSERT INTO model_catalog (model_name, status) VALUES (?,?)", name, status)
 	}
+	// 新增的目录行会让 ModelCatalogLabels 多出一条（capabilities 为空，
+	// 于是 is_free/coding_ref 等按 0 覆盖 model_meta 的原值），
+	// 进而改变 ModelMetaAll 的结果 → 必须一并失效
+	s.App.ModelMetaInvalidate()
 	s.App.CacheClear("sources")
 	apiOK(w, map[string]any{"status": status})
 
@@ -135,6 +139,9 @@ func (s *Server) adminModelSave(w http.ResponseWriter, r *http.Request) {
 			`INSERT INTO model_catalog (model_name, is_free, coding_ref, coding_manual, capabilities, status)
 			 VALUES (?,?,?,?,?,1)`, name, isFree, codingRef, manual, string(capsJSON))
 	}
+	// is_free / coding_ref / coding_manual / capabilities 会覆盖 model_meta 的同名列
+	// （见 modelmeta.go 的 loadModelMetaAll），Redis 层又是永久的 → 必须失效
+	s.App.ModelMetaInvalidate()
 	s.App.CacheClear("sources")
 	apiOK(w, map[string]any{})
 }

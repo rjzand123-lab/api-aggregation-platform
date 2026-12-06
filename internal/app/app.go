@@ -68,6 +68,12 @@ func New(root string) (*App, error) {
 			loc: loc,
 			l1:  newTTLCache(),
 		}
+		// 表访问频率统计（只读旁路，见 tablestats.go）。
+		//
+		// 在 New 里注册而不是在后台页首次打开时懒注册：懒注册会漏掉
+		// 「启动后到管理员打开统计页之前」的流量，而那恰恰可能是最热的时段。
+		// 未注册时 mydb 侧零开销（一次 atomic.Load），所以常开无成本。
+		EnableTableStats(a.DB)
 		inst = a
 	})
 	return inst, err

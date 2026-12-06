@@ -107,6 +107,9 @@ func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request, uid 
 		apiErr(w, "读取商品失败", 500)
 		return
 	}
+	// 档位只算一次：ProductPriceFor 内部每次都查 3 次库，24 个商品
+	// 就是 24 次完全相同的查询（实测占整页 88% 耗时）。见 productprice_batch.go。
+	priceCtx := s.App.NewProductPriceContext(uid)
 	items := make([]map[string]any, 0, len(list))
 	for _, p := range list {
 		channel, billing := planKindLabel(p.Kind)
@@ -114,7 +117,7 @@ func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request, uid 
 		// 初级用户买「最高档包」要付 ×2.0，最高档用户买是原价。
 		// 列表必须直接给「他要付的价」，不能只给基准价让前端自己乘——
 		// 用户看到「9.9 元」下单却扣 19.8，那就是误导性定价。
-		payFen := s.App.ProductPriceFor(uid, &p)
+		payFen := priceCtx.Price(&p)
 		items = append(items, s.productQuote(uid, p, payFen, channel, billing))
 	}
 	// 换算依据随列表一起下发：用户拿这个数就能自己复算，

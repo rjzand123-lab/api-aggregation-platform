@@ -79,7 +79,7 @@ func (a *App) probeInputBudgetForSource(sourceID int) int {
 		time.Sleep(probeBackoff)
 	}
 	if probed > 0 {
-		a.l1.del("model_meta_all")
+		a.ModelMetaInvalidate()
 	}
 	return probed
 }

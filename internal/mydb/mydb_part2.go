@@ -19,7 +19,7 @@ func (p *Pool) Tx(fn func(tx *Tx) error) error {
 		p.put(c)
 		return err
 	}
-	tx := &Tx{c: c}
+	tx := &Tx{c: c, p: p}
 	if err := fn(tx); err != nil {
 		if _, _, e2 := c.exec("ROLLBACK"); e2 != nil {
 			c.bad = true
@@ -37,11 +37,19 @@ func (p *Pool) Tx(fn func(tx *Tx) error) error {
 }
 
 // Tx 事务句柄
-type Tx struct{ c *Conn }
+//
+// p 是归属池，只用于统计回调（见 statshook.go）；手工构造的 Tx 留 nil 也不会
+// 影响任何行为，只是不计入统计。
+type Tx struct {
+	c *Conn
+	p *Pool
+}
 
 // Query 事务内查询
 func (t *Tx) Query(sql string, args ...any) ([]map[string]any, error) {
-	return t.c.query(expand(sql, args...))
+	s := expand(sql, args...)
+	noteTxSQL(t, s, false)
+	return t.c.query(s)
 }
 
 // QueryRow 事务内取首行
@@ -58,7 +66,9 @@ func (t *Tx) QueryRow(sql string, args ...any) (map[string]any, error) {
 
 // Exec 事务内写
 func (t *Tx) Exec(sql string, args ...any) (int64, int64, error) {
-	return t.c.exec(expand(sql, args...))
+	s := expand(sql, args...)
+	noteTxSQL(t, s, true)
+	return t.c.exec(s)
 }
 
 // ---------------------------------------------------------------- 连接与握手

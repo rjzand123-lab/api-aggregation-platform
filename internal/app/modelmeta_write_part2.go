@@ -34,7 +34,7 @@ func (a *App) AutoFillModelLength(sourceID int, modelID string, ctxLen, maxOut i
 		a.DB.Exec(`UPDATE model_meta SET max_output_tokens = ?
 		 WHERE source_id = ? AND model_id = ?`, maxOut, sourceID, modelID)
 	}
-	a.l1.del("model_meta_all")
+	a.ModelMetaInvalidate()
 }
 
 // AutoFillModelFlags 用上游声明自动填「工具调用」能力
@@ -76,5 +76,5 @@ func (a *App) AutoFillModelFlags(sourceID int, modelID string, tools, reasoning,
 	a.DB.Exec(
 		`UPDATE model_meta SET `+strings.Join(sets, ", ")+`
 		 WHERE source_id = ? AND model_id = ?`, sourceID, modelID)
-	a.l1.del("model_meta_all")
+	a.ModelMetaInvalidate()
 }

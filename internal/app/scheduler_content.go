@@ -21,4 +21,8 @@ func (s *Scheduler) maybeRetryContentInvalidate() {
 	if s.app.AnnouncementInvalidatePendingCount() > 0 {
 		s.app.AnnouncementRetryInvalidations()
 	}
+	// model_meta 同理：删失败会让模型能力/上下文长度一直是旧值
+	if s.app.ModelMetaInvalidatePendingCount() > 0 {
+		s.app.ModelMetaRetryInvalidations()
+	}
 }

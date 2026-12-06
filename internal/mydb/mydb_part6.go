@@ -133,6 +133,33 @@ func sqlLiteral(v any) string {
 		return quote(x)
 	case []byte:
 		return quote(string(x))
+	// 指针类型：nil 指针必须写 NULL，不能落到 default。
+	//
+	// 2026-12-06 修：原先没有这些分支，*int(nil) 会走 default 的
+	// fmt.Sprint(x)，得到字符串 "<nil>"，最终生成 is_free = '<nil>'
+	// 这种非法字面量，MySQL 严格模式下直接报 1366 Incorrect integer value。
+	// 调用方（如 ModelMetaSave 的「传了才更新」语义）正是靠 nil 指针表示
+	// 「这个字段不动」，所以 nil 必须变成 NULL 而不是任何字符串。
+	case *int:
+		if x == nil {
+			return "NULL"
+		}
+		return itoa(int64(*x))
+	case *int64:
+		if x == nil {
+			return "NULL"
+		}
+		return itoa(*x)
+	case *float64:
+		if x == nil {
+			return "NULL"
+		}
+		return ftoa(*x)
+	case *string:
+		if x == nil {
+			return "NULL"
+		}
+		return quote(*x)
 	default:
 		return quote(fmt.Sprint(x))
 	}

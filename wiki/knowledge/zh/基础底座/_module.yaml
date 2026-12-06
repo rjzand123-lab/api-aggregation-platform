@@ -18,3 +18,8 @@ source_files:
 depends_on: []
 related_to:
     - 业务核心
+
+
+# 2026-12-06：internal/mydb 新增 statshook.go（零分配语句钩子），
+# Pool 增加 stats / Tx.p 字段；Query/QueryRow/Exec 签名未变。
+# 统计实现在 internal/app/tablestats*.go，见「表访问频率统计」卡。

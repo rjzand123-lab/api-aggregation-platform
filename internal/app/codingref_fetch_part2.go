@@ -67,6 +67,10 @@ func (a *App) RunCodingRefUpdate() (RefUpdateResult, error) {
 		}
 		res.Changed++
 	}
+	// 写库成功后失效缓存：编码参考分/coding 标记都进 ModelMetaAll
+	if res.Changed > 0 {
+		a.ModelMetaInvalidate()
+	}
 	return res, nil
 }
 

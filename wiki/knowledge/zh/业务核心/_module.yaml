@@ -16,3 +16,7 @@ related_to:
     - HTTP 服务
 # 2026-12-04：app.go 新增 locOrUTC()（时区 nil 兜底），billing.go 等 16 处
 # 改为经它读取时区。详见各卡片末尾的「时区 nil 崩溃修复」注记。
+
+
+# 2026-12-06：internal/app/app.go 新增 EnableTableStats(a.DB) 调用
+# （表访问频率统计的启动注册，见「表访问频率统计」卡）

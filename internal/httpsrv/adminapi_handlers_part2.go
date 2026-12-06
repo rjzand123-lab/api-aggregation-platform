@@ -23,6 +23,9 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"content_get":    {h: adminContentHandler, ro: true},
 	"content_save":   {h: adminContentHandler},
 	"content_toggle": {h: adminContentHandler},
+	// 数据表访问频率（2026-12-06）：进程内存计数，纯只读、不查库。
+	// 用途是用真实数据决定后续优化优先级（DB 账号无 performance_schema 权限）。
+	"table_stats": {h: (*Server).adminTableStats, ro: true},
 	"logs_purge":  {h: (*Server).adminLogs},
 	"log_payload": {h: (*Server).adminLogs, ro: true},
 

@@ -106,3 +106,31 @@ sum.Credits++
 积分缓存供 `relay-credit-gate` 判断「积分耗尽就先跳过该账号」，
 TTL 30 分钟（`RelayCreditsTTL = 1800`）。缓存不刷新不会把账号永久拉黑
 （超 TTL 会照常尝试），但会让耗尽账号仍被选中、请求一次才失败。
+
+## 2026-12-06：根因已在 mydb 层修掉
+
+上面的「教训 1：可空字段写库前必须判 nil」当时只是**在业务层绕过**，
+根因一直留着：`mydb` 的 `sqlLiteral` 只对 `nil`（interface 值为空）返回 NULL，
+**对 nil 指针不成立**——`(*float64)(nil)` 不是 `nil` 接口，会落到
+`default: quote(fmt.Sprint(x))`，得到字符串 `'<nil>'`，于是任何「传 nil 指针
+表示这个字段不动」的调用都会生成非法 SQL。
+
+同一根因在 `ModelMetaSave` 上复现过：`ModelMetaInput` 的 15 个字段全是
+`*int` / `*string` / `*float64`，语义正是「传了才更新」，前端只提交部分字段时
+其余为 nil → `is_free = '<nil>'` → MySQL 1366。
+
+修复（`internal/mydb/mydb_part6.go` 的 `sqlLiteral`）：
+
+```go
+case *int:      if x == nil { return "NULL" }; return itoa(int64(*x))
+case *int64:    if x == nil { return "NULL" }; return itoa(*x)
+case *float64:  if x == nil { return "NULL" }; return ftoa(*x)
+case *string:   if x == nil { return "NULL" }; return quote(*x)
+```
+
+**nil 指针一律变成 NULL**，与调用方「这个字段不动」的语义对齐。
+
+> 为什么放在 mydb 而不是每个业务函数里判：这是**拼接层**的职责。
+> 只要有一个调用点漏判就是 1366，而放在拼接层一次修完，
+> 所有「可空字段 + COALESCE」的写法都自动安全。业务层仍应遵守
+> 「写操作不要用 `_ =` 丢错误」，但不必再逐个字段判 nil。
