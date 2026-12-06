@@ -17,77 +17,14 @@
 // 用锁住的行数据**判断（g.HasParts()）。用缓存判断会出现：管理员刚把
 // 一份历史包改成三类额度，而缓存里还是旧值 → 这轮按单列扣、下轮按分项扣，
 // 同一份包的记账口径在中途切换，对账时无从解释。
+//
+// PartUsage / PartMultiplier 及其折算方法（Normalize / Scaled / scalePart）
+// 拆在同目录 part_usage.go：那是「数据与算术」，本文件只管「怎么扣库」。
 package usergrant
 
 import (
-	"math"
-
 	"aiapigo/internal/mydb"
 )
-
-// PartUsage 三项**折算前**的实际 token 量
-//
-// 「折算前」是这个类型唯一重要的事：倍率由 ConsumeParts 内部乘，
-// 调用方只报原始量（hit = cached、miss = prompt-cached、out = completion）。
-// 若调用方自己先乘一遍，改倍率时就会漏改一处，扣减量凭空差一个倍数。
-type PartUsage struct {
-	Hit  int64 // 缓存命中输入
-	Miss int64 // 缓存未命中输入
-	Out  int64 // 输出
-}
-
-// Sum 三项之和（仅用于日志与「是否全 0」判断，不要拿它做扣减）
-func (u PartUsage) Sum() int64 { return u.Hit + u.Miss + u.Out }
-
-// PartMultiplier 三项跨模型倍率（锚模型恒 1/1/1，见跨模型折算规则 1.1）
-//
-// 倍率可以小于 1（挂牌价低于 Plan 基准售价的模型），**不得钳到 >=1**：
-// 钳制会让包内额度与售价脱钩，那是口径错误而不是保护。
-type PartMultiplier struct {
-	Hit  float64
-	Miss float64
-	Out  float64
-}
-
-// Normalize 缺省/异常倍率按 1 处理
-//
-// 0 与负数不是合法的倍率（0 会让扣减量恒为 0 = 白送，负数会倒赚额度）。
-// 调用方漏填某分项时，按 1 处理是唯一不会放大资损的方向。
-func (m PartMultiplier) Normalize() PartMultiplier {
-	fix := func(v float64) float64 {
-		if v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
-			return 1
-		}
-		return v
-	}
-	return PartMultiplier{Hit: fix(m.Hit), Miss: fix(m.Miss), Out: fix(m.Out)}
-}
-
-// Scaled 按倍率折算成**应扣的分项额度量**（四舍五入到整数 token）
-//
-// 取整放在这里而不是每次扣减里：同一份用量被拆到多个批次时，
-// 各批次必须围绕同一个总量分配，逐批取整会在多批场景下累积误差
-// （每批各丢不到 1 token，批次越多丢得越多）。
-func (u PartUsage) Scaled(m PartMultiplier) PartUsage {
-	m = m.Normalize()
-	return PartUsage{
-		Hit:  scalePart(u.Hit, m.Hit),
-		Miss: scalePart(u.Miss, m.Miss),
-		Out:  scalePart(u.Out, m.Out),
-	}
-}
-
-// scalePart 单项折算（负量钳到 0：脏数据不得变成「倒赚额度」）
-func scalePart(n int64, mult float64) int64 {
-	if n <= 0 {
-		return 0
-	}
-	v := int64(math.Round(float64(n) * mult))
-	if v < 0 {
-		return 0
-	}
-	return v
-}
 
 // ConsumeParts 按分项扣减并返回扣减结果（并发安全）
 //

@@ -1,0 +1,114 @@
+// 管理端路由表（续二）：反代厂商 / 设置扩展 / 商品 / 贡献与评级 / 用户绑定 /
+// 复读熔断 / 代理 / 反代列表 / 基础设置。
+//
+// 与 adminapi_handlers_part2.go 同属「分表」：本文件自己定义表、自己 init 合并。
+// 为什么合并点必须跟着表走——2026-11-30 拆表时把合并写在了主文件
+// （adminapi_handlers.go），却漏掉那段代码，结果 part2 的 123 条路由全部没
+// 登记，管理后台每个页面都回 404「未知接口」。谁定义表谁负责注册。
+//
+// 新增接口仍然只加一行（挑业务域最贴近的那张表），没有第二处要登记。
+package httpsrv
+
+// adminHandlersPart3 管理端路由表第三部分
+var adminHandlersPart3 = map[string]adminRoute{
+	// —— 反代厂商 ——
+	"qoder_pat_login":       {h: (*Server).adminRelayProviders},
+	"qoder_probe":           {h: (*Server).adminRelayProviders, ro: true},
+	"qoder_credits":         {h: (*Server).adminRelayProviders, ro: true},
+	"qoder_checkin":         {h: (*Server).adminRelayProviders},
+	"qwencode_device_start": {h: (*Server).adminRelayProviders},
+	"qwencode_device_poll":  {h: (*Server).adminRelayProviders},
+	"kiro_device_start":     {h: (*Server).adminRelayProviders},
+	"kiro_device_poll":      {h: (*Server).adminRelayProviders},
+	"geminicli_creds_check": {h: (*Server).adminRelayProviders, ro: true},
+	"geminicli_probe":       {h: (*Server).adminRelayProviders, ro: true},
+	"iflow_probe":           {h: (*Server).adminRelayProviders, ro: true},
+	"doubao_creds_check":    {h: (*Server).adminRelayProviders, ro: true},
+	"doubao_probe":          {h: (*Server).adminRelayProviders, ro: true},
+
+	// —— 设置扩展 ——
+	"rpm_settings":           {h: (*Server).adminSettingsExt, ro: true},
+	"rpm_set":                {h: (*Server).adminSettingsExt},
+	"quality_settings":       {h: (*Server).adminSettingsExt, ro: true},
+	"quality_set":            {h: (*Server).adminSettingsExt},
+	"payload_settings":       {h: (*Server).adminSettingsExt, ro: true},
+	"payload_set":            {h: (*Server).adminSettingsExt},
+	"cdn_settings":           {h: (*Server).adminSettingsExt, ro: true},
+	"cdn_set":                {h: (*Server).adminSettingsExt},
+	"debug_clear_log":        {h: (*Server).adminSettingsExt},
+	"debug_log":              {h: (*Server).adminSettingsExt, ro: true},
+	"log_retention_settings": {h: (*Server).adminSettingsExt, ro: true},
+	"log_retention_set":      {h: (*Server).adminSettingsExt},
+	"log_purge_now":          {h: (*Server).adminSettingsExt},
+	"holiday_settings":       {h: (*Server).adminSettingsExt, ro: true},
+	"holiday_set":            {h: (*Server).adminSettingsExt},
+	// 在线支付配置（2026-12-03）：商户号 / 签名密钥 / 回调地址。
+	// pay_settings 只读（密钥脱敏），pay_set 写入。
+	"pay_settings": {h: (*Server).adminSettingsExt, ro: true},
+	"pay_set":      {h: (*Server).adminSettingsExt},
+	// 额度包用尽口径（2026-12-06）：产品规则级配置，写入口只此一处。
+	// settings 只读（含累计分歧计数），set 写入 0/1。
+	"part_exhaust_settings": {h: (*Server).adminSettingsExt, ro: true},
+	"part_exhaust_set":      {h: (*Server).adminSettingsExt},
+
+	// —— 商品 ——
+	// products_list 只读；其余三条是写操作（不登记 ro）。
+	// 上下架不单独开路由：走 product_save 改 enabled，见 adminproducts.go。
+	// 批量补货/扣减（product_stock_bulk）登记在主表 adminapi_handlers.go。
+	"products_list":   {h: (*Server).adminProducts, ro: true},
+	"product_save":    {h: (*Server).adminProducts},
+	"product_delete":  {h: (*Server).adminProducts},
+	"product_restock": {h: (*Server).adminProducts},
+
+	// —— 贡献与评级 ——
+	"contrib_list":       {h: (*Server).adminContrib, ro: true},
+	"contrib_approve":    {h: (*Server).adminContrib},
+	"contrib_reject":     {h: (*Server).adminContrib},
+	"source_rating_list": {h: (*Server).adminContrib, ro: true},
+	"source_rating_set":  {h: (*Server).adminContrib},
+	// 批量保存评级（独立文件 admincontrib-bulk.go）
+	"source_rating_set_bulk": {h: adminSourceRatingSetBulkHandler},
+
+	// —— 用户绑定 ——
+	"user_bindings":    {h: adminUserBindingHandler, ro: true},
+	"user_binding_del": {h: adminUserBindingHandler},
+	"user_binding_add": {h: adminUserBindingHandler},
+
+	// —— 复读熔断 ——
+	"repetition_settings": {h: adminRepetitionHandler, ro: true},
+	"repetition_set":      {h: adminRepetitionHandler},
+
+	// —— 代理 ——
+	"proxy_get":         {h: (*Server).adminProxy, ro: true},
+	"proxy_save":        {h: (*Server).adminProxy},
+	"mihomo_control":    {h: (*Server).adminProxy},
+	"proxy_nodes":       {h: (*Server).adminProxy, ro: true},
+	"proxy_node_select": {h: (*Server).adminProxy},
+
+	// —— 反代列表 ——
+	"relay_sources": {h: (*Server).adminRelayList, ro: true},
+	"relay_status":  {h: (*Server).adminRelayList, ro: true},
+
+	// —— 基础设置 ——
+	"register_status":    {h: (*Server).adminSettings, ro: true},
+	"register_set":       {h: (*Server).adminSettings},
+	"session_settings":   {h: (*Server).adminSettings, ro: true},
+	"session_set":        {h: (*Server).adminSettings},
+	"marketing_settings": {h: (*Server).adminSettings, ro: true},
+	"marketing_set":      {h: (*Server).adminSettings},
+	"naming_settings":    {h: (*Server).adminSettings, ro: true},
+	"naming_set":         {h: (*Server).adminSettings},
+	"routing_settings":   {h: (*Server).adminSettings, ro: true},
+	"routing_set":        {h: (*Server).adminSettings},
+	"self_use_set":       {h: (*Server).adminSettings},
+	"debug_status":       {h: (*Server).adminSettings, ro: true},
+	"debug_set":          {h: (*Server).adminSettings},
+}
+
+// init 把本分表合并进权威表 adminHandlers。
+//
+// 包级变量先于所有 init 完成初始化，所以这里 adminHandlers 一定已就绪；
+// 两张分表各自合并，重名会由 registerAdminRoutes 直接 panic（fail fast）。
+func init() {
+	registerAdminRoutes(adminHandlersPart3)
+}

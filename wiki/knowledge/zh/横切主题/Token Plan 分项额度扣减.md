@@ -15,9 +15,11 @@ source_files:
     - internal/app/usergrant/grant_exhaust.go
     - internal/app/usergrant/grantset_agg.go
     - internal/app/usergrant/store_consume_parts.go
+    - internal/app/usergrant/part_usage.go
     - internal/app/usergrant/store_consume_parts_alloc.go
     - internal/app/usergrant/store_consume_parts_order.go
     - internal/app/usergrant/store_consume_parts_single.go
+    - internal/app/usergrant/part_usage.go
     - internal/app/usergrant/grant_exhaust_count.go
     - internal/app/partexhaust_policy.go
     - internal/app/partexhaust_count.go
@@ -116,3 +118,11 @@ deepseek-v4-flash 等 7 个别名是同一上游同一份价，严格相等会�
 > （死线 240），把**历史包的旧口径扣减**（`takeSingle` / `ratioDeduct` /
 > `deductedOfSingle`）拆到 `store_consume_parts_single.go`。拆分依据是量纲：
 > 那边是分项量，这边是旧口径计费 token，混在一起最容易「顺手抄取整规则」。
+
+> **2026-12-06 再拆一层**：`store_consume_parts.go` 218 行，把**数据与算术**
+> （`PartUsage` / `PartMultiplier` 两个类型 + `Sum` / `Normalize` / `Scaled` /
+> `scalePart`）拆到 `part_usage.go`（80 行），原文件只剩 `ConsumeParts` 主事务
+> （155 行）。判据是改动理由不同：改倍率口径动 `part_usage.go`，改并发与分配
+> 动 `store_consume_parts.go`。导出符号名一个没改（`internal/app` 在调），
+> `scalePart` 是私有函数，跟着 `Scaled` 走。
+

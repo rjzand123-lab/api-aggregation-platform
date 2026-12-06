@@ -1,12 +1,15 @@
-// 管理端路由表（续）：日志 / 资金 / 价格 / 卡密 / 源 / 模型 / 反代 / 设置。
+// 管理端路由表（续）：日志 / 资金 / 价格 / 卡密 / 源 / 源测试 / 源密钥 / 模型 / 反代。
 //
 // 从 adminapi_handlers.go 按体积拆出（原文件 262 行，超 240 死线）。
 // Go 不允许把一个 map 字面量拆到两个文件，因此这里用「分部 + init 合并」：
-// 本文件的表叫 adminHandlersPart2，由 adminapi_handlers.go 的 init()
-// 合并进 adminHandlers，合并时做重名检测（重名 = 两条登记抢同一 route）。
+// 每张分表在自己的文件里定义、在自己的 init() 里合并进 adminHandlers，
+// 合并时做重名检测（重名 = 两条登记抢同一 route）。
+//
+// 本表之后的反代厂商 / 设置扩展 / 商品 / 贡献 / 用户绑定 / 代理 / 基础设置
+// 在 adminapi_handlers_part3.go。新增接口时按业务域挑一张表加一行即可，
+// 「新增接口只加一行」的性质不因拆表而改变。
 package httpsrv
 
-// adminHandlersPart2 管理端路由表第二部分
 var adminHandlersPart2 = map[string]adminRoute{
 	// —— 日志 ——
 	"logs": {h: (*Server).adminLogs, ro: true},
@@ -120,99 +123,6 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"trae_login_start":    {h: (*Server).adminRelay},
 	"trae_login_poll":     {h: (*Server).adminRelay},
 	"trae_login_complete": {h: (*Server).adminRelay},
-
-	// —— 反代厂商 ——
-	"qoder_pat_login":       {h: (*Server).adminRelayProviders},
-	"qoder_probe":           {h: (*Server).adminRelayProviders, ro: true},
-	"qoder_credits":         {h: (*Server).adminRelayProviders, ro: true},
-	"qoder_checkin":         {h: (*Server).adminRelayProviders},
-	"qwencode_device_start": {h: (*Server).adminRelayProviders},
-	"qwencode_device_poll":  {h: (*Server).adminRelayProviders},
-	"kiro_device_start":     {h: (*Server).adminRelayProviders},
-	"kiro_device_poll":      {h: (*Server).adminRelayProviders},
-	"geminicli_creds_check": {h: (*Server).adminRelayProviders, ro: true},
-	"geminicli_probe":       {h: (*Server).adminRelayProviders, ro: true},
-	"iflow_probe":           {h: (*Server).adminRelayProviders, ro: true},
-	"doubao_creds_check":    {h: (*Server).adminRelayProviders, ro: true},
-	"doubao_probe":          {h: (*Server).adminRelayProviders, ro: true},
-
-	// —— 设置扩展 ——
-	"rpm_settings":           {h: (*Server).adminSettingsExt, ro: true},
-	"rpm_set":                {h: (*Server).adminSettingsExt},
-	"quality_settings":       {h: (*Server).adminSettingsExt, ro: true},
-	"quality_set":            {h: (*Server).adminSettingsExt},
-	"payload_settings":       {h: (*Server).adminSettingsExt, ro: true},
-	"payload_set":            {h: (*Server).adminSettingsExt},
-	"cdn_settings":           {h: (*Server).adminSettingsExt, ro: true},
-	"cdn_set":                {h: (*Server).adminSettingsExt},
-	"debug_clear_log":        {h: (*Server).adminSettingsExt},
-	"debug_log":              {h: (*Server).adminSettingsExt, ro: true},
-	"log_retention_settings": {h: (*Server).adminSettingsExt, ro: true},
-	"log_retention_set":      {h: (*Server).adminSettingsExt},
-	"log_purge_now":          {h: (*Server).adminSettingsExt},
-	"holiday_settings":       {h: (*Server).adminSettingsExt, ro: true},
-	"holiday_set":            {h: (*Server).adminSettingsExt},
-	// 在线支付配置（2026-12-03）：商户号 / 签名密钥 / 回调地址。
-	// pay_settings 只读（密钥脱敏），pay_set 写入。
-	"pay_settings": {h: (*Server).adminSettingsExt, ro: true},
-	"pay_set":      {h: (*Server).adminSettingsExt},
-	// 额度包用尽口径（2026-12-06）：产品规则级配置，写入口只此一处。
-	// settings 只读（含累计分歧计数），set 写入 0/1。
-	"part_exhaust_settings": {h: (*Server).adminSettingsExt, ro: true},
-	"part_exhaust_set":      {h: (*Server).adminSettingsExt},
-
-	// —— 商品 ——
-	// products_list 只读；其余三条是写操作（不登记 ro）。
-	// 上下架不单独开路由：走 product_save 改 enabled，见 adminproducts.go。
-	// 批量补货/扣减（product_stock_bulk）登记在主表 adminapi_handlers.go。
-	"products_list":   {h: (*Server).adminProducts, ro: true},
-	"product_save":    {h: (*Server).adminProducts},
-	"product_delete":  {h: (*Server).adminProducts},
-	"product_restock": {h: (*Server).adminProducts},
-
-	// —— 贡献与评级 ——
-	"contrib_list":       {h: (*Server).adminContrib, ro: true},
-	"contrib_approve":    {h: (*Server).adminContrib},
-	"contrib_reject":     {h: (*Server).adminContrib},
-	"source_rating_list": {h: (*Server).adminContrib, ro: true},
-	"source_rating_set":  {h: (*Server).adminContrib},
-	// 批量保存评级（独立文件 admincontrib-bulk.go）
-	"source_rating_set_bulk": {h: adminSourceRatingSetBulkHandler},
-
-	// —— 用户绑定 ——
-	"user_bindings":    {h: adminUserBindingHandler, ro: true},
-	"user_binding_del": {h: adminUserBindingHandler},
-	"user_binding_add": {h: adminUserBindingHandler},
-
-	// —— 复读熔断 ——
-	"repetition_settings": {h: adminRepetitionHandler, ro: true},
-	"repetition_set":      {h: adminRepetitionHandler},
-
-	// —— 代理 ——
-	"proxy_get":         {h: (*Server).adminProxy, ro: true},
-	"proxy_save":        {h: (*Server).adminProxy},
-	"mihomo_control":    {h: (*Server).adminProxy},
-	"proxy_nodes":       {h: (*Server).adminProxy, ro: true},
-	"proxy_node_select": {h: (*Server).adminProxy},
-
-	// —— 反代列表 ——
-	"relay_sources": {h: (*Server).adminRelayList, ro: true},
-	"relay_status":  {h: (*Server).adminRelayList, ro: true},
-
-	// —— 基础设置 ——
-	"register_status":    {h: (*Server).adminSettings, ro: true},
-	"register_set":       {h: (*Server).adminSettings},
-	"session_settings":   {h: (*Server).adminSettings, ro: true},
-	"session_set":        {h: (*Server).adminSettings},
-	"marketing_settings": {h: (*Server).adminSettings, ro: true},
-	"marketing_set":      {h: (*Server).adminSettings},
-	"naming_settings":    {h: (*Server).adminSettings, ro: true},
-	"naming_set":         {h: (*Server).adminSettings},
-	"routing_settings":   {h: (*Server).adminSettings, ro: true},
-	"routing_set":        {h: (*Server).adminSettings},
-	"self_use_set":       {h: (*Server).adminSettings},
-	"debug_status":       {h: (*Server).adminSettings, ro: true},
-	"debug_set":          {h: (*Server).adminSettings},
 }
 
 // init 把本分表合并进权威表 adminHandlers。
