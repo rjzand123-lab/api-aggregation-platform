@@ -45,11 +45,31 @@ window.ShopPlanTable = (() => {
    */
   function compare(p) {
     const priceFen = +p.price_fen || 0;
-    const tokens = +p.token_limit || 0;
+    const rawTokens = +p.token_limit || 0;
     const payg = P ? P.paygPerMillionBilling() : 0;
-    if (!priceFen || !tokens || !payg) return null;
+    const br = P ? P.billingRatio() : 0;
+    if (!priceFen || !rawTokens || !payg || br <= 0) return null;
+    // ## 量纲必须统一（2026-12-06 主代理修正）
+    //
+    // token_limit 是**原始 token**（三项额度之和的镜像），而 payg 的
+    // 单位是「元/百万**计费** token」。直接相除等于拿米比尺：
+    // 在基准成色下 1 原始 token ≈ 0.205 计费 token，于是初级包被算成
+    // 「多 101% 的量」、最高包被算成「**少 50% 的量**」——后者会让用户
+    // 以为买最高档比按量付还亏，而实际上最高包只是单价更贵（档位更好）。
+    //
+    // 折成计费 token 后再比，量纲才统一。注意结果**因档位而异**：
+    // 初级包（倍率 0.5）比按量便宜，中级及以上（倍率 ≥1.0）比按量贵——
+    // 这不是 bug，档位越高渠道越好、单价本就越高。所以页面文案不能
+    // 一概说「买包更划算」，必须逐档如实展示（见 note 第 4 块脚注）。
+    const billTokens = rawTokens * br;
     const paygTokens = (priceFen / 100) / payg * 1e6;
-    return { priceFen: priceFen, tokens: tokens, paygTokens: paygTokens, diff: tokens / paygTokens - 1 };
+    return {
+      priceFen: priceFen,
+      rawTokens: rawTokens,
+      billTokens: billTokens,
+      paygTokens: paygTokens,
+      diff: billTokens / paygTokens - 1
+    };
   }
 
   /**
@@ -71,7 +91,7 @@ window.ShopPlanTable = (() => {
       return '<tr>'
         + '<td>' + T(p.name) + '</td>'
         + '<td class="pn-num">¥' + yuan(c.priceFen) + '</td>'
-        + '<td class="pn-num">' + num(c.tokens) + '</td>'
+        + '<td class="pn-num">' + num(c.billTokens) + '</td>'
         + '<td class="pn-num">' + num(c.paygTokens) + '</td>'
         + '<td class="pn-num">' + tag + '</td>'
         + '</tr>';
@@ -80,15 +100,14 @@ window.ShopPlanTable = (() => {
     return '<table class="pn-table">'
       + '<thead><tr>'
       + '<th>额度包</th><th class="pn-num">售价</th>'
-      + '<th class="pn-num">名义合计额度</th>'
+      + '<th class="pn-num">包内计费额度</th>'
       + '<th class="pn-num">同样的钱按量付</th>'
       + '<th class="pn-num">对比</th>'
       + '</tr></thead>'
       + '<tbody>' + rows.join('') + '</tbody>'
       + '</table>'
-      + '<p class="pn-dim">「名义合计额度」= 三项额度相加，'
-      + '只在基准成色（命中 90% / 未命中 8.5% / 输出 1.5%）下'
-      + '才等于实际能跑的原始 token；用法偏离这个比例时，'
+      + '<p class="pn-dim">两边都是「计费额度」（把缓存命中按 1/10 折算后的量），'
+      + '同量纲才可比。用法偏离基准成色（命中 90% / 未命中 8.5% / 输出 1.5%）时，'
       + '按最先用完的那一项算。</p>';
   }
 

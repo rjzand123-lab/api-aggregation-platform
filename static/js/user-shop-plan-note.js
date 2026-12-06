@@ -38,8 +38,12 @@
    user-shop-page.js 在渲染前 await；网络失败时降级态才是正确行为
    （宁可不展示，不给错数）。
 
-   依赖：window.WalletCtx（T）、window.PlanPricing、window.ShopPlanParts、
-         window.ShopPlanNoteCalc、window.ShopPlanTable、common.js（Api）
+   依赖：window.PlanPricing、window.ShopPlanParts、window.ShopPlanNoteCalc、
+         window.ShopPlanTable、common.js（Api）
+
+   不依赖 WalletCtx：对照表拆出后本文件不再做商品名翻译（T 在
+   user-shop-plan-table.js 里用），少一个顶层解构就少一种「加载顺序
+   反了就整块崩」的失败模式。
    ============================================================ */
 'use strict';
 
@@ -124,26 +128,24 @@ window.ShopPlanNote = (() => {
 
       + '<div class="pn-block">'
       + '<h4>3. 三项额度为什么不是同一个数</h4>'
-      + '<p>每个包拆成命中输入、未命中输入、输出三份额度，'
-      + '按 90% / 8.5% / 1.5% 分配。<b>三份是分开的，任一项用完即停</b>，'
-      + '不会从另外两项里借：</p>'
       + ratioHTML()
-      + '<p class="pn-dim">这组比例不是随手切的：三项单价差 176 倍，'
-      + '按各自单价折算后价值相等，所以「名义合计额度」在典型用法下是真的；'
-      + '而几乎只跑输出、不喂上下文的用法，实际只能用到合计的 1.5% 左右。'
+      + '<p class="pn-dim">所以「名义合计额度」只在基准成色（命中 90% / '
+      + '未命中 8.5% / 输出 1.5%）下等于实际能跑的原始 token；'
+      + '几乎只跑输出、不喂上下文的用法，实际只能用到合计的 1.5% 左右。'
       + '请按三项各自的额度规划用量，不要只看合计数字。</p>'
       + '</div>'
 
       + '<div class="pn-block">'
-      + '<h4>4. 买包划算吗</h4>'
+      + '<h4>4. 买包和按量付费怎么比</h4>'
       + (payg > 0
         ? '<p>按量付费折合 <b>¥' + payg.toFixed(4) + ' / 百万计费 token</b>。'
           + '下表把「同样的钱买包」与「同样的钱按量付」放在一起对比：</p>'
           + tableHTML(items)
         : '<p class="pn-dim">换算依据加载中……刷新页面重试。</p>')
-      + '<p class="pn-dim">「多 X% 的量」表示同样的钱，买包拿到的名义合计额度'
-      + '比按量付费多 X%；换算成单价就是便宜 1/(1+X%)。'
-      + '例如「多 43%」= 单价打 7 折 = 便宜 30%。</p>'
+      + '<p class="pn-dim">各档位不是同一个价：档位越高（渠道越好、限速越宽），'
+      + '同样的钱能买到的额度越少，所以对比结果会因档位而异，'
+      + '<b>可能多也可能少</b>。请按上表逐档看，不要跨档套用结论。'
+      + '「多 X%」= 同样的钱买包比按量付多拿 X% 的量。</p>'
       + '</div>'
 
       + '</div>';
