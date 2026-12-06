@@ -21,9 +21,8 @@
   let allItems = [];
   let groups = {};
 
-  function apiErr(e) {
-    if (window.App && App.flash) App.flash((e && e.message) || '操作失败', true);
-  }
+  /** 异常对象的可读文案（后端错误可能是字符串也可能是对象，见 api.js） */
+  function errMsg(e) { return S.esc((e && e.message) || '未知错误'); }
 
   /** 余额条：balance 本身是元，不能用 S.money（分→元），price_fen 才是分 */
   function balanceHTML(bal) {
@@ -122,48 +121,35 @@
     });
   }
 
-  /**
-   * 点购买 → 下单 → 弹支付
-   *
-   * POST pay_create {product_id} → 拿订单 → WalletShopPay.show(d, p, onPaid)
-   */
-  async function onClick(ev) {
-    const btn = ev.target.closest('[data-buy]');
-    if (!btn || btn.disabled) return;
-    const id = +btn.dataset.buy;
-    if (!id) return;
-    if (!window.WalletShopPay || typeof window.WalletShopPay.show !== 'function') {
-      apiErr(new Error('支付模块未加载，请强制刷新页面（Ctrl+F5）后重试'));
-      return;
-    }
-    // 先选支付方式再下单（2026-12-05）
-    //
-    // app_type 是**下单参数**，下单后就固定了（平台那张单已按某个产品建好）。
-    // 所以「选扫码还是拉起 App」必须在建单之前问，不能等建完单再改。
-    //
-    // 为什么让用户选而不是按 UA 猜：用户可能用手机浏览器打开电脑版页面
-    // （想扫码让另一台设备付），也可能在电脑上想用手机 App 付。猜错的
-    // 后果是点了没反应且不知道为什么——一次点击换确定性。
-    const p = { id: id, name: btn.dataset.name || '', amountFen: +btn.dataset.amount || 0 };
-    const go = method => {
-      if (window.ShopPayCreate) window.ShopPayCreate.run(btn, p, method, load);
-    };
-    if (!window.PayMethod || typeof window.PayMethod.choose !== 'function') {
-      // 模块缺失（浏览器缓存了旧版）：传空 app_type，即**不指定设备**。
-      //
-      // 为什么不回退到按 UA 猜：平台文档明确「不建议自己按 UA 猜」——
-      // iPad（iPadOS 13+ 默认发桌面 UA）、安卓平板、精简 UA 的浏览器都会
-      // 判错，而判错的后果是支付宝报「请在电脑上操作」，用户只觉得网站坏了。
-      // 不传则维持平台原有选路，至少不会给出一张打不开的收银台。
-      go('');
-      return;
-    }
-    window.PayMethod.choose({ subject: p.name, amountFen: p.amountFen }, go);
-  }
   // 首次访问弹一次定价变更说明（已读存服务端，换设备也不再弹）
   if (window.PricingNotice) window.PricingNotice.show();
 
-  view.addEventListener('click', onClick);
+  // 购买点击：委托绑在容器上且**只绑一次**（容器不重绘，只有面板被换）。
+  //
+  // 曾写成每次 render 都 addEventListener，刷新三次后点一下会弹三个窗口。
+  // 具体流程在 user-shop-buy.js（选支付方式 → 建单 → 弹支付窗）。
+  view.addEventListener('click', function (ev) {
+    if (!window.ShopBuy) return; // 模块缺失（旧缓存）时不报错，只是点不动
+    window.ShopBuy.handleClick(ev, load);
+  });
+
+  /**
+   * 失败态：**必须显式替换掉「加载中…」**
+   *
+   * view 的初始内容就是那句「加载中…」（见 shop.html）。中途抛错而没人
+   * 接住时，它会永久留在页面上——用户看到转圈转到底、没有任何提示，只能
+   * 去猜是缓存挂了还是数据库挂了。把「出错了」说成人话，是排查成本的分水岭。
+   *
+   * @param {string}  msg   可读文案
+   * @param {boolean} retry 是否给重试入口（渲染失败可原地重试，省一次 F5）
+   */
+  function showError(msg, retry) {
+    view.innerHTML = '<div class="shop-empty">' + msg
+      + (retry ? '<br><a href="#" id="shop-retry">点此重试</a>' : '') + '</div>';
+    if (!retry) return;
+    const el = document.getElementById('shop-retry');
+    if (el) el.addEventListener('click', ev => { ev.preventDefault(); load(); });
+  }
 
   async function load() {
     view.innerHTML = '<div class="shop-empty">加载中…</div>';
@@ -172,16 +158,10 @@
       const d = await Api.call('/api/user.php?route=products_public');
       list = (d && d.items) || [];
     } catch (e) {
-      view.innerHTML = '<div class="shop-empty">商品加载失败：'
-        + S.esc((e && e.message) || '未知错误') + '</div>';
+      showError('商品加载失败：' + errMsg(e), false);
       return;
     }
     allItems = list;
-    S.markFeatured(allItems);
-    groups = S.groupByTab(allItems);
-    // 默认停在第一个有货的 TAB：全空时停在初级，避免一进来就是空页面
-    const firstWithStock = S.TABS.find(t => (groups[t.key] || []).some(p => (+p.stock || 0) > 0));
-    curTab = firstWithStock ? firstWithStock.key : S.TABS[0].key;
 
     // 余额单独拉且**失败不影响商品展示**：能不能买到是主信息，
     // 余额只是辅助。整页因为余额接口失败而空白是最差的降级。
@@ -191,10 +171,30 @@
       wallet = w && typeof w.balance !== 'undefined' ? w.balance : null;
     } catch (e) { wallet = null; }
 
-    // 定价基准须在渲染前拿到，详见 ShopPlanNote.preload（不 await 会闪一下）
+    // 定价基准须在渲染前拿到，详见 ShopPlanNote.preload（不 await 会闪一下）。
+    // 失败不抛错（preload 内部已 catch），所以不需要额外兜底。
     if (window.ShopPlanNote && window.ShopPlanNote.preload) await window.ShopPlanNote.preload();
-    render(wallet);
-    bindTabs();
+
+    // 渲染段整体兜底（2026-12-06）：markFeatured / groupByTab / cardHTML /
+    // ShopPlanNote.cardHTML 全部依赖商品字段的形状（token_limit、tier_mask…），
+    // 任一字段异常都会冒到 load()，而 load() 是 IIFE 里裸调用的、没人接 →
+    // 「加载中…」永久留在页面上。
+    //
+    // 不包住整个 load：取数据那两段已有各自的 try/catch，且失败文案不同
+    // （「商品加载失败」/ 静默降级），混在一起会让用户分不清是网络还是页面问题。
+    try {
+      S.markFeatured(allItems);
+      groups = S.groupByTab(allItems);
+      // 默认停在第一个有货的 TAB：全空时停在初级，避免一进来就是空页面
+      const firstWithStock = S.TABS.find(t => (groups[t.key] || []).some(p => (+p.stock || 0) > 0));
+      curTab = firstWithStock ? firstWithStock.key : S.TABS[0].key;
+      render(wallet);
+      bindTabs();
+    } catch (e) {
+      // 出错时把「加载中…」换成可读文案 + 重试入口，并留下原始异常供排查
+      showError('页面渲染出错：' + errMsg(e), true);
+      if (window.console && console.error) console.error('购买页渲染失败', e);
+    }
   }
 
   load();

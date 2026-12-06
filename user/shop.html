@@ -90,6 +90,10 @@
 <script src="/static/js/user-pay-method.js?v=a1cbe602"></script>
 <!-- 建单并拉起支付：接收 PayMethod 给出的方式，建单后弹支付窗 -->
 <script src="/static/js/user-shop-pay-create.js?v=f2c7dbe9"></script>
+<!-- 点购买的处理（选方式 → 建单 → 弹窗）。2026-12-06 从 user-shop-page.js
+     拆出：那边加完渲染兜底后 236 行，超 200 目标线。
+     须先于 page 加载——page 只把点击事件委托给它（window.ShopBuy）。 -->
+<script src="/static/js/user-shop-buy.js?v=8bd9612e"></script>
 <!-- 额度包说明与价格对照：回答「买了包为什么还扣钱」（不扣）
      与「这个包为什么这么贵」（附可自己验算的算式） -->
 <!-- 定价换算纯函数：与后台共用同一套公式 -->
@@ -101,6 +105,6 @@
 <script src="/static/js/user-pricing-notice.js?v=2456355c"></script>
 <!-- 站内公告：强制确认的弹窗、普通通知的顶部横幅 -->
 <script>if (window.UserAnnouncements) window.UserAnnouncements.load();</script>
-<script src="/static/js/user-shop-page.js?v=6b684471"></script>
+<script src="/static/js/user-shop-page.js?v=c69541b2"></script>
 </body>
 </html>

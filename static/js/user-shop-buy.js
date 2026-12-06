@@ -1,0 +1,69 @@
+/* ============================================================
+   用户端 · 点购买 → 选支付方式 → 建单（user-shop-buy.js）
+
+   从 user-shop-page.js 拆出（2026-12-06）：那边加完渲染兜底后 236 行，
+   超 200 目标线。拆的依据是职责——本文件只管「点下去之后发生什么」，
+   不关心商品列表怎么拉、TAB 怎么切、卡片怎么拼。
+
+   ## 为什么选方式与建单分成两个文件
+
+   app_type（pc=扫码 / mobile=拉起 App）是**下单参数**，下单后就固定了
+   （平台那张单已按某个产品建好），所以顺序必须是「先选 → 再建单」。
+   选方式的弹窗在 user-pay-method.js，建单在 user-shop-pay-create.js，
+   本文件只负责把这两步串起来并接住模块缺失的降级。
+
+   依赖：api.js、user-wallet-shop-pay.js、user-pay-method.js、
+         user-shop-pay-create.js
+   ============================================================ */
+'use strict';
+
+window.ShopBuy = (() => {
+  /** 轻提示：错误走 App.flash，模块缺失时静默（不能因为提示模块挂了连坐购买） */
+  function apiErr(e) {
+    if (window.App && App.flash) App.flash((e && e.message) || '操作失败', true);
+  }
+
+  /**
+   * 处理一次购买点击
+   *
+   * @param {Event}  ev      点击事件（用 closest 找 [data-buy]，支持点中卡片内部）
+   * @param {Function} onPaid 支付成功后的回调（通常是页面的 load，用于刷新余额）
+   * @returns {boolean} 是否确实是一次购买点击（false 时调用方可忽略）
+   */
+  function handleClick(ev, onPaid) {
+    const btn = ev.target.closest('[data-buy]');
+    if (!btn || btn.disabled) return false;
+    const id = +btn.dataset.buy;
+    if (!id) return false;
+    if (!window.WalletShopPay || typeof window.WalletShopPay.show !== 'function') {
+      apiErr(new Error('支付模块未加载，请强制刷新页面（Ctrl+F5）后重试'));
+      return true;
+    }
+    // 先选支付方式再下单（2026-12-05）
+    //
+    // app_type 是**下单参数**，下单后就固定了（平台那张单已按某个产品建好）。
+    // 所以「选扫码还是拉起 App」必须在建单之前问，不能等建完单再改。
+    //
+    // 为什么让用户选而不是按 UA 猜：用户可能用手机浏览器打开电脑版页面
+    // （想扫码让另一台设备付），也可能在电脑上想用手机 App 付。猜错的
+    // 后果是点了没反应且不知道为什么——一次点击换确定性。
+    const p = { id: id, name: btn.dataset.name || '', amountFen: +btn.dataset.amount || 0 };
+    const go = method => {
+      if (window.ShopPayCreate) window.ShopPayCreate.run(btn, p, method, onPaid);
+    };
+    if (!window.PayMethod || typeof window.PayMethod.choose !== 'function') {
+      // 模块缺失（浏览器缓存了旧版）：传空 app_type，即**不指定设备**。
+      //
+      // 为什么不回退到按 UA 猜：平台文档明确「不建议自己按 UA 猜」——
+      // iPad（iPadOS 13+ 默认发桌面 UA）、安卓平板、精简 UA 的浏览器都会
+      // 判错，而判错的后果是支付宝报「请在电脑上操作」，用户只觉得网站坏了。
+      // 不传则维持平台原有选路，至少不会给出一张打不开的收银台。
+      go('');
+      return true;
+    }
+    window.PayMethod.choose({ subject: p.name, amountFen: p.amountFen }, go);
+    return true;
+  }
+
+  return { handleClick: handleClick };
+})();
