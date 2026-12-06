@@ -86,8 +86,15 @@ const Theme = (() => {
       if (window.NoticeBell) { window.NoticeBell.boot(); return; }
       const s = document.createElement('script');
       s.src = '/static/js/user-notice-bell.js';
-      s.onload = () => { if (window.NoticeBell) window.NoticeBell.boot(); };
-      s.onerror = () => { /* 静默 */ };
+      s.onload = () => {
+        if (debugOn()) console.info('[notice] 铃铛脚本已加载，NoticeBell =', typeof window.NoticeBell);
+        if (window.NoticeBell) window.NoticeBell.boot();
+      };
+      // 加载失败不能完全静默：权限 600 导致 404 时，页面上什么都不显示
+      // 也看不到报错，排查成本极高（2026-12-06 踩过）。只在调试开关打开时提示。
+      s.onerror = () => {
+        if (debugOn()) console.error('[notice] 铃铛脚本加载失败：', s.src);
+      };
       document.body.appendChild(s);
     };
     inject();
@@ -157,7 +164,27 @@ const Theme = (() => {
     tick();
   }
 
+  /**
+   * 诊断开关（2026-12-06）
+   *
+   * 铃铛「不显示也不报错」排查了很久，根因是文件权限 600 导致脚本 404
+   * 且被 onerror 静默吞掉。为让下次同类问题一眼可见，这里保留一个
+   * 可随时打开的诊断：浏览器控制台执行
+   *
+   *     localStorage.setItem('apigw-notice-debug','1'); location.reload()
+   *
+   * 关掉：localStorage.removeItem('apigw-notice-debug')
+   */
+  function debugOn() {
+    try { return localStorage.getItem('apigw-notice-debug') === '1'; } catch (e) { return false; }
+  }
+
   function bootAll() {
+    window.__noticeDebug = debugOn();
+    if (window.__noticeDebug) {
+      const host = document.querySelector('.maintop-right');
+      console.info('[notice] bootAll 开始；maintop-right =', host ? '存在' : '不存在');
+    }
     boot();
     bootBell();
     bootAnnouncements();

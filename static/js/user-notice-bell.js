@@ -157,8 +157,7 @@ window.NoticeBell = (() => {
 
   /** 点面板外关闭 */
   function onOutside(ev) {
-    if (ev.target.closest && ev.target.closest('.nb-panel')) return;
-    closePanel();
+    if (!(ev.target.closest && ev.target.closest('.nb-panel'))) closePanel();
   }
 
   /** 拉数据 */
@@ -190,11 +189,8 @@ window.NoticeBell = (() => {
     btn.addEventListener('click', ev => { ev.stopPropagation(); togglePanel(); });
     host.insertBefore(btn, host.firstChild);
     // 等 Api 就绪再拉：本脚本由 common-theme.js 动态插入，那一刻 api.js
-    // 可能还没执行完，直接 load() 会被其开头的 !window.Api 判断挡掉。
-    //
-    // 注意不能用 window.Theme 判断：Theme 是顶层 const，声明进入全局
-    // 词法环境但**不挂到 window 上**，window.Theme 恒为 undefined。
-    // 必须直接引用裸标识符（用 typeof 避免未定义时报错）。
+    // 可能还没执行完，直接 load() 会被其开头的 !window.Api 挡掉。
+    // 不能用 window.Theme 判断——Theme 是顶层 const，不挂到 window 上。
     if (typeof Theme !== 'undefined' && Theme.waitApi) Theme.waitApi(load);
     else load();
   }
