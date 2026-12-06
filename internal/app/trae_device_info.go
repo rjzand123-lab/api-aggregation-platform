@@ -1,62 +1,24 @@
-// Trae 扫码登录：DeviceInfo 组装与 DeviceProof 签名。
+// Trae 扫码登录：DeviceInfo 组装。
 //
-// 从 trae_login.go 拆出。这两个函数是**安全相关**的：DeviceProof 是
-// 服务端强校验的签名，待签串的字段顺序与分隔符差一个字节就会被拒；
-// DeviceInfo 的字段名同样是逐字对齐官方客户端的。
+// 从 trae_login.go 拆出。DeviceInfo 是**安全相关**的：字段名逐字对齐
+// 官方客户端，差一个字段或大小写就会被服务端一致性校验拒绝。
 //
-// 单独成文件是为了让「签名与设备指纹」有一处稳定落点：任何改动都应当
+// 单独成文件是为了让「设备指纹」有一处稳定落点：任何改动都应当
 // 在评审里被显式看到，而不是淹没在登录流程代码里。
+//
+// ## 为什么这里没有 DeviceProof 签名（2026-12-06 删除）
+//
+// 原文件还有一个 traeSignDeviceProof（ECDSA-P256-SHA256 签名），
+// 但全仓库**没有任何调用点**：首次换 token 走 AuthCode 不需要签名，
+// 而「刷新 token」流程至今没有实现（traeLoginState.PrivateKeyPEM 只被
+// 写进凭据当 devicePrivate 存着，从未用于签名）。
+//
+// 删除理由：它是安全相关代码，留着却没人调用，最容易出现的结局是
+// 「有人以为它在生效」或「有人照着它改一处却没跑过任何测试」。
+// 将来真要实现刷新 token，按官方 LBe() 重写一遍比复活一段未经验证的
+// 死代码更安全——那时会有真实的调用点与端到端验证。
 
 package app
-
-import (
-	"crypto/ecdsa"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/pem"
-	"strconv"
-	"strings"
-	"time"
-)
-
-// traeSignDeviceProof 生成 DeviceProof 签名（与官方 LBe() 完全一致）
-//
-// 待签串 = [method, path, clientID, refreshToken, timestamp, nonce].join("\n")
-// 签名算法 = ECDSA-P256-SHA256，输出 base64。
-//
-// 逐字对齐的原因：这是服务端强校验的签名，差一个换行或字段顺序就会被拒。
-func traeSignDeviceProof(privPEM, method, path, clientID, refreshToken string) (sig string, ts int64, nonce string, err error) {
-	block, _ := pem.Decode([]byte(privPEM))
-	if block == nil {
-		return "", 0, "", errString("设备私钥格式不合法")
-	}
-	raw, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return "", 0, "", errString("设备私钥解析失败：" + err.Error())
-	}
-	key, ok := raw.(*ecdsa.PrivateKey)
-	if !ok {
-		return "", 0, "", errString("设备私钥不是 ECDSA 密钥")
-	}
-	ts = time.Now().Unix()
-	nb := make([]byte, 16)
-	if _, e := rand.Read(nb); e != nil {
-		return "", 0, "", errString("随机数生成失败")
-	}
-	nonce = hex.EncodeToString(nb)
-	toSign := strings.Join([]string{
-		method, path, clientID, refreshToken, strconv.FormatInt(ts, 10), nonce,
-	}, "\n")
-	sum := sha256.Sum256([]byte(toSign))
-	der, err := ecdsa.SignASN1(rand.Reader, key, sum[:])
-	if err != nil {
-		return "", 0, "", errString("签名失败：" + err.Error())
-	}
-	return base64.StdEncoding.EncodeToString(der), ts, nonce, nil
-}
 
 // traeBuildDeviceInfo 组装 DeviceInfo（与官方 i() 的字段集一致）
 //

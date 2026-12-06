@@ -39,7 +39,7 @@ source_files:
 |---|---|
 | `trae_login.go` | 类型与常量（`traeLoginState` / `traeLoginRegion`） |
 | `trae_device.go` | 设备身份纯计算：机器码 / 16 位数字号 / ECDSA 密钥对 / PKCE |
-| `trae_device_info.go` | DeviceInfo 组装与 DeviceProof 签名（**安全相关**） |
+| `trae_device_info.go` | DeviceInfo 组装（**安全相关**，字段名须逐字对齐官方） |
 | `trae_login_flow.go` | 发起登录（`TraeLoginStart` / `TraeIDEVersion`） |
 | `trae_login_poll.go` | 轮询登录状态 |
 | `trae_login_callback.go` | 回调处理与换 token |
@@ -55,9 +55,16 @@ source_files:
    这是防 SSRF / 防凭据外泄的闸门，**不得放宽**。
 2. **`isPrivateHost`**：内网地址判定，用于 `publicBaseURL` 防止回调地址被指到内网。
    50 行纯判定函数，逐字搬迁未改。
-3. **`traeSignDeviceProof`**：DeviceProof 签名，必须与官方 `LBe()` 完全一致。
-   注意：**当前全仓库无调用点**（只有注释引用），属死代码候选，
-   删除需单独确认——它可能留给「刷新 token」路径使用。
+3. **`traeBuildDeviceInfo`**：DeviceInfo 字段名必须逐字对齐官方 `i()`，
+   差一个字段或大小写会被服务端一致性校验拒绝。取值原则是**不编造**：
+   取不到的系统信息留空（官方 `?? ""` 也是空），不填占位值。
+
+> **2026-12-06 删除 `traeSignDeviceProof`**：它是 ECDSA-P256-SHA256 的
+> DeviceProof 签名函数，但全仓库**无任何调用点**。首次换 token 走 AuthCode
+> 不需要签名，「刷新 token」流程至今未实现（`traeLoginState.PrivateKeyPEM`
+> 只被写进凭据当 `devicePrivate` 存着，从未用于签名）。
+> 删除理由：安全相关代码留着却没人调用，最容易演变成「有人以为它在生效」。
+> 将来若实现刷新 token，按官方 `LBe()` 重写并端到端验证，比复活死代码安全。
 
 ### 签到换号重试（9074/9095）
 
