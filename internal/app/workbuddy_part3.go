@@ -92,7 +92,8 @@ func (a *App) WorkBuddyHeaders(cred *WorkBuddyCred, upstreamKey string) []Header
 // 五处改写（与 DSH 插件 prepareChatBody 对齐）：
 //  1. 强制 stream=true —— 上游只走 SSE
 //  2. role=developer → system
-//  3. 抹掉系统提示里的 DeepSeek Harness 指纹（整句 + 兜底词组两步）
+//  3. 改写 system/assistant 里的渠道校验指纹（实测句表 + 兜底二元组，见
+//     workbuddy_gatephrase.go）
 //  4. tool_choice 归一化：对象形态 → 上游认识的字符串形态
 //  5. 补首条 system（国区与国际版都补，与插件 ensureSystemHead 一致）
 func (a *App) WorkBuddyPrepareBody(body map[string]any, domain string) map[string]any {
@@ -111,10 +112,16 @@ func (a *App) WorkBuddyPrepareBody(body map[string]any, domain string) map[strin
 		if !ok {
 			continue
 		}
-		if role, _ := mm["role"].(string); role == "developer" {
+		role, _ := mm["role"].(string)
+		if role == "developer" {
 			mm["role"] = "system"
+			role = "system"
 		}
-		mm["content"] = workbuddyStripContentFingerprint(mm["content"])
+		// 只改上游会扫的两个 role：上游对 user / tool 的内容不做渠道校验，
+		// 而那是调用方的原话，改了就是篡改用户输入。
+		if role == "system" || role == "assistant" {
+			mm["content"] = workbuddyStripContentFingerprint(mm["content"])
+		}
 		msgs[i] = mm
 	}
 

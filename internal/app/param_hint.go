@@ -22,7 +22,18 @@ func (a *App) paramHintFor(fail *AttemptResult) string {
 	}
 	raw := string(fail.Body)
 
-	// ① 上游明确说「某个思考字段不支持，请改用另一个」
+	// ① 上游「渠道校验」拒绝（WorkBuddy 系 400/11-128）
+	//
+	// 这类拒绝和参数结构、账号、额度、网络全都无关：上游拿 system/assistant
+	// 的提示词做子串匹配。网关已在转发前改写已知指纹（见 workbuddy_gatephrase.go），
+	// 走到这里说明是未登记的新词条，只能由管理员补规则——绝不能让调用方去
+	// 「检查 messages/tools」，那方向是错的。
+	if isChannelGateBody(raw) {
+		return "该请求被上游渠道校验拦截（与参数结构、账号、额度、网络均无关），" +
+			"请联系管理员补充提示词指纹改写规则。"
+	}
+
+	// ② 上游明确说「某个思考字段不支持，请改用另一个」
 	//
 	// 实测原文（AMD 源 deepseek-flash）：
 	//   "thinking" is not supported on /v1/chat/completions and was not
@@ -40,20 +51,38 @@ func (a *App) paramHintFor(fail *AttemptResult) string {
 			"保证请求一定能跑通。"
 	}
 
-	// ② 上游说「不能关闭思考」
+	// ③ 上游说「不能关闭思考」
 	if ThinkingDisableRejected(fail.Body) {
 		return "该渠道无法关闭思考，客户端要求「不思考」的写法无法被满足。" +
 			"请改用支持关闭思考的模型；或让管理员在后台「密钥管理 → 字段兼容」里" +
 			"把策略设为「转换 + 保底」，网关会丢弃该参数以保证请求可用。"
 	}
 
-	// ③ 上游点名了某个不认识的参数（取不到具体字段名时给通用指引）
+	// ④ 上游点名了某个不认识的参数（取不到具体字段名时给通用指引）
 	if up := unsupportedParamName(raw); up != "" {
 		return "该渠道不支持参数「" + up + "」，请移除它后重试；" +
 			"或让管理员在后台「密钥管理 → 字段兼容」里把策略设为「转换 + 保底」，" +
 			"网关会自动丢弃无法表达的参数以保证请求可用。"
 	}
 	return ""
+}
+
+// isChannelGateBody 上游是否按「渠道校验」拒绝（WorkBuddy 系 400/11-128）
+//
+// 判据**两半都要**：业务码 11-128 之外还得有那句 msg 措辞。
+// 同一个业务码还被另外两道门使用（缺会话 id、首条不是 system），只认 code
+// 会把它们也认成渠道校验 —— 那比通用文案更误导，因为该改的地方完全不同。
+//
+// 上游这份 body 不是合法 JSON（"code":11-128 未加引号），所以只能做文本匹配。
+func isChannelGateBody(body string) bool {
+	if body == "" {
+		return false
+	}
+	low := strings.ToLower(body)
+	if !strings.Contains(low, "11-128") {
+		return false
+	}
+	return strings.Contains(low, "unapproved channel") || strings.Contains(low, "illegal api invocation")
 }
 
 // formFieldName 形态 → 该形态对应的字段名（给用户看的）

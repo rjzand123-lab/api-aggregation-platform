@@ -13,6 +13,7 @@ source_files:
     - internal/app/trae.go
     - internal/app/kiro_upstream.go
     - internal/app/workbuddy.go
+    - internal/app/workbuddy_gatephrase.go
     - internal/app/qoder_sign.go
     - internal/app/qwencode.go
     - internal/app/geminicli.go

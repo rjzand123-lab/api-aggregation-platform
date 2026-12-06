@@ -12,7 +12,8 @@
 // 以下每一条都是实测约束：
 //   - 强制 stream=true：上游只走 SSE
 //   - role=developer → system：上游拒绝 developer 角色（国区 400/11128）
-//   - 抹掉 "DeepSeek Harness" 指纹：上游抽样拦截该字样
+//   - 改写「渠道校验」指纹：上游按子串扫 system/assistant 的提示词，命中
+//     「第三方 agent 系统提示」等一组句子即 400/11-128（见 workbuddy_gatephrase.go）
 //   - 首条必须是 system：国际版是硬门槛（400/11128「first message is not
 //     system prompt」），国区官方客户端也一直如此，故两侧都补
 //   - X-Conversation-* 会话头：国际版缺则 400/11128；国区不校验但官方也发，

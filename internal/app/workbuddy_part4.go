@@ -67,24 +67,26 @@ func workbuddyNormalizeToolChoice(obj map[string]any) {
 	}
 }
 
-// 指纹正则：整句优先，再兜底抹掉残留的 vendor 词组
-var (
-	reDeepSeekHarness = regexp.MustCompile(`(?i)\bDeepSeek[\s_-]*Harness\b`)
-	// 整句版：吃掉句尾标点，替换成完整一句，避免留下 "powered by the ." 残句
-	reHarnessIdentitySentence = regexp.MustCompile(`(?i)You are an AI agent powered by (?:the )?DeepSeek[\s_-]*Harness[.,]?`)
-)
+// reDeepSeekHarness 兜底正则：抹掉任何句式里残留的 vendor 二元组
+var reDeepSeekHarness = regexp.MustCompile(`(?i)\bDeepSeek[\s_-]*Harness\b`)
 
-// workbuddyStripFingerprint 移除 "DeepSeek Harness" 指纹
+// workbuddyStripFingerprint 改写上游「渠道校验」会拒绝的提示词指纹
 //
-// 分两步：先替换整句保住语义，再兜底抹掉任何别的句式（引用/翻译/拼接）里
-// 残留的 vendor 词组。上游认的是"你自报是 DeepSeek Harness 客户端"这个
-// 二元组，所以只要该词组不出现在请求里就够了。
+// 两道：
+//  1. 实测清单里的固定句式与第三方 CLI 自述句（见 workbuddy_gatephrase.go）
+//  2. 兜底：清单是快照，上游随时加词条，所以任何**未登记**的
+//     "DeepSeek Harness" 二元组也一并抹掉
+//
+// 只做措辞替换，不插不可见字符：上游会先归一化不可见字符再匹配，零宽字符不可靠。
 func workbuddyStripFingerprint(text string) string {
-	if text == "" || !strings.Contains(strings.ToLower(text), "harness") {
+	if text == "" {
 		return text
 	}
-	text = reHarnessIdentitySentence.ReplaceAllString(text, "You are an AI coding agent.")
-	return reDeepSeekHarness.ReplaceAllString(text, "the coding assistant")
+	text = workbuddyRewriteGatePhrases(text)
+	if reDeepSeekHarness.MatchString(text) {
+		text = reDeepSeekHarness.ReplaceAllString(text, "the coding assistant")
+	}
+	return text
 }
 
 // relayDeviceToken 读取真实设备 token（可选）
