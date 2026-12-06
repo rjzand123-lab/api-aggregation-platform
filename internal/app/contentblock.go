@@ -32,7 +32,6 @@ package app
 
 import (
 	"strings"
-	"time"
 )
 
 // ContentBlock 一个页面内容块
@@ -54,30 +53,6 @@ const (
 	ContentFormatHTML = "html"
 	ContentFormatText = "text"
 )
-
-// 缓存参数
-const (
-	// contentL1TTL 进程内缓存时长。
-	// 取 5 秒与 settings 一致：写操作会主动失效，这里只是兜住并发读的抖动。
-	contentL1TTL = 5 * time.Second
-	// contentRedisTTL Redis 缓存时长。
-	// 比 L1 长得多，因为 Redis 是「跨实例 + 重启后仍可用」的减负层，
-	// 真正的正确性由写路径主动 DEL 保证，不依赖过期。
-	contentRedisTTL = 3600
-)
-
-// ContentFormatAllowed 格式是否在白名单内
-//
-// 为什么只给 html / text：正文最终要进浏览器，允许任意格式等于把
-// XSS 防线交给管理员手滑。html 走后台白名单清洗（见 httpsrv 侧），
-// text 由前端转义后渲染。
-func ContentFormatAllowed(f string) bool {
-	switch f {
-	case ContentFormatHTML, ContentFormatText:
-		return true
-	}
-	return false
-}
 
 // ContentGet 读一个内容块；不存在返回 (nil, nil)
 //
@@ -102,6 +77,10 @@ func (a *App) ContentGet(key string) (*ContentBlock, error) {
 
 	// Redis（DB 为空时 Redis 也没有意义，直接跳过避免无谓连接）
 	if a.Redis != nil && a.DB != nil {
+		// 先确认缓存属于当前这个 Redis 实例（见 contentblock_epoch.go）。
+		// 实例被换掉或从旧 RDB 恢复时，里面的内容可能是陈旧的，
+		// 这一步会让整批缓存作废、自动回源重建。
+		a.contentEpochCheck()
 		if raw, err := a.Redis.Get(cacheKey); err == nil && raw != "" {
 			if cb := contentDecode(raw); cb != nil {
 				a.contentCacheL1(cacheKey, cb)
@@ -123,9 +102,10 @@ func (a *App) ContentGet(key string) (*ContentBlock, error) {
 		return nil, err
 	}
 	cb := contentFromRow(row)
-	// 命中后逐层回填
+	// 命中后逐层回填。永久缓存用 SET（不带 EX），不能给 SetEX 传 -1——
+	// Redis 会把负数 TTL 当成非法参数直接报错，缓存永远写不进去。
 	if a.Redis != nil {
-		_ = a.Redis.SetEX(cacheKey, contentRedisTTL, contentEncode(cb))
+		a.contentRedisSet(cacheKey, contentEncode(cb))
 	}
 	a.contentCacheL1(cacheKey, cb)
 	return cb, nil
