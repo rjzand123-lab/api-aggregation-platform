@@ -1,37 +1,29 @@
 // 公告的缓存（2026-12-06）。
 //
-// ## 用户要求的口径
+// ## 规则（用户明确要求，不要再改）
 //
-// 「直接持续缓存，直到下一次改完之后才立即删缓存获取最新的」——
-// 与页面内容库同一套语义：**不设过期，改完立即失效**。
+// **写进缓存就永久有效，只有下一次修改才失效。**
 //
-// ## 但公告比页面正文多一个维度：时间窗口
+//	第一次读 → 查库 → 写缓存（永久）
+//	此后无论请求多少次 → 全部直接读缓存，不碰数据库
+//	管理员改了 → 删缓存 → 下一次读查库拿最新的 → 再写缓存（永久）
+//	……如此循环
 //
-// 公告表有 start_at / end_at（见 migrate_announcement.go）：
+// 举例：写入公告 1 之后，缓存就是「公告 1」，永远不失效；
+// 直到管理员加了公告 2，缓存被删，下次读重新拉取「公告 1 + 公告 2」，
+// 然后这份新缓存又是永久的。
 //
-//	start_at  NULL = 立即生效
-//	end_at    NULL = 永久有效
+// ## 明确不做的两件事
 //
-// 生效判定在 SQL 里用 NOW() 做。于是「内容不变，但可见性会随时间变」：
-// 管理员 12-08 排了一条 12-10 20:00 生效的公告，保存时它**不在结果集里**
-// （start_at <= NOW() 不成立）。若此时写入永久缓存，到 12-10 20:00
-// 不会有任何写操作发生 → 没人删缓存 → 这条公告永远不出现。
+//   - **不设任何过期时间**：SetEX / TTL 一律不用，只走 Set。
+//   - **不按时间窗口计算失效点**：不做「到某条公告生效时刻自动回源」这类逻辑。
 //
-// ## 解法：缓存有效期 = 到下一条公告生效/过期的时间
-//
-// 不采用「固定 60 秒 TTL」——那是每 60 秒无条件回源一次，
-// 明明没有时间边界也要白查库，与「尽量减少压力」的目标相反。
-//
-// 而是精确算出「下一次可见性会变化的时刻」：
-//   - 没有任何定时公告 → 缓存**永久**（零压力，覆盖绝大多数场景）
-//   - 有定时公告 → 缓存活到那个边界点，到点自动失效回源
-//
-// 这样既零轮询，又保证定时公告精确到秒生效。
+// 正确性完全由「写路径主动删缓存」保证，见 AnnouncementInvalidate。
 //
 // ## 缓存里存什么
 //
 // 存**已过滤好的结果**（当前生效的列表 / 历史列表），不存全表。
-// 因为过滤依赖 NOW()，存全表再在 Go 里过滤就要自己处理时区，
+// 因为过滤依赖 SQL 的 NOW()，存全表再在 Go 里过滤就要自己处理时区，
 // 与「时间比较放在 SQL 里」的既有决策冲突（见 announcement.go 的注释）。
 package app
 
@@ -58,8 +50,6 @@ const announceCacheL1TTL = 5 * time.Second
 // 存进缓存而不是每次重算，是为了让「读到缓存」这条路径零额外开销。
 type announceCache struct {
 	Items []Announcement `json:"items"`
-	// NextBoundary 下一次生效/过期的时刻（Unix 秒）；0 = 没有定时公告，永不需要回源
-	NextBoundary int64 `json:"next_boundary"`
 }
 
 // AnnouncementsActiveCached 带缓存的「当前生效公告」
@@ -107,16 +97,16 @@ func (a *App) announceCached(cacheKey string, load func() ([]Announcement, error
 		// 出错不写缓存：避免把一次抖动钉死
 		return items, err
 	}
-	c := &announceCache{Items: items, NextBoundary: a.announceNextBoundary()}
+	c := &announceCache{Items: items}
 	a.announceCacheStore(cacheKey, c)
 	a.announceCacheL1(cacheKey, c)
 	return items, nil
 }
 
-// announceCacheStore 写 Redis
+// announceCacheStore 写 Redis —— **一律永久，不设任何过期时间**
 //
-// 关键：没有时间边界时**不设过期**（永久）；有边界时把 TTL 精确设到边界。
-// 这是「既零压力又准确」的核心，不能用固定 TTL 代替。
+// 用户明确要求：写进去就一直用这份缓存，只有下次修改才失效。
+// 因此这里不调用 SetEX，永远走 Set（不带 EX）。
 func (a *App) announceCacheStore(cacheKey string, c *announceCache) {
 	if a.Redis == nil {
 		return
@@ -125,17 +115,7 @@ func (a *App) announceCacheStore(cacheKey string, c *announceCache) {
 	if raw == "" {
 		return
 	}
-	if c.NextBoundary <= 0 {
-		_ = a.Redis.Set(cacheKey, raw)
-		return
-	}
-	ttl := c.NextBoundary - time.Now().Unix()
-	if ttl < 1 {
-		// 边界已过（例如刚好在计算与写入之间跨过）：给个最小 1 秒，
-		// 下次读就会回源。不写 0/负数——Redis 会当非法 TTL 报错。
-		ttl = 1
-	}
-	_ = a.Redis.SetEX(cacheKey, int(ttl), raw)
+	_ = a.Redis.Set(cacheKey, raw)
 }
 
 // announceCacheL1 写进程内缓存
