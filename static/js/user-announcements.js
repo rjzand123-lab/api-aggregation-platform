@@ -39,7 +39,8 @@ window.UserAnnouncements = (() => {
 
   /** 转义（内容来自管理员，仍要转义：防的是粘贴进来的 HTML 破坏页面） */
   function esc(s) {
-    return window.App && App.esc ? App.esc(s) : String(s || "");
+    // App 是顶层 const，不挂 window；必须 typeof 判断裸标识符
+    return typeof App !== 'undefined' && App.esc ? App.esc(s) : String(s || "");
   }
 
   /** 换行保留：内容按纯文本处理，不解析 HTML */
@@ -49,7 +50,7 @@ window.UserAnnouncements = (() => {
 
   /** 标记已读（不等待、不报错） */
   function ack(id) {
-    if (!window.Api || !Api.call) return;
+    if (typeof Api === 'undefined' || !Api.call) return;
     Api.call('/api/user.php?route=user_announcement_ack', {
       method: 'POST', body: { id: id }, csrf: true,
     }).catch(() => { /* 失败不重试：下次进页面还会再弹一次 */ });
@@ -151,8 +152,8 @@ window.UserAnnouncements = (() => {
    * 任何失败都静默：公告不是关键路径，弹红色错误比不显示更糟。
    */
   function load() {
-    if (!window.Api || !Api.call) return;
-    if (!window.App || typeof App.modal !== 'function') return;
+    if (typeof Api === 'undefined' || !Api.call) return;
+    if (typeof App === 'undefined' || typeof App.modal !== 'function') return;
     Api.call('/api/user.php?route=user_announcements')
       .then(d => {
         items = (d && Array.isArray(d.items)) ? d.items : [];

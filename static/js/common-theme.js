@@ -157,7 +157,9 @@ const Theme = (() => {
   function waitApi(fn) {
     let tries = 0;
     const tick = () => {
-      if (window.Api && Api.call) { fn(); return; }
+      // **不能用 window.Api**：Api 是顶层 const，不挂到 window 上，
+      // window.Api 恒为 undefined，这个轮询会永远等不到而静默放弃。
+      if (typeof Api !== 'undefined' && Api.call) { fn(); return; }
       if (++tries > 60) return;
       setTimeout(tick, 50);
     };

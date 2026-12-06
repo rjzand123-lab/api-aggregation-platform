@@ -1,15 +1,10 @@
 /* ============================================================
    用户端 · 通知中心铃铛（user-notice-bell.js）
 
-   顶栏注入铃铛，点击展开列表：只显示标题 + 摘要，点某条才看详情。
+   顶栏注入铃铛，点开是列表（标题+摘要），点某条才看详情。
+   正文可能几百字，全铺开会让人扫不到「有哪些通知」。
 
-   **为什么是「列表 → 详情」两级**：公告正文可能几百字，全部铺开会让
-   面板变成一篇长文，用户扫不到「有哪些通知」。
-
-   **未读数** = 没点开过详情的公告数。点开即标已读，红点随阅读递减，
-   而不是一次性清空——用户能看到「还剩几条没看」。
-
-   依赖：window.App（modal/esc）、Api.call
+   未读 = 没点开过详情的条数，点开即标已读，红点随阅读递减。
    ============================================================ */
 'use strict';
 
@@ -21,7 +16,8 @@ window.NoticeBell = (() => {
   let unread = 0;
 
   function esc(s) {
-    return window.App && App.esc ? App.esc(s) : String(s || "");
+    // App 是顶层 const，不挂 window；必须 typeof 判断裸标识符
+    return typeof App !== 'undefined' && App.esc ? App.esc(s) : String(s || "");
   }
 
   /** 级别 → 中文名与样式类 */
@@ -38,6 +34,7 @@ window.NoticeBell = (() => {
     const flat = String(text || '').replace(/\s+/g, ' ').trim();
     return flat.length > n ? flat.slice(0, n) + '…' : flat;
   }
+
 
   /** 时间：只显示日期，同年省略年份 */
   function dateText(v) {
@@ -100,7 +97,7 @@ window.NoticeBell = (() => {
     if (a) a.acked = true;
     unread = Math.max(0, unread - 1);
     paintBadge();
-    if (!window.Api || !Api.call) return;
+    if (typeof Api === 'undefined' || !Api.call) return;
     Api.call('/api/user.php?route=user_announcement_ack', {
       method: 'POST', body: { id: +id }, csrf: true,
     }).catch(() => { /* 失败下次进页面还会显示未读 */ });
@@ -158,16 +155,21 @@ window.NoticeBell = (() => {
     if (!(ev.target.closest && ev.target.closest('.nb-panel'))) closePanel();
   }
 
-  /** 拉数据 */
+  /** 调试日志：只在打开诊断时输出 */
+  function dbg(msg, extra) {
+    if (window.__noticeDebug) console.info('[notice] ' + msg, extra === undefined ? '' : extra);
+  }
+
+  /** 拉数据（失败在调试模式下暴露，否则「空列表」无从判断原因） */
   function load() {
-    if (!window.Api || !Api.call) { if (window.__noticeDebug) console.warn('[notice] load 时 Api 未就绪'); return; }
+    if (typeof Api === 'undefined' || !Api.call) return dbg('load 时 Api 未就绪');
     Api.call('/api/user.php?route=user_announcement_history')
       .then(d => {
         items = (d && Array.isArray(d.items)) ? d.items : [];
         unread = (d && typeof d.unread === 'number') ? d.unread : 0;
         paintBadge();
       })
-      .catch(() => { /* 静默：通知不是关键路径 */ });
+      .catch(e => { if (window.__noticeDebug) console.error('[notice] 拉取失败', e); });
   }
 
   /** 注入铃铛按钮（插在主题切换按钮前） */
@@ -187,13 +189,11 @@ window.NoticeBell = (() => {
       + '<span class="nb-badge" style="display:none;"></span>';
     btn.addEventListener('click', ev => { ev.stopPropagation(); togglePanel(); });
     host.insertBefore(btn, host.firstChild);
-    // 等 Api 就绪再拉：本脚本由 common-theme.js 动态插入，那一刻 api.js
-    // 可能还没执行完，直接 load() 会被其开头的 !window.Api 挡掉。
-    // 不能用 window.Theme 判断——Theme 是顶层 const，不挂到 window 上。
+    // 等 Api 就绪再拉（动态插入时 api.js 可能还没执行完）
     if (typeof Theme !== 'undefined' && Theme.waitApi) Theme.waitApi(load);
     else load();
   }
 
-  document.addEventListener('DOMContentLoaded', boot);
+  // 不绑 DOMContentLoaded：本脚本由 common-theme.js 动态插入，该事件可能已触发过
   return { load, boot };
 })();

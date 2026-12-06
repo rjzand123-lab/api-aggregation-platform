@@ -39,7 +39,7 @@ window.PricingNotice = (() => {
   /** 标记已读：本地立即写，服务端异步写（不等待、不报错） */
   function markSeen() {
     try { localStorage.setItem(LS_KEY, '1'); } catch (e) { /* 忽略 */ }
-    if (!window.Api || !Api.call) return;
+    if (typeof Api === 'undefined' || !Api.call) return;
     Api.call('/api/user.php?route=user_notice_seen', {
       method: 'POST',
       body: { notice: NOTICE_ID },
@@ -114,9 +114,9 @@ window.PricingNotice = (() => {
    * 服务端请求失败时仍弹——通知内容对用户有用，漏掉不如多弹一次。
    */
   function show() {
-    if (!window.App || typeof App.modal !== 'function') return;
+    if (typeof App === 'undefined' || typeof App.modal !== 'function') return;
     if (lsSeen()) return;
-    if (!window.Api || !Api.call) { open(true); return; }
+    if (typeof Api === 'undefined' || !Api.call) { open(true); return; }
     Api.call('/api/user.php?route=user_notice_get&notice=' + NOTICE_ID)
       .then(d => { if (!d || !d.seen) open(true); })
       .catch(() => open(true));

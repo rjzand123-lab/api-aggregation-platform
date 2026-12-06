@@ -17,7 +17,7 @@ window.AdminAnnouncements = (() => {
   let cache = [];
 
   function esc(s) {
-    return window.App && App.esc ? App.esc(s) : String(s || "");
+    return typeof App !== 'undefined' && App.esc ? App.esc(s) : String(s || "");
   }
 
   function apiErr(e) {
