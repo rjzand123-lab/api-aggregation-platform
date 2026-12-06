@@ -82,6 +82,14 @@
 !internal/app/planmultiplier_test.go
 !internal/app/product_parts_test.go
 
+# —— 白名单：页面内容库的骨架合成与正文校验（2026-12-06 首页事故）——
+# 事故：一条 body="b" 的测试写入把首页钉死成单个字符，且 3 个页面线上缺 script。
+# 两处缺陷都不会报错，只能靠断言钉住：
+#   ① 读路径必须让文件里的 script 跟着走（库里的旧副本会漏掉新增的 script）
+#   ② 写入口必须拒绝「明显不是一个页面」的正文
+!internal/httpsrv/static_content_test.go
+!internal/app/contentblock_validate_test.go
+
 # 用户临时上传的分析包（如 Trae 客户端 bundle），不属于项目内容
 /out.zip
 

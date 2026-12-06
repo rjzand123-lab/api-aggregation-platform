@@ -38,6 +38,12 @@ func (a *App) ContentSave(key, title, body, format, updatedBy string) (*ContentB
 	if !ContentFormatAllowed(format) {
 		return nil, errors.New("内容格式只能是 html 或 text")
 	}
+	// 形态校验：挡住「明显不是一个页面」的正文。
+	// 2026-12-06 的事故就是一条 body="b" 的测试写入把首页钉死的，
+	// 光靠「管理员不会乱填」不成立——测试接口、脚本、手滑都能写进来。
+	if err := validateContentBody(key, body, format); err != nil {
+		return nil, err
+	}
 	if a.DB == nil {
 		return nil, errors.New("数据库未就绪")
 	}

@@ -13,12 +13,16 @@
 //   - 数据库没导入、被误删、Redis 与 DB 都挂 → 页面仍能打开
 //   - 管理员把某页「下架」= 回退到文件版本，而不是变成白屏
 //
-// ## 为什么按整页存，而不是拆成片段
+// ## 骨架层必须跟着文件走（2026-12-06 事故后改）
 //
-// 拆片段（标题一个键、正文一个键）看着更「结构化」，但本项目页面之间
-// 共享的只有导航与页脚，而这两块已经由 site-header.js / sidebar 在运行时
-// 渲染。正文部分各页完全不同，拆成片段只会让「改一段话」变成「改五个键」，
-// 管理员在后台反而更难操作。整页存 = 后台看到的就是用户看到的那一页。
+// 内容块按整页存 HTML，于是页面里的 script/link 标签也被一起存进库。
+// 而导入是 INSERT IGNORE（只补缺不覆盖），文件里 bump 了 ?v= 或新增了
+// script，库里那份**永远不会更新**。实测 38 条里 28 条与文件不一致，
+// 其中 3 条缺 script——页面能打开但对应区块静默不工作。
+//
+// 因此这里不再无条件信任库里的正文：**以文件为骨架**，只把正文里的
+// body 内容替换成库里的。库里有、文件里没有的 script 不会再被输出。
+// 见 static_content_merge.go 的 mergeContentBody。
 package httpsrv
 
 import (
@@ -26,6 +30,8 @@ import (
 	"encoding/hex"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -54,7 +60,9 @@ func isHTMLLike(p string) bool {
 //
 // 任何一步失败都返回 false，让调用方回退到文件——
 // 「内容库坏了」不应该表现为「网站打不开」。
-func (s *Server) servePageFromContent(w http.ResponseWriter, r *http.Request, path string) bool {
+//
+// root 是站点根目录，用来读文件骨架（见文件头的「骨架层必须跟着文件走」）。
+func (s *Server) servePageFromContent(w http.ResponseWriter, r *http.Request, path, root string) bool {
 	if s.App == nil || s.App.DB == nil {
 		return false
 	}
@@ -66,6 +74,12 @@ func (s *Server) servePageFromContent(w http.ResponseWriter, r *http.Request, pa
 	if cb == nil || cb.Body == "" {
 		return false
 	}
+	// 库里的正文必须先与文件骨架合成，再输出。
+	// 合成失败（文件读不到）就回退整个文件，而不是吐一个缺 script 的页面。
+	body, ok := s.mergeWithFile(path, cb.Body, root)
+	if !ok {
+		return false
+	}
 
 	h := w.Header()
 	// 内容随管理员保存即时变化，必须每次回源校验。
@@ -75,14 +89,28 @@ func (s *Server) servePageFromContent(w http.ResponseWriter, r *http.Request, pa
 	// ETag 由 version + 正文哈希派生：未修改时浏览器发 If-None-Match
 	// 直接拿 304，省掉正文传输。
 	// 只算一次：pageETag 内部要做 sha1，正文可达十几 KB，没必要算两遍。
-	etag := pageETag(cb.Version, cb.Body)
+	etag := pageETag(cb.Version, body)
 	h.Set("ETag", etag)
 	if match := r.Header.Get("If-None-Match"); match != "" && match == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return true
 	}
-	_, _ = w.Write([]byte(cb.Body))
+	_, _ = w.Write([]byte(body))
 	return true
+}
+
+// mergeWithFile 把库里的正文套进文件骨架
+//
+// 文件读不到（被删、路径异常）时返回 false，调用方回退到整个文件——
+// 此时页面缺的是库里的新文案，但至少 script 齐全、功能可用。
+// 反过来（输出库里那份没有骨架的正文）会让页面静默丢功能，更糟。
+func (s *Server) mergeWithFile(path, dbBody, root string) (string, bool) {
+	fileBody, err := os.ReadFile(filepath.Join(root, filepath.Clean("/"+path)))
+	if err != nil {
+		log.Printf("内容库合成失败 %s：读取文件骨架出错 %v（已回退文件）", path, err)
+		return "", false
+	}
+	return mergeContentBody(string(fileBody), dbBody), true
 }
 
 // pageETag 由版本号与正文派生 ETag

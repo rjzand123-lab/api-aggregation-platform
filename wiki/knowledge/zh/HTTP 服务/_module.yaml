@@ -11,9 +11,13 @@ source_files:
     - internal/httpsrv/userapi.go
     - internal/httpsrv/session.go
     - internal/httpsrv/debug.go
-    # 页面内容库（2026-12-06）：静态托管多了「库优先、文件兜底」分支
+    # 页面内容库（2026-12-06）：静态托管多了「库优先、文件兜底」分支。
+    # 同日事故后读路径改为「以文件为骨架只换正文」（static_content_merge.go
+    # 合成、static_content_assets.go 管骨架标签），写入口加正文形态校验。
     - internal/httpsrv/static.go
     - internal/httpsrv/static_content.go
+    - internal/httpsrv/static_content_merge.go
+    - internal/httpsrv/static_content_assets.go
     - internal/httpsrv/admincontent.go
     - cmd/aiapigo/main.go
 depends_on:

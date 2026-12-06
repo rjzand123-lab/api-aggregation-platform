@@ -86,6 +86,34 @@ func runMaintenance(root, action, value string) {
 		n := a.ContentImportFromFiles(root)
 		fmt.Printf("import-content: 新增 %d 个页面（已存在的键已跳过，未覆盖）\n", n)
 
+	case "sync-content":
+		// 把库里的页面正文同步成磁盘文件的当前版本。
+		//
+		// 与 import-content 的分工：import 只补缺（首次灌数据），
+		// sync 以文件为准覆盖（改完页面后用）。见 contentimport_sync.go。
+		//
+		// 为什么必须有这个入口：页面按整页存 HTML，导入不覆盖，
+		// 于是文件改了库里那份永远不动，线上静默用旧版（2026-12-06 事故）。
+		a, err := app.New(root)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "sync-content: 初始化失败:", err)
+			os.Exit(1)
+		}
+		if a.DB == nil {
+			fmt.Fprintln(os.Stderr, "sync-content: 数据库不可用")
+			os.Exit(1)
+		}
+		res, err := a.ContentSyncFromFiles(root)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "sync-content:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("sync-content: 更新 %d 条，一致 %d 条，跳过 %d 条\n",
+			res.Updated, res.Same, len(res.Skipped))
+		for _, s := range res.Skipped {
+			fmt.Fprintln(os.Stderr, "  跳过:", s)
+		}
+
 	case "backfill-usage":
 		// 用现有明细回填日汇总表（usage_daily / usage_daily_model）。
 		//
@@ -120,7 +148,7 @@ func runMaintenance(root, action, value string) {
 		fmt.Printf("已回填最近 %d 天，usage_daily 现有 %d 行\n", days, rows)
 
 	default:
-		fmt.Fprintf(os.Stderr, "未知维护动作 %q（支持 hash-password / hash-key / sql / backfill-usage）\n", action)
+		fmt.Fprintf(os.Stderr, "未知维护动作 %q（支持 hash-password / hash-key / sql / import-content / sync-content / backfill-usage）\n", action)
 		os.Exit(2)
 	}
 }
