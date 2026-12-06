@@ -24,7 +24,10 @@ import (
 //	unit_price           折算单价（元/百万计费 token）
 //	payg_unit_price      不买包、走按量付费的等效单价
 //	save_percent         买包比按量付费省百分之几
-//	raw_token_estimate   额度约合多少原始 token
+//	raw_token_estimate   额度（原始 token）。2026-12-06 口径重定后
+//	                     token_limit 本身就是原始 token，故等于 token_limit，
+//	                     保留字段只为不破坏前端契约（旧版曾乘换算倍数，
+//	                     新口径下那样会重复放大 6.14 倍）
 //
 // 任何一项算错，用户拿去问 AI 一验就露馅，比不给更糟。
 // 所以这些数全部由后端算，前端只负责展示（见 app/productquote.go）。
@@ -57,7 +60,10 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 		"unit_price":         unit,
 		"payg_unit_price":    paygUnit,
 		"save_percent":       savePct,
-		"raw_token_estimate": int64(float64(p.TokenLimit) * app.PlanRawTokenEstimate()),
+		// 2026-12-06：口径重定后 token_limit 就是原始 token（见 productquote.go
+		// 的 PlanBaseUnit 推导），不再乘换算倍数。旧写法会重复放大 6.14 倍，
+		// 让用户看到「约合 4 亿 token」而实际只有 6588 万。
+		"raw_token_estimate": p.TokenLimit,
 		"remark":             p.Remark,
 		"sold_out":           p.Stock <= 0,
 	}

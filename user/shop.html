@@ -97,14 +97,15 @@
 <!-- 额度包说明与价格对照：回答「买了包为什么还扣钱」（不扣）
      与「这个包为什么这么贵」（附可自己验算的算式） -->
 <!-- 定价换算纯函数：与后台共用同一套公式 -->
-<script src="/static/js/plan-pricing.js?v=add706fe"></script>
+<script src="/static/js/plan-pricing-quota.js?v=1318be59"></script>
+<script src="/static/js/plan-pricing.js?v=d65821ee"></script>
 <!-- 说明卡的三块内容各自成文件（见各文件头），note 只拼骨架：
      -calc  按量付费的算式区（价格由后端下发）
      -parts 三项独立扣减说明（Plan 分项售价，产品定价常量）
      -table 买包 vs 按量对照表
      三者都必须在 note 之前加载，且都依赖 plan-pricing.js（已在上面）。 -->
 <script src="/static/js/user-shop-plan-note-calc.js?v=f570270f"></script>
-<script src="/static/js/user-shop-plan-parts.js?v=1e6ab4c2"></script>
+<script src="/static/js/user-shop-plan-parts.js?v=e8800135"></script>
 <script src="/static/js/user-shop-plan-table.js?v=ac5dbef2"></script>
 <script src="/static/js/user-shop-plan-note.js?v=e49f4e2e"></script>
 <!-- 定价变更弹窗：首次进额度包 TAB 弹一次，已读存服务端（Redis）+ localStorage 兜底 -->

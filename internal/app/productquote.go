@@ -33,11 +33,15 @@
 // 只给原始 token，又与扣费口径不符。两个都给，并注明换算依据。
 package app
 
-// planEstimateCacheHit 估算用的缓存命中率（需求方指定 90%）
+// planEstimateCacheHit 估算用的缓存命中率（2026-12-06 需求方改为 93%）
 //
-// 这不是实测值（实测 94.2%），而是**保守估计**：命中率越低，
-// 同样的额度能覆盖的原始 token 越少，对用户是「少报」，方向安全。
-const planEstimateCacheHit = 0.90
+// 旧值 90% 是保守估计。改为 93% 的依据：需求方实测画像 + 用户反馈
+// 「官方谷价能买到的量远多于包」，说明旧参数把额度标定得过紧。
+//
+// 注意：这个值同时决定**商品额度标定**（PlanBaseUnit 的推导）与
+// **展示换算**（PlanRawTokenEstimate），两处必须同源——只改一处会出现
+// 「页面按 93% 说能跑 X，实际扣减按 90% 算」，用户复算对不上。
+const planEstimateCacheHit = 0.93
 
 // PlanEstimateCacheHit 估算命中率（导出给展示层用）
 //
@@ -46,24 +50,38 @@ const planEstimateCacheHit = 0.90
 // 用户按页面说明自己复算，会算出不同的结果。
 func PlanEstimateCacheHit() float64 { return planEstimateCacheHit }
 
-// planEstimateOutputRatio 输出占输入的比例（实测 2.99M / 539.6M）
+// planEstimateOutputRatio 输出占输入的比例（2026-12-06 需求方改为 1%）
 //
-// 用固定常数而不是每次查库：这只是展示用的估算，查库换来的精度
+// 旧值 0.0055 来自早期实测（2.99M / 539.6M）。需求方按当前用户画像
+// 重新给定为 1%——输出单价最高（5.12 元/百万），这个比例对成本影响
+// 最大，低估它会系统性低估成本。
+//
+// 用固定常数而不是每次查库：这只是展示与标定用的估算，查库换来的精度
 // 对用户没有意义，而多一次查询会让商品页变慢。
-const planEstimateOutputRatio = 0.0055
+const planEstimateOutputRatio = 0.01
 
 // PlanRawTokenEstimate 额度（计费 token）折算成原始 token 的倍数
 //
+// ## 2026-12-06 改为三项互斥口径
+//
 // 推导（与 TokenPlanTokens 同口径）：
 //
-//	1 个原始 token 的构成 = 未命中 10% + 输出 0.55% + 缓存 90%
-//	折算成计费 token     = 0.10 + 0.0055 + 0.90/10 = 0.1955
-//	所以 1 计费 token 约等于 1/0.1955 ≈ 5.11 个原始 token
+//	1 个原始 token 的构成 = 命中 93% + 未命中 6% + 输出 1%（三者互斥，和为100%）
+//	折算成计费 token     = 0.06 + 0.01 + 0.93/10 = 0.163
+//	所以 1 计费 token 约等于 1/0.163 ≈ 6.14 个原始 token
 //
-// 返回的是**倍数**（原始 token / 计费 token），调用方自己乘额度。
-// 做成函数而不是常量：命中率将来若要按模型调，只改这一处。
+// **注意不能用 (1-命中) 代替未命中**：那会把输出那 1% 重复算进未命中，
+// 得到 0.173（倍数 5.78），比正确值小 6.1%。早期代码正是这么写的，
+// 当时输出占比只有 0.55%，重复计算的误差小到没被发现；现在输出占比
+// 提到 1%，误差已经不可忽略。
+//
+// 返回的是**倍数**（原始 token / 计费 token）。
 func PlanRawTokenEstimate() float64 {
-	perRaw := (1 - planEstimateCacheHit) + planEstimateOutputRatio + planEstimateCacheHit/10
+	miss := 1 - planEstimateCacheHit - planEstimateOutputRatio
+	if miss < 0 {
+		miss = 0
+	}
+	perRaw := miss + planEstimateOutputRatio + planEstimateCacheHit/10
 	if perRaw <= 0 {
 		return 1
 	}
@@ -86,7 +104,15 @@ func ProductUnitPrice(payFen int, tokenLimit int64) float64 {
 // 抽出来是为了让测试能在不连库的情况下验证同一套算术：
 // 报价页与商品标定必须用**同一个**公式，两处各写一遍迟早对不上。
 func unitFromPriceRule(input, cached, output float64) float64 {
-	raw := (1-planEstimateCacheHit)*input +
+	// 未命中必须独立算（1-命中-输出），不能用 (1-命中)：
+	// 后者把输出那份重复计入未命中。这是与 PlanBaselineUnitPrice、
+	// planBillPerRaw、PlanRawTokenEstimate 必须同源的第四处——
+	// 任何一处用旧写法，报价页与商品标定就会漂移（测试会红）。
+	miss := 1 - planEstimateCacheHit - planEstimateOutputRatio
+	if miss < 0 {
+		miss = 0
+	}
+	raw := miss*input +
 		planEstimateCacheHit*cached +
 		planEstimateOutputRatio*output
 	return raw / planBillPerRaw()
@@ -99,5 +125,12 @@ func unitFromPriceRule(input, cached, output float64) float64 {
 // 一个返回「倍数」用于展示，一个返回「比率」用于算钱，
 // 混用一次（比如把倍数当比率）就会让报价错 5 倍。
 func planBillPerRaw() float64 {
-	return (1 - planEstimateCacheHit) + planEstimateOutputRatio + planEstimateCacheHit/10
+	// 未命中必须独立算（1-命中-输出），不能用 (1-命中)：
+	// 后者把输出那份重复计入未命中。输出占比 0.55% 时误差仅 0.5% 无人察觉，
+	// 提到 1% 后误差已影响额度标定（见 planEstimateOutputRatio 的说明）。
+	miss := 1 - planEstimateCacheHit - planEstimateOutputRatio
+	if miss < 0 {
+		miss = 0
+	}
+	return miss + planEstimateOutputRatio + planEstimateCacheHit/10
 }

@@ -56,15 +56,16 @@ window.PlanPricing = (() => {
   const PEAK_SHARE_FALLBACK = 0;
 
   /**
-   * 各档位的目标折扣（相对按量付费）
+   * 包倍率完全由后端下发（?route=plan_pricing 的 tier_multiplier）。
    *
-   * 为什么初级档折扣更小：档位越高 token 单价越优是产品设计，
-   * 初级档是「入门价」，不需要给到最低。
+   * 不在前端写死的原因：倍率是产品定价决策，与峰谷价一样属于「改一次
+   * 就要全线同步」的参数。写死在前端，改价后后台换算器会按旧倍率算出
+   * 与货架不一致的额度——这正是 plan-pricing.js 历史上出现过的问题
+   * （Flash 峰谷价写死导致漂移 15.4%）。
    *
-   * 这是**产品决策**，不是从 DB 读的：它决定「卖给用户多便宜」，
-   * 而不是「上游多少钱」。改它属于改定价，需要人确认。
+   * 未下发时 tokensForPrice 返回 0，调用方显示「换算依据未加载」，
+   * 而不是拿一个猜测的倍率算出一个看起来正常、实际错误的数字。
    */
-  const TIER_DISCOUNT = { 1: 0.70, 2: 0.60, 4: 0.60, 8: 0.60 };
 
   /** 当前生效的基准（由 setBasis 填入；null = 还没拿到） */
   let basis = null;
@@ -115,6 +116,11 @@ window.PlanPricing = (() => {
       hit: hit, outRatio: outRatio, cacheDiv: div,
       // 后端算好的折算单价，供量级自检（前端公式应与之吻合）
       unitFromServer: Number.isFinite(+b.flash_unit_price) ? +b.flash_unit_price : null,
+      // 额度标定基准（元/百万原始 token）与四档包倍率（2026-12-06）
+      baseUnit: Number.isFinite(+b.plan_base_unit) && +b.plan_base_unit > 0
+        ? +b.plan_base_unit : 0,
+      tierMult: b.tier_multiplier && typeof b.tier_multiplier === 'object'
+        ? b.tier_multiplier : null,
     };
     // 代表价 = 峰谷按真实占比加权（不是各取一半）
     const blend = (p, o) => share * p + (1 - share) * o;
@@ -135,10 +141,28 @@ window.PlanPricing = (() => {
   /** 峰谷加权后的代表价（元/百万原始 token）；未就绪返回 null */
   function avgPrice() { return price; }
 
+  /**
+   * 未命中占比 = 1 - 命中 - 输出
+   *
+   * ## 为什么必须这样算（2026-12-06 修正）
+   *
+   * 旧写法用 (1 - hit) 当未命中，把「输出」那一份又算进了未命中里——
+   * 三项占比之和变成 100% + outRatio，成本虚高。输出占比 0.55% 时误差
+   * 只有 0.5%，看不出来；现在输出占比 1%，误差 1%，在百万级 token 上
+   * 就是 1 万个 token 的偏差，不能再忽略。
+   *
+   * 三项互斥：命中 + 未命中 + 输出 = 100%。
+   */
+  function missShare() {
+    if (!basis) return 0;
+    const m = 1 - basis.hit - basis.outRatio;
+    return m > 0 ? m : 0;
+  }
+
   /** 每百万原始 token 的成本（元）；未就绪返回 0 */
   function costPerMillionRaw() {
     if (!price || !basis) return 0;
-    return (1 - basis.hit) * price.input
+    return missShare() * price.input
       + basis.hit * price.cache
       + basis.outRatio * price.output;
   }
@@ -146,7 +170,7 @@ window.PlanPricing = (() => {
   /** 每 1 个原始 token 折成多少计费 token */
   function billingRatio() {
     if (!basis) return 0;
-    return (1 - basis.hit) + basis.outRatio + basis.hit / basis.cacheDiv;
+    return missShare() + basis.outRatio + basis.hit / basis.cacheDiv;
   }
 
   /** 按量付费折合「每百万计费 token」多少钱（元）；未就绪返回 0 */
@@ -156,43 +180,25 @@ window.PlanPricing = (() => {
     return costPerMillionRaw() / br;
   }
 
-  /** 某档位的目标折扣（未知档位按 0.60） */
-  function discountFor(tierMask) {
-    return TIER_DISCOUNT[+tierMask] || 0.60;
+  // 额度标定（售价 ↔ token）实现在 plan-pricing-quota.js：本文件只做
+  // 按量成本折算，加入标定后超 240 行死线。保留同名转发不改调用方。
+  let quotaMod = null;
+  function quota() {
+    if (!quotaMod && window.PlanPricingQuota) {
+      quotaMod = window.PlanPricingQuota;
+      quotaMod.bind(function () { return basis; });
+    }
+    return quotaMod || {
+      tokensForPrice: function () { return 0; },
+      priceForTokens: function () { return 0; },
+      planBaseUnit: function () { return 0; },
+      tierMultiplier: function () { return 0; }
+    };
   }
-
-  /**
-   * 售价 → 应给多少 token（计费 token）
-   *
-   * @param {number} priceFen  售价（分）
-   * @param {number} tierMask  解锁档位掩码（1/2/4/8）
-   * @returns {number} 计费 token 数（已向上取整到万位）；基准未就绪返回 0
-   *
-   * 向上取整而不是四舍五入：多给一点对用户有利，少给会让人发现
-   * 「按你的公式算出来是 1630 万，怎么只给了 1629 万」。
-   */
-  function tokensForPrice(priceFen, tierMask) {
-    const unit = paygPerMillionBilling() * discountFor(tierMask);
-    if (unit <= 0) return 0;
-    const yuan = (+priceFen || 0) / 100;
-    if (yuan <= 0) return 0;
-    return Math.ceil(yuan / unit * 1e6 / 10000) * 10000;
-  }
-
-  /**
-   * token → 建议售价（元）
-   *
-   * @param {number} tokens    计费 token 数
-   * @param {number} tierMask  解锁档位掩码
-   * @returns {number} 元（保留两位小数）；基准未就绪返回 0
-   */
-  function priceForTokens(tokens, tierMask) {
-    const unit = paygPerMillionBilling() * discountFor(tierMask);
-    if (unit <= 0) return 0;
-    const t = +tokens || 0;
-    if (t <= 0) return 0;
-    return Math.round(t / 1e6 * unit * 100) / 100;
-  }
+  function tokensForPrice(p, m) { return quota().tokensForPrice(p, m); }
+  function priceForTokens(t, m) { return quota().priceForTokens(t, m); }
+  function planBaseUnit() { return quota().planBaseUnit(); }
+  function tierMultiplier(m) { return quota().tierMultiplier(m); }
 
   /**
    * 这个售价 + token 组合实际相当于按量付费的多少
@@ -213,14 +219,15 @@ window.PlanPricing = (() => {
 
   return {
     // 常量（产品决策，非价格）
-    HIT: HIT, OUT_RATIO: OUT_RATIO, CACHE_DIV: CACHE_DIV, TIER_DISCOUNT: TIER_DISCOUNT,
+    HIT: HIT, OUT_RATIO: OUT_RATIO, CACHE_DIV: CACHE_DIV,
     // 基准注入
     setBasis: setBasis, ready: ready, currentBasis: currentBasis, avgPrice: avgPrice,
     // 纯公式
     costPerMillionRaw: costPerMillionRaw,
     billingRatio: billingRatio,
     paygPerMillionBilling: paygPerMillionBilling,
-    discountFor: discountFor,
+    planBaseUnit: planBaseUnit,
+    tierMultiplier: tierMultiplier,
     tokensForPrice: tokensForPrice,
     priceForTokens: priceForTokens,
     analyze: analyze,

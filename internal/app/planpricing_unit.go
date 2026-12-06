@@ -23,8 +23,16 @@ func PlanBaselineUnitPrice(b PlanPricingBasis) float64 {
 	if inp <= 0 && out <= 0 && cached <= 0 {
 		return 0
 	}
-	// 复用同一套命中率/输出比常量，避免「下发一套、算钱另一套」
-	perRaw := (1-planEstimateCacheHit)*inp +
+	// 复用同一套命中率/输出比常量，避免「下发一套、算钱另一套」。
+	//
+	// 未命中必须独立算（1-命中-输出），不能用 (1-命中)：
+	// 后者把输出那份重复计入未命中，成本虚高。输出占比 0.55% 时误差
+	// 只有 0.5%，看不出来；提到 1% 后误差已不可忽略（见 planEstimateOutputRatio）。
+	miss := 1 - planEstimateCacheHit - planEstimateOutputRatio
+	if miss < 0 {
+		miss = 0
+	}
+	perRaw := miss*inp +
 		planEstimateCacheHit*cached +
 		planEstimateOutputRatio*out
 	den := planBillPerRaw()

@@ -117,16 +117,28 @@ window.AdminProductsPlanCalc = (() => {
         degrade('换算依据未加载，请刷新页面');
         return;
       }
+      // ## 2026-12-06 提示口径改：不再有「目标折扣」
+      //
+      // 旧提示比对「比按量便宜 X%，本档目标 30%」——那是「包 = 按量价 ×
+      // 固定折扣」时代的产物。新模型下额度按**上游成本 × 包倍率**标定，
+      // 售价与按量价之间没有固定比例关系，拿折扣当目标会让每个包都报警。
+      //
+      // 改为比对「按基准公式应给的额度」：偏离超过 5% 才提示，这才是
+      // 管理员真正要看的——他填的 token 是否与定价基准一致。
+      const want = P.tokensForPrice(fen, mask());
       const pct = (1 - a.ratio) * 100;
-      const target = (1 - P.discountFor(mask())) * 100;
-      // 偏离目标超过 5 个百分点才标红：取整与人工微调都会带来小偏差，
-      // 每次都报警会让提示失去意义
-      const off = Math.abs(pct - target) > 5;
+      if (want <= 0) {
+        degrade('换算依据未加载，请刷新页面');
+        return;
+      }
+      const dev = (tok / want - 1) * 100;
+      const off = Math.abs(dev) > 5;
       out.classList.toggle('is-warn', off);
       out.classList.toggle('is-ok', !off);
       out.textContent = '包单价 ¥' + a.perMillion.toFixed(4)
         + '/百万 · 比按量便宜 ' + pct.toFixed(0) + '%'
-        + '（本档目标 ' + target.toFixed(0) + '%）';
+        + ' · 相对基准额度 ' + (dev >= 0 ? '+' : '') + dev.toFixed(0) + '%'
+        + '（基准 ' + (want / 1e4).toFixed(0) + ' 万）';
     }
 
     btnTok.addEventListener('click', () => {

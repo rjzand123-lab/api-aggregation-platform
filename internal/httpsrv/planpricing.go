@@ -49,6 +49,12 @@ func (s *Server) planPricingPayload() map[string]any {
 	// 前端公式与后端 unitFromPriceRule 同源，但两边各写一份算术时
 	// 容易在「乘以/除以命中率」上写反，给一个后端算好的数即可交叉验证。
 	out["flash_unit_price"] = app.PlanBaselineUnitPrice(basis)
+	// 额度标定基准（元/百万**原始** token）与包倍率一起下发：
+	// 后台新建包必须用「售价 ÷ (基准 × 倍率)」算额度，不能用
+	// 「按量价 × 折扣」——那是旧定价模型，算出来的包会与既有 24 个
+	// 包的标定口径不一致（实测偏差 62%~74%）。
+	out["plan_base_unit"] = app.PlanBaseUnit
+	out["tier_multiplier"] = app.PlanTierMultiplierMap()
 	return out
 }
 

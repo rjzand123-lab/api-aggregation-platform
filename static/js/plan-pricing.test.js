@@ -18,6 +18,9 @@
 
 // 让 plan-pricing.js 在 node 里能挂到 globalThis（它写的是 window.*）
 globalThis.window = globalThis;
+// 顺序有依赖：plan-pricing.js 的 tokensForPrice 会转发到 PlanPricingQuota，
+// 后者必须先挂上（或至少同时挂上），否则转发会落到「未加载」兜底返回 0。
+require('./plan-pricing-quota.js');
 require('./plan-pricing.js');
 
 const P = globalThis.PlanPricing;
@@ -81,9 +84,12 @@ const DB_BASIS = {
   offpeak: { input: 0.8, output: 3.2, cached: 0.016 },
   has_offpeak: true,
   peak_share: 5 * 7 / (7 * 24),   // billingPeakHours 实算 = 0.20833...
-  cache_hit: 0.90,
-  output_ratio: 0.0055,
+  cache_hit: 0.93,
+  output_ratio: 0.01,
   cache_divisor: 10,
+  // 2026-12-06 新增：额度标定基准与包倍率（后端 ?route=plan_pricing 下发）
+  plan_base_unit: 0.1518,
+  tier_multiplier: { 1: 0.8, 2: 1.0, 4: 1.6, 8: 2.0 },
 };
 ok(P.setBasis(DB_BASIS) === true, '合法基准必须被接受');
 ok(P.ready() === true, '注入后 ready() 必须为 true');
@@ -103,24 +109,21 @@ eq(avg.cache, cacheAvg, '峰谷加权缓存价必须按真实占比', 1e-12);
 const halfIn = (1.28 + 0.8) / 2;
 ok(Math.abs(avg.input - halfIn) > 1e-6, '加权价不得等于「各取一半」的旧口径');
 
-// 计费比 = 未命中 10% + 输出 0.55% + 缓存 90%/10 = 0.1 + 0.0055 + 0.09 = 0.1955
-eq(P.billingRatio(), 0.1 + 0.0055 + 0.09, '计费比必须是 0.1955', 1e-12);
+// 计费比 = 未命中 6% + 输出 1% + 缓存 93%/10 = 0.06 + 0.01 + 0.093 = 0.163
+// 注意未命中是独立的 6%（= 1 - 0.93 - 0.01），不是 (1-0.93)=7%：
+// 后者会把输出重复计入未命中，计费比变成 0.173，成本虚高 6%。
+eq(P.billingRatio(), 0.06 + 0.01 + 0.093, '计费比必须是 0.163', 1e-12);
 
-// 每百万原始 token 成本
-const wantRaw = 0.1 * inAvg + 0.9 * cacheAvg + 0.0055 * outAvg;
+// 每百万原始 token 成本（三项互斥：未命中 6% + 命中 93% + 输出 1%）
+const wantRaw = 0.06 * inAvg + 0.93 * cacheAvg + 0.01 * outAvg;
 eq(P.costPerMillionRaw(), wantRaw, '每百万原始 token 成本公式', 1e-12);
 
 // 按量单价 = 成本 / 计费比
-eq(P.paygPerMillionBilling(), wantRaw / 0.1955, '按量付费单价 = 成本/计费比', 1e-12);
-
-// 与后端 unitFromPriceRule 的一致性：后端算的是 0.6445（见审计报告）
-eq(P.paygPerMillionBilling(), 0.6445, '按量单价必须约等于后端算出的 0.6445', 5e-4);
+eq(P.paygPerMillionBilling(), wantRaw / 0.163, '按量付费单价 = 成本/计费比', 1e-12);
 
 // ---- 4. 售价 ↔ token 双向换算必须自洽 ----
 
 const mask = 1;
-const discount = P.discountFor(mask);
-eq(discount, 0.70, '初级档折扣 70%');
 const payg = P.paygPerMillionBilling();
 const tok = P.tokensForPrice(980, mask);
 ok(tok > 0, 'tokensForPrice 必须给出正数');
@@ -131,19 +134,38 @@ const back = P.priceForTokens(tok, mask);
 ok(back <= 9.8 + 1e-9, '反算售价不得高于原价（向上取整方向对用户有利）');
 ok(back > 9.8 * 0.9, '反算售价不应偏离原价超过 10%（取整粒度太大说明公式错）');
 
-// 折扣档位关系：初级比中高档贵
-ok(P.discountFor(1) > P.discountFor(2), '初级档折扣应小于中高档（单价更高）');
-eq(P.discountFor(2), P.discountFor(4), '中/高/最高档折扣应相同');
-eq(P.discountFor(4), P.discountFor(8), '中/高/最高档折扣应相同');
+// ## 包倍率：额度必须随倍率递减（2026-12-06 取代「固定折扣」断言）
+//
+// 旧断言查 discountFor（0.70/0.60）——那是「包 = 按量价 × 固定折扣」
+// 时代的产物，模型已废弃（见 plan-pricing-quota.js 文件头）。
+// 新断言直接查倍率与额度：倍率越高，同样的钱给得越少。
+const t1 = P.tokensForPrice(1000, 1);
+const t2 = P.tokensForPrice(1000, 2);
+const t4 = P.tokensForPrice(1000, 4);
+const t8 = P.tokensForPrice(1000, 8);
+ok(t1 > t2, '初级倍率 0.8 < 中级 1.0，同样售价应给更多额度');
+ok(t2 > t4, '中级倍率 1.0 < 高级 1.6，应给更多额度');
+ok(t4 > t8, '高级倍率 1.6 < 最高 2.0，应给更多额度');
+// 与后端 PlanBaseUnit × 倍率对齐：10 元中级包 = 10/0.1518*1e6 ≈ 6588 万
+ok(Math.abs(t2 - 65880000) / 65880000 < 0.01, '10 元中级包额度应约 6588 万');
 
 // ---- 5. analyze 的自洽性 ----
 
 const a = P.analyze(980, tok);
 ok(a.ready === true, '注入后 analyze().ready 必须为 true');
 eq(a.paygPerMillion, payg, 'analyze 回传的按量单价必须与 paygPerMillionBilling 一致', 1e-12);
-// 按目标折扣标定的 token，实际「便宜多少」应接近 1-折扣 = 30%
-// （ratio = 包单价/按量单价 ≈ discount = 0.70，所以 1-ratio ≈ 0.30）
-eq(1 - a.ratio, 0.30, '按目标折扣标定的 token，实际应比按量便宜 30%', 2e-3);
+// ## 2026-12-06 断言变更：不再有「固定折扣」这回事
+//
+// 旧断言：1-ratio ≈ 0.30，因为 token 是按「按量价 × 0.70 折扣」标定的，
+// 标定法与定价法同源，折扣必然是 0.70。
+//
+// 新断言：token 按「成本基准 0.1518 × 包倍率」标定，而 ratio 的分母是
+// 按量售价（峰谷加权后约 0.65 元/百万计费 token）。两者不同源，所以
+// 「便宜多少」是计算结果而非设定值，且**因档位而异**（初级让利、
+// 高级加价）。这里只钉住「公式自洽」：ratio = 包单价 ÷ 按量单价。
+const wantRatio = a.perMillion / payg;
+eq(a.ratio, wantRatio, 'analyze 的 ratio 必须等于包单价 ÷ 按量单价', 1e-12);
+ok(a.ratio > 0, 'ratio 必须为正数（基准可用时不应为 0）');
 
 // ---- 6. 峰占比为 0（降级兜底）时按全谷价算，不得变 NaN ----
 
@@ -161,7 +183,9 @@ eq(P.avgPrice().input, 0.8, 'peak_share<0 必须夹到 0（全谷价）', 1e-12)
 // ---- 8. 缓存命中率越界也必须被夹紧 ----
 
 P.setBasis(Object.assign({}, DB_BASIS, { cache_hit: 1.5 }));
-eq(P.billingRatio(), 0 + 0.0055 + 0.1, 'cache_hit>1 夹到 1 后计费比应为 0.1055', 1e-12);
+// 夹到 1 后：未命中 = 1 - 1 - 0.01 = -0.01 → 夹到 0；计费比 = 0 + 0.01 + 1/10 = 0.11
+// （旧期望 0.1055 对应 output_ratio 0.0055 的旧参数，已随口径重定失效）
+eq(P.billingRatio(), 0 + 0.01 + 0.1, 'cache_hit>1 夹到 1 后计费比应为 0.11', 1e-12);
 
 // ---- 9. 无谷价时峰谷等价，不得变成 0 ----
 
