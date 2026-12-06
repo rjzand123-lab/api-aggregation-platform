@@ -55,7 +55,16 @@ window.UserAnnouncements = (() => {
     }).catch(() => { /* 失败不重试：下次进页面还会再弹一次 */ });
   }
 
-  /** 弹窗（强制确认） */
+  /**
+   * 弹窗
+   *
+   * require_ack=1 → 必须点「我知道了」（遮罩不响应关闭）
+   * require_ack=0 → 点遮罩也能关，但**同样算已读**
+   *
+   * 后者为什么也算已读：弹窗已经把标题和正文展示在屏幕中央了，
+   * 用户关掉就说明他看到了。若关掉不算已读，下次登录还会再弹同一条，
+   * 那就变成骚扰而非告知。
+   */
   function showModal(a, onDone) {
     const m = levelMeta(a.level);
     const close = App.modal(
@@ -66,14 +75,25 @@ window.UserAnnouncements = (() => {
       + '<div class="ance-body">' + bodyHTML(a.content) + '</div>'
       + '<div class="modal-actions">'
       + '<button type="button" class="btn primary" id="ance-ok">我知道了</button>'
-      + '</div></div>'
+      + '</div></div>',
+      // 参数：backdropClose（能否点遮罩关闭）、onClose（关闭回调）
+      //
+      // require_ack=1 → 不允许点遮罩，必须点按钮
+      // require_ack=0 → 允许点遮罩，且关闭时也算已读
+      +a.require_ack !== 1,
+      () => {
+        // 关闭回调（含点按钮、点遮罩、点 ×）：只要弹过就算已读。
+        // 幂等由 common-modal.js 的 closed 标志保证，不会重复调 ack。
+        ack(a.id);
+        if (typeof onDone === 'function') onDone();
+      }
     );
+    // 按钮只负责关闭；标已读与推进下一条统一由上面的 onClose 回调做，
+    // 否则点按钮会走两遍（按钮回调 + onClose），ack 被调两次。
     const ok = document.getElementById('ance-ok');
     if (ok) {
       ok.addEventListener('click', () => {
-        ack(a.id);
         if (typeof close === 'function') close();
-        if (typeof onDone === 'function') onDone();
       });
     }
   }
@@ -105,14 +125,21 @@ window.UserAnnouncements = (() => {
    * 用户只会全部点掉而不读。
    */
   function render() {
-    // 强制确认且未读的，按顺序一条条弹
-    const needAck = items.filter(x => +x.require_ack === 1 && !x.acked);
+    // **所有未读公告都弹窗**（2026-12-06 改口径）。
+    //
+    // 原设计：只有 require_ack=1 的弹窗，其余挂顶部横幅。
+    // 实测问题：require_ack=0 的公告用户可能根本没注意到横幅，
+    // 事后说「不知道你们改了」——告知义务就没尽到。
+    //
+    // 现在：未读就弹，不论 require_ack。点「我知道了」即标已读，
+    // 下次登录不再弹。这样「发过的每条公告，用户至少被明确告知一次」。
+    //
+    // require_ack 仍然有用，但语义收窄为「是否必须点按钮」：
+    //   1 → 遮罩不可关闭，必须点「我知道了」
+    //   0 → 点遮罩也能关（但仍算已读，因为弹窗已经展示了内容）
+    const needAck = items.filter(x => !x.acked);
     const step = (i) => {
-      if (i >= needAck.length) {
-        // 弹窗处理完再挂横幅
-        items.filter(x => +x.require_ack !== 1).forEach(showBanner);
-        return;
-      }
+      if (i >= needAck.length) return;
       showModal(needAck[i], () => step(i + 1));
     };
     step(0);

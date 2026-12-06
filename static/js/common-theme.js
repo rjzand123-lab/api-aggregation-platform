@@ -91,9 +91,37 @@ const Theme = (() => {
     document.body.appendChild(s);
   }
 
+  /**
+   * 加载站内公告（2026-12-06）
+   *
+   * 为什么要在这里统一加载：公告弹窗必须出现在**所有**登录后页面，
+   * 不能只挂在概览与购买页——用户从钱包、密钥、日志页进来同样要被告知。
+   * 逐个 html 加 script 会漏，且新增页面还要记得加。
+   *
+   * 与铃铛同样只在 .maintop-right 存在时加载：登录页没有它，
+   * 也就不该弹公告（未登录用户不是公告的目标读者）。
+   */
+  function bootAnnouncements() {
+    if (!document.querySelector('.maintop-right')) return;
+    if (!document.getElementById('announcements-css')) {
+      const l = document.createElement('link');
+      l.id = 'announcements-css';
+      l.rel = 'stylesheet';
+      l.href = '/static/css/user-announcements.css';
+      document.head.appendChild(l);
+    }
+    if (window.UserAnnouncements) { window.UserAnnouncements.load(); return; }
+    const s = document.createElement('script');
+    s.src = '/static/js/user-announcements.js';
+    s.onload = () => { if (window.UserAnnouncements) window.UserAnnouncements.load(); };
+    s.onerror = () => { /* 静默：公告不是关键路径 */ };
+    document.body.appendChild(s);
+  }
+
   function bootAll() {
     boot();
     bootBell();
+    bootAnnouncements();
   }
 
   document.addEventListener('DOMContentLoaded', bootAll);
