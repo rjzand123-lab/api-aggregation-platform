@@ -30,26 +30,12 @@
     return (Math.round(+fen || 0) / 100).toFixed(2);
   }
 
-  /**
-   * token 数 → 可读额度文案
-   *
-   * 单位规则（对齐中文习惯，不用 K/M 这类英文缩写）：
-   *   1 亿 = 1e8，1 万 = 1e4
-   * 整数时不带小数（「1 亿」而不是「1.0 亿」），避免看起来像估算值。
-   */
-  function quotaText(n) {
-    n = Math.floor(+n || 0);
-    if (n <= 0) return '';
-    if (n >= 1e8) {
-      const v = n / 1e8;
-      return (Number.isInteger(v) ? v : v.toFixed(1)) + ' 亿';
-    }
-    if (n >= 1e4) {
-      const v = n / 1e4;
-      return (Number.isInteger(v) ? v : v.toFixed(0)) + ' 万';
-    }
-    return String(n);
-  }
+  // 额度数字的格式化与分项展示已迁到 user-shop-quota.js（2026-12-06）：
+  // 本文件到 199 行，再加分项渲染就顶到 240 死线；且说明卡的对照表
+  // 也要用同一套数字格式，放在本文件里会让 note 反向依赖 shop。
+  const Q = window.ShopQuota;
+  if (!Q) return; // 加载顺序错（见 shop.html 注释）时整块不注册，不抛错连坐页面
+  const quotaText = Q.quotaText;
 
   /** 转义：商品名/描述来自后台，必须转义（防后台被注入时影响用户端） */
   function esc(s) {
@@ -113,7 +99,10 @@
   function cardHTML(p) {
     const stock = +p.stock || 0;
     const out = stock <= 0;
-    const quota = quotaText(p.token_limit);
+    // 分项商品（三项非全 0）必须分项列示：只写合计会让「几乎只跑输出」
+    // 的用户按名义额度规划用量，实际 1.5% 就停（见四档包模板第七节）。
+    // 历史商品（三项全 0）保持原样，只显示合计。
+    const quota = Q.isParts(p) ? '' : quotaText(p.token_limit);
     const desc = (p.remark || '').trim();
     const cls = ['shop-card'];
     if (out) cls.push('is-out');
@@ -127,6 +116,7 @@
       +   '<span class="num">' + money(p.price_fen) + '</span>'
       + '</div>'
       + (quota ? '<div class="shop-quota"><b>' + esc(quota) + '</b> token</div>' : '')
+      + (Q.isParts(p) ? Q.partsHTML(p) : '')
       + (desc ? '<div class="shop-desc">' + esc(desc) + '</div>' : '')
       + '<div class="shop-stock">' + (out ? '已售罄' : '剩余 ' + stock + ' 份') + '</div>'
       // data-amount：支付方式弹窗要显示「商品名 · ¥金额」，

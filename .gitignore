@@ -56,12 +56,31 @@
 .vscode/
 
 # ============================================================
-# 测试文件：本项目约定「不留测试文件」
+# 测试文件：默认不留，但允许显式白名单（2026-12-06 调整）
 # ============================================================
-# 依据 AGENTS.md「测试文件验证后立即删除」——测试只用于当次验证，
-# 验证完即删，不进入代码库。这里用忽略规则兜底，防止后续又被提交回来。
-# 需要临时验证时照常建 *_test.go 跑 go test，跑完删掉即可（不会被 git 跟踪）。
+# 历史：a716f8c（2026-11-23）删除了全部 65 个 *_test.go，理由是「避免源码树
+# 被测试代码持续污染」，属预期取舍。该决定仍然有效——**默认规则不变**：
+# 临时验证照常建 *_test.go 跑 go test，跑完删掉，不会被跟踪。
+#
+# 但 2026-12-06 的分项额度改造暴露了这条规则的真实代价：那次改造里有两个
+# 只能靠测试抓住的缺陷——
+#   ① 历史包量纲用错（等价总量 vs 计费 token），存量用户额度会掉快 3.37 倍
+#   ② Leftover/total 用 token 个数而非金额加权，少收 97.9% 应收款且不报错
+# 两者都不会 panic、不会报错、不会在日志里出现，只能靠断言钉住。
+#
+# 所以加一个**显式白名单**机制：确实需要长期回归保护的文件，用 ! 逐条放行。
+# 这不是取消原约定，而是给「改计费/金额链路」这类高风险场景留一个出口。
+# 新增白名单条目必须写清理由，不接受成批放行。
 *_test.go
+
+# —— 白名单：分项额度计费链路（金额相关，改错就是资损）——
+!internal/app/usergrant/grant_parts_test.go
+!internal/app/usergrant/grant_exhaust_test.go
+!internal/app/usergrant/store_consume_parts_test.go
+!internal/app/usergrant/store_consume_parts_edge_test.go
+!internal/app/usergrant/parts_test_setup_test.go
+!internal/app/planmultiplier_test.go
+!internal/app/product_parts_test.go
 
 # 用户临时上传的分析包（如 Trae 客户端 bundle），不属于项目内容
 /out.zip

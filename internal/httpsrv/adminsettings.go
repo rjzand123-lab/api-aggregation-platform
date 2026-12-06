@@ -67,6 +67,10 @@ func (s *Server) adminSettingsExt(w http.ResponseWriter, r *http.Request, route 
 		s.adminSettingsPaySettings(w, r)
 	case "pay_set":
 		s.adminSettingsPaySet(w, r)
+	case "part_exhaust_settings":
+		s.adminSettingsExtPartExhaustSettings(w, r)
+	case "part_exhaust_set":
+		s.adminSettingsExtPartExhaustSet(w, r)
 	}
 }
 

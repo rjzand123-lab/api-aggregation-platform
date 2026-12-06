@@ -69,8 +69,12 @@
      收到 jsapi 字段时转交给它（window.PayWechat）。 -->
 <script src="/static/js/user-pay-wechat.js?v=b87e95f4"></script>
 <script src="/static/js/user-wallet-shop-pay.js?v=f1a58960"></script>
+<!-- 额度数字与分项展示（纯函数，无副作用）：user-shop.js 在顶层就要读
+     window.ShopQuota，顺序反了整块不注册（卡片会缺额度区）。
+     2026-12-06 从 user-shop.js 拆出：那边到 199 行，再加分项就顶死线。 -->
+<script src="/static/js/user-shop-quota.js?v=9e9c2fab"></script>
 <!-- user-shop.js 是纯格式化模块（无副作用），必须先于 page 加载 -->
-<script src="/static/js/user-shop.js?v=dcec6ef1"></script>
+<script src="/static/js/user-shop.js?v=7d27ff12"></script>
 <!-- 支付设备/方式选择器（2026-12-05）：决定下单参数 app_type。
      顶层解构 WalletCtx，须排在 user-wallet-ctx.js 之后；
      须先于 user-shop-custom.js —— 后者渲染时调 PayOptions.deviceHTML。 -->

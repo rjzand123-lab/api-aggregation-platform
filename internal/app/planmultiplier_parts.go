@@ -159,6 +159,13 @@ func (a *App) consumeTokenPlanParts(c *Client, userID int, tokens Usage, sourceI
 		log.Printf("[billing] 分项额度扣减失败 user=%d tier=%d hit=%d miss=%d out=%d "+
 			"倍率=%.4f/%.4f/%.4f: %v（本次未记入包）",
 			userID, tier, raw.Hit, raw.Miss, raw.Out, mult.Hit, mult.Miss, mult.Out, err)
+	} else if consume.PolicyDivergence {
+		// 「切换用尽口径能多放行多少」的证据计数（见 partexhaust_count.go）。
+		//
+		// 只在扣减成功后记：失败时批次状态没变，这次调用不构成任何口径分歧
+		// 的样本（记进去会把「扣减失败」算成「本来会被停掉」，虚高）。
+		// 纯内存原子加，热路径零查库。
+		a.notePartExhaustDivergence(1)
 	}
 	if consume.Leftover > 0 {
 		a.settleUncoveredTokens(c, userID, consume.Leftover, total, charged,

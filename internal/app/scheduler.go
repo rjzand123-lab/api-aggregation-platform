@@ -69,6 +69,12 @@ func (s *Scheduler) tick() {
 	// 日用量汇总落库：把「已走完的分钟桶」刷入 usage_daily（见 usagedaily.go）。
 	// 放在最前：它是最轻的一步，且晚刷会让统计延迟到下一分钟才可见。
 	s.maybeFlushUsage()
+	// 额度包用尽口径：先把 settings 里的口径同步进判定层（每分钟一次，
+	// 走 5s 缓存的 SettingGet），再把上一分钟累计的分歧计数落库。
+	// 顺序不能反：先同步再落库，才能保证「计数归属的口径」与「当时生效的
+	// 口径」是同一分钟的状态。
+	s.app.syncPartExhaustPolicy()
+	s.app.flushPartExhaustDivergence()
 	s.maybePurgeRateCounters()
 	// 日志过期清理（请求日志默认 7 天 / 余额流水默认 15 天，见 logretention.go）
 	s.maybePurgeExpiredLogs()

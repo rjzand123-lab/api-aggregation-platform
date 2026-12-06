@@ -87,6 +87,12 @@
     };
   }
 
+  // 额度包用尽口径：失败按「默认口径 + 计数未知」渲染，不阻塞整页。
+  // 计数读不到时显示 0 而不是报错——它只是决策参考，不该让整页设置打不开。
+  let exh;
+  try { exh = await Api.call('/api/admin.php?route=part_exhaust_settings', {}, true); }
+  catch (e) { exh = { policy: 0, name: '任一项满即用尽（安全优先）', count: 0, pending: 0, since: '', options: [] }; }
+
   // 复读熔断参数同理：失败按「无可调参数」渲染，不阻塞整页
   let rep;
   try { rep = await Api.call('/api/admin.php?route=repetition_settings', {}, true); }
@@ -139,6 +145,11 @@
         note: '模型上下文、协议结构、参数与响应的分级防护，默认全部只观察不干预。',
         cards: [AdminSettingsQuality.card(q)],
       },
+      {
+        id: 'g-grant', title: '额度包口径',
+        note: '分项额度包「算不算用尽」的判定口径。这是产品规则，切换前先看计数。',
+        cards: [AdminSettingsExhaust.card(exh)],
+      },
     ])}
   `;
 
@@ -151,6 +162,7 @@
   AdminSettingsPay.mount(view);
   AdminSettingsLogRetention.mount(view);
   AdminSettingsQuality.mount(view);
+  AdminSettingsExhaust.mount(view);
   AdminSettingsHoliday.mount(view);
   // 命名模式/会话/营销/调试/载荷的表单与开关绑定
   AdminSettingsForms.bind(view, n);

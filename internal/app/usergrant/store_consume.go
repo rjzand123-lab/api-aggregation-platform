@@ -42,6 +42,17 @@ type ConsumeResult struct {
 	Deducted int64
 	// Leftover 没有归属的剩余量（= tokens - Deducted，脏数据下不会为负）
 	Leftover int64
+	// PolicyDivergence 本次扣减是否产生了「口径分歧」（2026-12-06）
+	//
+	// 语义：这次扣减之后，**在 PolicyAnyPart 口径下该包已算用尽，
+	// 而在 PolicyTotal 口径下还算可用**。它是「切到总量口径能多放行
+	// 多少次调用」的直接证据，计数与落库由 app 层负责。
+	//
+	// 为什么放在结果结构里而不是让调用方自己再判一次：
+	// 判定需要「扣减后」的批次状态，而扣减后的事务已经提交、行锁已释放，
+	// 调用方再查一次拿到的是**并发之后**的值，统计会漂。这里返回的是
+	// 事务内那一瞬间的结论，才与「这次调用是否真被停掉」严格对应。
+	PolicyDivergence bool
 }
 
 // ConsumeTier 按档位 FIFO 扣减并返回扣减结果（并发安全）

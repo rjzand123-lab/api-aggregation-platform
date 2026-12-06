@@ -41,7 +41,7 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 			savePct = int((1 - unit/paygUnit) * 100)
 		}
 	}
-	return map[string]any{
+	out := map[string]any{
 		"id":                 p.ID,
 		"name":               p.Name,
 		"kind":               p.Kind,
@@ -61,6 +61,24 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 		"remark":             p.Remark,
 		"sold_out":           p.Stock <= 0,
 	}
+	// 分项额度（2026-12-06）：产品规则总纲 4.1 硬性要求「每个包必须分项
+	// 列示额度，不得混成一个综合 token 数字」。
+	//
+	// 为什么三项在**后端**判空、而不是前端看 token_limit：分项商品的
+	// token_limit 是三项之和的镜像（见 app/product_parts.go），历史商品
+	// 也有值，两个字段无法区分。判据只能是与发货同一处的 Product.HasParts——
+	// 若这里另写一套判据，会出现「页面显示分项、发出去的包按旧口径扣减」。
+	//
+	// 为什么历史商品**不下发这三个键**（而不是下发 0）：前端据「有没有
+	// 这三个键」区分两种商品；下发 0 会让历史商品渲染出「三项各 0」的
+	// 空分项区，比不显示更糟。省略键也让旧前端（缓存里没更新的 JS）
+	// 完全不受影响——它本来就不读这些键。
+	if p.HasParts() {
+		out["tokens_hit"] = p.TokensHit
+		out["tokens_miss"] = p.TokensMiss
+		out["tokens_out"] = p.TokensOut
+	}
+	return out
 }
 
 // userProductsHandler 路由适配器（签名收窄到本域需要的参数）

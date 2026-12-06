@@ -17,6 +17,10 @@ source_files:
     - internal/app/usergrant/store_consume_parts.go
     - internal/app/usergrant/store_consume_parts_alloc.go
     - internal/app/usergrant/store_consume_parts_order.go
+    - internal/app/usergrant/store_consume_parts_single.go
+    - internal/app/usergrant/grant_exhaust_count.go
+    - internal/app/partexhaust_policy.go
+    - internal/app/partexhaust_count.go
 ---
 
 ## Token Plan 分项额度扣减（2026-12-06）
@@ -53,15 +57,35 @@ app 层 `settleUncoveredTokens` 用 `ratio = Leftover/total` 切金额。
 **差 48 倍，少收 97.9% 应收款且不报错**。所以 `planPartUnits` 用
 `EquivalentTokens(u.Scaled(m))`。
 
-### 用尽判定可切换（产品取舍）
+### 用尽判定可切换（产品取舍，2026-12-06 已可运营）
 
-`grant_exhaust.go` 的 `PartExhaustPolicy`，包级开关，默认 `PolicyAnyPart`：
+`grant_exhaust.go` 的 `PartExhaustPolicy`，默认 `PolicyAnyPart`：
 
 - `PolicyAnyPart`（默认）：三项任一项满即算用尽。安全（不会出现分项为 0 却放行），
   但偏科用户极早停摆——纯输出用户只能用到名义额度的 **1.5%**。
 - `PolicyTotal`：三项折算等价总量，总量扣完才算。友好，但有「输出额度为 0 却仍放行」的窗口。
 
-各画像下 10 元初级包实际可跑原始 token 见 `docs/token-plan/四档包模板.md` 第七节。
+**已从「改代码的包级开关」改为运行期配置**（需求：可运营、可观测、可回退）：
+
+| 关注点 | 实现 |
+|---|---|
+| 配置来源 | settings 键 `part_exhaust_policy`（0/1），未配置或非法值回落 0 并打告警 |
+| 同步 | `app/partexhaust_policy.go` 的 `syncPartExhaustPolicy`，调度器每分钟一次 |
+| 并发安全 | 判定侧读 `atomic.Int32`（`Exhausted()` 一次请求能调几十次，加锁不可接受） |
+| 后台入口 | 系统设置 →「额度包口径」，`?route=part_exhaust_set` |
+
+**可观测性**：`grant_exhaust_count.go` 的 `PartPolicyDivergence()` 判据是
+「某分项已耗尽 且 三项等价总量仍有余额」——满足它的每一次扣减在 AnyPart 下必然
+被停、在 Total 下必然能跑，所以它的计数就是「切换后能多放行多少次调用」的**精确值**。
+计数走「进程内原子累加 + 每分钟落库 settings.part_exhaust_policy_count」，热路径零查库
+（逐条比过 usage_daily / usage_totals，两者主键与量纲都不合适，见
+`partexhaust_count.go` 文件头）。
+
+判定必须用**扣减后**的状态：`takeParts` 把扣减量回写进 `Grant.TokenUsed*`，
+否则 `observe` 看到的是上一次调用的结论，会把同一次分歧重复记进相邻两次请求。
+
+各画像下 10 元初级包实际可跑原始 token 与切换步骤见
+`docs/token-plan/四档包模板.md` 第七节。
 
 ### 锚模型与跨模型倍率
 
@@ -87,3 +111,8 @@ deepseek-v4-flash 等 7 个别名是同一上游同一份价，严格相等会�
 
 `products` 表与发货链路的分项列见 `product_parts.go` / `migrate_products_parts.go`。
 若不补，新卖的包三项全 0 → 走历史包分支 → 分项功能对新买家不生效（行为等同改造前，不算错但不生效）。
+
+> **2026-12-06 拆分**：`store_consume_parts_alloc.go` 加入口径分歧计数后到 239 行
+> （死线 240），把**历史包的旧口径扣减**（`takeSingle` / `ratioDeduct` /
+> `deductedOfSingle`）拆到 `store_consume_parts_single.go`。拆分依据是量纲：
+> 那边是分项量，这边是旧口径计费 token，混在一起最容易「顺手抄取整规则」。

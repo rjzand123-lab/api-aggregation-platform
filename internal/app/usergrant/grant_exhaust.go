@@ -3,7 +3,25 @@
 // 单独成文件的原因：这是本包唯一带**产品取舍**的判定，改它等于改产品
 // 规则，不该和「分项额度怎么算」混在一个文件里被顺手改掉。
 // 另一层考虑是行数：grant_parts.go 加入策略后到了 290 行，超 240 死线。
+//
+// ## 2026-12-06 补充：口径从「改代码的包级开关」变成「可运营配置」
+//
+// 原先它只能改源码重编译。需求方要求「可运营、可观测、可回退」，于是：
+//
+//	配置来源  settings.part_exhaust_policy（0=任一项满 / 1=等价总量）
+//	热更新    由 app 层同步进本文件的原子变量（见 app/partexhaust_policy.go）
+//	并发安全  判定侧 atomic.Load，写入侧 atomic.Swap
+//
+// 为什么必须换成原子变量而不是普通 int：改配置是**运行期**动作，而
+// Exhausted() 在 Active() 里对每个批次调一次、一次请求能调到几十次。
+// 用普通 int 就是数据竞争（go test -race 直接报红），加一把锁又会让这条
+// 热路径多一次互斥。atomic.Int32 在 amd64 上就是一条普通 load，代价可忽略。
 package usergrant
+
+import (
+	"strings"
+	"sync/atomic"
+)
 
 // PartExhaustPolicy 分项包的「用尽」判定口径（2026-12-06 可切换）
 //
@@ -53,43 +71,104 @@ const (
 // 改这个值等于改产品规则，必须由需求方确认后再动。
 const DefaultPartExhaustPolicy = PolicyAnyPart
 
-// partPolicy 当前生效口径（包级开关，测试可临时改写）
+// SettingKeyPartExhaustPolicy settings 表里保存口径的键名
 //
-// 用包级变量而不是 Grant 字段：口径是**产品决策**，不该随每行数据漂移
-// ——若存在库里，管理员改一行数据就能改变整包的停摆语义，事后无从追溯。
-var partPolicy = DefaultPartExhaustPolicy
+// 放在本包而不是 app 包：它是**本包判定语义**的配置项，键名与取值域
+// 应该跟着判定走；app 层只负责「把库里的字符串搬过来」，不解释它。
+// 好处是将来若把判定搬进别的包，配置项不会留在旧包变成孤儿。
+const SettingKeyPartExhaustPolicy = "part_exhaust_policy"
 
-// SetPartExhaustPolicy 设置用尽判定口径（返回旧值，便于测试还原）
-func SetPartExhaustPolicy(p PartExhaustPolicy) PartExhaustPolicy {
-	old := partPolicy
-	partPolicy = p
-	return old
+// partPolicy 当前生效口径
+//
+// 显式初始化成 DefaultPartExhaustPolicy 而不是依赖零值：零值恰好是
+// PolicyAnyPart，但那是**巧合**。若哪天默认值改成 PolicyTotal，零值
+// 初始化会让「未配置」静默变成 AnyPart —— 一个没人发现的语义漂移。
+var partPolicy = func() *atomic.Int32 {
+	p := &atomic.Int32{}
+	p.Store(int32(DefaultPartExhaustPolicy))
+	return p
+}()
+
+// CurrentPartExhaustPolicy 当前生效口径（并发安全，热路径可放心调）
+func CurrentPartExhaustPolicy() PartExhaustPolicy {
+	return PartExhaustPolicy(partPolicy.Load())
 }
 
-// Exhausted 额度是否已用尽（分项包按 partPolicy 口径判定）
+// SetPartExhaustPolicy 设置用尽判定口径（返回旧值，便于测试还原）
+//
+// 用 Swap 而不是「先读再写」：两个并发写会丢失其中一个的旧值，
+// 而调用方（app 层的配置同步）恰好依赖旧值做「值变了才记日志」的判断。
+func SetPartExhaustPolicy(p PartExhaustPolicy) PartExhaustPolicy {
+	return PartExhaustPolicy(partPolicy.Swap(int32(p)))
+}
+
+// ParsePartExhaustPolicy 解析配置值（ok=false 表示不是合法取值）
+//
+// ## 只接受 "0" / "1"
+//
+// 不额外接受 "anypart" / "total" 这类别名：配置只有后台一个写入口
+// （下拉框写 0/1），多一种写法就多一种「两个值含义相同但字面不同」的
+// 数据，排查时要多问一句「你这儿填的是哪种」。空串按「未配置」处理，
+// 由调用方决定回落（见 app/partexhaust_policy.go）——本函数不替它猜。
+func ParsePartExhaustPolicy(s string) (PartExhaustPolicy, bool) {
+	switch strings.TrimSpace(s) {
+	case "0":
+		return PolicyAnyPart, true
+	case "1":
+		return PolicyTotal, true
+	}
+	return DefaultPartExhaustPolicy, false
+}
+
+// PolicyName 口径的展示名（后台下拉与日志用）
+func PolicyName(p PartExhaustPolicy) string {
+	if p == PolicyTotal {
+		return "等价总量用尽（三项可互相顶替）"
+	}
+	return "任一项满即用尽（安全优先）"
+}
+
+// partExhaustAny 任一分项满即算用尽（AnyPart 口径的判据）
+//
+// 三项全满不算用尽：输出额度耗尽后每次调用都扣不动输出，
+// 那部分全部落进「未覆盖量」，而用户看到的包还剩一大截。
+func (g *Grant) partExhaustAny() bool {
+	if g == nil {
+		return true
+	}
+	rem := g.PartRemain()
+	return rem.Hit <= 0 || rem.Miss <= 0 || rem.Out <= 0
+}
+
+// partExhaustTotal 三项折算等价总量扣完才算用尽（Total 口径的判据）
+func (g *Grant) partExhaustTotal() bool {
+	if g == nil {
+		return true
+	}
+	return g.partTotalRemain() <= 0
+}
+
+// Exhausted 额度是否已用尽（分项包按当前口径判定）
 //
 // ## 为什么历史包与分项包必须分开判
 //
 // 历史包只有单列 token_limit，没有「三项」的概念，任何分项口径对它
 // 都不适用；硬套会让存量包的可用量突变（见 app/migrate_grant_parts.go）。
 //
-// ## PolicyAnyPart 为什么不是「三项全满」
+// ## 非法口径值为什么回落 AnyPart 而不是报错
 //
-// 三项各自独立扣，任一项耗尽后该分项就再也扣不动了。若要求三项全满
-// 才算用尽，会出现：输出额度早已耗尽、命中额度还剩 80% 的包继续放行，
-// 输出那部分全部落进「未覆盖量」，而用户看到的包还剩一大截。
+// 这里读到的是 int32，理论上只可能是 0/1（写入侧 Parse 已拦）。
+// 万一有脏值（比如别处直接写了 7），按 AnyPart 处理是**唯一不放大资损**
+// 的方向：少放行最多是客诉，多放行是白送。
 func (g *Grant) Exhausted() bool {
 	if g == nil {
 		return true
 	}
 	if g.HasParts() {
-		switch partPolicy {
-		case PolicyTotal:
-			return g.partTotalRemain() <= 0
-		default:
-			rem := g.PartRemain()
-			return rem.Hit <= 0 || rem.Miss <= 0 || rem.Out <= 0
+		if CurrentPartExhaustPolicy() == PolicyTotal {
+			return g.partExhaustTotal()
 		}
+		return g.partExhaustAny()
 	}
 	if g.TokenLimit <= 0 {
 		return false

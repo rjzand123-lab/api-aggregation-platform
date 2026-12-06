@@ -156,6 +156,10 @@ var adminHandlersPart2 = map[string]adminRoute{
 	// pay_settings 只读（密钥脱敏），pay_set 写入。
 	"pay_settings": {h: (*Server).adminSettingsExt, ro: true},
 	"pay_set":      {h: (*Server).adminSettingsExt},
+	// 额度包用尽口径（2026-12-06）：产品规则级配置，写入口只此一处。
+	// settings 只读（含累计分歧计数），set 写入 0/1。
+	"part_exhaust_settings": {h: (*Server).adminSettingsExt, ro: true},
+	"part_exhaust_set":      {h: (*Server).adminSettingsExt},
 
 	// —— 商品 ——
 	// products_list 只读；其余三条是写操作（不登记 ro）。

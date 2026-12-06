@@ -194,12 +194,14 @@ func (s *Store) ConsumeParts(userID int, u PartUsage, mult PartMultiplier,
 				if err := acc.takeParts(tx, g, want); err != nil {
 					return err
 				}
+				acc.observe(g)
 				continue
 			}
 			if err := acc.takeSingle(tx, g, want); err != nil {
 				return err
 			}
 		}
+		res.PolicyDivergence = acc.diverge
 		res.Deducted = acc.deducted
 		res.Leftover = total - res.Deducted
 		if res.Leftover < 0 {

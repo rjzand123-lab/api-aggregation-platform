@@ -15,11 +15,7 @@
 // （这正是本项目反复出现的口径漂移）。
 package usergrant
 
-import (
-	"math"
-
-	"aiapigo/internal/mydb"
-)
+import "aiapigo/internal/mydb"
 
 // partAccum 一轮分项扣减的累加状态
 //
@@ -46,6 +42,11 @@ type partAccum struct {
 	// 独立字段而不是复用 deducted：deducted 是换算后的 total 量纲，
 	// 反推回 singleNeed 会引入二次取整误差。
 	singleConsumed int64
+	// diverge 本次调用是否产生「口径分歧」（AnyPart 下已用尽、Total 下还能用）
+	//
+	// 只做一次布尔累计而不是计数：一次调用里可能有多份包同时跨过分歧点，
+	// 但需求方要的是「多少次调用会受影响」，按调用计一次才可加。
+	diverge bool
 }
 
 // done 三项是否都已扣完
@@ -97,113 +98,30 @@ func (a *partAccum) takeParts(tx *mydb.Tx, g *Grant, want PartUsage) error {
 	// 金额加权累加：必须与 total = EquivalentTokens(want) 同口径。
 	// 若这里按 token 个数累加，ratio 就变成「个数比金额」，实测少收 97.9%。
 	a.deducted += EquivalentTokens(PartUsage{Hit: tHit, Miss: tMiss, Out: tOut})
+	// 同步批次的「已用」快照：本函数开头用的 rem := g.PartRemain() 是
+	// **本次调用前**的剩余量，若不回写，循环结束后的口径分歧判定
+	// （observe）看到的还是扣减前的状态 —— 那正是上一次调用的结论，
+	// 会把同一次分歧重复记进相邻两次请求。回写后 g 与库里的行一致，
+	// 判定不需要再查一次库。
+	g.TokenUsedHit += tHit
+	g.TokenUsedMiss += tMiss
+	g.TokenUsedOut += tOut
 	return nil
 }
 
-// takeSingle 从一份**历史包**（三项全 0）里按旧口径扣
+// observe 记录本次扣减是否产生「口径分歧」（供「切换能多放行多少」统计）
 //
-// ## 为什么扣的是 singleNeed 而不是等价总量（2026-12-06 修）
+// 只在**扣减之后**调（takeParts 已把结果回写到 g），拿到的才是本次
+// 调用的真实落点。判据见 grant_exhaust_count.go。
 //
-// 历史包的 token_limit 是按旧口径（未命中 + 输出 + 缓存/10）标定的。
-// 用等价总量去扣会让消耗速度快 3.37 倍（真实画像下），
-// 用户看到「额度数字没变但掉得快了 3 倍多」——见 store_consume_parts.go
-// 文件头的两套量纲推导。
-//
-// 所以这里扣的是调用方传进来的 singleNeed（= app.TokenPlanTokens），
-// 本包不重复实现那个公式。
-//
-// ## 为什么计入 deducted 时要乘 total/singleNeed
-//
-// 两个量纲不同，而 Leftover 的基准是 total。同一次调用内部
-// total/singleNeed 恒定，按比例换算后再累加，才能让
-// 「全被历史包覆盖 → Leftover = 0」成立。
-//
-// ## 为什么按剩余比例分配三项已用
-//
-// 历史包没有分项账，但三列已用仍要累加 —— 否则一份历史包被扣完之后，
-// 三项已用全是 0，展示层会显示「用了 0」，与 token_used 矛盾。
-// 摊回三项只影响展示口径，不参与任何上限判定。
-func (a *partAccum) takeSingle(tx *mydb.Tx, g *Grant, want PartUsage) error {
-	if a.singleNeed <= 0 {
-		// 没有旧口径用量可分配（调用方没传）：按分项量兜底，
-		// 避免历史包一分不扣。方向是「照常记账」而不是白送。
-		a.singleNeed = want.Sum()
-		if a.singleNeed <= 0 {
-			return nil
-		}
+// 一个批次一次调用最多记一次：同一份包被多轮请求反复扣到同一状态时，
+// 每次调用都是独立的一次「本来会被停掉」的证据，所以按**调用**计数
+// 而不是按批次去重。这也是需求方要的口径（「有多少调用受影响」）。
+func (a *partAccum) observe(g *Grant) {
+	if a.diverge || g == nil {
+		return
 	}
-	leftNeed := a.singleNeed - a.deductedOfSingle()
-	if leftNeed <= 0 {
-		return nil
+	if g.PartPolicyDivergence() {
+		a.diverge = true
 	}
-	// 剩余的分项量（用于最后摊回三项展示）
-	leftHit := want.Hit - a.hit
-	leftMiss := want.Miss - a.miss
-	leftOut := want.Out - a.out
-
-	if g.TokenLimit <= 0 {
-		// 不限量批次：没有上限可扣，本次用量全部由它买单。
-		// 调用方已把它排到最后（partOrder），所以不会抢走有限包的量。
-		a.hit += leftHit
-		a.miss += leftMiss
-		a.out += leftOut
-		a.singleConsumed += leftNeed
-		a.deducted += ratioDeduct(a.total, a.singleNeed, leftNeed)
-		return nil
-	}
-	rem := g.TokenLimit - g.TokenUsed
-	if rem <= 0 {
-		return nil
-	}
-	take := leftNeed
-	if take > rem {
-		take = rem
-	}
-	affected, _, err := tx.Exec(
-		`UPDATE user_extra_grant_batches SET token_used = token_used + ?
-		 WHERE id = ? AND token_used + ? <= token_limit`, take, g.ID, take)
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return nil
-	}
-	// 按剩余分项量的占比把 take 摊回三项（只影响展示，不参与判定）。
-	sHit, sMiss, sOut := splitByRatio(take, PartUsage{Hit: leftHit, Miss: leftMiss, Out: leftOut})
-	if _, _, err := tx.Exec(`UPDATE user_extra_grant_batches
-		SET token_used_hit = token_used_hit + ?, token_used_miss = token_used_miss + ?,
-		    token_used_out = token_used_out + ?
-		WHERE id = ?`, sHit, sMiss, sOut, g.ID); err != nil {
-		// 写失败必须上抛：静默吞掉会让 token_used 与三项已用长期不一致，
-		// 而这种不一致只在展示层暴露，排查时几乎无法定位到这一次写入。
-		return err
-	}
-	a.hit += leftHit
-	a.miss += leftMiss
-	a.out += leftOut
-	a.singleConsumed += take
-	a.deducted += ratioDeduct(a.total, a.singleNeed, take)
-	return nil
 }
-
-// singleConsumed 历史包累计扣掉的旧口径量（用于算「还剩多少旧口径量可分配」）
-//
-// 独立字段而不是复用 deducted：deducted 是换算后的 total 量纲，
-// 反推回 singleNeed 会引入二次取整误差。
-func (a *partAccum) deductedOfSingle() int64 { return a.singleConsumed }
-
-// ratioDeduct 把旧口径量按 total/singleNeed 换算成 total 量纲
-//
-// 两个量纲只在同一次调用内部有恒定比值，所以换算必须逐次进行；
-// 取整误差上限是「批次数」个 token，对额度规模（百万级）可忽略。
-func ratioDeduct(total, singleNeed, take int64) int64 {
-	if singleNeed <= 0 || take <= 0 {
-		return 0
-	}
-	if total <= 0 {
-		return take
-	}
-	return int64(math.Round(float64(take) * float64(total) / float64(singleNeed)))
-}
-
-
