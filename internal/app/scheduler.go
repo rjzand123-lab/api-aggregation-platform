@@ -85,6 +85,9 @@ func (s *Scheduler) tick() {
 	// 必须排在 maybePayExpire 之后：关单/查单先把订单状态推进到位，
 	// 恢复只处理已经确认 PAID 的单，顺序反了会白扫一轮。
 	s.maybeDeliverRecover()
+	// 订单表历史清理：只删未支付，PAID 永不删（见 payorder_purge.go）。
+	// 排在发货恢复之后：恢复依赖订单行存在，先清会让「待恢复的单」凭空消失。
+	s.maybePurgePayOrders()
 	s.maybeFreeDaily()
 }
 

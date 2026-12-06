@@ -13,6 +13,9 @@ var adminHandlersPart2 = map[string]adminRoute{
 	// 订单列表（2026-12-05）：只读 pay_orders，不写库、不打平台。
 	// 手动「同步查单」是另一条路由——列表页刷新不该有副作用。
 	"pay_orders": {h: adminPayOrdersHandler, ro: true},
+	// 订单清理（2026-12-06）：未支付/未知状态可清，**PAID 永不删**。
+	// preview=1 只返回统计不删行；all=1 清空全部未支付。见 adminpayorders_purge.go。
+	"pay_orders_purge": {h: adminPayOrdersPurgeHandler},
 	// 站内公告（2026-12-06）：list 只读；save/delete 写库，不标 ro。
 	"announcement_list":   {h: adminAnnouncementHandler, ro: true},
 	"announcement_save":   {h: adminAnnouncementHandler},

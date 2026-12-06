@@ -100,3 +100,36 @@ func (b PlanPricingBasis) PlanPricingMap() map[string]any {
 		"cache_divisor": b.CacheDivisor,
 	}
 }
+// PlanTierDiscount 某档位的商品折扣（售价相对按量付费的倍数）
+//
+// ## 为什么这个系数必须落到后端（2026-12-06）
+//
+// 它原先只存在于 static/js/plan-pricing.js 的 TIER_DISCOUNT 常量里。
+// 后果是「展示」与「发货」两套逻辑：
+//
+//	前端：售价 ÷（按量单价 × 折扣）= 页面告诉用户的应得额度
+//	后端：只存 token_limit 这个数，完全不知道折扣
+//
+// 于是改价或改折扣时，后端没有任何机制能发现「商品额度与当前价不符」。
+// 2026-12-06 的 25% 少给事故就是这么来的——没人算过，也没人发现。
+//
+// 现在把它导出到后端，至少让一致性测试（planpricing_consistency_test.go）
+// 能拿它反算每个商品该给多少量，从而在改价后立刻发现漂移。
+//
+// ## 取值依据
+//
+// 初级 0.70、中/高/最高 0.60。这是**产品定价决策**，不是上游成本，
+// 因此保持与前端原值一致，不擅自改数字。
+// 未知档位按 0.60（与前端 discountFor 的兜底一致）。
+func PlanTierDiscount(tierMask int) float64 {
+	switch tierMask {
+	case 1: // 初级
+		return 0.70
+	case 2, 4, 8: // 中级 / 高级 / 最高
+		return 0.60
+	}
+	return 0.60
+}
+
+// planTierDiscountFor 内部别名（测试与报价共用）
+func planTierDiscountFor(tierMask int) float64 { return PlanTierDiscount(tierMask) }
