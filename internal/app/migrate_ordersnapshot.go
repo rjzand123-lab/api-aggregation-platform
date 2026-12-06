@@ -51,6 +51,29 @@ var schemaMigrationsOrderSnapshot = []schemaColumn{
 		DDL: "int(11) DEFAULT NULL COMMENT '下单时的有效期天数快照；NULL=历史单'",
 		Why: "有效期同样属于成交条件，必须与下单时一致",
 	},
+	// —— 分项额度快照（2026-12-06）——
+	//
+	// 与上面三列同一理由，但漏了它的后果更隐蔽：商品从「分项包」改成
+	// 「历史包」（管理员清空三项额度）后，快照里只有 token_limit，
+	// 发货就会发成历史包——用户付的是分项包的钱，拿到的却按旧口径扣，
+	// 额度掉得快数倍，而订单与商品两条数据都看不出哪里错了。
+	//
+	// 同样允许 NULL：NULL = 历史订单（未快照），发货侧回退到回查商品。
+	{
+		Table: "pay_orders", Column: "snap_tokens_hit",
+		DDL: "bigint(20) DEFAULT NULL COMMENT '下单时的分项额度快照：缓存命中输入；NULL=历史单'",
+		Why: "分项包必须按下单时的三项额度发货，否则付款前改商品会把分项包发成历史包",
+	},
+	{
+		Table: "pay_orders", Column: "snap_tokens_miss",
+		DDL: "bigint(20) DEFAULT NULL COMMENT '下单时的分项额度快照：缓存未命中输入；NULL=历史单'",
+		Why: "同上：未命中输入是最容易与命中混淆的一项，漏快照会让发货口径整体错位",
+	},
+	{
+		Table: "pay_orders", Column: "snap_tokens_out",
+		DDL: "bigint(20) DEFAULT NULL COMMENT '下单时的分项额度快照：输出；NULL=历史单'",
+		Why: "输出是最贵的分项，按下单时的值发货才对得上用户付的价",
+	},
 	{
 		Table: "pay_orders", Column: "stock_state",
 		DDL: "varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' " +

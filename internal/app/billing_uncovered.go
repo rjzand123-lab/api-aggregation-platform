@@ -92,10 +92,6 @@ func keyIDOf(c *Client) int {
 // （金额本来就是 0，没有可转的部分）。
 func (a *App) consumeTokenPlan(c *Client, userID int, tokens Usage, sourceID int,
 	charged float64, model string, requestLogID int64, stream bool) {
-	n := TokenPlanTokens(tokens)
-	if n <= 0 {
-		return
-	}
 	// **必须传实际源的档位**：日额度包只开 bit0，传档位后它只会被初级档
 	// 调用消耗。用 TierEffective 归一（历史值 tier=4 折成 3），与权限判定同源。
 	// 源查不到时传 -1（不限档位）而不是 0：传 0 会让「查不到源」的调用
@@ -103,6 +99,21 @@ func (a *App) consumeTokenPlan(c *Client, userID int, tokens Usage, sourceID int
 	tier := -1
 	if src := a.SourceByID(sourceID); src != nil {
 		tier = TierEffective(intOf(src, "tier"))
+	}
+	// 分项模式与单列模式的分流判据必须来自**同一次**额度集合读取：
+	// GetSet 在缓存未命中时会落到 DB，为了分流再读一次等于热路径上多一次
+	// 查询，且两次读之间包可能刚被扣满，会出现「按分项判定、按单列扣减」。
+	set := a.UserGrantSet(userID)
+	if a.planHasPartBatch(set) {
+		// 分项包：三项各自乘跨模型倍率后独立扣减（见 planmultiplier_parts.go）
+		a.consumeTokenPlanParts(c, userID, tokens, sourceID, charged, model, requestLogID, stream, tier)
+		return
+	}
+	// 以下是**单列历史包**的原路径，一行未改：三列全 0 的批次必须继续按
+	// 旧口径扣，否则存量订单的额度会突然按分项重新折算而失真。
+	n := TokenPlanTokens(tokens)
+	if n <= 0 {
+		return
 	}
 	consume, err := a.GrantConsumeTierResult(userID, n, tier)
 	if err != nil {

@@ -62,7 +62,22 @@ type Product struct {
 	PriceFen int    `json:"price_fen"`
 	TierMask int    `json:"tier_mask"`
 	// TokenLimit 用 int64：额度包可以给到百亿 token，int 在 32 位平台会溢出
-	TokenLimit int64  `json:"token_limit"`
+	//
+	// 分项商品（TokensHit/Miss/Out 非全 0）下它是三项之和的**镜像**，
+	// 由 ProductSave 落库前统一算出，见 product_parts.go 的 mirrorTokenLimit。
+	// 保留这一列是因为展示与旧口径（按量对比、封顶、约合原始 token）
+	// 都要一个标量，而三项在那些场景里没有意义。
+	TokenLimit int64 `json:"token_limit"`
+	// —— 分项额度（2026-12-06）——
+	//
+	// 三项全 0 = 历史商品：发货仍只写单列 token_limit，扣减走旧口径，
+	// 与改造前逐字一致（见 migrate_products_parts.go 为什么不能回填）。
+	//
+	// 三项非全 0 = 分项商品：发货把三项原样写进额度包批次，
+	// 由 usergrant.HasParts 判为分项包后按三项独立扣减。
+	TokensHit  int64  `json:"tokens_hit"`
+	TokensMiss int64  `json:"tokens_miss"`
+	TokensOut  int64  `json:"tokens_out"`
 	ExpireDays int    `json:"expire_days"`
 	Stock      int    `json:"stock"`
 	Sold       int    `json:"sold"`
@@ -72,7 +87,11 @@ type Product struct {
 }
 
 // productColumns 商品查询的列清单（读与写必须共用，避免两处漂移）
+//
+// 三列分项额度必须在这里：列表、用户端、发货回查都走同一个常量，
+// 漏一列的表现是「后台填了分项额度，发货仍是历史包」，且不报任何错。
 const productColumns = "id, name, kind, price_fen, tier_mask, token_limit, " +
+	"tokens_hit, tokens_miss, tokens_out, " +
 	"expire_days, stock, sold, enabled, sort, remark"
 
 // productFromRow 一行 map → Product
@@ -85,6 +104,12 @@ func productFromRow(row map[string]any) Product {
 		TierMask: intOf(row, "tier_mask"),
 		// token_limit 是 bigint：走 int64 通道，避免大额度包被 int 截断
 		TokenLimit: int64Of(row, "token_limit"),
+		// 分项三列同样是 bigint；列缺失（迁移未跑）时 int64Of 返回 0，
+		// 商品自动落进「历史商品」分支——出错方向是沿用旧口径，
+		// 而不是发出一份三项全无额度的包。
+		TokensHit:  int64Of(row, "tokens_hit"),
+		TokensMiss: int64Of(row, "tokens_miss"),
+		TokensOut:  int64Of(row, "tokens_out"),
 		ExpireDays: intOf(row, "expire_days"),
 		Stock:      intOf(row, "stock"),
 		Sold:       intOf(row, "sold"),

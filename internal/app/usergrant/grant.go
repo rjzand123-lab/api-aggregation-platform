@@ -116,8 +116,33 @@ type Grant struct {
 	ID         int
 	UserID     int
 	TierMask   int   // 本份开放的档位（bit0=免费 bit1=中等 bit2=高级 bit3=付费 bit4=反代）
-	TokenLimit int64 // token 总额度，0 = 不限量
-	TokenUsed  int64 // 已用 token
+	TokenLimit int64 // token 总额度，0 = 不限量（分项包写三项之和，见下方 PartLimit）
+	TokenUsed  int64 // 已用 token（分项包写三项已用之和）
+	// ---------------------------------------------------------------- 分项额度
+	//
+	// ## 为什么既要分项列又保留上面的单列（2026-12-06）
+	//
+	// 单列 TokenLimit/TokenUsed 有 20+ 处只读调用点（展示、封顶、门禁）。
+	// 一次性全改成三项会让每处都得自己决定「怎么把三项压成一个数」，
+	// 那正是本次要消灭的口径漂移。
+	//
+	// 约定（落库方必须遵守，判定方法已不依赖它）：
+	//
+	//	分项包写入时 TokenLimit = 三项之和，TokenUsed 随三项扣减同步累加。
+	//
+	// 单列因此成为分项的**镜像**：只读单列的旧调用点拿到的是「等价总量」，
+	// 不会因为迁移到分项而突然读到 0（读到 0 会被 Unlimited 判成不限量）。
+	//
+	// ## 三项全 0 = 历史包
+	//
+	// 迁移只加列不回填（见 app/migrate_grant_parts.go），存量包三项保持 0，
+	// 由 HasParts 判定后回落旧单列口径 —— 老包的扣减行为逐字不变。
+	TokenLimitHit  int64 // 分项额度：缓存命中输入
+	TokenLimitMiss int64 // 分项额度：缓存未命中输入
+	TokenLimitOut  int64 // 分项额度：输出
+	TokenUsedHit   int64 // 已用：缓存命中输入
+	TokenUsedMiss  int64 // 已用：缓存未命中输入
+	TokenUsedOut   int64 // 已用：输出
 	DeductMode DeductMode
 	// Kind 本份额度是赠送还是付费（GrantKindGift / GrantKindPaid）
 	//
@@ -129,45 +154,9 @@ type Grant struct {
 	Remark   string // 备注：便于区分「哪一批是哪次赠送」
 }
 
-// RemainingTokens 剩余 token；不限量时返回 -1
-//
-// 返回 -1 而不是极大值：调用方必须显式区分「不限量」与「刚好用完」，
-// 用极大值会掩盖「额度实际已耗尽」的判定。
-func (g *Grant) RemainingTokens() int64 {
-	if g == nil {
-		return 0
-	}
-	if g.TokenLimit <= 0 {
-		return -1
-	}
-	rem := g.TokenLimit - g.TokenUsed
-	if rem < 0 {
-		return 0
-	}
-	return rem
-}
-
-// Unlimited 是否不限量
-func (g *Grant) Unlimited() bool {
-	return g != nil && g.TokenLimit <= 0
-}
-
 // IsPaid 本份额度是否为付费包（空 Kind 按赠送处理，与列默认值一致）
 func (g *Grant) IsPaid() bool {
 	return g != nil && NormalizeGrantKind(g.Kind) == GrantKindPaid
-}
-
-// Exhausted 额度是否已用尽
-//
-// 不限量（TokenLimit<=0）永远不算用尽。
-func (g *Grant) Exhausted() bool {
-	if g == nil {
-		return true
-	}
-	if g.TokenLimit <= 0 {
-		return false
-	}
-	return g.TokenUsed >= g.TokenLimit
 }
 
 // EffectiveTierMask 本次请求实际可用的档位掩码

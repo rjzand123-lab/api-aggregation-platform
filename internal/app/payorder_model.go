@@ -185,6 +185,16 @@ type PayOrder struct {
 	ProductKind    string
 	SnapTierMask   int
 	SnapTokenLimit int64
+	// 分项额度快照（2026-12-06）：下单时商品是分项包，就必须按这三项发货。
+	// 否则「下单时分项包 → 付款前管理员清空三项 → 发货成历史包」，
+	// 用户按分项价付钱却按旧口径扣额度，且事后无法证明当时卖的是什么。
+	//
+	// 三项全 0 有两种含义，由 HasSnapshot 区分：快照存在但商品本来就是
+	// 历史商品（正常），与没有快照（历史单，回查商品）——所以不能用
+	// 「三项全 0」单独判回退。
+	SnapTokensHit  int64
+	SnapTokensMiss int64
+	SnapTokensOut  int64
 	SnapExpireDays int
 	// ReviewState 人工复核标记（空 = 无需复核）
 	//

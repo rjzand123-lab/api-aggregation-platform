@@ -95,7 +95,10 @@ type productSnapshot struct {
 	Kind       string
 	TierMask   int
 	TokenLimit int64
-	ExpireDays int
+	// 分项额度：三项全 0 = 下单时商品就是历史商品（发货写单列）。必须进快照，
+	// 否则「下单分项包 → 付款前被改成历史包」会发错口径。
+	TokensHit, TokensMiss, TokensOut int64
+	ExpireDays                       int
 }
 
 // newPayOrderRowSnap 落一条 CREATED 记录，可带商品发货快照
@@ -151,13 +154,6 @@ func (a *App) newPayOrderRowSnap(userID, amount int, subject, productID string, 
 	// stock_state 建单时就写 RESERVED（调用方已扣过库存），而不是等关单时
 	// 再补：否则「建单失败归还」与「超时关单归还」两条路径都会看到空状态，
 	// 各还一次，把一份货还成两份（库存虚增 → 后续超卖）。
-	var (
-		kindCol, tierCol, tokenCol, expCol any
-	)
-	if snap != nil {
-		kindCol, tierCol = snap.Kind, snap.TierMask
-		tokenCol, expCol = snap.TokenLimit, snap.ExpireDays
-	}
 	// stock_state 是 NOT NULL 列（DDL 默认 ''），**绝不能写 NULL**（2026-12-06 修）
 	//
 	// 实测：自定义金额充值（productID 为空）时旧代码写 nil，MySQL 直接报
@@ -167,18 +163,22 @@ func (a *App) newPayOrderRowSnap(userID, amount int, subject, productID string, 
 	//
 	// 语义上 '' 就表示「这笔单不涉及库存」（充值单没有库存对象），
 	// 与「RELEASED（占用过又归还）」必须区分开——后者才参与归还判据。
-	stockState := any("")
+	stockState := ""
 	if productID != "" {
 		stockState = StockStateReserved
 	}
+	// 快照整体传下去：分项额度加进来后已是 7 个字段，逐个拆成参数会让
+	// 调用点变成 11 个位置参数。由 insertPayOrder 决定写哪些列（含降级）。
+	//
 	// 唯一键冲突只可能是随机串撞了（12 位十六进制 = 48 位随机），直接报错让人重试，
 	// 不要「换个号重试」——那会把一次异常掩盖成偶发成功
 	//
-	if err := a.insertPayOrder(order, productID, stockState, kindCol, tierCol, tokenCol, expCol); err != nil {
+	if err := a.insertPayOrder(order, productID, stockState, snap); err != nil {
 		return nil, payUserErr("创建订单失败，请稍后重试")
 	}
 	return order, nil
 }
+
 // PayOrderByNo 按我方订单号读订单（不存在返回 nil, nil）
 func (a *App) PayOrderByNo(outTradeNo string) (*PayOrder, error) {
 	if outTradeNo == "" || len(outTradeNo) > 64 {
@@ -199,11 +199,11 @@ func (a *App) PayOrderByNo(outTradeNo string) (*PayOrder, error) {
 		// pay_amount 必须读出来：入账时的金额比对用它（实付含附加费）。
 		// 漏读会退化成 0，而 0 在 paySettleDecision 里会被当成
 		// 「平台实付 ≠ 0」→ 每笔单都被判金额不符而拒绝入账。
-		PayAmount:  intOf(row, "pay_amount"),
-		Subject:    strOf(row, "subject"),
-		Status:     strOf(row, "status"),
-		PayURL:     strOf(row, "pay_url"),
-		ProductID:  strOf(row, "product_id"),
+		PayAmount:   intOf(row, "pay_amount"),
+		Subject:     strOf(row, "subject"),
+		Status:      strOf(row, "status"),
+		PayURL:      strOf(row, "pay_url"),
+		ProductID:   strOf(row, "product_id"),
 		ReviewState: strOf(row, "review_state"),
 		StockState:  strOf(row, "stock_state"),
 	}
@@ -215,6 +215,10 @@ func (a *App) PayOrderByNo(outTradeNo string) (*PayOrder, error) {
 		order.ProductKind = strOf(row, "product_kind")
 		order.SnapTierMask = intOf(row, "snap_tier_mask")
 		order.SnapTokenLimit = int64Of(row, "snap_token_limit")
+		// 缺列（迁移未跑）或 NULL（加列前的老快照）都得到 0 → 按历史商品发货
+		order.SnapTokensHit = int64Of(row, "snap_tokens_hit")
+		order.SnapTokensMiss = int64Of(row, "snap_tokens_miss")
+		order.SnapTokensOut = int64Of(row, "snap_tokens_out")
 		order.SnapExpireDays = intOf(row, "snap_expire_days")
 	}
 	return order, nil

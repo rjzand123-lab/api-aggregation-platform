@@ -93,8 +93,12 @@ func (s *Store) GetSet(userID int) *GrantSet {
 	}
 	// kind 必须带上：限速判定（app/rpmtier.go）要区分赠送/付费，
 	// 漏读会让所有付费包都被当成赠送 → 付费用户永远拿不到应有的限速。
+	// 分项六列必须一起读：漏读会让分项包在缓存/展示层表现为三项全 0，
+	// 从而被 HasParts 判成历史包 → 按单列口径扣，扣减速度瞬间差 5 倍。
 	rows, err := s.DB.Query(
-		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, kind, remark
+		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, kind, remark,
+		        token_limit_hit, token_limit_miss, token_limit_out,
+		        token_used_hit, token_used_miss, token_used_out
 		 FROM user_extra_grant_batches WHERE user_id = ? ORDER BY id ASC`, userID)
 	if err != nil {
 		// 查库失败按「无额度」处理：出错方向永远是「少放行」，
@@ -158,6 +162,15 @@ func grantFromRow(row map[string]any) *Grant {
 		TierMask:   asInt(row["tier_mask"]),
 		TokenLimit: asInt64(row["token_limit"]),
 		TokenUsed:  asInt64(row["token_used"]),
+		// 分项六列：列不存在（迁移未跑）时 asInt64 返回 0，
+		// 该批次自动落进「历史包」分支 —— 出错方向是沿用旧口径，
+		// 而不是把一份老包当成「三项全无额度」直接判定用尽。
+		TokenLimitHit:  asInt64(row["token_limit_hit"]),
+		TokenLimitMiss: asInt64(row["token_limit_miss"]),
+		TokenLimitOut:  asInt64(row["token_limit_out"]),
+		TokenUsedHit:   asInt64(row["token_used_hit"]),
+		TokenUsedMiss:  asInt64(row["token_used_miss"]),
+		TokenUsedOut:   asInt64(row["token_used_out"]),
 		DeductMode: NormalizeDeductMode(asInt(row["deduct_mode"])),
 		// 列缺失/空串一律回落 gift（NormalizeGrantKind 内收口）：
 		// 迁移未跑完或老缓存里没有该字段时，方向必须是「不提速」。

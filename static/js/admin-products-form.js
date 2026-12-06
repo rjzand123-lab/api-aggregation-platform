@@ -19,7 +19,7 @@
 'use strict';
 
 window.AdminProductsForm = (() => {
-  const { T, KINDS, fenToYuan, yuanToFen, tierBoxes, readMask } = window.AdminProductsUtil;
+  const { T, KINDS, fenToYuan, yuanToFen, tierBoxes, readMask, partsFields } = window.AdminProductsUtil;
 
   /** 表单字段取值（不用 form.name 这类写法：控件的 name 会遮蔽表单自身属性） */
   function fld(name) {
@@ -102,7 +102,10 @@ window.AdminProductsForm = (() => {
                 value="${+d.token_limit || 0}" placeholder=" ">
               <label>token 总额度</label>
             </div>
-            <p class="ff-hint">0 = 不限量；发货时写进额度包的 token_limit</p>
+            <p class="ff-hint">0 = 不限量；发货时写进额度包的 token_limit。
+              填了下方的分项额度后，这里会被三项之和覆盖（展示用）</p>
+
+            ${partsFields(d)}
 
             <!-- 自动换算（2026-12-06）：售价与 token 双向联动 -->
             <div class="plan-calc" id="plan-calc">
@@ -112,6 +115,9 @@ window.AdminProductsForm = (() => {
                 </button>
                 <button type="button" class="btn ghost sm" id="plan-fill-price">
                   按 token 算售价
+                </button>
+                <button type="button" class="btn ghost sm" id="plan-split-parts">
+                  拆三项
                 </button>
               </div>
               <p class="plan-calc-out" id="plan-calc-out">—</p>
@@ -167,6 +173,13 @@ window.AdminProductsForm = (() => {
       }
       const kind = fld('kind').value;
       const isTopup = kind === 'topup';
+      // 分项额度三项（2026-12-06）：充值类不带额度，传 0 让库里的值与
+      // 发货逻辑严格对应。三项全 0 = 历史商品，与改造前的商品行为一致。
+      const parts = isTopup ? { hit: 0, miss: 0, out: 0 } : {
+        hit: +fld('tokens_hit').value || 0,
+        miss: +fld('tokens_miss').value || 0,
+        out: +fld('tokens_out').value || 0,
+      };
       const body = {
         name: name,
         kind: kind,
@@ -175,6 +188,11 @@ window.AdminProductsForm = (() => {
         // 让库里的值与发货逻辑严格对应，事后查数据不会出现「充值是档位包」的错觉
         tier_mask: isTopup ? 0 : readMask('prod'),
         token_limit: isTopup ? 0 : (+fld('token_limit').value || 0),
+        // 三项额度一并提交：后端在落库前用三项之和覆盖 token_limit，
+        // 所以即使上面那个输入框被管理员忘改，也不会出现展示与发货不一致。
+        tokens_hit: parts.hit,
+        tokens_miss: parts.miss,
+        tokens_out: parts.out,
         expire_days: isTopup ? 0 : (+fld('expire_days').value || 0),
         sort: +fld('sort').value || 0,
         remark: (fld('remark').value || '').trim(),

@@ -64,8 +64,15 @@ func (s *Server) adminProductSave(w http.ResponseWriter, r *http.Request) {
 		Kind:     strOf(body, "kind"),
 		PriceFen: appInt(body, "price_fen"),
 		// tier_mask 是位掩码，前端可能传数字或字符串，appInt 两种都吃
-		TierMask:   appInt(body, "tier_mask"),
+		TierMask: appInt(body, "tier_mask"),
+		// 分项额度三项（2026-12-06）：三项全 0 = 历史商品，发货仍只写单列
+		// token_limit。三项非全 0 时业务层会用三项之和覆盖 token_limit
+		// （见 app/product_parts.go 的 mirrorTokenLimit），所以这里传的
+		// token_limit 只对历史商品有意义。
 		TokenLimit: int64(intOfAny(body, "token_limit")),
+		TokensHit:  int64(intOfAny(body, "tokens_hit")),
+		TokensMiss: int64(intOfAny(body, "tokens_miss")),
+		TokensOut:  int64(intOfAny(body, "tokens_out")),
 		ExpireDays: appInt(body, "expire_days"),
 		Stock:      appInt(body, "stock"),
 		Sort:       appInt(body, "sort"),

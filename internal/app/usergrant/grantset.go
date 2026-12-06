@@ -109,115 +109,6 @@ func (s *GrantSet) TierMask(now time.Time) int {
 	return mask
 }
 
-// Unlimited 是否存在「不限量」的有效批次
-func (s *GrantSet) Unlimited(now time.Time) bool {
-	for _, g := range s.Active(now) {
-		if g.Unlimited() {
-			return true
-		}
-	}
-	return false
-}
-
-// RemainingTokens 有效批次的剩余 token 合计
-//
-// 返回值语义与 Grant.RemainingTokens 一致：
-//
-//	-1  不限量（存在任一不限量批次）
-//	>=0 剩余合计
-//
-// 注意：这里把各批次剩余**相加**是安全的，因为每个批次的剩余是独立的
-// （A 剩 200、B 剩 100万 → 合计 100万零 200）。A 到期后 A 从 Active()
-// 里消失，合计自动变成 100万，不需要任何补偿逻辑。
-func (s *GrantSet) RemainingTokens(now time.Time) int64 {
-	if s.Unlimited(now) {
-		return -1
-	}
-	var sum int64
-	for _, g := range s.Active(now) {
-		if rem := g.RemainingTokens(); rem > 0 {
-			sum += rem
-		}
-	}
-	return sum
-}
-
-// TotalLimit 有效批次的额度上限合计（不限量时返回 0）
-func (s *GrantSet) TotalLimit(now time.Time) int64 {
-	if s.Unlimited(now) {
-		return 0
-	}
-	var sum int64
-	for _, g := range s.Active(now) {
-		if g.TokenLimit > 0 {
-			sum += g.TokenLimit
-		}
-	}
-	return sum
-}
-
-// TotalUsed 有效批次的已用合计
-func (s *GrantSet) TotalUsed(now time.Time) int64 {
-	var sum int64
-	for _, g := range s.Active(now) {
-		if g.TokenUsed > 0 {
-			sum += g.TokenUsed
-		}
-	}
-	return sum
-}
-
-// LatestExpire 有效批次里**最晚**的到期时间（展示用：还能用到什么时候）
-//
-// 全部批次都永不过期（或没有有效批次）时返回空串 = 永不过期。
-// 空串与「没有批次」在展示层由调用方用 exists 区分，不要混用。
-func (s *GrantSet) LatestExpire(now time.Time) string {
-	latest := ""
-	for _, g := range s.Active(now) {
-		if g.ExpireAt == "" {
-			return "" // 有永不过期的 → 整体视为永不过期
-		}
-		if latest == "" || g.ExpireAt > latest {
-			latest = g.ExpireAt
-		}
-	}
-	return latest
-}
-
-// EarliestExpire 有效批次里**最早**的到期时间（展示用：哪一份最先失效）
-func (s *GrantSet) EarliestExpire(now time.Time) string {
-	earliest := ""
-	for _, g := range s.Active(now) {
-		if g.ExpireAt == "" {
-			continue // 永不过期不参与「最早」
-		}
-		if earliest == "" || g.ExpireAt < earliest {
-			earliest = g.ExpireAt
-		}
-	}
-	return earliest
-}
-
-// BestDeductMode 有效批次里**最优惠**的扣费模式（系数最低的那个）
-//
-// 与 PriceFactor 的口径一致：取最低系数，不叠加相乘。
-// 多份额度同时生效时，用户按最优惠的那份结算，避免「明明有白送额度
-// 却按全价扣钱」的不合理结果。
-func (s *GrantSet) BestDeductMode(now time.Time) DeductMode {
-	best := DeductMode(-1)
-	bestF := 2.0
-	for _, g := range s.Active(now) {
-		if f := g.DeductMode.RateFactor(); f < bestF {
-			bestF = f
-			best = g.DeductMode
-		}
-	}
-	if best < 0 {
-		return DefaultDeductMode
-	}
-	return best
-}
-
 // Aggregate 把有效批次合成一份「虚拟单份」，供展示与既有单份逻辑复用
 //
 // 为什么需要它：项目里已有 20+ 处调用 a.UserGrant(uid) 拿单份做展示/判断，
@@ -228,6 +119,10 @@ func (s *GrantSet) BestDeductMode(now time.Time) DeductMode {
 //	TierMask    有效批次档位并集
 //	ExpireAt    最晚到期时间（空 = 永不过期）
 //	DeductMode  最优惠的扣费模式
+//
+// 分项批次（HasParts）在 TokenLimit/TokenUsed 上取三项之和，与单列同量纲；
+// 三项明细**不在这里聚合** —— 把多份包的三项各自相加会暗示「A 包的命中
+// 额度可以补 B 包的输出额度」，而扣减是按批次独立推进的，那种合并并不存在。
 //
 // 关键：聚合是**只读视图**，不要拿它去 Save（Save 会写出一个假的单份记录）。
 // 记账必须走 GrantSet 的 FIFO 扣减，不能对聚合视图 AddUsed。

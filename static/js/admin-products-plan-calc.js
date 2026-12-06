@@ -28,6 +28,39 @@ window.AdminProductsPlanCalc = (() => {
   }
 
   /**
+   * 绑定「拆三项」按钮（2026-12-06）
+   *
+   * 为什么由前端算而不是后端自动拆：三项额度是**商品配置**，一旦保存
+   * 就决定用户买到什么。后端自动拆会让管理员看不到具体数字、也改不了
+   * 某项（例如想给偏输出的任务多留输出额度）。前端只填初值，人可再改。
+   *
+   * 舍入：命中/未命中各自四舍五入，输出吸收差额，保证三项之和严格等于
+   * 总额度——否则发货后三项加起来与用户看到的总额度对不上。
+   */
+  function bindSplitParts() {
+    const btn = document.getElementById('plan-split-parts');
+    if (!btn) return;
+    const hitEl = fld('tokens_hit');
+    const missEl = fld('tokens_miss');
+    const outEl = fld('tokens_out');
+    const totalEl = fld('token_limit');
+    if (!hitEl || !missEl || !outEl || !totalEl) return;
+    btn.addEventListener('click', () => {
+      const total = Math.floor(+totalEl.value || 0);
+      if (total <= 0) { App.flash('先填 token 总额度', true); return; }
+      const hit = Math.round(total * 0.9);
+      const miss = Math.round(total * 0.085);
+      const out = total - hit - miss;
+      // 输出分项为负说明总额度太小（三项都取整到 0 以下），此时不写
+      if (out < 0) { App.flash('总额度太小，拆不出三项', true); return; }
+      hitEl.value = hit;
+      missEl.value = miss;
+      outEl.value = out;
+      App.flash('已拆分为 ' + hit + ' / ' + miss + ' / ' + out);
+    });
+  }
+
+  /**
    * 绑定换算控件
    *
    * ## 为什么是两个显式按钮而不是自动覆盖
@@ -117,6 +150,8 @@ window.AdminProductsPlanCalc = (() => {
       priceEl.value = v.toFixed(2);
       refresh();
     });
+
+    bindSplitParts();
 
     // 三个输入都会影响提示：价格、token、档位
     [priceEl, tokenEl].forEach(el => el.addEventListener('input', refresh));

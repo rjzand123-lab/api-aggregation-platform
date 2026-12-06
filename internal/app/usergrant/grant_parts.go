@@ -1,0 +1,151 @@
+// 分项额度的判定方法（2026-12-06 从 grant.go 拆出）。
+//
+// ## 为什么这些方法必须改，且必须一起改
+//
+// 旧实现只有一条不变式：TokenLimit<=0 即「不限量」。分项包加入后这条
+// 不变式会把**资损**直接放大：
+//
+//	分项包若只写 token_limit_hit/miss/out 而 token_limit 留默认 0
+//	→ Unlimited() 返回 true → Exhausted() 永远 false
+//	→ GrantSet.Active() 永不剔除它 → EffectiveTierMask 永远叠加该档位
+//	→ 这个包**永远用不尽**，等于白送无限额度。
+//
+// 所以 Unlimited / Exhausted / RemainingTokens 三个方法必须**同时**改为
+// 「先看分项，再看单列」。只改其中一两个，剩下的那个就会成为新的漏洞。
+//
+// ## 为什么三项额度为 0 的某一项按「无额度」而不是「不限量」处理
+//
+// 产品规则里三项额度按 90% / 8.5% / 1.5% 派生，正常包不会有 0 项。
+// 出现 0 只有两种可能：脏数据，或落库方漏写。
+// 若把 0 当「该分项不限量」，一次漏写就是**无限免费输出**（最贵的分项）；
+// 当「无额度」则方向是「少放行」：包一进来就算用尽，立刻暴露为
+// 「用户买了包却不能用」的可感知故障，而不是无声的资损。
+//
+// 唯一例外是三项**全为 0**：那是历史包（迁移只加列不回填，见
+// app/migrate_grant_parts.go），必须回落旧单列口径，否则所有存量
+// 额度会在升级瞬间集体失效。
+package usergrant
+
+import "math"
+
+// Plan 分项售价（元/百万 tokens，锚模型 deepseek-flash 口径）
+//
+// 与跨模型折算规则（docs/token-plan/跨模型折算规则.md）里作为**分母**的
+// 那三个数是同一组数，这里只用于把分项量折回「等价总量」这一件事
+// （见 EquivalentTokens）。倍率本身不在这里算——倍率从 price_rules 现算，
+// 落在这里会让两处口径漂移。
+const (
+	// PartPriceHit 缓存命中输入售价
+	PartPriceHit = 0.05
+	// PartPriceMiss 缓存未命中输入售价
+	PartPriceMiss = 2.60
+	// PartPriceOut 输出售价
+	PartPriceOut = 8.80
+	// PlanBasePrice 加权基础价 = 0.05*90% + 2.60*8.5% + 8.80*1.5%
+	PlanBasePrice = 0.398
+)
+
+// HasParts 本份额度是否走分项口径（三项额度全为 0 = 历史包，走单列）
+//
+// 判据只看**额度**列不看已用列：已用列单独非 0 说明是扣减过程留下的
+// 中间态，不该因此把一份历史包判成分项包（那会让它突然按 90/8.5/1.5
+// 三列扣，扣得比原来快 5 倍）。
+func (g *Grant) HasParts() bool {
+	if g == nil {
+		return false
+	}
+	return g.TokenLimitHit > 0 || g.TokenLimitMiss > 0 || g.TokenLimitOut > 0
+}
+
+// PartLimit 三项额度（非分项包返回零值）
+func (g *Grant) PartLimit() PartUsage {
+	if g == nil {
+		return PartUsage{}
+	}
+	return PartUsage{Hit: g.TokenLimitHit, Miss: g.TokenLimitMiss, Out: g.TokenLimitOut}
+}
+
+// PartUsed 三项已用（非分项包返回零值）
+func (g *Grant) PartUsed() PartUsage {
+	if g == nil {
+		return PartUsage{}
+	}
+	return PartUsage{Hit: g.TokenUsedHit, Miss: g.TokenUsedMiss, Out: g.TokenUsedOut}
+}
+
+// PartRemain 三项剩余（各自钳到 >=0；非分项包返回零值）
+//
+// 三项**分开**返回而不是先求和：扣减要按分项各自推进，
+// 先求和就丢掉了「哪一项还剩多少」这个唯一有用的信息。
+func (g *Grant) PartRemain() PartUsage {
+	if g == nil || !g.HasParts() {
+		return PartUsage{}
+	}
+	l, u := g.PartLimit(), g.PartUsed()
+	return PartUsage{
+		Hit:  clampRemain(l.Hit, u.Hit),
+		Miss: clampRemain(l.Miss, u.Miss),
+		Out:  clampRemain(l.Out, u.Out),
+	}
+}
+
+// clampRemain 剩余量（脏数据下 used>limit 时钳到 0，绝不返回负数）
+func clampRemain(limit, used int64) int64 {
+	if limit <= 0 {
+		return 0
+	}
+	if rem := limit - used; rem > 0 {
+		return rem
+	}
+	return 0
+}
+
+// LimitTokens 本份的额度上限（等价总量口径）
+//
+// 分项包取三项之和而不是读单列：单列只是镜像，落库方漏写镜像时
+// 若读单列会得到 0（= 不限量），又是一次白送。分项列才是事实来源。
+func (g *Grant) LimitTokens() int64 {
+	if g == nil {
+		return 0
+	}
+	if g.HasParts() {
+		return g.TokenLimitHit + g.TokenLimitMiss + g.TokenLimitOut
+	}
+	return g.TokenLimit
+}
+
+// UsedTokens 本份的已用总量（与 LimitTokens 同量纲）
+func (g *Grant) UsedTokens() int64 {
+	if g == nil {
+		return 0
+	}
+	if g.HasParts() {
+		return g.TokenUsedHit + g.TokenUsedMiss + g.TokenUsedOut
+	}
+	return g.TokenUsed
+}
+
+
+// EquivalentTokens 把三项分项量折成「等价总量」（额度单位）
+//
+// ## 为什么需要这个换算
+//
+// 分项量彼此不可比：1 个输出 token 值 8.80 元/百万，1 个命中 token 只值
+// 0.05 元/百万，差 176 倍。要把「没扣完的用量」报成一个标量交给上层
+// 决定「是否转余额」，必须先有共同量纲。
+//
+// 口径取**加权基础价** 0.398 元/百万（= 0.05*90% + 2.60*8.5% + 8.80*1.5%）：
+//
+//	等价总量 = (hit*0.05 + miss*2.60 + out*8.80) / 0.398
+//
+// 这不是随手凑的系数——它正好是「卖包时的换算常数」。按基准成色
+// 900,000 / 85,000 / 15,000（合计 100 万原始 token）代入：
+//
+//	(45000 + 221000 + 132000) / 0.398 = 398000 / 0.398 = 1,000,000
+//
+// 即等价总量恰好回到原始 token 总数。于是「分项剩余之和」与
+// 「等价总量」在基准成色下一致，包额度与售价的对应关系不会漂移。
+func EquivalentTokens(u PartUsage) int64 {
+	v := float64(u.Hit)*PartPriceHit + float64(u.Miss)*PartPriceMiss + float64(u.Out)*PartPriceOut
+	return int64(math.Round(v / PlanBasePrice))
+}

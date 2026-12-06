@@ -23,12 +23,22 @@ func (a *App) effectiveOrderProduct(order *PayOrder) (product *Product, missing 
 	if order.HasSnapshot && order.ProductID != "" {
 		// 快照里的名称取订单标题：它在下单时由商品名生成，
 		// 是同一时刻的真相，且不会因为商品改名而对不上账单。
+		// 分项三列一并取快照值（2026-12-06）：下单时是分项包，就必须发
+		// 分项包。回查商品会把「付款前被管理员清空三项额度」后的配置
+		// 发出去——用户按分项价付钱却拿到历史包，额度掉速数倍，
+		// 而订单与商品两条数据都看不出哪里错了。
+		//
+		// 三项全 0 且快照存在 = 下单时商品本来就是历史商品（正常路径），
+		// 不是「没有快照」——后者由 HasSnapshot 判定，与这里无关。
 		return &Product{
 			ID:         atoiSafe(order.ProductID),
 			Name:       order.Subject,
 			Kind:       order.ProductKind,
 			TierMask:   order.SnapTierMask,
 			TokenLimit: order.SnapTokenLimit,
+			TokensHit:  order.SnapTokensHit,
+			TokensMiss: order.SnapTokensMiss,
+			TokensOut:  order.SnapTokensOut,
 			ExpireDays: order.SnapExpireDays,
 			Enabled:    1,
 		}, false

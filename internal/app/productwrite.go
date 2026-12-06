@@ -49,6 +49,13 @@ func (a *App) ProductSave(p Product) (int, error) {
 	if p.TokenLimit < 0 || p.TokenLimit > productTokenMax {
 		return 0, ErrProductBad
 	}
+	// 分项额度（2026-12-06）：先校验三项，再把三项之和镜像进 token_limit。
+	// 顺序不能反——镜像后的 token_limit 已经过不了「单项越界」的判据，
+	// 先镜像会让一条错误输入被改写成看起来合规的数字。
+	if err := validateProductParts(p); err != nil {
+		return 0, err
+	}
+	p.mirrorTokenLimit()
 	// 有效期上限 10 年：与卡密兑换的 redeemExpireDaysToUnitDays 同一口径，
 	// 同一件事（赠送有效期）在两种入口有不同上限，用户会觉得规则在乱变
 	if p.ExpireDays < 0 || p.ExpireDays > 3650 {
@@ -92,11 +99,16 @@ func (a *App) insertProduct(p Product) (int, error) {
 	if p.Stock < 0 {
 		p.Stock = 0
 	}
+	// 显式列名 + 位置参数：这里**不能**改用 productColumns（那是查询列清单，
+	// 含 id/sold 等不可写列），所以三列分项额度必须在这里再写一遍。
+	// 漏写的表现是「后台填了分项额度，发货仍是历史包」，且没有任何报错。
 	_, lastID, err := a.DB.Exec(
 		`INSERT INTO products (name, kind, price_fen, tier_mask, token_limit,
+		 tokens_hit, tokens_miss, tokens_out,
 		 expire_days, stock, sold, enabled, sort, remark)
-		 VALUES (?,?,?,?,?,?,?,0,?,?,?)`,
+		 VALUES (?,?,?,?,?,?,?,?,?,?,0,?,?,?)`,
 		p.Name, p.Kind, p.PriceFen, p.TierMask, p.TokenLimit,
+		p.TokensHit, p.TokensMiss, p.TokensOut,
 		p.ExpireDays, p.Stock, p.Enabled, p.Sort, p.Remark)
 	if err != nil {
 		return 0, err
@@ -121,8 +133,10 @@ func (a *App) updateProduct(p Product) (int, error) {
 	}
 	affected, _, err := a.DB.Exec(
 		`UPDATE products SET name=?, kind=?, price_fen=?, tier_mask=?, token_limit=?,
+		 tokens_hit=?, tokens_miss=?, tokens_out=?,
 		 expire_days=?, enabled=?, sort=?, remark=? WHERE id=?`,
 		p.Name, p.Kind, p.PriceFen, p.TierMask, p.TokenLimit,
+		p.TokensHit, p.TokensMiss, p.TokensOut,
 		p.ExpireDays, p.Enabled, p.Sort, p.Remark, p.ID)
 	if err != nil {
 		return 0, err

@@ -37,6 +37,19 @@ window.AdminProductsList = (() => {
     return '<b>' + n + '</b>';
   }
 
+  /**
+   * 额度单元格的分项附注（2026-12-06）
+   *
+   * 只给分项商品显示三项数字：历史商品（三项全 0）多一行「—」纯属噪音，
+   * 而管理员最需要一眼看出的恰恰是「这个商品到底按哪种口径发货」。
+   */
+  function partsNote(p) {
+    const h = +p.tokens_hit || 0, m = +p.tokens_miss || 0, o = +p.tokens_out || 0;
+    if (!h && !m && !o) return '';
+    return '<div class="muted" style="font-size:11px;">分项 '
+      + T(tok(h)) + ' / ' + T(tok(m)) + ' / ' + T(tok(o)) + '</div>';
+  }
+
   /** 单行 HTML */
   function row(p) {
     return `<tr data-id="${+p.id}">
@@ -47,7 +60,8 @@ window.AdminProductsList = (() => {
       <td>${stockCell(p)}</td>
       <td class="muted">${+p.sold || 0}</td>
       <td class="muted" style="font-size:12px;">${T(maskText(p.tier_mask))}</td>
-      <td class="muted" style="font-size:12px;">${T(tok(p.token_limit))}</td>
+      <td class="muted" style="font-size:12px;">${T(tok(p.token_limit))}
+        ${partsNote(p)}</td>
       <td>${enabledBadge(p.enabled)}</td>
       <td><div class="row-actions">
         <button type="button" class="btn sm ghost" data-act="restock" data-id="${+p.id}">补货</button>

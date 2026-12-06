@@ -30,16 +30,41 @@ func (s *Store) AddBatch(g *Grant) error {
 	}
 	_, _, err := s.DB.Exec(
 		`INSERT INTO user_extra_grant_batches
-			(user_id, tier_mask, token_limit, token_used, deduct_mode, kind, expire_at, enabled, remark)
-		 VALUES (?,?,?,?,?,?,?,?,?)`,
-		g.UserID, g.TierMask, g.TokenLimit, g.TokenUsed, int(g.DeductMode),
+			(user_id, tier_mask, token_limit, token_used, deduct_mode, kind, expire_at, enabled, remark,
+			 token_limit_hit, token_limit_miss, token_limit_out,
+			 token_used_hit, token_used_miss, token_used_out)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		g.UserID, g.TierMask, mirrorLimit(g), g.TokenUsed, int(g.DeductMode),
 		NormalizeGrantKind(g.Kind), expire, enabled,
-		truncate(g.Remark, 200))
+		truncate(g.Remark, 200),
+		g.TokenLimitHit, g.TokenLimitMiss, g.TokenLimitOut,
+		g.TokenUsedHit, g.TokenUsedMiss, g.TokenUsedOut)
 	if err != nil {
 		return err
 	}
 	s.Invalidate(g.UserID)
 	return nil
+}
+
+// mirrorLimit 落库时 token_limit 该写的值
+//
+// ## 落库约定（分项包）
+//
+//	分项包 → token_limit = 三项之和（镜像）
+//	历史包 → token_limit 原样（三项全 0，口径不变）
+//
+// 为什么必须写镜像：单列 TokenLimit 有 20+ 处只读调用点（展示、封顶、
+// 门禁）。若分项包把 token_limit 留成默认 0，那些调用点会读到 0，
+// 而在旧口径里 0 意味着「不限量」——一份有上限的包会被显示成无限额度。
+//
+// 为什么镜像放在写入口强制而不是让调用方各自填：调用方有发货、管理员
+// 发放、迁移三处，任何一处漏填都是一次静默的额度误判。写入口收口后，
+// 调用方只需要填分项三项。
+func mirrorLimit(g *Grant) int64 {
+	if g.HasParts() {
+		return g.TokenLimitHit + g.TokenLimitMiss + g.TokenLimitOut
+	}
+	return g.TokenLimit
 }
 
 // UpdateBatch 修改**指定批次**的配置（不改 token_used）
@@ -60,12 +85,16 @@ func (s *Store) UpdateBatch(g *Grant) error {
 	}
 	// kind 一并写：管理员把「赠送」改成「付费」是本次改造的常规操作
 	// （用户补款后升级为付费包），漏写会让界面上的改动静默失效。
+	// 分项三列一并写：管理员把一份历史包「补上分项额度」是本次改造的
+	// 常规操作，漏写会让界面上的改动静默失效（包继续按单列口径扣）。
 	if _, _, err := s.DB.Exec(
 		`UPDATE user_extra_grant_batches
-		 SET tier_mask = ?, token_limit = ?, deduct_mode = ?, kind = ?, expire_at = ?, enabled = ?, remark = ?
+		 SET tier_mask = ?, token_limit = ?, deduct_mode = ?, kind = ?, expire_at = ?, enabled = ?, remark = ?,
+		     token_limit_hit = ?, token_limit_miss = ?, token_limit_out = ?
 		 WHERE id = ?`,
-		g.TierMask, g.TokenLimit, int(g.DeductMode), NormalizeGrantKind(g.Kind), expire, enabled,
-		truncate(g.Remark, 200), g.ID); err != nil {
+		g.TierMask, mirrorLimit(g), int(g.DeductMode), NormalizeGrantKind(g.Kind), expire, enabled,
+		truncate(g.Remark, 200),
+		g.TokenLimitHit, g.TokenLimitMiss, g.TokenLimitOut, g.ID); err != nil {
 		return err
 	}
 	s.Invalidate(g.UserID)

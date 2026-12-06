@@ -87,6 +87,28 @@ window.AdminProductsUtil = (() => {
     return out.length ? out.join('+') : '—';
   }
 
+  /**
+   * 分项额度三项的输入框（2026-12-06）
+   *
+   * 抽到 util 而不是留在 form.js：那边已经 200+ 行，三段重复结构的输入框
+   * 是纯样板。三项全 0 = 历史商品（发货只写单列 token_limit），
+   * 三项都填才走分项扣减，所以提示文案必须把这条讲清楚——
+   * 管理员填了两项就保存，会得到一个三项不完整的包。
+   */
+  function partsFields(d) {
+    const v = n => +n || 0;
+    const one = (name, label, val) =>
+      '<div class="ff"><input type="number" name="' + name + '" min="0" step="1"'
+      + ' value="' + v(val) + '" placeholder=" ">'
+      + '<label>' + label + '</label></div>';
+    return '<label style="margin-top:10px;">分项额度（可选，口径 90% / 8.5% / 1.5%）</label>'
+      + one('tokens_hit', '缓存命中输入额度', d.tokens_hit)
+      + one('tokens_miss', '缓存未命中输入额度', d.tokens_miss)
+      + one('tokens_out', '输出额度', d.tokens_out)
+      + '<p class="ff-hint">三项全 0 = 历史商品（只按 token 总额度、旧口径扣减）；'
+      + '三项都填才走分项扣减。三项之和会覆盖上面的 token 总额度。</p>';
+  }
+
   /** token 数量按「万/亿」压缩，避免 44205987 这种长串占满表格一列 */
   function tok(n) {
     n = Number(n) || 0;
@@ -99,6 +121,6 @@ window.AdminProductsUtil = (() => {
   return {
     T, KINDS, TIER_BITS, kindName, kindBadge,
     yuanToFen, fenToYuan, priceText,
-    tierBoxes, readMask, maskText, tok,
+    tierBoxes, readMask, maskText, tok, partsFields,
   };
 })();

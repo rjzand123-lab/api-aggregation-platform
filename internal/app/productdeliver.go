@@ -151,10 +151,19 @@ func (a *App) orderProduct(order *PayOrder) (product *Product, missing bool) {
 // 提等级失败 = 包已经发出去了。两种失败的补救动作不同，混在一个 error 里
 // 会让调用方分不清该补一整份还是只补等级（补错就是双重发货）。
 func (a *App) addGrantPack(order *PayOrder, p *Product) error {
+	// 分项额度原样抄进批次（2026-12-06）：三项全 0 的商品抄过去仍是全 0，
+	// 批次被判成历史包、走单列口径，与改造前行为逐字一致。
+	//
+	// TokenLimit 不在这里自己算三项之和：usergrant/store_part2.go 的
+	// mirrorLimit 已在写入口强制镜像，两处都算就会出现「谁覆盖谁」的
+	// 不确定行为。商品表的 token_limit 由 ProductSave 镜像（见 product_parts.go）。
 	if err := a.GrantAddBatch(&usergrant.Grant{
-		UserID:     order.UserID,
-		TierMask:   p.TierMask,
-		TokenLimit: p.TokenLimit,
+		UserID:         order.UserID,
+		TierMask:       p.TierMask,
+		TokenLimit:     p.TokenLimit,
+		TokenLimitHit:  p.TokensHit,
+		TokenLimitMiss: p.TokensMiss,
+		TokenLimitOut:  p.TokensOut,
 		// 商品表没有扣费模式列，取项目默认（半价），与管理员手工发放一致
 		DeductMode: usergrant.DefaultDeductMode,
 		Kind:       usergrant.GrantKindPaid,

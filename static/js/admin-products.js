@@ -56,6 +56,12 @@
       price_fen: +p.price_fen || 0,
       tier_mask: +p.tier_mask || 0,
       token_limit: +p.token_limit || 0,
+      // 分项额度三项必须全量回传（2026-12-06）：product_save 是全量覆盖语义，
+      // 上下架只发 { id, enabled } 会被当成「清空名字」整单失败；
+      // 这里漏掉三项则会被当成「把商品改回历史包」——静默改发货口径。
+      tokens_hit: +p.tokens_hit || 0,
+      tokens_miss: +p.tokens_miss || 0,
+      tokens_out: +p.tokens_out || 0,
       expire_days: +p.expire_days || 0,
       sort: +p.sort || 0,
       remark: p.remark || '',

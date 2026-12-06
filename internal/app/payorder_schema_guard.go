@@ -36,6 +36,12 @@ type payOrderSchema struct {
 	hasSnapshot bool
 	hasStock    bool
 	hasReview   bool
+	// hasSnapParts 分项额度快照三列（snap_tokens_hit/miss/out）
+	//
+	// 与 hasSnapshot 分开探测：快照那四列是 2026-12-06 上午加的，分项三列
+	// 是同日晚上加的，线上完全可能「四列已加、三列还没加上」。合成一个
+	// 布尔会让 INSERT 引用到不存在的列 → 1054 → **所有下单失败**。
+	hasSnapParts bool
 }
 
 // 探测结果缓存
@@ -61,9 +67,10 @@ func (a *App) payOrderCols() payOrderSchema {
 		return payOrderSchema{}
 	}
 	v := payOrderSchema{
-		hasSnapshot: a.columnExists("pay_orders", "product_kind"),
-		hasStock:    a.columnExists("pay_orders", "stock_state"),
-		hasReview:   a.columnExists("pay_orders", "review_state"),
+		hasSnapshot:  a.columnExists("pay_orders", "product_kind"),
+		hasStock:     a.columnExists("pay_orders", "stock_state"),
+		hasReview:    a.columnExists("pay_orders", "review_state"),
+		hasSnapParts: a.columnExists("pay_orders", "snap_tokens_hit"),
 	}
 	payOrderSchemaVal = v
 	payOrderSchemaAt = a.Now()
@@ -76,6 +83,7 @@ func (a *App) resetPayOrderColsCache() {
 	payOrderSchemaAt = time.Time{}
 	payOrderSchemaMu.Unlock()
 }
+
 // ---------------------------------------------------------------- 列降级
 
 // insertPayOrder 写入订单行（按新列是否存在自动降级）
@@ -88,25 +96,60 @@ func (a *App) resetPayOrderColsCache() {
 //
 // 降级只丢快照（发货退回按当前商品配置，与加列前的行为一致），
 // 下单本身照常工作。代价与收益完全不对等，方向必须选能下单的那边。
-func (a *App) insertPayOrder(order *PayOrder, productID string, stockState, kindCol, tierCol, tokenCol, expCol any) error {
+//
+// 列集合按探测结果分三段拼接，而不是维护三份完整语句：每加一列都要写
+// 一遍 12 列的 SQL，漏一处就是「下单失败」级别的故障，且没人会逐字比对。
+func (a *App) insertPayOrder(order *PayOrder, productID string, stockState string, snap *productSnapshot) error {
 	schema := a.payOrderCols()
-	if schema.hasSnapshot || schema.hasStock {
-		_, _, err := a.DB.Exec(
-			"INSERT INTO pay_orders (out_trade_no, user_id, amount, subject, product_id, status, expire_at, "+
-				"stock_state, product_kind, snap_tier_mask, snap_token_limit, snap_expire_days) "+
-				"VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-			order.OutTradeNo, order.UserID, order.Amount, order.Subject,
-			nilIfEmpty(productID), order.Status, order.ExpireAt,
-			stockState, kindCol, tierCol, tokenCol, expCol)
-		return err
+	cols := "out_trade_no, user_id, amount, subject, product_id, status, expire_at"
+	args := []any{order.OutTradeNo, order.UserID, order.Amount, order.Subject,
+		nilIfEmpty(productID), order.Status, order.ExpireAt}
+	if schema.hasStock {
+		cols += ", stock_state"
+		// stock_state 是 NOT NULL 列，绝不能写 NULL（见 newPayOrderRowSnap 的注释）
+		args = append(args, stockState)
 	}
-	// 旧列集合：与加列前的语句逐字一致
+	// 快照整体为空时写 NULL：那表示「这单没有商品」（自定义金额充值），
+	// 发货侧据 product_kind IS NULL 判定为历史单/无商品。
+	var kind, tier, tok, exp any
+	var hit, miss, out any
+	if snap != nil {
+		kind, tier, tok, exp = snap.Kind, snap.TierMask, snap.TokenLimit, snap.ExpireDays
+		hit, miss, out = snap.TokensHit, snap.TokensMiss, snap.TokensOut
+	}
+	if schema.hasSnapshot {
+		cols += ", product_kind, snap_tier_mask, snap_token_limit, snap_expire_days"
+		args = append(args, kind, tier, tok, exp)
+	}
+	// 分项快照必须在「快照主体可写」的前提下才写：只有分项三列而没有
+	// product_kind 时，读侧判不出 HasSnapshot，写进去的分项额度永远读不回来，
+	// 反而让人误以为快照已生效。宁可整块不写，与加列前行为一致。
+	if schema.hasSnapshot && schema.hasSnapParts {
+		cols += ", snap_tokens_hit, snap_tokens_miss, snap_tokens_out"
+		args = append(args, hit, miss, out)
+	}
 	_, _, err := a.DB.Exec(
-		"INSERT INTO pay_orders (out_trade_no, user_id, amount, subject, product_id, status, expire_at) "+
-			"VALUES (?,?,?,?,?,?,?)",
-		order.OutTradeNo, order.UserID, order.Amount, order.Subject,
-		nilIfEmpty(productID), order.Status, order.ExpireAt)
+		"INSERT INTO pay_orders ("+cols+") VALUES ("+sqlPlaceholders(len(args))+")", args...)
 	return err
+}
+
+// sqlPlaceholders 生成 n 个逗号分隔的 ? 占位符
+//
+// 存在的理由只有一个：INSERT 的列集合是按「列是否存在」动态拼的，
+// 值个数必须与列个数逐一对齐。手写三份不同长度的 "?,?,?..." 时，
+// 加一列漏改一处就是参数个数不匹配，下单直接报错。
+func sqlPlaceholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	b := make([]byte, 0, n*2)
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = append(b, '?')
+	}
+	return string(b)
 }
 
 // selectPayOrderByNo 读订单行（按新列是否存在自动降级）
@@ -126,6 +169,10 @@ func (a *App) selectPayOrderByNo(outTradeNo string) (map[string]any, error) {
 	cols := base
 	if schema.hasSnapshot {
 		cols += ", product_kind, snap_tier_mask, snap_token_limit, snap_expire_days"
+	}
+	// 同上：分项列只在快照主体可读时才有意义（读侧靠 product_kind 判 HasSnapshot）
+	if schema.hasSnapshot && schema.hasSnapParts {
+		cols += ", snap_tokens_hit, snap_tokens_miss, snap_tokens_out"
 	}
 	if schema.hasReview {
 		cols += ", review_state"

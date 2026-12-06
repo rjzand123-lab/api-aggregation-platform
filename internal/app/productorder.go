@@ -88,12 +88,7 @@ func (a *App) CreatePayOrderWithProductFull(userID, productID int, notifyURL, ap
 	// 订单标题用商品名：它会出现在支付平台的收银台与用户账单上，
 	// 「高级月卡」比「余额充值」更能让用户确认自己买对了东西
 	order, err := a.newPayOrderRowSnap(userID, payAmount, product.Name,
-		itoa(product.ID), &productSnapshot{
-			Kind:       product.Kind,
-			TierMask:   product.TierMask,
-			TokenLimit: product.TokenLimit,
-			ExpireDays: product.ExpireDays,
-		})
+		itoa(product.ID), productSnapshotOf(product))
 	if err == nil {
 		order.PayType = payType
 	}
@@ -122,6 +117,29 @@ func (a *App) CreatePayOrderWithProductFull(userID, productID int, notifyURL, ap
 		return nil, err
 	}
 	return order, nil
+}
+
+// productSnapshotOf 把商品的「决定发什么货」的字段抄成下单快照
+//
+// 单独成函数而不是内联在调用点：快照字段每加一个都必须进这里，
+// 而内联写法没有任何地方能钉住「这个字段漏了」。测试直接断言本函数
+// （见 product_parts_test.go），加字段时漏改会立刻报红。
+//
+// 分项额度（2026-12-06）尤其容易漏：漏了不会报错，只会让「下单分项包 →
+// 付款前商品被改回历史包」这条路径发错口径的货。
+func productSnapshotOf(p *Product) *productSnapshot {
+	if p == nil {
+		return nil
+	}
+	return &productSnapshot{
+		Kind:       p.Kind,
+		TierMask:   p.TierMask,
+		TokenLimit: p.TokenLimit,
+		TokensHit:  p.TokensHit,
+		TokensMiss: p.TokensMiss,
+		TokensOut:  p.TokensOut,
+		ExpireDays: p.ExpireDays,
+	}
 }
 
 // nilIfEmpty 空串写 NULL（pay_orders.product_id 是「预留位」，空串会污染查询）
