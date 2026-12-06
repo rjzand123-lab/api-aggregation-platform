@@ -80,7 +80,8 @@ def main():
         print("name,tier_mask,mult,price_yuan,price_fen,unit_yuan_per_m,"
               "total_tokens,tokens_hit,tokens_miss,tokens_out,expire_days,remark")
         for name, tier, mult, desc, p, unit, total, hit, miss, out in rows(prices):
-            remark = f"{desc}·包倍率{mult}·命中90%/未命中8.5%/输出1.5%"
+            remark = (f"{desc}·包倍率{mult}"
+                      f"·命中{MIX_HIT:.0%}/未命中{MIX_MISS:.0%}/输出{MIX_OUT:.0%}")
             print(f"{name}·{p}元,{tier},{mult},{p},{round(p * 100)},{unit:.4f},"
                   f"{total},{hit},{miss},{out},0,{remark}")
         return

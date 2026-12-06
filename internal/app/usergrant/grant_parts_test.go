@@ -99,11 +99,26 @@ func TestLegacyGrantBehaviourUnchanged(t *testing.T) {
 
 // TestEquivalentTokensAnchorIdentity 基准成色下等价总量 = 原始 token 总数
 //
-// 这是「包额度与售价不漂移」的判据：100 万原始 token 按 90/8.5/1.5
+// 这是「包额度与售价不漂移」的判据：100 万原始 token 按当前基准成色
 // 折回的等价总量必须仍是 100 万，否则卖包时标定的额度与实际可消费量脱钩。
+//
+// ## 为什么夹具与 anchorUsage 分开（2026-12-06）
+//
+// anchorUsage 是 90/8.5/1.5 的固定夹具，被 30 多处测试引用（锚模型扣减、
+// 倍率、镜像列等），它验证的是「倍率与扣减关系」，与比例无关，不该动。
+//
+// 但恒等关系**只能对一种比例成立**：
+//
+//	PlanBasePrice=0.398  → 90/8.5/1.5 恒等
+//	PlanBasePrice=0.2905 → 93/6/1 恒等
+//
+// 商品实际按 93/6/1 拆分（见数据库 products.tokens_*），所以恒等测试
+// 必须用 93/6/1 的夹具，否则测的是一个商品根本不使用的比例。
 func TestEquivalentTokensAnchorIdentity(t *testing.T) {
-	if got := EquivalentTokens(anchorUsage); got != 1_000_000 {
-		t.Fatalf("基准成色下等价总量应恒等于 1000000，实际 %d", got)
+	// 当前基准成色 93/6/1，总额 100 万
+	cur := PartUsage{Hit: 930_000, Miss: 60_000, Out: 10_000}
+	if got := EquivalentTokens(cur); got != 1_000_000 {
+		t.Fatalf("当前基准成色下等价总量应恒等于 1000000，实际 %d", got)
 	}
 }
 

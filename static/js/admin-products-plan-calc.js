@@ -48,8 +48,19 @@ window.AdminProductsPlanCalc = (() => {
     btn.addEventListener('click', () => {
       const total = Math.floor(+totalEl.value || 0);
       if (total <= 0) { App.flash('先填 token 总额度', true); return; }
-      const hit = Math.round(total * 0.9);
-      const miss = Math.round(total * 0.085);
+      // ## 2026-12-06 比例从 90/8.5/1.5 改为 93/6/1
+      //
+      // 旧比例下管理员点这个按钮拆出的三项与货架 24 个包（按 93/6/1 导入）
+      // 不一致：输出份会多出 50%，命中份少 3 个百分点。货架不受影响
+      // （额度来自 CSV 导入），但这个按钮给出的初值是错的。
+      //
+      // 比例取自后端下发的 cache_hit / output_ratio，不写死：
+      // 写死的话下次改口径又会出现「按钮与货架不一致」。
+      const basis = P.currentBasis ? P.currentBasis() : null;
+      const hitShare = basis && Number.isFinite(+basis.hit) ? +basis.hit : 0.93;
+      const outShare = basis && Number.isFinite(+basis.outRatio) ? +basis.outRatio : 0.01;
+      const hit = Math.round(total * hitShare);
+      const miss = Math.round(total * (1 - hitShare - outShare));
       const out = total - hit - miss;
       // 输出分项为负说明总额度太小（三项都取整到 0 以下），此时不写
       if (out < 0) { App.flash('总额度太小，拆不出三项', true); return; }

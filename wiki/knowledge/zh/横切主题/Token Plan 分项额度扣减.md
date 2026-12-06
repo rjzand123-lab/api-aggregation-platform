@@ -9,6 +9,8 @@ scope:
 source_files:
     - internal/app/migrate_grant_parts.go
     - internal/app/planmultiplier.go
+    - internal/app/planmultiplier_tier.go
+    - internal/app/usergrant/grant_parts.go
     - internal/app/planmultiplier_parts.go
     - internal/app/usergrant/grant_parts.go
     - internal/app/usergrant/grant_parts_remain.go
@@ -46,6 +48,20 @@ source_files:
 
 两者只在基准成色（90%/8.5%/1.5%）下相等。项目实测画像（命中 96.4%）下差 **3.37 倍**。
 
+> **2026-12-06 注意：`EquivalentTokens` 的常数没跟着口径重定改。**
+> `usergrant` 包里的 `PartPriceHit/Miss/Out = 0.05/2.60/8.80` 与
+> `PlanBasePrice = 0.398` 仍是**虚拟售价口径**，而包额度的标定基准已经
+> 换成官方峰价 0.1518（见「包倍率与额度标定」卡）。
+>
+> 为什么可以不改：`EquivalentTokens` 只被用作**比值**——`total` 与
+> `Deducted` 两边同乘一套常数，除以同一个 `PlanBasePrice`，
+> 常数整体缩放会在 `Leftover = total - Deducted` 与 `ratio = Leftover/total`
+> 里约掉。它回答的是「三项按价值折算后的等价量」，不是「这个包值多少钱」。
+> 真正决定「卖多少钱给多少量」的是 `app.PlanBaseUnit`。
+>
+> 但**不要**把 0.398 当成「包基准价」引用——那是两回事，混用会把
+> 额度标定算错 2.6 倍（0.398/0.1518）。
+
 - 历史包（三项全 0）的 `token_limit` 是按**旧口径**标定的，必须用 `TokenPlanTokens` 扣。
   用 `EquivalentTokens` 会让存量用户额度掉快 3.37 倍，而额度数字没变，运营无从解释。
 - 分项包用 `EquivalentTokens`（金额加权）。
@@ -64,7 +80,8 @@ app 层 `settleUncoveredTokens` 用 `ratio = Leftover/total` 切金额。
 `grant_exhaust.go` 的 `PartExhaustPolicy`，默认 `PolicyAnyPart`：
 
 - `PolicyAnyPart`（默认）：三项任一项满即算用尽。安全（不会出现分项为 0 却放行），
-  但偏科用户极早停摆——纯输出用户只能用到名义额度的 **1.5%**。
+  但偏科用户极早停摆——纯输出用户只能用到名义额度的 **1%**
+  （2026-12-06 比例从 90/8.5/1.5 改为 93/6/1，输出份从 1.5% 降到 1%）。
 - `PolicyTotal`：三项折算等价总量，总量扣完才算。友好，但有「输出额度为 0 却仍放行」的窗口。
 
 **已从「改代码的包级开关」改为运行期配置**（需求：可运营、可观测、可回退）：
@@ -95,7 +112,9 @@ app 层 `settleUncoveredTokens` 用 `ratio = Leftover/total` 切金额。
 判定用 `BillingModelCanonical(model) == canonFlash`（**不是严格相等**——
 deepseek-v4-flash 等 7 个别名是同一上游同一份价，严格相等会让同一模型两套扣法）。
 
-倍率分母恒为 Plan 分项售价 0.05/2.60/8.80，**不是** `price_rules` 的按量挂牌价。
+倍率分母是**锚模型官方峰价** 0.0256/1.28/5.12（2026-12-06 起），
+不是旧口径的虚拟售价 0.05/2.60/8.80，也不是「按量挂牌价的另一个别名」——
+分子正是 `price_rules` 的挂牌价。详见「跨模型分项倍率」卡。
 倍率不落库、从 `price_rules` 现算，改价自动生效。倍率可小于 1（挂牌价低于基准售价时），
 **不得钳制**——钳制会让包与售价脱钩。
 

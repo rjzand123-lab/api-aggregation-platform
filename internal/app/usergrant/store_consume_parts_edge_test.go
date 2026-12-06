@@ -27,10 +27,21 @@ func TestConsumePartsPartialReportsLeftover(t *testing.T) {
 	if used.Miss != 85000 || used.Out != 15000 {
 		t.Errorf("其余两项应正常扣满：得到 %+v", used)
 	}
-	// Leftover 用金额加权口径：未扣完的命中量 600000 * 0.05 / 0.398
+	// Leftover 用金额加权口径：未扣完的命中量 600000 * 0.05 / 基准价
+	//
+	// ## 容差 ±1（2026-12-06 加）
+	//
+	// 两条路径的舍入次数不同：
+	//   Leftover    = round(total) - round(deducted)   ← 两次舍入
+	//   wantLeft    = round(剩余金额 / 基准价)          ← 一次舍入
+	// 差 1 是浮点固有误差，不是逻辑错误。旧基准 0.398 恰好没触发，
+	// 新基准 0.2905 触发了（103270 vs 103271）。
+	//
+	// 不改成「断言两条路径相等」：那等于把测试降级成同义反复。
+	// 保留独立计算 + 容差，仍能抓住真正的量级错误（如口径写反差 27%）。
 	wantLeft := EquivalentTokens(PartUsage{Hit: 600_000})
-	if res.Leftover != wantLeft {
-		t.Errorf("Leftover 应为未扣完分项的等价总量 %d，实际 %d", wantLeft, res.Leftover)
+	if diff := res.Leftover - wantLeft; diff < -1 || diff > 1 {
+		t.Errorf("Leftover 应为未扣完分项的等价总量 %d（容差 ±1），实际 %d", wantLeft, res.Leftover)
 	}
 	// 同量纲自证：Deducted + Leftover == EquivalentTokens(want)
 	if want := EquivalentTokens(anchorUsage); res.Deducted+res.Leftover != want {
