@@ -45,6 +45,16 @@ func (a *App) dispatchOutcome(src, sk map[string]any, at *AttemptResult, outcome
 		*roundCodes = append(*roundCodes, at.HTTP)
 		st.quotaHits++
 		return nil, false, passFail
+	case outcomeSourceReject:
+		// 本源按内容/渠道策略拒绝了这条请求：同源换号必然同样被拒（判据是内容
+		// 而不是账号），所以停掉本源剩余密钥、把失败交给外层换源。
+		//
+		// **不给密钥冷却**：账号本身没问题，冷却它等于冤枉一个干净账号。
+		passFail = at
+		passFail.LastKey = sk
+		passFail.LastSource = src
+		*roundCodes = append(*roundCodes, at.HTTP)
+		return nil, true, passFail
 	}
 
 	passFail = at

@@ -107,6 +107,8 @@ func (a *App) WorkBuddyPrepareBody(body map[string]any, domain string) map[strin
 	if !ok {
 		return out
 	}
+	// 规则表每请求取一次：内部按 settings 原文缓存编译结果，循环里不再重复解析
+	gate := a.workbuddyGateTable()
 	for i, m := range msgs {
 		mm, ok := m.(map[string]any)
 		if !ok {
@@ -120,7 +122,7 @@ func (a *App) WorkBuddyPrepareBody(body map[string]any, domain string) map[strin
 		// 只改上游会扫的两个 role：上游对 user / tool 的内容不做渠道校验，
 		// 而那是调用方的原话，改了就是篡改用户输入。
 		if role == "system" || role == "assistant" {
-			mm["content"] = workbuddyStripContentFingerprint(mm["content"])
+			mm["content"] = gate.stripContent(mm["content"])
 		}
 		msgs[i] = mm
 	}
@@ -145,28 +147,3 @@ func (a *App) WorkBuddyPrepareBody(body map[string]any, domain string) map[strin
 	return out
 }
 
-// workbuddyStripContentFingerprint 抹除 content 里的指纹
-//
-// 覆盖纯字符串与 array-of-parts 两种形状：校验只认文本、不认角色，
-// 只改 system 的字符串形态会漏掉工具结果或用户轮里被引用的副本。
-// 未知形状原样返回，不猜不篡改。
-func workbuddyStripContentFingerprint(content any) any {
-	switch c := content.(type) {
-	case string:
-		return workbuddyStripFingerprint(c)
-	case []any:
-		for i, part := range c {
-			pm, ok := part.(map[string]any)
-			if !ok {
-				continue
-			}
-			if text, ok := pm["text"].(string); ok {
-				pm["text"] = workbuddyStripFingerprint(text)
-				c[i] = pm
-			}
-		}
-		return c
-	default:
-		return content
-	}
-}

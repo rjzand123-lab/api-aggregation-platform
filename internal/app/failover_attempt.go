@@ -18,6 +18,7 @@ const (
 	outcomeRateLimited                          // 限流
 	outcomeStreamOK                             // 流式已输出内容 → 短路
 	outcomeFailed                               // 其它失败 → 继续试下一把
+	outcomeSourceReject                         // 上游按内容/渠道策略拒绝本请求 → 停本源，换源
 )
 
 // tryOneKey 尝试单个密钥，返回结果与分类
@@ -54,9 +55,9 @@ func (a *App) tryOneKey(ctx context.Context, src, sk map[string]any, body map[st
 		return at, outcomeOK
 	}
 
-	// 上游 400 参数错误：立即短路（见 shortCircuitOn400）
+	// 上游 400：参数错立即短路；内容/渠道策略拒绝交给换源（判据见 rejectpolicy.go）
 	if at.HTTP == 400 {
-		return a.shortCircuitOn400(src, sk, at, clientModel, stream), outcomeClientFault
+		return a.handle400(src, sk, at, clientModel, stream)
 	}
 
 	// 失败后果分类：额度耗尽 / 限流分流 / 其它上游失败的冷却标记

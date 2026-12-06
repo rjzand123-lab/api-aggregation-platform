@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -65,28 +64,6 @@ func workbuddyNormalizeToolChoice(obj map[string]any) {
 	default:
 		delete(obj, "tool_choice")
 	}
-}
-
-// reDeepSeekHarness 兜底正则：抹掉任何句式里残留的 vendor 二元组
-var reDeepSeekHarness = regexp.MustCompile(`(?i)\bDeepSeek[\s_-]*Harness\b`)
-
-// workbuddyStripFingerprint 改写上游「渠道校验」会拒绝的提示词指纹
-//
-// 两道：
-//  1. 实测清单里的固定句式与第三方 CLI 自述句（见 workbuddy_gatephrase.go）
-//  2. 兜底：清单是快照，上游随时加词条，所以任何**未登记**的
-//     "DeepSeek Harness" 二元组也一并抹掉
-//
-// 只做措辞替换，不插不可见字符：上游会先归一化不可见字符再匹配，零宽字符不可靠。
-func workbuddyStripFingerprint(text string) string {
-	if text == "" {
-		return text
-	}
-	text = workbuddyRewriteGatePhrases(text)
-	if reDeepSeekHarness.MatchString(text) {
-		text = reDeepSeekHarness.ReplaceAllString(text, "the coding assistant")
-	}
-	return text
 }
 
 // relayDeviceToken 读取真实设备 token（可选）

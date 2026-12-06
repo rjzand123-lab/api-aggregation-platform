@@ -6,11 +6,12 @@ scope:
   - internal/app/workbuddy*.go
 source_files:
   - internal/app/workbuddy_gatephrase.go
-  - internal/app/workbuddy_gatephrase_test.go
+  - internal/app/workbuddy_gateextras.go
   - internal/app/workbuddy_part3.go
   - internal/app/workbuddy_part4.go
   - internal/app/workbuddy.go
   - internal/app/param_hint.go
+  - internal/app/upstream_reject_test.go
 ---
 
 ## 结论
@@ -42,10 +43,17 @@ WorkBuddy 上游（copilot.tencent.com）对 **system / assistant 消息的提�
 结论：**不是某一句被拉黑，而是一组句子**——单句可能过，凑齐了就拒。所以「抹掉某个关键词」
 这种修法注定被下一版 prompt 绕过，必须按表逐条改写。
 
-## 修法
+## 修法与热加载
 
-- 表在 `workbuddy_gatephrase.go`：固定句式表（`workbuddyGatePhrases`）+ 第三方 CLI 自述句
-  的形状正则（`workbuddyGatePatterns`，grok/claude/codex 这类客户端会自报身份）。
+- 默认表在 `workbuddy_gatephrase.go`：固定句式表 + 第三方 CLI 自述句的形状正则
+  （grok / claude / codex 这类客户端会自报身份）。
+- **上游加词条不必发版、不必重启**：往 settings 写一行
+  `gateway.fingerprints.workbuddy`（JSON，见下），额外规则排在默认表**前面**生效，
+  settings 的 5s 缓存写完立即失效；坏行只跳过，坏 JSON 退回默认表。
+  ```json
+  {"phrases":[["改前","改后"]],
+   "patterns":[{"re":"正则","to":"改后"}]}
+  ```
 - 应用点在 `WorkBuddyPrepareBody`：**只改 system / assistant**（上游只扫这两个 role），
   user / tool 是调用方原话，不篡改；`developer` 先转成 `system` 再处理。
 - 表之后还有一道兜底：任何**未登记**的 `DeepSeek Harness` 二元组也一并抹掉。
@@ -54,19 +62,26 @@ WorkBuddy 上游（copilot.tencent.com）对 **system / assistant 消息的提�
 - 同义句的多个宿主版本都要覆盖（例如 `paths the user …` 与 `paths that the user …`），
   少写一行就等于没修。
 
+## 兜不住的时候会怎样
+
+单靠改写必然会有「上游新增词条、网关还不知道」的时刻。这一层的兜底不在改写表，
+而在**换源**：这类 400 会被判成策略拒绝，停掉本源剩余账号、交给其它上游重试
+（判据与代价见「上游策略拒绝与换源判定」）。两边都失败时，对外文案由
+`paramHintFor` 单独识别，直接说「被上游渠道校验拦截」，**不会**再让调用方去
+「检查 messages/tools」。
+
 ## 排查清单
 
 1. 先看 `request_logs.upstream_error`：`unapproved channel` / `illegal api invocation` 才是这道门。
    同一个业务码 11-128 还用于「缺会话 id」「首条不是 system」两道门，**判据要 code + msg 两半都要**
    （`isChannelGateBody`）。
 2. 从 `runtime/logs/payload/` 取被拒请求的**发出体**，直接在 system 里二分：先原样重放确认能复现，
-   再按表逐段改写，直到 200。
-3. 别去查账号、额度、UA、设备号——方向是错的；也**不要**照通用 400 文案让调用方「检查
-   messages/tools 结构」（`paramHintFor` 已把这类拒绝单独识别）。
+   再按段落改写，直到 200。**先按段删，不要逐字符猜**（实测一次就能定位到「@ 路径说明」那段）。
+3. 别去查账号、额度、UA、设备号——方向是错的。
 
 ## 关联
 
 - 表来源：本机参照实现 `dsh-connect-workbuddy@5.35.0` 的 `CHANNEL_GATE_PHRASES` /
   `CHANNEL_GATE_PATTERNS`（唯一会跟着上游变化的活样本，上游加词条时先看那份清单）
 - 出站身份头与设备号派生：`workbuddy_part2.go` / `workbuddy_part3.go`
-- 判定 400 的对外文案：`param_hint.go`（`isChannelGateBody`）+ `failover_part6.go`
+- 拒绝后的换源判定：见「上游策略拒绝与换源判定」

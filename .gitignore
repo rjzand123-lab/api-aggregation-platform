@@ -86,7 +86,8 @@
 # 上游按子串匹配 system/assistant 的提示词，命中一组句子就 400/11-128。
 # 改错不 panic、不报错、不进日志，只有「某客户端每一步都 400」这一个现象，
 # 所以改写表必须有断言钉住：表里的句子少了任何一行，用例必须先红。
-!internal/app/workbuddy_gatephrase_test.go
+!internal/app/upstream_reject_test.go
+!internal/app/failover_policy_test.go
 
 # —— 白名单：页面内容库的骨架合成与正文校验（2026-12-06 首页事故）——
 # 事故：一条 body="b" 的测试写入把首页钉死成单个字符，且 3 个页面线上缺 script。
