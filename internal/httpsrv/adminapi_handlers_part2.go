@@ -9,7 +9,7 @@ package httpsrv
 // adminHandlersPart2 管理端路由表第二部分
 var adminHandlersPart2 = map[string]adminRoute{
 	// —— 日志 ——
-	"logs":        {h: (*Server).adminLogs, ro: true},
+	"logs": {h: (*Server).adminLogs, ro: true},
 	// 订单列表（2026-12-05）：只读 pay_orders，不写库、不打平台。
 	// 手动「同步查单」是另一条路由——列表页刷新不该有副作用。
 	"pay_orders": {h: adminPayOrdersHandler, ro: true},
@@ -39,7 +39,10 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"audit_logs": {h: adminAuditLogsHandler, ro: true},
 
 	// —— 价格 ——
-	"price_list":         {h: (*Server).adminPrices, ro: true},
+	"price_list": {h: (*Server).adminPrices, ro: true},
+	// 定价换算基准（只读）：后台建额度包时的换算必须与用户端同一份基准价，
+	// 否则「后台按 A 算、用户看到 B 算」——见 planpricing.go 的说明。
+	"plan_pricing":       {h: (*Server).adminPlanPricing, ro: true},
 	"price_save":         {h: (*Server).adminPrices},
 	"price_delete":       {h: (*Server).adminPrices},
 	"billing_switch":     {h: (*Server).adminPrices},

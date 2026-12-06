@@ -105,19 +105,20 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 	// 两条通道都要写——Token Plan 通道不扣余额，但照样消耗了上游成本。
 	a.writeRequestLogCost(requestLogID, cost)
 
-	if cost <= 0 {
-		// 价格算出来是 0：不写余额流水（0 元流水会让账目里充满无意义记录），
-		// 但仍计 token 用量，保证额度不会被零价模型绕过。
-		if usedExtra {
-			a.GrantConsume(userID, int64(tokens.Prompt+tokens.Completion+tokens.Cached))
-		}
-		return 0
-	}
-
-	if charged <= 0 {
-		// 系数为 0（不扣余额模式）：同上，只计用量不写流水。
-		if usedExtra {
-			a.GrantConsume(userID, int64(tokens.Prompt+tokens.Completion+tokens.Cached))
+	// 零价/零系数早退：仍然要计额度用量。
+	//
+	// **2026-12-06 修**：旧实现有三处偏差，合起来就是「零价模型刷额度」：
+	//  ① 只在 usedExtra 时才扣包 —— 基础档调用（usedExtra=false）一个 token
+	//     都不记，用户可以拿额度去跑零价模型而额度永不消耗；
+	//  ② 用 GrantConsume（tier=-1）—— 关掉了档位过滤，日额度会被高级档吃掉；
+	//  ③ 直接累加 Prompt+Completion+Cached —— 与主链路的 TokenPlanTokens
+	//     （缓存按 1/10 折算）口径不同，同一份用量记出两种数。
+	//
+	// 现在与主链路完全同源：同一折算函数、同一档位、同一扣减入口。
+	// 免费模型（freeModel）已在上面把用量视为 0 意义，这里单独排除。
+	if cost <= 0 || charged <= 0 {
+		if !freeModel {
+			a.consumeTokenPlan(c, userID, tokens, sourceID, 0, model, 0, stream)
 		}
 		return 0
 	}
@@ -146,11 +147,7 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 		// 用 TierEffective 归一：历史值 tier=4（反代）折成 3，与权限判定同源。
 		// 源查不到时传 -1（不限档位）而不是 0：传 0 会让「查不到源」的
 		// 调用去扣日额度，比不扣更糟。
-		tier := -1
-		if src := a.SourceByID(sourceID); src != nil {
-			tier = TierEffective(intOf(src, "tier"))
-		}
-		a.GrantConsumeTier(userID, TokenPlanTokens(tokens), tier)
+		a.consumeTokenPlan(c, userID, tokens, sourceID, charged, model, requestLogID, stream)
 		// 密钥封顶仍要累计：封顶是「这把密钥一共花了多少钱」的闸门，
 		// 与从哪个口袋出无关（否则用户可以靠买包绕开封顶）。
 		if c.KeyID > 0 {

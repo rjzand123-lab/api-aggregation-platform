@@ -142,12 +142,29 @@ type CatalogLabel struct {
 
 // ModelCatalogLabels 全局目录标签：map[modelName]CatalogLabel
 func (a *App) ModelCatalogLabels() map[string]CatalogLabel {
-	if v, ok := a.l1.get("model_catalog_labels"); ok {
-		if m, ok := v.(map[string]CatalogLabel); ok {
-			return m
+	// 依赖必须逐项判空（2026-12-06 修）
+	//
+	// 本函数在**计费热路径**上（IsFreeModelAny → BillingCharge），
+	// 而 a.l1 是进程内缓存、a.DB 是连接池，两者都可能未就绪
+	// （安装向导阶段、单测里只构造最小 App）。原先直接 a.l1.get 会
+	// 空指针 panic —— 一次 nil 就够让整个请求崩掉，且崩在扣费前，
+	// 用户看到的是 500 而不是计费异常。
+	//
+	// 方向：返回空目录（= 没有免费模型）= 照常收费，不会白送。
+	if a == nil {
+		return map[string]CatalogLabel{}
+	}
+	if a.l1 != nil {
+		if v, ok := a.l1.get("model_catalog_labels"); ok {
+			if m, ok := v.(map[string]CatalogLabel); ok {
+				return m
+			}
 		}
 	}
 	out := map[string]CatalogLabel{}
+	if a.DB == nil {
+		return out
+	}
 	rows, err := a.DB.Query("SELECT model_name, is_free, coding_ref, coding_manual, capabilities FROM model_catalog")
 	if err == nil {
 		for _, r := range rows {

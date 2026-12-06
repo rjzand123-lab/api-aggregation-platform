@@ -13,52 +13,60 @@
 
    光写「按实价累计」没人看得懂，必须把算式摊开。
 
-   ## 计算前提（与后端完全同源，不可凭感觉改）
+   ## 价格从哪来（2026-12-06 改造）
 
-   单价取 price_rules 的 DeepSeek Flash 峰价：
-     输入 ¥1.60 / 百万 token
-     输出 ¥6.40 / 百万 token
-     缓存 ¥0.032 / 百万 token
+   旧版本转发 plan-pricing.js 的 PEAK/OFF 常量，而那两个常量是写死的
+   Flash 旧价（1.6/6.4/0.032）。price_rules 改成八折后，卡片上的数字
+   与实际扣费漂移 15.4%。
 
-   流量假设：缓存命中率 90%，输出占输入 0.55%。
+   现在全部取自 plan-pricing.js 的 currentBasis()，而它又由后端
+   GET ?route=plan_pricing 下发（见 app/planpricing.go）。
+   本文件**不含任何价格数字**。算式区在 user-shop-plan-note-calc.js。
 
-   计费 token 折算（与 app/billingchannel.go 的 TokenPlanTokens 一致）：
-     计费 token = 未命中输入 + 输出 + 缓存 / 10
+   ## 基准未就绪时怎么办
 
-   依赖：window.WalletCtx（T）、common.js（App）
+   显示「换算依据加载中」而不是显示 0 或旧价。preload() 由
+   user-shop-page.js 在渲染前 await；网络失败时降级态才是正确行为
+   （宁可不展示，不给错数）。
+
+   依赖：window.WalletCtx（T）、window.PlanPricing、
+         window.ShopPlanNoteCalc、common.js（Api）
    ============================================================ */
 'use strict';
 
 window.ShopPlanNote = (() => {
   const { T } = window.WalletCtx;
 
-  // ---- 计算基准委托给 plan-pricing.js ----
-  //
-  // 公式必须只有一份：后台建包按 A 算、用户端按 B 显示，两者漂移后
-  // 用户按页面上的算式验算会与真实扣费对不上，信任一次性崩塌。
-  // plan-pricing.js 是纯函数模块，前后台共用。
+  // 公式与基准都委托给 plan-pricing.js：
+  // 后台建包按 A 算、用户端按 B 显示，两者漂移后用户按页面上的算式
+  // 验算会与真实扣费对不上，信任一次性崩塌。
   const P = window.PlanPricing;
 
-  // 常量转发：本文件其余部分（文案里的峰价/谷价展示）仍需要它们
-  const PEAK = P ? P.PEAK : { in: 1.6, out: 6.4, cache: 0.032 };
-  const OFF = P ? P.OFF : { in: 0.8, out: 3.2, cache: 0.016 };
-  const PRICE = P ? P.AVG : { in: 1.2, out: 4.8, cache: 0.024 };
-  const HIT = P ? P.HIT : 0.90;
-  const OUT_RATIO = P ? P.OUT_RATIO : 0.0055;
+  let loading = null;
 
-  /** 每百万原始 token 的实际成本（元） */
-  function costPerMillionRaw() {
-    return P ? P.costPerMillionRaw() : 0;
-  }
-
-  /** 每 1 个原始 prompt token 折成多少计费 token */
-  function billingRatio() {
-    return P ? P.billingRatio() : 0;
-  }
-
-  /** 按量付费折合「每百万计费 token」多少钱 */
-  function paygPerMillionBilling() {
-    return P ? P.paygPerMillionBilling() : 0;
+  /**
+   * 拉取并注入定价基准（幂等：并发调用共用同一个请求）
+   *
+   * @returns {Promise<boolean>} 是否拿到可用基准
+   *
+   * 失败不抛错：说明卡是辅助信息，拉不到就不展示算式，
+   * 不能让整个购买页因为一个说明模块而空白。
+   */
+  function preload() {
+    if (!P) return Promise.resolve(false);
+    if (P.ready()) return Promise.resolve(true);
+    if (loading) return loading;
+    loading = (async () => {
+      try {
+        const d = await Api.call('/api/user.php?route=plan_pricing');
+        return P.setBasis(d);
+      } catch (e) {
+        return false;
+      } finally {
+        loading = null;
+      }
+    })();
+    return loading;
   }
 
   /** 金额格式化（分 → 元） */
@@ -79,11 +87,11 @@ window.ShopPlanNote = (() => {
   function compare(p) {
     const priceFen = +p.price_fen || 0;
     const tokens = +p.token_limit || 0;
-    if (!priceFen || !tokens) return null;
+    const payg = P ? P.paygPerMillionBilling() : 0;
+    if (!priceFen || !tokens || !payg) return null;
     // 同样的钱走按量，能拿到多少计费 token
-    const paygTokens = (priceFen / 100) / paygPerMillionBilling() * 1e6;
-    const diff = tokens / paygTokens - 1;
-    return { priceFen, tokens, paygTokens, diff };
+    const paygTokens = (priceFen / 100) / payg * 1e6;
+    return { priceFen: priceFen, tokens: tokens, paygTokens: paygTokens, diff: tokens / paygTokens - 1 };
   }
 
   /**
@@ -122,10 +130,22 @@ window.ShopPlanNote = (() => {
       + '</table>';
   }
 
+  /** 第 3 块的「计费 token 换算」算式 */
+  function ratioHTML() {
+    const br = P ? P.billingRatio() : 0;
+    if (br <= 0) {
+      return '<pre class="pn-calc">计费 token = 未命中输入 + 输出 + 缓存 / 10\n'
+        + '（换算依据加载中）</pre>';
+    }
+    return '<pre class="pn-calc">计费 token = 未命中输入 + 输出 + 缓存 / 10\n'
+      + '每百万原始 token → ' + (br * 1e6 / 1e4).toFixed(1) + ' 万计费 token\n'
+      + '即 1 个计费 token ≈ ' + (1 / br).toFixed(2) + ' 个原始 token</pre>';
+  }
+
   /** 完整说明卡片的 HTML */
   function cardHTML(items) {
-    const raw = costPerMillionRaw();
-    const payg = paygPerMillionBilling();
+    const payg = P ? P.paygPerMillionBilling() : 0;
+    const calc = window.ShopPlanNoteCalc;
     return '<div class="pn-card">'
       + '<h3>额度包（Token Plan）怎么算的</h3>'
 
@@ -140,39 +160,25 @@ window.ShopPlanNote = (() => {
 
       + '<div class="pn-block">'
       + '<h4>2. 我们按什么价格折算</h4>'
-      + '<p>以 DeepSeek Flash 的<b>峰谷均价</b>为基准（元每百万 token）：'
-      + '输入 ¥' + PRICE.in.toFixed(2) + ' / 输出 ¥' + PRICE.out.toFixed(2)
-      + ' / 缓存 ¥' + PRICE.cache.toFixed(3) + '。</p>'
-      + '<p class="pn-dim">峰价（¥' + PEAK.in.toFixed(2) + ' / ¥' + PEAK.out.toFixed(2)
-      + ' / ¥' + PEAK.cache.toFixed(3) + '）与谷价（¥' + OFF.in.toFixed(2) + ' / ¥'
-      + OFF.out.toFixed(2) + ' / ¥' + OFF.cache.toFixed(3) + '）各取一半——'
-      + '真实调用横跨高峰与空闲时段，只按峰价算会显得比实际贵。</p>'
-      + '<p>另假设缓存命中率 ' + (HIT * 100) + '%、输出占输入 '
-      + (OUT_RATIO * 100).toFixed(2) + '%。</p>'
-      + '<pre class="pn-calc">每百万原始 token 成本\n'
-      + '  = 未命中输入 10% × ' + PRICE.in.toFixed(2) + ' = ' + (0.10 * PRICE.in).toFixed(4) + '\n'
-      + '  + 缓存命中   90% × ' + PRICE.cache.toFixed(3) + ' = ' + (0.90 * PRICE.cache).toFixed(4) + '\n'
-      + '  + 输出      0.55% × ' + PRICE.out.toFixed(2) + ' = ' + (OUT_RATIO * PRICE.out).toFixed(4) + '\n'
-      + '  = ¥' + raw.toFixed(4) + ' / 百万原始 token</pre>'
+      + (calc ? calc.html() : '<p class="pn-dim">换算依据加载中……</p>')
       + '</div>'
 
       + '<div class="pn-block">'
       + '<h4>3. 为什么额度数字比 token 数小</h4>'
       + '<p>额度包计的是「计费 token」，不是原始 token。缓存命中按 1/10 折算，'
-      + '因为缓存命中的上游成本只有输入价的 2% 左右：</p>'
-      + '<pre class="pn-calc">计费 token = 未命中输入 + 输出 + 缓存 / 10\n'
-      + '每百万原始 token → ' + (billingRatio() * 1e6 / 1e4).toFixed(1) + ' 万计费 token\n'
-      + '即 1 个计费 token ≈ ' + (1 / billingRatio()).toFixed(2) + ' 个原始 token</pre>'
-      + '<p class="pn-dim">所以「8000 万额度」在 90% 缓存命中的编程场景下，'
-      + '实际能跑约 ' + (80 / (billingRatio() * 1e6 / 1e6)).toFixed(1)
-      + ' 亿原始 token——额度数字小不等于能用的量少。</p>'
+      + '因为缓存命中的上游成本远低于输入价：</p>'
+      + ratioHTML()
+      + '<p class="pn-dim">所以「8000 万额度」在编程场景的高缓存命中下，'
+      + '实际能跑的原始 token 远多于额度数字——额度数字小不等于能用的量少。</p>'
       + '</div>'
 
       + '<div class="pn-block">'
       + '<h4>4. 买包划算吗</h4>'
-      + '<p>按量付费折合 <b>¥' + payg.toFixed(4) + ' / 百万计费 token</b>。'
-      + '下表把「同样的钱买包」与「同样的钱按量付」放在一起对比：</p>'
-      + tableHTML(items)
+      + (payg > 0
+        ? '<p>按量付费折合 <b>¥' + payg.toFixed(4) + ' / 百万计费 token</b>。'
+          + '下表把「同样的钱买包」与「同样的钱按量付」放在一起对比：</p>'
+          + tableHTML(items)
+        : '<p class="pn-dim">换算依据加载中……刷新页面重试。</p>')
       + '<p class="pn-dim">「多 X% 的量」表示同样的钱，买包拿到的额度比按量付费多 X%；'
       + '换算成单价就是便宜 1/(1+X%)。例如「多 43%」= 单价打 7 折 = 便宜 30%。</p>'
       + '</div>'
@@ -180,5 +186,13 @@ window.ShopPlanNote = (() => {
       + '</div>';
   }
 
-  return { cardHTML, tableHTML, compare, costPerMillionRaw, paygPerMillionBilling, billingRatio };
+  return {
+    preload: preload,
+    cardHTML: cardHTML,
+    tableHTML: tableHTML,
+    compare: compare,
+    costPerMillionRaw: function () { return P ? P.costPerMillionRaw() : 0; },
+    paygPerMillionBilling: function () { return P ? P.paygPerMillionBilling() : 0; },
+    billingRatio: function () { return P ? P.billingRatio() : 0; },
+  };
 })();

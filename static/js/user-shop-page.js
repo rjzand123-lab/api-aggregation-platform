@@ -191,6 +191,8 @@
       wallet = w && typeof w.balance !== 'undefined' ? w.balance : null;
     } catch (e) { wallet = null; }
 
+    // 定价基准须在渲染前拿到，详见 ShopPlanNote.preload（不 await 会闪一下）
+    if (window.ShopPlanNote && window.ShopPlanNote.preload) await window.ShopPlanNote.preload();
     render(wallet);
     bindTabs();
   }

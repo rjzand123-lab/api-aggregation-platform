@@ -83,8 +83,10 @@ func (a *App) MigrateKeyTierSingle() (bool, int64, error) {
 		return false, 0, nil
 	}
 
-	// mydb.Pool.Exec 返回 (lastInsertID, rowsAffected, error)
-	_, affected, err := a.DB.Exec(keyTierSingleSQL)
+	// mydb.Pool.Exec 返回 (rowsAffected, lastInsertID, error)，affected 在前。
+	// 原注释把顺序写反了，取值也随之写反：UPDATE 的 lastInsertID 恒为 0，
+	// 于是迁移报告的行数永远是 0，无法判断「到底改了几行」。
+	affected, _, err := a.DB.Exec(keyTierSingleSQL)
 	if err != nil {
 		// 失败即中止且不写标记：下次启动重试（语句本身幂等）
 		return true, 0, err

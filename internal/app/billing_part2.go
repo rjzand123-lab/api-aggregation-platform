@@ -1,13 +1,22 @@
 // 本文件由 billing.go 按职责拆分而来（原文件超 200 行硬上限）。
+//
+// 职责：**费率匹配的查询与缓存**（"用哪一行、什么价"）。
+// 把 SQL 行转成 PriceRule、家族参考价、峰谷套用分别在
+// billing_pricematch.go / billing_family.go / billing.go。
 package app
 
 import (
-	"regexp"
 	"strings"
 	"time"
 )
 
 // BillingModelCanonical 计费键归一。非 DeepSeek 家族原样返回（绝不猜测）。
+//
+// ## 它的作用域（2026-12-06 明确）
+//
+// 归并**只用于「查不到精确名时的兜底」**，不再用于「先归一再查」。
+// 见 resolvePriceRuleRow：精确名优先，canon 只在第二轮出现。
+// 这样按原始模型名单独配的费率行不会被悄悄废掉（PriceRuleReachable）。
 func BillingModelCanonical(model string) string {
 	raw := strings.TrimSpace(model)
 	if raw == "" {
@@ -28,74 +37,6 @@ func BillingModelCanonical(model string) string {
 	return raw
 }
 
-// ---------------------------------------------------------------- 家族参考价
-
-type familyRule struct {
-	re    *regexp.Regexp
-	price [3]float64 // 输入, 输出, 缓存命中（元/百万）
-	note  string
-}
-
-func familyRules() []familyRule {
-	return []familyRule{
-		{regexp.MustCompile(`deepseek.*pro`), [3]float64{9, 27, 0.3}, "DeepSeek Pro 官方价"},
-		{regexp.MustCompile(`deepseek`), [3]float64{2, 8, 0.04}, "DeepSeek Flash 官方价（高峰）"},
-		{regexp.MustCompile(`glm.*flashx`), [3]float64{2, 7, 0.57}, "GLM-5.3-FlashX 官方价"},
-		{regexp.MustCompile(`glm.*flash`), [3]float64{0.8, 2.8, 0.23}, "GLM-5.3-Flash 官方价"},
-		{regexp.MustCompile(`glm-?5`), [3]float64{8, 28, 2}, "GLM-5.x 官方价"},
-		{regexp.MustCompile(`glm`), [3]float64{1, 2, 0.5}, "GLM-4.x 参考价"},
-		{regexp.MustCompile(`mimo.*ultraspeed`), [3]float64{30, 60, 0.25}, "MiMo V2.6 Pro UltraSpeed 官方价"},
-		{regexp.MustCompile(`mimo.*pro`), [3]float64{3, 6, 0.025}, "MiMo V2.6 Pro 官方价"},
-		{regexp.MustCompile(`mimo`), [3]float64{1, 2, 0.02}, "MiMo V2.6 Flash 官方价"},
-		{regexp.MustCompile(`agnes`), [3]float64{1, 2, 0.1}, "Agnes 免费档参考价"},
-		{regexp.MustCompile(`sensenova`), [3]float64{1, 2, 0.1}, "日日新免费档参考价"},
-		{regexp.MustCompile(`^hy\d`), [3]float64{1, 2, 0.1}, "WorkBuddy 反代参考价"},
-		{regexp.MustCompile(`gemini`), [3]float64{1, 2, 0.1}, "Gemini 免费档参考价"},
-		{regexp.MustCompile(`kimi|moonshot`), [3]float64{1, 2, 0.1}, "Kimi 参考价"},
-		{regexp.MustCompile(`qwen`), [3]float64{1, 2, 0.1}, "Qwen 参考价"},
-		{regexp.MustCompile(`doubao`), [3]float64{1, 2, 0.1}, "豆包参考价"},
-		{regexp.MustCompile(`claude`), [3]float64{1, 2, 0.1}, "Claude 参考价"},
-		{regexp.MustCompile(`gpt|^o\d`), [3]float64{1, 2, 0.1}, "GPT 参考价"},
-		{regexp.MustCompile(`glm|llama|mistral|gemma|codestral`), [3]float64{1, 2, 0.5}, "开源模型参考价"},
-	}
-}
-
-func normalizeFamilyName(model string) string {
-	name := strings.ToLower(strings.TrimSpace(model))
-	if i := strings.LastIndex(name, "/"); i >= 0 && i < len(name)-1 {
-		name = name[i+1:]
-	}
-	return strings.NewReplacer("_", "-", " ", "-").Replace(name)
-}
-
-// BillingFamilyPrice 按模型名查家族参考价；未命中返回 nil
-func BillingFamilyPrice(model string) *[3]float64 {
-	name := normalizeFamilyName(model)
-	if name == "" {
-		return nil
-	}
-	for _, r := range familyRules() {
-		if r.re.MatchString(name) {
-			p := r.price
-			return &p
-		}
-	}
-	return nil
-}
-
-// BillingFamilyNote 家族命中时的可读说明
-func BillingFamilyNote(model string) string {
-	name := normalizeFamilyName(model)
-	for _, r := range familyRules() {
-		if r.re.MatchString(name) {
-			return r.note
-		}
-	}
-	return ""
-}
-
-// ---------------------------------------------------------------- 费率匹配
-
 // billingPriceCacheTTL 费率查询缓存时长
 //
 // 为什么用 2 秒这种极短 TTL，而不是「写入时精确失效」：
@@ -104,70 +45,35 @@ func BillingFamilyNote(model string) string {
 // 管理员改完费率就会看到「改了不生效」——那正是本项目反复踩过的坑。
 // 2 秒的自然过期把这个风险降到「最多慢 2 秒」，而代价可忽略：
 // 费率表只有几十行，一次查询约 0.1ms。
-//
-// 为什么值得缓存：BillingSpendParts 会按 (source_id, model) 分组逐组调
-// BillingPrice，钱包页一次要调 3 轮（累计/今日/本月），
-// 实测 7 个分组 × 3 轮 = 21 次 SQL，全部是同一批规则。
 const billingPriceCacheTTL = 2 * time.Second
 
 // BillingPrice 匹配费率。返回 nil = 该源+模型未配价，不计费。
 func (a *App) BillingPrice(sourceID int, model string) *PriceRule {
-	canon := BillingModelCanonical(model)
-	// 缓存键必须含 sourceID + canon：同一模型在不同源的费率可能不同
-	cacheKey := "price:" + itoa(sourceID) + ":" + canon
+	raw := strings.TrimSpace(model)
+	if raw == "" || a == nil {
+		return nil
+	}
+	// 缓存键用**原始模型名**而不是 canon：精确名优先后，两个归并到同一
+	// canon 的原始名可能命中不同的行（例如 deepseek-v4-flash 单独配过价），
+	// 继续用 canon 当键会让它们互相串味。
+	cacheKey := "price:" + itoa(sourceID) + ":" + raw
 	if v, ok := a.l1.get(cacheKey); ok {
 		if pr, ok := v.(*PriceRule); ok {
 			// 峰谷是「按当前时刻」判定的，不能缓存那一刻的结果：
 			// 缓存命中后仍要按现在的时段重新套用 offpeak 单价。
-			return a.applyOffpeakIfNeeded(pr, canon)
+			return a.applyOffpeakIfNeeded(pr, raw)
 		}
 		if v == nil {
 			return nil // 负缓存：该组合无费率
 		}
 	}
-	rows, err := a.DB.Query(
-		`SELECT model, input_price, output_price, cached_price,
-		        input_price_offpeak, output_price_offpeak, cached_price_offpeak,
-		        (CASE WHEN source_id IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN model <> '*' THEN 2 ELSE 0 END) AS score
-		 FROM price_rules
-		 WHERE enabled = 1 AND (source_id = ? OR source_id IS NULL) AND (model = ? OR model = '*')
-		 ORDER BY score DESC, id ASC LIMIT 1`, sourceID, canon)
-	if err != nil || len(rows) == 0 {
+	row := a.resolvePriceRuleRow(sourceID, raw)
+	if row == nil {
 		// 负缓存：未配价的结果也缓存，避免每次调用都查一次空
 		a.l1.set(cacheKey, nil, billingPriceCacheTTL)
 		return nil
 	}
-	r := rows[0]
-	pr := &PriceRule{
-		Model:  strOf(r, "model"),
-		Input:  floatOf(r, "input_price"),
-		Output: floatOf(r, "output_price"),
-		Cached: floatOf(r, "cached_price"),
-	}
-	// 命中通配规则时用家族参考价覆盖（新增模型不必手工配价）
-	if pr.Model == "*" {
-		if fam := BillingFamilyPrice(model); fam != nil {
-			pr.Input, pr.Output, pr.Cached = fam[0], fam[1], fam[2]
-			pr.AutoFamily = true
-			pr.FamilyNote = BillingFamilyNote(model)
-		}
-	}
-	// 峰谷套用前先把「高峰价」原值存进规则，供缓存命中后重新判定时段
-	pr.PeakInput, pr.PeakOutput, pr.PeakCached = pr.Input, pr.Output, pr.Cached
-	// 谷价单独记一份（与高峰价并存），供 applyOffpeakIfNeeded 现场选用
-	pr.OffpeakInput, pr.OffpeakOutput, pr.OffpeakCached = pr.Input, pr.Output, pr.Cached
-	if v, ok := r["input_price_offpeak"]; ok && v != nil {
-		pr.OffpeakInput = floatOf(r, "input_price_offpeak")
-		pr.HasOffpeak = true
-	}
-	if v, ok := r["output_price_offpeak"]; ok && v != nil {
-		pr.OffpeakOutput = floatOf(r, "output_price_offpeak")
-		pr.HasOffpeak = true
-	}
-	if v, ok := r["cached_price_offpeak"]; ok && v != nil {
-		pr.OffpeakCached = floatOf(r, "cached_price_offpeak")
-		pr.HasOffpeak = true
-	}
+	pr := priceRuleFromRow(row, raw)
 	// 缓存的是「高峰基准价 + 谷价 + 是否配了谷价」，时段与节假日
 	// 在每次读取时由 applyOffpeakIfNeeded 重新判定。
 	//
@@ -177,7 +83,7 @@ func (a *App) BillingPrice(sourceID int, model string) *PriceRule {
 	// 当前时刻的单价统一由 applyOffpeakIfNeeded 算，两条路径行为一致。
 	cached := *pr
 	a.l1.set(cacheKey, &cached, billingPriceCacheTTL)
-	return a.applyOffpeakIfNeeded(pr, canon)
+	return a.applyOffpeakIfNeeded(pr, raw)
 }
 
 // applyOffpeakIfNeeded 缓存命中时按**当前时刻**重新套用峰谷价

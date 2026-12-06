@@ -16,7 +16,7 @@ package app
 // 拿成本价冒充挂牌价，对比结论会整个反过来，而这条结论正是本页存在的理由。
 //
 // 所以这里读**该档位代表模型的挂牌费率**（price_rules 的 input/cached/output），
-// 按 90% 命中率折算成「元/百万计费 token」——与用户实际被扣的算术同一套。
+// 按估算命中率折算成「元/百万计费 token」——与用户实际被扣的算术同一套。
 //
 // ## 为什么取「最贵」而不是逐模型算
 //
@@ -77,9 +77,9 @@ func (a *App) tierListUnitPrice(tier int) float64 {
 
 // priceRuleNoCache 匹配费率但不碰 L1 缓存
 //
-// 与 BillingPrice 的差别只有两点：不读缓存、不写缓存。SQL 与排序完全照抄
-// （含 score 的优先级：源级 > 全站级，具体模型 > 通配），否则报价会与
-// 实际计费用到不同的规则——那是最难被发现的一类偏差。
+// 与 BillingPrice 的差别只有两点：不读缓存、不写缓存。**匹配顺序完全复用
+// resolvePriceRuleRow**（精确名优先、canon 兜底），否则报价会与实际计费
+// 用到不同的规则——那是最难被发现的一类偏差。
 //
 // 为什么不复用 BillingPrice：它内部无条件 a.l1.get / a.l1.set，
 // 而 l1 在「App 刚构造、还没 Init」时是 nil，直接空指针。
@@ -88,41 +88,20 @@ func (a *App) priceRuleNoCache(sourceID int, model string) *PriceRule {
 	if a == nil || a.DB == nil {
 		return nil
 	}
-	canon := BillingModelCanonical(model)
-	rows, err := a.DB.Query(
-		`SELECT model, input_price, output_price, cached_price,
-		        input_price_offpeak, output_price_offpeak, cached_price_offpeak,
-		        (CASE WHEN source_id IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN model <> '*' THEN 2 ELSE 0 END) AS score
-		 FROM price_rules
-		 WHERE enabled = 1 AND (source_id = ? OR source_id IS NULL) AND (model = ? OR model = '*')
-		 ORDER BY score DESC, id ASC LIMIT 1`, sourceID, canon)
-	if err != nil || len(rows) == 0 {
+	pr := priceRuleFromRow(a.resolvePriceRuleRow(sourceID, model), model)
+	if pr == nil {
 		return nil
 	}
-	r := rows[0]
-	pr := &PriceRule{
-		Model:  strOf(r, "model"),
-		Input:  floatOf(r, "input_price"),
-		Output: floatOf(r, "output_price"),
-		Cached: floatOf(r, "cached_price"),
-	}
-	// 命中通配规则时用家族参考价覆盖——与 BillingPrice 同一处理，
-	// 否则「没配具体模型价、走通配」的档位报价会变成 0
-	if pr.Model == "*" {
-		if fam := BillingFamilyPrice(model); fam != nil {
-			pr.Input, pr.Output, pr.Cached = fam[0], fam[1], fam[2]
-		}
-	}
-	// 配了谷价就取峰谷平均：报价页回答「这一档大概多少钱」，
-	// 只按峰时算会把按量付费高估一倍，用户看到「买包省很多」的假象
-	if v, ok := r["input_price_offpeak"]; ok && v != nil {
-		pr.Input = (pr.Input + floatOf(r, "input_price_offpeak")) / 2
-	}
-	if v, ok := r["output_price_offpeak"]; ok && v != nil {
-		pr.Output = (pr.Output + floatOf(r, "output_price_offpeak")) / 2
-	}
-	if v, ok := r["cached_price_offpeak"]; ok && v != nil {
-		pr.Cached = (pr.Cached + floatOf(r, "cached_price_offpeak")) / 2
+	// 配了谷价就取峰谷加权：报价页回答「这一档大概多少钱」，
+	// 只按峰时算会把按量付费高估一倍，用户看到「买包省很多」的假象。
+	//
+	// 2026-12-06：权重由 planPeakShare() 给出（真实峰时占比），
+	// 不再是「各取一半」——后者把峰时占比当成 50%，实测只有 20.8%。
+	if pr.HasOffpeak {
+		w := planPeakShare()
+		pr.Input = blendPeakOffpeak(pr.PeakInput, pr.OffpeakInput, w)
+		pr.Output = blendPeakOffpeak(pr.PeakOutput, pr.OffpeakOutput, w)
+		pr.Cached = blendPeakOffpeak(pr.PeakCached, pr.OffpeakCached, w)
 	}
 	return pr
 }

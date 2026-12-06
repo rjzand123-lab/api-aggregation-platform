@@ -85,7 +85,10 @@ func (a *App) grantRemarkOf(order *PayOrder, p *Product) string {
 // 赠送批次结算——不自己拼 UPDATE users 就是为了不绕过这些。用它而不是
 // BalanceAdjust：后者把流水写成 adjust（管理员调整），充值混进调整统计
 // 会让对账时分不清「哪些是人工动的」。
-func (a *App) creditOrderToBalance(order *PayOrder) {
-	a.PayCreditBalance(order.UserID, float64(order.Amount)/100,
+//
+// 返回 error（2026-12-06）：入账失败必须能传回发货分支，否则订单会被
+// 标成「已发货」而用户余额一分没加（钱收了、货没发，且无任何痕迹）。
+func (a *App) creditOrderToBalance(order *PayOrder) error {
+	return a.PayCreditBalance(order.UserID, float64(order.Amount)/100,
 		"在线支付充值 "+order.OutTradeNo)
 }

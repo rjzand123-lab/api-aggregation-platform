@@ -90,3 +90,5 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 - 计费实现与折扣/额度包口径见 `internal/app/logging_part3.go` 的 `BillingCharge`
 - 流式透支限制器见「流式透支掐断与余额下限」
 - 失败错误形状见「上游错误码与对外错误契约」
+> **2026-12-06**：额度扣减入口改为 `consumeTokenPlan`，Anthropic 端点经
+> 同一 `BillingCharge` 路径自动继承「按实际源档位扣包 + 未覆盖部分明确结算」。

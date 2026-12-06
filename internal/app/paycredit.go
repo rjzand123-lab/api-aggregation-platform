@@ -9,6 +9,9 @@
 //
 // 调用前提：调用方必须已经完成幂等判定（见 paystate.go 的 settlePaidOrder），
 // 本函数**不做任何幂等保护**，重复调用会重复加钱。
+//
+// 返回 error（2026-12-06）：旧实现无返回值，于是余额一行都没写进去时
+// 调用方也无从知晓，继续把订单标成「已发货」。资金路径必须能感知失败。
 package app
 
 // PayCreditBalance 支付到账入账（元）
@@ -16,13 +19,16 @@ package app
 // amountYuan 是已从「分」换算好的金额；remark 里带订单号便于对账。
 // 入账全部计入普通余额（grant_part=0）：充值是用户付的钱，不属于赠送，
 // 不该受赠送有效期约束。
-func (a *App) PayCreditBalance(userID int, amountYuan float64, remark string) {
+func (a *App) PayCreditBalance(userID int, amountYuan float64, remark string) error {
 	if userID <= 0 || amountYuan <= 0 {
-		return
+		return payUserErr("入账参数不合法")
 	}
 	// 审计快照必须在入账前读（入账后 before 就等于 after 了）
 	before := a.SnapshotOf(userID)
-	a.billingApply(userID, amountYuan, "recharge", remark, "pay", billingMeta{}, false)
+	if err := a.billingApply(userID, amountYuan, "recharge", remark, "pay", billingMeta{}, false); err != nil {
+		return err
+	}
 	a.AuditWriteAfter(userID, AuditTypeRecharge, amountYuan, before,
 		remark, "pay", "recharge", "")
+	return nil
 }

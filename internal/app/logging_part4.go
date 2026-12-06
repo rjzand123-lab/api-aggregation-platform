@@ -2,9 +2,14 @@
 package app
 
 import (
+	"errors"
+	"log"
 	"strings"
 	"time"
 )
+
+// errUserNotFound 余额内核找不到用户（入账失败的一种，需调用方感知）
+var errUserNotFound = errors.New("用户不存在")
 
 // billingApply 余额变动核心（入账与扣减同一入口）
 //
@@ -22,11 +27,20 @@ import (
 //
 // 赠送余额（granted_balance）**永远**钳 0，不跟着 allowNegative 放开：
 // 赠送额度是平台白给的，透支它等于把赠品变成负债，账目上无法解释。
-func (a *App) billingApply(userID int, delta float64, typ, remark, operator string, meta billingMeta, allowNegative bool) {
+//
+// 返回 error（2026-12-06）：此前它对所有 DB 失败都是静默 return / 忽略，
+// 于是「支付回调入账」这条路径可以在余额一行都没写进去的情况下继续往下走，
+// 最终把订单标成已发货——钱收了、余额没有，且没有任何日志。资金类调用方
+// 必须据此判定成败；扣费类调用方可以忽略（少扣一次不该阻断响应）。
+func (a *App) billingApply(userID int, delta float64, typ, remark, operator string, meta billingMeta, allowNegative bool) error {
 	row, err := a.DB.QueryRow(
 		"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID)
 	if err != nil || row == nil {
-		return
+		if err == nil {
+			err = errUserNotFound
+		}
+		log.Printf("billing: 读用户余额失败 user_id=%d: %v", userID, err)
+		return err
 	}
 	delta = roundTo(delta, 6)
 
@@ -60,8 +74,14 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 
 	// 余额下限：默认 0，流式透支路径 -MaxNegativeBalanceYuan（见函数注释）
 	balanceFloor := balanceFloorFor(allowNegative)
-	a.DB.Exec("UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?), balance = GREATEST(?, balance + ?) WHERE id = ?",
-		grantDelta, balanceFloor, delta, userID)
+	if _, _, err := a.DB.Exec("UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?), balance = GREATEST(?, balance + ?) WHERE id = ?",
+		grantDelta, balanceFloor, delta, userID); err != nil {
+		// 余额没写进去就必须让调用方知道：支付入账若在这里静默失败，
+		// 订单会继续被标成「已发货」，而用户余额一分没加。
+		log.Printf("billing: 更新余额失败 user_id=%d delta=%v type=%s: %v",
+			userID, delta, typ, err)
+		return err
+	}
 
 	// 流水：balance_after 必须与 UPDATE 的 clamp 逐字一致
 	//
@@ -81,7 +101,7 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 	if meta.RequestLogID > 0 {
 		logID = meta.RequestLogID
 	}
-	a.DB.Exec(
+	if _, _, err := a.DB.Exec(
 		`INSERT INTO balance_logs
 			(user_id, client_key_id, type, amount, balance_after, grant_part, model, source_id,
 			 prompt_tokens, completion_tokens, cached_tokens, request_log_id, remark, operator)
@@ -89,7 +109,14 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 		userID, clientKeyID, typ, delta, balanceAfter, absFloat(grantDelta),
 		truncateUTF8(meta.Model, 100), sourceID,
 		maxInt(0, meta.Tokens.Prompt), maxInt(0, meta.Tokens.Completion), maxInt(0, meta.Tokens.Cached),
-		logID, truncateUTF8(remark, 200), truncateUTF8(operator, 50))
+		logID, truncateUTF8(remark, 200), truncateUTF8(operator, 50)); err != nil {
+		// 余额已改而流水没写：账实不符，必须报错让调用方（资金入账）能
+		// 感知到并留下痕迹。扣费路径忽略该错误不影响响应正确性。
+		log.Printf("billing: 写余额流水失败 user_id=%d type=%s amount=%v: %v",
+			userID, typ, delta, err)
+		return err
+	}
+	return nil
 }
 
 // balanceFloorFor 余额钳位下限：普通扣费钳 0，流式透支钳 -MaxNegativeBalanceYuan

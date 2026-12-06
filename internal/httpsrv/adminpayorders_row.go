@@ -26,7 +26,7 @@ func (s *Server) payOrderRows(where string, args []any, per, page int) ([]map[st
 	sql := "SELECT o.id AS id, o.out_trade_no AS out_trade_no, o.order_no AS order_no, " +
 		"o.user_id AS user_id, o.amount AS amount, o.pay_amount AS pay_amount, " +
 		"o.subject AS subject, COALESCE(o.product_id, '') AS product_id, " +
-		"o.status AS status, o.deliver_state AS deliver, " +
+		"o.status AS status, o.deliver_state AS deliver, o.review_state AS review, " +
 		"COALESCE(DATE_FORMAT(o.expire_at, '%Y-%m-%d %H:%i:%s'), '') AS expire_at, " +
 		"COALESCE(DATE_FORMAT(o.paid_at, '%Y-%m-%d %H:%i:%s'), '') AS paid_at, " +
 		"DATE_FORMAT(o.created_at, '%Y-%m-%d %H:%i:%s') AS created_at, " +
@@ -65,6 +65,9 @@ func payOrderToMap(row map[string]any) map[string]any {
 		"status":       status,
 		"deliver":      deliver,
 		"deliver_text": deliverText(deliver, status),
+		// review / review_text：平台已付但本地已关单的单，运营需要一眼看到
+		"review":      strOf(row, "review"),
+		"review_text": reviewText(strOf(row, "review")),
 		"expire_at":    strOf(row, "expire_at"),
 		"paid_at":      strOf(row, "paid_at"),
 		"created_at":   strOf(row, "created_at"),
@@ -90,4 +93,16 @@ func deliverText(state, status string) string {
 		return "已付未标记"
 	}
 	return "—"
+}
+
+// reviewText 人工复核标记 → 运营能直接看懂的一句话
+//
+// 这类单的共同点是「钱已经到平台、货没发，且不会自动恢复」，
+// 所以文案必须写成可执行的动作，而不是状态名。
+func reviewText(state string) string {
+	switch state {
+	case app.ReviewPaidLocalClosed:
+		return "平台已付但本地已关单，需人工补发或退款"
+	}
+	return ""
 }

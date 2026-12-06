@@ -43,8 +43,25 @@ func (a *App) requestPayOrder(order *PayOrder, notifyURL, appType string) error 
 		AppType: appType,
 	})
 	if err != nil {
-		a.markPayOrderFailed(order.OutTradeNo)
-		return err
+		// 平台调用失败要分成两类，不能一律标 FAILED 并归还库存（2026-12-06）
+		//
+		//	确定失败：未配置 / 平台明确回错误码 → 平台侧没建单，可以放心标
+		//	          FAILED 并归还库存
+		//	不确定：网络超时、响应不是 JSON、连接中断 → **平台可能已经建单**，
+		//	          用户手里的二维码也许还能付。此时若标 FAILED 并归还库存，
+		//	          就会出现「用户付了钱、库存已还、本地已放弃」的三重错位，
+		//	          只能靠人工兜底。
+		//
+		// 因此不确定的失败保持 CREATED、保留库存，交给定时查单（paysweep）
+		// 与超时关单（productexpire）继续收敛；用户重试下单会拿到新单，
+		// 旧单若最终没付会在过期时把库存还回来。
+		if payCreateFailureCertain(err) {
+			a.markPayOrderFailed(order.OutTradeNo)
+			return &payCreateDefiniteError{err: err}
+		}
+		log.Printf("pay: 下单结果不确定（保留 CREATED 待查单）out_trade_no=%s: %v",
+			order.OutTradeNo, err)
+		return &payCreateUncertainError{err: err}
 	}
 	// 平台返回的 amount 是**实付**（订单金额 + 附加费），不是订单金额。
 	// 这里只做「不能少收」的方向性校验：实付小于订单金额说明平台把我们的
@@ -96,10 +113,21 @@ func (a *App) applyPayCreateResult(order *PayOrder, data *PayOrderData) {
 // 失败时**不标 FAILED**：平台单已经建了，用户仍可能付款，
 // 保持 CREATED 才能让定时查单（paysweep.go）继续兜底入账。
 func (a *App) savePayCreateResult(order *PayOrder) error {
+	// 状态只允许从 CREATED 回填（2026-12-06）
+	//
+	// 旧 SQL 无条件写 status：平台下单是慢操作（最长 10s），而在这段窗口里
+	// 用户完全可能已经扫码付完款、回调把订单改成了 PAID 并发了货。此时
+	// 这条回填把 PAID 覆写回平台返回的 CREATED，订单就成了「钱收了、
+	// 状态是未付」——查单短路、发货标记丢失，超时任务还会再关一次单并
+	// 归还库存。
+	//
+	// 因此状态回填带 CREATED 条件；其余字段（单号/二维码/实付/过期时间）
+	// 无论状态如何都该写，它们不影响钱货判定。
 	if _, _, err := a.DB.Exec(
-		"UPDATE pay_orders SET order_no=?, status=?, pay_url=?, expire_at=?, pay_amount=? WHERE out_trade_no=?",
-		order.OrderNo, order.Status, order.PayURL, order.ExpireAt,
-		order.PayAmount, order.OutTradeNo); err != nil {
+		"UPDATE pay_orders SET order_no=?, pay_url=?, expire_at=?, pay_amount=?, "+
+			"status = CASE WHEN status = ? THEN ? ELSE status END WHERE out_trade_no=?",
+		order.OrderNo, order.PayURL, order.ExpireAt, order.PayAmount,
+		PayStatusCreated, order.Status, order.OutTradeNo); err != nil {
 		// 必须把原始错误记下来：2026-12-04 pay_url varchar(500) 装不下
 		// 支付宝收银台 URL（实测 1100+ 字符），这里却只回一句「保存订单失败」，
 		// 日志里没有任何 DB 错误，排查时完全看不到是 Data too long。

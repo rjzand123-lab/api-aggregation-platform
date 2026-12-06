@@ -7,6 +7,11 @@
 // 前者怕平台抖动，后者怕超卖。
 package app
 
+import (
+	"errors"
+	"log"
+)
+
 // CreatePayOrderWithProduct 按商品建单：查商品 → 校验上架与库存 → 原子扣减 → 建单
 //
 // ## 为什么扣库存要早于调平台
@@ -82,8 +87,13 @@ func (a *App) CreatePayOrderWithProductFull(userID, productID int, notifyURL, ap
 	payAmount := a.ProductPriceFor(userID, product)
 	// 订单标题用商品名：它会出现在支付平台的收银台与用户账单上，
 	// 「高级月卡」比「余额充值」更能让用户确认自己买对了东西
-	order, err := a.newPayOrderRow(userID, payAmount, product.Name,
-		itoa(product.ID))
+	order, err := a.newPayOrderRowSnap(userID, payAmount, product.Name,
+		itoa(product.ID), &productSnapshot{
+			Kind:       product.Kind,
+			TierMask:   product.TierMask,
+			TokenLimit: product.TokenLimit,
+			ExpireDays: product.ExpireDays,
+		})
 	if err == nil {
 		order.PayType = payType
 	}
@@ -93,9 +103,22 @@ func (a *App) CreatePayOrderWithProductFull(userID, productID int, notifyURL, ap
 		return nil, err
 	}
 	if err := a.requestPayOrder(order, notifyURL, appType); err != nil {
-		// 平台交互失败同理：订单已标 FAILED，库存也得还——
-		// 用户拿不到二维码就不可能付款，这份货应当重新可售
-		a.ProductReturnStock(product.ID)
+		// 只有「确定失败」才归还库存（2026-12-06）
+		//
+		// 平台明确拒绝 → 平台侧没有这笔单，货该还回去重新可售。
+		// 网络超时/响应丢失 → 平台**可能已经建单**，用户手里的二维码
+		// 也许还能付；此时若归还库存，就会出现「付了钱、货已还」的错位。
+		// 这类单保持 CREATED 与库存占用，交给定时查单与超时关单收敛。
+		var uncertain *payCreateUncertainError
+		if errors.As(err, &uncertain) {
+			log.Printf("pay: 下单结果不确定，保留库存与订单 out_trade_no=%s product_id=%d",
+				order.OutTradeNo, product.ID)
+			return nil, err
+		}
+		if !a.ProductReleaseOrderStock(int(order.ID), product.ID) {
+			log.Printf("pay: 建单失败归还库存未生效 out_trade_no=%s product_id=%d",
+				order.OutTradeNo, product.ID)
+		}
 		return nil, err
 	}
 	return order, nil

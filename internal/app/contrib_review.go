@@ -167,7 +167,10 @@ func (a *App) RejectContribution(submissionID int, operator, reason string) stri
 	if reason == "" {
 		reason = "不符合接受条件"
 	}
-	_, affected, err := a.DB.Exec(
+	// 返回顺序是 (affected, lastInsertID, err)，affected 在前。
+	// 原写作 `_, affected` 取到的是 lastInsertID（UPDATE 恒为 0），
+	// 于是「审核成功」也被判成「该申请已审核过或不存在」。
+	affected, _, err := a.DB.Exec(
 		`UPDATE contrib_submissions SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = NOW()
 		 WHERE id = ? AND status = ?`,
 		ContribRejected, reason, operator, submissionID, ContribPending)

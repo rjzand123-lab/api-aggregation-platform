@@ -7,6 +7,14 @@
 
    计算本身在 plan-pricing.js（纯函数，前后端共用一套公式）。
 
+   ## 价格从哪来（2026-12-06 改造）
+
+   旧版本直接用 plan-pricing.js 里写死的 Flash 旧价（1.6/6.4/0.032）。
+   price_rules 改成八折后，后台按旧价算出的 token_limit 比应有值少 13.3%。
+   现在基准价由 GET ?route=plan_pricing 下发，本文件在 bind() 时先拉取。
+   拉不到就**禁用两个按钮**并给出提示——绝不能按旧价静默算出错数，
+   那正是这次要修的失败模式。
+
    依赖：window.PlanPricing、AdminProductsUtil（yuanToFen / readMask）
    ============================================================ */
 'use strict';
@@ -49,8 +57,21 @@ window.AdminProductsPlanCalc = (() => {
       try { return U.readMask('prod'); } catch (e) { return 0; }
     };
 
+    /** 基准未就绪时禁用按钮并显示降级文案（不给错数） */
+    function degrade(msg) {
+      out.textContent = msg;
+      out.classList.remove('is-ok');
+      out.classList.add('is-warn');
+      btnTok.disabled = true;
+      btnPrice.disabled = true;
+    }
+
     /** 刷新只读提示 */
     function refresh() {
+      if (!P.ready()) {
+        degrade('换算依据未加载，请刷新页面');
+        return;
+      }
       const fen = U.yuanToFen(priceEl.value);
       const tok = +tokenEl.value || 0;
       if (!fen || !tok) {
@@ -59,6 +80,10 @@ window.AdminProductsPlanCalc = (() => {
         return;
       }
       const a = P.analyze(fen, tok);
+      if (!a.ready) {
+        degrade('换算依据未加载，请刷新页面');
+        return;
+      }
       const pct = (1 - a.ratio) * 100;
       const target = (1 - P.discountFor(mask())) * 100;
       // 偏离目标超过 5 个百分点才标红：取整与人工微调都会带来小偏差，
@@ -76,7 +101,9 @@ window.AdminProductsPlanCalc = (() => {
       if (!fen) { App.flash('先填售价', true); return; }
       const m = mask();
       if (!m) { App.flash('先勾选解锁档位', true); return; }
-      tokenEl.value = P.tokensForPrice(fen, m);
+      const v = P.tokensForPrice(fen, m);
+      if (!v) { degrade('换算依据未加载，请刷新页面'); return; }
+      tokenEl.value = v;
       refresh();
     });
 
@@ -85,7 +112,9 @@ window.AdminProductsPlanCalc = (() => {
       if (!tok) { App.flash('先填 token 总额度', true); return; }
       const m = mask();
       if (!m) { App.flash('先勾选解锁档位', true); return; }
-      priceEl.value = P.priceForTokens(tok, m).toFixed(2);
+      const v = P.priceForTokens(tok, m);
+      if (!v) { degrade('换算依据未加载，请刷新页面'); return; }
+      priceEl.value = v.toFixed(2);
       refresh();
     });
 
@@ -93,8 +122,21 @@ window.AdminProductsPlanCalc = (() => {
     [priceEl, tokenEl].forEach(el => el.addEventListener('input', refresh));
     document.querySelectorAll('#prod-tiers input[type=checkbox]')
       .forEach(cb => cb.addEventListener('change', refresh));
-    refresh();
+
+    // 基准价异步到达：先显示降级态，到了再解锁并刷新
+    degrade('换算依据加载中……');
+    Api.call('/api/admin.php?route=plan_pricing')
+      .then(d => {
+        if (P.setBasis(d)) {
+          btnTok.disabled = false;
+          btnPrice.disabled = false;
+          refresh();
+        } else {
+          degrade('换算依据不可用（费率未配置），请先在费率页配价');
+        }
+      })
+      .catch(() => degrade('换算依据加载失败，请刷新页面'));
   }
 
-  return { bind };
+  return { bind: bind };
 })();

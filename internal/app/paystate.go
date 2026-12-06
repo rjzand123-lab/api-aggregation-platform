@@ -90,8 +90,21 @@ func (a *App) applyPayDecision(decision string, order *PayOrder, platformOrderNo
 	case payDecisionSkip:
 		return nil
 	case payDecisionManual:
+		// 平台说已付、本地已放弃：钱收了货没发，必须落库留痕（2026-12-06）
+		//
+		// 旧实现只打一行日志，既没有库内锚点也没有管理端入口，
+		// 第二天就没人知道有这回事。这里把复核标记写进订单行，
+		// 管理端订单列表可按 review_state 筛出来人工处理。
+		//
+		// 仍然**不自动入账**：本地 CLOSED/FAILED 说明我方主动放弃过，
+		// 很可能已按别的路径人工补过，自动加钱会重复。
 		log.Printf("pay: 平台已支付但本地状态为 %s，需人工核对 out_trade_no=%s amount_fen=%d",
 			order.Status, order.OutTradeNo, order.Amount)
+		if _, _, err := a.DB.Exec(
+			"UPDATE pay_orders SET review_state = ? WHERE out_trade_no = ?",
+			ReviewPaidLocalClosed, order.OutTradeNo); err != nil {
+			log.Printf("pay: 写人工复核标记失败 out_trade_no=%s: %v", order.OutTradeNo, err)
+		}
 		// 对平台而言这不是「失败」：钱确实收到了，让它别重试，人来看
 		return nil
 	default:

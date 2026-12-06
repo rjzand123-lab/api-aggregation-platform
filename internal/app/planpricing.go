@@ -1,0 +1,102 @@
+// 定价换算参数的**唯一下发点**（2026-12-06）。
+//
+// ## 为什么要有这个文件
+//
+// 前端 static/js/plan-pricing.js 曾把 Flash 的峰谷价写死成
+// PEAK = {in:1.6, out:6.4, cache:0.032} / OFF = {in:0.8, out:3.2, cache:0.016}。
+// 2026-12-06 把 price_rules 改成八折（1.28/5.12/0.0256）后，前端常量
+// 没跟着改，于是出现两套并存的换算：
+//
+//	plan-pricing.js 口径 → Flash 标准价 0.8593 元/百万计费 token
+//	price_rules 实际   → Flash 标准价 0.7448 元/百万计费 token
+//
+// 漂移 15.4%，后果是后台按旧价算出的 token_limit 比应有值少 13.3%，
+// 而用户按页面说明复算会对不上。根因是**价格被写在前端**。
+//
+// 现在价格只从后端来：本文件把「基准模型的挂牌费率 + 峰时占比 + 估算
+// 命中率」一起下发，前端 plan-pricing.js 只保留纯公式，不再持有任何价格。
+//
+// ## 基准模型为什么是 deepseek-flash
+//
+// 商品表的 token_limit 历来按它标定（占实测流量 99.5%，见 usage_daily_model），
+// 且它同时挂在 tier1 与 tier3 两个档位上。换基准会让所有历史商品额度
+// 失去可比性，所以这里只取它，不做「自动挑一个代表模型」。
+package app
+
+// PlanPricingBasis 定价换算的基准参数（下发给前端 plan-pricing.js）
+//
+// 字段全部是**原始挂牌价**（元/百万 token），不是折算后的单价：
+// 折算公式留在前端纯函数里，与后端 unitFromPriceRule 同源。
+// 只下发价格而不下发结论，是为了让前端能对任意模型/任意命中率
+// 现场复算，而不是只能显示一个算好的数。
+type PlanPricingBasis struct {
+	// Model 基准模型名（当前固定 deepseek-flash）
+	Model string
+	// PeakInput/PeakOutput/PeakCached 高峰挂牌价（元/百万 token）
+	PeakInput  float64
+	PeakOutput float64
+	PeakCached float64
+	// OffpeakInput/OffpeakOutput/OffpeakCached 空闲挂牌价；无谷价时等于峰价
+	OffpeakInput  float64
+	OffpeakOutput float64
+	OffpeakCached float64
+	// HasOffpeak 该模型是否真的配了谷价（前端据此决定要不要展示峰谷）
+	HasOffpeak bool
+	// PeakShare 峰时占比（0~1），由 billingPeakHours 实算，见 productquote_peak.go
+	PeakShare float64
+	// CacheHit 估算缓存命中率（planEstimateCacheHit）
+	CacheHit float64
+	// OutputRatio 估算输出占输入比（planEstimateOutputRatio）
+	OutputRatio float64
+	// CacheDivisor 缓存按 1/N 计入额度（tokenPlanCacheDivisor）
+	CacheDivisor int64
+}
+
+// PlanPricing 读基准模型的挂牌费率，组装下发给前端的参数
+//
+// 读不到费率时返回**零值 + ok=false**，调用方（userproducts.go 的 estimate 块）
+// 应当整块省略而不是下发 0：前端拿到 0 会算出「所有商品都无限划算」，
+// 那比不展示更糟（见 productquote_payg.go 里「编一个数字比不显示更糟」）。
+//
+// 为什么走 priceRuleNoCache 而不是 BillingPrice：报价是低频调用，
+// 而且可能在 App 未 Init（l1 为 nil）时被调用，BillingPrice 会空指针。
+func (a *App) PlanPricing() (PlanPricingBasis, bool) {
+	b := PlanPricingBasis{
+		Model:        canonFlash,
+		PeakShare:    planPeakShare(),
+		CacheHit:     planEstimateCacheHit,
+		OutputRatio:  planEstimateOutputRatio,
+		CacheDivisor: tokenPlanCacheDivisor,
+	}
+	pr := a.priceRuleNoCache(0, b.Model)
+	if pr == nil {
+		return b, false
+	}
+	b.PeakInput, b.PeakOutput, b.PeakCached = pr.PeakInput, pr.PeakOutput, pr.PeakCached
+	b.OffpeakInput, b.OffpeakOutput, b.OffpeakCached = pr.OffpeakInput, pr.OffpeakOutput, pr.OffpeakCached
+	b.HasOffpeak = pr.HasOffpeak
+	// 三档费率全为 0 说明这一行没配价（price_rules 的默认值），
+	// 下发它会让前端算出 0 单价——按「读不到」处理。
+	if b.PeakInput <= 0 && b.PeakOutput <= 0 && b.PeakCached <= 0 {
+		return b, false
+	}
+	return b, true
+}
+
+// PlanPricingMap 把 PlanPricing 结果转成可直接 apiOK 的 map（字段名即前端契约）
+//
+// 单独一个方法而不是让 handler 手写 map：字段名是前端契约（plan-pricing.js
+// 的 applyBasis 逐个读），写错一个键前端就静默退回旧常量——那正是本次
+// 要消灭的失败模式，所以只在**一个地方**拼这张表。
+func (b PlanPricingBasis) PlanPricingMap() map[string]any {
+	return map[string]any{
+		"model":         b.Model,
+		"peak":          map[string]any{"input": b.PeakInput, "output": b.PeakOutput, "cached": b.PeakCached},
+		"offpeak":       map[string]any{"input": b.OffpeakInput, "output": b.OffpeakOutput, "cached": b.OffpeakCached},
+		"has_offpeak":   b.HasOffpeak,
+		"peak_share":    b.PeakShare,
+		"cache_hit":     b.CacheHit,
+		"output_ratio":  b.OutputRatio,
+		"cache_divisor": b.CacheDivisor,
+	}
+}

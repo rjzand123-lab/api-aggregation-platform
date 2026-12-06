@@ -72,10 +72,27 @@ func (a *App) BillingGate(c *Client) *GateError {
 	// 与用户等级无关：付费用户的额度包用完了，同样该按他自己的设置处理。
 	// 差别只在**默认值**：所有密钥默认 stop（见 migrate_keyprefs.go），
 	// 所以免费用户天然「用完即停」，付费用户想继续花钱就自己打开开关。
-	if a.HasUsableTokenPlan(*c.UserID) {
+	// ## 2026-12-06 修：门的放行口径必须与**实际扣钱的通道**一致
+	//
+	// 旧实现只看「有没有可用包」就放行，完全不看通道会走哪条。于是：
+	//
+	//	TierLocked 密钥（通道=余额，语义是「别动我的包」）+ 有包
+	//	→ 门按包放行 → 请求成功 → 扣余额 → 余额为 0 时扣成负数
+	//
+	// 通道选余额、门却按包放行，两条规则各自都对，拼起来就是资损
+	// （与 2026-12-05 user 22 那次事故同一形态）。
+	//
+	// 现在直接用 PickBillingChannel 的结论：**通道是包、且包真的能用**才放行；
+	// 其余情况一律继续往下按余额判定。这样「门放行的理由」与「扣费的口袋」
+	// 永远是同一个，不会再出现两边各判一次的机会。
+	//
+	// 免费用户不受影响：他们的通道恒为 TokenPlan（见 PickBillingChannel ①），
+	// 只要有可用包就仍然放行。
+	channel := a.PickBillingChannel(c)
+	if channel == ChannelTokenPlan && a.HasUsableTokenPlan(*c.UserID) {
 		return nil
 	}
-	if c.GrantExhaustStop {
+	if c.GrantExhaustStop && !c.TierLocked {
 		return &GateError{
 			Code: 402,
 			Type: "grant_exhausted_stopped",

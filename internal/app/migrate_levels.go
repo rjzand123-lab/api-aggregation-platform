@@ -64,9 +64,11 @@ func (a *App) MigrateLevelCompact() (bool, int64, error) {
 		return false, 0, nil
 	}
 
-	// mydb.Pool.Exec 返回 (lastInsertID, rowsAffected, error) 三个值，
+	// mydb.Pool.Exec 返回 (rowsAffected, lastInsertID, error)，**affected 在前**。
 	// 与 database/sql 的两返回值不同——这里只需要 rowsAffected。
-	_, affected, err := a.DB.Exec(levelCompactSQL)
+	// 原注释把顺序写反，取值也随之写反：UPDATE 的 lastInsertID 恒为 0，
+	// 于是迁移日志里「改了几行」永远是 0。
+	affected, _, err := a.DB.Exec(levelCompactSQL)
 	if err != nil {
 		// 失败即中止且不写标记：下次启动重试（语句本身幂等）。
 		return true, 0, err

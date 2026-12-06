@@ -81,6 +81,10 @@ func (s *Scheduler) tick() {
 	s.maybeProbeFields()
 	s.maybeProbeInputBudget()
 	s.maybePayExpire()
+	// 发货崩溃恢复：补发「钱收了、货没发」的单（见 paydeliver_recover.go）。
+	// 必须排在 maybePayExpire 之后：关单/查单先把订单状态推进到位，
+	// 恢复只处理已经确认 PAID 的单，顺序反了会白扫一轮。
+	s.maybeDeliverRecover()
 	s.maybeFreeDaily()
 }
 

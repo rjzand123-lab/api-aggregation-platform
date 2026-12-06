@@ -73,82 +73,11 @@ func (s *Store) AddUsed(userID int, tokens int64) error {
 	return s.AddUsedTier(userID, tokens, -1)
 }
 
-// AddUsedTier 按档位匹配 + FIFO 扣减（tier<0 表示不限档位）
-//
-// 与 AddUsed 的关系：AddUsed 是它的「不限档位」快捷方式，保留原签名
-// 以免动到 20+ 处既有调用点；计费链路走本函数。
-func (s *Store) AddUsedTier(userID int, tokens int64, tier int) error {
-	if s.DB == nil || userID <= 0 || tokens <= 0 {
-		return nil
-	}
-	now := s.now()
-	gs := s.GetSet(userID)
-	act := grantFilterByTier(gs.Active(now), tier)
-	if len(act) == 0 {
-		return nil
-	}
-
-	left := tokens
-	for _, g := range act {
-		if left <= 0 {
-			break
-		}
-		take := left
-		if g.TokenLimit > 0 {
-			// 有限量：最多扣到本批上限，剩余的量给下一批
-			rem := g.TokenLimit - g.TokenUsed
-			if rem <= 0 {
-				continue
-			}
-			if take > rem {
-				take = rem
-			}
-		}
-		if _, _, err := s.DB.Exec(
-			"UPDATE user_extra_grant_batches SET token_used = token_used + ? WHERE id = ?",
-			take, g.ID); err != nil {
-			return err
-		}
-		left -= take
-	}
-	// 全部批次都已满（理论上不该走到这，因为 Actiive 已滤掉用尽的）：
-	// 剩下的量没有归属，直接丢弃 —— 额度用尽后的调用由下一次请求拦截，
-	// 本次已经发出去了无法取消，多记也没地方记。
-	s.Invalidate(userID)
-	return nil
-}
-
-// grantFilterByTier 过滤出「覆盖指定档位」的批次（tier<0 = 不过滤）
-//
-// 判据是 `TierMask & (1<<tier) != 0`：一份包声明自己开放哪些档位，
-// 只有这次调用落在它开放的档位里，才该由它买单。
-//
-// ## 为什么不是「取最高档匹配」
-//
-// 有人会想「调高级就该扣开高级的那份包」，但一份包可能同时开
-// bit0|bit1|bit2（历史数据与管理员手发都可能有）。按「包含该档」判定
-// 天然支持这种多档包，且不需要额外定义「包的有效档位」。
-//
-// ## 为什么不过滤 kind（赠送 vs 付费）
-//
-// 赠送包与付费包在**计费上完全等价**（差别只在限速，见 grantset_tier.go）。
-// 这里按档位匹配就够了；再加 kind 过滤会让「管理员发的赠送高级量包」
-// 永远扣不到，等于白送。
-func grantFilterByTier(list []*Grant, tier int) []*Grant {
-	if tier < 0 {
-		return list
-	}
-	bit := 1 << uint(tier)
-	out := make([]*Grant, 0, len(list))
-	for _, g := range list {
-		if g != nil && g.TierMask&bit != 0 {
-			out = append(out, g)
-		}
-	}
-	return out
-}
 
 // SetUsedBatch 直接设置**指定批次**的已用量（人工校正）
+//
+// 正常消耗走 ConsumeTier 的 FIFO 原子认领；这个入口用于「把额度改成
+// 已用尽」这种人工操作（UpdateBatch 刻意不覆盖 token_used）。
 func (s *Store) SetUsedBatch(userID, batchID int, used int64) error {
 	if s.DB == nil || userID <= 0 || batchID <= 0 {
 		return nil

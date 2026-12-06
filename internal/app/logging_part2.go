@@ -75,7 +75,14 @@ func (a *App) LogRequest(p LogParams) int64 {
 		return 0
 	}
 
-	insertID, _, err := a.DB.Exec(
+	// mydb.Pool.Exec 的返回顺序是 (affected, lastInsertID, err)。
+	//
+	// **2026-12-06 修**：这里原写作 `insertID, _, err :=`，于是 insertID 拿到的
+	// 是「影响行数」——INSERT 恒为 1。后果是连锁的：
+	//   request_logs.cost 回写永远 UPDATE id=1（行不存在）→ 全库 cost=0；
+	//   balance_logs.request_log_id 全为 1 → 流水与日志彻底对不上。
+	// 生产库实测：20513 笔流水 request_log_id 全部 = 1，request_logs 主键已到 90579。
+	_, insertID, err := a.DB.Exec(
 		`INSERT INTO request_logs
 			(client_key_id, source_id, source_key_id, source_key_note, model, stream, status,
 			 status_code, response_ms, ttft_ms, prompt_chars, error_message,

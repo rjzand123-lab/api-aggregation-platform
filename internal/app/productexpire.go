@@ -142,9 +142,11 @@ func (a *App) closeExpiredOrder(orderID int, outTradeNo, productID string) bool 
 	// 商品可能已被删除（ProductReturnStock 影响 0 行），那是正常情况：
 	// 库存随商品一起消失了，没有「还回去」的对象。
 	if pid := AtoiSafe(productID); pid > 0 {
-		if _, rerr := a.ProductReturnStock(pid); rerr != nil {
-			log.Printf("pay: 订单 %s 超时归还库存失败 product_id=%d: %v",
-				outTradeNo, pid, rerr)
+		// 走按订单幂等的归还：建单失败与超时关单可能并发碰同一笔单，
+		// 直接调 ProductReturnStock 会让一份货被还两次（库存虚增）。
+		if !a.ProductReleaseOrderStock(orderID, pid) {
+			log.Printf("pay: 订单 %s 的库存未归还（已归还过或商品已删除）product_id=%d",
+				outTradeNo, pid)
 		}
 	}
 	return true

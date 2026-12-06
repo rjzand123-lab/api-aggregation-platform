@@ -21,6 +21,24 @@ const (
 	PayStatusFailed   = "FAILED"
 )
 
+// 人工复核标记（pay_orders.review_state 的取值）
+const (
+	// ReviewPaidLocalClosed 平台报已付，但本地订单已是 CLOSED/FAILED
+	//
+	// 典型成因：关单任务与到账回调并发。关单先成功 → 本地 CLOSED，
+	// 随后查单拿到平台的 PAID。此时既不能自动入账（可能已人工补过），
+	// 也不能只打日志（第二天没人知道），必须落库并可筛选。
+	ReviewPaidLocalClosed = "PAID_LOCAL_CLOSED"
+)
+
+// 库存占用状态（pay_orders.stock_state 的取值）
+const (
+	// StockStateReserved 下单时已占用一份库存
+	StockStateReserved = "RESERVED"
+	// StockStateReleased 库存已归还（建单失败 / 超时关单）
+	StockStateReleased = "RELEASED"
+)
+
 // errPayAmountMismatch 金额不一致（平台返回的实付金额与我方订单对不上）
 //
 // 单独一个错误值而不是每次 new：调用方（回调与轮询）需要把「金额不符」
@@ -155,6 +173,29 @@ type PayOrder struct {
 	// 非 nil 时 pay_url 恒为空串——没有可扫的码，前端必须调起微信支付，
 	// 不能再渲染二维码。它不参与入账判定（入账仍只看平台查单的 PAID）。
 	JSAPI *PayJSAPIParams
+	// —— 发货快照（2026-12-06）——
+	//
+	// 下单时把「决定发什么货」的商品字段抄进订单行，发货时优先用快照。
+	// 否则管理员在付款前改了商品（改额度量/改档位/改有效期），用户拿到的
+	// 货就与他付款时看到的成交条件不一致，且事后无法证明当时卖的是什么。
+	//
+	// HasSnapshot=false 表示历史订单（快照列为 NULL），发货侧回退到按
+	// ProductID 回查商品，与改造前行为一致。
+	HasSnapshot    bool
+	ProductKind    string
+	SnapTierMask   int
+	SnapTokenLimit int64
+	SnapExpireDays int
+	// ReviewState 人工复核标记（空 = 无需复核）
+	//
+	// 平台报 PAID 但本地已 CLOSED/FAILED 时置为 ReviewPaidLocalClosed：
+	// 钱确实收了、货没发，必须留下可查询的锚点，而不是只打一行日志。
+	ReviewState string
+	// StockState 库存占用状态（RESERVED / RELEASED / 空=历史单或未挂商品）
+	//
+	// 归还库存前先做一次条件 UPDATE 抢占该状态，只有抢到的那一方才真正
+	// 把货还回货架——建单失败与超时关单并发时，旧实现会把一份货还两次。
+	StockState string
 	// ProductID 买的商品 id（空串 = 自定义金额充值，不挂商品）
 	//
 	// 存字符串而不是 int：pay_orders.product_id 是历史遗留的 varchar(64)

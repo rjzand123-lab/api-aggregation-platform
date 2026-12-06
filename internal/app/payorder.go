@@ -84,6 +84,25 @@ func (a *App) CreatePayOrderFull(userID, amount int, subject, notifyURL, appType
 // productID 为空串表示「自定义金额充值」（不挂商品）；非空时它是商品 id 的
 // 字符串形式，落进 pay_orders.product_id，供超时归还在关单时找回库存对象。
 func (a *App) newPayOrderRow(userID, amount int, subject, productID string) (*PayOrder, error) {
+	return a.newPayOrderRowSnap(userID, amount, subject, productID, nil)
+}
+
+// productSnapshot 下单时的商品发货条件快照（见 migrate_ordersnapshot.go）
+//
+// 只抄「决定发什么货」的字段，不抄价格：价格已经体现在 amount 列里，
+// 再抄一份就成了两处真相，日后对账不知道该信哪个。
+type productSnapshot struct {
+	Kind       string
+	TierMask   int
+	TokenLimit int64
+	ExpireDays int
+}
+
+// newPayOrderRowSnap 落一条 CREATED 记录，可带商品发货快照
+//
+// snap 为 nil 表示「自定义金额充值」或历史调用点：此时不写快照列，
+// 发货侧按 product_id 回查商品，与改造前完全一致。
+func (a *App) newPayOrderRowSnap(userID, amount int, subject, productID string, snap *productSnapshot) (*PayOrder, error) {
 	subject = strings.TrimSpace(subject)
 	if userID <= 0 {
 		return nil, payUserErr("未登录")
@@ -127,12 +146,35 @@ func (a *App) newPayOrderRow(userID, amount int, subject, productID string) (*Pa
 	// （订单 293 卡了 21 小时的成因）。这里先按 payExpireFallback 写一个确定
 	// 的过期时刻，requestPayOrder 拿到平台更晚的时间会覆盖它。
 	order.ExpireAt = a.Now().Add(payExpireFallback).Format("2006-01-02 15:04:05")
+	// 库存状态与商品快照一起落库（2026-12-06）
+	//
+	// stock_state 建单时就写 RESERVED（调用方已扣过库存），而不是等关单时
+	// 再补：否则「建单失败归还」与「超时关单归还」两条路径都会看到空状态，
+	// 各还一次，把一份货还成两份（库存虚增 → 后续超卖）。
+	var (
+		kindCol, tierCol, tokenCol, expCol any
+	)
+	if snap != nil {
+		kindCol, tierCol = snap.Kind, snap.TierMask
+		tokenCol, expCol = snap.TokenLimit, snap.ExpireDays
+	}
+	// stock_state 是 NOT NULL 列（DDL 默认 ''），**绝不能写 NULL**（2026-12-06 修）
+	//
+	// 实测：自定义金额充值（productID 为空）时旧代码写 nil，MySQL 直接报
+	//   1048 Column 'stock_state' cannot be null
+	// 于是**所有充值单都建不出来**，用户点「充值」只会看到「创建订单失败」。
+	// 这是加列时最容易踩的一脚：默认值 '' 看起来像可空，实际 NOT NULL。
+	//
+	// 语义上 '' 就表示「这笔单不涉及库存」（充值单没有库存对象），
+	// 与「RELEASED（占用过又归还）」必须区分开——后者才参与归还判据。
+	stockState := any("")
+	if productID != "" {
+		stockState = StockStateReserved
+	}
 	// 唯一键冲突只可能是随机串撞了（12 位十六进制 = 48 位随机），直接报错让人重试，
 	// 不要「换个号重试」——那会把一次异常掩盖成偶发成功
-	if _, _, err := a.DB.Exec(
-		"INSERT INTO pay_orders (out_trade_no, user_id, amount, subject, product_id, status, expire_at) VALUES (?,?,?,?,?,?,?)",
-		order.OutTradeNo, order.UserID, order.Amount, order.Subject,
-		nilIfEmpty(productID), order.Status, order.ExpireAt); err != nil {
+	//
+	if err := a.insertPayOrder(order, productID, stockState, kindCol, tierCol, tokenCol, expCol); err != nil {
 		return nil, payUserErr("创建订单失败，请稍后重试")
 	}
 	return order, nil
@@ -144,14 +186,11 @@ func (a *App) PayOrderByNo(outTradeNo string) (*PayOrder, error) {
 	}
 	// product_id 必须读出来：入账后的发货分支（productdeliver.go）靠它
 	// 决定发什么货。漏读的表现是「买了高级月卡只充了余额」，且不报任何错。
-	row, err := a.DB.QueryRow(
-		"SELECT id, out_trade_no, order_no, user_id, amount, pay_amount, subject, status, pay_url, product_id "+
-			"FROM pay_orders WHERE out_trade_no = ? LIMIT 1",
-		outTradeNo)
+	row, err := a.selectPayOrderByNo(outTradeNo)
 	if err != nil || row == nil {
 		return nil, nil
 	}
-	return &PayOrder{
+	order := &PayOrder{
 		ID:         int64(intOf(row, "id")),
 		OutTradeNo: strOf(row, "out_trade_no"),
 		OrderNo:    strOf(row, "order_no"),
@@ -165,5 +204,18 @@ func (a *App) PayOrderByNo(outTradeNo string) (*PayOrder, error) {
 		Status:     strOf(row, "status"),
 		PayURL:     strOf(row, "pay_url"),
 		ProductID:  strOf(row, "product_id"),
-	}, nil
+		ReviewState: strOf(row, "review_state"),
+		StockState:  strOf(row, "stock_state"),
+	}
+	// 快照列可能为 NULL（历史订单）：用 NULL 判断而不是「值是否为 0」，
+	// 因为 token_limit=0 是合法值（不限量），拿 0 当「没有快照」会把它
+	// 误判成历史单，转而按当前商品配置发货。
+	if kind, ok := row["product_kind"]; ok && kind != nil {
+		order.HasSnapshot = true
+		order.ProductKind = strOf(row, "product_kind")
+		order.SnapTierMask = intOf(row, "snap_tier_mask")
+		order.SnapTokenLimit = int64Of(row, "snap_token_limit")
+		order.SnapExpireDays = intOf(row, "snap_expire_days")
+	}
+	return order, nil
 }

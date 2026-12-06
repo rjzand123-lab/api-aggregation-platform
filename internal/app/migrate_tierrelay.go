@@ -36,7 +36,10 @@ func (a *App) MigrateTierRelayToMax() (bool, int64, error) {
 	}
 
 	// 数据改完才落标记：写标记失败不影响正确性（下次重跑命中 0 行）。
-	_, affected, err := a.DB.Exec("UPDATE api_sources SET tier = ? WHERE tier = ?", TierMax, TierRelay)
+	// 返回顺序是 (affected, lastInsertID, err)：affected 在前。
+	// 原写作 `_, affected` 取到的是 lastInsertID（UPDATE 恒为 0），
+	// 于是「改写了几行」永远报 0，迁移是否真的动过数据无从判断。
+	affected, _, err := a.DB.Exec("UPDATE api_sources SET tier = ? WHERE tier = ?", TierMax, TierRelay)
 	if err != nil {
 		return true, 0, err
 	}

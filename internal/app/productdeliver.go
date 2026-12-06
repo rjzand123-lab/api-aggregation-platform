@@ -47,11 +47,14 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 	if a == nil || a.DB == nil || order == nil || order.UserID <= 0 {
 		return
 	}
-	product, missing := a.orderProduct(order)
+	product, missing := a.effectiveOrderProduct(order)
 	if product == nil {
 		// 两种「没有商品」：没挂商品 = 自定义金额充值（正常路径，保持原行为）；
 		// 挂了但查不到 = 商品在付款后被删（异常，钱不能凭空消失）。
-		a.creditOrderToBalance(order)
+		if err := a.creditOrderToBalance(order); err != nil {
+			a.deliverNeedManual(order, "充值入账失败："+err.Error()+"（需补发余额）")
+			return
+		}
 		if missing {
 			// 已按充值兜底，钱没丢；标记只为让人确认「这样处理对不对」，
 			// 所以原因里必须写明已充余额，否则人工可能再补一份 → 双重补偿。
@@ -71,7 +74,12 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 		//
 		// 顺带避免一个提权路径：提等级会让 resolveKeyCreatePerms 允许他
 		// 新建一把能勾高档位的密钥，从而绕过「只有免费包 → 锁初级档」。
-		a.creditOrderToBalance(order)
+		if err := a.creditOrderToBalance(order); err != nil {
+			// 余额没充上：标成需人工补发。绝不能标 DELIVERED——
+			// 那会让「钱收了、余额没到」变成一件看不见的事。
+			a.deliverNeedManual(order, "充值入账失败："+err.Error()+"（需补发余额）")
+			return
+		}
 		a.markDeliver(order, DeliverStateDone)
 	case ProductKindTier:
 		// 档位月卡：发 user_tier_plans 一行，**不发额度包**。
@@ -108,7 +116,11 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 	default:
 		// kind 是发货分支的唯一依据，出现未知值说明数据被改脏。
 		// 钱已经收了，先按充值兜底（至少钱不丢），再标记人工。
-		a.creditOrderToBalance(order)
+		if err := a.creditOrderToBalance(order); err != nil {
+			a.deliverNeedManual(order, "未知商品类型 "+product.Kind+" 且充值兜底失败："+
+				err.Error()+"（需人工核对）")
+			return
+		}
 		a.deliverNeedManual(order, "未知商品类型 "+product.Kind+"（已按充值兜底，勿重复补发）")
 	}
 }

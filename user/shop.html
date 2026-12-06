@@ -89,12 +89,14 @@
 <!-- 额度包说明与价格对照：回答「买了包为什么还扣钱」（不扣）
      与「这个包为什么这么贵」（附可自己验算的算式） -->
 <!-- 定价换算纯函数：与后台共用同一套公式 -->
-<script src="/static/js/plan-pricing.js?v=68e76f67"></script>
-<script src="/static/js/user-shop-plan-note.js?v=0f89eb6d"></script>
+<script src="/static/js/plan-pricing.js?v=add706fe"></script>
+<!-- 说明卡的算式区（拆出，见文件头）：只负责把中间结果摊开给用户复算 -->
+<script src="/static/js/user-shop-plan-note-calc.js?v=f570270f"></script>
+<script src="/static/js/user-shop-plan-note.js?v=796a1d9e"></script>
 <!-- 定价变更弹窗：首次进额度包 TAB 弹一次，已读存服务端（Redis）+ localStorage 兜底 -->
 <script src="/static/js/user-pricing-notice.js?v=2456355c"></script>
 <!-- 站内公告：强制确认的弹窗、普通通知的顶部横幅 -->
 <script>if (window.UserAnnouncements) window.UserAnnouncements.load();</script>
-<script src="/static/js/user-shop-page.js?v=655d3075"></script>
+<script src="/static/js/user-shop-page.js?v=6b684471"></script>
 </body>
 </html>

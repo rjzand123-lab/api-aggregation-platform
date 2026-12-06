@@ -177,6 +177,15 @@ func (a *App) settlePaidOrder(order *PayOrder, platformOrderNo string) error {
 	if affected != 1 {
 		// 影响 0 行 = 这笔已经入过账（或状态已不是 CREATED）。
 		// 对平台而言这是成功，回 success 让它别再重试。
+		//
+		// 但「已入过账」不等于「已发过货」：上一次可能在入账与发货之间
+		// 崩了（见 paydeliver_recover.go 文件头）。所以这里补一次单订单
+		// 恢复——重复回调因此成为一条**安全的**补救入口。
+		//
+		// 安全性来自 recoverOneDeliver 自己：它复核 deliver_state、租约、
+		// 发货记录三重条件，不符合就什么都不做。绝不在这里重跑
+		// deliverPaidOrder——那等于绕过所有闸门。
+		a.recoverOneDeliver(order.OutTradeNo)
 		return nil
 	}
 	// 发货按商品类型走（productdeliver.go）：充值只加余额，档位包/额度包
@@ -185,10 +194,14 @@ func (a *App) settlePaidOrder(order *PayOrder, platformOrderNo string) error {
 	// **必须在上面的条件 UPDATE 影响 1 行之后**：那条 UPDATE 是唯一的幂等闸，
 	// 把发货放在它之前（或另开一条入账路径）等于给重复发货开后门。
 	//
-	// deliverPaidOrder 刻意不返回错误：钱已到账，此时报错会让平台重试回调，
-	// 而重试会因为订单已是 PAID 被跳过 —— 反而永远发不出去。失败由它自己
-	// 记醒目日志并把订单标成需人工补发。
-	a.deliverPaidOrder(order)
+	// deliverPaidOrderGuarded 刻意不返回错误：钱已到账，此时报错会让平台重试
+	// 回调，而重试会因为订单已是 PAID 被跳过 —— 反而永远发不出去。失败由它
+	// 自己记醒目日志并把订单标成需人工补发。
+	//
+	// 用带闸门的版本而不是 deliverPaidOrder：闸门会给这一单登记唯一发货记录
+	// 并占租约，万一本次执行途中崩溃，下一轮恢复才分得清「没开始」与
+	// 「可能发了一半」（见 paydeliver_guard.go）。
+	a.deliverPaidOrderGuarded(order)
 	log.Printf("pay: 入账成功 user_id=%d out_trade_no=%s amount_fen=%d product_id=%s",
 		order.UserID, order.OutTradeNo, order.Amount, order.ProductID)
 	return nil

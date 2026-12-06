@@ -103,6 +103,13 @@ func (s *Server) payOrderFilter(r *http.Request) (string, []any) {
 			cond = append(cond, "deliver_state = ''")
 		}
 	}
+	// review=1 只看「平台已付但本地已关单/失败」的单（2026-12-06）
+	//
+	// 这类单是钱收了、货没发，且不会自动恢复——必须让运营能一眼筛出来，
+	// 否则它只存在于一行日志里，第二天就没人知道有这回事。
+	if q.Get("review") == "1" {
+		cond = append(cond, "review_state <> ''")
+	}
 	if days := app.AtoiSafe(q.Get("days")); days > 0 {
 		if days > 365 {
 			days = 365

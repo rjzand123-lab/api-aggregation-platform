@@ -6,6 +6,8 @@
 // 「售罄」，也可能是「商品被删了」，两者的用户提示完全不同。
 package app
 
+import "log"
+
 // ProductTakeStock 下单时原子扣减一份库存
 //
 // SQL 里的 WHERE stock > 0 是**唯一的并发安全点**：
@@ -33,6 +35,39 @@ func (a *App) ProductTakeStock(productID int) (int64, error) {
 // WHERE sold > 0 是幂等的第二道闸：即使调用方因为重试逻辑重复归还，
 // sold 减到 0 之后条件不再成立，库存不会被凭空加出来。
 // 但真正的幂等保证在调用方（pay_orders 的状态条件），这里只兜底。
+// ProductReleaseOrderStock 按订单归还库存，**每笔订单最多还一次**
+//
+// 旧实现由调用方各自判断「该不该还」：建单失败还一次、超时关单还一次。
+// 两条路径并发时（用户点了续付/取消，恰好这一轮关单任务也扫到同一笔）
+// 都会看到 CREATED 已变成终态而各还一次——一份货还成两份，库存虚增，
+// 后续就会超卖。
+//
+// 这里把判据落在订单行上：先用带条件的 UPDATE 把 stock_state 从
+// RESERVED 抢成 RELEASED，只有抢到（影响 1 行）的那一方才真正动库存。
+// 历史订单（stock_state 为空）同样允许抢一次，因此存量单仍能正常归还。
+//
+// 返回 true 表示本次真的归还了。
+func (a *App) ProductReleaseOrderStock(orderID int, productID int) bool {
+	if a == nil || a.DB == nil || orderID <= 0 || productID <= 0 {
+		return false
+	}
+	affected, _, err := a.DB.Exec(
+		"UPDATE pay_orders SET stock_state = ? WHERE id = ? AND stock_state <> ?",
+		StockStateReleased, orderID, StockStateReleased)
+	if err != nil || affected != 1 {
+		return false
+	}
+	if _, rerr := a.ProductReturnStock(productID); rerr != nil {
+		// 状态已置为 RELEASED 但库存没还上：把它改回 RESERVED 让下一轮重试，
+		// 否则这份货永久锁死且再没有路径会碰它。
+		log.Printf("pay: 订单 %d 归还库存失败 product_id=%d: %v", orderID, productID, rerr)
+		a.DB.Exec("UPDATE pay_orders SET stock_state = ? WHERE id = ? AND stock_state = ?",
+			StockStateReserved, orderID, StockStateReleased)
+		return false
+	}
+	return true
+}
+
 func (a *App) ProductReturnStock(productID int) (int64, error) {
 	if a == nil || a.DB == nil || productID <= 0 {
 		return 0, nil

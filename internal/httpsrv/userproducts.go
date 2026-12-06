@@ -42,24 +42,24 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 		}
 	}
 	return map[string]any{
-		"id":        p.ID,
-		"name":      p.Name,
-		"kind":      p.Kind,
-		"channel":   channel,
-		"billing":   billing,
-		"price_fen": p.PriceFen,
-		"pay_fen":   payFen,
-		"stock":     p.Stock,
-		"sold":      p.Sold,
-		"expire_days": p.ExpireDays,
-		"tier_mask":   p.TierMask,
-		"token_limit": p.TokenLimit,
-		"unit_price":  unit,
-		"payg_unit_price": paygUnit,
-		"save_percent":    savePct,
+		"id":                 p.ID,
+		"name":               p.Name,
+		"kind":               p.Kind,
+		"channel":            channel,
+		"billing":            billing,
+		"price_fen":          p.PriceFen,
+		"pay_fen":            payFen,
+		"stock":              p.Stock,
+		"sold":               p.Sold,
+		"expire_days":        p.ExpireDays,
+		"tier_mask":          p.TierMask,
+		"token_limit":        p.TokenLimit,
+		"unit_price":         unit,
+		"payg_unit_price":    paygUnit,
+		"save_percent":       savePct,
 		"raw_token_estimate": int64(float64(p.TokenLimit) * app.PlanRawTokenEstimate()),
-		"remark":   p.Remark,
-		"sold_out": p.Stock <= 0,
+		"remark":             p.Remark,
+		"sold_out":           p.Stock <= 0,
 	}
 }
 
@@ -125,15 +125,27 @@ func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request, uid 
 	//
 	// 命中率与倍数都取自 app 包，**不在这里写死**：写死的话改了估算参数
 	// 页面说明就会与实际算额度用的口径不一致，而用户正是按这行说明复算的。
+	estimate := map[string]any{
+		"cache_hit":    app.PlanEstimateCacheHit(),
+		"raw_per_bill": app.PlanRawTokenEstimate(),
+		"note": "额度按「计费 token」计：未命中输入 + 输出 + 缓存命中/10。" +
+			"按该命中率估算，1 计费 token 约合 " +
+			strconv.FormatFloat(app.PlanRawTokenEstimate(), 'f', 2, 64) +
+			" 个原始 token。",
+	}
+	// 定价基准一并下发（2026-12-06）：前端 plan-pricing.js 曾把 Flash 峰谷价
+	// 写死在源码里，改价后漂移 15.4%。现在价格只从后端来——同一份数据
+	// 也由 ?route=plan_pricing 提供，这里顺手带上省掉一次请求。
+	//
+	// 读不到费率时**不加这个键**：前端 setBasis 拿到 undefined 会走降级，
+	// 比下发一个 available=false 的空壳更省事，也避免两处契约分叉。
+	if basis, ok := s.App.PlanPricing(); ok {
+		estimate["pricing"] = basis.PlanPricingMap()
+		estimate["pricing"].(map[string]any)["available"] = true
+		estimate["pricing"].(map[string]any)["flash_unit_price"] = app.PlanBaselineUnitPrice(basis)
+	}
 	apiOK(w, map[string]any{
-		"items": items,
-		"estimate": map[string]any{
-			"cache_hit":    app.PlanEstimateCacheHit(),
-			"raw_per_bill": app.PlanRawTokenEstimate(),
-			"note": "额度按「计费 token」计：未命中输入 + 输出 + 缓存命中/10。" +
-				"按该命中率估算，1 计费 token 约合 " +
-				strconv.FormatFloat(app.PlanRawTokenEstimate(), 'f', 2, 64) +
-				" 个原始 token。",
-		},
+		"items":    items,
+		"estimate": estimate,
 	})
 }
