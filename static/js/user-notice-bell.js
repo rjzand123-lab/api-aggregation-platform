@@ -64,9 +64,7 @@ window.NoticeBell = (() => {
 
   /** 面板 HTML */
   function panelHTML() {
-    const body = items.length
-      ? items.map(itemHTML).join('')
-      : '<div class="nb-empty">暂时没有通知</div>';
+    const body = items.length ? items.map(itemHTML).join('') : '<div class="nb-empty">暂时没有通知</div>';
     return '<div class="nb-panel">'
       + '<div class="nb-head">'
       + '<b>通知</b>'
@@ -76,7 +74,7 @@ window.NoticeBell = (() => {
       + '</div>';
   }
 
-  /** 详情弹窗：正文可能几百字，单独一个函数便于与列表逻辑分开看 */
+  /** 详情弹窗 */
   function showDetail(a) {
     const m = levelMeta(a.level);
     const close = App.modal(
@@ -162,7 +160,7 @@ window.NoticeBell = (() => {
 
   /** 拉数据 */
   function load() {
-    if (!window.Api || !Api.call) return;
+    if (!window.Api || !Api.call) { if (window.__noticeDebug) console.warn('[notice] load 时 Api 未就绪'); return; }
     Api.call('/api/user.php?route=user_announcement_history')
       .then(d => {
         items = (d && Array.isArray(d.items)) ? d.items : [];
@@ -175,6 +173,7 @@ window.NoticeBell = (() => {
   /** 注入铃铛按钮（插在主题切换按钮前） */
   function boot() {
     const host = document.querySelector('.maintop-right');
+    if (window.__noticeDebug) console.info('[notice] boot；host=', !!host);
     if (!host || document.getElementById('notice-bell')) return;
     const btn = document.createElement('button');
     btn.type = 'button';
