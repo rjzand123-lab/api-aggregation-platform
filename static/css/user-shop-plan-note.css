@@ -105,8 +105,83 @@
   background: rgba(217, 119, 6, .12);
 }
 
+/* 三项独立扣减说明块（user-shop-plan-parts.js）
+   与 .pn-table 分开命名：那是「买包 vs 按量」的对照表，行数随商品变；
+   这是固定的三行单价表，不该跟着商品的样式调整而变。 */
+.pn-parts { margin: 4px 0 0; }
+.pn-part-table {
+  width: 100%;
+  margin: 8px 0 10px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  /* 三行固定内容，不做横向滚动：滚动条在这种小表上只是噪音 */
+  table-layout: fixed;
+}
+.pn-part-table th,
+.pn-part-table td {
+  padding: 7px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line-soft);
+}
+.pn-part-table th {
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+.pn-part-table td { color: var(--ink); }
+.pn-part-table tbody tr:last-child td { border-bottom: 0; }
+/* 第一列放分项名，宽度固定；两个数字列右对齐（见 .pn-num） */
+.pn-part-table th:first-child,
+.pn-part-table td:first-child { width: 38%; }
+
 /* 窄屏：表格横向滚动而不是压缩换行（压缩后数字对不齐更难读） */
 @media (max-width: 640px) {
   .pn-card { padding: 14px 14px; }
   .pn-table { display: block; overflow-x: auto; white-space: nowrap; }
+  /* 单价表列少，压得下；只有分项名可能折行 */
+  .pn-part-table th:first-child,
+  .pn-part-table td:first-child { width: 34%; }
+}
+
+/* ============================================================
+   三项独立扣减说明块（user-shop-plan-parts.js，2026-12-06）
+
+   为什么单独一组：它讲「额度怎么分配、哪项先耗尽」，与说明卡其余
+   三块（讲金额）不是同一类信息，需要自己的表格样式。
+
+   表格用 inline-block 宽度自适应而不是 100%：三项名 + 两个数字列，
+   撑满整卡会让数字离标签太远，扫读时容易串行。
+   ============================================================ */
+.pn-parts { margin-top: 8px; }
+.pn-parts p { margin: 6px 0; }
+.pn-parts > p:first-child { margin-top: 0; }
+
+.pn-part-table {
+  margin: 10px 0 8px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  width: 100%;
+  max-width: 420px;
+}
+.pn-part-table th,
+.pn-part-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+}
+.pn-part-table th {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--ink-faint, var(--ink-dim));
+  border-bottom-width: 1px;
+}
+.pn-part-table tr:last-child td { border-bottom: 0; }
+
+/* 数字列右对齐 + 等宽：三项单价量级差 176 倍，右对齐才能按小数点扫 */
+.pn-part-table .pn-num {
+  text-align: right;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

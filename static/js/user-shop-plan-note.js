@@ -1,6 +1,5 @@
 /* ============================================================
-   用户端 · 额度包（Token Plan）说明与价格对照
-   （user-shop-plan-note.js）
+   用户端 · 额度包（Token Plan）说明卡（user-shop-plan-note.js）
 
    ## 为什么需要这个组件（2026-12-06）
 
@@ -13,15 +12,25 @@
 
    光写「按实价累计」没人看得懂，必须把算式摊开。
 
-   ## 价格从哪来（2026-12-06 改造）
+   ## 三项独立扣减（2026-12-06 重写）
 
-   旧版本转发 plan-pricing.js 的 PEAK/OFF 常量，而那两个常量是写死的
-   Flash 旧价（1.6/6.4/0.032）。price_rules 改成八折后，卡片上的数字
-   与实际扣费漂移 15.4%。
+   包已改为**分项额度**：命中输入 / 未命中输入 / 输出 各一份额度，
+   独立扣减，任一项用完即停，三项之间不能互相挪用。
 
-   现在全部取自 plan-pricing.js 的 currentBasis()，而它又由后端
-   GET ?route=plan_pricing 下发（见 app/planpricing.go）。
-   本文件**不含任何价格数字**。算式区在 user-shop-plan-note-calc.js。
+   所以第 3 块整体换了口径。旧文案是「计费 token = 未命中输入 + 输出
+   + 缓存 / 10」——那是单列时代的三项折一，留着会让用户以为额度是
+   一个大池子，用完一项还能从别的项里借。第 1、3、4 块里所有
+   「总额度」式表述也同步改了：任何合计数字都只在基准成色
+   （90% / 8.5% / 1.5%）下成立，纯输出场景只剩 1.5%。
+
+   ## 三个协作模块（都拆出去了，理由见各文件头）
+
+     user-shop-plan-parts.js  三项说明 + Plan 分项售价（产品定价常量）
+     user-shop-plan-calc.js   按量付费的算式区（价格由后端下发）
+     user-shop-plan-table.js  买包 vs 按量对照表
+
+   本文件只拼卡片骨架。按量挂牌价由后端 GET ?route=plan_pricing 下发
+   （见 app/planpricing.go），本文件不含任何按量价格数字。
 
    ## 基准未就绪时怎么办
 
@@ -29,14 +38,12 @@
    user-shop-page.js 在渲染前 await；网络失败时降级态才是正确行为
    （宁可不展示，不给错数）。
 
-   依赖：window.WalletCtx（T）、window.PlanPricing、
-         window.ShopPlanNoteCalc、common.js（Api）
+   依赖：window.WalletCtx（T）、window.PlanPricing、window.ShopPlanParts、
+         window.ShopPlanNoteCalc、window.ShopPlanTable、common.js（Api）
    ============================================================ */
 'use strict';
 
 window.ShopPlanNote = (() => {
-  const { T } = window.WalletCtx;
-
   // 公式与基准都委托给 plan-pricing.js：
   // 后台建包按 A 算、用户端按 B 显示，两者漂移后用户按页面上的算式
   // 验算会与真实扣费对不上，信任一次性崩塌。
@@ -69,77 +76,27 @@ window.ShopPlanNote = (() => {
     return loading;
   }
 
-  /** 金额格式化（分 → 元） */
-  function yuan(fen) {
-    return (fen / 100).toFixed(2);
-  }
-
-  /** 数字千分位 */
-  function num(n) {
-    return Math.round(n).toLocaleString('en-US');
-  }
-
   /**
-   * 单个商品「买包 vs 按量」的对照数据
+   * 第 3 块的「三项独立扣减」说明（2026-12-06 重写）
    *
-   * @param {object} p 商品（需 price_fen 与 token_limit）
-   */
-  function compare(p) {
-    const priceFen = +p.price_fen || 0;
-    const tokens = +p.token_limit || 0;
-    const payg = P ? P.paygPerMillionBilling() : 0;
-    if (!priceFen || !tokens || !payg) return null;
-    // 同样的钱走按量，能拿到多少计费 token
-    const paygTokens = (priceFen / 100) / payg * 1e6;
-    return { priceFen: priceFen, tokens: tokens, paygTokens: paygTokens, diff: tokens / paygTokens - 1 };
-  }
-
-  /**
-   * 价格对照表的 HTML
+   * 原文案是「计费 token = 未命中输入 + 输出 + 缓存 / 10」——旧的单列口径。
+   * 现在三项各自独立扣减、任一项用完即停，那个公式已经不成立，留着会让
+   * 用户以为三项可以互相挪用（实际那一下就被拦住）。
    *
-   * @param {Array} items 商品列表（只取额度包，即带 token_limit 的）
+   * 正文与单价表在 user-shop-plan-parts.js：这里只做委托，
+   * 模块缺失时给一句可读的降级文案而不是空白。
    */
-  function tableHTML(items) {
-    const rows = (items || []).map(p => {
-      const c = compare(p);
-      if (!c) return '';
-      // 「多 43% 的量」与「便宜 30%」是同一件事的两种说法
-      // （数量比 = 1/单价比）。只给一个数字用户会怀疑，
-      // 两个都给才对得上他自己按单价算的结果。
-      const pct = Math.round(c.diff * 100);
-      const tag = pct >= 0
-        ? '<span class="pn-badge pn-good">多 ' + pct + '% 的量</span>'
-        : '<span class="pn-badge pn-warn">少 ' + Math.abs(pct) + '% 的量</span>';
-      return '<tr>'
-        + '<td>' + T(p.name) + '</td>'
-        + '<td class="pn-num">¥' + yuan(c.priceFen) + '</td>'
-        + '<td class="pn-num">' + num(c.tokens) + '</td>'
-        + '<td class="pn-num">' + num(c.paygTokens) + '</td>'
-        + '<td class="pn-num">' + tag + '</td>'
-        + '</tr>';
-    }).filter(Boolean);
-    if (!rows.length) return '';
-    return '<table class="pn-table">'
-      + '<thead><tr>'
-      + '<th>额度包</th><th class="pn-num">售价</th>'
-      + '<th class="pn-num">包内额度</th>'
-      + '<th class="pn-num">同样的钱按量付</th>'
-      + '<th class="pn-num">对比</th>'
-      + '</tr></thead>'
-      + '<tbody>' + rows.join('') + '</tbody>'
-      + '</table>';
-  }
-
-  /** 第 3 块的「计费 token 换算」算式 */
   function ratioHTML() {
-    const br = P ? P.billingRatio() : 0;
-    if (br <= 0) {
-      return '<pre class="pn-calc">计费 token = 未命中输入 + 输出 + 缓存 / 10\n'
-        + '（换算依据加载中）</pre>';
-    }
-    return '<pre class="pn-calc">计费 token = 未命中输入 + 输出 + 缓存 / 10\n'
-      + '每百万原始 token → ' + (br * 1e6 / 1e4).toFixed(1) + ' 万计费 token\n'
-      + '即 1 个计费 token ≈ ' + (1 / br).toFixed(2) + ' 个原始 token</pre>';
+    return window.ShopPlanParts
+      ? window.ShopPlanParts.html()
+      : '<p class="pn-dim">三项额度说明加载中……刷新页面重试。</p>';
+  }
+
+  /** 对照表：模块缺失时降级，不抛错连坐整张卡 */
+  function tableHTML(items) {
+    return window.ShopPlanTable
+      ? window.ShopPlanTable.tableHTML(items)
+      : '<p class="pn-dim">对照表加载中……刷新页面重试。</p>';
   }
 
   /** 完整说明卡片的 HTML */
@@ -151,25 +108,30 @@ window.ShopPlanNote = (() => {
 
       + '<div class="pn-block">'
       + '<h4>1. 买了包之后，还会扣余额吗？</h4>'
-      + '<p><b>不会。</b>只要你的额度包还有剩余，调用模型就只消耗包内额度，'
-      + '账户余额一分不动。包用完了才回到按量扣余额（或按密钥设置直接停下）。</p>'
+      + '<p><b>不会。</b>只要你的额度包三项额度都还有剩余，调用模型就只消耗'
+      + '包内对应的那一项，账户余额一分不动。'
+      + '<b>三项里任意一项用完，这个包就停止抵扣</b>，之后才按密钥设置'
+      + '决定是直接停下还是继续扣余额。</p>'
       + '<p class="pn-dim">额度包卡片上写的「按实价累计」只影响'
       + '<b>密钥的金额封顶记账</b>，不产生任何实际扣款——这是为了让'
       + '「密钥累计消费达到上限就停」这个保护机制按真实价值生效。</p>'
       + '</div>'
 
       + '<div class="pn-block">'
-      + '<h4>2. 我们按什么价格折算</h4>'
+      + '<h4>2. 按量付费怎么折算</h4>'
       + (calc ? calc.html() : '<p class="pn-dim">换算依据加载中……</p>')
       + '</div>'
 
       + '<div class="pn-block">'
-      + '<h4>3. 为什么额度数字比 token 数小</h4>'
-      + '<p>额度包计的是「计费 token」，不是原始 token。缓存命中按 1/10 折算，'
-      + '因为缓存命中的上游成本远低于输入价：</p>'
+      + '<h4>3. 三项额度为什么不是同一个数</h4>'
+      + '<p>每个包拆成命中输入、未命中输入、输出三份额度，'
+      + '按 90% / 8.5% / 1.5% 分配。<b>三份是分开的，任一项用完即停</b>，'
+      + '不会从另外两项里借：</p>'
       + ratioHTML()
-      + '<p class="pn-dim">所以「8000 万额度」在编程场景的高缓存命中下，'
-      + '实际能跑的原始 token 远多于额度数字——额度数字小不等于能用的量少。</p>'
+      + '<p class="pn-dim">这组比例不是随手切的：三项单价差 176 倍，'
+      + '按各自单价折算后价值相等，所以「名义合计额度」在典型用法下是真的；'
+      + '而几乎只跑输出、不喂上下文的用法，实际只能用到合计的 1.5% 左右。'
+      + '请按三项各自的额度规划用量，不要只看合计数字。</p>'
       + '</div>'
 
       + '<div class="pn-block">'
@@ -179,8 +141,9 @@ window.ShopPlanNote = (() => {
           + '下表把「同样的钱买包」与「同样的钱按量付」放在一起对比：</p>'
           + tableHTML(items)
         : '<p class="pn-dim">换算依据加载中……刷新页面重试。</p>')
-      + '<p class="pn-dim">「多 X% 的量」表示同样的钱，买包拿到的额度比按量付费多 X%；'
-      + '换算成单价就是便宜 1/(1+X%)。例如「多 43%」= 单价打 7 折 = 便宜 30%。</p>'
+      + '<p class="pn-dim">「多 X% 的量」表示同样的钱，买包拿到的名义合计额度'
+      + '比按量付费多 X%；换算成单价就是便宜 1/(1+X%)。'
+      + '例如「多 43%」= 单价打 7 折 = 便宜 30%。</p>'
       + '</div>'
 
       + '</div>';
@@ -190,7 +153,9 @@ window.ShopPlanNote = (() => {
     preload: preload,
     cardHTML: cardHTML,
     tableHTML: tableHTML,
-    compare: compare,
+    compare: function (p) {
+      return window.ShopPlanTable ? window.ShopPlanTable.compare(p) : null;
+    },
     costPerMillionRaw: function () { return P ? P.costPerMillionRaw() : 0; },
     paygPerMillionBilling: function () { return P ? P.paygPerMillionBilling() : 0; },
     billingRatio: function () { return P ? P.billingRatio() : 0; },
