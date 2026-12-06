@@ -93,6 +93,17 @@
    * 会让包提前停用，而他完全不知道是哪一项。
    */
   function partsHTML(p) {
+    // 合计（2026-12-06 需求方要求）：用户需要一个「这个包总共多少」的
+    // 标量，否则三项列出来之后反而不知道总量。
+    //
+    // 用 token_limit 而不是三项相加：它是三项之和的**镜像**（由后端
+    // mirrorTokenLimit 强制算出），两者恒等；读镜像列可以避免前端
+    // 因为字段缺失算出一个偏小的数。
+    //
+    // 措辞用「合计」而非「总额度」：三项独立扣减下没有「总额度」这个
+    // 概念（合计值不可直接消费，任一项用完就停），叫总额度会让用户
+    // 以为是个能跑满的池子。合计只用于让用户对量级有概念。
+    const total = +p.token_limit || 0;
     return '<div class="shop-quota shop-quota-parts">'
       + PARTS.map(function (x) {
         return '<div class="sq-row">'
@@ -100,6 +111,10 @@
           + '<span class="sq-v">' + partText(p[x[1]]) + '</span>'
           + '</div>';
       }).join('')
+      + '<div class="sq-row sq-total">'
+      + '<span class="sq-k">合计</span>'
+      + '<span class="sq-v">' + partText(total) + '</span>'
+      + '</div>'
       + '</div>'
       + '<p class="shop-quota-note">三项独立计量，任一项用完即停</p>';
   }

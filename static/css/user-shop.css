@@ -102,6 +102,16 @@
   font-size: 13px; font-weight: 700; color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+/* 合计行：与三项用分隔线隔开，视觉上是「小计」而非第四项。
+   不能和三项同权重——合计值不可直接消费（任一项用完即停），
+   同权重会让用户以为那是第四份额度。 */
+.shop-quota-parts .sq-total {
+  margin-top: 3px; padding-top: 4px;
+  border-top: 1px dashed var(--line-soft, rgba(0,0,0,.12));
+}
+.shop-quota-parts .sq-total .sq-k { color: var(--ink-dim, var(--ink-faint)); }
+.shop-quota-parts .sq-total .sq-v { font-size: 12.5px; font-weight: 600; }
+
 /* 说明句：不是装饰，是硬性要求的告知（少了它用户会按总额度规划用量） */
 .shop-quota-note {
   margin: 4px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--ink-faint);
