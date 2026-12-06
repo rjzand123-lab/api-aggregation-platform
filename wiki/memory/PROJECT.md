@@ -900,3 +900,11 @@
 - **文件**：internal/app/anthropic.go
 - **文件**：internal/app/anthropic_stream_out.go
 - **更新**：2026-12-05
+
+## 内容库整页存 HTML 会把 script 骨架一起冻结，文件 bump ?v= 后线上引用旧 JS（2026-12-06）
+- **结论**：content_blocks 按整页存 HTML 时，页面里的 <script src> 也被存进库。导入是 INSERT IGNORE（只补缺不覆盖），所以 bump-asset-version.sh 改了文件里的 ?v= 后，库里的旧副本永不更新：25 个页面的 asset 版本号落后、user/shop.html 与 yqapi/settings.html 直接缺了后来新增的 script（线上缺功能）。内容层与骨架层必须分开，script/link 标签属于骨架，不该随正文进库。
+- **依据**：2026-12-06 排查「首页只输出一个 b」时逐条比对 content_blocks.body 与磁盘文件发现：28/38 条不一致，其中 25 条仅 asset ?v= 不同，3 条缺 script。index.html 那条是 updated_by=test、version=3、body='b' 的测试写入，把首页钉死。
+- **文件**：internal/app/contentimport.go
+- **文件**：internal/httpsrv/static_content.go
+- **文件**：internal/app/contentblock_write.go
+- **更新**：2026-12-06
