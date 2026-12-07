@@ -1,0 +1,131 @@
+
+/* ============================================================
+   额度包「变量表」（user-shop-plan-vars.js）
+   2026-12-08：把商品卡上的每个数字拆成变量，并给可复制的验算文本。
+   与说明卡（.pn-*）分开命名：那块讲「买包 vs 按量」，这块讲
+   「这张卡的数是哪个变量算出来的」，两者会同时出现在页面上。
+   ============================================================ */
+
+.pv-card {
+  margin-top: 20px;
+  padding: 20px 20px 18px;
+  border-radius: var(--radius, 12px);
+  background: var(--surface, #fff);
+  border: 1px solid var(--line, #e5e7eb);
+}
+
+.pv-card h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.pv-lead {
+  margin: 0 0 14px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+
+.pv-lead b { color: var(--ink); }
+
+/* 变量表：四列，窄屏横向滚动而不是挤成一团 */
+.pv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-bottom: 14px;
+}
+
+.pv-table th,
+.pv-table td {
+  padding: 9px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line, #eee);
+}
+
+.pv-table th {
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--hover, #fafafa);
+  white-space: nowrap;
+}
+
+.pv-table tbody tr:last-child td { border-bottom: 0; }
+
+.pv-sym {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.pv-val {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.pv-why { color: var(--ink-2); line-height: 1.65; }
+
+/* 公式区：与表格分开，用户只想知道「怎么算」时看这一块就够 */
+.pv-formula {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--hover, #f8f9fb);
+  font-size: 12px;
+  line-height: 1.9;
+  color: var(--ink);
+  margin-bottom: 12px;
+}
+
+.pv-formula b { font-weight: 700; }
+
+.pv-note {
+  display: block;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line, #ddd);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+/* 复制区 */
+.pv-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pv-copy button {
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ink, #1a1a1a);
+  color: var(--bg, #fff);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.pv-copy button:hover { opacity: .88; }
+
+.pv-copy-hint {
+  font-size: 11.5px;
+  color: var(--ink-3, #9ca3af);
+  line-height: 1.6;
+}
+
+@media (max-width: 640px) {
+  .pv-card { padding: 16px 14px; }
+  /* 四列在手机上挤不下：允许横向滚动，不要把说明压成一条 */
+  .pv-table { display: block; overflow-x: auto; white-space: nowrap; }
+  .pv-why { white-space: normal; min-width: 220px; }
+  .pv-copy-hint { width: 100%; }
+}

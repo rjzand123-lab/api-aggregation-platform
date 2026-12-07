@@ -45,6 +45,8 @@
     if (window.UserShopCustom) window.UserShopCustom.bind(load);
     // 自定义额度包（2026-12-08）：每次重绘都要重绑，DOM 已被替换
     if (window.UserShopCustomQuota) window.UserShopCustomQuota.bind(load);
+    // 变量表的「复制这段话去问 AI」按钮（2026-12-08）：同样每次重绘要重绑
+    if (window.ShopPlanVars) window.ShopPlanVars.bind();
   }
 
   /**

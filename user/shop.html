@@ -31,6 +31,9 @@
 <link rel="stylesheet" href="/static/css/user-shop-custom-quota.css?v=f7fe1c6d">
 <link rel="stylesheet" href="/static/css/user-pay-method.css?v=4d58d474">
 <link rel="stylesheet" href="/static/css/user-shop-plan-note.css?v=0fa497f2">
+<!-- 变量表（2026-12-08）：商品卡上每个数字分别是哪个变量、为什么是这个值。
+     与 plan-note 分开命名（.pv-* vs .pn-*），两块会同时出现在页面上。 -->
+<link rel="stylesheet" href="/static/css/user-shop-plan-vars.css?v=5413e3fb">
 <link rel="stylesheet" href="/static/css/user-shop-relook.css?v=4bd4fbb0">
 <!-- 购买前的退款条款确认（特殊标注 rn-key/rn-box 在此文件） -->
 <link rel="stylesheet" href="/static/css/user-shop-notice.css?v=798a12fc">
@@ -142,6 +145,10 @@
 <script src="/static/js/user-shop-plan-note-calc.js?v=8d058328"></script>
 <script src="/static/js/user-shop-plan-parts.js?v=6bf90a8f"></script>
 <script src="/static/js/user-shop-plan-table.js?v=4a9e6986"></script>
+<!-- 变量表（2026-12-08）：商品卡上每个数字分别是哪个变量、当前值多少、
+     为什么是这个值，并给出可复制去问 AI 的验算文本。
+     依赖 plan-pricing.js（已在上面），须先于 user-shop-panel.js。 -->
+<script src="/static/js/user-shop-plan-vars.js?v=8ac65626"></script>
 <script src="/static/js/user-shop-plan-note.js?v=e4c4dadc"></script>
 <!-- 定价变更弹窗：首次进额度包 TAB 弹一次，已读存服务端（Redis）+ localStorage 兜底 -->
 <script src="/static/js/user-pricing-notice.js?v=ff15a646"></script>
@@ -150,7 +157,7 @@
 <!-- 余额条与 TAB 面板 HTML（纯格式化）。
      2026-12-07 从 user-shop-page.js 拆出（原 216 行）：那边只留
      「拉数据 → 切 TAB → 绑事件 → 失败态」。须先于主控加载。 -->
-<script src="/static/js/user-shop-panel.js?v=286556ec"></script>
-<script src="/static/js/user-shop-page.js?v=39cc6deb"></script>
+<script src="/static/js/user-shop-panel.js?v=987884eb"></script>
+<script src="/static/js/user-shop-page.js?v=9564092c"></script>
 </body>
 </html>

@@ -52,6 +52,19 @@ window.UserShopPanel = (() => {
   }
 
   /**
+   * 变量表（只在额度包档位出现；模块缺失或基准未就绪时返回空串）
+   *
+   * @param {string} curTab 当前 TAB
+   * @param {Array}  items  该 TAB 的商品（已按价格升序）
+   */
+  function varsHTML(curTab, items) {
+    if (curTab === 'topup' || !window.ShopPlanVars) return '';
+    const t = S.TABS.find(x => x.key === curTab);
+    if (!t || !t.mask) return '';
+    return window.ShopPlanVars.section(items, t.mask);
+  }
+
+  /**
    * 当前 TAB 的面板：提示语 + 自定义充值 + 卡片网格
    *
    * @param {string} curTab 当前 TAB 的 key
@@ -88,6 +101,11 @@ window.UserShopPanel = (() => {
       + relook
       + refundLink
       + body
+      // 变量表（2026-12-08）：需求方要求「把每个数据是多少、为什么是这个
+      // 数据放到购买页，并告知变量是谁，让别人不懂的可以直接复制问 AI」。
+      // 位置在商品网格**下方**、自定义包与说明卡**上方**：先看到价格与
+      // 额度，紧接着就能查到那两个数各自是哪个变量算出来的。
+      + varsHTML(curTab, items)
       + customQuotaHTML(curTab)
       + note
       + '</div>';
@@ -97,6 +115,7 @@ window.UserShopPanel = (() => {
     balanceHTML: balanceHTML,
     customHTML: customHTML,
     customQuotaHTML: customQuotaHTML,
+    varsHTML: varsHTML,
     panelHTML: panelHTML
   };
 })();
