@@ -73,6 +73,34 @@ window.PayMethod = (() => {
     },
   ];
 
+  /**
+   * 商品名末尾的「尾巴价格」（后台常把名字填成「初级包·9.8元」）。
+   * 只认 `¥数字` 与 `数字元` 两种结尾；写成「结尾有数字就砍」会把
+   * 「·10 次」「·V2」这类名字砍残。
+   */
+  const TRAILING_PRICE = /[\s·・|,，\-—_]*([¥￥]\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*元)$/;
+
+  /**
+   * 弹窗顶部「买什么 + 多少钱」：名字与价格**各说一次**。
+   *
+   * 原来直接拼 `名字 · ¥金额`，名字自带价格时就成了
+   * 「初级包·9.8元 · ¥9.80」——同一价格两遍、格式还不一致，像算错了。
+   * 现在去掉名字里的价格尾巴，金额只由 amountFen（价格真源）给出；
+   * 不从名字里抠数字——名字是可改的文本，金额不是。
+   *
+   * @returns {{name: string, price: string}} 净名与格式化价格（无金额时 price 为空）
+   */
+  function briefSubject(subject, amountFen) {
+    const raw = String(subject === undefined || subject === null ? '' : subject).trim();
+    const name = raw.replace(TRAILING_PRICE, '').trim();
+    const fen = Math.round(+amountFen || 0);
+    return {
+      // 名字整个就是价格时（极端命名）保留原文，免得顶部只剩一个金额
+      name: name || raw,
+      price: fen > 0 ? '¥' + (fen / 100).toFixed(2) : '',
+    };
+  }
+
   /** 一个选项的 HTML */
   function optionHTML(o, cur) {
     return '<button type="button" class="pm-opt' + (cur === o.value ? ' is-on' : '') + '"'
@@ -118,11 +146,17 @@ window.PayMethod = (() => {
     const body = '<div class="modal pm-modal" style="max-width:420px;">'
       + '<button class="modal-close" data-close>×</button>'
       + '<h3>选择支付方式</h3>'
-      + (o.subject
-        ? '<p class="modal-sub">' + T(o.subject)
-          + (o.amountFen ? ' · ¥' + ((+o.amountFen || 0) / 100).toFixed(2) : '')
-          + '</p>'
-        : '')
+      // 顶部一行：商品名（去重价格后）+ 只出现一次的金额，金额加粗作视觉锚点。
+      // 用 span 而不是把金额塞进名字：两者语义不同（是什么 / 多少钱），
+      // 窄屏换行时也不会把「¥9.80」拆成两截。
+      + (function () {
+        const sub = briefSubject(o.subject, o.amountFen);
+        if (!sub.name && !sub.price) return '';
+        return '<p class="pm-subject">'
+          + (sub.name ? '<span class="pm-subject-name">' + T(sub.name) + '</span>' : '')
+          + (sub.price ? '<span class="pm-subject-price">' + sub.price + '</span>' : '')
+          + '</p>';
+      })()
       + '<div class="pm-list" role="radiogroup" aria-label="支付方式">'
       + OPTIONS.map(x => optionHTML(x, cur)).join('')
       + '</div>'
@@ -160,5 +194,5 @@ window.PayMethod = (() => {
     }
   }
 
-  return { choose, guess, OPTIONS };
+  return { choose, guess, OPTIONS, briefSubject };
 })();

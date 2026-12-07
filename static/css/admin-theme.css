@@ -12,6 +12,13 @@
   --text: #e8eef5; --text-secondary: #8b98ab; --text-tertiary: #7d8ba0;
   --ink: #e8eef5; --ink-dim: #8b98ab; --ink-faint: #7d8ba0;
   --amber: #f0b45b; --amber-bright: #ffd189; --amber-rgb: 240,180,91;
+  /* --brand / --brand-rgb：品牌强调色的语义别名，指向 --amber。
+     2026-12-07 补：这两个变量被 6 个文件引用了 12 次（支付方式选中态、
+     公告左边条、通知未读点、注册同意链接…）却**从未定义过**——
+     未定义的 var() 会让整条声明失效：`background: var(--brand)` 变透明
+     （选中圈看不见）、`color: var(--brand)` 变成继承色（链接看着不像链接）。
+     定义成别名而不是复制色值，是为了「改品牌色只改一处」。 */
+  --brand: var(--amber); --brand-rgb: var(--amber-rgb);
   --teal: #62c7d6; --teal-rgb: 98,199,214;
   --red: #e0685f; --red-rgb: 224,104,95;
   --ok: #4fd69a; --ok-rgb: 79,214,154;
@@ -34,6 +41,7 @@
   --text: #2d2126; --text-secondary: #6d5b62; --text-tertiary: #786267;
   --ink: #2d2126; --ink-dim: #6d5b62; --ink-faint: #786267;
   --amber: #e8567a; --amber-bright: #f47ea0; --amber-rgb: 232,86,122;
+  --brand: var(--amber); --brand-rgb: var(--amber-rgb);
   --teal: #5ba8b8; --teal-rgb: 91,168,184;
   --red: #d85c5c; --red-rgb: 216,92,92;
   --ok: #4fb88a; --ok-rgb: 79,184,138;

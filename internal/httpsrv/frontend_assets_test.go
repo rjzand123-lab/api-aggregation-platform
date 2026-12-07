@@ -3,7 +3,7 @@
 // 为什么需要它：这批改动里最容易静默坏掉的是**脚本加载顺序**——
 // 所有分片都在顶层立即解构 window.Xxx，晚一步就整块抛 TypeError，
 // 而页面上表现成「卡片永远停在加载中…」，从现象完全看不出根因
-//（同类故障见 user-wallet-ctx.js 文件头）。用测试把顺序钉死，
+// （同类故障见 user-wallet-ctx.js 文件头）。用测试把顺序钉死，
 // 比靠人读 HTML 可靠。
 //
 // 注意：断言必须只扫 <script src="…"> 序列，不能直接对整份 HTML 做
@@ -374,18 +374,17 @@ func TestNewFilesLineLimit(t *testing.T) {
 	}
 }
 
-
 // TestRefundRulesMarkupInvariants 退款条款的「显著提示」不变量（2026-12-07）
 //
 // 为什么值得用测试钉：这套东西坏掉**不会报错**——
 // 规则正文少一句「不退」，页面照常渲染、购买照常成功，只在争议时才发现
 // 条款对用户不成立（《民法典》第 496 条：未尽提示义务的条款不成为合同内容）。
 // 所以这里把三件事钉死：
-//   1. 三档规则与「作废」「赠送不退」这些关键表述必须都在正文里；
-//   2. 凡含限制性语义的正文块，必须落在 rn-box 内或带 rn-key 标注
-//      （「特殊标注」是法律要求的形式，不是装饰）；
-//   3. 强制确认的停留时长必须真的是 3 秒，且确认按钮初始 disabled
-//      ——写成「点开即走」等于没提示。
+//  1. 三档规则与「作废」「赠送不退」这些关键表述必须都在正文里；
+//  2. 凡含限制性语义的正文块，必须落在 rn-box 内或带 rn-key 标注
+//     （「特殊标注」是法律要求的形式，不是装饰）；
+//  3. 强制确认的停留时长必须真的是 3 秒，且确认按钮初始 disabled
+//     ——写成「点开即走」等于没提示。
 func TestRefundRulesMarkupInvariants(t *testing.T) {
 	rules := readAsset(t, "static/js/user-refund-rules.js")
 	for _, want := range []string{
@@ -427,5 +426,43 @@ func TestRefundRulesMarkupInvariants(t *testing.T) {
 	}
 	if !strings.Contains(buy, "ShopNotice.requireConsent") {
 		t.Fatal("购买处未调用 ShopNotice.requireConsent —— 确认弹窗永远不会出现")
+	}
+}
+
+// TestPayMethodSubjectIsBrief 支付方式弹窗顶部只显示一次价格（2026-12-07）
+//
+// 现象：商品名被后台填成「初级包·9.8元」时，弹窗顶部显示
+// 「初级包·9.8元 · ¥9.80」——同一价格两遍、格式还不一致，看着像算错了。
+//
+// 为什么用断言钉：这类重复不会报错、不影响下单，只会让人怀疑金额算错；
+// 而金额一旦让人怀疑，后面每一条计费说明都失去可信度。
+func TestPayMethodSubjectIsBrief(t *testing.T) {
+	pm := readAsset(t, "static/js/user-pay-method.js")
+
+	if !strings.Contains(pm, "briefSubject") {
+		t.Fatal("支付方式弹窗必须用 briefSubject 生成顶部商品名/金额")
+	}
+	// 旧写法是「subject + ' · ¥' + 金额」，正是价格重复的来源，必须不再出现
+	if strings.Contains(pm, "' · ¥'") {
+		t.Fatal("仍在使用旧的「名字 · ¥金额」拼接——名字自带价格时会重复显示")
+	}
+	if !strings.Contains(pm, "pm-subject") {
+		t.Fatal("顶部必须用 .pm-subject 结构（名字与金额两个 span）")
+	}
+	// 价格必须取自 amountFen（价格真源），不能从名字里抠数字
+	if !strings.Contains(pm, "amountFen") {
+		t.Fatal("价格必须取自 amountFen，而不是从商品名里抠数字")
+	}
+	// 尾巴价格只认 ¥数字 / 数字元 两种，避免把「·10 次」「·V2」砍残
+	if !strings.Contains(pm, "TRAILING_PRICE") {
+		t.Fatal("缺少尾巴价格识别规则（TRAILING_PRICE）")
+	}
+
+	// 样式：金额要在同一行且不换行（换行会让它看着像另一条信息）
+	css := readAsset(t, "static/css/user-pay-method.css")
+	for _, want := range []string{".pm-subject", ".pm-subject-name", ".pm-subject-price", "white-space: nowrap"} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("支付方式样式缺少 %q", want)
+		}
 	}
 }

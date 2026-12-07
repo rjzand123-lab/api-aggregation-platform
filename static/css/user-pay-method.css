@@ -9,6 +9,34 @@
    选项卡能同时给出标题 + 一句解释 + 选中态，一次点击就懂。
    ============================================================ */
 
+/* ---------- 顶部「买什么 + 多少钱」 ----------
+   一行放两段：商品名（可省略号收缩）+ 金额（不收缩、加粗）。
+   金额是这一屏的决策依据，所以它拿最强的字重与最深的色；
+   商品名降权到 --ink-dim，长名字截断而不是换行——
+   换行会把「¥9.80」挤到第二行，看起来像两个不同的信息。 */
+.pm-subject {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;              /* 2S */
+  margin-top: 8px;       /* 2S（.modal-head 已有下边距，这里只补一点） */
+  font-size: 13px;
+  color: var(--ink-dim);
+  min-width: 0;
+}
+.pm-subject-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 与 .pm-opt-title 同档（14px / 700），同一弹窗里同级元素同档 */
+.pm-subject-price {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .pm-list {
   display: flex;
   flex-direction: column;

@@ -7,7 +7,7 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>购买商品 - API聚合网站</title>
 <script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
-<link rel="stylesheet" href="/static/css/admin-theme.css?v=5">
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=0e8af1f3">
 <link rel="stylesheet" href="/static/css/admin-layout-base.css">
 <link rel="stylesheet" href="/static/css/admin-layout-components.css">
 <link rel="stylesheet" href="/static/css/admin-layout-models.css?v=2">
@@ -24,7 +24,7 @@
 <!-- 自定义金额充值（余额 TAB 里的输入框 + 提交按钮）。与 tabs 同理独立成文件：
      user-shop.css 管「商品卡长什么样」，它管「一个金额输入框」。 -->
 <link rel="stylesheet" href="/static/css/user-shop-custom.css">
-<link rel="stylesheet" href="/static/css/user-pay-method.css">
+<link rel="stylesheet" href="/static/css/user-pay-method.css?v=6b687257">
 <link rel="stylesheet" href="/static/css/user-shop-plan-note.css?v=924b7696">
 <link rel="stylesheet" href="/static/css/user-shop-relook.css">
 <!-- 购买前的退款条款确认（特殊标注 rn-key/rn-box 在此文件） -->
@@ -76,7 +76,7 @@
      2026-12-06 从 user-shop.js 拆出：那边到 199 行，再加分项就顶死线。 -->
 <script src="/static/js/user-shop-quota.js?v=1dce839a"></script>
 <!-- user-shop.js 是纯格式化模块（无副作用），必须先于 page 加载 -->
-<script src="/static/js/user-shop.js?v=a198d59a"></script>
+<script src="/static/js/user-shop.js?v=eccb42e6"></script>
 <!-- 支付设备/方式选择器（2026-12-05）：决定下单参数 app_type。
      顶层解构 WalletCtx，须排在 user-wallet-ctx.js 之后；
      须先于 user-shop-custom.js —— 后者渲染时调 PayOptions.deviceHTML。 -->
@@ -89,7 +89,7 @@
      下单后渠道已固定（平台文档：支付渠道在下单时就已确定）。
      平台文档明确建议「不要按 UA 猜，让付款人自己选」。
      须先于 user-shop-page.js（购买时调 PayMethod.choose）。 -->
-<script src="/static/js/user-pay-method.js?v=a1cbe602"></script>
+<script src="/static/js/user-pay-method.js?v=8ec07c95"></script>
 <!-- 建单并拉起支付：接收 PayMethod 给出的方式，建单后弹支付窗 -->
 <script src="/static/js/user-shop-pay-create.js?v=f2c7dbe9"></script>
 <!-- 退款与违规处理：对外文本的唯一来源（摘要与完整内容都从这里拼）。
@@ -103,7 +103,7 @@
      拆出：那边加完渲染兜底后 236 行，超 200 目标线。
      须先于 page 加载——page 只把点击事件委托给它（window.ShopBuy）。
      内部会先调 ShopNotice.requireConsent，故须排在上一行之后。 -->
-<script src="/static/js/user-shop-buy.js?v=8bd9612e"></script>
+<script src="/static/js/user-shop-buy.js?v=6bc735af"></script>
 <!-- 额度包说明与价格对照：回答「买了包为什么还扣钱」（不扣）
      与「这个包为什么这么贵」（附可自己验算的算式） -->
 <!-- 定价换算纯函数：与后台共用同一套公式 -->
@@ -122,6 +122,6 @@
 <script src="/static/js/user-pricing-notice.js?v=2456355c"></script>
 <!-- 站内公告：强制确认的弹窗、普通通知的顶部横幅 -->
 <script>if (window.UserAnnouncements) window.UserAnnouncements.load();</script>
-<script src="/static/js/user-shop-page.js?v=8e79a747"></script>
+<script src="/static/js/user-shop-page.js?v=8f92bf50"></script>
 </body>
 </html>

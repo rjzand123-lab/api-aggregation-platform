@@ -86,4 +86,4 @@ Anthropic 的多轮工具对话长这样：
 
 ## 复核记录
 
-- 2026-12-07：`internal/app/anthropic_stream_out.go，但卡片本身未更新` —— 订正注释/接入新实现；本卡结论已按代码复核。
+- 2026-12-07：`internal/app/anthropic_stream_out.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
