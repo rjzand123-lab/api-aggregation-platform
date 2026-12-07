@@ -22,22 +22,31 @@
 //
 //	!GrantExhaustStop（用户显式选择继续扣余额）→ 按比例转余额
 //	 GrantExhaustStop（用完即停）              → 不扣钱，写告警日志
+//
+// ## 量纲算术不在这里
+//
+// planBilledTokens / planUnits / uncoveredUnits 已按职责移到 billing_unit.go：
+// 本文件只管「怎么结清」，折算与单位换算属于另一件事（也是审查 #4 的形态
+// 最容易混进来的地方）。
 package app
 
 import (
 	"log"
-	"math"
 
 	"aiapigo/internal/app/usergrant"
 )
 
 // settleUncoveredTokens 处理 Token Plan 通道里没有被任何包覆盖的用量
 //
-// 参数全部来自 BillingCharge，语义保持一致：
+// 参数语义（leftover 与 total **必须同量纲**，见 billing_unit.go）：
 //
-//	leftover  没被包覆盖的计费 token 数
-//	total     本次计费 token 总数（算比例用，必须 > 0）
+//	leftover  没被包覆盖的量（金额加权量纲）
+//	total     本次合计用量（同一量纲，必须 > 0）
 //	charged   本次按原价 × 系数算出的应收金额（转余额时按比例取）
+//
+// 2026-12-07：转余额失败不再静默。billingApply 现在会因「余额不足」返回
+// insufficientBalanceError（并发下真的扣不动了），这里把它打出来——用户已经
+// 拿到响应，我们只能保证「没收到的钱」在日志里看得见。
 func (a *App) settleUncoveredTokens(c *Client, userID int, leftover, total int64, charged float64,
 	model string, sourceID int, tokens Usage, requestLogID int64, stream bool) {
 	if leftover <= 0 || total <= 0 || userID <= 0 {
@@ -65,13 +74,17 @@ func (a *App) settleUncoveredTokens(c *Client, userID int, leftover, total int64
 	if part <= 0 {
 		return
 	}
-	a.billingApply(userID, -part, "consume", "模型 "+model+" 超额用量（额度包未覆盖部分）", "system", billingMeta{
+	if err := a.billingApply(userID, -part, "consume", "模型 "+model+" 超额用量（额度包未覆盖部分）", "system", billingMeta{
 		KeyID:        keyIDOf(c),
 		Model:        model,
 		SourceID:     sourceID,
 		Tokens:       tokens,
 		RequestLogID: requestLogID,
-	}, stream)
+	}, stream); err != nil {
+		// 余额不足 / 库写失败：钱没收到，必须留痕（响应已经发出，无法再拒绝）
+		log.Printf("[billing] 未覆盖部分转余额失败 user=%d model=%s 应收=%.6f: %v", userID, model, part, err)
+		return
+	}
 	log.Printf("[billing] 额度包未覆盖部分已转余额 user=%d key=%d model=%s 未覆盖=%d/%d 金额=%.6f",
 		userID, keyIDOf(c), model, leftover, total, part)
 }
@@ -95,8 +108,20 @@ func keyIDOf(c *Client) int {
 //
 // 参数 charged 只在「未覆盖部分转余额」时用到；早退分支传 0
 // （金额本来就是 0，没有可转的部分）。
+//
+// ## 2026-12-07 的两处修改
+//
+//	① 扣包失败：重试 + 补偿记录 + 把用量整份转交余额通道（审查 #3）
+//	② 比例的分母换成金额加权等价总量，与分子同量纲（审查 #4）
+//
+// ## 为什么返回 error
+//
+// 旧实现在扣包失败时只打一行日志就 return，调用方（BillingCharge）完全
+// 不知道这次没收到钱。现在把 error 上抛，调用方可以据此告警/统计；
+// 现有调用点忽略返回值也不影响行为（Go 允许丢弃返回值），因此这次改动
+// 不会牵动 logging_part3.go 的两处调用。
 func (a *App) consumeTokenPlan(c *Client, userID int, tokens Usage, sourceID int,
-	charged float64, model string, requestLogID int64, stream bool) {
+	charged float64, model string, requestLogID int64, stream bool) error {
 	// **必须传实际源的档位**：日额度包只开 bit0，传档位后它只会被初级档
 	// 调用消耗。用 TierEffective 归一（历史值 tier=4 折成 3），与权限判定同源。
 	// 源查不到时传 -1（不限档位）而不是 0：传 0 会让「查不到源」的调用
@@ -111,8 +136,7 @@ func (a *App) consumeTokenPlan(c *Client, userID int, tokens Usage, sourceID int
 	set := a.UserGrantSet(userID)
 	if a.planHasPartBatch(set) {
 		// 分项包：三项各自乘跨模型倍率后独立扣减（见 planmultiplier_parts.go）
-		a.consumeTokenPlanParts(c, userID, tokens, sourceID, charged, model, requestLogID, stream, tier)
-		return
+		return a.consumeTokenPlanParts(c, userID, tokens, sourceID, charged, model, requestLogID, stream, tier)
 	}
 	// 以下是**单列（合计池）路径**：三列全 0 的批次按合计口径扣。
 	//
@@ -130,72 +154,35 @@ func (a *App) consumeTokenPlan(c *Client, userID int, tokens Usage, sourceID int
 	// 修法：三项各自乘跨模型倍率后再折成计费 token。不能用「总量 × 某个
 	// 平均倍率」——三项单价差 176 倍，取平均会让「全是输出」与「全是命中」
 	// 扣成同一个数。
-	n := planBilledTokens(tokens, a, sourceID, model)
-	if n <= 0 {
-		return
+	//
+	// planUnits 同时给出金额加权量纲的总量（切金额时的分母），两者用**同一个**
+	// 倍率、同一次价格查询算出，见 billing_unit.go。
+	billed, money := planUnits(tokens, a, sourceID, model)
+	if billed <= 0 {
+		return nil
 	}
-	consume, err := a.GrantConsumeTierResult(userID, n, tier)
+	consume, attempts, err := consumeWithRetry(func() (usergrant.ConsumeResult, error) {
+		return a.GrantConsumeTierResult(userID, billed, tier)
+	})
 	if err != nil {
-		log.Printf("[billing] 额度扣减失败 user=%d tier=%d tokens=%d: %v（本次未记入包）",
-			userID, tier, n, err)
+		// 补偿：日志 + 补偿记录（billing_fail_records）+ 整份用量视为未覆盖，
+		// 交给下面的余额通道。宁可多收一笔可退，不可静默免单。
+		a.noteConsumeFail(c, userID, tier, billed, charged, model, sourceID, requestLogID,
+			"single", attempts, err)
+		consume = usergrant.ConsumeResult{Leftover: billed}
 	}
-	// 未覆盖部分必须明确处理，绝不静默丢弃（见 billing_uncovered.go）
+	// 未覆盖部分必须明确处理，绝不静默丢弃（见本文件头）
 	if consume.Leftover > 0 {
-		a.settleUncoveredTokens(c, userID, consume.Leftover, n, charged, model, sourceID, tokens, requestLogID, stream)
+		total, left := money, consume.Leftover
+		if money > 0 {
+			// 分子（计费 token 量纲）换算到与分母同一量纲，见 billing_unit.go 的推导
+			left = uncoveredUnits(consume.Leftover, billed, money)
+		} else {
+			total = billed
+		}
+		if total > 0 {
+			a.settleUncoveredTokens(c, userID, left, total, charged, model, sourceID, tokens, requestLogID, stream)
+		}
 	}
-}
-
-// planBilledTokens 合计池口径下，一次调用应扣多少计费 token（含跨模型倍率）
-//
-// ## 为什么不能直接 TokenPlanTokens(tokens)
-//
-// TokenPlanTokens 只回答「这批用量按锚模型该扣多少」，它不知道这次用的是
-// 哪个模型。合计池包的额度是按锚模型（deepseek-flash）标定的，用户调更贵的
-// 模型时必须按比例多扣，否则贵模型等于免费。
-//
-// ## 为什么三项分别乘而不是总量乘一个平均倍率
-//
-// 三项单价差 200 倍（命中 0.0256 / 未命中 1.28 / 输出 5.12）。若取一个平均
-// 倍率，会出现「全是输出」与「全是命中」扣成同一个数——而前者真实成本是
-// 后者的 200 倍。必须逐项乘，再按 TokenPlanTokens 的同一套折算合成一个数：
-//
-//	计费 token = miss×mult.Miss + out×mult.Out + (hit×mult.Hit)/10
-//
-// 与 TokenPlanTokens 的唯一区别是三项各带了倍率；锚模型倍率恒 1/1/1，
-// 所以锚模型的结果与原口径逐 token 相同（有测试盯着这条）。
-//
-// ## 倍率读不到时怎么办
-//
-// CrossModelMultiplier 在模型名为空/查不到价时返回 1/1/1，等价于原口径。
-// 宁可按锚模型扣也不少扣：少扣是资损，多扣是客诉，前者不可逆。
-func planBilledTokens(u Usage, a *App, sourceID int, model string) int64 {
-	if u.Prompt <= 0 && u.Completion <= 0 && u.Cached <= 0 {
-		return 0
-	}
-	cached := int64(u.Cached)
-	if cached < 0 {
-		cached = 0
-	}
-	uncached := int64(u.Prompt) - cached
-	if uncached < 0 {
-		uncached = 0
-	}
-	out := int64(u.Completion)
-	if out < 0 {
-		out = 0
-	}
-	// 模型名为空（价格算 0 的早退分支）时不必查价，直接走锚模型口径。
-	if model == "" || a == nil {
-		return TokenPlanTokens(u)
-	}
-	mult := usergrant.PartMultiplier{}
-	mult.Hit, mult.Miss, mult.Out = CrossModelMultiplier(a, sourceID, model)
-	mult = mult.Normalize()
-	v := float64(uncached)*mult.Miss +
-		float64(out)*mult.Out +
-		float64(cached)*mult.Hit/tokenPlanCacheDivisor
-	if v <= 0 {
-		return 0
-	}
-	return int64(math.Round(v))
+	return err
 }

@@ -68,6 +68,10 @@ func (c *DoubaoStreamConverter) Feed(chunk string) string {
 	if c.finished {
 		return ""
 	}
+	// 缓冲上限：上游持续吐不含空行的字节流时不得无界累积（见 stream_limits.go）。
+	if c.doubaoBufOverflow(chunk) {
+		return ""
+	}
 	c.buf += chunk
 	frames, rest := doubaoParseFrames(c.buf)
 	c.buf = rest

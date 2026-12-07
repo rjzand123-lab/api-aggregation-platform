@@ -9,6 +9,10 @@ import (
 
 // Feed 喂一块数据，返回要发给客户端的 SSE 文本
 func (c *GeminiStreamConverter) Feed(chunk string) string {
+	// 缓冲上限：上游持续吐无事件边界（空行）的字节流时不得无界累积（见 stream_limits.go）。
+	if c.geminiBufOverflow(chunk) {
+		return ""
+	}
 	c.buf += chunk
 	out := strings.Builder{}
 	for {
@@ -19,7 +23,9 @@ func (c *GeminiStreamConverter) Feed(chunk string) string {
 		line := strings.TrimSuffix(c.buf[:pos], "\r")
 		c.buf = c.buf[pos+1:]
 		if strings.HasPrefix(line, "data:") {
-			c.dataLines = append(c.dataLines, strings.TrimSpace(line[5:]))
+			s := strings.TrimSpace(line[5:])
+			c.dataLines = append(c.dataLines, s)
+			c.pend += len(s)
 			continue
 		}
 		if strings.TrimSpace(line) != "" || len(c.dataLines) == 0 {
@@ -27,9 +33,12 @@ func (c *GeminiStreamConverter) Feed(chunk string) string {
 		}
 		payload := strings.Join(c.dataLines, "\n")
 		c.dataLines = c.dataLines[:0]
+		c.pend = 0
 		out.WriteString(GeminiStreamFrame(payload, c.st, &c.streamErr))
 		if c.streamErr != "" {
 			c.buf = ""
+			c.dataLines = c.dataLines[:0]
+			c.pend = 0
 			return out.String()
 		}
 	}

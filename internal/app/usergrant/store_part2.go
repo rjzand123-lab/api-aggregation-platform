@@ -28,18 +28,9 @@ func (s *Store) AddBatch(g *Grant) error {
 	if strings.TrimSpace(g.ExpireAt) != "" {
 		expire = strings.TrimSpace(g.ExpireAt)
 	}
-	_, _, err := s.DB.Exec(
-		`INSERT INTO user_extra_grant_batches
-			(user_id, tier_mask, token_limit, token_used, deduct_mode, kind, expire_at, enabled, remark,
-			 token_limit_hit, token_limit_miss, token_limit_out,
-			 token_used_hit, token_used_miss, token_used_out)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		g.UserID, g.TierMask, mirrorLimit(g), g.TokenUsed, int(g.DeductMode),
-		NormalizeGrantKind(g.Kind), expire, enabled,
-		truncate(g.Remark, 200),
-		g.TokenLimitHit, g.TokenLimitMiss, g.TokenLimitOut,
-		g.TokenUsedHit, g.TokenUsedMiss, g.TokenUsedOut)
-	if err != nil {
+	// 具体的 INSERT 在 store_orderno.go：那里要按 order_no 列是否存在降级
+	// （迁移窗口里无条件写新列会让**所有发包失败**，用户付了钱拿不到货）。
+	if err := s.AddBatchRow(g, expire, enabled); err != nil {
 		return err
 	}
 	s.Invalidate(g.UserID)

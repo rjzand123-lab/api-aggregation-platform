@@ -46,7 +46,11 @@
 <script src="/static/js/admin-common.js?v=26d8e1f3"></script>
 <!-- 渲染是纯函数模块（无副作用），必须先于主控加载 -->
 <script src="/static/js/admin-pay-orders-render.js?v=26103e29"></script>
-<script src="/static/js/admin-pay-orders.js?v=36ce70ba"></script>
+<!-- 退款审核（2026-12-07）：渲染模块必须先于主控；两个主控都由订单页
+     mount，互不覆盖 innerHTML（各自挂在自己的容器上）。 -->
+<script src="/static/js/admin-refunds-render.js?v=rf20261207"></script>
+<script src="/static/js/admin-refunds.js?v=rf20261207"></script>
+<script src="/static/js/admin-pay-orders.js?v=rf20261207"></script>
 <script src="/static/js/table-scroll.js?v=2a91b53d"></script>
 </body>
 </html>

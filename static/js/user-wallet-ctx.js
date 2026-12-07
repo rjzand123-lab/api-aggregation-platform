@@ -23,7 +23,10 @@ window.WalletCtx = {
   /** 金额格式化（默认 4 位小数） */
   money: (n, d = 4) => (+n || 0).toFixed(d),
   /** 流水类型中文名 */
-  typeName: { recharge: '充值', grant: '赠送', consume: '消费', redeem: '卡密兑换', adjust: '调整', convert: '额度转换' },
+  typeName: {
+    recharge: '充值', grant: '赠送', consume: '消费', redeem: '卡密兑换', adjust: '调整',
+    convert: '额度转换', grant_expire: '赠送到期', refund: '退款',
+  },
   /** 统一错误提示 */
   apiErr: e => App.flash(e.message, true),
 };

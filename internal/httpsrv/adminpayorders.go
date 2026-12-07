@@ -149,6 +149,19 @@ func (s *Server) payOrderCount(where string, args []any) int {
 // 只统计 PAID：未付的单不是钱。REFUNDED 也不计入——它已经退回去了。
 // 两者都列出来是刻意的：运营需要看到「收了多少、退了多少」两个数，
 // 只给一个净额会掩盖退款量。
+//
+// ## 两个退款口径为什么要分开（2026-12-07 修）
+//
+// 改之前这里只有一个 refunded_fen，来源是「订单状态 = REFUNDED 的金额」。
+// 而退款链路当时并不存在（全仓没有一处写 REFUNDED），所以它**恒等于 0**——
+// 报表在撒谎，而且没人会发现。现在两个口径都真实存在，含义不同：
+//
+//	refunded_fen        订单口径：这些单已被退，金额是订单实付
+//	refund_approved_fen 退款单口径：审核通过时**实际批准**的金额（可能打折，
+//	                    比如按未消耗折算只退一部分）
+//
+// 只给订单口径会掩盖「按比例只退了一部分」；只给退款单口径又看不出
+// 「有几笔单彻底作废了」。运营对账要的是两个数。
 func (s *Server) payOrderSum(where string, args []any) map[string]any {
 	// 在既有条件上再叠加状态统计，用条件聚合一次查完（三次查询会不一致：
 	// 中间可能有新单进来）
@@ -156,16 +169,23 @@ func (s *Server) payOrderSum(where string, args []any) map[string]any {
 		"COALESCE(SUM(CASE WHEN status = 'PAID' THEN amount ELSE 0 END), 0) AS paid_fen, " +
 		"COUNT(CASE WHEN status = 'PAID' THEN 1 END) AS paid_count, " +
 		"COALESCE(SUM(CASE WHEN status = 'REFUNDED' THEN amount ELSE 0 END), 0) AS refunded_fen, " +
-		"COUNT(CASE WHEN status = 'CREATED' THEN 1 END) AS pending_count " +
+		"COUNT(CASE WHEN status = 'REFUNDED' THEN 1 END) AS refunded_count, " +
+		"COUNT(CASE WHEN status = 'CREATED' THEN 1 END) AS pending_count, " +
+		"(SELECT COALESCE(SUM(r.approved_fen), 0) FROM pay_refunds r " +
+		"WHERE r.status = 'APPROVED' AND r.out_trade_no IN " +
+		"(SELECT out_trade_no FROM pay_orders" + where + ")) AS refund_approved_fen " +
 		"FROM pay_orders" + where
-	row, err := s.App.DB.QueryRow(sql, args...)
+	row, err := s.App.DB.QueryRow(sql, append(append([]any{}, args...), args...)...)
 	if err != nil {
-		return map[string]any{"paid_fen": 0, "paid_count": 0, "refunded_fen": 0, "pending_count": 0}
+		return map[string]any{"paid_fen": 0, "paid_count": 0, "refunded_fen": 0,
+			"refunded_count": 0, "pending_count": 0, "refund_approved_fen": 0}
 	}
 	return map[string]any{
-		"paid_fen":      intOfAny(row, "paid_fen"),
-		"paid_count":    intOfAny(row, "paid_count"),
-		"refunded_fen":  intOfAny(row, "refunded_fen"),
-		"pending_count": intOfAny(row, "pending_count"),
+		"paid_fen":            intOfAny(row, "paid_fen"),
+		"paid_count":          intOfAny(row, "paid_count"),
+		"refunded_fen":        intOfAny(row, "refunded_fen"),
+		"refunded_count":      intOfAny(row, "refunded_count"),
+		"pending_count":       intOfAny(row, "pending_count"),
+		"refund_approved_fen": intOfAny(row, "refund_approved_fen"),
 	}
 }

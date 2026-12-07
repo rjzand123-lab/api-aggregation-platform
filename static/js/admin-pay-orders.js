@@ -47,8 +47,12 @@
       + R.sumHTML(sum)
       + R.filterHTML(filter)
       + R.tableHTML(items)
-      + R.pagerHTML(+d.page || 1, +d.pages || 1, +d.total || 0);
+      + R.pagerHTML(+d.page || 1, +d.pages || 1, +d.total || 0)
+      // 退款审核区（2026-12-07）：独立容器 + 独立主控（admin-refunds.js），
+      // 这样它自己的筛选/翻页刷新时不会把订单表重建一遍。
+      + '<div id="refund-host"><div class="loading">退款申请加载中…</div></div>';
     bind();
+    if (window.AdminRefunds) window.AdminRefunds.mount(document.getElementById('refund-host'));
   }
 
   function bind() {

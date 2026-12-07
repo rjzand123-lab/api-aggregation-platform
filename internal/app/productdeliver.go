@@ -172,6 +172,10 @@ func (a *App) addGrantPack(order *PayOrder, p *Product) error {
 		// 备注写订单号：对账时要能从额度包反查到是哪一笔钱买的，
 		// 只有商品名的话，「同一个商品买了两次」就分不清哪份是哪单。
 		Remark: a.grantRemarkOf(order, p),
+		// order_no 单独一列（2026-12-07）：备注是给人看的一句话，不能当查询条件。
+		// 退款要按订单号**精确**找回这一份额度才能按它的已用比例折算可退金额；
+		// 靠备注里搜字符串在有同名商品、多次购买时必然认错批次。
+		OrderNo: order.OutTradeNo,
 	}); err != nil {
 		return err
 	}

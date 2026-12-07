@@ -140,6 +140,7 @@ func GeminiStreamFrame(payload string, st *GeminiStreamState, streamErr *string)
 type GeminiStreamConverter struct {
 	buf       string
 	dataLines []string
+	pend      int // dataLines 累计字节数（用于缓冲上限判定，见 stream_limits.go）
 	st        *GeminiStreamState
 	streamErr string
 }

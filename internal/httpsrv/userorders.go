@@ -85,6 +85,10 @@ func (s *Server) userOrdersList(w http.ResponseWriter, r *http.Request, uid int)
 	for _, row := range rows {
 		items = append(items, userOrderToMap(row))
 	}
+	// 给本页订单补上退款状态（2026-12-07）：一次额外查询，只查本页单号。
+	// 没有这一步，前端只能靠「再开一个接口」才知道该显示「申请退款」
+	// 还是「审核中」，而每张卡都发一次请求会把列表页打成 N+1。
+	s.attachRefundState(uid, items)
 	pages := (total + per - 1) / per
 	if pages < 1 {
 		pages = 1

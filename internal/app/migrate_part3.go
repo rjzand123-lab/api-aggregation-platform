@@ -27,7 +27,7 @@ func (a *App) RunMigrations() {
 	// 清单必须先建好：标记值要覆盖「清单内容」，比对才有意义。
 	//
 	// 建表清单 = 核心表 + 资金审计账本（auditschema.go）
-	allTables := make([]string, 0, len(schemaMigrationTables)+len(schemaMigrationAuditTables)+len(schemaMigrationContribTables)+len(schemaMigrationPayTables)+len(schemaMigrationProductsTables)+len(schemaMigrationTierPlanTables))
+	allTables := make([]string, 0, len(schemaMigrationTables)+len(schemaMigrationAuditTables)+len(schemaMigrationContribTables)+len(schemaMigrationPayTables)+len(schemaMigrationProductsTables)+len(schemaMigrationTierPlanTables)+len(schemaMigrationRefundTables))
 	allTables = append(allTables, schemaMigrationTables...)
 	allTables = append(allTables, schemaMigrationAuditTables...)
 	allTables = append(allTables, schemaMigrationContribTables...)
@@ -37,6 +37,8 @@ func (a *App) RunMigrations() {
 	allTables = append(allTables, schemaMigrationProductsTables...)
 	// 档位月卡（migrate_tierplans.go）：与额度包独立，见 tierplan.go
 	allTables = append(allTables, schemaMigrationTierPlanTables...)
+	// 退款申请单（migrate_refunds.go）：人工审核 + 全程留痕，见 refund_apply.go
+	allTables = append(allTables, schemaMigrationRefundTables...)
 
 	// 迁移项按职责分散在多个文件（migrate.go 的 Core + 各专项文件），
 	// 这里按固定顺序合并执行：顺序只影响日志先后，不影响结果（全部幂等）。
@@ -131,6 +133,10 @@ func (a *App) RunMigrations() {
 		if n := a.AuditBackfillFromBalanceLogs(); n > 0 {
 			log.Printf("migrate: 资金审计账本已回填 %d 条历史资金事件", n)
 		}
+		// 历史额度批次回填订单号（幂等，只填 NULL）：退款要按订单号反查批次，
+		// 而老批次只把订单号写在 remark 的展示句里。匹配不到就留空，
+		// 退款时由审核人人工指定金额（见 refund_batch.go 的说明）。
+		a.RefundBackfillBatchOrderNo()
 		// 等级压缩：五级 → 四级（幂等，settings 标记 level_compact_v1）。
 		//
 		// 必须在结构迁移之后：它改的是 users.level 的值，而 level 列本来就存在，

@@ -66,6 +66,57 @@
     view.querySelectorAll('[data-cancel]').forEach(b => {
       b.addEventListener('click', () => cancel(b));
     });
+
+    view.querySelectorAll('[data-refund]').forEach(b => {
+      b.addEventListener('click', () => applyRefund(b));
+    });
+  }
+
+  /**
+   * 申请退款（2026-12-07）
+   *
+   * ## 为什么必须先二次确认
+   *
+   * 提交后进入人工审核队列：运营会按「该订单额度已用比例」算出可退金额，
+   * 反复提交/撤回只会增加人工成本（后端幂等，重复提交返回已有那条）。
+   * 这是一个不可撤销的流程起点，且按钮紧挨着「支付于…」的说明文字，
+   * 误触代价是给运营多派一条工单。
+   *
+   * ## 为什么原因可选
+   *
+   * 原因只是给审核人的补充信息，不是判据（判据是服务端算的金额 + 政策）。
+   * 强制填理由会让用户随手打「1」，反而降低信息质量；留空时后端存空串。
+   */
+  function applyRefund(btn) {
+    if (btn.disabled) return;
+    const no = btn.dataset.refund;
+    App.confirmDialog(
+      '提交后将进入人工审核：按该订单额度已用比例折算可退金额，已用部分不退。'
+      + '审核通过后由客服线下退款，不会自动退回支付渠道。',
+      () => doApplyRefund(btn, no),
+    );
+  }
+
+  async function doApplyRefund(btn, no) {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '提交中…';
+    try {
+      const d = await Api.call('/api/user.php?route=user_refund_apply', {
+        method: 'POST',
+        body: { out_trade_no: no },
+        csrf: true,
+      });
+      App.flash(d && d.duplicated ? '已提交过退款申请，请等待审核' : '退款申请已提交，请等待审核');
+      load();
+    } catch (e) {
+      App.flash((e && e.message) || '提交失败', true);
+      // 失败也刷新：可能是订单状态刚好变了（例如已退款），刷新让用户看到真相
+      load();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
   }
 
   /**

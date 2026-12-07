@@ -1,11 +1,14 @@
 // 本文件由 logging.go 按职责拆分而来（原文件超 200 行硬上限）。
+//
+// 职责：**余额变动内核**（billingApply）——入账与扣减的唯一入口。
+// 与余额变动无关的通用小工具（minFloat / truncateUTF8 / dbTimeOrNil 等）
+// 拆在 logging_util.go：加完「原子条件更新」的说明后本文件 242 行，
+// 越过 240 死线，按职责拆而不是删注释。
 package app
 
 import (
 	"errors"
 	"log"
-	"strings"
-	"time"
 )
 
 // errUserNotFound 余额内核找不到用户（入账失败的一种，需调用方感知）
@@ -14,25 +17,44 @@ var errUserNotFound = errors.New("用户不存在")
 // billingApply 余额变动核心（入账与扣减同一入口）
 //
 // delta 正=入账、负=扣减；扣减按「先扣赠送、不足再扣充值」自动拆分。
-// 余额/赠送默认 clamp ≥0：防止「充值少量后发起超大请求」把余额扣成负数（透支白嫖）。
 //
-// allowNegative（2026-12-03）只有**流式请求的消费扣费**传 true，其余全部 false：
+// ## 2026-12-07 重写（审查 #2，资损级）
 //
-//	false → GREATEST(0, balance + delta)
-//	true  → GREATEST(-MaxNegativeBalanceYuan, balance + delta)
+// 旧实现：SELECT 余额 → 在 Go 里减 → UPDATE ... SET balance = GREATEST(?, balance + ?)。
+// 整段没有事务也没有行锁，余额门又只判 balance > 0，于是同一份余额可以被
+// 十个并发请求各自「扣」一次，GREATEST 再把扣不到的差额静默免掉——平台
+// 交付了十份上游成本，实收一份。现在：
 //
-// 为什么非流式绝不能透支：非流式请求的钱在响应回来时就结清了，扣成负数
-// 没有任何「已发出但还没计费的内容」需要对冲，纯粹是开了后门。
-// 流式不同——流中余额可能被并发请求扣光，本次已经吐出去的内容必须能落地。
+//	入账 → creditBalance（只加；影响行数 0 说明用户不存在 → 报错）
+//	扣减 → debitBalance（条件更新 + 影响行数判定；余额不足返回
+//	                     insufficientBalanceError，带应收/实扣/差额）
 //
-// 赠送余额（granted_balance）**永远**钳 0，不跟着 allowNegative 放开：
+// ## allowNegative（2026-12-03）只有**流式请求的消费扣费**传 true：
+//
+//	false → 余额下限 0（付不起就是付不起，不许透支）
+//	true  → 余额下限 -MaxNegativeBalanceYuan（流中已吐出的内容必须能落地）
+//
+// 非流式请求的钱在响应回来时就结清了，扣成负数没有「已发出但还没计费的
+// 内容」需要对冲，纯粹是开了后门。流式不同——流中余额可能被并发请求扣光。
+//
+// ## 赠送余额（granted_balance）永远钳 0，不跟着 allowNegative 放开：
 // 赠送额度是平台白给的，透支它等于把赠品变成负债，账目上无法解释。
 //
-// 返回 error（2026-12-06）：此前它对所有 DB 失败都是静默 return / 忽略，
-// 于是「支付回调入账」这条路径可以在余额一行都没写进去的情况下继续往下走，
-// 最终把订单标成已发货——钱收了、余额没有，且没有任何日志。资金类调用方
-// 必须据此判定成败；扣费类调用方可以忽略（少扣一次不该阻断响应）。
+// ## 余额不足时会发生什么（重要）
+//
+// 请求已经成功返回，事后无法拒绝，所以钱还是要往回收：debitBalance 会把
+// 余额收到下限为止（与旧行为一致），但差额不再静默——返回
+// insufficientBalanceError，流水记**实扣**金额并在备注写清应收/实扣。
+// 资金类调用方（支付到账）据此判定成败；扣费类调用方至少能在日志里看到
+// 「没收全」，而不是以为一切正常。
+//
+// 返回 error（2026-12-06 起）：此前对 DB 失败全是静默 return / 忽略，于是
+// 「支付回调入账」可以在余额一行都没写进去的情况下继续往下走，最终把订单
+// 标成已发货——钱收了、余额没有，且没有任何日志。
 func (a *App) billingApply(userID int, delta float64, typ, remark, operator string, meta billingMeta, allowNegative bool) error {
+	if userID <= 0 || a.DB == nil {
+		return errUserNotFound
+	}
 	row, err := a.DB.QueryRow(
 		"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID)
 	if err != nil || row == nil {
@@ -44,13 +66,24 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 	}
 	delta = roundTo(delta, 6)
 
-	// 赠送额度按批次结算过期（2026-11-23）：
-	// 先让已到期批次清零，再读 granted_balance —— 否则「已过期但未结算」的
-	// 金额会被当成可用赠送参与扣费拆分，用户就白用了本该失效的额度。
-	// 结算差额的最后一步（granted_balance 减到未过期之和）在下面统一做。
-	a.expireGrantBatchesInto(userID)
+	// 赠送额度按批次结算过期（2026-11-23 / 2026-12-07）：
+	// 先让到期批次清零，**并把未使用的赠送额从余额里扣掉**（见
+	// grantbatch_part3.go），然后重读——否则「已过期但未结算」的金额会被
+	// 当成可用赠送参与下面的扣费拆分，用户就白用了本该失效的额度；
+	// 而且紧接着的余额更新按读到的余额算流水，读旧值会让 balance_after
+	// 与实际库里差掉这笔到期扣减。
+	if exp := a.expireGrantBatchesInto(userID); exp > 0 {
+		if row2, err2 := a.DB.QueryRow(
+			"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID); err2 == nil && row2 != nil {
+			row = row2
+		}
+	}
 
 	granted := floatOf(row, "granted_balance")
+	if granted < 0 {
+		// 脏数据钳 0：负数会让下面的 want 变成负值，进而把「扣赠送」翻成「加赠送」
+		granted = 0
+	}
 
 	var grantDelta float64
 	if delta < 0 {
@@ -59,7 +92,7 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 		// 批次剩余之和可能小于 granted_balance（历史无批次入账的赠送），
 		// 那部分无法定位到批次，只能按「无批次赠送」随总额一起扣掉——
 		// 因此这里不比对 fromBatch 与 want 的差额，GrantBatchesConsume
-		// 能扣多少扣多少，剩下的由下面统一的 UPDATE 从总额里扣。
+		// 能扣多少扣多少，剩下的由下面的余额扣减从总额里扣。
 		want := minFloat(granted, -delta)
 		a.GrantBatchesConsume(userID, want)
 		grantDelta = -want
@@ -74,20 +107,35 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 
 	// 余额下限：默认 0，流式透支路径 -MaxNegativeBalanceYuan（见函数注释）
 	balanceFloor := balanceFloorFor(allowNegative)
-	if _, _, err := a.DB.Exec("UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?), balance = GREATEST(?, balance + ?) WHERE id = ?",
-		grantDelta, balanceFloor, delta, userID); err != nil {
-		// 余额没写进去就必须让调用方知道：支付入账若在这里静默失败，
-		// 订单会继续被标成「已发货」，而用户余额一分没加。
-		log.Printf("billing: 更新余额失败 user_id=%d delta=%v type=%s: %v",
-			userID, delta, typ, err)
-		return err
+	// 流水金额默认等于请求额；扣不足时改成实扣（见下面的 short 分支）
+	amount := delta
+	balanceAfter := roundTo(floatOf(row, "balance")+delta, 6)
+	short := false
+	switch {
+	case delta < 0:
+		res, derr := a.debitBalance(userID, -delta, balanceFloor, -grantDelta)
+		if derr != nil {
+			// 余额没写进去就必须让调用方知道：支付入账若在这里静默失败，
+			// 订单会继续被标成「已发货」，而用户余额一分没加。
+			log.Printf("billing: 扣减余额失败 user_id=%d delta=%v type=%s: %v", userID, delta, typ, derr)
+			return derr
+		}
+		if !res.Full {
+			short = true
+			amount = -res.Taken
+			balanceAfter = res.After
+			// 赠送部分按实扣收敛，否则流水里的 grant_part 会大于实际扣掉的赠送
+			grantDelta = -minFloat(-grantDelta, res.Taken)
+		}
+	case delta > 0:
+		if cerr := a.creditBalance(userID, delta, grantDelta); cerr != nil {
+			log.Printf("billing: 入账失败 user_id=%d delta=%v type=%s: %v", userID, delta, typ, cerr)
+			return cerr
+		}
+	default:
+		// delta == 0：管理员把余额改成了原值。不动库，但仍留一条流水
+		// （与改造前一致：前端会看到「调整 0 元」这条记录）。
 	}
-
-	// 流水：balance_after 必须与 UPDATE 的 clamp 逐字一致
-	//
-	// 这里曾用 maxFloat(0, ...)，于是透支扣费在流水里记成 0、而库里是负数，
-	// 对账时「用户余额」与「流水末笔」对不上，且差额随每笔透支累积。
-	balanceAfter := roundTo(maxFloat(balanceFloor, floatOf(row, "balance")+delta), 6)
 
 	var clientKeyID any
 	if meta.KeyID > 0 {
@@ -101,20 +149,28 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 	if meta.RequestLogID > 0 {
 		logID = meta.RequestLogID
 	}
+	note := remark
+	if short {
+		note = remark + "（余额不足：应收 " + FmtMoney(-delta, 6) + " 元，实扣 " +
+			FmtMoney(absFloat(amount), 6) + " 元）"
+	}
 	if _, _, err := a.DB.Exec(
-		`INSERT INTO balance_logs
-			(user_id, client_key_id, type, amount, balance_after, grant_part, model, source_id,
-			 prompt_tokens, completion_tokens, cached_tokens, request_log_id, remark, operator)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		userID, clientKeyID, typ, delta, balanceAfter, absFloat(grantDelta),
+		"INSERT INTO balance_logs "+
+			"(user_id, client_key_id, type, amount, balance_after, grant_part, model, source_id, "+
+			" prompt_tokens, completion_tokens, cached_tokens, request_log_id, remark, operator) "+
+			"VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		userID, clientKeyID, typ, amount, balanceAfter, absFloat(grantDelta),
 		truncateUTF8(meta.Model, 100), sourceID,
 		maxInt(0, meta.Tokens.Prompt), maxInt(0, meta.Tokens.Completion), maxInt(0, meta.Tokens.Cached),
-		logID, truncateUTF8(remark, 200), truncateUTF8(operator, 50)); err != nil {
+		logID, truncateUTF8(note, 200), truncateUTF8(operator, 50)); err != nil {
 		// 余额已改而流水没写：账实不符，必须报错让调用方（资金入账）能
 		// 感知到并留下痕迹。扣费路径忽略该错误不影响响应正确性。
 		log.Printf("billing: 写余额流水失败 user_id=%d type=%s amount=%v: %v",
-			userID, typ, delta, err)
+			userID, typ, amount, err)
 		return err
+	}
+	if short {
+		return &insufficientBalanceError{Want: -delta, Got: absFloat(amount), Floor: balanceFloor}
 	}
 	return nil
 }
@@ -129,60 +185,4 @@ func balanceFloorFor(allowNegative bool) float64 {
 		return -MaxNegativeBalanceYuan
 	}
 	return 0
-}
-
-// ---------------------------------------------------------------- 工具
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-func minFloat(a, b float64) float64 {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func maxFloat(a, b float64) float64 {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func absFloat(v float64) float64 {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
-
-// truncateUTF8 按 UTF-8 边界截断（对应 PHP 的 mb_strcut）
-func truncateUTF8(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	cut := maxBytes
-	for cut > 0 && (s[cut]&0xC0) == 0x80 {
-		cut-- // 退到多字节字符起点
-	}
-	return s[:cut]
-}
-
-var _ = strings.TrimSpace
-
-// dbTimeOrNil 时间转 DB 值（零值写 NULL，避免 0000-00-00）
-//
-// recv_at / sent_at / resp_at 是毫秒级时间列，用于诊断「请求在哪一段耗时」。
-// 早期这三个字段只在结构体里定义、从未写入，导致日志里全是 NULL，
-// 出问题时无法区分是网络慢、上游慢还是我们自己处理慢。
-func dbTimeOrNil(t time.Time, loc *time.Location) any {
-	if t.IsZero() {
-		return nil
-	}
-	return t.In(loc).Format("2006-01-02 15:04:05.000")
 }

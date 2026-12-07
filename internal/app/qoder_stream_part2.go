@@ -64,9 +64,11 @@ func qoderMergeChunk(chunk map[string]any, acc map[string]any) {
 			if !ok {
 				continue
 			}
-			idx := i
-			if v, ok := tc["index"]; ok {
-				idx = intFromAny(v)
+			idx := qoderToolSlotIndex(tc, i, len(calls))
+			if idx < 0 {
+				// 槽位已到上限（0..maxQoderToolCallIdx 全占满），丢弃多余分片，
+				// 绝不无界扩容（见 qoderToolSlotIndex 注释）。
+				continue
 			}
 			for len(calls) <= idx {
 				calls = append(calls, map[string]any{

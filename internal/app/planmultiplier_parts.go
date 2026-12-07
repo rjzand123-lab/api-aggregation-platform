@@ -16,8 +16,6 @@
 package app
 
 import (
-	"log"
-
 	"aiapigo/internal/app/usergrant"
 )
 
@@ -136,8 +134,19 @@ func (a *App) grantConsumePartsResult(userID int, u usergrant.PartUsage,
 // 与单列路径的区别只有两处：用量拆成三项、倍率从 price_rules 现算。
 // 未覆盖部分的处理完全复用 settleUncoveredTokens —— 两条路径的结局必须
 // 一致（用完即停就告警，开了开关就转余额），否则用户换个包就换了规则。
+//
+// ## 2026-12-07：扣减失败不再静默（审查 #3）
+//
+// 旧实现失败时只 log.Printf，而 ConsumeParts 失败返回的 Leftover 是零值 0，
+// 于是下面的 if consume.Leftover > 0 恒不成立 —— 包没扣、余额也没扣，
+// 一次数据库抖动就免单一次。现在：有限重试 → 仍失败则落补偿记录，
+// 并把这笔用量**整份**当成未覆盖交给余额通道（宁可多收可退，不可静默免单），
+// 同时把 error 上抛给调用方。
+//
+// 本路径的分母 total 与分子（ConsumeParts 返回的 Leftover）本来就同为
+// 金额加权量纲（见 usergrant/store_consume_parts.go 的推导），无需换算。
 func (a *App) consumeTokenPlanParts(c *Client, userID int, tokens Usage, sourceID int,
-	charged float64, model string, requestLogID int64, stream bool, tier int) {
+	charged float64, model string, requestLogID int64, stream bool, tier int) error {
 	raw := planPartUsage(tokens)
 	// 锚模型由 CrossModelMultiplier 特判成 1/1/1（不做除法），
 	// 这里传的就是真实的 PartMultiplier，不要自己拼 1/1/1 ——
@@ -151,14 +160,16 @@ func (a *App) consumeTokenPlanParts(c *Client, userID int, tokens Usage, sourceI
 	//	singleNeed 旧口径计费 token → 只喂历史包，否则存量用户额度掉快 3.37 倍
 	total := planPartUnits(raw, mult)
 	if total <= 0 {
-		return
+		return nil
 	}
 	singleNeed := TokenPlanTokens(tokens)
-	consume, err := a.grantConsumePartsResult(userID, raw, mult, singleNeed, tier)
+	consume, attempts, err := consumeWithRetry(func() (usergrant.ConsumeResult, error) {
+		return a.grantConsumePartsResult(userID, raw, mult, singleNeed, tier)
+	})
 	if err != nil {
-		log.Printf("[billing] 分项额度扣减失败 user=%d tier=%d hit=%d miss=%d out=%d "+
-			"倍率=%.4f/%.4f/%.4f: %v（本次未记入包）",
-			userID, tier, raw.Hit, raw.Miss, raw.Out, mult.Hit, mult.Miss, mult.Out, err)
+		a.noteConsumeFail(c, userID, tier, total, charged, model, sourceID, requestLogID,
+			"parts", attempts, err)
+		consume = usergrant.ConsumeResult{Leftover: total}
 	} else if consume.PolicyDivergence {
 		// 「切换用尽口径能多放行多少」的证据计数（见 partexhaust_count.go）。
 		//
@@ -171,4 +182,5 @@ func (a *App) consumeTokenPlanParts(c *Client, userID int, tokens Usage, sourceI
 		a.settleUncoveredTokens(c, userID, consume.Leftover, total, charged,
 			model, sourceID, tokens, requestLogID, stream)
 	}
+	return err
 }

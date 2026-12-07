@@ -24,6 +24,7 @@ source_files:
     - internal/app/partexhaust_policy.go
     - internal/app/partexhaust_count.go
     - internal/app/product_parts.go
+    - internal/app/billing_unit.go
 ---
 
 ## Token Plan 单一合计池扣减（2026-12-07 定稿）

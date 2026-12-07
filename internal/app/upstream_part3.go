@@ -82,7 +82,8 @@ func (a *App) ForwardOnceCtx(parent context.Context, src map[string]any, up *Ups
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, up.URL, bytes.NewReader(up.Payload))
 	if err != nil {
 		cancel()
-		res.Err = err
+		// 脱敏：URL 可能带凭据（如豆包 msToken），构造错误也会拼出带 query 的文本。
+		res.Err = redactURLError(err)
 		return res
 	}
 	for _, h := range up.Headers {
@@ -109,7 +110,10 @@ func (a *App) ForwardOnceCtx(parent context.Context, src map[string]any, up *Ups
 	res.Duration = time.Since(start)
 	if err != nil {
 		cancel()
-		res.Err = err
+		// 脱敏：client.Do 失败返回 *url.Error，其文本含完整 URL 与 query。
+		// 上游若把凭据（豆包 msToken 等）拼进 query，这里不清掉就会随
+		// res.Err.Error() → request_logs.error_message → 用户日志页外泄。
+		res.Err = redactURLError(err)
 		return res
 	}
 	res.HTTP = resp.StatusCode

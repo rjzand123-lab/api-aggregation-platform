@@ -19,6 +19,11 @@ var adminHandlersPart2 = map[string]adminRoute{
 	// 订单清理（2026-12-06）：未支付/未知状态可清，**PAID 永不删**。
 	// preview=1 只返回统计不删行；all=1 清空全部未支付。见 adminpayorders_purge.go。
 	"pay_orders_purge": {h: adminPayOrdersPurgeHandler},
+	// 退款审核（2026-12-07）：list 只读；review 是写（改订单状态 + 作废额度），
+	// 不标 ro —— 非 ro 路由由 adminapi.go 的 checkAdmin 强制 CSRF + 只允许 POST。
+	// 通过时**不自动调支付渠道退款**，见 adminrefund.go 文件头。
+	"refund_list":   {h: adminRefundHandler, ro: true},
+	"refund_review": {h: adminRefundHandler},
 	// 站内公告（2026-12-06）：list 只读；save/delete 写库，不标 ro。
 	"announcement_list":   {h: adminAnnouncementHandler, ro: true},
 	"announcement_save":   {h: adminAnnouncementHandler},

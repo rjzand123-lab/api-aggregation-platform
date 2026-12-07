@@ -43,12 +43,16 @@ func (a *App) BillingWallet(userID int) Wallet {
 	granted := floatOf(row, "granted_balance")
 	expireAt := strOf(row, "granted_expire_at")
 
-	// 赠送余额按批次结算过期（2026-11-23）：
-	// 已到期批次清零并把 granted_balance 扣到未过期之和，
-	// 然后重新读一次余额——否则用户会看到「有赠送余额」但扣费时用不上。
-	if exp := a.GrantBatchesExpire(userID); exp > 0 {
-		a.DB.Exec("UPDATE users SET granted_balance = GREATEST(0, granted_balance - ?) WHERE id = ?", exp, userID)
-		a.syncGrantedExpireAt(userID)
+	// 赠送余额按批次结算过期（2026-11-23 / 2026-12-07 修，审查 #1）。
+	//
+	// 旧实现只把 granted_balance 减掉、balance 一分不动，于是「到期那一刻」
+	// 等于把未用完的赠送额自动转正成永久充值余额（钱包页 ToppedUp 直接把它
+	// 显示成「充值余额」）。现在结算会**真的从余额里扣**，并写一条
+	// type=grant_expire 的流水，详见 grantbatch_part3.go。
+	//
+	// 结算后必须重读一次：否则本次返回的仍是「有赠送余额、余额没减」的旧值，
+	// 用户会看到自己能用的额度比实际多。
+	if exp := a.expireGrantBatchesInto(userID); exp > 0 {
 		if row2, err2 := a.DB.QueryRow(
 			"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID); err2 == nil && row2 != nil {
 			balance = floatOf(row2, "balance")
@@ -57,11 +61,26 @@ func (a *App) BillingWallet(userID int) Wallet {
 		}
 	}
 
-	// 兜底：单一批次都没有的历史数据仍走「单一过期时间」判定
-	if expireAt != "" {
+	// 兜底：连一条批次都没有的历史数据仍走「单一过期时间」判定。
+	//
+	// 这条路径同样必须**真扣余额**（旧实现只 SET granted_balance = 0，到期
+	// 赠送额留在 balance 里继续可用，与 #1 是同一个洞）。幂等由
+	// settleLegacyGrantedExpiry 内部的 granted_balance > 0 条件保证：重复调用
+	// 影响 0 行，不会二次扣减。
+	if expireAt != "" && granted > 0 {
 		if t, err := time.ParseInLocation("2006-01-02 15:04:05", expireAt, a.locOrUTC()); err == nil && t.Before(a.Now()) {
-			granted = 0
-			a.DB.Exec("UPDATE users SET granted_balance = 0 WHERE id = ?", userID)
+			if a.settleLegacyGrantedExpiry(userID) > 0 {
+				if row2, err2 := a.DB.QueryRow(
+					"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID); err2 == nil && row2 != nil {
+					balance = floatOf(row2, "balance")
+					granted = floatOf(row2, "granted_balance")
+					expireAt = strOf(row2, "granted_expire_at")
+				}
+			} else {
+				// 结算没扣到钱（并发已结算 / 本来就没有赠送）：只按展示口径清零，
+				// 不再写库——写库那一步已由结算函数负责，避免两处各改一次。
+				granted = 0
+			}
 		}
 	}
 

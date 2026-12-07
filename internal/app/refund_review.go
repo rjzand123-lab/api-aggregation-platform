@@ -1,0 +1,195 @@
+// 退款审核：通过 / 拒绝（2026-12-07）。
+//
+// ## 为什么这里是「唯一会改动订单状态」的地方
+//
+// 在此之前全仓没有任何代码把订单写成 REFUNDED（见 docs/code-review-20261207
+// 第 8 条），而后台统计与用户端文案都在读它。本文件把这条边补齐，
+// 并且只允许 **PAID → REFUNDED** 一条边：带条件的 UPDATE 影响 0 行即拒绝，
+// 绝不出现「CREATED 直接变 REFUNDED」或「REFUNDED → PAID」的跳变。
+//
+// ## 为什么通过时必须连作废批次一起做
+//
+// 只改订单状态就是「钱退了、额度还留着」。三件事必须在同一事务里：
+//
+//	① pay_refunds  PENDING → APPROVED（带 status=PENDING 条件）
+//	② pay_orders   PAID    → REFUNDED（带 status=PAID 条件）
+//	③ 批次剩余清零 + enabled=0 + remark 标记
+//
+// 任何一步影响行数不对就整体回滚 —— 宁可让管理员重试一次，
+// 也不能留下「退了钱但额度还在」的中间态。
+//
+// ## 为什么不自动调支付渠道退款
+//
+// 平台 /pay/refund 从未被调用过（没有任何线上验证），而且退款到哪个账户、
+// 走哪条通道属于线下决定。所以审核通过只是「我方账务上承认这笔钱要退」，
+// 实际打款由人拿着订单号去渠道后台操作，凭证与时间写在审核备注里。
+package app
+
+import (
+	"errors"
+	"log"
+	"strings"
+
+	"aiapigo/internal/mydb"
+)
+
+// 审核用 SQL（全部带来源状态条件：幂等与状态机都靠影响行数判定）
+const (
+	refundApproveSQL = "UPDATE pay_refunds SET status = ?, approved_fen = ?, auditor = ?, " +
+		"audit_remark = ?, reviewed_at = NOW() WHERE id = ? AND status = ?"
+	refundRejectSQL = "UPDATE pay_refunds SET status = ?, auditor = ?, " +
+		"audit_remark = ?, reviewed_at = NOW() WHERE id = ? AND status = ?"
+	refundOrderToRefundedSQL = "UPDATE pay_orders SET status = ? WHERE out_trade_no = ? AND status = ?"
+)
+
+// 审核过程中的冲突错误（都折叠成可读文案，不把 SQL 细节丢给前端）
+var (
+	errRefundReviewed    = errors.New("退款申请已被处理")
+	errRefundOrderUnpaid = errors.New("订单状态不允许退款")
+	errRefundNeedAmount  = errors.New("未关联额度批次，必须人工填写退款金额")
+	errRefundNeedReason  = errors.New("拒绝时必须填写原因")
+)
+
+// PayRefundReview 审核一笔退款申请
+//
+// approve=true 通过（需给出金额，0 表示用服务端算出的可退金额）；
+// approve=false 拒绝（必须给出原因，且**不改订单状态**，用户可再次申请）。
+func (a *App) PayRefundReview(id int64, approve bool, amountFen int, auditor, remark string) (*PayRefund, error) {
+	r := a.refundByID(id)
+	if r == nil {
+		return nil, ErrRefundNotFound
+	}
+	if r.Status != RefundStatusPending {
+		return nil, payUserErr("该申请已处理（当前：" + refundStatusText(r.Status) + "），不能重复审核")
+	}
+	remark = truncRunes(strings.TrimSpace(remark), 500)
+	if strings.TrimSpace(auditor) == "" {
+		auditor = "admin"
+	}
+	if !approve {
+		if remark == "" {
+			return nil, errRefundNeedReason
+		}
+		if err := a.rejectRefund(r, auditor, remark); err != nil {
+			return nil, err
+		}
+		return a.refundByID(id), nil
+	}
+	if err := a.approveRefund(r, amountFen, auditor, remark); err != nil {
+		return nil, err
+	}
+	return a.refundByID(id), nil
+}
+
+// rejectRefund 拒绝：只改退款单，订单与额度都不动
+//
+// 刻意**不锁死订单**：被拒后用户仍可再次申请（新的幂等键），
+// 政策调整（比如从「一律不退」改为「按未消耗退」）时不需要改数据。
+func (a *App) rejectRefund(r *PayRefund, auditor, remark string) error {
+	aff, _, err := a.DB.Exec(refundRejectSQL,
+		RefundStatusRejected, auditor, remark, r.ID, RefundStatusPending)
+	if err != nil {
+		log.Printf("refund: 拒绝退款单失败 id=%d: %v", r.ID, err)
+		return errors.New("审核失败，请稍后重试")
+	}
+	if aff != 1 {
+		return errRefundReviewed
+	}
+	log.Printf("refund: 已拒绝退款 id=%d out_trade_no=%s auditor=%s", r.ID, r.OutTradeNo, auditor)
+	return nil
+}
+
+// approveRefund 通过：退款单 + 订单状态 + 作废批次，三件事一个事务
+func (a *App) approveRefund(r *PayRefund, amountFen int, auditor, remark string) error {
+	// 未关联批次时不许「默认退全额」：那个数只是上限，不是算出来的结论。
+	// 钱的事宁可让人多填一个数字，也不能让代码替人拍板。
+	if r.CalcState != RefundCalcOK && amountFen <= 0 {
+		return errRefundNeedAmount
+	}
+	if amountFen <= 0 {
+		amountFen = r.RefundableFen
+	}
+	if amountFen <= 0 {
+		return payUserErr("可退金额为 0（额度已用完或已过期折算为 0），请直接拒绝该申请")
+	}
+	if amountFen > r.RefundableFen || amountFen > r.PaidFen {
+		return payUserErr("退款金额超过可退上限（可退 " + fenYuan(r.RefundableFen) +
+			" 元，实付 " + fenYuan(r.PaidFen) + " 元）")
+	}
+	// 只记日志不阻断：request_logs 与批次记账是两套口径（后者含跨模型倍率），
+	// 偏差只能当「值得看一眼」的信号，不能当拒绝依据。
+	a.refundSanityCheck(r)
+
+	err := a.DB.Tx(func(tx *mydb.Tx) error {
+		aff, _, e := tx.Exec(refundApproveSQL,
+			RefundStatusApproved, amountFen, auditor, remark, r.ID, RefundStatusPending)
+		if e != nil {
+			return e
+		}
+		if aff != 1 {
+			return errRefundReviewed
+		}
+		aff, _, e = tx.Exec(refundOrderToRefundedSQL,
+			PayStatusRefunded, r.OutTradeNo, PayStatusPaid)
+		if e != nil {
+			return e
+		}
+		if aff != 1 {
+			// 订单已不是 PAID（并发退款 / 状态被改）：不允许跳变，整体回滚
+			return errRefundOrderUnpaid
+		}
+		if r.BatchID > 0 {
+			// 批次可能已被管理员删除：货已经没了，退款本身仍然成立，
+			// 所以这里只告警不阻断（否则这笔退款永远批不了）。
+			baff, _, e := tx.Exec(refundVoidBatchTxSQL, refundVoidMark(a.Now().Format("2006-01-02")), r.BatchID)
+			if e != nil {
+				return e
+			}
+			if baff != 1 {
+				log.Printf("refund: 批次已不存在，无法作废额度 batch=%d out_trade_no=%s（需人工确认）",
+					r.BatchID, r.OutTradeNo)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, errRefundReviewed):
+			return payUserErr("该申请已被其他管理员处理，请刷新后重试")
+		case errors.Is(err, errRefundOrderUnpaid):
+			return payUserErr("订单当前状态不允许退款（只允许 已支付 → 已退款），请刷新后重试")
+		}
+		log.Printf("refund: 通过退款失败 id=%d out_trade_no=%s: %v", r.ID, r.OutTradeNo, err)
+		return errors.New("审核失败，请稍后重试")
+	}
+	// 缓存必须在提交之后清：事务里清缓存的话，回滚后额度会以旧值重新进缓存，
+	// 出现「退了钱、额度还在且再也不会失效」。
+	if r.UserID > 0 {
+		a.grantStore().Invalidate(r.UserID)
+	}
+	a.auditRefundApproved(r, amountFen, auditor, remark)
+	log.Printf("refund: 已通过退款 id=%d out_trade_no=%s amount_fen=%d batch=%d auditor=%s",
+		r.ID, r.OutTradeNo, amountFen, r.BatchID, auditor)
+	return nil
+}
+
+// auditRefundApproved 写一条「退款通过」的资金事件
+//
+// amount 记负数（钱流出平台），与「入账正 / 扣减负」的账本口径一致。
+// 金额计算全程整数分，只有写入 decimal(12,6) 的元列时做一次除 100 ——
+// 与 creditOrderToBalance 跨同一个边界时同一写法，不构成第二套口径。
+func (a *App) auditRefundApproved(r *PayRefund, amountFen int, auditor, remark string) {
+	snap := a.SnapshotOf(r.UserID)
+	a.AuditWrite(AuditEvent{
+		UserID: r.UserID,
+		Type:   AuditTypeRefund,
+		Amount: -float64(amountFen) / 100,
+		Before: snap,
+		After:  snap,
+		Remark: "退款通过 " + r.OutTradeNo + " 退 " + fenYuan(amountFen) +
+			" 元（线下/渠道后台手动退）；" + remark,
+		Operator: auditor,
+		RefType:  "pay_refund",
+		RefID:    itoa64(r.ID),
+	})
+}

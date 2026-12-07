@@ -98,6 +98,17 @@
 #   ① 读路径必须让文件里的 script 跟着走（库里的旧副本会漏掉新增的 script）
 #   ② 写入口必须拒绝「明显不是一个页面」的正文
 !internal/httpsrv/static_content_test.go
+# 2026-12-07：锁定「钱/安全」判据的回归测试，必须跟踪（其余 *_test.go 仍按
+# 上面第 61 行的约定不跟踪、跑完即删）。
+!internal/app/refund_calc_test.go
+!internal/app/refund_batch_test.go
+!internal/app/billing_unit_test.go
+!internal/app/qoder_toolindex_test.go
+!internal/app/redact_test.go
+!internal/app/stream_buffer_limit_test.go
+!internal/app/geminicli_buffer_limit_test.go
+!internal/httpsrv/adminusergrant_audit_test.go
+!internal/httpsrv/userlogs_render_url_test.go
 !internal/app/contentblock_validate_test.go
 
 # 用户临时上传的分析包（如 Trae 客户端 bundle），不属于项目内容

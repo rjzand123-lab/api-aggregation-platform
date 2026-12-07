@@ -57,6 +57,9 @@ const migrateMarkKey = "schema_migration_version"
 // 与额度包是两条独立通道；过期当场回落，无需降级任务），见 migrate_tierplans.go
 // 2026-12-05 追加：client_keys.grant_exhaust_action（额度包用尽后停或扣余额，
 // 方案 A），见 migrate_keyprefs.go。
+// 2026-12-07 追加：新增 pay_refunds（退款申请单，人工审核 + 全程留痕；
+// 报表「已退款金额」由它统计，不再恒 0）与 user_extra_grant_batches.order_no
+// （退款按订单号反查额度批次，见 migrate_refunds.go / refund_batch.go）。
 //
 // 这一条最初**漏了 bump 版本号**（提交 aaa0431 只加了迁移项），后果是
 // 2026120501 已于 17:57 写进 settings → 新二进制启动时 RunMigrations
@@ -65,7 +68,7 @@ const migrateMarkKey = "schema_migration_version"
 // 一条报错都没有（因为根本没执行）。现在标记值改成「版本号 + 清单指纹」
 // （见下方 migrationMark），指纹随迁移项自动变化，
 // 人忘记 bump 也不会再漏；版本号仍要维护，它是人可读的迁移进度。
-const currentSchemaVersion = 2026120601
+const currentSchemaVersion = 2026120701
 
 // migrationMark 迁移标记值 = 版本号 + 迁移清单指纹。
 //

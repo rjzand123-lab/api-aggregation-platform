@@ -46,6 +46,17 @@ window.UserOrdersRender = (() => {
     // 在收银台看到不一样的数字
     const payFen = +(o.pay_amount || o.amount || 0);
     const canRepay = !!o.can_repay;
+    // 退款状态（2026-12-07）：后端在订单列表里顺带下发（见 userrefund.go 的
+    // attachRefundState），前端不做任何金额判断——能不能退由后端 can_refund 决定。
+    const refundTag = o.refund_status
+      ? '<span class="uo-meta">退款' + T(o.refund_status_text || '') +
+        (o.refund_status === 'REJECTED' && o.refund_remark ? '：' + T(o.refund_remark) : '') +
+        '</span>'
+      : '';
+    const refundBtn = o.can_refund
+      ? '<button type="button" class="btn ghost uo-refund" data-refund="' +
+        T(o.out_trade_no) + '">申请退款</button>'
+      : '';
     return '<div class="uo-card">'
       + '<div class="uo-card-head">'
       + '<span class="uo-subject">' + T(o.subject || '订单') + '</span>'
@@ -64,7 +75,9 @@ window.UserOrdersRender = (() => {
           + '<button type="button" class="btn primary uo-repay" data-repay="'
           + T(o.out_trade_no) + '">继续支付</button>'
           + '</span>'
-        : (o.paid_at ? '<span class="uo-meta">支付于 ' + T(o.paid_at) + '</span>' : ''))
+        : '<span class="uo-actions">'
+          + (o.paid_at ? '<span class="uo-meta">支付于 ' + T(o.paid_at) + '</span>' : '')
+          + refundTag + refundBtn + '</span>')
       + '</div>'
       + '</div>';
   }

@@ -21,10 +21,10 @@
 package httpsrv
 
 import (
-	"aiapigo/internal/app"
-	"aiapigo/internal/app/usergrant"
 	"net/http"
 	"strings"
+
+	"aiapigo/internal/app/usergrant"
 )
 
 // adminUserGrant 用户额外额度管理
@@ -33,13 +33,13 @@ func (s *Server) adminUserGrant(w http.ResponseWriter, r *http.Request, route st
 	case "user_grant_get":
 		s.grantGet(w, r)
 	case "user_grant_add":
-		s.grantAdd(w, r)
+		s.grantAdd(w, r, sess)
 	case "user_grant_save":
-		s.grantSave(w, r)
+		s.grantSave(w, r, sess)
 	case "user_grant_reset":
 		s.grantReset(w, r)
 	case "user_grant_del":
-		s.grantDel(w, r)
+		s.grantDel(w, r, sess)
 	case "user_grant_usage":
 		s.grantUsage(w, r)
 	default:
@@ -47,57 +47,14 @@ func (s *Server) adminUserGrant(w http.ResponseWriter, r *http.Request, route st
 	}
 }
 
-// grantGet 读某用户的全部额度批次
-func (s *Server) grantGet(w http.ResponseWriter, r *http.Request) {
-	body, err := decodeJSONBody(r)
-	if err != nil {
-		apiErr(w, "请求体必须是合法的 JSON", 400)
-		return
-	}
-	uid := appInt(body, "id")
-	if uid <= 0 {
-		apiErr(w, "参数错误", 400)
-		return
-	}
-	user, err := s.App.UserByID(uid)
-	if err != nil || user == nil {
-		apiErr(w, "用户不存在或已禁用", 404)
-		return
-	}
-	apiOK(w, map[string]any{
-		"grant":      s.grantView(uid, s.App.UserGrantSet(uid)),
-		"batches":    s.grantBatchesView(uid),
-		"level":      appInt(user, "level"),
-		"level_name": app.LevelName(appInt(user, "level")),
-		// 该等级本身的档位掩码：前端据此把「本来就有」的档位置灰，
-		// 只让管理员勾选「额外」那几档，避免误以为赠送了更多权限
-		"base_mask": app.UserAllowedTierMask(appInt(user, "level")),
-		"tier_names": []map[string]any{
-			{"v": 0, "name": "初级", "bit": 1},
-			{"v": 1, "name": "中级", "bit": 2},
-			{"v": 2, "name": "高级", "bit": 4},
-			// 2026-11-27：源档位只有 0-3 四档，3 就是最高档（原名「专享」错位）。
-			{"v": 3, "name": "最高", "bit": 8},
-			// 反代渠道等同最高档（权限与倍率都按 bit3 走），这里不再单独给 bit16；
-			// 保留 v=4 这一项只为兼容前端「渠道类型」的展示位置，is_relay 标明来源。
-			{"v": 4, "name": "最高（反代）", "bit": 8, "is_relay": true},
-		},
-		"relay_bit": 16,
-		"deduct_modes": []map[string]any{
-			{"v": int(usergrant.DeductFree), "name": usergrant.DeductModeName(usergrant.DeductFree)},
-			{"v": int(usergrant.DeductFull), "name": usergrant.DeductModeName(usergrant.DeductFull)},
-			{"v": int(usergrant.DeductHalf), "name": usergrant.DeductModeName(usergrant.DeductHalf)},
-		},
-		"default_expire_days": usergrant.DefaultExpireDays,
-		"default_deduct_mode": int(usergrant.DefaultDeductMode),
-	})
-}
-
 // grantAdd 新增一份额度（追加，不覆盖已有的任何一份）
 //
 // 这是需求的核心入口：「上一份还没用完也没过期，我再送一点」
 // → 新开一行，旧的剩余量与到期日原样保留，互不影响。
-func (s *Server) grantAdd(w http.ResponseWriter, r *http.Request) {
+//
+// 成功后必须落一条后台审计（2026-12-07，审查 #7）：这是「谁能用哪些付费
+// 模型」这个最值钱的权限，此前发放/修改/收回三处一条审计都没有。
+func (s *Server) grantAdd(w http.ResponseWriter, r *http.Request, sess *session) {
 	body, err := decodeJSONBody(r)
 	if err != nil {
 		apiErr(w, "请求体必须是合法的 JSON", 400)
@@ -125,6 +82,8 @@ func (s *Server) grantAdd(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "新增失败", 500)
 		return
 	}
+	g.ID = s.latestGrantBatchID(uid, g.Remark)
+	s.auditGrantChange(sess, uid, grantAuditAdd, nil, g)
 	apiOK(w, map[string]any{
 		"grant":   s.grantView(uid, s.App.UserGrantSet(uid)),
 		"batches": s.grantBatchesView(uid),
@@ -135,7 +94,7 @@ func (s *Server) grantAdd(w http.ResponseWriter, r *http.Request) {
 //
 // 必须传 batch_id：改造后一个用户有多份，不指定改哪一份就是歧义操作。
 // 若确实只想改「唯一那一份」，前端会带上它的 id。
-func (s *Server) grantSave(w http.ResponseWriter, r *http.Request) {
+func (s *Server) grantSave(w http.ResponseWriter, r *http.Request, sess *session) {
 	body, err := decodeJSONBody(r)
 	if err != nil {
 		apiErr(w, "请求体必须是合法的 JSON", 400)
@@ -189,6 +148,9 @@ func (s *Server) grantSave(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "保存失败", 500)
 		return
 	}
+	// 审计带上改前（cur，保存前现读的那一份）与改后（g）的关键值：
+	// 「把 token_limit 抬高」是这条链路上最需要留痕的动作。
+	s.auditGrantChange(sess, uid, grantAuditSave, cur, g)
 	apiOK(w, map[string]any{
 		"grant":   s.grantView(uid, s.App.UserGrantSet(uid)),
 		"batches": s.grantBatchesView(uid),

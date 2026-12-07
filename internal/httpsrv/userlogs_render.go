@@ -15,6 +15,7 @@
 package httpsrv
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -24,28 +25,28 @@ func userLogRows(rows []map[string]any) []map[string]any {
 	out := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, map[string]any{
-			"id":        intOfAny(r, "id"),
-			"key_name":  strOf(r, "client_name"),
-			"model":     strOf(r, "model"),
-			"stream":    intOfAny(r, "stream") == 1,
-			"ok":        intOfAny(r, "status") == 1,
+			"id":          intOfAny(r, "id"),
+			"key_name":    strOf(r, "client_name"),
+			"model":       strOf(r, "model"),
+			"stream":      intOfAny(r, "stream") == 1,
+			"ok":          intOfAny(r, "status") == 1,
 			"status_code": intOfAny(r, "status_code"),
 			// 接收时间：优先 recv_at（站点收到请求的毫秒级时刻），
 			// 老数据没有该列时回落 requested_at，再回落 created_at。
 			//
 			// 为什么要分「接收」与「返回」两列：只给一个时间点时，用户无法
 			// 判断慢在哪一段——是排队等上游，还是上游本身慢。
-			"recv_at":        userLogFirstTime(r, "recv_at", "requested_at", "created_at"),
-			"resp_at":        userLogFirstTime(r, "created_at"),
-			"response_ms":    intOfAny(r, "response_ms"),
-			"ttft_ms":        intOfAny(r, "ttft_ms"),
-			"prompt_tokens":  intOfAny(r, "prompt_tokens"),
+			"recv_at":           userLogFirstTime(r, "recv_at", "requested_at", "created_at"),
+			"resp_at":           userLogFirstTime(r, "created_at"),
+			"response_ms":       intOfAny(r, "response_ms"),
+			"ttft_ms":           intOfAny(r, "ttft_ms"),
+			"prompt_tokens":     intOfAny(r, "prompt_tokens"),
 			"completion_tokens": intOfAny(r, "completion_tokens"),
-			"cached_tokens":  intOfAny(r, "cached_tokens"),
-			"cost":           floatOfAny(r["cost"]),
-			"finish_reason":  strOf(r, "finish_reason"),
-			"messages_count": intOfAny(r, "messages_count"),
-			"created_at":     strOf(r, "created_at"),
+			"cached_tokens":     intOfAny(r, "cached_tokens"),
+			"cost":              floatOfAny(r["cost"]),
+			"finish_reason":     strOf(r, "finish_reason"),
+			"messages_count":    intOfAny(r, "messages_count"),
+			"created_at":        strOf(r, "created_at"),
 			// 有载荷才给「查看请求」按钮（与 userlogpayload.go 的归属校验配套：
 			// 按钮只是入口，真正的越权防线在后端）
 			"has_payload": intOfAny(r, "has_payload") == 1,
@@ -82,10 +83,40 @@ func userLogFirstTime(r map[string]any, keys ...string) string {
 var userLogErrorInternalMarkers = regexp.MustCompile(
 	`源「[^」]*」#\d+|key id=\d+（[^）]*）`)
 
+// userLogURLLike 匹配错误文案里形如 URL 的片段（http/https）。
+//
+// 纵深防御：上游凭据可能被拼进请求 URL 的 query（如豆包 msToken），而
+// *url.Error 的文本会带上完整 URL。产生处已在 app.redactURLError 脱敏，
+// 但历史数据、其它错误来源仍可能把带 query 的 URL 带进来；用户端展示前
+// 再兜一次，抹掉 query/fragment，只留 scheme+host+path。
+var userLogURLLike = regexp.MustCompile(`https?://[^\s"'<>]+`)
+
+// userLogRedactURLs 把文本里每个 URL 的 query/fragment 抹成 ***。
+func userLogRedactURLs(s string) string {
+	return userLogURLLike.ReplaceAllStringFunc(s, func(raw string) string {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return raw
+		}
+		var b strings.Builder
+		b.WriteString(u.Scheme)
+		b.WriteString("://")
+		b.WriteString(u.Host)
+		b.WriteString(u.EscapedPath())
+		if u.RawQuery != "" || u.ForceQuery {
+			b.WriteString("?***")
+		}
+		if u.Fragment != "" {
+			b.WriteString("#***")
+		}
+		return b.String()
+	})
+}
+
 // userLogSafeError 错误文案脱敏
 //
-// 三件事：截断（避免超长堆栈撑爆页面）+ 替换内部标识（源名/源 id/内部
-// 密钥句式）+ 保持空串语义。
+// 四件事：截断（避免超长堆栈撑爆页面）+ 替换内部标识（源名/源 id/内部
+// 密钥句式）+ 抹掉 URL query 中的凭据 + 保持空串语义。
 //
 // 边界：只替换上面两条**有确定格式**的内部标记，不做「看到像名词就删」
 // 的模糊清洗——那会误伤正常的错误描述，让用户看不懂失败原因。
@@ -95,6 +126,8 @@ func userLogSafeError(s string) string {
 		return ""
 	}
 	s = userLogErrorInternalMarkers.ReplaceAllString(s, "上游渠道")
+	// 第二层兜底：抹掉 URL query（上游凭据常在 query 里，见 userLogURLLike）
+	s = userLogRedactURLs(s)
 	const max = 200
 	if len([]rune(s)) > max {
 		return string([]rune(s)[:max]) + "…"

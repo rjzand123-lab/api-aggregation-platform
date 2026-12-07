@@ -143,7 +143,7 @@ type Grant struct {
 	TokenUsedHit   int64 // 已用：缓存命中输入
 	TokenUsedMiss  int64 // 已用：缓存未命中输入
 	TokenUsedOut   int64 // 已用：输出
-	DeductMode DeductMode
+	DeductMode     DeductMode
 	// Kind 本份额度是赠送还是付费（GrantKindGift / GrantKindPaid）
 	//
 	// 只影响**限速**：赠送包不提升限速档位，付费包按 TierMask 提升
@@ -152,6 +152,16 @@ type Grant struct {
 	ExpireAt string // 到期时间（站内时区 YYYY-MM-DD HH:MM:SS），空 = 永不过期
 	Enabled  bool
 	Remark   string // 备注：便于区分「哪一批是哪次赠送」
+	// OrderNo 本批对应的在线支付订单号（pay_orders.out_trade_no）
+	//
+	// 只有「买商品发货」的批次才有值；管理员手工发放、每日赠送、卡密兑换
+	// 的批次按定义没有订单，留空（库里写 NULL，不写空串——两种写法会让
+	// 「是否已关联」的判据变成两套）。
+	//
+	// 用途只有一个：退款时按订单号找到「这笔钱买到的那份额度」，
+	// 按它自己的已用比例折算可退金额（见 app/refund_batch.go）。
+	// 空值的批次不参与自动折算，退款转人工核定。
+	OrderNo string
 }
 
 // IsPaid 本份额度是否为付费包（空 Kind 按赠送处理，与列默认值一致）

@@ -139,6 +139,10 @@ func NewQoderStreamConverter() *QoderStreamConverter {
 //
 // 业务错误写到 streamErr，调用方按失败上报。
 func (c *QoderStreamConverter) Feed(chunk string) string {
+	// 缓冲上限：上游持续吐不含空行（帧边界）的字节流时不得无界累积（见 stream_limits.go）。
+	if c.qoderBufOverflow(chunk) {
+		return ""
+	}
 	c.buf += chunk
 	out := strings.Builder{}
 	for {

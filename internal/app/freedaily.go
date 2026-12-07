@@ -26,10 +26,18 @@
 // 往返；而发放方案只在每天第一次 tick 时写一次库，之后是纯内存/缓存
 // 读。对每请求都要跑的计费链路，这个差别是实打实的。
 //
-// ## 幂等
+// ## 幂等（2026-12-07 重写，审查 #6）
 //
-// 靠 (user_id, 当天日期, 固定 remark) 唯一性判断，不靠内存标记 ——
-// 进程重启、多实例、时钟回拨都不会重复发放。
+// 旧注释声称「靠 (user_id, 当天日期, 固定 remark) 唯一性判断」，而表上根本
+// 没有这个唯一键——真正的判据是额度集合的**缓存快照**：两个实例各跑一次
+// 调度、或缓存刚失效的窗口里，同一用户同一天会拿到两份日额度（直接资损）。
+//
+// 现在判据落到数据库：free_daily_claims (user_id, day) 主键，INSERT 成功
+// 即「今天这份归我发」，1062 即「今天已发」。为什么不用
+// UNIQUE(user_id, remark) 见 migrate_moneyfix.go 的表注释（空 remark 会撞）。
+//
+// FreeDailyGranted（缓存判定）保留下来只当**快路径**：省掉一次 INSERT，
+// 不再承担幂等责任。
 package app
 
 import (
@@ -58,11 +66,15 @@ const freeDailyRemarkPrefix = "free-daily:"
 // FreeDailyRemark 某天的免费额度备注（幂等键的一部分）
 func FreeDailyRemark(day string) string { return freeDailyRemarkPrefix + day }
 
-// FreeDailyGranted 该用户今天是否已经领过免费额度
+// FreeDailyGranted 该用户今天是否已经领过免费额度（**快路径判定**）
 //
-// 判据是「存在一份 remark 匹配当天日期的批次」。
+// 判据是「缓存里的额度集合中存在一份 remark 匹配当天日期的批次」。
 // 不看 enabled / 已用量：那决定的是「还能不能用」，而本函数回答
 // 「发没发过」—— 两者必须分开，否则用户当天用完后会被再发一份。
+//
+// 2026-12-07（审查 #6）：本函数**不再是**幂等依据。缓存可能过期、也可能
+// 在两个实例里各自为空，真正的闸门是 free_daily_claims 的主键（见
+// GrantFreeDaily）。这里返回 true 只是省掉一次 INSERT。
 func (a *App) FreeDailyGranted(userID int, day string) bool {
 	if userID <= 0 || day == "" {
 		return false
@@ -80,6 +92,13 @@ func (a *App) FreeDailyGranted(userID int, day string) bool {
 //
 // 返回是否真的发了。调用方（调度器）据此决定要不要打日志。
 //
+// ## 2026-12-07（审查 #6）：幂等由数据库主键保证，缓存只当快路径
+//
+// 「先查缓存，没有就发」在单进程里够用，多实例（或缓存刚失效）就会重复发放。
+// 现在多一道 free_daily_claims 的占位：INSERT 成功才发，1062 直接当「今日已发」。
+// 发放失败时**回滚占位**，让下一轮 tick 还能重试——否则一次偶发写库失败会让
+// 这个用户当天彻底拿不到免费额度。
+//
 // ## 为什么只给「免费用户」发
 //
 // 付费用户有自己的包或余额，再发一份日额度等于白送。判定用
@@ -91,6 +110,15 @@ func (a *App) GrantFreeDaily(userID int, day string) bool {
 	}
 	if a.FreeDailyGranted(userID, day) {
 		return false
+	}
+	// 数据库唯一键才是幂等闸：多个实例同时进来只有一个能拿到占位
+	claimed, cerr := a.claimFreeDaily(userID, day)
+	if cerr != nil {
+		log.Printf("免费日额度占位失败 user_id=%d day=%s: %v", userID, day, cerr)
+		return false
+	}
+	if !claimed {
+		return false // 1062：今天已经被（自己或别的实例）发过了
 	}
 	// 到期时间 = 当天 23:59:59（站内时区）
 	expireAt := day + " 23:59:59"
@@ -115,6 +143,8 @@ func (a *App) GrantFreeDaily(userID int, day string) bool {
 		Remark:   FreeDailyRemark(day),
 	})
 	if err != nil {
+		// 占位先回滚：否则这个用户当天再也发不出去（见 releaseFreeDailyClaim）
+		a.releaseFreeDailyClaim(userID, day)
 		log.Printf("免费日额度发放失败 user_id=%d day=%s: %v", userID, day, err)
 		return false
 	}
@@ -142,53 +172,4 @@ func (a *App) GrantFreeDailyAll(day string) int {
 		}
 	}
 	return n
-}
-
-// FreeDailySummary 免费额度的展示信息（用户端「我的额度」用）
-//
-// 返回形如 {limit, used, remaining, expire_at}，调用方直接序列化。
-// 没有当天批次时返回 limit=0 —— 前端据此显示「今日额度已用完/未发放」。
-func (a *App) FreeDailySummary(userID int) map[string]any {
-	out := map[string]any{
-		"limit":     0,
-		"used":      0,
-		"remaining": 0,
-		"expire_at": "",
-		"daily":     FreeDailyTokens,
-	}
-	if userID <= 0 {
-		return out
-	}
-	day := a.Now().Format("2006-01-02")
-	want := FreeDailyRemark(day)
-	for _, g := range a.UserGrantSet(userID).Grants {
-		if g == nil || g.Remark != want {
-			continue
-		}
-		rem := g.RemainingTokens()
-		if rem < 0 {
-			rem = 0 // 日额度恒为有限量，-1（不限）不该出现在这里
-		}
-		out["limit"] = g.TokenLimit
-		out["used"] = g.TokenUsed
-		out["remaining"] = rem
-		out["expire_at"] = g.ExpireAt
-		return out
-	}
-	return out
-}
-
-// maybeFreeDaily 调度器入口：给免费用户发当天的免费额度
-//
-// 每轮 tick 都跑：已发过的用户在 FreeDailyGranted 处被跳过，
-// 只有跨天后的第一轮才会真正写库。不另设日期标记文件——
-// 幂等性由「remark 含日期」保证，进程重启/多实例都安全。
-//
-// 放在本文件而不是 scheduler.go：scheduler.go 已 200 行（目标线），
-// 且「免费额度怎么发」属于本文件的职责，调度器只该知道「调一下」。
-func (s *Scheduler) maybeFreeDaily() {
-	day := s.app.Now().Format("2006-01-02")
-	if n := s.app.GrantFreeDailyAll(day); n > 0 {
-		log.Printf("免费日额度：%s 发放 %d 人", day, n)
-	}
 }

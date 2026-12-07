@@ -127,6 +127,10 @@ var userHandlers = map[string]userRoute{
 	// 取消未支付订单：写（改状态 + 归还库存），必须 POST。
 	// 只对 CREATED 生效——已支付的单要走退款，不是这条。
 	"pay_cancel": {h: userPayCancelHandler},
+	// 退款申请（2026-12-07）：list 只读；apply 写库（**不动钱**，只落申请单 +
+	// 审计），所以必须 POST。审核在管理端（refund_list / refund_review）。
+	"user_refunds":      {h: userRefundHandler, ro: true},
+	"user_refund_apply": {h: userRefundHandler},
 
 	"wallet":         {h: (*Server).userWallet, ro: true},
 	"wallet_day":     {h: (*Server).userWallet, ro: true},
