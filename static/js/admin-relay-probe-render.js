@@ -1,5 +1,6 @@
 /* ============================================================
-   管理后台 · 反代渠道（admin/relay.html）- 协议自检渲染
+   管理后台 · 协议自检渲染（admin/sources.html 底部折叠面板）
+   （2026-12-07 渠道合并：反代渠道页并入 API源 页，本模块随迁）
    ② 协议自检表（实现文件 / 渠道数 / 可达性，可折叠）+ 顶部出境限制横幅
    从 admin-relay-render*.js 拆出（原文件超过 200 行硬上限）。
    依赖：App.esc；数据与交互见 admin-relay.js。
@@ -42,7 +43,7 @@ const RelayProbeRender = (() => {
     return '<details class="alert" style="background:rgba(var(--amber-rgb),.08);border-color:rgba(var(--amber-rgb),.35);color:var(--amber);line-height:1.7;padding:10px 14px;">' +
       '<summary style="cursor:pointer;font-weight:600;">⚠ 当前服务器出境限制 · 境外端点整体：' +
       (net.overseas ? '可达' : '不可达 / 未确认') + '（最近探测 ' + T(fmtTs(net.checked_at)) + '）</summary>' +
-      '<div style="margin-top:8px;font-size:12.5px;opacity:.9;">' + T(MATRIX) + '</div></details>';
+      '<div style="margin-top:8px;font-size:var(--fs-1, 12px);opacity:.9;">' + T(MATRIX) + '</div></details>';
   }
 
   function probeRow(it, probing, busy) {
@@ -72,7 +73,7 @@ const RelayProbeRender = (() => {
     items = items || [];
     const body = items.map(it => probeRow(it, !!probing[it.id], busy)).join('');
     return '<div class="card"><details>' +
-      '<summary style="cursor:pointer;font-size:14.5px;font-weight:600;">② 协议自检（实现文件 / 可达性）</summary>' +
+      '<summary style="cursor:pointer;font-size:var(--fs-1, 12px);font-weight:600;">② 协议自检（实现文件 / 可达性）</summary>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0;gap:12px;">' +
       '<span class="muted">' + T(progress || '探测结果缓存 5 分钟；单次只探一个渠道，避免后台卡顿。') + '</span>' +
       '<button type="button" class="btn ghost" id="probe-all"' + (busy ? ' disabled' : '') + '>' +

@@ -9,7 +9,7 @@
    身份解析见 source-modal-account-info-label.js，
    积分文案见 source-modal-account-info-credit.js，
    查积分按钮交互见 source-modal-account-info-fetch.js。
-   依赖：SourceAccountInfoLabel、SourceAccountInfoCredit（加载顺序见 relay.html）
+   依赖：SourceAccountInfoLabel、SourceAccountInfoCredit（加载顺序见 yqapi/sources.html）
    ============================================================ */
 'use strict';
 

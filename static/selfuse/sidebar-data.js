@@ -30,7 +30,6 @@
 
         { section: '渠道与模型' },
         { href: 'sources.html', label: 'API源', icon: 'sources' },
-        { href: 'relay.html', label: '反代渠道', icon: 'proxy' },
         { href: 'models.html', label: '模型', icon: 'tokens' },
         { href: 'proxy.html', label: '代理设置', icon: 'proxy' },
 

@@ -51,7 +51,7 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 				relayName = protocol
 			}
 		}
-		list = append(list, map[string]any{
+		item := map[string]any{
 			"id":                    sid,
 			"user_id":               app.IntPtrOf(row, "user_id"),
 			"owner_name":            strOf(row, "owner_name"),
@@ -96,7 +96,24 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 			// 反代判定由后端单一来源给出（app.RelayProtocols），前端不再镜像协议表
 			"is_relay":   isRelay,
 			"relay_name": relayName,
-		})
+		}
+		// 反代源额外带上「账号 / 积分 / 签到 / 模型行」投影（2026-12-07 渠道合并）。
+		//
+		// 反代渠道页已并入本页，明细行（展开后）沿用原来的账号块渲染，
+		// 因此这里必须提供与 relay_sources 同形状的字段。普通源不带这些键，
+		// 前端按 is_relay 分支，不会读到 undefined。
+		//
+		// 复用 relaySourceItem 而不是在 SQL 里再拼一遍：那段投影含凭据解密与
+		// 按账号聚合，是唯一的实现点（改口径只改一处）。
+		if isRelay {
+			for k, v := range s.relaySourceItem(row, states) {
+				item[k] = v
+			}
+			// relaySourceItem 的 enabled 是布尔，本页其它列统一用 status(0/1)；
+			// 两者并存会让前端两种判定口径打架，这里显式对齐。
+			item["enabled"] = appInt(row, "status") == 1
+		}
+		list = append(list, item)
 	}
 	apiOK(w, map[string]any{"sources": list})
 }

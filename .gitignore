@@ -87,6 +87,11 @@
 # 这两条盯的是 2026-12-07 修掉的「贵模型白送」缺陷，属资损级，必须常驻。
 !internal/app/planbilled_test.go
 !internal/app/product_parts_test.go
+# 选源排序（2026-12-07 口径重写）：需求方明确「每个等级内按优先级、同优先级随机」。
+# 这条规则错了不会报错、不会 panic——只表现为「某个源永远不被打到」或
+# 「改了 priority 不生效」，线上很难被发现。四个用例钉住：优先级升序、
+# 同优先级等概率、额度包组优先、额度包组内高档先。
+!internal/app/sources_sort_test.go
 
 # —— 白名单：WorkBuddy 渠道校验指纹改写（2026-12-06 全线 400 事故）——
 # 上游按子串匹配 system/assistant 的提示词，命中一组句子就 400/11-128。

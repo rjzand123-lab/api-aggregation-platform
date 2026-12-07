@@ -6,8 +6,14 @@
      · 本文件：一行源长什么样（纯函数，无状态、无请求）
      · admin-sources.js：什么时候加载、点了之后调哪个接口
 
-   这样拆的理由：改「行里显示哪几列」与改「切 TAB 后要不要重新请求」
-   是两件毫不相干的事，混在一个文件里会让 diff 看不出改动的性质。
+   ## 2026-12-07：反代渠道并入本表
+
+   需求原话：「把反代的那几条渠道合并进 API源列表，反代渠道那一个页面
+   就可以移除掉了」。所以这里不再按 is_relay 过滤掉反代源，而是在同一张表里
+   用「协议」列区分：普通源显示 openai/anthropic，反代源显示协议展示名。
+
+   反代特有的账号/积分明细不占主表列（主表列多了以后普通源会整片留白），
+   改为折叠明细行（见 admin-sources-detail.js），点「账号」格展开。
 
    依赖：common.js（App.esc / App.arr / App.jsonObj / App.effortOpts）、
          admin-common.js（tierBadge）。须在 admin-sources.js 之前加载。
@@ -18,7 +24,7 @@ window.AdminSourcesRow = (() => {
   const T = App.esc;
   const { tierBadge } = AdminCommon;
 
-  /** 单行：普通源保留原有 Anthropic 标记（反代源不在此页展示） */
+  /** 单行：普通源与反代源共用同一套列，差异只在「协议」格与是否可展开明细 */
   function rowHtml(s) {
     let models = [];
     try { models = JSON.parse(s.models || '[]'); } catch (e) {}
@@ -34,15 +40,32 @@ window.AdminSourcesRow = (() => {
       const al = aliases[id];
       return al ? base + ' ⇄ ' + al : base;
     }).join(', ') + (visN ? ' 🖼' + visN : '');
-    const proto = s.protocol === 'anthropic' ? ' <span class="badge sm mid">Anthropic</span>' : '';
+
+    // 协议格：反代源显示协议展示名 + 徽标；普通源保留 Anthropic 标记
+    const isRelay = !!s.is_relay;
+    const proto = isRelay
+      ? '<span class="badge sm mid">' + T(s.relay_name || s.protocol) + '</span>'
+      : (s.protocol === 'anthropic' ? ' <span class="badge sm mid">Anthropic</span>' : '');
+
+    // 密钥格：反代源额外显示账号数（管理员看反代源时先关心「几个号」）
+    const accN = isRelay && Array.isArray(s.accounts) ? s.accounts.length : 0;
+    const keyCell = '<span class="badge on">' + keyN + ' 个密钥</span>'
+      + (accN ? '<div class="muted" style="margin-top:2px;">' + accN + ' 个账号</div>' : '');
+
+    // 明细入口：只有反代源有账号/积分块可展开
+    const modelCell = isRelay
+      ? '<td class="cell-fold mono" data-ex="1" style="cursor:pointer;" title="点击展开/收起账号与模型明细">'
+        + T(modelStr) + '</td>'
+      : '<td class="cell-fold mono" title="点击展开/收起完整模型列表">' + T(modelStr) + '</td>';
+
     return `
       <tr>
         <td>${+s.priority}</td>
         <td><b>${T(s.name)}</b>${proto}</td>
         <td>${tierBadge(+s.tier)}</td>
         <td class="cell-fold mono" title="点击展开/收起完整URL">${T(s.base_url)}</td>
-        <td><span class="badge on">${keyN} 个密钥</span></td>
-        <td class="cell-fold mono" title="点击展开/收起完整模型列表">${T(modelStr)}</td>
+        <td>${keyCell}</td>
+        ${modelCell}
         <td>总${+s.request_count} · 成${+s.success_count} · 败${+s.fail_count}</td>
         <td><span class="badge ${+s.status ? 'on' : 'off'} src-status" data-id="${s.id}" style="cursor:pointer;" title="点击切换启用/停用">${+s.status ? '启用' : '停用'}</span></td>
         <td><div class="row-actions">
@@ -53,7 +76,26 @@ window.AdminSourcesRow = (() => {
           ${(s.balance_url || '').trim() ? '<button class="btn sm ghost" data-act="balance" data-id="' + s.id + '">查余额</button>' : '<span class="btn sm ghost" style="opacity:.3;">—</span>'}
           <button class="btn sm danger" data-act="delete" data-id="${s.id}">删除</button>
         </div></td>
-      </tr>`;
+      </tr>` + detailRow(s);
+  }
+
+  /**
+   * 反代源的折叠明细行（默认隐藏）
+   *
+   * 内容由 AdminSourcesDetail 提供（账号积分/签到 + 模型块），
+   * 普通源返回空串——没有第二张表就不该多渲染一个空 tr，
+   * 否则表格会出现看不见的空行（colspan 撑高）。
+   */
+  function detailRow(s) {
+    if (!s.is_relay || typeof AdminSourcesDetail === 'undefined') return '';
+    const body = AdminSourcesDetail.body(s);
+    if (!body) return '';
+    // data-models 挂该源已勾选的模型：账号块的「测试」按钮从这里随机挑一个
+    const mrows = Array.isArray(s.model_rows) ? s.model_rows : [];
+    const picked = mrows.filter(m => m && m.id).map(m => ({ id: m.id }));
+    return '<tr data-detail="1" data-models="' + T(JSON.stringify(picked)) + '"'
+      + ' style="display:none;"><td colspan="9" style="padding:8px 14px;">'
+      + body + '</td></tr>';
   }
 
   return { rowHtml: rowHtml };

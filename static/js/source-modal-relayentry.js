@@ -1,5 +1,6 @@
 /* ============================================================
-   管理后台 · 「反代渠道」编辑弹窗（admin/relay.html 专用）
+   管理后台 · 「反代渠道」编辑弹窗（admin/sources.html 的「反代渠道」TAB）
+   （2026-12-07 渠道合并：反代渠道页并入 API源 页）
    职责：只管反代渠道的新增与编辑——选协议、登录/上传拿凭据、管理多账号、
          配模型与倍率、渠道级高级选项。
          完全不含普通源的字段（上游完整 URL / 限流码 / 走代理 / 模型映射等
@@ -17,7 +18,7 @@
    保留的复用（都是无状态纯 UI）：source-modal-models（模型区）、
    source-modal-relay-*（协议面板）、source-modal-account-*（账号身份/签到）。
 
-   依赖（加载顺序敏感，见 relay.html）：
+   依赖（加载顺序敏感，见 yqapi/sources.html）：
          common.js、api.js、admin-common.js、source-modal-relay.js、
          source-modal-relay-*.js、source-modal-account-*.js、source-modal-models.js、
          source-modal-relayentry-frag1/2/3.js（表单分节）、

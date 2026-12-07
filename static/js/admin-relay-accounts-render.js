@@ -1,5 +1,6 @@
 /* ============================================================
-   管理后台 · 反代渠道（admin/relay.html）- 「每个账号一行」渲染
+   管理后台 · 反代账号「每个账号一行」渲染（admin/sources.html 的折叠明细行）
+   （2026-12-07 渠道合并：反代渠道页并入 API源 页，本模块随迁）
    职责：把后端 relay_sources 的 accounts[]（已按账号去重）渲染成
          「账号标签 + 该账号自己的积分 + 签到状态 + 签到计划编辑器」。
    为什么要按账号：一个渠道常有多个账号（Trae 两个号、WorkBuddy 主备登录态），
@@ -155,7 +156,7 @@ const RelayAccRender = (() => {
       + '<span class="muted">' + T(checkinSummary(ck)) + (ck.message ? '（' + T(ck.message) + '）' : '') + '</span>'
       + '</div>'
       // 测试结果位：无论成功失败都显示在这里，便于对照（不依赖 flash 一闪而过）
-      + '<div class="muted" data-test-out="' + T(a.account_key) + '" style="margin-top:6px;font-size:12px;"></div>'
+      + '<div class="muted" data-test-out="' + T(a.account_key) + '" style="margin-top:6px;font-size:var(--fs-1, 12px);"></div>'
       + '</div>';
   }
 
