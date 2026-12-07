@@ -55,7 +55,7 @@ window.AdminProductsPlanCalc = (() => {
       // 比例取自后端下发的 cache_hit / output_ratio，不写死：
       // 写死的话下次改口径又会出现「按钮与货架不一致」。
       const basis = P.currentBasis ? P.currentBasis() : null;
-      const hitShare = basis && Number.isFinite(+basis.hit) ? +basis.hit : 0.93;
+      const hitShare = basis && Number.isFinite(+basis.hit) ? +basis.hit : 0.92;
       const outShare = basis && Number.isFinite(+basis.outRatio) ? +basis.outRatio : 0.01;
       const hit = Math.round(total * hitShare);
       const miss = Math.round(total * (1 - hitShare - outShare));

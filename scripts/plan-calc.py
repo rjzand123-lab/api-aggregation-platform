@@ -18,8 +18,8 @@ docs/token-plan/ 里 24 个包的额度全是按公式算出来的。手抄数�
 
     额度 token = 售价 ÷ (BASE × 包倍率) × 1e6      ← 这就是入库的 token_limit
 
-    其中 BASE = 0.0256×93% + 1.28×6% + 5.12×1% = 0.1518（官方峰价加权）
-         93/6/1 只用于算 BASE（成本估算），**不参与扣减**
+    其中 BASE = 0.0256×92% + 1.28×7% + 5.12×1% = 0.1644（官方峰价加权）
+         92/7/1 只用于算 BASE（成本估算），**不参与扣减**
 
 ## 为什么不再乘 COEF（历史值 0.163）
 
@@ -48,8 +48,12 @@ PLAN_OUT = 5.12
 
 # 用户画像成色（三项互斥，和为 100%）
 # 注意：MISS 必须独立给值，不能用 1-MIX_HIT 代替——那会把输出重复计入未命中。
-MIX_HIT = 0.93
-MIX_MISS = 0.06
+#
+# 2026-12-07 由 93/6/1 改为 92/7/1（需求方：命中降一点、未命中按原比例、输出 1%）。
+# 命中率降一个点会显著抬高成本（未命中单价是命中价的 50 倍），BASE 因此从
+# 0.1518 涨到 0.1644，同一售价的额度少 7.7%。
+MIX_HIT = 0.92
+MIX_MISS = 0.07
 MIX_OUT = 0.01
 
 # 缓存按 1/N 计入额度。**现在恒为 1**（不打折），与 app.tokenPlanCacheDivisor 一致。
@@ -57,7 +61,7 @@ MIX_OUT = 0.01
 CACHE_DIV = 1
 
 # 取整到 4 位，与 internal/app/planmultiplier.go 的 PlanBaseUnit 逐字一致。
-# 不取整会得到 0.151808，与后端 0.1518 差 0.005%，导致脚本算出的额度
+# 不取整会得到 0.164352，与后端 0.1644 差 0.03%，导致脚本算出的额度
 # 与库里实际入库值对不上（每 1 亿 token 差 5000 个），对账时白费一轮排查。
 BASE = round(PLAN_HIT * MIX_HIT + PLAN_MISS * MIX_MISS + PLAN_OUT * MIX_OUT, 4)
 
@@ -102,7 +106,7 @@ def main():
         print("name,tier_mask,mult,price_yuan,price_fen,unit_yuan_per_m,"
               "total_tokens,expire_days,remark")
         for name, tier, mult, desc, p, unit, raw, bill in rows(prices):
-            remark = f"{desc}·包倍率{mult}·单一合计池·按计费token标定"
+            remark = f"{desc}·包倍率{mult}·单一合计池·按原始 token 标定"
             print(f"{name}·{p}元,{tier},{mult},{p},{round(p * 100)},{unit:.4f},"
                   f"{bill},0,{remark}")
         return

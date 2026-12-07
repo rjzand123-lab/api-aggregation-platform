@@ -97,10 +97,13 @@ func (s *Store) GetSet(userID int) *GrantSet {
 	// 漏读会让所有付费包都被当成赠送 → 付费用户永远拿不到应有的限速。
 	// 分项六列必须一起读：漏读会让分项包在缓存/展示层表现为三项全 0，
 	// 从而被 HasParts 判成历史包 → 按单列口径扣，扣减速度瞬间差 5 倍。
+	// 暂停六列必须一起读：漏读会让一份被暂停的包在缓存/展示层显示成
+	// 「生效中」，用户点开额度页看到的仍是满额度，而请求一直被拒。
 	rows, err := s.DB.Query(
 		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, kind, remark,
 		        token_limit_hit, token_limit_miss, token_limit_out,
-		        token_used_hit, token_used_miss, token_used_out
+		        token_used_hit, token_used_miss, token_used_out,
+		        pause_state, pause_at, pause_reason, pause_base_out, suspicious, suspicious_at
 		 FROM user_extra_grant_batches WHERE user_id = ? ORDER BY id ASC`, userID)
 	if err != nil {
 		// 查库失败按「无额度」处理：出错方向永远是「少放行」，
@@ -179,6 +182,15 @@ func grantFromRow(row map[string]any) *Grant {
 		Kind:    NormalizeGrantKind(asString(row["kind"])),
 		Enabled: asInt(row["enabled"]) == 1,
 		Remark:  asString(row["remark"]),
+		// 输出防护六列（grant_pause.go）。列不存在时 asInt 返回 0、
+		// asString 返回空串，等价于「从未暂停/从未可疑」——方向安全：
+		// 迁移未跑完的窗口里，包照常可用，不会因为读不到状态而集体停用。
+		Paused:       asInt(row["pause_state"]) == 1,
+		PauseAt:      asString(row["pause_at"]),
+		PauseReason:  asString(row["pause_reason"]),
+		PauseBaseOut: asInt64(row["pause_base_out"]),
+		Suspicious:   asInt(row["suspicious"]) == 1,
+		SuspiciousAt: asString(row["suspicious_at"]),
 	}
 	if v := row["expire_at"]; v != nil {
 		g.ExpireAt = asString(v)

@@ -116,7 +116,8 @@ func (s *Store) ConsumeParts(userID int, u PartUsage, mult PartMultiplier,
 		rows, err := tx.Query(
 			`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, kind, remark,
 			        token_limit_hit, token_limit_miss, token_limit_out,
-			        token_used_hit, token_used_miss, token_used_out
+			        token_used_hit, token_used_miss, token_used_out,
+			        pause_state, pause_at, pause_reason, pause_base_out, suspicious, suspicious_at
 			 FROM user_extra_grant_batches WHERE user_id = ? ORDER BY id ASC FOR UPDATE`, userID)
 		if err != nil {
 			return err
@@ -145,10 +146,32 @@ func (s *Store) ConsumeParts(userID int, u PartUsage, mult PartMultiplier,
 					return err
 				}
 				acc.observe(g)
+				// 输出防护：分项包同样要在同一事务里检查越线
+				// （判据只看「已用输出 ÷ 本份额度」，与扣减口径无关）
+				jp, js, err := s.guardPause(tx, g, now)
+				if err != nil {
+					return err
+				}
+				if jp {
+					res.PausedBatches = append(res.PausedBatches, g.ID)
+				}
+				if js {
+					res.SuspiciousBatches = append(res.SuspiciousBatches, g.ID)
+				}
 				continue
 			}
 			if err := acc.takeSingle(tx, g, want); err != nil {
 				return err
+			}
+			jp, js, err := s.guardPause(tx, g, now)
+			if err != nil {
+				return err
+			}
+			if jp {
+				res.PausedBatches = append(res.PausedBatches, g.ID)
+			}
+			if js {
+				res.SuspiciousBatches = append(res.SuspiciousBatches, g.ID)
 			}
 		}
 		res.PolicyDivergence = acc.diverge

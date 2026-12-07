@@ -157,12 +157,16 @@ func (a *App) consumeTokenPlan(c *Client, userID int, tokens Usage, sourceID int
 	//
 	// planUnits 同时给出金额加权量纲的总量（切金额时的分母），两者用**同一个**
 	// 倍率、同一次价格查询算出，见 billing_unit.go。
-	billed, money := planUnits(tokens, a, sourceID, model)
+	//
+	// 第三个返回值是本次输出折成的额度 token：它要一路传进扣减事务，
+	// 否则「输出占本份额度」这个防护判据的分母来源永远是 0
+	// （见 usergrant/grant_pause.go）。
+	billed, money, billedOut := planUnitsOut(tokens, a, sourceID, model)
 	if billed <= 0 {
 		return nil
 	}
 	consume, attempts, err := consumeWithRetry(func() (usergrant.ConsumeResult, error) {
-		return a.GrantConsumeTierResult(userID, billed, tier)
+		return a.GrantConsumeTierOut(userID, billed, tier, billedOut)
 	})
 	if err != nil {
 		// 补偿：日志 + 补偿记录（billing_fail_records）+ 整份用量视为未覆盖，
@@ -171,6 +175,10 @@ func (a *App) consumeTokenPlan(c *Client, userID int, tokens Usage, sourceID int
 			"single", attempts, err)
 		consume = usergrant.ConsumeResult{Leftover: billed}
 	}
+	// 输出防护：本次扣减是否把某份包推过了可疑线/暂停线。
+	// 必须在扣减之后立刻调用（那时 res 里带着「本次刚发生」的批次 id），
+	// 挪到上层就只剩「当前状态」，无法区分是不是这次造成的。
+	a.noteOutputGuard(c, userID, consume, model, requestLogID, tokens)
 	// 未覆盖部分必须明确处理，绝不静默丢弃（见本文件头）
 	if consume.Leftover > 0 {
 		total, left := money, consume.Leftover

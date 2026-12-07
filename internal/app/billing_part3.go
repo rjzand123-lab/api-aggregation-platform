@@ -92,6 +92,36 @@ func (a *App) BillingGate(c *Client) *GateError {
 	if channel == ChannelTokenPlan && a.HasUsableTokenPlan(*c.UserID) {
 		return nil
 	}
+
+	// ②.五 额度包被自动暂停（2026-12-07）
+	//
+	// 必须排在「用完即停」之前：被暂停的包额度往往还剩很多，
+	// 报「额度包已用完」是事实错误，用户会拿额度截图来质问。
+	//
+	// 也不落到余额通道：暂停是**安全处置**，不是「这个口袋空了」。
+	// 若允许它悄悄转成扣余额，用户会以为包还能用（只是在花钱），
+	// 而我们既没收到审核结论、也没留下任何他能看懂的解释。
+	//
+	// 文案由需求方给定，逐字使用：它同时承担「说明发生了什么」与
+	// 「告诉他去找谁」两件事——管理员不会实时在线，这一点必须写出来。
+	//
+	// 两个例外（都必须有，否则会误伤）：
+	//
+	//	① TierLocked 密钥：语义就是「别动我的额度包，走余额」，
+	//	   这种密钥本来就没在用包，按暂停拒绝等于把「我不花你的额度」
+	//	   这个选择也一起否掉了。
+	//	② 用户手上还有**另一份**可用的包：他本来就该继续用。
+	//	   实测有用户同时持有日额度 + 付费包，只有付费包越线——
+	//	   按账号整体挡住属于误伤。
+	if !c.TierLocked && !a.HasUsableTokenPlan(*c.UserID) && a.HasPausedTokenPlan(*c.UserID) {
+		return &GateError{
+			Code: 403,
+			Type: "grant_paused",
+			Message: "检测到可能存在异常使用，已将额度包暂停。后续将由管理员进行审核。" +
+				"由于管理员不会时时刻刻查看，请通过渠道联系管理员。",
+		}
+	}
+
 	if c.GrantExhaustStop && !c.TierLocked {
 		return &GateError{
 			Code: 402,

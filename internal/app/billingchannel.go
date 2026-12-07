@@ -86,6 +86,31 @@ func (a *App) HasUsableTokenPlan(userID int) bool {
 	return len(a.UserGrantSet(userID).Active(a.Now())) > 0
 }
 
+// HasPausedTokenPlan 该用户是否有「被自动暂停」的额度包（2026-12-07）
+//
+// ## 为什么单独一个判定而不是并进 HasUsableTokenPlan
+//
+// 「有可用包」与「有包但被我们停了」是两种完全不同的处境：前者放行，
+// 后者必须给出**可解释的拒绝理由**。并进一个布尔值里，用户只会看到
+// 「额度包已用完」——而他的额度其实还剩很多，那是最容易升级成客诉的
+// 一种文案。
+//
+// 只统计「暂停但未过期」的批次：已经过期的包再谈暂停没有意义，
+// 那会让一个半年前的旧包把用户永久锁在「异常使用」的提示里。
+func (a *App) HasPausedTokenPlan(userID int) bool {
+	if userID <= 0 {
+		return false
+	}
+	now := a.Now()
+	for _, g := range a.UserGrantSet(userID).Grants {
+		if g == nil || !g.Paused || !g.Enabled || g.Expired(now) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // PickBillingChannel 决定本次请求走哪条通道
 //
 // ## 判定顺序（顺序本身是规则的一部分，不要重排）

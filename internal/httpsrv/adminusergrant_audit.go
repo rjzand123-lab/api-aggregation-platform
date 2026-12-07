@@ -36,6 +36,9 @@ const (
 	grantAuditAdd  = "发放额度包"
 	grantAuditSave = "修改额度包"
 	grantAuditDel  = "收回额度包"
+	// grantAuditResume 解除一次「输出异常自动暂停」。与上面三个动作同级：
+	// 它同样是「谁在什么时候改变了这个用户能用多少额度」的答案。
+	grantAuditResume = "恢复额度包（解除异常暂停）"
 )
 
 // auditGrantChange 记一条后台额度包变更审计
@@ -99,9 +102,16 @@ func grantAuditSummary(g *usergrant.Grant) string {
 	if kind == "" {
 		kind = g.Kind
 	}
-	return "额度 " + limit + "（已用 " + app.Itoa64(g.TokenUsed) + "），档位 " +
+	out := "额度 " + limit + "（已用 " + app.Itoa64(g.TokenUsed) + "），档位 " +
 		grantMaskText(g.TierMask) + "，到期 " + expire + "，类型 " + kind +
 		"，封顶 " + usergrant.DeductModeName(g.DeductMode)
+	// 暂停状态只在被暂停时追加：正常包多两个字会让每条审计都变长，
+	// 而正常包占绝大多数。被暂停的包则必须写清楚原因与时刻——
+	// 「为什么停他」正是事后唯一要回答的问题。
+	if g.Paused {
+		out += "，已暂停（" + g.PauseReason + "，" + g.PauseAt + "）"
+	}
+	return out
 }
 
 // grantMaskText 档位掩码的二进制写法（位 -> 档位的对应关系一眼可见）

@@ -134,6 +134,14 @@ window.AdminUserGrantActions = (() => {
       if (act === 'del') {
         if (!confirm('收回这一份？其它份不受影响。')) return;
         call('user_grant_del', { id: +u.id, batch_id: batchId }, apiErr, refresh, '已收回这一份');
+        return;
+      }
+      if (act === 'resume') {
+        // 恢复不动额度，只解除暂停并把输出基线抬到当前值。
+        // 明确告诉管理员「额度没变」：他可能以为恢复会补回被扣的量。
+        if (!confirm('恢复这一份额度？\n\n额度与有效期不会变动，只解除暂停。\n' +
+          '输出计数从当前值重新开始累计，下次再超过 1% 会再次自动暂停。')) return;
+        call('user_grant_resume', { id: +u.id, batch_id: batchId }, apiErr, refresh, '已恢复这一份');
       }
     });
   }

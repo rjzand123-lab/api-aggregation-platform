@@ -87,6 +87,7 @@ func (s *Server) grantView(uid int, gs *usergrant.GrantSet) map[string]any {
 	// 逐批的精确状态在 grantBatchesView 里。
 	anyEnabled := false
 	anyUnexpired := false
+	anyPaused := false
 	for _, g := range gs.Grants {
 		if g == nil {
 			continue
@@ -95,6 +96,9 @@ func (s *Server) grantView(uid int, gs *usergrant.GrantSet) map[string]any {
 			anyEnabled = true
 			if !g.Expired(now) {
 				anyUnexpired = true
+				if g.Paused {
+					anyPaused = true
+				}
 			}
 		}
 	}
@@ -105,6 +109,12 @@ func (s *Server) grantView(uid int, gs *usergrant.GrantSet) map[string]any {
 	case !anyUnexpired:
 		out["status"], out["status_name"] = "expired", "已过期"
 		out["expired"] = true
+	case anyPaused:
+		// 有未过期但被暂停的批次：整体按「已暂停」展示。
+		// 不显示成「已用尽」——那会让管理员按「该卖新包」处理，
+		// 而正确动作是核实后恢复（额度其实还剩着）。
+		out["status"], out["status_name"] = "paused", "已暂停"
+		out["paused"] = true
 	default:
 		out["status"], out["status_name"] = "exhausted", "已用尽"
 		out["exhausted"] = true
@@ -148,14 +158,29 @@ func (s *Server) grantBatchesView(uid int) []map[string]any {
 			}
 			pct = int(used * 100 / g.TokenLimit)
 		}
+		// 状态优先级：停用 > 过期 > **暂停** > 用尽。
+		//
+		// 暂停排在用尽之前是刻意的：被自动暂停的包额度往往还剩很多，
+		// 报「已用尽」会让管理员以为该卖新包，而实际要做的是核实后恢复。
+		// 两种处境的处理方式完全相反，混成一个状态就是把人工流程带错。
 		status, statusName := "active", "生效中"
 		switch {
 		case !g.Enabled:
 			status, statusName = "off", "已停用"
 		case expired:
 			status, statusName = "expired", "已过期"
+		case g.Paused:
+			status, statusName = "paused", "已暂停"
 		case g.Exhausted():
 			status, statusName = "exhausted", "已用尽"
+		}
+		// 输出占比：分母是本份额度，分子是「恢复基线之后」的已用输出
+		// （与防护规则同一个算法，见 usergrant/grant_pause.go）。
+		// 直接展示这个数，管理员不必自己拿两个数去除。
+		outUsed, outSuspicious, outPaused := g.OutputGuard()
+		outPct := 0.0
+		if g.TokenLimit > 0 {
+			outPct = float64(outUsed) * 100 / float64(g.TokenLimit)
 		}
 		out = append(out, map[string]any{
 			"id":           g.ID,
@@ -180,6 +205,18 @@ func (s *Server) grantBatchesView(uid int) []map[string]any {
 			"status":      status,
 			"status_name": statusName,
 			"remark":      g.Remark,
+			// 输出防护（2026-12-07）：暂停/可疑/输出占比。
+			// out_percent 直接给到小数点后 3 位——阈值是 0.6% 与 1%，
+			// 只给整数百分比时「0.62%」与「0.99%」看起来都是 0，
+			// 管理员无从判断离暂停还有多远。
+			"paused":        g.Paused,
+			"pause_at":      g.PauseAt,
+			"pause_reason":  g.PauseReason,
+			"suspicious":    g.Suspicious || outSuspicious,
+			"suspicious_at": g.SuspiciousAt,
+			"out_used":      outUsed,
+			"out_percent":   float64(int(outPct*1000)) / 1000,
+			"out_paused":    outPaused,
 			"created_at":  "", // 需要时再补；当前表有该列但 Grant 未取，避免多一次转换
 		})
 	}

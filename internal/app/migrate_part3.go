@@ -149,6 +149,15 @@ func (a *App) RunMigrations() {
 		} else if ran {
 			log.Printf("migrate: 额度单位已换算为原始 token（缓存不再打折），共调整 %d 份额度批次", n)
 		}
+		// 包额度按新基准价 0.1644 重算（幂等，settings 标记 plan_base_unit_v2）。
+		//
+		// 必须排在额度单位换算之后：那个迁移改「额度是什么量纲」，
+		// 本迁移改「同一售价给多少量」，顺序反了会让重算基于旧量纲。
+		if ran, n, err := a.MigratePlanBaseUnitV2(); err != nil {
+			log.Printf("migrate: 包额度重算失败（下次启动重试）: %v", err)
+		} else if ran {
+			log.Printf("migrate: 包额度已按新基准价 0.1644 重算（92/7/1 成色），共调整 %d 个商品", n)
+		}
 		// 等级压缩：五级 → 四级（幂等，settings 标记 level_compact_v1）。
 		//
 		// 必须在结构迁移之后：它改的是 users.level 的值，而 level 列本来就存在，

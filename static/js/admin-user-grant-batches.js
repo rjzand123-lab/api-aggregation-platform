@@ -51,13 +51,43 @@ window.AdminUserGrantBatches = (() => {
       + '</div>';
   }
 
+  /**
+   * 输出占比徽标（2026-12-07）
+   *
+   * 为什么必须显示这个数：暂停阈值是「输出占本份额度 1%」，可疑阈值 0.6%。
+   * 只显示「已用/总额」时，管理员看不出某个账号离被暂停还有多远——
+   * 而那个距离正是他决定「要不要先联系一下」的唯一依据。
+   *
+   * 达到可疑阈值换黄色：不是错误，只是「值得看一眼」。
+   */
+  function outTag(b) {
+    if (!(+b.token_limit > 0)) return '';
+    const pct = +b.out_percent || 0;
+    const cls = b.paused ? 'off' : b.suspicious ? 'mid' : '';
+    const tip = b.suspicious
+      ? '输出占比已达可疑线（0.6%），继续升高到 1% 会自动暂停'
+      : '输出占本份额度的比例（1% 自动暂停）';
+    return '<span class="badge ' + cls + '" title="' + T(tip) + '">'
+      + '输出 ' + pct.toFixed(3) + '%</span>';
+  }
+
+  /** 暂停说明（只在被暂停时出现） */
+  function pauseNote(b) {
+    if (!b.paused) return '';
+    return '<p class="hint" style="margin:6px 0 0;font-size:var(--fs-1, 11px);color:#ffa94d;">'
+      + '已于 ' + T(b.pause_at || '未知时间') + ' 自动暂停：'
+      + T(b.pause_reason || '输出占本份额度超过 1%')
+      + '。额度与有效期未改动，核实后可点「恢复使用」。</p>';
+  }
+
   /** 单份额度行 */
   function batchRow(b, baseMask) {
     const remText = b.unlimited
       ? '不限量'
       : '剩 ' + T(num(b.token_remain)) + ' / ' + T(num(b.token_limit));
-    // 已失效的批次只能删（清零/改配置无意义），按钮据此显隐
-    const canReset = b.status === 'active' || b.status === 'exhausted';
+    // 已失效的批次只能删（清零/改配置无意义），按钮据此显隐。
+    // 已暂停的也要给「清零」：暂停往往伴随用量异常，清零是核实后的常用处置。
+    const canReset = b.status === 'active' || b.status === 'exhausted' || b.status === 'paused';
     // 赠送/付费徽标：付费包提升限速，赠送包不提升。后端 kind_name 已给出中文
     const kindTag = b.kind === 'paid'
       ? '<span class="badge mid" title="付费包：限速按包内档位">' + T(b.kind_name || '付费') + '</span>'
@@ -71,11 +101,15 @@ window.AdminUserGrantBatches = (() => {
       + '<span class="muted" style="font-size:var(--fs-1, 11px);">· '
       + (b.expire_at ? '到期 ' + T(b.expire_at) : '永不过期') + '</span>'
       + '<span class="muted" style="font-size:var(--fs-1, 11px);">· 扣费：' + T(b.deduct_name) + '</span>'
+      + outTag(b)
       + '</div>'
       + bar(b)
+      + pauseNote(b)
       + (b.remark ? '<p class="hint" style="margin:4px 0 0;font-size:var(--fs-1, 11px);">备注：' + T(b.remark) + '</p>' : '')
       + '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">'
-      + '<button type="button" class="btn ghost sm" data-act="edit" data-batch="' + b.id + '">改这份</button>'
+      + (b.paused
+        ? '<button type="button" class="btn sm" data-act="resume" data-batch="' + b.id + '">恢复使用</button>'
+        : '<button type="button" class="btn ghost sm" data-act="edit" data-batch="' + b.id + '">改这份</button>')
       + (canReset ? '<button type="button" class="btn ghost sm" data-act="reset" data-batch="' + b.id + '">清零已用</button>' : '')
       + '<button type="button" class="btn danger sm" data-act="del" data-batch="' + b.id + '">收回这份</button>'
       + '</div>'
@@ -97,7 +131,12 @@ window.AdminUserGrantBatches = (() => {
     // 「已用完」的判定用后端给的 status，前端不自己算（过期/用尽的边界
     // 依赖站内时区与服务端时间，前端判会漂移）。active 以外的都算失效：
     // exhausted 已用尽 / expired 已过期 / off 已停用。
-    const list = hideUsed ? batches.filter(b => b.status === 'active') : batches;
+    // 「已暂停」要跟着「生效中」一起显示：它是有额度、但被我们停掉的包，
+    // 正是管理员最需要看到的那一条。按「隐藏已用完」把它藏起来等于
+    // 把待处理事项藏起来。
+    const list = hideUsed
+      ? batches.filter(b => b.status === 'active' || b.status === 'paused')
+      : batches;
     if (!list.length) {
       return '<p class="hint" style="margin:0 0 8px;font-size:var(--fs-1, 11px);">没有生效中的额度包'
         + '（共 ' + batches.length + ' 份已用尽/已过期，已按上方开关隐藏）。</p>';
@@ -137,5 +176,5 @@ window.AdminUserGrantBatches = (() => {
     redraw();
   }
 
-  return { bar, filterBoxes, batchRow, renderList, bindFilters };
+  return { bar, filterBoxes, batchRow, renderList, bindFilters, outTag, pauseNote };
 })();

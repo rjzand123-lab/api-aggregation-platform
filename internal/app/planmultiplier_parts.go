@@ -156,6 +156,9 @@ func (a *App) consumeTokenPlanParts(c *Client, userID int, tokens Usage, sourceI
 		// 纯内存原子加，热路径零查库。
 		a.notePartExhaustDivergence(1)
 	}
+	// 输出防护：分项路径同样要在扣减之后记录「本次是否越线」
+	// （判据只看已用输出 ÷ 本份额度，与扣减口径无关）
+	a.noteOutputGuard(c, userID, consume, model, requestLogID, tokens)
 	if consume.Leftover > 0 {
 		a.settleUncoveredTokens(c, userID, consume.Leftover, total, charged,
 			model, sourceID, tokens, requestLogID, stream)

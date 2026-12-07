@@ -140,3 +140,9 @@
 # 购买照常成功，只是从「点购买」到收银台之间再也没有条款提示，而 3 秒确认
 # 弹窗按版本只弹一次。属「未尽显著提示义务」的法律风险，必须常驻断言。
 !internal/httpsrv/payrefundnote_test.go
+
+# 额度包「输出防护」（2026-12-07）：0.6% 标可疑 / 1% 自动暂停是**钱与客诉**
+# 双向判据——阈值算错一点，正常用户会被挡在门外（客诉），或者刷量用户白跑
+# 几十元上游成本（资损）。两处都不会报错，只能靠断言钉住边界。
+!internal/app/usergrant/grant_pause_test.go
+!internal/app/usergrant/store_consume_out_test.go

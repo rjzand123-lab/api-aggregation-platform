@@ -68,6 +68,9 @@ func (a *partAccum) takeSingle(tx *mydb.Tx, g *Grant, want PartUsage) error {
 		a.out += leftOut
 		a.singleConsumed += leftNeed
 		a.deducted += ratioDeduct(a.total, a.singleNeed, leftNeed)
+		// 快照同步（理由同上）：不限量批次没有输出上限，但防护判据
+		// 用的是「已用输出 ÷ 本份额度」，分母为 0 时该判据自动不生效。
+		g.TokenUsedOut += leftOut
 		return nil
 	}
 	rem := g.TokenLimit - g.TokenUsed
@@ -102,6 +105,12 @@ func (a *partAccum) takeSingle(tx *mydb.Tx, g *Grant, want PartUsage) error {
 	a.out += leftOut
 	a.singleConsumed += take
 	a.deducted += ratioDeduct(a.total, a.singleNeed, take)
+	// 回写内存快照：输出防护（grant_pause.go）读的是「扣减后」的已用输出，
+	// 不回写就会永远差一次调用才越线。sHit/sMiss/sOut 与刚写进库的值同源，
+	// 所以快照与库不会分叉。
+	g.TokenUsedHit += sHit
+	g.TokenUsedMiss += sMiss
+	g.TokenUsedOut += sOut
 	return nil
 }
 

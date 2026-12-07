@@ -47,6 +47,20 @@ func (a *App) GrantConsumeTier(userID int, tokens int64, tier int) {
 //
 // 写库失败也不吞：返回 err 由调用方记录，绝不表现为「扣了但没落库」。
 func (a *App) GrantConsumeTierResult(userID int, tokens int64, tier int) (usergrant.ConsumeResult, error) {
+	return a.GrantConsumeTierOut(userID, tokens, tier, 0)
+}
+
+// GrantConsumeTierOut 同 GrantConsumeTierResult，但把本次输出量一并记账
+//
+// ## 为什么输出要一路传到这里（2026-12-07）
+//
+// 输出防护规则（输出占本份额度 0.6% 标可疑、1% 自动暂停）只有一个
+// 数据来源：批次上的「已用输出」。合计池路径此前从不写这一列，
+// 于是规则在占绝大多数的包上**完全不生效**——它只对存量的分项包有效。
+//
+// 量纲与 tokens 相同（已乘跨模型倍率的额度 token），见
+// usergrant.ConsumeTierOut 的注释。
+func (a *App) GrantConsumeTierOut(userID int, tokens int64, tier int, out int64) (usergrant.ConsumeResult, error) {
 	var res usergrant.ConsumeResult
 	if userID <= 0 || tokens <= 0 {
 		return res, nil
@@ -56,7 +70,19 @@ func (a *App) GrantConsumeTierResult(userID int, tokens int64, tier int) (usergr
 		res.Leftover = tokens
 		return res, nil
 	}
-	return a.grantStore().ConsumeTier(userID, tokens, tier)
+	return a.grantStore().ConsumeTierOut(userID, tokens, tier, out)
+}
+
+// GrantResumeBatch 恢复一份被自动暂停的额度（管理员核实后调用）
+//
+// 三件事必须原子完成，见 usergrant.ResumeBatch：清暂停、清可疑、
+// 把输出基线抬到当前已用输出。只清暂停不清基线，用户下一次调用立刻
+// 再次越线，表现为「点了恢复一刷新又暂停了」。
+func (a *App) GrantResumeBatch(userID, batchID int) error {
+	if a == nil || userID <= 0 || batchID <= 0 {
+		return nil
+	}
+	return a.grantStore().ResumeBatch(userID, batchID)
 }
 
 // UsedExtraTier 本次调用是否「用到了额外额度」

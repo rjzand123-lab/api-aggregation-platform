@@ -93,11 +93,12 @@ const DB_BASIS = {
   offpeak: { input: 0.8, output: 3.2, cached: 0.016 },
   has_offpeak: true,
   peak_share: 5 * 7 / (7 * 24),   // billingPeakHours 实算 = 0.20833...
-  cache_hit: 0.93,
+  cache_hit: 0.92,
   output_ratio: 0.01,
   cache_divisor: 1,
-  // 2026-12-06 新增：额度标定基准与包倍率（后端 ?route=plan_pricing 下发）
-  plan_base_unit: 0.1518,
+  // 2026-12-07 新增：额度标定基准与包倍率（后端 ?route=plan_pricing 下发）
+  // 0.1644 = 0.92×0.0256 + 0.07×1.28 + 0.01×5.12（92/7/1 成色）
+  plan_base_unit: 0.1644,
   // 与 internal/app/planmultiplier_tier.go 的 planTierMultiplier 保持一致。
   // 断言只钉单调性（倍率越高额度越少），所以数值本身不影响测试通过；
   // 但夹具用旧值会让后来的人以为前端还在用 0.8/1.0/1.6/2.0。
@@ -121,15 +122,15 @@ eq(avg.cache, cacheAvg, '峰谷加权缓存价必须按真实占比', 1e-12);
 const halfIn = (1.28 + 0.8) / 2;
 ok(Math.abs(avg.input - halfIn) > 1e-6, '加权价不得等于「各取一半」的旧口径');
 
-// 额度比 = 未命中 6% + 输出 1% + 缓存 93%（不打折）= 1.0
+// 额度比 = 未命中 7% + 输出 1% + 缓存 92%（不打折）= 1.0
 // 2026-12-07 定稿：额度是 token 总数，缓存命中不再按 1/10 折算，
 // 所以每 1 个原始 token 折 1 个额度 token，比值恒为 1。
-// 注意未命中仍是独立的 6%（= 1 - 0.93 - 0.01），不是 (1-0.93)=7%：
+// 注意未命中仍是独立的 7%（= 1 - 0.92 - 0.01），不是 (1-0.92)=8%：
 // 后者会把输出重复计入未命中，比值变成 1.01，成本虚高 1%。
-eq(P.billingRatio(), 0.06 + 0.01 + 0.93, '额度比必须是 1.0（缓存不打折）', 1e-12);
+eq(P.billingRatio(), 0.07 + 0.01 + 0.92, '额度比必须是 1.0（缓存不打折）', 1e-12);
 
-// 每百万原始 token 成本（三项互斥：未命中 6% + 命中 93% + 输出 1%）
-const wantRaw = 0.06 * inAvg + 0.93 * cacheAvg + 0.01 * outAvg;
+// 每百万原始 token 成本（三项互斥：未命中 7% + 命中 92% + 输出 1%）
+const wantRaw = 0.07 * inAvg + 0.92 * cacheAvg + 0.01 * outAvg;
 eq(P.costPerMillionRaw(), wantRaw, '每百万原始 token 成本公式', 1e-12);
 
 // 按量单价 = 成本 / 额度比（比值为 1 时两者相等）

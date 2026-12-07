@@ -48,7 +48,7 @@ source_files:
 >   是多少，总的反正加起来达到了就算用完了。然后 token plan 之所以会有
 >   输出那些百分比，其实是为了方便做包，而不是一定是那样。」
 >
-> 也就是说 **93/6/1 只是做包时的成本估算参数，不是扣减规则**。
+> 也就是说 **基准成色（现行 92/7/1）只是做包时的成本估算参数，不是扣减规则**。
 > 落实在两处：`tokenPlanCacheDivisor` 从 10 改成 **1**（`billing_tokens.go`），
 > 以及 `planBillPerRaw()` 从 0.163 改成 **1**（`productquote.go`），
 > 后者让入库的 `token_limit` 直接就是可用 token 数。
@@ -132,7 +132,7 @@ usergrant.Grant.HasParts() == false        ← 三项额度全 0 即判为单列
 ### token_limit 就是可用 token 数（2026-12-07 定稿，第三次口径调整）
 
 ```
-入库额度 = 售价 ÷ (PlanBaseUnit 0.1518 × 包倍率) × 1e6
+入库额度 = 售价 ÷ (PlanBaseUnit 0.1644 × 包倍率) × 1e6
 planBillPerRaw() = 1        ← 恒为 1，不再乘任何系数
 ```
 
@@ -158,7 +158,7 @@ planBillPerRaw() = 1        ← 恒为 1，不再乘任何系数
 |---|---|---|
 | `TokenPlanTokens` | 未命中 + 输出 + 缓存（= prompt + completion，**不打折**） | **锚模型口径**（合计池的退化形式） |
 | `planBilledTokens` | 上式三项各乘跨模型倍率 | **所有单列包扣减**（2026-12-07 起） |
-| `EquivalentTokens` | (hit×0.05 + miss×2.6 + out×8.8) / 0.2905（金额加权） | **存量分项包扣减 + ratio 分母** |
+| `EquivalentTokens` | (hit×0.05 + miss×2.6 + out×8.8) / 0.316（金额加权） | **存量分项包扣减 + ratio 分母** |
 
 前两个与第三个**仍然不是同一个量纲**，混用会错算额度：前者是 token 个数，
 后者是按三项单价加权后的「钱」。改掉缓存折扣**没有**改变这一点——
@@ -166,18 +166,18 @@ planBillPerRaw() = 1        ← 恒为 1，不再乘任何系数
 
 > **注意：`EquivalentTokens` 的常数与标定基准是两个不同的数。**
 > `usergrant` 包里的 `PartPriceHit/Miss/Out = 0.05/2.60/8.80` 与
-> `PlanBasePrice = 0.2905`（2026-12-06 随拆分比例 93/6/1 重定；旧值 0.398 对应
+> `PlanBasePrice = 0.316`（2026-12-07 随拆分比例 92/7/1 重定；此前 0.2905 对应 93/6/1，旧值 0.398 对应
 > 90/8.5/1.5 口径）是**虚拟售价口径**，而包额度的标定基准是
 > 官方峰价 `app.PlanBaseUnit = 0.1518`（见「包倍率与额度标定」卡）。
-> 两者相差 1.91 倍（0.2905 / 0.1518）。
+> 两者相差 1.92 倍（0.316 / 0.1644）。
 >
 > 为什么可以不改：`EquivalentTokens` 只被用作**比值**——`total` 与
 > `Deducted` 两边同乘一套常数、除以同一个 `PlanBasePrice`，常数整体缩放
 > 会在 `Leftover = total - Deducted` 与 `ratio = Leftover/total` 里约掉。
 > 它回答的是「三项按价值折算后的等价量」，不是「这个包值多少钱」。
 > 真正决定「卖多少钱给多少量」的是 `app.PlanBaseUnit`。
-> 但**不要**把 `PlanBasePrice`（0.2905）当成「包基准价」引用——真正的标定基准是
-> `PlanBaseUnit` 0.1518，混用会把额度算错 1.91 倍。
+> 但**不要**把 `PlanBasePrice`（0.316）当成「包基准价」引用——真正的标定基准是
+> `PlanBaseUnit` 0.1644，混用会把额度算错 1.92 倍。
 
 ### ratio 必须金额加权（资损级）
 

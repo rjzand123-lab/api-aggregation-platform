@@ -10,10 +10,6 @@
 // 错了就是资损（并发扣穿）或白送（扣不上但请求成功）。
 package usergrant
 
-import (
-	"aiapigo/internal/mydb"
-)
-
 // AddUsedTier 按档位匹配 + FIFO 扣减（tier<0 表示不限档位）
 //
 // 与 AddUsed 的关系：AddUsed 是它的「不限档位」快捷方式，保留原签名
@@ -53,6 +49,15 @@ type ConsumeResult struct {
 	// 调用方再查一次拿到的是**并发之后**的值，统计会漂。这里返回的是
 	// 事务内那一瞬间的结论，才与「这次调用是否真被停掉」严格对应。
 	PolicyDivergence bool
+	// PausedBatches 本次扣减中**刚刚**被自动暂停的批次 id（2026-12-07）
+	//
+	// 只在「这次调用把它推过线」时出现，不是「当前所有被暂停的批次」。
+	// 上层据此写一行告警日志（并可在将来把这次请求的载荷单独留档）。
+	// 判定在扣减事务内完成，所以这个列表与「这次调用确实造成了暂停」
+	// 严格对应，不会因为并发或缓存滞后而漂。
+	PausedBatches []int
+	// SuspiciousBatches 本次扣减中**刚刚**被标记可疑的批次 id（同上）
+	SuspiciousBatches []int
 }
 
 // ConsumeTier 按档位 FIFO 扣减并返回扣减结果（并发安全）
@@ -76,85 +81,9 @@ type ConsumeResult struct {
 // 剩余量，而剩余量依赖本轮已扣的结果，循环里容易把同一份量记两次。
 // 行锁让「读—算—写」变成一个整体，逻辑只有一份。
 func (s *Store) ConsumeTier(userID int, tokens int64, tier int) (ConsumeResult, error) {
-	res := ConsumeResult{}
-	if s.DB == nil || userID <= 0 || tokens <= 0 {
-		return res, nil
-	}
-	now := s.now()
-	err := s.DB.Tx(func(tx *mydb.Tx) error {
-		rows, err := tx.Query(
-			`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, kind, remark
-			 FROM user_extra_grant_batches WHERE user_id = ? ORDER BY id ASC FOR UPDATE`, userID)
-		if err != nil {
-			return err
-		}
-		list := make([]*Grant, 0, len(rows))
-		for _, row := range rows {
-			list = append(list, grantFromRow(row))
-		}
-		// 用**刚锁住的行**重新过滤：缓存里的 Active 可能已经过期
-		// （别的请求刚把某批扣满），以库为准才不会扣到已用尽的批次上。
-		act := grantFilterByTier(NewGrantSet(list).Active(now), tier)
-		if len(act) == 0 {
-			// 没有批次覆盖本次档位：**全部用量都是未覆盖量**。
-			//
-			// 这里必须显式赋值，不能靠 res 的零值：零值 Leftover=0 会被
-			// 调用方读成「全部都被包买单了」，而事实恰恰相反——一分钱
-			// 都没收到。这正是「请求成功、包没扣、余额也没扣」那条白送
-			// 路径在结果层的表现形式。
-			res.Leftover = tokens
-			return nil
-		}
-		res.Matched = true
-
-		left := tokens
-		for _, g := range act {
-			if left <= 0 {
-				break
-			}
-			take := left
-			if g.TokenLimit > 0 {
-				rem := g.TokenLimit - g.TokenUsed
-				if rem <= 0 {
-					continue
-				}
-				if take > rem {
-					take = rem
-				}
-			}
-			// 上限条件写进 WHERE：作为行锁之外的第二道闸。
-			// 不限量批次（token_limit<=0）没有上限，只能按 id 更新。
-			var affected int64
-			if g.TokenLimit > 0 {
-				affected, _, err = tx.Exec(
-					`UPDATE user_extra_grant_batches SET token_used = token_used + ?
-					 WHERE id = ? AND token_used + ? <= token_limit`, take, g.ID, take)
-			} else {
-				affected, _, err = tx.Exec(
-					`UPDATE user_extra_grant_batches SET token_used = token_used + ? WHERE id = ?`,
-					take, g.ID)
-			}
-			if err != nil {
-				return err
-			}
-			if affected == 0 {
-				// 行锁期间被别的事务改过（理论上不会发生）：跳过这批，
-				// 剩余量留给后面的批次，绝不在这里重复记同一份量。
-				continue
-			}
-			res.Deducted += take
-			left -= take
-		}
-		res.Leftover = tokens - res.Deducted
-		return nil
-	})
-	if err != nil {
-		// 写失败必须让调用方知道：静默吞掉等于「包没扣但请求成功」。
-		return res, err
-	}
-	s.Invalidate(userID)
-	return res, nil
+	return s.ConsumeTierOut(userID, tokens, tier, 0)
 }
+
 
 // grantFilterByTier 过滤出「覆盖指定档位」的批次（tier<0 = 不过滤）
 //
@@ -185,4 +114,3 @@ func grantFilterByTier(list []*Grant, tier int) []*Grant {
 	}
 	return out
 }
-

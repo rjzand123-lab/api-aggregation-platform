@@ -19,7 +19,7 @@
 //
 // 「有效」的定义（四个条件同时成立）：
 //
-//	enabled = 1 且 未过期 且 未用尽
+//	enabled = 1 且 未过期 且 未用尽 且 未被暂停
 //
 // 不满足的批次不参与档位并集，也不参与剩余量统计 = 自动回落。
 package usergrant
@@ -68,6 +68,15 @@ func (s *GrantSet) Active(now time.Time) []*Grant {
 			continue
 		}
 		if g.Exhausted() {
+			continue
+		}
+		// 被暂停的批次不参与任何扣减与权限并集（2026-12-07）。
+		//
+		// 刻意**不**把它算进 Exhausted：暂停是可恢复的人工状态，
+		// 而「已用尽」是终态。两者混成一个判据时，后台无法区分
+		// 「他的包用完了」与「他因为输出异常被我们停了」——
+		// 前者要卖新包，后者要核实后恢复，处理方式完全不同。
+		if g.Paused {
 			continue
 		}
 		out = append(out, g)

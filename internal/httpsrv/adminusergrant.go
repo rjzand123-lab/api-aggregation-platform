@@ -11,6 +11,7 @@
 //	user_grant_reset    清零已用量（传 batch_id 清零该批；不传清零全部）
 //	user_grant_del      收回（传 batch_id 删该批；不传收回全部）
 //	user_grant_usage    该用户额度消耗明细（哪把密钥花了多少）
+//	user_grant_resume   恢复一份被自动暂停的额度（清暂停与可疑，抬输出基线）
 //
 // 安全边界（全部服务端独立校验，不信任前端）：
 //   - user_id 必须是正整数且用户真实存在
@@ -42,6 +43,8 @@ func (s *Server) adminUserGrant(w http.ResponseWriter, r *http.Request, route st
 		s.grantDel(w, r, sess)
 	case "user_grant_usage":
 		s.grantUsage(w, r)
+	case "user_grant_resume":
+		s.grantResume(w, r, sess)
 	default:
 		apiErr(w, "未知路由", 404)
 	}
@@ -129,7 +132,12 @@ func (s *Server) grantSave(w http.ResponseWriter, r *http.Request, sess *session
 	// 保留已有已用量：保存配置不应该把用户已消耗的额度清零
 	// （管理员调一下扣费模式就白送一整份额度，那是漏洞）
 	g.TokenUsed = cur.TokenUsed
-	g.Enabled = true
+	// 默认沿用原启用状态，而不是无条件置 true。
+	//
+	// 旧实现写死 `g.Enabled = true`：管理员为了排查问题把某份包停用后，
+	// 只要再点一次「保存」（哪怕只改备注），它就被悄悄重新启用——
+	// 界面上没有任何提示，而用户那边额度突然又能用了。
+	g.Enabled = cur.Enabled
 	g.Remark = strings.TrimSpace(strOf(body, "remark"))
 	if g.Remark == "" {
 		g.Remark = cur.Remark // 没传备注就保留原备注，避免保存一次就丢

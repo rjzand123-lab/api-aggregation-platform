@@ -54,13 +54,29 @@ func planBilledTokens(u Usage, a *App, sourceID int, model string) int64 {
 // 模型名为空（价格算 0 的早退分支）时不查价：两个数都按锚模型口径（相等），
 // 此时 charged 也是 0，settleUncoveredTokens 根本不会切钱。
 func planUnits(u Usage, a *App, sourceID int, model string) (billed, money int64) {
+	billed, money, _ = planUnitsOut(u, a, sourceID, model)
+	return billed, money
+}
+
+// planUnitsOut 同 planUnits，额外给出「本次用量里的输出」折成额度 token 的量
+//
+// ## 为什么输出要单独算出来（2026-12-07）
+//
+// 额度包上的「已用输出」是输出防护规则的唯一分母来源（见
+// usergrant/grant_pause.go）。合计池路径此前只累加总量、从不记输出，
+// 于是「输出占本份额度」这个指标在库里根本不存在。
+//
+// 输出单独乘倍率再取整，而不是从 billed 里估一个比例：三项倍率不同，
+// 按总量比例反推输出会让「贵模型跑短输出」与「锚模型跑长输出」
+// 记成同一个数，防护判据随之失真。
+func planUnitsOut(u Usage, a *App, sourceID int, model string) (billed, money, out int64) {
 	raw := SplitUsage(u)
 	if raw.Hit <= 0 && raw.Miss <= 0 && raw.Out <= 0 {
-		return 0, 0
+		return 0, 0, 0
 	}
 	if model == "" || a == nil {
 		n := billTokensFromParts(raw.Hit, raw.Miss, raw.Out)
-		return n, n
+		return n, n, raw.Out
 	}
 	mult := usergrant.PartMultiplier{}
 	mult.Hit, mult.Miss, mult.Out = CrossModelMultiplier(a, sourceID, model)
@@ -68,7 +84,11 @@ func planUnits(u Usage, a *App, sourceID int, model string) (billed, money int64
 	// 归一后再用：CrossModelMultiplier 在极便宜模型上可能算出 0 倍率，
 	// 0 会让该分项永不扣减（白送）。planPartUnits 内部同样 Normalize，
 	// 两个数必须走同一套倍率，否则「扣减按 0、比例按 1」又是一次错配。
-	return tokensFromSplit(raw, mult), planPartUnits(raw, mult)
+	out = int64(math.Round(float64(raw.Out) * mult.Out))
+	if out < 0 {
+		out = 0
+	}
+	return tokensFromSplit(raw, mult), planPartUnits(raw, mult), out
 }
 
 // uncoveredUnits 把「计费 token 量纲的未覆盖量」换算到金额加权量纲

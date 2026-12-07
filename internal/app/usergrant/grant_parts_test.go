@@ -110,13 +110,14 @@ func TestLegacyGrantBehaviourUnchanged(t *testing.T) {
 // 但恒等关系**只能对一种比例成立**：
 //
 //	PlanBasePrice=0.398  → 90/8.5/1.5 恒等
-//	PlanBasePrice=0.2905 → 93/6/1 恒等
+//	PlanBasePrice=0.2905 → 93/6/1 恒等（2026-12-06 至 2026-12-07）
+//	PlanBasePrice=0.316  → 92/7/1 恒等（当前）
 //
-// 商品实际按 93/6/1 拆分（见数据库 products.tokens_*），所以恒等测试
-// 必须用 93/6/1 的夹具，否则测的是一个商品根本不使用的比例。
+// 商品实际按 92/7/1 拆分（见数据库 products.tokens_*），所以恒等测试
+// 必须用 92/7/1 的夹具，否则测的是一个商品根本不使用的比例。
 func TestEquivalentTokensAnchorIdentity(t *testing.T) {
-	// 当前基准成色 93/6/1，总额 100 万
-	cur := PartUsage{Hit: 930_000, Miss: 60_000, Out: 10_000}
+	// 当前基准成色 92/7/1，总额 100 万
+	cur := PartUsage{Hit: 920_000, Miss: 70_000, Out: 10_000}
 	if got := EquivalentTokens(cur); got != 1_000_000 {
 		t.Fatalf("当前基准成色下等价总量应恒等于 1000000，实际 %d", got)
 	}

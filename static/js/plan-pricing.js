@@ -45,9 +45,10 @@ window.PlanPricing = (() => {
   // 它们是产品决策（需求方指定 90%），不随上游调价变动。
   // 价格则一律没有默认值——没有基准价就算不出钱，见 setBasis。
   // 兜底默认值：后端 plan_pricing 下发时会被覆盖。必须与 internal/app 的
-  // planEstimateCacheHit(0.93) / planEstimateOutputRatio(0.01) 保持一致，
+  // planEstimateCacheHit(0.92) / planEstimateOutputRatio(0.01) 保持一致，
   // 否则「后端挂了走兜底」时算出的按量单价是旧口径（曾写成 0.90/0.0055）。
-  const HIT = 0.93;
+  // 2026-12-07：命中 93% → 92%（漏改只在后端挂掉时暴露，平时看不出来）。
+  const HIT = 0.92;
   const OUT_RATIO = 0.01;
   // 缓存命中不打折（2026-12-07）：额度就是 token 总数，缓存命中全量计入。
   // 这个兜底值必须与后端 tokenPlanCacheDivisor 一致，否则后端挂了走兜底时

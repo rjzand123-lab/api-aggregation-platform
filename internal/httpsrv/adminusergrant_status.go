@@ -37,8 +37,11 @@ func (s *Server) grantStatusByUser() map[int]map[string]any {
 	}
 	// kind 也读出来：状态聚合不直接用它，但保持与 store.go 的
 	// 查询列一致，避免将来在这里加「付费包是否有效」判定时又漏一列。
+	// pause_state 必须读：列表页的「已暂停」徽标就靠它。漏读会让被停用的
+	// 账号在列表里显示成「已用尽」，管理员按「卖新包」处理，而正确动作是
+	// 核实后恢复。
 	rows, err := s.App.DB.Query(
-		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, kind
+		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, kind, pause_state
 		 FROM user_extra_grant_batches`)
 	if err != nil {
 		// 表还没建（迁移未跑）时不能 500 掉整个用户列表：额度标识只是附加信息
@@ -61,6 +64,7 @@ func (s *Server) grantStatusByUser() map[int]map[string]any {
 			DeductMode: usergrant.NormalizeDeductMode(intOfAny(row, "deduct_mode")),
 			Kind:       usergrant.NormalizeGrantKind(strOf(row, "kind")),
 			Enabled:    intOfAny(row, "enabled") == 1,
+			Paused:     intOfAny(row, "pause_state") == 1,
 		}
 		if v := row["expire_at"]; v != nil {
 			g.ExpireAt = strOf(row, "expire_at")
@@ -76,12 +80,15 @@ func (s *Server) grantStatusByUser() map[int]map[string]any {
 		act := gs.Active(now)
 		status, statusName := "active", "生效中"
 		if len(act) == 0 {
-			anyEnabled, anyUnexpired := false, false
+			anyEnabled, anyUnexpired, anyPaused := false, false, false
 			for _, g := range grouped[uid] {
 				if g.Enabled {
 					anyEnabled = true
 					if !g.Expired(now) {
 						anyUnexpired = true
+						if g.Paused {
+							anyPaused = true
+						}
 					}
 				}
 			}
@@ -90,6 +97,8 @@ func (s *Server) grantStatusByUser() map[int]map[string]any {
 				status, statusName = "off", "已停用"
 			case !anyUnexpired:
 				status, statusName = "expired", "已过期"
+			case anyPaused:
+				status, statusName = "paused", "已暂停"
 			default:
 				status, statusName = "exhausted", "已用尽"
 			}
