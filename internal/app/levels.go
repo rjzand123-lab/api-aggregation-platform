@@ -110,16 +110,6 @@ func RegisterValidatePassword(password string) string {
 // AtoiSafe 宽松整型解析（导出给 http 层用）
 func AtoiSafe(s string) int { return atoiSafe(s) }
 
-// BalanceAdjust 管理端手工调整余额（正=入账 负=扣减）
-//
-// 已无调用点（当前管理端走 BalanceAdjustPart，因为调整弹窗需要
-// 「其中多少计入赠送」的能力）。保留为对外语义完整的入口，但**改为委托**
-// 给 BalanceAdjustPart——否则将来有人从这里调额，会绕过审计账本与赠送批次，
-// 出现「钱变了但账本没记」的静默缺口。
-func (a *App) BalanceAdjust(userID int, delta float64, remark, operator string) {
-	a.BalanceAdjustPart(userID, delta, 0, 0, remark, operator)
-}
-
 // BalanceAdjustPart 管理端调整余额，可指定「其中多少计入赠送额度」与赠送有效期
 //
 // 与 BalanceAdjust 的区别：后者无法表达「赠送」语义（grant_part 恒为 0），

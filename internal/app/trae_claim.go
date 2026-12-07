@@ -10,27 +10,6 @@ import (
 	"time"
 )
 
-// TraeClaimCheckin 领取当日签到（对齐 PHP trae_claim_checkin）
-//
-// 先读状态区分「刚领到」与「今天已领过」——claim 接口只回 code/message，
-// 不读状态无法判断。
-//
-// 9074 的处理是**换一个全新的 16 位数字设备号**再试，而不是原地等。
-// 依据（2026-11-27 实测，见 trae_checkin_device.go 文件头）：
-//
-//	同一账号，全新号 A/B/C → 三次全部 code:0 success
-//	同一账号，再用号 A      → 9074「当前参与用户太多」
-//
-// 即 9074 的真实含义是「这个设备号今天已经用过」。上游把名额挂在设备号上，
-// 一个号一天只能签一次，所以老账号（号当天已用掉）会永远 9074，
-// 而新账号（号没用过）一次就成功——这正是「新账号能签、老账号签不了」的原因。
-//
-// 换出的新号会写回该账号的设备覆盖档，保持「一个账号一个设备号」的稳定关系，
-// 下次签到直接用新号，不必再撞一次 9074。
-func (a *App) TraeClaimCheckin(cred map[string]any) (status, msg string, checkin map[string]any) {
-	return a.TraeClaimCheckinKeyed(cred, "")
-}
-
 // TraeClaimCheckinKeyed 同 TraeClaimCheckin，但带上 account_key
 //
 // accountKey 用于把签到换出来的新设备号写回该账号的覆盖档。传空则跳过写回

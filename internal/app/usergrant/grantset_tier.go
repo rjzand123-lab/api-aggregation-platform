@@ -25,11 +25,10 @@ import "time"
 
 // 额度包类型（kind 列，2026-12-03 新增）
 //
-// 赠送包与付费包在**权限**上完全相同（都是把 TierMask 并进用户可用档位），
-// 唯一差别是**限速是否提升**（见 app/rpmtier.go 的 UserPaidGrantMaxTier）：
-//
-//	赠送包 → 能调高档模型，但限速仍按用户原等级（防白嫖刷量）
-//	付费包 → 限速按包内档位（用户付了钱，就该爽用）
+// 赠送包与付费包在**权限**上完全相同（都是把 TierMask 并进用户可用档位）。
+// kind 曾决定「付费包是否提限速」，该口径已于 2026-12-04 取消
+// （见 app/rpmtier.go 文件头）：限速只看用户等级，与包无关。
+// 现在 kind 只影响文案与统计口径。
 //
 // 为什么默认 gift：存量数据全部是赠送，默认 paid 会让所有历史额度包
 // 突然给用户提速，且事后无法反推哪些本该是付费的。
@@ -151,19 +150,6 @@ func (s *GrantSet) OnlyFreeTier(now time.Time) bool {
 		}
 	}
 	return true
-}
-
-// HasDailyFree 当前是否有可用的每日免费额度
-//
-// 与 OnlyDailyFree 的区别：本函数只问「有没有日额度」，
-// 不管他手上还有没有别的包。用于「日额度是否已用完」的提示文案。
-func (s *GrantSet) HasDailyFree(now time.Time) bool {
-	for _, g := range s.Active(now) {
-		if NormalizeGrantKind(g.Kind) == GrantKindDaily {
-			return true
-		}
-	}
-	return false
 }
 
 // PaidMaxTier 有效**付费**批次的最高档位（无付费包返回 -1）

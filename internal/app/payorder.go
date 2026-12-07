@@ -40,28 +40,6 @@ func NewOutTradeNo() (string, error) {
 	return "YQ" + time.Now().Format("20060102150405") + strings.ToUpper(hex.EncodeToString(b)), nil
 }
 
-// CreatePayOrder 建单：先落库（CREATED）再调平台，返回二维码内容
-//
-// 为什么先落库：平台下单成功后才有 pay_url，但「我方单号」必须先存在——
-// 否则平台回调回来时我们无从判断这是不是自己发的单。落库后即使调平台失败，
-// 也留下一条可审计的 CREATED 记录（失败会把状态标成 FAILED）。
-//
-// 本函数只做编排，三步各自成函数：校验 → 落库 → 调平台并回填。
-// 拆开的理由是「调平台」这一步有四种失败面（未配置/网络/平台报错/金额不符），
-// 与建单本身无关，混在一个函数里会让主流程读不出主线。
-func (a *App) CreatePayOrder(userID, amount int, subject string, notifyURL string) (*PayOrder, error) {
-	return a.CreatePayOrderWithDevice(userID, amount, subject, notifyURL, "")
-}
-
-// CreatePayOrderWithDevice 建单并指定付款人设备（pc / mobile，空 = 不指定）
-//
-// 单独一个入口而不是给 CreatePayOrder 加参数：那个函数被旧调用点依赖，
-// 加参数会迫使所有调用点跟着改（哪怕它们并不关心设备）。而「设备」
-// 是 2026-12-05 平台新增的维度，只有用户端下单需要它。
-func (a *App) CreatePayOrderWithDevice(userID, amount int, subject, notifyURL, appType string) (*PayOrder, error) {
-	return a.CreatePayOrderFull(userID, amount, subject, notifyURL, appType, "")
-}
-
 // CreatePayOrderFull 建单的完整入口：可指定设备与支付方式（都为空 = 全部用默认）
 //
 // 参数已经到 6 个，仍用位置参数而不是结构体：调用点只有两个（用户端下单的

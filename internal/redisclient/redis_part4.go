@@ -23,13 +23,6 @@ func (p *Pool) recordSuccess() {
 	p.mu.Unlock()
 }
 
-// BreakerOpen 熔断是否打开（供调用方判断降级）
-func (p *Pool) BreakerOpen() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return time.Now().Before(p.openUntil)
-}
-
 // IncrWithTTL 原子地 INCR 并在首次写入时设置 TTL，返回计数
 //
 // 为什么必须原子：早期实现是「INCR 之后再 EXPIRE」两条命令，

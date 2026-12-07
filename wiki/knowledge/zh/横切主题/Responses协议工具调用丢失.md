@@ -99,3 +99,7 @@ response.output_item.done             {item:{type:"function_call", arguments:"{.
 - 流式收尾与断连判定的通用约束见「流式收尾与断连判定」
 - 参数档案 `parameter_profile` 的读法见 `param_profile.go` 注释：
   它记录的是「打算向上游请求什么」，不是客户端收到什么
+
+## 复核记录
+
+- 2026-12-07：`internal/app/response_part3.go，但卡片本身未更新` —— 删除零引用符号/订正注释；本卡结论已按代码复核。

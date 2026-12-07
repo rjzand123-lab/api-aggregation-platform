@@ -62,14 +62,14 @@ type ProxyConfig struct {
 
 // Config 站点配置
 type Config struct {
-	DB       DBConfig
-	Redis    RedisConfig
+	DB        DBConfig
+	Redis     RedisConfig
 	GeminiCLI GeminiCLIConfig
-	Limits   LimitsConfig
-	Proxy    ProxyConfig
-	Timezone string
-	Version  string
-	Debug    bool
+	Limits    LimitsConfig
+	Proxy     ProxyConfig
+	Timezone  string
+	Version   string
+	Debug     bool
 
 	// Root 站点根目录：用来读 .keys/ 与托管静态资源。
 	Root string
@@ -103,13 +103,6 @@ func Load(root string) (*Config, error) {
 		cached, errVal = load(root)
 	})
 	return cached, errVal
-}
-
-// ResetForTest 清空单次缓存（仅测试用）
-func ResetForTest() {
-	once = sync.Once{}
-	cached = nil
-	errVal = nil
 }
 
 // JSONConfigPath 新版配置文件路径（优先使用）

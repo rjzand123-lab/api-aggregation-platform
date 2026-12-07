@@ -13,13 +13,6 @@ import (
 	"strings"
 )
 
-// PriceInputOffpeak 峰谷价三件套（nil = 该规则不分峰谷）
-type PriceOffpeak struct {
-	Input  any
-	Output any
-	Cached any
-}
-
 // ValidatePriceInput 管理端录入校验：单价 0~100000（元/百万 token）
 func ValidatePriceInput(body map[string]any) string {
 	for _, k := range []string{

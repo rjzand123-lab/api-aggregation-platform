@@ -202,9 +202,3 @@ func RelayProtocols() map[string]bool {
 		"doubao":     true,
 	}
 }
-
-// IsRelaySource 某源是否反代源
-func IsRelaySource(src map[string]any) bool {
-	p, _ := src["protocol"].(string)
-	return RelayProtocols()[p]
-}

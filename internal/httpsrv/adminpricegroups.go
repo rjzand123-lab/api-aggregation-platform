@@ -16,14 +16,6 @@ import (
 	"aiapigo/internal/app"
 )
 
-// PriceGroupScope 分组的范围标识：全站 or 某个源
-func priceGroupScope(sourceID any) string {
-	if sourceID == nil {
-		return "global"
-	}
-	return "src"
-}
-
 // adminPriceGroups 价格组相关接口
 func (s *Server) adminPriceGroups(w http.ResponseWriter, r *http.Request, route string, sess *session) {
 	switch route {

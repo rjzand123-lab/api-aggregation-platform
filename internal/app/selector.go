@@ -90,15 +90,6 @@ func (a *App) PickSource(model string, ctx SelectCtx) map[string]any {
 	return c[0]
 }
 
-// PickSourceAfter 备源：排除指定源后排序最靠前的候选
-func (a *App) PickSourceAfter(model string, excludeID int, ctx SelectCtx) map[string]any {
-	c := a.SourceCandidates(model, []int{excludeID}, ctx)
-	if len(c) == 0 {
-		return nil
-	}
-	return c[0]
-}
-
 // SourceTierBlocked 是否存在「支持该模型但档位不允许」的源（用于给出 403 而非 503）
 func (a *App) SourceTierBlocked(model string, ctx SelectCtx) bool {
 	for _, src := range a.SourcesForUser(ctx.UserID) {

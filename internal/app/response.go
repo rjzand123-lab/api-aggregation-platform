@@ -20,7 +20,6 @@ type Usage struct {
 	Total      int
 }
 
-
 // extractUsageTokens 从 usage 对象提取 token 用量
 //
 // 兼容三种上游形状：
@@ -48,7 +47,6 @@ func ExtractUsageTokens(usage any) Usage {
 	}
 	return u
 }
-
 
 // WriteChatResponse 输出非流式响应
 func WriteChatResponse(w http.ResponseWriter, r *AttemptResult, isResponses, isAnthropic bool) {
@@ -86,7 +84,6 @@ func WriteChatResponse(w http.ResponseWriter, r *AttemptResult, isResponses, isA
 	}
 }
 
-
 // StreamOutcome 流式转发结果
 type StreamOutcome struct {
 	WroteAny  bool // 是否已向客户端输出过内容
@@ -118,18 +115,6 @@ type StreamOutcome struct {
 // 按 rune 而非字节：中文一个字符占 3 字节，按字节截断会切坏字符。
 const echoHeadLimit = 2048
 
-
-// PipeStream 逐帧转发上游 SSE 到客户端
-//
-// 关键约束（与 PHP 一致）：
-//   - 上游 4xx/5xx 的错误 body 不能吐给客户端（客户端会把它当 SSE 数据解析）
-//   - 客户端断开即停止（避免白耗连接）
-//   - 从 data 帧里累计 usage / finish_reason / tool_calls
-func PipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool) StreamOutcome {
-	return PipeStreamProto(w, flusher, body, isResponses, isAnthropic, "", "")
-}
-
-
 // clientStreamConv 客户端协议出口转换器（chat SSE → responses / anthropic）
 //
 // 两种客户端协议共用这一个接口，是为了让流式管道不必知道具体协议。
@@ -137,7 +122,6 @@ type clientStreamConv interface {
 	Feed(chunk string) string
 	Finish() string
 }
-
 
 // PipeStreamRep 带复读熔断开关的流式转发
 //
@@ -149,11 +133,4 @@ type clientStreamConv interface {
 // 余额充足、不挂载——绝大多数请求走这条路，行为与改造前完全一致。
 func PipeStreamRep(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig, guard *StreamGuard) StreamOutcome {
 	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, repCfg, guard)
-}
-
-
-// PipeStreamProto 带上游协议转换的流式转发（复读熔断关闭）
-func PipeStreamProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string) StreamOutcome {
-	// 不透支限制器：本入口用于后台探活/可用性测试，不涉及用户钱包
-	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, nil, nil)
 }

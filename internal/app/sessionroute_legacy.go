@@ -182,18 +182,3 @@ func stripRedisPrefix(key string) string {
 func SessionRouteKeyLegacyBare(bare string) string {
 	return bare
 }
-
-// CountLegacyBindings 统计当前仍存在的旧格式键数量
-//
-// 用途：判断兼容层何时可以移除（见文件头「移除条件」）。
-// 只读，不删除。
-func (a *App) CountLegacyBindings() int {
-	if a.Redis == nil {
-		return 0
-	}
-	keys, err := a.Redis.ScanAll("sess:*")
-	if err != nil {
-		return 0
-	}
-	return len(keys)
-}

@@ -9,8 +9,9 @@
 //   - 过期是「按天粒度」的事，每天跑一次足够；用日期标记保证幂等。
 //
 // 与现有「手动清理」（adminLogsPurge）的关系：
-//   那个是管理员点按钮的即时操作（可指定任意天数，甚至清空全部）；
-//   本文件是后台自动兜底。两者互不冲突，手动清理不影响自动过期的配置。
+//
+//	那个是管理员点按钮的即时操作（可指定任意天数，甚至清空全部）；
+//	本文件是后台自动兜底。两者互不冲突，手动清理不影响自动过期的配置。
 //
 // 不清理什么：
 //   - usage_daily / usage_daily_model / usage_totals（日汇总与累计）
@@ -116,12 +117,6 @@ func (a *App) PurgeExpiredBalanceLogs() int {
 		log.Printf("余额流水自动过期：删除 %d 条（保留 %d 天）", affected, days)
 	}
 	return int(affected)
-}
-
-// PurgeExpiredLogsAll 一次跑完两类过期清理（供调度器调用）
-func (a *App) PurgeExpiredLogsAll() {
-	a.PurgeExpiredRequestLogs()
-	a.PurgeExpiredBalanceLogs()
 }
 
 // logPurgeMarkKey 每日清理的幂等标记键

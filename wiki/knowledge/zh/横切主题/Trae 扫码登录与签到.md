@@ -83,3 +83,7 @@ source_files:
 
 关键约束：**源已停用时只跳过积分刷新，签到照做**——积分是展示用，
 签到是收益动作，停了就是真金白银的损失。
+
+## 复核记录
+
+- 2026-12-07：`internal/app/trae_claim.go` 删除零引用 `TraeClaimCheckin`（带账号维度的 `TraeClaimCheckinKeyed` 才是活入口）；签到流程未变。

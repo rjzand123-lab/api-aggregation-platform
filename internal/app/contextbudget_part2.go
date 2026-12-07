@@ -115,15 +115,3 @@ func runeCount(s string) int {
 	}
 	return n
 }
-
-// stringsRepeat 生成 n 个 x（用于复用字符级估算；避免为估算单独造字符串的开销路径）
-func stringsRepeat(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	b := make([]byte, 0, n*len(s))
-	for i := 0; i < n; i++ {
-		b = append(b, s...)
-	}
-	return string(b)
-}

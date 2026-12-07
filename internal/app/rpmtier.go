@@ -24,22 +24,6 @@
 // → 生效档位退回用户等级。库里数据不动，额度恢复后自动再次生效。
 package app
 
-// UserPaidGrantMaxTier 该用户当前有效**付费**额度包能顶到的最高档位
-//
-// 返回 -1 表示「没有任何有效付费包」（不是 0：0 是「初级档」这个真实档位）。
-// 只看 kind=paid，赠送包一律不参与（见文件头）。
-//
-// 为什么单独一个方法而不是塞进 RPMLimitFor：调用点不止限速一处
-// （限速提示文案、后台展示「你的限速按哪档走」都要用），
-// 且它依赖 DB/Redis 缓存，与纯决策的 RPMLimitFor 混在一起会让单测难做。
-func (a *App) UserPaidGrantMaxTier(userID int) int {
-	if userID <= 0 {
-		return -1
-	}
-	// GetSet 出错时返回空集合（方向是「少放行」），这里自然得到 -1 = 不提升
-	return a.UserGrantSet(userID).PaidMaxTier(a.Now())
-}
-
 // EffectiveRPMLevel 本次请求实际生效的限速档位
 //
 // **2026-12-04 起：只返回用户等级（免费 0 / 付费 1），额度包不再参与。**

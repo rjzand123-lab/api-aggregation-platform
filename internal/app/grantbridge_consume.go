@@ -13,17 +13,6 @@ import (
 	"aiapigo/internal/app/usergrant"
 )
 
-// GrantConsume 记录一次「使用了额外额度」的 token 消耗
-//
-// 按 FIFO 扣到各批次（先到期的先扣），见 usergrant.Store.AddUsed。
-//
-// 只累加用量，不判断是否超额 —— 超额由下一次请求的 EffectiveTierMask 拦截。
-// 这样做的原因：本次请求已经成功发出去了，无法「取消」，只能记账；
-// 让超额在下次请求时生效，才不会出现「用户正在用的流式响应被中途打断」。
-func (a *App) GrantConsume(userID int, tokens int64) {
-	a.GrantConsumeTier(userID, tokens, -1)
-}
-
 // GrantConsumeTier 按档位记录一次额度消耗（tier<0 = 不限档位）
 //
 // ## 为什么要带档位（2026-12-05）

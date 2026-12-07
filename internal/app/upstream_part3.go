@@ -138,9 +138,6 @@ func (a *App) ForwardOnceCtx(parent context.Context, src map[string]any, up *Ups
 	return res
 }
 
-// cancelFn 记录取消函数，流式结束后必须调用以释放连接
-type cancelHolder struct{ cancelFn context.CancelFunc }
-
 // parseRetryAfter 解析 Retry-After（秒或 HTTP 日期）
 func parseRetryAfter(v string) int {
 	v = strings.TrimSpace(v)

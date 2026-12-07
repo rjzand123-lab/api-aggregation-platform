@@ -100,6 +100,7 @@ func (b PlanPricingBasis) PlanPricingMap() map[string]any {
 		"cache_divisor": b.CacheDivisor,
 	}
 }
+
 // PlanTierDiscount 某档位的商品折扣（售价相对按量付费的倍数）
 //
 // ## 为什么这个系数必须落到后端（2026-12-06）
@@ -130,6 +131,3 @@ func PlanTierDiscount(tierMask int) float64 {
 	}
 	return 0.60
 }
-
-// planTierDiscountFor 内部别名（测试与报价共用）
-func planTierDiscountFor(tierMask int) float64 { return PlanTierDiscount(tierMask) }

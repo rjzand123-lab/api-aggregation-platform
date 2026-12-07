@@ -23,3 +23,4 @@ related_to:
 # 2026-12-06：internal/mydb 新增 statshook.go（零分配语句钩子），
 # Pool 增加 stats / Tx.p 字段；Query/QueryRow/Exec 签名未变。
 # 统计实现在 internal/app/tablestats*.go，见「表访问频率统计」卡。
+# 2026-12-07 复核：本轮仅删除零引用符号与补齐静态黑名单，模块边界与依赖未变。

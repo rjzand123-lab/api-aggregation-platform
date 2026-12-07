@@ -2,7 +2,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -126,18 +125,6 @@ func chatMessageToAnthropicBlocks(msg map[string]any) []any {
 }
 
 // ---------------------------------------------------------------- 请求体编码
-
-// EncodeJSONSafe 编码 JSON 并确保绝不为空（PHP 的 json_encode 失败会返回 false → 空串事故）
-func EncodeJSONSafe(v any) ([]byte, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
-		return nil, ErrEmptyJSON
-	}
-	return b, nil
-}
 
 // ErrEmptyJSON 编码结果异常
 var ErrEmptyJSON = errEmptyJSON{}

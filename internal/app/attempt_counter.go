@@ -2,7 +2,8 @@
 //
 // ## 问题
 //
-// quality.go:150 定义了 QualityBag.Attempt()，但全仓库**从未调用**：
+// 当时 quality.go 定义过 QualityBag.Attempt()，但全仓库**从未调用**
+// （该死函数已于 2026-12-07 全仓审查删除，删除前的证据就是下面这条 grep）：
 //
 //	$ grep -rn "\.Attempt()" --include=*.go .
 //	（空）
@@ -44,8 +45,8 @@ type attemptCounterKey struct{}
 // 并发安全：同一次尝试可能被 400 降级重试在同一 goroutine 内累加，
 // 用 atomic 保证即使将来有多 goroutine 重试也不会丢失计数。
 type AttemptCounter struct {
-	n       atomic.Int64
-	onIncr  func(total int)
+	n      atomic.Int64
+	onIncr func(total int)
 }
 
 // NewAttemptCounter 创建计数器；onIncr 可为 nil（只计数不回调）

@@ -70,7 +70,8 @@ func (a *App) StripRelayThinkConflicts(body map[string]any, src map[string]any, 
 	if body == nil || src == nil {
 		return body
 	}
-	// 只处理反代渠道：普通源已由 RenderThinking 完整重建，不存在残留
+	// 只处理反代渠道（relayProtoPassthrough）：普通源的思考字段由
+	// prepare/effort 链路按能力归一，不经过本函数，所以这里不碰它们。
 	if !relayProtoPassthrough(strOf(src, "protocol")) {
 		return body
 	}

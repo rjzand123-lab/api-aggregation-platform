@@ -56,14 +56,6 @@ func (a *App) GrantResetUsedBatch(userID, batchID int) error {
 	return a.grantStore().ResetUsedBatch(userID, batchID)
 }
 
-// GrantSetUsedBatch 直接设置指定批次的已用量（人工校正 / 端到端验证用）
-//
-// 正常消耗走 GrantConsume 的 FIFO 原子自增；这个入口用于「把额度改成已用尽」
-// 这种人工操作（UpdateBatch 刻意不覆盖 token_used）。
-func (a *App) GrantSetUsedBatch(userID, batchID int, used int64) error {
-	return a.grantStore().SetUsedBatch(userID, batchID, used)
-}
-
 // ---------------------------------------------------------------- 适配器
 
 // l1Adapter 把 app.ttlCache 适配成 usergrant.L1

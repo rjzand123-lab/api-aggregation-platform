@@ -54,11 +54,6 @@ func (a *App) KeyCooldownClear(keyID int) {
 	a.Redis.Del("kcd:" + itoa(keyID))
 }
 
-// KeyCooldownExists 用 EXISTS 精确判断（用于与 PHP 的 (bool)$r->exists 对齐的场景）
-func (a *App) KeyCooldownExists(keyID int) bool {
-	return a.KeyCooldownActive(keyID)
-}
-
 // CooldownWait 冷却期等待查询
 //
 // 背景：源级冷却会把限流/故障的源暂时移出候选集，选源随即失败，
@@ -121,21 +116,4 @@ func (a *App) CooldownReject(wait CooldownWait) (string, int, int) {
 	}
 	return "模型服务暂时不可用（" + reason + "），约 " + itoa(retry) + " 秒后自动重试",
 		503, retry
-}
-
-// KeyCooldownWaitFor 选中源的密钥全部在冷却时，返回最早恢复的剩余秒数
-//
-// 场景：源级没冷却，但该源所有密钥都在 key 级冷却中（并发打满 RPM 后常见）。
-// 此时选源会因 SourceKeysEnabled 有 key 但全在冷却而失败，
-// 应给出 429 + Retry-After 而不是笼统的 503。
-func (a *App) KeyCooldownWaitFor(src map[string]any) int {
-	keys := a.SourceKeysEnabled(intOf(src, "id"))
-	if len(keys) == 0 {
-		return 0
-	}
-	ids := make([]int, 0, len(keys))
-	for _, k := range keys {
-		ids = append(ids, intOf(k, "id"))
-	}
-	return a.KeyCooldownMinRemaining(ids)
 }

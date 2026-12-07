@@ -87,7 +87,7 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 		// ## 为什么发月卡而不是直接提等级
 		//
 		// users.level 是标量、没有到期时间，写进去就是永久升级
-		// （raiseUserLevel 用 `WHERE level < 1` 只升不降）。于是用户买一次
+		// （历史上 raiseUserLevel 用 `WHERE level < 1` 只升不降，该函数已删除）。于是用户买一次
 		// 最便宜的档位包就永久变成付费用户，第二张月卡再也卖不出去——
 		// 而「卖月卡」的全部意义就是**能反复卖**。
 		//

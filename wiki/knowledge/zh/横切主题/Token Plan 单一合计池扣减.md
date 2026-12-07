@@ -91,7 +91,7 @@ usergrant.Grant.HasParts() == false        ← 三项额度全 0 即判为单列
 
 #### 为什么必须逐项乘，不能乘一个平均倍率
 
-三项单价差 176 倍（命中 0.0256 / 未命中 1.28 / 输出 5.12）。合计池只有一个
+三项单价差 200 倍（命中 0.0256 / 未命中 1.28 / 输出 5.12）。合计池只有一个
 总量、**没有分项列可以事后纠正**，一旦在合成阶段取了平均倍率，
 「本次全是输出」与「本次全是缓存命中」会扣成同一个数，而真实成本差 200 倍。
 逐项乘再合成，是这个口径下唯一能保住「贵的多扣」的算法。
@@ -133,30 +133,33 @@ usergrant.Grant.HasParts() == false        ← 三项额度全 0 即判为单列
 |---|---|---|
 | `TokenPlanTokens` | 未命中 + 输出 + 缓存/10（计费 token） | **锚模型口径**（合计池的退化形式） |
 | `planBilledTokens` | 上式三项各乘跨模型倍率 | **所有单列包扣减**（2026-12-07 起） |
-| `EquivalentTokens` | (hit×0.05 + miss×2.6 + out×8.8) / 0.398（金额加权） | **存量分项包扣减 + ratio 分母** |
+| `EquivalentTokens` | (hit×0.05 + miss×2.6 + out×8.8) / 0.2905（金额加权） | **存量分项包扣减 + ratio 分母** |
 
-两者只在基准成色（93%/6%/1%）下相等，项目实测画像（命中 96.4%）下差 3.37 倍。
+两者只在基准成色（93%/6%/1%）下相等；实测画像（命中 96.4%）下不相等，混用会错算额度。
 
-> **注意：`EquivalentTokens` 的常数没跟着口径重定改。**
+> **注意：`EquivalentTokens` 的常数与标定基准是两个不同的数。**
 > `usergrant` 包里的 `PartPriceHit/Miss/Out = 0.05/2.60/8.80` 与
-> `PlanBasePrice = 0.398` 仍是**虚拟售价口径**，而包额度的标定基准已经是
-> 官方峰价 0.1518（见「包倍率与额度标定」卡）。
+> `PlanBasePrice = 0.2905`（2026-12-06 随拆分比例 93/6/1 重定；旧值 0.398 对应
+> 90/8.5/1.5 口径）是**虚拟售价口径**，而包额度的标定基准是
+> 官方峰价 `app.PlanBaseUnit = 0.1518`（见「包倍率与额度标定」卡）。
+> 两者相差 1.91 倍（0.2905 / 0.1518）。
 >
 > 为什么可以不改：`EquivalentTokens` 只被用作**比值**——`total` 与
 > `Deducted` 两边同乘一套常数、除以同一个 `PlanBasePrice`，常数整体缩放
 > 会在 `Leftover = total - Deducted` 与 `ratio = Leftover/total` 里约掉。
 > 它回答的是「三项按价值折算后的等价量」，不是「这个包值多少钱」。
 > 真正决定「卖多少钱给多少量」的是 `app.PlanBaseUnit`。
-> 但**不要**把 0.398 当成「包基准价」引用——混用会把额度标定算错 2.6 倍。
+> 但**不要**把 `PlanBasePrice`（0.2905）当成「包基准价」引用——真正的标定基准是
+> `PlanBaseUnit` 0.1518，混用会把额度算错 1.91 倍。
 
 ### ratio 必须金额加权（资损级）
 
 app 层 `settleUncoveredTokens` 用 `ratio = Leftover/total` 切金额
-（`internal/app/billing_uncovered.go:36`）。若 total 用 token 个数和，
+（`internal/app/billing_uncovered.go:46`）。若 total 用 token 个数和，
 等于把最贵的输出按最便宜的命中权重收费：实测画像下只有输出未覆盖时，
 token 个数口径 0.50%、金额加权 24.02%，**差 48 倍，少收 97.9% 应收款且不报错**。
 所以 `planPartUnits` 用 `EquivalentTokens(u.Scaled(m))`
-（`internal/app/planmultiplier_parts.go:72`）。
+（`internal/app/planmultiplier_parts.go:103`）。
 
 单列包路径上这个 ratio 的分母就是本次实际扣减量
 （`planBilledTokens` 的返回值，`internal/app/billing_uncovered.go:144` 传的 `n`），

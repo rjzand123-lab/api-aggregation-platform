@@ -104,15 +104,3 @@ func (a *App) ModelIdentityRecordChange(q *QualityBag, reason string, from, to i
 		"identity_change_reason": truncateRunes(reason, 64),
 	})
 }
-
-// ModelIdentityMaySwitch 是否允许「为了成功率而换模型」
-//
-// 现状：只有 autoMode（客户端没指定模型）允许同源换模型；
-// 用户显式指定模型时绝不会偷换。打开 model_identity_guard 后本函数收紧语义：
-// 非 autoMode 一律不允许——即「未验证兼容的模型不得自动替换」。
-func (a *App) ModelIdentityMaySwitch(autoMode bool) bool {
-	if !autoMode {
-		return false
-	}
-	return true
-}

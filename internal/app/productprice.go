@@ -68,22 +68,6 @@ func (a *App) ProductPriceFor(userID int, p *Product) int {
 	return int(float64(p.PriceFen) * factor)
 }
 
-// ProductPriceFactorFor 该用户买该商品的加价倍率（1.0 = 原价）
-//
-// 单独暴露给展示层：用户端要能解释「为什么我看到的是这个价」，
-// 只给最终金额而不给倍率，用户会以为商品涨价了。
-func (a *App) ProductPriceFactorFor(userID int, p *Product) float64 {
-	if p == nil || p.Kind == ProductKindTopup || p.TierMask == 0 {
-		return 1.0
-	}
-	price := a.ProductPriceFor(userID, p)
-	if p.PriceFen <= 0 {
-		return 1.0
-	}
-	// 用整数金额反算，保证「展示的倍率 × 基准价 = 实际扣款」
-	return roundTo(float64(price)/float64(p.PriceFen), 4)
-}
-
 // userTierLevel 该用户当前的档位序号（0..3），用于商品定价
 //
 // 取「该用户所有密钥里最高的生效档位」，与钱包页展示（walletUserLevel）

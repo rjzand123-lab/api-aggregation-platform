@@ -25,6 +25,10 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 		s.adminUsersUserToggle(w, r)
 	case "user_reset_pass":
 		s.adminUsersUserResetPass(w, r)
+	// 2026-12-07 审查修复：路由表把 user_set_rpm_unlimited 指向本 dispatcher，
+	// 但这里一直缺这个 case——请求 200 空 body，前端以为保存成功，开关实际没生效。
+	case "user_set_rpm_unlimited":
+		s.adminUsersUserSetRPMUnlimited(w, r)
 	case "user_sources":
 		s.adminUsersUserSources(w, r)
 	}
@@ -54,16 +58,16 @@ func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 		keyCount := keyCounts[uid]
 		srcCount := srcCounts[uid]
 		list = append(list, map[string]any{
-			"id":              uid,
-			"username":        strOf(row, "username"),
-			"level":           appInt(row, "level"),
-			"level_name":      app.LevelName(appInt(row, "level")),
-			"enabled":         appInt(row, "enabled"),
+			"id":         uid,
+			"username":   strOf(row, "username"),
+			"level":      appInt(row, "level"),
+			"level_name": app.LevelName(appInt(row, "level")),
+			"enabled":    appInt(row, "enabled"),
 			// 贡献者标记：管理端建密钥/改档位时，前端据此把「专享」渲染成
 			// 只读已勾（专享由贡献者身份派生，不可手动勾选）。
-			"is_contributor":  appInt(row, "is_contributor"),
+			"is_contributor": appInt(row, "is_contributor"),
 			// 反代渠道创建权限（管理员逐用户开通，见 app.UserCanCreateRelaySource）
-			"relay_enabled":   appInt(row, "relay_enabled"),
+			"relay_enabled": appInt(row, "relay_enabled"),
 			// 已授权的渠道白名单（逗号分隔协议 id）；前端据此回显多选框
 			"relay_protocols": strOf(row, "relay_protocols"),
 			"balance":         floatOfAny(row["balance"]),
@@ -85,8 +89,8 @@ func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 			"grant_remain":      grantMap[uid]["token_remain"],
 			// 免限速标记（2026-12-06）：1 = 该账号不受每分钟限速约束。
 			// 前端据此渲染开关；只在个别运营/内部账号上为 1。
-			"rpm_unlimited":     appInt(row, "rpm_unlimited"),
-			"created_at":        strOf(row, "created_at"),
+			"rpm_unlimited": appInt(row, "rpm_unlimited"),
+			"created_at":    strOf(row, "created_at"),
 		})
 	}
 	apiOK(w, map[string]any{"users": list})

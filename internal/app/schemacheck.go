@@ -1,11 +1,12 @@
 // 启动自检：确认数据库结构与 Go 实现匹配。
 //
 // 为什么不做「自动迁移」：
-//   PHP 侧的 common/migrate.php 有 1068 行、46 个版本步骤，靠 install/.migrated
-//   标记文件跳过。Go 若复制这套 DDL，风险远大于收益：
-//     - DDL 无法在测试里安全验证（会真的改生产表结构）
-//     - 两套迁移逻辑并存时，谁先跑、谁覆盖谁无法预测
-//     - 当前库已由 PHP 迁移完成（.migrated = 46），实际没有迁移需求
+//
+//	PHP 侧的 common/migrate.php 有 1068 行、46 个版本步骤，靠 install/.migrated
+//	标记文件跳过。Go 若复制这套 DDL，风险远大于收益：
+//	  - DDL 无法在测试里安全验证（会真的改生产表结构）
+//	  - 两套迁移逻辑并存时，谁先跑、谁覆盖谁无法预测
+//	  - 当前库已由 PHP 迁移完成（.migrated = 46），实际没有迁移需求
 //
 // 因此 Go 侧改为**启动自检**：确认必需的表/列存在，缺失就拒绝启动并明确报出
 // 缺什么。这比静默运行到某次查询才报错安全得多——后者会表现为「某个功能莫名失效」，
@@ -136,11 +137,4 @@ func (a *App) CheckSchema() SchemaCheckResult {
 		}
 	}
 	return res
-}
-
-// MigrationFlagPath PHP 侧迁移版本标记文件路径
-//
-// Go 不执行迁移，但要能报告「PHP 迁移是否已完成」，便于切换前确认。
-func (a *App) MigrationFlagPath() string {
-	return a.Cfg.Root + "/install/.migrated"
 }

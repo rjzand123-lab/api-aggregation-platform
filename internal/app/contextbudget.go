@@ -4,9 +4,10 @@
 // 几百毫秒，与本项目「管理开销 < 5ms」的红线冲突；且各上游 tokenizer 不同、无法统一。
 //
 // L1 算法（O(n)，不做逐字符循环）：
-//   ASCII 约 4 字符/token，CJK 约 1.7 字符/token（即 0.6 token/字）。
-//   用 UTF-8 长度差反推 CJK 字数：cjk ≈ (bytes - chars) / 2
-//   （CJK 占 3 字节算 1 字符，比 ASCII 多 2 字节；2 字节拉丁文会略微高估。）
+//
+//	ASCII 约 4 字符/token，CJK 约 1.7 字符/token（即 0.6 token/字）。
+//	用 UTF-8 长度差反推 CJK 字数：cjk ≈ (bytes - chars) / 2
+//	（CJK 占 3 字节算 1 字符，比 ASCII 多 2 字节；2 字节拉丁文会略微高估。）
 //
 // **CJK 系数为什么是 0.6 而不是 1.0**（2026-11-28 按线上数据校准）：
 // 早期按「中文 1 token/字」估算，方向保守但错得太多——线上实测
@@ -69,7 +70,6 @@ const (
 // （判定入口 app.ctxTrimAllowed，见 contextaccept.go）。
 const (
 	CtxTransparent = 0 // 透明：预算 = 窗口 - 输出预留 - 5% 安全边际
-	CtxBalanced    = 1 // 平衡：预算同透明（当前无额外收紧），超限处置同样看开关
 	CtxProtect     = 2 // 保护：用更严格的预算（窗口的 60%），其余同平衡
 )
 
@@ -180,9 +180,8 @@ func EstTokensTools(tools any) int {
 // CtxBudget 预算计算结果
 type CtxBudget struct {
 	// Tokens messages 预算（nil 表示窗口未知 → 不可能安全裁剪，只能走透明模式）
-	Tokens *int
-	Window *int
+	Tokens  *int
+	Window  *int
 	Reserve int
-	Mode   int
+	Mode    int
 }
-

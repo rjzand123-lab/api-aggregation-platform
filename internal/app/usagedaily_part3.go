@@ -5,7 +5,6 @@ import (
 	"log"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // writeUsageModelRows 写模型维度汇总行，返回（写入行数, 是否有失败）
@@ -121,12 +120,3 @@ func (a *App) UsageDailyBackfill(days int) (int, error) {
 
 // itoa64 int64 转字符串
 func itoa64(v int64) string { return strconv.FormatInt(v, 10) }
-
-// usageRecentDays 生成「含今天往前 n 天」的日期列表（升序，用于图表补齐空白天）
-func usageRecentDays(now time.Time, n int) []string {
-	out := make([]string, 0, n)
-	for i := n - 1; i >= 0; i-- {
-		out = append(out, now.AddDate(0, 0, -i).Format("2006-01-02"))
-	}
-	return out
-}

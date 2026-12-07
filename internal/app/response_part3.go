@@ -1,16 +1,6 @@
 // 本文件由 response.go 按职责拆分而来（原文件超 200 行硬上限）。
 package app
 
-import (
-	"io"
-	"net/http"
-)
-
-func writeSSELine(w http.ResponseWriter, f http.Flusher, line string) {
-	_, _ = io.WriteString(w, line+"\n\n")
-	f.Flush()
-}
-
 // collectFrameMetrics 从流式帧里累计用量与结束原因
 func collectFrameMetrics(frame map[string]any, out *StreamOutcome) {
 	if u, ok := frame["usage"]; ok && u != nil {
@@ -75,13 +65,6 @@ func collectFrameMetrics(frame map[string]any, out *StreamOutcome) {
 			}
 		}
 	}
-}
-
-// WriteJSONBody 直接输出 JSON body（已确认是合法 JSON）
-func WriteJSONBody(w http.ResponseWriter, code int, body []byte) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(code)
-	w.Write(body)
 }
 
 // firstInt 取第一个存在的整型字段

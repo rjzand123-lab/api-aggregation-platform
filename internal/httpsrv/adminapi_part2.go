@@ -1,15 +1,9 @@
-// 本文件由 adminapi.go 按职责拆分而来（原文件超 200 行硬上限）。
+// 本文件由 adminapi.go 按职责拆分而来，当前 108 行，未触及 200 行目标线，
+// 不需要豁免声明。
 //
-// 豁免声明：当前 212 行（目标线 200 / 死线 240）。
-//
-// 为什么不拆：文件主体是 handleAdminAPI 这一个路由分发 switch（约 187 行），
-// 拆文件只能把 import 与另一个小函数搬走，switch 本身无法按「职责」切分
-// ——它是单一职责（把 route 映射到处理器），切开会变成两段各判一半 route 的
-// switch，反而增加「新路由该加在哪一半」的认知负担。
-//
-// 真正的解法是「按业务域拆成多个 dispatch 函数」（如 adminDispatchSources
-// / adminDispatchRelay），但那是一次涉及全部 100+ 路由的重构，
-// 不适合夹在功能改动里做。届时本豁免可一并撤销。
+// 历史注记：这里曾写着「豁免声明：当前 212 行」。2026-12-07 审查复核，
+// 文件当时实际只有 107 行（HEAD 版本就是 107 行），声明与实现不符，
+// 属于「先写后豁免 / 行数不实」，已按实际行数撤销。
 package httpsrv
 
 import (
@@ -52,7 +46,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sess, _, ok := s.currentSession(r, "admin")
-	if !ok {
+	if !ok || !s.adminAlive(r, sess) {
 		apiErr(w, "未登录或没有后台权限", 401)
 		return
 	}

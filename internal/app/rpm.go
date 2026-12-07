@@ -100,11 +100,12 @@ func (a *App) RPMLevelDefault(level int) int {
 
 // RPMLimitFor 本次请求实际生效的每分钟上限（-1 = 不限）
 //
-// 阈值来自「生效档位」：
+// 阈值来自「生效档位」，而生效档位**只看用户等级**（免费 0 / 付费 1），
+// 额度包一律不参与——买了多少、还剩多少都不影响限速（2026-12-04 口径，
+// 推翻 2026-12-03 的「付费包提档」）。理由见 rpmtier.go 文件头：
+// 限速防的是滥用，额度管的是计量，两者正交。
 //
-//	生效档位 = max(用户等级, 所有 kind=paid 且有效的额度包里的最高档位)
-//
-// 判定细节见 rpmtier.go（EffectiveRPMLevel / UserPaidGrantMaxTier）。
+// 判定见 rpmtier.go 的 EffectiveRPMLevel。
 //
 // 为什么不因「密钥调用了更高档模型」而放宽：模型档位只决定计费倍率
 // （见 crosstier.go），与限速无关。只有**付费**额度包才提档，

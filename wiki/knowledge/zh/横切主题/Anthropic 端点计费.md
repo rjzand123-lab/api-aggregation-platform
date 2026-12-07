@@ -92,3 +92,7 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 - 失败错误形状见「上游错误码与对外错误契约」
 > **2026-12-06**：额度扣减入口改为 `consumeTokenPlan`，Anthropic 端点经
 > 同一 `BillingCharge` 路径自动继承「按实际源档位扣包 + 未覆盖部分明确结算」。
+
+## 复核记录
+
+- 2026-12-07：`internal/app/response.go` 删除零引用 `PipeStream` / `PipeStreamProto`（通用转发助手，已被各协议专用实现取代）；计费口径本身未变。

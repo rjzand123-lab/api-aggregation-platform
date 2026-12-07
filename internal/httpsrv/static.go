@@ -20,6 +20,10 @@ import (
 var blockedPrefixes = []string{
 	"/.keys", "/.git", "/common", "/wiki", "/install", "/proxy",
 	"/internal", "/runtime", "/scripts", "/docs",
+	// 2026-12-07 审查补：这三个目录此前都在黑名单外，实测公网可下
+	// /bin/aiapigo（16MB 线上二进制）、/cmd/aiapigo/*.go（启动装配源码）、
+	// /deploy/gemini-cli-secret.md（写明 client_secret 的落点与配置状态）。
+	"/bin", "/cmd", "/deploy",
 	// 自用模式的替代资源目录（2026-11-24 补）。
 	//
 	// 这些文件只用于「自用模式下替换原文件」，本身绝不该被直接请求——

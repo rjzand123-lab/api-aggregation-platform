@@ -80,9 +80,3 @@ func (a *App) SettingInt(key string, def int) int {
 	}
 	return n
 }
-
-// SettingBool 读布尔配置（"1"/"true" 为真）
-func (a *App) SettingBool(key string) bool {
-	v := a.SettingGet(key, "0")
-	return v == "1" || v == "true"
-}

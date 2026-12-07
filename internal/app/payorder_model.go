@@ -46,14 +46,6 @@ const (
 // 后者只是网络/平台抖动，重试即可。
 var errPayAmountMismatch = errors.New("金额不一致")
 
-// errPaySurchargeChanged 平台回报的附加费在两次交互间变了
-//
-// 下单时平台回报「订单金额 + 附加费 = 实付」，入账时查单/回调也回报一次。
-// 两次不一致说明通道在中间被改过配置，此时既不能按旧附加费入账、也不能
-// 静默按新的来——留给人看（记日志 + 拒绝本次），因为「用户到底该付多少」
-// 已经没有可信答案了。
-var errPaySurchargeChanged = errors.New("附加费与下单时不一致")
-
 // 建单参数约束（单位：分）
 const (
 	// PayMinProductAmount 商品价格下限 1 分（0.01 元）（2026-12-05）

@@ -6,11 +6,6 @@ import (
 	"time"
 )
 
-// SourceAllowedFor 纯档位/反代权限判定（不含额外额度带来的反代权限）
-func (a *App) SourceAllowedFor(keyType *int, src map[string]any, tierMask *int) bool {
-	return a.SourceAllowedForRelay(keyType, src, tierMask, false)
-}
-
 // SourceAllowedForRelay 纯档位/反代权限判定，可叠加「额度授予的反代权限」
 //
 // relayAllowed=true 表示该用户因持有有效额外额度而临时获得反代权限，
@@ -183,17 +178,6 @@ func SourceVisionModels(src map[string]any) []string {
 // SourceHasVision 源是否支持视觉
 func SourceHasVision(src map[string]any) bool {
 	return len(SourceVisionModels(src)) > 0
-}
-
-// SourceModelVisionCapable 源是否对该模型支持视觉
-func SourceModelVisionCapable(src map[string]any, model string) bool {
-	list := jsonStrings(strOf(src, "vision_models"))
-	for _, v := range list {
-		if v == "*" || v == model {
-			return true
-		}
-	}
-	return false
 }
 
 // ---------------------------------------------------------------- 排序

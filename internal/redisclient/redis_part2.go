@@ -95,26 +95,6 @@ func (p *Pool) Expire(key string, ttl int) (bool, error) {
 	return n == 1, nil
 }
 
-// Incr 自增
-func (p *Pool) Incr(key string) (int64, error) {
-	v, err := p.DoPrefixed("INCR", key)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := v.(int64)
-	return n, nil
-}
-
-// IncrBy 自增指定值
-func (p *Pool) IncrBy(key string, delta int64) (int64, error) {
-	v, err := p.DoPrefixed("INCRBY", key, delta)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := v.(int64)
-	return n, nil
-}
-
 // SetNX 仅当键不存在时写入，返回是否写入
 func (p *Pool) SetNX(key string, val any) (bool, error) {
 	v, err := p.DoPrefixed("SETNX", key, val)

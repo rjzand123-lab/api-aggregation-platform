@@ -428,7 +428,7 @@
 
 ## Api.call 已自动解包 data（前端禁止再取 .data）
 - **结论**：**`Api.call()` 返回的已经是 `data` 本身，前端禁止再取 `.data`**（static/js/api.js 末尾 `return j.data ?? {}`）。写成 `const res = await Api.call(...); res.data.xxx` 会得到 `Cannot read properties of undefined (reading 'xxx')`。正确写法：`const d = await Api.call(...); d.xxx`。例外：用原生 `fetch` 的地方（api.js 内部的 getCsrf、debug-overlay.js、admin-logs.js 的 csrf 请求）必须自己取 `j.data.token`，那些是对的，不要一并改。
-- **依据**：api.js:89 `return j.data ?? {}` —— Api.call 已解包，前端再用 res.data 必为 undefined
+- **依据**：static/js/api.js:86 `return j.data ?? {}` —— Api.call 已解包，前端再用 res.data 必为 undefined
 - **文件**：static/js/api.js
 - **文件**：static/js/admin-user-grant.js
 - **更新**：2026-11-23
@@ -884,7 +884,7 @@
 
 ## Responses 协议转换器必须转 tool_calls，否则 agent 只回两三句话就结束（2026-12-05 修复）
 - **结论**：responses_stream.go 的 handleDelta 原本只认 delta.content / delta.reasoning_content，把 delta.tool_calls 整段吞掉，/v1/responses 的 agent 客户端拿不到 function_call → 本轮无工具可执行直接收尾；表现为「模型只回两三句话就结束」而网关 200、completion_tokens 正常、finish_reason 可能 stop，服务端完全静默。判据：request_logs.protocol_in=responses 的 key 中招，chat 客户端不受影响。修法：新增 responses_stream_tool.go（按 index 归并分片，产出 function_call 的 added/arguments.delta/arguments.done/output_item.done 并并进 response.completed.output）与 responses_toolitems.go（非流式 message.tool_calls → function_call 项）；工具项 output_index 从 toolBaseIndex=10 起，message 项恒 0，收尾时 msgIdx 必须在追加工具项之前取。
-- **依据**：生产实证：key 266（user 22 免费用户）21 条请求全为 protocol_in=responses，日志显示 tool_calls_count>0 但客户端未执行任何工具；responses_stream.go:24-25 只读 content/reasoning_content；go build + go test 通过
+- **依据**：生产实证：key 266（user 22 免费用户）21 条请求全为 protocol_in=responses，日志显示 tool_calls_count>0 但客户端未执行任何工具；修复前 handleDelta 只读 content/reasoning_content（该实现已迁至 responses_stream_part2.go / responses_stream_tool.go）；go build + go test 通过
 - **文件**：internal/app/responses_stream.go
 - **文件**：internal/app/responses_stream_part2.go
 - **文件**：internal/app/responses_stream_tool.go
@@ -908,3 +908,11 @@
 - **文件**：internal/httpsrv/static_content.go
 - **文件**：internal/app/contentblock_write.go
 - **更新**：2026-12-06
+
+## Token Plan 合计池口径（2026-12-07 反转）：PlanBaseUnit 0.1518 与 PlanBasePrice 0.2905 不可混用
+- **结论**：Token Plan 2026-12-07 口径反转：24 个在售包改单一合计池（tokens_hit/miss/out 全 0），倍率下调（0.55/0.65/0.80/0.90），对比基准改官方峰价。两个数不可混用：PlanBaseUnit=0.1518（额度标定基准，productquote.go），PlanBasePrice=0.2905（EquivalentTokens 的分母，usergrant/grant_parts.go，旧值 0.398 已作废），两者相差 1.91 倍。合计池扣减必须逐项乘跨模型倍率（planBilledTokens）；锚模型倍率 1/1/1 时退化为 TokenPlanTokens，逐 token 相同。
+- **依据**：代码事实：internal/app/planmultiplier.go:102 PlanBaseUnit=0.1518；internal/app/usergrant/grant_parts.go:68 PlanBasePrice=0.2905（:171-172 记录旧值 0.398 对应 90/8.5/1.5 口径）；billing_uncovered.go 的 planBilledTokens 逐项乘倍率；2026-12-07 全仓审查复核。
+- **文件**：internal/app/planmultiplier.go
+- **文件**：internal/app/usergrant/grant_parts.go
+- **文件**：internal/app/billing_uncovered.go
+- **更新**：2026-12-07

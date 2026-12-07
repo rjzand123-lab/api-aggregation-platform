@@ -83,18 +83,6 @@ func (a *App) UserExtraTierMask(userID int) int {
 	return a.UserGrantSet(userID).TierMask(a.Now())
 }
 
-// TierRelayBit 额外额度里「反代」这一项在掩码中的位
-//
-// **2026-11-27 变更：bit4 → bit3（= 最高档位）**
-//
-// 需求原话：「最高已经等于反代了」。反代渠道在权限与倍率上都等同最高档
-// （见 tiers.go 的 TierEffective），所以额度里再留一个独立的「反代」位
-// 就是重复授权——发一份最高档额度本该同时解锁反代渠道。
-//
-// bit4 现在属于**专享档**（TierExclusiveBit）：专享由贡献者身份派生，
-// 与额度包无关，额度里不允许出现这一位。
-const TierRelayBit = 1 << 3 // 8
-
 // GrantMaskAll 额外额度允许勾选的全部位（bit0-3 四档，其中 bit3 = 最高/反代）
 //
 // **不再包含 bit4**：bit4 是专享，只能由贡献者身份派生。
@@ -152,4 +140,3 @@ func (a *App) UserRelayAllowed(userID int) bool {
 func (a *App) EffectiveUserTierMaskFor(userID, level int) int {
 	return UserAllowedTierMask(level) | a.UserExtraTierMask(userID) | a.TierPlanMask(userID)
 }
-

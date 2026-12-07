@@ -128,19 +128,3 @@ func (a *App) probeAndCacheCaps(sourceID int) map[string]ModelCaps {
 	a.capsWriteCache(sourceID, res.Caps)
 	return res.Caps
 }
-
-// MergeCaps 能力并集（对应 PHP 的 foreach $c 中 if ($cv) $target[$ck]=true）
-func MergeCaps(dst map[string]ModelCaps, src ModelCaps) {
-	if src.Reasoning {
-		dst["reasoning"] = ModelCaps{Reasoning: true}
-	}
-	if src.Tools {
-		dst["tools"] = ModelCaps{Tools: true}
-	}
-	if src.JSONMode {
-		dst["json_mode"] = ModelCaps{JSONMode: true}
-	}
-	if src.Vision {
-		dst["vision"] = ModelCaps{Vision: true}
-	}
-}

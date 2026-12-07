@@ -5,58 +5,6 @@ import (
 	"strconv"
 )
 
-// extractModelIDs 从响应里提取模型 ID 列表（兼容多种嵌套）
-func extractModelIDs(root map[string]any) []string {
-	var out []string
-	var walk func(v any, depth int)
-	walk = func(v any, depth int) {
-		if depth > 6 || v == nil {
-			return
-		}
-		switch x := v.(type) {
-		case []any:
-			for _, item := range x {
-				if m, ok := item.(map[string]any); ok {
-					if id := modelIDOf(m); id != "" {
-						out = append(out, id)
-						continue
-					}
-				}
-				walk(item, depth+1)
-			}
-		case map[string]any:
-			if id := modelIDOf(x); id != "" && depth > 0 {
-				out = append(out, id)
-				return
-			}
-			for _, val := range x {
-				walk(val, depth+1)
-			}
-		}
-	}
-	walk(root, 0)
-	// 去重保序
-	seen := map[string]bool{}
-	uniq := make([]string, 0, len(out))
-	for _, id := range out {
-		if !seen[id] {
-			seen[id] = true
-			uniq = append(uniq, id)
-		}
-	}
-	return uniq
-}
-
-// modelIDOf 从模型对象里取 ID
-func modelIDOf(m map[string]any) string {
-	for _, k := range []string{"modelId", "model_id", "id", "model", "name"} {
-		if v, ok := m[k].(string); ok && v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 // trimNumStr 浮点转字符串（去掉多余小数位）
 func trimNumStr(f float64) string {
 	if f == float64(int(f)) {

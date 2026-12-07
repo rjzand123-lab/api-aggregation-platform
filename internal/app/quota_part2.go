@@ -171,21 +171,3 @@ func (a *App) QuotaCooldownClear(keyID int) {
 	}
 	a.Redis.Del("qcd:" + itoa(keyID))
 }
-
-// QuotaCooldownMinRemaining 一组密钥里最早恢复的额度冷却剩余秒数
-func (a *App) QuotaCooldownMinRemaining(keyIDs []int) int {
-	min := -1
-	for _, id := range keyIDs {
-		rem := a.QuotaCooldownRemaining(id)
-		if rem <= 0 {
-			return 0
-		}
-		if min < 0 || rem < min {
-			min = rem
-		}
-	}
-	if min < 0 {
-		return 0
-	}
-	return min
-}

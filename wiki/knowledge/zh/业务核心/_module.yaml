@@ -20,3 +20,4 @@ related_to:
 
 # 2026-12-06：internal/app/app.go 新增 EnableTableStats(a.DB) 调用
 # （表访问频率统计的启动注册，见「表访问频率统计」卡）
+# 2026-12-07 复核：internal/app/selector.go 仅删除零引用 PickSourceAfter，调度结构未变。

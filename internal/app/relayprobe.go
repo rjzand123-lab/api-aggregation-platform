@@ -8,7 +8,6 @@
 package app
 
 import (
-	"encoding/json"
 	"net"
 	"net/http"
 	"net/url"
@@ -27,26 +26,6 @@ type RelayProbeResult struct {
 	MS        int    `json:"ms"`
 	CheckedAt int64  `json:"checked_at"`
 	Via       string `json:"via"`
-}
-
-// RelayProbeCache 读探测缓存；不存在、损坏或超 TTL 一律 unknown
-func (a *App) RelayProbeCache(id string) RelayProbeResult {
-	unknown := RelayProbeResult{State: "unknown"}
-	raw := a.SettingGet("relay_probe_"+id, "")
-	if raw == "" {
-		return unknown
-	}
-	var j RelayProbeResult
-	if json.Unmarshal([]byte(raw), &j) != nil {
-		return unknown
-	}
-	if j.CheckedAt <= 0 || a.Now().Unix()-j.CheckedAt > RelayProbeTTL {
-		return unknown
-	}
-	if j.State != "ok" && j.State != "fail" {
-		return unknown
-	}
-	return j
 }
 
 // relayProbeOnce 单次探测：HEAD 到 host（3 秒、不跟随重定向）

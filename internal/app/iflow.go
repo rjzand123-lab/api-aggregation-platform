@@ -149,22 +149,3 @@ func IFlowAppError(raw string) string {
 	}
 	return "iFlow 返回错误（status=" + strOf(j, "status") + "）：" + fmt.Sprint(msg)
 }
-
-// IFlowStreamError 流式请求下的应用层错误识别。
-//
-// iFlow 可能回 HTTP 200 + JSON 信封（如 {"status":"434","msg":...}）。
-// 返回非空字符串表示「这一帧是错误、不是 SSE」，调用方应中断并上报。
-func IFlowStreamError(chunk string) string {
-	head := strings.TrimLeft(chunk, " \t\r\n")
-	if head == "" || head[0] != '{' {
-		return ""
-	}
-	var j map[string]any
-	msg := "上游返回非流式错误响应"
-	if err := json.Unmarshal([]byte(head), &j); err == nil && j != nil {
-		if v, ok := j["msg"]; ok {
-			msg = fmt.Sprint(v)
-		}
-	}
-	return "上游错误：" + msg
-}

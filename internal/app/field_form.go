@@ -28,16 +28,6 @@ func (a *App) CachedFieldForm(sourceID int, sem string) string {
 	return strings.TrimSpace(v)
 }
 
-// SaveFieldForm 记住该源对某语义的字段形态
-//
-// TTL 24h：上游可能升级（以前不认的字段后来认了），不宜永久固化。
-func (a *App) SaveFieldForm(sourceID int, sem, form string) {
-	if sourceID <= 0 || sem == "" || form == "" {
-		return
-	}
-	a.Redis.SetEX(fieldFormKey(sourceID, sem), 86400, form)
-}
-
 // fieldFormFor 取该源对某语义的字段形态
 //
 // 思考语义有专门的探测缓存（thinkcap），其它语义用 fldform 缓存；

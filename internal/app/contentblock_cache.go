@@ -21,7 +21,7 @@ const (
 	// 为什么敢用永久缓存（2026-12-06，用户明确要求「最大程度降低数据库压力」）：
 	//
 	//	1. 正确性不依赖过期，依赖「写路径主动删键」——ContentSave /
-	//	   ContentSetEnabled / ContentDelete / 导入 全都走 ContentInvalidate，
+	//	   ContentSetEnabled / 导入 全都走 ContentInvalidate，
 	//	   这是唯一入口，不存在「改了库忘了删缓存」的路径。
 	//	2. 内容块是**低频写、高频读**的静态正文：一天改不了几次，
 	//	   却要被每个访问者读。过期时间对它没有任何保护价值，

@@ -77,3 +77,4 @@ modules:
             - 基础底座
         related_to:
             - HTTP 服务
+# 2026-12-07 复核：本轮删除零引用符号（含 internal/app/iflow.go 的 IFlowStreamError），模块树与索引结构未变。

@@ -110,29 +110,3 @@ func (a *App) ResolveBoundSource(clientKeyID int, fingerprint, clientModel strin
 		BoundKeyID: route.KeyID,
 	}
 }
-
-// BoundSourceStillValid 迁移后校验「原渠道是否仍可用」（仅渠道维度）
-//
-// 用途：账号级迁移（原账号坏、渠道好）需要判断该留在原渠道还是换渠道。
-func (a *App) BoundSourceStillValid(route *SessionRoute, clientModel string, ctx SelectCtx) bool {
-	if !route.Valid() {
-		return false
-	}
-	src := a.SourceByID(route.SourceID)
-	if src == nil || intOf(src, "status") != 1 {
-		return false
-	}
-	if !SourceSupports(src, clientModel) {
-		return false
-	}
-	if a.SourceCooldownActive(route.SourceID) || a.SourceRateLimited(route.SourceID, clientModel) {
-		return false
-	}
-	if !a.SourceRouteAllowedRelay(ctx.KeyType, src, ctx.UserID, ctx.TierMask, ctx.RelayAllowed) {
-		return false
-	}
-	if ctx.TierHint != nil && intOf(src, "tier") != *ctx.TierHint {
-		return false
-	}
-	return true
-}

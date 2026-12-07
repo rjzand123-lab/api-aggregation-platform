@@ -140,7 +140,8 @@ var userHandlers = map[string]userRoute{
 	"contrib_list":   {h: userContribHandler, ro: true},
 
 	// —— 反代渠道账号操作 ——
-	// 全部经 relaySourceForUser 校验「只能操作自己的源」，详见 relay-owner.go。
+	// 归属校验：handler 内部用 relayCredential(r, uid) / relaySourceFor 按 uid 过滤，
+	// 传别人的 source_id 只会拿到「渠道不存在或无权操作」（见 relay-owner.go）。
 	"relay_checkin_save":    {h: userRelayAccountHandler},
 	"relay_checkin_all":     {h: userRelayAccountHandler},
 	"relay_credits_refresh": {h: userRelayAccountHandler},

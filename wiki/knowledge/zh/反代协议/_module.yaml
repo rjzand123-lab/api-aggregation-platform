@@ -24,3 +24,4 @@ depends_on:
     - 基础底座
 related_to:
     - HTTP 服务
+# 2026-12-07 复核：internal/app/iflow.go 仅删除零引用 IFlowStreamError，协议实现未变。

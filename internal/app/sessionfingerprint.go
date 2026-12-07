@@ -47,22 +47,6 @@ func SessionFingerprint(headers map[string]string, body map[string]any) string {
 	return contentFingerprint(body)
 }
 
-// messageDigest 整条消息的稳定摘要（含 role/content/tool_calls 等全部字段）
-//
-// 为什么不能只取 content：纯 tool_calls 的 assistant 消息 content 是空串，
-// 只取 content 会让它对指纹零贡献；而带工具的客户端恰恰开场白最雷同
-// （同一套工具 prompt），最需要 assistant 这一维来区分。
-//
-// encodeJSON 会按 map key 排序（Go 的 json.Marshal 对 map 保证有序），
-// 所以同一内容每次得到相同摘要，指纹稳定。
-func messageDigest(m map[string]any) string {
-	b, err := encodeJSON(m)
-	if err != nil {
-		return contentText(m["content"])
-	}
-	return hashStr(string(b))
-}
-
 // hashStr sha256 → 前 32 位十六进制（够用且键短）
 func hashStr(s string) string {
 	sum := sha256.Sum256([]byte(s))

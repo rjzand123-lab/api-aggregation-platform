@@ -39,11 +39,6 @@ func SessionRouteKey(clientKeyID int, fingerprint string) string {
 	return "session_route:" + itoa(clientKeyID) + ":" + fingerprint
 }
 
-// LegacySessionBindKey 旧格式键（只读兼容用，不再写入）
-func LegacySessionBindKey(clientKeyID, sourceID int, fingerprint string) string {
-	return "sess:" + itoa(clientKeyID) + ":" + itoa(sourceID) + ":" + fingerprint
-}
-
 // SessionRouteVersion 绑定结构版本号
 //
 // 用途：将来字段变更时可据此识别老数据并降级处理，

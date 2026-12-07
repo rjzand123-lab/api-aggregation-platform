@@ -103,9 +103,4 @@ func (a *App) ctxApplyWithBudget(body, src map[string]any, mode int, budget CtxB
 	return res
 }
 
-// CtxApplyToBody 便捷封装：直接返回处理后的 body（拒绝时返回原 body 并由调用方检查）
-func (a *App) CtxApplyToBody(body map[string]any, src map[string]any, model string) map[string]any {
-	return a.CtxApply(body, src, model, nil).Body
-}
-
 var _ = strings.TrimSpace

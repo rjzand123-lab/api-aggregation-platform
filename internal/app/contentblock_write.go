@@ -100,22 +100,6 @@ func (a *App) ContentSetEnabled(key string, enabled bool) error {
 	return nil
 }
 
-// ContentDelete 删除一个内容块（同样回退到文件版本）
-func (a *App) ContentDelete(key string) error {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return errors.New("内容键不能为空")
-	}
-	if a.DB == nil {
-		return errors.New("数据库未就绪")
-	}
-	if _, _, err := a.DB.Exec("DELETE FROM content_blocks WHERE ckey = ?", key); err != nil {
-		return err
-	}
-	a.ContentInvalidate(key)
-	return nil
-}
-
 // contentKeyValid 内容键字符合法性
 //
 // 白名单而不是黑名单：键名会拼进 Redis key 并出现在 URL 参数里，

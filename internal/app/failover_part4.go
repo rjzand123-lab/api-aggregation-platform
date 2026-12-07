@@ -93,7 +93,7 @@ func (a *App) suspendAndRetry(ctx context.Context, keys []map[string]any, passFa
 	// 2026-12-05 修复：判据必须看**本轮候选**，不能看全源密钥。
 	//
 	// 旧写法拿 keys（全源 11 把）算「最早恢复」，只要源里还有一把没冷却，
-	// QuotaCooldownMinRemaining 就返回 0 → 条件不成立 → 继续挂起 → 白等满
+	// 最早恢复时间就是 0 → 条件不成立 → 继续挂起 → 白等满
 	// 55 秒预算才返回同一个 429。而会话粘性锁定时本轮候选只有 1 把，
 	// 那把已锁 24 小时，等下去毫无意义。
 	//

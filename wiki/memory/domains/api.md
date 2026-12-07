@@ -144,3 +144,11 @@
 - **文件**：internal/app/trae_part5.go
 - **文件**：internal/httpsrv/adminsettings.go
 - **更新**：2026-12-01
+
+## Token Plan 合计池口径（2026-12-07 反转）：PlanBaseUnit 0.1518 与 PlanBasePrice 0.2905 不可混用
+- **结论**：Token Plan 2026-12-07 口径反转：24 个在售包改单一合计池（tokens_hit/miss/out 全 0），倍率下调（0.55/0.65/0.80/0.90），对比基准改官方峰价。两个数不可混用：PlanBaseUnit=0.1518（额度标定基准，productquote.go），PlanBasePrice=0.2905（EquivalentTokens 的分母，usergrant/grant_parts.go，旧值 0.398 已作废），两者相差 1.91 倍。合计池扣减必须逐项乘跨模型倍率（planBilledTokens）；锚模型倍率 1/1/1 时退化为 TokenPlanTokens，逐 token 相同。
+- **依据**：代码事实：internal/app/planmultiplier.go:102 PlanBaseUnit=0.1518；internal/app/usergrant/grant_parts.go:68 PlanBasePrice=0.2905（:171-172 记录旧值 0.398 对应 90/8.5/1.5 口径）；billing_uncovered.go 的 planBilledTokens 逐项乘倍率；2026-12-07 全仓审查复核。
+- **文件**：internal/app/planmultiplier.go
+- **文件**：internal/app/usergrant/grant_parts.go
+- **文件**：internal/app/billing_uncovered.go
+- **更新**：2026-12-07

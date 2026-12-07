@@ -17,49 +17,6 @@
 // 等于给用户一条绕过「只有免费包 → 锁初级档」的路，因此一并去掉。
 package app
 
-import "log"
-
-// raiseUserLevel 把用户提到「付费」等级（只升不降）
-//
-// ## 2026-12-05 关键修正：**不再因 tier_mask=0 而跳过**
-//
-// 旧实现在 tierMask==0 时直接 return，理由是「商品配错了，掩码为空」。
-// 但**充值商品的 tier_mask 恒为 0**（topup 不挂档位，见 products 表：
-// 余额 10/50/100/500 元的 tier_mask 全是 0）。于是：
-//
-//	免费用户充值 10 元 → tier_mask=0 → 跳过升级 → 仍 level=0
-//	→ 日额度用完 → 余额门 ② 拒绝 → **他充的钱永远花不出去**
-//
-// 这正是「收钱不发货」。本函数现在只回答一个问题：**这个人付过钱了吗**。
-// 只要付过钱（不论买的是什么），他就是付费用户。
-//
-// 参数 tierMask 因此变为「仅用于日志」，语义上不再参与判定。
-//
-// ## 2026-12-04 简化：等级不再看档位
-//
-// 旧实现用 MaskMaxTier(tierMask) 从掩码取最高档作为新等级——那是四级
-// 体系的逻辑（买高级包 → level=2，买最高档包 → level=3）。两级体系下
-// 等级只有 0/1，任何付费商品的效果都是「把他变成付费用户」，
-// 包内档位差异体现在额度包的 tier_mask 与额度上，与等级无关。
-//
-// ## WHERE level < ? 是「只升不降」的唯一实现点
-//
-// 已是付费用户的买第二个档位包，条件不成立 → 影响 0 行 → 等级不动。
-// 这**不算失败**（他本来就是付费用户），所以不检查影响行数。
-// 也不先读出来再判断：读与写之间管理员可能改过等级，判断通过后写进去
-// 就把管理员的操作覆盖了，带条件的 UPDATE 交给行锁处理。
-func (a *App) raiseUserLevel(userID, tierMask int) error {
-	if userID <= 0 {
-		return nil
-	}
-	_, _, err := a.DB.Exec(
-		"UPDATE users SET level = ? WHERE id = ? AND level < ?", LevelPaid, userID, LevelPaid)
-	if err == nil {
-		log.Printf("pay: 用户升级为付费 user_id=%d tier_mask=%d", userID, tierMask)
-	}
-	return err
-}
-
 // grantExpireAt 有效期天数 → 到期时间串
 //
 // 0（或负数）= 永不过期，返回空串：Grant.ExpireAt 的约定是「空 = 永不过期」，

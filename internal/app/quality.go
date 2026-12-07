@@ -16,11 +16,7 @@
 package app
 
 // 上下文模式常量（0 透明 / 1 平衡 / 2 保护），供各模块共用
-const (
-	CtxTransparentMode = 0
-	CtxBalanceMode     = 1
-	CtxProtectMode     = 2
-)
+const ()
 
 // QualityDefaults 开关默认值：全部默认「不改变现有行为」
 func QualityDefaults() map[string]string {
@@ -147,14 +143,6 @@ func (q *QualityBag) Get(key string) any {
 		return nil
 	}
 	return q.vals[key]
-}
-
-// Attempt 上游尝试次数 +1（每次真正发出上游请求计一次，含换号/换源重试）
-func (q *QualityBag) Attempt() {
-	if q == nil || !q.app.QualityLogEnabled() {
-		return
-	}
-	q.vals["attempt_count"] = intOf(map[string]any{"v": q.vals["attempt_count"]}, "v") + 1
 }
 
 // Finish 记录结束原因（stop/length/tool_calls…）；空值不覆盖已有值

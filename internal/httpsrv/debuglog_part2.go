@@ -3,7 +3,6 @@ package httpsrv
 
 import (
 	"bytes"
-	"fmt"
 	"net/http"
 	"os"
 	"sort"
@@ -128,17 +127,6 @@ func reqURI(r *http.Request) string {
 		return ""
 	}
 	return r.URL.RequestURI()
-}
-
-// FormatDebugLogSize 人读的体积文案
-func FormatDebugLogSize(n int64) string {
-	if n < 1024 {
-		return fmt.Sprintf("%d B", n)
-	}
-	if n < 1024*1024 {
-		return fmt.Sprintf("%.1f KB", float64(n)/1024)
-	}
-	return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
 }
 
 var _ = time.Now

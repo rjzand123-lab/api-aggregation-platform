@@ -16,8 +16,10 @@
 // 会反复出现。若与正文共用同一阈值，正常思考会被误伤。
 //
 // 分开之后两边的阈值都取「连续重复 300 字符」：
-//   · 正常思考的连续重复实测恒为 0 字符
-//   · 死循环在累计 300 字符时被抓到
+//
+//	· 正常思考的连续重复实测恒为 0 字符
+//	· 死循环在累计 300 字符时被抓到
+//
 // 所以两边可以用同一个数值，但**参数结构保持独立**——将来要单独放宽或
 // 收紧其中一边时，不需要再改签名。
 package app
@@ -31,10 +33,10 @@ import (
 //
 // 非并发安全：一个流式请求一个实例。
 type RepeatGuard struct {
-	cfg    RunConfig
-	buf    []rune
-	hit    RepeatRun
-	fired  bool
+	cfg   RunConfig
+	buf   []rune
+	hit   RepeatRun
+	fired bool
 }
 
 // NewRepeatGuard 创建检测器
@@ -161,31 +163,3 @@ func (d *RepetitionDetector) FeedFrame(chunk string) bool {
 
 // HitChannel 命中的通道："" / "content" / "reasoning"
 func (d *RepetitionDetector) HitChannel() string { return d.which }
-
-// HitDetail 命中通道的重复详情（未命中时为零值）
-func (d *RepetitionDetector) HitDetail() RepeatRun {
-	switch d.which {
-	case "reasoning":
-		return d.reasoning.Hit()
-	case "content":
-		return d.content.Hit()
-	}
-	return RepeatRun{}
-}
-
-// RepetitionMessage 给客户端的中文说明
-//
-// 要求（用户 2026-12-02）：「结束本轮回答和思考，并且返回给客户端为什么」。
-// 文案必须说清三件事：发生了什么、为什么被中止、怎么办——否则用户只看到
-// 半截输出，会以为是自己网络断了或者模型坏了。
-func RepetitionMessage(channel string, hit RepeatRun) string {
-	area := "回答内容"
-	if channel == "reasoning" {
-		area = "思考过程"
-	}
-	return "模型输出陷入循环：" + area + "连续重复了 " + itoa(hit.Length) +
-		" 个字符（同一段 " + itoa(hit.Unit) + " 字符的内容重复了 " +
-		itoa(hit.Times) + " 次），已被网关中止以避免继续消耗额度。" +
-		"这是上游模型本次生成异常，不是你的请求有问题——请重试；" +
-		"若反复出现，请换个模型或缩短上下文后再试。"
-}

@@ -69,13 +69,6 @@ func (a *App) workbuddyBillingHeaders(c *WorkBuddyCred) []HeaderKV {
 	return headers
 }
 
-// WorkBuddyModelProbe 模型目录探测结果
-type WorkBuddyModelProbe struct {
-	Models []string
-	URL    string
-	Error  string
-}
-
 // WorkBuddyModelItem 目录里的一条模型（形状对齐前端 mergeFromApi 的入参）
 //
 // 为什么不能只回 []string：前端 source-modal-models.js 的 mergeFromApi 读的是

@@ -61,27 +61,3 @@ func PlanTierMultiplierMap() map[int]float64 {
 	}
 	return out
 }
-
-// PlanTokensForPrice 按基准价与包倍率算应得额度（原始 token）
-//
-// 后台新建包与 scripts/plan-calc.py 必须用同一个公式，否则「脚本算出
-// 一个数、页面填另一个数」，管理员无从判断哪个对。取整到万位与
-// 前端历史行为一致（多给一点对用户有利）。
-func PlanTokensForPrice(priceFen int, tierMask int) int64 {
-	if priceFen <= 0 {
-		return 0
-	}
-	unit := PlanBaseUnit * planTierMultiplier(tierMask)
-	if unit <= 0 {
-		return 0
-	}
-	yuan := float64(priceFen) / 100
-	tok := yuan / unit * 1e6
-	// 向上取整到万位
-	const step = 10000
-	n := int64(tok)
-	if n%step != 0 {
-		n = (n/step + 1) * step
-	}
-	return n
-}

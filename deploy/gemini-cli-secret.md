@@ -1,5 +1,10 @@
 # Gemini CLI 渠道需要的 client_secret
 
+> ⚠️ 2026-12-07 全仓审查：本文档曾把*真实的* client_secret 明文提交进仓库，
+> 已替换为占位符。该值仍存在于 git 历史（提交 392520d），
+> **必须在 Google Cloud 控制台轮换该 OAuth 客户端密钥**，然后只写进未被跟踪的
+> common/config.php。文档里不要再出现真实值。
+
 Gemini CLI 渠道的 OAuth 刷新需要 Google 桌面客户端的 `client_secret`。
 它属于 Google 认定的密钥形态（GitHub push protection 会直接拒绝推送），
 所以**不能写进源码**，必须放在站点根的 `common/config.php`（未被 git 跟踪）里。
@@ -10,7 +15,7 @@ Gemini CLI 渠道的 OAuth 刷新需要 Google 桌面客户端的 `client_secret
 
 ```php
 'gemini_cli' => [
-    'client_secret' => 'GOCSPX-...',   // 从现有 PHP 配置复制，勿提交到 git
+    'client_secret' => '<已从仓库移除，取值见 common/config.php>',   // 从现有 PHP 配置复制，勿提交到 git
 ],
 ```
 

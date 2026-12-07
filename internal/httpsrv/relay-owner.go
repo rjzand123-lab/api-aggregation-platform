@@ -15,10 +15,6 @@
 // 而漏改一处就是水平越权。调用方只传 sid 与当前用户，判定逻辑只在这里。
 package httpsrv
 
-import (
-	"aiapigo/internal/app"
-)
-
 // relaySourceOwner 反代源归属判定结果
 type relaySourceOwner struct {
 	// Exists 源是否存在（不存在或已删除 → false）
@@ -82,19 +78,6 @@ func (s *Server) relaySourceFor(sourceID, userID int) (relaySourceOwner, bool) {
 	return out, false
 }
 
-// relaySourceForUser 用户端调用方的归属校验（只允许自己的源）
-//
-// 用户端**不允许**操作全局源：全局源是管理员的运营资产（含其上游凭据），
-// 让用户触发「一键签到/刷新积分」等于把管理员的账号操作权交出去。
-// 这一点与管理端不同，故单独提供本函数而不是给 relaySourceFor 加开关。
-func (s *Server) relaySourceForUser(sourceID, userID int) (relaySourceOwner, bool) {
-	o, ok := s.relaySourceFor(sourceID, userID)
-	if !ok || !o.Owned {
-		return relaySourceOwner{}, false
-	}
-	return o, true
-}
-
 // relayErrNotFound 统一的「源不存在或无权操作」错误
 //
 // 刻意把「不存在」与「别人的源」合并成同一句话与同一个状态码：
@@ -102,16 +85,4 @@ func (s *Server) relaySourceForUser(sourceID, userID int) (relaySourceOwner, boo
 // 别人有哪些 source_id，进而探测系统规模。
 func relayErrNotFound() (string, int) {
 	return "渠道不存在或无权操作", 404
-}
-
-// relayErrProtocolUnsupported 该协议不支持此操作
-func relayErrProtocolUnsupported() (string, int) {
-	return "该渠道暂不支持此操作", 400
-}
-
-// relayProtocolAccountSupported 该协议是否支持「账号级」操作（签到/积分）
-//
-// 与 app.RelayAccountSupported 同一口径，只是包一层便于调用方统一返回文案。
-func relayProtocolAccountSupported(protocol string) bool {
-	return app.RelayAccountSupported(protocol)
 }

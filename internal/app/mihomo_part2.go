@@ -168,5 +168,4 @@ var (
 	reAllowLan = regexp.MustCompile(`(?m)^allow-lan:\s*.*$`)
 	reBindAddr = regexp.MustCompile(`(?m)^bind-address:\s*.*$`)
 	reExtCtrl  = regexp.MustCompile(`(?m)^external-controller:\s*.*$`)
-	reURLTest  = regexp.MustCompile(`(?ms)(type:\s*(?:url-test|fallback).*?)(url:\s*)(['"]?)([^'",}\s]+)(['"]?)(.*?)(interval:\s*)(\d+)`)
 )

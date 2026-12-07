@@ -13,15 +13,6 @@
 // 新增字段只增不改，避免后台页面静默失效。
 package httpsrv
 
-// dashTodayTotals 今日汇总（成功/失败/token/平均耗时）
-//
-// 只取「今天的行」，由 usage_daily 按 user_id/source_id 分组求和——
-// 单用户单源一行，一天最多「用户数 × 源数」行，比扫明细快几个量级。
-func (s *Server) dashTodayTotals(day string) (ok, fail, tok, avgMS int) {
-	t := s.dashTodayParts(day)
-	return t.OK, t.Fail, t.Total, t.AvgMS
-}
-
 // dashTodayParts 今日 token 分项（2026-11-24 新增）
 //
 // 为什么要单开一个结构而不是继续加返回值：今日卡片要展示「总 token」，

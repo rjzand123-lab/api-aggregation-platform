@@ -36,23 +36,6 @@ func (a *App) IsOwnContributedKey(userID, sourceKeyID int) bool {
 	return intOf(row, "owner_user_id") == userID
 }
 
-// KeyOwnerOf 查某把上游密钥的归属用户（0 = 无归属）
-//
-// 供选源阶段的「贡献者优先」排序使用：贡献者请求时应优先选中
-// 自己贡献的密钥，否则「贡献了却轮不到自己用」——权益形同虚设。
-func (a *App) KeyOwnerOf(sourceKeyID int) int {
-	if sourceKeyID <= 0 {
-		return 0
-	}
-	row, err := a.DB.QueryRow(
-		"SELECT owner_user_id FROM source_key_owners WHERE source_key_id = ? AND status = 1 LIMIT 1",
-		sourceKeyID)
-	if err != nil || row == nil {
-		return 0
-	}
-	return intOf(row, "owner_user_id")
-}
-
 // OwnContributedKeyIDs 某用户贡献的、当前生效的全部上游密钥 id
 //
 // 供选源阶段一次性取出（避免逐把查库）。返回集合用于 O(1) 判定。
@@ -113,18 +96,6 @@ func (a *App) UpsertKeyOwner(sourceID, sourceKeyID, ownerUserID, rewardPlan int)
 		   revoke_reason = ''`,
 		sourceID, sourceKeyID, ownerUserID, rewardPlan)
 	return err
-}
-
-// SourceRating 读某源评级（未评级按 C）
-func (a *App) SourceRating(sourceID int) string {
-	if sourceID <= 0 {
-		return RatingC
-	}
-	row, err := a.DB.QueryRow("SELECT rating FROM source_rating WHERE source_id = ? LIMIT 1", sourceID)
-	if err != nil || row == nil {
-		return RatingC
-	}
-	return NormalizeRating(strOf(row, "rating"))
 }
 
 // SetSourceRating 设置某源评级（管理端调用）
