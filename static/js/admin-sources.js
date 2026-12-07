@@ -1,7 +1,7 @@
 /* ============================================================
    管理后台 · API源（admin/sources.html）
    职责：列出**全部**源（普通接口 + 反代渠道）→ 四个档位 TAB 过滤 → 排序 →
-         新增/编辑/启停/克隆/测试/查余额/删除，以及反代源的折叠明细交互。
+         渲染表格与汇总条。**点了之后调哪个接口在 admin-sources-actions.js**。
 
    ## 2026-12-07：反代渠道页并入本页
 
@@ -11,12 +11,20 @@
    合并后：
      · 本页不再过滤 is_relay，反代源按自己的 tier 落在四个档位 TAB 里
      · 新增按钮打开统一弹窗，弹窗顶部两个 TAB 切换「普通接口 / 反代渠道」
-     · 反代源的账号/积分明细在主行下方折叠，点「模型」格展开
+     · 反代源的账号/积分在**主行**上直接可见，签到与模型明细折叠在下一行
      · 协议自检折叠面板挪到本页底部（见 admin-sources-probe.js）
 
-   依赖：common.js、api.js、admin-common.js、source-modal-*.js（弹窗）、
-         admin-sources-row.js（行渲染）、admin-sources-detail.js（反代明细）、
-         admin-sources-probe.js（协议自检）、admin-relay-accounts.js（签到交互）
+   ## 2026-12-07 补充：信息不能比旧反代页少
+
+   需求原话：「返代账号或者渠道，它就看着比单独的返代渠道页面里面的东西
+   少了很多……最主要的积分你总得显示出来吧」。
+
+   所以主表加回「账号」「积分」两列（普通源显示「—」），顶部恢复汇总条，
+   WorkBuddy 恢复「一键续期」。内容全部复用旧反代页的渲染模块，不另写。
+
+   依赖：common.js、api.js、admin-common.js、
+         admin-sources-row.js（行渲染）、admin-sources-detail.js（反代明细 + 汇总）、
+         admin-sources-actions.js（行内交互）、admin-sources-probe.js（协议自检）
    ============================================================ */
 'use strict';
 
@@ -25,10 +33,12 @@
   AdminCommon.bindLogout();
 
   const view = document.getElementById('app-view');
-  const T = App.esc;
-  const { apiErr } = AdminCommon;
 
-  const HEAD = '<tr><th>优先级</th><th>名称 / 协议</th><th>分类</th><th>上游URL</th><th>密钥</th><th>模型</th><th>累计</th><th>状态</th><th>操作</th></tr>';
+  // 2026-12-07：加回「账号」「积分」两列（反代源有内容，普通源显示「—」）。
+  // 合并时漏掉这两列，管理员看不到反代账号各自的积分，比旧反代页信息少。
+  const HEAD = '<tr><th>优先级</th><th>名称 / 协议</th><th>分类</th><th>账号</th><th>积分</th>'
+    + '<th>上游URL</th><th>密钥</th><th>模型</th><th>累计</th><th>状态</th><th>操作</th></tr>';
+  const COL_N = 11; // 空行占位要跨的列数，改表头必须同步改这里
 
   // —— 等级 TAB（2026-12-04 从下拉改为标签页）——
   //
@@ -91,7 +101,7 @@
   async function loadSources() {
     view.innerHTML = '<div class="loading">加载中…</div>';
     let d;
-    try { d = await Api.call('/api/admin.php?route=sources'); } catch (e) { return apiErr(e); }
+    try { d = await Api.call('/api/admin.php?route=sources'); } catch (e) { return AdminCommon.apiErr(e); }
     // 2026-12-07：不再过滤 is_relay——反代渠道已并入本页
     allSrcs = (d.sources || []);
     renderList();
@@ -106,8 +116,11 @@
     const counts = tierCounts();
     const rows = srcs.length ? srcs.map(window.AdminSourcesRow.rowHtml).join('')
       : (totalN
-        ? '<tr><td colspan="9" class="empty">该等级下还没有源</td></tr>'
-        : '<tr><td colspan="9" class="empty">还没有源，点右上角「＋ 新增」添加</td></tr>');
+        ? '<tr><td colspan="' + COL_N + '" class="empty">该等级下还没有源</td></tr>'
+        : '<tr><td colspan="' + COL_N + '" class="empty">还没有源，点右上角「＋ 新增」添加</td></tr>');
+    // 顶部汇总条（2026-12-07 恢复）：只统计当前档位下的反代源
+    const summary = (typeof AdminSourcesDetail !== 'undefined')
+      ? AdminSourcesDetail.summary(srcs) : '';
     const tabs = TIER_TABS.map(([v, label]) =>
       '<button type="button" class="src-tab' + (tierFilter === v ? ' is-on' : '')
       + '" role="tab" aria-selected="' + (tierFilter === v) + '"'
@@ -129,6 +142,7 @@
             '<option value="' + v + '"' + (sortMode === v ? ' selected' : '') + '>' + t + '</option>').join('')}</select>
           <span class="muted" style="font-size:12px;">共 ${srcs.length} 个源${totalN ? ' / 全部 ' + totalN : ''}</span>
         </div>
+        ${summary}
         <table>${HEAD}<tbody>${rows}</tbody></table>
       </div>
       <div id="src-probe-slot"></div>
@@ -139,90 +153,12 @@
     const sortSel = document.getElementById('src-sort');
     if (sortSel) sortSel.addEventListener('change', () => { sortMode = sortSel.value; renderList(); });
 
-    bindRows(srcs);
+    if (typeof AdminSourcesActions !== 'undefined') {
+      AdminSourcesActions.bind(view, srcs, loadSources);
+    }
     // 协议自检面板（原反代渠道页底部那块）挂到本页底部
     if (typeof AdminSourcesProbe !== 'undefined') {
       AdminSourcesProbe.mount(document.getElementById('src-probe-slot'), loadSources);
-    }
-  }
-
-  /** 行内交互：编辑/克隆/测试/检查/查余额/删除 + 折叠明细 */
-  function bindRows(srcs) {
-    // 上游URL / 模型列表：默认截断为一行，点击单元格展开/收起
-    view.querySelectorAll('.cell-fold').forEach(td => td.addEventListener('click', () => {
-      td.classList.toggle('fold-open');
-    }));
-
-    // 反代明细行展开：点带 data-ex 的格子（模型格）切换下一行。
-    // 与反代渠道页同一套判据：closest('tr') 对 td/button 都成立。
-    view.querySelectorAll('[data-ex]').forEach(cell => cell.addEventListener('click', () => {
-      const det = cell.closest('tr').nextElementSibling;
-      if (det && det.hasAttribute('data-detail')) {
-        det.style.display = det.style.display === 'none' ? '' : 'none';
-      }
-    }));
-
-    view.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => {
-      const act = btn.dataset.act, id = btn.dataset.id;
-      const s = srcs.find(x => String(x.id) === String(id));
-      if (act === 'edit') openSourceModal(s);
-      else if (act === 'test' || act === 'balance') sourceProbe(act, id);
-      else if (act === 'health') SourceHealth.open(id);
-      else if (act === 'clone') {
-        App.confirmDialog('确认克隆该源？副本将停用，名称追加「(副本)」，密钥一并复制。', () => {
-          Api.call('/api/admin.php?route=source_clone', { method: 'POST', body: { id }, csrf: true })
-            .then(() => { App.flash('已克隆，副本默认停用'); loadSources(); }).catch(apiErr);
-        });
-      }
-      else if (act === 'delete') {
-        App.confirmDialog('确认删除该源？（其全部密钥一并删除，此操作不可恢复）', () => {
-          Api.call('/api/admin.php?route=source_delete', { method: 'POST', body: { id }, csrf: true })
-            .then(() => { App.flash('已删除'); loadSources(); }).catch(apiErr);
-        });
-      }
-    }));
-
-    // 状态徽标：点击直接切换启用/停用
-    // 后端按传入 status 写库，缺字段时 boolToIntVal 返回 0（永远停用），必须显式下发取反后的目标值
-    view.querySelectorAll('.src-status').forEach(b => b.addEventListener('click', () => {
-      const cur = srcs.find(x => String(x.id) === String(b.dataset.id)) || {};
-      const next = +cur.status ? 0 : 1;
-      Api.call('/api/admin.php?route=source_toggle', { method: 'POST', body: { id: b.dataset.id, status: next }, csrf: true })
-        .then(() => { App.flash('已切换'); loadSources(); }).catch(apiErr);
-    }));
-
-    document.getElementById('src-add').addEventListener('click', () => openSourceModal(null));
-
-    // 反代账号块的签到/刷新积分按钮（重绘后重新挂，事件委托在容器上）
-    if (typeof RelayAccounts !== 'undefined') RelayAccounts.bind(view, loadSources);
-  }
-
-  function sourceProbe(act, id) {
-    Api.call('/api/admin.php?route=' + (act === 'test' ? 'source_test' : 'balance'), { method: 'POST', body: { id }, csrf: true })
-      .then(d => {
-        let msg = d.message || '连接正常';
-        if (act === 'test' && d.model) msg += `（模型 ${d.model} · ${d.ms ?? 0}ms）`;
-        App.flash(msg);
-      })
-      .catch(e => App.flash(e.message, true));
-  }
-
-  /**
-   * 打开统一新增/编辑弹窗
-   *
-   * src 为 null = 新增（弹窗顶部两个 TAB 可切换）；
-   * src 有值 = 编辑（TAB 按该源类型自动选中并锁定，见 source-modal-picker.js）。
-   */
-  function openSourceModal(src) {
-    if (typeof SourceModalPicker !== 'undefined') {
-      SourceModalPicker.open({ src, isAdmin: true, onSaved: loadSources });
-      return;
-    }
-    // 兜底：选择器未加载时按源类型直接开对应弹窗，保证仍能编辑
-    if (src && src.is_relay && typeof SourceModalRelayEntry !== 'undefined') {
-      SourceModalRelayEntry.open({ src, onSaved: loadSources });
-    } else {
-      SourceModalResource.open({ src, isAdmin: true, onSaved: loadSources });
     }
   }
 

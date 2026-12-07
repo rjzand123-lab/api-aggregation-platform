@@ -12,19 +12,31 @@
    就可以移除掉了」。所以这里不再按 is_relay 过滤掉反代源，而是在同一张表里
    用「协议」列区分：普通源显示 openai/anthropic，反代源显示协议展示名。
 
-   反代特有的账号/积分明细不占主表列（主表列多了以后普通源会整片留白），
-   改为折叠明细行（见 admin-sources-detail.js），点「账号」格展开。
+   ## 2026-12-07 补充：账号与积分回到主表
+
+   需求原话：「返代账号或者渠道，它就看着比单独的返代渠道页面里面的东西
+   少了很多……最主要的积分你总得显示出来吧，然后还有之前在返代渠道页面的
+   那几个对渠道相关的功能」。
+
+   所以主表加了「账号」「积分」两列，内容直接复用原反代页的
+   RelayAccRender.accountCell / creditCell——同一份投影、同一套渲染，
+   不另写一遍（积分口径与「用完倒计时」的算法只该有一处实现）。
+
+   普通源没有账号概念，这两格显示「—」，列宽固定不跳动。
 
    依赖：common.js（App.esc / App.arr / App.jsonObj / App.effortOpts）、
-         admin-common.js（tierBadge）。须在 admin-sources.js 之前加载。
+         admin-common.js（tierBadge）、
+         admin-relay-accounts-render.js（RelayAccRender，可选）。
+         须在 admin-sources.js 之前加载。
    ============================================================ */
 'use strict';
 
 window.AdminSourcesRow = (() => {
   const T = App.esc;
   const { tierBadge } = AdminCommon;
+  const DASH = '<span class="muted">—</span>';
 
-  /** 单行：普通源与反代源共用同一套列，差异只在「协议」格与是否可展开明细 */
+  /** 单行：普通源与反代源共用同一套列，差异只在「协议 / 账号 / 积分」三格 */
   function rowHtml(s) {
     let models = [];
     try { models = JSON.parse(s.models || '[]'); } catch (e) {}
@@ -41,18 +53,23 @@ window.AdminSourcesRow = (() => {
       return al ? base + ' ⇄ ' + al : base;
     }).join(', ') + (visN ? ' 🖼' + visN : '');
 
-    // 协议格：反代源显示协议展示名 + 徽标；普通源保留 Anthropic 标记
     const isRelay = !!s.is_relay;
+    // 协议格：反代源显示协议展示名 + 徽标；普通源保留 Anthropic 标记
     const proto = isRelay
       ? '<span class="badge sm mid">' + T(s.relay_name || s.protocol) + '</span>'
       : (s.protocol === 'anthropic' ? ' <span class="badge sm mid">Anthropic</span>' : '');
 
-    // 密钥格：反代源额外显示账号数（管理员看反代源时先关心「几个号」）
-    const accN = isRelay && Array.isArray(s.accounts) ? s.accounts.length : 0;
-    const keyCell = '<span class="badge on">' + keyN + ' 个密钥</span>'
-      + (accN ? '<div class="muted" style="margin-top:2px;">' + accN + ' 个账号</div>' : '');
+    // 账号 / 积分两格：反代源走 RelayAccRender（与旧反代页逐字一致），
+    // 普通源显示「—」。整格可点展开明细（与旧反代页同一交互）。
+    const hasAccRender = typeof RelayAccRender !== 'undefined';
+    const exCell = (inner, title) =>
+      '<td data-ex="1" style="cursor:pointer;" title="' + T(title) + '">' + inner + '</td>';
+    const accCell = (isRelay && hasAccRender)
+      ? exCell(RelayAccRender.accountCell(s), '点击展开/收起账号与模型明细') : '<td>' + DASH + '</td>';
+    const creditCell = (isRelay && hasAccRender)
+      ? exCell(RelayAccRender.creditCell(s), '点击展开/收起账号与模型明细') : '<td>' + DASH + '</td>';
 
-    // 明细入口：只有反代源有账号/积分块可展开
+    // 模型格：反代源可点开明细；普通源仍只是「点击展开完整模型列表」
     const modelCell = isRelay
       ? '<td class="cell-fold mono" data-ex="1" style="cursor:pointer;" title="点击展开/收起账号与模型明细">'
         + T(modelStr) + '</td>'
@@ -63,8 +80,10 @@ window.AdminSourcesRow = (() => {
         <td>${+s.priority}</td>
         <td><b>${T(s.name)}</b>${proto}</td>
         <td>${tierBadge(+s.tier)}</td>
+        ${accCell}
+        ${creditCell}
         <td class="cell-fold mono" title="点击展开/收起完整URL">${T(s.base_url)}</td>
-        <td>${keyCell}</td>
+        <td><span class="badge on">${keyN} 个密钥</span></td>
         ${modelCell}
         <td>总${+s.request_count} · 成${+s.success_count} · 败${+s.fail_count}</td>
         <td><span class="badge ${+s.status ? 'on' : 'off'} src-status" data-id="${s.id}" style="cursor:pointer;" title="点击切换启用/停用">${+s.status ? '启用' : '停用'}</span></td>
@@ -74,6 +93,9 @@ window.AdminSourcesRow = (() => {
           <button class="btn sm ghost" data-act="test" data-id="${s.id}">测试</button>
           <button class="btn sm ghost" data-act="health" data-id="${s.id}" title="只读检查冷却原因与剩余时间">检查</button>
           ${(s.balance_url || '').trim() ? '<button class="btn sm ghost" data-act="balance" data-id="' + s.id + '">查余额</button>' : '<span class="btn sm ghost" style="opacity:.3;">—</span>'}
+          ${s.protocol === 'workbuddy'
+            ? '<button class="btn sm ghost" data-act="refresh-all" data-id="' + s.id + '" title="用 refreshToken 为所有账号续期">一键续期</button>'
+            : ''}
           <button class="btn sm danger" data-act="delete" data-id="${s.id}">删除</button>
         </div></td>
       </tr>` + detailRow(s);
@@ -82,7 +104,7 @@ window.AdminSourcesRow = (() => {
   /**
    * 反代源的折叠明细行（默认隐藏）
    *
-   * 内容由 AdminSourcesDetail 提供（账号积分/签到 + 模型块），
+   * 内容由 AdminSourcesDetail 提供（签到计划 / 一键签到 / 模型块），
    * 普通源返回空串——没有第二张表就不该多渲染一个空 tr，
    * 否则表格会出现看不见的空行（colspan 撑高）。
    */
@@ -94,7 +116,7 @@ window.AdminSourcesRow = (() => {
     const mrows = Array.isArray(s.model_rows) ? s.model_rows : [];
     const picked = mrows.filter(m => m && m.id).map(m => ({ id: m.id }));
     return '<tr data-detail="1" data-models="' + T(JSON.stringify(picked)) + '"'
-      + ' style="display:none;"><td colspan="9" style="padding:8px 14px;">'
+      + ' style="display:none;"><td colspan="11" style="padding:8px 14px;">'
       + body + '</td></tr>';
   }
 

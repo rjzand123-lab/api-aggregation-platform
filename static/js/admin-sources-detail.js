@@ -39,5 +39,39 @@ window.AdminSourcesDetail = (() => {
     return RelayAccRender.detailBody(s);
   }
 
-  return { body: body };
+  /**
+   * 顶部汇总条（2026-12-07 恢复）
+   *
+   * 需求原话：「之前在返代渠道页面的那几个对渠道相关的功能」。
+   * 原来反代渠道页顶部有一条：渠道 N/M · 账号 N · 自动签到 N · 合计剩余积分 N，
+   * 外加「积分已用完」的红色徽标。合并时漏掉了，这里按同一口径恢复。
+   *
+   * 统计只算**当前档位 TAB 下已显示的**反代源，不是全站反代源——
+   * 管理员切到「最高」档时看的是这一档的家底，混进别的档会让他对不上数。
+   */
+  function summary(list) {
+    const items = (list || []).filter(s => s && s.is_relay);
+    if (!items.length) return '';
+    const total = items.length;
+    const enabled = items.filter(i => +i.status).length;
+    const accounts = items.reduce((n, i) => n + (Array.isArray(i.accounts) ? i.accounts.length : (i.key_count || 0)), 0);
+    const checkin = items.reduce((n, i) => n + (Array.isArray(i.accounts)
+      ? i.accounts.filter(a => a.checkin && a.checkin.enabled).length : 0), 0);
+    const credits = items.reduce((sum, i) => sum + (Number(i.credits_sum) || 0), 0);
+    const exhausted = items.reduce((n, i) => n + (Number(i.accounts_exhausted) || 0), 0);
+    // 金额口径与原反代页一致：两位小数
+    const num = v => String(Math.round(Number(v) * 100) / 100);
+    const chip = (label, value, cls) => '<span class="badge ' + cls
+      + '" style="font-weight:600;padding:5px 10px;">' + label + ' ' + value + '</span>';
+    return '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px;">'
+      + '<span class="muted" style="font-size:12px;">本档反代渠道</span>'
+      + chip('渠道', enabled + ' / ' + total, 'mid')
+      + chip('账号', accounts, 'off')
+      + chip('自动签到', checkin, checkin ? 'on' : 'off')
+      + chip('合计剩余积分', num(credits), 'ok')
+      + (exhausted ? chip('积分已用完', exhausted, 'err') : '')
+      + '</div>';
+  }
+
+  return { body: body, summary: summary };
 })();
