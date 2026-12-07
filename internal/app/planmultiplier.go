@@ -26,16 +26,55 @@
 // 又一份」的漂移——plan-pricing.js 那套前后端两套价就是这么来的。
 package app
 
-const (
-	// PlanPriceHit 缓存命中输入的分母（元/百万 token）= 锚模型官方峰价
-	//
-	// 不再是「Plan 分项售价 0.05」：那个数已作废（见文件头口径重定）。
-	PlanPriceHit = 1.28 * PlanPeakCacheShare
-	// PlanPriceMiss 缓存未命中输入的分母（元/百万 token）
-	PlanPriceMiss = 1.28
-	// PlanPriceOut 输出的分母（元/百万 token）
-	PlanPriceOut = 5.12
+// 跨模型倍率的分母：锚模型的**峰谷加权**挂牌价（元/百万 token）
+//
+// ## 2026-12-07 修正：分子分母必须同口径
+//
+// 分子来自 priceRuleNoCache，它内部已按 planPeakShare() 做过峰谷加权
+// （见 productquote_payg.go）。而这里的常量原本是纯**峰价** 1.28/5.12/0.0256。
+//
+// 后果：锚模型自己走除法算出来是 0.703，不是 1，只能靠 CrossModelMultiplier
+// 开头的「锚模型特判 return 1」把地基钉住。特判掩盖了这个不一致，并且让
+// **所有其他模型的倍率整体偏大 1/0.703 ≈ 1.42 倍**——用户用包调别的模型，
+// 额度消耗比应有速度快 42%。
+//
+// 现在分母改为「峰价与谷价按真实峰时占比加权」，与分子完全同源：
+// 锚模型自己算出来恰好 1.0，特判变成纯保险（防改价误伤），不再是遮羞布。
+//
+// 之所以仍保留特判：任何人改了 deepseek-flash 的挂牌价（哪怕修错字），
+// 包内额度就会整体漂移；特判让「改价」不可能影响锚模型，代价只是一个 if。
+var (
+	// PlanPriceHit 缓存命中输入的分母
+	PlanPriceHit = anchorBlendedPrice().Cached
+	// PlanPriceMiss 缓存未命中输入的分母
+	PlanPriceMiss = anchorBlendedPrice().Input
+	// PlanPriceOut 输出的分母
+	PlanPriceOut = anchorBlendedPrice().Output
 )
+
+// PlanPeakCacheShare 锚模型缓存命中价 ÷ 未命中价（0.0256/1.28 = 0.02）
+//
+// 单独提出来是因为 1.28*0.02 写成字面量 0.0256 会让「这个数从哪来」
+// 无从追溯；写成比例，改锚模型价时只需改一处。
+const PlanPeakCacheShare = 0.0256 / 1.28
+
+// anchorBlendedPrice 锚模型的峰谷加权挂牌价
+//
+// 与 priceRuleNoCache 内部对任意模型做的事完全一致：取峰价与谷价，
+// 按 planPeakShare()（真实峰时占比，约 20.8%）加权。
+//
+// 用包级变量初始化而不是每次调用现算：分母在整个进程生命周期内只取决于
+// 峰时占比这一个常量，每请求重算一次纯属浪费；若将来峰时占比改为可热调，
+// 这里要改成函数并在配置变更时刷新（届时 CrossModelMultiplier 已经是
+// 热路径，必须注意）。
+func anchorBlendedPrice() PriceRule {
+	w := planPeakShare()
+	return PriceRule{
+		Input:  blendPeakOffpeak(1.28, 0.80, w),
+		Output: blendPeakOffpeak(5.12, 3.20, w),
+		Cached: blendPeakOffpeak(0.0256, 0.0160, w),
+	}
+}
 
 // PlanBaseUnit 包的基准单价（元/百万原始 token）
 //
@@ -62,11 +101,6 @@ const (
 // 它是商品 token_limit 的标定基准（售价 ÷ (本值 × 包倍率) = 应得额度）。
 const PlanBaseUnit = 0.1518
 
-// PlanPeakCacheShare 锚模型缓存命中价 ÷ 未命中价（0.0256/1.28 = 0.02）
-//
-// 单独提出来是因为 1.28*0.02 写成字面量 0.0256 会让「这个数从哪来」
-// 无从追溯；写成比例，改锚模型价时只需改一处。
-const PlanPeakCacheShare = 0.0256 / 1.28
 
 // CrossModelMultiplier 本次请求的三项分项倍率
 //

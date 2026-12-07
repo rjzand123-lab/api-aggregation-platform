@@ -62,27 +62,28 @@ func TestCrossModelMultiplierProRates(t *testing.T) {
 	t.Cleanup(func() { a.DB.Exec("DELETE FROM price_rules WHERE id = ?", id) })
 
 	hit, miss, out := CrossModelMultiplier(a, 0, model)
-	// 2026-12-06 口径重定：分母从虚拟售价 0.05/2.60/8.80 改为
-	// 锚模型官方峰价 0.0256/1.28/5.12（见 planmultiplier.go 文件头）。
-	// 所以期望值 = 该模型价 ÷ 锚模型价：
-	//   命中 0.30/0.0256 = 11.7188
-	//   未命中 9.00/1.28  = 7.0313
-	//   输出 27.00/5.12   = 5.2734
-	if got := roundTo(hit, 2); got != 11.72 {
-		t.Errorf("命中倍率 = %v（2 位 %v），期望 11.72 = 0.30/0.0256", hit, got)
+	// 2026-12-07 口径修正：分母改为锚模型的**峰谷加权**挂牌价。
+	//
+	// 分子（priceRuleNoCache）本来就是加权价，分母若是纯峰价，锚模型自己
+	// 算出来是 0.703 而不是 1，所有其他模型倍率会整体偏大 1.42 倍。
+	//
+	// 新分母（峰时占比 20.83%）：命中 0.018 / 未命中 0.90 / 输出 3.60
+	// 所以期望值 = 该模型价 ÷ 锚模型加权价：
+	//   命中 0.30/0.018 = 16.6667
+	//   未命中 9.00/0.90 = 10.0000
+	//   输出 27.00/3.60  = 7.5000
+	if got := roundTo(hit, 2); got != 16.67 {
+		t.Errorf("命中倍率 = %v（2 位 %v），期望 16.67 = 0.30/0.018", hit, got)
 	}
-	if got := roundTo(miss, 2); got != 7.03 {
-		t.Errorf("未命中倍率 = %v（2 位 %v），期望 7.03 = 9.00/1.28", miss, got)
+	if got := roundTo(miss, 2); got != 10.00 {
+		t.Errorf("未命中倍率 = %v（2 位 %v），期望 10.00 = 9.00/0.90", miss, got)
 	}
-	if got := roundTo(out, 2); got != 5.27 {
-		t.Errorf("输出倍率 = %v（2 位 %v），期望 5.27 = 27.00/5.12", out, got)
+	if got := roundTo(out, 2); got != 7.50 {
+		t.Errorf("输出倍率 = %v（2 位 %v），期望 7.50 = 27.00/3.60", out, got)
 	}
 	// 同时钉住精度：4 位舍入后应恰好是这几个值（防止有人改成 2 位或不舍入）
-	// 0.30/0.0256 = 11.71875，roundTo 的 4 位舍入把它落到 11.7187
-	// （Go 的 math.Round 对 .5 向上，但浮点表示 11.71875 可能略小）。
-	// 这里按实现的实际输出钉住，同时用 2 位断言保证量级正确。
-	if hit != 11.7187 || miss != 7.0313 || out != 5.2734 {
-		t.Errorf("4 位精度倍率 = %v/%v/%v，期望 11.7187/7.0313/5.2734", hit, miss, out)
+	if hit != 16.6667 || miss != 10 || out != 7.5 {
+		t.Errorf("4 位精度倍率 = %v/%v/%v，期望 16.6667/10/7.5", hit, miss, out)
 	}
 }
 
@@ -175,9 +176,9 @@ func TestCrossModelMultiplierProAliasNotOne(t *testing.T) {
 
 	hit, miss, out := CrossModelMultiplier(a, 0, model)
 	// 2026-12-06 分母改为锚模型官方峰价 0.0256/1.28/5.12：
-	//   0.30/0.0256 = 11.72、9.00/1.28 = 7.03、27.00/5.12 = 5.27
-	if roundTo(hit, 2) != 11.72 || roundTo(miss, 2) != 7.03 || roundTo(out, 2) != 5.27 {
-		t.Fatalf("pro 别名倍率 = %v/%v/%v，期望 11.72/7.03/5.27——高价模型不得被锚模型特判吃掉",
+	// 分母为锚模型加权价（2026-12-07）：0.30/0.018 = 16.67、9.00/0.90 = 10、27.00/3.60 = 7.5
+	if roundTo(hit, 2) != 16.67 || roundTo(miss, 2) != 10.00 || roundTo(out, 2) != 7.50 {
+		t.Fatalf("pro 别名倍率 = %v/%v/%v，期望 16.67/10.00/7.50——高价模型不得被锚模型特判吃掉",
 			hit, miss, out)
 	}
 }

@@ -99,10 +99,15 @@
   function cardHTML(p) {
     const stock = +p.stock || 0;
     const out = stock <= 0;
-    // 分项商品（三项非全 0）必须分项列示：只写合计会让「几乎只跑输出」
-    // 的用户按名义额度规划用量，实际产出只有 1.5% 就停（见四档包模板第七节）。
-    // 33.2% 是等价总量口径（只决定算不算用尽），不是用户感受到的量。
-    // 历史商品（三项全 0）保持原样，只显示合计。
+    // ## 2026-12-07 改为单一合计池
+    //
+    // 三项独立扣减会在「命中额度先耗尽」时把包停掉，而此时未命中/输出
+    // 还剩一半以上——重度缓存用户（命中率 96%+）最先撞上这个墙，
+    // 看到「还有 52% 却不能用」。产品决策：不再拆三项，改为单一合计池，
+    // 合计扣完才停。
+    //
+    // 因此商品卡现在**只显示合计**。三项展示代码（partsHTML）保留但
+    // 不再触发：存量已售出的分项包仍需按分项展示剩余量。
     const quota = Q.isParts(p) ? '' : quotaText(p.token_limit);
     const desc = (p.remark || '').trim();
     const cls = ['shop-card'];
@@ -116,7 +121,8 @@
       +   '<span class="cur">¥</span>'
       +   '<span class="num">' + money(p.price_fen) + '</span>'
       + '</div>'
-      + (quota ? '<div class="shop-quota"><b>' + esc(quota) + '</b> token</div>' : '')
+      + (quota ? '<div class="shop-quota"><b>' + esc(quota) + '</b> token'
+          + '<span class="shop-quota-unit">（计费 token）</span></div>' : '')
       + (Q.isParts(p) ? Q.partsHTML(p) : '')
       + (desc ? '<div class="shop-desc">' + esc(desc) + '</div>' : '')
       + '<div class="shop-stock">' + (out ? '已售罄' : '剩余 ' + stock + ' 份') + '</div>'

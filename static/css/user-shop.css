@@ -86,6 +86,10 @@
 
 /* 额度：辅助信息，但比描述重要一档 */
 .shop-quota { font-size: 13px; color: var(--ink-dim); }
+/* 口径标注：token_limit 按「计费 token」标定（未命中 + 输出 + 缓存/10），
+   与用户按官方 API 账单理解的量级一致。不标注的话，从分项口径切过来的
+   用户会以为额度缩水了 6 倍。 */
+.shop-quota-unit { font-size: 11.5px; color: var(--ink-faint); margin-left: 2px; }
 .shop-quota b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* ---------- 分项额度（2026-12-06）----------

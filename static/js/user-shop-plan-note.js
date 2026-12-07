@@ -105,7 +105,9 @@ window.ShopPlanNote = (() => {
 
   /** 完整说明卡片的 HTML */
   function cardHTML(items) {
-    const payg = P ? P.paygPerMillionBilling() : 0;
+    // 用峰价而非峰谷加权价对比：包覆盖全时段（含高峰），拿加权价当基准
+    // 会让包显得比按量贵，那不是同一件事（见 plan-pricing.js 的说明）。
+    const payg = P ? P.paygPerMillionPeak() : 0;
     const calc = window.ShopPlanNoteCalc;
     return '<div class="pn-card">'
       + '<h3>额度包（Token Plan）怎么算的</h3>'
@@ -160,6 +162,7 @@ window.ShopPlanNote = (() => {
     },
     costPerMillionRaw: function () { return P ? P.costPerMillionRaw() : 0; },
     paygPerMillionBilling: function () { return P ? P.paygPerMillionBilling() : 0; },
+    paygPerMillionPeak: function () { return P ? P.paygPerMillionPeak() : 0; },
     billingRatio: function () { return P ? P.billingRatio() : 0; },
   };
 })();

@@ -45,27 +45,19 @@ window.ShopPlanTable = (() => {
    */
   function compare(p) {
     const priceFen = +p.price_fen || 0;
-    const rawTokens = +p.token_limit || 0;
-    const payg = P ? P.paygPerMillionBilling() : 0;
-    const br = P ? P.billingRatio() : 0;
-    if (!priceFen || !rawTokens || !payg || br <= 0) return null;
-    // ## 量纲必须统一（2026-12-06 主代理修正）
+    // ## token_limit 自 2026-12-07 起就是**计费 token**（单一合计池口径）
     //
-    // token_limit 是**原始 token**（三项额度之和的镜像），而 payg 的
-    // 单位是「元/百万**计费** token」。直接相除等于拿米比尺：
-    // 在基准成色下 1 原始 token ≈ 0.205 计费 token，于是初级包被算成
-    // 「多 101% 的量」、最高包被算成「**少 50% 的量**」——后者会让用户
-    // 以为买最高档比按量付还亏，而实际上最高包只是单价更贵（档位更好）。
-    //
-    // 折成计费 token 后再比，量纲才统一。注意结果**因档位而异**：
-    // 初级包（倍率 0.5）比按量便宜，中级及以上（倍率 ≥1.0）比按量贵——
-    // 这不是 bug，档位越高渠道越好、单价本就越高。所以页面文案不能
-    // 一概说「买包更划算」，必须逐档如实展示（见 note 第 4 块脚注）。
-    const billTokens = rawTokens * br;
+    // 历史坑（两次）：① 最初把原始 token 直接除以计费单价，量纲不同，
+    // 最高包被算成「少 50% 的量」；② 修完①后又乘了一次 billingRatio，
+    // 但那时 token_limit 已改成计费 token，等于重复折算，1652 万被算成
+    // 269 万。现在两者都是计费 token，**直接用，不再折算**。
+    const billTokens = +p.token_limit || 0;
+    // 峰价基准：包覆盖全时段使用，对比必须用最贵时段的价格才公平
+    const payg = P ? P.paygPerMillionPeak() : 0;
+    if (!priceFen || !billTokens || !payg) return null;
     const paygTokens = (priceFen / 100) / payg * 1e6;
     return {
       priceFen: priceFen,
-      rawTokens: rawTokens,
       billTokens: billTokens,
       paygTokens: paygTokens,
       diff: billTokens / paygTokens - 1
@@ -107,8 +99,8 @@ window.ShopPlanTable = (() => {
       + '<tbody>' + rows.join('') + '</tbody>'
       + '</table>'
       + '<p class="pn-dim">两边都是「计费额度」（把缓存命中按 1/10 折算后的量），'
-      + '同量纲才可比。用法偏离基准成色（命中 90% / 未命中 8.5% / 输出 1.5%）时，'
-      + '按最先用完的那一项算。</p>';
+      + '同量纲才可比。按量一侧用<b>峰价</b>计算——包覆盖全时段使用，'
+      + '拿含谷价的平均价来比会显得包更贵，那不是同一件事。</p>';
   }
 
   return { tableHTML: tableHTML, compare: compare, yuan: yuan, num: num };

@@ -90,11 +90,58 @@ window.PlanPricingQuota = (() => {
     return Math.round(t / 1e6 * base * mult * 100) / 100;
   }
 
+  /**
+   * 售价 + token 组合相当于按量付费的多少倍
+   *
+   * 从 plan-pricing.js 移来（该文件已到 240 行死线）。语义不变：
+   * ratio < 1 表示比按量便宜；ready=false 时三个数都是 0。
+   */
+  function analyze(priceFen, tokens, paygPerMillion) {
+    const yuan = (+priceFen || 0) / 100;
+    const t = +tokens || 0;
+    const payg = +paygPerMillion || 0;
+    if (!payg || !yuan || !t) {
+      return { ratio: 0, perMillion: 0, paygPerMillion: payg, ready: false };
+    }
+    const perMillion = yuan / (t / 1e6);
+    return { ratio: perMillion / payg, perMillion: perMillion, paygPerMillion: payg, ready: true };
+  }
+
+  /**
+   * 按量付费折合「每百万计费 token」多少钱（**全峰价**）
+   *
+   * ## 为什么对比要用峰价（2026-12-07）
+   *
+   * 包覆盖的是**全时段**使用，用户在高峰期跑也算在包里。而加权价
+   * （峰时仅占约 20.8%）会把包显得「比按量贵」——那不是同一件事。
+   * 用峰价对比才公平：包把最贵时段的成本也锁住了。
+   */
+  function paygPerMillionPeak(basis) {
+    if (!basis || !basis.peak) return 0;
+    const m = missShare(basis);
+    const br = m + basis.outRatio + basis.hit / basis.cacheDiv;
+    if (br <= 0) return 0;
+    const raw = m * basis.peak.input
+      + basis.hit * basis.peak.cached
+      + basis.outRatio * basis.peak.output;
+    return raw / br;
+  }
+
+  /** 未命中占比 = 1 - 命中 - 输出（三项互斥，不能用 1-命中） */
+  function missShare(basis) {
+    if (!basis) return 0;
+    const m = 1 - basis.hit - basis.outRatio;
+    return m > 0 ? m : 0;
+  }
+
   return {
     bind: bind,
     planBaseUnit: planBaseUnit,
     tierMultiplier: tierMultiplier,
     tokensForPrice: tokensForPrice,
-    priceForTokens: priceForTokens
+    priceForTokens: priceForTokens,
+    analyze: analyze,
+    paygPerMillionPeak: paygPerMillionPeak,
+    missShare: missShare
   };
 })();

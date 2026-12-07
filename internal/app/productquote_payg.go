@@ -105,3 +105,46 @@ func (a *App) priceRuleNoCache(sourceID int, model string) *PriceRule {
 	}
 	return pr
 }
+
+// tierPeakUnitPrice 某档位的**峰价**按量单价（元/百万计费 token）
+//
+// ## 为什么需要它（2026-12-07）
+//
+// tierListUnitPrice 返回的是峰谷加权价（峰时约 20.8%）。用它做「包是否
+// 比按量便宜」的判断基准是错的：包覆盖**全时段**，用户在高峰期跑也算
+// 在包里，所以对比必须拿最贵时段的价格。
+//
+// 实测差异：某档位加权价 0.655，峰价 0.931——用加权价判断会把一批
+// 实际上很划算的包判成「比按量贵」。
+//
+// 取该档位每个模型峰价的计费单价，取最高（与 tierListUnitPrice 的
+// 「取最贵」一致：最贵的那个决定用户会不会觉得亏）。
+func (a *App) tierPeakUnitPrice(tier int) float64 {
+	if a == nil || a.DB == nil {
+		return 0
+	}
+	rows, err := a.DB.Query(
+		"SELECT models FROM api_sources WHERE status = 1 AND tier = ?", tier)
+	if err != nil {
+		return 0
+	}
+	best := 0.0
+	for _, row := range rows {
+		for _, model := range jsonStrings(strOf(row, "models")) {
+			pr := a.priceRuleNoCache(0, model)
+			if pr == nil {
+				continue
+			}
+			// 有峰谷价就用峰价，没有则退回挂牌价（此时两者相同）
+			in, out, cache := pr.Input, pr.Output, pr.Cached
+			if pr.HasOffpeak {
+				in, out, cache = pr.PeakInput, pr.PeakOutput, pr.PeakCached
+			}
+			if unit := unitFromPriceRule(in, cache, out); unit > best {
+				best = unit
+			}
+		}
+	}
+	return best
+}
+

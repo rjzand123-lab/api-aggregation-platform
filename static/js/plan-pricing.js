@@ -47,9 +47,12 @@ window.PlanPricing = (() => {
   // 命中率与输出比是「估算假设」而不是「价格」，可以留默认值：
   // 它们是产品决策（需求方指定 90%），不随上游调价变动。
   // 价格则一律没有默认值——没有基准价就算不出钱，见 setBasis。
-  const HIT = 0.90;          // 缓存命中率（后端 planEstimateCacheHit 会覆盖）
-  const OUT_RATIO = 0.0055;  // 输出占输入比例（后端 planEstimateOutputRatio 会覆盖）
-  const CACHE_DIV = 10;      // 缓存按 1/10 计入额度（后端 tokenPlanCacheDivisor 会覆盖）
+  // 兜底默认值：后端 plan_pricing 下发时会被覆盖。必须与 internal/app 的
+  // planEstimateCacheHit(0.93) / planEstimateOutputRatio(0.01) 保持一致，
+  // 否则「后端挂了走兜底」时算出的按量单价是旧口径（曾写成 0.90/0.0055）。
+  const HIT = 0.93;
+  const OUT_RATIO = 0.01;
+  const CACHE_DIV = 10;
 
   // 峰时占比兜底：由后端算好下发（billingPeakHours 实算 = 20.83%）。
   // 拿不到时给 0 —— 即「全按谷价算」，那是最低可能的挂牌价，方向安全。
@@ -173,48 +176,47 @@ window.PlanPricing = (() => {
     return missShare() + basis.outRatio + basis.hit / basis.cacheDiv;
   }
 
-  /** 按量付费折合「每百万计费 token」多少钱（元）；未就绪返回 0 */
+  /** 按量付费折合「每百万计费 token」多少钱（元，峰谷加权）；未就绪返回 0 */
   function paygPerMillionBilling() {
     const br = billingRatio();
     if (br <= 0) return 0;
     return costPerMillionRaw() / br;
   }
 
+  /**
+   * 按量付费折合「每百万计费 token」多少钱（**全峰价**）；未就绪返回 0
+   *
+   * 实现见 plan-pricing-quota.js（本文件已到 240 行死线，移过去是为了
+   * 守住行数纪律，不是因为职责变化）。语义见那边的注释。
+   */
+  function paygPerMillionPeak() {
+    return quota().paygPerMillionPeak(basis);
+  }
+
   // 额度标定（售价 ↔ token）实现在 plan-pricing-quota.js：本文件只做
   // 按量成本折算，加入标定后超 240 行死线。保留同名转发不改调用方。
+  /** 额度模块未加载时的降级实现：一律返回 0，调用方显示「换算依据未加载」 */
+  const NO_QUOTA = {
+    tokensForPrice: () => 0, priceForTokens: () => 0,
+    planBaseUnit: () => 0, tierMultiplier: () => 0, paygPerMillionPeak: () => 0,
+    analyze: () => ({ ratio: 0, perMillion: 0, paygPerMillion: 0, ready: false })
+  };
   let quotaMod = null;
   function quota() {
     if (!quotaMod && window.PlanPricingQuota) {
       quotaMod = window.PlanPricingQuota;
       quotaMod.bind(function () { return basis; });
     }
-    return quotaMod || {
-      tokensForPrice: function () { return 0; },
-      priceForTokens: function () { return 0; },
-      planBaseUnit: function () { return 0; },
-      tierMultiplier: function () { return 0; }
-    };
+    return quotaMod || NO_QUOTA;
   }
-  function tokensForPrice(p, m) { return quota().tokensForPrice(p, m); }
-  function priceForTokens(t, m) { return quota().priceForTokens(t, m); }
-  function planBaseUnit() { return quota().planBaseUnit(); }
-  function tierMultiplier(m) { return quota().tierMultiplier(m); }
+  const tokensForPrice = (p, m) => quota().tokensForPrice(p, m);
+  const priceForTokens = (t, m) => quota().priceForTokens(t, m);
+  const planBaseUnit = () => quota().planBaseUnit();
+  const tierMultiplier = (m) => quota().tierMultiplier(m);
 
-  /**
-   * 这个售价 + token 组合实际相当于按量付费的多少
-   *
-   * @returns {{ratio:number, perMillion:number, paygPerMillion:number, ready:boolean}}
-   *   ratio < 1 表示比按量便宜；ready=false 时三个数都是 0
-   */
+  /** 售价 + token 相当于按量付费的多少（实现在 quota 模块，语义见那边） */
   function analyze(priceFen, tokens) {
-    const payg = paygPerMillionBilling();
-    const yuan = (+priceFen || 0) / 100;
-    const t = +tokens || 0;
-    if (!payg || !yuan || !t) {
-      return { ratio: 0, perMillion: 0, paygPerMillion: payg, ready: false };
-    }
-    const perMillion = yuan / (t / 1e6);
-    return { ratio: perMillion / payg, perMillion: perMillion, paygPerMillion: payg, ready: true };
+    return quota().analyze(priceFen, tokens, paygPerMillionBilling());
   }
 
   return {
@@ -226,6 +228,7 @@ window.PlanPricing = (() => {
     costPerMillionRaw: costPerMillionRaw,
     billingRatio: billingRatio,
     paygPerMillionBilling: paygPerMillionBilling,
+    paygPerMillionPeak: paygPerMillionPeak,
     planBaseUnit: planBaseUnit,
     tierMultiplier: tierMultiplier,
     tokensForPrice: tokensForPrice,
