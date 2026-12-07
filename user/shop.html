@@ -24,7 +24,7 @@
 <!-- 自定义金额充值（余额 TAB 里的输入框 + 提交按钮）。与 tabs 同理独立成文件：
      user-shop.css 管「商品卡长什么样」，它管「一个金额输入框」。 -->
 <link rel="stylesheet" href="/static/css/user-shop-custom.css">
-<link rel="stylesheet" href="/static/css/user-pay-method.css?v=6b687257">
+<link rel="stylesheet" href="/static/css/user-pay-method.css?v=a2f109f9">
 <link rel="stylesheet" href="/static/css/user-shop-plan-note.css?v=924b7696">
 <link rel="stylesheet" href="/static/css/user-shop-relook.css">
 <!-- 购买前的退款条款确认（特殊标注 rn-key/rn-box 在此文件） -->
@@ -89,16 +89,22 @@
      下单后渠道已固定（平台文档：支付渠道在下单时就已确定）。
      平台文档明确建议「不要按 UA 猜，让付款人自己选」。
      须先于 user-shop-page.js（购买时调 PayMethod.choose）。 -->
-<script src="/static/js/user-pay-method.js?v=8ec07c95"></script>
+<script src="/static/js/user-pay-method.js?v=2d9e7526"></script>
 <!-- 建单并拉起支付：接收 PayMethod 给出的方式，建单后弹支付窗 -->
 <script src="/static/js/user-shop-pay-create.js?v=f2c7dbe9"></script>
 <!-- 退款与违规处理：对外文本的唯一来源（摘要与完整内容都从这里拼）。
      放在购买链路之前——购买处要先弹确认，规则正文必须在那时的已经就绪。 -->
-<script src="/static/js/user-refund-rules.js?v=f906306c"></script>
+<script src="/static/js/user-refund-rules.js?v=afae8243"></script>
 <!-- 购买前的 3 秒强制确认（window.ShopNotice）：只对额度包生效，
      余额充值不挂（见 user-shop-buy.js 的 data-kind 分支）。
      依赖 App.modal（common-modal.js）、Api（api.js）、RefundRules（上一行）。 -->
 <script src="/static/js/user-shop-notice.js?v=b948969a"></script>
+<!-- 支付方式弹窗里的那一行退款说明（window.PayRefundNote）。
+     2026-12-07 补：确认弹窗按版本只弹一次，老用户从点「购买」到收银台
+     之间没有任何条款提示，而那一屏才是掏钱的一屏。
+     位置不敏感（user-pay-method.js 只在用户点「购买」时才读它），
+     但必须晚于上一行——它在顶层就要 window.RefundRules.shortHTML()。 -->
+<script src="/static/js/user-pay-refund-note.js?v=544f7788"></script>
 <!-- 点购买的处理（选方式 → 建单 → 弹窗）。2026-12-06 从 user-shop-page.js
      拆出：那边加完渲染兜底后 236 行，超 200 目标线。
      须先于 page 加载——page 只把点击事件委托给它（window.ShopBuy）。

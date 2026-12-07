@@ -129,6 +129,33 @@
   transform: rotate(45deg);
 }
 
+/* ---------- 支付前的退款说明（一行，不滚动） ----------
+   放在「去支付」按钮上方：用户在这一屏才真正掏钱，规则必须在这里出现一次，
+   而不是只藏在上一屏的确认弹窗里（确认弹窗按版本只弹一次，老用户早就
+   不再看到了）。字号取 12.5px 与 .pm-opt-desc 同档，属于「辅助说明」
+   而非「正文」；颜色用 --ink-dim 而不是 --ink-faint——它是要被读的条款，
+   不能降权到读不清（conventions.md 对比度底线）。 */
+.pm-refund {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  background: rgba(var(--amber-rgb), .06);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+.pm-refund .rn-short { margin: 0; }
+.pm-refund .rn-key { color: var(--ink); font-weight: 700; }
+/* 「查看完整规则」是行内链接，跟在这一句后面，不单独占一行 */
+.pm-refund .pm-refund-more {
+  display: inline-block;
+  margin-left: 4px;
+  color: var(--teal);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pm-opt { transition: none; }
 }

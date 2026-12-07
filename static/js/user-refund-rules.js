@@ -49,6 +49,28 @@ window.RefundRules = (() => {
       + '</div>';
   }
 
+  /**
+   * 支付前那一屏用的极简摘要（一句话，不滚动）
+   *
+   * ## 为什么还要单独一份
+   *
+   * 支付方式弹窗是用户**真正掏钱的那一屏**，空间只够一行。
+   * 把 summaryHTML 搬过去会把弹窗撑到需要滚动，而滚动区里的条款
+   * 在手机上等于没写（用户不会去滚）。
+   *
+   * ## 与 summaryHTML 的关系
+   *
+   * 三档结论与「人工审核」这句是 summaryHTML 的子集，**不是新口径**：
+   * 两份都在本文件里，改规则只改这一处。若哪天要改这三档的措辞，
+   * 两处一起改——它们本来就说的是同一件事。
+   */
+  function shortHTML() {
+    return '<p class="rn-short">'
+      + key('完全没用过') + '可全额退，' + key('用过一部分') + '只退未使用部分；'
+      + key('用完或过期') + '不退。退款由人工审核，' + key('不会自动打款') + '。'
+      + '</p>';
+  }
+
   /** 完整规则（用户点「查看完整内容」时展示；滚动区里读） */
   function fullHTML() {
     return '<div class="rn-full">'
@@ -103,5 +125,5 @@ window.RefundRules = (() => {
       + '</div>';
   }
 
-  return { VERSION, NOTICE_ID, summaryHTML, fullHTML };
+  return { VERSION, NOTICE_ID, summaryHTML, shortHTML, fullHTML };
 })();

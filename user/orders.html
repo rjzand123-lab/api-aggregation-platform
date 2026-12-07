@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="/static/css/form-floating-label-compat.css">
 <link rel="stylesheet" href="/static/css/app.css?v=3">
 <link rel="stylesheet" href="/static/css/user-orders.css">
-<link rel="stylesheet" href="/static/css/user-pay-method.css?v=6b687257">
+<link rel="stylesheet" href="/static/css/user-pay-method.css?v=a2f109f9">
 <link rel="stylesheet" href="/static/css/mobile.css">
 <link rel="stylesheet" href="/static/css/mobile-content.css">
 </head>
@@ -63,9 +63,17 @@
 <script src="/static/js/user-pay-options.js?v=d23671c8"></script>
 <!-- 渲染是纯函数模块，必须先于主控 -->
 <script src="/static/js/user-orders-render.js?v=0d5e67cd"></script>
+<!-- 续付也是「买额度包」，掏钱前同样要有退款提示（2026-12-07）。
+     规则正文唯一来源 user-refund-rules.js；ShopNotice 只提供「查看完整规则」
+     的只读弹窗；PayRefundNote 负责把两者接进支付方式弹窗。
+     顺序不可换：notice 在顶层读 RefundRules.VERSION（拿不到就整块抛错），
+     refund-note 必须早于 user-pay-method.js（后者拼弹窗时要读它）。 -->
+<script src="/static/js/user-refund-rules.js?v=afae8243"></script>
+<script src="/static/js/user-shop-notice.js?v=b948969a"></script>
+<script src="/static/js/user-pay-refund-note.js?v=544f7788"></script>
 <!-- 续付同样要选支付方式（扫码 / 拉起 App）：app_type 是下单参数，
      续付本质是重新建一笔，所以必须先选再建单。 -->
-<script src="/static/js/user-pay-method.js?v=8ec07c95"></script>
+<script src="/static/js/user-pay-method.js?v=2d9e7526"></script>
 <script src="/static/js/user-orders.js?v=0ca3d135"></script>
 <script src="/static/js/table-scroll.js?v=2a91b53d"></script>
 </body>

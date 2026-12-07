@@ -125,7 +125,12 @@ window.DashboardCharts = (() => {
         // 用户名同样来自数据库，先转义再拼 HTML
         label: T(u.username),
         value: (+u.ok_n || 0) + (+u.fail_n || 0),
-        sub: `成 ${+u.ok_n} · 败 ${+u.fail_n} · ${MiniChart.num(u.tok)} tok`,
+        // 两个数都要标出来（2026-12-07）：
+        //   billed = 计费 token（扣额度包用的那个数，未命中 + 输出 + 缓存/10）
+        //   tok    = 原始 token（prompt + completion，用户直觉里的「我发了多少」）
+        // 只显示后者会让管理员以为免费用户超额用了额度——实测缓存命中 90%+
+        // 时两者差 5-6 倍，看上去像 2700 万 vs 1000 万额度，其实只用了 450 万。
+        sub: `成 ${+u.ok_n} · 败 ${+u.fail_n} · 计费 ${MiniChart.num(u.billed)} · 原始 ${MiniChart.num(u.tok)} tok`,
         color: +u.fail_n > 0 ? MiniChart.cssv('--amber', '#f0b45b') : MiniChart.cssv('--ok', '#4fd69a'),
       })),
       fmt: MiniChart.num,

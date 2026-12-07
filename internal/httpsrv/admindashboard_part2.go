@@ -84,10 +84,27 @@ func (s *Server) dashSourcesToday(day string, limit int) []map[string]any {
 // 这是原先没有的视图。user_id=0 是未绑定用户的超级密钥，
 // 单列出来显示为「超级密钥」而不是伪装成某个用户。
 func (s *Server) dashUsersToday(day string, limit int) []map[string]any {
+	// billed（计费 token）与 tok（原始 token）必须分开给（2026-12-07）。
+	//
+	// 需求方看到「免费用户每天 1000 万额度，这个用户却用了 2000 多万」，
+	// 实际上那个 2000 多万是**原始 token**（prompt + completion），而额度包
+	// 扣的是**计费 token**：未命中 + 输出 + 缓存/10（见 app/billing_tokens.go
+	// 的 PlanTokens）。实测画像缓存命中 90%+ 时两者差 5-6 倍，
+	// 于是「额度 1000 万 / 用量 2700 万」看上去像超额，其实只用了 450 万。
+	//
+	// 只给一个数就必然被读错：管理员按它判断「是不是漏了限额」，结论会完全相反。
+	// 所以两个都给，前端两个都标出来。
+	//
+	// 注意 SQL 里的折算只在**锚模型口径**（倍率 1/1/1）下与扣减逐 token 相等；
+	// 跨模型倍率无法在日汇总表里还原（表上只按「日期×用户×源」聚合）。
+	// 因此它是「量级参考」，权威值仍是额度包的 token_used（见用户详情）。
 	rows, _ := s.App.DB.Query(
 		`SELECT u.user_id uid, COALESCE(us.username,'') username,
 		        COALESCE(SUM(u.ok_n),0) ok_n, COALESCE(SUM(u.fail_n),0) fail_n,
-		        COALESCE(SUM(u.prompt_tokens + u.completion_tokens),0) tok
+		        COALESCE(SUM(u.prompt_tokens + u.completion_tokens),0) tok,
+		        COALESCE(SUM(u.completion_tokens
+		                    + GREATEST(u.prompt_tokens - u.cached_tokens, 0)
+		                    + FLOOR(u.cached_tokens / 10)),0) billed
 		 FROM usage_daily u LEFT JOIN users us ON us.id = u.user_id
 		 WHERE u.day = ?
 		 GROUP BY u.user_id, us.username
@@ -104,6 +121,7 @@ func (s *Server) dashUsersToday(day string, limit int) []map[string]any {
 			"ok_n":     intOfAny(row, "ok_n"),
 			"fail_n":   intOfAny(row, "fail_n"),
 			"tok":      intOfAny(row, "tok"),
+			"billed":   intOfAny(row, "billed"),
 		})
 	}
 	return out

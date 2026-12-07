@@ -53,7 +53,14 @@ window.OverviewHero = (function () {
       ${kpi('teal', ICO.bolt, '今日请求', fmt(me.used_today), '网关已处理次数')}
       ${/* 总 Token 卡片只显示总数（2026-11-24）：分项已挪到右侧命中率卡片， */
         /* 这里再重复一遍「输入/输出」就与那张卡片内容重叠，属于冗余。 */ ''}
-      ${kpi('teal', ICO.tok, '今日总 Token', MiniChart.num(me.today_tokens), '今日累计消耗')}
+      ${/* 两个口径都摆出来（2026-12-07）：免费用户每天 1000 万额度是
+           「计费 token」，而他直觉里的「我用了多少」是原始输入+输出。
+           实测缓存命中 90%+ 时后者是前者的 5-6 倍，只给原始量会让人以为
+           额度被超用了。计费口径放在脚注，因为额度是按它扣的。 */ ''}
+      ${kpi('teal', ICO.tok, '今日总 Token', MiniChart.num(me.today_tokens),
+        me.today_billed == null
+          ? '今日累计消耗'
+          : '原始输入+输出 · 计费 <b>' + MiniChart.num(me.today_billed) + '</b>')}
       ${selfUse ? '' : kpi('', ICO.wallet, '今日消费', money(me.today_spent), '按实际扣费统计')}
       ${/* 命中率卡片：大字命中率，下面三项 token 明细。 */
         /* 卡片宽度有限，用「命中 / 未命中 / 输出」三个短标签； */

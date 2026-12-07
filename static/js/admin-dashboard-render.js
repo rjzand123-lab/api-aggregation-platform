@@ -100,7 +100,11 @@ window.DashboardRender = (() => {
       </div>
       <div class="dx-grid even">
         <section class="dx-card">
-          <div class="dx-card-h"><div class="dx-card-t">今日各用户用量</div><span class="dx-card-s">按请求次数排序 · 分别统计成功/失败</span></div>
+          <!-- 「计费 / 原始」两个口径必须写在标题上（2026-12-07）：
+               条形长度是请求次数，脚注给 token。免费用户每天 1000 万额度，
+               而脚注的「原始 token」常是它的 5-6 倍（缓存命中按 1/10 折算，
+               见 app/billing_tokens.go），不标口径会被读成「超额用了额度」。 -->
+          <div class="dx-card-h"><div class="dx-card-t">今日各用户用量</div><span class="dx-card-s">按请求次数排序 · 计费 token 扣额度，原始 token = 输入+输出</span></div>
           <div id="dx-users"></div>
         </section>
       </div>`;

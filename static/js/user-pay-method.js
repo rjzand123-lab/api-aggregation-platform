@@ -73,11 +73,9 @@ window.PayMethod = (() => {
     },
   ];
 
-  /**
-   * 商品名末尾的「尾巴价格」（后台常把名字填成「初级包·9.8元」）。
-   * 只认 `¥数字` 与 `数字元` 两种结尾；写成「结尾有数字就砍」会把
-   * 「·10 次」「·V2」这类名字砍残。
-   */
+  // 商品名末尾的「尾巴价格」（后台常把名字填成「初级包·9.8元」）。
+  // 只认 `¥数字` 与 `数字元` 两种结尾；写成「结尾有数字就砍」会把
+  // 「·10 次」「·V2」这类名字砍残。
   const TRAILING_PRICE = /[\s·・|,，\-—_]*([¥￥]\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*元)$/;
 
   /**
@@ -160,6 +158,7 @@ window.PayMethod = (() => {
       + '<div class="pm-list" role="radiogroup" aria-label="支付方式">'
       + OPTIONS.map(x => optionHTML(x, cur)).join('')
       + '</div>'
+      + (window.PayRefundNote ? window.PayRefundNote.html() : '') // 退款说明，见该模块
       + '<p class="hint" style="margin:10px 0 0;">选好后会立即创建订单并跳转支付宝。</p>'
       + '<div class="modal-actions">'
       + '<button type="button" class="btn ghost" data-close>取消</button>'
@@ -184,6 +183,8 @@ window.PayMethod = (() => {
       });
     });
 
+    // 「查看完整规则」的绑定交给独立模块（它自己知道怎么降级）
+    if (window.PayRefundNote) window.PayRefundNote.bind(root);
     const go = root.querySelector('#pm-go');
     if (go) {
       go.addEventListener('click', () => {
