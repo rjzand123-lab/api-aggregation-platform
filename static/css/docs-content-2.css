@@ -18,8 +18,8 @@
 }
 .doc-feat {
   display: flex;
-  gap: 13px;
-  padding: 20px 18px;
+  gap: 12px;
+  padding: 24px 24px;
   background: var(--panel);
   transition: background .2s;
 }
@@ -33,10 +33,10 @@
   place-items: center;
   border: 1px solid rgba(var(--amber-rgb), .22);
   background: rgba(var(--amber-rgb), .08);
-  color: var(--amber);
+  color: var(--amber-text);
 }
-.doc-feat h3 { margin: 0; font-size: 13.5px; font-weight: 700; }
-.doc-feat p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.7; color: var(--ink-dim); }
+.doc-feat h3 { margin: 0; font-size: 13px; font-weight: 700; }
+.doc-feat p { margin: 8px 0 0; font-size: 13px; line-height: 1.7; color: var(--ink-dim); }
 
 /* ---------- FAQ：细线分隔，不套卡片 ---------- */
 .doc-faq-item {
@@ -48,7 +48,7 @@
   cursor: pointer;
   list-style: none;
   padding: 16px 2px;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ink);
   display: flex;
@@ -58,11 +58,11 @@
   transition: color .15s;
 }
 .doc-faq-item summary::-webkit-details-marker { display: none; }
-.doc-faq-item summary:hover { color: var(--amber); }
+.doc-faq-item summary:hover { color: var(--amber-text); }
 .doc-faq-item summary::after {
   content: "+";
   font-family: var(--mono);
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 400;
   color: var(--ink-faint);
   flex: none;
@@ -70,7 +70,7 @@
 }
 .doc-faq-item[open] summary::after { content: "−"; color: var(--amber); }
 .doc-faq-body {
-  padding: 0 2px 18px;
+  padding: 0 2px 24px;
   font-size: 13px;
   line-height: 1.9;
   color: var(--ink-dim);
@@ -79,12 +79,12 @@
 
 /* ---------- 表单式空状态 / 加载态 ---------- */
 .doc-empty {
-  padding: 22px 16px;
+  padding: 24px 16px;
   text-align: center;
   font-size: 13px;
   color: var(--ink-faint);
   border: 1px dashed var(--line);
-  border-radius: 9px;
+  border-radius: 8px;
 }
 
 /* ---------- 响应式 ---------- */
@@ -97,8 +97,8 @@
   /* 价格表窄屏横向滚动，列宽不被挤压 */
   .doc-price-scroll { overflow-x: auto; }
   .doc-price-table { min-width: 480px; }
-  .doc-peak-col { flex-direction: column; align-items: flex-start; gap: 3px; }
-  .doc-peak-cols { gap: 10px; }
+  .doc-peak-col { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .doc-peak-cols { gap: 12px; }
 }
 
 /* ---------- 代码块（接入方式章节） ---------- */
@@ -108,32 +108,32 @@
 .doc-code {
   background: #0d1119;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   overflow: hidden;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 .doc-code:last-child { margin-bottom: 0; }
 .doc-code-bar {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 9px 13px;
+  gap: 8px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line-soft);
   background: #0f141b;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 13px;
   color: var(--ink-dim);
   letter-spacing: .02em;
 }
-.doc-code-body { padding: 14px 15px; overflow-x: auto; }
+.doc-code-body { padding: 16px 16px; overflow-x: auto; }
 .doc-code-body pre {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.75;
   color: #b7c4d4;
   white-space: pre;
   tab-size: 2;
 }
 .doc-code-body .cm { color: #6b7a8f; }
-.doc-code-body .kw { color: var(--teal); }
-.doc-code-body .st { color: var(--amber); }
+.doc-code-body .kw { color: var(--teal-text); }
+.doc-code-body .st { color: var(--amber-text); }

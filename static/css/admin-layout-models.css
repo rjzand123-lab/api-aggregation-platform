@@ -17,14 +17,14 @@
    而本块定义的是 .src-tab.active，且 .src-tabs 已由 admin-source-tabs.css
    提供（该文件只在 yqapi/sources.html 加载）。2026-12-07 拆分时原样保留，
    是否删除走 code-review 授权流程，不在这里顺手删。 */
-.src-tabs { display: flex; gap: 4px; margin: 10px 0 4px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
-.src-tab { appearance: none; border: none; background: none; padding: 8px 14px; font-size: 13px; cursor: pointer;
-  color: var(--ink-dim); border-bottom: 2px solid transparent; margin-bottom: -1px; border-radius: 6px 6px 0 0; }
+.src-tabs { display: flex; gap: 4px; margin: 12px 0 4px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+.src-tab { appearance: none; border: none; background: none; padding: 8px 16px; font-size: 13px; cursor: pointer;
+  color: var(--ink-dim); border-bottom: 2px solid transparent; margin-bottom: -1px; border-radius: 8px 8px 0 0; }
 .src-tab:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .src-tab.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent, #6ea8fe); }
 
 /* ---------- 模型列表固定区域 ---------- */
-.models-box { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); padding: 6px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
+.models-box { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); padding: 8px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
 /* 模型行（2026-11-25：支持折叠展开）
    ------------------------------------------------------------
    flex-wrap 让展开后的 .mi-meta（flex-basis:100%）自然折到第二行；
@@ -34,22 +34,22 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 5px 8px;
-  border-radius: 6px;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 8px;
   background: var(--panel);
   border: 1px solid var(--line-soft);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .model-item:hover { border-color: var(--line); }
-.model-item .mi-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; color: var(--ink); }
+.model-item .mi-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 13px; color: var(--ink); }
 
 /* 模型积分倍率（反代渠道）：越低越便宜，x0 = 当前免费 */
-.model-item .mi-mult { flex: none; font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border-radius: 4px;
+.model-item .mi-mult { flex: none; font-family: var(--mono); font-size: 13px; padding: 1px 4px; border-radius: 4px;
   background: color-mix(in srgb, var(--accent, #6ea8fe) 18%, transparent); color: var(--ink); white-space: nowrap; }
 
 
-.model-item .mi-on, .model-item .mi-vis { display: flex; align-items: center; gap: 4px; color: var(--ink-dim); font-size: 11.5px; white-space: nowrap; }
+.model-item .mi-on, .model-item .mi-vis { display: flex; align-items: center; gap: 4px; color: var(--ink-dim); font-size: 13px; white-space: nowrap; }
 .model-item input[type=checkbox] { width: auto; accent-color: var(--amber); margin: 0; }
 /* 模型标签区：紧凑标签 + 可展开的高级设置
    ============================================================
@@ -78,8 +78,8 @@
 /* 能力徽标（收起态只读展示） */
 .model-item .mi-tags { display: flex; align-items: center; gap: 4px; flex: none; flex-wrap: nowrap; }
 .model-item .mi-tag {
-  font-size: 10.5px;
-  padding: 1px 6px;
+  font-size: 13px;
+  padding: 1px 8px;
   border-radius: 999px;
   white-space: nowrap;
   color: var(--ink-faint);
@@ -89,7 +89,7 @@
 }
 /* 已开启的能力用点缀色（与项目主色一致，不用纯白以免整行太花） */
 .model-item .mi-tag.on {
-  color: var(--amber);
+  color: var(--amber-text);
   background: rgba(var(--amber-rgb),.12);
   border-color: rgba(var(--amber-rgb),.28);
 }
@@ -117,12 +117,12 @@
   color: var(--ink-faint);
   background: transparent;
   border: 1px solid var(--line-soft);
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: pointer;
   transition: color .15s, border-color .15s, background .15s, transform .2s;
 }
-.model-item .mi-expand:hover { color: var(--amber); border-color: rgba(var(--amber-rgb),.45); background: rgba(var(--amber-rgb),.08); }
-.model-item.mi-open .mi-expand { color: var(--amber); border-color: rgba(var(--amber-rgb),.45); transform: rotate(45deg); }
+.model-item .mi-expand:hover { color: var(--amber-text); border-color: rgba(var(--amber-rgb),.45); background: rgba(var(--amber-rgb),.08); }
+.model-item.mi-open .mi-expand { color: var(--amber-text); border-color: rgba(var(--amber-rgb),.45); transform: rotate(45deg); }
 
 /* 高级设置区：默认收起 */
 .model-item .mi-meta {
@@ -131,10 +131,10 @@
   flex-direction: column;
   gap: 8px;
   margin-top: 8px;
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px dashed var(--line-soft);
   color: var(--ink-dim);
-  font-size: 11px;
+  font-size: 13px;
 }
 .model-item.mi-open .mi-meta { display: flex; }
 
@@ -151,14 +151,14 @@
 .model-item .mi-meta-label {
   flex: none;
   width: 42px;
-  font-size: 10.5px;
+  font-size: 13px;
   color: var(--ink-faint);
   letter-spacing: .02em;
   text-align: right;
   white-space: nowrap;
 }
 
-.model-item .mi-meta label { display: flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; }
+.model-item .mi-meta label { display: flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
 .model-item .mi-meta label:hover { color: var(--ink); }
 /* 能力字段（浮动标签）统一基准宽度 */
 .model-item .mi-meta .flabel { width: 116px; flex: 0 0 116px; }
@@ -174,20 +174,20 @@
   flex: 0 0 108px;
   height: 38px;
   padding: 0 24px 0 8px;
-  font-size: 11px;
+  font-size: 13px;
   background-color: var(--bg-2);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 8px;
   box-sizing: border-box;
 }
-.model-item .mi-meta .mi-speed { font-family: var(--mono); font-size: 10.5px; color: var(--ok); background: rgba(var(--ok-rgb),.15); padding: 1px 6px; border-radius: 999px; }
+.model-item .mi-meta .mi-speed { font-family: var(--mono); font-size: 13px; color: var(--ok-text); background: rgba(var(--ok-rgb),.15); padding: 1px 8px; border-radius: 999px; }
 /* 参考分输入框（在 .flabel 浮动标签内）
    ------------------------------------------------------------
    2026-11-25 修复：原来写死 padding:1px 5px，而它外面的 .flabel
    标签是绝对定位在框内顶部的 —— 1px 的上内边距让文字紧贴边框，
    标签直接压在数字上。这里去掉 padding，交给 .flabel 统一给留白；
    只保留视觉样式（等宽字体/颜色/边框）。 */
-.model-item .mi-meta .mi-ref-input { width: 52px; font-family: var(--mono); font-size: 10.5px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 6px; }
+.model-item .mi-meta .mi-ref-input { width: 52px; font-family: var(--mono); font-size: 13px; color: var(--mid); background: rgba(var(--mid-rgb),.10); border: 1px solid rgba(var(--mid-rgb),.35); border-radius: 8px; }
 .model-item .mi-meta .mi-ref-input::placeholder { color: var(--ink-dim); opacity: .6; }
 .model-item .mi-meta .mi-ref-input:focus { outline: none; border-color: var(--mid); background: rgba(var(--mid-rgb),.18); }

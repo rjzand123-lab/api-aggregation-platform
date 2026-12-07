@@ -10,15 +10,15 @@
   /* 2026-11-28：末列从 auto auto 扩成 auto auto auto，容纳新增的「启停」按钮 */
   display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto auto;
   gap: 8px; align-items: center; margin: 0 0 8px;
-  padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 9px;
+  padding: 8px 12px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px;
 }
 /* 显式行/列：账号标签独占第二行；不写死位置的话自动排布会把「启用/删除」挤到下一行 */
 .modal-src .skey-row .skey-note { grid-column: 1; grid-row: 1; width: 100%; }
-.modal-src .skey-row .skey-val { grid-column: 2; grid-row: 1; width: 100%; font-family: var(--mono); font-size: 11.5px; }
+.modal-src .skey-row .skey-val { grid-column: 2; grid-row: 1; width: 100%; font-family: var(--mono); font-size: 13px; }
 .modal-src .skey-row .skey-en {
   grid-column: 3; grid-row: 1;
-  display: inline-flex; align-items: center; gap: 5px; margin: 0;
-  font-size: 11.5px; color: var(--ink-dim); white-space: nowrap; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; margin: 0;
+  font-size: 13px; color: var(--ink-dim); white-space: nowrap; cursor: pointer;
 }
 .modal-src .skey-row .skey-en input { width: 14px; height: 14px; margin: 0; accent-color: var(--amber); }
 .modal-src .skey-row .skey-toggle { grid-column: 4; grid-row: 1; white-space: nowrap; }
@@ -33,16 +33,16 @@
    避免一大串 JSON 挤在同一行时看不出是哪个账号、还剩多少积分（空内容由 JS 整块隐藏） */
 .modal-src .skey-row .skey-meta {
   grid-column: 1 / -1; grid-row: 2;
-  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
 }
 .modal-src .skey-row .skey-acc,
 .modal-src .skey-row .skey-credit {
-  font-family: var(--mono); font-size: 11.5px; color: var(--ink-dim);
-  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 6px;
+  font-family: var(--mono); font-size: 13px; color: var(--ink-dim);
+  background: var(--panel); border: 1px solid var(--line-soft); border-radius: 8px;
   padding: 1px 8px; line-height: 1.7; word-break: break-all;
 }
 /* 「账号凭据」区顶部的一键签到（全部账号） */
-.modal-src .skey-bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 2px 0 6px; }
+.modal-src .skey-bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 2px 0 8px; }
 .modal-src .skey-bulk .hint { margin: 0; }
 
 /* 账号行「最近签到时间」（2026-11-23 需求第 2 条）
@@ -52,10 +52,10 @@
      · 已签到 → 绿色徽标（一眼确认「今天签过了」）
      · 未签到 → 橙色徽标（该签没签，需要处理） */
 .modal-src .skey-checkin {
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.7;
   padding: 1px 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   white-space: nowrap;
   font-family: var(--mono);
   color: var(--ink-dim);
@@ -63,12 +63,12 @@
   border: 1px solid rgba(var(--mid-rgb), .2);
 }
 .modal-src .skey-checkin[data-signed="1"] {
-  color: var(--ok);
+  color: var(--ok-text);
   background: rgba(var(--ok-rgb), .1);
   border-color: rgba(var(--ok-rgb), .28);
 }
 .modal-src .skey-checkin[data-signed="0"] {
-  color: var(--amber);
+  color: var(--amber-text);
   background: rgba(var(--amber-rgb), .1);
   border-color: rgba(var(--amber-rgb), .3);
 }
@@ -84,10 +84,10 @@
      off      灰   已停用
    底色用半透明 + 细边框（液态毛玻璃），与签到徽标保持同一视觉语言。 */
 .modal-src .skey-health {
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.7;
   padding: 1px 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   white-space: nowrap;
   font-family: var(--mono);
   cursor: help;
@@ -96,24 +96,24 @@
   border: 1px solid rgba(var(--mid-rgb), .2);
 }
 .modal-src .skey-health[data-health="ok"] {
-  color: var(--ok);
+  color: var(--ok-text);
   background: rgba(var(--ok-rgb), .1);
   border-color: rgba(var(--ok-rgb), .28);
 }
 .modal-src .skey-health[data-health="cooling"] {
-  color: var(--amber);
+  color: var(--amber-text);
   background: rgba(var(--amber-rgb), .1);
   border-color: rgba(var(--amber-rgb), .3);
 }
 .modal-src .skey-health[data-health="quota"] {
-  color: var(--red);
+  color: var(--red-text);
   background: rgba(var(--red-rgb), .1);
   border-color: rgba(var(--red-rgb), .3);
 }
 /* 积分用完：与「额度耗尽」同为红色告警（都是「现在用不了、等到某时刻」），
    但用虚线边框区分来源——额度耗尽来自上游拒绝，积分用完来自余额为 0。 */
 .modal-src .skey-health[data-health="ncredit"] {
-  color: var(--red);
+  color: var(--red-text);
   background: rgba(var(--red-rgb), .1);
   border: 1px dashed rgba(var(--red-rgb), .45);
 }
@@ -123,7 +123,7 @@
   border-color: rgba(var(--mid-rgb), .3);
 }
 .modal-src .skey-health[data-health="degraded"] {
-  color: var(--red);
+  color: var(--red-text);
   background: rgba(var(--red-rgb), .06);
   border-color: rgba(var(--red-rgb), .22);
 }
@@ -134,23 +134,23 @@
 }
 
 /* ---------- 模型工具栏与列表 ---------- */
-.mtool { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.mtool { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .mtool input { flex: 1 1 260px; min-width: 180px; }
 .modal-src .models-box {
-  max-height: 268px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
-  padding: 8px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 9px;
+  max-height: 268px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+  padding: 8px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px;
 }
 .modal-src .model-item {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
-  padding: 7px 10px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: 8px;
-  font-size: 12px; transition: border-color .15s;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  padding: 8px 12px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: 8px;
+  font-size: 13px; transition: border-color .15s;
 }
 .modal-src .model-item:hover { border-color: var(--line); }
 .modal-src .model-item .mi-on { flex: none; }
-.modal-src .model-item .mi-name { flex: 1 1 200px; min-width: 0; font-size: 11.5px; }
+.modal-src .model-item .mi-name { flex: 1 1 200px; min-width: 0; font-size: 13px; }
 .modal-src .model-item .mi-meta {
-  flex: 1 1 100%; justify-content: flex-end; gap: 10px;
-  padding-top: 6px; border-top: 1px dashed var(--line-soft);
+  flex: 1 1 100%; justify-content: flex-end; gap: 12px;
+  padding-top: 8px; border-top: 1px dashed var(--line-soft);
 }
 /* 勾选项（免费/图片/编程/聊天）的文字字号。
    ------------------------------------------------------------
@@ -161,11 +161,11 @@
    现在把范围收窄到勾选项：勾选项是 `label > input[type=checkbox]` 结构，
    浮动标签是 `input + label` 结构，用 :has(> input[type=checkbox])
    精确区分两者。 */
-.modal-src .model-item .mi-meta label:has(> input[type="checkbox"]) { font-size: 11px; }
+.modal-src .model-item .mi-meta label:has(> input[type="checkbox"]) { font-size: 13px; }
 .modal-src .model-item input[type="text"] { width: 56px; }
 
 /* ---------- 页脚按钮 ---------- */
-.modal-src .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.modal-src .modal-actions { display: flex; gap: 12px; justify-content: flex-end; }
 .modal-src .modal-actions .btn.primary { min-width: 92px; }
 
 /* ---------- 窄屏 ---------- */
@@ -173,7 +173,7 @@
   .fgrid { grid-template-columns: minmax(0, 1fr); }
   .modal-src .skey-row { grid-template-columns: minmax(0, 1fr) auto auto; }
   .modal-src .skey-row .skey-note { grid-column: 1 / -1; }
-  .modal-src > .modal-head { padding: 16px 18px 0; }
-  .modal-src > .modal-body { padding: 2px 18px 8px; }
-  .modal-src > .modal-foot { padding: 12px 18px 16px; }
+  .modal-src > .modal-head { padding: 16px 24px 0; }
+  .modal-src > .modal-body { padding: 2px 24px 8px; }
+  .modal-src > .modal-foot { padding: 12px 24px 16px; }
 }

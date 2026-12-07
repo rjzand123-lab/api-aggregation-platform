@@ -9,94 +9,94 @@
    比左右分栏更像「一屏说清这是什么」，也避免右栏空着或塞冗余内容。
    max-width 收到 860px：单栏正文行宽超过这个值会开始难读。 */
 .hero { position: relative; max-width: 860px; margin: 0 auto; padding: 96px 24px 56px; text-align: left; }
-.hero-tag { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--teal); border: 1px solid rgba(var(--teal-rgb),.28); background: rgba(var(--teal-rgb),.07); padding: 5px 12px; border-radius: 999px; letter-spacing: .06em; margin-bottom: 22px; }
+.hero-tag { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 13px; color: var(--teal-text); border: 1px solid rgba(var(--teal-rgb),.28); background: rgba(var(--teal-rgb),.07); padding: 4px 12px; border-radius: 999px; letter-spacing: .06em; margin-bottom: 24px; }
 .hero-tag .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: pulse 2.2s ease-in-out infinite; }
 @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
 .hero h1 { font-size: clamp(34px, 4.6vw, 54px); line-height: 1.16; font-weight: 800; letter-spacing: -.015em; }
-.hero h1 .accent { color: var(--amber); } .hero h1 .accent2 { color: var(--teal); }
-.hero-sub { margin-top: 18px; color: var(--ink-dim); font-size: 15.5px; max-width: 640px; }
-.hero-sub code { font-family: var(--mono); font-size: 13px; color: var(--amber); background: rgba(var(--amber-rgb),.09); padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(var(--amber-rgb),.2); }
-.hero-cta { margin-top: 30px; display: flex; gap: 12px; flex-wrap: wrap; }
-.hero-meta { margin-top: 26px; display: flex; gap: 26px; color: var(--ink-faint); font-size: 12px; font-family: var(--mono); }
+.hero h1 .accent { color: var(--amber-text); } .hero h1 .accent2 { color: var(--teal-text); }
+.hero-sub { margin-top: 24px; color: var(--ink-dim); font-size: 17px; max-width: 640px; }
+.hero-sub code { font-family: var(--mono); font-size: 13px; color: var(--amber-text); background: rgba(var(--amber-rgb),.09); padding: 1px 8px; border-radius: 4px; border: 1px solid rgba(var(--amber-rgb),.2); }
+.hero-cta { margin-top: 32px; display: flex; gap: 12px; flex-wrap: wrap; }
+.hero-meta { margin-top: 24px; display: flex; gap: 24px; color: var(--ink-faint); font-size: 13px; font-family: var(--mono); }
 .hero-meta b { color: var(--ink-dim); font-weight: 600; }
-.hero-api { margin-top: 24px; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 10px; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 10px 14px; }
-.hero-api-label { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; color: var(--ink-faint); }
-.hero-api-url { font-family: var(--mono); font-size: 13.5px; color: var(--teal); background: rgba(var(--teal-rgb),.07); border: 1px solid rgba(var(--teal-rgb),.22); padding: 4px 10px; border-radius: 7px; }
-.hero-api-copy { font-size: 12px; color: var(--ink-dim); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 4px 12px; cursor: pointer; transition: color .15s, border-color .15s; }
-.hero-api-copy:hover { color: var(--amber); border-color: rgba(var(--amber-rgb),.4); }
+.hero-api { margin-top: 24px; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 12px; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 12px 16px; }
+.hero-api-label { font-family: var(--mono); font-size: 13px; letter-spacing: .1em; color: var(--ink-faint); }
+.hero-api-url { font-family: var(--mono); font-size: 13px; color: var(--teal-text); background: rgba(var(--teal-rgb),.07); border: 1px solid rgba(var(--teal-rgb),.22); padding: 4px 12px; border-radius: 8px; }
+.hero-api-copy { font-size: 13px; color: var(--ink-dim); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px; cursor: pointer; transition: color .15s, border-color .15s; }
+.hero-api-copy:hover { color: var(--amber-text); border-color: rgba(var(--amber-rgb),.4); }
 
 /* ---------- Hero 右侧：信号管道示意 ---------- */
-.pipe { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; box-shadow: 0 20px 50px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.04); overflow: hidden; }
-.pipe-head { display: flex; justify-content: space-between; align-items: center; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); letter-spacing: .08em; }
-.pipe-head .live { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); }
+.pipe { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: 0 20px 50px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.04); overflow: hidden; }
+.pipe-head { display: flex; justify-content: space-between; align-items: center; font-family: var(--mono); font-size: 13px; color: var(--ink-faint); letter-spacing: .08em; }
+.pipe-head .live { display: inline-flex; align-items: center; gap: 8px; color: var(--ok-text); }
 .pipe-head .live i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: pulse 2s infinite; }
-.channels { margin-top: 16px; display: flex; flex-direction: column; gap: 9px; }
-.ch { position: relative; display: flex; align-items: center; gap: 12px; background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 9px; padding: 10px 12px; font-family: var(--mono); font-size: 12px; }
+.channels { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
+.ch { position: relative; display: flex; align-items: center; gap: 12px; background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 8px; padding: 12px 12px; font-family: var(--mono); font-size: 13px; }
 .ch .ch-name { color: var(--ink-dim); min-width: 78px; }
 .ch .ch-bar { flex: 1; height: 4px; border-radius: 2px; background: #1c2635; overflow: hidden; position: relative; }
 .ch .ch-bar i { position: absolute; inset: 0; transform-origin: left; animation: fillbar 3.2s ease-out both; }
 .ch .ch-bar i.b1 { background: linear-gradient(90deg, rgba(var(--ok-rgb),.15), var(--ok)); width: 100%; animation-delay: .1s; }
 .ch .ch-bar i.b2 { background: linear-gradient(90deg, rgba(var(--teal-rgb),.15), var(--teal)); width: 100%; animation-delay: .5s; }
 .ch .ch-bar i.b3 { background: linear-gradient(90deg, rgba(var(--amber-rgb),.15), var(--amber)); width: 100%; animation-delay: .9s; }
-.ch .ch-num { color: var(--ink-faint); font-size: 11px; min-width: 46px; text-align: right; }
+.ch .ch-num { color: var(--ink-faint); font-size: 13px; min-width: 46px; text-align: right; }
 @keyframes fillbar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-.pipe-bus { margin-top: 16px; border: 1px dashed var(--line); border-radius: 9px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 12px; color: var(--ink-dim); position: relative; }
+.pipe-bus { margin-top: 16px; border: 1px dashed var(--line); border-radius: 8px; padding: 12px 12px; display: flex; align-items: center; gap: 12px; font-family: var(--mono); font-size: 13px; color: var(--ink-dim); position: relative; }
 .pipe-bus .bus-label { letter-spacing: .1em; color: var(--ink-faint); }
 .pipe-bus .flow { flex: 1; height: 2px; background: #1c2635; border-radius: 2px; position: relative; overflow: hidden; }
 .pipe-bus .flow::after { content: ""; position: absolute; top: 0; left: -30%; width: 30%; height: 100%; background: linear-gradient(90deg, transparent, var(--amber), transparent); animation: flow 1.6s linear infinite; }
 @keyframes flow { to { left: 130%; } }
-.pipe-bus .bus-out { color: var(--amber); }
+.pipe-bus .bus-out { color: var(--amber-text); }
 
 /* ---------- 区块通用 ---------- */
 /* 区块节奏：垂直留白拉大到 92px（原来 64px），内容宽度收到 1080px——
    内容越窄、留白越大，读起来越「贵」；过宽的行宽反而像文档。 */
-.section { max-width: 1080px; margin: 0 auto; padding: 92px 24px; }
-.sec-head { max-width: 620px; margin-bottom: 46px; }
+.section { max-width: 1080px; margin: 0 auto; padding: 96px 24px; }
+.sec-head { max-width: 620px; margin-bottom: 48px; }
 /* kicker：前面加一小段引导线，把它和标题绑成一个视觉单元（比单纯变色更克制） */
-.sec-kicker { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 11.5px; letter-spacing: .22em; text-transform: uppercase; color: var(--teal); margin-bottom: 14px; }
+.sec-kicker { display: flex; align-items: center; gap: 12px; font-family: var(--mono); font-size: 13px; letter-spacing: .22em; text-transform: uppercase; color: var(--teal-text); margin-bottom: 16px; }
 .sec-kicker::before { content: ""; width: 22px; height: 1px; background: currentColor; opacity: .55; flex: none; }
 .sec-title { font-size: clamp(26px, 3.2vw, 38px); font-weight: 800; letter-spacing: -.022em; line-height: 1.2; }
-.sec-desc { margin-top: 14px; color: var(--ink-dim); font-size: 15px; line-height: 1.75; }
+.sec-desc { margin-top: 16px; color: var(--ink-dim); font-size: 17px; line-height: 1.75; }
 /* 区块末尾的「去文档中心看更多」引导：首页只留摘要，细节统一收在文档页，
    因此需要一个明确的出口，否则用户看完三条能力就没处可去。 */
-.sec-more { margin-top: 22px; font-size: 13.5px; color: var(--ink-faint); }
-.sec-more a { color: var(--amber); text-decoration: none; border-bottom: 1px dashed rgba(var(--amber-rgb), .45); }
+.sec-more { margin-top: 24px; font-size: 13px; color: var(--ink-faint); }
+.sec-more a { color: var(--amber-text); text-decoration: none; border-bottom: 1px dashed rgba(var(--amber-rgb), .45); }
 .sec-more a:hover { color: var(--amber-bright); border-bottom-style: solid; }
 
 /* ---------- 特性 ---------- */
 /* 细线网格：gap 1px + 容器铺底色，格子之间就是 1px 线，比卡片堆叠更整齐克制 */
 .grid-feat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line-soft); border: 1px solid var(--line-soft); border-radius: 16px; overflow: hidden; }
-.feat { display: flex; flex-direction: column; gap: 14px; background: var(--panel); border: none; border-radius: 0; padding: 28px 26px; transition: background .2s; }
+.feat { display: flex; flex-direction: column; gap: 16px; background: var(--panel); border: none; border-radius: 0; padding: 32px 24px; transition: background .2s; }
 .feat:hover { background: var(--panel-2); }
-.feat-ico { flex: none; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; border: 1px solid rgba(var(--amber-rgb),.22); background: rgba(var(--amber-rgb),.08); color: var(--amber); }
-.feat h3 { font-size: 15px; font-weight: 700; letter-spacing: -.005em; } .feat p { margin-top: 8px; font-size: 13px; line-height: 1.75; color: var(--ink-dim); }
+.feat-ico { flex: none; width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; border: 1px solid rgba(var(--amber-rgb),.22); background: rgba(var(--amber-rgb),.08); color: var(--amber-text); }
+.feat h3 { font-size: 17px; font-weight: 700; letter-spacing: -.005em; } .feat p { margin-top: 8px; font-size: 13px; line-height: 1.75; color: var(--ink-dim); }
 
 /* ---------- 代码示例 ---------- */
 .code-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.code-card { background: #0d1119; border: 1px solid var(--line); border-radius: 13px; overflow: hidden; }
-.code-bar { display: flex; align-items: center; gap: 7px; padding: 11px 14px; border-bottom: 1px solid var(--line-soft); background: #0f141b; }
+.code-card { background: #0d1119; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.code-bar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); background: #0f141b; }
 .code-bar i { width: 10px; height: 10px; border-radius: 50%; display: block; }
 .code-bar i:nth-child(1), .code-bar i:nth-child(2), .code-bar i:nth-child(3) { background: #3c4656; }
-.code-bar .code-tab { margin-left: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--ink-dim); }
-.code-body { padding: 16px 18px; overflow-x: auto; }
-.code-body pre { font-family: var(--mono); font-size: 12.5px; line-height: 1.75; color: #b7c4d4; }
-.code-body .cm { color: #5c6a7e; } .code-body .kw { color: var(--teal); } .code-body .st { color: var(--amber); } .code-body .nl { color: #8b98ab; }
+.code-bar .code-tab { margin-left: 8px; font-family: var(--mono); font-size: 13px; color: var(--ink-dim); }
+.code-body { padding: 16px 24px; overflow-x: auto; }
+.code-body pre { font-family: var(--mono); font-size: 13px; line-height: 1.75; color: #b7c4d4; }
+.code-body .cm { color: #5c6a7e; } .code-body .kw { color: var(--teal-text); } .code-body .st { color: var(--amber-text); } .code-body .nl { color: #8b98ab; }
 
 /* ---------- CTA ---------- */
-.cta-band { margin: 0 24px; border: 1px solid var(--line); border-radius: 20px; background: radial-gradient(ellipse 70% 120% at 50% -20%, rgba(var(--amber-rgb),.12), transparent 60%), var(--panel); padding: 52px 32px; text-align: center; }
+.cta-band { margin: 0 24px; border: 1px solid var(--line); border-radius: 16px; background: radial-gradient(ellipse 70% 120% at 50% -20%, rgba(var(--amber-rgb),.12), transparent 60%), var(--panel); padding: 56px 32px; text-align: center; }
 .cta-band h2 { font-size: clamp(24px, 3.4vw, 34px); font-weight: 800; }
-.cta-band p { margin: 12px auto 26px; color: var(--ink-dim); max-width: 520px; font-size: 14.5px; }
+.cta-band p { margin: 12px auto 24px; color: var(--ink-dim); max-width: 520px; font-size: 17px; }
 .cta-band .cta-btns { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
 
 /* ---------- 页脚 ---------- */
 .foot { border-top: 1px solid var(--line-soft); margin-top: 40px; }
-.foot-in { max-width: 1080px; margin: 0 auto; padding: 26px 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
-.foot-in .f-brand { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--ink-dim); }
-.foot-in .f-brand .mark { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: linear-gradient(135deg, var(--mark-a), var(--mark-b)); border: 1px solid var(--line); }
+.foot-in { max-width: 1080px; margin: 0 auto; padding: 24px 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.foot-in .f-brand { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-dim); }
+.foot-in .f-brand .mark { width: 22px; height: 22px; border-radius: 8px; display: grid; place-items: center; background: linear-gradient(135deg, var(--mark-a), var(--mark-b)); border: 1px solid var(--line); }
 .foot-in .f-brand .mark svg { width: 12px; height: 12px; }
-.foot-in .f-links { display: flex; gap: 20px; font-family: var(--mono); font-size: 12px; color: var(--ink-faint); }
+.foot-in .f-links { display: flex; gap: 24px; font-family: var(--mono); font-size: 13px; color: var(--ink-faint); }
 .foot-in .f-links a { color: var(--ink-faint); text-decoration: none; transition: color .18s; }
-.foot-in .f-links a:hover { color: var(--teal); }
+.foot-in .f-links a:hover { color: var(--teal-text); }
 
 /* ---------- 动效 ----------
    details.md 第三节「分组错开入场」：错开间隔 30~60ms，且从第一组到最后一组完成 ≤600ms

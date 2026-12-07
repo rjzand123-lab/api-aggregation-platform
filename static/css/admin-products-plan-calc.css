@@ -4,7 +4,7 @@
 
 .plan-calc {
   margin: 4px 0 12px;
-  padding: 10px 12px;
+  padding: 12px 12px;
   background: var(--bg-2);
   border: 1px solid var(--line-soft);
   border-radius: 8px;
@@ -19,7 +19,7 @@
 /* 只读反馈行：等宽数字便于与商品列表对账 */
 .plan-calc-out {
   margin: 8px 0 0;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;

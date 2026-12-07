@@ -15,14 +15,14 @@
 .trust {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 30px 24px 6px;
+  padding: 32px 24px 8px;
 }
 .trust-label {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 13px;
   letter-spacing: .18em;
   text-transform: uppercase;
   color: var(--ink-faint);
@@ -42,12 +42,12 @@
 .trust-item {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 13px;
+  gap: 8px;
+  padding: 8px 12px;
   border-radius: 8px;
   border: 1px solid var(--line-soft);
   background: var(--panel);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-dim);
   transition: border-color .18s, color .18s, background .18s;
 }
@@ -73,7 +73,7 @@
 /* ---------- 渠道面板：空态与失败态 ---------- */
 /* 原实现加载失败与「暂无配置」共用一套灰条，用户分不清是没配还是坏了。
    这里给失败态单独配色（红），让「真出问题」能被看见。 */
-.ch.is-error .ch-name { color: var(--red); }
+.ch.is-error .ch-name { color: var(--red-text); }
 .ch.is-error .ch-bar { background: rgba(var(--red-rgb), .18); }
 
 /* ---------- 加载态 / 空态 ---------- */
@@ -81,16 +81,16 @@
    用了 .loading / .empty 两个类。这里补最小定义，否则加载中与
    「暂无模型」会以浏览器默认段落样式出现。 */
 .loading, .empty {
-  padding: 22px 16px;
+  padding: 24px 16px;
   text-align: center;
   font-size: 13px;
   color: var(--ink-faint);
   border: 1px dashed var(--line);
-  border-radius: 9px;
+  border-radius: 8px;
 }
 
 /* ---------- 窄屏 ---------- */
 @media (max-width: 680px) {
-  .trust { padding: 22px 18px 4px; }
-  .trust-item { font-size: 12px; padding: 6px 11px; }
+  .trust { padding: 24px 24px 4px; }
+  .trust-item { font-size: 13px; padding: 8px 12px; }
 }

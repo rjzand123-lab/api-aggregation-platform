@@ -13,7 +13,7 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--bg-2);
   color: var(--ink-dim);
@@ -22,7 +22,7 @@
   transition: color .15s, border-color .15s, background .15s, transform .14s;
 }
 .notice-bell:hover {
-  color: var(--amber);
+  color: var(--amber-text);
   border-color: var(--amber);
   background: rgba(var(--amber-rgb), .06);
 }
@@ -43,11 +43,11 @@
   top: -4px;
   right: -4px;
   min-width: 15px;
-  height: 15px;
+  height: 18px;
   padding: 0 4px;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 700;
-  line-height: 15px;
+  line-height: 18px;
   text-align: center;
   color: #fff;
   background: var(--danger, #dc2626);
@@ -65,7 +65,7 @@
   max-width: calc(100vw - 32px);
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, .28);
   overflow: hidden;
 }
@@ -75,19 +75,19 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 11px 14px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--line-soft);
   font-size: 13px;
   color: var(--ink);
 }
 .nb-unread {
-  font-size: 11.5px;
-  color: var(--amber);
+  font-size: 13px;
+  color: var(--amber-text);
 }
 
 .nb-list { max-height: 380px; overflow-y: auto; }
 .nb-empty {
-  padding: 28px 14px;
+  padding: 32px 16px;
   text-align: center;
   font-size: 13px;
   color: var(--ink-dim);
@@ -97,9 +97,9 @@
 .nb-item {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
-  padding: 11px 14px;
+  padding: 12px 16px;
   text-align: left;
   background: transparent;
   border: 0;
@@ -119,7 +119,7 @@
   flex-shrink: 0;
   width: 6px;
   height: 6px;
-  margin-top: 6px;
+  margin-top: 8px;
   border-radius: 50%;
   background: var(--line);
 }
@@ -130,7 +130,7 @@
 .nb-item-main { flex: 1; min-width: 0; }
 .nb-item-title {
   display: block;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
   font-size: 13px;
   color: var(--ink-dim);
   overflow: hidden;
@@ -139,7 +139,7 @@
 }
 .nb-item-sub {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-faint, var(--ink-dim));
   overflow: hidden;
   text-overflow: ellipsis;
@@ -147,7 +147,7 @@
 }
 .nb-item-date {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--ink-faint, var(--ink-dim));
 }
 
@@ -155,27 +155,27 @@
 .nb-detail-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   margin: 8px 0 12px;
 }
 /* 级别徽标：类名用 nb-level 而非 nb-badge——
    后者已被顶栏未读数红点占用，两者尺寸与定位完全不同，同名会互相覆盖 */
 .nb-level {
   padding: 2px 8px;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 700;
   border-radius: 999px;
 }
 .nb-level.is-info { color: var(--brand); background: rgba(var(--brand-rgb), .12); }
 .nb-level.is-warn { color: var(--warn, #d97706); background: rgba(217, 119, 6, .12); }
 .nb-level.is-important { color: var(--danger, #dc2626); background: rgba(220, 38, 38, .12); }
-.nb-detail-date { font-size: 12px; color: var(--ink-dim); }
+.nb-detail-date { font-size: 13px; color: var(--ink-dim); }
 
 /* 正文保留换行，长内容可滚动 */
 .nb-detail-body {
   max-height: 55vh;
   overflow-y: auto;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.75;
   color: var(--ink-dim);
   white-space: pre-wrap;

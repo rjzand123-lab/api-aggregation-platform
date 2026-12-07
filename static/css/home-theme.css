@@ -15,6 +15,10 @@
   --teal: #62c7d6; --teal-rgb: 98,199,214;
   --red: #e0685f; --red-rgb: 224,104,95;
   --ok: #4fd69a; --ok-rgb: 79,214,154;
+  /* 深色也定义 --*-text 同名变量（值即该主题原色）：浅色把正文色拆成 --*-text 后，
+     两套主题变量名必须一致，否则同一份组件 CSS 在深色下会落到继承色。
+     深色原值对 --bg 实测 teal 9.81 / ok 10.51 / red 5.81 / amber 10.48，本来就达标。 */
+  --amber-text: #f0b45b; --teal-text: #62c7d6; --ok-text: #4fd69a; --red-text: #e0685f;
   /* 与 admin-theme.css 对齐：--top-bg / --grid / --glow-a 原来两份取值不同（.78/.82、.05/.035、.14/.13），
      同一个视觉在两页上呈现两种浓度，属于「同一规则写两遍且写岔了」，统一取 admin 那份。 */
   --top-bg: rgba(11,14,19,.82); --mark-a: #1c2838; --mark-b: #10171f;
@@ -29,26 +33,56 @@
   --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
 }
 
+/* 浅色 = 默认主题（无 localStorage 时 <head> 内联脚本设 data-theme="light"）。 */
 [data-theme="light"] {
   --bg: #fdf5f7; --bg-2: #fbecef; --panel: #ffffff; --panel-2: #fff0f5;
   --line: #f0d8df; --line-soft: #f6e8ec;
   --text: #2d2126; --text-secondary: #6d5b62; --text-tertiary: #786267;
   --ink: #2d2126; --ink-dim: #6d5b62; --ink-faint: #786267;
-  /* 浅色语义色压深到正文级 ≥4.5:1（原粉彩色 2.3~3.5:1），--*-rgb 三元组同步改，
+  /* 恢复用户偏好的粉彩原值（上一轮为凑正文对比度整体压深，用户明确要求浅色保留粉）。
+     粉彩做正文色不够（对 #fdf5f7：amber 3.24、teal 2.53、ok 2.29、red 3.49），
+     正文一律走 --*-text；粉彩只做描边/背景/圆点/图标。--*-rgb 必须同步改，
      否则 rgba(var(--*-rgb),.1) 的叠加色会和实心色脱节成另一个色相。 */
-  --amber: #c22e53; --amber-bright: #cb2a52; --amber-rgb: 194,46,83;
-  --teal: #35727f; --teal-rgb: 53,114,127;
-  --red: #b83c3c; --red-rgb: 184,60,60;
-  --ok: #28795a; --ok-rgb: 40,121,90;
+  --amber: #e8567a; --amber-bright: #f47ea0; --amber-rgb: 232,86,122;
+  --teal: #5ba8b8; --teal-rgb: 91,168,184;
+  --red: #d85c5c; --red-rgb: 216,92,92;
+  --ok: #4fb88a; --ok-rgb: 79,184,138;
+  /* 正文专用深色变体，色相与原粉彩一致。实测（对 #fdf5f7 / #ffffff）：
+     amber-text 4.61/4.94、teal-text 4.53/4.86、ok-text 4.81/5.16、red-text 5.22/5.60，全 ≥4.5。 */
+  --amber-text: #c93a5e; --teal-text: #3b7a88; --ok-text: #327a5b; --red-text: #b83c3c;
   --top-bg: rgba(253,245,247,.85); --mark-a: #fff0f4; --mark-b: #ffe3eb;
   --glow-a: rgba(var(--amber-rgb),.10); --glow-b: rgba(var(--amber-rgb),.04);
   --grid: rgba(var(--amber-rgb),.030);
-  /* 渐变整体压深以保住白字：白字对 grad-a #c93a5e 4.94:1、对 grad-b #a8294a 6.82:1。
-     另一条路（留粉渐变、把 --accent-ink 改深）在实心按钮 `background: var(--amber)` 上只有
-     3.25:1，那些规则不属本次范围，所以选压深渐变。 */
-  --grad-a: #c93a5e; --grad-b: #a8294a; --accent-ink: #ffffff;
-  --focus-ring: var(--amber);
+  /* 渐变保留粉彩，按钮文字改深：--accent-ink #201505 对 grad-a 7.12:1、grad-b 5.16:1。
+     这样 user-shop.css 那类 `color: var(--accent-ink); background: var(--amber)`
+     的实心按钮也自动达标（5.16:1），不必去改那些不属本次范围的文件。 */
+  --grad-a: #f47ea0; --grad-b: #e8567a; --accent-ink: #201505;
+  /* 焦点环用 --amber-text（4.61:1）而非粉彩 --amber（3.24:1，贴 3:1 下沿） */
+  --focus-ring: var(--amber-text);
   --btn-disabled-bg: #e8dde2; --btn-disabled-ink: #57474d;
+}
+
+/* ---------- 多配色（data-palette）----------
+   只覆盖浅色强调色系，背景与中性灰不动；rose 即上面那套粉，故不写块。 */
+
+/* 晴蓝：按钮文字 #0a1a2e 对 grad-a 7.81、grad-b 5.30、实心 --amber 5.30；
+   正文 amber-text 4.79/5.14、teal-text 5.21/5.59。 */
+[data-theme="light"][data-palette="blue"] {
+  --amber: #5b8fd8; --amber-bright: #7fb0f0; --amber-rgb: 91,143,216;
+  --teal: #6ab3c9; --teal-rgb: 106,179,201;
+  --grad-a: #7fb0f0; --grad-b: #5b8fd8; --accent-ink: #0a1a2e;
+  --amber-text: #2f6fb8; --teal-text: #2b6f8c;
+  --focus-ring: var(--amber-text);
+}
+
+/* 青绿：按钮文字 #07210f 对 grad-a 8.37、grad-b 5.51、实心 --amber 5.51；
+   正文 amber-text 4.87/5.22、teal-text 4.77/5.12。 */
+[data-theme="light"][data-palette="green"] {
+  --amber: #45a37f; --amber-bright: #6fc79c; --amber-rgb: 69,163,127;
+  --teal: #55b0a8; --teal-rgb: 85,176,168;
+  --grad-a: #6fc79c; --grad-b: #45a37f; --accent-ink: #07210f;
+  --amber-text: #2c7a55; --teal-text: #2f7a68;
+  --focus-ring: var(--amber-text);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -64,28 +98,38 @@ body { font-family: var(--sans); background: var(--bg); color: var(--ink); line-
 /* ---------- 顶栏 ---------- */
 .top { position: sticky; top: 0; z-index: 50; background: var(--top-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line-soft); }
 .top-in { max-width: 1080px; margin: 0 auto; padding: 0 24px; height: 62px; display: flex; align-items: center; justify-content: space-between; }
-.brand { display: flex; align-items: center; gap: 11px; text-decoration: none; color: var(--ink); }
+.brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); }
 .brand-mark { width: 30px; height: 30px; border-radius: 8px; flex: none; display: grid; place-items: center; color: var(--amber); background: linear-gradient(135deg, var(--mark-a), var(--mark-b)); border: 1px solid var(--line); box-shadow: inset 0 0 12px rgba(var(--amber-rgb),.12); }
 .brand-mark svg { width: 17px; height: 17px; }
-.brand-name { font-weight: 700; font-size: 15.5px; letter-spacing: .02em; }
-.brand-name small { display: block; font-size: 10px; font-weight: 500; color: var(--ink-faint); letter-spacing: .28em; text-transform: uppercase; font-family: var(--mono); }
-.top-nav { display: flex; align-items: center; gap: 26px; }
-.top-nav a.navlink { color: var(--ink-dim); text-decoration: none; font-size: 13.5px; transition: color .18s; }
-.top-nav a.navlink:hover { color: var(--amber); }
-.top-cta { display: flex; gap: 10px; align-items: center; }
+.brand-name { font-weight: 700; font-size: 17px; letter-spacing: .02em; }
+.brand-name small { display: block; font-size: 13px; font-weight: 500; color: var(--ink-faint); letter-spacing: .28em; text-transform: uppercase; font-family: var(--mono); }
+.top-nav { display: flex; align-items: center; gap: 24px; }
+.top-nav a.navlink { color: var(--ink-dim); text-decoration: none; font-size: 13px; transition: color .18s; }
+/* hover 用 --amber-text：粉彩 --amber 当小字号正文只有 3.24:1，hover 态也是文字，必须够读 */
+.top-nav a.navlink:hover { color: var(--amber-text); }
+.top-cta { display: flex; gap: 12px; align-items: center; }
 
-/* 主题切换按钮（首页版） */
-.theme-toggle-home { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink-dim); cursor: pointer; font-size: 13px; transition: color .15s, border-color .15s, background .15s, transform .14s; line-height: 1; }
-.theme-toggle-home:hover { color: var(--amber); border-color: var(--amber); background: rgba(var(--amber-rgb),.06); }
-.theme-toggle-home:active { transform: scale(.95); }
-.theme-toggle-home svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* 主题切换按钮（首页版）。与调色板按钮并排，同一视觉语言 */
+.theme-toggle-home, .palette-toggle-home { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink-dim); cursor: pointer; font-size: 13px; transition: color .15s, border-color .15s, background .15s, transform .14s; line-height: 1; }
+.theme-toggle-home:hover, .palette-toggle-home:hover { color: var(--amber-text); border-color: var(--amber); background: rgba(var(--amber-rgb),.06); }
+.theme-toggle-home:active, .palette-toggle-home:active { transform: scale(.95); }
+.theme-toggle-home svg, .palette-toggle-home svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* 调色板容器：作为弹层的定位基准（少了 relative 弹层会飘到页面左上角） */
+.palette-wrap { position: relative; display: inline-flex; }
+/* 调色板弹层：absolute 挂在按钮上，不占顶栏空间；三色圆点即三套配色的实心强调色 */
+.palette-pop { position: absolute; top: 44px; right: 0; z-index: 60; display: none; gap: 8px; padding: 8px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-card, 0 8px 24px rgba(0,0,0,.08)); }
+.palette-pop.open { display: flex; }
+.palette-pop button { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; transition: transform .14s, border-color .14s; }
+.palette-pop button:hover { transform: scale(1.12); }
+/* 选中态用 2px 描边 + 外圈，而不是仅靠颜色深浅——色弱用户也能分辨当前选中 */
+.palette-pop button[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--panel) inset; }
 
 /* ---------- 按钮 ---------- */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 18px; border-radius: 9px; font-size: 13.5px; font-weight: 600; text-decoration: none; cursor: pointer; border: 1px solid transparent; transition: transform .16s, box-shadow .16s, border-color .16s, background .16s; white-space: nowrap; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; border: 1px solid transparent; transition: transform .16s, box-shadow .16s, border-color .16s, background .16s; white-space: nowrap; }
 .btn:hover { transform: translateY(-1px); }
 .btn:active { transform: translateY(0); }
 .btn-primary { background: linear-gradient(180deg, var(--grad-a), var(--grad-b)); color: var(--accent-ink); box-shadow: 0 4px 18px rgba(var(--amber-rgb),.22), inset 0 1px 0 rgba(255,255,255,.35); }
 .btn-primary:hover { box-shadow: 0 6px 24px rgba(var(--amber-rgb),.34), inset 0 1px 0 rgba(255,255,255,.35); }
 .btn-ghost { background: transparent; color: var(--ink-dim); border-color: var(--line); }
-.btn-ghost:hover { border-color: var(--amber); color: var(--amber); }
-.btn-sm { padding: 6px 13px; font-size: 12.5px; }
+.btn-ghost:hover { border-color: var(--amber); color: var(--amber-text); }
+.btn-sm { padding: 8px 12px; font-size: 13px; }

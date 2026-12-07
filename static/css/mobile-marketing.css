@@ -31,7 +31,7 @@
   .section,
   .hero,
   .wrap,
-  .container { padding-left: 18px; padding-right: 18px; }
+  .container { padding-left: 24px; padding-right: 24px; }
 }
 
 /* ---------- 二、长内容不撑破 ---------- */

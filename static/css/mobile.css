@@ -61,7 +61,7 @@
      这是「规则并存但值不同」的典型：两处都生效，后者胜，但代码里
      留着两个值，下次改的人不知道哪个才是真的。见文件末尾的「旧规则
      清理记录」。 */
-  .container { padding: 18px 16px 40px; }
+  .container { padding: 24px 16px 40px; }
 
   /* 顶栏：高度收到 52px，左右内边距与 container 对齐（视觉一条竖线）
      旧值在 admin-layout-responsive.css 是 0 14px，与 container 的
@@ -76,9 +76,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13.5px;
+    font-size: 13px;
   }
-  .maintop-right { flex: none; gap: 10px; }
+  .maintop-right { flex: none; gap: 12px; }
 
   /* 卡片内边距：22px → 16px，与 container 的收窄同一比例 */
   .card { padding: 16px; border-radius: 12px; }
@@ -88,9 +88,9 @@
   .view-head {
     flex-direction: column;
     align-items: stretch;
-    gap: 10px;
+    gap: 12px;
   }
-  .view-head h2 { font-size: 16px; }
+  .view-head h2 { font-size: 17px; }
   /* 头部里的按钮组整行铺开，按钮均分 */
   .view-head .row-actions {
     width: 100%;
@@ -129,10 +129,10 @@
      本身就会在窄屏自动降列——写死 repeat(2,1fr) 反而会破坏它：
      320px 屏上两列各 150px，比 auto-fit 退成单列更挤。
      这里只收紧内边距与字号，把空间让给数字本身。 */
-  .stats { gap: 10px; }
-  .stat { padding: 12px 14px; }
-  .stat .num { font-size: 20px; }
-  .stat .label { font-size: 11.5px; }
+  .stats { gap: 12px; }
+  .stat { padding: 12px 16px; }
+  .stat .num { font-size: 21px; }
+  .stat .label { font-size: 13px; }
 
   /* 双栏网格：**列数规则不在这里重复定义**。
      admin-layout-responsive.css 的 @media(max-width:900px) 已有
@@ -162,7 +162,7 @@
   /* 触屏高度底线：竖排时每个按钮仍要够得着 */
   .row-actions .btn {
     min-height: 40px;
-    padding: 8px 10px;
+    padding: 8px 12px;
   }
 
   /* ## 页面头部的按钮组：横排均分

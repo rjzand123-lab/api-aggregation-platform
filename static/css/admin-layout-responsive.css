@@ -10,7 +10,7 @@
   border: 1px solid var(--line); background: var(--bg-2); color: var(--ink-dim);
   transition: color .15s, border-color .15s, background .15s;
 }
-.hamburger:hover { color: var(--amber); border-color: var(--amber); background: rgba(var(--amber-rgb),.06); }
+.hamburger:hover { color: var(--amber-text); border-color: var(--amber); background: rgba(var(--amber-rgb),.06); }
 .hamburger span { display: block; width: 15px; height: 2px; border-radius: 2px; background: currentColor; margin: 2.5px auto; transition: transform .22s ease, opacity .18s ease; }
 .hamburger.is-open span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
 .hamburger.is-open span:nth-child(2) { opacity: 0; }
@@ -42,11 +42,11 @@
     cursor: pointer; font-size: 17px; line-height: 1; position: absolute; top: 14px; right: 12px;
     transition: color .15s, border-color .15s;
   }
-  .drawer-close:hover { color: var(--red); border-color: var(--red); }
+  .drawer-close:hover { color: var(--red-text); border-color: var(--red); }
   /* .maintop 的窄屏内边距已收拢到 mobile.css（2026-12-05）：
      那里统一用 16px，与 .container 的左右内边距对齐，卡片左边缘
      与顶栏标题才不会差 2px。本处不再重复定义。 */
-  .sidebar .brand { padding-right: 44px; }
+  .sidebar .brand { padding-right: 48px; }
 }
 
 /* ---------- 侧边栏分组标题（Excel 表头式） ----------
@@ -62,9 +62,9 @@
      组标题下边距 6px + 与首项的 3px 呼吸位，往下不留空档。
    关联：分组数据见 sidebar-data.js，渲染见 sidebar-render.js。 */
 .side-section {
-  margin: 14px 0 6px;
-  padding: 5px 12px;
-  font-size: 15px;
+  margin: 16px 0 8px;
+  padding: 4px 12px;
+  font-size: 17px;
   font-weight: 700;
   line-height: 1.35;
   color: var(--ink);
@@ -76,9 +76,9 @@
   user-select: none;
 }
 /* 首组紧跟 brand，用较小上边距；brand 自带下边框，已足够分隔 */
-.side-nav > .side-section:first-child { margin-top: 6px; }
+.side-nav > .side-section:first-child { margin-top: 8px; }
 /* 表头与它下面第一行的呼吸位 */
-.side-section + .side-link { margin-top: 3px; }
+.side-section + .side-link { margin-top: 4px; }
 
 /* ---------- 双栏内容网格（设置页等）：大屏两列填满，窄屏自动单列 ----------
    minmax 的下界必须用 `min(100%, 380px)` 而不是写死 380px：

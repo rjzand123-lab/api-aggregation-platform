@@ -32,7 +32,7 @@
 /* 与 .pm-opt-title 同档（14px / 700），同一弹窗里同级元素同档 */
 .pm-subject-price {
   flex-shrink: 0;
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--ink);
 }
@@ -40,8 +40,8 @@
 .pm-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 12px;
+  margin-top: 16px;
 }
 
 .pm-opt {
@@ -50,7 +50,7 @@
   gap: 12px;
   width: 100%;
   min-height: 64px;              /* 触屏点击区远高于 44px 下限 */
-  padding: 12px 14px;
+  padding: 12px 16px;
   text-align: left;
   font-family: inherit;
   color: var(--ink);
@@ -76,7 +76,7 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: 12px;
   color: var(--ink-dim);
   background: var(--panel);
   border: 1px solid var(--line-soft);
@@ -94,12 +94,12 @@
   min-width: 0;
 }
 .pm-opt-title {
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--ink);
 }
 .pm-opt-desc {
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
   color: var(--ink-dim);
 }
@@ -137,11 +137,11 @@
    不能降权到读不清（conventions.md 对比度底线）。 */
 .pm-refund {
   margin: 12px 0 0;
-  padding: 10px 12px;
+  padding: 12px 12px;
   background: rgba(var(--amber-rgb), .06);
   border: 1px solid var(--line-soft);
-  border-radius: 10px;
-  font-size: 12.5px;
+  border-radius: 12px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--ink-dim);
 }
@@ -151,7 +151,7 @@
 .pm-refund .pm-refund-more {
   display: inline-block;
   margin-left: 4px;
-  color: var(--teal);
+  color: var(--teal-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

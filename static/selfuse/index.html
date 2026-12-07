@@ -5,21 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>API 聚合网站 · 一套接口接入全部 AI 模型</title>
 <meta name="description" content="把多个 AI 服务商聚合成一套 OpenAI 兼容接口。同一地址、同一密钥，支持 chat/completions、responses 与 Anthropic messages，多上游自动容灾。">
-<script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
-<link rel="stylesheet" href="/static/css/home-theme.css?v=2">
-<link rel="stylesheet" href="/static/css/home-sections.css?v=4">
+<script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
+<link rel="stylesheet" href="/static/css/home-theme.css?v=35d63e80">
+<link rel="stylesheet" href="/static/css/home-sections.css?v=4f511110">
 <!-- 数据条 / 模型清单 / FAQ 的样式住在这两个文件里：
      自用版页面同样用了 .stats / .model-grid / .faq，不引入就是裸样式
      （旧版漏了这两条，导致数据条与 FAQ 在这页一直是浏览器默认排版）。 -->
-<link rel="stylesheet" href="/static/css/home-sections-pricing.css?v=4">
-<link rel="stylesheet" href="/static/css/home-sections-faq.css?v=4">
-<link rel="stylesheet" href="/static/css/docs-content-2.css?v=1">
-<link rel="stylesheet" href="/static/css/home-trust.css?v=1">
+<link rel="stylesheet" href="/static/css/home-sections-pricing.css?v=7ef0eae2">
+<link rel="stylesheet" href="/static/css/home-sections-faq.css?v=7af70042">
+<link rel="stylesheet" href="/static/css/docs-content-2.css?v=fb7fbc6d">
+<link rel="stylesheet" href="/static/css/home-trust.css?v=6e891daa">
 </head>
 <body>
 
 <!-- 背景特效 + 顶栏：由 site-header.js 统一渲染（改导航只改这里） -->
-<script src="/static/js/site-header.js"></script>
+<script src="/static/js/site-header.js?v=8eb3e13c"></script>
 <script>SiteHeader.render({ cta: 'home', title: '自用版首页', nav: [
       { href: '#usage', text: '接入方式' },
       { href: '#models', text: '支持模型' }
@@ -101,12 +101,12 @@
 </section>
 
 <!-- 「三分钟接入」区块：由 site-usage.js 统一渲染（首页与自用版共用） -->
-<script src="/static/js/site-usage.js"></script>
+<script src="/static/js/site-usage.js?v=6f49ac72"></script>
 <script>SiteUsage.render();</script>
 
 <!-- ============ 特性 ============ -->
 <!-- 与文档中心共用同一份内容：由 doc-features.js 渲染 -->
-<script src="/static/js/doc-features.js?v=1"></script>
+<script src="/static/js/doc-features.js?v=1a30db87"></script>
 <script>DocFeatures.render({ id: 'features', lead: '', sectionClass: 'section' });</script>
 
 <!-- ============ 常见问题 ============ -->
@@ -158,11 +158,11 @@
 <script>SiteHeader.renderFooter();</script>
 
   <!-- 基础工具（转义 / 按 id 写文本）：自用版首页不加载 common.js -->
-  <script src="/static/js/base-util.js?v=1"></script>
-  <script src="/static/js/theme-toggle.js?v=1"></script>
-  <script src="/static/js/home-selfuse.js?v=3"></script>
+  <script src="/static/js/base-util.js?v=0b7ae41e"></script>
+  <script src="/static/js/theme-toggle.js?v=af31bb08"></script>
+  <script src="/static/js/home-selfuse.js?v=974e11e7"></script>
   <script>ThemeToggle.init();</script>
 
-<script src="/static/js/table-scroll.js"></script>
+<script src="/static/js/table-scroll.js?v=2a91b53d"></script>
 </body>
 </html>

@@ -35,14 +35,14 @@
 .settings-group .card > b:first-child,
 .settings-group .card > h3:first-child {
   display: block;
-  font-size: 14px;
+  font-size: 17px;
   line-height: 1.4;
   margin-bottom: 8px;
 }
-.settings-group .card form { display: grid; gap: 14px; }
+.settings-group .card form { display: grid; gap: 16px; }
 .settings-group .card label {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
@@ -60,8 +60,8 @@
 /* 说明性小字：与控件保持 6px，不与下一个字段粘连 */
 .settings-group .card .sw-note,
 .settings-group .card p.sw-note {
-  margin: 6px 0 0;
-  font-size: 12.5px;
+  margin: 8px 0 0;
+  font-size: 13px;
   line-height: 1.7;
   color: var(--ink-dim);
 }
@@ -71,8 +71,8 @@
 /* ---------- 卡片内的通用排版类（替代各文件的内联 style） ---------- */
 /* 卡片标题下的说明段：与标题 8px、与下方内容 14px */
 .settings-group .card .set-desc {
-  margin: 0 0 14px;
-  font-size: 12.5px;
+  margin: 0 0 16px;
+  font-size: 13px;
   line-height: 1.7;
   color: var(--ink-dim);
 }
@@ -86,11 +86,11 @@
 
 /* ---------- 窄屏：导航变顶部横向条，内容单列 ---------- */
 @media (max-width: 900px) {
-  .settings-shell { grid-template-columns: 1fr; gap: 14px; }
+  .settings-shell { grid-template-columns: 1fr; gap: 16px; }
   .settings-nav {
     position: static;
     flex-direction: row;
-    gap: 6px;
+    gap: 8px;
     overflow-x: auto;
     padding: 8px;
     scrollbar-width: thin;
@@ -104,5 +104,5 @@
 }
 
 /* 单卡分组：限宽单列，卡片不随容器无限拉伸（表单类卡片过宽反而难填） */
-.grid-1 { display: grid; grid-template-columns: minmax(0, 680px); gap: var(--set-gap-card, 18px); align-items: start; }
+.grid-1 { display: grid; grid-template-columns: minmax(0, 680px); gap: var(--set-gap-card, 24px); align-items: start; }
 @media (max-width: 900px) { .grid-1 { grid-template-columns: 1fr; } }

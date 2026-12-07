@@ -6,6 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
 <meta name="robots" content="noindex">
 <title>404 - 页面不存在</title>
+<script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -26,6 +27,15 @@
     font-size: 14px; font-weight: 600; text-decoration: none;
   }
   a.btn:hover { filter: brightness(1.06); }
+  /* 本页不加载 admin-theme.css（独立内联样式），默认主题改成浅色后必须自己给一套浅色，
+     否则 <head> 设了 data-theme="light" 但页面仍是硬编码深色，出现「属性与视觉不符」。
+     取值与 admin-theme.css 浅色块同源：正文 #2d2126 对 #fdf5f7 14.43:1、次要 #6d5b62 5.89:1、
+     404 数字 #c93a5e 4.61:1、按钮文字 #201505 对渐变 #f47ea0 7.12:1，均 ≥4.5:1。 */
+  [data-theme="light"] body { background-color: #fdf5f7; color: #2d2126;
+    background-image: linear-gradient(rgba(232,86,122,.03) 1px, transparent 1px), linear-gradient(90deg, rgba(232,86,122,.03) 1px, transparent 1px); }
+  [data-theme="light"] .code { color: #c93a5e; }
+  [data-theme="light"] .wrap p { color: #6d5b62; }
+  [data-theme="light"] a.btn { background: linear-gradient(180deg, #f47ea0, #e8567a); color: #201505; }
 </style>
 </head>
 <body>

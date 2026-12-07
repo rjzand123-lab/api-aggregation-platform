@@ -26,6 +26,11 @@
   --red: #e0685f; --red-rgb: 224,104,95;
   --ok: #4fd69a; --ok-rgb: 79,214,154;
   --mid: #7fa8e0; --mid-rgb: 127,168,224;
+  /* 深色主题也补上 --*-text 同名变量：浅色把「正文色」拆成 --*-text 后，
+     两套主题的变量名必须一致，否则同一份组件 CSS 在深色下会 fallback 成继承色。
+     深色原值本来就达标（teal 9.81:1、ok 10.51:1、red 5.81:1、amber 10.48:1，对 --bg），
+     所以直接等于该主题的 --teal/--ok/--red/--amber。 */
+  --amber-text: #f0b45b; --teal-text: #62c7d6; --ok-text: #4fd69a; --red-text: #e0685f;
   --grad-a: #f4c06a; --grad-b: #e0a44a; --accent-ink: #201505;
   --mark-a: #1c2838; --mark-b: #10171f;
   --glow-a: rgba(var(--amber-rgb),.13); --glow-b: rgba(var(--teal-rgb),.05);
@@ -44,38 +49,69 @@
   --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
 }
 
+/* 浅色 = 站点默认主题（无 localStorage 时 <head> 内联脚本就设 data-theme="light"）。 */
 [data-theme="light"] {
   --bg: #fdf5f7; --bg-2: #fbecef; --panel: #ffffff; --panel-2: #fff0f5;
   --line: #f0d8df; --line-soft: #f6e8ec;
   --text: #2d2126; --text-secondary: #6d5b62; --text-tertiary: #786267;
   --ink: #2d2126; --ink-dim: #6d5b62; --ink-faint: #786267;
-  /* 浅色语义色整体压深。这些值不只做描边，还被当正文色用（链接 a、hero-tag、sec-kicker、
-     code、badge、通知标题），原粉彩色在 #fdf5f7 上只有 2.3~3.5:1，属于「看得见但读不清」。
-     现值对 #fdf5f7 / #ffffff 双底都 ≥4.5:1（数字见下方 --*-rgb 同组注释）。
-     --*-rgb 三元组必须与色值同时改：rgba(var(--amber-rgb),.1) 这类半透明叠加取的是三元组，
-     只改色值不改三元组会让「实心色」和「叠加色」变成两个色相。 */
-  --amber: #c22e53; --amber-bright: #cb2a52; --amber-rgb: 194,46,83;   /* 5.14 / 5.51，bright 4.90 / 5.26 */
+  /* 语义色恢复成用户偏好的粉彩原值（上一轮为凑「正文 4.5:1」把它们整体压深成
+     #c22e53/#35727f/#28795a…，用户明确要求浅色保留这套粉：「手机上真的很好看」）。
+     粉彩本身做正文色不够（对 #fdf5f7：amber 3.24、teal 2.53、ok 2.29、red 3.49），
+     所以正文改走下面的 --*-text 深色变体；粉彩继续只承担描边、背景、圆点、图标。
+     --*-rgb 三元组必须与色值同步：rgba(var(--amber-rgb),.1) 这类半透明叠加取的是三元组。 */
+  --amber: #e8567a; --amber-bright: #f47ea0; --amber-rgb: 232,86,122;
   --brand: var(--amber); --brand-rgb: var(--amber-rgb);
-  --teal: #35727f; --teal-rgb: 53,114,127;                             /* 5.07 / 5.43 */
-  --red: #b83c3c; --red-rgb: 184,60,60;                                /* 5.22 / 5.60 */
-  --ok: #28795a; --ok-rgb: 40,121,90;                                  /* 4.93 / 5.29 */
-  --mid: #3f63a8; --mid-rgb: 63,99,168;                                /* 5.50 / 5.90 */
-  /* 主按钮渐变整体压深，保住 --accent-ink 的白字：白字对 grad-a #c93a5e 4.94:1、
-     对 grad-b #a8294a 6.82:1。没选「渐变留粉、把 --accent-ink 改深」那条路，是因为
-     user-shop.css / user-shop-custom.css 里还有实心按钮 `color: var(--accent-ink);
-     background: var(--amber)`（不属本次改动范围）：深字配压深后的 --amber 只有 3.25:1，
-     而白字对实心 --amber 是 5.51:1 —— 只有压深渐变这一条能让「渐变按钮」和「实心按钮」同时达标。 */
-  --grad-a: #c93a5e; --grad-b: #a8294a; --accent-ink: #ffffff;
+  --teal: #5ba8b8; --teal-rgb: 91,168,184;
+  --red: #d85c5c; --red-rgb: 216,92,92;
+  --ok: #4fb88a; --ok-rgb: 79,184,138;
+  --mid: #5a7fc8; --mid-rgb: 90,127,200;
+  /* 文字专用深色变体（只给 color: 用，色相与原粉彩一致）。实测对 #fdf5f7 / #ffffff：
+     amber-text 4.61/4.94、teal-text 4.53/4.86、ok-text 4.81/5.16、red-text 5.22/5.60，全 ≥4.5。
+     需求给的候选 #3d7f8d(4.24/4.55)、#2f8a63(3.97/4.25) 对浅粉底未过线，
+     已保持同一色相压深到刚好达标（#3b7a88 / #327a5b）。 */
+  --amber-text: #c93a5e; --teal-text: #3b7a88; --ok-text: #327a5b; --red-text: #b83c3c;
+  /* 主按钮渐变保留粉彩，只把按钮文字改深：--accent-ink #201505 对 grad-a 7.12:1、
+     对 grad-b 5.16:1。深字顺带救活了 user-shop.css / user-shop-custom.css 里
+     `color: var(--accent-ink); background: var(--amber)` 那类实心按钮（对 --amber 5.16:1）——
+     那两个文件不在本次范围，改 --accent-ink 就自动跟着达标，不必碰它们。 */
+  --grad-a: #f47ea0; --grad-b: #e8567a; --accent-ink: #201505;
   --mark-a: #fff0f4; --mark-b: #ffe3eb;
   --glow-a: rgba(var(--amber-rgb),.10); --glow-b: rgba(var(--amber-rgb),.04);
   --grid: rgba(var(--amber-rgb),.030); --hover: rgba(var(--amber-rgb),.05);
   --top-bg: rgba(253,245,247,.85); --ghost-bg: rgba(248,235,240,.6);
   --section-bg: rgba(127,140,160,.16);
   --mask: rgba(0,0,0,.35); --shadow-lg: 0 30px 80px rgba(0,0,0,.18); --shadow-card: 0 8px 24px rgba(0,0,0,.08);
-  /* 浅色焦点环用压深后的 --amber：对 #fdf5f7 实测 5.14:1，远高于 WCAG 2.4.11 的 ≥3:1 */
-  --focus-ring: var(--amber);
+  /* 焦点环取 --amber-text 而不是粉彩 --amber：粉彩对 #fdf5f7 只有 3.24:1，
+     贴 WCAG 2.4.11 的 3:1 下沿；--amber-text 4.61:1 更稳。 */
+  --focus-ring: var(--amber-text);
   /* 浅色禁用态：浅灰底 + 深灰字，实测 6.58:1 */
   --btn-disabled-bg: #e8dde2; --btn-disabled-ink: #57474d;
+}
+
+/* ---------- 多配色（data-palette）----------
+   只覆盖浅色块的强调色系，背景与中性灰不动；rose 就是上面那套粉，故不单独写块。
+   data-palette 由 <head> 内联脚本回放，无值等价 rose。
+   每套都必须过 4.5:1 正文 / 4.5:1 按钮文字，数字见各块注释。 */
+
+/* 晴蓝：按钮文字 #0a1a2e 对 grad-a 7.81、grad-b 5.30、实心 --amber 5.30；
+   正文 amber-text 4.79/5.14、teal-text 5.21/5.59（对 #fdf5f7 / #ffffff）。 */
+[data-theme="light"][data-palette="blue"] {
+  --amber: #5b8fd8; --amber-bright: #7fb0f0; --amber-rgb: 91,143,216;
+  --teal: #6ab3c9; --teal-rgb: 106,179,201;
+  --grad-a: #7fb0f0; --grad-b: #5b8fd8; --accent-ink: #0a1a2e;
+  --amber-text: #2f6fb8; --teal-text: #2b6f8c;
+  --focus-ring: var(--amber-text);
+}
+
+/* 青绿：按钮文字 #07210f 对 grad-a 8.37、grad-b 5.51、实心 --amber 5.51；
+   正文 amber-text 4.87/5.22、teal-text 4.77/5.12。 */
+[data-theme="light"][data-palette="green"] {
+  --amber: #45a37f; --amber-bright: #6fc79c; --amber-rgb: 69,163,127;
+  --teal: #55b0a8; --teal-rgb: 85,176,168;
+  --grad-a: #6fc79c; --grad-b: #45a37f; --accent-ink: #07210f;
+  --amber-text: #2c7a55; --teal-text: #2f7a68;
+  --focus-ring: var(--amber-text);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -86,5 +122,27 @@ body {
   background-size: 44px 44px; color: var(--ink); line-height: 1.65;
   -webkit-font-smoothing: antialiased; transition: background .25s, color .25s;
 }
-a { color: var(--teal); text-decoration: none; }
+a { color: var(--teal-text); text-decoration: none; }
 a:hover { text-decoration: underline; }
+
+/* ---------- 多配色入口（data-palette 浮层）----------
+   admin-theme.css 与 home-theme.css 各持一份是历史原因（两套页面加载不同 CSS：
+   公开页加载 home-theme.css，user/yqapi 加载本文件），规则体必须保持一致，
+   改动需同步两处。唯一差异是按钮底色：本文件用 var(--bg-2) 以与这里
+   .theme-toggle（admin-layout-base.css）完全同款，否则两枚按钮并排会一深一浅。 */
+.palette-toggle { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-2); color: var(--ink-dim); cursor: pointer; font-size: 13px; transition: color .15s, border-color .15s, background .15s, transform .14s; line-height: 1; }
+.palette-toggle:hover { color: var(--amber-text); border-color: var(--amber); background: rgba(var(--amber-rgb),.06); }
+.palette-toggle:active { transform: scale(.95); }
+.palette-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* 调色板容器：弹层的定位基准（少了 relative 弹层会飘到页面左上角） */
+.palette-wrap { position: relative; display: inline-flex; }
+/* 登录页：主题按钮是 fixed（.theme-toggle-fixed 32×32 在 right:14），调色板与之并排
+   固定在左侧（14 + 32 + 8 = 54），否则会掉进登录框的普通流里与主题按钮分家 */
+.palette-wrap-fixed { position: fixed; top: 14px; right: 54px; z-index: 60; }
+/* 调色板弹层：absolute 挂在按钮上，不占顶栏空间；三色圆点即三套配色的实心强调色 */
+.palette-pop { position: absolute; top: 44px; right: 0; z-index: 60; display: none; gap: 8px; padding: 8px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-card, 0 8px 24px rgba(0,0,0,.08)); }
+.palette-pop.open { display: flex; }
+.palette-pop button { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; transition: transform .14s, border-color .14s; }
+.palette-pop button:hover { transform: scale(1.12); }
+/* 选中态用 2px 描边 + 内圈，而不是仅靠颜色深浅——色弱用户也能分辨当前选中 */
+.palette-pop button[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--panel) inset; }

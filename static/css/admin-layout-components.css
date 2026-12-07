@@ -6,22 +6,22 @@
 /* 本文件保留卡片 / 统计卡 / 表格 / 滚动容器 / 密钥行等基础组件。
    模型列表区域已拆到 admin-layout-models.css（原文件超 200 行硬上限）。 */
 /* ---------- 卡片 ---------- */
-.card { background: var(--panel); border: 1px solid var(--line-soft); border-radius: 13px; padding: 22px; margin-bottom: 20px; box-shadow: var(--shadow-card); }
-.card h2 { font-size: 16px; font-weight: 700; margin-bottom: 16px; color: var(--ink); display: flex; align-items: center; justify-content: space-between; }
-.card h2::before { content: "▍"; color: var(--amber); margin-right: 8px; font-size: 14px; }
+.card { background: var(--panel); border: 1px solid var(--line-soft); border-radius: 12px; padding: 24px; margin-bottom: 24px; box-shadow: var(--shadow-card); }
+.card h2 { font-size: 17px; font-weight: 700; margin-bottom: 16px; color: var(--ink); display: flex; align-items: center; justify-content: space-between; }
+.card h2::before { content: "▍"; color: var(--amber); margin-right: 8px; font-size: 17px; }
 
 /* ---------- 统计卡 ---------- */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
-.stat { background: var(--panel); border: 1px solid var(--line-soft); border-radius: 13px; padding: 18px 20px; box-shadow: var(--shadow-card); position: relative; overflow: hidden; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; }
+.stat { background: var(--panel); border: 1px solid var(--line-soft); border-radius: 12px; padding: 24px 24px; box-shadow: var(--shadow-card); position: relative; overflow: hidden; }
 .stat::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, rgba(var(--amber-rgb),.5), transparent); opacity: .55; }
-.stat .num { font-size: 27px; font-weight: 800; color: var(--amber-bright); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.stat .label { font-size: 12px; color: var(--ink-dim); margin-top: 4px; }
+.stat .num { font-size: 26px; font-weight: 800; color: var(--amber-bright); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stat .label { font-size: 13px; color: var(--ink-dim); margin-top: 4px; }
 
 /* ---------- 表格 ---------- */
-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
-th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
-th { background: var(--bg-2); color: var(--ink-dim); font-size: 11.5px; font-weight: 600; letter-spacing: .06em; font-family: var(--mono); white-space: nowrap; }
-th:first-child { border-top-left-radius: 10px; } th:last-child { border-top-right-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 17px; }
+th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+th { background: var(--bg-2); color: var(--ink-dim); font-size: 13px; font-weight: 600; letter-spacing: .06em; font-family: var(--mono); white-space: nowrap; }
+th:first-child { border-top-left-radius: 12px; } th:last-child { border-top-right-radius: 12px; }
 tr:hover td { background: var(--hover); }
 td b { color: var(--ink); font-weight: 600; }
 
@@ -79,6 +79,6 @@ td b { color: var(--ink); font-weight: 600; }
 .skey-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .skey-row .skey-note { flex: 0 0 130px; width: auto; }
 .skey-row .skey-val { flex: 1; }
-.skey-row .skey-en { flex: none; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-dim); white-space: nowrap; }
+.skey-row .skey-en { flex: none; display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink-dim); white-space: nowrap; }
 .skey-row .skey-del { flex: none; }
 .vis-item { cursor: pointer; } .vis-item:hover { border-color: var(--teal); }

@@ -38,8 +38,8 @@
      若这里只改字号和颜色，标签会仍停在 50% 处压住输入文字 */
   top: 9px;
   transform: translateY(-50%);
-  font-size: 10.5px;
-  color: var(--amber);
+  font-size: 13px;
+  color: var(--amber-text);
 }
 .settings-group .card .ff > input:not(:focus):not(:placeholder-shown) + label,
 .settings-group .card .ff > textarea:not(:focus):not(:placeholder-shown) + label,
@@ -55,7 +55,7 @@
 /* 同一字段内多个控件并排（如「数值 + 单位」）时的容器 */
 .ff-row {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: flex-start;
   min-width: 0;
 }
@@ -71,7 +71,7 @@
 .modal-src .fld .ff > input:not([type="checkbox"]),
 .modal-src .fld .ff > select,
 .modal-src .fld .ff > textarea {
-  padding: 18px 11px 7px;
+  padding: 24px 12px 8px;
   width: 100%;
   box-sizing: border-box;
 }

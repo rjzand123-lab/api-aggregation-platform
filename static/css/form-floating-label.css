@@ -51,7 +51,7 @@
   width: 100%;
   box-sizing: border-box;
   /* 上 18px 放标签，下 7px 保持呼吸感 */
-  padding: 18px 11px 7px;
+  padding: 24px 12px 8px;
   background: var(--bg-2);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -79,7 +79,7 @@
 
 /* 下拉框永远有值 → 标签恒浮起，因此固定给足顶部内边距 */
 .ff.ff > select {
-  padding-top: 18px;
+  padding-top: 24px;
   /* 保留原生箭头区域，避免与右侧文字挤在一起 */
   padding-right: 32px;
   appearance: none;
@@ -111,7 +111,7 @@
   transform: translateY(-50%);
   margin: 0;
   padding: 0;
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 400;
   color: var(--ink-dim);
   letter-spacing: 0;
@@ -128,7 +128,7 @@
 .ff.ff > input:focus + label,
 .ff.ff > textarea:focus + label,
 .ff.ff > select:focus + label {
-  color: var(--amber);
+  color: var(--amber-text);
 }
 
 /* ---------- 禁用态 ---------- */
@@ -160,8 +160,8 @@
    原 placeholder 里的说明文字搬到这里：placeholder 一旦输入就消失，
    而这些说明（「留空 = 仅 429」「0 = 不限」）恰恰是在输入时才需要看的。 */
 .ff-hint {
-  margin: 5px 0 0;
-  font-size: 11px;
+  margin: 4px 0 0;
+  font-size: 13px;
   line-height: 1.55;
   color: var(--ink-faint);
 }

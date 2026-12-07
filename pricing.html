@@ -5,20 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>文档中心 · 模型、接入与常见问题 · API 聚合网站</title>
 <meta name="description" content="API 聚合网站文档中心：支持的模型清单、接入方式、平台能力与常见问题。">
-<script>try{if(localStorage.getItem('apigw-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
 <!-- 版本号规则：改这两个 css 内容就递增 ?v=，
      否则浏览器可能沿用旧缓存（服务端已发 no-cache，这里是双保险）。 -->
-<link rel="stylesheet" href="/static/css/home-theme.css?v=2">
-<link rel="stylesheet" href="/static/css/docs-layout.css?v=1">
-<link rel="stylesheet" href="/static/css/docs-toc.css?v=1">
-<link rel="stylesheet" href="/static/css/docs-content.css?v=1">
-<link rel="stylesheet" href="/static/css/docs-content-2.css?v=1">
-<link rel="stylesheet" href="/static/css/mobile-marketing.css">
+<link rel="stylesheet" href="/static/css/home-theme.css?v=35d63e80">
+<link rel="stylesheet" href="/static/css/docs-layout.css?v=c0bccde3">
+<link rel="stylesheet" href="/static/css/docs-toc.css?v=71410779">
+<link rel="stylesheet" href="/static/css/docs-content.css?v=a85b4a96">
+<link rel="stylesheet" href="/static/css/docs-content-2.css?v=fb7fbc6d">
+<link rel="stylesheet" href="/static/css/mobile-marketing.css?v=7e3e1045">
 </head>
 <body>
 
 <!-- 背景特效 + 顶栏：由 site-header.js 统一渲染（改导航只改这里） -->
-<script src="/static/js/site-header.js"></script>
+<script src="/static/js/site-header.js?v=8eb3e13c"></script>
 <script>SiteHeader.render({ cta: 'pricing', title: '文档中心', nav: [
       { href: '#models', text: '支持模型' },
       { href: '#features', text: '特性' },
@@ -92,7 +92,7 @@
     </section>
 
     <!-- 接入方式：由 doc-usage.js 渲染（文档版式；营销版在首页的 site-usage.js） -->
-    <script src="/static/js/doc-usage.js?v=1"></script><script>DocUsage.render();</script>
+    <script src="/static/js/doc-usage.js?v=9a4611d5"></script><script>DocUsage.render();</script>
 
     <!-- ---------- 支持的模型 ---------- -->
     <section class="doc-sec" id="models">
@@ -104,7 +104,7 @@
     </section>
 
     <!-- 平台特性：由 doc-features.js 渲染（与自用版首页的 features 同源，改一处即可） -->
-    <script src="/static/js/doc-features.js?v=1"></script>
+    <script src="/static/js/doc-features.js?v=1a30db87"></script>
     <script>DocFeatures.render();</script>
 
     <!-- ---------- 常见问题 ---------- -->
@@ -156,7 +156,7 @@
 <script>SiteHeader.renderFooter();</script>
 
 <!-- 基础工具（转义 / 按 id 写文本）：本页不加载 common.js，故单独引一份 -->
-<script src="/static/js/base-util.js?v=1"></script>
-<script src="/static/js/theme-toggle.js?v=1"></script><script src="/static/js/docs-toc.js?v=1"></script><script src="/static/js/pricing.js?v=3"></script><script>ThemeToggle.init();</script>
+<script src="/static/js/base-util.js?v=0b7ae41e"></script>
+<script src="/static/js/theme-toggle.js?v=af31bb08"></script><script src="/static/js/docs-toc.js?v=d1217f74"></script><script src="/static/js/pricing.js?v=e2e5d4f4"></script><script>ThemeToggle.init();</script>
 </body>
 </html>

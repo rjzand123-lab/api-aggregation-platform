@@ -51,7 +51,7 @@
 .fld:has(> input:not([type="checkbox"]), > select, > textarea) > textarea {
   order: -1;
   /* 顶部留给恒浮起的标签（小字号标签约 11px + 上下间隙） */
-  padding: 20px 11px 8px;
+  padding: 24px 12px 8px;
   box-sizing: border-box;
 }
 
@@ -59,8 +59,8 @@
    （不浮动、不重叠，只是没有「标签在框内」的效果） */
 .fld > label {
   display: block;
-  margin: 0 0 6px;
-  font-size: 12px;
+  margin: 0 0 8px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ink-dim);
   letter-spacing: .01em;
@@ -74,9 +74,9 @@
   top: 9px;
   transform: translateY(-50%);
   margin: 0;
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 500;
-  color: var(--amber);
+  color: var(--amber-text);
   line-height: 1.2;
   /* 单行不换行：超出部分省略，完整说明在字段下方的 .fld-hint 里 */
   white-space: nowrap;
@@ -100,13 +100,13 @@
 .fld:has(> input:not([type="checkbox"])) > label > .fld-tip,
 .fld:has(> textarea) > label > .fld-tip,
 .fld:has(> select) > label > .fld-tip {
-  font-size: 9.5px;
+  font-size: 13px;
   margin-left: 4px;
   color: var(--ink-faint);
 }
 
-.fld-tip { font-weight: 400; font-size: 11px; color: var(--ink-faint); margin-left: 2px; }
-.fld-hint { margin: 5px 0 0; font-size: 11px; color: var(--ink-faint); line-height: 1.55; }
+.fld-tip { font-weight: 400; font-size: 13px; color: var(--ink-faint); margin-left: 2px; }
+.fld-hint { margin: 4px 0 0; font-size: 13px; color: var(--ink-faint); line-height: 1.55; }
 
 /* 弹窗内输入控件统一主题色（含无 type 属性的输入）
    ------------------------------------------------------------
@@ -132,24 +132,24 @@
 .modal-src .fld:has(> input:not([type="checkbox"])) > input:not([type="checkbox"]),
 .modal-src .fld:has(> select) > select,
 .modal-src .fld:has(> textarea) > textarea {
-  padding: 20px 11px 8px;
+  padding: 24px 12px 8px;
 }
 /* 无浮动标签的输入（如弹窗内的搜索框、密钥行）保持常规内边距 */
 .modal-src .skey-row input:not([type="checkbox"]),
 .modal-src .mtool input {
-  padding: 8px 11px;
+  padding: 8px 12px;
 }
 .modal-src .fld input:focus, .modal-src .fld select:focus, .modal-src .fld textarea:focus,
 .modal-src .skey-row input:focus, .modal-src .mtool input:focus {
   border-color: var(--amber); box-shadow: 0 0 0 3px rgba(var(--amber-rgb),.14);
 }
-.modal-src .fld textarea { min-height: 76px; font-family: var(--mono); font-size: 11.5px; line-height: 1.65; resize: vertical; }
-.modal-src .fld input[name="base_url"], .modal-src .fld input[name="balance_url"] { font-family: var(--mono); font-size: 12px; }
+.modal-src .fld textarea { min-height: 76px; font-family: var(--mono); font-size: 13px; line-height: 1.65; resize: vertical; }
+.modal-src .fld input[name="base_url"], .modal-src .fld input[name="balance_url"] { font-family: var(--mono); font-size: 13px; }
 
 /* 勾选行 */
 .modal-src .fcheck {
-  display: inline-flex; align-items: center; gap: 7px; margin: 6px 0 0; padding: 7px 11px;
-  font-size: 12.5px; font-weight: 500; color: var(--ink-dim); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 0; padding: 8px 12px;
+  font-size: 13px; font-weight: 500; color: var(--ink-dim); cursor: pointer;
   background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px;
   transition: border-color .15s, color .15s;
 }
@@ -162,11 +162,11 @@
    用 .sw 开关（ui-components 规范：开=绿、关=灰），
    与 .fcheck 复选框区分开——这里表达的是持续生效的显示偏好。 */
 .modal-src .pkg-switches {
-  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
-  margin: 0 0 10px; padding: 9px 12px;
-  background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 9px;
+  display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 8px 12px;
+  background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px;
 }
 .modal-src .pkg-switches .sw { gap: 8px; }
-.modal-src .pkg-switches .sw-label { font-size: 12.5px; color: var(--ink); }
-.modal-src .pkg-switches .sw-note { font-size: 11.5px; color: var(--ink-dim); }
+.modal-src .pkg-switches .sw-label { font-size: 13px; color: var(--ink); }
+.modal-src .pkg-switches .sw-note { font-size: 13px; color: var(--ink-dim); }
 .modal-src .pkg-switches #pkg-hide-used-wrap { transition: opacity .18s ease; }

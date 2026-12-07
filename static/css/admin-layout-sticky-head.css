@@ -40,7 +40,7 @@
   max-height: 100%;
   overflow: auto;
   border: 1px solid var(--line-soft);
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .table-sticky > table {
@@ -63,9 +63,9 @@
 
 /* 表头首/末列的圆角在吸顶后会被裁掉，这里补回来 */
 .table-sticky > table > thead > tr > th:first-child,
-.table-sticky > table > tr > th:first-child { border-top-left-radius: 10px; }
+.table-sticky > table > tr > th:first-child { border-top-left-radius: 12px; }
 .table-sticky > table > thead > tr > th:last-child,
-.table-sticky > table > tr > th:last-child { border-top-right-radius: 10px; }
+.table-sticky > table > tr > th:last-child { border-top-right-radius: 12px; }
 
 
 /* ---------- 窄屏（手机端）：两块改成等分，仍各自内部滚动 ---------- */
@@ -73,19 +73,19 @@
   .split-page {
     /* 手机上浏览器地址栏会伸缩，用 dvh 更稳；不支持时回落 vh */
     height: calc(100dvh - 56px - 40px);
-    gap: 10px;
+    gap: 12px;
   }
-  .split-pane { padding: 10px 12px; border-radius: 10px; }
+  .split-pane { padding: 12px 12px; border-radius: 12px; }
   .split-pane-main { flex: 1 1 60%; }
   .split-pane-side { flex: 1 1 40%; max-height: none; }
   /* 顶栏按钮组在窄屏换行，不挤压标题 */
   .split-pane-main .view-head { flex-wrap: wrap; gap: 8px; }
-  .split-pane-main .view-head .row-actions { flex-wrap: wrap; gap: 6px; }
+  .split-pane-main .view-head .row-actions { flex-wrap: wrap; gap: 8px; }
 }
 
 /* 极窄屏（≤480px）：按钮进一步压缩，避免横向溢出 */
 @media (max-width: 480px) {
   .split-page { height: calc(100dvh - 56px - 28px); }
-  .split-pane-main .view-head h2 { font-size: 15px; }
-  .split-pane-main .view-head .btn { padding: 5px 8px; font-size: 12px; }
+  .split-pane-main .view-head h2 { font-size: 17px; }
+  .split-pane-main .view-head .btn { padding: 4px 8px; font-size: 13px; }
 }

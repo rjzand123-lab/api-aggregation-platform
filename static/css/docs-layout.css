@@ -22,7 +22,7 @@
 .doc-wrap {
   max-width: 1160px;
   margin: 0 auto;
-  padding: 40px 24px 72px;
+  padding: 40px 24px 80px;
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);
   gap: 48px;
@@ -37,17 +37,17 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-faint);
-  margin-bottom: 18px;
+  margin-bottom: 24px;
 }
 .doc-crumb a { color: var(--ink-dim); text-decoration: none; transition: color .16s; }
-.doc-crumb a:hover { color: var(--amber); }
+.doc-crumb a:hover { color: var(--amber-text); }
 .doc-crumb .sep { opacity: .45; }
 .doc-crumb [aria-current] { color: var(--ink); }
 
 /* 文档标题区 */
-.doc-head { padding-bottom: 26px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.doc-head { padding-bottom: 24px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 .doc-head h1 {
   font-size: clamp(26px, 3vw, 34px);
   font-weight: 800;
@@ -57,28 +57,28 @@
 }
 .doc-head p {
   margin: 12px 0 0;
-  font-size: 14.5px;
+  font-size: 17px;
   line-height: 1.8;
   color: var(--ink-dim);
   max-width: 720px;
 }
 
 /* ---------- 文档小节 ---------- */
-.doc-sec { padding-top: 44px; scroll-margin-top: 84px; }
+.doc-sec { padding-top: 48px; scroll-margin-top: 84px; }
 .doc-sec > h2 {
   font-size: 21px;
   font-weight: 700;
   letter-spacing: -.012em;
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   color: var(--ink);
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 12px;
 }
 /* 悬停显示锚点，方便直接复制某一节的链接 */
 .doc-sec > h2 .anchor {
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 400;
   color: var(--ink-faint);
   text-decoration: none;
@@ -86,18 +86,18 @@
   transition: opacity .16s, color .16s;
 }
 .doc-sec > h2:hover .anchor { opacity: 1; }
-.doc-sec > h2 .anchor:hover { color: var(--amber); }
+.doc-sec > h2 .anchor:hover { color: var(--amber-text); }
 
 .doc-sec > h3 {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
-  margin: 26px 0 4px;
+  margin: 24px 0 4px;
   color: var(--ink);
 }
 
 .doc-lead {
-  margin: 0 0 22px;
-  font-size: 14px;
+  margin: 0 0 24px;
+  font-size: 17px;
   line-height: 1.85;
   color: var(--ink-dim);
   max-width: 760px;
@@ -107,24 +107,24 @@
 /* 正文内联代码 */
 .doc-main code {
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink);
   background: var(--panel-2);
   border: 1px solid var(--line-soft);
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 4px;
 }
 .doc-main a.inline {
-  color: var(--teal);
+  color: var(--teal-text);
   text-decoration: none;
   border-bottom: 1px dashed rgba(var(--teal-rgb), .5);
 }
-.doc-main a.inline:hover { color: var(--amber); border-bottom-color: rgba(var(--amber-rgb), .6); }
+.doc-main a.inline:hover { color: var(--amber-text); border-bottom-color: rgba(var(--amber-rgb), .6); }
 
 /* 提示条：文档里强调「下一步」的段落，比正文缩进更醒目但不喧宾夺主 */
 .doc-callout {
-  margin: 18px 0 0;
-  padding: 13px 16px;
+  margin: 24px 0 0;
+  padding: 12px 16px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--amber);
   border-radius: 8px;
@@ -139,8 +139,8 @@
 @media (max-width: 980px) {
   .doc-wrap {
     grid-template-columns: 1fr;
-    gap: 20px;
-    padding: 24px 18px 56px;
+    gap: 24px;
+    padding: 24px 24px 56px;
   }
-  .doc-sec { padding-top: 34px; scroll-margin-top: 72px; }
+  .doc-sec { padding-top: 32px; scroll-margin-top: 72px; }
 }

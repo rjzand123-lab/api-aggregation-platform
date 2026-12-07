@@ -16,10 +16,10 @@
   display: flex;
   gap: 4px;
   padding: 4px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
   background: var(--panel-2);
   border: 1px solid var(--line-soft);
-  border-radius: 10px;
+  border-radius: 12px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -31,10 +31,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px 14px;
+  gap: 8px;
+  padding: 8px 16px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--ink-dim);
   font-family: inherit;
@@ -56,17 +56,17 @@
 /* 数量徽标：等宽数字，切换档位时不左右跳动 */
 .src-tab-n {
   font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 700;
   line-height: 1;
-  padding: 2px 6px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: rgba(255, 255, 255, .07);
   color: var(--ink-faint);
 }
 .src-tab.is-on .src-tab-n {
   background: rgba(var(--amber-rgb), .16);
-  color: var(--amber);
+  color: var(--amber-text);
 }
 
 /* 排序条：一行，标签与下拉基线对齐 */
@@ -78,17 +78,17 @@
   margin-bottom: 12px;
 }
 .src-sortbar label {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-dim);
 }
 .src-sortbar select {
-  padding: 6px 10px;
-  border-radius: 7px;
+  padding: 8px 12px;
+  border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--panel-2);
   color: var(--ink);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -104,13 +104,13 @@
    改为 flex: 1 1 0 平分，每个约 82px，放得下「初级」「最高」两个汉字。
    同时隐藏数量徽标（挤不下），改为选中项底部指示条。 */
 @media (max-width: 640px) {
-  .src-tabs { gap: 2px; padding: 3px; }
+  .src-tabs { gap: 2px; padding: 4px; }
   .src-tab {
     flex: 1 1 0;
     min-width: 0;
-    padding: 9px 4px;
-    gap: 3px;
-    font-size: 12.5px;
+    padding: 8px 4px;
+    gap: 4px;
+    font-size: 13px;
   }
   /* 「初级（免费）」在窄屏缩成「初级」，括号说明靠 TAB 上的徽标表达 */
   .src-tab .src-tab-n { display: none; }
