@@ -4,12 +4,12 @@
 package install
 
 import (
-	"fmt"
-	"strings"
 	"aiapigo/internal/app"
 	"aiapigo/internal/config"
 	"aiapigo/internal/mydb"
 	"aiapigo/internal/password"
+	"fmt"
+	"strings"
 )
 
 // Result 安装结果摘要
@@ -28,7 +28,9 @@ type Options struct {
 	Root string // 站点根目录
 
 	// AdminUser / AdminPassword 为空时自动生成：
-	// 用户名 admin，密码随机 16 位。生成后必须打印给用户，因为库里只存哈希。
+	// 用户名 admin，密码随机 16 位。生成后**必须交付给用户**（库里只存哈希）：
+	// CLI 安装写 0600 一次性文件并把路径打进日志（见 WriteInitialPasswordFile），
+	// Web 安装向导在响应里一次性返回给操作者。两种方式都不把明文写进长期日志。
 	AdminUser     string
 	AdminPassword string
 
@@ -45,15 +47,16 @@ const markerVersion = "go-1"
 
 // Run 执行全新安装。
 //
-// 返回的 Result 里包含自动生成的管理员密码明文——调用方**必须**把它打印出来，
-// 否则用户永远无法登录后台（库里只有哈希）。
+// 返回的 Result 里包含自动生成的管理员密码明文——调用方**必须**把它交付给用户
+// （CLI：写 0600 一次性文件并只打印路径；Web：在安装响应里一次性返回），
+// 否则用户永远无法登录后台（库里只有哈希）。**禁止把明文写进启动日志。**
 func Run(cfg *config.Config, opt Options) (*Result, error) {
 	p := DBParams{
-		Host:   cfg.DB.Host,
-		Port:   cfg.DB.Port,
-		Name:   cfg.DB.Name,
-		User:   cfg.DB.User,
-		Pass:   cfg.DB.Pass,
+		Host: cfg.DB.Host,
+		Port: cfg.DB.Port,
+		Name: cfg.DB.Name,
+		User: cfg.DB.User,
+		Pass: cfg.DB.Pass,
 	}
 	return RunWithParams(opt.Root, p, opt)
 }

@@ -1,7 +1,14 @@
+// ⚠ 待删（2026-12-07，审查 06 🔴4 处理方式 A「明确不支持」）：本文件的响应侧
+// 转换器目前**全仓零调用方**，因为 proto=kiro 的源已在选源阶段被跳过、
+// 入口返回 501（见 response_proto.go 的 ResponseSideUnsupported）。
+// 保留仅为将来真实现响应侧转换时复用；统一清理由负责人处理，勿单独删除。
+//
 // Kiro AWS Event Stream 帧解析（protocol=kiro 专用，对应 PHP common/kiro-eventstream.php）。
 //
 // 帧格式（大端）：
-//   4B totalLen | 4B headersLen | 4B preludeCRC | headers | payload | 4B messageCRC
+//
+//	4B totalLen | 4B headersLen | 4B preludeCRC | headers | payload | 4B messageCRC
+//
 // header 项：1B nameLen | name | 1B type(7=string) | 2B valueLen | value
 //
 // 只做「字节帧 → 归一事件」，不涉及 OpenAI 形状（转换见 kiro_stream.go）。
@@ -108,9 +115,9 @@ const (
 // KiroEvent 归一事件
 type KiroEvent struct {
 	Type    KiroEventType
-	Content string // text
+	Content string         // text
 	Data    map[string]any // tool
-	Message string // error
+	Message string         // error
 }
 
 // KiroFrameEvent 一帧 → 归一事件：text / tool / meta / error / ignore

@@ -103,6 +103,16 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 		return
 	}
 
+	// 上游 2xx 但整条流没产出任何内容（空流 / 只有 [DONE]）：判失败。
+	//
+	// 改造前这条路径落到下面的 finishLog(success=true)：客户端拿到
+	// 200 + 空流 + 正常 [DONE]（伪成功），平台照常扣费，日志还显示 ok。
+	// 见 streamfail.go 的 streamNoContent / chatStreamEmpty。
+	if streamNoContent(outcome) {
+		s.chatStreamEmpty(w, r, res, at, model, isResponses, bag, qmeta)
+		return
+	}
+
 	s.applyResponseState(bag, at, true, r, outcome.WroteAny, outcome.Usage, outcome.Head, reqBody)
 	qmeta.Quality = bag.Snapshot()
 	s.finishLog(res, at, model, true, true, outcome.Usage, ttft, qmeta)
@@ -185,4 +195,3 @@ func nonStreamHead(body []byte) string {
 // 说明：非流式响应归一已下沉到 app.NormalizeNonStream（internal/app/response_normalize.go），
 // 因为「单行可用性测试」必须与线上输出路径共用同一份归一逻辑——复制一份就必然
 // 再次分叉成「线上能用、测试说不可用」。
-

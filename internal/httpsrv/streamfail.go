@@ -13,8 +13,9 @@
 // 平台侧更糟：finishLog(..., success=true, ...) 照常扣费。
 //
 // 现在：ErrMsg 非空即判本次请求失败——
-//   · 客户端收到一条明确的错误帧（各协议各自的形状）
-//   · 日志记 failure，不扣费
+//
+//	· 客户端收到一条明确的错误帧（各协议各自的形状）
+//	· 日志记 failure，不扣费
 //
 // ## 为什么只能写「流内错误帧」
 //
@@ -50,6 +51,46 @@ func streamFailReason(out app.StreamOutcome) string {
 		return out.Err.Error()
 	}
 	return ""
+}
+
+// streamNoContent 本次流式转发是否「上游 2xx 但整条流没产出任何内容」
+//
+// 判据只看一个事实：StreamOutcome.ContentSeen 为假——空流、只有 `data: [DONE]`、
+// 只有心跳注释，三种都满足。
+//
+// 为什么不能看 WroteAny：空流时 finishStream 仍会补一个合成末帧，
+// WroteAny 于是一律为真（见 app.StreamOutcome.ContentSeen 的注释）。
+//
+// 为什么必须单独判（审查 06 🟡3）：改造前这条路径既不算失败也不算空响应，
+// streamFailed 只认 ErrMsg/Err，于是「上游 200 + 零内容」被判成功：
+// 客户端拿到 200 + 空流 + 正常 [DONE]（伪成功），平台照常 finishLog 扣费。
+//
+// 客户端自己断开（ClientAborted）不算：那不是上游的错，也不该补错误帧。
+func streamNoContent(out app.StreamOutcome) bool {
+	return !out.ContentSeen && !out.ClientAborted && !streamFailed(out)
+}
+
+// chatStreamEmpty 空流收尾（chat / responses 端点）
+//
+// 三件事必须一起做，少一件就还是「伪成功」：
+//  1. at.NoContent = true —— 这是 failover 层的换号/换源判据（见 app/no_content.go）
+//     与 applyResponseState 判 empty_no_content 的依据；
+//  2. 流内补一条协议合法的错误事件 —— 响应头（含 200）早已发出，改不了状态码；
+//     与既有 chatStreamFailure 同一形状与同一位次（都在已写出的内容之后追加），
+//     不做「把上游已发出的 [DONE] 追回来」这类管道级重排（风险大于收益）；
+//  3. 记失败日志、**不走 finishLog** —— 没产出内容就不该扣费。
+func (s *Server) chatStreamEmpty(w http.ResponseWriter, r *http.Request, res *app.FailoverResult,
+	at *app.AttemptResult, model string, isResponses bool, bag *app.QualityBag, qmeta qualityMeta) {
+	at.NoContent = true
+	code := 502
+	if flusher, ok := w.(http.Flusher); ok {
+		writeStreamError(w, flusher, isResponses, false,
+			"模型 "+model+" "+streamErrorMessage("", code), upstreamFailType(code, ""), code)
+	}
+	s.applyResponseState(bag, at, true, r, false, app.Usage{}, "", nil)
+	qmeta.Quality = bag.Snapshot()
+	s.logFailure(res, res.Client, model, true, code,
+		"上游 2xx 但整条流零内容（空流 / 仅 [DONE]），已按失败处理、不扣费", at.Body, qmeta)
 }
 
 // streamFailCode 本次失败对外的 HTTP 状态码

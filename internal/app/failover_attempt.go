@@ -12,13 +12,13 @@ import (
 type keyAttemptOutcome int
 
 const (
-	outcomeOK          keyAttemptOutcome = iota // 成功
-	outcomeClientFault                          // 400 客户端参数错误 → 立即短路，不再换密钥/源
-	outcomeQuota                                // 额度耗尽 → 长冷却
-	outcomeRateLimited                          // 限流
-	outcomeStreamOK                             // 流式已输出内容 → 短路
-	outcomeFailed                               // 其它失败 → 继续试下一把
-	outcomeSourceReject                         // 上游按内容/渠道策略拒绝本请求 → 停本源，换源
+	outcomeOK           keyAttemptOutcome = iota // 成功
+	outcomeClientFault                           // 400 客户端参数错误 → 立即短路，不再换密钥/源
+	outcomeQuota                                 // 额度耗尽 → 长冷却
+	outcomeRateLimited                           // 限流
+	outcomeStreamOK                              // 流式已输出内容 → 短路
+	outcomeFailed                                // 其它失败 → 继续试下一把
+	outcomeSourceReject                          // 上游按内容/渠道策略拒绝本请求 → 停本源，换源
 )
 
 // tryOneKey 尝试单个密钥，返回结果与分类
@@ -50,7 +50,12 @@ func (a *App) tryOneKey(ctx context.Context, src, sk map[string]any, body map[st
 
 	at := a.sendAndRepair(ctx, src, sk, keyPlain, body, stream, clientModel)
 
-	if at.OK {
+	// 成功判定必须排除「2xx 但零内容」：NoContent 由 attempt 层
+	// （no_content.go）或流式收尾置位，它不是成功——放它过就会短路掉
+	// 换密钥/换源，客户端拿到空回复而日志显示一切正常（审查 06 🟡3）。
+	// 落到下面的 classifyFailure → finalOutcome 后，isUpstreamNonClientError(200)
+	// 不成立、也不命中限流/额度，因此不会冤枉地冷却这把密钥。
+	if at.OK && !at.NoContent {
 		a.onKeySuccess(keyID, bctx)
 		return at, outcomeOK
 	}

@@ -159,6 +159,13 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
+	// 响应侧没有协议转换的渠道（当前只有 kiro）直接拒绝：与 chat 端点同口径。
+	// 选源阶段已跳过这类源，这里兜「会话绑定命中」这类绕过排序的路径。
+	if app.ResponseSideUnsupported(strOf(src, "protocol")) {
+		anthropicAPIError(w, http.StatusNotImplemented,
+			app.ResponseSideUnsupportedMessage(strOf(src, "protocol")), "channel_protocol_unsupported")
+		return
+	}
 
 	upBody, ok := s.anthropicPrepare(w, chatBody, src, model, c)
 	if !ok {

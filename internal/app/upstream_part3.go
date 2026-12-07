@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -160,12 +161,24 @@ func parseRetryAfter(v string) int {
 	return 0
 }
 
-// stallReader 停滞检测：连续 timeout 内没有读到任何字节则返回错误。
+// stallReader 停滞检测：连续 timeout 内没有读到任何字节则判定停滞。
 // 正常长回答是持续有字节的，只有「上游接了连接却不回数据」才会命中。
+//
+// 2026-12-07 整改（审查 06 🟡7）：
+//   - rd 原先在 Read / Close 之间无同步访问（cancelOnClose.Close 会从超时与
+//     上层两条路径并发进来），现在统一由 mu 保护；
+//   - 停滞判定原先靠 err.Error() 含 "use of closed" 猜。Go 对已关闭的
+//     http body 报的是 "http: read on closed response body"，不含该子串，
+//     于是停滞被当成普通读错，streamFailReason 里给用户的文案丢了「停滞」
+//     语义。现在改成显式状态位 fired（定时器真正触发才置位），不再匹配
+//     任何错误文本。
 type stallReader struct {
 	rc      io.ReadCloser
 	timeout time.Duration
-	rd      *time.Timer
+
+	mu    sync.Mutex
+	rd    *time.Timer
+	fired bool // 定时器已触发：判定停滞，底层 Body 已被关闭
 }
 
 func newStallReader(rc io.ReadCloser, timeout time.Duration) *stallReader {

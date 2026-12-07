@@ -48,6 +48,9 @@ var adminHandlers = map[string]adminRoute{
 	// —— 会话 ——
 	"logout": {h: adminLogoutHandler},
 	"me":     {h: adminMeHandler, ro: true},
+	// 修改自己的密码（2026-12-07）：非 ro（POST + CSRF），校验旧密码与强度，
+	// 成功后踢掉该管理员其它会话并使用户侧旧 Cookie 立即失效。
+	"admin_pass_change": {h: (*Server).adminPassChange},
 
 	// —— 仪表盘 ——
 	"dashboard": {h: adminDashboardHandler, ro: true},

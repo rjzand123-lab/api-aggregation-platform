@@ -168,11 +168,23 @@ func (a *App) UpstreamNormalizeOpenAIBody(body map[string]any) map[string]any {
 	return out
 }
 
-// mergeExtraHeaders 合并源自定义请求头；过滤含 CR/LF 的键值，防请求头注入
+// mergeExtraHeaders 合并源自定义请求头
+//
+// 两层过滤，缺一层都是漏洞：
+//   - CR/LF（请求头注入）；
+//   - 键名黑名单（审查 06 🟡6）：Authorization / Cookie / X-Api-Key / Host /
+//     Content-Length 这类由网关按凭据生成的键，允许源配置覆盖就等于把身份
+//     交给源配置。保存时已由 ValidateExtraHeaders 拦住（见 extra_headers.go），
+//     这里兜的是「改动前就已存进库」的脏配置 —— 跳过该条头并留一次告警，
+//     而不是让整请求失败。
 func mergeExtraHeaders(headers []HeaderKV, extraJSON string) []HeaderKV {
 	extra := jsonMap(extraJSON)
 	for k, v := range extra {
-		if k == "" || strings.ContainsAny(k, "\r\n") || strings.ContainsAny(v, "\r\n") {
+		if k == "" {
+			continue
+		}
+		if why := extraHeaderRejectReason(k, v); why != "" {
+			warnForbiddenExtraHeader(k, why)
 			continue
 		}
 		headers = append(headers, HeaderKV{k, v})

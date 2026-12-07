@@ -122,8 +122,8 @@
       },
       {
         id: 'g-security', title: '安全与调试',
-        note: '会话存活与排障开关；调试模式会暴露内部路径，排障完记得关。',
-        cards: [AdminSettingsBasics.sessionCard(d), AdminSettingsBasics.debugCard(g)],
+        note: '会话存活、改密与排障开关；调试模式会暴露内部路径，排障完记得关。',
+        cards: [AdminSettingsBasics.sessionCard(d), AdminSettingsAccount.card(), AdminSettingsBasics.debugCard(g)],
       },
       {
         id: 'g-diagnostic', title: '数据与诊断',
@@ -164,6 +164,7 @@
   AdminSettingsQuality.mount(view);
   AdminSettingsExhaust.mount(view);
   AdminSettingsHoliday.mount(view);
+  AdminSettingsAccount.mount(view);
   // 命名模式/会话/营销/调试/载荷的表单与开关绑定
   AdminSettingsForms.bind(view, n);
 

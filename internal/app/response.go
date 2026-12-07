@@ -93,6 +93,23 @@ type StreamOutcome struct {
 	Err       error
 	ErrMsg    string // 上游业务错误（如 Trae 的 event:error 文案）
 
+	// ContentSeen 上游是否真的产出过内容帧
+	//
+	// 2026-12-07 新增，用来区分「上游给了内容」与「只有网关自己的收尾帧」：
+	// WroteAny 只看「有没有字节写给客户端」，而上游空流时 finishStream 仍会
+	// 补一个合成末帧（ChatFinalChunk / toClient.Finish），于是 WroteAny 恒真，
+	// 「上游 200 + 零内容」根本判不出来（审查 06 🟡3 的空流缺口）。
+	// 这里只认**上游真的发来的帧**，私有协议管道各自写的内容也算。
+	ContentSeen bool
+
+	// ClientAborted 读流时被客户端断开（context 取消）
+	//
+	// 2026-12-07 新增：区分「上游给了空流」与「客户端自己走了」。
+	// 两者都表现为「一个字节都没写出去」，但只有前者该判失败（不扣费 +
+	// 补错误帧），后者是客户端的选择，记成上游失败会让好渠道被冤枉。
+	// 置位点在 pipeStream 收尾（sc.Err() 是 context.Canceled 时）。
+	ClientAborted bool
+
 	// RepetitionHit 复读熔断命中的通道："" 未命中 / "content" 正文 / "reasoning" 思维链
 	//
 	// 供调用方（chat_write.go）写日志与给客户端说明用：

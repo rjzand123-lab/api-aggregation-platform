@@ -1,3 +1,8 @@
+// ⚠ 待删（2026-12-07，审查 06 🔴4 处理方式 A「明确不支持」）：本文件的响应侧
+// 转换器目前**全仓零调用方**，因为 proto=kiro 的源已在选源阶段被跳过、
+// 入口返回 501（见 response_proto.go 的 ResponseSideUnsupported）。
+// 保留仅为将来真实现响应侧转换时复用；统一清理由负责人处理，勿单独删除。
+//
 // Kiro 响应转换：AWS Event Stream 二进制帧 → OpenAI chat 形状。
 //
 // 对应 PHP common/kiro-stream.php：
@@ -18,10 +23,10 @@ import (
 
 // KiroToolSlot 一个工具调用槽位
 type KiroToolSlot struct {
-	ID         string
-	Name       string
-	Arguments  string
-	Named      bool
+	ID        string
+	Name      string
+	Arguments string
+	Named     bool
 }
 
 // KiroStreamState 流式转换状态
@@ -126,8 +131,8 @@ func KiroStreamEvent(st *KiroStreamState, ev KiroEvent) string {
 		doc := ev.Data
 		idx := KiroToolSlotIndex(doc, st.Tools, st.Order)
 		tc := map[string]any{
-			"index":  idx,
-			"type":   "function",
+			"index":    idx,
+			"type":     "function",
 			"function": map[string]any{},
 		}
 		if !st.Tools[idx].Named && st.Tools[idx].Name != "" {

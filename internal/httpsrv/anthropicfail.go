@@ -111,6 +111,17 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 	out := app.PipeStreamRep(w, flusher, at.StreamBody, false, true,
 		strings.ToLower(strOf(res.Source, "protocol")), model, nil, guard)
 	at.StreamBody.Close()
+	// 上游 2xx 但整条流零内容：与 chat 端点同口径判失败（不扣费 + 补错误帧）。
+	// 这条路径此前会把空流当成功计费（零用量），客户端则拿到 200 + 空流。
+	if streamNoContent(out) {
+		at.NoContent = true
+		code := 502
+		writeStreamError(w, flusher, false, true,
+			"模型 "+model+" "+streamErrorMessage("", code), upstreamFailType(code, ""), code)
+		s.logFailure(res, res.Client, model, true, code,
+			"上游 2xx 但整条流零内容（空流 / 仅 [DONE]），已按失败处理、不扣费", at.Body, qualityMeta{})
+		return true
+	}
 	if !streamFailed(out) {
 		// 成功才计费：usage 由管道从上游末帧采集（chat 帧的 usage，
 		// 或 Anthropic message_delta 的 usage，见 app.collectFrameMetrics）。

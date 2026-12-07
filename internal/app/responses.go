@@ -2,7 +2,9 @@
 //
 // 对齐 PHP common/responses-request.php：
 //   - input 可以是字符串（单条 user 消息）或数组（消息/内容块）
-//   - 内容块数组要拼成文本（part.text）
+//   - 内容块数组：文本块拼成文本，图片块转成 chat 的 image_url 分片
+//     （2026-12-07：改造前只认 part.text，input_image/input_file 被静默丢弃，
+//     见 responses_content.go 的文件头；转换不了的块由入口 400 拒绝）
 //   - developer 角色降级为 system
 //   - 空 assistant 消息丢弃
 //   - max_output_tokens → max_tokens
@@ -78,9 +80,9 @@ func ResponsesInputToMessages(input any) []any {
 						if role == "developer" {
 							role = "system"
 						}
-						content := responsesContentText(it["content"])
+						content, _ := responsesContentValue(it["content"])
 						// 空 assistant 消息丢弃（上游会 400）
-						if content != "" || role != "assistant" {
+						if !responsesContentEmpty(content) || role != "assistant" {
 							if role == "assistant" {
 								curAssistant = map[string]any{"role": role, "content": content}
 							} else {
@@ -103,31 +105,12 @@ func ResponsesInputToMessages(input any) []any {
 		if role == "developer" {
 			role = "system"
 		}
-		content := responsesContentText(v["content"])
-		if content != "" || role != "assistant" {
+		content, _ := responsesContentValue(v["content"])
+		if !responsesContentEmpty(content) || role != "assistant" {
 			messages = append(messages, map[string]any{"role": role, "content": content})
 		}
 	}
 	return messages
-}
-
-// responsesContentText 把 Responses 消息的 content（字符串或内容块数组）归一成文本
-func responsesContentText(content any) string {
-	switch c := content.(type) {
-	case string:
-		return c
-	case []any:
-		texts := make([]string, 0, len(c))
-		for _, part := range c {
-			if pm, ok := part.(map[string]any); ok {
-				if t := strOf(pm, "text"); t != "" {
-					texts = append(texts, t)
-				}
-			}
-		}
-		return strings.Join(texts, "\n")
-	}
-	return ""
 }
 
 // ResponsesToChatRequest Responses 请求体 → chat 请求体

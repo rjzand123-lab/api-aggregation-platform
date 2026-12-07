@@ -94,17 +94,21 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
+// formatUUID 把 16 字节摘要格式化成 8-4-4-4-12 的 UUID 文本
+//
+// 2026-12-07 修复（审查 06 🟡4）：旧实现开一个 [36]byte 缓冲，只写了前 32 个
+// 十六进制位（16 字节 → 32 字符），再把 4 个位置改成连字符 —— 于是：
+//   - buf[32..35] 从未写入，是 4 个 0x00；这个值作为 amz-sdk-invocation-id
+//     请求头发给上游，等于往 header 里塞 NUL（AWS 侧必然拒绝）；
+//   - 连字符还顶掉了 4 个真实十六进制位，即便没有 NUL 也不是合法 UUID。
+//
+// 现在按标准形状显式拼接（与 doubao_cookie.go 的 doubaoUUID 同一写法）。
 func formatUUID(b []byte) string {
-	var buf [36]byte
-	for i, v := range b {
-		hex.Encode(buf[i*2:i*2+2], []byte{v})
+	h := hex.EncodeToString(b)
+	if len(h) < 32 {
+		return h
 	}
-	// 插入连字符：8-4-4-4-12
-	buf[8] = '-'
-	buf[13] = '-'
-	buf[18] = '-'
-	buf[23] = '-'
-	return string(buf[:])
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
 }
 
 var _ = binary.BigEndian

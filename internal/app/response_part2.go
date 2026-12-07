@@ -32,6 +32,11 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	flusher.Flush()
 
 	if o, done := pipeSpecialProto(w, flusher, body, proto, modelHint, isResponses, isAnthropic, out); done {
+		// 私有协议管道（qoder / gemini-cli / doubao）自己判内容与收尾：
+		// 它们写过东西就算有内容，空流判定不介入（各自的 SSEError 负责失败）。
+		if o.WroteAny {
+			o.ContentSeen = true
+		}
 		return o
 	}
 
@@ -98,6 +103,7 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 				return out
 			}
 			if res.Conv != "" {
+				out.ContentSeen = true
 				// 透支计数按上游 chat 帧走（见 feedUpstream 的注释）：
 				// 超限时它已写好收尾序列，直接 return 停止读上游。
 				if sw.feedUpstream(res.Conv) {
@@ -138,6 +144,11 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 				abortForRepetition(write, toClient, &meta, &out, repDet)
 				return out
 			}
+			// 上游真的发来了数据帧（不是 [DONE]）才算有内容
+			if strings.HasPrefix(line, "data:") && !isDoneFrame &&
+				strings.TrimSpace(strings.TrimPrefix(line, "data:")) != "" {
+				out.ContentSeen = true
+			}
 			// 计数点在出向转换**之前**：转换后已不是 chat 形状，解析不出正文
 			if sw.feedUpstream(line) {
 				return out
@@ -173,6 +184,10 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 		if sw.feedUpstream(line) {
 			return out
 		}
+		// [DONE] 只是结束标记：不算内容（「只有 [DONE]」的流必须能被判成空流）
+		if !isDoneFrame {
+			out.ContentSeen = true
+		}
 		write(line + "\n\n")
 		if isDoneFrame {
 			break
@@ -182,8 +197,14 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	// 这不是上游失败——内容已经全部写给客户端了（nginx 侧是 200 + 完整正文）。
 	// 把这种取消判成失败，会写一条 502，并让密钥 consecutive_fail 累计到降级，
 	// 表现为「日志全是 502、账号莫名其妙换人」。这里只放行真正的读错。
-	if err := sc.Err(); err != nil && !errors.Is(err, context.Canceled) {
-		out.Err = err
+	if err := sc.Err(); err != nil {
+		if errors.Is(err, context.Canceled) {
+			// 客户端断开（不是上游故障）：标出来供空流判定区分，
+			// 见 StreamOutcome.ClientAborted 的注释。
+			out.ClientAborted = true
+		} else {
+			out.Err = err
+		}
 	}
 	// 收尾补帧见 response_finish.go：顺序与「透支掐断后不能再发第二份
 	// 结束事件」的理由都写在那个文件里。

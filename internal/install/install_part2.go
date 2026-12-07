@@ -29,6 +29,37 @@ func writeMarker(root string) error {
 	return nil
 }
 
+// WriteInitialPasswordFile 把安装生成的管理员初始密码写入站点内 600 权限的
+// **一次性文件**，返回文件路径。调用方只把路径写进启动日志，绝不打印密码本身。
+//
+// 为什么选「一次性文件」而不是「强制首次登录改密」：强制改密要给 admins 加列并
+// 做迁移、还要改登录握手协议，改动面大；一次性文件对现有结构零改动，同样避免
+// 明文进入长期留存的启动日志。密码在校验通过后由改密接口删除（见
+// httpsrv/adminpassword.go 的 removeInitialPasswordFile）。
+//
+// 权限：0600（仅属主可读写），属主即运行服务的 www 用户。先写 .tmp 再 rename，
+// 避免留下半截文件；rename 前 chmod，避免已存在的旧文件保留更宽松的权限。
+func WriteInitialPasswordFile(root, password string) (string, error) {
+	dir := filepath.Join(root, "install")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("创建 install 目录失败：%w", err)
+	}
+	p := filepath.Join(dir, ".admin_initial_password")
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, []byte(password+"\n"), 0o600); err != nil {
+		return "", fmt.Errorf("写入初始密码文件失败：%w", err)
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		os.Remove(tmp)
+		return "", fmt.Errorf("设置初始密码文件权限失败：%w", err)
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		os.Remove(tmp)
+		return "", fmt.Errorf("落盘初始密码文件失败：%w", err)
+	}
+	return p, nil
+}
+
 // tableExists 用 information_schema 判断表是否存在（不解析 SHOW TABLES 输出）
 func tableExists(pool *mydb.Pool, name string) (bool, error) {
 	rows, err := pool.Query(

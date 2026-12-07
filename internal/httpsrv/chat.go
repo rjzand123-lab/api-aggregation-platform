@@ -46,6 +46,16 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	if !ok {
 		return
 	}
+	// 响应侧没有协议转换的渠道（当前只有 kiro）直接拒绝，不进入转发。
+	//
+	// 选源阶段（app.SourceCandidates）已经跳过这类源，这里兜的是
+	// 「会话绑定命中」等绕过排序的路径：宁可给一条明确的 501，
+	// 也不让用户拿到 200 + 空流这种伪成功（审查 06 🔴4）。
+	if app.ResponseSideUnsupported(strOf(src, "protocol")) {
+		clientAPIError(w, app.ResponseSideUnsupportedMessage(strOf(src, "protocol")),
+			http.StatusNotImplemented, "channel_protocol_unsupported")
+		return
+	}
 	rawModel, _ := body["model"].(string)
 	bare, tier := s.App.SplitModelPrefix(rawModel)
 	isAuto := bare == "" || strings.EqualFold(bare, "auto")

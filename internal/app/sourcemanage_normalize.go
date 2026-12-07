@@ -63,6 +63,13 @@ func normalizeSaveSource(in SaveSourceInput) (saveSourceNormalized, string) {
 	}
 	out.rateLimit = rateLimit
 
+	// 附加请求头的键名黑名单（审查 06 🟡6）：必须在**保存时**就报错。
+	// 运行期静默跳过会让管理员以为配上了却毫无效果，更糟的是
+	// 「覆盖 Authorization」这类配置本来就不该被允许存在。
+	if msg := ValidateExtraHeaders(in.ExtraHeaders); msg != "" {
+		return out, msg
+	}
+
 	if msg := marshalSourceJSON(&out, in); msg != "" {
 		return out, msg
 	}

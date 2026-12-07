@@ -67,6 +67,15 @@ func (a *App) SourceCandidates(model string, excludeIds []int, ctx SelectCtx) []
 		if !SourceSupports(src, model) {
 			continue
 		}
+		// 响应侧没有协议转换的渠道一律不进候选（当前只有 kiro）。
+		//
+		// 2026-12-07 修复（审查 06 🔴4）：这类源「能选中、能发请求」，但响应
+		// 侧没有任何分派分支 —— 流式把二进制帧当「非 data: 行」全丢掉，客户端
+		// 收到 200 + 空流 + [DONE]；非流式把二进制原样吐回。在**选源**这一层
+		// 就跳过，用户看到的是「没有可用源」而不是一段假成功。
+		if ResponseSideUnsupported(strOf(src, "protocol")) {
+			continue
+		}
 		if a.SourceRateLimited(sid, model) {
 			continue
 		}

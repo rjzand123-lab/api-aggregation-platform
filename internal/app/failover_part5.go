@@ -96,7 +96,11 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	if res.StreamBody != nil {
 		at.StreamBody = res.StreamBody
 		// 2xx 但流式尚未产出：由上层读取时再判定 no_content
+		// （见 httpsrv 的 streamNoContent：流读完后才知道有没有内容）
 	}
+	// 非流式 2xx 但响应体 0 字节：置 NoContent，让换号/换源逻辑生效
+	// （见 no_content.go 的文件头说明）。
+	markEmptyNonStreamBody(at, stream)
 	return at
 }
 

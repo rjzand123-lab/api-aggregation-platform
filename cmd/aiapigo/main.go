@@ -37,7 +37,7 @@ func main() {
 		installMode = flag.Bool("install", false, "全新安装：建库建表并初始化管理员，完成后退出")
 		installDB   = flag.Bool("install-db", false, "安装时若数据库不存在则自动创建")
 		adminUser   = flag.String("admin-user", "", "安装时的管理员用户名（默认 admin）")
-		adminPass   = flag.String("admin-pass", "", "安装时的管理员密码（默认随机生成并打印）")
+		adminPass   = flag.String("admin-pass", "", "安装时的管理员密码（默认随机生成并写入 install/.admin_initial_password，0600）")
 
 		// 维护子命令：供 scripts/ 下的运维脚本使用（替代已删除的 PHP 辅助能力）
 		maintenance = flag.String("maintenance", "", "维护动作：hash-password / hash-key / sql / import-content")
@@ -198,19 +198,8 @@ func runInstall(root string, createDB bool, adminUser, adminPass string) {
 		log.Fatalf("安装失败：%v", err)
 	}
 
-	// 结果摘要：必须把管理员密码打印出来，否则用户无法登录（库里只有哈希）
-	log.Printf("安装完成：新建表 %d 个，已存在 %d 个",
-		len(res.TablesCreated), len(res.TablesExisted))
-	if res.AdminCreated {
-		log.Printf("管理员账号：%s", res.AdminUser)
-		log.Printf("管理员初始密码：%s", res.AdminPassword)
-		log.Printf("⚠ 该密码只显示这一次，请立即保存；登录后可自行修改。")
-	} else {
-		log.Printf("管理员已存在，未改动。如需重置密码请用后台「重置密码」功能。")
-	}
-	if res.MarkerWritten {
-		log.Printf("安装标记已写入 %s/install/.migrated", root)
-	}
+	// 结果摘要与初始密码交付（见 main_part2.go 的 logInstallResult）。
+	logInstallResult(root, res)
 }
 
 // portOf 从 "host:port" 里取端口，用于日志提示

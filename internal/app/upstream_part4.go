@@ -8,35 +8,58 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"sync"
 	"time"
 )
 
-func (s *stallReader) Read(p []byte) (int, error) {
+// arm 启动/重置停滞定时器（调用前不持锁）
+func (s *stallReader) arm() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.rd == nil {
-		s.rd = time.AfterFunc(s.timeout, func() {
-			s.rc.Close()
-		})
-	} else {
-		s.rd.Reset(s.timeout)
+		s.rd = time.AfterFunc(s.timeout, s.onStall)
+		return
 	}
+	s.rd.Reset(s.timeout)
+}
+
+// onStall 定时器触发：置位 fired 并关掉底层 Body，让阻塞中的 Read 立刻返回。
+//
+// 先置位再关闭：Read 返回后读到的一定是「已触发」这个事实，
+// 不依赖底层返回的错误文本是什么形状。
+func (s *stallReader) onStall() {
+	s.mu.Lock()
+	s.fired = true
+	s.mu.Unlock()
+	_ = s.rc.Close()
+}
+
+func (s *stallReader) Read(p []byte) (int, error) {
+	s.arm()
 	n, err := s.rc.Read(p)
+
+	s.mu.Lock()
 	if s.rd != nil {
 		s.rd.Stop()
 	}
-	if err != nil && err != io.EOF {
-		if strings.Contains(err.Error(), "use of closed") {
-			return n, fmt.Errorf("upstream: 连续 %s 未收到数据，判定停滞并断开", s.timeout)
-		}
+	fired := s.fired
+	s.mu.Unlock()
+
+	// 只有「确实被定时器掐断」且读也失败时才改写成停滞错误：
+	// 定时器与数据到齐可能擦肩而过，那时读是成功的（n>0, err=nil），
+	// 把这段数据丢掉比误报停滞更糟。
+	if fired && err != nil {
+		return n, fmt.Errorf("upstream: 连续 %s 未收到数据，判定停滞并断开", s.timeout)
 	}
 	return n, err
 }
 
 func (s *stallReader) Close() error {
+	s.mu.Lock()
 	if s.rd != nil {
 		s.rd.Stop()
 	}
+	s.mu.Unlock()
 	return s.rc.Close()
 }
 

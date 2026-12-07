@@ -114,12 +114,11 @@ func NewRelayDevicePair() (machine, session string) {
 func randomHex36() string {
 	b := make([]byte, 18) // 18 字节 = 36 个十六进制字符
 	if _, err := rand.Read(b); err != nil {
-		// 随机源不可用时退回时间戳派生的固定长度串，保证形状合法
-		seed := hex.EncodeToString([]byte(time.Now().Format(time.RFC3339Nano)))
-		if len(seed) < 36 {
-			seed += strings.Repeat("0", 36-len(seed))
-		}
-		return seed[:36]
+		// 熵源失败时 panic：旧实现退回「RFC3339Nano 时间戳补零」——同一时刻
+		// 多次调用会得到相同的设备号，等于把「一账号一设备」的风控身份变成
+		// 可猜测/可碰撞的值。与 install_part2.go、httpsrv/session.go 同口径
+		// fail-closed，绝不把可预测串当成功返回。
+		panic("crypto/rand 不可用（生成设备号失败）：" + err.Error())
 	}
 	return hex.EncodeToString(b)
 }

@@ -66,6 +66,12 @@ func (a *App) publicFailMessage(fail *AttemptResult, clientModel string, stream 
 	}
 
 	switch {
+	case fail.NoContent:
+		// 上游 2xx 但什么都没给（空响应体 / 空流）：这不是「参数错」也不是
+		// 「限流」，说「HTTP 200 请求失败」只会让用户困惑。明确说清事实，
+		// 并给出他能做的事（重试 / 换模型 / 找管理员）。
+		return modelTxt + "未返回任何内容（上游空响应），请稍后重试；" +
+			"若持续出现请联系管理员检查该模型所在渠道"
 	case fail.HTTP == 400:
 		// 参数错是客户端能自己修的问题，明确说出来，但只提他请求的模型名。
 		//

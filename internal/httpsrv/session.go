@@ -13,7 +13,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
 )
@@ -89,6 +88,26 @@ func (s *sessionStore) del(id string) {
 	s.mu.Unlock()
 }
 
+// delByUID 删除某账号在指定端的全部会话，返回删除条数。
+//
+// keepID 非空时保留该会话（改密后保留「当前这次操作」的会话，只踢掉其它会话）。
+// 这是「按管理员清理会话」的唯一入口：管理员改密、被停用/删除时，内存会话表
+// 没有 uid→session 索引就找不到旧会话；adminAlive 只保证「账号仍启用」，
+// 无法表达「改密后旧 Cookie 作废」这层语义。
+func (s *sessionStore) delByUID(uid int, kind, keepID string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for id, sess := range s.data {
+		if sess == nil || sess.UID != uid || sess.Kind != kind || id == keepID {
+			continue
+		}
+		delete(s.data, id)
+		n++
+	}
+	return n
+}
+
 // touch 续期并返回是否仍在有效期内
 func (s *sessionStore) touch(id string, timeoutMin int) (*session, bool) {
 	s.mu.Lock()
@@ -106,11 +125,17 @@ func (s *sessionStore) touch(id string, timeoutMin int) (*session, bool) {
 	return sess, true
 }
 
+// randomHex 生成 n 个十六进制字符的随机串（会话 id / CSRF / 客户端密钥 / 卡密码共用）。
+//
+// 熵源失败时**直接 panic，绝不返回可预测值**：旧实现在 rand.Read 失败时退化为
+// 「纳秒时间戳的十六进制」，会话 id 与 CSRF token 都变得可枚举，而返回值看起来
+// 完全合法、没有任何告警——这正是 install_part2.go 注释里写的「生成弱密码比失败
+// 更危险」。这里与安装期同一口径（panic），由 HTTP handler 的 panic 兜底转 500，
+// 即 fail-closed：宁可本次会话创建失败，也不发一个可预测的会话 id。
 func randomHex(n int) string {
 	b := make([]byte, n/2)
 	if _, err := rand.Read(b); err != nil {
-		// 退化：用时间戳（不应发生）
-		return hex.EncodeToString([]byte(strconv.FormatInt(time.Now().UnixNano(), 10)))
+		panic("crypto/rand 不可用（生成随机串失败）：" + err.Error())
 	}
 	return hex.EncodeToString(b)
 }

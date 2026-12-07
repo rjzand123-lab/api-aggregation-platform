@@ -6,6 +6,7 @@ package httpsrv
 
 import (
 	"net/http"
+	"strings"
 
 	"aiapigo/internal/app"
 )
@@ -59,6 +60,14 @@ func (s *Server) chatPreflight(w http.ResponseWriter, r *http.Request, c *app.Cl
 	// Responses 协议：input/instructions → messages（必须在消息校验之前）
 	// 这是之前漏掉的一步：Responses API 用 input 字段，不做转换会直接 400
 	if isResponses {
+		// 转换不了的输入（input_file 等）必须**明确拒绝**，不能静默丢内容
+		// 还照常计费（2026-12-07，审查 06 🟡1）。
+		if bad := app.ResponsesUnsupportedParts(body); len(bad) > 0 {
+			clientAPIError(w, "/v1/responses 暂不支持这些输入内容块："+strings.Join(bad, "、")+
+				"。为避免静默丢弃内容，本次请求已被拒绝；请改用文本/图片输入，或改用 /v1/chat/completions",
+				400, "unsupported_parameter")
+			return nil, false
+		}
 		body = app.ResponsesToChatRequest(body)
 	}
 

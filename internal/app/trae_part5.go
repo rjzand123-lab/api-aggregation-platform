@@ -3,7 +3,6 @@ package app
 
 import (
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -152,11 +151,17 @@ func nowMs() int64 {
 
 var _ = strconv.Itoa
 
-// randomHex 生成 n 个十六进制字符的随机串
+// randomHex 生成 n 个十六进制字符的随机串。
+//
+// 熵源失败时 panic，不返回全 0 或任何可预测串。旧实现失败时返回 n 个 "0"：
+
+// 上游返回的 chatcmpl / toolu / session id 会全部撞成同一个值，且看起来合法。
+// 与 install_part2.go、httpsrv/session.go 同一口径：fail-closed，由请求层
+// 的 panic 兜底转 500，而不是把可预测值当成功返回。
 func randomHex(n int) string {
 	b := make([]byte, (n+1)/2)
 	if _, err := randRead(b); err != nil {
-		return strings.Repeat("0", n)
+		panic("crypto/rand 不可用（生成随机串失败）：" + err.Error())
 	}
 	s := hexEncode(b)
 	if len(s) > n {

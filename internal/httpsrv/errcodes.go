@@ -26,8 +26,10 @@
 // ## error.type 与 HTTP 状态码必须语义一致
 //
 // 客户端 SDK 多数按 error.type 决定是否退避重试：
-//   · 429 配 type=upstream_error → 该退避的不退避，立刻重试把上游再打一遍
-//   · 502 配 type=rate_limit_exceeded → 该换模型的去死等
+//
+//	· 429 配 type=upstream_error → 该退避的不退避，立刻重试把上游再打一遍
+//	· 502 配 type=rate_limit_exceeded → 该换模型的去死等
+//
 // 因此 type 一律由 statusCode 派生（errorTypeForStatus），
 // 只在有更精确的语义时才由调用方显式指定。
 package httpsrv
@@ -90,6 +92,9 @@ var errCodeTable = []errCodeDoc{
 		"上游返回异常，网关已自动尝试其它源仍失败。请稍后重试；若持续出现请联系管理员"},
 	{502, app.CodeUpstreamModel,
 		"上游没有这个模型（渠道侧已下架或改名）。请调用 /v1/models 确认可用模型，或联系管理员修正源配置"},
+	{501, "channel_protocol_unsupported",
+		"该模型当前落在暂不支持响应侧协议转换的渠道（目前只有 Kiro）。网关已明确拒绝而不是返回空回复；" +
+			"请改用其它模型，或请管理员在「反代渠道」页下线/替换该渠道"},
 	{503, "no_source_available",
 		"当前没有可用的 API 源（可能全部被禁用、冷却中或额度耗尽）。请稍后重试，或联系管理员检查源配置"},
 	{504, app.CodeUpstreamTimeout,
