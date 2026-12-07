@@ -23,12 +23,13 @@
 package app
 
 import (
+	"bytes"
 	"strings"
 )
 
 // responsesStreamState Responses 转换器的流状态
 type responsesStreamState struct {
-	buf         string
+	buf         []byte // 未消费完的原始字节（[]byte+append，避免 += 反复整串复制）
 	started     bool
 	tailSent    bool
 	responseID  string
@@ -63,15 +64,20 @@ func NewResponsesStreamConverter() *ResponsesStreamConverter {
 
 // Feed 喂入一段上游原始字节，返回要写给客户端的事件流文本
 func (c *ResponsesStreamConverter) Feed(chunk string) string {
-	c.st.buf += chunk
+	// []byte + append 累积，避免 st.buf += chunk 的整串复制；消费后
+	// 把剩余字节 copy 回缓冲头部，不长期持有已消费前缀的底层数组。
+	buf := append(c.st.buf, chunk...)
+	start := 0
 	var out strings.Builder
+	done := false
 	for {
-		pos := strings.Index(c.st.buf, "\n\n")
-		if pos < 0 {
+		rel := bytes.Index(buf[start:], frameSepBytes)
+		if rel < 0 {
 			break
 		}
-		raw := c.st.buf[:pos]
-		c.st.buf = c.st.buf[pos+2:]
+		pos := start + rel
+		raw := string(buf[start:pos])
+		start = pos + 2
 
 		data := responsesParseData(raw)
 		if data == "" {
@@ -80,10 +86,17 @@ func (c *ResponsesStreamConverter) Feed(chunk string) string {
 		if data == "[DONE]" {
 			c.finish(&out)
 			// PHP 在这里 return 掉剩余缓冲（[DONE] 之后的内容一律丢弃）
-			c.st.buf = ""
+			done = true
 			break
 		}
 		c.handleDelta(data, &out)
+	}
+	if done {
+		c.st.buf = nil
+	} else if start > 0 {
+		c.st.buf = append(buf[:0], buf[start:]...)
+	} else {
+		c.st.buf = buf
 	}
 	return out.String()
 }
@@ -93,13 +106,12 @@ func (c *ResponsesStreamConverter) Feed(chunk string) string {
 // 上游没发 [DONE] 就断流时，必须补收尾事件，否则客户端一直挂起。
 func (c *ResponsesStreamConverter) Finish() string {
 	var out strings.Builder
-	if rest := strings.TrimSpace(c.st.buf); rest != "" {
+	if rest := strings.TrimSpace(string(c.st.buf)); rest != "" {
 		if data := responsesParseData(rest); data != "" && data != "[DONE]" {
 			c.handleDelta(data, &out)
 		}
-		c.st.buf = ""
+		c.st.buf = nil
 	}
 	c.finish(&out)
 	return out.String()
 }
-

@@ -133,24 +133,29 @@ func (s *Server) adminRelayProbeExtra(w http.ResponseWriter, r *http.Request, ro
 	}
 }
 
-// publicSources 公开源清单（首页用，只含启用且非用户自有源）
-func (s *Server) publicSources(w http.ResponseWriter) {
+// publicSources 公开源清单（首页/价格页用，只含启用且非用户自有源）
+//
+// 2026-12-07 审查修复：这里原先未登录就把渠道的 name（上游厂商/中转名）、
+// models、vision_models 全发出去，等于公开上游供应链——谁家中转、用了哪些
+// 模型、按档位怎么分组，全都能推断。
+//
+// 现在的对外口径只有「站点有几条可用渠道、各属哪个档位」，够首页/价格页
+// 展示数量，不足以还原上游结构（name/models/vision_models 一律不再出库）。
+func (s *Server) publicSources(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.App.DB.Query(
-		`SELECT id, name, tier, models, vision_models, status FROM api_sources
+		`SELECT id, tier FROM api_sources
 		 WHERE status = 1 AND user_id IS NULL ORDER BY priority ASC, id ASC`)
 	if err != nil {
+		// 固定文案：驱动原文（库名/列名/账号）只进日志，不进匿名响应
+		logErr("public_sources", r, "查询公开源清单失败", err)
 		writeJSON(w, 500, map[string]any{"error": "查询失败"})
 		return
 	}
 	out := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, map[string]any{
-			"id":            appInt(r, "id"),
-			"name":          strOf(r, "name"),
-			"tier":          appInt(r, "tier"),
-			"models":        app.JSONStrings(strOf(r, "models")),
-			"vision_models": app.JSONStrings(strOf(r, "vision_models")),
-			"status":        appInt(r, "status"),
+			"id":   appInt(r, "id"),
+			"tier": appInt(r, "tier"),
 		})
 	}
 	apiOK(w, map[string]any{"sources": out})

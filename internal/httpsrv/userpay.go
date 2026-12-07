@@ -62,6 +62,9 @@ func (s *Server) payCreate(w http.ResponseWriter, r *http.Request, uid int) {
 	}
 	req, err := parsePayCreateBody(r)
 	if err != nil {
+		// 这里的 err 只可能来自 parsePayCreateBody 手写的校验文案
+		// （"请求体必须是合法的 JSON" / "不支持的支付方式" / ValidatePayAmount），
+		// 不含驱动或外部平台原文，可以原样展示；换成包装错误时必须改 serverErr。
 		apiErr(w, err.Error(), 400)
 		return
 	}

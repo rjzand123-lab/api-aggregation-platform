@@ -8,10 +8,12 @@
 package httpsrv
 
 import (
-	"net"
-	"net/http"
 	"aiapigo/internal/app"
 	"aiapigo/internal/config"
+	"net"
+	"net/http"
+	"os"
+	"sync"
 )
 
 // Server HTTP 服务
@@ -20,6 +22,12 @@ type Server struct {
 	Static string // 静态资源根目录（前端 html/js/css）
 
 	sess *sessionStore // 会话存储（管理端/用户端共用，按 Kind 区分）
+
+	// 调试日志常驻写句柄（见 debuglog.go AppendDebugLog）。
+	// 不再每条日志 open/close 一次；按大小轮转，并发由 debugMu 串行化。
+	debugMu   sync.Mutex
+	debugFile *os.File
+	debugSize int64
 }
 
 // New 构造
@@ -70,7 +78,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/", s.staticHandler())
 	// 统一套安全响应头（PHP 侧一直有，Go 复刻时漏了）
 	// 再套 panic 兜底：Go 默认 recover 后直接断连接，客户端拿不到 JSON 也留不下日志
-	return recoverPanic(debugCapture(securityHeaders(mux)))
+	return recoverPanic(debugCapture(securityHeaders(bodyLimit(mux))))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

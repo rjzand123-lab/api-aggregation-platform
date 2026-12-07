@@ -95,7 +95,7 @@ func (s *Server) adminRelayDeviceReset(w http.ResponseWriter, r *http.Request, b
 		"device_seed":    "manual-" + machine[:8],
 	}
 	if err := s.App.RelayStateUpsert(sid, accountKey, fields); err != nil {
-		apiErr(w, "保存设备号失败："+err.Error(), 500)
+		serverErr(w, r, "admin_relay_device", "保存设备号失败，请稍后重试", err)
 		return
 	}
 	// 清缓存，让新设备号立刻生效（不必等 TTL）
@@ -134,7 +134,7 @@ func (s *Server) adminRelayDeviceClear(w http.ResponseWriter, r *http.Request, b
 		"device_seed":    "",
 	}
 	if err := s.App.RelayStateUpsert(sid, accountKey, fields); err != nil {
-		apiErr(w, "恢复默认设备号失败："+err.Error(), 500)
+		serverErr(w, r, "admin_relay_device", "恢复默认设备号失败，请稍后重试", err)
 		return
 	}
 	app.RelayDeviceOverrideClear(accountKey)

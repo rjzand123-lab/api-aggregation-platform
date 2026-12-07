@@ -26,19 +26,17 @@ func (a *App) TraeIDEVersion() string {
 
 // TraeLoginStart 发起扫码登录，返回授权链接
 //
-// publicBase 是 HTTP 层按请求推导的候选地址（可能为空或内网），
-// 回调地址固定为本机回环（见 traeLoginCallbackURL 注释）。
-//
-// 为什么把优先级放在这里而不是 HTTP 层：配置（settings.site_url）是管理员
-// 的明确意图，必须压过任何请求头推导。放在 HTTP 层时，只要调用方直接传
-// publicBase 就会绕过配置——实测踩过：内网 IP 被当成回调地址。
+// 回调地址**固定为本机回环**（见 traeLoginCallbackURL 注释），与请求 Host /
+// X-Forwarded-* 没有任何关系。（2026-12-07 审查修复：这里原先还有一个
+// publicBase 参数，由 HTTP 层按 X-Forwarded-Host 等请求头拼出来，但函数内部
+// 从未使用——去掉它，任何请求头都无法再影响授权链接里的任何地址。）
 //
 // 返回 (data, errMsg)；data 含 state / authUrl / ttl。
 // 中间态（PKCE verifier + 私钥 + 设备信息）写 Redis，等回调时取用。
 //
 // region 决定授权页、换 token 端点与写入凭据的网关（见 traeLoginEndpoints）。
 // 传空串按 CN 处理，保持既有调用方行为不变。
-func (a *App) TraeLoginStart(sourceID int, publicBase string, region traeLoginRegion) (map[string]any, string) {
+func (a *App) TraeLoginStart(sourceID int, region traeLoginRegion) (map[string]any, string) {
 	if region == "" {
 		region = traeLoginRegionCN
 	}

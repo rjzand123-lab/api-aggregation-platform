@@ -50,7 +50,9 @@ func (s *Server) adminProxy(w http.ResponseWriter, r *http.Request, route string
 			}
 		}
 		if err := s.App.ProxySave(cfg); err != nil {
-			apiErr(w, err.Error(), 400)
+			// 参数校验与写文件失败都从这里出来；对外只保留可操作的一句，
+			// 原文（含文件绝对路径）只进日志。
+			serverErr(w, r, "admin_proxy_save", "保存代理配置失败，请检查订阅链接与端口后重试", err)
 			return
 		}
 		apiOK(w, map[string]any{})
@@ -60,7 +62,7 @@ func (s *Server) adminProxy(w http.ResponseWriter, r *http.Request, route string
 		action := defaultStr(strOf(body, "action"), "status")
 		msg, err := s.App.MihomoControl(action)
 		if err != nil {
-			apiErr(w, err.Error(), 400)
+			serverErr(w, r, "admin_mihomo", "操作失败，请稍后重试", err)
 			return
 		}
 		apiOK(w, map[string]any{

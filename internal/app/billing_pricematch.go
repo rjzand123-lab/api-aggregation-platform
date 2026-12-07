@@ -35,24 +35,25 @@ func PriceRuleCanonShadowed(model string) bool {
 	return BillingModelCanonical(raw) != raw
 }
 
-// priceRuleSQL 按 (源, 模型键) 查一条费率行
+// 费率查询 SQL：两条**编译期常量**，不再运行时做占位替换。
 //
-// %s 只承载两个写死的片段："" 或 " OR model = '*'"，没有任何外部输入
-// 参与拼接（见 sprintfSQL）。
-const priceRuleSQL = `SELECT model, input_price, output_price, cached_price,
+// 历史：曾用模板 + sprintfSQL(strings.Replace) 每次调用复制整条 SQL，
+// 且函数名叫 sprintf 却并不做格式化，误导读者以为这里在做 fmt 拼接。
+// 现在直接拆成 head/tail 常量拼出「精确匹配」与「带 '*' 通配兜底」两条，
+// SQL 文本在编译期确定，无任何外部输入参与拼接（与旧实现逐字节一致）。
+const priceRuleSQLHead = `SELECT model, input_price, output_price, cached_price,
         input_price_offpeak, output_price_offpeak, cached_price_offpeak,
         (CASE WHEN source_id IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN model <> '*' THEN 2 ELSE 0 END) AS score
  FROM price_rules
- WHERE enabled = 1 AND (source_id = ? OR source_id IS NULL) AND (model = ?%s)
+ WHERE enabled = 1 AND (source_id = ? OR source_id IS NULL) AND (model = ?`
+const priceRuleSQLTail = `)
  ORDER BY score DESC, id ASC LIMIT 1`
 
-// sprintfSQL 把 priceRuleSQL 的 %s 占位替换掉
-//
-// 单独包一层是为了让调用处读起来不像在拼 SQL：extra 只会是两个写死的
-// 常量之一，不接受任何外部输入。
-func sprintfSQL(tpl, extra string) string {
-	return strings.Replace(tpl, "%s", extra, 1)
-}
+// priceRuleSQLExact 精确模型名匹配（不含 '*'）
+const priceRuleSQLExact = priceRuleSQLHead + priceRuleSQLTail
+
+// priceRuleSQLWildcard 精确名 + '*' 通配兜底（canon 归并第二轮）
+const priceRuleSQLWildcard = priceRuleSQLHead + ` OR model = '*'` + priceRuleSQLTail
 
 // resolvePriceRuleRow 匹配一条费率行：**精确模型名优先，canon 归并兜底**
 //
@@ -75,11 +76,11 @@ func (a *App) resolvePriceRuleRow(sourceID int, model string) map[string]any {
 		return nil
 	}
 	// ① 精确名优先（不允许通配混进来：否则 '*' 会抢在 canon 前面）
-	if rows, err := a.DB.Query(sprintfSQL(priceRuleSQL, ""), sourceID, raw); err == nil && len(rows) > 0 {
+	if rows, err := a.DB.Query(priceRuleSQLExact, sourceID, raw); err == nil && len(rows) > 0 {
 		return rows[0]
 	}
 	// ② canon 归并 + '*' 兜底（与旧实现完全一致）
-	if rows, err := a.DB.Query(sprintfSQL(priceRuleSQL, " OR model = '*'"), sourceID, BillingModelCanonical(raw)); err == nil && len(rows) > 0 {
+	if rows, err := a.DB.Query(priceRuleSQLWildcard, sourceID, BillingModelCanonical(raw)); err == nil && len(rows) > 0 {
 		return rows[0]
 	}
 	return nil

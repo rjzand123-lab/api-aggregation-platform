@@ -18,6 +18,7 @@ package httpsrv
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -45,16 +46,20 @@ func adminLoginThrottleKeys(ip, username string) (ipKey, usrKey string) {
 
 // adminLoginLocked 任一维度达到阈值即返回 true（拒绝本次登录）。
 //
-// 查询失败按该维度「无计数」处理（fail-open），与既有 throttleLocked 同口径：
-// 数据库整体不可用时把所有人挡在门外，比放行几个请求的后果更严重。
-// 残留风险：DB 故障窗口内限速失效，已在修复报告中记录。
+// **查询失败按「已锁定」处理（fail-closed）** —— 2026-12-07 审查修复。
+// 改前 err != nil 就 continue（该维度无计数）：数据库不可用/被占满的那个窗口里，
+// 管理员登录爆破完全无拦，而这恰好是最该拦的时候（管理员账号是最高价值目标）。
+// 代价：DB 故障时管理员先看到 429 而不是「服务不可用」；但 DB 故障时本来
+// 也验不了密码（verifyAdminCredential 直接查库），先挡住是安全的。
+// 必须留日志：否则运维只看到 429，不知道根因是 DB。
 func (s *Server) adminLoginLocked(ip, username string) bool {
 	ipKey, usrKey := adminLoginThrottleKeys(ip, username)
 	for _, k := range []string{ipKey, usrKey} {
 		row, err := s.App.DB.QueryRow(
 			"SELECT count FROM rate_counters WHERE ckey = ? AND period = ?", k, "win")
 		if err != nil {
-			continue
+			log.Printf("[admin_login] 查询限速计数失败，按已锁定处理: %v", err)
+			return true
 		}
 		if intOfAny(row, "count") >= adminLoginThreshold {
 			return true

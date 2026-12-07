@@ -112,6 +112,7 @@
 !internal/httpsrv/adminusergrant_audit_test.go
 !internal/httpsrv/userlogs_render_url_test.go
 !internal/app/contentblock_validate_test.go
+!internal/httpsrv/http_bodylimit_test.go
 
 # 用户临时上传的分析包（如 Trae 客户端 bundle），不属于项目内容
 /out.zip

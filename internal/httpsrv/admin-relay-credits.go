@@ -40,7 +40,7 @@ func (s *Server) adminRelayCreditsSettings(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := s.App.SettingPut(app.RelayCreditsIntervalKey, itoa(sec)); err != nil {
-		apiErr(w, "保存失败："+err.Error(), 500)
+		serverErr(w, r, "admin_relay_credits", "保存失败，请稍后重试", err)
 		return
 	}
 	apiOK(w, map[string]any{"interval": s.App.RelayCreditsTTLSeconds()})

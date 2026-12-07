@@ -152,8 +152,7 @@ func (s *Server) currentSession(r *http.Request, kind string) (*session, string,
 	if err != nil || c.Value == "" {
 		return nil, "", false
 	}
-	timeout := s.App.SettingInt("session_idle_timeout", 0)
-	sess, ok := s.sess.touch(c.Value, timeout)
+	sess, ok := s.sess.touch(c.Value, s.sessionIdleTimeoutMin())
 	if !ok {
 		return nil, "", false
 	}

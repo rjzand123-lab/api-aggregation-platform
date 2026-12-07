@@ -65,7 +65,7 @@ func (s *Server) adminPayOrdersPurge(w http.ResponseWriter, r *http.Request) {
 		deleted, err = s.App.PurgePayOrders(days)
 	}
 	if err != nil {
-		apiErr(w, "清理失败："+err.Error(), 500)
+		serverErr(w, r, "admin_pay_purge", "清理失败，请稍后重试", err)
 		return
 	}
 	// 订单删掉后，发货记录里对应的行就是孤儿（挡不住任何东西，只会涨）。

@@ -46,12 +46,18 @@ func debugCapture(next http.Handler) http.Handler {
 		if rec.status < 400 {
 			return
 		}
-		// 从 JSON 响应体里抽 error 文案，作为人可读原因
-		msg := strings.TrimSpace(rec.body.String())
+		// 从 JSON 响应体里抽 error 文案，作为人可读原因。
+		//
+		// rec.body.Bytes() 只取底层切片（零拷贝），随后**只做一次**
+		// string() 转换，msg 与 raw 共用这一份；旧实现 msg 与 raw 各
+		// String() 一次（响应体被复制两遍）。
+		body := rec.body.Bytes()
+		rb := string(body)
+		msg := strings.TrimSpace(rb)
 		var doc struct {
 			Error any `json:"error"`
 		}
-		if json.Unmarshal(rec.body.Bytes(), &doc) == nil {
+		if json.Unmarshal(body, &doc) == nil {
 			switch v := doc.Error.(type) {
 			case string:
 				msg = v
@@ -94,7 +100,7 @@ func debugCapture(next http.Handler) http.Handler {
 		// 看到完整 JSON（是否带 code/type/字段名、上游原文是否被包了一层）。
 		// 截断到 4KB：调试日志是给人看的，超长响应体对定位没有额外价值，
 		// 反而会让浮层一次渲染几 MB 文本卡死。
-		raw := truncRunes(rec.body.String(), 4096)
+		raw := truncRunes(rb, 4096)
 		logRequestError(r, rec.status, msg, raw, "")
 	})
 }

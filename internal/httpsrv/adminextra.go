@@ -7,13 +7,13 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
-	"aiapigo/internal/app"
 )
 
 // maxUploadBytes 上传上限（Trae models 导入允许 64MB，凭据解析 8MB）
@@ -74,10 +74,10 @@ func readUploadOrRaw(r *http.Request, maxBytes int64) (data []byte, fileName str
 func (s *Server) handlePublicExtra(w http.ResponseWriter, r *http.Request, route string) {
 	switch route {
 	case "sources":
-		s.publicSources(w)
+		s.publicSources(w, r)
 		return
 	case "models":
-		s.publicModels(w)
+		s.publicModels(w, r)
 		return
 	case "prices":
 		// 公开价格表已下线（2026-11-27）。

@@ -74,9 +74,10 @@ func New(root string) (*App, error) {
 		}
 		// 表访问频率统计（只读旁路，见 tablestats.go）。
 		//
-		// 在 New 里注册而不是在后台页首次打开时懒注册：懒注册会漏掉
-		// 「启动后到管理员打开统计页之前」的流量，而那恰恰可能是最热的时段。
-		// 未注册时 mydb 侧零开销（一次 atomic.Load），所以常开无成本。
+		// 这里只**注册钩子**，统计开关默认关闭（tableStats.on=false），
+		// record 首行一次 atomic.Bool 就返回——不是"常开无成本"，而是
+		// "默认关、打开后台统计页才付扫描成本"。钩子常注册是为了打开统计页
+		// 那一刻无需再改 mydb 配置即可开始累计。
 		EnableTableStats(a.DB)
 		inst = a
 	})

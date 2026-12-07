@@ -114,7 +114,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, c *app.Cli
 	rows := s.App.ModelsList(c.KeyType, c.UserID, &c.EffectiveTierMask, prefer)
 	// 诊断：源数量与模型数量同时暴露（排查「列表比 PHP 少」时第一眼就能定位）
 	h := w.Header()
-	h.Set("X-Sources", itoa(len(s.App.SourcesForUser(c.UserID))))
+	h.Set("X-Sources", itoa(s.App.CountSourcesForUser(c.UserID)))
 	h.Set("X-Models", itoa(len(rows)))
 	writeJSON(w, 200, map[string]any{"object": "list", "data": rows})
 }
@@ -127,10 +127,8 @@ func (s *Server) handleBalance(w http.ResponseWriter, r *http.Request, c *app.Cl
 func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request, c *app.Client) {
 	body, err := decodeJSONBody(r)
 	if err != nil {
-		clientAPIError(w, "请求体必须是合法的 JSON", 400, "invalid_request_error")
+		apiErr(w, bodyDecodeMsg(err), bodyDecodeCode(err))
 		return
 	}
 	writeJSON(w, 200, app.AnthropicCountTokensResponse(body))
 }
-
-

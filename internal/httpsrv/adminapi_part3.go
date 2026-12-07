@@ -12,9 +12,9 @@ func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "仅支持 POST", 405)
 		return
 	}
-	body, err := decodeJSONBody(r)
-	if err != nil {
-		apiErr(w, "请求体必须是合法的 JSON", 400)
+	// 匿名入口用固定小上限（64KB）：超限回 413，不把驱动/IO 原文回给前端
+	body, ok := decodeAnonymousBody(w, r)
+	if !ok {
 		return
 	}
 	username := strings.TrimSpace(strOf(body, "username"))

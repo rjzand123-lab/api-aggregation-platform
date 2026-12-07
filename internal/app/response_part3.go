@@ -18,11 +18,7 @@ func collectFrameMetrics(frame map[string]any, out *StreamOutcome) {
 				// 按 rune 截断而非字节：中文一个字符占 3 字节，按字节切
 				// 会切出半个字符，后续字符串比较必然对不上（判定直接失效）。
 				if txt, ok := tc["content"].(string); ok && txt != "" {
-					if r := []rune(out.Head + txt); len(r) > echoHeadLimit {
-						out.Head = string(r[:echoHeadLimit])
-					} else {
-						out.Head = string(r)
-					}
+					out.appendHead(txt)
 				}
 				if calls, ok := tc["tool_calls"].([]any); ok {
 					// 按 index 取最大值，不能 `+= len(calls)` 累加。
@@ -65,6 +61,33 @@ func collectFrameMetrics(frame map[string]any, out *StreamOutcome) {
 			}
 		}
 	}
+}
+
+// appendHead 把一段正文增量并入 Head，最多保留 echoHeadLimit 个 rune。
+//
+// 性能（审查 07 中项 18）：旧实现每帧都整体 []rune(out.Head+txt) 转换
+// + 拼接 + 转回，300 帧就是几百 KB 无谓分配。这里加两条快路径：
+//   - head 已攒满（headDrained）→ 直接返回，后续帧零成本；
+//   - 追加后字节数仍 <= echoHeadLimit（字节数 >= rune 数，故 rune 必不超上限）
+//     → 直接字节拼接，不做任何 rune 转换；
+//   - 只有跨越上限的那一帧才做一次 rune 截断，截断后置 headDrained。
+//
+// 结果与旧实现逐字符相同（截断点相同）。
+func (o *StreamOutcome) appendHead(txt string) {
+	if o.headDrained {
+		return
+	}
+	if len(o.Head)+len(txt) <= echoHeadLimit {
+		o.Head += txt
+		return
+	}
+	r := []rune(o.Head + txt)
+	if len(r) > echoHeadLimit {
+		o.Head = string(r[:echoHeadLimit])
+		o.headDrained = true
+		return
+	}
+	o.Head = string(r)
 }
 
 // firstInt 取第一个存在的整型字段

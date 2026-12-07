@@ -3,6 +3,7 @@ package httpsrv
 
 import (
 	"aiapigo/internal/app"
+	"log"
 	"net/http"
 	"strings"
 )
@@ -114,7 +115,16 @@ func (s *Server) adminUsersUserResetPass(w http.ResponseWriter, r *http.Request)
 		apiErr(w, "用户不存在", 400)
 		return
 	}
-	apiOK(w, map[string]any{})
+	// 改密后必须让该用户**所有**旧会话失效（2026-12-07 审查修复）。
+	//
+	// 改前这里只改库里的哈希：会话是按随机 id 存在内存 map 里的，改密后
+	// 受害者已经登录的 Cookie 仍然有效——账号被盗时「管理员重置密码」
+	// 赶不走攻击者，等于没做处置。与 admin_pass_change 同一套做法
+	// （sessionStore.delByUID），差别只在用户端不保留当前会话：这次操作是
+	// 管理员在后台发起的，被重置者本来就不该继续在线。
+	revoked := s.sess.delByUID(uid, "user", "")
+	log.Printf("user_reset_pass admin_ip=%s user_id=%d revoked_sessions=%d", clientIP(r), uid, revoked)
+	apiOK(w, map[string]any{"revoked_sessions": revoked})
 }
 
 // adminUsersUserSources user_sources 路由分支（从 adminUsers 拆出）

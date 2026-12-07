@@ -4,7 +4,14 @@ package httpsrv
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
+)
+
+// 用户侧源测速的频控与规模上限（见 userSourceProbe 的 source_speed_test）
+const (
+	speedTestPerIPLimit = 10 // 每 IP 15 分钟内的测速次数上限
+	speedTestMaxModels  = 20 // 单次测速最多覆盖的模型数（每个 2 次上游请求）
 )
 
 // userSourceProbe 用户自有源的探活（测试连接 / 查余额 / 获取模型 / 测速）
@@ -66,6 +73,31 @@ func (s *Server) userSourceProbe(w http.ResponseWriter, r *http.Request, route s
 			apiErr(w, "该源未配置模型，无法测速", 400)
 			return
 		}
+		// 频控（2026-12-07 审查修复）：一次调用对每个模型打 2 次上游，而 models
+		// 由用户自填——改前没有任何频控，一次请求就能触发数百次出站调用，
+		// 既能把本站当免费探测入口，也能把上游账号打到限流。
+		//   - 每用户：15 分钟 1 次（throttleLockedN 的「已计数即拒绝」）
+		//   - 每 IP：15 分钟 10 次（防同一人多开账号轮番刷）
+		// fail-closed：库查不到计数时按已锁定处理（见 throttleLockedN 注释）。
+		uidKey := strconv.Itoa(uid)
+		if s.throttleLockedN("speed_test", uidKey, 1) {
+			apiErr(w, "测速过于频繁，请 15 分钟后再试", 429)
+			return
+		}
+		if s.throttleLockedN("speed_test_ip", clientIP(r), speedTestPerIPLimit) {
+			apiErr(w, "测速过于频繁，请 15 分钟后再试", 429)
+			return
+		}
+		// 计数在真正开始探测前记：探测本身可能失败，「试过」也要计入窗口，
+		// 否则失败路径会被无限重试。
+		s.throttleFail("speed_test", uidKey)
+		s.throttleFail("speed_test_ip", clientIP(r))
+		// 单次最多测 speedTestMaxModels 个模型：再多的部分不发请求、也不回结果，
+		// 前端据 total 提示「只测了前 N 个」。
+		total := len(models)
+		if len(models) > speedTestMaxModels {
+			models = models[:speedTestMaxModels]
+		}
 		results := make([]map[string]any, 0, len(models))
 		for _, m := range models {
 			if m == "*" {
@@ -102,7 +134,7 @@ func (s *Server) userSourceProbe(w http.ResponseWriter, r *http.Request, route s
 			results = append(results, item)
 		}
 		s.App.CacheClear("sources")
-		apiOK(w, map[string]any{"results": results})
+		apiOK(w, map[string]any{"results": results, "total": total})
 	}
 }
 

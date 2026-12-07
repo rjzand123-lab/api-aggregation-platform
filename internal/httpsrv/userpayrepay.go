@@ -64,6 +64,9 @@ func (s *Server) userPayRepay(w http.ResponseWriter, r *http.Request, uid int) {
 		return
 	}
 
+	// 这两处 err 只可能来自 parseAppType / parsePayType 里**手写的常量文案**
+	// （"设备类型只能是 pc 或 mobile" / "不支持的支付方式"），不含驱动或路径
+	// 原文，可以原样展示；它们哪天开始包装底层错误，就必须改成 serverErr。
 	appType, err := parseAppType(strOf(body, "app_type"))
 	if err != nil {
 		apiErr(w, err.Error(), 400)

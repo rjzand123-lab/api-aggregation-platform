@@ -123,6 +123,11 @@ type StreamOutcome struct {
 	// 因此只保留前 echoHeadLimit 个字符——复读响应可能有几万字，
 	// 全文累积会白占内存且毫无必要。
 	Head string
+	// headDrained Head 已达 echoHeadLimit，后续帧不再参与复读判定
+	//
+	// 复读判定只看正文开头，head 攒满后新到的正文对判定毫无作用；置位后
+	// collectFrameMetrics 直接跳过拼接与 rune 转换（审查 07 中项 18）。
+	headDrained bool
 }
 
 // echoHeadLimit 正文开头保留的字符数上限（按 rune 计，不是字节）

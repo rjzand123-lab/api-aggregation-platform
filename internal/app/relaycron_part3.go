@@ -115,39 +115,75 @@ func (a *App) RelayCronRun() RelayCronSummary {
 //
 // 不解除的情况：积分未知（credits_remain IS NULL）——未知不等于耗尽，
 // 贸然解除会让「还没查过积分的账号」被误判失效，用户无故失去权益。
+// SweepRevokedContribKeys 解除已失效上游的贡献归属，返回解除数量
+//
+// 判定「失效」的依据（两条，任一成立即解除）：
+//
+//	① 密钥被停用/删除：source_keys.enabled=0 或行已不存在
+//	② 反代账号积分耗尽：relay_account_state.credits_remain 为 0
+//
+// 不解除的情况：积分未知（credits_remain IS NULL）——未知不等于耗尽，
+// 贸然解除会让「还没查过积分的账号」被误判失效，用户无故失去权益。
+//
+// 性能（审查 07 中项 14）：旧实现一条 SELECT 带**逐行相关子查询**，再对每个
+// 失效行单独 UPDATE（N 次往返）。改为一次 SELECT（EXISTS 判定积分，索引可用）
+// + 按原因分组的集合式 UPDATE（最多 3 条语句，WHERE id IN (...)）。
+// 若某源有多个反代账号，只要存在一个积分耗尽账号即视为失效。
 func (a *App) SweepRevokedContribKeys() int {
 	rows, err := a.DB.Query(
-		`SELECT o.source_key_id, o.source_id, k.enabled,
-		        (SELECT r.credits_remain FROM relay_account_state r
-		          WHERE r.source_id = o.source_id LIMIT 1) AS credits_remain
+		`SELECT o.id, o.source_key_id, k.enabled,
+		        EXISTS(SELECT 1 FROM relay_account_state r
+		                WHERE r.source_id = o.source_id
+		                  AND r.credits_remain IS NOT NULL AND r.credits_remain <= 0) AS credits_exhausted
 		 FROM source_key_owners o
 		 LEFT JOIN source_keys k ON k.id = o.source_key_id
 		 WHERE o.status = 1`)
 	if err != nil {
 		return 0
 	}
-	n := 0
+	// 按解除原因分组：每组的 id 用一条 UPDATE ... WHERE id IN (...) 批量落库。
+	byReason := map[string][]any{}
 	for _, r := range rows {
-		keyID := intOf(r, "source_key_id")
-		if keyID <= 0 {
+		ownerID := intOf(r, "id")
+		if ownerID <= 0 || intOf(r, "source_key_id") <= 0 {
 			continue
 		}
 		reason := ""
-		// ① 密钥不存在或已停用
 		if _, ok := r["enabled"]; !ok || r["enabled"] == nil {
 			reason = "上游密钥已删除"
 		} else if intOf(r, "enabled") != 1 {
 			reason = "上游密钥已停用"
-		} else if v, ok := r["credits_remain"]; ok && v != nil && floatOf(r, "credits_remain") <= 0 {
-			// ② 积分明确为 0（NULL 表示未知，不解除）
+		} else if intOf(r, "credits_exhausted") == 1 {
 			reason = "上游账号积分已耗尽"
 		}
 		if reason == "" {
 			continue
 		}
-		if err := a.RevokeKeyOwner(keyID, reason); err == nil {
-			n++
+		byReason[reason] = append(byReason[reason], ownerID)
+	}
+	n := 0
+	for reason, ids := range byReason {
+		sql := "UPDATE source_key_owners SET status = 0, revoked_at = NOW(), revoke_reason = ? " +
+			"WHERE id IN (" + placeholders(len(ids)) + ") AND status = 1"
+		affected, _, err := a.DB.Exec(sql, append([]any{reason}, ids...)...)
+		if err == nil {
+			n += int(affected)
 		}
 	}
 	return n
+}
+
+// placeholders 生成 n 个逗号分隔的 ? 占位符（用于 IN (...) 参数化）。
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	b := make([]byte, 0, n*2-1)
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = append(b, '?')
+	}
+	return string(b)
 }

@@ -77,7 +77,8 @@
     if (!grid) return;
     if (!models.length) { grid.innerHTML = '<div class="empty">暂未配置任何模型</div>'; return; }
     grid.innerHTML = models.map(function (m) {
-      var n = (m.channels || []).length;
+      // 接口只给 count（渠道名已从公开接口移除，见 adminextra_part3.go）
+      var n = +m.count || 0;
       var multi = n > 1;
       return '<div class="model-card' + (multi ? ' multi' : '') + '">' +
         '<span class="model-id">' + esc(m.id) + '</span>' +

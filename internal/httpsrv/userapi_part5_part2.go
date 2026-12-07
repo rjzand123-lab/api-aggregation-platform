@@ -91,7 +91,8 @@ func (s *Server) userKeysKeyCompatSet(w http.ResponseWriter, r *http.Request, se
 	payload := map[string]any{"mode": mode, "fields": fields}
 	raw, _ := json.Marshal(payload)
 	if _, _, err := s.App.DB.Exec("UPDATE client_keys SET compat_json = ? WHERE id = ?", string(raw), keyID); err != nil {
-		apiErr(w, "保存失败："+err.Error(), 500)
+		// 对外固定文案，驱动原文只进日志（见 serverErr 注释）
+		serverErr(w, r, "user_key_compat", "保存失败，请稍后重试", err)
 		return
 	}
 	s.App.CacheClear("keys")

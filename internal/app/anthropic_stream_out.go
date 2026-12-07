@@ -18,13 +18,17 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 )
 
+// frameSepBytes SSE 帧分隔符（responses 转换器共用，避免各自分配）。
+var frameSepBytes = []byte("\n\n")
+
 // anthropicOutState chat→Anthropic 转换器的流状态
 type anthropicOutState struct {
-	buf       string      // 未消费完的原始字节缓冲
+	buf       []byte      // 未消费完的原始字节缓冲（[]byte+append，避免 += 反复整串复制）
 	started   bool        // message_start 是否已发
 	ended     bool        // message_stop 是否已发
 	openIndex int         // 当前打开的内容块序号；-1 表示无打开块
@@ -61,16 +65,24 @@ func NewAnthropicStreamConverter(modelHint string) *AnthropicStreamConverter {
 //
 // 返回空串表示这一段还没凑满一帧（继续等下一个 chunk）。
 func (c *AnthropicStreamConverter) Feed(chunk string) string {
-	c.st.buf += chunk
+	// 用 []byte + append 累积，避免 st.buf += chunk 的整串复制；
+	// 消费后把剩余字节 copy 回缓冲头部，不长期持有已消费前缀的底层数组。
+	buf := append(c.st.buf, chunk...)
+	start := 0
 	var out strings.Builder
 	for {
-		pos := strings.Index(c.st.buf, "\n\n")
-		if pos < 0 {
+		rel := bytes.Index(buf[start:], frameSepBytes)
+		if rel < 0 {
 			break
 		}
-		raw := c.st.buf[:pos]
-		c.st.buf = c.st.buf[pos+2:]
-		c.frame(raw, &out)
+		pos := start + rel
+		c.frame(string(buf[start:pos]), &out)
+		start = pos + 2
+	}
+	if start > 0 {
+		c.st.buf = append(buf[:0], buf[start:]...)
+	} else {
+		c.st.buf = buf
 	}
 	return out.String()
 }
@@ -81,9 +93,9 @@ func (c *AnthropicStreamConverter) Feed(chunk string) string {
 func (c *AnthropicStreamConverter) Finish() string {
 	var out strings.Builder
 	// 残留缓冲里可能还有一帧没被 "\n\n" 终结，尽力解析
-	if rest := strings.TrimSpace(c.st.buf); rest != "" {
+	if rest := strings.TrimSpace(string(c.st.buf)); rest != "" {
 		c.frame(rest, &out)
-		c.st.buf = ""
+		c.st.buf = nil
 	}
 	c.finishMessage(&out)
 	return out.String()

@@ -73,8 +73,10 @@ func (s *Server) adminSettingsRegisterSet(w http.ResponseWriter, r *http.Request
 
 // adminSettingsSessionSettings session_settings 路由分支（从 adminSettings 拆出）
 func (s *Server) adminSettingsSessionSettings(w http.ResponseWriter, r *http.Request) {
+	// 回给前端的是**当前生效值**（含 0/历史脏值回退到默认 120），
+	// 否则设置页会显示 0（“不过期”），实际却是 120 分钟，两边口径不一致。
 	apiOK(w, map[string]any{
-		"idle_timeout": s.App.SettingInt("session_idle_timeout", 0),
+		"idle_timeout": s.sessionIdleTimeoutMin(),
 	})
 }
 
@@ -82,8 +84,10 @@ func (s *Server) adminSettingsSessionSettings(w http.ResponseWriter, r *http.Req
 func (s *Server) adminSettingsSessionSet(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
 	mins := appInt(body, "idle_timeout")
-	if mins < 0 || mins > 10080 {
-		apiErr(w, "超时必须在 0 ~ 10080 分钟之间", 400)
+	// 2026-12-07 审查修复：0 不再表示“永久”。会话永不过期等于把“账号被盗后
+	// 改密也赶不走”的窗口拉到无限长，因此下限从 0 提到 1 分钟，上限仍是 7 天。
+	if mins < 1 || mins > 10080 {
+		apiErr(w, "超时必须在 1 ~ 10080 分钟之间（不允许永不超时）", 400)
 		return
 	}
 	s.App.SettingPut("session_idle_timeout", itoa(mins))

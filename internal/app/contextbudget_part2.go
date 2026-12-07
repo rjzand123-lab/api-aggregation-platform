@@ -115,3 +115,31 @@ func runeCount(s string) int {
 	}
 	return n
 }
+
+// tokCounter 累加文本的「字符数 + 字节数」，不物化拼接后的字符串。
+//
+// token 估算只依赖 (chars, bytes) 两个量，而两者都对字符串拼接可加，
+// 所以逐段累加与「先拼成一个大串再量」得到完全相同的数值——只是不再
+// 为每条消息复制一份 content+tool_calls+reasoning 的整串（审查 07 中项 11）。
+type tokCounter struct {
+	chars int
+	bytes int
+}
+
+func (t *tokCounter) add(s string) {
+	t.chars += runeCount(s)
+	t.bytes += len(s)
+}
+
+// tokensFrom 由 (chars, bytes) 算 token 数（EstTokensText 的纯计算核心）。
+func tokensFrom(chars, bytes int, ratio *float64) int {
+	if chars == 0 {
+		return 0
+	}
+	if ratio != nil && *ratio > 0 {
+		return int(math.Ceil(float64(chars) / *ratio))
+	}
+	// UTF-8 多字节额外字节数的一半 ≈ CJK 字符数
+	cjk := int(math.Max(0, math.Min(float64(chars), float64(bytes-chars)/2)))
+	return int(math.Ceil(float64(cjk)*TokenCJKPerChar + float64(chars-cjk)*0.25))
+}

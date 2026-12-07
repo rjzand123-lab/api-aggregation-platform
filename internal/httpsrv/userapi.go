@@ -40,8 +40,9 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	// 推断出「这个接口存在，只是需要登录」。
 	//
 	// 用 404 而非 403：403 表示「存在但无权」，等于承认余额/注册体系还在。
-	// 注意不能走 apiErr：它会把 404 改写成 400（见 apiErr 注释），而 400
-	// 意味着「参数不对、接口还在」，同样露端倪。这里直接写 404。
+	// 这里直接写 404 而不是走 apiErr：文案形状同为 errBody，但这条路径要求
+	// 「隐藏路由」与「不存在的路由」字节级一致，直接写更不容易被别人顺手改动。
+	// （apiErr 自 2026-12-07 起已按调用方给的状态码原样输出，不再改写 404。）
 	if s.selfUseShrink(r) && app.SelfUseHidesRoute(route) {
 		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
 		return
@@ -50,7 +51,7 @@ func (s *Server) handleUserAPI(w http.ResponseWriter, r *http.Request) {
 	entry, ok := userHandlers[route]
 	if !ok {
 		// 与自用模式隐藏路由**同形状**：两者必须完全一致，否则探测者能
-		// 用「哪个返回 400、哪个返回 404」区分出「被隐藏的旧接口」。
+		// 用「哪个返回 404、哪个返回别的状态码」区分出「被隐藏的旧接口」。
 		writeJSON(w, 404, errBody{OK: false, Error: "未知接口: " + route})
 		return
 	}

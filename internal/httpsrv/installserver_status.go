@@ -52,6 +52,9 @@ func (s *InstallServer) check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := installParamsFromBody(body)
+	// Normalize 的报错是本项目手写的参数校验文案（"数据库名不能为空"这类），
+	// 不含驱动/路径原文，可以原样回显给安装页；连库失败的原文在 run 路径
+	// 由 installFail 收敛成固定文案 + 日志（见 installserver_part2.go）。
 	if err := p.Normalize(); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return

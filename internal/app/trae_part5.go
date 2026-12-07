@@ -21,7 +21,7 @@ func TraeTrimMessages(messages []any, budgetChars int) []any {
 	if total <= budgetChars {
 		return messages
 	}
-	// 保护所有 system 消息（不论位置），与 contexttrim_calc.go 的 estTokensSystem
+	// 保护所有 system 消息（不论位置），与 contexttrim_calc.go 的 scanMsgStats
 	// 口径统一。旧实现只认 messages[0]，导致 agent 请求里的非首条 system（session-reminder、
 	// AGENTS.md 注入、工具约束等行为规则）一旦触发裁剪就全部丢失，模型立刻失去规则约束。
 	system := make([]any, 0, 4)

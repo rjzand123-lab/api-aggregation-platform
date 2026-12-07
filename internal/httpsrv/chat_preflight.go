@@ -17,7 +17,8 @@ import (
 func (s *Server) chatPreflight(w http.ResponseWriter, r *http.Request, c *app.Client, isResponses bool) (map[string]any, bool) {
 	body, err := decodeJSONBody(r)
 	if err != nil {
-		clientAPIError(w, "请求体必须是合法的 JSON", 400, "invalid_request_error")
+		// 413（超限）/ 400（不合法）由 bodyDecode* 收敛，文案固定不外泄内部错误
+		apiErr(w, bodyDecodeMsg(err), bodyDecodeCode(err))
 		return nil, false
 	}
 

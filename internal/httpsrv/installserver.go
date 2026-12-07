@@ -12,6 +12,7 @@
 package httpsrv
 
 import (
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -106,14 +107,18 @@ func serveInstalledPage(w http.ResponseWriter) {
 //
 // 页面放在 static/install.html，由这里读出来输出：这样页面可被前端工具直接编辑，
 // 又不会被 static.go 的敏感路径规则挡住（/install 前缀被屏蔽，但本处理器先注册）。
+// 读取失败只回固定文案 + 日志，不回显绝对路径与 OS 错误（见下方注释）。
 func (s *InstallServer) servePage(w http.ResponseWriter, r *http.Request) {
 	p := filepath.Join(s.root, "static", "install.html")
 	b, err := os.ReadFile(p)
 	if err != nil {
-		// 带上 OS 错误原文：缺文件、权限不足、路径拼错都表现为「页面缺失」，
-		// 只有原文能区分（安装阶段最常见的失败就是目录属主不对导致读不到）。
+		// 对外只给固定文案（2026-12-07 审查修复）：路径与 OS 错误原文
+		// （权限不足 = 目录属主/权限不对）属于服务端内部信息，安装页匿名可访问，
+		// 不该回给浏览器。原文进日志：缺文件、权限不足、路径拼错三种情况
+		// 在日志里一眼可分（安装期最常见的失败就是目录属主不是 www）。
+		log.Printf("[install] 读取安装页面失败 %s: %v", p, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
-			"ok": false, "error": "安装页面缺失：" + p + "（" + err.Error() + "）",
+			"ok": false, "error": "安装页面不可用，请检查站点 static/install.html 是否存在且可读（详见服务端日志）",
 		})
 		return
 	}

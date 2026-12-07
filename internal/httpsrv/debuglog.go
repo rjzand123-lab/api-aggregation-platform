@@ -18,27 +18,23 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 )
-
-// debugLogMu 串行化日志写入（多请求并发时避免行间穿插）
-var debugLogMu sync.Mutex
 
 // DebugLogEntry 一条调试日志
 type DebugLogEntry struct {
 	Time   string `json:"time"`
-	Level  string `json:"level"`   // ERROR / WARN / PANIC
-	Screen string `json:"screen"`  // 界面标识：api_sources / models / relay / login ...
-	Action string `json:"action"`  // 操作：route 名或动作描述
-	Method string `json:"method"`  // HTTP 方法
-	Path   string `json:"path"`    // 请求 URI
-	Status int    `json:"status"`  // HTTP 状态码
-	Msg    string `json:"msg"`     // 面向人的原因
-	Raw    string `json:"raw"`     // 原始错误（数据库报错等）
-	Stack  string `json:"stack"`   // 堆栈（仅 panic / 调试开启时）
+	Level  string `json:"level"`  // ERROR / WARN / PANIC
+	Screen string `json:"screen"` // 界面标识：api_sources / models / relay / login ...
+	Action string `json:"action"` // 操作：route 名或动作描述
+	Method string `json:"method"` // HTTP 方法
+	Path   string `json:"path"`   // 请求 URI
+	Status int    `json:"status"` // HTTP 状态码
+	Msg    string `json:"msg"`    // 面向人的原因
+	Raw    string `json:"raw"`    // 原始错误（数据库报错等）
+	Stack  string `json:"stack"`  // 堆栈（仅 panic / 调试开启时）
 }
 
-// DebugLogPath 日志文件路径
+// debugLogPath 日志文件路径
 func (s *Server) debugLogPath() string {
 	return filepath.Join(s.App.Cfg.RuntimeDir, "debug.log")
 }
@@ -63,18 +59,19 @@ func (s *Server) AppendDebugLog(e DebugLogEntry) {
 	if err != nil {
 		return
 	}
-	path := s.debugLogPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return
-	}
-	debugLogMu.Lock()
-	defer debugLogMu.Unlock()
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	line := append(b, '\n')
+	s.debugMu.Lock()
+	defer s.debugMu.Unlock()
+	f, err := s.debugFileHandle()
 	if err != nil {
 		return
 	}
-	defer f.Close()
-	_, _ = f.Write(append(b, '\n'))
+	if _, err := f.Write(line); err != nil {
+		// 句柄失效（磁盘满 / 文件被外部删除）：关闭，下次写入时重开
+		s.closeDebugFileLocked()
+		return
+	}
+	s.debugSize += int64(len(line))
 }
 
 // screenFromPath 从请求路径推断「哪个界面」

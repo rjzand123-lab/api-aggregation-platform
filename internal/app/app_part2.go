@@ -40,9 +40,42 @@ func (a *App) CacheClear(kind string) {
 		// 否则鉴权命中缓存会继续用旧 level/relay/rpm 判定（缺陷 #3）。
 		a.l1.delPrefix("user:")
 	default:
-		a.Redis.FlushDB()
-		a.l1.clear()
+		// "all"：按应用自己的**键前缀**精确失效，不再用 FlushDB。
+		//
+		// 历史缺陷：旧实现走 a.Redis.FlushDB()，清空的是整个 Redis DB——
+		// 与其它应用共用同一 DB 时会把别人的键一起清掉；且 sources_enabled
+		// 与若干缓存同时失效后，第一批请求全部回源，并发打到 PoolSize=24 的
+		// MySQL，是典型的缓存击穿（审查 07 🟡21）。
+		// 现在逐前缀删本应用的键，删完立刻把最贵的 sources_enabled 预热回 L1+Redis。
+		a.delRedisPatterns("sources_enabled", "source_keys:*", "rate:source:*", "auth:*")
+		a.l1.clear() // 进程内缓存（setting:*/price:*/user:*/abilities: 等）一并清
+		a.warmSourcesCache()
 	}
+}
+
+// delRedisPatterns 按前缀删 Redis 键（逐前缀 SCAN + DEL），是 FlushDB 的替代。
+//
+// 只删本应用明确拥有的前缀：Redis DB 可能被多个应用共用，FlushDB 的
+// 「整个 DB」作用域会误伤他人数据。
+func (a *App) delRedisPatterns(patterns ...string) {
+	if a.Redis == nil {
+		return
+	}
+	for _, p := range patterns {
+		keys, err := a.Redis.ScanAll(p)
+		if err != nil || len(keys) == 0 {
+			continue
+		}
+		a.Redis.Del(keys...)
+	}
+}
+
+// warmSourcesCache 清缓存后立即预热源列表，避免紧随其后的并发请求全部回源。
+func (a *App) warmSourcesCache() {
+	if a.DB == nil {
+		return
+	}
+	_ = a.SourcesEnabled()
 }
 
 // ---------------------------------------------------------------- 通用 JSON 辅助

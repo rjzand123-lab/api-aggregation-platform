@@ -26,7 +26,6 @@ package app
 
 import (
 	"math"
-	"strings"
 )
 
 // TokenMsgOverhead 每条消息的固定结构开销（role/分隔符等）
@@ -77,20 +76,9 @@ const (
 //
 // ratio：校准系数（字符/token），>0 时直接除，跳过字符构成估算。
 func EstTokensText(text string, ratio *float64) int {
-	if text == "" {
-		return 0
-	}
-	chars := runeCount(text)
-	if chars == 0 {
-		return 0
-	}
-	if ratio != nil && *ratio > 0 {
-		return int(math.Ceil(float64(chars) / *ratio))
-	}
-	bytes := len(text)
-	// UTF-8 多字节额外字节数的一半 ≈ CJK 字符数
-	cjk := int(math.Max(0, math.Min(float64(chars), float64(bytes-chars)/2)))
-	return int(math.Ceil(float64(cjk)*TokenCJKPerChar + float64(chars-cjk)*0.25))
+	var t tokCounter
+	t.add(text)
+	return tokensFrom(t.chars, t.bytes, ratio)
 }
 
 // EstTokensMessage 估算一条消息的 token 数（content + tool_calls + 结构开销）
@@ -109,27 +97,30 @@ func EstTokensText(text string, ratio *float64) int {
 // 后果：上下文超限判定永远判不出来——明明超了上游窗口，估算值却远低于预算，
 // 请求照样发出去，然后被上游 400（context_length_exceeded）。这正是
 // 「超限默认拒绝」功能一开始失效的根因，必须连同修复。
+//
+// 性能：直接逐段累加进 tokCounter，不再把整条消息拼成一个新字符串。
 func EstTokensMessage(m any, ratio *float64) int {
 	mm, ok := m.(map[string]any)
 	if !ok {
 		return 0
 	}
-	return EstTokensText(messageText(mm), ratio) + TokenMsgOverhead
+	var t tokCounter
+	addMessageText(mm, &t)
+	return tokensFrom(t.chars, t.bytes, ratio) + TokenMsgOverhead
 }
 
-// messageText 取出消息里所有计入 token 的文本（保留真实字符构成）
+// addMessageText 把消息里所有计入 token 的文本逐段累加进 tokCounter。
 //
 // 与 messageChars 的区别：后者只数「字符个数」（供裁剪的字符预算用），
-// 这里要拿原文，因为 token 数与 CJK/ASCII 构成强相关。
-func messageText(mm map[string]any) string {
-	var b strings.Builder
+// 这里要保留真实字符构成（CJK/ASCII），因为 token 数与构成强相关。
+func addMessageText(mm map[string]any, t *tokCounter) {
 	if s, ok := mm["content"].(string); ok {
-		b.WriteString(s)
+		t.add(s)
 	} else if arr, ok := mm["content"].([]any); ok {
 		for _, part := range arr {
 			if pm, ok := part.(map[string]any); ok {
-				if t, ok := pm["text"].(string); ok {
-					b.WriteString(t)
+				if x, ok := pm["text"].(string); ok {
+					t.add(x)
 				}
 			}
 		}
@@ -140,10 +131,10 @@ func messageText(mm map[string]any) string {
 			if !ok {
 				continue
 			}
-			b.WriteString(strOf(tcm, "id"))
+			t.add(strOf(tcm, "id"))
 			if fn, ok := tcm["function"].(map[string]any); ok {
-				b.WriteString(strOf(fn, "name"))
-				b.WriteString(strOf(fn, "arguments"))
+				t.add(strOf(fn, "name"))
+				t.add(strOf(fn, "arguments"))
 			}
 		}
 	}
@@ -151,9 +142,8 @@ func messageText(mm map[string]any) string {
 	// 思考随 assistant 消息回传）。它会计入上游上下文，若不计入估算会
 	// 低估请求大小 → 误以为没超窗口 → 上游静默截断。（2026-12-02 补漏）
 	if rc, ok := mm["reasoning_content"].(string); ok {
-		b.WriteString(rc)
+		t.add(rc)
 	}
-	return b.String()
 }
 
 // EstTokensMessages 估算一组消息的总 token

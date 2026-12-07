@@ -29,12 +29,12 @@ const AdminSettingsBasics = (() => {
       <b>会话安全</b>
       <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
         管理端与个人中心各自独立的会话空闲超时：超过设定分钟数没有任何操作即自动登出
-        （<b>0 = 不限制</b>，默认）。适用于共用电脑或公网环境，降低会话被他人继续使用的风险。
+        （最小 1 分钟，默认 120）。适用于共用电脑或公网环境，降低会话被他人继续使用的风险。
       </p>
       <form id="idle-form" style="display:flex;gap:10px;align-items:flex-start;">
         <!-- 浮动标签：input 在前、label 紧随其后，placeholder 必须是一个空格 -->
         <div class="ff" style="flex:1;">
-          <input type="number" name="minutes" min="0" max="10080" value="${+d.idle_timeout}" placeholder=" " required>
+          <input type="number" name="minutes" min="1" max="10080" value="${+d.idle_timeout}" placeholder=" " required>
           <label>空闲超时（分钟）</label>
         </div>
         <button class="btn primary" type="submit">保存会话设置</button>

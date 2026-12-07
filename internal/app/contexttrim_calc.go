@@ -24,30 +24,25 @@ func ctxCharsRatio(src map[string]any) *float64 {
 	return nil
 }
 
-// promptCharsTotal 消息数组的字符总数（含 tool_calls，用作裁剪比例基准）
-func promptCharsTotal(msgs []any) int {
-	n := 0
-	for _, m := range msgs {
-		if mm, ok := m.(map[string]any); ok {
-			n += messageChars(mm)
-		}
-	}
-	return n
-}
-
-// estTokensSystem 估算 system 消息的 token（裁剪前必须确认 system 不超预算）
-func estTokensSystem(msgs []any, ratio *float64) int {
-	total := 0
+// scanMsgStats 一次遍历同时得到两个量（审查 07 中项 11）：
+//
+//	totalChars 消息数组的字符总数（含 tool_calls，用作裁剪比例基准）
+//	sysTokens  system 消息的 token 估算（裁剪前必须确认 system 不超预算）
+//
+// 旧实现 promptCharsTotal 与 estTokensSystem 各扫一遍数组；这两件事都只依赖
+// 单条消息、互不干扰，合并成一次遍历即可，结果逐字节相同。
+func scanMsgStats(msgs []any, ratio *float64) (totalChars, sysTokens int) {
 	for _, m := range msgs {
 		mm, ok := m.(map[string]any)
 		if !ok {
 			continue
 		}
+		totalChars += messageChars(mm)
 		if role, _ := mm["role"].(string); role == "system" {
-			total += EstTokensMessage(mm, ratio)
+			sysTokens += EstTokensMessage(mm, ratio)
 		}
 	}
-	return total
+	return totalChars, sysTokens
 }
 
 // ctxTrimToBudget 按 token 预算裁剪消息
@@ -55,8 +50,7 @@ func estTokensSystem(msgs []any, ratio *float64) int {
 // 复用 TraeTrimMessages：把 token 预算换算成字符预算（chars × budget / est），
 // 这样与当前请求自洽，不需要第二套算法。
 func (a *App) ctxTrimToBudget(msgs []any, msgBudget, est int, ratio *float64, budget CtxBudget) ([]any, string, string) {
-	totalChars := promptCharsTotal(msgs)
-	sysTokens := estTokensSystem(msgs, ratio)
+	totalChars, sysTokens := scanMsgStats(msgs, ratio)
 
 	// system 本身超预算：无法在不改变模型行为的前提下完成 → 明确报错
 	if sysTokens > msgBudget {

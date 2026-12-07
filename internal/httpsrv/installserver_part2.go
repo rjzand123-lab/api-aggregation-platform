@@ -11,6 +11,19 @@ import (
 	"aiapigo/internal/install"
 )
 
+// installFail 安装失败响应：对外只给固定文案，原文进日志（2026-12-07 审查修复）
+//
+// 改前直接把 err.Error() 回给浏览器：未安装态人人可访问安装页，于是
+// "Access denied for user 'x'@'y'"、建库 SQL、文件绝对路径这些驱动/路径细节
+// 全部外泄，同时可以拿安装页当内网探活口（换 host:port 看回什么错）。
+// 现在对外只有一句可操作的话，排障靠日志（install 段，含 stage 与原始错误）。
+func installFail(w http.ResponseWriter, stage, msg string, err error) {
+	log.Printf("[install] %s失败: %v", stage, err)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": false, "error": msg, "stage": stage,
+	})
+}
+
 // installRunMu 串行化 run：安装是「建库 + 建表 + 建管理员 + 写配置 + 写锁」的复合写，
 // 并发两次 run 会各自读完 install.Detect（都判「未安装」）再一起往下走——
 // 第二个请求因此可能重复初始化管理员、重复覆盖配置。加上这把锁后，
@@ -43,6 +56,8 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := installParamsFromBody(body)
+	// Normalize 的报错是我们自己写的参数校验文案（"数据库名不能为空" 这类），
+	// 不含驱动细节，可以原样回显——安装页需要它告诉用户改哪一项。
 	if err := p.Normalize(); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
@@ -51,7 +66,7 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 	// 1) 建库（临时连接：目标库可能还不存在）。已存在则不报错，返回 created=false。
 	created, err := install.CreateDatabase(p)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		installFail(w, "建库", "数据库连接或建库失败：请检查数据库地址、账号、密码与 CREATE 权限后重试", err)
 		return
 	}
 
@@ -62,7 +77,7 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 		AdminPassword: strOf(body, "admin_pass"),
 	})
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		installFail(w, "建表", "初始化数据库表结构失败：请检查数据库账号权限后重试", err)
 		return
 	}
 
@@ -70,13 +85,13 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 	cfgPath, err := install.WriteConfig(s.root, p,
 		defaultStr(strOf(body, "timezone"), "Asia/Shanghai"), "1.2.0")
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		installFail(w, "写配置", "写入配置文件失败：请确认站点目录对运行用户（www）可写后重试", err)
 		return
 	}
 
 	// 4) 写安装锁（最后一步：前面失败都不写锁，可重试）
 	if err := install.WriteLock(s.root, "1.2.0"); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		installFail(w, "写安装锁", "写入安装锁失败：请确认站点目录对运行用户（www）可写后重试", err)
 		return
 	}
 	// 管理员初始密码只在这里返回一次（库里只有哈希）：日志不打印密码，只打印账号，

@@ -3,7 +3,9 @@ package httpsrv
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"aiapigo/internal/app"
@@ -24,18 +26,20 @@ func apiOK(w http.ResponseWriter, data any) {
 
 // apiErr 错误响应
 //
-// 注意：PHP 侧把 404 统一降级为 400 —— 因为 nginx 的 error_page 404 会把响应体
-// 换成 HTML 错误页，前端拿不到 JSON 文案。Go 侧不再有这个问题，
-// 但为保持前端行为一致（它按 code 判断），仍沿用 400。
+// **状态码按调用方给的原样输出**（2026-12-07 审查修复）。
+//
+// 改前这里会把 404 一律改写成 400。当年 PHP 侧的动机是 nginx 的 error_page 404
+// 会把响应体换成 HTML，前端拿不到 JSON 文案；Go 侧由本服务自己写 JSON，
+// 这个前提根本不存在，剩下的效果只有坏处：「资源不存在」在 HTTP 语义上变成
+// 「参数不对」，网关/监控/缓存无法区分，前端日志里也看不到真实原因。
+// 前端不按 400/404 分支（static/js/api.js 只在 401 时跳登录页），所以没有
+// 行为回归；需要真 404 的新路由也不必再绕开 apiErr 去手写 writeJSON。
 //
 // 调试开关打开时额外带 debug 字段（调用点 + 堆栈），生产默认不带。
 //
 // 身份收口：只有「来自管理端」的响应才附调试详情。普通用户触发 5xx
 // 只看到友好文案——否则任何登录用户都能拿到内部函数名与行号。
 func apiErr(w http.ResponseWriter, msg string, code int) {
-	if code == 404 {
-		code = 400
-	}
 	// 5xx 才附调试信息：4xx 是客户端问题，堆栈对排查没有价值还泄露内部结构
 	var dbg map[string]any
 	if code >= 500 {
@@ -80,19 +84,46 @@ func defaultStr(v, def string) string {
 
 // ---------------------------------------------------------------- 限速
 
-func (s *Server) throttleKey(action, ip string) string {
-	// 15 分钟窗口
-	window := time.Now().Truncate(15 * time.Minute).Format("2006010215")
-	return "thr:" + action + ":" + ip + ":" + window
+func (s *Server) throttleKey(action, subject string) string {
+	// 真实 15 分钟窗口：Unix 秒 / 900。
+	//
+	// 旧实现用 time.Truncate(15*time.Minute).Format("2006010215")——格式化串只到
+	// **小时**，实际是整点分桶，与各处「请 15 分钟后再试」的文案不符（审查指出，
+	// 管理员登录链路已改用 Unix/900，这里跟上，两条链路同一口径）。
+	w := strconv.FormatInt(time.Now().Unix()/900, 10)
+	key := "thr:" + action + ":" + subject + ":" + w
+	// rate_counters.ckey 是 varchar(50)：IPv6（45 字符）+ 长动作名会超长，
+	// MySQL 静默截断后不同主体共用计数器（误锁/绕过）。超长时把主体压成
+	// 定长摘要，键结构与其余调用方保持一致。
+	if len(key) > 50 {
+		key = "thr:" + action + ":" + shortHash(subject) + ":" + w
+	}
+	return key
+}
+
+// throttleMaxFails 单窗口内允许的失败次数上限（登录/签到/兑换/下单共用）
+const throttleMaxFails = 5
+
+// throttleLockedN 该主体（IP 或 uid）在当前窗口的计数是否已达阈值
+//
+// **查询失败按「已锁定」处理（fail-closed）** —— 2026-12-07 审查修复。
+// 改前 err != nil 就 return false（放行）：数据库抖动/被占满的那段时间里，
+// 登录爆破、兑换试码、下单探测全部无限次放行，而这恰好是限速最该生效的时刻。
+// 代价是「DB 挂了所有人暂时都看不到真实错误、先收到 429」——但那段时间业务
+// 本来也做不了任何事（鉴权/签到都要查库），挡住比放行安全。
+// 日志必须留：否则运维只看到一片 429，不知道根因是 DB。
+func (s *Server) throttleLockedN(action, subject string, threshold int) bool {
+	row, err := s.App.DB.QueryRow(
+		"SELECT count FROM rate_counters WHERE ckey = ? AND period = ?", s.throttleKey(action, subject), "win")
+	if err != nil {
+		log.Printf("[throttle] 查询限速计数失败，按已锁定处理 action=%s: %v", action, err)
+		return true
+	}
+	return intOfAny(row, "count") >= threshold
 }
 
 func (s *Server) throttleLocked(action, ip string) bool {
-	row, err := s.App.DB.QueryRow(
-		"SELECT count FROM rate_counters WHERE ckey = ? AND period = ?", s.throttleKey(action, ip), "win")
-	if err != nil {
-		return false
-	}
-	return intOfAny(row, "count") >= 5
+	return s.throttleLockedN(action, ip, throttleMaxFails)
 }
 
 func (s *Server) throttleFail(action, ip string) {

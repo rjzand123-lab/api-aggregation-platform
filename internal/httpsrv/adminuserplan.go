@@ -107,7 +107,7 @@ func (s *Server) planAdd(w http.ResponseWriter, r *http.Request) {
 		remark = "管理员发放"
 	}
 	if err := s.App.TierPlanAdd(uid, mask, s.App.TierPlanExpireAt(days), "", remark); err != nil {
-		apiErr(w, "发放失败："+err.Error(), 500)
+		serverErr(w, r, "admin_tier_plan", "发放失败，请稍后重试", err)
 		return
 	}
 	apiOK(w, map[string]any{"plans": s.planRows(uid)})
@@ -150,13 +150,13 @@ func (s *Server) planRows(uid int) []map[string]any {
 	for _, row := range rows {
 		mask := intOfAny(row, "tier_mask")
 		out = append(out, map[string]any{
-			"id":        intOfAny(row, "id"),
-			"tier_mask": mask,
-			"tier_name": app.TierName(app.SingleTierOf(mask)),
-			"expire_at": strOf(row, "expire_at"),
-			"enabled":   intOfAny(row, "enabled"),
-			"order_no":  strOf(row, "order_no"),
-			"remark":    strOf(row, "remark"),
+			"id":         intOfAny(row, "id"),
+			"tier_mask":  mask,
+			"tier_name":  app.TierName(app.SingleTierOf(mask)),
+			"expire_at":  strOf(row, "expire_at"),
+			"enabled":    intOfAny(row, "enabled"),
+			"order_no":   strOf(row, "order_no"),
+			"remark":     strOf(row, "remark"),
 			"created_at": strOf(row, "created_at"),
 		})
 	}

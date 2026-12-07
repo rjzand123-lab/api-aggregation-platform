@@ -88,3 +88,7 @@ source_files:
 ## 复核记录
 
 - 2026-12-07：`internal/app/trae_claim.go` 删除零引用 `TraeClaimCheckin`（带账号维度的 `TraeClaimCheckinKeyed` 才是活入口）；签到流程未变。
+- 2026-12-07：`internal/app/relaycron_part3.go，但卡片本身未更新` —— 订正注释/接入新实现；本卡结论已按代码复核。
+- 2026-12-07：`internal/app/trae_login_flow.go，但卡片本身未更新` —— 订正注释/接入新实现；本卡结论已按代码复核。
+- 2026-12-07：`internal/httpsrv/admin-trae-login-util.go，但卡片本身未更新` —— 订正注释/接入新实现；本卡结论已按代码复核。
+- 2026-12-07：`internal/httpsrv/admin-trae-login.go，但卡片本身未更新` —— 订正注释/接入新实现；本卡结论已按代码复核。

@@ -83,3 +83,7 @@ Anthropic 的多轮工具对话长这样：
 - 出向 Anthropic 流式实现：`anthropic_stream_out.go`（`tool_use` 块 + `input_json_delta`）
 - Responses 协议的同源缺陷见「Responses 协议工具调用丢失」
 - 收尾补帧的通用约束见「流式收尾与断连判定」
+
+## 复核记录
+
+- 2026-12-07：`internal/app/anthropic_stream_out.go，但卡片本身未更新` —— 订正注释/接入新实现；本卡结论已按代码复核。

@@ -137,4 +137,4 @@ case *string:   if x == nil { return "NULL" }; return quote(*x)
 
 ## 复核记录
 
-- 2026-12-07：`internal/app/relaystate.go，但卡片本身未更新` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
+- 2026-12-07：`internal/app/relaystate.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。

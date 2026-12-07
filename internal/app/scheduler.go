@@ -20,118 +20,50 @@ package app
 
 import (
 	"log"
+	"sync"
 	"time"
 )
 
 // Scheduler 定时任务调度器
+//
+// 两池设计（审查 07 🟡13）：原实现把全部维护任务串在**一条** goroutine 上，
+// 任一慢任务（relay cron / probe / 日志清理，均做网络或大表 IO）都会把这轮
+// tick 里排在后面的关单/补发货一起推迟，直接影响钱。现在拆成两池：
+//   - 订单池：pay expire / deliver recover / 订单清理，独立 30s ticker，
+//     保证不被巡检类拖住；
+//   - 巡检池：其余维护任务，1 分钟 ticker。轻量任务同步串行跑，重/网络
+//     任务各自起 goroutine 并用 atomic.Bool 防重入，慢任务不再阻塞后续 tick。
+//
+// 各池独立并发上限（订单池 1、巡检池 heavy 上限 patrolHeavyConcurrency，
+// 后者的定义与注册表在 scheduler_pool.go）。
 type Scheduler struct {
 	app      *App
 	stop     chan struct{}
 	interval time.Duration
+	// orderInterval 订单池独立节奏：比巡检更密，确保关单/补发货及时
+	orderInterval time.Duration
+	// heavy 防重入标记：key=任务名，保证同名重任务不叠跑
+	heavy sync.Map // map[string]*atomic.Bool
 }
 
-// NewScheduler 创建调度器（默认每分钟检查一次，与 cron 粒度一致）
+// NewScheduler 创建调度器（巡检 1 分钟 / 订单 30 秒）
 func NewScheduler(a *App) *Scheduler {
-	return &Scheduler{app: a, stop: make(chan struct{}), interval: time.Minute}
+	return &Scheduler{
+		app:           a,
+		stop:          make(chan struct{}),
+		interval:      time.Minute,
+		orderInterval: 30 * time.Second,
+	}
 }
 
-// Start 启动调度循环
+// Start 启动调度循环（订单池 + 巡检池各一条 goroutine）
 func (s *Scheduler) Start() {
-	go s.loop()
-	log.Printf("定时任务已启动（每分钟检查，coding-ref 每日一次）")
+	go s.loopOrders()
+	go s.loopPatrol()
+	log.Printf("定时任务已启动（巡检每 %s、订单每 %s，coding-ref 每日一次）", s.interval, s.orderInterval)
 }
 
 // Stop 停止
 func (s *Scheduler) Stop() {
 	close(s.stop)
-}
-
-func (s *Scheduler) loop() {
-	// 启动时先跑一次（若今天还没跑）
-	s.tick()
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-s.stop:
-			return
-		case <-ticker.C:
-			s.tick()
-		}
-	}
-}
-
-func (s *Scheduler) tick() {
-	// 内容缓存补删：ContentInvalidate 删失败时登记的键在这里补上。
-	// 放在最前——它关系到「后台改完用户能不能看到新内容」，比其他维护更重要。
-	s.maybeRetryContentInvalidate()
-
-	// 日用量汇总落库：把「已走完的分钟桶」刷入 usage_daily（见 usagedaily.go）。
-	// 放在最前：它是最轻的一步，且晚刷会让统计延迟到下一分钟才可见。
-	s.maybeFlushUsage()
-	// 额度包用尽口径：先把 settings 里的口径同步进判定层（每分钟一次，
-	// 走 5s 缓存的 SettingGet），再把上一分钟累计的分歧计数落库。
-	// 顺序不能反：先同步再落库，才能保证「计数归属的口径」与「当时生效的
-	// 口径」是同一分钟的状态。
-	s.app.syncPartExhaustPolicy()
-	s.app.flushPartExhaustDivergence()
-	s.maybePurgeRateCounters()
-	// 日志过期清理（请求日志默认 7 天 / 余额流水默认 15 天，见 logretention.go）
-	s.maybePurgeExpiredLogs()
-	// mihomo 保活：替代 proxy/keepalive.sh（每分钟，与 cron 粒度一致）
-	// 放在最前：它决定代理是否可用，反代调度依赖代理出网。
-	s.maybeMihomo()
-	s.maybeRelayCron()
-	s.maybeRefreshWorkBuddy()
-	s.maybeCodingRef()
-	s.maybeProbeFields()
-	s.maybeProbeInputBudget()
-	s.maybePayExpire()
-	// 发货崩溃恢复：补发「钱收了、货没发」的单（见 paydeliver_recover.go）。
-	// 必须排在 maybePayExpire 之后：关单/查单先把订单状态推进到位，
-	// 恢复只处理已经确认 PAID 的单，顺序反了会白扫一轮。
-	s.maybeDeliverRecover()
-	// 订单表历史清理：只删未支付，PAID 永不删（见 payorder_purge.go）。
-	// 排在发货恢复之后：恢复依赖订单行存在，先清会让「待恢复的单」凭空消失。
-	s.maybePurgePayOrders()
-	s.maybeFreeDaily()
-}
-
-// maybePurgeRateCounters 每日一次清理过期限流计数
-//
-// 用 Redis 的日期标记控制频率：每轮 tick 都跑 DELETE 是浪费
-// （大多数时候删不到行），而日期标记让它天然每天一次、幂等、可重入。
-// 标记 25 小时过期，跨天自动失效，不需要额外清理。
-func (s *Scheduler) maybePurgeRateCounters() {
-	const markKey = "purge:rate_counters"
-	today := s.app.Now().Format("2006-01-02")
-	if v, err := s.app.Redis.Get(markKey); err == nil && v == today {
-		return // 今天已清理过
-	}
-	n := s.app.PurgeOldRateCounters(30)
-	// 成功才写标记：Redis 不可用时下次 tick 会重试，不会漏掉清理
-	s.app.Redis.SetEX(markKey, 25*3600, today)
-	if n > 0 {
-		log.Printf("限流计数清理：删除 %d 行 30 天前的记录", n)
-	}
-}
-
-// maybeProbeFields 补探「还没有能力记录」的源
-//
-// 为什么放在调度里：新加源已由保存时异步探测覆盖，但仍有漏网场景——
-// 缓存过期（24h）、探测当时因限流失败、或源是直接改库/导入进来的。
-// 每轮最多探 1 个源且带退避，不会把上游打到限流。
-func (s *Scheduler) maybeProbeFields() {
-	n := s.app.ProbeMissingSources()
-	if n > 0 {
-		log.Printf("字段能力补探：本轮探测 %d 个源", n)
-	}
-}
-
-// maybeMihomo mihomo 进程保活 + 标记文件处理
-//
-// 为什么可以内置而不必再用 cron：Go 进程本身就是常驻的，
-// 用 ticker 每轮检查比 cron 更精确，且不需要外部脚本。
-func (s *Scheduler) maybeMihomo() {
-	s.app.MihomoKeepAlive()
 }

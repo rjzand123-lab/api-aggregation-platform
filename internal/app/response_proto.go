@@ -39,7 +39,9 @@ func pipeSpecialProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 // 宁可明确报错也不给伪成功。
 //
 // 真要支持时的做法：在 pipeSpecialProto 与 NormalizeNonStream 补 kiro 分支，
-// 复用已写好的 KiroStreamConverter / KiroCompletionFromEvents
+// 曾经有一套 KiroStreamConverter / KiroCompletionFromEvents 可用，但它从未接线、
+// 且带已知越界（KiroToolSlotIndex 按值传 slice），2026-12-07 随「响应侧明确不支持」
+// 一并删除——留着只会让人以为「接上就能用」。
 // （internal/app/kiro_stream*.go，当前无调用方，文件头已标「待删」）。
 func ResponseSideUnsupported(protocol string) bool {
 	switch lowerTrim(protocol) {

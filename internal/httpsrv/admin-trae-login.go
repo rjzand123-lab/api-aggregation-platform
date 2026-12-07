@@ -37,7 +37,9 @@ func (s *Server) adminTraeLoginStart(w http.ResponseWriter, r *http.Request) {
 	sid := appInt(body, "source_id")
 	regionRaw, _ := body["region"].(string)
 	region := app.TraeLoginRegionOf(regionRaw)
-	data, errMsg := s.App.TraeLoginStart(sid, publicBaseURL(s.App, r), region)
+	// 不接受任何请求头推导出的「本站地址」：回调地址固定 127.0.0.1（见
+	// app.traeLoginCallbackURL），授权链接里没有任何取自请求头的目标地址。
+	data, errMsg := s.App.TraeLoginStart(sid, region)
 	if errMsg != "" {
 		apiErr(w, "发起 Trae 登录失败："+errMsg, 400)
 		return

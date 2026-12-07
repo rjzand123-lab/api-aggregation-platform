@@ -1,0 +1,54 @@
+---
+kind: module
+name: WorkBuddy 协议族
+category: 反代协议
+scope:
+  - internal/app/workbuddy*.go
+source_files:
+  - internal/app/workbuddy.go
+  - internal/app/workbuddy_gateextras.go
+  - internal/app/workbuddy_gatephrase.go
+  - internal/app/workbuddy_login.go
+  - internal/app/workbuddy_login_part2.go
+  - internal/app/workbuddy_part2.go
+  - internal/app/workbuddy_part3.go
+  - internal/app/workbuddy_part4.go
+  - internal/app/workbuddy_probe.go
+  - internal/app/workbuddy_probe_effort.go
+  - internal/app/workbuddy_probe_effort_part2.go
+  - internal/app/workbuddy_probe_part2.go
+  - internal/app/workbuddy_probe_part3.go
+  - internal/app/workbuddy_probe_part4.go
+  - internal/app/workbuddy_refresh.go
+  - internal/app/workbuddy_refresh_loop.go
+---
+
+# WorkBuddy 协议族
+
+## 一句话
+
+WorkBuddy（腾讯 CodeBuddy / Copilot 系）上游是 **OpenAI 方言** `/v2/chat/completions`、标准 SSE，并且**强制 stream=true**；登录走 `/v2/plugin/auth/*` 的**无状态轮询**（state 由前端持有，服务端不落库），token 刷新与计费域名都跟 chat 不同。
+
+## 请求 / 响应形状（标准 SSE）
+
+- 上游只走 SSE，网关强制 `stream=true`（`workbuddy.go`）。
+- 流式是标准 `data:` 帧，可直接走通用转换；与 Trae/Doubao 的私有帧不同。
+
+## 鉴权 / 凭据
+
+- `WorkBuddyCred` 字段：`AccessToken` / `RefreshToken` / `UID` / `Domain` / `EnterpriseID` / `ExpiresAtMs`（`workbuddy.go`）；接受完整 JSON（含 refreshToken 才能自动续期）或裸 accessToken。
+- 登录：`POST /v2/plugin/auth/state?platform=CLI` → 扫码/短信 → `GET /v2/plugin/auth/token?state=…` → `GET /v2/plugin/login/account?state=…`；未授权时上游回 `HTTP 200 + {code:11217,"login ing..."}`，不存在的 state 响应完全相同，因此**过期只能由前端倒计时判断**（`workbuddy_login.go`）。
+- 刷新：`X-Auth-Refresh-Source: workbuddy`、走 `X-Refresh-Token`、刷新路径**不带 Authorization**、UA 用 CLI 形态 `CLI/2.63.2 CodeBuddy/2.63.2`；照 App bundle 写 `plugin` 会全部刷新失败（`workbuddy_refresh.go`）。回写数据库必须 `KeyEncrypt`，并用 Redis 短锁防多 worker 同时刷新导致 refreshToken 轮换失效。
+
+## 最容易改错的地方
+
+- **计费 / 积分域名与 chat 不同**：国区 chat 走 `copilot.tencent.com`，积分 / 签到走 `www.codebuddy.cn`；把 chat 域名套到计费上会查错域（`workbuddy_probe.go`）。
+- 设备身份用本机持久盐派生（`runtime/relay-device.json`），读不到就**整组不发设备头**，绝不现场造临时盐（`workbuddy_part2.go`）。
+- 思考档位不声明，只能用**哨兵拒绝法**实测：baseline 必须成功，再发随机哨兵判断是否校验，最后逐档扫描（`workbuddy_probe_effort.go`）。
+- 积分按套餐计：每个套餐的剩余额度必须**逐个 clamp 后再相加**，先加总再 clamp 会让一个异常负值扣掉别家额度（`workbuddy_probe_part3.go`）。
+- 渠道提示词拦截（11-128）是另一层，见《WorkBuddy 渠道校验拦截》。
+
+## 关联
+
+- 渠道校验拦截与提示词指纹改写：见《WorkBuddy 渠道校验拦截》
+- 错误处理与调试：见《错误处理与调试》

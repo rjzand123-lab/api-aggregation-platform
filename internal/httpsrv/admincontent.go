@@ -1,10 +1,11 @@
 // 后台：页面内容管理（2026-12-06）。
 //
 // 四条路由：
-//   content_list     ro: true   列出全部内容块（含已下架）
-//   content_get      ro: true   取单条完整正文（列表不带正文，避免一次拉几 MB）
-//   content_save     写         新建或更新
-//   content_toggle   写         上架/下架
+//
+//	content_list     ro: true   列出全部内容块（含已下架）
+//	content_get      ro: true   取单条完整正文（列表不带正文，避免一次拉几 MB）
+//	content_save     写         新建或更新
+//	content_toggle   写         上架/下架
 //
 // ## 为什么列表不带正文
 //
@@ -108,7 +109,9 @@ func (s *Server) adminContentSave(w http.ResponseWriter, r *http.Request, sess *
 	}
 	cb, err := s.App.ContentSave(key, title, text, format, by)
 	if err != nil {
-		apiErr(w, err.Error(), 400)
+		// 校验失败与写库失败在 ContentSave 里都是 error，无法在 HTTP 层区分；
+		// 一律收敛成一句可操作的话 + 日志原文（原来会把 DB 驱动错误回给前端）。
+		serverErr(w, r, "admin_content_save", "保存失败，请检查内容键、格式与正文后重试", err)
 		return
 	}
 	apiOK(w, map[string]any{"key": cb.Key, "version": cb.Version})
@@ -127,7 +130,7 @@ func (s *Server) adminContentToggle(w http.ResponseWriter, r *http.Request) {
 	key := strOf(body, "key")
 	enabled := intOfAny(body, "enabled") == 1
 	if err := s.App.ContentSetEnabled(key, enabled); err != nil {
-		apiErr(w, err.Error(), 400)
+		serverErr(w, r, "admin_content_toggle", "操作失败，请稍后重试", err)
 		return
 	}
 	apiOK(w, map[string]any{"key": key, "enabled": enabled})

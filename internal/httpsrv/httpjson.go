@@ -1,4 +1,7 @@
-// HTTP 响应与 JSON 工具：错误体结构、writeJSON、请求体解码、类型转换。
+// HTTP 响应与 JSON 工具：错误体结构、writeJSON、类型转换。
+//
+// 请求体上限与请求体解码在 httplimits.go（「一次请求体多大」「内部错误对外
+// 说什么」属另一组安全口径）；错误帧/信封成型在 errorwrite.go。
 //
 // 从 server_part2.go 拆出（拆完后该文件 209 行，超 200 行目标线；
 // 且这一组是纯工具，与「/v1 路由分派与鉴权」职责不同）。
@@ -11,7 +14,6 @@ package httpsrv
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 )
 
@@ -59,18 +61,6 @@ func clientAPIError(w http.ResponseWriter, msg string, code int, typ string) {
 	writeJSON(w, code, errorResponse{
 		Error: errorBody{Message: msg, Type: typ, Code: itoa(code)},
 	})
-}
-
-func decodeJSONBody(r *http.Request) (map[string]any, error) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
-	if err != nil {
-		return nil, err
-	}
-	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, err
-	}
-	return m, nil
 }
 
 func itoa(n int) string {

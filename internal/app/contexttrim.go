@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-// 说明：估算辅助（ctxCharsRatio/estTokensSystem 等）、裁剪实现（ctxTrimToBudget）
+// 说明：估算辅助（ctxCharsRatio/scanMsgStats 等）、裁剪实现（ctxTrimToBudget）
 // 与告警文案在 contexttrim_calc.go；「接受降智」开关与超限拒绝文案在 contextaccept.go。
 
 // CtxApplyResult 上下文处理结果

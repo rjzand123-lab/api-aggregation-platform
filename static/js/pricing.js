@@ -64,9 +64,9 @@
     if (el) el.textContent = val;
   }
 
-  /* 模型清单：药丸云。渠道数取自 channels 数组长度——
-     接口只返回 id/aliases/channels，没有 source_n 字段，
-     用错字段名会让多源徽标永远不显示（踩过的坑）。 */
+  /* 模型清单：药丸云。渠道数取自 count 字段——
+     接口只返回 id/count（不返回渠道名与上游别名，2026-12-07 安全收敛），
+     用错字段名会让多源徽标永远不显示（踩过的坑：曾经按 source_n 读）。 */
   function renderModels(models) {
     var grid = document.getElementById('model-grid');
     if (!grid) return;
@@ -75,7 +75,7 @@
       return;
     }
     grid.innerHTML = models.map(function (m) {
-      var n = (m.channels || []).length;
+      var n = +m.count || 0;
       return '<span class="doc-model">' +
         '<span class="doc-model-id">' + esc(m.id) + '</span>' +
         (n > 1 ? '<span class="doc-model-cnt" title="有 ' + n + ' 条渠道可提供，故障自动切换">' + n + '</span>' : '') +
