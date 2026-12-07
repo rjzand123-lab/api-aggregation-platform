@@ -155,29 +155,7 @@ func (a *App) GrantBatches(userID int) []GrantBatch {
 	return out
 }
 
-// GrantBatchesExpire 把已过期批次的 remain 清零，返回被清零的总额
-//
-// 这是「到期」的唯一执行点：由 BillingWallet / 扣费路径顺带调用，
-// 不需要额外的定时任务（下次读钱包时就会结算）。
-func (a *App) GrantBatchesExpire(userID int) float64 {
-	if userID <= 0 {
-		return 0
-	}
-	batches := a.GrantBatches(userID)
-	if len(batches) == 0 {
-		return 0
-	}
-	now := a.Now()
-	expired := 0.0
-	for _, b := range batches {
-		if b.ExpireAt == nil || b.Remain <= 0 {
-			continue
-		}
-		if b.ExpireAt.After(now) {
-			continue
-		}
-		expired += b.Remain
-		a.DB.Exec("UPDATE user_grant_batches SET remain = 0 WHERE id = ?", b.ID)
-	}
-	return roundTo(expired, 6)
-}
+// 到期结算的唯一实现是 grantbatch_part3.go 的 expireGrantBatchesInto
+// （事务 + 批次 CAS 清零 + 与余额同语句同减 + 流水/审计）。
+// 这里曾有一份「只清 remain、不动余额」的旧实现，2026-12-07 审查确认它已无调用方，
+// 且口径错误（会把未用完的赠送额转成永久余额），已删除。
