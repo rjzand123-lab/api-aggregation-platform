@@ -1,6 +1,7 @@
 /* ============================================================
    管理后台 · 系统设置 / 基础卡片（admin-settings-basics.js）
-   职责：渲染 5 张「表单一类」卡片——会话安全 / 营销激励 / 调试模式 / 请求载荷记录 / 模型命名模式。
+   职责：渲染 6 张「表单一类」卡片——会话安全 / 营销激励 / 调试模式 / 请求载荷记录 /
+         模型命名模式 / 界面字号。
    用法：admin-settings.js 调 xxxCard(数据) 取 HTML，拼进 AdminSettingsLayout.shell() 的分组里，
         再由 admin-settings.js 统一绑定事件（事件仍在主文件，卡片本身无状态）。
    安全：所有动态文案经 App.esc 转义；数字字段仅作 value 属性用（+v 强转，避免注入）。
@@ -27,7 +28,7 @@ const AdminSettingsBasics = (() => {
     return `
     <div class="card">
       <b>会话安全</b>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.7;">
         管理端与个人中心各自独立的会话空闲超时：超过设定分钟数没有任何操作即自动登出
         （最小 1 分钟，默认 120）。适用于共用电脑或公网环境，降低会话被他人继续使用的风险。
       </p>
@@ -48,7 +49,7 @@ const AdminSettingsBasics = (() => {
     return `
     <div class="card">
       <b>营销激励</b>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.7;">
         注册赠额：新用户注册成功后自动入账（计入赠送余额，扣费优先扣赠送）。<b>0 = 不送。</b><br>
         每日签到：登录用户在「我的钱包」页每日可签到一次，金额在设置区间内随机。
       </p>
@@ -96,7 +97,7 @@ const AdminSettingsBasics = (() => {
     return `
     <div class="card">
       <b>调试模式</b>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.7;">
         打开后，页面右下角会出现错误浮层，逐条列出<b>级别 / 文件:行号 / 消息 / 堆栈</b>，
         API 请求写入 <code>runtime/debug.log</code>。关闭后错误只进 PHP 日志，用户看不到任何细节。
         <b>排障完务必关掉</b>：开着会把内部路径暴露给自己（仅管理员可见，普通用户无此页面）。
@@ -119,7 +120,7 @@ const AdminSettingsBasics = (() => {
     return `
     <div class="card">
       <b>请求载荷记录</b>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.7;">
         开启后，每次 /v1 请求的<b>完整请求体</b>与上游错误体会压缩落到
         <code>runtime/logs/payload/</code>，请求日志页每行出现「查看请求」，可回看那次对话上游实际收到的参数。
         <b>默认关闭</b>：单条载荷常有 MB 级（一个长对话约 1.4MB），记录属于纯排障开销。
@@ -137,24 +138,47 @@ const AdminSettingsBasics = (() => {
     </div>`;
   }
 
+  // ---------- 界面字号（界面显示） ----------
+  /** 界面字号：全站 4 级字号统一缩放（实际取值由后端 /ui-scale.css 输出） */
+  function uiCard(u) {
+    // 档位与 px 全部来自后端 ui_display_settings.options，前端不硬编码：
+    // 加档位或调 px 时只改后端一张表，否则两处漂移会显示「选了却没有这项」。
+    const opts = (u.options || []).map(o => `
+      <label style="display:flex;gap:8px;align-items:flex-start;padding:8px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;">
+        <input type="radio" name="ui_font_scale" value="${T(o.key)}" ${u.font_scale === o.key ? 'checked' : ''} style="margin-top:3px;">
+        <span><b>${T(o.label)}（正文 ${T(o.fs1)}）</b></span>
+      </label>`).join('');
+    return `
+    <div class="card span-2">
+      <b>界面字号</b>
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.7;">
+        全站 4 级字号（正文 / 小标题 / 卡片标题 / 页面标题）统一缩放，改完<b>立即生效</b>。
+        字号由后端 <code>/ui-scale.css</code> 按本设置动态输出，所有页面共用同一个来源，
+        因此不需要逐个页面调整；单页缩放（浏览器 Ctrl +/-）仍然照常可用。
+      </p>
+      <div id="ui-scale-radios" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;">${opts}</div>
+      <button class="btn primary" id="ui-scale-save" style="margin-top:14px;">保存界面字号</button>
+    </div>`;
+  }
+
   // ---------- 模型命名模式（接入与模型） ----------
   /** 模型命名模式：决定 /v1/models 模型 ID 前缀样式 */
   function namingCard(radiosHtml, previewHtml) {
     return `
     <div class="card span-2">
       <b>模型命名模式</b>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.7;">
         决定 <code>/v1/models</code> 里所有模型 ID 的前缀样式，切换后<b>全局立即生效</b>（settings 无缓存）。
         旧客户端兼容期内照常可用：<code>free/mid/high/paid</code> 始终能被解析，不必连夜改配置；
         新客户端请按下方所选模式的示例调用。模型名变更不影响费率/标签（库中存的是不含前缀的裸名）。
       </p>
       <div id="naming-radios" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;">${radiosHtml}</div>
-      <div style="margin:14px 0 4px;font-size:12.5px;color:var(--ink-dim);">当前模式示例（取自启用源真实模型）：</div>
+      <div style="margin:14px 0 4px;font-size:var(--fs-1, 12px);color:var(--ink-dim);">当前模式示例（取自启用源真实模型）：</div>
       <div id="naming-preview" style="display:flex;gap:8px;flex-wrap:wrap;">${previewHtml}</div>
       <button class="btn primary" id="naming-save" style="margin-top:14px;">保存命名模式</button>
     </div>`;
   }
 
 
-  return { sessionCard, marketingCard, debugCard, payloadCard, namingCard, fmtBytes };
+  return { sessionCard, marketingCard, debugCard, payloadCard, namingCard, uiCard, fmtBytes };
 })();

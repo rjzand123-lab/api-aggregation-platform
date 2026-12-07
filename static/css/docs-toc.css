@@ -20,7 +20,7 @@
 
 .doc-toc-title {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   letter-spacing: .22em;
   text-transform: uppercase;
   color: var(--ink-faint);
@@ -34,7 +34,7 @@
   position: relative;
   display: block;
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.5;
   color: var(--ink-dim);
   text-decoration: none;
@@ -53,7 +53,7 @@
   -webkit-backdrop-filter: blur(8px);
 }
 
-.doc-toc .toc-sub a { padding-left: 24px; font-size: 13px; }
+.doc-toc .toc-sub a { padding-left: 24px; font-size: var(--fs-1, 12px); }
 
 /* 窄屏的目录开关（宽屏隐藏） */
 .doc-toc-toggle { display: none; }
@@ -78,7 +78,7 @@
     gap: 12px;
     padding: 12px 16px;
     font-family: var(--mono);
-    font-size: 13px;
+    font-size: var(--fs-1, 12px);
     letter-spacing: .16em;
     text-transform: uppercase;
     color: var(--ink-dim);

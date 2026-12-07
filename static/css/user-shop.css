@@ -16,8 +16,8 @@
 
 /* ---------- 页头 ---------- */
 .shop-head { margin-bottom: 24px; }
-.shop-head h1 { font-size: 21px; font-weight: 800; letter-spacing: -.2px; }
-.shop-head p { margin-top: 8px; font-size: 13px; color: var(--ink-dim); }
+.shop-head h1 { font-size: var(--fs-3, 18px); font-weight: 800; letter-spacing: -.2px; }
+.shop-head p { margin-top: 8px; font-size: var(--fs-1, 12px); color: var(--ink-dim); }
 
 /* ---------- 商品网格 ----------
    自适应列数：窄屏 1 列、平板 2 列、宽屏 3 列。
@@ -64,7 +64,7 @@
   top: 12px;
   right: 12px;
   padding: 2px 8px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   letter-spacing: .3px;
   color: var(--amber-text);
@@ -73,23 +73,23 @@
 }
 
 /* 名称：次要层，不与价格抢焦点 */
-.shop-name { font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+.shop-name { font-size: var(--fs-1, 12px); font-weight: 600; color: var(--ink); line-height: 1.4; }
 
 /* 价格：卡片唯一焦点——最大字号 + 最重字重 + 最强对比 */
 .shop-price { display: flex; align-items: baseline; gap: 4px; }
-.shop-price .cur { font-size: 13px; font-weight: 600; color: var(--ink-dim); }
+.shop-price .cur { font-size: var(--fs-1, 12px); font-weight: 600; color: var(--ink-dim); }
 .shop-price .num {
-  font-size: 26px; font-weight: 800; letter-spacing: -.5px;
+  font-size: var(--fs-4, 22px); font-weight: 800; letter-spacing: -.5px;
   font-variant-numeric: tabular-nums; color: var(--ink);
 }
-.shop-price .unit { font-size: 13px; color: var(--ink-faint); }
+.shop-price .unit { font-size: var(--fs-1, 12px); color: var(--ink-faint); }
 
 /* 额度：辅助信息，但比描述重要一档 */
-.shop-quota { font-size: 13px; color: var(--ink-dim); }
+.shop-quota { font-size: var(--fs-1, 12px); color: var(--ink-dim); }
 /* 口径标注：token_limit 按「计费 token」标定（未命中 + 输出 + 缓存/10），
    与用户按官方 API 账单理解的量级一致。不标注的话，从分项口径切过来的
    用户会以为额度缩水了 6 倍。 */
-.shop-quota-unit { font-size: 13px; color: var(--ink-faint); margin-left: 2px; }
+.shop-quota-unit { font-size: var(--fs-1, 12px); color: var(--ink-faint); margin-left: 2px; }
 .shop-quota b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* ---------- 分项额度（存量分项包专用）----------
@@ -103,9 +103,9 @@
 .shop-quota-parts .sq-row {
   display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
 }
-.shop-quota-parts .sq-k { font-size: 13px; color: var(--ink-faint); }
+.shop-quota-parts .sq-k { font-size: var(--fs-1, 12px); color: var(--ink-faint); }
 .shop-quota-parts .sq-v {
-  font-size: 13px; font-weight: 700; color: var(--ink);
+  font-size: var(--fs-1, 12px); font-weight: 700; color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 /* 合计行：与三项用分隔线隔开，视觉上是「小计」而非第四项。
@@ -116,28 +116,28 @@
   border-top: 1px dashed var(--line-soft, rgba(0,0,0,.12));
 }
 .shop-quota-parts .sq-total .sq-k { color: var(--ink-dim, var(--ink-faint)); }
-.shop-quota-parts .sq-total .sq-v { font-size: 13px; font-weight: 600; }
+.shop-quota-parts .sq-total .sq-v { font-size: var(--fs-1, 12px); font-weight: 600; }
 
 /* 说明句：不是装饰，是硬性要求的告知（少了它用户会按总额度规划用量） */
 .shop-quota-note {
-  margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink-faint);
+  margin: 4px 0 0; font-size: var(--fs-1, 12px); line-height: 1.5; color: var(--ink-faint);
 }
 
 /* 描述：管理员在后台配置的自由文本，辅助层，允许两行 */
 .shop-desc {
-  font-size: 13px; color: var(--ink-faint); line-height: 1.6;
+  font-size: var(--fs-1, 12px); color: var(--ink-faint); line-height: 1.6;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
 /* 剩余份数：最弱，仅做提示；不制造焦虑所以不上红色 */
-.shop-stock { font-size: 13px; color: var(--ink-faint); }
+.shop-stock { font-size: var(--fs-1, 12px); color: var(--ink-faint); }
 
 /* 购买按钮：整宽、触屏够大（44px 底线） */
 .shop-buy {
   margin-top: auto; width: 100%; min-height: 40px;
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: 13px; font-weight: 700;
+  font-size: var(--fs-1, 12px); font-weight: 700;
   color: var(--accent-ink); background: var(--amber);
   border: 0; border-radius: 12px; cursor: pointer;
   transition: filter .15s ease-out, opacity .15s ease-out;
@@ -158,7 +158,7 @@
 /* ---------- 空态 / 加载态 ---------- */
 .shop-empty {
   padding: 40px 24px; text-align: center;
-  font-size: 13px; color: var(--ink-faint);
+  font-size: var(--fs-1, 12px); color: var(--ink-faint);
   background: var(--panel); border: 1px solid var(--line-soft); border-radius: 16px;
 }
 
@@ -169,10 +169,10 @@
   gap: 12px; flex-wrap: wrap;
   padding: 12px 16px; margin-bottom: 24px;
   background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 12px;
-  font-size: 13px; color: var(--ink-dim);
+  font-size: var(--fs-1, 12px); color: var(--ink-dim);
 }
-.shop-balance b { color: var(--ink); font-size: 17px; font-variant-numeric: tabular-nums; }
-.shop-balance a { color: var(--amber-text); text-decoration: none; font-size: 13px; }
+.shop-balance b { color: var(--ink); font-size: var(--fs-2, 15px); font-variant-numeric: tabular-nums; }
+.shop-balance a { color: var(--amber-text); text-decoration: none; font-size: var(--fs-1, 12px); }
 .shop-balance a:hover { text-decoration: underline; }
 
 /* 尊重系统「减少动效」设置（cards.md 第三节） */

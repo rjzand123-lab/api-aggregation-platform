@@ -10,7 +10,7 @@
   align-items: flex-start;
   gap: 8px;
   margin: 16px 0 16px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.6;
   color: var(--ink-dim);
   cursor: pointer;

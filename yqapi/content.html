@@ -7,20 +7,22 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>页面内容 - API聚合网站管理后台</title>
 <script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
-<link rel="stylesheet" href="/static/css/admin-theme.css?v=2f1d34a7">
-<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=a63a37b9">
-<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=5bda1119">
-<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=30467eb6">
-<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=0cbd54e8">
-<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=069fac4e">
+<!-- 字号档位：由后端按系统设置动态输出，必须在主题 CSS 之前加载 -->
+<link rel="stylesheet" href="/ui-scale.css">
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=8500ad01">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0aaead29">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=7dc46ff0">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=777518db">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=a54c84e7">
+<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=6fe9ac36">
 <link rel="stylesheet" href="/static/css/admin-layout-split-pane.css?v=1f4bb1db">
-<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=988782fc">
-<link rel="stylesheet" href="/static/css/admin-components.css?v=c8ba15c3">
-<link rel="stylesheet" href="/static/css/form-floating-label.css?v=746519af">
-<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=a6af3f47">
-<link rel="stylesheet" href="/static/css/app.css?v=d6ca83d2">
-<link rel="stylesheet" href="/static/css/mobile.css?v=c743985b">
-<link rel="stylesheet" href="/static/css/mobile-content.css?v=a4b5c124">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=4c13fd91">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=d30f5656">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=bff75695">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=04ca903d">
+<link rel="stylesheet" href="/static/css/app.css?v=1feeb03a">
+<link rel="stylesheet" href="/static/css/mobile.css?v=08380834">
+<link rel="stylesheet" href="/static/css/mobile-content.css?v=d9026a6c">
 </head>
 <body>
 <div class="layout">
@@ -35,17 +37,17 @@
   </div>
 </div>
 
-<script src="/static/js/sidebar-data.js?v=8ad00aca"></script>
+<script src="/static/js/sidebar-data.js?v=41cad4b5"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
-<script src="/static/js/common.js?v=245f4887"></script>
-<script src="/static/js/common-modal.js?v=f9371461"></script>
+<script src="/static/js/common.js?v=313cabbe"></script>
+<script src="/static/js/common-modal.js?v=5f8e3a4c"></script>
 <script src="/static/js/theme-skin.js?v=d285725f"></script>
 <script src="/static/js/common-theme.js?v=d2810081"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
-<script src="/static/js/admin-common.js?v=26d8e1f3"></script>
+<script src="/static/js/admin-common.js?v=6cd9ee11"></script>
 <!-- 页面内容管理：列表 + 编辑正文 -->
-<script src="/static/js/admin-content.js?v=235c7331"></script>
+<script src="/static/js/admin-content.js?v=fd392aca"></script>
 <script>
   // 侧栏渲染与登出由 admin-common.js 统一处理；这里只触发本页数据加载
   if (window.AdminContent) window.AdminContent.load();

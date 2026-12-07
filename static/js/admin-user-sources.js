@@ -41,7 +41,7 @@ const AdminUserSources = (() => {
                 <td>${T((App.TIERS || ['', '初级', '中级', '高级'])[+s.tier] ?? +s.tier)}</td>
                 <td class="mono muted" style="max-width:220px;word-break:break-all;">${T(s.base_url)}</td>
                 <td>${keyNotes}</td>
-                <td class="mono" style="font-size:11.5px;">${T(models.slice(0, 5).join(', '))}${models.length > 5 ? '…' : ''}${vis ? ' <span class="badge sm mid">🖼 ' + vis + '</span>' : ''}</td>
+                <td class="mono" style="font-size:var(--fs-1, 12px);">${T(models.slice(0, 5).join(', '))}${models.length > 5 ? '…' : ''}${vis ? ' <span class="badge sm mid">🖼 ' + vis + '</span>' : ''}</td>
                 <td>${+s.status ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
               </tr>`;
             }).join('')}

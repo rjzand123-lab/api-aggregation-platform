@@ -44,7 +44,7 @@ const AdminUserBinding = (() => {
         <td>${T(planText(it.reward_plan))}</td>
         <td>${badge}</td>
         <td class="muted">${T(it.created_at || '')}${
-          it.revoke_reason ? '<br><span style="font-size:12px;">' + T(it.revoke_reason) + '</span>' : ''}</td>
+          it.revoke_reason ? '<br><span style="font-size:var(--fs-1, 12px);">' + T(it.revoke_reason) + '</span>' : ''}</td>
         <td>${delBtn}</td>
       </tr>`;
   }

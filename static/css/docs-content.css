@@ -32,14 +32,14 @@
 .doc-stat:last-child { border-right: 0; }
 .doc-stat-num {
   font-family: var(--mono);
-  font-size: 26px;
+  font-size: var(--fs-4, 22px);
   font-weight: 700;
   line-height: 1;
   letter-spacing: -.03em;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
-.doc-stat-lbl { font-size: 13px; color: var(--ink-dim); }
+.doc-stat-lbl { font-size: var(--fs-1, 12px); color: var(--ink-dim); }
 
 /* ---------- 模型清单：等宽药丸云 ---------- */
 .doc-models { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -56,14 +56,14 @@
 .doc-model:hover { border-color: rgba(var(--amber-rgb), .45); background: var(--panel-2); }
 .doc-model-id {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   color: var(--ink);
   white-space: nowrap;
 }
 /* 多源计数：只是「几条冗余」的提示，不喧宾夺主 */
 .doc-model-cnt {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1;
   padding: 2px 4px;
   border-radius: 999px;
@@ -81,7 +81,7 @@
   background: var(--panel-2);
 }
 .doc-peak-t {
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   letter-spacing: .1em;
   text-transform: uppercase;
@@ -90,8 +90,8 @@
 }
 .doc-peak-t b { font-weight: 500; letter-spacing: 0; text-transform: none; opacity: .8; }
 .doc-peak-cols { display: flex; flex-wrap: wrap; gap: 8px 24px; }
-.doc-peak-col { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
-.doc-peak-lbl { font-size: 13px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.doc-peak-col { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-1, 12px); }
+.doc-peak-lbl { font-size: var(--fs-1, 12px); padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
 .doc-peak-hi .doc-peak-lbl {
   color: var(--amber-text);
   background: rgba(var(--amber-rgb), .12);
@@ -109,7 +109,7 @@
 .doc-price-table thead th {
   padding: 0 0 12px;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   letter-spacing: .1em;
   text-transform: uppercase;
@@ -119,14 +119,14 @@
 }
 .doc-price-table tbody td {
   padding: 12px 0;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   color: var(--ink-dim);
   border-bottom: 1px solid var(--line-soft);
   vertical-align: top;
 }
 .doc-price-table tbody tr:last-child td { border-bottom: 0; }
 .doc-price-table tbody tr:hover { background: rgba(var(--amber-rgb), .035); }
-.doc-price-table .doc-model-name { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+.doc-price-table .doc-model-name { font-family: var(--mono); font-size: var(--fs-1, 12px); color: var(--ink); }
 /* 数字右对齐 + 等宽数字，列才对得齐 */
 .doc-price-table th.num, .doc-price-table td.num { text-align: right; padding-right: 4px; }
 .doc-price-table td.num {
@@ -138,7 +138,7 @@
 /* 分时段单价：上高峰、下空闲。颜色区分两档，同时保证对比度
    （浅色主题下 teal/ok 对浅底只有 2.2~2.5:1，不足 4.5:1，故压暗）。 */
 .doc-price-table .p-hi,
-.doc-price-table .p-lo { display: block; font-family: var(--mono); font-size: 13px; line-height: 1.5; }
+.doc-price-table .p-lo { display: block; font-family: var(--mono); font-size: var(--fs-1, 12px); line-height: 1.5; }
 .doc-price-table .p-hi { color: var(--ink); }
 .doc-price-table .p-lo { color: var(--price-off, var(--teal-text)); }
 .doc-price-table .p-lo.free { color: var(--price-free, var(--ok, #4fd69a)); }
@@ -149,7 +149,7 @@
 /* 「峰谷」小标签 */
 .doc-price-tag {
   margin-left: 8px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   padding: 1px 4px;
   border-radius: 999px;
   color: var(--teal-text);
@@ -161,7 +161,7 @@
 
 .doc-note {
   margin: 16px 0 0;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.8;
   color: var(--ink-dim);
   max-width: 760px;

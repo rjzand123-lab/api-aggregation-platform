@@ -120,7 +120,7 @@ const AdminUserSettingsForm = (() => {
             <span class="fld-tip">临时开放更高档位 + token 封顶，用完自动回落</span></label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button type="button" class="btn ghost sm" id="uset-grant">配置额外额度</button>
-            <span id="uset-grant-badge" class="muted" style="font-size:13px;"></span>
+            <span id="uset-grant-badge" class="muted" style="font-size:var(--fs-1, 12px);"></span>
           </div>
         </div>
 

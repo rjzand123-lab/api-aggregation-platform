@@ -63,7 +63,7 @@
       </div>
       <div class="card" style="margin-bottom:16px;">
         <div class="card-h"><div class="card-t">提交贡献</div></div>
-        <p class="muted" style="font-size:12.5px;line-height:1.7;margin-bottom:12px;">
+        <p class="muted" style="font-size:var(--fs-1, 12px);line-height:1.7;margin-bottom:12px;">
           贡献你的免费/限量上游渠道，可获得免费调用自己账号的权益，或额外额度包。
           <b>只接受免费或限量渠道，不接受按量付费渠道。</b>
         </p>

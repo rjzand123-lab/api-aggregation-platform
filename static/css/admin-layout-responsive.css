@@ -39,7 +39,7 @@
   .drawer-close {
     display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
     border: 1px solid var(--line); background: var(--bg-2); color: var(--ink-dim);
-    cursor: pointer; font-size: 17px; line-height: 1; position: absolute; top: 14px; right: 12px;
+    cursor: pointer; font-size: var(--fs-2, 15px); line-height: 1; position: absolute; top: 14px; right: 12px;
     transition: color .15s, border-color .15s;
   }
   .drawer-close:hover { color: var(--red-text); border-color: var(--red); }
@@ -64,7 +64,7 @@
 .side-section {
   margin: 16px 0 8px;
   padding: 4px 12px;
-  font-size: 17px;
+  font-size: var(--fs-2, 15px);
   font-weight: 700;
   line-height: 1.35;
   color: var(--ink);

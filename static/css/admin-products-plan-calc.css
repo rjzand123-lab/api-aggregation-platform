@@ -19,7 +19,7 @@
 /* 只读反馈行：等宽数字便于与商品列表对账 */
 .plan-calc-out {
   margin: 8px 0 0;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.5;
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;

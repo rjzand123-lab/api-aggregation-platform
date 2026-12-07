@@ -8,11 +8,13 @@
 <script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
 <!-- 版本号规则：改这两个 css 内容就递增 ?v=，
      否则浏览器可能沿用旧缓存（服务端已发 no-cache，这里是双保险）。 -->
-<link rel="stylesheet" href="/static/css/home-theme.css?v=35d63e80">
-<link rel="stylesheet" href="/static/css/docs-layout.css?v=c0bccde3">
-<link rel="stylesheet" href="/static/css/docs-toc.css?v=71410779">
-<link rel="stylesheet" href="/static/css/docs-content.css?v=a85b4a96">
-<link rel="stylesheet" href="/static/css/docs-content-2.css?v=fb7fbc6d">
+<!-- 字号档位：由后端按系统设置动态输出，必须在主题 CSS 之前加载 -->
+<link rel="stylesheet" href="/ui-scale.css">
+<link rel="stylesheet" href="/static/css/home-theme.css?v=261f7b8c">
+<link rel="stylesheet" href="/static/css/docs-layout.css?v=22596126">
+<link rel="stylesheet" href="/static/css/docs-toc.css?v=0a891dde">
+<link rel="stylesheet" href="/static/css/docs-content.css?v=a44e5dee">
+<link rel="stylesheet" href="/static/css/docs-content-2.css?v=78c7ae93">
 <link rel="stylesheet" href="/static/css/mobile-marketing.css?v=7e3e1045">
 </head>
 <body>

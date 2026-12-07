@@ -66,7 +66,7 @@ window.OverviewCards = (function () {
     // 多份额度（2026-11-25）：合计剩余是各份之和，这里显式说明「共几份」
     // 与「哪份先到期」，否则用户看到额度突然变少会以为被扣了。
     const batchLine = (+ex.batch_count > 1)
-      ? `<p style="margin:0 0 8px;font-size:13px;opacity:.85;">
+      ? `<p style="margin:0 0 8px;font-size:var(--fs-1, 12px);opacity:.85;">
           你共有 <b>${+ex.batch_count}</b> 份额额度，各自到期、互不影响
           ${ex.earliest_expire ? '；其中一份将在 <b>' + T(ex.earliest_expire) + '</b> 到期' : ''}</p>`
       : '';
@@ -85,7 +85,7 @@ window.OverviewCards = (function () {
             : '<b>' + MiniChart.num(b.token_remain) + '</b>';
           return `<div style="border:1px solid rgba(255,255,255,.10);border-radius:8px;
               padding:8px 10px;margin-bottom:6px;">
-            <div style="font-size:13px;">
+            <div style="font-size:var(--fs-1, 12px);">
               <b>${T(b.tier_names)}</b>档 · 剩 ${br} tokens
               ${b.expire_at ? ' · <span style="opacity:.8;">' + T(b.expire_at) + ' 到期</span>'
                             : ' · <span style="opacity:.8;">永不过期</span>'}
@@ -95,7 +95,7 @@ window.OverviewCards = (function () {
                 background:rgba(255,255,255,.08);overflow:hidden;">
               <div style="height:100%;width:${bp}%;border-radius:3px;background:${bc};"></div>
             </div>
-            <div style="font-size:12px;opacity:.7;">
+            <div style="font-size:var(--fs-1, 12px);opacity:.7;">
               已用 ${MiniChart.num(b.token_used)} / ${MiniChart.num(b.token_limit)}（${bp}%）
             </div>`}
           </div>`;
@@ -117,7 +117,7 @@ window.OverviewCards = (function () {
           <div style="margin:8px 0 4px;height:8px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden;">
             <div style="height:100%;width:${pct}%;border-radius:4px;background:${color};"></div>
           </div>
-          <p style="margin:0 0 8px;font-size:13px;opacity:.8;">已用 ${MiniChart.num(ex.token_used)} / ${MiniChart.num(ex.token_limit)}（${pct}%）</p>`}
+          <p style="margin:0 0 8px;font-size:var(--fs-1, 12px);opacity:.8;">已用 ${MiniChart.num(ex.token_used)} / ${MiniChart.num(ex.token_limit)}（${pct}%）</p>`}
           <p style="margin:0;">额度用完后会自动回到你原等级（${T(me.level_name)}）可用的模型范围，不影响你已创建的密钥。</p>
         </div>
       </details>`;

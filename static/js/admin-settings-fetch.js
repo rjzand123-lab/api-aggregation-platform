@@ -8,7 +8,7 @@
          「线上值为空」误显示成 0），集中在一处才好逐条核对；
          而骨架装配是纯前端布局，两者混在一起时 200 行里有一半是
          各卡的默认值对象，读骨架要先跳过它们。
-   返回：{ d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep }；
+   返回：{ d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep, u }；
          主数据（会话/营销/命名）读不到时已提示并返回 null，调用方应中止。
    依赖：api.js（Api.call）、admin-common.js（AdminCommon.apiErr）
    ============================================================ */
@@ -98,7 +98,25 @@ window.AdminSettingsFetch = (() => {
     try { rep = await Api.call('/api/admin.php?route=repetition_settings', {}, true); }
     catch (e) { rep = { items: [], effective: {} }; }
 
-    return { d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep };
+    // 界面字号同理：失败按「默认档 + 四档契约值」渲染，不阻塞整页。
+    // options 也给出兜底——读不到后端时单选卡仍能渲染出 4 个档位（否则整张卡空白，
+    // 管理员会以为这个功能没做）。取值必须与 internal/httpsrv/ui-scale.go 的
+    // uiFontScaleSpecs 保持一致，改那边记得同步这里。
+    let u;
+    try { u = await Api.call('/api/admin.php?route=ui_display_settings', {}, true); }
+    catch (e) {
+      u = {
+        font_scale: 'small',
+        options: [
+          { key: 'compact', label: '紧凑', fs1: '11px' },
+          { key: 'small', label: '小', fs1: '12px' },
+          { key: 'standard', label: '标准', fs1: '13px' },
+          { key: 'large', label: '大', fs1: '14px' },
+        ],
+      };
+    }
+
+    return { d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep, u };
   }
 
   return { load: load };

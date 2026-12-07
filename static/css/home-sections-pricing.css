@@ -27,12 +27,12 @@
 .stat:first-child { border-left: 1px solid var(--line-soft); border-radius: 16px 0 0 16px; }
 .stat:last-child { border-radius: 0 16px 16px 0; }
 .stat-num {
-  font-family: var(--mono); font-size: 26px; font-weight: 700; line-height: 1;
+  font-family: var(--mono); font-size: var(--fs-4, 22px); font-weight: 700; line-height: 1;
   color: var(--ink); letter-spacing: -.03em; font-variant-numeric: tabular-nums;
 }
 /* 四个数字统一用主文字色：只强调其中一个会显得像营销横幅，整体克制才有秩序感 */
-.stat-unit { font-size: 17px; color: var(--ink-dim); margin-left: 1px; }
-.stat-lbl { font-size: 13px; color: var(--ink-dim); letter-spacing: .06em; }
+.stat-unit { font-size: var(--fs-2, 15px); color: var(--ink-dim); margin-left: 1px; }
+.stat-lbl { font-size: var(--fs-1, 12px); color: var(--ink-dim); letter-spacing: .06em; }
 
 /* ---------- 模型清单：等宽字体的药丸云，弱化容器感 ---------- */
 .model-grid {
@@ -52,12 +52,12 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
 }
 .model-id {
-  font-family: var(--mono); font-size: 13px; color: var(--ink);
+  font-family: var(--mono); font-size: var(--fs-1, 12px); color: var(--ink);
   letter-spacing: -.01em; white-space: nowrap;
 }
 /* 多源计数：不是渠道名，只是「几条冗余」的极简提示 */
 .model-cnt {
-  font-family: var(--mono); font-size: 13px; line-height: 1;
+  font-family: var(--mono); font-size: var(--fs-1, 12px); line-height: 1;
   padding: 2px 8px; border-radius: 999px;
   color: var(--amber-text); background: rgba(var(--amber-rgb), .12);
   border: 1px solid rgba(var(--amber-rgb), .3);

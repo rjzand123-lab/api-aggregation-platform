@@ -59,7 +59,7 @@ const App = (() => {
     if (!el) {
       el = document.createElement('div');
       el.id = 'app-flash';
-      el.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:200;padding:10px 18px;border-radius:9px;font-size:13px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.4);transition:opacity .25s;';
+      el.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:200;padding:10px 18px;border-radius:9px;font-size:var(--fs-1, 12px);font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.4);transition:opacity .25s;';
       document.body.appendChild(el);
     }
     // 兜底：调用方可能把对象（如后端的 {message,type,code}）直接传进来，

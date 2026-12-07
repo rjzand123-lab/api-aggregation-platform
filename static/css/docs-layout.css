@@ -37,7 +37,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   color: var(--ink-faint);
   margin-bottom: 24px;
 }
@@ -57,7 +57,7 @@
 }
 .doc-head p {
   margin: 12px 0 0;
-  font-size: 17px;
+  font-size: var(--fs-2, 15px);
   line-height: 1.8;
   color: var(--ink-dim);
   max-width: 720px;
@@ -66,7 +66,7 @@
 /* ---------- 文档小节 ---------- */
 .doc-sec { padding-top: 48px; scroll-margin-top: 84px; }
 .doc-sec > h2 {
-  font-size: 21px;
+  font-size: var(--fs-3, 18px);
   font-weight: 700;
   letter-spacing: -.012em;
   margin: 0 0 8px;
@@ -78,7 +78,7 @@
 /* 悬停显示锚点，方便直接复制某一节的链接 */
 .doc-sec > h2 .anchor {
   font-family: var(--mono);
-  font-size: 17px;
+  font-size: var(--fs-2, 15px);
   font-weight: 400;
   color: var(--ink-faint);
   text-decoration: none;
@@ -89,7 +89,7 @@
 .doc-sec > h2 .anchor:hover { color: var(--amber-text); }
 
 .doc-sec > h3 {
-  font-size: 17px;
+  font-size: var(--fs-2, 15px);
   font-weight: 700;
   margin: 24px 0 4px;
   color: var(--ink);
@@ -97,7 +97,7 @@
 
 .doc-lead {
   margin: 0 0 24px;
-  font-size: 17px;
+  font-size: var(--fs-2, 15px);
   line-height: 1.85;
   color: var(--ink-dim);
   max-width: 760px;
@@ -107,7 +107,7 @@
 /* 正文内联代码 */
 .doc-main code {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   color: var(--ink);
   background: var(--panel-2);
   border: 1px solid var(--line-soft);
@@ -129,7 +129,7 @@
   border-left: 3px solid var(--amber);
   border-radius: 8px;
   background: var(--panel);
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.8;
   color: var(--ink-dim);
 }

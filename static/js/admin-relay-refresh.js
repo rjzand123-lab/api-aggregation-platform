@@ -21,7 +21,7 @@ const RelayRefresh = (() => {
       const color = ok ? '#3f9d6b' : '#c0564c';
       return '<tr>' +
         '<td><b>' + (T(it.note || '') || '<span class="muted">未命名</span>') + '</b><br>' +
-          '<span class="muted" style="font-size:11.5px;">#' + (+it.id || 0) +
+          '<span class="muted" style="font-size:var(--fs-1, 12px);">#' + (+it.id || 0) +
           (it.has_refresh ? ' · 有 refreshToken' : ' · 无 refreshToken') + '</span></td>' +
         '<td style="color:' + color + ';white-space:nowrap;">' + (ok ? '续期成功' : '失败') + '</td>' +
         '<td style="white-space:nowrap;">' + T(fmtMs(it.old_expires_at_ms)) + '</td>' +
@@ -35,7 +35,7 @@ const RelayRefresh = (() => {
       '<p class="modal-sub">共 ' + (+d.total || 0) + ' 个账号，成功 ' + (+d.ok_count || 0) +
         '，失败 ' + (+d.failed_count || 0) + '。接口只返回状态，不返回 token。</p>' +
       '<div style="max-height:52vh;overflow:auto;">' +
-        '<table style="width:100%;font-size:12.5px;margin:0;">' +
+        '<table style="width:100%;font-size:var(--fs-1, 12px);margin:0;">' +
           '<thead><tr>' +
             '<th style="text-align:left;">账号</th>' +
             '<th style="text-align:left;">结果</th>' +

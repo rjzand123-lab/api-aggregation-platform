@@ -23,13 +23,13 @@
                  onmouseover="this.style.borderColor='${isSelected ? 'var(--primary)' : 'var(--primary-light)'}'; this.style.boxShadow='0 2px 12px rgba(59,130,246,0.15)'"
                  onmouseout="this.style.borderColor='${isSelected ? 'var(--primary)' : 'var(--border)'}'; this.style.boxShadow='${isSelected ? '0 0 0 1px var(--primary), 0 2px 8px rgba(59,130,246,0.12)' : 'none'}'">
               ${isSelected ? '<div style="position:absolute;top:10px;right:10px;width:10px;height:10px;background:var(--primary);border-radius:50%;box-shadow:0 0 0 2px rgba(59,130,246,0.2);"></div>' : ''}
-              <div style="font-weight:600;font-size:13px;margin-bottom:10px;padding-right:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${T(n.name)}">
+              <div style="font-weight:600;font-size:var(--fs-1, 12px);margin-bottom:10px;padding-right:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${T(n.name)}">
                 ${T(n.name)}
               </div>
               <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
-                <span class="badge off" style="font-size:11px;">${typeTag(n.type)}</span>
-                <span class="badge ${delayClass}" style="font-size:11px;">${delayText}</span>
-                <span class="badge ${n.alive ? 'ok' : 'err'}" style="font-size:11px;">${n.alive ? '可用' : '不可用'}</span>
+                <span class="badge off" style="font-size:var(--fs-1, 12px);">${typeTag(n.type)}</span>
+                <span class="badge ${delayClass}" style="font-size:var(--fs-1, 12px);">${delayText}</span>
+                <span class="badge ${n.alive ? 'ok' : 'err'}" style="font-size:var(--fs-1, 12px);">${n.alive ? '可用' : '不可用'}</span>
               </div>
               <div style="display:flex;gap:6px;">
                 <button type="button" class="btn xs ghost node-select" style="flex:1;" ${isSelected ? 'disabled' : ''}>

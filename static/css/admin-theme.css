@@ -90,7 +90,8 @@
 }
 
 /* ---------- 多配色（data-palette）----------
-   只覆盖浅色块的强调色系，背景与中性灰不动；rose 就是上面那套粉，故不单独写块。
+   覆盖浅色块的强调色系 + 页面背景/次级背景/边框（只给背景染色，--panel 白色卡片底
+   保持不变，白卡片仍浮在有色背景上）；rose 就是上面那套粉，故不单独写块。
    data-palette 由 <head> 内联脚本回放，无值等价 rose。
    每套都必须过 4.5:1 正文 / 4.5:1 按钮文字，数字见各块注释。 */
 
@@ -102,6 +103,9 @@
   --grad-a: #7fb0f0; --grad-b: #5b8fd8; --accent-ink: #0a1a2e;
   --amber-text: #2f6fb8; --teal-text: #2b6f8c;
   --focus-ring: var(--amber-text);
+  /* 背景也带该配色的极淡色调：切换时整页观感都变，而不只是按钮。
+     饱和度刻意压到 ~2%，过重会让白色卡片与背景的层次消失。 */
+  --bg: #f7fafd; --bg-2: #eef4fb; --panel-2: #f5f9fe; --line: #dce6f2; --line-soft: #eaf1f8;
 }
 
 /* 青绿：按钮文字 #07210f 对 grad-a 8.37、grad-b 5.51、实心 --amber 5.51；
@@ -112,6 +116,9 @@
   --grad-a: #6fc79c; --grad-b: #45a37f; --accent-ink: #07210f;
   --amber-text: #2c7a55; --teal-text: #2f7a68;
   --focus-ring: var(--amber-text);
+  /* 背景也带该配色的极淡色调：切换时整页观感都变，而不只是按钮。
+     饱和度刻意压到 ~2%，过重会让白色卡片与背景的层次消失。 */
+  --bg: #f5faf7; --bg-2: #ecf5f0; --panel-2: #f3f9f6; --line: #dcebe3; --line-soft: #eaf4ef;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -130,7 +137,7 @@ a:hover { text-decoration: underline; }
    公开页加载 home-theme.css，user/yqapi 加载本文件），规则体必须保持一致，
    改动需同步两处。唯一差异是按钮底色：本文件用 var(--bg-2) 以与这里
    .theme-toggle（admin-layout-base.css）完全同款，否则两枚按钮并排会一深一浅。 */
-.palette-toggle { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-2); color: var(--ink-dim); cursor: pointer; font-size: 13px; transition: color .15s, border-color .15s, background .15s, transform .14s; line-height: 1; }
+.palette-toggle { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-2); color: var(--ink-dim); cursor: pointer; font-size: var(--fs-1, 12px); transition: color .15s, border-color .15s, background .15s, transform .14s; line-height: 1; }
 .palette-toggle:hover { color: var(--amber-text); border-color: var(--amber); background: rgba(var(--amber-rgb),.06); }
 .palette-toggle:active { transform: scale(.95); }
 .palette-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

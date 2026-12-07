@@ -15,12 +15,12 @@
 }
 .pn-card h3 {
   margin: 0 0 4px;
-  font-size: 17px;
+  font-size: var(--fs-2, 15px);
   color: var(--ink);
 }
 .pn-card h4 {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   color: var(--ink);
 }
@@ -29,7 +29,7 @@
 
 .pn-card p {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.65;
   color: var(--ink-dim);
 }
@@ -37,7 +37,7 @@
 
 /* 弱化说明：不影响阅读但明确是补充信息 */
 .pn-dim {
-  font-size: 13px !important;
+  font-size: var(--fs-1, 12px) !important;
   color: var(--ink-faint, var(--ink-dim));
   opacity: .85;
 }
@@ -47,7 +47,7 @@
   margin: 8px 0 12px;
   padding: 12px 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.7;
   color: var(--ink);
   background: var(--bg-2);
@@ -62,7 +62,7 @@
   width: 100%;
   margin: 12px 0 8px;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
 }
 .pn-table th,
 .pn-table td {
@@ -72,7 +72,7 @@
 }
 .pn-table th {
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   color: var(--ink-dim);
   white-space: nowrap;
 }
@@ -92,7 +92,7 @@
   display: inline-block;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -114,7 +114,7 @@
   width: 100%;
   margin: 8px 0 12px;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   /* 三行固定内容，不做横向滚动：滚动条在这种小表上只是噪音 */
   table-layout: fixed;
 }
@@ -126,7 +126,7 @@
 }
 .pn-part-table th {
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   color: var(--ink-dim);
   white-space: nowrap;
 }
@@ -161,7 +161,7 @@
 .pn-part-table {
   margin: 12px 0 8px;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   width: 100%;
   max-width: 420px;
 }
@@ -173,7 +173,7 @@
 }
 .pn-part-table th {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   color: var(--ink-faint, var(--ink-dim));
   border-bottom-width: 1px;
 }

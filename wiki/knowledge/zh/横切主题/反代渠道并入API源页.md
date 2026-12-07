@@ -10,6 +10,7 @@ source_files:
   - internal/httpsrv/adminrelaysources.go
   - static/js/admin-sources.js
   - static/js/admin-sources-row.js
+  - static/js/admin-sources-actions.js
   - static/js/admin-sources-detail.js
   - static/js/admin-sources-probe.js
   - static/js/source-modal-picker.js
@@ -35,7 +36,9 @@ source_files:
 | 新增入口 | 两个按钮各开各的弹窗 | 一个「＋ 新增」，先弹类型选择层（两个 TAB） |
 | 编辑 | 按页面类型决定弹窗 | 按 `is_relay` 自动选弹窗，**类型锁定不可切** |
 | 协议自检 | 反代渠道页中部 | API源 页底部折叠面板，默认收起 |
-| 主表列 | 两页各一套列 | 统一一套列，反代账号/积分明细进折叠行 |
+| 主表列 | 两页各一套列 | 统一一套列，**反代源额外有「账号」「积分」两列**（2026-12-07 补回，见下） |
+| 顶部汇总条 | 反代渠道页顶部有「渠道 N/M · 账号 · 自动签到 · 合计剩余积分」 | API源 页表格上方恢复同一条（只统计当前档位） |
+| 一键续期 | 反代渠道页行内按钮 | API源 页行内按钮，逻辑转发 `RelayRefresh.open` |
 
 ### 为什么编辑时锁死类型
 
@@ -46,11 +49,32 @@ source_files:
 
 要换类型就删了重建，语义清楚。
 
-### 为什么主表不摆反代列
+### 主表为什么又摆回了「账号」「积分」两列（2026-12-07 修正）
 
-反代的「账号 / 积分 / 签到」只对反代源有意义。摆进主表后普通源整片留白，
-而且表格会变宽到需要横向滚动。所以沿用原反代页的「主行 + 折叠明细行」：
-主表一套列，点「模型」格展开明细。
+初版判断是「反代列只对反代源有意义，摆进主表会让普通源整片留白」，于是只留
+折叠明细。**这个判断被需求方否掉了**，原话：
+
+> 「返代账号或者渠道，它就看着比单独的返代渠道页面里面的东西少了很多……
+> 最主要的积分你总得显示出来吧，然后还有之前在返代渠道页面的那几个对渠道相关的功能」
+
+所以主表加了「账号」「积分」两列（表头 9 列 → 11 列，空行占位的 `colspan`
+同步改成 `COL_N = 11`，改表头必须同步改它，否则空状态那行会短一截）：
+
+- 反代源：两格内容直接复用 `RelayAccRender.accountCell` / `creditCell`，
+  与旧反代页**逐字一致**（同一份投影、同一套渲染，积分口径与「用完倒计时」
+  的算法只该有一处实现）；
+- 普通源：两格显示「—」，列宽固定不跳动。
+
+「整片留白」的顾虑用「—」占位解决，比「藏起来让人找不到」代价小得多。
+折叠明细仍然保留（签到计划 / 模型块），点「账号 / 积分 / 模型」任一格都能展开。
+
+顶部还恢复了旧反代页的汇总条（`AdminSourcesDetail.summary`）：渠道 N/M ·
+账号 N · 自动签到 N · 合计剩余积分 N，外加「积分已用完」红色徽标。
+**只统计当前档位 TAB 下已显示的反代源**——管理员切到「最高」档时看的是这一档的家底，
+混进别的档会让他对不上数。
+
+WorkBuddy 的「一键续期」按钮也随行迁移过来，点击转发 `RelayRefresh.open(id)`，
+模块缺失时提示「续期模块未加载，请刷新页面」而不是静默无反应。
 
 明细内容**复用** `RelayAccRender.detailBody`（`admin-relay-accounts-render.js`），
 没有另写一套渲染——积分口径与「积分用完倒计时」的算法只该有一处实现，
@@ -75,8 +99,12 @@ map（`accounts` / `credits_sum` / `model_rows` / `account_supported` 等）。
 - `internal/httpsrv/admin-sources-list.go` —— 列表投影（含反代字段合并）
 - `internal/httpsrv/adminrelaysources.go` —— `relaySourceItem`，反代源投影的唯一实现
 - `static/js/admin-sources.js` —— 页面装配：TAB 过滤、排序、行交互
-- `static/js/admin-sources-row.js` —— 单行 HTML（纯函数）
-- `static/js/admin-sources-detail.js` —— 反代折叠明细（转发到 RelayAccRender）
+- `static/js/admin-sources-row.js` —— 单行 HTML（纯函数；含「账号 / 积分」两格与折叠明细行）
+- `static/js/admin-sources-actions.js` —— 行内交互绑定（2026-12-07 从 `admin-sources.js` 按职责拆出）：
+  编辑 / 克隆 / 测试 / 检查 / 查余额 / 一键续期 / 删除、启停徽标、折叠明细展开、账号块签到。
+  拆的依据是「主文件负责什么时候加载与渲染什么，本文件负责点了之后调哪个接口」——
+  改按钮行为不必读渲染逻辑，改表格结构也不必读接口调用
+- `static/js/admin-sources-detail.js` —— 反代折叠明细（转发到 RelayAccRender）+ 顶部汇总条 `summary()`
 - `static/js/admin-sources-probe.js` —— 协议自检面板
 - `static/js/source-modal-picker.js` —— 新增类型选择层
 
@@ -84,3 +112,9 @@ map（`accounts` / `credits_sum` / `model_rows` / `account_supported` 等）。
 
 - 2026-12-07：首次建立（渠道合并当轮）。`relay_sources` 路由保留未删——
   用户端与后台其它位置仍可能读它，删除是独立任务。
+- 2026-12-07（行内交互拆文件）：`admin-sources.js` 的行内事件绑定拆到 `admin-sources-actions.js`
+  （`AdminSourcesActions.bind(view, srcs, reload)`），主文件末尾按「模块存在才调」的写法接入，
+  模块缺失时页面仍能渲染、只是按钮没反应。上表「相关文件」已补该文件；渲染与接口口径未变。
+- 2026-12-07（信息量补回）：**已修正**——初版「主表不摆反代列」的结论被推翻，
+  主表加回「账号」「积分」两列（普通源显示「—」），并恢复顶部汇总条与
+  一键续期入口；详见上面「主表为什么又摆回了」一节。

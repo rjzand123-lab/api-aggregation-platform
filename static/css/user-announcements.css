@@ -20,7 +20,7 @@
 .ance-banner-main {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.6;
   color: var(--ink-dim);
 }
@@ -36,7 +36,7 @@
   width: 24px;
   height: 24px;
   padding: 0;
-  font-size: 21px;
+  font-size: var(--fs-3, 18px);
   line-height: 1;
   color: var(--ink-dim);
   background: transparent;
@@ -65,7 +65,7 @@
 .ance-badge {
   display: inline-block;
   padding: 2px 8px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   border-radius: 999px;
   border-left: 0;
@@ -87,7 +87,7 @@
 .ance-body {
   max-height: 50vh;
   overflow-y: auto;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.75;
   color: var(--ink-dim);
   white-space: pre-wrap;

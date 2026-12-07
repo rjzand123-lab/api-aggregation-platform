@@ -3,7 +3,7 @@
    颜色全部走 admin.css 的主题变量，日间/夜间自动适配
    ============================================================ */
 
-.g-steps { margin: 0; padding-left: 24px; font-size: 13px; line-height: 2; color: var(--ink-dim); }
+.g-steps { margin: 0; padding-left: 24px; font-size: var(--fs-1, 12px); line-height: 2; color: var(--ink-dim); }
 .g-steps b { color: var(--ink); }
 
 /* 代码块：等宽 + 横向滚动 + 右上角复制 */
@@ -11,11 +11,11 @@
 .gcode pre {
   margin: 0; padding: 12px 16px; border-radius: 12px; overflow-x: auto;
   background: var(--bg-2); border: 1px solid var(--line);
-  font-family: var(--mono); font-size: 13px; line-height: 1.7; color: var(--ink-dim);
+  font-family: var(--mono); font-size: var(--fs-1, 12px); line-height: 1.7; color: var(--ink-dim);
   white-space: pre; tab-size: 2;
 }
 .gcode .g-copy {
-  position: absolute; top: 7px; right: 8px; padding: 2px 8px; font-size: 13px;
+  position: absolute; top: 7px; right: 8px; padding: 2px 8px; font-size: var(--fs-1, 12px);
   border-radius: 8px; border: 1px solid var(--line); background: var(--panel);
   color: var(--ink-faint); cursor: pointer;
 }
@@ -24,11 +24,11 @@
 .g-k { color: var(--amber-text); font-weight: 600; }
 
 /* 小节内的说明行 */
-.g-note { font-size: 13px; color: var(--ink-faint); line-height: 1.8; margin: 12px 0 0; }
-.g-h3 { font-size: 13px; font-weight: 700; color: var(--ink); margin: 24px 0 2px; }
+.g-note { font-size: var(--fs-1, 12px); color: var(--ink-faint); line-height: 1.8; margin: 12px 0 0; }
+.g-h3 { font-size: var(--fs-1, 12px); font-weight: 700; color: var(--ink); margin: 24px 0 2px; }
 .g-h3:first-child { margin-top: 0; }
-.g-list { margin: 8px 0 0; padding-left: 24px; font-size: 13px; line-height: 1.9; color: var(--ink-dim); }
-.g-tbl td { font-size: 13px; }
+.g-list { margin: 8px 0 0; padding-left: 24px; font-size: var(--fs-1, 12px); line-height: 1.9; color: var(--ink-dim); }
+.g-tbl td { font-size: var(--fs-1, 12px); }
 .g-tbl code { white-space: nowrap; }
 .g-sec { margin-bottom: 16px; }
 .g-sec:last-child { margin-bottom: 0; }

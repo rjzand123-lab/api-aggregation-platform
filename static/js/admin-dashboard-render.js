@@ -57,11 +57,11 @@ window.DashboardRender = (() => {
           /* 主数字给今日（管理员最常看当天），脚注给全站累积并显式标注， */
           /* 两者都带单位标签，避免被看混成一个数。 */ ''}
         ${kpi('teal', ICO.tok, '总 Token',
-          MiniChart.num(tpTotal) + '<span style="font-size:12px;opacity:.62;margin-left:5px">今日</span>',
+          MiniChart.num(tpTotal) + '<span style="font-size:var(--fs-1, 12px);opacity:.62;margin-left:5px">今日</span>',
           `全站累积 <b>${MiniChart.num(allTok)}</b>`)}
         ${kpi('', ICO.src, 'API 源', fmt(d.sources), `启用 <b>${fmt(d.sources_on)}</b> · 停用 <b>${fmt(d.sources - d.sources_on)}</b>`)}
         ${kpi('', ICO.user, '注册用户', fmt(d.users), `客户端密钥 <b>${fmt(d.keys)}</b>`)}
-        ${kpi('', ICO.ms, '今日平均耗时', fmt(d.avg_ms) + '<span style="font-size:13px">ms</span>', '仅统计成功请求')}
+        ${kpi('', ICO.ms, '今日平均耗时', fmt(d.avg_ms) + '<span style="font-size:var(--fs-1, 12px)">ms</span>', '仅统计成功请求')}
       </div>
       <div class="dx-grid">
         <section class="dx-card">

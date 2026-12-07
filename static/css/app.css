@@ -6,14 +6,14 @@
 /* ---------- 页面级头部（简单页：登录/注册） ---------- */
 .page-head { text-align: center; margin-bottom: 24px; }
 .page-head .ph-mark { margin: 0 auto 16px; width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; color: var(--amber-text); background: linear-gradient(135deg,var(--mark-a),var(--mark-b)); border: 1px solid var(--line); box-shadow: inset 0 0 16px rgba(var(--amber-rgb),.15); }
-.page-head h1 { font-size: 21px; font-weight: 800; }
-.page-head .sub { color: var(--ink-faint); font-size: 13px; margin-top: 8px; }
+.page-head h1 { font-size: var(--fs-3, 18px); font-weight: 800; }
+.page-head .sub { color: var(--ink-faint); font-size: var(--fs-1, 12px); margin-top: 8px; }
 
 /* ---------- 登录/注册卡片（复用 admin.css .login-wrap 场景） ---------- */
 .auth-card { position: relative; width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 32px 32px; box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255,255,255,.04); }
 
 /* ---------- 个人中心/后台：状态行与说明 ---------- */
-.notice { border-radius: 12px; padding: 12px 16px; font-size: 13px; margin-bottom: 16px; border: 1px solid transparent; line-height: 1.6; }
+.notice { border-radius: 12px; padding: 12px 16px; font-size: var(--fs-1, 12px); margin-bottom: 16px; border: 1px solid transparent; line-height: 1.6; }
 .notice.ok { background: rgba(var(--ok-rgb),.08); border-color: rgba(var(--ok-rgb),.25); color: var(--ok-text); }
 .notice.err { background: rgba(var(--red-rgb),.08); border-color: rgba(var(--red-rgb),.25); color: var(--red-text); }
 .notice.info { background: rgba(var(--teal-rgb),.07); border-color: rgba(var(--teal-rgb),.22); color: var(--teal-text); }
@@ -28,35 +28,35 @@
 .modal > .modal-head .modal-sub { margin: 0; }
 .modal > .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 24px 24px; }
 .modal > .modal-foot { flex: 0 0 auto; display: flex; gap: 12px; justify-content: flex-end; padding: 16px 24px 24px; border-top: 1px solid var(--line); }
-.modal h3 { font-size: 17px; font-weight: 700; }
-.modal .modal-sub { color: var(--ink-faint); font-size: 13px; }
-.modal-close { position: absolute; top: 16px; right: 18px; background: none; border: 0; color: var(--ink-faint); font-size: 21px; cursor: pointer; }
+.modal h3 { font-size: var(--fs-2, 15px); font-weight: 700; }
+.modal .modal-sub { color: var(--ink-faint); font-size: var(--fs-1, 12px); }
+.modal-close { position: absolute; top: 16px; right: 18px; background: none; border: 0; color: var(--ink-faint); font-size: var(--fs-3, 18px); cursor: pointer; }
 .modal-close:hover { color: var(--amber-text); }
 .modal { position: relative; }
 
 /* ---------- 加载 / 空状态 ---------- */
-.loading { text-align: center; color: var(--ink-faint); padding: 40px 0; font-size: 13px; font-family: var(--mono); }
-.empty { text-align: center; color: var(--ink-faint); padding: 32px 0; font-size: 13px; }
+.loading { text-align: center; color: var(--ink-faint); padding: 40px 0; font-size: var(--fs-1, 12px); font-family: var(--mono); }
+.empty { text-align: center; color: var(--ink-faint); padding: 32px 0; font-size: var(--fs-1, 12px); }
 
 /* ---------- 密钥生成/复制行内工具 ---------- */
 .keygen-row { display: flex; gap: 8px; align-items: center; }
 
 /* ---------- 分页条 ---------- */
-.pager { margin-top: 16px; font-size: 13px; color: var(--ink-dim); display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.pager { margin-top: 16px; font-size: var(--fs-1, 12px); color: var(--ink-dim); display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 
 /* ---------- 顶部小条（admin SPA 内容标题） ---------- */
 .view-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; gap: 12px; flex-wrap: wrap; }
-.view-head h2 { font-size: 17px; font-weight: 800; }
+.view-head h2 { font-size: var(--fs-2, 15px); font-weight: 800; }
 .view-head h2::before { content: "▍"; color: var(--amber); margin-right: 8px; }
 
 /* ---------- 表格单元格动作组 ---------- */
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
 /* ---------- 小徽章尺寸 ---------- */
-.badge.sm { font-size: 13px; padding: 1px 8px; }
+.badge.sm { font-size: var(--fs-1, 12px); padding: 1px 8px; }
 
 /* ---------- 代码/密钥显示 ---------- */
-.kv { font-family: var(--mono); font-size: 13px; color: var(--ink-dim); }
+.kv { font-family: var(--mono); font-size: var(--fs-1, 12px); color: var(--ink-dim); }
 
 /* ---------- Token 用量柱状图（Canvas） ---------- */
 .tok-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
@@ -64,35 +64,35 @@
 .tok-tabs { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); }
 .tok-tab {
   border: 0; background: transparent; color: var(--ink-dim);
-  font-size: 13px; font-weight: 600; font-family: inherit;
+  font-size: var(--fs-1, 12px); font-weight: 600; font-family: inherit;
   padding: 4px 12px; border-radius: 8px; cursor: pointer;
   transition: color .15s, background .15s;
 }
 .tok-tab:hover { color: var(--ink); }
 .tok-tab.active { background: linear-gradient(180deg, var(--grad-a), var(--grad-b)); color: var(--accent-ink); }
 .tok-legend { display: flex; gap: 16px; align-items: center; }
-.tok-lg { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink-dim); }
+.tok-lg { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-1, 12px); color: var(--ink-dim); }
 .tok-lg .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
 .tok-chart-wrap { position: relative; margin-top: 8px; }
 #tok-chart { display: block; width: 100%; cursor: crosshair; }
 .tok-tip {
   position: fixed; z-index: 50; min-width: 260px; max-width: 680px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: var(--shadow-lg); padding: 12px 16px; font-size: 13px; color: var(--ink-dim);
+  box-shadow: var(--shadow-lg); padding: 12px 16px; font-size: var(--fs-1, 12px); color: var(--ink-dim);
   pointer-events: none; line-height: 1.7;
 }
 .tok-tip b { color: var(--ink); font-weight: 700; font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.tok-tip .tip-title { font-family: var(--mono); font-size: 13px; color: var(--ink-faint); border-bottom: 1px solid var(--line-soft); padding-bottom: 4px; margin-bottom: 4px; line-height: 1.5; }
+.tok-tip .tip-title { font-family: var(--mono); font-size: var(--fs-1, 12px); color: var(--ink-faint); border-bottom: 1px solid var(--line-soft); padding-bottom: 4px; margin-bottom: 4px; line-height: 1.5; }
 .tip-divider { height: 1px; background: var(--line-soft); margin: 8px 0; }
 /* 指标+模型共用网格：名称列顶格自适应内容宽 + 7 指标列，合计行与各模型行垂直共线（总对总/输入对输入…） */
-.tip-table { display: grid; grid-template-columns: minmax(0, auto) repeat(7, minmax(0, 1fr)); gap: 2px 8px; font-size: 13px; margin-top: 4px; }
+.tip-table { display: grid; grid-template-columns: minmax(0, auto) repeat(7, minmax(0, 1fr)); gap: 2px 8px; font-size: var(--fs-1, 12px); margin-top: 4px; }
 .tip-table.tip-table-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tip-th { color: var(--ink-faint); font-weight: 600; text-align: center; }
 .tip-th.tip-name { text-align: left; }
 .tip-td { color: var(--ink); font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .tip-td.tip-name { text-align: left; font-family: inherit; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
 /* 金额维度模型消费小表（模型/消费 两列） */
-.tip-mtable { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 13px; }
+.tip-mtable { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: var(--fs-1, 12px); }
 .tip-mthead { display: contents; }
 .tip-mthead span { color: var(--ink-faint); font-weight: 600; text-align: right; padding: 0 2px; }
 .tip-mthead span:first-child { text-align: left; }
@@ -109,9 +109,9 @@
   border: 1px solid var(--line); border-radius: 16px;
   box-shadow: var(--shadow-card);
 }
-.dash-hero-name { font-size: 21px; font-weight: 800; line-height: 1.3; }
-.dash-hero-sub { color: var(--ink-faint); font-size: 13px; margin-top: 4px; }
-.dash-hero .badge { font-size: 13px; padding: 4px 12px; }
+.dash-hero-name { font-size: var(--fs-3, 18px); font-weight: 800; line-height: 1.3; }
+.dash-hero-sub { color: var(--ink-faint); font-size: var(--fs-1, 12px); margin-top: 4px; }
+.dash-hero .badge { font-size: var(--fs-1, 12px); padding: 4px 12px; }
 
 /* 统计卡网格 */
 .dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
@@ -141,8 +141,8 @@
   border: 1px solid rgba(var(--amber-rgb),.2);
 }
 .dash-ico svg { width: 21px; height: 21px; }
-.dash-num { font-size: 26px; font-weight: 800; color: var(--amber-bright); font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.1; }
-.dash-label { font-size: 13px; color: var(--ink-dim); margin-top: 4px; }
+.dash-num { font-size: var(--fs-4, 22px); font-weight: 800; color: var(--amber-bright); font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.1; }
+.dash-label { font-size: var(--fs-1, 12px); color: var(--ink-dim); margin-top: 4px; }
 
 /* 卡片配色变体：green=缓存命中 / red=缓存未命中 / teal=通用冷色 */
 .dash-card.green::before { background: radial-gradient(closest-side, rgba(var(--ok-rgb),.13), transparent 72%); }
@@ -161,7 +161,7 @@
 /* 命中率进度条（含阈值配色：≥75% 绿 / ≥40% 琥珀 / 其余红） */
 .dash-rate-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .dash-rate-head h2 { margin-bottom: 0; }
-.dash-rate-num { font-size: 26px; font-weight: 800; color: var(--ok-text); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.dash-rate-num { font-size: var(--fs-4, 22px); font-weight: 800; color: var(--ok-text); font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .dash-rate-num.bad { color: var(--red-text); }
 .dash-progress {
   position: relative; height: 10px; border-radius: 999px;
@@ -178,7 +178,7 @@
 }
 .dash-progress > i.mid { background: linear-gradient(90deg, var(--amber), var(--amber-bright)); }
 .dash-progress > i.low { background: linear-gradient(90deg, var(--red), #f08a84); }
-.dash-rate-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--ink-faint); flex-wrap: wrap; }
+.dash-rate-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: var(--fs-1, 12px); color: var(--ink-faint); flex-wrap: wrap; }
 
 /* ---------- 密钥管理统计行 ---------- */
 .key-sum { display: flex; align-items: center; gap: 8px; }
@@ -186,7 +186,7 @@
 /* ---------- 后台日志：合并查看按钮 ---------- */
 .log-grpbar { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .log-grpbar .hint { margin: 0; }
-.log-grpbar .grp-btn { padding: 4px 12px; font-size: 13px; }
+.log-grpbar .grp-btn { padding: 4px 12px; font-size: var(--fs-1, 12px); }
 .log-grpbar .grp-btn.active { background: linear-gradient(180deg, var(--grad-a), var(--grad-b)); color: var(--accent-ink); border-color: transparent; }
 .log-grpbar .grp-btn.active:hover { color: var(--accent-ink); border-color: transparent; }
 
@@ -196,14 +196,14 @@
    扫描成本低；窄屏仍然自动换行，不引入横向滚动。 */
 .log-filter { display: flex; flex-direction: column; gap: 12px; }
 .log-filter-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
-.log-filter-row > div > label { display: block; margin-bottom: 4px; font-size: 13px; color: var(--ink-soft); }
+.log-filter-row > div > label { display: block; margin-bottom: 4px; font-size: var(--fs-1, 12px); color: var(--ink-soft); }
 .log-filter-row input[type="datetime-local"] { min-width: 0; }
 .log-filter-row > div:last-child { margin-left: auto; }
 @media (max-width: 720px) {
   .log-filter-row > div:last-child { margin-left: 0; }
 }
 /* Token 列标签：输入/输出/缓存 分行显示 */
-.tok-lbl { color: var(--ink-faint); font-size: 13px; }
+.tok-lbl { color: var(--ink-faint); font-size: var(--fs-1, 12px); }
 .tok-row { line-height: 1.7; white-space: nowrap; }
 
 /* ---------- 响应式 ---------- */

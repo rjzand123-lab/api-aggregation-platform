@@ -103,6 +103,11 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"self_use_set":       {h: (*Server).adminSettings},
 	"debug_status":       {h: (*Server).adminSettings, ro: true},
 	"debug_set":          {h: (*Server).adminSettings},
+	// —— 界面显示（字号档位）——
+	// 读写拆在 adminsettings-ui.go；实际生效的 --fs-* 变量由 /ui-scale.css
+	// 动态输出（ui-scale.go），本对路由只动 settings.ui_font_scale 一行。
+	"ui_display_settings": {h: (*Server).adminSettingsUIDisplaySettings, ro: true},
+	"ui_display_set":      {h: (*Server).adminSettingsUIDisplaySet},
 }
 
 // init 把本分表合并进权威表 adminHandlers。

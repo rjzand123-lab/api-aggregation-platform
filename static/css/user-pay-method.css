@@ -19,7 +19,7 @@
   align-items: baseline;
   gap: 8px;              /* 2S */
   margin-top: 8px;       /* 2S（.modal-head 已有下边距，这里只补一点） */
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   color: var(--ink-dim);
   min-width: 0;
 }
@@ -32,7 +32,7 @@
 /* 与 .pm-opt-title 同档（14px / 700），同一弹窗里同级元素同档 */
 .pm-subject-price {
   flex-shrink: 0;
-  font-size: 17px;
+  font-size: var(--fs-2, 15px);
   font-weight: 700;
   color: var(--ink);
 }
@@ -94,12 +94,12 @@
   min-width: 0;
 }
 .pm-opt-title {
-  font-size: 17px;
+  font-size: var(--fs-2, 15px);
   font-weight: 700;
   color: var(--ink);
 }
 .pm-opt-desc {
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.45;
   color: var(--ink-dim);
 }
@@ -141,7 +141,7 @@
   background: rgba(var(--amber-rgb), .06);
   border: 1px solid var(--line-soft);
   border-radius: 12px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.6;
   color: var(--ink-dim);
 }

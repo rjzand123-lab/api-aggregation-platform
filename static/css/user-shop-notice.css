@@ -38,7 +38,7 @@
   border-left: 3px solid var(--amber);
   background: rgba(var(--amber-rgb), .07);
   border-radius: 0 8px 8px 0;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.7;
   color: var(--ink-dim);
 }
@@ -48,20 +48,20 @@
 .rn-box .rn-key { color: var(--ink); }
 
 /* ---------- 列表：用小圆点，不用默认方块 ---------- */
-.rn-list { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.85; color: var(--ink-dim); }
+.rn-list { margin: 8px 0 0; padding: 0; list-style: none; font-size: var(--fs-1, 12px); line-height: 1.85; color: var(--ink-dim); }
 .rn-list li { position: relative; padding-left: 16px; }
 .rn-list li::before {
   content: ""; position: absolute; left: 2px; top: .72em;
   width: 4px; height: 4px; border-radius: 50%; background: var(--amber);
 }
 
-.rn-foot { margin-top: 12px; font-size: 13px; color: var(--ink-faint); }
+.rn-foot { margin-top: 12px; font-size: var(--fs-1, 12px); color: var(--ink-faint); }
 
 /* ---------- 完整内容（弹窗内滚动区） ---------- */
 .rn-scroll { max-height: 62vh; overflow-y: auto; padding-right: 4px; }
-.rn-full { font-size: 13px; line-height: 1.8; color: var(--ink-dim); }
+.rn-full { font-size: var(--fs-1, 12px); line-height: 1.8; color: var(--ink-dim); }
 .rn-full h4 {
-  margin: 24px 0 8px; font-size: 17px; font-weight: 700;
+  margin: 24px 0 8px; font-size: var(--fs-2, 15px); font-weight: 700;
   color: var(--ink); letter-spacing: -.1px;
 }
 .rn-full h4:first-child { margin-top: 4px; }
@@ -71,14 +71,14 @@
 .rn-formula {
   margin-top: 8px; padding: 12px 12px;
   background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px;
-  font-family: var(--mono); font-size: 13px; line-height: 1.7;
+  font-family: var(--mono); font-size: var(--fs-1, 12px); line-height: 1.7;
   white-space: pre-wrap; color: var(--ink);
 }
 
 /* 三档表格：只留横向淡分隔，不用竖线（表格宽度可变，竖线会打架） */
-.rn-table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; }
+.rn-table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: var(--fs-1, 12px); }
 .rn-table th, .rn-table td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line-soft); }
-.rn-table th { color: var(--ink-faint); font-weight: 600; font-size: 13px; }
+.rn-table th { color: var(--ink-faint); font-weight: 600; font-size: var(--fs-1, 12px); }
 .rn-table td { color: var(--ink-dim); }
 .rn-table tr:last-child td { border-bottom: 0; }
 
@@ -86,13 +86,13 @@
 .modal-sub .rn-more { color: var(--teal-text); text-decoration: underline; text-underline-offset: 2px; }
 
 /* ---------- 常驻入口（购买页面板底部） ---------- */
-.shop-refund-link { margin-top: 16px; font-size: 13px; color: var(--ink-faint); }
+.shop-refund-link { margin-top: 16px; font-size: var(--fs-1, 12px); color: var(--ink-faint); }
 .shop-refund-link a { color: var(--teal-text); }
 
 /* ---------- 窄屏：留白收一档，但不低于触屏点击区 ---------- */
 @media (max-width: 560px) {
   .rn-summary { padding: 12px; }
-  .rn-box { font-size: 13px; }
+  .rn-box { font-size: var(--fs-1, 12px); }
   .rn-scroll { max-height: 58vh; }
   .rn-table th, .rn-table td { padding: 8px; }
 }

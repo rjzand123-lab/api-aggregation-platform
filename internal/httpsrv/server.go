@@ -77,6 +77,11 @@ func (s *Server) Handler() http.Handler {
 	// 必须在 "/" 静态托管之前注册，否则会被 static.go 的 /install 屏蔽规则吃掉。
 	mux.HandleFunc("/install", s.handleInstall)
 	mux.HandleFunc("/install/", s.handleInstall)
+	// 全站字号档位（ui-scale.go）：必须在 "/" 静态托管之前注册。
+	// mux 对 /ui-scale.css 同时匹配本模式与 "/"，先注册者优先——若写在下面
+	// 那行之后，请求会被 staticHandler 接走当成不存在的文件回 404，
+	// 前端拿不到 --fs-* 变量，所有字号退回各 CSS 里的兜底值。
+	mux.HandleFunc("/ui-scale.css", s.handleUIScaleCSS)
 	// 其余交给静态托管（index.html / static / user / admin 等目录）
 	mux.Handle("/", s.staticHandler())
 	// 统一套安全响应头（PHP 侧一直有，Go 复刻时漏了）

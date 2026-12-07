@@ -7,23 +7,25 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>系统设置 - API聚合网站管理后台</title>
 <script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
-<link rel="stylesheet" href="/static/css/admin-theme.css?v=2f1d34a7">
-<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=a63a37b9">
-<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=5bda1119">
-<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=30467eb6">
-<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=0cbd54e8">
-<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=069fac4e">
+<!-- 字号档位：由后端按系统设置动态输出，必须在主题 CSS 之前加载 -->
+<link rel="stylesheet" href="/ui-scale.css">
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=8500ad01">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0aaead29">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=7dc46ff0">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=777518db">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=a54c84e7">
+<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=6fe9ac36">
 <link rel="stylesheet" href="/static/css/admin-layout-split-pane.css?v=1f4bb1db">
-<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=988782fc">
-<link rel="stylesheet" href="/static/css/admin-components.css?v=c8ba15c3">
-<link rel="stylesheet" href="/static/css/form-floating-label.css?v=746519af">
-<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=a6af3f47">
-<link rel="stylesheet" href="/static/css/app.css?v=d6ca83d2">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=4c13fd91">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=d30f5656">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=bff75695">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=04ca903d">
+<link rel="stylesheet" href="/static/css/app.css?v=1feeb03a">
 <!-- 设置页专属：左侧分组锚点 + 分组落卡（仅本页引用） -->
-<link rel="stylesheet" href="/static/css/admin-settings.css?v=ceec385a">
-<link rel="stylesheet" href="/static/css/admin-settings-cards.css?v=f3a37bdb">
-<link rel="stylesheet" href="/static/css/mobile.css?v=c743985b">
-<link rel="stylesheet" href="/static/css/mobile-content.css?v=a4b5c124">
+<link rel="stylesheet" href="/static/css/admin-settings.css?v=1cd6b4b6">
+<link rel="stylesheet" href="/static/css/admin-settings-cards.css?v=ea9aa023">
+<link rel="stylesheet" href="/static/css/mobile.css?v=08380834">
+<link rel="stylesheet" href="/static/css/mobile-content.css?v=d9026a6c">
 </head>
 <body>
 <div class="layout">
@@ -38,34 +40,34 @@
   </div>
 </div>
 
-<script src="/static/js/sidebar-data.js?v=8ad00aca"></script>
+<script src="/static/js/sidebar-data.js?v=41cad4b5"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
-<script src="/static/js/common.js?v=245f4887"></script>
-<script src="/static/js/common-modal.js?v=f9371461"></script>
+<script src="/static/js/common.js?v=313cabbe"></script>
+<script src="/static/js/common-modal.js?v=5f8e3a4c"></script>
 <script src="/static/js/theme-skin.js?v=d285725f"></script>
 <script src="/static/js/common-theme.js?v=d2810081"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
-<script src="/static/js/admin-common.js?v=26d8e1f3"></script>
+<script src="/static/js/admin-common.js?v=6cd9ee11"></script>
 <!-- 页面骨架（分组锚点导航），须先于 admin-settings.js 加载 -->
 <script src="/static/js/admin-settings-layout.js?v=4fc90fa8"></script>
 <!-- 基础卡片（会话/营销/调试/载荷/命名），同样须先于 admin-settings.js 加载 -->
-<script src="/static/js/admin-settings-basics.js?v=4c671fba"></script>
+<script src="/static/js/admin-settings-basics.js?v=a3e18085"></script>
 <!-- 路由与模型 ID 卡片（card/mount），须先于 admin-settings.js 加载 -->
 <script src="/static/js/admin-settings-routing.js?v=48960dde"></script>
 <!-- 容错与冷却 / 复读熔断（2026-11-27 补露后端已有参数），同样须先于 admin-settings.js 加载 -->
 <script src="/static/js/admin-settings-routing-advanced.js?v=eec96a19"></script>
 <script src="/static/js/admin-settings-repetition.js?v=82968fd4"></script>
 <!-- CDN 真实 IP 卡片（card/mount），同样须先于 admin-settings.js 加载 -->
-<script src="/static/js/admin-settings-cdn.js?v=1b193aa1"></script>
-<script src="/static/js/admin-settings-logretention.js?v=d2f99d57"></script>
+<script src="/static/js/admin-settings-cdn.js?v=930e8c13"></script>
+<script src="/static/js/admin-settings-logretention.js?v=daa8a4d9"></script>
 <!-- 质量保障卡片（模块 A–E 开关），同样须先于 admin-settings.js 加载 -->
 <!-- 质量保障卡片 HTML（纯字符串），2026-12-07 从 admin-settings-quality.js
      拆出（原 207 行）：那边只留「绑定事件 + 切换即保存 + 失败回滚」。 -->
-<script src="/static/js/admin-settings-quality-card.js?v=5c782944"></script>
+<script src="/static/js/admin-settings-quality-card.js?v=5418138d"></script>
 <script src="/static/js/admin-settings-quality.js?v=eb4ca70d"></script>
 <!-- 额度包用尽口径（产品规则级配置），同样须先于 admin-settings.js 加载 -->
-<script src="/static/js/admin-settings-exhaust.js?v=ee2341f1"></script>
+<script src="/static/js/admin-settings-exhaust.js?v=041ba26c"></script>
 <script src="/static/js/admin-settings-rpm.js?v=6b3122a8"></script>
 <!-- 在线支付配置卡片（商户号/密钥/回调地址），同样须先于 admin-settings.js 加载 -->
 <script src="/static/js/admin-settings-pay.js?v=f0df8076"></script>
@@ -73,12 +75,12 @@
 <!-- 修改我的密码卡片（管理员自助改密），须先于 admin-settings.js 加载 -->
 <script src="/static/js/admin-settings-account.js?v=c52472da"></script>
 <!-- 表单与开关绑定（命名模式/会话/营销/调试/载荷），须先于 admin-settings.js 加载 -->
-<script src="/static/js/admin-settings-forms.js?v=de40cec8"></script>
+<script src="/static/js/admin-settings-forms.js?v=389e0549"></script>
 <!-- 取数与每项的契约兜底值，2026-12-07 从 admin-settings.js 拆出（原 208 行）。
      默认值对象与后端字段一一对应，集中一处才好核对。须先于主控加载。 -->
-<script src="/static/js/admin-settings-fetch.js?v=a9c9e053"></script>
-<script src="/static/js/admin-settings.js?v=87f577ac"></script>
-<script src="/static/js/debug-overlay-css.js?v=9c7d60a6"></script>
+<script src="/static/js/admin-settings-fetch.js?v=9cbebbd0"></script>
+<script src="/static/js/admin-settings.js?v=ff101213"></script>
+<script src="/static/js/debug-overlay-css.js?v=bcc49697"></script>
 <script src="/static/js/debug-overlay-render.js?v=815a6f87"></script>
 <script src="/static/js/debug-overlay-net.js?v=27265685"></script>
 <script src="/static/js/debug-overlay.js?v=f156d3e7"></script>

@@ -67,7 +67,7 @@ const AdminCommon = (() => {
         <button class="modal-close" data-close>×</button>
         <h3>${App.esc(title)}</h3>
         <p class="modal-sub">调试模式已开启，以下为原始错误信息（生产环境默认不显示）</p>
-        <pre style="white-space:pre-wrap;word-break:break-all;max-height:46vh;overflow:auto;font-size:12px;line-height:1.5;">${App.esc(detail || '')}</pre>
+        <pre style="white-space:pre-wrap;word-break:break-all;max-height:46vh;overflow:auto;font-size:var(--fs-1, 12px);line-height:1.5;">${App.esc(detail || '')}</pre>
         <div class="modal-actions"><button class="btn primary" data-close>知道了</button></div>
       </div>`);
   }
@@ -89,7 +89,7 @@ const AdminCommon = (() => {
       if (v) {
         v.innerHTML = '<div class="card" style="padding:22px;">'
           + '<b>无法加载本页数据</b>'
-          + '<p style="margin:10px 0 0;font-size:13px;color:var(--ink-dim);">'
+          + '<p style="margin:10px 0 0;font-size:var(--fs-1, 12px);color:var(--ink-dim);">'
           + App.esc((e && e.message) || '登录态校验失败') + '</p>'
           + '<p style="margin:14px 0 0;"><a class="btn primary" href="login.html">去登录</a></p>'
           + '</div>';

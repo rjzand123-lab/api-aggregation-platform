@@ -38,7 +38,7 @@
   form input[type="date"],
   form select,
   form textarea {
-    font-size: 17px;
+    font-size: var(--fs-2, 15px);
   }
 
   /* 输入框高度：触屏 ≥44px（同样需要 form 前缀才压得住原始 padding 规则） */
@@ -65,7 +65,7 @@
   .ff.ff > input,
   .ff.ff > select,
   .ff.ff > textarea {
-    font-size: 17px;
+    font-size: var(--fs-2, 15px);
     /* 字号变大后 18px 顶部留白略紧，给到 20px 让标签与文字都有呼吸 */
     padding-top: 24px;
   }

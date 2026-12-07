@@ -83,7 +83,7 @@ window.DashboardCharts = (() => {
           extraTip: cfg.extraTip,
         });
         legendEl.innerHTML = cfg.series.map(s => `<span class="dx-lg"><i style="background:${s.color}"></i>${s.name}</span>`).join('') +
-          (cfg.note ? `<span class="dx-lg" style="opacity:.72;font-size:12px">${cfg.note}</span>` : '');
+          (cfg.note ? `<span class="dx-lg" style="opacity:.72;font-size:var(--fs-1, 12px)">${cfg.note}</span>` : '');
       } catch (err) { chartEl.innerHTML = '<p class="mc-empty">图表渲染失败：' + err.message + '</p>'; }
     }
     draw('近 7 天暂无用量记录');

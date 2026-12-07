@@ -39,7 +39,7 @@
         <td><b>${T(s.name)}</b>${proto}</td>
         <td>${typeBadge(2)}</td>
         <td class="mono muted" style="max-width:220px;word-break:break-all;">${T(s.base_url)}</td>
-        <td class="mono" style="font-size:11.5px;">${T(models.slice(0, 3).map(id => {
+        <td class="mono" style="font-size:var(--fs-1, 12px);">${T(models.slice(0, 3).map(id => {
           const eff = App.effortOpts((s.model_meta && s.model_meta[id] || {}).effort_json);
           return eff.length ? id + '[' + eff.join('/') + ']' : id;
         }).join(', '))}${models.length > 3 ? '…' : ''}${visN ? ' <span class="badge sm mid">🖼 ' + visN + '</span>' : ''}</td>
@@ -74,7 +74,7 @@
           <button class="btn primary" id="src-add" style="margin-left:6px;">＋ 接入自己的API</button>
         </div>
       </div>
-      <p class="muted" style="font-size:12.5px;margin-bottom:12px;line-height:1.7;">接入你自己的上游（如 DeepSeek / 通义 / 任意 OpenAI 兼容服务），本用户的所有密钥都可直接调用；自有源优先于后台全局源。同一密钥类型仍受全局源的档位限制，但自有源不设限。</p>
+      <p class="muted" style="font-size:var(--fs-1, 12px);margin-bottom:12px;line-height:1.7;">接入你自己的上游（如 DeepSeek / 通义 / 任意 OpenAI 兼容服务），本用户的所有密钥都可直接调用；自有源优先于后台全局源。同一密钥类型仍受全局源的档位限制，但自有源不设限。</p>
       <div class="card"><table>${HEAD}<tbody>${rows}</tbody></table></div>
     `;
 

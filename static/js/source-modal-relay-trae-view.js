@@ -12,7 +12,7 @@ const RelayTraeView = (() => {
       <div><button type="button" class="btn primary" id="relay-trae-login" style="width:100%;">
         扫码登录 Trae（推荐，token 过期后不用再导文件）</button></div>
     </div>
-    <p class="hint" style="margin:6px 0 0;font-size:12px;">
+    <p class="hint" style="margin:6px 0 0;font-size:var(--fs-1, 12px);">
       点上方按钮打开授权页，完成登录后把浏览器地址栏的地址粘回弹窗即可；
       设备身份由本站生成并保存，可长期自动续期。</p>
 

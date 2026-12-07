@@ -99,7 +99,7 @@ window.AdminUserGrantForm = (() => {
         + '<p class="hint" style="margin:0 0 6px;">共 <b>' + batches.length + '</b> 份，'
         + '其中生效中 <b>' + active.length + '</b> 份；合计剩余 <b>' + T(remText) + '</b> token'
         + (g.earliest_expire ? '；<b>' + T(g.earliest_expire) + '</b> 有一份先到期' : '') + '</p>'
-        + '<p class="hint" style="margin:0;font-size:12px;">各份独立到期：一份作废不影响其它份。'
+        + '<p class="hint" style="margin:0;font-size:var(--fs-1, 12px);">各份独立到期：一份作废不影响其它份。'
         + '合计档位：' + T(g.tier_names || '无') + '</p></div>';
     }
 
@@ -119,7 +119,7 @@ window.AdminUserGrantForm = (() => {
       + addForm(d)
       + '<div class="usec"><label style="margin-top:0;">密钥消耗明细'
       + '<span class="fld-tip">哪把密钥在花这份额度</span></label>'
-      + '<div id="ugrant-usage" class="muted" style="font-size:13px;">加载中…</div></div>'
+      + '<div id="ugrant-usage" class="muted" style="font-size:var(--fs-1, 12px);">加载中…</div></div>'
       + '<div class="modal-actions" style="flex-wrap:wrap;gap:8px;">'
       + (batches.length ? '<button type="button" class="btn danger sm" id="ugrant-del-all">收回全部</button>' : '')
       + '<button type="button" class="btn ghost" data-close>关闭</button>'

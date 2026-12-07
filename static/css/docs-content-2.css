@@ -35,8 +35,8 @@
   background: rgba(var(--amber-rgb), .08);
   color: var(--amber-text);
 }
-.doc-feat h3 { margin: 0; font-size: 13px; font-weight: 700; }
-.doc-feat p { margin: 8px 0 0; font-size: 13px; line-height: 1.7; color: var(--ink-dim); }
+.doc-feat h3 { margin: 0; font-size: var(--fs-1, 12px); font-weight: 700; }
+.doc-feat p { margin: 8px 0 0; font-size: var(--fs-1, 12px); line-height: 1.7; color: var(--ink-dim); }
 
 /* ---------- FAQ：细线分隔，不套卡片 ---------- */
 .doc-faq-item {
@@ -48,7 +48,7 @@
   cursor: pointer;
   list-style: none;
   padding: 16px 2px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   color: var(--ink);
   display: flex;
@@ -62,7 +62,7 @@
 .doc-faq-item summary::after {
   content: "+";
   font-family: var(--mono);
-  font-size: 17px;
+  font-size: var(--fs-2, 15px);
   font-weight: 400;
   color: var(--ink-faint);
   flex: none;
@@ -71,7 +71,7 @@
 .doc-faq-item[open] summary::after { content: "−"; color: var(--amber); }
 .doc-faq-body {
   padding: 0 2px 24px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.9;
   color: var(--ink-dim);
   max-width: 780px;
@@ -81,7 +81,7 @@
 .doc-empty {
   padding: 24px 16px;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   color: var(--ink-faint);
   border: 1px dashed var(--line);
   border-radius: 8px;
@@ -121,14 +121,14 @@
   border-bottom: 1px solid var(--line-soft);
   background: #0f141b;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   color: var(--ink-dim);
   letter-spacing: .02em;
 }
 .doc-code-body { padding: 16px 16px; overflow-x: auto; }
 .doc-code-body pre {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   line-height: 1.75;
   color: #b7c4d4;
   white-space: pre;

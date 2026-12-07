@@ -31,7 +31,7 @@ const AdminSettingsCdn = (() => {
     return `
     <div class="card span-2" id="cdn-card">
       <b>CDN 真实 IP</b>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.7;">
         套了 CDN/反向代理后，源站看到的 REMOTE_ADDR 是边缘节点地址，按 IP 限速与日志审计会全部失效。
         此处配置后网关从透传头解析真实客户端 IP；<b>只有来源落在受信网段内才采信透传头</b>，
         攻击者直连源站伪造 X-Forwarded-For 不会被接受。
@@ -64,7 +64,7 @@ const AdminSettingsCdn = (() => {
         </label>
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
           <button class="btn primary" type="submit" id="cdn-save">保存 CDN 设置</button>
-          <span style="font-size:12.5px;color:var(--ink-dim);">当前识别到：
+          <span style="font-size:var(--fs-1, 12px);color:var(--ink-dim);">当前识别到：
             <code class="mono" id="cdn-detected-ip">${T(c.detected_ip || '—')}</code></span>
         </div>
       </form>

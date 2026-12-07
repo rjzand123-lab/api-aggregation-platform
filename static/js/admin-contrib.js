@@ -63,7 +63,7 @@ const AdminContrib = (() => {
     return `
       <div class="card" style="margin-bottom:16px;">
         <div class="card-h"><div class="card-t">贡献申请</div></div>
-        <p class="muted" style="font-size:12.5px;line-height:1.7;margin-bottom:12px;">
+        <p class="muted" style="font-size:var(--fs-1, 12px);line-height:1.7;margin-bottom:12px;">
           列表只显示密钥掩码。点「通过」时程序才解密并写入上游密钥表——这是自动建源的必然要求。
           只接受免费/限量渠道，按量付费渠道不可通过。
         </p>
@@ -103,13 +103,13 @@ const AdminContrib = (() => {
     return `
       <div class="card">
         <div class="card-h"><div class="card-t">源评级（决定贡献礼包档位）</div></div>
-        <p class="muted" style="font-size:12.5px;line-height:1.7;margin-bottom:12px;">
+        <p class="muted" style="font-size:var(--fs-1, 12px);line-height:1.7;margin-bottom:12px;">
           S 最高、D 最低。评级越高，贡献者获得的额度包越多（S×2.0 / A×1.5 / B×1.2 / C×1.0 / D×0.6）。
           建议按上游的速度与限流宽松度评定。
         </p>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
           <button class="btn primary" type="button" id="rt-save-all">保存全部改动</button>
-          <span class="hint" id="rt-dirty-tip" style="font-size:12.5px;">改动会累计，改完点一次保存即可</span>
+          <span class="hint" id="rt-dirty-tip" style="font-size:var(--fs-1, 12px);">改动会累计，改完点一次保存即可</span>
         </div>
         <table>
           <tr><th>源 ID</th><th>名称</th><th>上游地址</th><th>评级</th><th>说明</th></tr>

@@ -9,10 +9,12 @@
 <!-- 版本号规则：改了这两个 css 的内容就把 ?v= 递增，
      否则浏览器会用启发式缓存（服务端未发 Cache-Control）继续加载旧文件，
      表现为「HTML 更新了、样式没变」的错乱。 -->
-<link rel="stylesheet" href="/static/css/home-theme.css?v=35d63e80">
-<link rel="stylesheet" href="/static/css/home-sections.css?v=4f511110">
-<link rel="stylesheet" href="/static/css/home-sections-pricing.css?v=7ef0eae2">
-<link rel="stylesheet" href="/static/css/home-trust.css?v=6e891daa">
+<!-- 字号档位：由后端按系统设置动态输出，必须在主题 CSS 之前加载 -->
+<link rel="stylesheet" href="/ui-scale.css">
+<link rel="stylesheet" href="/static/css/home-theme.css?v=261f7b8c">
+<link rel="stylesheet" href="/static/css/home-sections.css?v=c5261099">
+<link rel="stylesheet" href="/static/css/home-sections-pricing.css?v=bfd42f8a">
+<link rel="stylesheet" href="/static/css/home-trust.css?v=a0e56300">
 <link rel="stylesheet" href="/static/css/mobile-marketing.css?v=7e3e1045">
 </head>
 <body>

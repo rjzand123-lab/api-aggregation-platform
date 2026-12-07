@@ -46,7 +46,7 @@ const RelayDevice = (() => {
         style="word-break:break-all;">点击打开授权链接 →</a></p>
       <p class="hint">在浏览器打开上面的链接，按页面提示输入/核对下面的用户码完成授权：</p>
       <p id="relay-device-code"
-        style="font-size:26px;font-weight:700;letter-spacing:5px;margin:6px 0;font-family:ui-monospace,Menlo,monospace;"></p>
+        style="font-size:var(--fs-4, 22px);font-weight:700;letter-spacing:5px;margin:6px 0;font-family:ui-monospace,Menlo,monospace;"></p>
       <p class="hint" id="relay-device-count"></p>
     </div>`;
 

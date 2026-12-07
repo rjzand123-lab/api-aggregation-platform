@@ -221,7 +221,7 @@ const AppModal = (() => {
   /** 轻量确认 */
   function confirmDialog(msg, onOk) {
     const close = modal(
-      '<div class="modal"><h3>确认操作</h3><p style="color:var(--ink-dim);font-size:13.5px;margin-top:8px;">' + App.esc(msg) + '</p>' +
+      '<div class="modal"><h3>确认操作</h3><p style="color:var(--ink-dim);font-size:var(--fs-1, 12px);margin-top:8px;">' + App.esc(msg) + '</p>' +
       '<div class="modal-actions">' +
       '<button class="btn ghost" data-close>取消</button>' +
       '<button class="btn danger" id="cfm-ok">确认</button></div></div>'

@@ -23,9 +23,9 @@ window.ProxyNodes = (() => {
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
             <input type="text" id="node-search" placeholder="🔍 搜索节点..."
-                   style="flex:1;max-width:300px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;color:var(--text);background:var(--bg);">
+                   style="flex:1;max-width:300px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-1, 12px);color:var(--text);background:var(--bg);">
             <select id="node-sort"
-                    style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;color:var(--text);background:var(--bg);cursor:pointer;">
+                    style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-1, 12px);color:var(--text);background:var(--bg);cursor:pointer;">
               <option value="delay">按延迟排序</option>
               <option value="name">按名称排序</option>
             </select>
@@ -65,7 +65,7 @@ window.ProxyNodes = (() => {
       const statusEl = container.querySelector('#node-status');
       if (statusEl) { statusEl.className = 'badge ' + (d.running ? 'ok' : 'err'); statusEl.textContent = d.running ? '运行中' : '已停止'; }
       if (!d.running) {
-        nodeGrid.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text-secondary);"><p style="font-size:48px;margin-bottom:12px;">⚠️</p><p>mihomo 未运行，无法获取节点。<br>请先启动。</p></div>';
+        nodeGrid.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text-secondary);"><p style="font-size:var(--fs-4, 22px);margin-bottom:12px;">⚠️</p><p>mihomo 未运行，无法获取节点。<br>请先启动。</p></div>';
         groupTabs.innerHTML = ''; return;
       }
       const groups = d.groups || {};
@@ -78,9 +78,9 @@ window.ProxyNodes = (() => {
         const currentNow = groups[g].now ? T(groups[g].now.substring(0, 15)) + '...' : '—';
         return `
           <div class="group-tab ${isActive ? 'active' : ''}" data-group="${T(g)}"
-               style="padding:12px 16px;border-left:4px solid ${isActive ? 'var(--primary)' : 'transparent'};margin-bottom:6px;font-size:13px;cursor:pointer;transition:all 0.2s;${isActive ? 'background:linear-gradient(90deg, rgba(59,130,246,0.08) 0%, transparent 100%);box-shadow:inset 0 0 0 1px rgba(59,130,246,0.15);' : 'background:transparent;'}">
-            <div style="font-weight:${isActive ? '700' : '500'};color:${isActive ? 'var(--primary)' : 'var(--text)'};margin-bottom:6px;font-size:14px;">${T(g)}</div>
-            <div style="font-size:11px;color:${isActive ? 'var(--primary)' : 'var(--text-secondary)'};opacity:${isActive ? '0.85' : '1'};">
+               style="padding:12px 16px;border-left:4px solid ${isActive ? 'var(--primary)' : 'transparent'};margin-bottom:6px;font-size:var(--fs-1, 12px);cursor:pointer;transition:all 0.2s;${isActive ? 'background:linear-gradient(90deg, rgba(59,130,246,0.08) 0%, transparent 100%);box-shadow:inset 0 0 0 1px rgba(59,130,246,0.15);' : 'background:transparent;'}">
+            <div style="font-weight:${isActive ? '700' : '500'};color:${isActive ? 'var(--primary)' : 'var(--text)'};margin-bottom:6px;font-size:var(--fs-1, 12px);">${T(g)}</div>
+            <div style="font-size:var(--fs-1, 12px);color:${isActive ? 'var(--primary)' : 'var(--text-secondary)'};opacity:${isActive ? '0.85' : '1'};">
               ${currentNow} · ${nodeCount}个节点
             </div>
           </div>`;

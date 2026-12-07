@@ -72,8 +72,8 @@
         </table>
       </div>
 
-      <h3 style="margin:18px 0 8px;font-size:15px;">需要注意的几点</h3>
-      <ul style="margin:0;padding-left:20px;line-height:1.9;font-size:14px;">
+      <h3 style="margin:18px 0 8px;font-size:var(--fs-1, 12px);">需要注意的几点</h3>
+      <ul style="margin:0;padding-left:20px;line-height:1.9;font-size:var(--fs-1, 12px);">
         <li>时段边界<b>含起点、不含终点</b>：09:00 起算高峰，12:00 整已进入空闲；14:00 起算高峰，18:00 整进入空闲。</li>
         <li>按<b>请求到达本站的时刻</b>判定，不是响应返回的时刻。跨时段的长请求按开始时刻计。</li>
         <li>空闲价由各模型的费率配置决定，<b>不是固定比例</b>。具体单价见首页价格表或「价格」页，表中每格上下两行分别是高峰价与空闲价。</li>
@@ -103,18 +103,18 @@
         </table>
       </div>
 
-      <h3 style="margin:18px 0 8px;font-size:15px;">结算规则</h3>
-      <ul style="margin:0;padding-left:20px;line-height:1.9;font-size:14px;">
+      <h3 style="margin:18px 0 8px;font-size:var(--fs-1, 12px);">结算规则</h3>
+      <ul style="margin:0;padding-left:20px;line-height:1.9;font-size:var(--fs-1, 12px);">
         ${(billing.notes || []).map(n => '<li>' + T(n) + '</li>').join('')}
         <li>时段单价（高峰 / 空闲）见上方「峰谷计费」章节；跨档加价是在<b>时段单价</b>基础上相乘，两者叠加生效。</li>
       </ul>
 
-      <h3 style="margin:18px 0 8px;font-size:15px;">额外额度</h3>
-      <p style="margin:0;font-size:14px;line-height:1.9;">
+      <h3 style="margin:18px 0 8px;font-size:var(--fs-1, 12px);">额外额度</h3>
+      <p style="margin:0;font-size:var(--fs-1, 12px);line-height:1.9;">
         管理员可能为你的账号临时开放更高档位的调用权限，并给出 token 总量上限。
         额外额度<b>用完或到期后会自动回到你原等级的模型范围</b>，不需要你做任何操作，也不会影响已创建的密钥。
       </p>
-      <p style="margin:8px 0 0;font-size:14px;line-height:1.9;">
+      <p style="margin:8px 0 0;font-size:var(--fs-1, 12px);line-height:1.9;">
         管理员可以分多次给你发放额度，<b>每一份都有自己的到期时间</b>。
         某一份用完或到期只会让那一份失效，<b>不会影响其它份</b>；
         你的可用额度是所有仍有效份数的合计。

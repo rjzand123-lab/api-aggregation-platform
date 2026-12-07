@@ -7,20 +7,22 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>用户与资金 - API聚合网站管理后台</title>
 <script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
-<link rel="stylesheet" href="/static/css/admin-theme.css?v=2f1d34a7">
-<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=a63a37b9">
-<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=5bda1119">
-<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=30467eb6">
-<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=0cbd54e8">
-<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=069fac4e">
+<!-- 字号档位：由后端按系统设置动态输出，必须在主题 CSS 之前加载 -->
+<link rel="stylesheet" href="/ui-scale.css">
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=8500ad01">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0aaead29">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=7dc46ff0">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=777518db">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=a54c84e7">
+<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=6fe9ac36">
 <link rel="stylesheet" href="/static/css/admin-layout-split-pane.css?v=1f4bb1db">
-<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=988782fc">
-<link rel="stylesheet" href="/static/css/admin-components.css?v=c8ba15c3">
-<link rel="stylesheet" href="/static/css/form-floating-label.css?v=746519af">
-<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=a6af3f47">
-<link rel="stylesheet" href="/static/css/app.css?v=d6ca83d2">
-<link rel="stylesheet" href="/static/css/mobile.css?v=c743985b">
-<link rel="stylesheet" href="/static/css/mobile-content.css?v=a4b5c124">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=4c13fd91">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=d30f5656">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=bff75695">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=04ca903d">
+<link rel="stylesheet" href="/static/css/app.css?v=1feeb03a">
+<link rel="stylesheet" href="/static/css/mobile.css?v=08380834">
+<link rel="stylesheet" href="/static/css/mobile-content.css?v=d9026a6c">
 </head>
 <body>
 <div class="layout">
@@ -38,27 +40,27 @@
   </div>
 </div>
 
-<script src="/static/js/sidebar-data.js?v=8ad00aca"></script>
+<script src="/static/js/sidebar-data.js?v=41cad4b5"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
-<script src="/static/js/common.js?v=245f4887"></script>
-<script src="/static/js/common-modal.js?v=f9371461"></script>
+<script src="/static/js/common.js?v=313cabbe"></script>
+<script src="/static/js/common-modal.js?v=5f8e3a4c"></script>
 <script src="/static/js/theme-skin.js?v=d285725f"></script>
 <script src="/static/js/common-theme.js?v=d2810081"></script>
-<script src="/static/js/key-tiers.js?v=cb2faf04"></script>
+<script src="/static/js/key-tiers.js?v=84ca5838"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
-<script src="/static/js/admin-common.js?v=26d8e1f3"></script>
+<script src="/static/js/admin-common.js?v=6cd9ee11"></script>
 <!-- 用户 + 财务合并后的分片：弹窗按职责拆开，顺序不可调换
      （admin-user-settings 会用到 billing / sources 两个模块） -->
-<script src="/static/js/admin-users-render.js?v=f7ddd8a7"></script>
-<script src="/static/js/admin-user-sources.js?v=4581d276"></script>
+<script src="/static/js/admin-users-render.js?v=55d0ee0b"></script>
+<script src="/static/js/admin-user-sources.js?v=5ba3afc0"></script>
 <!-- 财务弹窗分片：util 先于各弹窗，弹窗先于总入口 -->
 <script src="/static/js/admin-user-billing-util.js?v=9b3fd26f"></script>
 <script src="/static/js/admin-user-billing-adjust.js?v=0219778c"></script>
 <script src="/static/js/admin-user-billing-logs.js?v=6fab51eb"></script>
 <script src="/static/js/admin-user-billing-quota.js?v=c34043e1"></script>
 <script src="/static/js/admin-user-billing-convert.js?v=87cb3b4c"></script>
-<script src="/static/js/admin-user-billing-audit.js?v=5bffcda3"></script>
+<script src="/static/js/admin-user-billing-audit.js?v=46fb51f4"></script>
 <script src="/static/js/admin-user-billing.js?v=da9a5310"></script>
 <!-- 额外额度弹窗分片 -->
 <!-- num-unit-input.js 必须排在 grant-* 之前：actions 里的
@@ -68,26 +70,26 @@
 <script src="/static/js/num-unit-input-format.js?v=b199b2f5"></script>
 <script src="/static/js/num-unit-input-bind.js?v=e1b66cc0"></script>
 <script src="/static/js/num-unit-input.js?v=f1902ec3"></script>
-<script src="/static/js/admin-user-grant-util.js?v=0bdff9f4"></script>
+<script src="/static/js/admin-user-grant-util.js?v=dcc93fda"></script>
 <!-- 批次列表渲染（2026-12-03 从 form 拆出：原文件 286 行超死线），
      须先于 form 加载：form 在顶层立即解构它 -->
-<script src="/static/js/admin-user-grant-batches.js?v=9b1ecea2"></script>
-<script src="/static/js/admin-user-grant-form.js?v=d079b084"></script>
+<script src="/static/js/admin-user-grant-batches.js?v=21b572af"></script>
+<script src="/static/js/admin-user-grant-form.js?v=93396aa4"></script>
 <!-- 输入控件（自动进位 token 框）与消耗明细，actions 在顶层解构它 -->
-<script src="/static/js/admin-user-grant-inputs.js?v=f8d4df86"></script>
+<script src="/static/js/admin-user-grant-inputs.js?v=4b585cc8"></script>
 <script src="/static/js/admin-user-grant-actions.js?v=348fe5cf"></script>
 <script src="/static/js/admin-user-grant.js?v=c47f7353"></script>
 <!-- 设置弹窗分片 -->
-<script src="/static/js/admin-user-binding.js?v=6ad5bfab"></script>
-<script src="/static/js/admin-user-settings-form.js?v=7c4e9831"></script>
+<script src="/static/js/admin-user-binding.js?v=518a8ba9"></script>
+<script src="/static/js/admin-user-settings-form.js?v=b4658887"></script>
 <script src="/static/js/admin-user-settings-actions.js?v=a82a287d"></script>
 <script src="/static/js/admin-user-settings.js?v=6720f043"></script>
 <!-- 控制文件分片：批量操作、新建用户弹窗（数据仍由 admin-users.js 统一取） -->
 <script src="/static/js/admin-users-batch.js?v=720f7c2e"></script>
 <script src="/static/js/admin-users-create.js?v=70e161e1"></script>
 <script src="/static/js/admin-users.js?v=c267bef4"></script>
-<script src="/static/js/admin-register.js?v=3ea5ed4d"></script>
-<script src="/static/js/debug-overlay-css.js?v=9c7d60a6"></script>
+<script src="/static/js/admin-register.js?v=af114dce"></script>
+<script src="/static/js/debug-overlay-css.js?v=bcc49697"></script>
 <script src="/static/js/debug-overlay-render.js?v=815a6f87"></script>
 <script src="/static/js/debug-overlay-net.js?v=27265685"></script>
 <script src="/static/js/debug-overlay.js?v=f156d3e7"></script>

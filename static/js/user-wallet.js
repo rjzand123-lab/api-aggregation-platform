@@ -60,7 +60,7 @@ const { T, money, typeName, apiErr, logRow } = window.WalletCtx;
         <div class="card">
           <h2>🎁 每日签到</h2>
           <div id="checkin-box" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-            <div style="color:var(--ink-dim);font-size:13px;">加载签到状态…</div>
+            <div style="color:var(--ink-dim);font-size:var(--fs-1, 12px);">加载签到状态…</div>
           </div>
         </div>
         ${window.WalletBalanceApi ? window.WalletBalanceApi.card() : ''}

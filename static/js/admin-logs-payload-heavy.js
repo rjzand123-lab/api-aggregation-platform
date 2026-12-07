@@ -56,7 +56,7 @@ const LogPayloadHeavy = (() => {
     const rows = tools.map((t, i) => {
       const label = t.name ? (' · ' + esc(t.name)) : '';
       return `<details data-lp-tool="${i}" style="border:1px solid var(--line,#333);border-radius:6px;margin:6px 0;padding:6px 10px;">
-        <summary style="cursor:pointer;font-size:13px;">#${i + 1}${label} — ${bodyLen(t)} 字</summary>
+        <summary style="cursor:pointer;font-size:var(--fs-1, 12px);">#${i + 1}${label} — ${bodyLen(t)} 字</summary>
       </details>`;
     });
     const total = tools.reduce((n, t) => n + bodyLen(t), 0);
@@ -72,7 +72,7 @@ const LogPayloadHeavy = (() => {
     const rows = meta.map(m => {
       if (m.complex) {
         return `<details data-lp-meta="${esc(m.key)}" style="margin:6px 0;">
-          <summary style="cursor:pointer;font-size:13px;"><code>${esc(m.key)}</code> — ${(m.value || '').length} 字</summary>
+          <summary style="cursor:pointer;font-size:var(--fs-1, 12px);"><code>${esc(m.key)}</code> — ${(m.value || '').length} 字</summary>
         </details>`;
       }
       return `<div style="margin:3px 0;"><code>${esc(m.key)}</code> = <strong>${esc(m.value || '（空）')}</strong></div>`;

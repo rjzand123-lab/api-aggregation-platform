@@ -38,7 +38,7 @@
      若这里只改字号和颜色，标签会仍停在 50% 处压住输入文字 */
   top: 9px;
   transform: translateY(-50%);
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
   color: var(--amber-text);
 }
 .settings-group .card .ff > input:not(:focus):not(:placeholder-shown) + label,

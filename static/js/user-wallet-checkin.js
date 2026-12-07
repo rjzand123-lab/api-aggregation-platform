@@ -33,13 +33,13 @@ window.WalletCheckin = (() => {
     }
 
     if (st.done) {
-      box.innerHTML = `<div style="color:var(--ink-dim);font-size:13px;">今日已签到，获得 <b style="color:var(--primary);">¥${money(st.amount, 2)}</b>，明天再来吧～</div>
+      box.innerHTML = `<div style="color:var(--ink-dim);font-size:var(--fs-1, 12px);">今日已签到，获得 <b style="color:var(--primary);">¥${money(st.amount, 2)}</b>，明天再来吧～</div>
         <span class="badge ok">✓ 已签到</span>`;
       return;
     }
 
     const [rmin, rmax] = st.range || [0, 0];
-    box.innerHTML = `<div style="color:var(--ink-dim);font-size:13px;">签到领随机余额（¥${money(rmin, 2)} ~ ¥${money(rmax, 2)}），每天一次</div>
+    box.innerHTML = `<div style="color:var(--ink-dim);font-size:var(--fs-1, 12px);">签到领随机余额（¥${money(rmin, 2)} ~ ¥${money(rmax, 2)}），每天一次</div>
       <button type="button" class="btn primary" id="checkin-go">立即签到</button>`;
 
     document.getElementById('checkin-go').addEventListener('click', async (e) => {

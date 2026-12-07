@@ -6,7 +6,7 @@
 
 .shop-relook {
   margin: 0 0 12px;
-  font-size: 13px;
+  font-size: var(--fs-1, 12px);
 }
 
 .shop-relook a {

@@ -49,7 +49,7 @@ window.AdminSettingsQualityCard = (() => {
         <b>质量保障</b>
         <span class="badge ${+ctxMode === 0 ? 'on' : 'mid'}" id="quality-ctx-badge">上下文：${+ctxMode === 0 ? '透明（超限拒绝）' : (+ctxMode === 1 ? '平衡' : '保护')}</span>
       </div>
-      <p style="margin:8px 0 14px;font-size:12.5px;color:var(--ink-dim);line-height:1.7;">
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.7;">
         五个模块的开关，<b>默认全部只观察不干预</b>：先把数据攒起来，再逐个放开。
         每个开关置 0 即完全回到改造前的行为，不需要发版；灰度粒度是
         <code>模型 → 源 → 全局</code>三级降级（与 thinking 开关同一套写法）。

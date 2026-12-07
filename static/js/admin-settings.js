@@ -28,7 +28,7 @@
   // 已提示并返回 null，这里直接中止（与拆分前的 return 行为一致）。
   const fetched = await AdminSettingsFetch.load();
   if (!fetched) return;
-  const { d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep } = fetched;
+  const { d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep, u } = fetched;
 
   const namingRadios = AdminSettingsForms.namingRadios(n);
   const namingPreview = modeKey => AdminSettingsForms.namingPreview(n, modeKey);
@@ -51,6 +51,13 @@
         id: 'g-funding', title: '资金与激励',
         note: '新用户进门就与钱相关的两项：注册赠额、每日签到。',
         cards: [AdminSettingsBasics.marketingCard(m), AdminSettingsHoliday.card(hd)],
+      },
+      {
+        // 界面显示放在安全与调试之前：它决定的是「整站看起来多大」，
+        // 与排障/会话这类安全项不是同一类，也不该被排到最后。
+        id: 'g-ui', title: '界面显示',
+        note: '全站字号档位：4 级字号统一缩放，改完立即生效。',
+        cards: [AdminSettingsBasics.uiCard(u)],
       },
       {
         id: 'g-security', title: '安全与调试',

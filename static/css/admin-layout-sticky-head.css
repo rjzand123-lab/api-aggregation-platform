@@ -86,6 +86,6 @@
 /* 极窄屏（≤480px）：按钮进一步压缩，避免横向溢出 */
 @media (max-width: 480px) {
   .split-page { height: calc(100dvh - 56px - 28px); }
-  .split-pane-main .view-head h2 { font-size: 17px; }
-  .split-pane-main .view-head .btn { padding: 4px 8px; font-size: 13px; }
+  .split-pane-main .view-head h2 { font-size: var(--fs-2, 15px); }
+  .split-pane-main .view-head .btn { padding: 4px 8px; font-size: var(--fs-1, 12px); }
 }
