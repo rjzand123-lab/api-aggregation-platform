@@ -24,6 +24,7 @@ source_files:
     - internal/app/relaycron_checkin.go
     - internal/httpsrv/admin-trae-login.go
     - internal/httpsrv/admin-trae-login-util.go
+    - internal/app/relaydevice_trae.go
 ---
 
 ## Trae 扫码登录与签到（2026-12-06 拆分后整理）

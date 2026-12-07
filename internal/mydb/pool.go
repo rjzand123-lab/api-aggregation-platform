@@ -51,11 +51,19 @@ func (p *Pool) Close() {
 
 func (p *Pool) get() (*Conn, error) {
 	p.init()
-	// 取令牌（池满则等待）
+	// 非阻塞快路径（缺陷 #6）：正常负载下池未满，一次 channel 发送即可，
+	// 不再为每次取连接分配/遗留一个 15s 的 time.Timer。只有真正池满才走
+	// 带计时器的慢路径，且慢路径命中时 Stop 掉计时器。
 	select {
 	case p.sem <- struct{}{}:
-	case <-time.After(WaitTimeout):
-		return nil, errors.New("mydb: connection pool exhausted (wait timeout)")
+	default:
+		t := time.NewTimer(WaitTimeout)
+		select {
+		case p.sem <- struct{}{}:
+			t.Stop()
+		case <-t.C:
+			return nil, errors.New("mydb: connection pool exhausted (wait timeout)")
+		}
 	}
 	for {
 		p.mu.Lock()

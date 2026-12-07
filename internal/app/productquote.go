@@ -60,6 +60,30 @@ func PlanEstimateCacheHit() float64 { return planEstimateCacheHit }
 // 对用户没有意义，而多一次查询会让商品页变慢。
 const planEstimateOutputRatio = 0.01
 
+// planMissRatio 未命中输入在原始用量里的占比 —— 全仓唯一实现
+//
+// ## 为什么必须单独成函数（2026-12-07 审查 #2/#12）
+//
+// 「未命中 = 1 - 命中率 - 输出占比」加上「负数按 0」这条式子原本抄了四份
+// （本文件的 PlanRawTokenEstimate / unitFromPriceRule / planBillPerRaw 与
+// planpricing_unit.go 的 PlanBaselineUnitPrice）。这类钳负一旦有一份漏了，
+// 报价页与商品标定的分母就不同源，用户复算对不上。
+//
+// ## 为什么不能用 (1-命中率) 代替
+//
+// 那样会把输出那一份重复算进未命中，成本虚高：输出占比 0.55% 时误差仅 0.5%
+// （早期没人发现），提到 1% 后已影响额度标定。
+//
+// 命中率 + 输出占比理论上不会超过 1；超过说明有人把两个常量调错了方向，
+// 此时未命中按 0（宁可少算未命中，也不产生负占比让后面的除法炸掉）。
+func planMissRatio() float64 {
+	miss := 1 - planEstimateCacheHit - planEstimateOutputRatio
+	if miss < 0 {
+		return 0
+	}
+	return miss
+}
+
 // PlanRawTokenEstimate 额度（计费 token）折算成原始 token 的倍数
 //
 // ## 2026-12-06 改为三项互斥口径
@@ -77,11 +101,7 @@ const planEstimateOutputRatio = 0.01
 //
 // 返回的是**倍数**（原始 token / 计费 token）。
 func PlanRawTokenEstimate() float64 {
-	miss := 1 - planEstimateCacheHit - planEstimateOutputRatio
-	if miss < 0 {
-		miss = 0
-	}
-	perRaw := miss + planEstimateOutputRatio + planEstimateCacheHit/10
+	perRaw := planMissRatio() + planEstimateOutputRatio + planEstimateCacheHit/10
 	if perRaw <= 0 {
 		return 1
 	}
@@ -104,20 +124,15 @@ func ProductUnitPrice(payFen int, tokenLimit int64) float64 {
 // 抽出来是为了让测试能在不连库的情况下验证同一套算术：
 // 报价页与商品标定必须用**同一个**公式，两处各写一遍迟早对不上。
 func unitFromPriceRule(input, cached, output float64) float64 {
-	// 未命中必须独立算（1-命中-输出），不能用 (1-命中)：
-	// 后者把输出那份重复计入未命中。这是与 PlanBaselineUnitPrice、
-	// planBillPerRaw、PlanRawTokenEstimate 必须同源的第四处——
-	// 任何一处用旧写法，报价页与商品标定就会漂移（测试会红）。
-	miss := 1 - planEstimateCacheHit - planEstimateOutputRatio
-	if miss < 0 {
-		miss = 0
-	}
+	// 未命中必须独立算（1-命中-输出），不能用 (1-命中)：后者把输出那份
+	// 重复计入未命中。占比与钳负统一由 planMissRatio 给出，与
+	// PlanBaselineUnitPrice、planBillPerRaw、PlanRawTokenEstimate 同源。
+	miss := planMissRatio()
 	raw := miss*input +
 		planEstimateCacheHit*cached +
 		planEstimateOutputRatio*output
 	return raw / planBillPerRaw()
 }
-
 
 // planBillPerRaw 每百万原始 token 折算的计费 token（百万）
 //
@@ -125,12 +140,6 @@ func unitFromPriceRule(input, cached, output float64) float64 {
 // 一个返回「倍数」用于展示，一个返回「比率」用于算钱，
 // 混用一次（比如把倍数当比率）就会让报价错 5 倍。
 func planBillPerRaw() float64 {
-	// 未命中必须独立算（1-命中-输出），不能用 (1-命中)：
-	// 后者把输出那份重复计入未命中。输出占比 0.55% 时误差仅 0.5% 无人察觉，
-	// 提到 1% 后误差已影响额度标定（见 planEstimateOutputRatio 的说明）。
-	miss := 1 - planEstimateCacheHit - planEstimateOutputRatio
-	if miss < 0 {
-		miss = 0
-	}
-	return miss + planEstimateOutputRatio + planEstimateCacheHit/10
+	// 未命中占比与钳负见 planMissRatio（输出那份不能重复计入未命中）。
+	return planMissRatio() + planEstimateOutputRatio + planEstimateCacheHit/10
 }

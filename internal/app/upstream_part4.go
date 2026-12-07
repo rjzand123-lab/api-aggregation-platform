@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -39,11 +40,72 @@ func (s *stallReader) Close() error {
 	return s.rc.Close()
 }
 
+// 代理客户端缓存（缺陷 #5）：按代理 URL 复用 *http.Client / Transport。
+//
+// 早期每次请求都 Transport.Clone() 新建一个全新 Transport：没有任何空闲连接，
+// 每请求都要重新 TCP + TLS 握手两段，proxied 源完全丧失 keep-alive。
+// 现在按 scheme://host:port 缓存，命中直接复用（连接池/keep-alive 恢复）。
+// 代理配置变更时由 saveProxyJSON 调 resetProxyClients 清空。
+var (
+	proxyClientMu sync.RWMutex
+	proxyClients  = map[string]*http.Client{}
+)
+
 // proxyHTTPClient 走全局代理的 HTTP 客户端（源开启 use_proxy 时）
 // 代理配置读 settings.proxy / config.proxy
 func (a *App) proxyHTTPClient() (*http.Client, bool) {
+	proxyURL := a.proxyURL()
+	if proxyURL == "" {
+		return nil, false
+	}
+	// 命中缓存直接返回（最常见路径）
+	proxyClientMu.RLock()
+	c, ok := proxyClients[proxyURL]
+	proxyClientMu.RUnlock()
+	if ok {
+		return c, true
+	}
+	u, err := url.Parse(proxyURL)
+	if err != nil {
+		return nil, false
+	}
+	tr := httpClient.Transport.(*http.Transport).Clone()
+	tr.Proxy = http.ProxyURL(u)
+	nc := &http.Client{Timeout: 180 * time.Second, Transport: tr, CheckRedirect: httpClient.CheckRedirect}
+	// 双检：并发首个请求可能已建好同键客户端，避免重复建 Transport
+	proxyClientMu.Lock()
+	if existed, ok := proxyClients[proxyURL]; ok {
+		proxyClientMu.Unlock()
+		return existed, true
+	}
+	proxyClients[proxyURL] = nc
+	proxyClientMu.Unlock()
+	return nc, true
+}
+
+// proxyURL 由 settings.proxy / config.proxy 解析出代理地址；无代理返回空串。
+//
+// 结果按 5s 缓存（键 proxy:resolved）：否则每个转发请求都要 json.Unmarshal
+// 一次 settings.proxy（缺陷 #5 顺带提到的那次解析）。代理配置变更时由
+// saveProxyJSON 一并失效。
+func (a *App) proxyURL() string {
+	if a.l1 != nil {
+		if v, ok := a.l1.get("proxy:resolved"); ok {
+			if s, ok := v.(string); ok {
+				return s
+			}
+		}
+	}
+	u := a.resolveProxyURL()
+	if a.l1 != nil {
+		a.l1.set("proxy:resolved", u, 5*time.Second)
+	}
+	return u
+}
+
+// resolveProxyURL 真正的解析逻辑（见 proxyURL 的缓存包装）。
+func (a *App) resolveProxyURL() string {
 	raw := a.SettingGet("proxy", "")
-	proxyURL := ""
 	if raw != "" {
 		var m map[string]any
 		if json.Unmarshal([]byte(raw), &m) == nil {
@@ -60,27 +122,25 @@ func (a *App) proxyHTTPClient() (*http.Client, bool) {
 				if ptype == "socks5" {
 					scheme = "socks5"
 				}
-				proxyURL = fmt.Sprintf("%s://%s:%d", scheme, host, port)
+				return fmt.Sprintf("%s://%s:%d", scheme, host, port)
 			}
 		}
 	}
-	if proxyURL == "" && a.Cfg.Proxy.Host != "" && a.Cfg.Proxy.Port > 0 {
+	if a.Cfg.Proxy.Host != "" && a.Cfg.Proxy.Port > 0 {
 		scheme := "http"
 		if a.Cfg.Proxy.Type == "socks5" {
 			scheme = "socks5"
 		}
-		proxyURL = fmt.Sprintf("%s://%s:%d", scheme, a.Cfg.Proxy.Host, a.Cfg.Proxy.Port)
+		return fmt.Sprintf("%s://%s:%d", scheme, a.Cfg.Proxy.Host, a.Cfg.Proxy.Port)
 	}
-	if proxyURL == "" {
-		return nil, false
-	}
-	u, err := url.Parse(proxyURL)
-	if err != nil {
-		return nil, false
-	}
-	tr := httpClient.Transport.(*http.Transport).Clone()
-	tr.Proxy = http.ProxyURL(u)
-	return &http.Client{Timeout: 180 * time.Second, Transport: tr, CheckRedirect: httpClient.CheckRedirect}, true
+	return ""
+}
+
+// resetProxyClients 代理配置变更时清空客户端缓存（旧 client 及其空闲连接一并丢弃）。
+func resetProxyClients() {
+	proxyClientMu.Lock()
+	proxyClients = map[string]*http.Client{}
+	proxyClientMu.Unlock()
 }
 
 func boolOf(m map[string]any, key string) bool {

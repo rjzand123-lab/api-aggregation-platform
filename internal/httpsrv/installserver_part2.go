@@ -1,11 +1,24 @@
-// 本文件由 installserver.go 按职责拆分而来（原文件超 200 行硬上限）。
+// 安装向导的写路径：run（建库 → 建表 → 管理员 → 配置 → 锁）与请求体参数解析。
+//
+// 本文件由 installserver.go 按职责拆分而来（合并在原 200 行硬上限之上）。
 package httpsrv
 
 import (
-	"aiapigo/internal/install"
 	"log"
 	"net/http"
+	"sync"
+
+	"aiapigo/internal/install"
 )
+
+// installRunMu 串行化 run：安装是「建库 + 建表 + 建管理员 + 写配置 + 写锁」的复合写，
+// 并发两次 run 会各自读完 install.Detect（都判「未安装」）再一起往下走——
+// 第二个请求因此可能重复初始化管理员、重复覆盖配置。加上这把锁后，
+// 第二个请求拿到锁时锁文件已经写好，会走到 403「已安装」分支，行为是 fail-closed。
+//
+// 为什么进程级锁就够：安装模式的进程独占端口，同一站点根不可能有两个进程
+// 同时在跑 run（多进程要各自绑不同地址，那是部署错误而不是正常路径）。
+var installRunMu sync.Mutex
 
 // run 执行安装
 func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
@@ -13,6 +26,11 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "只支持 POST"})
 		return
 	}
+	installRunMu.Lock()
+	defer installRunMu.Unlock()
+
+	// 安装锁是最后一道防线：已安装就拒绝，防止覆盖配置。
+	// 必须在拿锁之后检测：并发请求里排在后面的那个，此刻锁文件已被写好了。
 	if st := install.Detect(s.root); st.Installed {
 		writeJSON(w, http.StatusForbidden, map[string]any{
 			"ok": false, "error": "已安装。如需重装，请先删除 install/.installed",
@@ -30,14 +48,14 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1) 建库（临时连接：目标库可能还不存在）
+	// 1) 建库（临时连接：目标库可能还不存在）。已存在则不报错，返回 created=false。
 	created, err := install.CreateDatabase(p)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
 
-	// 2) 建表 + 管理员
+	// 2) 建表 + 管理员（幂等：只补缺失的表与缺失的管理员）
 	res, err := install.RunWithParams(s.root, p, install.Options{
 		Root:          s.root,
 		AdminUser:     strOf(body, "admin_user"),
@@ -61,6 +79,8 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	// 管理员初始密码只在这里返回一次（库里只有哈希）：日志不打印密码，只打印账号，
+	// 免得它长期留在日志里。
 	log.Printf("安装完成：库 %s，新建表 %d，管理员 %s", p.Name, len(res.TablesCreated), res.AdminUser)
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -78,7 +98,7 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// installParamsFromBody 从请求体提取数据库参数
+// installParamsFromBody 从请求体提取数据库参数（缺省项用 DefaultDBParams 兜底）
 func installParamsFromBody(body map[string]any) install.DBParams {
 	d := install.DefaultDBParams()
 	return install.DBParams{
@@ -93,7 +113,7 @@ func installParamsFromBody(body map[string]any) install.DBParams {
 	}
 }
 
-// intOr 取整数，缺失或非正时用默认值
+// intOr 取整数，缺失或非正时用默认值（JSON 数字落地是 float64，字符串来自手填表单）
 func intOr(m map[string]any, k string, def int) int {
 	v, ok := m[k]
 	if !ok || v == nil {

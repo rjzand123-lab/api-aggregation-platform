@@ -1,11 +1,16 @@
-// 客户端错误响应的统一出口（含 error.type 派生、Retry-After、请求标识）。
+// 错误响应的成型规则：error.type 派生、流内错误帧（SSE）信封、给调用方的「下一步动作」。
+//
+// 它**不是**「HTTP 错误的统一出口」，本文件不设 Retry-After，也不写请求标识
+// （本站没有请求标识这回事）。Retry-After 只由真正知道退避秒数的调用方设置：
+// 选源冷却在 chat_select.go 的 chatRejectNoSource，failover 失败在 chat_write.go。
+// 在这里统一补头做不到——本文件拿到的只是一个数字状态码，「该退避几秒」在别处。
 //
 // 从 server_part2.go 拆出：那里已有 writeJSON / clientAPIError / itoa 等
 // 通用工具，而这里放的是「错误响应应该长什么样」的业务决策，
 // 混在一起会让 server_part2.go 超 200 行且职责不清。
 //
 // 关联：errcodes.go（错误码登记表与 error.type 派生规则）、
-//      server_part2.go（writeJSON / clientAPIError 的底层实现）。
+// httpjson.go（writeJSON / clientAPIError / itoa 的实现）。
 package httpsrv
 
 import (
@@ -29,11 +34,17 @@ func marshalNoEscape(v any) (string, error) {
 	return strings.TrimRight(buf.String(), "\n"), nil
 }
 
-// writeClientError 写一条 OpenAI 兼容的错误响应
+// writeClientError 写一条 OpenAI 兼容的错误响应；typ 为空时按状态码派生
 //
-// 与 clientAPIError 的区别：本函数负责「该不该补 Retry-After」
-// 这类跨字段的一致性处理，clientAPIError 只负责把结构写出去。
-// 新代码一律用本函数，clientAPIError 保留给纯本地校验（400/401 等）。
+// 与 clientAPIError 的区别只有这一条：**typ 为空就派生**。不补 Retry-After
+// （见文件头），也不做别的跨字段处理——别指望它顺手修好什么。
+//
+// 为什么只有一个调用方（chat_write.go 的流式失败路径）：它存在的前提是
+// 「调用方自己给不出 error.type」。那条路径手上只有 upstream 状态码与归一码，
+// upstreamFailType 仍可能返回空串，于是需要「空则按状态码派生」兜底；
+// 其余调用点都非常清楚自己该写 403 key_type_mismatch / 429 rate_limit_exceeded
+// 之类，直接调 clientAPIError 更直白。新代码若同样拿不准类型再用本函数，
+// 不要为「统一出口」把已知类型的调用点改成它。
 func writeClientError(w http.ResponseWriter, code int, msg, typ string) {
 	if typ == "" {
 		typ = errorTypeForStatus(code)

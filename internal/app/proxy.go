@@ -13,8 +13,8 @@ package app
 
 import (
 	"encoding/json"
-	"log"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"strconv"
@@ -30,16 +30,16 @@ const MihomoAPIPort = 9091
 
 // ProxyConfig 代理配置
 type ProxyConfig struct {
-	Mode             string   `json:"mode"`
-	Type             string   `json:"type,omitempty"`
-	Host             string   `json:"host,omitempty"`
-	Port             int      `json:"port"`
-	User             string   `json:"user,omitempty"`
-	Pass             string   `json:"pass,omitempty"`
-	SubURL           []string `json:"sub_url,omitempty"`
-	TunEnable        bool     `json:"tun_enable,omitempty"`
-	SpeedTestInterval int     `json:"speed_test_interval,omitempty"`
-	SpeedTestURL     string   `json:"speed_test_url,omitempty"`
+	Mode              string   `json:"mode"`
+	Type              string   `json:"type,omitempty"`
+	Host              string   `json:"host,omitempty"`
+	Port              int      `json:"port"`
+	User              string   `json:"user,omitempty"`
+	Pass              string   `json:"pass,omitempty"`
+	SubURL            []string `json:"sub_url,omitempty"`
+	TunEnable         bool     `json:"tun_enable,omitempty"`
+	SpeedTestInterval int      `json:"speed_test_interval,omitempty"`
+	SpeedTestURL      string   `json:"speed_test_url,omitempty"`
 }
 
 // ProxyMihomoRunning mihomo 是否在运行（探测本地代理端口）
@@ -120,7 +120,7 @@ func (a *App) ProxySave(cfg ProxyConfig) error {
 		}
 		doc := map[string]any{
 			"mode": "mihomo", "sub_url": subs, "port": cfg.Port,
-			"tun_enable": cfg.TunEnable,
+			"tun_enable":          cfg.TunEnable,
 			"speed_test_interval": interval, "speed_test_url": testURL,
 		}
 		if err := a.saveProxyJSON(doc); err != nil {
@@ -154,5 +154,13 @@ func (a *App) saveProxyJSON(doc map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return a.SettingPut("proxy", string(b))
+	if err := a.SettingPut("proxy", string(b)); err != nil {
+		return err
+	}
+	// 代理配置变了：清掉按 URL 缓存的客户端与已解析地址缓存，下次转发重建（缺陷 #5）。
+	resetProxyClients()
+	if a.l1 != nil {
+		a.l1.del("proxy:resolved")
+	}
+	return nil
 }

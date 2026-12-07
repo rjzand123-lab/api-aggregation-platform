@@ -4,7 +4,6 @@ package app
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -115,16 +114,12 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 			continue
 		}
 
-		// 累计指标（两种客户端都要：写日志与扣费依赖它）
+		// 累计指标（两种客户端都要：写日志与扣费依赖它）。
+		// 合并为一次解析（缺陷 #5）：同一段 JSON 只 Unmarshal 一次，指标、
+		// 帧元信息、结束原因共用这次结果，不再解析两遍。
 		if strings.HasPrefix(line, "data:") {
 			payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-			if payload != "" && payload != "[DONE]" {
-				var frame map[string]any
-				if json.Unmarshal([]byte(payload), &frame) == nil {
-					collectFrameMetrics(frame, &out)
-				}
-			}
-			scan := scanChatFrames(line, &meta)
+			scan := parseChatFrame(payload, &out, &meta)
 			if scan.FrSeen {
 				frSeen = true
 			}

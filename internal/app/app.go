@@ -26,6 +26,9 @@ type App struct {
 	// L1 进程内缓存（模拟 APCu）
 	l1 *ttlCache
 
+	// billq 扣费/日志异步队列（有界 + 固定并发 + 退出 flush，见 billqueue.go）
+	billq *billingQueue
+
 	// qualityStrippedCount 本次请求被剥掉 reasoning_content 的消息数（质量诊断，仅记录）
 	qualityStrippedCount int
 
@@ -65,8 +68,9 @@ func New(root string) (*App, error) {
 				Prefix:  cfg.Redis.Prefix,
 				Timeout: 2 * time.Second, PoolSize: 16,
 			}),
-			loc: loc,
-			l1:  newTTLCache(),
+			loc:   loc,
+			l1:    newTTLCache(defaultTTLCacheMax),
+			billq: newBillingQueue(),
 		}
 		// 表访问频率统计（只读旁路，见 tablestats.go）。
 		//
@@ -124,71 +128,3 @@ func (a *App) Now() time.Time {
 	}
 	return time.Now().In(a.loc)
 }
-
-// ---------------------------------------------------------------- L1 缓存
-
-type ttlCache struct {
-	mu   sync.RWMutex
-	data map[string]ttlItem
-}
-
-type ttlItem struct {
-	val any
-	exp time.Time
-}
-
-func newTTLCache() *ttlCache { return &ttlCache{data: make(map[string]ttlItem)} }
-
-func (c *ttlCache) get(key string) (any, bool) {
-	c.mu.RLock()
-	it, ok := c.data[key]
-	c.mu.RUnlock()
-	if !ok {
-		return nil, false
-	}
-	if time.Now().After(it.exp) {
-		c.mu.Lock()
-		delete(c.data, key)
-		c.mu.Unlock()
-		return nil, false
-	}
-	return it.val, true
-}
-
-func (c *ttlCache) set(key string, val any, ttl time.Duration) {
-	c.mu.Lock()
-	c.data[key] = ttlItem{val: val, exp: time.Now().Add(ttl)}
-	c.mu.Unlock()
-}
-
-// neg 缓存「负结果」（无效密钥），与 PHP 的 apcu_store(key, null) 对齐
-func (c *ttlCache) setNeg(key string, ttl time.Duration) {
-	c.set(key, negSentinel{}, ttl)
-}
-
-func (c *ttlCache) del(key string) {
-	c.mu.Lock()
-	delete(c.data, key)
-	c.mu.Unlock()
-}
-
-func (c *ttlCache) delPrefix(prefix string) {
-	c.mu.Lock()
-	for k := range c.data {
-		if len(k) >= len(prefix) && k[:len(prefix)] == prefix {
-			delete(c.data, k)
-		}
-	}
-	c.mu.Unlock()
-}
-
-func (c *ttlCache) clear() {
-	c.mu.Lock()
-	c.data = make(map[string]ttlItem)
-	c.mu.Unlock()
-}
-
-// negSentinel 表示「缓存了否定结果」
-type negSentinel struct{}
-
-// ---------------------------------------------------------------- 缓存清除

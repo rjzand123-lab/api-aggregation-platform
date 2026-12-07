@@ -25,6 +25,7 @@ source_files:
     - internal/app/partexhaust_count.go
     - internal/app/product_parts.go
     - internal/app/billing_unit.go
+    - internal/app/billing_tokens.go
 ---
 
 ## Token Plan 单一合计池扣减（2026-12-07 定稿）
@@ -123,8 +124,8 @@ usergrant.Grant.HasParts() == false        ← 三项额度全 0 即判为单列
 0.163 = 未命中 6% + 输出 1% + 命中 93%/10
 ```
 
-`0.163` 来自 `internal/app/productquote.go:127`（`planBillPerRaw`），
-与扣减侧 `TokenPlanTokens`（`internal/app/billingchannel.go:198`）同源。
+`0.163` 来自 `internal/app/productquote.go` 的 `planBillPerRaw`（2026-12-07 起在 :142），
+与扣减侧 `TokenPlanTokens`（`internal/app/billing_tokens.go`）同源。
 **标定与扣减同源**之后，「卡片上看到的数字就是能用的数字」，
 这一条比公式本身更重要——它决定用户能不能自己验算。
 
@@ -219,3 +220,6 @@ token 个数口径 0.50%、金额加权 24.02%，**差 48 倍，少收 97.9% 应
 > `scalePart`）拆到 `part_usage.go`（80 行），原文件只剩 `ConsumeParts`
 > 主事务（155 行）。判据是改动理由不同：改倍率口径动 `part_usage.go`，
 > 改并发与分配动 `store_consume_parts.go`。
+
+## 复核记录
+- 2026-12-07：`internal/app/billing_tokens.go`（新增）/`billing_unit.go`/`planmultiplier_parts.go` —— 用量拆分与计费 token 合成收敛为 `SplitUsage`+`PlanTokens` 唯一实现（审查 #1），锚模型口径逐 token 不变（sweep 测试钉住）；本卡结论已按代码复核。

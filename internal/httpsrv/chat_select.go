@@ -131,17 +131,46 @@ func (s *Server) chatSelectBare(w http.ResponseWriter, bare string, tier *int, c
 	return picked, model, true
 }
 
-// chatRejectNoSource 选源失败时给出准确状态码与文案
-//
-// 判定顺序有讲究：先看是不是「档位分类不匹配」（403，客户端能自己修），
-// 再看源级冷却 → 密钥级冷却（429，带 Retry-After 让 SDK 正确退避），
-// 最后才是笼统的 503。顺序错了会让客户端重试策略失准。
+// chatRejectNoSource 档位分支的选源失败处理：共用前置判定都不成立时给 503
 func (s *Server) chatRejectNoSource(w http.ResponseWriter, model string, c *app.Client) {
+	if s.chatRejectPrecheck(w, model, c) {
+		return
+	}
+	// 兜底：带档位前缀时模型名本身是可信的，只可能「没有可用源」
+	clientAPIError(w, "模型 \""+model+"\" 没有可用的 API 源（不存在、已禁用或已限流）", 503, "no_source_available")
+}
+
+// chatRejectNoSourceBare 裸名分支的选源失败处理
+//
+// 与档位分支的唯一区别就是这里的兜底：裸名走 RejectBareModelName
+// （它能给出「模型名不存在 / 拼写建议」这类更精确的文案），
+// 而档位分支直接 503。
+func (s *Server) chatRejectNoSourceBare(w http.ResponseWriter, model string, c *app.Client) {
+	if s.chatRejectPrecheck(w, model, c) {
+		return
+	}
+	msg, mcode, mtyp := s.App.RejectBareModelName(model, c.KeyType, c.UserID, &c.EffectiveTierMask)
+	clientAPIError(w, msg, mcode, mtyp)
+}
+
+// chatRejectPrecheck 两个选源失败分支共用的前置判定：档位分类 → 源级冷却 → 密钥级冷却。
+//
+// 返回 true 表示响应已写出（调用方立即 return）；false 表示三段都不成立，
+// 由调用方写各自分支的兜底文案。
+//
+// 为什么这三段必须是一份实现：它们表达的是「同一个模型在不同入口必须给出同样的
+// 状态码与 Retry-After」。两处一旦分叉，同一故障在裸名与非裸名路径上就会给出
+// 不同的 code，客户端退避策略随之失准。
+//
+// 顺序有讲究：先看「档位分类不匹配」（403，客户端自己能改），
+// 再看源级冷却 → 密钥级冷却（429，带 Retry-After 让 SDK 正确退避），
+// 最后才轮到各分支自己的兜底。
+func (s *Server) chatRejectPrecheck(w http.ResponseWriter, model string, c *app.Client) bool {
 	if s.App.SourceTierBlocked(model, app.SelectCtx{
 		KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
 	}) {
 		clientAPIError(w, "模型 \""+model+"\" 属于其他分类，你的密钥类型不可调用", 403, "key_type_mismatch")
-		return
+		return true
 	}
 	// 选源失败：先看是不是可用源都在冷却（源级 → key 级），给出准确状态码
 	if wait := s.App.CooldownWaitScan(model, c.KeyType, c.UserID, &c.EffectiveTierMask, false); wait.Seconds > 0 {
@@ -150,44 +179,14 @@ func (s *Server) chatRejectNoSource(w http.ResponseWriter, model string, c *app.
 			w.Header().Set("Retry-After", itoa(retry))
 		}
 		clientAPIError(w, msg, code, cooldownErrType(code))
-		return
+		return true
 	}
 	// key 级冷却（源级正常但该源所有密钥都在限流冷却）
 	if rem := s.App.KeyCooldownWaitScan(model, c.KeyType, c.UserID, &c.EffectiveTierMask); rem > 0 {
 		w.Header().Set("Retry-After", itoa(rem))
 		clientAPIError(w, "模型服务暂时达到上游限流，约 "+itoa(rem)+" 秒后自动恢复",
 			429, "rate_limit_exceeded")
-		return
+		return true
 	}
-	clientAPIError(w, "模型 \""+model+"\" 没有可用的 API 源（不存在、已禁用或已限流）", 503, "no_source_available")
-}
-
-// chatRejectNoSourceBare 裸名分支的选源失败处理
-//
-// 与档位分支的唯一区别：冷却检查都通过后，裸名走 RejectBareModelName
-// （它能给出「模型名不存在 / 拼写建议」这类更精确的文案），
-// 而档位分支直接 503（带档位前缀时模型名本身是可信的）。
-func (s *Server) chatRejectNoSourceBare(w http.ResponseWriter, model string, c *app.Client) {
-	if s.App.SourceTierBlocked(model, app.SelectCtx{
-		KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
-	}) {
-		clientAPIError(w, "模型 \""+model+"\" 属于其他分类，你的密钥类型不可调用", 403, "key_type_mismatch")
-		return
-	}
-	if wait := s.App.CooldownWaitScan(model, c.KeyType, c.UserID, &c.EffectiveTierMask, false); wait.Seconds > 0 {
-		msg, code, retry := s.App.CooldownReject(wait)
-		if retry > 0 {
-			w.Header().Set("Retry-After", itoa(retry))
-		}
-		clientAPIError(w, msg, code, cooldownErrType(code))
-		return
-	}
-	if rem := s.App.KeyCooldownWaitScan(model, c.KeyType, c.UserID, &c.EffectiveTierMask); rem > 0 {
-		w.Header().Set("Retry-After", itoa(rem))
-		clientAPIError(w, "模型服务暂时达到上游限流，约 "+itoa(rem)+" 秒后自动恢复",
-			429, "rate_limit_exceeded")
-		return
-	}
-	msg, mcode, mtyp := s.App.RejectBareModelName(model, c.KeyType, c.UserID, &c.EffectiveTierMask)
-	clientAPIError(w, msg, mcode, mtyp)
+	return false
 }

@@ -96,3 +96,4 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 ## 复核记录
 
 - 2026-12-07：`internal/app/response.go` 删除零引用 `PipeStream` / `PipeStreamProto`（通用转发助手，已被各协议专用实现取代）；计费口径本身未变。
+- 2026-12-07：`internal/httpsrv/chat_part2.go，但卡片本身未更新` —— 删除零引用符号/订正注释；本卡结论已按代码复核。

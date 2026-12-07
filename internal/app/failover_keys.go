@@ -163,9 +163,13 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 	if c.lockedKeyID > 0 {
 		lockTxt = "是"
 	}
-	log.Printf("会话粘性: key=%d src=%d fp=%s msgs=%d bound=%d 命中=%s 锁定=%s 首选=%d 候选=%d",
-		bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8),
-		bctx.MsgCount, c.boundKeyID, hit, lockTxt, firstKeyID(c.shuffled), len(c.shuffled))
+	// 走项目统一 DEBUG 开关（默认关，缺陷 #9）：这行是每请求一次、带全局锁
+	// 与 write(2) 的热路径日志，常态必须静音。上面几条「解绑」日志属异常路径，保留。
+	if DebugOn() {
+		log.Printf("会话粘性: key=%d src=%d fp=%s msgs=%d bound=%d 命中=%s 锁定=%s 首选=%d 候选=%d",
+			bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8),
+			bctx.MsgCount, c.boundKeyID, hit, lockTxt, firstKeyID(c.shuffled), len(c.shuffled))
+	}
 	return c
 }
 

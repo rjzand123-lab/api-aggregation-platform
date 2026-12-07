@@ -14,11 +14,14 @@ import (
 // classifyErrorSource 判定这次失败发生在哪一层，用于日志的「来源」列
 //
 // 为什么要单独判定而不是看状态码：502 有两种来源——
-//   · 上游真的回了 502（透传）→ upstream
-//   · 我们没拿到任何 HTTP 响应（连接失败/客户端断开）→ network
+//
+//	· 上游真的回了 502（透传）→ upstream
+//	· 我们没拿到任何 HTTP 响应（连接失败/客户端断开）→ network
+//
 // 而 429 同样有两种：
-//   · 上游限流，我们把它的 429 透传 → upstream
-//   · 本站冷却/无源，自己写的 429 → platform
+//
+//	· 上游限流，我们把它的 429 透传 → upstream
+//	· 本站冷却/无源，自己写的 429 → platform
 //
 // 判据是 at.HTTP：它记录**上游实际返回的状态码**，没有响应时为 0。
 // 注意不能直接用 code（对外状态码）——chatWriteFailure 里 code<400 会被
@@ -107,7 +110,7 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		ToolsCount:      q.ToolsCount,
 		ErrorSource:     classifyErrorSource(resultOf(res), code),
 	}
-	go s.App.LogRequest(p)
+	s.App.EnqueueBilling(func() { s.App.LogRequest(p) })
 }
 
 // qualityMeta 质量诊断元信息（随 finishLog 一起落库）
@@ -188,12 +191,15 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		// 回写 request_logs.cost，而 logID 由 LogRequest 的 INSERT 产生。
 		// 若两者并发，UPDATE 可能跑在 INSERT 之前 → 影响 0 行 → cost 静默丢失
 		// （这正是 cost 一直是 0 的第二个成因，见 app/logging_cost.go）。
-		go func() {
+		// 走有界队列（见 app/billqueue.go）：固定 worker 串行执行，队列满时
+		// 回压阻塞而不丢弃；进程退出前 main 会 CloseBillingQueue 等它落库。
+		// **仍必须同任务串行**：BillingCharge 依赖 LogRequest 产生的 logID。
+		s.App.EnqueueBilling(func() {
 			logID := s.App.LogRequest(p)
 			// stream 透传：只有流式请求的消费才允许把余额扣成负数（透支口径）
 			s.App.BillingCharge(res.Client, sourceID, keyID, billModel, model, usage, logID, stream)
-		}()
+		})
 		return
 	}
-	go s.App.LogRequest(p)
+	s.App.EnqueueBilling(func() { s.App.LogRequest(p) })
 }

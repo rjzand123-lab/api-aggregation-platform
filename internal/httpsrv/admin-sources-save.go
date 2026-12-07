@@ -18,55 +18,13 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "请求体必须是合法的 JSON", 400)
 		return
 	}
-	keysIn, _ := body["keys"].([]any)
-	keys := make([]app.SourceKeyInput, 0, len(keysIn))
-	for _, k := range keysIn {
-		km, ok := k.(map[string]any)
-		if !ok {
-			continue
-		}
-		keys = append(keys, app.SourceKeyInput{
-			ID:      appInt(km, "id"),
-			Note:    strOf(km, "note"),
-			Value:   strOf(km, "key_value"),
-			Enabled: boolToIntVal(km["enabled"]),
-		})
-	}
 	var userID int
 	if uid := appInt(body, "user_id"); uid > 0 {
 		userID = uid
 	}
-	res := s.App.SaveUserSource(app.SaveSourceInput{
-		ID:           appInt(body, "id"),
-		UserID:       userID,
-		Name:         strOf(body, "name"),
-		BaseURL:      strOf(body, "base_url"),
-		Protocol:     strOf(body, "protocol"),
-		BalanceURL:   strOf(body, "balance_url"),
-		Priority:     defaultInt(appInt(body, "priority"), 100),
-		Status:       boolToIntVal(body["status"]),
-		UseProxy:     boolToIntVal(body["use_proxy"]),
-		Models:       toStringList(body["models"]),
-		VisionModels: toStringList(body["vision_models"]),
-		ModelMap:     toStringMap(body["model_map"]),
-		ModelAliases: toStringMap(body["model_aliases"]),
-		ExtraHeaders: toStringMap(body["extra_headers"]),
-		RateLimit:    strOf(body, "rate_limit_codes"),
-		Keys:         keys,
-		// 防风控三态（-1 跟随全局 / 0 关 / 1 开）。
-		// 字段缺省时必须回 -1（跟随全局）而不是 0（强制关闭）：
-		// 普通源表单没有这两个控件，若按 0 写入，保存一次普通源就会
-		// 把它的行为从「跟随全局」改成「强制关」，与全局开关对不上。
-		SessionAffinity: triState(body, "session_affinity"),
-		KeyExclusive:    triState(body, "key_exclusive"),
-		// 三档冷却时长（秒）：0 = 跟随全局默认，>0 = 该源单独指定。
-		// 表单没填时 appInt 返回 0，正好落到「跟随全局」，不需要额外哨兵值。
-		KeyCooldownSec:    appInt(body, "key_cooldown_sec"),
-		QuotaCooldownSec:  appInt(body, "quota_cooldown_sec"),
-		CreditCooldownSec: appInt(body, "credit_cooldown_sec"),
-		// 额度冷却是否锁到刷新整点（1=是，0=用固定时长）
-		QuotaCooldownFollowReset: appInt(body, "quota_cooldown_follow_reset"),
-	})
+	// 字段映射、默认值与钳负见 sourceinput.go 的 parseSourceInput（用户端共用同一份）：
+	// 这里不再逐字段抄一遍，抄一次就多一处会分叉的默认值（Priority 就是这么分的）。
+	res := s.App.SaveUserSource(parseSourceInput(body, userID, sourceInputOpts{Admin: true}))
 	if res.Err != "" {
 		apiErr(w, res.Err, 400)
 		return
@@ -176,12 +134,6 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 		// 已有历史数据的老源不会走到这里（保存时不重复探），由调度器兜底。
 		s.App.ScheduleInputBudgetProbe(res.ID)
 	}
-	// warnings：别名与真名撞车这类「保存成功但不会生效」的提醒，
-	// 前端展示为提示而非错误（不阻断保存）。
-	out := map[string]any{"id": res.ID}
-	if len(res.Warnings) > 0 {
-		out["warnings"] = res.Warnings
-	}
-	apiOK(w, out)
+	apiSourceSaved(w, res)
 
 }

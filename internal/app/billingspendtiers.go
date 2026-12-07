@@ -95,11 +95,13 @@ func (a *App) SpendTiers(uid, level int, since string) (rows []SpendTierRow, tot
 		// 原价：用该源+模型的当前费率乘 token 反算（与 BillingSpendParts 同口径）。
 		// 这是「估算值」——历史费率变过会对不上，所以倍率按「本档」口径校准（见下）。
 		if price := a.BillingPrice(srcID, strOf(r, "model")); price != nil {
-			p := intOf(r, "p")
-			cached := minInt(p, maxInt(0, intOf(r, "cached")))
-			row.Base += (float64(maxInt(0, p-cached))*price.Input +
-				float64(cached)*price.Cached +
-				float64(maxInt(0, intOf(r, "o")))*price.Output) / float64(BillingTokensPerUnit)
+			// 算术与钳负走 splitCostParts（billing_part2.go 的唯一实现）：
+			// 与钱包消费分项、与 BillingCost 必须是同一条式子，否则
+			// 「三项之和 = 总额」「Base 与 Amount 同口径」这两条都保不住。
+			_, _, _, sum := splitCostParts(
+				BillingTokens{Prompt: intOf(r, "p"), Completion: intOf(r, "o"), Cached: intOf(r, "cached")},
+				price.Input, price.Cached, price.Output)
+			row.Base += sum / float64(BillingTokensPerUnit)
 		}
 	}
 

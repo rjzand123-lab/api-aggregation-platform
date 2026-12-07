@@ -17,6 +17,7 @@ import (
 	"aiapigo/internal/config"
 	"aiapigo/internal/httpsrv"
 	"aiapigo/internal/install"
+	"context"
 	"flag"
 	"log"
 	"net/http"
@@ -132,6 +133,8 @@ func main() {
 	// 调试开关初始状态：配置文件的 debug 段 或 后台落库的运行时开关
 	// （两者任一为真即视为调试开启，与 PHP debug_enabled() 语义一致）
 	httpsrv.SetDebug(a.Cfg.Debug || a.RuntimeDebugOn())
+	// app 包内的诊断日志（如会话粘性）也走同一个开关（缺陷 #9）。
+	app.SetDebug(a.Cfg.Debug || a.RuntimeDebugOn())
 	// 调试详情只给管理员：普通用户触发 5xx 不应看到内部函数名与行号。
 	// 同时登记站点根，让堆栈里的绝对路径裁成相对路径（不泄露部署目录）。
 	httpsrv.SetDebugAdminOnly(true)
@@ -159,7 +162,16 @@ func main() {
 	<-sig
 	log.Printf("收到退出信号，正在关闭…")
 	sched.Stop()
-	httpSrv.Close()
+	// 顺序很关键（缺陷 #1）：先停监听并等在途 handler 跑完——它们才会把
+	// 「日志 + 扣费」任务入队；再 drain 队列等全部落库；最后才关库。
+	// 早期直接 httpSrv.Close()+a.DB.Close()（都不等待）会丢掉在途扣费。
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	if err := httpSrv.Shutdown(ctx); err != nil {
+		// 超时仍有长连接（长 SSE）未结束：强制关闭，避免进程卡在退出上。
+		httpSrv.Close()
+	}
+	cancel()
+	a.CloseBillingQueue()
 	a.DB.Close()
 	a.Redis.Close()
 }

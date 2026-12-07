@@ -90,11 +90,19 @@ func (p *Pool) get() (*Client, error) {
 	}
 	p.mu.Unlock()
 
+	// 非阻塞快路径（缺陷 #6）：正常负载走这里，零计时器分配；
+	// 只有池满才进入带计时器的慢路径，且命中时 Stop 掉计时器。
 	select {
 	case p.sem <- struct{}{}:
-	case <-time.After(3 * time.Second):
-		p.recordFailure() // 池耗尽通常意味着所有连接都卡住（Redis 假死）
-		return nil, errors.New("redis: pool exhausted")
+	default:
+		t := time.NewTimer(3 * time.Second)
+		select {
+		case p.sem <- struct{}{}:
+			t.Stop()
+		case <-t.C:
+			p.recordFailure() // 池耗尽通常意味着所有连接都卡住（Redis 假死）
+			return nil, errors.New("redis: pool exhausted")
+		}
 	}
 	for {
 		p.mu.Lock()

@@ -119,13 +119,21 @@ func (a *App) RelayStateUpsert(sourceID int, accountKey string, fields map[strin
 
 // RelayStateGet 取单个账号状态；不存在返回默认值
 func (a *App) RelayStateGet(sourceID int, accountKey string) RelayState {
-	st := RelayStateDefaults(accountKey)
 	row, err := a.DB.QueryRow(
 		"SELECT * FROM relay_account_state WHERE source_id = ? AND account_key = ?",
 		sourceID, accountKey)
 	if err != nil || row == nil {
-		return st
+		return RelayStateDefaults(accountKey)
 	}
+	return relayStateFromRow(row, accountKey)
+}
+
+// relayStateFromRow 把一行 relay_account_state 映射成 RelayState（纯函数）。
+//
+// 抽出来供 RelayStateAll 复用：全表查询已经把整行读出来了，
+// 不能再对每行发一条点查（缺陷 #8 的 N+1）。
+func relayStateFromRow(row map[string]any, accountKey string) RelayState {
+	st := RelayStateDefaults(accountKey)
 	st.AccountKey = strOf(row, "account_key")
 	st.Protocol = strOf(row, "protocol")
 	st.CheckinEnabled = intOf(row, "checkin_enabled")
@@ -178,11 +186,11 @@ func (a *App) RelayStateAll() map[int]map[string]RelayState {
 	for _, row := range rows {
 		sid := intOf(row, "source_id")
 		key := strOf(row, "account_key")
-		st := a.RelayStateGet(sid, key)
 		if out[sid] == nil {
 			out[sid] = map[string]RelayState{}
 		}
-		out[sid][key] = st
+		// 直接用已读出的行构造，不再逐行点查（N+1 → 0 次额外查询）
+		out[sid][key] = relayStateFromRow(row, key)
 	}
 	return out
 }

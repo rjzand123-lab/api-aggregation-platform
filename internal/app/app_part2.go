@@ -15,6 +15,7 @@ func (a *App) CacheClear(kind string) {
 		a.l1.del("sources_enabled")
 		a.l1.delPrefix("sk:")
 		a.l1.delPrefix("auth:")
+		a.l1.delPrefix("user:")
 		return
 	}
 	switch kind {
@@ -35,6 +36,9 @@ func (a *App) CacheClear(kind string) {
 		}
 		a.l1.del("sources_enabled")
 		a.l1.delPrefix("auth:")
+		// 用户行缓存（见 usercache.go）：等级/开关/禁用变更后必须一并失效，
+		// 否则鉴权命中缓存会继续用旧 level/relay/rpm 判定（缺陷 #3）。
+		a.l1.delPrefix("user:")
 	default:
 		a.Redis.FlushDB()
 		a.l1.clear()

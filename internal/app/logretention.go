@@ -22,6 +22,7 @@ package app
 
 import (
 	"log"
+	"time"
 )
 
 // 日志保留期配置键（存 settings 表，管理员可在系统设置里改）
@@ -83,10 +84,24 @@ func (a *App) PurgeExpiredRequestLogs() int {
 	}
 	days := a.LogRetainDays()
 	cutoff := a.Now().AddDate(0, 0, -days).Format("2006-01-02 15:04:05")
-	affected, _, err := a.DB.Exec("DELETE FROM request_logs WHERE created_at < ?", cutoff)
-	if err != nil {
-		log.Printf("请求日志自动过期失败（保留 %d 天）：%v", days, err)
-		return 0
+	// 分批删除（缺陷 #7）：此前一次 DELETE 删掉整段保留期的全部行，单事务
+	// 几十万行会占着一个池连接跑几秒到几分钟，期间所有业务查询排队，还会
+	// 波及同 goroutine 上的关单/补发货。现在每批 3000 行、批间让出 200ms，
+	// 循环到删净；idx_created 让每批都走索引。
+	const batchSize = 3000
+	var affected int64
+	for {
+		n, _, err := a.DB.Exec(
+			"DELETE FROM request_logs WHERE created_at < ? ORDER BY id LIMIT ?", cutoff, batchSize)
+		if err != nil {
+			log.Printf("请求日志自动过期失败（保留 %d 天）：%v", days, err)
+			break
+		}
+		affected += n
+		if n < int64(batchSize) {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 	if affected <= 0 {
 		return 0

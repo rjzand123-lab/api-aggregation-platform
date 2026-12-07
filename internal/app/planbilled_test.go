@@ -37,3 +37,27 @@ func TestPlanBilledTokensExpensiveModelCostsMore(t *testing.T) {
 			flash, pro, float64(pro)/float64(flash))
 	}
 }
+
+// legacyTokenPlanTokens 2026-12-07 之前的旧口径（冻结在这里当参照）
+//
+// 实现（billingchannel.go 的 TokenPlanTokens）已收敛到 billing_tokens.go，
+// 这里照抄一份**故意的**：锚模型口径是 24 个在售包与全部历史包的额度标定
+// 依据，必须能随时逐 token 对照，否则「合并三份实现」就会悄悄改掉口径。
+func legacyTokenPlanTokens(u Usage) int64 {
+	if u.Prompt <= 0 && u.Completion <= 0 && u.Cached <= 0 {
+		return 0
+	}
+	cached := int64(u.Cached)
+	if cached < 0 {
+		cached = 0
+	}
+	uncached := int64(u.Prompt) - cached
+	if uncached < 0 {
+		uncached = 0
+	}
+	n := uncached + int64(u.Completion) + cached/tokenPlanCacheDivisor
+	if n < 0 {
+		return 0
+	}
+	return n
+}

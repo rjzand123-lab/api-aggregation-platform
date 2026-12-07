@@ -2,10 +2,11 @@
 package httpsrv
 
 import (
-	"strings"
-	"aiapigo/internal/app"
 	"encoding/json"
 	"net/http"
+	"strings"
+
+	"aiapigo/internal/app"
 )
 
 // userSourcesList 用户端源列表与模型列表
@@ -76,57 +77,14 @@ func (s *Server) userSourceManage(w http.ResponseWriter, r *http.Request, route 
 				return
 			}
 		}
-		keysIn, _ := body["keys"].([]any)
-		keys := make([]app.SourceKeyInput, 0, len(keysIn))
-		for _, k := range keysIn {
-			km, ok := k.(map[string]any)
-			if !ok {
-				continue
-			}
-			keys = append(keys, app.SourceKeyInput{
-				ID:      appInt(km, "id"),
-				Note:    strOf(km, "note"),
-				Value:   strOf(km, "key_value"),
-				Enabled: boolToIntVal(km["enabled"]),
-			})
-		}
-		models := toStringList(body["models"])
-		vision := toStringList(body["vision_models"])
-		modelMap := toStringMap(body["model_map"])
-		modelAliases := toStringMap(body["model_aliases"])
-		headers := toStringMap(body["extra_headers"])
-
-		res := s.App.SaveUserSource(app.SaveSourceInput{
-			ID:           appInt(body, "id"),
-			UserID:       uid,
-			Name:         strOf(body, "name"),
-			BaseURL:      strOf(body, "base_url"),
-			Protocol:     strOf(body, "protocol"),
-			BalanceURL:   strOf(body, "balance_url"),
-			Priority:     appInt(body, "priority"),
-			Status:       boolToIntVal(body["status"]),
-			UseProxy:     boolToIntVal(body["use_proxy"]),
-			Models:       models,
-			VisionModels: vision,
-			ModelMap:     modelMap,
-			ModelAliases: modelAliases,
-			ExtraHeaders: headers,
-			RateLimit:    strOf(body, "rate_limit_codes"),
-			Keys:         keys,
-			// 用户端表单没有会话粘性/密钥独占控件：必须保持库里原值，
-			// 不能让结构体零值（0=强制关闭）覆盖「跟随全局」。
-			PreserveFeatureFlags: true,
-		})
+		// 字段映射、默认值与钳负见 sourceinput.go 的 parseSourceInput（管理端共用同一份）。
+		// 用户端没有会话粘性/密钥独占控件：那边由 PreserveFeatureFlags 让写库层保持库中原值。
+		res := s.App.SaveUserSource(parseSourceInput(body, uid, sourceInputOpts{}))
 		if res.Err != "" {
 			apiErr(w, res.Err, 400)
 			return
 		}
-		// 别名撞车这类提醒：保存成功但别名不会生效，必须让用户看到
-		out := map[string]any{"id": res.ID}
-		if len(res.Warnings) > 0 {
-			out["warnings"] = res.Warnings
-		}
-		apiOK(w, out)
+		apiSourceSaved(w, res)
 
 	case "source_toggle":
 		msg := s.App.ToggleUserSource(appInt(body, "id"), uid, boolToIntVal(body["status"]))

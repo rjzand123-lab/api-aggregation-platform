@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"aiapigo/internal/app/usergrant"
 )
 
 // TestUncoveredUnitsKeepsRatio 换算必须**保住比例**（审查 #4 的核心）
@@ -88,6 +90,94 @@ func TestInsufficientBalanceErrorReadable(t *testing.T) {
 	for _, want := range []string{"余额不足", "5", "1", "4"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("错误文案缺少 %q：%s", want, msg)
+		}
+	}
+}
+
+// TestPlanTokensAnchorMatchesLegacySweep 锚模型倍率 1/1/1 时逐 token 与旧口径相同
+//
+// ## 为什么是 sweep 而不是一个用例
+//
+// 原来的 planbilled_test.go 只测了 a==nil / model=="" 这条**短路**分支，
+// 真正走 CrossModelMultiplier 的路径一次都没被执行过（那条路径上逐项
+// round、缓存整除都是新的），等于没测。这里覆盖正常域（三项非负、命中不超
+// 输入）的整片组合，把「合并实现不得改口径」钉死。
+//
+// 脏数据（负 Completion、Cached > Prompt）上的**有意差异**见下一个测试。
+func TestPlanTokensAnchorMatchesLegacySweep(t *testing.T) {
+	anchor := usergrant.PartMultiplier{Hit: 1, Miss: 1, Out: 1}
+	prompts := []int{0, 1, 9, 10, 11, 99, 100, 1500, 28500, 30000, 930000, 1 << 20}
+	for _, prompt := range prompts {
+		// 含 >100% 的「命中超过输入」（Anthropic 形状的源就是这种形态），
+		// 旧口径在那里只把未命中钳 0，合并实现必须一致。
+		for _, hitPct := range []int{0, 1, 50, 90, 93, 99, 100, 150, 500} {
+			cached := prompt * hitPct / 100
+			for _, completion := range []int{0, 1, 9, 10, 150, 10000} {
+				u := Usage{Prompt: prompt, Completion: completion, Cached: cached}
+				want := legacyTokenPlanTokens(u)
+				if got := PlanTokens(u, anchor); got != want {
+					t.Fatalf("锚模型口径变了：u=%+v old=%d new=%d", u, want, got)
+				}
+				// 两个便捷入口必须与唯一实现一致（防止有人再写第三份）
+				if got := TokenPlanTokens(u); got != want {
+					t.Fatalf("TokenPlanTokens 与 PlanTokens 不一致：u=%+v old=%d got=%d", u, want, got)
+				}
+				// 真实链路：锚模型走 CrossModelMultiplier 的特判（不查库）
+				if got := planBilledTokens(u, &App{}, 0, "deepseek-flash"); got != want {
+					t.Fatalf("planBilledTokens 锚模型不一致：u=%+v old=%d got=%d", u, want, got)
+				}
+			}
+		}
+	}
+}
+
+// TestPlanTokensDirtyInputChargesInsteadOfGivingAway 脏数据不得变成整笔免单
+//
+// ## 与旧口径的有意差异（2026-12-07 收敛时确认）
+//
+//	输入 Prompt=100 / Completion=-200
+//	  旧 TokenPlanTokens  100 - 200 + 0 = -100 → 钳成 0（这通调用白送）
+//	  现在                completion 按 0，收未命中的 100
+//
+// 方向是 fail-closed：负 token 只可能是脏数据（回滚/校正/上游改字段），
+// 而旧行为把整笔计费抹成 0，等于给脏数据开了一道免单后门。钱的路径
+// （BillingCost）本来就是逐项钳负的，现在两边同口径。
+func TestPlanTokensDirtyInputChargesInsteadOfGivingAway(t *testing.T) {
+	u := Usage{Prompt: 100, Completion: -200, Cached: 0}
+	if got := PlanTokens(u, usergrant.PartMultiplier{Hit: 1, Miss: 1, Out: 1}); got != 100 {
+		t.Fatalf("负输出不得冲掉未命中部分的计费：got=%d want=100", got)
+	}
+	if old := legacyTokenPlanTokens(u); old != 0 {
+		t.Fatalf("旧口径的参照值应为 0（记录差异用），实际 %d", old)
+	}
+	// Cached > Prompt：命中量**不**钳到 prompt（旧口径如此，且有测试钉住；
+	// Anthropic 形状的源本来就把 cache 单独计），只有未命中钳到 0。
+	u = Usage{Prompt: 10, Completion: 0, Cached: 100}
+	if got := SplitUsage(u); got.Hit != 100 || got.Miss != 0 {
+		t.Fatalf("Cached > Prompt 应保留命中量、未命中归零，实际 %+v", got)
+	}
+	if got := TokenPlanTokens(u); got != 10 {
+		t.Fatalf("应记 100/10=10（与旧口径相同），实际 %d", got)
+	}
+}
+
+// TestSplitUsageClampsPrompt 负输入量按 0，且三项都非负
+func TestSplitUsageClampsPrompt(t *testing.T) {
+	cases := []struct {
+		name string
+		in   Usage
+		want usergrant.PartUsage
+	}{
+		{"全负", Usage{Prompt: -100, Completion: -100, Cached: -100}, usergrant.PartUsage{}},
+		{"负输入但输出为正", Usage{Prompt: -5, Completion: 7, Cached: 0}, usergrant.PartUsage{Out: 7}},
+		{"负缓存", Usage{Prompt: 100, Completion: 0, Cached: -9}, usergrant.PartUsage{Miss: 100}},
+		// 命中超输入：命中量保留（旧口径 + 有测试钉住），只把未命中钳 0
+		{"命中超输入", Usage{Prompt: 100, Completion: 0, Cached: 250}, usergrant.PartUsage{Hit: 250}},
+		{"正常", Usage{Prompt: 100, Completion: 10, Cached: 90}, usergrant.PartUsage{Hit: 90, Miss: 10, Out: 10}},
+	}
+	for _, c := range cases {
+		if got := SplitUsage(c.in); got != c.want {
+			t.Errorf("%s: SplitUsage(%+v)=%+v want %+v", c.name, c.in, got, c.want)
 		}
 	}
 }

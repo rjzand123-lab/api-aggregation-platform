@@ -1,0 +1,75 @@
+// 安装向导的只读动作：status（状态与默认值）与 check（环境检查）。
+//
+// 从 installserver.go 拆出（按职责：这两个动作不写安装锁、不建库）。
+// 唯一的写盘副作用来自 check → install.CheckEnv → EnsureEncKey：
+// 加密密钥缺失时会**生成**它，这是检查项本身的要求（否则安装必然缺密钥）。
+package httpsrv
+
+import (
+	"net/http"
+
+	"aiapigo/internal/install"
+)
+
+// status 返回安装状态与默认参数，供页面初始化
+//
+// migration_marked 一并返回：从 PHP 站迁移过来的库带 install/.migrated 标记，
+// 前端据此提示「复用已有库」而不是「全新安装」。
+func (s *InstallServer) status(w http.ResponseWriter, r *http.Request) {
+	st := install.Detect(s.root)
+	d := install.DefaultDBParams()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true,
+		"data": map[string]any{
+			"installed":        st.Installed,
+			"config_exists":    st.ConfigExists,
+			"migration_marked": st.MigrationMarked,
+			"defaults": map[string]any{
+				"host":         d.Host,
+				"port":         d.Port,
+				"redis_host":   d.RedisHost,
+				"redis_port":   d.RedisPort,
+				"redis_prefix": d.RedisPrefix,
+			},
+		},
+	})
+}
+
+// check 环境检查：目录可写、加密密钥、MySQL/Redis 连通性
+//
+// 先 Normalize 再探测：Normalize 会把「库名为空 / 含非法字符 / 端口越界」
+// 变成一条可读的 400，而不是让它们伪装成「连不上数据库」。
+// 早期两份实现里有一版在库名/账号为空时跳过数据库探测（skipDB），
+// 这个分支已被 Normalize 的显式报错取代——少一条路径，报错还更准。
+func (s *InstallServer) check(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "只支持 POST"})
+		return
+	}
+	body, err := decodeJSONBody(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求体必须是合法 JSON"})
+		return
+	}
+	p := installParamsFromBody(body)
+	if err := p.Normalize(); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+
+	items := install.CheckEnv(s.root, p, false)
+	canInstall := true
+	out := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		if it.Required && !it.OK {
+			canInstall = false
+		}
+		out = append(out, map[string]any{
+			"name": it.Name, "ok": it.OK, "detail": it.Detail, "required": it.Required,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":   true,
+		"data": map[string]any{"can_install": canInstall, "checks": out},
+	})
+}

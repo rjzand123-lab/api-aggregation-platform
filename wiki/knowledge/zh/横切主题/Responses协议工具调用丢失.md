@@ -103,3 +103,4 @@ response.output_item.done             {item:{type:"function_call", arguments:"{.
 ## 复核记录
 
 - 2026-12-07：`internal/app/response_part3.go，但卡片本身未更新` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
+- 2026-12-07：`internal/app/response_part2.go，但卡片本身未更新` —— 删除零引用符号/订正注释；本卡结论已按代码复核。

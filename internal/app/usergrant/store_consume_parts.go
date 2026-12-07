@@ -52,7 +52,7 @@ import (
 // ## 为什么 singleNeed 必须由调用方传入
 //
 // 本包不能 import app（循环依赖），而旧口径的公式属于 app 层
-// （billingchannel.go 的 TokenPlanTokens）。在本包内重写一遍是重复实现，
+// （billing_tokens.go 的 PlanTokens）。在本包内重写一遍是重复实现，
 // 两处迟早漂移 —— 一旦漂移，历史包的扣减速度就会在无人察觉的情况下变掉。
 //
 // 所以本包只回答「这个数怎么分配到历史包」，不回答「这个数怎么算出来」。

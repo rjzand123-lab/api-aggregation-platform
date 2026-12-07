@@ -195,7 +195,9 @@ func (a *App) resolveUserInto(row map[string]any) {
 		row["user"] = nil // 超级密钥
 		return
 	}
-	user, err := a.UserByID(*uid)
+	// 走用户行缓存（见 usercache.go）：鉴权缓存命中时这里也命中，
+	// 从而跳过「每个 /v1 请求一次 SELECT users」的往返（缺陷 #3）。
+	user, err := a.UserByIDCached(*uid)
 	if err != nil || user == nil {
 		// 用户不存在/禁用 → 密钥失效
 		for k := range row {

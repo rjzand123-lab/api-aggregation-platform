@@ -49,7 +49,7 @@ import (
 // FreeDailyTokens 免费用户每日免费额度（1000 万 token）
 //
 // 单位与额度包一致：TokenPlanTokens 折算后的「计费 token」
-// （输入 + 输出 + 缓存/10，见 billingchannel.go）。
+// （未命中 + 输出 + 缓存/10，见 billing_tokens.go 的 PlanTokens）。
 //
 // 为什么是 1000 万：按真实画像（缓存命中 96.4%、输出占 0.5%），
 // 1000 万「计费 token」约等于 3000-4000 万原始 token 的日常使用量，

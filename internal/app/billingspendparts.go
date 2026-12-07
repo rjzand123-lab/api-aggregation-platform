@@ -43,16 +43,18 @@ func (a *App) BillingSpendPartsTriple(uid int, todayStart, monthStart string, to
 		if price == nil {
 			continue
 		}
-		in := price.Input / float64(BillingTokensPerUnit)
-		hitRate := price.Cached / float64(BillingTokensPerUnit)
-		outRate := price.Output / float64(BillingTokensPerUnit)
-
-		// 三套 (p, cached, o) 分别累加
+		// 三套 (p, cached, o) 分别累加。
+		//
+		// 拆分与钳负一律走 splitCostParts（billing_part2.go 的唯一实现）：
+		// 这里原来自带一份钳法，prompt 为负时会算出负的命中金额，三项之和
+		// 小于流水总额，随后的等比校准把差额摊回三项 —— 三个分项全错。
 		add := func(dst *[3]float64, p, cached, o int) {
-			c := minInt(p, maxInt(0, cached))
-			dst[0] += float64(maxInt(0, p-c)) * in
-			dst[1] += float64(c) * hitRate
-			dst[2] += float64(maxInt(0, o)) * outRate
+			miss, hit, out, _ := splitCostParts(
+				BillingTokens{Prompt: p, Completion: o, Cached: cached},
+				price.Input, price.Cached, price.Output)
+			dst[0] += miss / float64(BillingTokensPerUnit)
+			dst[1] += hit / float64(BillingTokensPerUnit)
+			dst[2] += out / float64(BillingTokensPerUnit)
 		}
 		add(&all, intOf(r, "p_all"), intOf(r, "c_all"), intOf(r, "o_all"))
 		add(&today, intOf(r, "p_today"), intOf(r, "c_today"), intOf(r, "o_today"))

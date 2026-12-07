@@ -13,38 +13,16 @@
 // 扣减量），所以本文件算的 total 也必须用同一口径，否则
 // settleUncoveredTokens 里的 ratio = leftover/total 会失真 ——
 // 那是「按比例把未覆盖部分转余额」的唯一依据，比例错了就是金额错。
+//
+// ## 用量拆分在哪
+//
+// 三项拆分与钳负已收敛到 billing_tokens.go 的 SplitUsage（2026-12-07 审查 #1）：
+// 本文件只拿拆分结果去扣，不再自己钳一遍 —— 扣包与扣钱必须同一套钳法。
 package app
 
 import (
 	"aiapigo/internal/app/usergrant"
 )
-
-// planPartUsage 把一次调用的原始用量拆成三项（折算**前**的真实量）
-//
-// 与 TokenPlanTokens / BillingCost 同源：Prompt 已包含 Cached，所以
-// 未命中 = Prompt - Cached，不能拿 Prompt 当未命中再去加 Cached。
-//
-// 三处钳负都是必要的：上游改字段口径时会出现 Cached > Prompt、或负 token，
-// 不钳会算出负的未命中量，把额度「倒赚」回去。
-func planPartUsage(u Usage) usergrant.PartUsage {
-	prompt := int64(u.Prompt)
-	if prompt < 0 {
-		prompt = 0
-	}
-	cached := int64(u.Cached)
-	if cached < 0 {
-		cached = 0
-	}
-	if cached > prompt {
-		// 脏数据：命中量不可能超过输入总量，按全命中处理（未命中归零）
-		cached = prompt
-	}
-	out := int64(u.Completion)
-	if out < 0 {
-		out = 0
-	}
-	return usergrant.PartUsage{Hit: cached, Miss: prompt - cached, Out: out}
-}
 
 // planHasPartBatch 该用户手上是否有「分项模式」的额度包
 //
@@ -147,7 +125,7 @@ func (a *App) grantConsumePartsResult(userID int, u usergrant.PartUsage,
 // 金额加权量纲（见 usergrant/store_consume_parts.go 的推导），无需换算。
 func (a *App) consumeTokenPlanParts(c *Client, userID int, tokens Usage, sourceID int,
 	charged float64, model string, requestLogID int64, stream bool, tier int) error {
-	raw := planPartUsage(tokens)
+	raw := SplitUsage(tokens)
 	// 锚模型由 CrossModelMultiplier 特判成 1/1/1（不做除法），
 	// 这里传的就是真实的 PartMultiplier，不要自己拼 1/1/1 ——
 	// 否则非锚模型会被按 1:1 扣，等于白送额度。

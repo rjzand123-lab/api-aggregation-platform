@@ -131,16 +131,45 @@ type BillingTokens struct {
 	Cached     int
 }
 
+// splitCostParts 一次用量按三档单价拆成三项金额 —— 这条算术全仓唯一实现
+//
+// 输入是**可能脏**的 token 三元组（回滚/校正流水、上游改字段都会给出负值）
+// 与三档单价（元/百万 token）；输出三项金额及它们的合计，量纲是
+// 「token × 元/百万 token」，调用方自己除 BillingTokensPerUnit 换成元。
+//
+// ## 钳负只在这里做（2026-12-07 审查 #2）
+//
+// 同一条「未命中×输入价 + 命中×缓存价 + 输出×输出价」原本有四份实现，
+// 钳法已经分叉：其中两份先算 cached = min(prompt, max(0, cached))，另有一份
+// 拿未钳的 cached 直接乘缓存价。prompt 为负时那份会算出**负的命中金额**，
+// 于是三项之和小于流水总额，等比校准再把差额摊回三项 —— 用户看到的三个
+// 分项全是错的。现在四份都调这里：
+//
+//	prompt < 0      按 0（负输入量不存在）
+//	cached < 0      按 0
+//	cached > prompt 钳到 prompt（命中不可能超过输入总量）
+//	completion < 0  按 0（负输出不得变成负金额）
+//
+// 扣减侧（billing_tokens.go 的 SplitUsage）用的是同一套钳法 —— 一个数
+// 算两份时，钳法不一致就等于两份数不一样。
+func splitCostParts(t BillingTokens, inRate, hitRate, outRate float64) (miss, hit, out, sum float64) {
+	prompt := maxInt(0, t.Prompt)
+	cached := minInt(prompt, maxInt(0, t.Cached))
+	output := maxInt(0, t.Completion)
+	miss = float64(prompt-cached) * inRate
+	hit = float64(cached) * hitRate
+	out = float64(output) * outRate
+	return miss, hit, out, miss + hit + out
+}
+
 // BillingCost 按 token 计价（输入不含命中缓存部分，缓存走 cached 单价）
+//
+// 算术与钳负见 splitCostParts；这里只把量纲换成元并保留 6 位小数
+// （分以下的第三、四位），与流水表 amount 的精度一致。
 func BillingCost(p *PriceRule, t BillingTokens) float64 {
 	if p == nil {
 		return 0
 	}
-	prompt := maxInt(0, t.Prompt)
-	output := maxInt(0, t.Completion)
-	cached := minInt(prompt, maxInt(0, t.Cached))
-	gross := float64(prompt-cached)*p.Input +
-		float64(cached)*p.Cached +
-		float64(output)*p.Output
+	_, _, _, gross := splitCostParts(t, p.Input, p.Cached, p.Output)
 	return roundTo(gross/float64(BillingTokensPerUnit), 6)
 }

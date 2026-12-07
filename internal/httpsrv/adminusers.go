@@ -202,6 +202,8 @@ func (s *Server) adminUsersUserSetRelayEnabled(w http.ResponseWriter, r *http.Re
 		apiErr(w, "用户不存在", 400)
 		return
 	}
+	// relay_enabled 存在用户行缓存里，改开关必须清缓存即时生效（缺陷 #3）。
+	s.App.CacheClear("keys")
 	apiOK(w, map[string]any{
 		"id": uid, "relay_enabled": enabled, "relay_protocols": protos,
 	})
@@ -231,5 +233,8 @@ func (s *Server) adminUsersUserSetLevel(w http.ResponseWriter, r *http.Request) 
 		apiErr(w, "用户不存在", 400)
 		return
 	}
+	// 用户行缓存（user:<id>）里存着旧 level，鉴权会据此算档位/权限，
+	// 不清的话改等级要等 5s TTL 才生效（缺陷 #3 的失效点补齐）。
+	s.App.CacheClear("keys")
 	apiOK(w, map[string]any{"level": level})
 }

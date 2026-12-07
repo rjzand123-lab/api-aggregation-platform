@@ -163,5 +163,7 @@ func (s *Server) adminSettingsDebugSet(w http.ResponseWriter, r *http.Request) {
 	// 立即同步到请求处理层：否则「点了开关但仍看不到原始错误」，
 	// 管理员会以为开关没生效（必须重启才生效在后台是不可接受的）
 	SetDebug(on || s.App.Cfg.Debug)
+	// 同步到 app 包内的诊断日志开关（缺陷 #9），两处状态保持一致。
+	app.SetDebug(on || s.App.Cfg.Debug)
 	apiOK(w, map[string]any{"runtime_on": on})
 }
