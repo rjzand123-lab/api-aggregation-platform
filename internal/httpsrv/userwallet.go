@@ -17,10 +17,29 @@ package httpsrv
 import (
 	"strconv"
 	"strings"
+	"time"
 )
 
 // walletPerPage 钱包流水分页大小（与 PHP 侧 $per = 20 一致）
 const walletPerPage = 20
+
+// walletAggTTL 钱包页「历史累计聚合」的进程内缓存时长（2026-12-07 性能治理）
+//
+// ## 为什么只缓存聚合、不缓存余额
+//
+// walletSpent 的 12 个 SUM（实测 116ms）+ BillingSpendPartsTriple 的
+// GROUP BY（184ms）合计约 300ms，对一次「打开钱包页」偏重；而它们统计的是
+// **历史累计**消费，30 秒的陈旧对用户没有任何可感知影响。
+//
+// 但 balance/granted/topped_up 来自 BillingWallet，必须保持实时：用户刚充值
+// 完或刚扣完费就要看到准确数字，这两类值一旦被缓存，页面会显示「钱没到账」，
+// 比慢 300ms 严重得多。所以缓存边界严格画在 spent/spend_tiers 上，
+// 见 walletPayload 里两处 L1Get/L1Set 的调用点。
+//
+// 30 秒的取舍：同一用户连续刷新/切 mode 都命中缓存；正常浏览间隔远超 30 秒，
+// 不会出现「看着旧数」的观感问题。也不做主动失效——累计值没有「写路径」，
+// 只有新消费产生，让它自然过期最省事，且不会因为漏删键而长期陈旧。
+const walletAggTTL = 30 * time.Second
 
 // walletPayload 组装 route=wallet 的响应数据
 //
@@ -32,7 +51,7 @@ func (s *Server) walletPayload(uid int, mode string, page int) (map[string]any, 
 	todayStart := now.Format("2006-01-02") + " 00:00:00"
 	monthStart := now.Format("2006-01") + "-01 00:00:00"
 
-	spent, err := s.walletSpent(uid, todayStart, monthStart)
+	spent, err := s.walletSpentCached(uid, todayStart, monthStart)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +69,9 @@ func (s *Server) walletPayload(uid int, mode string, page int) (map[string]any, 
 
 	// 消费去向：按源档位拆分，回答「钱花在哪一档、有没有跨档加价」。
 	// 组装细节见 userwallettier.go（本文件只负责把它挂进响应）。
-	out["spend_tiers"] = s.walletSpendTiers(uid, todayStart, monthStart)
+	//
+	// 与 spent 一样是历史累计聚合，同样走 30 秒进程内缓存（键见 walletAggTTL 注释）。
+	out["spend_tiers"] = s.walletSpendTiersCached(uid, todayStart, monthStart)
 
 	if mode != "detail" {
 		days, page2, pages, err := s.walletDays(uid, page)
@@ -69,6 +90,29 @@ func (s *Server) walletPayload(uid int, mode string, page int) (map[string]any, 
 	out["logs"] = logs
 	out["page"], out["pages"] = page2, pages
 	return out, nil
+}
+
+// walletSpentCached 带 30 秒进程内缓存的 walletSpent
+//
+// 键只含 uid，不含 todayStart/monthStart：缓存时长 30 秒，跨天/跨月时那 30 秒
+// 里「今日/本月」仍是按上一刻的时间边界算出来的，而金额本身是累计值——
+// 把时间边界拼进键会按秒产生新键（同一用户切 mode 也命中不了），
+// 白白把缓存打散，收益归零。代价是跨零点后最多 30 秒的「今日」口径滞后，
+// 对展示型数据可以接受。
+func (s *Server) walletSpentCached(uid int, todayStart, monthStart string) (map[string]any, error) {
+	key := "wallet:spent:" + strconv.Itoa(uid)
+	if v, ok := s.App.L1Get(key); ok {
+		if m, ok := v.(map[string]any); ok {
+			return m, nil
+		}
+	}
+	m, err := s.walletSpent(uid, todayStart, monthStart)
+	if err != nil {
+		// 失败不写缓存：一次数据库抖动不该把错误态钉住 30 秒
+		return nil, err
+	}
+	s.App.L1Set(key, m, walletAggTTL)
+	return m, nil
 }
 
 // walletSpent 消费统计：金额三项 + 分项拆额 + token 合计

@@ -117,35 +117,62 @@
 
   async function load() {
     view.innerHTML = '<div class="shop-empty">加载中…</div>';
-    let list;
-    try {
-      const d = await Api.call('/api/user.php?route=products_public');
-      list = (d && d.items) || [];
-    } catch (e) {
-      showError('商品加载失败：' + errMsg(e), false);
+
+    // 三段数据并发拉（2026-12-07 性能治理）。
+    //
+    // 原先 products_public → wallet → plan_pricing 是串行 await：三个 RTT
+    // 叠起来，手机网络上光排队就多出 200ms 以上，而三者**互不依赖**——
+    // 商品列表不参与余额计算，定价基准也不依赖商品数据。并发后总耗时≈最慢
+    // 的那一个，而不是三者之和。
+    //
+    // 降级语义必须逐段保留，所以用一个 catch 把各段失败收敛成「该段自己的
+    // 返回值」，而不是 Promise.all 直接整体 reject：
+    //   - 商品失败是致命的（页面上没有东西可买），由下面的 if 判空后走
+    //     「商品加载失败」文案并 return，不能落到渲染段；
+    //   - 余额失败**不影响商品展示**（余额只是辅助信息，整页因它空白是最差
+    //     的降级），失败即 null，渲染时余额条不显示；
+    //   - 定价基准失败不抛错（ShopPlanNote.preload 内部已 catch 并降级成
+    //     「换算依据加载中」），所以这里不用额外兜底。
+    //
+    // 用 .catch 把失败包成 { ok:false } 而不是让 Promise.all 短路：短路会让
+    // 另外两个已经发出的请求结果被丢掉，也就分不清「商品失败」还是「余额
+    // 失败」，失败文案会张冠李戴。
+    const pick = p => p.then(v => ({ ok: true, v }), e => ({ ok: false, e }));
+    // 定价基准的请求与商品/余额同时发出，但**等结果**要放在渲染前（见下方
+    // await planP）：不 await 会先渲染「换算依据加载中」再跳成真实数字。
+    const planP = (window.ShopPlanNote && window.ShopPlanNote.preload)
+      ? window.ShopPlanNote.preload()
+      : Promise.resolve(false);
+    const [rProd, rWal] = await Promise.all([
+      pick(Api.call('/api/user.php?route=products_public')),
+      pick(Api.call('/api/user.php?route=wallet')),
+    ]);
+
+    if (!rProd.ok) {
+      showError('商品加载失败：' + errMsg(rProd.e), false);
       return;
     }
-    allItems = list;
+    const d = rProd.v;
+    allItems = (d && d.items) || [];
 
-    // 余额单独拉且**失败不影响商品展示**：能不能买到是主信息，
-    // 余额只是辅助。整页因为余额接口失败而空白是最差的降级。
     let wallet = null;
-    try {
-      const w = await Api.call('/api/user.php?route=wallet');
+    if (rWal.ok) {
+      const w = rWal.v;
       wallet = w && typeof w.balance !== 'undefined' ? w.balance : null;
-    } catch (e) { wallet = null; }
-
-    // 定价基准须在渲染前拿到，详见 ShopPlanNote.preload（不 await 会闪一下）。
-    // 失败不抛错（preload 内部已 catch），所以不需要额外兜底。
-    if (window.ShopPlanNote && window.ShopPlanNote.preload) await window.ShopPlanNote.preload();
+    }
 
     // 渲染段整体兜底（2026-12-06）：markFeatured / groupByTab / cardHTML /
     // ShopPlanNote.cardHTML 全部依赖商品字段的形状（token_limit、tier_mask…），
     // 任一字段异常都会冒到 load()，而 load() 是 IIFE 里裸调用的、没人接 →
     // 「加载中…」永久留在页面上。
     //
-    // 不包住整个 load：取数据那两段已有各自的 try/catch，且失败文案不同
-    // （「商品加载失败」/ 静默降级），混在一起会让用户分不清是网络还是页面问题。
+    // 不包住整个 load：取数据那两段各自已有失败收敛（pick()），且失败文案
+    // 不同（「商品加载失败」/ 静默降级），混在一起会让用户分不清是网络还是
+    // 页面本身的问题。
+    // 渲染前等基准到达（preload 内部已 catch，失败只会降级成「加载中」文案，
+    // 不会抛到这里）。这一步与上面两个请求是并发发出的，不额外占用一个 RTT。
+    await planP;
+
     try {
       S.markFeatured(allItems);
       groups = S.groupByTab(allItems);

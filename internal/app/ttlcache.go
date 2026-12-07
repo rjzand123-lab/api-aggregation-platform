@@ -121,3 +121,30 @@ func (c *ttlCache) clear() {
 
 // negSentinel 表示「缓存了否定结果」
 type negSentinel struct{}
+
+// L1Get / L1Set 供包外（httpsrv 的展示层聚合）复用同一个进程内缓存。
+//
+// ## 为什么必须复用 a.l1，而不是在 httpsrv 里再建一个 map
+//
+// 复用后这些键自动获得两件本来就该有的行为：
+//   - CacheClear("all") 的 a.l1.clear() 会一并清掉，管理员「清缓存」时
+//     钱包页的旧聚合不会继续挂着；
+//   - 容量上限与过期清扫共用一套（见文件头），不必再写一份淘汰逻辑。
+//
+// 只暴露「读/写一个值」，不暴露 del/delPrefix：展示层缓存只靠 TTL 收敛，
+// 没有写路径需要主动失效它（钱包聚合本来就是秒级允许陈旧的量）。
+// a 为 nil 时安全降级为「无缓存」，与其它 l1 调用点的判空习惯一致。
+func (a *App) L1Get(key string) (any, bool) {
+	if a == nil || a.l1 == nil {
+		return nil, false
+	}
+	return a.l1.get(key)
+}
+
+// L1Set 写入进程内缓存，ttl<=0 视为不缓存（调用方自己算出的时长）
+func (a *App) L1Set(key string, val any, ttl time.Duration) {
+	if a == nil || a.l1 == nil || ttl <= 0 {
+		return
+	}
+	a.l1.set(key, val, ttl)
+}

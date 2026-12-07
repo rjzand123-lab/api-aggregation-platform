@@ -7,7 +7,11 @@
 // internal/httpsrv/userwallet.go（响应组装调用点）。
 package httpsrv
 
-import "aiapigo/internal/app"
+import (
+	"strconv"
+
+	"aiapigo/internal/app"
+)
 
 // walletSpendTiers 组装「消费去向」区块的数据
 //
@@ -28,6 +32,28 @@ func (s *Server) walletSpendTiers(uid int, todayStart, monthStart string) map[st
 		"month_cross":  monthCross,
 		"factor_table": app.CrossTierFactorTable(),
 	}
+}
+
+// walletSpendTiersCached 带 30 秒进程内缓存的 walletSpendTiers
+//
+// 与 walletSpent 同源：两者都是 balance_logs 的历史累计聚合，秒级变化对展示
+// 没有意义，而 SpendTiers 每个时间段都要按 (source_id, model) 聚合一遍
+// （实测 184ms 那条 GROUP BY 就是它）。缓存键、TTL 与「为什么不缓余额」
+// 的理由统一见 walletAggTTL（userwallet.go）。
+//
+// 为什么不把缓存写进 walletSpendTiers 本身：那个函数是纯组装（读等级 + 两次
+// SpendTiers），保持无副作用更容易在别处复用；缓存作为装饰器单独一层，
+// 命中/回源的路径一眼可读。
+func (s *Server) walletSpendTiersCached(uid int, todayStart, monthStart string) map[string]any {
+	key := "wallet:tiers:" + strconv.Itoa(uid)
+	if v, ok := s.App.L1Get(key); ok {
+		if m, ok := v.(map[string]any); ok {
+			return m
+		}
+	}
+	m := s.walletSpendTiers(uid, todayStart, monthStart)
+	s.App.L1Set(key, m, walletAggTTL)
+	return m
 }
 
 // walletUserLevel 该用户**跨档倍率的基准档位**（0..3），读不到按 0 处理。
