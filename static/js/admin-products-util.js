@@ -101,12 +101,15 @@ window.AdminProductsUtil = (() => {
       '<div class="ff"><input type="number" name="' + name + '" min="0" step="1"'
       + ' value="' + v(val) + '" placeholder=" ">'
       + '<label>' + label + '</label></div>';
-    return '<label style="margin-top:10px;">分项额度（可选，口径 90% / 8.5% / 1.5%）</label>'
+    return '<label style="margin-top:10px;">分项额度（<b>已停用</b>，留空即可）</label>'
       + one('tokens_hit', '缓存命中输入额度', d.tokens_hit)
       + one('tokens_miss', '缓存未命中输入额度', d.tokens_miss)
       + one('tokens_out', '输出额度', d.tokens_out)
-      + '<p class="ff-hint">三项全 0 = 历史商品（只按 token 总额度、旧口径扣减）；'
-      + '三项都填才走分项扣减。三项之和会覆盖上面的 token 总额度。</p>';
+      + '<p class="ff-hint"><b>新建商品请全部留空</b>：2026-12-07 起包改为'
+      + '单一合计池，只按上面的 token 总额度扣，合计扣完才停。'
+      + '三项填了会走已停用的分项扣减（任一项用完即停），'
+      + '会让重度缓存用户「还有额度却不能用」。'
+      + '此处仅用于修正改造前遗留的分项商品。</p>';
   }
 
   /** token 数量按「万/亿」压缩，避免 44205987 这种长串占满表格一列 */

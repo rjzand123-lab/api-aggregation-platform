@@ -1,0 +1,168 @@
+---
+kind: cross_cutting
+name: Token Plan 单一合计池扣减
+category: cross_cutting
+scope:
+    - 'internal/app/usergrant/**'
+    - 'internal/app/planmultiplier*.go'
+    - 'internal/app/migrate_grant_parts.go'
+source_files:
+    - internal/app/billing_uncovered.go
+    - internal/app/planmultiplier_parts.go
+    - internal/app/migrate_grant_parts.go
+    - internal/app/usergrant/grant_parts.go
+    - internal/app/usergrant/grant_parts_remain.go
+    - internal/app/usergrant/grant_exhaust.go
+    - internal/app/usergrant/grant_exhaust_count.go
+    - internal/app/usergrant/grantset_agg.go
+    - internal/app/usergrant/store_consume_parts.go
+    - internal/app/usergrant/store_consume_parts_single.go
+    - internal/app/usergrant/store_consume_parts_alloc.go
+    - internal/app/usergrant/store_consume_parts_order.go
+    - internal/app/usergrant/store_part2.go
+    - internal/app/usergrant/part_usage.go
+    - internal/app/partexhaust_policy.go
+    - internal/app/partexhaust_count.go
+    - internal/app/product_parts.go
+---
+
+## Token Plan 单一合计池扣减（2026-12-07 定稿）
+
+> **本卡原名「Token Plan 分项额度扣减」，2026-12-07 改名。**
+> 名字变了不是口径微调，是**产品规则反转**：2026-12-06 上的「三项独立扣减」
+> 已被需求方否决，24 个包全部改回单一合计池。下面先写现在怎么跑，再写
+> 为什么推翻，最后写分项机制为什么还留在代码里。
+
+### 现在怎么跑（一句话）
+
+额度包只有一个 `token_limit`，扣的是**计费 token**（未命中 + 输出 + 缓存/10），
+**合计扣完才停**。三项额度列（`tokens_hit/miss/out`）对 24 个在售包全是 0。
+
+代码路径：
+
+```
+usergrant.Grant.HasParts() == false        ← 三项额度全 0 即判为单列包
+  → ConsumeParts 内部 takeSingle（混合持有时）
+    或 consumeTokenPlan 直接走 GrantConsumeTierResult（只有单列包时）
+  → 扣减量统一来自 app.TokenPlanTokens(u)
+  → Exhausted(): TokenUsed >= TokenLimit
+```
+
+判据在 `internal/app/usergrant/grant_parts.go:80`（`HasParts`），
+用尽判定在 `internal/app/usergrant/grant_exhaust.go:163`（`Exhausted`）。
+两者都**只看额度列、不看已用列**：已用列单独非 0 只是扣减中间态，
+不能因此把一份单列包判成分项包。
+
+### 为什么推翻三项独立扣减（需求方原话的理由）
+
+2026-12-06 的口径是「命中/未命中/输出 三项各有上限，任一项用完即停」
+（`PolicyAnyPart`）。它在纸面上安全（不会出现「某项为 0 却还放行」），
+但在真实画像下会**把还很有余量的包停掉**：
+
+- 重度缓存用户（命中率 96%+）最先耗尽的是**命中额度**，
+  而此时未命中还剩约 52%、输出还剩约 3%；
+- 用户看到的是「我明明还有一半额度，系统说用完了」。
+
+这不是 bug，是三项不能互相顶替的必然结果——命中额度买不了输出。
+只要三项独立，就一定会出现「某几项大量剩余却被停」。
+产品决策因此反转：**不再拆三项，合计扣完才停**。
+
+### token_limit 改按计费 token 标定（关键，容易算错）
+
+旧标定是「原始 token」（售价 ÷ (基准 × 倍率) × 1e6），扣减却走
+`TokenPlanTokens`（计费 token）——两边量纲不同，卡片上写着 6587 万、
+用户实际只能跑约 1074 万，差 6.14 倍。这是客诉的直接来源。
+
+现在入库的 `token_limit` 就是**计费 token**：
+
+```
+原始 token 额度 = 售价 ÷ (PlanBaseUnit 0.1518 × 包倍率) × 1e6
+计费 token 额度 = 原始 × 0.163          ← 0.163 = planBillPerRaw()
+0.163 = 未命中 6% + 输出 1% + 命中 93%/10
+```
+
+`0.163` 来自 `internal/app/productquote.go:127`（`planBillPerRaw`），
+与扣减侧 `TokenPlanTokens`（`internal/app/billingchannel.go:198`）同源。
+**标定与扣减同源**之后，「卡片上看到的数字就是能用的数字」，
+这一条比公式本身更重要——它决定用户能不能自己验算。
+
+### 两个量纲仍然不能混（本卡最重要的一条）
+
+| 量 | 定义 | 用在哪 |
+|---|---|---|
+| `TokenPlanTokens` | 未命中 + 输出 + 缓存/10（计费 token） | **所有单列包扣减** |
+| `EquivalentTokens` | (hit×0.05 + miss×2.6 + out×8.8) / 0.398（金额加权） | **存量分项包扣减 + ratio 分母** |
+
+两者只在基准成色（93%/6%/1%）下相等，项目实测画像（命中 96.4%）下差 3.37 倍。
+
+> **注意：`EquivalentTokens` 的常数没跟着口径重定改。**
+> `usergrant` 包里的 `PartPriceHit/Miss/Out = 0.05/2.60/8.80` 与
+> `PlanBasePrice = 0.398` 仍是**虚拟售价口径**，而包额度的标定基准已经是
+> 官方峰价 0.1518（见「包倍率与额度标定」卡）。
+>
+> 为什么可以不改：`EquivalentTokens` 只被用作**比值**——`total` 与
+> `Deducted` 两边同乘一套常数、除以同一个 `PlanBasePrice`，常数整体缩放
+> 会在 `Leftover = total - Deducted` 与 `ratio = Leftover/total` 里约掉。
+> 它回答的是「三项按价值折算后的等价量」，不是「这个包值多少钱」。
+> 真正决定「卖多少钱给多少量」的是 `app.PlanBaseUnit`。
+> 但**不要**把 0.398 当成「包基准价」引用——混用会把额度标定算错 2.6 倍。
+
+### ratio 必须金额加权（资损级）
+
+app 层 `settleUncoveredTokens` 用 `ratio = Leftover/total` 切金额
+（`internal/app/billing_uncovered.go:36`）。若 total 用 token 个数和，
+等于把最贵的输出按最便宜的命中权重收费：实测画像下只有输出未覆盖时，
+token 个数口径 0.50%、金额加权 24.02%，**差 48 倍，少收 97.9% 应收款且不报错**。
+所以 `planPartUnits` 用 `EquivalentTokens(u.Scaled(m))`
+（`internal/app/planmultiplier_parts.go:72`）。
+
+单列包路径上这个 ratio 的分母是 `TokenPlanTokens` 本身，天然同量纲，
+不存在这个问题——**但混合持有（单列包 + 存量分项包）时会走分项路径，
+那条路上必须继续用金额加权**。
+
+### 分项机制为什么还留在代码里
+
+24 个在售包已改成单列，但代码一行没删，原因是**存量**：
+
+- 已售出的分项包还在 `user_extra_grant_batches` 里，`HasParts()` 为真，
+  必须继续按三项独立扣减，否则这些用户的额度会突然按另一种量纲重新折算；
+- 混合持有（历史单列包 + 分项包）时 `ConsumeParts` 内部对「三项全 0 的批次」
+  回落 `takeSingle`，两种包在同一次扣减里各按自己的口径记账。
+
+所以本卡下面这些机制**不是死代码，是给存量包用的**：
+
+- `mirrorLimit`（`internal/app/usergrant/store_part2.go:63`）：分项包落库时
+  `token_limit` 写三项之和作为镜像。单列 TokenLimit 有 20+ 处只读调用点
+  （展示、封顶、门禁），留 0 会被旧口径当成「不限量」而白送。
+- 0 分项按「无额度」而非「不限量」：一次漏写就是无限免费输出。
+- 不限量历史包在 `ConsumeParts` 内殿后（`partOrder`），**没动 `sortFIFO`**，
+  所以 `ConsumeTier` 与 `Active()` 行为零变化。
+- 扣减仍在事务内 `SELECT ... FOR UPDATE`，写入带分项上限条件，两道闸。
+
+### 用尽判定策略对单列包不生效
+
+`PolicyAnyPart` / `PolicyTotal`（见「额度包用尽口径」卡）只在
+`HasParts()` 为真时参与判定；单列包一律走 `TokenUsed >= TokenLimit`。
+24 个包改成单列之后，这个可运营开关**对新包完全不起作用**，
+只剩存量分项包受影响——这也意味着「切换口径能多放行多少次」的计数
+会随着分项包自然耗尽而趋于 0，不是统计坏了。
+
+### 商品侧现状（2026-12-07）
+
+`products` 表与发货链路的分项列（`product_parts.go` /
+`migrate_products_parts.go`）保留但不再使用：24 个在售商品的
+`tokens_hit/miss/out` 全为 0，`token_limit` 是唯一的额度来源。
+后台建包仍可用「拆三项」按钮，但**拆了就等于回到分项口径**，
+除非确实需要分项限制，否则不要拆。
+
+> **2026-12-06 拆分记录（仍有效）**：`store_consume_parts_alloc.go` 加入
+> 口径分歧计数后到 239 行（死线 240），把**历史包的旧口径扣减**
+> （`takeSingle` / `ratioDeduct` / `deductedOfSingle`）拆到
+> `store_consume_parts_single.go`。拆分依据是量纲：那边是分项量，
+> 这边是旧口径计费 token，混在一起最容易「顺手抄取整规则」。
+>
+> `store_consume_parts.go` 218 行时把**数据与算术**（`PartUsage` /
+> `PartMultiplier` 两个类型 + `Sum` / `Normalize` / `Scaled` /
+> `scalePart`）拆到 `part_usage.go`（80 行），原文件只剩 `ConsumeParts`
+> 主事务（155 行）。判据是改动理由不同：改倍率口径动 `part_usage.go`，
+> 改并发与分配动 `store_consume_parts.go`。

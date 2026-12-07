@@ -34,7 +34,13 @@ window.ShopPlanNoteCalc = (() => {
     const avg = P.avgPrice();
     const raw = P.costPerMillionRaw();
     const hitPct = (b.hit * 100).toFixed(0);
-    const missPct = (100 - b.hit * 100).toFixed(0);
+    // ## 未命中必须独立算（1 - 命中 - 输出），不能用 1 - 命中
+    //
+    // 三项互斥、和为 100%：命中 93% + 未命中 6% + 输出 1%。
+    // 用 1-命中 得 7%，会把输出那 1% 重复算进未命中，导致页面上
+    // 用户按公式自己复算的结果与后端算的对不上（差 6%）。
+    // 这个坑在代码里已出现过 5 次，这里是第 6 处。
+    const missPct = (100 - b.hit * 100 - b.outRatio * 100).toFixed(0);
     // 峰谷按**真实占比**加权，文案必须把这个比例说出来，
     // 否则用户会以为是「峰谷各半」——那是旧实现的错误口径。
     const sharePct = (b.peakShare * 100).toFixed(1);
@@ -56,7 +62,7 @@ window.ShopPlanNoteCalc = (() => {
       + (b.outRatio * 100).toFixed(2) + '%。</p>';
     out += '<pre class="pn-calc">每百万原始 token 成本\n'
       + '  = 未命中输入 ' + missPct + '% × ' + avg.input.toFixed(2)
-      + ' = ' + ((1 - b.hit) * avg.input).toFixed(4) + '\n'
+      + ' = ' + ((1 - b.hit - b.outRatio) * avg.input).toFixed(4) + '\n'
       + '  + 缓存命中   ' + hitPct + '% × ' + avg.cache.toFixed(3)
       + ' = ' + (b.hit * avg.cache).toFixed(4) + '\n'
       + '  + 输出      ' + (b.outRatio * 100).toFixed(2) + '% × ' + avg.output.toFixed(2)
