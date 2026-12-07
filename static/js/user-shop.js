@@ -65,7 +65,9 @@
     { key: 'tier4', mask: 8, name: '最高', badge: '',
       hint: '全量渠道与顶配模型，关键任务、长链路 Agent 用它。' },
     { key: 'topup', mask: 0, name: '余额', badge: '',
-      hint: '按实际调用量扣费，余额不过期，可用于任何一档模型。' },
+      // 余额是预付款（《实施条例》第二十二条要求约定退还方式），所以这里写明
+      // 退还未消费部分；它不涉及额度折算，故不挂购买前的退款确认弹窗。
+      hint: '按实际调用量扣费，余额不过期，可用于任何一档模型；未消费余额可原路退回。' },
   ];
 
   /** 商品 → 所属 TAB（按 kind 与 tier_mask） */
@@ -131,6 +133,9 @@
       + '<button type="button" class="shop-buy" data-buy="' + (+p.id) + '"'
       +   ' data-name="' + esc(p.name) + '"'
       +   ' data-amount="' + (+p.price_fen || 0) + '"'
+      // data-kind：购买处据此判断「买的是额度包还是余额」——
+      // 额度包要先确认退款规则，余额充值不需要（见 user-shop-buy.js）
+      +   ' data-kind="' + esc(p.kind || '') + '"'
       +   (out ? ' disabled' : '') + '>'
       +   (out ? '已售罄' : '立即购买')
       + '</button>'

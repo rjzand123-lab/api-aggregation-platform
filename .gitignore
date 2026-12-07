@@ -125,3 +125,8 @@
 # 这类判据必须常驻断言，否则下次改限速又会把正常路径判成故障。
 !internal/httpsrv/userapi_part8_test.go
 !internal/httpsrv/http_bodylimit_test.go
+
+# 前端装配顺序（脚本加载次序）：顺序反了整块模块静默不注册，页面停在
+# 「加载中…」或点购买毫无反应，且控制台之外没有任何提示——2026-12-04
+# 漏加载 wallet-ctx 就是这样坏掉的。断言只扫 <script src> 序列，成本低、收益明确。
+!internal/httpsrv/frontend_assets_test.go

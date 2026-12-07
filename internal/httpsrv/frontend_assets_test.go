@@ -1,0 +1,375 @@
+// 商品系统前端装配的回归测试（2026-12-03）。
+//
+// 为什么需要它：这批改动里最容易静默坏掉的是**脚本加载顺序**——
+// 所有分片都在顶层立即解构 window.Xxx，晚一步就整块抛 TypeError，
+// 而页面上表现成「卡片永远停在加载中…」，从现象完全看不出根因
+//（同类故障见 user-wallet-ctx.js 文件头）。用测试把顺序钉死，
+// 比靠人读 HTML 可靠。
+//
+// 注意：断言必须只扫 <script src="…"> 序列，不能直接对整份 HTML 做
+// 子串查找——HTML 里的注释同样会出现文件名（例如「最后由
+// admin-products.js 主控调度」），子串查找会把注释当成加载顺序。
+package httpsrv
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// scriptSrcRe 抓 <script src="/static/js/xxx.js…">
+var scriptSrcRe = regexp.MustCompile(`<script\s+src="([^"]+)"`)
+
+// repoRoot 从包目录回溯到仓库根（internal/httpsrv → ../..）
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	abs, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatalf("解析仓库根失败: %v", err)
+	}
+	return abs
+}
+
+// readAsset 读仓库内的前端文件（缺失即失败，避免测了个空壳）
+func readAsset(t *testing.T, rel string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(repoRoot(t), rel))
+	if err != nil {
+		t.Fatalf("读不到 %s: %v", rel, err)
+	}
+	return string(b)
+}
+
+// scriptOrder 返回页面里按出现顺序排列的脚本文件名（去查询串）
+func scriptOrder(html string) []string {
+	ms := scriptSrcRe.FindAllStringSubmatch(html, -1)
+	out := make([]string, 0, len(ms))
+	for _, m := range ms {
+		p := m[1]
+		if i := strings.Index(p, "?"); i >= 0 {
+			p = p[:i]
+		}
+		out = append(out, filepath.Base(p))
+	}
+	return out
+}
+
+// assertOrder 断言 subs 在 order 里按给定顺序出现（不必相邻）
+func assertOrder(t *testing.T, html, page string, subs ...string) {
+	t.Helper()
+	order := scriptOrder(html)
+	pos := -1
+	for _, want := range subs {
+		i := -1
+		for j := pos + 1; j < len(order); j++ {
+			if order[j] == want {
+				i = j
+				break
+			}
+		}
+		if i < 0 {
+			t.Fatalf("%s 的脚本顺序错误：找不到 %q（实际顺序：%s）",
+				page, want, strings.Join(order, " → "))
+		}
+		pos = i
+	}
+}
+
+// TestProductsPageScriptOrder 管理端商品页：util → form/list → 主控
+func TestProductsPageScriptOrder(t *testing.T) {
+	html := readAsset(t, "yqapi/products.html")
+	assertOrder(t, html, "products.html",
+		"admin-common.js",
+		"admin-products-util.js",
+		"admin-products-form.js",
+		"admin-products-list.js",
+		"admin-products.js",
+	)
+	// 四个分片必须真的存在，否则页面会 404 后整块功能静默消失
+	for _, f := range []string{
+		"static/js/admin-products-util.js",
+		"static/js/admin-products-form.js",
+		"static/js/admin-products-list.js",
+		"static/js/admin-products.js",
+	} {
+		if _, err := os.Stat(filepath.Join(repoRoot(t), f)); err != nil {
+			t.Fatalf("products.html 引用了不存在的脚本 %s", f)
+		}
+	}
+}
+
+// TestWalletPageScriptOrder 用户端钱包页：WalletCtx 必须最先
+//
+// 2026-12-04：购买商品已提成独立页面（user/shop.html），
+// 钱包页不再加载商品模块，只保留跳转入口。所以这里只钉 WalletCtx 的
+// 优先顺序——那是钱包页唯一真正会「晚一步就整块崩」的依赖
+// （-checkin/-redeem/-dialogs 会在顶层立即解构它）。
+func TestWalletPageScriptOrder(t *testing.T) {
+	html := readAsset(t, "user/wallet.html")
+	assertOrder(t, html, "wallet.html",
+		"user-wallet-ctx.js", // WalletCtx 必须最先
+		"user-wallet.js",     // 主控
+	)
+	// 商品模块不该再出现在钱包页：留在那儿等于同一份逻辑有两个入口，
+	// 改一处忘一处就会出现「钱包页能买、商城页买不了」这类不一致。
+	if strings.Contains(html, "user-wallet-shop.js") {
+		t.Fatal("钱包页不应再加载商品模块（已迁到 user/shop.html）")
+	}
+	for _, f := range []string{
+		"static/js/user-wallet-ctx.js",
+		"static/js/user-wallet.js",
+	} {
+		if _, err := os.Stat(filepath.Join(repoRoot(t), f)); err != nil {
+			t.Fatalf("wallet.html 引用了不存在的脚本 %s", f)
+		}
+	}
+}
+
+// TestShopPageScriptOrder 用户端购买页：纯格式化模块先于页面主控
+//
+// user-shop.js 无副作用、只导出纯函数；user-shop-page.js 在顶层就要读它，
+// 顺序反了会整页空白（拿不到 window.UserShop）。
+func TestShopPageScriptOrder(t *testing.T) {
+	html := readAsset(t, "user/shop.html")
+	assertOrder(t, html, "shop.html",
+		// WalletCtx 必须最先：user-wallet-shop-pay.js 在**顶层立即解构**它
+		// （const { T, money } = window.WalletCtx）。漏了这一步整块 IIFE 当场抛
+		// "Cannot destructure property 'T' of 'window.WalletCtx' as it is undefined"
+		// → window.WalletShopPay 从未注册 → 点购买完全没反应，且控制台之外无提示。
+		// 这是 2026-12-04 真实踩到的坑（购买页初版漏了 wallet-ctx）。
+		"user-wallet-ctx.js",
+		"user-wallet-shop-pay.js", // 支付弹窗（复用钱包页那一份）
+		"user-shop.js",            // 纯格式化模块
+		"user-shop-custom.js",     // 自定义金额充值（顶层解构 WalletCtx）
+		"user-shop-page.js",       // 页面主控（渲染余额 TAB 时读 UserShopCustom）
+	)
+	// 退款条款链路：规则正文 → 确认弹窗 → 购买处理。
+	//
+	// 顺序不能反：user-shop-notice.js 在顶层就解构 window.RefundRules.VERSION
+	// （拿不到就是 TypeError，整块 ShopNotice 不注册 → 购买直接跳过确认）；
+	// user-shop-buy.js 点击时才调 ShopNotice.requireConsent，缺了它同样静默跳过。
+	// 两者坏掉都不报错、不弹窗，表现是「买了但没有任何条款提示」——
+	// 法律上等于未尽显著提示义务（见 user-shop-notice.js 文件头），
+	// 所以必须用断言钉住，不能靠人读 HTML。
+	assertOrder(t, html, "shop.html",
+		"user-refund-rules.js",
+		"user-shop-notice.js",
+		"user-shop-buy.js",
+	)
+	// 顶层解构 WalletCtx 的模块，必须真的排在 wallet-ctx 之后。
+	// 用「出现位置」判断而不是 assertOrder 的宽松匹配：assertOrder 只看
+	// 相对顺序，漏加载时它仍会通过（文件根本没出现）。
+	ctxAt := strings.Index(html, "user-wallet-ctx.js")
+	if ctxAt < 0 {
+		t.Fatal("shop.html 未加载 user-wallet-ctx.js —— 支付模块会在顶层抛 TypeError")
+	}
+	payAt := strings.Index(html, "user-wallet-shop-pay.js")
+	if payAt >= 0 && payAt < ctxAt {
+		t.Fatal("user-wallet-shop-pay.js 排在 user-wallet-ctx.js 之前，会在顶层抛 TypeError")
+	}
+	for _, f := range []string{
+		"static/js/user-shop.js",
+		"static/js/user-shop-page.js",
+		"static/js/user-shop-custom.js",
+		"static/js/user-wallet-shop-pay.js",
+		"static/css/user-shop.css",
+		"static/css/user-shop-custom.css",
+		"static/js/user-refund-rules.js",
+		"static/js/user-shop-notice.js",
+		"static/css/user-shop-notice.css",
+	} {
+		if _, err := os.Stat(filepath.Join(repoRoot(t), f)); err != nil {
+			t.Fatalf("shop.html 引用了不存在的资源 %s", f)
+		}
+	}
+}
+
+// TestGrantPageScriptOrder 额度包弹窗：util → batches → form → inputs → actions → 主控
+func TestGrantPageScriptOrder(t *testing.T) {
+	html := readAsset(t, "yqapi/users.html")
+	assertOrder(t, html, "users.html",
+		"admin-user-grant-util.js",
+		"admin-user-grant-batches.js",
+		"admin-user-grant-form.js",
+		"admin-user-grant-inputs.js",
+		"admin-user-grant-actions.js",
+		"admin-user-grant.js",
+	)
+	for _, f := range []string{
+		"static/js/admin-user-grant-batches.js",
+		"static/js/admin-user-grant-inputs.js",
+	} {
+		if _, err := os.Stat(filepath.Join(repoRoot(t), f)); err != nil {
+			t.Fatalf("users.html 引用了不存在的脚本 %s", f)
+		}
+	}
+}
+
+// TestGrantFormHasKindSelect 额度包类型下拉：默认赠送，值为 gift/paid
+//
+// 这个下拉是「付费包能不能发出去」的唯一开关，缺了它后端永远吃默认 gift，
+// 用户买了额度也拿不到应有的限速。
+func TestGrantFormHasKindSelect(t *testing.T) {
+	form := readAsset(t, "static/js/admin-user-grant-form.js")
+	util := readAsset(t, "static/js/admin-user-grant-util.js")
+	// 下拉由 util 的 kindOptions 产出，form 只负责调用
+	if !strings.Contains(util, "function kindOptions") {
+		t.Fatal("admin-user-grant-util.js 缺少 kindOptions（赠送/付费下拉）")
+	}
+	if !strings.Contains(util, "'gift'") || !strings.Contains(util, "'paid'") {
+		t.Fatal("kindOptions 必须同时提供 gift 与 paid 两个值")
+	}
+	if !strings.Contains(form, "kindOptions('gift')") {
+		t.Fatal("新增表单的默认值必须是 gift（赠送），不是 paid")
+	}
+	if !strings.Contains(form, "ugrant-add-kind") {
+		t.Fatal("新增表单缺少 kind 下拉（id=ugrant-add-kind）")
+	}
+	// 编辑表单也要能改类型，否则发错了只能收回重发（已用量一起丢）
+	if !strings.Contains(form, "ugrant-edit-kind-") {
+		t.Fatal("编辑表单缺少 kind 下拉")
+	}
+	// 动作层必须真的把 kind 提交上去，否则下拉只是个摆设
+	actions := readAsset(t, "static/js/admin-user-grant-actions.js")
+	if !strings.Contains(actions, "'ugrant-add-kind'") {
+		t.Fatal("actions 未读取新增表单的 kind 下拉，提交时不会带 kind")
+	}
+	if !strings.Contains(actions, "ugrant-edit-kind-") {
+		t.Fatal("actions 未读取编辑表单的 kind 下拉")
+	}
+}
+
+// TestShopSellsOutUI 售罄商品必须「按钮置灰但不消失」
+//
+// 需求原话：库存为 0 → 显示「已售罄」，按钮置灰但不消失。
+// 用测试钉住，避免以后有人「顺手」把售罄商品过滤掉。
+//
+// 2026-12-04：渲染从 user-wallet-shop.js 迁到 user-shop.js（独立购买页）。
+func TestShopSellsOutUI(t *testing.T) {
+	shop := readAsset(t, "static/js/user-shop.js")
+	if !strings.Contains(shop, "已售罄") {
+		t.Fatal("购买卡片缺少「已售罄」文案")
+	}
+	if !strings.Contains(shop, "disabled") {
+		t.Fatal("售罄按钮必须是 disabled（置灰），不能消失")
+	}
+	// 页面主控必须调用 products_public，且不因 stock=0 过滤（后端会返回它们）
+	page := readAsset(t, "static/js/user-shop-page.js")
+	if !strings.Contains(page, "products_public") {
+		t.Fatal("购买页未调用 products_public")
+	}
+	if strings.Contains(page, "filter(p => +p.stock > 0)") ||
+		strings.Contains(page, "filter(function (p) { return (+p.stock || 0) > 0; })") {
+		t.Fatal("不得在前端过滤掉 stock=0 的商品——那样用户看不到售罄态")
+	}
+	// 下单必须传 product_id（后端按商品价格建单）。
+	// 2026-12-04：下单动作在页面主控（user-shop-page.js）；
+	// 2026-12-07：建单请求体已拆到 user-shop-pay-create.js —— 三个文件都查，
+	// 避免断言落错文件（这条断言此前一直在查已经搬走的两个文件，红着没人管）。
+	payCreate := readAsset(t, "static/js/user-shop-pay-create.js")
+	if !strings.Contains(page, "product_id") && !strings.Contains(shop, "product_id") &&
+		!strings.Contains(payCreate, "product_id") {
+		t.Fatal("下单请求缺少 product_id")
+	}
+	// 不引第三方库、不用外部 CDN：文件里不得出现 http(s):// 外链脚本
+	if strings.Contains(shop, "cdn.") {
+		t.Fatal("购买模块不得引用外部 CDN")
+	}
+}
+
+// TestAdminProductsRestock 补货必须是「增量」语义，不能复用 product_save
+//
+// 后端 product_save 里的 stock 只在新建生效；对已有商品改库存必须走
+// product_restock，否则编辑表单手滑会把真实库存覆盖掉。
+func TestAdminProductsRestock(t *testing.T) {
+	list := readAsset(t, "static/js/admin-products-list.js")
+	if !strings.Contains(list, "product_restock") {
+		t.Fatal("补货弹窗未调用 product_restock")
+	}
+	if !strings.Contains(list, "add") {
+		t.Fatal("product_restock 的增量参数名是 add")
+	}
+	// 上架/下架走 product_save（后端没有 product_toggle 路由）
+	main := readAsset(t, "static/js/admin-products.js")
+	if !strings.Contains(main, "product_save") {
+		t.Fatal("上下架未走 product_save")
+	}
+	// 只看真实的接口调用串，注释里提到 product_toggle 不算（那条注释正是在
+	// 解释「后端没有这条路由」）
+	if strings.Contains(main, "route=product_toggle") {
+		t.Fatal("后端没有 product_toggle 路由，前端不得调用它")
+	}
+}
+
+// TestProductToggleSendsFullBody 上下架必须全量提交，不能只发 { id, enabled }
+//
+// 后端 product_save 是「全量覆盖」语义（app/productwrite.go 的 updateProduct
+// 按传入值重建整行），name 为空直接判参数非法。只发 { id, enabled } 会被
+// 当成「名字清空」而整单失败——这是实现时真踩到的坑，用测试钉住。
+func TestProductToggleSendsFullBody(t *testing.T) {
+	main := readAsset(t, "static/js/admin-products.js")
+	if !strings.Contains(main, "saveBody") {
+		t.Fatal("上下架必须经 saveBody() 生成全量请求体，不能手写 { id, enabled }")
+	}
+	// 全量请求体必须带上后端会校验的 name / kind / price_fen
+	for _, f := range []string{"name:", "kind:", "price_fen:", "tier_mask:"} {
+		if !strings.Contains(main, f) {
+			t.Fatalf("saveBody 缺少字段 %q，后端会按空值覆盖并拒绝保存", f)
+		}
+	}
+	// 库存不能经 save 提交（后端 updateProduct 不更新 stock，误以为能改会误导）
+	if strings.Contains(main, "stock:") {
+		t.Fatal("saveBody 不得包含 stock：库存只能走 product_restock 增量修改")
+	}
+}
+
+// TestNoExternalCDN 新增前端文件不得引入外部 CDN（项目硬约束：资源全本地化）
+func TestNoExternalCDN(t *testing.T) {
+	files := []string{
+		"static/js/admin-products.js",
+		"static/js/admin-products-util.js",
+		"static/js/admin-products-form.js",
+		"static/js/admin-products-list.js",
+		"static/js/user-shop.js",
+		"static/js/user-shop-page.js",
+		"static/js/user-wallet-shop-pay.js",
+		"yqapi/products.html",
+		"user/shop.html",
+	}
+	for _, f := range files {
+		src := readAsset(t, f)
+		for _, bad := range []string{"cdn.", "unpkg.com", "jsdelivr", "googleapis.com"} {
+			if strings.Contains(src, bad) {
+				t.Fatalf("%s 引用了外部资源 %q（必须本地化）", f, bad)
+			}
+		}
+	}
+}
+
+// TestNewFilesLineLimit 新文件不得超过 240 行死线
+func TestNewFilesLineLimit(t *testing.T) {
+	files := []string{
+		"static/js/admin-products.js",
+		"static/js/admin-products-util.js",
+		"static/js/admin-products-form.js",
+		"static/js/admin-products-list.js",
+		"static/js/user-shop.js",
+		"static/js/user-shop-page.js",
+		"static/js/user-shop-custom.js",
+		"static/js/user-wallet-shop-pay.js",
+		"static/js/admin-user-grant-batches.js",
+		"static/js/admin-user-grant-inputs.js",
+		"static/js/admin-user-grant-form.js",
+		"static/js/admin-user-grant-actions.js",
+		"static/js/admin-user-grant-util.js",
+	}
+	for _, f := range files {
+		src := readAsset(t, f)
+		n := strings.Count(src, "\n")
+		if n > 240 {
+			t.Fatalf("%s 有 %d 行，超过 240 行死线", f, n)
+		}
+	}
+}

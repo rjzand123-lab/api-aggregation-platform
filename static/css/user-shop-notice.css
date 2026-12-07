@@ -1,0 +1,98 @@
+/* ============================================================
+   用户端 · 购买前的退款条款确认（user-shop-notice.css）
+
+   设计基准（量自 admin-theme.css + app.css，与 user-shop.css 同一套）：
+     B = 14px 正文，S = 4px 间距刻度
+     圆角：小 8 / 中 12 / 大 16（同级同档）
+     色：只用主题变量，深浅两套自动跟随
+
+   ## 「特殊标注」为什么长这样
+   rn-key 是**行内荧光笔**（inset 阴影当底纹，文字仍是 --ink）：文字对比度不变，
+   但视觉上被"划过一道"，符合「显著方式提请注意」而不会把正文染成一片彩色。
+   rn-box 是**块级限制性条款**：左侧竖条 + 同色淡底，用来包住「不退 / 作废 / 封禁」
+   这类整条都限制用户权利的句子——这类句子漏标会被认定未尽提示义务。
+   ============================================================ */
+
+/* ---------- 摘要容器：与弹窗正文分层，一眼看出「这段必读」 ---------- */
+.rn-summary {
+  margin-top: 14px;
+  padding: 14px 16px;
+  background: rgba(var(--amber-rgb), .05);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+}
+.rn-summary .rn-list { margin: 12px 0 0; }
+
+/* ---------- 行内重点（荧光笔） ---------- */
+.rn-key {
+  font-weight: 700;
+  color: var(--ink);
+  /* 底纹压在文字下半部，模拟荧光笔；不影响行高与对比度 */
+  box-shadow: inset 0 -.62em 0 rgba(var(--amber-rgb), .26);
+}
+
+/* ---------- 块级重点 ---------- */
+.rn-box {
+  margin-top: 12px;
+  padding: 10px 12px 10px 14px;
+  border-left: 3px solid var(--amber);
+  background: rgba(var(--amber-rgb), .07);
+  border-radius: 0 8px 8px 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-dim);
+}
+.rn-box.is-lead { border-left-color: var(--teal); background: rgba(var(--teal-rgb), .07); }
+.rn-box.is-warn { border-left-color: var(--red);  background: rgba(var(--red-rgb), .08); }
+.rn-box.is-ok   { border-left-color: var(--ok);   background: rgba(var(--ok-rgb), .08); }
+.rn-box .rn-key { color: var(--ink); }
+
+/* ---------- 列表：用小圆点，不用默认方块 ---------- */
+.rn-list { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.85; color: var(--ink-dim); }
+.rn-list li { position: relative; padding-left: 14px; }
+.rn-list li::before {
+  content: ""; position: absolute; left: 2px; top: .72em;
+  width: 4px; height: 4px; border-radius: 50%; background: var(--amber);
+}
+
+.rn-foot { margin-top: 12px; font-size: 12.5px; color: var(--ink-faint); }
+
+/* ---------- 完整内容（弹窗内滚动区） ---------- */
+.rn-scroll { max-height: 62vh; overflow-y: auto; padding-right: 4px; }
+.rn-full { font-size: 13.5px; line-height: 1.8; color: var(--ink-dim); }
+.rn-full h4 {
+  margin: 18px 0 6px; font-size: 14px; font-weight: 700;
+  color: var(--ink); letter-spacing: -.1px;
+}
+.rn-full h4:first-child { margin-top: 4px; }
+.rn-full p { margin-top: 6px; }
+
+/* 公式块：等宽 + 底色，禁止用彩色强调（数字要能对齐读） */
+.rn-formula {
+  margin-top: 8px; padding: 10px 12px;
+  background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px;
+  font-family: var(--mono); font-size: 12.5px; line-height: 1.7;
+  white-space: pre-wrap; color: var(--ink);
+}
+
+/* 三档表格：只留横向淡分隔，不用竖线（表格宽度可变，竖线会打架） */
+.rn-table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; }
+.rn-table th, .rn-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line-soft); }
+.rn-table th { color: var(--ink-faint); font-weight: 600; font-size: 12.5px; }
+.rn-table td { color: var(--ink-dim); }
+.rn-table tr:last-child td { border-bottom: 0; }
+
+/* 「查看完整内容」是行内链接，放在 modal-sub 里，与副标题同字号 */
+.modal-sub .rn-more { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---------- 常驻入口（购买页面板底部） ---------- */
+.shop-refund-link { margin-top: 14px; font-size: 13px; color: var(--ink-faint); }
+.shop-refund-link a { color: var(--teal); }
+
+/* ---------- 窄屏：留白收一档，但不低于触屏点击区 ---------- */
+@media (max-width: 560px) {
+  .rn-summary { padding: 12px; }
+  .rn-box { font-size: 12.5px; }
+  .rn-scroll { max-height: 58vh; }
+  .rn-table th, .rn-table td { padding: 8px; }
+}

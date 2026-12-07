@@ -51,17 +51,33 @@ window.ShopBuy = (() => {
     const go = method => {
       if (window.ShopPayCreate) window.ShopPayCreate.run(btn, p, method, onPaid);
     };
-    if (!window.PayMethod || typeof window.PayMethod.choose !== 'function') {
-      // 模块缺失（浏览器缓存了旧版）：传空 app_type，即**不指定设备**。
-      //
-      // 为什么不回退到按 UA 猜：平台文档明确「不建议自己按 UA 猜」——
-      // iPad（iPadOS 13+ 默认发桌面 UA）、安卓平板、精简 UA 的浏览器都会
-      // 判错，而判错的后果是支付宝报「请在电脑上操作」，用户只觉得网站坏了。
-      // 不传则维持平台原有选路，至少不会给出一张打不开的收银台。
-      go('');
+    const chooseMethod = () => {
+      if (!window.PayMethod || typeof window.PayMethod.choose !== 'function') {
+        // 模块缺失（浏览器缓存了旧版）：传空 app_type，即**不指定设备**。
+        //
+        // 为什么不回退到按 UA 猜：平台文档明确「不建议自己按 UA 猜」——
+        // iPad（iPadOS 13+ 默认发桌面 UA）、安卓平板、精简 UA 的浏览器都会
+        // 判错，而判错的后果是支付宝报「请在电脑上操作」，用户只觉得网站坏了。
+        // 不传则维持平台原有选路，至少不会给出一张打不开的收银台。
+        go('');
+        return;
+      }
+      window.PayMethod.choose({ subject: p.name, amountFen: p.amountFen }, go);
+    };
+
+    // 额度包购买前先确认退款规则（余额充值不需要，见下面 topup 分支）
+    //
+    // 为什么放在「选支付方式」之前而不是之后：确认是**购买的前置条件**，
+    // 若等用户选完扫码/拉起 App 才要求确认，中途放弃会留下「已选方式但没单」的
+    // 半截状态；而且用户已经投入了操作成本，此时拒绝更烦人。
+    //
+    // 为什么余额充值不弹：它不是按额度折算的商品，退款就是「退回未消费的充值
+    // 余额」，一句话能说清（TAB 提示里已写明），设 3 秒门槛只是白添摩擦。
+    if (btn.dataset.kind !== 'topup' && window.ShopNotice) {
+      window.ShopNotice.requireConsent('shop_buy_quota', chooseMethod);
       return true;
     }
-    window.PayMethod.choose({ subject: p.name, amountFen: p.amountFen }, go);
+    chooseMethod();
     return true;
   }
 

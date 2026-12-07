@@ -109,6 +109,11 @@ var userHandlers = map[string]userRoute{
 	// get 只读；seen 写 Redis，所以不标 ro。
 	"user_notice_get":  {h: userNoticeGetHandler, ro: true},
 	"user_notice_seen": {h: userNoticeSeenHandler},
+	// 条款确认留痕（数据库，作证据用）：GET 查已确认版本 / POST 记一条
+	// 条款确认留痕（数据库，作证据用，与上面的 Redis 通知标记分开）：
+	// get 只读；ack 写库，不标 ro。
+	"user_notice_ack_get": {h: userNoticeAckGetHandler, ro: true},
+	"user_notice_ack":     {h: userNoticeAckHandler},
 	// 站内公告（2026-12-06）：get 只读；ack 写 Redis 已读标记，不标 ro。
 	"user_announcements": {h: userAnnouncementsHandler, ro: true},
 	// 通知中心（铃铛）：历史全部公告，含已过期。只读。

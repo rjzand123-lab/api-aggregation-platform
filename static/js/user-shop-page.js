@@ -59,10 +59,18 @@
       ? '<p class="shop-relook"><a href="#" id="shop-relook-pricing">'
         + '额度包是怎么算的？</a></p>'
       : '';
+    // 退款规则常驻入口：确认弹窗按版本只强制一次，但规则必须**随时可查**——
+    // 只在购买时弹一次就等于「买完就查不到」，与「显著提示」的要求相悖。
+    // 余额档不挂：余额退款不按额度折算，一句话即可说清（见 TABS.hint）。
+    const refundLink = (curTab !== 'topup' && window.ShopNotice)
+      ? '<p class="shop-refund-link"><a href="#" id="shop-refund-rules">'
+        + '退款与违规处理规则</a></p>'
+      : '';
     return '<div class="shop-panel" role="tabpanel">'
       + (t.hint ? '<p class="shop-hint">' + S.esc(t.hint) + '</p>' : '')
       + customHTML(curTab === 'topup')
       + relook
+      + refundLink
       + body
       + note
       + '</div>';
@@ -76,6 +84,13 @@
       relook.addEventListener('click', ev => {
         ev.preventDefault();
         window.PricingNotice.openAgain();
+      });
+    }
+    const refundEl = document.getElementById('shop-refund-rules');
+    if (refundEl && window.ShopNotice) {
+      refundEl.addEventListener('click', ev => {
+        ev.preventDefault();
+        window.ShopNotice.openFull();
       });
     }
     if (window.UserShopCustom) window.UserShopCustom.bind(load);

@@ -27,6 +27,8 @@
 <link rel="stylesheet" href="/static/css/user-pay-method.css">
 <link rel="stylesheet" href="/static/css/user-shop-plan-note.css?v=924b7696">
 <link rel="stylesheet" href="/static/css/user-shop-relook.css">
+<!-- 购买前的退款条款确认（特殊标注 rn-key/rn-box 在此文件） -->
+<link rel="stylesheet" href="/static/css/user-shop-notice.css?v=b57b04df">
 <link rel="stylesheet" href="/static/css/mobile.css">
 <link rel="stylesheet" href="/static/css/mobile-content.css">
 </head>
@@ -90,9 +92,17 @@
 <script src="/static/js/user-pay-method.js?v=a1cbe602"></script>
 <!-- 建单并拉起支付：接收 PayMethod 给出的方式，建单后弹支付窗 -->
 <script src="/static/js/user-shop-pay-create.js?v=f2c7dbe9"></script>
+<!-- 退款与违规处理：对外文本的唯一来源（摘要与完整内容都从这里拼）。
+     放在购买链路之前——购买处要先弹确认，规则正文必须在那时的已经就绪。 -->
+<script src="/static/js/user-refund-rules.js?v=f906306c"></script>
+<!-- 购买前的 3 秒强制确认（window.ShopNotice）：只对额度包生效，
+     余额充值不挂（见 user-shop-buy.js 的 data-kind 分支）。
+     依赖 App.modal（common-modal.js）、Api（api.js）、RefundRules（上一行）。 -->
+<script src="/static/js/user-shop-notice.js?v=2527d37d"></script>
 <!-- 点购买的处理（选方式 → 建单 → 弹窗）。2026-12-06 从 user-shop-page.js
      拆出：那边加完渲染兜底后 236 行，超 200 目标线。
-     须先于 page 加载——page 只把点击事件委托给它（window.ShopBuy）。 -->
+     须先于 page 加载——page 只把点击事件委托给它（window.ShopBuy）。
+     内部会先调 ShopNotice.requireConsent，故须排在上一行之后。 -->
 <script src="/static/js/user-shop-buy.js?v=8bd9612e"></script>
 <!-- 额度包说明与价格对照：回答「买了包为什么还扣钱」（不扣）
      与「这个包为什么这么贵」（附可自己验算的算式） -->
