@@ -82,7 +82,46 @@
   }
   .btn.ghost{background:rgba(255,255,255,.6);color:var(--text);border-color:var(--line)}
   .btn.ghost:hover{background:rgba(255,255,255,.92);box-shadow:var(--shadow)}
-  .btn:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
+  /* ---------- 按钮状态补全（六态口径见 ui-design/buttons.md） ----------
+     本页只有默认/悬停两态：禁用靠 opacity:.55（实测白字对蓝底合成后 2.34:1，
+     远低于 4.5:1），聚焦完全没有，加载也没有。以下三条补齐。
+     放在 .btn.primary 之后，靠「后出现者赢」盖住蓝色主按钮（特异度同为 0,2,0）。 */
+
+  /* 聚焦：双环。内环用卡片底色挖缝，外环才只跟页面比对比度。
+     外环 #0f172a 对页面底 15.89:1；若单环直接用蓝色系，
+     对蓝按钮最多 2.0:1，达不到 WCAG 2.4.11 的 3:1。 */
+  .btn:focus-visible{
+    outline:2px solid var(--focus-ring,#0f172a);outline-offset:2px;
+    box-shadow:0 0 0 4px var(--card,#fafbfd);
+  }
+
+  /* 禁用：灰底 + 深灰字，靠去色而非半透明表达禁用。
+     改前 opacity:.55 让白字与蓝底同时被稀释，对比度只有 2.34:1；
+     改后 #475060 on #c9cdd4 = 5.09:1，禁用感仍明确。 */
+  .btn:disabled,.btn[aria-disabled="true"]{
+    background:var(--btn-disabled-bg,#c9cdd4);
+    color:var(--btn-disabled-ink,#475060);
+    border-color:transparent;box-shadow:none;opacity:1;
+    cursor:not-allowed;transform:none;
+  }
+  /* 悬停态特异度（0,3,0）高于禁用态（0,2,0），不压住的话禁用按钮
+     一悬停就恢复蓝色+投影，看起来像能点。aria-disabled 同理，且它不会被
+     浏览器挡掉悬停，必须一起列出来。 */
+  .btn.primary:disabled:hover,.btn.ghost:disabled:hover,
+  .btn.primary[aria-disabled="true"]:hover,.btn.ghost[aria-disabled="true"]:hover{
+    background:var(--btn-disabled-bg,#c9cdd4);color:var(--btn-disabled-ink,#475060);
+    border-color:transparent;box-shadow:none;transform:none;
+  }
+  /* aria-disabled 的按钮仍可 Tab 聚焦，上面禁用态的 box-shadow:none 会把焦点环
+     一起抹掉，这里补回来（特异度 0,3,0 高于 0,2,0）。 */
+  .btn[aria-disabled="true"]:focus-visible{
+    outline:2px solid var(--focus-ring,#0f172a);outline-offset:2px;
+    box-shadow:0 0 0 4px var(--card,#fafbfd);
+  }
+
+  /* 加载：只补光标与禁止抬起，转圈与文案由 JS 写 aria-busy 驱动。 */
+  .btn[aria-busy="true"]{cursor:progress}
+  .btn[aria-busy="true"]:hover{transform:none}
 
   .checks{margin:6px 0 0;padding:0;list-style:none}
   .checks li{

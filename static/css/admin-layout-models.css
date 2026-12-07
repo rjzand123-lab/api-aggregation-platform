@@ -3,7 +3,25 @@
    ------------------------------------------------------------
    从 admin-layout-components.css 拆出（原文件超 200 行硬上限）。
    这一节是「模型勾选控件」的专属样式，与卡片/表格等基础组件无关。
+
+   2026-12-07 二次拆分（原 258 行，超 240 死线）：
+   反代面板（.relay-pane / .relay-tip / .relay-callout / .skey-credit-*）
+   已迁到 admin-relay-panel.css。拆的依据是**加载范围**：
+   那批类只被 source-modal-relay*.js / source-modal-relayentry*.js 使用，
+   而这两个脚本只由 yqapi/relay.html 加载；把它们留在本文件里，
+   等于让 29 个不加载反代功能的页面也背上这段样式。
    ============================================================ */
+
+/* API源弹窗顶部 Tab（普通接口 / 反代接口）
+   ⚠ 疑似死代码：admin-sources.js 渲染的是 .src-tab.is-on，
+   而本块定义的是 .src-tab.active，且 .src-tabs 已由 admin-source-tabs.css
+   提供（该文件只在 yqapi/sources.html 加载）。2026-12-07 拆分时原样保留，
+   是否删除走 code-review 授权流程，不在这里顺手删。 */
+.src-tabs { display: flex; gap: 4px; margin: 10px 0 4px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+.src-tab { appearance: none; border: none; background: none; padding: 8px 14px; font-size: 13px; cursor: pointer;
+  color: var(--ink-dim); border-bottom: 2px solid transparent; margin-bottom: -1px; border-radius: 6px 6px 0 0; }
+.src-tab:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.src-tab.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent, #6ea8fe); }
 
 /* ---------- 模型列表固定区域 ---------- */
 .models-box { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); padding: 6px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
@@ -30,89 +48,6 @@
 .model-item .mi-mult { flex: none; font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border-radius: 4px;
   background: color-mix(in srgb, var(--accent, #6ea8fe) 18%, transparent); color: var(--ink); white-space: nowrap; }
 
-/* API源弹窗顶部 Tab（普通接口 / 反代接口） */
-.src-tabs { display: flex; gap: 4px; margin: 10px 0 4px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
-.src-tab { appearance: none; border: none; background: none; padding: 8px 14px; font-size: 13px; cursor: pointer;
-  color: var(--ink-dim); border-bottom: 2px solid transparent; margin-bottom: -1px; border-radius: 6px 6px 0 0; }
-.src-tab:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
-.src-tab.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent, #6ea8fe); }
-
-/* 反代面板 */
-.relay-pane { padding-top: 4px; }
-.relay-pane textarea { width: 100%; font-family: var(--mono); font-size: 11.5px; resize: vertical; }
-.relay-pane .hint { white-space: pre-wrap; }
-
-/* 面板内的说明浮块（登录授权链接等）：液态毛玻璃，与主表单分区视觉统一 */
-.relay-pane .relay-callout {
-  margin-top: 10px; padding: 12px 14px; border-radius: 11px;
-  background: rgba(255, 255, 255, .045);
-  border: 1px solid var(--line-soft);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
-}
-.relay-pane .relay-callout .hint:last-child { margin-bottom: 0; }
-
-/* 浅色主题：白底上再叠白毛玻璃会糊成一片，改为浅色底 + 深色描边 */
-[data-theme="light"] .relay-pane .relay-callout {
-  background: rgba(255, 255, 255, .72);
-  border-color: rgba(var(--amber-rgb), .22);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, .05), inset 0 1px 0 rgba(255, 255, 255, .85);
-}
-
-/* 操作结果提示：按结果类型着色，不再一律灰字 */
-.relay-tip {
-  margin: 9px 0 0; padding: 9px 12px; border-radius: 9px;
-  font-size: 12px; line-height: 1.55; white-space: pre-wrap;
-  color: var(--ink-dim);
-  background: rgba(var(--mid-rgb), .07);
-  border: 1px solid rgba(var(--mid-rgb), .18);
-}
-.relay-tip.is-ok {
-  color: var(--ok);
-  background: rgba(var(--ok-rgb), .08);
-  border-color: rgba(var(--ok-rgb), .22);
-}
-.relay-tip.is-warn {
-  color: var(--amber);
-  background: rgba(var(--amber-rgb), .08);
-  border-color: rgba(var(--amber-rgb), .22);
-}
-.relay-tip.is-err {
-  color: var(--red);
-  background: rgba(var(--red-rgb), .08);
-  border-color: rgba(var(--red-rgb), .22);
-}
-
-/* 账号行内「查积分」按钮：小号幽灵按钮，跟在积分数字后面 */
-.skey-meta .skey-credit-btn {
-  margin-left: 8px; padding: 2px 9px; font-size: 11px;
-  border-radius: 7px; white-space: nowrap;
-  background: rgba(var(--teal-rgb), .07);
-  border: 1px solid rgba(var(--teal-rgb), .22);
-  color: var(--teal);
-  cursor: pointer; transition: background .15s ease, border-color .15s ease;
-}
-.skey-meta .skey-credit-btn:hover:not(:disabled) {
-  background: rgba(var(--teal-rgb), .14);
-  border-color: rgba(var(--teal-rgb), .38);
-}
-.skey-meta .skey-credit-btn:disabled { opacity: .55; cursor: default; }
-
-/* 账号行内的套餐明细：多套餐时按条列出（单套餐不显示，避免冗余） */
-.skey-meta .skey-credit-detail {
-  display: flex; flex-wrap: wrap; gap: 6px 12px;
-  width: 100%; margin-top: 4px;
-}
-.skey-meta .skey-credit-pkg {
-  display: inline-flex; align-items: baseline; gap: 6px;
-  padding: 2px 8px; border-radius: 7px;
-  background: rgba(var(--mid-rgb), .07);
-  border: 1px solid rgba(var(--mid-rgb), .18);
-  font-size: 11px; color: var(--ink-dim); white-space: nowrap;
-}
-.skey-meta .skey-credit-pkg b { color: var(--ink); font-weight: 600; }
-.skey-meta .skey-credit-pkg i { font-style: normal; font-family: var(--mono); }
-.skey-meta .skey-credit-pkg em { font-style: normal; opacity: .7; }
 
 .model-item .mi-on, .model-item .mi-vis { display: flex; align-items: center; gap: 4px; color: var(--ink-dim); font-size: 11.5px; white-space: nowrap; }
 .model-item input[type=checkbox] { width: auto; accent-color: var(--amber); margin: 0; }

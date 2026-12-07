@@ -167,10 +167,14 @@
   position: relative; height: 10px; border-radius: 999px;
   background: var(--bg-2); border: 1px solid var(--line-soft); overflow: hidden;
 }
+/* 进度条：motion.md 第七节禁止过渡 width（触发重排），改过渡 transform，.6s→.3s（≤300ms）。
+   待跟进：static/js/user-wallet-grants.js:53 仍写 style="width:X%"，应改写 --bar-pct；
+   过渡期内由内联 width 决定实际宽度，scaleX(1) 不改变视觉。 */
 .dash-progress > i {
-  position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 999px;
+  position: absolute; inset: 0 auto 0 0; width: 100%; border-radius: 999px;
+  transform-origin: left; transform: scaleX(var(--bar-pct, 1));
   background: linear-gradient(90deg, var(--ok), #8ee6c0);
-  transition: width .6s ease;
+  transition: transform .3s ease-out;
 }
 .dash-progress > i.mid { background: linear-gradient(90deg, var(--amber), var(--amber-bright)); }
 .dash-progress > i.low { background: linear-gradient(90deg, var(--red), #f08a84); }
@@ -221,4 +225,11 @@
      那里空间充足，竖排会把头部撑成三大行。该例外定义在
      mobile-content.css 的 .view-head .row-actions 里。 */
   .row-actions { flex-direction: column; align-items: flex-start; }
+}
+
+/* ---------- 减弱动态效果 ----------
+   motion.md 第七节要求尊重 prefers-reduced-motion。本文件只有进度条一处动效，
+   所以只精确关这一处，不用 * 通配（避免误伤别处的过渡）。 */
+@media (prefers-reduced-motion: reduce) {
+  .dash-progress > i { transition: none; }
 }

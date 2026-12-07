@@ -144,9 +144,15 @@
 }
 .shop-buy:hover { filter: brightness(1.06); }
 .shop-buy:active { filter: brightness(.96); }
+/* 禁用态用「灰底 + 深灰字」而不是 opacity：半透明会把文字和底色一起削弱，
+   实测对比度数学上不可能达标（ui-design/buttons.md 第二节）。
+   颜色取自 admin-theme.css 的 --btn-disabled-*，随主题切换。 */
 .shop-buy:disabled {
-  cursor: not-allowed; opacity: .5;
-  background: var(--bg-2); color: var(--ink-faint);
+  cursor: not-allowed; opacity: 1;
+  background: var(--btn-disabled-bg, #2a3242);
+  color: var(--btn-disabled-ink, #9aa5b6);
+  border-color: transparent;
+  filter: none;
 }
 
 /* ---------- 空态 / 加载态 ---------- */

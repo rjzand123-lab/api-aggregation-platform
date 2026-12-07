@@ -3,6 +3,9 @@
    主题变量 + 基础重置
    ============================================================ */
 
+/* 这两份 token 是重复定义（admin-theme.css / home-theme.css），长期应收敛为单一来源，
+   本次先对齐取值：同名变量一律以本文件为准，两文件同名取值必须一致。 */
+
 /* 次要文字色 --ink-faint / --text-tertiary 的对比度要求：正文级 ≥4.5:1（WCAG AA）。
    历史值 #5c6a7e(深色 3.36:1) 与 #a39098(浅色 2.62:1) 都低于 AA，实测观感「灰得看不清」，
    2026-11-13 调整为达标色：深色 #7d8ba0(5.34:1)、浅色 #786267(4.90:1)。 */
@@ -31,6 +34,12 @@
   --mask: rgba(5,8,12,.7); --shadow-lg: 0 30px 80px rgba(0,0,0,.55); --shadow-card: 0 10px 30px rgba(0,0,0,.25);
   /* 侧栏分组标题的铺底色（中性叠加，两套主题都能看出分层；亮度过低会看不出） */
   --section-bg: rgba(127,140,160,.18);
+  /* 焦点外环：跟随品牌色（深色即 #f0b45b，对 --bg 实测 10.48:1，远超 WCAG 2.4.11 的 ≥3:1）。
+     定义成别名而不是写死色值，是因为焦点环的色相必须与品牌色一致，否则界面上会出现第二种强调色。 */
+  --focus-ring: var(--amber);
+  /* 禁用态用「灰底 + 深灰字」而不是降透明度：opacity 会让按钮和页面底色混在一起、
+     看起来像「加载中」，而实心灰底能明确表达「不可点」。深色实测 5.16:1。 */
+  --btn-disabled-bg: #2a3242; --btn-disabled-ink: #9aa5b6;
   --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
   --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
 }
@@ -40,19 +49,33 @@
   --line: #f0d8df; --line-soft: #f6e8ec;
   --text: #2d2126; --text-secondary: #6d5b62; --text-tertiary: #786267;
   --ink: #2d2126; --ink-dim: #6d5b62; --ink-faint: #786267;
-  --amber: #e8567a; --amber-bright: #f47ea0; --amber-rgb: 232,86,122;
+  /* 浅色语义色整体压深。这些值不只做描边，还被当正文色用（链接 a、hero-tag、sec-kicker、
+     code、badge、通知标题），原粉彩色在 #fdf5f7 上只有 2.3~3.5:1，属于「看得见但读不清」。
+     现值对 #fdf5f7 / #ffffff 双底都 ≥4.5:1（数字见下方 --*-rgb 同组注释）。
+     --*-rgb 三元组必须与色值同时改：rgba(var(--amber-rgb),.1) 这类半透明叠加取的是三元组，
+     只改色值不改三元组会让「实心色」和「叠加色」变成两个色相。 */
+  --amber: #c22e53; --amber-bright: #cb2a52; --amber-rgb: 194,46,83;   /* 5.14 / 5.51，bright 4.90 / 5.26 */
   --brand: var(--amber); --brand-rgb: var(--amber-rgb);
-  --teal: #5ba8b8; --teal-rgb: 91,168,184;
-  --red: #d85c5c; --red-rgb: 216,92,92;
-  --ok: #4fb88a; --ok-rgb: 79,184,138;
-  --mid: #5a7fc8; --mid-rgb: 90,127,200;
-  --grad-a: #f47ea0; --grad-b: #e8567a; --accent-ink: #ffffff;
+  --teal: #35727f; --teal-rgb: 53,114,127;                             /* 5.07 / 5.43 */
+  --red: #b83c3c; --red-rgb: 184,60,60;                                /* 5.22 / 5.60 */
+  --ok: #28795a; --ok-rgb: 40,121,90;                                  /* 4.93 / 5.29 */
+  --mid: #3f63a8; --mid-rgb: 63,99,168;                                /* 5.50 / 5.90 */
+  /* 主按钮渐变整体压深，保住 --accent-ink 的白字：白字对 grad-a #c93a5e 4.94:1、
+     对 grad-b #a8294a 6.82:1。没选「渐变留粉、把 --accent-ink 改深」那条路，是因为
+     user-shop.css / user-shop-custom.css 里还有实心按钮 `color: var(--accent-ink);
+     background: var(--amber)`（不属本次改动范围）：深字配压深后的 --amber 只有 3.25:1，
+     而白字对实心 --amber 是 5.51:1 —— 只有压深渐变这一条能让「渐变按钮」和「实心按钮」同时达标。 */
+  --grad-a: #c93a5e; --grad-b: #a8294a; --accent-ink: #ffffff;
   --mark-a: #fff0f4; --mark-b: #ffe3eb;
-  --glow-a: rgba(232,86,122,.10); --glow-b: rgba(232,86,122,.04);
-  --grid: rgba(232,86,122,.030); --hover: rgba(232,86,122,.05);
+  --glow-a: rgba(var(--amber-rgb),.10); --glow-b: rgba(var(--amber-rgb),.04);
+  --grid: rgba(var(--amber-rgb),.030); --hover: rgba(var(--amber-rgb),.05);
   --top-bg: rgba(253,245,247,.85); --ghost-bg: rgba(248,235,240,.6);
   --section-bg: rgba(127,140,160,.16);
   --mask: rgba(0,0,0,.35); --shadow-lg: 0 30px 80px rgba(0,0,0,.18); --shadow-card: 0 8px 24px rgba(0,0,0,.08);
+  /* 浅色焦点环用压深后的 --amber：对 #fdf5f7 实测 5.14:1，远高于 WCAG 2.4.11 的 ≥3:1 */
+  --focus-ring: var(--amber);
+  /* 浅色禁用态：浅灰底 + 深灰字，实测 6.58:1 */
+  --btn-disabled-bg: #e8dde2; --btn-disabled-ink: #57474d;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }

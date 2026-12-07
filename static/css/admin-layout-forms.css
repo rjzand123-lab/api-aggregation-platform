@@ -24,11 +24,68 @@
 .btn.ghost:hover { border-color: var(--amber); color: var(--amber); background: rgba(var(--amber-rgb),.06); }
 .btn.danger { background: transparent; color: var(--red); border-color: rgba(var(--red-rgb),.35); }
 .btn.danger:hover { background: rgba(var(--red-rgb),.1); border-color: var(--red); }
-.btn[disabled] { opacity: .45; cursor: not-allowed; transform: none; }
 .row-actions .btn { padding: 4px 11px; font-size: 12px; border-radius: 7px; font-weight: 500; background: transparent; border-color: var(--line-soft); color: var(--ink-dim); }
 .row-actions .btn:hover { border-color: var(--amber); color: var(--amber); background: rgba(var(--amber-rgb),.06); }
 .row-actions .btn.danger { background: transparent; color: var(--red); border-color: rgba(var(--red-rgb),.3); }
 .row-actions .btn.danger:hover { background: rgba(var(--red-rgb),.1); border-color: var(--red); color: var(--red); }
+
+/* ---------- 按钮状态补全（六态口径见 ui-design/buttons.md） ----------
+   原先只有默认/悬停/按下三态：禁用靠 opacity:.45、聚焦完全没有、加载没有。
+   下面三条按 buttons.md 第一节「六状态」补齐，并且都放在 .btn.primary 之后，
+   让禁用态能用「后出现者赢」盖住渐变主按钮（两者特异度同为 0,2,0）。 */
+
+/* 聚焦：双环。单环做不到「对按钮」和「对页面」同时 ≥3:1——
+   内环用页面底色把环与按钮之间挖出缝隙，外环才只跟页面比。
+   var(--focus-ring) 由 admin-theme.css 按主题定义；回退值取深色可读的琥珀，
+   浅色主题必须靠变量覆盖（#f0b45b 对浅底只有 1.72:1）。 */
+.btn:focus-visible {
+  outline: 2px solid var(--focus-ring, #f0b45b);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--bg);
+}
+/* 渐变主按钮本身带「内高光 + 投影」两层阴影，聚焦时若直接覆盖，
+   按钮会从有立体感塌成平面，看起来像换了个控件。故叠加而非替换。 */
+/* :not([aria-disabled="true"]) 是必须的：这条特异度 0,3,0，会盖掉下面
+   禁用态那条 0,2,0 的 box-shadow:none，让锁定中的主按钮聚焦时又冒出渐变投影。 */
+.btn.primary:not([aria-disabled="true"]):focus-visible,
+.btn[type="submit"]:not([aria-disabled="true"]):focus-visible {
+  box-shadow: 0 0 0 4px var(--bg), 0 3px 14px rgba(var(--amber-rgb),.2), inset 0 1px 0 rgba(255,255,255,.35);
+}
+
+/* 禁用：灰底 + 深灰字。不用 opacity 是因为半透明同时削弱文字和底色，
+   对比度在数学上不可能达标（改前深色 4.04:1、浅色 2.68:1）。
+   禁用感靠「去色」表达，文字仍要能被读出来（≥4.5:1）。 */
+.btn[disabled], .btn[aria-disabled="true"] {
+  background: var(--btn-disabled-bg, #2a3242);
+  color: var(--btn-disabled-ink, #9aa5b6);
+  border-color: transparent;
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+  transform: none;
+}
+/* 悬停规则的特异度与禁用规则相同或更高（.row-actions .btn:hover / .btn.primary:hover
+   都是 0,3,0），不在这里再压一次的话，禁用按钮悬停仍会变琥珀色、带投影，看着像可点。 */
+.btn[disabled]:hover, .btn[aria-disabled="true"]:hover {
+  background: var(--btn-disabled-bg, #2a3242);
+  color: var(--btn-disabled-ink, #9aa5b6);
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+/* aria-disabled 的按钮仍在无障碍树里、也仍能被 Tab 聚焦（这是它相对 disabled
+   的好处：读屏能读到「已锁定」）。所以上面的 box-shadow:none 会顺手把焦点环
+   一起抹掉，这里补回来——锁定的按钮同样需要告诉键盘用户「你现在在哪」。 */
+.btn[aria-disabled="true"]:focus-visible {
+  outline: 2px solid var(--focus-ring, #f0b45b);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--bg);
+}
+
+/* 加载：只补光标与「不许再抬起来」，转圈与文案由 JS 写 aria-busy 驱动。 */
+.btn[aria-busy="true"] { cursor: progress; }
+.btn[aria-busy="true"]:hover { transform: none; }
 
 /* 可折叠单元格 */
 .cell-fold { max-width: 190px; height: 28px; line-height: 28px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; font-size: 13px; }

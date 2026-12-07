@@ -50,7 +50,9 @@ const WalletGrants = (() => {
     const pct = Math.max(0, Math.min(100, Number(b.percent) || 0));
     // 快用完时换色：>=90% 红，>=70% 黄，其余绿
     const cls = pct >= 90 ? 'low' : pct >= 70 ? 'mid' : '';
-    return '<div class="dash-progress" style="margin:6px 0 4px;"><i class="' + cls + '" style="width:' + pct + '%"></i></div>' +
+    // 进度条宽度用 --bar-pct 传给 CSS 的 transform: scaleX()，不再写内联 width。
+    // 为什么：过渡 width 会触发重排（ui-design/motion.md 第七节），合成层属性只有 transform。
+    return '<div class="dash-progress" style="margin:6px 0 4px;"><i class="' + cls + '" style="--bar-pct:' + (pct / 100).toFixed(4) + '"></i></div>' +
       '<div class="hint" style="margin:0;">已用 ' + pct + '% · 剩余 <b>' + tok(b.token_remain) + '</b> / ' + tok(b.token_limit) + ' token</div>';
   }
 

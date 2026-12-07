@@ -99,11 +99,14 @@
 }
 .shop-custom-submit:hover { filter: brightness(1.06); }
 .shop-custom-submit:active { filter: brightness(.96); }
+/* 同 .shop-buy:disabled：灰底深灰字，不用透明度（ui-design/buttons.md 第二节） */
 .shop-custom-submit:disabled {
   cursor: not-allowed;
-  opacity: .5;
-  background: var(--bg-2);
-  color: var(--ink-faint);
+  opacity: 1;
+  background: var(--btn-disabled-bg, #2a3242);
+  color: var(--btn-disabled-ink, #9aa5b6);
+  border-color: transparent;
+  filter: none;
 }
 
 /* ---------- 提示 / 错误 ----------

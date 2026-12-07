@@ -98,11 +98,15 @@
 .foot-in .f-links a { color: var(--ink-faint); text-decoration: none; transition: color .18s; }
 .foot-in .f-links a:hover { color: var(--teal); }
 
-/* ---------- 动效 ---------- */
+/* ---------- 动效 ----------
+   details.md 第三节「分组错开入场」：错开间隔 30~60ms，且从第一组到最后一组完成 ≤600ms
+   （单组本身 ≤300ms，见 motion.md 第七节）。原 rise .7s + delay 到 .58s，最后一组要到
+   1.28s 才完成，是上限的两倍多，像「慢吞吞排队」。这里改为单组 .28s、间隔 60ms：
+   0 + .28 / .06+.28 / .12+.28 / .18+.28 / .24+.28 / .30+.28 = 最后一组 .58s 完成。 */
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
-.rv { opacity: 0; animation: rise .7s cubic-bezier(.2,.7,.3,1) forwards; }
-.rv-1 { animation-delay: .05s; } .rv-2 { animation-delay: .14s; } .rv-3 { animation-delay: .24s; }
-.rv-4 { animation-delay: .34s; } .rv-5 { animation-delay: .46s; } .rv-6 { animation-delay: .58s; }
+.rv { opacity: 0; animation: rise .28s cubic-bezier(.2,.7,.3,1) forwards; }
+.rv-1 { animation-delay: 0s; } .rv-2 { animation-delay: .06s; } .rv-3 { animation-delay: .12s; }
+.rv-4 { animation-delay: .18s; } .rv-5 { animation-delay: .24s; } .rv-6 { animation-delay: .30s; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

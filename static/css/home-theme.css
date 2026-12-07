@@ -3,6 +3,9 @@
    主题变量 + 基础重置 + 顶栏 + 按钮
    ============================================================ */
 
+/* 这两份 token 是重复定义（admin-theme.css / home-theme.css），长期应收敛为单一来源，
+   本次先对齐取值：同名变量一律以 admin-theme.css 为准，两文件同名取值必须一致。 */
+
 :root {
   --bg: #0b0e13; --bg-2: #0f141b; --panel: #121824; --panel-2: #161d2b;
   --line: #1f2a3a; --line-soft: #1a2331;
@@ -12,10 +15,16 @@
   --teal: #62c7d6; --teal-rgb: 98,199,214;
   --red: #e0685f; --red-rgb: 224,104,95;
   --ok: #4fd69a; --ok-rgb: 79,214,154;
-  --top-bg: rgba(11,14,19,.78); --mark-a: #1c2838; --mark-b: #10171f;
-  --glow-a: rgba(var(--amber-rgb),.14); --glow-b: rgba(var(--teal-rgb),.05);
-  --grid: rgba(var(--teal-rgb),.05);
+  /* 与 admin-theme.css 对齐：--top-bg / --grid / --glow-a 原来两份取值不同（.78/.82、.05/.035、.14/.13），
+     同一个视觉在两页上呈现两种浓度，属于「同一规则写两遍且写岔了」，统一取 admin 那份。 */
+  --top-bg: rgba(11,14,19,.82); --mark-a: #1c2838; --mark-b: #10171f;
+  --glow-a: rgba(var(--amber-rgb),.13); --glow-b: rgba(var(--teal-rgb),.05);
+  --grid: rgba(var(--teal-rgb),.035);
   --grad-a: #f4c06a; --grad-b: #e0a44a; --accent-ink: #201505;
+  /* 焦点外环 / 禁用态：跨主题共用的语义 token，深色取品牌色本身（对 #0b0e13 10.48:1），
+     禁用态灰底深灰字实测 5.16:1。 */
+  --focus-ring: var(--amber);
+  --btn-disabled-bg: #2a3242; --btn-disabled-ink: #9aa5b6;
   --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
   --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
 }
@@ -25,14 +34,21 @@
   --line: #f0d8df; --line-soft: #f6e8ec;
   --text: #2d2126; --text-secondary: #6d5b62; --text-tertiary: #786267;
   --ink: #2d2126; --ink-dim: #6d5b62; --ink-faint: #786267;
-  --amber: #e8567a; --amber-bright: #f47ea0; --amber-rgb: 232,86,122;
-  --teal: #5ba8b8; --teal-rgb: 91,168,184;
-  --red: #d85c5c; --red-rgb: 216,92,92;
-  --ok: #4fb88a; --ok-rgb: 79,184,138;
+  /* 浅色语义色压深到正文级 ≥4.5:1（原粉彩色 2.3~3.5:1），--*-rgb 三元组同步改，
+     否则 rgba(var(--*-rgb),.1) 的叠加色会和实心色脱节成另一个色相。 */
+  --amber: #c22e53; --amber-bright: #cb2a52; --amber-rgb: 194,46,83;
+  --teal: #35727f; --teal-rgb: 53,114,127;
+  --red: #b83c3c; --red-rgb: 184,60,60;
+  --ok: #28795a; --ok-rgb: 40,121,90;
   --top-bg: rgba(253,245,247,.85); --mark-a: #fff0f4; --mark-b: #ffe3eb;
-  --glow-a: rgba(232,86,122,.10); --glow-b: rgba(232,86,122,.04);
-  --grid: rgba(232,86,122,.04);
-  --grad-a: #f47ea0; --grad-b: #e8567a; --accent-ink: #ffffff;
+  --glow-a: rgba(var(--amber-rgb),.10); --glow-b: rgba(var(--amber-rgb),.04);
+  --grid: rgba(var(--amber-rgb),.030);
+  /* 渐变整体压深以保住白字：白字对 grad-a #c93a5e 4.94:1、对 grad-b #a8294a 6.82:1。
+     另一条路（留粉渐变、把 --accent-ink 改深）在实心按钮 `background: var(--amber)` 上只有
+     3.25:1，那些规则不属本次范围，所以选压深渐变。 */
+  --grad-a: #c93a5e; --grad-b: #a8294a; --accent-ink: #ffffff;
+  --focus-ring: var(--amber);
+  --btn-disabled-bg: #e8dde2; --btn-disabled-ink: #57474d;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }

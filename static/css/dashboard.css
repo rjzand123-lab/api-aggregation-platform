@@ -3,13 +3,11 @@
    依赖 admin-theme.css 变量；图表样式见 dashboard-chart-20261111.css
    ============================================================ */
 
-/* ---------- 卡片悬停「Q 弹」动效变量 ----------
-   --ease-pop：弹性回弹曲线（越过 → 回拉 → 停稳），用于 :hover 入场
-   --ease-out：平滑缓出，用于离开 hover 与边框/投影等周边属性
-   入场用 @keyframes 定义轨迹（跃起-轻回落-再跃起停住），退场只走 transition，
-   两边各用各的曲线：进来负责弹，走开负责稳，回落时不二次顿挫。 */
+/* ---------- 动效缓动变量 ----------
+   --ease-out：平滑缓出（起步快、收尾轻），hover 进入与离开共用。
+   原 --ease-pop: cubic-bezier(.34,1.56,.64,1) 已删除：控制点 1.56 越过 1 就是弹性过冲，
+   属于 motion.md 第七节「不做过度弹性」明令禁止的 bounce/elastic。 */
 :root {
-  --ease-pop: cubic-bezier(.34, 1.56, .64, 1);
   --ease-out: cubic-bezier(.22, .61, .36, 1);
 }
 
@@ -36,22 +34,22 @@
 
 /* ---------- KPI 卡片 ---------- */
 .dx-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(178px, 1fr)); gap: 13px; margin-bottom: 16px; }
-/* 悬停 Q 弹：按语义色区分，--kpi-c / --kpi-rgb 在下方语义配色规则里赋值（复用日/夜两套主题变量）
-   - :hover 挂 kpi-qpop 关键帧：0 → 22%（跃起）→ 55%（轻回落）→ 78%（再跃起停住）
-   - 同排卡片按 nth-child 依次加大幅度、错开起步：鼠标横扫过去是「弹—弹—弹」依次起跳
-   - 离开 hover 走 transition(--ease-out) 平滑落回；入场/退场各用各的曲线 */
+/* 悬停轻抬：按语义色区分，--kpi-c / --kpi-rgb 在下方语义配色规则里赋值（复用日/夜两套主题变量）
+   - motion.md 第一节：hover 会被用户中途打断，必须用 transition（关键帧被打断会回到起点重来），
+     所以原来的 kpi-qpop 关键帧整段删除，改成 transition 到终点 transform
+   - motion.md 第七节：原 .46s 超 300ms 上限，收到 .3s；关键帧里 22%/55%/78% 的
+     「跃起→回落→再跃起」是 elastic 特征，一并删除，改为单次 ease-out 到位
+   - 同排卡片仍按 nth-child 略微加大抬升幅度，只保留幅度差异，不再错开起步（错开是弹跳表演） */
 .dx-kpi {
   --kpi-c: var(--amber); --kpi-rgb: var(--amber-rgb);
-  --kpi-jump: 6px; --kpi-lift: 6px; --kpi-grow: 1.022;
-  --kpi-mid: 1.0121; --kpi-mid2: 1.0202; /* 55% / 78% 时的缩放近似值 */
-  --kpi-delay: 0ms;
+  --kpi-lift: 6px; --kpi-grow: 1.022;
   position: relative; overflow: hidden; padding: 15px 16px 14px;
   background: var(--panel); border: 1px solid var(--line-soft); border-radius: 13px;
   box-shadow: var(--shadow-card);
-  transition: border-color .2s var(--ease-out), box-shadow .3s var(--ease-out);
+  transition: transform .3s var(--ease-out), border-color .2s var(--ease-out), box-shadow .3s var(--ease-out);
 }
 .dx-kpi:hover {
-  animation: kpi-qpop .46s var(--ease-pop) var(--kpi-delay) 1 both;
+  transform: translateY(calc(-1 * var(--kpi-lift))) scale(var(--kpi-grow));
   border-color: color-mix(in srgb, var(--kpi-c) 58%, var(--line));
   box-shadow:
     var(--shadow-card),
@@ -59,33 +57,24 @@
     inset 0 1px 0 rgba(255, 255, 255, .10);
   z-index: 2;
 }
-/* 同排越往后：幅度越大、起步越晚 → 「弹—弹—弹」依次起跳，而不是整排平移 */
-.dx-kpis > .dx-kpi:nth-child(n+2) { --kpi-jump: 8px; --kpi-lift: 8px; --kpi-grow: 1.026; --kpi-mid: 1.0143; --kpi-mid2: 1.024; --kpi-delay: 14ms; }
-.dx-kpis > .dx-kpi:nth-child(n+4) { --kpi-jump: 10px; --kpi-lift: 10px; --kpi-grow: 1.030; --kpi-mid: 1.0165; --kpi-mid2: 1.0276; --kpi-delay: 28ms; }
-.dx-kpis > .dx-kpi:nth-child(n+6) { --kpi-jump: 12px; --kpi-lift: 12px; --kpi-grow: 1.034; --kpi-mid: 1.0187; --kpi-mid2: 1.0313; --kpi-delay: 42ms; }
-@keyframes kpi-qpop {
-  0%   { transform: translateY(0) scale(1); }
-  22%  { transform: translateY(calc(-1 * var(--kpi-jump))) scale(var(--kpi-grow)); }
-  55%  { transform: translateY(calc(-.58 * var(--kpi-lift))) scale(var(--kpi-mid)); }
-  78%  { transform: translateY(calc(-.92 * var(--kpi-lift))) scale(var(--kpi-mid2)); }
-  100% { transform: translateY(calc(-1 * var(--kpi-lift))) scale(var(--kpi-grow)); }
-}
+/* 同排越往后抬升幅度略大：保留层次感，但不再错开起步（弹跳表演已按 motion.md 第七节删除） */
+.dx-kpis > .dx-kpi:nth-child(n+2) { --kpi-lift: 8px; --kpi-grow: 1.026; }
+.dx-kpis > .dx-kpi:nth-child(n+4) { --kpi-lift: 10px; --kpi-grow: 1.030; }
+.dx-kpis > .dx-kpi:nth-child(n+6) { --kpi-lift: 12px; --kpi-grow: 1.034; }
 .dx-kpi::after { transition: opacity .25s var(--ease-out); }
-/* 卡内图标轻摆、数值微涨：和卡片主体一起「弹」，但各有小节奏 */
-.dx-kpi .dx-kpi-ico, .dx-kpi .dx-kpi-v { transition: transform .4s var(--ease-pop), filter .25s var(--ease-out); }
+/* 卡内图标轻摆、数值微涨：motion.md 第七节 .4s 超上限，收到 .3s；缓动改用 --ease-out（原 --ease-pop 带过冲） */
+.dx-kpi .dx-kpi-ico, .dx-kpi .dx-kpi-v { transition: transform .3s var(--ease-out), filter .25s var(--ease-out); }
 .dx-kpi:hover .dx-kpi-ico { transform: rotate(-6deg) scale(1.12); }
 .dx-kpi:hover .dx-kpi-v { transform: scale(1.04); }
 .dx-kpi:hover::after { opacity: .9; }
 
-/* ---------- 无障碍：系统开启「减弱动态效果」时去掉弹跳，只保留静态配色变化 ---------- */
+/* ---------- 无障碍：系统开启「减弱动态效果」时不做位移缩放，只保留静态配色变化 ----------
+   motion.md 第七节：reduced-motion 下降为直接切换，不做位移与缩放。 */
 @media (prefers-reduced-motion: reduce) {
-  .dx-kpi:hover { animation: none; }
   .dx-kpi, .dx-kpi::after, .dx-kpi .dx-kpi-ico,
   .dx-kpi .dx-kpi-v { transition: none; }
+  .dx-kpi:hover { transform: none; }
   .dx-kpi:hover .dx-kpi-ico, .dx-kpi:hover .dx-kpi-v { transform: none; }
-  .dx-kpis > .dx-kpi:nth-child(n+2),
-  .dx-kpis > .dx-kpi:nth-child(n+4),
-  .dx-kpis > .dx-kpi:nth-child(n+6) { --kpi-delay: 0ms; }
 }
 
 .dx-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

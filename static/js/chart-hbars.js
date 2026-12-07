@@ -22,7 +22,8 @@
       return '<div class="mc-bar">' +
         '<div class="mc-bar-top"><span class="mc-bar-l" title="' + String(it.label || '') + '">' + (it.label || '') + '</span>' +
         '<span class="mc-bar-v">' + fmt(it.value) + (it.sub ? '<em>' + it.sub + '</em>' : '') + '</span></div>' +
-        '<div class="mc-bar-track"><i style="width:' + w + '%;background:linear-gradient(90deg,' + color + ',' + color + '99)"></i></div>' +
+        // 宽度走 --bar-pct + CSS transform: scaleX()，不写内联 width（过渡 width 触发重排）
+        '<div class="mc-bar-track"><i style="--bar-pct:' + (w / 100).toFixed(4) + ';background:linear-gradient(90deg,' + color + ',' + color + '99)"></i></div>' +
         '</div>';
     }).join('');
   }

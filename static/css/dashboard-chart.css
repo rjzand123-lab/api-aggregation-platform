@@ -53,4 +53,17 @@
 .mc-bar-v { flex: none; font-size: 12px; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
 .mc-bar-v em { font-style: normal; color: var(--ink-faint); font-weight: 400; margin-left: 6px; font-size: 11px; }
 .mc-bar-track { height: 7px; border-radius: 999px; background: var(--bg-2); border: 1px solid var(--line-soft); overflow: hidden; }
-.mc-bar-track i { display: block; height: 100%; border-radius: 999px; transition: width .5s cubic-bezier(.4,0,.2,1); }
+/* 条形填充：motion.md 第七节禁止过渡 width（触发重排），改过渡合成层 transform；
+   .5s 超 300ms 上限，收到 .3s。JS（static/js/chart-hbars.js:25）目前仍用
+   style="width:X%" 写宽度，--bar-pct 是给后续 JS 改写预留的接口，当前 scaleX(1)
+   配合内联 width 视觉不变；待 JS 设置 --bar-pct 后由 transform 接管动画。 */
+.mc-bar-track i {
+  display: block; height: 100%; border-radius: 999px;
+  transform-origin: left; transform: scaleX(var(--bar-pct, 1));
+  transition: transform .3s ease-out;
+}
+
+/* 减弱动态效果（motion.md 第七节）：本文件只有条形填充一处动效，精确关闭即可 */
+@media (prefers-reduced-motion: reduce) {
+  .mc-bar-track i { transition: none; }
+}
