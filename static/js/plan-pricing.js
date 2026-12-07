@@ -13,18 +13,11 @@
 
    本文件**不再持有任何价格常量**。
 
-   旧实现把 Flash 峰谷价写死成
-     PEAK = {in:1.6, out:6.4, cache:0.032}
-     OFF  = {in:0.8, out:3.2, cache:0.016}
+   旧实现把 Flash 峰谷价写死成 PEAK = {1.6, 6.4, 0.032} / OFF = {0.8, 3.2, 0.016}。
    2026-12-06 price_rules 改成八折（1.28/5.12/0.0256）后这里没跟着改，
-   于是同一套公式算出两个数：
-
-     plan-pricing.js 口径 → 0.8593 元/百万计费 token
-     price_rules 实际   → 0.7448 元/百万计费 token
-
-   漂移 15.4%，后果是后台按旧价标定的 token_limit 比应有值少 13.3%，
-   用户按页面说明复算也对不上。根因不是「常量写错了」，而是
-   **价格被写在前端**——所以修法是把价格移回后端。
+   同一套公式算出两个数（0.8593 vs 0.7448 元/百万），漂移 15.4%，
+   后台按旧价标定的 token_limit 比应有值少 13.3%。
+   根因不是「常量写错了」，而是**价格被写在前端**——所以把价格移回后端。
 
    现在基准价由 GET ?route=plan_pricing 下发（见 app/planpricing.go），
    本文件只保留纯公式，并在 setBasis() 后按新价重算。未拿到基准价时
@@ -52,7 +45,10 @@ window.PlanPricing = (() => {
   // 否则「后端挂了走兜底」时算出的按量单价是旧口径（曾写成 0.90/0.0055）。
   const HIT = 0.93;
   const OUT_RATIO = 0.01;
-  const CACHE_DIV = 10;
+  // 缓存命中不打折（2026-12-07）：额度就是 token 总数，缓存命中全量计入。
+  // 这个兜底值必须与后端 tokenPlanCacheDivisor 一致，否则后端挂了走兜底时
+  // 前端算出的按量单价会小 6 倍（历史上它就是 10，正是那个口径）。
+  const CACHE_DIV = 1;
 
   // 峰时占比兜底：由后端算好下发（billingPeakHours 实算 = 20.83%）。
   // 拿不到时给 0 —— 即「全按谷价算」，那是最低可能的挂牌价，方向安全。
@@ -170,25 +166,26 @@ window.PlanPricing = (() => {
       + basis.outRatio * price.output;
   }
 
-  /** 每 1 个原始 token 折成多少计费 token */
+  /**
+   * 每 1 个原始 token 折成多少额度 token
+   *
+   * 2026-12-07 定稿后 cacheDiv = 1，所以它恒等于 1（三项占比之和）。
+   * 保留这条式子而不是直接 return 1：前端与后端用同一个 cache_divisor
+   * 契约，将来若再引入折算，改的是下发值而不是公式。
+   */
   function billingRatio() {
     if (!basis) return 0;
     return missShare() + basis.outRatio + basis.hit / basis.cacheDiv;
   }
 
-  /** 按量付费折合「每百万计费 token」多少钱（元，峰谷加权）；未就绪返回 0 */
+  /** 按量付费折合「每百万 token」多少钱（元，峰谷加权）；未就绪返回 0 */
   function paygPerMillionBilling() {
     const br = billingRatio();
     if (br <= 0) return 0;
     return costPerMillionRaw() / br;
   }
 
-  /**
-   * 按量付费折合「每百万计费 token」多少钱（**全峰价**）；未就绪返回 0
-   *
-   * 实现见 plan-pricing-quota.js（本文件已到 240 行死线，移过去是为了
-   * 守住行数纪律，不是因为职责变化）。语义见那边的注释。
-   */
+  /** 按量付费折合「每百万 token」多少钱（**全峰价**）；实现见 plan-pricing-quota.js */
   function paygPerMillionPeak() {
     return quota().paygPerMillionPeak(basis);
   }

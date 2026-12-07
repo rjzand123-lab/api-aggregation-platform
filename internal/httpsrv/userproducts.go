@@ -11,7 +11,6 @@ package httpsrv
 import (
 	"aiapigo/internal/app"
 	"net/http"
-	"strconv"
 )
 
 // productQuote 组装单个商品的完整报价（含可自证字段）
@@ -152,10 +151,11 @@ func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request, uid 
 	estimate := map[string]any{
 		"cache_hit":    app.PlanEstimateCacheHit(),
 		"raw_per_bill": app.PlanRawTokenEstimate(),
-		"note": "额度按「计费 token」计：未命中输入 + 输出 + 缓存命中/10。" +
-			"按该命中率估算，1 计费 token 约合 " +
-			strconv.FormatFloat(app.PlanRawTokenEstimate(), 'f', 2, 64) +
-			" 个原始 token。",
+		// 2026-12-07：额度单位就是原始 token（缓存命中不打折），
+		// 所以这句话不再有「折算」二字。留 raw_per_bill 字段是为了
+		// 前端契约不破（它读这个键决定要不要显示换算说明），值恒为 1。
+		"note": "额度按 token 总数计：输入（含缓存命中）+ 输出累加，" +
+			"达到额度即用完。卡片上的数字就是可用 token 数，无需换算。",
 	}
 	// 定价基准一并下发（2026-12-06）：前端 plan-pricing.js 曾把 Flash 峰谷价
 	// 写死在源码里，改价后漂移 15.4%。现在价格只从后端来——同一份数据

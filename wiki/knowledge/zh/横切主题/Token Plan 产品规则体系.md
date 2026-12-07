@@ -163,3 +163,7 @@ source_files:
 > 若后续有人再提「分项更安全」，请先读「Token Plan 单一合计池扣减」卡里
 > 需求方给的理由：重度缓存用户命中额度先耗尽时未命中还剩 52%，
 > 「安全」在这里表现为「明明还有一半额度却不能用」。
+
+## 复核记录
+
+- 2026-12-07（额度口径定稿）：**额度改为 token 总数，缓存命中不再按 1/10 折算**。\`tokenPlanCacheDivisor\` 10→1（internal/app/billing_tokens.go）、\`planBillPerRaw()\` 0.163→1（productquote.go）、前端 \`CACHE_DIV\` 10→1（plan-pricing.js）；入库 token_limit 直接等于可用 token 数，存量由 internal/app/migrate_tokenunit.go 换算。本卡涉及的额度数字/换算说明已按新口径复核。

@@ -86,7 +86,7 @@ const DB_BASIS = {
   peak_share: 5 * 7 / (7 * 24),   // billingPeakHours 实算 = 0.20833...
   cache_hit: 0.93,
   output_ratio: 0.01,
-  cache_divisor: 10,
+  cache_divisor: 1,
   // 2026-12-06 新增：额度标定基准与包倍率（后端 ?route=plan_pricing 下发）
   plan_base_unit: 0.1518,
   // 与 internal/app/planmultiplier_tier.go 的 planTierMultiplier 保持一致。
@@ -112,17 +112,19 @@ eq(avg.cache, cacheAvg, '峰谷加权缓存价必须按真实占比', 1e-12);
 const halfIn = (1.28 + 0.8) / 2;
 ok(Math.abs(avg.input - halfIn) > 1e-6, '加权价不得等于「各取一半」的旧口径');
 
-// 计费比 = 未命中 6% + 输出 1% + 缓存 93%/10 = 0.06 + 0.01 + 0.093 = 0.163
-// 注意未命中是独立的 6%（= 1 - 0.93 - 0.01），不是 (1-0.93)=7%：
-// 后者会把输出重复计入未命中，计费比变成 0.173，成本虚高 6%。
-eq(P.billingRatio(), 0.06 + 0.01 + 0.093, '计费比必须是 0.163', 1e-12);
+// 额度比 = 未命中 6% + 输出 1% + 缓存 93%（不打折）= 1.0
+// 2026-12-07 定稿：额度是 token 总数，缓存命中不再按 1/10 折算，
+// 所以每 1 个原始 token 折 1 个额度 token，比值恒为 1。
+// 注意未命中仍是独立的 6%（= 1 - 0.93 - 0.01），不是 (1-0.93)=7%：
+// 后者会把输出重复计入未命中，比值变成 1.01，成本虚高 1%。
+eq(P.billingRatio(), 0.06 + 0.01 + 0.93, '额度比必须是 1.0（缓存不打折）', 1e-12);
 
 // 每百万原始 token 成本（三项互斥：未命中 6% + 命中 93% + 输出 1%）
 const wantRaw = 0.06 * inAvg + 0.93 * cacheAvg + 0.01 * outAvg;
 eq(P.costPerMillionRaw(), wantRaw, '每百万原始 token 成本公式', 1e-12);
 
-// 按量单价 = 成本 / 计费比
-eq(P.paygPerMillionBilling(), wantRaw / 0.163, '按量付费单价 = 成本/计费比', 1e-12);
+// 按量单价 = 成本 / 额度比（比值为 1 时两者相等）
+eq(P.paygPerMillionBilling(), wantRaw, '按量付费单价 = 成本/额度比', 1e-12);
 
 // ---- 4. 售价 ↔ token 双向换算必须自洽 ----
 
@@ -193,9 +195,9 @@ eq(P.avgPrice().input, 0.8, 'peak_share<0 必须夹到 0（全谷价）', 1e-12)
 // ---- 8. 缓存命中率越界也必须被夹紧 ----
 
 P.setBasis(Object.assign({}, DB_BASIS, { cache_hit: 1.5 }));
-// 夹到 1 后：未命中 = 1 - 1 - 0.01 = -0.01 → 夹到 0；计费比 = 0 + 0.01 + 1/10 = 0.11
-// （旧期望 0.1055 对应 output_ratio 0.0055 的旧参数，已随口径重定失效）
-eq(P.billingRatio(), 0 + 0.01 + 0.1, 'cache_hit>1 夹到 1 后计费比应为 0.11', 1e-12);
+// 夹到 1 后：未命中 = 1 - 1 - 0.01 = -0.01 → 夹到 0；额度比 = 0 + 0.01 + 1 = 1.01
+// （缓存不打折，所以命中那份按全量计入，比值恰好是 1 + 输出占比）
+eq(P.billingRatio(), 0 + 0.01 + 1, 'cache_hit>1 夹到 1 后额度比应为 1.01', 1e-12);
 
 // ---- 9. 无谷价时峰谷等价，不得变成 0 ----
 
@@ -207,7 +209,7 @@ P.setBasis({
   peak_share: 0.2,
   cache_hit: 0.9,
   output_ratio: 0.0055,
-  cache_divisor: 10,
+  cache_divisor: 1,
 });
 eq(P.avgPrice().input, 0.8, '无谷价时加权价必须等于峰价', 1e-12);
 ok(P.paygPerMillionBilling() > 0, '无谷价时单价必须为正');

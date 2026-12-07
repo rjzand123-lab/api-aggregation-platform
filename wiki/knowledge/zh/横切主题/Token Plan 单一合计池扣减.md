@@ -37,8 +37,26 @@ source_files:
 
 ### 现在怎么跑（一句话）
 
-额度包只有一个 `token_limit`，扣的是**计费 token**（未命中 + 输出 + 缓存/10），
-**合计扣完才停**。三项额度列（`tokens_hit/miss/out`）对 24 个在售包全是 0。
+额度包只有一个 `token_limit`，扣的是 **token 总数**（输入含缓存命中 + 输出，
+**缓存不打折**），**合计扣完才停**。三项额度列（`tokens_hit/miss/out`）
+对 24 个在售包全是 0。
+
+> **2026-12-07 当天内的第二次反转**：本卡上一版写的「扣的是计费 token
+> （未命中 + 输出 + 缓存/10）」已作废。需求方定稿：
+>
+> 「我们所有的 token plan 或者额度包都是总的，不论你缓存命中未命中输出
+>   是多少，总的反正加起来达到了就算用完了。然后 token plan 之所以会有
+>   输出那些百分比，其实是为了方便做包，而不是一定是那样。」
+>
+> 也就是说 **93/6/1 只是做包时的成本估算参数，不是扣减规则**。
+> 落实在两处：`tokenPlanCacheDivisor` 从 10 改成 **1**（`billing_tokens.go`），
+> 以及 `planBillPerRaw()` 从 0.163 改成 **1**（`productquote.go`），
+> 后者让入库的 `token_limit` 直接就是可用 token 数。
+>
+> 为什么必须一起改：只改扣减不改标定，等于把所有人的额度暗中除以 6.135
+> （卡片写 1952 万，新口径下就真只有 1952 万可用，比原来少 6 倍）；
+> 只改标定不改扣减，则卡上写 1.198 亿、实际扣得飞快。两者必须同时改，
+> 存量数据由 `migrate_tokenunit.go` 一次性换算（见「启动迁移机制」卡）。
 
 代码路径：
 
@@ -47,7 +65,7 @@ usergrant.Grant.HasParts() == false        ← 三项额度全 0 即判为单列
   → ConsumeParts 内部 takeSingle（混合持有时）
     或 consumeTokenPlan 直接走 GrantConsumeTierResult（只有单列包时）
   → 扣减量统一来自 app.planBilledTokens(u, a, sourceID, model)   ← 2026-12-07 改
-       └─ 三项各乘跨模型倍率后，按 TokenPlanTokens 的折算合成一个数
+       └─ 三项各乘跨模型倍率后求和（缓存项不再除以 10）
   → Exhausted(): TokenUsed >= TokenLimit
 ```
 
@@ -80,13 +98,14 @@ usergrant.Grant.HasParts() == false        ← 三项额度全 0 即判为单列
 用户调 deepseek-v4-pro（贵约 5 倍）与调 flash 扣的是同一个数，贵模型等于白送。
 而 24 个在售包全部是合计池，等于**倍率对全部线上流量不生效**。
 
-现在扣减量改由 `planBilledTokens`（`internal/app/billing_uncovered.go:171`）给出：
+现在扣减量改由 `planBilledTokens`（`internal/app/billing_uncovered.go`）给出：
 
 ```
-计费 token = miss × mult.Miss + out × mult.Out + (hit × mult.Hit) / 10
+额度 token = miss × mult.Miss + out × mult.Out + hit × mult.Hit
 ```
 
 公式与 `TokenPlanTokens` 完全同形，唯一差别是三项各带了倍率。
+（2026-12-07 定稿前这里还有 `/ 10`，那是缓存折扣，已取消。）
 「一个池子、合计扣完才停」的用户侧行为**一点没变**——变的只是每次往池子里
 记多少。所以这条修复不需要动 `token_limit` 标定、不需要改 `Exhausted()`、
 不需要迁移数据，它只影响「同一份用量记几分」。
@@ -110,34 +129,40 @@ usergrant.Grant.HasParts() == false        ← 三项额度全 0 即判为单列
 带来的盲区——三项拆开时，用户会问「为什么我的命中额度掉这么快」，
 而合计池只有一个数字，没人会去比两个模型的扣减量。
 
-### token_limit 改按计费 token 标定（关键，容易算错）
-
-旧标定是「原始 token」（售价 ÷ (基准 × 倍率) × 1e6），扣减却走
-`TokenPlanTokens`（计费 token）——两边量纲不同，卡片上写着 6587 万、
-用户实际只能跑约 1074 万，差 6.14 倍。这是客诉的直接来源。
-
-现在入库的 `token_limit` 就是**计费 token**：
+### token_limit 就是可用 token 数（2026-12-07 定稿，第三次口径调整）
 
 ```
-原始 token 额度 = 售价 ÷ (PlanBaseUnit 0.1518 × 包倍率) × 1e6
-计费 token 额度 = 原始 × 0.163          ← 0.163 = planBillPerRaw()
-0.163 = 未命中 6% + 输出 1% + 命中 93%/10
+入库额度 = 售价 ÷ (PlanBaseUnit 0.1518 × 包倍率) × 1e6
+planBillPerRaw() = 1        ← 恒为 1，不再乘任何系数
 ```
 
-`0.163` 来自 `internal/app/productquote.go` 的 `planBillPerRaw`（2026-12-07 起在 :142），
-与扣减侧 `TokenPlanTokens`（`internal/app/billing_tokens.go`）同源。
-**标定与扣减同源**之后，「卡片上看到的数字就是能用的数字」，
-这一条比公式本身更重要——它决定用户能不能自己验算。
+**这一段经历过三次口径**，记住结论即可，但要知道为什么反复：
+
+| 版本 | 入库单位 | 后果 |
+|---|---|---|
+| 2026-12-06 前 | 原始 token | 扣减按计费 token → 卡片 6587 万、实际能跑 1074 万 |
+| 2026-12-07 上午 | 计费 token（×0.163） | 数字对上了，但**它不是真的**：卡片写 1952 万，用户实际能跑 1.198 亿 |
+| 2026-12-07 定稿 | **原始 token（×1）** | 卡片数字 = 可用 token 数 = 官方账单 prompt+completion |
+
+第二版的问题不是「算错」，而是**量纲选了成本视角而不是用户视角**：
+它让额度数字变成「按 93% 命中率折算后的等效成本」，而用户问的是
+「我能用多少 token」。两者差 6.135 倍，用户拿官方账单永远对不上。
+
+所以 `planBillPerRaw()` 现在恒返回 1（`internal/app/productquote.go`）。
+它是展示层契约的一部分（前端读 `raw_per_bill`），保留是为了将来若再引入
+折算时只有一处定义点。
 
 ### 两个量纲仍然不能混（本卡最重要的一条）
 
 | 量 | 定义 | 用在哪 |
 |---|---|---|
-| `TokenPlanTokens` | 未命中 + 输出 + 缓存/10（计费 token） | **锚模型口径**（合计池的退化形式） |
+| `TokenPlanTokens` | 未命中 + 输出 + 缓存（= prompt + completion，**不打折**） | **锚模型口径**（合计池的退化形式） |
 | `planBilledTokens` | 上式三项各乘跨模型倍率 | **所有单列包扣减**（2026-12-07 起） |
 | `EquivalentTokens` | (hit×0.05 + miss×2.6 + out×8.8) / 0.2905（金额加权） | **存量分项包扣减 + ratio 分母** |
 
-两者只在基准成色（93%/6%/1%）下相等；实测画像（命中 96.4%）下不相等，混用会错算额度。
+前两个与第三个**仍然不是同一个量纲**，混用会错算额度：前者是 token 个数，
+后者是按三项单价加权后的「钱」。改掉缓存折扣**没有**改变这一点——
+取消的是 `TokenPlanTokens` 里的 `/10`，不是 `EquivalentTokens` 的加权。
 
 > **注意：`EquivalentTokens` 的常数与标定基准是两个不同的数。**
 > `usergrant` 包里的 `PartPriceHit/Miss/Out = 0.05/2.60/8.80` 与
@@ -222,4 +247,5 @@ token 个数口径 0.50%、金额加权 24.02%，**差 48 倍，少收 97.9% 应
 > 改并发与分配动 `store_consume_parts.go`。
 
 ## 复核记录
+- 2026-12-07（定稿）：**取消缓存 1/10 折扣**。`tokenPlanCacheDivisor` 10→1、`planBillPerRaw()` 0.163→1、前端 `CACHE_DIV` 10→1；存量数据由 `migrate_tokenunit.go` 换算。本卡「现在怎么跑」「token_limit 标定」「两个量纲」三节按新口径重写。
 - 2026-12-07：`internal/app/billing_tokens.go`（新增）/`billing_unit.go`/`planmultiplier_parts.go` —— 用量拆分与计费 token 合成收敛为 `SplitUsage`+`PlanTokens` 唯一实现（审查 #1），锚模型口径逐 token 不变（sweep 测试钉住）；本卡结论已按代码复核。

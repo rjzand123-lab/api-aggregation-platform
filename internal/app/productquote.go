@@ -26,11 +26,15 @@
 // 算完觉得划算才买；平台是否赚钱取决于上游成本，与这个比较无关。
 // 定价取按量付费的 80%（用户省 20%），见 productquote_payg.go 的换算。
 //
-// ## 为什么给「原始 token 估算」
+// ## 额度单位就是原始 token（2026-12-07 定稿）
 //
-// 系统内部用「计费 token」（未命中输入 + 输出 + 缓存/10），但用户习惯
-// 用原始 token 思考。只给计费 token，用户会以为「怎么比官方的少这么多」；
-// 只给原始 token，又与扣费口径不符。两个都给，并注明换算依据。
+// 曾经额度用「计费 token」（未命中输入 + 输出 + 缓存/10），于是同一份用量
+// 有两个数、差 6 倍。需求方定稿：额度是**总数**，缓存命中/未命中/输出
+// 一视同仁累加。所以现在「额度 token = 原始 token = prompt + completion」，
+// 两个数合一，下面的换算倍数恒为 1。
+//
+// 那 93/6/1 的比例去哪了？只留在 PlanBaseUnit —— 它回答的是「10 元的包
+// 上游成本多少、该给多少 token」，属**做包的成本估算**，不参与扣减。
 package app
 
 // planEstimateCacheHit 估算用的缓存命中率（2026-12-06 需求方改为 93%）
@@ -84,29 +88,20 @@ func planMissRatio() float64 {
 	return miss
 }
 
-// PlanRawTokenEstimate 额度（计费 token）折算成原始 token 的倍数
+// PlanRawTokenEstimate 额度 token 折算成原始 token 的倍数
 //
-// ## 2026-12-06 改为三项互斥口径
+// ## 2026-12-07 起恒为 1
 //
-// 推导（与 TokenPlanTokens 同口径）：
+// 额度单位改回原始 token（缓存不打折，见 billing_tokens.go 的
+// tokenPlanCacheDivisor），所以「1 额度 token = 1 原始 token」。
 //
-//	1 个原始 token 的构成 = 命中 93% + 未命中 6% + 输出 1%（三者互斥，和为100%）
-//	折算成计费 token     = 0.06 + 0.01 + 0.93/10 = 0.163
-//	所以 1 计费 token 约等于 1/0.163 ≈ 6.14 个原始 token
+// 历史：2026-12-06 时额度用计费 token，这个倍数是 1/0.163 ≈ 6.14，
+// 页面要额外告诉用户「卡上 1952 万实际能跑 1.198 亿」。现在不需要了——
+// 卡上的数就是能用的数，这本身就是需求方要的「数据要真实」。
 //
-// **注意不能用 (1-命中) 代替未命中**：那会把输出那 1% 重复算进未命中，
-// 得到 0.173（倍数 5.78），比正确值小 6.1%。早期代码正是这么写的，
-// 当时输出占比只有 0.55%，重复计算的误差小到没被发现；现在输出占比
-// 提到 1%，误差已经不可忽略。
-//
-// 返回的是**倍数**（原始 token / 计费 token）。
-func PlanRawTokenEstimate() float64 {
-	perRaw := planMissRatio() + planEstimateOutputRatio + planEstimateCacheHit/10
-	if perRaw <= 0 {
-		return 1
-	}
-	return 1 / perRaw
-}
+// 保留函数是因为它是展示层契约的一部分（商品页要显示换算依据），
+// 且将来若重新引入折算，这里是唯一的倍数定义点。
+func PlanRawTokenEstimate() float64 { return 1 }
 
 // ProductUnitPrice 商品的单价（元 / 百万计费 token）
 //
@@ -134,12 +129,15 @@ func unitFromPriceRule(input, cached, output float64) float64 {
 	return raw / planBillPerRaw()
 }
 
-// planBillPerRaw 每百万原始 token 折算的计费 token（百万）
+// planBillPerRaw 每百万原始 token 折算的额度 token（百万）
 //
-// 与 PlanRawTokenEstimate 互为倒数，但两处各算一次而不是互相调用：
-// 一个返回「倍数」用于展示，一个返回「比率」用于算钱，
-// 混用一次（比如把倍数当比率）就会让报价错 5 倍。
-func planBillPerRaw() float64 {
-	// 未命中占比与钳负见 planMissRatio（输出那份不能重复计入未命中）。
-	return planMissRatio() + planEstimateOutputRatio + planEstimateCacheHit/10
-}
+// ## 2026-12-07 起恒为 1
+//
+// 额度单位就是原始 token（缓存不打折），所以每 1 原始 token 折 1 额度 token。
+// 这个值是 unitFromPriceRule 的分母：「元/百万原始 token」的成本除它，
+// 得到「元/百万额度 token」的单价——分母为 1 时两者相等，正是应有之义。
+//
+// 历史：曾是 0.06 + 0.01 + 0.93/10 = 0.163。它让 unitFromPriceRule 把
+// 成本换算成「每百万计费 token」，于是同样的 10 元被标成 1952 万而不是
+// 1.198 亿——数字看着小，用户拿官方账单对不上。
+func planBillPerRaw() float64 { return 1 }

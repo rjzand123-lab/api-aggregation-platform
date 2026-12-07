@@ -156,8 +156,9 @@ func TestPlanTokensDirtyInputChargesInsteadOfGivingAway(t *testing.T) {
 	if got := SplitUsage(u); got.Hit != 100 || got.Miss != 0 {
 		t.Fatalf("Cached > Prompt 应保留命中量、未命中归零，实际 %+v", got)
 	}
-	if got := TokenPlanTokens(u); got != 10 {
-		t.Fatalf("应记 100/10=10（与旧口径相同），实际 %d", got)
+	// 缓存不打折（2026-12-07）：Cached=100 全量计入，未命中钳 0 → 记 100。
+	if got := TokenPlanTokens(u); got != 100 {
+		t.Fatalf("缓存应全量计入（Cached=100、未命中钳 0），实际 %d", got)
 	}
 }
 

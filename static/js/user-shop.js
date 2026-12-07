@@ -123,8 +123,7 @@
       +   '<span class="cur">¥</span>'
       +   '<span class="num">' + money(p.price_fen) + '</span>'
       + '</div>'
-      + (quota ? '<div class="shop-quota"><b>' + esc(quota) + '</b> token'
-          + '<span class="shop-quota-unit">（计费 token）</span></div>' : '')
+      + (quota ? '<div class="shop-quota"><b>' + esc(quota) + '</b> token</div>' : '')
       + (Q.isParts(p) ? Q.partsHTML(p) : '')
       + (desc ? '<div class="shop-desc">' + esc(desc) + '</div>' : '')
       + '<div class="shop-stock">' + (out ? '已售罄' : '剩余 ' + stock + ' 份') + '</div>'

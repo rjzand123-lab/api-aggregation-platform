@@ -38,11 +38,16 @@ func TestPlanBilledTokensExpensiveModelCostsMore(t *testing.T) {
 	}
 }
 
-// legacyTokenPlanTokens 2026-12-07 之前的旧口径（冻结在这里当参照）
+// legacyTokenPlanTokens 旧口径的独立实现（冻结在这里当参照）
 //
 // 实现（billingchannel.go 的 TokenPlanTokens）已收敛到 billing_tokens.go，
 // 这里照抄一份**故意的**：锚模型口径是 24 个在售包与全部历史包的额度标定
 // 依据，必须能随时逐 token 对照，否则「合并三份实现」就会悄悄改掉口径。
+//
+// 注意它引用 tokenPlanCacheDivisor（现在是 1），所以与主实现的等价性
+// 仍然成立；但「等价」这件事本身要由测试证明，不能让两处都引用同一个
+// 常量就以为测过了——那样常量改错时两边一起错，测试照样绿。
+// 缓存折扣的**数值**由 billingchannel_test.go 的 TestTokenPlanTokens 钉住。
 func legacyTokenPlanTokens(u Usage) int64 {
 	if u.Prompt <= 0 && u.Completion <= 0 && u.Cached <= 0 {
 		return 0

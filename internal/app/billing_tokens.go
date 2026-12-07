@@ -27,7 +27,7 @@
 //
 // ## 量纲（混用就是资损）
 //
-//	计费 token    = miss + out + hit/tokenPlanCacheDivisor，三项各自乘跨模型倍率
+//	额度 token    = hit + miss + out（= prompt + completion，不再打折），三项各自乘跨模型倍率
 //	                → 额度包 token_limit / token_used 的单位
 //	金额加权等价量 = (hit*命中价 + miss*未命中价 + out*输出价) ÷ 基准价
 //	                → 切金额时的比例分母（见 billing_unit.go）
@@ -42,18 +42,29 @@ import (
 	"aiapigo/internal/app/usergrant"
 )
 
-// tokenPlanCacheDivisor 缓存命中的输入按 1/N 计入额度
+// tokenPlanCacheDivisor 缓存命中的输入计入额度时的除数（**现在恒为 1**）
 //
-// 需求方的用户画像是编程工具（Claude Code / Cursor）：实测缓存命中率 96%、
-// 输出只占输入的 0.5%。若三者等权累加，一个重度用户一天就能吃掉 4000 万
-// 「额度 token」，而其中 96% 是缓存命中 —— 用户会觉得「我明明没问几句话，
-// 额度就没了」。缓存的上游成本确实远低于未命中（价格表里缓存价约为输入价
-// 的 2%），所以按 1/10 折算既反映真实成本差异，又不会让用户觉得额度是假的。
+// ## 2026-12-07 需求方定稿：额度就是总数，缓存不打折
 //
-// 为什么不是对齐成本的 1/50：折算系数的作用是「让额度数字符合用户直觉」，
-// 不是精确还原成本。1/50 会让缓存几乎不计入，额度包就变成「只算输出」的
-// 计价，用户反而更难预估。1/10 对平台偏保守，但差距在可解释范围内。
-const tokenPlanCacheDivisor = 10
+// 原值是 10（缓存按 1/10 计入）。它的理由是「缓存上游成本只有未命中的 2%，
+// 等权累加会让重度缓存用户觉得额度是假的」——那是**成本视角**。
+// 需求方明确否掉了这个视角：
+//
+//	「我们所有的 token plan 或者额度包都是总的，不论你缓存命中未命中
+//	  输出是多少，总的反正加起来达到了就算用完了。token plan 之所以会有
+//	  输出那些百分比，其实是为了方便做包，而不是一定是那样。」
+//
+// 也就是说 93/6/1 那套比例只属于**做包时的成本估算**（PlanBaseUnit），
+// 不该进扣减。额度标的是「你能用多少 token」，不是「按成本折算后能用多少」。
+// 打 1/10 折的后果是：卡上写 1952 万，用户实际能跑 1.198 亿——**数字不是真的**，
+// 用户拿官方账单对不上，这是比「额度掉得快」严重得多的问题。
+//
+// ## 为什么保留这个常量而不直接把公式写成 hit+miss+out
+//
+// 除数是前端契约的一部分（?route=plan_pricing 的 cache_divisor），
+// 前端按同一个式子算「每百万 token 的按量价」。留成常量 1，
+// 两端的算术仍是一处定义、一个数，不会出现「后端不打折、前端还在除 10」。
+const tokenPlanCacheDivisor = 1
 
 // SplitUsage 把一次原始用量拆成三项（唯一拆分点，钳负全在这里）
 //
@@ -117,11 +128,10 @@ func SplitUsage(u Usage) usergrant.PartUsage {
 //
 // 24 个在售包的 token_limit 与历史包的额度都是按锚模型口径标定的：
 //
-//	计费 token = miss + out + hit/10
+//	额度 token = miss + out + hit（缓存不打折，见 tokenPlanCacheDivisor）
 //
 // 所以 m = 1/1/1 时本函数必须逐 token 等于这条式子（planbilled_test.go 有
-// sweep 钉住），倍率只在非锚模型上生效。改了这条，全部用户的额度消耗速度
-// 都会跟着变，属于口径变更而非修复。
+// sweep 钉住），倍率只在非锚模型上生效。
 func PlanTokens(u Usage, m usergrant.PartMultiplier) int64 {
 	return tokensFromSplit(SplitUsage(u), m)
 }
@@ -143,9 +153,9 @@ func tokensFromSplit(p usergrant.PartUsage, m usergrant.PartMultiplier) int64 {
 
 // billTokensFromParts 三项（已乘倍率）合成计费 token —— 这条算术全仓只此一份
 //
-// 缓存项用整数除法（向下取整）而不是四舍五入：锚模型口径就是
-// hit/tokenPlanCacheDivisor 的整除，改成四舍五入会让历史包标定的额度跟着漂
-// （缓存在编程画像里占 96%，每百万次调用能差出六位数额度）。
+// 缓存项用整数除法（向下取整）而不是四舍五入：除数目前是 1（整除即原值），
+// 这条写法留着是因为它曾是 10，将来若再引入折算，取整方向必须与历史标定
+// 一致，否则每百万次调用能差出六位数额度。
 //
 // 入参可能来自别处（refund 的账实对照是 SQL 聚合出来的三项），
 // 所以这里再钳一次负值：负项参与求和会把额度倒赚回去。

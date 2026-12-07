@@ -14,13 +14,19 @@ docs/token-plan/ 里 24 个包的额度全是按公式算出来的。手抄数�
 
 ## 公式（与 internal/app 同源，改公式必须同时改代码）
 
-2026-12-07 起改为**单一合计池**，不再拆三项：
+2026-12-07 起额度就是 **token 总数**，不再拆三项、也不再打折：
 
-    原始 token 额度 = 售价 ÷ (BASE × 包倍率) × 1e6
-    计费 token 额度 = 原始 token 额度 × COEF        ← 这才是入库的 token_limit
+    额度 token = 售价 ÷ (BASE × 包倍率) × 1e6      ← 这就是入库的 token_limit
 
     其中 BASE = 0.0256×93% + 1.28×6% + 5.12×1% = 0.1518（官方峰价加权）
-         COEF = 6% + 1% + 93%/10 = 0.163（每 1 原始 token 折多少计费 token）
+         93/6/1 只用于算 BASE（成本估算），**不参与扣减**
+
+## 为什么不再乘 COEF（历史值 0.163）
+
+旧口径把额度标成「计费 token」（未命中 + 输出 + 缓存/10），于是同样 10 元
+在卡上写 1952 万、实际能跑 1.198 亿。需求方定稿：额度是总数，缓存命中/
+未命中/输出一视同仁累加，达到即用完——「那 93/6/1 是为了方便做包，
+不是一定要那样」。所以卡片数字就是可用 token 数，用户能拿官方账单对账。
 
 ## 为什么改成单一合计池
 
@@ -28,11 +34,10 @@ docs/token-plan/ 里 24 个包的额度全是按公式算出来的。手抄数�
 一半以上——重度缓存用户（命中率 96%+）最先撞上这个墙，看到「还有 52%
 却不能用」。产品决策：不再拆三项，合计扣完才停。
 
-## 为什么 token_limit 用计费 token 而不是原始 token
+## 为什么 token_limit 必须是原始 token
 
-扣减走 app.TokenPlanTokens（未命中 + 输出 + 缓存/10），标定必须同源，
-否则「看到 6587 万、实际只能跑 1074 万」。用计费 token 标定后，
-卡片上的数字就是能用的数字，与官方 API 的账单口径也一致。
+扣减走 app.PlanTokens（输入含缓存 + 输出），标定必须同源。用原始 token
+标定后，卡片上的数字就是能用的数字，与官方 API 的账单口径也一致。
 """
 import argparse
 
@@ -47,15 +52,17 @@ MIX_HIT = 0.93
 MIX_MISS = 0.06
 MIX_OUT = 0.01
 
-# 缓存按 1/10 计入额度（与 app.tokenPlanCacheDivisor 一致）
-CACHE_DIV = 10
+# 缓存按 1/N 计入额度。**现在恒为 1**（不打折），与 app.tokenPlanCacheDivisor 一致。
+# 保留变量是为了让 93/6/1 的画像与成本估算（BASE）仍能一眼看懂。
+CACHE_DIV = 1
 
 # 取整到 4 位，与 internal/app/planmultiplier.go 的 PlanBaseUnit 逐字一致。
 # 不取整会得到 0.151808，与后端 0.1518 差 0.005%，导致脚本算出的额度
 # 与库里实际入库值对不上（每 1 亿 token 差 5000 个），对账时白费一轮排查。
 BASE = round(PLAN_HIT * MIX_HIT + PLAN_MISS * MIX_MISS + PLAN_OUT * MIX_OUT, 4)
 
-# 原始 token → 计费 token 的系数，与 app.planBillPerRaw() 逐字一致
+# 原始 token → 额度 token 的系数，与 app.planBillPerRaw() 逐字一致。
+# CACHE_DIV = 1 时它恒等于 1（每 1 原始 token 折 1 额度 token）。
 COEF = MIX_MISS + MIX_OUT + MIX_HIT / CACHE_DIV
 
 # 四档包倍率，与 internal/app/planmultiplier_tier.go 的 planTierMultiplier 一致。
@@ -70,10 +77,10 @@ PRICES = [9.8, 10, 18.9, 38.9, 99, 300]
 
 
 def calc(price, mult):
-    """返回 (原始token额度, 计费token额度, 折合单价)。"""
+    """返回 (原始token额度, 入库额度, 折合单价)。"""
     unit = BASE * mult
     raw = round(price / unit * 1_000_000)
-    bill = round(raw * COEF)
+    bill = round(raw * COEF)   # COEF=1，两者相等；保留算式以便将来再引入折算
     return raw, bill, price / bill * 1e6
 
 
@@ -101,12 +108,12 @@ def main():
         return
 
     print(f"# 加权基础价 = {BASE:.6f} 元/百万原始 tokens")
-    print(f"# 计费系数 COEF = {COEF:.3f}（原始 token → 计费 token）\n")
-    print("| 档位 | 售价 | 原始token | 计费token(入库) | 折合单价 | 校验 |")
-    print("|---|---|---|---|---|---|")
+    print(f"# 折算系数 COEF = {COEF:.3f}（原始 token → 额度 token，现为 1）\n")
+    print("| 档位 | 售价 | 额度token(入库) | 折合单价 | 校验 |")
+    print("|---|---|---|---|---|")
     for name, tier, mult, desc, p, unit, raw, bill in rows(prices):
         ok = "OK" if bill > 0 else "FAIL"
-        print(f"| {name} ×{mult} | {p} 元 | {raw:,} | {bill:,} | {unit:.4f} | {ok} |")
+        print(f"| {name} ×{mult} | {p} 元 | {bill:,} | {unit:.4f} | {ok} |")
 
 
 if __name__ == "__main__":

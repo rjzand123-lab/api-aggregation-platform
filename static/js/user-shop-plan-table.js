@@ -9,21 +9,20 @@
 
    ## 两个数为什么可比
 
-   两边都是「计费 token」，同一量纲：
+   两边都是「token 总数」，同一量纲：
 
-     买包 → token_limit（2026-12-07 起就是计费 token，单一合计池）
+     买包 → token_limit（2026-12-07 起就是 token 总数，缓存不打折）
      按量 → 同样的钱 ÷ 按量峰价
 
-   计费 token 的口径是「未命中输入 + 输出 + 缓存命中 ÷ 10」
-   （见 internal/app/billingchannel.go 的 TokenPlanTokens），与包内额度
-   完全同源，所以可以直接相除。
+   总数口径是「输入（含缓存命中）+ 输出」（见 internal/app/billing_tokens.go
+   的 PlanTokens），与包内额度完全同源，所以可以直接相除。
 
    ## 对照表脚注只讲量纲与峰价
 
    旧版脚注还带「基准成色」那句前提（命中/未命中/输出各占多少），
    那是分项记账时代的遗留（历史口径，已作废）：那时合计数字只在
    某种成色下才成立。
-   现在一个池子，计费 token 就是用户实际被扣的量，不存在「名义额度」，
+   现在一个池子，token 总数就是用户实际被扣的量，不存在「名义额度」，
    那句话已删——留着会让用户以为合计还要再打个折。
 
    依赖：window.WalletCtx（T）、window.PlanPricing
@@ -52,12 +51,13 @@ window.ShopPlanTable = (() => {
    */
   function compare(p) {
     const priceFen = +p.price_fen || 0;
-    // ## token_limit 自 2026-12-07 起就是**计费 token**（单一合计池口径）
+    // ## token_limit 自 2026-12-07 起就是**token 总数**（单一合计池口径）
     //
     // 历史坑（两次）：① 最初把原始 token 直接除以计费单价，量纲不同，
     // 最高包被算成「少 50% 的量」；② 修完①后又乘了一次 billingRatio，
-    // 但那时 token_limit 已改成计费 token，等于重复折算，1652 万被算成
-    // 269 万。现在两者都是计费 token，**直接用，不再折算**。
+    // 那时 token_limit 是计费 token，等于重复折算，1652 万被算成 269 万。
+    // 现在 token_limit 就是原始 token 数（billingRatio 恒为 1），
+    // **直接用，不再折算**。
     const billTokens = +p.token_limit || 0;
     // 峰价基准：包覆盖全时段使用，对比必须用最贵时段的价格才公平
     const payg = P ? P.paygPerMillionPeak() : 0;
@@ -99,14 +99,14 @@ window.ShopPlanTable = (() => {
     return '<table class="pn-table">'
       + '<thead><tr>'
       + '<th>额度包</th><th class="pn-num">售价</th>'
-      + '<th class="pn-num">包内计费额度</th>'
+      + '<th class="pn-num">包内额度</th>'
       + '<th class="pn-num">同样的钱按量付</th>'
       + '<th class="pn-num">对比</th>'
       + '</tr></thead>'
       + '<tbody>' + rows.join('') + '</tbody>'
       + '</table>'
-      + '<p class="pn-dim">两边都是「计费额度」——同一个池子里扣的那个数，'
-      + '未命中输入与输出按实际 token 计、缓存命中按 1/10 计，'
+      + '<p class="pn-dim">两边都是 token 总数——同一个池子里扣的那个数，'
+      + '输入（含缓存命中）与输出都按实际 token 全额计，'
       + '同量纲才可比。按量一侧用<b>峰价</b>计算——包覆盖全时段使用，'
       + '拿含谷价的平均价来比会显得包更贵，那不是同一件事。</p>';
   }

@@ -13,25 +13,19 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 	switch route {
 	case "me":
 		// 今日 token 统计：读日汇总表（清空明细后今日数字仍在，只滞后一分钟）
-		// billed 是「计费 token」：未命中 + 输出 + 缓存/10（锚模型口径），
-		// 也就是**扣额度包用的那个数**（见 app/billing_tokens.go 的 PlanTokens）。
+		// today_tokens 就是**额度口径**（2026-12-07 定稿）：prompt + completion。
 		//
-		// 必须与 today_tokens（原始 prompt+completion）一起下发（2026-12-07）：
-		// 免费用户的额度是 1000 万计费 token，而他看到的「今日总 Token」
-		// 是原始量——实测缓存命中 90%+ 时后者是前者的 5-6 倍，
-		// 于是用户以为「我明明只有 1000 万额度，怎么用了 2700 万」。
-		// 两个数都摆出来，才解释得清「额度没超、原始量超了」。
+		// 曾经这里额外给一个「计费 token」（未命中 + 输出 + 缓存/10）用于解释
+		// 「额度 1000 万、用量 2700 万」的假象。现在额度就是 token 总数
+		// （缓存命中不打折，见 app/billing_tokens.go 的 tokenPlanCacheDivisor），
+		// 两个口径合一，所以那个字段已删除。
 		//
-		// 折算只在锚模型口径下与扣减逐 token 相等；跨模型倍率无法从日汇总表
-		// 还原（表按「日期×用户×源」聚合）。权威值仍是额度包的 token_used，
-		// 这里的数用于解释量级。
+		// 注意它来自日汇总表（按「日期×用户×源」聚合，不带模型维度），
+		// 跨模型倍率无法在这里还原；权威扣减量是额度包的 token_used。
 		row, _ := s.App.DB.QueryRow(
 			`SELECT COALESCE(SUM(prompt_tokens),0) p, COALESCE(SUM(cached_tokens),0) cached,
 			        COALESCE(SUM(completion_tokens),0) c,
-			        COALESCE(SUM(ok_n),0) ok_n, COALESCE(SUM(fail_n),0) fail_n,
-			        COALESCE(SUM(completion_tokens
-			                     + GREATEST(prompt_tokens - cached_tokens, 0)
-			                     + FLOOR(cached_tokens / 10)),0) billed
+			        COALESCE(SUM(ok_n),0) ok_n, COALESCE(SUM(fail_n),0) fail_n
 			 FROM usage_daily WHERE user_id = ? AND day = CURDATE()`, uid)
 		prompt := intOfAny(row, "p")
 		cached := intOfAny(row, "cached")
@@ -113,8 +107,6 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			"today_hit_rate":   hitRate,
 			"today_spent":      todaySpent,
 			"today_tokens":     prompt + completion,
-			// 计费 token（扣额度包的口径），见上面 SQL 注释
-			"today_billed": intOfAny(row, "billed"),
 			"balance":          floatOfAny(user["balance"]),
 			"granted_balance":  floatOfAny(user["granted_balance"]),
 			// 反代权限：等级>=4 或持有有效反代额度（额度用完自动变 false）

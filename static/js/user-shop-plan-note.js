@@ -14,9 +14,10 @@
 
    ## 一个合计池（2026-12-07 重写）
 
-   包是**单一合计池**：商品只有一个 token_limit（计费 token），
+   包是**单一合计池**：商品只有一个 token_limit（token 总数），
    tokens_hit/miss/out 全为 0。每次调用按
-   未命中输入 + 输出 + 缓存命中 ÷ 10 扣减，**合计扣完才停**。
+   输入（含缓存命中）+ 输出 扣减，**合计扣完才停**。
+   缓存命中不打折（2026-12-07 定稿），卡上的数字就是可用 token 数。
 
    为什么改：2026-12-06 那版把额度拆成三项、各记各的，哪一项先用完
    就停整个包。重度缓存用户（命中率 96%+）最先撞上「命中输入额度用完」，
@@ -30,7 +31,7 @@
 
    ## 三个协作模块（都拆出去了，理由见各文件头）
 
-     user-shop-plan-parts.js  第 3 块：一个合计池怎么算（计费 token 公式）
+     user-shop-plan-parts.js  第 3 块：一个合计池怎么算（token 总数公式）
      user-shop-plan-note-calc.js  按量付费的算式区（价格由后端下发）
      user-shop-plan-table.js  买包 vs 按量对照表
 
@@ -88,7 +89,7 @@ window.ShopPlanNote = (() => {
   /**
    * 第 3 块「一个合计池」说明
    *
-   * 正文与计费 token 公式在 user-shop-plan-parts.js：这里只做委托，
+   * 正文与扣减公式在 user-shop-plan-parts.js：这里只做委托，
    * 模块缺失时给一句可读的降级文案而不是空白。别把正文搬回来——
    * 两份文案迟早只有一份被改，用户会同时看到两种口径。
    */
@@ -138,7 +139,7 @@ window.ShopPlanNote = (() => {
       + '<div class="pn-block">'
       + '<h4>4. 买包和按量付费怎么比</h4>'
       + (payg > 0
-        ? '<p>按量付费折合 <b>¥' + payg.toFixed(4) + ' / 百万计费 token</b>。'
+        ? '<p>按量付费折合 <b>¥' + payg.toFixed(4) + ' / 百万 token</b>。'
           + '下表把「同样的钱买包」与「同样的钱按量付」放在一起对比：</p>'
           + tableHTML(items)
         : '<p class="pn-dim">换算依据加载中……刷新页面重试。</p>')

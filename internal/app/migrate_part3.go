@@ -139,6 +139,16 @@ func (a *App) RunMigrations() {
 		// 而老批次只把订单号写在 remark 的展示句里。匹配不到就留空，
 		// 退款时由审核人人工指定金额（见 refund_batch.go 的说明）。
 		a.RefundBackfillBatchOrderNo()
+		// 额度单位换算为原始 token（幂等，settings 标记 token_unit_raw_v1）。
+		//
+		// 必须排在其它数据迁移**之前**：它改的是「额度数字代表什么」，
+		// 后面所有读额度的逻辑（等级判定之外的展示、退款核算）都假定
+		// 这个量纲已经是新的。排在后面会让启动日志里出现两套数字。
+		if ran, n, err := a.MigrateTokenUnitToRaw(); err != nil {
+			log.Printf("migrate: 额度单位换算失败（下次启动重试）: %v", err)
+		} else if ran {
+			log.Printf("migrate: 额度单位已换算为原始 token（缓存不再打折），共调整 %d 份额度批次", n)
+		}
 		// 等级压缩：五级 → 四级（幂等，settings 标记 level_compact_v1）。
 		//
 		// 必须在结构迁移之后：它改的是 users.level 的值，而 level 列本来就存在，
