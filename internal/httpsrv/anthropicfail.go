@@ -111,12 +111,16 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 	out := app.PipeStreamRep(w, flusher, at.StreamBody, false, true,
 		strings.ToLower(strOf(res.Source, "protocol")), model, nil, guard)
 	at.StreamBody.Close()
-	// 上游 2xx 但整条流零内容：与 chat 端点同口径判失败（不扣费 + 补错误帧）。
+	// 上游 2xx 但整条流零内容：与 chat 端点同口径判失败（不扣费）。
 	// 这条路径此前会把空流当成功计费（零用量），客户端则拿到 200 + 空流。
+	//
+	// 收尾形状按「响应头有没有发出」二选一（见 streamfail_write.go）：
+	// 正常情况下一个字节都没发，于是给客户端的是**真实 502 + JSON 错误信封**
+	// （Anthropic 形状：{"type":"error","error":{...}}，客户端 SDK 会据此重试）。
 	if streamNoContent(out) {
 		at.NoContent = true
 		code := 502
-		writeStreamError(w, flusher, false, true,
+		writeStreamFailResult(w, out, false, true,
 			"模型 "+model+" "+streamErrorMessage("", code), upstreamFailType(code, ""), code)
 		s.logFailure(res, res.Client, model, true, code,
 			"上游 2xx 但整条流零内容（空流 / 仅 [DONE]），已按失败处理、不扣费", at.Body, qualityMeta{})
@@ -131,7 +135,8 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 		return false
 	}
 	code := streamFailCode(at)
-	writeStreamError(w, flusher, false, true,
+	// 同上：头没发出去时给真实错误码 + JSON 信封，已发头才退回流内错误事件。
+	writeStreamFailResult(w, out, false, true,
 		streamErrorMessage(streamFailReason(out), code),
 		upstreamFailType(code, at.UpstreamCodeNorm), code)
 	return true

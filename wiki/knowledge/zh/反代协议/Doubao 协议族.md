@@ -31,8 +31,10 @@ source_files:
 
 ## 请求 / 响应形状（三行帧，不能复用通用 SSE）
 
-- 帧边界是 `?
-?
+- 帧边界是 `
+?
+
+?
 `，`data` 可多行；必须自己切帧并**保留未成帧的尾巴**（网络读边界与帧边界不对齐），见 `doubao_frame.go`。
 - 用只认 `data:` 的通用 SSE 解析器会**静默丢掉全部内容**：HTTP 200、指标正常、客户端空回复，无可查错误。
 - 首字在 `STREAM_MSG_NOTIFY`（不是 chunk）；结束只认 `SSE_REPLY_END`，读到 EOF 却没见到它 = 截断，必须报错；上游**不给 token 用量**，usage 只能本地估算（`doubao_stream.go` / `doubao_stream_meta.go`）。
@@ -54,3 +56,7 @@ source_files:
 ## 关联
 
 - 流式管道边界与凭据脱敏：见《流式管道边界与凭据脱敏》
+
+## 复核记录
+
+- 2026-12-07：`internal/app/doubao_pipe.go，但卡片本身未更新` —— 订正注释/接入新实现；本卡结论已按代码复核。

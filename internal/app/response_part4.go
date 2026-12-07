@@ -143,14 +143,16 @@ var _ = time.Now
 // body 是字符串，所以必须按 \n\n 找帧边界并做两层解包。
 func pipeQoderStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, out StreamOutcome) StreamOutcome {
 	conv := NewQoderStreamConverter()
+	// 与 pipeStream 共用同一个写入口（见 stream_overdraft_write.go）：
+	// 响应头在首字节才发，空流时一个字节都不发，httpsrv 才能用真实 502 收尾。
+	sw := newStreamWriter(w, flusher, nil, nil, &out, nil)
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := body.Read(buf)
 		if n > 0 {
 			if s := conv.Feed(string(buf[:n])); s != "" {
-				_, _ = io.WriteString(w, s)
-				flusher.Flush()
-				out.WroteAny = true
+				out.ContentSeen = true
+				sw.write(s)
 			}
 			if conv.SSEError() != "" {
 				break

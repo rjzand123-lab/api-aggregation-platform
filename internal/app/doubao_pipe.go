@@ -27,17 +27,22 @@ func pipeDoubaoStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 		toClient = NewResponsesStreamConverter()
 	}
 
+	// 与 pipeStream 共用同一个写入口（见 stream_overdraft_write.go）：
+	// 响应头在首字节才发，空流时一个字节都不发，httpsrv 才能用真实 502 收尾。
+	sw := newStreamWriter(w, flusher, toClient, nil, &out, nil)
+
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := body.Read(buf)
 		if n > 0 {
 			if s := conv.Feed(string(buf[:n])); s != "" {
-				out.WroteAny = true
+				// Feed 返非空 = 上游真的产出了内容帧（StreamOutcome.ContentSeen
+				// 的语义就是「上游给过内容」，不是「网关的收尾帧」）。
+				out.ContentSeen = true
 				if toClient != nil {
-					writeConvFrames(w, flusher, toClient, s)
+					writeConvFrames(sw, toClient, s)
 				} else {
-					_, _ = io.WriteString(w, s)
-					flusher.Flush()
+					sw.write(s)
 				}
 			}
 			// 业务错误帧（STREAM_ERROR）到达即停：继续读只会拿到空尾巴
@@ -60,9 +65,11 @@ func pipeDoubaoStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 	}
 
 	if fin := conv.Finish(); fin != "" {
-		out.WroteAny = true
+		// 上游整条流一个内容帧都没有时，收尾帧也不写：sw.write 按 ContentSeen
+		// 拦截（豆包的 Finish() 无条件下发末帧+[DONE]，不拦就会发一个只含
+		// 收尾帧的空流，客户端仍是 200 + 空内容）。
 		if toClient != nil {
-			writeConvFrames(w, flusher, toClient, fin)
+			writeConvFrames(sw, toClient, fin)
 			if anthConv != nil {
 				if u := anthConv.Usage(); u != nil {
 					out.Usage = *u
@@ -72,8 +79,7 @@ func pipeDoubaoStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 				}
 			}
 		} else {
-			_, _ = io.WriteString(w, fin)
-			flusher.Flush()
+			sw.write(fin)
 		}
 	}
 	if u := conv.Usage(); u != nil {
@@ -88,16 +94,17 @@ func pipeDoubaoStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 // writeConvFrames 把 chat SSE 文本逐行喂给出向转换器
 //
 // 出向转换器按 "\n\n" 切帧，逐行喂并补回换行即可还原帧边界。
-func writeConvFrames(w http.ResponseWriter, flusher http.Flusher, conv clientStreamConv, sse string) {
+//
+// 循环末尾原本还有一个 io.WriteString(w, "") + Flush：空写不会产生 body
+// 字节，却会触发 net/http 的**隐式 WriteHeader(200)**——正是要让空流不发
+// 头所不能接受的。真正有帧时循环内已经 flush 过，这一句删掉不改变任何输出。
+func writeConvFrames(sw *streamWriter, conv clientStreamConv, sse string) {
 	for _, line := range strings.Split(sse, "\n") {
 		if line == "" {
 			continue
 		}
 		if s := conv.Feed(line + "\n"); s != "" {
-			_, _ = io.WriteString(w, s)
-			flusher.Flush()
+			sw.write(s)
 		}
 	}
-	_, _ = io.WriteString(w, "")
-	flusher.Flush()
 }

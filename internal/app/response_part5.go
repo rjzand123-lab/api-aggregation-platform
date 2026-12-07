@@ -11,14 +11,16 @@ import (
 // pipeGeminiStream Gemini Code Assist SSE → OpenAI chat SSE（按原始块读取）
 func pipeGeminiStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, modelHint string, out StreamOutcome) StreamOutcome {
 	conv := NewGeminiStreamConverter(modelHint)
+	// 与 pipeStream 共用同一个写入口（见 stream_overdraft_write.go）：
+	// 响应头在首字节才发，空流时一个字节都不发，httpsrv 才能用真实 502 收尾。
+	sw := newStreamWriter(w, flusher, nil, nil, &out, nil)
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := body.Read(buf)
 		if n > 0 {
 			if s := conv.Feed(string(buf[:n])); s != "" {
-				_, _ = io.WriteString(w, s)
-				flusher.Flush()
-				out.WroteAny = true
+				out.ContentSeen = true
+				sw.write(s)
 			}
 			if conv.SSEError() != "" {
 				break
@@ -37,9 +39,9 @@ func pipeGeminiStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 		return out
 	}
 	if fin := conv.Finish(); fin != "" {
-		_, _ = io.WriteString(w, fin)
-		flusher.Flush()
-		out.WroteAny = true
+		// 空流时收尾帧同样不写：sw.write 按 ContentSeen 拦截（Gemini 的
+		// Finish() 无条件下发末帧，不拦就是「200 + 只有收尾帧的空流」）。
+		sw.write(fin)
 	}
 	return out
 }

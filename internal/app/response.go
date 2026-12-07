@@ -86,7 +86,27 @@ func WriteChatResponse(w http.ResponseWriter, r *AttemptResult, isResponses, isA
 
 // StreamOutcome 流式转发结果
 type StreamOutcome struct {
-	WroteAny  bool // 是否已向客户端输出过内容
+	// WroteAny 是否已向客户端写出过内容
+	//
+	// 2026-12-07 起它与 HeadersSent 等价（正常流里同时为真，空流时都为假）：
+	// 写入口只在「上游真的产出过内容」时才写第一个字节，而写第一个字节就是
+	// 发响应头的时刻（见 stream_overdraft_write.go 的 ensureStreamHeaders）。
+	WroteAny bool
+
+	// HeadersSent 响应头（含 200 状态码）是否已经发出
+	//
+	// 改造前 pipeStream 一进门就 WriteHeader(200)+Flush，于是「上游零字节」
+	// 的请求同样是 200，错误只能用流内事件表达——审查报告里的「伪成功」。
+	// 现在响应头推迟到首字节才发，httpsrv 据此二选一：
+	//
+	//	HeadersSent=false → 一个字节都没给客户端，状态码还改得动：
+	//	                    写普通 JSON 错误 + 真实状态码（502 / 上游码），
+	//	                    SDK 会正常重试或报错
+	//	HeadersSent=true  → 状态码已上线，只能补一条流内错误帧（历史行为）
+	//
+	// 见 internal/httpsrv/streamfail_write.go。
+	HeadersSent bool
+
 	Usage     Usage
 	FinishRsn string
 	ToolCalls int

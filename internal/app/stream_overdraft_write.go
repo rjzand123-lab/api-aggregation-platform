@@ -40,11 +40,50 @@ func newStreamWriter(w http.ResponseWriter, flusher http.Flusher, toClient clien
 	return &streamWriter{w: w, flusher: flusher, toClient: toClient, meta: meta, out: out, guard: guard}
 }
 
-// write 写一段文本给客户端；已掐断时静默丢弃
-func (sw *streamWriter) write(s string) {
-	if s == "" || sw.stopped {
+// streamRespHeaders 流式响应的三个头
+//
+// 收敛到一处：改造前 pipeStream 与三条私有管道各自 Set 同一组头，
+// 任何一处漏了 X-Accel-Buffering，nginx 都会把整条流缓冲成一次性响应
+// （客户端看到「卡住很久然后刷出全文」）。现在只有这一个来源。
+var streamRespHeaders = [][2]string{
+	{"Content-Type", "text/event-stream"},
+	{"Cache-Control", "no-cache"},
+	{"X-Accel-Buffering", "no"},
+}
+
+// ensureStreamHeaders 首次真正写字节时把响应头（含 200）发出去
+//
+// 为什么必须推迟到这一刻：Header 在 WriteHeader 之后改不了，状态码也是
+// 在那一刻定下来的。改造前在 pipeStream 入口就 WriteHeader(200)+Flush，
+// 于是**上游一个字节都没吐**时客户端手里已经有 200，错误只能写进流内，
+// 客户端拿到「200 + 空流 + [DONE]」——就是审查报告里的「伪成功」。
+// 推迟之后，空流/首帧前失败还能用真实 HTTP 错误码收尾
+// （见 internal/httpsrv/streamfail_write.go）。
+//
+// 不在这里 Flush：让响应头与首帧在同一次 flush 里出去。改造前那次
+// Flush 发的是空 body，纯粹多一个空包；对客户端而言首帧内容与顺序不变。
+func ensureStreamHeaders(w http.ResponseWriter, out *StreamOutcome) {
+	if out.HeadersSent {
 		return
 	}
+	out.HeadersSent = true
+	for _, kv := range streamRespHeaders {
+		w.Header().Set(kv[0], kv[1])
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// write 写一段文本给客户端；已掐断时静默丢弃
+//
+// !ContentSeen 时连收尾补帧也不写：上游一个内容帧都没有（空流 / 只有
+// [DONE] / 只有心跳注释）时，一个字节都不发，响应头也随之不发，
+// 调用方（httpsrv）才能用真实状态码收尾。只要有内容，本函数写出的字节
+// 与改造前逐字节相同——改的只是「第一个字节何时发、连带响应头」。
+func (sw *streamWriter) write(s string) {
+	if s == "" || sw.stopped || !sw.out.ContentSeen {
+		return
+	}
+	ensureStreamHeaders(sw.w, sw.out)
 	_, _ = io.WriteString(sw.w, s)
 	sw.flusher.Flush()
 	sw.out.WroteAny = true
@@ -81,6 +120,11 @@ func (sw *streamWriter) feedUpstream(chunk string) bool {
 func (sw *streamWriter) abortOverdraft() {
 	sw.stopped = true
 	sw.out.FinishRsn = overdraftFinishReason
+	// 收尾序列绕开 write 的 ContentSeen 闸门（见 write 的注释）：
+	// 它自己要写给客户端看，哪怕上游连一帧正文都没给过（首帧即超限）。
+	// 头必须在这里补发，否则 io.WriteString 会触发 net/http 的隐式
+	// WriteHeader(200)——少了 Content-Type，客户端不当 SSE 解析。
+	ensureStreamHeaders(sw.w, sw.out)
 	_, _ = io.WriteString(sw.w, overdraftAbort(sw.toClient, sw.meta, &sw.out.Usage))
 	sw.flusher.Flush()
 	// WroteAny 必须置位：收尾序列本身也是写出去的内容。

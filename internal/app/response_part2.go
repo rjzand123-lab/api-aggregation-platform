@@ -25,15 +25,13 @@ import (
 func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig, guard *StreamGuard) StreamOutcome {
 	var out StreamOutcome
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
-
+	// 这里**不再**设响应头、不再 WriteHeader(200)、不再 Flush：推迟到第一次
+	// 真正写字节时由唯一写入口发（ensureStreamHeaders，见 stream_overdraft_write.go
+	// 文件头「为什么推迟」与「正常流字节为何不变」）。
 	if o, done := pipeSpecialProto(w, flusher, body, proto, modelHint, isResponses, isAnthropic, out); done {
 		// 私有协议管道（qoder / gemini-cli / doubao）自己判内容与收尾：
-		// 它们写过东西就算有内容，空流判定不介入（各自的 SSEError 负责失败）。
+		// 写过东西就算有内容（它们各自的写入口已置 HeadersSent），
+		// 失败由各自的 SSEError 上报。
 		if o.WroteAny {
 			o.ContentSeen = true
 		}

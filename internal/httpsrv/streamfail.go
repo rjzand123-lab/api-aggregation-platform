@@ -14,19 +14,25 @@
 //
 // 现在：ErrMsg 非空即判本次请求失败——
 //
-//	· 客户端收到一条明确的错误帧（各协议各自的形状）
+//	· 客户端收到明确的错误：头还没发就写真实状态码 + JSON 错误体，
+//	  已流了半截则补一条流内错误帧（各协议各自的形状）
 //	· 日志记 failure，不扣费
 //
-// ## 为什么只能写「流内错误帧」
+// ## 错误用哪种形状写
 //
-// 响应头（含 HTTP 状态码）在 pipeStream 第一次 Write 时就已发出，
-// 之后无法更改。流式一旦开流，错误只能用流内事件表达。
-// 这也是为什么客户端必须能识别这帧——所以三种协议各写各自的合法形状，
-// 而不是塞一个 chat 形状的 JSON（Anthropic/Responses 客户端会解析失败）。
+// 取决于**响应头有没有发出去**（见 streamfail_write.go）：
+//
+//	没发头（上游一个字节都没吐）→ 普通 JSON 错误 + 真实状态码 502/上游码。
+//	    状态码此时还改得动，SDK 会正常重试/报错，而不是把「200 + 空流」当成功。
+//	已发头（流了半截才失败）→ 只能补流内错误帧：响应头与状态码已上线，改不了。
+//	    三种协议各写各自的合法形状，而不是塞一个 chat 形状的 JSON
+//	    （Anthropic/Responses 客户端会解析失败）。
+//
+// 改造前没有第一条：pipeStream 一进门就 WriteHeader(200)，于是所有失败都是
+// 「200 + 流内错误帧」，上游零字节时客户端拿到的就是伪成功。
 package httpsrv
 
 import (
-	"io"
 	"net/http"
 
 	"aiapigo/internal/app"
@@ -58,8 +64,11 @@ func streamFailReason(out app.StreamOutcome) string {
 // 判据只看一个事实：StreamOutcome.ContentSeen 为假——空流、只有 `data: [DONE]`、
 // 只有心跳注释，三种都满足。
 //
-// 为什么不能看 WroteAny：空流时 finishStream 仍会补一个合成末帧，
-// WroteAny 于是一律为真（见 app.StreamOutcome.ContentSeen 的注释）。
+// 为什么判据仍是 ContentSeen 而不是 WroteAny：两者现在（2026-12-07 起）在
+// 正常流与空流上都一致，但语义不同——WroteAny 说的是「网关写没写字节」，
+// ContentSeen 说的是「上游给没给内容」。将来若有哪条路径又替客户端补了帧
+// （比如新的收尾逻辑），WroteAny 会先变真，空流就会被漏判；
+// 判据压在语义更稳的那一个上。
 //
 // 为什么必须单独判（审查 06 🟡3）：改造前这条路径既不算失败也不算空响应，
 // streamFailed 只认 ErrMsg/Err，于是「上游 200 + 零内容」被判成功：
@@ -75,18 +84,17 @@ func streamNoContent(out app.StreamOutcome) bool {
 // 三件事必须一起做，少一件就还是「伪成功」：
 //  1. at.NoContent = true —— 这是 failover 层的换号/换源判据（见 app/no_content.go）
 //     与 applyResponseState 判 empty_no_content 的依据；
-//  2. 流内补一条协议合法的错误事件 —— 响应头（含 200）早已发出，改不了状态码；
-//     与既有 chatStreamFailure 同一形状与同一位次（都在已写出的内容之后追加），
-//     不做「把上游已发出的 [DONE] 追回来」这类管道级重排（风险大于收益）；
+//  2. 把失败写回客户端 —— 正常情况下 out.HeadersSent 为假（一个字节都没发，
+//     响应头也被推迟了），于是写的是**真实 502 + JSON 错误**，客户端 SDK
+//     会正常重试/报错；只有在「已经发过头」的兜底场景才退回流内错误帧
+//     （见 streamfail_write.go）；
 //  3. 记失败日志、**不走 finishLog** —— 没产出内容就不该扣费。
 func (s *Server) chatStreamEmpty(w http.ResponseWriter, r *http.Request, res *app.FailoverResult,
-	at *app.AttemptResult, model string, isResponses bool, bag *app.QualityBag, qmeta qualityMeta) {
+	at *app.AttemptResult, model string, isResponses bool, bag *app.QualityBag, qmeta qualityMeta, out app.StreamOutcome) {
 	at.NoContent = true
 	code := 502
-	if flusher, ok := w.(http.Flusher); ok {
-		writeStreamError(w, flusher, isResponses, false,
-			"模型 "+model+" "+streamErrorMessage("", code), upstreamFailType(code, ""), code)
-	}
+	writeStreamFailResult(w, out, isResponses, false,
+		"模型 "+model+" "+streamErrorMessage("", code), upstreamFailType(code, ""), code)
 	s.applyResponseState(bag, at, true, r, false, app.Usage{}, "", nil)
 	qmeta.Quality = bag.Snapshot()
 	s.logFailure(res, res.Client, model, true, code,
@@ -105,38 +113,8 @@ func streamFailCode(at *app.AttemptResult) int {
 	return 502
 }
 
-// writeStreamError 往已开流的响应里补一条协议合法的错误事件
-//
-// 三种客户端协议的错误帧形状完全不同，写错了客户端会整条流解析失败：
-//
-//	chat      data: {"error":{...}}            + data: [DONE]
-//	anthropic event: error / {"type":"error","error":{...}}
-//	responses event: error / {"type":"error","error":{...}}
-func writeStreamError(w io.Writer, flusher http.Flusher, isResponses, isAnthropic bool, msg, typ string, code int) {
-	var frame string
-	if isResponses || isAnthropic {
-		body, err := marshalNoEscape(protocolErrorEnvelope(msg, typ, code))
-		if err != nil {
-			return
-		}
-		frame = "event: error\ndata: " + body + "\n\n"
-	} else {
-		body := streamErrorPayload(msg, typ, code)
-		if body == "" {
-			return
-		}
-		// chat 客户端读到 error 帧即应终止；仍补 [DONE] 是为了让
-		// 那些「忽略 error 字段只看流是否结束」的客户端能正常收尾，
-		// 不至于卡在读取上直到超时。
-		frame = "data: " + body + "\n\ndata: [DONE]\n\n"
-	}
-	_, _ = io.WriteString(w, frame)
-	if flusher != nil {
-		flusher.Flush()
-	}
-}
-
-// chatStreamFailure 流式失败收尾：补错误帧 + 记失败日志（不扣费）
+// chatStreamFailure 流式失败收尾：把失败写回客户端（真实错误码 JSON 或流内
+// 错误帧，见 streamfail_write.go）+ 记失败日志（不扣费）
 func (s *Server) chatStreamFailure(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, isResponses bool, bag *app.QualityBag, qmeta qualityMeta, out app.StreamOutcome) {
 	code := streamFailCode(at)
 	reason := streamFailReason(out)
@@ -158,9 +136,8 @@ func (s *Server) chatStreamFailure(w http.ResponseWriter, r *http.Request, res *
 		msg = streamErrorMessage(reason, code)
 	}
 
-	if flusher, ok := w.(http.Flusher); ok {
-		writeStreamError(w, flusher, isResponses, false, msg, typ, code)
-	}
+	// 头还没发出去（首帧前就失败）→ 真实 502 + JSON；已发头 → 流内错误帧。
+	writeStreamFailResult(w, out, isResponses, false, msg, typ, code)
 
 	// 响应状态：**显式覆盖**，不能让 applyResponseState 按 at.OK 判成 ok。
 	//

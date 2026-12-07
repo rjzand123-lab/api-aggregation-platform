@@ -109,7 +109,7 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 	// 200 + 空流 + 正常 [DONE]（伪成功），平台照常扣费，日志还显示 ok。
 	// 见 streamfail.go 的 streamNoContent / chatStreamEmpty。
 	if streamNoContent(outcome) {
-		s.chatStreamEmpty(w, r, res, at, model, isResponses, bag, qmeta)
+		s.chatStreamEmpty(w, r, res, at, model, isResponses, bag, qmeta, outcome)
 		return
 	}
 
