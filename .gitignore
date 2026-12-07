@@ -80,6 +80,9 @@
 !internal/app/usergrant/store_consume_parts_edge_test.go
 !internal/app/usergrant/parts_test_setup_test.go
 !internal/app/planmultiplier_test.go
+# 合计池跨模型扣减：锚模型必须 1:1、贵模型必须多扣。
+# 这两条盯的是 2026-12-07 修掉的「贵模型白送」缺陷，属资损级，必须常驻。
+!internal/app/planbilled_test.go
 !internal/app/product_parts_test.go
 
 # —— 白名单：WorkBuddy 渠道校验指纹改写（2026-12-06 全线 400 事故）——

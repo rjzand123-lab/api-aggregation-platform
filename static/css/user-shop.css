@@ -92,8 +92,10 @@
 .shop-quota-unit { font-size: 11.5px; color: var(--ink-faint); margin-left: 2px; }
 .shop-quota b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 
-/* ---------- 分项额度（2026-12-06）----------
-   三项独立扣减，任一项用完即停（见 docs/token-plan/四档包模板.md 第七节）。
+/* ---------- 分项额度（存量分项包专用）----------
+   2026-12-07 起新包是**单一合计池**（只显示一个合计，见 .shop-quota）。
+   这组样式只为改造前已发出的分项包保留：那些包三项独立扣减、任一项用完即停，
+   仍需分项展示剩余量。新包不会走到这里（tokens_hit/miss/out 全 0）。
    竖排而不是「命中 4522.6 万 / 未命中 427.1 万 / 输出 75.4 万」挤一行：
    卡片在手机上只有一列，一行三个数字必然折行成乱序；竖排任何宽度都成立。
    标签左、数值右：数值用 tabular-nums 对齐，用户能上下扫着比量级。 */
@@ -107,8 +109,8 @@
   font-variant-numeric: tabular-nums;
 }
 /* 合计行：与三项用分隔线隔开，视觉上是「小计」而非第四项。
-   不能和三项同权重——合计值不可直接消费（任一项用完即停），
-   同权重会让用户以为那是第四份额度。 */
+   仅在存量分项包里出现。分项包下合计不可直接消费（任一项用完即停），
+   同权重会让用户以为那是第四份额度——新包没有这个问题，它只有合计。 */
 .shop-quota-parts .sq-total {
   margin-top: 3px; padding-top: 4px;
   border-top: 1px dashed var(--line-soft, rgba(0,0,0,.12));

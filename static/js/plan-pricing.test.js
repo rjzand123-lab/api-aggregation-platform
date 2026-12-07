@@ -89,7 +89,10 @@ const DB_BASIS = {
   cache_divisor: 10,
   // 2026-12-06 新增：额度标定基准与包倍率（后端 ?route=plan_pricing 下发）
   plan_base_unit: 0.1518,
-  tier_multiplier: { 1: 0.8, 2: 1.0, 4: 1.6, 8: 2.0 },
+  // 与 internal/app/planmultiplier_tier.go 的 planTierMultiplier 保持一致。
+  // 断言只钉单调性（倍率越高额度越少），所以数值本身不影响测试通过；
+  // 但夹具用旧值会让后来的人以为前端还在用 0.8/1.0/1.6/2.0。
+  tier_multiplier: { 1: 0.55, 2: 0.65, 4: 0.80, 8: 0.90 },
 };
 ok(P.setBasis(DB_BASIS) === true, '合法基准必须被接受');
 ok(P.ready() === true, '注入后 ready() 必须为 true');
@@ -146,8 +149,15 @@ const t8 = P.tokensForPrice(1000, 8);
 ok(t1 > t2, '初级倍率 0.8 < 中级 1.0，同样售价应给更多额度');
 ok(t2 > t4, '中级倍率 1.0 < 高级 1.6，应给更多额度');
 ok(t4 > t8, '高级倍率 1.6 < 最高 2.0，应给更多额度');
-// 与后端 PlanBaseUnit × 倍率对齐：10 元中级包 = 10/0.1518*1e6 ≈ 6588 万
-ok(Math.abs(t2 - 65880000) / 65880000 < 0.01, '10 元中级包额度应约 6588 万');
+// 与后端公式对齐：10 元中级包 = 10 / (plan_base_unit × 中级倍率) × 1e6
+//
+// 从夹具推导而不是写死数字：写死的话每次调倍率或基准价都要改测试，
+// 而「改测试让它通过」正是最该避免的动作（这个断言已经因此漂移过两次）。
+const baseUnit = P.planBaseUnit();
+const midMult = P.tierMultiplier(2);
+const wantTok = 10 / (baseUnit * midMult) * 1e6;
+ok(Math.abs(t2 - wantTok) / wantTok < 0.01,
+  '10 元中级包额度应约 ' + Math.round(wantTok).toLocaleString());
 
 // ---- 5. analyze 的自洽性 ----
 

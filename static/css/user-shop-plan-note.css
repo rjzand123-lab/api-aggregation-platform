@@ -105,9 +105,10 @@
   background: rgba(217, 119, 6, .12);
 }
 
-/* 三项独立扣减说明块（user-shop-plan-parts.js）
+/* 额度说明块（user-shop-plan-parts.js）
+   2026-12-07 改为合计池口径，正文讲「一个包就是一个池子」。
    与 .pn-table 分开命名：那是「买包 vs 按量」的对照表，行数随商品变；
-   这是固定的三行单价表，不该跟着商品的样式调整而变。 */
+   这块是固定文案，不该跟着商品的样式调整而变。 */
 .pn-parts { margin: 4px 0 0; }
 .pn-part-table {
   width: 100%;
