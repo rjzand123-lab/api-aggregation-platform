@@ -39,7 +39,7 @@ window.AdminContent = (() => {
       const on = +it.enabled === 1;
       return '<tr>'
         + '<td><b>' + esc(it.title || it.key) + '</b>'
-        + '<div class="muted" style="font-size:var(--fs-1, 12px);">' + esc(it.key) + '</div></td>'
+        + '<div class="muted" style="font-size:var(--fs-1, 11px);">' + esc(it.key) + '</div></td>'
         + '<td>' + (on ? '<span class="badge">已启用</span>' : '<span class="muted">已下架</span>') + '</td>'
         + '<td class="muted">v' + (+it.version) + '</td>'
         + '<td class="muted">' + kb(it.bytes) + '</td>'
@@ -66,7 +66,7 @@ window.AdminContent = (() => {
       + '格式选 text 时前台会转义输出（不会当 HTML 渲染），选 html 时按原样输出——'
       + '<b>html 模式下请只粘贴你自己信任的内容</b>。</p>'
       + '<textarea id="content-body" spellcheck="false" style="width:100%;height:420px;'
-      + 'font-family:ui-monospace,Menlo,Consolas,monospace;font-size:var(--fs-1, 12px);line-height:1.6;'
+      + 'font-family:ui-monospace,Menlo,Consolas,monospace;font-size:var(--fs-1, 11px);line-height:1.6;'
       + 'padding:12px;border-radius:8px;resize:vertical;">' + esc(it.body || '') + '</textarea>'
       + '<div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">'
       + '<button type="button" class="btn btn-primary" id="content-save">保存</button>'

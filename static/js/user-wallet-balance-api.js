@@ -23,7 +23,7 @@ window.WalletBalanceApi = (() => {
       <div class="card">
         <h2>🔑 余额接口</h2>
         <p class="muted" style="margin:0 0 8px;">挂件/客户端查钱包余额：</p>
-        <code id="bal-api" style="display:block;word-break:break-all;font-size:var(--fs-1, 12px);">${T(url())}</code>
+        <code id="bal-api" style="display:block;word-break:break-all;font-size:var(--fs-1, 11px);">${T(url())}</code>
         <div class="row-actions" style="margin-top:8px;">
           <button type="button" class="btn sm ghost" id="bal-copy">复制地址</button>
         </div>

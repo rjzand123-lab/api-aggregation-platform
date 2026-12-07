@@ -30,11 +30,11 @@ const AdminRegister = (() => {
       <div class="card" style="padding:16px 18px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <b>前台注册</b>
-          <label style="display:flex;align-items:center;gap:8px;font-size:var(--fs-1, 12px);cursor:pointer;">
+          <label style="display:flex;align-items:center;gap:8px;font-size:var(--fs-1, 11px);cursor:pointer;">
             <input type="checkbox" id="reg-switch" ${on ? 'checked' : ''}> 开放注册
           </label>
         </div>
-        <p style="margin:10px 0 0;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.6;">
+        <p style="margin:10px 0 0;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.6;">
           关闭后 <span class="mono">/api/user.php?route=register</span> 无条件返回 403，任何请求（含直连接口）都无法注册；
           用户仍只能由本页「新建用户」创建。注册审计记录自助注册的来源 IP。
         </p>
@@ -46,7 +46,7 @@ const AdminRegister = (() => {
               ${d.recent.map(r => `<tr><td><b>${T(r.username)}</b></td><td class="mono">${T(r.ip)}</td><td>${T(r.created_at)}</td></tr>`).join('')}
             </tbody>
           </table>
-        </div>` : '<p style="margin-top:12px;font-size:var(--fs-1, 12px);color:var(--ink-dim);">暂无自助注册记录</p>'}
+        </div>` : '<p style="margin-top:12px;font-size:var(--fs-1, 11px);color:var(--ink-dim);">暂无自助注册记录</p>'}
       </div>`;
     const sw = document.getElementById('reg-switch');
     if (!sw) return;

@@ -37,7 +37,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink-faint);
   margin-bottom: 24px;
 }
@@ -107,7 +107,7 @@
 /* 正文内联代码 */
 .doc-main code {
   font-family: var(--mono);
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink);
   background: var(--panel-2);
   border: 1px solid var(--line-soft);
@@ -129,7 +129,7 @@
   border-left: 3px solid var(--amber);
   border-radius: 8px;
   background: var(--panel);
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   line-height: 1.8;
   color: var(--ink-dim);
 }

@@ -43,7 +43,7 @@ const RelayProbeRender = (() => {
     return '<details class="alert" style="background:rgba(var(--amber-rgb),.08);border-color:rgba(var(--amber-rgb),.35);color:var(--amber);line-height:1.7;padding:10px 14px;">' +
       '<summary style="cursor:pointer;font-weight:600;">⚠ 当前服务器出境限制 · 境外端点整体：' +
       (net.overseas ? '可达' : '不可达 / 未确认') + '（最近探测 ' + T(fmtTs(net.checked_at)) + '）</summary>' +
-      '<div style="margin-top:8px;font-size:var(--fs-1, 12px);opacity:.9;">' + T(MATRIX) + '</div></details>';
+      '<div style="margin-top:8px;font-size:var(--fs-1, 11px);opacity:.9;">' + T(MATRIX) + '</div></details>';
   }
 
   function probeRow(it, probing, busy) {
@@ -73,7 +73,7 @@ const RelayProbeRender = (() => {
     items = items || [];
     const body = items.map(it => probeRow(it, !!probing[it.id], busy)).join('');
     return '<div class="card"><details>' +
-      '<summary style="cursor:pointer;font-size:var(--fs-1, 12px);font-weight:600;">② 协议自检（实现文件 / 可达性）</summary>' +
+      '<summary style="cursor:pointer;font-size:var(--fs-1, 11px);font-weight:600;">② 协议自检（实现文件 / 可达性）</summary>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0;gap:12px;">' +
       '<span class="muted">' + T(progress || '探测结果缓存 5 分钟；单次只探一个渠道，避免后台卡顿。') + '</span>' +
       '<button type="button" class="btn ghost" id="probe-all"' + (busy ? ' disabled' : '') + '>' +

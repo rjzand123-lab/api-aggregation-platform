@@ -11,7 +11,7 @@
   gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
   padding-bottom: 12px; border-bottom: 1px solid var(--line-soft);
 }
-.pg-toolbar .muted { font-size: var(--fs-1, 12px); }
+.pg-toolbar .muted { font-size: var(--fs-1, 11px); }
 
 /* ---------- 价格组卡片 ---------- */
 .pg-card {
@@ -41,13 +41,13 @@
   font-family: var(--mono); font-size: var(--fs-2, 15px); font-weight: 700;
   color: var(--amber-bright); font-variant-numeric: tabular-nums; line-height: 1.2;
 }
-.pg-p small { font-size: var(--fs-1, 12px); color: var(--ink-faint); white-space: nowrap; }
+.pg-p small { font-size: var(--fs-1, 11px); color: var(--ink-faint); white-space: nowrap; }
 /* 空闲时段那列是次要信息：用中性色、字号小一档，避免抢主价的注意力 */
-.pg-p-off b { font-size: var(--fs-1, 12px); color: var(--ink-dim); font-weight: 600; }
+.pg-p-off b { font-size: var(--fs-1, 11px); color: var(--ink-dim); font-weight: 600; }
 
 .pg-actions { display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap; }
 .pg-count {
-  font-size: var(--fs-1, 12px); color: var(--ink-dim); font-family: var(--mono);
+  font-size: var(--fs-1, 11px); color: var(--ink-dim); font-family: var(--mono);
   background: var(--bg-2); border: 1px solid var(--line-soft);
   border-radius: 999px; padding: 2px 12px; white-space: nowrap;
 }
@@ -56,20 +56,20 @@
 .pg-models {
   padding: 12px 16px;
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-  font-size: var(--fs-1, 12px); line-height: 1.9;
+  font-size: var(--fs-1, 11px); line-height: 1.9;
 }
 .pg-model {
-  font-family: var(--mono); font-size: var(--fs-1, 12px);
+  font-family: var(--mono); font-size: var(--fs-1, 11px);
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pg-more {
-  cursor: pointer; color: var(--teal-text); font-size: var(--fs-1, 12px);
+  cursor: pointer; color: var(--teal-text); font-size: var(--fs-1, 11px);
   border-bottom: 1px dashed rgba(var(--teal-rgb), .5); line-height: 1.4;
 }
 .pg-more:hover { color: var(--amber-text); border-bottom-color: var(--amber); }
 .pg-remark {
   padding: 0 16px 12px;
-  font-size: var(--fs-1, 12px); color: var(--ink-faint); line-height: 1.6;
+  font-size: var(--fs-1, 11px); color: var(--ink-faint); line-height: 1.6;
 }
 
 /* ---------- 模型勾选列表（弹窗内） ---------- */
@@ -78,7 +78,7 @@
 }
 .pm-tools input[type="text"] { flex: 1 1 200px; min-width: 140px; }
 .pm-count {
-  font-size: var(--fs-1, 12px); color: var(--ink-dim); font-family: var(--mono); white-space: nowrap;
+  font-size: var(--fs-1, 11px); color: var(--ink-dim); font-family: var(--mono); white-space: nowrap;
 }
 /* 固定高度 + 内部滚动：模型可能有几百个，不能把弹窗撑爆 */
 .pm-list {
@@ -90,7 +90,7 @@
 .pm-item {
   display: flex; align-items: center; gap: 8px;
   padding: 4px 8px; border-radius: 8px; cursor: pointer;
-  border: 1px solid transparent; font-size: var(--fs-1, 12px);
+  border: 1px solid transparent; font-size: var(--fs-1, 11px);
   transition: background .12s, border-color .12s;
 }
 .pm-item:hover { background: var(--panel); border-color: var(--line-soft); }
@@ -101,7 +101,7 @@
 }
 .pm-name {
   flex: 1; min-width: 0;
-  font-family: var(--mono); font-size: var(--fs-1, 12px); color: var(--ink);
+  font-family: var(--mono); font-size: var(--fs-1, 11px); color: var(--ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pm-item.is-on .pm-name { color: var(--ok-text); font-weight: 600; }
@@ -120,7 +120,7 @@
 /* ---------- 套用模板弹窗：模型行的别名 / 现价标注 ---------- */
 /* 别名是「同一物理模型跨上游」的唯一识别线索，必须显眼但不喧宾夺主 */
 .pm-alias {
-  flex: none; font-size: var(--fs-1, 12px); font-family: var(--mono);
+  flex: none; font-size: var(--fs-1, 11px); font-family: var(--mono);
   color: var(--teal-text); background: rgba(var(--teal-rgb), .12);
   border: 1px solid rgba(var(--teal-rgb), .3);
   border-radius: 999px; padding: 1px 8px; white-space: nowrap;
@@ -128,14 +128,14 @@
 .pm-alias-none { color: var(--ink-faint); background: transparent; border-color: var(--line-soft); }
 /* 现价：已有价格时要提醒"会被覆盖" */
 .pm-cur {
-  flex: none; font-size: var(--fs-1, 12px); font-family: var(--mono);
+  flex: none; font-size: var(--fs-1, 11px); font-family: var(--mono);
   color: var(--amber-text); background: rgba(var(--amber-rgb), .1);
   border: 1px solid rgba(var(--amber-rgb), .28);
   border-radius: 999px; padding: 1px 8px; white-space: nowrap;
 }
 .pm-cur-none { color: var(--ink-faint); background: transparent; border-color: var(--line-soft); }
 @media (max-width: 900px) {
-  .pm-alias, .pm-cur, .pm-alias-none, .pm-cur-none { font-size: var(--fs-1, 12px); }
+  .pm-alias, .pm-cur, .pm-alias-none, .pm-cur-none { font-size: var(--fs-1, 11px); }
 }
 
 /* ---------- 价格表名称（主标题） ---------- */
@@ -149,7 +149,7 @@
 /* 未命名：用弱化色 + 斜体，让用户一眼看出"这组还没起名" */
 .pg-name-empty { font-style: italic; font-weight: 600; color: var(--ink-faint); }
 @media (max-width: 900px) {
-  .pg-name { max-width: 100%; font-size: var(--fs-1, 12px); }
+  .pg-name { max-width: 100%; font-size: var(--fs-1, 11px); }
 }
 
 /* ---------- 管理模型弹窗：上游源标签 ---------- */
@@ -157,7 +157,7 @@
    这样"源已关闭"一眼可见，不会误以为它还能跑。 */
 .pm-srcs { display: inline-flex; gap: 4px; flex-wrap: wrap; flex: none; }
 .pm-src {
-  font-size: var(--fs-1, 12px); padding: 1px 8px; border-radius: 999px; white-space: nowrap;
+  font-size: var(--fs-1, 11px); padding: 1px 8px; border-radius: 999px; white-space: nowrap;
   color: var(--teal-text); background: rgba(var(--teal-rgb), .1);
   border: 1px solid rgba(var(--teal-rgb), .26);
 }
@@ -174,9 +174,9 @@
 /* 筛选下拉：与搜索框同高同风格 */
 #pm-filter {
   flex: none; width: auto; min-width: 104px;
-  font-size: var(--fs-1, 12px); padding: 4px 8px;
+  font-size: var(--fs-1, 11px); padding: 4px 8px;
 }
 @media (max-width: 900px) {
   .pm-tools #pm-filter { flex: 1 1 100%; }
-  .pm-src { font-size: var(--fs-1, 12px); }
+  .pm-src { font-size: var(--fs-1, 11px); }
 }

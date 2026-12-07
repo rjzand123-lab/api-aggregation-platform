@@ -23,7 +23,7 @@ const LogPayloadViewCore = (() => {
     assistant: 'background:rgba(64,200,120,.08);border-left:3px solid #3fb950;',
   };
   const ROLE_NAME = { user: '用户', assistant: '助手', tool: '工具', function: '工具' };
-  const PRE = 'white-space:pre-wrap;word-break:break-word;font-size:var(--fs-1, 12px);line-height:1.6;'
+  const PRE = 'white-space:pre-wrap;word-break:break-word;font-size:var(--fs-1, 11px);line-height:1.6;'
     + 'margin:6px 0 0;max-height:320px;overflow:auto;background:rgba(0,0,0,.18);'
     + 'padding:8px 10px;border-radius:6px;';
 
@@ -44,7 +44,7 @@ const LogPayloadViewCore = (() => {
     return `<div style="${style}">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;">
         <strong>${esc(name)}</strong>
-        <span style="font-size:var(--fs-1, 12px);opacity:.65;">${esc(sizeOf(text))}${extra || ''}</span>
+        <span style="font-size:var(--fs-1, 11px);opacity:.65;">${esc(sizeOf(text))}${extra || ''}</span>
       </div>
       <pre style="${PRE}">${esc(text || '（空）')}</pre>
     </div>`;

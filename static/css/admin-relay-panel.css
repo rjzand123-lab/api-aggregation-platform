@@ -12,7 +12,7 @@
 
 /* 反代面板 */
 .relay-pane { padding-top: 4px; }
-.relay-pane textarea { width: 100%; font-family: var(--mono); font-size: var(--fs-1, 12px); resize: vertical; }
+.relay-pane textarea { width: 100%; font-family: var(--mono); font-size: var(--fs-1, 11px); resize: vertical; }
 .relay-pane .hint { white-space: pre-wrap; }
 
 /* 面板内的说明浮块（登录授权链接等）：液态毛玻璃，与主表单分区视觉统一 */
@@ -35,7 +35,7 @@
 /* 操作结果提示：按结果类型着色，不再一律灰字 */
 .relay-tip {
   margin: 8px 0 0; padding: 8px 12px; border-radius: 8px;
-  font-size: var(--fs-1, 12px); line-height: 1.55; white-space: pre-wrap;
+  font-size: var(--fs-1, 11px); line-height: 1.55; white-space: pre-wrap;
   color: var(--ink-dim);
   background: rgba(var(--mid-rgb), .07);
   border: 1px solid rgba(var(--mid-rgb), .18);
@@ -58,7 +58,7 @@
 
 /* 账号行内「查积分」按钮：小号幽灵按钮，跟在积分数字后面 */
 .skey-meta .skey-credit-btn {
-  margin-left: 8px; padding: 2px 8px; font-size: var(--fs-1, 12px);
+  margin-left: 8px; padding: 2px 8px; font-size: var(--fs-1, 11px);
   border-radius: 8px; white-space: nowrap;
   background: rgba(var(--teal-rgb), .07);
   border: 1px solid rgba(var(--teal-rgb), .22);
@@ -81,7 +81,7 @@
   padding: 2px 8px; border-radius: 8px;
   background: rgba(var(--mid-rgb), .07);
   border: 1px solid rgba(var(--mid-rgb), .18);
-  font-size: var(--fs-1, 12px); color: var(--ink-dim); white-space: nowrap;
+  font-size: var(--fs-1, 11px); color: var(--ink-dim); white-space: nowrap;
 }
 .skey-meta .skey-credit-pkg b { color: var(--ink); font-weight: 600; }
 .skey-meta .skey-credit-pkg i { font-style: normal; font-family: var(--mono); }

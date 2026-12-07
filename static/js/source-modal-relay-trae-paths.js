@@ -12,7 +12,7 @@
 
 window.RelayTraePaths = `
     <details class="trae-paths" style="margin:8px 0 12px;">
-      <summary style="cursor:pointer;font-size:var(--fs-1, 12px);opacity:.85;">
+      <summary style="cursor:pointer;font-size:var(--fs-1, 11px);opacity:.85;">
         文件在哪？（Windows / macOS 路径，点开查看）
       </summary>
       <div class="hint" style="line-height:1.7;margin-top:8px;">

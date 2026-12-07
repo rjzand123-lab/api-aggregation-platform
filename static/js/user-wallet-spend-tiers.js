@@ -25,11 +25,11 @@ window.WalletSpendTiers = (() => {
   /* 单档一行：档位名 + 金额 + 笔数 + 倍率标记 */
   function tierRow(r) {
     const cross = r.cross_tier
-      ? ` <span class="badge warn" style="font-size:var(--fs-1, 12px);">跨档 ${T(factorText(r.factor))}</span>`
+      ? ` <span class="badge warn" style="font-size:var(--fs-1, 11px);">跨档 ${T(factorText(r.factor))}</span>`
       : '';
     return `<li style="margin:2px 0;">
       <b>${T(r.tier_name)}</b> 档：¥${money(r.amount)}
-      <span class="muted" style="font-size:var(--fs-1, 12px);">（${r.requests} 笔${r.cross_tier ? '，原价 ¥' + money(r.base) : ''}）</span>${cross}
+      <span class="muted" style="font-size:var(--fs-1, 11px);">（${r.requests} 笔${r.cross_tier ? '，原价 ¥' + money(r.base) : ''}）</span>${cross}
     </li>`;
   }
 
@@ -48,7 +48,7 @@ window.WalletSpendTiers = (() => {
 
     const rows = st.today;
     const cross = +st.today_cross || 0;
-    let html = '<h3 style="margin:16px 0 6px;font-size:var(--fs-1, 12px);">钱花在哪了（今日）</h3><ul style="margin:0;padding-left:18px;">';
+    let html = '<h3 style="margin:16px 0 6px;font-size:var(--fs-1, 11px);">钱花在哪了（今日）</h3><ul style="margin:0;padding-left:18px;">';
     html += rows.map(tierRow).join('');
     html += '</ul>';
 

@@ -22,7 +22,7 @@
   align-items: center;
   gap: 12px;
   font-family: var(--mono);
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   letter-spacing: .18em;
   text-transform: uppercase;
   color: var(--ink-faint);
@@ -47,7 +47,7 @@
   border-radius: 8px;
   border: 1px solid var(--line-soft);
   background: var(--panel);
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink-dim);
   transition: border-color .18s, color .18s, background .18s;
 }
@@ -83,7 +83,7 @@
 .loading, .empty {
   padding: 24px 16px;
   text-align: center;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink-faint);
   border: 1px dashed var(--line);
   border-radius: 8px;
@@ -92,5 +92,5 @@
 /* ---------- 窄屏 ---------- */
 @media (max-width: 680px) {
   .trust { padding: 24px 24px 4px; }
-  .trust-item { font-size: var(--fs-1, 12px); padding: 8px 12px; }
+  .trust-item { font-size: var(--fs-1, 11px); padding: 8px 12px; }
 }

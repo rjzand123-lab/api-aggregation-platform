@@ -51,7 +51,7 @@
   }
 
   /** 预览块统一样式 */
-  const PRE_STYLE = 'white-space:pre-wrap;word-break:break-all;font-size:var(--fs-1, 12px);line-height:1.5;'
+  const PRE_STYLE = 'white-space:pre-wrap;word-break:break-all;font-size:var(--fs-1, 11px);line-height:1.5;'
     + 'max-height:40vh;overflow:auto;background:#1e1e1e;color:#d4d4d4;padding:16px;border-radius:6px;';
 
   /** 「查看请求」→ 读取载荷并弹窗展示（大载荷只渲染预览） */

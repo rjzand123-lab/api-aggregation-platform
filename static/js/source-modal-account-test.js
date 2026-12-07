@@ -71,7 +71,7 @@ const SourceAccountTest = (() => {
       out = document.createElement('span');
       out.className = 'skey-test-out';
       out.setAttribute('data-test-out', '');
-      out.style.cssText = 'font-size:var(--fs-1, 12px);margin-left:6px;';
+      out.style.cssText = 'font-size:var(--fs-1, 11px);margin-left:6px;';
       // 反代行有 .skey-meta（第二行的 flex 容器），结果放那里才不会挤坏栅格
       const meta = row.querySelector('.skey-meta');
       (meta || row).appendChild(out);

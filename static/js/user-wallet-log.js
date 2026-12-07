@@ -49,6 +49,6 @@
     if (gp >= amt - 1e-9) txt = '赠送';
     else if (gp <= 1e-9) txt = '充值';
     else txt = `赠送 ${money(gp, 4)} + 充值 ${money(amt - gp, 4)}`;
-    return ` <span class="muted" style="font-size:var(--fs-1, 12px);">（${T(txt)}）</span>`;
+    return ` <span class="muted" style="font-size:var(--fs-1, 11px);">（${T(txt)}）</span>`;
   }
 })();

@@ -46,7 +46,7 @@ window.AdminProductsList = (() => {
   function partsNote(p) {
     const h = +p.tokens_hit || 0, m = +p.tokens_miss || 0, o = +p.tokens_out || 0;
     if (!h && !m && !o) return '';
-    return '<div class="muted" style="font-size:var(--fs-1, 12px);">分项 '
+    return '<div class="muted" style="font-size:var(--fs-1, 11px);">分项 '
       + T(tok(h)) + ' / ' + T(tok(m)) + ' / ' + T(tok(o)) + '</div>';
   }
 
@@ -54,13 +54,13 @@ window.AdminProductsList = (() => {
   function row(p) {
     return `<tr data-id="${+p.id}">
       <td>${T(p.name)}
-        ${p.remark ? '<div class="muted" style="font-size:var(--fs-1, 12px);">' + T(p.remark) + '</div>' : ''}</td>
+        ${p.remark ? '<div class="muted" style="font-size:var(--fs-1, 11px);">' + T(p.remark) + '</div>' : ''}</td>
       <td>${kindBadge(p.kind)}</td>
       <td>${priceText(p.price_fen)}</td>
       <td>${stockCell(p)}</td>
       <td class="muted">${+p.sold || 0}</td>
-      <td class="muted" style="font-size:var(--fs-1, 12px);">${T(maskText(p.tier_mask))}</td>
-      <td class="muted" style="font-size:var(--fs-1, 12px);">${T(tok(p.token_limit))}
+      <td class="muted" style="font-size:var(--fs-1, 11px);">${T(maskText(p.tier_mask))}</td>
+      <td class="muted" style="font-size:var(--fs-1, 11px);">${T(tok(p.token_limit))}
         ${partsNote(p)}</td>
       <td>${enabledBadge(p.enabled)}</td>
       <td><div class="row-actions">

@@ -51,11 +51,11 @@ window.PricingNotice = (() => {
   function bodyHTML() {
     return '<div class="modal" style="max-width:520px;">'
       + '<h3>额度包计价说明</h3>'
-      + '<p style="color:var(--ink-dim);font-size:var(--fs-1, 12px);margin-top:8px;">'
+      + '<p style="color:var(--ink-dim);font-size:var(--fs-1, 11px);margin-top:8px;">'
       + '我们把额度包的价格基准调整为<b>峰谷均价</b>，'
       + '并相应上调了每个包的 token 数量。</p>'
       + '<div style="margin-top:12px;padding:12px 14px;background:var(--bg-2);'
-      + 'border:1px solid var(--line-soft);border-radius:8px;font-size:var(--fs-1, 12px);'
+      + 'border:1px solid var(--line-soft);border-radius:8px;font-size:var(--fs-1, 11px);'
       + 'line-height:1.7;color:var(--ink-dim);">'
       + '<p style="margin:0 0 8px;">之前按<b style="color:var(--ink);">高峰时段单价</b>'
       + '折算，但实际调用横跨高峰与空闲时段，只按峰价算会显得偏贵。</p>'

@@ -43,7 +43,7 @@
 .settings-group .card label {
   display: block;
   margin-bottom: 8px;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   font-weight: 600;
   color: var(--ink);
 }
@@ -61,7 +61,7 @@
 .settings-group .card .sw-note,
 .settings-group .card p.sw-note {
   margin: 8px 0 0;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   line-height: 1.7;
   color: var(--ink-dim);
 }
@@ -72,7 +72,7 @@
 /* 卡片标题下的说明段：与标题 8px、与下方内容 14px */
 .settings-group .card .set-desc {
   margin: 0 0 16px;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   line-height: 1.7;
   color: var(--ink-dim);
 }

@@ -42,7 +42,7 @@ const AdminSettingsExhaust = (() => {
         <b>额度包用尽口径</b>
         <span class="badge ${isTotal ? 'mid' : 'on'}" id="exhaust-badge">${App.esc(s.name || '')}</span>
       </div>
-      <p style="margin:8px 0 14px;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.7;">
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.7;">
         分项额度包的「用尽」怎么判。<b>这是产品规则，不是技术开关</b>：
         它决定偏科用户（比如只让模型生成代码、不喂长上下文）能用多久。
         默认保持「任一项满即用尽」——出错方向是少放行（用户可感知、可反馈），
@@ -57,25 +57,25 @@ const AdminSettingsExhaust = (() => {
             <button class="btn" id="exhaust-save">保存口径</button>
             <span class="muted" style="margin-left:8px;">保存后最迟一分钟内对所有实例生效</span>
           </div>
-          <ul style="margin:10px 0 0;padding-left:18px;font-size:var(--fs-1, 12px);line-height:1.8;color:var(--ink-dim);">
+          <ul style="margin:10px 0 0;padding-left:18px;font-size:var(--fs-1, 11px);line-height:1.8;color:var(--ink-dim);">
             ${notes(opts)}
           </ul>
         </div>
 
         <div style="border-top:1px solid #2b3446;padding-top:12px;">
           <label>切换后能多放行多少（决策依据）</label>
-          <p style="margin:6px 0 0;font-size:var(--fs-1, 12px);line-height:1.8;color:var(--ink-dim);">
+          <p style="margin:6px 0 0;font-size:var(--fs-1, 11px);line-height:1.8;color:var(--ink-dim);">
             计数口径：某分项已耗尽、而三项折算等价总量仍有余额。
             满足它的每一次扣减，在当前口径下会被停掉，在「等价总量」口径下能继续跑——
             所以这个数就是<b>切换后能多放行的调用次数</b>，不是估算。
           </p>
           <div style="display:flex;gap:24px;margin-top:10px;flex-wrap:wrap;">
             <div><div style="font-size:var(--fs-3, 18px);font-weight:600;">${+s.count || 0}</div>
-              <div class="muted" style="font-size:var(--fs-1, 12px);">已落库累计</div></div>
+              <div class="muted" style="font-size:var(--fs-1, 11px);">已落库累计</div></div>
             <div><div style="font-size:var(--fs-3, 18px);font-weight:600;">${pending}</div>
-              <div class="muted" style="font-size:var(--fs-1, 12px);">本分钟未落库</div></div>
-            <div><div style="font-size:var(--fs-1, 12px);font-weight:600;">${App.esc(s.since || '（尚未记录）')}</div>
-              <div class="muted" style="font-size:var(--fs-1, 12px);">本次口径生效起点</div></div>
+              <div class="muted" style="font-size:var(--fs-1, 11px);">本分钟未落库</div></div>
+            <div><div style="font-size:var(--fs-1, 11px);font-weight:600;">${App.esc(s.since || '（尚未记录）')}</div>
+              <div class="muted" style="font-size:var(--fs-1, 11px);">本次口径生效起点</div></div>
           </div>
           <p class="sw-note" style="display:block;margin:10px 0 0;line-height:1.7;">
             <b>切换前先看这个数</b>：它长期为 0 说明没有偏科用户，切了也没人受益；

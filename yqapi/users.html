@@ -9,19 +9,19 @@
 <script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
 <!-- 字号档位：由后端按系统设置动态输出，必须在主题 CSS 之前加载 -->
 <link rel="stylesheet" href="/ui-scale.css">
-<link rel="stylesheet" href="/static/css/admin-theme.css?v=8500ad01">
-<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0aaead29">
-<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=7dc46ff0">
-<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=777518db">
-<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=a54c84e7">
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=fd3ed48a">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0ef33cd5">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=a830ff9d">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=ee5600ed">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=14d5a103">
 <link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=6fe9ac36">
 <link rel="stylesheet" href="/static/css/admin-layout-split-pane.css?v=1f4bb1db">
-<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=4c13fd91">
-<link rel="stylesheet" href="/static/css/admin-components.css?v=d30f5656">
-<link rel="stylesheet" href="/static/css/form-floating-label.css?v=bff75695">
-<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=04ca903d">
-<link rel="stylesheet" href="/static/css/app.css?v=1feeb03a">
-<link rel="stylesheet" href="/static/css/mobile.css?v=08380834">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=dd9b131e">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=6f066308">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=e0de9e46">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=a7a596cb">
+<link rel="stylesheet" href="/static/css/app.css?v=f4b72344">
+<link rel="stylesheet" href="/static/css/mobile.css?v=f6e17d4f">
 <link rel="stylesheet" href="/static/css/mobile-content.css?v=d9026a6c">
 </head>
 <body>
@@ -43,24 +43,24 @@
 <script src="/static/js/sidebar-data.js?v=41cad4b5"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
-<script src="/static/js/common.js?v=313cabbe"></script>
-<script src="/static/js/common-modal.js?v=5f8e3a4c"></script>
+<script src="/static/js/common.js?v=3521d04c"></script>
+<script src="/static/js/common-modal.js?v=b25e1ece"></script>
 <script src="/static/js/theme-skin.js?v=d285725f"></script>
 <script src="/static/js/common-theme.js?v=d2810081"></script>
-<script src="/static/js/key-tiers.js?v=84ca5838"></script>
+<script src="/static/js/key-tiers.js?v=d3ad10a7"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
-<script src="/static/js/admin-common.js?v=6cd9ee11"></script>
+<script src="/static/js/admin-common.js?v=4d003c45"></script>
 <!-- 用户 + 财务合并后的分片：弹窗按职责拆开，顺序不可调换
      （admin-user-settings 会用到 billing / sources 两个模块） -->
-<script src="/static/js/admin-users-render.js?v=55d0ee0b"></script>
-<script src="/static/js/admin-user-sources.js?v=5ba3afc0"></script>
+<script src="/static/js/admin-users-render.js?v=42ef011b"></script>
+<script src="/static/js/admin-user-sources.js?v=36a0d7b9"></script>
 <!-- 财务弹窗分片：util 先于各弹窗，弹窗先于总入口 -->
 <script src="/static/js/admin-user-billing-util.js?v=9b3fd26f"></script>
 <script src="/static/js/admin-user-billing-adjust.js?v=0219778c"></script>
 <script src="/static/js/admin-user-billing-logs.js?v=6fab51eb"></script>
 <script src="/static/js/admin-user-billing-quota.js?v=c34043e1"></script>
 <script src="/static/js/admin-user-billing-convert.js?v=87cb3b4c"></script>
-<script src="/static/js/admin-user-billing-audit.js?v=46fb51f4"></script>
+<script src="/static/js/admin-user-billing-audit.js?v=6ab05968"></script>
 <script src="/static/js/admin-user-billing.js?v=da9a5310"></script>
 <!-- 额外额度弹窗分片 -->
 <!-- num-unit-input.js 必须排在 grant-* 之前：actions 里的
@@ -70,26 +70,26 @@
 <script src="/static/js/num-unit-input-format.js?v=b199b2f5"></script>
 <script src="/static/js/num-unit-input-bind.js?v=e1b66cc0"></script>
 <script src="/static/js/num-unit-input.js?v=f1902ec3"></script>
-<script src="/static/js/admin-user-grant-util.js?v=dcc93fda"></script>
+<script src="/static/js/admin-user-grant-util.js?v=292ba217"></script>
 <!-- 批次列表渲染（2026-12-03 从 form 拆出：原文件 286 行超死线），
      须先于 form 加载：form 在顶层立即解构它 -->
-<script src="/static/js/admin-user-grant-batches.js?v=21b572af"></script>
-<script src="/static/js/admin-user-grant-form.js?v=93396aa4"></script>
+<script src="/static/js/admin-user-grant-batches.js?v=fcf4798b"></script>
+<script src="/static/js/admin-user-grant-form.js?v=9e86fcc6"></script>
 <!-- 输入控件（自动进位 token 框）与消耗明细，actions 在顶层解构它 -->
-<script src="/static/js/admin-user-grant-inputs.js?v=4b585cc8"></script>
+<script src="/static/js/admin-user-grant-inputs.js?v=d1349ea7"></script>
 <script src="/static/js/admin-user-grant-actions.js?v=348fe5cf"></script>
 <script src="/static/js/admin-user-grant.js?v=c47f7353"></script>
 <!-- 设置弹窗分片 -->
-<script src="/static/js/admin-user-binding.js?v=518a8ba9"></script>
-<script src="/static/js/admin-user-settings-form.js?v=b4658887"></script>
+<script src="/static/js/admin-user-binding.js?v=e438678b"></script>
+<script src="/static/js/admin-user-settings-form.js?v=cec22636"></script>
 <script src="/static/js/admin-user-settings-actions.js?v=a82a287d"></script>
 <script src="/static/js/admin-user-settings.js?v=6720f043"></script>
 <!-- 控制文件分片：批量操作、新建用户弹窗（数据仍由 admin-users.js 统一取） -->
 <script src="/static/js/admin-users-batch.js?v=720f7c2e"></script>
 <script src="/static/js/admin-users-create.js?v=70e161e1"></script>
 <script src="/static/js/admin-users.js?v=c267bef4"></script>
-<script src="/static/js/admin-register.js?v=af114dce"></script>
-<script src="/static/js/debug-overlay-css.js?v=bcc49697"></script>
+<script src="/static/js/admin-register.js?v=cb1bdedd"></script>
+<script src="/static/js/debug-overlay-css.js?v=31f28520"></script>
 <script src="/static/js/debug-overlay-render.js?v=815a6f87"></script>
 <script src="/static/js/debug-overlay-net.js?v=27265685"></script>
 <script src="/static/js/debug-overlay.js?v=f156d3e7"></script>

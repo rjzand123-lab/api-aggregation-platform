@@ -42,10 +42,10 @@ window.AdminUserGrantBatches = (() => {
   function filterBoxes() {
     return '<div class="batch-filters" style="display:flex;flex-wrap:wrap;gap:16px;'
       + 'align-items:center;margin:2px 0 10px;">'
-      + '<label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:var(--fs-1, 12px);cursor:pointer;"'
+      + '<label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:var(--fs-1, 11px);cursor:pointer;"'
       + ' title="取消勾选后只显示上面的汇总条，不展开每份额度包">'
       + '<input type="checkbox" id="ugrant-show-batches" checked> 显示具体额度包</label>'
-      + '<label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:var(--fs-1, 12px);cursor:pointer;"'
+      + '<label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:var(--fs-1, 11px);cursor:pointer;"'
       + ' title="已用尽、已过期、已停用的额度包不再显示">'
       + '<input type="checkbox" id="ugrant-hide-used" checked> 隐藏已用完的额度包</label>'
       + '</div>';
@@ -67,13 +67,13 @@ window.AdminUserGrantBatches = (() => {
       + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
       + badge(b.status, b.status_name) + kindTag
       + '<b>' + T(b.tier_names || '无档位') + '</b>'
-      + '<span class="muted" style="font-size:var(--fs-1, 12px);">' + remText + '</span>'
-      + '<span class="muted" style="font-size:var(--fs-1, 12px);">· '
+      + '<span class="muted" style="font-size:var(--fs-1, 11px);">' + remText + '</span>'
+      + '<span class="muted" style="font-size:var(--fs-1, 11px);">· '
       + (b.expire_at ? '到期 ' + T(b.expire_at) : '永不过期') + '</span>'
-      + '<span class="muted" style="font-size:var(--fs-1, 12px);">· 扣费：' + T(b.deduct_name) + '</span>'
+      + '<span class="muted" style="font-size:var(--fs-1, 11px);">· 扣费：' + T(b.deduct_name) + '</span>'
       + '</div>'
       + bar(b)
-      + (b.remark ? '<p class="hint" style="margin:4px 0 0;font-size:var(--fs-1, 12px);">备注：' + T(b.remark) + '</p>' : '')
+      + (b.remark ? '<p class="hint" style="margin:4px 0 0;font-size:var(--fs-1, 11px);">备注：' + T(b.remark) + '</p>' : '')
       + '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">'
       + '<button type="button" class="btn ghost sm" data-act="edit" data-batch="' + b.id + '">改这份</button>'
       + (canReset ? '<button type="button" class="btn ghost sm" data-act="reset" data-batch="' + b.id + '">清零已用</button>' : '')
@@ -99,7 +99,7 @@ window.AdminUserGrantBatches = (() => {
     // exhausted 已用尽 / expired 已过期 / off 已停用。
     const list = hideUsed ? batches.filter(b => b.status === 'active') : batches;
     if (!list.length) {
-      return '<p class="hint" style="margin:0 0 8px;font-size:var(--fs-1, 12px);">没有生效中的额度包'
+      return '<p class="hint" style="margin:0 0 8px;font-size:var(--fs-1, 11px);">没有生效中的额度包'
         + '（共 ' + batches.length + ' 份已用尽/已过期，已按上方开关隐藏）。</p>';
     }
     return list.map(b => batchRow(b, baseMask)).join('');

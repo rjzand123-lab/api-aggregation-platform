@@ -98,21 +98,22 @@ window.AdminSettingsFetch = (() => {
     try { rep = await Api.call('/api/admin.php?route=repetition_settings', {}, true); }
     catch (e) { rep = { items: [], effective: {} }; }
 
-    // 界面字号同理：失败按「默认档 + 四档契约值」渲染，不阻塞整页。
-    // options 也给出兜底——读不到后端时单选卡仍能渲染出 4 个档位（否则整张卡空白，
+    // 界面字号 / 行距同理：失败按「四组默认档 + 各组契约值」渲染，不阻塞整页。
+    // options 也给出兜底——读不到后端时单选卡仍能渲染出全部档位（否则整张卡空白，
     // 管理员会以为这个功能没做）。取值必须与 internal/httpsrv/ui-scale.go 的
-    // uiFontScaleSpecs 保持一致，改那边记得同步这里。
+    // uiScaleGroups 保持一致，改那边记得同步这里。
     let u;
     try { u = await Api.call('/api/admin.php?route=ui_display_settings', {}, true); }
     catch (e) {
+      const g = (keys) => keys.map(([key, label, px]) => ({ key, label, px }));
       u = {
-        font_scale: 'small',
-        options: [
-          { key: 'compact', label: '紧凑', fs1: '11px' },
-          { key: 'small', label: '小', fs1: '12px' },
-          { key: 'standard', label: '标准', fs1: '13px' },
-          { key: 'large', label: '大', fs1: '14px' },
-        ],
+        font_content: 'small', font_nav: 'medium', font_heading: 'small', line_height: 'normal',
+        options: {
+          font_content: g([['compact', '紧凑', ['11px']], ['small', '小', ['12px']], ['standard', '标准', ['13px']], ['large', '大', ['14px']]]),
+          font_nav: g([['small', '小', ['12px']], ['medium', '中', ['14px']], ['large', '大', ['15px']], ['xlarge', '特大', ['16px']]]),
+          font_heading: g([['compact', '紧凑', ['14px', '17px', '20px']], ['small', '小', ['15px', '18px', '22px']], ['standard', '标准', ['17px', '21px', '26px']], ['large', '大', ['19px', '24px', '30px']]]),
+          line_height: g([['tight', '紧凑', ['1.45']], ['normal', '标准', ['1.65']], ['loose', '宽松', ['1.8']]]),
+        },
       };
     }
 

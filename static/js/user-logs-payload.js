@@ -23,7 +23,7 @@
 window.UserLogPayload = (() => {
 
   const PREVIEW_MAX = 200000; // 预览字符上限（20 万字符布局 <100ms）
-  const PRE_STYLE = 'white-space:pre-wrap;word-break:break-all;font-size:var(--fs-1, 12px);line-height:1.5;'
+  const PRE_STYLE = 'white-space:pre-wrap;word-break:break-all;font-size:var(--fs-1, 11px);line-height:1.5;'
     + 'max-height:40vh;overflow:auto;background:#1e1e1e;color:#d4d4d4;padding:16px;border-radius:6px;';
   const T = s => App.esc(s === undefined || s === null ? '' : String(s));
 

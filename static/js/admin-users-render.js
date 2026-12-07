@@ -74,7 +74,7 @@ const AdminUsersRender = (() => {
                 <thead>
                   <tr>
                     <th style="width:34px;"><input type="checkbox" id="user-check-all" title="全选本页"></th>
-                    <th>ID</th><th>用户名</th><th>余额(元)<br><span class="muted" style="font-weight:400;font-size:var(--fs-1, 12px);">下行为充值额</span></th><th>其中赠送 / 有效期</th>
+                    <th>ID</th><th>用户名</th><th>余额(元)<br><span class="muted" style="font-weight:400;font-size:var(--fs-1, 11px);">下行为充值额</span></th><th>其中赠送 / 有效期</th>
                     <th>密钥数</th><th>接入源</th><th>额外额度</th><th>状态</th><th>操作</th>
                   </tr>
                 </thead>
@@ -129,7 +129,7 @@ const AdminUsersRender = (() => {
     const st = u.grant_status;
     if (!st || st === 'none') return '<span class="muted">—</span>';
     const cls = st === 'active' ? 'on' : 'off';
-    const tier = u.grant_tier_names ? '<div class="muted" style="font-size:var(--fs-1, 12px);">' + T(u.grant_tier_names) + '</div>' : '';
+    const tier = u.grant_tier_names ? '<div class="muted" style="font-size:var(--fs-1, 11px);">' + T(u.grant_tier_names) + '</div>' : '';
     return '<span class="badge ' + cls + '">' + T(u.grant_status_name || st) + '</span>' + tier;
   }
 

@@ -22,14 +22,14 @@
   color: var(--ink);
 }
 .legal-meta {
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink-dim);
 }
 .legal-nav {
   display: flex;
   gap: 16px;
   margin-top: 12px;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
 }
 .legal-nav a { color: var(--brand); text-decoration: none; }
 .legal-nav a:hover { text-decoration: underline; }
@@ -54,14 +54,14 @@
   background: var(--panel);
   border-left: 3px solid var(--warn, #d97706);
   border-radius: 8px;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
 }
 
 .legal-foot {
   margin-top: 40px;
   padding-top: 24px;
   border-top: 1px solid var(--line-soft);
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink-dim);
 }
 

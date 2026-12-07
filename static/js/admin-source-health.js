@@ -52,7 +52,7 @@ const SourceHealth = (() => {
     const refresh = k.has_refresh ? '可续期' : '无 refreshToken';
     const err = T(k.last_error || '—');
     return '<tr>' +
-      '<td><b>' + note + '</b><br><span class="muted" style="font-size:var(--fs-1, 12px);">#' + (+k.id || 0) + checkin +
+      '<td><b>' + note + '</b><br><span class="muted" style="font-size:var(--fs-1, 11px);">#' + (+k.id || 0) + checkin +
         ' · Token 过期 ' + T(exp) + ' · ' + T(refresh) + '</span></td>' +
       '<td style="color:' + st[1] + ';white-space:nowrap;">' + T(st[0]) + '</td>' +
       '<td style="white-space:nowrap;">' + fmtSec(k.remaining) + '</td>' +
@@ -79,7 +79,7 @@ const SourceHealth = (() => {
       bits.push('<span class="badge off">' + T(cooldown.reason) + '</span>');
     }
     if (cooldown.active && cooldown.until) {
-      bits.push('<span class="muted" style="font-size:var(--fs-1, 12px);">解冻于 ' + T(cooldown.until) + '</span>');
+      bits.push('<span class="muted" style="font-size:var(--fs-1, 11px);">解冻于 ' + T(cooldown.until) + '</span>');
     }
 
     const html = '<div class="modal">' +
@@ -87,7 +87,7 @@ const SourceHealth = (() => {
       '<p class="modal-sub">源 #' + (+d.id || 0) + ' · ' + T(d.protocol || '—') + '</p>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">' + bits.join('') + '</div>' +
       '<div style="max-height:52vh;overflow:auto;">' +
-        '<table style="width:100%;font-size:var(--fs-1, 12px);margin:0;">' +
+        '<table style="width:100%;font-size:var(--fs-1, 11px);margin:0;">' +
           '<thead><tr>' +
             '<th style="text-align:left;">账号</th>' +
             '<th style="text-align:left;">状态</th>' +

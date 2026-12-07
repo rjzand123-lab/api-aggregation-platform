@@ -32,7 +32,7 @@ const AdminSettingsRouting = (() => {
         <b>路由与模型 ID</b>
         ${bareBadge(bare)}
       </div>
-      <p style="margin:8px 0 14px;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.7;">
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.7;">
         两个开关都是<b>运行时生效</b>的：切换即保存，不需要改数据库，也不用重启服务。
         开关后端行为与设置页其它项一致，仅管理员可改。
       </p>

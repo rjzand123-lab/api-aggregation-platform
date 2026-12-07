@@ -27,8 +27,8 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 6px 18px -12px rgba(0, 0, 0, .16);
 }
 
-.shop-custom-title { font-size: var(--fs-1, 12px); font-weight: 600; color: var(--ink); }
-.shop-custom-sub { margin-top: 2px; font-size: var(--fs-1, 12px); color: var(--ink-faint); line-height: 1.6; }
+.shop-custom-title { font-size: var(--fs-1, 11px); font-weight: 600; color: var(--ink); }
+.shop-custom-sub { margin-top: 2px; font-size: var(--fs-1, 11px); color: var(--ink-faint); line-height: 1.6; }
 
 /* ---------- 输入 + 提交 ----------
    宽屏一行（输入占满剩余宽度、按钮固定宽），窄屏自动换行成上下两块。
@@ -72,7 +72,7 @@
   line-height: 1.5;
 }
 .shop-custom-field input::placeholder {
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   font-weight: 400;
   color: var(--ink-faint);
 }
@@ -88,7 +88,7 @@
   justify-content: center;
   padding: 0 24px;
   font-family: inherit;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   font-weight: 700;
   color: var(--accent-ink);
   background: var(--amber);
@@ -112,7 +112,7 @@
 /* ---------- 提示 / 错误 ----------
    同一行位置承担两种文案：常态是范围说明，错误态换成具体原因。
    错误用主题的 --red（语义色，属于「真正需要区分」的场合，不算装饰）。 */
-.shop-custom-hint { font-size: var(--fs-1, 12px); color: var(--ink-faint); line-height: 1.6; }
+.shop-custom-hint { font-size: var(--fs-1, 11px); color: var(--ink-faint); line-height: 1.6; }
 .shop-custom-hint.is-err { color: var(--red-text); }
 
 /* 手机端：输入与按钮上下排，按钮整宽（拇指更容易点中） */
@@ -143,7 +143,7 @@
   margin-top: 12px;
 }
 .shop-custom-opt-label {
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink-faint);
 }
 
@@ -164,7 +164,7 @@
   align-items: center;
   justify-content: center;
   font-family: inherit;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   font-weight: 600;
   color: var(--ink-dim);
   background: transparent;

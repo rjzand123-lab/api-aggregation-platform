@@ -156,7 +156,7 @@ const RelayAccRender = (() => {
       + '<span class="muted">' + T(checkinSummary(ck)) + (ck.message ? '（' + T(ck.message) + '）' : '') + '</span>'
       + '</div>'
       // 测试结果位：无论成功失败都显示在这里，便于对照（不依赖 flash 一闪而过）
-      + '<div class="muted" data-test-out="' + T(a.account_key) + '" style="margin-top:6px;font-size:var(--fs-1, 12px);"></div>'
+      + '<div class="muted" data-test-out="' + T(a.account_key) + '" style="margin-top:6px;font-size:var(--fs-1, 11px);"></div>'
       + '</div>';
   }
 

@@ -45,7 +45,7 @@
   min-width: 15px;
   height: 18px;
   padding: 0 4px;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   font-weight: 700;
   line-height: 18px;
   text-align: center;
@@ -77,11 +77,11 @@
   gap: 8px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--line-soft);
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink);
 }
 .nb-unread {
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--amber-text);
 }
 
@@ -89,7 +89,7 @@
 .nb-empty {
   padding: 32px 16px;
   text-align: center;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink-dim);
 }
 
@@ -131,7 +131,7 @@
 .nb-item-title {
   display: block;
   margin-bottom: 4px;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink-dim);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -139,7 +139,7 @@
 }
 .nb-item-sub {
   display: block;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink-faint, var(--ink-dim));
   overflow: hidden;
   text-overflow: ellipsis;
@@ -147,7 +147,7 @@
 }
 .nb-item-date {
   flex-shrink: 0;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink-faint, var(--ink-dim));
 }
 
@@ -162,20 +162,20 @@
    后者已被顶栏未读数红点占用，两者尺寸与定位完全不同，同名会互相覆盖 */
 .nb-level {
   padding: 2px 8px;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   font-weight: 700;
   border-radius: 999px;
 }
 .nb-level.is-info { color: var(--brand); background: rgba(var(--brand-rgb), .12); }
 .nb-level.is-warn { color: var(--warn, #d97706); background: rgba(217, 119, 6, .12); }
 .nb-level.is-important { color: var(--danger, #dc2626); background: rgba(220, 38, 38, .12); }
-.nb-detail-date { font-size: var(--fs-1, 12px); color: var(--ink-dim); }
+.nb-detail-date { font-size: var(--fs-1, 11px); color: var(--ink-dim); }
 
 /* 正文保留换行，长内容可滚动 */
 .nb-detail-body {
   max-height: 55vh;
   overflow-y: auto;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   line-height: 1.75;
   color: var(--ink-dim);
   white-space: pre-wrap;

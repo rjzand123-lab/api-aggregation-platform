@@ -38,7 +38,7 @@ const AdminSettingsLogRetention = (() => {
     return `
     <div class="card span-2" id="log-retention-card">
       <b>日志保留期</b>
-      <p style="margin:8px 0 14px;font-size:var(--fs-1, 12px);color:var(--ink-dim);line-height:1.7;">
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.7;">
         超过保留期的记录会被自动删除（每天检查一次）。<b>只删明细</b>：
         日汇总与累计统计（usage_daily / usage_totals）不受影响，
         所以清掉明细后图表历史仍在；账户余额也不会因为删流水而变化。
@@ -54,13 +54,13 @@ const AdminSettingsLogRetention = (() => {
             <label for="lr-balance">余额流水保留天数</label>
           </div>
         </div>
-        <p style="margin:0;font-size:var(--fs-1, 12px);color:var(--ink-faint);">
+        <p style="margin:0;font-size:var(--fs-1, 11px);color:var(--ink-faint);">
           允许范围 ${min} ~ ${max} 天。默认值：请求日志 ${+v.default_log_days || 7} 天、余额流水 ${+v.default_balance_days || 15} 天。
         </p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
           <button class="btn primary" type="submit" id="lr-save">保存保留期</button>
           <button class="btn ghost" type="button" id="lr-purge">立即按当前保留期清理一次</button>
-          <span class="hint" id="lr-msg" style="font-size:var(--fs-1, 12px);"></span>
+          <span class="hint" id="lr-msg" style="font-size:var(--fs-1, 11px);"></span>
         </div>
       </form>
     </div>`;

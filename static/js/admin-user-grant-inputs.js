@@ -80,7 +80,7 @@ window.AdminUserGrantInputs = (() => {
       el.innerHTML = '<span class="muted">近 30 天没有消费记录</span>';
       return;
     }
-    el.innerHTML = '<table style="width:100%;font-size:var(--fs-1, 12px);">'
+    el.innerHTML = '<table style="width:100%;font-size:var(--fs-1, 11px);">'
       + '<tr><th style="text-align:left;">密钥</th><th>请求</th><th>token</th><th>金额</th></tr>'
       + list.map(r => '<tr>'
         + '<td style="text-align:left;">' + T(r.key_name || ('#' + r.key_id)) + '</td>'

@@ -25,16 +25,16 @@ window.ProxySub = (() => {
     card.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:8px;">
         <div style="flex:1;overflow:hidden;">
-          <div style="font-weight:600;font-size:var(--fs-1, 12px);margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+          <div style="font-weight:600;font-size:var(--fs-1, 11px);margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
             订阅 #${i + 1}
           </div>
-          <div style="font-size:var(--fs-1, 12px);color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${T(s)}">
+          <div style="font-size:var(--fs-1, 11px);color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${T(s)}">
             ${T(s.substring(0, 50))}${s.length > 50 ? '...' : ''}
           </div>
         </div>
         <button type="button" class="btn xs ghost sub-menu-btn" title="更多操作">⋯</button>
       </div>
-      <div style="display:flex;gap:8px;font-size:var(--fs-1, 12px);color:var(--text-secondary);">
+      <div style="display:flex;gap:8px;font-size:var(--fs-1, 11px);color:var(--text-secondary);">
         <span>节点: <b class="sub-node-count">-</b></span>
         <span>更新: <b class="sub-updated">${formatTime(window._proxyData?.sub_updated?.[i])}</b></span>
       </div>

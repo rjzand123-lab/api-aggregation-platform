@@ -31,7 +31,7 @@ window.AdminSettingsForms = (() => {
       <input type="radio" name="naming_mode" value="${k}" ${n.mode === k ? 'checked' : ''} style="margin-top:3px;">
       <span>
         <b>${T(opt.label)}</b>
-        <span style="display:block;font-size:var(--fs-1, 12px);color:var(--ink-dim);margin-top:3px;">${T(opt.note)}</span>
+        <span style="display:block;font-size:var(--fs-1, 11px);color:var(--ink-dim);margin-top:3px;">${T(opt.note)}</span>
       </span>
     </label>`;
     }).join('');
@@ -80,27 +80,10 @@ window.AdminSettingsForms = (() => {
     });
     wireSave(idleForm.closest('.card'), saveIdle);
 
-    // ---------- 界面字号 ----------
-    // 与命名模式同样经**卡片节点**查询（见文件头修复①：卡片可能已被移进弹窗 slot）。
-    // 存完不刷新页面：/ui-scale.css 是 no-cache，下次加载自然拿到新值；
-    // 这里只提示「刷新后可见」，避免整页重载把管理员的其它未保存改动冲掉。
-    const uiCardEl = document.getElementById('ui-scale-radios')?.closest('.card');
-    const saveUI = async () => {
-      if (!uiCardEl) throw new Error('未找到界面字号卡片');
-      const cur = uiCardEl.querySelector('input[name="ui_font_scale"]:checked');
-      if (!cur) throw new Error('未选择字号档位');
-      await Api.call('/api/admin.php?route=ui_display_set', {
-        method: 'POST', body: { font_scale: cur.value }, csrf: true,
-      });
-      App.flash('字号已保存：' + cur.value + '（刷新页面生效）');
-    };
-    const uiSaveBtn = document.getElementById('ui-scale-save');
-    if (uiSaveBtn) {
-      uiSaveBtn.addEventListener('click', async () => {
-        try { await saveUI(); } catch (err) { AdminCommon.apiErr(err); }
-      });
-      wireSave(uiSaveBtn.closest('.card'), saveUI);
-    }
+    // ---------- 界面字号 / 行距 ----------
+    // 已随卡片拆到 admin-settings-ui.js（AdminSettingsUI.bind）：四组单选 + 一次
+    // 提交的逻辑与那张卡片强绑定，留在这里会让「加一组」要改两个文件。
+
 
     // ---------- 营销激励 ----------
     const mkForm = document.getElementById('marketing-form');

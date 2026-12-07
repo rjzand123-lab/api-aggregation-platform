@@ -51,7 +51,7 @@
   background: transparent;
   color: var(--ink-dim);
   font-family: inherit;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -70,7 +70,7 @@
 /* 初级档的「免费可用」小标：它是唯一一档「不买也能用」的，
    值得单独说一句，但用小字降权，不与标签名抢。 */
 .shop-tab-badge {
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   font-weight: 600;
   padding: 1px 4px;
   border-radius: 4px;
@@ -82,7 +82,7 @@
 /* 在售数量：等宽数字，切 TAB 时不左右跳（details.md） */
 .shop-tab-n {
   font-variant-numeric: tabular-nums;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   font-weight: 700;
   min-width: 16px;
   text-align: center;
@@ -102,7 +102,7 @@
 /* 档位说明：一句话交代「这一档适合谁」，辅助层 */
 .shop-hint {
   margin: 0 0 16px;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   line-height: 1.7;
   color: var(--ink-faint);
 }
@@ -135,7 +135,7 @@
     min-width: 0;          /* 关键：放开桌面保底宽度 */
     padding: 8px 4px;
     gap: 0;
-    font-size: var(--fs-1, 12px);
+    font-size: var(--fs-1, 11px);
   }
   /* 窄屏隐藏「免费可用」小标与数量：挤不下，且会让文字被截断 */
   .shop-tab-badge,

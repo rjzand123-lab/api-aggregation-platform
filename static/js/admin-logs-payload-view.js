@@ -57,7 +57,7 @@ const LogPayloadView = (() => {
       } else {
         // 这轮助手没有「文字」回复，但很可能发了工具调用（那属于机器交互，
         // 统一收在下面的工具区块里）。不解释清楚会让人以为回复丢了。
-        parts.push(`<div style="font-size:var(--fs-1, 12px);opacity:.6;margin:4px 0 8px;">
+        parts.push(`<div style="font-size:var(--fs-1, 11px);opacity:.6;margin:4px 0 8px;">
           （本轮助手没有文字回复，可能只发起了工具调用——见下方「工具调用 / 结果」）</div>`);
       }
       const head = r.user ? (preview(r.user.text, 48) || '（空提问）') : '（无用户消息）';
@@ -67,9 +67,9 @@ const LogPayloadView = (() => {
       // 用一条左侧竖线表示「这几条属于同一轮」。
       return `<details data-lp-round="${r.no}"${r.no === last ? ' open' : ''}
         style="margin:8px 0;border-left:2px solid var(--line,#333);padding-left:8px;">
-        <summary style="cursor:pointer;font-size:var(--fs-1, 12px);line-height:1.6;">
+        <summary style="cursor:pointer;font-size:var(--fs-1, 11px);line-height:1.6;">
           <strong>第 ${r.no} 轮</strong>
-          <span style="opacity:.6;font-size:var(--fs-1, 12px);">· ${esc(stat)}</span>
+          <span style="opacity:.6;font-size:var(--fs-1, 11px);">· ${esc(stat)}</span>
           <span style="opacity:.8;">— ${esc(head)}</span>
         </summary>
         <div style="margin-top:6px;">${parts.join('')}</div>
@@ -114,7 +114,7 @@ const LogPayloadView = (() => {
     }
     const heavy = typeof LogPayloadHeavy !== 'undefined' ? LogPayloadHeavy : null;
     return [
-      `<p style="font-size:var(--fs-1, 12px);opacity:.7;margin:0 0 6px;">
+      `<p style="font-size:var(--fs-1, 11px);opacity:.7;margin:0 0 6px;">
         共 ${parsed.total} 条消息：系统 ${parsed.system.length} · 对话 ${parsed.rounds.length} 轮 ·
         工具 ${parsed.tools.length} · 其它 ${parsed.others.length}
       </p>`,

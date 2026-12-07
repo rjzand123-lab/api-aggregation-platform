@@ -101,7 +101,7 @@
         return '<label class="tier-check is-locked" title="贡献者自动获得，不可手动勾选" ' +
           'style="display:inline-flex;align-items:center;gap:6px;margin:0 14px 8px 0;opacity:.75;">' +
           '<input type="radio" checked disabled> ' + name +
-          '<span style="font-size:var(--fs-1, 12px);opacity:.7;">（自动）</span></label>';
+          '<span style="font-size:var(--fs-1, 11px);opacity:.7;">（自动）</span></label>';
       }
       const ok = (allowed & (1 << t)) !== 0;
       // 既不允许、又不是历史已有档位：不渲染（避免普通用户看到灰框）

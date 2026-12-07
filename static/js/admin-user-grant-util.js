@@ -64,7 +64,7 @@ window.AdminUserGrantUtil = (() => {
         + ' title="' + tip + '">'
         + '<input type="checkbox" value="' + t.bit + '" data-role="tier" data-prefix="' + idPrefix + '"'
         + (checked ? ' checked' : '') + (owned ? ' disabled' : '') + '> ' + T(t.name)
-        + (owned ? '<span class="muted" style="font-size:var(--fs-1, 12px);">（本来就有）</span>' : '')
+        + (owned ? '<span class="muted" style="font-size:var(--fs-1, 11px);">（本来就有）</span>' : '')
         + '</label>';
     }).join('');
   }

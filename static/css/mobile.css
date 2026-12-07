@@ -76,7 +76,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--fs-1, 12px);
+    font-size: var(--fs-1, 11px);
   }
   .maintop-right { flex: none; gap: 12px; }
 
@@ -132,7 +132,7 @@
   .stats { gap: 12px; }
   .stat { padding: 12px 16px; }
   .stat .num { font-size: var(--fs-3, 18px); }
-  .stat .label { font-size: var(--fs-1, 12px); }
+  .stat .label { font-size: var(--fs-1, 11px); }
 
   /* 双栏网格：**列数规则不在这里重复定义**。
      admin-layout-responsive.css 的 @media(max-width:900px) 已有

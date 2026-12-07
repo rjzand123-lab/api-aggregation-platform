@@ -9,19 +9,19 @@
 <script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
 <!-- 字号档位：由后端按系统设置动态输出，必须在主题 CSS 之前加载 -->
 <link rel="stylesheet" href="/ui-scale.css">
-<link rel="stylesheet" href="/static/css/admin-theme.css?v=8500ad01">
-<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0aaead29">
-<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=7dc46ff0">
-<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=777518db">
-<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=a54c84e7">
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=fd3ed48a">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0ef33cd5">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=a830ff9d">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=ee5600ed">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=14d5a103">
 <link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=6fe9ac36">
 <link rel="stylesheet" href="/static/css/admin-layout-split-pane.css?v=1f4bb1db">
-<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=4c13fd91">
-<link rel="stylesheet" href="/static/css/admin-components.css?v=d30f5656">
-<link rel="stylesheet" href="/static/css/form-floating-label.css?v=bff75695">
-<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=04ca903d">
-<link rel="stylesheet" href="/static/css/app.css?v=1feeb03a">
-<link rel="stylesheet" href="/static/css/mobile.css?v=08380834">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=dd9b131e">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=6f066308">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=e0de9e46">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=a7a596cb">
+<link rel="stylesheet" href="/static/css/app.css?v=f4b72344">
+<link rel="stylesheet" href="/static/css/mobile.css?v=f6e17d4f">
 <link rel="stylesheet" href="/static/css/mobile-content.css?v=d9026a6c">
 </head>
 <body>
@@ -40,8 +40,8 @@
 <script src="/static/js/sidebar-data.js?v=41cad4b5"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
-<script src="/static/js/common.js?v=313cabbe"></script>
-<script src="/static/js/common-modal.js?v=5f8e3a4c"></script>
+<script src="/static/js/common.js?v=3521d04c"></script>
+<script src="/static/js/common-modal.js?v=b25e1ece"></script>
 <script src="/static/js/theme-skin.js?v=d285725f"></script>
 <script src="/static/js/common-theme.js?v=d2810081"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
@@ -49,10 +49,10 @@
      会在顶层立即解构它，晚一步就整块抛 TypeError（签到卡死、卡密消失）。 -->
 <script src="/static/js/user-wallet-ctx.js?v=4c7b4ad3"></script>
 <script src="/static/js/user-common.js?v=e6b09b9b"></script>
-<script src="/static/js/user-wallet-grants.js?v=e8ee1b4b"></script>
-<script src="/static/js/user-wallet-spend-tiers.js?v=e7bac68d"></script>
-<script src="/static/js/user-wallet-checkin.js?v=507564cb"></script>
-<script src="/static/js/user-wallet-balance-api.js?v=88ba4174"></script>
+<script src="/static/js/user-wallet-grants.js?v=837a9a22"></script>
+<script src="/static/js/user-wallet-spend-tiers.js?v=d5dbe21e"></script>
+<script src="/static/js/user-wallet-checkin.js?v=31148405"></script>
+<script src="/static/js/user-wallet-balance-api.js?v=e1469cf5"></script>
 <script src="/static/js/user-wallet-redeem.js?v=105c81e0"></script>
 <!-- 购买商品（2026-12-03）：主脚本只负责「有哪些商品、买哪个」，
      下单后的支付弹窗与到账轮询在 user-wallet-shop-pay.js。
@@ -61,8 +61,8 @@
      2026-12-07 从 user-wallet.js 拆出（原 218 行）：格式化逻辑与
      「取数 → 装配卡片 → 分页」是两件事，且被当天明细弹窗跨页复用。
      须先于 user-wallet.js 与 user-wallet-dialogs.js 加载。 -->
-<script src="/static/js/user-wallet-log.js?v=274971af"></script>
-<script src="/static/js/user-wallet.js?v=270b9e74"></script>
+<script src="/static/js/user-wallet-log.js?v=4941f39c"></script>
+<script src="/static/js/user-wallet.js?v=6d549c80"></script>
 <script src="/static/js/user-wallet-dialogs.js?v=dbe206fe"></script>
 <script src="/static/js/table-scroll.js?v=2a91b53d"></script>
 </body>

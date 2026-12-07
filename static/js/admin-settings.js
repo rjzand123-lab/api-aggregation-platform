@@ -57,7 +57,7 @@
         // 与排障/会话这类安全项不是同一类，也不该被排到最后。
         id: 'g-ui', title: '界面显示',
         note: '全站字号档位：4 级字号统一缩放，改完立即生效。',
-        cards: [AdminSettingsBasics.uiCard(u)],
+        cards: [AdminSettingsUI.card(u)],
       },
       {
         id: 'g-security', title: '安全与调试',
@@ -106,6 +106,8 @@
   AdminSettingsAccount.mount(view);
   // 命名模式/会话/营销/调试/载荷的表单与开关绑定
   AdminSettingsForms.bind(view, n);
+  // 界面字号/行距卡片的保存（四组一次提交）已随卡片拆到 admin-settings-ui.js
+  AdminSettingsUI.bind();
 
   /**
    * 隐藏维护入口：在「系统设置」标题上连点 5 次。

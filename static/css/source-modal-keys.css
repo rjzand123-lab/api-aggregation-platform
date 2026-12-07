@@ -14,11 +14,11 @@
 }
 /* 显式行/列：账号标签独占第二行；不写死位置的话自动排布会把「启用/删除」挤到下一行 */
 .modal-src .skey-row .skey-note { grid-column: 1; grid-row: 1; width: 100%; }
-.modal-src .skey-row .skey-val { grid-column: 2; grid-row: 1; width: 100%; font-family: var(--mono); font-size: var(--fs-1, 12px); }
+.modal-src .skey-row .skey-val { grid-column: 2; grid-row: 1; width: 100%; font-family: var(--mono); font-size: var(--fs-1, 11px); }
 .modal-src .skey-row .skey-en {
   grid-column: 3; grid-row: 1;
   display: inline-flex; align-items: center; gap: 4px; margin: 0;
-  font-size: var(--fs-1, 12px); color: var(--ink-dim); white-space: nowrap; cursor: pointer;
+  font-size: var(--fs-1, 11px); color: var(--ink-dim); white-space: nowrap; cursor: pointer;
 }
 .modal-src .skey-row .skey-en input { width: 14px; height: 14px; margin: 0; accent-color: var(--amber); }
 .modal-src .skey-row .skey-toggle { grid-column: 4; grid-row: 1; white-space: nowrap; }
@@ -37,7 +37,7 @@
 }
 .modal-src .skey-row .skey-acc,
 .modal-src .skey-row .skey-credit {
-  font-family: var(--mono); font-size: var(--fs-1, 12px); color: var(--ink-dim);
+  font-family: var(--mono); font-size: var(--fs-1, 11px); color: var(--ink-dim);
   background: var(--panel); border: 1px solid var(--line-soft); border-radius: 8px;
   padding: 1px 8px; line-height: 1.7; word-break: break-all;
 }
@@ -52,7 +52,7 @@
      · 已签到 → 绿色徽标（一眼确认「今天签过了」）
      · 未签到 → 橙色徽标（该签没签，需要处理） */
 .modal-src .skey-checkin {
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   line-height: 1.7;
   padding: 1px 8px;
   border-radius: 8px;
@@ -84,7 +84,7 @@
      off      灰   已停用
    底色用半透明 + 细边框（液态毛玻璃），与签到徽标保持同一视觉语言。 */
 .modal-src .skey-health {
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   line-height: 1.7;
   padding: 1px 8px;
   border-radius: 8px;
@@ -143,11 +143,11 @@
 .modal-src .model-item {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
   padding: 8px 12px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: 8px;
-  font-size: var(--fs-1, 12px); transition: border-color .15s;
+  font-size: var(--fs-1, 11px); transition: border-color .15s;
 }
 .modal-src .model-item:hover { border-color: var(--line); }
 .modal-src .model-item .mi-on { flex: none; }
-.modal-src .model-item .mi-name { flex: 1 1 200px; min-width: 0; font-size: var(--fs-1, 12px); }
+.modal-src .model-item .mi-name { flex: 1 1 200px; min-width: 0; font-size: var(--fs-1, 11px); }
 .modal-src .model-item .mi-meta {
   flex: 1 1 100%; justify-content: flex-end; gap: 12px;
   padding-top: 8px; border-top: 1px dashed var(--line-soft);
@@ -161,7 +161,7 @@
    现在把范围收窄到勾选项：勾选项是 `label > input[type=checkbox]` 结构，
    浮动标签是 `input + label` 结构，用 :has(> input[type=checkbox])
    精确区分两者。 */
-.modal-src .model-item .mi-meta label:has(> input[type="checkbox"]) { font-size: var(--fs-1, 12px); }
+.modal-src .model-item .mi-meta label:has(> input[type="checkbox"]) { font-size: var(--fs-1, 11px); }
 .modal-src .model-item input[type="text"] { width: 56px; }
 
 /* ---------- 页脚按钮 ---------- */

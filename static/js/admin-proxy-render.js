@@ -36,8 +36,8 @@
           <input type="number" id="mihomo_port" value="${T(p.port || 7890)}" min="1" max="65535" style="width:120px;">
           <p class="hint">mihomo 会解析订阅、自动测速选可用节点；国内域名/IP 直连，国外走代理。</p>
           <div style="margin-top:14px;padding:12px;background:var(--bg-2);border-radius:8px;border:1px solid var(--line);">
-            <div style="font-weight:600;font-size:var(--fs-1, 12px);margin-bottom:10px;">⚡ 自动测速配置</div>
-            <label style="display:block;margin-bottom:5px;font-size:var(--fs-1, 12px);">测速间隔</label>
+            <div style="font-weight:600;font-size:var(--fs-1, 11px);margin-bottom:10px;">⚡ 自动测速配置</div>
+            <label style="display:block;margin-bottom:5px;font-size:var(--fs-1, 11px);">测速间隔</label>
             <select id="speed_test_interval" style="width:100%;padding:8px;margin-bottom:10px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--text);">
               <option value="1800" ${(p.speed_test_interval || 86400) === 1800 ? 'selected' : ''}>30 分钟</option>
               <option value="3600" ${(p.speed_test_interval || 86400) === 3600 ? 'selected' : ''}>1 小时</option>
@@ -47,7 +47,7 @@
               <option value="172800" ${(p.speed_test_interval || 86400) === 172800 ? 'selected' : ''}>48 小时</option>
               <option value="604800" ${(p.speed_test_interval || 86400) === 604800 ? 'selected' : ''}>7 天</option>
             </select>
-            <label style="display:block;margin-bottom:5px;font-size:var(--fs-1, 12px);">测速地址</label>
+            <label style="display:block;margin-bottom:5px;font-size:var(--fs-1, 11px);">测速地址</label>
             <select id="speed_test_url_preset" style="width:100%;padding:8px;margin-bottom:8px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--text);">
               <option value="http://www.gstatic.com/generate_204" ${(p.speed_test_url || 'http://www.gstatic.com/generate_204') === 'http://www.gstatic.com/generate_204' ? 'selected' : ''}>Google Gstatic（默认）</option>
               <option value="http://cp.cloudflare.com/generate_204" ${(p.speed_test_url || '') === 'http://cp.cloudflare.com/generate_204' ? 'selected' : ''}>Cloudflare</option>

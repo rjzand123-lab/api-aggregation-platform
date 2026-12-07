@@ -19,7 +19,7 @@
   align-items: baseline;
   gap: 8px;              /* 2S */
   margin-top: 8px;       /* 2S（.modal-head 已有下边距，这里只补一点） */
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink-dim);
   min-width: 0;
 }
@@ -99,7 +99,7 @@
   color: var(--ink);
 }
 .pm-opt-desc {
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   line-height: 1.45;
   color: var(--ink-dim);
 }
@@ -141,7 +141,7 @@
   background: rgba(var(--amber-rgb), .06);
   border: 1px solid var(--line-soft);
   border-radius: 12px;
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   line-height: 1.6;
   color: var(--ink-dim);
 }

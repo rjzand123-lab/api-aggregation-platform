@@ -12,7 +12,7 @@
 /* 模型名：等宽，与文档中心价格表同口径 */
 .doc-model-name {
   font-family: var(--mono);
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   color: var(--ink);
 }
 
@@ -21,7 +21,7 @@
 .p-lo {
   display: block;
   font-family: var(--mono);
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   line-height: 1.5;
 }
 .p-hi { color: var(--ink); }
@@ -32,7 +32,7 @@
 .mp-base {
   margin-top: 4px;
   font-family: var(--mono);
-  font-size: var(--fs-1, 12px);
+  font-size: var(--fs-1, 11px);
   opacity: .62;
   line-height: 1.4;
 }

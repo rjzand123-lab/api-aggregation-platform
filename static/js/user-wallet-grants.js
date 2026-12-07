@@ -74,7 +74,7 @@ const WalletGrants = (() => {
     return '<div style="border:1px solid var(--line-soft);border-radius:10px;padding:12px 14px;background:var(--bg-2);">' +
       '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;">' +
       '<div><b>' + T(b.tier_names) + '</b> ' + statusBadge(b) + '</div>' +
-      '<div class="muted" style="font-size:var(--fs-1, 12px);">' + expireTxt + '</div>' +
+      '<div class="muted" style="font-size:var(--fs-1, 11px);">' + expireTxt + '</div>' +
       '</div>' +
       progressBar(b) +
       // 说明清楚：额度包不扣余额，这里的口径只影响密钥封顶记账。
