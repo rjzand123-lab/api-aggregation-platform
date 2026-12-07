@@ -23,6 +23,7 @@
 /.keys/
 # 安装向导生成的一次性管理员初始密码（0600，改密后尽力删除）——绝不入库
 /install/.admin_initial_password
+!internal/httpsrv/userapi_part8_test.go
 /proxy/config.yaml
 /proxy/sub_url.txt
 /proxy/sub_updated.txt
@@ -119,3 +120,8 @@
 
 # Android 调试包（客户端构建产物，不属于服务端代码）
 *.apk
+
+# 限速三态判定：把「无行」当「故障」会让所有人登录被拒（2026-12-07 线上事故），
+# 这类判据必须常驻断言，否则下次改限速又会把正常路径判成故障。
+!internal/httpsrv/userapi_part8_test.go
+!internal/httpsrv/http_bodylimit_test.go

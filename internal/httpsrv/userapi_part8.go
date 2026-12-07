@@ -3,12 +3,14 @@ package httpsrv
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
 	"time"
 
 	"aiapigo/internal/app"
+	"aiapigo/internal/mydb"
 )
 
 // errBody 错误响应体（用户端形状，PHP api_err 输出 ok,error）
@@ -106,17 +108,33 @@ const throttleMaxFails = 5
 
 // throttleLockedN 该主体（IP 或 uid）在当前窗口的计数是否已达阈值
 //
-// **查询失败按「已锁定」处理（fail-closed）** —— 2026-12-07 审查修复。
-// 改前 err != nil 就 return false（放行）：数据库抖动/被占满的那段时间里，
-// 登录爆破、兑换试码、下单探测全部无限次放行，而这恰好是限速最该生效的时刻。
-// 代价是「DB 挂了所有人暂时都看不到真实错误、先收到 429」——但那段时间业务
-// 本来也做不了任何事（鉴权/签到都要查库），挡住比放行安全。
-// 日志必须留：否则运维只看到一片 429，不知道根因是 DB。
+// 三态判定见 throttleDeny；本函数只负责拼键。
 func (s *Server) throttleLockedN(action, subject string, threshold int) bool {
 	row, err := s.App.DB.QueryRow(
 		"SELECT count FROM rate_counters WHERE ckey = ? AND period = ?", s.throttleKey(action, subject), "win")
+	return throttleDeny(row, err, threshold, "action="+action)
+}
+
+// throttleDeny 限速计数的三态判定（用户端与管理员登录共用这一份，禁止各写一套）
+//
+//   - 查到行：count >= threshold 才算锁定
+//   - mydb.ErrNoRows：本窗口该主体**一次都没失败过** → 未锁定。这是正常路径，
+//     不是故障（mydb.QueryRow 无行时也返回 error）
+//   - 其它 error：DB 不可用/超时 → fail-closed 按已锁定处理并留日志。
+//     理由：DB 抖动时登录爆破、兑换试码、下单探测会全部无限放行，而这恰好是
+//     限速最该生效的时刻；代价是这段时间用户先看到 429 而不是真实错误，
+//     但那时业务本来也做不了任何事。日志必须留，否则运维只看到一片 429。
+//
+// 2026-12-07 线上事故（本函数就是那次修复）：改前只判 err != nil 就锁定，把
+// 「无行」当成「查询失败」——于是任何窗口内没有失败记录的主体，第一次输入
+// 账号密码就被回「尝试过于频繁，请 15 分钟后再试」，登录完全不可用。日志里
+// 成片的「查询限速计数失败，按已锁定处理: mydb: no rows」即是证据。
+func throttleDeny(row map[string]any, err error, threshold int, tag string) bool {
+	if errors.Is(err, mydb.ErrNoRows) {
+		return false
+	}
 	if err != nil {
-		log.Printf("[throttle] 查询限速计数失败，按已锁定处理 action=%s: %v", action, err)
+		log.Printf("[throttle] 查询限速计数失败，按已锁定处理 %s: %v", tag, err)
 		return true
 	}
 	return intOfAny(row, "count") >= threshold
