@@ -101,7 +101,7 @@ func (a *App) QwenDevicePoll(deviceCode string) map[string]any {
 	}
 	errName := strOf(j, "error")
 	desc := strings.Join(strings.Fields(strOf(j, "error_description")), " ")
-	desc = truncateString(desc, 160)
+	desc = TruncRunes(desc, 160)
 	msg := "授权失败（HTTP " + strconv.Itoa(httpCode)
 	if errName != "" {
 		msg += "，" + errName

@@ -18,11 +18,11 @@ func (a *App) KiroRefreshToken(c *KiroCred, sourceKeyID int) *KiroCred {
 
 	// 并发锁（与 PHP kiro_refresh_and_persist 一致）
 	if sourceKeyID > 0 && a.Redis != nil {
-		locked, err := a.Redis.SetNXEx("kiro_refresh_lock:"+itoa(sourceKeyID), "1", 20)
+		locked, err := a.Redis.SetNXEx("kiro_refresh_lock:"+Itoa(sourceKeyID), "1", 20)
 		if err != nil || !locked {
 			return nil
 		}
-		defer a.Redis.Del("kiro_refresh_lock:" + itoa(sourceKeyID))
+		defer a.Redis.Del("kiro_refresh_lock:" + Itoa(sourceKeyID))
 	}
 
 	url := KiroOIDCURL("/token", c.Region)
@@ -52,7 +52,7 @@ func (a *App) KiroRefreshToken(c *KiroCred, sourceKeyID int) *KiroCred {
 	}
 
 	// kiro_credential_from_token
-	exp := nowMilli() + 3600000
+	exp := nowMs() + 3600000
 	if in := strOf(j, "expiresIn"); in != "" {
 		if f, ok := toFloat(in); ok && f > 0 {
 			exp = (time.Now().Unix() + int64(f)) * 1000

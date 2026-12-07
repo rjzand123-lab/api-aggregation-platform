@@ -91,7 +91,7 @@ func (s *Server) adminRepetitionSet(w http.ResponseWriter, r *http.Request) {
 		if n > spec.Max {
 			n = spec.Max
 		}
-		if err := s.App.SettingPut(spec.Key, itoa(n)); err != nil {
+		if err := s.App.SettingPut(spec.Key, app.Itoa(n)); err != nil {
 			apiErr(w, "保存 "+spec.Key+" 失败", 500)
 			return
 		}

@@ -164,7 +164,7 @@ func (a *App) traeRatesHeaders(c map[string]any) []HeaderKV {
 		{"Accept", "*/*"},
 		{"X-Ide-Token", strOf(c, "token")},
 		{"X-App-Id", traeAppIDFor(a, c)},
-		{"X-Ide-Version-Code", itoa(intOf(c, "appVersionCode"))},
+		{"X-Ide-Version-Code", Itoa(intOf(c, "appVersionCode"))},
 		{"User-Agent", "TraeClient/TTNet"},
 	}
 	// 与账号/对话链路同一份派生设备号，避免同一账号在两处表现为两台设备

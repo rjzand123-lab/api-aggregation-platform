@@ -13,7 +13,7 @@ import (
 
 // ClientUsedToday 某客户端当天请求数（L1 5s → Redis 5s → DB）
 func (a *App) ClientUsedToday(clientID int) int {
-	cacheKey := "daily:" + itoa(clientID)
+	cacheKey := "daily:" + Itoa(clientID)
 	if v, ok := a.l1.get(cacheKey); ok {
 		if n, ok := v.(int); ok {
 			return n
@@ -28,10 +28,10 @@ func (a *App) ClientUsedToday(clientID int) int {
 	count := 0
 	if row, err := a.DB.QueryRow(
 		"SELECT count FROM rate_counters WHERE ckey = ? AND period = ?",
-		"client:"+itoa(clientID), period); err == nil {
+		"client:"+Itoa(clientID), period); err == nil {
 		count = intOf(row, "count")
 	}
-	a.Redis.SetEX(cacheKey, 5, itoa(count))
+	a.Redis.SetEX(cacheKey, 5, Itoa(count))
 	a.l1.set(cacheKey, count, 5*time.Second)
 	return count
 }

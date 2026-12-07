@@ -141,9 +141,9 @@ func codeScalar(v any) string {
 	case float64:
 		s = trimNumStr(t)
 	case int:
-		s = itoa(t)
+		s = Itoa(t)
 	case int64:
-		s = itoa64(t)
+		s = Itoa64(t)
 	case bool:
 		return ""
 	}

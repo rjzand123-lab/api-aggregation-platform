@@ -56,7 +56,7 @@ func (a *App) BillingPrice(sourceID int, model string) *PriceRule {
 	// 缓存键用**原始模型名**而不是 canon：精确名优先后，两个归并到同一
 	// canon 的原始名可能命中不同的行（例如 deepseek-v4-flash 单独配过价），
 	// 继续用 canon 当键会让它们互相串味。
-	cacheKey := "price:" + itoa(sourceID) + ":" + raw
+	cacheKey := "price:" + Itoa(sourceID) + ":" + raw
 	if v, ok := a.l1.get(cacheKey); ok {
 		if pr, ok := v.(*PriceRule); ok {
 			// 峰谷是「按当前时刻」判定的，不能缓存那一刻的结果：

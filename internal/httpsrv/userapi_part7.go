@@ -8,29 +8,6 @@ import (
 	"time"
 )
 
-// boolToIntVal 任意真值 → 0/1
-func boolToIntVal(v any) int {
-	switch x := v.(type) {
-	case bool:
-		if x {
-			return 1
-		}
-	case float64:
-		if x != 0 {
-			return 1
-		}
-	case int64:
-		if x != 0 {
-			return 1
-		}
-	case string:
-		if x == "1" || x == "true" {
-			return 1
-		}
-	}
-	return 0
-}
-
 // userWallet 钱包、卡密、签到
 func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string, sess *session, user map[string]any) {
 	uid := appInt(user, "id")

@@ -16,13 +16,9 @@ window.AdminAnnouncements = (() => {
   const { T } = window.WalletCtx || {};
   let cache = [];
 
-  function esc(s) {
-    return typeof App !== 'undefined' && App.esc ? App.esc(s) : String(s || "");
-  }
-
-  function apiErr(e) {
-    App.flash((e && e.message) || '操作失败', 'err');
-  }
+  // 转义与「一句话错误提示」走公共实现（2026-12-07 重复代码自查）
+  const esc = App.esc;
+  const apiErr = App.quietErr;
 
   /** 级别中文名 */
   function levelName(v) {

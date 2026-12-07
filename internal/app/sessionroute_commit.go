@@ -47,7 +47,7 @@ func (a *App) CommitSessionRoute(clientKeyID int, fingerprint string, prev *Sess
 		// 不强行覆盖（那会破坏「旧请求不得覆盖新绑定」），
 		// 只记日志，让下一个请求按新绑定走。
 		log.Printf("会话绑定: 提交被拒（并发已变更）key=%d fp=%s want=(%d,%d) prev=(%d,%d,gen=%d)",
-			clientKeyID, truncateRunes(fingerprint, 8), sourceID, keyID,
+			clientKeyID, TruncRunes(fingerprint, 8), sourceID, keyID,
 			prev.SourceID, prev.KeyID, prev.Generation)
 	}
 	return ok

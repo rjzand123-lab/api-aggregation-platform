@@ -13,7 +13,6 @@ package app
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 )
 
@@ -60,7 +59,7 @@ func QoderUnwrapEvent(raw string) QoderEvent {
 			return QoderEvent{
 				Kind:    "error",
 				Code:    code,
-				Message: "Qoder 上游 " + itoaQoder(code) + "：" + truncateString(detail, 300),
+				Message: "Qoder 上游 " + Itoa(code) + "：" + TruncRunes(detail, 300),
 			}
 		}
 		if inner, ok := body.(map[string]any); ok {
@@ -104,8 +103,6 @@ func strAny(v any) string {
 	}
 	return string(b)
 }
-
-func itoaQoder(n int) string { return strconv.Itoa(n) }
 
 // QoderFrameData 取一个 SSE 帧里的 data 内容（多行 data 用换行拼接）
 func QoderFrameData(frame string) string {

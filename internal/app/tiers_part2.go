@@ -63,13 +63,3 @@ func strOf(m map[string]any, key string) string {
 	}
 	return ""
 }
-
-// intPtrOf 取可空 int（NULL 返回 nil，对应超级密钥/未绑定用户）
-func intPtrOf(m map[string]any, key string) *int {
-	v, ok := m[key]
-	if !ok || v == nil {
-		return nil
-	}
-	n := intOf(m, key)
-	return &n
-}

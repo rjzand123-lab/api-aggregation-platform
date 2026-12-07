@@ -141,7 +141,7 @@ func (a *App) KiroDevicePoll(deviceCode string) map[string]any {
 	}
 
 	desc := strings.Join(strings.Fields(strOf(j, "error_description")), " ")
-	desc = truncateString(desc, 160)
+	desc = TruncRunes(desc, 160)
 	msg := "授权失败（HTTP " + strconv.Itoa(httpCode)
 	if errName != "" {
 		msg += "，" + errName

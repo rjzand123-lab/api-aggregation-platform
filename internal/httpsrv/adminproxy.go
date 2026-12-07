@@ -22,13 +22,13 @@ func (s *Server) adminProxy(w http.ResponseWriter, r *http.Request, route string
 			return
 		}
 		cfg := app.ProxyConfig{
-			Mode:              defaultStr(strOf(body, "mode"), "manual"),
+			Mode:              app.OrDefault(strOf(body, "mode"), "manual"),
 			Type:              strOf(body, "type"),
 			Host:              strOf(body, "host"),
 			Port:              appInt(body, "port"),
 			User:              strOf(body, "user"),
 			Pass:              strOf(body, "pass"),
-			TunEnable:         boolToIntVal(body["tun_enable"]) == 1,
+			TunEnable:         app.BoolToIntVal(body["tun_enable"]) == 1,
 			SpeedTestInterval: appInt(body, "speed_test_interval"),
 			SpeedTestURL:      strOf(body, "speed_test_url"),
 		}
@@ -59,7 +59,7 @@ func (s *Server) adminProxy(w http.ResponseWriter, r *http.Request, route string
 
 	case "mihomo_control":
 		body, _ := decodeJSONBody(r)
-		action := defaultStr(strOf(body, "action"), "status")
+		action := app.OrDefault(strOf(body, "action"), "status")
 		msg, err := s.App.MihomoControl(action)
 		if err != nil {
 			serverErr(w, r, "admin_mihomo", "操作失败，请稍后重试", err)
@@ -81,7 +81,7 @@ func (s *Server) adminProxy(w http.ResponseWriter, r *http.Request, route string
 
 	case "proxy_node_select":
 		body, _ := decodeJSONBody(r)
-		group := defaultStr(strOf(body, "group"), "AI服务")
+		group := app.OrDefault(strOf(body, "group"), "AI服务")
 		node := strings.TrimSpace(strOf(body, "node"))
 		if node == "" {
 			apiErr(w, "节点名不能为空", 400)

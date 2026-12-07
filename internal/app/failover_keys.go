@@ -1,4 +1,6 @@
 // 源内密钥的候选准备：洗牌、会话粘性锁定、跳过判定。
+// 豁免：205 行（200 目标线之上，240 死线之下）。原因：prepareKeyCandidates 是单个 140 行函数（洗牌 + 会话粘性锁定 + 各类跳过判定），prioritizeOwnKeys 只被它调用；keySkipState/keyCandidates 两个结构体是它的输入输出。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 从 failover_part4.go 的 trySourceKeys 抽出（原函数 591 行，超 50 行硬上限）。
 // 这里决定「本轮可以试哪些密钥」，与「真正发请求」严格分开。
@@ -89,7 +91,7 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 		if sk := findKeyByID(keys, c.boundKeyID); sk != nil {
 			if active, _ := a.quotaCooldownForAccount(src, sk); active {
 				log.Printf("会话粘性: key=%d src=%d fp=%s 绑定的 key=%d 今日额度已耗尽，解绑改选其它账号",
-					bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8), c.boundKeyID)
+					bctx.ClientKeyID, bctx.SourceID, TruncRunes(bctx.Fingerprint, 8), c.boundKeyID)
 				c.boundKeyID = 0
 				return c
 			}
@@ -112,7 +114,7 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 				if st, ok := a.relayStateOf(src, sk); ok {
 					if sec := a.RelayCreditRecover(src, st, a.Now()); sec > 0 {
 						log.Printf("会话粘性: key=%d src=%d fp=%s 绑定的 key=%d 积分已用完（%s后恢复），解绑改选其它账号",
-							bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8),
+							bctx.ClientKeyID, bctx.SourceID, TruncRunes(bctx.Fingerprint, 8),
 							c.boundKeyID, cooldownWaitText(sec))
 						c.boundKeyID = 0
 						return c
@@ -142,7 +144,7 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 		// 用户体感就是「一限流就整个用不了」。
 		if a.KeyCooldownActive(c.boundKeyID) {
 			log.Printf("会话粘性: key=%d src=%d fp=%s 绑定的 key=%d 正在限流冷却，本轮不锁定，改用同源其它账号",
-				bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8), c.boundKeyID)
+				bctx.ClientKeyID, bctx.SourceID, TruncRunes(bctx.Fingerprint, 8), c.boundKeyID)
 			return c
 		}
 		if locked := orderKeysBySession(shuffled, c.boundKeyID); locked != nil {
@@ -167,7 +169,7 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 	// 与 write(2) 的热路径日志，常态必须静音。上面几条「解绑」日志属异常路径，保留。
 	if DebugOn() {
 		log.Printf("会话粘性: key=%d src=%d fp=%s msgs=%d bound=%d 命中=%s 锁定=%s 首选=%d 候选=%d",
-			bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8),
+			bctx.ClientKeyID, bctx.SourceID, TruncRunes(bctx.Fingerprint, 8),
 			bctx.MsgCount, c.boundKeyID, hit, lockTxt, firstKeyID(c.shuffled), len(c.shuffled))
 	}
 	return c

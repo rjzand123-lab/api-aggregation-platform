@@ -1,4 +1,6 @@
 // 赠送额 ↔ 充值额 互转（管理员操作，2026-11-27 新增）
+// 豁免：210 行（200 目标线之上，240 死线之下）。原因：BalanceConvert 是单个 144 行函数（一个事务内完成批次扣减、users 字段更新、流水与审计写入），事务边界必须在一个函数里才不会被误拆到事务外。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 业务背景：赠送额度带过期时间，用户常抱怨「快到期了用不完」；管理员需要
 // 把未过期的赠送额「转正」成永久充值额。反向（充值转赠送）用于把普通余额
@@ -135,7 +137,7 @@ func (a *App) BalanceConvert(userID int, direction string, amount float64, expir
 				`INSERT INTO user_grant_batches (user_id, amount, remain, source, remark, created_at, expire_at)
 				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 				userID, want, want, GrantBatchSourceGrant,
-				truncateString("余额转换："+remark, 200),
+				TruncRunes("余额转换："+remark, 200),
 				a.Now().Format("2006-01-02 15:04:05"), expire)
 			tx.Exec(
 				"UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?) WHERE id = ?",
@@ -161,7 +163,7 @@ func (a *App) BalanceConvert(userID int, direction string, amount float64, expir
 				(user_id, type, amount, balance_after, grant_part, remark, operator)
 			 VALUES (?,?,?,?,?,?,?)`,
 			userID, "convert", 0, balance, 0,
-			truncateString(note, 200), truncateString(operator, 50))
+			TruncRunes(note, 200), TruncRunes(operator, 50))
 
 		res.Amount = want
 		res.Direction = direction

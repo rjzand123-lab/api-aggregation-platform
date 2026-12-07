@@ -53,7 +53,7 @@ func (a *App) sourceKeyHealth(src, sk map[string]any, lastErr string) map[string
 		remaining = 0
 	case cf >= SourceKeyMaxFail:
 		state = "degraded"
-		reason = "连续失败 " + itoa(cf) + " 次，已降级"
+		reason = "连续失败 " + Itoa(cf) + " 次，已降级"
 	case kcd > 0:
 		state = "cooling"
 		reason = "限流/凭据冷却"
@@ -118,10 +118,10 @@ func (a *App) sourceLastErrors(sourceID int) map[int]string {
 			continue
 		}
 		if msg == "" {
-			out[keyID] = "HTTP " + itoa(code)
+			out[keyID] = "HTTP " + Itoa(code)
 			continue
 		}
-		out[keyID] = "HTTP " + itoa(code) + " " + truncateRunes(msg, 80)
+		out[keyID] = "HTTP " + Itoa(code) + " " + TruncRunes(msg, 80)
 	}
 	return out
 }

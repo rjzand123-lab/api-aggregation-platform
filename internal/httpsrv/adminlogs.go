@@ -30,7 +30,7 @@ func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string,
 // adminLogsList 请求日志列表（分页 + 筛选 + 按时间窗口分组）
 func (s *Server) adminLogsList(w http.ResponseWriter, r *http.Request) {
 	// 参数与 PHP api/admin-routes/logs.php 对齐：per=30，支持 status/source/key/q/group
-	page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+	page := app.MaxInt(1, app.AtoiSafe(r.URL.Query().Get("page")))
 	const per = 30
 
 	// 时间分组：none=不分组（每行一组）；10m/1h/1d=按窗口聚合

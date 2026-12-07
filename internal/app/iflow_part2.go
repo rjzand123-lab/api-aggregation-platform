@@ -110,7 +110,7 @@ func iflowUpstreamError(body string, http int) string {
 		if trim == "" {
 			msg = "上游返回空响应"
 		} else {
-			msg = truncateString(trim, 200)
+			msg = TruncRunes(trim, 200)
 		}
 	}
 	return "iFlow 校验失败（HTTP " + strconv.Itoa(http) + "）：" + msg

@@ -30,7 +30,7 @@ func (s *Server) adminModelsList(w http.ResponseWriter, r *http.Request) {
 	// 前端 admin-models.js 读 data.items 渲染表格、data.total/size 算页数、
 	// data.summary 显示统计；早期返回 catalog/sources 且忽略分页参数，
 	// 导致模型页分页与搜索失效、一次吐出全部 255 条。
-	page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+	page := app.MaxInt(1, app.AtoiSafe(r.URL.Query().Get("page")))
 	size := app.AtoiSafe(r.URL.Query().Get("size"))
 	if size < 1 {
 		size = 50
@@ -87,7 +87,7 @@ func (s *Server) adminModelsList(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if statusFilter == "1" || statusFilter == "0" {
-			if itoa(appInt(row, "status")) != statusFilter {
+			if app.Itoa(appInt(row, "status")) != statusFilter {
 				continue
 			}
 		}

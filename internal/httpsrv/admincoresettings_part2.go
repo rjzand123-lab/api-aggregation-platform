@@ -17,8 +17,8 @@ func (s *Server) adminSettingsSelfUseSet(w http.ResponseWriter, r *http.Request)
 	// 前端那个开关的保存动作与其它开关互不牵连。
 	body, _ := decodeJSONBody(r)
 	if v, ok := body["self_use_mode"]; ok {
-		on := boolToIntVal(v)
-		if err := s.App.SettingPut(app.SettingSelfUseMode, itoa(on)); err != nil {
+		on := app.BoolToIntVal(v)
+		if err := s.App.SettingPut(app.SettingSelfUseMode, app.Itoa(on)); err != nil {
 			apiErr(w, "保存失败", 500)
 			return
 		}
@@ -42,18 +42,18 @@ func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request)
 	// 前端那个开关 POST 回来 ok:true 但库值不变——典型的「键名不一致静默失效」。
 	// 两个入参名都收，写库统一写运行时真正使用的 route_use_abilities。
 	if v, ok := body["use_abilities"]; ok {
-		s.App.SettingPut("route_use_abilities", itoa(boolToIntVal(v)))
+		s.App.SettingPut("route_use_abilities", app.Itoa(app.BoolToIntVal(v)))
 	} else if v, ok := body["route_use_abilities"]; ok {
-		s.App.SettingPut("route_use_abilities", itoa(boolToIntVal(v)))
+		s.App.SettingPut("route_use_abilities", app.Itoa(app.BoolToIntVal(v)))
 	}
 	// 裸模型名开关：前端提交 expose_bare，运行时读 expose_bare_model_ids
 	// （internal/app/selector_part3.go 的 ExposeBareModelIDs）。早期 routing_set
 	// 完全没有这个分支，所以「关掉开关」也是 ok:true 但库值不变。
 	// 两个入参名都收，写库统一写 expose_bare_model_ids（naming_set 也写这个键）。
 	if v, ok := body["expose_bare"]; ok {
-		s.App.SettingPut("expose_bare_model_ids", itoa(boolToIntVal(v)))
+		s.App.SettingPut("expose_bare_model_ids", app.Itoa(app.BoolToIntVal(v)))
 	} else if v, ok := body["expose_bare_model_ids"]; ok {
-		s.App.SettingPut("expose_bare_model_ids", itoa(boolToIntVal(v)))
+		s.App.SettingPut("expose_bare_model_ids", app.Itoa(app.BoolToIntVal(v)))
 	}
 	if v, ok := body["failover_max_sources"]; ok {
 		n := intOfAny(map[string]any{"v": v}, "v")
@@ -63,17 +63,17 @@ func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request)
 		if n > 8 {
 			n = 8
 		}
-		s.App.SettingPut("failover_max_sources", itoa(n))
+		s.App.SettingPut("failover_max_sources", app.Itoa(n))
 	}
 	// 第14条全局默认开关（0/1）
 	for _, k := range []string{app.SettingSessionAffinity, app.SettingKeyExclusive} {
 		if v, ok := body[k]; ok {
-			s.App.SettingPut(k, itoa(boolToIntVal(v)))
+			s.App.SettingPut(k, app.Itoa(app.BoolToIntVal(v)))
 		}
 	}
 	// 三档冷却时长的全局默认值（秒）
 	//
-	// 用 appInt 而不是 boolToIntVal：这里要的是秒数，不是开关。
+	// 用 appInt 而不是 app.BoolToIntVal：这里要的是秒数，不是开关。
 	// 夹到 [1, 7天]——0 会让「默认值」变成 0 秒即冷却失效，
 	// 而配置项本身没有「跟随」语义（源级才有 0=跟随）。
 	for _, k := range []string{
@@ -87,17 +87,17 @@ func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request)
 			if n > 7*86400 {
 				n = 7 * 86400
 			}
-			s.App.SettingPut(k, itoa(n))
+			s.App.SettingPut(k, app.Itoa(n))
 		}
 	}
 	if v, ok := body["quota_cooldown_follow_reset"]; ok {
-		s.App.SettingPut("quota_cooldown_follow_reset", itoa(boolToIntVal(v)))
+		s.App.SettingPut("quota_cooldown_follow_reset", app.Itoa(app.BoolToIntVal(v)))
 	}
 	// 冷却总开关（2026-11-27 补露）：关掉后所有源都不再进冷却，
 	// 每次都直接打上游。这是「上游全都不可用时的应急开关」，
 	// 默认开；后台可关掉用来排除「是不是冷却逻辑本身在误伤」。
 	if v, ok := body["route_cooldown_enabled"]; ok {
-		s.App.SettingPut("route_cooldown_enabled", itoa(boolToIntVal(v)))
+		s.App.SettingPut("route_cooldown_enabled", app.Itoa(app.BoolToIntVal(v)))
 	}
 	// 编程参考分阈值（2026-11-27 补露）：0~100，超出范围夹紧。
 	// 后端 CodingRefThreshold 自己也会兜底（<10 或 >100 时回落 50），
@@ -110,7 +110,7 @@ func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request)
 		if n > 100 {
 			n = 100
 		}
-		s.App.SettingPut("coding_ref_threshold", itoa(n))
+		s.App.SettingPut("coding_ref_threshold", app.Itoa(n))
 	}
 	// 站点形态开关：并进 routing_set，**不单独暴露一个路由名**（2026-11-24）
 	//
@@ -121,8 +121,8 @@ func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request)
 	// 同时保留原先的 self_use_set 路由（运维脚本/旧书签仍可用），两条路径
 	// 写同一个键，互不冲突。
 	if v, ok := body["self_use_mode"]; ok {
-		on := boolToIntVal(v)
-		if err := s.App.SettingPut(app.SettingSelfUseMode, itoa(on)); err != nil {
+		on := app.BoolToIntVal(v)
+		if err := s.App.SettingPut(app.SettingSelfUseMode, app.Itoa(on)); err != nil {
 			apiErr(w, "保存失败", 500)
 			return
 		}
@@ -145,9 +145,9 @@ func (s *Server) adminSettingsDebugStatus(w http.ResponseWriter, r *http.Request
 		logBytes = int(fi.Size())
 	}
 	apiOK(w, map[string]any{
-		"enabled":        boolInt(s.App.Cfg.Debug || flagOn),
-		"config_default": boolInt(s.App.Cfg.Debug),
-		"flag_file":      boolInt(flagOn),
+		"enabled":        app.BoolInt(s.App.Cfg.Debug || flagOn),
+		"config_default": app.BoolInt(s.App.Cfg.Debug),
+		"flag_file":      app.BoolInt(flagOn),
 		"log_bytes":      logBytes,
 	})
 }
@@ -155,7 +155,7 @@ func (s *Server) adminSettingsDebugStatus(w http.ResponseWriter, r *http.Request
 // adminSettingsDebugSet debug_set 路由分支（从 adminSettings 拆出）
 func (s *Server) adminSettingsDebugSet(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
-	on := boolToIntVal(body["enabled"]) == 1
+	on := app.BoolToIntVal(body["enabled"]) == 1
 	if err := s.App.SetRuntimeDebug(on); err != nil {
 		apiErr(w, "保存失败", 500)
 		return

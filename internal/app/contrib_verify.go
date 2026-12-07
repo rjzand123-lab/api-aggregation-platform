@@ -140,7 +140,7 @@ func (a *App) bindContributionKey(sourceID, userID int, keyValue string, rewardP
 
 	_, lastID, err := a.DB.Exec(
 		"INSERT INTO source_keys (source_id, note, key_value, enabled) VALUES (?, ?, ?, 1)",
-		sourceID, "贡献者 "+itoaSafe(userID), enc)
+		sourceID, "贡献者 "+Itoa(userID), enc)
 	if err != nil {
 		return 0, "保存密钥失败"
 	}

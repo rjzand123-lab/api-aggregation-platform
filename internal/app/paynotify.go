@@ -1,4 +1,6 @@
 // 支付回调与查单入账——本项目「唯一会让钱变多」的代码路径。
+// 豁免：210 行（200 目标线之上，240 死线之下）。原因：ParsePayNotify / signParams / HandlePayNotify / SyncPayOrder / confirmAndSettle / settlePaidOrder 是同一条「验签→查单→校金额→幂等入账」资金路径的分步实现，四道闸门必须能在同一屏内逐条对照。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 读这个文件只需要记住四件事（每一条都对应一个真实可被利用的漏洞）：
 //

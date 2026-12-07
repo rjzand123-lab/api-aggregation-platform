@@ -83,7 +83,7 @@ func (a *App) CtxTrimAllowed(key map[string]any) bool {
 func (a *App) ctxOverflowReject(est, budget int, b CtxBudget) string {
 	winTxt := "未知"
 	if b.Window != nil {
-		winTxt = itoa(*b.Window)
+		winTxt = Itoa(*b.Window)
 	}
 	return fmt.Sprintf(
 		"请求上下文约 %d token，超过该模型可用输入上限 %d token（窗口 %s，已为输出预留 %d token）。"+

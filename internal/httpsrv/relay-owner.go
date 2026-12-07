@@ -15,6 +15,8 @@
 // 而漏改一处就是水平越权。调用方只传 sid 与当前用户，判定逻辑只在这里。
 package httpsrv
 
+import "aiapigo/internal/app"
+
 // relaySourceOwner 反代源归属判定结果
 type relaySourceOwner struct {
 	// Exists 源是否存在（不存在或已删除 → false）
@@ -60,7 +62,7 @@ func (s *Server) relaySourceFor(sourceID, userID int) (relaySourceOwner, bool) {
 	// （如 Trae/WorkBuddy 的 source_id）就能让管理员的账号被签到、被刷新积分，
 	// 更严重的是 relayCredential 会解密并返回**管理员的上游凭据**。
 	// 这是本次改动里最危险的一处，现已按 ownerUID 区分。
-	owner := nullableIntValue(row, "user_id")
+	owner := app.IntPtrOf(row, "user_id")
 	if owner == nil || *owner == 0 {
 		if userID != 0 {
 			// 用户端碰全局源：一律按「不存在」处理，不泄露该源存在

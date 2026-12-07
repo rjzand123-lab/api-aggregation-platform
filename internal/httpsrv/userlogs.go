@@ -27,7 +27,7 @@ import (
 
 // userLogs 用户端请求日志（只含自己密钥产生的记录）
 func (s *Server) userLogs(w http.ResponseWriter, r *http.Request, sess *session) {
-	page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+	page := app.MaxInt(1, app.AtoiSafe(r.URL.Query().Get("page")))
 	const per = 30
 
 	// 先取当前用户的全部密钥 id —— 既用于隔离，也用于校验筛选参数

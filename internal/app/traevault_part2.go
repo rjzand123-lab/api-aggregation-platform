@@ -1,4 +1,6 @@
 // 本文件由 traevault.go 按职责拆分而来（原文件超 200 行硬上限）。
+// 豁免：219 行（200 目标线之上，240 死线之下）。原因：TraeVaultParse（103 行）+ TraeJWTExp + traeDefaultCredential + traeAccountBaseForGateway 全部服务于「把一份 Trae 凭据文本解析成可用结构」，字段清单与默认值表互为依据，拆开要复制同一份字段名常量。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 package app
 
 import (

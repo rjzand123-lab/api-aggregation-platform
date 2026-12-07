@@ -37,7 +37,7 @@ func userRefundHandler(s *Server, w http.ResponseWriter, r *http.Request, route 
 
 // userRefundList 我的退款申请（分页，页长与钱包流水/订单一致 = 20）
 func (s *Server) userRefundList(w http.ResponseWriter, r *http.Request, uid int) {
-	page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+	page := app.MaxInt(1, app.AtoiSafe(r.URL.Query().Get("page")))
 	items, total, err := s.App.RefundListForUser(uid, page, 20)
 	if err != nil {
 		logErr("user_refund", r, "查询退款申请失败", err)

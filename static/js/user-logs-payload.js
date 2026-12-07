@@ -27,41 +27,10 @@ window.UserLogPayload = (() => {
     + 'max-height:40vh;overflow:auto;background:#1e1e1e;color:#d4d4d4;padding:16px;border-radius:6px;';
   const T = s => App.esc(s === undefined || s === null ? '' : String(s));
 
-  /** 合法 JSON 美化缩进，否则原样返回 */
-  function prettify(raw) {
-    if (raw === null || raw === undefined) return '';
-    try { return JSON.stringify(JSON.parse(raw), null, 2); } catch (e) { return String(raw); }
-  }
-
-  /** 按行边界截断，返回 {text, dropped} */
-  function clip(text, max) {
-    if (text.length <= max) return { text: text, dropped: 0 };
-    let t = text.slice(0, max);
-    const nl = t.lastIndexOf('\n');
-    if (nl > max * 0.8) t = t.slice(0, nl); // 尽量停在整行，避免切出半行
-    return { text: t, dropped: text.length - t.length };
-  }
-
-  function sizeText(n) {
-    if (n >= 1048576) return (n / 1048576).toFixed(2) + 'MB';
-    if (n >= 1024) return (n / 1024).toFixed(1) + 'KB';
-    return n + 'B';
-  }
-
-  function download(name, text) {
-    try {
-      const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-    } catch (e) {
-      App.flash('下载失败：' + ((e && e.message) || e), true);
-    }
-  }
+  /* 美化 / 截断 / 体积 / 下载这四个纯函数在 admin-logs-payload-core.js
+     （2026-12-07 重复代码自查：本文件与管理端 admin-logs-payload-modal.js
+     原各有一份逐字相同的实现）。该文件在本页先于本文件加载。 */
+  const { prettify, clip, sizeText, download } = LogPayloadViewCore;
 
   /** 体积摘要（不含 HTML，调用方负责转义） */
   function metaText(reqFull, errFull) {

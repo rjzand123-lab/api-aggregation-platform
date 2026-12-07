@@ -36,7 +36,7 @@ func (s *Server) chatPreflight(w http.ResponseWriter, r *http.Request, c *app.Cl
 	// 于是计数器恒为 0，daily_limit 设成任何值都不生效 —— 形同虚设。
 	// 实测库中 client:* 计数器为 0 条，证实该缺陷。
 	if daily > 0 {
-		s.App.RateHit("client:"+itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
+		s.App.RateHit("client:"+app.Itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
 	}
 
 	// 每分钟限速（主动限流，保护本站）。

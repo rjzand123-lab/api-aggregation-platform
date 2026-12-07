@@ -12,7 +12,10 @@
 // 不清缓存的话标记要等密钥缓存 TTL 到期才生效，管理员会以为没改成功。
 package httpsrv
 
-import "net/http"
+import (
+	"aiapigo/internal/app"
+	"net/http"
+)
 
 // adminUsersUserSetRPMUnlimited user_set_rpm_unlimited 路由分支
 //
@@ -31,7 +34,7 @@ func (s *Server) adminUsersUserSetRPMUnlimited(w http.ResponseWriter, r *http.Re
 	// 只接受 0/1：其他值一律当 0（关闭）。
 	// 方向安全——脏值不会意外给某人开白名单。
 	v := 0
-	if boolToIntVal(body["unlimited"]) == 1 {
+	if app.BoolToIntVal(body["unlimited"]) == 1 {
 		v = 1
 	}
 	affected, _, err := s.App.DB.Exec(

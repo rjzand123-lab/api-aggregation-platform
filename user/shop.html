@@ -54,7 +54,7 @@
 <script src="/static/js/sidebar-data.js?v=8ad00aca"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
-<script src="/static/js/common.js?v=9e30b11d"></script>
+<script src="/static/js/common.js?v=245f4887"></script>
 <script src="/static/js/common-modal.js?v=91a1c269"></script>
 <script src="/static/js/common-theme.js?v=b7c628c4"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
@@ -64,7 +64,7 @@
      "Cannot destructure property 'T' of 'window.WalletCtx' as it is undefined"，
      表现为点购买完全没反应（window.WalletShopPay 从未注册）。
      钱包页也有同样的顺序要求，见 user-wallet-ctx.js 文件头。 -->
-<script src="/static/js/user-wallet-ctx.js?v=6b7c6b3e"></script>
+<script src="/static/js/user-wallet-ctx.js?v=4c7b4ad3"></script>
 <!-- 支付弹窗复用钱包页那一份，不重写：下单/轮询/到账提示的逻辑
      与「钱」直接相关，两份实现必然有一处先腐坏。 -->
 <!-- 微信内浏览器支付（JSAPI）：独立模块，须先于支付弹窗——弹窗在
@@ -74,13 +74,17 @@
 <!-- 额度数字与分项展示（纯函数，无副作用）：user-shop.js 在顶层就要读
      window.ShopQuota，顺序反了整块不注册（卡片会缺额度区）。
      2026-12-06 从 user-shop.js 拆出：那边到 199 行，再加分项就顶死线。 -->
-<script src="/static/js/user-shop-quota.js?v=e8a8970e"></script>
+<script src="/static/js/user-shop-quota.js?v=a8513fe2"></script>
 <!-- user-shop.js 是纯格式化模块（无副作用），必须先于 page 加载 -->
-<script src="/static/js/user-shop.js?v=3cb4ba20"></script>
+<script src="/static/js/user-shop.js?v=38729ce5"></script>
 <!-- 支付设备/方式选择器（2026-12-05）：决定下单参数 app_type。
      顶层解构 WalletCtx，须排在 user-wallet-ctx.js 之后；
      须先于 user-shop-custom.js —— 后者渲染时调 PayOptions.deviceHTML。 -->
-<script src="/static/js/user-pay-options.js?v=d23671c8"></script>
+<!-- 设备判断与两种分段控件的 HTML（纯展示层）。
+     2026-12-07 从 user-pay-options.js 拆出（原 211 行）：那边只留
+     「拉取支付方式 → 缓存 → 限额预检 → 绑定点击」。须先于它加载。 -->
+<script src="/static/js/user-pay-options-ui.js?v=9104e1b2"></script>
+<script src="/static/js/user-pay-options.js?v=d765fb4f"></script>
 <!-- 自定义金额充值：在顶层解构 WalletCtx（故须排在 user-wallet-ctx.js 之后），
      同样须先于 page —— page 渲染余额 TAB 时会读 window.UserShopCustom.section()。 -->
 <script src="/static/js/user-shop-custom.js?v=b9a2d3c2"></script>
@@ -89,45 +93,49 @@
      下单后渠道已固定（平台文档：支付渠道在下单时就已确定）。
      平台文档明确建议「不要按 UA 猜，让付款人自己选」。
      须先于 user-shop-page.js（购买时调 PayMethod.choose）。 -->
-<script src="/static/js/user-pay-method.js?v=2d9e7526"></script>
+<script src="/static/js/user-pay-method.js?v=71d1643e"></script>
 <!-- 建单并拉起支付：接收 PayMethod 给出的方式，建单后弹支付窗 -->
 <script src="/static/js/user-shop-pay-create.js?v=f2c7dbe9"></script>
 <!-- 退款与违规处理：对外文本的唯一来源（摘要与完整内容都从这里拼）。
      放在购买链路之前——购买处要先弹确认，规则正文必须在那时的已经就绪。 -->
-<script src="/static/js/user-refund-rules.js?v=afae8243"></script>
+<script src="/static/js/user-refund-rules.js?v=8441f880"></script>
 <!-- 购买前的 3 秒强制确认（window.ShopNotice）：只对额度包生效，
      余额充值不挂（见 user-shop-buy.js 的 data-kind 分支）。
      依赖 App.modal（common-modal.js）、Api（api.js）、RefundRules（上一行）。 -->
-<script src="/static/js/user-shop-notice.js?v=b948969a"></script>
+<script src="/static/js/user-shop-notice.js?v=48704213"></script>
 <!-- 支付方式弹窗里的那一行退款说明（window.PayRefundNote）。
      2026-12-07 补：确认弹窗按版本只弹一次，老用户从点「购买」到收银台
      之间没有任何条款提示，而那一屏才是掏钱的一屏。
      位置不敏感（user-pay-method.js 只在用户点「购买」时才读它），
      但必须晚于上一行——它在顶层就要 window.RefundRules.shortHTML()。 -->
-<script src="/static/js/user-pay-refund-note.js?v=544f7788"></script>
+<script src="/static/js/user-pay-refund-note.js?v=d41e8474"></script>
 <!-- 点购买的处理（选方式 → 建单 → 弹窗）。2026-12-06 从 user-shop-page.js
      拆出：那边加完渲染兜底后 236 行，超 200 目标线。
      须先于 page 加载——page 只把点击事件委托给它（window.ShopBuy）。
      内部会先调 ShopNotice.requireConsent，故须排在上一行之后。 -->
-<script src="/static/js/user-shop-buy.js?v=6bc735af"></script>
+<script src="/static/js/user-shop-buy.js?v=ae45c9f0"></script>
 <!-- 额度包说明与价格对照：回答「买了包为什么还扣钱」（不扣）
      与「这个包为什么这么贵」（附可自己验算的算式） -->
 <!-- 定价换算纯函数：与后台共用同一套公式 -->
-<script src="/static/js/plan-pricing-quota.js?v=e79a86fe"></script>
-<script src="/static/js/plan-pricing.js?v=52c49f42"></script>
+<script src="/static/js/plan-pricing-quota.js?v=8633831c"></script>
+<script src="/static/js/plan-pricing.js?v=d0c2b66f"></script>
 <!-- 说明卡的三块内容各自成文件（见各文件头），note 只拼骨架：
      -calc  按量付费的算式区（价格由后端下发）
      -parts 一个合计池怎么算（计费 token 公式；2026-12-07 起不再拆三项）
      -table 买包 vs 按量对照表
      三者都必须在 note 之前加载，且都依赖 plan-pricing.js（已在上面）。 -->
 <script src="/static/js/user-shop-plan-note-calc.js?v=8d058328"></script>
-<script src="/static/js/user-shop-plan-parts.js?v=ad467cb2"></script>
-<script src="/static/js/user-shop-plan-table.js?v=44f74506"></script>
-<script src="/static/js/user-shop-plan-note.js?v=87d35397"></script>
+<script src="/static/js/user-shop-plan-parts.js?v=6bf90a8f"></script>
+<script src="/static/js/user-shop-plan-table.js?v=1eb6ef68"></script>
+<script src="/static/js/user-shop-plan-note.js?v=e4c4dadc"></script>
 <!-- 定价变更弹窗：首次进额度包 TAB 弹一次，已读存服务端（Redis）+ localStorage 兜底 -->
 <script src="/static/js/user-pricing-notice.js?v=2456355c"></script>
 <!-- 站内公告：强制确认的弹窗、普通通知的顶部横幅 -->
 <script>if (window.UserAnnouncements) window.UserAnnouncements.load();</script>
-<script src="/static/js/user-shop-page.js?v=8f92bf50"></script>
+<!-- 余额条与 TAB 面板 HTML（纯格式化）。
+     2026-12-07 从 user-shop-page.js 拆出（原 216 行）：那边只留
+     「拉数据 → 切 TAB → 绑事件 → 失败态」。须先于主控加载。 -->
+<script src="/static/js/user-shop-panel.js?v=95841c2c"></script>
+<script src="/static/js/user-shop-page.js?v=02b9fc13"></script>
 </body>
 </html>

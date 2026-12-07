@@ -78,7 +78,7 @@ func (a *App) SessionRouteCreate(clientKeyID int, fingerprint string, r *Session
 	v, err := a.Redis.Do("EVAL", sessionRouteCreateScript, 1,
 		a.Redis.Key(SessionRouteKey(clientKeyID, fingerprint)), string(b), ttl)
 	if err != nil {
-		log.Printf("会话绑定: 创建失败 key=%d fp=%s err=%v", clientKeyID, truncateRunes(fingerprint, 8), err)
+		log.Printf("会话绑定: 创建失败 key=%d fp=%s err=%v", clientKeyID, TruncRunes(fingerprint, 8), err)
 		return false
 	}
 	n, _ := v.(int64)
@@ -95,7 +95,7 @@ func (a *App) SessionRouteRefresh(clientKeyID int, fingerprint string, expect *S
 	}
 	v, err := a.Redis.Do("EVAL", sessionRouteRefreshScript, 1,
 		a.Redis.Key(SessionRouteKey(clientKeyID, fingerprint)),
-		ttl, itoa(expect.SourceID), itoa(expect.KeyID))
+		ttl, Itoa(expect.SourceID), Itoa(expect.KeyID))
 	if err != nil {
 		return false
 	}
@@ -120,13 +120,13 @@ func (a *App) SessionRouteCAS(clientKeyID int, fingerprint string, next *Session
 	}
 	expSrc, expKey := "0", "0"
 	if expect.Valid() {
-		expSrc, expKey = itoa(expect.SourceID), itoa(expect.KeyID)
+		expSrc, expKey = Itoa(expect.SourceID), Itoa(expect.KeyID)
 	}
 	v, err := a.Redis.Do("EVAL", sessionRouteCASScript, 1,
 		a.Redis.Key(SessionRouteKey(clientKeyID, fingerprint)),
-		string(b), ttl, itoa64(expectGen), expSrc, expKey)
+		string(b), ttl, Itoa64(expectGen), expSrc, expKey)
 	if err != nil {
-		log.Printf("会话绑定: CAS 失败 key=%d fp=%s err=%v", clientKeyID, truncateRunes(fingerprint, 8), err)
+		log.Printf("会话绑定: CAS 失败 key=%d fp=%s err=%v", clientKeyID, TruncRunes(fingerprint, 8), err)
 		return false
 	}
 	n, _ := v.(int64)

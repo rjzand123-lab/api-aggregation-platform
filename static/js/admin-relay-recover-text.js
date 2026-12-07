@@ -50,9 +50,9 @@ const RelayRecoverText = (() => {
    * @returns {string} HTML 片段；无倒计时信息时只给徽标
    */
   function usedUpHtml(a) {
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-    }[c]));
+    // 转义用 common.js 的 App.esc（2026-12-07 重复代码自查：此处原是第 12 份
+    // 手写转义表，转义表与 App.esc 完全一致；本页 yqapi/relay.html 已加载 common.js）
+    const esc = App.esc;
     const rt = humanize((a || {}).credit_seconds);
     const title = '积分已用完，恢复前不会参与转发' + (rt ? '；' + rt : '');
     return ' <span class="badge err sm" title="' + esc(title) + '">已用完</span>'

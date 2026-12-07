@@ -1,4 +1,6 @@
 // 从 docs/ 下的历史探测记录导入「实测输入预算」。
+// 豁免：218 行（200 目标线之上，240 死线之下）。原因：ImportMeasuredBudgets / scanBudgetCSV / scanBudgetJSONL / addBudgetSample / sourceAliasTable / aliasCandidates 是同一次导入的单一事务（解析 csv/jsonl → 按源+模型取最大值 → 别名反查 → 写库），拆开要把聚合表 best 一路传参；文件内无超长函数，拆出来只会是「三行壳文件」。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // ## 为什么需要
 //
@@ -15,11 +17,6 @@
 //     需要调的，导入不覆盖它（宁可少写，不可写错）
 //   - 源按 label 里的「源NN」编号识别；模型名同时尝试它本身与别名表反查
 //     出的真名（同一份数据两个方向都写，避免别名/真名错位再次吞掉结果）
-//
-// 行数豁免声明：当前 221 行（200-240 区间，未触 240 死线）。
-// 拆不动的理由：解析（csv/jsonl）+ 归并 + 别名反查 + 写库是同一次导入的
-// 单一事务，拆开就要把聚合表一路传参；文件内每个函数都短，没有超长函数，
-// 拆出来的只会是「三行壳文件」。
 package app
 
 import (
@@ -163,7 +160,7 @@ func (a *App) scanBudgetJSONL(path string, best map[int]map[string]int) {
 			continue
 		}
 		addBudgetSample(best, strOf(d, "label"), strOf(d, "model"),
-			itoa(intOf(d, "http")), itoa(intOf(d, "prompt_tokens")), strOf(d, "verdict"))
+			Itoa(intOf(d, "http")), Itoa(intOf(d, "prompt_tokens")), strOf(d, "verdict"))
 	}
 }
 

@@ -31,7 +31,7 @@ func (a *App) QoderProbeModels(src map[string]any, key string, keyID int) IFlowP
 	}
 	body := string(res.Body)
 	if res.HTTP < 200 || res.HTTP >= 300 {
-		brief := truncateString(strings.Join(strings.Fields(body), " "), 160)
+		brief := TruncRunes(strings.Join(strings.Fields(body), " "), 160)
 		msg := "HTTP " + strconv.Itoa(res.HTTP) + "：无法获取模型目录"
 		if brief != "" {
 			msg += "（" + brief + "）"

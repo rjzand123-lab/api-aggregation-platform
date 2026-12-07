@@ -29,7 +29,7 @@ func (a *App) sendAndRepair(ctx context.Context, src, sk map[string]any, keyPlai
 	if !at.OK && at.HTTP == 400 && ThinkingDisableRejected(at.Body) {
 		a.recordThinkingDisableUnsupported(intOf(src, "id"), clientModel)
 		at.Error = "该渠道不支持关闭思考（上游原文：" +
-			truncateRunes(string(at.Body), 120) + "）"
+			TruncRunes(string(at.Body), 120) + "）"
 	}
 
 	// 上游点名了**正确的思考形态**（实测 AMD 源原文：

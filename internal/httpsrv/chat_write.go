@@ -37,7 +37,7 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 		if retry < 1 {
 			retry = 60
 		}
-		w.Header().Set("Retry-After", itoa(retry))
+		w.Header().Set("Retry-After", app.Itoa(retry))
 	}
 
 	logMsg := failureLogMessage(at, code)
@@ -137,10 +137,10 @@ func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.
 		at.OK = false
 		at.HTTP = 400
 		at.UpstreamCodeNorm = "empty_reply_reasoning"
-		at.Error = "空回答：finish_reason=length，reasoning_tokens=" + itoa(empty.ReasoningTokens) +
-			" 吃光输出预算，正文为空（completion_tokens=" + itoa(empty.CompletionTokens) + "）"
+		at.Error = "空回答：finish_reason=length，reasoning_tokens=" + app.Itoa(empty.ReasoningTokens) +
+			" 吃光输出预算，正文为空（completion_tokens=" + app.Itoa(empty.CompletionTokens) + "）"
 		at.ClientMessage = "模型 " + model + " 本次回答为空：思考过程已消耗全部输出预算" +
-			"（reasoning " + itoa(empty.ReasoningTokens) + " token），未生成正文。" +
+			"（reasoning " + app.Itoa(empty.ReasoningTokens) + " token），未生成正文。" +
 			"请调大 max_tokens / max_completion_tokens，或关闭思考后重试。"
 		s.chatWriteFailure(w, r, res, at, res.Client, model, false, bag, qmeta)
 		return

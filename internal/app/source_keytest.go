@@ -11,15 +11,6 @@ package app
 
 import "strings"
 
-// sourceTestClip 按 rune 截断，避免切坏多字节字符
-func sourceTestClip(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
-}
-
 // sourceTestSnippet 错误体压成一行短串
 //
 // 上游错误体可能是 JSON 也可能是纯文本，这里统一压成一行，
@@ -29,5 +20,5 @@ func sourceTestSnippet(b []byte) string {
 	if s == "" {
 		return ""
 	}
-	return sourceTestClip(s, 200)
+	return TruncRunesEllipsis(s, 200)
 }

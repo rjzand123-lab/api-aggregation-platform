@@ -41,7 +41,7 @@
 <script src="/static/js/sidebar-data.js?v=8ad00aca"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
-<script src="/static/js/common.js?v=9e30b11d"></script>
+<script src="/static/js/common.js?v=245f4887"></script>
 <script src="/static/js/common-modal.js?v=91a1c269"></script>
 <script src="/static/js/common-theme.js?v=b7c628c4"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
@@ -56,13 +56,13 @@
 <script src="/static/js/source-modal-relay-ops-login.js?v=18c4fc4c"></script>
 <script src="/static/js/source-modal-relay-ops-probe.js?v=8cab184b"></script>
 <script src="/static/js/source-modal-relay-ops-automation.js?v=ecd2787a"></script>
-<script src="/static/js/source-modal-relay-ops.js?v=66d3e8f4"></script>
+<script src="/static/js/source-modal-relay-ops.js?v=dc617063"></script>
 <script src="/static/js/source-modal-relay-wb.js?v=091e6fbf"></script>
 <script src="/static/js/source-modal-relay-qoder.js?v=3fae0d0b"></script>
-<script src="/static/js/source-modal-relay-device.js?v=42bea13b"></script>
-<script src="/static/js/source-modal-relay-key.js?v=a66d565d"></script>
-<script src="/static/js/source-modal-relay-creds.js?v=05382841"></script>
-<script src="/static/js/source-modal-relay-doubao.js?v=19406d77"></script>
+<script src="/static/js/source-modal-relay-device.js?v=1739b0a1"></script>
+<script src="/static/js/source-modal-relay-key.js?v=c62f0949"></script>
+<script src="/static/js/source-modal-relay-creds.js?v=f146b1fc"></script>
+<script src="/static/js/source-modal-relay-doubao.js?v=857593f5"></script>
 <script src="/static/js/source-modal-relay-trae-paths.js?v=d257de16"></script>
 <script src="/static/js/source-modal-relay-trae-ops.js?v=6f6243e1"></script>
 <script src="/static/js/source-modal-relay-trae-view.js?v=067f0fc2"></script>
@@ -70,7 +70,11 @@
 <script src="/static/js/source-modal-relay-trae-region.js?v=ba3337e4"></script>
 <script src="/static/js/source-modal-relay-trae-login.js?v=2f4c63ee"></script>
 <script src="/static/js/source-modal-relay-trae-credits.js?v=f6930215"></script>
-<script src="/static/js/source-modal-relay-trae.js?v=84bfc6b5"></script>
+<!-- 2026-12-07 按职责拆：凭据解析/模型导入先加载，总装最后
+     （RelayTrae.bind 里直接实例化前两份） -->
+<script src="/static/js/source-modal-relay-trae-cred.js?v=dea71d9d"></script>
+<script src="/static/js/source-modal-relay-trae-models.js?v=0c0609c0"></script>
+<script src="/static/js/source-modal-relay-trae.js?v=318d2fb9"></script>
 <script src="/static/js/source-modal-account-info-label.js?v=0e1f7c46"></script>
 <script src="/static/js/source-modal-account-info-credit.js?v=f6ba10e0"></script>
 <!-- 额度包显示开关（渠道级偏好）：sync 渲染明细时按它过滤，必须先于 sync 定义 -->
@@ -88,7 +92,8 @@
 <!-- 反代渠道专用弹窗（独立于普通接口源弹窗，不含普通源表单/Tab） -->
 <script src="/static/js/source-modal-relayentry-models.js?v=5cbd8fac"></script>
 <script src="/static/js/source-modal-test-config.js?v=833b542d"></script>
-<script src="/static/js/source-modal-account-test.js?v=56e7f416"></script>
+<script src="/static/js/test-result-text.js?v=42cd9c28"></script>
+<script src="/static/js/source-modal-account-test.js?v=20b0bb62"></script>
 <script src="/static/js/source-key-toggle.js?v=6a9f28ad"></script>
 <script src="/static/js/source-modal-relayentry-row.js?v=399f01d1"></script>
 <script src="/static/js/source-modal-relayentry-frag1.js?v=8874921a"></script>
@@ -98,15 +103,15 @@
 <script src="/static/js/source-modal-relayentry-submit.js?v=05c83b39"></script>
 <script src="/static/js/source-modal-relayentry.js?v=8297ccde"></script>
 <script src="/static/js/admin-relay-probe-render.js?v=3e574ef0"></script>
-<script src="/static/js/admin-relay-recover-text.js?v=1a47de92"></script>
+<script src="/static/js/admin-relay-recover-text.js?v=cfcf2bc5"></script>
 <script src="/static/js/admin-relay-account-name.js?v=9b83f290"></script>
 <script src="/static/js/admin-relay-accounts-render.js?v=ac333beb"></script>
 <script src="/static/js/admin-relay-render.js?v=7ab4e5d2"></script>
-<script src="/static/js/admin-relay-trae-test.js?v=2359158c"></script>
+<script src="/static/js/admin-relay-trae-test.js?v=11fde8cc"></script>
 <script src="/static/js/admin-relay-accounts.js?v=7bb320df"></script>
 <script src="/static/js/admin-relay.js?v=e500eede"></script>
 <script src="/static/js/debug-overlay-css.js?v=9c7d60a6"></script>
-<script src="/static/js/debug-overlay-render.js?v=d0472950"></script>
+<script src="/static/js/debug-overlay-render.js?v=815a6f87"></script>
 <script src="/static/js/debug-overlay-net.js?v=27265685"></script>
 <script src="/static/js/debug-overlay.js?v=f156d3e7"></script>
 <script src="/static/js/table-scroll.js?v=2a91b53d"></script>

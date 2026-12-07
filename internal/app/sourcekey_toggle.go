@@ -101,12 +101,12 @@ func (a *App) invalidateSourceKeysCache(sourceID int) {
 	if sourceID <= 0 {
 		return
 	}
-	if _, err := a.Redis.Del("source_keys:" + itoa(sourceID)); err != nil {
+	if _, err := a.Redis.Del("source_keys:" + Itoa(sourceID)); err != nil {
 		// 清缓存失败不能阻断启停本身：数据已落库，最坏是等 TTL 自然过期。
 		// 但要记日志，否则「点了禁用还有请求打过去」会变成查不出的悬案。
 		log.Printf("源%d 密钥缓存清理失败（数据已落库，将等 TTL 过期）: %v", sourceID, err)
 	}
-	a.l1.del("sk:" + itoa(sourceID))
+	a.l1.del("sk:" + Itoa(sourceID))
 }
 
 // SourceKeyRows 列出某源的全部密钥（含禁用的），供管理端展示

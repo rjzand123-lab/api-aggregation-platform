@@ -1,4 +1,6 @@
 // 客户端密钥鉴权（Bearer / x-api-key）+ 三级缓存（L1 进程内 10s → Redis 15s → DB）。
+// 豁免：211 行（200 目标线之上，240 死线之下）。原因：Client 结构体（约 85 行，字段语义注释占大半）+ ExtractClientKey / HashKey / AuthBearer / resolveClient / resolveUserInto 构成同一条「密钥→客户端上下文」链路，字段定义与其组装逻辑分开会让权限口径难核对。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 严格对齐 PHP 的 common/auth.php auth_bearer() 与 common/auth-cache.php：
 //   - 密钥以 key_value 列存 "h:"+sha256(明文)，比较用哈希而非明文
@@ -190,7 +192,7 @@ func (a *App) resolveUserInto(row map[string]any) {
 	if row == nil {
 		return
 	}
-	uid := intPtrOf(row, "user_id")
+	uid := IntPtrOf(row, "user_id")
 	if uid == nil {
 		row["user"] = nil // 超级密钥
 		return

@@ -32,7 +32,7 @@ func crossTierLabel(f float64) string {
 	}
 	// 2.0 → "×2"；1.3 → "×1.3"（保留一位小数，与 factorLabel 的「折」区分开）
 	if f == float64(int(f)) {
-		return "×" + itoaSafe(int(f))
+		return "×" + Itoa(int(f))
 	}
 	return "×" + formatOneDecimal(f)
 }
@@ -44,28 +44,5 @@ func formatOneDecimal(v float64) string {
 	if frac < 0 {
 		frac = -frac
 	}
-	return itoaSafe(whole) + "." + itoaSafe(frac)
-}
-
-// itoaSafe 整数转字符串（避免为此引入 strconv 依赖）
-func itoaSafe(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [12]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
+	return Itoa(whole) + "." + Itoa(frac)
 }

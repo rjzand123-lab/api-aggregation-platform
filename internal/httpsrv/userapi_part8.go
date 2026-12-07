@@ -68,22 +68,6 @@ func sessionID(r *http.Request, kind string) string {
 	return ""
 }
 
-func nullableInt(m map[string]any, k string) *int {
-	v, ok := m[k]
-	if !ok || v == nil {
-		return nil
-	}
-	n := intOfAny(m, k)
-	return &n
-}
-
-func defaultStr(v, def string) string {
-	if v == "" {
-		return def
-	}
-	return v
-}
-
 // ---------------------------------------------------------------- 限速
 
 func (s *Server) throttleKey(action, subject string) string {

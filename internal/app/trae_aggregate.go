@@ -132,7 +132,7 @@ func TraeErrorText(data any) string {
 	}
 	// 业务码兜底
 	if code := intOf(m, "code"); code != 0 {
-		return "业务码 " + itoa(code)
+		return "业务码 " + Itoa(code)
 	}
 	return ""
 }

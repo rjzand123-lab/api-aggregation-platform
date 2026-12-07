@@ -126,7 +126,7 @@ func (v sqliteValue) String() string {
 	case "text":
 		return v.Text
 	case "int":
-		return itoa(int(v.Int))
+		return Itoa(int(v.Int))
 	case "float":
 		return ""
 	case "blob":

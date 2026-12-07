@@ -20,6 +20,7 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"strings"
 )
 
@@ -69,7 +70,7 @@ func (s *Server) observeSessionHeaders(headers map[string]string, fingerprint st
 		msg += "：算不出指纹 → 本次不绑定（会随机挑密钥）"
 	} else {
 		// 只记前 8 位：够用来对照「同一会话是否稳定」，又不构成完整标识
-		msg += "：指纹=" + truncRunes(fingerprint, 8)
+		msg += "：指纹=" + app.TruncRunesEllipsis(fingerprint, 8)
 	}
 	s.AppendDebugLog(DebugLogEntry{
 		Level:  "DEBUG",
@@ -79,6 +80,6 @@ func (s *Server) observeSessionHeaders(headers map[string]string, fingerprint st
 		Path:   "/v1/chat/completions",
 		Status: 200,
 		Msg:    msg,
-		Raw:    sessionHeaderReport(headers) + "; src=" + itoa(sourceID),
+		Raw:    sessionHeaderReport(headers) + "; src=" + app.Itoa(sourceID),
 	})
 }

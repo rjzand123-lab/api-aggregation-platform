@@ -69,10 +69,10 @@ func (s *Server) annotateExtraGrant(w http.ResponseWriter, c *app.Client, src ma
 	} else {
 		// 生效中：剩余量很少时提前提醒（避免「突然不能用」的困惑）
 		if rem := gs.RemainingTokens(now); rem >= 0 {
-			w.Header().Set("X-Extra-Grant-Remain", itoa64(rem))
+			w.Header().Set("X-Extra-Grant-Remain", app.Itoa64(rem))
 			// 剩余不足 5% 时给提示（按各有效批次上限之和算基准）
 			if total := gs.TotalLimit(now); total > 0 && rem*100 < total*5 {
-				notice = "额外额度即将用尽（剩余 " + itoa64(rem) + " token）"
+				notice = "额外额度即将用尽（剩余 " + app.Itoa64(rem) + " token）"
 			}
 		} else {
 			w.Header().Set("X-Extra-Grant-Remain", "-1")
@@ -110,27 +110,4 @@ func urlEncode(s string) string {
 		b.WriteByte("0123456789ABCDEF"[c&0x0F])
 	}
 	return b.String()
-}
-
-// itoa64 int64 → 十进制字符串
-func itoa64(v int64) string {
-	if v == 0 {
-		return "0"
-	}
-	neg := v < 0
-	if neg {
-		v = -v
-	}
-	var buf [24]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }

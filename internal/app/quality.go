@@ -150,7 +150,7 @@ func (q *QualityBag) Finish(fr string) {
 	if q == nil || fr == "" {
 		return
 	}
-	q.Set(map[string]any{"finish_reason": truncateRunes(fr, 32)})
+	q.Set(map[string]any{"finish_reason": TruncRunes(fr, 32)})
 }
 
 // ToolCalls 记录响应中的工具调用个数（取本次最大值，避免多帧重复累加失真）
@@ -169,7 +169,7 @@ func (q *QualityBag) State(state string) {
 	if q == nil {
 		return
 	}
-	q.Set(map[string]any{"response_state": truncateRunes(state, 32)})
+	q.Set(map[string]any{"response_state": TruncRunes(state, 32)})
 }
 
 // Snapshot 落库用快照：补齐未设置列的默认值，保证 INSERT 字段集合恒定

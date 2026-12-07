@@ -33,7 +33,9 @@ const LogsFilterForm = (() => {
     ['any', '任一诊断异常（含重试）'],
   ];
 
-  const esc = s => App.esc(s === undefined || s === null ? '' : String(s));
+  // 转义直接用 common.js 的 App.esc（2026-12-07 重复代码自查：原包装只是
+  // 把 null/undefined 折成空串，App.esc 本身就是这个语义）
+  const esc = App.esc;
 
   /** 一个筛选字段的外壳：标签 + 控件，统一宽度与对齐 */
   function field(label, inner, minW) {

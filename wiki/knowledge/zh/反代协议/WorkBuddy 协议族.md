@@ -52,3 +52,7 @@ WorkBuddy（腾讯 CodeBuddy / Copilot 系）上游是 **OpenAI 方言** `/v2/ch
 
 - 渠道校验拦截与提示词指纹改写：见《WorkBuddy 渠道校验拦截》
 - 错误处理与调试：见《错误处理与调试》
+
+## 复核记录
+
+- 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。

@@ -45,7 +45,7 @@ func GeminiToolDeclarations(tools any) []any {
 		}
 		decls = append(decls, map[string]any{
 			"name":                 name,
-			"description":          truncateString(strOf(fn, "description"), 1024),
+			"description":          TruncRunes(strOf(fn, "description"), 1024),
 			"parametersJsonSchema": params,
 		})
 	}

@@ -91,7 +91,7 @@ func refundClawbackInTx(tx *mydb.Tx, r *PayRefund, amountFen int) (float64, erro
 		"INSERT INTO balance_logs (user_id, type, amount, balance_after, grant_part, remark, operator) "+
 			"VALUES (?,?,?,?,?,?,?)",
 		r.UserID, AuditTypeRefund, -yuan, roundTo(floatOf(row, "balance"), 6), 0,
-		truncateString("订单退款："+r.OutTradeNo+" 回收 "+FmtMoney(yuan, 6)+" 元", 200),
+		TruncRunes("订单退款："+r.OutTradeNo+" 回收 "+FmtMoney(yuan, 6)+" 元", 200),
 		"system"); err != nil {
 		return 0, err
 	}

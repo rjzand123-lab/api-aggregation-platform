@@ -81,7 +81,7 @@ func countMsgList(v any) int {
 //
 //	掺入源 id 后，每个源各自维护自己的绑定，互不干扰。
 func sessionBindKey(clientKeyID, sourceID int, fingerprint string) string {
-	return "sess:" + itoa(clientKeyID) + ":" + itoa(sourceID) + ":" + fingerprint
+	return "sess:" + Itoa(clientKeyID) + ":" + Itoa(sourceID) + ":" + fingerprint
 }
 
 // SessionBindGet 查该会话在**该源**上已绑定的密钥 id（0 = 未绑定或已判定为新对话）
@@ -130,7 +130,7 @@ func (a *App) SessionBindSet(clientKeyID, sourceID int, fingerprint string, keyI
 // ---------------------------------------------------------------- 密钥租约
 
 // keyLeaseKey 密钥租约键
-func keyLeaseKey(keyID int) string { return "klease:" + itoa(keyID) }
+func keyLeaseKey(keyID int) string { return "klease:" + Itoa(keyID) }
 
 // KeyLeaseAcquire 尝试租用某密钥；成功返回 true
 //

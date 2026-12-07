@@ -52,7 +52,7 @@ func parseSourceInput(body map[string]any, userID int, opts sourceInputOpts) app
 			ID:      appInt(km, "id"),
 			Note:    strOf(km, "note"),
 			Value:   strOf(km, "key_value"),
-			Enabled: boolToIntVal(km["enabled"]),
+			Enabled: app.BoolToIntVal(km["enabled"]),
 		})
 	}
 	in := app.SaveSourceInput{
@@ -63,8 +63,8 @@ func parseSourceInput(body map[string]any, userID int, opts sourceInputOpts) app
 		Protocol:     strOf(body, "protocol"),
 		BalanceURL:   strOf(body, "balance_url"),
 		Priority:     defaultInt(appInt(body, "priority"), defaultSourcePriority),
-		Status:       boolToIntVal(body["status"]),
-		UseProxy:     boolToIntVal(body["use_proxy"]),
+		Status:       app.BoolToIntVal(body["status"]),
+		UseProxy:     app.BoolToIntVal(body["use_proxy"]),
 		Models:       toStringList(body["models"]),
 		VisionModels: toStringList(body["vision_models"]),
 		ModelMap:     toStringMap(body["model_map"]),

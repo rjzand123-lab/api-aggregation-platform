@@ -41,15 +41,15 @@ import (
 
 // 响应状态常量（取值与 request_logs.response_state 的注释一致）
 const (
-	RespOK            = "ok"
-	RespEmpty         = "empty_no_content"
-	RespZeroUsage     = "zero_usage"
-	RespEchoedUser    = "echoed_user_message"
-	RespErrEnvelope   = "upstream_error_envelope"
-	RespParseFailed   = "parse_failed"
-	RespClientAbort   = "client_write_failed"
-	RespHTTPError     = "upstream_http_error"
-	RespTransport     = "transport_error"
+	RespOK          = "ok"
+	RespEmpty       = "empty_no_content"
+	RespZeroUsage   = "zero_usage"
+	RespEchoedUser  = "echoed_user_message"
+	RespErrEnvelope = "upstream_error_envelope"
+	RespParseFailed = "parse_failed"
+	RespClientAbort = "client_write_failed"
+	RespHTTPError   = "upstream_http_error"
+	RespTransport   = "transport_error"
 )
 
 // envelopeCodeRe 已知的反代业务错误码
@@ -185,30 +185,4 @@ func ResponseIsErrorEnvelope(body, errText string) bool {
 		}
 	}
 	return false
-}
-
-// ResponseCaptureMeta 从非流式响应体里补采 finish_reason 与工具调用个数
-//
-// 流式在 scanChatFrames 里采。解析失败不抛异常：
-// 这只是诊断，不能让日志逻辑影响响应。
-func (a *App) ResponseCaptureMeta(q *QualityBag, chatBodyJSON string) {
-	if !a.QualityLogEnabled() || chatBodyJSON == "" {
-		return
-	}
-	var j map[string]any
-	if json.Unmarshal([]byte(chatBodyJSON), &j) != nil {
-		return
-	}
-	ch := firstChoice(j)
-	if ch == nil {
-		return
-	}
-	if fr, ok := ch["finish_reason"].(string); ok {
-		q.Finish(fr)
-	}
-	if msg, ok := ch["message"].(map[string]any); ok {
-		if tcs, ok := msg["tool_calls"].([]any); ok {
-			q.ToolCalls(len(tcs))
-		}
-	}
 }

@@ -112,5 +112,5 @@ type PayRefund struct {
 // 于是同一订单的**并发重复申请**撞同一个唯一键，唯一索引只放行一个；
 // 被拒绝后再次申请会得到一个新键（gen+1），不会被历史行挡住。
 func refundIdemKey(outTradeNo string, gen int) string {
-	return "refund:" + outTradeNo + "#" + itoa(gen)
+	return "refund:" + outTradeNo + "#" + Itoa(gen)
 }

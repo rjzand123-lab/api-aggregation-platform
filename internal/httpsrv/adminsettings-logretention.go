@@ -45,10 +45,10 @@ func (s *Server) adminSettingsExtLogRetentionSet(w http.ResponseWriter, r *http.
 		}
 		n := intOfAny(map[string]any{"v": v}, "v")
 		if n < app.MinRetainDays() || n > app.MaxRetainDays() {
-			return false, label + " 必须在 " + itoa(app.MinRetainDays()) +
-				"~" + itoa(app.MaxRetainDays()) + " 天之间"
+			return false, label + " 必须在 " + app.Itoa(app.MinRetainDays()) +
+				"~" + app.Itoa(app.MaxRetainDays()) + " 天之间"
 		}
-		if err := s.App.SettingPut(key, itoa(n)); err != nil {
+		if err := s.App.SettingPut(key, app.Itoa(n)); err != nil {
 			return false, label + " 保存失败"
 		}
 		return true, ""

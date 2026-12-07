@@ -19,7 +19,7 @@ func (a *App) CountSourcesForUser(userID *int) int {
 func countVisibleSources(all []map[string]any, userID *int) int {
 	n := 0
 	for _, s := range all {
-		suid := intPtrOf(s, "user_id")
+		suid := IntPtrOf(s, "user_id")
 		if userID == nil {
 			if suid == nil {
 				n++

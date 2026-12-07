@@ -60,16 +60,11 @@
 (function () {
   var grid = document.getElementById('model-grid');
 
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-
-  function setNum(id, val) {
-    var el = document.getElementById(id);
-    if (el) el.textContent = val;
-  }
+  // 转义与「按 id 写文本」用 base-util.js（2026-12-07 重复代码自查）。
+  // 本页（static/selfuse/index.html）不加载 common.js，所以用零依赖的
+  // BaseUtil，而不是 App.esc。
+  var esc = BaseUtil.esc;
+  var setNum = BaseUtil.setNum;
 
   /* 模型清单：只展示可直接调用的模型名；多源冗余用一个极简计数点表示，
      不展示上游渠道名（渠道信息在数据条里已经表达过一次，重复反而干扰阅读） */

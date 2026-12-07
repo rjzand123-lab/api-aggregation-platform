@@ -95,7 +95,7 @@ func migrationMark(cols []schemaColumn, indexes []schemaIndex, tables []string) 
 	for _, i := range indexes {
 		h.Write([]byte(i.Table + "." + i.Name + "|"))
 	}
-	return itoa(currentSchemaVersion) + ":" + strconv.FormatUint(h.Sum64(), 16)
+	return Itoa(currentSchemaVersion) + ":" + strconv.FormatUint(h.Sum64(), 16)
 }
 
 // schemaColumn 一条「确保某列存在」的迁移

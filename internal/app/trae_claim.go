@@ -45,7 +45,7 @@ func (a *App) TraeClaimCheckinKeyed(cred map[string]any, accountKey string) (sta
 	}
 	if code != 0 {
 		if lastMsg == "" {
-			lastMsg = "业务码 " + itoaCheckin(code)
+			lastMsg = "业务码 " + Itoa(code)
 		}
 		lastMsg += traeCheckinCodeHint(code)
 		return "failed", lastMsg, nil

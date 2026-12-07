@@ -48,7 +48,7 @@ func (a *App) saveSourceUpdate(in SaveSourceInput, n saveSourceNormalized) SaveS
 			clampCooldownInput(in.KeyCooldownSec),
 			clampCooldownInput(in.QuotaCooldownSec),
 			clampCooldownInput(in.CreditCooldownSec),
-			boolToInt(in.QuotaCooldownFollowReset == 1),
+			BoolToIntVal(in.QuotaCooldownFollowReset == 1),
 		}
 	}
 	if err := a.execSourceUpdate(in, n, featureCols, featureArgs); err != nil {
@@ -95,7 +95,7 @@ func (a *App) saveSourceInsert(in SaveSourceInput, n saveSourceNormalized) SaveS
 			clampCooldownInput(in.KeyCooldownSec),
 			clampCooldownInput(in.QuotaCooldownSec),
 			clampCooldownInput(in.CreditCooldownSec),
-			boolToInt(in.QuotaCooldownFollowReset == 1),
+			BoolToIntVal(in.QuotaCooldownFollowReset == 1),
 		}
 	}
 	insertArgs := []any{

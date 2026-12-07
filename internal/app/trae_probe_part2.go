@@ -49,7 +49,7 @@ func (a *App) TraeFetchCredits(c map[string]any) TraeCreditsResult {
 		return TraeCreditsResult{Error: "请求失败：" + res.Err.Error()}
 	}
 	if res.HTTP < 200 || res.HTTP >= 300 {
-		return TraeCreditsResult{Error: "上游 HTTP " + itoa(res.HTTP) + "（token 可能已过期，请重新上传凭据）"}
+		return TraeCreditsResult{Error: "上游 HTTP " + Itoa(res.HTTP) + "（token 可能已过期，请重新上传凭据）"}
 	}
 	var j map[string]any
 	if json.Unmarshal(res.Body, &j) != nil {

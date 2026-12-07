@@ -8,7 +8,7 @@ import (
 // trimNumStr 浮点转字符串（去掉多余小数位）
 func trimNumStr(f float64) string {
 	if f == float64(int(f)) {
-		return itoa(int(f))
+		return Itoa(int(f))
 	}
 	return strconv.FormatFloat(f, 'f', -1, 64)
 }

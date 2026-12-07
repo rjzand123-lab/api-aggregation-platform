@@ -55,8 +55,8 @@ func (a *App) keySkippable(src, sk map[string]any) (*AttemptResult, string) {
 	// 连续失败超限：自动降级跳过
 	if intOf(sk, "consecutive_fail") >= SourceKeyMaxFail {
 		return &AttemptResult{
-			Error: "key id=" + itoa(keyID) + "（" + strOf(sk, "note") + "）连续失败 " +
-				itoa(intOf(sk, "consecutive_fail")) + " 次已降级",
+			Error: "key id=" + Itoa(keyID) + "（" + strOf(sk, "note") + "）连续失败 " +
+				Itoa(intOf(sk, "consecutive_fail")) + " 次已降级",
 		}, "degraded"
 	}
 	// 已撞过限流：跳过。时长按源可配（默认 60 秒）。

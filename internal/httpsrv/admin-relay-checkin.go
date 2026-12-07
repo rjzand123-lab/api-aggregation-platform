@@ -55,7 +55,7 @@ func (s *Server) adminRelayCheckinSave(w http.ResponseWriter, r *http.Request, b
 		apiErr(w, "账号不存在或该渠道不支持签到", 400)
 		return
 	}
-	enabled := boolToIntVal(body["enabled"]) == 1
+	enabled := app.BoolToIntVal(body["enabled"]) == 1
 	start := app.RelayScheduleTimeNorm(strOf(body, "start"))
 	end := app.RelayScheduleTimeNorm(strOf(body, "end"))
 	if start == "" || end == "" || app.RelayScheduleWindow(start, end) == nil {

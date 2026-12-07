@@ -13,18 +13,24 @@
            后端刻意这样收口：编辑表单里手滑改库存会把真实库存覆盖掉，
            而库存是「卖出去多少」的事实，不该被一次表单提交抹平。
 
+   表单提交（校验 + 请求体组装 + POST）在 admin-products-form-submit.js：
+   那段规则与后端 ValidateProductPrice 一一对应，单独成文件才好核对。
+
    依赖：common.js（App.modal / App.esc / App.flash）、api.js、
-         admin-products-util.js（须先于本文件加载）
+         admin-products-util.js、admin-products-form-submit.js
+        （三者均须先于本文件加载）
    ============================================================ */
 'use strict';
 
 window.AdminProductsForm = (() => {
-  const { T, KINDS, fenToYuan, yuanToFen, tierBoxes, readMask, partsFields } = window.AdminProductsUtil;
+  // yuanToFen / readMask 已随提交逻辑迁到 admin-products-form-submit.js，
+  // 本文件只留弹窗 DOM 需要的这几个
+  const { T, KINDS, fenToYuan, tierBoxes, partsFields } = window.AdminProductsUtil;
 
-  /** 表单字段取值（不用 form.name 这类写法：控件的 name 会遮蔽表单自身属性） */
-  function fld(name) {
-    return document.querySelector('#prod-form [name="' + name + '"]');
-  }
+  /** 表单字段取值：走 AdminProductsUtil.fld（2026-12-07 重复代码自查，
+      本文件与 admin-products-plan-calc.js 原各有一份同义实现）。
+      不用 form.name 这类写法：控件的 name 会遮蔽表单自身属性。 */
+  const fld = window.AdminProductsUtil.fld;
 
   /**
    * 类型联动：充值不需要档位与额度，留着可填会让管理员以为充值也能带额度
@@ -161,56 +167,13 @@ window.AdminProductsForm = (() => {
     // 售价 ↔ token 自动换算（实现在 admin-products-plan-calc.js）
     if (window.AdminProductsPlanCalc) window.AdminProductsPlanCalc.bind();
 
-    document.getElementById('prod-form').addEventListener('submit', async ev => {
-      ev.preventDefault();
-      const name = (fld('name').value || '').trim();
-      if (!name) { App.flash('商品名称不能为空', true); return; }
-      // 下限 0.01 元（1 分）：允许建测试包，与后端 ValidateProductPrice 同口径
-      const priceFen = yuanToFen(fld('price').value);
-      if (priceFen < 1 || priceFen > 5000000) {
-        App.flash('售价必须在 0.01 – 50000 元之间', true);
-        return;
-      }
-      const kind = fld('kind').value;
-      const isTopup = kind === 'topup';
-      // 分项额度三项（2026-12-06）：充值类不带额度，传 0 让库里的值与
-      // 发货逻辑严格对应。三项全 0 = 历史商品，与改造前的商品行为一致。
-      const parts = isTopup ? { hit: 0, miss: 0, out: 0 } : {
-        hit: +fld('tokens_hit').value || 0,
-        miss: +fld('tokens_miss').value || 0,
-        out: +fld('tokens_out').value || 0,
-      };
-      const body = {
-        name: name,
-        kind: kind,
-        price_fen: priceFen,
-        // 充值类商品不带档位与额度：传 0 而不是「不管它」，
-        // 让库里的值与发货逻辑严格对应，事后查数据不会出现「充值是档位包」的错觉
-        tier_mask: isTopup ? 0 : readMask('prod'),
-        token_limit: isTopup ? 0 : (+fld('token_limit').value || 0),
-        // 三项额度一并提交：后端在落库前用三项之和覆盖 token_limit，
-        // 所以即使上面那个输入框被管理员忘改，也不会出现展示与发货不一致。
-        tokens_hit: parts.hit,
-        tokens_miss: parts.miss,
-        tokens_out: parts.out,
-        expire_days: isTopup ? 0 : (+fld('expire_days').value || 0),
-        sort: +fld('sort').value || 0,
-        remark: (fld('remark').value || '').trim(),
-      };
-      // 档位包/额度包至少要有一个档位，否则发货后用户拿不到任何权限
-      if (!isTopup && !body.tier_mask) {
-        App.flash('请至少勾选一个解锁档位', true);
-        return;
-      }
-      if (isNew) body.stock = +fld('stock').value || 0;
-      else body.id = +p.id;
-      try {
-        await Api.call('/api/admin.php?route=product_save', {
-          method: 'POST', body: body, csrf: true,
-        });
-        App.flash(isNew ? '已创建商品' : '已保存');
-        if (typeof o.onDone === 'function') o.onDone();
-      } catch (e) { apiErr(e); }
+    // 提交校验与请求体组装在 admin-products-form-submit.js（本文件只负责弹窗 DOM）
+    window.AdminProductsFormSubmit.bind({
+      fld: fld,
+      isNew: isNew,
+      product: p,
+      apiErr: apiErr,
+      onDone: o.onDone,
     });
   }
 

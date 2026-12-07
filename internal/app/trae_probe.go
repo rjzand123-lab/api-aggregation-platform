@@ -33,7 +33,7 @@ func (a *App) traeProbeEndpoint(c map[string]any) (string, string) {
 		{"Accept", "*/*"},
 		{"X-Ide-Token", token},
 		{"X-App-Id", traeAppIDFor(a, c)},
-		{"X-Ide-Version-Code", itoa(intOf(c, "appVersionCode"))},
+		{"X-Ide-Version-Code", Itoa(intOf(c, "appVersionCode"))},
 		{"User-Agent", "TraeClient/TTNet"},
 	}
 	function := strings.TrimSpace(strOf(c, "function"))
@@ -57,7 +57,7 @@ func (a *App) traeProbeEndpoint(c map[string]any) (string, string) {
 		return url, "请求失败：" + res.Err.Error()
 	}
 	if res.HTTP < 200 || res.HTTP >= 300 {
-		return url, "上游 HTTP " + itoa(res.HTTP)
+		return url, "上游 HTTP " + Itoa(res.HTTP)
 	}
 	return url, ""
 }
@@ -122,7 +122,7 @@ func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 		Matched: matched,
 		// 兜底名单只是「参考」，不是该账号的真实目录 —— 必须说清楚，
 		// 否则用户会把它当成 IDE 里那份（曾导致「为什么列出的模型我账号里没有」）。
-		Message: "这是内置参考名单（" + itoa(len(models)) + " 个，其中 " + itoa(matched) +
+		Message: "这是内置参考名单（" + Itoa(len(models)) + " 个，其中 " + Itoa(matched) +
 			" 个从倍率注册表匹配到倍率），**不一定等于你账号在 IDE 里的目录**；" +
 			"要拿到真实目录与档位声明，请上传桌面端的 state.vscdb",
 	}

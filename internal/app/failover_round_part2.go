@@ -38,8 +38,8 @@ func (a *App) allNoCreditOrQuota(src map[string]any, clientModel string, st keyS
 		passFail.HTTP = 429
 		passFail.QuotaExhausted = true
 		passFail.Error = "源内账号今日额度均已用完，等待上游额度刷新（源「" +
-			strOf(src, "name") + "」#" + itoa(intOf(src, "id")) + "，刷新整点 " +
-			itoa(QuotaResetHour(src)) + ":00）"
+			strOf(src, "name") + "」#" + Itoa(intOf(src, "id")) + "，刷新整点 " +
+			Itoa(QuotaResetHour(src)) + ":00）"
 		passFail.ClientMessage = modelTxtFor(clientModel) +
 			"今日额度已用完，请稍后重试或明天再来"
 		*lastFail = passFail
@@ -66,7 +66,7 @@ func lastTriedKey(keys []map[string]any, passFail *AttemptResult) (string, strin
 		}
 	}
 	if last != nil {
-		who = "key#" + itoa(intOf(last, "id"))
+		who = "key#" + Itoa(intOf(last, "id"))
 		note = strings.TrimSpace(strOf(last, "note"))
 	}
 	return who, note

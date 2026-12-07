@@ -77,7 +77,7 @@ func NormalizeAliasMap(in map[string]string) (map[string]string, string) {
 			continue // 空别名 = 取消该模型的别名
 		}
 		if len([]rune(alias)) > AliasMaxLen {
-			return nil, "别名「" + alias + "」过长（上限 " + itoa(AliasMaxLen) + " 字符）"
+			return nil, "别名「" + alias + "」过长（上限 " + Itoa(AliasMaxLen) + " 字符）"
 		}
 		// 约束 1：别名不得含 "/"。档位前缀与族名前缀都靠 "/" 解析，
 		// 带斜杠的别名会在 SplitModelPrefix 里被当成前缀处理，永远命中不到源。

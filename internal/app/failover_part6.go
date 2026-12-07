@@ -87,7 +87,7 @@ func (a *App) publicFailMessage(fail *AttemptResult, clientModel string, stream 
 		return modelTxt + "请求参数不被上游接受（HTTP 400）。" +
 			"请检查 messages/tools 等字段结构，或联系管理员"
 	case fail.HTTP == 401 || fail.HTTP == 403:
-		return modelTxt + "当前渠道拒绝访问（HTTP " + itoa(fail.HTTP) + "），请联系管理员检查渠道配置"
+		return modelTxt + "当前渠道拒绝访问（HTTP " + Itoa(fail.HTTP) + "），请联系管理员检查渠道配置"
 	case fail.HTTP == 404:
 		return modelTxt + "在上游不存在（HTTP 404），请联系管理员"
 	case fail.HTTP == 413:
@@ -97,14 +97,14 @@ func (a *App) publicFailMessage(fail *AttemptResult, clientModel string, stream 
 		if sec < 1 {
 			sec = 60 // 上游没给 Retry-After：按一分钟窗口兜底
 		}
-		return modelTxt + "请求过于频繁，已触发限流，请约 " + itoa(sec) + " 秒后重试"
+		return modelTxt + "请求过于频繁，已触发限流，请约 " + Itoa(sec) + " 秒后重试"
 	case fail.HTTP >= 500:
-		return modelTxt + "服务暂时不可用（HTTP " + itoa(fail.HTTP) + "），请稍后重试"
+		return modelTxt + "服务暂时不可用（HTTP " + Itoa(fail.HTTP) + "），请稍后重试"
 	case fail.HTTP == 0:
 		return modelTxt + "网络异常或上游无响应，请稍后重试"
 	}
 	if fail.HTTP > 0 {
-		return modelTxt + "请求失败（HTTP " + itoa(fail.HTTP) + "），请稍后重试"
+		return modelTxt + "请求失败（HTTP " + Itoa(fail.HTTP) + "），请稍后重试"
 	}
 	return modelTxt + "请求失败，请稍后重试"
 }

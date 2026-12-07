@@ -39,7 +39,7 @@ func (a *App) TraeFetchRatesMap(c map[string]any, functions []string) TraeRatesR
 			continue
 		}
 		if res.HTTP < 200 || res.HTTP >= 300 {
-			errs = append(errs, "HTTP "+itoa(res.HTTP)+"（token 可能已过期）")
+			errs = append(errs, "HTTP "+Itoa(res.HTTP)+"（token 可能已过期）")
 			continue
 		}
 		var doc map[string]any

@@ -33,7 +33,7 @@ const userCacheTTL = 5 * time.Second
 //
 // 缓存只是加速层：未命中/被淘汰时回源，语义与 UserByID 完全一致。
 func (a *App) UserByIDCached(id int) (map[string]any, error) {
-	key := "user:" + itoa(id)
+	key := "user:" + Itoa(id)
 	if a.l1 != nil {
 		if v, ok := a.l1.get(key); ok {
 			if m, ok := v.(map[string]any); ok {

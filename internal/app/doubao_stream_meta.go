@@ -20,7 +20,7 @@ func (c *DoubaoStreamConverter) SSEError() string {
 			return "豆包上游拒绝请求（710020202）：会话失效或请求体超过 256KB"
 		}
 		if c.errCode != 0 {
-			return "豆包上游错误 " + itoa(c.errCode) + "：" + c.errMsg
+			return "豆包上游错误 " + Itoa(c.errCode) + "：" + c.errMsg
 		}
 		return "豆包上游错误：" + c.errMsg
 	}

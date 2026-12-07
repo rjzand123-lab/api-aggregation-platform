@@ -106,3 +106,4 @@ response.output_item.done             {item:{type:"function_call", arguments:"{.
 - 2026-12-07：`internal/app/response_part3.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
 - 2026-12-07：`internal/app/response_part2.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
 - 2026-12-07：`internal/app/response_part2.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
+- 2026-12-07（去重/拆分批）：本卡涉及的 `responses_stream*.go` / `responses_toolitems.go` / `response_part2.go` / `response_part3.go` 本轮仅发生「工具函数改调 `app.Itoa` / `app.TruncRunes` 等统一实现」的机械替换与注释订正；`handleDelta` 的 `toolDelta` 归并、`toolBaseIndex`(=10) 起编号、工具项并入 `response.completed.output` 三条不变式与代码一致。描述仍准确。

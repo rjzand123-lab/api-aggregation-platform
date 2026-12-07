@@ -18,10 +18,9 @@
 'use strict';
 
 window.ShopBuy = (() => {
-  /** 轻提示：错误走 App.flash，模块缺失时静默（不能因为提示模块挂了连坐购买） */
-  function apiErr(e) {
-    if (window.App && App.flash) App.flash((e && e.message) || '操作失败', true);
-  }
+  /** 轻提示：错误走 App.quietErr（common.js 公共实现，2026-12-07 重复代码自查）；
+      仍保留「App 缺失就静默」的判断——提示模块挂了不能连坐购买流程 */
+  const apiErr = e => { if (window.App && App.quietErr) App.quietErr(e); };
 
   /**
    * 处理一次购买点击

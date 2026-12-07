@@ -17,7 +17,7 @@ func ppmText(ppm int) string {
 	if ppm < 0 {
 		ppm = 0
 	}
-	return itoa(ppm/10000) + "." + pad2((ppm%10000)/100) + "%"
+	return Itoa(ppm/10000) + "." + pad2((ppm%10000)/100) + "%"
 }
 
 // refundCalcNote 给审核人看的口径说明
@@ -31,9 +31,9 @@ func pad2(n int) string {
 		n = 0
 	}
 	if n < 10 {
-		return "0" + itoa(n)
+		return "0" + Itoa(n)
 	}
-	return itoa(n)
+	return Itoa(n)
 }
 
 // fenYuan 分 → 「12.34」（只用于人读的文案，不参与任何计算）
@@ -41,5 +41,5 @@ func fenYuan(fen int) string {
 	if fen < 0 {
 		fen = 0
 	}
-	return itoa(fen/100) + "." + pad2(fen%100)
+	return Itoa(fen/100) + "." + pad2(fen%100)
 }

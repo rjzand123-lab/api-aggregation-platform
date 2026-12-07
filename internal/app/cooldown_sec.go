@@ -118,16 +118,16 @@ func (a *App) CreditCooldownSec(src map[string]any) int {
 // 精确倒计时由后台徽标按 Redis TTL 实时算。
 func cooldownWaitText(sec int) string {
 	if sec < 60 {
-		return itoa(sec) + " 秒"
+		return Itoa(sec) + " 秒"
 	}
 	if sec < 3600 {
-		return itoa(sec/60) + " 分钟"
+		return Itoa(sec/60) + " 分钟"
 	}
 	h := sec / 3600
 	if h >= 24 {
-		return itoa(h/24) + " 天"
+		return Itoa(h/24) + " 天"
 	}
-	return itoa(h) + " 小时"
+	return Itoa(h) + " 小时"
 }
 
 // clampCooldownInput 规范化「入参」的冷却秒数

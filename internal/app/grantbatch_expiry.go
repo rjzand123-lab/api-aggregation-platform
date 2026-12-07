@@ -122,7 +122,7 @@ func deductGrantedExpiryInTx(tx *mydb.Tx, userID int, amount float64, guard bool
 			"VALUES (?,?,?,?,?,?,?)",
 		userID, AuditTypeGrantExp, -roundTo(amount, 6), roundTo(floatOf(row, "balance"), 6),
 		roundTo(amount, 6),
-		truncateString("赠送到期："+FmtMoney(amount, 6)+" 元未使用额度失效（已从余额扣减）", 200),
+		TruncRunes("赠送到期："+FmtMoney(amount, 6)+" 元未使用额度失效（已从余额扣减）", 200),
 		"system"); err != nil {
 		return 0, err
 	}

@@ -76,7 +76,7 @@ func (a *App) QuotaCooldownSeconds(src map[string]any) int {
 func (a *App) QuotaCooldownMark(src map[string]any, keyID int) int {
 	sec := a.QuotaCooldownSeconds(src)
 	if keyID > 0 {
-		a.Redis.SetEX("qcd:"+itoa(keyID), sec, "1")
+		a.Redis.SetEX("qcd:"+Itoa(keyID), sec, "1")
 		// 同步记录建立时刻：quotaCooldownForAccount 要靠它判断「缓存积分
 		// 是不是冷却之后刷新的」，否则过期缓存会立刻把这条冷却清掉
 		// （见 quota_cooldown_stamp.go）。
@@ -118,7 +118,7 @@ func (a *App) LongRateLimitMark(src map[string]any, keyID int, retryAfter int) i
 		sec = 86400
 	}
 	if keyID > 0 {
-		a.Redis.SetEX("qcd:"+itoa(keyID), sec, "1")
+		a.Redis.SetEX("qcd:"+Itoa(keyID), sec, "1")
 		// 与 QuotaCooldownMark 同一口径：日级限流写 qcd 也要留建立时刻
 		a.QuotaCooldownMarkStamp(keyID, sec)
 	}
@@ -145,7 +145,7 @@ func (a *App) QuotaCooldownActive(keyID int) bool {
 	if a.Redis == nil {
 		return false
 	}
-	ttl, err := a.Redis.TTL("qcd:" + itoa(keyID))
+	ttl, err := a.Redis.TTL("qcd:" + Itoa(keyID))
 	if err != nil {
 		return false
 	}
@@ -157,7 +157,7 @@ func (a *App) QuotaCooldownRemaining(keyID int) int {
 	if keyID <= 0 || a.Redis == nil {
 		return 0
 	}
-	ttl, err := a.Redis.TTL("qcd:" + itoa(keyID))
+	ttl, err := a.Redis.TTL("qcd:" + Itoa(keyID))
 	if err != nil || ttl <= 0 {
 		return 0
 	}
@@ -169,5 +169,5 @@ func (a *App) QuotaCooldownClear(keyID int) {
 	if keyID <= 0 {
 		return
 	}
-	a.Redis.Del("qcd:" + itoa(keyID))
+	a.Redis.Del("qcd:" + Itoa(keyID))
 }

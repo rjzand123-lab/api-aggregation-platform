@@ -117,6 +117,3 @@ func (a *App) UsageDailyBackfill(days int) (int, error) {
 	}
 	return 0, nil
 }
-
-// itoa64 int64 转字符串
-func itoa64(v int64) string { return strconv.FormatInt(v, 10) }

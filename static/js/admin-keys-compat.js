@@ -18,54 +18,10 @@
 window.AdminKeyCompat = (() => {
   const T = App.esc;
 
-  // 可配置的语义（与后端 FieldSemantic 对齐）
-  const SEMANTICS = [
-    { key: 'thinking', label: '思考控制', tip: '客户端的 reasoning_effort / thinking / enable_thinking 等' },
-    { key: 'max_tokens', label: '输出上限', tip: 'max_tokens / max_completion_tokens 等三种写法' },
-    { key: 'stop', label: '停止词', tip: 'stop / stop_sequences' },
-  ];
-
-  const MODES = [
-    {
-      key: 'convert_only', label: '仅转换（默认）',
-      tip: '转换成上游认的形态；转不了就原样发送，由上游裁决（可能报错）',
-    },
-    {
-      key: 'ensure', label: '转换 + 保底',
-      tip: '先转换成上游认的形态；实在转不了就丢弃该字段，保证请求能跑通',
-    },
-    {
-      key: 'passthrough', label: '原样透传',
-      tip: '完全不转换，客户端发什么就发什么；上游报错原样回传',
-    },
-  ];
-
-  // 读取该密钥当前配置（后端 keys 接口已回传 compat）
-  function compatOf(k) {
-    const c = (k && k.compat) || {};
-    return { mode: c.mode || 'convert_only', fields: c.fields || {} };
-  }
-
-  // 下拉选项 HTML
-  function options(list, current) {
-    return list.map(o =>
-      `<option value="${o.key}"${o.key === current ? ' selected' : ''} title="${T(o.tip)}">${T(o.label)}</option>`
-    ).join('');
-  }
-
-  // 逐字段覆盖行：留空表示「跟随总开关」
-  function fieldRows(fields) {
-    return SEMANTICS.map(s => `
-      <tr>
-        <td title="${T(s.tip)}">${T(s.label)}</td>
-        <td>
-          <select name="f_${s.key}">
-            <option value=""${!fields[s.key] ? ' selected' : ''}>跟随总开关</option>
-            ${options(MODES, fields[s.key] || '')}
-          </select>
-        </td>
-      </tr>`).join('');
-  }
+  /* 语义表、策略表、逐字段行、徽标都在 key-compat-ui.js（2026-12-07 重复代码自查：
+     本文件与用户端 user-keys-compat.js 原各有一份逐字相同的实现，差异只有
+     对外对象名与提交接口）。该文件在本页先于本文件加载。 */
+  const { SEMANTICS, MODES, compatOf, options, fieldRows, badge } = window.KeyCompatUI;
 
   function open(k) {
     const cur = compatOf(k);
@@ -119,19 +75,6 @@ window.AdminKeyCompat = (() => {
     });
   }
 
-  // 列表里那一行的简短展示
-  function badge(k) {
-    const c = compatOf(k);
-    const n = Object.keys(c.fields || {}).length;
-    const tip = n > 0 ? `总策略 + ${n} 个字段单独覆盖` : '全部字段按此策略处理';
-    if (c.mode === 'passthrough') {
-      return `<span class="badge off" title="${T(tip)}">透传</span>`;
-    }
-    if (c.mode === 'ensure') {
-      return `<span class="badge on" title="${T(tip)}">转换+保底</span>`;
-    }
-    return `<span class="badge mid" title="${T(tip)}">仅转换</span>`;
-  }
-
+  // 列表里那一行的简短展示：badge 来自 key-compat-ui.js
   return { open, badge };
 })();

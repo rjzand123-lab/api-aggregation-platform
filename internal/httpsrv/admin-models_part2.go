@@ -2,6 +2,7 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -70,7 +71,7 @@ func (s *Server) modelPriceStats() (map[string]any, map[string]int) {
 func (s *Server) adminModelToggle(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
 	name := strings.TrimSpace(strOf(body, "model_name"))
-	status := boolToIntVal(body["status"])
+	status := app.BoolToIntVal(body["status"])
 	if name == "" {
 		apiErr(w, "模型名不能为空", 400)
 		return
@@ -107,7 +108,7 @@ func (s *Server) adminModelSave(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "模型名不能为空", 400)
 		return
 	}
-	isFree := boolToIntVal(body["is_free"])
+	isFree := app.BoolToIntVal(body["is_free"])
 	codingRef := appInt(body, "coding_ref")
 	if codingRef < 0 {
 		codingRef = 0
@@ -115,7 +116,7 @@ func (s *Server) adminModelSave(w http.ResponseWriter, r *http.Request) {
 	if codingRef > 100 {
 		codingRef = 100
 	}
-	manual := boolToIntVal(body["coding_manual"])
+	manual := app.BoolToIntVal(body["coding_manual"])
 	// capabilities JSON：vision/coding
 	caps := map[string]any{}
 	if v, ok := body["capabilities"]; ok {

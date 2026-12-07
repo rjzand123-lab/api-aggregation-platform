@@ -1,4 +1,6 @@
 // 每分钟请求限速（主动限流，保护本站）。
+// 豁免：205 行（200 目标线之上，240 死线之下）。原因：RPMLevelDefault / RPMLimitFor / RPMExceeded / rpmExceededOnly / rpmHit 是同一套「账号维度 + IP 维度共用等级阈值」的限速实现，计数键格式与阈值来源必须同处一处。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // ## 与「上游限流应对」的区别（需求方明确强调，勿混淆）
 //
@@ -95,7 +97,7 @@ func (a *App) RPMLevelDefault(level int) int {
 	if a.DB == nil || a.l1 == nil {
 		return def
 	}
-	return a.SettingInt(SettingRPMLevelPrefix+itoa(level), def)
+	return a.SettingInt(SettingRPMLevelPrefix+Itoa(level), def)
 }
 
 // RPMLimitFor 本次请求实际生效的每分钟上限（-1 = 不限）
@@ -138,7 +140,7 @@ func (a *App) RPMExceeded(c *Client, clientIP string) int {
 		return 0 // 不限
 	}
 	minute := a.Now().Format("200601021504")
-	keyCKey := "rpm:key:" + itoa(c.KeyID)
+	keyCKey := "rpm:key:" + Itoa(c.KeyID)
 	ipCKey := ""
 	if clientIP != "" {
 		ipCKey = "rpm:ip:" + clientIP

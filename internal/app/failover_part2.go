@@ -149,7 +149,7 @@ func (a *App) fallbackChain(ctx context.Context, src, body map[string]any, strea
 	// ② 多备源遍历
 	if sessionLocked {
 		log.Printf("会话锁定: key=%d src=%d fp=%s 主源失败且已锁定账号，跳过备源（不换账号）",
-			bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8))
+			bctx.ClientKeyID, bctx.SourceID, TruncRunes(bctx.Fingerprint, 8))
 		return nil
 	}
 	if r := a.tryBackups(ctx, src, body, stream, clientModel, client, tierHint, bctx, lastFail); r != nil {

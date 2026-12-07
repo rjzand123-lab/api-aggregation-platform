@@ -39,7 +39,7 @@
 <script src="/static/js/sidebar-data.js?v=8ad00aca"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
-<script src="/static/js/common.js?v=9e30b11d"></script>
+<script src="/static/js/common.js?v=245f4887"></script>
 <script src="/static/js/common-modal.js?v=91a1c269"></script>
 <script src="/static/js/common-theme.js?v=b7c628c4"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
@@ -47,18 +47,23 @@
 <!-- 商品分片：按依赖顺序加载，顺序不可调换。
      util 先（另两个模块在顶层立即解构它的工具，晚一步就整块抛 TypeError），
      然后 form / list 各自独立，最后由 admin-products.js 主控调度。 -->
-<script src="/static/js/admin-products-util.js?v=9fe40785"></script>
+<script src="/static/js/admin-products-util.js?v=668219d6"></script>
 <!-- 定价换算纯函数：前后台共用同一套公式，避免两边算出的结果漂移 -->
-<script src="/static/js/plan-pricing-quota.js?v=e79a86fe"></script>
-<script src="/static/js/plan-pricing.js?v=52c49f42"></script>
+<script src="/static/js/plan-pricing-quota.js?v=8633831c"></script>
+<script src="/static/js/plan-pricing.js?v=d0c2b66f"></script>
 <!-- 售价 ↔ token 自动换算控件 -->
-<script src="/static/js/admin-products-plan-calc.js?v=45270f06"></script>
-<script src="/static/js/admin-products-form.js?v=8df6e90d"></script>
+<script src="/static/js/admin-products-plan-calc.js?v=4dc29deb"></script>
+<!-- 弹窗提交（校验 + 请求体组装 + POST product_save）。
+     2026-12-07 从 admin-products-form.js 拆出（原 218 行）：提交侧规则
+     与后端 ValidateProductPrice 一一对应，集中一处才好核对。
+     须先于 admin-products-form.js 加载。 -->
+<script src="/static/js/admin-products-form-submit.js?v=4c4704dc"></script>
+<script src="/static/js/admin-products-form.js?v=b03ac7c8"></script>
 <script src="/static/js/admin-products-list.js?v=2cf677a5"></script>
 <script src="/static/js/admin-products-bulk.js?v=6c028dc6"></script>
 <script src="/static/js/admin-products.js?v=10f4ce97"></script>
 <script src="/static/js/debug-overlay-css.js?v=9c7d60a6"></script>
-<script src="/static/js/debug-overlay-render.js?v=d0472950"></script>
+<script src="/static/js/debug-overlay-render.js?v=815a6f87"></script>
 <script src="/static/js/debug-overlay-net.js?v=27265685"></script>
 <script src="/static/js/debug-overlay.js?v=f156d3e7"></script>
 <script src="/static/js/table-scroll.js?v=2a91b53d"></script>

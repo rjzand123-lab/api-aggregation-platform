@@ -53,7 +53,7 @@ func (a *App) SourcesForUser(userID *int) []map[string]any {
 	if userID == nil {
 		out := make([]map[string]any, 0, len(all))
 		for _, s := range all {
-			if intPtrOf(s, "user_id") == nil {
+			if IntPtrOf(s, "user_id") == nil {
 				out = append(out, s)
 			}
 		}
@@ -62,7 +62,7 @@ func (a *App) SourcesForUser(userID *int) []map[string]any {
 	own := make([]map[string]any, 0, 4)
 	global := make([]map[string]any, 0, len(all))
 	for _, s := range all {
-		suid := intPtrOf(s, "user_id")
+		suid := IntPtrOf(s, "user_id")
 		if suid != nil && *suid == *userID {
 			own = append(own, s)
 		} else if suid == nil {
@@ -133,7 +133,7 @@ func SourceSupports(src map[string]any, model string) bool {
 // 调用方只关心「这个源能不能用」，不必关心反代是怎么算出来的。
 func (a *App) SourceRouteAllowed(keyType *int, src map[string]any, userID *int, tierMask *int) bool {
 	// 用户自有/赞助绑定的源：不看档位，绑上即用
-	suid := intPtrOf(src, "user_id")
+	suid := IntPtrOf(src, "user_id")
 	if suid != nil && userID != nil && *suid == *userID {
 		return true
 	}
@@ -171,7 +171,7 @@ func (a *App) userRelayAllowed(userID *int) bool {
 //
 // 传参则每次请求实时算，额度失效当次即回落。
 func (a *App) SourceRouteAllowedRelay(keyType *int, src map[string]any, userID *int, tierMask *int, relayAllowed bool) bool {
-	suid := intPtrOf(src, "user_id")
+	suid := IntPtrOf(src, "user_id")
 	if suid != nil && userID != nil && *suid == *userID {
 		return true
 	}

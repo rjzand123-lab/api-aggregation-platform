@@ -90,7 +90,7 @@ func userNoticeAckHandler(s *Server, w http.ResponseWriter, r *http.Request, _ s
 		UserID:   uid,
 		NoticeID: noticeID,
 		Version:  strOf(body, "version"),
-		Scene:    truncRunes(strOf(body, "scene"), noticeSceneMax),
+		Scene:    app.TruncRunesEllipsis(strOf(body, "scene"), noticeSceneMax),
 		IP:       clientIP(r),
 	}
 	if err := s.App.RecordNoticeAck(ack, uaHash(r), dwell); err != nil {

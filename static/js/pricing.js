@@ -40,11 +40,8 @@
 
 /* ---------- ② 数据渲染 ---------- */
 (function () {
-  var esc = function (s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  };
+  // 转义用 base-util.js（2026-12-07 重复代码自查）：本页不加载 common.js
+  var esc = BaseUtil.esc;
 
   /* 价格口径为「元 / 每百万 token」：常见值 0.02 ~ 60，
      按量级保留有效位并去掉多余的 0。 */
@@ -59,10 +56,8 @@
     return n.toFixed(2);
   }
 
-  function setNum(id, val) {
-    var el = document.getElementById(id);
-    if (el) el.textContent = val;
-  }
+  // 同上：数据条写数字也是公共实现
+  var setNum = BaseUtil.setNum;
 
   /* 模型清单：药丸云。渠道数取自 count 字段——
      接口只返回 id/count（不返回渠道名与上游别名，2026-12-07 安全收敛），

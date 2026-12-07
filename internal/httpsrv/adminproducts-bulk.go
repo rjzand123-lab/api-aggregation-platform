@@ -8,7 +8,10 @@
 // 这里只负责业务参数校验与错误文案；SQL 全部参数化。
 package httpsrv
 
-import "net/http"
+import (
+"net/http"
+	"aiapigo/internal/app"
+)
 
 // productBulkMax 单次批量调整的数量上限
 //
@@ -44,7 +47,7 @@ func (s *Server) adminProductStockBulk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if amount > productBulkMax {
-		apiErr(w, "单次批量调整不能超过 "+itoa(productBulkMax), 400)
+		apiErr(w, "单次批量调整不能超过 "+app.Itoa(productBulkMax), 400)
 		return
 	}
 	var (

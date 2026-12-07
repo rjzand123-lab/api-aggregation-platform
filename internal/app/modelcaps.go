@@ -34,14 +34,14 @@ type ModelCaps struct {
 
 // capsFromCache 读某源的能力缓存（Redis 优先，其次临时文件；与 PHP _probe_read_cache 一致）
 func (a *App) capsFromCache(sourceID int) map[string]ModelCaps {
-	key := "caps:" + itoa(sourceID)
+	key := "caps:" + Itoa(sourceID)
 	if raw, err := a.Redis.Get(key); err == nil && raw != "" {
 		var m map[string]ModelCaps
 		if json.Unmarshal([]byte(raw), &m) == nil {
 			return m
 		}
 	}
-	file := filepath.Join(os.TempDir(), "aiapi_caps_"+itoa(sourceID)+".json")
+	file := filepath.Join(os.TempDir(), "aiapi_caps_"+Itoa(sourceID)+".json")
 	fi, err := os.Stat(file)
 	if err != nil {
 		return nil
@@ -68,7 +68,7 @@ func (a *App) capsFromCache(sourceID int) map[string]ModelCaps {
 // 旧实现只读不写，导致 Go 独立运行时（PHP 停止后）能力缓存永远为空，
 // /v1/models 的 capabilities 字段退化成只有 vision 一个键。
 func (a *App) SourceCaps(sourceID int) map[string]ModelCaps {
-	if v, ok := a.l1.get("caps:" + itoa(sourceID)); ok {
+	if v, ok := a.l1.get("caps:" + Itoa(sourceID)); ok {
 		if m, ok := v.(map[string]ModelCaps); ok {
 			return m
 		}
@@ -78,14 +78,14 @@ func (a *App) SourceCaps(sourceID int) map[string]ModelCaps {
 		// 注意：缓存缺失（nil）绝不写入 L1。否则一次「缓存恰好过期」的读取
 		// 会把「无能力信息」钉死 30 秒，而 PHP 侧读取时可能已刷新出数据，
 		// 两边表现不一致（实测过：Go 11 个模型 vs PHP 17 个）。
-		a.l1.set("caps:"+itoa(sourceID), m, 30*time.Second)
+		a.l1.set("caps:"+Itoa(sourceID), m, 30*time.Second)
 		return m
 	}
 
 	// 缓存缺失：探测上游并写回（与 PHP 行为一致，这是 Go 独立运行的关键）
 	m = a.probeAndCacheCaps(sourceID)
 	if m != nil {
-		a.l1.set("caps:"+itoa(sourceID), m, 30*time.Second)
+		a.l1.set("caps:"+Itoa(sourceID), m, 30*time.Second)
 	}
 	return m
 }
@@ -95,9 +95,9 @@ func (a *App) SourceCaps(sourceID int) map[string]ModelCaps {
 // 临时文件 + Redis 都写，与 PHP 共享同一份缓存，保证两边读到相同数据。
 // Redis 不可用时只写临时文件（PHP 也是 try/catch 不阻断）。
 func (a *App) capsWriteCache(sourceID int, caps map[string]ModelCaps) {
-	key := "caps:" + itoa(sourceID)
+	key := "caps:" + Itoa(sourceID)
 	if raw, err := json.Marshal(caps); err == nil {
-		file := filepath.Join(os.TempDir(), "aiapi_caps_"+itoa(sourceID)+".json")
+		file := filepath.Join(os.TempDir(), "aiapi_caps_"+Itoa(sourceID)+".json")
 		if werr := os.WriteFile(file, raw, 0644); werr != nil {
 			// 不阻断：缓存写失败只影响本次，下次仍会尝试
 			return

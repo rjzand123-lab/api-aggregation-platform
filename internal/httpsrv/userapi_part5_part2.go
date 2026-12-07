@@ -1,4 +1,6 @@
 // 本文件由 userapi_part5.go 按职责拆分而来（原文件超 200 行硬上限）。
+// 豁免：220 行（200 目标线之上，240 死线之下）。原因：key_toggle / key_compat_set / key_delete / key_tiers_update 四个分支同属「用户改自己 client_keys 行」这一件事：每个分支都要先做同一段归属校验（SELECT id FROM client_keys WHERE id=? AND user_id=?）再改库再 CacheClear("keys")；拆开就要把这条校验与缓存失效规则复制或一路传参。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 package httpsrv
 
 import (
@@ -34,7 +36,7 @@ func (s *Server) userKeysKeyToggle(w http.ResponseWriter, r *http.Request, route
 	case "key_rep_toggle":
 		col, val = "rep_detect", appInt(body, "value")
 	case "key_prefer_toggle":
-		p := defaultStr(strOf(body, "value"), "chat")
+		p := app.OrDefault(strOf(body, "value"), "chat")
 		if p != "chat" && p != "coding" {
 			apiErr(w, "prefer 取值必须是 chat 或 coding", 400)
 			return
@@ -179,7 +181,7 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 			keyType = app.KEYTypeRelay
 		}
 		// 非 6：保持上面按掩码推导的结果，忽略客户端给的具体值
-	} else if curType := nullableInt(row, "key_type"); curType != nil && *curType == app.KEYTypeRelay {
+	} else if curType := app.IntPtrOf(row, "key_type"); curType != nil && *curType == app.KEYTypeRelay {
 		keyType = app.KEYTypeRelay
 	}
 	// 档位锁定开关（2026-11-26）：不传则保持原值，传了按 0/1 写入。

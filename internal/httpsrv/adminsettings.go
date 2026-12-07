@@ -128,10 +128,10 @@ func (s *Server) adminSettingsExtQualitySet(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		if n < spec.Min || n > spec.Max {
-			apiErr(w, spec.Label+"：取值需在 "+itoa(spec.Min)+"~"+itoa(spec.Max)+" 之间", 400)
+			apiErr(w, spec.Label+"：取值需在 "+app.Itoa(spec.Min)+"~"+app.Itoa(spec.Max)+" 之间", 400)
 			return
 		}
-		if err := s.App.SettingPut(spec.Key, itoa(n)); err != nil {
+		if err := s.App.SettingPut(spec.Key, app.Itoa(n)); err != nil {
 			apiErr(w, "保存失败", 500)
 			return
 		}
@@ -167,8 +167,8 @@ func (s *Server) adminSettingsExtPayloadSettings(w http.ResponseWriter, r *http.
 // adminSettingsExtPayloadSet payload_set 路由分支（从 adminSettingsExt 拆出）
 func (s *Server) adminSettingsExtPayloadSet(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
-	on := boolToIntVal(body["enabled"])
-	if err := s.App.SettingPut("payload_log", itoa(on)); err != nil {
+	on := app.BoolToIntVal(body["enabled"])
+	if err := s.App.SettingPut("payload_log", app.Itoa(on)); err != nil {
 		apiErr(w, "保存失败", 500)
 		return
 	}

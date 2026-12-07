@@ -1,4 +1,6 @@
 // 内容指纹：system + 首条 user（+ 首条 assistant 若有）的哈希。
+// 豁免：215 行（200 目标线之上，240 死线之下）。原因：contentFingerprint 是单个 149 行纯函数（规范化 messages → 取 system/首条 user/首条 assistant → 拼哈希），isEmptyAssistant 与 contentText 只被它调用；拆函数只会得到按行数切开的半截流程。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 从 sessionfingerprint.go 拆出（原文件超 240 行死线）。
 //

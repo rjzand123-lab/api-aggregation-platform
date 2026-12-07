@@ -45,7 +45,7 @@ func (a *App) TraeCheckinStatus(cred map[string]any, accountKey ...string) (map[
 	if code != 0 {
 		msg := strOf(j, "message")
 		if msg == "" {
-			msg = "业务码 " + itoa(code)
+			msg = "业务码 " + Itoa(code)
 		}
 		return nil, errString("签到状态查询失败：" + msg + "（token 可能已过期，请重新上传凭据）")
 	}

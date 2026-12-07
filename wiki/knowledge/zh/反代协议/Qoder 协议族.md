@@ -52,3 +52,7 @@ Qoder（阿里 Qoder CN）有**两套平面不能混**：推理平面 `gateway.q
 ## 关联
 
 - 流式管道边界与凭据脱敏：见《流式管道边界与凭据脱敏》
+
+## 复核记录
+
+- 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。

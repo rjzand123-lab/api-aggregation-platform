@@ -61,10 +61,10 @@ func (a *App) fillNoKeyFailMessage(keys []map[string]any, clientModel string,
 	// 按 503 则会认为「服务挂了」直接报错给用户。
 	passFail.HTTP = 429
 	passFail.Error = "源内密钥均暂不可用（" + strings.Join(why, " + ") + "），约 " +
-		itoa(passFail.RetryAfter) + " 秒后自动重试"
+		Itoa(passFail.RetryAfter) + " 秒后自动重试"
 	// 对外文案：只说要等多久，不提「密钥/积分/降级」这些内部状态
 	passFail.ClientMessage = modelTxtFor(clientModel) +
-		"请求过于频繁，请约 " + itoa(maxInt(1, passFail.RetryAfter)) + " 秒后重试"
+		"请求过于频繁，请约 " + Itoa(maxInt(1, passFail.RetryAfter)) + " 秒后重试"
 	*lastFail = passFail
 }
 
@@ -75,7 +75,7 @@ func (a *App) buildRoundFailMessage(src, body map[string]any, keys []map[string]
 	who, note := lastTriedKey(keys, passFail)
 	skipTxt := ""
 	if st.skipCnt > 0 {
-		skipTxt = "，" + itoa(st.skipCnt) + " 个已降级跳过"
+		skipTxt = "，" + Itoa(st.skipCnt) + " 个已降级跳过"
 	}
 	hint := UpstreamFailHint(string(passFail.Body))
 	detail := ""
@@ -91,12 +91,12 @@ func (a *App) buildRoundFailMessage(src, body map[string]any, keys []map[string]
 	reason := strings.TrimSpace(passFail.Error)
 	if reason == "" {
 		if passFail.HTTP > 0 {
-			reason = "上游返回 HTTP " + itoa(passFail.HTTP)
+			reason = "上游返回 HTTP " + Itoa(passFail.HTTP)
 		} else {
 			reason = "上游请求失败"
 		}
 	}
-	passFail.Error = "源内 " + itoa(tried) + " 个密钥均失败" + skipTxt +
+	passFail.Error = "源内 " + Itoa(tried) + " 个密钥均失败" + skipTxt +
 		"，最后尝试 " + who + "（" + note + "）：" + where + reason + detail
 
 	// 对外文案：**不暴露**源名/源id/密钥id/上游真实模型名。
@@ -178,7 +178,7 @@ func failWhere(src, body map[string]any) string {
 	if name := strings.TrimSpace(strOf(src, "name")); name != "" {
 		where = "源「" + name + "」"
 		if sid := intOf(src, "id"); sid > 0 {
-			where += "#" + itoa(sid)
+			where += "#" + Itoa(sid)
 		}
 		where += " "
 	}

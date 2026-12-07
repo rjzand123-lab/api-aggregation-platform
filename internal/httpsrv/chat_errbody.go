@@ -9,6 +9,7 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"encoding/json"
 	"strings"
 )
@@ -32,10 +33,10 @@ func upstreamRawError(body []byte) string {
 	var doc map[string]any
 	if json.Unmarshal(body, &doc) == nil {
 		if msg := digErrorText(doc, 0); msg != "" {
-			return truncRunes(msg, 300)
+			return app.TruncRunesEllipsis(msg, 300)
 		}
 	}
-	return truncRunes(s, 300)
+	return app.TruncRunesEllipsis(s, 300)
 }
 
 // digErrorText 递归在错误信封里找可读文案（最多下探 3 层，防御异常深嵌）
@@ -75,13 +76,4 @@ func digErrorText(m map[string]any, depth int) string {
 		}
 	}
 	return ""
-}
-
-// truncRunes 按字符截断（不切坏多字节）
-func truncRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
 }

@@ -110,7 +110,7 @@ func (a *App) GrantBatchAdd(userID int, amount float64, source, remark string, e
 		`INSERT INTO user_grant_batches (user_id, amount, remain, source, remark, created_at, expire_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		userID, roundTo(amount, 6), roundTo(amount, 6),
-		truncateString(source, 32), truncateString(remark, 200),
+		TruncRunes(source, 32), TruncRunes(remark, 200),
 		now.Format("2006-01-02 15:04:05"), expire)
 
 	// 单一过期时间字段仍需维护：用户端「赠送余额到期时间」展示读的是它。

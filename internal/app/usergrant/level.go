@@ -16,6 +16,8 @@
 // 这样「打折」是对「买不到的东西」的补偿，而不是全站普降。
 package usergrant
 
+import "strconv"
+
 // levelFactors 等级 → 价格系数（索引即 level，越界回落到 1.0）
 //
 // **2026-11-27 全部改为 1.0：等级折扣体系已废弃。**
@@ -81,28 +83,11 @@ func factorLabel(f float64) string {
 	return formatF(v) + "折"
 }
 
-// itoaF 整数转字符串（避免为此引入 strconv 依赖）
-func itoaF(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [12]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
-}
+// itoaF 整数转字符串
+//
+// 直接用标准库而不是手写取模循环：本包与 internal/app 是「app → usergrant」
+// 的依赖方向，不能反向 import app 去用 app.Itoa，标准库才是这里的唯一来源。
+func itoaF(n int) string { return strconv.Itoa(n) }
 
 // formatF 一位小数格式化（如 6.5）
 func formatF(v float64) string {

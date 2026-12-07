@@ -62,7 +62,7 @@ func (a *App) PayRefundReview(id int64, approve bool, amountFen int, auditor, re
 	if r.Status != RefundStatusPending {
 		return nil, payUserErr("该申请已处理（当前：" + refundStatusText(r.Status) + "），不能重复审核")
 	}
-	remark = truncRunes(strings.TrimSpace(remark), 500)
+	remark = TruncRunes(strings.TrimSpace(remark), 500)
 	if strings.TrimSpace(auditor) == "" {
 		auditor = "admin"
 	}

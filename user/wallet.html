@@ -38,13 +38,13 @@
 <script src="/static/js/sidebar-data.js?v=8ad00aca"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
-<script src="/static/js/common.js?v=9e30b11d"></script>
+<script src="/static/js/common.js?v=245f4887"></script>
 <script src="/static/js/common-modal.js?v=91a1c269"></script>
 <script src="/static/js/common-theme.js?v=b7c628c4"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
 <!-- WalletCtx 必须最先加载：下面的 -checkin / -redeem / -dialogs 片段
      会在顶层立即解构它，晚一步就整块抛 TypeError（签到卡死、卡密消失）。 -->
-<script src="/static/js/user-wallet-ctx.js?v=6b7c6b3e"></script>
+<script src="/static/js/user-wallet-ctx.js?v=4c7b4ad3"></script>
 <script src="/static/js/user-common.js?v=e6b09b9b"></script>
 <script src="/static/js/user-wallet-grants.js?v=6d36fa90"></script>
 <script src="/static/js/user-wallet-spend-tiers.js?v=53cb2f21"></script>
@@ -54,7 +54,12 @@
 <!-- 购买商品（2026-12-03）：主脚本只负责「有哪些商品、买哪个」，
      下单后的支付弹窗与到账轮询在 user-wallet-shop-pay.js。
      两个都须先于 user-wallet.js 加载：主控会在渲染时读 window.WalletShop.card()。 -->
-<script src="/static/js/user-wallet.js?v=e9d0c13b"></script>
+<!-- 流水行 HTML + 赠送/充值标注（纯函数，挂到 WalletCtx.logRow）。
+     2026-12-07 从 user-wallet.js 拆出（原 218 行）：格式化逻辑与
+     「取数 → 装配卡片 → 分页」是两件事，且被当天明细弹窗跨页复用。
+     须先于 user-wallet.js 与 user-wallet-dialogs.js 加载。 -->
+<script src="/static/js/user-wallet-log.js?v=fde2c899"></script>
+<script src="/static/js/user-wallet.js?v=5a28a123"></script>
 <script src="/static/js/user-wallet-dialogs.js?v=dbe206fe"></script>
 <script src="/static/js/table-scroll.js?v=2a91b53d"></script>
 </body>

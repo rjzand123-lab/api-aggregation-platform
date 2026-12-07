@@ -36,7 +36,7 @@ func readUploadOrRaw(r *http.Request, maxBytes int64) (data []byte, fileName str
 		if ferr == nil {
 			defer f.Close()
 			if hdr.Size > maxBytes {
-				return nil, "", "文件过大（上限 " + itoa(int(maxBytes>>20)) + "MB）"
+				return nil, "", "文件过大（上限 " + app.Itoa(int(maxBytes>>20)) + "MB）"
 			}
 			b, rerr := io.ReadAll(io.LimitReader(f, maxBytes))
 			if rerr != nil {

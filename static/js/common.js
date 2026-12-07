@@ -76,6 +76,18 @@ const App = (() => {
   }
 
   /**
+   * 「一句话错误提示」：把异常压成提示条文案，不弹详情。
+   *
+   * 为什么要有它：管理端内容/公告、用户端购买三处都写着同一行
+   * `App.flash((e && e.message) || '操作失败', true)`（2026-12-07 重复代码自查）。
+   * 这三处的语义就是「操作失败，告诉用户原因」——不需要 admin-common.js 那个
+   * 带调试详情的 apiErr（它要打控制台、要弹可展开的详情框）。
+   */
+  function quietErr(e) {
+    flash((e && e.message) || '操作失败', true);
+  }
+
+  /**
    * 从 model_meta.effort_json（或已解析对象）取出该模型支持的思考档位（原生写法）。
    * 返回 [] 表示未声明/不支持思考；后台与用户端共用同一套展示口径。
    */
@@ -135,6 +147,22 @@ const App = (() => {
   // 与后端 internal/app/tiers.go 的 TierName 逐字一致。
   const TIERS = ['初级', '中级', '高级', '最高', '最高（反代）'];
 
+  /**
+   * 公告级别 → 中文名与样式类。
+   *
+   * 为什么放这里：用户端「通知铃铛」与「公告横幅」是同一份数据的两处展示，
+   * 各自抄了一份逐字相同的 switch（2026-12-07 重复代码自查）。两处若漂移，
+   * 同一条公告在铃铛里叫「重要」、在横幅里叫「通知」——用户会以为看到两条。
+   * 两个消费者都由 common-theme.js 注入，而注入前 common.js 必然已加载。
+   */
+  function levelMeta(level) {
+    switch (level) {
+      case 'important': return { name: '重要', cls: 'is-important' };
+      case 'warn':      return { name: '警告', cls: 'is-warn' };
+      default:          return { name: '通知', cls: 'is-info' };
+    }
+  }
+
   // 弹层组件已拆到 common-modal.js（2026-11-28）。
   //
   // 这里先给占位实现，是为了让「common.js 之后、common-modal.js 之前」
@@ -154,7 +182,7 @@ const App = (() => {
   }
 
   return {
-    esc, arr, jsonObj, genKey, copyText, flash, effortOpts, LEVELS, KEY_TYPES, TIERS,
+    esc, arr, jsonObj, genKey, copyText, flash, quietErr, effortOpts, levelMeta, LEVELS, KEY_TYPES, TIERS,
     mountModal,
     // 用 getter 包一层：调用时取当时已注入的实现，保证加载顺序不影响行为
     get modal() { return modalImpl; },

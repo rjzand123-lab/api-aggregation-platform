@@ -66,7 +66,7 @@ func (a *App) ProbeThinkCapability(src map[string]any, model string) (ThinkCapab
 	defRes := a.thinkProbeOnce(upURL, headers, base)
 	if defRes == nil || defRes.HTTP < 200 || defRes.HTTP >= 300 {
 		if defRes != nil {
-			return ThinkCapability{}, "基础探测失败 HTTP " + itoa(defRes.HTTP)
+			return ThinkCapability{}, "基础探测失败 HTTP " + Itoa(defRes.HTTP)
 		}
 		return ThinkCapability{}, "基础探测失败（无响应）"
 	}

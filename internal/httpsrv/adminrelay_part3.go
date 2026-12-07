@@ -149,6 +149,6 @@ func (s *Server) adminRelayTraeRates(w http.ResponseWriter, r *http.Request, own
 		"count":   len(res.Map),
 		"rates":   res.Map,
 		"url":     res.URL,
-		"message": "已获取 " + itoa(len(res.Map)) + " 个模型的倍率（×0 表示当前免费，越低越便宜）",
+		"message": "已获取 " + app.Itoa(len(res.Map)) + " 个模型的倍率（×0 表示当前免费，越低越便宜）",
 	})
 }

@@ -40,7 +40,7 @@ package app
 import "log"
 
 // quotaCooldownStampKey 额度冷却建立时刻的 Redis 键
-func quotaCooldownStampKey(keyID int) string { return "qcd_at:" + itoa(keyID) }
+func quotaCooldownStampKey(keyID int) string { return "qcd_at:" + Itoa(keyID) }
 
 // QuotaCooldownMarkStamp 记录额度冷却的建立时刻
 //
@@ -53,7 +53,7 @@ func (a *App) QuotaCooldownMarkStamp(keyID, sec int) {
 	if sec < 1 {
 		sec = 1
 	}
-	a.Redis.SetEX(quotaCooldownStampKey(keyID), sec, itoa(int(a.Now().Unix())))
+	a.Redis.SetEX(quotaCooldownStampKey(keyID), sec, Itoa(int(a.Now().Unix())))
 }
 
 // QuotaCooldownMarkedAt 该密钥额度冷却的建立时刻（unix 秒，0 = 无标记）

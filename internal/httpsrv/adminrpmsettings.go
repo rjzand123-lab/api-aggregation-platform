@@ -85,7 +85,7 @@ func (s *Server) adminSettingsRPMSet(w http.ResponseWriter, r *http.Request) {
 
 	saved := make(map[string]any, len(pending))
 	for key, n := range pending {
-		if err := s.App.SettingPut(key, itoa(n)); err != nil {
+		if err := s.App.SettingPut(key, app.Itoa(n)); err != nil {
 			apiErr(w, "保存失败", 500)
 			return
 		}

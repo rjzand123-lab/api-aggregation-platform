@@ -50,8 +50,9 @@ const RelayDevice = (() => {
       <p class="hint" id="relay-device-count"></p>
     </div>`;
 
-  /** 设备码流程不需要额外操作区（凭据框在面板壳里共享） */
-  const opsHtml = () => '';
+  /** 设备码流程不需要额外操作区（凭据框在面板壳里共享）：
+      占位实现来自 source-modal-relay-ops.js 的 RelayOps.emptyOps */
+  const opsHtml = RelayOps.emptyOps;
 
   /** 停止全部定时器（切协议 / 授权完成 / 关闭弹窗 / 出错时都必须调用） */
   function stop() {

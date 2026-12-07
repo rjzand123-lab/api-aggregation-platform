@@ -134,7 +134,7 @@ func (a *App) flushPartExhaustDivergence() {
 	// 读走 SettingGet（5s 缓存），写走 SettingPut（写后立即失效 L1）。
 	cur := parseLooseInt64(a.SettingGet(SettingKeyPartExhaustCount, "0"))
 	next := addClampNonNeg(cur, n)
-	if err := a.SettingPut(SettingKeyPartExhaustCount, itoa64(next)); err != nil {
+	if err := a.SettingPut(SettingKeyPartExhaustCount, Itoa64(next)); err != nil {
 		partExhaustDiverge.Add(n) // 写失败放回，下一轮重试
 		log.Printf("[grant-policy] 口径分歧计数落库失败（%d 次暂存内存，下轮重试）: %v", n, err)
 		return

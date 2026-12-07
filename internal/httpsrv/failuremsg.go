@@ -25,7 +25,7 @@ func failureLogMessage(at *app.AttemptResult, code int) string {
 		logMsg = strings.TrimSpace(string(at.Body))
 	}
 	if logMsg == "" {
-		logMsg = "上游返回 HTTP " + itoa(code)
+		logMsg = "上游返回 HTTP " + app.Itoa(code)
 	}
 	if at.UpstreamCode != "" {
 		logMsg = "上游业务码 " + at.UpstreamCode + "：" + logMsg

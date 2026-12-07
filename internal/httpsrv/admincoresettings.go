@@ -1,4 +1,6 @@
 // 管理端系统设置路由：注册/会话/营销/命名/路由/自用模式/调试开关。
+// 豁免：205 行（200 目标线之上，240 死线之下）。原因：9 个 handler 全是 settings 表同一组键的读/写对（register / session / marketing / naming / routing 各一对），共用 SettingGet/SettingPut 与同一张表；拆开后每个文件仍是「一堆三行 get/set」，审查要来回跳。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 从 admincore.go 拆出（原文件超 200 行硬上限）。
 // 注意：与 adminsettings.go（质量/负载/CDN 扩展设置）不是同一个文件，别混。
@@ -55,7 +57,7 @@ func (s *Server) adminSettingsRegisterStatus(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	apiOK(w, map[string]any{
-		"enabled": boolInt(s.App.SettingGet("register_enabled", "0") == "1"),
+		"enabled": app.BoolInt(s.App.SettingGet("register_enabled", "0") == "1"),
 		"recent":  recent,
 	})
 }
@@ -63,8 +65,8 @@ func (s *Server) adminSettingsRegisterStatus(w http.ResponseWriter, r *http.Requ
 // adminSettingsRegisterSet register_set 路由分支（从 adminSettings 拆出）
 func (s *Server) adminSettingsRegisterSet(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
-	v := boolToIntVal(body["enabled"])
-	if err := s.App.SettingPut("register_enabled", itoa(v)); err != nil {
+	v := app.BoolToIntVal(body["enabled"])
+	if err := s.App.SettingPut("register_enabled", app.Itoa(v)); err != nil {
 		apiErr(w, "保存失败", 500)
 		return
 	}
@@ -90,7 +92,7 @@ func (s *Server) adminSettingsSessionSet(w http.ResponseWriter, r *http.Request)
 		apiErr(w, "超时必须在 1 ~ 10080 分钟之间（不允许永不超时）", 400)
 		return
 	}
-	s.App.SettingPut("session_idle_timeout", itoa(mins))
+	s.App.SettingPut("session_idle_timeout", app.Itoa(mins))
 	apiOK(w, map[string]any{"idle_timeout": mins})
 }
 
@@ -112,7 +114,7 @@ func (s *Server) adminSettingsMarketingSet(w http.ResponseWriter, r *http.Reques
 	body, _ := decodeJSONBody(r)
 	for _, k := range []string{"signup_bonus", "checkin_enabled", "checkin_min", "checkin_max"} {
 		if v, ok := body[k]; ok {
-			s.App.SettingPut(k, itoa(intOfAny(map[string]any{"v": v}, "v")))
+			s.App.SettingPut(k, app.Itoa(intOfAny(map[string]any{"v": v}, "v")))
 		}
 	}
 	// 金额字段用原始字符串以保留小数
@@ -131,7 +133,7 @@ func (s *Server) adminSettingsMarketingSet(w http.ResponseWriter, r *http.Reques
 		if n > 3650 {
 			n = 3650
 		}
-		s.App.SettingPut(app.SettingGrantExpireDays, itoa(n))
+		s.App.SettingPut(app.SettingGrantExpireDays, app.Itoa(n))
 	}
 	apiOK(w, map[string]any{})
 }
@@ -166,7 +168,7 @@ func (s *Server) adminSettingsNamingSet(w http.ResponseWriter, r *http.Request) 
 		s.App.SettingPut("naming_mode", v)
 	}
 	if v, ok := body["expose_bare_model_ids"]; ok {
-		s.App.SettingPut("expose_bare_model_ids", itoa(boolToIntVal(v)))
+		s.App.SettingPut("expose_bare_model_ids", app.Itoa(app.BoolToIntVal(v)))
 	}
 	apiOK(w, map[string]any{})
 }

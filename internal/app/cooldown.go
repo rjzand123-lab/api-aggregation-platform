@@ -51,7 +51,7 @@ func (a *App) RouteCooldownEnabled() bool {
 // 修复：TTL 与本次冷却时长一致。冷却到期 = 计数归零，阶梯重新从 60 秒开始。
 // ttlSeconds <= 0 时按最高档兜底，避免写出 TTL=-1 的永久键。
 func (a *App) sourceCooldownHits(sourceID int, inc bool, ttlSeconds int) int {
-	key := "source_cd_hits:" + itoa(sourceID)
+	key := "source_cd_hits:" + Itoa(sourceID)
 	if !inc {
 		v, err := a.Redis.Get(key)
 		if err != nil {
@@ -108,7 +108,7 @@ func (a *App) SourceCooldownActive(sourceID int) bool {
 	if !a.RouteCooldownEnabled() || sourceID <= 0 {
 		return false
 	}
-	key := "source_cd:" + itoa(sourceID)
+	key := "source_cd:" + Itoa(sourceID)
 	now := time.Now().Unix()
 
 	if v, ok := a.l1.get(key); ok {
@@ -130,7 +130,7 @@ func (a *App) SourceCooldownActive(sourceID int) bool {
 		if ttl < 1 {
 			ttl = 1
 		}
-		a.Redis.SetEX(key, int(ttl), itoa(int(until)))
+		a.Redis.SetEX(key, int(ttl), Itoa(int(until)))
 	}
 	a.l1.set(key, until, sourceCooldownCacheTTL*time.Second)
 	return until > now

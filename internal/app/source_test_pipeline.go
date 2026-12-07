@@ -110,7 +110,7 @@ func (a *App) TestSourceKey(src, sk map[string]any, keyPlain, model string) Sour
 		return res
 	}
 	if at.HTTP < 200 || at.HTTP >= 300 {
-		msg := "上游 HTTP " + itoa(at.HTTP)
+		msg := "上游 HTTP " + Itoa(at.HTTP)
 		if d := sourceTestSnippet(at.Body); d != "" {
 			msg += "：" + d
 		}
@@ -160,6 +160,6 @@ func (a *App) TestSourceKey(src, sk map[string]any, keyPlain, model string) Sour
 	if text == "" {
 		text = "（模型返回了工具调用，无正文）"
 	}
-	res.Reply = sourceTestClip(text, 120)
+	res.Reply = TruncRunesEllipsis(text, 120)
 	return res
 }

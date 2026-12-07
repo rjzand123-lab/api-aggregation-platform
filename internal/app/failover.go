@@ -1,4 +1,6 @@
 // 故障切换与重试：源内密钥随机化、同源换模型、多备源遍历、429 挂起重试、源级冷却回写。
+// 豁免：214 行（200 目标线之上，240 死线之下）。原因：本文件只剩重试常量（SourceKeyMaxFail / 429 等待预算等）、bindCtx 结构体与 RateLimitCodes 判定，是故障切换策略的「参数与类型定义处」；行为实现已在 failover_part2~5 / failover_attempt / failover_keys。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 严格对齐 PHP common/proxy-retry.php + common/proxy-failover.php。
 // 这是数据面最核心的一段，每条策略都有明确的线上依据：

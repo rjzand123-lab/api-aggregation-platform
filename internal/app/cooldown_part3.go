@@ -42,7 +42,7 @@ func (a *App) KeyCooldownMark(keyID int, seconds *int) int {
 			sec = 86400
 		}
 	}
-	a.Redis.SetEX("kcd:"+itoa(keyID), sec, "1")
+	a.Redis.SetEX("kcd:"+Itoa(keyID), sec, "1")
 	return sec
 }
 
@@ -51,7 +51,7 @@ func (a *App) KeyCooldownClear(keyID int) {
 	if keyID <= 0 {
 		return
 	}
-	a.Redis.Del("kcd:" + itoa(keyID))
+	a.Redis.Del("kcd:" + Itoa(keyID))
 }
 
 // CooldownWait 冷却期等待查询
@@ -111,9 +111,9 @@ func (a *App) CooldownReject(wait CooldownWait) (string, int, int) {
 		retry = 1
 	}
 	if isRateLimit {
-		return "模型服务暂时达到上游限流，约 " + itoa(retry) + " 秒后自动恢复",
+		return "模型服务暂时达到上游限流，约 " + Itoa(retry) + " 秒后自动恢复",
 			429, retry
 	}
-	return "模型服务暂时不可用（" + reason + "），约 " + itoa(retry) + " 秒后自动重试",
+	return "模型服务暂时不可用（" + reason + "），约 " + Itoa(retry) + " 秒后自动重试",
 		503, retry
 }

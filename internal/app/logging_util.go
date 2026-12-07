@@ -11,13 +11,6 @@ import (
 	"time"
 )
 
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
 func minFloat(a, b float64) float64 {
 	if a < b {
 		return a

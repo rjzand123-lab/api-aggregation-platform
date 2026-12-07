@@ -21,6 +21,6 @@ func (a *App) auditRefundApproved(r *PayRefund, amountFen int, auditor, remark s
 			" 元（线下/渠道后台手动退）；" + remark,
 		Operator: auditor,
 		RefType:  "pay_refund",
-		RefID:    itoa64(r.ID),
+		RefID:    Itoa64(r.ID),
 	})
 }

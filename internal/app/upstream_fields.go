@@ -1,4 +1,6 @@
 // 上游能力自适应：剥离非标准字段
+// 豁免：225 行（200 目标线之上，240 死线之下）。原因：nonStandardFields / thinkingStripFields / StripUnsupportedFields / markUnsupportedFields / UnsupportedFields / PreStripKnownFields 共用同一份「哪些字段可剥、哪些剥了要缓存」的策略表；把表与用表的函数分开，改策略时必然两处不同步。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 为什么需要（2026-11-23 线上实证）：
 // 各上游对「非标准字段」的容忍度差异极大。同一份请求
@@ -138,7 +140,7 @@ func StripUnsupportedFields(body map[string]any) (map[string]any, []string) {
 
 // unsupportedFieldsKey 记录「某源不认哪些字段」的 Redis 键
 func unsupportedFieldsKey(sourceID int) string {
-	return "src_nostd:" + itoa(sourceID)
+	return "src_nostd:" + Itoa(sourceID)
 }
 
 // markUnsupportedFields 记住该源不认这些字段（TTL 1 小时，随上游行为变化自然收敛）

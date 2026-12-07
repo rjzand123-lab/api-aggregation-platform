@@ -31,7 +31,7 @@ import (
 //	deliver   发货状态：DONE / FAILED / PARTIAL / NONE（空 = 全部）
 //	days      最近 N 天（空 = 不限，最大 365）
 func (s *Server) adminPayOrdersList(w http.ResponseWriter, r *http.Request) {
-	page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+	page := app.MaxInt(1, app.AtoiSafe(r.URL.Query().Get("page")))
 	const per = 30
 
 	where, args := s.payOrderFilter(r)

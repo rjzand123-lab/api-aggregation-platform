@@ -66,7 +66,7 @@ func ParamProfile(upstreamBody map[string]any, thinkMode int) string {
 	} else {
 		parts = append(parts, "think:0")
 	}
-	parts = append(parts, "thinkmode:"+itoa(thinkMode))
+	parts = append(parts, "thinkmode:"+Itoa(thinkMode))
 
 	// 最大输出：三种字段名同时存在时取最大值
 	maxTok := 0
@@ -78,7 +78,7 @@ func ParamProfile(upstreamBody map[string]any, thinkMode int) string {
 		}
 	}
 	if maxTok > 0 {
-		parts = append(parts, "maxtok:"+itoa(maxTok))
+		parts = append(parts, "maxtok:"+Itoa(maxTok))
 	}
 
 	if tools, ok := upstreamBody["tools"].([]any); ok {
@@ -93,18 +93,18 @@ func ParamProfile(upstreamBody map[string]any, thinkMode int) string {
 
 	if v, ok := upstreamBody["reasoning_effort"]; ok && v != nil {
 		if s, ok := v.(string); ok && s != "" {
-			parts = append(parts, "effort:"+truncateRunes(s, 16))
+			parts = append(parts, "effort:"+TruncRunes(s, 16))
 		}
 	}
 	if rf, ok := upstreamBody["response_format"].(map[string]any); ok {
 		if t := strOf(rf, "type"); t != "" {
-			parts = append(parts, "rf:"+truncateRunes(t, 16))
+			parts = append(parts, "rf:"+TruncRunes(t, 16))
 		}
 	}
 	if _, ok := upstreamBody["tool_choice"]; ok {
 		parts = append(parts, "tc:1")
 	}
-	return truncateRunes(strings.Join(parts, ","), 191)
+	return TruncRunes(strings.Join(parts, ","), 191)
 }
 
 // ParamGuardRejectReason P3 拒绝判定

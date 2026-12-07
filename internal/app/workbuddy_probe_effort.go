@@ -91,7 +91,7 @@ func workbuddyProbeAccepted(httpCode int, body string) bool {
 	if httpCode < 200 || httpCode >= 300 {
 		return false
 	}
-	head := strings.TrimSpace(body[:min(200, len(body))])
+	head := strings.TrimSpace(body[:minInt(200, len(body))])
 	// 空 body（流式被中断等）不算明确接受
 	if head == "" {
 		return false
@@ -99,7 +99,7 @@ func workbuddyProbeAccepted(httpCode int, body string) bool {
 	// 明显的错误信封（HTTP 200 但 code != 0）
 	if strings.HasPrefix(head, "{") {
 		var j map[string]any
-		if json.Unmarshal([]byte(body[:min(4000, len(body))]), &j) == nil {
+		if json.Unmarshal([]byte(body[:minInt(4000, len(body))]), &j) == nil {
 			if code, ok := j["code"]; ok {
 				if f, ok := code.(float64); ok && int(f) != 0 {
 					return false
@@ -144,7 +144,7 @@ func workbuddyProbeReason(stage string, httpCode int, body, err string) string {
 	if err != "" {
 		detail = " (" + err + ")"
 	} else if body != "" {
-		detail = " " + truncateString(strings.TrimSpace(body), workbuddyProbeErrLimit)
+		detail = " " + TruncRunes(strings.TrimSpace(body), workbuddyProbeErrLimit)
 	}
 	return stage + " HTTP " + strconv.Itoa(httpCode) + detail
 }

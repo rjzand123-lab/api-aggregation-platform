@@ -57,7 +57,7 @@ func parseUsageBucket(fields map[string]string) (map[usageSrcKey]*usageSrcAgg, m
 				continue
 			}
 			v, _ := strconv.ParseFloat(valStr, 64)
-			k := day + "|" + itoa(uid) + "|" + model
+			k := day + "|" + Itoa(uid) + "|" + model
 			agg := modelMap[k]
 			if agg == nil {
 				agg = &usageModelAgg{}

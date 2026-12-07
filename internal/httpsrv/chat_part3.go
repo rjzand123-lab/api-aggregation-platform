@@ -68,7 +68,7 @@ func (s *Server) anthropicQuotaGate(w http.ResponseWriter, r *http.Request, c *a
 		return false
 	}
 	if daily > 0 {
-		s.App.RateHit("client:"+itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
+		s.App.RateHit("client:"+app.Itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
 	}
 	if gate := s.App.BillingGate(c); gate != nil {
 		anthropicAPIError(w, gate.Code, gate.Message, gate.Type)

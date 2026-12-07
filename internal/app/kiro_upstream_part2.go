@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 )
 
 // KiroBuildRequest 构造 Kiro 上游请求
@@ -119,11 +118,6 @@ var _ = binary.BigEndian
 func sha1Sum(s string) string {
 	sum := sha1.Sum([]byte(s))
 	return hex.EncodeToString(sum[:])
-}
-
-// nowMilli 当前毫秒时间戳
-func nowMilli() int64 {
-	return time.Now().UnixMilli()
 }
 
 // regionRegex 返回区域名正则（缓存复用）

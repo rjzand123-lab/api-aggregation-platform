@@ -140,7 +140,7 @@ func (s *Server) adminPriceGroups(w http.ResponseWriter, r *http.Request, route 
 		models := toStringList(body["models"])
 		// 整组删除：显式 delete_all=1 才走清空语义（且只清本组范围的这些模型），
 		// 避免「误把 models 传空」被当成「删光整组」这种破坏性默认行为。
-		if boolToIntVal(body["delete_all"]) == 1 {
+		if app.BoolToIntVal(body["delete_all"]) == 1 {
 			if err := s.App.PriceGroupDelete(sourceID, models); err != "" {
 				apiErr(w, err, 400)
 				return
@@ -158,7 +158,7 @@ func (s *Server) adminPriceGroups(w http.ResponseWriter, r *http.Request, route 
 			nullableFloatAny(body["input_price_offpeak"]),
 			nullableFloatAny(body["output_price_offpeak"]),
 			nullableFloatAny(body["cached_price_offpeak"]),
-			boolToIntVal(body["enabled"]), strOf(body, "remark")); err != "" {
+			app.BoolToIntVal(body["enabled"]), strOf(body, "remark")); err != "" {
 			apiErr(w, err, 400)
 			return
 		}

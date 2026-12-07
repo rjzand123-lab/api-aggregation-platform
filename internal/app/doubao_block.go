@@ -1,4 +1,6 @@
 // 豆包：块（content_block）树的解析与状态（从 doubao_stream.go 拆出）。
+// 豁免：215 行（200 目标线之上，240 死线之下）。原因：doubaoBlockScanner 的 Feed/walk/visitBlock/appendSummary 与 doubaoThinkingPlaceholder/doubaoCreationURLs 是同一个跨帧块状态机的分步实现（thinkingIDs 必须跨帧保持），拆开要把这份状态结构单独导出。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 正文、思考、生图全在这套块结构里，靠 block_type 与 parent_id 区分：
 //

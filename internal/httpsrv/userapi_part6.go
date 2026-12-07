@@ -87,7 +87,7 @@ func (s *Server) userSourceManage(w http.ResponseWriter, r *http.Request, route 
 		apiSourceSaved(w, res)
 
 	case "source_toggle":
-		msg := s.App.ToggleUserSource(appInt(body, "id"), uid, boolToIntVal(body["status"]))
+		msg := s.App.ToggleUserSource(appInt(body, "id"), uid, app.BoolToIntVal(body["status"]))
 		if msg != "" {
 			apiErr(w, msg, 404)
 			return

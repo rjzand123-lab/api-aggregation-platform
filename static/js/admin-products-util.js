@@ -121,8 +121,15 @@ window.AdminProductsUtil = (() => {
     return String(n);
   }
 
+  /** 表单字段取值（不用 form.name 这类写法：控件的 name 会遮蔽表单自身属性）。
+      管理端商品页的「表单」与「拆三项计算」两块都要按 name 取控件，
+      2026-12-07 重复代码自查时收在这里（原来各写一份逐字相同的实现）。 */
+  function fld(name) {
+    return document.querySelector('#prod-form [name="' + name + '"]');
+  }
+
   return {
-    T, KINDS, TIER_BITS, kindName, kindBadge,
+    T, KINDS, TIER_BITS, kindName, kindBadge, fld,
     yuanToFen, fenToYuan, priceText,
     tierBoxes, readMask, maskText, tok, partsFields,
   };

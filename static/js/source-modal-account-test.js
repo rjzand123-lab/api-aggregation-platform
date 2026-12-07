@@ -48,23 +48,9 @@ const SourceAccountTest = (() => {
     return list[0].id;
   }
 
-  /** 结果文案：成功说清模型/耗时/回复，失败说清原因 */
-  function describe(r) {
-    if (!r) return { text: '测试没有返回结果', bad: true };
-    const model = r.model || '—';
-    const ms = (r.ms === null || r.ms === undefined) ? '—' : r.ms + 'ms';
-    if (r.ok) {
-      const reply = (r.reply || '').trim();
-      return {
-        text: '✓ 可用 · ' + model + ' · ' + ms + (reply ? ' · 回复「' + reply + '」' : ''),
-        bad: false
-      };
-    }
-    let why = r.reason || '未知原因';
-    if (r.error_code) why += '（code ' + r.error_code + '）';
-    if (r.http && r.http !== 200) why += '（HTTP ' + r.http + '）';
-    return { text: '✗ 不可用 · ' + model + ' · ' + ms + ' · ' + why, bad: true };
-  }
+  /** 结果文案：走 test-result-text.js 的公共实现（2026-12-07 重复代码自查，
+      本文件与 admin-relay-trae-test.js 原各有一份逐字相同的 describe） */
+  const describe = window.TestResult.describe;
 
   /** 该行凭据（未保存也能测：直接读输入框里的值） */
   function rowCredential(row) {

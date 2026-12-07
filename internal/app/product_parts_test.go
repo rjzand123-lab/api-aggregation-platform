@@ -28,7 +28,7 @@ func partsTestProduct(t *testing.T, a *App, kind string, tierMask int,
 	hit, miss, out int64) int {
 	t.Helper()
 	p := Product{
-		Name:       "__test_parts_" + itoa(int(hit)) + "_" + itoa(int(miss)) + "_" + itoa(int(out)),
+		Name:       "__test_parts_" + Itoa(int(hit)) + "_" + Itoa(int(miss)) + "_" + Itoa(int(out)),
 		Kind:       kind,
 		PriceFen:   3000,
 		TierMask:   tierMask,
@@ -121,7 +121,7 @@ func TestDeliverPartsFromSnapshotAfterProductDowngraded(t *testing.T) {
 	if err != nil || product == nil {
 		t.Fatalf("读回商品失败: %v", err)
 	}
-	order, err := a.newPayOrderRowSnap(uid, 3000, "测试商品", itoa(pid), productSnapshotOf(product))
+	order, err := a.newPayOrderRowSnap(uid, 3000, "测试商品", Itoa(pid), productSnapshotOf(product))
 	if err != nil {
 		t.Fatalf("建单失败: %v", err)
 	}

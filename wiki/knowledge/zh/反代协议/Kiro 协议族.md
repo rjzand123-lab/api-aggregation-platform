@@ -42,3 +42,7 @@ Kiro 走 **AWS SSO OIDC（Builder ID）设备码登录**（RFC 8628 变体），
 ## 关联
 
 - 反代协议概述与架构：见《反代协议》目录下《概述》《架构设计》
+
+## 复核记录
+
+- 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。

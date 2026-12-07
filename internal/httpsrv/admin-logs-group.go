@@ -3,7 +3,10 @@
 // 从 adminlogs.go 拆出（原文件超 200 行硬上限）。
 package httpsrv
 
-import "time"
+import (
+	"aiapigo/internal/app"
+	"time"
+)
 
 // logGroupByWindow 按「日期 + 窗口序号」把明细聚合成 groups
 //
@@ -20,7 +23,7 @@ func logGroupByWindow(list []map[string]any, winSize int64) []map[string]any {
 			day := time.Unix(ts, 0).Format("2006-01-02")
 			dayStart := parseLogTime(day + " 00:00:00")
 			win := (ts - dayStart) / winSize
-			key := day + "|" + itoa(int(win))
+			key := day + "|" + app.Itoa(int(win))
 			if g, ok := byKey[key]; ok {
 				items := (*g)["items"].([]map[string]any)
 				(*g)["items"] = append(items, it)

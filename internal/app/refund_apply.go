@@ -103,7 +103,7 @@ func (a *App) newRefundDraft(order *PayOrder, reason string, requestFen int) *Pa
 		OutTradeNo: order.OutTradeNo,
 		UserID:     order.UserID,
 		PaidFen:    paidFen,
-		Reason:     truncRunes(strings.TrimSpace(reason), 200),
+		Reason:     TruncRunes(strings.TrimSpace(reason), 200),
 		Status:     RefundStatusPending,
 	}
 	batch := a.RefundBatchByOrder(order.UserID, order.OutTradeNo)
@@ -143,7 +143,7 @@ func (a *App) insertRefund(r *PayRefund) (*PayRefund, bool, error) {
 	if _, _, err := a.DB.Exec(refundInsertSQL,
 		r.IdemKey, r.OutTradeNo, r.UserID, r.BatchID, r.PaidFen, r.RequestFen,
 		r.ConsumedFen, r.RefundableFen, 0, r.UsedPPM,
-		r.Reason, r.Status, r.CalcState, truncRunes(r.CalcNote, 200)); err != nil {
+		r.Reason, r.Status, r.CalcState, TruncRunes(r.CalcNote, 200)); err != nil {
 		if isDuplicateRowErr(err) {
 			if row := a.refundActiveOf(r.OutTradeNo); row != nil {
 				return row, false, nil
@@ -178,6 +178,6 @@ func (a *App) auditRefundApply(r *PayRefund) {
 			" 元，可退 " + fenYuan(r.RefundableFen) + " 元",
 		Operator: "user",
 		RefType:  "pay_refund",
-		RefID:    itoa64(r.ID),
+		RefID:    Itoa64(r.ID),
 	})
 }

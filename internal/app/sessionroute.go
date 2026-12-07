@@ -36,7 +36,7 @@ import "time"
 //
 // 键只含 clientKeyID 与指纹，**不含 sourceID**——这是本次改造的核心。
 func SessionRouteKey(clientKeyID int, fingerprint string) string {
-	return "session_route:" + itoa(clientKeyID) + ":" + fingerprint
+	return "session_route:" + Itoa(clientKeyID) + ":" + fingerprint
 }
 
 // SessionRouteVersion 绑定结构版本号

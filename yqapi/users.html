@@ -41,7 +41,7 @@
 <script src="/static/js/sidebar-data.js?v=8ad00aca"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
-<script src="/static/js/common.js?v=9e30b11d"></script>
+<script src="/static/js/common.js?v=245f4887"></script>
 <script src="/static/js/common-modal.js?v=91a1c269"></script>
 <script src="/static/js/common-theme.js?v=b7c628c4"></script>
 <script src="/static/js/key-tiers.js?v=cb2faf04"></script>
@@ -61,8 +61,12 @@
 <script src="/static/js/admin-user-billing.js?v=da9a5310"></script>
 <!-- 额外额度弹窗分片 -->
 <!-- num-unit-input.js 必须排在 grant-* 之前：actions 里的
-     upgradeLimitInputs() 会直接引用全局 NumUnitInput -->
-<script src="/static/js/num-unit-input.js?v=a5829801"></script>
+     upgradeLimitInputs() 会直接引用全局 NumUnitInput。
+     2026-12-07 按职责拆三份，顺序不可调换：纯函数 → 事件绑定 → 总装
+     （总装在顶层解构前两份，拆错了全局 NumUnitInput 就是 undefined） -->
+<script src="/static/js/num-unit-input-format.js?v=b199b2f5"></script>
+<script src="/static/js/num-unit-input-bind.js?v=e1b66cc0"></script>
+<script src="/static/js/num-unit-input.js?v=f1902ec3"></script>
 <script src="/static/js/admin-user-grant-util.js?v=0bdff9f4"></script>
 <!-- 批次列表渲染（2026-12-03 从 form 拆出：原文件 286 行超死线），
      须先于 form 加载：form 在顶层立即解构它 -->
@@ -83,7 +87,7 @@
 <script src="/static/js/admin-users.js?v=c267bef4"></script>
 <script src="/static/js/admin-register.js?v=3ea5ed4d"></script>
 <script src="/static/js/debug-overlay-css.js?v=9c7d60a6"></script>
-<script src="/static/js/debug-overlay-render.js?v=d0472950"></script>
+<script src="/static/js/debug-overlay-render.js?v=815a6f87"></script>
 <script src="/static/js/debug-overlay-net.js?v=27265685"></script>
 <script src="/static/js/debug-overlay.js?v=f156d3e7"></script>
 <script src="/static/js/table-scroll.js?v=2a91b53d"></script>

@@ -82,7 +82,7 @@ func (a *App) fallbackChainRaw(ctx context.Context, raw *RawRequest, src, body m
 	// ② 多备源遍历：每个备源都从 raw 重新构建
 	if sessionLocked {
 		log.Printf("会话锁定: key=%d src=%d fp=%s 主源失败且已锁定账号，跳过备源（不换账号）",
-			bctx.ClientKeyID, bctx.SourceID, truncateRunes(bctx.Fingerprint, 8))
+			bctx.ClientKeyID, bctx.SourceID, TruncRunes(bctx.Fingerprint, 8))
 		return nil
 	}
 	if r := a.tryBackupsRaw(ctx, raw, src, stream, clientModel, client, tierHint, bctx, lastFail); r != nil {

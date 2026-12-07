@@ -88,7 +88,7 @@ func (a *App) CreatePayOrderWithProductFull(userID, productID int, notifyURL, ap
 	// 订单标题用商品名：它会出现在支付平台的收银台与用户账单上，
 	// 「高级月卡」比「余额充值」更能让用户确认自己买对了东西
 	order, err := a.newPayOrderRowSnap(userID, payAmount, product.Name,
-		itoa(product.ID), productSnapshotOf(product))
+		Itoa(product.ID), productSnapshotOf(product))
 	if err == nil {
 		order.PayType = payType
 	}

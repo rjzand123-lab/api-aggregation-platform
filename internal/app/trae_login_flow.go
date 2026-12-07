@@ -156,7 +156,7 @@ func (a *App) traeLoginCallbackURL() string {
 	if port < 1024 || port > 65535 {
 		port = 34567
 	}
-	return "http://127.0.0.1:" + itoa(port) + "/authorize"
+	return "http://127.0.0.1:" + Itoa(port) + "/authorize"
 }
 
 // urlQueryEscape URL 查询参数转义（避免引入额外依赖时的最小实现）

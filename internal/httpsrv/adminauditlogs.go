@@ -58,7 +58,7 @@ func (s *Server) adminAuditLogs(w http.ResponseWriter, r *http.Request) {
 		args = append(args, like, like, like)
 	}
 
-	page := maxI(1, app.AtoiSafe(q.Get("page")))
+	page := app.MaxInt(1, app.AtoiSafe(q.Get("page")))
 	limit := auditLogsPerPage
 
 	total := 0
@@ -105,7 +105,7 @@ func (s *Server) adminAuditLogs(w http.ResponseWriter, r *http.Request) {
 			"operator":       strOf(row, "operator"),
 			"ref_type":       strOf(row, "ref_type"),
 			"ref_id":         strOf(row, "ref_id"),
-			"balance_log_id": nullableIntValue(row, "balance_log_id"),
+			"balance_log_id": app.IntPtrOf(row, "balance_log_id"),
 			"created_at":     strOf(row, "created_at"),
 		})
 	}

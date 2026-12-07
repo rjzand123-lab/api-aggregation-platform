@@ -40,8 +40,8 @@ window.RelayCreds = (() => {
       </div>`;
   }
 
-  /** 反代面板的第二段（本主体无操作区） */
-  function opsHtml() { return ''; }
+  /** 反代面板的第二段（本主体无操作区）：占位实现来自 RelayOps.emptyOps */
+  const opsHtml = RelayOps.emptyOps;
 
   /** 读取文本框内容（原样字符串，避免 JSON 重新序列化破坏字段） */
   function rawValue() {

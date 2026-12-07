@@ -99,7 +99,7 @@ func qoderBusinessBlock(rid, prompt string) map[string]any {
 		"type":     "agent",
 		"stage":    "start",
 		"id":       rid,
-		"name":     truncateString(prompt, 30),
+		"name":     TruncRunes(prompt, 30),
 		"begin_at": nowMs(),
 	}
 }

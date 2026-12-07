@@ -1,4 +1,6 @@
 // 密钥档位与权限模型。
+// 豁免：206 行（200 目标线之上，240 死线之下）。原因：TierName / TierEffective / KeyMaskAllowsTier / KeyTypeAllowsTier / RelayProtocols 是同一份档位权限规则的唯一收口（模型列表、选源、备源、用户端列表都经它），拆开等于把「唯一收口」变成多处。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 严格对齐 PHP 侧 common/users.php 与 common/source-perms.php 的语义：
 //

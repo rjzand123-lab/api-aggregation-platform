@@ -11,14 +11,6 @@ import (
 	"time"
 )
 
-// boolInt 布尔转 0/1（PHP 侧的开关字段一律以整数下发，前端用 +g.xxx 强转）
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
 // ---------------------------------------------------------------- 仪表盘
 
 // queryUserID 从 query 里取用户 id，兼容 uid / user_id 两种写法。
@@ -48,15 +40,6 @@ func payloadSource(reqBody, upErr, path string) string {
 		return "file"
 	}
 	return "db"
-}
-
-func nullableIntValue(m map[string]any, k string) *int {
-	v, ok := m[k]
-	if !ok || v == nil {
-		return nil
-	}
-	n := intOfAny(m, k)
-	return &n
 }
 
 func nullableFloatValue(m map[string]any, k string) *float64 {
@@ -92,13 +75,6 @@ func toIntList(v any) []int {
 		}
 	}
 	return out
-}
-
-func maxI(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 // parseLogTime 解析日志时间字符串为 Unix 秒（对齐 PHP strtotime）

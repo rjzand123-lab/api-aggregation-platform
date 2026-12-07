@@ -25,23 +25,9 @@ const RelayTraeTest = (() => {
     return list[Math.floor(Math.random() * list.length)].id;
   }
 
-  /** 结果文案：成功说清模型/耗时/回复，失败说清原因（含上游错误码） */
-  function describe(r) {
-    if (!r) return { text: '测试没有返回结果', bad: true };
-    const model = r.model || '—';
-    const ms = (r.ms === null || r.ms === undefined) ? '—' : r.ms + 'ms';
-    if (r.ok) {
-      const reply = (r.reply || '').trim();
-      return {
-        text: '✓ 可用 · ' + model + ' · ' + ms + (reply ? ' · 回复「' + reply + '」' : ''),
-        bad: false
-      };
-    }
-    let why = r.reason || '未知原因';
-    if (r.error_code) why += '（code ' + r.error_code + '）';
-    if (r.http && r.http !== 200) why += '（HTTP ' + r.http + '）';
-    return { text: '✗ 不可用 · ' + model + ' · ' + ms + ' · ' + why, bad: true };
-  }
+  /** 结果文案：走 test-result-text.js 的公共实现（2026-12-07 重复代码自查，
+      与 source-modal-account-test.js 的 describe 逐字相同） */
+  const describe = window.TestResult.describe;
 
   /**
    * 执行一次测试。

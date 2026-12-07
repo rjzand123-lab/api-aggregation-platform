@@ -1,4 +1,6 @@
 // 输出上限的补探调度：探不到就重试，最多 3 次，之后不再打扰上游。
+// 豁免：206 行（200 目标线之上，240 死线之下）。原因：ScheduleMaxOutputProbe / probeMaxOutputOnce / maxOutputFromCapsCache / probeMaxOutputByRequest / maxOutputFromResponse 与 maxOutputProbeState 是同一条「探不到就重试、最多 3 次」的调度状态机，计数状态与判定必须同文件。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 需求（2026-11-27）：「一直探，直到探出来为止……如果超过三次都没有
 // 探测出来，那么就取数值最通用的那一种填进去」。
@@ -37,7 +39,7 @@ var (
 
 // maxOutputProbeKey 补探状态的键（源 + 模型）
 func maxOutputProbeKey(sourceID int, model string) string {
-	return itoa(sourceID) + "|" + model
+	return Itoa(sourceID) + "|" + model
 }
 
 // ScheduleMaxOutputProbe 安排一次异步补探（幂等、有次数上限）

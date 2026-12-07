@@ -68,7 +68,7 @@ func (a *App) ProductSave(p Product) (int, error) {
 	if p.Sort < -1000000 || p.Sort > 1000000 {
 		return 0, ErrProductBad
 	}
-	p.Remark = truncRunes(strings.TrimSpace(p.Remark), productRemarkMax)
+	p.Remark = TruncRunes(strings.TrimSpace(p.Remark), productRemarkMax)
 	// Enabled 的三态语义（-1 = 本次不指定）：
 	//
 	//	-1  不指定 → 新建按「上架」，更新则保留库里的原值
@@ -169,16 +169,4 @@ func (a *App) ProductDelete(productID int) error {
 		return ErrProductGone
 	}
 	return nil
-}
-
-// truncRunes 按字符截断（不是按字节）
-//
-// 中文备注按字节截断会把最后一个汉字切成半个，落库时被 MySQL 拒或变成
-// 一串问号。varchar(200) 在 utf8mb4 下按字符计，所以这里也按字符截。
-func truncRunes(s string, max int) string {
-	r := []rune(s)
-	if len(r) <= max {
-		return s
-	}
-	return string(r[:max])
 }

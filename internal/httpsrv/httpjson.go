@@ -13,6 +13,7 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"encoding/json"
 	"net/http"
 )
@@ -59,30 +60,8 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 // 键序与 PHP client_api_error 一致：message → type → code
 func clientAPIError(w http.ResponseWriter, msg string, code int, typ string) {
 	writeJSON(w, code, errorResponse{
-		Error: errorBody{Message: msg, Type: typ, Code: itoa(code)},
+		Error: errorBody{Message: msg, Type: typ, Code: app.Itoa(code)},
 	})
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
 }
 
 func strOf(m map[string]any, k string) string {

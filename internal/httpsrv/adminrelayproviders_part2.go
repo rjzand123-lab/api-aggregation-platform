@@ -29,7 +29,7 @@ func (s *Server) adminRelayProvidersGeminicliCredsCheck(w http.ResponseWriter, r
 			"ok": false, "project": "", "expires_in": 0,
 			"error":         res.Error,
 			"upstream_http": res.HTTP,
-			"upstream_body": truncateStr(res.Body, 1200),
+			"upstream_body": app.TruncRunes(res.Body, 1200),
 		})
 		return
 	}
@@ -46,7 +46,7 @@ func (s *Server) adminRelayProvidersGeminicliCredsCheck(w http.ResponseWriter, r
 			"error":         proj.Error,
 			"token_prefix":  app.GeminiTokenPrefix(fresh.AccessToken),
 			"upstream_http": proj.HTTP,
-			"upstream_body": truncateStr(proj.Body, 1200),
+			"upstream_body": app.TruncRunes(proj.Body, 1200),
 		})
 		return
 	}

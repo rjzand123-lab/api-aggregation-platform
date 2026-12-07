@@ -160,11 +160,3 @@ func (a *App) MihomoSelect(group, node string) bool {
 func isHTTPURL(s string) bool {
 	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
 }
-
-// orDefault 空值回退到默认
-func orDefault(v, def string) string {
-	if v == "" {
-		return def
-	}
-	return v
-}

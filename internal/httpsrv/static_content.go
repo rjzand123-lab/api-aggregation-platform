@@ -26,6 +26,7 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"crypto/sha1"
 	"encoding/hex"
 	"log"
@@ -119,5 +120,5 @@ func (s *Server) mergeWithFile(path, dbBody, root string) (string, bool) {
 // 仅凭版本号会一直返回 304，用户永远看不到新内容。
 func pageETag(version int, body string) string {
 	sum := sha1.Sum([]byte(body))
-	return "\"" + itoa(version) + "-" + hex.EncodeToString(sum[:8]) + "\""
+	return "\"" + app.Itoa(version) + "-" + hex.EncodeToString(sum[:8]) + "\""
 }

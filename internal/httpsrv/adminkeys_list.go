@@ -1,0 +1,57 @@
+// 管理端密钥列表（只读查询，含密钥掩码回显）。
+//
+// 从 adminkeys.go 拆出（该文件原 adminKeys 函数 211 行，超函数 50 行目标线）。
+// 拆分依据：列表是「读 + 字段脱敏」，与 actions 的「写库 + 清缓存」影响面不同——
+// 读路径出错只是展示错，写路径出错会改错密钥权限。
+package httpsrv
+
+import (
+	"aiapigo/internal/app"
+	"net/http"
+)
+
+// adminKeysList 密钥列表（不含明文，key 字段只回掩码）
+func (s *Server) adminKeysList(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.App.DB.Query(
+		`SELECT k.id, k.user_id, k.name, k.key_type, k.key_tiers, k.tier_locked, k.enabled, k.ds_opt,
+	        k.rep_detect, k.daily_limit, k.quota_limit, k.quota_used,
+	        k.request_count, k.prefer, k.compat_json, k.created_at, u.username owner_name,
+	        COALESCE(u.is_contributor, 0) owner_contributor,
+	        k.rpm_limit, k.trim_accept
+	 FROM client_keys k LEFT JOIN users u ON u.id = k.user_id
+	 ORDER BY k.id DESC`)
+	if err != nil {
+		apiErr(w, "查询失败", 500)
+		return
+	}
+	list := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		list = append(list, map[string]any{
+			"id":         appInt(row, "id"),
+			"user_id":    app.IntPtrOf(row, "user_id"),
+			"owner_name": strOf(row, "owner_name"),
+			// 所属用户是否贡献者：前端据此把「专享」渲染成只读已勾。
+			// 不下发的话管理端看不到该用户的专享档位。
+			"owner_contributor": appInt(row, "owner_contributor"),
+			"name":              strOf(row, "name"),
+			"key_type":          app.IntPtrOf(row, "key_type"),
+			"key_tiers":         appInt(row, "key_tiers"),
+			// 档位锁定：1=严格按 key_tiers（自我限制），0=跟随用户等级+额度
+			"tier_locked": appInt(row, "tier_locked"),
+			"enabled":     appInt(row, "enabled"),
+			"ds_opt":      appInt(row, "ds_opt"),
+			"rep_detect":  appInt(row, "rep_detect"),
+			"daily_limit": appInt(row, "daily_limit"),
+			// 每分钟上限：0=按用户等级默认，-1=不限，>0=该密钥专属
+			"rpm_limit": appInt(row, "rpm_limit"),
+			// 超长处置：-1=跟随全局，0=拒绝裁剪，1=接受裁剪
+			"trim_accept":   appInt(row, "trim_accept"),
+			"quota_limit":   floatOfAny(row["quota_limit"]),
+			"quota_used":    floatOfAny(row["quota_used"]),
+			"request_count": appInt(row, "request_count"),
+			"prefer":        strOf(row, "prefer"),
+			"compat":        compatOfRow(row),
+			"created_at":    strOf(row, "created_at"),
+		})
+	}
+}

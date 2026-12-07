@@ -11,10 +11,13 @@
 
 window.DbgOverlayRender = (function () {
 
+  /* 转义：本模块加载面最广，两种环境都要能用——
+     · yqapi/index.html、yqapi/panel.html 只有调试浮层脚本，没有 common.js，
+       这两页由 base-util.js 提供 BaseUtil.esc；
+     · 其余 13 个后台页都加载了 common.js，用 App.esc。
+     两处实现逐字等价（同一张转义表），见 base-util.js 文件头说明。 */
   function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
+    return window.BaseUtil ? BaseUtil.esc(s) : App.esc(s);
   }
 
   function renderItem(e, isClient) {

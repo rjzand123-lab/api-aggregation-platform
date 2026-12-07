@@ -82,9 +82,9 @@ func (a *App) UsageDailyAdd(p LogParams) {
 
 	// 桶键 = 该分钟起点的 Unix 秒（用秒而不是格式化字符串，刷桶时可直接反解）
 	minute := now.Unix() - now.Unix()%60
-	key := usageMinPrefix + itoa64(minute)
+	key := usageMinPrefix + Itoa64(minute)
 
-	base := day + "|" + itoa(uid) + "|" + itoa(srcID) + "|"
+	base := day + "|" + Itoa(uid) + "|" + Itoa(srcID) + "|"
 
 	// 各指标独立自增：即使中间某条失败，其余仍然记账（不做事务）。
 	// 统计允许极小概率偏差，但要保证「不会因为一条失败就整体丢失」。

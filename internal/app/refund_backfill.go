@@ -49,7 +49,7 @@ func (a *App) RefundBackfillBatchOrderNo() int {
 			"SELECT out_trade_no FROM pay_orders "+
 				"WHERE user_id = ? AND product_id = ? AND status IN (?, ?) AND created_at <= ? "+
 				"ORDER BY id DESC LIMIT 1",
-			uid, itoa(pid), PayStatusPaid, PayStatusRefunded, batchAt)
+			uid, Itoa(pid), PayStatusPaid, PayStatusRefunded, batchAt)
 		if e != nil || order == nil {
 			continue
 		}

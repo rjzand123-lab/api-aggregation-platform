@@ -32,8 +32,8 @@ const RelayKey = (() => {
     </div>
     <p class="hint" id="relay-key-status">未验证</p>`;
 
-  /** 纯 Key 渠道不需要额外操作区 */
-  const opsHtml = () => '';
+  /** 纯 Key 渠道不需要额外操作区：占位实现来自 RelayOps.emptyOps */
+  const opsHtml = RelayOps.emptyOps;
 
   /** 验证 Key 并拉模型：成功写模型 + 写凭据 + 记状态 */
   async function probe() {

@@ -16,6 +16,16 @@
 const RelayOps = (() => {
 
   /**
+   * 「本主体没有操作区」的占位实现。
+   *
+   * 反代面板统一由 SourceRelayProto 拼成「顶部控件 + 操作区」两段，
+   * 但设备码 / 纯 Key / 凭据 JSON / 豆包 Cookie 这四种主体根本没有操作区，
+   * 于是四个模块各自写了一份 `opsHtml = () => ''`（2026-12-07 重复代码自查）。
+   * 收成一份后，「返回空串」这个约定只有一处定义，新增主体直接引用即可。
+   */
+  const emptyOps = () => '';
+
+  /**
    * @param {object} c
    * @param {Function} c.call        (route, body) => Promise
    * @param {Function} c.currentCred () => string
@@ -63,5 +73,5 @@ const RelayOps = (() => {
     return { login, stopPoll, fetchModels, probe, bindAutomation };
   }
 
-  return { create };
+  return { create, emptyOps };
 })();

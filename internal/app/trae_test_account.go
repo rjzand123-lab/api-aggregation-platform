@@ -27,15 +27,6 @@ type TraeAccountTestResult struct {
 	HTTPCode int    // 上游 HTTP 状态码
 }
 
-// traeTestClip 截断展示文本（按 rune，避免切坏多字节字符）
-func traeTestClip(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
-}
-
 // traeTestSnippet 从响应体里取一段可读片段（错误排查用）
 //
 // 上游错误体可能是 JSON 也可能是纯文本，这里统一压成一行短串，
@@ -46,5 +37,5 @@ func traeTestSnippet(b []byte) string {
 		return "（空响应）"
 	}
 	s = strings.Join(strings.Fields(s), " ")
-	return traeTestClip(s, 200)
+	return TruncRunesEllipsis(s, 200)
 }

@@ -65,7 +65,7 @@ func (s *Server) adminSourceRatingSetBulk(w http.ResponseWriter, r *http.Request
 		}
 		rating := strOf(m, "rating")
 		if !isValidRating(rating) {
-			apiErr(w, "源 #"+itoa(sid)+" 的评级只能是 S/A/B/C/D", 400)
+			apiErr(w, "源 #"+app.Itoa(sid)+" 的评级只能是 S/A/B/C/D", 400)
 			return
 		}
 		items = append(items, ratingItem{
@@ -80,7 +80,7 @@ func (s *Server) adminSourceRatingSetBulk(w http.ResponseWriter, r *http.Request
 	// 把「先保存成功的那几条」也撤掉，比部分成功更难解释）。
 	for _, it := range items {
 		if err := s.App.SetSourceRating(it.SourceID, it.Rating, it.Note, operator); err != nil {
-			apiErr(w, "源 #"+itoa(it.SourceID)+" 保存失败", 500)
+			apiErr(w, "源 #"+app.Itoa(it.SourceID)+" 保存失败", 500)
 			return
 		}
 	}

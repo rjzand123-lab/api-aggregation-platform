@@ -66,10 +66,9 @@
    renderPipeError / esc 一并删除——DOM 不存在了，留着就是死代码
    （而且 esc 只为那两处服务，没有别的调用方）。 */
 (function () {
-  function setNum(id, val) {
-    var el = document.getElementById(id);
-    if (el) el.textContent = val;
-  }
+  // 按 id 写文本：用 base-util.js（2026-12-07 重复代码自查，原与
+  // pricing.js / home-selfuse.js 各一份逐字相同的实现）
+  var setNum = BaseUtil.setNum;
 
   /* ① 上游渠道数 */
   fetch('/api/public.php?route=sources').then(function (r) { return r.json(); }).then(function (d) {

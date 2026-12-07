@@ -13,7 +13,7 @@ import (
 
 // fieldFormKey 某源对某语义的字段形态缓存键
 func fieldFormKey(sourceID int, sem string) string {
-	return "fldform:" + itoa(sourceID) + ":" + sem
+	return "fldform:" + Itoa(sourceID) + ":" + sem
 }
 
 // CachedFieldForm 读该源对某语义的字段形态（无记录返回空串=未知）

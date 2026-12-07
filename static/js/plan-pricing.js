@@ -1,6 +1,10 @@
 /* ============================================================
    额度包定价换算器（plan-pricing.js）
 
+   ## 豁免：239 行（200 目标线之上，240 死线之下）。原因：本文件是「按后端下发基准价做按量成本折算」这一条公式链，setBasis 注入基准、ready/currentBasis/avgPrice 读同一份状态、missShare/costPerMillionRaw/billingRatio/paygPerMillionBilling 四个公式必须按同一份 basis 解释；拆开就要把 basis、price、PEAK_SHARE_FALLBACK 三个私有状态与「命中+未命中+输出=100%」的口径一起当参数传，反而看不出它们算的是同一件事。额度标定（售价↔token）此前已拆到 plan-pricing-quota.js，那次拆走的正是可独立成篇的第二个业务。
+   已确认无重复代码：check-duplicates.sh 对本文件报的两条均非真重复——`blend` 是测试为独立验算按同式重写（刻意不调实现），`analyze` 是转发到 quota 模块的一行壳，实现都只有一份。
+   已确认职责单一、无法再按子流程拆：剩下的每个函数都是同一条公式链上的一步，单独拆出去没有第二个调用点，只会多一层跳转。
+
    后台建额度包时用：填售价 → 自动算出该给多少 token（或反过来）。
 
    ## 为什么单独一个文件

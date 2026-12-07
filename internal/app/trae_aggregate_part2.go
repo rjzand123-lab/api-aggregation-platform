@@ -116,7 +116,7 @@ func TraeCompletionFromSSE(raw string, modelHint string) []byte {
 	if lastErrorHint != "" {
 		errText = lastErrorHint
 		if partial := strings.TrimSpace(content); partial != "" {
-			errText += "（错误前已输出：" + truncateRunes(partial, 200) + "）"
+			errText += "（错误前已输出：" + TruncRunes(partial, 200) + "）"
 		}
 	}
 	if errText != "" {

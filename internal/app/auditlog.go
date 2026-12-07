@@ -102,11 +102,11 @@ func (a *App) AuditWrite(ev AuditEvent) {
 				 balance_after, granted_after, topup_after,
 				 expire_at, remark, operator, ref_type, ref_id, balance_log_id, created_at)
 			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			ev.UserID, truncateString(ev.Type, 24), roundTo(ev.Amount, 6),
+			ev.UserID, TruncRunes(ev.Type, 24), roundTo(ev.Amount, 6),
 			ev.Before.Balance, ev.Before.Granted, ev.Before.Topup,
 			ev.After.Balance, ev.After.Granted, ev.After.Topup,
-			expire, truncateString(ev.Remark, 200), truncateString(ev.Operator, 50),
-			truncateString(ev.RefType, 24), truncateString(ev.RefID, 64), logID,
+			expire, TruncRunes(ev.Remark, 200), TruncRunes(ev.Operator, 50),
+			TruncRunes(ev.RefType, 24), TruncRunes(ev.RefID, 64), logID,
 			ev.CreatedAt)
 	} else {
 		_, _, err = a.DB.Exec(
@@ -116,11 +116,11 @@ func (a *App) AuditWrite(ev AuditEvent) {
 				 balance_after, granted_after, topup_after,
 				 expire_at, remark, operator, ref_type, ref_id, balance_log_id)
 			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			ev.UserID, truncateString(ev.Type, 24), roundTo(ev.Amount, 6),
+			ev.UserID, TruncRunes(ev.Type, 24), roundTo(ev.Amount, 6),
 			ev.Before.Balance, ev.Before.Granted, ev.Before.Topup,
 			ev.After.Balance, ev.After.Granted, ev.After.Topup,
-			expire, truncateString(ev.Remark, 200), truncateString(ev.Operator, 50),
-			truncateString(ev.RefType, 24), truncateString(ev.RefID, 64), logID)
+			expire, TruncRunes(ev.Remark, 200), TruncRunes(ev.Operator, 50),
+			TruncRunes(ev.RefType, 24), TruncRunes(ev.RefID, 64), logID)
 	}
 	if err != nil {
 		log.Printf("审计账本写入失败（user=%d type=%s）：%v", ev.UserID, ev.Type, err)

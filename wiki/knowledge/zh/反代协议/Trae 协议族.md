@@ -6,6 +6,7 @@ scope:
   - internal/app/trae*.go
 source_files:
   - internal/app/trae.go
+  - internal/app/trae_gateway.go
   - internal/app/trae_account.go
   - internal/app/trae_account_util.go
   - internal/app/trae_aggregate.go
@@ -69,3 +70,7 @@ Trae（CN / 国际 / 企业三态）是**私有 SSE 协议**：上游恒为 `HTT
 
 - 登录 / 签到流程细节：见《Trae 扫码登录与签到》
 - 字段适配与思考意图：见《字段适配流水线与思考意图》
+
+## 复核记录
+
+- 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。

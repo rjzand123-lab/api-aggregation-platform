@@ -24,12 +24,12 @@ func (s *Server) adminPrices(w http.ResponseWriter, r *http.Request, route strin
 		body, _ := decodeJSONBody(r)
 		// 字段名必须是 enforce：前端 admin-prices.js 提交的是 { enforce: 0|1 }，
 		// 早期读 billing_enforce 导致切换永远写回 0（后台点「开启拦截」实际没生效）。
-		enforced := boolToIntVal(body["enforce"])
+		enforced := app.BoolToIntVal(body["enforce"])
 		if _, ok := body["enforce"]; !ok {
 			// 兼容旧客户端仍传 billing_enforce
-			enforced = boolToIntVal(body["billing_enforce"])
+			enforced = app.BoolToIntVal(body["billing_enforce"])
 		}
-		if err := s.App.SettingPut("billing_enforce", itoa(enforced)); err != nil {
+		if err := s.App.SettingPut("billing_enforce", app.Itoa(enforced)); err != nil {
 			apiErr(w, "保存失败", 500)
 			return
 		}
@@ -45,7 +45,7 @@ func (s *Server) adminPrices(w http.ResponseWriter, r *http.Request, route strin
 		for _, row := range rows {
 			list = append(list, map[string]any{
 				"id":                   appInt(row, "id"),
-				"source_id":            nullableIntValue(row, "source_id"),
+				"source_id":            app.IntPtrOf(row, "source_id"),
 				"model":                strOf(row, "model"),
 				"input_price":          floatOfAny(row["input_price"]),
 				"output_price":         floatOfAny(row["output_price"]),
@@ -109,7 +109,7 @@ func (s *Server) adminPrices(w http.ResponseWriter, r *http.Request, route strin
 			nullableFloatAny(body["output_price_offpeak"]),
 			nullableFloatAny(body["cached_price_offpeak"]),
 			// 最后两个参数：WHERE 的 model 与 source 范围（与 SET 里的 source_id 同值）
-			boolToIntVal(body["enabled"]), strOf(body, "remark"), model, sourceID)
+			app.BoolToIntVal(body["enabled"]), strOf(body, "remark"), model, sourceID)
 		if err != nil {
 			apiErr(w, "保存失败", 500)
 			return
@@ -124,7 +124,7 @@ func (s *Server) adminPrices(w http.ResponseWriter, r *http.Request, route strin
 				nullableFloatAny(body["input_price_offpeak"]),
 				nullableFloatAny(body["output_price_offpeak"]),
 				nullableFloatAny(body["cached_price_offpeak"]),
-				boolToIntVal(body["enabled"]), strOf(body, "remark"))
+				app.BoolToIntVal(body["enabled"]), strOf(body, "remark"))
 			if err != nil {
 				apiErr(w, "保存失败", 500)
 				return

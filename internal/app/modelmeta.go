@@ -178,11 +178,11 @@ func (a *App) ModelCatalogLabels() map[string]CatalogLabel {
 			if json.Unmarshal([]byte(strOf(r, "capabilities")), &caps) == nil {
 				if v, ok := caps["vision"]; ok {
 					lbl.HasVision = true
-					lbl.Vision = boolToInt(v)
+					lbl.Vision = BoolToIntVal(v)
 				}
 				if v, ok := caps["coding"]; ok {
 					lbl.HasCoding = true
-					lbl.Coding = boolToInt(v)
+					lbl.Coding = BoolToIntVal(v)
 				}
 			}
 			out[strOf(r, "model_name")] = lbl

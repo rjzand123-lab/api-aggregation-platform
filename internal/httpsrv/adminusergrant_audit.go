@@ -52,9 +52,9 @@ func (s *Server) auditGrantChange(sess *session, uid int, action string, before,
 	}
 	refID := ""
 	if after != nil {
-		refID = itoa(after.ID)
+		refID = app.Itoa(after.ID)
 	} else if before != nil {
-		refID = itoa(before.ID)
+		refID = app.Itoa(before.ID)
 	}
 	note := action
 	switch {
@@ -89,7 +89,7 @@ func grantAuditSummary(g *usergrant.Grant) string {
 	}
 	limit := "不限量"
 	if g.TokenLimit > 0 {
-		limit = itoa64(g.TokenLimit)
+		limit = app.Itoa64(g.TokenLimit)
 	}
 	expire := "永不过期"
 	if e := strings.TrimSpace(g.ExpireAt); e != "" {
@@ -99,7 +99,7 @@ func grantAuditSummary(g *usergrant.Grant) string {
 	if kind == "" {
 		kind = g.Kind
 	}
-	return "额度 " + limit + "（已用 " + itoa64(g.TokenUsed) + "），档位 " +
+	return "额度 " + limit + "（已用 " + app.Itoa64(g.TokenUsed) + "），档位 " +
 		grantMaskText(g.TierMask) + "，到期 " + expire + "，类型 " + kind +
 		"，封顶 " + usergrant.DeductModeName(g.DeductMode)
 }

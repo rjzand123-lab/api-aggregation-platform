@@ -84,11 +84,11 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 		// 值一律夹成 0/1（tinyint 不接受其它数字）。
 		if v, ok := body["credits_pkg_show"]; ok {
 			s.App.DB.Exec("UPDATE api_sources SET credits_pkg_show = ? WHERE id = ?",
-				boolToIntVal(v), res.ID)
+				app.BoolToIntVal(v), res.ID)
 		}
 		if v, ok := body["credits_pkg_hide_used"]; ok {
 			s.App.DB.Exec("UPDATE api_sources SET credits_pkg_hide_used = ? WHERE id = ?",
-				boolToIntVal(v), res.ID)
+				app.BoolToIntVal(v), res.ID)
 		}
 		s.App.CacheClear("sources")
 		// 反代渠道：保存后立即为所有账号建签到状态行。

@@ -39,7 +39,7 @@ func (s *Server) adminRelayCreditsSettings(w http.ResponseWriter, r *http.Reques
 		apiErr(w, "刷新间隔需在 1 分钟到 24 小时之间", 400)
 		return
 	}
-	if err := s.App.SettingPut(app.RelayCreditsIntervalKey, itoa(sec)); err != nil {
+	if err := s.App.SettingPut(app.RelayCreditsIntervalKey, app.Itoa(sec)); err != nil {
 		serverErr(w, r, "admin_relay_credits", "保存失败，请稍后重试", err)
 		return
 	}

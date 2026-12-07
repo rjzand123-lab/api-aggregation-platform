@@ -33,7 +33,7 @@ import (
 )
 
 // tierPlanCacheKey 档位月卡缓存键（Redis 与 L1 同名）
-func tierPlanCacheKey(userID int) string { return "tierplan:user:" + itoa(userID) }
+func tierPlanCacheKey(userID int) string { return "tierplan:user:" + Itoa(userID) }
 
 // tierPlanL1TTL 进程内缓存时长
 //
@@ -145,7 +145,7 @@ func (a *App) TierPlanAdd(userID, tierMask int, expireAt, orderNo, remark string
 	_, _, err := a.DB.Exec(
 		"INSERT INTO user_tier_plans (user_id, tier_mask, expire_at, enabled, order_no, remark) "+
 			"VALUES (?,?,?,1,?,?)",
-		userID, tierMask&TierMaskUserEditable, exp, truncRunes(orderNo, 64), truncRunes(remark, 200))
+		userID, tierMask&TierMaskUserEditable, exp, TruncRunes(orderNo, 64), TruncRunes(remark, 200))
 	if err == nil {
 		a.TierPlanInvalidate(userID)
 	}

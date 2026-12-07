@@ -1,4 +1,6 @@
 // 本文件由 chat.go 按职责拆分而来（原文件超 200 行硬上限）。
+// 豁免：207 行（200 目标线之上，240 死线之下）。原因：resultOf / classifyErrorSource / logFailure / errorBodyOf / finishLog 是同一次失败请求写同一条 request_logs 记录的分步实现（取结果→判来源→写行→取错误体→收尾），拆开要把 res/at/q 三个中间结构一路传参。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 package httpsrv
 
 import (

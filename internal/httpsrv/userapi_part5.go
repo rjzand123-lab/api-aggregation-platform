@@ -52,7 +52,7 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 			"id":          appInt(row, "id"),
 			"name":        strOf(row, "name"),
 			"key_preview": "已创建（明文仅创建时显示一次）",
-			"key_type":    nullableInt(row, "key_type"),
+			"key_type":    app.IntPtrOf(row, "key_type"),
 			"key_tiers":   appInt(row, "key_tiers"),
 			// 档位锁定：1=该密钥严格按 key_tiers（用户主动限制），
 			// 0=跟随用户等级+额外额度（默认）。前端据此渲染开关。
@@ -112,7 +112,7 @@ func (s *Server) userKeysKeyCreate(w http.ResponseWriter, r *http.Request, sess 
 		 VALUES (?,?,?,?,?,1,?,?,?,?,?,?)`,
 		uid, name, keyHash, keyType, mask,
 		appInt(body, "ds_opt"), appInt(body, "rep_detect"), appInt(body, "daily_limit"),
-		defaultStr(strOf(body, "prefer"), "chat"),
+		app.OrDefault(strOf(body, "prefer"), "chat"),
 		keyRPMLimit(body), keyTrimAccept(body))
 	if err != nil {
 		apiErr(w, "创建失败", 500)

@@ -100,7 +100,7 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 		// （resolveKeyCreatePerms），等于给了用户一条绕过「只有免费包锁初级」的路。
 		if err := a.TierPlanAdd(order.UserID, product.TierMask,
 			a.TierPlanExpireAt(product.ExpireDays), order.OutTradeNo,
-			"购买商品#"+itoa(product.ID)+"「"+product.Name+"」"); err != nil {
+			"购买商品#"+Itoa(product.ID)+"「"+product.Name+"」"); err != nil {
 			a.deliverNeedManual(order, "档位月卡发放失败："+err.Error()+"（需补发月卡）")
 			return
 		}

@@ -20,14 +20,14 @@ func (s *Server) adminSettingsExtCdnSet(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	// 模式白名单
-	mode := defaultStr(strOf(body, "mode"), "off")
+	mode := app.OrDefault(strOf(body, "mode"), "off")
 	allowedModes := map[string]bool{"off": true, "cloudflare": true, "proxy": true}
 	if !allowedModes[mode] {
 		apiErr(w, "cdn_mode 取值非法（off/cloudflare/proxy）", 400)
 		return
 	}
 	// 透传头白名单
-	header := defaultStr(strOf(body, "ip_header"), "x-forwarded-for")
+	header := app.OrDefault(strOf(body, "ip_header"), "x-forwarded-for")
 	allowedHeaders := map[string]bool{
 		"x-forwarded-for": true, "x-real-ip": true, "cf-connecting-ip": true,
 	}
@@ -49,14 +49,14 @@ func (s *Server) adminSettingsExtCdnSet(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
-	trustAll := boolToIntVal(body["trust_all"])
+	trustAll := app.BoolToIntVal(body["trust_all"])
 	if err := s.App.SettingPut("cdn_mode", mode); err != nil {
 		apiErr(w, "保存失败", 500)
 		return
 	}
 	s.App.SettingPut("cdn_trusted_cidrs", cidrs)
 	s.App.SettingPut("cdn_ip_header", header)
-	s.App.SettingPut("cdn_trust_all", itoa(trustAll))
+	s.App.SettingPut("cdn_trust_all", app.Itoa(trustAll))
 	apiOK(w, map[string]any{
 		"saved": map[string]any{
 			"mode": mode, "trusted_cidrs": cidrs,

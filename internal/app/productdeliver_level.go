@@ -33,7 +33,7 @@ func (a *App) grantExpireAt(days int) string {
 
 // grantRemarkOf 额度包备注（含订单号，便于对账）
 func (a *App) grantRemarkOf(order *PayOrder, p *Product) string {
-	return truncRunes("订单 "+order.OutTradeNo+" 购买商品#"+itoa(p.ID)+"「"+p.Name+"」", 200)
+	return TruncRunes("订单 "+order.OutTradeNo+" 购买商品#"+Itoa(p.ID)+"「"+p.Name+"」", 200)
 }
 
 // creditOrderToBalance 把订单金额全额充进余额（分 → 元）

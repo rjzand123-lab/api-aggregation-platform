@@ -97,7 +97,7 @@ func (a *App) LogRequest(p LogParams) int64 {
 		         ?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		clientID, sourceID, sourceKeyID, keyNote,
 		truncateUTF8(p.Model, 100),
-		boolInt(p.Stream), boolInt(p.Success), p.HTTP, p.MS, ttft, p.Chars,
+		BoolInt(p.Stream), BoolInt(p.Success), p.HTTP, p.MS, ttft, p.Chars,
 		truncateUTF8(p.Error, 500),
 		p.Tokens.Prompt, p.Tokens.Completion, p.Tokens.Cached,
 		dbBody, dbErrBody,
@@ -110,7 +110,7 @@ func (a *App) LogRequest(p LogParams) int64 {
 		qlInt("model_identity_changed"), ql("identity_change_reason"), ql("parameter_profile"),
 		qlInt("reasoning_content_stripped"), ql("protocol_findings"), ql("response_state"),
 		dbErrSource(p.ErrorSource),
-		boolInt(p.IsAdminTest),
+		BoolInt(p.IsAdminTest),
 	)
 	if err != nil {
 		// 日志失败不能影响响应，但绝不能静默：这条曾被吞掉，导致

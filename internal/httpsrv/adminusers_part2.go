@@ -80,7 +80,7 @@ func (s *Server) adminUsersUserBatch(w http.ResponseWriter, r *http.Request) {
 func (s *Server) adminUsersUserToggle(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
 	uid := appInt(body, "id")
-	enabled := boolToIntVal(body["enabled"])
+	enabled := app.BoolToIntVal(body["enabled"])
 	// 注意：users 表的列是 enabled，不是 status（历史 bug 曾误用 status 导致 500）
 	affected, _, err := s.App.DB.Exec("UPDATE users SET enabled = ? WHERE id = ?", enabled, uid)
 	if err != nil {

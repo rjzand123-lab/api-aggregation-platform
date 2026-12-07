@@ -23,8 +23,8 @@ func (a *App) SourceCooldownMark(sourceID int, seconds int, reason string) {
 	a.DB.Exec("UPDATE api_sources SET cooldown_until = ?, cooldown_reason = ? WHERE id = ?",
 		untilStr, reason, sourceID)
 	// 覆盖 Redis 键，跨进程即时生效
-	a.Redis.SetEX("source_cd:"+itoa(sourceID), seconds, itoa(int(until.Unix())))
-	a.l1.set("source_cd:"+itoa(sourceID), until.Unix(), sourceCooldownCacheTTL*time.Second)
+	a.Redis.SetEX("source_cd:"+Itoa(sourceID), seconds, Itoa(int(until.Unix())))
+	a.l1.set("source_cd:"+Itoa(sourceID), until.Unix(), sourceCooldownCacheTTL*time.Second)
 	a.l1.del("sources_enabled")
 }
 
@@ -34,8 +34,8 @@ func (a *App) SourceCooldownClear(sourceID int) {
 		return
 	}
 	a.DB.Exec("UPDATE api_sources SET cooldown_until = NULL, cooldown_reason = '' WHERE id = ?", sourceID)
-	a.Redis.Del("source_cd:"+itoa(sourceID), "source_cd_hits:"+itoa(sourceID))
-	a.l1.del("source_cd:" + itoa(sourceID))
+	a.Redis.Del("source_cd:"+Itoa(sourceID), "source_cd_hits:"+Itoa(sourceID))
+	a.l1.del("source_cd:" + Itoa(sourceID))
 	a.l1.del("sources_enabled")
 }
 
@@ -63,7 +63,7 @@ func (a *App) SourceRateLimited(sourceID int, model string) bool {
 	if limit <= 0 {
 		limit = 60
 	}
-	redisKey := "rate:source:" + itoa(sourceID)
+	redisKey := "rate:source:" + Itoa(sourceID)
 	if a.Redis != nil {
 		if v, err := a.Redis.Get(redisKey); err == nil {
 			if v == "" {
@@ -74,7 +74,7 @@ func (a *App) SourceRateLimited(sourceID int, model string) bool {
 	}
 	// Redis 不可用：降级查库（同样只读）
 	period := a.Now().Format("2006-01-02 15:04")
-	ckey := "source:" + itoa(sourceID)
+	ckey := "source:" + Itoa(sourceID)
 	count := 0
 	if row, err := a.DB.QueryRow(
 		"SELECT count FROM rate_counters WHERE ckey = ? AND period = ?",
@@ -89,7 +89,7 @@ func (a *App) SourceRateLimited(sourceID int, model string) bool {
 // 与 SourceRateLimited 分离是本次修复的核心：只有真打上游才消耗配额。
 // 选源阶段遍历候选时不得调用本函数，否则又会退化成「查一次算一次」。
 func (a *App) RateHitSource(sourceID int) {
-	redisKey := "rate:source:" + itoa(sourceID)
+	redisKey := "rate:source:" + Itoa(sourceID)
 	// 原子 INCR + EXPIRE：分开写会在两步之间产生 TTL=-1 的僵死键，
 	// 计数超过上限后该源永久不可用（线上实测 count=128/TTL=-1）。
 	if _, err := a.Redis.IncrWithTTL(redisKey, 60); err == nil {
@@ -97,7 +97,7 @@ func (a *App) RateHitSource(sourceID int) {
 	}
 	// 降级：DB 计数（原子 UPSERT）
 	period := a.Now().Format("2006-01-02 15:04")
-	ckey := "source:" + itoa(sourceID)
+	ckey := "source:" + Itoa(sourceID)
 	a.DB.Exec(
 		`INSERT INTO rate_counters (ckey, period, count) VALUES (?, ?, 1)
 		 ON DUPLICATE KEY UPDATE count = count + 1`, ckey, period)
@@ -157,7 +157,7 @@ func (a *App) KeyCooldownActive(keyID int) bool {
 		return false
 	}
 	// EXISTS 语义：TTL >= 0 表示存在
-	ttl, err := a.Redis.TTL("kcd:" + itoa(keyID))
+	ttl, err := a.Redis.TTL("kcd:" + Itoa(keyID))
 	if err != nil {
 		return false
 	}
@@ -169,7 +169,7 @@ func (a *App) KeyCooldownRemaining(keyID int) int {
 	if keyID <= 0 || a.Redis == nil {
 		return 0
 	}
-	ttl, err := a.Redis.TTL("kcd:" + itoa(keyID))
+	ttl, err := a.Redis.TTL("kcd:" + Itoa(keyID))
 	if err != nil || ttl <= 0 {
 		return 0
 	}

@@ -9,7 +9,12 @@
    ============================================================ */
 'use strict';
 
-'use strict';
+/* 转义用 base-util.js 的公共实现（2026-12-07 重复代码自查）。
+   本页只加载本文件，不加载 common.js，因此不能依赖 App.esc；
+   base-util.js 必须排在 install.js 之前（见 static/install.html）。
+   声明放在文件最前：下面几个函数在事件回调里用 esc，别让它们读到 TDZ。 */
+const esc = BaseUtil.esc;
+
 const $ = id => document.getElementById(id);
 const show = (el, on) => el.classList.toggle('hide', !on);
 const msg = (el, text, kind) => {
@@ -124,8 +129,4 @@ function row(k, v) {
   return '<li class="ok"><span class="icon">✓</span><div><div>' + esc(k) +
          '</div><div class="detail">' + esc(v) + '</div></div></li>';
 }
-function esc(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-  ));
-}
+

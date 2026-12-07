@@ -33,7 +33,7 @@ func (a *App) relayCronCollectTasks(sum *RelayCronSummary, sources []relayCronSo
 		// 而签到是**收益动作**，停了就是真金白银的损失。
 		srcActive := src.Status == 1
 		for _, acc := range a.RelayAccountKeys(src.ID, src.Protocol) {
-			once := itoa(acc.SourceID) + "|" + acc.AccountKey
+			once := Itoa(acc.SourceID) + "|" + acc.AccountKey
 			if seen[once] {
 				continue
 			}

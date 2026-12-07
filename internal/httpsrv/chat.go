@@ -132,7 +132,7 @@ func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, raw *app.Ra
 	// 而故障切换后最终源可能已不是初始 src——用初始 src 算会写出
 	// 「source_id=A、upstream_model=B 的模型」这种互相矛盾的日志。
 	if up := app.UpstreamModelName(res.Source, model); up != "" {
-		bag.Set(map[string]any{"upstream_model": truncRunes(up, 100)})
+		bag.Set(map[string]any{"upstream_model": app.TruncRunesEllipsis(up, 100)})
 	}
 	return res
 }

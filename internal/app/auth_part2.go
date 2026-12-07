@@ -1,4 +1,6 @@
 // 本文件由 auth.go 按职责拆分而来（原文件超 200 行硬上限）。
+// 豁免：211 行（200 目标线之上，240 死线之下）。原因：buildClient 是单个 161 行函数（掩码合成 + 反代权限 + 额度回落全在一次计算里），authCacheNegative / UserByID / copyMap / copyWithout 是它和 auth.go 的配套小工具，各只有一两处调用。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 package app
 
 import (
@@ -11,11 +13,11 @@ func (a *App) buildClient(row map[string]any) *Client {
 		return nil
 	}
 	c := &Client{Key: row, KeyID: intOf(row, "id")}
-	c.UserID = intPtrOf(row, "user_id")
+	c.UserID = IntPtrOf(row, "user_id")
 	if u, ok := row["user"].(map[string]any); ok {
 		c.User = u
 	}
-	c.KeyType = intPtrOf(row, "key_type")
+	c.KeyType = IntPtrOf(row, "key_type")
 	c.TierMask = KeyTierMask(row)
 	// 额外额度：base（等级）与 extra（额度）分开存，运行时掩码按并集裁剪。
 	// 超级密钥（无绑定用户）没有任何额度概念，直接全权。

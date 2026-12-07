@@ -70,7 +70,7 @@ func (a *App) ctxTrimToBudget(msgs []any, msgBudget, est int, ratio *float64, bu
 	after := EstTokensMessages(out, ratio)
 	windowTxt := "未知"
 	if budget.Window != nil {
-		windowTxt = itoa(*budget.Window)
+		windowTxt = Itoa(*budget.Window)
 	}
 	note := fmt.Sprintf("context 预算：估算 %d → %d token（预算 %d，模式 %d，窗口 %s）",
 		est, after, msgBudget, budget.Mode, windowTxt)
@@ -99,7 +99,7 @@ func (a *App) ctxWarnIfNeeded(estTokens int, budget CtxBudget, mode int) (bool, 
 	}
 	budgetTxt := "未知"
 	if budget.Tokens != nil {
-		budgetTxt = itoa(*budget.Tokens)
+		budgetTxt = Itoa(*budget.Tokens)
 	}
 	return true, fmt.Sprintf("context 告警：估算 %d token 已超阈值 %d（预算 %s，模式 %d，未裁剪）",
 		estTokens, warnAt, budgetTxt, mode)

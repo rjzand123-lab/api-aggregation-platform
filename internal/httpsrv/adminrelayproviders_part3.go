@@ -67,15 +67,6 @@ func decodeBodyInto(r *http.Request, out *map[string]any) string {
 	return ""
 }
 
-// truncateStr 按字符截断（对应 PHP mb_substr）
-func truncateStr(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n])
-}
-
 // firstOf 取第一个非空字符串字段
 func firstOf(m map[string]any, keys ...string) string {
 	for _, k := range keys {

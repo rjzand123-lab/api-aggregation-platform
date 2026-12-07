@@ -38,7 +38,7 @@ func (s *Server) adminRedeemRedeemList(w http.ResponseWriter, r *http.Request) {
 			"kind":     appInt(row, "kind"),
 			"batch_no": strOf(row, "batch_no"),
 			"status":   appInt(row, "status"),
-			"used_by":  nullableIntValue(row, "used_by"),
+			"used_by":  app.IntPtrOf(row, "used_by"),
 			"username": strOf(row, "username"),
 			// 前端 admin-redeem.js 读的是 used_by_name 渲染「兑换者」列：
 			// 只给 username 的话那一列永远显示「—」（前后端字段名错配）。
@@ -72,7 +72,7 @@ func (s *Server) adminRedeemRedeemList(w http.ResponseWriter, r *http.Request) {
 	if pages < 1 {
 		pages = 1
 	}
-	page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+	page := app.MaxInt(1, app.AtoiSafe(r.URL.Query().Get("page")))
 	if page > pages {
 		page = pages
 	}
@@ -93,7 +93,7 @@ func (s *Server) adminRedeemRedeemCreate(w http.ResponseWriter, r *http.Request)
 		apiErr(w, "金额必须大于 0", 400)
 		return
 	}
-	count := maxI(1, appInt(body, "count"))
+	count := app.MaxInt(1, appInt(body, "count"))
 	if count > 100 {
 		count = 100
 	}

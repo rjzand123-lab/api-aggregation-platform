@@ -56,11 +56,3 @@ func (a *App) WorkBuddyProbeEffort(cred *WorkBuddyCred, model string) map[string
 		"validation": "validating", "efforts": accepted, "requests": requests, "reason": "",
 	}
 }
-
-// min 辅助（Go 1.21+ 内置 min，这里显式定义避免依赖版本）
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}

@@ -84,7 +84,7 @@ func (a *App) PayloadAlertMark(reason string) {
 		}
 		count = cur.Count + 1
 	}
-	reason = truncateRunes(reason, 300)
+	reason = TruncRunes(reason, 300)
 	state := map[string]any{
 		"since":  since,
 		"last":   nowStr,
@@ -103,15 +103,6 @@ func (a *App) PayloadAlertClear() {
 		return
 	}
 	_ = a.SettingPut(PayloadAlertKey, "")
-}
-
-// truncateRunes 按字符截断（不切坏多字节字符）
-func truncateRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n])
 }
 
 // ParseLocal 解析站点时区的 "YYYY-MM-DD HH:MM:SS"

@@ -70,8 +70,8 @@ func (a *App) RecordNoticeAck(ack NoticeAck, uaHash string, dwellMs int) error {
 			"VALUES (?,?,?,?,?,?,?) "+
 			"ON DUPLICATE KEY UPDATE notice_version = VALUES(notice_version), "+
 			"scene = VALUES(scene), ip = VALUES(ip), ua_hash = VALUES(ua_hash), dwell_ms = VALUES(dwell_ms)",
-		ack.UserID, ack.NoticeID, truncateString(ack.Version, 32), truncateString(ack.Scene, 32),
-		truncateString(ack.IP, 64), truncateString(uaHash, 64), dwellMs)
+		ack.UserID, ack.NoticeID, TruncRunes(ack.Version, 32), TruncRunes(ack.Scene, 32),
+		TruncRunes(ack.IP, 64), TruncRunes(uaHash, 64), dwellMs)
 	return err
 }
 

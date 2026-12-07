@@ -19,13 +19,10 @@ window.AdminContent = (() => {
   let list = [];
   let current = null; // 当前编辑中的内容块
 
-  function esc(s) {
-    return typeof App !== 'undefined' && App.esc ? App.esc(s) : String(s || '');
-  }
-
-  function apiErr(e) {
-    App.flash((e && e.message) || '操作失败', 'err');
-  }
+  // 转义与「一句话错误提示」都用 common.js 的公共实现（2026-12-07 重复代码自查）：
+  // 本文件原有一份 esc 包装与一份 apiErr，与 admin-announcements.js 逐字相同。
+  const esc = App.esc;
+  const apiErr = App.quietErr;
 
   function kb(n) {
     n = +n || 0;

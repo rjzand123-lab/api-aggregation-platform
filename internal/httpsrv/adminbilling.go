@@ -84,7 +84,7 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 		})
 
 	case "balance_logs":
-		page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+		page := app.MaxInt(1, app.AtoiSafe(r.URL.Query().Get("page")))
 		limit := 50
 		offset := (page - 1) * limit
 		whereSQL := "1=1"
@@ -110,13 +110,13 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 				"id":                appInt(row, "id"),
 				"user_id":           appInt(row, "user_id"),
 				"username":          strOf(row, "username"),
-				"client_key_id":     nullableIntValue(row, "client_key_id"),
+				"client_key_id":     app.IntPtrOf(row, "client_key_id"),
 				"type":              strOf(row, "type"),
 				"amount":            floatOfAny(row["amount"]),
 				"balance_after":     floatOfAny(row["balance_after"]),
 				"grant_part":        floatOfAny(row["grant_part"]),
 				"model":             strOf(row, "model"),
-				"source_id":         nullableIntValue(row, "source_id"),
+				"source_id":         app.IntPtrOf(row, "source_id"),
 				"prompt_tokens":     appInt(row, "prompt_tokens"),
 				"completion_tokens": appInt(row, "completion_tokens"),
 				"cached_tokens":     appInt(row, "cached_tokens"),

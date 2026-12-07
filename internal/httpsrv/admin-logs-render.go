@@ -3,6 +3,8 @@
 // 从 adminlogs.go 拆出（原文件超 200 行、原 logRowsToMaps 函数超 50 行硬上限）。
 package httpsrv
 
+import "aiapigo/internal/app"
+
 // logRowsToMaps 把 request_logs 查询结果转成前端契约字段
 //
 // 诊断列（质量保障）必须全部下发：前端 admin-logs-diag.js 的「诊断」列读的就是
@@ -19,9 +21,9 @@ func logRowsToMaps(rows []map[string]any) []map[string]any {
 func logRowToMap(row map[string]any) map[string]any {
 	return map[string]any{
 		"id":                appInt(row, "id"),
-		"client_key_id":     nullableIntValue(row, "client_key_id"),
+		"client_key_id":     app.IntPtrOf(row, "client_key_id"),
 		"client_name":       strOf(row, "client_name"),
-		"source_id":         nullableIntValue(row, "source_id"),
+		"source_id":         app.IntPtrOf(row, "source_id"),
 		"source_name":       strOf(row, "source_name"),
 		"source_key_note":   strOf(row, "source_key_note"),
 		"model":             strOf(row, "model"),
@@ -44,7 +46,7 @@ func logRowToMap(row map[string]any) map[string]any {
 		// （超 2MB 还拆到 request_payload_parts）。旧实现只看 payload_path，
 		// 于是降级期间（磁盘满/权限问题）所有请求的按钮集体消失，
 		// 明明库里有正文却打不开——这也是「有的能看有的不能看」的成因之一。
-		"has_payload": boolToIntVal(strOf(row, "payload_path") != "" ||
+		"has_payload": app.BoolToIntVal(strOf(row, "payload_path") != "" ||
 			intOfAny(row, "has_inline_body") == 1),
 		"requested_at": strOf(row, "requested_at"),
 		"created_at":   strOf(row, "created_at"),

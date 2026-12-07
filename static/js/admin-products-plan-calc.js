@@ -22,10 +22,8 @@
 window.AdminProductsPlanCalc = (() => {
   const U = window.AdminProductsUtil;
 
-  /** 取表单字段（与 admin-products-form.js 的 fld 同义） */
-  function fld(name) {
-    return document.querySelector('#prod-form [name="' + name + '"]');
-  }
+  /** 取表单字段：走 AdminProductsUtil.fld（2026-12-07 重复代码自查） */
+  const fld = U.fld;
 
   /**
    * 绑定「拆三项」按钮（2026-12-06）

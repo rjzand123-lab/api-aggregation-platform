@@ -14,6 +14,7 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"bytes"
 	"encoding/json"
 	"net/http"
@@ -65,7 +66,7 @@ func upstreamErrorEnvelope(msg, typ string, code int) map[string]any {
 		"error": map[string]any{
 			"message": msg,
 			"type":    typ,
-			"code":    itoa(code),
+			"code":    app.Itoa(code),
 		},
 	}
 }
@@ -136,7 +137,7 @@ func streamErrorHint(code int) string {
 func streamErrorMessage(reason string, code int) string {
 	base := "本次生成未能完成：" + streamErrorHint(code)
 	if r := strings.TrimSpace(reason); r != "" && DebugEnabled() {
-		base += "（上游原因：" + truncRunes(r, 300) + "）"
+		base += "（上游原因：" + app.TruncRunesEllipsis(r, 300) + "）"
 	}
 	return base
 }

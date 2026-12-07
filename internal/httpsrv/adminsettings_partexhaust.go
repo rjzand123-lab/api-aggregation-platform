@@ -69,11 +69,11 @@ func (s *Server) adminSettingsExtPartExhaustSet(w http.ResponseWriter, r *http.R
 		apiErr(w, "policy 必须是数字", 400)
 		return
 	}
-	if _, valid := usergrant.ParsePartExhaustPolicy(itoa(n)); !valid {
+	if _, valid := usergrant.ParsePartExhaustPolicy(app.Itoa(n)); !valid {
 		apiErr(w, "policy 只接受 0（任一项满即用尽）或 1（等价总量用尽）", 400)
 		return
 	}
-	if err := s.App.SettingPut(app.SettingKeyPartExhaustPolicy, itoa(n)); err != nil {
+	if err := s.App.SettingPut(app.SettingKeyPartExhaustPolicy, app.Itoa(n)); err != nil {
 		apiErr(w, "保存失败", 500)
 		return
 	}
@@ -81,6 +81,6 @@ func (s *Server) adminSettingsExtPartExhaustSet(w http.ResponseWriter, r *http.R
 	// 否则管理员会看到下拉改了、上面的「当前生效」还是旧值，以为没保存上。
 	s.App.SyncPartExhaustPolicy()
 	st := s.App.PartExhaustStats()
-	st["saved"] = itoa(n)
+	st["saved"] = app.Itoa(n)
 	apiOK(w, st)
 }

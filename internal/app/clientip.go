@@ -1,4 +1,6 @@
 // 客户端真实 IP 解析（CDN / 反向代理场景）。
+// 豁免：204 行（200 目标线之上，240 死线之下）。原因：cdnCloudflareCIDRs / IPNormalize / IPInCIDR / cdnSourceTrusted / isLoopbackAddr / ResolveClientIP 是同一条「谁能决定真实客户端 IP」的信任链，拆开会让「先验来源网段再采信头」的顺序难以整体核对。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 对齐 PHP common/client-ip.php。信任边界（防伪造，必须遵守）：
 //   - 只有来源地址落在受信 CDN/代理网段内，才采信透传头

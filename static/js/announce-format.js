@@ -25,13 +25,10 @@
 'use strict';
 
 window.AnnounceFormat = (() => {
-  /** HTML 转义（优先用 App.esc，保持一致） */
-  function esc(s) {
-    if (typeof App !== 'undefined' && App.esc) return App.esc(s);
-    return String(s == null ? "" : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
+  /** HTML 转义：直接用 App.esc（2026-12-07 重复代码自查：原实现是
+      「有 App 用 App，没有就自己抄一遍转义表」，那个兜底从未被走到——
+      本文件只由 common-theme.js 动态注入，那时 common.js 必然已加载） */
+  const esc = App.esc;
 
   /**
    * 正文 → 安全 HTML

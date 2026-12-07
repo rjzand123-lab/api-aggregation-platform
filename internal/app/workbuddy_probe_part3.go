@@ -41,7 +41,7 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 		return WorkBuddyCreditsResult{Error: "请求失败：" + res.Err.Error()}
 	}
 	if res.HTTP < 200 || res.HTTP >= 300 {
-		return WorkBuddyCreditsResult{Error: "上游 HTTP " + itoa(res.HTTP)}
+		return WorkBuddyCreditsResult{Error: "上游 HTTP " + Itoa(res.HTTP)}
 	}
 	var j map[string]any
 	if json.Unmarshal(res.Body, &j) != nil {
@@ -50,7 +50,7 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 	if code := intOf(j, "code"); code != 0 {
 		msg := strOf(j, "msg")
 		if msg == "" {
-			msg = "HTTP " + itoa(res.HTTP)
+			msg = "HTTP " + Itoa(res.HTTP)
 		}
 		return WorkBuddyCreditsResult{Error: "上游拒绝：" + msg}
 	}
@@ -151,7 +151,7 @@ func (a *App) WorkBuddyCheckin(plainCredential string) WorkBuddyCheckinResult {
 		return WorkBuddyCheckinResult{OK: true, Status: "unsupported", Message: "该账号无签到活动（" + msg + "）"}
 	}
 	if msg == "" {
-		msg = "HTTP " + itoa(res.HTTP)
+		msg = "HTTP " + Itoa(res.HTTP)
 	}
 	return WorkBuddyCheckinResult{Message: "签到失败：" + msg}
 }

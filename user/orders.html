@@ -47,34 +47,41 @@
 <script src="/static/js/sidebar-data.js?v=8ad00aca"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
-<script src="/static/js/common.js?v=9e30b11d"></script>
+<script src="/static/js/common.js?v=245f4887"></script>
 <script src="/static/js/common-modal.js?v=91a1c269"></script>
 <script src="/static/js/common-theme.js?v=b7c628c4"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
 <script src="/static/js/user-common.js?v=e6b09b9b"></script>
 <!-- WalletCtx 必须最先：下面的模块在顶层立即解构它（T / money），
      晚一步就整块抛 TypeError 且 window 上什么都不注册。 -->
-<script src="/static/js/user-wallet-ctx.js?v=6b7c6b3e"></script>
+<script src="/static/js/user-wallet-ctx.js?v=4c7b4ad3"></script>
 <!-- 支付弹窗复用购买页那一份：续付与首次购买是同一件事，
      两份实现必然有一处先腐坏。它依赖 WalletCtx，故在其后。 -->
 <script src="/static/js/user-pay-wechat.js?v=b87e95f4"></script>
 <script src="/static/js/user-wallet-shop-pay.js?v=f1a58960"></script>
-<!-- 设备判断（app_type）：续付时告诉平台用电脑还是手机支付产品 -->
-<script src="/static/js/user-pay-options.js?v=d23671c8"></script>
+<!-- 设备判断（app_type）：续付时告诉平台用电脑还是手机支付产品。
+     PayOptions 的设备判断/控件 HTML 已拆到 user-pay-options-ui.js
+     （2026-12-07，原 211 行），它必须先加载——PayOptions 在顶层解构它。 -->
+<script src="/static/js/user-pay-options-ui.js?v=9104e1b2"></script>
+<script src="/static/js/user-pay-options.js?v=d765fb4f"></script>
 <!-- 渲染是纯函数模块，必须先于主控 -->
-<script src="/static/js/user-orders-render.js?v=0d5e67cd"></script>
+<script src="/static/js/user-orders-render.js?v=269d9757"></script>
+<!-- 行内动作（退款 / 续付 / 取消）：二次确认 → 提交 → 刷新。
+     2026-12-07 从 user-orders.js 拆出（原 221 行）：那三条不可逆动作的
+     确认文案与错误处理与列表装配是两件事。须先于主控加载。 -->
+<script src="/static/js/user-orders-actions.js?v=2c111c42"></script>
 <!-- 续付也是「买额度包」，掏钱前同样要有退款提示（2026-12-07）。
      规则正文唯一来源 user-refund-rules.js；ShopNotice 只提供「查看完整规则」
      的只读弹窗；PayRefundNote 负责把两者接进支付方式弹窗。
      顺序不可换：notice 在顶层读 RefundRules.VERSION（拿不到就整块抛错），
      refund-note 必须早于 user-pay-method.js（后者拼弹窗时要读它）。 -->
-<script src="/static/js/user-refund-rules.js?v=afae8243"></script>
-<script src="/static/js/user-shop-notice.js?v=b948969a"></script>
-<script src="/static/js/user-pay-refund-note.js?v=544f7788"></script>
+<script src="/static/js/user-refund-rules.js?v=8441f880"></script>
+<script src="/static/js/user-shop-notice.js?v=48704213"></script>
+<script src="/static/js/user-pay-refund-note.js?v=d41e8474"></script>
 <!-- 续付同样要选支付方式（扫码 / 拉起 App）：app_type 是下单参数，
      续付本质是重新建一笔，所以必须先选再建单。 -->
-<script src="/static/js/user-pay-method.js?v=2d9e7526"></script>
-<script src="/static/js/user-orders.js?v=0ca3d135"></script>
+<script src="/static/js/user-pay-method.js?v=71d1643e"></script>
+<script src="/static/js/user-orders.js?v=93c1113a"></script>
 <script src="/static/js/table-scroll.js?v=2a91b53d"></script>
 </body>
 </html>

@@ -80,13 +80,13 @@ func RefScoreCombined(desc string, codingIndex *int, codeElo *int) RefScore {
 	if codingIndex != nil {
 		return RefScore{
 			Score: clampInt(*codingIndex, 0, 100),
-			Note:  "Artificial Analysis 编程指数 " + itoa(*codingIndex),
+			Note:  "Artificial Analysis 编程指数 " + Itoa(*codingIndex),
 		}
 	}
 	if codeElo != nil {
 		return RefScore{
 			Score: EloToScore(*codeElo),
-			Note:  "DesignArena 代码类 ELO " + itoa(*codeElo) + " 折算",
+			Note:  "DesignArena 代码类 ELO " + Itoa(*codeElo) + " 折算",
 		}
 	}
 	return RefScoreFromDescription(desc)

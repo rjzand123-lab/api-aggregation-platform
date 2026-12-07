@@ -56,13 +56,9 @@ const AdminSettingsPay = (() => {
     </div>`;
   }
 
-  /** HTML 转义：配置值直接插进模板，不转义会有注入风险 */
-  function esc(v) {
-    if (v === null || v === undefined) return '';
-    return String(v).replace(/[&<>"']/g, c => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    }[c]));
-  }
+  /** HTML 转义：用 common.js 的 App.esc（2026-12-07 重复代码自查：
+      此处原有一份手写实现，语义与 App.esc 相同——null/undefined 都归空串） */
+  const esc = App.esc;
 
   /** 绑定保存事件 */
   function mount(view) {

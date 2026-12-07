@@ -45,7 +45,7 @@ func anthropicFail(w http.ResponseWriter, res *app.FailoverResult, model string,
 		if at != nil && at.RetryAfter > 0 {
 			retry = at.RetryAfter
 		}
-		w.Header().Set("Retry-After", itoa(retry))
+		w.Header().Set("Retry-After", app.Itoa(retry))
 	}
 	// 内部诊断（at.Error）只落日志，绝不返回客户端——它含源名/密钥/上游真名。
 	writeJSON(w, code, map[string]any{

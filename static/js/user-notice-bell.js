@@ -8,19 +8,11 @@ window.NoticeBell = (() => {
   let items = [];     // 最近一次拉到的数据
   let unread = 0;
 
-  function esc(s) {
-    // App 是顶层 const，不挂 window；必须 typeof 判断裸标识符
-    return typeof App !== 'undefined' && App.esc ? App.esc(s) : String(s || "");
-  }
+  /** 转义：统一用 common.js 的 App.esc（2026-12-07 重复代码自查） */
+  const esc = App.esc;
 
-  /** 级别 → 中文名与样式类 */
-  function levelMeta(level) {
-    switch (level) {
-      case 'important': return { name: '重要', cls: 'is-important' };
-      case 'warn':      return { name: '警告', cls: 'is-warn' };
-      default:          return { name: '通知', cls: 'is-info' };
-    }
-  }
+  /** 级别 → 中文名与样式类：用 common.js 的 App.levelMeta（2026-12-07 重复代码自查） */
+  const levelMeta = App.levelMeta;
 
   /** 摘要：剥掉 ** == 标记再截断，否则用户看到一堆星号 */
   function summary(text, n) {

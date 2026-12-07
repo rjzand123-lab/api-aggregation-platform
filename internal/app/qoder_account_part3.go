@@ -103,7 +103,7 @@ func (a *App) QoderClaimCampaign(plain string, keyID int) RelayCheckinResult {
 				return RelayCheckinResult{State: "already", Message: "今日奖励已领取过"}
 			}
 		}
-		brief := truncateString(strings.Join(strings.Fields(string(res.Body)), " "), 120)
+		brief := TruncRunes(strings.Join(strings.Fields(string(res.Body)), " "), 120)
 		return RelayCheckinResult{State: "failed", Message: "领取失败（HTTP " + strconv.Itoa(res.HTTP) + "）" + brief}
 	}
 	msg := "已领取今日奖励"

@@ -48,7 +48,7 @@ func userOrdersHandler(s *Server, w http.ResponseWriter, r *http.Request, route 
 // 分页大小与钱包流水一致（20）：两个页面并排出现在侧栏，页长不同会让人
 // 以为哪个漏了数据。
 func (s *Server) userOrdersList(w http.ResponseWriter, r *http.Request, uid int) {
-	page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+	page := app.MaxInt(1, app.AtoiSafe(r.URL.Query().Get("page")))
 	const per = 20
 
 	where := " WHERE user_id = ?"

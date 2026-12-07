@@ -28,20 +28,14 @@ window.UserAnnouncements = (() => {
   // 已渲染过横幅的 id，防止重复插入
   const shownBanner = new Set();
 
-  /** 级别 → 中文名与样式类 */
-  function levelMeta(level) {
-    switch (level) {
-      case 'important': return { name: '重要', cls: 'is-important' };
-      case 'warn':      return { name: '警告', cls: 'is-warn' };
-      default:          return { name: '通知', cls: 'is-info' };
-    }
-  }
+  /** 级别 → 中文名与样式类：用 common.js 的 App.levelMeta（2026-12-07 重复代码自查，
+      本文件与 user-notice-bell.js 原各有一份逐字相同的 switch） */
+  const levelMeta = App.levelMeta;
 
-  /** 转义（内容来自管理员，仍要转义：防的是粘贴进来的 HTML 破坏页面） */
-  function esc(s) {
-    // App 是顶层 const，不挂 window；必须 typeof 判断裸标识符
-    return typeof App !== 'undefined' && App.esc ? App.esc(s) : String(s || "");
-  }
+  /** 转义（内容来自管理员，仍要转义：防的是粘贴进来的 HTML 破坏页面）
+      统一用 common.js 的 App.esc（2026-12-07 重复代码自查：本文件与
+      user-notice-bell.js 各有一份逐字相同的包装，且都只在 App 存在时才生效） */
+  const esc = App.esc;
 
   /** 正文渲染：支持 **加粗** 与 ==高亮==，转义后再替换标记（见 announce-format.js） */
   function bodyHTML(text) {

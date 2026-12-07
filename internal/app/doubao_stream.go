@@ -1,4 +1,6 @@
 // 豆包：上游帧流 → OpenAI chat SSE 的转换器（protocol=doubao）。
+// 豁免：211 行（200 目标线之上，240 死线之下）。原因：DoubaoStreamConverter 的 Feed/handle/flushDelta/emitPending/chunk/Finish 是同一条帧流转换链，buf 与 pending 状态在相邻步骤间传递；拆开要导出一批内部字段。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 上游事件（字节跳动三行帧）：
 //

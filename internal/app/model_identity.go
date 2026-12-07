@@ -35,7 +35,7 @@ func (a *App) ModelIdentityRemember(clientKeyID int, publicModel string, sourceI
 		return 0, false
 	}
 	sum := sha256.Sum256([]byte(publicModel))
-	ck := "midn:" + itoa(clientKeyID) + ":" + hex.EncodeToString(sum[:])[:16]
+	ck := "midn:" + Itoa(clientKeyID) + ":" + hex.EncodeToString(sum[:])[:16]
 
 	prev, err := a.Redis.Get(ck)
 	if err != nil {
@@ -53,7 +53,7 @@ func (a *App) ModelIdentityRemember(clientKeyID int, publicModel string, sourceI
 		}
 	}
 	if !hasPrev || prevID != sourceID {
-		_ = a.Redis.SetEX(ck, ModelIdentityWindow, itoa(sourceID))
+		_ = a.Redis.SetEX(ck, ModelIdentityWindow, Itoa(sourceID))
 	}
 	if !hasPrev {
 		return 0, false
@@ -101,6 +101,6 @@ func UpstreamModelName(finalSource map[string]any, requestedModel string) string
 func (a *App) ModelIdentityRecordChange(q *QualityBag, reason string, from, to int) {
 	q.Set(map[string]any{
 		"model_identity_changed": 1,
-		"identity_change_reason": truncateRunes(reason, 64),
+		"identity_change_reason": TruncRunes(reason, 64),
 	})
 }

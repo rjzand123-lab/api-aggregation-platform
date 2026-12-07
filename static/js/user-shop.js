@@ -37,12 +37,10 @@
   if (!Q) return; // 加载顺序错（见 shop.html 注释）时整块不注册，不抛错连坐页面
   const quotaText = Q.quotaText;
 
-  /** 转义：商品名/描述来自后台，必须转义（防后台被注入时影响用户端） */
-  function esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
+  /** 转义：商品名/描述来自后台，必须转义（防后台被注入时影响用户端）。
+      用 common.js 的 App.esc（2026-12-07 重复代码自查：此处原有一份手写的
+      同义实现，转义表与 App.esc 完全一致） */
+  const esc = App.esc;
 
   /**
    * TAB 定义：5 个标签，与需求方口径逐字对应

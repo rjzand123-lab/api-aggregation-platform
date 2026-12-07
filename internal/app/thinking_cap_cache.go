@@ -22,7 +22,7 @@ import (
 
 // thinkProbeCacheKey 探测结果缓存键（按源+模型）
 func thinkProbeCacheKey(sourceID int, model string) string {
-	return "thinkcap:" + itoa(sourceID) + ":" + model
+	return "thinkcap:" + Itoa(sourceID) + ":" + model
 }
 
 // thinkCapCache 序列化形态（ThinkCapability 含 slice，转成可存字符串）

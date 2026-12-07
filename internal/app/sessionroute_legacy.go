@@ -38,7 +38,7 @@ import (
 
 // legacyBindPrefix 旧键前缀（不含全局前缀）
 func legacyBindPrefix(clientKeyID int) string {
-	return "sess:" + itoa(clientKeyID) + ":"
+	return "sess:" + Itoa(clientKeyID) + ":"
 }
 
 // legacyBindValue 旧键的值结构
@@ -115,7 +115,7 @@ func (a *App) sessionRouteFromLegacy(clientKeyID int, fingerprint string) Sessio
 	picked, conflict := pickLegacyCandidate(cands)
 	if conflict {
 		log.Printf("会话绑定: 旧格式冲突 key=%d fp=%s 发现 %d 条跨渠道绑定，不自动决策，按新会话调度。候选=%s",
-			clientKeyID, truncateRunes(fingerprint, 8), len(cands), describeLegacyCands(cands))
+			clientKeyID, TruncRunes(fingerprint, 8), len(cands), describeLegacyCands(cands))
 		return SessionRouteGetResult{LegacyConflict: true, LegacyCandidates: cands}
 	}
 
@@ -123,7 +123,7 @@ func (a *App) sessionRouteFromLegacy(clientKeyID int, fingerprint string) Sessio
 	created := a.SessionRouteCreate(clientKeyID, fingerprint, &picked, sessionBindTTL)
 	if created {
 		log.Printf("会话绑定: 旧格式已迁移 key=%d fp=%s src=%d key=%d msgs=%d",
-			clientKeyID, truncateRunes(fingerprint, 8), picked.SourceID, picked.KeyID, picked.MessageCount)
+			clientKeyID, TruncRunes(fingerprint, 8), picked.SourceID, picked.KeyID, picked.MessageCount)
 		return SessionRouteGetResult{Route: &picked, FromLegacy: true}
 	}
 	// 创建失败说明并发下别人先写了新键 → 以新键为准
@@ -163,7 +163,7 @@ func describeLegacyCands(cands []SessionRoute) string {
 		if i > 0 {
 			b.WriteString(" ")
 		}
-		b.WriteString("(" + itoa(c.SourceID) + "," + itoa(c.KeyID) + ",m=" + itoa(c.MessageCount) + ")")
+		b.WriteString("(" + Itoa(c.SourceID) + "," + Itoa(c.KeyID) + ",m=" + Itoa(c.MessageCount) + ")")
 	}
 	return b.String()
 }

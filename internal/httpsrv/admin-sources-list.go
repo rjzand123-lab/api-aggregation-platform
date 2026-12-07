@@ -53,7 +53,7 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 		}
 		list = append(list, map[string]any{
 			"id":                    sid,
-			"user_id":               nullableIntValue(row, "user_id"),
+			"user_id":               app.IntPtrOf(row, "user_id"),
 			"owner_name":            strOf(row, "owner_name"),
 			"name":                  strOf(row, "name"),
 			"base_url":              strOf(row, "base_url"),
@@ -105,7 +105,7 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 func (s *Server) adminSourcesToggle(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
 	sid := appInt(body, "id")
-	status := boolToIntVal(body["status"])
+	status := app.BoolToIntVal(body["status"])
 	affected, _, err := s.App.DB.Exec("UPDATE api_sources SET status = ? WHERE id = ?", status, sid)
 	if err != nil || affected == 0 {
 		apiErr(w, "源不存在", 400)

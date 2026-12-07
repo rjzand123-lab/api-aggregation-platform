@@ -44,7 +44,7 @@ func adminRefundHandler(s *Server, w http.ResponseWriter, r *http.Request, route
 // 每行都带「已消耗/可退/申请金额」与批次剩余额度：审核人要在一个界面里
 // 判断「这点剩余值不值得退」，而不是再去翻额度包页面拼一遍。
 func (s *Server) adminRefundList(w http.ResponseWriter, r *http.Request) {
-	page := maxI(1, app.AtoiSafe(r.URL.Query().Get("page")))
+	page := app.MaxInt(1, app.AtoiSafe(r.URL.Query().Get("page")))
 	q := r.URL.Query()
 	items, total, err := s.App.RefundAdminList(q.Get("status"), q.Get("q"), page, 30)
 	if err != nil {

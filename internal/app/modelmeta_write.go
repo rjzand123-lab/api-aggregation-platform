@@ -102,21 +102,21 @@ func (a *App) ModelMetaSaveMap(sourceID int, raw map[string]any) {
 			continue
 		}
 		in := ModelMetaInput{
-			IsFree:        intPtrOf(m, "is_free"),
-			Vision:        intPtrOf(m, "vision"),
-			Coding:        intPtrOf(m, "coding"),
-			Chat:          intPtrOf(m, "chat"),
-			SpeedMs:       intPtrOf(m, "speed_ms"),
-			CodingRef:     intPtrOf(m, "coding_ref"),
+			IsFree:        IntPtrOf(m, "is_free"),
+			Vision:        IntPtrOf(m, "vision"),
+			Coding:        IntPtrOf(m, "coding"),
+			Chat:          IntPtrOf(m, "chat"),
+			SpeedMs:       IntPtrOf(m, "speed_ms"),
+			CodingRef:     IntPtrOf(m, "coding_ref"),
 			CodingRefNote: strPtrOf(m, "coding_ref_note"),
 			Multiplier:    floatPtrOf(m, "multiplier"),
 			EffortJSON:    strPtrOf(m, "effort_json"),
-			ThinkingMode:  intPtrOf(m, "thinking_mode"),
-			ContextWindow:    intPtrOf(m, "context_window"),
-			MaxOutputTokens:  intPtrOf(m, "max_output_tokens"),
-			SupportsTools:    intPtrOf(m, "supports_tools"),
-			ContextMode:      intPtrOf(m, "context_mode"),
-			InputBudget:      intPtrOf(m, "input_budget_tokens"),
+			ThinkingMode:  IntPtrOf(m, "thinking_mode"),
+			ContextWindow:    IntPtrOf(m, "context_window"),
+			MaxOutputTokens:  IntPtrOf(m, "max_output_tokens"),
+			SupportsTools:    IntPtrOf(m, "supports_tools"),
+			ContextMode:      IntPtrOf(m, "context_mode"),
+			InputBudget:      IntPtrOf(m, "input_budget_tokens"),
 		}
 		if err := a.ModelMetaSave(sourceID, modelID, in); err != nil {
 			// 单项失败不阻断其它模型

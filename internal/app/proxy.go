@@ -142,7 +142,7 @@ func (a *App) ProxySave(cfg ProxyConfig) error {
 		return fmt.Errorf("代理端口不合法（1-65535）")
 	}
 	doc := map[string]any{
-		"mode": "manual", "type": orDefault(cfg.Type, "http"),
+		"mode": "manual", "type": OrDefault(cfg.Type, "http"),
 		"host": strings.TrimSpace(cfg.Host), "port": cfg.Port,
 		"user": cfg.User, "pass": cfg.Pass,
 	}

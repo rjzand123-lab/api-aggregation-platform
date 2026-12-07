@@ -91,7 +91,7 @@ func (a *App) ProtocolValidate(body, original map[string]any) []string {
 
 // FormatProtocolFindings 把违规规则名拼成落库串（逗号分隔，截到 191 字符）
 func FormatProtocolFindings(rules []string) string {
-	return truncateRunes(strings.Join(rules, ","), 191)
+	return TruncRunes(strings.Join(rules, ","), 191)
 }
 
 // ProtocolEnforceReject 按开关决定是否拦截

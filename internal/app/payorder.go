@@ -1,4 +1,6 @@
 // 在线支付的订单业务层：建单、查单同步、回调入账。
+// 豁免：205 行（200 目标线之上，240 死线之下）。原因：NewOutTradeNo / CreatePayOrderFull / newPayOrderRow / newPayOrderRowSnap / PayOrderByNo 是建单与查单的同一段流程（含库存占用与快照回填），下单安全边界注释就写在这几个函数之间。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 安全边界（真金白银，改这个文件前先读完全段）：
 //

@@ -16,6 +16,7 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"fmt"
 	"log"
 	"net/http"
@@ -186,7 +187,7 @@ func recoverPanic(next http.Handler) http.Handler {
 			// 这正是原注释想守住的原则，只是实现时把「不返回」误做成了
 			// 「也不记录」。
 			logRequestError(r, http.StatusInternalServerError,
-				"panic: "+truncRunes(fmt.Sprint(rec), 500), "", truncRunes(stack, 4000))
+				"panic: "+app.TruncRunesEllipsis(fmt.Sprint(rec), 500), "", app.TruncRunesEllipsis(stack, 4000))
 			writeJSON(w, http.StatusInternalServerError, body)
 		}()
 		next.ServeHTTP(w, r)

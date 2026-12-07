@@ -49,26 +49,3 @@ func clampInt(v, lo, hi int) int {
 	}
 	return v
 }
-
-// boolToInt 任意真值 → 0/1
-func boolToInt(v any) int {
-	switch x := v.(type) {
-	case bool:
-		if x {
-			return 1
-		}
-	case float64:
-		if x != 0 {
-			return 1
-		}
-	case int64:
-		if x != 0 {
-			return 1
-		}
-	case string:
-		if x == "1" || x == "true" {
-			return 1
-		}
-	}
-	return 0
-}

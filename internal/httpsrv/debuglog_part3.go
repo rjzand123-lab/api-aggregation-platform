@@ -2,6 +2,7 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"bufio"
 	"encoding/json"
 	"net"
@@ -100,7 +101,7 @@ func debugCapture(next http.Handler) http.Handler {
 		// 看到完整 JSON（是否带 code/type/字段名、上游原文是否被包了一层）。
 		// 截断到 4KB：调试日志是给人看的，超长响应体对定位没有额外价值，
 		// 反而会让浮层一次渲染几 MB 文本卡死。
-		raw := truncRunes(rb, 4096)
+		raw := app.TruncRunesEllipsis(rb, 4096)
 		logRequestError(r, rec.status, msg, raw, "")
 	})
 }

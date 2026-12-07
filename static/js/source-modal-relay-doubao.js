@@ -33,8 +33,9 @@ window.RelayDoubao = (() => {
       </div>`;
   }
 
-  /** 本主体无操作区（签到/积分属于账号级，见「账号凭据」区） */
-  function opsHtml() { return ''; }
+  /** 本主体无操作区（签到/积分属于账号级，见「账号凭据」区）；
+      占位实现来自 source-modal-relay-ops.js 的 RelayOps.emptyOps */
+  const opsHtml = RelayOps.emptyOps;
 
   /** 读取输入（原样字符串，不做任何改写——cookie 里的分号空格都有意义） */
   function rawValue() {

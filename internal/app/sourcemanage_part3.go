@@ -93,7 +93,7 @@ func ParseRateLimitCodes(raw string) ([]string, bool) {
 			continue
 		}
 		seen[n] = true
-		out = append(out, itoa(n))
+		out = append(out, Itoa(n))
 	}
 	return out, true
 }

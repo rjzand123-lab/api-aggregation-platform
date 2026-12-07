@@ -67,13 +67,13 @@ func (a *App) SourceAllowedForRelay(keyType *int, src map[string]any, tierMask *
 
 // SourceKeysEnabled 某源启用中的上游密钥；附带冷却恢复（连续失败且已过 60s 的重置）
 func (a *App) SourceKeysEnabled(sourceID int) []map[string]any {
-	procKey := "sk:" + itoa(sourceID)
+	procKey := "sk:" + Itoa(sourceID)
 	if v, ok := a.l1.get(procKey); ok {
 		if rows, ok := v.([]map[string]any); ok {
 			return rows
 		}
 	}
-	redisKey := "source_keys:" + itoa(sourceID)
+	redisKey := "source_keys:" + Itoa(sourceID)
 	if cached, err := a.Redis.Get(redisKey); err == nil && cached != "" {
 		var keys []map[string]any
 		if json.Unmarshal([]byte(cached), &keys) == nil {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sync"
 
+	"aiapigo/internal/app"
 	"aiapigo/internal/install"
 )
 
@@ -83,7 +84,7 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 
 	// 3) 生成正式配置
 	cfgPath, err := install.WriteConfig(s.root, p,
-		defaultStr(strOf(body, "timezone"), "Asia/Shanghai"), "1.2.0")
+		app.OrDefault(strOf(body, "timezone"), "Asia/Shanghai"), "1.2.0")
 	if err != nil {
 		installFail(w, "写配置", "写入配置文件失败：请确认站点目录对运行用户（www）可写后重试", err)
 		return
@@ -117,14 +118,14 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 func installParamsFromBody(body map[string]any) install.DBParams {
 	d := install.DefaultDBParams()
 	return install.DBParams{
-		Host:        defaultStr(strOf(body, "host"), d.Host),
+		Host:        app.OrDefault(strOf(body, "host"), d.Host),
 		Port:        intOr(body, "port", d.Port),
 		Name:        strOf(body, "name"),
 		User:        strOf(body, "user"),
 		Pass:        strOf(body, "pass"),
-		RedisHost:   defaultStr(strOf(body, "redis_host"), d.RedisHost),
+		RedisHost:   app.OrDefault(strOf(body, "redis_host"), d.RedisHost),
 		RedisPort:   intOr(body, "redis_port", d.RedisPort),
-		RedisPrefix: defaultStr(strOf(body, "redis_prefix"), d.RedisPrefix),
+		RedisPrefix: app.OrDefault(strOf(body, "redis_prefix"), d.RedisPrefix),
 	}
 }
 

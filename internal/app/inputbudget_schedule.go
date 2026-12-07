@@ -33,7 +33,7 @@ func (a *App) ScheduleInputBudgetProbe(sourceID int) {
 	if sourceID <= 0 {
 		return
 	}
-	key := itoa(sourceID)
+	key := Itoa(sourceID)
 	if _, busy := inputProbeOnce.LoadOrStore(key, true); busy {
 		return
 	}

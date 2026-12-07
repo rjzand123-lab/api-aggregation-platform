@@ -73,7 +73,7 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 	}
 	var j map[string]any
 	if json.Unmarshal(res.Body, &j) != nil {
-		return nil, "换 token 响应不是 JSON（HTTP " + itoa(res.HTTP) + "）"
+		return nil, "换 token 响应不是 JSON（HTTP " + Itoa(res.HTTP) + "）"
 	}
 	// 业务错误（如 20403 设备不匹配）
 	if e, ok := j["ResponseMetadata"].(map[string]any); ok {
@@ -86,7 +86,7 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 	}
 	result, _ := j["Result"].(map[string]any)
 	if result == nil {
-		return nil, "换 token 响应缺少 Result（HTTP " + itoa(res.HTTP) + "）"
+		return nil, "换 token 响应缺少 Result（HTTP " + Itoa(res.HTTP) + "）"
 	}
 	token := strOf(result, "Token")
 	refresh := strOf(result, "RefreshToken")

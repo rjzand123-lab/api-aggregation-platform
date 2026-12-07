@@ -90,7 +90,7 @@ func doubaoOption(model string, effort, agentMode int, modeID string, deepThink 
 func doubaoConvInitExt(model string, effort int, modeID string) map[string]any {
 	return map[string]any{
 		"model_item_key":   model,
-		"reasoning_effort": itoa(effort),
+		"reasoning_effort": Itoa(effort),
 		"mode_id":          modeID,
 	}
 }
@@ -113,8 +113,8 @@ func doubaoAggregate(model string, effort, agentMode int, modeID string, deepThi
 		"conversation_mode":   doubaoConvMode(doubaoIsTaskModel(model), deepThink),
 		"mode_id":             modeID,
 		"model_item_key":      model,
-		"agent_mode":          itoa(agentMode),
-		"reasoning_effort":    itoa(effort),
+		"agent_mode":          Itoa(agentMode),
+		"reasoning_effort":    Itoa(effort),
 		"provider_id":         "",
 	}
 }
@@ -140,8 +140,8 @@ func doubaoClientMeta() map[string]any {
 // doubaoExt 构造 ext 块（同名值全部字符串化，两个 JSON 字段双层编码）
 func doubaoExt(agentMode, deepThink int) map[string]any {
 	return map[string]any{
-		"agent_mode":                    itoa(agentMode),
-		"use_deep_think":                itoa(deepThink),
+		"agent_mode":                    Itoa(agentMode),
+		"use_deep_think":                Itoa(deepThink),
 		"sub_conv_firstmet_type":        "1",
 		"general_task_param":            `{"server_do_compare":true}`,
 		"collection_id":                 "",

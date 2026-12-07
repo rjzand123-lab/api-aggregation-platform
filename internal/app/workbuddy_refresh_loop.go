@@ -59,7 +59,7 @@ func (a *App) RefreshWorkBuddyTokens(force bool) (okN, failN int) {
 			kid := intOf(sk, "id")
 			// 401/刷新失败的账号退避 24 小时，避免每 6 小时反复打上游；
 			// 手动一键续期成功后由 refreshOneWorkBuddy 清掉这个标记。
-			denyKey := "wb:refresh:denied:" + itoa(kid)
+			denyKey := "wb:refresh:denied:" + Itoa(kid)
 			if v, e := a.Redis.Get(denyKey); e == nil && v != "" {
 				continue
 			}
@@ -111,9 +111,9 @@ func (a *App) invalidateSourceKeys(sourceID int) {
 		return
 	}
 	if a.Redis != nil {
-		a.Redis.Del("source_keys:" + itoa(sourceID))
+		a.Redis.Del("source_keys:" + Itoa(sourceID))
 	}
 	if a.l1 != nil {
-		a.l1.del("sk:" + itoa(sourceID))
+		a.l1.del("sk:" + Itoa(sourceID))
 	}
 }

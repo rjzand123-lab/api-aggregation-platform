@@ -1,4 +1,6 @@
 // Trae 签到设备号与 9074 处理（protocol=trae 专用）。
+// 豁免：208 行（200 目标线之上，240 死线之下）。原因：traeCheckinRetryGap / traeCheckinHeaders / traeNewCheckinDevice / traeCheckinDeviceValid / traeCheckinStaleDevice / traeCheckinCodeHint / traePersistCheckinDevice 全部围绕同一条实测规则（16 位纯数字设备号、9074 表示今日已用），规则与实现分开会让调参依据丢失。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // ## 实测结论（2026-11-27，真实凭据直连上游）
 //
@@ -39,7 +41,6 @@ package app
 
 import (
 	"math/rand"
-	"strconv"
 	"time"
 )
 
@@ -164,11 +165,6 @@ func traeCheckinCodeHint(code int) string {
 		return "（设备号缺失或格式不对：上游要求 16 位纯数字）"
 	}
 	return ""
-}
-
-// itoaCheckin 小工具：把 int 转字符串（避免与其它文件的 itoa 重名）
-func itoaCheckin(n int) string {
-	return strconv.Itoa(n)
 }
 
 // traePersistCheckinDevice 把签到换出来的新设备号写回该账号的设备覆盖档

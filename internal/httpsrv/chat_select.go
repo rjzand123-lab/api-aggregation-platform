@@ -176,15 +176,15 @@ func (s *Server) chatRejectPrecheck(w http.ResponseWriter, model string, c *app.
 	if wait := s.App.CooldownWaitScan(model, c.KeyType, c.UserID, &c.EffectiveTierMask, false); wait.Seconds > 0 {
 		msg, code, retry := s.App.CooldownReject(wait)
 		if retry > 0 {
-			w.Header().Set("Retry-After", itoa(retry))
+			w.Header().Set("Retry-After", app.Itoa(retry))
 		}
 		clientAPIError(w, msg, code, cooldownErrType(code))
 		return true
 	}
 	// key 级冷却（源级正常但该源所有密钥都在限流冷却）
 	if rem := s.App.KeyCooldownWaitScan(model, c.KeyType, c.UserID, &c.EffectiveTierMask); rem > 0 {
-		w.Header().Set("Retry-After", itoa(rem))
-		clientAPIError(w, "模型服务暂时达到上游限流，约 "+itoa(rem)+" 秒后自动恢复",
+		w.Header().Set("Retry-After", app.Itoa(rem))
+		clientAPIError(w, "模型服务暂时达到上游限流，约 "+app.Itoa(rem)+" 秒后自动恢复",
 			429, "rate_limit_exceeded")
 		return true
 	}

@@ -11,52 +11,16 @@
     安全：不回显 token 原文（只显示账号/用户ID/过期时间），文件不落盘。
     依赖：RelayTraeView（标记）、RelayTraeCredits（积分展示）、
           RelayTraeOps（操作区）、寄生面板 SourceRelayPanel、Api.getCsrf。
+   拆分（2026-12-07，原文件 259 行超死线，按职责拆）：
+     · source-modal-relay-trae-cred.js   —— 凭据上传/粘贴解析 + 同账号覆盖
+     · source-modal-relay-trae-models.js —— 模型列表（含档位）导入与诊断提示
+     两份都必须在**本文件之前**加载（bind 里直接实例化它们）。
     ============================================================ */
 'use strict';
 
 const RelayTrae = (() => {
   const topHtml = () => (window.RelayTraePaths || '') + RelayTraeView.topHtml();
   const opsHtml = () => RelayTraeView.opsHtml();
-
-  /** 从凭据 JSON 里取 userId（取不到返回空串） */
-  function traeUserIdOf(json) {
-    try {
-      const o = JSON.parse(json || '{}');
-      return String(o.userId || '').trim();
-    } catch (e) {
-      return '';
-    }
-  }
-
-  /**
-   * 按 userId 覆盖已有的同账号行。
-   *
-   * 做法：遍历账号行的凭据框，解析出各自的 userId，找到匹配的那一行，
-   * 把新凭据写进去并同步备注。返回 true 表示覆盖成功。
-   *
-   * 为什么在前端做而不是后端：账号行的「新增/删除」判定本来就发生在提交时
-   * （前端提交 id=0 即新增），覆盖同一行是同一层级的语义，放在这里最直接，
-   * 也不必改动服务端既有的「未提交即删除」逻辑。
-   */
-  function overwriteByUserId(uid, json, note) {
-    const list = document.getElementById('skey-list');
-    if (!list) return false;
-    const rows = list.querySelectorAll('.skey-row');
-    for (const row of rows) {
-      const valEl = row.querySelector('.skey-val');
-      if (!valEl) continue;
-      if (traeUserIdOf(valEl.value.trim()) !== uid) continue;
-      // 命中：替换凭据（旧 token 已失效，没有保留价值）
-      valEl.value = json;
-      valEl.dispatchEvent(new Event('input', { bubbles: true }));
-      // 备注只在空着时补，不覆盖管理员手写的内容
-      const noteEl = row.querySelector('.skey-note');
-      const name = String(note || '').trim();
-      if (noteEl && name && !noteEl.value.trim()) noteEl.value = name;
-      return true;
-    }
-    return false;
-  }
 
   /**
    * @param {object} c
@@ -75,126 +39,15 @@ const RelayTrae = (() => {
       ? RelayTraeCredits.create({ call, currentCred }) : null;
     const showCredits = () => { if (credits) credits.show(); };
 
-    /** 把解析结果写进凭据框并给出账号摘要（绝不回显 token） */
-    const apply = r => {
-      // 第三个参数把账号名带下去：新增账号行时自动填进「备注」，
-      // 多账号并存时管理员不用再手工比对哪个是哪个。
-      // 优先 username（可读），退而用 userId（Trae 的 username 可能为空）。
-      const accName = (r.username || r.userId || '').trim();
-      setCredential(r.credential, r.message || 'Trae 凭据已解析，请点弹窗底部「保存」', accName);
-      const bits = [];
-      if (r.username) bits.push('账号 ' + r.username);
-      if (r.userId) bits.push('UID ' + r.userId);
-      if (r.hasDeviceId) bits.push('含设备号');
-      bits.push(r.expired ? '⚠ token 已过期，请重新登录后重新上传' : 'token 有效');
-      showTip('解析成功（' + (r.source || '凭据') + '）：' + bits.join(' · '));
-      showCredits();
-    };
-
-    /** 上传文件：原生 fetch + FormData，CSRF 走 Api.getCsrf（Api.call 会 JSON.stringify，不适用） */
-    const parseFile = async () => {
-      const inp = document.getElementById('relay-trae-file');
-      const btn = document.getElementById('relay-trae-parse');
-      const f = inp && inp.files && inp.files[0];
-      if (!f) { App.flash('请先选择 Trae 凭据文件（storage.json）', true); return; }
-      if (f.size > 64 * 1024 * 1024) { App.flash('文件过大（上限 64MB）', true); return; }
-      btn.disabled = true; btn.textContent = '解析中…';
-      showTip('正在上传并解密 ' + f.name + ' …');
-      try {
-        const token = await Api.getCsrf();
-        const fd = new FormData();
-        fd.append('file', f);
-        const resp = await fetch(apiBase + '?route=trae_cred_parse', {
-          method: 'POST',
-          headers: token ? { 'X-CSRF-Token': token, 'Accept': 'application/json' } : { 'Accept': 'application/json' },
-          body: fd,
-          credentials: 'same-origin',
-        });
-        const j = await resp.json().catch(() => ({}));
-        if (!resp.ok || !j || j.ok !== true) {
-          throw new Error((j && j.error) || ('解析失败（HTTP ' + resp.status + '）'));
-        }
-        apply(j.data || {});
-        if (inp) inp.value = '';
-      } catch (e) {
-        showTip('解析失败：' + e.message);
-      } finally {
-        btn.disabled = false; btn.textContent = '① 上传并解析凭据';
-      }
-    };
-
-    /** 解析粘贴内容（走 Api.call 的 JSON 通道） */
-    const parsePaste = async () => {
-      const ta = document.getElementById('relay-trae-raw');
-      const btn = document.getElementById('relay-trae-paste');
-      const raw = (ta && ta.value || '').trim();
-      if (!raw) { App.flash('请先粘贴凭据内容', true); return; }
-      btn.disabled = true; btn.textContent = '解析中…';
-      try {
-        const r = await call('trae_cred_parse', { raw });
-        apply(r);
-        if (ta) ta.value = '';
-      } catch (e) {
-        showTip('解析失败：' + e.message);
-      } finally {
-        btn.disabled = false; btn.textContent = '解析粘贴内容';
-      }
-    };
-
-    /**
-     * 上传 models.json / state.vscdb：拿到 IDE 里真实显示的模型 + 每模型档位声明。
-     * FormData 上传（Api.call 会 JSON.stringify，不适用），CSRF 走 Api.getCsrf。
-     */
-    const importModels = async () => {
-      const inp = document.getElementById('relay-trae-models-file');
-      const btn = document.getElementById('relay-trae-models-import');
-      const f = inp && inp.files && inp.files[0];
-      if (!f) { App.flash('请先选择 state.vscdb 或 models.json', true); return; }
-      if (f.size > 64 * 1024 * 1024) { App.flash('文件过大（上限 64MB）', true); return; }
-      btn.disabled = true; btn.textContent = '导入中…';
-      showTip('正在解析 ' + f.name + ' …');
-      try {
-        const token = await Api.getCsrf();
-        const fd = new FormData();
-        fd.append('file', f);
-        const cred = currentCred();
-        if (cred) fd.append('credential', cred);
-        const resp = await fetch(apiBase + '?route=trae_models_import', {
-          method: 'POST',
-          headers: token ? { 'X-CSRF-Token': token, 'Accept': 'application/json' } : { 'Accept': 'application/json' },
-          body: fd,
-          credentials: 'same-origin',
-        });
-        const j = await resp.json().catch(() => ({}));
-        if (!resp.ok || !j || j.ok !== true) {
-          throw new Error((j && j.error) || ('导入失败（HTTP ' + resp.status + '）'));
-        }
-        const d = j.data || {};
-        const list = d.models || [];
-        if (ctx.onModels) ctx.onModels(list);
-        // 诊断：让用户能对照 IDE，看清扫到了哪些分组、过滤了多少、实际模型名是什么
-        const diag = d.diag || {};
-        const names = list.slice(0, 8).map(m => (m.name && m.name !== m.id) ? (m.name + '〔' + m.id + '〕') : m.id).join('、'); // 显示名〔上游ID〕
-        const lines = [d.message || '已导入'];
-        lines.push('来源：' + (d.source || '-') + '；合计 ' + list.length + ' 个');
-        if (Array.isArray(diag.groups_seen) && diag.groups_seen.length) {
-          lines.push('扫到分组：' + diag.groups_seen.join(' / '));
-        }
-        if (diag.entries !== undefined) {
-          lines.push('原始条目 ' + diag.entries + '，跳过（非预设）' + (diag.skipped_not_preset || 0)
-            + '，跳过（无名）' + (diag.skipped_no_name || 0));
-        }
-        if (diag.relaxed) lines.push('⚠ 指定分组未命中，已放宽到全部条目');
-        if (names) lines.push('模型：' + names + (list.length > 8 ? ' …' : ''));
-        if (list.length === 0) lines.push('⚠ 一个模型都没解析到：可能上传的不是 Trae CN 的 state.vscdb，或该账号未在 IDE 里登录过');
-        showTip(lines.join('\n'));
-        if (inp) inp.value = '';
-      } catch (e) {
-        showTip('导入失败：' + e.message);
-      } finally {
-        btn.disabled = false; btn.textContent = '上传并导入模型列表（含档位）';
-      }
-    };
+    // 凭据解析与模型列表导入按职责拆到独立文件：这里只注入依赖并取回事件处理函数，
+    // 依赖注入方式与 RelayTraeOps 一致（不在加载阶段读全局）。
+    const cred = RelayTraeCred.create({ call, currentCred, apiBase, setCredential, showTip, showCredits });
+    const models = RelayTraeModels.create({ currentCred, ctx, apiBase, showTip });
+    const { parseFile, parsePaste } = cred;
+    const { importModels } = models;
+    // 扫码回调要按 userId 覆盖同账号行，取的是凭据分片里的两个纯工具函数
+    const traeUserIdOf = RelayTraeCred.userIdOf;
+    const overwriteByUserId = RelayTraeCred.overwriteByUserId;
 
     document.getElementById('relay-trae-parse')?.addEventListener('click', parseFile);
     document.getElementById('relay-trae-paste')?.addEventListener('click', parsePaste);

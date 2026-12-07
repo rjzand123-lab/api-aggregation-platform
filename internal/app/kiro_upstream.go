@@ -86,7 +86,7 @@ func KiroNeedsRefresh(c *KiroCred) bool {
 	if c.ExpiresAtMs <= 0 {
 		return false
 	}
-	return c.ExpiresAtMs - nowMilli() < KiroRefreshAheadMs
+	return c.ExpiresAtMs - nowMs() < KiroRefreshAheadMs
 }
 
 // kiroRegionValid 区域白名单校验（不把任意输入拼进主机名）
