@@ -112,9 +112,27 @@ func (a *App) approveRefund(r *PayRefund, amountFen int, auditor, remark string)
 	if amountFen <= 0 {
 		return payUserErr("可退金额为 0（额度已用完或已过期折算为 0），请直接拒绝该申请")
 	}
-	if amountFen > r.RefundableFen || amountFen > r.PaidFen {
-		return payUserErr("退款金额超过可退上限（可退 " + fenYuan(r.RefundableFen) +
-			" 元，实付 " + fenYuan(r.PaidFen) + " 元）")
+	// 算得出已消耗金额时，可退上限是服务端算的 RefundableFen；
+	// 算不出来（NO_BATCH：充值 / 月卡 / 历史批次未回填）时没有这个上限，
+	// 但**永远不许超过实付**——否则就是凭空多退钱。
+	if r.CalcState == RefundCalcOK && amountFen > r.RefundableFen {
+		return payUserErr("退款金额超过可退上限（可退 " + fenYuan(r.RefundableFen) + " 元）")
+	}
+	if amountFen > r.PaidFen {
+		return payUserErr("退款金额超过实付金额（实付 " + fenYuan(r.PaidFen) + " 元）")
+	}
+	// 充值类没有批次可作废，必须在事务里把未消费的充值余额收回来，
+	// 所以审批前先按当前余额核对上限（事务里还会再原子校验一次）。
+	if refundNeedsClawback(r) {
+		spendable, err := a.refundSpendableFen(r.UserID)
+		if err != nil {
+			log.Printf("refund: 查询可退余额失败 user=%d: %v", r.UserID, err)
+			return errors.New("查询余额失败，请稍后重试")
+		}
+		if int64(amountFen) > spendable {
+			return payUserErr("可退上限为未消费充值余额 " + fenYuan(int(spendable)) +
+				" 元（余额已扣掉赠送部分），请调整金额或拒绝")
+		}
 	}
 	// 只记日志不阻断：request_logs 与批次记账是两套口径（后者含跨模型倍率），
 	// 偏差只能当「值得看一眼」的信号，不能当拒绝依据。
@@ -149,6 +167,11 @@ func (a *App) approveRefund(r *PayRefund, amountFen int, auditor, remark string)
 				log.Printf("refund: 批次已不存在，无法作废额度 batch=%d out_trade_no=%s（需人工确认）",
 					r.BatchID, r.OutTradeNo)
 			}
+		} else {
+			// 充值类：没有批次可作废，改为从余额回收；条件更新保证扣不成负数。
+			if _, e := refundClawbackInTx(tx, r, amountFen); e != nil {
+				return e
+			}
 		}
 		return nil
 	})
@@ -158,6 +181,8 @@ func (a *App) approveRefund(r *PayRefund, amountFen int, auditor, remark string)
 			return payUserErr("该申请已被其他管理员处理，请刷新后重试")
 		case errors.Is(err, errRefundOrderUnpaid):
 			return payUserErr("订单当前状态不允许退款（只允许 已支付 → 已退款），请刷新后重试")
+		case errors.Is(err, errRefundBalanceShort):
+			return payUserErr("用户余额在审批期间发生了变化（或已被消费），请刷新后重新核对金额")
 		}
 		log.Printf("refund: 通过退款失败 id=%d out_trade_no=%s: %v", r.ID, r.OutTradeNo, err)
 		return errors.New("审核失败，请稍后重试")
@@ -171,25 +196,4 @@ func (a *App) approveRefund(r *PayRefund, amountFen int, auditor, remark string)
 	log.Printf("refund: 已通过退款 id=%d out_trade_no=%s amount_fen=%d batch=%d auditor=%s",
 		r.ID, r.OutTradeNo, amountFen, r.BatchID, auditor)
 	return nil
-}
-
-// auditRefundApproved 写一条「退款通过」的资金事件
-//
-// amount 记负数（钱流出平台），与「入账正 / 扣减负」的账本口径一致。
-// 金额计算全程整数分，只有写入 decimal(12,6) 的元列时做一次除 100 ——
-// 与 creditOrderToBalance 跨同一个边界时同一写法，不构成第二套口径。
-func (a *App) auditRefundApproved(r *PayRefund, amountFen int, auditor, remark string) {
-	snap := a.SnapshotOf(r.UserID)
-	a.AuditWrite(AuditEvent{
-		UserID: r.UserID,
-		Type:   AuditTypeRefund,
-		Amount: -float64(amountFen) / 100,
-		Before: snap,
-		After:  snap,
-		Remark: "退款通过 " + r.OutTradeNo + " 退 " + fenYuan(amountFen) +
-			" 元（线下/渠道后台手动退）；" + remark,
-		Operator: auditor,
-		RefType:  "pay_refund",
-		RefID:    itoa64(r.ID),
-	})
 }
