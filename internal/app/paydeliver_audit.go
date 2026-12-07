@@ -43,7 +43,10 @@ func (a *App) PayDeliverAuditStuck() int {
 			"FROM pay_orders o LEFT JOIN products p ON p.id = o.product_id "+
 			"WHERE o.status=? AND (o.deliver_state='' OR o.deliver_state IS NULL) "+
 			"AND o.created_at >= ? "+
-			"AND (o.paid_at IS NULL OR p.id IS NULL) "+
+			// product_id 为空的**快照单**（自定义额度包）不算「商品已删」：
+			// 它们本来就没有商品行，货全在快照里。不加这个条件，每笔
+			// 自定义单都会被报成「商品不存在」，真事故反而被淹没。
+			"AND (o.paid_at IS NULL OR (p.id IS NULL AND o.product_kind IS NULL)) "+
 			"ORDER BY o.id ASC LIMIT ?",
 		PayStatusPaid, since, deliverRecoverBatch)
 	if err != nil {

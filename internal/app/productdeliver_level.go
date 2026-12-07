@@ -32,7 +32,14 @@ func (a *App) grantExpireAt(days int) string {
 }
 
 // grantRemarkOf 额度包备注（含订单号，便于对账）
+//
+// 商品 id 为 0 时说明这是**自定义额度包**（没有商品行，见 plan_custom_order.go）。
+// 此时不能写「购买商品#0」——退款对账要靠「购买商品#<id>」回查商品，
+// 而 #0 会让回填逻辑把这类批次误当成「认不出商品」的脏数据。
 func (a *App) grantRemarkOf(order *PayOrder, p *Product) string {
+	if p.ID <= 0 {
+		return TruncRunes("订单 "+order.OutTradeNo+" 自定义额度包「"+p.Name+"」", 200)
+	}
 	return TruncRunes("订单 "+order.OutTradeNo+" 购买商品#"+Itoa(p.ID)+"「"+p.Name+"」", 200)
 }
 

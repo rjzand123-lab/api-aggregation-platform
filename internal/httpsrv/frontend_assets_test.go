@@ -143,7 +143,22 @@ func TestShopPageScriptOrder(t *testing.T) {
 		"user-wallet-shop-pay.js", // 支付弹窗（复用钱包页那一份）
 		"user-shop.js",            // 纯格式化模块
 		"user-shop-custom.js",     // 自定义金额充值（顶层解构 WalletCtx）
+		// 自定义额度包（2026-12-08）：-calc 是纯换算（依赖 plan-pricing.js），
+		// 主文件顶层解构 WalletCtx 与 ShopQuota，两者都必须先于 page——
+		// page 在渲染额度包 TAB 时会调 UserShopCustomQuota.configure/section。
+		// 顺序反了的表现与上面几条一样：整块静默不注册，页面照常显示，
+		// 只是「自定义额度包」那一块永远不出现，没人会注意到少了什么。
+		"user-shop-custom-quota-calc.js",
+		"user-shop-custom-quota.js",
 		"user-shop-page.js",       // 页面主控（渲染余额 TAB 时读 UserShopCustom）
+	)
+	// 自定义额度包的换算依赖 plan-pricing.js 下发的基准与倍率：
+	// 早于它加载时 configure() 会拿到未就绪的基准并整块隐藏——
+	// 那是**静默降级**，不报错、不提示，表现为「这个功能没做」。
+	assertOrder(t, html, "shop.html",
+		"plan-pricing-quota.js",
+		"plan-pricing.js",
+		"user-shop-custom-quota-calc.js",
 	)
 	// 退款条款链路：规则正文 → 确认弹窗 → 购买处理。
 	//
@@ -173,9 +188,12 @@ func TestShopPageScriptOrder(t *testing.T) {
 		"static/js/user-shop.js",
 		"static/js/user-shop-page.js",
 		"static/js/user-shop-custom.js",
+		"static/js/user-shop-custom-quota.js",
+		"static/js/user-shop-custom-quota-calc.js",
 		"static/js/user-wallet-shop-pay.js",
 		"static/css/user-shop.css",
 		"static/css/user-shop-custom.css",
+		"static/css/user-shop-custom-quota.css",
 		"static/js/user-refund-rules.js",
 		"static/js/user-shop-notice.js",
 		"static/css/user-shop-notice.css",

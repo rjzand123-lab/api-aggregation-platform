@@ -1,0 +1,194 @@
+/* ============================================================
+   用户端 · 额度包 TAB · 自定义额度包（user-shop-custom-quota.css）
+
+   与 user-shop-custom.css（余额自定义充值）分开的理由：职责不同。
+   那个是「充进余额、不过期」，本文件是「买一份带档位的额度包」——
+   多了档位说明、多了「按金额 / 按额度」两个方向。共用一份样式会让
+   「改充值样式」不小心改到买包，反之亦然。
+
+   设计基准沿用 user-shop.css：B = 14px，S = 4px 间距刻度，
+   圆角小 8 / 中 12 / 大 16，颜色只用主题变量（浅深两套自动跟随）。
+
+   层级（cards.md 第一节）：这一块只有一个焦点——输入框里的数字。
+   标题、说明、跨档提示一律降权，不抢输入框。
+   ============================================================ */
+
+/* ---------- 容器 ----------
+   与商品卡同档圆角与底色，看起来是「网格下方的一张横向卡」，
+   而不是外挂的一段表单。margin-top 与网格 gap 同档。 */
+.sqc {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 24px;
+  margin-top: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 6px 18px -12px rgba(0, 0, 0, .16);
+}
+
+.sqc-title { font-size: var(--fs-1, 11px); font-weight: 600; color: var(--ink); }
+.sqc-sub { margin-top: 2px; font-size: var(--fs-1, 11px); color: var(--ink-faint); line-height: 1.6; }
+
+/* ---------- 跨档提示 ----------
+   只有真的加价时才出现。用淡底色块而不是红色：它不是错误，
+   是「你这一档买这一档要按这个价」的事实说明。 */
+.sqc-cross {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: var(--fs-1, 11px);
+  color: var(--ink-dim);
+  background: var(--bg-2);
+  border-radius: 8px;
+  line-height: 1.6;
+}
+.sqc-cross b { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* ---------- 方向切换（按金额 / 按额度） ----------
+   2 个互斥选项 + 模式切换语义 → 分段控件（ui-design/controls.md）。
+   选中态用「底色 + 字重 + 边框」三重表达，不只靠颜色。 */
+.sqc-modes {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  align-self: flex-start;
+}
+.sqc-mode {
+  min-height: 32px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  font-size: var(--fs-1, 11px);
+  font-weight: 600;
+  color: var(--ink-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .16s ease-out, color .16s ease-out, border-color .16s ease-out;
+}
+.sqc-mode:hover { color: var(--ink); background: rgba(127, 127, 127, .07); }
+.sqc-mode.is-on {
+  color: var(--ink);
+  background: var(--panel);
+  border-color: var(--line);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .10);
+}
+
+/* ---------- 输入 + 提交 ----------
+   宽屏一行（输入占满、按钮固定宽），窄屏自动换行成上下两块。
+   用 flex-wrap 而不是固定断点：容器宽度才是真依据。 */
+.sqc-row { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+
+.sqc-field {
+  flex: 1 1 200px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;                 /* 触屏点击区下限（metrics.md 第七节） */
+  padding: 0 12px;
+  background: var(--bg-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  cursor: text;
+  transition: border-color .16s ease-out;
+}
+/* 聚焦态只变边框颜色，不加发光（anti-ai-slop.md 第一节禁发光投影） */
+.sqc-field:focus-within { border-color: var(--line); }
+
+.sqc-affix {
+  font-size: var(--fs-2, 15px);
+  font-weight: 600;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 输入框：字号 ≥16px 防 iOS 聚焦自动放大（小于 16px 时 Safari 会整页缩放） */
+.sqc-field input {
+  flex: 1 1 auto;
+  min-width: 0;                     /* 关键：不加会让 flex 项撑破容器 */
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--fs-2, 15px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;   /* 等宽数字，输入时字符不左右跳 */
+  line-height: 1.5;
+}
+.sqc-field input::placeholder {
+  font-size: var(--fs-1, 11px);
+  font-weight: 400;
+  color: var(--ink-faint);
+}
+
+/* 提交按钮：实心主色（与商品卡「立即购买」同一语义——都是主操作），
+   但不整宽、不 margin-top:auto，所以单独定义而不是复用 .shop-buy。 */
+.sqc-submit {
+  flex: 0 0 auto;
+  min-width: 104px;
+  min-height: 44px;                 /* 与输入框同高，视觉上成一组 */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px;
+  font-family: inherit;
+  font-size: var(--fs-1, 11px);
+  font-weight: 700;
+  color: var(--accent-ink);
+  background: var(--amber);
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: filter .15s ease-out, opacity .15s ease-out;
+}
+.sqc-submit:hover { filter: brightness(1.06); }
+.sqc-submit:active { filter: brightness(.96); }
+/* 禁用态用灰底深灰字，不用透明度（buttons.md 第二节：降透明度必破 4.5:1） */
+.sqc-submit:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+  background: var(--btn-disabled-bg, #2a3242);
+  color: var(--btn-disabled-ink, #9aa5b6);
+  border-color: transparent;
+  filter: none;
+}
+
+/* ---------- 预览 / 错误 ----------
+   同一行位置承担两种文案：常态是操作说明，填完变成「付多少得多少」，
+   错误态换成具体原因。错误用主题的 --red（语义色，属真正需要区分的场合）。 */
+.sqc-hint {
+  margin: 0;
+  font-size: var(--fs-1, 11px);
+  color: var(--ink-faint);
+  line-height: 1.6;
+}
+.sqc-hint b {
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;   /* 额度是 9 位数，等宽才读得出量级 */
+}
+.sqc-hint.is-err { color: var(--red-text); }
+
+/* 手机端：输入与按钮上下排，按钮整宽（拇指更容易点中）；
+   分段控件两个方向均分宽度，触屏点击区拉到 44px。 */
+@media (max-width: 600px) {
+  .sqc { padding: 16px; }
+  .sqc-submit { flex: 1 1 100%; }
+  .sqc-modes { align-self: stretch; }
+  .sqc-mode { flex: 1 1 0; min-height: 44px; }
+}
+
+/* 尊重系统「减少动效」设置 */
+@media (prefers-reduced-motion: reduce) {
+  .sqc-field, .sqc-submit, .sqc-mode { transition: none; }
+}

@@ -1,0 +1,135 @@
+/* ============================================================
+   自定义额度包 · 前后端公式一致性测试（node 直接跑，无需浏览器）
+
+   运行：node static/js/user-shop-custom-quota.test.js
+
+   ## 为什么必须有这组测试
+
+   用户自己填金额或额度，页面会立刻显示「付 X 元得 Y token」。这个 Y
+   必须与下单后真正入库的额度**完全相等**——差一点，用户拿页面上的数
+   去核对就会发现「少给了」，而我们无法解释（他自己算的比我们准）。
+
+   后端公式在 internal/app/plan_custom.go，前端在
+   user-shop-custom-quota-calc.js。两边必须逐字同源，而「逐字同源」
+   靠人眼比对是靠不住的，所以这里用后端算出的**真实数字**当夹具。
+
+   ## 夹具从哪来
+
+   下面的期望值全部由 Go 侧测试 TestCustomTokensMatchShelf 与
+   TestCustomRoundTrip 覆盖过的同一套参数算出（10 元 × 四档、以及
+   跨档组合）。任一侧改了公式而没改另一侧，这里立刻报红。
+   ============================================================ */
+'use strict';
+
+globalThis.window = globalThis;
+require('./plan-pricing-quota.js');
+require('./plan-pricing.js');
+require('./user-shop-custom-quota-calc.js');
+
+const P = globalThis.PlanPricing;
+const C = globalThis.ShopCustomQuotaCalc;
+
+let failed = 0;
+let passed = 0;
+
+function eq(actual, expected, msg, tol) {
+  const t = tol || 0;
+  if (Math.abs(actual - expected) <= t) { passed++; return; }
+  failed++;
+  console.error('✗ ' + msg + '：期望 ' + expected + '，实际 ' + actual);
+}
+
+function ok(cond, msg) {
+  if (cond) { passed++; return; }
+  failed++;
+  console.error('✗ ' + msg);
+}
+
+// 与后端当前口径一致的基准（0.1644 元/百万原始 token + 四档倍率）
+P.setBasis({
+  available: true,
+  peak: { input: 1.28, output: 5.12, cached: 0.0256 },
+  offpeak: { input: 0.80, output: 3.20, cached: 0.0160 },
+  has_offpeak: true,
+  peak_share: 0.2083,
+  cache_hit: 0.92,
+  output_ratio: 0.01,
+  cache_divisor: 1,
+  plan_base_unit: 0.1644,
+  tier_multiplier: { 1: 0.55, 2: 0.65, 4: 0.80, 8: 0.90 },
+});
+
+// 用户档位 0（初级）、跨档倍率表（与 app.crossTierFactors 同值）
+const EST = {
+  user_tier: 0,
+  cross_tier: [
+    { span: 0, factor: 1.0 }, { span: 1, factor: 1.3 },
+    { span: 2, factor: 1.6 }, { span: 3, factor: 2.0 },
+  ],
+  custom_min_fen: 100,
+  custom_max_fen: 5000000,
+};
+
+const ctx = C.context(EST);
+ok(!!ctx, '换算上下文应可用');
+
+// ---- ① 与货架预设包逐条一致（后端 TestCustomTokensMatchShelf 同参数） ----
+// 同级购买：初级用户买初级档、中级用户买中级档……
+const SAME_TIER = [
+  [1, 0, 110595001],
+  [2, 1, 93580386],
+  [4, 2, 76034063],
+  [8, 3, 67585834],
+];
+SAME_TIER.forEach(function (x) {
+  const mask = x[0], tier = x[1], want = x[2];
+  const c = C.context(Object.assign({}, EST, { user_tier: tier }));
+  eq(C.tokensOfPay(c, 1000, mask), want, '档位 ' + mask + ' 付 10 元应得 ' + want);
+});
+
+// ---- ② 跨档加价后单价与预设包一致 ----
+// 初级用户买最高档，付 10 元 → 应为预设最高包（20 元）的一半
+const half = C.tokensOfPay(ctx, 1000, 8);
+eq(half, 33792917, '初级买最高档付 10 元应得 33,792,917', 1);
+ok(half !== 67585834, '跨档倍率必须生效，否则等于绕开加价');
+
+// ---- ③ 正反算闭合（与后端 TestCustomRoundTrip 同参数） ----
+[1, 2, 4, 8].forEach(function (mask) {
+  [0, 1, 2, 3].forEach(function (tier) {
+    const c = C.context(Object.assign({}, EST, { user_tier: tier }));
+    [1000, 5000, 10000, 30000].forEach(function (fen) {
+      const tok = C.tokensOfPay(c, fen, mask);
+      const back = C.payOfTokens(c, tok, mask);
+      // 两次取整 + 补偿，允许 2 分误差
+      eq(back, fen, '档位 ' + mask + ' 用户 ' + tier + '：' + fen + ' 分往返', 2);
+    });
+  });
+});
+
+// ---- ④ 按额度下单不少给（后端 TestCustomByTokensRoundsUp 同参数） ----
+const TOK = 10000001;
+const pay = C.payOfTokens(ctx, TOK, 1);
+ok(pay > 0, '反算金额应为正');
+ok(C.tokensOfPay(ctx, pay, 1) >= TOK, '付 ' + pay + ' 分必须至少拿到 ' + TOK + ' token');
+
+// ---- ⑤ 非法入参不得算出「看起来合法」的数 ----
+eq(C.tokensOfPay(ctx, 0, 1), 0, '金额 0 应返回 0');
+eq(C.tokensOfPay(ctx, 1000, 3), 0, '组合掩码 3 应拒绝');
+eq(C.tokensOfPay(ctx, 1000, 0), 0, '档位 0 应拒绝');
+eq(C.payOfTokens(ctx, 0, 1), 0, '额度 0 应返回 0');
+eq(C.tierIndex(3), -1, '组合掩码的档位序号应为 -1');
+
+// ---- ⑥ 元字符串解析不经过浮点（9.9 元不能变成 989 分） ----
+eq(C.yuanToFen('9.9'), 990, '9.9 元应为 990 分');
+eq(C.yuanToFen('9.99'), 999, '9.99 元应为 999 分');
+eq(C.yuanToFen('10'), 1000, '10 元应为 1000 分');
+eq(C.yuanToFen('0.01'), 1, '0.01 元应为 1 分');
+eq(C.yuanToFen('abc'), 0, '非数字应返回 0');
+eq(C.yuanToFen('1.234'), 0, '三位小数应拒绝');
+
+// ---- 汇总 ----
+if (failed > 0) {
+  console.error('\n' + failed + ' 项失败，' + passed + ' 项通过');
+  process.exit(1);
+}
+console.log('user-shop-custom-quota.test.js: 全部 ' + passed + ' 项通过');

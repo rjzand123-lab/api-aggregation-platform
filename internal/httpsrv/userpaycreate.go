@@ -37,6 +37,17 @@ type payCreateReq struct {
 	// 空值不是「随便选」，而是「按后台配置的默认支付方式」——那是运营口径，
 	// 与「用户主动选了某种方式」是两件事，不能混。
 	PayType string
+	// CustomTier 自定义额度包要买的档位掩码（1/2/4/8；0 = 不是自定义包）
+	//
+	// ## 为什么自定义包要单独一个字段，而不是「不传 product_id 就自动判断」
+	//
+	// 不传 product_id 的既有含义是**余额充值**，那是已经跑了很久的契约。
+	// 靠金额或标题去猜「这单到底是充值还是额度包」必然出错（两者都可以是
+	// 10 元），而猜错的后果是钱变成另一种东西——用户无法自行换回。
+	// 显式给一个档位字段，判据只有「有没有值」这一条。
+	CustomTier int
+	// CustomTokens 用户按「我要多少 token」下单时的额度（0 = 按金额下单）
+	CustomTokens int64
 }
 
 // parsePayCreateBody 解析并校验下单入参
@@ -64,6 +75,26 @@ func parsePayCreateBody(r *http.Request) (payCreateReq, error) {
 	}
 	if pid := appInt(body, "product_id"); pid > 0 {
 		return payCreateReq{ProductID: pid, AppType: appType, PayType: payType}, nil
+	}
+	// 自定义额度包（2026-12-08）：有 custom_tier 就走这条，与余额充值分开。
+	// 金额/token 的合法性由 app 层权威校验（那里知道四档倍率与跨档倍率），
+	// 这里只做「字段有没有、形状对不对」。
+	if ct := appInt(body, "custom_tier"); ct > 0 {
+		if !app.CustomTierValid(ct) {
+			return payCreateReq{}, app.ErrCustomTier
+		}
+		// tokens 走 int 再转 int64：本项目的 JSON 数字解析统一走 intOfAny
+		// （它会处理 float64/string 两种形态），另起一个 int64 版本等于
+		// 让「同一个字段有两种解析口径」，早晚有一处漏了。
+		tokens := int64(appInt(body, "tokens"))
+		amount := appInt(body, "amount")
+		if tokens <= 0 && amount <= 0 {
+			return payCreateReq{}, errors.New("请填写金额或额度")
+		}
+		return payCreateReq{
+			CustomTier: ct, CustomTokens: tokens, Amount: amount,
+			AppType: appType, PayType: payType,
+		}, nil
 	}
 	amount := appInt(body, "amount")
 	subject := strings.TrimSpace(strOf(body, "subject"))
@@ -114,6 +145,16 @@ func parsePayType(v string) (string, error) {
 func (s *Server) createPayOrderByReq(uid int, req payCreateReq) (*app.PayOrder, error) {
 	if req.ProductID > 0 {
 		return s.App.CreatePayOrderWithProductFull(uid, req.ProductID, s.payNotifyURL(), req.AppType, req.PayType)
+	}
+	// 自定义额度包：金额与额度都由用户填，所以**必须**在服务端按同一套
+	// 公式重算（见 app/plan_custom.go）。前端传来的 token 只用于展示。
+	if req.CustomTier > 0 {
+		if req.CustomTokens > 0 {
+			return s.App.CreateCustomQuotaOrderByTokens(uid, req.CustomTokens, req.CustomTier,
+				s.payNotifyURL(), req.AppType, req.PayType)
+		}
+		return s.App.CreateCustomQuotaOrder(uid, req.Amount, req.CustomTier,
+			s.payNotifyURL(), req.AppType, req.PayType)
 	}
 	return s.App.CreatePayOrderFull(uid, req.Amount, req.Subject, s.payNotifyURL(), req.AppType, req.PayType)
 }

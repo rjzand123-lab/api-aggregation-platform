@@ -51,5 +51,63 @@ window.ShopPayCreate = (() => {
     }
   }
 
-  return { run };
+  /**
+   * 自定义额度包建单（2026-12-08）
+   *
+   * 与 run 的差别只有两处：下单参数不同、没有「商品库存」可刷新。
+   * 复用同一个按钮禁用/恢复骨架，避免两处各写一份防连点逻辑——
+   * 那种重复最终必然有一处漏掉「finally 里恢复」。
+   *
+   * @param {HTMLElement} btn  提交按钮（防连点用）
+   * @param {object}      p    { tier, name, payFen } + { amount } 或 { tokens }
+   * @param {Function}    onDone 到账后的刷新回调
+   */
+  function runCustom(btn, p, onDone) {
+    if (!p || !p.tier) return;
+    // 与预设包同一条前置链：先确认退款规则，再让用户选付款设备。
+    // 自定义包**也是额度包**，退款规则完全一样，跳过确认等于给了
+    // 一条「不用确认就能买额度包」的旁路。
+    const choose = () => {
+      const go = method => createCustom(btn, p, method, onDone);
+      if (!window.PayMethod || typeof window.PayMethod.choose !== 'function') {
+        go(''); // 模块缺失：不指定设备，维持平台原有选路（见 user-shop-buy.js）
+        return;
+      }
+      window.PayMethod.choose({ subject: p.name, amountFen: p.payFen || 0 }, go);
+    };
+    if (window.ShopNotice && window.ShopNotice.requireConsent) {
+      window.ShopNotice.requireConsent('shop_buy_quota', choose);
+      return;
+    }
+    choose();
+  }
+
+  async function createCustom(btn, p, appType, onDone) {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '下单中…';
+    try {
+      // 只传用户填的那一个数：金额或额度。另一个由服务端按公式算，
+      // 前端算出的 token 仅用于展示，绝不作为下单依据（可被篡改）。
+      const body = { custom_tier: p.tier, app_type: appType || '' };
+      if (p.tokens > 0) body.tokens = p.tokens;
+      else body.amount = p.amount;
+      const d = await Api.call('/api/user.php?route=pay_create', {
+        method: 'POST', body: body, csrf: true,
+      });
+      if (!window.WalletShopPay || typeof window.WalletShopPay.show !== 'function') {
+        App.flash('支付模块未加载，请强制刷新页面（Ctrl+F5）后重试', true);
+        return;
+      }
+      window.WalletShopPay.show(d, { id: 0, name: p.name }, onDone);
+    } catch (e) {
+      App.flash((e && e.message) || '下单失败', true);
+      if (typeof onDone === 'function') onDone();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+
+  return { run: run, runCustom: runCustom };
 })();

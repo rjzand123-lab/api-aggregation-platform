@@ -146,3 +146,10 @@
 # 几十元上游成本（资损）。两处都不会报错，只能靠断言钉住边界。
 !internal/app/usergrant/grant_pause_test.go
 !internal/app/usergrant/store_consume_out_test.go
+
+# 自定义额度包（2026-12-08）：用户自己填金额/额度，价格完全由公式算出，
+# 没有任何商品行兜底。公式错一个数就是直接资损或客诉，且事后只能人工反推。
+# 两条测试分别钉「公式与货架逐条一致」与「无商品行的快照单必须发额度包」。
+!internal/app/plancustom_test.go
+!internal/app/plancustom_deliver_test.go
+!internal/httpsrv/userpaycreate_test.go

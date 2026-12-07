@@ -26,6 +26,9 @@
 <!-- 自定义金额充值（余额 TAB 里的输入框 + 提交按钮）。与 tabs 同理独立成文件：
      user-shop.css 管「商品卡长什么样」，它管「一个金额输入框」。 -->
 <link rel="stylesheet" href="/static/css/user-shop-custom.css?v=9788ff11">
+<!-- 自定义额度包（2026-12-08）：四个额度包 TAB 各一块「自己填金额/额度」。
+     与上面那份（余额自定义充值）分开——一个买余额、一个买带档位的额度包。 -->
+<link rel="stylesheet" href="/static/css/user-shop-custom-quota.css?v=f7fe1c6d">
 <link rel="stylesheet" href="/static/css/user-pay-method.css?v=4d58d474">
 <link rel="stylesheet" href="/static/css/user-shop-plan-note.css?v=0fa497f2">
 <link rel="stylesheet" href="/static/css/user-shop-relook.css?v=4bd4fbb0">
@@ -98,7 +101,7 @@
      须先于 user-shop-page.js（购买时调 PayMethod.choose）。 -->
 <script src="/static/js/user-pay-method.js?v=71d1643e"></script>
 <!-- 建单并拉起支付：接收 PayMethod 给出的方式，建单后弹支付窗 -->
-<script src="/static/js/user-shop-pay-create.js?v=f2c7dbe9"></script>
+<script src="/static/js/user-shop-pay-create.js?v=9da12de6"></script>
 <!-- 退款与违规处理：对外文本的唯一来源（摘要与完整内容都从这里拼）。
      放在购买链路之前——购买处要先弹确认，规则正文必须在那时的已经就绪。 -->
 <script src="/static/js/user-refund-rules.js?v=8441f880"></script>
@@ -121,7 +124,16 @@
      与「这个包为什么这么贵」（附可自己验算的算式） -->
 <!-- 定价换算纯函数：与后台共用同一套公式 -->
 <script src="/static/js/plan-pricing-quota.js?v=8633831c"></script>
-<script src="/static/js/plan-pricing.js?v=d0c2b66f"></script>
+<script src="/static/js/plan-pricing.js?v=3d9bbdb1"></script>
+<!-- 自定义额度包（2026-12-08）：四个额度包 TAB 各一块「自己填金额/额度」。
+     分两个文件：
+       · -calc.js 纯换算，只依赖上面刚加载的 plan-pricing.js，可单独跑测试；
+       · 主文件拼表单、绑事件，读 -calc 的结果。
+     两者都须先于 panel/page —— 面板渲染时会调 section()，
+     早于 plan-pricing.js 则 configure() 拿到未就绪的基准并**整块隐藏**：
+     不报错、不提示，表现成「这个功能没做」。 -->
+<script src="/static/js/user-shop-custom-quota-calc.js?v=2864545b"></script>
+<script src="/static/js/user-shop-custom-quota.js?v=9a2da1ca"></script>
 <!-- 说明卡的三块内容各自成文件（见各文件头），note 只拼骨架：
      -calc  按量付费的算式区（价格由后端下发）
      -parts 一个合计池怎么算（计费 token 公式；2026-12-07 起不再拆三项）
@@ -138,7 +150,7 @@
 <!-- 余额条与 TAB 面板 HTML（纯格式化）。
      2026-12-07 从 user-shop-page.js 拆出（原 216 行）：那边只留
      「拉数据 → 切 TAB → 绑事件 → 失败态」。须先于主控加载。 -->
-<script src="/static/js/user-shop-panel.js?v=95841c2c"></script>
-<script src="/static/js/user-shop-page.js?v=6064091a"></script>
+<script src="/static/js/user-shop-panel.js?v=286556ec"></script>
+<script src="/static/js/user-shop-page.js?v=39cc6deb"></script>
 </body>
 </html>

@@ -103,10 +103,25 @@ func (a *App) PayDeliverRecover() int {
 // 这种「小结果集 JOIN 大表」的代价估算比相关子查询更准。
 func (a *App) deliverRecoverCandidates() ([]deliverRecoverCandidate, error) {
 	before := a.Now().Add(-deliverRecoverGrace).Format("2006-01-02 15:04:05")
+	// ## 2026-12-08：快照单也要能自动恢复（自定义额度包）
+	//
+	// 原判据是「JOIN products 且商品存在」，隐含假设「有货的单都挂商品」。
+	// 自定义额度包打破了这个假设：它没有商品行，货全在订单快照里。
+	// 只按 JOIN 筛，这类单一旦在「已入账、未发货」之间崩溃就**永远捞不回来**
+	// （回调重放会因订单已 PAID 被跳过，人工也无从知道该补什么）。
+	//
+	// 现在两种都算候选：
+	//
+	//	① 挂了商品且商品还在  → 按商品发货（历史路径）
+	//	② 有快照（product_kind 非空）→ 按快照发货（自定义包）
+	//
+	// 两者都排除「没挂商品也没快照」的纯充值单——它们本来就无货可发，
+	// 每轮扫进来只会把日志刷爆。
 	rows, err := a.DB.Query(
-		"SELECT o.out_trade_no AS out_trade_no, o.product_id AS product_id "+
-			"FROM pay_orders o JOIN products p ON p.id = o.product_id "+
+		"SELECT o.out_trade_no AS out_trade_no, COALESCE(o.product_id, '') AS product_id "+
+			"FROM pay_orders o LEFT JOIN products p ON p.id = o.product_id "+
 			"WHERE o.status=? AND (o.deliver_state='' OR o.deliver_state IS NULL) "+
+			"AND (p.id IS NOT NULL OR o.product_kind IS NOT NULL) "+
 			"AND o.paid_at IS NOT NULL AND o.paid_at < ? "+
 			"AND (o.deliver_lease_until IS NULL OR o.deliver_lease_until < NOW()) "+
 			"ORDER BY o.id ASC LIMIT ?",

@@ -1,0 +1,128 @@
+/* ============================================================
+   自定义额度包 · 纯换算（user-shop-custom-quota-calc.js）
+
+   从 user-shop-custom-quota.js 拆出：那边加上表单与事件后 283 行，超
+   240 死线。拆的依据是职责——本文件只回答「这个金额值多少 token」，
+   不碰 DOM、不绑事件，因此可以单独跑测试（与后端 app/plan_custom.go
+   逐字对齐的那几个数就是这么钉住的）。
+
+   ## 公式（与 internal/app/plan_custom.go 同源）
+
+     基准价(分) = 实付(分) ÷ 跨档倍率
+     额度       = 基准价 ÷ 100 ÷ (基准单价 × 档位倍率) × 1e6
+
+   反算：
+     基准价 = 额度 ÷ 1e6 × 基准单价 × 档位倍率 × 100
+     实付   = 基准价 × 跨档倍率（向上取整到分）
+
+   ## 为什么不用 PlanPricingQuota.tokensForPrice
+
+   那个函数服务**后台建包**，结果向上取整到万位。用户自定义是「我付
+   10 元，你得告诉我准确能拿多少」，凑整会让页面写 110,600,000、实际
+   到账 110,595,001，用户核对只会认为少给了。公式相同、取整规则不同，
+   是两个用途，不是两套口径。
+
+   依赖：window.PlanPricing（基准单价与四档倍率，全部由后端下发）
+   ============================================================ */
+'use strict';
+
+window.ShopCustomQuotaCalc = (() => {
+  /** 四档掩码 → 档位序号（0..3），与后端 SingleTierOf 同源 */
+  function tierIndex(mask) {
+    switch (+mask) {
+      case 1: return 0;
+      case 2: return 1;
+      case 4: return 2;
+      case 8: return 3;
+    }
+    return -1;
+  }
+
+  /**
+   * 一次渲染用到的换算上下文
+   *
+   * @param {object} est products_public 的 estimate 段（含 user_tier / cross_tier）
+   * @returns {object|null} null = 换算依据没拿到，调用方应整块不显示
+   */
+  function context(est) {
+    const P = window.PlanPricing;
+    if (!est || !P || !P.ready()) return null;
+    const base = P.planBaseUnit();
+    const mult = {};
+    [1, 2, 4, 8].forEach(m => { mult[m] = P.tierMultiplier(m); });
+    if (!(base > 0) || !(mult[1] > 0)) return null;
+    return {
+      baseUnit: base,
+      tierMult: mult,
+      userTier: +est.user_tier || 0,
+      crossTier: Array.isArray(est.cross_tier) ? est.cross_tier : [],
+      minFen: +est.custom_min_fen || 100,
+      maxFen: +est.custom_max_fen || 5000000,
+    };
+  }
+
+  /** 该用户买这一档的跨档倍率（向下或同级 = 1.0） */
+  function crossFactor(ctx, mask) {
+    if (!ctx) return 0;
+    const span = tierIndex(mask) - ctx.userTier;
+    if (span <= 0) return 1;
+    const hit = ctx.crossTier.find(x => +x.span === span);
+    return hit ? +hit.factor : 1;
+  }
+
+  /** 实付(分) → 额度（与 app.CustomTokensForPay 逐字一致，含 ROUND） */
+  function tokensOfPay(ctx, payFen, mask) {
+    if (!ctx) return 0;
+    const f = crossFactor(ctx, mask);
+    const m = ctx.tierMult[+mask];
+    if (!(f > 0) || !(m > 0)) return 0;
+    const baseFen = Math.round(payFen / f);
+    if (baseFen <= 0) return 0;
+    return Math.round(baseFen / 100 / (ctx.baseUnit * m) * 1e6);
+  }
+
+  /**
+   * 额度 → 实付(分)（与 app.CustomPayForTokens 逐字一致）
+   *
+   * 反算是两次取整（先四舍五入到分、再乘跨档向上取整），两次都可能把
+   * 金额压到「正算回来不够用户要的那个数」。实测要 10,000,001 token 时
+   * 反算 90 分、正算只有 9,953,550——少了 0.5%。
+   *
+   * 用户指定的额度不能少给，所以逐步加 1 分直到正算够数。后端有同一段
+   * 补偿（plan_custom.go），两边必须一致，否则页面显示 90 分、下单扣 91 分。
+   */
+  function payOfTokens(ctx, tokens, mask) {
+    if (!ctx) return 0;
+    const f = crossFactor(ctx, mask);
+    const m = ctx.tierMult[+mask];
+    if (!(f > 0) || !(m > 0) || !(tokens > 0)) return 0;
+    const baseFen = Math.round(tokens / 1e6 * ctx.baseUnit * m * 100);
+    if (baseFen <= 0) return 0;
+    let pay = Math.ceil(baseFen * f);
+    // 上限 1000 次只是防御性护栏（正常 1~2 次即满足）：
+    // 真跑满说明公式坏了，返回 0 让调用方显示错误，绝不返回一个错的价。
+    for (let i = 0; i < 1000; i++) {
+      if (tokensOfPay(ctx, pay, mask) >= tokens) return pay;
+      pay++;
+    }
+    return 0;
+  }
+
+  /** 元字符串 → 整数分（字符串切分，不用 parseFloat * 100） */
+  function yuanToFen(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    const m = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(s);
+    if (!m) return 0;
+    const cents = m[2] ? parseInt((m[2] + '0').slice(0, 2), 10) : 0;
+    return parseInt(m[1], 10) * 100 + cents;
+  }
+
+  return {
+    tierIndex: tierIndex,
+    context: context,
+    crossFactor: crossFactor,
+    tokensOfPay: tokensOfPay,
+    payOfTokens: payOfTokens,
+    yuanToFen: yuanToFen,
+  };
+})();

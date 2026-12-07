@@ -20,7 +20,15 @@ func (a *App) effectiveOrderProduct(order *PayOrder) (product *Product, missing 
 	if order == nil {
 		return nil, false
 	}
-	if order.HasSnapshot && order.ProductID != "" {
+	// 只判快照，不判 product_id（2026-12-08 改）
+	//
+	// 自定义额度包**没有商品行**（用户自己填金额，商品表里没有这一条），
+	// 它的货全部靠快照描述。旧判据要求 product_id 非空，自定义单会被
+	// 判成「没挂商品 = 充值」→ 用户付了额度包的钱，到账变成余额。
+	//
+	// 去掉这个条件不会误伤充值单：充值单根本不写快照（product_kind 为
+	// NULL，HasSnapshot 为 false），两者由同一个字段区分，不靠 product_id。
+	if order.HasSnapshot {
 		// 快照里的名称取订单标题：它在下单时由商品名生成，
 		// 是同一时刻的真相，且不会因为商品改名而对不上账单。
 		// 分项三列一并取快照值（2026-12-06）：下单时是分项包，就必须发

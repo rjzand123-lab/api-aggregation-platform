@@ -151,6 +151,19 @@ func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request, uid 
 	estimate := map[string]any{
 		"cache_hit":    app.PlanEstimateCacheHit(),
 		"raw_per_bill": app.PlanRawTokenEstimate(),
+		// 自定义额度包（2026-12-08）：前端要按「金额 ↔ 额度」即时换算，
+		// 而换算需要三个只由后端定义的东西——标定基准（在 pricing 里）、
+		// 四档倍率（同上）、以及**该用户自己的档位 + 跨档倍率表**。
+		//
+		// 前两个 plan-pricing.js 已经在用；后两个只有本接口知道「当前用户是
+		// 谁」，所以在这里下发。不下发的话前端只能假设「用户档位 = 商品档位」，
+		// 而真实用户低一档时页面会少算一次跨档加价——下单金额对不上。
+		"user_tier":  s.App.ProductUserTier(uid),
+		"cross_tier": app.CrossTierFactorTable(),
+		// 上下限与后端校验同源（app.CustomMinFen / CustomMaxFen）：
+		// 前端提前拦一次只是省一次白跑的下单请求，权威校验仍在服务端。
+		"custom_min_fen": app.CustomMinFen,
+		"custom_max_fen": app.CustomMaxFen,
 		// 2026-12-07：额度单位就是原始 token（缓存命中不打折），
 		// 所以这句话不再有「折算」二字。留 raw_per_bill 字段是为了
 		// 前端契约不破（它读这个键决定要不要显示换算说明），值恒为 1。

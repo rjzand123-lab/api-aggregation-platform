@@ -43,6 +43,8 @@
       });
     }
     if (window.UserShopCustom) window.UserShopCustom.bind(load);
+    // 自定义额度包（2026-12-08）：每次重绘都要重绑，DOM 已被替换
+    if (window.UserShopCustomQuota) window.UserShopCustomQuota.bind(load);
   }
 
   /**
@@ -154,6 +156,13 @@
     }
     const d = rProd.v;
     allItems = (d && d.items) || [];
+    // 自定义额度包的换算上下文（2026-12-08）：用户档位、跨档倍率表、
+    // 单笔上下限全由后端下发。**必须在渲染前配置**——晚一步就会先画出
+    // 一个算不出数的空框，再跳成真实数字（用户看到的是「金额闪了一下」）。
+    // 配置失败不报错：模块自己会整块不显示，其余页面照常可用。
+    if (window.UserShopCustomQuota) {
+      window.UserShopCustomQuota.configure(d && d.estimate);
+    }
 
     let wallet = null;
     if (rWal.ok) {

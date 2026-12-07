@@ -36,6 +36,22 @@ window.UserShopPanel = (() => {
   }
 
   /**
+   * 自定义额度包（只在四个额度包 TAB 出现，2026-12-08）
+   *
+   * 放在预设商品卡**下方**：用户先看到「10 元给多少」这类锚点，
+   * 再决定要不要自己填数。放在上方会让没有价格概念的人无从下手。
+   *
+   * 档位由当前 TAB 决定，不由用户再选一次——他已经在那个 TAB 里了，
+   * 再让他选一遍等于问「你确定你点的是中级吗」。
+   */
+  function customQuotaHTML(curTab) {
+    if (!window.UserShopCustomQuota || curTab === 'topup') return '';
+    const t = S.TABS.find(x => x.key === curTab);
+    if (!t || !t.mask) return '';
+    return window.UserShopCustomQuota.section(t.mask);
+  }
+
+  /**
    * 当前 TAB 的面板：提示语 + 自定义充值 + 卡片网格
    *
    * @param {string} curTab 当前 TAB 的 key
@@ -72,9 +88,15 @@ window.UserShopPanel = (() => {
       + relook
       + refundLink
       + body
+      + customQuotaHTML(curTab)
       + note
       + '</div>';
   }
 
-  return { balanceHTML: balanceHTML, customHTML: customHTML, panelHTML: panelHTML };
+  return {
+    balanceHTML: balanceHTML,
+    customHTML: customHTML,
+    customQuotaHTML: customQuotaHTML,
+    panelHTML: panelHTML
+  };
 })();
