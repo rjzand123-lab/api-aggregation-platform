@@ -50,7 +50,14 @@ window.ShopPlanTable = (() => {
    * @returns {object|null} 缺价或缺额度时返回 null（不编数字）
    */
   function compare(p) {
-    const priceFen = +p.price_fen || 0;
+    // ## 必须用实付价（pay_fen），不能用标价（2026-12-08）
+    //
+    // 跨档加价后同一档商品对不同用户是不同价（免费用户买最高档 ×2）。
+    // 卡片已改成显示实付价，对照表若还按标价算，用户会看到
+    // 「卡片 ¥19.60，表里 ¥9.80」——两处口径不一致比单处错更难解释。
+    //
+    // 缺 pay_fen 时退回 price_fen：老后端/未登录时至少还能显示。
+    const priceFen = +p.pay_fen > 0 ? +p.pay_fen : (+p.price_fen || 0);
     // ## token_limit 自 2026-12-07 起就是**token 总数**（单一合计池口径）
     //
     // 历史坑（两次）：① 最初把原始 token 直接除以计费单价，量纲不同，

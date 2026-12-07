@@ -33,6 +33,25 @@
     return (Math.round(+fen || 0) / 100).toFixed(2);
   }
 
+  /**
+   * 该用户买这个商品实际要付多少（分）
+   *
+   * ## 为什么卡片必须显示实付价而不是标价（2026-12-08）
+   *
+   * 同一个包对不同档位的用户是不同价：免费用户买「最高包」要付 2 倍
+   * （见 internal/app/crosstier.go 的 crossTierFactors）。原先卡片只渲染
+   * price_fen（标价），免费用户看到「¥9.80」、点下去收银台是「¥19.60」——
+   * 这不是价格策略问题，是页面给了错的价格。
+   *
+   * 后端 products_public 早就下发了 pay_fen（按当前登录用户档位算过），
+   * 只是前端一直没读。缺这个字段时退回 price_fen：老后端/未登录接口
+   * 至少还能显示标价，不至于整张卡片没价。
+   */
+  function payFenOf(p) {
+    const pay = +p.pay_fen;
+    return pay > 0 ? pay : (+p.price_fen || 0);
+  }
+
   // 额度数字的格式化与分项展示已迁到 user-shop-quota.js（2026-12-06）：
   // 本文件到 199 行，再加分项渲染就顶到 240 死线；且说明卡的对照表
   // 也要用同一套数字格式，放在本文件里会让 note 反向依赖 shop。
@@ -122,7 +141,7 @@
       + '<div class="shop-name">' + esc(p.name) + '</div>'
       + '<div class="shop-price">'
       +   '<span class="cur">¥</span>'
-      +   '<span class="num">' + money(p.price_fen) + '</span>'
+      +   '<span class="num">' + money(payFenOf(p)) + '</span>'
       + '</div>'
       + (quota ? '<div class="shop-quota"><b>' + esc(quota) + '</b> token</div>' : '')
       + (Q.isParts(p) ? Q.partsHTML(p) : '')
@@ -132,7 +151,7 @@
       // 让用户在选扫码还是拉起 App 之前确认自己买的是哪一档
       + '<button type="button" class="shop-buy" data-buy="' + (+p.id) + '"'
       +   ' data-name="' + esc(p.name) + '"'
-      +   ' data-amount="' + (+p.price_fen || 0) + '"'
+      +   ' data-amount="' + payFenOf(p) + '"'
       // data-kind：购买处据此判断「买的是额度包还是余额」——
       // 额度包要先确认退款规则，余额充值不需要（见 user-shop-buy.js）
       +   ' data-kind="' + esc(p.kind || '') + '"'
