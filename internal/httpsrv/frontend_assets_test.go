@@ -373,3 +373,59 @@ func TestNewFilesLineLimit(t *testing.T) {
 		}
 	}
 }
+
+
+// TestRefundRulesMarkupInvariants 退款条款的「显著提示」不变量（2026-12-07）
+//
+// 为什么值得用测试钉：这套东西坏掉**不会报错**——
+// 规则正文少一句「不退」，页面照常渲染、购买照常成功，只在争议时才发现
+// 条款对用户不成立（《民法典》第 496 条：未尽提示义务的条款不成为合同内容）。
+// 所以这里把三件事钉死：
+//   1. 三档规则与「作废」「赠送不退」这些关键表述必须都在正文里；
+//   2. 凡含限制性语义的正文块，必须落在 rn-box 内或带 rn-key 标注
+//      （「特殊标注」是法律要求的形式，不是装饰）；
+//   3. 强制确认的停留时长必须真的是 3 秒，且确认按钮初始 disabled
+//      ——写成「点开即走」等于没提示。
+func TestRefundRulesMarkupInvariants(t *testing.T) {
+	rules := readAsset(t, "static/js/user-refund-rules.js")
+	for _, want := range []string{
+		"完全没用过", "用了一部分", "用完或过期",
+		"立即作废", "不退款、不折现", "不会自动打款", "不影响账号",
+		"赠送额度", "已过期的额度", "仅申请退款本身不会被封号",
+	} {
+		if !strings.Contains(rules, want) {
+			t.Fatalf("退款规则缺少必要表述 %q", want)
+		}
+	}
+	if !strings.Contains(rules, "rn-key") || !strings.Contains(rules, "rn-box") {
+		t.Fatal("退款规则未使用特殊标注类名（rn-key / rn-box）")
+	}
+	// 违规处理整节必须是 warn 框：那一节全是「可导致暂停/封禁」的限制性内容
+	if !strings.Contains(rules, "'warn')") {
+		t.Fatal("违规处理一节未包进 rn-box 的 warn 档")
+	}
+
+	gate := readAsset(t, "static/js/user-shop-notice.js")
+	if !strings.Contains(gate, "HOLD_MS = 3000") {
+		t.Fatal("强制确认的停留时长必须是 3000 毫秒（需求：强制查看 3 秒）")
+	}
+	// 确认按钮必须初始禁用，并在倒计时结束后才放开
+	if !strings.Contains(gate, "id=\"rn-agree\" disabled") {
+		t.Fatal("确认按钮必须初始 disabled —— 否则点开即走，等于没强制阅读")
+	}
+	if !strings.Contains(gate, "agree.disabled = false") {
+		t.Fatal("倒计时结束后必须放开确认按钮")
+	}
+	// 取消 = 退出，不得继续下单
+	if !strings.Contains(gate, "暂不购买") {
+		t.Fatal("确认弹窗缺少「暂不购买」退出入口")
+	}
+	// 只有额度包挂确认；余额充值不挂（退款不涉及折算，见 user-shop-buy.js 注释）
+	buy := readAsset(t, "static/js/user-shop-buy.js")
+	if !strings.Contains(buy, "dataset.kind !== 'topup'") {
+		t.Fatal("购买处必须按商品 kind 区分：额度包要确认，余额充值不弹")
+	}
+	if !strings.Contains(buy, "ShopNotice.requireConsent") {
+		t.Fatal("购买处未调用 ShopNotice.requireConsent —— 确认弹窗永远不会出现")
+	}
+}

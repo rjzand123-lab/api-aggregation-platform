@@ -28,6 +28,9 @@ window.ShopNotice = (() => {
   const HOLD_MS = 3000;
   const LS_KEY = 'apigw-refund-ack-' + window.RefundRules.VERSION;
 
+  // 同一时刻只允许有一个确认弹窗（见 showGate 的连点防护）
+  let gateOpen = false;
+
   /** 本地已确认（读失败按未确认处理：宁可多弹一次，不可漏提示） */
   function localAcked() {
     try { return localStorage.getItem(LS_KEY) === '1'; } catch (e) { return false; }
@@ -118,6 +121,14 @@ window.ShopNotice = (() => {
     const proceed = () => { if (typeof onAllow === 'function') onAllow(); };
     if (typeof App === 'undefined' || !App.modal) { proceed(); return; }
 
+    // 连点防护：确认弹窗开着的时候再点购买，不能再叠一个。
+    //
+    // 不加这道闸的表现：用户点两下就叠出两个弹窗，关掉上面那个下面还在，
+    // 表现为「关不掉」——而购买的按钮此时并没有被禁用（确认是前置条件，
+    // 还没进入下单流程，禁用按钮的时机在下单那一步）。
+    if (gateOpen) return;
+    gateOpen = true;
+
     const started = Date.now();
     let left = Math.ceil(HOLD_MS / 1000);
     let timer = null;
@@ -132,7 +143,7 @@ window.ShopNotice = (() => {
       + '<div class="modal-actions">'
       + '<button type="button" class="btn ghost" data-close>暂不购买</button>'
       + '<button type="button" class="btn primary" id="rn-agree" disabled>请先阅读（' + left + '）</button>'
-      + '</div></div>', false, () => { if (timer) clearInterval(timer); });
+      + '</div></div>', false, () => { if (timer) clearInterval(timer); gateOpen = false; });
 
     const agree = document.getElementById('rn-agree');
     const more = document.getElementById('rn-more');
