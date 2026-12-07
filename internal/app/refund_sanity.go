@@ -59,9 +59,9 @@ func (a *App) refundSanityCheck(r *PayRefund) {
 	if err != nil || sum == nil {
 		return
 	}
-	// 与 TokenPlanTokens 同一折算：未命中 + 输出 + 缓存/10
+	// 与 TokenPlanTokens 同一算术：未命中 + 输出 + 缓存（缓存不打折）
 	// 走 billing_tokens.go 的合成函数而不是就地写一遍算式：
-	// 这条折算全仓只此一份，改（比如缓存系数）时才不会漏掉这里的对照值。
+	// 这条算术全仓只此一份，改（比如缓存系数）时才不会漏掉这里的对照值。
 	billed := billTokensFromParts(int64Of(sum, "cache_sum"), int64Of(sum, "miss_sum"), int64Of(sum, "out_sum"))
 	base := claimed
 	if billed > base {

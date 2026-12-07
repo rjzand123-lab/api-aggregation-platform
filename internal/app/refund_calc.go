@@ -14,7 +14,7 @@
 //
 // 订单标定的额度是这么来的（planmultiplier_tier.go 与商品定价脚本）：
 //
-//	token_limit = 售价 ÷ (0.1518 × 包倍率) × 1e6 × planBillPerRaw()
+//	token_limit = 售价 ÷ (0.1518 × 包倍率) × 1e6 × planBillPerRaw()（现为 ×1）
 //
 // 所以「按 token 比例折算」与「按标定公式反算」在数学上等价，而前者
 // 不依赖任何常数：即使管理员手工改过 token_limit，比例法依然正确

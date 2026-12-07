@@ -100,11 +100,12 @@ window.DashboardRender = (() => {
       </div>
       <div class="dx-grid even">
         <section class="dx-card">
-          <!-- 条形长度是请求次数，脚注给 token（2026-12-07）：
-               额度口径就是输入+输出总数（缓存命中不打折，见
-               app/billing_tokens.go），所以这个数可以直接与额度包比，
-               不需要再标「计费 / 原始」两套口径。 -->
-          <div class="dx-card-h"><div class="dx-card-t">今日各用户用量</div><span class="dx-card-s">按请求次数排序 · 脚注为输入+输出 token 总数</span></div>
+          <!-- 条形长度是请求次数，脚注给两个 token 数（2026-12-07）：
+               「发」= prompt + completion，用户实际发了多少；
+               「扣」= 乘跨模型倍率后额度真正掉了多少。
+               全部调锚模型时两者相等，调贵模型时「扣」更大。
+               见 internal/httpsrv/admindashboard_part2.go 的 dashUsersToday。 -->
+          <div class="dx-card-h"><div class="dx-card-t">今日各用户用量</div><span class="dx-card-s">按请求次数排序 · 发=输入+输出 · 扣=额度实扣（含模型倍率）</span></div>
           <div id="dx-users"></div>
         </section>
       </div>`;

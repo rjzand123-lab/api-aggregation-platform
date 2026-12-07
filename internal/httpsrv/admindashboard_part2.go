@@ -1,6 +1,8 @@
 // 本文件由 admindashboard.go 按职责拆分而来（原文件超 200 行硬上限）。
 package httpsrv
 
+import "aiapigo/internal/app"
+
 // dashTrendUserModel 趋势图悬停明细：按天列出「用户 × 模型 → token」
 //
 // 需求（2026-11-24）：管理端趋势图悬停时，要能看到「每个用户调用的哪个模型
@@ -83,17 +85,29 @@ func (s *Server) dashSourcesToday(day string, limit int) []map[string]any {
 //
 // 这是原先没有的视图。user_id=0 是未绑定用户的超级密钥，
 // 单列出来显示为「超级密钥」而不是伪装成某个用户。
+//
+// ## 两个数都要（需求方 2026-12-07）
+//
+//	tok     = prompt + completion          用户实际发了多少 token
+//	billed  = 按跨模型倍率折算后的扣减量   额度真正掉了多少
+//
+// 为什么不能只给一个：
+//
+//	只给 tok     调贵模型的用户看起来"用得不多"，实际额度掉得快 → 管理员以为漏扣
+//	只给 billed  看不出用户真实请求量，排查"为什么这人额度掉这么快"没有线索
+//
+// 两者在**全部调用锚模型**时相等（倍率 1/1/1）。当前线上流量 100% 是
+// deepseek-flash，所以现在两列数字一样；一旦有人调 deepseek-v4-pro
+// 这类贵模型，billed 就会大于 tok，差额正是倍率造成的。
+//
+// ## 为什么必须读 usage_daily_model 而不是 usage_daily
+//
+// usage_daily 按「日期 × 用户 × 源」聚合，**没有模型维度**，无法还原倍率。
+// usage_daily_model 有模型名，可以对每个模型单独取倍率再累加。
 func (s *Server) dashUsersToday(day string, limit int) []map[string]any {
-	// tok 就是**额度口径**（2026-12-07 定稿）。
-	//
-	// 曾经这里同时给「计费 token」（未命中 + 输出 + 缓存/10）与「原始 token」
-	// （prompt + completion）两个数，因为额度按前者扣、看板显示后者，差 5-6 倍，
-	// 于是出现「免费用户每天 1000 万额度，怎么用了 2000 多万」的假象。
-	//
-	// 现在额度就是 token 总数（缓存命中不打折，见 app/billing_tokens.go 的
-	// tokenPlanCacheDivisor），两个口径合一：这个数可以直接与额度包比。
-	// 仍要注意它是**日汇总表**按「日期×用户×源」聚合的，不带模型维度，
-	// 所以跨模型倍率无法在这里还原；权威的扣减量仍是额度包的 token_used。
+	// 计数与原始 token 来自 usage_daily（全量，含未记模型的行）；
+	// billed 来自 usage_daily_model 逐模型折算。两者独立累加后合并，
+	// 不用 JOIN：一次请求可能跨多个源，JOIN 会放大计数。
 	rows, _ := s.App.DB.Query(
 		`SELECT u.user_id uid, COALESCE(us.username,'') username,
 		        COALESCE(SUM(u.ok_n),0) ok_n, COALESCE(SUM(u.fail_n),0) fail_n,
@@ -102,19 +116,60 @@ func (s *Server) dashUsersToday(day string, limit int) []map[string]any {
 		 WHERE u.day = ?
 		 GROUP BY u.user_id, us.username
 		 ORDER BY (ok_n + fail_n) DESC, uid ASC LIMIT ?`, day, limit)
+	billed := s.dashBilledByUser(day)
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		name := strOf(row, "username")
 		if name == "" {
 			name = "超级密钥"
 		}
+		uid := intOfAny(row, "uid")
 		out = append(out, map[string]any{
-			"uid":      intOfAny(row, "uid"),
+			"uid":      uid,
 			"username": name,
 			"ok_n":     intOfAny(row, "ok_n"),
 			"fail_n":   intOfAny(row, "fail_n"),
 			"tok":      intOfAny(row, "tok"),
+			"billed":   billed[uid],
 		})
+	}
+	return out
+}
+
+// dashBilledByUser 当日各用户的**实际扣减量**（含跨模型倍率）
+//
+// 逐模型取倍率再累加，与扣减链路同源（app.CrossModelMultiplier →
+// app.PlanTokens）。模型名读不到或倍率取不到时回落 1/1/1，
+// 与扣减侧的行为一致（宁可 1:1，不猜一个倍率）。
+//
+// 缓存命中**不打折**（2026-12-07 定稿）：额度 = 输入 + 输出，
+// 所以这里直接用 prompt + completion，不再有"未命中 + 输出 + 缓存/10"。
+func (s *Server) dashBilledByUser(day string) map[int]int {
+	rows, _ := s.App.DB.Query(
+		`SELECT user_id uid, model,
+		        COALESCE(SUM(prompt_tokens),0) p,
+		        COALESCE(SUM(cached_tokens),0) hit,
+		        COALESCE(SUM(completion_tokens),0) c
+		 FROM usage_daily_model
+		 WHERE day = ?
+		 GROUP BY user_id, model`, day)
+	out := map[int]int{}
+	for _, row := range rows {
+		uid := intOfAny(row, "uid")
+		p := int64(intOfAny(row, "p"))
+		hit := int64(intOfAny(row, "hit"))
+		c := int64(intOfAny(row, "c"))
+		if p <= 0 && c <= 0 {
+			continue
+		}
+		// 与 app.SplitUsage 同口径：未命中 = prompt - cached，钳 0；
+		// cached > prompt 时不把命中钳到 prompt（Anthropic 形状的源如此）。
+		miss := p - hit
+		if miss < 0 {
+			miss = 0
+		}
+		hm, mm, om := app.CrossModelMultiplier(s.App, 0, strOf(row, "model"))
+		out[uid] += int(float64(hit)*hm) + int(float64(miss)*mm) + int(float64(c)*om)
 	}
 	return out
 }

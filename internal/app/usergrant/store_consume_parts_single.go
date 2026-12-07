@@ -19,14 +19,14 @@ import (
 	"aiapigo/internal/mydb"
 )
 
-// takeSingle 从一份**历史包**（三项全 0）里按旧口径扣
+// takeSingle 从一份**历史包**（三项全 0）里按额度 token 口径扣
 //
 // ## 为什么扣的是 singleNeed 而不是等价总量（2026-12-06 修）
 //
-// 历史包的 token_limit 是按旧口径（未命中 + 输出 + 缓存/10）标定的。
-// 用等价总量去扣会让消耗速度快 3.37 倍（真实画像下），
-// 用户看到「额度数字没变但掉得快了 3 倍多」——见 store_consume_parts.go
-// 文件头的两套量纲推导。
+// 历史包的 token_limit 是按额度 token 标定的（= prompt + completion；
+// 2026-12-07 前缓存按 1/10 折算，现已取消）。用金额加权等价总量去扣
+// 会让消耗速度快数倍（真实画像下），用户看到「额度数字没变但掉得快了
+// 好几倍」——见 store_consume_parts.go 文件头的两套量纲推导。
 //
 // 所以这里扣的是调用方传进来的 singleNeed（= app.TokenPlanTokens），
 // 本包不重复实现那个公式。

@@ -86,13 +86,13 @@ func planPartUnits(u usergrant.PartUsage, m usergrant.PartMultiplier) int64 {
 // 避免给没有额度的用户白跑一次事务（事务里有 SELECT ... FOR UPDATE）。
 // ## singleNeed 为什么必须单独传（2026-12-06）
 //
-// 历史包（三项全 0）的 token_limit 是按**旧口径**标定的：
-// 「未命中 + 输出 + 缓存/10」，与分项包的金额加权等价总量**不是同一量纲**。
-// 实测画像下两者差 3.37 倍，用错会让存量用户额度掉快 3 倍多。
+// 历史包（三项全 0）的额度单位是「额度 token」（= prompt + completion，
+// 2026-12-07 起缓存不打折），与分项包的金额加权等价总量**不是同一量纲**。
+// 实测画像下两者差数倍，用错会让存量用户额度掉快好几倍。
 //
 // 所以历史包的扣减量必须由 app 层用 TokenPlanTokens 算好传进去
 // （usergrant 不能 import app，否则循环依赖）。usergrant 只负责
-// 「这个数怎么分配到历史包」，不重复实现旧口径 —— 重复实现必然漂移。
+// 「这个数怎么分配到历史包」，不重复实现那条算术 —— 重复实现必然漂移。
 func (a *App) grantConsumePartsResult(userID int, u usergrant.PartUsage,
 	m usergrant.PartMultiplier, singleNeed int64, tier int) (usergrant.ConsumeResult, error) {
 	var res usergrant.ConsumeResult

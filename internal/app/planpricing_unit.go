@@ -6,13 +6,13 @@
 // 改它的签名会波及一大片；本函数只服务「把后端算好的数下发出去做交叉验证」。
 package app
 
-// PlanBaselineUnitPrice 基准模型折算成「元/百万计费 token」
+// PlanBaselineUnitPrice 基准模型折算成「元/百万 token」
 //
 // 步骤与 unitFromPriceRule 一致：
 //
 //	① 峰谷按 planPeakShare() 加权成代表价（不是各取一半）
 //	② 每百万原始 token 成本 = 未命中输入×输入价 + 命中×缓存价 + 输出比×输出价
-//	③ 除以「每百万原始 token 折多少计费 token」（planBillPerRaw）
+//	③ 除以「每百万原始 token 折多少额度 token」（planBillPerRaw，现恒为 1）
 //
 // 返回 0 表示费率缺失，调用方不应展示。
 func PlanBaselineUnitPrice(b PlanPricingBasis) float64 {

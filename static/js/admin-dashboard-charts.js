@@ -125,11 +125,12 @@ window.DashboardCharts = (() => {
         // 用户名同样来自数据库，先转义再拼 HTML
         label: T(u.username),
         value: (+u.ok_n || 0) + (+u.fail_n || 0),
-        // tok = prompt + completion，就是**额度口径**（2026-12-07 定稿）：
-        // 缓存命中不再按 1/10 折算，所以这个数可以直接与额度包的 token_limit 比。
-        // 曾同时显示「计费 / 原始」两个数，那是旧口径下的 5-6 倍差造成的
-        // 「额度 1000 万却用了 2700 万」假象，现已合并为一个数。
-        sub: `成 ${+u.ok_n} · 败 ${+u.fail_n} · ${MiniChart.num(u.tok)} tok`,
+        // 两个数都要（2026-12-07）：
+        //   tok    = 用户实际发了多少 token（prompt + completion）
+        //   billed = 按跨模型倍率折算后额度真正掉了多少
+        // 全部调锚模型时两者相等；调贵模型时 billed > tok，差额就是倍率。
+        // 只给 tok 会让人以为"额度掉得快是漏扣"，只给 billed 则看不出真实请求量。
+        sub: `成 ${+u.ok_n} · 败 ${+u.fail_n} · 发 ${MiniChart.num(u.tok)} · 扣 ${MiniChart.num(u.billed)} tok`,
         color: +u.fail_n > 0 ? MiniChart.cssv('--amber', '#f0b45b') : MiniChart.cssv('--ok', '#4fd69a'),
       })),
       fmt: MiniChart.num,
