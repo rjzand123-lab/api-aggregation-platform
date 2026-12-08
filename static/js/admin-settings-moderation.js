@@ -73,6 +73,19 @@ const AdminSettingsModeration = (() => {
           「用了每日免费额度」和「走麦块上游」的调用照样检查——这是需求方明确要求的默认行为。
         </p>
         <div>
+          <div class="ff" style="max-width:280px;">
+            <input type="number" name="refund_violation_pct" min="0" max="30" step="1"
+                   value="${+md.refund_violation_pct || 0}" placeholder=" ">
+            <label>违规封禁时扣的违约金（未用余额的 %）</label>
+          </div>
+          <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">
+            口径：<b>已消耗的额度不退，未消耗的付费额度仍可退，另按未用余额扣这笔违约金</b>。<br>
+            默认 20%，<b>上限 30%</b>。不能写成「一律不退」——那属于无效格式条款
+            （民法典第 497 条），且违反《合同行政监督管理办法》第 7/8 条，
+            罚则最高 30 万元。改这个数要同步改购买页的退款规则正文。
+          </p>
+        </div>
+        <div>
           <button class="btn primary" type="submit">保存检测设置</button>
           <span class="muted" style="margin-left:10px;font-size:var(--fs-1, 11px);">
             最近记录 ${+((md.stats || {}).count || 0)} 条 ·
@@ -134,6 +147,7 @@ const AdminSettingsModeration = (() => {
         tier_mask: mask,
         auto_ban: f.elements.namedItem('auto_ban').checked ? 1 : 0,
         baseline: f.elements.namedItem('baseline').checked ? 1 : 0,
+        refund_violation_pct: +(f.elements.namedItem('refund_violation_pct').value || 0),
       };
       try {
         await Api.call('/api/admin.php?route=moderation_set', { method: 'POST', body, csrf: true });

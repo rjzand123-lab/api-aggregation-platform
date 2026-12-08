@@ -54,7 +54,7 @@ func (s *Server) adminRefundList(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(items))
 	for _, it := range items {
-		out = append(out, refundAdminMap(it))
+		out = append(out, s.refundAdminMap(it))
 	}
 	pages := (total + 29) / 30
 	if pages < 1 {
@@ -70,12 +70,32 @@ func (s *Server) adminRefundList(w http.ResponseWriter, r *http.Request) {
 }
 
 // refundAdminMap 退款单 → 后台字段（比用户端多出批次与口径说明）
-func refundAdminMap(r *app.PayRefund) map[string]any {
+// 方法形式（而非包级函数）：违规判据要查库（用户是否被封禁）与读配置
+// （违约金比例），两者都在 *Server 上，包级函数拿不到。
+func (s *Server) refundAdminMap(r *app.PayRefund) map[string]any {
 	if r == nil {
 		return map[string]any{}
 	}
+	// 违规封禁口径的建议金额（2026-12-08，政策 A）：
+	// 已消耗不退、未用余额扣 20% 违约金、退剩下的。
+	//
+	// 只作为**建议值**下发给审核界面，不自动生效：钱的事必须由人拍板
+	// （与 refund_review.go「代码不替人决定金额」的既有原则一致）。
+	// 判据见 app.RefundIsViolationBan：用户当前被封禁，或审核备注里写了违规。
+	violation := r.Status == app.RefundStatusPending &&
+		s.App.RefundIsViolationBan(r.UserID, r.AuditRemark)
+	pct := 0
+	netFen, penaltyFen := r.RefundableFen, 0
+	if violation {
+		pct = s.App.RefundViolationPct()
+		netFen, penaltyFen = app.RefundViolationNetFen(r.RefundableFen, pct)
+	}
 	return map[string]any{
 		"id":             r.ID,
+		"violation_ban":  violation,
+		"violation_pct":  pct,
+		"violation_fen":  penaltyFen,
+		"suggest_fen":    netFen,
 		"out_trade_no":   r.OutTradeNo,
 		"user_id":        r.UserID,
 		"username":       r.Username,
@@ -159,7 +179,7 @@ func (s *Server) adminRefundReview(w http.ResponseWriter, r *http.Request, sess 
 		s.writeRefundErr(w, r, "审核失败", err)
 		return
 	}
-	apiOK(w, map[string]any{"refund": refundAdminMap(rf)})
+	apiOK(w, map[string]any{"refund": s.refundAdminMap(rf)})
 }
 
 // adminOperator 审核人标识（管理员名，取不到时回落 admin）

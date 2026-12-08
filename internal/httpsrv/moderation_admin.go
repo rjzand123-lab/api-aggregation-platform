@@ -54,7 +54,9 @@ func (s *Server) moderationSettings(w http.ResponseWriter) {
 		"auto_ban":   app.BoolInt(cfg.AutoBan),
 		"baseline":   app.BoolInt(cfg.Baseline),
 		// 规则条数：管理员据此判断「到底在查什么」，不用去翻代码
-		"rule_count":   app.ModerationRuleCount(),
+		"rule_count": app.ModerationRuleCount(),
+		// 违规封禁的退款违约金比例（政策 A：未用余额扣 20% 后退回）
+		"refund_violation_pct": s.App.RefundViolationPct(),
 		"categories":   app.ModerationCategoryNames(),
 		"stats":        s.App.ModerationStats(),
 		"block_message": app.ModerationBlockMessage,
@@ -123,6 +125,17 @@ func (s *Server) moderationSet(w http.ResponseWriter, r *http.Request) {
 	}
 	if !save(app.SettingModerationBaseline, app.Itoa(app.BoolInt(app.BoolToIntVal(body["baseline"]) == 1))) {
 		return
+	}
+	// 违约金比例：钳在 0~30。上限 30 是硬约束——超过这个量级就落入
+	// 《民法典》第 585 条「过分高于损失」的高风险区（见 refund_violation.go）。
+	if v, ok := toIntOK(body["refund_violation_pct"]); ok {
+		if v < 0 || v > 30 {
+			apiErr(w, "违约金比例必须在 0~30 之间", 400)
+			return
+		}
+		if !save(app.SettingRefundViolationPct, app.Itoa(v)) {
+			return
+		}
 	}
 	apiOK(w, map[string]any{"message": "已保存"})
 }

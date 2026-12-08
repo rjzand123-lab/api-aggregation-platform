@@ -60,10 +60,20 @@ window.AdminRefundsRender = (() => {
         + T(o.auditor ? o.auditor + ' · ' : '') + T(o.reviewed_at || '')
         + '</td><td>' + T(o.audit_remark) + '</td>';
     }
-    // 金额默认填「可退金额」：审核人多数情况按它批；要少退就改小。
-    // 未关联批次的单必须人工给数，后端会拒绝 amount<=0（fail-closed）。
-    return '<td colspan="2"><input class="rf-amount" type="number" step="0.01" min="0"'
-      + ' data-id="' + T(o.id) + '" value="' + money(o.refundable_fen) + '" style="width:96px">'
+    // 金额默认填「建议金额」：违规封禁的单后端已扣掉违约金（suggest_fen），
+    // 普通单的 suggest_fen 就等于 refundable_fen，所以这里统一取 suggest_fen。
+    //
+    // 为什么不直接改成「自动少退」：钱的事必须由人拍板。后端只给建议值，
+    // 审核人看到默认值 + 一行说明，觉得不对就改大或改小——与
+    // refund_review.go「代码不替人决定金额」的原则一致。
+    const amt = (o.suggest_fen === undefined || o.suggest_fen === null)
+      ? o.refundable_fen : o.suggest_fen;
+    const note = o.violation_ban
+      ? '<div class="po-tag po-tag-warn" title="用户当前被封禁，按违规封禁口径折算">'
+        + '违规封禁 · 扣 ' + (+o.violation_pct || 0) + '%（¥' + money(o.violation_fen) + '）</div>'
+      : '';
+    return '<td colspan="2">' + note + '<input class="rf-amount" type="number" step="0.01" min="0"'
+      + ' data-id="' + T(o.id) + '" value="' + money(amt) + '" style="width:96px">'
       + ' <input class="rf-remark" type="text" placeholder="备注/拒绝原因" data-id="' + T(o.id) + '"'
       + ' style="width:190px"></td>'
       + '<td>'
