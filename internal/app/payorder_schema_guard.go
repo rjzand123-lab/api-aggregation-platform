@@ -29,6 +29,8 @@ package app
 import (
 	"sync"
 	"time"
+
+	"aiapigo/internal/mydb"
 )
 
 // payOrderSchema 新列的存在性（true = 可以读写快照与状态列）
@@ -42,6 +44,12 @@ type payOrderSchema struct {
 	// 是同日晚上加的，线上完全可能「四列已加、三列还没加上」。合成一个
 	// 布尔会让 INSERT 引用到不存在的列 → 1054 → **所有下单失败**。
 	hasSnapParts bool
+	// hasBalancePay 余额支付两列（pay_method / balance_idem）
+	//
+	// 与快照列分开探测，理由同上：这两列是 2026-12-08 加的，线上必然存在
+	// 「快照列已加、余额支付列还没加上」的窗口。合成一个布尔会让
+	// **所有下单**（含在线支付）在 INSERT 时引用不存在的列 → 1054。
+	hasBalancePay bool
 }
 
 // 探测结果缓存
@@ -67,15 +75,22 @@ func (a *App) payOrderCols() payOrderSchema {
 		return payOrderSchema{}
 	}
 	v := payOrderSchema{
-		hasSnapshot:  a.columnExists("pay_orders", "product_kind"),
-		hasStock:     a.columnExists("pay_orders", "stock_state"),
-		hasReview:    a.columnExists("pay_orders", "review_state"),
-		hasSnapParts: a.columnExists("pay_orders", "snap_tokens_hit"),
+		hasSnapshot:   a.columnExists("pay_orders", "product_kind"),
+		hasStock:      a.columnExists("pay_orders", "stock_state"),
+		hasReview:     a.columnExists("pay_orders", "review_state"),
+		hasSnapParts:  a.columnExists("pay_orders", "snap_tokens_hit"),
+		hasBalancePay: a.columnExists("pay_orders", "balance_idem"),
 	}
 	payOrderSchemaVal = v
 	payOrderSchemaAt = a.Now()
 	return v
 }
+
+// PayOrderSchemaHasBalancePay pay_orders 是否已有余额支付两列
+//
+// 导出给 httpsrv：订单列表要按支付方式展示「钱退到哪里」，但迁移窗口内
+// SELECT 一个不存在的列会让**整个列表**报错（不是少一列，是查询失败）。
+func (a *App) PayOrderSchemaHasBalancePay() bool { return a.payOrderCols().hasBalancePay }
 
 // resetPayOrderColsCache 清空探测缓存（迁移跑完后可立即生效 / 测试用）
 func (a *App) resetPayOrderColsCache() {
@@ -100,10 +115,34 @@ func (a *App) resetPayOrderColsCache() {
 // 列集合按探测结果分三段拼接，而不是维护三份完整语句：每加一列都要写
 // 一遍 12 列的 SQL，漏一处就是「下单失败」级别的故障，且没人会逐字比对。
 func (a *App) insertPayOrder(order *PayOrder, productID string, stockState string, snap *productSnapshot) error {
-	schema := a.payOrderCols()
+	cols, args := buildPayOrderInsert(a.payOrderCols(), order, productID, stockState, snap)
+	_, _, err := a.DB.Exec(
+		"INSERT INTO pay_orders ("+cols+") VALUES ("+sqlPlaceholders(len(args))+")", args...)
+	return err
+}
+
+// insertPayOrderTx 事务内写订单行（列降级规则与 insertPayOrder 完全同源）
+//
+// 必须走同一个 buildPayOrderInsert：余额支付是「扣钱 + 落单」一个事务，
+// 若这里另拼一份列清单，加列时两处必然漂移，而漂移的表现是某条路径下单失败。
+func insertPayOrderTx(tx *mydb.Tx, a *App, order *PayOrder, productID string, stockState string, snap *productSnapshot) error {
+	cols, args := buildPayOrderInsert(a.payOrderCols(), order, productID, stockState, snap)
+	_, _, err := tx.Exec(
+		"INSERT INTO pay_orders ("+cols+") VALUES ("+sqlPlaceholders(len(args))+")", args...)
+	return err
+}
+
+// buildPayOrderInsert 按列是否存在拼出 INSERT 的列清单与参数
+//
+// 从 insertPayOrder 里抽出来是因为它现在有两个执行者（普通连接 / 事务），
+// 而列降级的判据只该有一份。
+func buildPayOrderInsert(schema payOrderSchema, order *PayOrder, productID string, stockState string, snap *productSnapshot) (string, []any) {
 	cols := "out_trade_no, user_id, amount, subject, product_id, status, expire_at"
+	// expire_at 走 nilIfEmpty：余额支付单当场结清、没有「过期不可支付」这一步，
+	// 传空串会被 MySQL 严格模式判成 Incorrect datetime value（实测 1292），
+	// 于是这一类单**一张都建不出来**。
 	args := []any{order.OutTradeNo, order.UserID, order.Amount, order.Subject,
-		nilIfEmpty(productID), order.Status, order.ExpireAt}
+		nilIfEmpty(productID), order.Status, nilIfEmpty(order.ExpireAt)}
 	if schema.hasStock {
 		cols += ", stock_state"
 		// stock_state 是 NOT NULL 列，绝不能写 NULL（见 newPayOrderRowSnap 的注释）
@@ -128,9 +167,15 @@ func (a *App) insertPayOrder(order *PayOrder, productID string, stockState strin
 		cols += ", snap_tokens_hit, snap_tokens_miss, snap_tokens_out"
 		args = append(args, hit, miss, out)
 	}
-	_, _, err := a.DB.Exec(
-		"INSERT INTO pay_orders ("+cols+") VALUES ("+sqlPlaceholders(len(args))+")", args...)
-	return err
+	// 余额支付两列（2026-12-08）：只在列存在时写。
+	//
+	// 空串表示「在线支付」，与历史行（默认值 ''）一致，所以降级路径
+	// 不写这两列也不会让存量数据产生第二种含义。
+	if schema.hasBalancePay {
+		cols += ", pay_method, balance_idem"
+		args = append(args, order.PayMethod, nilIfEmpty(order.BalanceIdem))
+	}
+	return cols, args
 }
 
 // sqlPlaceholders 生成 n 个逗号分隔的 ? 占位符
@@ -179,6 +224,9 @@ func (a *App) selectPayOrderByNo(outTradeNo string) (map[string]any, error) {
 	}
 	if schema.hasStock {
 		cols += ", stock_state"
+	}
+	if schema.hasBalancePay {
+		cols += ", pay_method"
 	}
 	return a.DB.QueryRow(cols+" FROM pay_orders WHERE out_trade_no = ? LIMIT 1", outTradeNo)
 }

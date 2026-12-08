@@ -200,6 +200,16 @@ type PayOrder struct {
 	// 归还库存前先做一次条件 UPDATE 抢占该状态，只有抢到的那一方才真正
 	// 把货还回货架——建单失败与超时关单并发时，旧实现会把一份货还两次。
 	StockState string
+	// PayMethod 支付方式（空串 = 在线支付，balance = 充值余额直接支付）
+	//
+	// 只用于展示与筛选：入账/发货判定看的是 status 与 deliver_state，
+	// 不看支付方式——否则「历史订单该列是空串」会被当成一种未知方式。
+	PayMethod string
+	// BalanceIdem 余额支付的幂等键（客户端生成；在线支付恒为空串）
+	//
+	// 与 user_id 一起构成唯一索引，是「重复提交不重复扣钱」的唯一保证。
+	// 在线支付不需要它：那里重复回调由 out_trade_no 唯一键与状态条件挡住。
+	BalanceIdem string
 	// ProductID 买的商品 id（空串 = 自定义金额充值，不挂商品）
 	//
 	// 存字符串而不是 int：pay_orders.product_id 是历史遗留的 varchar(64)

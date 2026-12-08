@@ -117,6 +117,18 @@
 !internal/app/geminicli_buffer_limit_test.go
 !internal/httpsrv/adminusergrant_audit_test.go
 !internal/httpsrv/userlogs_render_url_test.go
+
+# —— 白名单：余额支付购买额度包（2026-12-08）——
+# 这条链路**当场从余额扣钱且不可逆**，三条不变式任何一条破了都是用户实际损失，
+# 且都不会报错、不会 panic，只表现为「余额莫名少了」或「重复扣款」：
+#   ① 只扣充值余额（赠送额一分不动）② 不够就不买且不扣钱不占库存 ③ 同一幂等键只扣一次
+!internal/app/balancepurchase_test.go
+# 余额支付单的退款必须把钱加回余额。曾写成「有批次就作废、没批次才退余额」的
+# else-if 链，结果余额买的额度包退款后是「包没了、钱也没了」——比不退更糟。
+!internal/app/refund_balance_test.go
+# 路由漏登表现为「接口尚未迁移到 Go 实现」；误标只读则是 GET 就能触发扣款
+# （浏览器预取、爬虫都会踩）。两者都不会在编译期暴露。
+!internal/httpsrv/userpaybalance_test.go
 !internal/app/contentblock_validate_test.go
 !internal/httpsrv/http_bodylimit_test.go
 

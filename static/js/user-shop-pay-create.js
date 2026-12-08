@@ -68,12 +68,30 @@ window.ShopPayCreate = (() => {
     // 自定义包**也是额度包**，退款规则完全一样，跳过确认等于给了
     // 一条「不用确认就能买额度包」的旁路。
     const choose = () => {
-      const go = method => createCustom(btn, p, method, onDone);
+      const go = method => {
+        // 余额支付（2026-12-08）：自定义额度包与预设包一样，都能用充值余额买。
+        // 走另一条链路——当场扣钱、没有收银台，见 user-shop-balance-pay.js。
+        if (method === 'balance' && window.ShopBalancePay) {
+          const label = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = '扣款中…';
+          window.ShopBalancePay.pay(
+            { tier: p.tier, tokens: p.tokens, amount: p.amount, version: p.version },
+            p.name, onDone,
+          ).then(() => {
+            btn.disabled = false;
+            btn.textContent = label;
+          });
+          return;
+        }
+        createCustom(btn, p, method === 'balance' ? '' : method, onDone);
+      };
       if (!window.PayMethod || typeof window.PayMethod.choose !== 'function') {
         go(''); // 模块缺失：不指定设备，维持平台原有选路（见 user-shop-buy.js）
         return;
       }
-      window.PayMethod.choose({ subject: p.name, amountFen: p.payFen || 0 }, go);
+      window.PayMethod.choose(
+        { subject: p.name, amountFen: p.payFen || 0, allowBalance: true }, go);
     };
     if (window.ShopNotice && window.ShopNotice.requireConsent) {
       window.ShopNotice.requireConsent('shop_buy_quota', choose);

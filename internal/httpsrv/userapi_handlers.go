@@ -101,7 +101,13 @@ var userHandlers = map[string]userRoute{
 	//（标记 PAID + 入账）。因此不能标 ro：标了就等于允许 GET，而 GET 会绕过
 	// CSRF 校验——等于给了「让已登录用户被动触发一次入账」的口子。
 	"pay_create": {h: userPayHandler},
-	"pay_status": {h: userPayHandler},
+	// 余额支付（2026-12-08）：用充值余额直接买额度包。
+	//
+	// 独立路由而不是 pay_create 的一个分支：那条路由的语义是「建单 → 去收银台」，
+	// 而这条当场扣钱当场发货、没有收银台。混在一起前端只能靠响应形状猜成败。
+	// 写钱，必须 POST。
+	"pay_balance": {h: userPayBalanceHandler},
+	"pay_status":  {h: userPayHandler},
 	// 支付方式查询：只读（不写库、不打平台的下单接口，只问一次可用性），
 	// 因此可以 GET。它不含任何凭据，前端拿来渲染收银台的支付方式选项。
 	"pay_channels": {h: userPayChannelsHandler, ro: true},

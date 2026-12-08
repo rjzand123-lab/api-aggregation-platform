@@ -68,8 +68,14 @@ func (s *Server) userOrdersList(w http.ResponseWriter, r *http.Request, uid int)
 	if row, err := s.App.DB.QueryRow("SELECT COUNT(*) AS c FROM pay_orders"+where, args...); err == nil {
 		total = intOfAny(row, "c")
 	}
+	// pay_method 只在列存在时读（迁移窗口内 SELECT 不存在的列会让整个列表报错）
+	payCol := "'' AS pay_method, "
+	if s.App.PayOrderSchemaHasBalancePay() {
+		payCol = "pay_method AS pay_method, "
+	}
 	rows, err := s.App.DB.Query(
 		"SELECT out_trade_no AS out_trade_no, order_no AS order_no, amount AS amount, "+
+			payCol+
 			"pay_amount AS pay_amount, subject AS subject, status AS status, "+
 			"COALESCE(product_id, '') AS product_id, deliver_state AS deliver, "+
 			"COALESCE(DATE_FORMAT(paid_at, '%Y-%m-%d %H:%i:%s'), '') AS paid_at, "+
@@ -121,10 +127,13 @@ func userOrderToMap(row map[string]any) map[string]any {
 		"subject":      strOf(row, "subject"),
 		"status":       status,
 		"status_text":  userOrderStatusText(status),
-		"product_id":   strOf(row, "product_id"),
-		"deliver":      strOf(row, "deliver"),
-		"paid_at":      strOf(row, "paid_at"),
-		"created_at":   strOf(row, "created_at"),
+		// 支付方式：空串 = 在线支付，balance = 充值余额支付。
+		// 前端据此在「退款」入口上写清钱退到哪里（余额支付只能退回余额）。
+		"pay_method": strOf(row, "pay_method"),
+		"product_id": strOf(row, "product_id"),
+		"deliver":    strOf(row, "deliver"),
+		"paid_at":    strOf(row, "paid_at"),
+		"created_at": strOf(row, "created_at"),
 		// 只有「待支付」的单能续付：其余状态要么钱已到账，要么这笔单
 		// 在平台侧已关闭/失败，再付也收不到货
 		"can_repay": status == app.PayStatusCreated,

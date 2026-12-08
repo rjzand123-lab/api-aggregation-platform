@@ -186,6 +186,8 @@ func (a *App) PayOrderByNo(outTradeNo string) (*PayOrder, error) {
 		ProductID:   strOf(row, "product_id"),
 		ReviewState: strOf(row, "review_state"),
 		StockState:  strOf(row, "stock_state"),
+		// 缺列（迁移未跑）时 strOf 返回空串 = 在线支付，与历史数据同义
+		PayMethod: strOf(row, "pay_method"),
 	}
 	// 快照列可能为 NULL（历史订单）：用 NULL 判断而不是「值是否为 0」，
 	// 因为 token_limit=0 是合法值（不限量），拿 0 当「没有快照」会把它

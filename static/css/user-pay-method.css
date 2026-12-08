@@ -62,6 +62,20 @@
 }
 .pm-opt:hover { border-color: var(--line); background: var(--hover); }
 
+/* 不可选的选项（余额不足）：保留整块形状与说明，只降权 —— 藏起来用户就
+   不知道「差多少钱、去哪儿补」，那正是他此刻最需要的信息。
+   用 opacity + not-allowed 双重表达，不只靠颜色（深色主题下差异极小）。 */
+.pm-opt.is-off,
+.pm-opt:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.pm-opt.is-off:hover,
+.pm-opt:disabled:hover {
+  border-color: var(--line-soft);
+  background: var(--bg-2);
+}
+
 /* 选中态：边框 + 底色 + 勾选标记三重表达，不只靠颜色
    （深色主题下纯颜色差异几乎看不出来，conventions.md 底线） */
 .pm-opt.is-on {
@@ -128,6 +142,26 @@
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
+
+/* ---------- 余额不足时的一行去处提示 ----------
+   放在选项列表下方、退款说明上方：它回答的是「为什么点不了 + 去哪儿补」，
+   属于对选项的补充说明，位置上必须紧挨着选项。
+   链接用主题强调色而不是正文色——它是这一屏唯一可点的东西。 */
+.pm-topup {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-size: var(--fs-1, 11px);
+  color: var(--ink-dim);
+}
+.pm-topup a {
+  flex-shrink: 0;
+  color: var(--teal-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.pm-topup-note { min-width: 0; }
 
 /* ---------- 支付前的退款说明（一行，不滚动） ----------
    放在「去支付」按钮上方：用户在这一屏才真正掏钱，规则必须在这里出现一次，

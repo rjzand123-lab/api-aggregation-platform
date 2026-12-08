@@ -170,6 +170,9 @@
     if (rWal.ok) {
       const w = rWal.v;
       wallet = w && typeof w.balance !== 'undefined' ? w.balance : null;
+      // 余额支付要的是「充值余额」而不是总余额（赠送额不能买包），
+      // 判据只在这里交一次，弹窗与下单都用它，避免两处各算一遍。
+      if (window.ShopBalancePay) window.ShopBalancePay.setWallet(w || {});
     }
 
     // 渲染段整体兜底（2026-12-06）：markFeatured / groupByTab / cardHTML /

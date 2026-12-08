@@ -23,6 +23,13 @@
 // 平台 /pay/refund 从未被调用过（没有任何线上验证），而且退款到哪个账户、
 // 走哪条通道属于线下决定。所以审核通过只是「我方账务上承认这笔钱要退」，
 // 实际打款由人拿着订单号去渠道后台操作，凭证与时间写在审核备注里。
+//
+// 余额支付单（2026-12-08）是上面唯一说法的例外：钱当初从余额扣的，没有平台
+// 单可退，所以事务里必须把钱加回余额（见 refund_balance.go）。
+//
+// 豁免：220 行（200 目标线之上、240 死线之下）。原因：审批的「前置校验」
+// 与「事务三步」必须连着读——金额上限、可退口径、作废与退款方向在同一个
+// 判断里互相约束，拆开后任何一半都看不出「为什么这里不能退款」。
 package app
 
 import (
@@ -121,9 +128,15 @@ func (a *App) approveRefund(r *PayRefund, amountFen int, auditor, remark string)
 	if amountFen > r.PaidFen {
 		return payUserErr("退款金额超过实付金额（实付 " + fenYuan(r.PaidFen) + " 元）")
 	}
+	// 余额支付订单：钱当初是从余额里扣的，退款只能原路退回余额。
+	//
+	// 这类单与「在线支付」走完全相反的方向——那边是回收余额，这里是加回余额。
+	// 上限仍是实付金额（r.PaidFen），前面已经校验过，这里不重复判。
+	paidByBalance := a.orderPaidByBalance(r.OutTradeNo)
 	// 充值类没有批次可作废，必须在事务里把未消费的充值余额收回来，
 	// 所以审批前先按当前余额核对上限（事务里还会再原子校验一次）。
-	if refundNeedsClawback(r) {
+	// 余额支付单不能走这条：它退的是钱，不是回收钱。
+	if refundNeedsClawback(r) && !paidByBalance {
 		spendable, err := a.refundSpendableFen(r.UserID)
 		if err != nil {
 			log.Printf("refund: 查询可退余额失败 user=%d: %v", r.UserID, err)
@@ -156,9 +169,11 @@ func (a *App) approveRefund(r *PayRefund, amountFen int, auditor, remark string)
 			// 订单已不是 PAID（并发退款 / 状态被改）：不允许跳变，整体回滚
 			return errRefundOrderUnpaid
 		}
+		// ① 先收货：有批次就把剩余额度作废（额度包 / 月卡）。
+		//
+		// 批次可能已被管理员删除：货已经没了，退款本身仍然成立，
+		// 所以这里只告警不阻断（否则这笔退款永远批不了）。
 		if r.BatchID > 0 {
-			// 批次可能已被管理员删除：货已经没了，退款本身仍然成立，
-			// 所以这里只告警不阻断（否则这笔退款永远批不了）。
 			baff, _, e := tx.Exec(refundVoidBatchTxSQL, refundVoidMark(a.Now().Format("2006-01-02")), r.BatchID)
 			if e != nil {
 				return e
@@ -167,7 +182,20 @@ func (a *App) approveRefund(r *PayRefund, amountFen int, auditor, remark string)
 				log.Printf("refund: 批次已不存在，无法作废额度 batch=%d out_trade_no=%s（需人工确认）",
 					r.BatchID, r.OutTradeNo)
 			}
-		} else {
+		}
+		// ② 再动钱。两条方向相反，且与「有没有批次」无关：
+		//
+		//	余额支付单（pay_method=balance）：钱当初从余额扣的，只能原路退回余额。
+		//	  这一步**不受 BatchID 影响**——额度包退款同样要退钱，作废批次只是
+		//	  把货收回，钱不会自己回来（曾写成 else-if，结果就是「包没了、钱也没了」）。
+		//
+		//	在线支付单：钱是平台收的，打款在线下完成，这里只做账务确认；
+		//	  充值类（无批次）才需要把未消费的余额收回来。
+		if paidByBalance {
+			if e := refundBalanceBackInTx(tx, r.UserID, amountFen, r.OutTradeNo); e != nil {
+				return e
+			}
+		} else if r.BatchID <= 0 {
 			// 充值类：没有批次可作废，改为从余额回收；条件更新保证扣不成负数。
 			if _, e := refundClawbackInTx(tx, r, amountFen); e != nil {
 				return e

@@ -48,6 +48,18 @@ window.ShopBuy = (() => {
     // 后果是点了没反应且不知道为什么——一次点击换确定性。
     const p = { id: id, name: btn.dataset.name || '', amountFen: +btn.dataset.amount || 0 };
     const go = method => {
+      // 余额支付走另一条链路（当场扣钱、没有收银台），见 user-shop-balance-pay.js。
+      // 两条链路共用的只有「防连点」这一件事，各自在内部处理。
+      if (method === 'balance') {
+        if (window.ShopBalancePay) {
+          btn.disabled = true;
+          window.ShopBalancePay.pay({ productId: p.id }, p.name, onPaid)
+            .then(() => { btn.disabled = false; });
+          return;
+        }
+        // 模块缺失（旧缓存）：退回在线支付，绝不让按钮点了没反应
+        method = '';
+      }
       if (window.ShopPayCreate) window.ShopPayCreate.run(btn, p, method, onPaid);
     };
     const chooseMethod = () => {
@@ -61,7 +73,11 @@ window.ShopBuy = (() => {
         go('');
         return;
       }
-      window.PayMethod.choose({ subject: p.name, amountFen: p.amountFen }, go);
+      // allowBalance：只有额度包与档位月卡能用充值余额买（服务端也按这个口径
+      // 校验一遍）。余额充值（topup）不出现这个选项——用余额买余额没有意义。
+      const allowBalance = btn.dataset.kind === 'quota' || btn.dataset.kind === 'tier';
+      window.PayMethod.choose(
+        { subject: p.name, amountFen: p.amountFen, allowBalance: allowBalance }, go);
     };
 
     // 额度包购买前先确认退款规则（余额充值不需要，见下面 topup 分支）
