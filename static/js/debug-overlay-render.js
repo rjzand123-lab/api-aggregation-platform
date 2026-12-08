@@ -87,7 +87,20 @@ window.DbgOverlayRender = (function () {
     st.subEl.textContent = st.enabled ? '已开启' : '未开启';
     if (!st.open) return;
 
-    var html = filterBar(st);
+    // 程序版本一行（2026-12-08）：用户反复被「未知接口」困扰，
+    // 而根因通常是服务跑着旧程序。写在这里，一眼就能看见。
+    var vline = '';
+    try {
+      if (window.DbgOverlayNet && window.DbgOverlayNet.versionLine) {
+        var vt = window.DbgOverlayNet.versionLine();
+        if (vt) {
+          var bad = vt.indexOf('旧程序') === 0;
+          vline = '<div class="dbg-ver' + (bad ? ' bad' : '') + '">' + esc(vt) + '</div>';
+        }
+      }
+    } catch (e) { /* 排查工具自己不能出错 */ }
+
+    var html = vline + filterBar(st);
     // 过滤后再分组
     var localKept = st.localErrors.filter(function (e) { return keep(st, e); });
     var serverKept = st.serverErrors.filter(function (e) { return keep(st, e); });

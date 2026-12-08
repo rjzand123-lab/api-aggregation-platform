@@ -62,6 +62,38 @@ window.DbgOverlayNet = (function () {
       .catch(function () { return []; });
   }
 
+  /* 取当前运行的构建身份（2026-12-08）。
+     ------------------------------------------------------------
+     加这个的理由：用户反复遇到「未知接口」，而根因是服务跑着旧程序——
+     页面文件从磁盘读所以立刻是新的，接口清单编在程序里不重启就是旧的。
+     以前要判断这一点，得人肉比对进程启动时间与二进制编译时间。
+
+     现在面板顶部直接写一行「程序：… · 状态：…」，一眼就能看出
+     「磁盘上的程序被重新编译过、但服务没重启」。 */
+  function fetchVersion() {
+    return fetch(API + '?route=version', { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.ok && j.data && j.data.build) {
+          st_ver = j.data.build;
+          return j.data.build;
+        }
+        return null;
+      })
+      .catch(function () { return null; });
+  }
+
+  var st_ver = null;
+
+  function versionLine() {
+    if (!st_ver) return '';
+    var c = st_ver.commit && st_ver.commit !== '未知' ? ' · ' + st_ver.commit : '';
+    if (st_ver.stale) {
+      return '旧程序：磁盘上的程序在本次启动后被重新编译过，需重启才生效';
+    }
+    return '程序已是最新' + c;
+  }
+
   function checkEnabled(st) {
     return fetch(API + '?route=debug_status', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
@@ -88,5 +120,6 @@ window.DbgOverlayNet = (function () {
   }
 
   return { csrfHeaders: csrfHeaders, primeCsrf: primeCsrf, loadServer: loadServer,
-           fetchServer: fetchServer, checkEnabled: checkEnabled, clearLog: clearLog };
+           fetchServer: fetchServer, checkEnabled: checkEnabled, clearLog: clearLog,
+           fetchVersion: fetchVersion, versionLine: versionLine };
 })();

@@ -150,6 +150,21 @@ func main() {
 
 	go func() {
 		log.Printf("HTTP 服务监听 %s（站点根 %s）", *addr, *root)
+		// 构建身份打进启动日志（2026-12-08）。
+		//
+		// 起因：用户反复遇到「未知接口」，而根因是服务跑着旧程序——页面文件
+		// 直接从磁盘读所以立刻是新的，接口清单编在程序里不重启就永远是旧的。
+		// 于是「页面新、接口旧」这个组合特别迷惑人。
+		//
+		// 启动日志里直接写出「本次编译于何时、进程启动于何时、是不是旧程序」，
+		// 排查时不用再人肉比对进程启动时间与二进制编译时间。
+		bi := app.CurrentBuild()
+		log.Printf("构建身份: 编译于 %s（%s，来源 %s），进程启动于 %s",
+			bi.Time, bi.Commit, bi.Source, bi.StartTime)
+		if bi.Stale {
+			log.Printf("警告: 进程启动早于本次编译——当前跑的是旧程序，" +
+				"代码里新增的接口在这个进程里不存在。重启后生效。")
+		}
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("监听失败: %v", err)
 		}

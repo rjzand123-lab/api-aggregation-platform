@@ -29,6 +29,11 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		w = probeW
 	}
 
+	// 构建身份写进响应头（2026-12-08）：让「未知接口」这类报错能自己说明
+	// 「我是哪一版」。放头不放 body——body 必须与「自用模式隐藏路由」那条
+	// 404 字节级一致，否则探测者能靠差异判断接口是否原本存在。
+	buildHeaders(w.Header())
+
 	entry, known := adminHandlers[route]
 	if !known {
 		// 与自用模式隐藏路由**同形状**：两者必须完全一致，否则探测者能

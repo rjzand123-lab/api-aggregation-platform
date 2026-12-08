@@ -42,6 +42,10 @@ var adminHandlers = map[string]adminRoute{
 	// 被跳转回来的地址，既无管理端会话也不可能带 CSRF 头
 	// （安全性由 crypto/rand 生成的一次性 state 保证，见 adminapi_part2.go）。
 	"csrf":                {h: adminCSRFHandler, ro: true, pub: true},
+	// 构建身份探针（2026-12-08）：公开、只读，只回答「这个进程是哪次编译的」。
+	// 放在 pub 里是刻意的——接口全 404/401、连后台都进不去的时候，
+	// 恰恰最需要问这一句。它不含任何业务数据。
+	"version": {h: (*Server).adminVersion, ro: true, pub: true},
 	"login":               {h: adminLoginHandler, pub: true},
 	"trae_login_callback": {h: adminTraeLoginCallbackHandler, pub: true},
 

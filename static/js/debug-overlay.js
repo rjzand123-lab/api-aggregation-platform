@@ -115,6 +115,9 @@
     place();
     // 先把跨页留下的渲染出来（立刻有内容，不用等网络），再拉最新的
     st.render();
+    // 先问一次「当前是哪一版」：旧程序时面板顶部会变红提示，
+    // 免得又出现「页面是新的、接口说未知」这种让人摸不着头脑的情况
+    window.DbgOverlayNet.fetchVersion().then(function () { st.render(); });
     window.DbgOverlayNet.loadServer(st);
   }
 
@@ -221,6 +224,34 @@
       status: 500
     });
   });
+
+  /* 对外暴露一个上报入口：让 api.js 把「接口报错」也送进面板。
+     ------------------------------------------------------------
+     为什么必须这样（2026-12-08 用户报的问题）：
+     用户说「未知接口这种报错我在调试那里根本就看不见」。
+
+     原因是采集面有缺口——面板只监听 window.onerror 和 unhandledrejection，
+     而接口错误走的是 Api.request 里的 throw，随后被调用方的 try/catch 接住
+     （Api.call 自己就 catch 了，还弹了轻提示）。**被接住的异常两个全局钩子
+     都不会触发**，于是这类错误从来没进过面板。
+
+     而接口报错恰恰是最常见的错误类型。所以这里开一个显式入口，
+     由 api.js 在构造出 Error 之后主动上报。 */
+  window.DbgOverlay = {
+    reportApiError: function (e) {
+      if (!st.enabled) return;
+      pushLocal({
+        time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+        level: (e.status && e.status >= 500) ? 'ERROR' : 'WARN',
+        screen: (location.pathname.split('/').pop() || '').replace('.html', '') || 'page',
+        action: e.action || 'api',
+        msg: e.msg || '接口报错',
+        raw: e.raw || '',
+        stack: '',
+        status: e.status || 0
+      });
+    }
+  };
 
   window.DbgOverlayNet.primeCsrf(st);
   window.DbgOverlayNet.checkEnabled(st).then(function (on) {

@@ -43,3 +43,5 @@ related_to:
 #   internal/httpsrv/debuglog_client.go   前端 JS 报错落盘（debug_report）
 # 另：static.go 与 server_part3.go 的响应头新增 Content-Security-Policy:
 # frame-ancestors 'self'（页面里那条 <meta> 会被浏览器忽略，已全部删除）。
+
+# 2026-12-08: 新增 buildinfo.go（构建身份探针与响应头）

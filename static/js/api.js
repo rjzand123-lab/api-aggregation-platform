@@ -68,6 +68,27 @@ const Api = (() => {
       } else {
         msg = '请求失败（HTTP ' + resp.status + '）';
       }
+      /* 「未知接口」自解释（2026-12-08）
+         ------------------------------------------------------------
+         用户反复被这句话困扰：「为什么老是会出现未知接口这种报错啊？
+         是你代码写的还不够完善吗？」
+
+         真实原因通常是**服务还在跑旧的程序**：页面文件直接从磁盘读，所以新
+         页面立刻能看到；而接口清单编在程序里，不重启就永远是旧的。于是症状
+         特别迷惑——「页面是新的，接口说未知」。
+
+         后端已经把构建身份放在响应头里，这里把它翻成一句人话接在报错后面，
+         免得每次都要人肉比对进程启动时间。 */
+      if (resp.status === 404 && msg.indexOf('未知接口') === 0) {
+        const stale = resp.headers.get('X-Build-Stale');
+        const bt = resp.headers.get('X-Build-Time') || '';
+        if (stale === '1') {
+          msg += '——程序还是旧的（这次编译于 ' + bt +
+            '，但服务没重启），在宝塔面板重启一下这个项目就好了。';
+        } else {
+          msg += '——程序是新的，说明这个功能确实没接上，需要修代码。';
+        }
+      }
       if (resp.status === 401) {
         // 会话失效：跳到当前所在端的登录页（相对路径，跟随后台目录名，无需感知目录）
         const p = window.location.pathname;
@@ -81,6 +102,33 @@ const Api = (() => {
       const err = new Error(msg);
       if (j && j.debug) err.debug = j.debug;
       err.status = resp.status;
+
+      /* 送一份给调试面板（2026-12-08）。
+         ------------------------------------------------------------
+         用户的抱怨：「未知接口这种报错我在调试那里根本就看不见」。
+
+         根因是采集缺口：面板只监听 window.onerror / unhandledrejection，
+         而接口错误是在这里 throw 出去的，随后被调用方的 try/catch 接住。
+         **被接住的异常不会触发任何全局钩子**，所以这类错误从来没进过面板。
+
+         而接口报错是最常见的错误类型——「未知接口」「未登录」全属于它。
+         显式上报是唯一可靠的方式（不靠钩子猜）。
+
+         上报失败一律静默：排查工具不能变成新的故障源。 */
+      try {
+        if (window.DbgOverlay && window.DbgOverlay.reportApiError) {
+          window.DbgOverlay.reportApiError({
+            status: resp.status,
+            msg: msg,
+            raw: (j ? JSON.stringify(j).slice(0, 800) : ''),
+            action: (function () {
+              try { return new URL(url, location.href).searchParams.get('route') || 'api'; }
+              catch (e) { return 'api'; }
+            })()
+          });
+        }
+      } catch (e) { /* 静默 */ }
+
       throw err;
     }
     return j.data ?? {};
