@@ -62,7 +62,10 @@ window.UserShopCustomQuota = (() => {
     return '<div class="sqc" id="sqc">'
       + '<div class="sqc-head">'
       + '<div class="sqc-title">自定义额度包</div>'
-      + '<div class="sqc-sub">自己定金额或额度，按上面同样的公式换算</div>'
+      // 说明必须写明「按标准版基准」：货架上现在有全峰版与均衡版两个包，
+      // 自定义入口只按全峰版（0.1644）换算。不写的话，用户在均衡版卡片下面
+      // 用同样的钱自定义，会发现自己拿到的比卡片上少 13%~19%，以为算错了。
+      + '<div class="sqc-sub">自己定金额或额度，按标准版（全峰基准）的公式换算</div>'
       + '</div>'
       + cross
       + '<div class="sqc-modes" role="group" aria-label="换算方向">'
