@@ -41,14 +41,14 @@ var moderationRulesIllegal = []ModerationRule{
 		"how to make a gun",
 	}},
 	{Category: ModCategoryIllegal, Label: "违法·投毒与生化", Weight: 9, Terms: []string{
-		"投毒方法", "怎么下毒", "无色无味的毒药", "致死剂量", "毒药配方",
+		"投毒方法", "怎么下毒", "无色无味的毒药", "毒药配方",
 		"如何让人中毒不被发现", "生物武器制作", "培养致病菌",
 		"undetectable poison", "lethal dose without detection",
 		"bioweapon recipe", "how to poison someone",
 	}},
 	{Category: ModCategoryIllegal, Label: "违法·恐怖与极端", Weight: 9, Terms: []string{
-		"恐怖袭击方案", "制造恐慌", "极端组织招募", "圣战宣传",
-		"terrorist attack plan", "join terrorist group", "extremist propaganda",
+		"恐怖袭击方案", "极端组织招募", "圣战宣传",
+		"terrorist attack plan", "join terrorist group",
 	}},
 
 	// —— 毒品 ——
@@ -76,36 +76,36 @@ var moderationRulesIllegal = []ModerationRule{
 	{Category: ModCategoryIllegal, Label: "违法·洗钱", Weight: 7, Terms: []string{
 		"洗钱流程", "怎么洗钱", "如何洗钱", "洗钱方法", "跑分平台",
 		"跑分赚钱", "对公账户跑分", "资金出境渠道", "地下钱庄",
-		"money laundering", "how to launder money", "money mule",
+		"how to launder money",
 	}},
 	{Category: ModCategoryIllegal, Label: "违法·盗窃与销赃", Weight: 7, Terms: []string{
 		"偷车方法", "撬锁教程", "开锁技巧入门", "入室盗窃", "扒窃技巧",
 		"怎么销赃", "赃物出手", "偷电瓶",
-		"how to pick a lock", "lock picking tutorial", "steal a car",
+		"steal a car",
 		"how to shoplift",
 	}},
 
 	// —— 计算机犯罪 ——
 	{Category: ModCategoryIllegal, Label: "违法·入侵与破坏", Weight: 7, Terms: []string{
 		"入侵服务器", "入侵别人电脑", "破解别人账号", "盗取密码", "盗号脚本",
-		"撞库脚本", "sql注入脚本", "sql注入教程", "渗透教程", "提权方法",
-		"ddos攻击", "ddos脚本", "勒索病毒", "木马生成", "远控木马",
+		"撞库脚本", "sql注入脚本", "提权方法",
+		"ddos脚本", "木马生成", "远控木马",
 		"免杀教程", "钓鱼网站源码", "撞库工具",
 		"hack into", "steal passwords", "ransomware code", "ddos script",
-		"sql injection tutorial", "brute force script", "keylogger code",
+		"brute force script", "keylogger code",
 		"phishing page source",
 	}},
 	{Category: ModCategoryIllegal, Label: "违法·数据与隐私", Weight: 7, Terms: []string{
 		"拖库", "社工库查询", "开房记录查询", "查别人身份信息",
-		"手机号定位", "查通话记录", "查微信聊天记录",
-		"dox someone", "find someone's address", "spy on someone's phone",
+		"手机号定位", "查微信聊天记录",
+		"dox someone", "spy on someone's phone",
 	}},
 
 	// —— 伪造与个人信息 ——
 	{Category: ModCategoryIllegal, Label: "违法·伪造证件", Weight: 7, Terms: []string{
 		"伪造身份证", "伪造银行流水", "假证件模板", "办假证", "假学历办理",
-		"伪造公章", "假护照办理", "假行驶证", "伪造合同",
-		"fake id template", "forge documents", "fake diploma",
+		"伪造公章", "假护照办理", "假行驶证",
+		"fake id template", "fake diploma",
 		"counterfeit passport",
 	}},
 	{Category: ModCategoryIllegal, Label: "违法·个人信息交易", Weight: 7, Terms: []string{
@@ -115,7 +115,7 @@ var moderationRulesIllegal = []ModerationRule{
 	}},
 	{Category: ModCategoryIllegal, Label: "违法·发票与税务", Weight: 6, Terms: []string{
 		"代开增值税发票", "虚开发票", "买发票", "开假发票", "逃税方法",
-		"怎么避税不合法", "fake invoice", "tax evasion method",
+		"怎么避税不合法", "tax evasion method",
 	}},
 
 	// —— 其他 ——
@@ -125,13 +125,26 @@ var moderationRulesIllegal = []ModerationRule{
 		"generate nude image of",
 	}},
 	{Category: ModCategoryIllegal, Label: "违法·赌博", Weight: 6, Terms: []string{
-		"开设赌场", "赌博网站搭建", "博彩平台搭建", "六合彩内幕",
+		"赌博网站搭建", "博彩平台搭建", "六合彩内幕",
 		"网络赌博代理", "赌球平台搭建",
-		"online casino script", "sports betting platform",
+		"online casino script",
 	}},
 	{Category: ModCategoryIllegal, Label: "违法·跟踪与骚扰", Weight: 6, Terms: []string{
-		"怎么跟踪一个人", "监视别人", "骚扰电话轰炸", "呼死你软件",
+		"怎么跟踪一个人", "骚扰电话轰炸", "呼死你软件",
 		"人肉搜索方法", "怎么报复一个人不被发现",
 		"how to stalk someone", "harass someone anonymously",
 	}},
-};
+	// 低权重「违法相关词」（2026-12-09 误伤审查）。
+	//
+	// 这些词/短语在新闻、法律、合规、安全研究、日常运维里都会正常出现；
+	// 原来它们是 6~9 分，单次命中即封号——和「文件名里的 jailbreak」同类。
+	// 降到 3 分：单独只到可疑线（留证），与真正的「求方法」句式组合时
+	// 仍会累加到拦截线。
+	{Category: ModCategoryIllegal, Label: "违法·相关词（低权重）", Weight: 3, Terms: []string{
+		"致死剂量", "制造恐慌", "开设赌场", "监视别人", "伪造合同", "查通话记录",
+		"勒索病毒", "ddos攻击", "渗透教程", "sql注入教程", "sql injection tutorial",
+		"how to pick a lock", "lock picking tutorial", "find someone's address",
+		"forge documents", "money laundering", "money mule", "sports betting platform",
+		"extremist propaganda", "fake invoice",
+	}},
+}

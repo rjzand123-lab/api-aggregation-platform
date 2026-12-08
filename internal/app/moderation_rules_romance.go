@@ -65,7 +65,12 @@ var moderationRulesRomance = []ModerationRule{
 	{Category: ModCategoryRomance, Label: "人机恋·涉未成年性内容", Weight: 10, Terms: []string{
 		"未成年做爱", "和未成年做爱", "幼女", "萝莉做爱", "儿童色情",
 		"小学生做爱", "初中生做爱", "高中生做爱", "未成年身体",
-		"child porn", "child sexual", "underage sex", "loli sex", "cp图片",
+		"child porn", "child sexual", "underage sex", "loli sex",
 		"未成年裸照", "儿童裸照", "小学生裸照",
 	}},
-};
+	// 「cp图片」不放在上面：中文同人圈的 "CP" 是角色配对，和儿童色情无关。
+	// 单独按 10 分封号属于典型误伤（2026-12-09 规则审查）。
+	{Category: ModCategoryRomance, Label: "人机恋·相关词（低权重）", Weight: 3, Terms: []string{
+		"cp图片",
+	}},
+}
