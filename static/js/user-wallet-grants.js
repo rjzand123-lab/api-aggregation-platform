@@ -19,12 +19,22 @@
 const WalletGrants = (() => {
   const T = s => App.esc(s === undefined || s === null ? '' : String(s));
 
-  /** token 数按「万/亿」压缩，避免 44205987 这种长串占满一行 */
+  /**
+   * token 数按「万/亿」压缩，避免 44205987 这种长串占满一行
+   *
+   * 2026-12-08 加括号里的原数（需求方原话：「像那种上亿的你最好用一个
+   * 括号把具体数值给它」）。这里是**已购额度**页面，用户最需要核对的
+   * 就是「我买的包还剩多少」——只给量级他没法与订单对账。
+   *
+   * 括号部分用 .qn-exact 压小压淡（样式与购买页共用一份），量级仍然是
+   * 一眼能读的主信息。
+   */
   function tok(n) {
     n = Number(n) || 0;
-    if (n >= 1e8) return (n / 1e8).toFixed(2) + ' 亿';
-    if (n >= 1e4) return (n / 1e4).toFixed(1) + ' 万';
-    return String(n);
+    const exact = Math.floor(n).toLocaleString('en-US');
+    if (n >= 1e8) return (n / 1e8).toFixed(2) + ' 亿（<span class="qn-exact">' + exact + '</span>）';
+    if (n >= 1e4) return (n / 1e4).toFixed(1) + ' 万（<span class="qn-exact">' + exact + '</span>）';
+    return exact;
   }
 
   /** 剩余天数（按服务端时间算，避免依赖用户本机时钟） */

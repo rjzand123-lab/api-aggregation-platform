@@ -33,12 +33,22 @@ window.ShopPlanChart = (() => {
   /** 金额：分 → 元，两位 */
   function yuan(fen) { return (Math.round(+fen || 0) / 100).toFixed(2); }
 
-  /** 数量级文案：把「108,383,101」写成「1.08 亿」，卡片上放不下原数 */
+  /**
+   * 数量级文案：把「108,383,101」写成「1.08 亿（108,383,101）」
+   *
+   * ## 为什么必须带括号里的原数（2026-12-08 需求方原话）
+   *
+   * 「像那种上亿的你最好用一个括号把具体数值给它」。
+   *
+   * 只写量级，用户没法把页面上的数和公式算出来的数对上——而这张图的
+   * 全部意义就是「让用户自己验算」。原数是他唯一能核对的锚点。
+   */
   function big(n) {
     const v = Math.round(+n || 0);
-    if (v >= 1e8) return (v / 1e8).toFixed(2) + ' 亿';
-    if (v >= 1e4) return (v / 1e4).toFixed(0) + ' 万';
-    return String(v);
+    const exact = v.toLocaleString('en-US');
+    if (v >= 1e8) return (v / 1e8).toFixed(2) + ' 亿（' + exact + '）';
+    if (v >= 1e4) return (v / 1e4).toFixed(0) + ' 万（' + exact + '）';
+    return exact;
   }
 
   /**

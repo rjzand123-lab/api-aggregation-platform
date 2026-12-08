@@ -20,8 +20,8 @@
 <link rel="stylesheet" href="/static/css/admin-components.css?v=6f066308">
 <link rel="stylesheet" href="/static/css/form-floating-label.css?v=e0de9e46">
 <link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=a7a596cb">
-<link rel="stylesheet" href="/static/css/app.css?v=f4b72344">
-<link rel="stylesheet" href="/static/css/user-shop.css?v=6a9dcef8">
+<link rel="stylesheet" href="/static/css/app.css?v=80c62f9a">
+<link rel="stylesheet" href="/static/css/user-shop.css?v=37dc0e2f">
 <link rel="stylesheet" href="/static/css/user-shop-tabs.css?v=880f2b7c">
 <!-- 自定义金额充值（余额 TAB 里的输入框 + 提交按钮）。与 tabs 同理独立成文件：
      user-shop.css 管「商品卡长什么样」，它管「一个金额输入框」。 -->
@@ -85,9 +85,9 @@
 <!-- 额度数字与分项展示（纯函数，无副作用）：user-shop.js 在顶层就要读
      window.ShopQuota，顺序反了整块不注册（卡片会缺额度区）。
      2026-12-06 从 user-shop.js 拆出：那边到 199 行，再加分项就顶死线。 -->
-<script src="/static/js/user-shop-quota.js?v=a8513fe2"></script>
+<script src="/static/js/user-shop-quota.js?v=a6d9836f"></script>
 <!-- user-shop.js 是纯格式化模块（无副作用），必须先于 page 加载 -->
-<script src="/static/js/user-shop.js?v=7e9f0449"></script>
+<script src="/static/js/user-shop.js?v=e460240f"></script>
 <!-- 支付设备/方式选择器（2026-12-05）：决定下单参数 app_type。
      顶层解构 WalletCtx，须排在 user-wallet-ctx.js 之后；
      须先于 user-shop-custom.js —— 后者渲染时调 PayOptions.deviceHTML。 -->
@@ -153,7 +153,7 @@
 <script src="/static/js/user-shop-plan-vars.js?v=af2821d8"></script>
 <!-- 对照图（2026-12-08）：买包 vs 官方全峰价。依赖 plan-pricing.js 与
      WalletCtx，须先于 user-shop-panel.js。 -->
-<script src="/static/js/user-shop-plan-chart.js?v=96f51994"></script>
+<script src="/static/js/user-shop-plan-chart.js?v=d6a12ead"></script>
 <script src="/static/js/user-shop-plan-note.js?v=e4c4dadc"></script>
 <!-- 定价变更弹窗：首次进额度包 TAB 弹一次，已读存服务端（Redis）+ localStorage 兜底 -->
 <script src="/static/js/user-pricing-notice.js?v=ff15a646"></script>

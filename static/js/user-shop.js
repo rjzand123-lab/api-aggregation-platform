@@ -159,7 +159,11 @@
       +   '<span class="cur">¥</span>'
       +   '<span class="num">' + money(payFenOf(p)) + '</span>'
       + '</div>'
-      + (quota ? '<div class="shop-quota"><b>' + esc(quota) + '</b> token</div>' : '')
+      // quotaText 返回的是**我们自己拼的 HTML**（数字 + 固定中文 + 一个
+      // span 标签），不含任何用户输入：token_limit 是整数、单位是常量。
+      // 所以这里不套 esc——套了会把 <span> 转成字面文本，精确值就只剩
+      // 一行小字而没有样式。安全边界在上游：数值已 Math.floor 成整数。
+      + (quota ? '<div class="shop-quota"><b>' + quota + '</b> token</div>' : '')
       + (Q.isParts(p) ? Q.partsHTML(p) : '')
       + (desc ? '<div class="shop-desc">' + esc(desc) + '</div>' : '')
       + '<div class="shop-stock">' + (out ? '已售罄' : '剩余 ' + stock + ' 份') + '</div>'

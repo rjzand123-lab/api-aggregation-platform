@@ -42,15 +42,29 @@
   function quotaText(n) {
     n = Math.floor(+n || 0);
     if (n <= 0) return '';
+    // ## 2026-12-08 加括号精确值（需求方原话）
+    //
+    // 「像那种上亿的你最好用一个括号把具体数值给它」。
+    //
+    // 原因：只写「1.08 亿」用户没法自己验算——他拿公式算出来 108,383,101，
+    // 页面上看到的是「1.08 亿」，两者对不上就会怀疑系统在含糊其辞。
+    // 括号里的原数是他唯一能核对的锚点。
+    //
+    // 括号部分用 <span class="qn-exact"> 单独标出来，样式上压小压淡：
+    // 量级（亿/万）是给人一眼读的，精确值是给愿意算的人核对的，两者
+    // 视觉权重必须不同，否则卡片会被一串数字塞满。
+    const exact = n.toLocaleString('en-US');
     if (n >= 1e8) {
       const v = n / 1e8;
-      return (Number.isInteger(v) ? v : v.toFixed(1)) + ' 亿';
+      const big = (Number.isInteger(v) ? v : v.toFixed(2)) + ' 亿';
+      return big + '（<span class="qn-exact">' + exact + '</span>）';
     }
     if (n >= 1e4) {
       const v = n / 1e4;
-      return (Number.isInteger(v) ? v : v.toFixed(0)) + ' 万';
+      const big = (Number.isInteger(v) ? v : v.toFixed(0)) + ' 万';
+      return big + '（<span class="qn-exact">' + exact + '</span>）';
     }
-    return String(n);
+    return exact;
   }
 
   /** 去掉浮点尾零：「4522.0」→「4522」，「4522.6」保持原样 */
