@@ -93,16 +93,20 @@ func (s *Server) v1Auth(w http.ResponseWriter, r *http.Request, route string) (*
 		//
 		// 只拦「发消息」这条链路（2026-12-09 追加）：查模型列表、查余额照常放行。
 		// 原因：多数客户端在发消息前先调这两个接口探活「密钥还能不能用」，
-		// 那边一回 403，客户端会把它翻译成「密钥无效」——用户看到的是一条
-		// 与真实原因无关的提示，反过来投诉「密钥明明没坏」。
-		// 放行探活之后，客户端会走到真正发消息那一步，才看得到这段中文说明。
+		// 那边一失败它就把整次调用判成「密钥无效」，用户看到的提示与真实原因无关。
+		//
+		// 状态码用 451 而不是 403（同日追加）：401 / 403 是客户端「鉴权失败」
+		// 的判定分支，很多客户端直接把它们翻译成「密钥无效 / 无权限」，我们
+		// 写的正文文案被整段丢掉。451（因法律或政策原因不可用）不落在任何
+		// 客户端的鉴权分支里，它们只能照原样显示 message——这才是「让用户看到
+		// 的是触发风控的提示，而不是密钥无效」的唯一办法。
 		if client.User != nil && appInt(client.User, "api_banned") == 1 && isMessageRoute(route) {
 			const banMsg = "该账号的 API 权限已暂停：疑似违反平台规定。请登录用户中心，在「工单」中提交申诉，管理员核实后恢复。"
 			if isAnthropicRoute(route) {
-				anthropicAPIError(w, 403, banMsg, "api_suspended")
+				anthropicAPIError(w, http.StatusUnavailableForLegalReasons, banMsg, "api_suspended")
 				return nil, false
 			}
-			clientAPIError(w, banMsg, 403, "api_suspended")
+			clientAPIError(w, banMsg, http.StatusUnavailableForLegalReasons, "api_suspended")
 			return nil, false
 		}
 		return client, true
@@ -121,7 +125,7 @@ func (s *Server) v1Auth(w http.ResponseWriter, r *http.Request, route string) (*
 // 只有这类接口在「API 权限暂停」时被拒绝：它们正是内容安全要拦的目标。
 //
 // count_tokens 不算：它只在本地估算 token，不产生上游请求。挡掉它只会让
-// Anthropic 客户端在发消息之前就拿到 403，用户同样看不到真正原因。
+// Anthropic 客户端在发消息之前就拿到 451，用户同样看不到真正原因。
 func isMessageRoute(route string) bool {
 	switch route {
 	case "/chat/completions", "/responses", "/messages":

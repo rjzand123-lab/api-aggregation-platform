@@ -18,7 +18,8 @@
 //
 //  1. 先把完整请求体落盘（runtime/logs/moderation/），保证证据在处置之前
 //  2. 按配置封禁账号（默认开），并踢掉该账号所有已登录会话
-//  3. 回 403 + 统一文案，**不发上游**
+//  3. 回 451 + 统一文案，**不发上游**（451 而非 403：403 会被客户端当成
+//     「密钥无效 / 无权限」丢掉文案，见 server_part2.go 的 v1Auth 注释）
 //
 // 顺序不能反：先封禁再落盘的话，落盘失败就变成「封了人但没证据」。
 package httpsrv
@@ -77,7 +78,7 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 			"疑似违反平台规定：内容安全检测命中",
 			"命中规则："+joinLabels(v.Labels), ref)
 	}
-	clientAPIError(w, app.ModerationBlockMessage, http.StatusForbidden, "content_blocked")
+	clientAPIError(w, app.ModerationBlockMessage, http.StatusUnavailableForLegalReasons, "content_blocked")
 	return true
 }
 

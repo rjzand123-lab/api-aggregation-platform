@@ -2,7 +2,7 @@
    管理端 · 工单（yqapi/tickets.html）
    职责：列表 / 详情 / 回复 / 关闭 / 解除 API 暂停；
          「查看对应请求」复用内容安全页的请求体弹窗。
-   后端：/api/admin.php?route=tickets|ticket_get|ticket_reply|ticket_close|ticket_unban
+   后端：/api/admin.php?route=tickets|ticket_get|ticket_reply|ticket_close|ticket_unban|ticket_complete
    ============================================================ */
 'use strict';
 
@@ -74,6 +74,7 @@
           ${canReply ? '<button class="btn primary" id="at-send">发送回复</button>' : ''}
           ${ref ? '<button class="btn ghost" id="at-view">查看对应请求</button>' : ''}
           ${ban ? '<button class="btn ghost" id="at-unban">解除 API 暂停</button>' : ''}
+          ${(t.status !== 'closed' || ban) ? '<button class="btn primary" id="at-done">处理完成</button>' : ''}
           ${t.status !== 'closed' ? '<button class="btn danger" id="at-close">关闭工单</button>' : ''}
         </div>
       </div>`);
@@ -100,6 +101,14 @@
     const unban = document.getElementById('at-unban');
     if (unban) unban.addEventListener('click', async () => {
       try { await call('ticket_unban'); App.flash('已解除 API 暂停'); closeModal(); load(); }
+      catch (e) { AdminCommon.apiErr(e); }
+    });
+
+    // 处理完成：解除暂停（若还在暂停）+ 关单，一步到位。
+    // 只点「关闭工单」不会解除暂停，实测会留下「工单关了、账号还停着」的状态。
+    const doneBtn = document.getElementById('at-done');
+    if (doneBtn) doneBtn.addEventListener('click', async () => {
+      try { await call('ticket_complete'); App.flash('已处理完成'); closeModal(); load(); }
       catch (e) { AdminCommon.apiErr(e); }
     });
 

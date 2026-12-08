@@ -73,6 +73,7 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"ticket_reply": {h: adminTicketsHandler},
 	"ticket_close": {h: adminTicketsHandler},
 	"ticket_unban": {h: adminTicketsHandler},
+	"ticket_complete": {h: adminTicketsHandler},
 
 	// —— 商品 ——
 	// products_list 只读；其余三条是写操作（不登记 ro）。
