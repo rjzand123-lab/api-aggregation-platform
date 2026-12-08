@@ -136,3 +136,20 @@ map（`accounts` / `credits_sum` / `model_rows` / `account_supported` 等）。
 管理端菜单重排（见「管理端信息架构」卡）：「贡献审核」从「渠道与模型」
 移到「用户与交易」组，因为它是审核**用户**提交的源，属于用户行为。
 API 源页本身与反代渠道的合并逻辑未变。
+
+## 2026-12-09 修复：反代源的模型列表勾选保存后「重开还是空的」
+
+现象：给反代源获取模型列表、勾选、点保存后，重新打开编辑弹窗（或看列表模型列）
+模型列表是空的。**保存完全成功**，库里 `api_sources.models` 有值，是「读回来解析不了」。
+
+根因：`adminSourcesList` 对反代源做整份投影合并时，
+`for k, v := range s.relaySourceItem(...)` 把 `relaySourceItem` 返回的
+`models`（**已解析的 `[]string` 数组**）盖到本路由原本的 `strOf()` **JSON 字符串**上。
+而读它的前端（`source-modal-relayentry-models.js` 的 `build()` 与
+`admin-sources-row.js` 的行渲染）都按**JSON 字符串**做 `JSON.parse`：
+`JSON.parse(["DeepSeek-V4-Flash"])` 会先把数组转成 `"DeepSeek-V4-Flash"`（非 JSON 文本）
+→ 抛错 → 被 try/catch 吞掉 → 渲染成空。故现象是「勾了保存，重开还是空的」。
+
+修法：与 `keys` 同理，合并前取出字符串版 `fullModels := item["models"]`，
+合并后 `item["models"] = fullModels` 放回。`relay_sources` 路由仍单独返回数组给旧反代页，不受影响。
+**同形状陷阱**：同一 map 里同一个键不能一半是字符串一半是数组——前端 `JSON.parse` 只认字符串。

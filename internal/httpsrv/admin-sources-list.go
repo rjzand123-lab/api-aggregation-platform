@@ -124,10 +124,29 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 			// 「让 relaySourceItem 也返回明文」——那份投影还被 relay_sources
 			// 用，而它的注释明确承诺不含完整凭据，不该为一个调用点破例。
 			fullKeys := item["keys"]
+			// **models 也必须保住「JSON 字符串」形态**（2026-12-09 修复「给模型
+			// 勾选后点保存，重新打开模型列表还是空的」）。
+			//
+			// 根因：relaySourceItem 也返回一个 "models"，但那是**已解析的数组**
+			// （[]string）。下面这个 for 循环把它整份盖到 item["models"] 上，
+			// 于是本路由原本的 strOf 字符串被替换成数组。而前端（编辑弹窗
+			// source-modal-relayentry-models.js、行渲染 admin-sources-row.js）
+			// 读到的 models 都是**JSON 字符串**，会做 JSON.parse：
+			//
+			//   JSON.parse(["DeepSeek-V4-Flash"]) → 先把数组转成 "DeepSeek-V4-Flash"
+			//   → 不是合法 JSON → 抛错 → 被 try/catch 吞掉 → 模型列表渲染成空。
+			//
+			// 库里其实一直存得好好的（保存完全成功），坏的是「读回来解析不了」。
+			// 所以现象是「勾了保存，重开还是空的」。
+			//
+			// 修法与 keys 同理：合并前取出字符串版，合并后放回。relay_sources
+			// 那个路由仍单独返回数组给旧反代页，不受影响。
+			fullModels := item["models"]
 			for k, v := range s.relaySourceItem(row, states) {
 				item[k] = v
 			}
 			item["keys"] = fullKeys
+			item["models"] = fullModels
 			// relaySourceItem 的 enabled 是布尔，本页其它列统一用 status(0/1)；
 			// 两者并存会让前端两种判定口径打架，这里显式对齐。
 			item["enabled"] = appInt(row, "status") == 1
