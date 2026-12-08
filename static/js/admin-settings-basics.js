@@ -111,6 +111,20 @@ const AdminSettingsBasics = (() => {
         <button class="btn" id="debug-clear" type="button">清空 debug.log</button>
         <span class="sw-note">日志 ${(+g.log_bytes / 1024).toFixed(1)} KB · 配置文件默认：${+g.config_default ? '开' : '关'}</span>
       </div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line-soft);">
+        <label class="sw">
+          <input type="checkbox" id="debug-session-switch" ${+g.session_observe ? 'checked' : ''}>
+          <span class="sw-track"><span class="sw-knob"></span></span>
+          <span class="sw-label">记录会话头观测：${+g.session_observe ? '已开启' : '已关闭'}</span>
+        </label>
+        <p class="sw-note" style="display:block;margin:8px 0 0;line-height:1.7;">
+          这是「会话粘性」的排查信息：<b>每一次调用</b>都会写一条（发了哪些会话头、
+          指纹前 8 位、命中哪个源）。<br>
+          因为它每次调用都写，而真正的错误是偶发的，两者混在一起时错误会被淹没——
+          所以<b>默认关闭</b>。只在排查「同一会话老是换密钥」时临时打开。<br>
+          浮层面板里也按类别分了勾选，即使这里开着，也可以只在需要时勾上「会话观测」。
+        </p>
+      </div>
     </div>`;
   }
 

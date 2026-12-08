@@ -26,18 +26,27 @@
   const view = document.getElementById('app-view');
   // 两张卡分别取：记录可能上千条，它读失败不该让配置卡空白
   // （那会让管理员以为功能没做）。
-  const [cfgRes, recRes] = await Promise.allSettled([
+  const [cfgRes, recRes, rulesRes] = await Promise.allSettled([
     Api.call('/api/admin.php?route=moderation_settings', {}, true),
     Api.call('/api/admin.php?route=moderation_records', {}, true),
+    Api.call('/api/admin.php?route=moderation_rules', {}, true),
   ]);
   const cfg = cfgRes.status === 'fulfilled' && cfgRes.value ? cfgRes.value : {
     level: 1, source_ids: [], tier_mask: 0, key_ids: [], auto_ban: 1, baseline: 1,
     rule_count: 0, categories: [], stats: {}, block_message: '', refund_violation_pct: 20,
   };
   const rec = recRes.status === 'fulfilled' && recRes.value ? recRes.value : { records: [], stats: {} };
+  const rules = rulesRes.status === 'fulfilled' && rulesRes.value
+    ? rulesRes.value : { rules: [], thresholds: {}, categories: [] };
 
   const tabs = AdminTabs.build([
     { id: 'cfg', label: '检测设置', html: AdminModerationCards.card(cfg) },
+    {
+      // 规则清单 + 自测（2026-12-08）：需求方要能看见「到底在查什么」，
+      // 并且能拿真实文本验证——这是「害怕规则不完善」唯一可操作的答案。
+      id: 'rules', label: '规则清单（' + (rules.rules || []).length + '）',
+      html: AdminModerationRules.rulesCard(rules) + AdminModerationRules.selfTestCard(),
+    },
     { id: 'rec', label: '违规记录', html: AdminModerationCards.recordsCard(rec) },
   ]);
   view.innerHTML = '<div class="view-head"><h2>内容安全</h2>'
@@ -46,4 +55,5 @@
     + tabs.html;
   tabs.bind();
   AdminModerationCards.bind();
+  AdminModerationRules.bindSelfTest();
 })();

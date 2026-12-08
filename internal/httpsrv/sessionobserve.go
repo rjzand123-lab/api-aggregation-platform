@@ -61,8 +61,21 @@ func sessionHeaderReport(headers map[string]string) string {
 //
 // fingerprint 传 app.SessionFingerprint 的结果（空串表示算不出来 → 不会绑定）。
 // 只在「粘性/独占对该源生效」时才需要观测，调用方负责判断。
+//
+// ## 为什么要单独的开关（2026-12-08）
+//
+// 需求方原话：「每一次都是一堆那个会话头指纹之类的东西显示出来」。
+// 这类观测是**每次调用都写一条**，而真正的错误是偶发的——两者混在一个
+// 列表里，错误被淹没，看的人只会觉得「面板里全是噪音」。
+//
+// 所以它降级为独立开关 debug_session：默认关，排查「会话粘性没生效」时
+// 才临时打开。调试总开关仍然控制 4xx/5xx 与 panic 这些**真错误**的落盘。
 func (s *Server) observeSessionHeaders(headers map[string]string, fingerprint string, sourceID int) {
 	if !s.App.RuntimeDebugOn() {
+		return
+	}
+	// 会话头观测是高频噪声（每次调用一条），必须单独开关
+	if !s.App.DebugSessionObserveOn() {
 		return
 	}
 	msg := "会话头观测"

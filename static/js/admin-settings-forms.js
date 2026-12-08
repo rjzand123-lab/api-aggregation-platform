@@ -161,6 +161,27 @@ window.AdminSettingsForms = (() => {
       } catch (err) { AdminCommon.apiErr(err); }
     });
 
+    // 会话头观测（2026-12-08）：独立开关，切换即保存。
+    // 它是「每次调用写一条」的噪声源，与总开关分开控制——
+    // 用户原话是「每一次都是一堆那个会话头指纹之类的东西显示出来」。
+    const sessionSwitch = document.getElementById('debug-session-switch');
+    if (sessionSwitch) {
+      const sessionLabel = sessionSwitch.closest('.sw').querySelector('.sw-label');
+      sessionSwitch.addEventListener('change', async () => {
+        const on = sessionSwitch.checked ? 1 : 0;
+        try {
+          await Api.call('/api/admin.php?route=debug_set', {
+            method: 'POST', body: { session_observe: on }, csrf: true,
+          });
+          sessionLabel.textContent = '记录会话头观测：' + (on ? '已开启' : '已关闭');
+          App.flash(on ? '已开始记录会话头观测（每次调用一条）' : '已停止记录会话头观测');
+        } catch (err) {
+          sessionSwitch.checked = !sessionSwitch.checked;
+          AdminCommon.apiErr(err);
+        }
+      });
+    }
+
     // ---------- 请求载荷记录开关（切换即保存） ----------
     const payloadSwitch = document.getElementById('payload-switch');
     const payloadLabel = payloadSwitch.closest('.sw').querySelector('.sw-label');

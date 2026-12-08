@@ -40,14 +40,57 @@ window.DbgOverlayRender = (function () {
    * 渲染计数徽标与（打开时的）明细列表。
    * @param {object} st 共享状态：enabled/open/localErrors/serverErrors/countEl/dotEl/subEl/bodyEl
    */
+  /* 错误分类：面板顶部「显示哪些」的复选框据此渲染
+     kind 与过滤逻辑必须一一对应，否则会出现「勾了却看不到」。 */
+  var KINDS = [
+    { k: 'logic', name: '逻辑异常', note: '接口成功但功能未生效' },
+    { k: 'backend', name: '后端错误', note: '4xx / 5xx' },
+    { k: 'js', name: '前端 JS 报错', note: '浏览器里抛的' },
+    { k: 'debug', name: '会话观测', note: '每次调用都写，默认不显示' }
+  ];
+
+  /** 一条记录属于哪一类（与 KINDS 的 k 对应） */
+  function kindOf(e) {
+    if (typeof e.action === 'string' && e.action.indexOf('js:') === 0) return 'js';
+    if (e.level === 'LOGIC') return 'logic';
+    if (e.level === 'DEBUG' || e.level === 'INFO') return 'debug';
+    return 'backend';
+  }
+
+  /** 按当前勾选过滤（st.filters 缺项时按 true 处理，向后兼容） */
+  function keep(st, e) {
+    var f = st.filters || {};
+    var k = kindOf(e);
+    return f[k] !== false;
+  }
+
+  function filterBar(st) {
+    var f = st.filters || {};
+    return '<div class="dbg-filters">' +
+      '<span class="dbg-filters-t">显示：</span>' +
+      KINDS.map(function (x) {
+        var on = f[x.k] !== false;
+        return '<label class="dbg-chk' + (on ? ' on' : '') + '" title="' + esc(x.note) + '">' +
+          '<input type="checkbox" data-kind="' + x.k + '"' + (on ? ' checked' : '') + '>' +
+          esc(x.name) + '</label>';
+      }).join('') +
+      '</div>';
+  }
+
   function render(st) {
-    var total = st.localErrors.length + st.serverErrors.length;
-    st.countEl.textContent = total;
-    st.dotEl.className = 'dbg-dot' + (total === 0 ? '' : (total >= 5 ? ' err' : ' warn'));
+    // 计数只算「真错误」：会话观测是噪声，不该让徽标长期挂数字
+    var real = st.localErrors.length + st.serverErrors.filter(function (e) {
+      return kindOf(e) !== 'debug';
+    }).length;
+    st.countEl.textContent = real;
+    st.dotEl.className = 'dbg-dot' + (real === 0 ? '' : (real >= 5 ? ' err' : ' warn'));
     st.subEl.textContent = st.enabled ? '已开启' : '未开启';
     if (!st.open) return;
 
-    var html = '';
+    var html = filterBar(st);
+    // 过滤后再分组
+    var localKept = st.localErrors.filter(function (e) { return keep(st, e); });
+    var serverKept = st.serverErrors.filter(function (e) { return keep(st, e); });
     // 逻辑错误（LOGIC）单独成组并排在前面：
     // 这类「200 但功能没生效」的故障最隐蔽，也是最容易让人误以为
     // 「功能就是没有」的原因，所以优先展示。
@@ -55,14 +98,19 @@ window.DbgOverlayRender = (function () {
     // 见 debug-overlay.js 的 reportError 与后端 debuglog_client.go）。
     // 合并展示的理由：用户刷新页面后本页内存清空，但服务端还留着——
     // 分开两个区会让人以为「刷新后报错就没了」。
-    var jsRemote = st.serverErrors.filter(function (e) {
+    var jsRemote = serverKept.filter(function (e) {
       return typeof e.action === 'string' && e.action.indexOf('js:') === 0;
     });
-    var logicErrors = st.serverErrors.filter(function (e) {
+    var logicErrors = serverKept.filter(function (e) {
       return e.level === 'LOGIC' && !(typeof e.action === 'string' && e.action.indexOf('js:') === 0);
     });
-    var realErrors = st.serverErrors.filter(function (e) {
-      return e.level !== 'LOGIC' && !(typeof e.action === 'string' && e.action.indexOf('js:') === 0);
+    var realErrors = serverKept.filter(function (e) {
+      return e.level !== 'LOGIC' && e.level !== 'DEBUG' && e.level !== 'INFO' &&
+        !(typeof e.action === 'string' && e.action.indexOf('js:') === 0);
+    });
+    // 会话观测单独成组：默认不勾，需要时再点开
+    var debugErrors = serverKept.filter(function (e) {
+      return e.level === 'DEBUG' || e.level === 'INFO';
     });
     if (logicErrors.length) {
       html += '<div class="dbg-sec">逻辑异常（接口成功但功能未生效，' + logicErrors.length + '）</div>';
@@ -81,10 +129,14 @@ window.DbgOverlayRender = (function () {
         byScreen[k].forEach(function (e) { html += renderItem(e, false); });
       });
     }
-    var jsTotal = st.localErrors.length + jsRemote.length;
+    if (debugErrors.length) {
+      html += '<div class="dbg-sec">会话观测（' + debugErrors.length + '）</div>';
+      debugErrors.forEach(function (e) { html += renderItem(e, false); });
+    }
+    var jsTotal = localKept.length + jsRemote.length;
     if (jsTotal) {
       html += '<div class="dbg-sec">前端 JS 报错（' + jsTotal + '）</div>';
-      st.localErrors.forEach(function (e) { html += renderItem(e, true); });
+      localKept.forEach(function (e) { html += renderItem(e, true); });
       // 服务端留存的排在本页实时的后面：同一页里两边可能都有，先看刚发生的
       jsRemote.forEach(function (e) { html += renderItem(e, true); });
     }
@@ -98,5 +150,5 @@ window.DbgOverlayRender = (function () {
     st.bodyEl.innerHTML = html;
   }
 
-  return { esc: esc, renderItem: renderItem, render: render };
+  return { esc: esc, renderItem: renderItem, render: render, kindOf: kindOf, KINDS: KINDS };
 })();

@@ -30,6 +30,23 @@ func (a *App) RuntimeDebugOn() bool {
 	return a.debugFileOn()
 }
 
+// SettingDebugSessionObserve 会话头观测的独立开关（2026-12-08）
+//
+// ## 为什么要从「调试总开关」里拆出来
+//
+// 会话头观测是**每次调用写一条** DEBUG 记录，而真错误是偶发的。
+// 两者混在一个列表里，错误被彻底淹没——用户的原话是
+// 「每一次都是一堆那个会话头指纹之类的东西显示出来」。
+//
+// 拆开后：总开关只管真错误（4xx/5xx/panic/逻辑异常），
+// 这个开关只在排查「会话粘性没生效」时才临时打开。
+const SettingDebugSessionObserve = "debug_session_observe"
+
+// DebugSessionObserveOn 是否记录会话头观测（默认关）
+func (a *App) DebugSessionObserveOn() bool {
+	return a.SettingInt(SettingDebugSessionObserve, 0) == 1
+}
+
 // debugFileOn runtime/debug.on 标记文件是否存在（运维手动开关通道）
 func (a *App) debugFileOn() bool {
 	if a.Cfg.RuntimeDir == "" {

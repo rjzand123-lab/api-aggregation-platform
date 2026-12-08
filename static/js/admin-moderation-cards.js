@@ -138,6 +138,7 @@ const AdminModerationCards = (() => {
     </div>`;
   }
 
+  /**
   /** 保存：范围 / 白名单 / 两个开关一次提交 */
   function bind() {
     const form = document.getElementById('moderation-form');

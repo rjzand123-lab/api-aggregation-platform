@@ -51,6 +51,16 @@ window.DbgOverlayCss = '' +
   'justify-content:center;font-size:var(--fs-1, 11px);line-height:1;}' +
 
   '.dbg-pop-body{padding:10px 14px 14px;overflow:auto;min-height:0;flex:1 1 auto;}' +
+  // 「显示哪些错误」的过滤条（2026-12-08）：吸顶，滚长列表时仍可切
+  '.dbg-filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;' +
+  'padding:6px 0 8px;margin-bottom:4px;border-bottom:1px solid var(--line-soft);' +
+  'position:sticky;top:0;background:var(--panel);z-index:2;}' +
+  '.dbg-filters-t{color:var(--ink-faint);font-size:var(--fs-1, 11px);}' +
+  '.dbg-chk{display:inline-flex;align-items:center;gap:4px;cursor:pointer;' +
+  'padding:3px 8px;border-radius:6px;border:1px solid var(--line-soft);' +
+  'font-size:var(--fs-1, 11px);color:var(--ink-faint);user-select:none;}' +
+  '.dbg-chk input{margin:0;width:12px;height:12px;cursor:pointer;}' +
+  '.dbg-chk.on{color:var(--ink);border-color:var(--teal);background:rgba(var(--teal-rgb),.08);}' +
   '.dbg-sec{margin:10px 0 4px;color:var(--ink-faint);font-size:var(--fs-1, 11px);letter-spacing:.4em;' +
   'text-transform:uppercase;}' +
   '.dbg-grp{margin:8px 0 3px;color:var(--ink-dim);font-size:var(--fs-1, 11px);font-weight:600;}' +

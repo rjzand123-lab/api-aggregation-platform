@@ -61,6 +61,10 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"moderation_settings": {h: adminModerationHandler, ro: true},
 	"moderation_set":      {h: adminModerationHandler},
 	"moderation_records":  {h: adminModerationHandler, ro: true},
+	// 规则清单与自测（2026-12-08）：都只读——自测不落盘、不影响任何用户，
+	// 只是把 ScanModeration 的结果摊开给管理员看。
+	"moderation_rules":    {h: adminModerationHandler, ro: true},
+	"moderation_selftest": {h: adminModerationHandler, ro: true},
 
 	// —— 商品 ——
 	// products_list 只读；其余三条是写操作（不登记 ro）。

@@ -42,6 +42,26 @@ window.DbgOverlayNet = (function () {
       .catch(function () {});
   }
 
+  /**
+   * 取一次服务端错误（Promise 形式，供跨页持久化使用）
+   *
+   * 与 loadServer 的区别：它写进 st 并触发渲染（面板开着时用），
+   * 本函数只返回数据（页面刚加载时往 localStorage 里续）。
+   */
+  function fetchServer() {
+    return fetch(API + '?route=debug_log&limit=200', { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.ok && j.data && Array.isArray(j.data.entries)) {
+          return j.data.entries.filter(function (e) {
+            return !(e.status === 401 && (e.action === 'me' || e.action === 'csrf' || !e.action));
+          });
+        }
+        return [];
+      })
+      .catch(function () { return []; });
+  }
+
   function checkEnabled(st) {
     return fetch(API + '?route=debug_status', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
@@ -56,14 +76,17 @@ window.DbgOverlayNet = (function () {
       .catch(function () { st.btn.style.display = 'none'; return false; });
   }
 
-  /** 清空服务端日志（同时清本地 JS 报错列表） */
+  /** 清空服务端日志（同时清本地 JS 报错列表与跨页存储） */
   function clearLog(st) {
-    st.localErrors = [];
+    // 本地与存储一起清：只清内存的话，换一页又会从 sessionStorage 续回来，
+    // 用户会以为「清空按钮没生效」。
+    window.DbgOverlayStore.clearErrors(st);
     return fetch(API + '?route=debug_clear_log', {
       method: 'POST', credentials: 'same-origin', headers: csrfHeaders(st)
     }).then(function () { st.serverErrors = []; st.render(); })
       .catch(function () { st.render(); });
   }
 
-  return { csrfHeaders: csrfHeaders, primeCsrf: primeCsrf, loadServer: loadServer, checkEnabled: checkEnabled, clearLog: clearLog };
+  return { csrfHeaders: csrfHeaders, primeCsrf: primeCsrf, loadServer: loadServer,
+           fetchServer: fetchServer, checkEnabled: checkEnabled, clearLog: clearLog };
 })();

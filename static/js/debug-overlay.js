@@ -28,15 +28,24 @@
   if (!isAdmin) return;
 
   // 共享状态：渲染模块（render）与网络模块（net）都读它，本文件负责维护
+  // 跨页保留与显示过滤：见 debug-overlay-store.js（本文件已达 200 行目标线，
+  // 这两块是纯存储逻辑，与 DOM/事件无关，拆出去更清楚）
+  var persisted = window.DbgOverlayStore.loadErrors();
+
   var st = {
-    localErrors: [],   // 前端 JS 报错
-    serverErrors: [],  // 后端 4xx/5xx 记录
+    localErrors: persisted.local,   // 前端 JS 报错（含上一页留下的）
+    serverErrors: persisted.server, // 后端 4xx/5xx 记录
+    filters: window.DbgOverlayStore.loadFilters(), // 显示哪些类别（localStorage 长期记住）
     enabled: false,
     open: false,
     pollTimer: null,
     csrf: null,
     btn: null, countEl: null, dotEl: null, subEl: null, bodyEl: null,
-    render: function () { window.DbgOverlayRender.render(st); },
+    render: function () {
+      window.DbgOverlayRender.render(st);
+      // 渲染即落盘：报错发生的时机比「关页面」更可靠
+      window.DbgOverlayStore.saveErrors(st);
+    },
   };
 
   // ---------------------------------------------------------- 样式
@@ -104,8 +113,9 @@
     pop.classList.add('is-open');
     btn.setAttribute('aria-expanded', 'true');
     place();
-    window.DbgOverlayNet.loadServer(st);
+    // 先把跨页留下的渲染出来（立刻有内容，不用等网络），再拉最新的
     st.render();
+    window.DbgOverlayNet.loadServer(st);
   }
 
   function hide() {
@@ -128,6 +138,17 @@
     if (act === 'close') { hide(); return; }
     if (act === 'refresh') { window.DbgOverlayNet.loadServer(st); return; }
     if (act === 'clear') { window.DbgOverlayNet.clearLog(st); }
+  });
+
+  // 「显示哪些错误」的复选框：委托在面板上（列表会整块重绘，逐框绑定会失效）
+  pop.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (!el || !el.getAttribute) return;
+    var kind = el.getAttribute('data-kind');
+    if (!kind) return;
+    st.filters[kind] = !!el.checked;
+    window.DbgOverlayStore.saveFilters(st.filters);
+    st.render();
   });
 
   // 点外部收起

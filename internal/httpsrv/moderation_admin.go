@@ -36,6 +36,21 @@ func (s *Server) adminModeration(w http.ResponseWriter, r *http.Request, route s
 		})
 		return
 	}
+	if route == "moderation_rules" {
+		// 规则清单（只读）：需求方要能看见「到底在查什么」。
+		// 一并给出阈值，否则光看权重无法判断「多少分才拦」。
+		apiOK(w, map[string]any{
+			"rules":       app.ModerationRulesForAdmin(),
+			"thresholds":  app.ModerationThresholds(),
+			"categories":  app.ModerationCategoryNames(),
+			"rule_count":  app.ModerationRuleCount(),
+		})
+		return
+	}
+	if route == "moderation_selftest" {
+		s.moderationSelfTest(w, r)
+		return
+	}
 	if route == "moderation_set" {
 		s.moderationSet(w, r)
 		return
@@ -138,6 +153,30 @@ func (s *Server) moderationSet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	apiOK(w, map[string]any{"message": "已保存"})
+}
+
+// moderationSelfTest 拿一段文本试检测（moderation_selftest 路由）
+//
+// ## 为什么要有这个入口
+//
+// 需求方原话：「我害怕你的规则不够完善啊，真的很害怕」。这份担心只能靠
+// **拿真实的话去试**来回答，不能靠读词表猜。管理员把见过的越狱/违法话术
+// 粘进来，立刻看到命中哪几条、各多少分、最终是放行还是拦截；
+// 没命中就说明词表缺这个说法——直接就知道该补什么。
+//
+// 只读语义：不落盘、不计分、不影响任何用户，纯粹是把 ScanModeration 的结果
+// 摊开。所以它登记为 ro 路由（GET 也可以），但仍然要求管理员会话。
+func (s *Server) moderationSelfTest(w http.ResponseWriter, r *http.Request) {
+	body, err := decodeJSONBody(r)
+	if err != nil {
+		// 也允许把文本放在 query 上（方便直接拼链接分享一个样本）
+		body = map[string]any{"text": r.URL.Query().Get("text")}
+	}
+	text := strOf(body, "text")
+	if len(text) > 20000 {
+		text = text[:20000]
+	}
+	apiOK(w, app.ModerationSelfTest(text))
 }
 
 // toIntOK 解析整数（缺字段/非数字返回 false，与 appInt 的「静默取 0」区分开）

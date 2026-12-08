@@ -149,6 +149,9 @@ func (s *Server) adminSettingsDebugStatus(w http.ResponseWriter, r *http.Request
 		"config_default": app.BoolInt(s.App.Cfg.Debug),
 		"flag_file":      app.BoolInt(flagOn),
 		"log_bytes":      logBytes,
+		// 会话头观测的独立开关（2026-12-08）：默认关。
+		// 它是每次调用写一条的噪声源，与真错误分开控制。
+		"session_observe": app.BoolInt(s.App.DebugSessionObserveOn()),
 	})
 }
 
@@ -165,5 +168,15 @@ func (s *Server) adminSettingsDebugSet(w http.ResponseWriter, r *http.Request) {
 	SetDebug(on || s.App.Cfg.Debug)
 	// 同步到 app 包内的诊断日志开关（缺陷 #9），两处状态保持一致。
 	app.SetDebug(on || s.App.Cfg.Debug)
-	apiOK(w, map[string]any{"runtime_on": on})
+	// 会话头观测开关（独立字段，缺省不动）：只在显式传了才改，
+	// 否则「只切总开关」会把这个子开关一起重置掉。
+	if v, ok := body["session_observe"]; ok {
+		want := app.BoolToIntVal(v) == 1
+		if err := s.App.SettingPut(app.SettingDebugSessionObserve, app.Itoa(app.BoolInt(want))); err != nil {
+			apiErr(w, "保存会话头观测开关失败", 500)
+			return
+		}
+	}
+	apiOK(w, map[string]any{"runtime_on": on,
+		"session_observe": app.BoolInt(s.App.DebugSessionObserveOn())})
 }
