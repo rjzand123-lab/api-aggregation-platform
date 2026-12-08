@@ -24,6 +24,12 @@
 
    依赖：common.js / common-modal.js / api.js / admin-common.js，
          admin-products-util.js、-form.js、-list.js 须先于本文件加载
+         admin-tabs.js、admin-products-exhaust.js 须先于本文件加载
+
+   2026-12-08 加「额度包口径」标签后本文件 208 行（200 目标线之上）。
+   不拆的理由：新增的那段是「两标签怎么装配」，与 load() 的取数、渲染、
+   绑定是同一件事——拆出去会让「页面怎么长出来的」分在两个文件里，
+   而拆出来的部分只有一个调用点。仍在 240 死线之下。
    ============================================================ */
 'use strict';
 
@@ -83,13 +89,48 @@
       + '<div class="label">累计已售</div></div></div>';
   }
 
+  /**
+   * 渲染整页（两个标签：商品 / 额度包口径）
+   *
+   * ## 为什么把「额度包口径」并进商品页（2026-12-08）
+   *
+   * 需求：「有一些可以合并进同一个里面」。那个口径决定分项额度包
+   * 「算不算用尽」——三项额度能不能互相顶替，直接决定用户什么时候被停用。
+   * 它与「这个包卖多少钱、给多少量」是同一类决定，属于商品规则，
+   * 放在系统设置里时运营调商品根本想不到去那儿找。
+   *
+   * 标签用 hidden 切换而非重建：口径卡在 mount 时绑定了保存按钮，
+   * 重建会让绑定落空（见 admin-tabs.js 文件头）。
+   */
   async function load() {
     view.innerHTML = '<div class="loading">加载中…</div>';
-    let d;
-    try {
-      d = await Api.call('/api/admin.php?route=products_list');
-    } catch (e) { return apiErr(e); }
-    items = (d && d.items) || [];
+    // 商品列表与口径配置并行取：两者互不依赖
+    const [dRes, exhRes] = await Promise.allSettled([
+      Api.call('/api/admin.php?route=products_list'),
+      Api.call('/api/admin.php?route=part_exhaust_settings', {}, true),
+    ]);
+    if (dRes.status === 'rejected') { return apiErr(dRes.reason); }
+    items = (dRes.value && dRes.value.items) || [];
+    // 口径读不到时按「默认口径 + 计数未知」渲染，不阻塞商品列表：
+    // 计数只是决策参考，不该让整页打不开。
+    const exh = exhRes.status === 'fulfilled' && exhRes.value
+      ? exhRes.value
+      : { policy: 0, name: '任一项满即用尽（安全优先）', count: 0, pending: 0, since: '', options: [] };
+
+    const tabs = AdminTabs.build([
+      {
+        id: 'list', label: '商品列表',
+        html: '<p class="hint" style="margin:0 0 14px;">'
+          + '商品是用户端「购买」区块的货源：用户下单即扣 1 份库存，超时未付款会自动归还。'
+          + '库存为 0 时用户端显示「已售罄」且无法下单，需要手动点「补货」。</p>'
+          + stats(items)
+          + '<div class="card">' + window.AdminProductsList.table(items) + '</div>',
+      },
+      {
+        id: 'exhaust', label: '额度包口径',
+        html: window.AdminProductsExhaust ? AdminProductsExhaust.card(exh) : '',
+      },
+    ]);
 
     view.innerHTML = '<div class="view-head">'
       + '<h2>商品</h2>'
@@ -98,17 +139,15 @@
       + '<button class="btn ghost" id="prod-bulk-deduct">批量扣减</button>'
       + '<button class="btn primary" id="prod-add">＋ 新建商品</button>'
       + '</div></div>'
-      + '<p class="hint" style="margin:-8px 0 14px;">'
-      + '商品是用户端「购买」区块的货源：用户下单即扣 1 份库存，超时未付款会自动归还。'
-      + '库存为 0 时用户端显示「已售罄」且无法下单，需要手动点「补货」。</p>'
-      + stats(items)
-      + '<div class="card">' + window.AdminProductsList.table(items) + '</div>';
+      + tabs.html;
+    tabs.bind();
 
     document.getElementById('prod-add').addEventListener('click', () => {
       window.AdminProductsForm.open(null, { onDone: load, apiErr });
     });
     bindBulk();
     bindRows();
+    if (window.AdminProductsExhaust) AdminProductsExhaust.mount(document.getElementById('apanel-exhaust'));
   }
 
   /**

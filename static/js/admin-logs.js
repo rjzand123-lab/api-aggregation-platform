@@ -15,8 +15,21 @@
   let logFilter = {};
   let logGroup = 'none';
 
+  /**
+   * 日志列表容器（页内标签的「日志列表」面板）
+   *
+   * ## 为什么列表写进 #log-host 而不是整个 #app-view
+   *
+   * 2026-12-08 加了「保留期」标签。若列表仍然重绘整个 #app-view，
+   * 每次翻页/改筛选都会把标签栏一起重建 → 当前选中的标签被打回第一个，
+   * 用户在「保留期」里保存后刷新一次就跳回列表。
+   * 所以标签栏与两个面板一次性建好，列表只重绘自己那一块。
+   */
+  const logHost = () => document.getElementById('log-host') || view;
+
   async function loadLogs(page = 1) {
-    view.innerHTML = '<div class="loading">加载中…</div>';
+    const host = logHost();
+    host.innerHTML = '<div class="loading">加载中…</div>';
     // 筛选条件统一由 LogsFilterForm 序列化（新增维度只需改那一个文件）
     const qs = ['group=' + logGroup].concat(LogsFilterForm.queryParts(logFilter));
     let d;
@@ -30,7 +43,7 @@
       : `<div class="notice info" style="margin-bottom:16px;">当前<b>请求载荷记录</b>处于关闭状态（系统设置 → 请求载荷记录）：
           新记录的请求体不会被保存，所以列表里没有「查看请求」按钮。需要回看某次对话上游实际收到的参数时，
           先在系统设置打开该开关，<b>之后的新请求</b>才会有载荷（历史记录无法补录）。</div>`;
-    view.innerHTML = payloadOff + payloadAlert + `
+    host.innerHTML = payloadOff + payloadAlert + `
       <div class="view-head"><h2>请求日志（${d.total} ${d.group === 'none' ? '条' : '组'}）</h2></div>
       <div class="card">
         ${LogsFilterForm.html(d, logFilter)}
@@ -134,5 +147,31 @@
     });
   }
 
-  loadLogs();
+  /**
+   * 建标签骨架（日志列表 / 保留期），然后加载列表
+   *
+   * 保留期卡片的初始值在这里取：它是「日志留多久」的配置，与列表同页。
+   * 读不到时按后端默认值（7 / 15 天）渲染，不阻塞列表——列表是主内容。
+   */
+  async function boot() {
+    let lr;
+    try { lr = await Api.call('/api/admin.php?route=log_retention_settings', {}, true); }
+    catch (e) {
+      lr = { log_retain_days: 7, balance_log_retain_days: 15, default_log_days: 7,
+             default_balance_days: 15, min_days: 1, max_days: 3650 };
+    }
+    const tabs = AdminTabs.build([
+      { id: 'list', label: '日志列表', html: '<div id="log-host"><div class="loading">加载中…</div></div>' },
+      {
+        id: 'retention', label: '保留期与清理',
+        html: window.AdminLogsRetention ? AdminLogsRetention.card(lr) : '',
+      },
+    ]);
+    view.innerHTML = tabs.html;
+    tabs.bind();
+    if (window.AdminLogsRetention) AdminLogsRetention.mount(view);
+    loadLogs();
+  }
+
+  boot();
 })();

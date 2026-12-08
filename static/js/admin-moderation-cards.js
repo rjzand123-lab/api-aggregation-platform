@@ -1,17 +1,24 @@
 /* ============================================================
-   管理后台 · 系统设置 / 内容安全检测卡片（admin-settings-moderation.js）
-   职责：渲染「人机恋 / 破甲 / 用 AI 做违法的事」检测的配置卡与最近违规记录。
-   关联：需求方口径（2026-12-08）——
-     · 检测范围可全站，也可细化到「某个源的某个档位的某个账号/密钥」
-     · 默认检查「每日发放的免费额度包」和「麦块」这个上游（基线，不受 level 影响）
-     · 只有检查通过了才发上游；命中即落盘并封禁，让用户自己找管理员核实
-   后端：internal/httpsrv/moderation_admin.go（moderation_settings /
-         moderation_set / moderation_records）、internal/app/moderation*.go
+   管理后台 · 内容安全 / 两张卡片（admin-moderation-cards.js）
+   职责：检测配置卡 + 违规记录表，纯 HTML 生成 + 保存绑定，不关心放在哪个页面。
+
+   ## 为什么卡片与页面装配分成两个文件
+
+   2026-12-08 从「系统设置」搬到独立页时，卡片本身一行都不用改——它只产出
+   HTML、只按 id 绑定，页面长什么样由调用方决定。把「装配」也写进来，
+   下次再搬（比如并进别的页）就得连卡片一起动。
+
+   配置项：检测范围（全站 / 指定源 / 指定源+档位）、上游账号白名单、
+   命中是否自动封禁、基线（免费日额度 + 麦块）是否常开、违规封禁的违约金比例。
+
+   后端：GET  /api/admin.php?route=moderation_settings
+        GET  /api/admin.php?route=moderation_records
+        POST /api/admin.php?route=moderation_set
    依赖：common.js（App.esc）、api.js、admin-common.js
    ============================================================ */
 'use strict';
 
-const AdminSettingsModeration = (() => {
+const AdminModerationCards = (() => {
 
   const T = App.esc;
 

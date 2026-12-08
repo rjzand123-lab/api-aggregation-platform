@@ -1,15 +1,25 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="referrer" content="strict-origin-when-cross-origin">
-<title>公告 - API聚合网站管理后台</title>
-<script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
-<!-- 字号档位：由后端按系统设置动态输出，必须在主题 CSS 之前加载 -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>内容安全 · 管理后台</title>
+<!--
+  内容安全检测（2026-12-08 从「系统设置」独立成页）
+
+  ## 为什么独立成页而不是留在设置里
+
+  它包含两块完全不同性质的东西：
+    ① 配置（检测范围、基线开关、违约金比例）—— 填一次就不动
+    ② 违规记录表 —— 每天都在长，运营要经常翻
+
+  设置页是「填一次就不动」的地方（见 admin-settings-layout.js 的设计意图），
+  把一张每天要看的记录表塞进去，会让它既不像设置也不像日志。
+-->
 <link rel="stylesheet" href="/ui-scale.css">
 <link rel="stylesheet" href="/static/css/admin-theme.css?v=fd3ed48a">
 <link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0ef33cd5">
+<link rel="stylesheet" href="/static/css/admin-tabs.css?v=0bebf476">
 <link rel="stylesheet" href="/static/css/admin-layout-components.css?v=a830ff9d">
 <link rel="stylesheet" href="/static/css/admin-layout-models.css?v=ee5600ed">
 <link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=14d5a103">
@@ -29,14 +39,14 @@
 
   <div class="main">
     <div class="maintop">
-      <span class="maintop-title">公告</span>
+      <span class="maintop-title">内容安全</span>
       <div class="maintop-right"><b>管理端</b><a class="logout" href="#" id="logout-btn">退出</a></div>
     </div>
-    <div class="container" id="announce-view"><div class="loading">加载中…</div></div>
+    <div class="container" id="app-view"><div class="loading">加载中…</div></div>
   </div>
 </div>
 
-<script src="/static/js/sidebar-data.js?v=41cad4b5"></script>
+<script src="/static/js/sidebar-data.js?v=16399f4f"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
 <script src="/static/js/sidebar.js?v=0a36c0b1"></script>
 <script src="/static/js/common.js?v=3521d04c"></script>
@@ -45,17 +55,13 @@
 <script src="/static/js/common-theme.js?v=90c84c15"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
 <script src="/static/js/admin-common.js?v=6d2cc405"></script>
-<!-- 调试浮层（2026-12-08 补齐）：公告 / 内容 / 订单三页此前没有挂，
-     管理员在「订单退款」这类最容易出错的页面上打开调试却看不到任何东西。 -->
 <script src="/static/js/debug-overlay-css.js?v=31f28520"></script>
 <script src="/static/js/debug-overlay-render.js?v=f304511f"></script>
 <script src="/static/js/debug-overlay-net.js?v=27265685"></script>
 <script src="/static/js/debug-overlay.js?v=3c44d5ad"></script>
-<!-- 公告管理：列表 + 新建/编辑/删除 -->
-<script src="/static/js/admin-announcements.js?v=a7387281"></script>
-<script>
-  // 侧栏渲染与登出由 admin-common.js 统一处理；这里只触发本页数据加载
-  if (window.AdminAnnouncements) window.AdminAnnouncements.load();
-</script>
+<script src="/static/js/admin-tabs.js?v=03105599"></script>
+<script src="/static/js/admin-moderation-cards.js?v=815b74c7"></script>
+<script src="/static/js/admin-moderation.js?v=65c6ee67"></script>
+<script src="/static/js/table-scroll.js?v=2a91b53d"></script>
 </body>
 </html>

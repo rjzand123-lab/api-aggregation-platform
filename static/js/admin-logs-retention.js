@@ -1,12 +1,18 @@
 /* ============================================================
-   管理后台 · 系统设置 /「日志保留期」卡片
+   管理后台 · 日志页 /「日志保留期」标签（admin-logs-retention.js）
    职责：配置请求日志与余额流水的自动过期天数，并支持立即执行一次清理
+
+   ## 2026-12-08 从「系统设置」搬到「日志」页
+   需求：「有一些可以从系统设置里面拿出来」。管日志的地方才该设日志留多久——
+   原来要改保留天数得离开日志页、去系统设置里翻，而看到「日志占了多少空间」
+   这个决策依据的地方恰恰是日志页本身。
+
    后端：GET  /api/admin.php?route=log_retention_settings
          → { log_retain_days, balance_log_retain_days, default_log_days,
              default_balance_days, min_days, max_days }
          POST /api/admin.php?route=log_retention_set  （CSRF）
          POST /api/admin.php?route=log_purge_now     （CSRF，立刻清理一次）
-   用法：admin-settings.js 先 card(初始值) 拼进页面，再 mount(view) 绑定事件。
+   用法：页面先 card(初始值) 拼进标签面板，再 mount(容器) 绑定事件。
 
    设计取舍：
      · min/max 由后端返回而不是前端写死——两处硬编码必然漂移，
@@ -19,7 +25,7 @@
    ============================================================ */
 'use strict';
 
-const AdminSettingsLogRetention = (() => {
+const AdminLogsRetention = (() => {
 
   const T = App.esc;
 

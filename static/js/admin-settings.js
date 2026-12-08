@@ -28,7 +28,9 @@
   // 已提示并返回 null，这里直接中止（与拆分前的 return 行为一致）。
   const fetched = await AdminSettingsFetch.load();
   if (!fetched) return;
-  const { d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep, u, md, mdRec } = fetched;
+  // 2026-12-08：pay / exh / md / mdRec 已随卡片搬到别的页（订单 / 商品 / 内容安全），
+  // 本页不再取它们——少三个请求，也少三处「搬走了但取数还在」的死代码。
+  const { d, m, n, g, rt, pl, cdn, q, rpm, hd, rep, u } = fetched;
 
   const namingRadios = AdminSettingsForms.namingRadios(n);
   const namingPreview = modeKey => AdminSettingsForms.namingPreview(n, modeKey);
@@ -65,14 +67,11 @@
         cards: [AdminSettingsBasics.sessionCard(d), AdminSettingsAccount.card(), AdminSettingsBasics.debugCard(g)],
       },
       {
+        // 2026-12-08 搬走两项：「日志保留期」去日志页（管日志的地方才设留多久），
+        // 「在线支付」去订单页（与退款审核是同一条资金链的两面）。
         id: 'g-diagnostic', title: '数据与诊断',
         note: '请求落盘与真实 IP 解析：影响成本、磁盘占用与按 IP 限速的准确性。',
-        cards: [AdminSettingsBasics.payloadCard(pl), AdminSettingsLogRetention.card(lr), AdminSettingsCdn.card(cdn)],
-      },
-      {
-        id: 'g-pay', title: '在线支付',
-        note: '聚合支付平台接入：商户号与签名密钥填齐后用户端才能下单充值。',
-        cards: [AdminSettingsPay.card(pay)],
+        cards: [AdminSettingsBasics.payloadCard(pl), AdminSettingsCdn.card(cdn)],
       },
       {
         id: 'g-rpm', title: '限速',
@@ -84,18 +83,9 @@
         note: '模型上下文、协议结构、参数与响应的分级防护，默认全部只观察不干预。',
         cards: [AdminSettingsQuality.card(q)],
       },
-      {
-        id: 'g-grant', title: '额度包口径',
-        note: '分项额度包「算不算用尽」的判定口径。这是产品规则，切换前先看计数。',
-        cards: [AdminSettingsExhaust.card(exh)],
-      },
-      {
-        // 内容安全检测放在最后：它是合规闸门，不属于日常调参，
-        // 摆太靠前会让人误以为要天天动它。
-        id: 'g-moderation', title: '内容安全检测',
-        note: '人机恋 / 破甲 / 用 AI 做违法的事：发上游之前同步拦截，命中落盘并封禁。',
-        cards: [AdminSettingsModeration.card(md), AdminSettingsModeration.recordsCard(mdRec)],
-      },
+      // 2026-12-08 搬走两项（见 sidebar-data.js 的分组说明）：
+      //   「额度包口径」→ 商品页（它是商品规则，不是站级开关）
+      //   「内容安全检测」→ 独立页（配置 + 违规记录表，是个完整业务）
     ])}
   `;
 
@@ -105,14 +95,9 @@
   AdminSettingsRepetition.mount(view);
   AdminSettingsCdn.mount(view);
   AdminSettingsRpm.mount(view);
-  AdminSettingsPay.mount(view);
-  AdminSettingsLogRetention.mount(view);
   AdminSettingsQuality.mount(view);
-  AdminSettingsExhaust.mount(view);
   AdminSettingsHoliday.mount(view);
   AdminSettingsAccount.mount(view);
-  // 内容安全检测：保存按钮（卡片本身无状态，绑定在这里统一做）
-  AdminSettingsModeration.bind();
   // 命名模式/会话/营销/调试/载荷的表单与开关绑定
   AdminSettingsForms.bind(view, n);
   // 界面字号/行距卡片的保存（四组一次提交）已随卡片拆到 admin-settings-ui.js

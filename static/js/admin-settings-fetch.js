@@ -52,14 +52,9 @@ window.AdminSettingsFetch = (() => {
       rpm = { rpm_level_0: 10, rpm_level_1: 20, rpm_level_2: 40, rpm_level_3: -1,
               level_names: ['初级', '中级', '高级', '最高'] };
     }
-    // 日志保留期同理：失败按后端默认值（7 天 / 15 天）渲染，不阻塞整页
-    let lr;
-    try { lr = await Api.call('/api/admin.php?route=log_retention_settings', {}, true); }
-    catch (e) { lr = { log_retain_days: 7, balance_log_retain_days: 15, default_log_days: 7, default_balance_days: 15, min_days: 1, max_days: 3650 }; }
-    // 在线支付配置：失败按「未配置」渲染（密钥永不下发，只有布尔标记）
-    let pay;
-    try { pay = await Api.call('/api/admin.php?route=pay_settings', {}, true); }
-    catch (e) { pay = { pay_biz_line: '', pay_api_key_set: false, pay_notify_base: '', ready: false }; }
+    // 2026-12-08 搬走的四组不再在这里取（少四个请求，也少四处「搬走了但取数还在」）：
+    //   日志保留期 → 日志页   在线支付 → 订单页
+    //   额度包口径 → 商品页   内容安全检测 → 独立页
     // 节假日半价同理：失败按默认（仅 DeepSeek）渲染，不阻塞整页
     let hd;
     try { hd = await Api.call('/api/admin.php?route=holiday_settings', {}, true); }
@@ -87,12 +82,6 @@ window.AdminSettingsFetch = (() => {
       };
     }
 
-    // 额度包用尽口径：失败按「默认口径 + 计数未知」渲染，不阻塞整页。
-    // 计数读不到时显示 0 而不是报错——它只是决策参考，不该让整页设置打不开。
-    let exh;
-    try { exh = await Api.call('/api/admin.php?route=part_exhaust_settings', {}, true); }
-    catch (e) { exh = { policy: 0, name: '任一项满即用尽（安全优先）', count: 0, pending: 0, since: '', options: [] }; }
-
     // 复读熔断参数同理：失败按「无可调参数」渲染，不阻塞整页
     let rep;
     try { rep = await Api.call('/api/admin.php?route=repetition_settings', {}, true); }
@@ -117,20 +106,7 @@ window.AdminSettingsFetch = (() => {
       };
     }
 
-    // 内容安全检测（2026-12-08）：配置与最近记录分开取——记录可能上千条，
-    // 它读失败不该让「配置卡」也变成空白（那会让管理员以为功能没做）。
-    let md, mdRec;
-    try { md = await Api.call('/api/admin.php?route=moderation_settings', {}, true); }
-    catch (e) {
-      md = {
-        level: 1, source_ids: [], tier_mask: 0, key_ids: [], auto_ban: 1, baseline: 1,
-        rule_count: 0, categories: [], stats: {}, block_message: '',
-      };
-    }
-    try { mdRec = await Api.call('/api/admin.php?route=moderation_records', {}, true); }
-    catch (e) { mdRec = { records: [], stats: {} }; }
-
-    return { d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep, u, md, mdRec };
+    return { d, m, n, g, rt, pl, cdn, q, rpm, hd, rep, u };
   }
 
   return { load: load };

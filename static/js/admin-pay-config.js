@@ -1,27 +1,34 @@
 /* ============================================================
-   管理后台 · 系统设置 /「在线支付」卡片（admin-settings-pay.js）
-
+   管理后台 · 订单页 /「支付配置」标签（admin-pay-config.js）
    职责：配置聚合支付平台的商户号、签名密钥、回调地址。
    后端：GET  /api/admin.php?route=pay_settings → { pay_biz_line, pay_api_key_set, pay_notify_base, ready }
         POST /api/admin.php?route=pay_set      → { saved:{…} }
 
-   为什么单独一张卡：支付配置是「填一次就不动」的东西，混进别的卡片
-   会让运营每次找它都要翻。且它涉及密钥，需要明确的「已配置/未配置」状态。
+   ## 2026-12-08 从「系统设置」搬到「订单」页
+   需求：「有一些可以从系统设置里面拿出来」。支付配置与订单是同一件事的
+   两面——订单是钱进来了，支付配置是钱怎么进来的。放在设置页时，改一个
+   商户号要跨页面找，而排查「下单报错」又得回来看订单。
+   现在两者在同页的两个标签里。
+
+   ## 密钥只写不读
+   后端只回布尔标记，输入框永远留空。已配置时提示「留空保持不变」，
+   想换密钥就填新的，不想换直接保存（空值不会被当成清空）。
    ============================================================ */
 'use strict';
 
-const AdminSettingsPay = (() => {
+const AdminPayConfig = (() => {
+
+  const esc = App.esc;
 
   /**
-   * 生成卡片 HTML
+   * 生成配置卡 HTML
    * @param {object} s pay_settings 返回值
    */
   function card(s) {
+    s = s || {};
     // 密钥永不回显：后端只给布尔。已配置时输入框留空并提示「留空保持不变」，
     // 这样管理员想换密钥就填新的，不想换就直接保存（空值不会被当成清空）。
-    const keyHint = s.pay_api_key_set
-      ? '已配置（留空保持不变）'
-      : '未配置';
+    const keyHint = s.pay_api_key_set ? '已配置（留空保持不变）' : '未配置';
     const state = s.ready
       ? '<span class="badge ok">已就绪</span>'
       : '<span class="badge err">未配置完整</span>';
@@ -44,7 +51,7 @@ const AdminSettingsPay = (() => {
         <input type="text" name="pay_notify_base" value="${esc(s.pay_notify_base)}" placeholder=" " autocomplete="off">
         <label>站点公网地址（可选，如 https://api.yiqion.cn）</label>
       </div>
-      <button class="btn" id="pay-save">保存</button>
+      <button class="btn primary" id="pay-save">保存支付配置</button>
       <p class="modal-sub" style="margin-top:8px;">
         <strong>密钥只写不读</strong>：保存后不会再显示，页面上只标「已配置」。
         回调地址留空时下单不传 <code>notify_url</code>，改由前端轮询确认到账，功能不受影响。
@@ -56,27 +63,22 @@ const AdminSettingsPay = (() => {
     </div>`;
   }
 
-  /** HTML 转义：用 common.js 的 App.esc（2026-12-07 重复代码自查：
-      此处原有一份手写实现，语义与 App.esc 相同——null/undefined 都归空串） */
-  const esc = App.esc;
-
-  /** 绑定保存事件 */
-  function mount(view) {
-    const btn = view.querySelector('#pay-save');
+  /** 绑定保存事件（root 默认为整页，传容器时只在该容器内找） */
+  function mount(root) {
+    const scope = root || document;
+    const btn = scope.querySelector('#pay-save');
     if (!btn) return;
     btn.addEventListener('click', async () => {
       const body = {};
-      view.querySelectorAll('input[name^="pay_"]').forEach(el => {
+      scope.querySelectorAll('input[name^="pay_"]').forEach(el => {
         // 密钥留空 = 保持原值，不提交（提交空串后端也当保持，但少传更清晰）
         if (el.name === 'pay_api_key' && el.value === '') return;
         body[el.name] = el.value;
       });
       try {
         // method/body/csrf 三个都不能省：
-        //   method: 'POST' —— Api.call 的默认方法是 GET（见 api.js 的
-        //     request 默认值），而 pay_set 在 adminHandlers 里没登记 ro，
+        //   method: 'POST' —— Api.call 的默认方法是 GET，而 pay_set 没登记 ro，
         //     requireWriteMethodRO 会直接回 405「该接口仅支持 POST」。
-        //     这就是「点保存提示仅支持 POST」的那个 bug（2026-12-03）。
         //   body —— 参数必须走请求体，拼进 URL 会被当查询串且无法承载空串。
         //   csrf —— 写路由必须带 CSRF 头，否则 403。
         await Api.call('/api/admin.php?route=pay_set', {

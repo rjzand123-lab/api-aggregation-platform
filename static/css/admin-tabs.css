@@ -1,0 +1,64 @@
+/* ============================================================
+   管理后台 · 页内标签栏（admin-tabs.css）
+   职责：一页里承载多个业务块时的顶部标签（订单页：订单/退款/支付配置）。
+
+   ## 为什么做成标签而不是继续堆长页面
+
+   2026-12-08 需求：「有一些可以合并进同一个里面，有一些可以从系统设置里面拿出来」。
+   支付配置、额度包口径、日志保留期原本都在系统设置页，与它所在的业务
+   （订单 / 商品 / 日志）分开，改一个商户号要跑去设置页找。
+
+   合并进业务页后不能简单追加——那样每页都会变成两三屏的长滚动。
+   标签把「同一件事的不同侧面」叠在一层里：默认只显示第一个，点开才看其余。
+
+   ## 为什么不用 .dx-tabs（概览页那套）
+
+   那套是 inline-flex 小按钮组，用于切换图表维度，视觉上刻意轻；
+   这里承载的是整块业务内容，需要更明确的分区感与触控面积。
+   ============================================================ */
+
+.atabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  margin: 0 0 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--bg-2);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.atabs::-webkit-scrollbar { display: none; }
+
+.atab {
+  flex: 0 0 auto;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: var(--fs-1, 12px);
+  line-height: 1;
+  padding: 9px 16px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color .15s, background .15s;
+}
+.atab:hover { color: var(--ink); background: rgba(127, 127, 127, .07); }
+.atab.is-on {
+  color: var(--ink);
+  background: var(--bg-1, #fff);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+  font-weight: 600;
+}
+
+/* 未选中面板整体隐藏。用 hidden 属性而不是 display:none 内联样式：
+   前者能被无障碍工具正确识别为不可见，也不会被误当成「有内容但被折叠」。 */
+.apanel[hidden] { display: none; }
+
+@media (max-width: 640px) {
+  .atabs { gap: 0; padding: 3px; }
+  .atab { padding: 8px 12px; font-size: var(--fs-1, 12px); }
+}
