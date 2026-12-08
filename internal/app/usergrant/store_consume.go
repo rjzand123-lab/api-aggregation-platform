@@ -15,7 +15,7 @@ package usergrant
 // 与 AddUsed 的关系：AddUsed 是它的「不限档位」快捷方式，保留原签名
 // 以免动到 20+ 处既有调用点；计费链路走本函数。
 func (s *Store) AddUsedTier(userID int, tokens int64, tier int) error {
-	_, err := s.ConsumeTier(userID, tokens, tier)
+	_, err := s.ConsumeTierOut(userID, tokens, tier, 0)
 	return err
 }
 
@@ -80,6 +80,8 @@ type ConsumeResult struct {
 // 为什么不用「先 UPDATE 再看 RowsAffected 重试」的乐观方案：重试要重算
 // 剩余量，而剩余量依赖本轮已扣的结果，循环里容易把同一份量记两次。
 // 行锁让「读—算—写」变成一个整体，逻辑只有一份。
+// 峰时标记由计费链路显式传入（见 peak_cap.go）：本函数保留不带峰时的
+// 快捷入口，供「管理员手工校正」这类不涉及真实调用的场景使用。
 func (s *Store) ConsumeTier(userID int, tokens int64, tier int) (ConsumeResult, error) {
 	return s.ConsumeTierOut(userID, tokens, tier, 0)
 }

@@ -42,7 +42,19 @@ import (
 //	① 事务内 SELECT ... FOR UPDATE 锁住该用户全部批次行
 //	② 用**锁住的行**重新做档位过滤与 FIFO 分配（不信缓存）
 //	③ 写入带上限条件并检查影响行数，作为行锁之外的第二道闸
+// ## 两个入口（2026-12-08 加峰时后）
+//
+//	ConsumeTierOut     不区分峰谷（管理员手工校正、迁移脚本等）
+//	ConsumeTierOutPeak 由计费链路调用，显式告知「此刻是否峰时」
+//
+// 保留无峰时入口而不是把 peak 塞进原签名：扣减有 20+ 处调用点与 20 个测试，
+// 一次性改签名会把「不涉及峰时的调用」也拖进来，反而增加改错面。
 func (s *Store) ConsumeTierOut(userID int, tokens int64, tier int, out int64) (ConsumeResult, error) {
+	return s.ConsumeTierOutPeak(userID, tokens, tier, out, false)
+}
+
+// ConsumeTierOutPeak 同 ConsumeTierOut，但按 peak 执行均衡版的峰时上限
+func (s *Store) ConsumeTierOutPeak(userID int, tokens int64, tier int, out int64, peak bool) (ConsumeResult, error) {
 	res := ConsumeResult{}
 	if s.DB == nil || userID <= 0 || tokens <= 0 {
 		return res, nil
@@ -98,6 +110,12 @@ func (s *Store) ConsumeTierOut(userID int, tokens int64, tier int, out int64) (C
 					take = rem
 				}
 			}
+			// 峰时上限（2026-12-08）：均衡版包在峰时最多贡献一半额度。
+			// 夹到 0 时本批跳过，剩余量自然落到后面的批次（见 peak_cap.go）。
+			take = peakClamp(g, take, peak)
+			if take <= 0 {
+				continue
+			}
 			// 输出按「本次调用里输出的占比」摊到这一批：同一份用量被拆到
 			// 多个批次时各批必须围绕同一个总量分配，逐批各自全量记一次
 			// 会让输出总量凭空翻几倍（防护判据随之虚高，正常用户被误停）。
@@ -137,6 +155,12 @@ func (s *Store) ConsumeTierOut(userID int, tokens int64, tier int, out int64) (C
 			// 不回写就会一直拿扣减前的数判断，永远差一次调用才停。
 			g.TokenUsed += take
 			g.TokenUsedOut += outTake
+			// 峰时用量必须与额度在同一个事务里记账：分成两个事务，
+			// 崩溃在中间会出现「额度扣了、峰时没记」——于是这份包的峰时
+			// 上限被无限次重置，约束彻底失效且无日志可查。
+			if peak {
+				addPeakUsed(tx, g, take)
+			}
 			jp, js, gerr := s.guardPause(tx, g, now)
 			if gerr != nil {
 				return gerr

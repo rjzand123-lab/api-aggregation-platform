@@ -38,11 +38,11 @@ const Theme = (() => {
       const s = document.createElement('script');
       s.src = '/static/js/user-notice-bell.js';
       s.onload = () => {
-        if (debugOn()) console.info('[notice] 铃铛脚本已加载，NoticeBell =', typeof window.NoticeBell);
+        if (debugOn()) diag('铃铛脚本已加载，NoticeBell = ' + typeof window.NoticeBell);
         if (window.NoticeBell) window.NoticeBell.boot();
       };
       // 失败不能完全静默：权限 600 导致 404 时页面什么都不显示、也看不到报错，排查成本极高。
-      s.onerror = () => { if (debugOn()) console.error('[notice] 铃铛脚本加载失败：', s.src); };
+      s.onerror = () => { if (debugOn()) diag('铃铛脚本加载失败：' + s.src); };
       document.body.appendChild(s);
     };
     inject();
@@ -107,9 +107,23 @@ const Theme = (() => {
   }
 
   /** 诊断开关（2026-12-06）：根因是文件权限 600 致脚本 404 且被 onerror 静默吞掉。
-      打开：控制台 localStorage.setItem('apigw-notice-debug','1'); reload() */
+      打开：控制台 localStorage.setItem('apigw-notice-debug','1'); reload()
+
+      ## 2026-12-08：诊断信息不再写 console（需求原话「F12 之后不要显示
+      [notice] bootAll…」）
+
+      这些东西（bootAll / 铃铛脚本已加载 / boot；host=）本来就是给我们自己
+      排查用的，写进 F12 只会让真正的报错淹在一堆 [notice] 里。现在改成
+      写进 window.__noticeLog 数组：需要时在控制台敲 __noticeLog 就能看到，
+      而控制台默认一条都不输出。 */
   function debugOn() {
     try { return localStorage.getItem('apigw-notice-debug') === '1'; } catch (e) { return false; }
+  }
+
+  /** 诊断信息入内存队列，不写 console（见 debugOn 的说明） */
+  function diag(msg, extra) {
+    if (!window.__noticeLog) window.__noticeLog = [];
+    window.__noticeLog.push([msg, extra === undefined ? '' : extra]);
   }
 
   /**
@@ -125,7 +139,8 @@ const Theme = (() => {
   function bootAll() {
     window.__noticeDebug = debugOn();
     if (window.__noticeDebug) {
-      console.info('[notice] bootAll；maintop-right =', !!document.querySelector('.maintop-right'), '用户端 =', isUserSide());
+      diag('bootAll；maintop-right = ' + !!document.querySelector('.maintop-right')
+        + ' 用户端 = ' + isUserSide());
     }
     // 外观（主题 + 配色）委托 ThemeSkin；它缺失时（脚本没加载）页面仍能用内联脚本回放的主题
     if (skin) skin.boot();

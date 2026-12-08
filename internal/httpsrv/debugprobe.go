@@ -109,6 +109,22 @@ func (l *logicProbeBody) Write(b []byte) (int, error) {
 	return l.ResponseWriter.Write(b)
 }
 
+// IsAdminResponse 透传「本次响应来自管理端」标记。
+//
+// **缺这个方法时调试模式反而是「残缺」的**（2026-12-08 修）：debugProbeWrap
+// 只在调试开启时把 w 包成 logicProbeBody，而 apiErr 靠类型断言
+// adminMarker 判断「要不要附 debug:{at,stack}」。内嵌的 http.ResponseWriter
+// 是接口，只提升接口上声明的方法，IsAdminResponse 不会自动继承 ——
+// 于是恰好「调试开着」的时候断言失败，管理员触发的 5xx 反而拿不到
+// 文件:行号与堆栈。用户看到的就是「开了调试但内容不全」。
+func (l *logicProbeBody) IsAdminResponse() bool {
+	type adminMarker interface{ IsAdminResponse() bool }
+	if m, ok := l.ResponseWriter.(adminMarker); ok {
+		return m.IsAdminResponse()
+	}
+	return false
+}
+
 // Flush 实现 http.Flusher（流式响应必须，否则 SSE 会挂）
 func (l *logicProbeBody) Flush() {
 	if f, ok := l.ResponseWriter.(http.Flusher); ok {

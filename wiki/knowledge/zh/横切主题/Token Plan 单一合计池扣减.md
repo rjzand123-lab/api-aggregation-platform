@@ -252,3 +252,14 @@ token 个数口径 0.50%、金额加权 24.02%，**差 48 倍，少收 97.9% 应
 - 2026-12-07（看板双口径 + 残留清理）：管理端「今日各用户用量」恢复两个数——\`tok\`（prompt+completion，用户实际发了多少）与 \`billed\`（乘跨模型倍率后额度实扣多少）。全部调锚模型时两者相等（线上当前 100% deepseek-flash，实测 uid=3/22 完全一致）；调贵模型时 billed > tok。billed 读 \`usage_daily_model\` 逐模型取倍率（\`dashBilledByUser\`，internal/httpsrv/admindashboard_part2.go），因为 \`usage_daily\` 没有模型维度、还原不了倍率。同时清理了描述旧「缓存/10」口径的过时注释。
 - 2026-12-07（定稿）：**取消缓存 1/10 折扣**。`tokenPlanCacheDivisor` 10→1、`planBillPerRaw()` 0.163→1、前端 `CACHE_DIV` 10→1；存量数据由 `migrate_tokenunit.go` 换算。本卡「现在怎么跑」「token_limit 标定」「两个量纲」三节按新口径重写。
 - 2026-12-07：`internal/app/billing_tokens.go`（新增）/`billing_unit.go`/`planmultiplier_parts.go` —— 用量拆分与计费 token 合成收敛为 `SplitUsage`+`PlanTokens` 唯一实现（审查 #1），锚模型口径逐 token 不变（sweep 测试钉住）；本卡结论已按代码复核。
+
+## 2026-12-08 补充：峰时上限（第二道成本闸）
+
+合计池路径新增 `ConsumeTierOutPeak`；分项路径新增 `ConsumePartsPeak`。
+两者都保留原签名（内部转调），所以 20+ 处既有调用点无需改动。
+
+峰时上限只对备注标了「峰谷各半版」的包生效：峰时最多贡献本份额度的一半，
+谷时不受额外限制，总量仍受 `token_limit` 约束。`token_used_peak` 与额度
+**同事务**记账，否则崩溃在中间会让上限被无限次重置且无日志可查。
+
+夹到 0 时本批跳过而不是拒绝请求——「额度耗尽不阻断请求」的口径不变。

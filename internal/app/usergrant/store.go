@@ -99,11 +99,15 @@ func (s *Store) GetSet(userID int) *GrantSet {
 	// 从而被 HasParts 判成历史包 → 按单列口径扣，扣减速度瞬间差 5 倍。
 	// 暂停六列必须一起读：漏读会让一份被暂停的包在缓存/展示层显示成
 	// 「生效中」，用户点开额度页看到的仍是满额度，而请求一直被拒。
+	// token_used_peak 同样必须一起读（2026-12-08）：漏读会让均衡版的峰时
+	// 已用量恒为 0，于是「峰时只能用一半」的约束永远不生效——而且不报错，
+	// 表现为「配了也不管用」。
 	rows, err := s.DB.Query(
 		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, kind, remark,
 		        token_limit_hit, token_limit_miss, token_limit_out,
 		        token_used_hit, token_used_miss, token_used_out,
-		        pause_state, pause_at, pause_reason, pause_base_out, suspicious, suspicious_at
+		        pause_state, pause_at, pause_reason, pause_base_out, suspicious, suspicious_at,
+		        token_used_peak
 		 FROM user_extra_grant_batches WHERE user_id = ? ORDER BY id ASC`, userID)
 	if err != nil {
 		// 查库失败按「无额度」处理：出错方向永远是「少放行」，
@@ -191,6 +195,9 @@ func grantFromRow(row map[string]any) *Grant {
 		PauseBaseOut: asInt64(row["pause_base_out"]),
 		Suspicious:   asInt(row["suspicious"]) == 1,
 		SuspiciousAt: asString(row["suspicious_at"]),
+		// 峰时已用（列缺失时 asInt64 返回 0 = 从未在峰时用过，
+		// 方向安全：迁移未跑完的窗口里约束不生效，而不是把额度全锁死）
+		TokenUsedPeak: asInt64(row["token_used_peak"]),
 	}
 	if v := row["expire_at"]; v != nil {
 		g.ExpireAt = asString(v)

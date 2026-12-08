@@ -3,7 +3,6 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>我的订单 - API聚合网站</title>
 <script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
@@ -52,9 +51,9 @@
 <script src="/static/js/common.js?v=3521d04c"></script>
 <script src="/static/js/common-modal.js?v=b25e1ece"></script>
 <script src="/static/js/theme-skin.js?v=d285725f"></script>
-<script src="/static/js/common-theme.js?v=d2810081"></script>
+<script src="/static/js/common-theme.js?v=90c84c15"></script>
 <script src="/static/js/api.js?v=8c600cbe"></script>
-<script src="/static/js/user-common.js?v=e6b09b9b"></script>
+<script src="/static/js/user-common.js?v=235bc26a"></script>
 <!-- WalletCtx 必须最先：下面的模块在顶层立即解构它（T / money），
      晚一步就整块抛 TypeError 且 window 上什么都不注册。 -->
 <script src="/static/js/user-wallet-ctx.js?v=4c7b4ad3"></script>
@@ -78,7 +77,7 @@
      的只读弹窗；PayRefundNote 负责把两者接进支付方式弹窗。
      顺序不可换：notice 在顶层读 RefundRules.VERSION（拿不到就整块抛错），
      refund-note 必须早于 user-pay-method.js（后者拼弹窗时要读它）。 -->
-<script src="/static/js/user-refund-rules.js?v=8441f880"></script>
+<script src="/static/js/user-refund-rules.js?v=6ed6bbef"></script>
 <script src="/static/js/user-shop-notice.js?v=48704213"></script>
 <script src="/static/js/user-pay-refund-note.js?v=d41e8474"></script>
 <!-- 续付同样要选支付方式（扫码 / 拉起 App）：app_type 是下单参数，

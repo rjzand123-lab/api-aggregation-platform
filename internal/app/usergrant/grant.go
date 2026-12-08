@@ -177,7 +177,21 @@ type Grant struct {
 	PauseBaseOut int64  // 输出基线：恢复时抬到当时的 token_used_out
 	Suspicious   bool   // 是否曾达到 0.6%（恢复时一并清除）
 	SuspiciousAt string // 首次标记可疑的时刻
+	// ---------------------------------------------------------------- 峰时用量
+	//
+	// 只对「峰谷各半版」生效（见 PeakCapped / peak_cap.go）：
+	//
+	//	峰时用量 <= 本份额度 × 50%
+	//	谷时用量不受限，但总量仍受 token_limit 约束
+	//
+	// 为什么这条约束必须存在：均衡版的卖价是按「峰谷各半」的成本标定的
+	// （PlanBaseUnitBalanced 0.1335）。若用户全在峰时跑，同一份额度的上游
+	// 成本比标定时高 2 倍——包卖 10 元、成本 20 元，卖得越多亏得越多。
+	// 全峰版（PlanBaseUnit 0.1644）没有这个约束，因为它本来就按全峰定价。
+	TokenUsedPeak int64
 }
+
+
 
 // IsPaid 本份额度是否为付费包（空 Kind 按赠送处理，与列默认值一致）
 func (g *Grant) IsPaid() bool {

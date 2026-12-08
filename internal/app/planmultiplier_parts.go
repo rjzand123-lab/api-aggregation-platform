@@ -104,7 +104,8 @@ func (a *App) grantConsumePartsResult(userID int, u usergrant.PartUsage,
 		res.Leftover = total
 		return res, nil
 	}
-	return a.grantStore().ConsumeParts(userID, u, m, singleNeed, tier)
+	// 峰时标记由本层按当前时刻算，理由见 grantbridge_consume.go 同名注释
+	return a.grantStore().ConsumePartsPeak(userID, u, m, singleNeed, tier, a.BillingIsPeak(nil))
 }
 
 // consumeTokenPlanParts 分项模式下一次调用的扣减（含未覆盖部分结算）

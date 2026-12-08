@@ -143,9 +143,12 @@ window.NoticeBell = (() => {
     if (!(ev.target.closest && ev.target.closest('.nb-panel'))) closePanel();
   }
 
-  /** 调试日志：只在打开诊断时输出 */
+  /** 调试日志：只在打开诊断时记入 window.__noticeLog，**不写 console**
+      （2026-12-08 需求：F12 里不要出现 [notice] 这些行） */
   function dbg(msg, extra) {
-    if (window.__noticeDebug) console.info('[notice] ' + msg, extra === undefined ? '' : extra);
+    if (!window.__noticeDebug) return;
+    if (!window.__noticeLog) window.__noticeLog = [];
+    window.__noticeLog.push(['[notice] ' + msg, extra === undefined ? '' : extra]);
   }
 
   /** 拉数据（失败在调试模式下暴露，否则「空列表」无从判断原因） */
@@ -157,13 +160,13 @@ window.NoticeBell = (() => {
         unread = (d && typeof d.unread === 'number') ? d.unread : 0;
         paintBadge();
       })
-      .catch(e => { if (window.__noticeDebug) console.error('[notice] 拉取失败', e); });
+      .catch(e => { dbg('拉取失败', e && e.message ? e.message : e); });
   }
 
   /** 注入铃铛按钮（插在主题切换按钮前） */
   function boot() {
     const host = document.querySelector('.maintop-right');
-    if (window.__noticeDebug) console.info('[notice] boot；host=', !!host);
+    dbg('boot；host=' + !!host);
     if (!host || document.getElementById('notice-bell')) return;
     const btn = document.createElement('button');
     btn.type = 'button';

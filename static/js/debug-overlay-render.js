@@ -51,8 +51,19 @@ window.DbgOverlayRender = (function () {
     // 逻辑错误（LOGIC）单独成组并排在前面：
     // 这类「200 但功能没生效」的故障最隐蔽，也是最容易让人误以为
     // 「功能就是没有」的原因，所以优先展示。
-    var logicErrors = st.serverErrors.filter(function (e) { return e.level === 'LOGIC'; });
-    var realErrors = st.serverErrors.filter(function (e) { return e.level !== 'LOGIC'; });
+    // 前端 JS 报错：本页内存里的 + 服务端留存的（action 以 js: 开头，
+    // 见 debug-overlay.js 的 reportError 与后端 debuglog_client.go）。
+    // 合并展示的理由：用户刷新页面后本页内存清空，但服务端还留着——
+    // 分开两个区会让人以为「刷新后报错就没了」。
+    var jsRemote = st.serverErrors.filter(function (e) {
+      return typeof e.action === 'string' && e.action.indexOf('js:') === 0;
+    });
+    var logicErrors = st.serverErrors.filter(function (e) {
+      return e.level === 'LOGIC' && !(typeof e.action === 'string' && e.action.indexOf('js:') === 0);
+    });
+    var realErrors = st.serverErrors.filter(function (e) {
+      return e.level !== 'LOGIC' && !(typeof e.action === 'string' && e.action.indexOf('js:') === 0);
+    });
     if (logicErrors.length) {
       html += '<div class="dbg-sec">逻辑异常（接口成功但功能未生效，' + logicErrors.length + '）</div>';
       logicErrors.forEach(function (e) { html += renderItem(e, false); });
@@ -70,9 +81,12 @@ window.DbgOverlayRender = (function () {
         byScreen[k].forEach(function (e) { html += renderItem(e, false); });
       });
     }
-    if (st.localErrors.length) {
-      html += '<div class="dbg-sec">前端 JS 报错（' + st.localErrors.length + '）</div>';
+    var jsTotal = st.localErrors.length + jsRemote.length;
+    if (jsTotal) {
+      html += '<div class="dbg-sec">前端 JS 报错（' + jsTotal + '）</div>';
       st.localErrors.forEach(function (e) { html += renderItem(e, true); });
+      // 服务端留存的排在本页实时的后面：同一页里两边可能都有，先看刚发生的
+      jsRemote.forEach(function (e) { html += renderItem(e, true); });
     }
     if (!html) {
       html = '<div class="dbg-empty">' +

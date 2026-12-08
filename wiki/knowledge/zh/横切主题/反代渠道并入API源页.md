@@ -118,3 +118,15 @@ map（`accounts` / `credits_sum` / `model_rows` / `account_supported` 等）。
 - 2026-12-07（信息量补回）：**已修正**——初版「主表不摆反代列」的结论被推翻，
   主表加回「账号」「积分」两列（普通源显示「—」），并恢复顶部汇总条与
   一键续期入口；详见上面「主表为什么又摆回了」一节。
+
+## 2026-12-08 修复：编辑反代源时凭据被合并投影抹掉
+
+现象：管理员点开反代源、什么都不改、点保存 → 提示「至少填写一个账号凭据」。
+
+根因：`adminSourcesList` 先用 `sourceKeys()` 填好含明文的 `keys`，随后
+`for k, v := range s.relaySourceItem(...)` 把整份投影盖上去——而那份投影的
+`keys` 按安全约定**不含 `key_value`**（只有 id/note/account/enabled/credits/checkin）。
+于是弹窗里每行输入框都是空白，提交时 `keys.length === 0`。
+
+修法：合并前先把完整凭据取出来，合并后原样放回。不改成「让 relaySourceItem
+也返回明文」——那份投影还被 `relay_sources` 用，它的注释明确承诺不含完整凭据。

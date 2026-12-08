@@ -167,6 +167,16 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// 内容安全检测（2026-12-08）—— 与 /v1/chat/completions 同一条闸门。
+	//
+	// **必须在这个端点上也挂**：三条数据面入口（chat / responses / messages）
+	// 走的是各自独立的选源与预处理函数，只挂一条的话，换个端点就能绕过检测。
+	// 用 chatBody（协议转换后）而不是原始 body：ModerationText 认的是
+	// messages 结构，Anthropic 的 content 分块在转换后才是统一形状。
+	if s.moderationCheck(w, r, chatBody, src, c, tierOfSrc(src)) {
+		return
+	}
+
 	upBody, ok := s.anthropicPrepare(w, chatBody, src, model, c)
 	if !ok {
 		return

@@ -127,6 +127,9 @@ func (s *Server) staticHandler() http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		// 与 securityHeaders 同一条策略（见 server_part3.go 的说明）：
+		// 页面里的 <meta> frame-ancestors 会被浏览器忽略，改为响应头下发。
+		h.Set("Content-Security-Policy", "frame-ancestors 'self'")
 
 		// 缓存策略（2026-11-24 补）。
 		//

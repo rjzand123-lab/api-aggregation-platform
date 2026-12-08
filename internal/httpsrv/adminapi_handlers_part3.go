@@ -36,6 +36,9 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"cdn_settings":           {h: (*Server).adminSettingsExt, ro: true},
 	"cdn_set":                {h: (*Server).adminSettingsExt},
 	"debug_clear_log":        {h: (*Server).adminSettingsExt},
+	// 前端 JS 报错落盘（2026-12-08）：调试浮层里的「前端 JS 报错」刷新即丢，
+	// 这条路由让它进 debug.log，刷新/换页/换设备后仍能查。见 debuglog_client.go。
+	"debug_report": {h: adminDebugReportHandler},
 	"debug_log":              {h: (*Server).adminSettingsExt, ro: true},
 	"log_retention_settings": {h: (*Server).adminSettingsExt, ro: true},
 	"log_retention_set":      {h: (*Server).adminSettingsExt},
@@ -50,6 +53,14 @@ var adminHandlersPart3 = map[string]adminRoute{
 	// settings 只读（含累计分歧计数），set 写入 0/1。
 	"part_exhaust_settings": {h: (*Server).adminSettingsExt, ro: true},
 	"part_exhaust_set":      {h: (*Server).adminSettingsExt},
+
+	// —— 内容安全检测（2026-12-08）——
+	// 人机恋 / 破甲 / 用 AI 做违法的事，在**发上游之前**同步判定。
+	// 范围可全站，也可细化到「某个源的某个档位的某个账号」（见 app/moderation.go）。
+	// settings/records 只读；set 是写操作（POST + CSRF）。
+	"moderation_settings": {h: adminModerationHandler, ro: true},
+	"moderation_set":      {h: adminModerationHandler},
+	"moderation_records":  {h: adminModerationHandler, ro: true},
 
 	// —— 商品 ——
 	// products_list 只读；其余三条是写操作（不登记 ro）。

@@ -60,6 +60,12 @@ func (a *App) GrantConsumeTierResult(userID int, tokens int64, tier int) (usergr
 //
 // 量纲与 tokens 相同（已乘跨模型倍率的额度 token），见
 // usergrant.ConsumeTierOut 的注释。
+// ## 峰时标记（2026-12-08）
+//
+// peak 由本函数按**当前时刻**算（BillingIsPeak(nil)），不要求调用方传：
+// 计费链路有七八处调用点，让每处都记得传峰时标记，漏一处就是「那个入口
+// 的均衡版包不受峰时限制」——而这种漏法不会报错，只会让成本假设悄悄失效。
+// 判定时刻与计价时刻用同一个 BillingIsPeak，两者不会分叉。
 func (a *App) GrantConsumeTierOut(userID int, tokens int64, tier int, out int64) (usergrant.ConsumeResult, error) {
 	var res usergrant.ConsumeResult
 	if userID <= 0 || tokens <= 0 {
@@ -70,7 +76,7 @@ func (a *App) GrantConsumeTierOut(userID int, tokens int64, tier int, out int64)
 		res.Leftover = tokens
 		return res, nil
 	}
-	return a.grantStore().ConsumeTierOut(userID, tokens, tier, out)
+	return a.grantStore().ConsumeTierOutPeak(userID, tokens, tier, out, a.BillingIsPeak(nil))
 }
 
 // GrantResumeBatch 恢复一份被自动暂停的额度（管理员核实后调用）

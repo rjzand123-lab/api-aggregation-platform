@@ -18,6 +18,14 @@ window.UserShopPanel = (() => {
   const S = window.UserShop;
   // W = WalletCtx：余额用它 money（接受元），与 S.money（分→元）区分
   const W = window.WalletCtx;
+  // Q = ShopQuota（user-shop-quota.js 导出）。
+  //
+  // 2026-12-08 修「页面渲染出错：Q is not defined」：本文件在 panelHTML 的
+  // 同价排序里用了 Q.isBalanced，但从未声明过 Q —— 只在注释里说「用
+  // Q.isBalanced」。整块在第一次渲染时就抛 ReferenceError，表现为购买页
+  // 只剩一句「加载中…」。声明放在模块顶层（与 S/W 同处），并保留下方
+  // 调用点的空值判断：脚本顺序错时只是排序退化，不再整页崩。
+  const Q = window.ShopQuota || null;
 
   /** 余额条：balance 本身是元，不能用 S.money（分→元），price_fen 才是分 */
   function balanceHTML(bal) {
@@ -98,8 +106,8 @@ window.UserShopPanel = (() => {
       .sort((a, b) => {
         const d = (+a.price_fen || 0) - (+b.price_fen || 0);
         if (d !== 0) return d;
-        const av = Q.isBalanced(a) ? 1 : 0;
-        const bv = Q.isBalanced(b) ? 1 : 0;
+        const av = (Q && Q.isBalanced(a)) ? 1 : 0;
+        const bv = (Q && Q.isBalanced(b)) ? 1 : 0;
         return av - bv;
       });
     const body = items.length
@@ -127,16 +135,23 @@ window.UserShopPanel = (() => {
       + relook
       + refundLink
       + body
+      // 自定义额度包（2026-12-08 位置调整，需求原话：「把自定义额度包移动到
+      // 具体额度包下方而不是对比表下方」）。
+      //
+      // 原来它排在对照图与说明卡之后，也就是整页最底部——用户要先读完
+      // 三大块说明才看得到「自己填金额」。现在紧跟商品卡网格：先看到这一档
+      // 有哪些包、各给多少量，紧接着就是「不满意就自己填」的入口。
+      // 变量表/对照图/说明卡仍然在后面，它们是解释，不是购买动作。
+      + customQuotaHTML(curTab)
       // 变量表（2026-12-08）：需求方要求「把每个数据是多少、为什么是这个
       // 数据放到购买页，并告知变量是谁，让别人不懂的可以直接复制问 AI」。
-      // 位置在商品网格**下方**、自定义包与说明卡**上方**：先看到价格与
-      // 额度，紧接着就能查到那两个数各自是哪个变量算出来的。
+      // 位置在自定义额度包**之后**、对照图与说明卡之前：买不买已经定了，
+      // 接下来才是「这两个数各自是哪个变量算出来的」。
       + varsHTML(curTab, items)
       // 对照图（2026-12-08）：需求方要求「出个对照图」——同样的钱买包
       // 能跑多少 vs 官方全峰价能跑多少。放在变量表之后：先看懂单价
       // 怎么来的，再看这个单价换来多少量。
       + chartHTML(curTab, items)
-      + customQuotaHTML(curTab)
       + note
       + '</div>';
   }

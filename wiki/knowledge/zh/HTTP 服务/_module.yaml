@@ -35,3 +35,11 @@ related_to:
 # 2026-12-07 复核（界面字号档位批）：server.go 只加一行 mux 注册 mux.HandleFunc("/ui-scale.css", ...)
 # （必须在 "/" 静态托管之前，否则被 staticHandler 接走回 404）；同批新增 internal/httpsrv/ui-scale.go
 # （档位表 + CSS 生成）与 internal/httpsrv/adminsettings-ui.go（设置读写）。模块边界与依赖未变。
+
+# 2026-12-08 备注
+# 本模块新增两个文件：
+#   internal/httpsrv/moderation_gate.go   内容安全检测闸门（选源后、预处理前）
+#   internal/httpsrv/moderation_admin.go  检测配置与违规记录的后台接口
+#   internal/httpsrv/debuglog_client.go   前端 JS 报错落盘（debug_report）
+# 另：static.go 与 server_part3.go 的响应头新增 Content-Security-Policy:
+# frame-ancestors 'self'（页面里那条 <meta> 会被浏览器忽略，已全部删除）。

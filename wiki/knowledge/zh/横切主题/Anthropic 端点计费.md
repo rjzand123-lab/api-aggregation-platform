@@ -104,3 +104,16 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 - 2026-12-07：`internal/httpsrv/chat_part3.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-07：`internal/app/response.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-07：`internal/httpsrv/anthropicfail.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
+
+## 2026-12-08 补充：本端点也挂了内容安全检测
+
+`handleAnthropicMessages` 在 `anthropicPrepare` 之前调用
+`s.moderationCheck(w, r, chatBody, src, c, tierOfSrc(src))`。
+
+必须挂的理由：三条数据面入口（`/v1/chat/completions`、`/v1/responses`、
+`/v1/messages`）走的是各自独立的选源与预处理函数，只挂一条的话
+**换个端点就能绕过检测**。
+
+用 `chatBody`（`AnthropicToChat` 转换之后）而不是原始 body：
+`ModerationText` 认的是统一的 `messages` 结构，Anthropic 的 content 分块
+在转换后才是那个形状。计费口径本身未变。

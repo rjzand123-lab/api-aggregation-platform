@@ -117,7 +117,20 @@ window.AdminSettingsFetch = (() => {
       };
     }
 
-    return { d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep, u };
+    // 内容安全检测（2026-12-08）：配置与最近记录分开取——记录可能上千条，
+    // 它读失败不该让「配置卡」也变成空白（那会让管理员以为功能没做）。
+    let md, mdRec;
+    try { md = await Api.call('/api/admin.php?route=moderation_settings', {}, true); }
+    catch (e) {
+      md = {
+        level: 1, source_ids: [], tier_mask: 0, key_ids: [], auto_ban: 1, baseline: 1,
+        rule_count: 0, categories: [], stats: {}, block_message: '',
+      };
+    }
+    try { mdRec = await Api.call('/api/admin.php?route=moderation_records', {}, true); }
+    catch (e) { mdRec = { records: [], stats: {} }; }
+
+    return { d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep, u, md, mdRec };
   }
 
   return { load: load };

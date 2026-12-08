@@ -98,11 +98,25 @@ const AdminCommon = (() => {
     }
   }
 
+  /**
+   * 绑定顶栏「退出」按钮
+   *
+   * ## csrf: true 不能漏（2026-12-08，与用户端同一个缺陷）
+   *
+   * logout 不是只读路由，服务端会校验 X-CSRF-Token。漏了它请求就是 403，
+   * 会话不会被销毁——旧代码把错误吞掉后照样跳登录页，看起来退出了，
+   * 实际 Cookie 还有效，按后退键仍在后台里。
+   */
+  let logoutBound = false;
   function bindLogout() {
+    if (logoutBound) return;
     const btn = document.getElementById('logout-btn');
-    if (btn) btn.addEventListener('click', async ev => {
+    if (!btn) return;
+    logoutBound = true;
+    btn.addEventListener('click', async ev => {
       ev.preventDefault();
-      try { await Api.call('/api/admin.php?route=logout', { method: 'POST' }); } catch (e) {}
+      try { await Api.call('/api/admin.php?route=logout', { method: 'POST', csrf: true }); }
+      catch (e) { /* 失败也跳走，不留在一个退不掉的页面里 */ }
       window.location.href = 'login.html';
     });
   }

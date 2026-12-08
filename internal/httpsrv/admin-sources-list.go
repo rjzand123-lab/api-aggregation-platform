@@ -106,9 +106,28 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 		// 复用 relaySourceItem 而不是在 SQL 里再拼一遍：那段投影含凭据解密与
 		// 按账号聚合，是唯一的实现点（改口径只改一处）。
 		if isRelay {
+			// **凭据明文必须保住**（2026-12-08 修复「编辑反代源保存时提示
+			// 至少填写一个账号凭据」）。
+			//
+			// 根因：relaySourceItem 也返回一个 "keys"，但那是给**列表渲染**
+			// 用的投影（id/note/account/enabled/credits/checkin），按安全约定
+			// 刻意**不含 key_value**。下面这个 for 循环把它整份盖到
+			// item["keys"] 上，于是上面 sourceKeys 刚填好的明文被抹掉：
+			//
+			//   弹窗 → src.keys[].key_value 全是 undefined → 每行输入框空白
+			//   → 提交时 keys.length === 0 → 「至少填写一个账号凭据」
+			//
+			// 而管理员什么都没改，只是点开再保存。保存链路本身没问题，
+			// 坏的是「回填数据在合并投影时丢了字段」。
+			//
+			// 修法：合并前先把完整凭据取出来，合并后原样放回。不改成
+			// 「让 relaySourceItem 也返回明文」——那份投影还被 relay_sources
+			// 用，而它的注释明确承诺不含完整凭据，不该为一个调用点破例。
+			fullKeys := item["keys"]
 			for k, v := range s.relaySourceItem(row, states) {
 				item[k] = v
 			}
+			item["keys"] = fullKeys
 			// relaySourceItem 的 enabled 是布尔，本页其它列统一用 status(0/1)；
 			// 两者并存会让前端两种判定口径打架，这里显式对齐。
 			item["enabled"] = appInt(row, "status") == 1

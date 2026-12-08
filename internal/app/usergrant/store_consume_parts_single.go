@@ -42,7 +42,7 @@ import (
 // 历史包没有分项账，但三列已用仍要累加 —— 否则一份历史包被扣完之后，
 // 三项已用全是 0，展示层会显示「用了 0」，与 token_used 矛盾。
 // 摊回三项只影响展示口径，不参与任何上限判定。
-func (a *partAccum) takeSingle(tx *mydb.Tx, g *Grant, want PartUsage) error {
+func (a *partAccum) takeSingle(tx *mydb.Tx, g *Grant, want PartUsage, peak bool) error {
 	if a.singleNeed <= 0 {
 		// 没有旧口径用量可分配（调用方没传）：按分项量兜底，
 		// 避免历史包一分不扣。方向是「照常记账」而不是白送。
@@ -81,6 +81,12 @@ func (a *partAccum) takeSingle(tx *mydb.Tx, g *Grant, want PartUsage) error {
 	if take > rem {
 		take = rem
 	}
+	// 峰时上限（2026-12-08）：均衡版包在峰时最多贡献一半额度。
+	// 夹到 0 就跳过本批，剩余量留给后面的批次（见 peak_cap.go）。
+	take = peakClamp(g, take, peak)
+	if take <= 0 {
+		return nil
+	}
 	affected, _, err := tx.Exec(
 		`UPDATE user_extra_grant_batches SET token_used = token_used + ?
 		 WHERE id = ? AND token_used + ? <= token_limit`, take, g.ID, take)
@@ -111,6 +117,10 @@ func (a *partAccum) takeSingle(tx *mydb.Tx, g *Grant, want PartUsage) error {
 	g.TokenUsedHit += sHit
 	g.TokenUsedMiss += sMiss
 	g.TokenUsedOut += sOut
+	// 峰时用量与额度同事务记账（理由见 store_consume_out.go 同一处注释）
+	if peak {
+		addPeakUsed(tx, g, take)
+	}
 	return nil
 }
 

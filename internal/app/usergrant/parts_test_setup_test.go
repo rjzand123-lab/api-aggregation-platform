@@ -33,6 +33,9 @@ var partsColumns = [][2]string{
 	{"pause_base_out", "bigint(20) NOT NULL DEFAULT '0'"},
 	{"suspicious", "tinyint(1) NOT NULL DEFAULT '0'"},
 	{"suspicious_at", "datetime DEFAULT NULL"},
+	// 峰时已用（2026-12-08）：均衡版包的「峰时最多一半」约束靠它记账。
+	// 与上面六列同理——扣减路径会读写它，缺列时测试测的是迁移状态而非逻辑。
+	{"token_used_peak", "bigint(20) NOT NULL DEFAULT '0'"},
 }
 
 // ensurePartsColumns 确保上述列存在（幂等；无权限则跳过整个测试）

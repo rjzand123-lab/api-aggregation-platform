@@ -100,8 +100,18 @@ import (
 //
 //	全部被分项包覆盖 → Deducted = EquivalentTokens(want) = total → Leftover = 0
 //	全部被历史包覆盖 → oldTake = singleNeed            → Deducted = total → Leftover = 0
+// ## 两个入口（与 ConsumeTierOut / ConsumeTierOutPeak 同一理由）
+//
+//	ConsumeParts     不区分峰谷
+//	ConsumePartsPeak 计费链路调用，按 peak 执行峰时上限
 func (s *Store) ConsumeParts(userID int, u PartUsage, mult PartMultiplier,
 	singleNeed int64, tier int) (ConsumeResult, error) {
+	return s.ConsumePartsPeak(userID, u, mult, singleNeed, tier, false)
+}
+
+// ConsumePartsPeak 同 ConsumeParts，但按 peak 执行均衡版的峰时上限
+func (s *Store) ConsumePartsPeak(userID int, u PartUsage, mult PartMultiplier,
+	singleNeed int64, tier int, peak bool) (ConsumeResult, error) {
 	res := ConsumeResult{}
 	if s.DB == nil || userID <= 0 {
 		return res, nil
@@ -142,7 +152,7 @@ func (s *Store) ConsumeParts(userID int, u PartUsage, mult PartMultiplier,
 				break
 			}
 			if g.HasParts() {
-				if err := acc.takeParts(tx, g, want); err != nil {
+				if err := acc.takeParts(tx, g, want, peak); err != nil {
 					return err
 				}
 				acc.observe(g)
@@ -160,7 +170,7 @@ func (s *Store) ConsumeParts(userID int, u PartUsage, mult PartMultiplier,
 				}
 				continue
 			}
-			if err := acc.takeSingle(tx, g, want); err != nil {
+			if err := acc.takeSingle(tx, g, want, peak); err != nil {
 				return err
 			}
 			jp, js, err := s.guardPause(tx, g, now)

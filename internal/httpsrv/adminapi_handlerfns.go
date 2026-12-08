@@ -34,6 +34,18 @@ func adminMeHandler(_ *Server, w http.ResponseWriter, _ *http.Request, _ string,
 	}})
 }
 
+// adminDebugReportHandler 前端 JS 报错落盘（独立文件 debuglog_client.go）
+//
+// 签名适配：处理器本身不需要 route 与 sess，套一层即可。
+func adminDebugReportHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session) {
+	s.adminDebugReport(w, r)
+}
+
+// adminModerationHandler 内容安全检测的后台配置与记录（独立文件 moderation_admin.go）
+func adminModerationHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, _ *session) {
+	s.adminModeration(w, r, route)
+}
+
 // adminSourceRatingSetBulkHandler 批量保存源评级（独立文件 admincontrib-bulk.go）
 func adminSourceRatingSetBulkHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, sess *session) {
 	s.adminSourceRatingSetBulk(w, r, contribOperator(sess))

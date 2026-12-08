@@ -60,6 +60,20 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	bare, tier := s.App.SplitModelPrefix(rawModel)
 	isAuto := bare == "" || strings.EqualFold(bare, "auto")
 
+	// 2.5) 内容安全检测（2026-12-08）—— **必须在发上游之前**
+	//
+	// 位置刻意选在「选源之后、预处理之前」：
+	//   · 选源之后才知道这次用哪个源/档位，而检测范围可细化到
+	//     「某个源的某个档位的某个账号」（见 app.ModerationInScope）；
+	//   · 预处理会改写 body（思考翻译、上下文裁剪），而留证要的是
+	//     **用户原始提交的内容**，所以要在改写之前扫。
+	//
+	// 命中即回 403 并落盘、按配置封禁账号，本次请求不会发到上游。
+	// 未命中时只是一次本地字符串扫描（微秒级），不引入任何 IO。
+	if s.moderationCheck(w, r, body, src, c, tierOfSrc(src)) {
+		return
+	}
+
 	// 3) 预处理（协议校验 / 参数拒绝 / 思考翻译 / 上下文预算）
 	upBody, bag, qmeta, ok := s.chatPrepare(w, r, body, src, model, c, isResponses)
 	if !ok {

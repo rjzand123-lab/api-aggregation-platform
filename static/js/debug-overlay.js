@@ -143,32 +143,62 @@
   // fixed 定位：滚动时面板保持在按钮下方不动，只需在窗口尺寸变化时重算
   window.addEventListener('resize', function () { if (st.open) place(); });
 
+  // ---------------------------------------------------------- JS 报错上报
+  //
+  // 2026-12-08：原来只进本页内存，**刷新一次就全没了**，关掉页面更是什么都
+  // 不剩——「用户说点了没反应」时，前端异常是唯一线索，却查不到。现在同时
+  // POST 到 debug_report 写进服务端的 runtime/debug.log（见 debuglog_client.go），
+  // 浮层里刷新后仍能看到。
+  //
+  // 上报失败一律静默：排查工具自己不能变成新的故障源。
+  var REPORT_API = '/api/admin.php';
+
+  function reportError(e) {
+    try {
+      fetch(REPORT_API + '?route=debug_report', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: window.DbgOverlayNet.csrfHeaders(st),
+        body: JSON.stringify({
+          screen: e.screen, action: 'runtime', path: location.pathname,
+          msg: e.msg, raw: e.raw, stack: e.stack || ''
+        })
+      }).catch(function () {});
+    } catch (err) { /* 静默 */ }
+  }
+
+  function pushLocal(e) {
+    st.localErrors.unshift(e);
+    reportError(e);
+    st.render();
+  }
+
   window.addEventListener('error', function (ev) {
     if (!st.enabled) return;
-    st.localErrors.unshift({
+    pushLocal({
       time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
       level: 'ERROR',
       screen: (location.pathname.split('/').pop() || '').replace('.html', '') || 'page',
       msg: ev.message || 'JS 运行时错误',
       raw: (ev.filename || '') + ':' + (ev.lineno || '') +
         (ev.error && ev.error.stack ? '\n' + ev.error.stack : ''),
+      stack: (ev.error && ev.error.stack) || '',
       status: 500
     });
-    st.render();
   });
 
   window.addEventListener('unhandledrejection', function (ev) {
     if (!st.enabled) return;
     var reason = ev.reason;
-    st.localErrors.unshift({
+    pushLocal({
       time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
       level: 'ERROR',
       screen: (location.pathname.split('/').pop() || '').replace('.html', '') || 'page',
       msg: (reason && reason.message) ? reason.message : String(reason),
       raw: (reason && reason.stack) || '',
+      stack: (reason && reason.stack) || '',
       status: 500
     });
-    st.render();
   });
 
   window.DbgOverlayNet.primeCsrf(st);

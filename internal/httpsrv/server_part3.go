@@ -46,6 +46,20 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		// 允许同源页面被 iframe 嵌套（与 X-Frame-Options: SAMEORIGIN 同义）。
+		//
+		// 2026-12-08：各页面 head 里原本有一条
+		//   <meta http-equiv="Content-Security-Policy" content="frame-ancestors 'self'">
+		// 而浏览器**忽略 <meta> 里传递的 frame-ancestors**，控制台因此一直刷
+		// 「Content Security Policy 指令 'frame-ancestors' 通过 <meta> 元素
+		// 传递时被忽略」。那条 meta 从来就没有生效过，只是噪音；真正生效的
+		// 是上面这行 X-Frame-Options。现在把 meta 全部删掉，改由响应头给出
+		// 同一条策略——语义不变，控制台干净。
+		//
+		// 只用 frame-ancestors 而不是整条 CSP：本项目的页面大量使用内联
+		// <script>（主题回放、页面初始化），一刀切 default-src 会把它们
+		// 全禁掉，那是另一个事故。
+		h.Set("Content-Security-Policy", "frame-ancestors 'self'")
 		next.ServeHTTP(w, r)
 	})
 }

@@ -62,11 +62,20 @@ func (a *partAccum) done(want PartUsage) bool {
 // 每项独立计算「还能吃多少」：某批次输出额度只剩 10 而本轮要扣 500，
 // 就只扣 10，剩余 490 继续找后面的批次 —— 绝不因为一项不足就整批跳过，
 // 那会让「三项各自独立扣」退化成「最紧的那项决定整批能否使用」。
-func (a *partAccum) takeParts(tx *mydb.Tx, g *Grant, want PartUsage) error {
+func (a *partAccum) takeParts(tx *mydb.Tx, g *Grant, want PartUsage, peak bool) error {
 	rem := g.PartRemain()
 	tHit := minInt64(want.Hit-a.hit, rem.Hit)
 	tMiss := minInt64(want.Miss-a.miss, rem.Miss)
 	tOut := minInt64(want.Out-a.out, rem.Out)
+	if tHit <= 0 && tMiss <= 0 && tOut <= 0 {
+		return nil
+	}
+	// 峰时上限（2026-12-08）：均衡版包在峰时最多贡献一半额度。
+	//
+	// 分项包的「额度」是三项之和（mirrorLimit 的镜像），所以这里夹的是
+	// 三项总量，再按比例摊回各项——不能只夹其中一项，那会让三项各自
+	// 的上限失去意义（输出项被夹死、输入项照扣，总量仍然超）。
+	tHit, tMiss, tOut = clampPartsPeak(g, tHit, tMiss, tOut, peak)
 	if tHit <= 0 && tMiss <= 0 && tOut <= 0 {
 		return nil
 	}
@@ -106,6 +115,10 @@ func (a *partAccum) takeParts(tx *mydb.Tx, g *Grant, want PartUsage) error {
 	g.TokenUsedHit += tHit
 	g.TokenUsedMiss += tMiss
 	g.TokenUsedOut += tOut
+	// 峰时用量与额度同事务记账（理由见 store_consume_out.go 同一处注释）
+	if peak {
+		addPeakUsed(tx, g, tHit+tMiss+tOut)
+	}
 	return nil
 }
 

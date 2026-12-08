@@ -28,7 +28,7 @@
   // 已提示并返回 null，这里直接中止（与拆分前的 return 行为一致）。
   const fetched = await AdminSettingsFetch.load();
   if (!fetched) return;
-  const { d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep, u } = fetched;
+  const { d, m, n, g, rt, pl, cdn, q, rpm, lr, pay, hd, exh, rep, u, md, mdRec } = fetched;
 
   const namingRadios = AdminSettingsForms.namingRadios(n);
   const namingPreview = modeKey => AdminSettingsForms.namingPreview(n, modeKey);
@@ -89,6 +89,13 @@
         note: '分项额度包「算不算用尽」的判定口径。这是产品规则，切换前先看计数。',
         cards: [AdminSettingsExhaust.card(exh)],
       },
+      {
+        // 内容安全检测放在最后：它是合规闸门，不属于日常调参，
+        // 摆太靠前会让人误以为要天天动它。
+        id: 'g-moderation', title: '内容安全检测',
+        note: '人机恋 / 破甲 / 用 AI 做违法的事：发上游之前同步拦截，命中落盘并封禁。',
+        cards: [AdminSettingsModeration.card(md), AdminSettingsModeration.recordsCard(mdRec)],
+      },
     ])}
   `;
 
@@ -104,6 +111,8 @@
   AdminSettingsExhaust.mount(view);
   AdminSettingsHoliday.mount(view);
   AdminSettingsAccount.mount(view);
+  // 内容安全检测：保存按钮（卡片本身无状态，绑定在这里统一做）
+  AdminSettingsModeration.bind();
   // 命名模式/会话/营销/调试/载荷的表单与开关绑定
   AdminSettingsForms.bind(view, n);
   // 界面字号/行距卡片的保存（四组一次提交）已随卡片拆到 admin-settings-ui.js

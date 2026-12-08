@@ -1,0 +1,146 @@
+/* ============================================================
+   管理后台 · 系统设置 / 内容安全检测卡片（admin-settings-moderation.js）
+   职责：渲染「人机恋 / 破甲 / 用 AI 做违法的事」检测的配置卡与最近违规记录。
+   关联：需求方口径（2026-12-08）——
+     · 检测范围可全站，也可细化到「某个源的某个档位的某个账号/密钥」
+     · 默认检查「每日发放的免费额度包」和「麦块」这个上游（基线，不受 level 影响）
+     · 只有检查通过了才发上游；命中即落盘并封禁，让用户自己找管理员核实
+   后端：internal/httpsrv/moderation_admin.go（moderation_settings /
+         moderation_set / moderation_records）、internal/app/moderation*.go
+   依赖：common.js（App.esc）、api.js、admin-common.js
+   ============================================================ */
+'use strict';
+
+const AdminSettingsModeration = (() => {
+
+  const T = App.esc;
+
+  /** 档位选项：与后端 tier 位掩码一致（bit0 初级 … bit3 最高） */
+  const TIERS = [[1, '初级'], [2, '中级'], [4, '高级'], [8, '最高']];
+
+  /** 配置卡 */
+  function card(md) {
+    const mask = +md.tier_mask || 0;
+    const tierBoxes = TIERS.map(([bit, name]) =>
+      '<label style="display:inline-flex;align-items:center;gap:5px;margin:0 14px 0 0;">'
+      + '<input type="checkbox" name="tier_mask" value="' + bit + '"'
+      + (mask & bit ? ' checked' : '') + '>' + name + '</label>').join('');
+    const cats = (md.categories || []).map(c => T(c.name)).join(' / ');
+    return `
+    <div class="card">
+      <b>内容安全检测</b>
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.7;">
+        在<b>发往上游之前</b>同步检查最近 6 条消息，命中即拦下、把<b>完整请求落盘</b>并按下面的设置封禁账号。
+        检测是纯本地字符串规则（${+md.rule_count || 0} 条），不额外调用模型，毫秒级完成。
+        覆盖三类：${cats || '人机恋 / 破甲 / 用 AI 做违法的事'}。
+      </p>
+      <form id="moderation-form" style="display:grid;gap:14px;">
+        <div class="ff">
+          <select name="level">
+            <option value="0" ${+md.level === 0 ? 'selected' : ''}>0 · 关闭全站检测（基线仍然生效）</option>
+            <option value="1" ${+md.level === 1 ? 'selected' : ''}>1 · 全站：所有请求都检查</option>
+            <option value="2" ${+md.level === 2 ? 'selected' : ''}>2 · 只检查下面列出的源</option>
+            <option value="3" ${+md.level === 3 ? 'selected' : ''}>3 · 只检查下面列出的源的指定档位</option>
+          </select>
+          <label>检测范围</label>
+        </div>
+        <div class="ff">
+          <input type="text" name="source_ids" value="${T((md.source_ids || []).join(','))}" placeholder=" ">
+          <label>源 ID 列表（逗号分隔，范围 2/3 生效）</label>
+        </div>
+        <div>
+          <div style="font-size:var(--fs-1, 11px);color:var(--ink-dim);margin-bottom:6px;">
+            档位（范围 3 生效，全不勾 = 该源的四个档位都查）
+          </div>
+          <div>${tierBoxes}</div>
+        </div>
+        <div class="ff">
+          <input type="text" name="key_ids" value="${T((md.key_ids || []).join(','))}" placeholder=" ">
+          <label>上游账号 ID 列表（逗号分隔，留空 = 该源全部账号）</label>
+        </div>
+        <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center;">
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:0;">
+            <input type="checkbox" name="auto_ban" ${+md.auto_ban ? 'checked' : ''}>
+            命中即封禁账号（踢掉全部会话）
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:0;">
+            <input type="checkbox" name="baseline" ${+md.baseline ? 'checked' : ''}>
+            基线必查：每日免费额度包 + 麦块上游
+          </label>
+        </div>
+        <p class="sw-note" style="display:block;margin:0;line-height:1.7;">
+          <b>基线不受「检测范围」影响。</b>即使把它设成 0（关闭全站），只要基线开关是开的，
+          「用了每日免费额度」和「走麦块上游」的调用照样检查——这是需求方明确要求的默认行为。
+        </p>
+        <div>
+          <button class="btn primary" type="submit">保存检测设置</button>
+          <span class="muted" style="margin-left:10px;font-size:var(--fs-1, 11px);">
+            最近记录 ${+((md.stats || {}).count || 0)} 条 ·
+            拦截 ${+((md.stats || {}).blocked || 0)} ·
+            仅可疑 ${+((md.stats || {}).suspect || 0)}
+          </span>
+        </div>
+      </form>
+      <p class="sw-note" style="display:block;margin:10px 0 0;line-height:1.7;">
+        拦截文案（用户看到的就是这句）：<br>
+        <span style="color:var(--ink-dim);">${T(md.block_message || '')}</span>
+      </p>
+    </div>`;
+  }
+
+  /** 最近违规记录（只读列表，点开可看命中的规则） */
+  function recordsCard(rs) {
+    const list = (rs.records || []);
+    const rows = list.length ? list.map(r => {
+      const when = T(r.time || '');
+      const who = T(r.username || ('#' + (r.user_id || 0)));
+      const what = T((r.labels || []).join('、'));
+      const tag = r.blocked
+        ? '<span class="badge err sm">已拦截</span>'
+        : '<span class="badge warn sm">仅可疑</span>';
+      return '<tr><td>' + when + '</td><td>' + who + '</td><td>' + tag + '</td>'
+        + '<td class="mono">' + what + '</td>'
+        + '<td class="mono">' + T(r.source_name || '') + '</td>'
+        + '<td class="mono">' + T(r.model || '') + '</td>'
+        + '<td class="mono">' + T(r.payload_file || '—') + '</td></tr>';
+    }).join('') : '<tr><td colspan="7" class="empty">还没有违规记录</td></tr>';
+    return `
+    <div class="card">
+      <b>违规记录</b>
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.7;">
+        落盘位置在服务器的 <code>runtime/logs/moderation/</code>，每天一个目录，
+        一行一条 JSON，同目录下还有完整请求体文件。保留不自动清理——它是封禁与拒绝退款的证据。
+      </p>
+      <table>
+        <tr><th>时间</th><th>用户</th><th>结果</th><th>命中规则</th><th>源</th><th>模型</th><th>请求体文件</th></tr>
+        ${rows}
+      </table>
+    </div>`;
+  }
+
+  /** 保存：范围 / 白名单 / 两个开关一次提交 */
+  function bind() {
+    const form = document.getElementById('moderation-form');
+    if (!form) return;
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const f = ev.target;
+      let mask = 0;
+      f.querySelectorAll('input[name="tier_mask"]').forEach(b => { if (b.checked) mask |= +b.value; });
+      const body = {
+        level: +(f.elements.namedItem('level').value || 0),
+        source_ids: (f.elements.namedItem('source_ids').value || '').trim(),
+        key_ids: (f.elements.namedItem('key_ids').value || '').trim(),
+        tier_mask: mask,
+        auto_ban: f.elements.namedItem('auto_ban').checked ? 1 : 0,
+        baseline: f.elements.namedItem('baseline').checked ? 1 : 0,
+      };
+      try {
+        await Api.call('/api/admin.php?route=moderation_set', { method: 'POST', body, csrf: true });
+        App.flash('已保存');
+      } catch (err) { AdminCommon.apiErr(err); }
+    });
+  }
+
+  return { card, recordsCard, bind };
+})();
