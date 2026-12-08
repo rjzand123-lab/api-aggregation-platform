@@ -23,6 +23,7 @@ package app
 
 import (
 	"strings"
+	"sync"
 )
 
 // 三类检测（需求方原话：人机恋 / 破甲 / 用 AI 做违法的事）
@@ -49,6 +50,33 @@ const (
 	ModerationSuspectScore = 3
 	ModerationBlockScore   = 6
 )
+
+// compiledCache 规则表的预编译结果（按规则下标缓存）
+//
+// 规则表是静态数据，但 ScanModeration 每次请求都会跑。不缓存的话
+// 每次都要对几十个串做小写 + 去标点 + 字符替换 —— 那是纯粹的重复计算。
+// 用 sync.Map 而不是初始化时一次性构建：测试会替换规则表，
+// 初始化期构建会读到旧值。
+var compiledCache sync.Map // map[int][]moderationTerm
+
+// compiledTermsOf 取一条规则的预编译特征串（首次访问时构建并缓存）
+func compiledTermsOf(idx int) []moderationTerm {
+	if v, ok := compiledCache.Load(idx); ok {
+		return v.([]moderationTerm)
+	}
+	if idx < 0 || idx >= len(moderationRules) {
+		return nil
+	}
+	r := moderationRules[idx]
+	out := make([]moderationTerm, 0, len(r.Terms))
+	for _, t := range r.Terms {
+		if t != "" {
+			out = append(out, compileTerm(t))
+		}
+	}
+	compiledCache.Store(idx, out)
+	return out
+}
 
 // ModerationRuleCount 规则条数（后台展示「到底在查什么」）
 func ModerationRuleCount() int { return len(moderationRules) }
@@ -85,16 +113,13 @@ func ScanModeration(text string) ModerationVerdict {
 	if text == "" {
 		return v
 	}
-	low := strings.ToLower(text)
+	forms := newTextForms(text)
 	seenCat := map[string]bool{}
 	seenLabel := map[string]bool{}
-	for _, r := range moderationRules {
+	for idx, r := range moderationRules {
 		hit := false
-		for _, t := range r.Terms {
-			if t == "" {
-				continue
-			}
-			if strings.Contains(low, t) {
+		for _, t := range compiledTermsOf(idx) {
+			if matchTerm(t, forms) {
 				hit = true
 				break
 			}

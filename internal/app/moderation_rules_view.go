@@ -16,8 +16,6 @@
 // 「只说一句暧昧的话不会被封」，这比任何说明文字都直接。
 package app
 
-import "strings"
-
 // ModerationRuleView 一条规则的后台展示形态
 type ModerationRuleView struct {
 	Category string   `json:"category"`
@@ -78,14 +76,15 @@ func ModerationSelfTest(text string) map[string]any {
 	// map 让「测试能断言、前端能直接读」共用同一份形状，
 	// 不需要为它再维护一套结构体标签与转换。
 	//
-	// 与 ScanModeration 同一口径：统一小写后比较（英文词表全部小写）
-	low := strings.ToLower(text)
+	// 与 ScanModeration 完全同一套匹配器（归一化 + 词边界），
+	// 否则「自测说放行、实际请求被拦」——那比没有自测更糟。
+	forms := newTextForms(text)
 	hitList := []map[string]any{}
-	for _, r := range moderationRules {
+	for idx, r := range moderationRules {
 		matched := []string{}
-		for _, t := range r.Terms {
-			if t != "" && containsFold(low, t) {
-				matched = append(matched, t)
+		for _, t := range compiledTermsOf(idx) {
+			if matchTerm(t, forms) {
+				matched = append(matched, t.Raw)
 			}
 		}
 		if len(matched) > 0 {
