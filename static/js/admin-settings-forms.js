@@ -49,16 +49,10 @@ window.AdminSettingsForms = (() => {
    * @param {HTMLElement} host   监听 settings-save 的节点（卡片根节点）
    * @param {Function}    saver  保存函数，返回 Promise
    */
-  function wireSave(host, saver) {
-    if (!host) return;
-    host.addEventListener('settings-save', e => {
-      // layout 会收集各卡返回的 Promise，一起 allSettled
-      const p = saver();
-      if (e.detail && typeof e.detail.collect === 'function') e.detail.collect(p);
-      // 事件已有人接管，阻止继续冒泡（避免祖先节点重复收集）
-      e.stopPropagation();
-    });
-  }
+  // 「保存本组全部」的接线实现只有一份：AdminSettingsLayout.wireSave
+  // （事件约定、冒泡处理、Promise 收集都在那里，见 admin-settings-layout.js）。
+  // 本文件不再自带一份拷贝——两份实现迟早漂移。
+  const wireSave = (host, saver) => AdminSettingsLayout.wireSave(host, saver);
 
   /**
    * 绑定页面上所有表单与开关。

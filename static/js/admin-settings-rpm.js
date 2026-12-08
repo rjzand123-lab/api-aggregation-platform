@@ -60,45 +60,55 @@ const AdminSettingsRpm = (() => {
    * 后端返回形如 { rpm_level_0: 10, rpm_level_1: 50 }（只含本次提交的键）。
    * 只回填返回里有的键：没提交的键保持原样，不能拿空值覆盖。
    */
-  function applySaved(view, res) {
+  function applySaved(inputs, res) {
     if (!res || typeof res !== 'object') return;
-    view.querySelectorAll('input[name^="rpm_level_"]').forEach(el => {
+    inputs.forEach(el => {
       const v = res[el.name];
       if (typeof v === 'number' && isFinite(v)) el.value = v;
     });
   }
 
-  /** 绑定保存事件 */
+  /**
+   * 提交保存（按钮与「保存本组全部」共用这一份）
+   *
+   * 出错时**往外抛**：卡片自己的按钮负责 catch 并提示，
+   * 弹窗底部的「保存本组全部」靠 reject 统计「有几项失败」。
+   */
+  async function save(inputs) {
+    const body = {};
+    inputs.forEach(el => {
+      // 空值不提交：后端拒绝 0（0 在本处无意义），留空应表示「保持原值」，
+      // 而不是被当成一次非法写入。
+      if (el.value === '') return;
+      body[el.name] = +el.value;
+    });
+    // method/body/csrf 缺一不可：Api.call 默认 GET，而 rpm_set 未登记
+    // ro，requireWriteMethodRO 会回 405「该接口仅支持 POST」。
+    const res = await Api.call('/api/admin.php?route=rpm_set', {
+      method: 'POST', body, csrf: true,
+    });
+    // 把后端实际落库的值回填到输入框（2026-12-06 加）：
+    // 保存若因任何原因没写进去，回填能让「保存了什么」当场可见。
+    applySaved(inputs, res);
+    App.flash('已保存', 'ok');
+  }
+
+  /** 绑定保存事件（本卡按钮 + 本组一键保存） */
   function mount(view) {
     const btn = view.querySelector('#rpm-save');
     if (!btn) return;
+    // 缓存输入框引用：打开弹窗后卡片被搬出 #app-view，view.querySelectorAll
+    // 会返回空列表 → 保存变成一个空 body 的请求（2026-12-08 修）
+    const inputs = Array.from(view.querySelectorAll('input[name^="rpm_level_"]'));
     btn.addEventListener('click', async () => {
-      const body = {};
-      view.querySelectorAll('input[name^="rpm_level_"]').forEach(el => {
-        // 空值不提交：后端拒绝 0（0 在本处无意义），留空应表示「保持原值」，
-        // 而不是被当成一次非法写入。
-        if (el.value === '') return;
-        body[el.name] = +el.value;
-      });
       try {
-        // method/body/csrf 缺一不可：Api.call 默认 GET，而 rpm_set 未登记
-        // ro，requireWriteMethodRO 会回 405「该接口仅支持 POST」。
-        // 与 pay_set 同一个 bug（2026-12-03 一并修）。
-        const res = await Api.call('/api/admin.php?route=rpm_set', {
-          method: 'POST', body, csrf: true,
-        });
-        // 把后端实际落库的值回填到输入框（2026-12-06 加）。
-        //
-        // 为什么必须回填而不是只 flash「已保存」：管理员改完保存后，
-        // 关掉弹窗再打开看到的是**重新从服务端拉的值**。如果这次保存
-        // 因为任何原因没写进去，他会看到旧值却以为自己刚才改成功了——
-        // 回填能让「保存了什么」当场可见，不必等下次打开才发现不一致。
-        applySaved(view, res);
-        App.flash('已保存', 'ok');
+        await save(inputs);
       } catch (e) {
         App.flash(e.message || '保存失败', 'err');
       }
     });
+    // 2026-12-08：让「保存本组全部」也提交这张卡（此前完全没反应）
+    AdminSettingsLayout.wireSave(btn.closest('.card'), () => save(inputs));
   }
 
   return { card, mount };

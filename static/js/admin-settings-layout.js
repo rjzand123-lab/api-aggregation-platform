@@ -103,7 +103,7 @@ const AdminSettingsLayout = (() => {
     const close = App.modal(
       `<div class="modal">
          <h3>${App.esc(tileTitle(btn))}</h3>
-         <p class="modal-sub">改动后按各项自己的「保存」按钮生效，也可以直接点下方「保存本组全部」。</p>
+         <p class="modal-sub">改完直接点下方「保存本组全部」即可一次性提交本组所有项；各项自己的「保存」按钮也可以单独提交。</p>
          <div class="settings-modal-slot"></div>
          <div class="modal-actions">
            <button type="button" class="btn ghost" data-close>关闭</button>
@@ -137,8 +137,25 @@ const AdminSettingsLayout = (() => {
           }
         });
         if (!pending.length) {
+          // 兜底（2026-12-08）：本组没有任何卡片声明「可被一键保存」时，
+          // 改为逐个点击卡片自带的保存按钮。
+          //
+          // 为什么需要：卡片各自有一个内置保存按钮，但只有部分卡片监听了
+          // settings-save。漏接的那几张（每分钟限速、修改密码…）会让用户
+          // 觉得「整个弹窗的保存按钮没反应」——他点了底部按钮，页面毫无变化。
+          // 显式接线仍是正途（见 wireSave），这里保证「漏接也不会静默失效」。
+          const itemBtns = [];
+          nodes.forEach(n => n.querySelectorAll('button[id$="-save"],button[data-item-save]')
+            .forEach(b => itemBtns.push(b)));
           saveAll.disabled = false;
-          App.flash('本组没有需要手动保存的项（开关类改动已即时生效）');
+          if (!itemBtns.length) {
+            App.flash('本组没有需要手动保存的项（开关类改动已即时生效）');
+            return;
+          }
+          // 只能「逐个触发」而不能在这里等结果：点击是同步派发、保存是异步的，
+          // 各卡片会自己弹提示。这里如实告诉用户发生了什么，不假装汇总成功。
+          itemBtns.forEach(b => b.click());
+          App.flash('已逐个触发本组各项的保存，请看各自的提示');
           return;
         }
         // allSettled：某一张卡保存失败不应阻止其余卡片提交，
@@ -155,5 +172,28 @@ const AdminSettingsLayout = (() => {
     }
   }
 
-  return { shell, mount };
+  /**
+   * 把某张卡的保存函数接入「保存本组全部」（2026-12-08）
+   *
+   * @param {HTMLElement} host  监听节点（一般是卡片根节点 .card）
+   * @param {Function}    saver 保存函数，返回 Promise
+   *
+   * 为什么要有这个助手：卡片自己的「保存」按钮与弹窗底部的「保存本组全部」
+   * 必须是**同一份逻辑**。此前只有部分卡接了 settings-save，其余卡（改密码、
+   * 每分钟限速）点了底部按钮毫无反应，看起来就是「整个弹窗的保存不生效」。
+   *
+   * 约定：saver 失败要 reject（不要自己吞掉），底部按钮才统计得出「几项失败」；
+   * 卡片自己的按钮负责 try/catch 并给出具体提示。
+   */
+  function wireSave(host, saver) {
+    if (!host || typeof saver !== 'function') return;
+    host.addEventListener('settings-save', e => {
+      const p = saver();
+      if (e.detail && typeof e.detail.collect === 'function') e.detail.collect(p);
+      // 已有人接管：阻止继续冒泡，避免祖先节点重复收集同一个 Promise
+      e.stopPropagation();
+    });
+  }
+
+  return { shell, mount, wireSave };
 })();

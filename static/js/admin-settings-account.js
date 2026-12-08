@@ -40,12 +40,15 @@ const AdminSettingsAccount = (() => {
 
   /**
    * 提交改密请求。
+   *
+   * @param {{oldEl:HTMLInputElement,newEl:HTMLInputElement,new2El:HTMLInputElement}} els
+   *        元素引用必须由 mount 时缓存传入，**不能在这里 view.querySelector**：
+   *        卡片打开弹窗时被搬出 #app-view 子树，那时 view.querySelector 恒为 null，
+   *        保存会静默什么都不做（2026-12-08 修「点了保存没反应」）。
    * @returns {Promise<void>}
    */
-  async function submit(view) {
-    const oldEl = view.querySelector('#pwd-old');
-    const newEl = view.querySelector('#pwd-new');
-    const new2El = view.querySelector('#pwd-new2');
+  async function submit(els) {
+    const oldEl = els.oldEl, newEl = els.newEl, new2El = els.new2El;
     if (!oldEl || !newEl || !new2El) return;
 
     const oldPass = oldEl.value;
@@ -57,28 +60,45 @@ const AdminSettingsAccount = (() => {
       return;
     }
 
-    try {
-      const res = await Api.call('/api/admin.php?route=admin_pass_change', {
-        method: 'POST',
-        body: { old_password: oldPass, new_password: newPass },
-        csrf: true,
-      });
-      // 立刻清空输入框，避免密码以明文停留在 DOM 里。
-      oldEl.value = ''; newEl.value = ''; new2El.value = '';
-      const n = (res && typeof res.revoked_sessions === 'number') ? res.revoked_sessions : 0;
-      App.flash(n > 0
-        ? ('密码已更新，其它 ' + n + ' 个会话已失效')
-        : '密码已更新');
-    } catch (e) {
-      App.flash(e.message || '修改失败', true);
-    }
+    const res = await Api.call('/api/admin.php?route=admin_pass_change', {
+      method: 'POST',
+      body: { old_password: oldPass, new_password: newPass },
+      csrf: true,
+    });
+    // 立刻清空输入框，避免密码以明文停留在 DOM 里。
+    oldEl.value = ''; newEl.value = ''; new2El.value = '';
+    const n = (res && typeof res.revoked_sessions === 'number') ? res.revoked_sessions : 0;
+    App.flash(n > 0
+      ? ('密码已更新，其它 ' + n + ' 个会话已失效')
+      : '密码已更新');
   }
 
-  /** 绑定保存事件 */
+  /** 三个密码框是否都还是空的（「保存本组全部」据此决定要不要提交本卡） */
+  function untouched(els) {
+    return ['oldEl', 'newEl', 'new2El'].every(k => !els[k] || els[k].value === '');
+  }
+
+  /** 绑定保存事件（本卡按钮 + 本组一键保存） */
   function mount(view) {
     const btn = view.querySelector('#pwd-save');
     if (!btn) return;
-    btn.addEventListener('click', () => submit(view));
+    // 缓存引用：此刻卡片还在隐藏仓库里，view 能取到（见 submit 的注释）
+    const els = {
+      oldEl: view.querySelector('#pwd-old'),
+      newEl: view.querySelector('#pwd-new'),
+      new2El: view.querySelector('#pwd-new2'),
+    };
+    // 自定义校验失败会直接 flash 并正常返回（不算「保存失败」）
+    btn.addEventListener('click', async () => {
+      try {
+        await submit(els);
+      } catch (e) {
+        App.flash(e.message || '修改失败', true);
+      }
+    });
+    // 2026-12-08：接入「保存本组全部」。三个框都是空的就跳过 ——
+    // 组里其它项保存时，不该因为「没填密码」报一次「1 项失败」。
+    AdminSettingsLayout.wireSave(btn.closest('.card'), () => (untouched(els) ? Promise.resolve() : submit(els)));
   }
 
   return { card, mount };
