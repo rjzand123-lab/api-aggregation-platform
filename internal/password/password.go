@@ -140,6 +140,19 @@ func Identify(encoded string) (HashInfo, error) {
 	}
 }
 
+// NeedsUpgrade 判断哈希串是否需要升级为当前算法。
+//
+// 标记就写在哈希串自己的开头：$argon2id$ 表示已是最新算法，直接跳过；
+// $2y$/$2a$/$2b$ 是旧 bcrypt 存量，登录成功后升级。
+// 无法识别的串返回 false——脏数据不自动改写，留给运维排查。
+func NeedsUpgrade(encoded string) bool {
+	info, err := Identify(encoded)
+	if err != nil {
+		return false
+	}
+	return info.NeedsUpgrade
+}
+
 // Verify 校验密码（自动识别算法）
 func Verify(password, encoded string) (bool, error) {
 	switch {

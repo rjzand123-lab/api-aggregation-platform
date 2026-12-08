@@ -63,6 +63,29 @@ func HashPassword(plain string) (string, error) {
 	return password.HashArgon2id(plain)
 }
 
+// upgradePassHashTable 允许升级的表名白名单。
+// 表名会拼进 SQL，只能来自这张白名单，绝不接受外部输入。
+var upgradePassHashTable = map[string]bool{"users": true, "admins": true}
+
+// UpgradePasswordIfNeeded 登录成功后的平滑升级：旧 bcrypt 换成 Argon2id。
+//
+// 判据是哈希串自己的开头（见 password.NeedsUpgrade）：已是最新算法直接返回，
+// 既不重算哈希也不写库，所以新账号每次登录没有额外开销。
+// 升级失败不阻断登录——密码已经校验通过，升级只是顺手做，下次登录还会再试。
+func (s *Server) UpgradePasswordIfNeeded(table string, id int, plain, encoded string) {
+	if !upgradePassHashTable[table] || id <= 0 {
+		return
+	}
+	if !password.NeedsUpgrade(encoded) {
+		return
+	}
+	h, herr := HashPassword(plain)
+	if herr != nil {
+		return
+	}
+	s.App.DB.Exec("UPDATE "+table+" SET pass_hash = ? WHERE id = ?", h, id)
+}
+
 var _ = base64.StdEncoding
 var _ = sha256.Sum256
 var _ = app.FmtMoney

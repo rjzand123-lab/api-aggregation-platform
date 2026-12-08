@@ -63,12 +63,8 @@ func (s *Server) adminLoginGate(w http.ResponseWriter, r *http.Request, ip, user
 // issueAdminSession 登录成功后签发管理端会话：旧 bcrypt 懒迁移为 Argon2id、
 // 建会话、写 Cookie、清掉登录前的匿名会话、回写身份。
 func (s *Server) issueAdminSession(w http.ResponseWriter, r *http.Request, row map[string]any, pass string) {
-	// 懒迁移：旧 bcrypt 登录成功后升级为 Argon2id
-	if !strings.HasPrefix(strOf(row, "pass_hash"), "$argon2id$") {
-		if h, herr := HashPassword(pass); herr == nil {
-			s.App.DB.Exec("UPDATE admins SET pass_hash = ? WHERE id = ?", h, appInt(row, "id"))
-		}
-	}
+	// 懒迁移：旧 bcrypt 登录成功后升级为 Argon2id（已是最新算法时内部直接跳过）
+	s.UpgradePasswordIfNeeded("admins", appInt(row, "id"), pass, strOf(row, "pass_hash"))
 	_, id := s.sess.create(appInt(row, "id"), strOf(row, "username"), "admin")
 	setSessionCookie(w, r, "admin", id)
 	// 登录成功后清掉登录前那条匿名（UID=0）/旧会话：adminAlive 已拒绝 UID<=0 的

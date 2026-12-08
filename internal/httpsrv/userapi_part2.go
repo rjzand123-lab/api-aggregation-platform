@@ -40,6 +40,10 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 		}
 		s.throttleClear("user", ip)
 
+		// 与管理员登录同一口径：旧 bcrypt 登录成功后升级为 Argon2id，
+		// 已是最新算法的账号直接跳过，不做任何多余计算。
+		s.UpgradePasswordIfNeeded("users", appInt(u, "id"), passwordPlain, strOf(u, "pass_hash"))
+
 		_, id := s.sess.create(appInt(u, "id"), strOf(u, "username"), "user")
 		setSessionCookie(w, r, "user", id)
 		apiOK(w, map[string]any{"user": map[string]any{
