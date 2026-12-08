@@ -55,12 +55,16 @@ const UserKeysDialogTiers = (() => {
             不勾选（默认）：这把密钥自动跟随你当前的等级与额外额度，管理员给你加额度后立即生效。<br>
             勾选：严格只允许上面勾选的档位，<b>之后新增的额度也不会自动开放</b>（适合「免费专用」这类固定用途的密钥）。
           </p>
-          <!-- 额度用尽后的行为（2026-12-05 方案 A）：只在「自动」模式下有意义 -->
+          <!-- 付费包用完后的去向（2026-12-08）：只在「自动」模式下有意义，单选 -->
           <div id="exhaust-wrap">
-            <label class="tier-check" style="margin-top:8px;"><input type="checkbox" id="tiers-exhaust"${+key.grant_exhaust_action ? ' checked' : ''}> 额度包用完后继续扣余额</label>
-            <p class="modal-sub" style="margin-top:4px;">
-              不勾选（默认）：<b>用完即停</b>。额度包用尽后直接拒绝请求，即使余额有钱也不会自动扣，第二天 0 点额度重置。<br>
-              勾选：额度包用尽后自动切换为按量付费，从余额继续扣费（余额为 0 时仍会被拒绝）。
+            <label>付费额度包用完之后</label>
+            <label class="tier-check" style="margin-top:8px;"><input type="radio" name="free-daily" id="fd-use"${key.free_daily_fallback === 0 ? '' : ' checked'}> 继续用每天送的免费额度</label>
+            <p class="modal-sub" style="margin-top:2px;">
+              这段期间只能用<b>初级档</b>（免费额度只覆盖初级）；免费额度也用完就停，等第二天 0 点重置。
+            </p>
+            <label class="tier-check"><input type="radio" name="free-daily" id="fd-skip"${key.free_daily_fallback === 0 ? ' checked' : ''}> 直接按量付费</label>
+            <p class="modal-sub" style="margin-top:2px;">
+              不用免费额度，改为按上面勾选的档位从<b>余额</b>扣钱（跨档照倍率加价；余额为 0 会被拒绝）。
             </p>
           </div>
           <div class="modal-actions">
@@ -74,7 +78,8 @@ const UserKeysDialogTiers = (() => {
     const relayEl = document.getElementById('tiers-relay');
     if (relayEl) relayEl.checked = +key.key_type === 6;
     const lockEl = document.getElementById('tiers-lock');
-    const exhaustEl = document.getElementById('tiers-exhaust');
+    const fdUseEl = document.getElementById('fd-use');
+    const fdSkipEl = document.getElementById('fd-skip');
 
     // 计费方式（2026-12-08）：tab 决定从哪个口袋出钱，见 app/billmode.go
     //
@@ -93,7 +98,7 @@ const UserKeysDialogTiers = (() => {
     const syncBill = () => {
       billTabs.forEach(btn => btn.classList.toggle('active', Number(btn.dataset.mode) === billMode));
       if (billHint) billHint.textContent = BILL_HINTS[billMode] || BILL_HINTS[0];
-      // 只在「自动」下暴露「用完继续扣余额」，其余模式该开关语义已被 tab 取代
+      // 「付费包用完后」的去向只在「自动」下有意义：手动模式已经指定了口袋
       if (exhaustWrap) exhaustWrap.style.display = billMode === 0 ? '' : 'none';
     };
     billTabs.forEach(btn => btn.addEventListener('click', () => {
@@ -120,10 +125,13 @@ const UserKeysDialogTiers = (() => {
             key_type: relay ? 6 : KeyTiers.keyTypeOf(KeyTiers.maskOf(tiers)),
             // 档位锁定：1=严格按上面勾选（自我限制），0=跟随等级+额外额度
             tier_locked: lockEl && lockEl.checked ? 1 : 0,
-            // 额度用尽后：0=用完即停（默认），1=继续扣余额
-            grant_exhaust_action: exhaustEl && exhaustEl.checked ? 1 : 0,
             // 计费方式：0=自动 1=按量付费 2=只用额度包（见 app/billmode.go）
             billing_mode: billMode,
+            // 付费包用完后：1=继续用每日免费额度（默认） 0=直接按量付费
+            //
+            // 不再下发 grant_exhaust_action：它的语义（没有可用包时停还是扣钱）已被
+            // 本开关覆盖，且缺省即保持原值，没必要再写一遍。
+            free_daily_fallback: fdSkipEl && fdSkipEl.checked ? 0 : 1,
           },
           csrf: true,
         });

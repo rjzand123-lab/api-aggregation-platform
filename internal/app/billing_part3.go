@@ -126,7 +126,7 @@ func (a *App) BillingGate(c *Client) *GateError {
 	//	② 用户手上还有**另一份**可用的包：他本来就该继续用。
 	//	   实测有用户同时持有日额度 + 付费包，只有付费包越线——
 	//	   按账号整体挡住属于误伤。
-	if !c.TierLocked && c.BillingMode != BillingModeBalance &&
+	if c.BillingMode != BillingModeBalance && !AutoFallsBackToBalance(c) &&
 		!a.HasUsableTokenPlan(*c.UserID) && a.HasPausedTokenPlan(*c.UserID) {
 		return &GateError{
 			Code: 403,
@@ -136,8 +136,9 @@ func (a *App) BillingGate(c *Client) *GateError {
 		}
 	}
 
-	// 「按量付费」模式不看「用完即停」：那个开关管的是额度包，而这条密钥根本不用包
-	if c.GrantExhaustStop && !c.TierLocked && c.BillingMode != BillingModeBalance {
+	// 「按量付费」不看「用完即停」：那个开关管的是额度包，而这条密钥根本不用包。
+	// 「自动 + 付费包用完直接按量付费」同理 —— 那是用户显式选择了花钱。
+	if c.GrantExhaustStop && c.BillingMode != BillingModeBalance && !AutoFallsBackToBalance(c) {
 		return &GateError{
 			Code: 402,
 			Type: "grant_exhausted_stopped",

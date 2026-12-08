@@ -33,8 +33,13 @@ type Client struct {
 	//
 	//	0 自动：有包用包、包空了按开关决定   1 按量付费：固定余额   2 只用包
 	//
-	// 手动模式直接决定通道，自动模式才走 PickBillingChannel 的那四条规则。
+	// 手动模式直接决定通道，自动模式才走 PickBillingChannel 的那几条规则。
 	BillingMode int
+	// FreeDailyFallback 自动模式下「付费额度包用完之后是否继续用每日免费额度」
+	//
+	//	true （默认）→ 先用免费额度（这段期间被锁初级档），用完即停
+	//	false        → 直接按量付费，按密钥档位调用（用户显式选择花钱）
+	FreeDailyFallback bool
 	// BaseTierMask 该用户**等级**允许的档位掩码（不含额外额度）
 	//
 	// 用于判定「本次调用是否超出原等级」：源档位落在 TierMask 内但不在

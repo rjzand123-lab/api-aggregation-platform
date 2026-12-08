@@ -18,6 +18,12 @@
 // 三处各写一份「magic number 1/2」迟早漂移。
 package app
 
+import (
+	"strings"
+
+	"aiapigo/internal/app/usergrant"
+)
+
 const (
 	// BillingModeAuto 自动（默认）：按现有规则在两条通道间自动选择
 	BillingModeAuto = 0
@@ -70,6 +76,72 @@ func BillingModeName(mode int) string {
 		return "plan"
 	}
 	return "auto"
+}
+
+// FreeDailyFallbackOf 读「付费包用完后是否继续用每日免费额度」；缺列/脏数据一律 true
+//
+// 回落方向必须是 true（用免费额度）：免费用户手上只有这一份包，回落成 false
+// 会把他们全变成「按量付费」，而他们余额为 0 —— 每个请求都被余额门拒掉，
+// 每天送的那份额度一次也用不上。
+func FreeDailyFallbackOf(key map[string]any) bool {
+	if key == nil {
+		return true
+	}
+	v, ok := key["free_daily_fallback"]
+	if !ok || v == nil {
+		return true
+	}
+	if s, isStr := v.(string); isStr {
+		return atoiSafe(s) != 0
+	}
+	return intOf(key, "free_daily_fallback") != 0
+}
+
+// AutoFallsBackToBalance 自动模式下用户选了「付费包用完直接按量付费」
+//
+// 这个读法同时是**花钱的授权**：余额门据此跳过「用完即停」那道拒绝。
+// 否则用户明明选了按量付费，仍会被「用完即停」拦死 —— 两个开关互相打架。
+func AutoFallsBackToBalance(c *Client) bool {
+	return c != nil && c.BillingMode == BillingModeAuto && !c.FreeDailyFallback
+}
+
+// onlyDailyTokenPlan 该用户手上可用的包**只有每日免费额度**
+//
+// 用于「只剩免费额度时，是否还用它」的判定（见 PickBillingChannel）。
+// 返回 false 的情形：一份可用包都没有；或其中任何一份不是 daily。
+func (a *App) onlyDailyTokenPlan(userID int) bool {
+	if userID <= 0 {
+		return false
+	}
+	act := a.UserGrantSet(userID).Active(a.Now())
+	if len(act) == 0 {
+		return false
+	}
+	for _, g := range act {
+		if g == nil {
+			continue
+		}
+		if !isDailyGrant(g) {
+			return false
+		}
+	}
+	return true
+}
+
+// isDailyGrant 该批次是否「每日免费额度」
+//
+// 两种存法都要认：2026-12-05 起 kind=daily；更早的先是 kind=gift，
+// 靠 remark 前缀 free-daily: 区分（见 freedaily.go 的 FreeDailyGranted）。
+// 只认 kind=daily 会让存量用户的「只剩免费额度」判不出来 ——
+// 结果就是他要不用不了免费额度，要不被当成有付费包而收窄错档。
+func isDailyGrant(g *usergrant.Grant) bool {
+	if g == nil {
+		return false
+	}
+	if usergrant.NormalizeGrantKind(g.Kind) == usergrant.GrantKindDaily {
+		return true
+	}
+	return strings.HasPrefix(strings.TrimSpace(g.Remark), "free-daily:")
 }
 
 // forcedChannel 手动模式 → 固定通道；自动模式返回 false（交给规则算）
