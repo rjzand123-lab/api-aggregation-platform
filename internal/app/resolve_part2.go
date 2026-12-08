@@ -29,6 +29,12 @@ func (a *App) RejectBareModelName(model string, keyType *int, userID *int, tierM
 				hint += p.Prefix + "/" + model + "  "
 			}
 		}
+	} else if names := a.tierNamesSupportingModel(model, userID); len(names) > 0 {
+		// 模型是存在的，只是本密钥的档位够不到。旧文案在这里也说「不存在」，
+		// 用户会去核对模型名，白花时间（2026-12-08 实测：密钥档位被收窄后，
+		// 平台对一个天天在用的模型回「不存在」）。
+		hint = "该模型只在「" + strings.Join(names, " / ") + "」档有启用源，本密钥当前无权访问这些档位；" +
+			"请在密钥设置里勾上对应档位，或换一把能调该档的密钥"
 	}
 
 	if a.NamingMode() == "family" {
@@ -155,6 +161,30 @@ func (a *App) SelectFamilyModel(model string, keyType *int, userID *int, tierMas
 		return nil, "", 503, "no_source_available|模型 \"" + matched + "\" 没有可用的 API 源（不存在、已禁用或已限流）"
 	}
 	return src, matched, 0, ""
+}
+
+// tierNamesSupportingModel 该模型在哪些档位有启用源（**不看密钥掩码**）
+//
+// 只用于报错文案：告诉用户「模型在，但你的密钥够不到」。
+// 不复用调用方传进来的 reachable —— 那个已经被掩码过滤过，
+// 恰恰会在「模型存在、密钥无权」时为空，也就分不清两种原因。
+func (a *App) tierNamesSupportingModel(model string, userID *int) []string {
+	var seen [TierMax + 1]bool
+	for _, src := range a.SourcesForUser(userID) {
+		if !SourceSupports(src, model) {
+			continue
+		}
+		if t := TierEffective(intOf(src, "tier")); t >= 0 && t <= TierMax {
+			seen[t] = true
+		}
+	}
+	out := make([]string, 0, TierMax+1)
+	for t := 0; t <= TierMax; t++ {
+		if seen[t] {
+			out = append(out, TierName(t))
+		}
+	}
+	return out
 }
 
 // tierUnlockedByExtra 某档位是否由「额外额度」解锁（含反代档）

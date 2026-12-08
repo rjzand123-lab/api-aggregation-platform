@@ -179,3 +179,28 @@ func (a *App) PickBillingChannel(c *Client) BillingChannel {
 	}
 	return ChannelBalance
 }
+
+// narrowToPrimaryTier 「只有初级档额度」时生效档位的收窄判定（2026-12-08）
+//
+// 纯函数，只回答一个问题：这次要不要把密钥的档位压到初级。
+//
+//	mask      密钥当前生效档位掩码（已含额度包与月卡叠加）
+//	planMask  档位月卡带来的档位掩码（花钱买的，不参与收窄）
+//	channel   本次请求实际会走的计费通道（见 PickBillingChannel）
+//
+// 三种返回：
+//
+//	有档位月卡（planMask≠0）   → 原样返回
+//	走余额通道（按量付费）     → 原样返回：跨档调用是按量付费的卖点，
+//	                             收窄等于让用户花了钱也调不到高档，
+//	                             与商品承诺矛盾（2026-12-08 需求原话）
+//	走 Token Plan（免费包）    → 返回 1（恰好初级）
+//
+// 为什么是「恰好初级」而不是 mask&1：只勾了最高档的密钥与 1 相与会变成
+// 0 档 —— 连初级模型都调不到，与「免费用户仍可调初级」的规则相反。
+func narrowToPrimaryTier(mask, planMask int, channel BillingChannel) int {
+	if planMask != 0 || channel == ChannelBalance {
+		return mask
+	}
+	return 1
+}
