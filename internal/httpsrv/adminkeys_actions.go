@@ -124,7 +124,7 @@ func (s *Server) adminKeysDelete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) adminKeysTypeUpdate(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
 	keyID := appInt(body, "id")
-	row, err := s.App.DB.QueryRow("SELECT id, key_type, key_tiers, tier_locked FROM client_keys WHERE id = ?", keyID)
+	row, err := s.App.DB.QueryRow("SELECT id, key_type, key_tiers, tier_locked, billing_mode FROM client_keys WHERE id = ?", keyID)
 	if err != nil || row == nil {
 		apiErr(w, "密钥不存在", 400)
 		return
@@ -170,8 +170,13 @@ func (s *Server) adminKeysTypeUpdate(w http.ResponseWriter, r *http.Request) {
 			tierLocked = 1
 		}
 	}
-	s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ?, tier_locked = ? WHERE id = ?",
-		newMask, keyType, tierLocked, keyID)
+	// 计费方式（2026-12-08）：不传保持原值（同档位缺省处理）
+	billingMode := app.BillingModeOf(row)
+	if v, ok := body["billing_mode"]; ok && v != nil {
+		billingMode = app.ClampBillingMode(appInt(body, "billing_mode"))
+	}
+	s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ?, tier_locked = ?, billing_mode = ? WHERE id = ?",
+		newMask, keyType, tierLocked, billingMode, keyID)
 	s.App.CacheClear("keys")
-	apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType, "tier_locked": tierLocked})
+	apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType, "tier_locked": tierLocked, "billing_mode": billingMode})
 }

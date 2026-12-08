@@ -207,6 +207,15 @@ func (a *App) RunMigrations() {
 		} else if ran {
 			log.Printf("migrate: 密钥档位已收敛为单档位，共调整 %d 把密钥", n)
 		}
+		// 计费方式回填（幂等，settings 标记 billing_mode_v1）。
+		//
+		// 2026-12-08：把「锁定档位」原本隐含的「走余额」显式写成「按量付费」，
+		// 保证升级前后扣费口袋不变。见 migrate_billmode.go。
+		if ran, n, err := a.MigrateBillingMode(); err != nil {
+			log.Printf("migrate: 计费方式回填失败（下次启动重试）: %v", err)
+		} else if ran {
+			log.Printf("migrate: 计费方式已回填 %d 把锁定档位的密钥为按量付费", n)
+		}
 	}
 	// 清掉可能残留的 L1/L2 源缓存：新增列后旧缓存里的 source map 不含它，
 	// 读配额配置时会一直拿到零值，表现得像「设置没生效」。

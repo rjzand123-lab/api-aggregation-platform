@@ -39,6 +39,13 @@ const UserKeysDialogTiers = (() => {
           四个档位都可勾；超出你等级（${App.esc(KeyTiers.levelName(me.level))}）的部分按跨档倍率加价
           （跨 1 档 ×1.3 / 跨 2 档 ×1.6 / 跨 3 档 ×2.0）。</p>
         <form id="tiers-form">
+          <label>计费方式（决定这一笔从哪个口袋出钱）</label>
+          <div class="bill-tabs" id="bill-tabs" role="tablist">
+            <button type="button" class="bill-tab" data-mode="0" role="tab">自动</button>
+            <button type="button" class="bill-tab" data-mode="1" role="tab">按量付费</button>
+            <button type="button" class="bill-tab" data-mode="2" role="tab">只用额度包</button>
+          </div>
+          <p class="modal-sub" id="bill-hint" style="margin-top:6px;"></p>
           <label>模型档位（可多选）</label>
           <div id="tiers-box"></div>
           <label class="tier-check" style="margin-top:2px;"><input type="checkbox" id="tiers-relay"> 反代渠道（等同最高档，可与档位并存）</label>
@@ -48,12 +55,14 @@ const UserKeysDialogTiers = (() => {
             不勾选（默认）：这把密钥自动跟随你当前的等级与额外额度，管理员给你加额度后立即生效。<br>
             勾选：严格只允许上面勾选的档位，<b>之后新增的额度也不会自动开放</b>（适合「免费专用」这类固定用途的密钥）。
           </p>
-          <!-- 额度用尽后的行为（2026-12-05 方案 A） -->
-          <label class="tier-check" style="margin-top:8px;"><input type="checkbox" id="tiers-exhaust"${+key.grant_exhaust_action ? ' checked' : ''}> 额度包用完后继续扣余额</label>
-          <p class="modal-sub" style="margin-top:4px;">
-            不勾选（默认）：<b>用完即停</b>。额度包用尽后直接拒绝请求，即使余额有钱也不会自动扣，第二天 0 点额度重置。<br>
-            勾选：额度包用尽后自动切换为按量付费，从余额继续扣费（余额为 0 时仍会被拒绝）。
-          </p>
+          <!-- 额度用尽后的行为（2026-12-05 方案 A）：只在「自动」模式下有意义 -->
+          <div id="exhaust-wrap">
+            <label class="tier-check" style="margin-top:8px;"><input type="checkbox" id="tiers-exhaust"${+key.grant_exhaust_action ? ' checked' : ''}> 额度包用完后继续扣余额</label>
+            <p class="modal-sub" style="margin-top:4px;">
+              不勾选（默认）：<b>用完即停</b>。额度包用尽后直接拒绝请求，即使余额有钱也不会自动扣，第二天 0 点额度重置。<br>
+              勾选：额度包用尽后自动切换为按量付费，从余额继续扣费（余额为 0 时仍会被拒绝）。
+            </p>
+          </div>
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>
             <button type="submit" class="btn primary">保存</button>
@@ -66,6 +75,32 @@ const UserKeysDialogTiers = (() => {
     if (relayEl) relayEl.checked = +key.key_type === 6;
     const lockEl = document.getElementById('tiers-lock');
     const exhaustEl = document.getElementById('tiers-exhaust');
+
+    // 计费方式（2026-12-08）：tab 决定从哪个口袋出钱，见 app/billmode.go
+    //
+    // 三档语义必须与后端一致，否则「用户以为选了按量付费、实际还在扣包」。
+    // 「用完继续扣余额」只在「自动」下有意义：手动模式已经指定了口袋，
+    // 那个开关再显示只会让人以为还能再兜一层。
+    const BILL_HINTS = {
+      0: '自动：有可用额度包就先走额度包；包用完了，按下面「用完继续扣余额」的开关决定停还是扣余额。',
+      1: '按量付费：一律从余额扣钱，不看额度包。勾了哪一档就能调哪一档，超出你等级的部分按跨档倍率加价；余额为 0 会被拒绝。',
+      2: '只用额度包：只从额度包出，绝不扣余额。包用完或过期就直接拒绝，需要你自己切回来。',
+    };
+    const billTabs = Array.from(document.querySelectorAll('#bill-tabs .bill-tab'));
+    const billHint = document.getElementById('bill-hint');
+    const exhaustWrap = document.getElementById('exhaust-wrap');
+    let billMode = Number(key.billing_mode) || 0;
+    const syncBill = () => {
+      billTabs.forEach(btn => btn.classList.toggle('active', Number(btn.dataset.mode) === billMode));
+      if (billHint) billHint.textContent = BILL_HINTS[billMode] || BILL_HINTS[0];
+      // 只在「自动」下暴露「用完继续扣余额」，其余模式该开关语义已被 tab 取代
+      if (exhaustWrap) exhaustWrap.style.display = billMode === 0 ? '' : 'none';
+    };
+    billTabs.forEach(btn => btn.addEventListener('click', () => {
+      billMode = Number(btn.dataset.mode) || 0;
+      syncBill();
+    }));
+    syncBill();
     document.getElementById('tiers-form').addEventListener('submit', async e => {
       e.preventDefault();
       // 去重：extra 里是 bit4 以上的历史档位，正常不会与复选表重叠，
@@ -87,6 +122,8 @@ const UserKeysDialogTiers = (() => {
             tier_locked: lockEl && lockEl.checked ? 1 : 0,
             // 额度用尽后：0=用完即停（默认），1=继续扣余额
             grant_exhaust_action: exhaustEl && exhaustEl.checked ? 1 : 0,
+            // 计费方式：0=自动 1=按量付费 2=只用额度包（见 app/billmode.go）
+            billing_mode: billMode,
           },
           csrf: true,
         });

@@ -19,6 +19,7 @@ func (a *App) buildClient(row map[string]any) *Client {
 	}
 	c.KeyType = IntPtrOf(row, "key_type")
 	c.TierMask = KeyTierMask(row)
+	c.BillingMode = BillingModeOf(row)
 	// 额外额度：base（等级）与 extra（额度）分开存，运行时掩码按并集裁剪。
 	// 超级密钥（无绑定用户）没有任何额度概念，直接全权。
 	if c.UserID == nil {

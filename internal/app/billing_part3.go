@@ -89,6 +89,19 @@ func (a *App) BillingGate(c *Client) *GateError {
 	// 免费用户不受影响：他们的通道恒为 TokenPlan（见 PickBillingChannel ①），
 	// 只要有可用包就仍然放行。
 	channel := a.PickBillingChannel(c)
+	// 手动「只用额度包」（2026-12-08）：没有可用包就直接拒绝，且必须说清楚。
+	//
+	// 不能落到下面的余额判定：该模式的承诺是「绝不扣余额」，静默转成扣钱
+	// 等于违约（与「用完即停」用户的资损方向完全相反）。
+	// 文案要给出下一步动作——用户自己就能切回「自动」或「按量付费」。
+	if channel == ChannelTokenPlan && c.BillingMode == BillingModePlan && !a.HasUsableTokenPlan(*c.UserID) {
+		return &GateError{
+			Code: 402,
+			Type: "grant_exhausted_stopped",
+			Message: "本密钥设置为「只用额度包」，但额度包已用完或已过期。" +
+				"请购买/领取新的额度包，或在密钥设置里把计费方式切换为「自动」或「按量付费」",
+		}
+	}
 	if channel == ChannelTokenPlan && a.HasUsableTokenPlan(*c.UserID) {
 		return nil
 	}
@@ -113,7 +126,8 @@ func (a *App) BillingGate(c *Client) *GateError {
 	//	② 用户手上还有**另一份**可用的包：他本来就该继续用。
 	//	   实测有用户同时持有日额度 + 付费包，只有付费包越线——
 	//	   按账号整体挡住属于误伤。
-	if !c.TierLocked && !a.HasUsableTokenPlan(*c.UserID) && a.HasPausedTokenPlan(*c.UserID) {
+	if !c.TierLocked && c.BillingMode != BillingModeBalance &&
+		!a.HasUsableTokenPlan(*c.UserID) && a.HasPausedTokenPlan(*c.UserID) {
 		return &GateError{
 			Code: 403,
 			Type: "grant_paused",
@@ -122,7 +136,8 @@ func (a *App) BillingGate(c *Client) *GateError {
 		}
 	}
 
-	if c.GrantExhaustStop && !c.TierLocked {
+	// 「按量付费」模式不看「用完即停」：那个开关管的是额度包，而这条密钥根本不用包
+	if c.GrantExhaustStop && !c.TierLocked && c.BillingMode != BillingModeBalance {
 		return &GateError{
 			Code: 402,
 			Type: "grant_exhausted_stopped",

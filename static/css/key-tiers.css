@@ -51,3 +51,44 @@
 }
 .key-settings-grid .btn { width: 100%; justify-content: center; }
 .key-settings-note { margin: 2px 0 12px; color: var(--ink-dim); font-size: var(--fs-1, 11px); }
+
+/* ── 计费方式分段控件（2026-12-08）─────────────────────────────
+   三个互斥选项（自动 / 按量付费 / 额度包）：分段控件而非下拉，
+   因为三项并列、改动频率不高但必须「一眼看得出当前是哪一档」。
+   选中态三重表达（底色 + 字重 + 边框），不只靠颜色微变；
+   点击区 ≥34px，焦点环走 conventions 的双环口径。 */
+.bill-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: rgba(var(--amber-rgb), .06);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+}
+.bill-tab {
+  flex: 1 1 0;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  opacity: .72;
+  font-size: var(--fs-1, 11px);
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity .16s ease, border-color .16s ease, background .16s ease;
+}
+.bill-tab:hover { opacity: 1; }
+.bill-tab.active {
+  background: rgba(var(--amber-rgb), .16);
+  border-color: var(--amber);
+  font-weight: 600;
+  opacity: 1;
+}
+.bill-tab:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+.bill-tab[data-mode="1"].active { background: rgba(var(--amber-rgb), .16); }
+

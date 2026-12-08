@@ -153,6 +153,14 @@ func (a *App) PickBillingChannel(c *Client) BillingChannel {
 	if c == nil || c.UserID == nil || *c.UserID <= 0 {
 		return ChannelBalance
 	}
+	// ⓪ 手动模式（2026-12-08）：密钥设置里的 tab 说了算，优先于下面四条自动规则。
+	//
+	// 为什么排在自动规则之前：这是用户自己的选择。此前「用哪个口袋」完全由系统算，
+	// 用户能碰的只有「用完继续扣余额」与「锁定档位」两个勾选框——后者还兼着
+	// 权限语义，一个控件干两件事，正是「自动化看起来不对劲」的根源。
+	if ch, ok := forcedChannel(c.BillingMode); ok {
+		return ch
+	}
 	// ① 免费用户：有包就走包，**永不走余额**（2026-12-05）。
 	//
 	// 为什么必须排在 TierLocked 之前：免费用户的余额本来就是 0，走余额

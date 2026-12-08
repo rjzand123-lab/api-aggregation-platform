@@ -85,13 +85,25 @@ func (s *GrantSet) Active(now time.Time) []*Grant {
 	return out
 }
 
-// sortFIFO 按「先到期先扣」排序：有 expire_at 的按时间升序，NULL（永不过期）排最后
+// sortFIFO 扣减顺序：**先按包的来源**（购买 → 赠送 → 每日免费），同组内再按「先到期先扣」
 //
+// ## 为什么来源排在时间之前（2026-12-08）
+//
+// 需求原话：「如果说走额度包那边，那肯定是先消耗购买的，然后再消耗每天的」。
+//
+// 纯「先到期先扣」会让每日免费额度（每天 23:59 到期）**永远排在最前**，
+// 于是用户花钱买的包今天一天都没被碰，免费额度先被吃掉 —— 买包的钱等于白花，
+// 「到期作废」的风险还全落在付费包上。
+//
+// 同组内仍是旧规则：按到期时间升序、永不过期排最后、同一时间按创建顺序。
 // 永不过期排最后是刻意的：它永远不会失效，应该最后才被消耗，
 // 否则「有限期的那份还没用完就作废了」= 白送。
 func sortFIFO(list []*Grant) {
 	sort.SliceStable(list, func(i, j int) bool {
 		a, b := list[i], list[j]
+		if ka, kb := kindPriority(a), kindPriority(b); ka != kb {
+			return ka < kb // 先花买的，再花送的
+		}
 		ae, be := a.ExpireAt == "", b.ExpireAt == ""
 		if ae != be {
 			return !ae // 有到期时间的排前面
@@ -104,6 +116,26 @@ func sortFIFO(list []*Grant) {
 		}
 		return a.ID < b.ID
 	})
+}
+
+// kindPriority 扣减优先级（数值小的先扣）
+//
+// 购买包必须最前：它是用户真金白银买的，先扣完才不会因为日额度排在前面
+// 而原封不动地过期作废。赠送包居中，每日免费额度最后 —— 日额度每天清零重置，
+// 晚一天用掉也不会「浪费」用户的钱。
+func kindPriority(g *Grant) int {
+	if g == nil {
+		return 3
+	}
+	switch NormalizeGrantKind(g.Kind) {
+	case GrantKindPaid:
+		return 0
+	case GrantKindGift:
+		return 1
+	case GrantKindDaily:
+		return 2
+	}
+	return 3
 }
 
 // TierMask 当前有效批次的档位**并集**（无有效批次返回 0 = 回落）

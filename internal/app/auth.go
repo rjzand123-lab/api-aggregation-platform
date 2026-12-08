@@ -29,6 +29,12 @@ type Client struct {
 	// 注意：运行时选源**不要**直接用这个字段，用 EffectiveTierMask。
 	// 保留原值是为了「额度耗尽后能自动回落」——库里不改数据，靠运行时裁剪。
 	TierMask int
+	// BillingMode 计费方式（client_keys.billing_mode，见 billmode.go）
+	//
+	//	0 自动：有包用包、包空了按开关决定   1 按量付费：固定余额   2 只用包
+	//
+	// 手动模式直接决定通道，自动模式才走 PickBillingChannel 的那四条规则。
+	BillingMode int
 	// BaseTierMask 该用户**等级**允许的档位掩码（不含额外额度）
 	//
 	// 用于判定「本次调用是否超出原等级」：源档位落在 TierMask 内但不在

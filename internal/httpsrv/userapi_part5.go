@@ -40,7 +40,7 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 	rows, err := s.App.DB.Query(
 		`SELECT id, name, LEFT(key_value, 12) prefix, key_type, key_tiers, tier_locked, enabled, ds_opt, rep_detect,
 		        daily_limit, quota_limit, quota_used, request_count, prefer, compat_json, created_at,
-		        rpm_limit, trim_accept, grant_exhaust_action
+		        rpm_limit, trim_accept, grant_exhaust_action, billing_mode
 		 FROM client_keys WHERE user_id = ? ORDER BY id DESC`, uid)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
@@ -59,6 +59,8 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 			"tier_locked": appInt(row, "tier_locked"),
 			// 额度包用尽后：0=用完即停（默认），1=继续扣余额。前端据此渲染开关。
 			"grant_exhaust_action": appInt(row, "grant_exhaust_action"),
+			// 计费方式：0=自动 1=按量付费 2=只用额度包（见 app/billmode.go）
+			"billing_mode":        appInt(row, "billing_mode"),
 			"enabled":              appInt(row, "enabled"),
 			"ds_opt":               appInt(row, "ds_opt"),
 			"rep_detect":           appInt(row, "rep_detect"),

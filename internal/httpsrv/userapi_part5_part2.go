@@ -122,7 +122,7 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 
 	body, _ := decodeJSONBody(r)
 	keyID := appInt(body, "id")
-	row, err := s.App.DB.QueryRow("SELECT id, key_tiers, key_type, tier_locked, grant_exhaust_action FROM client_keys WHERE id = ? AND user_id = ?", keyID, uid)
+	row, err := s.App.DB.QueryRow("SELECT id, key_tiers, key_type, tier_locked, grant_exhaust_action, billing_mode FROM client_keys WHERE id = ? AND user_id = ?", keyID, uid)
 	if err != nil || row == nil {
 		apiErr(w, "密钥不存在", 404)
 		return
@@ -210,11 +210,19 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 			exhaust = 0
 		}
 	}
-	s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ?, tier_locked = ?, grant_exhaust_action = ? WHERE id = ?",
-		newMask, keyType, tierLocked, exhaust, keyID)
+		// 计费方式（2026-12-08）：不传则保持原值，传了才钳位写入。
+	//
+	// 为什么不传就用默认值：本路由同时承担「只翻转锁定开关」的请求，
+	// 缺省写 0 会把用户已经选好的「按量付费」悄悄改回「自动」。
+	billingMode := app.BillingModeOf(row)
+	if v, ok := body["billing_mode"]; ok && v != nil {
+		billingMode = app.ClampBillingMode(appInt(body, "billing_mode"))
+	}
+	s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ?, tier_locked = ?, grant_exhaust_action = ?, billing_mode = ? WHERE id = ?",
+		newMask, keyType, tierLocked, exhaust, billingMode, keyID)
 	s.App.CacheClear("keys")
 	apiOK(w, map[string]any{
 		"key_tiers": newMask, "key_type": keyType, "tier_locked": tierLocked,
-		"grant_exhaust_action": exhaust,
+		"grant_exhaust_action": exhaust, "billing_mode": billingMode,
 	})
 }
