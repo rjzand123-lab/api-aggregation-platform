@@ -36,6 +36,7 @@
 
 window.ShopPlanVars = (() => {
   const P = window.PlanPricing;
+  const Copy = window.ShopPlanCopy;
 
   /** 分 → 元，两位 */
   function yuan(fen) { return (Math.round(+fen || 0) / 100).toFixed(2); }
@@ -55,10 +56,8 @@ window.ShopPlanVars = (() => {
     return ({ 1: '初级', 2: '中级', 4: '高级', 8: '最高' })[+mask] || '初级';
   }
 
-  /** 该商品是否是「峰谷各半版」（判据与后端 planVersionBalanced 一致） */
-  function isBalanced(p) {
-    return /峰谷各半版/.test(String((p && p.remark) || ''));
-  }
+  // isBalanced 用 ShopQuota.isBalanced：判据只在一处定义（见 user-shop-quota.js）。
+  // 本模块比 user-shop.js 后加载，直接取即可。
 
   /**
    * 该商品的标定基准 B（元/百万 token）
@@ -74,7 +73,9 @@ window.ShopPlanVars = (() => {
    * 而错的表现是「页面写的 B 与卡片上的额度对不上」。
    */
   function baseUnitOf(p, mask) {
-    return P.planBaseUnitFor ? P.planBaseUnitFor(mask, isBalanced(p)) : P.planBaseUnit();
+    const bal = window.ShopQuota && window.ShopQuota.isBalanced
+      ? window.ShopQuota.isBalanced(p) : false;
+    return P.planBaseUnitFor ? P.planBaseUnitFor(mask, bal) : P.planBaseUnit();
   }
 
   /**
@@ -129,36 +130,8 @@ window.ShopPlanVars = (() => {
       + '</tr>';
   }
 
-  /**
-   * 可复制的验算文本
-   *
-   * 拼成「变量 + 公式 + 要算的两问」，用户整段丢给任何 AI 就能验算；
-   * 改任意一个变量再问一次，就是「换成别的情况还对不对」。
-   */
-  function copyText(v, pname) {
-    return '请帮我核对这个额度包的计算是否正确，并逐步列出算式。\n\n'
-      + '商品：' + pname + '\n\n'
-      + '已知变量：\n'
-      + '  A 标价 = ' + v.A.toFixed(2) + ' 元（后台填的商品价）\n'
-      + '  B 基准单价 = ' + v.B.toFixed(4) + ' 元/百万 token（平台进货价，'
-      + '= ' + (v.hit * 100).toFixed(0) + '%×' + v.pCache.toFixed(4)
-      + ' + ' + (v.miss * 100).toFixed(0) + '%×' + v.pIn.toFixed(2)
-      + ' + ' + (v.out * 100).toFixed(0) + '%×' + v.pOut.toFixed(2) + '）\n'
-      + '  C 档位系数 = ' + v.C.toFixed(2) + '（' + tierName(v.mask) + '档的让利系数）\n'
-      + '  D 跨档倍数 = ' + v.D.toFixed(2) + '（用户当前档位低于这一档时的加价倍数）\n\n'
-      + '公式：\n'
-      + '  实付(元) = A × D\n'
-      + '  额度(token) = A ÷ (B × C) × 1000000\n\n'
-      + '请回答：\n'
-      + '  1. 实付是多少元？\n'
-      + '  2. 额度是多少 token？\n'
-      + '  3. 页面显示实付 ' + v.pay.toFixed(2) + ' 元、额度 ' + num(v.tok)
-      + ' token，与你的计算是否一致？\n\n'
-      + '算完后再帮我做一次对照：把 C 换成 0.55（初级档系数），'
-      + '其余不变，实付和额度各是多少？'
-      + '如果两者只有额度变化、实付不变，说明「档位系数只影响给多少 token」，'
-      + '请确认这个理解对不对。\n';
-  }
+  // 可复制的验算文本在 user-shop-plan-copy.js（2026-12-08 从本文件拆出：
+  // 本文件到 254 行超死线）。那边只管拼文本与写剪贴板，本文件管表格结构。
 
   /**
    * 整块 HTML
@@ -214,7 +187,9 @@ window.ShopPlanVars = (() => {
       + '所以跨档买的时候，钱变多了、token 不变——多付的那部分是'
       + '「这一档的使用权」，不是更多 token。</span></div>'
       + '<div class="pv-copy"><button type="button" id="pv-copy-btn"'
-      + ' data-text="' + esc(copyText(v, pname)) + '">复制这段话去问 AI</button>'
+      // data-text 只作为「点了才有值」的兜底：真正复制时由 bind 现拼
+      // （见 user-shop-plan-copy.js），避免属性里的换行被 HTML 规范折叠。
+      + ' data-text="' + esc(Copy ? Copy.text(v, pname) : '') + '">复制这段话去问 AI</button>'
       + '<span class="pv-copy-hint">复制后可改任意变量再问一次，验证换档位/换价格是否还对</span></div>'
       + '</div>';
   }
@@ -224,29 +199,13 @@ window.ShopPlanVars = (() => {
     const btn = document.getElementById('pv-copy-btn');
     if (!btn) return;
     btn.addEventListener('click', function () {
-      const text = btn.dataset.text || '';
+      if (!Copy) return;
       const done = function () {
         const old = btn.textContent;
         btn.textContent = '已复制';
         setTimeout(function () { btn.textContent = old; }, 1500);
       };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done, function () {
-          if (window.App && App.flash) App.flash('复制失败，请手动选择文本', true);
-        });
-        return;
-      }
-      // 老浏览器兜底：临时 textarea + execCommand
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand('copy'); done(); } catch (e) {
-        if (window.App && App.flash) App.flash('复制失败，请手动选择文本', true);
-      }
-      document.body.removeChild(ta);
+      Copy.copy(btn.dataset.text || '', done);
     });
   }
 

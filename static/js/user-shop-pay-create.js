@@ -59,7 +59,7 @@ window.ShopPayCreate = (() => {
    * 那种重复最终必然有一处漏掉「finally 里恢复」。
    *
    * @param {HTMLElement} btn  提交按钮（防连点用）
-   * @param {object}      p    { tier, name, payFen } + { amount } 或 { tokens }
+   * @param {object}      p    { tier, name, payFen, version } + { amount } 或 { tokens }
    * @param {Function}    onDone 到账后的刷新回调
    */
   function runCustom(btn, p, onDone) {
@@ -90,6 +90,9 @@ window.ShopPayCreate = (() => {
       // 只传用户填的那一个数：金额或额度。另一个由服务端按公式算，
       // 前端算出的 token 仅用于展示，绝不作为下单依据（可被篡改）。
       const body = { custom_tier: p.tier, app_type: appType || '' };
+      // 版本（2026-12-08）：决定服务端用哪个基准标定额度。
+      // 服务端会用同一组常量重算，前端传的只用于「选哪版」，不参与计算。
+      if (p.version) body.custom_version = p.version;
       if (p.tokens > 0) body.tokens = p.tokens;
       else body.amount = p.amount;
       const d = await Api.call('/api/user.php?route=pay_create', {

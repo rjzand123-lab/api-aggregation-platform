@@ -32,7 +32,7 @@ func TestCustomTokensMatchShelf(t *testing.T) {
 	}
 	for _, c := range cases {
 		// 用户档位 = 商品档位（同级购买，不加价），1000 分 = 10 元
-		got := CustomTokensForPay(1000, c.mask, SingleTierOf(c.mask))
+		got := CustomTokensForPay(1000, c.mask, SingleTierOf(c.mask), "")
 		if got != c.tokens {
 			t.Errorf("档位 %d：自定义 10 元应得 %d，实际 %d（与货架不一致）",
 				c.mask, c.tokens, got)
@@ -50,7 +50,7 @@ func TestCustomTokensMatchShelf(t *testing.T) {
 // 「预设最高包额度 ÷ 2」（因为他付的是预设价的一半）。
 func TestCustomCrossTierEquivalence(t *testing.T) {
 	const presetTokens = int64(67585834) // 最高包·10元 的 token_limit
-	got := CustomTokensForPay(1000, 8, 0)  // 初级用户（档位 0）买最高档，付 10 元
+	got := CustomTokensForPay(1000, 8, 0, "")  // 初级用户（档位 0）买最高档，付 10 元
 	// 预设价是 20 元（10 × 2.0），自定义只付 10 元 → 额度应为一半
 	want := presetTokens / 2
 	// 允许 1 个 token 的取整误差（两边各自 ROUND 一次）
@@ -72,11 +72,11 @@ func TestCustomRoundTrip(t *testing.T) {
 	for _, mask := range []int{1, 2, 4, 8} {
 		for _, userTier := range []int{0, 1, 2, 3} {
 			for _, fen := range []int{1000, 5000, 10000, 30000} {
-				tokens := CustomTokensForPay(fen, mask, userTier)
+				tokens := CustomTokensForPay(fen, mask, userTier, "")
 				if tokens <= 0 {
 					t.Fatalf("档位 %d/用户 %d/%d 分：算不出额度", mask, userTier, fen)
 				}
-				back, ok := CustomPayForTokens(tokens, mask, userTier)
+				back, ok := CustomPayForTokens(tokens, mask, userTier, "")
 				if !ok {
 					t.Fatalf("档位 %d/用户 %d：反算金额失败", mask, userTier)
 				}
@@ -95,26 +95,26 @@ func TestCustomRoundTrip(t *testing.T) {
 // 这些分支的共同危险是「返回了一个看起来合法的数」：
 // token_limit=0 在系统里的语义是**不限量**，把它当结果发出去等于白送。
 func TestCustomRejectsBadInput(t *testing.T) {
-	if CustomTokensForPay(0, 1, 0) != 0 {
+	if CustomTokensForPay(0, 1, 0, "") != 0 {
 		t.Error("金额为 0 应返回 0")
 	}
-	if CustomTokensForPay(1000, 3, 0) != 0 {
+	if CustomTokensForPay(1000, 3, 0, "") != 0 {
 		t.Error("组合掩码 3 不是四档之一，应拒绝")
 	}
-	if CustomTokensForPay(1000, 0, 0) != 0 {
+	if CustomTokensForPay(1000, 0, 0, "") != 0 {
 		t.Error("档位 0（不挂档位）应拒绝")
 	}
-	if _, ok := CustomPayForTokens(0, 1, 0); ok {
+	if _, ok := CustomPayForTokens(0, 1, 0, ""); ok {
 		t.Error("额度为 0 应返回 false")
 	}
-	if _, ok := CustomPayForTokens(1000, 16, 0); ok {
+	if _, ok := CustomPayForTokens(1000, 16, 0, ""); ok {
 		t.Error("档位 16 不存在，应拒绝")
 	}
 	// 金额超出上下限
-	if _, ok := CustomQuoteByPay(CustomMinFen-1, 1, 0); ok {
+	if _, ok := CustomQuoteByPay(CustomMinFen-1, 1, 0, ""); ok {
 		t.Error("低于下限应拒绝")
 	}
-	if _, ok := CustomQuoteByPay(CustomMaxFen+1, 1, 0); ok {
+	if _, ok := CustomQuoteByPay(CustomMaxFen+1, 1, 0, ""); ok {
 		t.Error("高于上限应拒绝")
 	}
 }
@@ -124,7 +124,7 @@ func TestCustomRejectsBadInput(t *testing.T) {
 // 页面会把 TierMultiplier 与 CrossTierFactor 直接显示给用户
 //（「按 ×2 计价」），显示错了比不显示更糟——用户会按错的口径去算。
 func TestCustomQuoteFieldsConsistent(t *testing.T) {
-	q, ok := CustomQuoteByPay(1000, 8, 0) // 初级用户买最高档，10 元
+	q, ok := CustomQuoteByPay(1000, 8, 0, "") // 初级用户买最高档，10 元
 	if !ok {
 		t.Fatal("报价失败")
 	}
@@ -139,8 +139,8 @@ func TestCustomQuoteFieldsConsistent(t *testing.T) {
 		t.Errorf("基准价应为 500 分，实际 %d", q.BaseFen)
 	}
 	// 额度必须与正算一致
-	if q.Tokens != CustomTokensForPay(1000, 8, 0) {
-		t.Errorf("报价额度与正算不一致：%d vs %d", q.Tokens, CustomTokensForPay(1000, 8, 0))
+	if q.Tokens != CustomTokensForPay(1000, 8, 0, "") {
+		t.Errorf("报价额度与正算不一致：%d vs %d", q.Tokens, CustomTokensForPay(1000, 8, 0, ""))
 	}
 }
 
@@ -150,11 +150,11 @@ func TestCustomQuoteFieldsConsistent(t *testing.T) {
 // 用户付了钱却拿到更少的额度——那是能被他算出来的少给。
 func TestCustomByTokensRoundsUp(t *testing.T) {
 	const tokens = int64(10000001) // 刻意取一个不整齐的数
-	pay, ok := CustomPayForTokens(tokens, 1, 0)
+	pay, ok := CustomPayForTokens(tokens, 1, 0, "")
 	if !ok {
 		t.Fatal("反算失败")
 	}
-	got := CustomTokensForPay(pay, 1, 0)
+	got := CustomTokensForPay(pay, 1, 0, "")
 	if got < tokens {
 		t.Fatalf("付 %d 分应至少拿到 %d token，实际 %d（少给了）", pay, tokens, got)
 	}

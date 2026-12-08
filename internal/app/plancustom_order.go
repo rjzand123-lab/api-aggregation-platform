@@ -26,17 +26,45 @@ var ErrCustomTier = errors.New("请选择要购买的档位（初级 / 中级 / 
 // ErrCustomAmount 自定义金额/token 不合法
 var ErrCustomAmount = errors.New("金额或额度超出允许范围")
 
+// ErrCustomVersion 版本标记不合法（不是两版之一）
+var ErrCustomVersion = errors.New("请选择标准版或均衡版")
+
+// CustomVersionValid 规范化并校验版本标记
+//
+// 只接受三个输入：""（默认标准版）、"100"（标准版）、"50"（均衡版）。
+// 返回规范化后的值，调用方必须用返回值而不是原始入参——原始入参可能是
+// 空串，而空串在快照里不便于事后区分「没传」与「标准版」。
+//
+// ## 为什么拒绝未知值而不是回落到标准版
+//
+// 回落的后果是「用户选了均衡版、实际按标准版给」——少给 13%~19%，
+// 而且没有任何报错。这类静默降级比直接拒单难查得多：用户只会说
+// 「额度怎么少了」，而服务端日志里一切正常。
+func CustomVersionValid(v string) (string, bool) {
+	switch v {
+	case "", "100":
+		return "100", true
+	case "50":
+		return "50", true
+	}
+	return "", false
+}
+
 // CreateCustomQuotaOrder 按自定义金额下单一份额度包
 //
 // 金额来自用户输入，所以它是**不可信输入**：这里不接受任何由前端算好的
 // token 数，只用金额 + 档位在服务端重算一遍。前端算的那个数只用于展示。
 func (a *App) CreateCustomQuotaOrder(userID, payFen, tierMask int,
-	notifyURL, appType, payType string) (*PayOrder, error) {
+	version, notifyURL, appType, payType string) (*PayOrder, error) {
 	if userID <= 0 {
 		return nil, payUserErr("未登录")
 	}
 	if !CustomTierValid(tierMask) {
 		return nil, ErrCustomTier
+	}
+	version, ok := CustomVersionValid(version)
+	if !ok {
+		return nil, ErrCustomVersion
 	}
 	if payFen < CustomMinFen || payFen > CustomMaxFen {
 		return nil, ErrCustomAmount
@@ -44,11 +72,11 @@ func (a *App) CreateCustomQuotaOrder(userID, payFen, tierMask int,
 	// 用户档位只在这里取一次：报价与下单必须用同一个档位值，
 	// 否则「页面显示付 13 元、实际扣 10 元」这类问题会偶发出现。
 	userTier := a.userTierLevel(userID)
-	tokens := CustomTokensForPay(payFen, tierMask, userTier)
+	tokens := CustomTokensForPay(payFen, tierMask, userTier, version)
 	if tokens <= 0 {
 		return nil, ErrCustomAmount
 	}
-	return a.newCustomQuotaOrder(userID, payFen, tierMask, tokens, notifyURL, appType, payType)
+	return a.newCustomQuotaOrder(userID, payFen, tierMask, tokens, version, notifyURL, appType, payType)
 }
 
 // CreateCustomQuotaOrderByTokens 按自定义 token 数下单一份额度包
@@ -56,26 +84,30 @@ func (a *App) CreateCustomQuotaOrder(userID, payFen, tierMask int,
 // 额度由用户指定，所以金额只能**向上取整到分**（见 plan_custom.go）：
 // 少给一个 token 用户会发现，多收一分钱没人会在意——方向必须选这边。
 func (a *App) CreateCustomQuotaOrderByTokens(userID int, tokens int64, tierMask int,
-	notifyURL, appType, payType string) (*PayOrder, error) {
+	version, notifyURL, appType, payType string) (*PayOrder, error) {
 	if userID <= 0 {
 		return nil, payUserErr("未登录")
 	}
 	if !CustomTierValid(tierMask) {
 		return nil, ErrCustomTier
 	}
+	version, ok := CustomVersionValid(version)
+	if !ok {
+		return nil, ErrCustomVersion
+	}
 	userTier := a.userTierLevel(userID)
-	payFen, ok := CustomPayForTokens(tokens, tierMask, userTier)
+	payFen, ok := CustomPayForTokens(tokens, tierMask, userTier, version)
 	if !ok || payFen < CustomMinFen || payFen > CustomMaxFen {
 		return nil, ErrCustomAmount
 	}
 	// 用**实付金额**反算额度而不是直接用用户填的 token：
 	// 金额取整后按同一公式正算，得到的就是「付款后真的会到账」的那个数。
 	// 直接用用户填的数，会在取整边界上与发货值差几十个 token。
-	got := CustomTokensForPay(payFen, tierMask, userTier)
+	got := CustomTokensForPay(payFen, tierMask, userTier, version)
 	if got <= 0 {
 		return nil, ErrCustomAmount
 	}
-	return a.newCustomQuotaOrder(userID, payFen, tierMask, got, notifyURL, appType, payType)
+	return a.newCustomQuotaOrder(userID, payFen, tierMask, got, version, notifyURL, appType, payType)
 }
 
 // newCustomQuotaOrder 建单（两条自定义入口共用）
@@ -83,7 +115,7 @@ func (a *App) CreateCustomQuotaOrderByTokens(userID int, tokens int64, tierMask 
 // 与预设包的关键差别：**不扣库存**（没有商品实体），但**要写快照**
 // （否则发货侧认不出这是什么货）。
 func (a *App) newCustomQuotaOrder(userID, payFen, tierMask int, tokens int64,
-	notifyURL, appType, payType string) (*PayOrder, error) {
+	version, notifyURL, appType, payType string) (*PayOrder, error) {
 	// 快照列不存在时**拒绝下单**，而不是降级成充值。
 	//
 	// 降级的后果是「用户付了钱买额度包，到账却变成余额」——钱没丢，但
@@ -98,8 +130,16 @@ func (a *App) newCustomQuotaOrder(userID, payFen, tierMask int, tokens int64,
 		TokenLimit: tokens,
 		// 与在售额度包一致：不过期（商品表里 quota 的 expire_days 都是 0）。
 		ExpireDays: 0,
+		// ## 为什么快照里不记版本
+		//
+		// 版本的作用已经在上面体现完了：它决定了 tokens 这个数。发货侧只认
+		// TokenLimit，不需要知道「这个数是按哪版算的」——记一个没有读者的
+		// 字段，就要多一列、多一次迁移、多一处可能写错的地方。
+		//
+		// 版本只影响**账单标题**（用户事后能看出买的是哪版），那由
+		// customQuotaSubject 直接拼进 subject，已经有去处。
 	}
-	order, err := a.newPayOrderRowSnap(userID, payFen, customQuotaSubject(payFen, tierMask),
+	order, err := a.newPayOrderRowSnap(userID, payFen, customQuotaSubject(payFen, tierMask, version),
 		"", snap)
 	if err != nil {
 		return nil, err
@@ -117,10 +157,17 @@ func (a *App) newCustomQuotaOrder(userID, payFen, tierMask int, tokens int64,
 //
 // 必须能一眼看出「买的是哪一档、多少钱」：用户付完款后账单上只有这一行字，
 // 写成「余额充值」会让他以为自己充错了。
-func customQuotaSubject(payFen, tierMask int) string {
+func customQuotaSubject(payFen, tierMask int, version string) string {
 	// 复用 refund_fen.go 的 fenYuan（唯一的分→文案实现），不另写一份：
 	// 两份格式化在「10.00 还是 10」这类细节上必然分叉。
-	return "自定义额度包·" + TierMaskName(tierMask) + " " + fenYuan(payFen) + " 元"
+	//
+	// 均衡版必须在账单上标出来：用户买了两版同名商品之一，账单只有这一行，
+	// 不标版本他事后对不上「我买的是多的那个还是少的那个」。
+	ver := ""
+	if version == "50" {
+		ver = "（均衡版）"
+	}
+	return "自定义额度包·" + TierMaskName(tierMask) + ver + " " + fenYuan(payFen) + " 元"
 }
 
 // TierMaskName 档位掩码 → 中文名（用户可见文案的唯一定义点）

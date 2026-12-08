@@ -70,15 +70,42 @@ window.ShopCustomQuotaCalc = (() => {
     return hit ? +hit.factor : 1;
   }
 
-  /** 实付(分) → 额度（与 app.CustomTokensForPay 逐字一致，含 ROUND） */
-  function tokensOfPay(ctx, payFen, mask) {
+  /**
+   * 某档某版的标定基准（与 app.PlanBaseUnitByVersion 同源）
+   *
+   * @param {object}  ctx     换算上下文
+   * @param {number}  mask    档位掩码
+   * @param {boolean} balanced 是否均衡版
+   * @returns {number} 0 = 拿不到基准，调用方必须降级（不显示、不下单）
+   *
+   * 三个数全部由后端下发（PlanPricing.planBaseUnitFor），前端不做比例
+   * 换算——反推的数值后端一调价就悄悄错，而错的表现是「页面显示 A、
+   * 实际到账 B」。
+   */
+  function baseOf(ctx, mask, balanced) {
+    const P = window.PlanPricing;
+    if (!P || !P.planBaseUnitFor) return ctx ? ctx.baseUnit : 0;
+    const v = P.planBaseUnitFor(mask, !!balanced);
+    return v > 0 ? v : 0;
+  }
+
+  /**
+   * 实付(分) → 额度（与 app.CustomTokensForPay 逐字一致，含 ROUND）
+   *
+   * @param {object}  ctx      换算上下文
+   * @param {number}  payFen   实付（分）
+   * @param {number}  mask     档位掩码
+   * @param {boolean} balanced 是否均衡版（默认 false = 标准版）
+   */
+  function tokensOfPay(ctx, payFen, mask, balanced) {
     if (!ctx) return 0;
     const f = crossFactor(ctx, mask);
     const m = ctx.tierMult[+mask];
-    if (!(f > 0) || !(m > 0)) return 0;
+    const base = baseOf(ctx, mask, balanced);
+    if (!(f > 0) || !(m > 0) || !(base > 0)) return 0;
     const baseFen = Math.round(payFen / f);
     if (baseFen <= 0) return 0;
-    return Math.round(baseFen / 100 / (ctx.baseUnit * m) * 1e6);
+    return Math.round(baseFen / 100 / (base * m) * 1e6);
   }
 
   /**
@@ -91,18 +118,19 @@ window.ShopCustomQuotaCalc = (() => {
    * 用户指定的额度不能少给，所以逐步加 1 分直到正算够数。后端有同一段
    * 补偿（plan_custom.go），两边必须一致，否则页面显示 90 分、下单扣 91 分。
    */
-  function payOfTokens(ctx, tokens, mask) {
+  function payOfTokens(ctx, tokens, mask, balanced) {
     if (!ctx) return 0;
     const f = crossFactor(ctx, mask);
     const m = ctx.tierMult[+mask];
-    if (!(f > 0) || !(m > 0) || !(tokens > 0)) return 0;
-    const baseFen = Math.round(tokens / 1e6 * ctx.baseUnit * m * 100);
+    const base = baseOf(ctx, mask, balanced);
+    if (!(f > 0) || !(m > 0) || !(base > 0) || !(tokens > 0)) return 0;
+    const baseFen = Math.round(tokens / 1e6 * base * m * 100);
     if (baseFen <= 0) return 0;
     let pay = Math.ceil(baseFen * f);
     // 上限 1000 次只是防御性护栏（正常 1~2 次即满足）：
     // 真跑满说明公式坏了，返回 0 让调用方显示错误，绝不返回一个错的价。
     for (let i = 0; i < 1000; i++) {
-      if (tokensOfPay(ctx, pay, mask) >= tokens) return pay;
+      if (tokensOfPay(ctx, pay, mask, balanced) >= tokens) return pay;
       pay++;
     }
     return 0;

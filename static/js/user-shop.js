@@ -63,7 +63,7 @@
    * 展示文案，改一次标签就失效。
    */
   function versionTag(p) {
-    return /峰谷各半版/.test(String((p && p.remark) || ''))
+    return Q.isBalanced(p)
       ? '<span class="shop-ver">均衡版 · 额度更多</span>'
       : '';
   }

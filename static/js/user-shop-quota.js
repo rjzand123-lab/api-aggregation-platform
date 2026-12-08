@@ -103,6 +103,23 @@
     return (+p.tokens_hit || 0) > 0 || (+p.tokens_miss || 0) > 0 || (+p.tokens_out || 0) > 0;
   }
 
+  /**
+   * 该商品是否是「峰谷各半版」（均衡版）
+   *
+   * 判据与后端 app.planVersionBalanced 一致：看备注里的版本标记，不看
+   * 商品名（名字是管理员可改的展示文案，备注是导入时写入的版本事实）。
+   *
+   * ## 为什么只在这里定义
+   *
+   * 购买页有三处要判版本：卡片标签、同价排序、变量表的 B 值。判据写三遍
+   * 时，改一处漏两处，表现是「卡片说均衡版、变量表按标准版算」——用户拿
+   * 计算器一验就对不上。本文件是最早加载的纯格式化模块（无副作用），
+   * 放这里不会形成循环依赖。
+   */
+  function isBalanced(p) {
+    return /峰谷各半版/.test(String((p && p.remark) || ''));
+  }
+
   /** 三项的标签与取值顺序固定：与后台表单、额度包面板保持同一顺序 */
   const PARTS = [
     ['命中输入', 'tokens_hit'],
@@ -148,6 +165,7 @@
 
   window.ShopQuota = {
     quotaText: quotaText,
+    isBalanced: isBalanced,
     partText: partText,
     isParts: isParts,
     partsHTML: partsHTML

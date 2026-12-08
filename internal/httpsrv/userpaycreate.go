@@ -48,6 +48,11 @@ type payCreateReq struct {
 	CustomTier int
 	// CustomTokens 用户按「我要多少 token」下单时的额度（0 = 按金额下单）
 	CustomTokens int64
+	// CustomVersion 自定义包的版本（"" 或 "100" = 标准版 / "50" = 均衡版）
+	//
+	// 空值等于标准版：老前端不传这个字段，行为必须与改造前一致。
+	// 语义校验在 app 层（app.CustomVersionValid），这里只透传。
+	CustomVersion string
 }
 
 // parsePayCreateBody 解析并校验下单入参
@@ -91,8 +96,11 @@ func parsePayCreateBody(r *http.Request) (payCreateReq, error) {
 		if tokens <= 0 && amount <= 0 {
 			return payCreateReq{}, errors.New("请填写金额或额度")
 		}
+		// 版本（2026-12-08）：标准版 / 均衡版。形状校验在这里，语义校验
+		// （是否两版之一）在 app 层——那里知道两个基准值。
 		return payCreateReq{
 			CustomTier: ct, CustomTokens: tokens, Amount: amount,
+			CustomVersion: strings.TrimSpace(strOf(body, "custom_version")),
 			AppType: appType, PayType: payType,
 		}, nil
 	}
@@ -151,10 +159,10 @@ func (s *Server) createPayOrderByReq(uid int, req payCreateReq) (*app.PayOrder, 
 	if req.CustomTier > 0 {
 		if req.CustomTokens > 0 {
 			return s.App.CreateCustomQuotaOrderByTokens(uid, req.CustomTokens, req.CustomTier,
-				s.payNotifyURL(), req.AppType, req.PayType)
+				req.CustomVersion, s.payNotifyURL(), req.AppType, req.PayType)
 		}
 		return s.App.CreateCustomQuotaOrder(uid, req.Amount, req.CustomTier,
-			s.payNotifyURL(), req.AppType, req.PayType)
+			req.CustomVersion, s.payNotifyURL(), req.AppType, req.PayType)
 	}
 	return s.App.CreatePayOrderFull(uid, req.Amount, req.Subject, s.payNotifyURL(), req.AppType, req.PayType)
 }

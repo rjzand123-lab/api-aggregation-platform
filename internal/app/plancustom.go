@@ -84,9 +84,20 @@ func CustomPayFen(baseFen, tierMask, userTier int) int {
 
 // CustomTokensForPay 实付金额 → 应得额度（token 数）
 //
+// ## version 参数（2026-12-08 需求方选 A）
+//
+// 「自定义购买不应该和 token plan 包的计算方式一模一样嘛，只不过我们是
+// 选择输入了两个变量而已」——对，所以自定义入口也支持两版：
+//
+//	"" / "100"  标准版（全峰基准）
+//	"50"        均衡版（峰谷各半基准，同价多给）
+//
+// 与预设包**同一条公式、同一组基准**（app.PlanBaseUnitByVersion）。
+// 传空串等于标准版，让老调用点（含测试）不用改也能编译。
+//
 // 返回 0 表示入参不成立（档位非法 / 金额为 0），调用方必须拒绝下单，
 // 绝不能把 0 当成「不限量」发出去（token_limit=0 的语义正是无限）。
-func CustomTokensForPay(payFen, tierMask, userTier int) int64 {
+func CustomTokensForPay(payFen, tierMask, userTier int, version string) int64 {
 	baseFen := CustomBaseFen(payFen, tierMask, userTier)
 	if baseFen <= 0 {
 		return 0
@@ -95,9 +106,14 @@ func CustomTokensForPay(payFen, tierMask, userTier int) int64 {
 	if !ok || m <= 0 {
 		return 0
 	}
-	// 与 migrate_planbase_v2.go 逐字一致（含 planBillPerRaw，现恒为 1）。
-	// 两处公式一旦分叉，自定义包与预设包就会出现「同价不同量」。
-	return int64(math.Round(float64(baseFen) / 100 / (PlanBaseUnit * m) * 1e6 * planBillPerRaw()))
+	// 基准按版本与档位取，与预设商品同源（PlanBaseUnitForProduct 内部
+	// 也调 PlanBaseUnitByVersion）。两处一旦分叉，自定义包与预设包就会
+	// 出现「同价不同量」。
+	base := PlanBaseUnitByVersion(version, tierMask)
+	if base <= 0 {
+		return 0
+	}
+	return int64(math.Round(float64(baseFen) / 100 / (base * m) * 1e6 * planBillPerRaw()))
 }
 
 // CustomPayForTokens 额度（token 数）→ 应付金额（分）
@@ -106,7 +122,7 @@ func CustomTokensForPay(payFen, tierMask, userTier int) int64 {
 // 两步都取整而不是只取一次：中间那个「基准价」是给用户看的锚点
 // （页面会写「折合基准价 X 元」），它必须是一个整数分，否则用户按它
 // 复算会得到对不上的数。
-func CustomPayForTokens(tokens int64, tierMask, userTier int) (int, bool) {
+func CustomPayForTokens(tokens int64, tierMask, userTier int, version string) (int, bool) {
 	if tokens <= 0 || !CustomTierValid(tierMask) {
 		return 0, false
 	}
@@ -114,7 +130,11 @@ func CustomPayForTokens(tokens int64, tierMask, userTier int) (int, bool) {
 	if !ok || m <= 0 {
 		return 0, false
 	}
-	baseFen := int(math.Round(float64(tokens) / 1e6 * PlanBaseUnit * m * 100 / planBillPerRaw()))
+	base := PlanBaseUnitByVersion(version, tierMask)
+	if base <= 0 {
+		return 0, false
+	}
+	baseFen := int(math.Round(float64(tokens) / 1e6 * base * m * 100 / planBillPerRaw()))
 	if baseFen <= 0 {
 		return 0, false
 	}
@@ -132,7 +152,7 @@ func CustomPayForTokens(tokens int64, tierMask, userTier int) (int, bool) {
 	// 循环上限 1000 次只是防御性护栏（正常 1~2 次即满足），
 	// 不会真的跑满——真跑满说明公式坏了，宁可返回失败也不返回错的价。
 	for i := 0; i < 1000; i++ {
-		if CustomTokensForPay(pay, tierMask, userTier) >= tokens {
+		if CustomTokensForPay(pay, tierMask, userTier, version) >= tokens {
 			return pay, true
 		}
 		pay++
@@ -163,14 +183,19 @@ type CustomQuote struct {
 	TierMultiplier float64
 	// CrossTierFactor 该用户买这一档的跨档倍率（1.0 / 1.3 / 1.6 / 2.0）
 	CrossTierFactor float64
+	// Version 商品版本（"" 或 "100" = 标准版 / "50" = 均衡版）
+	//
+	// 回填进报价是为了让下单快照能记下「这一单按哪版标定」——
+	// 发货侧只认快照，不认当前货架状态（货架随时可能改）。
+	Version string
 }
 
 // CustomQuoteByPay 按「我要付多少钱」报价
-func CustomQuoteByPay(payFen, tierMask, userTier int) (CustomQuote, bool) {
+func CustomQuoteByPay(payFen, tierMask, userTier int, version string) (CustomQuote, bool) {
 	if payFen < CustomMinFen || payFen > CustomMaxFen {
 		return CustomQuote{}, false
 	}
-	tokens := CustomTokensForPay(payFen, tierMask, userTier)
+	tokens := CustomTokensForPay(payFen, tierMask, userTier, version)
 	if tokens <= 0 {
 		return CustomQuote{}, false
 	}
@@ -181,6 +206,7 @@ func CustomQuoteByPay(payFen, tierMask, userTier int) (CustomQuote, bool) {
 		Tokens:          tokens,
 		TierMultiplier:  PlanTierMultiplierMap()[tierMask],
 		CrossTierFactor: CrossTierFactorForProduct(userTier, tierMask),
+		Version:         version,
 	}, true
 }
 
@@ -189,13 +215,13 @@ func CustomQuoteByPay(payFen, tierMask, userTier int) (CustomQuote, bool) {
 // 报价里回填的是**取整后的实付金额**，不是用户输入的 token 数：
 // 金额向上取整后按同一公式正算，得到的 token 可能略多于用户所要
 // （多给方向安全）。页面展示正算结果，保证「看到的额度 = 实际到账额度」。
-func CustomQuoteByTokens(tokens int64, tierMask, userTier int) (CustomQuote, bool) {
-	pay, ok := CustomPayForTokens(tokens, tierMask, userTier)
+func CustomQuoteByTokens(tokens int64, tierMask, userTier int, version string) (CustomQuote, bool) {
+	pay, ok := CustomPayForTokens(tokens, tierMask, userTier, version)
 	if !ok || pay < CustomMinFen || pay > CustomMaxFen {
 		return CustomQuote{}, false
 	}
 	baseFen := CustomBaseFen(pay, tierMask, userTier)
-	got := CustomTokensForPay(pay, tierMask, userTier)
+	got := CustomTokensForPay(pay, tierMask, userTier, version)
 	if got <= 0 {
 		return CustomQuote{}, false
 	}
@@ -206,5 +232,6 @@ func CustomQuoteByTokens(tokens int64, tierMask, userTier int) (CustomQuote, boo
 		Tokens:          got,
 		TierMultiplier:  PlanTierMultiplierMap()[tierMask],
 		CrossTierFactor: CrossTierFactorForProduct(userTier, tierMask),
+		Version:         version,
 	}, true
 }

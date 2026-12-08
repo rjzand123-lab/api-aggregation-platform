@@ -51,15 +51,8 @@ window.UserShopPanel = (() => {
     return window.UserShopCustomQuota.section(t.mask);
   }
 
-  /**
-   * 该商品是否是「峰谷各半版」（均衡版）
-   *
-   * 判据与后端 app.planVersionBalanced 一致：看备注里的版本标记。
-   * 不看商品名——名字是管理员可改的展示文案，备注是导入时写入的版本事实。
-   */
-  function isBalanced(p) {
-    return /峰谷各半版/.test(String((p && p.remark) || ''));
-  }
+  // isBalanced 用 Q.isBalanced（user-shop-quota.js 导出）：判据只在一处定义，
+  // 卡片标签、同价排序、变量表三处必须同源（见那边的注释）。
 
   /**
    * 变量表（只在额度包档位出现；模块缺失或基准未就绪时返回空串）
@@ -105,8 +98,8 @@ window.UserShopPanel = (() => {
       .sort((a, b) => {
         const d = (+a.price_fen || 0) - (+b.price_fen || 0);
         if (d !== 0) return d;
-        const av = isBalanced(a) ? 1 : 0;
-        const bv = isBalanced(b) ? 1 : 0;
+        const av = Q.isBalanced(a) ? 1 : 0;
+        const bv = Q.isBalanced(b) ? 1 : 0;
         return av - bv;
       });
     const body = items.length

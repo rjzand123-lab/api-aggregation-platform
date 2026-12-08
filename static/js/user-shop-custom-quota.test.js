@@ -56,6 +56,9 @@ P.setBasis({
   output_ratio: 0.01,
   cache_divisor: 1,
   plan_base_unit: 0.1644,
+  // 均衡版两档基准（2026-12-08 自定义也能选版本）：与 app.PlanBaseUnitByVersion 同值
+  plan_base_unit_balanced: 0.1335,
+  plan_base_unit_balanced_lite: 0.1430,
   tier_multiplier: { 1: 0.55, 2: 0.65, 4: 0.80, 8: 0.90 },
 });
 
@@ -126,6 +129,39 @@ eq(C.yuanToFen('10'), 1000, '10 元应为 1000 分');
 eq(C.yuanToFen('0.01'), 1, '0.01 元应为 1 分');
 eq(C.yuanToFen('abc'), 0, '非数字应返回 0');
 eq(C.yuanToFen('1.234'), 0, '三位小数应拒绝');
+
+// ---- ⑦ 均衡版（2026-12-08 需求方选 A：自定义也能选版本） ----
+// 期望值由后端 TestCustomBalancedMatchesPreset 算出，两边必须逐字相等。
+// 同样 9.8 元：标准版与均衡版的差额就是「同价多给」的那个比例。
+// 用「同级购买」上下文：后端那条测试是 payFen = 980 × 跨档倍率，
+// 等价于同档用户付 9.8 元。这里直接换 userTier 而不是改金额，是为了
+// 让期望值与后端逐字相同（金额相同、档位相同、只有版本不同）。
+function sameTierCtx(tier) {
+  return C.context(Object.assign({}, EST, { user_tier: tier }));
+}
+eq(C.tokensOfPay(sameTierCtx(0), 980, 1, true), 124602670, '初级均衡版 9.8 元');
+eq(C.tokensOfPay(sameTierCtx(1), 980, 2, true), 105433029, '中级均衡版 9.8 元');
+eq(C.tokensOfPay(sameTierCtx(2), 980, 4, true), 91760300, '高级均衡版 9.8 元');
+eq(C.tokensOfPay(sameTierCtx(3), 980, 8, true), 81564711, '最高均衡版 9.8 元');
+
+// 均衡版必须比标准版给得多，否则版本开关没有意义
+[1, 2, 4, 8].forEach(m => {
+  const std = C.tokensOfPay(ctx, 980, m, false);
+  const bal = C.tokensOfPay(ctx, 980, m, true);
+  ok(bal > std, '档位 ' + m + ' 均衡版应多于标准版');
+});
+
+// 不传 balanced 时必须与传 false 一致（老调用点不受影响）
+eq(C.tokensOfPay(ctx, 980, 8), C.tokensOfPay(ctx, 980, 8, false), '省略版本应等同标准版');
+eq(C.payOfTokens(ctx, 66234117, 8), C.payOfTokens(ctx, 66234117, 8, false), '省略版本应等同标准版');
+
+// 按 token 反算：均衡版应付更少（同量更便宜）
+const stdPay = C.payOfTokens(ctx, 66234117, 8, false);
+const balPay = C.payOfTokens(ctx, 66234117, 8, true);
+ok(balPay > 0 && balPay < stdPay,
+  '同样 66,234,117 token，均衡版应更便宜（标准 ' + stdPay + ' 分，均衡 ' + balPay + ' 分）');
+// 反算回来不能少给
+ok(C.tokensOfPay(ctx, balPay, 8, true) >= 66234117, '均衡版反算后正算回来不能少给');
 
 // ---- 汇总 ----
 if (failed > 0) {
