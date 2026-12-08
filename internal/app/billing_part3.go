@@ -89,11 +89,19 @@ func (a *App) BillingGate(c *Client) *GateError {
 	// 免费用户不受影响：他们的通道恒为 TokenPlan（见 PickBillingChannel ①），
 	// 只要有可用包就仍然放行。
 	channel := a.PickBillingChannel(c)
-	// 手动「只用额度包」（2026-12-08）：没有可用包就直接拒绝，且必须说清楚。
+	// ②.五 额度包被自动暂停：只有「这一笔确实要用包」时才拿它拒绝
 	//
-	// 不能落到下面的余额判定：该模式的承诺是「绝不扣余额」，静默转成扣钱
-	// 等于违约（与「用完即停」用户的资损方向完全相反）。
-	// 文案要给出下一步动作——用户自己就能切回「自动」或「按量付费」。
+	// 判据从「未锁定档位」改为「通道不是余额」：锁定档位已经不再表示走余额，
+	// 而抽到余额的人本来就不用包，按暂停拒绝等于把「我不花你的额度」也否掉。
+	if channel != ChannelBalance && !a.HasUsableTokenPlan(*c.UserID) && a.HasPausedTokenPlan(*c.UserID) {
+		return &GateError{
+			Code: 403,
+			Type: "grant_paused",
+			Message: "检测到可能存在异常使用，已将额度包暂停。后续将由管理员进行审核。" +
+				"由于管理员不会时时刻刻查看，请通过渠道联系管理员。",
+		}
+	}
+	// 手动「只用额度包」：没有可用包就直接拒绝，且必须说清楚
 	if channel == ChannelTokenPlan && c.BillingMode == BillingModePlan && !a.HasUsableTokenPlan(*c.UserID) {
 		return &GateError{
 			Code: 402,
@@ -106,44 +114,23 @@ func (a *App) BillingGate(c *Client) *GateError {
 		return nil
 	}
 
-	// ②.五 额度包被自动暂停（2026-12-07）
+	// 「用完即停」开关（grant_exhaust_action）已不再参与判定（2026-12-08）。
 	//
-	// 必须排在「用完即停」之前：被暂停的包额度往往还剩很多，
-	// 报「额度包已用完」是事实错误，用户会拿额度截图来质问。
-	//
-	// 也不落到余额通道：暂停是**安全处置**，不是「这个口袋空了」。
-	// 若允许它悄悄转成扣余额，用户会以为包还能用（只是在花钱），
-	// 而我们既没收到审核结论、也没留下任何他能看懂的解释。
-	//
-	// 文案由需求方给定，逐字使用：它同时承担「说明发生了什么」与
-	// 「告诉他去找谁」两件事——管理员不会实时在线，这一点必须写出来。
-	//
-	// 两个例外（都必须有，否则会误伤）：
-	//
-	//	① TierLocked 密钥：语义就是「别动我的额度包，走余额」，
-	//	   这种密钥本来就没在用包，按暂停拒绝等于把「我不花你的额度」
-	//	   这个选择也一起否掉了。
-	//	② 用户手上还有**另一份**可用的包：他本来就该继续用。
-	//	   实测有用户同时持有日额度 + 付费包，只有付费包越线——
-	//	   按账号整体挡住属于误伤。
-	if c.BillingMode != BillingModeBalance && !AutoFallsBackToBalance(c) &&
-		!a.HasUsableTokenPlan(*c.UserID) && a.HasPausedTokenPlan(*c.UserID) {
-		return &GateError{
-			Code: 403,
-			Type: "grant_paused",
-			Message: "检测到可能存在异常使用，已将额度包暂停。后续将由管理员进行审核。" +
-				"由于管理员不会时时刻刻查看，请通过渠道联系管理员。",
-		}
-	}
+	// 自动模式的顺序链本身就表达了「先花谁」：用户把「按量付费」排在第几位，
+	// 就是允许系统在什么时候花钱。再加一道「即使没钱也不许花」的开关，
+	// 只会让两条规则互相打架（实测：选了按量付费却被「用完即停」拦死）。
+	// 列保留在库里（兼容旧数据与后台查看），但不再读取。
 
-	// 「按量付费」不看「用完即停」：那个开关管的是额度包，而这条密钥根本不用包。
-	// 「自动 + 付费包用完直接按量付费」同理 —— 那是用户显式选择了花钱。
-	if c.GrantExhaustStop && c.BillingMode != BillingModeBalance && !AutoFallsBackToBalance(c) {
+	// ②.九 三段全付不起（没有包、余额也是 0）：直接拒绝
+	//
+	// 与 billing_enforce 无关：那是「允不允许欠费」的策略开关，而这里回答的是
+	// 「这一笔到底有没有东西可付」。没有口袋可扣的单子如果放过去，成本全落在平台。
+	if channel == ChannelBalance && BillingUserID(c) > 0 &&
+		!a.HasUsableTokenPlan(*c.UserID) && floatOf(c.User, "balance") <= 0 {
 		return &GateError{
-			Code: 402,
-			Type: "grant_exhausted_stopped",
-			Message: "额度包已用完，本密钥设置为「用完即停」。" +
-				"如需继续使用，请在密钥设置里把「额度用尽后」改为「继续扣余额」，或购买新的额度包",
+			Code:    402,
+			Type:    "insufficient_user_quota",
+			Message: "余额不足且没有可用额度包，请充值或购买额度包后再试（当前 " + FmtMoney(floatOf(c.User, "balance"), 4) + " 元）",
 		}
 	}
 

@@ -40,7 +40,7 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 	rows, err := s.App.DB.Query(
 		`SELECT id, name, LEFT(key_value, 12) prefix, key_type, key_tiers, tier_locked, enabled, ds_opt, rep_detect,
 		        daily_limit, quota_limit, quota_used, request_count, prefer, compat_json, created_at,
-		        rpm_limit, trim_accept, grant_exhaust_action, billing_mode, free_daily_fallback
+		        rpm_limit, trim_accept, grant_exhaust_action, billing_mode, auto_order
 		 FROM client_keys WHERE user_id = ? ORDER BY id DESC`, uid)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
@@ -61,8 +61,8 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 			"grant_exhaust_action": appInt(row, "grant_exhaust_action"),
 			// 计费方式：0=自动 1=按量付费 2=只用额度包（见 app/billmode.go）
 			"billing_mode":        appInt(row, "billing_mode"),
-			// 付费包用完后：1=继续用每日免费额度（默认） 0=直接按量付费
-			"free_daily_fallback": appInt(row, "free_daily_fallback"),
+			// 自动模式的三段顺序（paid/balance/daily）
+			"auto_order":          strOf(row, "auto_order"),
 			"enabled":              appInt(row, "enabled"),
 			"ds_opt":               appInt(row, "ds_opt"),
 			"rep_detect":           appInt(row, "rep_detect"),

@@ -131,9 +131,9 @@ var schemaMigrationsKeyPrefs = []schemaColumn{
 	// 瞬间变成「按量付费」，而他们余额为 0 → 每个请求都被余额门拒掉，
 	// 每天送的 1000 万额度一次也用不上。默认 1 与升级前行为一致。
 	{
-		Table: "client_keys", Column: "free_daily_fallback",
-		DDL: "tinyint(4) NOT NULL DEFAULT '1' COMMENT '付费包用完后：1=继续用每日免费额度(锁初级,默认) 0=直接按量付费(用密钥档位)'",
-		Why: "「付费包用完后怎么办」是用户的钱袋子决定（用免费额度还是花余额），必须逐个密钥显式可见；默认沿用「用免费额度」以保持免费用户可用",
+		Table: "client_keys", Column: "auto_order",
+		DDL: "varchar(40) NOT NULL DEFAULT 'paid,balance,daily' COMMENT '自动模式三段顺序：paid=购买包 balance=按量付费 daily=每日免费额度'",
+		Why: "顺序直接决定先花谁的钱，必须由用户自己排；默认「购买包→按量付费→免费额度」与需求方给定口径一致",
 	},
 }
 

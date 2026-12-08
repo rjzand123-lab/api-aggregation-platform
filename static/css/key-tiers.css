@@ -92,3 +92,46 @@
 }
 .bill-tab[data-mode="1"].active { background: rgba(var(--amber-rgb), .16); }
 
+
+/* ── 自动模式顺序列表（2026-12-08）───────────────────────────
+   三段顺序由用户自己排：前一行先用，付不起才跳下一行。
+   用「↑↓ 按钮」而不是拖拽：拖拽在触屏与键盘下都难用，
+   而顺序只有三项，按钮一下就够；行内编号让「当前第几顺位」一眼可见。 */
+.order-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: rgba(var(--amber-rgb), .04);
+}
+.order-no {
+  flex: 0 0 20px;
+  text-align: center;
+  font-size: var(--fs-1, 11px);
+  opacity: .7;
+  font-variant-numeric: tabular-nums;
+}
+.order-name {
+  flex: 1 1 auto;
+  font-size: var(--fs-1, 11px);
+  color: var(--ink);
+}
+.order-mv {
+  flex: 0 0 28px;
+  min-height: 28px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color .16s ease, background .16s ease, opacity .16s ease;
+}
+.order-mv:hover:not(:disabled) { border-color: var(--amber); background: rgba(var(--amber-rgb), .1); }
+.order-mv:disabled { opacity: .35; cursor: not-allowed; }
+.order-mv:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+

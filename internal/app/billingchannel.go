@@ -177,13 +177,13 @@ func (a *App) PickBillingChannel(c *Client) BillingChannel {
 	// **旧分支「锁定档位 → 余额」已移除**：它让一个权限开关偷偷决定扣费口袋，
 	// 正是需求方感到「自动化不对劲」的根源。锁定档位的存量密钥已由
 	// MigrateBillingMode 一次性改写成「按量付费」，升级前后扣费口袋一致。
-	if a.HasUsableTokenPlan(*c.UserID) {
-		if !c.FreeDailyFallback && a.onlyDailyTokenPlan(*c.UserID) {
-			return ChannelBalance // 只剩免费额度、用户选了不用 → 直接按量付费
+	for _, stage := range c.AutoOrder {
+		if a.stageUsable(c, stage) {
+			return autoStageChannel(stage)
 		}
-		return ChannelTokenPlan
 	}
-	// ② 一份可用包都没有 → 余额。余额门再按「用完即停」开关决定放行还是拒绝。
+	// ② 三段都付不起（没包、没钱、也没有今日免费额度）→ 落到余额，
+	// 由余额门给出「余额不足且没有可用额度包」的拒绝原因。
 	return ChannelBalance
 }
 

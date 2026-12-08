@@ -35,11 +35,11 @@ type Client struct {
 	//
 	// 手动模式直接决定通道，自动模式才走 PickBillingChannel 的那几条规则。
 	BillingMode int
-	// FreeDailyFallback 自动模式下「付费额度包用完之后是否继续用每日免费额度」
+	// AutoOrder 自动模式下三段的顺序（购买包 / 按量付费 / 每日免费额度）
 	//
-	//	true （默认）→ 先用免费额度（这段期间被锁初级档），用完即停
-	//	false        → 直接按量付费，按密钥档位调用（用户显式选择花钱）
-	FreeDailyFallback bool
+	// 默认 DefaultAutoOrder = 购买包 → 按量付费 → 每日免费额度；用户可自己调。
+	// 见 billmode.go 的 AutoOrderOf / parseAutoOrder（脏值收敛成恰好三段）。
+	AutoOrder []string
 	// BaseTierMask 该用户**等级**允许的档位掩码（不含额外额度）
 	//
 	// 用于判定「本次调用是否超出原等级」：源档位落在 TierMask 内但不在

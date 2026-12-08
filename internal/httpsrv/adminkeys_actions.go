@@ -124,7 +124,7 @@ func (s *Server) adminKeysDelete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) adminKeysTypeUpdate(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
 	keyID := appInt(body, "id")
-	row, err := s.App.DB.QueryRow("SELECT id, key_type, key_tiers, tier_locked, billing_mode, free_daily_fallback FROM client_keys WHERE id = ?", keyID)
+	row, err := s.App.DB.QueryRow("SELECT id, key_type, key_tiers, tier_locked, billing_mode, auto_order FROM client_keys WHERE id = ?", keyID)
 	if err != nil || row == nil {
 		apiErr(w, "密钥不存在", 400)
 		return
@@ -175,12 +175,12 @@ func (s *Server) adminKeysTypeUpdate(w http.ResponseWriter, r *http.Request) {
 	if v, ok := body["billing_mode"]; ok && v != nil {
 		billingMode = app.ClampBillingMode(appInt(body, "billing_mode"))
 	}
-	freeDaily := app.FreeDailyFallbackOf(row)
-	if v, ok := body["free_daily_fallback"]; ok && v != nil {
-		freeDaily = appInt(body, "free_daily_fallback") != 0
+	autoOrder := app.AutoOrderOf(row)
+	if v, ok := body["auto_order"]; ok && v != nil {
+		autoOrder = app.AutoOrderOf(map[string]any{"auto_order": v})
 	}
-	s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ?, tier_locked = ?, billing_mode = ?, free_daily_fallback = ? WHERE id = ?",
-		newMask, keyType, tierLocked, billingMode, app.BoolInt(freeDaily), keyID)
+	s.App.DB.Exec("UPDATE client_keys SET key_tiers = ?, key_type = ?, tier_locked = ?, billing_mode = ?, auto_order = ? WHERE id = ?",
+		newMask, keyType, tierLocked, billingMode, app.JoinAutoOrder(autoOrder), keyID)
 	s.App.CacheClear("keys")
-	apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType, "tier_locked": tierLocked, "billing_mode": billingMode})
+	apiOK(w, map[string]any{"key_tiers": newMask, "key_type": keyType, "tier_locked": tierLocked, "billing_mode": billingMode, "auto_order": app.JoinAutoOrder(autoOrder)})
 }

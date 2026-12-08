@@ -55,16 +55,13 @@ const UserKeysDialogTiers = (() => {
             不勾选（默认）：这把密钥自动跟随你当前的等级与额外额度，管理员给你加额度后立即生效。<br>
             勾选：严格只允许上面勾选的档位，<b>之后新增的额度也不会自动开放</b>（适合「免费专用」这类固定用途的密钥）。
           </p>
-          <!-- 付费包用完后的去向（2026-12-08）：只在「自动」模式下有意义，单选 -->
+          <!-- 自动模式的顺序（2026-12-08）：只在「自动」下有意义，用户自己排 -->
           <div id="exhaust-wrap">
-            <label>付费额度包用完之后</label>
-            <label class="tier-check" style="margin-top:8px;"><input type="radio" name="free-daily" id="fd-use"${key.free_daily_fallback === 0 ? '' : ' checked'}> 继续用每天送的免费额度</label>
-            <p class="modal-sub" style="margin-top:2px;">
-              这段期间只能用<b>初级档</b>（免费额度只覆盖初级）；免费额度也用完就停，等第二天 0 点重置。
-            </p>
-            <label class="tier-check"><input type="radio" name="free-daily" id="fd-skip"${key.free_daily_fallback === 0 ? ' checked' : ''}> 直接按量付费</label>
-            <p class="modal-sub" style="margin-top:2px;">
-              不用免费额度，改为按上面勾选的档位从<b>余额</b>扣钱（跨档照倍率加价；余额为 0 会被拒绝）。
+            <label>自动模式的扣费顺序（从上往下依次尝试）</label>
+            <div id="order-list" style="margin-top:8px;"></div>
+            <p class="modal-sub" style="margin-top:6px;">
+              排在前面的先用；某一段付不起（没包 / 余额为 0 / 没当日免费额度）时，
+              自动跳到下一段。全部付不起才会被拒绝。
             </p>
           </div>
           <div class="modal-actions">
@@ -78,8 +75,40 @@ const UserKeysDialogTiers = (() => {
     const relayEl = document.getElementById('tiers-relay');
     if (relayEl) relayEl.checked = +key.key_type === 6;
     const lockEl = document.getElementById('tiers-lock');
-    const fdUseEl = document.getElementById('fd-use');
-    const fdSkipEl = document.getElementById('fd-skip');
+    const orderList = document.getElementById('order-list');
+    const ORDER_NAMES = {
+      paid: '购买的额度包',
+      balance: '按量付费（按这把钥匙勾选的档位）',
+      daily: '每天送的免费额度（只能用初级档）',
+    };
+    const ORDER_DEFAULT = ['paid', 'balance', 'daily'];
+    const parseOrder = raw => {
+      const known = String(raw || '').split(',').map(s => s.trim()).filter(s => ORDER_NAMES[s]);
+      const uniq = Array.from(new Set(known));
+      ORDER_DEFAULT.forEach(k => { if (!uniq.includes(k)) uniq.push(k); });
+      return uniq.slice(0, 3);
+    };
+    let order = parseOrder(key.auto_order);
+    const renderOrder = () => {
+      if (!orderList) return;
+      orderList.innerHTML = order.map((stage, i) => `
+        <div class="order-row">
+          <span class="order-no">${i + 1}</span>
+          <span class="order-name">${ORDER_NAMES[stage]}</span>
+          <button type="button" class="order-mv" data-move="up" data-i="${i}"${i === 0 ? ' disabled' : ''}>↑</button>
+          <button type="button" class="order-mv" data-move="down" data-i="${i}"${i === order.length - 1 ? ' disabled' : ''}>↓</button>
+        </div>`).join('');
+      orderList.querySelectorAll('.order-mv').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.dataset.i);
+          const j = btn.dataset.move === 'up' ? i - 1 : i + 1;
+          if (j < 0 || j >= order.length) return;
+          [order[i], order[j]] = [order[j], order[i]];
+          renderOrder();
+        });
+      });
+    };
+    renderOrder();
 
     // 计费方式（2026-12-08）：tab 决定从哪个口袋出钱，见 app/billmode.go
     //
@@ -127,11 +156,10 @@ const UserKeysDialogTiers = (() => {
             tier_locked: lockEl && lockEl.checked ? 1 : 0,
             // 计费方式：0=自动 1=按量付费 2=只用额度包（见 app/billmode.go）
             billing_mode: billMode,
-            // 付费包用完后：1=继续用每日免费额度（默认） 0=直接按量付费
+            // 自动模式的三段顺序（paid/balance/daily）：从上往下依次尝试
             //
-            // 不再下发 grant_exhaust_action：它的语义（没有可用包时停还是扣钱）已被
-            // 本开关覆盖，且缺省即保持原值，没必要再写一遍。
-            free_daily_fallback: fdSkipEl && fdSkipEl.checked ? 0 : 1,
+            // 不再下发 grant_exhaust_action：顺序本身已经表达「什么时候允许花钱」。
+            auto_order: order.join(','),
           },
           csrf: true,
         });
