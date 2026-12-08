@@ -67,6 +67,12 @@ var adminHandlersPart3 = map[string]adminRoute{
 	// 只是把 ScanModeration 的结果摊开给管理员看。
 	"moderation_rules":    {h: adminModerationHandler, ro: true},
 	"moderation_selftest": {h: adminModerationHandler, ro: true},
+	// 工单（2026-12-09）：管理员处理申诉、查看对应请求、解除 API 暂停。
+	"tickets":      {h: adminTicketsHandler, ro: true},
+	"ticket_get":   {h: adminTicketsHandler, ro: true},
+	"ticket_reply": {h: adminTicketsHandler},
+	"ticket_close": {h: adminTicketsHandler},
+	"ticket_unban": {h: adminTicketsHandler},
 
 	// —— 商品 ——
 	// products_list 只读；其余三条是写操作（不登记 ro）。

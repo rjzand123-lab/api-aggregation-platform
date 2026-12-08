@@ -60,13 +60,13 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 			// 额度包用尽后：0=用完即停（默认），1=继续扣余额。前端据此渲染开关。
 			"grant_exhaust_action": appInt(row, "grant_exhaust_action"),
 			// 计费方式：0=自动 1=按量付费 2=只用额度包（见 app/billmode.go）
-			"billing_mode":        appInt(row, "billing_mode"),
+			"billing_mode": appInt(row, "billing_mode"),
 			// 自动模式的三段顺序（paid/balance/daily）
-			"auto_order":          strOf(row, "auto_order"),
-			"enabled":              appInt(row, "enabled"),
-			"ds_opt":               appInt(row, "ds_opt"),
-			"rep_detect":           appInt(row, "rep_detect"),
-			"daily_limit":          appInt(row, "daily_limit"),
+			"auto_order":  strOf(row, "auto_order"),
+			"enabled":     appInt(row, "enabled"),
+			"ds_opt":      appInt(row, "ds_opt"),
+			"rep_detect":  appInt(row, "rep_detect"),
+			"daily_limit": appInt(row, "daily_limit"),
 			// 每分钟上限：0=按等级默认，-1=不限，>0=专属值
 			"rpm_limit": appInt(row, "rpm_limit"),
 			// 超长处置：-1=跟随全局，0=拒绝裁剪，1=接受裁剪
@@ -91,6 +91,12 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 func (s *Server) userKeysKeyCreate(w http.ResponseWriter, r *http.Request, sess *session, user map[string]any) {
 	uid := appInt(user, "id")
 	level := appInt(user, "level")
+	// API 权限暂停期间不能新建密钥（2026-12-09）：已经不能调用 /v1，
+	// 再让用户建新密钥只会让他以为「换把钥匙就能绕过去」。
+	if s.App.APIBanOf(uid) != nil {
+		apiErr(w, "API 权限已暂停：疑似违反平台规定。请在「工单」提交申诉，管理员核实后恢复。", 403)
+		return
+	}
 
 	body, err := decodeJSONBody(r)
 	if err != nil {

@@ -73,7 +73,7 @@ const migrateMarkKey = "schema_migration_version"
 // 一条报错都没有（因为根本没执行）。现在标记值改成「版本号 + 清单指纹」
 // （见下方 migrationMark），指纹随迁移项自动变化，
 // 人忘记 bump 也不会再漏；版本号仍要维护，它是人可读的迁移进度。
-const currentSchemaVersion = 2026120703
+const currentSchemaVersion = 2026120901
 
 // migrationMark 迁移标记值 = 版本号 + 迁移清单指纹。
 //

@@ -153,3 +153,5 @@ API 源页本身与反代渠道的合并逻辑未变。
 修法：与 `keys` 同理，合并前取出字符串版 `fullModels := item["models"]`，
 合并后 `item["models"] = fullModels` 放回。`relay_sources` 路由仍单独返回数组给旧反代页，不受影响。
 **同形状陷阱**：同一 map 里同一个键不能一半是字符串一半是数组——前端 `JSON.parse` 只认字符串。
+
+> 2026-12-09 复核：`sidebar-data.js` 仅在「用户与交易」组新增「工单」入口，反代渠道合并逻辑未变。

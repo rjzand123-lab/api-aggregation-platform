@@ -63,9 +63,9 @@ func (a *App) ModerationRoot() string {
 // 返回记录文件的相对路径（后台「违规记录」用它定位）。失败只记日志、
 // 不返回错误：**拦截动作绝不能因为落盘失败而放行**——调用方在拿到
 // 返回值之前就已经决定了拦还是不拦。
-func (a *App) ModerationSave(rec ModerationRecord, requestBody string) string {
+func (a *App) ModerationSave(rec ModerationRecord, requestBody string) (string, string) {
 	if a.Cfg.RuntimeDir == "" {
-		return ""
+		return "", ""
 	}
 	now := a.Now()
 	rec.Time = now.Format("2006-01-02 15:04:05")
@@ -73,7 +73,7 @@ func (a *App) ModerationSave(rec ModerationRecord, requestBody string) string {
 	dir := filepath.Join(a.ModerationRoot(), day)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		log.Printf("[moderation] 创建留证目录失败: %v", err)
-		return ""
+		return "", ""
 	}
 	// 请求体单独一个文件：它可能很大，而记录本身要能一行一条被 grep/读取
 	base := now.Format("20060102-150405") + "-" + randomHex(6)
@@ -87,52 +87,20 @@ func (a *App) ModerationSave(rec ModerationRecord, requestBody string) string {
 	}
 	line, err := json.Marshal(rec)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	f, err := os.OpenFile(filepath.Join(dir, day+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		log.Printf("[moderation] 打开留证文件失败: %v", err)
-		return ""
+		return "", ""
 	}
 	defer f.Close()
 	if _, err := f.Write(append(line, '\n')); err != nil {
 		log.Printf("[moderation] 写留证记录失败: %v", err)
-		return ""
+		return "", ""
 	}
-	return day + "/" + day + ".jsonl"
-}
-
-// ModerationBanUser 封禁账号
-//
-// ## 为什么封禁要动两样东西
-//
-//	users.enabled = 0    → 登录被拒、API 鉴权失败（AuthBearer 走 enabled=1）
-//	CacheClear("keys")   → 清掉 client_keys / user: 缓存，立即生效
-//	                    （否则最多还有 5s 的旧缓存能继续调）
-//
-// 已在内存里的浏览器会话由调用方（httpsrv 层）用 sess.delByUID 一并作废，
-// 因为会话表在 httpsrv 包里，app 包不该反向依赖它。
-//
-// 返回 true 表示本次真的把它从「启用」改成了「禁用」（用于避免重复封禁
-// 时刷一堆日志）。
-func (a *App) ModerationBanUser(userID int, reason string) bool {
-	if userID <= 0 || a.DB == nil {
-		return false
-	}
-	affected, _, err := a.DB.Exec(
-		"UPDATE users SET enabled = 0 WHERE id = ? AND enabled = 1", userID)
-	if err != nil {
-		log.Printf("[moderation] 封禁用户 %d 失败: %v", userID, err)
-		return false
-	}
-	if affected == 0 {
-		return false // 本来就已经被禁用了
-	}
-	// 立即失效所有缓存（密钥 / 用户行 / 源）
-	a.CacheClear("keys")
-	a.CacheClear("sources")
-	log.Printf("[moderation] 已封禁用户 %d：%s", userID, reason)
-	return true
+	// 返回 (记录文件, 请求体文件)：后者用于工单/后台直接打开原始请求。
+	return day + "/" + day + ".jsonl", rec.PayloadFile
 }
 
 // ModerationBlockMessage 给用户的拦截文案
@@ -140,8 +108,9 @@ func (a *App) ModerationBanUser(userID int, reason string) bool {
 // 刻意**不**说命中了哪条规则、也不说具体是哪句话：说清楚了等于教对方
 // 怎么改一个词绕过去。只给「已记录、请联系管理员核实」——与需求方要求
 // 「让他们自己找管理员核实」一致。
-const ModerationBlockMessage = "本次请求被内容安全检测拦下，未发送给上游。" +
-	"账号已被临时封禁，请联系管理员核实；核实后由管理员决定是否恢复。"
+const ModerationBlockMessage = "本次请求因疑似违反平台规定被内容安全检测拦下，未发送给上游。" +
+	"该账号的 API 权限已暂停（登录与工单不受影响）。" +
+	"请登录用户中心，在「工单」提交申诉，管理员核实后恢复。"
 
 // ModerationLogTail 读最近 N 条违规记录（后台展示用）
 //

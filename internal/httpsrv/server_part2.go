@@ -89,6 +89,17 @@ func (s *Server) v1Auth(w http.ResponseWriter, r *http.Request, route string) (*
 	key := app.ExtractClientKey(r.Header.Get("Authorization"), r.Header.Get("x-api-key"))
 	client := s.App.AuthBearer(key)
 	if client != nil {
+		// API 权限暂停（内容安全命中，2026-12-09）：不封账号、不删会话，
+		// 只拒绝 /v1。用户仍可登录用户中心看原因、提交工单申诉。
+		if client.User != nil && appInt(client.User, "api_banned") == 1 {
+			const banMsg = "该账号的 API 权限已暂停：疑似违反平台规定。请登录用户中心，在「工单」中提交申诉，管理员核实后恢复。"
+			if isAnthropicRoute(route) {
+				anthropicAPIError(w, 403, banMsg, "api_suspended")
+				return nil, false
+			}
+			clientAPIError(w, banMsg, 403, "api_suspended")
+			return nil, false
+		}
 		return client, true
 	}
 	const msg = "无效的 API 密钥：请在 Authorization 头使用 Bearer 格式，或在 x-api-key 头中携带密钥"

@@ -66,6 +66,8 @@
         // 贡献审核：用户提交自己的 API 源供本站收录，是用户行为审核，
         // 与「用户与资金」同组（2026-12-08 从「渠道与模型」移来）
         { href: 'contrib.html', label: '贡献审核', icon: 'users' },
+        // 工单（2026-12-09）：内容安全暂停 API 后的申诉入口，属于用户行为处理
+        { href: 'tickets.html', label: '工单', icon: 'logs' },
         { href: 'keys.html', label: '密钥', icon: 'keys' },
         // 商品（2026-12-03）：用户端「购买」区块的货源。放在「卡密」旁边，
         // 两者都是「用户拿钱换额度」的入口，相邻便于对照
@@ -118,6 +120,8 @@
         { href: '/user/model-price.html', label: '模型价格', icon: 'price' },
 
         { section: '帮助' },
+        // 工单（2026-12-09）：API 权限被暂停时的申诉入口，放在帮助组最前
+        { href: '/user/tickets.html', label: '工单与申诉', icon: 'logs' },
         { href: '/user/guide.html', label: '接入指南', icon: 'guide' },
         { href: '/user/docs.html', label: '计费与错误码', icon: 'guide' },
         // 法律条款（2026-12-06）：放在帮助组末尾。用普通导航而非页脚，

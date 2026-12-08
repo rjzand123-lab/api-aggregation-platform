@@ -46,6 +46,11 @@ func adminModerationHandler(s *Server, w http.ResponseWriter, r *http.Request, r
 	s.adminModeration(w, r, route)
 }
 
+// adminTicketsHandler 管理端工单（独立文件 admintickets.go）
+func adminTicketsHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	s.adminTickets(w, r, route, sess)
+}
+
 // adminSourceRatingSetBulkHandler 批量保存源评级（独立文件 admincontrib-bulk.go）
 func adminSourceRatingSetBulkHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, sess *session) {
 	s.adminSourceRatingSetBulk(w, r, contribOperator(sess))

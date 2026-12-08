@@ -114,6 +114,11 @@ func (a *App) RefundIsViolationBan(userID int, auditRemark string) bool {
 	if userID <= 0 || a.DB == nil {
 		return false
 	}
+	// 2026-12-09 起内容安全命中不再封账号，改为只暂停 API 权限；
+	// 因此「违规」判据必须同时看 api_bans，否则退款审核会漏掉新口径。
+	if a.APIBanActive(userID) {
+		return true
+	}
 	row, err := a.DB.QueryRow("SELECT enabled FROM users WHERE id = ? LIMIT 1", userID)
 	if err != nil || row == nil {
 		return false

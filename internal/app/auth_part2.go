@@ -176,7 +176,17 @@ func (a *App) authCacheNegative(l1Key string) {
 
 // UserByID 查用户（仅启用中的）
 func (a *App) UserByID(id int) (map[string]any, error) {
-	row, err := a.DB.QueryRow("SELECT * FROM users WHERE id = ? AND enabled = 1 LIMIT 1", id)
+	// 带上 API 暂停状态（2026-12-09）：内容安全命中后不再封账号，只停 API。
+	// 用 LEFT JOIN 而不是再查一次表：鉴权是每个 /v1 请求的热路径，
+	// 多一次往返等于把并发砍半；user 行本来就有 5s 缓存，随缓存一起生效。
+	row, err := a.DB.QueryRow(
+		`SELECT u.*,
+		        (b.user_id IS NOT NULL) AS api_banned,
+		        COALESCE(b.reason, '') AS api_ban_reason,
+		        COALESCE(b.moderation_ref, '') AS api_ban_ref
+		   FROM users u
+		   LEFT JOIN api_bans b ON b.user_id = u.id AND b.lifted_at IS NULL
+		  WHERE u.id = ? AND u.enabled = 1 LIMIT 1`, id)
 	if err != nil {
 		return nil, err
 	}

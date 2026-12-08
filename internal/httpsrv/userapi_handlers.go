@@ -87,6 +87,14 @@ var userHandlers = map[string]userRoute{
 	"source_toggle": {h: (*Server).userSourceManage},
 	"source_delete": {h: (*Server).userSourceManage},
 
+	// —— 工单与 API 暂停通知（2026-12-09）——
+	// 内容安全命中后只停 API、不封账号：用户仍可登录并在工单里申诉。
+	"tickets":           {h: userTicketsHandler, ro: true},
+	"ticket_create":     {h: userTicketsHandler},
+	"ticket_get":        {h: userTicketsHandler, ro: true},
+	"ticket_reply":      {h: userTicketsHandler},
+	"moderation_notice": {h: userTicketsHandler, ro: true},
+
 	// 源探测：balance 只读；其余三条原本不在只读白名单，保持「必须 POST」，
 	// 本次重构**不借机放宽方法收口**（GET 会绕过 CSRF 这一层）。
 	"source_fetch_models": {h: (*Server).userSourceProbe},

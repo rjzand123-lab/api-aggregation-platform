@@ -27,7 +27,7 @@ func (a *App) RunMigrations() {
 	// 清单必须先建好：标记值要覆盖「清单内容」，比对才有意义。
 	//
 	// 建表清单 = 核心表 + 资金审计账本（auditschema.go）
-	allTables := make([]string, 0, len(schemaMigrationTables)+len(schemaMigrationAuditTables)+len(schemaMigrationContribTables)+len(schemaMigrationPayTables)+len(schemaMigrationProductsTables)+len(schemaMigrationTierPlanTables)+len(schemaMigrationRefundTables)+len(schemaMigrationNoticeAckTables))
+	allTables := make([]string, 0, len(schemaMigrationTables)+len(schemaMigrationAuditTables)+len(schemaMigrationContribTables)+len(schemaMigrationPayTables)+len(schemaMigrationProductsTables)+len(schemaMigrationTierPlanTables)+len(schemaMigrationRefundTables)+len(schemaMigrationNoticeAckTables)+len(schemaMigrationBanTicketTables))
 	allTables = append(allTables, schemaMigrationTables...)
 	allTables = append(allTables, schemaMigrationAuditTables...)
 	allTables = append(allTables, schemaMigrationContribTables...)
@@ -41,6 +41,8 @@ func (a *App) RunMigrations() {
 	allTables = append(allTables, schemaMigrationRefundTables...)
 	// 条款确认留痕（noticeacks.go）：格式条款「显著提示 + 主动确认」的证据，见 usernotice_ack.go
 	allTables = append(allTables, schemaMigrationNoticeAckTables...)
+	// API 权限暂停 + 工单（migrate_bans_tickets.go）：内容安全命中后只停 API，不封账号
+	allTables = append(allTables, schemaMigrationBanTicketTables...)
 
 	// 迁移项按职责分散在多个文件（migrate.go 的 Core + 各专项文件），
 	// 这里按固定顺序合并执行：顺序只影响日志先后，不影响结果（全部幂等）。

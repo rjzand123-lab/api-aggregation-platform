@@ -67,14 +67,15 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	}
 
 	// —— 到拦截线 ——
-	s.moderationRecord(r, body, src, c, tier, v, true)
+	// 先落盘拿到请求体路径：工单与后台「查看对应请求」都靠它定位原始内容。
+	ref := s.moderationRecord(r, body, src, c, tier, v, true)
 	uid := clientUserID(c)
 	if cfg.AutoBan && uid > 0 {
-		if banned := s.App.ModerationBanUser(uid, "内容安全检测命中："+joinLabels(v.Labels)); banned {
-			// 浏览器会话也要立刻作废：只改 users.enabled 的话，
-			// 已登录的个人中心页面在会话超时前仍能打开。
-			s.sess.delByUID(uid, "user", "")
-		}
+		// 只暂停 API 权限，**不封账号、不删会话**：用户要能登录用户中心，
+		// 看到原因并提交工单申诉（2026-12-09 需求）。
+		s.App.APIBanApply(uid,
+			"疑似违反平台规定：内容安全检测命中",
+			"命中规则："+joinLabels(v.Labels), ref)
 	}
 	clientAPIError(w, app.ModerationBlockMessage, http.StatusForbidden, "content_blocked")
 	return true
@@ -90,7 +91,7 @@ func clientUserID(c *app.Client) int {
 
 // moderationRecord 落一条违规证据（请求体原文 + 结构化记录）
 func (s *Server) moderationRecord(r *http.Request, body, src map[string]any,
-	c *app.Client, tier int, v app.ModerationVerdict, blocked bool) {
+	c *app.Client, tier int, v app.ModerationVerdict, blocked bool) string {
 	rec := app.ModerationRecord{
 		UserID:     clientUserID(c),
 		Username:   strOf(c.User, "username"),
@@ -109,7 +110,9 @@ func (s *Server) moderationRecord(r *http.Request, body, src map[string]any,
 	}
 	// 请求体原样落盘（不脱敏）：它是证据本身。凭据在请求头里，不在 body，
 	// 所以不会把 client key 写进证据文件。
-	s.App.ModerationSave(rec, jsonBodyString(body))
+	// 第二个返回值是请求体相对路径（工单/后台查看用）；落盘失败时为空。
+	_, payload := s.App.ModerationSave(rec, jsonBodyString(body))
+	return payload
 }
 
 // onFreeDailyGrant 本次调用是否由「每日免费额度」买单

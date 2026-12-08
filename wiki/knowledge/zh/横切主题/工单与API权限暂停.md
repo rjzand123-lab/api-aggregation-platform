@@ -1,0 +1,120 @@
+---
+kind: architecture
+name: 工单与 API 权限暂停
+category: 横切主题
+scope:
+  - 'internal/app/apiban.go'
+  - 'internal/app/tickets.go'
+  - 'internal/httpsrv/*tickets.go'
+  - 'static/js/*tickets*.js'
+source_files:
+  - internal/app/apiban.go
+  - internal/app/tickets.go
+  - internal/app/migrate_bans_tickets.go
+  - internal/httpsrv/usertickets.go
+  - internal/httpsrv/admintickets.go
+  - internal/httpsrv/moderation_gate.go
+  - internal/httpsrv/server_part2.go
+  - internal/httpsrv/userapi_part5.go
+  - internal/app/moderation_enforce.go
+  - internal/app/auth_part2.go
+  - internal/app/refund_violation.go
+  - internal/httpsrv/userapi_handlers.go
+  - internal/httpsrv/adminapi_handlers_part3.go
+  - static/js/user-tickets.js
+  - static/js/admin-tickets.js
+  - static/js/user-ban-notice.js
+  - static/js/sidebar-data.js
+  - user/tickets.html
+  - yqapi/tickets.html
+---
+
+# 工单与 API 权限暂停
+
+## 2026-12-09 需求
+
+> 「改为封禁 API 权限（密钥使用和创建，并不封禁账号），在返回内容也说明是
+> 因为疑似违反平台规定之类的。然后做个工单系统，让他们自己提交工单。
+> 管理员通过工单跳转对应的请求，查看具体请求。用户登录之后也在他的概览
+> 页面用弹窗形式（站内信）提示原因和解决办法。」
+
+## 为什么不再封账号
+
+旧实现命中内容安全就把 `users.enabled=0`：用户连登录都进不去，看不到
+原因，也没法申诉。2026-12-09 的 `jailbreak` 误伤就是这样把站长账号封了。
+
+新口径把「内容安全」和「账号启停」彻底分开：
+
+| 能力 | 暂停 API 期间 |
+|---|---|
+| `/v1` 调用 | **拒绝**（403，文案说明疑似违规 + 工单入口） |
+| 新建密钥 | **拒绝** |
+| 登录 / 用户中心 / 查看数据 | 正常 |
+| 提交工单 / 查看进度 | 正常 |
+
+状态存在独立表 `api_bans`，不是 users 的列：账号启停是管理员的人事决定，
+内容安全是另一件事，解除条件也不同（前者人工，后者走工单核实）。
+
+## 实现要点
+
+### 1. 鉴权带出暂停状态
+
+`UserByID` 改成 `users LEFT JOIN api_bans`（只取 `lifted_at IS NULL` 的行），
+一次查询同时拿到 `api_banned / api_ban_reason / api_ban_ref`。鉴权是每个
+`/v1` 请求的热路径，不能在这里多一次往返；user 行本来就有 5s 缓存，
+暂停/解除时 `APIBanApply/APIBanLift` 调 `CacheClear("keys")` 立即失效。
+
+`v1Auth` 拿到客户端后检查 `User["api_banned"]`，命中回 403（OpenAI 与
+Anthropic 两种错误形状都覆盖），不进入路由。
+
+### 2. 命中后只暂停 API
+
+`moderation_gate.go` 不再调 `ModerationBanUser`（已删除），改调
+`APIBanApply(uid, reason, detail, ref)`，其中 `ref` 是本次落盘的请求体
+相对路径。**不删浏览器会话**：用户要能登录看通知、提交工单。
+
+拦截文案统一为「疑似违反平台规定 / API 权限已暂停 / 请提交工单」。
+
+### 3. 工单
+
+三张表（`migrate_bans_tickets.go`）：
+
+- `api_bans`：user_id 主键、reason、detail、moderation_ref、created_at、lifted_at、lifted_by
+- `tickets`：user_id、subject、category、status(open/processing/closed)、moderation_ref、时间
+- `ticket_messages`：ticket_id、author_id、author_name、is_admin、content、时间
+
+路由：
+
+| 端 | 路由 |
+|---|---|
+| 用户 | `tickets` / `ticket_create` / `ticket_get` / `ticket_reply` / `moderation_notice` |
+| 管理 | `tickets` / `ticket_get` / `ticket_reply` / `ticket_close` / `ticket_unban` |
+
+用户建单时服务端**自动回填** `moderation_ref`（取当前生效的 `api_bans`），
+用户不需要也不应该知道留证路径；管理员在工单详情里点「查看对应请求」，
+前端复用内容安全页的 `AdminModerationRecordModal` 打开原始请求体。
+
+状态机：管理员回复把 closed 拉回 processing；用户回复把 closed 拉回 open。
+「解除 API 暂停」会 `APIBanLift` 并在工单里留一条系统消息（谁、何时解的）。
+
+### 4. 概览页站内信
+
+`user/index.html` 加载 `user-ban-notice.js`：登录后调
+`moderation_notice`，若 `active` 就弹窗说明原因、影响范围（登录不受影响）、
+最近一张工单的状态，并给「去提交工单」按钮。同一暂停事件每个浏览器
+会话只弹一次（sessionStorage 记 `created_at`），避免每次刷新都糊一脸。
+
+## 页面
+
+- 用户：`/user/tickets.html`（列表 / 新建 / 详情回复），侧栏「帮助 → 工单与申诉」
+- 管理：`/yqapi/tickets.html`（列表 / 详情 / 回复 / 关闭 / 解除暂停 / 查看对应请求），
+  侧栏「用户与交易 → 工单」
+
+## 边界与注意
+
+- 暂停只影响**新请求**：已经发出去的请求不受影响；已存在的密钥保留，
+  但 `/v1` 会拒绝。
+- 解除后无需重启/重新登录：`CacheClear("keys")` 清掉鉴权缓存，下一次请求即恢复。
+- `refund_violation.go` 的「违规封禁」判据已同时看 `api_bans`
+  （旧 `enabled=0` 口径保留兼容历史数据）。
+- 旧 `ModerationBanUser` 已删除：不允许再回退到「封账号」。
