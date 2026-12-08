@@ -108,10 +108,15 @@ const AdminModerationCards = (() => {
     </div>`;
   }
 
+  // 最近一次渲染的记录数组：「查看」按钮按 data-mod-idx 回取整条记录
+  // （命中词、分数、IP 等摘要字段不必再重复塞进每个 data-* 属性）。
+  let lastRecords = [];
+
   /** 最近违规记录（只读列表，点开可看命中的规则） */
   function recordsCard(rs) {
     const list = (rs.records || []);
-    const rows = list.length ? list.map(r => {
+    lastRecords = list;
+    const rows = list.length ? list.map((r, i) => {
       const when = T(r.time || '');
       const who = T(r.username || ('#' + (r.user_id || 0)));
       const what = T((r.labels || []).join('、'));
@@ -122,8 +127,12 @@ const AdminModerationCards = (() => {
         + '<td class="mono">' + what + '</td>'
         + '<td class="mono">' + T(r.source_name || '') + '</td>'
         + '<td class="mono">' + T(r.model || '') + '</td>'
-        + '<td class="mono">' + T(r.payload_file || '—') + '</td></tr>';
-    }).join('') : '<tr><td colspan="7" class="empty">还没有违规记录</td></tr>';
+        + '<td class="mono">' + T(r.payload_file || '—') + '</td>'
+        + '<td>' + (r.payload_file
+          ? '<button class="btn sm ghost" type="button" data-mod-file="' + T(r.payload_file)
+            + '" data-mod-idx="' + i + '">查看</button>'
+          : '<span class="muted">—</span>') + '</td></tr>';
+    }).join('') : '<tr><td colspan="8" class="empty">还没有违规记录</td></tr>';
     return `
     <div class="card">
       <b>违规记录</b>
@@ -132,7 +141,7 @@ const AdminModerationCards = (() => {
         一行一条 JSON，同目录下还有完整请求体文件。保留不自动清理——它是封禁与拒绝退款的证据。
       </p>
       <table>
-        <tr><th>时间</th><th>用户</th><th>结果</th><th>命中规则</th><th>源</th><th>模型</th><th>请求体文件</th></tr>
+        <tr><th>时间</th><th>用户</th><th>结果</th><th>命中规则</th><th>源</th><th>模型</th><th>请求体文件</th><th>操作</th></tr>
         ${rows}
       </table>
     </div>`;
@@ -141,6 +150,17 @@ const AdminModerationCards = (() => {
   /**
   /** 保存：范围 / 白名单 / 两个开关一次提交 */
   function bind() {
+    // 违规记录的「查看」按钮：按 data-mod-idx 回取整条记录（含命中词），
+    // 再交给弹窗读请求体。组件缺失时明确提示，不静默无反应。
+    document.querySelectorAll('[data-mod-file]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (typeof AdminModerationRecordModal === 'undefined') {
+          App.flash('查看组件未加载，请刷新页面', true);
+          return;
+        }
+        AdminModerationRecordModal.open(btn.dataset.modFile, lastRecords[+btn.dataset.modIdx] || {});
+      });
+    });
     const form = document.getElementById('moderation-form');
     if (!form) return;
     form.addEventListener('submit', async ev => {

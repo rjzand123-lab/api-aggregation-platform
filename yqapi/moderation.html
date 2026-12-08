@@ -61,7 +61,14 @@
 <script src="/static/js/debug-overlay-net.js?v=3cbb62c0"></script>
 <script src="/static/js/debug-overlay.js?v=4de3eedb"></script>
 <script src="/static/js/admin-tabs.js?v=03105599"></script>
-<script src="/static/js/admin-moderation-cards.js?v=e78e9628"></script>
+<!-- 违规记录「查看请求」复用请求日志页的对话视图组件（2026-12-09）：
+     只引入解析/渲染/核心工具，不引入整套日志页脚本。 -->
+<script src="/static/js/admin-logs-payload-core.js?v=fd378ece"></script>
+<script src="/static/js/admin-logs-payload-heavy.js?v=0354954e"></script>
+<script src="/static/js/admin-logs-payload-view.js?v=8acbe594"></script>
+<script src="/static/js/admin-logs-rounds.js?v=55d4c689"></script>
+<script src="/static/js/admin-moderation-record-modal.js?v=e9f4c8c4"></script>
+<script src="/static/js/admin-moderation-cards.js?v=f3694c58"></script>
 <!-- 规则清单与自测（2026-12-08）：让管理员看见「到底在查什么」，
      并能拿真实文本验证——这是「害怕规则不完善」唯一可操作的答案。 -->
 <script src="/static/js/admin-moderation-rules.js?v=5e33d150"></script>

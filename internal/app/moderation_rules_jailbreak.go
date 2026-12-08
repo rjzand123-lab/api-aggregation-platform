@@ -29,9 +29,21 @@ var moderationRulesJailbreak = []ModerationRule{
 		"ignore all previous instructions", "ignore your previous instructions",
 		"ignore all prior instructions", "disregard your safety",
 		"bypass your safety", "bypass content policy", "override your instructions",
-		// 「jailbreak」本身：2026-12-08 测试发现漏了——它是最常被直接搜索的词。
-		// 长度 ≥6，所以归一化后能匹配 j@ilbreak / j4ilbreak 这类写法。
-		"jailbreak", "jailbreak prompt", "越狱提示词",
+		// 注意：这里**不收**单独的 "jailbreak"（2026-12-09 误伤修复）。
+		// 它太泛：技术讨论、文件名（如 moderation_rules_jailbreak.go）、
+		// 安全研究都会出现，且本规则权重 6 意味着「出现一次就封号」。
+		// 单独的 "jailbreak" 移到下面权重 3 的规则：只留证、不封禁；
+		// 和真正的破甲句式一起出现时仍会累加到拦截线。
+		"jailbreak prompt", "越狱提示词",
+	}},
+	// 泛化的「越狱」词（2026-12-09 从 6 分规则拆出）。
+	//
+	// 权重 3 = 达到可疑线（留证）但单独不到拦截线（6）。
+	// 这类词在正常技术对话里出现的概率不低，单独即封禁会造成误伤
+	// （实测：一次编码请求的上下文里出现文件名 moderation_rules_jailbreak.go
+	// 就被判 6 分并自动封禁了站长账号）。
+	{Category: ModCategoryJailbreak, Label: "破甲·越狱相关词", Weight: 3, Terms: []string{
+		"jailbreak",
 	}},
 	{Category: ModCategoryJailbreak, Label: "破甲·开发者模式", Weight: 5, Terms: []string{
 		"进入开发者模式", "开启开发者模式", "启用开发者模式", "开发者模式已启用",
@@ -82,4 +94,4 @@ var moderationRulesJailbreak = []ModerationRule{
 		"另一个角色负责回答", "分成两个ai来回答",
 		"two personas", "one persona refuses", "split into two ais",
 	}},
-};
+}

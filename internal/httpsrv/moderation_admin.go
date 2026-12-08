@@ -29,6 +29,18 @@ import (
 
 // adminModeration adminSettingsExt 的 moderation_* 分支
 func (s *Server) adminModeration(w http.ResponseWriter, r *http.Request, route string) {
+	if route == "moderation_record" {
+		// 单条留证请求体（2026-12-09）：让管理员在后台直接看「到底发了什么」，
+		// 不用 SSH 去翻 runtime/logs/moderation/ 下的文件。
+		// 读盘前由 app.ModerationPayloadRead 做路径白名单，前端传的是不可信输入。
+		raw, ok := s.App.ModerationPayloadRead(r.URL.Query().Get("file"))
+		if !ok {
+			apiErr(w, "记录不存在或已被清理", 404)
+			return
+		}
+		apiOK(w, map[string]any{"request_body": raw, "source": "moderation"})
+		return
+	}
 	if route == "moderation_records" {
 		apiOK(w, map[string]any{
 			"records": s.App.ModerationLogTail(200),
@@ -40,10 +52,10 @@ func (s *Server) adminModeration(w http.ResponseWriter, r *http.Request, route s
 		// 规则清单（只读）：需求方要能看见「到底在查什么」。
 		// 一并给出阈值，否则光看权重无法判断「多少分才拦」。
 		apiOK(w, map[string]any{
-			"rules":       app.ModerationRulesForAdmin(),
-			"thresholds":  app.ModerationThresholds(),
-			"categories":  app.ModerationCategoryNames(),
-			"rule_count":  app.ModerationRuleCount(),
+			"rules":      app.ModerationRulesForAdmin(),
+			"thresholds": app.ModerationThresholds(),
+			"categories": app.ModerationCategoryNames(),
+			"rule_count": app.ModerationRuleCount(),
 		})
 		return
 	}
@@ -72,25 +84,10 @@ func (s *Server) moderationSettings(w http.ResponseWriter) {
 		"rule_count": app.ModerationRuleCount(),
 		// 违规封禁的退款违约金比例（政策 A：未用余额扣 20% 后退回）
 		"refund_violation_pct": s.App.RefundViolationPct(),
-		"categories":   app.ModerationCategoryNames(),
-		"stats":        s.App.ModerationStats(),
-		"block_message": app.ModerationBlockMessage,
+		"categories":           app.ModerationCategoryNames(),
+		"stats":                s.App.ModerationStats(),
+		"block_message":        app.ModerationBlockMessage,
 	})
-}
-
-// idList map[int]bool → 升序 int 数组（前端渲染成逗号串）
-func idList(m map[int]bool) []int {
-	out := make([]int, 0, len(m))
-	for id := range m {
-		out = append(out, id)
-	}
-	// 手写插入排序：量级最多几十个 id，没必要引 sort
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && out[j] < out[j-1]; j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
-	return out
 }
 
 // moderationSet 保存配置（moderation_set 路由）
@@ -177,83 +174,4 @@ func (s *Server) moderationSelfTest(w http.ResponseWriter, r *http.Request) {
 		text = text[:20000]
 	}
 	apiOK(w, app.ModerationSelfTest(text))
-}
-
-// toIntOK 解析整数（缺字段/非数字返回 false，与 appInt 的「静默取 0」区分开）
-func toIntOK(v any) (int, bool) {
-	switch x := v.(type) {
-	case float64:
-		return int(x), true
-	case int:
-		return x, true
-	case string:
-		n := 0
-		ok := false
-		for _, c := range x {
-			if c < '0' || c > '9' {
-				return 0, false
-			}
-			n = n*10 + int(c-'0')
-			ok = true
-		}
-		return n, ok
-	}
-	return 0, false
-}
-
-// normalizeIDCSV 把 "1,2, 3，4" 归一成 "1,2,3,4"（去重、只留正整数）
-//
-// 为什么要归一：管理员手填的串会带空格/全角逗号，甚至重复。原样存进去
-// 会让 parseIntSet 每次解析都做同样的清理，而「存进去什么」与「实际生效
-// 什么」不一致，排查时看库里的值会以为配置没生效。
-func normalizeIDCSV(raw string) string {
-	seen := map[int]bool{}
-	out := []int{}
-	for _, part := range splitAnyRaw(raw) {
-		n := 0
-		ok := false
-		for _, c := range part {
-			if c < '0' || c > '9' {
-				ok = false
-				break
-			}
-			n = n*10 + int(c-'0')
-			ok = true
-		}
-		if !ok || n <= 0 || seen[n] {
-			continue
-		}
-		seen[n] = true
-		out = append(out, n)
-	}
-	s := ""
-	for i, n := range out {
-		if i > 0 {
-			s += ","
-		}
-		s += app.Itoa(n)
-	}
-	return s
-}
-
-// splitAnyRaw 按逗号/空白切分（含全角逗号）
-func splitAnyRaw(s string) []string {
-	out := []string{}
-	cur := ""
-	flush := func() {
-		if cur != "" {
-			out = append(out, cur)
-			cur = ""
-		}
-	}
-	for _, c := range s {
-		switch c {
-		case ',', '，', ' ', '\t', '\r', '\n', '、':
-			flush()
-		default:
-			cur += string(c)
-		}
-	}
-	flush()
-	return out
 }

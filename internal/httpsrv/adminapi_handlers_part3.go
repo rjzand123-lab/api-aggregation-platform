@@ -27,18 +27,18 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"doubao_probe":          {h: (*Server).adminRelayProviders, ro: true},
 
 	// —— 设置扩展 ——
-	"rpm_settings":           {h: (*Server).adminSettingsExt, ro: true},
-	"rpm_set":                {h: (*Server).adminSettingsExt},
-	"quality_settings":       {h: (*Server).adminSettingsExt, ro: true},
-	"quality_set":            {h: (*Server).adminSettingsExt},
-	"payload_settings":       {h: (*Server).adminSettingsExt, ro: true},
-	"payload_set":            {h: (*Server).adminSettingsExt},
-	"cdn_settings":           {h: (*Server).adminSettingsExt, ro: true},
-	"cdn_set":                {h: (*Server).adminSettingsExt},
-	"debug_clear_log":        {h: (*Server).adminSettingsExt},
+	"rpm_settings":     {h: (*Server).adminSettingsExt, ro: true},
+	"rpm_set":          {h: (*Server).adminSettingsExt},
+	"quality_settings": {h: (*Server).adminSettingsExt, ro: true},
+	"quality_set":      {h: (*Server).adminSettingsExt},
+	"payload_settings": {h: (*Server).adminSettingsExt, ro: true},
+	"payload_set":      {h: (*Server).adminSettingsExt},
+	"cdn_settings":     {h: (*Server).adminSettingsExt, ro: true},
+	"cdn_set":          {h: (*Server).adminSettingsExt},
+	"debug_clear_log":  {h: (*Server).adminSettingsExt},
 	// 前端 JS 报错落盘（2026-12-08）：调试浮层里的「前端 JS 报错」刷新即丢，
 	// 这条路由让它进 debug.log，刷新/换页/换设备后仍能查。见 debuglog_client.go。
-	"debug_report": {h: adminDebugReportHandler},
+	"debug_report":           {h: adminDebugReportHandler},
 	"debug_log":              {h: (*Server).adminSettingsExt, ro: true},
 	"log_retention_settings": {h: (*Server).adminSettingsExt, ro: true},
 	"log_retention_set":      {h: (*Server).adminSettingsExt},
@@ -61,6 +61,8 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"moderation_settings": {h: adminModerationHandler, ro: true},
 	"moderation_set":      {h: adminModerationHandler},
 	"moderation_records":  {h: adminModerationHandler, ro: true},
+	// 单条留证请求体（2026-12-09）：违规记录表「查看」按钮用。
+	"moderation_record": {h: adminModerationHandler, ro: true},
 	// 规则清单与自测（2026-12-08）：都只读——自测不落盘、不影响任何用户，
 	// 只是把 ScanModeration 的结果摊开给管理员看。
 	"moderation_rules":    {h: adminModerationHandler, ro: true},

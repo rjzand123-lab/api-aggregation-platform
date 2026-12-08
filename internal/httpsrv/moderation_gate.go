@@ -16,9 +16,9 @@
 //
 // ## 命中之后
 //
-//   1. 先把完整请求体落盘（runtime/logs/moderation/），保证证据在处置之前
-//   2. 按配置封禁账号（默认开），并踢掉该账号所有已登录会话
-//   3. 回 403 + 统一文案，**不发上游**
+//  1. 先把完整请求体落盘（runtime/logs/moderation/），保证证据在处置之前
+//  2. 按配置封禁账号（默认开），并踢掉该账号所有已登录会话
+//  3. 回 403 + 统一文案，**不发上游**
 //
 // 顺序不能反：先封禁再落盘的话，落盘失败就变成「封了人但没证据」。
 package httpsrv
@@ -102,6 +102,7 @@ func (s *Server) moderationRecord(r *http.Request, body, src map[string]any,
 		Score:      v.Score,
 		Labels:     v.Labels,
 		Categories: v.Categories,
+		Matched:    v.Hits,
 		Blocked:    blocked,
 		Reason:     app.ModerationBlockMessage,
 		IP:         clientIP(r),

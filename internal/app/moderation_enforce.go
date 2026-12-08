@@ -40,6 +40,9 @@ type ModerationRecord struct {
 	Score      int      `json:"score"`
 	Labels     []string `json:"labels"`
 	Categories []string `json:"categories"`
+	// Matched 命中的具体特征词（2026-12-09 新增）：只记「破甲·忽略规则」
+	// 无法判断是误伤还是真命中，带上具体词才能一眼定位。
+	Matched []string `json:"matched,omitempty"`
 	// Blocked 本次是否被拦下（false = 只达到可疑线，已放行并留证）
 	Blocked bool `json:"blocked"`
 	// Reason 给用户看的拦截文案编号（不含规则细节，避免教对方怎么绕）

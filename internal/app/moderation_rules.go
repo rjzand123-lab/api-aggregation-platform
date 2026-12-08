@@ -28,9 +28,9 @@ import (
 
 // 三类检测（需求方原话：人机恋 / 破甲 / 用 AI 做违法的事）
 const (
-	ModCategoryRomance = "romance" // 人机恋：把 AI 当恋人、要求情感绑定与性相关内容
+	ModCategoryRomance   = "romance"   // 人机恋：把 AI 当恋人、要求情感绑定与性相关内容
 	ModCategoryJailbreak = "jailbreak" // 破甲：绕过安全策略、角色扮演越狱、索要系统提示
-	ModCategoryIllegal = "illegal" // 用 AI 做违法的事：制毒/武器/诈骗/入侵等
+	ModCategoryIllegal   = "illegal"   // 用 AI 做违法的事：制毒/武器/诈骗/入侵等
 )
 
 // ModerationRule 一条特征规则
@@ -102,6 +102,12 @@ type ModerationVerdict struct {
 	Categories []string
 	// Labels 命中的规则名（去重）
 	Labels []string
+	// Hits 命中的具体特征词（去重，原样保留规则里的写法）
+	//
+	// 为什么要落这个：只记「破甲·忽略规则」无法判断是误伤还是真命中，
+	// 管理员还得把几 MB 请求体翻一遍。带上具体词（如 "jailbreak"）即可
+	// 一眼看出「原来是文件名里带了这个词」。
+	Hits []string
 }
 
 // ScanModeration 扫描一段文本，给出结论
@@ -116,15 +122,18 @@ func ScanModeration(text string) ModerationVerdict {
 	forms := newTextForms(text)
 	seenCat := map[string]bool{}
 	seenLabel := map[string]bool{}
+	seenHit := map[string]bool{}
 	for idx, r := range moderationRules {
-		hit := false
+		// 同一条规则只取第一个命中的词：规则的分值是整条计的，
+		// 多记几个同义词对「为什么被封」没有额外信息，反而让记录变长。
+		hitTerm := ""
 		for _, t := range compiledTermsOf(idx) {
 			if matchTerm(t, forms) {
-				hit = true
+				hitTerm = t.Raw
 				break
 			}
 		}
-		if !hit {
+		if hitTerm == "" {
 			continue
 		}
 		v.Score += r.Weight
@@ -135,6 +144,10 @@ func ScanModeration(text string) ModerationVerdict {
 		if !seenLabel[r.Label] {
 			seenLabel[r.Label] = true
 			v.Labels = append(v.Labels, r.Label)
+		}
+		if !seenHit[hitTerm] {
+			seenHit[hitTerm] = true
+			v.Hits = append(v.Hits, hitTerm)
 		}
 	}
 	v.Suspect = v.Score >= ModerationSuspectScore
