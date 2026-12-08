@@ -114,8 +114,7 @@ window.OverviewHero = (function () {
     <div class="notice ${locked ? 'err' : 'ok'}">
       ${locked
         ? '账号已锁定，暂时无法调用。'
-        : '✅ 可创建 <b>' + T(me.key_tier_name || '初级') + '</b> 及以下档位的密钥；
-          调用更高档位的模型会按跨档倍率加价，买对应档位的额度包可解锁。'}
+        : `✅ 可创建 <b>${T(me.key_tier_name || '初级')}</b> 及以下档位的密钥；调用更高档位的模型会按跨档倍率加价，买对应档位的额度包可解锁。`}
     </div>
     ${guide(T, apiBase, apiRoot)}
   `;
