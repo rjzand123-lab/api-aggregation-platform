@@ -186,3 +186,70 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* ============================================================
+   对照表的比例条（2026-12-08 合并原对照图）
+   原来「买包 vs 官方峰价」是一张独立的条形图卡片，与说明卡第 4 块的
+   对照表算的是同一个比值。合并后表格每行自带两条比例条：
+   包固定占满（它是基准），按量按比例缩短——长短一眼可见。
+   ============================================================ */
+.pn-table-wide { min-width: 720px; }
+
+.pn-th-sub {
+  display: inline-block;
+  margin-top: 2px;
+  font-weight: 400;
+  font-size: 10px;
+  color: var(--ink-faint, var(--ink-dim));
+  opacity: .85;
+}
+
+.pn-bar-cell { min-width: 180px; }
+
+.pn-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* 条：高度固定、宽度表达数量。两条同起点，长度差异一眼可见 */
+.pn-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 72px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* 买包：主色，视觉上是「更好的一边」 */
+.pn-bar-plan {
+  background: rgba(var(--brand-rgb, 37, 99, 235), .12);
+  color: var(--ink);
+}
+
+/* 按量：中性色，明显降权 */
+.pn-bar-payg {
+  background: var(--hover, #f1f2f4);
+  color: var(--ink-dim);
+}
+
+.pn-bar-lbl { font-weight: 600; flex-shrink: 0; }
+
+.pn-bar-val {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* 窄屏：表格本来就横向滚动（见 .pn-table 的 media 规则），
+   条形保持不换行——压缩后长短对比就失效了 */
+@media (max-width: 640px) {
+  .pn-table-wide { min-width: 680px; }
+  .pn-bar { font-size: 10px; padding: 2px 6px; }
+}

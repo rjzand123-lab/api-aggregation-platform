@@ -76,17 +76,6 @@ window.UserShopPanel = (() => {
   }
 
   /**
-   * 对照图（只在额度包档位出现；模块缺失或基准未就绪时返回空串）
-   *
-   * @param {string} curTab 当前 TAB
-   * @param {Array}  items  该 TAB 的商品（已按价格升序）
-   */
-  function chartHTML(curTab, items) {
-    if (curTab === 'topup' || !window.ShopPlanChart) return '';
-    return window.ShopPlanChart.section(items);
-  }
-
-  /**
    * 当前 TAB 的面板：提示语 + 自定义充值 + 卡片网格
    *
    * @param {string} curTab 当前 TAB 的 key
@@ -148,10 +137,9 @@ window.UserShopPanel = (() => {
       // 位置在自定义额度包**之后**、对照图与说明卡之前：买不买已经定了，
       // 接下来才是「这两个数各自是哪个变量算出来的」。
       + varsHTML(curTab, items)
-      // 对照图（2026-12-08）：需求方要求「出个对照图」——同样的钱买包
-      // 能跑多少 vs 官方全峰价能跑多少。放在变量表之后：先看懂单价
-      // 怎么来的，再看这个单价换来多少量。
-      + chartHTML(curTab, items)
+      // 对照图已删除（2026-12-08 合并）：它和说明卡第 4 块的对照表
+      // 算的是同一个比值，只是表格 vs 条形两种画法，用户要滑两次
+      // 才看到同一个结论。现在表格每行自带比例条，一块就够。
       + note
       + '</div>';
   }
@@ -161,7 +149,6 @@ window.UserShopPanel = (() => {
     customHTML: customHTML,
     customQuotaHTML: customQuotaHTML,
     varsHTML: varsHTML,
-    chartHTML: chartHTML,
     panelHTML: panelHTML
   };
 })();

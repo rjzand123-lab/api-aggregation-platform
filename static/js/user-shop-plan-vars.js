@@ -19,11 +19,15 @@
    `PlanPricing`（基准单价 / 四档倍率 / 峰价三档）与商品本身
    （price_fen / pay_fen / token_limit），全是后端下发的。
 
-   ## 为什么跨档倍数 D 用 pay_fen ÷ price_fen 反推
+   ## 2026-12-08：D（跨档倍数）已从本表移除
 
-   后端已经按用户档位算好了 pay_fen，两者相除就是这次实际生效的倍数。
-   自己再查一遍档位表等于把「谁跨几档」的逻辑抄第二份——抄的那份迟早
-   与 productprice.go 漂移，而漂移的结果是页面写的倍数与实扣不符。
+   商品定价撤销了「按买家档位加价」（见 app/productprice.go），买包与
+   账号档位无关，D 恒为 1。留在表里会有两个后果：用户以为高档包要多付
+   ×1.3/×1.6/×2.0（实际不收），以及他拿这段去问 AI 时公式自相矛盾。
+
+   跨档加价改由**档位系数 C** 表达（0.55 / 0.845 / 1.28 / 1.80，在分母上），
+   也就是「档位越高、同样的钱给的 token 越少」。这一件事已由 C 与额度
+   公式完整表达，不需要再有一个 D。
 
    豁免：214 行（200 目标线之上，240 死线之下）。原因：本文件是「把
    一张商品卡拆成 A/B/C/D 四个变量 + 拼可复制文本」这一条链，四个变量的
@@ -102,15 +106,16 @@ window.ShopPlanVars = (() => {
     const A = (+p.price_fen || 0) / 100;
     const tok = +p.token_limit || 0;
     if (!(A > 0) || !(tok > 0) || !(B > 0) || !(C > 0)) return null;
+    // 2026-12-08：不再算 D（跨档倍数）。商品不按买家档位加价，它恒为 1，
+    // 算出来只会让下面误以为「实付 = A × D」。实付就是标价 A。
     const payFen = +p.pay_fen > 0 ? +p.pay_fen : +p.price_fen;
-    const D = A > 0 ? Math.round(payFen / (+p.price_fen) * 100) / 100 : 1;
     // B 的三个构成项：全部用后端下发的峰价与占比现算
     const hit = b ? b.hit : 0;
     const out = b ? b.outRatio : 0;
     const miss = b ? Math.max(0, 1 - hit - out) : 0;
     const peak = (b && b.peak) || { input: 0, output: 0, cached: 0 };
     return {
-      A: A, pay: payFen / 100, tok: tok, B: B, C: C, D: D, mask: mask,
+      A: A, pay: payFen / 100, tok: tok, B: B, C: C, mask: mask,
       hit: hit, miss: miss, out: out,
       pIn: peak.input, pCache: peak.cached, pOut: peak.output,
       // 三项加权，用于展示 B 的来历
@@ -147,12 +152,18 @@ window.ShopPlanVars = (() => {
     if (!v) return '';
     const pname = esc(p.name || '额度包');
 
+    // ## 2026-12-08 删掉「跨档倍数 D」
+    //
+    // 商品定价已撤销「按买家档位加价」（见 app/productprice.go）：
+    // 谁买都是标价。旧的 D 恒为 1，还留在页面上会有两个后果：
+    //   ① 用户以为买高档包要多付 ×1.3/×1.6/×2.0，实际不收——白吓退；
+    //   ② 他拿这段去问 AI，AI 会说「你的页面公式与结论矛盾」。
+    // 跨档加价没有消失，只是改由**包倍率**表达（高档包更贵、额度更少），
+    // 那件事在下面的 C 与额度公式里已经完整体现，不需要再来一个 D。
     const rows = [
       row('A', '标价（元）', v.A.toFixed(2),
-        '后台给这个包定的价，商品卡上那个「' + v.A.toFixed(2) + '」就是它。'),
-      row('D', '跨档倍数', '×' + v.D.toFixed(2),
-        '你的档位比这个包低几档就乘几倍：不跨 1.0、跨 1 档 1.3、'
-        + '跨 2 档 1.6、跨 3 档 2.0。当前实际生效 ' + v.D.toFixed(2) + '。'),
+        '后台给这个包定的价，商品卡上那个「' + v.A.toFixed(2) + '」就是它。'
+        + '所有人买都是这个价，与你的账号档位无关。'),
       row('B', '基准单价（元/百万 token）', v.B.toFixed(4),
         '平台买 100 万 token 的进货价，由三项按用量比例加权：'
         + (v.hit * 100).toFixed(0) + '% 缓存命中 × ' + v.pCache.toFixed(4)
@@ -161,10 +172,10 @@ window.ShopPlanVars = (() => {
         + ' = ' + v.cMiss.toFixed(4) + '；'
         + (v.out * 100).toFixed(0) + '% 输出 × ' + v.pOut.toFixed(2)
         + ' = ' + v.cOut.toFixed(4) + '。三项相加 = ' + v.B.toFixed(4) + '。'),
-      row('C', '档位系数', v.C.toFixed(2),
-        tierName(v.mask) + '档的让利系数（初级 0.55 / 中级 0.65 / '
-        + '高级 0.80 / 最高 0.90）。系数在分母上，所以数字越大、'
-        + '同样的钱给的 token 越少。'),
+      row('C', '档位系数', v.C.toFixed(3),
+        tierName(v.mask) + '档的标定系数（初级 0.55 / 中级 0.845 / '
+        + '高级 1.28 / 最高 1.80）。系数在<b>分母</b>上，所以数字越大、'
+        + '同样的钱给的 token 越少——这是「档位越高单价越贵」的全部原因。'),
       row('token', '额度（token）', num(v.tok),
         '卡片上显示的那个额度，就是按上面四个数算出来的结果。'),
     ].join('');
@@ -178,14 +189,14 @@ window.ShopPlanVars = (() => {
       + '<th>变量</th><th>是什么</th><th>当前值</th><th>为什么是这个值</th>'
       + '</tr></thead><tbody>' + rows + '</tbody></table>'
       + '<div class="pv-formula"><b>两个公式</b><br>'
-      + '实付（元） = A × D = ' + v.A.toFixed(2) + ' × ' + v.D.toFixed(2)
-      + ' = <b>' + v.pay.toFixed(2) + '</b><br>'
+      + '实付（元） = A = <b>' + v.A.toFixed(2) + '</b>'
+      + '<span class="pv-note-inline">（就是标价，没有乘法）</span><br>'
       + '额度（token） = A ÷ (B × C) × 1000000 = ' + v.A.toFixed(2)
       + ' ÷ (' + v.B.toFixed(4) + ' × ' + v.C.toFixed(2) + ') × 1000000'
       + ' = <b>' + num(v.tok) + '</b><br>'
-      + '<span class="pv-note">注意：加价倍数 D 只出现在第一个公式里。'
-      + '所以跨档买的时候，钱变多了、token 不变——多付的那部分是'
-      + '「这一档的使用权」，不是更多 token。</span></div>'
+      + '<span class="pv-note">注意 C 在<b>分母</b>上：C 越大，同样的钱给的 token 越少。'
+      + '四档的 C 是 0.55 / 0.845 / 1.28 / 1.80，所以档位越高单价越贵——'
+      + '贵的是「更好的渠道 + 更宽的限速」，不是更多 token。</span></div>'
       + '<div class="pv-copy"><button type="button" id="pv-copy-btn"'
       // data-text 只作为「点了才有值」的兜底：真正复制时由 bind 现拼
       // （见 user-shop-plan-copy.js），避免属性里的换行被 HTML 规范折叠。

@@ -199,3 +199,38 @@
   .shop-card, .shop-buy { transition: none; }
   .shop-card:hover { transform: none; }
 }
+/* ---------- 卡片信息区（2026-12-08 新增）----------
+   需求方：「我觉得这些额度包可以写得再详细一点啊，太过于简陋了现在」。
+   原来一张卡只有名字/价格/额度/备注，用户看完仍不知道贵不贵、值不值、
+   用完了会怎样。这里补三行事实：折合单价、比按量省多少、用完之后的行为。
+
+   排布用「标签左 / 值右」的两栏而不是流水句：数值用 tabular-nums 右对齐，
+   用户能上下扫着比量级——这是表格的读法，比句子快。 */
+.shop-rows {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px;
+  background: var(--bg-2);
+  border-radius: 10px;
+}
+.shop-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  font-size: var(--fs-1, 11px); line-height: 1.5;
+}
+.shop-row-k { color: var(--ink-faint); flex-shrink: 0; }
+.shop-row-v {
+  text-align: right; color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+.shop-row-v b { color: var(--ink); font-weight: 700; }
+.shop-row-sub { color: var(--ink-faint); font-weight: 400; }
+
+/* 省多少：唯一用绿色的地方。它是「值不值」的答案，值得一个视觉锚点；
+   但只用文字颜色不用底色，避免与「推荐」角标抢注意力。 */
+.shop-save { color: var(--ok, #16a34a); }
+
+/* 窄屏：值那一列可能很长（「用完即停（默认）或继续扣余额」），
+   允许换行而不是撑破卡片 */
+@media (max-width: 420px) {
+  .shop-row { flex-wrap: wrap; gap: 2px; }
+  .shop-row-v { text-align: left; }
+}
