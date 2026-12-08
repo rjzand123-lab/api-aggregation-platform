@@ -21,7 +21,7 @@
 <link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=a7a596cb">
 <link rel="stylesheet" href="/static/css/app.css?v=80c62f9a">
 <link rel="stylesheet" href="/static/css/user-orders.css?v=68d00c01">
-<link rel="stylesheet" href="/static/css/user-pay-method.css?v=4d58d474">
+<link rel="stylesheet" href="/static/css/user-pay-method.css?v=53924e93">
 <link rel="stylesheet" href="/static/css/mobile.css?v=f6e17d4f">
 <link rel="stylesheet" href="/static/css/mobile-content.css?v=d9026a6c">
 </head>
@@ -77,7 +77,7 @@
      的只读弹窗；PayRefundNote 负责把两者接进支付方式弹窗。
      顺序不可换：notice 在顶层读 RefundRules.VERSION（拿不到就整块抛错），
      refund-note 必须早于 user-pay-method.js（后者拼弹窗时要读它）。 -->
-<script src="/static/js/user-refund-rules.js?v=2c9c21ab"></script>
+<script src="/static/js/user-refund-rules.js?v=a9261f1a"></script>
 <script src="/static/js/user-shop-notice.js?v=48704213"></script>
 <script src="/static/js/user-pay-refund-note.js?v=d41e8474"></script>
 <!-- 续付同样要选支付方式（扫码 / 拉起 App）：app_type 是下单参数，

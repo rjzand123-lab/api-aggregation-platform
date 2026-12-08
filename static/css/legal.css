@@ -22,7 +22,7 @@
   color: var(--ink);
 }
 .legal-meta {
-  font-size: var(--fs-1, 11px);
+  font-size: 12px;
   color: var(--ink-dim);
 }
 .legal-nav {
@@ -34,7 +34,7 @@
 .legal-nav a { color: var(--brand); text-decoration: none; }
 .legal-nav a:hover { text-decoration: underline; }
 
-.legal-body { font-size: var(--fs-2, 15px); line-height: 1.85; color: var(--ink-dim); }
+.legal-body { font-size: var(--fs-2, 15px); line-height: 1.9; color: var(--ink-dim); }
 .legal-body h2 {
   margin: 32px 0 12px;
   font-size: var(--fs-2, 15px);
@@ -47,21 +47,26 @@
 .legal-body li { margin-bottom: 8px; }
 .legal-body strong { color: var(--ink); }
 
-/* 重点提示块：用于「不退款」「禁止转售」这类用户容易忽略的条款 */
+/* 重点提示块：用于「退款口径」「禁止转售」这类用户容易忽略的条款
+   字号固定 13px，不跟随 --fs-1（默认 11px）：
+   这是全页最该看清的一段，11px 的灰字在手机上等于没写，
+   反而削弱《民法典》第 496 条要求的「显著方式提请注意」。 */
 .legal-note {
   margin: 16px 0;
-  padding: 12px 16px;
+  padding: 14px 16px;
   background: var(--panel);
   border-left: 3px solid var(--warn, #d97706);
   border-radius: 8px;
-  font-size: var(--fs-1, 11px);
+  font-size: 13px;
+  line-height: 1.85;
 }
 
 .legal-foot {
   margin-top: 40px;
   padding-top: 24px;
   border-top: 1px solid var(--line-soft);
-  font-size: var(--fs-1, 11px);
+  font-size: 12px;
+  line-height: 1.8;
   color: var(--ink-dim);
 }
 

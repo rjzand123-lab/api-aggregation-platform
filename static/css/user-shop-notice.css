@@ -34,12 +34,17 @@
 /* ---------- 块级重点 ---------- */
 .rn-box {
   margin-top: 12px;
-  padding: 12px 12px 12px 16px;
+  padding: 14px 14px 14px 16px;
   border-left: 3px solid var(--amber);
   background: rgba(var(--amber-rgb), .07);
   border-radius: 0 8px 8px 0;
-  font-size: var(--fs-1, 11px);
-  line-height: 1.7;
+  /* 限制性条款单独用 13px，不跟随 --fs-1（默认 11px）。
+     两个理由：
+       ① 用户反馈「条款字体太小，看都看不清」——这是最该看清的一段；
+       ② 《民法典》第 496 条要求「显著方式提请注意」。
+          11px 的灰字在手机上等于没写，反而削弱条款效力。 */
+  font-size: 13px;
+  line-height: 1.85;
   color: var(--ink-dim);
 }
 .rn-box.is-lead { border-left-color: var(--teal); background: rgba(var(--teal-rgb), .07); }
@@ -48,18 +53,22 @@
 .rn-box .rn-key { color: var(--ink); }
 
 /* ---------- 列表：用小圆点，不用默认方块 ---------- */
-.rn-list { margin: 8px 0 0; padding: 0; list-style: none; font-size: var(--fs-1, 11px); line-height: 1.85; color: var(--ink-dim); }
+/* 三档规则列表：用户真正要读的就是这三行，同样放大到 13px */
+.rn-list { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.9; color: var(--ink-dim); }
 .rn-list li { position: relative; padding-left: 16px; }
 .rn-list li::before {
   content: ""; position: absolute; left: 2px; top: .72em;
   width: 4px; height: 4px; border-radius: 50%; background: var(--amber);
 }
 
-.rn-foot { margin-top: 12px; font-size: var(--fs-1, 11px); color: var(--ink-faint); }
+.rn-foot { margin-top: 12px; font-size: 12px; line-height: 1.8; color: var(--ink-faint); }
 
 /* ---------- 完整内容（弹窗内滚动区） ---------- */
 .rn-scroll { max-height: 62vh; overflow-y: auto; padding-right: 4px; }
-.rn-full { font-size: var(--fs-1, 11px); line-height: 1.8; color: var(--ink-dim); }
+/* 完整内容：弹窗里滚动阅读，13px + 1.9 行高。
+   原文案 11px 是「与副标题同字号」的从众选择，但这一屏是用户真的要
+   逐条读的合同正文，不是副标题。 */
+.rn-full { font-size: 13px; line-height: 1.9; color: var(--ink-dim); }
 .rn-full h4 {
   margin: 24px 0 8px; font-size: var(--fs-2, 15px); font-weight: 700;
   color: var(--ink); letter-spacing: -.1px;
@@ -69,16 +78,17 @@
 
 /* 公式块：等宽 + 底色，禁止用彩色强调（数字要能对齐读） */
 .rn-formula {
-  margin-top: 8px; padding: 12px 12px;
+  margin-top: 8px; padding: 14px;
   background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px;
-  font-family: var(--mono); font-size: var(--fs-1, 11px); line-height: 1.7;
+  /* 等宽字体在同样字号下比正文显得小，所以给到 13px 才与正文观感持平 */
+  font-family: var(--mono); font-size: 13px; line-height: 1.8;
   white-space: pre-wrap; color: var(--ink);
 }
 
 /* 三档表格：只留横向淡分隔，不用竖线（表格宽度可变，竖线会打架） */
-.rn-table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: var(--fs-1, 11px); }
-.rn-table th, .rn-table td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line-soft); }
-.rn-table th { color: var(--ink-faint); font-weight: 600; font-size: var(--fs-1, 11px); }
+.rn-table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; }
+.rn-table th, .rn-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line-soft); }
+.rn-table th { color: var(--ink-faint); font-weight: 600; font-size: 12px; }
 .rn-table td { color: var(--ink-dim); }
 .rn-table tr:last-child td { border-bottom: 0; }
 
@@ -92,7 +102,9 @@
 /* ---------- 窄屏：留白收一档，但不低于触屏点击区 ---------- */
 @media (max-width: 560px) {
   .rn-summary { padding: 12px; }
-  .rn-box { font-size: var(--fs-1, 11px); }
+  /* 手机上不再缩字号：11px 在手机上才是真的看不清。
+     只收留白与内边距，字号保持 13px。 */
+  .rn-box { font-size: 13px; padding: 12px 12px 12px 14px; }
   .rn-scroll { max-height: 58vh; }
-  .rn-table th, .rn-table td { padding: 8px; }
+  .rn-table th, .rn-table td { padding: 9px 8px; }
 }
