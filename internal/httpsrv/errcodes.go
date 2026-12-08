@@ -80,6 +80,12 @@ var errCodeTable = []errCodeDoc{
 		"该模型属于其他分类，你的密钥类型不可调用。请改用与密钥类型匹配的模型，或联系管理员调整密钥类型"},
 	{403, app.CodeUpstreamVerifying,
 		"上游账号需要先完成验证（实名/人机验证/激活）才能调用。请联系管理员到对应渠道面板完成验证后重试"},
+	{403, "api_suspended",
+		"该账号的 API 权限已暂停（内容安全命中）：查模型、查余额仍可用，发消息会被拒绝。" +
+			"请登录用户中心，在「工单」提交申诉，管理员核实后恢复"},
+	{403, "content_blocked",
+		"本次请求因疑似违反平台规定被内容安全检测拦下，未发送给上游。" +
+			"该账号的 API 权限已一并暂停，请登录用户中心，在「工单」提交申诉"},
 	{404, "not_found",
 		"接口路径不存在。请核对请求地址：聊天为 /v1/chat/completions，Responses 为 /v1/responses，Anthropic 为 /v1/messages"},
 	{429, "rate_limit_exceeded",

@@ -89,9 +89,14 @@ func (s *Server) v1Auth(w http.ResponseWriter, r *http.Request, route string) (*
 	key := app.ExtractClientKey(r.Header.Get("Authorization"), r.Header.Get("x-api-key"))
 	client := s.App.AuthBearer(key)
 	if client != nil {
-		// API 权限暂停（内容安全命中，2026-12-09）：不封账号、不删会话，
-		// 只拒绝 /v1。用户仍可登录用户中心看原因、提交工单申诉。
-		if client.User != nil && appInt(client.User, "api_banned") == 1 {
+		// API 权限暂停（内容安全命中，2026-12-09）：不封账号、不删会话。
+		//
+		// 只拦「发消息」这条链路（2026-12-09 追加）：查模型列表、查余额照常放行。
+		// 原因：多数客户端在发消息前先调这两个接口探活「密钥还能不能用」，
+		// 那边一回 403，客户端会把它翻译成「密钥无效」——用户看到的是一条
+		// 与真实原因无关的提示，反过来投诉「密钥明明没坏」。
+		// 放行探活之后，客户端会走到真正发消息那一步，才看得到这段中文说明。
+		if client.User != nil && appInt(client.User, "api_banned") == 1 && isMessageRoute(route) {
 			const banMsg = "该账号的 API 权限已暂停：疑似违反平台规定。请登录用户中心，在「工单」中提交申诉，管理员核实后恢复。"
 			if isAnthropicRoute(route) {
 				anthropicAPIError(w, 403, banMsg, "api_suspended")
@@ -109,6 +114,20 @@ func (s *Server) v1Auth(w http.ResponseWriter, r *http.Request, route string) (*
 	}
 	clientAPIError(w, msg, 401, "invalid_api_key")
 	return nil, false
+}
+
+// isMessageRoute 该路由是否会把用户内容发往上游
+//
+// 只有这类接口在「API 权限暂停」时被拒绝：它们正是内容安全要拦的目标。
+//
+// count_tokens 不算：它只在本地估算 token，不产生上游请求。挡掉它只会让
+// Anthropic 客户端在发消息之前就拿到 403，用户同样看不到真正原因。
+func isMessageRoute(route string) bool {
+	switch route {
+	case "/chat/completions", "/responses", "/messages":
+		return true
+	}
+	return false
 }
 
 // isAnthropicRoute 该路由是否由 Anthropic 协议客户端调用
