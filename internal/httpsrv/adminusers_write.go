@@ -124,22 +124,42 @@ func (s *Server) adminUsersUserSetRelayEnabled(w http.ResponseWriter, r *http.Re
 	})
 }
 
-// adminUsersUserSetLevel user_set_level 路由分支（从 adminUsers 拆出）
-func (s *Server) adminUsersUserSetLevel(w http.ResponseWriter, r *http.Request) {
+// adminUsersUserSetTier user_set_level 路由分支（从 adminUsers 拆出）
+//
+// ## 2026-12-08：等级不再可改，本接口改为设置「可建密钥档位」
+//
+// 需求方原话：「我们现在把用户的等级恒定为一，他无论如何都没办法去
+// 修改用户等级了，像特权那些就在管理员后台另加字段就好了」。
+//
+// 所以路由名（user_set_level）保留不动——前端按钮、审计日志、
+// 权限表都按这个名字登记，改名要动四处且没有收益；但写入的列换成了
+// users.key_tier_level，语义从「这个人是几级」变成「他能建多高的密钥」。
+//
+// ## 为什么这个字段比旧等级更重要
+//
+// 它是**跨档加价的基准**：密钥档位决定用户调用时跨几档、要不要付
+// ×1.3 / ×1.6 / ×2.0。把它当普通标签随手放开，等于给那个人永久免除
+// 跨档费——所以校验必须与旧等级一样严（只接受 0..3）。
+//
+// level 字段若前端还在传，一律忽略：等级恒为 1，不接受覆盖。
+func (s *Server) adminUsersUserSetTier(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
 	uid := appInt(body, "id")
-	level := appInt(body, "level")
+	// 兼容旧前端：字段名仍读 level，值域改成档位 0..3
+	tier := appInt(body, "level")
 	if uid <= 0 {
 		apiErr(w, "参数错误", 400)
 		return
 	}
-	// 等级白名单校验（0..LevelMax=3）。四级体系下 level=4 已不存在，
-	// 不拦住会写出越界值，导致等级名回落「初级」而权限判定按 default 走。
-	if level < 0 || level > app.LevelMax {
-		apiErr(w, "等级超出范围", 400)
+	// 档位白名单校验（0..TierMax=3）。越界会写出脏值，
+	// 而 KeyTierLevelOf 对越界一律回落 0（初级）——
+	// 管理员以为放开了，实际没放开，这类"保存成功但没生效"最难查。
+	if tier < 0 || tier > app.TierMax {
+		apiErr(w, "档位超出范围（0初级 1中级 2高级 3最高）", 400)
 		return
 	}
-	affected, _, err := s.App.DB.Exec("UPDATE users SET level = ? WHERE id = ?", level, uid)
+	affected, _, err := s.App.DB.Exec(
+		"UPDATE users SET key_tier_level = ?, level = ? WHERE id = ?", tier, app.LevelPaid, uid)
 	if err != nil {
 		apiErr(w, "更新失败", 500)
 		return
@@ -148,8 +168,8 @@ func (s *Server) adminUsersUserSetLevel(w http.ResponseWriter, r *http.Request) 
 		apiErr(w, "用户不存在", 400)
 		return
 	}
-	// 用户行缓存（user:<id>）里存着旧 level，鉴权会据此算档位/权限，
-	// 不清的话改等级要等 5s TTL 才生效（缺陷 #3 的失效点补齐）。
+	// 用户行缓存（user:<id>）里存着旧值，鉴权会据此算档位/权限，
+	// 不清的话改档位要等 5s TTL 才生效。
 	s.App.CacheClear("keys")
-	apiOK(w, map[string]any{"level": level})
+	apiOK(w, map[string]any{"level": tier, "key_tier_level": tier})
 }

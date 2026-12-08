@@ -161,8 +161,19 @@ func (a *App) GrantFreeDailyAll(day string) int {
 	if day == "" || a.DB == nil {
 		return 0
 	}
+	// ## 2026-12-08：发给**所有人**，不再按等级筛选
+	//
+	// 需求方原话：「可以。发给所有人」。
+	//
+	// 背景：用户等级已恒定为 1（见 levels.go 的 2026-12-08 说明），
+	// 而本查询原本是 `level < LevelPaid`（只发免费用户）。等级恒定后
+	// 这个条件恒为假——**没有任何人会拿到日额度**，新注册用户进来
+	// 什么都试不了。所以必须去掉等级条件。
+	//
+	// 成本方向：每个账号每天 1000 万 token，上游是免费号池，实际增量成本
+	// 接近 0。若将来接官方价源，这个数字要重算（1000 万 × 账号数 × 成本单价）。
 	rows, err := a.DB.Query(
-		"SELECT id FROM users WHERE enabled = 1 AND level < ? LIMIT 5000", LevelPaid)
+		"SELECT id FROM users WHERE enabled = 1 LIMIT 5000")
 	if err != nil || len(rows) == 0 {
 		return 0
 	}

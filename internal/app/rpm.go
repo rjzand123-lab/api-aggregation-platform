@@ -82,22 +82,45 @@ const SettingRPMLevelPrefix = "rpm_level_"
 //
 // 这些只是**兜底默认**：管理员可在后台逐级修改，也可给单把密钥
 // 设 rpm_limit 覆盖（见 RPMLimitFor）。
+// ## 2026-12-08：改按「生效档位」取值，不再按用户等级
+//
+// 需求方原话：「限速的话，最高级把限速降一降。10 20 30 45 差不多」。
+//
+// 用户等级已恒定为 1（见 levels.go 的 2026-12-08 说明），若限速仍按等级，
+// 所有人都是同一个值——买高档包拿不到任何速度好处，包就失去卖点。
+//
+// 所以阈值改为按**生效档位**取（初级/中级/高级/最高），与包倍率、
+// 跨档倍率同一条轴：买高档包 = 付更多钱 + 拿更宽限速 + 用更好的模型。
+// 这三件事必须绑在一起，否则「高档包为什么贵」讲不清。
+//
+// 最高档从 60 降到 45：它的池子最小（只有三四个源），而包额度
+// 又最贵，把并发压一点，池子才扛得住。
+//
+// 下标即档位序号（0..3，见 SingleTierOf），不再与 LevelFree/LevelPaid 对应。
+// 后台键名仍是 rpm_level_N（见 adminrpmsettings.go），改的是**语义**：
+// 从「第 N 级用户」变成「第 N 档」。
 var rpmDefaults = map[int]int{
-	LevelFree: 10,
-	LevelPaid: 60,
+	0: 10, // 初级
+	1: 20, // 中级
+	2: 30, // 高级
+	3: 45, // 最高
 }
 
-// RPMLevelDefault 某用户等级的每分钟默认上限（-1 = 不限）
-func (a *App) RPMLevelDefault(level int) int {
-	def, ok := rpmDefaults[level]
+// RPMLevelDefault 某档位的每分钟默认上限（-1 = 不限）
+//
+// 参数是**档位序号**（0..3），不是用户等级（见 rpmDefaults 的 2026-12-08 说明）。
+// 函数名保留 Level 字样只为不牵动后台设置接口与键名（rpm_level_N），
+// 语义已从「第 N 级用户」变成「第 N 档」。
+func (a *App) RPMLevelDefault(tier int) int {
+	def, ok := rpmDefaults[tier]
 	if !ok {
-		def = rpmDefaults[0] // 越界等级按初级处理，宁可严不放过
+		def = rpmDefaults[0] // 越界按初级处理，宁可严不放过
 	}
 	// 后台配置优先；键不存在时用上面的兜底值
 	if a.DB == nil || a.l1 == nil {
 		return def
 	}
-	return a.SettingInt(SettingRPMLevelPrefix+Itoa(level), def)
+	return a.SettingInt(SettingRPMLevelPrefix+Itoa(tier), def)
 }
 
 // RPMLimitFor 本次请求实际生效的每分钟上限（-1 = 不限）

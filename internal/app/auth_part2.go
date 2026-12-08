@@ -30,7 +30,9 @@ func (a *App) buildClient(row map[string]any) *Client {
 		c.RelayOwned = true
 		return c
 	}
-	base := UserAllowedTierMask(intOf(c.User, "level"))
+	// 2026-12-08：档位上限改由 users.key_tier_level 决定（等级已恒定为一，
+	// 读 level 会让所有人拿到全档位、跨档加价恒为 ×1.0）。
+	base := UserAllowedTierMask(a.KeyTierLevelOf(*c.UserID))
 	c.BaseTierMask = base
 	c.ExtraTierMask = a.UserExtraTierMask(*c.UserID)
 	// 档位月卡（2026-12-05）：与额度包**分开**取，不并进 ExtraTierMask。

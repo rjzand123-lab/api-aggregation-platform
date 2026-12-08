@@ -77,11 +77,18 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 		}
 
 		level := appInt(user, "level")
+		// 可建密钥档位（2026-12-08）：等级恒为一后，用户真正关心的是
+		// 「我能建多高的密钥」，而不是一个恒为「付费」的等级名。
+		keyTier := s.App.KeyTierLevelOf(uid)
 		apiOK(w, map[string]any{
 			"id":         uid,
 			"username":   strOf(user, "username"),
 			"level":      level,
 			"level_name": app.LevelName(level),
+			// key_tier_level / key_tier_name：概览页据此告诉用户
+			// 「你能建多高档的密钥、更高的要买包」
+			"key_tier_level": keyTier,
+			"key_tier_name":  app.TierName(keyTier),
 			// 额外额度（用户端展示）：只暴露「能用什么、还剩多少」，
 			// 不暴露内部 id 与扣费模式原始枚举（用 name 文案代替）
 			"extra": s.selfGrantView(r, uid),

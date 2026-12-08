@@ -137,6 +137,39 @@ func (a *App) UserRelayAllowed(userID int) bool {
 // 不加这一项会出现「买了月卡却建不了高档位密钥」：建密钥的上限由本函数
 // 决定（见 httpsrv/userapi_keyperms.go），月卡档位不在里面就被裁掉，
 // 用户付了钱却发现密钥勾不上最高档——比不给权限更糟，因为收过钱了。
-func (a *App) EffectiveUserTierMaskFor(userID, level int) int {
-	return UserAllowedTierMask(level) | a.UserExtraTierMask(userID) | a.TierPlanMask(userID)
+// ## 2026-12-08：第二个参数不再使用
+//
+// 它原本是 users.level（免费/付费两级）。等级恒定为一后，档位上限改由
+// users.key_tier_level 决定（见 levels.go 的 UserAllowedTierMask 说明）。
+// 参数保留在签名里只为不牵动 4 个调用点（建密钥 / 改档位 / 用户信息 / 额度页）。
+func (a *App) EffectiveUserTierMaskFor(userID, _ int) int {
+	return UserAllowedTierMask(a.KeyTierLevelOf(userID)) |
+		a.UserExtraTierMask(userID) | a.TierPlanMask(userID)
+}
+
+// KeyTierLevelOf 某用户可建密钥的最高档位序号（0..3）
+//
+// 读 users.key_tier_level（见 migrate_usertier.go）。这是**跨档加价的基准**：
+// 用户能建的最高档密钥 = 他调用时不被加价的上限。
+//
+// ## 为什么查库而不是走 Client 快照
+//
+// 调用方有两类：① 鉴权链路（buildClient，每请求一次，本来就要读 users 行）；
+// ② 后台/用户端展示（低频）。两类都不在热路径的循环里，直接查一次最简单，
+// 且不会因为 Client 缓存过期而让「刚放开档位」延迟生效。
+//
+// 失败一律返回 0（初级）：方向是「多收跨档费」，不会悄悄给出折扣。
+func (a *App) KeyTierLevelOf(userID int) int {
+	if a == nil || a.DB == nil || userID <= 0 {
+		return 0
+	}
+	row, err := a.DB.QueryRow("SELECT key_tier_level FROM users WHERE id = ? LIMIT 1", userID)
+	if err != nil || row == nil {
+		return 0
+	}
+	tier := intOf(row, "key_tier_level")
+	if tier < 0 || tier > TierMax {
+		return 0
+	}
+	return tier
 }

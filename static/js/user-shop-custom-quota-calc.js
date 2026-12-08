@@ -61,13 +61,24 @@ window.ShopCustomQuotaCalc = (() => {
     };
   }
 
-  /** 该用户买这一档的跨档倍率（向下或同级 = 1.0） */
+  /**
+   * 买这一档的跨档倍率 —— **恒为 1**（2026-12-08）
+   *
+   * 后端已撤销「按用户档位给商品加价」（见 app/productprice.go）。
+   * 这里必须同步，否则会出现「页面按 ×2 折算、下单按原价」——
+   * 用户看到的额度和实际到账差一倍，这是最难解释的一类客诉。
+   *
+   * 跨档加价没有消失，只是换到了**按量付费**那条路上（那里多付的钱
+   * 换来的是真的调用了更贵的模型，成本确实更高）。买包是买商品，
+   * 明码标价，谁买都是标价。
+   *
+   * 保留函数（而不是删掉调用点）是为了让 tokensOfPay / payOfTokens
+   * 的算式与后端 CustomBaseFen / CustomPayFen 保持逐字对应，
+   * 日后若要恢复按档定价，两边同时改一处即可。
+   */
   function crossFactor(ctx, mask) {
     if (!ctx) return 0;
-    const span = tierIndex(mask) - ctx.userTier;
-    if (span <= 0) return 1;
-    const hit = ctx.crossTier.find(x => +x.span === span);
-    return hit ? +hit.factor : 1;
+    return 1;
   }
 
   /**

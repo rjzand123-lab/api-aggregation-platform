@@ -16,7 +16,10 @@ const AdminUserSettingsActions = (() => {
   function bindAccount(p) {
     const { u, close, apiErr, onChanged } = p;
 
-    // ---- 等级：改完立即保存并刷新列表 ----
+    // ---- 可建密钥档位：改完立即保存并刷新列表 ----
+    //
+    // 2026-12-08：写入目标从 users.level 改为 users.key_tier_level。
+    // 路由名 user_set_level 保留（前端/审计/权限表都按它登记）。
     const lvSel = document.getElementById('uset-level');
     const lvTip = document.getElementById('uset-level-tip');
     lvSel.addEventListener('change', async () => {
@@ -25,14 +28,13 @@ const AdminUserSettingsActions = (() => {
         await Api.call('/api/admin.php?route=user_set_level', {
           method: 'POST', body: { id: +u.id, level }, csrf: true,
         });
-        // 文案口径（2026-11-27）：档位不再按等级限制勾选，等级只决定
-        // 「哪些档位是自带、不加价」，超出部分按跨档倍率加价。
-        if (lvTip) lvTip.textContent = '等级自带档位：' + KeyTiers.describe(KeyTiers.allowedMask(level));
-        App.flash('等级已更新为「' + KeyTiers.levelName(level) + '」');
+        // 档位决定「哪些档位是自带、不加价」，超出部分按跨档倍率加价。
+        if (lvTip) lvTip.textContent = '自带档位：' + KeyTiers.describe(KeyTiers.allowedMask(level));
+        App.flash('可建密钥档位已更新为「' + KeyTiers.levelName(level) + '」');
         onChanged();
       } catch (e) {
         // 失败时把下拉还原成原值，避免界面显示成「改成功了」
-        lvSel.value = String(+u.level);
+        lvSel.value = String(+u.key_tier_level);
         apiErr(e);
       }
     });

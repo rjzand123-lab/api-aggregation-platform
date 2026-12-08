@@ -16,7 +16,9 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 	case "user_create":
 		s.adminUsersUserCreate(w, r)
 	case "user_set_level":
-		s.adminUsersUserSetLevel(w, r)
+		// 2026-12-08：写入目标已从 users.level 改为 users.key_tier_level
+		// （等级恒为一）。路由名保留不动，见 adminUsersUserSetTier 的说明。
+		s.adminUsersUserSetTier(w, r)
 	case "user_set_relay_enabled":
 		s.adminUsersUserSetRelayEnabled(w, r)
 	case "user_batch":
@@ -37,7 +39,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 // adminUsersUsers users 路由分支（从 adminUsers 拆出）
 func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.App.DB.Query(
-		`SELECT id, username, level, enabled, balance, granted_balance, granted_expire_at,
+		`SELECT id, username, level, key_tier_level, enabled, balance, granted_balance, granted_expire_at,
 		        relay_enabled, relay_protocols, is_contributor, rpm_unlimited, created_at
 		 FROM users ORDER BY id DESC`)
 	if err != nil {
@@ -62,6 +64,11 @@ func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 			"username":   strOf(row, "username"),
 			"level":      appInt(row, "level"),
 			"level_name": app.LevelName(appInt(row, "level")),
+			// 可建密钥档位（2026-12-08）：等级恒为一后，这个字段才是
+			// 「这个人能用多好的模型」的真正开关，也是跨档加价的基准。
+			// 前端 admin-users.js 用它渲染下拉，与 level 分开显示。
+			"key_tier_level":      appInt(row, "key_tier_level"),
+			"key_tier_name":       app.TierName(appInt(row, "key_tier_level")),
 			"enabled":    appInt(row, "enabled"),
 			// 贡献者标记：管理端建密钥/改档位时，前端据此把「专享」渲染成
 			// 只读已勾（专享由贡献者身份派生，不可手动勾选）。

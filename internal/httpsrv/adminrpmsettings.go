@@ -13,18 +13,34 @@ import (
 	"aiapigo/internal/app"
 )
 
-// rpmLevelKeys 各等级的 settings 键（下标即 level）
+// rpmLevelKeys 各**档位**的 settings 键（下标即档位序号 0..3）
 //
 // 与 app.rpmDefaults 的兜底值对应，但这里读的是**库里实际值**，
 // 后台改了就立刻生效（5 秒 L1 缓存过期后）。
 //
-// **2026-12-04 两级**：只保留免费(0) / 付费(1) 两项。
-// 旧的 rpm_level_2 / rpm_level_3 键留在 settings 表里不删——
-// 它们是历史配置，删了无法回滚；现在没人读，属于无害残留。
-// 若将来重新引入中间档，把键加回本切片即可。
+// ## 2026-12-08：从「两级用户」改回「四档」
+//
+// 需求方原话：「限速的话，最高级把限速降一降。10 20 30 45 差不多」。
+//
+// 用户等级已恒定为 1，限速改为按**生效档位**取（见 app/rpmtier.go）。
+// 所以四个键全部重新启用，键名不变（rpm_level_0..3），
+// 但语义从「第 N 级用户」变成「第 N 档」。
+//
+// 键名不改的理由：settings 表里已有 rpm_level_2 / rpm_level_3 的历史值，
+// 改键名等于把管理员以前的配置一次性作废，且无法回滚。
 var rpmLevelKeys = []string{
 	app.SettingRPMLevelPrefix + "0",
 	app.SettingRPMLevelPrefix + "1",
+	app.SettingRPMLevelPrefix + "2",
+	app.SettingRPMLevelPrefix + "3",
+}
+
+// rpmTierNames 四个档位的展示名（与 app.TierName 同字，不另造一套）
+//
+// 不能再用 app.LevelName：那是「免费/付费」两级，按下标取 i=2 会拿到
+// 越界兜底的「免费」，页面上出现两个「免费」框，管理员分不清改的是哪个。
+func rpmTierNames() []string {
+	return []string{app.TierName(0), app.TierName(1), app.TierName(2), app.TierName(3)}
 }
 
 // adminSettingsRPMSettings 读取各级别每分钟默认上限
@@ -46,10 +62,7 @@ func (s *Server) adminSettingsRPMSettings(w http.ResponseWriter, r *http.Request
 	// 排查时看代码完全正常，是最难查的一类。
 	//
 	// 现在按 0..N-1 显式取值：顺序稳定，且新增等级只需改 rpmLevelKeys。
-	names := make([]string, 0, len(rpmLevelKeys))
-	for i := 0; i < len(rpmLevelKeys); i++ {
-		names = append(names, app.LevelName(i))
-	}
+	names := rpmTierNames()
 	out["level_names"] = names
 	apiOK(w, out)
 }

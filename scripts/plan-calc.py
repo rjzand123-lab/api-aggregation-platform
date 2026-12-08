@@ -89,13 +89,25 @@ COEF = MIX_MISS + MIX_OUT + MIX_HIT / CACHE_DIV
 
 # 四档包倍率，与 internal/app/planmultiplier_tier.go 的 planTierMultiplier 一致。
 # 全部 < 1（让利），前提是包走免费号池/低价付费源；走官方价会亏。
+# 2026-12-08：价格按跨档倍率翻倍（×1.0 / 1.3 / 1.6 / 2.0），
+# 倍率同比例放大，于是**额度一分未变**而「买包省多少」逐档递减：
+#
+#   买包省 = 1 - 包倍率 ÷ 跨档倍率   ← 售价被约掉，与价格无关
+#   初级 45% → 中级 35% → 高级 20% → 最高 10%
+#
+# 档位越高越不划算，没人会为了贪便宜冲最高档；买最高档的人是真的
+# 需要那个模型。这是保护最高档小池子的唯一办法（改价改不掉这一点，
+# 因为售价在公式里被约掉了）。
 TIERS = [
     ("初级包", 1, 0.55, "初级经济渠道"),
-    ("中级包", 2, 0.65, "标准渠道"),
-    ("高级包", 4, 0.80, "高级渠道"),
-    ("最高包", 8, 0.90, "最高渠道"),
+    ("中级包", 2, 0.845, "标准渠道"),      # 0.65 × 1.3
+    ("高级包", 4, 1.28, "高级渠道"),       # 0.80 × 1.6
+    ("最高包", 8, 1.80, "最高渠道"),       # 0.90 × 2.0
 ]
+# 基准价位（初级档），其余档位 = 基准 × 跨档倍率
 PRICES = [9.8, 10, 18.9, 38.9, 99, 300]
+# 跨档倍率：第 N 档的价格 = 初级价 × 该倍率
+TIER_FACTORS = {1: 1.0, 2: 1.3, 4: 1.6, 8: 2.0}
 
 # 均衡版在初级/中级用「保守基准」，只多给 15%（需求方 2026-12-08）
 #
@@ -133,13 +145,27 @@ def calc(price, mult, base):
 
 
 def rows(prices, versions):
+    """逐个商品产出一行。
+
+    ## 售价按档位翻倍（2026-12-08）
+
+    同一个「基准价位」p 在不同档位卖不同价：
+
+        档位售价 = p × TIER_FACTORS[tier]
+
+    而包倍率也同比例放大（见 TIERS），两者在公式里约掉，
+    **额度与改造前逐字相同**。改价不改额度是本次的唯一要求
+    （需求方：「你给这么多额度吗？那肯定人人都愿意来买最高的呀，
+    可问题是我最高那边耗池顶不住」）。
+    """
     for key in versions:
         suffix, label = VERSIONS[key]
         for name, tier, mult, desc in TIERS:
             base = base_of(key, tier)
             for p in prices:
-                raw, bill, unit = calc(p, mult, base)
-                yield key, label, suffix, name, tier, mult, desc, p, unit, raw, bill
+                price = round(p * TIER_FACTORS[tier], 2)
+                raw, bill, unit = calc(price, mult, base)
+                yield key, label, suffix, name, tier, mult, desc, price, unit, raw, bill
 
 
 def main():

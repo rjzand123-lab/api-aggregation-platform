@@ -62,11 +62,13 @@ const AdminUserSettingsForm = (() => {
         <p class="modal-sub">ID ${+u.id} · 注册于 ${T(u.created_at || '—')}</p>
 
         <div class="usec">
-          <label style="margin-top:0;">等级 <span class="fld-tip">决定自带哪些档位（超出部分按跨档倍率加价）</span></label>
-          <select id="uset-level" title="${T('等级自带档位：' + KeyTiers.describe(KeyTiers.allowedMask(+u.level)))}">
-            ${levelOptions(+u.level)}
+          <label style="margin-top:0;">可建密钥档位 <span class="fld-tip">决定他能建多高的密钥；低于该档的调用按跨档倍率加价</span></label>
+          <select id="uset-level" title="${T('自带档位：' + KeyTiers.describe(KeyTiers.allowedMask(+u.key_tier_level)))}">
+            ${levelOptions(+u.key_tier_level)}
           </select>
-          <p class="hint" id="uset-level-tip">等级自带档位：${T(KeyTiers.describe(KeyTiers.allowedMask(+u.level)))}</p>
+          <p class="hint" id="uset-level-tip">自带档位：${T(KeyTiers.describe(KeyTiers.allowedMask(+u.key_tier_level)))}</p>
+          <p class="hint">账号等级恒为「付费」，不再参与定价。此处调的是<b>密钥档位</b>：
+          给到「最高」等于免除该用户的全部跨档加价。</p>
         </div>
 
         <div class="usec">

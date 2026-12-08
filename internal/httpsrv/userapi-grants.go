@@ -40,7 +40,7 @@ func (s *Server) userGrants(w http.ResponseWriter, r *http.Request, sess *sessio
 	// 当前生效的额外档位并集（只含有效批次）
 	extraMask := s.App.UserExtraTierMask(uid)
 	// 等级本身的档位（不含额度）——用户据此看出「哪些档是额度给的」
-	baseMask := app.UserAllowedTierMask(level)
+	baseMask := app.UserAllowedTierMask(s.App.KeyTierLevelOf(uid))
 
 	apiOK(w, map[string]any{
 		"batches": batches,

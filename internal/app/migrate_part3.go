@@ -177,6 +177,17 @@ func (a *App) RunMigrations() {
 		} else if ran {
 			log.Printf("migrate: 等级已压成两级（免费/付费），共调整 %d 个用户", n)
 		}
+		// 等级恒定为一 + 回填可建密钥档位（幂等，settings 标记 user_tier_level1_v1）。
+		//
+		// **必须排在 MigrateLevelBinary 之后**：它要读「两级化之后」的 level
+		// 来区分原付费用户（level>=1 → key_tier_level=3）与原免费用户
+		// （level=0 → 保持 0）。顺序反了会把所有人当成付费用户回填。
+		// 见 migrate_usertier_level1.go 的说明。
+		if ran, n, err := a.MigrateUserTierLevel(); err != nil {
+			log.Printf("migrate: 等级恒为一迁移失败（下次启动重试）: %v", err)
+		} else if ran {
+			log.Printf("migrate: 等级已恒为一，回填可建密钥档位 %d 个用户", n)
+		}
 		// 反代档位并入最高档（幂等，settings 标记 tier_relay_merge_v1）。
 		//
 		// 反代不再是第五档：源档位只有 0/1/2/3。存量 tier=4 改写成 3，

@@ -36,7 +36,7 @@ func (s *Server) grantGet(w http.ResponseWriter, r *http.Request) {
 		"level_name": app.LevelName(appInt(user, "level")),
 		// 该等级本身的档位掩码：前端据此把「本来就有」的档位置灰，
 		// 只让管理员勾选「额外」那几档，避免误以为赠送了更多权限
-		"base_mask": app.UserAllowedTierMask(appInt(user, "level")),
+		"base_mask": app.UserAllowedTierMask(s.App.KeyTierLevelOf(appInt(user, "id"))),
 		"tier_names": []map[string]any{
 			{"v": 0, "name": "初级", "bit": 1},
 			{"v": 1, "name": "中级", "bit": 2},

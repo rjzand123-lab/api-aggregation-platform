@@ -43,29 +43,46 @@ package app
 // 金额取整到分。用向上取整会让每个包多收 1 分，用户对账时看到
 // 「标价 9.9 实付 9.91」会认为系统在乱收费；向下取整最多少收 1 分，
 // 方向安全（宁可少收）。
+//
+// ## 2026-12-08 撤销「按用户档位加价」：商品卡标价就是实付价
+//
+// 需求方原话：「所有人买最高级都是最高级的最低一个价位」「并不存在说什么
+// 用户等级越高，或者密钥可以得到的等级越高，他购买的时候的价格就越低」。
+//
+// ## 旧口径错在哪（这是本次撤销的依据）
+//
+// 旧实现按「用户档位 → 商品档位」跨几档加价。实测：
+//
+//	付费账号（密钥最高档）买「最高包」→ 9.80
+//	免费账号（密钥初级）  买「最高包」→ 19.60
+//	而商品名写着「最高包·9.8元」
+//
+// 两件错事叠在一起：
+//   ① 同一个包、同样一份 token，凭账号身份收两个价——这不是成本差异，
+//      用户一眼就能看出来；
+//   ② 包本身就带「最高档调用权」，跨档是他**正在付钱买**的东西，
+//      系统却因为他「跨档」再收一次——同一件事收两次。
+//
+// 现在跨档加价只保留在**按量付费**那条路上（那里他多付的钱换来的是
+// 真的调用了一个更贵的模型，成本确实更高，讲得通）。买包是买商品，
+// 明码标价，谁买都是标价。
+//
+// ## 跨档加价没有消失，只是换了位置
+//
+// 现在它靠**包倍率**表达：四档包倍率 0.55 / 0.845 / 1.28 / 1.80 逐级放大，
+// 于是「买包省多少」从初级 45% 递减到最高 10%（见 planmultiplier_tier.go）。
+// 高档包更贵、更不划算——这就是「跨档要加价」在商品侧的体现，
+// 只是它现在写在标价里，而不是在收银台临时乘一个倍数。
 func (a *App) ProductPriceFor(userID int, p *Product) int {
 	if p == nil {
 		return 0
 	}
-	if p.Kind == ProductKindTopup || p.TierMask == 0 {
-		return p.PriceFen
-	}
-	// 商品开放的档位 → 该用户要跨几档
-	productTier := SingleTierOf(p.TierMask)
-	userTier := a.userTierLevel(userID)
-	span := productTier - userTier
-	if span <= 0 {
-		// 用户档位已不低于商品档位：原价（不减免，同 CrossTierFactor 口径）
-		return p.PriceFen
-	}
-	if span >= len(crossTierFactors) {
-		span = len(crossTierFactors) - 1
-	}
-	factor := crossTierFactors[span]
-	if factor <= 1.0 {
-		return p.PriceFen
-	}
-	return int(float64(p.PriceFen) * factor)
+	// 所有商品一律按标价：不再按用户档位加价（2026-12-08）。
+	//
+	// userID 保留在签名里只为不牵动调用点（order / 列表 / 快照三处），
+	// 它已经不影响价格。
+	_ = userID
+	return p.PriceFen
 }
 
 // userTierLevel 该用户当前的档位序号（0..3），用于商品定价

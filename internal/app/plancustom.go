@@ -10,13 +10,19 @@
 //
 // ## 公式（与预设包逐字同源）
 //
-//	基准价 = 实付 ÷ 跨档倍率
-//	额度   = 基准价 ÷ (PlanBaseUnit × 档位倍率) × 100 万
+//	额度 = 实付 ÷ (PlanBaseUnit × 档位倍率) × 100 万
 //
-// 为什么先除跨档倍率：预设包的价格就是「基准价 × 跨档倍率」（见
-// productprice.go），自定义包必须与之等价，否则同一个 10 元买同样的额度
-// 却付不同的钱——低等级用户只要绕到自定义入口，就能用一半的钱拿到
-// 和预设一模一样的额度与档位权限。那不是优惠，是给整套定价开了一个洞。
+// ## 2026-12-08：不再除跨档倍率
+//
+// 旧公式是「基准价 = 实付 ÷ 跨档倍率」，因为当时预设包价格 = 基准价 ×
+// 跨档倍率。商品定价撤销按档加价后（见 productprice.go），预设包标价
+// 就是实付，自定义包必须同步，否则两个入口会差 4 倍：
+//
+//	预设「最高包」9.8 元 → 6623 万 token
+//	自定义 10 元最高档（旧口径 ÷2.0）→ 只有 1690 万
+//
+// 跨档加价没有消失，只是改由**包倍率**表达（四档 0.55/0.845/1.28/1.80
+// 逐级放大，买包省从 45% 递减到 10%）。
 //
 // ## 为什么用 ROUND 而不是截断
 //
@@ -56,30 +62,36 @@ func CustomTierValid(tierMask int) bool {
 
 // CustomBaseFen 实付金额 → 基准价（分）
 //
-// factor 来自 crossTierFactors，与预设商品同源。除法用 math.Round：
-// 实付 13 元、跨档 1.3 倍时基准价是 10 元整，不取整会得到 1000.0000000000001
-// 或 999.9999999999999，后续额度换算会差几百个 token。
+// ## 2026-12-08 撤销跨档倍率：实付金额就是基准价
+//
+// 与预设商品同步（见 productprice.go 的撤销说明）。若不一起改，
+// 自定义入口会与预设包自相矛盾：
+//
+//	预设「最高包」9.8 元 → 6623 万 token
+//	自定义 10 元最高档（旧口径除以 ×2.0）→ 只有 1690 万
+//
+// 同样一笔钱，两个入口差 4 倍。用户对比一下就会来质问。
+//
+// userTier 与 tierMask 保留在签名里只为不牵动调用点：它们仍用于
+// **额度标定**（按档位取包倍率与基准），只是不再参与价格换算。
 func CustomBaseFen(payFen, tierMask, userTier int) int {
+	_ = userTier
 	if payFen <= 0 || !CustomTierValid(tierMask) {
 		return 0
 	}
-	f := CrossTierFactorForProduct(userTier, tierMask)
-	if f <= 0 {
-		return 0
-	}
-	return int(math.Round(float64(payFen) / f))
+	return payFen
 }
 
-// CustomPayFen 基准价 → 实付金额（分），向上取整
+// CustomPayFen 基准价 → 实付金额（分）
+//
+// 同上：两者现在相等，保留成函数是因为调用点按「基准价 → 实付」的
+// 方向组织，日后若要恢复按档定价，改这一处即可。
 func CustomPayFen(baseFen, tierMask, userTier int) int {
+	_ = userTier
 	if baseFen <= 0 || !CustomTierValid(tierMask) {
 		return 0
 	}
-	f := CrossTierFactorForProduct(userTier, tierMask)
-	if f <= 0 {
-		return 0
-	}
-	return int(math.Ceil(float64(baseFen) * f))
+	return baseFen
 }
 
 // CustomTokensForPay 实付金额 → 应得额度（token 数）
@@ -158,80 +170,4 @@ func CustomPayForTokens(tokens int64, tierMask, userTier int, version string) (i
 		pay++
 	}
 	return 0, false
-}
-
-// CustomQuote 一次自定义额度包的完整报价（下单与预览共用）
-//
-// ## 为什么预览也走这个结构
-//
-// 用户填金额时页面要立刻显示「能拿到多少 token」，填 token 时显示
-// 「要付多少钱」。若前端自己算一遍，就必然出现「页面显示 A、下单扣 B」——
-// 那正是本项目历史上反复出现的漂移（见 planpricing.go 文件头）。
-//
-// 但本函数是纯计算（不查库），所以前端可以用同一套参数本地算即时预览，
-// 服务端在下单时再算一次作为权威值；两边公式同源，结果必然一致。
-type CustomQuote struct {
-	// TierMask 买的是哪一档
-	TierMask int
-	// PayFen 用户实付（分，已含跨档倍率）
-	PayFen int
-	// BaseFen 折合基准价（分，不含跨档倍率）
-	BaseFen int
-	// Tokens 应得额度（token 数）
-	Tokens int64
-	// TierMultiplier 该档倍率（0.55 / 0.65 / 0.80 / 0.90）
-	TierMultiplier float64
-	// CrossTierFactor 该用户买这一档的跨档倍率（1.0 / 1.3 / 1.6 / 2.0）
-	CrossTierFactor float64
-	// Version 商品版本（"" 或 "100" = 标准版 / "50" = 均衡版）
-	//
-	// 回填进报价是为了让下单快照能记下「这一单按哪版标定」——
-	// 发货侧只认快照，不认当前货架状态（货架随时可能改）。
-	Version string
-}
-
-// CustomQuoteByPay 按「我要付多少钱」报价
-func CustomQuoteByPay(payFen, tierMask, userTier int, version string) (CustomQuote, bool) {
-	if payFen < CustomMinFen || payFen > CustomMaxFen {
-		return CustomQuote{}, false
-	}
-	tokens := CustomTokensForPay(payFen, tierMask, userTier, version)
-	if tokens <= 0 {
-		return CustomQuote{}, false
-	}
-	return CustomQuote{
-		TierMask:        tierMask,
-		PayFen:          payFen,
-		BaseFen:         CustomBaseFen(payFen, tierMask, userTier),
-		Tokens:          tokens,
-		TierMultiplier:  PlanTierMultiplierMap()[tierMask],
-		CrossTierFactor: CrossTierFactorForProduct(userTier, tierMask),
-		Version:         version,
-	}, true
-}
-
-// CustomQuoteByTokens 按「我要多少 token」报价
-//
-// 报价里回填的是**取整后的实付金额**，不是用户输入的 token 数：
-// 金额向上取整后按同一公式正算，得到的 token 可能略多于用户所要
-// （多给方向安全）。页面展示正算结果，保证「看到的额度 = 实际到账额度」。
-func CustomQuoteByTokens(tokens int64, tierMask, userTier int, version string) (CustomQuote, bool) {
-	pay, ok := CustomPayForTokens(tokens, tierMask, userTier, version)
-	if !ok || pay < CustomMinFen || pay > CustomMaxFen {
-		return CustomQuote{}, false
-	}
-	baseFen := CustomBaseFen(pay, tierMask, userTier)
-	got := CustomTokensForPay(pay, tierMask, userTier, version)
-	if got <= 0 {
-		return CustomQuote{}, false
-	}
-	return CustomQuote{
-		TierMask:        tierMask,
-		PayFen:          pay,
-		BaseFen:         baseFen,
-		Tokens:          got,
-		TierMultiplier:  PlanTierMultiplierMap()[tierMask],
-		CrossTierFactor: CrossTierFactorForProduct(userTier, tierMask),
-		Version:         version,
-	}, true
 }

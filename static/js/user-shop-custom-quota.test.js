@@ -59,7 +59,9 @@ P.setBasis({
   // 均衡版两档基准（2026-12-08 自定义也能选版本）：与 app.PlanBaseUnitByVersion 同值
   plan_base_unit_balanced: 0.1335,
   plan_base_unit_balanced_lite: 0.1430,
-  tier_multiplier: { 1: 0.55, 2: 0.65, 4: 0.80, 8: 0.90 },
+  // 2026-12-08：倍率随价格同比例放大（0.65×1.3 / 0.80×1.6 / 0.90×2.0），
+  // 于是「价格翻倍、额度不变」——与 app.planTierMultiplier 逐字一致。
+  tier_multiplier: { 1: 0.55, 2: 0.845, 4: 1.28, 8: 1.80 },
 });
 
 // 用户档位 0（初级）、跨档倍率表（与 app.crossTierFactors 同值）
@@ -77,24 +79,31 @@ const ctx = C.context(EST);
 ok(!!ctx, '换算上下文应可用');
 
 // ---- ① 与货架预设包逐条一致（后端 TestCustomTokensMatchShelf 同参数） ----
-// 同级购买：初级用户买初级档、中级用户买中级档……
-const SAME_TIER = [
-  [1, 0, 110595001],
-  [2, 1, 93580386],
-  [4, 2, 76034063],
-  [8, 3, 67585834],
+// 2026-12-08：四档现在卖不同价（9.8 / 12.74 / 15.68 / 19.60），
+// 所以按「该档的实际标价」比对，而不是一律 10 元。
+// 额度 = 售价 ÷ (基准 × 包倍率)，与后端逐字同式。
+const SHELF = [
+  [1, 980, 108383101],   // 初级包·9.80元
+  [2, 1274, 91708778],   // 中级包·12.74元
+  [4, 1568, 74513382],   // 高级包·15.68元
+  [8, 1960, 66234117],   // 最高包·19.60元
 ];
-SAME_TIER.forEach(function (x) {
-  const mask = x[0], tier = x[1], want = x[2];
-  const c = C.context(Object.assign({}, EST, { user_tier: tier }));
-  eq(C.tokensOfPay(c, 1000, mask), want, '档位 ' + mask + ' 付 10 元应得 ' + want);
+SHELF.forEach(function (x) {
+  const mask = x[0], fen = x[1], want = x[2];
+  const c = C.context(Object.assign({}, EST, { user_tier: C.tierIndex(mask) }));
+  eq(C.tokensOfPay(c, fen, mask), want,
+     '档位 ' + mask + ' 付 ' + fen + ' 分应得 ' + want);
 });
 
-// ---- ② 跨档加价后单价与预设包一致 ----
-// 初级用户买最高档，付 10 元 → 应为预设最高包（20 元）的一半
-const half = C.tokensOfPay(ctx, 1000, 8);
-eq(half, 33792917, '初级买最高档付 10 元应得 33,792,917', 1);
-ok(half !== 67585834, '跨档倍率必须生效，否则等于绕开加价');
+// ---- ② 买包与用户档位无关（2026-12-08 核心不变式） ----
+// 需求方：不存在「密钥档位越高，买包越便宜」。同档同价，谁买都一样。
+const base = C.tokensOfPay(ctx, 1000, 8);  // 初级用户
+[0, 1, 2, 3].forEach(function (tier) {
+  const c = C.context(Object.assign({}, EST, { user_tier: tier }));
+  eq(C.tokensOfPay(c, 1000, 8), base,
+     '用户档位 ' + tier + ' 买最高档应得同样额度（买包不按档加价）');
+});
+ok(base > 0, '最高档额度应为正数');
 
 // ---- ③ 正反算闭合（与后端 TestCustomRoundTrip 同参数） ----
 [1, 2, 4, 8].forEach(function (mask) {
@@ -139,10 +148,11 @@ eq(C.yuanToFen('1.234'), 0, '三位小数应拒绝');
 function sameTierCtx(tier) {
   return C.context(Object.assign({}, EST, { user_tier: tier }));
 }
-eq(C.tokensOfPay(sameTierCtx(0), 980, 1, true), 124602670, '初级均衡版 9.8 元');
-eq(C.tokensOfPay(sameTierCtx(1), 980, 2, true), 105433029, '中级均衡版 9.8 元');
-eq(C.tokensOfPay(sameTierCtx(2), 980, 4, true), 91760300, '高级均衡版 9.8 元');
-eq(C.tokensOfPay(sameTierCtx(3), 980, 8, true), 81564711, '最高均衡版 9.8 元');
+// 2026-12-08：四档卖不同价，期望值按各档实际标价（980/1274/1568/1960 分）。
+eq(C.tokensOfPay(sameTierCtx(0), 980, 1, true), 124602670, '初级均衡版 9.80 元');
+eq(C.tokensOfPay(sameTierCtx(1), 1274, 2, true), 105433029, '中级均衡版 12.74 元');
+eq(C.tokensOfPay(sameTierCtx(2), 1568, 4, true), 91760300, '高级均衡版 15.68 元');
+eq(C.tokensOfPay(sameTierCtx(3), 1960, 8, true), 81564711, '最高均衡版 19.60 元');
 
 // 均衡版必须比标准版给得多，否则版本开关没有意义
 [1, 2, 4, 8].forEach(m => {

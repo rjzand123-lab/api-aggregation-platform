@@ -35,24 +35,15 @@ func (a *App) NewProductPriceContext(userID int) *ProductPriceContext {
 // 与 ProductPriceFor 的口径**必须完全一致**（含向下取整与
 // crossTierFactors 的边界处理）。两者不一致会让「列表价」与
 // 「下单价」出现差异——那是误导性定价，比慢更严重。
+// ## 2026-12-08：本函数已退化为「返回标价」
+//
+// 商品定价不再按用户档位加价（见 productprice.go 的说明），所以这里
+// 与 ProductPriceFor 一样直接返回 PriceFen。保留本类型是因为调用点
+// （列表、下单、快照）仍按「一次算档位 + 批量套价」的形态组织，
+// 而 userTier 现在不参与计算——日后若要恢复按档定价，改这一处即可。
 func (c *ProductPriceContext) Price(p *Product) int {
 	if p == nil {
 		return 0
 	}
-	if p.Kind == ProductKindTopup || p.TierMask == 0 {
-		return p.PriceFen
-	}
-	productTier := SingleTierOf(p.TierMask)
-	span := productTier - c.userTier
-	if span <= 0 {
-		return p.PriceFen
-	}
-	if span >= len(crossTierFactors) {
-		span = len(crossTierFactors) - 1
-	}
-	factor := crossTierFactors[span]
-	if factor <= 1.0 {
-		return p.PriceFen
-	}
-	return int(float64(p.PriceFen) * factor)
+	return p.PriceFen
 }

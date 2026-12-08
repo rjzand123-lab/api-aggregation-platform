@@ -46,10 +46,15 @@ window.AdminSettingsFetch = (() => {
     // CDN 真实 IP 同理：失败按「关闭」契约默认值渲染，不阻塞整页
     try { cdn = await Api.call('/api/admin.php?route=cdn_settings', {}, true); }
     catch (e) { cdn = { cdn_mode: 'off', cdn_trusted_cidrs: '', cdn_ip_header: 'x-forwarded-for', cdn_trust_all: 0, detected_ip: '' }; }
-    // 每分钟限速等级默认值：失败按后端兜底值渲染（初级10/中级20/高级40/最高不限）
+    // 每分钟限速默认值：失败按后端兜底值渲染。
+    //
+    // 2026-12-08：四档阈值改为 10 / 20 / 30 / 45，与 app/rpmDefaults 逐字一致。
+    // 旧兜底是 10/20/40/-1（最高档不限）——那是「按用户等级」的旧口径，
+    // 等级恒为一后它已经不成立，留着会让管理员在接口失败时看到一个
+    // 与真实运行值不同的页面。
     try { rpm = await Api.call('/api/admin.php?route=rpm_settings', {}, true); }
     catch (e) {
-      rpm = { rpm_level_0: 10, rpm_level_1: 20, rpm_level_2: 40, rpm_level_3: -1,
+      rpm = { rpm_level_0: 10, rpm_level_1: 20, rpm_level_2: 30, rpm_level_3: 45,
               level_names: ['初级', '中级', '高级', '最高'] };
     }
     // 2026-12-08 搬走的四组不再在这里取（少四个请求，也少四处「搬走了但取数还在」）：
