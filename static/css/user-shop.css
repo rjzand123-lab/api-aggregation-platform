@@ -75,6 +75,22 @@
 /* 名称：次要层，不与价格抢焦点 */
 .shop-name { font-size: var(--fs-1, 11px); font-weight: 600; color: var(--ink); line-height: 1.4; }
 
+/* 版本标签（2026-12-08）：同一价位有两个包时标出版本。
+   刻意做成名称行内的小字而不是角标：角标（.shop-tag）已被「推荐」占用，
+   两个角标叠在一起会互相压住；版本也不是卖点，只是区分依据。 */
+.shop-ver {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink-dim);
+  background: var(--hover);
+  border-radius: 999px;
+  vertical-align: 1px;
+}
+
 /* 价格：卡片唯一焦点——最大字号 + 最重字重 + 最强对比 */
 .shop-price { display: flex; align-items: baseline; gap: 4px; }
 .shop-price .cur { font-size: var(--fs-1, 11px); font-weight: 600; color: var(--ink-dim); }

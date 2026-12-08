@@ -78,24 +78,24 @@ func TestConsumeTierOutPausesAtOnePercent(t *testing.T) {
 	const limit = 1_000_000
 	uid, bid := newPauseTestBatch(t, s, limit)
 
-	// 第一次：6,000 输出（正好到可疑线），不该暂停
-	res, err := s.ConsumeTierOut(uid, 20_000, 0, 6_000)
+	// 第一次：7,000 输出（正好到可疑线 0.7%），不该暂停
+	res, err := s.ConsumeTierOut(uid, 20_000, 0, 7_000)
 	if err != nil {
 		t.Fatalf("第一次扣减失败: %v", err)
 	}
 	if len(res.PausedBatches) != 0 {
-		t.Fatalf("0.6%% 不该暂停，实际 %v", res.PausedBatches)
+		t.Fatalf("0.7%% 不该暂停，实际 %v", res.PausedBatches)
 	}
 	if len(res.SuspiciousBatches) != 1 || res.SuspiciousBatches[0] != bid {
-		t.Fatalf("0.6%% 应标可疑并报告批次 id，实际 %v", res.SuspiciousBatches)
+		t.Fatalf("0.7%% 应标可疑并报告批次 id，实际 %v", res.SuspiciousBatches)
 	}
 	g := readBatch(t, s, bid)
 	if !g.Suspicious || g.Paused {
 		t.Fatalf("应只标可疑不暂停，实际 suspicious=%v paused=%v", g.Suspicious, g.Paused)
 	}
 
-	// 第二次：再 4,000 输出 → 累计 10,000 = 1%，当场暂停
-	res, err = s.ConsumeTierOut(uid, 20_000, 0, 4_000)
+	// 第二次：再 3,000 输出 → 累计 10,000 = 1%，当场暂停
+	res, err = s.ConsumeTierOut(uid, 20_000, 0, 3_000)
 	if err != nil {
 		t.Fatalf("第二次扣减失败: %v", err)
 	}

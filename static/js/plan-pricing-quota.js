@@ -42,6 +42,28 @@ window.PlanPricingQuota = (() => {
     return b && Number.isFinite(+b.baseUnit) ? +b.baseUnit : 0;
   }
 
+  /**
+   * 某档位的标定基准（元/百万原始 token）
+   *
+   * @param {number}  tierMask 档位掩码（1/2/4/8）
+   * @param {boolean} balanced 是否均衡版（峰谷各半标定）
+   * @returns {number} 未下发返回 0（调用方须降级，不得猜测）
+   *
+   * 均衡版在初级/中级用 lite 基准（只多给 15%，免费池容量有限），
+   * 在高级/最高用标准均衡基准（多给 23%）。三档全部由后端下发，
+   * 这里只做选择，不参与任何比例换算。
+   */
+  function planBaseUnitFor(tierMask, balanced) {
+    const b = getBasis();
+    if (!b) return 0;
+    if (!balanced) {
+      return Number.isFinite(+b.baseUnit) && +b.baseUnit > 0 ? +b.baseUnit : 0;
+    }
+    const lite = +tierMask === 1 || +tierMask === 2;
+    const v = lite ? b.baseUnitBalancedLite : b.baseUnitBalanced;
+    return Number.isFinite(+v) && +v > 0 ? +v : 0;
+  }
+
   /** 某档位的包倍率，由后端下发；未下发返回 0（调用方须降级，不得猜测） */
   function tierMultiplier(tierMask) {
     const b = getBasis();
@@ -137,6 +159,7 @@ window.PlanPricingQuota = (() => {
   return {
     bind: bind,
     planBaseUnit: planBaseUnit,
+    planBaseUnitFor: planBaseUnitFor,
     tierMultiplier: tierMultiplier,
     tokensForPrice: tokensForPrice,
     priceForTokens: priceForTokens,

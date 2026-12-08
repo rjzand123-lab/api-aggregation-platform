@@ -14,9 +14,13 @@ import (
 // pauseTestNow 固定的判定时刻（避免用例随系统时间漂移）
 func pauseTestNow() time.Time { return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC) }
 
-// TestOutputGuardThresholds 0.6% 可疑、1% 暂停的边界
+// TestOutputGuardThresholds 0.7% 可疑、1% 暂停的边界
 //
-// 边界必须精确到 token：额度 1,000,000 时可疑线是 6,000、暂停线是 10,000。
+// 边界必须精确到 token：额度 1,000,000 时可疑线是 7,000、暂停线是 10,000。
+//
+// 2026-12-08 可疑线由 0.6%（6,000）改为 0.7%（7,000）。改的是产品口径，
+// 不是修 bug：需求方要求可疑线贴着暂停线，让「暂停那一刻」前后的调用
+// 载荷都已在盘上（见 grant_pause.go 的 SuspiciousOutPermille 注释）。
 // 差一个 token 就报红，是因为这两个数直接决定「用户会不会被挡在门外」——
 // 用「差不多」的断言，等于把口径交给浮点误差决定。
 func TestOutputGuardThresholds(t *testing.T) {
@@ -28,8 +32,8 @@ func TestOutputGuardThresholds(t *testing.T) {
 		paused  bool
 	}{
 		{"零输出", 0, false, false},
-		{"远低于可疑线", 5_999, false, false},
-		{"刚好到可疑线", 6_000, true, false},
+		{"远低于可疑线", 6_999, false, false},
+		{"刚好到可疑线", 7_000, true, false},
 		{"可疑与暂停之间", 9_999, true, false},
 		{"刚好到暂停线", 10_000, true, true},
 		{"超过暂停线", 50_000, true, true},

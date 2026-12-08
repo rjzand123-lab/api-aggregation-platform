@@ -5,6 +5,8 @@
     python3 scripts/plan-calc.py                 # 打印四档 × 六价位的完整表
     python3 scripts/plan-calc.py --csv           # 输出商品导入 CSV
     python3 scripts/plan-calc.py --price 25      # 只算某个价位
+    python3 scripts/plan-calc.py --version 50    # 只算 50% 峰价版
+    python3 scripts/plan-calc.py --csv --version both   # 两版一起导出
 
 ## 为什么要有这个脚本
 
@@ -20,6 +22,14 @@ docs/token-plan/ 里 24 个包的额度全是按公式算出来的。手抄数�
 
     其中 BASE = 0.0256×92% + 1.28×7% + 5.12×1% = 0.1644（官方峰价加权）
          92/7/1 只用于算 BASE（成本估算），**不参与扣减**
+
+## 两个版本（2026-12-08 新增 50% 峰价版）
+
+    100% 峰价版  BASE = 0.1644   假设用户全在高峰时段跑
+    50%  峰价版  BASE = 0.1335   假设用户峰谷各半（谷价是峰价的 62.5%）
+
+同样的售价，50% 版给的额度更多，因为它假设的用量成色更便宜。
+两版的差别只有 BASE，包倍率与公式完全相同。
 
 ## 为什么不再乘 COEF（历史值 0.163）
 
@@ -41,32 +51,40 @@ docs/token-plan/ 里 24 个包的额度全是按公式算出来的。手抄数�
 """
 import argparse
 
-# 锚模型（deepseek-flash）官方峰价，元/百万原始 tokens。
+# 锚模型（deepseek-flash）官方价，元/百万原始 tokens。
 PLAN_HIT = 0.0256
 PLAN_MISS = 1.28
 PLAN_OUT = 5.12
 
+# 谷价（与 price_rules 的 *_offpeak 列一致）
+OFF_HIT = 0.0160
+OFF_MISS = 0.80
+OFF_OUT = 3.20
+
 # 用户画像成色（三项互斥，和为 100%）
 # 注意：MISS 必须独立给值，不能用 1-MIX_HIT 代替——那会把输出重复计入未命中。
-#
-# 2026-12-07 由 93/6/1 改为 92/7/1（需求方：命中降一点、未命中按原比例、输出 1%）。
-# 命中率降一个点会显著抬高成本（未命中单价是命中价的 50 倍），BASE 因此从
-# 0.1518 涨到 0.1644，同一售价的额度少 7.7%。
 MIX_HIT = 0.92
 MIX_MISS = 0.07
 MIX_OUT = 0.01
 
 # 缓存按 1/N 计入额度。**现在恒为 1**（不打折），与 app.tokenPlanCacheDivisor 一致。
-# 保留变量是为了让 93/6/1 的画像与成本估算（BASE）仍能一眼看懂。
 CACHE_DIV = 1
 
 # 取整到 4 位，与 internal/app/planmultiplier.go 的 PlanBaseUnit 逐字一致。
 # 不取整会得到 0.164352，与后端 0.1644 差 0.03%，导致脚本算出的额度
 # 与库里实际入库值对不上（每 1 亿 token 差 5000 个），对账时白费一轮排查。
-BASE = round(PLAN_HIT * MIX_HIT + PLAN_MISS * MIX_MISS + PLAN_OUT * MIX_OUT, 4)
+BASE_100 = round(PLAN_HIT * MIX_HIT + PLAN_MISS * MIX_MISS + PLAN_OUT * MIX_OUT, 4)
+
+# 50% 峰价版：峰谷各取一半再按同一套成色加权。
+# 与 BASE_100 的差别只有三档单价，成色与公式完全相同。
+BASE_50 = round(
+    (PLAN_HIT + OFF_HIT) / 2 * MIX_HIT
+    + (PLAN_MISS + OFF_MISS) / 2 * MIX_MISS
+    + (PLAN_OUT + OFF_OUT) / 2 * MIX_OUT,
+    4,
+)
 
 # 原始 token → 额度 token 的系数，与 app.planBillPerRaw() 逐字一致。
-# CACHE_DIV = 1 时它恒等于 1（每 1 原始 token 折 1 额度 token）。
 COEF = MIX_MISS + MIX_OUT + MIX_HIT / CACHE_DIV
 
 # 四档包倍率，与 internal/app/planmultiplier_tier.go 的 planTierMultiplier 一致。
@@ -79,45 +97,86 @@ TIERS = [
 ]
 PRICES = [9.8, 10, 18.9, 38.9, 99, 300]
 
+# 均衡版在初级/中级用「保守基准」，只多给 15%（需求方 2026-12-08）
+#
+# 理由：这两档的源全是免费号池，没有付费容量兜底。给 +23% 会把免费池
+# 的并发吃满，所有初级用户体验一起变慢——卖出去的额度变成排队时间。
+# 与 internal/app/planmultiplier.go 的 PlanBaseUnitBalancedLite 逐字一致。
+BASE_50_LITE = round(BASE_100 / 1.15, 4)
 
-def calc(price, mult):
+# 版本 → (名称后缀, 备注前缀)
+#
+# 后缀进商品名（货架上两版并列，用户一眼看到同名不同量），
+# 前缀进 remark（后台列表里也能区分，不靠名字）。
+# 基准值按档位现取，见 base_of()。
+VERSIONS = {
+    "100": ("", "全峰版"),
+    "50": ("·均衡版", "峰谷各半版"),
+}
+
+
+def base_of(version, tier_mask):
+    """按版本与档位取标定基准（与 app.PlanBaseUnitByVersion 逐字一致）。"""
+    if version != "50":
+        return BASE_100
+    if tier_mask in (1, 2):
+        return BASE_50_LITE
+    return BASE_50
+
+
+def calc(price, mult, base):
     """返回 (原始token额度, 入库额度, 折合单价)。"""
-    unit = BASE * mult
+    unit = base * mult
     raw = round(price / unit * 1_000_000)
     bill = round(raw * COEF)   # COEF=1，两者相等；保留算式以便将来再引入折算
     return raw, bill, price / bill * 1e6
 
 
-def rows(prices):
-    for name, tier, mult, desc in TIERS:
-        for p in prices:
-            raw, bill, unit = calc(p, mult)
-            yield name, tier, mult, desc, p, unit, raw, bill
+def rows(prices, versions):
+    for key in versions:
+        suffix, label = VERSIONS[key]
+        for name, tier, mult, desc in TIERS:
+            base = base_of(key, tier)
+            for p in prices:
+                raw, bill, unit = calc(p, mult, base)
+                yield key, label, suffix, name, tier, mult, desc, p, unit, raw, bill
 
 
 def main():
     ap = argparse.ArgumentParser(description="Token Plan 包额度计算器")
     ap.add_argument("--csv", action="store_true", help="输出商品导入 CSV")
     ap.add_argument("--price", type=float, action="append", help="只算指定价位（可多次）")
+    ap.add_argument("--version", choices=["100", "50", "both"], default="100",
+                    help="100=全峰版（默认），50=峰谷各半版，both=两版一起")
     args = ap.parse_args()
     prices = args.price or PRICES
+    versions = ["100", "50"] if args.version == "both" else [args.version]
 
     if args.csv:
         print("name,tier_mask,mult,price_yuan,price_fen,unit_yuan_per_m,"
               "total_tokens,expire_days,remark")
-        for name, tier, mult, desc, p, unit, raw, bill in rows(prices):
-            remark = f"{desc}·包倍率{mult}·单一合计池·按原始 token 标定"
-            print(f"{name}·{p}元,{tier},{mult},{p},{round(p * 100)},{unit:.4f},"
+        for key, label, suffix, name, tier, mult, desc, p, unit, raw, bill in rows(prices, versions):
+            remark = f"{label}·{desc}·包倍率{mult}·单一合计池·按原始 token 标定"
+            print(f"{name}{suffix}·{p}元,{tier},{mult},{p},{round(p * 100)},{unit:.4f},"
                   f"{bill},0,{remark}")
         return
 
-    print(f"# 加权基础价 = {BASE:.6f} 元/百万原始 tokens")
+    for key in versions:
+        suffix, label = VERSIONS[key]
+        print(f"# 【{label}】初级/中级 BASE = {base_of(key, 1):.6f}，"
+              f"高级/最高 BASE = {base_of(key, 4):.6f} 元/百万原始 tokens")
     print(f"# 折算系数 COEF = {COEF:.3f}（原始 token → 额度 token，现为 1）\n")
-    print("| 档位 | 售价 | 额度token(入库) | 折合单价 | 校验 |")
-    print("|---|---|---|---|---|")
-    for name, tier, mult, desc, p, unit, raw, bill in rows(prices):
-        ok = "OK" if bill > 0 else "FAIL"
-        print(f"| {name} ×{mult} | {p} 元 | {bill:,} | {unit:.4f} | {ok} |")
+
+    for key in versions:
+        suffix, label = VERSIONS[key]
+        print(f"## {label}（初级/中级 BASE = {base_of(key, 1)}，"
+              f"高级/最高 BASE = {base_of(key, 4)}）\n")
+        print("| 档位 | 售价 | 额度token(入库) | 折合单价 | 校验 |")
+        print("|---|---|---|---|---|")
+        for k, lb, sf, name, tier, mult, desc, p, unit, raw, bill in rows(prices, [key]):
+            ok = "OK" if bill > 0 else "FAIL"
+            print(f"| {name} ×{mult} | {p} 元 | {bill:,} | {unit:.4f} | {ok} |")
+        print()
 
 
 if __name__ == "__main__":

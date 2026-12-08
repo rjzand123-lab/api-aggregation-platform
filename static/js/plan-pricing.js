@@ -123,6 +123,13 @@ window.PlanPricing = (() => {
       // 额度标定基准（元/百万原始 token）与四档包倍率（2026-12-06）
       baseUnit: Number.isFinite(+b.plan_base_unit) && +b.plan_base_unit > 0
         ? +b.plan_base_unit : 0,
+      // 均衡版的两档基准（2026-12-08）：同一价位有两个包，标定基准不同。
+      // 由后端下发而不是前端按比例算——比例反推的数值后端一调价就悄悄错，
+      // 而错的表现是「页面写的 B 与卡片上的额度对不上」。
+      baseUnitBalanced: Number.isFinite(+b.plan_base_unit_balanced) && +b.plan_base_unit_balanced > 0
+        ? +b.plan_base_unit_balanced : 0,
+      baseUnitBalancedLite: Number.isFinite(+b.plan_base_unit_balanced_lite) && +b.plan_base_unit_balanced_lite > 0
+        ? +b.plan_base_unit_balanced_lite : 0,
       tierMult: b.tier_multiplier && typeof b.tier_multiplier === 'object'
         ? b.tier_multiplier : null,
     };
@@ -214,6 +221,8 @@ window.PlanPricing = (() => {
   const tokensForPrice = (p, m) => quota().tokensForPrice(p, m);
   const priceForTokens = (t, m) => quota().priceForTokens(t, m);
   const planBaseUnit = () => quota().planBaseUnit();
+  /** 按档位与版本取标定基准（2026-12-08 两版包） */
+  const planBaseUnitFor = (mask, balanced) => quota().planBaseUnitFor(mask, balanced);
   const tierMultiplier = (m) => quota().tierMultiplier(m);
 
   /** 售价 + token 相当于按量付费的多少（实现在 quota 模块，语义见那边） */
@@ -232,6 +241,7 @@ window.PlanPricing = (() => {
     paygPerMillionBilling: paygPerMillionBilling,
     paygPerMillionPeak: paygPerMillionPeak,
     planBaseUnit: planBaseUnit,
+    planBaseUnitFor: planBaseUnitFor,
     tierMultiplier: tierMultiplier,
     tokensForPrice: tokensForPrice,
     priceForTokens: priceForTokens,

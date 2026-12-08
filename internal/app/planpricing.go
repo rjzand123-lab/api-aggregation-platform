@@ -50,6 +50,17 @@ type PlanPricingBasis struct {
 	OutputRatio float64
 	// CacheDivisor 缓存按 1/N 计入额度（tokenPlanCacheDivisor）
 	CacheDivisor int64
+	// PlanBaseUnit 全峰版的标定基准（元/百万原始 token，0.1644）
+	//
+	// 2026-12-08 起货架上有两版包（全峰版 / 峰谷各半版），前端画变量表
+	// 与对照图都要知道「这个商品用的是哪个基准」。三个数一起下发，
+	// 前端不靠比例反推——反推出来的数一旦后端调价就会悄悄错，
+	// 而错的表现是「页面写的 B 与卡片上的额度对不上」。
+	PlanBaseUnit float64
+	// PlanBaseUnitBalanced 均衡版·高级/最高 的基准（0.1335）
+	PlanBaseUnitBalanced float64
+	// PlanBaseUnitBalancedLite 均衡版·初级/中级 的基准（0.1430）
+	PlanBaseUnitBalancedLite float64
 }
 
 // PlanPricing 读基准模型的挂牌费率，组装下发给前端的参数
@@ -67,6 +78,11 @@ func (a *App) PlanPricing() (PlanPricingBasis, bool) {
 		CacheHit:     planEstimateCacheHit,
 		OutputRatio:  planEstimateOutputRatio,
 		CacheDivisor: tokenPlanCacheDivisor,
+		// 三档标定基准（常量，不查库）：它们是产品定价决策，与 price_rules
+		// 无关——后者是上游价，前者是「按什么价标定额度」。
+		PlanBaseUnit:             PlanBaseUnit,
+		PlanBaseUnitBalanced:     PlanBaseUnitBalanced,
+		PlanBaseUnitBalancedLite: PlanBaseUnitBalancedLite,
 	}
 	pr := a.priceRuleNoCache(0, b.Model)
 	if pr == nil {
@@ -98,6 +114,11 @@ func (b PlanPricingBasis) PlanPricingMap() map[string]any {
 		"cache_hit":     b.CacheHit,
 		"output_ratio":  b.OutputRatio,
 		"cache_divisor": b.CacheDivisor,
+		// 标定基准三档（2026-12-08 两版包）：前端按商品备注选其中一个，
+		// 与后端 app.PlanBaseUnitForProduct 同源。
+		"plan_base_unit":               b.PlanBaseUnit,
+		"plan_base_unit_balanced":      b.PlanBaseUnitBalanced,
+		"plan_base_unit_balanced_lite": b.PlanBaseUnitBalancedLite,
 	}
 }
 

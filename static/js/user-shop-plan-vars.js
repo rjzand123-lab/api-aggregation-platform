@@ -55,6 +55,28 @@ window.ShopPlanVars = (() => {
     return ({ 1: '初级', 2: '中级', 4: '高级', 8: '最高' })[+mask] || '初级';
   }
 
+  /** 该商品是否是「峰谷各半版」（判据与后端 planVersionBalanced 一致） */
+  function isBalanced(p) {
+    return /峰谷各半版/.test(String((p && p.remark) || ''));
+  }
+
+  /**
+   * 该商品的标定基准 B（元/百万 token）
+   *
+   * 三个取值全部由后端下发（?route=plan_pricing 的 plan_base_unit*），
+   * 与 app.PlanBaseUnitByVersion 同源：
+   *
+   *   全峰版            0.1644
+   *   均衡版·初级/中级   0.1430（只多给 15%，免费池容量有限）
+   *   均衡版·高级/最高   0.1335（多给 23%）
+   *
+   * 前端不做任何比例换算：按比例反推的数值后端一调价就会悄悄错，
+   * 而错的表现是「页面写的 B 与卡片上的额度对不上」。
+   */
+  function baseUnitOf(p, mask) {
+    return P.planBaseUnitFor ? P.planBaseUnitFor(mask, isBalanced(p)) : P.planBaseUnit();
+  }
+
   /**
    * 把一张商品卡的数字拆成变量
    *
@@ -65,7 +87,16 @@ window.ShopPlanVars = (() => {
   function collect(p, mask) {
     if (!P || !P.ready() || !p) return null;
     const b = P.currentBasis();
-    const B = P.planBaseUnit();
+    // ## B 必须按商品版本取（2026-12-08 两版上架后）
+    //
+    // 货架上同一价位有两个包：全峰版 B=0.1644、均衡版 B=0.1335
+    // （初级/中级均衡版 0.1430）。PlanPricing.planBaseUnit() 只给全峰版，
+    // 均衡版商品若也用它，页面会算出「该给 6623 万」而卡片写 8156 万——
+    // 用户一验就发现两个数对不上。
+    //
+    // 判据用备注（导入时写入的版本事实），与后端 app.PlanBaseUnitForProduct
+    // 同源；不看商品名，名字是管理员可改的展示文案。
+    const B = baseUnitOf(p, mask);
     const C = P.tierMultiplier(mask);
     const A = (+p.price_fen || 0) / 100;
     const tok = +p.token_limit || 0;

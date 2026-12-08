@@ -38,7 +38,7 @@ func (a *App) noteOutputGuard(c *Client, userID int, res usergrant.ConsumeResult
 		// 带上全部可回查的要素（没有这些要素，事后只能凭时间猜是哪次调用）。
 		log.Printf("[输出防护] 已暂停额度包 batch=%d user=%d key=%d model=%s "+
 			"本次输出=%d 输入=%d 缓存命中=%d 请求日志=%d "+
-			"原因=输出占本份额度超过 1%%（阈值 0.6%% 标可疑、1%% 暂停）",
+			"原因=输出占本份额度超过 1%%（阈值 0.7%% 标可疑并落盘、1%% 暂停）",
 			id, userID, keyID, model, tokens.Completion, tokens.Prompt, tokens.Cached, requestLogID)
 	}
 	for _, id := range res.SuspiciousBatches {
@@ -47,26 +47,69 @@ func (a *App) noteOutputGuard(c *Client, userID int, res usergrant.ConsumeResult
 			continue
 		}
 		log.Printf("[输出防护] 标记可疑额度包 batch=%d user=%d key=%d model=%s "+
-			"本次输出=%d 请求日志=%d 原因=输出占本份额度超过 0.6%%（仍可继续使用）",
+			"本次输出=%d 请求日志=%d 原因=输出占本份额度超过 0.7%%（仍可继续使用，载荷已落盘）",
 			id, userID, keyID, model, tokens.Completion, requestLogID)
 	}
-	// 载荷留档挂点：需求方计划后续接入「把这次请求的完整载荷落盘」。
-	// 接入时应在此处按 requestLogID 定位 request_logs 那一行并落盘，
-	// 不要在这里重新解析请求体（那时请求体早已释放）。
-	a.markOutputGuardPending(userID, requestLogID)
+	// 载荷留档：需求方 2026-12-08 定稿「0.7% 开始可疑并且自动请求落盘」。
+	// 这里按 requestLogID 定位 request_logs 那一行并把它的请求体落盘，
+	// 不重新解析请求体（那时请求体早已释放，见本文件头）。
+	//
+	// 只在「本次刚越线」时调用（上面两个循环的入参就是刚越线的批次），
+	// 所以不会每请求都写一次盘：可疑/暂停各只有一次。
+	a.dumpGuardPayload(userID, requestLogID)
 }
 
-// markOutputGuardPending 记录「这次请求需要留档」的待办（当前只写日志）
+// dumpGuardPayload 把「越线那一次请求」的载荷写到磁盘（2026-12-08 接入）
 //
-// 为什么单独一个函数而不是内联：将来接落盘时只改这一处，
-// 调用方（noteOutputGuard）的判据与日志格式都不必动。
-func (a *App) markOutputGuardPending(userID int, requestLogID int64) {
-	if a == nil || requestLogID <= 0 {
+// ## 为什么要从库里回读而不是直接传请求体
+//
+// noteOutputGuard 在**扣减之后**才被调用，那时请求体早已随请求结束被释放
+// （见本文件头）。唯一还留着它的是 request_logs：正常日志路径已经把正文
+// 写进 request_body（或已落盘并留了 payload_path）。所以这里按 logID 回读，
+// 不重新拼一次——重新拼必然与真实发出去的请求不一致。
+//
+// ## 为什么复用 PayloadWrite 而不是自己写文件
+//
+// 落盘目录、权限（0700）、日期分目录、JSON 封装、非法 UTF-8 兜底
+// 全在 payload.go 里，那些是**安全边界**（防路径穿越、防权限过宽）。
+// 自己写一份等于把这些约束抄第二遍，抄的那份迟早漏一条。
+//
+// ## 失败只记日志，不影响扣减
+//
+// 留证是**旁路**：磁盘满了、目录权限错了，都不该让用户这次调用失败。
+// 但失败必须留痕——否则「以为存了其实没存」，查证时才发现没有证据。
+func (a *App) dumpGuardPayload(userID int, requestLogID int64) {
+	if a == nil || a.DB == nil || requestLogID <= 0 {
 		return
 	}
-	// 暂用普通日志而不是库表：留档策略（存多久、存哪些）未定，
-	// 先建表会把未定的决定固化。日志已足够回答「哪次请求要留档」。
-	log.Printf("[输出防护] 待留档 user=%d 请求日志=%d（载荷落盘尚未接入）", userID, requestLogID)
+	body, errBody, existing := a.PayloadDetail(requestLogID)
+	// 已经落过盘：不重复写（可疑与暂停可能是同一次调用触发的两条日志）
+	if existing != "" {
+		log.Printf("[输出防护] 载荷已存在 user=%d 请求日志=%d 路径=%s",
+			userID, requestLogID, existing)
+		return
+	}
+	if body == "" && errBody == "" {
+		log.Printf("[输出防护] 载荷回读为空 user=%d 请求日志=%d（该行没有留正文）",
+			userID, requestLogID)
+		return
+	}
+	res := a.PayloadWrite(&body, &errBody)
+	if res.Error != "" || res.Path == "" {
+		log.Printf("[输出防护] 载荷落盘失败 user=%d 请求日志=%d 原因=%s",
+			userID, requestLogID, res.Error)
+		return
+	}
+	// 回写 payload_path：后台「查看请求」据此直接读文件，与常规日志同一套路径
+	if _, _, err := a.DB.Exec(
+		"UPDATE request_logs SET payload_path = ? WHERE id = ? AND (payload_path IS NULL OR payload_path = '')",
+		res.Path, requestLogID); err != nil {
+		log.Printf("[输出防护] 载荷已写但回填路径失败 user=%d 请求日志=%d 路径=%s 原因=%v",
+			userID, requestLogID, res.Path, err)
+		return
+	}
+	log.Printf("[输出防护] 载荷已落盘 user=%d 请求日志=%d 路径=%s",
+		userID, requestLogID, res.Path)
 }
 
 // containsInt 判断切片是否包含某值（本文件内小工具，避免引入额外依赖）

@@ -52,6 +52,22 @@
     return pay > 0 ? pay : (+p.price_fen || 0);
   }
 
+  /**
+   * 商品版本标签（2026-12-08 新增「均衡版」）
+   *
+   * 同一价位现在有两个包：标准版（全峰标定）与均衡版（峰谷各半标定）。
+   * 两者只有额度不同，价格一样——不标版本，用户看到「同名同价不同量」
+   * 只会认为其中一个是错的。
+   *
+   * 判据用备注（导入时写入的版本事实），不用商品名：名字是管理员可改的
+   * 展示文案，改一次标签就失效。
+   */
+  function versionTag(p) {
+    return /峰谷各半版/.test(String((p && p.remark) || ''))
+      ? '<span class="shop-ver">均衡版 · 额度更多</span>'
+      : '';
+  }
+
   // 额度数字的格式化与分项展示已迁到 user-shop-quota.js（2026-12-06）：
   // 本文件到 199 行，再加分项渲染就顶到 240 死线；且说明卡的对照表
   // 也要用同一套数字格式，放在本文件里会让 note 反向依赖 shop。
@@ -138,7 +154,7 @@
 
     return '<div class="' + cls.join(' ') + '">'
       + (p.__featured && !out ? '<span class="shop-tag">推荐</span>' : '')
-      + '<div class="shop-name">' + esc(p.name) + '</div>'
+      + '<div class="shop-name">' + esc(p.name) + versionTag(p) + '</div>'
       + '<div class="shop-price">'
       +   '<span class="cur">¥</span>'
       +   '<span class="num">' + money(payFenOf(p)) + '</span>'

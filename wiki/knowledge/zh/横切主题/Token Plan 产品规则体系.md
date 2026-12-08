@@ -167,3 +167,4 @@ source_files:
 ## 复核记录
 
 - 2026-12-07（额度口径定稿）：**额度改为 token 总数，缓存命中不再按 1/10 折算**。\`tokenPlanCacheDivisor\` 10→1（internal/app/billing_tokens.go）、\`planBillPerRaw()\` 0.163→1（productquote.go）、前端 \`CACHE_DIV\` 10→1（plan-pricing.js）；入库 token_limit 直接等于可用 token 数，存量由 internal/app/migrate_tokenunit.go 换算。本卡涉及的额度数字/换算说明已按新口径复核。
+- 2026-12-08（两版包）：`scripts/plan-calc.py` 支持 `--version 100|50|both`，并按档位取基准（`base_of`）。货架从 24 个包变 48 个：全峰版与均衡版同价不同量，均衡版初级/中级多给 15%、高级/最高多给 23%。版本判据只认商品 remark 含「峰谷各半版」。详见 `docs/token-plan/产品规则总纲.md` 第 12 节。
