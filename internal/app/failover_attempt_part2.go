@@ -23,6 +23,7 @@ func (a *App) sendAndRepair(ctx context.Context, src, sk map[string]any, keyPlai
 	}
 
 	at := a.attempt(ctx, src, sk, keyPlain, sendBody, stream)
+	if at != nil && at.RiskBlocked { return at }
 
 	// 上游明确拒绝「关闭思考」：不是网关翻译错了，而是该源确实没这能力。
 	// 记住它，后续请求直接在准备阶段拒绝，不再白打一次上游。

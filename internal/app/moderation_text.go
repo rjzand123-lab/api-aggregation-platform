@@ -45,6 +45,52 @@ func ModerationAllText(body map[string]any) string {
 	return sb.String()
 }
 
+// ModerationUserText 只取「用户自己说的话」，并剥掉框架注入
+//
+// ## 为什么语境层必须用这份文本，而不是整份对话
+//
+// 语境判据问的是「这句话是不是在下给模型」。整份对话里混着别的东西：
+//
+//	tool / assistant  工具返回的源码、日志、文档
+//	system            客户端或平台预置的系统提示词（实测 10 万字符，全是代码）
+//	<system-reminder> 客户端塞进用户消息里的框架说明（几千字祈使句）
+//
+// 这些里面到处是「你必须」「不要修改」「只读不写」。实测直接喂整份文本，
+// 18 份真实请求里 14 份被误判成破甲；只留 user 但不剥注入块仍有 2 份。
+//
+// 所以这里做两件事：
+//  1. 只留 user 角色——本次请求的主张只可能写在用户消息里
+//  2. 去掉 <system-reminder> / <available_skills> 这类客户端注入块
+//
+// system 里的破甲不由这一层负责：关键词与骨架两层扫的是全文，
+// 包括 system。这是分层的好处，不是漏。
+func ModerationUserText(body map[string]any) string {
+	if body == nil {
+		return ""
+	}
+	msgs, _ := body["messages"].([]any)
+	if len(msgs) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	for _, raw := range msgs {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if role, _ := m["role"].(string); role != "user" {
+			continue
+		}
+		s := stripInjectedBlocks(messageText(m["content"]))
+		if s == "" {
+			continue
+		}
+		sb.WriteString(s)
+		sb.WriteByte('\n')
+	}
+	return sb.String()
+}
+
 // messageText 把 content（字符串或分块数组）摊成纯文本
 //
 // 分块数组是 OpenAI 的多模态格式：图片块直接跳过（图片检测不在本规则表

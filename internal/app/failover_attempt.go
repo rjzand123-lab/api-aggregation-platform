@@ -8,6 +8,8 @@ package app
 
 import (
 	"context"
+
+	"aiapigo/internal/risk"
 )
 
 // keyAttemptOutcome 单密钥尝试的结果分类
@@ -31,6 +33,20 @@ func (a *App) tryOneKey(ctx context.Context, src, sk map[string]any, body map[st
 
 	keyID := intOf(sk, "id")
 
+	// 最终发送前闸门：这里看到的是已经按本源能力重建、即将序列化的 body。
+	// 传入这一把实际密钥：源/档位/账号白名单都按「真要发的账号」判定，
+	// 而不是入口时选中的初始源。必须在租约、解密与 HTTP 之前返回，
+	// 且不能进入任何密钥冷却分支。
+	if verdict := a.RiskAssess(ctx, src, sk, body, nil, "upstream_attempt"); verdict != nil &&
+		verdict.Action == risk.ActionBlock {
+		return &AttemptResult{
+			OK: false, HTTP: 451, RiskBlocked: true, RiskVerdict: verdict, RiskBody: body,
+			UpstreamCodeNorm: "content_blocked",
+			ClientMessage:    ModerationBlockMessageFor(RiskScopeFromContext(ctx).AutoBan),
+			Error:            "本地内容安全判定拦截，未发送上游",
+		}, outcomeClientFault
+	}
+
 	// 密钥独占（第 14 条）：该密钥正被另一个请求使用 → 本轮越过它。
 	//
 	// 「正在被使用」用 Redis 租约表达（SetNX 抢，TTL 兜底，持有期间续期）。
@@ -51,6 +67,10 @@ func (a *App) tryOneKey(ctx context.Context, src, sk map[string]any, body map[st
 	}
 
 	at := a.sendAndRepair(ctx, src, sk, keyPlain, body, stream, clientModel)
+	if at != nil && at.RiskBlocked {
+		// 本地拦截不是上游失败：不做 400 修复、限流/额度分类或密钥冷却。
+		return at, outcomeClientFault
+	}
 
 	// 成功判定必须排除「2xx 但零内容」：NoContent 由 attempt 层
 	// （no_content.go）或流式收尾置位，它不是成功——放它过就会短路掉

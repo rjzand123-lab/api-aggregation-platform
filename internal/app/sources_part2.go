@@ -68,6 +68,11 @@ func (a *App) SourceAllowedForRelay(keyType *int, src map[string]any, tierMask *
 // SourceKeysEnabled 某源启用中的上游密钥；附带冷却恢复（连续失败且已过 60s 的重置）
 func (a *App) SourceKeysEnabled(sourceID int) []map[string]any {
 	procKey := "sk:" + Itoa(sourceID)
+	// 最小 App（单测/安装早期）没有 L1 缓存与数据库：直接返回空，
+	// 不能因为缓存未初始化就 panic 掉整个请求。
+	if a.l1 == nil || a.DB == nil {
+		return nil
+	}
 	if v, ok := a.l1.get(procKey); ok {
 		if rows, ok := v.([]map[string]any); ok {
 			return rows

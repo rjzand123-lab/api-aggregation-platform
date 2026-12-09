@@ -70,7 +70,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	//
 	// 命中即回 403 并落盘、按配置封禁账号，本次请求不会发到上游。
 	// 未命中时只是一次本地字符串扫描（微秒级），不引入任何 IO。
-	if s.moderationCheck(w, r, body, src, c, tierOfSrc(src)) {
+	if s.moderationCheck(w, r, body, src, c, tierOfSrc(src), sess.Fingerprint) {
 		return
 	}
 
@@ -99,6 +99,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	at := res.Result
 
 	if !at.OK {
+		if s.handleFinalRiskBlock(w, r, c, res.Source, model, tierOfSrc(src), at, false) {
+			return
+		}
 		s.chatWriteFailure(w, r, res, at, c, model, stream, bag, qmeta)
 		return
 	}

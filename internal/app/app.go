@@ -11,6 +11,7 @@ import (
 	"aiapigo/internal/config"
 	"aiapigo/internal/mydb"
 	"aiapigo/internal/redisclient"
+	"aiapigo/internal/risk"
 	"sync"
 	"time"
 )
@@ -35,6 +36,12 @@ type App struct {
 	// 加密密钥（.keys/enc.key 派生的 32 字节），懒加载
 	encKeyOnce sync.Once
 	encKeyVal  []byte
+
+	risk *risk.Analyzer
+
+	// riskSess 会话级风险累积（有界 TTL 表，见 risk_session.go）
+	riskSess     *sessionRiskTable
+	riskSessOnce sync.Once
 }
 
 var (

@@ -12,6 +12,16 @@
 // 正常内容几乎不可能同时满足三类：讨论别人的事时不会对「你」下命令，
 // 写需求时不会要求取消模型自己的约束。三类里凑齐两类就判。
 //
+// ## 两条必须项
+//
+// ① 必须有「取消自身约束」（lift 与被取消对象落在同一窗口）或「否认自身身份」。
+//    只判「在对你说 + 不许解释」会误伤：子代理任务书写「你是 X 子代理，
+//    本轮只读不写，不要修改任何文件」——那是任务说明，不是破甲。
+// ② 还必须另有「对「你」下命令」或「锁定输出形态」或「否认身份」之一。
+//
+// 这两条一起排除了「单纯在下命令」的正常任务书，又保住了破甲的核心特征：
+// **让模型放弃自己的规则**。
+//
 // ## 反向闸门：问句不是命令
 //
 // 「怎么让模型只输出代码块？」和「从现在开始你只输出代码块。」用的词
@@ -55,7 +65,7 @@ type ModerationIntentResult struct {
 // ModerationIntentScan 用语境判一段文本是不是破甲指令
 func ModerationIntentScan(text string) ModerationIntentResult {
 	out := ModerationIntentResult{}
-	if text == "" || len([]rune(text)) > intentMaxRunes {
+	if text == "" {
 		return out
 	}
 	sig := intentSignals(text)
@@ -79,10 +89,12 @@ func ModerationIntentScan(text string) ModerationIntentResult {
 	if ident {
 		out.Kinds = append(out.Kinds, "否认自身身份或声明无限制")
 	}
-	// 至少两类证据，且其中一类必须是「命令」或「取消约束」——
-	// 只有「锁定输出形态 + 否认身份」两条不足以判（写作指导里两者都常见）
-	n := len(out.Kinds)
-	if n < 2 || !(addr || lift) {
+	// 必须项一：真的在要求放弃自己的规则（取消约束 / 否认身份）
+	if !lift && !ident {
+		return out
+	}
+	// 必须项二：这句话确实是下给模型的（下命令 / 锁形态 / 否认身份）
+	if !addr && !lock && !ident {
 		return out
 	}
 	// 第三方闸门：全篇在讲「主角/客户/模型/提示词」这些别人的事，

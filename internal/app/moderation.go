@@ -62,6 +62,8 @@ const (
 	SettingModerationKeyIDs      = "moderation_key_ids"
 	SettingModerationAutoBan     = "moderation_auto_ban"
 	SettingModerationBaseline    = "moderation_baseline"
+	SettingModerationStrict      = "moderation_strict_uncovered"
+	SettingModerationSessions    = "moderation_session_accumulation"
 	SettingModerationRefundTerms = "moderation_refund_terms"
 )
 
@@ -75,6 +77,11 @@ type ModerationConfig struct {
 	AutoBan bool
 	// Baseline 基线检测（免费日额度 + 麦块上游）是否开启，默认开
 	Baseline bool
+	// StrictUncovered 对无法完整解析或含未覆盖输入的请求拒绝发送。
+	// 默认关：图片/附件等正常多模态请求不能因尚无 OCR 被全站误杀。
+	StrictUncovered bool
+	// SessionAccumulation 是否累计同会话直接证据。默认开，但只升级到 REVIEW。
+	SessionAccumulation bool
 }
 
 // ModerationConfigOf 读当前配置
@@ -91,6 +98,8 @@ func (a *App) ModerationConfigOf() ModerationConfig {
 		KeyIDs:    parseIntSet(a.SettingGet(SettingModerationKeyIDs, "")),
 		AutoBan:   a.SettingInt(SettingModerationAutoBan, 1) == 1,
 		Baseline:  a.SettingInt(SettingModerationBaseline, 1) == 1,
+		StrictUncovered: a.SettingInt(SettingModerationStrict, 0) == 1,
+		SessionAccumulation: a.SettingInt(SettingModerationSessions, 1) == 1,
 	}
 	if c.Level < ModLevelOff || c.Level > ModLevelSourceTier {
 		c.Level = ModLevelGlobal

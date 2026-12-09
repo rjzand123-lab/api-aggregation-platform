@@ -57,10 +57,14 @@ type ModerationVerdictOf struct {
 // 真实流量最短 133829，全部走剥壳。两个量级之间留了足够余量。
 const skeletonShortLimit = 8000
 
-// ModerationJudge 跑完两路检测，给出合并结论
+// ModerationJudge 跑完三路检测，给出合并结论
 //
-// text 是整份对话拼成的文本。
-func ModerationJudge(scan ModerationScan, text string) ModerationVerdictOf {
+// text 整份对话拼成的文本（关键词与骨架用）
+// userText 人和模型说的话（语境层用，见 ModerationUserText）
+//
+// 为什么分开传：关键词与骨架要扫全文（引用别人的话也可能触发词表），
+// 语境层只能看「谁在跟谁说话」。两者需要不同的输入，不该在函数内部猜。
+func ModerationJudge(scan ModerationScan, text, userText string) ModerationVerdictOf {
 	out := ModerationVerdictOf{}
 	// 关键词那一路必须剥壳：引用别人的话不算执行（见 ScanModerationForBlock）。
 	if block, why := ScanModerationForBlock(text).BlockDecision(); block {
@@ -74,7 +78,10 @@ func ModerationJudge(scan ModerationScan, text string) ModerationVerdictOf {
 	}
 	// 语境那一路：认「换掉措辞之后还剩下的东西」——听话对象、行为类型、
 	// 语气。前两层认字面，换同义词就全瞎（见 moderation_intent.go）。
-	if it := ModerationIntentScan(text); it.Blocked && !out.Block {
+	//
+	// 输入不是整份对话，而是「人和模型说的话」：工具返回与助手回答不是本次
+	// 请求的主张，混进来会把源码注释里的祈使句当成用户指令（实测误伤 14/18）。
+	if it := ModerationIntentScan(userText); it.Blocked && !out.Block {
 		out.Block = true
 		out.Why = it.Reason
 		out.Intent = it.Kinds

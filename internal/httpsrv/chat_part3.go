@@ -195,7 +195,11 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	// 走的是各自独立的选源与预处理函数，只挂一条的话，换个端点就能绕过检测。
 	// 用 chatBody（协议转换后）而不是原始 body：ModerationInputs 认的是
 	// messages 结构，Anthropic 的 content 分块在转换后才是统一形状。
-	if s.moderationCheck(w, r, chatBody, src, c, tierOfSrc(src)) {
+	// 会话身份用 **chatBody（协议转换后、尚未裁剪）** 算，与 chat 端点同口径：
+	// 绝不能拿 upBody 重算（它可能已被上下文裁剪，指纹会漂移）。
+	// 检测在会话身份之前就需要它做多轮累积，因此提前到这里算一次。
+	sess := app.SessionIdentityOf(sessionHeaders(r), chatBody)
+	if s.moderationCheck(w, r, chatBody, src, c, tierOfSrc(src), sess.Fingerprint) {
 		return
 	}
 
@@ -203,11 +207,11 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-	// 会话身份用 **chatBody（协议转换后、尚未裁剪）** 算，与 chat 端点同口径：
-	// 绝不能拿 upBody 重算（它可能已被上下文裁剪，指纹会漂移）。
-	// 详见 app/failover_bindctx.go 文件头。
-	sess := app.SessionIdentityOf(sessionHeaders(r), chatBody)
 	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto, sess)
+	if res.Result != nil && res.Result.RiskBlocked {
+		s.handleFinalRiskBlock(w, r, c, res.Source, model, tierOfSrc(src), res.Result, true)
+		return
+	}
 	if res.Result == nil || !res.Result.OK {
 		s.anthropicFailLog(res, c, model, stream)
 		anthropicFail(w, res, model, stream, c)

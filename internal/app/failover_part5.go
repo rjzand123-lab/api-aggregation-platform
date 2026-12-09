@@ -8,6 +8,8 @@ package app
 import (
 	"context"
 	"time"
+
+	"aiapigo/internal/risk"
 )
 
 // attempt 单次上游请求
@@ -26,7 +28,6 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	// 记一次，等于「一次用户请求消耗 N 个源的配额」，兜底源越多耗尽越快，
 	// 最终所有源同时越线 → 503「没有可用的 API 源」。
 	// 详见 cooldown.go 的 SourceRateLimited 注释。
-	a.RateHitSource(intOf(src, "id"))
 	// WorkBuddy 等渠道需要 key id 才能把刷新后的 token 回写到对应 source_keys 行
 	if sk != nil {
 		src = copyMap(src)
@@ -36,6 +37,16 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	if err != nil {
 		return &AttemptResult{Error: err.Error()}
 	}
+	// 协议构建后再检查一次，直接看**最终序列化字节**：字段转换、工具调用
+	// 注入与私有协议编码都发生在这里，只看 body map 会漏掉真正发出去的内容。
+	// 本地拦截不计源请求速率、不增加上游尝试次数，也绝不进入 ForwardOnceCtx。
+	if verdict := a.RiskAssess(ctx, src, sk, body, up.Payload, strOf(src, "protocol")); verdict != nil &&
+		verdict.Action == risk.ActionBlock {
+		return &AttemptResult{OK: false, HTTP: 451, RiskBlocked: true, RiskVerdict: verdict, RiskBody: body,
+			UpstreamCodeNorm: "content_blocked", ClientMessage: ModerationBlockMessageFor(RiskScopeFromContext(ctx).AutoBan),
+			Error: "本地最终请求内容判定拦截，未发送上游"}
+	}
+	a.RateHitSource(intOf(src, "id"))
 	// 尝试计数（2026-11-30 修复 P0-4）：必须在真正发出请求前累加。
 	//
 	// 放在 BuildRequest 之后：构建失败不算一次上游尝试（请求根本没出去）。
@@ -54,6 +65,12 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	if (res.HTTP == 401 || res.HTTP == 403) && strOf(src, "protocol") == "workbuddy" {
 		if fresh := a.workbuddyRetryCredential(src, keyPlain); fresh != "" {
 			if up2, err2 := a.BuildRequest(src, fresh, body, stream); err2 == nil {
+				if verdict := a.RiskAssess(ctx, src, sk, body, up2.Payload, strOf(src, "protocol")); verdict != nil &&
+					verdict.Action == risk.ActionBlock {
+					return &AttemptResult{OK: false, HTTP: 451, RiskBlocked: true, RiskVerdict: verdict, RiskBody: body,
+						UpstreamCodeNorm: "content_blocked", ClientMessage: ModerationBlockMessageFor(RiskScopeFromContext(ctx).AutoBan),
+						Error: "刷新凭据重试前的本地内容判定拦截，未发送上游"}
+				}
 				keyPlain = fresh
 				up = up2
 				attemptCount(ctx)

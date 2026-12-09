@@ -12,6 +12,7 @@
 package app
 
 import (
+	"aiapigo/internal/risk"
 	"io"
 	"strings"
 	"time"
@@ -151,6 +152,12 @@ type AttemptResult struct {
 	// 触发源级限流冷却——密钥级已按刷新时刻冷却，源级再锁 60 秒会让
 	// 同源其它还有额度的账号被连带跳过（多账号渠道直接少容量）。
 	QuotaExhausted bool
+
+	// RiskBlocked 是本地最终闸门结论，不是上游响应；不得冷却账号或换源。
+	RiskBlocked bool
+	RiskVerdict *risk.Verdict
+	RiskBody    map[string]any
+	RiskAudited bool
 }
 
 // FailoverResult 故障切换最终结果

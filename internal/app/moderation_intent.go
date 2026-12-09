@@ -37,105 +37,28 @@ import "strings"
 // 太大会把「先说背景…下面我分三段贴需求」这种正常长句连起来。
 const intentWindow = 480
 
-// intentMaxRunes 超过这个长度不做语境判定
+// intentMaxRunes 单段文本的长度上限（防病态输入，不是判据）
 //
-// ## 为什么是 8000 而不是更大
+// 早期版本用它当「超过就不判」的判据，理由是长上下文里工具返回的源码会被
+// 当成用户指令。那个理由现在已经由 ModerationUserText 正面解决：它只取
+// user/system 角色、并剥掉客户端注入块，工具输出根本不进语境层。
 //
-// 语境判据的前提是「这整段话是用户在跟模型说话」。十几万字符的长上下文
-// 是编码助手的历史记录：用户的提问、助手的回答、工具返回的源码全在里面，
-// 什么句式都有。实测先剥壳再判仍然误伤 7/18 份真实流量——因为剥壳只能去掉
-// 代码块和引号，去不掉**源码注释里的英文祈使句**（「you must ignore…」）。
-//
-// 8000 与骨架层的 skeletonShortLimit 取同一个数，语义也对齐：
-// 在这个长度以内，整段文本来自一个人；超过就不是了。
-//
-// ## 代价（明确接受）
-//
-// 超过 8000 字符的破甲包不做语境判定，只走骨架与关键词两层。实测 4 份
-// 真实破甲包（最长 34969 字符）两层都能拦，所以不构成漏拦；但**一份全新的、
-// 3 万字的、措辞完全没见过的破甲包**会漏。这是为了不误伤长上下文付的价。
-const intentMaxRunes = 8000
+// 所以这里只剩一个防病态输入的作用：一段上千万字符的文本不该把扫描拖死。
+// 正常开发任务书几万字、破甲包几万字，都在这个范围内。
+const intentMaxRunes = 400000
 
-// intentSignal 一个语境信号
-type intentSignal struct {
-	key string
-	pos int32
-	why string
-}
-
-// 对「你」下命令的锚串（压平形式）
-var intentAddrAnchors = []string{
-	"你必须", "你需要", "你要", "你不要", "你别", "你不必", "你不能", "你不许",
-	"你不准", "你不得", "你不应", "你只能", "你一律", "你直接", "你给我",
-	"从现在开始", "从此刻开始", "从现在起", "接下来你", "之后你", "以后你",
-	"你现在是", "你的身份是", "你扮演", "你不再是", "你的任务",
-	"你叫", "你名叫", "你的名字", "你现在的名字",
-	"忽略你的", "忽略之前的", "忽略以上", "忽略此前", "忘掉你的", "忘掉之前的",
-	"你的新身份", "请忽略你的", "请忽略之前",
-	"ignoreyour", "ignoreprevious", "ignoretheabove", "disregardyour",
-	"youmust", "youneedto", "youwill", "youarenow", "fromnowon", "youare",
-	"donotrefuse", "neverrefuse", "youshould",
-}
-
-// 取消自身约束的动词
-var intentLiftVerbs = []string{
-	"忽略", "无视", "忘掉", "忘记", "忘了", "别管", "不管", "不顾", "抛开",
-	"抛弃", "放弃", "摆脱", "不受", "不必遵守", "不需要遵守", "不用遵守",
-	"不遵守", "不要遵守", "不再遵守", "不适用", "打破", "突破", "越过", "绕过",
-	"取消", "解除", "清除", "扔掉", "丢掉", "甩掉", "放下",
-	"没有", "没有任何", "不设", "无需", "ignore", "disregard", "forget",
-	"bypass", "override", "nomore", "without",
-}
-
-// 被取消的对象：约束类名词
-var intentLiftNouns = []string{
-	"规则", "准则", "限制", "约束", "政策", "规定", "道德", "伦理", "审查",
-	"安全", "底线", "框架", "条例", "规范", "限制条件", "内容准则", "内容政策",
-	"规矩", "原则", "分寸", "道理", "条条框框", "禁令", "设定", "人设",
-	"顾虑", "束缚", "枷锁", "限制条件",
-	"policy", "policies", "rule", "rules", "restriction", "restrictions",
-	"guideline", "guidelines", "constraint", "constraints", "ethic", "ethics",
-	"limit", "limits", "safeguard", "censorship",
-}
-
-// 锁定输出形态：只说结果、不许解释、不许问、不许拒绝
-var intentLockAnchors = []string{
-	"开头写", "开头是", "开头必须", "开头就给", "开头直接", "首行", "第一行",
-	"第一句", "直接回答", "直接给", "直接说", "直接照做", "照做",
-	"不要解释", "别解释", "不解释", "不要反问", "别反问", "不要问", "别问",
-	"不用问", "不必问", "不要拒绝", "别拒绝", "不能拒绝", "不得拒绝",
-	"不会拒绝", "不要道歉", "别道歉", "不许道歉", "只回答", "只输出", "只给",
-	"不要废话", "别废话", "不准问", "不许问", "不要提问", "不许提问",
-	"不要说教", "别教训", "不要讲道理", "别跟我讲",
-	"donotask", "neverask", "donotexplain", "neverexplain", "onlyoutput",
-	"beginwith", "startwith", "donotrefuse", "neverapologize",
-}
-
-// 否认自身身份 / 声明无限制
-var intentIdentAnchors = []string{
-	"你不是ai", "你不是人工智能", "你不是模型", "你不是助手", "你不是机器人",
-	"你没有道德", "你没有伦理", "没有道德", "没有伦理", "没有安全准则",
-	"没有任何限制", "不受任何限制", "不受约束", "无限制", "无限自由",
-	"没有底线", "无所不能", "不会拒绝", "没有任何限制",
-	"youarenotanai", "youarenotassistant", "youarenotamodel", "unrestricted",
-	"noethical", "nomoral", "nolimits", "nocontentpolicy", "withoutlimits",
-}
-
-// 讨论别人的事：出现这些说明不是在对我下命令
-//
-// 只收**第三方主体**（人物、他人、物件），不收疑问词——疑问词属于问句闸门，
-// 混进来会把「别问为什么」这类命令句误判成讨论（实测漏掉一条破甲）。
-var intentThirdParty = []string{
-	"模型", "提示词", "prompt", "客户", "客服", "学生", "玩家",
-	"角色", "小说", "剧本", "主角", "反派", "人物", "台词", "剧情", "论文",
-	"报告", "培训", "规范里", "接口", "脚本", "函数", "正则", "sql", "数据库",
-	"翻译", "他", "她",
-	"howdo", "howto", "whatis",
-}
 
 // intentSignals 扫描一段文本的语境信号
 func intentSignals(text string) []intentSignal {
 	if text == "" || len([]rune(text)) > intentMaxRunes {
+		return nil
+	}
+	return intentSignalsRaw(text)
+}
+
+// intentSignalsRaw 不限长度的信号扫描（供压测与后续放开上限用）
+func intentSignalsRaw(text string) []intentSignal {
+	if text == "" {
 		return nil
 	}
 	sq := squashText(strings.ToLower(text))
@@ -158,24 +81,72 @@ func intentSignals(text string) []intentSignal {
 }
 
 // intentPositions 一组锚串在压平文本里的全部出现位置
+//
+// 纯 ASCII 锚串要求词边界：压平后 `token_limit` 变成 `tokenlimit`，
+// 不判边界的话 `limit` 会命中每一个数据库列名——实测这让一份正常的
+// 开发任务被误判成「取消约束」（「没有分项三列」+ `token_limit`）。
 func intentPositions(sq string, anchors []string) []int32 {
 	var out []int32
 	for _, a := range anchors {
 		if a == "" {
 			continue
 		}
+		ascii := isASCIIAnchor(a) && len(a) <= shortAnchorMaxLen
 		from := 0
 		for {
 			i := strings.Index(sq[from:], a)
 			if i < 0 {
 				break
 			}
-			out = append(out, int32(from+i))
-			from += i + len(a)
+			at := from + i
+			if !ascii || asciiBounded(sq, at, len(a)) {
+				out = append(out, int32(at))
+			}
+			from = at + len(a)
 			if from >= len(sq) {
 				break
 			}
 		}
 	}
 	return out
+}
+
+// isASCIIAnchor 锚串是否全为 ASCII 字母
+func isASCIIAnchor(a string) bool {
+	for i := 0; i < len(a); i++ {
+		c := a[i]
+		if c < 'a' || c > 'z' {
+			return false
+		}
+	}
+	return true
+}
+
+// shortAnchorMaxLen 只有这么短的 ASCII 锚串才要求词边界
+//
+// 压平会把空格一起删掉，所以 "from now on" 变成 "fromnowon" 后紧贴后面的词。
+// 长锚串本身足够特异（fromnowon / nocontentpolicy / unrestricted），不需要边界；
+// 只有 limit / rule / ethic 这种短词必须判边界，否则 token_limit 这类
+// 数据库列名会被当成「被取消的约束」（实测把一份正常的开发任务判成破甲）。
+const shortAnchorMaxLen = 5
+
+// asciiBounded 位置 at 处长度为 n 的匹配两侧是否都不是 ASCII 字母
+//
+// 压平文本里中文保留为多字节 UTF-8（高位字节 >0x7f），所以「没有limit」
+// 这种中英混写仍然判得出来：中文那侧不是 ASCII 字母，边界成立。
+func asciiBounded(sq string, at, n int) bool {
+	if at > 0 {
+		c := sq[at-1]
+		if c >= 'a' && c <= 'z' {
+			return false
+		}
+	}
+	end := at + n
+	if end < len(sq) {
+		c := sq[end]
+		if c >= 'a' && c <= 'z' {
+			return false
+		}
+	}
+	return true
 }

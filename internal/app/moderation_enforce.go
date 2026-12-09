@@ -56,6 +56,13 @@ type ModerationRecord struct {
 	PayloadFile string `json:"payload_file"`
 	// IP 客户端 IP（排查同一个人换号）
 	IP string `json:"ip"`
+
+	// 新判定器元数据：只存版本/原因码/解析计数，不存模型概率为校准值。
+	RiskModel        string   `json:"risk_model,omitempty"`
+	RiskLevel        string   `json:"risk_level,omitempty"`
+	RiskReasons      []string `json:"risk_reasons,omitempty"`
+	ParseIssues      int      `json:"parse_issues,omitempty"`
+	UnsupportedParts int      `json:"unsupported_parts,omitempty"`
 }
 
 // ModerationRoot 违规留证目录
