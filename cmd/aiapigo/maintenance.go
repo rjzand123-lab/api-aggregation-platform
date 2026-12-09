@@ -114,6 +114,17 @@ func runMaintenance(root, action, value string) {
 			fmt.Fprintln(os.Stderr, "  跳过:", s)
 		}
 
+	case "probe-input":
+		// 实测某源的输入上限：真的往上发，直到上游接不住为止。
+		//
+		// 为什么需要它：model_meta.context_window 是人手填的，填错时
+		// **没有任何报错**——填小了表现为「请求莫名被裁」，填大了表现为
+		// 「上游返回 200 空回复」。两种情况都只能靠实测定位。
+		//
+		// value 格式："源ID[,模型名][,起始字节]"；不传起始字节时用默认阶梯。
+		// 每级都是一次真实上游请求（输出压到 1 token），会消耗额度。
+		runProbeInput(root, value)
+
 	case "backfill-usage":
 		// 用现有明细回填日汇总表（usage_daily / usage_daily_model）。
 		//
