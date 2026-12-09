@@ -135,6 +135,14 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			// days_left = -1 表示「无法预估」（近 7 天没有消费记录）
 			"avg_spent_7d": app.RoundTo(avg7, 4),
 			"days_left":    daysLeft,
+			// API 暂停状态（2026-12-09）：概览页据此显示「权限已暂停」并给出原因。
+			//
+			// 必须由后端下发：前端曾经自己算 `level < 2` 当作「被锁定」，
+			// 等级压成「免费 / 付费」两级后这个判据对**所有付费用户**恒成立，
+			// 于是每个人打开概览页都看到「账号已锁定，暂时无法调用」——
+			// 实际一次都没被处罚过。判定权只能留在后端（api_bans 表）。
+			"api_banned":     appInt(user, "api_banned") == 1,
+			"api_ban_reason": strOf(user, "api_ban_reason"),
 		})
 
 	case "overview":

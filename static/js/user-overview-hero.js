@@ -33,10 +33,10 @@ window.OverviewHero = (function () {
   /**
    * 生成整页骨架 HTML。
    * @param {object} c 上下文（由 user-overview.js 组装）
-   *   {me, selfUse, T, hr, hitTok, uncachedTok, outTok, locked, greet, apiBase, apiRoot}
+   *   {me, selfUse, T, hr, hitTok, uncachedTok, outTok, locked, lockReason, greet, apiBase, apiRoot}
    */
   function html(c) {
-    const { me, selfUse, T, hr, hitTok, uncachedTok, outTok, locked, greet, apiBase, apiRoot } = c;
+    const { me, selfUse, T, hr, hitTok, uncachedTok, outTok, locked, lockReason, greet, apiBase, apiRoot } = c;
     return `
     <div class="dx-hero">
       <div class="dx-hero-main">
@@ -113,7 +113,9 @@ window.OverviewHero = (function () {
     </div>
     <div class="notice ${locked ? 'err' : 'ok'}">
       ${locked
-        ? '账号已锁定，暂时无法调用。'
+        ? '该账号的 API 权限已暂停，暂时无法调用。'
+          + (lockReason ? '原因：' + T(lockReason) + '。' : '')
+          + '如认为是误判，请在「工单」中提交申诉，管理员核实后恢复。'
         : `✅ 可创建 <b>${T(me.key_tier_name || '初级')}</b> 及以下档位的密钥；调用更高档位的模型会按跨档倍率加价，买对应档位的额度包可解锁。`}
     </div>
     ${guide(T, apiBase, apiRoot)}

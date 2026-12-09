@@ -48,7 +48,19 @@
   const apiBase = location.protocol + '//' + location.host + '/v1';
   const apiRoot = location.protocol + '//' + location.host;
 
-  const locked = me.level < 2;
+  // 「API 权限被暂停」只能由后端说了算（2026-12-09 修）
+  //
+  // 这里原本写的是 `me.level < 2`。等级当时有五档，「<2」等于「没到中级」，
+  // 那时它勉强能表达「低等级用户调用受限」。后来等级压成「免费 / 付费」
+  // 两级（见 internal/app/levels.go），0 = 免费、1 = 付费，于是
+  // `level < 2` 对**所有人**恒成立——每个用户打开概览页都看到
+  // 「账号已锁定，暂时无法调用」，包括从没被处罚过的人。
+  //
+  // 判据现在只认后端下发的 api_banned（来自 api_bans 表，未解除的记录）。
+  // 不在前端重新推导：处罚状态是钱与权限的事，前端猜错的代价是
+  // 「没被罚的人以为被封了，跑去提工单」，而真被罚的人可能反而看不到原因。
+  const locked = !!me.api_banned;
+  const lockReason = me.api_ban_reason || '';
   const hr = +me.today_hit_rate || 0;
   const hrColor = hr >= 75 ? MiniChart.cssv('--ok', '#4fd69a') : hr >= 40 ? MiniChart.cssv('--amber', '#f0b45b') : MiniChart.cssv('--red', '#e0685f');
 
@@ -73,7 +85,7 @@
   const greet = hour < 6 ? '夜深了' : hour < 12 ? '上午好' : hour < 18 ? '下午好' : '晚上好';
 
   // 页面骨架（KPI 卡 / 图表容器 / 指引 / 告警与额度卡片）由各分片生成
-  const ctx = { me, selfUse, T, hr, hitTok, uncachedTok, outTok, locked, greet, apiBase, apiRoot };
+  const ctx = { me, selfUse, T, hr, hitTok, uncachedTok, outTok, locked, lockReason, greet, apiBase, apiRoot };
   view.innerHTML = OverviewHero.html(ctx);
 
   const copy = (id, text, msg) => document.getElementById(id).addEventListener('click', () => {
