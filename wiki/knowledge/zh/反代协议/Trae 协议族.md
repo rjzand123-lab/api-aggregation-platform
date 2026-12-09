@@ -33,6 +33,7 @@ source_files:
   - internal/app/trae_rates_part2.go
   - internal/app/trae_stream.go
   - internal/app/trae_stream_part2.go
+  - internal/app/trae_speed.go
   - internal/app/trae_test_account.go
   - internal/app/traevault.go
   - internal/app/traevault_part2.go
@@ -73,4 +74,5 @@ Trae（CN / 国际 / 企业三态）是**私有 SSE 协议**：上游恒为 `HTT
 
 ## 复核记录
 
+- 2026-12-09：登记 `internal/app/trae_speed.go` 的低思考档位偏好；本次通用上游超时改动不改变 Trae 私有协议、凭据或 SSE 转换。
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。

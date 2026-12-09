@@ -8,6 +8,7 @@ package app
 import (
 	"io"
 	"net/http"
+	"time"
 )
 
 // streamWriter 流式响应写入口
@@ -67,6 +68,9 @@ func ensureStreamHeaders(w http.ResponseWriter, out *StreamOutcome) {
 		return
 	}
 	out.HeadersSent = true
+	if out.FirstContentAt.IsZero() {
+		out.FirstContentAt = time.Now()
+	}
 	for _, kv := range streamRespHeaders {
 		w.Header().Set(kv[0], kv[1])
 	}

@@ -8,6 +8,9 @@ import (
 
 // traeEffortResolve 结合模型声明的档位解析最终要发给上游的档位
 func (a *App) traeEffortResolve(src map[string]any, upstreamModel, function string, requested *string) *string {
+	if v, ok := traeForcedLight(requested, a.traePreferLightEffort()); ok {
+		return &v
+	}
 	declaredJSON := a.traeModelEffortJSON(src, upstreamModel)
 
 	var available []string

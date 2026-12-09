@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"time"
 
 	"aiapigo/internal/app"
 )
@@ -75,8 +74,6 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 		clientAPIError(w, "服务器不支持流式响应", 500, "internal_server_error")
 		return
 	}
-	start := time.Now()
-	ttft := int(time.Since(start).Milliseconds())
 	// 流式透支限制器：余额 > 0 时返回 nil（零开销），余额 ≤ 0 时按本次
 	// 实际使用的源+模型算字符上限。判定与扣费口径一致：都按源内真实模型名
 	// 取价（别名只是对外展示名），否则「同一个真模型走不同别名」会按两套价算限额。
@@ -84,6 +81,13 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 	outcome := app.PipeStreamRep(w, flusher, at.StreamBody, isResponses, false,
 		strings.ToLower(strOf(res.Source, "protocol")), model, s.App.RepCfgFor(c.Key), guard)
 	at.StreamBody.Close()
+	ttft := -1
+	if !at.SentAt.IsZero() && !outcome.FirstContentAt.IsZero() {
+		ttft = int(outcome.FirstContentAt.Sub(at.SentAt).Milliseconds())
+		if ttft < 0 {
+			ttft = 0
+		}
+	}
 	// 流式的 finish_reason / tool_calls_count 由转换器采集
 	if outcome.FinishRsn != "" {
 		bag.Finish(outcome.FinishRsn)

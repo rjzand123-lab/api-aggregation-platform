@@ -137,4 +137,6 @@ case *string:   if x == nil { return "NULL" }; return quote(*x)
 
 ## 复核记录
 
+- 2026-12-09：RelayStateGet 补上 a.DB==nil 早返回，把「无数据库」从 panic 变成默认状态；这是本卡所述 nil 指针陷阱的又一处封堵。
+
 - 2026-12-07：`internal/app/relaystate.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。

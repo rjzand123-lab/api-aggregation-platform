@@ -100,6 +100,12 @@
 # 这两条盯的是 2026-12-07 修掉的「贵模型白送」缺陷，属资损级，必须常驻。
 !internal/app/planbilled_test.go
 !internal/app/product_parts_test.go
+# 商品/库存原子性回归（2026-12-09 库存测试污染正式货架后常驻）：
+# product_test.go 提供临时商品隔离与并发扣减断言，多个已跟踪的购买/退款
+# 测试也复用它的 newProductTestApp/newTestProduct；bulk 测试只允许按
+# 临时 id 调 ByIDs，禁止再对正式商品做全表加减后快照还原。
+!internal/app/product_test.go
+!internal/app/productstock_bulk_test.go
 # 选源排序（2026-12-07 口径重写）：需求方明确「每个等级内按优先级、同优先级随机」。
 # 这条规则错了不会报错、不会 panic——只表现为「某个源永远不被打到」或
 # 「改了 priority 不生效」，线上很难被发现。四个用例钉住：优先级升序、

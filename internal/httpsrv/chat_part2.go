@@ -149,6 +149,11 @@ func errorBodyOf(success bool, at *app.AttemptResult) []byte {
 
 // finishLog 写请求日志并扣费（响应已发出，失败不影响客户端）
 func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model string, success, stream bool, usage app.Usage, ttft int, q qualityMeta) {
+	// response_ms 记录到完整流结束；at.Duration 只到响应头，不能代表回答耗时。
+	ms := int(at.Duration.Milliseconds())
+	if !at.SentAt.IsZero() {
+		ms = int(time.Since(at.SentAt).Milliseconds())
+	}
 	p := app.LogParams{
 		Client:    res.Client,
 		Source:    res.Source,
@@ -157,7 +162,7 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		Stream:    stream,
 		Success:   success,
 		HTTP:      at.HTTP,
-		MS:        int(at.Duration.Milliseconds()),
+		MS:        ms,
 		TTFTMs:    ttft,
 		Chars:     q.PromptCharsSent,
 		Error:     at.Error,

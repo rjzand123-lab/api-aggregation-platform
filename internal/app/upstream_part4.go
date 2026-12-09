@@ -76,14 +76,14 @@ var (
 
 // proxyHTTPClient 走全局代理的 HTTP 客户端（源开启 use_proxy 时）
 // 代理配置读 settings.proxy / config.proxy
-func (a *App) proxyHTTPClient(stream bool) (*http.Client, bool) {
+func (a *App) proxyHTTPClient(headerTimeout bool) (*http.Client, bool) {
 	proxyURL := a.proxyURL()
 	if proxyURL == "" {
 		return nil, false
 	}
 	cacheKey := proxyURL
-	if stream {
-		cacheKey += "|stream"
+	if headerTimeout {
+		cacheKey += "|trae-head30"
 	}
 	// 命中缓存直接返回（最常见路径）
 	proxyClientMu.RLock()
@@ -98,7 +98,7 @@ func (a *App) proxyHTTPClient(stream bool) (*http.Client, bool) {
 	}
 	tr := httpClient.Transport.(*http.Transport).Clone()
 	tr.Proxy = http.ProxyURL(u)
-	if stream {
+	if headerTimeout {
 		tr.ResponseHeaderTimeout = upstreamResponseHeaderTimeout
 	}
 	nc := &http.Client{Timeout: upstreamTotalTimeout, Transport: tr, CheckRedirect: httpClient.CheckRedirect}

@@ -49,7 +49,8 @@ func (a *App) trySourceKeys(
 		// 等待耗尽；若会话又固定在坏账号上，旧链路会直接失败。这里额外给
 		// 一轮机会：临时解除本次请求的账号锁定，让其它未冷却账号参与。
 		// 整个请求只追加一轮，避免多个账号连续超时时无限循环；成功后仍更新绑定。
-		if !timeoutFailoverDone && passFail != nil && passFail.NoResponseTimeout {
+		if !timeoutFailoverDone && allowTimeoutFailover(src, stream) &&
+			passFail != nil && passFail.NoResponseTimeout {
 			hasAlternative := false
 			for _, k := range keys {
 				if skip, _ := a.keySkippable(src, k); skip == nil {

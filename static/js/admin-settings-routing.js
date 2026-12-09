@@ -26,6 +26,8 @@ const AdminSettingsRouting = (() => {
     // 第14条：会话粘性 / 密钥独占的全局默认值（0/1）
     const affinity = +r.session_affinity === 1;
     const exclusive = +r.key_exclusive === 1;
+    // 新后端始终返回 0/1；字段缺失（旧接口）时也按默认开启显示。
+    const traeLight = +r.trae_prefer_light_effort !== 0;
     // 自用模式（0/1）：缺失时按关闭处理，与后端缺省值一致
     const selfUse = +r.self_use_mode === 1;
     return `
@@ -86,6 +88,18 @@ const AdminSettingsRouting = (() => {
             目的是不把单个账号的每日额度瞬间打满（WorkBuddy 这类每日限额渠道尤其明显），
             也避免同一账号被并发请求打出异常流量特征。<br>
             渠道弹窗里可单独覆盖。<b>默认关闭</b>（普通源一把 key 就是一条通道，开了会降低并发）。
+          </p>
+        </div>
+        <div>
+          <label class="sw">
+            <input type="checkbox" id="routing-trae-light" ${traeLight ? 'checked' : ''}>
+            <span class="sw-track"><span class="sw-knob"></span></span>
+            <span class="sw-label">Trae low 使用 light 低思考</span>
+          </label>
+          <p class="sw-note">
+            开启后，客户端选择 low / minimal 时直接发送 <span class="mono">light</span>，
+            不再因能力表只列出 high / extra_high 而被抬成 high。<br>
+            已实测上游接受 light；复杂审查若嫌不够深入，关掉此开关即恢复原映射。
           </p>
         </div>
       </div>
@@ -172,6 +186,8 @@ const AdminSettingsRouting = (() => {
     const exclusive = view.querySelector('#routing-exclusive');
     if (affinity) affinity.addEventListener('change', () => save(affinity, 'key_session_affinity', () => {}));
     if (exclusive) exclusive.addEventListener('change', () => save(exclusive, 'key_exclusive', () => {}));
+    const traeLightEl = view.querySelector('#routing-trae-light');
+    if (traeLightEl) traeLightEl.addEventListener('change', () => save(traeLightEl, 'trae_prefer_light_effort', () => {}));
 
     // 自用模式：独立路由 self_use_set，切换即生效（无需重启）
     const selfUseEl = view.querySelector('#selfuse-toggle');

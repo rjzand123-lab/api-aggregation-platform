@@ -28,3 +28,5 @@ related_to:
 # 冷却回写 cooldownOnFailure 拆到 failover_cooldown.go；holiday.go 的配置读写拆到 holiday_settings.go。
 # 模块边界（internal/app/）与依赖方向未变。
 # 2026-12-09 复核：internal/app/upstream.go 调整流式响应头与总超时；模块边界、依赖方向和故障切换职责未变。
+reviewed_at: 2026-12-09
+reviewed_note: internal/app/upstream.go 超时分层调整（Trae 流式 30s 响应头等待），模块划分未变

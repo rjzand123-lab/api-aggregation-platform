@@ -100,12 +100,13 @@ func (a *App) ForwardOnceCtx(parent context.Context, src map[string]any, up *Ups
 		req.Header.Set(h.Name, h.Value)
 	}
 
+	headerTimeout := allowTimeoutFailover(src, stream)
 	client := httpClient
-	if stream {
+	if headerTimeout {
 		client = streamHTTPClient
 	}
 	if boolOf(src, "use_proxy") {
-		if c, ok := a.proxyHTTPClient(stream); ok {
+		if c, ok := a.proxyHTTPClient(headerTimeout); ok {
 			client = c
 		}
 	}

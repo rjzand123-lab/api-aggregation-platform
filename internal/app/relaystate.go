@@ -119,6 +119,11 @@ func (a *App) RelayStateUpsert(sourceID int, accountKey string, fields map[strin
 
 // RelayStateGet 取单个账号状态；不存在返回默认值
 func (a *App) RelayStateGet(sourceID int, accountKey string) RelayState {
+	// 无数据库连接时按「无历史状态」处理：积分判定只在反代源触发，
+	// 单元测试会用不带 DB 的 App，nil 解引用会直接 panic。
+	if a.DB == nil {
+		return RelayStateDefaults(accountKey)
+	}
 	row, err := a.DB.QueryRow(
 		"SELECT * FROM relay_account_state WHERE source_id = ? AND account_key = ?",
 		sourceID, accountKey)

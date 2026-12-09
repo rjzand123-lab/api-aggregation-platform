@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"time"
 )
 
 // Usage token 用量
@@ -106,6 +107,10 @@ type StreamOutcome struct {
 	//
 	// 见 internal/httpsrv/streamfail_write.go。
 	HeadersSent bool
+
+	// FirstContentAt 网关首次收到上游有效内容的时刻；零值表示未捕获。
+	// 不能在进入 PipeStreamRep 时计时：那会把等待上游响应头的时间算成 0ms。
+	FirstContentAt time.Time
 
 	Usage     Usage
 	FinishRsn string

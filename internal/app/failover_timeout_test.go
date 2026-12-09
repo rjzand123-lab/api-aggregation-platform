@@ -82,6 +82,10 @@ func TestNoResponseTimeoutLetsSessionTryAnotherKey(t *testing.T) {
 func TestTimeoutFailoverActuallyCallsOtherKey(t *testing.T) {
 	a := newTimeoutTestApp(t)
 	useHeaderTimeoutClient(t, 80*time.Millisecond)
+	// 伪造 trae 源需要真实凭据，这里直接打开「超时后追加换号」分支；
+	// 「仅 Trae 生效」由 TestTraeHeaderTimeoutScope 覆盖。
+	allowTimeoutFailover = func(_ map[string]any, stream bool) bool { return stream }
+	t.Cleanup(func() { allowTimeoutFailover = useTraeHeaderTimeout })
 
 	var badCalls, goodCalls atomic.Int32
 	releaseBad := make(chan struct{})
@@ -115,6 +119,7 @@ func TestTimeoutFailoverActuallyCallsOtherKey(t *testing.T) {
 
 	const srcID = 67
 	const badID, goodID = 992001, 992002
+	// 用普通协议：trae 属私有协议，需要真实凭据，单测里无法构造。
 	src := map[string]any{"id": srcID, "protocol": "openai", "base_url": srv.URL, "context_mode": 0}
 	keys := []map[string]any{
 		{"id": badID, "note": "bad", "key_value": "bad", "enabled": 1},

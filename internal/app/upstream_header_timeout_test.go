@@ -46,7 +46,8 @@ func TestForwardOnceHeaderTimeout(t *testing.T) {
 	useHeaderTimeoutClient(t, 80*time.Millisecond)
 
 	start := time.Now()
-	res := (&App{}).ForwardOnceCtx(context.Background(), map[string]any{}, &UpstreamRequest{
+	// 短响应头等待只对 Trae 流式生效，这里必须给出 trae 源。
+	res := (&App{}).ForwardOnceCtx(context.Background(), map[string]any{"protocol": "trae"}, &UpstreamRequest{
 		URL:     srv.URL,
 		Payload: []byte(`{}`),
 	}, true)
@@ -83,7 +84,7 @@ func TestForwardOnceStreamBodyNotLimitedByHeaderTimeout(t *testing.T) {
 	defer srv.Close()
 	useHeaderTimeoutClient(t, 60*time.Millisecond)
 
-	res := (&App{}).ForwardOnceCtx(context.Background(), map[string]any{}, &UpstreamRequest{
+	res := (&App{}).ForwardOnceCtx(context.Background(), map[string]any{"protocol": "trae"}, &UpstreamRequest{
 		URL:     srv.URL,
 		Payload: []byte(`{}`),
 	}, true)

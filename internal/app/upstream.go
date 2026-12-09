@@ -2,7 +2,7 @@
 //
 // 与 PHP common/proxy-*.php 对齐的关键约束（每一条都是线上事故换来的）：
 //   - 总超时 180s（原 300s 太长，上游挂起会白占连接很久）
-//   - 流式响应头等待 30s：上游不开门就尽快失败换号，不等满总超时
+//   - Trae 流式响应头等待 30s：上游不开门就尽快失败换号，不等满总超时
 //   - 响应体停滞检测：连续 60s 零字节即断开（正常长回答是持续有字节的）
 //   - 不跟随上游 3xx（缩小 SSRF 面）
 //   - 捕获 Retry-After 用于 429 挂起重试
@@ -66,6 +66,17 @@ const (
 	upstreamTotalTimeout          = 180 * time.Second
 	upstreamResponseHeaderTimeout = 30 * time.Second
 )
+
+// useTraeHeaderTimeout 只给 Trae 流式请求启用短响应头等待。
+// 非流式可能等完整回答后才有响应头；其他渠道的首字/排队特征不同，不能共用 30s。
+func useTraeHeaderTimeout(src map[string]any, stream bool) bool {
+	return stream && strOf(src, "protocol") == "trae"
+}
+
+// allowTimeoutFailover 决定无响应超时后是否追加一轮换号。
+// 生产按「Trae 流式」判定；测试可临时替换以验证换号行为，
+// 因为伪造 trae 源需要真实凭据（Trae 是私有协议），无法在单测里构造。
+var allowTimeoutFailover = useTraeHeaderTimeout
 
 var httpClient = &http.Client{
 	Timeout: upstreamTotalTimeout,
