@@ -37,6 +37,30 @@ func (a *App) AutoFillModelLength(sourceID int, modelID string, ctxLen, maxOut i
 	a.ModelMetaInvalidate()
 }
 
+// AutoFillModelLengthIfEmpty 只在 context_window 为空时用上游声明填一次
+//
+// 与 AutoFillModelLength（覆盖写入）的分工：
+//
+//	AutoFillModelLength        上游声明可信、且会随账号变化 → 覆盖
+//	AutoFillModelLengthIfEmpty 声明值只是「参考上限」，实测值更准 → 只补空
+//
+// 后者用于 Trae：注册表给的 context_window_tokens 是账号理论额度（dev 档），
+// 实测单次请求能吃 1M 而声明只有 20 万。若每分钟用声明值覆盖，手工填的
+// 实测值撑不过一轮探针——2026-12-09 实测：填 1,048,576 后约 1 分钟被改回
+// 200,000，且界面上看不出是谁改的。
+func (a *App) AutoFillModelLengthIfEmpty(sourceID int, modelID string, ctxLen int) {
+	if sourceID <= 0 || modelID == "" || ctxLen <= 0 {
+		return
+	}
+	if _, _, err := a.DB.Exec(
+		`INSERT INTO model_meta (source_id, model_id, context_window) VALUES (?, ?, ?)
+		 ON DUPLICATE KEY UPDATE context_window = COALESCE(context_window, VALUES(context_window))`,
+		sourceID, modelID, ctxLen); err != nil {
+		return
+	}
+	a.ModelMetaInvalidate()
+}
+
 // AutoFillModelFlags 用上游声明自动填「工具调用」能力
 //
 // 只填 NULL（未配置），不覆盖手工值——与 AutoFillModelLength 同一原则。

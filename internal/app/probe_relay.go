@@ -88,11 +88,24 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 		}
 		// 自动落库上下文窗口（2026-11-24）：Trae 的倍率注册表带
 		// context_window_tokens，拿到就填进 model_meta，不必手工录。
-		// AutoFillModelLength 只填 NULL，不覆盖手工值。
+		//
+		// **2026-12-09 改为只填 NULL，不再覆盖已有值。**
+		//
+		// 原注释写着「只填 NULL」，但 AutoFillModelLength 已在 2026-11-27
+		// 改成**覆盖写入**（那次是为了让 WorkBuddy 的上游声明能刷新旧值）。
+		// 于是这里变成每分钟把注册表的声明值盖回库里：
+		//
+		//	实测源 66：手工填 1,048,576（实测确认能吃 1M）
+		//	→ 约 1 分钟后被探针改回 200,000
+		//	→ 请求重新开始被过早裁剪，而界面上看不出是谁改的
+		//
+		// 注册表里的 context_window_tokens 是**账号理论额度**（dev/max 两档），
+		// 不等于单次请求实际能吃多少——实测 1M 就证明声明值偏保守。
+		// 实测值必须能压住声明值，否则「测出来的数」永远留不住。
 		for _, m := range r.Models {
 			mid := strOf(m, "id")
 			if cw := intOf(m, "context_window"); mid != "" && cw > 0 {
-				a.AutoFillModelLength(intOf(src, "id"), mid, cw, 0)
+				a.AutoFillModelLengthIfEmpty(intOf(src, "id"), mid, cw)
 			}
 		}
 		return ProbeResult{OK: true, Models: modelIDsFromMaps(r.Models), Items: itemsFromMaps(r.Models), URL: r.URL}, true
