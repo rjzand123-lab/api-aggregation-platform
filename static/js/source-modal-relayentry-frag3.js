@@ -27,6 +27,18 @@ const SourceModalRelayEntryFrag3 = (() => {
           ${sec(5, '高级选项', '反代渠道专用，不填保持默认', `
           <div class="fgrid">
 
+            <!-- 源级「上下文模式」（2026-12-09）：这一层以前只在库里、界面上没有入口，
+                 于是「模型 &gt; 上游 &gt; 全局」这条优先级只能靠读代码才知道。 -->
+            <div class="fld"><label>上下文模式 <span class="fld-tip">这条渠道的默认，模型可单独覆盖</span></label>
+              <select name="context_mode">
+                <option value="-1" ${!src || src.context_mode === null || src.context_mode === undefined ? 'selected' : ''}>跟随系统设置</option>
+                <option value="0" ${src && +src.context_mode === 0 ? 'selected' : ''}>透明（超限按全局开关处置）</option>
+                <option value="1" ${src && +src.context_mode === 1 ? 'selected' : ''}>平衡（预算同透明）</option>
+                <option value="2" ${src && +src.context_mode === 2 ? 'selected' : ''}>保护（按窗口 60% 的更严预算）</option>
+              </select>
+              <p class="fld-hint">优先级：单个模型 &gt; 这条渠道 &gt; 系统设置。这里只管「预算怎么算」，
+                超限是拒绝还是裁剪仍只看系统设置的「接受降智」。</p>
+            </div>
             <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
               <!-- step="any"：step=1000 时非千位倍数会被原生校验静默拦下，
                    整个表单无法提交（2026-11-25 修复，与普通源弹窗同步） -->

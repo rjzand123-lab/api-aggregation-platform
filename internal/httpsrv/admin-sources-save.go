@@ -60,6 +60,20 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 			}
 			s.App.DB.Exec("UPDATE api_sources SET thinking_mode = ? WHERE id = ?", tm, res.ID)
 		}
+		// 源级上下文模式（2026-12-09）：-1 / null = 跟随系统设置 → 库里存 NULL。
+		// 三态必须能表达：NULL（跟随）、0（透明）、1（平衡）、2（保护）。
+		// 缺字段时不动（部分保存不应把已设的值抹成 NULL）。
+		if v, ok := body["context_mode"]; ok {
+			cm := -1
+			if v != nil {
+				cm = intOfAny(map[string]any{"v": v}, "v")
+			}
+			if cm >= 0 && cm <= 2 {
+				s.App.DB.Exec("UPDATE api_sources SET context_mode = ? WHERE id = ?", cm, res.ID)
+			} else {
+				s.App.DB.Exec("UPDATE api_sources SET context_mode = NULL WHERE id = ?", res.ID)
+			}
+		}
 		if v, ok := body["context_budget_chars"]; ok {
 			// 上下文预算（字符数）夹到 0~2000000（2026-12-09 审计修复 #4）：
 			// 负数会让上下文预算判定出现「必然超限」或「永不裁剪」的极端分支

@@ -41,6 +41,20 @@ func WithRiskRequest(ctx context.Context, scope RiskScope, sessionKey string) co
 	return context.WithValue(context.WithValue(ctx, riskScopeKey{}, scope), riskFlightKey{}, f)
 }
 
+// RiskSessionKeyFromContext 取本次请求的会话指纹（由入口写入 RiskFlight）
+//
+// 供留证层把「同一对话的多次命中」归到一起：只有同一个指纹才能确定两份
+// 请求体是包含关系，据此只留最长的那份。
+func RiskSessionKeyFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if f, ok := ctx.Value(riskFlightKey{}).(*RiskFlight); ok && f != nil {
+		return f.sessionKey
+	}
+	return ""
+}
+
 // RiskScopeFromContext 供 HTTP 层读取最终处置配置。
 func RiskScopeFromContext(ctx context.Context) RiskScope {
 	if ctx != nil {

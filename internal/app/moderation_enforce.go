@@ -54,6 +54,13 @@ type ModerationRecord struct {
 	Reason string `json:"reason"`
 	// PayloadFile 完整请求体的相对路径（相对 moderation 根）
 	PayloadFile string `json:"payload_file"`
+	// Session 会话指纹（2026-12-09）：同一次对话的多次请求共用一个值。
+	//
+	// 用途：同一会话只保留**最长的那一份**请求体。agent 类客户端每轮都把全部
+	// 历史重发一遍，所以后一份必然包含前一份；留最长的那份既省磁盘又不丢内容。
+	// 空值 = 无法识别会话（旧记录、或没有 messages 的请求），此时按老行为
+	// 每次独立落盘。
+	Session string `json:"session,omitempty"`
 	// IP 客户端 IP（排查同一个人换号）
 	IP string `json:"ip"`
 
@@ -87,15 +94,24 @@ func (a *App) ModerationSave(rec ModerationRecord, requestBody string) (string, 
 		log.Printf("[moderation] 创建留证目录失败: %v", err)
 		return "", ""
 	}
-	// 请求体单独一个文件：它可能很大，而记录本身要能一行一条被 grep/读取
-	base := now.Format("20060102-150405") + "-" + randomHex(6)
+	// 请求体单独一个文件：它可能很大，而记录本身要能一行一条被 grep/读取。
+	//
+	// 但**同一会话只留最长的一份**（2026-12-09 需求）：
+	//
+	// 需求原话：「落盘的话它不要批量占用」「最好是落盘最长的那一次，因为按照
+	// 会话 ID 的特性，我们其实是可以去判定它是不是一个会话里面的，如果是一个
+	// 会话里面，就自动留取最长的那一份，这样它此前的那些记录也会都有」。
+	//
+	// 依据是真的：agent 类客户端每一轮都把**全部历史**重新发一遍，所以同一会话
+	// 的后一次请求体必然包含前一次的全部内容。实测 2026-12-09 一天 97 个请求体
+	// 共 65MB，去重后只有 42 份、最大的一份 1.9MB 就含了 580 条消息的完整历史。
+	// 留最长的那份，既省磁盘，又不丢任何上下文。
+	//
+	// 判据是**字节数**而不是消息条数：条数相同但内容更长的（工具返回更大）
+	// 那份才是更完整的。
 	if requestBody != "" {
-		bodyName := base + ".req.json"
-		if err := os.WriteFile(filepath.Join(dir, bodyName), []byte(requestBody), 0o600); err != nil {
-			log.Printf("[moderation] 写请求体失败: %v", err)
-		} else {
-			rec.PayloadFile = day + "/" + bodyName
-		}
+		base := now.Format("20060102-150405") + "-" + randomHex(6)
+		rec.PayloadFile = a.moderationSavePayload(day, rec.Session, base, requestBody)
 	}
 	line, err := json.Marshal(rec)
 	if err != nil {
@@ -166,64 +182,3 @@ func ModerationReasonFor(blocked, autoBan bool, why string) string {
 	return base + "｜判定依据：" + why
 }
 
-// ModerationLogTail 读最近 N 条违规记录（后台展示用）
-//
-// 从最近几天的文件倒着读，凑够 limit 条就停。不整目录扫全量：
-// 违规记录本应极少，但真出问题时可能一天上千条，全读会把内存吃满。
-func (a *App) ModerationLogTail(limit int) []ModerationRecord {
-	out := []ModerationRecord{}
-	if limit <= 0 || limit > 1000 {
-		limit = 200
-	}
-	root := a.ModerationRoot()
-	dirs, err := os.ReadDir(root)
-	if err != nil {
-		return out
-	}
-	// 目录名是日期，字典序即时间序；倒序取最近的
-	names := make([]string, 0, len(dirs))
-	for _, d := range dirs {
-		if d.IsDir() && len(d.Name()) == 10 {
-			names = append(names, d.Name())
-		}
-	}
-	for i := len(names) - 1; i >= 0 && len(out) < limit; i-- {
-		path := filepath.Join(root, names[i], names[i]+".jsonl")
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		// 解析复用 ModerationParseRecords（moderation_records.go）：
-		// 两处各写一份 JSON 解析，迟早会在「半行怎么办」上分叉。
-		day := ModerationParseRecords(string(raw))
-		for j := len(day) - 1; j >= 0 && len(out) < limit; j-- {
-			out = append(out, day[j])
-		}
-	}
-	return out
-}
-
-// ModerationStats 违规记录概览（后台卡片）
-//
-// ## 为什么只有 blocked 一个口径（2026-12-09 改）
-//
-// 旧实现数「拦截」与「仅可疑」两个数。但可疑档已经不再记录
-// （见 moderation_gate.go 的说明：判不了的不记，也不出现在后台），
-// 所以这里只剩「拦了多少次」。
-//
-// 历史上落盘过的可疑记录仍在文件里，统计时一并跳过——后台只呈现
-// 确凿拦截，翻旧账不该把废纸又翻出来。
-func (a *App) ModerationStats() map[string]any {
-	recent := a.ModerationLogTail(1000)
-	blocked := 0
-	for _, r := range recent {
-		if r.Blocked {
-			blocked++
-		}
-	}
-	return map[string]any{
-		"count":   blocked,
-		"blocked": blocked,
-		"dir":     a.ModerationRoot(),
-	}
-}

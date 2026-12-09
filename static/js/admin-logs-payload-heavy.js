@@ -37,13 +37,13 @@ const LogPayloadHeavy = (() => {
     return (t.text || '').length;
   }
 
-  /** 单条工具正文（截断到 TOOL_ITEM_MAX） */
-  function toolBody(t) {
+  /** 单条工具正文（默认截断到 TOOL_ITEM_MAX；full=true 时给全文） */
+  function toolBody(t, full) {
     let body = t.text || '';
     if (t.calls) {
       try { body = JSON.stringify(t.calls, null, 2); } catch { body = String(t.calls); }
     }
-    if (body.length > TOOL_ITEM_MAX) {
+    if (!full && body.length > TOOL_ITEM_MAX) {
       return body.slice(0, TOOL_ITEM_MAX)
         + '\n…（本条共 ' + body.length + ' 字，已省略 ' + (body.length - TOOL_ITEM_MAX) + ' 字）';
     }
@@ -102,7 +102,21 @@ const LogPayloadHeavy = (() => {
         if (!t) return;
         const pre = document.createElement('pre');
         pre.style.cssText = PRE();
-        pre.textContent = toolBody(t);
+        pre.textContent = toolBody(t, false);
+        // 「看全文」：大载荷默认只给前 4000 字（整段排版会让页面卡死），
+        // 但排查时经常正是要看那一大段。按需二次展开，不默认付出排版代价。
+        const len = bodyLen(t);
+        if (len > TOOL_ITEM_MAX) {
+          const btn = document.createElement('button');
+          btn.className = 'btn sm ghost';
+          btn.type = 'button';
+          btn.textContent = '展开全文（共 ' + len + ' 字）';
+          btn.addEventListener('click', () => {
+            pre.textContent = toolBody(t, true);
+            btn.remove();
+          });
+          el.appendChild(btn);
+        }
         el.appendChild(pre);
         el.dataset.lpFilled = '1';
       });

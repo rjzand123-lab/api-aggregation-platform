@@ -67,6 +67,10 @@ var adminHandlersPart3 = map[string]adminRoute{
 	// 只是把 ScanModeration 的结果摊开给管理员看。
 	"moderation_rules":    {h: adminModerationHandler, ro: true},
 	"moderation_selftest": {h: adminModerationHandler, ro: true},
+	// 留证保留期与清理（2026-12-09）：证据不能无限涨，也不能自己消失——
+	// 保留期默认 15 天（= 用户端申诉期），清理只由管理员手动触发或调度兜底。
+	"moderation_retention_set": {h: adminModerationHandler},
+	"moderation_purge":         {h: adminModerationHandler},
 	// 工单（2026-12-09）：管理员处理申诉、查看对应请求、解除 API 暂停。
 	"tickets":      {h: adminTicketsHandler, ro: true},
 	"ticket_get":   {h: adminTicketsHandler, ro: true},

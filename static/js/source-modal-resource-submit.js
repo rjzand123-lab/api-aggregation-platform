@@ -85,6 +85,13 @@ const SourceModalResourceSubmit = (() => {
           // 各家差别很大，凭空设一个数会让短上下文的上游被截断、长上下文的
           // 上游被白白浪费。留空/0 = 不裁剪，由上游自己决定，这才是正确的
           // 默认行为；发现问题时管理员再手工填。
+          // 源级上下文模式（2026-12-09）：-1 表示「跟随系统设置」，后端存 NULL。
+          // 与 token 预算、模型级 context_mode 是三层不同的东西，别合并。
+          context_mode: (() => {
+            const el = fld('context_mode');
+            const n = el ? parseInt(el.value, 10) : -1;
+            return (n === 0 || n === 1 || n === 2) ? n : null;
+          })(),
           context_budget_chars: (() => {
             const el = fld('context_budget_chars');
             const raw = el ? String(el.value).trim() : '';

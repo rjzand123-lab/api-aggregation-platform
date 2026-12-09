@@ -16,7 +16,10 @@
         box.innerHTML = `<p class="empty" style="padding:12px;">没有匹配「${App.esc(keyword.trim())}」的模型</p>`;
         return;
       }
-      box.innerHTML = list.map(({ m, i }) => `
+      // 用户端看不到「系统设置」那一层，说明里去掉它（scope:'user'）
+      const help = (typeof ModelCapabilityHelp !== 'undefined')
+        ? ModelCapabilityHelp.html({ scope: 'user' }) : '';
+      box.innerHTML = help + list.map(({ m, i }) => `
         <div class="model-item">
           <label class="mi-on"><input type="checkbox" data-i="${i}" class="mi-on-cb" ${m.on ? 'checked' : ''}>启用</label>
           <span class="mi-name" title="${App.esc(m.id)}">${App.esc(m.id)}</span>

@@ -41,11 +41,28 @@ func (s *Server) adminLogsList(w http.ResponseWriter, r *http.Request) {
 	winSize := map[string]int64{"10m": 600, "1h": 3600, "1d": 86400}[fGroup]
 
 	whereSQL, args := s.logFilter(r)
-	total := s.logCount(whereSQL, args)
-	rows := s.logQueryRows(whereSQL, args, per, page)
-	if rows == nil {
-		apiErr(w, "查询失败", 500)
-		return
+
+	// 分页口径（2026-12-09 修）：合并模式下 total/pages/LIMIT 全部按**组**算。
+	//
+	// 旧实现先取 30 条原始记录、再合并，于是选「每天」时 30 条通常同组，
+	// 每页只剩一行；而 total 却是记录条数，页码与内容对不上。
+	var rows []map[string]any
+	var total int
+	if winSize > 0 {
+		total = s.logGroupCount(whereSQL, winSize)
+		keys := s.logGroupKeys(whereSQL, args, winSize, per, page)
+		rows = s.logRowsOfGroups(whereSQL, args, winSize, keys)
+		if rows == nil {
+			apiErr(w, "查询失败", 500)
+			return
+		}
+	} else {
+		total = s.logCount(whereSQL, args)
+		rows = s.logQueryRows(whereSQL, args, per, page)
+		if rows == nil {
+			apiErr(w, "查询失败", 500)
+			return
+		}
 	}
 
 	list := logRowsToMaps(rows)

@@ -44,11 +44,13 @@ func (s *Server) logCount(whereSQL string, args []any) int {
 	return total
 }
 
-// logQueryRows 取当前页日志明细；出错返回 nil（调用方据此回 500）
-func (s *Server) logQueryRows(whereSQL string, args []any, per, page int) []map[string]any {
-	listArgs := append(append([]any{}, args...), per, (page-1)*per)
-	rows, err := s.App.DB.Query(
-		`SELECT r.id, r.client_key_id, r.source_id, r.source_key_note, r.model, r.stream,
+// logDetailCols 明细查询的列清单（单点定义）
+//
+// 抽成常量是因为现在有两个查询要用它：逐条视图（logQueryRows）与
+// 合并视图的第二步（admin-logs-groupsql.go 的 logRowsOfGroups）。
+// 两处各写一份列清单，新增一列时必然漏掉一处——漏的那一侧表现为
+// 「某个字段在合并模式里永远是空」，很难查。
+const logDetailCols = `r.id, r.client_key_id, r.source_id, r.source_key_note, r.model, r.stream,
 		        r.status, r.status_code, r.response_ms, r.ttft_ms, r.prompt_tokens,
 		        r.completion_tokens, r.cached_tokens, r.cost, r.finish_reason,
 		        r.protocol_in, r.protocol_out, r.error_message, r.requested_at, r.created_at,
@@ -58,7 +60,13 @@ func (s *Server) logQueryRows(whereSQL string, args []any, per, page int) []map[
 		        r.attempt_count, r.response_state, r.protocol_findings,
 		        r.model_identity_changed, r.identity_change_reason, r.parameter_profile,
 		        r.payload_path, r.recv_at, r.sent_at, r.resp_at, r.error_source,
-		        (r.request_body IS NOT NULL AND r.request_body <> '') AS has_inline_body
+		        (r.request_body IS NOT NULL AND r.request_body <> '') AS has_inline_body`
+
+// logQueryRows 取当前页日志明细；出错返回 nil（调用方据此回 500）
+func (s *Server) logQueryRows(whereSQL string, args []any, per, page int) []map[string]any {
+	listArgs := append(append([]any{}, args...), per, (page-1)*per)
+	rows, err := s.App.DB.Query(
+		`SELECT `+logDetailCols+`
 		 FROM request_logs r
 		 LEFT JOIN client_keys c ON c.id = r.client_key_id
 		 LEFT JOIN api_sources s ON s.id = r.source_id

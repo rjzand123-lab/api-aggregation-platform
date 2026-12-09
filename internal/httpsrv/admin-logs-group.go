@@ -23,7 +23,12 @@ func logGroupByWindow(list []map[string]any, winSize int64) []map[string]any {
 			day := time.Unix(ts, 0).Format("2006-01-02")
 			dayStart := parseLogTime(day + " 00:00:00")
 			win := (ts - dayStart) / winSize
-			key := day + "|" + app.Itoa(int(win))
+			// 合并键必须与 SQL 侧（admin-logs-groupsql.go 的 logWindowCols）逐字一致：
+			// 日期 + 窗口序号 + 客户端 + 模型。旧实现只按「日期 + 窗口」合并，
+			// 与页面文案「同客户端 + 同模型 + 同一窗口归为一行」不符——两个客户端的
+			// 请求会被合成一组，明细弹窗标题只显示第一个客户端的名字。
+			key := day + "|" + app.Itoa(int(win)) + "|" +
+				app.Itoa(intOfAny(it, "client_key_id")) + "|" + strOf(it, "model")
 			if g, ok := byKey[key]; ok {
 				items := (*g)["items"].([]map[string]any)
 				(*g)["items"] = append(items, it)

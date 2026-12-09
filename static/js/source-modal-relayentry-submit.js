@@ -98,6 +98,12 @@ document.getElementById('src-form').addEventListener('submit', async ev => {
       // 各家差别很大，凭空设一个数会让短上下文的上游被截断、长上下文的
       // 上游被白白浪费。留空/0 = 不裁剪，由上游自己决定，这才是正确的
       // 默认行为；发现问题时管理员再手工填。
+      // 源级上下文模式（2026-12-09）：null = 跟随系统设置（库里存 NULL）
+      context_mode: (() => {
+        const el = fld('context_mode');
+        const n = el ? parseInt(el.value, 10) : -1;
+        return (n === 0 || n === 1 || n === 2) ? n : null;
+      })(),
       context_budget_chars: (() => {
         const el = fld('context_budget_chars');
         const raw = el ? String(el.value).trim() : '';

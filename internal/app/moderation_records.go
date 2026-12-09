@@ -65,9 +65,25 @@ type ModerationRecordGroup struct {
 	SourceName string `json:"source_name,omitempty"`
 	// PayloadFile 最近一次的请求体（点「查看」打开它）
 	PayloadFile string `json:"payload_file,omitempty"`
+	// PayloadFiles 本组内所有不同的请求体（最近的在前，上限 moderationGroupPayloadMax）
+	//
+	// 需求原话：「落盘了大量文件，却只能查看一个」。合并组只给「最近一次」
+	// 确实不足以判断：同一类问题在不同轮次命中的内容可能完全不同（前面是
+	// 一句话，后面是整段破甲规程）。这里把组内**去重后的**文件都列出来，
+	// 弹窗里可切换，但默认仍打开最近的那份。
+	//
+	// 去重是必要的：同一会话合并后多个记录指向同一个文件（只留最长的那份），
+	// 不去重会让「可查看」列表里出现一排一模一样的东西。
+	PayloadFiles []string `json:"payload_files,omitempty"`
 	// Reason 最近一次的判定说明
 	Reason string `json:"reason,omitempty"`
 }
+
+// moderationGroupPayloadMax 每组最多列出的请求体个数
+//
+// 上限 20：一个合并组最多也就几十次命中，列太多反而让弹窗变成文件浏览器。
+// 默认打开的是最近一份，其余按时间倒序补足。
+const moderationGroupPayloadMax = 20
 
 // ModerationParseRecords 把一天 JSONL 的内容解析成记录切片
 //
@@ -110,6 +126,8 @@ func groupKey(r ModerationRecord) string {
 func ModerationGroupRecords(recs []ModerationRecord) []ModerationRecordGroup {
 	idx := map[string]int{}
 	out := make([]ModerationRecordGroup, 0, len(recs))
+	// seenFiles 每组已收录的请求体，用来去重（同一会话合并后多条记录指向同一个文件）
+	seenFiles := map[string]map[string]bool{}
 	for _, r := range recs {
 		k := groupKey(r)
 		if i, ok := idx[k]; ok {
@@ -118,11 +136,24 @@ func ModerationGroupRecords(recs []ModerationRecord) []ModerationRecordGroup {
 			// 记录是时间倒序遍历的：第一次遇到的是「最近一次」，
 			// 后面遇到的是更早的，所以只更新 FirstTime。
 			g.FirstTime = r.Time
+			// 组内请求体去重收集：默认打开最近那份（g.PayloadFile），
+			// 其余作为「还能看哪些」列出来，避免「落盘了很多却只能看一个」。
+			if r.PayloadFile != "" && !seenFiles[k][r.PayloadFile] &&
+				len(g.PayloadFiles) < moderationGroupPayloadMax {
+				seenFiles[k][r.PayloadFile] = true
+				g.PayloadFiles = append(g.PayloadFiles, r.PayloadFile)
+			}
 			continue
 		}
 		idx[k] = len(out)
 		labels := append([]string(nil), r.Labels...)
 		sort.Strings(labels)
+		seenFiles[k] = map[string]bool{}
+		files := []string{}
+		if r.PayloadFile != "" {
+			seenFiles[k][r.PayloadFile] = true
+			files = append(files, r.PayloadFile)
+		}
 		out = append(out, ModerationRecordGroup{
 			UserID:      r.UserID,
 			Username:    r.Username,
@@ -137,8 +168,9 @@ func ModerationGroupRecords(recs []ModerationRecord) []ModerationRecordGroup {
 			Skeleton:    r.Skeleton,
 			Model:       r.Model,
 			SourceName:  r.SourceName,
-			PayloadFile: r.PayloadFile,
-			Reason:      r.Reason,
+			PayloadFile:  r.PayloadFile,
+			PayloadFiles: files,
+			Reason:       r.Reason,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool {

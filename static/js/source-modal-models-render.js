@@ -34,7 +34,11 @@ const SourceModelsRender = (() => {
       box.innerHTML = `<p class="empty" style="padding:12px;">没有匹配「${App.esc(keyword.trim())}」的模型</p>`;
       return;
     }
-    box.innerHTML = list.map(({ m, i }) => `
+    // 说明块放在列表上方一次（不是每个模型行都印一遍）：它讲的是「这个区域的
+    // 规则」，20 个模型印 20 份会把列表变得没法扫读。
+    const help = (typeof ModelCapabilityHelp !== 'undefined')
+      ? ModelCapabilityHelp.html({ scope: 'source' }) : '';
+    box.innerHTML = help + list.map(({ m, i }) => `
         <div class="model-item">
           <label class="mi-on"><input type="checkbox" data-i="${i}" class="mi-on-cb" ${m.on ? 'checked' : ''}>启用</label>
           <span class="mi-name" title="上游 ID：${App.esc(m.id)}${m.display && m.display !== m.id ? '（界面显示名：' + App.esc(m.display) + '）' : ''}">${App.esc(m.display && m.display !== m.id ? m.display : m.id)}</span>${m.display && m.display !== m.id ? `<span class="mi-mult" title="上游真实 ID：${App.esc(m.id)}">${App.esc(m.id)}</span>` : ''}

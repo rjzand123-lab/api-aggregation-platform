@@ -21,6 +21,10 @@
 const AdminModerationCards = (() => {
 
   const T = App.esc;
+  /** 字节数 → 可读体积（复用载荷视图的同一个函数，避免两处口径不同） */
+  const sizeText = n => (typeof LogPayloadViewCore !== 'undefined'
+    ? LogPayloadViewCore.sizeText(n)
+    : (n >= 1048576 ? (n / 1048576).toFixed(2) + 'MB' : (n >= 1024 ? (n / 1024).toFixed(1) + 'KB' : n + 'B')));
 
   /** 档位选项：与后端 tier 位掩码一致（bit0 初级 … bit3 最高） */
   const TIERS = [[1, '初级'], [2, '中级'], [4, '高级'], [8, '最高']];
@@ -140,6 +144,11 @@ const AdminModerationCards = (() => {
         ? '<br><span class="muted" style="font-size:var(--fs-1, 11px);">骨架：'
           + T((g.skeleton || []).join('、')) + '</span>'
         : '';
+      // 可查看的请求体个数：同一会话合并后多条记录指向同一个文件，去重后才算数
+      const nFiles = (g.payload_files || []).length || (g.payload_file ? 1 : 0);
+      const more = nFiles > 1
+        ? '<br><span class="muted" style="font-size:var(--fs-1, 11px);">共 ' + nFiles + ' 份可看</span>'
+        : '';
       return '<tr><td>' + cnt + '</td><td>' + who + '</td><td>' + tag + '</td>'
         + '<td class="mono">' + what + skel + '</td>'
         + '<td class="mono">' + T(g.first_time || '') + '<br>'
@@ -147,17 +156,26 @@ const AdminModerationCards = (() => {
         + '<td class="mono">' + T(g.model || '') + '</td>'
         + '<td>' + (g.payload_file
           ? '<button class="btn sm ghost" type="button" data-mod-file="' + T(g.payload_file)
-            + '" data-mod-idx="' + i + '">查看</button>'
+            + '" data-mod-idx="' + i + '">查看</button>' + more
           : '<span class="muted">—</span>') + '</td></tr>';
     }).join('') : '<tr><td colspan="7" class="empty">还没有违规记录</td></tr>';
+    const disk = rs.disk || {};
+    const diskLine = +disk.files
+      ? '已占 <b>' + sizeText(+disk.bytes || 0) + '</b>（' + (+disk.files) + ' 个文件 / '
+        + (+disk.days) + ' 天），最近一天 ' + T(disk.latest_day || '')
+        + ' 占 ' + sizeText(+disk.latest_bytes || 0) + '。'
+      : '目录里还没有文件。';
     return `
     <div class="card">
       <b>违规记录（按一类问题合并）</b>
       <p style="margin:8px 0 14px;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.7;">
         ${groups.length} 类问题，共拦截 ${+(st.records || 0)} 次。<br>
         同一个人命中同一组规则，合并成一行并显示次数——不再一人一屏。<br>
-        落盘位置在服务器的 <code>runtime/logs/moderation/</code>，保留不自动清理，
-        它是封禁与拒绝退款的证据。「查看」打开的是这类问题**最近一次**的完整请求体。
+        ${diskLine}<br>
+        同一段对话的多次命中只留<b>最长的一份</b>请求体（后一轮必然包含前一轮的全部历史），
+        「查看」打开的可能是同一会话更完整的那份，会注明。<br>
+        保留期默认 <b>${+disk.default_days || 15} 天</b>，与用户端申诉期一致；
+        到期自动删除，也可以立刻清一次。
       </p>
       <table>
         <tr><th style="width:70px;">次数</th><th style="width:110px;">用户</th>
@@ -166,6 +184,7 @@ const AdminModerationCards = (() => {
         <th style="width:70px;">操作</th></tr>
         ${rows}
       </table>
+      ${typeof AdminModerationRetention !== 'undefined' ? AdminModerationRetention.html(disk) : ''}
     </div>`;
   }
 
@@ -183,6 +202,7 @@ const AdminModerationCards = (() => {
         AdminModerationRecordModal.open(btn.dataset.modFile, lastRecords[+btn.dataset.modIdx] || {});
       });
     });
+    if (typeof AdminModerationRetention !== 'undefined') AdminModerationRetention.bind();
     const form = document.getElementById('moderation-form');
     if (!form) return;
     form.addEventListener('submit', async ev => {

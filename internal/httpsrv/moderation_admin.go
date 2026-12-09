@@ -33,12 +33,30 @@ func (s *Server) adminModeration(w http.ResponseWriter, r *http.Request, route s
 		// 单条留证请求体（2026-12-09）：让管理员在后台直接看「到底发了什么」，
 		// 不用 SSH 去翻 runtime/logs/moderation/ 下的文件。
 		// 读盘前由 app.ModerationPayloadRead 做路径白名单，前端传的是不可信输入。
-		raw, ok := s.App.ModerationPayloadRead(r.URL.Query().Get("file"))
+		file := r.URL.Query().Get("file")
+		raw, ok := s.App.ModerationPayloadRead(file)
+		alias := ""
+		if !ok {
+			// 同会话合并后旧文件已被删（只留最长的一份），但证据还在，
+			// 只是换了文件名。按 JSONL 里的 session 找回同一会话现存的那份，
+			// 否则「查看」会对着一条有效记录报 404，看起来像数据丢了。
+			if alt := s.App.ModerationPayloadAlias(file); alt != "" {
+				raw, ok = s.App.ModerationPayloadRead(alt)
+				alias = alt
+			}
+		}
 		if !ok {
 			apiErr(w, "记录不存在或已被清理", 404)
 			return
 		}
-		apiOK(w, map[string]any{"request_body": raw, "source": "moderation"})
+		out := map[string]any{"request_body": raw, "source": "moderation"}
+		if alias != "" {
+			// 让前端能说清「打开的是同一会话更完整的那一份」，而不是让人
+			// 以为这条记录自己就有这么长。
+			out["merged_from"] = file
+			out["merged_to"] = alias
+		}
+		apiOK(w, out)
 		return
 	}
 	if route == "moderation_records" {
@@ -77,6 +95,14 @@ func (s *Server) adminModeration(w http.ResponseWriter, r *http.Request, route s
 		s.moderationSet(w, r)
 		return
 	}
+	if route == "moderation_retention_set" {
+		s.moderationRetentionSet(w, r)
+		return
+	}
+	if route == "moderation_purge" {
+		s.moderationPurge(w, r)
+		return
+	}
 	s.moderationSettings(w)
 }
 
@@ -102,6 +128,9 @@ func (s *Server) moderationSettings(w http.ResponseWriter) {
 		"categories":           app.ModerationCategoryNames(),
 		"stats":                s.App.ModerationStats(),
 		"block_message":        app.ModerationBlockMessage,
+		// 磁盘占用与保留期（2026-12-09）：管理员要先看见占了多少，
+		// 才可能做出「要不要调保留期」的决定。
+		"disk": s.App.ModerationDiskUsage(),
 	})
 }
 

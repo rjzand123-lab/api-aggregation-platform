@@ -87,6 +87,9 @@ func (s *Scheduler) patrolTasks() []schedTask {
 		{name: "purge_rate_counters", run: s.maybePurgeRateCounters},
 		// 日志过期清理（默认 7/15 天，见 logretention.go）：可能删几十万行，标 heavy。
 		{name: "purge_expired_logs", run: s.maybePurgeExpiredLogs, heavy: true},
+		// 违规留证过期清理（默认 15 天 = 用户端申诉期，见 moderation_retention.go）。
+		// 与日志清理分开：一个是排障数据，一个是争议证据，生命周期由不同规则决定。
+		{name: "purge_moderation", run: s.maybePurgeModeration, heavy: true},
 		// mihomo 保活：替代 proxy/keepalive.sh；决定代理是否可用，反代依赖它出网。
 		{name: "mihomo", run: s.maybeMihomo, heavy: true},
 		{name: "relay_cron", run: s.maybeRelayCron, heavy: true},

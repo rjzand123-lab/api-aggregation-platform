@@ -88,6 +88,10 @@ func (s *Server) auditRiskBlock(r *http.Request, body, src map[string]any, c *ap
 		Tier: tier, Score: scan.Score, Labels: scan.Labels, Categories: scan.Categories,
 		Matched: scan.Terms, Blocked: true,
 		Reason: app.ModerationReasonFor(true, autoBan, why), IP: clientIP(r),
+		// 会话指纹：同一对话的多次命中共用一份请求体（只留最长的那份）。
+		// 取自预检时算好的 sessionKey，与选源/粘性用的是同一个值，
+		// 不在这里重算——重算会得到另一个指纹（body 已经过协议转换）。
+		Session: sessionKeyOf(r),
 		RiskModel: verdict.ModelVersion, RiskLevel: string(verdict.Level),
 		RiskReasons: verdict.Reasons, ParseIssues: verdict.ParseIssues, UnsupportedParts: verdict.Unsupported,
 	}
@@ -132,6 +136,14 @@ func (s *Server) handleFinalRiskBlock(w http.ResponseWriter, r *http.Request, c 
 		clientAPIError(w, msg, http.StatusUnavailableForLegalReasons, "content_blocked")
 	}
 	return true
+}
+
+// sessionKeyOf 本次请求的会话指纹（留证用；取不到返回空串）
+func sessionKeyOf(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	return app.RiskSessionKeyFromContext(r.Context())
 }
 
 func joinStrings(parts []string) string {

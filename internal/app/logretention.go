@@ -137,6 +137,25 @@ func (a *App) PurgeExpiredBalanceLogs() int {
 // logPurgeMarkKey 每日清理的幂等标记键
 const logPurgeMarkKey = "purge:logs"
 
+// moderationPurgeMarkKey 违规留证每日清理的幂等标记键
+const moderationPurgeMarkKey = "purge:moderation"
+
+// maybePurgeModeration 每日一次清理过期违规留证
+//
+// 与 maybePurgeExpiredLogs 同一套幂等思路：Redis 日期标记控制频率，
+// 标记写在**成功之后**——删除失败时当天还要能重试。
+func (s *Scheduler) maybePurgeModeration() {
+	today := s.app.Now().Format("2006-01-02")
+	if v, err := s.app.Redis.Get(moderationPurgeMarkKey); err == nil && v == today {
+		return // 今天已清理过
+	}
+	n := s.app.PurgeExpiredModeration()
+	s.app.Redis.SetEX(moderationPurgeMarkKey, 25*3600, today)
+	if n > 0 {
+		log.Printf("违规留证过期清理完成：删除 %d 个文件", n)
+	}
+}
+
 // maybePurgeExpiredLogs 每日一次清理过期日志
 //
 // 与 maybePurgeRateCounters 同一套幂等思路：用 Redis 日期标记控制频率，

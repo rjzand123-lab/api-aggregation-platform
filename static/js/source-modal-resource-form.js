@@ -145,6 +145,19 @@ const SourceModalResourceForm = (() => {
               <textarea name="extra_headers" placeholder=" ">${App.esc(v(src?.extra_headers))}</textarea>
               <p class="fld-hint">如 {"X-Api-Key":"sk-xxx"}</p>
             </div>
+            <!-- 源级「上下文模式」（2026-12-09）：这一层以前只在库里、界面上没有入口，
+                 于是「源级覆盖模型级」这条优先级只能靠读代码才知道。放在这里与
+                 「上下文预算」相邻——两者都是「这条上游怎么处理上下文」。 -->
+            <div class="fld"><label>上下文模式 <span class="fld-tip">这条上游的默认，模型可单独覆盖</span></label>
+              <select name="context_mode">
+                <option value="-1" ${!src || src.context_mode === null || src.context_mode === undefined ? 'selected' : ''}>跟随系统设置</option>
+                <option value="0" ${src && +src.context_mode === 0 ? 'selected' : ''}>透明（超限按全局开关处置）</option>
+                <option value="1" ${src && +src.context_mode === 1 ? 'selected' : ''}>平衡（预算同透明）</option>
+                <option value="2" ${src && +src.context_mode === 2 ? 'selected' : ''}>保护（按窗口 60% 的更严预算）</option>
+              </select>
+              <p class="fld-hint">优先级：单个模型 &gt; 这条上游 &gt; 系统设置。这里只管「预算怎么算」，
+                超限是拒绝还是裁剪仍只看系统设置的「接受降智」。</p>
+            </div>
             <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
               <!-- step="any" 而不是 step="1000"（2026-11-25 修复「无法保存」）：
                    step=1000 时填 500、12345 这类非千位倍数的值，浏览器原生校验

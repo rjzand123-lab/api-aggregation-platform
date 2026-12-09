@@ -36,6 +36,9 @@
     rule_count: 0, categories: [], stats: {}, block_message: '', refund_violation_pct: 20,
   };
   const rec = recRes.status === 'fulfilled' && recRes.value ? recRes.value : { records: [], stats: {} };
+  // 磁盘占用与保留期来自配置接口（moderation_settings 的 disk 字段），
+  // 注入进记录卡：那张卡要显示「占了多少、留多久」，但记录接口不重复给这组数。
+  rec.disk = (cfg && cfg.disk) || rec.disk || {};
   const rules = rulesRes.status === 'fulfilled' && rulesRes.value
     ? rulesRes.value : { rules: [], thresholds: {}, categories: [] };
 
