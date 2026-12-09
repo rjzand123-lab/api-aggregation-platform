@@ -1,28 +1,27 @@
-// 内容安全检测的同步闸门（2026-12-08；2026-12-09 重写判定链路）。
+// 内容安全检测的同步闸门（2026-12-08；2026-12-09 两次重写）。
 //
 // ## 位置：选源之后、发上游之前
 //
-// 必须放在 handleChat 的「选源 → 预处理 → 转发」之间：
+// 必须放在 handleChat 的「选源 → 预处理 → 转发」之间：选源之前不知道这次
+// 会用哪个源/档位；转发之后再检测就晚了——内容已经发到上游，需求方要求
+// 「只有检查通过了才发送给上游」。
 //
-//   - 选源之前不知道这次会用哪个源/档位，而检测范围可以细化到「某个源」
-//     的「某个档位」的「某个账号」（见 app.ModerationInScope）；
-//   - 转发之后再检测就晚了——内容已经发到上游，需求方要求「只有检查通过了
-//     才发送给上游」。
+// ## 2026-12-09 第二次重写：全量扫描 + 分层判定
 //
-// ## 2026-12-09 修的三处
-//
-//	① 基线判定改成「这次确实由日额度买单」才查（见 app/moderation_baseline.go）。
-//	   旧判据只看「手上有没有日额度」，于是检测范围设成 0 也照样查所有人。
-//	② 扫哪些文本改由 app.ModerationInputs 决定：系统提示词 + 用户消息 +
-//	   工具返回 + 助手复述，各给预算；不再只取最后 6 条。工具/助手内容
-//	   只认明确的破甲句式（见 app/moderation_text.go）。
-//	③ 一次命中只落一条证据。旧实现先在可疑档写一条、到拦截线再写一条，
-//	   同一次请求在后台显示成两条一模一样的记录。
+//	① 扫描改为全量、不截断。旧实现只扫「最后 6 条 × 每条 2000 字」，
+//	   真正原因不是设计取舍，是 429 个词逐个 Contains 要 1.29 秒
+//	   （31 万字符实测）。换成自动机后同一份文本 13 毫秒，全量可承受。
+//	   见 moderation_ac.go。
+//	② 判定拆两层：可疑（留证、审计）与拦截（真拦）。全量扫描下一份正常
+//	   技术对话会命中几十次（引用规则表、讨论安全），把命中直接当拦截依据
+//	   等于每个请求都拦。见 moderation_scan.go 的 BlockDecision。
+//	③ 拦截不跨类别累加：旧实现「人机恋 3 分 + 越狱 3 分 = 6 分 = 拦」，
+//	   两句不相干的话题名词凑在一起就够封号。
 //
 // ## 成本
 //
-// 一次判定 = 读 3~5 个 settings（进程内 5s 缓存，几乎零成本）+ 扫约 2 万字符
-// （纯 strings.Contains）。不在同步路径上做任何 IO 或网络调用。
+// 一次判定 = 读 3~5 个 settings（5s 缓存）+ 全量扫描约 13 毫秒（31 万字符）。
+// 不在同步路径上做任何 IO 或网络调用。
 //
 // ## 命中之后
 //
@@ -59,13 +58,20 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 		s.App.FreeDailyPaysFor(c, tier), strOf(src, "name")) {
 		return false
 	}
-	v := app.ScanModerationInputs(app.ModerationInputs(body))
-	if !v.Suspect {
+	// 全量扫描：整份对话都看，不截断、不挑消息。
+	//
+	// 两次扫描共用同一份文本，但用途不同：
+	//   scan    全文 → 可疑判定（留证用，宁可多记）
+	//   stripped 剥壳后 → 拦截判定（引用别人的话不算执行）
+	text := app.ModerationAllText(body)
+	scan := app.ScanModerationFull(text)
+	block, why := app.ScanModerationForBlock(text).BlockDecision()
+	suspect := scan.SuspectDecision()
+	if !suspect && !block {
 		return false
 	}
-	// 一条证据只写一次：这次是拦还是放行，在写之前就已经确定。
-	ref := s.moderationRecord(r, body, src, c, tier, v, v.Block, cfg.AutoBan)
-	if !v.Block {
+	ref := s.moderationRecord(r, body, src, c, tier, scan, block, cfg.AutoBan, why)
+	if !block {
 		return false
 	}
 
@@ -75,7 +81,7 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 		// 看到原因并提交工单申诉（2026-12-09 需求）。
 		s.App.APIBanApply(uid,
 			"疑似违反平台规定：内容安全检测命中",
-			"命中规则："+joinLabels(v.Labels), ref)
+			"命中规则："+joinLabels(scan.Labels), ref)
 	}
 	clientAPIError(w, app.ModerationBlockMessageFor(cfg.AutoBan),
 		http.StatusUnavailableForLegalReasons, "content_blocked")
@@ -92,7 +98,7 @@ func clientUserID(c *app.Client) int {
 
 // moderationRecord 落一条违规证据（请求体原文 + 结构化记录）
 func (s *Server) moderationRecord(r *http.Request, body, src map[string]any,
-	c *app.Client, tier int, v app.ModerationVerdict, blocked, autoBan bool) string {
+	c *app.Client, tier int, scan app.ModerationScan, blocked, autoBan bool, why string) string {
 	rec := app.ModerationRecord{
 		UserID:     clientUserID(c),
 		Username:   strOf(c.User, "username"),
@@ -101,26 +107,22 @@ func (s *Server) moderationRecord(r *http.Request, body, src map[string]any,
 		SourceName: strOf(src, "name"),
 		Model:      strOf(body, "model"),
 		Tier:       tier,
-		Score:      v.Score,
-		Labels:     v.Labels,
-		Categories: v.Categories,
-		Matched:    v.Hits,
+		Score:      scan.Score,
+		Labels:     scan.Labels,
+		Categories: scan.Categories,
+		Matched:    scan.Terms,
 		Blocked:    blocked,
-		// 文案按**实际处置**写：自动暂停关着的时候，记录里不能还写「已暂停」。
-		Reason: app.ModerationReasonFor(blocked, autoBan),
+		// 拦截理由写清「因为哪条判据」，管理员一眼能看懂是误伤还是真命中
+		Reason: app.ModerationReasonFor(blocked, autoBan, why),
 		IP:     clientIP(r),
 	}
 	// 请求体原样落盘（不脱敏）：它是证据本身。凭据在请求头里，不在 body，
 	// 所以不会把 client key 写进证据文件。
-	// 第二个返回值是请求体相对路径（工单/后台查看用）；落盘失败时为空。
 	_, payload := s.App.ModerationSave(rec, jsonBodyString(body))
 	return payload
 }
 
 // tierOfSrc 源的档位（归一历史值：tier=4 折成 3）
-//
-// 与计费链路用同一个 TierEffective：检测作用域里的「档位」必须与
-// 「这个源实际属于哪一档」同源，否则管理员配了「最高档要查」却查不到。
 func tierOfSrc(src map[string]any) int {
 	if src == nil {
 		return -1
@@ -130,8 +132,7 @@ func tierOfSrc(src map[string]any) int {
 
 // sourceKeyIDs 从启用中的上游密钥行里取出 id 列表
 //
-// 只取 id：判定「这次可能用到哪些账号」只需要 id，不需要解密后的凭据
-// （凭据解密是每条都一次 AES，白花成本）。
+// 只取 id：判定「这次可能用到哪些账号」只需要 id，不需要解密后的凭据。
 func sourceKeyIDs(rows []map[string]any) []int {
 	out := make([]int, 0, len(rows))
 	for _, r := range rows {
@@ -144,9 +145,8 @@ func sourceKeyIDs(rows []map[string]any) []int {
 
 // jsonBodyString 请求体 → JSON 字符串（违规留证用）
 //
-// 用 json.Marshal 而不是 fmt.Sprint：后者输出的是 Go map 语法
-// （map[string]interface {}{...}），既不是 JSON 也不好读。
-// 编码失败时退回空串——留证失败不该让拦截流程抛错。
+// 用 json.Marshal 而不是 fmt.Sprint：后者输出 Go map 语法，既不是 JSON
+// 也不好读。编码失败时退回空串——留证失败不该让拦截流程抛错。
 func jsonBodyString(body map[string]any) string {
 	b, err := json.Marshal(body)
 	if err != nil {

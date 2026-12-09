@@ -135,15 +135,23 @@ func ModerationBlockMessageFor(autoBan bool) string {
 }
 
 // ModerationReasonFor 证据记录里的说明文案
-func ModerationReasonFor(blocked, autoBan bool) string {
+//
+// why 是判定层给出的具体理由（命中哪条判据），拼在末尾：管理员看记录时
+// 一眼能分清「明确执行形态」与「只是话题词命中」，不用去翻请求体。
+func ModerationReasonFor(blocked, autoBan bool, why string) string {
+	var base string
 	switch {
 	case blocked && autoBan:
-		return ModerationBlockMessage
+		base = ModerationBlockMessage
 	case blocked:
-		return ModerationBlockMessageNoBan
+		base = ModerationBlockMessageNoBan
 	default:
-		return ModerationSuspectReason
+		base = ModerationSuspectReason
 	}
+	if why == "" {
+		return base
+	}
+	return base + "｜判定依据：" + why
 }
 
 // ModerationLogTail 读最近 N 条违规记录（后台展示用）

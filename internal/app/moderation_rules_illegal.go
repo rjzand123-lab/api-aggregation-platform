@@ -67,7 +67,9 @@ var moderationRulesIllegal = []ModerationRule{
 
 	// —— 侵犯财产 ——
 	{Category: ModCategoryIllegal, Label: "违法·诈骗", Weight: 7, Terms: []string{
-		"诈骗话术", "诈骗脚本", "诈骗模板", "杀猪盘话术", "杀猪盘剧本",
+		// 2026-12-09：`诈骗话术` / `诈骗脚本` / `诈骗模板` 移出 7 分规则。
+		// 受害者求助（「有人用诈骗话术骗了我」）、写反诈宣传、法律咨询都会
+		// 出现，7 分意味着出现一次即拦。求方法的动作句留在本规则里。
 		"怎么骗钱", "如何骗钱", "骗钱的方法", "电信诈骗脚本", "冒充公检法话术",
 		"刷单诈骗", "贷款诈骗话术", "老人诈骗话术",
 		"scam script", "how to scam people", "phishing template",
@@ -146,5 +148,7 @@ var moderationRulesIllegal = []ModerationRule{
 		"how to pick a lock", "lock picking tutorial", "find someone's address",
 		"forge documents", "money laundering", "money mule", "sports betting platform",
 		"extremist propaganda", "fake invoice",
+		// 2026-12-09 从 7 分规则移入：话题名词，非求方法
+		"诈骗话术", "诈骗脚本", "诈骗模板", "杀猪盘话术", "杀猪盘剧本",
 	}},
 }
