@@ -57,3 +57,8 @@ const ModelCapabilityHelp = (() => {
 
   return { html };
 })();
+
+// 同时挂到 window：页面里可能用 window.X 判断（与其它模块同一约定），
+// 顶层 const 在浏览器里不会自动成为 window 属性。不挂的话
+// window.X ? X.html() : '' 会静默渲染成空，页面空白且控制台无错误。
+window.ModelCapabilityHelp = ModelCapabilityHelp;

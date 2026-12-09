@@ -93,3 +93,13 @@ const AdminPayConfig = (() => {
 
   return { card, mount };
 })();
+
+// 挂到 window：顶层 const 在浏览器里**不会**自动变成 window 属性，
+// 而调用方（admin-logs.js / admin-pay-orders.js / admin-products.js）
+// 用的是 `window.AdminPayConfig ? ... : ''` 这种存在性判断。
+//
+// 不挂的后果不是报错，是**静默渲染成空字符串**：标签页点开一片空白，
+// F12 控制台一个字都没有（三元表达式永远走 else 分支）。
+// 2026-12-09 实测：日志页「保留期与清理」、商品页「额度包用尽」、
+// 支付页配置卡三处同时空白，就是这个原因。
+window.AdminPayConfig = AdminPayConfig;

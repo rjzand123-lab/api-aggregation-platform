@@ -85,7 +85,8 @@ window.ShopPlanCopy = (() => {
   function copy(s, done) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(s).then(done, function () {
-        if (window.App && App.flash) App.flash('复制失败，请手动选择文本', true);
+        // 见 user-shop-buy.js 同处注释：window.App 恒为 undefined
+      if (App.flash) App.flash('复制失败，请手动选择文本', true);
       });
       return;
     }
@@ -97,7 +98,8 @@ window.ShopPlanCopy = (() => {
     document.body.appendChild(ta);
     ta.select();
     try { document.execCommand('copy'); done(); } catch (e) {
-      if (window.App && App.flash) App.flash('复制失败，请手动选择文本', true);
+      // 见 user-shop-buy.js 同处注释：window.App 恒为 undefined
+      if (App.flash) App.flash('复制失败，请手动选择文本', true);
     }
     document.body.removeChild(ta);
   }

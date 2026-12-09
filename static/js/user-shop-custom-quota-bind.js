@@ -115,7 +115,8 @@ window.UserShopCustomQuotaBind = (() => {
         return;
       }
       if (!window.ShopPayCreate || !window.ShopPayCreate.runCustom) {
-        if (window.App && App.quietErr) {
+        // 见 user-shop-buy.js 同处注释：window.App 恒为 undefined
+        if (App.quietErr) {
           App.quietErr(new Error('支付模块未加载，请强制刷新页面（Ctrl+F5）后重试'));
         }
         return;

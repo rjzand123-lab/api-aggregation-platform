@@ -20,7 +20,10 @@
 window.ShopBuy = (() => {
   /** 轻提示：错误走 App.quietErr（common.js 公共实现，2026-12-07 重复代码自查）；
       仍保留「App 缺失就静默」的判断——提示模块挂了不能连坐购买流程 */
-  const apiErr = e => { if (window.App && App.quietErr) App.quietErr(e); };
+  // 直接调 App，不经 window.App：App 是顶层 const（common.js），浏览器不会把它
+  // 挂成 window 属性，所以 `window.App && ...` 恒为假——那个守卫等于把错误提示
+  // 整个吞掉（用户看不到任何失败原因，控制台也不报）。本文件在 common.js 之后加载。
+  const apiErr = e => { if (App.quietErr) App.quietErr(e); };
 
   /**
    * 处理一次购买点击

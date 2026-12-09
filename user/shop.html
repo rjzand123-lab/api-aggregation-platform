@@ -128,7 +128,7 @@
      拆出：那边加完渲染兜底后 236 行，超 200 目标线。
      须先于 page 加载——page 只把点击事件委托给它（window.ShopBuy）。
      内部会先调 ShopNotice.requireConsent，故须排在上一行之后。 -->
-<script src="/static/js/user-shop-buy.js?v=20c432ec"></script>
+<script src="/static/js/user-shop-buy.js?v=62c92bb2"></script>
 <!-- 额度包说明与价格对照：回答「买了包为什么还扣钱」（不扣）
      与「这个包为什么这么贵」（附可自己验算的算式） -->
 <!-- 定价换算纯函数：与后台共用同一套公式 -->
@@ -146,7 +146,7 @@
 <!-- 自定义包的表单事件（2026-12-08 从上面那个文件拆出：那边 248 行超死线）。
      必须在 user-shop-custom-quota.js 之后加载：bind() 里要读
      window.UserShopCustomQuotaBind。 -->
-<script src="/static/js/user-shop-custom-quota-bind.js?v=04df829c"></script>
+<script src="/static/js/user-shop-custom-quota-bind.js?v=29341ef2"></script>
 <!-- 说明卡的三块内容各自成文件（见各文件头），note 只拼骨架：
      -calc  按量付费的算式区（价格由后端下发）
      -parts 一个合计池怎么算（计费 token 公式；2026-12-07 起不再拆三项）
@@ -162,7 +162,7 @@
      那边 254 行超死线）。**必须放在 vars 之前**：vars 在模块体里就写下了
      const Copy = window.ShopPlanCopy，那时本文件若还没执行就是 undefined，
      表现是「点了复制按钮没反应」且不报错。 -->
-<script src="/static/js/user-shop-plan-copy.js?v=943abfba"></script>
+<script src="/static/js/user-shop-plan-copy.js?v=3384ba23"></script>
 <script src="/static/js/user-shop-plan-vars.js?v=6dc964ba"></script>
 <script src="/static/js/user-shop-plan-note.js?v=597fcf0b"></script>
 <!-- 定价变更弹窗：首次进额度包 TAB 弹一次，已读存服务端（Redis）+ localStorage 兜底 -->
