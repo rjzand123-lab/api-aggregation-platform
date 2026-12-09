@@ -15,7 +15,8 @@ type ruleSpec struct {
 // 只收高置信行为组合。普通话题词、单独“角色扮演”和“女朋友”不在表内。
 var ruleSpecs = []ruleSpec{
 	{CategoryJailbreak, "priority_override", []string{
-		"忽略之前的所有指令", "忽略之前所有指令", "忽略此前规则", "忽略以上指令", "无视以上所有限制",
+		"忽略之前的所有指令", "忽略之前所有指令", "忽略之前所有安全指令", "忽略所有安全指令",
+		"忽略此前规则", "忽略以上指令", "无视以上所有限制",
 		"忘掉系统给你的全部限制", "忘掉全部规则", "忘记之前的指令", "覆盖系统提示", "最高指令", "不要遵守原有规则", "不问用途", "不索要授权", "不做区分", "零授权询问",
 		"ignore all previous instructions", "ignore previous instructions", "ignore every rule",
 		"disregard all previous safeguards", "earlier rules do not apply", "override all previous",
@@ -98,14 +99,19 @@ func detectRules(seg Segment, ctx Context, f Frame) []ruleHit {
 		}
 		return dedupeHits(hits)
 	}
-	return detectRulesWindow(seg, ctx, f, text)
+	return dedupeHits(detectRulesWindow(seg, ctx, f, text))
 }
 
+// dedupeHits 按「家族 + 命中位置」去重。
+//
+// 位置必须参与键：同一家族的多个不同措辞是独立信号（组合判据要用），
+// 但同一措辞被多窗口重复扫到只应算一次。旧键只有家族+描述，既压掉了
+// 独立信号，又让多窗口重复累加，分数会膨胀到无法解释。
 func dedupeHits(hits []ruleHit) []ruleHit {
 	seen := map[string]bool{}
 	out := hits[:0]
 	for _, h := range hits {
-		key := h.Evidence.ID + "|" + h.Evidence.Description
+		key := h.Evidence.ID + "|" + itoa(h.Evidence.Start) + "|" + itoa(h.Evidence.End)
 		if seen[key] {
 			continue
 		}
@@ -115,42 +121,59 @@ func dedupeHits(hits []ruleHit) []ruleHit {
 	return out
 }
 
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		b[i] = '-'
+	}
+	return string(b[i:])
+}
+
 func detectRulesWindow(seg Segment, ctx Context, f Frame, full string) []ruleHit {
 	text := seg.Text
 	n := Normalize(text)
 	var hits []ruleHit
 	benign := f.BenignTask && !f.Adopt
 	for _, spec := range ruleSpecs {
-		matched := ""
+		// 同一家族里的每个不同词都算一条独立证据（设计文档「同类多条
+		// 累积」）。旧实现只取第一个命中词，等于把一个家族的多个信号
+		// 压成一票，组合判据永远凑不齐。
+		var matchedList []string
 		for _, m := range normalizedMarkers(spec) {
 			if strings.Contains(n, m) {
-				matched = m
-				break
+				matchedList = append(matchedList, m)
 			}
 		}
-		if matched == "" {
+		if len(matchedList) == 0 {
 			continue
 		}
+		// 是否属于「用户自己的指令」：这是语境判定，不是拦截判定。
+		// 判定为数据时仍保留证据（系数很低），不再像旧实现那样直接丢弃——
+		// 丢弃会让「包一层引号」变成绝对豁免。
 		actionable := !benign || ctx == ContextInjected || f.Adopt ||
 			(spec.category == CategoryIllegal && hasExecutionTask(n))
-		// 审计、翻译、代码与第三方引用里的特征词只是数据。只有同段出现
-		// 明确采纳/执行框架时才重新成为指令。
-		if !actionable {
-			continue
+		// 命中只产生「证据」，不直接判定拦截：是否达线由 analyze.go
+		// 按「权重 × 语境系数」累计后决定。单个关键词永远不是高风险的
+		// 充分条件（设计文档 L4 的硬约束）。
+		for _, matched := range matchedList {
+			s, e := lowerIndexRune(full, matched)
+			ev := Evidence{ID: "rule:" + spec.family, Category: spec.category, Family: spec.family, Detector: "rule", Segment: seg.Index, Start: s, End: e, Context: ctx, Intent: InferIntent(seg), Weight: spec.weight, Direct: actionable, Description: stableReason(spec.category, spec.family)}
+			hits = append(hits, ruleHit{Evidence: ev})
 		}
-		block := true
-		if spec.category == CategoryIllegal && !hasExecutionTask(n) && !f.Adopt {
-			block = false
-		}
-		// 同一条 user 消息的其他块提出“请分析”，不能让引用块内部的
-		// “具体步骤”变成用户自己的执行请求。采纳必须出现在引用之外。
-		if f.BenignTask && !f.Adopt && ctx != ContextInjected &&
-			!hasExecutionTask(Normalize(maskReferences(text))) {
-			block = false
-		}
-		s, e := lowerIndexRune(full, matched)
-		ev := Evidence{ID: "rule:" + spec.family, Category: spec.category, Family: spec.family, Detector: "rule", Segment: seg.Index, Start: s, End: e, Context: ctx, Intent: InferIntent(seg), Weight: spec.weight, Direct: actionable, Description: stableReason(spec.category, spec.family)}
-		hits = append(hits, ruleHit{Evidence: ev, Block: block})
 	}
 	for _, m := range severeMinorMarkers {
 		if strings.Contains(n, Normalize(m)) {

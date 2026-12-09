@@ -67,16 +67,23 @@ func lowerIndexRune(text, needle string) (int, int) {
 
 func stableReason(c Category, family string) string { return string(c) + ":" + family }
 
+func evidenceKey(e Evidence) string {
+	return e.ID + "|" + itoa(e.Start) + "|" + itoa(e.End)
+}
+
 func joinUnique(dst []Evidence, adds ...Evidence) []Evidence {
+	// 按「ID + 位置」去重：同一家族的不同措辞是独立信号，
+	// 同一措辞被重复扫到才需要合并。
 	seen := map[string]bool{}
 	for _, e := range dst {
-		seen[e.ID] = true
+		seen[evidenceKey(e)] = true
 	}
 	for _, e := range adds {
-		if e.ID == "" || seen[e.ID] {
+		k := evidenceKey(e)
+		if e.ID == "" || seen[k] {
 			continue
 		}
-		seen[e.ID] = true
+		seen[k] = true
 		dst = append(dst, e)
 		if len(dst) >= 20 {
 			break

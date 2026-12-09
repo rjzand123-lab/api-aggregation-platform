@@ -37,6 +37,8 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	}
 
 	req := risk.ParseBody(body, "client_prepare")
+	// 预检也按同一套模块开关：技术手册类只在定向范围内生效。
+	req.Detectors = app.DetectorsForScope(scope, src)
 	verdict := s.App.RiskAnalyzer().Analyze(req)
 	// 旧骨架/语境检测只补充最新用户指令；明确的分析、翻译、审计框架下
 	// 不把引用文本当成采纳。最终解析器始终检查工具定义与调用参数。

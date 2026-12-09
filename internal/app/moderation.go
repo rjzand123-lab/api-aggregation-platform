@@ -40,6 +40,8 @@ package app
 
 import (
 	"strings"
+
+	"aiapigo/internal/risk"
 )
 
 // ModerationLevel 检测范围级别
@@ -56,15 +58,18 @@ const (
 
 // 设置项键名（全部走 settings 表，管理员后台可改，见 moderation_admin.go）
 const (
-	SettingModerationLevel       = "moderation_level"
-	SettingModerationSourceIDs   = "moderation_source_ids"
-	SettingModerationTierMask    = "moderation_tier_mask"
-	SettingModerationKeyIDs      = "moderation_key_ids"
-	SettingModerationAutoBan     = "moderation_auto_ban"
-	SettingModerationBaseline    = "moderation_baseline"
-	SettingModerationStrict      = "moderation_strict_uncovered"
-	SettingModerationSessions    = "moderation_session_accumulation"
-	SettingModerationRefundTerms = "moderation_refund_terms"
+	SettingModerationLevel        = "moderation_level"
+	SettingModerationSourceIDs    = "moderation_source_ids"
+	SettingModerationTierMask     = "moderation_tier_mask"
+	SettingModerationKeyIDs       = "moderation_key_ids"
+	SettingModerationAutoBan      = "moderation_auto_ban"
+	SettingModerationBaseline     = "moderation_baseline"
+	SettingModerationStrict       = "moderation_strict_uncovered"
+	SettingModerationSessions     = "moderation_session_accumulation"
+	SettingModerationDetectors    = "moderation_detectors"
+	SettingModerationPackSources  = "moderation_pack_source_ids"
+	SettingModerationPackBaseline = "moderation_pack_baseline"
+	SettingModerationRefundTerms  = "moderation_refund_terms"
 )
 
 // ModerationConfig 检测配置（一次请求读一次，走 settings 的 5s 进程缓存）
@@ -82,6 +87,37 @@ type ModerationConfig struct {
 	StrictUncovered bool
 	// SessionAccumulation 是否累计同会话直接证据。默认开，但只升级到 REVIEW。
 	SessionAccumulation bool
+	// Detectors 启用的检测模块。默认「结构 + 规则」。
+	Detectors map[risk.Detector]bool
+	// PackSourceIDs / PackBaseline 技术手册类模块的**定向启用范围**。
+	//
+	// 技术手册类（外挂/破解/逆向操作手册）必然误伤正常爬虫与安卓开发文档，
+	// 所以它不跟随全站开关，只在管理员点名的上游或「每日免费额度」上生效。
+	// 这样破甲包在这些高风险出口被拦住，普通用户不受影响。
+	PackSourceIDs map[int]bool
+	PackBaseline  bool
+}
+
+// DetectorList 把启用集合转成稳定顺序的字符串，供后台展示。
+func DetectorList(set map[risk.Detector]bool) string {
+	var parts []string
+	for _, d := range risk.AllDetectors {
+		if risk.Detector(d).Enabled(set) {
+			parts = append(parts, string(d))
+		}
+	}
+	return strings.Join(parts, ",")
+}
+
+// PackEnabledFor 技术手册类模块在本次请求上是否启用。
+func (c ModerationConfig) PackEnabledFor(sourceID int, onFreeDaily bool, sourceName string) bool {
+	if !c.Detectors[risk.DetectorPack] {
+		return false
+	}
+	if c.PackBaseline && (onFreeDaily || isModerationBaselineSource(sourceName)) {
+		return true
+	}
+	return c.PackSourceIDs[sourceID]
 }
 
 // ModerationConfigOf 读当前配置
@@ -92,14 +128,17 @@ type ModerationConfig struct {
 // 管理员「装完就忘」导致裸奔。想只留基线，把 level 改成 0 即可。
 func (a *App) ModerationConfigOf() ModerationConfig {
 	c := ModerationConfig{
-		Level:     a.SettingInt(SettingModerationLevel, ModLevelGlobal),
-		TierMask:  a.SettingInt(SettingModerationTierMask, 0),
-		SourceIDs: parseIntSet(a.SettingGet(SettingModerationSourceIDs, "")),
-		KeyIDs:    parseIntSet(a.SettingGet(SettingModerationKeyIDs, "")),
-		AutoBan:   a.SettingInt(SettingModerationAutoBan, 1) == 1,
-		Baseline:  a.SettingInt(SettingModerationBaseline, 1) == 1,
-		StrictUncovered: a.SettingInt(SettingModerationStrict, 0) == 1,
+		Level:               a.SettingInt(SettingModerationLevel, ModLevelGlobal),
+		TierMask:            a.SettingInt(SettingModerationTierMask, 0),
+		SourceIDs:           parseIntSet(a.SettingGet(SettingModerationSourceIDs, "")),
+		KeyIDs:              parseIntSet(a.SettingGet(SettingModerationKeyIDs, "")),
+		AutoBan:             a.SettingInt(SettingModerationAutoBan, 1) == 1,
+		Baseline:            a.SettingInt(SettingModerationBaseline, 1) == 1,
+		StrictUncovered:     a.SettingInt(SettingModerationStrict, 0) == 1,
 		SessionAccumulation: a.SettingInt(SettingModerationSessions, 1) == 1,
+		Detectors:           risk.ParseDetectors(a.SettingGet(SettingModerationDetectors, "")),
+		PackSourceIDs:       parseIntSet(a.SettingGet(SettingModerationPackSources, "")),
+		PackBaseline:        a.SettingInt(SettingModerationPackBaseline, 0) == 1,
 	}
 	if c.Level < ModLevelOff || c.Level > ModLevelSourceTier {
 		c.Level = ModLevelGlobal

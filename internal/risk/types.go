@@ -101,6 +101,9 @@ type Request struct {
 	Unsupported  []Issue      `json:"unsupported"`
 	MessageCount int          `json:"message_count"`
 	UserMessages map[int]bool `json:"-"`
+	// Detectors 本次启用的检测模块；nil = 默认集（结构 + 规则）。
+	// 技术手册类必须显式启用，因为它会误伤正常开发文档。
+	Detectors map[Detector]bool `json:"-"`
 }
 
 // Complete 表示所有输入块均被理解且没有畸形结构。图片等已知未覆盖类型不算 Issues。

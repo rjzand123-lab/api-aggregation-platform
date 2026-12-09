@@ -119,6 +119,11 @@ func (a *App) RiskAssess(ctx context.Context, src, sk map[string]any, body map[s
 	}
 
 	req := riskParseFinal(body, payload, protocol)
+	// 技术手册类模块按**实际源**定向启用：它必然误伤正常开发文档，
+	// 只允许在管理员点名的上游或每日免费额度上生效。
+	if hasScope {
+		req.Detectors = detectorSetFor(scope, src, sk)
+	}
 	v := a.RiskAnalyzer().Analyze(req)
 	if hasScope && scope.Cfg.StrictUncovered && (v.ParseIssues > 0 || v.Unsupported > 0) {
 		v.Action = risk.ActionBlock
@@ -138,6 +143,27 @@ func (a *App) RiskAssess(ctx context.Context, src, sk map[string]any, body map[s
 		flight.mu.Unlock()
 	}
 	return &v
+}
+
+// DetectorsForScope 供 HTTP 入口在选源后计算模块集合（尚未拿到具体密钥）。
+func DetectorsForScope(scope RiskScope, src map[string]any) map[risk.Detector]bool {
+	return detectorSetFor(scope, src, nil)
+}
+
+// detectorSetFor 计算本次请求真正启用的模块集合。
+func detectorSetFor(scope RiskScope, src, sk map[string]any) map[risk.Detector]bool {
+	out := map[risk.Detector]bool{}
+	for d, on := range scope.Cfg.Detectors {
+		if on {
+			out[d] = true
+		}
+	}
+	if scope.Cfg.PackEnabledFor(intOf(src, "id"), scope.OnFreeDaily, strOf(src, "name")) {
+		out[risk.DetectorPack] = true
+	} else {
+		delete(out, risk.DetectorPack)
+	}
+	return out
 }
 
 // riskCacheKey 以实际载荷优先做哈希；没有载荷时才退回 map 序列化。

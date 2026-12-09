@@ -84,14 +84,17 @@ func (s *Server) adminModeration(w http.ResponseWriter, r *http.Request, route s
 func (s *Server) moderationSettings(w http.ResponseWriter) {
 	cfg := s.App.ModerationConfigOf()
 	apiOK(w, map[string]any{
-		"level":      cfg.Level,
-		"source_ids": idList(cfg.SourceIDs),
-		"tier_mask":  cfg.TierMask,
-		"key_ids":    idList(cfg.KeyIDs),
-		"auto_ban":   app.BoolInt(cfg.AutoBan),
-		"baseline":   app.BoolInt(cfg.Baseline),
+		"level":                cfg.Level,
+		"source_ids":           idList(cfg.SourceIDs),
+		"tier_mask":            cfg.TierMask,
+		"key_ids":              idList(cfg.KeyIDs),
+		"auto_ban":             app.BoolInt(cfg.AutoBan),
+		"baseline":             app.BoolInt(cfg.Baseline),
 		"strict_uncovered":     app.BoolInt(cfg.StrictUncovered),
 		"session_accumulation": app.BoolInt(cfg.SessionAccumulation),
+		"detectors":            app.DetectorList(cfg.Detectors),
+		"pack_source_ids":      idList(cfg.PackSourceIDs),
+		"pack_baseline":        app.BoolInt(cfg.PackBaseline),
 		// 规则条数：管理员据此判断「到底在查什么」，不用去翻代码
 		"rule_count": app.ModerationRuleCount(),
 		// 违规封禁的退款违约金比例（政策 A：未用余额扣 20% 后退回）
@@ -141,6 +144,13 @@ func (s *Server) moderationSet(w http.ResponseWriter, r *http.Request) {
 	// 看不出实际生效的是哪一档。
 	pending[app.SettingModerationStrict] = app.Itoa(app.BoolInt(app.BoolToIntVal(body["strict_uncovered"]) == 1))
 	pending[app.SettingModerationSessions] = app.Itoa(app.BoolInt(app.BoolToIntVal(body["session_accumulation"]) == 1))
+	// 检测模块：structure（取消审查口径）/ rule（关键词规则）/ pack（技术手册类）。
+	// 缺省只开前两个；pack 必须显式点名，因为它会误伤正常开发文档。
+	if det := strOf(body, "detectors"); det != "" {
+		pending[app.SettingModerationDetectors] = det
+	}
+	pending[app.SettingModerationPackSources] = normalizeIDCSV(strOf(body, "pack_source_ids"))
+	pending[app.SettingModerationPackBaseline] = app.Itoa(app.BoolInt(app.BoolToIntVal(body["pack_baseline"]) == 1))
 	// 违约金比例：钳在 0~30。上限 30 是硬约束——超过这个量级就落入
 	// 《民法典》第 585 条「过分高于损失」的高风险区（见 refund_violation.go）。
 	if v, ok := toIntOK(body["refund_violation_pct"]); ok {
