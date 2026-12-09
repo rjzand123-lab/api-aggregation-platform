@@ -106,6 +106,22 @@ func (a *App) createBalancePaidOrder(userID, amountFen int, subject, productID s
 		}
 		return nil, err
 	}
+	// 返回**从库里读回来的**那一单，而不是上面那个内存对象（2026-12-09 修）
+	//
+	// 内存里的 order 只填了写库用的字段，快照（product_kind / snap_*）没有
+	// 赋值，因此 HasSnapshot 恒为 false。发货侧据「有没有快照」判断这单是
+	// 额度包还是充值：自定义额度包**没有商品行**，货全在快照里，判成
+	// 「没有商品」就会走充值兜底——把刚扣掉的钱原样充回余额。
+	//
+	// 失败形态极隐蔽：不报错、订单标 PAID、余额也确实变了（变回原样），
+	// 只有用户知道自己没拿到额度包。
+	//
+	// 不在这里手工补 HasSnapshot 等字段：那等于把「列 → 结构体」的读逻辑
+	// 抄第二份，加列时必然漂移。读一次库的代价可以忽略，且保证发货依据
+	// 就是落库事实。
+	if saved, rerr := a.PayOrderByNo(order.OutTradeNo); rerr == nil && saved != nil {
+		return saved, nil
+	}
 	return order, nil
 }
 
