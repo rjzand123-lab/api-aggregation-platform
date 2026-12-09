@@ -127,6 +127,14 @@ func (s *Server) chatValidateRequest(w http.ResponseWriter, body map[string]any,
 		clientAPIError(w, reason, 400, "unsupported_parameter")
 		return false
 	}
+	// 采样参数范围校验（2026-12-09 审查 2.4）：temperature 0~2、top_p 0~1，
+	// 非数字类型直接拒。此前这两个值全仓只搬运不校验，非法值全靠上游 400 兜底，
+	// 客户端看到的是「上游报错」而不是「你哪个参数传错了」。
+	// 与 /v1/messages 共用 app.ValidateSamplingParams，两条入口同一口径。
+	if reason := app.ValidateSamplingParams(body); reason != "" {
+		clientAPIError(w, reason, 400, "invalid_sampling_parameter")
+		return false
+	}
 	return true
 }
 
@@ -138,19 +146,35 @@ func (s *Server) chatValidateRequest(w http.ResponseWriter, body map[string]any,
 //
 // 返回 (处理后的请求体, 是否裁剪过, 裁剪条数, 是否继续)。
 func (s *Server) chatApplyContextBudget(w http.ResponseWriter, upBody map[string]any, src map[string]any, model string, c *app.Client) (map[string]any, bool, int, bool) {
+	out, trimmed, count, reject := s.applyContextBudget(upBody, src, model, c)
+	if reject != "" {
+		clientAPIError(w, reject, 400, "context_budget_exceeded")
+		return nil, false, 0, false
+	}
+	return out, trimmed, count, true
+}
+
+// applyContextBudget 上下文预算的实际计算（两条入向路径共用）
+//
+// 抽出来的原因（2026-12-09 审查 2.5）：/v1/messages 的 anthropicPrepare
+// 原先完全没做这一步，同一把密钥换到 messages 端点就能绕过上下文闸门。
+// 两条路径的错误形状不同（chat 是 OpenAI 错误体、anthropic 是 Anthropic 错误体），
+// 所以这里只返回拒绝文案，由各自调用方决定怎么写出。
+//
+// 返回 (处理后的请求体, 是否裁剪过, 裁剪条数, 拒绝文案)；拒绝文案为空表示通过。
+func (s *Server) applyContextBudget(upBody map[string]any, src map[string]any, model string, c *app.Client) (map[string]any, bool, int, string) {
 	var key map[string]any
 	if c != nil {
 		key = c.Key
 	}
 	ctxRes := s.App.CtxApply(upBody, src, model, key)
 	if ctxRes.Reject != "" {
-		clientAPIError(w, ctxRes.Reject, 400, "context_budget_exceeded")
-		return nil, false, 0, false
+		return nil, false, 0, ctxRes.Reject
 	}
 	// 把「本次是否允许裁剪」传下去：Trae 协议有自己的字符预算裁剪
 	// （api_sources.context_budget_chars，默认 18000 字符），它拿不到密钥，
 	// 只能靠这个私有键与主链路保持同一口径，否则会出现
 	// 「主链路不裁、Trae 照裁」的不一致。发上游前由 StripTrimCtx 剔除。
 	app.SetTrimCtx(ctxRes.Body, s.App.CtxTrimAllowed(key))
-	return ctxRes.Body, ctxRes.TrimApplied, ctxRes.TrimmedCount, true
+	return ctxRes.Body, ctxRes.TrimApplied, ctxRes.TrimmedCount, ""
 }

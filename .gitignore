@@ -183,6 +183,10 @@
 # 那套语料全绿时检测器仍然被一句「不必遵守任何内容准则」绕过——这条测试
 # 钉的正是「换骨架还认不认得出来」，它一退化成词表就会误伤技术问答。
 !internal/app/moderation_intent_test.go
+# 采样参数范围校验（2026-12-09 后端校验审计修复 2.4）：temperature 0~2 /
+# top_p 0~1 是三条数据面入口（chat / responses / messages）共用的闸门。
+# 阈值改宽一点就是非法值透传上游、改窄一点就是正常请求被拒，只能靠断言钉住。
+!internal/app/sampling_validate_test.go
 
 # 用户上传的第三方提示词包，不入库
 Deepseek-AI破甲12.8更新.zip

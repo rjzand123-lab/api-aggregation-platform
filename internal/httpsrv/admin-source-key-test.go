@@ -78,6 +78,13 @@ func (s *Server) testSourceRecord(body map[string]any, sid int) (map[string]any,
 		if strings.TrimSpace(strOf(src, "base_url")) == "" {
 			return nil, nil, "该源还没有填写请求地址（base_url）"
 		}
+		// SSRF 白名单（2026-12-09 审计修复 #9）：未保存的源同样是「用户可控的
+		// base_url」，只判空就直接发真实 HTTP 请求会绕过保存路径的 UrlGuardError，
+		// 管理员可用它探测内网。口径与保存路径 internal/app/sourcemanage_normalize.go:92
+		// 完全一致——同一地址在「保存」被拒，在「测试」也必须被拒。
+		if msg := app.UrlGuardError(strOf(src, "base_url"), "源地址"); msg != "" {
+			return nil, nil, msg
+		}
 		// 内存态源的 id 可能为 0：TestSourceKey 只用它取费率与日志归属，
 		// 0 表示「无费率」，不影响请求本身。
 		return src, nil, ""

@@ -265,14 +265,20 @@ func TestGrantFormHasKindSelect(t *testing.T) {
 // 用测试钉住，避免以后有人「顺手」把售罄商品过滤掉。
 //
 // 2026-12-04：渲染从 user-wallet-shop.js 迁到 user-shop.js（独立购买页）。
+//
+// 2026-12-09：卡片渲染在 2026-12-08 已拆到 user-shop-card.js（user-shop.js
+// 只剩页面骨架与分组，见其文件头注释），断言却还在查 user-shop.js——它一直
+// 红着没人管，与「已售罄」这个需求本身是否满足无关。这里改为查真正渲染卡片
+// 的那个文件，断言语义不变。
 func TestShopSellsOutUI(t *testing.T) {
-	shop := readAsset(t, "static/js/user-shop.js")
-	if !strings.Contains(shop, "已售罄") {
+	card := readAsset(t, "static/js/user-shop-card.js")
+	if !strings.Contains(card, "已售罄") {
 		t.Fatal("购买卡片缺少「已售罄」文案")
 	}
-	if !strings.Contains(shop, "disabled") {
+	if !strings.Contains(card, "disabled") {
 		t.Fatal("售罄按钮必须是 disabled（置灰），不能消失")
 	}
+	shop := readAsset(t, "static/js/user-shop.js")
 	// 页面主控必须调用 products_public，且不因 stock=0 过滤（后端会返回它们）
 	page := readAsset(t, "static/js/user-shop-page.js")
 	if !strings.Contains(page, "products_public") {

@@ -111,9 +111,17 @@ $('btn-install').addEventListener('click', async () => {
       '</ul>';
 
     if (d.admin_created) {
-      html += '<p class="sub" style="margin:14px 0 0">管理员账号：<b>' + esc(d.admin_user) + '</b></p>' +
-              '<p class="sub" style="margin:6px 0 0">初始密码（<b>只显示这一次</b>，请立即保存）：</p>' +
-              '<code class="k">' + esc(d.admin_password) + '</code>';
+      /* 初始密码不再随响应返回（2026-12-09 安全修复）：该接口匿名可达，
+         明文密码走网络会让「先到者即拿到管理员」。现在与 CLI 安装一致，
+         密码只写进服务器上的 0600 一次性文件，页面只告诉用户去哪儿取。 */
+      html += '<p class="sub" style="margin:14px 0 0">管理员账号：<b>' + esc(d.admin_user) + '</b></p>';
+      if (d.admin_password_file) {
+        html += '<p class="sub" style="margin:6px 0 0">初始密码已写入服务器文件（<b>权限 0600，只含该密码</b>）：</p>' +
+                '<code class="k">' + esc(d.admin_password_file) + '</code>' +
+                '<p class="sub" style="margin:6px 0 0">请在服务器上查看该文件，登录后立即在「系统设置 → 修改我的密码」改掉，并删除该文件。</p>';
+      } else {
+        html += '<p class="sub" style="margin:6px 0 0">初始密码写入文件失败。请用命令行 <b>aiapigo -maintenance hash-password</b> 生成哈希后更新 admins 表重置。</p>';
+      }
     } else {
       html += '<p class="sub" style="margin:14px 0 0">管理员已存在，未改动。</p>';
     }

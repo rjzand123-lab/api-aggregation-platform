@@ -93,11 +93,24 @@ func (s *Server) adminRedeemRedeemCreate(w http.ResponseWriter, r *http.Request)
 		apiErr(w, "金额必须大于 0", 400)
 		return
 	}
+	// 上限 50000 元：与自助充值的 ValidatePayAmount（1 ~ 50000 元）同一口径，
+	// 否则一次可生成 100 张面额任意大的卡密，兑换即凭空入账。
+	if amount > 50000 {
+		apiErr(w, "金额不能超过 50000 元", 400)
+		return
+	}
 	count := app.MaxInt(1, appInt(body, "count"))
 	if count > 100 {
 		count = 100
 	}
-	kind := appInt(body, "kind") // 1=赠送额度 0=充值额度
+	// 1=赠送额度 0=充值额度。
+	// 必须白名单：下游 redeem_part2.go 只按 kind==1 二分，其余任意整数
+	// （7、-3 之类）都会被当成「充值额度」入账，与管理员预期相反。
+	kind := appInt(body, "kind")
+	if kind != 0 && kind != 1 {
+		apiErr(w, "卡密类型只能是 0（充值额度）或 1（赠送额度）", 400)
+		return
+	}
 	// 赠送金额有效期（仅 kind=1 有意义）
 	//
 	// 入参两种写法：

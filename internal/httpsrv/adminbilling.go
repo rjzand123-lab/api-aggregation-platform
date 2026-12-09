@@ -45,6 +45,11 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 		if amount < 0 {
 			amount = -amount // 统一按金额绝对值处理，方向由 action 决定
 		}
+		// 绝对值上限 100 万元：这是人工调账，不是批量入账，超出必然是手滑或脚本出错。
+		if amount > 1000000 {
+			apiErr(w, "调整金额不能超过 1000000 元", 400)
+			return
+		}
 		remark := strOf(body, "remark")
 
 		// action 决定这笔钱进哪个口袋：
@@ -65,7 +70,15 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 			// 全部计入普通余额：grantPart 保持 0
 		case "grant":
 			grantPart = amount
+			// 有效期夹到 0~3650：负数会被 grantbatch 解释成「永久」，
+			// 超大天数只会写出无意义日期（与额度包 / 商品同一口径）。
 			expireDays = appInt(body, "expire_days")
+			if expireDays < 0 {
+				expireDays = 0
+			}
+			if expireDays > 3650 {
+				expireDays = 3650
+			}
 		case "reduce":
 			delta = -amount
 		default:
@@ -75,7 +88,13 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 
 		operator := sess.Name
 		before := s.App.UserBalance(uid)
-		s.App.BalanceAdjustPart(uid, delta, grantPart, expireDays, remark, operator)
+		// 入账失败必须让管理员看到失败：此前丢弃返回值，用户不存在/写库失败
+		// 也回 ok:true，管理员以为调账成功。
+		if err := s.App.BalanceAdjustPart(uid, delta, grantPart, expireDays, remark, operator); err != nil {
+			logErr("balance_adjust", r, "调整余额失败", err)
+			apiErr(w, "调整余额失败", 500)
+			return
+		}
 		after := s.App.UserBalance(uid)
 		apiOK(w, map[string]any{
 			"balance": after,

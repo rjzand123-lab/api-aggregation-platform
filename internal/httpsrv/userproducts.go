@@ -44,27 +44,39 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 		}
 	}
 	out := map[string]any{
-		"id":                 p.ID,
-		"name":               p.Name,
-		"kind":               p.Kind,
-		"channel":            channel,
-		"billing":            billing,
-		"price_fen":          p.PriceFen,
-		"pay_fen":            payFen,
-		"stock":              p.Stock,
-		"sold":               p.Sold,
-		"expire_days":        p.ExpireDays,
-		"tier_mask":          p.TierMask,
-		"token_limit":        p.TokenLimit,
-		"unit_price":         unit,
-		"payg_unit_price":    paygUnit,
-		"save_percent":       savePct,
+		"id":              p.ID,
+		"name":            p.Name,
+		"kind":            p.Kind,
+		"channel":         channel,
+		"billing":         billing,
+		"price_fen":       p.PriceFen,
+		"pay_fen":         payFen,
+		"stock":           p.Stock,
+		"sold":            p.Sold,
+		"expire_days":     p.ExpireDays,
+		"tier_mask":       p.TierMask,
+		"token_limit":     p.TokenLimit,
+		"unit_price":      unit,
+		"payg_unit_price": paygUnit,
+		"save_percent":    savePct,
 		// 2026-12-06：口径重定后 token_limit 就是原始 token（见 productquote.go
 		// 的 PlanBaseUnit 推导），不再乘换算倍数。旧写法会重复放大 6.14 倍，
 		// 让用户看到「约合 4 亿 token」而实际只有 6588 万。
 		"raw_token_estimate": p.TokenLimit,
-		"remark":             p.Remark,
-		"sold_out":           p.Stock <= 0,
+		// 2026-12-09 用户端校验审查 #49：**不再下发 p.Remark**。
+		// 备注是管理员写给自己看的经营信息（渠道类型、采购价、包倍率），
+		// 文件头第 7-8 行早就写明「不返回后台备注」，实现却原样下发了。
+		//
+		// 但 remark 不能简单删掉：已上线的前端仍读它判断版本（
+		// user-shop-quota.js 的 isBalanced 用 /峰谷各半版/ 匹配 remark，
+		// user-shop-card.js 拿 remark 当卡片说明）。所以下发的是
+		// **只有版本标记本身**的字段（app.PlanVersionMark），
+		// 渠道/倍率这类内部信息不再出库；版本标签照常显示。
+		"remark": app.PlanVersionMark(&p),
+		// 新字段：版本标记（"50"=均衡版 / "100"=全峰版），供前端改用
+		// 结构化字段判断，不必再对 remark 做子串匹配。
+		"plan_version": app.PlanVersionOf(&p),
+		"sold_out":     p.Stock <= 0,
 	}
 	// 分项额度（2026-12-06）：产品规则总纲 4.1 硬性要求「每个包必须分项
 	// 列示额度，不得混成一个综合 token 数字」。

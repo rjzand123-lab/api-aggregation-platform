@@ -118,36 +118,23 @@ func (s *Server) moderationSet(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "level 必须是 0~3", 400)
 		return
 	}
-	save := func(key, val string) bool {
-		if err := s.App.SettingPut(key, val); err != nil {
-			apiErr(w, "保存失败", 500)
-			return false
-		}
-		return true
-	}
-	if !save(app.SettingModerationLevel, app.Itoa(level)) {
-		return
-	}
-	if !save(app.SettingModerationSourceIDs, normalizeIDCSV(strOf(body, "source_ids"))) {
-		return
-	}
-	if !save(app.SettingModerationKeyIDs, normalizeIDCSV(strOf(body, "key_ids"))) {
-		return
+	// 两轮写入（2026-12-09 审计修复 #23，参照 adminrpmsettings.go:78-107）：
+	// 改前是「校验一个写一个」——level 先落库，后面 tier_mask / 违约金比例
+	// 校验失败时接口回 400，但前面的键**已经写进库了**，配置处于半生效状态。
+	// 现在第一轮只校验并把待写值暂存，全部通过后才统一落库。
+	pending := map[string]string{
+		app.SettingModerationLevel:     app.Itoa(level),
+		app.SettingModerationSourceIDs: normalizeIDCSV(strOf(body, "source_ids")),
+		app.SettingModerationKeyIDs:    normalizeIDCSV(strOf(body, "key_ids")),
+		app.SettingModerationAutoBan:   app.Itoa(app.BoolInt(app.BoolToIntVal(body["auto_ban"]) == 1)),
+		app.SettingModerationBaseline:  app.Itoa(app.BoolInt(app.BoolToIntVal(body["baseline"]) == 1)),
 	}
 	tierMask, _ := toIntOK(body["tier_mask"])
 	if tierMask < 0 || tierMask > 15 {
 		apiErr(w, "tier_mask 必须是 0~15", 400)
 		return
 	}
-	if !save(app.SettingModerationTierMask, app.Itoa(tierMask)) {
-		return
-	}
-	if !save(app.SettingModerationAutoBan, app.Itoa(app.BoolInt(app.BoolToIntVal(body["auto_ban"]) == 1))) {
-		return
-	}
-	if !save(app.SettingModerationBaseline, app.Itoa(app.BoolInt(app.BoolToIntVal(body["baseline"]) == 1))) {
-		return
-	}
+	pending[app.SettingModerationTierMask] = app.Itoa(tierMask)
 	// 违约金比例：钳在 0~30。上限 30 是硬约束——超过这个量级就落入
 	// 《民法典》第 585 条「过分高于损失」的高风险区（见 refund_violation.go）。
 	if v, ok := toIntOK(body["refund_violation_pct"]); ok {
@@ -155,7 +142,12 @@ func (s *Server) moderationSet(w http.ResponseWriter, r *http.Request) {
 			apiErr(w, "违约金比例必须在 0~30 之间", 400)
 			return
 		}
-		if !save(app.SettingRefundViolationPct, app.Itoa(v)) {
+		pending[app.SettingRefundViolationPct] = app.Itoa(v)
+	}
+	for key, val := range pending {
+		if err := s.App.SettingPut(key, val); err != nil {
+			// 收敛错误原文（可能含库名/表名），只回可操作的一句
+			serverErr(w, r, "admin_moderation_set", "保存失败，请稍后重试", err)
 			return
 		}
 	}

@@ -3,6 +3,7 @@ package httpsrv
 
 import (
 	"aiapigo/internal/app"
+	"aiapigo/internal/mydb"
 	"log"
 	"net/http"
 	"strings"
@@ -57,15 +58,42 @@ func (s *Server) adminUsersUserBatch(w http.ResponseWriter, r *http.Request) {
 		case "delete":
 			// 级联：先删该用户的密钥与源（含源的密钥），再删用户。
 			// 顺序不能反：删了用户就查不到他有哪些源了。
-			if rows, e := s.App.DB.Query("SELECT id FROM api_sources WHERE user_id = ?", uid); e == nil {
-				for _, row := range rows {
-					sid := intOfAny(row, "id")
-					s.App.DB.Exec("DELETE FROM source_keys WHERE source_id = ?", sid)
+			//
+			// 全部放在**一个事务**里：任一步失败整体回滚，不留「用户删了、
+			// 密钥还在」的孤儿行——残留密钥仍然能通过鉴权，那才是最危险的。
+			// redeem_codes.used_by 置 NULL 而不是删卡密：卡密是收过钱的凭证，
+			// 账要永久留着，只解除与已删用户的关联。
+			var userAffected int64
+			if e := s.App.DB.Tx(func(tx *mydb.Tx) error {
+				rows, e2 := tx.Query("SELECT id FROM api_sources WHERE user_id = ?", uid)
+				if e2 != nil {
+					return e2
 				}
-			}
-			s.App.DB.Exec("DELETE FROM api_sources WHERE user_id = ?", uid)
-			s.App.DB.Exec("DELETE FROM client_keys WHERE user_id = ?", uid)
-			if affected, _, e := s.App.DB.Exec("DELETE FROM users WHERE id = ?", uid); e == nil && affected > 0 {
+				for _, row := range rows {
+					if _, _, e3 := tx.Exec(
+						"DELETE FROM source_keys WHERE source_id = ?", intOfAny(row, "id")); e3 != nil {
+						return e3
+					}
+				}
+				for _, q := range []string{
+					"DELETE FROM api_sources WHERE user_id = ?",
+					"DELETE FROM client_keys WHERE user_id = ?",
+					"DELETE FROM user_extra_grant_batches WHERE user_id = ?",
+					"DELETE FROM user_tier_plans WHERE user_id = ?",
+					"DELETE FROM user_grant_batches WHERE user_id = ?",
+					"DELETE FROM balance_logs WHERE user_id = ?",
+					"UPDATE redeem_codes SET used_by = NULL WHERE used_by = ?",
+				} {
+					if _, _, e3 := tx.Exec(q, uid); e3 != nil {
+						return e3
+					}
+				}
+				var e4 error
+				if userAffected, _, e4 = tx.Exec("DELETE FROM users WHERE id = ?", uid); e4 != nil {
+					return e4
+				}
+				return nil
+			}); e == nil && userAffected > 0 {
 				done++
 			}
 		}

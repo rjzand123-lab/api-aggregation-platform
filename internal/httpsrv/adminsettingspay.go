@@ -77,11 +77,17 @@ func (s *Server) adminSettingsPaySet(w http.ResponseWriter, r *http.Request) {
 
 	if v, ok := body["pay_notify_base"]; ok && v != nil {
 		base := strings.TrimRight(strings.TrimSpace(strOf(body, "pay_notify_base")), "/")
-		// 回调地址必须公网可达，且平台只接受 http/https；
-		// 这里提前拦掉内网/相对路径，避免下单时才被平台拒单（错误信息更绕）
-		if base != "" && !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
-			apiErr(w, "回调地址必须以 http:// 或 https:// 开头", 400)
-			return
+		// 回调地址必须公网可达，且平台只接受 http/https。
+		//
+		// **2026-12-09 审计修复 #19**：原注释宣称「提前拦掉内网」，实际只判了
+		// 前缀——http://127.0.0.1:xxxx 照样能存。现在真正走 UrlGuardError
+		// （协议/端口白名单 + 内网与保留地址判定，见 internal/app/urlguard.go:44），
+		// 与源地址保存路径同一份实现，不再维护第二套口径。
+		if base != "" {
+			if msg := app.UrlGuardError(base, "回调地址"); msg != "" {
+				apiErr(w, msg, 400)
+				return
+			}
 		}
 		if err := s.App.SettingPut("pay_notify_base", base); err != nil {
 			apiErr(w, "保存失败", 500)

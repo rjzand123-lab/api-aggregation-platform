@@ -48,10 +48,31 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 			s.App.DB.Exec("UPDATE api_sources SET tier = ? WHERE id = ?", t, res.ID)
 		}
 		if v, ok := body["thinking_mode"]; ok {
-			s.App.DB.Exec("UPDATE api_sources SET thinking_mode = ? WHERE id = ?", intOfAny(map[string]any{"v": v}, "v"), res.ID)
+			// 思考形态白名单（2026-12-09 审计修复 #4）：
+			// 取值只有 app.ThinkingModeAuto(0) / On(1) / Off(2)，
+			// 见 internal/app/prepare_thinking.go:16-18。
+			// 越界值夹成 0（自动）——与上面 tier 的处理同口径：不拒绝保存，
+			// 但不让脏值进库（effectiveThinkingMode 只认 1/2，其它一律按自动，
+			// 写进去的 7 与 0 行为一致，夹紧是为了让库里读到的值可解释）。
+			tm := intOfAny(map[string]any{"v": v}, "v")
+			if tm < app.ThinkingModeAuto || tm > app.ThinkingModeOff {
+				tm = app.ThinkingModeAuto
+			}
+			s.App.DB.Exec("UPDATE api_sources SET thinking_mode = ? WHERE id = ?", tm, res.ID)
 		}
 		if v, ok := body["context_budget_chars"]; ok {
-			s.App.DB.Exec("UPDATE api_sources SET context_budget_chars = ? WHERE id = ?", intOfAny(map[string]any{"v": v}, "v"), res.ID)
+			// 上下文预算（字符数）夹到 0~2000000（2026-12-09 审计修复 #4）：
+			// 负数会让上下文预算判定出现「必然超限」或「永不裁剪」的极端分支
+			// （消费方 internal/app/trae_part4.go:35、trimctx.go），
+			// 上限 200 万字符已远超任何真实模型窗口，再大只会被静默截断。
+			cb := intOfAny(map[string]any{"v": v}, "v")
+			if cb < 0 {
+				cb = 0
+			}
+			if cb > 2000000 {
+				cb = 2000000
+			}
+			s.App.DB.Exec("UPDATE api_sources SET context_budget_chars = ? WHERE id = ?", cb, res.ID)
 		}
 		// 额度耗尽识别与刷新时刻（第2条）：
 		// 空串表示「用内置默认」，必须原样写入空串而不是跳过——

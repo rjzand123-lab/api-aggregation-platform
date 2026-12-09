@@ -79,12 +79,12 @@ func (s *Server) adminPrices(w http.ResponseWriter, r *http.Request, route strin
 		input := floatOfAny(body["input_price"])
 		output := floatOfAny(body["output_price"])
 		cached := floatOfAny(body["cached_price"])
-		// 录入校验：0 ~ 100000（元/百万 token）
-		for _, v := range []float64{input, output, cached} {
-			if v < 0 || v > 100000 {
-				apiErr(w, "单价必须在 0 ~ 100000 之间（元/百万 token）", 400)
-				return
-			}
+		// 录入校验：六项全部走 app.ValidatePriceInput（与 price_group_save 同一份）。
+		// 早期这里只校验三项主价，谷价三项经 nullableFloatAny 原样入库，
+		// 负单价会被 billing_part2 直接用于空闲时段计费 → 计费金额为负。
+		if msg := app.ValidatePriceInput(body); msg != "" {
+			apiErr(w, msg, 400)
+			return
 		}
 		var sourceID any
 		if sid := appInt(body, "source_id"); sid > 0 {

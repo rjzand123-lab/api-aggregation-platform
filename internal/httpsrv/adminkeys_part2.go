@@ -49,6 +49,12 @@ func (s *Server) adminKeyBatch(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "请选择密钥", 400)
 		return
 	}
+	// 与 user_batch 同一上限（200）：没有上限时一条请求可以删光全库密钥，
+	// 且 IN 占位符会随 ids 长度无限膨胀。
+	if len(ids) > 200 {
+		apiErr(w, "一次最多操作 200 个密钥", 400)
+		return
+	}
 	// 数组全参数化 IN 占位符，杜绝注入
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
 	args := make([]any, 0, len(ids))

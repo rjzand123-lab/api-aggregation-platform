@@ -78,11 +78,22 @@ func (s *Server) userPayRepay(w http.ResponseWriter, r *http.Request, uid int) {
 		return
 	}
 
+	// 限速（2026-12-09 用户端校验审查 #34）：续付会关旧单、归还库存、再打
+	// 一次支付平台下单，此前**完全没有限速**，脚本可以反复关单建单刷库存、
+	// 也能把平台下单接口当免费通道。与 pay_create 共用同一个 action 名，
+	// 两个入口共用同一份 IP 计数（同一件事的两个按钮，分开计数等于给一倍额度）。
+	ip := clientIP(r)
+	if s.throttleLocked("pay_create", ip) {
+		apiErr(w, "下单过于频繁，请稍后再试", 429)
+		return
+	}
+
 	// 先关旧单并归还库存，再建新单。
 	//
 	// 顺序不能反：若先建新单再关旧单，中间那一刻同一件商品被两笔单各占
 	// 一份库存，库存紧张时会直接建单失败（明明只有一个人要买）。
 	if err := s.App.ClosePayOrderForRepay(old.OutTradeNo); err != nil {
+		s.throttleFail("pay_create", ip)
 		apiErr(w, "关闭原订单失败，请稍后重试", 500)
 		return
 	}
@@ -104,6 +115,7 @@ func (s *Server) userPayRepay(w http.ResponseWriter, r *http.Request, uid int) {
 	if err != nil {
 		// 复用下单接口的错误收敛：只有「写给用户看」的固定句子才回原文，
 		// 其余（平台/网络错误）一律笼统化，避免把内部细节交给前端
+		s.throttleFail("pay_create", ip)
 		msg, ok := payUserMessage(err)
 		if !ok {
 			msg = "下单失败，请稍后重试"

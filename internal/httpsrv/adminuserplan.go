@@ -129,9 +129,16 @@ func (s *Server) planDel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 带 user_id 条件：防越权删别人的月卡（与额度包的 grantDel 同一口径）
-	if _, _, err := s.App.DB.Exec(
-		"DELETE FROM user_tier_plans WHERE id = ? AND user_id = ?", planID, uid); err != nil {
+	affected, _, err := s.App.DB.Exec(
+		"DELETE FROM user_tier_plans WHERE id = ? AND user_id = ?", planID, uid)
+	if err != nil {
 		apiErr(w, "删除失败", 500)
+		return
+	}
+	// 一行都没删 = plan_id 不属于该用户或已被删：必须报错，
+	// 否则前端照常提示「已删除」，管理员会以为收过钱的月卡被回收了。
+	if affected == 0 {
+		apiErr(w, "月卡不存在", 404)
 		return
 	}
 	s.App.TierPlanInvalidate(uid)

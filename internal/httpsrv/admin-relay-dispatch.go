@@ -69,8 +69,9 @@ func (s *Server) relayAccountDispatch(w http.ResponseWriter, r *http.Request, ro
 // 重复一份路由名，但把「两端权限不同」这件事写死在代码结构里。
 //
 // 刻意**不开放**的路由（用户端无此需求，开放即扩大攻击面）：
-//   relay_checkin_settings / relay_credits_settings  改的是全局配置
-//   trae_test_account                                单账号真实对话，成本高且属运维
+//
+//	relay_checkin_settings / relay_credits_settings  改的是全局配置
+//	trae_test_account                                单账号真实对话，成本高且属运维
 func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route string, uid int) {
 	switch route {
 	// ---- 账号级（读凭据，需归属校验）----
@@ -93,7 +94,9 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 	//   relay_probe   只查静态协议表拿 default_url
 	//   trae_cred_parse / trae_models_import 只解析前端上传的字节
 	case "relay_probe":
-		s.adminRelayProbeExtra(w, r, route, nil)
+		// 传 uid：用户端探测只回结果，不写 relay_probe_* 全局设置
+		//（见 adminextra_part2.go 的 relayProbeRun 注释）。
+		s.relayProbeRun(w, r, uid)
 	case "wb_protocols":
 		s.adminRelayWbProtocols(w, r)
 	case "trae_cred_parse", "trae_models_import":

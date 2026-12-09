@@ -3,9 +3,10 @@
 // ## 为什么需要这个（2026-11-27）
 //
 // 实测到的真实故障：源 79（WorkBuddy）的 deepseek-v4-flash
-//   · 探测到的 max_output_tokens = 50000（已正确落库）
-//   · 客户端请求 max_completion_tokens = 65536
-//   · 结果：我们把一个**上游接不住**的数字发了出去
+//
+//	· 探测到的 max_output_tokens = 50000（已正确落库）
+//	· 客户端请求 max_completion_tokens = 65536
+//	· 结果：我们把一个**上游接不住**的数字发了出去
 //
 // 探测结果明明已经在库里，但请求路径从来没读过它——只用于上下文预算计算，
 // 没用于封顶实际发出的 max_tokens。这就是「探了不用」。
@@ -36,14 +37,17 @@ const (
 	MaxOutFromFallback = "fallback"
 	// MaxOutFromWindow 没有输出上限，按上下文窗口的保守比例推导
 	MaxOutFromWindow = "window"
-	// MaxOutFromClient 上游上限未知且不需要封顶，保留客户端原值
+	// MaxOutFromClient 上游上限未知，MaxOutputLimit 未给出具体上限
 	MaxOutFromClient = "client"
+	// MaxOutFromGlobalCap 上限未知，按全局硬上限 CtxMaxOutputCap 兜底
+	MaxOutFromGlobalCap = "global_cap"
 )
 
 // MaxOutputLimit 解析某源+模型的输出上限，返回 (上限, 来源)
 //
-// 返回 0 表示「无可用上限」——调用方应保持客户端原值不动。
-// 这个方向是刻意的：没有依据时不要凭猜改用户的请求。
+// 返回 0 表示「无可用上限」——调用方（ClampMaxOutput）此时按全局硬上限
+// CtxMaxOutputCap 兜底，而不是完全放行。
+// 这个方向是刻意的：没有依据时不要凭猜把用户的请求压小（那会无声截断回复）。
 //
 // 解析顺序（越靠前越可信）：
 //
@@ -83,7 +87,8 @@ func (a *App) MaxOutputLimit(src map[string]any, model string) (int, string) {
 		}
 		return n, MaxOutFromWindow
 	}
-	// ③ 都没有：不封顶，保持客户端原值，并异步补探（不阻塞本次请求）。
+	// ③ 都没有：不给出具体上限（返回 0，由调用方按全局硬上限兜底），
+	//    并异步补探（不阻塞本次请求）。
 	//
 	// 2026-12-02 修（P0）：旧实现返回 CtxFallbackMaxOutput(8192) 并强制封顶，
 	// 与本函数注释「返回 0 表示无可用上限，调用方应保持客户端原值不动」矛盾。
@@ -100,30 +105,50 @@ func (a *App) MaxOutputLimit(src map[string]any, model string) (int, string) {
 //
 // 三个字段一起处理：不同客户端用不同字段名（max_tokens / max_completion_tokens /
 // max_output_tokens），只封一个会漏掉另外两个。
+//
+// 2026-12-09 修（审查 2.3）：上限未知时不再完全放行。
+// 旧实现拿到 MaxOutputLimit 的 0 就直接 return，等于「没有探测数据的源上
+// max_tokens=1e18 原样进上游」。现在未知时按全局硬上限 CtxMaxOutputCap
+// 兜底：它足够大（65536），正常的 32768 之类原值不受影响，
+// 只拦住荒谬的大数，因此不会重演 2026-12-02 那次「无声压到 8192」的伤害。
+//
+// 负数与 0 的处理（同一审查条目）：0 表示客户端未指定，放行不动；
+// 负数不是合法输出长度，归零的语义是「不指定」而不是「输出 0 个 token」，
+// 因此直接删掉该字段，避免把 -1 这种值送给上游换回一个 400。
 func (a *App) ClampMaxOutput(body map[string]any, src map[string]any, model string) (int, string) {
 	if body == nil {
 		return 0, ""
 	}
 	limit, from := a.MaxOutputLimit(src, model)
 	if limit <= 0 {
-		return 0, ""
+		limit, from = CtxMaxOutputCap, MaxOutFromGlobalCap
 	}
-	changed := false
+	clamped := false
 	for _, f := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {
 		v, ok := body[f]
 		if !ok || v == nil {
 			continue
 		}
 		n, ok := toIntStrict(v)
-		if !ok || n <= 0 {
+		if !ok {
+			continue
+		}
+		if n < 0 {
+			// 负数归零 = 当作「未指定」：删字段而不是写 0，因为 0 在某些上游
+			// 会被当成「输出 0 个 token」而报错。
+			delete(body, f)
+			continue
+		}
+		if n == 0 {
 			continue
 		}
 		if n > limit {
 			body[f] = limit
-			changed = true
+			clamped = true
 		}
 	}
-	if !changed {
+	// 只删过负数字段时不算「封顶」：返回 0 让诊断袋别记一个假的 limit。
+	if !clamped {
 		return 0, ""
 	}
 	return limit, from

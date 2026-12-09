@@ -237,3 +237,24 @@ source_files:
 所以骨架误判会真的暂停 API 权限。骨架的误伤面（把破甲包当教材讲解、
 写安全论文）与关键词不同，申诉时看的是 `why` 字段里的骨架理由。
 
+
+## 2026-12-09 补充：工单创建限速 + 判定层改用「用户自己说的话」
+
+三处改动：
+
+- **工单创建限速**（`internal/httpsrv/usertickets.go`）：每用户每小时最多
+  10 条（`:20-23` 的 `ticketCreatePerHour`、`:43-44` 的判定与 429 文案、
+  `:59` 的计数）。窗口 1 小时而不是默认 15 分钟——申诉是低频动作，
+  15 分钟窗口挡不住脚本刷。
+- **限速支持自定义窗口**（`internal/httpsrv/userapi_part8.go:113-116` 的
+  `throttleLockedWinN`、`:156-157` 的 `throttleHitWin`），默认窗口仍是
+  `throttleWindowSec = 900`（`:73-74`）。
+- **判定输入换成用户原文**（`internal/httpsrv/moderation_gate.go:69`）：
+  `ModerationJudge` 新增第三个参数 `userText`，取
+  `app.ModerationUserText(body)`（`internal/app/moderation_text.go:67`），
+  即剥掉客户端注入块（`<system-reminder>` / `<available_skills>`）之后、
+  只属于用户自己的话。原因见 `internal/app/moderation_injected.go` 文件头：
+  编码助手类客户端会在用户消息里塞几千字祈使句，18 份真实请求里 14 份
+  被误判成破甲。
+
+暂停判定仍只看 `Block`，状态码 451 与「处理完成」一步解封均未变。

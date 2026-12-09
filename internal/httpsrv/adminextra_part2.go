@@ -89,33 +89,54 @@ func (s *Server) adminTraeExtra(w http.ResponseWriter, r *http.Request, route st
 
 var _ = base64.StdEncoding
 
-// adminRelayProbeExtra relay_probe 与 Trae 上传解析
+// adminRelayProbeExtra relay_probe 与 Trae 上传解析（管理端入口）
 func (s *Server) adminRelayProbeExtra(w http.ResponseWriter, r *http.Request, route string, sess *session) {
 	switch route {
 	case "relay_probe":
-		body, err := decodeJSONBody(r)
-		if err != nil {
-			apiErr(w, "请求体必须是合法的 JSON", 400)
-			return
+		s.relayProbeRun(w, r, 0)
+	default:
+		s.adminTraeExtra(w, r, route)
+	}
+}
+
+// relayProbeRun relay_probe 本体，双端共用（ownerUID 语义同 relayAccountDispatch）
+//
+// ## 为什么必须带 ownerUID（2026-12-09 用户端校验审查 #44）
+//
+// 探测结果原本无条件写进 SettingPut("relay_probe_"+id)——那是**全局设置**，
+// 管理端后台的渠道列表读它做「上次探测于 …」展示。用户端也能调这条路由，
+// 于是任何一个登录用户都能反复改写后台显示的探测状态（写入面越权），
+// 还能借本站的出口对固定渠道域名做出站请求。
+//
+// 现在：ownerUID > 0（用户端）只返回本次探测结果、**不落库**；
+// ownerUID == 0（管理端）才写缓存，保持后台原有行为。
+func (s *Server) relayProbeRun(w http.ResponseWriter, r *http.Request, ownerUID int) {
+	body, err := decodeJSONBody(r)
+	if err != nil {
+		apiErr(w, "请求体必须是合法的 JSON", 400)
+		return
+	}
+	id := strOf(body, "id")
+	if id == "" {
+		apiErr(w, "缺少渠道 id", 400)
+		return
+	}
+	// 查该渠道的 default_url
+	var defaultURL string
+	for _, p := range relayProtocols {
+		if p.ID == id {
+			defaultURL = p.DefaultURL
+			break
 		}
-		id := strOf(body, "id")
-		if id == "" {
-			apiErr(w, "缺少渠道 id", 400)
-			return
-		}
-		// 查该渠道的 default_url
-		var defaultURL string
-		for _, p := range relayProtocols {
-			if p.ID == id {
-				defaultURL = p.DefaultURL
-				break
-			}
-		}
-		if defaultURL == "" {
-			apiErr(w, "未知渠道", 400)
-			return
-		}
-		res := s.App.RelayProbeHost(defaultURL)
+	}
+	if defaultURL == "" {
+		apiErr(w, "未知渠道", 400)
+		return
+	}
+	res := s.App.RelayProbeHost(defaultURL)
+	// 只有管理端才落全局设置：用户端探测只是「帮我看一眼通不通」，
+	// 不该改写后台的渠道探测状态。
+	if ownerUID == 0 {
 		// 缓存 300s 供列表页复用
 		cache := map[string]any{
 			"state": res.State, "http": res.HTTP, "ms": res.MS,
@@ -124,13 +145,11 @@ func (s *Server) adminRelayProbeExtra(w http.ResponseWriter, r *http.Request, ro
 		if b, err := json.Marshal(cache); err == nil {
 			s.App.SettingPut("relay_probe_"+id, string(b))
 		}
-		apiOK(w, map[string]any{
-			"id": id, "state": res.State, "http": res.HTTP,
-			"ms": res.MS, "checked_at": res.CheckedAt, "via": res.Via,
-		})
-	default:
-		s.adminTraeExtra(w, r, route)
 	}
+	apiOK(w, map[string]any{
+		"id": id, "state": res.State, "http": res.HTTP,
+		"ms": res.MS, "checked_at": res.CheckedAt, "via": res.Via,
+	})
 }
 
 // publicSources 公开源清单（首页/价格页用，只含启用且非用户自有源）

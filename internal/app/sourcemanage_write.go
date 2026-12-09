@@ -4,6 +4,8 @@
 // 两个阶段的归属判定都有「NULL vs 0」的历史坑，改动前务必读注释。
 package app
 
+import "log"
+
 // saveSourceUpdate 更新已有源（必须校验归属，防 IDOR）
 //
 // 全局源的 api_sources.user_id 是 NULL（不是 0）。早期这里一律用
@@ -64,7 +66,10 @@ func (a *App) saveSourceUpdate(in SaveSourceInput, n saveSourceNormalized) SaveS
 		a.AbilitiesRebuild(in.ID)
 	}
 	if err := a.saveSourceKeys(in.ID, in.Keys); err != nil {
-		return SaveSourceResult{Err: "密钥保存失败：" + err.Error()}
+		// 对外固定文案：err 里是加密/驱动原文（可能含表名、密钥前缀、
+		// 甚至上游返回的 message），只进日志，不进响应。
+		log.Printf("保存源密钥失败 source_id=%d: %v", in.ID, err)
+		return SaveSourceResult{Err: "密钥保存失败"}
 	}
 	return SaveSourceResult{ID: in.ID, Warnings: SourceAliasConflicts(n.aliases, in.Models)}
 }
@@ -119,7 +124,8 @@ func (a *App) saveSourceInsert(in SaveSourceInput, n saveSourceNormalized) SaveS
 		a.AbilitiesRebuild(int(lastID))
 	}
 	if err := a.saveSourceKeys(int(lastID), in.Keys); err != nil {
-		return SaveSourceResult{Err: "密钥保存失败：" + err.Error()}
+		log.Printf("保存源密钥失败 source_id=%d: %v", lastID, err)
+		return SaveSourceResult{Err: "密钥保存失败"}
 	}
 	return SaveSourceResult{ID: int(lastID), Warnings: SourceAliasConflicts(n.aliases, in.Models)}
 }

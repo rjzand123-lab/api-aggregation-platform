@@ -1,5 +1,5 @@
 // 管理端系统设置路由：注册/会话/营销/命名/路由/自用模式/调试开关。
-// 豁免：205 行（200 目标线之上，240 死线之下）。原因：9 个 handler 全是 settings 表同一组键的读/写对（register / session / marketing / naming / routing 各一对），共用 SettingGet/SettingPut 与同一张表；拆开后每个文件仍是「一堆三行 get/set」，审查要来回跳。
+// 豁免：235 行（200 目标线之上，240 死线之下）。原因：9 个 handler 全是 settings 表同一组键的读/写对（register / session / marketing / naming / routing 各一对），共用 SettingGet/SettingPut 与同一张表；拆开后每个文件仍是「一堆三行 get/set」，审查要来回跳。
 // 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 //
 // 从 admincore.go 拆出（原文件超 200 行硬上限）。
@@ -112,15 +112,45 @@ func (s *Server) adminSettingsMarketingSettings(w http.ResponseWriter, r *http.R
 // adminSettingsMarketingSet marketing_set 路由分支（从 adminSettings 拆出）
 func (s *Server) adminSettingsMarketingSet(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
-	for _, k := range []string{"signup_bonus", "checkin_enabled", "checkin_min", "checkin_max"} {
-		if v, ok := body[k]; ok {
-			s.App.SettingPut(k, app.Itoa(intOfAny(map[string]any{"v": v}, "v")))
-		}
-	}
-	// 金额字段用原始字符串以保留小数
+	// 金额三项先全量校验、再统一落库：0 ~ 10000 元，且 checkin_min <= checkin_max。
+	// 这两个键是签到随机区间（app/redeem.go 的 CheckinRange 直接拿它们当区间），
+	// 没有上限就等于「每个用户每天白送任意金额」，负数还会让区间翻成负数入账。
+	//
+	// 只保留浮点写入：早期第一轮循环用 app.Itoa(intOfAny(...)) 写整数，
+	// 会把 0.5 截断成 0 再覆盖一次，校验通过也写不对。
+	money := map[string]float64{}
 	for _, k := range []string{"signup_bonus", "checkin_min", "checkin_max"} {
-		if v, ok := body[k]; ok {
-			s.App.SettingPut(k, formatFloatAny(v))
+		v, ok := body[k]
+		if !ok || v == nil {
+			continue
+		}
+		f := moneyOf(v)
+		if f < 0 || f > 10000 {
+			apiErr(w, "金额必须在 0 ~ 10000 元之间", 400)
+			return
+		}
+		money[k] = f
+	}
+	// min/max 只要有一边在本次提交里，就与另一边（本次值或库里现值）比一次：
+	// 只提交一边时若比库里的另一边大，区间会被 CheckinRange 静默交换。
+	effMin, hasMin := money["checkin_min"]
+	if !hasMin {
+		effMin = moneyOf(s.App.SettingGet("checkin_min", "0"))
+	}
+	effMax, hasMax := money["checkin_max"]
+	if !hasMax {
+		effMax = moneyOf(s.App.SettingGet("checkin_max", "0"))
+	}
+	if (hasMin || hasMax) && effMin > effMax {
+		apiErr(w, "签到最小金额不能大于最大金额", 400)
+		return
+	}
+	if v, ok := body["checkin_enabled"]; ok {
+		s.App.SettingPut("checkin_enabled", app.Itoa(intOfAny(map[string]any{"v": v}, "v")))
+	}
+	for _, k := range []string{"signup_bonus", "checkin_min", "checkin_max"} {
+		if f, ok := money[k]; ok {
+			s.App.SettingPut(k, app.FmtMoney(f, 6))
 		}
 	}
 	// 赠送默认有效期：整数天数，夹紧到 0~3650（0 = 永久，10 年已足够表达「长期」）。

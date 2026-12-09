@@ -138,19 +138,26 @@ func AtoiSafe(s string) int { return atoiSafe(s) }
 // delta      带符号的总额变动（正=入账，负=扣减）
 // grantPart  入账中计入赠送余额的部分（仅 delta>0 时有意义）
 // expireDays 赠送有效期天数，0 = 永久
-func (a *App) BalanceAdjustPart(userID int, delta, grantPart float64, expireDays int, remark, operator string) {
+//
+// 返回 error（2026-12-09 起）：此前直接丢弃 billingApply 的返回值，于是
+// uid 指向不存在的用户 / 入账 SQL 失败时，管理端仍收到 ok:true、changed:0，
+// 管理员看到「成功」而实际一分未动。错误时不再写审计账本（没发生的事不记）。
+func (a *App) BalanceAdjustPart(userID int, delta, grantPart float64, expireDays int, remark, operator string) error {
 	if remark == "" {
 		remark = "管理员调整"
 	}
 	// 审计快照在入账前读（入账后 before 就等于 after 了）
 	before := a.SnapshotOf(userID)
-	a.billingApply(userID, delta, "adjust", remark, operator, billingMeta{
+	if err := a.billingApply(userID, delta, "adjust", remark, operator, billingMeta{
 		GrantPart:  grantPart,
 		ExpireDays: expireDays,
-	}, false)
+	}, false); err != nil {
+		return err
+	}
 	// 只有管理员主动调整才进账本；余额互转由 BalanceConvert 自己记。
 	a.AuditWriteAfter(userID, AuditTypeAdjust, delta, before,
 		remark, operator, "adjust", "")
+	return nil
 }
 
 // UserBalance 读用户当前余额（用户不存在或读失败返回 0）

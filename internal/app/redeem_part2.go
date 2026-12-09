@@ -37,6 +37,9 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 		row, qerr := tx.QueryRow(
 			"SELECT amount, kind, grant_expire_days FROM redeem_codes WHERE code = ?", want)
 		if qerr != nil || row == nil {
+			// 卡密刚被抢占却读不到面额 = 系统异常，不能当「卡密无效」回给用户
+			res.Reason = "error"
+			res.Err = qerr
 			return errAbort
 		}
 		amount := roundTo(floatOf(row, "amount"), 6)
@@ -52,6 +55,8 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 		urow, uerr := tx.QueryRow(
 			"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID)
 		if uerr != nil || urow == nil {
+			res.Reason = "error"
+			res.Err = uerr
 			return errAbort
 		}
 		// 变动前快照：直接用事务内已读到的 urow（不再查一次，保证与入账同一时刻）
@@ -61,16 +66,23 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 		}
 		beforeSnap.Topup = roundTo(maxFloat(0, beforeSnap.Balance-beforeSnap.Granted), 6)
 
+		// 入账语句：error 必须逐条检查并回滚。
+		// 丢弃 error 的后果是「卡密标成已用、余额没加上」——事务照常提交，
+		// 用户钱货两空且没有任何日志，事后无法定位。
 		grantDelta := grantPart
-		tx.Exec(
+		if _, _, uerr := tx.Exec(
 			"UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?), balance = GREATEST(0, balance + ?) WHERE id = ?",
-			grantDelta, amount, userID)
+			grantDelta, amount, userID); uerr != nil {
+			return uerr
+		}
 		balanceAfter := roundTo(maxFloat(0, floatOf(urow, "balance")+amount), 6)
-		tx.Exec(
+		if _, _, lerr := tx.Exec(
 			`INSERT INTO balance_logs
 				(user_id, type, amount, balance_after, grant_part, remark, operator)
 			 VALUES (?,?,?,?,?,?,?)`,
-			userID, "redeem", amount, balanceAfter, absFloat(grantDelta), "卡密兑换 "+want, "redeem")
+			userID, "redeem", amount, balanceAfter, absFloat(grantDelta), "卡密兑换 "+want, "redeem"); lerr != nil {
+			return lerr
+		}
 
 		// 赠送部分按批次记账（事务内直接写，避免另开连接）：
 		// 每张卡各自按自己的 grant_expire_days 到期，互不覆盖。
@@ -79,19 +91,24 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 			if expireDays > 0 {
 				expire = time.Now().In(a.locOrUTC()).AddDate(0, 0, expireDays).Format("2006-01-02 15:04:05")
 			}
-			tx.Exec(
+			if _, _, berr := tx.Exec(
 				`INSERT INTO user_grant_batches (user_id, amount, remain, source, remark, created_at, expire_at)
 				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 				userID, grantDelta, grantDelta, GrantBatchSourceRedeem, "卡密兑换 "+want,
-				time.Now().In(a.locOrUTC()).Format("2006-01-02 15:04:05"), expire)
+				time.Now().In(a.locOrUTC()).Format("2006-01-02 15:04:05"), expire); berr != nil {
+				return berr
+			}
 			// 单一过期时间字段同步成「未过期批次里最晚的」（用户端展示用）
 			if expire != nil {
-				tx.Exec(
+				if _, _, eerr := tx.Exec(
 					`UPDATE users SET granted_expire_at =
 					   CASE WHEN granted_expire_at IS NULL OR granted_expire_at < ? THEN ? ELSE granted_expire_at END
-					 WHERE id = ?`, expire, expire, userID)
-			} else {
-				tx.Exec("UPDATE users SET granted_expire_at = NULL WHERE id = ?", userID)
+					 WHERE id = ?`, expire, expire, userID); eerr != nil {
+					return eerr
+				}
+			} else if _, _, eerr := tx.Exec(
+				"UPDATE users SET granted_expire_at = NULL WHERE id = ?", userID); eerr != nil {
+				return eerr
 			}
 		}
 
@@ -99,7 +116,9 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 		return nil
 	})
 	if err != nil && err != errAbort {
-		return RedeemResult{Reason: "error"}
+		// 事务内任一写库语句失败 → Tx 已 ROLLBACK，卡密状态与余额都回到原样。
+		// 带上原始 err 供上层记日志；对外只说「系统错误」。
+		return RedeemResult{Reason: "error", Err: err}
 	}
 	// 兑换成功才写审计（事务已提交，此时读到的 after 才是最终值）。
 	// 卡密号记进 ref_id：卡密表可被管理员删除，但账本永久留存，事后仍能搜到。

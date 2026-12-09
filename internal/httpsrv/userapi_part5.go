@@ -17,7 +17,11 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 		s.userKeysKeys(w, r, sess, user)
 	case "key_create":
 		s.userKeysKeyCreate(w, r, sess, user)
-	case "key_toggle":
+	// 三条「开关」路由共用 userKeysKeyToggle，列名按 route 在白名单 switch 里选。
+	// 2026-12-09 审查修复：它们此前**只登记了路由、没接分发**——switch 没有
+	// 对应 case 也没有 default，于是点一下开关返回 200 空 body、库里没变，
+	// 用户只会以为「点了没反应」。
+	case "key_toggle", "key_ds_toggle", "key_rep_toggle", "key_prefer_toggle":
 		s.userKeysKeyToggle(w, r, route, sess, user)
 	case "key_compat_set":
 		s.userKeysKeyCompatSet(w, r, sess, user)
@@ -29,6 +33,10 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 		s.userKeysKeyQuota(w, r, sess, user)
 	case "key_limit_update":
 		s.userKeysKeyLimitUpdate(w, r, user)
+	default:
+		// 兜底：新增路由忘了接分支时必须报错，不能静默回 200 空 body。
+		// 「登记了却无人处理」是最难查的一类故障——前端拿到成功、库里没变。
+		apiErr(w, "未知密钥操作", 400)
 	}
 }
 
@@ -108,6 +116,22 @@ func (s *Server) userKeysKeyCreate(w http.ResponseWriter, r *http.Request, sess 
 		apiErr(w, "请填写密钥名称", 400)
 		return
 	}
+	// 名称长度：client_keys.name 是 varchar(100)，按字符收窄到 60。
+	// 不校验时超长值由 MySQL 截断或直接报错，用户看到的是「创建失败」，
+	// 而库里可能已经写进一条名字被截断的密钥。
+	if len([]rune(name)) > maxKeyNameLen {
+		apiErr(w, "密钥名称不能超过 60 个字符", 400)
+		return
+	}
+	// 数量上限（2026-12-09 审查）：此前完全没有任何按用户的条数限制，
+	// 建密钥不花钱，可以无限建——每把密钥都带自己的 rpm / 日限额维度，
+	// 等于把限流拆成任意多份。
+	if kr, err := s.App.DB.QueryRow(
+		"SELECT COUNT(*) c FROM client_keys WHERE user_id = ?", uid); err == nil &&
+		intOfAny(kr, "c") >= maxKeysPerUser {
+		apiErr(w, "密钥数量已达上限（50 条），请先删除不再使用的密钥", 400)
+		return
+	}
 	// 密钥明文：sk- + 32 位随机
 	plain := "sk-" + randomHex(48)
 	keyHash := app.HashKey(plain)
@@ -121,7 +145,7 @@ func (s *Server) userKeysKeyCreate(w http.ResponseWriter, r *http.Request, sess 
 		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled, ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept)
 		 VALUES (?,?,?,?,?,1,?,?,?,?,?,?)`,
 		uid, name, keyHash, keyType, mask,
-		appInt(body, "ds_opt"), appInt(body, "rep_detect"), appInt(body, "daily_limit"),
+		appInt(body, "ds_opt"), appInt(body, "rep_detect"), clampKeyDailyLimit(appInt(body, "daily_limit")),
 		app.OrDefault(strOf(body, "prefer"), "chat"),
 		keyRPMLimit(body), keyTrimAccept(body))
 	if err != nil {

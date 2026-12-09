@@ -1,9 +1,10 @@
 // 后台：站内公告管理（2026-12-06）。
 //
 // 三条路由：
-//   announcement_list   ro: true   列出全部（含下架与未生效的）
-//   announcement_save   写         新建或更新
-//   announcement_delete 写         删除
+//
+//	announcement_list   ro: true   列出全部（含下架与未生效的）
+//	announcement_save   写         新建或更新
+//	announcement_delete 写         删除
 //
 // ## 为什么 list 要含未生效的
 //
@@ -112,7 +113,7 @@ func (s *Server) adminAnnouncementSave(w http.ResponseWriter, r *http.Request) {
 	id := appInt(body, "id")
 	if id > 0 {
 		affected, _, err := s.App.DB.Exec(
-			"UPDATE announcements SET title=?, content=?, level=?, enabled=?, " +
+			"UPDATE announcements SET title=?, content=?, level=?, enabled=?, "+
 				"require_ack=?, start_at=?, end_at=? WHERE id=?",
 			title, content, level, enabled, requireAck, startAt, endAt, id)
 		if err != nil {
@@ -129,7 +130,7 @@ func (s *Server) adminAnnouncementSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, newID, err := s.App.DB.Exec(
-		"INSERT INTO announcements (title, content, level, enabled, require_ack, start_at, end_at) " +
+		"INSERT INTO announcements (title, content, level, enabled, require_ack, start_at, end_at) "+
 			"VALUES (?, ?, ?, ?, ?, ?, ?)",
 		title, content, level, enabled, requireAck, startAt, endAt)
 	if err != nil {
@@ -152,9 +153,15 @@ func (s *Server) adminAnnouncementDelete(w http.ResponseWriter, r *http.Request)
 		apiErr(w, "公告 id 无效", 400)
 		return
 	}
-	if _, _, err := s.App.DB.Exec("DELETE FROM announcements WHERE id = ?", id); err != nil {
+	affected, _, err := s.App.DB.Exec("DELETE FROM announcements WHERE id = ?", id)
+	if err != nil {
 		// 删除失败不失效缓存：库里还在，缓存里也还应该显示
 		apiErr(w, "删除失败", 500)
+		return
+	}
+	// 与 save 分支同口径：一行都没删说明公告已被删，回 404 而不是假装成功
+	if affected == 0 {
+		apiErr(w, "公告不存在", 404)
 		return
 	}
 	s.App.AnnouncementInvalidate()

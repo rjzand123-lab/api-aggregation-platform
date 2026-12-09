@@ -49,7 +49,24 @@ func (s *Server) adminKeysCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	var userID any
 	if uid := appInt(body, "user_id"); uid > 0 {
+		// 归属校验（2026-12-09 审计修复 #8）：改前只要 user_id>0 就写库，
+		// 不查 users 表，可建出指向不存在用户的孤儿密钥——它永久 401
+		// （鉴权时 UserByID 失败）却占着 key_value 唯一键，管理员还看不到原因。
+		if row, qerr := s.App.DB.QueryRow("SELECT id FROM users WHERE id = ?", uid); qerr != nil || row == nil {
+			apiErr(w, "用户不存在", 400)
+			return
+		}
 		userID = uid
+	}
+	// 日限额范围（2026-12-09 审计修复 #8）：0 的语义是「不限」
+	// （见 internal/httpsrv/chat_preflight.go:26-35：daily > 0 才计限），
+	// 负数与超大值都是脏值，夹到 0..1000000。
+	dailyLimit := appInt(body, "daily_limit")
+	if dailyLimit < 0 {
+		dailyLimit = 0
+	}
+	if dailyLimit > 1000000 {
+		dailyLimit = 1000000
 	}
 	_, _, err = s.App.DB.Exec(
 		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled,
@@ -57,7 +74,7 @@ func (s *Server) adminKeysCreate(w http.ResponseWriter, r *http.Request) {
 	 VALUES (?,?,?,?,?,1,?,?,?,?,?,?)`,
 		userID, name, keyHash, keyType, mask,
 		appInt(body, "ds_opt"), appInt(body, "rep_detect"),
-		appInt(body, "daily_limit"), app.OrDefault(strOf(body, "prefer"), "chat"),
+		dailyLimit, app.OrDefault(strOf(body, "prefer"), "chat"),
 		keyRPMLimit(body), keyTrimAccept(body))
 	if err != nil {
 		apiErr(w, "创建失败", 500)

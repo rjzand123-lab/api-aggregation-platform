@@ -91,7 +91,10 @@ type RedeemResult struct {
 	OK     bool
 	Amount float64
 	Code   string
-	Reason string // bad_code | not_found | used
+	Reason string // bad_code | not_found | used | error
+	// Err 仅在 Reason=error（系统错误）时有值：原始错误只进日志，
+	// 绝不拼进响应，调用方据此走 serverErr 而不是「卡密无效」。
+	Err error
 }
 
 // RedeemNormalize 卡密规范化（去空白、转大写）

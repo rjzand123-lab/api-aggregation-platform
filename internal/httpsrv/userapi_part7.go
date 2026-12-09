@@ -75,6 +75,12 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 		res := s.App.RedeemTry(strOf(body, "code"), uid, clientIP(r))
 		if !res.OK {
 			s.throttleFail("redeem", clientIP(r))
+			// 系统错误（写库失败已回滚）不能当「卡密无效」：那样用户会以为
+			// 卡密是假的，而管理员在后台也查不到任何异常。原始错误只进日志。
+			if res.Reason == "error" {
+				serverErr(w, r, "wallet_redeem", "兑换失败，请稍后重试", res.Err)
+				return
+			}
 			apiErr(w, app.RedeemFailText(res.Reason), 400)
 			return
 		}

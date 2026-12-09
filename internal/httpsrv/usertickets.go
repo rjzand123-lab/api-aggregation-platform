@@ -9,7 +9,18 @@
 //	moderation_notice  当前 API 暂停状态 + 最近一张工单（概览页弹窗用）
 package httpsrv
 
-import "net/http"
+import (
+	"net/http"
+
+	"aiapigo/internal/app"
+)
+
+// ticketCreatePerHour 单用户每小时最多新建的工单数
+//
+// 10 是「正常申诉远用不到、脚本刷立刻撞墙」的折中；窗口 1 小时而不是默认的
+// 15 分钟，是因为工单本身是低频操作，短窗口会让「连开两张不同问题的单」
+// 这种正常用法被误拦。
+const ticketCreatePerHour = 10
 
 // userTickets 用户端工单路由分发
 func (s *Server) userTickets(w http.ResponseWriter, r *http.Request, route string, user map[string]any) {
@@ -24,6 +35,15 @@ func (s *Server) userTickets(w http.ResponseWriter, r *http.Request, route strin
 			apiErr(w, "请求体必须是合法的 JSON", 400)
 			return
 		}
+		// 频控（2026-12-09 用户端校验审查 #21）：此前完全无限速、无条数上限，
+		// 一个脚本就能把工单列表刷爆（管理员端要逐条处理）。
+		// 口径：每用户每小时 10 条——正常申诉远用不到，刷单立刻撞墙。
+		// 计数在创建成功后才记（下面），所以「填错被退回」不占额度。
+		uidKey := app.Itoa(uid)
+		if s.throttleLockedWinN("ticket_create", uidKey, ticketCreatePerHour, 3600) {
+			apiErr(w, "提交过于频繁：每小时最多提交 10 张工单，请稍后再试", 429)
+			return
+		}
 		// 关联的违规请求由服务端回填：用户看不到也不需要知道路径，
 		// 但管理员在工单详情里要能一键打开「当时那条请求」。
 		ref := ""
@@ -36,6 +56,7 @@ func (s *Server) userTickets(w http.ResponseWriter, r *http.Request, route strin
 			apiErr(w, msg, 400)
 			return
 		}
+		s.throttleHitWin("ticket_create", uidKey, 3600)
 		apiOK(w, map[string]any{"id": id})
 
 	case "ticket_get":

@@ -16,10 +16,21 @@ func (s *Server) adminLogsPurge(w http.ResponseWriter, r *http.Request) {
 	// 兼容两种字段名：前端 admin-logs.js 发的是 keep_days，
 	// 而后端曾只读 days —— 字段名不匹配时 appInt 返回 0，于是
 	// 「保留最近 7 天」被当成「清空全部」执行。这是真实发生过的事故，
-	// 因此两个名字都认，且**都不存在**时才按「全部清空」处理。
-	keepDays := appInt(body, "keep_days")
-	if keepDays <= 0 {
-		keepDays = appInt(body, "days")
+	// 因此两个名字都认。
+	// 「全部清空」必须显式表达，不能靠「字段取不到」推断：
+	//   1) 明确传 keep_days/days = 0 —— 这正是前端 admin-logs.js 的做法
+	//      （prompt 写明「输入 0 表示全部清空」，删前还有一次 confirm 弹窗），
+	//      所以「字段存在且为 0」本身就是管理员确认过的意图。
+	//   2) 传 confirm=1（脚本/其它调用方）。
+	// 两个字段都没有 → 400「请指定保留天数」，不再默认全清。
+	keepDays, hasKeep := purgeDays(body)
+	if !hasKeep && appInt(body, "confirm") != 1 {
+		apiErr(w, "请指定保留天数", 400)
+		return
+	}
+	if hasKeep && keepDays < 0 {
+		apiErr(w, "保留天数不能为负数", 400)
+		return
 	}
 	// 保留期上限 365 天：防止前端被改成极大值后「看似没清、实则全留」
 	if keepDays > 365 {
@@ -58,6 +69,21 @@ func (s *Server) adminLogsPurge(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, map[string]any{
 		"affected": affected, "deleted": affected, "payload_files": purged,
 	})
+}
+
+// purgeDays 读保留天数（keep_days 与 days 都认）
+//
+// 返回 (天数, 是否显式传了该字段)。前端 admin-logs.js 发的是 keep_days，
+// 早期后端只读 days —— 字段名不匹配时 appInt 返回 0，于是「保留最近 7 天」
+// 被当成「清空全部」执行（真实事故）。这里把「没传」与「传了 0」区分开：
+// 前者必须报错，后者是管理员明确要求全清。
+func purgeDays(body map[string]any) (int, bool) {
+	for _, k := range []string{"keep_days", "days"} {
+		if v, ok := body[k]; ok && v != nil {
+			return appInt(body, k), true
+		}
+	}
+	return 0, false
 }
 
 // adminLogPayload 查看单条请求的完整载荷

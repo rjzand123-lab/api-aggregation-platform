@@ -70,13 +70,26 @@ func sessionID(r *http.Request, kind string) string {
 
 // ---------------------------------------------------------------- 限速
 
+// throttleWindowSec 默认限速窗口（15 分钟，与各处「请 15 分钟后再试」文案一致）
+const throttleWindowSec int64 = 900
+
 func (s *Server) throttleKey(action, subject string) string {
-	// 真实 15 分钟窗口：Unix 秒 / 900。
-	//
-	// 旧实现用 time.Truncate(15*time.Minute).Format("2006010215")——格式化串只到
-	// **小时**，实际是整点分桶，与各处「请 15 分钟后再试」的文案不符（审查指出，
-	// 管理员登录链路已改用 Unix/900，这里跟上，两条链路同一口径）。
-	w := strconv.FormatInt(time.Now().Unix()/900, 10)
+	return s.throttleKeyWin(action, subject, throttleWindowSec)
+}
+
+// throttleKeyWin 按指定窗口长度分桶的限速键（秒）
+//
+// 窗口必须进 key 本身而不是只进 period：rate_counters 以 (ckey, period) 为主键，
+// period 固定为 "win"，靠 key 里的桶号区分窗口——两处都改会让旧计数残留。
+//
+// 旧实现用 time.Truncate(15*time.Minute).Format("2006010215")——格式化串只到
+// **小时**，实际是整点分桶，与「15 分钟后再试」的文案不符（审查指出，
+// 管理员登录链路已改用 Unix/900，这里跟上，两条链路同一口径）。
+func (s *Server) throttleKeyWin(action, subject string, winSec int64) string {
+	if winSec <= 0 {
+		winSec = throttleWindowSec
+	}
+	w := strconv.FormatInt(time.Now().Unix()/winSec, 10)
 	key := "thr:" + action + ":" + subject + ":" + w
 	// rate_counters.ckey 是 varchar(50)：IPv6（45 字符）+ 长动作名会超长，
 	// MySQL 静默截断后不同主体共用计数器（误锁/绕过）。超长时把主体压成
@@ -94,8 +107,16 @@ const throttleMaxFails = 5
 //
 // 三态判定见 throttleDeny；本函数只负责拼键。
 func (s *Server) throttleLockedN(action, subject string, threshold int) bool {
+	return s.throttleLockedWinN(action, subject, threshold, throttleWindowSec)
+}
+
+// throttleLockedWinN 同 throttleLockedN，但可指定窗口长度（秒）
+//
+// 用于「1 小时 N 条」这类窗口与默认 15 分钟不同的场景（工单创建）。
+func (s *Server) throttleLockedWinN(action, subject string, threshold int, winSec int64) bool {
 	row, err := s.App.DB.QueryRow(
-		"SELECT count FROM rate_counters WHERE ckey = ? AND period = ?", s.throttleKey(action, subject), "win")
+		"SELECT count FROM rate_counters WHERE ckey = ? AND period = ?",
+		s.throttleKeyWin(action, subject, winSec), "win")
 	return throttleDeny(row, err, threshold, "action="+action)
 }
 
@@ -130,6 +151,11 @@ func (s *Server) throttleLocked(action, ip string) bool {
 
 func (s *Server) throttleFail(action, ip string) {
 	s.App.ThrottleFail(s.throttleKey(action, ip))
+}
+
+// throttleHitWin 在指定窗口上记一次计数（不限失败，用于「每窗口最多 N 次」的动作）
+func (s *Server) throttleHitWin(action, subject string, winSec int64) {
+	s.App.ThrottleFail(s.throttleKeyWin(action, subject, winSec))
 }
 
 func (s *Server) throttleClear(action, ip string) {

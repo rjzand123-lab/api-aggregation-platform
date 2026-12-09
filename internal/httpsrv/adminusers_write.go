@@ -24,6 +24,13 @@ func (s *Server) adminUsersUserCreate(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "用户名不能为空", 400)
 		return
 	}
+	// 用户名格式（2026-12-09 审计修复 #21）：改前只判空 + 重名，超长或含
+	// 空白/控制字符的值直接进 INSERT，靠 DB 列长报错 → 回「创建失败」500，
+	// 管理员拿不到可操作的提示。这里提前判，文案说清规则。
+	if msg := adminUsernameInvalidMsg(username); msg != "" {
+		apiErr(w, msg, 400)
+		return
+	}
 	// 密码基线：复用注册校验（8 位起、含字母与数字）
 	if msg := app.RegisterValidatePassword(password); msg != "" {
 		apiErr(w, msg, 400)
@@ -55,6 +62,30 @@ func (s *Server) adminUsersUserCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiOK(w, map[string]any{"id": lastID})
+}
+
+// adminUsernameInvalidMsg 管理端建号时的用户名规则；合法返回空串
+//
+// 规则：3~32 个字符，只允许字母、数字、下划线、短横线。
+//
+// 为什么按 rune 而不是 byte 计数：用户可能用中文名，按字节算会把
+// 「张三丰」这种 3 个字的合法名误判超长。但字符集只放行 ASCII，
+// 因为用户名会出现在日志、URL query 与 rate_counters 的 ckey 里
+// （见 adminloginguard.go:8-29 的长度约束说明），空白与控制字符
+// 在那三处都会被转义成不可读形态。
+func adminUsernameInvalidMsg(name string) string {
+	n := len([]rune(name))
+	if n < 3 || n > 32 {
+		return "用户名长度须为 3-32 个字符"
+	}
+	for _, c := range name {
+		if c == '_' || c == '-' ||
+			(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			continue
+		}
+		return "用户名只能包含字母、数字、下划线或短横线"
+	}
+	return ""
 }
 
 // adminUsersUserSetRelayEnabled 开通/关闭某用户的「创建反代渠道」权限

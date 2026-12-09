@@ -20,6 +20,12 @@ const productRemarkMax = 200
 // 变成天文数字。token_limit 是 bigint，不设上限不会报错，只会默默生效。
 const productTokenMax int64 = 100_000_000_000
 
+// productStockMax 新建商品的初始库存上限
+//
+// 与补货路径（httpsrv/adminproducts.go 的 product_restock，单次 ≤100000）
+// 同一口径：同一个字段两个入口标准不一致，等于从「新建」绕过补货的上限。
+const productStockMax = 100000
+
 // ProductSave 新建或更新商品，返回商品 id
 //
 // p.ID == 0 为新建，否则更新。**更新时不改 stock**：
@@ -95,9 +101,17 @@ func (a *App) ProductSave(p Product) (int, error) {
 }
 
 // insertProduct 新建（库存只在此时写入）
+//
+// 初始库存范围 0~100000：上限与补货路径（httpsrv 的 product_restock，
+// 单次 ≤100000）同口径——同一字段两个入口标准不一致，等于从新建绕过上限。
+// 负值仍夹 0（历史行为），超上限拒绝而不是静默夹紧：管理员填了 100 万
+// 却存成 10 万，账面对不上。
 func (a *App) insertProduct(p Product) (int, error) {
 	if p.Stock < 0 {
 		p.Stock = 0
+	}
+	if p.Stock > productStockMax {
+		return 0, ErrProductBad
 	}
 	// 显式列名 + 位置参数：这里**不能**改用 productColumns（那是查询列清单，
 	// 含 id/sold 等不可写列），所以三列分项额度必须在这里再写一遍。

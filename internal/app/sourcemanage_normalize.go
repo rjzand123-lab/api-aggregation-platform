@@ -11,6 +11,13 @@ import (
 	"strings"
 )
 
+// sourceNameMaxLen 源名称长度上限（按字符）
+//
+// api_sources.name 是 varchar(100)；收窄到 60 是展示口径（渠道列表一列要放得下），
+// 列宽只是最后一道防线。与用户端密钥名（internal/httpsrv 的 maxKeyNameLen）
+// 取同一个数，避免「两处名字一个能填 60、一个能填 100」这种不一致。
+const sourceNameMaxLen = 60
+
 // saveSourceNormalized 归一化后的可入库字段
 type saveSourceNormalized struct {
 	proto       string
@@ -32,6 +39,12 @@ func normalizeSaveSource(in SaveSourceInput) (saveSourceNormalized, string) {
 
 	if strings.TrimSpace(in.Name) == "" {
 		return out, "名称不能为空"
+	}
+	// 名称长度：api_sources.name 是 varchar(100)，按字符收窄到 60。
+	// 不校验时超长值要么被 MySQL 截断（用户下次编辑看到的名字与填的不同），
+	// 要么整条保存失败而错误文案只有「保存失败」。
+	if len([]rune(strings.TrimSpace(in.Name))) > sourceNameMaxLen {
+		return out, "源名称不能超过 60 个字符"
 	}
 	// 协议白名单：普通通道只有 openai/anthropic，但**反代渠道必须原样保留**。
 	//

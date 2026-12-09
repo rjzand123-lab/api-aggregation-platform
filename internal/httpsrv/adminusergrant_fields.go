@@ -7,7 +7,7 @@
 //
 // 安全边界（全部服务端独立校验，不信任前端）：
 //   - tier_mask 只接受 0..15（bit0-3 四档），超范围**拒绝**而不是截断
-//   - token_limit 不得为负，有效期天数钳到 0..3650
+//   - token_limit 不得为负且不超过 1e12，有效期天数钳到 0..3650
 //   - kind 只接受 gift/paid，其余一律回落 gift（不提升限速）
 package httpsrv
 
@@ -19,6 +19,12 @@ import (
 	"aiapigo/internal/app"
 	"aiapigo/internal/app/usergrant"
 )
+
+// grantTokenLimitMax 单个额度包的 token 上限（1 万亿）
+//
+// 与商品额度包的 productTokenMax（1000 亿）同一量级：真实套餐比它小两个数量级，
+// 设上限只为挡住手滑多打的零与 int64 边界值。
+const grantTokenLimitMax int64 = 1_000_000_000_000
 
 // parseGrantFields 解析并校验档位/额度/扣费/有效期（add 与 save 共用）
 //
@@ -40,6 +46,12 @@ func (s *Server) parseGrantFields(w http.ResponseWriter, body map[string]any, ui
 	tokenLimit := appInt(body, "token_limit")
 	if tokenLimit < 0 {
 		apiErr(w, "token 额度不能为负数", 400)
+		return nil, false
+	}
+	// 上限 1e12（1 万亿 token）：与商品额度包 productTokenMax（1000 亿）同一量级，
+	// 只挡住「手滑多打几个零」与 int64 边界值——没有上限等于发放无限额度。
+	if int64(tokenLimit) > grantTokenLimitMax {
+		apiErr(w, "token 额度不能超过 1000000000000", 400)
 		return nil, false
 	}
 

@@ -120,6 +120,13 @@ func (s *Server) anthropicPrepare(w http.ResponseWriter, chatBody map[string]any
 		anthropicAPIError(w, 400, reason, "unsupported_parameter")
 		return nil, false
 	}
+	// 采样参数范围校验（2026-12-09 审查 2.4）：与 chat 端点共用同一个校验函数。
+	// AnthropicToChat 会把 temperature/top_p 原样搬进 chatBody，所以这里校验
+	// 的就是客户端原始值；不校验的话换到 /v1/messages 就能把非法值透传给上游。
+	if reason := app.ValidateSamplingParams(chatBody); reason != "" {
+		anthropicAPIError(w, 400, reason, "invalid_sampling_parameter")
+		return nil, false
+	}
 	upBody, thinkReject := s.App.PrepareUpstreamRequestEx(chatBody, src, model, c)
 	if thinkReject != "" {
 		// type 与 chat 端点对齐为 thinking_not_supported：此前这里用
@@ -128,7 +135,22 @@ func (s *Server) anthropicPrepare(w http.ResponseWriter, chatBody map[string]any
 		anthropicAPIError(w, 400, thinkReject, "thinking_not_supported")
 		return nil, false
 	}
-	return upBody, true
+
+	// 输出上限封顶 + 上下文预算（2026-12-09 审查 2.5）
+	//
+	// 这两步原先只在 chat 路径有（见 chat_prepare.go:48、:56），anthropic 路径
+	// 完全没有：同一把密钥换到 /v1/messages，超长上下文与超大 max_tokens 就不受
+	// 同一道闸门约束。顺序与 chat 端点严格一致，理由也一样——预算计算会用
+	// max_tokens 预留输出空间（见 CtxBudgetFor 的 reserve），先封顶预算才算得对。
+	//
+	// 这里不写诊断袋（bag 只属于 chat 路径），所以丢弃 ClampMaxOutput 的来源标记。
+	s.App.ClampMaxOutput(upBody, src, model)
+	budgeted, _, _, ctxReject := s.applyContextBudget(upBody, src, model, c)
+	if ctxReject != "" {
+		anthropicAPIError(w, 400, ctxReject, "context_budget_exceeded")
+		return nil, false
+	}
+	return budgeted, true
 }
 
 // handleAnthropicMessages /v1/messages（Anthropic 客户端协议）

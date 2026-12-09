@@ -110,8 +110,9 @@ func planVersionBalanced(remark string) bool {
 // PlanBaseUnitByVersion 按版本与档位取标定基准
 //
 // 参数：
-//   version 商品版本标记（"50" = 均衡版，其余 = 全峰版）
-//   tierMask 档位掩码（1 初级 / 2 中级 / 4 高级 / 8 最高）
+//
+//	version 商品版本标记（"50" = 均衡版，其余 = 全峰版）
+//	tierMask 档位掩码（1 初级 / 2 中级 / 4 高级 / 8 最高）
 //
 // ## 为什么版本与档位的对应必须收在一处
 //
@@ -127,6 +128,33 @@ func PlanBaseUnitByVersion(version string, tierMask int) float64 {
 		return PlanBaseUnitBalancedLite
 	}
 	return PlanBaseUnitBalanced
+}
+
+// PlanBaseUnitForProduct 某个商品该用哪个标定基准
+//
+// PlanVersionOf 商品版本标记（"50" = 均衡版 / "100" = 全峰版）
+//
+// 供用户端下发：版本只影响标定基准，不是敏感信息，但**备注本身**是
+// 管理员内部经营信息（渠道类型、包倍率），不能整段下发。
+// 判据仍只在这一处（planVersionBalanced），前端不得自己猜。
+func PlanVersionOf(p *Product) string {
+	if p != nil && planVersionBalanced(p.Remark) {
+		return "50"
+	}
+	return "100"
+}
+
+// PlanVersionMark 备注里那句版本标记本身（"峰谷各半版" / 空串）
+//
+// 存在理由：已上线的前端（static/js/user-shop-quota.js 的 isBalanced 与
+// user-shop-card.js 的版本标签）仍按「remark 里是否含峰谷各半版」判断版本。
+// 后端不再下发整段 remark 之后，这里只回**标记本身**——前端行为不变，
+// 而渠道名、包倍率这类内部信息不再出库。
+func PlanVersionMark(p *Product) string {
+	if p != nil && planVersionBalanced(p.Remark) {
+		return "峰谷各半版"
+	}
+	return ""
 }
 
 // PlanBaseUnitForProduct 某个商品该用哪个标定基准

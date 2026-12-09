@@ -7,7 +7,42 @@ import (
 	"aiapigo/internal/app"
 	"net/http"
 	"strings"
+	"unicode"
 )
+
+// proxyTypeAllowed 手动代理的类型白名单
+//
+// 取值来源：前端下拉（http / https / socks5 / socks4，见
+// static/js/admin-proxy-render.js:71-76）。数据面只特判 socks5
+// （internal/app/upstream_part4.go:145-155），其余一律按 http 处理，
+// 所以白名单必须与前端一致，不能自己发明新值。
+func proxyTypeAllowed(t string) bool {
+	switch t {
+	case "http", "https", "socks5", "socks4":
+		return true
+	}
+	return false
+}
+
+// proxyGroupAllowed 分组名白名单：字母/数字/下划线/短横线
+//
+// 用 unicode.IsLetter 而不是 ASCII 判断：mihomo 的默认分组名是中文
+// 「AI服务」（internal/app/proxy_part2.go:139），只放行 ASCII 会把
+// 默认分组直接拒掉，节点切换功能整体失效。
+// 斜杠、点、百分号、反斜杠、控制字符全部不在白名单内——
+// 这些正是路径穿越（../..）与百分号解码绕过的必要字符。
+func proxyGroupAllowed(g string) bool {
+	if g == "" || len(g) > 64 {
+		return false
+	}
+	for _, c := range g {
+		if unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
 
 // adminProxy 代理与 mihomo 管理
 func (s *Server) adminProxy(w http.ResponseWriter, r *http.Request, route string, sess *session) {
@@ -21,9 +56,25 @@ func (s *Server) adminProxy(w http.ResponseWriter, r *http.Request, route string
 			apiErr(w, "请求体必须是合法的 JSON", 400)
 			return
 		}
+		// mode / type 白名单（2026-12-09 审计修复 #20）：
+		// 改前 mode 走 OrDefault，任何非 "mihomo" 的值都被**静默降级**成 manual，
+		// 管理员以为存的是 mihomo；type 则完全原样落进配置。
+		// 合法取值来自前端下拉（static/js/admin-proxy-render.js:71-76）与
+		// internal/app/proxy.go:92（mode 只判 "mihomo"）、
+		// internal/app/upstream_part4.go:145-155（type 只特判 "socks5"，其余按 http）。
+		mode := app.OrDefault(strings.TrimSpace(strOf(body, "mode")), "manual")
+		if mode != "manual" && mode != "mihomo" {
+			apiErr(w, "代理模式只能是 manual 或 mihomo", 400)
+			return
+		}
+		ptype := strings.ToLower(strings.TrimSpace(strOf(body, "type")))
+		if ptype != "" && !proxyTypeAllowed(ptype) {
+			apiErr(w, "代理类型只能是 http / https / socks5 / socks4", 400)
+			return
+		}
 		cfg := app.ProxyConfig{
-			Mode:              app.OrDefault(strOf(body, "mode"), "manual"),
-			Type:              strOf(body, "type"),
+			Mode:              mode,
+			Type:              ptype,
 			Host:              strOf(body, "host"),
 			Port:              appInt(body, "port"),
 			User:              strOf(body, "user"),
@@ -81,7 +132,16 @@ func (s *Server) adminProxy(w http.ResponseWriter, r *http.Request, route string
 
 	case "proxy_node_select":
 		body, _ := decodeJSONBody(r)
-		group := app.OrDefault(strOf(body, "group"), "AI服务")
+		group := app.OrDefault(strings.TrimSpace(strOf(body, "group")), "AI服务")
+		// 分组名直接拼进 mihomo API 路径（internal/app/proxy_part2.go:145
+		// `/proxies/" + group`），未转义时 "../.." 可打到其它 API 路径。
+		// 这里用**字符集白名单**而不是 url.PathEscape：PathEscape 会把
+		// "." 原样留下（PathEscape("..") == ".."），挡不住路径穿越；
+		// 白名单直接拒掉斜杠、点、百分号与控制字符（2026-12-09 审计修复 #10）。
+		if !proxyGroupAllowed(group) {
+			apiErr(w, "分组名只能包含字母、数字、下划线或短横线", 400)
+			return
+		}
 		node := strings.TrimSpace(strOf(body, "node"))
 		if node == "" {
 			apiErr(w, "节点名不能为空", 400)

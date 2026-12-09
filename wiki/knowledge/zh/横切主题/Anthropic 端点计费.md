@@ -118,3 +118,18 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 用 `chatBody`（`AnthropicToChat` 转换之后）而不是原始 body：
 `ModerationText` 认的是统一的 `messages` 结构，Anthropic 的 content 分块
 在转换后才是那个形状。计费口径本身未变。
+
+## 2026-12-09 补充：/v1/messages 补采样校验与输出封顶
+
+`internal/httpsrv/chat_part3.go` 本轮两处改动，**计费口径未变**：
+
+- `:124-126` 在 `AnthropicToChat` 之后、发上游之前调
+  `app.ValidateSamplingParams(chatBody)`：temperature 0~2、top_p 0~1，
+  类型只认 JSON 数字（不做字符串宽容解析）。改前这两项原样搬给上游，
+  客户端发 `-1` / `"0.5"` 只能等上游回 400，用户看到的是「上游报错」
+  而不是「你哪个参数传错了」。与 `/v1/chat/completions` 同一份实现
+  （见「采样参数范围校验」卡）。
+- 输出封顶与上下文预算：上限未知时按 `app.CtxMaxOutputCap` 兜底，
+  负数 `max_tokens` 直接删字段（见 `internal/app/maxoutput_clamp.go:111-150`）。
+
+计费仍在响应之后按 usage 走 `finishLog`，与本次改动无关。

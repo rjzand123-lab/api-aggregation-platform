@@ -28,6 +28,33 @@ import (
 // 直接改变全站的路由顺序 —— 这是 2026-12-07 审查 #4 指出的分叉。
 const defaultSourcePriority = 100
 
+// 源优先级的合法区间（数字越小越先被使用）
+//
+// 调度按 priority 升序（internal/app/selector_part2.go:66），而用户自建的源
+// 也进同一张表：不钳的话，用户填 -99999 就能把自己的源排到全部全局源之前，
+// 由他来「决定」全站先试哪条上游（包括他自己的、可控的地址）。
+// 上限只是防离谱大数（int 溢出到负数、或让该源永远排最后）。
+//
+// 两端共用本函数：管理端要排到 1 以下属于配置错误，同样钳住更安全。
+const (
+	minSourcePriority = 1
+	maxSourcePriority = 10000
+)
+
+// clampSourcePriority 把优先级夹到 [minSourcePriority, maxSourcePriority]
+//
+// 0 及负数一律归 1：0 在列默认值里是「没填」，但走到这里说明调用方显式给了值，
+// 显式给 0 的意图只可能是「排最前」——给 1 是这个意图的最小合法值。
+func clampSourcePriority(v int) int {
+	if v < minSourcePriority {
+		return minSourcePriority
+	}
+	if v > maxSourcePriority {
+		return maxSourcePriority
+	}
+	return v
+}
+
 // sourceInputOpts 两端解析的差异开关（其余字段两端完全一致）
 type sourceInputOpts struct {
 	// Admin 管理端表单带「会话粘性 / 密钥独占 / 三档冷却」控件，按三态解析；
@@ -62,7 +89,7 @@ func parseSourceInput(body map[string]any, userID int, opts sourceInputOpts) app
 		BaseURL:      strOf(body, "base_url"),
 		Protocol:     strOf(body, "protocol"),
 		BalanceURL:   strOf(body, "balance_url"),
-		Priority:     defaultInt(appInt(body, "priority"), defaultSourcePriority),
+		Priority:     clampSourcePriority(defaultInt(appInt(body, "priority"), defaultSourcePriority)),
 		Status:       app.BoolToIntVal(body["status"]),
 		UseProxy:     app.BoolToIntVal(body["use_proxy"]),
 		Models:       toStringList(body["models"]),

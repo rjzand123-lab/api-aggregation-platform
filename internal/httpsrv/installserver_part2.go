@@ -95,8 +95,27 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 		installFail(w, "写安装锁", "写入安装锁失败：请确认站点目录对运行用户（www）可写后重试", err)
 		return
 	}
-	// 管理员初始密码只在这里返回一次（库里只有哈希）：日志不打印密码，只打印账号，
-	// 免得它长期留在日志里。
+	// 管理员初始密码**不进响应体**（2026-12-09 审查 4.3）。
+	//
+	// 改前这里直接把明文 admin_password 回给浏览器：/install 在未安装态匿名可达，
+	// 同一台机器上先到者即拿到管理员。现在与 CLI 路径（cmd/aiapigo/main_part2.go
+	// 的 logInstallResult）完全一致——写站点内 0600 一次性文件，响应里只给文件路径，
+	// 日志里也不打印密码，只打印账号与路径。
+	//
+	// 写文件失败也不回退到「返回明文」：宁可让运维用 CLI 重置，也不把密码
+	// 塞进一个匿名可读的 HTTP 响应里。
+	pwFile := ""
+	if res.AdminCreated {
+		path, werr := install.WriteInitialPasswordFile(s.root, res.AdminPassword)
+		if werr != nil {
+			log.Printf("[install] 管理员已创建，但初始密码写入文件失败：%v", werr)
+		} else {
+			// 响应里只给**相对站点根**的路径，不回绝对路径：
+			// 该接口匿名可达，绝对路径会泄露服务器目录结构。
+			log.Printf("[install] 管理员初始密码已写入 %s（0600）", path)
+			pwFile = "install/.admin_initial_password"
+		}
+	}
 	log.Printf("安装完成：库 %s，新建表 %d，管理员 %s", p.Name, len(res.TablesCreated), res.AdminUser)
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -107,9 +126,10 @@ func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
 			"tables_existed":   len(res.TablesExisted),
 			"admin_created":    res.AdminCreated,
 			"admin_user":       res.AdminUser,
-			"admin_password":   res.AdminPassword,
-			"config_path":      cfgPath,
-			"login_url":        s.AdminLoginURL(),
+			// 初始密码只落 0600 文件，这里只给路径；写失败时为空，前端按提示处理。
+			"admin_password_file": pwFile,
+			"config_path":         cfgPath,
+			"login_url":           s.AdminLoginURL(),
 		},
 	})
 }
