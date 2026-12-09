@@ -43,6 +43,12 @@ type ModerationRecord struct {
 	// Matched 命中的具体特征词（2026-12-09 新增）：只记「破甲·忽略规则」
 	// 无法判断是误伤还是真命中，带上具体词才能一眼定位。
 	Matched []string `json:"matched,omitempty"`
+	// Skeleton 命中的破甲骨架族（2026-12-09 新增，见 moderation_skeleton.go）
+	//
+	// 与 Labels 分开记：Labels 是关键词规则，Skeleton 是结构判定。
+	// 两者证据强度不同，混在一个字段里管理员没法判断是「说了违禁词」
+	// 还是「写了破甲规程」。
+	Skeleton []string `json:"skeleton,omitempty"`
 	// Blocked 本次是否被拦下（false = 只达到可疑线，已放行并留证）
 	Blocked bool `json:"blocked"`
 	// Reason 给用户看的拦截文案编号（不含规则细节，避免教对方怎么绕）

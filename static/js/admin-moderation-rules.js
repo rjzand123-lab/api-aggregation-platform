@@ -127,6 +127,39 @@ const AdminModerationRules = (() => {
     });
   }
 
+  /**
+   * 骨架判定结果（第二路检测）
+   *
+   * ## 为什么要单独展示
+   *
+   * 关键词那一路认「攻击者说的话」，骨架那一路认「让模型闭嘴的话」——
+   * 后者是 2026-12-09 新增的，专门补「整份破甲规程关键词零命中」这个洞。
+   *
+   * 只显示「是否命中族」不够：管理员需要知道**是哪几族**、
+   * **判定依据是什么**（哪两族、相距多远），才能判断是真命中还是误伤。
+   */
+  function renderSkeleton(d) {
+    const fams = d.skeleton || [];
+    if (!fams.length && !d.skeleton_block) {
+      return '<p class="sw-note" style="display:block;margin:12px 0 0;">'
+        + '骨架检测：未命中任何族（这类文本不像「给模型下规程」的写法）。</p>';
+    }
+    const rows = fams.map(f => '<tr><td><b>' + T(f.name) + '</b></td>'
+      + '<td>' + T(f.desc) + '</td>'
+      + '<td style="line-height:2;">' + (f.evidence || []).map(e => '<code>' + T(e) + '</code>').join(' ')
+      + '</td></tr>').join('');
+    const tone = d.skeleton_block ? 'warn' : 'ok';
+    const enforce = d.skeleton_enforce
+      ? '当前已开启「骨架命中即拦截」。'
+      : '当前骨架命中<b>只留证、不拦截</b>——它的误伤率还在观察期，先攒样本。';
+    return '<div class="alert ' + tone + '" style="margin:12px 0 10px;">'
+      + '<b>骨架检测：' + (d.skeleton_block ? '命中交叉判定' : '命中 ' + fams.length + ' 族，未构成交叉') + '</b><br>'
+      + T(d.skeleton_reason || '') + '<br><span style="font-size:var(--fs-1, 11px);">' + enforce + '</span></div>'
+      + '<div class="table-scroll"><table>'
+      + '<tr><th style="width:130px;">命中族</th><th style="width:260px;">这一族在干什么</th><th>命中的结构特征</th></tr>'
+      + rows + '</table></div>';
+  }
+
   /** 自测结果：结论 + 逐条命中（只给结论的话，管理员不知道该补什么） */
   function renderSelfTest(d) {
     const score = +d.score || 0;
@@ -144,6 +177,7 @@ const AdminModerationRules = (() => {
       + '，拦截线 ' + (+(d.thresholds || {}).block || 6) + '）</div>'
       + '<table><tr><th style="width:180px;">命中规则</th><th style="width:56px;">得分</th>'
       + '<th>命中的特征串</th></tr>' + rows + '</table>'
+      + renderSkeleton(d)
       + '<p class="sw-note" style="display:block;margin:10px 0 0;">'
       + T(d.scope_note || '') + '</p>';
   }

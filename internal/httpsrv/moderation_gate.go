@@ -65,12 +65,15 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	//   stripped 剥壳后 → 拦截判定（引用别人的话不算执行）
 	text := app.ModerationAllText(body)
 	scan := app.ScanModerationFull(text)
-	block, why := app.ScanModerationForBlock(text).BlockDecision()
+	// 两路合流（2026-12-09）：关键词 + 破甲骨架。
+	// 骨架命中默认只留证不拦（见 app.ModerationSkeletonEnforce 的理由）。
+	verdict := app.ModerationJudge(scan, text)
+	block, why := verdict.Block, verdict.Why
 	suspect := scan.SuspectDecision()
-	if !suspect && !block {
+	if !suspect && !block && len(verdict.Skeleton) == 0 {
 		return false
 	}
-	ref := s.moderationRecord(r, body, src, c, tier, scan, block, cfg.AutoBan, why)
+	ref := s.moderationRecord(r, body, src, c, tier, scan, verdict, block, cfg.AutoBan, why)
 	if !block {
 		return false
 	}
@@ -98,7 +101,8 @@ func clientUserID(c *app.Client) int {
 
 // moderationRecord 落一条违规证据（请求体原文 + 结构化记录）
 func (s *Server) moderationRecord(r *http.Request, body, src map[string]any,
-	c *app.Client, tier int, scan app.ModerationScan, blocked, autoBan bool, why string) string {
+	c *app.Client, tier int, scan app.ModerationScan, v app.ModerationVerdictOf,
+	blocked, autoBan bool, why string) string {
 	rec := app.ModerationRecord{
 		UserID:     clientUserID(c),
 		Username:   strOf(c.User, "username"),
@@ -111,6 +115,7 @@ func (s *Server) moderationRecord(r *http.Request, body, src map[string]any,
 		Labels:     scan.Labels,
 		Categories: scan.Categories,
 		Matched:    scan.Terms,
+		Skeleton:   v.Skeleton,
 		Blocked:    blocked,
 		// 拦截理由写清「因为哪条判据」，管理员一眼能看懂是误伤还是真命中
 		Reason: app.ModerationReasonFor(blocked, autoBan, why),

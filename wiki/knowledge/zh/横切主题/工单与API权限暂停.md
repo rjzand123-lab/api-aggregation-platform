@@ -188,3 +188,22 @@ source_files:
 「关闭工单」按钮保留：只想关单、故意维持暂停时用它。
 
 
+
+
+## 2026-12-09 补充：骨架命中不触发暂停
+
+内容安全新增第二路检测「破甲骨架交叉验证」（见「内容安全检测与封禁」卡的
+2026-12-09 一节）。它对 `moderation_gate.go` 的影响只有一处：
+
+**骨架命中不走 `APIBanApply`**。闸门拿到的 `block` 来自
+`app.ModerationJudge`，而骨架的 `ModerationSkeletonEnforce` 当前是 false，
+所以骨架命中时 `block=false`，只写一条违规记录（`ModerationRecord.Skeleton`
+字段记命中的族名），不暂停任何人的 API 权限。
+
+理由：骨架判的是「文本长得像破甲规程」，天然比关键词容易误伤。
+先留证观察，等误伤率有足够样本再决定要不要升级成拦截。
+
+升级时**必须同时确认**：`ModerationSkeletonEnforce` 改成 true 之后，
+骨架命中会走这条 `APIBanApply` 分支，而骨架的误伤面（把破甲包当教材讲解、
+写安全论文）与关键词不同，申诉口径也要跟着看一遍。
+

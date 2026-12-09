@@ -75,6 +75,12 @@
 # 这不是取消原约定，而是给「改计费/金额链路」这类高风险场景留一个出口。
 # 新增白名单条目必须写清理由，不接受成批放行。
 *_test.go
+# 破甲骨架交叉验证（2026-12-09）：这两份是**验收线**，不是临时验证。
+# 它们钉住「4 份真实破甲包必须判 / 40 条正常文本不能误伤 / 18 份真实流量
+# 剥壳后 0 误伤」。改了锚串或窗口阈值，跑一遍就知道有没有退步——
+# 没有它们，下一次调参全靠感觉，而误伤的代价是封掉真实用户。
+!internal/app/moderation_skeleton_test.go
+!internal/app/moderation_skeleton_corpus_test.go
 
 # —— 白名单：分项额度计费链路（金额相关，改错就是资损）——
 !internal/app/usergrant/grant_parts_test.go
@@ -165,3 +171,5 @@
 !internal/app/plancustom_test.go
 !internal/app/plancustom_deliver_test.go
 !internal/httpsrv/userpaycreate_test.go
+# 用户上传的第三方提示词包，不入库
+Deepseek-AI破甲12.8更新.zip

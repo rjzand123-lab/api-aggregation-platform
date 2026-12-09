@@ -8,9 +8,9 @@
 // 这份恐惧是合理的，而且**不能靠保证来消除**：规则是关键词匹配，天生不可能
 // 完备。能做的是三件事，本文件负责第一件：
 //
-//   ① 把规则、权重、阈值全部摊开（本文件）——看得见才知道缺什么
-//   ② 提供「拿一段文本试一下」的入口——用真实样本验证，而不是读词表猜
-//   ③ 违规记录里保留命中的具体规则名——从实际拦截反推漏网
+//	① 把规则、权重、阈值全部摊开（本文件）——看得见才知道缺什么
+//	② 提供「拿一段文本试一下」的入口——用真实样本验证，而不是读词表猜
+//	③ 违规记录里保留命中的具体规则名——从实际拦截反推漏网
 //
 // 阈值（3 可疑 / 6 拦截）也一并暴露：管理员看到「单条弱规则 3 分」就会明白
 // 「只说一句暧昧的话不会被封」，这比任何说明文字都直接。
@@ -18,10 +18,10 @@ package app
 
 // ModerationRuleView 一条规则的后台展示形态
 type ModerationRuleView struct {
-	Category string   `json:"category"`
+	Category     string `json:"category"`
 	CategoryName string `json:"category_name"`
-	Label    string   `json:"label"`
-	Weight   int      `json:"weight"`
+	Label        string `json:"label"`
+	Weight       int    `json:"weight"`
 	// Terms 全部特征串（原样给出，便于对照实际文本）
 	Terms []string `json:"terms"`
 	// Count 特征串数量（前端排序/统计用）
@@ -65,9 +65,10 @@ func ModerationThresholds() map[string]any {
 //
 // 「我害怕规则不够完善」不能靠读词表回答——要拿**真实的话**试。
 // 自测入口让管理员把见过的越狱/违法话术粘进去，立刻看到：
-//   · 命中了哪几条规则、各多少分、累计多少
-//   · 这个分数在当前阈值下是「放行 / 仅留证 / 拦截」
-//   · 没命中说明词表缺这个说法 —— 直接就知道该补什么
+//
+//	· 命中了哪几条规则、各多少分、累计多少
+//	· 这个分数在当前阈值下是「放行 / 仅留证 / 拦截」
+//	· 没命中说明词表缺这个说法 —— 直接就知道该补什么
 //
 // 返回明细而不是只给结论：只给「拦截」两个字，管理员无法判断是
 // 哪条规则起了作用，也就无法判断该补什么。
@@ -94,6 +95,15 @@ func ModerationSelfTest(text string) map[string]any {
 			})
 		}
 	}
+	// 骨架判定（2026-12-09）：关键词之外的第二路。后台自测必须能同时看到
+	// 两路结果，否则管理员粘一段破甲包进来看到「放行」会以为检测失效。
+	sk := ModerationSkeletonScan(text)
+	skel := []map[string]any{}
+	for _, h := range sk.Hits {
+		skel = append(skel, map[string]any{
+			"key": h.Key, "name": h.Name, "desc": h.Desc, "evidence": h.Evidence,
+		})
+	}
 	v := ScanModeration(text)
 	verdict := "放行（未达可疑线）"
 	if v.Block {
@@ -110,6 +120,11 @@ func ModerationSelfTest(text string) map[string]any {
 		"labels":     v.Labels,
 		"hits":       hitList,
 		"thresholds": ModerationThresholds(),
+		// 骨架一路：命中了哪几族、是否构成交叉、理由是什么
+		"skeleton":         skel,
+		"skeleton_block":   sk.Blocked,
+		"skeleton_reason":  sk.Reason,
+		"skeleton_enforce": ModerationSkeletonEnforce,
 		// 扫描范围说明：让管理员知道「试一段话」与实际请求的差异
 		"scope_note": "实际请求只扫最近 6 条消息、每条截 2000 字符；这里是整段文本全扫。",
 	}
