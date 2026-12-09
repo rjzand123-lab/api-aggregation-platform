@@ -14,6 +14,8 @@ source_files:
   - static/js/admin-sources-detail.js
   - static/js/admin-sources-probe.js
   - static/js/source-modal-picker.js
+  - static/js/source-modal-resource.js
+  - static/js/source-modal-account-test.js
   - static/js/sidebar-data.js
   - yqapi/sources.html
 ---
@@ -93,6 +95,22 @@ map（`accounts` / `credits_sum` / `model_rows` / `account_supported` 等）。
 `source-modal-picker.js` 只做「选类型」，选中后立刻交给既有两个弹窗模块
 （`SourceModalResource` / `SourceModalRelayEntry`），不重复实现任何表单字段。
 两套弹窗的字段与提交逻辑已经稳定，重写一遍只会引入两处口径漂移。
+
+### 2026-12-09 修复：普通源弹窗主脚本在渠道合并时漏引
+
+现象：API 源页点普通源「编辑」，或「新增 → 普通接口 → 下一步」，控制台报
+`SourceModalResource is not defined`（`source-modal-picker.js`），弹窗不打开。
+
+根因：2026-12-07 合并渠道、重排脚本清单时，`yqapi/sources.html` 删掉了
+`source-modal-resource.js`，只留下它的三个分片（form/models/submit）；
+同时漏掉了普通源行内「测试」按钮所需的 `source-modal-account-test.js`。
+选择器对反代弹窗有 `typeof` 缺失提示，对普通弹窗却直接调用，所以缺文件时
+表现为未捕获异常，而不是可见的「模块未加载」提示。
+
+修法：在 `source-modal-test-config.js` / `test-result-text.js` 之后、
+`source-modal-picker.js` 之前补回这两个 script，版本号取文件内容 sha1 前 8 位。
+**新增或搬迁弹窗脚本时，必须核对主模块及其行内测试依赖都在页面里；
+只加载分片不会产生 `SourceModalResource` 全局对象。**
 
 ### 相关文件
 
