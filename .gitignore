@@ -81,6 +81,10 @@
 # 没有它们，下一次调参全靠感觉，而误伤的代价是封掉真实用户。
 !internal/app/moderation_skeleton_test.go
 !internal/app/moderation_skeleton_corpus_test.go
+# 违规记录的合并视图（2026-12-09）：合并错了不报错，只会让后台「次数对不上」，
+# 而次数是判断要不要处置的依据。三件事必须钉住：规则顺序不同要合并、
+# 拦截与可疑不能合并、首末时间要分别取对。
+!internal/app/moderation_records_test.go
 
 # —— 白名单：分项额度计费链路（金额相关，改错就是资损）——
 !internal/app/usergrant/grant_parts_test.go

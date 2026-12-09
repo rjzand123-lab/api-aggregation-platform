@@ -112,36 +112,62 @@ const AdminModerationCards = (() => {
   // （命中词、分数、IP 等摘要字段不必再重复塞进每个 data-* 属性）。
   let lastRecords = [];
 
-  /** 最近违规记录（只读列表，点开可看命中的规则） */
+  /**
+   * 违规记录（按「一类问题」合并展示）
+   *
+   * ## 为什么要合并
+   *
+   * 2026-12-09 一天落了 499 条记录，去重后只剩 16 种命中组合：
+   * 同一个组合被记了 116 次、144 次。逐条列出来，管理员看到的是一屏
+   * 长得一模一样的字，既看不出「哪类问题最常出现」，也翻不到想找的那条。
+   *
+   * 合并键 = 用户 + 是否拦截 + 规则组合。合并后显示出现次数与首末时间，
+   * 点「查看」打开的是**最近一次**的请求体——那一份就足以判断这类问题。
+   *
+   * 原始逐条记录仍然保留（records），「查看」按 idx 回取合并组里的最近一条。
+   */
   function recordsCard(rs) {
-    const list = (rs.records || []);
-    lastRecords = list;
-    const rows = list.length ? list.map((r, i) => {
-      const when = T(r.time || '');
-      const who = T(r.username || ('#' + (r.user_id || 0)));
-      const what = T((r.labels || []).join('、'));
-      const tag = r.blocked
+    const groups = (rs.groups || []);
+    lastRecords = groups;
+    const st = rs.grouped || {};
+    const rows = groups.length ? groups.map((g, i) => {
+      const who = T(g.username || ('#' + (g.user_id || 0)));
+      const what = T((g.labels || []).join('、'));
+      const tag = g.blocked
         ? '<span class="badge err sm">已拦截</span>'
         : '<span class="badge warn sm">仅可疑</span>';
-      return '<tr><td>' + when + '</td><td>' + who + '</td><td>' + tag + '</td>'
-        + '<td class="mono">' + what + '</td>'
-        + '<td class="mono">' + T(r.source_name || '') + '</td>'
-        + '<td class="mono">' + T(r.model || '') + '</td>'
-        + '<td class="mono">' + T(r.payload_file || '—') + '</td>'
-        + '<td>' + (r.payload_file
-          ? '<button class="btn sm ghost" type="button" data-mod-file="' + T(r.payload_file)
+      const cnt = (+g.count || 1) > 1
+        ? '<b>' + (+g.count) + '</b> 次'
+        : '1 次';
+      const skel = (g.skeleton || []).length
+        ? '<br><span class="muted" style="font-size:var(--fs-1, 11px);">骨架：'
+          + T((g.skeleton || []).join('、')) + '</span>'
+        : '';
+      return '<tr><td>' + cnt + '</td><td>' + who + '</td><td>' + tag + '</td>'
+        + '<td class="mono">' + what + skel + '</td>'
+        + '<td class="mono">' + T(g.first_time || '') + '<br>'
+        + T(g.last_time || '') + '</td>'
+        + '<td class="mono">' + T(g.model || '') + '</td>'
+        + '<td>' + (g.payload_file
+          ? '<button class="btn sm ghost" type="button" data-mod-file="' + T(g.payload_file)
             + '" data-mod-idx="' + i + '">查看</button>'
           : '<span class="muted">—</span>') + '</td></tr>';
-    }).join('') : '<tr><td colspan="8" class="empty">还没有违规记录</td></tr>';
+    }).join('') : '<tr><td colspan="7" class="empty">还没有违规记录</td></tr>';
     return `
     <div class="card">
-      <b>违规记录</b>
+      <b>违规记录（按一类问题合并）</b>
       <p style="margin:8px 0 14px;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.7;">
-        落盘位置在服务器的 <code>runtime/logs/moderation/</code>，每天一个目录，
-        一行一条 JSON，同目录下还有完整请求体文件。保留不自动清理——它是封禁与拒绝退款的证据。
+        ${groups.length} 类问题，共 ${+(st.records || 0)} 次请求
+        （已拦截 ${+(st.blocked || 0)} 次 / 仅可疑 ${+(st.suspect || 0)} 次）。<br>
+        同一个人命中同一组规则，合并成一行并显示次数——不再一人一屏。<br>
+        落盘位置在服务器的 <code>runtime/logs/moderation/</code>，保留不自动清理，
+        它是封禁与拒绝退款的证据。「查看」打开的是这类问题**最近一次**的完整请求体。
       </p>
       <table>
-        <tr><th>时间</th><th>用户</th><th>结果</th><th>命中规则</th><th>源</th><th>模型</th><th>请求体文件</th><th>操作</th></tr>
+        <tr><th style="width:70px;">次数</th><th style="width:110px;">用户</th>
+        <th style="width:80px;">结果</th><th>命中规则</th>
+        <th style="width:150px;">首次 / 最近</th><th style="width:110px;">模型</th>
+        <th style="width:70px;">操作</th></tr>
         ${rows}
       </table>
     </div>`;

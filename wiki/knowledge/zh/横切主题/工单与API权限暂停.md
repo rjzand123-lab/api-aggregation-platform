@@ -207,3 +207,15 @@ source_files:
 骨架命中会走这条 `APIBanApply` 分支，而骨架的误伤面（把破甲包当教材讲解、
 写安全论文）与关键词不同，申诉口径也要跟着看一遍。
 
+
+
+## 2026-12-09 补充：记录解析统一到 ModerationParseRecords
+
+`ModerationLogTail` 原先自己写了一遍 JSONL 解析，现改为复用
+`moderation_records.go` 的 `ModerationParseRecords`。
+
+对暂停/解封链路的影响：**无**。暂停判定仍然只看 `rec.Blocked`，
+而这个字段的语义没变（关键词命中为 true、骨架命中当前恒为 false）。
+改的只是「怎么把 JSONL 读成结构体」——顺带让「半行 JSON」在两处
+得到同一个处理（跳过，不让它拖垮整天的记录）。
+

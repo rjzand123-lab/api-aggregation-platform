@@ -42,9 +42,17 @@ func (s *Server) adminModeration(w http.ResponseWriter, r *http.Request, route s
 		return
 	}
 	if route == "moderation_records" {
+		// 合并视图（2026-12-09）：一天 499 条记录、去重后只剩 16 种组合，
+		// 管理员翻到的是一屏长得一样的字。这里按「用户 + 是否拦截 + 规则组合」
+		// 合并成一组，带出现次数与首末时间——一眼能看出「哪类问题最常出现」。
+		// 原始逐条记录仍然给（records），「查看请求体」还要用它。
+		recs := s.App.ModerationLogTail(200)
+		groups := app.ModerationGroupRecords(recs)
 		apiOK(w, map[string]any{
-			"records": s.App.ModerationLogTail(200),
+			"records": recs,
+			"groups":  groups,
 			"stats":   s.App.ModerationStats(),
+			"grouped": app.ModerationGroupStats(groups),
 		})
 		return
 	}

@@ -23,7 +23,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // ModerationRecord 一条违规留证记录（落盘 JSONL 的一行）
@@ -187,16 +186,11 @@ func (a *App) ModerationLogTail(limit int) []ModerationRecord {
 		if err != nil {
 			continue
 		}
-		lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
-		for j := len(lines) - 1; j >= 0 && len(out) < limit; j-- {
-			if strings.TrimSpace(lines[j]) == "" {
-				continue
-			}
-			var rec ModerationRecord
-			if json.Unmarshal([]byte(lines[j]), &rec) != nil {
-				continue
-			}
-			out = append(out, rec)
+		// 解析复用 ModerationParseRecords（moderation_records.go）：
+		// 两处各写一份 JSON 解析，迟早会在「半行怎么办」上分叉。
+		day := ModerationParseRecords(string(raw))
+		for j := len(day) - 1; j >= 0 && len(out) < limit; j-- {
+			out = append(out, day[j])
 		}
 	}
 	return out
