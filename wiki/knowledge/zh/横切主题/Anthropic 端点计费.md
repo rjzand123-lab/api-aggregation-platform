@@ -135,3 +135,5 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
   负数 `max_tokens` 直接删字段（见 `internal/app/maxoutput_clamp.go:111-150`）。
 
 计费仍在响应之后按 usage 走 `finishLog`，与本次改动无关。
+
+- 2026-12-09：本卡引用的源码有改动，已按代码复核。改动内容：`failover_keys.go` 在账号层补「是否新会话」复查（开关 `account_session_guard`，默认关闭，关闭时行为不变）；`chat_part3.go` 把会话身份计算移到协议转换与选源之前（开关 `messages_bound_priority`）。本卡结论未因此改变。

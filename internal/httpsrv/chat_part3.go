@@ -161,6 +161,18 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// 会话身份必须在**协议转换之前**用原始 Anthropic body 算（2026-12-09）。
+	//
+	// 为什么不能放在 AnthropicToChat 之后：转换器是白名单重建
+	// （anthropic_to_chat.go），只搬 model/stream/max_tokens/temperature/
+	// top_p/stop/tools/tool_choice/thinking/messages。原始 body 里的
+	// conversation_id / session_id / chat_id 会在转换后**丢失**，
+	// 只剩请求头还能参与身份计算。
+	//
+	// 同时这也修掉了「先选源、后算身份」的顺序问题（设计 §1.4）：
+	// 原来 anthropicSelectSource 在 :180 就选完源了，绑定优先根本来不及生效。
+	sess := app.SessionIdentityOf(sessionHeaders(r), body)
+
 	// Anthropic 请求 → chat 形状（内部统一按 chat 处理）
 	chatBody := AnthropicToChat(body)
 
@@ -177,7 +189,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	bare, tier := s.App.SplitModelPrefix(rawModel)
 	isAuto := bare == "" || strings.EqualFold(bare, "auto")
 
-	src, model, ok := s.anthropicSelectSource(w, chatBody, bare, c)
+	src, model, ok := s.anthropicSelectSourceWithBound(w, r, chatBody, bare, tier, c, sess)
 	if !ok {
 		return
 	}
@@ -195,10 +207,9 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	// 走的是各自独立的选源与预处理函数，只挂一条的话，换个端点就能绕过检测。
 	// 用 chatBody（协议转换后）而不是原始 body：ModerationInputs 认的是
 	// messages 结构，Anthropic 的 content 分块在转换后才是统一形状。
-	// 会话身份用 **chatBody（协议转换后、尚未裁剪）** 算，与 chat 端点同口径：
-	// 绝不能拿 upBody 重算（它可能已被上下文裁剪，指纹会漂移）。
-	// 检测在会话身份之前就需要它做多轮累积，因此提前到这里算一次。
-	sess := app.SessionIdentityOf(sessionHeaders(r), chatBody)
+	//
+	// 会话身份已在函数开头用**原始 body** 算好（sess），这里直接复用：
+	// 绝不能用 upBody 重算（它可能已被上下文裁剪，指纹会漂移）。
 	if s.moderationCheck(w, r, chatBody, src, c, tierOfSrc(src), sess.Fingerprint) {
 		return
 	}

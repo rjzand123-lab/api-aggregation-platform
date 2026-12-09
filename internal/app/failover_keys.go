@@ -81,7 +81,16 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 	//
 	// 这样改造后账号层行为与旧实现完全兼容，只是数据源更准。
 	if br := bctx.BoundRoute; br.Valid() && br.SourceID == bctx.SourceID {
-		c.boundKeyID = br.KeyID
+		// 2026-12-09：账号层补「新会话」复查（开关 account_session_guard）。
+		//
+		// 改造前这里只要绑定属于当前源就直接用 KeyID，而选源层
+		// （sessionroute_resolve.go）与切源判定（failover_bindctx.go）
+		// 都复查过 ShouldTreatAsNewSession。两层结论可能相反：
+		// 选源层判「新会话、不继承」→ 账号层仍锁旧账号 → 假修复。
+		//
+		// 判定复用 boundKeyForRequest（内部就是 BindForCurrentRequest →
+		// ShouldTreatAsNewSession），不新写第二份口径。开关关闭时行为不变。
+		c.boundKeyID = a.boundKeyForRequest(br, bctx.MsgCount)
 	} else {
 		c.boundKeyID = a.SessionBindGet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, bctx.MsgCount)
 	}
