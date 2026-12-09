@@ -13,12 +13,12 @@
 //  2. 慢请求完成后覆盖新绑定：请求 A 打到账号 741 卡了 30 秒，
 //     期间请求 B 因 741 失效迁移到 742 并写绑；A 最终成功返回，
 //     用旧数据把绑定改回 741 —— 新绑定被旧请求反向覆盖。
-//  3. TTL 刷新与内容更新混在一起，无法只续期不改内容。
+//  3. TTL 刷新与水位更新需要原子完成，否则慢请求会把水位写小。
 //
 // ## 三个 Lua 脚本的分工
 //
 //	create：仅在键不存在时创建（NX 语义 + 内容校验）
-//	refresh：只续 TTL，**不改变**组合与 generation（成功请求的正常路径）
+//	refresh：校验组合后推进消息/成功时间水位并续 TTL，**不改变**组合与 generation
 //	cas：校验期望 generation + 期望组合后才替换，generation +1
 //
 // ## 为什么必须校验「期望组合」而不只校验 generation
@@ -85,17 +85,21 @@ func (a *App) SessionRouteCreate(clientKeyID int, fingerprint string, r *Session
 	return n == 1
 }
 
-// SessionRouteRefresh 只续 TTL，不改变组合与 generation
+// SessionRouteRefresh 校验组合后推进水位并续 TTL
 //
-// 成功请求的正常路径：绑定没变，只是这个会话还活着。
-// 校验期望组合，避免给已迁移掉的旧组合续命。
-func (a *App) SessionRouteRefresh(clientKeyID int, fingerprint string, expect *SessionRoute, ttl int) bool {
+// 成功请求的正常路径：绑定没变，但消息数与最近成功时间要前进。
+// message_count / last_success_at 在 Lua 内取 max，慢请求无法把水位写小；
+// last_model 非空时更新。generation、bound_at、source_id、key_id 不变。
+// 组合不符返回 false，且不写任何字段。
+func (a *App) SessionRouteRefresh(clientKeyID int, fingerprint string, expect *SessionRoute,
+	msgCount int, model string, now time.Time, ttl int) bool {
 	if a.Redis == nil || clientKeyID <= 0 || fingerprint == "" || !expect.Valid() {
 		return false
 	}
 	v, err := a.Redis.Do("EVAL", sessionRouteRefreshScript, 1,
 		a.Redis.Key(SessionRouteKey(clientKeyID, fingerprint)),
-		ttl, Itoa(expect.SourceID), Itoa(expect.KeyID))
+		ttl, Itoa(expect.SourceID), Itoa(expect.KeyID),
+		Itoa(msgCount), Itoa64(now.Unix()), model)
 	if err != nil {
 		return false
 	}
@@ -136,7 +140,7 @@ func (a *App) SessionRouteCAS(clientKeyID int, fingerprint string, next *Session
 // SessionRouteTouch 成功后的绑定收尾
 //
 // 两种情形：
-//   - 组合未变（命中绑定）：只续 TTL，不动 generation —— 避免无意义的代数膨胀
+//   - 组合未变（命中绑定）：推进水位并续 TTL，不动 generation —— 避免无意义的代数膨胀
 //   - 组合变化（迁移）：CAS 替换，generation +1
 //
 // 为什么组合未变时不递增 generation：generation 的语义是「绑定的第几代」，
@@ -146,9 +150,9 @@ func (a *App) SessionRouteTouch(clientKeyID int, fingerprint string, prev, cur *
 		return false
 	}
 	now := a.Now()
-	// 组合未变：只续期
+	// 组合未变：推进水位并续期
 	if prev.Valid() && prev.SourceID == cur.SourceID && prev.KeyID == cur.KeyID {
-		return a.SessionRouteRefresh(clientKeyID, fingerprint, prev, ttl)
+		return a.SessionRouteRefresh(clientKeyID, fingerprint, prev, msgCount, model, now, ttl)
 	}
 	// 组合变化：CAS 替换
 	var next *SessionRoute
@@ -174,6 +178,3 @@ func (a *App) SessionRouteTTL(clientKeyID int, fingerprint string) int64 {
 	}
 	return n
 }
-
-// 编译期断言：time 包在 migratedSessionRoute 调用链上需要
-var _ = time.Now
