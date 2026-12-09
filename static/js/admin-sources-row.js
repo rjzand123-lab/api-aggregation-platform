@@ -62,33 +62,40 @@ window.AdminSourcesRow = (() => {
     // 账号 / 积分两格：反代源走 RelayAccRender（与旧反代页逐字一致），
     // 普通源显示「—」。整格可点展开明细（与旧反代页同一交互）。
     const hasAccRender = typeof RelayAccRender !== 'undefined';
-    const exCell = (inner, title) =>
-      '<td data-ex="1" style="cursor:pointer;" title="' + T(title) + '">' + inner + '</td>';
+    // 账号 / 积分两列的宽度必须一致：普通源与反代源混排时，
+    // 一列有内容一列是「—」，宽度不同会让整行左右跳。
+    const exCell = (cls, inner, title) =>
+      '<td class="' + cls + '" data-ex="1" style="cursor:pointer;" title="' + T(title) + '">' + inner + '</td>';
     const accCell = (isRelay && hasAccRender)
-      ? exCell(RelayAccRender.accountCell(s), '点击展开/收起账号与模型明细') : '<td>' + DASH + '</td>';
+      ? exCell('col-acc', RelayAccRender.accountCell(s), '点击展开/收起账号与模型明细')
+      : '<td class="col-acc">' + DASH + '</td>';
     const creditCell = (isRelay && hasAccRender)
-      ? exCell(RelayAccRender.creditCell(s), '点击展开/收起账号与模型明细') : '<td>' + DASH + '</td>';
+      ? exCell('col-credit', RelayAccRender.creditCell(s), '点击展开/收起账号与模型明细')
+      : '<td class="col-credit">' + DASH + '</td>';
 
     // 模型格：反代源可点开明细；普通源仍只是「点击展开完整模型列表」
     const modelCell = isRelay
-      ? '<td class="cell-fold mono" data-ex="1" style="cursor:pointer;" title="点击展开/收起账号与模型明细">'
+      ? '<td class="col-wide cell-fold mono" data-ex="1" style="cursor:pointer;" title="点击展开/收起账号与模型明细">'
         + T(modelStr) + '</td>'
-      : '<td class="cell-fold mono" title="点击展开/收起完整模型列表">' + T(modelStr) + '</td>';
+      : '<td class="col-wide cell-fold mono" title="点击展开/收起完整模型列表">' + T(modelStr) + '</td>';
 
+    // 列宽档位与表头一一对应（admin-sources-table.css）。
+    // 少写一个类名不会报错，只会让那一列退回「被压扁」的默认行为——
+    // 所以这里与 HEAD 的 class 列表保持同序同数。
     return `
       <tr>
-        <td>${+s.priority}</td>
-        <td><b>${T(s.name)}</b>${proto}</td>
-        <td>${tierBadge(+s.tier)}</td>
+        <td class="col-priority">${+s.priority}</td>
+        <td class="col-name"><b>${T(s.name)}</b>${proto}</td>
+        <td class="col-tier">${tierBadge(+s.tier)}</td>
         ${accCell}
         ${creditCell}
-        <td class="cell-fold mono" title="点击展开/收起完整URL">${T(s.base_url)}</td>
-        <td><span class="badge on">${keyN} 个密钥</span></td>
+        <td class="col-wide cell-fold mono" title="点击展开/收起完整URL">${T(s.base_url)}</td>
+        <td class="col-mid"><span class="badge on">${keyN} 个密钥</span></td>
         ${modelCell}
         ${ratioCell(s)}
-        <td>总${+s.request_count} · 成${+s.success_count} · 败${+s.fail_count}</td>
-        <td><span class="badge ${+s.status ? 'on' : 'off'} src-status" data-id="${s.id}" style="cursor:pointer;" title="点击切换启用/停用">${+s.status ? '启用' : '停用'}</span></td>
-        <td><div class="row-actions">
+        <td class="col-cum">总${+s.request_count} · 成${+s.success_count} · 败${+s.fail_count}</td>
+        <td class="col-status"><span class="badge ${+s.status ? 'on' : 'off'} src-status" data-id="${s.id}" style="cursor:pointer;" title="点击切换启用/停用">${+s.status ? '启用' : '停用'}</span></td>
+        <td class="col-ops"><div class="row-actions">
           <button class="btn sm ghost" data-act="edit" data-id="${s.id}">编辑</button>
           <button class="btn sm ghost" data-act="clone" data-id="${s.id}" title="复制为「(副本)」并停用，用于同平台多 Key 主备">克隆</button>
           <button class="btn sm ghost" data-act="test" data-id="${s.id}">测试</button>
@@ -121,10 +128,10 @@ window.AdminSourcesRow = (() => {
       ? null : +s.ratio_measured;
     const fmt = v => (Math.round(v * 100) / 100).toString();
     if (cfg === null && real === null) {
-      return '<td><span class="muted" title="未配置换算系数，按字符构成估算；该源也还没有足够的成功请求可供实测">自动</span></td>';
+      return '<td class="col-mid"><span class="muted" title="未配置换算系数，按字符构成估算；该源也还没有足够的成功请求可供实测">自动</span></td>';
     }
     if (real === null) {
-      return '<td><span class="mono">' + (cfg === null ? '自动' : fmt(cfg)) + '</span>'
+      return '<td class="col-mid"><span class="mono">' + (cfg === null ? '自动' : fmt(cfg)) + '</span>'
         + ' <span class="muted" title="该源近 14 天成功请求不足 20 条，无法算出可信的实测值">样本不足</span></td>';
     }
     const shown = cfg === null ? '自动' : fmt(cfg);
@@ -134,7 +141,7 @@ window.AdminSourcesRow = (() => {
       + (bad
         ? '。偏差 ' + Math.round(dev * 100) + '%：裁剪判定按配置值估算，配置偏小会把 token 放大，导致请求被过早裁剪。'
         : '。偏差在 20% 以内，裁剪判定可信。');
-    return '<td title="' + T(tip) + '">'
+    return '<td class="col-mid" title="' + T(tip) + '">'
       + '<span class="mono">' + shown + '</span>'
       + (bad
         ? ' <span class="badge" style="background:#b45309;color:#fff;">实测 ' + fmt(real) + '</span>'

@@ -173,4 +173,5 @@ API 源页本身与反代渠道的合并逻辑未变。
 `static/js/admin-sources.js` 表头相应加一列（11 → 12），
 `static/js/admin-sources-row.js` 的折叠行 `colspan` 同步改为 12。
 反代源合并逻辑、`models` 字符串/数组同形状陷阱等既有结论全部未变。
+> 2026-12-09 复核：`admin-sources.js` / `admin-sources-row.js` 本轮只给表头与单元格加列宽档位类名（`col-priority` / `col-name` / `col-tier` / `col-acc` / `col-credit` / `col-wide` / `col-mid` / `col-cum` / `col-status` / `col-ops`），样式在新增的 `admin-sources-table.css`。反代渠道的账号/积分渲染（`RelayAccRender`）、折叠明细、档位归属全部未变，本卡结论不变。列宽口径见《源档位只有四档》的 2026-12-09 一节。
 

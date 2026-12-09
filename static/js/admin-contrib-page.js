@@ -24,7 +24,11 @@
   let ratingOrig = {};
 
   async function loadAll() {
-    const q = statusFilter === 'all' ? '' : '?status=' + encodeURIComponent(statusFilter);
+    // 追加参数必须用 '&'，不能再用 '?'：URL 里出现第二个 '?' 时，
+    // 它后面的内容会整体变成 route 的值 → 后端收到
+    // "contrib_list?status=0"，在路由表里查不到，回「未知接口: contrib_list?status=0」。
+    // 2026-12-09 实际就是这个现象：页面一片空，F12 里一条 404。
+    const q = statusFilter === 'all' ? '' : '&status=' + encodeURIComponent(statusFilter);
     try {
       const c = await Api.call('/api/admin.php?route=contrib_list' + q, {}, true);
       contribItems = c.items || [];

@@ -40,8 +40,28 @@
   // 起因：源 66 长期配 1.35 而实测 3.00，token 被放大 2.2 倍，10 万字符就被
   // 判超预算并裁掉上百条历史；而这个值后台**没有任何地方显示**，配错了无人察觉。
   // 现在偏差 >20% 直接标黄，鼠标悬停给出两个数和后果。
-  const HEAD = '<tr><th>优先级</th><th>名称 / 协议</th><th>分类</th><th>账号</th><th>积分</th>'
-    + '<th>上游URL</th><th>密钥</th><th>模型</th><th>预算量尺</th><th>累计</th><th>状态</th><th>操作</th></tr>';
+  // 列宽档位（2026-12-09）：12 列在 table-layout:auto 下会把「优先级/分类/
+  // 账号/积分」这些短列压成一条缝，而操作列因为按钮多反而抢走大半宽度。
+  // 现在按内容类型给每列一个下限档位，样式在 admin-sources-table.css。
+  //
+  //   col-priority / col-tier / col-acc / col-credit / col-status  极短，固定下限
+  //   col-mid / col-cum                                            中等
+  //   col-name / col-wide                                          长内容，给足下限
+  //   col-ops                                                      操作，允许按钮换行
+  const HEAD = '<tr>'
+    + '<th class="col-priority">优先级</th>'
+    + '<th class="col-name">名称 / 协议</th>'
+    + '<th class="col-tier">分类</th>'
+    + '<th class="col-acc">账号</th>'
+    + '<th class="col-credit">积分</th>'
+    + '<th class="col-wide">上游URL</th>'
+    + '<th class="col-mid">密钥</th>'
+    + '<th class="col-wide">模型</th>'
+    + '<th class="col-mid">预算量尺</th>'
+    + '<th class="col-cum">累计</th>'
+    + '<th class="col-status">状态</th>'
+    + '<th class="col-ops">操作</th>'
+    + '</tr>';
   const COL_N = 12; // 空行占位要跨的列数，改表头必须同步改这里
 
   // —— 等级 TAB（2026-12-04 从下拉改为标签页）——
@@ -147,7 +167,7 @@
           <span class="muted" style="font-size:12px;">共 ${srcs.length} 个源${totalN ? ' / 全部 ' + totalN : ''}</span>
         </div>
         ${summary}
-        <table>${HEAD}<tbody>${rows}</tbody></table>
+        <table class="src-table">${HEAD}<tbody>${rows}</tbody></table>
       </div>
       <div id="src-probe-slot"></div>
     `;

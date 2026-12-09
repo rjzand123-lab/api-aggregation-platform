@@ -1,0 +1,176 @@
+/* ============================================================
+   API 源列表 · 列宽与自适应（admin-sources-table.css）
+
+   ## 2026-12-09 为什么要单独做这个
+
+   需求原话：「优化一下 API 元列表每一列的长度……优先级、名称、协议、分类、
+   账号、积分，它这几个挤在一起就看着很奇怪，你要不然就给它做自适应」。
+
+   那张表有 12 列。浏览器在 table-layout:auto 下按「内容固有宽度」分配，
+   于是：
+
+     · 操作列塞了 6~8 个按钮，固有宽度极大 → 抢走大部分空间；
+     · 「优先级」「分类」「账号」「积分」这些**内容很短**的列被压到
+       只剩一个字宽，看起来像挤在一起；
+     · 长内容列（URL / 模型）虽然有 .cell-fold 的 max-width:190px，
+       但那是**上限**，没有下限，仍会被继续压。
+
+   结果就是「短的更短、长的更长」，视觉上非常不整齐。
+
+   ## 做法：按内容类型给每列一个宽度档位
+
+   不给每个 <th> 写死像素——窗口一窄就溢出。而是分三档：
+
+     .col-narrow  极短内容（优先级 / 分类 / 账号 / 积分 / 状态）
+                  固定下限，不允许被压到换行
+     .col-mid     中等内容（密钥数 / 预算量尺 / 累计）
+                  给下限，内容可省略
+     .col-wide    长内容（名称 / URL / 模型）
+                  给较大的下限 + 省略号，点击可展开
+     .col-ops     操作列
+                  给一个稳定宽度，按钮换行排列而不是把别的列挤扁
+
+   下限用 min-width（px），上限仍交给 .cell-fold 的 max-width。
+   这样窄屏时表格进入横向滚动容器（table-scroll.js 已自动套上），
+   而不是把某一列压成一条缝。
+
+   ## 为什么用 min-width 而不是 table-layout: fixed
+
+   fixed 会让所有列等宽（或按指定宽度），与「长内容列要宽、短列要窄」
+   正好相反，而且一旦内容比列宽，文字会溢出到相邻列。
+   auto + min-width 能同时满足「短列不被压扁」和「长列能自适应撑开」。
+   ============================================================ */
+
+/* ---------- 表格容器：让列宽规则只作用于本页这张表 ---------- */
+.src-table {
+  width: 100%;
+  /* 12 列的下限之和 + 每列左右 padding（12 × 32px）= 2026px。
+     这个数字是算出来的，不是估的：
+       col-priority 62 + col-name 190 + col-tier 72 + col-acc 92 +
+       col-credit 92 + col-wide 200 + col-mid 104 + col-wide 200 +
+       col-mid 104 + col-cum 150 + col-status 76 + col-ops 300 = 1642
+       padding 12 列 × 32 = 384
+       合计 2026
+     设小了（第一版写 1180）会让列重新被压扁，等于白改。
+     窄于 2026px 时进入 .table-scroll 横向滚动，而不是压缩列宽。 */
+  min-width: 2026px;
+  table-layout: auto;
+}
+
+/* 表头与单元格统一：不换行 + 垂直居中。
+   短列（优先级/分类）一旦换行会变成两行高，整张表参差不齐。 */
+.src-table th,
+.src-table td {
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* ---------- 一档：极短内容 ---------- */
+.src-table th.col-narrow,
+.src-table td.col-narrow {
+  min-width: 64px;
+  width: 1%; /* 配合 min-width：让浏览器优先把空间分给其它列 */
+}
+
+/* 优先级只有 1~3 位数字，给更小的下限，但保证不换行 */
+.src-table th.col-priority,
+.src-table td.col-priority {
+  min-width: 62px;
+  width: 1%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 分类（档位徽标）：徽标本身有 padding，给 72px 下限 */
+.src-table th.col-tier,
+.src-table td.col-tier {
+  min-width: 72px;
+  width: 1%;
+}
+
+/* 账号 / 积分：反代源显示「N 个账号」「12345 分」，普通源显示「—」。
+   两列宽度必须一致，否则普通源与反代源混排时列会左右跳。 */
+.src-table th.col-acc,
+.src-table td.col-acc,
+.src-table th.col-credit,
+.src-table td.col-credit {
+  min-width: 92px;
+  width: 1%;
+}
+
+/* 状态（启用/停用徽标） */
+.src-table th.col-status,
+.src-table td.col-status {
+  min-width: 76px;
+  width: 1%;
+}
+
+/* ---------- 二档：中等内容 ---------- */
+.src-table th.col-mid,
+.src-table td.col-mid {
+  min-width: 104px;
+}
+
+/* 累计（总N · 成N · 败N）：三个数字挤在一行，给足下限 */
+.src-table th.col-cum,
+.src-table td.col-cum {
+  min-width: 150px;
+}
+
+/* ---------- 三档：长内容 ---------- */
+/* 名称 / URL / 模型：下限 200px。
+   没有下限时它们会被短列挤到只剩几个字，加省略号后完全看不出是哪个源。 */
+.src-table th.col-wide,
+.src-table td.col-wide {
+  min-width: 200px;
+}
+
+/* 必须覆盖 .cell-fold 的 max-width:190px。
+   两者叠加时「min-width:200 > max-width:190」在 CSS 里是**未定义行为**：
+   按规范 max-width 优先，实际宽度会被钉在 190px，下限完全失效。
+   实测就是「改了没反应」。这里把上限抬到 320px，给长内容留出可读宽度；
+   展开态（.fold-open）仍由下面的规则放到 560px。 */
+.src-table td.col-wide.cell-fold {
+  max-width: 320px;
+}
+.src-table td.col-wide.cell-fold.fold-open {
+  max-width: 560px;
+}
+
+/* 名称列更重要（一眼要能认出是哪个源），给更大下限 */
+.src-table th.col-name,
+.src-table td.col-name {
+  min-width: 190px;
+}
+
+/* ---------- 操作列 ---------- */
+/* 按钮不换行会撑到 600px+，把其它列全挤扁。
+   这里允许换行（flex-wrap），并给一个稳定下限——
+   宁可操作按钮排成两行，也不要让「优先级」列变成一条缝。 */
+.src-table th.col-ops,
+.src-table td.col-ops {
+  min-width: 300px;
+  white-space: normal;
+}
+.src-table td.col-ops .row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* ---------- 窄屏：交给横向滚动，不再压缩列 ---------- */
+/* 窄屏不再压缩列宽，交给横向滚动。
+   这里**不能**把 min-width 调小——调小就是让浏览器重新压列，
+   正是本文件要解决的问题。media query 只保留「确保滚动容器生效」。 */
+@media (max-width: 2100px) {
+  .src-table {
+    min-width: 2026px;
+  }
+}
+
+/* 触摸屏：表头吸顶时保证背景不透明（与 admin-layout-components.css 同口径） */
+@media (hover: none) and (pointer: coarse) {
+  .src-table th {
+    background: var(--bg-2);
+  }
+}
