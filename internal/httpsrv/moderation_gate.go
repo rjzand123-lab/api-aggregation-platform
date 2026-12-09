@@ -1,4 +1,4 @@
-// 内容安全检测的同步闸门（2026-12-08）。
+// 内容安全检测的同步闸门（2026-12-08；2026-12-09 重写判定链路）。
 //
 // ## 位置：选源之后、发上游之前
 //
@@ -9,19 +9,29 @@
 //   - 转发之后再检测就晚了——内容已经发到上游，需求方要求「只有检查通过了
 //     才发送给上游」。
 //
+// ## 2026-12-09 修的三处
+//
+//	① 基线判定改成「这次确实由日额度买单」才查（见 app/moderation_baseline.go）。
+//	   旧判据只看「手上有没有日额度」，于是检测范围设成 0 也照样查所有人。
+//	② 扫哪些文本改由 app.ModerationInputs 决定：系统提示词 + 用户消息 +
+//	   工具返回 + 助手复述，各给预算；不再只取最后 6 条。工具/助手内容
+//	   只认明确的破甲句式（见 app/moderation_text.go）。
+//	③ 一次命中只落一条证据。旧实现先在可疑档写一条、到拦截线再写一条，
+//	   同一次请求在后台显示成两条一模一样的记录。
+//
 // ## 成本
 //
-// 一次判定 = 读 3~5 个 settings（进程内 5s 缓存，几乎零成本）+ 扫最近 6 条
-// 消息（纯 strings.Contains，微秒级）。不在同步路径上做任何 IO 或网络调用。
+// 一次判定 = 读 3~5 个 settings（进程内 5s 缓存，几乎零成本）+ 扫约 2 万字符
+// （纯 strings.Contains）。不在同步路径上做任何 IO 或网络调用。
 //
 // ## 命中之后
 //
 //  1. 先把完整请求体落盘（runtime/logs/moderation/），保证证据在处置之前
-//  2. 按配置封禁账号（默认开），并踢掉该账号所有已登录会话
+//  2. 按配置暂停该账号的 API 权限（默认开）
 //  3. 回 451 + 统一文案，**不发上游**（451 而非 403：403 会被客户端当成
 //     「密钥无效 / 无权限」丢掉文案，见 server_part2.go 的 v1Auth 注释）
 //
-// 顺序不能反：先封禁再落盘的话，落盘失败就变成「封了人但没证据」。
+// 顺序不能反：先处置再落盘的话，落盘失败就变成「处置了人但没证据」。
 package httpsrv
 
 import (
@@ -38,7 +48,7 @@ import (
 func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	body, src map[string]any, c *app.Client, tier int) bool {
 	// 自用模式（本站自用）不做内容检测：那等于给自己加一道闸，
-	// 而且违规处置（封禁）在自用模式下没有意义。
+	// 而且违规处置（暂停 API 权限）在自用模式下没有意义。
 	if s.App.SelfUseModeOn() {
 		return false
 	}
@@ -46,30 +56,19 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	sourceID := appInt(src, "id")
 	keyIDs := sourceKeyIDs(s.App.SourceKeysEnabled(sourceID))
 	if !app.ModerationInScope(cfg, sourceID, tier, keyIDs,
-		s.onFreeDailyGrant(c), strOf(src, "name")) {
+		s.App.FreeDailyPaysFor(c, tier), strOf(src, "name")) {
 		return false
 	}
-	text := app.ModerationText(body)
-	if text == "" {
-		return false
-	}
-	v := app.ScanModeration(text)
+	v := app.ScanModerationInputs(app.ModerationInputs(body))
 	if !v.Suspect {
 		return false
 	}
-	// 可疑但未到拦截线：留证后放行。
-	//
-	// 为什么可疑也要落盘：需求方要求「检测到了进行具体请求落盘」。可疑档
-	// 就是「还差一点」，此时留证才能在真正越线时看到前因——否则每次都是
-	// 孤立的一条记录，无法判断是偶发还是惯犯。
-	s.moderationRecord(r, body, src, c, tier, v, false)
+	// 一条证据只写一次：这次是拦还是放行，在写之前就已经确定。
+	ref := s.moderationRecord(r, body, src, c, tier, v, v.Block, cfg.AutoBan)
 	if !v.Block {
 		return false
 	}
 
-	// —— 到拦截线 ——
-	// 先落盘拿到请求体路径：工单与后台「查看对应请求」都靠它定位原始内容。
-	ref := s.moderationRecord(r, body, src, c, tier, v, true)
 	uid := clientUserID(c)
 	if cfg.AutoBan && uid > 0 {
 		// 只暂停 API 权限，**不封账号、不删会话**：用户要能登录用户中心，
@@ -78,7 +77,8 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 			"疑似违反平台规定：内容安全检测命中",
 			"命中规则："+joinLabels(v.Labels), ref)
 	}
-	clientAPIError(w, app.ModerationBlockMessage, http.StatusUnavailableForLegalReasons, "content_blocked")
+	clientAPIError(w, app.ModerationBlockMessageFor(cfg.AutoBan),
+		http.StatusUnavailableForLegalReasons, "content_blocked")
 	return true
 }
 
@@ -92,7 +92,7 @@ func clientUserID(c *app.Client) int {
 
 // moderationRecord 落一条违规证据（请求体原文 + 结构化记录）
 func (s *Server) moderationRecord(r *http.Request, body, src map[string]any,
-	c *app.Client, tier int, v app.ModerationVerdict, blocked bool) string {
+	c *app.Client, tier int, v app.ModerationVerdict, blocked, autoBan bool) string {
 	rec := app.ModerationRecord{
 		UserID:     clientUserID(c),
 		Username:   strOf(c.User, "username"),
@@ -106,35 +106,15 @@ func (s *Server) moderationRecord(r *http.Request, body, src map[string]any,
 		Categories: v.Categories,
 		Matched:    v.Hits,
 		Blocked:    blocked,
-		Reason:     app.ModerationBlockMessage,
-		IP:         clientIP(r),
+		// 文案按**实际处置**写：自动暂停关着的时候，记录里不能还写「已暂停」。
+		Reason: app.ModerationReasonFor(blocked, autoBan),
+		IP:     clientIP(r),
 	}
 	// 请求体原样落盘（不脱敏）：它是证据本身。凭据在请求头里，不在 body，
 	// 所以不会把 client key 写进证据文件。
 	// 第二个返回值是请求体相对路径（工单/后台查看用）；落盘失败时为空。
 	_, payload := s.App.ModerationSave(rec, jsonBodyString(body))
 	return payload
-}
-
-// onFreeDailyGrant 本次调用是否由「每日免费额度」买单
-//
-// 判据与 FreeDailyGranted 同源（remark 前缀 free-daily:），但这里问的是
-// 「手上有没有一份还没用完的日额度」——有就说明这次调用很可能吃的是它。
-//
-// 为什么用「有没有」而不是「这次扣的是哪一份」：具体扣哪份要等计费阶段
-// 才知道（那时请求已经发上游了），而检测必须在发之前。方向是安全的多查：
-// 免费额度用户被多查一次，代价只是一次本地字符串扫描。
-func (s *Server) onFreeDailyGrant(c *app.Client) bool {
-	if c == nil || c.UserID == nil || *c.UserID <= 0 {
-		return false
-	}
-	now := s.App.Now()
-	for _, g := range s.App.UserGrantSet(*c.UserID).Active(now) {
-		if g != nil && len(g.Remark) >= 11 && g.Remark[:11] == "free-daily:" {
-			return true
-		}
-	}
-	return false
 }
 
 // tierOfSrc 源的档位（归一历史值：tier=4 折成 3）

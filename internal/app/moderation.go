@@ -134,9 +134,11 @@ func ModerationInScope(c ModerationConfig, sourceID, tier int, keyIDs []int,
 	case ModLevelGlobal:
 		return true
 	case ModLevelSource:
-		return c.SourceIDs[sourceID]
+		// 账号白名单在这里才生效（2026-12-09 接线）：此前 moderationKeyHit
+		// 写好了却没有任何调用方，后台填了白名单等于没填。
+		return c.SourceIDs[sourceID] && moderationKeyHit(c, keyIDs)
 	case ModLevelSourceTier:
-		if !c.SourceIDs[sourceID] {
+		if !c.SourceIDs[sourceID] || !moderationKeyHit(c, keyIDs) {
 			return false
 		}
 		if c.TierMask == 0 {

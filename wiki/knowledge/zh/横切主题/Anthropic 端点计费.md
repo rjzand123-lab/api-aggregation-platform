@@ -102,6 +102,7 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 - 2026-12-07：`internal/app/response.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-07：`internal/httpsrv/anthropicfail.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-07：`internal/httpsrv/chat_part3.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
+- 2026-12-09：同日改的是该端点上游的检测判定（扫描范围，见「内容安全检测与封禁」卡），`moderationCheck` 的调用签名与位置未变，本卡结论不变。
 - 2026-12-07：`internal/app/response.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-07：`internal/httpsrv/anthropicfail.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 

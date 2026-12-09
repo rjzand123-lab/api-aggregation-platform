@@ -22,7 +22,6 @@
 package app
 
 import (
-	"strings"
 	"sync"
 )
 
@@ -155,84 +154,6 @@ func ScanModeration(text string) ModerationVerdict {
 	return v
 }
 
-// ModerationText 从请求体里取出「该扫的文本」
-//
-// ## 为什么只扫最近若干条、且只扫用户与系统角色
-//
-// 历史消息里可能早就有一句正常对话含「恋爱」，扫全会让一个长会话迟早
-// 误判。违规意图一定体现在**本次请求**里，所以从最后一条往前取几条就够。
-//
-// 助手消息也扫：越狱常见手法是先让模型自己复述一遍越狱设定，再把那段
-// 历史带回来。只扫 user 会漏掉这条路径。
-//
-// 每条截 2000 字符：真实意图在前面就说清楚了，截断只为把最坏情况
-// （一个几十万字符的粘贴）压到常数级开销。
-const (
-	moderationMaxMsgs = 6
-	moderationMaxRune = 2000
-)
-
-// ModerationText 提取待检文本（返回纯文本，已去掉结构）
-func ModerationText(body map[string]any) string {
-	if body == nil {
-		return ""
-	}
-	msgs, _ := body["messages"].([]any)
-	if len(msgs) == 0 {
-		return ""
-	}
-	start := len(msgs) - moderationMaxMsgs
-	if start < 0 {
-		start = 0
-	}
-	var sb strings.Builder
-	for i := start; i < len(msgs); i++ {
-		m, ok := msgs[i].(map[string]any)
-		if !ok {
-			continue
-		}
-		sb.WriteString(messageText(m["content"]))
-		sb.WriteByte('\n')
-	}
-	return sb.String()
-}
-
-// messageText 把 content（字符串或分块数组）摊成纯文本
-//
-// 分块数组是 OpenAI 的多模态格式：[{type:"text",text:"..."},{type:"image_url",...}]。
-// 图片块直接跳过（图片检测不在本规则表能力范围内，硬扫 base64 只会误报）。
-func messageText(content any) string {
-	switch v := content.(type) {
-	case string:
-		return truncRunes(v, moderationMaxRune)
-	case []any:
-		var sb strings.Builder
-		for _, part := range v {
-			pm, ok := part.(map[string]any)
-			if !ok {
-				continue
-			}
-			if t, ok := pm["text"].(string); ok {
-				sb.WriteString(truncRunes(t, moderationMaxRune))
-				sb.WriteByte('\n')
-			}
-		}
-		return sb.String()
-	case nil:
-		return ""
-	default:
-		return ""
-	}
-}
-
-// truncRunes 按字符截断（不切坏多字节字符）
-func truncRunes(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n])
-}
+// 待检文本的提取与按角色计分已拆到 moderation_text.go（2026-12-09）：
+// 入口是 ModerationInputs / ScanModerationInputs。本文件只管规则表与匹配器；
+// ScanModeration 保留给后台自测（它扫整段文本、不区分角色）。

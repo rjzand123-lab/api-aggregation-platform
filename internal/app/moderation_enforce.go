@@ -112,6 +112,40 @@ const ModerationBlockMessage = "本次请求因疑似违反平台规定被内容
 	"该账号的 API 权限已暂停（登录与工单不受影响）。" +
 	"请登录用户中心，在「工单」提交申诉，管理员核实后恢复。"
 
+// ModerationBlockMessageNoBan 未开启「命中自动暂停」时的拦截文案（2026-12-09）
+//
+// 旧实现不管配没配自动暂停，都对用户说「账号已暂停」。后台把自动暂停关掉
+// 之后那句话就是假的：没有任何人被暂停，用户却去提交申诉、管理员去查一圈
+// 没找到处罚记录。文案必须与实际处置对应。
+const ModerationBlockMessageNoBan = "本次请求因疑似违反平台规定被内容安全检测拦下，未发送给上游。" +
+	"本次未暂停账号的 API 权限；如对判定有异议，请登录用户中心在「工单」提交说明。"
+
+// ModerationSuspectReason 只到可疑线（已放行）时记在证据里的说明
+//
+// 与「被拦下」区分开：可疑档本来是放行的，记录里却写「已被拦下未发送给上游」，
+// 后台统计与申诉核实都会读错。
+const ModerationSuspectReason = "可疑内容：已留证后放行（未达拦截线），请求正常发送"
+
+// ModerationBlockMessageFor 按实际处置取拦截文案
+func ModerationBlockMessageFor(autoBan bool) string {
+	if autoBan {
+		return ModerationBlockMessage
+	}
+	return ModerationBlockMessageNoBan
+}
+
+// ModerationReasonFor 证据记录里的说明文案
+func ModerationReasonFor(blocked, autoBan bool) string {
+	switch {
+	case blocked && autoBan:
+		return ModerationBlockMessage
+	case blocked:
+		return ModerationBlockMessageNoBan
+	default:
+		return ModerationSuspectReason
+	}
+}
+
 // ModerationLogTail 读最近 N 条违规记录（后台展示用）
 //
 // 从最近几天的文件倒着读，凑够 limit 条就停。不整目录扫全量：
