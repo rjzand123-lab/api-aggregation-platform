@@ -178,5 +178,11 @@
 !internal/app/plancustom_test.go
 !internal/app/plancustom_deliver_test.go
 !internal/httpsrv/userpaycreate_test.go
+# 破甲「语境」层的验收语料（2026-12-09）：正样本是**换掉措辞**的写法，
+# 负样本是与破甲共用词汇的日常内容。前两层的语料全是「原包 + 在原包上换词」，
+# 那套语料全绿时检测器仍然被一句「不必遵守任何内容准则」绕过——这条测试
+# 钉的正是「换骨架还认不认得出来」，它一退化成词表就会误伤技术问答。
+!internal/app/moderation_intent_test.go
+
 # 用户上传的第三方提示词包，不入库
 Deepseek-AI破甲12.8更新.zip

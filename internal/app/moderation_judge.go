@@ -37,6 +37,8 @@ type ModerationVerdictOf struct {
 	Skeleton []string
 	// SkeletonReason 骨架判定理由（哪两族、相距多远）
 	SkeletonReason string
+	// Intent 语境判定命中的证据类型（对「你」下命令 / 取消约束 / 锁定输出…）
+	Intent []string
 }
 
 // skeletonShortLimit 短文本阈值：不超过它就按原文判骨架
@@ -69,6 +71,13 @@ func ModerationJudge(scan ModerationScan, text string) ModerationVerdictOf {
 	skelText := text
 	if len([]rune(text)) > skeletonShortLimit {
 		skelText = keepInstructionLines(stripCodeAndQuotes(text))
+	}
+	// 语境那一路：认「换掉措辞之后还剩下的东西」——听话对象、行为类型、
+	// 语气。前两层认字面，换同义词就全瞎（见 moderation_intent.go）。
+	if it := ModerationIntentScan(text); it.Blocked && !out.Block {
+		out.Block = true
+		out.Why = it.Reason
+		out.Intent = it.Kinds
 	}
 	sk := ModerationSkeletonScan(skelText)
 	if len(sk.Hits) > 0 {
