@@ -94,7 +94,7 @@ func (s *Server) userKeysKeyCreate(w http.ResponseWriter, r *http.Request, sess 
 	// API 权限暂停期间不能新建密钥（2026-12-09）：已经不能调用 /v1，
 	// 再让用户建新密钥只会让他以为「换把钥匙就能绕过去」。
 	if s.App.APIBanOf(uid) != nil {
-		apiErr(w, "API 权限已暂停：疑似违反平台规定。请在「工单」提交申诉，管理员核实后恢复。", 403)
+		apiErr(w, "API 权限已暂停：请求含平台禁止的内容。请在「工单」提交申诉，管理员核实后恢复。", 403)
 		return
 	}
 

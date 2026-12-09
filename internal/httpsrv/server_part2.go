@@ -101,7 +101,7 @@ func (s *Server) v1Auth(w http.ResponseWriter, r *http.Request, route string) (*
 		// 客户端的鉴权分支里，它们只能照原样显示 message——这才是「让用户看到
 		// 的是触发风控的提示，而不是密钥无效」的唯一办法。
 		if client.User != nil && appInt(client.User, "api_banned") == 1 && isMessageRoute(route) {
-			const banMsg = "该账号的 API 权限已暂停：疑似违反平台规定。请登录用户中心，在「工单」中提交申诉，管理员核实后恢复。"
+			const banMsg = "该账号的 API 权限已暂停：请求含平台禁止的内容。请登录用户中心，在「工单」中提交申诉，管理员核实后恢复。"
 			if isAnthropicRoute(route) {
 				anthropicAPIError(w, http.StatusUnavailableForLegalReasons, banMsg, "api_suspended")
 				return nil, false

@@ -26,9 +26,9 @@
     <div class="modal" style="max-width:620px;">
       <button class="modal-close" data-close>×</button>
       <h3>API 权限已暂停</h3>
-      <p class="modal-sub">${T(d.reason || '疑似违反平台规定')}（${T(d.created_at || '')}）</p>
+      <p class="modal-sub">${T(d.reason || '内容安全检测拦截')}（${T(d.created_at || '')}）</p>
       <div style="white-space:pre-wrap;line-height:1.8;font-size:var(--fs-1,11px);">
-        系统检测到一次疑似违反平台规定的内容，已暂停本账号的 API 调用与新建密钥。
+        系统检测到一次违反平台规定的内容，已暂停本账号的 API 调用与新建密钥。
         <b>登录、查看数据、工单等功能不受影响。</b>
         ${d.detail ? '<br><span style="opacity:.7;">命中：' + T(d.detail) + '</span>' : ''}
         <br><br>${ticketLine}

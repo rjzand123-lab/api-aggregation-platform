@@ -88,7 +88,7 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 		// 只暂停 API 权限，**不封账号、不删会话**：用户要能登录用户中心，
 		// 看到原因并提交工单申诉（2026-12-09 需求）。
 		s.App.APIBanApply(uid,
-			"疑似违反平台规定：内容安全检测命中",
+			"内容安全检测拦截",
 			"命中规则："+joinLabels(scan.Labels), ref)
 	}
 	clientAPIError(w, app.ModerationBlockMessageFor(cfg.AutoBan),
