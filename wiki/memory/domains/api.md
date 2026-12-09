@@ -152,3 +152,10 @@
 - **文件**：internal/app/usergrant/grant_parts.go
 - **文件**：internal/app/billing_uncovered.go
 - **更新**：2026-12-07
+
+## response_ms 只到上游响应头，流式慢要看 created_at-recv_at（2026-12-09）
+- **结论**：request_logs.response_ms/resp_at 是拿到上游响应头的耗时，不是完整流式回答耗时；2026-12-09 Trae 正常响应头约2秒，但2k–6k token回答平均约51秒、6k以上约116秒。排查“慢”必须同时看完整时长与completion_tokens。超时口径（2026-12-09 最终实现）：流式响应头30秒；流式/非流式总上限均180秒；响应体60秒无新内容断开；非流式不套30秒响应头超时；无响应超时且有其它可用账号时，本次请求额外立即换号一轮（最多一轮），已输出内容后不重发。
+- **依据**：生产 request_logs 24小时统计与 internal/app/upstream.go、upstream_part3.go、upstream_part4.go 代码复核。
+- **文件**：internal/app/upstream.go
+- **文件**：internal/app/upstream_part3.go
+- **更新**：2026-12-09

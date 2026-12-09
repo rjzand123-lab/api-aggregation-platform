@@ -59,6 +59,9 @@ type bindCtx struct {
 	MsgCount int
 	// Affinity 是否启用会话粘性
 	Affinity bool
+	// SkipSessionLock 只在本次请求的无响应超时追加轮次中临时打开。
+	// 不写回会话配置；换号成功后仍由 onKeySuccess 更新绑定。
+	SkipSessionLock bool
 	// BoundRoute 选源阶段命中的全局会话绑定（nil = 新会话）
 	//
 	// 2026-11-30 整改新增：成功写绑定时需要知道「上一代绑定是什么」，
@@ -90,6 +93,8 @@ type AttemptResult struct {
 	Duration   time.Duration
 	// Streamed 是否已向客户端输出过内容（流式短路判定用）
 	Streamed bool
+	// NoResponseTimeout 是拿到 HTTP 响应头之前的超时，尚未向客户端输出任何内容。
+	NoResponseTimeout bool
 
 	// LastKey 最后尝试的那个密钥行（失败时也要落日志：否则
 	// request_logs 的 source_key_note 恒为空，排查时不知道是哪把 key 挂的）。

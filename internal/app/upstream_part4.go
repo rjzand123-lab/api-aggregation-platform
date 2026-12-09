@@ -63,7 +63,7 @@ func (s *stallReader) Close() error {
 	return s.rc.Close()
 }
 
-// 代理客户端缓存（缺陷 #5）：按代理 URL 复用 *http.Client / Transport。
+// 代理客户端缓存（缺陷 #5）：按代理 URL + 是否流式复用 *http.Client / Transport。
 //
 // 早期每次请求都 Transport.Clone() 新建一个全新 Transport：没有任何空闲连接，
 // 每请求都要重新 TCP + TLS 握手两段，proxied 源完全丧失 keep-alive。
@@ -76,14 +76,18 @@ var (
 
 // proxyHTTPClient 走全局代理的 HTTP 客户端（源开启 use_proxy 时）
 // 代理配置读 settings.proxy / config.proxy
-func (a *App) proxyHTTPClient() (*http.Client, bool) {
+func (a *App) proxyHTTPClient(stream bool) (*http.Client, bool) {
 	proxyURL := a.proxyURL()
 	if proxyURL == "" {
 		return nil, false
 	}
+	cacheKey := proxyURL
+	if stream {
+		cacheKey += "|stream"
+	}
 	// 命中缓存直接返回（最常见路径）
 	proxyClientMu.RLock()
-	c, ok := proxyClients[proxyURL]
+	c, ok := proxyClients[cacheKey]
 	proxyClientMu.RUnlock()
 	if ok {
 		return c, true
@@ -94,14 +98,17 @@ func (a *App) proxyHTTPClient() (*http.Client, bool) {
 	}
 	tr := httpClient.Transport.(*http.Transport).Clone()
 	tr.Proxy = http.ProxyURL(u)
-	nc := &http.Client{Timeout: 180 * time.Second, Transport: tr, CheckRedirect: httpClient.CheckRedirect}
+	if stream {
+		tr.ResponseHeaderTimeout = upstreamResponseHeaderTimeout
+	}
+	nc := &http.Client{Timeout: upstreamTotalTimeout, Transport: tr, CheckRedirect: httpClient.CheckRedirect}
 	// 双检：并发首个请求可能已建好同键客户端，避免重复建 Transport
 	proxyClientMu.Lock()
-	if existed, ok := proxyClients[proxyURL]; ok {
+	if existed, ok := proxyClients[cacheKey]; ok {
 		proxyClientMu.Unlock()
 		return existed, true
 	}
-	proxyClients[proxyURL] = nc
+	proxyClients[cacheKey] = nc
 	proxyClientMu.Unlock()
 	return nc, true
 }

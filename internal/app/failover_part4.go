@@ -30,6 +30,7 @@ func (a *App) trySourceKeys(
 	}
 
 	retryRound := 0
+	timeoutFailoverDone := false
 	for {
 		// 客户端已断开：停止挂起
 		select {
@@ -42,6 +43,25 @@ func (a *App) trySourceKeys(
 		firstResult, tried, st, passFail, roundCodes := a.runOneRound(ctx, src, keys, body, stream, clientModel, bctx)
 		if firstResult != nil {
 			return firstResult
+		}
+
+		// 无响应超时（通常是流式响应头迟迟不返回）后，重试预算可能已被
+		// 等待耗尽；若会话又固定在坏账号上，旧链路会直接失败。这里额外给
+		// 一轮机会：临时解除本次请求的账号锁定，让其它未冷却账号参与。
+		// 整个请求只追加一轮，避免多个账号连续超时时无限循环；成功后仍更新绑定。
+		if !timeoutFailoverDone && passFail != nil && passFail.NoResponseTimeout {
+			hasAlternative := false
+			for _, k := range keys {
+				if skip, _ := a.keySkippable(src, k); skip == nil {
+					hasAlternative = true
+					break
+				}
+			}
+			if hasAlternative {
+				timeoutFailoverDone = true
+				bctx.SkipSessionLock = true
+				continue
+			}
 		}
 
 		// 本轮收尾：全部冷却 / 汇总失败文案

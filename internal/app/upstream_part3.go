@@ -77,7 +77,7 @@ func (a *App) ForwardOnceCtx(parent context.Context, src map[string]any, up *Ups
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(parent, 180*time.Second)
+	ctx, cancel := context.WithTimeout(parent, upstreamTotalTimeout)
 	// 不在这里 cancel：流式响应的 Body 需要活到调用方读完。由调用方或超时自动回收。
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, up.URL, bytes.NewReader(up.Payload))
@@ -101,8 +101,11 @@ func (a *App) ForwardOnceCtx(parent context.Context, src map[string]any, up *Ups
 	}
 
 	client := httpClient
+	if stream {
+		client = streamHTTPClient
+	}
 	if boolOf(src, "use_proxy") {
-		if c, ok := a.proxyHTTPClient(); ok {
+		if c, ok := a.proxyHTTPClient(stream); ok {
 			client = c
 		}
 	}

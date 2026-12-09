@@ -107,6 +107,9 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	if res.Err != nil {
 		at.Error = res.Err.Error()
 		at.OK = false
+		// 只有「还没拿到 HTTP 响应」的超时允许追加一轮换号。
+		// 响应体读取中途出错时 res.HTTP 已非 0，且可能已经输出内容，绝不能重发。
+		at.NoResponseTimeout = res.HTTP == 0 && isNoResponseTimeout(res.Err)
 	}
 	// 上游业务码：只有失败时才解析（成功响应的 body 里也有 code 字段，
 	// 但那是正常响应结构，解析它没有意义且会误判）。

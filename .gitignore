@@ -112,6 +112,11 @@
 # 所以改写表必须有断言钉住：表里的句子少了任何一行，用例必须先红。
 !internal/app/upstream_reject_test.go
 !internal/app/failover_policy_test.go
+# 上游无响应超时（2026-12-09）：必须同时钉住「流式开门前 30s 失败换号」
+# 与「开门后的长回答/非流式不受 30s 限制」，否则容易把慢回答误杀或再次干等 180s。
+!internal/app/upstream_header_timeout_test.go
+!internal/app/failover_timeout_test.go
+!internal/app/trae_speed_test.go
 
 # —— 白名单：页面内容库的骨架合成与正文校验（2026-12-06 首页事故）——
 # 事故：一条 body="b" 的测试写入把首页钉死成单个字符，且 3 个页面线上缺 script。

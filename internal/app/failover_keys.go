@@ -68,7 +68,7 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 
 	var c keyCandidates
 	c.shuffled = shuffled
-	if !bctx.Affinity || bctx.Fingerprint == "" {
+	if !bctx.Affinity || bctx.Fingerprint == "" || bctx.SkipSessionLock {
 		return c
 	}
 	// 2026-11-30 整改：优先用**全局会话绑定**里的账号。
