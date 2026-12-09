@@ -94,6 +94,11 @@ func (s *Scheduler) patrolTasks() []schedTask {
 		{name: "coding_ref", run: s.maybeCodingRef, heavy: true},
 		{name: "probe_fields", run: s.maybeProbeFields, heavy: true},
 		{name: "probe_input_budget", run: s.maybeProbeInputBudget, heavy: true},
+		// 换算系数自动校准（2026-12-09）：从历史日志算各源真实的「字符/token」，
+		// 与 probe_input_budget 是同一件事的两半——那个管「模型能吃多少 token」，
+		// 这个管「字符怎么折成 token」。量尺歪了，容量算得再准也没用。
+		// 轻量（一次 GROUP BY），不放 heavy。
+		{name: "calibrate_ratio", run: s.maybeCalibrateRatio},
 		{name: "free_daily", run: s.maybeFreeDaily},
 	}
 }

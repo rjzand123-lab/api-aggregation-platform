@@ -85,6 +85,7 @@ window.AdminSourcesRow = (() => {
         <td class="cell-fold mono" title="点击展开/收起完整URL">${T(s.base_url)}</td>
         <td><span class="badge on">${keyN} 个密钥</span></td>
         ${modelCell}
+        ${ratioCell(s)}
         <td>总${+s.request_count} · 成${+s.success_count} · 败${+s.fail_count}</td>
         <td><span class="badge ${+s.status ? 'on' : 'off'} src-status" data-id="${s.id}" style="cursor:pointer;" title="点击切换启用/停用">${+s.status ? '启用' : '停用'}</span></td>
         <td><div class="row-actions">
@@ -102,6 +103,46 @@ window.AdminSourcesRow = (() => {
   }
 
   /**
+   * 预算量尺：实测字符/token 与配置值对照（2026-12-09）
+   *
+   * 为什么需要这一格：token_chars_ratio 决定「多少字符折成 1 个 token」，
+   * 是上下文裁剪的量尺。它配错时**没有任何报错**——只是悄悄把用户的
+   * 历史裁掉。源 66 曾长期配 1.35 而实测 3.00，等于把 token 数放大 2.2 倍，
+   * 10 万字符的请求就被判定超预算、砍掉上百条历史，而界面上一个数都看不到。
+   *
+   * 判据：偏差 >20% 标黄（与后端自动校准的写入阈值 ratioMinChange 同口径，
+   * 免得「界面标黄但自动校准不动」或反过来）。样本不足时明说「样本不足」，
+   * 不给假数字——那比不显示更糟。
+   */
+  function ratioCell(s) {
+    const cfg = (s.token_chars_ratio === null || s.token_chars_ratio === undefined)
+      ? null : +s.token_chars_ratio;
+    const real = (s.ratio_measured === null || s.ratio_measured === undefined)
+      ? null : +s.ratio_measured;
+    const fmt = v => (Math.round(v * 100) / 100).toString();
+    if (cfg === null && real === null) {
+      return '<td><span class="muted" title="未配置换算系数，按字符构成估算；该源也还没有足够的成功请求可供实测">自动</span></td>';
+    }
+    if (real === null) {
+      return '<td><span class="mono">' + (cfg === null ? '自动' : fmt(cfg)) + '</span>'
+        + ' <span class="muted" title="该源近 14 天成功请求不足 20 条，无法算出可信的实测值">样本不足</span></td>';
+    }
+    const shown = cfg === null ? '自动' : fmt(cfg);
+    const dev = cfg === null ? 0 : Math.abs(real - cfg) / cfg;
+    const bad = cfg !== null && dev > 0.2;
+    const tip = '实测 ' + fmt(real) + ' 字符/token；配置 ' + (cfg === null ? '自动估算' : fmt(cfg))
+      + (bad
+        ? '。偏差 ' + Math.round(dev * 100) + '%：裁剪判定按配置值估算，配置偏小会把 token 放大，导致请求被过早裁剪。'
+        : '。偏差在 20% 以内，裁剪判定可信。');
+    return '<td title="' + T(tip) + '">'
+      + '<span class="mono">' + shown + '</span>'
+      + (bad
+        ? ' <span class="badge" style="background:#b45309;color:#fff;">实测 ' + fmt(real) + '</span>'
+        : ' <span class="muted">≈' + fmt(real) + '</span>')
+      + '</td>';
+  }
+
+  /**
    * 反代源的折叠明细行（默认隐藏）
    *
    * 内容由 AdminSourcesDetail 提供（签到计划 / 一键签到 / 模型块），
@@ -116,7 +157,7 @@ window.AdminSourcesRow = (() => {
     const mrows = Array.isArray(s.model_rows) ? s.model_rows : [];
     const picked = mrows.filter(m => m && m.id).map(m => ({ id: m.id }));
     return '<tr data-detail="1" data-models="' + T(JSON.stringify(picked)) + '"'
-      + ' style="display:none;"><td colspan="11" style="padding:8px 14px;">'
+      + ' style="display:none;"><td colspan="12" style="padding:8px 14px;">'
       + body + '</td></tr>';
   }
 

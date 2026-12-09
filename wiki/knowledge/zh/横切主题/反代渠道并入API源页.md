@@ -155,3 +155,22 @@ API 源页本身与反代渠道的合并逻辑未变。
 **同形状陷阱**：同一 map 里同一个键不能一半是字符串一半是数组——前端 `JSON.parse` 只认字符串。
 
 > 2026-12-09 复核：`sidebar-data.js` 仅在「用户与交易」组新增「工单」入口，反代渠道合并逻辑未变。
+
+
+## 2026-12-09 补充：列表响应新增三个字段
+
+`internal/httpsrv/admin-sources-list.go` 的 SELECT 与响应 map 各加三项：
+
+| 字段 | 含义 |
+|---|---|
+| `token_chars_ratio` | 字符/token 换算系数（NULL = 按字符构成估算） |
+| `context_mode` | 0 透明 / 1 平衡 / 2 保护（NULL = 跟随全局） |
+| `ratio_measured` | 近 14 天实测的字符/token（样本不足为 null） |
+
+前两个此前**前端完全拿不到**（SELECT 里就没有这两列），所以后台既看不到
+也改不了，配错了无人察觉。第三个是新增的只读投影，供「预算量尺」列做偏差对照。
+
+`static/js/admin-sources.js` 表头相应加一列（11 → 12），
+`static/js/admin-sources-row.js` 的折叠行 `colspan` 同步改为 12。
+反代源合并逻辑、`models` 字符串/数组同形状陷阱等既有结论全部未变。
+

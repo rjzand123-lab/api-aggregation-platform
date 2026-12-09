@@ -187,6 +187,10 @@
 # top_p 0~1 是三条数据面入口（chat / responses / messages）共用的闸门。
 # 阈值改宽一点就是非法值透传上游、改窄一点就是正常请求被拒，只能靠断言钉住。
 !internal/app/sampling_validate_test.go
+# 换算系数自动校准的边界（2026-12-09）：Usable() 决定「能不能用历史数据
+# 改全站的裁剪量尺」。放宽一点就是让脏数据改判定，而且改完没有报错——
+# 只表现为「请求莫名被裁」。这条测试把每条边界的两侧都钉住。
+!internal/app/ratio_calib_test.go
 
 # 用户上传的第三方提示词包，不入库
 Deepseek-AI破甲12.8更新.zip

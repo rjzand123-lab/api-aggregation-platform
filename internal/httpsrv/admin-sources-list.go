@@ -19,7 +19,8 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 		        s.quota_exhausted_until, s.session_affinity, s.key_exclusive,
 		        s.credits_pkg_show, s.credits_pkg_hide_used,
 		        s.request_count, s.success_count, s.fail_count, s.cooldown_until,
-		        s.cooldown_reason, s.last_used, s.created_at, u.username owner_name
+		        s.cooldown_reason, s.last_used, s.created_at, u.username owner_name,
+		        s.token_chars_ratio, s.context_mode
 		 FROM api_sources s LEFT JOIN users u ON u.id = s.user_id
 		 ORDER BY s.priority ASC, s.id ASC`)
 	if err != nil {
@@ -52,24 +53,34 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		item := map[string]any{
-			"id":                    sid,
-			"user_id":               app.IntPtrOf(row, "user_id"),
-			"owner_name":            strOf(row, "owner_name"),
-			"name":                  strOf(row, "name"),
-			"base_url":              strOf(row, "base_url"),
-			"protocol":              strOf(row, "protocol"),
-			"tier":                  appInt(row, "tier"),
-			"status":                appInt(row, "status"),
-			"priority":              appInt(row, "priority"),
-			"models":                strOf(row, "models"),
-			"vision_models":         strOf(row, "vision_models"),
-			"model_map":             strOf(row, "model_map"),
-			"model_aliases":         strOf(row, "model_aliases"),
-			"extra_headers":         strOf(row, "extra_headers"),
-			"use_proxy":             appInt(row, "use_proxy"),
-			"rate_limit_codes":      strOf(row, "rate_limit_codes"),
-			"thinking_mode":         appInt(row, "thinking_mode"),
-			"context_budget_chars":  appInt(row, "context_budget_chars"),
+			"id":                   sid,
+			"user_id":              app.IntPtrOf(row, "user_id"),
+			"owner_name":           strOf(row, "owner_name"),
+			"name":                 strOf(row, "name"),
+			"base_url":             strOf(row, "base_url"),
+			"protocol":             strOf(row, "protocol"),
+			"tier":                 appInt(row, "tier"),
+			"status":               appInt(row, "status"),
+			"priority":             appInt(row, "priority"),
+			"models":               strOf(row, "models"),
+			"vision_models":        strOf(row, "vision_models"),
+			"model_map":            strOf(row, "model_map"),
+			"model_aliases":        strOf(row, "model_aliases"),
+			"extra_headers":        strOf(row, "extra_headers"),
+			"use_proxy":            appInt(row, "use_proxy"),
+			"rate_limit_codes":     strOf(row, "rate_limit_codes"),
+			"thinking_mode":        appInt(row, "thinking_mode"),
+			"context_budget_chars": appInt(row, "context_budget_chars"),
+			// 上下文预算的两个「量尺」参数（2026-12-09）：
+			//   token_chars_ratio 字符/token 换算系数（NULL=按字符构成估算）
+			//   context_mode      0透明 / 1平衡 / 2保护（NULL=跟随全局）
+			// 这两个值此前前端完全看不到，配错了也无人察觉——源 66 曾长期
+			// 用 1.35 而实测 3.00，等于把 token 数放大 2.2 倍，10 万字符就被
+			// 判定超预算并裁掉上百条历史。现在随列表下发，前端按「实测 vs 配置」
+			// 给出偏差提示。
+			"token_chars_ratio":     nullableFloatValue(row, "token_chars_ratio"),
+			"context_mode":          app.IntPtrOf(row, "context_mode"),
+			"ratio_measured":        s.App.MeasuredCharsPerToken(sid),
 			"quota_exhausted_codes": strOf(row, "quota_exhausted_codes"),
 			"quota_reset_keywords":  strOf(row, "quota_reset_keywords"),
 			"quota_reset_hour":      appInt(row, "quota_reset_hour"),
