@@ -42,8 +42,8 @@ const AdminModerationRecordModal = (() => {
     const clip = core ? core.clip(full, PREVIEW_MAX)
       : { text: full.slice(0, PREVIEW_MAX), dropped: Math.max(0, full.length - PREVIEW_MAX) };
 
-    const result = rec.blocked ? '<span class="badge err sm">已拦截</span>'
-      : '<span class="badge warn sm">仅可疑</span>';
+    // 只呈现确凿拦截（2026-12-09）：可疑档已取消
+    const result = '<span class="badge err sm">已拦截</span>';
     const note = clip.dropped
       ? '<br>预览上限 ' + (core ? core.sizeText(PREVIEW_MAX) : PREVIEW_MAX) + '：省略 '
         + (core ? core.sizeText(clip.dropped) : clip.dropped) + '，完整内容请用「复制全文 / 下载」。'

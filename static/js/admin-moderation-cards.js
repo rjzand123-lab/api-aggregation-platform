@@ -95,9 +95,7 @@ const AdminModerationCards = (() => {
         <div>
           <button class="btn primary" type="submit">保存检测设置</button>
           <span class="muted" style="margin-left:10px;font-size:var(--fs-1, 11px);">
-            最近记录 ${+((md.stats || {}).count || 0)} 条 ·
-            拦截 ${+((md.stats || {}).blocked || 0)} ·
-            仅可疑 ${+((md.stats || {}).suspect || 0)}
+            累计拦截 ${+((md.stats || {}).blocked || 0)} 次
           </span>
         </div>
       </form>
@@ -133,9 +131,8 @@ const AdminModerationCards = (() => {
     const rows = groups.length ? groups.map((g, i) => {
       const who = T(g.username || ('#' + (g.user_id || 0)));
       const what = T((g.labels || []).join('、'));
-      const tag = g.blocked
-        ? '<span class="badge err sm">已拦截</span>'
-        : '<span class="badge warn sm">仅可疑</span>';
+      // 只呈现确凿拦截（2026-12-09）：可疑档已取消，不再有「疑似」标签
+      const tag = '<span class="badge err sm">已拦截</span>';
       const cnt = (+g.count || 1) > 1
         ? '<b>' + (+g.count) + '</b> 次'
         : '1 次';
@@ -157,8 +154,7 @@ const AdminModerationCards = (() => {
     <div class="card">
       <b>违规记录（按一类问题合并）</b>
       <p style="margin:8px 0 14px;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.7;">
-        ${groups.length} 类问题，共 ${+(st.records || 0)} 次请求
-        （已拦截 ${+(st.blocked || 0)} 次 / 仅可疑 ${+(st.suspect || 0)} 次）。<br>
+        ${groups.length} 类问题，共拦截 ${+(st.records || 0)} 次。<br>
         同一个人命中同一组规则，合并成一行并显示次数——不再一人一屏。<br>
         落盘位置在服务器的 <code>runtime/logs/moderation/</code>，保留不自动清理，
         它是封禁与拒绝退款的证据。「查看」打开的是这类问题**最近一次**的完整请求体。

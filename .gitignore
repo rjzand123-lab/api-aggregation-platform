@@ -85,6 +85,9 @@
 # 而次数是判断要不要处置的依据。三件事必须钉住：规则顺序不同要合并、
 # 拦截与可疑不能合并、首末时间要分别取对。
 !internal/app/moderation_records_test.go
+# 两路合流的「直接判定」验收（2026-12-09）：该拦的必须拦、不该拦的一条
+# 都不能拦、且没有第三档。可疑档取消后，这三条是唯一的验收线。
+!internal/app/moderation_judge_test.go
 
 # —— 白名单：分项额度计费链路（金额相关，改错就是资损）——
 !internal/app/usergrant/grant_parts_test.go

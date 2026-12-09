@@ -47,7 +47,9 @@ func (s *Server) adminModeration(w http.ResponseWriter, r *http.Request, route s
 		// 合并成一组，带出现次数与首末时间——一眼能看出「哪类问题最常出现」。
 		// 原始逐条记录仍然给（records），「查看请求体」还要用它。
 		recs := s.App.ModerationLogTail(200)
-		groups := app.ModerationGroupRecords(recs)
+		// 只呈现确凿拦截（2026-12-09）：可疑档已不再新记录，历史可疑记录
+		// 也不再翻出来。后台从此只有「拦了什么」，没有「疑似什么」。
+		groups := app.ModerationBlockedOnly(app.ModerationGroupRecords(recs))
 		apiOK(w, map[string]any{
 			"records": recs,
 			"groups":  groups,

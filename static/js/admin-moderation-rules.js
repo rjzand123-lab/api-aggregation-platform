@@ -148,13 +148,13 @@ const AdminModerationRules = (() => {
       + '<td>' + T(f.desc) + '</td>'
       + '<td style="line-height:2;">' + (f.evidence || []).map(e => '<code>' + T(e) + '</code>').join(' ')
       + '</td></tr>').join('');
-    const tone = d.skeleton_block ? 'warn' : 'ok';
-    const enforce = d.skeleton_enforce
-      ? '当前已开启「骨架命中即拦截」。'
-      : '当前骨架命中<b>只留证、不拦截</b>——它的误伤率还在观察期，先攒样本。';
+    const tone = d.skeleton_block ? 'err' : 'ok';
+    const result = d.skeleton_block
+      ? '判定：<b>拦截</b>（两个互不相干的族在同一窗口内成立）'
+      : '判定：<b>放行</b>（命中 ' + fams.length + ' 族，但未构成交叉）';
     return '<div class="alert ' + tone + '" style="margin:12px 0 10px;">'
-      + '<b>骨架检测：' + (d.skeleton_block ? '命中交叉判定' : '命中 ' + fams.length + ' 族，未构成交叉') + '</b><br>'
-      + T(d.skeleton_reason || '') + '<br><span style="font-size:var(--fs-1, 11px);">' + enforce + '</span></div>'
+      + '<b>骨架检测 · ' + result + '</b><br>'
+      + T(d.skeleton_reason || '') + '</div>'
       + '<div class="table-scroll"><table>'
       + '<tr><th style="width:130px;">命中族</th><th style="width:260px;">这一族在干什么</th><th>命中的结构特征</th></tr>'
       + rows + '</table></div>';

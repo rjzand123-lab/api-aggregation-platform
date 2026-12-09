@@ -156,24 +156,26 @@ func ModerationGroupRecords(recs []ModerationRecord) []ModerationRecordGroup {
 // 与「总次数」。两个数一起看才知道「是一件事被记了一千次，
 // 还是一千件不同的事」。
 func ModerationGroupStats(groups []ModerationRecordGroup) map[string]any {
-	total, blockedCount, suspectCount := 0, 0, 0
-	blockedGroups, suspectGroups := 0, 0
+	total := 0
 	for _, g := range groups {
 		total += g.Count
-		if g.Blocked {
-			blockedCount += g.Count
-			blockedGroups++
-		} else {
-			suspectCount += g.Count
-			suspectGroups++
-		}
 	}
 	return map[string]any{
-		"groups":         len(groups),
-		"records":        total,
-		"blocked":        blockedCount,
-		"suspect":        suspectCount,
-		"blocked_groups": blockedGroups,
-		"suspect_groups": suspectGroups,
+		"groups":  len(groups),
+		"records": total,
 	}
+}
+
+// ModerationBlockedOnly 只保留「确凿拦截」的合并组（2026-12-09）
+//
+// 可疑档已经不再新记录（见 moderation_gate.go），但历史文件里还有
+// 几百条可疑记录。后台只呈现拦截，翻旧账不该把废纸翻出来。
+func ModerationBlockedOnly(groups []ModerationRecordGroup) []ModerationRecordGroup {
+	out := make([]ModerationRecordGroup, 0, len(groups))
+	for _, g := range groups {
+		if g.Blocked {
+			out = append(out, g)
+		}
+	}
+	return out
 }

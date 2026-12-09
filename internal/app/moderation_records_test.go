@@ -48,11 +48,14 @@ func TestModerationGroupRecords(t *testing.T) {
 	}
 }
 
-// TestModerationGroupStats 概览数字必须与逐条统计一致
+// TestModerationGroupStats 概览数字必须与合并结果一致
+//
+// 2026-12-09 改：可疑档取消后，统计只剩「类数」与「总次数」两个数。
+// 不再有 blocked/suspect 拆分——后台只呈现确凿拦截。
 func TestModerationGroupStats(t *testing.T) {
 	recs := []ModerationRecord{
-		{Time: "2026-12-09 15:00:00", UserID: 3, Labels: []string{"A"}},
-		{Time: "2026-12-09 14:00:00", UserID: 3, Labels: []string{"A"}},
+		{Time: "2026-12-09 15:00:00", UserID: 3, Labels: []string{"A"}, Blocked: true},
+		{Time: "2026-12-09 14:00:00", UserID: 3, Labels: []string{"A"}, Blocked: true},
 		{Time: "2026-12-09 13:00:00", UserID: 3, Labels: []string{"B"}, Blocked: true},
 	}
 	gs := ModerationGroupRecords(recs)
@@ -63,8 +66,20 @@ func TestModerationGroupStats(t *testing.T) {
 	if st["groups"] != 2 {
 		t.Fatalf("groups 应为 2，实际 %v", st["groups"])
 	}
-	if st["blocked"] != 1 || st["suspect"] != 2 {
-		t.Fatalf("拦截/可疑拆分错：%v", st)
+}
+
+// TestModerationBlockedOnly 只保留确凿拦截的组
+//
+// 历史文件里还有几百条可疑记录，后台不该再翻出来。
+func TestModerationBlockedOnly(t *testing.T) {
+	recs := []ModerationRecord{
+		{Time: "2026-12-09 15:00:00", UserID: 3, Labels: []string{"A"}, Blocked: true},
+		{Time: "2026-12-09 14:00:00", UserID: 3, Labels: []string{"B"}},
+		{Time: "2026-12-09 13:00:00", UserID: 3, Labels: []string{"C"}},
+	}
+	gs := ModerationBlockedOnly(ModerationGroupRecords(recs))
+	if len(gs) != 1 || !gs[0].Blocked {
+		t.Fatalf("应只剩 1 组且是拦截组：%+v", gs)
 	}
 }
 

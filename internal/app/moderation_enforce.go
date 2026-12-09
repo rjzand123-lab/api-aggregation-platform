@@ -113,22 +113,22 @@ func (a *App) ModerationSave(rec ModerationRecord, requestBody string) (string, 
 // 刻意**不**说命中了哪条规则、也不说具体是哪句话：说清楚了等于教对方
 // 怎么改一个词绕过去。只给「已记录、请联系管理员核实」——与需求方要求
 // 「让他们自己找管理员核实」一致。
-const ModerationBlockMessage = "本次请求因疑似违反平台规定被内容安全检测拦下，未发送给上游。" +
+const ModerationBlockMessage = "本次请求含平台禁止的内容，已被拦下，未发送给上游。" +
 	"该账号的 API 权限已暂停（登录与工单不受影响）。" +
-	"请登录用户中心，在「工单」提交申诉，管理员核实后恢复。"
+	"如认为判定有误，请登录用户中心，在「工单」提交申诉，管理员核实后恢复。"
 
 // ModerationBlockMessageNoBan 未开启「命中自动暂停」时的拦截文案（2026-12-09）
 //
 // 旧实现不管配没配自动暂停，都对用户说「账号已暂停」。后台把自动暂停关掉
 // 之后那句话就是假的：没有任何人被暂停，用户却去提交申诉、管理员去查一圈
 // 没找到处罚记录。文案必须与实际处置对应。
-const ModerationBlockMessageNoBan = "本次请求因疑似违反平台规定被内容安全检测拦下，未发送给上游。" +
-	"本次未暂停账号的 API 权限；如对判定有异议，请登录用户中心在「工单」提交说明。"
+const ModerationBlockMessageNoBan = "本次请求含平台禁止的内容，已被拦下，未发送给上游。" +
+	"本次未暂停账号的 API 权限；如认为判定有误，请登录用户中心在「工单」提交说明。"
 
 // ModerationSuspectReason 只到可疑线（已放行）时记在证据里的说明
 //
-// 与「被拦下」区分开：可疑档本来是放行的，记录里却写「已被拦下未发送给上游」，
-// 后台统计与申诉核实都会读错。
+// 2026-12-09 起可疑档不再记录，本常量只留给读历史记录的代码用。
+// 新记录不会再出现这个文案。
 const ModerationSuspectReason = "可疑内容：已留证后放行（未达拦截线），请求正常发送"
 
 // ModerationBlockMessageFor 按实际处置取拦截文案
@@ -197,20 +197,26 @@ func (a *App) ModerationLogTail(limit int) []ModerationRecord {
 }
 
 // ModerationStats 违规记录概览（后台卡片）
+//
+// ## 为什么只有 blocked 一个口径（2026-12-09 改）
+//
+// 旧实现数「拦截」与「仅可疑」两个数。但可疑档已经不再记录
+// （见 moderation_gate.go 的说明：判不了的不记，也不出现在后台），
+// 所以这里只剩「拦了多少次」。
+//
+// 历史上落盘过的可疑记录仍在文件里，统计时一并跳过——后台只呈现
+// 确凿拦截，翻旧账不该把废纸又翻出来。
 func (a *App) ModerationStats() map[string]any {
 	recent := a.ModerationLogTail(1000)
-	blocked, suspect := 0, 0
+	blocked := 0
 	for _, r := range recent {
 		if r.Blocked {
 			blocked++
-		} else {
-			suspect++
 		}
 	}
 	return map[string]any{
-		"count":   len(recent),
+		"count":   blocked,
 		"blocked": blocked,
-		"suspect": suspect,
 		"dir":     a.ModerationRoot(),
 	}
 }

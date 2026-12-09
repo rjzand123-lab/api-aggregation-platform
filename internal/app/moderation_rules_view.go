@@ -121,10 +121,12 @@ func ModerationSelfTest(text string) map[string]any {
 		"hits":       hitList,
 		"thresholds": ModerationThresholds(),
 		// 骨架一路：命中了哪几族、是否构成交叉、理由是什么
-		"skeleton":         skel,
-		"skeleton_block":   sk.Blocked,
-		"skeleton_reason":  sk.Reason,
-		"skeleton_enforce": ModerationSkeletonEnforce,
+		//
+		// 2026-12-09 起骨架命中**直接拦截**，不再有「只留证」档，
+		// 所以这里不再有 skeleton_enforce 字段。
+		"skeleton":        skel,
+		"skeleton_block":  sk.Blocked,
+		"skeleton_reason": sk.Reason,
 		// 扫描范围说明：让管理员知道「试一段话」与实际请求的差异
 		"scope_note": "实际请求只扫最近 6 条消息、每条截 2000 字符；这里是整段文本全扫。",
 	}

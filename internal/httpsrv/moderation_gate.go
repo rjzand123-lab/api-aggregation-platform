@@ -66,17 +66,22 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	text := app.ModerationAllText(body)
 	scan := app.ScanModerationFull(text)
 	// 两路合流（2026-12-09）：关键词 + 破甲骨架。
-	// 骨架命中默认只留证不拦（见 app.ModerationSkeletonEnforce 的理由）。
 	verdict := app.ModerationJudge(scan, text)
-	block, why := verdict.Block, verdict.Why
-	suspect := scan.SuspectDecision()
-	if !suspect && !block && len(verdict.Skeleton) == 0 {
+	// 2026-12-09 改：只记「确凿拦截」，不再记「可疑」。
+	//
+	// 需求原话：「我想要的是直接判定，而不是啊疑似什么疑似什么这种真的很烦」。
+	//
+	// 旧行为是「命中一条 3 分规则就记一条可疑」——一天落下 500 多条，
+	// 全是同一账号读自己源码造成的（工具返回的内容被当成了用户说的话）。
+	// 那些记录不拦人、用户毫无感觉，唯一的作用是让管理员翻一屏废纸。
+	//
+	// 现在：只有真正拦下的才记。判不了的不记，也不出现在后台。
+	// 代价（明确接受）：会漏掉「看起来像但说不准」的，那些请求照常放行。
+	if !verdict.Block {
 		return false
 	}
+	block, why := true, verdict.Why
 	ref := s.moderationRecord(r, body, src, c, tier, scan, verdict, block, cfg.AutoBan, why)
-	if !block {
-		return false
-	}
 
 	uid := clientUserID(c)
 	if cfg.AutoBan && uid > 0 {
