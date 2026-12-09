@@ -54,4 +54,10 @@ func (s *Server) adminKeysList(w http.ResponseWriter, r *http.Request) {
 			"created_at":    strOf(row, "created_at"),
 		})
 	}
+	// 2026-12-09 修复：本函数从 adminkeys.go 拆出时漏掉了这行响应。
+	// 表现是 GET /api/admin.php?route=keys 回 200 空 body（nginx 日志里
+	// 状态 200、字节数 0），前端 api.js 拿不到 ok:true 就抛「请求失败（HTTP 200）」，
+	// 管理端密钥页整页空、控制台两条报错。拆文件时把「组装 list」和「写响应」
+	// 分到了两个函数里，后半截没跟过来。
+	apiOK(w, map[string]any{"keys": list})
 }
