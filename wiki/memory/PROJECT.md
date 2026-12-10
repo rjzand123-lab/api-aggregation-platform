@@ -931,3 +931,12 @@
 - **文件**：internal/app/productstock_bulk_test.go
 - **文件**：wiki/knowledge/zh/横切主题/商品系统与库存.md
 - **更新**：2026-12-09
+
+## 额度包定价三约束与验证方法
+- **结论**：额度包定价必须同时满足三条约束：①同等价位下套餐token>我们按量付费>官方按量付费；②一半额度走官方仍赚钱（初级档豁免，前提是初级包不路由官方源）；③全额度走官方仍赚钱（仅记录不阻塞）。验证入口：python3 scripts/plan-margin-check.py，退出码0为通过。核心关系：套餐单价=标定基准B×档位系数R，而B等于按量付费单价，故R<1时约束1天然成立。约束1与约束2方向相反，同时成立的区间是 官方成本/(2×按量单价) < R < 1，92/7/1口径下为0.625<R<1，只有最高档能待在里面，这就是初级档必然不满足约束2的原因（不是bug）。标定用92/7/1口径、成本用97/2.5/0.5口径，两者不能混用——混用会得出「最高档套餐比按量贵60%」的自相矛盾结论。2026-12-11实测48个在售包全部通过。</conclusion>
+<parameter name="basis">2026-12-11 需求方定稿；scripts/plan-margin-check.py 实测验证
+- **文件**：scripts/plan-margin-check.py
+- **文件**：internal/app/planmultiplier_tier.go
+- **文件**：internal/app/planbaseunit.go
+- **文件**：wiki/knowledge/zh/横切主题/额度包定价三约束.md
+- **更新**：2026-12-10
