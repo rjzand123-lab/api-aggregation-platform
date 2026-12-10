@@ -141,8 +141,8 @@
      两者都须先于 panel/page —— 面板渲染时会调 section()，
      早于 plan-pricing.js 则 configure() 拿到未就绪的基准并**整块隐藏**：
      不报错、不提示，表现成「这个功能没做」。 -->
-<script src="/static/js/user-shop-custom-quota-calc.js?v=e7cfbada"></script>
-<script src="/static/js/user-shop-custom-quota.js?v=a8842015"></script>
+<script src="/static/js/user-shop-custom-quota-calc.js?v=9b4dbc6e"></script>
+<script src="/static/js/user-shop-custom-quota.js?v=2934c344"></script>
 <!-- 自定义包的表单事件（2026-12-08 从上面那个文件拆出：那边 248 行超死线）。
      必须在 user-shop-custom-quota.js 之后加载：bind() 里要读
      window.UserShopCustomQuotaBind。 -->
@@ -162,8 +162,8 @@
      那边 254 行超死线）。**必须放在 vars 之前**：vars 在模块体里就写下了
      const Copy = window.ShopPlanCopy，那时本文件若还没执行就是 undefined，
      表现是「点了复制按钮没反应」且不报错。 -->
-<script src="/static/js/user-shop-plan-copy.js?v=3384ba23"></script>
-<script src="/static/js/user-shop-plan-vars.js?v=6dc964ba"></script>
+<script src="/static/js/user-shop-plan-copy.js?v=a3f1f8ac"></script>
+<script src="/static/js/user-shop-plan-vars.js?v=2befe77c"></script>
 <script src="/static/js/user-shop-plan-note.js?v=597fcf0b"></script>
 <!-- 定价变更弹窗：首次进额度包 TAB 弹一次，已读存服务端（Redis）+ localStorage 兜底 -->
 <script src="/static/js/user-pricing-notice.js?v=59682793"></script>
