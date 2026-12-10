@@ -74,6 +74,9 @@ const AdminSettingsRouting = (() => {
             反代渠道的上游本来就不允许第三方转发，同一对话在多账号间来回切换是明显的风控特征。
             会话标识优先取 <span class="mono">X-Session-Id</span> 等请求头，取不到则用
             「system + 首条 user」的内容指纹兜底。<br>
+            客户端不发会话头时（如 dsh 默认行为），可让用户在
+            <span class="mono">接入指南</span>页复制一行命令安装小插件；命令与撤销方式见该页
+            「会话粘性」一节。<br>
             渠道弹窗里可单独覆盖（跟随 / 开 / 关）。<b>默认关闭。</b>
           </p>
         </div>
