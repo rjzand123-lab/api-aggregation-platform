@@ -16,9 +16,40 @@
 'use strict';
 
 const UserKeysDialogCreate = (() => {
+  /** 「更多设置」：仅在后端支持创建时保存偏好后显示（见 me.key_create_prefs） */
+  function moreOptionsHtml() {
+    return `
+          <details class="key-more-opts" id="key-more-opts">
+            <summary>更多设置（消费封顶 / 字段兼容 / 超长与随机分配）</summary>
+            <div class="key-more-body">
+              <div class="row">
+                <div class="ff">
+                  <input type="number" name="quota_limit" value="0" min="0" step="0.01" placeholder=" ">
+                  <label>消费封顶（元，0=不限）</label>
+                </div>
+                <div class="ff">
+                  <select name="compat_mode">
+                    ${window.KeyCompatUI.options(window.KeyCompatUI.MODES, 'convert_only')}
+                  </select>
+                  <label>字段兼容（上游不认某参数时）</label>
+                </div>
+              </div>
+              <label>逐字段覆盖（可选；留空表示跟随上面的总策略）</label>
+              <table style="width:100%;">
+                <tr><th style="width:40%;">字段</th><th>该字段的策略</th></tr>
+                ${window.KeyCompatUI.fieldRows({})}
+              </table>
+              <label><input type="checkbox" name="trim_accept" value="1"> 接受降智：对话超过上游窗口时，自动裁掉最早的历史后放行（不勾=跟随站点默认，默认直接报错并告知超出多少）</label>
+              <label><input type="checkbox" name="dsh_session_accept" value="1"> 接受随机分配账号：用 dsh 且没带会话编号时仍放行，但同一段对话可能在多个账号间切换（不勾=跟随站点默认，默认提示先配置会话编号）</label>
+              <p class="modal-sub" style="margin:4px 0 0;">这些都可以创建后在密钥的「设置」里再改；字段兼容的逐字段覆盖也可建后再细调。</p>
+            </div>
+          </details>`;
+  }
+
   /** 创建密钥表单 HTML（档位复选框由 KeyTiers.render 填充） */
   function createFormHtml(me) {
     const esc = App.esc;
+    const showMore = !!(me && me.key_create_prefs);
     return `
       <div class="modal" style="max-width:460px;">
         <button class="modal-close" data-close>×</button>
@@ -48,11 +79,15 @@ const UserKeysDialogCreate = (() => {
           </div>
           <label><input type="checkbox" name="ds_opt" value="1"> 启用 DeepSeek 优化（自动注入 thinking + temperature=0.1）</label>
           <label><input type="checkbox" name="rep_detect" value="1"> 启用复读熔断（检测到模型复读死循环时强制截断，防止烧额度；默认关=原样透传）</label>
-          <div class="modal-actions">
-            <button type="button" class="btn ghost" data-close>取消</button>
-            <button type="submit" class="btn primary">创建</button>
-          </div>
+
+          ${showMore ? moreOptionsHtml() : ''}
+
+          <button type="submit" hidden aria-hidden="true" tabindex="-1"></button>
         </form>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" data-close>取消</button>
+          <button type="submit" form="create-form" class="btn primary">创建</button>
+        </div>
       </div>`;
   }
 
@@ -83,7 +118,24 @@ const UserKeysDialogCreate = (() => {
       ds_opt: f.ds_opt && f.ds_opt.checked ? 1 : 0,
       rep_detect: f.rep_detect && f.rep_detect.checked ? 1 : 0,
       prefer: f.prefer ? f.prefer.value : 'chat',
+      // 更多设置：默认值与后端缺省一致（0 封顶 / 仅转换 / 不接受裁剪 / 跟随全局）
     };
+    // 只有新后端才认识这些字段。旧后端（尚未重启）直接不发送，
+    // 避免用户以为设置成功、实际被静默忽略。
+    const supportsPrefs = !!(window.UserKeysCtx.me && window.UserKeysCtx.me.key_create_prefs);
+    if (supportsPrefs) {
+      body.quota_limit = f.quota_limit ? +f.quota_limit.value || 0 : 0;
+      const fields = {};
+      (window.KeyCompatUI.SEMANTICS || []).forEach(s => {
+        const el = f['f_' + s.key];
+        if (el && el.value) fields[s.key] = el.value; // 空 = 跟随总策略，不下发
+      });
+      body.compat = { mode: f.compat_mode ? f.compat_mode.value : 'convert_only', fields };
+      // 不勾就不下发：缺省按「跟随站点默认」处理；传 0 会变成明确拒绝，
+      // 后台的全局紧急放开对它无效。
+      if (f.trim_accept && f.trim_accept.checked) body.trim_accept = 1;
+      if (f.dsh_session_accept && f.dsh_session_accept.checked) body.dsh_session_accept = 1;
+    }
     // 反代与档位并存：反代决定能否走反代源，key_tiers 掩码决定能走哪些公共档位（纯反代时为空）
     // 后端只认整数掩码 key_tiers，不认 tiers 数组，这里必须转换后再发
     if (isRelay) body.key_type = 6;

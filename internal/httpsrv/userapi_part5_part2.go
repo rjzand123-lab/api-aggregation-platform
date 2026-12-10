@@ -5,9 +5,7 @@ package httpsrv
 
 import (
 	"aiapigo/internal/app"
-	"encoding/json"
 	"net/http"
-	"strings"
 )
 
 // userKeysKeyToggle key_toggle 路由分支（从 userKeys 拆出）
@@ -69,30 +67,14 @@ func (s *Server) userKeysKeyCompatSet(w http.ResponseWriter, r *http.Request, se
 		apiErr(w, "密钥不存在", 404)
 		return
 	}
-	mode := strings.ToLower(strings.TrimSpace(strOf(body, "mode")))
-	if !validCompatMode(mode) {
-		apiErr(w, "mode 取值必须是 passthrough / convert_only / ensure", 400)
+	payload, errMsg := parseCompatPrefs(strOf(body, "mode"), body["fields"])
+	if errMsg != "" {
+		apiErr(w, errMsg, 400)
 		return
 	}
-	// fields：逐字段覆盖，形如 {"thinking":"drop"}
-	fields := map[string]string{}
-	if raw, ok := body["fields"].(map[string]any); ok {
-		for k, v := range raw {
-			sv, _ := v.(string)
-			sv = strings.ToLower(strings.TrimSpace(sv))
-			if sv == "" {
-				continue
-			}
-			if !validCompatMode(sv) {
-				apiErr(w, "字段 "+k+" 的策略取值必须是 passthrough / convert_only / ensure", 400)
-				return
-			}
-			fields[strings.ToLower(strings.TrimSpace(k))] = sv
-		}
-	}
-	payload := map[string]any{"mode": mode, "fields": fields}
-	raw, _ := json.Marshal(payload)
-	if _, _, err := s.App.DB.Exec("UPDATE client_keys SET compat_json = ? WHERE id = ?", string(raw), keyID); err != nil {
+	mode := strOf(payload, "mode")
+	fields, _ := payload["fields"].(map[string]string)
+	if _, _, err := s.App.DB.Exec("UPDATE client_keys SET compat_json = ? WHERE id = ?", compatPrefsJSON(payload), keyID); err != nil {
 		// 对外固定文案，驱动原文只进日志（见 serverErr 注释）
 		serverErr(w, r, "user_key_compat", "保存失败，请稍后重试", err)
 		return

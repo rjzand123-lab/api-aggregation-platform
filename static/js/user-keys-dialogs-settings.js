@@ -20,7 +20,10 @@ const UserKeysDialogSettings = (() => {
 
   /** 密钥设置：把封顶/档位/DS/熔断/用途/启停收进一个弹窗，行内只留「设置 + 删除」 */
   function openSettings(key) {
-    const { loadKeys, money } = window.UserKeysCtx;
+    const { loadKeys, money, me } = window.UserKeysCtx;
+    // 新后端未重启时（静态资源已更新），隐藏旧接口不会保存的项，
+    // 避免「提示成功但值没变」。me.key_create_prefs 由新后端下发。
+    const supportsNewPrefs = !!(me && me.key_create_prefs);
     // 切换类接口按「传入的目标值」写库，字段缺失时后端当 0 处理，必须显式传目标值
     const act = async (route, value, label) => {
       const body = { id: key.id };
@@ -38,13 +41,13 @@ const UserKeysDialogSettings = (() => {
         <p class="key-settings-note">当前已消费 ${money(key.quota_used)} 元 · ${key.enabled ? '启用中' : '已停用'}${+key.key_type === 6 ? ' · 反代渠道' : ''}</p>
         <div class="key-settings-grid">
           <button class="btn ghost" data-set="tiers">改档位 / 反代</button>
-          <button class="btn ghost" data-set="quota">消费封顶</button>
+          <button class="btn ghost" data-set="quota">${supportsNewPrefs ? '限额设置（消费 / 每日）' : '消费封顶'}</button>
           <button class="btn ghost" data-set="ds">${key.ds_opt ? '关闭' : '开启'} DeepSeek 优化</button>
           <button class="btn ghost" data-set="rep">${key.rep_detect ? '关闭' : '开启'} 复读熔断</button>
           <button class="btn ghost" data-set="prefer">改为${key.prefer === 'coding' ? '聊天' : '编程'}倾向</button>
           <button class="btn ghost" data-set="compat" title="上游不支持某参数时怎么办：仅转换 / 转换+保底 / 原样透传">字段兼容</button>
           <button class="btn ghost" data-set="trim" title="请求超过上游真实窗口时：关闭=直接报错并告知超了多少；开启=自动裁掉最早的历史后放行（回答会变浅）">${+key.trim_accept === 1 ? '关闭' : '开启'}接受降智（超长裁剪）</button>
-          <button class="btn ghost" data-set="dshsession" title="用 dsh 客户端时不带会话标识会怎样：关闭=直接报错并教你怎么配；开启=接受随机分配账号（同一对话可能在多账号间切换）">${+key.dsh_session_accept === 1 ? '关闭' : '开启'}接受随机分配账号</button>
+          ${supportsNewPrefs ? `<button class="btn ghost" data-set="dshsession" title="用 dsh 客户端时不带会话标识会怎样：关闭=直接报错并教你怎么配；开启=接受随机分配账号（同一对话可能在多账号间切换）">${+key.dsh_session_accept === 1 ? '关闭' : '开启'}接受随机分配账号</button>` : ''}
           <button class="btn ghost" data-set="toggle">${key.enabled ? '停用' : '启用'}密钥</button>
         </div>
         <div class="modal-actions">
@@ -91,26 +94,44 @@ const UserKeysDialogSettings = (() => {
   }
 
   function openQuota(key) {
-    const { T, money, loadKeys } = window.UserKeysCtx;
+    const { T, money, loadKeys, me } = window.UserKeysCtx;
+    const supportsDaily = !!(me && me.key_create_prefs);
     const close = App.modal(`
-      <div class="modal" style="max-width:420px;">
+      <div class="modal" style="max-width:460px;">
         <button class="modal-close" data-close>×</button>
-        <h3>消费封顶 · ${T(key.name)}</h3>
-        <p class="modal-sub">该密钥已累计消费 <b>${money(key.quota_used)}</b> 元；封顶指单密钥累计消费上限，0=不限，扣费仍从本人余额走。</p>
-        <label>封顶金额（元，0=不限）</label>
-        <input type="number" step="0.01" min="0" id="quota-input" value="${key.quota_limit}" style="padding:8px 12px;width:100%;">
+        <h3>限额设置 · ${T(key.name)}</h3>
+        <p class="modal-sub">该密钥已累计消费 <b>${money(key.quota_used)}</b> 元。两项限额相互独立：消费封顶管累计花多少钱，每日上限管每天能请求多少次；0 都表示不限。</p>
+        <form id="quota-form">
+          <div class="row">
+            <div class="ff">
+              <input type="number" step="0.01" min="0" id="quota-input" value="${key.quota_limit}" placeholder=" ">
+              <label>消费封顶（元，0=不限）</label>
+            </div>
+            ${supportsDaily ? `<div class="ff">
+              <input type="number" step="1" min="0" id="daily-input" value="${+key.daily_limit || 0}" placeholder=" ">
+              <label>每日请求上限（0=不限）</label>
+            </div>` : ''}
+          </div>
+          <button type="submit" hidden aria-hidden="true" tabindex="-1"></button>
+        </form>
         <div class="modal-actions">
           <button type="button" class="btn ghost" data-close>取消</button>
-          <button type="button" class="btn primary" id="quota-save">保存</button>
+          <button type="submit" form="quota-form" class="btn primary" id="quota-save">保存</button>
         </div>
       </div>`);
-    document.getElementById('quota-save').addEventListener('click', async () => {
+    document.getElementById('quota-form').addEventListener('submit', async ev => {
+      ev.preventDefault();
       const v = +document.getElementById('quota-input').value;
+      const dailyEl = document.getElementById('daily-input');
+      const daily = dailyEl ? Math.max(0, Math.floor(+dailyEl.value || 0)) : 0;
       try {
         await Api.call('/api/user.php?route=key_quota', {
-          method: 'POST', csrf: true, body: { id: key.id, quota_limit: v },
+          method: 'POST', csrf: true,
+          body: supportsDaily
+          ? { id: key.id, quota_limit: v, daily_limit: daily }
+          : { id: key.id, quota_limit: v },
         });
-        App.flash('已更新封顶');
+        App.flash('限额已更新');
         close();
         loadKeys();
       } catch (e) { App.flash(e.message || '保存失败', true); }

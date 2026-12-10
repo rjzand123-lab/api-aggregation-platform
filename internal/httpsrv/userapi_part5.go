@@ -143,13 +143,20 @@ func (s *Server) userKeysKeyCreate(w http.ResponseWriter, r *http.Request, sess 
 		apiErr(w, errMsg, 403)
 		return
 	}
+	// 常用偏好允许在创建时一次设好（2026-12-10），不必建完再逐个进设置。
+	// 校验口径与建后修改完全一致，解析细节见 userapi_keyprefs_parse.go。
+	prefs, prefErr := parseCreateKeyPrefs(body)
+	if prefErr != "" {
+		apiErr(w, prefErr, 400)
+		return
+	}
 	_, _, err = s.App.DB.Exec(
-		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled, ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept)
-		 VALUES (?,?,?,?,?,1,?,?,?,?,?,?)`,
+		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled, ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept, quota_limit, compat_json, dsh_session_accept)
+		 VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
 		uid, name, keyHash, keyType, mask,
 		appInt(body, "ds_opt"), appInt(body, "rep_detect"), clampKeyDailyLimit(appInt(body, "daily_limit")),
 		app.OrDefault(strOf(body, "prefer"), "chat"),
-		keyRPMLimit(body), keyTrimAccept(body))
+		keyRPMLimit(body), prefs.trim, prefs.quota, prefs.compatJSON, prefs.dsh)
 	if err != nil {
 		apiErr(w, "创建失败", 500)
 		return

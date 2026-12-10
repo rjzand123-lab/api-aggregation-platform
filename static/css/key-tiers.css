@@ -52,6 +52,24 @@
 .key-settings-grid .btn { width: 100%; justify-content: center; }
 .key-settings-note { margin: 2px 0 12px; color: var(--ink-dim); font-size: var(--fs-1, 11px); }
 
+/* 创建密钥：不常用的偏好收进折叠区，主表单保持原来的长度。
+   summary 点击区 ≥36px；展开后与上方常驻项用间距分组，不额外套边框。 */
+.key-more-opts { margin-top: 16px; }
+.key-more-opts > summary {
+  cursor: pointer;
+  color: var(--ink-soft);
+  font-size: var(--fs-1, 11px);
+  line-height: 1.5;
+  padding: 8px 0;
+  min-height: 32px;
+}
+.key-more-opts[open] > summary { color: var(--ink); }
+.key-more-body { padding-top: 4px; }
+.key-more-body > label { margin-top: 12px; }
+@media (max-width: 640px) {
+  .key-more-opts > summary { min-height: 44px; }
+}
+
 /* ── 计费方式分段控件（2026-12-08）─────────────────────────────
    三个互斥选项（自动 / 按量付费 / 额度包）：分段控件而非下拉，
    因为三项并列、改动频率不高但必须「一眼看得出当前是哪一档」。

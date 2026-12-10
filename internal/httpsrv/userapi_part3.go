@@ -143,6 +143,10 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			// 实际一次都没被处罚过。判定权只能留在后端（api_bans 表）。
 			"api_banned":     appInt(user, "api_banned") == 1,
 			"api_ban_reason": strOf(user, "api_ban_reason"),
+			// 能力标记：创建密钥时可一次保存消费封顶/兼容/超长/dsh 偏好，
+			// 且 key_quota 支持事后改每日上限。前端据此决定是否显示新控件，
+			// 避免静态资源先更新、Go 进程尚未重启时用户填了却被旧后端忽略。
+			"key_create_prefs": true,
 		})
 
 	case "overview":
