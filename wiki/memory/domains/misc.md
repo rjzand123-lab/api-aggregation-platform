@@ -15,10 +15,9 @@
 - **更新**：2026-11-21
 
 ## 安装向导（Web）
-- **结论**：**安装方式（2026-11-22 重做）**：按历史 PHP 思路实现 Web 向导 `/install`：检测安装锁 → 填数据库信息 → 环境检查 → **用临时连接（不带库名）建库** → 建表 → **生成 common/config.php**（不是预置）→ 写 `install/.installed`。未安装时 main.go 只启动「安装向导模式」（不初始化 App，因为此时 config.php 还不存在），装完需重启进程。**「已安装」判定 = 安装锁存在 OR config.php 存在**——后者是兼容 PHP 时代部署（只有 config 没有锁），否则升级重启会误入向导把生产站点挡住。命令行 `-install` 仍保留。DDL 由 gen_schema.py 从生产库生成，禁手写。
+- **结论**：**安装方式（2026-11-22 重做）**：按历史 PHP 思路实现 Web 向导 `/install`：检测安装锁 → 填数据库信息 → 环境检查 → **用临时连接（不带库名）建库** → 建表 → **生成 common/config.json**（不是预置）→ 写 `install/.installed`。未安装时 main.go 只启动「安装向导模式」（不初始化 App，因为此时 config.php 还不存在），装完需重启进程。**「已安装」判定 = 安装锁存在 OR config.php 存在**——后者是兼容 PHP 时代部署（只有 config 没有锁），否则升级重启会误入向导把生产站点挡住。命令行 `-install` 仍保留。DDL 由 gen_schema.py 从生产库生成，禁手写。
 - **文件**：internal/install/env.go
 - **文件**：internal/install/dbparams.go
-- **文件**：internal/install/installserver.go
 - **文件**：internal/httpsrv/installserver.go
 - **文件**：static/install.html
 - **文件**：cmd/aiapigo/main.go
@@ -35,9 +34,9 @@
 
 ## 调试与错误可见性（2026-11-22 修复）
 - **结论**：错误信息可见性有三处断点，已全部修复：①后端 apiErr 只在 5xx 附 debug，但前端 api.js 把 debug 字段整个丢弃 → 现在挂到 Error.debug 并由 AdminCommon.apiErr 用弹窗展示（文件:行号/原因/堆栈）；②网关失败路径 logFailure 从不写 upstream_error，日志页「查看请求载荷」看不到原文 → 已传 at.Body；③log_payload 前端用 GET?&id=N 传参而后端只读 JSON body，logID 恒为 0 → 已兼容 query。另：UpstreamFailHint 的 "tool" 宽泛关键词会把 429 并发满误判成「工具定义不被上游接受」，已改为精确短语优先（model_concurrency_rate_limit / is at capacity 等在前）。
-- **依据**：internal/httpsrv/debug.go、internal/httpsrv/chat.go、internal/httpsrv/admincore.go、internal/app/failover.go、static/js/api.js、static/js/admin-common.js
+- **依据**：internal/httpsrv/debug.go、internal/httpsrv/chat.go、internal/httpsrv/admin-logs-maintain.go、internal/app/failover.go、static/js/api.js、static/js/admin-common.js
 - **文件**：internal/httpsrv/chat.go
-- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/httpsrv/admin-logs-maintain.go
 - **文件**：internal/app/failover.go
 - **文件**：static/js/api.js
 - **文件**：static/js/admin-common.js
@@ -73,7 +72,6 @@
 - **依据**：线上事故 2026-11-22 AMD 源 400 ZodError + 代码修复
 - **文件**：internal/app/prepare.go
 - **文件**：internal/app/upstream.go
-- **文件**：internal/app/tools_null_test.go
 - **更新**：2026-11-22
 
 ## 冷却拒绝的 error.type 必须与状态码一致
@@ -88,7 +86,6 @@
 - **文件**：internal/app/pricegroup.go
 - **文件**：internal/httpsrv/adminpricegroups.go
 - **文件**：static/js/admin-prices-groups.js
-- **文件**：internal/app/pricegroup_test.go
 - **更新**：2026-11-22
 
 ## 包装 ResponseWriter 必须实现 Flush/Hijack（否则流式全 500）
@@ -131,7 +128,6 @@
 - **文件**：internal/app/sources.go
 - **文件**：static/js/key-tiers.js
 - **文件**：static/js/user-keys-dialogs.js
-- **文件**：internal/httpsrv/relaykey_perm_test.go
 - **更新**：2026-11-22
 
 ## 权限矩阵验证与 failover 档位漂移修复
@@ -141,18 +137,16 @@
 - **文件**：internal/app/sources.go
 - **文件**：internal/app/tiers.go
 - **文件**：internal/app/selector.go
-- **文件**：internal/app/perm_matrix_test.go
 - **文件**：internal/app/cooldown.go
 - **更新**：2026-11-22
 
 ## 密钥日限额daily_limit失效与限流体系排查
-- **结论**：**密钥日限额（daily_limit）完全失效（2026-11-22 修复）**。`handleChat` 在请求开头检查 `ClientUsedToday(c.KeyID) >= daily_limit`，但**请求链路上没有任何地方向 `rate_counters` 写入 `ckey='client:<id>'` 的计数**。`RateHit` 此前只在 `ThrottleFail`（用户端动作节流，如签到/兑换）里被调用，与 API 请求无关。实测库中 `client:*` 计数器为 **0 条**，证实该缺陷——daily_limit 设成任何值都不生效，形同虚设。**修复**：① `handleChat` 检查通过后立即 `RateHit("client:"+itoa(c.KeyID), today)`；② 补上 `/v1/messages`（Anthropic 端点）**完全缺失**的日限额检查——此前同一把密钥走 `/v1/messages` 可绕过 `/v1/chat/completions` 的限额。`daily_limit=0`（不限）的密钥不写入计数以节省 DB 写入。新增 `dailylimit_test.go` 五个回归测试覆盖：计数写入、达到限额拦截、不限密钥不计数、Anthropic 端点拦截与计数。**排查限流问题的方法论**：本项目限流分三层——① 源级每分钟（source_minute，按源计量、不区分模型，所有用户共享）；② 密钥级日限额（daily_limit，按密钥计量，**检查了但从未计数**）；③ 密钥级额度封顶（quota_limit）。另有密钥级冷却（上游 429 后到下一分钟）与源级冷却（401/403→30min，5xx→退避阶梯 60/300/900s，限流码→≤60s）。排查 503 时先看源级冷却状态，再看密钥级冷却。
+- **结论**：**密钥日限额（daily_limit）完全失效（2026-11-22 修复）**。`handleChat` 在请求开头检查 `ClientUsedToday(c.KeyID) >= daily_limit`，但**请求链路上没有任何地方向 `rate_counters` 写入 `ckey='client:<id>'` 的计数**。`RateHit` 此前只在 `ThrottleFail`（用户端动作节流，如签到/兑换）里被调用，与 API 请求无关。实测库中 `client:*` 计数器为 **0 条**，证实该缺陷——daily_limit 设成任何值都不生效，形同虚设。**修复**：① `handleChat` 检查通过后立即 `RateHit("client:"+itoa(c.KeyID), today)`；② 补上 `/v1/messages`（Anthropic 端点）**完全缺失**的日限额检查——此前同一把密钥走 `/v1/messages` 可绕过 `/v1/chat/completions` 的限额。`daily_limit=0`（不限）的密钥不写入计数以节省 DB 写入。新增五个回归测试覆盖：计数写入、达到限额拦截、不限密钥不计数、Anthropic 端点拦截与计数。**排查限流问题的方法论**：本项目限流分三层——① 源级每分钟（source_minute，按源计量、不区分模型，所有用户共享）；② 密钥级日限额（daily_limit，按密钥计量，**检查了但从未计数**）；③ 密钥级额度封顶（quota_limit）。另有密钥级冷却（上游 429 后到下一分钟）与源级冷却（401/403→30min，5xx→退避阶梯 60/300/900s，限流码→≤60s）。排查 503 时先看源级冷却状态，再看密钥级冷却。
 - **依据**：代码审查 + 数据库实测（client:* 计数器为 0 条） + 5 个回归测试通过
 - **文件**：internal/httpsrv/chat.go
 - **文件**：internal/app/limit.go
 - **文件**：internal/app/cooldown.go
 - **文件**：internal/app/failover.go
-- **文件**：internal/httpsrv/dailylimit_test.go
 - **更新**：2026-11-22
 
 ## 流式SSE与上游适配修复（2026-11-23）
@@ -162,7 +156,7 @@
 - **文件**：internal/app/failover.go
 - **文件**：internal/app/upstream_fields.go
 - **文件**：internal/httpsrv/chat.go
-- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/httpsrv/adminbilling.go
 - **文件**：internal/app/cooldown.go
 - **更新**：2026-11-23
 
@@ -222,14 +216,13 @@
 - **更新**：2026-11-23
 
 ## 额外额度必须优先消耗（额度优先选源，2026-11-24 修复）
-- **结论**：**额外额度（user_extra_grants）必须「优先消耗」，不能只是叠加档位**。原实现有三个反向点：①选源排序是「免费→速度→priority→id」，完全不看额度，导致免费档有同名模型时永远选免费档；②family 模式同名跨档明确取**最小档位**；③`UsedExtraTier` 只在「源档位超出 BaseTierMask」时才算用到额度。结果：免费用户持高级额度调同名模型时，额度一个 token 都不消耗、响应头 `X-Extra-Grant-Used: 0`，用户体感「它根本没用我的赠送额度」。修法：新增 `Client.ExtraOnlyTierMask()`（= `EffectiveTierMask &^ BaseTierMask`，天然含回落语义），`SelectCtx.ExtraTierMask` 贯穿 6 处选源调用点，`SourceCandidatesSort` 把额度解锁档位排最前，`SelectFamilyModel` 有额度时取**最高**额度档、无额度时才取最小档。额度用尽后 ExtraOnlyTierMask=0 → 排序与取档自动回落，无需补偿逻辑。`UsedExtraTier` 改用 ExtraOnlyTierMask 而非 `c.TierMask`，否则额度用尽后密钥仍勾着高档会「花完了还在扣额度」。反代档(tier=4)不参与位掩码排序。测试见 usergrant/grant_test.go 的 TestGrantsExtraTierWithExtraOnlyMask。
+- **结论**：**额外额度（user_extra_grants）必须「优先消耗」，不能只是叠加档位**。原实现有三个反向点：①选源排序是「免费→速度→priority→id」，完全不看额度，导致免费档有同名模型时永远选免费档；②family 模式同名跨档明确取**最小档位**；③`UsedExtraTier` 只在「源档位超出 BaseTierMask」时才算用到额度。结果：免费用户持高级额度调同名模型时，额度一个 token 都不消耗、响应头 `X-Extra-Grant-Used: 0`，用户体感「它根本没用我的赠送额度」。修法：新增 `Client.ExtraOnlyTierMask()`（= `EffectiveTierMask &^ BaseTierMask`，天然含回落语义），`SelectCtx.ExtraTierMask` 贯穿 6 处选源调用点，`SourceCandidatesSort` 把额度解锁档位排最前，`SelectFamilyModel` 有额度时取**最高**额度档、无额度时才取最小档。额度用尽后 ExtraOnlyTierMask=0 → 排序与取档自动回落，无需补偿逻辑。`UsedExtraTier` 改用 ExtraOnlyTierMask 而非 `c.TierMask`，否则额度用尽后密钥仍勾着高档会「花完了还在扣额度」。反代档(tier=4)不参与位掩码排序。测试见 TestGrantsExtraTierWithExtraOnlyMask。
 - **依据**：用户反馈「有赠送额度时却优先请求本来的额度，体验极差」，读码定位到选源排序/取档/记账三处口径反向，已修复并测试
 - **文件**：internal/app/auth.go
 - **文件**：internal/app/sources.go
 - **文件**：internal/app/selector.go
 - **文件**：internal/app/resolve.go
 - **文件**：internal/app/grantbridge.go
-- **文件**：internal/app/usergrant/grant_test.go
 - **更新**：2026-11-24
 
 ## Scrollspy 必须实时测量（IntersectionObserver entry 是快照）
@@ -271,7 +264,7 @@
 - **文件**：internal/httpsrv/chat_part2.go
 - **文件**：internal/app/billing_part2.go
 - **文件**：internal/app/billingspendparts.go
-- **文件**：static/js/admin-settings-logretention.js
+- **文件**：static/js/admin-logs-retention.js
 - **更新**：2026-11-25
 
 ## 反代渠道权限只看 tier，不看协议（2026-11-26 修正）
@@ -307,11 +300,11 @@
 - **更新**：2026-11-26
 
 ## 反代渠道账号列显示口径（备注名优先）
-- **结论**：「已配置的反代渠道」表里账号列**必须显示管理员填的备注名**（source_keys.note，如「主账号」「备用」），不能显示凭据派生标识（Trae uid / 邮箱前缀 / Key 前 4 位）——后者管理员认不出是哪个号。口径单一来源在 static/js/admin-relay-account-name.js（RelayAccName.display/title/hasNote）：备注名 > 派生标识 > 「—」；同账号多把凭据时主显示第一条备注，全部备注 + 派生标识进 title；明细账号块有备注时把派生标识降为次要信息仍可对照。列表主行（accountCell）与展开明细（accountBlock）必须走同一口径，否则同一个号显示成两个名字。改完要同步 yqapi/relay.html 的 ?v= 版本号。
+- **结论**：「已配置的反代渠道」表里账号列**必须显示管理员填的备注名**（source_keys.note，如「主账号」「备用」），不能显示凭据派生标识（Trae uid / 邮箱前缀 / Key 前 4 位）——后者管理员认不出是哪个号。口径单一来源在 static/js/admin-relay-account-name.js（RelayAccName.display/title/hasNote）：备注名 > 派生标识 > 「—」；同账号多把凭据时主显示第一条备注，全部备注 + 派生标识进 title；明细账号块有备注时把派生标识降为次要信息仍可对照。列表主行（accountCell）与展开明细（accountBlock）必须走同一口径，否则同一个号显示成两个名字。改完要同步 yqapi/sources.html 的 ?v= 版本号。
 - **依据**：internal/httpsrv/adminrelaysources.go 的 accounts[] 同时下发 account（派生标识）与 keys[].note（备注名）；渲染层原用 a.account 展示
 - **文件**：static/js/admin-relay-account-name.js
 - **文件**：static/js/admin-relay-accounts-render.js
-- **文件**：yqapi/relay.html
+- **文件**：yqapi/sources.html
 - **更新**：2026-11-26
 
 ## 反代账号行额度包显示开关（渠道级两开关）
@@ -473,3 +466,12 @@
 - **文件**：internal/app/repetition_trae.go
 - **文件**：internal/app/repetition_config.go
 - **更新**：2026-12-02
+
+## 额度包定价三约束与验证方法
+- **结论**：额度包定价必须同时满足三条约束：①同等价位下套餐token>我们按量付费>官方按量付费；②一半额度走官方仍赚钱（初级档豁免，前提是初级包不路由官方源）；③全额度走官方仍赚钱（仅记录不阻塞）。验证入口：python3 scripts/plan-margin-check.py，退出码0为通过。核心关系：套餐单价=标定基准B×档位系数R，而B等于按量付费单价，故R<1时约束1天然成立。约束1与约束2方向相反，同时成立的区间是 官方成本/(2×按量单价) < R < 1，92/7/1口径下为0.625<R<1，只有最高档能待在里面，这就是初级档必然不满足约束2的原因（不是bug）。标定用92/7/1口径、成本用97/2.5/0.5口径，两者不能混用——混用会得出「最高档套餐比按量贵60%」的自相矛盾结论。2026-12-11实测48个在售包全部通过。
+- **依据**：2026-12-11 需求方定稿；scripts/plan-margin-check.py 实测验证
+- **文件**：scripts/plan-margin-check.py
+- **文件**：internal/app/planmultiplier_tier.go
+- **文件**：internal/app/planbaseunit.go
+- **文件**：wiki/knowledge/zh/横切主题/额度包定价三约束.md
+- **更新**：2026-12-10

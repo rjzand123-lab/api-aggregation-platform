@@ -10,7 +10,7 @@
 
 ## 调试开关实现要点
 - **结论**：调试开关用包级原子变量（internal/httpsrv/debug.go 的 SetDebug），三处同步：启动时 main.go 读 config.Debug||RuntimeDebugOn()、后台 debug_set 写库后立即 SetDebug、默认 false；只对 5xx 附 debug 字段（含 at 文件行号与 stack），4xx 不附。
-- **依据**：internal/httpsrv/debug.go、cmd/aiapigo/main.go、internal/httpsrv/admincore.go
+- **依据**：internal/httpsrv/debug.go、cmd/aiapigo/main.go、internal/httpsrv/admincoresettings_part2.go
 - **更新**：2026-11-18
 
 ## Trae 协议易错点
@@ -49,10 +49,9 @@
 - **更新**：2026-11-21
 
 ## 安装向导（Web）
-- **结论**：**安装方式（2026-11-22 重做）**：按历史 PHP 思路实现 Web 向导 `/install`：检测安装锁 → 填数据库信息 → 环境检查 → **用临时连接（不带库名）建库** → 建表 → **生成 common/config.php**（不是预置）→ 写 `install/.installed`。未安装时 main.go 只启动「安装向导模式」（不初始化 App，因为此时 config.php 还不存在），装完需重启进程。**「已安装」判定 = 安装锁存在 OR config.php 存在**——后者是兼容 PHP 时代部署（只有 config 没有锁），否则升级重启会误入向导把生产站点挡住。命令行 `-install` 仍保留。DDL 由 gen_schema.py 从生产库生成，禁手写。
+- **结论**：**安装方式（2026-11-22 重做）**：按历史 PHP 思路实现 Web 向导 `/install`：检测安装锁 → 填数据库信息 → 环境检查 → **用临时连接（不带库名）建库** → 建表 → **生成 common/config.json**（不是预置）→ 写 `install/.installed`。未安装时 main.go 只启动「安装向导模式」（不初始化 App，因为此时 config.php 还不存在），装完需重启进程。**「已安装」判定 = 安装锁存在 OR config.php 存在**——后者是兼容 PHP 时代部署（只有 config 没有锁），否则升级重启会误入向导把生产站点挡住。命令行 `-install` 仍保留。DDL 由 gen_schema.py 从生产库生成，禁手写。
 - **文件**：internal/install/env.go
 - **文件**：internal/install/dbparams.go
-- **文件**：internal/install/installserver.go
 - **文件**：internal/httpsrv/installserver.go
 - **文件**：static/install.html
 - **文件**：cmd/aiapigo/main.go
@@ -84,9 +83,9 @@
 
 ## 调试与错误可见性（2026-11-22 修复）
 - **结论**：错误信息可见性有三处断点，已全部修复：①后端 apiErr 只在 5xx 附 debug，但前端 api.js 把 debug 字段整个丢弃 → 现在挂到 Error.debug 并由 AdminCommon.apiErr 用弹窗展示（文件:行号/原因/堆栈）；②网关失败路径 logFailure 从不写 upstream_error，日志页「查看请求载荷」看不到原文 → 已传 at.Body；③log_payload 前端用 GET?&id=N 传参而后端只读 JSON body，logID 恒为 0 → 已兼容 query。另：UpstreamFailHint 的 "tool" 宽泛关键词会把 429 并发满误判成「工具定义不被上游接受」，已改为精确短语优先（model_concurrency_rate_limit / is at capacity 等在前）。
-- **依据**：internal/httpsrv/debug.go、internal/httpsrv/chat.go、internal/httpsrv/admincore.go、internal/app/failover.go、static/js/api.js、static/js/admin-common.js
+- **依据**：internal/httpsrv/debug.go、internal/httpsrv/chat.go、internal/httpsrv/admin-logs-maintain.go、internal/app/failover.go、static/js/api.js、static/js/admin-common.js
 - **文件**：internal/httpsrv/chat.go
-- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/httpsrv/admin-logs-maintain.go
 - **文件**：internal/app/failover.go
 - **文件**：static/js/api.js
 - **文件**：static/js/admin-common.js
@@ -94,8 +93,8 @@
 
 ## 前后端接口契约核对要点
 - **结论**：前后端字段/参数契约不一致是本项目高频 bug 类型，排查套路：①后端返回字段名必须与前端读取键逐字一致（users 路由曾只回 keys，前端读 key_n → 密钥数/接入源两列永远空）；②同一语义的参数名前端可能用 uid 也可能用 user_id，后端只认一种就静默忽略筛选（key_quotas/balance_logs 曾如此）→ 已提取 queryUserID 统一收口；③GET 路由别只读 JSON body（log_payload、user_sources 都踩过）。新增/改动接口时必须同时看前端调用点。
-- **依据**：internal/httpsrv/admincore.go、static/js/admin-users.js、static/js/admin-logs-render.js
-- **文件**：internal/httpsrv/admincore.go
+- **依据**：internal/httpsrv/adminutil.go、static/js/admin-users.js、static/js/admin-logs-render.js
+- **文件**：internal/httpsrv/adminutil.go
 - **文件**：static/js/admin-users.js
 - **文件**：static/js/admin-logs-render.js
 - **更新**：2026-11-22
@@ -109,8 +108,8 @@
 
 ## 请求日志诊断列字段（logs 路由）
 - **结论**：请求日志「诊断」列曾整体失效：logs 路由的 SELECT 只查 22 列，漏掉全部质量保障诊断字段（upstream_model / trim_applied / attempt_count / response_state / protocol_findings / model_identity_changed / parameter_profile / messages_count / protocol_out / tool_calls_count / recv_at / sent_at / resp_at / payload_path），而前端 admin-logs-diag.js 正是读这些键，于是诊断列永远只显示「—」。已补齐到 40 列。另：has_payload 之前恒写 0，导致日志列表「查看请求」按钮永不出现，已改为按 payload_path 是否非空判定。
-- **依据**：internal/httpsrv/admincore.go（adminLogs 的 logs 分支）
-- **文件**：internal/httpsrv/admincore.go
+- **依据**：internal/httpsrv/adminlogs.go（adminLogs 的 logs 分支）
+- **文件**：internal/httpsrv/adminlogs.go
 - **更新**：2026-11-22
 
 ## 调试信息安全收敛（身份+路径）
@@ -137,7 +136,6 @@
 - **文件**：internal/app/logging.go
 - **文件**：internal/httpsrv/chat.go
 - **文件**：internal/app/model_identity.go
-- **文件**：internal/app/logging_test.go
 - **更新**：2026-11-22
 
 ## abilities 索引展开：models 列是 JSON 数组
@@ -158,7 +156,6 @@
 - **依据**：线上事故 2026-11-22 AMD 源 400 ZodError + 代码修复
 - **文件**：internal/app/prepare.go
 - **文件**：internal/app/upstream.go
-- **文件**：internal/app/tools_null_test.go
 - **更新**：2026-11-22
 
 ## 冷却拒绝的 error.type 必须与状态码一致
@@ -173,7 +170,6 @@
 - **文件**：internal/app/pricegroup.go
 - **文件**：internal/httpsrv/adminpricegroups.go
 - **文件**：static/js/admin-prices-groups.js
-- **文件**：internal/app/pricegroup_test.go
 - **更新**：2026-11-22
 
 ## 包装 ResponseWriter 必须实现 Flush/Hijack（否则流式全 500）
@@ -223,8 +219,6 @@
 - **依据**：代码实现 + 线上库实测（api_sources 20 条全局源 user_id 全为 NULL）+ 接口层回归测试通过
 - **文件**：internal/app/sources.go
 - **文件**：internal/httpsrv/userapi.go
-- **文件**：internal/app/own_sources_test.go
-- **文件**：internal/httpsrv/usersources_leak_test.go
 - **文件**：static/js/user-sources.js
 - **更新**：2026-11-22
 
@@ -236,7 +230,6 @@
 - **文件**：internal/app/sources.go
 - **文件**：static/js/key-tiers.js
 - **文件**：static/js/user-keys-dialogs.js
-- **文件**：internal/httpsrv/relaykey_perm_test.go
 - **更新**：2026-11-22
 
 ## 权限矩阵验证与 failover 档位漂移修复
@@ -246,38 +239,33 @@
 - **文件**：internal/app/sources.go
 - **文件**：internal/app/tiers.go
 - **文件**：internal/app/selector.go
-- **文件**：internal/app/perm_matrix_test.go
 - **文件**：internal/app/cooldown.go
 - **更新**：2026-11-22
 
 ## 503「没有可用API源」根因：限流查询被写成计数
-- **结论**：**答案：不是「没兜底」，而是限流计数被写成了「查询即计数」，一次请求消耗 N 个源的配额**。`SourceRateLimited`（名字是查询）实现为 `Redis INCR 后返回是否超限`，而它唯一的调用点在 `selector.SourceCandidates` 的**候选源循环内部** → 一次用户请求会给该请求可见的**每个源**各 +1。别名 `deepseek-flash` 挂 5 个源兜底时：60 次请求 → 5 个源全部到 61，同时越过 60/分钟上限 → 第 61 次候选为空 → 503「模型没有可用的 API 源」。**兜底源越多耗尽越快**，正好抵消别名故障转移的设计目的（实测复现：第 60 次请求 5 个源计数全是 61）。另有放大因素：计数键 `rate:source:<id>` **只按源不区分模型**，同名下挂的所有模型共享同一 60/分钟额度。**修复**：拆成两个函数——`SourceRateLimited` 改纯只读（Redis GET / DB SELECT），新增 `RateHitSource` 显式计数，只在 `failover.attempt()`（唯一的真实上游出口）调用。修复后 100 次选源候选恒为 6、计数为 0。同步改造了 `ratelimit_fallback_test.go`（原假设查询即计数），新增「降级路径查询也只读」断言。
+- **结论**：**答案：不是「没兜底」，而是限流计数被写成了「查询即计数」，一次请求消耗 N 个源的配额**。`SourceRateLimited`（名字是查询）实现为 `Redis INCR 后返回是否超限`，而它唯一的调用点在 `selector.SourceCandidates` 的**候选源循环内部** → 一次用户请求会给该请求可见的**每个源**各 +1。别名 `deepseek-flash` 挂 5 个源兜底时：60 次请求 → 5 个源全部到 61，同时越过 60/分钟上限 → 第 61 次候选为空 → 503「模型没有可用的 API 源」。**兜底源越多耗尽越快**，正好抵消别名故障转移的设计目的（实测复现：第 60 次请求 5 个源计数全是 61）。另有放大因素：计数键 `rate:source:<id>` **只按源不区分模型**，同名下挂的所有模型共享同一 60/分钟额度。**修复**：拆成两个函数——`SourceRateLimited` 改纯只读（Redis GET / DB SELECT），新增 `RateHitSource` 显式计数，只在 `failover.attempt()`（唯一的真实上游出口）调用。修复后 100 次选源候选恒为 6、计数为 0。同步改造了限流回归测试（原假设查询即计数），新增「降级路径查询也只读」断言。
 - **依据**：代码分析 + 线上 503 日志 + 复现实验（60次请求耗尽5源） + 修复后回归测试
 - **文件**：internal/app/cooldown.go
 - **文件**：internal/app/selector.go
 - **文件**：internal/app/failover.go
-- **文件**：internal/app/ratelimit_test.go
-- **文件**：internal/app/ratelimit_fallback_test.go
 - **文件**：common/config.json
 - **更新**：2026-11-22
 
 ## 用户概览近7天图表字段错配
-- **结论**：**用户概览「近7天用量图表」恒为空（2026-11-22 修复）：前后端字段名两层全错配**。后端 `route=overview` 返回 `{days:[{date,requests,tokens,cached,prompt,cost}]}`（日期已补齐连续 7 天、缺失补零、格式 YYYY-MM-DD），前端 `user-overview.js` 却读 `ov.trend` 以及 `r.d / r.tok / r.req` —— 顶层键和行内字段**全部对不上**，于是 map 恒空、每天补零，图表永远显示「近7天暂无用量记录」且**不报错**（最难排查的类型）。实测库里有数据（某天 230 请求 / 3135 万 token / 消费 ¥2.03）。修复：前端改读 `ov.days` + `r.tokens/r.requests`，并保留「后端未返回 days 时按本地日期构造 7 天零值」的降级分支；顺带把 overview 的 cost 解析从 `floatOfAny` 换成 `moneyOf`（前者遇 `-` 跳过符号会把扣费读成收入，当前 SQL 是 `SUM(-amount)` 已为正数才没出事）。**另注**：token/请求维度近几天为 0 是正常现象——`request_logs` 只有当天数据（管理员执行过 `logs_purge`，无自动轮转策略），而 `balance_logs` 保留完整历史，所以消费金额有 6/7 天、token 只有 1 天。新增 `overview_contract_test.go` 锁死契约（断言顶层是 days、7 条、字段名逐字匹配、日期递增，并静态扫描 JS 禁止再出现 `ov.trend`/旧字段名；扫描时先剥掉注释避免误报）。
+- **结论**：**用户概览「近7天用量图表」恒为空（2026-11-22 修复）：前后端字段名两层全错配**。后端 `route=overview` 返回 `{days:[{date,requests,tokens,cached,prompt,cost}]}`（日期已补齐连续 7 天、缺失补零、格式 YYYY-MM-DD），前端 `user-overview.js` 却读 `ov.trend` 以及 `r.d / r.tok / r.req` —— 顶层键和行内字段**全部对不上**，于是 map 恒空、每天补零，图表永远显示「近7天暂无用量记录」且**不报错**（最难排查的类型）。实测库里有数据（某天 230 请求 / 3135 万 token / 消费 ¥2.03）。修复：前端改读 `ov.days` + `r.tokens/r.requests`，并保留「后端未返回 days 时按本地日期构造 7 天零值」的降级分支；顺带把 overview 的 cost 解析从 `floatOfAny` 换成 `moneyOf`（前者遇 `-` 跳过符号会把扣费读成收入，当前 SQL 是 `SUM(-amount)` 已为正数才没出事）。**另注**：token/请求维度近几天为 0 是正常现象——`request_logs` 只有当天数据（管理员执行过 `logs_purge`，无自动轮转策略），而 `balance_logs` 保留完整历史，所以消费金额有 6/7 天、token 只有 1 天。新增回归测试锁死契约（断言顶层是 days、7 条、字段名逐字匹配、日期递增，并静态扫描 JS 禁止再出现 `ov.trend`/旧字段名；扫描时先剥掉注释避免误报）。
 - **依据**：代码审查 + 真实后端响应实测 + 字段映射验证 + 契约回归测试
 - **文件**：static/js/user-overview.js
 - **文件**：internal/httpsrv/userapi.go
-- **文件**：internal/httpsrv/overview_contract_test.go
 - **文件**：internal/httpsrv/userwallet.go
 - **更新**：2026-11-22
 
 ## 密钥日限额daily_limit失效与限流体系排查
-- **结论**：**密钥日限额（daily_limit）完全失效（2026-11-22 修复）**。`handleChat` 在请求开头检查 `ClientUsedToday(c.KeyID) >= daily_limit`，但**请求链路上没有任何地方向 `rate_counters` 写入 `ckey='client:<id>'` 的计数**。`RateHit` 此前只在 `ThrottleFail`（用户端动作节流，如签到/兑换）里被调用，与 API 请求无关。实测库中 `client:*` 计数器为 **0 条**，证实该缺陷——daily_limit 设成任何值都不生效，形同虚设。**修复**：① `handleChat` 检查通过后立即 `RateHit("client:"+itoa(c.KeyID), today)`；② 补上 `/v1/messages`（Anthropic 端点）**完全缺失**的日限额检查——此前同一把密钥走 `/v1/messages` 可绕过 `/v1/chat/completions` 的限额。`daily_limit=0`（不限）的密钥不写入计数以节省 DB 写入。新增 `dailylimit_test.go` 五个回归测试覆盖：计数写入、达到限额拦截、不限密钥不计数、Anthropic 端点拦截与计数。**排查限流问题的方法论**：本项目限流分三层——① 源级每分钟（source_minute，按源计量、不区分模型，所有用户共享）；② 密钥级日限额（daily_limit，按密钥计量，**检查了但从未计数**）；③ 密钥级额度封顶（quota_limit）。另有密钥级冷却（上游 429 后到下一分钟）与源级冷却（401/403→30min，5xx→退避阶梯 60/300/900s，限流码→≤60s）。排查 503 时先看源级冷却状态，再看密钥级冷却。
+- **结论**：**密钥日限额（daily_limit）完全失效（2026-11-22 修复）**。`handleChat` 在请求开头检查 `ClientUsedToday(c.KeyID) >= daily_limit`，但**请求链路上没有任何地方向 `rate_counters` 写入 `ckey='client:<id>'` 的计数**。`RateHit` 此前只在 `ThrottleFail`（用户端动作节流，如签到/兑换）里被调用，与 API 请求无关。实测库中 `client:*` 计数器为 **0 条**，证实该缺陷——daily_limit 设成任何值都不生效，形同虚设。**修复**：① `handleChat` 检查通过后立即 `RateHit("client:"+itoa(c.KeyID), today)`；② 补上 `/v1/messages`（Anthropic 端点）**完全缺失**的日限额检查——此前同一把密钥走 `/v1/messages` 可绕过 `/v1/chat/completions` 的限额。`daily_limit=0`（不限）的密钥不写入计数以节省 DB 写入。新增五个回归测试覆盖：计数写入、达到限额拦截、不限密钥不计数、Anthropic 端点拦截与计数。**排查限流问题的方法论**：本项目限流分三层——① 源级每分钟（source_minute，按源计量、不区分模型，所有用户共享）；② 密钥级日限额（daily_limit，按密钥计量，**检查了但从未计数**）；③ 密钥级额度封顶（quota_limit）。另有密钥级冷却（上游 429 后到下一分钟）与源级冷却（401/403→30min，5xx→退避阶梯 60/300/900s，限流码→≤60s）。排查 503 时先看源级冷却状态，再看密钥级冷却。
 - **依据**：代码审查 + 数据库实测（client:* 计数器为 0 条） + 5 个回归测试通过
 - **文件**：internal/httpsrv/chat.go
 - **文件**：internal/app/limit.go
 - **文件**：internal/app/cooldown.go
 - **文件**：internal/app/failover.go
-- **文件**：internal/httpsrv/dailylimit_test.go
 - **更新**：2026-11-22
 
 ## 流式SSE与上游适配修复（2026-11-23）
@@ -287,7 +275,7 @@
 - **文件**：internal/app/failover.go
 - **文件**：internal/app/upstream_fields.go
 - **文件**：internal/httpsrv/chat.go
-- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/httpsrv/adminbilling.go
 - **文件**：internal/app/cooldown.go
 - **更新**：2026-11-23
 
@@ -335,7 +323,7 @@
 - **文件**：internal/app/relaycron.go
 - **文件**：internal/app/relaystate.go
 - **文件**：internal/httpsrv/adminrelay.go
-- **文件**：internal/httpsrv/adminrelayaccount.go
+- **文件**：internal/httpsrv/admin-relay-credits.go
 - **文件**：internal/httpsrv/adminrelaysources.go
 - **文件**：static/js/source-modal-account-info.js
 - **更新**：2026-11-23
@@ -343,7 +331,7 @@
 ## 反代弹窗「最近签到时间」不显示的根因（只回写积分）
 - **结论**：**弹窗「最近签到时间」不显示的根因是「前端拿了结果却只回写积分」**：`relay_checkin_all` 早期只回 `account_key/state/message/next_at/credits`，前端 `SourceAccountBulk.run()` 也只调 `SourceAccountInfo.applyBulk()` 写积分，**从不更新行上的 `data-checkin-at`** → 刚签完到，行内时间仍是打开弹窗时的旧值，新账号更是永久空白。另有两处放大问题：`checkinText()` 在时间戳为空时返回空串且 `refresh()` 整块 `display:none`（分不清「今天没签」「从没签过」「界面坏了」）；`.skey-checkin` 全项目没有 CSS。修复：后端 items 增加 `last_at`/`last_date`（用 `s.App.Loc()` 时区）；前端新增 `SourceAccountDevice.applyCheckin(items)` 写回 `dataset.checkinAt/checkinState` 并 `refresh()`，空时间戳显示「未签到」不再隐藏，未保存行显示「保存后可见」，补 `[data-signed]` 绿/橙徽标样式。另：`source-modal-account-device.js` 曾因属主 root + 600 权限被服务器 403（该文件缺失时签到时间与设备身份整块失效），巡检命令见「静态资源 403」条目。
 - **依据**：对比后端 items 字段与前端 applyBulk 的写入范围
-- **文件**：internal/httpsrv/adminrelayaccount.go
+- **文件**：internal/httpsrv/admin-relay-checkin_part2.go
 - **文件**：static/js/source-modal-account-bulk.js
 - **文件**：static/js/source-modal-account-device.js
 - **文件**：static/js/source-modal-relayentry.js
@@ -351,7 +339,7 @@
 - **更新**：2026-11-23
 
 ## 用户与财务合并 + 操作列收敛 + 表头吸顶实现要点
-- **结论**：**用户页与财务页已合并（2026-11-23），财务不再是独立页**：`yqapi/billing.html`、`admin-billing.js`、`admin-billing-dialogs.js` 已删除，侧边栏「财务」菜单项移除，`users.html` 标题改为「用户与资金」。职责拆分：`admin-users-render.js`（纯 HTML 片段）/`admin-users.js`（取数+事件+批量+新建用户，198 行）/`admin-user-settings.js`（设置弹窗：等级/启停/重置密码/资金/API源）/`admin-user-billing.js`（充值/流水/封顶，上下文由 `init({reload,apiErr})` 注入，不再靠 window.BillingCtx）/`admin-user-sources.js`（接入源只读）。操作列只剩「设置」「删除」，等级降为用户名下方灰字。**表头吸顶的关键：滚动容器必须是表格的父层** —— 表格放进 `.pane-scroll` 而 `.table-scroll` 自身不滚时，`th` 的 sticky 以外层为参照，表头照样滚走；正确结构是 `.pane-fill`（撑满、不滚动）> `.table-scroll.table-sticky`（内部双向滚动）。另需 `border-collapse: separate` + `box-shadow: inset 0 -1px 0`（`border-bottom` 在 sticky 时会滚走），表头背景必须不透明。**不要给整页滚动的表格加 sticky th**：那类表格被 `table-scroll.js` 自动包进限高容器后会出现双重滚动，桌面端滚轮会卡住。
+- **结论**：**用户页与财务页已合并（2026-11-23），财务不再是独立页**：`admin-billing.js`、`admin-billing-dialogs.js` 已删除，侧边栏「财务」菜单项移除，`users.html` 标题改为「用户与资金」。职责拆分：`admin-users-render.js`（纯 HTML 片段）/`admin-users.js`（取数+事件+批量+新建用户，198 行）/`admin-user-settings.js`（设置弹窗：等级/启停/重置密码/资金/API源）/`admin-user-billing.js`（充值/流水/封顶，上下文由 `init({reload,apiErr})` 注入，不再靠 window.BillingCtx）/`admin-user-sources.js`（接入源只读）。操作列只剩「设置」「删除」，等级降为用户名下方灰字。**表头吸顶的关键：滚动容器必须是表格的父层** —— 表格放进 `.pane-scroll` 而 `.table-scroll` 自身不滚时，`th` 的 sticky 以外层为参照，表头照样滚走；正确结构是 `.pane-fill`（撑满、不滚动）> `.table-scroll.table-sticky`（内部双向滚动）。另需 `border-collapse: separate` + `box-shadow: inset 0 -1px 0`（`border-bottom` 在 sticky 时会滚走），表头背景必须不透明。**不要给整页滚动的表格加 sticky th**：那类表格被 `table-scroll.js` 自动包进限高容器后会出现双重滚动，桌面端滚轮会卡住。
 - **依据**：实施用户页合并财务 + 操作列收敛 + 表头吸顶，验证 sticky 参照物要求
 - **文件**：static/js/admin-users.js
 - **文件**：static/js/admin-users-render.js
@@ -374,7 +362,7 @@
 
 ## 用户额外额度（临时提档 + token 封顶）
 - **结论**：用户额外额度独立成 internal/app/usergrant 包（grant.go 判定 / level.go 等级折扣 / store.go 读写 / store_util.go 值转换），**原 UserAllowedTierMask 一行未改**。核心是 Client.EffectiveTierMask = key_tiers & (等级掩码 | 有效额外掩码)：额度失效时 ExtraTierMask=0，超出等级的位被自动剔除 = 自动回落，库里 key_tiers 不动，额度恢复后无需数据修复。回落不靠定时任务而靠读时计算，出错方向永远是「少放行」。三张表：user_extra_grants（user_id 唯一键）。扣费：等级折扣 1.0/0.9/0.8/0.7/0.6 与额度模式（0白送/1全价/2半价默认）**取最低值不叠加**，且仅对「源 tier 超出 BaseTierMask」的调用生效（由 BillingCharge 内 UsedExtraTier 按实际源判定，不靠调用方传参）。额度耗尽**不阻断请求**，只加 X-Extra-Grant-Status/Remain/Notice 响应头（中文需 urlEncode，HTTP 头只能 ASCII）。管理端路由 user_grant_get/save/reset/del/usage，用户端 docs 路由（登录后可见）。
-- **依据**：2026-11-24 需求实现，测试见 internal/app/usergrant/grant_test.go（9 组全通过）
+- **依据**：2026-11-24 需求实现，9 组回归测试全通过
 - **文件**：internal/app/usergrant/grant.go
 - **文件**：internal/app/grantbridge.go
 - **文件**：internal/app/auth.go
@@ -396,12 +384,12 @@
 - **文件**：internal/app/usagedaily.go
 - **文件**：internal/httpsrv/admindashboard.go
 - **文件**：internal/app/migrate.go
-- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/httpsrv/admindashroute.go
 - **更新**：2026-11-23
 
 ## 日志清理接口字段名
 - **结论**：logs_purge 前端发 keep_days、后端曾只读 days，字段不匹配导致「保留 N 天」被当成清空全部执行；现同时兼容两个字段名，缺失才按全部清空处理，保留期上限 365 天。
-- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/httpsrv/admin-logs-maintain.go
 - **文件**：static/js/admin-logs.js
 - **更新**：2026-11-23
 
@@ -463,14 +451,13 @@
 - **更新**：2026-11-23
 
 ## 额外额度必须优先消耗（额度优先选源，2026-11-24 修复）
-- **结论**：**额外额度（user_extra_grants）必须「优先消耗」，不能只是叠加档位**。原实现有三个反向点：①选源排序是「免费→速度→priority→id」，完全不看额度，导致免费档有同名模型时永远选免费档；②family 模式同名跨档明确取**最小档位**；③`UsedExtraTier` 只在「源档位超出 BaseTierMask」时才算用到额度。结果：免费用户持高级额度调同名模型时，额度一个 token 都不消耗、响应头 `X-Extra-Grant-Used: 0`，用户体感「它根本没用我的赠送额度」。修法：新增 `Client.ExtraOnlyTierMask()`（= `EffectiveTierMask &^ BaseTierMask`，天然含回落语义），`SelectCtx.ExtraTierMask` 贯穿 6 处选源调用点，`SourceCandidatesSort` 把额度解锁档位排最前，`SelectFamilyModel` 有额度时取**最高**额度档、无额度时才取最小档。额度用尽后 ExtraOnlyTierMask=0 → 排序与取档自动回落，无需补偿逻辑。`UsedExtraTier` 改用 ExtraOnlyTierMask 而非 `c.TierMask`，否则额度用尽后密钥仍勾着高档会「花完了还在扣额度」。反代档(tier=4)不参与位掩码排序。测试见 usergrant/grant_test.go 的 TestGrantsExtraTierWithExtraOnlyMask。
+- **结论**：**额外额度（user_extra_grants）必须「优先消耗」，不能只是叠加档位**。原实现有三个反向点：①选源排序是「免费→速度→priority→id」，完全不看额度，导致免费档有同名模型时永远选免费档；②family 模式同名跨档明确取**最小档位**；③`UsedExtraTier` 只在「源档位超出 BaseTierMask」时才算用到额度。结果：免费用户持高级额度调同名模型时，额度一个 token 都不消耗、响应头 `X-Extra-Grant-Used: 0`，用户体感「它根本没用我的赠送额度」。修法：新增 `Client.ExtraOnlyTierMask()`（= `EffectiveTierMask &^ BaseTierMask`，天然含回落语义），`SelectCtx.ExtraTierMask` 贯穿 6 处选源调用点，`SourceCandidatesSort` 把额度解锁档位排最前，`SelectFamilyModel` 有额度时取**最高**额度档、无额度时才取最小档。额度用尽后 ExtraOnlyTierMask=0 → 排序与取档自动回落，无需补偿逻辑。`UsedExtraTier` 改用 ExtraOnlyTierMask 而非 `c.TierMask`，否则额度用尽后密钥仍勾着高档会「花完了还在扣额度」。反代档(tier=4)不参与位掩码排序。测试见 TestGrantsExtraTierWithExtraOnlyMask。
 - **依据**：用户反馈「有赠送额度时却优先请求本来的额度，体验极差」，读码定位到选源排序/取档/记账三处口径反向，已修复并测试
 - **文件**：internal/app/auth.go
 - **文件**：internal/app/sources.go
 - **文件**：internal/app/selector.go
 - **文件**：internal/app/resolve.go
 - **文件**：internal/app/grantbridge.go
-- **文件**：internal/app/usergrant/grant_test.go
 - **更新**：2026-11-24
 
 ## 看板精简口径（用户端与管理端分工，2026-11-24）
@@ -479,7 +466,7 @@
 - **文件**：static/js/user-overview.js
 - **文件**：static/js/admin-dashboard.js
 - **文件**：static/js/chart.js
-- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/httpsrv/admindashroute.go
 - **文件**：internal/httpsrv/userapi.go
 - **更新**：2026-11-24
 
@@ -500,7 +487,7 @@
 - **更新**：2026-11-24
 
 ## 删除页面必须清理的 5 个位置
-- **结论**：删一个用户端页面（如 `user/tokens.html`）不止删 HTML，**必须同时清理 5 处**，漏一处就留死链或死代码：①页面 HTML；②其专属 JS（`static/js/user-tokens*.js`）；③`static/js/sidebar-data.js` 的 nav 菜单项与 `SELFUSE_HIDDEN` 清单（自用模式隐藏表）；④`internal/app/selfuse.go` 的 `selfUseHiddenPages`；⑤后端对应 `route=` 分支 + `userRoutes` / `userReadOnlyRoutes` 登记。验证：删后 `curl` 该页与 JS 应 404，请求旧路由应返回「未知接口」。
+- **结论**：删一个用户端页面（例如已经下线的 Token 用量页）不止删 HTML，**必须同时清理 5 处**，漏一处就留死链或死代码：①页面 HTML；②其专属 JS（`static/js/user-tokens*.js`）；③`static/js/sidebar-data.js` 的 nav 菜单项与 `SELFUSE_HIDDEN` 清单（自用模式隐藏表）；④`internal/app/selfuse.go` 的 `selfUseHiddenPages`；⑤后端对应 `route=` 分支 + `userRoutes` / `userReadOnlyRoutes` 登记。验证：删后 `curl` 该页与 JS 应 404，请求旧路由应返回「未知接口」。
 - **依据**：2026-11-24 删除 Token 用量页，逐处清理并 curl 验证
 - **文件**：static/js/sidebar-data.js
 - **文件**：internal/app/selfuse.go
@@ -575,7 +562,7 @@
 - **文件**：internal/httpsrv/chat_part2.go
 - **文件**：internal/app/billing_part2.go
 - **文件**：internal/app/billingspendparts.go
-- **文件**：static/js/admin-settings-logretention.js
+- **文件**：static/js/admin-logs-retention.js
 - **更新**：2026-11-25
 
 ## 用户额外额度改为多批次独立记账（2026-11-25）
@@ -584,7 +571,6 @@
 - **文件**：internal/app/usergrant/store.go
 - **文件**：internal/app/usergrant/store_part2.go
 - **文件**：internal/app/grantbridge.go
-- **文件**：internal/app/grantmigrate.go
 - **文件**：internal/httpsrv/adminusergrant.go
 - **文件**：internal/app/migrate_part2.go
 - **更新**：2026-11-25
@@ -648,11 +634,11 @@
 - **更新**：2026-11-26
 
 ## 反代渠道账号列显示口径（备注名优先）
-- **结论**：「已配置的反代渠道」表里账号列**必须显示管理员填的备注名**（source_keys.note，如「主账号」「备用」），不能显示凭据派生标识（Trae uid / 邮箱前缀 / Key 前 4 位）——后者管理员认不出是哪个号。口径单一来源在 static/js/admin-relay-account-name.js（RelayAccName.display/title/hasNote）：备注名 > 派生标识 > 「—」；同账号多把凭据时主显示第一条备注，全部备注 + 派生标识进 title；明细账号块有备注时把派生标识降为次要信息仍可对照。列表主行（accountCell）与展开明细（accountBlock）必须走同一口径，否则同一个号显示成两个名字。改完要同步 yqapi/relay.html 的 ?v= 版本号。
+- **结论**：「已配置的反代渠道」表里账号列**必须显示管理员填的备注名**（source_keys.note，如「主账号」「备用」），不能显示凭据派生标识（Trae uid / 邮箱前缀 / Key 前 4 位）——后者管理员认不出是哪个号。口径单一来源在 static/js/admin-relay-account-name.js（RelayAccName.display/title/hasNote）：备注名 > 派生标识 > 「—」；同账号多把凭据时主显示第一条备注，全部备注 + 派生标识进 title；明细账号块有备注时把派生标识降为次要信息仍可对照。列表主行（accountCell）与展开明细（accountBlock）必须走同一口径，否则同一个号显示成两个名字。改完要同步 yqapi/sources.html 的 ?v= 版本号。
 - **依据**：internal/httpsrv/adminrelaysources.go 的 accounts[] 同时下发 account（派生标识）与 keys[].note（备注名）；渲染层原用 a.account 展示
 - **文件**：static/js/admin-relay-account-name.js
 - **文件**：static/js/admin-relay-accounts-render.js
-- **文件**：yqapi/relay.html
+- **文件**：yqapi/sources.html
 - **更新**：2026-11-26
 
 ## 反代账号行额度包显示开关（渠道级两开关）
@@ -761,7 +747,7 @@
 
 ## 签到失败的指数退避（对齐官方插件）
 - **结论**：签到退避必须与插件 4.19.3 逐字对齐：step = min(1800, 30 * 2^min(failures,6)) 秒，即 60→120→240→480→960→1800 秒封顶（首次失败是 60 秒不是 30 秒；写成 30*2^(n-1) 会整体差一档），另叠加 0~20% 正向抖动（RETRY_SPREAD_RATIO=0.2，只加不减以免退避变热循环），MaxShift=6。本项目原为固定 1800 秒，导致 9074「没抢到名额」这类几分钟内就恢复的情况白等到名额被抢完。已用 relay_account_state.checkin_failures 记连败次数（成功即清零）。插件 tick 为每 30 秒一次。4.19.3 的「9074 换号重试按轮次换新」不移植：该路径由 busyRetry 驱动，仅在 perAccountCheckinDevice=true 时注入，而该开关默认 false 与本站一致；且本站实测签到设备号必须用聊天路径那个号，换陌生号只会把 9074 变成 9004。
-- **依据**：插件 4.19.3 源码 lib/index.js：foldCheckin 的 step=min(1800,30000*2**min(failures,6))（毫秒，60s 起）、RETRY_SPREAD_RATIO=0.2、tick 每 3e4 毫秒、checkinRetryDeviceIdOf 加 round 盐但由 busyRetry 驱动而 busyRetry 仅在 perAccountCheckinDevice=true 时注入（默认 false）。提交 c156d05（初版，口径差一档）→ be78248（校正为 60s 起 + 抖动）。
+- **依据**：插件 4.19.3 源码：foldCheckin 的 step=min(1800,30000*2**min(failures,6))（毫秒，60s 起）、RETRY_SPREAD_RATIO=0.2、tick 每 3e4 毫秒、checkinRetryDeviceIdOf 加 round 盐但由 busyRetry 驱动而 busyRetry 仅在 perAccountCheckinDevice=true 时注入（默认 false）。提交 c156d05（初版，口径差一档）→ be78248（校正为 60s 起 + 抖动）。
 - **文件**：internal/app/relayschedule.go
 - **文件**：internal/app/relaycron_part3.go
 - **文件**：internal/app/relaystate_part2.go
@@ -893,7 +879,7 @@
 - **更新**：2026-12-05
 
 ## Anthropic 接口用不了的根因：入向转换漏 tools/tool_use/tool_result（2026-12-05 修复）
-- **结论**：AnthropicToChat 只搬 model/stream/max_tokens/temperature/top_p，完全没搬 tools/tool_choice，也把 content 块里的 tool_use/tool_result 丢成空文本 → 上游收不到工具定义（模型答「我没有 bash 工具」）、多轮历史工具调用全消失。另有一处直接 400：为承载 tool_result 的 user 消息也生成了 role=user content="" 的空消息，讯飞 spark 实测 HTTP 400。修法：新增 app/anthropic_request_in.go（input_schema→parameters、any→required、tool_use→tool_calls 且 input 字符串化、tool_result→独立 role=tool 消息、thinking 块丢弃），httpsrv 侧把消息组装拆成 anthropicMessagesToChat，判据改为「有正文或有 tool_calls 才保留消息」。出向 chat→anthropic 一直是完整的，缺的只有入向——两份实现必须对称。
+- **结论**：AnthropicToChat 只搬 model/stream/max_tokens/temperature/top_p，完全没搬 tools/tool_choice，也把 content 块里的 tool_use/tool_result 丢成空文本 → 上游收不到工具定义（模型答「我没有 bash 工具」）、多轮历史工具调用全消失。另有一处直接 400：为承载 tool_result 的 user 消息也生成了 role=user content="" 的空消息，讯飞 spark 实测 HTTP 400。修法：新增 internal/app/anthropic_request_in.go（input_schema→parameters、any→required、tool_use→tool_calls 且 input 字符串化、tool_result→独立 role=tool 消息、thinking 块丢弃），httpsrv 侧把消息组装拆成 anthropicMessagesToChat，判据改为「有正文或有 tool_calls 才保留消息」。出向 chat→anthropic 一直是完整的，缺的只有入向——两份实现必须对称。
 - **依据**：生产实证：/v1/messages 带 tools 时模型回答「我没有 bash 工具」；临时测试实例实测 三种请求对比（无工具单轮 OK / 带工具单轮 OK / 带工具多轮 400）；修复后多轮 tool_result 回灌正常，模型读到 pwd 结果并发起 ls
 - **文件**：internal/httpsrv/anthropic_to_chat.go
 - **文件**：internal/app/anthropic_request_in.go
@@ -910,7 +896,7 @@
 - **更新**：2026-12-06
 
 ## Token Plan 合计池口径（2026-12-07 反转）：PlanBaseUnit 0.1518 与 PlanBasePrice 0.2905 不可混用
-- **结论**：Token Plan 2026-12-07 口径反转：24 个在售包改单一合计池（tokens_hit/miss/out 全 0），倍率下调（0.55/0.65/0.80/0.90），对比基准改官方峰价。两个数不可混用：PlanBaseUnit=0.1518（额度标定基准，productquote.go），PlanBasePrice=0.2905（EquivalentTokens 的分母，usergrant/grant_parts.go，旧值 0.398 已作废），两者相差 1.91 倍。合计池扣减必须逐项乘跨模型倍率（planBilledTokens）；锚模型倍率 1/1/1 时退化为 TokenPlanTokens，逐 token 相同。
+- **结论**：Token Plan 2026-12-07 口径反转：24 个在售包改单一合计池（tokens_hit/miss/out 全 0），倍率下调（0.55/0.65/0.80/0.90），对比基准改官方峰价。两个数不可混用：PlanBaseUnit=0.1518（额度标定基准，productquote.go），PlanBasePrice=0.2905（EquivalentTokens 的分母，internal/app/usergrant/grant_parts.go，旧值 0.398 已作废），两者相差 1.91 倍。合计池扣减必须逐项乘跨模型倍率（planBilledTokens）；锚模型倍率 1/1/1 时退化为 TokenPlanTokens，逐 token 相同。
 - **依据**：代码事实：internal/app/planmultiplier.go:102 PlanBaseUnit=0.1518；internal/app/usergrant/grant_parts.go:68 PlanBasePrice=0.2905（:171-172 记录旧值 0.398 对应 90/8.5/1.5 口径）；billing_uncovered.go 的 planBilledTokens 逐项乘倍率；2026-12-07 全仓审查复核。
 - **文件**：internal/app/planmultiplier.go
 - **文件**：internal/app/usergrant/grant_parts.go
@@ -933,8 +919,8 @@
 - **更新**：2026-12-09
 
 ## 额度包定价三约束与验证方法
-- **结论**：额度包定价必须同时满足三条约束：①同等价位下套餐token>我们按量付费>官方按量付费；②一半额度走官方仍赚钱（初级档豁免，前提是初级包不路由官方源）；③全额度走官方仍赚钱（仅记录不阻塞）。验证入口：python3 scripts/plan-margin-check.py，退出码0为通过。核心关系：套餐单价=标定基准B×档位系数R，而B等于按量付费单价，故R<1时约束1天然成立。约束1与约束2方向相反，同时成立的区间是 官方成本/(2×按量单价) < R < 1，92/7/1口径下为0.625<R<1，只有最高档能待在里面，这就是初级档必然不满足约束2的原因（不是bug）。标定用92/7/1口径、成本用97/2.5/0.5口径，两者不能混用——混用会得出「最高档套餐比按量贵60%」的自相矛盾结论。2026-12-11实测48个在售包全部通过。</conclusion>
-<parameter name="basis">2026-12-11 需求方定稿；scripts/plan-margin-check.py 实测验证
+- **结论**：额度包定价必须同时满足三条约束：①同等价位下套餐token>我们按量付费>官方按量付费；②一半额度走官方仍赚钱（初级档豁免，前提是初级包不路由官方源）；③全额度走官方仍赚钱（仅记录不阻塞）。验证入口：python3 scripts/plan-margin-check.py，退出码0为通过。核心关系：套餐单价=标定基准B×档位系数R，而B等于按量付费单价，故R<1时约束1天然成立。约束1与约束2方向相反，同时成立的区间是 官方成本/(2×按量单价) < R < 1，92/7/1口径下为0.625<R<1，只有最高档能待在里面，这就是初级档必然不满足约束2的原因（不是bug）。标定用92/7/1口径、成本用97/2.5/0.5口径，两者不能混用——混用会得出「最高档套餐比按量贵60%」的自相矛盾结论。2026-12-11实测48个在售包全部通过。
+- **依据**：2026-12-11 需求方定稿；scripts/plan-margin-check.py 实测验证
 - **文件**：scripts/plan-margin-check.py
 - **文件**：internal/app/planmultiplier_tier.go
 - **文件**：internal/app/planbaseunit.go

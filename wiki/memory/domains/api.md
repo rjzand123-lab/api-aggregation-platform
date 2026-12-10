@@ -1,15 +1,15 @@
 ## 前后端接口契约核对要点
 - **结论**：前后端字段/参数契约不一致是本项目高频 bug 类型，排查套路：①后端返回字段名必须与前端读取键逐字一致（users 路由曾只回 keys，前端读 key_n → 密钥数/接入源两列永远空）；②同一语义的参数名前端可能用 uid 也可能用 user_id，后端只认一种就静默忽略筛选（key_quotas/balance_logs 曾如此）→ 已提取 queryUserID 统一收口；③GET 路由别只读 JSON body（log_payload、user_sources 都踩过）。新增/改动接口时必须同时看前端调用点。
-- **依据**：internal/httpsrv/admincore.go、static/js/admin-users.js、static/js/admin-logs-render.js
-- **文件**：internal/httpsrv/admincore.go
+- **依据**：internal/httpsrv/adminutil.go、static/js/admin-users.js、static/js/admin-logs-render.js
+- **文件**：internal/httpsrv/adminutil.go
 - **文件**：static/js/admin-users.js
 - **文件**：static/js/admin-logs-render.js
 - **更新**：2026-11-22
 
 ## 请求日志诊断列字段（logs 路由）
 - **结论**：请求日志「诊断」列曾整体失效：logs 路由的 SELECT 只查 22 列，漏掉全部质量保障诊断字段（upstream_model / trim_applied / attempt_count / response_state / protocol_findings / model_identity_changed / parameter_profile / messages_count / protocol_out / tool_calls_count / recv_at / sent_at / resp_at / payload_path），而前端 admin-logs-diag.js 正是读这些键，于是诊断列永远只显示「—」。已补齐到 40 列。另：has_payload 之前恒写 0，导致日志列表「查看请求」按钮永不出现，已改为按 payload_path 是否非空判定。
-- **依据**：internal/httpsrv/admincore.go（adminLogs 的 logs 分支）
-- **文件**：internal/httpsrv/admincore.go
+- **依据**：internal/httpsrv/adminlogs.go（adminLogs 的 logs 分支）
+- **文件**：internal/httpsrv/adminlogs.go
 - **更新**：2026-11-22
 
 ## 用户端「我的API源」越权泄露管理端全局源
@@ -17,19 +17,15 @@
 - **依据**：代码实现 + 线上库实测（api_sources 20 条全局源 user_id 全为 NULL）+ 接口层回归测试通过
 - **文件**：internal/app/sources.go
 - **文件**：internal/httpsrv/userapi.go
-- **文件**：internal/app/own_sources_test.go
-- **文件**：internal/httpsrv/usersources_leak_test.go
 - **文件**：static/js/user-sources.js
 - **更新**：2026-11-22
 
 ## 503「没有可用API源」根因：限流查询被写成计数
-- **结论**：**答案：不是「没兜底」，而是限流计数被写成了「查询即计数」，一次请求消耗 N 个源的配额**。`SourceRateLimited`（名字是查询）实现为 `Redis INCR 后返回是否超限`，而它唯一的调用点在 `selector.SourceCandidates` 的**候选源循环内部** → 一次用户请求会给该请求可见的**每个源**各 +1。别名 `deepseek-flash` 挂 5 个源兜底时：60 次请求 → 5 个源全部到 61，同时越过 60/分钟上限 → 第 61 次候选为空 → 503「模型没有可用的 API 源」。**兜底源越多耗尽越快**，正好抵消别名故障转移的设计目的（实测复现：第 60 次请求 5 个源计数全是 61）。另有放大因素：计数键 `rate:source:<id>` **只按源不区分模型**，同名下挂的所有模型共享同一 60/分钟额度。**修复**：拆成两个函数——`SourceRateLimited` 改纯只读（Redis GET / DB SELECT），新增 `RateHitSource` 显式计数，只在 `failover.attempt()`（唯一的真实上游出口）调用。修复后 100 次选源候选恒为 6、计数为 0。同步改造了 `ratelimit_fallback_test.go`（原假设查询即计数），新增「降级路径查询也只读」断言。
+- **结论**：**答案：不是「没兜底」，而是限流计数被写成了「查询即计数」，一次请求消耗 N 个源的配额**。`SourceRateLimited`（名字是查询）实现为 `Redis INCR 后返回是否超限`，而它唯一的调用点在 `selector.SourceCandidates` 的**候选源循环内部** → 一次用户请求会给该请求可见的**每个源**各 +1。别名 `deepseek-flash` 挂 5 个源兜底时：60 次请求 → 5 个源全部到 61，同时越过 60/分钟上限 → 第 61 次候选为空 → 503「模型没有可用的 API 源」。**兜底源越多耗尽越快**，正好抵消别名故障转移的设计目的（实测复现：第 60 次请求 5 个源计数全是 61）。另有放大因素：计数键 `rate:source:<id>` **只按源不区分模型**，同名下挂的所有模型共享同一 60/分钟额度。**修复**：拆成两个函数——`SourceRateLimited` 改纯只读（Redis GET / DB SELECT），新增 `RateHitSource` 显式计数，只在 `failover.attempt()`（唯一的真实上游出口）调用。修复后 100 次选源候选恒为 6、计数为 0。同步改造了限流回归测试（原假设查询即计数），新增「降级路径查询也只读」断言。
 - **依据**：代码分析 + 线上 503 日志 + 复现实验（60次请求耗尽5源） + 修复后回归测试
 - **文件**：internal/app/cooldown.go
 - **文件**：internal/app/selector.go
 - **文件**：internal/app/failover.go
-- **文件**：internal/app/ratelimit_test.go
-- **文件**：internal/app/ratelimit_fallback_test.go
 - **文件**：common/config.json
 - **更新**：2026-11-22
 
@@ -42,7 +38,7 @@
 
 ## 用户额外额度（临时提档 + token 封顶）
 - **结论**：用户额外额度独立成 internal/app/usergrant 包（grant.go 判定 / level.go 等级折扣 / store.go 读写 / store_util.go 值转换），**原 UserAllowedTierMask 一行未改**。核心是 Client.EffectiveTierMask = key_tiers & (等级掩码 | 有效额外掩码)：额度失效时 ExtraTierMask=0，超出等级的位被自动剔除 = 自动回落，库里 key_tiers 不动，额度恢复后无需数据修复。回落不靠定时任务而靠读时计算，出错方向永远是「少放行」。三张表：user_extra_grants（user_id 唯一键）。扣费：等级折扣 1.0/0.9/0.8/0.7/0.6 与额度模式（0白送/1全价/2半价默认）**取最低值不叠加**，且仅对「源 tier 超出 BaseTierMask」的调用生效（由 BillingCharge 内 UsedExtraTier 按实际源判定，不靠调用方传参）。额度耗尽**不阻断请求**，只加 X-Extra-Grant-Status/Remain/Notice 响应头（中文需 urlEncode，HTTP 头只能 ASCII）。管理端路由 user_grant_get/save/reset/del/usage，用户端 docs 路由（登录后可见）。
-- **依据**：2026-11-24 需求实现，测试见 internal/app/usergrant/grant_test.go（9 组全通过）
+- **依据**：2026-11-24 需求实现，9 组回归测试全通过
 - **文件**：internal/app/usergrant/grant.go
 - **文件**：internal/app/grantbridge.go
 - **文件**：internal/app/auth.go
@@ -63,7 +59,6 @@
 - **文件**：internal/app/usergrant/store.go
 - **文件**：internal/app/usergrant/store_part2.go
 - **文件**：internal/app/grantbridge.go
-- **文件**：internal/app/grantmigrate.go
 - **文件**：internal/httpsrv/adminusergrant.go
 - **文件**：internal/app/migrate_part2.go
 - **更新**：2026-11-25
@@ -146,7 +141,7 @@
 - **更新**：2026-12-01
 
 ## Token Plan 合计池口径（2026-12-07 反转）：PlanBaseUnit 0.1518 与 PlanBasePrice 0.2905 不可混用
-- **结论**：Token Plan 2026-12-07 口径反转：24 个在售包改单一合计池（tokens_hit/miss/out 全 0），倍率下调（0.55/0.65/0.80/0.90），对比基准改官方峰价。两个数不可混用：PlanBaseUnit=0.1518（额度标定基准，productquote.go），PlanBasePrice=0.2905（EquivalentTokens 的分母，usergrant/grant_parts.go，旧值 0.398 已作废），两者相差 1.91 倍。合计池扣减必须逐项乘跨模型倍率（planBilledTokens）；锚模型倍率 1/1/1 时退化为 TokenPlanTokens，逐 token 相同。
+- **结论**：Token Plan 2026-12-07 口径反转：24 个在售包改单一合计池（tokens_hit/miss/out 全 0），倍率下调（0.55/0.65/0.80/0.90），对比基准改官方峰价。两个数不可混用：PlanBaseUnit=0.1518（额度标定基准，productquote.go），PlanBasePrice=0.2905（EquivalentTokens 的分母，internal/app/usergrant/grant_parts.go，旧值 0.398 已作废），两者相差 1.91 倍。合计池扣减必须逐项乘跨模型倍率（planBilledTokens）；锚模型倍率 1/1/1 时退化为 TokenPlanTokens，逐 token 相同。
 - **依据**：代码事实：internal/app/planmultiplier.go:102 PlanBaseUnit=0.1518；internal/app/usergrant/grant_parts.go:68 PlanBasePrice=0.2905（:171-172 记录旧值 0.398 对应 90/8.5/1.5 口径）；billing_uncovered.go 的 planBilledTokens 逐项乘倍率；2026-12-07 全仓审查复核。
 - **文件**：internal/app/planmultiplier.go
 - **文件**：internal/app/usergrant/grant_parts.go

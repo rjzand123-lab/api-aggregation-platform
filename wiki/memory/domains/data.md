@@ -28,7 +28,6 @@
 - **文件**：internal/app/logging.go
 - **文件**：internal/httpsrv/chat.go
 - **文件**：internal/app/model_identity.go
-- **文件**：internal/app/logging_test.go
 - **更新**：2026-11-22
 
 ## abilities 索引展开：models 列是 JSON 数组
@@ -48,11 +47,10 @@
 - **更新**：2026-11-22
 
 ## 用户概览近7天图表字段错配
-- **结论**：**用户概览「近7天用量图表」恒为空（2026-11-22 修复）：前后端字段名两层全错配**。后端 `route=overview` 返回 `{days:[{date,requests,tokens,cached,prompt,cost}]}`（日期已补齐连续 7 天、缺失补零、格式 YYYY-MM-DD），前端 `user-overview.js` 却读 `ov.trend` 以及 `r.d / r.tok / r.req` —— 顶层键和行内字段**全部对不上**，于是 map 恒空、每天补零，图表永远显示「近7天暂无用量记录」且**不报错**（最难排查的类型）。实测库里有数据（某天 230 请求 / 3135 万 token / 消费 ¥2.03）。修复：前端改读 `ov.days` + `r.tokens/r.requests`，并保留「后端未返回 days 时按本地日期构造 7 天零值」的降级分支；顺带把 overview 的 cost 解析从 `floatOfAny` 换成 `moneyOf`（前者遇 `-` 跳过符号会把扣费读成收入，当前 SQL 是 `SUM(-amount)` 已为正数才没出事）。**另注**：token/请求维度近几天为 0 是正常现象——`request_logs` 只有当天数据（管理员执行过 `logs_purge`，无自动轮转策略），而 `balance_logs` 保留完整历史，所以消费金额有 6/7 天、token 只有 1 天。新增 `overview_contract_test.go` 锁死契约（断言顶层是 days、7 条、字段名逐字匹配、日期递增，并静态扫描 JS 禁止再出现 `ov.trend`/旧字段名；扫描时先剥掉注释避免误报）。
+- **结论**：**用户概览「近7天用量图表」恒为空（2026-11-22 修复）：前后端字段名两层全错配**。后端 `route=overview` 返回 `{days:[{date,requests,tokens,cached,prompt,cost}]}`（日期已补齐连续 7 天、缺失补零、格式 YYYY-MM-DD），前端 `user-overview.js` 却读 `ov.trend` 以及 `r.d / r.tok / r.req` —— 顶层键和行内字段**全部对不上**，于是 map 恒空、每天补零，图表永远显示「近7天暂无用量记录」且**不报错**（最难排查的类型）。实测库里有数据（某天 230 请求 / 3135 万 token / 消费 ¥2.03）。修复：前端改读 `ov.days` + `r.tokens/r.requests`，并保留「后端未返回 days 时按本地日期构造 7 天零值」的降级分支；顺带把 overview 的 cost 解析从 `floatOfAny` 换成 `moneyOf`（前者遇 `-` 跳过符号会把扣费读成收入，当前 SQL 是 `SUM(-amount)` 已为正数才没出事）。**另注**：token/请求维度近几天为 0 是正常现象——`request_logs` 只有当天数据（管理员执行过 `logs_purge`，无自动轮转策略），而 `balance_logs` 保留完整历史，所以消费金额有 6/7 天、token 只有 1 天。新增回归测试锁死契约（断言顶层是 days、7 条、字段名逐字匹配、日期递增，并静态扫描 JS 禁止再出现 `ov.trend`/旧字段名；扫描时先剥掉注释避免误报）。
 - **依据**：代码审查 + 真实后端响应实测 + 字段映射验证 + 契约回归测试
 - **文件**：static/js/user-overview.js
 - **文件**：internal/httpsrv/userapi.go
-- **文件**：internal/httpsrv/overview_contract_test.go
 - **文件**：internal/httpsrv/userwallet.go
 - **更新**：2026-11-22
 
@@ -64,7 +62,7 @@
 - **更新**：2026-11-23
 
 ## 用户与财务合并 + 操作列收敛 + 表头吸顶实现要点
-- **结论**：**用户页与财务页已合并（2026-11-23），财务不再是独立页**：`yqapi/billing.html`、`admin-billing.js`、`admin-billing-dialogs.js` 已删除，侧边栏「财务」菜单项移除，`users.html` 标题改为「用户与资金」。职责拆分：`admin-users-render.js`（纯 HTML 片段）/`admin-users.js`（取数+事件+批量+新建用户，198 行）/`admin-user-settings.js`（设置弹窗：等级/启停/重置密码/资金/API源）/`admin-user-billing.js`（充值/流水/封顶，上下文由 `init({reload,apiErr})` 注入，不再靠 window.BillingCtx）/`admin-user-sources.js`（接入源只读）。操作列只剩「设置」「删除」，等级降为用户名下方灰字。**表头吸顶的关键：滚动容器必须是表格的父层** —— 表格放进 `.pane-scroll` 而 `.table-scroll` 自身不滚时，`th` 的 sticky 以外层为参照，表头照样滚走；正确结构是 `.pane-fill`（撑满、不滚动）> `.table-scroll.table-sticky`（内部双向滚动）。另需 `border-collapse: separate` + `box-shadow: inset 0 -1px 0`（`border-bottom` 在 sticky 时会滚走），表头背景必须不透明。**不要给整页滚动的表格加 sticky th**：那类表格被 `table-scroll.js` 自动包进限高容器后会出现双重滚动，桌面端滚轮会卡住。
+- **结论**：**用户页与财务页已合并（2026-11-23），财务不再是独立页**：`admin-billing.js`、`admin-billing-dialogs.js` 已删除，侧边栏「财务」菜单项移除，`users.html` 标题改为「用户与资金」。职责拆分：`admin-users-render.js`（纯 HTML 片段）/`admin-users.js`（取数+事件+批量+新建用户，198 行）/`admin-user-settings.js`（设置弹窗：等级/启停/重置密码/资金/API源）/`admin-user-billing.js`（充值/流水/封顶，上下文由 `init({reload,apiErr})` 注入，不再靠 window.BillingCtx）/`admin-user-sources.js`（接入源只读）。操作列只剩「设置」「删除」，等级降为用户名下方灰字。**表头吸顶的关键：滚动容器必须是表格的父层** —— 表格放进 `.pane-scroll` 而 `.table-scroll` 自身不滚时，`th` 的 sticky 以外层为参照，表头照样滚走；正确结构是 `.pane-fill`（撑满、不滚动）> `.table-scroll.table-sticky`（内部双向滚动）。另需 `border-collapse: separate` + `box-shadow: inset 0 -1px 0`（`border-bottom` 在 sticky 时会滚走），表头背景必须不透明。**不要给整页滚动的表格加 sticky th**：那类表格被 `table-scroll.js` 自动包进限高容器后会出现双重滚动，桌面端滚轮会卡住。
 - **依据**：实施用户页合并财务 + 操作列收敛 + 表头吸顶，验证 sticky 参照物要求
 - **文件**：static/js/admin-users.js
 - **文件**：static/js/admin-users-render.js
@@ -90,12 +88,12 @@
 - **文件**：internal/app/usagedaily.go
 - **文件**：internal/httpsrv/admindashboard.go
 - **文件**：internal/app/migrate.go
-- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/httpsrv/admindashroute.go
 - **更新**：2026-11-23
 
 ## 日志清理接口字段名
 - **结论**：logs_purge 前端发 keep_days、后端曾只读 days，字段不匹配导致「保留 N 天」被当成清空全部执行；现同时兼容两个字段名，缺失才按全部清空处理，保留期上限 365 天。
-- **文件**：internal/httpsrv/admincore.go
+- **文件**：internal/httpsrv/admin-logs-maintain.go
 - **文件**：static/js/admin-logs.js
 - **更新**：2026-11-23
 
@@ -125,7 +123,7 @@
 - **更新**：2026-12-05
 
 ## Anthropic 接口用不了的根因：入向转换漏 tools/tool_use/tool_result（2026-12-05 修复）
-- **结论**：AnthropicToChat 只搬 model/stream/max_tokens/temperature/top_p，完全没搬 tools/tool_choice，也把 content 块里的 tool_use/tool_result 丢成空文本 → 上游收不到工具定义（模型答「我没有 bash 工具」）、多轮历史工具调用全消失。另有一处直接 400：为承载 tool_result 的 user 消息也生成了 role=user content="" 的空消息，讯飞 spark 实测 HTTP 400。修法：新增 app/anthropic_request_in.go（input_schema→parameters、any→required、tool_use→tool_calls 且 input 字符串化、tool_result→独立 role=tool 消息、thinking 块丢弃），httpsrv 侧把消息组装拆成 anthropicMessagesToChat，判据改为「有正文或有 tool_calls 才保留消息」。出向 chat→anthropic 一直是完整的，缺的只有入向——两份实现必须对称。
+- **结论**：AnthropicToChat 只搬 model/stream/max_tokens/temperature/top_p，完全没搬 tools/tool_choice，也把 content 块里的 tool_use/tool_result 丢成空文本 → 上游收不到工具定义（模型答「我没有 bash 工具」）、多轮历史工具调用全消失。另有一处直接 400：为承载 tool_result 的 user 消息也生成了 role=user content="" 的空消息，讯飞 spark 实测 HTTP 400。修法：新增 internal/app/anthropic_request_in.go（input_schema→parameters、any→required、tool_use→tool_calls 且 input 字符串化、tool_result→独立 role=tool 消息、thinking 块丢弃），httpsrv 侧把消息组装拆成 anthropicMessagesToChat，判据改为「有正文或有 tool_calls 才保留消息」。出向 chat→anthropic 一直是完整的，缺的只有入向——两份实现必须对称。
 - **依据**：生产实证：/v1/messages 带 tools 时模型回答「我没有 bash 工具」；临时测试实例实测 三种请求对比（无工具单轮 OK / 带工具单轮 OK / 带工具多轮 400）；修复后多轮 tool_result 回灌正常，模型读到 pwd 结果并发起 ls
 - **文件**：internal/httpsrv/anthropic_to_chat.go
 - **文件**：internal/app/anthropic_request_in.go

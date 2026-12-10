@@ -8,7 +8,7 @@ source_files:
     - static/js/source-modal-relay-trae.js
     - static/js/source-modal-relay-trae-cred.js
     - static/js/source-modal-relay-trae-models.js
-    - yqapi/relay.html
+    - yqapi/sources.html
 ---
 
 ## Trae 凭据上传与模型导入（`source-modal-relay-trae*.js`，2026-12-07 拆出两份）
@@ -36,7 +36,7 @@ API 源弹窗「反代接口 → Trae 协议」面板里，用户最关心的一
 
 ### 加载顺序
 
-`yqapi/relay.html` 中 **cred → models → 总装**，都在 `-credits.js` 之后、
+`yqapi/sources.html` 中 **cred → models → 总装**，都在 `-credits.js` 之后、
 `source-modal-account-info-*` 之前。总装在 `bind` 里直接实例化前两份，
 顺序反了面板会白屏（`RelayTraeCred is not defined`）。
 
