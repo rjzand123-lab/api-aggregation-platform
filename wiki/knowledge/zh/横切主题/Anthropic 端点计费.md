@@ -14,9 +14,15 @@ source_files:
     - internal/app/logging_part3.go
     - internal/app/logging_cost.go
     - internal/app/response.go
+    - internal/httpsrv/quota_fail_mark.go
 ---
 
 ## 结论
+
+> **2026-12-10 关联变更**：`anthropicStream` 的失败收尾新增一步「按上游原文
+> 补记额度冷却」（`httpsrv/quota_fail_mark.go`）。它只在上游失败时执行，
+> **不影响计费**：失败路径本来就不计费，成功路径也不调用它。
+> 动机见「额度耗尽按失败文本补记冷却」。
 
 > **2026-12-04 双通道改造**：本卡片的计费链路说明仍然有效（算价 → 折扣 → 扣费），
 > 但「扣到哪个口袋」已改为双通道分流（见「双通道计费体系」卡片）：

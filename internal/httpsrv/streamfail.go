@@ -153,6 +153,12 @@ func (s *Server) chatStreamFailure(w http.ResponseWriter, r *http.Request, res *
 	}
 	qmeta.Quality = bag.Snapshot()
 
+	// 额度耗尽回写账号冷却（2026-12-10）：
+	// 这类上游用 200 + 流内错误帧报「额度用尽」，failover 层当时只看到 200，
+	// 账号从未被冷却，会话又固定绑在它上面 → 同一段对话连续撞同一把空账号。
+	// 判据与冷却时长复用 app 侧同一份实现，这里只负责在失败收尾时调用。
+	s.markQuotaCooldownFromFailure(res, reason)
+
 	// 失败日志：错误文案用上游原文（含业务码），落库供管理员排查
 	logMsg := reason
 	if code := rawCode; code != "" {

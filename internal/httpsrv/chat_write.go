@@ -39,6 +39,14 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 		w.Header().Set("Retry-After", app.Itoa(retry))
 	}
 
+	// 额度耗尽回写账号冷却（2026-12-10）：上游可能用「200 + 错误信封」报额度用尽，
+	// 此时 failover 层只看到 200 不会冷却该账号，会话会反复撞同一把空账号。
+	//
+	// 只喂**确认是错误信封**的正文（IsDefiniteErrorEnvelope），不喂整段 at.Body：
+	// at.Body 在某些失败路径上是上游正常响应体，里面可能因为用户提问而含
+	// "quota" 字样——拿它判额度会把健康账号冤枉地锁到次日。
+	s.markQuotaCooldownFromFailure(res, quotaFailureText(at))
+
 	logMsg := failureLogMessage(at, code)
 	clientMsg := failureClientMessage(at, model)
 

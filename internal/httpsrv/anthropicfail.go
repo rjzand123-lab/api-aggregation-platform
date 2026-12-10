@@ -135,6 +135,9 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 		return false
 	}
 	code := streamFailCode(at)
+	// 额度耗尽回写账号冷却（2026-12-10）：与 chat 端点同口径，见
+	// quota_fail_mark.go 的文件头说明。
+	s.markQuotaCooldownFromFailure(res, streamFailReason(out))
 	// 同上：头没发出去时给真实错误码 + JSON 信封，已发头才退回流内错误事件。
 	writeStreamFailResult(w, out, false, true,
 		streamErrorMessage(streamFailReason(out), code),

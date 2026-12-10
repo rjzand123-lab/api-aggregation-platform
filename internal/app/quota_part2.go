@@ -84,7 +84,11 @@ func (a *App) QuotaCooldownMark(src map[string]any, keyID int) int {
 	}
 	// 源级留痕：额度耗尽通常意味着**这个源今天都没额度了**（同一账号池），
 	// 写库是为了后台「渠道列表」能直接看出状态；不影响转发判定。
-	if sid := intOf(src, "id"); sid > 0 {
+	//
+	// DB 判空（2026-12-10）：单测/安装向导阶段只构造最小 App（Redis 有、DB 没有），
+	// 此时 a.DB 是 nil，直接 Exec 会 panic。留痕只是展示用途，缺库时跳过即可，
+	// 不能让「记一笔展示信息」把转发链路带崩。
+	if sid := intOf(src, "id"); sid > 0 && a.DB != nil {
 		// 留痕必须与 Redis 的 TTL 用同一个口径，否则后台显示的到期时间
 		// 与转发实际跳过的时长对不上（固定时长口径下不再等于刷新整点）。
 		until := a.Now().Add(time.Duration(sec) * time.Second).Format("2006-01-02 15:04:05")
@@ -122,10 +126,12 @@ func (a *App) LongRateLimitMark(src map[string]any, keyID int, retryAfter int) i
 		// 与 QuotaCooldownMark 同一口径：日级限流写 qcd 也要留建立时刻
 		a.QuotaCooldownMarkStamp(keyID, sec)
 	}
-	if sid := intOf(src, "id"); sid > 0 {
+	if sid := intOf(src, "id"); sid > 0 && a.DB != nil {
 		until := a.Now().Add(time.Duration(sec) * time.Second).Format("2006-01-02 15:04:05")
 		a.DB.Exec("UPDATE api_sources SET quota_exhausted_until = ? WHERE id = ?", until, sid)
-		a.l1.del("sources_enabled")
+		if a.l1 != nil {
+			a.l1.del("sources_enabled")
+		}
 	}
 	return sec
 }
