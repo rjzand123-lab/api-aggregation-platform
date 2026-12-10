@@ -201,6 +201,14 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// dsh 会话头强制（2026-12-10）—— 与 /v1/chat/completions 同一条闸门。
+	//
+	// 三条数据面入口各自独立选源，只挂一条的话换个端点就能绕过。
+	// 判据用**客户端原始请求**的 UA 与会话头；dsh 走 /v1/messages 时 UA 不变。
+	if s.dshSessionRequired(w, r, src, c, false) {
+		return
+	}
+
 	// 内容安全检测（2026-12-08）—— 与 /v1/chat/completions 同一条闸门。
 	//
 	// **必须在这个端点上也挂**：三条数据面入口（chat / responses / messages）

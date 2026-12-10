@@ -139,6 +139,7 @@ export function apply(ctx) {
       name: "/home/你的用户名/.dsh/plugins/aiapi-session-header/index.mjs"</pre></div>
         <p class="g-note">注意：<code>name</code> 必须写<b>绝对路径</b>（把 <code>/home/你的用户名</code> 换成实际主目录；root 用户通常是 <code>/root</code>），dsh 不会展开 <code>~</code>。保存后重启 dsh 生效。</p>
         <p class="g-note">插件只给本站线路（provider 为 <code>aiapi</code>）加这个头，不发正文、不改模型参数；想撤销就删掉 <code>~/.dsh/plugins/aiapi-session-header</code> 目录和 profile 配置里那条 <code>aiapi-session-header</code>，再重启 dsh。profile 名不是 <code>web</code> 时，路径里的 <code>web</code> 换成实际名字。</p>
+        <p class="g-note"><b>用 dsh 但暂时不想装插件的用户</b>：在<b>开启了会话粘性的渠道</b>（目前是 Trae / workbuddy 类反代渠道）上，网关认出来自 dsh 的请求没带会话编号时，会直接拒绝并提示原因（错误码 <code>session_id_required</code>）。这是为了避免同一段对话在多个账号之间来回跳——那是最容易被上游判成异常、进而限流的特征。两个办法任选：装上面的插件，或到「密钥管理 → 设置」打开<b>「接受随机分配账号」</b>，接受同对话可能切换账号。没开粘性的渠道不受这条限制。</p>
       </div>
 
       <div class="card g-sec">

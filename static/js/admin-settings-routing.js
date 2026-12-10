@@ -5,6 +5,9 @@
          POST /api/admin.php?route=routing_set       → { message }（后端转写到 expose_bare_model_ids）
    用法：admin-settings-20261110.js 先 card(初始值) 拼进页面，再 mount(view) 绑定事件。
    依赖：common.js（App.esc / App.flash）、api.js（Api.call）、admin-common.js
+
+   行数：237 行（200~240 宽容区，不拆）。原因：四个开关的说明文案占大头，
+   文案与控件必须成对阅读；拆成两个文件会让「开关在哪、说明在哪」割裂。
    ============================================================ */
 'use strict';
 
@@ -28,6 +31,8 @@ const AdminSettingsRouting = (() => {
     const exclusive = +r.key_exclusive === 1;
     // 新后端始终返回 0/1；字段缺失（旧接口）时也按默认开启显示。
     const traeLight = +r.trae_prefer_light_effort !== 0;
+    // dsh 会话头强制：缺省开（后端缺省 1）；旧接口无该字段时也按开启显示
+    const dshEnforce = +r.dsh_session_enforce !== 0;
     // 自用模式（0/1）：缺失时按关闭处理，与后端缺省值一致
     const selfUse = +r.self_use_mode === 1;
     return `
@@ -103,6 +108,21 @@ const AdminSettingsRouting = (() => {
             开启后，客户端选择 low / minimal 时直接发送 <span class="mono">light</span>，
             不再因能力表只列出 high / extra_high 而被抬成 high。<br>
             已实测上游接受 light；复杂审查若嫌不够深入，关掉此开关即恢复原映射。
+          </p>
+        </div>
+        <div>
+          <label class="sw">
+            <input type="checkbox" id="routing-dsh-session" ${dshEnforce ? 'checked' : ''}>
+            <span class="sw-track"><span class="sw-knob"></span></span>
+            <span class="sw-label">dsh 未带会话标识时拒绝</span>
+          </label>
+          <p class="sw-note">
+            dsh 每个请求都带自己的标识，但默认不发会话编号，网关只能退回内容指纹，
+            长对话里同一段对话会在多个账号间来回跳，是最容易被上游判成异常的特征。<br>
+            <b>只对开启了会话粘性的渠道生效</b>（源级开关或全局默认）：粘性关闭的渠道本来就随机选号，拦了没意义。<br>
+            开启时：认出来自 dsh 又没带会话编号，就直接报错并告诉用户怎么配；
+            用户也可在密钥页单独勾选「接受随机分配账号」放行该密钥。<br>
+            <b>大面积误拦时关掉这里即可全局放开</b>，但密钥里明确勾了「拒绝」的仍然会拦。
           </p>
         </div>
       </div>
@@ -191,6 +211,8 @@ const AdminSettingsRouting = (() => {
     if (exclusive) exclusive.addEventListener('change', () => save(exclusive, 'key_exclusive', () => {}));
     const traeLightEl = view.querySelector('#routing-trae-light');
     if (traeLightEl) traeLightEl.addEventListener('change', () => save(traeLightEl, 'trae_prefer_light_effort', () => {}));
+    const dshSessionEl = view.querySelector('#routing-dsh-session');
+    if (dshSessionEl) dshSessionEl.addEventListener('change', () => save(dshSessionEl, 'dsh_session_enforce', () => {}));
 
     // 自用模式：独立路由 self_use_set，切换即生效（无需重启）
     const selfUseEl = view.querySelector('#selfuse-toggle');

@@ -31,6 +31,23 @@ func keyRPMLimit(body map[string]any) int {
 //	 1 → 该密钥明确接受裁剪
 //
 // 其他值一律归 -1（跟随全局），不让脏值把用户锁死在某一档。
+// keyDSHSessionAccept 解析 dsh 随机分配接受度（三态，与 trim_accept 同构）
+//
+//	-1 → 跟随全局 settings.dsh_session_enforce（默认）
+//	 0 → 拒绝（没带会话头就报错）
+//	 1 → 接受（放行，走内容指纹兜底）
+func keyDSHSessionAccept(body map[string]any) int {
+	if v, ok := body["dsh_session_accept"]; ok && v != nil {
+		switch appInt(map[string]any{"v": v}, "v") {
+		case 0:
+			return 0
+		case 1:
+			return 1
+		}
+	}
+	return -1
+}
+
 func keyTrimAccept(body map[string]any) int {
 	// 2026-11-30：超长处置回到**密钥级**（用户自选），取值收敛为两态：
 	//   1  = 接受降智（超长时允许网关裁掉最早的历史后放行）

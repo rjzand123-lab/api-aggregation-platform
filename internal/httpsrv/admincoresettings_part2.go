@@ -66,7 +66,7 @@ func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request)
 		s.App.SettingPut("failover_max_sources", app.Itoa(n))
 	}
 	// 第14条全局默认开关（0/1）
-	for _, k := range []string{app.SettingSessionAffinity, app.SettingKeyExclusive, app.SettingTraePreferLightEffort} {
+	for _, k := range []string{app.SettingSessionAffinity, app.SettingKeyExclusive, app.SettingTraePreferLightEffort, app.SettingDSHSessionEnforce} {
 		if v, ok := body[k]; ok {
 			s.App.SettingPut(k, app.Itoa(app.BoolToIntVal(v)))
 		}

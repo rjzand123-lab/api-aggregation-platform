@@ -48,7 +48,7 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 	rows, err := s.App.DB.Query(
 		`SELECT id, name, LEFT(key_value, 12) prefix, key_type, key_tiers, tier_locked, enabled, ds_opt, rep_detect,
 		        daily_limit, quota_limit, quota_used, request_count, prefer, compat_json, created_at,
-		        rpm_limit, trim_accept, grant_exhaust_action, billing_mode, auto_order
+		        rpm_limit, trim_accept, grant_exhaust_action, billing_mode, auto_order, dsh_session_accept
 		 FROM client_keys WHERE user_id = ? ORDER BY id DESC`, uid)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
@@ -78,11 +78,13 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 			// 每分钟上限：0=按等级默认，-1=不限，>0=专属值
 			"rpm_limit": appInt(row, "rpm_limit"),
 			// 超长处置：-1=跟随全局，0=拒绝裁剪，1=接受裁剪
-			"trim_accept":   appInt(row, "trim_accept"),
-			"quota_limit":   floatOfAny(row["quota_limit"]),
-			"quota_used":    floatOfAny(row["quota_used"]),
-			"request_count": appInt(row, "request_count"),
-			"prefer":        strOf(row, "prefer"),
+			"trim_accept": appInt(row, "trim_accept"),
+			// dsh 无会话头时是否接受随机分配：-1=跟随全局，0=拒绝，1=接受
+			"dsh_session_accept": appInt(row, "dsh_session_accept"),
+			"quota_limit":        floatOfAny(row["quota_limit"]),
+			"quota_used":         floatOfAny(row["quota_used"]),
+			"request_count":      appInt(row, "request_count"),
+			"prefer":             strOf(row, "prefer"),
 			// 字段兼容策略：前端据此显示「仅转换 / 转换+保底 / 原样透传」，
 			// 未配置时回落到 convert_only（= 仅转换，转不了原样发送）
 			"compat":     compatOfRow(row),

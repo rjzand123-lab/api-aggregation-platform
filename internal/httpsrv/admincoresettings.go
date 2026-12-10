@@ -217,6 +217,9 @@ func (s *Server) adminSettingsRoutingSettings(w http.ResponseWriter, r *http.Req
 		"key_exclusive":    s.App.SettingInt(app.SettingKeyExclusive, 0),
 		// Trae 低思考加速：缺省开；旧库没有该键时也保持新行为。
 		"trae_prefer_light_effort": s.App.SettingInt(app.SettingTraePreferLightEffort, 1),
+		// dsh 无会话头时是否拒绝（2026-12-10）：缺省开。
+		// 关掉 = 全局放开，但密钥显式选「拒绝」的仍然拦（用户明确表态优先）。
+		"dsh_session_enforce": s.App.SettingInt(app.SettingDSHSessionEnforce, 1),
 		// 三档冷却时长的**全局默认值**（秒）。源级可在渠道弹窗单独覆盖：
 		// 源级配 0 = 跟随这里，>0 = 该源用自己的值。
 		"key_cooldown_sec":    s.App.KeyCooldownSec(nil),

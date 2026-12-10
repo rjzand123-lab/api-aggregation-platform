@@ -74,6 +74,18 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 		return
 	}
 
+	// 2.6) dsh 会话头强制（2026-12-10）
+	//
+	// 位置：选源之后（要拿到本次的密钥行）、预处理之前（还没动 body）。
+	// 判据只看**客户端原始请求**的 UA 与会话头，不看改写后的 body。
+	//
+	// 为什么默认拒绝而不是静默放行：dsh 不带会话头时只能退回内容指纹，
+	// 长对话里指纹会漂移，同一段对话在多账号间来回跳——这正是反代渠道
+	// 最明显的风控特征。让用户装一行命令，比事后排查「为什么老被限流」便宜。
+	if s.dshSessionRequired(w, r, src, c, true) {
+		return
+	}
+
 	// 3) 预处理（协议校验 / 参数拒绝 / 思考翻译 / 上下文预算）
 	upBody, bag, qmeta, ok := s.chatPrepare(w, r, body, src, model, c, isResponses)
 	if !ok {

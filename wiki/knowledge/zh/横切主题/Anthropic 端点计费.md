@@ -95,6 +95,8 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 
 ## 复核记录
 
+- 2026-12-10 复核：/v1/messages 在选源后新增同一道 dsh 会话头闸门（400 session_id_required）；计费与流式收尾逻辑未变。
+
 - 2026-12-09：response.go 新增首字节时间戳、chat_part2.go 把日志耗时改为端到端；属统计口径修正，不改变计费与 Anthropic 端点换算。
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。

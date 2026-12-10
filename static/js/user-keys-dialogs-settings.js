@@ -44,6 +44,7 @@ const UserKeysDialogSettings = (() => {
           <button class="btn ghost" data-set="prefer">改为${key.prefer === 'coding' ? '聊天' : '编程'}倾向</button>
           <button class="btn ghost" data-set="compat" title="上游不支持某参数时怎么办：仅转换 / 转换+保底 / 原样透传">字段兼容</button>
           <button class="btn ghost" data-set="trim" title="请求超过上游真实窗口时：关闭=直接报错并告知超了多少；开启=自动裁掉最早的历史后放行（回答会变浅）">${+key.trim_accept === 1 ? '关闭' : '开启'}接受降智（超长裁剪）</button>
+          <button class="btn ghost" data-set="dshsession" title="用 dsh 客户端时不带会话标识会怎样：关闭=直接报错并教你怎么配；开启=接受随机分配账号（同一对话可能在多账号间切换）">${+key.dsh_session_accept === 1 ? '关闭' : '开启'}接受随机分配账号</button>
           <button class="btn ghost" data-set="toggle">${key.enabled ? '停用' : '启用'}密钥</button>
         </div>
         <div class="modal-actions">
@@ -59,6 +60,20 @@ const UserKeysDialogSettings = (() => {
       if (what === 'rep') { await act('key_rep_toggle', key.rep_detect ? 0 : 1, '已切换复读熔断'); return; }
       if (what === 'prefer') { await act('key_prefer_toggle', key.prefer === 'coding' ? 'chat' : 'coding', '已切换用途'); return; }
       if (what === 'compat') { window.UserKeyCompat.open(key); return; }
+      if (what === 'dshsession') {
+        // dsh 无会话头时的处置（2026-12-10）。关=拒绝并提示怎么配；开=接受随机分配。
+        const next = +key.dsh_session_accept === 1 ? 0 : 1;
+        try {
+          await Api.call('/api/user.php?route=key_limit_update', {
+            method: 'POST', csrf: true, body: { id: key.id, dsh_session_accept: next },
+          });
+          App.flash(next === 1
+            ? '已开启：同一对话可能在多个账号间切换（接受随机分配）'
+            : '已关闭：dsh 不带会话标识时会直接报错，并提示如何配置');
+          loadKeys();
+        } catch (e) { App.flash(e.message || '保存失败', true); }
+        return;
+      }
       if (what === 'trim') {
         // 接受降智：密钥级开关（2026-11-30）。关=超长直接报错，开=裁掉最早的历史后放行。
         const next = +key.trim_accept === 1 ? 0 : 1;

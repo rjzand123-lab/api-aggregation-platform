@@ -19,7 +19,7 @@ func (s *Server) userKeysKeyLimitUpdate(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	row, err := s.App.DB.QueryRow(
-		"SELECT rpm_limit, trim_accept FROM client_keys WHERE id = ? AND user_id = ?", keyID, uid)
+		"SELECT rpm_limit, trim_accept, dsh_session_accept FROM client_keys WHERE id = ? AND user_id = ?", keyID, uid)
 	if err != nil || row == nil {
 		apiErr(w, "密钥不存在", 400)
 		return
@@ -33,6 +33,11 @@ func (s *Server) userKeysKeyLimitUpdate(w http.ResponseWriter, r *http.Request, 
 	if _, ok := body["trim_accept"]; ok {
 		trim = keyTrimAccept(body)
 	}
+	// dsh 会话头缺失时是否接受随机分配：-1 跟随全局 / 0 拒绝 / 1 接受
+	dshAccept := appInt(row, "dsh_session_accept")
+	if _, ok := body["dsh_session_accept"]; ok {
+		dshAccept = keyDSHSessionAccept(body)
+	}
 	// 用户自设的上限**不允许超过等级默认值**（防止用户给自己无限放宽）。
 	// 放宽只能由管理员在后台做——后台接口 adminKeyLimitUpdate 不设此限。
 	if max := s.App.RPMLevelDefault(appInt(user, "level")); max > 0 {
@@ -40,8 +45,8 @@ func (s *Server) userKeysKeyLimitUpdate(w http.ResponseWriter, r *http.Request, 
 			rpm = 0 // 归 0 = 跟随等级默认值，等价于「用满该等级的上限」
 		}
 	}
-	s.App.DB.Exec("UPDATE client_keys SET rpm_limit = ?, trim_accept = ? WHERE id = ? AND user_id = ?",
-		rpm, trim, keyID, uid)
+	s.App.DB.Exec("UPDATE client_keys SET rpm_limit = ?, trim_accept = ?, dsh_session_accept = ? WHERE id = ? AND user_id = ?",
+		rpm, trim, dshAccept, keyID, uid)
 	s.App.CacheClear("keys")
-	apiOK(w, map[string]any{"rpm_limit": rpm, "trim_accept": trim})
+	apiOK(w, map[string]any{"rpm_limit": rpm, "trim_accept": trim, "dsh_session_accept": dshAccept})
 }

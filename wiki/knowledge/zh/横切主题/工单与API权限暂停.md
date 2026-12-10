@@ -275,3 +275,7 @@ source_files:
 会 404。`ModerationPayloadAlias` 按文件名里的会话标记找回同会话现存最大的那份，
 `moderation_record` 路由用它兜底并回 `merged_to`——工单里点「查看请求」不会因为
 合并而失效。
+
+## 复核记录
+
+- 2026-12-10 复核：userapi_part5.go 仅多返回一个 dsh_session_accept 字段，权限暂停逻辑未变。
