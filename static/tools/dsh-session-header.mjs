@@ -16,8 +16,17 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const PROFILE = process.env.DSH_PROFILE || 'web'
 const HOME = path.resolve(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'))
+// 命令行版通常是 web；桌面版可能是 desktop。没有显式指定时，
+// 只有 desktop 目录就自动用它，两个都有时维持原来的 web 默认。
+function defaultProfile() {
+  if (process.env.DSH_PROFILE) return process.env.DSH_PROFILE
+  const web = path.join(HOME, 'profiles', 'web')
+  const desktop = path.join(HOME, 'profiles', 'desktop')
+  if (!fs.existsSync(web) && fs.existsSync(desktop)) return 'desktop'
+  return 'web'
+}
+const PROFILE = defaultProfile()
 const PLUGIN_DIR = path.join(HOME, 'plugins', 'aiapi-session-header')
 const PATCH = path.join(HOME, 'profiles', PROFILE, 'cordis.patch.yml')
 const ENTRY_ID = 'aiapi-session-header'

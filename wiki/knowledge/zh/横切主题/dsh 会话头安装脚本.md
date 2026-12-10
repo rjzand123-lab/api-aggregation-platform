@@ -5,6 +5,7 @@ category: 运维
 scope: 项目
 source_files:
   - static/tools/dsh-session-header.mjs
+  - static/tools/dsh-session-header.ps1
   - user/guide.html
 ---
 
@@ -12,7 +13,7 @@ source_files:
 
 ## 是什么
 
-一个可直接下载执行的 node 脚本（`static/tools/dsh-session-header.mjs`），给 dsh 装一个小插件，
+安装本体是一个可直接下载执行的 node 脚本（`static/tools/dsh-session-header.mjs`）；Windows 另有 `static/tools/dsh-session-header.ps1` 启动器，负责在 PATH 找不到 `node` 时寻找 dsh/Node 运行时并调用本体。两者给 dsh 装一个小插件，
 让发往本站的请求带上 `X-Session-Id`。网关的会话粘性靠这个头认出「同一段对话」；
 dsh 默认不发，只能退回内容指纹，长对话里指纹会变，表现为同一段对话偶尔换账号。
 
@@ -24,12 +25,15 @@ dsh 默认不发，只能退回内容指纹，长对话里指纹会变，表现�
 ## 跨平台与路径（2026-12-10 更新）
 
 - 安装脚本只用 Node 内置模块，Windows PowerShell 用 `Invoke-WebRequest` 下载，macOS / Linux 用 `curl`；不需要 bash、管理员权限或执行 PowerShell 脚本。
-- `DSH_HOME` 会 `path.resolve` 成绝对路径；profile 由 `DSH_PROFILE` 选择，默认 web。
+- `DSH_HOME` 会 `path.resolve` 成绝对路径；profile 由 `DSH_PROFILE` 选择；未指定时，web 不存在而 desktop 存在则自动用 desktop，否则默认 web。
 - 写入 YAML 的插件名统一为 `file://` URL：POSIX 为 `file:///home/...`，Windows 为 `file:///C:/Users/...`，UNC 为 `file://server/share/...`。
   不能直接写 `C:/...`：ESM 可能把 `C:` 当成 URL scheme。反斜杠也不能直接进 YAML 双引号字符串。
 - `portableConfigPath` 显式识别 Windows 盘符与 UNC，不依赖运行平台，因此可在 Linux 上测试 Windows 输入。
 - 指南的 Python OpenAI / Anthropic 示例均用 `extra_headers`，Vercel AI SDK 用 provider `headers`，并强调同一对话复用同一 ID。
-- 实际 Windows 机器未在本环境运行验证；已验证路径转换、YAML 解析、生成的 file URL 可被 ESM import、脚本重复执行幂等。
+- Windows 启动器按 `-NodePath`、`DSH_NODE_EXECUTABLE`、PATH、常见安装目录、nvm/fnm/Volta/Scoop、运行中的 dsh/Node 进程顺序找候选；候选需通过 Node ≥18 探测（10 秒超时），全部失败后再搜索 dsh 安装目录。
+- 启动器通过 `ProcessStartInfo.Arguments` 传参，路径做双引号转义；设置 `ELECTRON_RUN_AS_NODE=1` 以兼容 Electron 版 dsh，不改用户环境变量。下载仅允许 HTTPS，或使用 `-MjsPath` 已审阅的本地文件。
+- 指南要求用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ...` 启动，仅本次进程绕过执行策略，不修改系统设置。
+- 实际 Windows 机器未在本环境运行验证；已用 PowerShell 7.5 真实引擎验证缺失环境变量、PATH 无 Node、坏候选回退、重复执行、HTTPS 下载安装；语法解析 0 错误。Node 本体另验证过路径转换、YAML 解析、file URL import、幂等。
 
 ## 行为约定
 
