@@ -56,12 +56,13 @@ window.ShopPlanCopy = (() => {
       + '商品：' + pname + '\n\n'
       + '已知变量：\n'
       + '  A 标价 = ' + v.A.toFixed(2) + ' 元（后台填的商品价，所有人买都是这个价）\n'
-      + '  B 基准单价 = ' + v.B.toFixed(4) + ' 元/百万 token（平台进货价，'
-      + '= ' + (v.hit * 100).toFixed(0) + '%×' + v.pCache.toFixed(4)
-      + ' + ' + (v.miss * 100).toFixed(0) + '%×' + v.pIn.toFixed(2)
-      + ' + ' + (v.out * 100).toFixed(0) + '%×' + v.pOut.toFixed(2) + '）\n'
-      + '  C 档位系数 = ' + v.C.toFixed(3) + '（' + tierName(v.mask)
-      + '档的标定系数；四档依次是 0.55 / 0.845 / 1.28 / 1.80）\n\n'
+      + '  B 基准单价 = ' + v.B.toFixed(5) + ' 元/百万 token（平台进货价，'
+      + '= ' + (v.hit * 100).toFixed(0) + '%×' + v.pCache.toFixed(5)
+      + ' + ' + (v.miss * 100).toFixed(0) + '%×' + v.pIn.toFixed(3)
+      + ' + ' + (v.out * 100).toFixed(0) + '%×' + v.pOut.toFixed(3) + '）\n'
+      + '  C 档位系数 = ' + v.C.toFixed(5) + '（' + tierName(v.mask)
+      + '档的标定系数；四档依次是 0.2444 / 0.3756 / 0.5689 / 0.8000。'
+      + '它等于「该档套餐价 ÷ 按量付费价」，所以永远小于 1）\n\n'
       + '公式：\n'
       + '  实付(元) = A\n'
       + '  额度(token) = A ÷ (B × C) × 1000000\n\n'
@@ -70,7 +71,7 @@ window.ShopPlanCopy = (() => {
       + '  2. 额度是多少 token？\n'
       + '  3. 页面显示实付 ' + v.pay.toFixed(2) + ' 元、额度 ' + num(v.tok)
       + ' token，与你的计算是否一致？\n\n'
-      + '算完后再帮我做一次对照：把 C 换成 0.55（初级档系数），'
+      + '算完后再帮我做一次对照：把 C 换成 0.2444（初级档系数），'
       + '其余不变，额度变成多少？实付会不会变？'
       + '如果只有额度变、实付不变，说明「档位系数只影响给多少 token，'
       + '不影响你要付的钱」，请确认这个理解对不对。\n';

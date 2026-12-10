@@ -16,7 +16,7 @@
 //
 // 三个价必须分清（见 docs/token-plan/跨模型折算规则.md）：
 //
-//	锚模型官方峰价 1.28 / 5.12 / 0.0256  → **本文件的分母**
+//	锚模型官方峰价 1.60 / 6.40 / 0.032  → **本文件的分母**（2026-12-10 起）
 //	price_rules 按量挂牌价                → 分子（余额通道按它计价）
 //	包内额度标定基准 PlanBaseUnit          → 售价 ÷ 它 = 应得额度
 //
@@ -52,16 +52,25 @@ var (
 	PlanPriceOut = anchorBlendedPrice().Output
 )
 
-// PlanPeakCacheShare 锚模型缓存命中价 ÷ 未命中价（0.0256/1.28 = 0.02）
+// PlanPeakCacheShare 锚模型缓存命中价 ÷ 未命中价（0.032/1.60 = 0.02）
 //
-// 单独提出来是因为 1.28*0.02 写成字面量 0.0256 会让「这个数从哪来」
+// 单独提出来是因为 1.60*0.02 写成字面量 0.032 会让「这个数从哪来」
 // 无从追溯；写成比例，改锚模型价时只需改一处。
-const PlanPeakCacheShare = 0.0256 / 1.28
+const PlanPeakCacheShare = 0.032 / 1.60
 
 // anchorBlendedPrice 锚模型的峰谷加权挂牌价
 //
 // 与 priceRuleNoCache 内部对任意模型做的事完全一致：取峰价与谷价，
 // 按 planPeakShare()（真实峰时占比，约 20.8%）加权。
+//
+// ## 2026-12-10 峰价改为官方八折后的分母
+//
+// 峰价从 1.28/5.12/0.0256 修正为 1.60/6.40/0.032（官方 × 6.6721 × 0.8），
+// 谷价 0.80/3.20/0.016 不变。加权后：
+//
+//	命中   0.032×w + 0.016×(1−w) = 0.019333
+//	未命中 1.60 ×w + 0.80 ×(1−w) = 0.966667
+//	输出   6.40 ×w + 3.20 ×(1−w) = 3.866667
 //
 // 用包级变量初始化而不是每次调用现算：分母在整个进程生命周期内只取决于
 // 峰时占比这一个常量，每请求重算一次纯属浪费；若将来峰时占比改为可热调，
@@ -70,9 +79,9 @@ const PlanPeakCacheShare = 0.0256 / 1.28
 func anchorBlendedPrice() PriceRule {
 	w := planPeakShare()
 	return PriceRule{
-		Input:  blendPeakOffpeak(1.28, 0.80, w),
-		Output: blendPeakOffpeak(5.12, 3.20, w),
-		Cached: blendPeakOffpeak(0.0256, 0.0160, w),
+		Input:  blendPeakOffpeak(1.60, 0.80, w),
+		Output: blendPeakOffpeak(6.40, 3.20, w),
+		Cached: blendPeakOffpeak(0.032, 0.0160, w),
 	}
 }
 

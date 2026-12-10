@@ -50,16 +50,16 @@ type PlanPricingBasis struct {
 	OutputRatio float64
 	// CacheDivisor 缓存按 1/N 计入额度（tokenPlanCacheDivisor）
 	CacheDivisor int64
-	// PlanBaseUnit 全峰版的标定基准（元/百万原始 token，0.1644）
+	// PlanBaseUnit 全峰版的标定基准（元/百万原始 token，0.20561）
 	//
 	// 2026-12-08 起货架上有两版包（全峰版 / 峰谷各半版），前端画变量表
 	// 与对照图都要知道「这个商品用的是哪个基准」。三个数一起下发，
 	// 前端不靠比例反推——反推出来的数一旦后端调价就会悄悄错，
 	// 而错的表现是「页面写的 B 与卡片上的额度对不上」。
 	PlanBaseUnit float64
-	// PlanBaseUnitBalanced 均衡版·高级/最高 的基准（0.1335）
+	// PlanBaseUnitBalanced 均衡版·高级/最高 的基准（0.15416）
 	PlanBaseUnitBalanced float64
-	// PlanBaseUnitBalancedLite 均衡版·初级/中级 的基准（0.1430）
+	// PlanBaseUnitBalancedLite 均衡版·初级/中级 的基准（0.17879）
 	PlanBaseUnitBalancedLite float64
 }
 

@@ -86,10 +86,13 @@ ok(P.setBasis({
 // ---- 3. 注入真实口径的基准，公式必须与后端一致 ----
 
 // 生产 price_rules 里 deepseek-flash 的实际值（DB 实测）
+//
+// 2026-12-10：峰价修正为官方八折（1.60/6.40/0.032），谷价不变。
+// 此前峰价被打了两次八折（1.28/5.12/0.0256），谷价只打一次，峰谷比错成 1.6。
 const DB_BASIS = {
   available: true,
   model: 'deepseek-flash',
-  peak: { input: 1.28, output: 5.12, cached: 0.0256 },
+  peak: { input: 1.6, output: 6.4, cached: 0.032 },
   offpeak: { input: 0.8, output: 3.2, cached: 0.016 },
   has_offpeak: true,
   peak_share: 5 * 7 / (7 * 24),   // billingPeakHours 实算 = 0.20833...
@@ -97,21 +100,23 @@ const DB_BASIS = {
   output_ratio: 0.01,
   cache_divisor: 1,
   // 2026-12-07 新增：额度标定基准与包倍率（后端 ?route=plan_pricing 下发）
-  // 0.1644 = 0.92×0.0256 + 0.07×1.28 + 0.01×5.12（92/7/1 成色）
-  plan_base_unit: 0.1644,
+  // 2026-12-10：0.20561 = 0.92×0.032 + 0.07×1.60 + 0.01×6.40（92/7/1 成色，
+  // 官方八折价）。此前 0.1644 是「峰价被打了两次八折」的产物。
+  plan_base_unit: 0.20561,
   // 与 internal/app/planmultiplier_tier.go 的 planTierMultiplier 保持一致。
+  // 2026-12-10 改为 R = 0.8 × C/1.8（C 是历史四档系数 0.55/0.845/1.28/1.80）。
   // 断言只钉单调性（倍率越高额度越少），所以数值本身不影响测试通过；
-  // 但夹具用旧值会让后来的人以为前端还在用 0.8/1.0/1.6/2.0。
-  tier_multiplier: { 1: 0.55, 2: 0.65, 4: 0.80, 8: 0.90 },
+  // 但夹具用旧值会让后来的人以为前端还在用旧倍率。
+  tier_multiplier: { 1: 0.24444444, 2: 0.37555556, 4: 0.56888889, 8: 0.8 },
 };
 ok(P.setBasis(DB_BASIS) === true, '合法基准必须被接受');
 ok(P.ready() === true, '注入后 ready() 必须为 true');
 
 const share = DB_BASIS.peak_share;
 const blend = (p, o) => share * p + (1 - share) * o;
-const inAvg = blend(1.28, 0.8);
-const outAvg = blend(5.12, 3.2);
-const cacheAvg = blend(0.0256, 0.016);
+const inAvg = blend(1.6, 0.8);
+const outAvg = blend(6.4, 3.2);
+const cacheAvg = blend(0.032, 0.016);
 
 const avg = P.avgPrice();
 eq(avg.input, inAvg, '峰谷加权输入价必须按真实占比（不是各取一半）', 1e-12);
@@ -198,7 +203,7 @@ ok(P.paygPerMillionBilling() > 0, '降级时仍应算出正单价，不得 NaN')
 // ---- 7. 峰占比越界必须被夹紧 ----
 
 P.setBasis(Object.assign({}, DB_BASIS, { peak_share: 5 }));
-eq(P.avgPrice().input, 1.28, 'peak_share>1 必须夹到 1（全峰价）', 1e-12);
+eq(P.avgPrice().input, 1.6, 'peak_share>1 必须夹到 1（全峰价）', 1e-12);
 P.setBasis(Object.assign({}, DB_BASIS, { peak_share: -3 }));
 eq(P.avgPrice().input, 0.8, 'peak_share<0 必须夹到 0（全谷价）', 1e-12);
 
