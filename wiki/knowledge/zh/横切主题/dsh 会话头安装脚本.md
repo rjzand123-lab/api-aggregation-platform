@@ -21,6 +21,16 @@ dsh 默认不发，只能退回内容指纹，长对话里指纹会变，表现�
 `/scripts`、`/tools`、`/docs` 都在网关的敏感前缀黑名单里（不可公开下载），
 `/static/` 可公开读取且不含敏感信息，因此脚本放在这里，用户可用一行命令下载。
 
+## 跨平台与路径（2026-12-10 更新）
+
+- 安装脚本只用 Node 内置模块，Windows PowerShell 用 `Invoke-WebRequest` 下载，macOS / Linux 用 `curl`；不需要 bash、管理员权限或执行 PowerShell 脚本。
+- `DSH_HOME` 会 `path.resolve` 成绝对路径；profile 由 `DSH_PROFILE` 选择，默认 web。
+- 写入 YAML 的插件名统一为 `file://` URL：POSIX 为 `file:///home/...`，Windows 为 `file:///C:/Users/...`，UNC 为 `file://server/share/...`。
+  不能直接写 `C:/...`：ESM 可能把 `C:` 当成 URL scheme。反斜杠也不能直接进 YAML 双引号字符串。
+- `portableConfigPath` 显式识别 Windows 盘符与 UNC，不依赖运行平台，因此可在 Linux 上测试 Windows 输入。
+- 指南的 Python OpenAI / Anthropic 示例均用 `extra_headers`，Vercel AI SDK 用 provider `headers`，并强调同一对话复用同一 ID。
+- 实际 Windows 机器未在本环境运行验证；已验证路径转换、YAML 解析、生成的 file URL 可被 ESM import、脚本重复执行幂等。
+
 ## 行为约定
 
 - 幂等：配置里已有 `aiapi-session-header` 就跳过写入，只更新插件文件
