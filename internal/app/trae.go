@@ -4,7 +4,10 @@
 //
 //	POST {gateway}/api/agent/v3/llm_utils_chat
 //	Authorization: Cloud-IDE-JWT <token>  +  x-ide-token: <token>
-//	请求体 {app_id, app_version_code, function, model_name, messages, stream:true, ...}
+//	请求体 {app_id, app_version_code, function, model, config_name, messages, stream:true, ...}
+//
+//	选模型靠**顶层 config_name**（不是 model_name）：只发 model_name 时上游
+//	静默忽略它、落到该 function 的默认管线；两者并存会回 4023。2026-12-11 实测。
 //
 // 响应恒为 HTTP 200 + SSE 事件流（event: output / token_usage / error / done）。
 //

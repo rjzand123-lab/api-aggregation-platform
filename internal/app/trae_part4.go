@@ -65,7 +65,26 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 		"app_id":           traeAppIDFor(a, cred),
 		"app_version_code": appVersion,
 		"function":         function,
-		"model_name":       model,
+		// 选模型靠**顶层 config_name**，不是 model_name（2026-12-11 实测纠正）
+		//
+		// 这是本项目最严重的一个协议错误：此前只发 model_name，上游把它当
+		// 「内部模型变体名」，在没有顶层 config_name 时**不参与路由**，于是
+		// 所有模型都落到该 function 的默认管线——
+		//
+		//	实测（账号 823，2026-12-11）：
+		//	  只发 model_name=DeepSeek-V4-Flash → provider=ep-20261202171509-c84zk（默认）
+		//	  改发 config_name=DeepSeek-V4-Flash → provider=ali-deepseek-v4-flash ✅
+		//	  改发 config_name=glm-5             → provider=glm-5 ✅
+		//	  两个字段同时发                     → 4023 model is unknown ❌
+		//
+		// 也就是说：用户以为在用 DeepSeek Flash，实际一直在用该槽位的兜底
+		// 模型。表现就是「选了模型但回答风格没变」。
+		//
+		// config_name 必须**逐字等于**该 function 目录里的 config_info_list[].config_name
+		// （大小写敏感）。model 是映射后的上游名，值与之相同，一并发送以与
+		// 官方客户端一致；但**绝不能同时发顶层 model_name**（会 4023）。
+		"model":            model,
+		"config_name":      model,
 		"messages":         traeMessages(msgs),
 		"stream":           true, // 上游恒为 SSE，非流式由 stream 层聚合
 	}
@@ -119,7 +138,11 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 			requested = &lvl
 		}
 	}
-	effort := a.traeEffortResolve(src, model, strOf(cred, "function"), requested)
+	// 传**归一化后**的 function，不是凭据原值（2026-12-11 修正）：
+	// 上面已把空值/非法槽位改写成 traeDefaultFunction，而档位声明是按
+	// by_function 分组的。拿凭据原值去查，会漏掉归一化后那个槽位的声明，
+	// 于是明明声明了 high/extra_high，却被当成「无声明」走静态映射。
+	effort := a.traeEffortResolve(src, model, function, requested)
 	if effort != nil {
 		payload["custom_model"] = map[string]any{
 			"provider":                    "",
