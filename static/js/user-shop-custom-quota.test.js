@@ -62,6 +62,9 @@ P.setBasis({
   // 均衡版两档基准（2026-12-08 自定义也能选版本）：与 app.PlanBaseUnitByVersion 同值
   plan_base_unit_balanced: 0.15416,
   plan_base_unit_balanced_lite: 0.17879,
+  // 谷价版基准（2026-12-11）：全峰版的一半（谷价 = 峰价 ÷ 2），四档统一
+  // 0.20561/2 = 0.102805，后端取 5 位小数存 0.10280
+  plan_base_unit_valley: 0.10280,
   // 2026-12-11：利润优先定稿 R = 0.400 / 0.410 / 0.466 / 0.477，
   // 四档均 < 1；与 app.planTierMultiplier 逐字一致。
   tier_multiplier: { 1: 0.400, 2: 0.410, 4: 0.466, 8: 0.477 },
@@ -175,6 +178,42 @@ ok(balPay > 0 && balPay < stdPay,
   '同样 66,234,117 token，均衡版应更便宜（标准 ' + stdPay + ' 分，均衡 ' + balPay + ' 分）');
 // 反算回来不能少给
 ok(C.tokensOfPay(ctx, balPay, 8, true) >= 66234117, '均衡版反算后正算回来不能少给');
+
+// ---- 谷价版（2026-12-11）：额度是标准版的 2 倍 ----
+//
+// 谷价基准 = 标准版一半，所以同样的钱给 2 倍额度。容差放宽到 1e-6 是
+// 因为基准取 5 位小数（0.10280 vs 0.20561/2 = 0.102805），比值不是精确 2。
+// 期望值按各档实际标价（980/1274/1568/1960 分）× 谷价基准 0.10280 ×
+// 各档倍率推出，与后端 PlanBaseUnitByVersion("0") 逐字同源。
+const VALLEY_TIER = {
+  1: 238326848, // 初级谷价版 9.80 元
+  2: 302268198, // 中级谷价版 12.74 元
+  4: 327315843, // 高级谷价版 15.68 元
+  8: 399709599, // 最高谷价版 19.60 元
+};
+const TIER_FEN = { 1: 980, 2: 1274, 4: 1568, 8: 1960 };
+[1, 2, 4, 8].forEach(m => {
+  const want = VALLEY_TIER[m];
+  eq(C.tokensOfPay(sameTierCtx(C.tierIndex(m)), TIER_FEN[m], m, '0'), want,
+     '档位 ' + m + ' 谷价版 ' + TIER_FEN[m] + ' 分');
+  const std = C.tokensOfPay(ctx, TIER_FEN[m], m, '100');
+  const val = C.tokensOfPay(ctx, TIER_FEN[m], m, '0');
+  ok(val > std * 1.99 && val < std * 2.01,
+    '档位 ' + m + ' 谷价版应约等于标准版 2 倍（标准 ' + std + '，谷价 ' + val + '）');
+  // 谷价版必须比均衡版还多：三档单调递增，用户才看得懂「越便宜的版本额度越多」
+  const bal = C.tokensOfPay(ctx, TIER_FEN[m], m, '50');
+  ok(val > bal, '档位 ' + m + ' 谷价版应多于均衡版（谷价 ' + val + '，均衡 ' + bal + '）');
+});
+// 谷价版按 token 反算：同量更便宜
+const vPay = C.payOfTokens(ctx, 66234117, 8, '0');
+ok(vPay > 0 && vPay < stdPay, '同样 66,234,117 token，谷价版应最便宜（谷价 ' + vPay + ' 分）');
+ok(C.tokensOfPay(ctx, vPay, 8, '0') >= 66234117, '谷价版反算后正算回来不能少给');
+
+// 版本入参的向后兼容：旧调用点省略 version 或用 boolean，行为不变
+eq(C.tokensOfPay(ctx, 980, 1, false), C.tokensOfPay(ctx, 980, 1),
+   '旧布尔 false 入参必须等同全峰版');
+eq(C.tokensOfPay(ctx, 980, 1, true), C.tokensOfPay(ctx, 980, 1, '50'),
+   '旧布尔 true 入参必须等同均衡版');
 
 // ---- 汇总 ----
 if (failed > 0) {

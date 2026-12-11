@@ -84,11 +84,11 @@
 <!-- 额度数字与分项展示（纯函数，无副作用）：user-shop.js 在顶层就要读
      window.ShopQuota，顺序反了整块不注册（卡片会缺额度区）。
      2026-12-06 从 user-shop.js 拆出：那边到 199 行，再加分项就顶死线。 -->
-<script src="/static/js/user-shop-quota.js?v=148f68ed"></script>
+<script src="/static/js/user-shop-quota.js?v=4fa5d6d9"></script>
 <!-- 商品卡片 HTML（2026-12-08 从 user-shop.js 拆出：那边 240 行顶死线）。
      卡片要写单价/省多少/用完怎么办，必然超。须先于 user-shop.js 加载——
      后者在模块体里就取 window.UserShopCard 并把 cardHTML 委托给它。 -->
-<script src="/static/js/user-shop-card.js?v=17b40618"></script>
+<script src="/static/js/user-shop-card.js?v=faa02291"></script>
 <!-- user-shop.js 是纯格式化模块（无副作用），必须先于 page 加载 -->
 <script src="/static/js/user-shop.js?v=5726519b"></script>
 <!-- 支付设备/方式选择器（2026-12-05）：决定下单参数 app_type。
@@ -134,8 +134,8 @@
 <!-- 额度包说明与价格对照：回答「买了包为什么还扣钱」（不扣）
      与「这个包为什么这么贵」（附可自己验算的算式） -->
 <!-- 定价换算纯函数：与后台共用同一套公式 -->
-<script src="/static/js/plan-pricing-quota.js?v=1647af69"></script>
-<script src="/static/js/plan-pricing.js?v=3e87e929"></script>
+<script src="/static/js/plan-pricing-quota.js?v=ab996efc"></script>
+<script src="/static/js/plan-pricing.js?v=68a9792d"></script>
 <!-- 自定义额度包（2026-12-08）：四个额度包 TAB 各一块「自己填金额/额度」。
      分两个文件：
        · -calc.js 纯换算，只依赖上面刚加载的 plan-pricing.js，可单独跑测试；
@@ -143,12 +143,12 @@
      两者都须先于 panel/page —— 面板渲染时会调 section()，
      早于 plan-pricing.js 则 configure() 拿到未就绪的基准并**整块隐藏**：
      不报错、不提示，表现成「这个功能没做」。 -->
-<script src="/static/js/user-shop-custom-quota-calc.js?v=858cb820"></script>
-<script src="/static/js/user-shop-custom-quota.js?v=75a22bd3"></script>
+<script src="/static/js/user-shop-custom-quota-calc.js?v=b7a34dab"></script>
+<script src="/static/js/user-shop-custom-quota.js?v=141ed319"></script>
 <!-- 自定义包的表单事件（2026-12-08 从上面那个文件拆出：那边 248 行超死线）。
      必须在 user-shop-custom-quota.js 之后加载：bind() 里要读
      window.UserShopCustomQuotaBind。 -->
-<script src="/static/js/user-shop-custom-quota-bind.js?v=29341ef2"></script>
+<script src="/static/js/user-shop-custom-quota-bind.js?v=4708ee9e"></script>
 <!-- 说明卡的三块内容各自成文件（见各文件头），note 只拼骨架：
      -calc  按量付费的算式区（价格由后端下发）
      -parts 一个合计池怎么算（计费 token 公式；2026-12-07 起不再拆三项）
@@ -156,7 +156,7 @@
      三者都必须在 note 之前加载，且都依赖 plan-pricing.js（已在上面）。 -->
 <script src="/static/js/user-shop-plan-note-calc.js?v=1380c9f1"></script>
 <script src="/static/js/user-shop-plan-parts.js?v=6bf90a8f"></script>
-<script src="/static/js/user-shop-plan-table.js?v=3cea8545"></script>
+<script src="/static/js/user-shop-plan-table.js?v=642b7713"></script>
 <!-- 变量表（2026-12-08）：商品卡上每个数字分别是哪个变量、当前值多少、
      为什么是这个值，并给出可复制去问 AI 的验算文本。
      依赖 plan-pricing.js（已在上面），须先于 user-shop-panel.js。 -->
@@ -164,8 +164,8 @@
      那边 254 行超死线）。**必须放在 vars 之前**：vars 在模块体里就写下了
      const Copy = window.ShopPlanCopy，那时本文件若还没执行就是 undefined，
      表现是「点了复制按钮没反应」且不报错。 -->
-<script src="/static/js/user-shop-plan-copy.js?v=8a5963c7"></script>
-<script src="/static/js/user-shop-plan-vars.js?v=cf6d8af2"></script>
+<script src="/static/js/user-shop-plan-copy.js?v=b2e652d7"></script>
+<script src="/static/js/user-shop-plan-vars.js?v=0459e84a"></script>
 <script src="/static/js/user-shop-plan-note.js?v=b9ba5aba"></script>
 <!-- 定价变更弹窗：首次进额度包 TAB 弹一次，已读存服务端（Redis）+ localStorage 兜底 -->
 <script src="/static/js/user-pricing-notice.js?v=a2abb6ab"></script>
@@ -174,11 +174,11 @@
 <!-- 余额条与 TAB 面板 HTML（纯格式化）。
      2026-12-07 从 user-shop-page.js 拆出（原 216 行）：那边只留
      「拉数据 → 切 TAB → 绑事件 → 失败态」。须先于主控加载。 -->
-<script src="/static/js/user-shop-panel.js?v=3bc3f809"></script>
+<script src="/static/js/user-shop-panel.js?v=acdd83c0"></script>
 <!-- 额度包三笔账对比（2026-12-11）：calc 为纯计算，compare 负责弹窗。
      必须在 user-shop-page.js 之前加载；页面用事件委托处理 [data-compare]。 -->
-<script src="/static/js/user-shop-compare-calc.js?v=d37c398b"></script>
-<script src="/static/js/user-shop-compare.js?v=02656926"></script>
+<script src="/static/js/user-shop-compare-calc.js?v=b1f1ec46"></script>
+<script src="/static/js/user-shop-compare.js?v=6b587185"></script>
 <script src="/static/js/user-shop-page.js?v=3918f64d"></script>
 </body>
 </html>

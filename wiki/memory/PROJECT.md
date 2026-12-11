@@ -958,3 +958,9 @@
 - **文件**：internal/app/trae_part4.go
 - **文件**：internal/app/trae.go
 - **更新**：2026-12-11
+
+## 额度包批次备注缺版本标记（峰时上限从未生效）
+- **结论**：2026-12-11 确认的存量缺陷：额度包批次备注（user_extra_grant_batches.remark）从不含版本标记（线上 0 条含「峰谷各半版」/「谷价版」），而 usergrant.PeakCapped 恰恰读批次备注——均衡版「峰时最多用一半」上线以来从未生效过；修复要落在 productdeliver_level.go 的 grantRemarkOf 把版本标记写进批次备注。
+- **文件**：internal/app/productdeliver_level.go
+- **文件**：internal/app/usergrant/peak_cap.go
+- **更新**：2026-12-11
