@@ -166,3 +166,5 @@ high 118 / extra_high 122——**无显著差异**（样本离散度很小，不
 管线名 `llm_raw_chat_v2`。即：不是插件或本网关漏字段，是上游改走
 `llm_raw_chat_v2` + 火山方舟 `ep-…` 端点后**不再分配缓存池**。
 （历史上 issue #10 曾实测到 `cache_read_input_tokens` 5248/9216，说明更早的管线有池。）
+
+- 2026-12-11（档位四档 + 上下文闸门）：`internal/app/trae.go` 的 `traeEffortLevel` 补齐本站四档映射（off/low/high/max → light/light/high/extra_high），`trae_speed.go` 的 `traeLightPreference` 把 off/none 也纳入低档意图。协议层结论不变（仍是 config_name 选模型、SSE 事件形状不变）。另新增 `contextgate.go` 的上下文付费闸门（免费 256K / 付费 500K~1M），与本卡讨论的 Trae 协议字段无关，闸门在协议转换之前生效。

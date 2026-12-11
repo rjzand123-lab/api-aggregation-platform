@@ -205,6 +205,7 @@ func (s *Server) adminSettingsNamingSet(w http.ResponseWriter, r *http.Request) 
 
 // adminSettingsRoutingSettings routing_settings 路由分支（从 adminSettings 拆出）
 func (s *Server) adminSettingsRoutingSettings(w http.ResponseWriter, r *http.Request) {
+	paidLimit, fromSetting := s.App.PaidTokensLimit()
 	// 契约对齐 PHP：前端 admin-settings-routing.js 读 use_abilities / expose_bare，
 	// 早期返回 route_use_abilities/failover_max_sources，路由开关页因此完全失效。
 	// 取值键必须是运行时读的键：expose_bare ← expose_bare_model_ids（键名对照见 routing_set）。
@@ -217,6 +218,12 @@ func (s *Server) adminSettingsRoutingSettings(w http.ResponseWriter, r *http.Req
 		"key_exclusive":    s.App.SettingInt(app.SettingKeyExclusive, 0),
 		// Trae 低思考加速：缺省开；旧库没有该键时也保持新行为。
 		"trae_prefer_light_effort": s.App.SettingInt(app.SettingTraePreferLightEffort, 1),
+		// 上下文付费闸门（2026-12-11）：免费固定 256K，付费档可调 500K~1M。
+		// 免费档刻意不给可调——它的目的就是防白嫖，可调等于没设。
+		"ctx_gate_paid_tokens":   paidLimit,
+		"ctx_gate_paid_from_set": fromSetting,
+		"ctx_gate_free_tokens":   app.CtxGateFreeTokens,
+		"ctx_gate_paid_max":      app.CtxGatePaidMaxTokens,
 		// dsh 无会话头时是否拒绝（2026-12-10）：缺省开。
 		// 关掉 = 全局放开，但密钥显式选「拒绝」的仍然拦（用户明确表态优先）。
 		"dsh_session_enforce": s.App.SettingInt(app.SettingDSHSessionEnforce, 1),

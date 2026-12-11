@@ -16,7 +16,10 @@ func traeLightPreference(canon string, enabled bool) bool {
 		return false
 	}
 	switch strings.ToLower(strings.TrimSpace(canon)) {
-	case "low", "minimal", "min":
+	// "off" 也走这条：Trae 关不掉思考（实测见 trae.go 的 traeEffortLevel），
+	// 能做的只是给最低档 light。放在这里而不是让调用方特判，是因为
+	// 「关不掉时退到最低档」与「用户要低思考」在线上是同一个动作。
+	case "off", "none", "low", "minimal", "min", "minimum":
 		return true
 	default:
 		return false

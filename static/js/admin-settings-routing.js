@@ -35,6 +35,11 @@ const AdminSettingsRouting = (() => {
     const dshEnforce = +r.dsh_session_enforce !== 0;
     // 自用模式（0/1）：缺失时按关闭处理，与后端缺省值一致
     const selfUse = +r.self_use_mode === 1;
+    // 上下文付费闸门（2026-12-11）：免费固定 256K，付费默认 500K、可调至 1M
+    const gatePaid = +r.ctx_gate_paid_tokens || 512000;
+    const gateFree = +r.ctx_gate_free_tokens || 262144;
+    const gateMax = +r.ctx_gate_paid_max || 1048576;
+    const gateK = (n) => (n >= 1048576 && n % 1048576 === 0) ? (n / 1048576) + 'M' : (n % 1024 === 0 ? (n / 1024) + 'K' : String(n));
     return `
     <div class="card span-2" id="routing-card">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -148,6 +153,34 @@ const AdminSettingsRouting = (() => {
         开启时会同时关闭「开放注册」开关（自用场景没有对外注册的概念）。<br>
         关闭自用模式<b>不会</b>自动打开注册 —— 那是一个独立决定。
       </p>
+    </div>
+
+    <div class="card span-2" id="ctx-gate-card">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <b>上下文输入上限（分级闸门）</b>
+      </div>
+      <p class="set-desc">
+        这是<b>本站自己设的保护上限</b>，不是模型本身的能力。目的是防止超长上下文把上游打爆——
+        上游被撑爆时会直接报错，用户来问「为什么用不了」，而实际原因是他一次塞了太多内容。
+      </p>
+      <p class="set-desc">
+        <b>免费档：${gateK(gateFree)}</b>（固定，不可调）。只持有免费额度的账号按这个上限走。
+      </p>
+      <label class="sw" style="margin-top:6px;">
+        <span class="sw-label" style="min-width:auto;">付费档上限</span>
+        <input type="number" id="ctx-gate-paid" class="inp" style="width:130px;"
+               value="${gatePaid}" min="${512000}" max="${gateMax}" step="1024">
+        <span class="sw-note" style="margin:0;">token（${gateK(gatePaid)}，可选 500K ~ 1M）</span>
+      </label>
+      <p class="sw-note">
+        买过额度包、或选择按量付费的账号，按这个上限走。默认 500K。<br>
+        <b>警告：</b>调到 1M 时可能<b>用不了</b>。上游对 1M 长度的上下文处理不稳定，会直接报错或超时——
+        这是上游的问题，不是本站限制造成的。若你遇到「设了 1M 反而用不了」，请调回 500K。
+      </p>
+      <p class="sw-note">
+        超限时本站会直接拒绝，并在回复里告诉用户当前多少、上限多少、怎么调整，
+        不会静默截断他的对话历史。
+      </p>
     </div>`;
   }
 
@@ -211,6 +244,21 @@ const AdminSettingsRouting = (() => {
     if (exclusive) exclusive.addEventListener('change', () => save(exclusive, 'key_exclusive', () => {}));
     const traeLightEl = view.querySelector('#routing-trae-light');
     if (traeLightEl) traeLightEl.addEventListener('change', () => save(traeLightEl, 'trae_prefer_light_effort', () => {}));
+    // 上下文付费闸门：失焦时保存（数字输入不适合逐字符保存）
+    const gateEl = view.querySelector('#ctx-gate-paid');
+    if (gateEl) {
+      gateEl.addEventListener('change', () => {
+        const n = parseInt(gateEl.value, 10);
+        if (!n || n < 512000 || n > 1048576) {
+          alert('付费档上限必须在 500K ~ 1M 之间（512000 ~ 1048576 token）。');
+          gateEl.value = gateEl.dataset.old || 512000;
+          return;
+        }
+        gateEl.dataset.old = n;
+        save(gateEl, 'ctx_gate_paid_tokens', () => {});
+      });
+      gateEl.dataset.old = gateEl.value;
+    }
     const dshSessionEl = view.querySelector('#routing-dsh-session');
     if (dshSessionEl) dshSessionEl.addEventListener('change', () => save(dshSessionEl, 'dsh_session_enforce', () => {}));
 

@@ -117,16 +117,46 @@ func (a *App) traeDeviceID(cred map[string]any, accountKey ...string) string {
 	return strings.TrimSpace(strOf(cred, "deviceId"))
 }
 
-// traeEffortLevel 通用档位 → Trae 线上档位；nil 表示不设置
+// traeEffortLevel 本站四档 → Trae 线上档位；nil 表示不设置
+//
+// ## 本站对外的四档（2026-12-11 需求）
+//
+//	off  关闭思考
+//	low  低级思考
+//	high 中级思考
+//	max  最大思考
+//
+// Trae 只认三个线上值：light / high / extra_high，**没有"关闭"**。
+// 实测（账号 766，deepseek-v4.1-flash，各 6 次采样，中位 reasoning_tokens）：
+//
+//	基线（什么都不发）        90
+//	reasoning_effort=none    132
+//	custom level=none         88
+//	enable_thinking=false     96
+//	thinking.type=disabled    —— 同样无差异
+//
+// 四组与基线都没有显著差异，且不认识的档位值不报错（静默忽略）。
+// **结论：这条链路关不掉思考**，所以 off 映射到最低档 light 而不是
+// 假装"已关闭"——发一个上游不认的 "none" 只会让用户以为关掉了、
+// 实际照旧思考，那正是本项目 thinking_render.go 铁律 1 明确禁止的静默降级。
+//
+// 注意 low 与 max 的区分靠的是 light / extra_high：light 是上游公布的最低档，
+// extra_high 是最高档。medium 档在本站四档里没有独立位置，归到 high
+// （四档设计里 "high" 就是中级思考）。
 func traeEffortLevel(effort string) *string {
 	e := strings.ToLower(strings.TrimSpace(effort))
 	if e == "" {
 		return nil
 	}
 	m := map[string]string{
-		"light": "light", "high": "high", "extra_high": "extra_high",
-		"minimal": "light", "low": "light", "medium": "high",
-		"xhigh": "extra_high", "max": "extra_high", "high_plus": "extra_high",
+		// 本站四档
+		"off": "light", "low": "light", "high": "high", "max": "extra_high",
+		// 线上值直通（客户端可能已经用了上游词表）
+		"light": "light", "extra_high": "extra_high",
+		// 各家方言归一
+		"none": "light", "minimal": "light", "min": "light", "minimum": "light",
+		"medium": "high", "mid": "high", "normal": "high", "standard": "high",
+		"xhigh": "extra_high", "maximum": "extra_high", "high_plus": "extra_high",
 	}
 	if v, ok := m[e]; ok {
 		return &v

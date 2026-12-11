@@ -167,6 +167,13 @@ func (s *Server) applyContextBudget(upBody map[string]any, src map[string]any, m
 	if c != nil {
 		key = c.Key
 	}
+	// 付费闸门（2026-12-11）：免费 256K / 付费 500K（可调至 1M）。
+	// 放在 CtxApply 之前：它比模型窗口更严时先按它拒，这样免费用户
+	// 拿到的是「为什么被限、怎么解锁」，而不是一句上游的超限报错。
+	gate := s.App.CtxGateForClient(c)
+	if rej := s.App.CtxGateReject(upBody, gate); rej != "" {
+		return nil, false, 0, rej
+	}
 	ctxRes := s.App.CtxApply(upBody, src, model, key)
 	if ctxRes.Reject != "" {
 		return nil, false, 0, ctxRes.Reject

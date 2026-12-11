@@ -71,6 +71,18 @@ func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request)
 			s.App.SettingPut(k, app.Itoa(app.BoolToIntVal(v)))
 		}
 	}
+	// 上下文付费闸门：付费档输入上限（token）
+	//
+	// 只接受 [500K, 1M] 区间内的值，越界或非数字一律忽略（保持原值不动）。
+	// 为什么不夹紧到边界：管理员填 5M 说明他想要更长，夹成 1M 会让他以为
+	// 设置成功了；忽略则界面上仍显示旧值，他能立刻看出没生效。
+	// 为什么不在这里写 256K：免费档刻意不可调（防白嫖），见 contextgate.go。
+	if _, ok := body[app.SettingCtxGatePaidTokens]; ok {
+		n := appInt(body, app.SettingCtxGatePaidTokens)
+		if n >= app.CtxGatePaidTokens && n <= app.CtxGatePaidMaxTokens {
+			s.App.SettingPut(app.SettingCtxGatePaidTokens, app.Itoa(n))
+		}
+	}
 	// 三档冷却时长的全局默认值（秒）
 	//
 	// 用 appInt 而不是 app.BoolToIntVal：这里要的是秒数，不是开关。
