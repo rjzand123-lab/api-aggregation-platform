@@ -122,3 +122,47 @@ Trae（CN / 国际 / 企业三态）是**私有 SSE 协议**：上游恒为 `HTT
 high 118 / extra_high 122——**无显著差异**（样本离散度很小，不是噪声）。
 说明档位是上游侧限制，不是我们的下发问题。代码侧已修掉「绕过声明硬发 light」
 的 bug（见复核记录），但不要把「修了 bug」误当成「档位会分级」。
+
+### 官方客户端的「轻/高/极高」与「极长 1M」在协议层是什么（2026-12-11 核对插件 v4.19.18 + 实测）
+
+**思考档位**：
+
+- 目录字段是 `reasoning_effort_config = {default_level, options, support_thinking}`。
+  实测 `deepseek-v4.1-flash` 在 `solo_agent` 下是
+  `default_level=high, options=[light, high, extra_high]`；
+  `DeepSeek-V4-Flash` 是 `[high, extra_high]`。与桌面版显示的「轻/高/极高」一致。
+- 官方插件把档位放在请求体**顶层 `reasoning_effort`**（`prepareSoloBody`），
+  值就是 `light` / `high` / `extra_high`；它**不发** `custom_model.reasoning_effort_level`。
+  插件只在模型声明的 `options` 包含该值时才发，否则**删除该字段**（不猜默认值）。
+- **但「发了」不等于「效果可测」**：在有额度账号上对同一道难题各采样 5 次，
+  顶层 `light` 中位 7074 / `extra_high` 5898，`custom_model` 两种分别 5691 / 8815，
+  无单调关系；简单题上各档也都在几十到几百 token 波动。上游对**不认识的档位值、
+  `model_name=__max`、`v2_max_mode_enabled` 等额外字段一律静默忽略（仍 200）**，
+  所以「请求成功」完全不能证明字段生效。结论：档位字段按官方形态发即可，
+  但不要承诺它会改变思考深度；此前用「思考 token 中位数」判断生效与否的方法不可靠
+  （题目难度带来的方差远大于档位差异）。
+
+**上下文「极长 / 1M」**：
+
+- 目录里每个模型有两档容量：`context_window_tokens = {dev, max}`，
+  以及 `model_detail_list[]` 两个变体：`<config>__dev`（如 prompt_max=168000）
+  与 `<config>__max`（prompt_max=936000、max_tokens=64000）。
+  桌面版的「极长」对应 `__max` 这一档（实测 DeepSeek-V4-Flash：dev 200K / max 1M）。
+- **但它不是靠聊天请求里的某个开关打开的**：官方插件在 solo 聊天链路里**完全不发**
+  `__dev` / `__max` / `max_mode` / `v2_max_mode_enabled`；`v2_max_mode_enabled`
+  只出现在 **raw chat** 通道的 `extra_info` 里（`traeRawChatExtraInfo`），
+  与 `/api/agent/v3/llm_utils_chat` 不是同一条链路。
+- 插件文档明确写：请求体里既没有窗口字段也没有 `max_mode`，把本地预算拉到 1M
+  **不会让上游按 1M 服务**；`__max` 只用于「告诉 DSH 这个模型最多能放多少」，
+  属于**客户端侧的压缩阈值**，不是上游开关。
+- 实测在 `llm_utils_chat` 里额外加 `model_name=<config>__max`、
+  `v2_max_mode_enabled=true`、`extra_info.v2_max_mode_enabled` 均被静默忽略（200，
+  provider 与 prompt 计数无变化）。**因此目前无法通过这条链路真正开启 1M 上游窗口**；
+  长上下文仍受 `__dev` 档（约 100K~170K prompt）限制。
+
+**缓存**：插件 CHANGELOG 4.6.4 记录的事实与我们的实测一致——`metadata` 事件里
+`prompt_cache_pool_record` 非空才代表挂了前缀缓存池；实测 CN/AI 双区、4 账号、
+7 模型、4 种 function **100% 为 null**。我们在账号 766/823 上复测同样为 `null`，
+管线名 `llm_raw_chat_v2`。即：不是插件或本网关漏字段，是上游改走
+`llm_raw_chat_v2` + 火山方舟 `ep-…` 端点后**不再分配缓存池**。
+（历史上 issue #10 曾实测到 `cache_read_input_tokens` 5248/9216，说明更早的管线有池。）
