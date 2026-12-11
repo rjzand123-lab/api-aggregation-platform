@@ -55,9 +55,11 @@ const AdminProductsPlanParamsRender = (() => {
     const title = TITLES[group] || ('其他参数：' + group);
     const heading = `<h3 style="margin:16px 0 8px;font-size:var(--fs-2, 15px);">
       ${App.esc(title)} ${danger ? '<span class="badge err">危险</span>' : ''}</h3>`;
+    const warningText = group === 'runtime'
+      ? '这两项改了会立刻改变所有存量额度包的消耗速度或用户看到的对比价，不确定就保持默认。'
+      : '这些价格会改变跨模型倍率，进而影响存量额度的消耗速度与用户看到的对比价，不确定就保持默认。';
     const warning = danger ? `<p style="margin:0 0 8px;line-height:1.7;color:var(--red-text);">
-      这里的数改了会立刻改变所有存量额度包的消耗速度或用户看到的对比价，不确定就保持默认。
-      上方「已卖出的额度包不动」只适用于卖包参数。</p>` : '';
+      ${warningText} 上方「已卖出的额度包不动」只适用于卖包参数。</p>` : '';
     const style = danger
       ? 'margin-top:16px;padding:10px 14px;border-left:3px solid var(--red-text);background:rgba(var(--red-rgb),.06);border-radius:0 8px 8px 0;'
       : '';
