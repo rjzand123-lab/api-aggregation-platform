@@ -198,3 +198,5 @@ API 源页本身与反代渠道的合并逻辑未变。
 > ① 反代明细行不再靠点「账号/积分/模型」格开关——那三格现在各自负责展开自己的溢出内容，明细行改由操作列独立的「明细」按钮（`data-detail-toggle`）开关；
 > ② `RelayAccRender.accountCell/creditCell` 主行格从 `<div>` 改为行内 `<span class="src-acc-item">`（多账号不再撑高行，展开后每账号一行），明细块 `detailBody`/`accountBlock` 未动，签到按钮与积分口径全部不变。
 
+
+> 2026-12-11（账号浮层）：账号格不再就地撑高整行，改为挂在 `body` 的自动加宽浮层 `.src-acc-pop`（表格滚动容器会裁切内部浮层）；每条账号拆 `.src-acc-name`（可截断）与 `.src-acc-credit`（不收缩），长别名不再挤掉积分。点外部/Esc/滚动/缩放/列表重绘均关闭，同一时刻只开一个。

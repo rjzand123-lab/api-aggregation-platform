@@ -152,6 +152,8 @@
 
   /** 渲染列表（含等级 TAB 与排序）。切换 TAB / 排序只重渲染，不重新请求后端 */
   function renderList() {
+    // 重绘会移除账号格，先关闭挂在 body 上的账号浮层，避免残留旧内容
+    if (window.AdminSourcesActions && AdminSourcesActions.closeAccPop) AdminSourcesActions.closeAccPop();
     const srcs = filtered();
     const onN = srcs.filter(s => +s.status).length;
     const offN = srcs.length - onN;

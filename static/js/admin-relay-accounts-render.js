@@ -115,8 +115,10 @@ const RelayAccRender = (() => {
         : '<span' + (zero ? ' style="color:var(--red)"' : '') + '> · 剩余 ' + T(remain) + '</span>';
       const tip = accountTitle(a);
       return '<span class="mono src-acc-item"'
-        + (tip ? ' title="' + T(tip) + '"' : '') + '>' + T(accountName(a))
-        + (a.enabled === false ? ' <span class="badge off sm">停用</span>' : '') + tail + '</span>';
+        + (tip ? ' title="' + T(tip) + '"' : '') + '>'
+        + '<span class="src-acc-name">' + T(accountName(a))
+        + (a.enabled === false ? ' <span class="badge off sm">停用</span>' : '') + '</span>'
+        + '<span class="src-acc-credit">' + tail + '</span></span>';
     }).join('');
   }
 

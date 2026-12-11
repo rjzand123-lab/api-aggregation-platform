@@ -75,9 +75,9 @@ window.AdminSourcesRow = (() => {
     // 宽度不同会让整行左右跳。
     const hasAccRender = typeof RelayAccRender !== 'undefined';
     const accCell = (isRelay && hasAccRender)
-      ? foldCell('col-acc',
+      ? foldCell('col-acc src-acc-toggle',
         '<span class="src-clamp src-acc-list">' + RelayAccRender.accountCell(s) + '</span>',
-        '点击展开/收起账号（每个账号一行）')
+        '点击展开账号浮层：长别名与积分分两栏显示')
       : '<td class="col-acc">' + DASH + '</td>';
     const creditCell = (isRelay && hasAccRender)
       ? foldCell('col-credit',

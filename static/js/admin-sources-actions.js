@@ -18,6 +18,70 @@
 'use strict';
 
 window.AdminSourcesActions = (() => {
+  // 账号浮层挂在 body：表格滚动容器有 overflow，挂在 td 里会被裁切。
+  // 同一时刻只开一个；重新渲染列表时 bind() 会先关掉旧浮层。
+  let accPop = null;
+  let accAnchor = null;
+
+  function closeAccPop() {
+    if (accPop) accPop.remove();
+    if (accAnchor) {
+      accAnchor.classList.remove('acc-pop-open');
+      accAnchor.setAttribute('aria-expanded', 'false');
+    }
+    accPop = null;
+    accAnchor = null;
+  }
+
+  /** 按账号格定位；下方空间不足时翻到上方，避免浮层超出屏幕 */
+  function positionAccPop() {
+    if (!accPop || !accAnchor) return;
+    const r = accAnchor.getBoundingClientRect();
+    const w = accPop.offsetWidth;
+    const h = accPop.offsetHeight;
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+    let top = r.bottom + 4;
+    if (top + h > window.innerHeight - 8 && r.top - h - 4 > 8) top = r.top - h - 4;
+    else if (top + h > window.innerHeight - 8) top = Math.max(8, window.innerHeight - h - 8);
+    accPop.style.left = left + 'px';
+    accPop.style.top = top + 'px';
+  }
+
+  function toggleAccPop(td) {
+    if (accAnchor === td && accPop) { closeAccPop(); return; }
+    closeAccPop();
+    const list = td.querySelector('.src-acc-list');
+    if (!list) return;
+    const pop = document.createElement('div');
+    pop.className = 'src-acc-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', '账号与积分');
+    // 克隆已经转义并渲染好的账号内容，不重新拼 HTML，也不另写积分口径。
+    const body = list.cloneNode(true);
+    body.classList.remove('src-clamp', 'src-acc-list');
+    body.classList.add('src-acc-pop-list');
+    pop.appendChild(body);
+    document.body.appendChild(pop);
+    accPop = pop;
+    accAnchor = td;
+    td.classList.add('acc-pop-open');
+    td.setAttribute('aria-expanded', 'true');
+    positionAccPop();
+  }
+
+  // 全局只注册一次：点外部 / Esc / 滚动或缩放时关闭。
+  // 浮层内部自己的滚动不能当成页面滚动，否则账号多到出现滚动条时会立刻关掉。
+  document.addEventListener('pointerdown', e => {
+    if (!accPop) return;
+    if (accPop.contains(e.target) || (accAnchor && accAnchor.contains(e.target))) return;
+    closeAccPop();
+  }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAccPop(); });
+  window.addEventListener('resize', closeAccPop);
+  window.addEventListener('scroll', e => {
+    if (accPop && e.target instanceof Node && accPop.contains(e.target)) return;
+    closeAccPop();
+  }, true);
 
   /**
    * 绑定当前渲染出来的所有行内交互
@@ -29,13 +93,13 @@ window.AdminSourcesActions = (() => {
   function bind(view, srcs, reload) {
     const { apiErr } = AdminCommon;
     const find = id => srcs.find(x => String(x.id) === String(id));
+    closeAccPop();
 
     // ---------- 单行截断格：点一下就地展开，再点收起（2026-12-11） ----------
-    // 为什么统一用 .src-fold 而不是旧的 .cell-fold：后者在
-    // admin-layout-forms.css 里写死 28px 高、190px 宽，不跟字号缩放。
-    // 展开只影响这一格（CSS 里 td.is-open），不会把整行其它格一起撑高。
+    // 账号格例外：它开的是自动加宽浮层（见 toggleAccPop），不是把整行撑高。
     view.querySelectorAll('.src-fold').forEach(td => {
       const toggle = () => {
+        if (td.classList.contains('src-acc-toggle')) { toggleAccPop(td); return; }
         const open = td.classList.toggle('is-open');
         td.setAttribute('aria-expanded', open ? 'true' : 'false');
       };
@@ -153,5 +217,5 @@ window.AdminSourcesActions = (() => {
     }
   }
 
-  return { bind };
+  return { bind, closeAccPop };
 })();

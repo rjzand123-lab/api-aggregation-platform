@@ -101,11 +101,49 @@
   word-break: break-word;
 }
 
-/* ---------- 账号格：默认一行，展开后每账号一行 ---------- */
-.src-acc-item { white-space: nowrap; }
+/* ---------- 账号格：默认一行；点开是自动加宽的浮层 ---------- */
+/* 名字与积分分成两段：名字可截断，积分 flex:none 永远完整可见。
+   这样备注名再长，也不会把该账号自己的积分挤出视野。 */
+.src-acc-item {
+  display: inline-flex;
+  align-items: center;
+  gap: .35em;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.src-acc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.src-acc-credit { flex: none; white-space: nowrap; }
 .src-acc-item + .src-acc-item::before { content: " · "; color: var(--ink-faint); }
-.src-table td.is-open .src-acc-item { display: block; }
-.src-table td.is-open .src-acc-item + .src-acc-item::before { content: ""; }
+
+/* 浮层挂到 body，避免被表格滚动容器裁切；坐标由 JS 按账号格定位。
+   width:max-content 让宽度随最长账号自动增长，max-width 只在屏幕不够时兜底。 */
+.src-acc-pop {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  max-height: min(60vh, 520px);
+  overflow: auto;
+  padding: calc(var(--fs-1, 12px) * .55);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--fs-1, 12px) * .7);
+  box-shadow: var(--shadow-lg, 0 12px 32px rgba(0,0,0,.18));
+  font-size: var(--fs-1, 12px);
+  line-height: 1.5;
+}
+.src-acc-pop-list { display: flex; flex-direction: column; gap: calc(var(--fs-1, 12px) * .3); }
+.src-acc-pop .src-acc-item {
+  display: flex;
+  width: 100%;
+  gap: calc(var(--fs-1, 12px) * .8);
+}
+.src-acc-pop .src-acc-item + .src-acc-item::before { content: none; }
 
 /* ---------- 操作列：默认「编辑 + 更多」，展开后全部按钮 ---------- */
 /* 按钮不换行会撑宽，换行会撑高。默认只露两个（高频的编辑 + 更多），
