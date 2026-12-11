@@ -75,7 +75,7 @@ func (s *Server) resolveKeyCreatePerms(uid, level int, body map[string]any) (int
 	// 反正我们有倍率在那儿」。反代渠道既然等同最高档，能否使用它就应当由
 	// **档位勾选 + 跨档倍率**决定，而不是再额外要求 level>=3：
 	//
-	//	勾了最高档（bit3）→ 可调反代渠道，按 ×2.0 计费
+	//	勾了最高档（bit3）→ 可调反代渠道，按 ×1.24 计费
 	//	没勾最高档        → 调不到反代渠道
 	//
 	// 因此这里删掉了原先的 `if isRelay && !UserRelayAllowed(uid) → 拒绝`。

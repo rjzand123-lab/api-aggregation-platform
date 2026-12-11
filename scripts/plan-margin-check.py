@@ -1,50 +1,41 @@
 #!/usr/bin/env python3
-"""额度包定价三约束验证器（2026-12-11 定稿）。
+"""额度包定价三约束验证器（2026-12-11 定稿，同日修正口径）。
 
-## 这个脚本回答什么
+## 三条约束
 
-给定在售额度包与官方价格，逐包验证三条商业约束是否成立：
+    约束1  同等金额：套餐 token > 我们按量付费 token > 官方 token
+    约束2  一半额度走官方时，成本 < 售价
+    约束3  全部走官方时成本 < 售价（仅记录，不阻塞）
 
-    约束1  套餐单价 < 我们按量付费单价 < 官方单价
-    约束2  一半额度走官方时，成本 < 售价（初级档豁免，见下）
-    约束3  全部额度走官方时，成本 < 售价（仅记录，不阻塞）
+## 口径纪律（2026-12-11 踩过的坑，务必遵守）
 
-## 为什么必须写进脚本而不是靠人算
+**三者比价必须用同一个命中结构。** 套餐、按量、官方是同一笔钱的三个
+去处，只有在相同结构下比较才有意义。曾经用 97% 算按量、92% 算套餐，
+得出「高级/最高比按量贵 60%」的假结论，差点把整个定价体系推倒。
 
-这三条约束**方向相反**：想让「一半走官方也赚」要把 R 调大（套餐贵、
-给得少），想让「比按量便宜」要把 R 调小（套餐便宜、给得多）。
-两者同时成立的区间是：
+- 标定结构 CAL = 92/7/1：决定套餐给多少 token（历史定价基准）
+- 比价结构 = 用户在对比按钮里选的结构；本脚本默认 97/2.5/0.5
+- 成本承诺线 = 97% 命中 / 0.6% 输出（用户可选的最坏输出率）
 
-    官方成本 / (2 × 按量单价)  <  R  <  1
+## 约束2 的 R 下界怎么来的
 
-用 92/7/1 口径代入是 `0.625 < R < 1`——只有最高档能待在里面。
-初级档 R=0.2444 远低于下界，所以初级**必然**不满足约束2。
+设套餐单价 P、官方单价 O：
 
-这不是 bug，是定价结构决定的。所以初级档按「豁免」处理，前提是
-**初级包不得路由到官方源**（初级全是免费上游）。任何试图「让初级也
-满足约束2」的改动都会把它的额度砍掉 60% 以上，并压扁四档梯度。
+    一半走官方成本 = (Q/2)×O/1e6，而 Q = 售价×1e6/P
+    要 < 售价  ⇔  O/(2P) < 1  ⇔  P > O/2
 
-## 两个口径别混（易错点）
+又 P = B×R，B 是按量单价（=官方价×0.8），所以 R > O/(2B)。
 
-    B100 = 0.20561     标定基准，来自官方 92/7/1 结构 × 0.8
-    OFF92 = 0.257009   官方 92/7/1 加权单价
-    PAYG92 = OFF92×0.8 = 0.205607   我们按量付费单价
+97% 命中 / 0.6% 输出时 R 下界约 0.33。四档 R =
+0.400 / 0.410 / 0.466 / 0.477，全部在界内，并在 97/2.5/0.5 下
+只比按量多约 25/22/8/5%（全峰）与 8/6/8/5%（均衡），利润优先。
 
-注意 B100 与 PAYG92 在数值上相等（差 1.2e-5 的取整误差）。这不是巧合：
-**套餐基准就是按量付费价**。所以「套餐单价 = 按量单价 × R」，R<1 即便宜，
-约束1 天然成立。
+用法：
+    python3 scripts/plan-margin-check.py
+    python3 scripts/plan-margin-check.py --price 10
+    python3 scripts/plan-margin-check.py --json
 
-成本侧用 **97/2.5/0.5** 口径（实测命中率），因为要算的是「用户真实跑起来
-我们付多少钱」，不是「按标定结构假设付多少钱」。两个口径混用会得出
-「套餐比按量贵 60%」这种自相矛盾的结论——2026-12-11 踩过这个坑。
-
-## 用法
-
-    python3 scripts/plan-margin-check.py              # 查真实库
-    python3 scripts/plan-margin-check.py --json       # 机器可读
-    python3 scripts/plan-margin-check.py --price 10   # 只验证 10 元档
-
-退出码：全部满足（含豁免）→ 0；有未豁免项失败 → 1。
+退出码 0 = 全部通过；1 = 有未豁免项失败。
 """
 import argparse
 import json
@@ -54,29 +45,38 @@ from decimal import Decimal as D, ROUND_HALF_UP, getcontext
 
 getcontext().prec = 30
 
-# ---------------------------------------------------------------- 价格常量
-# 官方美元峰价（USD / 百万 token）。谷价 = 峰价一半（DeepSeek 定价规则）。
-FX = D('6.6721')                       # 后台汇率（与 price_rules 换算同源）
+FX = D('6.6721')
 USD = {'hit': D('0.006'), 'miss': D('0.30'), 'out': D('1.20')}
 OFF_PEAK = {k: v * FX for k, v in USD.items()}
 OFF_OFF = {k: v / 2 for k, v in OFF_PEAK.items()}
 
 # 标定结构（套餐额度按它算，92/7/1）
 CAL = (D('0.92'), D('0.07'), D('0.01'))
-# 实测结构（成本按它算，97/2.5/0.5）
-REAL = (D('0.97'), D('0.025'), D('0.005'))
+# 默认比价/成本结构（97/2.5/0.5）
+CMP = (D('0.97'), D('0.025'), D('0.005'))
+# 承诺线最坏结构：97% 命中 + 输出取允许上限 0.6%，其余算未命中
+PROMISE = (D('0.97'), D('0.024'), D('0.006'))
 
-# 标定基准（元/百万 token）。与 internal/app/planbaseunit.go 逐字一致。
-B100 = D('0.20561')      # 全峰版，四档共用
-B_BAL_HI = D('0.15416')  # 均衡版 高级/最高
-B_BAL_LO = D('0.17879')  # 均衡版 初级/中级
-
-# 档位系数（与 internal/app/planmultiplier_tier.go 逐字一致）
-R = {1: D('0.24444444'), 2: D('0.37555556'), 4: D('0.56888889'), 8: D('0.8')}
+B100 = D('0.20561')
+B_BAL_HI = D('0.15416')
+B_BAL_LO = D('0.17879')
+R = {1: D('0.400'), 2: D('0.410'), 4: D('0.466'), 8: D('0.477')}
 TIER = {1: '初级', 2: '中级', 4: '高级', 8: '最高'}
+# 商品 mask → 实际源档位（api_sources.tier）。跨档倍数按后者计算。
+TIER_INDEX = {1: 0, 2: 1, 4: 2, 8: 3}
 
-# 约束2 的豁免档位：初级。理由见文件头。
-EXEMPT_HALF = {1}
+
+def load_cross_factors():
+    """从唯一计费来源读取跨档倍率，避免脚本另写一份后悄悄漂移。"""
+    import re
+    text = open('internal/app/crosstier.go', encoding='utf-8').read()
+    m = re.search(r'var crossTierFactors = \[\]float64\{([^}]*)\}', text)
+    if not m:
+        raise RuntimeError('无法从 crosstier.go 读取 crossTierFactors')
+    return [D(x.strip()) for x in m.group(1).split(',') if x.strip()]
+
+
+CROSS = load_cross_factors()
 
 
 def weighted(price, mix):
@@ -84,36 +84,26 @@ def weighted(price, mix):
     return h * price['hit'] + m * price['miss'] + o * price['out']
 
 
-OFF92 = weighted(OFF_PEAK, CAL)       # 官方单价（92/7/1）
-PAYG92 = OFF92 * D('0.8')             # 我们按量付费单价
-OFF97 = weighted(OFF_PEAK, CAL)       # 占位，下面按 REAL 重算
-OFF97 = weighted(OFF_PEAK, REAL)
-OFF97_OFF = weighted(OFF_OFF, REAL)   # 全谷价成本（均衡版用）
+O_CAL = weighted(OFF_PEAK, CAL)
+PAYG_CAL = O_CAL * D('0.8')          # 按量单价（标定口径，≈B100）
+O_CMP = weighted(OFF_PEAK, CMP)      # 官方单价（比价口径）
+PAYG_CMP = O_CMP * D('0.8')         # 按量单价（比价口径）
+O_PROMISE = weighted(OFF_PEAK, PROMISE)
 
 
-def cost_unit(kind, half_peak=True):
-    """每百万 token 的官方成本。
-
-    kind='100' 全峰包：按峰价（最坏情况，用户全在高峰跑）
-    kind='bal' 均衡版：峰谷各半（峰时用量受 50% 上限约束）
-    half_peak 保留给未来「一半峰一半谷」的其它组合，当前不参与判断。
-    """
-    return OFF97 if kind == '100' else (OFF97 + OFF97_OFF) / 2
-
-
-def base_of(kind, mask):
+def cost_unit(kind):
+    """每百万 token 官方成本。全峰按峰价；均衡按峰谷各半。"""
     if kind == '100':
-        return B100
-    return B_BAL_LO if mask in (1, 2) else B_BAL_HI
+        return O_PROMISE
+    return (O_PROMISE + weighted(OFF_OFF, PROMISE)) / 2
 
 
 def load_packs(price_filter=None):
-    """从生产库读在售额度包。连不上返回空列表（调用方报错退出）。"""
     sql = ("SELECT id,name,price_fen,token_limit,tier_mask,"
            "CASE WHEN remark LIKE '%峰谷各半版%' THEN 'bal' ELSE '100' END "
            "FROM products WHERE kind='quota' AND enabled=1 AND price_fen>0")
     if price_filter:
-        sql += " AND price_fen=%d" % int(price_filter * 100)
+        sql += " AND price_fen=%d" % int(round(price_filter * 100))
     sql += " ORDER BY tier_mask,6,price_fen"
     try:
         out = subprocess.run(
@@ -133,90 +123,109 @@ def load_packs(price_filter=None):
     return rows
 
 
-def check(pack):
-    """验证单个包，返回结论字典。"""
+def check_pack(pack):
     A = D(pack['price_fen']) / D('100')
     q = D(pack['q'])
-    unit = A / (q / D('1e6'))            # 套餐单价
-    cu = cost_unit(pack['kind'])
+    unit = A / (q / D('1e6'))
+    cu_all = cost_unit(pack['kind'])
 
-    # 约束1：套餐 < 按量 < 官方
-    c1 = unit < PAYG92 < OFF92
+    # 约束1：三者同结构、同时间口径比较。
+    # 套餐单价不能直接用 A/(q/1e6) 与 PAYG_CMP 比——q 是按 CAL 标定的，
+    # 换成 CMP 结构后同一批 token 的「官方价值」变了，但我们的售价没变。
+    # 正确的比较是：同一笔钱 A，各自能买多少 token。
+    #
+    # 均衡版的「同口径」是峰谷各半：套餐按这个基准给额度，按量与官方
+    # 也必须用 (峰价 + 谷价) / 2。此前这里漏了切换，把均衡版按量量
+    # 按全峰计算，导致 q_payg 被低估、套餐优势被虚增。
+    if pack['kind'] == '100':
+        payg_cmp, official_cmp = PAYG_CMP, O_CMP
+    else:
+        payg_cmp = (PAYG_CMP + O_CMP * D('0.8') / 2) / 2
+        official_cmp = (O_CMP + weighted(OFF_OFF, CMP)) / 2
+    q_pack = q
+    q_payg = A * D('1e6') / payg_cmp
+    q_official = A * D('1e6') / official_cmp
+    c1 = q_pack > q_payg > q_official
+    # 最低等级买家跨到该商品档位时，取该档可能遇到的最大跨档倍数。
+    # 现在 1/2/3 档均为 1.24；不能只验证同档标准价而漏掉真实跨档账单。
+    ti = TIER_INDEX.get(pack['mask'], 0)
+    cross = max(CROSS[1:ti + 1]) if ti > 0 else D('1')
+    q_payg_cross = q_payg / cross
+    c1_cross = q_pack > q_payg_cross > q_official
 
-    # 约束2：一半额度走官方，成本 < 售价
-    z1 = (q / 2 / D('1e6')) * cu
+    # 约束2：一半 q 走官方（承诺线成本）。按最保守情形：这一半全部
+    # 发生在高峰。均衡版的峰时上限正好是 q/2，因此这种情形物理上可达，
+    # 不能用峰谷各半价把它低估。
+    z1 = (q / 2 / D('1e6')) * O_PROMISE
     c2 = z1 < A
 
-    # 约束3：全部走官方，成本 < 售价（仅记录）
-    z2 = (q / D('1e6')) * cu
+    # 约束3：全部 q 走官方。全峰版全部按峰价；均衡版最多 q/2 在峰时，
+    # 其余 q/2 只能按谷时，因此用峰谷各半成本。
+    z2 = (q / D('1e6')) * cu_all
     c3 = z2 < A
-
-    # 约束2 的豁免
-    exempt = pack['mask'] in EXEMPT_HALF and pack['kind'] == '100'
-    if pack['kind'] == 'bal' and pack['mask'] in EXEMPT_HALF:
-        exempt = True
 
     return dict(
         id=pack['id'], name=pack['name'], tier=TIER.get(pack['mask'], '?'),
         kind='100%高峰' if pack['kind'] == '100' else '均衡版',
-        A=str(A), q=int(q), unit=str(unit.quantize(D('0.0001'))),
-        payg_unit=str(PAYG92.quantize(D('0.0001'))),
-        off_unit=str(OFF92.quantize(D('0.0001'))),
+        A=str(A), q=int(q),
+        q_payg=int(q_payg.to_integral_value(rounding=ROUND_HALF_UP)),
+        q_payg_cross=int(q_payg_cross.to_integral_value(rounding=ROUND_HALF_UP)),
+        cross=str(cross),
+        q_official=int(q_official.to_integral_value(rounding=ROUND_HALF_UP)),
         z1=str(z1.quantize(D('0.01'))), z2=str(z2.quantize(D('0.01'))),
-        c1=c1, c2=c2, c3=c3, exempt=exempt,
-        pass_all=c1 and (c2 or exempt),
+        c1=c1, c1_cross=c1_cross, c2=c2, c3=c3,
+        pass_all=c1 and c1_cross and c2,
     )
 
 
 def main():
     ap = argparse.ArgumentParser(description='额度包定价三约束验证')
-    ap.add_argument('--json', action='store_true', help='输出 JSON')
+    ap.add_argument('--json', action='store_true')
     ap.add_argument('--price', type=float, help='只验证该价位（元）')
     args = ap.parse_args()
 
     packs = load_packs(args.price)
     if not packs:
-        print('没有读到在售额度包（检查数据库连接或 --price 过滤）',
-              file=sys.stderr)
+        print('没有读到在售额度包', file=sys.stderr)
         return 2
-
-    results = [check(p) for p in packs]
+    results = [check_pack(p) for p in packs]
 
     if args.json:
         print(json.dumps(dict(
-            prices=dict(off92=str(OFF92), payg=str(PAYG92), off97=str(OFF97)),
-            packs=results), ensure_ascii=False, indent=2))
+            cal=dict(official=str(O_CAL), payg=str(PAYG_CAL)),
+            cmp=dict(official=str(O_CMP), payg=str(PAYG_CMP)),
+            promise=str(O_PROMISE), packs=results),
+            ensure_ascii=False, indent=2))
     else:
-        print(f'官方单价 {OFF92:.6f} | 我们按量 {PAYG92:.6f} | '
-              f'实测成本单价 {OFF97:.6f}（97/2.5/0.5）')
+        print(f'标定 92/7/1：官方 {O_CAL:.6f} / 按量 {PAYG_CAL:.6f}')
+        print(f'比价 97/2.5/0.5：官方 {O_CMP:.6f} / 按量 {PAYG_CMP:.6f}')
+        print(f'成本承诺线 97/2.4/0.6：{O_PROMISE:.6f}')
         print()
-        hdr = ('{:<8}{:<5}{:<24}{:>8}{:>9}{:>10}{:>10}'
-               '{:>10}{:>12}').format(
-            '包类型', '档', '预设包', '售价', '套餐单价', 'z1(半官方)',
-            'z2(全官方)', '约束1', '约束2')
-        print(hdr)
+        print('{:<8}{:<5}{:<22}{:>7}{:>12}{:>12}{:>9}{:>9}{:>7}{:>7}'.format(
+            '包类型', '档', '预设包', '售价', '套餐量', '按量量', 'z1半官方',
+            'z2全官方', '约束1', '约束2'))
         for r in results:
-            c2 = '✅' if r['c2'] else ('豁免' if r['exempt'] else '❌')
-            print(('{:<8}{:<5}{:<24}{:>8}{:>9}{:>10}{:>10}'
-                   '{:>10}{:>12}').format(
-                r['kind'], r['tier'], r['name'][:22], r['A'], r['unit'],
-                r['z1'], r['z2'], '✅' if r['c1'] else '❌', c2))
+            print('{:<8}{:<5}{:<22}{:>7}{:>12,}{:>12,}{:>9}{:>9}{:>7}{:>7}'.format(
+                r['kind'], r['tier'], r['name'][:20], r['A'], r['q'],
+                r['q_payg'], r['z1'], r['z2'],
+                '✅' if r['c1'] else '❌', '✅' if r['c2'] else '❌'))
         bad = [r for r in results if not r['pass_all']]
         print()
         if bad:
-            print(f'❌ {len(bad)} 个包未通过（未豁免项）：')
+            print(f'❌ {len(bad)} 个包未通过：')
             for r in bad:
                 why = []
                 if not r['c1']:
-                    why.append('约束1 套餐不比按量便宜')
-                if not r['c2'] and not r['exempt']:
-                    why.append('约束2 一半官方仍亏')
+                    why.append(f"套餐量 {r['q']:,} ≤ 同档按量 {r['q_payg']:,}")
+                if not r['c1_cross']:
+                    why.append(f"跨档×{r['cross']} 时关系不成立，按量 {r['q_payg_cross']:,}")
+                if not r['c2']:
+                    why.append(f"一半官方成本 {r['z1']} ≥ 售价 {r['A']}")
                 print(f"   - {r['name']}：{'；'.join(why)}")
         else:
-            print(f'✅ 全部 {len(results)} 个包通过（初级档约束2 按豁免计）')
-        print()
-        print(f"约束3（全走官方）通过 {sum(1 for r in results if r['c3'])}"
-              f'/{len(results)} 个——仅记录，不阻塞')
+            print(f'✅ 全部 {len(results)} 个包通过约束1（含最低等级跨档）+约束2')
+        print(f"约束3（全官方）通过 {sum(1 for r in results if r['c3'])}"
+              f'/{len(results)}（仅记录）')
 
     return 0 if all(r['pass_all'] for r in results) else 1
 

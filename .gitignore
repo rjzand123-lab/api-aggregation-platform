@@ -96,6 +96,9 @@
 !internal/app/usergrant/store_consume_parts_edge_test.go
 !internal/app/usergrant/parts_test_setup_test.go
 !internal/app/planmultiplier_test.go
+# 跨档倍率直接乘在余额扣费上；2026-12-11 起还必须锁住「0.8×倍率<1」，
+# 否则为了利润把倍率调过 1.25，会让本站按量价高于官方、约束1 悄悄失效。
+!internal/app/crosstier_test.go
 # 合计池跨模型扣减：锚模型必须 1:1、贵模型必须多扣。
 # 这两条盯的是 2026-12-07 修掉的「贵模型白送」缺陷，属资损级，必须常驻。
 !internal/app/planbilled_test.go

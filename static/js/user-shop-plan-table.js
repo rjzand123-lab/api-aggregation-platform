@@ -134,7 +134,9 @@ window.ShopPlanTable = (() => {
       // 有一处算错了——而解释「这其实是同一件事」的成本远高于统一口径。
       //
       // 所以这里也用单价比：省 = 1 - 包单价 ÷ 按量单价。
-      const save = Math.round((1 - c.unit / c.paygUnit) * 100);
+      // 与后端卡片同为「向零取整」：4.9% 显示 4%，不能这里四舍五入成 5%。
+      const rawSave = (1 - c.unit / c.paygUnit) * 100;
+      const save = rawSave >= 0 ? Math.floor(rawSave) : Math.ceil(rawSave);
       const tag = save >= 0
         ? '<span class="pn-badge pn-good">省 ' + save + '%</span>'
         : '<span class="pn-badge pn-warn">贵 ' + Math.abs(save) + '%</span>';
@@ -165,7 +167,10 @@ window.ShopPlanTable = (() => {
       + '输入（含缓存命中）与输出都按实际 token 全额计，同量纲才可比。'
       + '按量一侧用<b>本站按量价</b>（不是官方原价）：你实际能选的只有'
       + '「买包」和「在本站按量付」，对照就在这两者之间做。'
-      + '本站按量价已含档位差异，包与它同档对比才公平。</p>'
+      + '本站按量价已含档位差异，包与它同档对比才公平。'
+      + '本表统一按 <b>97% 缓存命中、2.5% 未命中、0.5% 输出</b>计算；'
+      + '全峰版按高峰价，均衡版按峰谷各半。'
+      + '点商品卡上的「对比」可以自己改命中率。</p>'
       + '<p class="pn-dim">「省 X%」= 同样的 token 数，买包比按量付少花 X%。'
       + '档位越高省得越少——因为高档包的单价更接近按量价，'
       + '它卖的是更好的渠道和更宽的限速，不是更便宜的量。</p>';

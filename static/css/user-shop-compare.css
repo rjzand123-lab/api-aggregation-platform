@@ -1,0 +1,182 @@
+/* ============================================================
+   额度包对比按钮与弹窗（2026-12-11）
+   沿用购买页现有颜色变量；弹窗结构由 common-modal.js 统一重组。
+   ============================================================ */
+
+.shop-compare {
+  width: 100%;
+  min-height: 40px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line, #d8dde5);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink, #1a1a1a);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shop-compare:hover { background: var(--hover, #f5f7fa); }
+.shop-compare:focus-visible {
+  outline: 2px solid var(--focus-ring, #2563eb);
+  outline-offset: 2px;
+}
+
+.modal.cmp-modal { max-width: 760px; }
+.cmp-modal .modal-sub { line-height: 1.6; }
+
+.cmp-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 16px 0 20px;
+}
+
+.cmp-inputs label {
+  display: block;
+  color: var(--ink-2, #555);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cmp-inputs small {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink-3, #777);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.cmp-input {
+  display: flex;
+  align-items: center;
+  margin-top: 8px;
+  border: 1px solid var(--line, #d8dde5);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  overflow: hidden;
+}
+
+.cmp-input:focus-within {
+  border-color: var(--focus-ring, #2563eb);
+  box-shadow: 0 0 0 3px var(--hover, #eef4ff);
+}
+
+.cmp-input input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ink, #1a1a1a);
+  font: inherit;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp-input input:focus-visible { outline: none; }
+.cmp-input input[readonly] { color: var(--ink-2, #555); }
+.cmp-input span { padding-right: 12px; color: var(--ink-2, #555); }
+
+.cmp-results {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--hover, #f7f8fa);
+}
+
+.cmp-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--ink-2, #555);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.cmp-row b {
+  color: var(--ink, #1a1a1a);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cmp-row.cmp-primary b { font-size: 18px; }
+
+.cmp-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 16px 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cmp-ok { color: var(--green-text, #16794c); }
+.cmp-bad { color: var(--red-text, #b42318); }
+
+.cmp-order,
+.cmp-note,
+.cmp-warn {
+  color: var(--ink-2, #555);
+  font-size: 12px;
+  line-height: 1.75;
+}
+
+.cmp-note {
+  padding: 12px;
+  border-left: 3px solid var(--line, #d8dde5);
+  background: var(--hover, #f7f8fa);
+}
+
+.cmp-error {
+  padding: 12px;
+  color: var(--red-text, #b42318);
+  background: var(--red-bg, #fff3f1);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.cmp-details {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, #e5e7eb);
+  color: var(--ink-2, #555);
+  font-size: 12px;
+  line-height: 1.75;
+}
+
+.cmp-details summary {
+  color: var(--ink, #1a1a1a);
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.cmp-details p { margin: 10px 0; }
+
+.cmp-formula {
+  padding: 12px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--hover, #f7f8fa);
+  color: var(--ink, #1a1a1a);
+  font: 12px/1.8 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+}
+
+.cmp-actions { margin-top: 16px; }
+.cmp-actions .btn { min-height: 44px; }
+
+@media (max-width: 640px) {
+  .cmp-inputs { grid-template-columns: 1fr; gap: 12px; }
+  .cmp-row { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .cmp-row b { text-align: left; }
+  .cmp-modal .modal-actions .btn { flex: 1 1 auto; }
+}

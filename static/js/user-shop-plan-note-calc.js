@@ -58,7 +58,7 @@ window.ShopPlanNoteCalc = (() => {
         + '）按真实时段占比加权：高峰占 ' + sharePct + '%，空闲占 '
         + restPct + '%。</p>';
     }
-    out += '<p>另假设缓存命中率 ' + hitPct + '%、输出占输入 '
+    out += '<p>另假设（三项均占全部 token，合计 100%）缓存命中率 ' + hitPct + '%、输出占全部 token '
       + (b.outRatio * 100).toFixed(2) + '%。</p>';
     out += '<pre class="pn-calc">每百万原始 token 成本\n'
       + '  = 未命中输入 ' + missPct + '% × ' + avg.input.toFixed(2)

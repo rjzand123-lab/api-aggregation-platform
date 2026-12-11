@@ -62,17 +62,17 @@ P.setBasis({
   // 均衡版两档基准（2026-12-08 自定义也能选版本）：与 app.PlanBaseUnitByVersion 同值
   plan_base_unit_balanced: 0.15416,
   plan_base_unit_balanced_lite: 0.17879,
-  // 2026-12-10：R = 0.8 × C/1.8，四档全部 < 1，
-  // 于是「套餐价永远 ≤ 按量付费 × 0.8」——与 app.planTierMultiplier 逐字一致。
-  tier_multiplier: { 1: 0.24444444, 2: 0.37555556, 4: 0.56888889, 8: 0.8 },
+  // 2026-12-11：利润优先定稿 R = 0.400 / 0.410 / 0.466 / 0.477，
+  // 四档均 < 1；与 app.planTierMultiplier 逐字一致。
+  tier_multiplier: { 1: 0.400, 2: 0.410, 4: 0.466, 8: 0.477 },
 });
 
 // 用户档位 0（初级）、跨档倍率表（与 app.crossTierFactors 同值）
 const EST = {
   user_tier: 0,
   cross_tier: [
-    { span: 0, factor: 1.0 }, { span: 1, factor: 1.3 },
-    { span: 2, factor: 1.6 }, { span: 3, factor: 2.0 },
+    { span: 0, factor: 1.0 }, { span: 1, factor: 1.24 },
+    { span: 2, factor: 1.24 }, { span: 3, factor: 1.24 },
   ],
   custom_min_fen: 100,
   custom_max_fen: 5000000,
@@ -86,10 +86,10 @@ ok(!!ctx, '换算上下文应可用');
 // 所以按「该档的实际标价」比对，而不是一律 10 元。
 // 额度 = 售价 ÷ (基准 × 包倍率)，与后端逐字同式。
 const SHELF = [
-  [1, 980, 194985214],   // 初级包·9.80元
-  [2, 1274, 164987484],  // 中级包·12.74元
-  [4, 1568, 134052332],  // 高级包·15.68元
-  [8, 1960, 119157629],  // 最高包·19.60元
+  [1, 980, 119157629],   // 初级包·9.80元
+  [2, 1274, 151126748],  // 中级包·12.74元
+  [4, 1568, 163649962],  // 高级包·15.68元
+  [8, 1960, 199845079],  // 最高包·19.60元
 ];
 SHELF.forEach(function (x) {
   const mask = x[0], fen = x[1], want = x[2];
@@ -152,10 +152,10 @@ function sameTierCtx(tier) {
   return C.context(Object.assign({}, EST, { user_tier: tier }));
 }
 // 2026-12-08：四档卖不同价，期望值按各档实际标价（980/1274/1568/1960 分）。
-eq(C.tokensOfPay(sameTierCtx(0), 980, 1, true), 224234632, '初级均衡版 9.80 元');
-eq(C.tokensOfPay(sameTierCtx(1), 1274, 2, true), 189736990, '中级均衡版 12.74 元');
-eq(C.tokensOfPay(sameTierCtx(2), 1568, 4, true), 178791515, '高级均衡版 15.68 元');
-eq(C.tokensOfPay(sameTierCtx(3), 1960, 8, true), 158925791, '最高均衡版 19.60 元');
+eq(C.tokensOfPay(sameTierCtx(0), 980, 1, true), 137032272, '初级均衡版 9.80 元');
+eq(C.tokensOfPay(sameTierCtx(1), 1274, 2, true), 173797029, '中级均衡版 12.74 元');
+eq(C.tokensOfPay(sameTierCtx(2), 1568, 4, true), 218267181, '高级均衡版 15.68 元');
+eq(C.tokensOfPay(sameTierCtx(3), 1960, 8, true), 266542208, '最高均衡版 19.60 元');
 
 // 均衡版必须比标准版给得多，否则版本开关没有意义
 [1, 2, 4, 8].forEach(m => {

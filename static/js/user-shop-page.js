@@ -97,6 +97,15 @@
   // 曾写成每次 render 都 addEventListener，刷新三次后点一下会弹三个窗口。
   // 具体流程在 user-shop-buy.js（选支付方式 → 建单 → 弹支付窗）。
   view.addEventListener('click', function (ev) {
+    // 对比按钮与购买按钮是两条独立流程：先识别对比，找不到商品时再
+    // 交给购买处理。不能用 [data-buy] 的同一套选择器，否则会误弹支付窗。
+    const cmpBtn = ev.target.closest('[data-compare]');
+    if (cmpBtn && window.ShopCompare) {
+      const id = +cmpBtn.dataset.compare;
+      const product = allItems.find(x => +x.id === id);
+      if (product) window.ShopCompare.open(product);
+      return;
+    }
     if (!window.ShopBuy) return; // 模块缺失（旧缓存）时不报错，只是点不动
     window.ShopBuy.handleClick(ev, load);
   });

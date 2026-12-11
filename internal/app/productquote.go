@@ -73,6 +73,9 @@ func PlanEstimateCacheHit() float64 { return planEstimateCacheHit }
 // 对用户没有意义，而多一次查询会让商品页变慢。
 const planEstimateOutputRatio = 0.01
 
+// PlanEstimateOutputRatio 估算输出占比（导出给对比页说明标定口径）。
+func PlanEstimateOutputRatio() float64 { return planEstimateOutputRatio }
+
 // planMissRatio 未命中输入在原始用量里的占比 —— 全仓唯一实现
 //
 // ## 为什么必须单独成函数（2026-12-07 审查 #2/#12）

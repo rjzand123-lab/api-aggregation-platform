@@ -5,6 +5,8 @@
 // 两者的失败面不同——前者算错是展示失真，后者算错是对比结论整个反过来。
 package app
 
+import "strings"
+
 // PayAsYouGoUnitPrice 按量付费的等效单价（元 / 百万计费 token）
 //
 // 回答「我不买包、用余额调这一档，每百万计费 token 要花多少钱」。
@@ -15,15 +17,15 @@ package app
 // 因为成本是平台自己的支出，而用户按量付费看到的是 price_rules 的挂牌价。
 // 拿成本价冒充挂牌价，对比结论会整个反过来，而这条结论正是本页存在的理由。
 //
-// 所以这里读**该档位代表模型的挂牌费率**（price_rules 的 input/cached/output），
-// 按估算命中率折算成「元/百万计费 token」——与用户实际被扣的算术同一套。
+// 所以这里读**该档位 DeepSeek 同族代表模型的挂牌费率**，按估算命中率
+// 折算成「元/百万计费 token」——与用户实际被扣的算术同一套。
 //
-// ## 为什么取「最贵」而不是逐模型算
+// ## 为什么只取 DeepSeek 同族
 //
-// 一个档位下可能挂多个模型、多个价（实测初级档从 0.8/0.23/2.8 到
-// 2.0/0.04/8.0，差 2.3 倍）。逐模型算要输出一张矩阵，用户看不懂，
-// 而商品页只需要回答「这一档大概多少钱」。取最贵的作为代表，方向安全：
-// 对用户展示「按量付费要花这么多」，宁可高估他的成本。
+// 一个档位下可能挂多个品牌。GLM 等模型与 DeepSeek 官方刊例价不是同一
+// 商品，直接比较会得出错误的「我们比官方贵/便宜」。若同族有多个别名，
+// 取峰价折算后最高的一条，避免低估按量支出；一个同族规则都没有时返回 0，
+// 前端不显示对比，不拿别的品牌凑数。
 func (a *App) PayAsYouGoUnitPrice(productTier, userTier int) float64 {
 	if productTier < 0 || productTier > TierMax || a == nil {
 		return 0
@@ -48,31 +50,13 @@ func (a *App) PayAsYouGoUnitPrice(productTier, userTier int) float64 {
 // 读不到（该档位没有启用源）返回 0，调用方据此不展示对比——
 // 编一个数字出来比不显示更糟。
 func (a *App) tierListUnitPrice(tier int) float64 {
-	if a == nil || a.DB == nil {
+	pr := a.tierPeakRule(tier)
+	if pr == nil {
 		return 0
 	}
-	// 该档位启用源上挂着的模型名（models 是 JSON 数组）
-	rows, err := a.DB.Query(
-		"SELECT models FROM api_sources WHERE status = 1 AND tier = ?", tier)
-	if err != nil {
-		return 0
-	}
-	best := 0.0
-	for _, row := range rows {
-		for _, model := range jsonStrings(strOf(row, "models")) {
-			// a.l1 可能为 nil（测试里手搓的 App、或还没初始化的实例）。
-			// BillingPrice 内部直接 a.l1.get 会空指针，所以这里不走它，
-			// 改调不依赖缓存的查询——报价是低频调用，不缓存也不慢。
-			pr := a.priceRuleNoCache(0, model)
-			if pr == nil {
-				continue
-			}
-			if unit := unitFromPriceRule(pr.Input, pr.Cached, pr.Output); unit > best {
-				best = unit
-			}
-		}
-	}
-	return best
+	// priceRuleNoCache 已按真实峰谷占比把 Input/Cached/Output 混合好；
+	// 这里取混合后的值，Peak* 字段仍保留给「全峰 / 峰谷各半」对比。
+	return unitFromPriceRule(pr.Input, pr.Cached, pr.Output)
 }
 
 // priceRuleNoCache 匹配费率但不碰 L1 缓存
@@ -120,31 +104,51 @@ func (a *App) priceRuleNoCache(sourceID int, model string) *PriceRule {
 // 取该档位每个模型峰价的计费单价，取最高（与 tierListUnitPrice 的
 // 「取最贵」一致：最贵的那个决定用户会不会觉得亏）。
 func (a *App) tierPeakUnitPrice(tier int) float64 {
-	if a == nil || a.DB == nil {
+	pr := a.tierPeakRule(tier)
+	if pr == nil {
 		return 0
+	}
+	return unitFromPriceRule(pr.PeakInput, pr.PeakCached, pr.PeakOutput)
+}
+
+// tierPeakRule 返回该档位按峰价折算后最贵的模型规则。
+//
+// 2026-12-11 从 tierPeakUnitPrice 抽出：对比弹窗需要三项原始费率，
+// 不能只要一个加权单价。选取规则保持不变，二者必须共用同一个候选，
+// 否则「卡片上的按量价」和「弹窗里的三项价格」会来自不同模型。
+func (a *App) tierPeakRule(tier int) *PriceRule {
+	if a == nil || a.DB == nil {
+		return nil
 	}
 	rows, err := a.DB.Query(
 		"SELECT models FROM api_sources WHERE status = 1 AND tier = ?", tier)
 	if err != nil {
-		return 0
+		return nil
 	}
 	best := 0.0
+	var bestRule *PriceRule
 	for _, row := range rows {
 		for _, model := range jsonStrings(strOf(row, "models")) {
+			// 只取 DeepSeek 同族。其它品牌（如 GLM）的价格不能直接与
+			// DeepSeek 官方刊例价比较；混进来取「最贵」会让对比失去
+			// 「同模型、同结构」的前提。
+			if !strings.Contains(strings.ToLower(model), "deepseek") {
+				continue
+			}
 			pr := a.priceRuleNoCache(0, model)
 			if pr == nil {
 				continue
 			}
-			// 有峰谷价就用峰价，没有则退回挂牌价（此时两者相同）
-			in, out, cache := pr.Input, pr.Output, pr.Cached
-			if pr.HasOffpeak {
-				in, out, cache = pr.PeakInput, pr.PeakOutput, pr.PeakCached
+			peakIn, peakCache, peakOut := pr.PeakInput, pr.PeakCached, pr.PeakOutput
+			if !pr.HasOffpeak {
+				// 未配谷价的规则，Peak* 可能未填充；此时 Input 等就是全天价。
+				peakIn, peakCache, peakOut = pr.Input, pr.Cached, pr.Output
 			}
-			if unit := unitFromPriceRule(in, cache, out); unit > best {
+			if unit := unitFromPriceRule(peakIn, peakCache, peakOut); unit > best {
 				best = unit
+				bestRule = pr
 			}
 		}
 	}
-	return best
+	return bestRule
 }
-

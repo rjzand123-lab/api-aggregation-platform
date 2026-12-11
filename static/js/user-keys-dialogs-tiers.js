@@ -23,7 +23,7 @@ const UserKeysDialogTiers = (() => {
     // 四个档位全部可勾（2026-11-27）：不再按等级裁剪。
     //
     // 新口径是「超出等级的档位按跨档倍率加价」（后端 crosstier.go：
-    // 跨 1 档 ×1.3 / 跨 2 档 ×1.6 / 跨 3 档 ×2.0），而不是「没权限不能勾」。
+    // 跨档统一 ×1.24），而不是「没权限不能勾」。
     // 反代渠道（tier=4）等同最高档，勾了「最高」即可调用。
     const allowed = KeyTiers.ALL_TIER_MASK;
     const picked = Array.isArray(key.tiers) ? key.tiers : [];
@@ -37,7 +37,7 @@ const UserKeysDialogTiers = (() => {
         <h3>修改密钥档位</h3>
         <p class="modal-sub">只改档位，密钥值不变，AI 工具无需重新配置。
           四个档位都可勾；超出你等级（${App.esc(KeyTiers.levelName(me.level))}）的部分按跨档倍率加价
-          （跨 1 档 ×1.3 / 跨 2 档 ×1.6 / 跨 3 档 ×2.0）。</p>
+          （跨档统一 ×1.24）。</p>
         <form id="tiers-form">
           <label>计费方式（决定这一笔从哪个口袋出钱）</label>
           <div class="bill-tabs" id="bill-tabs" role="tablist">

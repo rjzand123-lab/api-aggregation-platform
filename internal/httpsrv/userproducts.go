@@ -35,9 +35,9 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 	// 按量付费单价只对带档位的商品有意义：topup 没有档位概念
 	paygUnit := 0.0
 	savePct := 0
+	userTier := s.App.ProductUserTier(uid)
 	if p.Kind != app.ProductKindTopup && p.TierMask != 0 {
 		productTier := app.SingleTierOf(p.TierMask)
-		userTier := s.App.ProductUserTier(uid)
 		paygUnit = s.App.PayAsYouGoUnitPrice(productTier, userTier)
 		if paygUnit > 0 && unit > 0 {
 			savePct = int((1 - unit/paygUnit) * 100)
@@ -77,6 +77,41 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 		// 结构化字段判断，不必再对 remark 做子串匹配。
 		"plan_version": app.PlanVersionOf(&p),
 		"sold_out":     p.Stock <= 0,
+	}
+	// 对比弹窗的原始三项费率（2026-12-11）。只对有档位的额度包下发；
+	// 读不到该档位价格时不下发 compare，前端显示「暂无法对比」，不编价。
+	if p.Kind == app.ProductKindQuota && p.TierMask != 0 {
+		productTier := app.SingleTierOf(p.TierMask)
+		if payg, ok := s.App.PaygComparePriceSet(productTier, userTier); ok {
+			// 卡片上的「比按量省」与弹窗默认假设必须同源：97% 命中、
+			// 0.5% 输出，均衡版峰谷各半。旧值用 92% 标定结构 + 真实峰谷
+			// 占比，和弹窗各说一套，用户会以为数字被改过。
+			balanced := app.PlanVersionOf(&p) == "50"
+			paygUnit = payg.UnitAt(0.97, 0.005, balanced) // CrossFactor=1，同档标准价
+			if paygUnit > 0 && unit > 0 {
+				savePct = int((1 - unit/paygUnit) * 100)
+			}
+			out["payg_unit_price"] = paygUnit
+			out["save_percent"] = savePct
+			// 低等级买家跨档时的真实按量价另存，弹窗单独展示；不混入
+			// 「套餐 > 同档按量 > 官方」的主比较。
+			yourPayg := payg
+			yourPayg.CrossFactor = payg.YourCrossFactor
+			yourUnit := yourPayg.UnitAt(0.97, 0.005, balanced)
+			out["your_payg_unit_price"] = yourUnit
+			out["payg_basis"] = "97%命中 / 2.5%未命中 / 0.5%输出；" + map[bool]string{true: "峰谷各半", false: "全峰价"}[balanced]
+			out["compare"] = map[string]any{
+				"payg":          payg,
+				"official":      app.OfficialComparePriceSet(),
+				"version":       app.PlanVersionOf(&p),
+				"fx":            app.OfficialCNYPerUSD,
+				"default_hit":   0.97,
+				"default_out":   0.005,
+				"max_out":       0.006,
+				"calibrate_hit": app.PlanEstimateCacheHit(),
+				"calibrate_out": app.PlanEstimateOutputRatio(),
+			}
+		}
 	}
 	// 分项额度（2026-12-06）：产品规则总纲 4.1 硬性要求「每个包必须分项
 	// 列示额度，不得混成一个综合 token 数字」。
@@ -149,7 +184,7 @@ func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request, uid 
 	for _, p := range list {
 		channel, billing := planKindLabel(p.Kind)
 		// 实付价按当前登录用户的档位算（2026-12-05）：同一个包，
-		// 初级用户买「最高档包」要付 ×2.0，最高档用户买是原价。
+		// 初级用户买「最高档包」曾要付跨档加价；现在买包不加价，最高档用户买是原价。
 		// 列表必须直接给「他要付的价」，不能只给基准价让前端自己乘——
 		// 用户看到「9.9 元」下单却扣 19.8，那就是误导性定价。
 		payFen := priceCtx.Price(&p)

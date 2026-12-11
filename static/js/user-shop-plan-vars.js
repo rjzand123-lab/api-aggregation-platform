@@ -25,7 +25,7 @@
    账号档位无关，D 恒为 1。留在表里会有两个后果：用户以为高档包要多付
    ×1.3/×1.6/×2.0（实际不收），以及他拿这段去问 AI 时公式自相矛盾。
 
-   跨档加价改由**档位系数 C** 表达（0.2444 / 0.3756 / 0.5689 / 0.8000，
+   跨档加价改由**档位系数 C** 表达（当前值由后端下发，
    在分母上），也就是「档位越高、同样的钱给的 token 越少」。这一件事已由
    C 与额度公式完整表达，不需要再有一个 D。
 
@@ -55,11 +55,6 @@ window.ShopPlanVars = (() => {
     });
   }
 
-  /** 档位掩码 → 中文名（与后端 TierMaskName 同一组字） */
-  function tierName(mask) {
-    return ({ 1: '初级', 2: '中级', 4: '高级', 8: '最高' })[+mask] || '初级';
-  }
-
   // isBalanced 用 ShopQuota.isBalanced：判据只在一处定义（见 user-shop-quota.js）。
   // 本模块比 user-shop.js 后加载，直接取即可。
 
@@ -69,9 +64,9 @@ window.ShopPlanVars = (() => {
    * 三个取值全部由后端下发（?route=plan_pricing 的 plan_base_unit*），
    * 与 app.PlanBaseUnitByVersion 同源：
    *
-   *   全峰版            0.1644
-   *   均衡版·初级/中级   0.1430（只多给 15%，免费池容量有限）
-   *   均衡版·高级/最高   0.1335（多给 23%）
+   *   全峰版            0.20561
+   *   均衡版·初级/中级   0.17879（只多给 15%，免费池容量有限）
+   *   均衡版·高级/最高   0.15416（多给约 33%）
    *
    * 前端不做任何比例换算：按比例反推的数值后端一调价就会悄悄错，
    * 而错的表现是「页面写的 B 与卡片上的额度对不上」。
@@ -94,8 +89,8 @@ window.ShopPlanVars = (() => {
     const b = P.currentBasis();
     // ## B 必须按商品版本取（2026-12-08 两版上架后）
     //
-    // 货架上同一价位有两个包：全峰版 B=0.1644、均衡版 B=0.1335
-    // （初级/中级均衡版 0.1430）。PlanPricing.planBaseUnit() 只给全峰版，
+    // 货架上同一价位有两个包：全峰版 B=0.20561、均衡版 B=0.15416
+    // （初级/中级均衡版 0.17879）。PlanPricing.planBaseUnit() 只给全峰版，
     // 均衡版商品若也用它，页面会算出「该给 6623 万」而卡片写 8156 万——
     // 用户一验就发现两个数对不上。
     //
@@ -114,10 +109,16 @@ window.ShopPlanVars = (() => {
     const out = b ? b.outRatio : 0;
     const miss = b ? Math.max(0, 1 - hit - out) : 0;
     const peak = (b && b.peak) || { input: 0, output: 0, cached: 0 };
+    const off = (b && b.offpeak) || { input: 0, output: 0, cached: 0 };
+    const balanced = !!(window.ShopQuota && window.ShopQuota.isBalanced
+      && window.ShopQuota.isBalanced(p));
     return {
       A: A, pay: payFen / 100, tok: tok, B: B, C: C, mask: mask,
-      hit: hit, miss: miss, out: out,
+      hit: hit, miss: miss, out: out, balanced: balanced,
+      lite: balanced && (mask === 1 || mask === 2),
+      b100: P.planBaseUnit ? P.planBaseUnit() : 0.20561,
       pIn: peak.input, pCache: peak.cached, pOut: peak.output,
+      oIn: off.input, oCache: off.cached, oOut: off.output,
       // 三项加权，用于展示 B 的来历
       cCache: hit * peak.cached,
       cMiss: miss * peak.input,
@@ -166,20 +167,13 @@ window.ShopPlanVars = (() => {
         + '所有人买都是这个价，与你的账号档位无关。'),
       // B 用 5 位：新基准 0.20561，只留 4 位会变 0.2056，用户按页面数字
       // 复算会与卡片额度差几万个 token——「可自证」是这张卡的唯一卖点。
-      row('B', '基准单价（元/百万 token）', v.B.toFixed(5),
-        '平台买 100 万 token 的进货价，由三项按用量比例加权：'
-        + (v.hit * 100).toFixed(0) + '% 缓存命中 × ' + v.pCache.toFixed(5)
-        + ' = ' + v.cCache.toFixed(5) + '；'
-        + (v.miss * 100).toFixed(0) + '% 未命中 × ' + v.pIn.toFixed(3)
-        + ' = ' + v.cMiss.toFixed(5) + '；'
-        + (v.out * 100).toFixed(0) + '% 输出 × ' + v.pOut.toFixed(3)
-        + ' = ' + v.cOut.toFixed(5) + '。三项相加 = ' + v.B.toFixed(5) + '。'),
+      row('B', '额度标定基准（元/百万 token）', v.B.toFixed(5),
+        '只用于计算「这个价给多少额度」，<b>不是平台真实进货价</b>。'
+        + esc(Copy.basis(v))),
       row('C', '档位系数', v.C.toFixed(4),
-        tierName(v.mask) + '档的标定系数（初级 0.2444 / 中级 0.3756 / '
-        + '高级 0.5689 / 最高 0.8000）。系数在<b>分母</b>上，所以数字越大、'
-        + '同样的钱给的 token 越少——这是「档位越高单价越贵」的全部原因。'
-        + '这四个数是「该档套餐价 ÷ <b>按量付费价</b>」，最高档 0.8 意味着'
-        + '买包比按量付省 20%，初级档省 76%。'),
+        Copy.tierName(v.mask) + '档当前的标定系数，由后端实时下发。'
+        + '系数在<b>分母</b>上：数字越大，同样的钱给的 token 越少。'
+        + '它不是用户等级折扣，也不会改变你要付的钱；只决定这个档位的包给多少额度。'),
       row('token', '额度（token）', num(v.tok),
         '卡片上显示的那个额度，就是按上面四个数算出来的结果。'),
     ].join('');
@@ -199,14 +193,11 @@ window.ShopPlanVars = (() => {
       + ' ÷ (' + v.B.toFixed(5) + ' × ' + v.C.toFixed(5) + ') × 1000000'
       + ' = <b>' + num(v.tok) + '</b><br>'
       + '<span class="pv-note">注意 C 在<b>分母</b>上：C 越大，同样的钱给的 token 越少。'
-      + '四档的 C 是 0.2444 / 0.3756 / 0.5689 / 0.8000，所以档位越高单价越贵——'
-      + '贵的是「更好的渠道 + 更宽的限速」，不是更多 token。'
-      + '四档 C 全部小于 1，所以<b>买包永远比按量付便宜</b>'
-      + '（最高档省 20%，初级档省 76%）。'
-      + '按量付费价本身 = 官方价 × 0.8，所以套餐相对官方价还要再乘 0.8：'
-      + '四档分别是官方价的 <b>19.6% / 30.0% / 45.5% / 64.0%</b>，'
-      + '全部比官方便宜。注意最高档是官方 64%，不是 80%——'
-      + '80% 是<b>按量付费</b>相对官方价的比例。</span></div>'
+      + 'B 和 C 都是定价参数，不是实际上游成本。这个公式只回答「额度怎么来的」；'
+      + '要比较同样一笔钱在套餐、本站按量、官方 API 各能买多少，'
+      + '请点商品卡上的「对比：买包 / 按量 / 官方」，那里可以自己改命中率和输出占比。'
+      + '按量与官方的可购量会随命中率变化，套餐额度则是固定的，不能把不同命中率下的数字直接相比。'
+      + '</span></div>'
       + '<div class="pv-copy"><button type="button" id="pv-copy-btn"'
       // data-text 只作为「点了才有值」的兜底：真正复制时由 bind 现拼
       // （见 user-shop-plan-copy.js），避免属性里的换行被 HTML 规范折叠。

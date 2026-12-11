@@ -118,11 +118,13 @@ window.UserShopCard = (() => {
     // 是定价出了问题，应该在后台修，而不是在用户页面上写「贵 12%」。
     const save = +p.save_percent;
     if (save > 0) {
-      rows.push(row('比按量省',
+      rows.push(row('比同档按量省',
         '<b class="shop-save">' + save + '%</b>'
-        + '<span class="shop-row-sub"> · 按量 ¥'
+        + '<span class="shop-row-sub"> · ¥'
         + (+p.payg_unit_price > 0 ? (+p.payg_unit_price).toFixed(4) : '—')
-        + '</span>'));
+        + '/百万</span>'
+        + '<span class="shop-row-sub"> · 97%命中/0.5%输出'
+        + (Q.isBalanced(p) ? '/峰谷各半' : '/全峰') + '</span>'));
     }
 
     // ③ 用完之后：这是买之前最该知道的一件事，原来完全没写
@@ -181,6 +183,8 @@ window.UserShopCard = (() => {
       + infoHTML(p)
       + (desc ? '<div class="shop-desc">' + esc(desc) + '</div>' : '')
       + '<div class="shop-stock">' + (out ? '已售罄' : '剩余 ' + stock + ' 份') + '</div>'
+      + (p.compare ? '<button type="button" class="shop-compare" data-compare="'
+        + (+p.id) + '">对比：买包 / 按量 / 官方</button>' : '')
       // data-amount：支付方式弹窗要显示「商品名 · ¥金额」，
       // 让用户在选扫码还是拉起 App 之前确认自己买的是哪一档
       + '<button type="button" class="shop-buy" data-buy="' + (+p.id) + '"'

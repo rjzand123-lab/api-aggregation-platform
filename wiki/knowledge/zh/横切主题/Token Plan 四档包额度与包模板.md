@@ -33,7 +33,7 @@ source_files:
 
 ### 48 个在售包的额度（全峰版）
 
-入门价 **9.80 / 12.74 / 15.68 / 19.60 元**，即初级价 × **1.0 / 1.3 / 1.6 / 2.0**
+入门价 **9.80 / 12.74 / 15.68 / 19.60 元**，即初级价 × **1.0 / 1.3 / 1.6 / 2.0**（这是**商品标价**的档位系数，与余额按量通道的跨档倍率是两回事，后者现为 1.24）
 （`TIER_FACTORS`，`scripts/plan-calc.py`）。下表每行一个「初级价位」，四列是四档，
 各档实际售价 = 该价位 × 档位价格因子。
 
@@ -214,6 +214,7 @@ source_files:
 > **这些数均不是 2026-12-10 的报价结论**。
 
 ## 复核记录
+- 2026-12-11（跨档倍率下调）：`crossTierFactors` 由 `1.0/1.3/1.6/2.0` 改为 `1.0/1.24/1.24/1.24`（`internal/app/crosstier.go:66`）。基础按量价已是官方 0.8 倍，跨档倍率必须 <1.25 才能保证「同额买到的 token 仍多于官方」；1.24 时按量价约为官方 99.2%。`crosstier_test.go` 新增 `TestCrossTierKeepsPayAsYouGoCheaperThanOfficial` 锁住上限；`scripts/plan-margin-check.py` 现按「最低等级买家跨到该档」校验约束1。买包不涉及跨档加价（`productprice.go` 早已撤销按档加价）。
 
 - 2026-12-10（v3 迁移）：48 个未售商品由 `internal/app/migrate_planbase_v3.go` 按
   `PlanBaseUnitForProduct` 区分版本重算，`math.Round` 取整，已售批次不动。

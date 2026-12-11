@@ -162,7 +162,7 @@ const UserKeysDialogCreate = (() => {
     // 2026-11-27：档位不再按等级限制勾选。
     //
     // 新的收费口径是「超出等级的档位按跨档倍率加价」（后端 crosstier.go：
-    // 跨 1 档 ×1.3、跨 2 档 ×1.6、跨 3 档 ×2.0），而不是「没权限就不能勾」。
+    // 跨档统一 ×1.24），而不是「没权限就不能勾」。
     // 因此这里直接放开四个模型档位（bit0-3 = 15）；反代档不走这里，
     // 仍由 key_type=6 与反代权限单独控制。
     //
@@ -180,7 +180,7 @@ const UserKeysDialogCreate = (() => {
     //
     // 四个档位都可勾之后，picked=[] 会让组件把**全部档位**默认勾上
     // （render 的 `!picked.length && ok` 分支），于是新建的密钥默认带上
-    // 最高档，用户一调用最高档模型就按 ×2.0 计费——他并没有主动选择加价。
+    // 最高档，用户一调用最高档模型就按 ×1.24 计费——他并没有主动选择加价。
     // 想用更高档位必须显式勾选。
     // 第 4 参 exclusive：贡献者时把「专享」渲染成只读已勾（后端按身份自动叠加）。
     KeyTiers.render(tierBox, allowed, KeyTiers.listOf(KeyTiers.allowedMask(+me.level || 0)), !!me.is_contributor);
