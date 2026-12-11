@@ -474,3 +474,11 @@
 - **文件**：internal/app/planbaseunit.go
 - **文件**：wiki/knowledge/zh/横切主题/额度包定价三约束.md
 - **更新**：2026-12-10
+
+## Trae 账号昵称来源：回调 userInfo + GetUserInfo 旧版路径
+- **结论**：Trae 账号昵称有两处来源，按权威性：①扫码回调 `userInfo` 参数（JSON 字符串，经**两层** URL 编码，只解一层得乱码，字段 UserID/ScreenName）；②`POST {accountBase}/cloudide/api/v3/trae/GetUserInfo`（body {ReqSource:"IDE",IDEVersion}、header X-Cloudide-Token），返回 Result.UserID / Result.ScreenName。注意新版路径 `/trae/api/v3/oauth/GetUserInfo` 是 404，只有旧版路径存在。实现见 trae_identity_fill.go；TraeFillIdentity 只在字段为空时写，已有值不动（上传凭据的 userId 更权威）。
+- **依据**：2026-12-11 实测：GetUserInfo 对生产账号 823 返回 UserID=1945470076989146、ScreenName 正常；7 个 Trae 账号昵称已全部补齐。
+- **文件**：internal/app/trae_identity_fill.go
+- **文件**：internal/app/trae_login_callback.go
+- **文件**：internal/app/trae_login_poll.go
+- **更新**：2026-12-11

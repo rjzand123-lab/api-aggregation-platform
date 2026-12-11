@@ -43,7 +43,7 @@ source_files:
 
 ## 一句话
 
-Trae（CN / 国际 / 企业三态）是**私有 SSE 协议**：上游恒为 `HTTP 200 + event: output/token_usage/error/done` 事件流，请求走 `/api/agent/v3/llm_utils_chat`，鉴权同时带 `Authorization: Cloud-IDE-JWT` 与 `x-ide-token`；token 是**不能自动续期的 JWT**，只能靠扫码登录重新签发。扫码登录与签到的流程细节见《Trae 扫码登录与签到》，本卡讲协议族全景与最容易改错的地方。
+Trae（CN / 国际 / 企业三态）是**私有 SSE 协议**：上游恒为 `HTTP 200 + event: output/token_usage/error/done` 事件流，请求走 `/api/agent/v3/llm_utils_chat`，鉴权同时带 `Authorization: Cloud-IDE-JWT` 与 `x-ide-token`；token 是 JWT。**2026-12-11 纠正：它是可以自动续期的**——旧版 `ExchangeToken` 用 refreshToken 换新 token 实测对生产账号全部有效，过期不再等于作废（详见《Trae 扫码登录与签到》的「自动续期」一节）。扫码登录与签到的流程细节见同一张卡，本卡讲协议族全景与最容易改错的地方。
 
 ## 请求 / 响应形状（SSE，非流式必须自己聚合）
 
@@ -76,3 +76,5 @@ Trae（CN / 国际 / 企业三态）是**私有 SSE 协议**：上游恒为 `HTT
 
 - 2026-12-09：登记 `internal/app/trae_speed.go` 的低思考档位偏好；本次通用上游超时改动不改变 Trae 私有协议、凭据或 SSE 转换。
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
+
+- 2026-12-11（自动续期）：`internal/app/trae.go` 的 `TraeCredentialError` 不再断言「官方不提供自动续期」，改为按「有没有 refreshToken」区分两种过期文案；过期判定改为先看 `expiresAtMs`、缺失则读 JWT 的 `exp`。**本卡上一条「token 不能自动续期」的结论已被推翻并就地订正**，其余（必需字段、网关白名单、身份头）全部未变。

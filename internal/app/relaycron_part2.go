@@ -8,7 +8,9 @@ package app
 func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCreditsResult {
 	switch protocol {
 	case "trae":
-		cred := TraeParseCredential(plain)
+		// 走 Resolve：过期凭据先续期再查（2026-12-11）。用 Parse 会让过期账号
+		// 永远查不到积分——即使 refreshToken 完全可用。
+		cred := a.TraeResolveCredential(plain, keyID)
 		if cred == nil {
 			return RelayCreditsResult{Error: "Trae 凭据格式不对，请重新上传 storage.json"}
 		}
@@ -66,7 +68,8 @@ func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCredit
 func (a *App) RelayAccountCheckin(protocol, plain string, keyID int) RelayCheckinResult {
 	switch protocol {
 	case "trae":
-		cred := TraeParseCredential(plain)
+		// 同上：过期即续期，否则签到会在本地被直接判死（2026-12-11）。
+		cred := a.TraeResolveCredential(plain, keyID)
 		if cred == nil {
 			return RelayCheckinResult{State: "failed", Message: "Trae 凭据格式不对"}
 		}

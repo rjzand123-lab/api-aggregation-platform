@@ -52,12 +52,14 @@ func (s *Server) adminRelayWbProbeEffort(w http.ResponseWriter, r *http.Request)
 
 // adminRelayTraeProbe trae_probe 路由分支（从 adminRelay 拆出）
 func (s *Server) adminRelayTraeProbe(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
-	_, plain, msg := s.relayCredential(r, ownerUID...)
+	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return
 	}
-	cred := app.TraeParseCredential(plain)
+	// 走 Resolve：过期凭据先续期再执行（2026-12-11）。后台「查积分/签到/
+	// 测试模型」是最常用的人工入口，用 Parse 会让过期账号每次都报错。
+	cred := s.App.TraeResolveCredential(plain, keyID)
 	if cred == nil {
 		apiErr(w, "Trae 凭据不完整：需要 token / gateway / appId", 400)
 		return
@@ -76,12 +78,14 @@ func (s *Server) adminRelayTraeProbe(w http.ResponseWriter, r *http.Request, own
 
 // adminRelayTraeCredits trae_credits 路由分支（从 adminRelay 拆出）
 func (s *Server) adminRelayTraeCredits(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
-	_, plain, msg := s.relayCredential(r, ownerUID...)
+	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return
 	}
-	cred := app.TraeParseCredential(plain)
+	// 走 Resolve：过期凭据先续期再执行（2026-12-11）。后台「查积分/签到/
+	// 测试模型」是最常用的人工入口，用 Parse 会让过期账号每次都报错。
+	cred := s.App.TraeResolveCredential(plain, keyID)
 	if cred == nil {
 		apiErr(w, "Trae 凭据不完整", 400)
 		return
@@ -105,12 +109,14 @@ func (s *Server) adminRelayTraeCredits(w http.ResponseWriter, r *http.Request, o
 
 // adminRelayTraeCheckin trae_checkin 路由分支（从 adminRelay 拆出）
 func (s *Server) adminRelayTraeCheckin(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
-	_, plain, msg := s.relayCredential(r, ownerUID...)
+	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return
 	}
-	cred := app.TraeParseCredential(plain)
+	// 走 Resolve：过期凭据先续期再执行（2026-12-11）。后台「查积分/签到/
+	// 测试模型」是最常用的人工入口，用 Parse 会让过期账号每次都报错。
+	cred := s.App.TraeResolveCredential(plain, keyID)
 	if cred == nil {
 		apiErr(w, "Trae 凭据不完整", 400)
 		return
@@ -125,12 +131,14 @@ func (s *Server) adminRelayTraeCheckin(w http.ResponseWriter, r *http.Request, o
 
 // adminRelayTraeRates trae_rates 路由分支（从 adminRelay 拆出）
 func (s *Server) adminRelayTraeRates(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
-	_, plain, msg := s.relayCredential(r, ownerUID...)
+	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
 	if msg != "" {
 		apiErr(w, msg, 400)
 		return
 	}
-	cred := app.TraeParseCredential(plain)
+	// 走 Resolve：过期凭据先续期再执行（2026-12-11）。后台「查积分/签到/
+	// 测试模型」是最常用的人工入口，用 Parse 会让过期账号每次都报错。
+	cred := s.App.TraeResolveCredential(plain, keyID)
 	if cred == nil {
 		apiErr(w, "Trae 凭据不完整", 400)
 		return

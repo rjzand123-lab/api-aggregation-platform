@@ -11,6 +11,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -29,7 +30,9 @@ func (a *App) TraeLoginPoll(state string) map[string]any {
 		return map[string]any{"status": "waiting"}
 	}
 	var cb struct {
-		Code string `json:"code"`
+		Code     string `json:"code"`
+		UserID   string `json:"userId"`
+		Username string `json:"username"`
 	}
 	if json.Unmarshal([]byte(raw), &cb) != nil || cb.Code == "" {
 		return map[string]any{"status": "waiting"}
@@ -39,6 +42,35 @@ func (a *App) TraeLoginPoll(state string) map[string]any {
 	res, errMsg := a.traeExchangeAuthCode(st, cb.Code)
 	if errMsg != "" {
 		return map[string]any{"status": "failed", "error": errMsg}
+	}
+	// 回调里带的身份补进结果（2026-12-11）：授权页当场给的值比事后查接口更权威。
+	// 换 token 响应里没有 UserName 时，这里就是唯一的昵称来源。
+	if cb.Username != "" && strOf(res, "username") == "" {
+		res["username"] = cb.Username
+	}
+	if cb.UserID != "" && strOf(res, "userId") == "" {
+		res["userId"] = cb.UserID
+	}
+	// 同步补进凭据本身：落库的是 credential 这个 JSON 串，只改外层字段
+	// 会让后台列表仍然显示「UID xxx」（列表读的是凭据里的 username）。
+	if credStr := strOf(res, "credential"); credStr != "" {
+		var cred map[string]any
+		if json.Unmarshal([]byte(credStr), &cred) == nil {
+			changed := false
+			if cb.Username != "" && strings.TrimSpace(strOf(cred, "username")) == "" {
+				cred["username"] = cb.Username
+				changed = true
+			}
+			if cb.UserID != "" && strings.TrimSpace(strOf(cred, "userId")) == "" {
+				cred["userId"] = cb.UserID
+				changed = true
+			}
+			if changed {
+				if b, err := json.Marshal(cred); err == nil {
+					res["credential"] = string(b)
+				}
+			}
+		}
 	}
 	// 一次性：换完立刻清掉 code，避免重复兑换（AuthCode 是一次性的）
 	a.Redis.Del(traeLoginKey(state) + ":code")
@@ -143,6 +175,10 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 	if u := strOf(result, "UserName"); u != "" {
 		cred["username"] = u
 	}
+	// 身份兜底（2026-12-11）：换 token 响应通常不含 UserName，而账号昵称
+	// 在后台是「这是哪个号」的唯一可读标识。这里反问一次 GetUserInfo 补上；
+	// 失败不影响登录（只是列表显示 UID）。
+	a.TraeFillIdentity(cred)
 	out, _ := json.Marshal(cred)
 	return map[string]any{
 		"status":     "ready",

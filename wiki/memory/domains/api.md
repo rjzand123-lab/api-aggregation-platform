@@ -154,3 +154,12 @@
 - **文件**：internal/app/upstream.go
 - **文件**：internal/app/upstream_part3.go
 - **更新**：2026-12-09
+
+## Trae 可以自动续期：旧版 ExchangeToken 实测有效（2026-12-11 纠正）
+- **结论**：Trae token 过期不是死路：`POST {accountBase}/cloudide/api/v3/trae/oauth/ExchangeToken` 用 refreshToken 换新 token 实测对生产账号全部返回 200 并轮换 refreshToken；官方客户端虽已迁到 `/trae/api/v3/oauth/ExchangeToken`（强制 DeviceProof 六段换行签名），但旧版仍有效，故实现顺序为「先旧版→失败再新版」。旧代码读的响应字段 `ExpiredAt` 上游根本不返回，正确字段是 `TokenExpireAt`（毫秒），这是历史凭据 expiresAtMs 恒空、过期判定失效的根因；现在过期判定退一步读 JWT exp。入口收口在 `TraeResolveCredential`（转发/积分/签到/探活/后台全走它），实现见 trae_refresh.go + trae_refresh_contract.go。
+- **依据**：2026-12-11 实测：生产库 4 个已过期账号（764/765/766/767）全部续期成功并恢复积分与签到；模拟过期凭据走通自动恢复路径；internal/app/trae_refresh.go、trae_refresh_contract.go、trae_resolve.go 单测覆盖过期判定与刷新令牌轮换。
+- **文件**：internal/app/trae_refresh.go
+- **文件**：internal/app/trae_refresh_contract.go
+- **文件**：internal/app/trae_resolve.go
+- **文件**：internal/app/trae.go
+- **更新**：2026-12-11

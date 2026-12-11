@@ -75,7 +75,10 @@ func (a *App) BuildRequest(src map[string]any, upstreamKey string, body map[stri
 
 	case "trae":
 		// Trae：私有 agent JSON + SSE；凭据为 storage.json 解密后的最小凭据 JSON。
-		cred := TraeParseCredential(upstreamKey)
+		//
+		// 走 Resolve 而不是 Parse：过期凭据先自动续期并回写（2026-12-11）。
+		// 直接用 Parse 会让「token 过期」变成永久故障，只能人工重新登录。
+		cred := a.TraeResolveCredential(upstreamKey, intOf(src, "_key_id"))
 		if cred == nil {
 			return nil, fmt.Errorf("Trae 渠道凭据不可用：缺少 token/gateway/appId，请重新上传 storage.json")
 		}

@@ -74,7 +74,7 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 		// 注意：TraeProbeModels 收的是**凭据 map**（TraeParseCredential 的产物），
 		// 不是源 map。此前这里直接传 src，TraeCredentialError 必然报错，
 		// 于是「获取模型列表」永远返回 0 个模型（2026-11-24 修复）。
-		traeCred := TraeParseCredential(key)
+		traeCred := a.TraeResolveCredential(key, keyID)
 		if traeCred == nil {
 			return ProbeResult{Message: "Trae 凭据无法解析（需要桌面端 state.vscdb 导出的 JSON）"}, true
 		}

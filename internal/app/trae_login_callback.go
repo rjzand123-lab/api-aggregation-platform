@@ -80,7 +80,20 @@ func (a *App) TraeLoginCallback(rawQuery string) (bool, string) {
 	//
 	// 为什么单独一个键而不是写回中间态：中间态里是 PKCE verifier 与私钥，
 	// 覆盖写容易漏字段；分成两个键各管一件事，读的时候也不会互相干扰。
-	raw, _ := json.Marshal(map[string]any{"code": authCode})
+	//
+	// 顺带把回调里的身份（userInfo）一起存下来（2026-12-11）：官方授权页
+	// 本来就把账号昵称给了我们，此前只取授权码、其余参数全丢，于是扫码
+	// 登录的账号在后台永远只显示「UID xxx」，分不清是谁。这个值比事后再
+	// 调接口查询更权威（是授权页当场给的）。
+	uid, name := traeCallbackUserInfo(vals)
+	payload := map[string]any{"code": authCode}
+	if uid != "" {
+		payload["userId"] = uid
+	}
+	if name != "" {
+		payload["username"] = name
+	}
+	raw, _ := json.Marshal(payload)
 	a.Redis.SetEX(traeLoginKey(state)+":code", traeLoginTTL, string(raw))
 	return true, "授权成功，可以回到后台页面了"
 }

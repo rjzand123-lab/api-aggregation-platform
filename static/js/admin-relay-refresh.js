@@ -1,5 +1,5 @@
 /* ============================================================
-   管理后台 · 反代渠道 WorkBuddy 一键续期弹窗
+   管理后台 · 反代渠道一键续期弹窗（WorkBuddy / Trae）
    职责：逐个账号用 refreshToken 换新 token，展示成功/失败与过期时间。
    安全：接口不返回 token；本文件也不读取/显示任何凭据内容。
    依赖：common.js（App.modal/App.esc/App.flash）、api.js、admin-common.js。
@@ -20,7 +20,8 @@ const RelayRefresh = (() => {
       const ok = !!it.ok;
       const color = ok ? '#3f9d6b' : '#c0564c';
       return '<tr>' +
-        '<td><b>' + (T(it.note || '') || '<span class="muted">未命名</span>') + '</b><br>' +
+        '<td><b>' + (T(it.note || '') || '<span class="muted">未命名</span>') + '</b>' +
+          (it.username ? '<br><span class="muted" style="font-size:var(--fs-1, 11px);">' + T(it.username) + '</span>' : '') + '<br>' +
           '<span class="muted" style="font-size:var(--fs-1, 11px);">#' + (+it.id || 0) +
           (it.has_refresh ? ' · 有 refreshToken' : ' · 无 refreshToken') + '</span></td>' +
         '<td style="color:' + color + ';white-space:nowrap;">' + (ok ? '续期成功' : '失败') + '</td>' +
@@ -31,7 +32,7 @@ const RelayRefresh = (() => {
     }).join('');
 
     const html = '<div class="modal">' +
-      '<h3>WorkBuddy 一键续期 · ' + T(d.name || '') + '</h3>' +
+      '<h3>一键续期 · ' + T(d.name || '') + '</h3>' +
       '<p class="modal-sub">共 ' + (+d.total || 0) + ' 个账号，成功 ' + (+d.ok_count || 0) +
         '，失败 ' + (+d.failed_count || 0) + '。接口只返回状态，不返回 token。</p>' +
       '<div style="max-height:52vh;overflow:auto;">' +

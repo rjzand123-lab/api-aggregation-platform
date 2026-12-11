@@ -64,21 +64,29 @@ func TraeParseCredential(plain string) map[string]any {
 	return j
 }
 
-// traeCredentialExpired 凭据是否已过期（无 exp 视为未过期，交由上游判定）
+// traeCredentialExpired 凭据是否已过期（无过期信息视为未过期，交由上游判定）
+//
+// 2026-12-11 修正：原先只看 expiresAtMs，而历史凭据里根本没有这个字段
+// （旧代码读的 ExpiredAt 上游不返回）——于是「已经过期」的账号在本地永远
+// 判定为「未过期」，只能等上游回 401 才发现。现在退一步读 JWT 里的 exp。
 func traeCredentialExpired(cred map[string]any) bool {
-	ms := int64(intOf(cred, "expiresAtMs"))
-	if ms <= 0 {
-		// 兼容 float 形态
-		ms = int64(floatOf(cred, "expiresAtMs"))
-	}
+	ms := traeCredExpiryMs(cred)
 	return ms > 0 && ms < nowMs()
 }
 
 // TraeCredentialError 校验凭据可用性，返回可展示的中文错误（空串=可用）
+//
+// 2026-12-11 纠正：旧版这里写「官方不提供自动续期」。那是旧契约时代的
+// 结论——官方 ExchangeToken 续期一直可用，实测生产 4 个过期账号全部换新
+// 成功（见 trae_refresh.go）。现在过期只在「没有 refreshToken」时才算
+// 死路，其余情况由 TraeResolveCredential 先续期再判定。
 func TraeCredentialError(cred map[string]any) string {
 	if traeCredentialExpired(cred) {
-		return "Trae token 已过期（JWT exp 已过），且官方不提供自动续期：请" +
-			"在桌面端 Trae 重新登录，重新导出/上传 storage.json"
+		if strings.TrimSpace(strOf(cred, "refreshToken")) == "" {
+			return "Trae token 已过期，且凭据里没有 refreshToken 可供续期：" +
+				"请在桌面端 Trae 重新登录，重新导出/上传 storage.json"
+		}
+		return "Trae token 已过期（自动续期失败）：请检查账号是否被风控，或重新扫码登录"
 	}
 	return ""
 }

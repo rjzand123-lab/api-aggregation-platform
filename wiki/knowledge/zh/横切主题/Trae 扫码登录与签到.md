@@ -6,6 +6,11 @@ scope:
     - 'internal/app/trae_*.go'
     - 'internal/httpsrv/admin-trae-login*.go'
 source_files:
+    - internal/app/trae_refresh.go
+    - internal/app/trae_refresh_contract.go
+    - internal/app/trae_resolve.go
+    - internal/app/trae_identity_fill.go
+    - internal/app/trae_refresh_all.go
     - internal/app/trae_login.go
     - internal/app/trae_device.go
     - internal/app/trae_device_info.go
@@ -60,12 +65,50 @@ source_files:
    差一个字段或大小写会被服务端一致性校验拒绝。取值原则是**不编造**：
    取不到的系统信息留空（官方 `?? ""` 也是空），不填占位值。
 
-> **2026-12-06 删除 `traeSignDeviceProof`**：它是 ECDSA-P256-SHA256 的
-> DeviceProof 签名函数，但全仓库**无任何调用点**。首次换 token 走 AuthCode
-> 不需要签名，「刷新 token」流程至今未实现（`traeLoginState.PrivateKeyPEM`
-> 只被写进凭据当 `devicePrivate` 存着，从未用于签名）。
-> 删除理由：安全相关代码留着却没人调用，最容易演变成「有人以为它在生效」。
-> 将来若实现刷新 token，按官方 `LBe()` 重写并端到端验证，比复活死代码安全。
+> **2026-12-06 删除 `traeSignDeviceProof`，2026-12-11 重写并启用**：那次删除的
+> 理由是「全仓库无调用点」。2026-12-11 实现了自动续期，签名重新需要，按官方
+> 契约重写为 `trae_refresh_contract.go` 的 `traeSignDeviceProof`，并有了真实
+> 调用点（新版 ExchangeToken 契约）。
+>
+> **教训**：删「无调用点的安全代码」是对的，但当时的判断前提是「刷新 token
+> 流程至今未实现」——而这句话本身是错的（见下）。**没有调用点不等于不需要**，
+> 也可能是「本该实现的功能一直缺着」。
+
+### 自动续期（2026-12-11 新增，推翻旧结论）
+
+**旧结论「Trae 官方不提供自动续期、过期只能重新登录」已被实测推翻。**
+
+| 项 | 事实 |
+|---|---|
+| 旧版契约 | `POST {accountBase}/cloudide/api/v3/trae/oauth/ExchangeToken`，body `{ClientID, RefreshToken, ClientSecret:"-", UserID:""}`；**实测对生产账号全部 200** |
+| 新版契约 | `/trae/api/v3/oauth/ExchangeToken`，强制 `DeviceProof`；签名消息是**六段换行拼接**（用空格会被回 20403，与密钥错表现相同） |
+| 采用顺序 | **先旧版 → 失败再新版**（与官方客户端相反：旧版覆盖面更广，一条请求即可） |
+| 过期字段 | 响应里是 `TokenExpireAt`（毫秒）。旧代码读的 `ExpiredAt` 上游**根本不返回** → 历史凭据 `expiresAtMs` 恒空 → 过期判定从未生效 |
+| 刷新令牌 | **每次续期都会轮换**，必须写回；不写回则下次用旧值被拒（10101/20101） |
+
+**入口收口**：所有链路（转发 / 积分 / 签到 / 探活 / 后台）都走
+`TraeResolveCredential(plain, keyID)`，不要直接调 `TraeParseCredential`——
+后者不续期，漏一处就是「某条链路还在用过期 token」。
+
+**过期判定的兜底**：`traeCredentialExpired` 先看 `expiresAtMs`，没有则读
+JWT 的 `exp`。两者都拿不到时**判定为「未过期」**（交上游裁决）——若返回
+「需要续期」，每个请求都会触发一次续期请求，既慢又吃风控。
+
+**无过期信息时 `TraeNeedsRefresh` 必须返回 false**，这是硬约束，有单测钉住。
+
+### 账号昵称（2026-12-11 新增）
+
+两处来源，按权威性：
+
+1. **扫码回调的 `userInfo`**：JSON 字符串，经**两层** URL 编码（只解一层得
+   乱码，实测过「昵称变成乱码」），字段 `UserID` / `ScreenName`。
+2. **`POST {accountBase}/cloudide/api/v3/trae/GetUserInfo`**：body
+   `{ReqSource:"IDE", IDEVersion}` + header `X-Cloudide-Token`，
+   返回 `Result.UserID` / `Result.ScreenName`。
+   **新版路径 `/trae/api/v3/oauth/GetUserInfo` 是 404**，只有旧版存在。
+
+`TraeFillIdentity` 只在字段为空时写，已有值一律不动（上传凭据的 userId 更权威）。
+`userId` 优先从 JWT 的 `data.id` 白嫖，不发请求。
 
 ### 签到换号重试（9074/9095）
 

@@ -104,8 +104,8 @@ window.AdminSourcesRow = (() => {
       + '<button class="btn sm ghost" data-act="test" data-id="' + s.id + '">测试</button>'
       + '<button class="btn sm ghost" data-act="health" data-id="' + s.id + '" title="只读检查冷却原因与剩余时间">检查</button>'
       + ((s.balance_url || '').trim() ? '<button class="btn sm ghost" data-act="balance" data-id="' + s.id + '">查余额</button>' : '<span class="btn sm ghost" style="opacity:.3;">—</span>')
-      + (s.protocol === 'workbuddy'
-        ? '<button class="btn sm ghost" data-act="refresh-all" data-id="' + s.id + '" title="用 refreshToken 为所有账号续期">一键续期</button>'
+      + ((s.protocol === 'workbuddy' || s.protocol === 'trae')
+        ? '<button class="btn sm ghost" data-act="refresh-all" data-id="' + s.id + '" title="用 refreshToken 为所有账号续期并补全账号名">一键续期</button>'
         : '')
       + '<button class="btn sm danger" data-act="delete" data-id="' + s.id + '">删除</button>'
       + '<button type="button" class="btn sm ghost" data-ops-close="1">收起</button>'
