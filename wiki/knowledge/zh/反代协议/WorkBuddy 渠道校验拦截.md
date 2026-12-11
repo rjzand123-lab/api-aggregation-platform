@@ -9,6 +9,7 @@ source_files:
   - internal/app/workbuddy_gateextras.go
   - internal/app/workbuddy_part3.go
   - internal/app/workbuddy_part4.go
+  - internal/app/workbuddy_effort_alias.go
   - internal/app/workbuddy.go
   - internal/app/param_hint.go
   - internal/app/upstream_reject_test.go
@@ -84,4 +85,5 @@ WorkBuddy 上游（copilot.tencent.com）对 **system / assistant 消息的提�
 - 表来源：本机参照实现 `dsh-connect-workbuddy@5.35.0` 的 `CHANNEL_GATE_PHRASES` /
   `CHANNEL_GATE_PATTERNS`（唯一会跟着上游变化的活样本，上游加词条时先看那份清单）
 - 出站身份头与设备号派生：`workbuddy_part2.go` / `workbuddy_part3.go`
+- 出站思考档位换名（xhigh → max）：`workbuddy_effort_alias.go`
 - 拒绝后的换源判定：见「上游策略拒绝与换源判定」

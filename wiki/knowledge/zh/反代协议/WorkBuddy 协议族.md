@@ -13,6 +13,7 @@ source_files:
   - internal/app/workbuddy_part2.go
   - internal/app/workbuddy_part3.go
   - internal/app/workbuddy_part4.go
+  - internal/app/workbuddy_effort_alias.go
   - internal/app/workbuddy_probe.go
   - internal/app/workbuddy_probe_effort.go
   - internal/app/workbuddy_probe_effort_part2.go
@@ -45,6 +46,7 @@ WorkBuddy（腾讯 CodeBuddy / Copilot 系）上游是 **OpenAI 方言** `/v2/ch
 - **计费 / 积分域名与 chat 不同**：国区 chat 走 `copilot.tencent.com`，积分 / 签到走 `www.codebuddy.cn`；把 chat 域名套到计费上会查错域（`workbuddy_probe.go`）。
 - 设备身份用本机持久盐派生（`runtime/relay-device.json`），读不到就**整组不发设备头**，绝不现场造临时盐（`workbuddy_part2.go`）。
 - 思考档位不声明，只能用**哨兵拒绝法**实测：baseline 必须成功，再发随机哨兵判断是否校验，最后逐档扫描（`workbuddy_probe_effort.go`）。
+- 上游认的档位名是 `low/medium/high/**max**`，**没有 xhigh**；本站对外声明四档含 xhigh，出站前必须把 xhigh 换成 max，否则上游静默按默认档处理（思考量比 high 还少，从响应里看不出异常）。换名只在出站做，不动字段形态（`workbuddy_effort_alias.go`）。
 - 积分按套餐计：每个套餐的剩余额度必须**逐个 clamp 后再相加**，先加总再 clamp 会让一个异常负值扣掉别家额度（`workbuddy_probe_part3.go`）。
 - 渠道提示词拦截（11-128）是另一层，见《WorkBuddy 渠道校验拦截》。
 

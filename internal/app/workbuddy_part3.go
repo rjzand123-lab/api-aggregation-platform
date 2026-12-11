@@ -96,12 +96,17 @@ func (a *App) WorkBuddyHeaders(cred *WorkBuddyCred, upstreamKey string) []Header
 //     workbuddy_gatephrase.go）
 //  4. tool_choice 归一化：对象形态 → 上游认识的字符串形态
 //  5. 补首条 system（国区与国际版都补，与插件 ensureSystemHead 一致）
+//
+// 另：reasoning_effort 的取值换名见 workbuddy_effort_alias.go（xhigh → max）。
 func (a *App) WorkBuddyPrepareBody(body map[string]any, domain string) map[string]any {
 	out := copyMap(body)
 	out["stream"] = true
 
 	// tool_choice 与 messages 无关，先独立归一化
 	workbuddyNormalizeToolChoice(out)
+
+	// 思考档位换名：xhigh → max
+	workbuddyNormalizeEffort(out)
 
 	msgs, ok := out["messages"].([]any)
 	if !ok {
@@ -146,4 +151,3 @@ func (a *App) WorkBuddyPrepareBody(body map[string]any, domain string) map[strin
 	out["messages"] = msgs
 	return out
 }
-

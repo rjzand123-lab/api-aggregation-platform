@@ -219,6 +219,10 @@
 # 改全站的裁剪量尺」。放宽一点就是让脏数据改判定，而且改完没有报错——
 # 只表现为「请求莫名被裁」。这条测试把每条边界的两侧都钉住。
 !internal/app/ratio_calib_test.go
+# WorkBuddy 思考档位换名（2026-12-11）：上游认 low/medium/high/max，没有 xhigh。
+# 对外声明的 xhigh 若不换名，上游静默按默认档处理——思考量比 high 还少，
+# 响应里完全看不出异常，只能靠断言钉住「xhigh 必须变 max、其余一个字节不动」。
+!internal/app/workbuddy_effort_alias_test.go
 
 # 用户上传的第三方提示词包，不入库
 Deepseek-AI破甲12.8更新.zip
