@@ -194,3 +194,7 @@ API 源页本身与反代渠道的合并逻辑未变。
 反代源合并逻辑、`models` 字符串/数组同形状陷阱等既有结论全部未变。
 > 2026-12-09 复核：`admin-sources.js` / `admin-sources-row.js` 本轮只给表头与单元格加列宽档位类名（`col-priority` / `col-name` / `col-tier` / `col-acc` / `col-credit` / `col-wide` / `col-mid` / `col-cum` / `col-status` / `col-ops`），样式在新增的 `admin-sources-table.css`。反代渠道的账号/积分渲染（`RelayAccRender`）、折叠明细、档位归属全部未变，本卡结论不变。列宽口径见《源档位只有四档》的 2026-12-09 一节。
 
+> 2026-12-11 复核（排版重做，交互入口有变）：表格改 colgroup 比例 + fixed 布局、主行恒单行（详见《源档位只有四档》2026-12-11 节）。**两处入口变化**：
+> ① 反代明细行不再靠点「账号/积分/模型」格开关——那三格现在各自负责展开自己的溢出内容，明细行改由操作列独立的「明细」按钮（`data-detail-toggle`）开关；
+> ② `RelayAccRender.accountCell/creditCell` 主行格从 `<div>` 改为行内 `<span class="src-acc-item">`（多账号不再撑高行，展开后每账号一行），明细块 `detailBody`/`accountBlock` 未动，签到按钮与积分口径全部不变。
+

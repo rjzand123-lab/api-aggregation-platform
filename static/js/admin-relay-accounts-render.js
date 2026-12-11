@@ -97,7 +97,14 @@ const RelayAccRender = (() => {
   const accountName = a => AccName.display(a);
   const accountTitle = a => AccName.title(a);
 
-  /** 主行「账号」列：每个账号一行，备注名后面直接跟着它自己的积分（不展开也能看） */
+  /**
+   * 主行「账号」列：每个账号一段，备注名后面直接跟着它自己的积分（不展开也能看）
+   *
+   * 2026-12-11 从 <div> 改成 <span>：主行现在要求「默认恒为单行、点开才换行」，
+   * 多个 div 天生各占一行，会把行高撑成账号数 × 行高。span 由本页 CSS 控制
+   * 分隔符与换行（.src-acc-item），展开后才每账号一行。
+   * 明细块（accountBlock）不动，那里本来就该每账号一块。
+   */
   function accountCell(it) {
     const list = Array.isArray(it.accounts) ? it.accounts : [];
     if (!list.length) return T(it.account || '—');
@@ -107,13 +114,13 @@ const RelayAccRender = (() => {
       const tail = remain === null ? '<span class="muted"> · 积分 —</span>'
         : '<span' + (zero ? ' style="color:var(--red)"' : '') + '> · 剩余 ' + T(remain) + '</span>';
       const tip = accountTitle(a);
-      return '<div class="mono" style="line-height:1.8;"'
+      return '<span class="mono src-acc-item"'
         + (tip ? ' title="' + T(tip) + '"' : '') + '>' + T(accountName(a))
-        + (a.enabled === false ? ' <span class="badge off sm">停用</span>' : '') + tail + '</div>';
+        + (a.enabled === false ? ' <span class="badge off sm">停用</span>' : '') + tail + '</span>';
     }).join('');
   }
 
-  /** 主行「积分 / 签到」列：合计剩余 + 已用完账号数 */
+  /** 主行「积分 / 签到」列：合计剩余 + 已用完账号数（同样只用行内元素，见上） */
   function creditCell(it) {
     if (!it.account_supported) return '—';
     const sum = num(it.credits_sum);
@@ -122,7 +129,7 @@ const RelayAccRender = (() => {
     const bits = [];
     if (exhausted > 0) bits.push('<span class="badge err sm">' + exhausted + ' 个账号积分已用完</span>');
     if (unknown > 0) bits.push('<span class="badge off sm">' + unknown + ' 个待查询</span>');
-    return '<b>合计剩余 ' + T(sum === null ? '—' : sum) + '</b><div>' + (bits.join(' ') || '<span class="muted">全部可用</span>') + '</div>';
+    return '<b>合计剩余 ' + T(sum === null ? '—' : sum) + '</b> <span>' + (bits.join(' ') || '<span class="muted">全部可用</span>') + '</span>';
   }
 
   /** 单个账号块：身份 + 积分 + 签到计划 + 状态 */

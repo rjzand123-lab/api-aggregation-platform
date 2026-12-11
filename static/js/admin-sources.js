@@ -40,24 +40,43 @@
   // 起因：源 66 长期配 1.35 而实测 3.00，token 被放大 2.2 倍，10 万字符就被
   // 判超预算并裁掉上百条历史；而这个值后台**没有任何地方显示**，配错了无人察觉。
   // 现在偏差 >20% 直接标黄，鼠标悬停给出两个数和后果。
-  // 列宽档位（2026-12-09）：12 列在 table-layout:auto 下会把「优先级/分类/
-  // 账号/积分」这些短列压成一条缝，而操作列因为按钮多反而抢走大半宽度。
-  // 现在按内容类型给每列一个下限档位，样式在 admin-sources-table.css。
-  //
-  //   col-priority / col-tier / col-acc / col-credit / col-status  极短，固定下限
-  //   col-mid / col-cum                                            中等
-  //   col-name / col-wide                                          长内容，给足下限
-  //   col-ops                                                      操作，允许按钮换行
+  // 列宽（2026-12-09 起两次调整，现在是 2026-12-11 版）：
+  // 12 列在 table-layout:auto 下会把「优先级/分类/账号/积分」这些短列
+  // 压成一条缝，而操作列因为按钮多反而抢走大半宽度。
+  // 上一版给每列 min-width，结果总宽 2026px，电脑全屏也必然横向滚动。
+  // 现在改成 colgroup 比例 + fixed 布局，样式见 admin-sources-table.css。
+  // 列宽（2026-12-11）：由 <colgroup> 给出比例，配合 table-layout:fixed。
+  // 为什么用 colgroup 而不是每列 min-width：min-width 是「下限」，窗口一窄
+  // 就把表格顶宽到超过屏幕（上一版 12 列合计 2026px，全屏也要横向拖）。
+  // 比例宽度 + 最小总宽（随字号算）才能做到「宽屏填满、窄屏内部滚动」。
+  // 类名与 admin-sources-row.js 的单元格 class 一一对应，改一处必须同步另一处。
+  const COLS = [
+    ['col-priority', '优先级'],
+    ['col-name', '名称 / 协议'],
+    ['col-tier', '分类'],
+    ['col-acc', '账号'],
+    ['col-credit', '积分'],
+    ['col-url', '上游URL'],
+    ['col-keys', '密钥'],
+    ['col-models', '模型'],
+    ['col-ratio', '预算量尺'],
+    ['col-cum', '累计'],
+    ['col-status', '状态'],
+    ['col-ops', '操作'],
+  ];
+  const COLGROUP = '<colgroup>'
+    + COLS.map(([cls]) => '<col class="' + cls + '">').join('')
+    + '</colgroup>';
   const HEAD = '<tr>'
     + '<th class="col-priority">优先级</th>'
     + '<th class="col-name">名称 / 协议</th>'
     + '<th class="col-tier">分类</th>'
     + '<th class="col-acc">账号</th>'
     + '<th class="col-credit">积分</th>'
-    + '<th class="col-wide">上游URL</th>'
-    + '<th class="col-mid">密钥</th>'
-    + '<th class="col-wide">模型</th>'
-    + '<th class="col-mid">预算量尺</th>'
+    + '<th class="col-url">上游URL</th>'
+    + '<th class="col-keys">密钥</th>'
+    + '<th class="col-models">模型</th>'
+    + '<th class="col-ratio">预算量尺</th>'
     + '<th class="col-cum">累计</th>'
     + '<th class="col-status">状态</th>'
     + '<th class="col-ops">操作</th>'
@@ -167,7 +186,7 @@
           <span class="muted" style="font-size:12px;">共 ${srcs.length} 个源${totalN ? ' / 全部 ' + totalN : ''}</span>
         </div>
         ${summary}
-        <table class="src-table">${HEAD}<tbody>${rows}</tbody></table>
+        <table class="src-table">${COLGROUP}<thead>${HEAD}</thead><tbody>${rows}</tbody></table>
       </div>
       <div id="src-probe-slot"></div>
     `;

@@ -36,6 +36,17 @@ window.AdminSourcesRow = (() => {
   const { tierBadge } = AdminCommon;
   const DASH = '<span class="muted">—</span>';
 
+  /**
+   * 可展开格：默认单行省略，点一下就地展开（绑定见 admin-sources-actions.js）
+   *
+   * 为什么不用全局 .cell-fold：那个类在 admin-layout-forms.css 里写死
+   * height:28px / max-width:190px，不随字号变；本页要求宽高都跟着 --fs-1 缩放，
+   * 改全局会影响其它页面，所以本页单独用 .src-fold + .src-clamp。
+   */
+  const foldCell = (cls, inner, title) =>
+    '<td class="' + cls + ' src-fold" tabindex="0" aria-expanded="false"'
+    + ' title="' + T(title) + '">' + inner + '</td>';
+
   /** 单行：普通源与反代源共用同一套列，差异只在「协议 / 账号 / 积分」三格 */
   function rowHtml(s) {
     let models = [];
@@ -59,53 +70,66 @@ window.AdminSourcesRow = (() => {
       ? '<span class="badge sm mid">' + T(s.relay_name || s.protocol) + '</span>'
       : (s.protocol === 'anthropic' ? ' <span class="badge sm mid">Anthropic</span>' : '');
 
-    // 账号 / 积分两格：反代源走 RelayAccRender（与旧反代页逐字一致），
-    // 普通源显示「—」。整格可点展开明细（与旧反代页同一交互）。
+    // 账号 / 积分：反代源走 RelayAccRender（与旧反代页逐字一致），普通源显示「—」。
+    // 两列宽度一致：普通源与反代源混排时，一列有内容一列是「—」，
+    // 宽度不同会让整行左右跳。
     const hasAccRender = typeof RelayAccRender !== 'undefined';
-    // 账号 / 积分两列的宽度必须一致：普通源与反代源混排时，
-    // 一列有内容一列是「—」，宽度不同会让整行左右跳。
-    const exCell = (cls, inner, title) =>
-      '<td class="' + cls + '" data-ex="1" style="cursor:pointer;" title="' + T(title) + '">' + inner + '</td>';
     const accCell = (isRelay && hasAccRender)
-      ? exCell('col-acc', RelayAccRender.accountCell(s), '点击展开/收起账号与模型明细')
+      ? foldCell('col-acc',
+        '<span class="src-clamp src-acc-list">' + RelayAccRender.accountCell(s) + '</span>',
+        '点击展开/收起账号（每个账号一行）')
       : '<td class="col-acc">' + DASH + '</td>';
     const creditCell = (isRelay && hasAccRender)
-      ? exCell('col-credit', RelayAccRender.creditCell(s), '点击展开/收起账号与模型明细')
+      ? foldCell('col-credit',
+        '<span class="src-clamp">' + RelayAccRender.creditCell(s) + '</span>',
+        '点击展开/收起积分与签到状态')
       : '<td class="col-credit">' + DASH + '</td>';
 
-    // 模型格：反代源可点开明细；普通源仍只是「点击展开完整模型列表」
-    const modelCell = isRelay
-      ? '<td class="col-wide cell-fold mono" data-ex="1" style="cursor:pointer;" title="点击展开/收起账号与模型明细">'
-        + T(modelStr) + '</td>'
-      : '<td class="col-wide cell-fold mono" title="点击展开/收起完整模型列表">' + T(modelStr) + '</td>';
+    // 明细行开关：独立按钮，不再靠点账号/积分/模型格——
+    // 那三格现在各自负责展开自己的溢出内容，若同时开关明细行，
+    // 点一下会同时发生两件事，且明细行里的签到按钮容易被误触。
+    const detailBtn = (isRelay && typeof AdminSourcesDetail !== 'undefined')
+      ? '<button type="button" class="btn sm ghost" data-detail-toggle="1"'
+        + ' title="展开/收起账号签到与模型明细">明细</button>'
+      : '';
+    const opsSum = '<div class="ops-sum">'
+      + '<button class="btn sm ghost" data-act="edit" data-id="' + s.id + '">编辑</button>'
+      + detailBtn
+      + '<button type="button" class="btn sm ghost" data-ops-toggle="1" title="展开全部操作">更多</button>'
+      + '</div>';
+    // 默认只露「编辑 / 明细 / 更多」三个，其余收进展开态。
+    // 展开是管理员主动点的，此时该格变高符合预期；默认所有主行等高。
+    const opsFull = '<div class="ops-full">'
+      + '<button class="btn sm ghost" data-act="clone" data-id="' + s.id + '" title="复制为「(副本)」并停用，用于同平台多 Key 主备">克隆</button>'
+      + '<button class="btn sm ghost" data-act="test" data-id="' + s.id + '">测试</button>'
+      + '<button class="btn sm ghost" data-act="health" data-id="' + s.id + '" title="只读检查冷却原因与剩余时间">检查</button>'
+      + ((s.balance_url || '').trim() ? '<button class="btn sm ghost" data-act="balance" data-id="' + s.id + '">查余额</button>' : '<span class="btn sm ghost" style="opacity:.3;">—</span>')
+      + (s.protocol === 'workbuddy'
+        ? '<button class="btn sm ghost" data-act="refresh-all" data-id="' + s.id + '" title="用 refreshToken 为所有账号续期">一键续期</button>'
+        : '')
+      + '<button class="btn sm danger" data-act="delete" data-id="' + s.id + '">删除</button>'
+      + '<button type="button" class="btn sm ghost" data-ops-close="1">收起</button>'
+      + '</div>';
 
-    // 列宽档位与表头一一对应（admin-sources-table.css）。
-    // 少写一个类名不会报错，只会让那一列退回「被压扁」的默认行为——
-    // 所以这里与 HEAD 的 class 列表保持同序同数。
+    // 列宽由 admin-sources.js 的 <colgroup> 决定（与这里 class 一一对应）。
+    // 少写一个类名不会报错，只会让那格失去自己的宽度比例。
     return `
       <tr>
         <td class="col-priority">${+s.priority}</td>
-        <td class="col-name"><b>${T(s.name)}</b>${proto}</td>
+        <td class="col-name src-fold" tabindex="0" aria-expanded="false" title="点击展开/收起完整名称">
+          <span class="src-clamp"><b>${T(s.name)}</b>${proto}</span></td>
         <td class="col-tier">${tierBadge(+s.tier)}</td>
         ${accCell}
         ${creditCell}
-        <td class="col-wide cell-fold mono" title="点击展开/收起完整URL">${T(s.base_url)}</td>
-        <td class="col-mid"><span class="badge on">${keyN} 个密钥</span></td>
-        ${modelCell}
+        ${foldCell('col-url', '<span class="src-clamp mono">' + T(s.base_url) + '</span>', '点击展开/收起完整URL')}
+        <td class="col-keys"><span class="badge on">${keyN} 个密钥</span></td>
+        ${foldCell('col-models', '<span class="src-clamp mono">' + T(modelStr) + '</span>', '点击展开/收起完整模型列表')}
         ${ratioCell(s)}
-        <td class="col-cum">总${+s.request_count} · 成${+s.success_count} · 败${+s.fail_count}</td>
+        ${foldCell('col-cum', '<span class="src-clamp">总' + (+s.request_count)
+          + ' <span class="muted">· 成' + (+s.success_count) + ' · 败' + (+s.fail_count) + '</span></span>',
+          '点击展开/收起完整累计')}
         <td class="col-status"><span class="badge ${+s.status ? 'on' : 'off'} src-status" data-id="${s.id}" style="cursor:pointer;" title="点击切换启用/停用">${+s.status ? '启用' : '停用'}</span></td>
-        <td class="col-ops"><div class="row-actions">
-          <button class="btn sm ghost" data-act="edit" data-id="${s.id}">编辑</button>
-          <button class="btn sm ghost" data-act="clone" data-id="${s.id}" title="复制为「(副本)」并停用，用于同平台多 Key 主备">克隆</button>
-          <button class="btn sm ghost" data-act="test" data-id="${s.id}">测试</button>
-          <button class="btn sm ghost" data-act="health" data-id="${s.id}" title="只读检查冷却原因与剩余时间">检查</button>
-          ${(s.balance_url || '').trim() ? '<button class="btn sm ghost" data-act="balance" data-id="' + s.id + '">查余额</button>' : '<span class="btn sm ghost" style="opacity:.3;">—</span>'}
-          ${s.protocol === 'workbuddy'
-            ? '<button class="btn sm ghost" data-act="refresh-all" data-id="' + s.id + '" title="用 refreshToken 为所有账号续期">一键续期</button>'
-            : ''}
-          <button class="btn sm danger" data-act="delete" data-id="${s.id}">删除</button>
-        </div></td>
+        <td class="col-ops">${opsSum}${opsFull}</td>
       </tr>` + detailRow(s);
   }
 
@@ -128,11 +152,12 @@ window.AdminSourcesRow = (() => {
       ? null : +s.ratio_measured;
     const fmt = v => (Math.round(v * 100) / 100).toString();
     if (cfg === null && real === null) {
-      return '<td class="col-mid"><span class="muted" title="未配置换算系数，按字符构成估算；该源也还没有足够的成功请求可供实测">自动</span></td>';
+      return foldCell('col-ratio', '<span class="src-clamp muted" title="未配置换算系数，按字符构成估算；该源也还没有足够的成功请求可供实测">自动</span>', '点击展开/收起完整预算量尺说明');
     }
     if (real === null) {
-      return '<td class="col-mid"><span class="mono">' + (cfg === null ? '自动' : fmt(cfg)) + '</span>'
-        + ' <span class="muted" title="该源近 14 天成功请求不足 20 条，无法算出可信的实测值">样本不足</span></td>';
+      return foldCell('col-ratio', '<span class="src-clamp"><span class="mono">' + (cfg === null ? '自动' : fmt(cfg)) + '</span>'
+        + ' <span class="muted" title="该源近 14 天成功请求不足 20 条，无法算出可信的实测值">样本不足</span></span>',
+        '点击展开/收起完整预算量尺说明');
     }
     const shown = cfg === null ? '自动' : fmt(cfg);
     const dev = cfg === null ? 0 : Math.abs(real - cfg) / cfg;
@@ -141,12 +166,12 @@ window.AdminSourcesRow = (() => {
       + (bad
         ? '。偏差 ' + Math.round(dev * 100) + '%：裁剪判定按配置值估算，配置偏小会把 token 放大，导致请求被过早裁剪。'
         : '。偏差在 20% 以内，裁剪判定可信。');
-    return '<td class="col-mid" title="' + T(tip) + '">'
-      + '<span class="mono">' + shown + '</span>'
+    return foldCell('col-ratio',
+      '<span class="src-clamp"><span class="mono">' + shown + '</span>'
       + (bad
         ? ' <span class="badge" style="background:#b45309;color:#fff;">实测 ' + fmt(real) + '</span>'
         : ' <span class="muted">≈' + fmt(real) + '</span>')
-      + '</td>';
+      + '</span>', tip);
   }
 
   /**

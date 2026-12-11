@@ -1,176 +1,149 @@
 /* ============================================================
-   API 源列表 · 列宽与自适应（admin-sources-table.css）
+   API 源列表 · 固定列宽 + 单行行高 + 就地展开（admin-sources-table.css）
 
-   ## 2026-12-09 为什么要单独做这个
+   ## 2026-12-11 为什么重写
 
-   需求原话：「优化一下 API 元列表每一列的长度……优先级、名称、协议、分类、
-   账号、积分，它这几个挤在一起就看着很奇怪，你要不然就给它做自适应」。
+   上一版给每列写死 min-width（12 列合计 2026px），电脑全屏也必然横向滚动：
+   1920 屏减去侧栏 240、容器与卡片留白后可用约 1560px，远小于 2026。
+   管理员反馈「开全屏还要拖滚动条」。
 
-   那张表有 12 列。浏览器在 table-layout:auto 下按「内容固有宽度」分配，
-   于是：
+   本版三条约束：
 
-     · 操作列塞了 6~8 个按钮，固有宽度极大 → 抢走大部分空间；
-     · 「优先级」「分类」「账号」「积分」这些**内容很短**的列被压到
-       只剩一个字宽，看起来像挤在一起；
-     · 长内容列（URL / 模型）虽然有 .cell-fold 的 max-width:190px，
-       但那是**上限**，没有下限，仍会被继续压。
+   1. **所有尺寸随字号联动**。一律 calc(var(--fs-1) * N)，不写死 px。
+      --fs-1 由 /ui-scale.css 按「界面字号」设置输出（可选 11/12/13/14px），
+      调大字号时列宽、行高、按钮、留白一起变大，不是只有字变大格子不变。
 
-   结果就是「短的更短、长的更长」，视觉上非常不整齐。
+   2. **列宽用 colgroup 百分比 + table-layout:fixed**。桌面宽屏按比例填满，
+      窗口窄于 min-width 时在 .table-scroll 内部横向滚动。
+      不靠藏滚动条，也不把列压成一字宽——那等于把问题藏起来。
 
-   ## 做法：按内容类型给每列一个宽度档位
+   3. **主行默认恒为单行**。溢出的内容显示省略号，点该格就地展开（再点收起）。
+      展开只让该格/该行变高，不会把每行默认撑成多行，一屏才能多看几条。
 
-   不给每个 <th> 写死像素——窗口一窄就溢出。而是分三档：
+   ## 为什么不用 min-width 逐列
 
-     .col-narrow  极短内容（优先级 / 分类 / 账号 / 积分 / 状态）
-                  固定下限，不允许被压到换行
-     .col-mid     中等内容（密钥数 / 预算量尺 / 累计）
-                  给下限，内容可省略
-     .col-wide    长内容（名称 / URL / 模型）
-                  给较大的下限 + 省略号，点击可展开
-     .col-ops     操作列
-                  给一个稳定宽度，按钮换行排列而不是把别的列挤扁
-
-   下限用 min-width（px），上限仍交给 .cell-fold 的 max-width。
-   这样窄屏时表格进入横向滚动容器（table-scroll.js 已自动套上），
-   而不是把某一列压成一条缝。
-
-   ## 为什么用 min-width 而不是 table-layout: fixed
-
-   fixed 会让所有列等宽（或按指定宽度），与「长内容列要宽、短列要窄」
-   正好相反，而且一旦内容比列宽，文字会溢出到相邻列。
-   auto + min-width 能同时满足「短列不被压扁」和「长列能自适应撑开」。
+   fixed 布局下每列宽度由 colgroup 决定，不再按内容「抢」宽度，
+   所以不会出现「短列被压成一条缝、操作列独占半屏」的老问题。
    ============================================================ */
 
-/* ---------- 表格容器：让列宽规则只作用于本页这张表 ---------- */
+/* ---------- 表格本体 ---------- */
+/* 最小总宽 = 字号 × 90。默认 12px 时 1080px：
+   1440 屏减去侧栏 240 与容器/卡片留白后约 1088px，刚好不用横向滚动；
+   更窄的窗口进入 .table-scroll 内部滚动，这是允许的行为。 */
 .src-table {
+  table-layout: fixed;
   width: 100%;
-  /* 12 列的下限之和 + 每列左右 padding（12 × 32px）= 2026px。
-     这个数字是算出来的，不是估的：
-       col-priority 62 + col-name 190 + col-tier 72 + col-acc 92 +
-       col-credit 92 + col-wide 200 + col-mid 104 + col-wide 200 +
-       col-mid 104 + col-cum 150 + col-status 76 + col-ops 300 = 1642
-       padding 12 列 × 32 = 384
-       合计 2026
-     设小了（第一版写 1180）会让列重新被压扁，等于白改。
-     窄于 2026px 时进入 .table-scroll 横向滚动，而不是压缩列宽。 */
-  min-width: 2026px;
-  table-layout: auto;
+  min-width: calc(var(--fs-1, 12px) * 90);
+  font-size: var(--fs-1, 12px);
 }
 
-/* 表头与单元格统一：不换行 + 垂直居中。
-   短列（优先级/分类）一旦换行会变成两行高，整张表参差不齐。 */
-.src-table th,
-.src-table td {
+/* ---------- 列宽比例（合计 100%） ----------
+   优先级 / 分类 / 密钥 / 状态内容很短，给最小比例；
+   名称 / URL / 模型给最大比例；操作列要放下「编辑」「更多」两个按钮。 */
+.src-table col.col-priority { width: 4%; }
+.src-table col.col-name     { width: 12%; }
+.src-table col.col-tier     { width: 5%; }
+.src-table col.col-acc      { width: 8%; }
+.src-table col.col-credit   { width: 7.5%; }
+.src-table col.col-url      { width: 13.5%; }
+.src-table col.col-keys     { width: 5%; }
+.src-table col.col-models   { width: 12%; }
+.src-table col.col-ratio    { width: 6.5%; }
+.src-table col.col-cum      { width: 9.5%; }
+.src-table col.col-status   { width: 5%; }
+.src-table col.col-ops      { width: 11.5%; }
+
+/* ---------- 主行：固定高度 + 单行 ---------- */
+/* 行高 = 字号 × 2.9（默认 12px 时 34.8px），能装下 badge 与按钮，
+   同时保证桌面点击区 ≥32px。上下内边距与左右内边距同样按字号推导。 */
+.src-table > thead > tr > th,
+.src-table > tbody > tr:not([data-detail]) > td {
+  padding: calc(var(--fs-1, 12px) * .4) calc(var(--fs-1, 12px) * .85);
+  font-size: var(--fs-1, 12px);
+  line-height: calc(var(--fs-1, 12px) * 1.5);
   white-space: nowrap;
   vertical-align: middle;
+  overflow: hidden;
+}
+.src-table > tbody > tr:not([data-detail]) {
+  height: calc(var(--fs-1, 12px) * 2.9);
 }
 
-/* ---------- 一档：极短内容 ---------- */
-.src-table th.col-narrow,
-.src-table td.col-narrow {
-  min-width: 64px;
-  width: 1%; /* 配合 min-width：让浏览器优先把空间分给其它列 */
+/* ---------- 可展开格 ---------- */
+/* 省略号必须落在内层块级元素上：td 直接写 text-overflow 时，
+   内容若是行内元素（名称里的 <b> + 协议 badge）省略号不稳定。 */
+.src-table .src-clamp {
+  /* 必须是块级：行内元素的 text-overflow 不生效，
+     实测长 URL 会直接溢出格宽被硬切掉，而不是显示省略号 */
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-
-/* 优先级只有 1~3 位数字，给更小的下限，但保证不换行 */
-.src-table th.col-priority,
-.src-table td.col-priority {
-  min-width: 62px;
-  width: 1%;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+.src-table td.src-fold {
+  cursor: pointer;
 }
-
-/* 分类（档位徽标）：徽标本身有 padding，给 72px 下限 */
-.src-table th.col-tier,
-.src-table td.col-tier {
-  min-width: 72px;
-  width: 1%;
+/* 聚焦可见：只给可展开格，不影响普通单元格 */
+.src-table td.src-fold:focus-visible {
+  outline: 2px solid var(--focus-ring, #f0b45b);
+  outline-offset: -2px;
 }
-
-/* 账号 / 积分：反代源显示「N 个账号」「12345 分」，普通源显示「—」。
-   两列宽度必须一致，否则普通源与反代源混排时列会左右跳。 */
-.src-table th.col-acc,
-.src-table td.col-acc,
-.src-table th.col-credit,
-.src-table td.col-credit {
-  min-width: 92px;
-  width: 1%;
-}
-
-/* 状态（启用/停用徽标） */
-.src-table th.col-status,
-.src-table td.col-status {
-  min-width: 76px;
-  width: 1%;
-}
-
-/* ---------- 二档：中等内容 ---------- */
-.src-table th.col-mid,
-.src-table td.col-mid {
-  min-width: 104px;
-}
-
-/* 累计（总N · 成N · 败N）：三个数字挤在一行，给足下限 */
-.src-table th.col-cum,
-.src-table td.col-cum {
-  min-width: 150px;
-}
-
-/* ---------- 三档：长内容 ---------- */
-/* 名称 / URL / 模型：下限 200px。
-   没有下限时它们会被短列挤到只剩几个字，加省略号后完全看不出是哪个源。 */
-.src-table th.col-wide,
-.src-table td.col-wide {
-  min-width: 200px;
-}
-
-/* 必须覆盖 .cell-fold 的 max-width:190px。
-   两者叠加时「min-width:200 > max-width:190」在 CSS 里是**未定义行为**：
-   按规范 max-width 优先，实际宽度会被钉在 190px，下限完全失效。
-   实测就是「改了没反应」。这里把上限抬到 320px，给长内容留出可读宽度；
-   展开态（.fold-open）仍由下面的规则放到 560px。 */
-.src-table td.col-wide.cell-fold {
-  max-width: 320px;
-}
-.src-table td.col-wide.cell-fold.fold-open {
-  max-width: 560px;
-}
-
-/* 名称列更重要（一眼要能认出是哪个源），给更大下限 */
-.src-table th.col-name,
-.src-table td.col-name {
-  min-width: 190px;
-}
-
-/* ---------- 操作列 ---------- */
-/* 按钮不换行会撑到 600px+，把其它列全挤扁。
-   这里允许换行（flex-wrap），并给一个稳定下限——
-   宁可操作按钮排成两行，也不要让「优先级」列变成一条缝。 */
-.src-table th.col-ops,
-.src-table td.col-ops {
-  min-width: 300px;
+/* 展开态：只该格换行增高，其余格仍单行居中 */
+.src-table td.is-open {
+  vertical-align: top;
   white-space: normal;
+  overflow: visible;
 }
-.src-table td.col-ops .row-actions {
+.src-table td.is-open .src-clamp {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: break-word;
+}
+
+/* ---------- 账号格：默认一行，展开后每账号一行 ---------- */
+.src-acc-item { white-space: nowrap; }
+.src-acc-item + .src-acc-item::before { content: " · "; color: var(--ink-faint); }
+.src-table td.is-open .src-acc-item { display: block; }
+.src-table td.is-open .src-acc-item + .src-acc-item::before { content: ""; }
+
+/* ---------- 操作列：默认「编辑 + 更多」，展开后全部按钮 ---------- */
+/* 按钮不换行会撑宽，换行会撑高。默认只露两个（高频的编辑 + 更多），
+   其余收进展开态；展开是管理员主动操作，此时行变高符合预期。 */
+.src-table .ops-sum,
+.src-table .ops-full {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: calc(var(--fs-1, 12px) * .35);
+}
+.src-table .ops-sum { flex-wrap: nowrap; }
+.src-table .ops-full { display: none; flex-wrap: wrap; }
+.src-table td.ops-open .ops-sum { display: none; }
+.src-table td.ops-open .ops-full { display: flex; }
+.src-table td.ops-open { vertical-align: top; white-space: normal; overflow: visible; }
+
+/* 按钮与徽标同样按字号缩放（限定主行，不影响展开明细里的签到表单） */
+.src-table > tbody > tr:not([data-detail]) .btn.sm {
+  padding: calc(var(--fs-1, 12px) * .3) calc(var(--fs-1, 12px) * .6);
+  font-size: var(--fs-1, 12px);
+  flex: none;
+}
+.src-table > tbody > tr:not([data-detail]) .badge {
+  padding: calc(var(--fs-1, 12px) * .15) calc(var(--fs-1, 12px) * .6);
+  font-size: var(--fs-1, 12px);
 }
 
-/* ---------- 窄屏：交给横向滚动，不再压缩列 ---------- */
-/* 窄屏不再压缩列宽，交给横向滚动。
-   这里**不能**把 min-width 调小——调小就是让浏览器重新压列，
-   正是本文件要解决的问题。media query 只保留「确保滚动容器生效」。 */
-@media (max-width: 2100px) {
-  .src-table {
-    min-width: 2026px;
-  }
+/* ---------- 明细行：保持原样，不受主行单行规则影响 ---------- */
+/* 明细行是 colspan=12 的整块表单（账号签到 / 模型倍率）。
+   主行的 nowrap 与固定行高若落到它身上，会把表单压扁。 */
+.src-table > tbody > tr[data-detail] > td {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  font-size: var(--fs-2, 15px);
 }
 
-/* 触摸屏：表头吸顶时保证背景不透明（与 admin-layout-components.css 同口径） */
+/* 触摸屏表头吸顶时保证背景不透明（与 admin-layout-components.css 同口径） */
 @media (hover: none) and (pointer: coarse) {
-  .src-table th {
-    background: var(--bg-2);
-  }
+  .src-table th { background: var(--bg-2); }
 }

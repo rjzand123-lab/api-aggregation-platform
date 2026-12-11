@@ -30,21 +30,55 @@ window.AdminSourcesActions = (() => {
     const { apiErr } = AdminCommon;
     const find = id => srcs.find(x => String(x.id) === String(id));
 
-    // 上游URL / 模型列表：默认截断为一行，点击单元格展开/收起
-    view.querySelectorAll('.cell-fold').forEach(td => td.addEventListener('click', () => {
-      td.classList.toggle('fold-open');
+    // ---------- 单行截断格：点一下就地展开，再点收起（2026-12-11） ----------
+    // 为什么统一用 .src-fold 而不是旧的 .cell-fold：后者在
+    // admin-layout-forms.css 里写死 28px 高、190px 宽，不跟字号缩放。
+    // 展开只影响这一格（CSS 里 td.is-open），不会把整行其它格一起撑高。
+    view.querySelectorAll('.src-fold').forEach(td => {
+      const toggle = () => {
+        const open = td.classList.toggle('is-open');
+        td.setAttribute('aria-expanded', open ? 'true' : 'false');
+      };
+      td.addEventListener('click', toggle);
+      // 键盘可达：可展开格有 tabindex=0，回车/空格等价于点击
+      td.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        toggle();
+      });
+    });
+
+    // ---------- 操作列：默认「编辑/明细/更多」，点更多展开全部 ----------
+    // 按钮本身不触发展开（下面 [data-act] 的点击都 stopPropagation），
+    // 否则点「编辑」会同时把操作列折叠，看起来像没反应。
+    view.querySelectorAll('[data-ops-toggle]').forEach(btn => btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const td = btn.closest('td');
+      if (td) td.classList.add('ops-open');
+    }));
+    view.querySelectorAll('[data-ops-close]').forEach(btn => btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const td = btn.closest('td');
+      if (td) td.classList.remove('ops-open');
     }));
 
-    // 反代明细行展开：点带 data-ex 的格子（账号/积分/模型格）切换下一行。
-    // closest('tr') 对 td/button 都成立，所以选择器不必区分。
-    view.querySelectorAll('[data-ex]').forEach(cell => cell.addEventListener('click', () => {
-      const det = cell.closest('tr').nextElementSibling;
-      if (det && det.hasAttribute('data-detail')) {
-        det.style.display = det.style.display === 'none' ? '' : 'none';
-      }
+    // ---------- 反代明细行：改由「明细」按钮开关 ----------
+    // 旧行为是点账号/积分/模型格切换下一行；这三格现在各自负责展开
+    // 自己的溢出内容，一个点击做两件事会互相打架，也会让明细里的
+    // 签到按钮更容易被误触。这里只认 data-detail-toggle。
+    view.querySelectorAll('[data-detail-toggle]').forEach(btn => btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const det = btn.closest('tr').nextElementSibling;
+      if (!det || !det.hasAttribute('data-detail')) return;
+      const show = det.style.display === 'none';
+      det.style.display = show ? '' : 'none';
+      btn.textContent = show ? '收起明细' : '明细';
     }));
 
-    view.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => {
+    view.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', e => {
+      // 按钮点击不得冒泡到单元格：否则展开操作列后点任一按钮，
+      // 事件会同时命中单元格的折叠逻辑（表现是「点了按钮界面自己收起」）。
+      e.stopPropagation();
       const act = btn.dataset.act, id = btn.dataset.id;
       const s = find(id);
       if (act === 'edit') openModal(s, reload);
@@ -73,7 +107,9 @@ window.AdminSourcesActions = (() => {
     // 状态徽标：点击直接切换启用/停用。
     // 后端按传入 status 写库，缺字段时 boolToIntVal 返回 0（永远停用），
     // 必须显式下发取反后的目标值。
-    view.querySelectorAll('.src-status').forEach(b => b.addEventListener('click', () => {
+    view.querySelectorAll('.src-status').forEach(b => b.addEventListener('click', e => {
+      // 状态徽标在不可展开的格里，但同样不该冒泡到行级处理
+      e.stopPropagation();
       const cur = find(b.dataset.id) || {};
       const next = +cur.status ? 0 : 1;
       Api.call('/api/admin?route=source_toggle', { method: 'POST', body: { id: b.dataset.id, status: next }, csrf: true })
