@@ -160,6 +160,18 @@ func (a *App) CtxGateReject(body map[string]any, gate CtxGate) string {
 		return ""
 	}
 	est := EstTokensMessages(msgs, nil) + EstTokensTools(body["tools"])
+	// 严格模式：**估算超过上限就拒**，不留「贴近上限也放过」的余量。
+	//
+	// 取舍来自需求方明确选择（2026-12-11）：「宁可误杀，不放漏」——
+	// 免费档的目的就是挡住白嫖，漏放一个就等于闸门失效。
+	//
+	// 已知代价：估算有误差（中文约 1.67 字/token、英文 4 字符/token，
+	// 实测见 trae_usage_cache_test 同类估算），边界附近可能把本来能过的
+	// 请求拒掉。缓解手段不是放松判定，而是**把拒绝文案写清楚**：
+	// 告诉用户当前多少、上限多少、怎么解锁，让他自己能判断是不是被误判。
+	//
+	// 不做「est <= limit*0.95 才拒」这种留余量的写法：那等于把上限
+	// 偷偷降到 243K，界面上却仍显示 256K，用户算不明白自己为什么被拒。
 	if est <= gate.Limit {
 		return ""
 	}
