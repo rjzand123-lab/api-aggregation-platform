@@ -147,3 +147,24 @@ func mustJSONLine(v any) string {
 	_ = enc.Encode(v)
 	return strings.TrimRight(sb.String(), "\n")
 }
+
+// usageOfMap 把上游 token_usage 事件转成 Usage（含缓存命中）
+//
+// 单独一个函数而不是就地拼字面量：Trae 有两处解析 token_usage
+// （流式 trae_stream.go、非流式 trae_aggregate_part2.go），此前各自拼一份
+// 只含 prompt/completion/total 的 map，缓存字段在两处都被漏掉——这正是
+// 「Trae 缓存恒为 0」的直接原因。收口到一处，改字段名不必再找两个地方。
+//
+// 复用 ExtractUsageTokens：它已覆盖 OpenAI（prompt_tokens_details.cached_tokens）、
+// DeepSeek（prompt_cache_hit_tokens）、Anthropic（cache_read_input_tokens）
+// 三种写法，与其它渠道同一口径。
+func usageOfMap(data map[string]any) *Usage {
+	if data == nil {
+		return nil
+	}
+	u := ExtractUsageTokens(data)
+	if u.Total == 0 {
+		u.Total = u.Prompt + u.Completion
+	}
+	return &u
+}

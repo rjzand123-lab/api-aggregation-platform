@@ -121,11 +121,15 @@ func (c *TraeStreamConverter) Feed(line string) string {
 	case "output":
 		return c.handleOutput(data)
 	case "token_usage":
-		c.usage = &Usage{
-			Prompt:     intOf(data, "prompt_tokens"),
-			Completion: intOf(data, "completion_tokens"),
-			Total:      intOf(data, "total_tokens"),
-		}
+		// 缓存字段必须一起取（2026-12-11）：上游 token_usage 事件**本来就带**
+		// cache_read_input_tokens / cache_creation_input_tokens，只是此前没解析，
+		// 于是 request_logs.cached_tokens 恒为 0，被误判成「Trae 不提供缓存明细」。
+		//
+		// 走 ExtractUsageTokens 而不是自己拼 map：它已覆盖 OpenAI / DeepSeek /
+		// Anthropic 三种写法（prompt_tokens_details.cached_tokens、
+		// prompt_cache_hit_tokens、cache_read_input_tokens），与其它渠道同一口径，
+		// 避免此处再维护一份字段名清单。
+		c.usage = usageOfMap(data)
 		return ""
 	case "error":
 		msg := strOf(data, "message")

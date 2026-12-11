@@ -75,10 +75,18 @@ func TraeCompletionFromSSE(raw string, modelHint string) []byte {
 			if !ok {
 				continue
 			}
-			usage = map[string]any{
-				"prompt_tokens":     intOf(m, "prompt_tokens"),
-				"completion_tokens": intOf(m, "completion_tokens"),
-				"total_tokens":      intOf(m, "total_tokens"),
+			// 缓存字段必须一起带上（2026-12-11）：上游 token_usage 事件本来就
+			// 有 cache_read_input_tokens，此前只取三个基础字段，于是非流式请求的
+			// cached_tokens 也恒为 0。与流式路径共用 usageOfMap，避免两处口径漂移。
+			if u := usageOfMap(m); u != nil {
+				usage = map[string]any{
+					"prompt_tokens":     u.Prompt,
+					"completion_tokens": u.Completion,
+					"total_tokens":      u.Total,
+				}
+				if u.Cached > 0 {
+					usage["prompt_tokens_details"] = map[string]any{"cached_tokens": u.Cached}
+				}
 			}
 		case "error":
 			msg := TraeErrorText(data)
