@@ -127,8 +127,12 @@
   z-index: 1000;
   width: max-content;
   max-width: calc(100vw - 16px);
-  max-height: min(60vh, 520px);
-  overflow: auto;
+  /* 最多约 5 个账号行（5 × 1.8em + 4 × .3em 间距 + 上下 padding）。
+     账号更多时不再无限向下长，滚动只发生在浮层内部。 */
+  max-height: calc(var(--fs-1, 12px) * 11.4);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: calc(var(--fs-1, 12px) * .55);
   background: var(--panel);
   border: 1px solid var(--line);
