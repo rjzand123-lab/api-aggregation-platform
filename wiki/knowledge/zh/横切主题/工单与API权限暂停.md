@@ -284,3 +284,5 @@ source_files:
 - 2026-12-10 复核：userapi_part5.go 仅多返回一个 dsh_session_accept 字段，权限暂停逻辑未变。
 
 - 2026-12-11：`handleV1` 在鉴权通过后把 IP 快照放进请求上下文（`app.WithIPInfo`），暂停/权限判定本身未变。（本卡结论已按代码复核）
+
+- 2026-12-11：`sidebar-data.js` 新增「异常交叉」菜单项；工单与权限暂停的路由未变。（本卡结论已按代码复核）

@@ -59,6 +59,12 @@ var adminHandlers = map[string]adminRoute{
 	// —— 仪表盘 ——
 	"dashboard": {h: adminDashboardHandler, ro: true},
 
+	// —— 异常交叉分析（2026-12-11）——
+	// 三条线索：密钥多网段 / 账号多密钥异网段 / 同段批量注册。
+	// 只读：这类判断只输出「值得看一眼的名单」，不自动处置（见 admincross.go 文件头）。
+	"cross":      {h: (*Server).adminCross, ro: true},
+	"cross_key":  {h: (*Server).adminCross, ro: true},
+
 	// —— 商品库存批量调整 ——
 	// 单条商品增删改在 adminapi_handlers_part2.go；批量补货/扣减是
 	// 「整货架」动作，语义与风险都不同，独立成文件 adminproducts-bulk.go。

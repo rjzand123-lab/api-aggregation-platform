@@ -87,6 +87,10 @@
 
         { section: '系统' },
         { href: 'logs.html', label: '日志', icon: 'logs' },
+        // 异常交叉（2026-12-11）：把「单看都正常、交叉才露馅」的行为列出来
+        // （密钥跨多网段 / 账号多密钥异网段 / 同段批量注册）。
+        // 放系统组是因为它是运维排查工具，不属于日常业务操作。
+        { href: 'cross.html', label: '异常交叉', icon: 'logs' },
         { href: 'settings.html', label: '系统设置', icon: 'settings' }
       ]
     },
