@@ -6,47 +6,64 @@ import (
 	"strings"
 )
 
-// traeEffortResolve 结合模型声明的档位解析最终要发给上游的档位
+// traeEffortResolve 结合模型声明的档位解析最终要发给上游的档位。
+// 解析（traeEffortDeclared）与决策（traeEffortPick）分开，是为了让决策能脱离
+// 数据库单测——声明来自 model_meta，单测不该为此起一个真库。
 func (a *App) traeEffortResolve(src map[string]any, upstreamModel, function string, requested *string) *string {
-	if v, ok := traeForcedLight(requested, a.traePreferLightEffort()); ok {
-		return &v
-	}
-	declaredJSON := a.traeModelEffortJSON(src, upstreamModel)
+	available, def := traeEffortDeclared(a.traeModelEffortJSON(src, upstreamModel), function)
+	return traeEffortPick(available, def, requested, a.traePreferLightEffort())
+}
 
+// traeEffortDeclared 从模型声明的 JSON 里取出可用档位与默认档。
+//
+// by_function 优先于顶层 options：同一个模型在不同槽位（如 solo_agent）声明的
+// 能力不同，顶层 options 是兜底，只有该函数没声明时才用。
+func traeEffortDeclared(declaredJSON, function string) ([]string, *string) {
+	if declaredJSON == "" {
+		return nil, nil
+	}
 	var available []string
 	var def *string
-	if declaredJSON != "" {
-		var declared struct {
-			Options    []any                      `json:"options"`
-			Default    string                     `json:"default"`
-			ByFunction map[string]json.RawMessage `json:"by_function"`
-		}
-		if json.Unmarshal([]byte(declaredJSON), &declared) == nil {
-			fn := strings.TrimSpace(function)
-			if fn != "" {
-				if raw, ok := declared.ByFunction[fn]; ok {
-					var cfg struct {
-						SupportThinking bool   `json:"support_thinking"`
-						Options         []any  `json:"options"`
-						DefaultLevel    string `json:"default_level"`
-					}
-					if json.Unmarshal(raw, &cfg) == nil && cfg.SupportThinking {
-						available = toStringJP(cfg.Options)
-						if cfg.DefaultLevel != "" {
-							d := cfg.DefaultLevel
-							def = &d
-						}
-					}
+	var declared struct {
+		Options    []any                      `json:"options"`
+		Default    string                     `json:"default"`
+		ByFunction map[string]json.RawMessage `json:"by_function"`
+	}
+	if json.Unmarshal([]byte(declaredJSON), &declared) != nil {
+		return nil, nil
+	}
+	fn := strings.TrimSpace(function)
+	if fn != "" {
+		if raw, ok := declared.ByFunction[fn]; ok {
+			var cfg struct {
+				SupportThinking bool   `json:"support_thinking"`
+				Options         []any  `json:"options"`
+				DefaultLevel    string `json:"default_level"`
+			}
+			if json.Unmarshal(raw, &cfg) == nil && cfg.SupportThinking {
+				available = toStringJP(cfg.Options)
+				if cfg.DefaultLevel != "" {
+					d := cfg.DefaultLevel
+					def = &d
 				}
 			}
-			if len(available) == 0 {
-				available = toStringJP(declared.Options)
-			}
-			if def == nil && declared.Default != "" {
-				d := declared.Default
-				def = &d
-			}
 		}
+	}
+	if len(available) == 0 {
+		available = toStringJP(declared.Options)
+	}
+	if def == nil && declared.Default != "" {
+		d := declared.Default
+		def = &d
+	}
+	return available, def
+}
+
+// traeEffortPick 纯函数：给定模型声明的可用档位 + 客户端请求，算出最终档位。
+// available 为空表示模型没有档位声明，此时回退静态映射（改造前行为）。
+func traeEffortPick(available []string, def, requested *string, preferLight bool) *string {
+	if v, ok := traeForcedLight(requested, available, preferLight); ok {
+		return &v
 	}
 
 	// 未声明：回退静态映射，等同于改造前行为

@@ -3,14 +3,14 @@ package app
 
 import "strings"
 
-// SettingTraePreferLightEffort 客户端要求 low/minimal 时是否直接发 light。
-// 2026-12-09 直连实测 light/low 均返回 200；此前能力表只声明 high/extra_high，
-// 导致用户选 low 却被就近抬到 high。默认开启，后台可退回旧映射。
+// SettingTraePreferLightEffort 客户端要求 low/minimal 时是否优先发 light。
+//
+// 它表达的是「客户端要低思考时尽量给低档位」，不是「无视模型能力硬发 light」：
+// light 只在模型声明的可用档位里确实存在时才采用，否则退回声明内的最低档。
+// 默认开启，后台可关掉（关掉后完全走声明/静态映射）。
 const SettingTraePreferLightEffort = "trae_prefer_light_effort"
 
-// traeLightPreference 返回是否应把低强度请求固定为 light。
-// available 只用于确认上游能力表确实包含 light；声明未知时也允许发送，
-// 因为 Trae 的实际接受范围大于 IDE 快照中的展示选项（已实测）。
+// traeLightPreference 返回客户端是否表达了「低思考」意图。
 func traeLightPreference(canon string, enabled bool) bool {
 	if !enabled {
 		return false
@@ -23,12 +23,31 @@ func traeLightPreference(canon string, enabled bool) bool {
 	}
 }
 
-// traeForcedLight 在读取能力表之前确定低思考档，避免声明中的 high 再把它抬回去。
-func traeForcedLight(requested *string, enabled bool) (string, bool) {
+// traeForcedLight 决定是否跳过声明映射、直接发 light。
+//
+// ## 为什么必须看 available（2026-12-11 实测纠正）
+//
+// 此前这里在查能力表之前就返回 light，理由是「Trae 实际接受范围大于 IDE 快照」。
+// 实测证伪：deepseek-v4-flash 只声明 high/extra_high，发 light 的思考 token
+// 中位数 181（8 次采样），比 high 的 166 还高；而随便写的 bogus_level 同样不报错，
+// 说明上游对不认识的档位是静默忽略——发声明外的档位等于没发，用户选 low
+// 反而拿不到声明里的最低档 high。
+//
+// 因此判据改成：available 里确实有 light 才强制；available 为空（模型没有档位
+// 声明，无从判断能力）时保持旧行为发 light，这是兼容性要求，不是遗留 bug。
+func traeForcedLight(requested *string, available []string, enabled bool) (string, bool) {
 	if requested == nil || !traeLightPreference(*requested, enabled) {
 		return "", false
 	}
-	return "light", true
+	if len(available) == 0 {
+		return "light", true
+	}
+	for _, v := range available {
+		if v == "light" {
+			return "light", true
+		}
+	}
+	return "", false
 }
 
 func (a *App) traePreferLightEffort() bool {
