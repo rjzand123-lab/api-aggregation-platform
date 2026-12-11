@@ -28,7 +28,7 @@ const AdminModerationRecordModal = (() => {
 
   function open(file, rec) {
     if (!file) { App.flash('这条记录没有请求体文件', true); return; }
-    Api.call('/api/admin.php?route=moderation_record&file=' + encodeURIComponent(file), {}, true)
+    Api.call('/api/admin?route=moderation_record&file=' + encodeURIComponent(file), {}, true)
       .then(d => show(String((d && d.request_body) || ''), rec || {}, file, d || {}))
       .catch(e => App.flash((e && e.message) || '读取请求体失败', true));
   }
@@ -115,7 +115,7 @@ const AdminModerationRecordModal = (() => {
       btn.addEventListener('click', () => {
         const f = btn.dataset.mrFile;
         if (!f) return;
-        Api.call('/api/admin.php?route=moderation_record&file=' + encodeURIComponent(f), {}, true)
+        Api.call('/api/admin?route=moderation_record&file=' + encodeURIComponent(f), {}, true)
           .then(d => {
             const closeBtn = document.querySelector('.modal .modal-close');
             if (closeBtn) closeBtn.click();

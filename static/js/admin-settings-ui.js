@@ -85,7 +85,7 @@ window.AdminSettingsUI = (() => {
         if (cur) body[f] = cur.value;
       });
       if (!Object.keys(body).length) throw new Error('未选择任何档位');
-      const res = await Api.call('/api/admin.php?route=ui_display_set', {
+      const res = await Api.call('/api/admin?route=ui_display_set', {
         method: 'POST', body, csrf: true,
       });
       // 存完不刷新页面：/ui-scale.css 是 no-cache，下次加载自然拿到新值；

@@ -23,7 +23,7 @@
   async function load() {
     view.innerHTML = '<div class="loading">加载中…</div>';
     let p;
-    try { p = await Api.call('/api/admin.php?route=proxy_get'); } catch (e) { return AdminCommon.apiErr(e); }
+    try { p = await Api.call('/api/admin?route=proxy_get'); } catch (e) { return AdminCommon.apiErr(e); }
     window._proxyData = p;
     const currentMode = getModeFromConfig(p);
     const running = !!p.mihomo_running;
@@ -71,7 +71,7 @@
     document.getElementById('sub-update-all')?.addEventListener('click', async () => {
       if (!confirm('确定要更新所有订阅吗？')) return;
       try {
-        const r = await Api.call('/api/admin.php?route=mihomo_control', { method: 'POST', body: { action: 'update' }, csrf: true });
+        const r = await Api.call('/api/admin?route=mihomo_control', { method: 'POST', body: { action: 'update' }, csrf: true });
         // 提交只写 update.flag，cron 下一个整分钟才真正拉取更新；
         // 立即 load() 会读到旧时间戳（表现为"许久之前"），故改为轮询等待时间戳变化后再刷新
         const before = window._proxyData?.sub_updated?.[0];
@@ -82,7 +82,7 @@
     // mihomo 控制（start/stop 同订阅更新一样走 flag → cron 异步处理，需轮询状态变化）
     const mihomoAct = async (action) => {
       try {
-        const r = await Api.call('/api/admin.php?route=mihomo_control', { method: 'POST', body: { action }, csrf: true });
+        const r = await Api.call('/api/admin?route=mihomo_control', { method: 'POST', body: { action }, csrf: true });
         App.flash(r.message || '操作完成');
         if (action === 'start' || action === 'stop') {
           window.ProxyLoad.pollRunning(action === 'start'); // 期望状态：start→true, stop→false
@@ -110,7 +110,7 @@
         : { ...config, type: document.getElementById('m_type').value, host: document.getElementById('m_host').value.trim(),
             port: +document.getElementById('m_port').value, user: document.getElementById('m_user').value, pass: document.getElementById('m_pass').value };
       try {
-        await Api.call('/api/admin.php?route=proxy_save', { method: 'POST', body, csrf: true });
+        await Api.call('/api/admin?route=proxy_save', { method: 'POST', body, csrf: true });
         App.flash('已保存'); load();
       } catch (e) { AdminCommon.apiErr(e); }
     });

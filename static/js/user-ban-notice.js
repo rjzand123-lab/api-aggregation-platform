@@ -8,7 +8,7 @@
 
 (async () => {
   let d;
-  try { d = await Api.call('/api/user.php?route=moderation_notice', {}, true); } catch (e) { return; }
+  try { d = await Api.call('/api/user?route=moderation_notice', {}, true); } catch (e) { return; }
   if (!d || !d.active) return;
 
   // 同一个暂停事件同一会话只弹一次，避免每次刷新概览都糊一脸。

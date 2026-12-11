@@ -2,17 +2,17 @@
    调试浮层 · 网络（开关探测 / 错误明细 / CSRF）
    ------------------------------------------------------------
    本文件从 debug-overlay.js 拆出（原文件 352 行 > 200 行硬上限）。
-   职责：与 /api/admin.php 的 debug_* 路由通信，把结果写回共享状态。
+   职责：与 /api/admin 的 debug_* 路由通信，把结果写回共享状态。
         渲染在 debug-overlay-render.js，按钮/浮层与事件在 debug-overlay.js。
    数据来源：
-     /api/admin.php?route=debug_status  开关是否开启
-     /api/admin.php?route=debug_log     错误明细（按界面分组）
+     /api/admin?route=debug_status  开关是否开启
+     /api/admin?route=debug_log     错误明细（按界面分组）
    加载顺序：本文件须先于 debug-overlay.js。
    ============================================================ */
 'use strict';
 
 window.DbgOverlayNet = (function () {
-  var API = '/api/admin.php';
+  var API = '/api/admin';
 
   function csrfHeaders(st) {
     return st.csrf

@@ -30,11 +30,11 @@
     // 2026-12-09 实际就是这个现象：页面一片空，F12 里一条 404。
     const q = statusFilter === 'all' ? '' : '&status=' + encodeURIComponent(statusFilter);
     try {
-      const c = await Api.call('/api/admin.php?route=contrib_list' + q, {}, true);
+      const c = await Api.call('/api/admin?route=contrib_list' + q, {}, true);
       contribItems = c.items || [];
     } catch (e) { contribItems = []; }
     try {
-      const r = await Api.call('/api/admin.php?route=source_rating_list', {}, true);
+      const r = await Api.call('/api/admin?route=source_rating_list', {}, true);
       ratingItems = r.items || [];
       if (Array.isArray(r.levels) && r.levels.length) ratingLevels = r.levels;
     } catch (e) { ratingItems = []; }
@@ -125,7 +125,7 @@
       if (act === 'approve') {
         App.confirmDialog('确认通过该贡献？系统会解密密钥并自动建源/绑定，随即生效。', async () => {
           try {
-            const d = await Api.call('/api/admin.php?route=contrib_approve', {
+            const d = await Api.call('/api/admin?route=contrib_approve', {
               method: 'POST', body: { id }, csrf: true,
             });
             App.flash(d.message || '已通过');
@@ -138,7 +138,7 @@
       const reason = prompt('拒绝原因（会展示给用户）', '不符合接受条件');
       if (reason === null) return;
       try {
-        await Api.call('/api/admin.php?route=contrib_reject', {
+        await Api.call('/api/admin?route=contrib_reject', {
           method: 'POST', body: { id, reason }, csrf: true,
         });
         App.flash('已拒绝');
@@ -155,7 +155,7 @@
       if (!items.length) { App.flash('没有改动需要保存'); return; }
       saveAllBtn.disabled = true;
       try {
-        const d = await Api.call('/api/admin.php?route=source_rating_set_bulk', {
+        const d = await Api.call('/api/admin?route=source_rating_set_bulk', {
           method: 'POST', body: { items }, csrf: true,
         });
         App.flash('已保存 ' + ((d && d.saved) || items.length) + ' 条评级');

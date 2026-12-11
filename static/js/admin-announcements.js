@@ -1,9 +1,9 @@
 /* ============================================================
    后台 · 站内公告管理（admin-announcements.js）
 
-   后端：GET  /api/admin.php?route=announcement_list
-         POST /api/admin.php?route=announcement_save
-         POST /api/admin.php?route=announcement_delete
+   后端：GET  /api/admin?route=announcement_list
+         POST /api/admin?route=announcement_save
+         POST /api/admin?route=announcement_delete
 
    ## 为什么列表要显示未生效的公告
 
@@ -124,7 +124,7 @@ window.AdminAnnouncements = (() => {
       if (!body.title) { App.flash('标题不能为空', 'err'); return; }
       if (!body.content) { App.flash('正文不能为空', 'err'); return; }
       try {
-        await Api.call('/api/admin.php?route=announcement_save', {
+        await Api.call('/api/admin?route=announcement_save', {
           method: 'POST', body, csrf: true,
         });
         App.flash('已保存');
@@ -145,7 +145,7 @@ window.AdminAnnouncements = (() => {
     const view = document.getElementById('announce-view');
     if (!view) return;
     try {
-      const d = await Api.call('/api/admin.php?route=announcement_list');
+      const d = await Api.call('/api/admin?route=announcement_list');
       cache = (d && Array.isArray(d.items)) ? d.items : [];
     } catch (e) {
       cache = [];
@@ -167,7 +167,7 @@ window.AdminAnnouncements = (() => {
         if (b.dataset.act === 'del') {
           App.confirmDialog('删除后不可恢复，确定删除这条公告？', async () => {
             try {
-              await Api.call('/api/admin.php?route=announcement_delete', {
+              await Api.call('/api/admin?route=announcement_delete', {
                 method: 'POST', body: { id }, csrf: true,
               });
               App.flash('已删除');

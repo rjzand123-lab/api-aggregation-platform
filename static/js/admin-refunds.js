@@ -25,7 +25,7 @@ window.AdminRefunds = (() => {
     if (filter.status) qs.set('status', filter.status);
     if (filter.q) qs.set('q', filter.q);
     qs.set('page', filter.page);
-    return Api.call('/api/admin.php?route=refund_list&' + qs.toString(), {}, true);
+    return Api.call('/api/admin?route=refund_list&' + qs.toString(), {}, true);
   }
 
   async function load() {
@@ -115,7 +115,7 @@ window.AdminRefunds = (() => {
     btn.disabled = true;
     btn.textContent = '处理中…';
     try {
-      await Api.call('/api/admin.php?route=refund_review', {
+      await Api.call('/api/admin?route=refund_review', {
         method: 'POST',
         body: { id: +id, approve: approve, amount_fen: amountFen, remark: remark },
         csrf: true,

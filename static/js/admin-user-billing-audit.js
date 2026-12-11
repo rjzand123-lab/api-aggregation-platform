@@ -50,7 +50,7 @@ const AdminUserBillingAudit = (() => {
   async function openAudit(u, ctx) {
     let d;
     try {
-      d = await Api.call('/api/admin.php?route=audit_logs&uid=' + encodeURIComponent(u.id) + '&page=1');
+      d = await Api.call('/api/admin?route=audit_logs&uid=' + encodeURIComponent(u.id) + '&page=1');
     } catch (e) { return ctx.apiErr(e); }
 
     const logs = Array.isArray(d.logs) ? d.logs : [];

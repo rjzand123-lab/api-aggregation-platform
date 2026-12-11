@@ -5,7 +5,7 @@
 
 window.ProxyNodesUtil = {
   getDelayToken: async () => {
-    const r = await fetch('/api/public.php?route=get_delay_token');
+    const r = await fetch('/api/public?route=get_delay_token');
     if (!r.ok) throw new Error(`Failed to get token: ${r.status}`);
     const data = await r.json();
     if (!data.token) throw new Error('No token in response');

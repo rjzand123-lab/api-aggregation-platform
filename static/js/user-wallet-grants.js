@@ -6,7 +6,7 @@
    结果是「高级档突然不能用了」时，用户无从判断是额度用完、过期，
    还是被收回，只能来问。
 
-   本文件只负责渲染与挂载，数据来自 /api/user.php?route=grants
+   本文件只负责渲染与挂载，数据来自 /api/user?route=grants
    （见 internal/httpsrv/userapi-grants.go，口径与管理端 grantBatchesView 一致）。
 
    展示重点（按用户真正关心的顺序）：
@@ -96,7 +96,7 @@ const WalletGrants = (() => {
 
   /**
    * 渲染整个卡片
-   * @param {object} d  /api/user.php?route=grants 的返回
+   * @param {object} d  /api/user?route=grants 的返回
    * @returns {string} HTML
    */
   function html(d) {
@@ -146,7 +146,7 @@ const WalletGrants = (() => {
     if (!container) return;
     let d;
     try {
-      d = await Api.call('/api/user.php?route=grants');
+      d = await Api.call('/api/user?route=grants');
     } catch (e) {
       container.innerHTML = '<div class="card"><h2>🎫 我的额度包</h2>' +
         '<p class="hint" style="margin:0;">额度包信息加载失败，稍后刷新重试。</p></div>';

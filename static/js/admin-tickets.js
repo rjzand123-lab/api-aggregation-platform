@@ -2,7 +2,7 @@
    管理端 · 工单（yqapi/tickets.html）
    职责：列表 / 详情 / 回复 / 关闭 / 解除 API 暂停；
          「查看对应请求」复用内容安全页的请求体弹窗。
-   后端：/api/admin.php?route=tickets|ticket_get|ticket_reply|ticket_close|ticket_unban|ticket_complete
+   后端：/api/admin?route=tickets|ticket_get|ticket_reply|ticket_close|ticket_unban|ticket_complete
    ============================================================ */
 'use strict';
 
@@ -19,7 +19,7 @@
   async function load() {
     view.innerHTML = '<div class="loading">加载中…</div>';
     let d;
-    try { d = await Api.call('/api/admin.php?route=tickets' + (status ? '&status=' + encodeURIComponent(status) : ''), {}, true); }
+    try { d = await Api.call('/api/admin?route=tickets' + (status ? '&status=' + encodeURIComponent(status) : ''), {}, true); }
     catch (e) { view.innerHTML = '<div class="empty">加载失败：' + T(e.message) + '</div>'; return; }
     const list = d.tickets || [];
     const c = d.counts || {};
@@ -47,7 +47,7 @@
 
   async function open(id) {
     let d;
-    try { d = await Api.call('/api/admin.php?route=ticket_get&id=' + id, {}, true); }
+    try { d = await Api.call('/api/admin?route=ticket_get&id=' + id, {}, true); }
     catch (e) { AdminCommon.apiErr(e); return; }
     const t = d.ticket || {};
     const msgs = d.messages || [];
@@ -80,7 +80,7 @@
       </div>`);
 
     const closeModal = () => document.querySelector('.modal-close')?.click();
-    const call = (route, extra) => Api.call('/api/admin.php?route=' + route, {
+    const call = (route, extra) => Api.call('/api/admin?route=' + route, {
       method: 'POST', csrf: true, body: Object.assign({ id: +t.id }, extra || {}),
     });
 

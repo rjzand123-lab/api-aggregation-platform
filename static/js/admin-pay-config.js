@@ -1,8 +1,8 @@
 /* ============================================================
    管理后台 · 订单页 /「支付配置」标签（admin-pay-config.js）
    职责：配置聚合支付平台的商户号、签名密钥、回调地址。
-   后端：GET  /api/admin.php?route=pay_settings → { pay_biz_line, pay_api_key_set, pay_notify_base, ready }
-        POST /api/admin.php?route=pay_set      → { saved:{…} }
+   后端：GET  /api/admin?route=pay_settings → { pay_biz_line, pay_api_key_set, pay_notify_base, ready }
+        POST /api/admin?route=pay_set      → { saved:{…} }
 
    ## 2026-12-08 从「系统设置」搬到「订单」页
    需求：「有一些可以从系统设置里面拿出来」。支付配置与订单是同一件事的
@@ -81,7 +81,7 @@ const AdminPayConfig = (() => {
         //     requireWriteMethodRO 会直接回 405「该接口仅支持 POST」。
         //   body —— 参数必须走请求体，拼进 URL 会被当查询串且无法承载空串。
         //   csrf —— 写路由必须带 CSRF 头，否则 403。
-        await Api.call('/api/admin.php?route=pay_set', {
+        await Api.call('/api/admin?route=pay_set', {
           method: 'POST', body, csrf: true,
         });
         App.flash('已保存', 'ok');

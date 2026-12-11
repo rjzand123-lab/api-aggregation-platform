@@ -40,12 +40,12 @@
 
 <!--
   管理与用户两端的贡献页面是**两套东西**，不能混用：
-    yqapi/contrib.html  → admin-contrib-page.js（/api/admin.php，审核别人）
-    user/contrib.html   → user-contrib.js      （/api/user.php，提交自己的）
+    yqapi/contrib.html  → admin-contrib-page.js（/api/admin，审核别人）
+    user/contrib.html   → user-contrib.js      （/api/user，提交自己的）
 
   历史问题（2026-11-27）：本页曾误用用户端版式（user-theme.css、
   data-sidebar="user"、user-contrib.js）。管理员打开后前端去请求
-  /api/user.php，拿不到用户会话 → 401 → 被踢回登录页；同时后端
+  /api/user，拿不到用户会话 → 401 → 被踢回登录页；同时后端
   adminRoutes 白名单里也没登记 contrib_list（返回未迁移），两个问题叠加。
 -->
 <script src="/static/js/sidebar-data.js?v=6f41b1ff"></script>

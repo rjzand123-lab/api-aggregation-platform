@@ -141,7 +141,7 @@ const UserKeysDialogCreate = (() => {
     if (isRelay) body.key_type = 6;
     if (tiers.length || !isRelay) body.key_tiers = KeyTiers.maskOf(tiers);
     try {
-      const r = await Api.call('/api/user.php?route=key_create', { method: 'POST', body, csrf: true });
+      const r = await Api.call('/api/user?route=key_create', { method: 'POST', body, csrf: true });
       close();
       // 后端创建接口的明文字段名是 key（apiOK{"key": plain}），不是 key_value
       showNewKey(r.key || '');

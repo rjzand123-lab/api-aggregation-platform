@@ -3,9 +3,9 @@
    职责：绑定模块 A–E 开关与告警阈值，切换即保存（失败回滚），
          以及「导入实测预算」两个一次性动作。
    设计依据：docs/MODEL_QUALITY_GUARD_DESIGN.md 第 13 章。
-   后端：GET  /api/admin.php?route=quality_settings → { settings:{…}, meta:{…} }
-         POST /api/admin.php?route=quality_set      → { saved:{…} }
-         POST /api/admin.php?route=import_measured_budget → { updated, skipped, files }
+   后端：GET  /api/admin?route=quality_settings → { settings:{…}, meta:{…} }
+         POST /api/admin?route=quality_set      → { saved:{…} }
+         POST /api/admin?route=import_measured_budget → { updated, skipped, files }
    用法：admin-settings.js 先 card(q)（实现在 admin-settings-quality-card.js），
          再 mount(view) 绑定事件。
    拆分（2026-12-07，原文件 207 行，200 目标线之上）：卡片 HTML 是纯展示层，
@@ -35,7 +35,7 @@ const AdminSettingsQuality = (() => {
      */
     const save = async (key, value, after) => {
       try {
-        await Api.call('/api/admin.php?route=quality_set', {
+        await Api.call('/api/admin?route=quality_set', {
           method: 'POST',
           body: { [key]: value },
           csrf: true,
@@ -90,7 +90,7 @@ const AdminSettingsQuality = (() => {
       if (overwrite && !window.confirm('将用实测值覆盖已有的输入预算配置，确定继续？')) { return; }
       btn.disabled = true;
       try {
-        const r = await Api.call('/api/admin.php?route=import_measured_budget', {
+        const r = await Api.call('/api/admin?route=import_measured_budget', {
           method: 'POST', csrf: true, body: { overwrite: overwrite ? 1 : 0 },
         });
         App.flash((overwrite ? '覆盖完成：' : '导入完成：') +

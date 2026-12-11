@@ -36,7 +36,7 @@ const RedeemBatch = (() => {
       tip += '\n其中 ' + unused + ' 条未使用/已作废：将被真正删除。';
     }
     App.confirmDialog(tip, () => {
-      Api.call('/api/admin.php?route=redeem_delete', {
+      Api.call('/api/admin?route=redeem_delete', {
         method: 'POST', body: { ids }, csrf: true,
       }).then(r => {
         App.flash('已删除 ' + (r.deleted || list.length) + ' 条' +

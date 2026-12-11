@@ -38,7 +38,7 @@ window.WalletRedeem = (() => {
     btn.addEventListener('click', () => {
       const code = input.value.trim();
       if (!code) return App.flash('请输入卡密', true);
-      Api.call('/api/user.php?route=wallet_redeem', { method: 'POST', body: { code }, csrf: true })
+      Api.call('/api/user?route=wallet_redeem', { method: 'POST', body: { code }, csrf: true })
         .then(r => {
           App.flash('兑换成功，到账 ¥' + money(r.amount, 2));
           if (typeof onDone === 'function') onDone();

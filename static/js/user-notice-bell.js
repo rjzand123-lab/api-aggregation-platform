@@ -86,7 +86,7 @@ window.NoticeBell = (() => {
     unread = Math.max(0, unread - 1);
     paintBadge();
     if (typeof Api === 'undefined' || !Api.call) return;
-    Api.call('/api/user.php?route=user_announcement_ack', {
+    Api.call('/api/user?route=user_announcement_ack', {
       method: 'POST', body: { id: +id }, csrf: true,
     }).catch(() => { /* 失败下次进页面还会显示未读 */ });
   }
@@ -154,7 +154,7 @@ window.NoticeBell = (() => {
   /** 拉数据（失败在调试模式下暴露，否则「空列表」无从判断原因） */
   function load() {
     if (typeof Api === 'undefined' || !Api.call) return dbg('load 时 Api 未就绪');
-    Api.call('/api/user.php?route=user_announcement_history')
+    Api.call('/api/user?route=user_announcement_history')
       .then(d => {
         items = (d && Array.isArray(d.items)) ? d.items : [];
         unread = (d && typeof d.unread === 'number') ? d.unread : 0;

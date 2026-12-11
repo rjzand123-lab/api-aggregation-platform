@@ -31,7 +31,7 @@ window.ShopPayCreate = (() => {
     btn.disabled = true;
     btn.textContent = '下单中…';
     try {
-      const d = await Api.call('/api/user.php?route=pay_create', {
+      const d = await Api.call('/api/user?route=pay_create', {
         method: 'POST',
         body: { product_id: p.id, app_type: appType },
         csrf: true,
@@ -113,7 +113,7 @@ window.ShopPayCreate = (() => {
       if (p.version) body.custom_version = p.version;
       if (p.tokens > 0) body.tokens = p.tokens;
       else body.amount = p.amount;
-      const d = await Api.call('/api/user.php?route=pay_create', {
+      const d = await Api.call('/api/user?route=pay_create', {
         method: 'POST', body: body, csrf: true,
       });
       if (!window.WalletShopPay || typeof window.WalletShopPay.show !== 'function') {

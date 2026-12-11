@@ -40,7 +40,7 @@
   async function loadUsers() {
     view.innerHTML = AdminUsersRender.shell();
     let d;
-    try { d = await Api.call('/api/admin.php?route=users'); } catch (e) { return apiErr(e); }
+    try { d = await Api.call('/api/admin?route=users'); } catch (e) { return apiErr(e); }
     state.users = d.users || [];
     renderStats();
     renderRows();
@@ -84,7 +84,7 @@
     }
     if (act === 'delete') {
       App.confirmDialog('确认删除用户「' + u.username + '」？该操作不可恢复，其全部密钥与接入源会一并删除。', () => {
-        Api.call('/api/admin.php?route=user_batch', {
+        Api.call('/api/admin?route=user_batch', {
           method: 'POST', body: { action: 'delete', ids: [+u.id] }, csrf: true,
         }).then(r => {
           App.flash('已删除（' + (r.affected || 1) + ' 项）');

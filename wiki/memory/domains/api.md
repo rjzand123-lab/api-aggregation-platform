@@ -13,7 +13,7 @@
 - **更新**：2026-11-22
 
 ## 用户端「我的API源」越权泄露管理端全局源
-- **结论**：**事故（2026-11-22）**：用户端 `/api/user.php?route=sources` 曾用 `SourcesForUser(&uid)` 返回「本人源 + **全部全局源**」，而全局源是管理员后台配置的（`api_sources.user_id IS NULL`），含上游 `base_url`、真实模型名、`model_map`、`model_aliases`——普通用户打开「我的API源」页面即看到管理端整份渠道清单。**双重缺陷**：① 后端用错了查询口径（路由视角 vs 管理视角），② 前端过滤器写 `!s.is_relay` 但后端**从不返回 `is_relay` 字段**，`undefined` 恒为假值 → 过滤静默失效、反代源照样列出。**修复**：新增 `app.OwnSources(userID)` 只按 `user_id = 本人` 查（并**刻意不过滤 status**，否则用户停用的源会从列表消失、误以为被删），`userSourcesList` 改用它；同时补上 `is_relay` 字段由 `app.RelayProtocols()` 判定。注入点检查：`source_save/toggle/delete/probe` 早已有 `WHERE user_id = ?` 归属校验（防 IDOR），本次泄露只在「读列表」这一处。
+- **结论**：**事故（2026-11-22）**：用户端 `/api/user?route=sources` 曾用 `SourcesForUser(&uid)` 返回「本人源 + **全部全局源**」，而全局源是管理员后台配置的（`api_sources.user_id IS NULL`），含上游 `base_url`、真实模型名、`model_map`、`model_aliases`——普通用户打开「我的API源」页面即看到管理端整份渠道清单。**双重缺陷**：① 后端用错了查询口径（路由视角 vs 管理视角），② 前端过滤器写 `!s.is_relay` 但后端**从不返回 `is_relay` 字段**，`undefined` 恒为假值 → 过滤静默失效、反代源照样列出。**修复**：新增 `app.OwnSources(userID)` 只按 `user_id = 本人` 查（并**刻意不过滤 status**，否则用户停用的源会从列表消失、误以为被删），`userSourcesList` 改用它；同时补上 `is_relay` 字段由 `app.RelayProtocols()` 判定。注入点检查：`source_save/toggle/delete/probe` 早已有 `WHERE user_id = ?` 归属校验（防 IDOR），本次泄露只在「读列表」这一处。
 - **依据**：代码实现 + 线上库实测（api_sources 20 条全局源 user_id 全为 NULL）+ 接口层回归测试通过
 - **文件**：internal/app/sources.go
 - **文件**：internal/httpsrv/userapi.go

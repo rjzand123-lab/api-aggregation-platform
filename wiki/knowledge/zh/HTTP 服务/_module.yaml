@@ -49,3 +49,7 @@ related_to:
 ## 复核记录
 
 - 2026-12-10 复核：模块说明复核：chat 入口新增 dsh 会话头校验，其余路由与职责未变。
+
+- 2026-12-11 复核：三个 API 入口路径去掉 `.php` 后缀（`/api/user.php` → `/api/user`、
+  `/api/admin.php` → `/api/admin`、`/api/public.php` → `/api/public`），旧路径不再注册。
+  模块边界与依赖未变。

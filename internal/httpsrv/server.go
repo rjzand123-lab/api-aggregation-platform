@@ -69,10 +69,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1", s.handleV1)
 	mux.HandleFunc("/healthz", s.handleHealth)
 	mux.HandleFunc("/debug/sources", s.handleDebugSources)
-	mux.HandleFunc("/api/user.php", s.handleUserAPI)
-	mux.HandleFunc("/api/admin.php", s.handleAdminAPI)
+	// 三个 API 入口。路径不带 .php 后缀：项目已无 PHP，后缀只是历史遗留，
+	// 留着会让运维误以为背后有 PHP 进程，也让「这台机器没装 PHP」变成
+	// 一个需要解释的问题。旧路径不再注册，请求落到 staticHandler 后由
+	// static.go 的 .php 拦截规则回 404（不会把源码吐给浏览器）。
+	mux.HandleFunc("/api/user", s.handleUserAPI)
+	mux.HandleFunc("/api/admin", s.handleAdminAPI)
 	// 公开接口（首页源/模型/价目表 + 代理节点延迟令牌）
-	mux.HandleFunc("/api/public.php", s.handlePublicAPI)
+	mux.HandleFunc("/api/public", s.handlePublicAPI)
 	// 安装向导：仅在未安装时可用，已安装会 302 到首页。
 	// 必须在 "/" 静态托管之前注册，否则会被 static.go 的 /install 屏蔽规则吃掉。
 	mux.HandleFunc("/install", s.handleInstall)

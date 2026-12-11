@@ -4,7 +4,7 @@
    为什么单独一个文件：列表页（admin-products-list.js）已经 134 行，
    而批量操作是「整货架」的交互，与单行补货的语义、风险、确认强度都不同。
 
-   后端：POST /api/admin.php?route=product_stock_bulk
+   后端：POST /api/admin?route=product_stock_bulk
          body { op: "restock" | "deduct", amount: N }
          → { op, amount, affected, stock_sum }
 
@@ -104,7 +104,7 @@ window.AdminProductsBulk = (() => {
   /** 真正发请求（两种操作共用） */
   async function run(op, amount, apiErr, o) {
     try {
-      const r = await Api.call('/api/admin.php?route=product_stock_bulk', {
+      const r = await Api.call('/api/admin?route=product_stock_bulk', {
         method: 'POST', body: { op: op, amount: amount }, csrf: true,
       });
       const n = (r && r.affected) || 0;

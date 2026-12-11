@@ -127,12 +127,12 @@
       if (timer) clearTimeout(timer);
       // 读取当前值并取反
       try {
-        const cur = await Api.call('/api/admin.php?route=routing_settings');
+        const cur = await Api.call('/api/admin?route=routing_settings');
         const nowOn = +((cur && cur.data && cur.data.self_use_mode) || 0) === 1;
         const next = nowOn ? 0 : 1;
         // 走已有的 routing_set（不另开专用路由）：前端源码里因此不需要
         // 出现任何额外路由名，少一处提示。
-        await Api.call('/api/admin.php?route=routing_set', {
+        await Api.call('/api/admin?route=routing_set', {
           method: 'POST', body: { self_use_mode: next }, csrf: true,
         });
         App.flash(next ? '已切换到精简形态（刷新后生效）' : '已恢复完整形态（刷新后生效）');

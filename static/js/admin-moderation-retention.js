@@ -18,9 +18,9 @@
    证据留得比申诉期短，申诉时拿不出当时的请求；留得比它长是白占磁盘。
    所以保留期以申诉期为基准，改这个数必须同步改用户端规则正文。
 
-   后端：GET  /api/admin.php?route=moderation_settings （disk 字段）
-        POST /api/admin.php?route=moderation_retention_set
-        POST /api/admin.php?route=moderation_purge
+   后端：GET  /api/admin?route=moderation_settings （disk 字段）
+        POST /api/admin?route=moderation_retention_set
+        POST /api/admin?route=moderation_purge
    依赖：common.js（App.esc）、api.js、admin-common.js
    ============================================================ */
 'use strict';
@@ -98,7 +98,7 @@ const AdminModerationRetention = (() => {
       if (!Number.isFinite(days)) { say('请填写整数天数', true); return; }
       saveBtn.disabled = true;
       try {
-        const d = await Api.call('/api/admin.php?route=moderation_retention_set',
+        const d = await Api.call('/api/admin?route=moderation_retention_set',
           { method: 'POST', body: { retain_days: days }, csrf: true });
         // 用后端回写的值刷新：越界被拒绝时用户能立刻看到真实生效值
         if (d && d.retain_days) input.value = d.retain_days;
@@ -114,7 +114,7 @@ const AdminModerationRetention = (() => {
         + '只删过期的整天目录，未过期的证据不动。此操作不可撤销。')) return;
       purgeBtn.disabled = true;
       try {
-        const d = await Api.call('/api/admin.php?route=moderation_purge',
+        const d = await Api.call('/api/admin?route=moderation_purge',
           { method: 'POST', body: { retain_days: days }, csrf: true });
         say('已清理 ' + (+((d || {}).deleted_files) || 0) + ' 个文件');
         // 磁盘数字已变，重载一次让统计与记录表同步

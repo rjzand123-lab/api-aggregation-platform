@@ -6,7 +6,7 @@
 
    URL 里出现第二个 '?' 时，它后面的全部内容都会变成 route 的值：
 
-       /api/admin.php?route=contrib_list?status=0
+       /api/admin?route=contrib_list?status=0
        → 后端收到 route = "contrib_list?status=0"
        → 路由表查不到 → 「未知接口: contrib_list?status=0」
 

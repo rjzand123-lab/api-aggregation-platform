@@ -157,8 +157,8 @@
       ? window.ShopPlanNote.preload()
       : Promise.resolve(false);
     const [rProd, rWal] = await Promise.all([
-      pick(Api.call('/api/user.php?route=products_public')),
-      pick(Api.call('/api/user.php?route=wallet')),
+      pick(Api.call('/api/user?route=products_public')),
+      pick(Api.call('/api/user?route=wallet')),
     ]);
 
     if (!rProd.ok) {

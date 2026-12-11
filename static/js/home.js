@@ -71,7 +71,7 @@
   var setNum = BaseUtil.setNum;
 
   /* ① 上游渠道数 */
-  fetch('/api/public.php?route=sources').then(function (r) { return r.json(); }).then(function (d) {
+  fetch('/api/public?route=sources').then(function (r) { return r.json(); }).then(function (d) {
     var list = (d && d.data && d.data.sources) || [];
     setNum('st-src', list.length);
   }).catch(function () {
@@ -81,7 +81,7 @@
   /* ② 模型数：首页只留数据条里的数字，完整清单在 /pricing.html#models。
          注意**不能用模型网格是否存在作为提前返回条件**——网格已搬走，
          那样 st-model 会永远是「—」（旧版实测踩过）。 */
-  fetch('/api/public.php?route=models').then(function (r) { return r.json(); }).then(function (d) {
+  fetch('/api/public?route=models').then(function (r) { return r.json(); }).then(function (d) {
     setNum('st-model', ((d && d.data && d.data.models) || []).length);
   }).catch(function () {
     setNum('st-model', '—');

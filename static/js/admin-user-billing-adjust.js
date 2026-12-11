@@ -98,7 +98,7 @@ const AdminUserBillingAdjust = (() => {
       const f = ev.target;
       const expireDays = expireDaysOf(f);
       try {
-        const r = await Api.request('/api/admin.php?route=balance_adjust', {
+        const r = await Api.request('/api/admin?route=balance_adjust', {
           method: 'POST', csrf: true,
           body: {
             uid: +u.id, action: f.action.value, amount: +f.amount.value,

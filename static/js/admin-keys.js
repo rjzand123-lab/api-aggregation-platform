@@ -26,8 +26,8 @@
   async function loadKeys() {
     view.innerHTML = '<div class="loading">加载中…</div>';
     let d;
-    try { d = await Api.call('/api/admin.php?route=keys'); } catch (e) { return apiErr(e); }
-    const users = await Api.call('/api/admin.php?route=users').catch(() => ({ users: [] }));
+    try { d = await Api.call('/api/admin?route=keys'); } catch (e) { return apiErr(e); }
+    const users = await Api.call('/api/admin?route=users').catch(() => ({ users: [] }));
     const list = users.users || [];
     keyIndex = {}; levelOf = {}; contribOf = {};
     // 后端列表回的是整数掩码 key_tiers，列表渲染与改类型弹窗都用 tiers 数组，这里统一补齐
@@ -75,7 +75,7 @@
       }
       if (act === 'delete') {
         App.confirmDialog('确认删除该密钥？', () => {
-          Api.call('/api/admin.php?route=key_delete', { method: 'POST', body: { id }, csrf: true })
+          Api.call('/api/admin?route=key_delete', { method: 'POST', body: { id }, csrf: true })
             .then(() => { App.flash('已删除'); loadKeys(); }).catch(apiErr);
         });
       }
@@ -102,7 +102,7 @@
     const batchAct = (action, label, tip) => {
       const ids = Array.from(document.querySelectorAll('.key-check:checked')).map(c => +c.dataset.id);
       if (!ids.length) return;
-      const go = () => Api.call('/api/admin.php?route=key_batch', { method: 'POST', body: { action, ids }, csrf: true })
+      const go = () => Api.call('/api/admin?route=key_batch', { method: 'POST', body: { action, ids }, csrf: true })
         .then(() => { App.flash(label + '成功（' + ids.length + ' 项）'); loadKeys(); }).catch(apiErr);
       App.confirmDialog(tip, go);
     };

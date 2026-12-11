@@ -130,7 +130,7 @@
     if (filter.status) qs.set('status', filter.status);
     view.innerHTML = '<div class="loading">加载中…</div>';
     try {
-      const d = await Api.call('/api/user.php?' + qs.toString());
+      const d = await Api.call('/api/user?' + qs.toString());
       render(d);
     } catch (e) {
       view.innerHTML = '<p class="empty">' + T(e.message || '加载失败') + '</p>';
@@ -172,7 +172,7 @@
   // ---------------------------------------------------------------- 启动
   (async () => {
     try {
-      const k = await Api.call('/api/user.php?route=keys');
+      const k = await Api.call('/api/user?route=keys');
       keysCache = (k && k.keys) || k || [];
       if (!Array.isArray(keysCache)) keysCache = [];
     } catch (e) {

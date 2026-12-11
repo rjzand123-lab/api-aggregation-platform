@@ -34,7 +34,7 @@
     if (state.q) q.set('q', state.q);
     if (state.status !== '') q.set('status', state.status);
     if (state.hint) q.set('hint', state.hint);
-    return '/api/admin.php?route=models&' + q.toString();
+    return '/api/admin?route=models&' + q.toString();
   }
 
   /** 拉列表：首次建壳，之后只局部刷新徽章/表格/翻页器（保住搜索框焦点） */

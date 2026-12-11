@@ -23,7 +23,7 @@ const Api = (() => {
   /** 获取 CSRF token（会话内缓存；自动匹配管理端/用户端会话，两端 token 不通用） */
   async function getCsrf() {
     if (csrfToken) return csrfToken;
-    const url = isAdminPage() ? '/api/admin.php?route=csrf' : '/api/user.php?route=csrf';
+    const url = isAdminPage() ? '/api/admin?route=csrf' : '/api/user?route=csrf';
     const r = await fetch(url);
     const j = await r.json().catch(() => ({}));
     if (j && j.data && j.data.token) csrfToken = j.data.token;
@@ -32,7 +32,7 @@ const Api = (() => {
 
   /**
    * 通用请求
-   * @param url    接口地址（如 /api/user.php?route=me）
+   * @param url    接口地址（如 /api/user?route=me）
    * @param opts   { method, body(对象), csrf(bool 是否带CSRF头) }
    * @returns data 成功返回 {ok:true,data} 的 data；失败抛 Error（message 为后端错误）
    */

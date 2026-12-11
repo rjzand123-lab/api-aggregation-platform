@@ -35,8 +35,8 @@
 
     // 支付配置与订单并行取：两者互不依赖，串行会让首屏多等一个往返
     const [dRes, payRes] = await Promise.allSettled([
-      Api.call('/api/admin.php?route=pay_orders&' + qs.toString(), {}, true),
-      Api.call('/api/admin.php?route=pay_settings', {}, true),
+      Api.call('/api/admin?route=pay_orders&' + qs.toString(), {}, true),
+      Api.call('/api/admin?route=pay_settings', {}, true),
     ]);
     if (payRes.status === 'fulfilled' && payRes.value) payCfg = payRes.value;
     if (dRes.status === 'rejected') {

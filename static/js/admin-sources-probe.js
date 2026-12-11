@@ -46,7 +46,7 @@ const AdminSourcesProbe = (() => {
   }
 
   async function refresh() {
-    const d = await Api.call('/api/admin.php?route=relay_status');
+    const d = await Api.call('/api/admin?route=relay_status');
     items = Array.isArray(d.items) ? d.items : [];
     network = d.network || network;
   }
@@ -72,7 +72,7 @@ const AdminSourcesProbe = (() => {
     probing[id] = true;
     render(slot, reload);
     try {
-      const r = await Api.call('/api/admin.php?route=relay_probe', {
+      const r = await Api.call('/api/admin?route=relay_probe', {
         method: 'POST', body: { id: id }, csrf: true
       });
       items = items.map(it => it.id === id

@@ -33,7 +33,7 @@
 
   async function loadContribs() {
     try {
-      const d = await Api.call('/api/user.php?route=contrib_list', {}, true);
+      const d = await Api.call('/api/user?route=contrib_list', {}, true);
       contribItems = d.items || [];
     } catch (e) { contribItems = []; }
   }
@@ -132,7 +132,7 @@
         reward_plan: +form.reward_plan.value,
       };
       try {
-        const d = await Api.call('/api/user.php?route=contrib_submit', {
+        const d = await Api.call('/api/user?route=contrib_submit', {
           method: 'POST', body, csrf: true,
         });
         App.flash(d.message || '提交成功');

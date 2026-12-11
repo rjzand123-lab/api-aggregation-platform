@@ -109,7 +109,7 @@ const RedeemCreate = (() => {
         body.expire_unit = f.expire_unit.value;
       }
       try {
-        const r = await Api.request('/api/admin.php?route=redeem_create', {
+        const r = await Api.request('/api/admin?route=redeem_create', {
           method: 'POST', csrf: true, body,
         });
         close();

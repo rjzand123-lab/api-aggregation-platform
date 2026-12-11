@@ -125,7 +125,7 @@
   async function loadSources() {
     view.innerHTML = '<div class="loading">加载中…</div>';
     let d;
-    try { d = await Api.call('/api/admin.php?route=sources'); } catch (e) { return AdminCommon.apiErr(e); }
+    try { d = await Api.call('/api/admin?route=sources'); } catch (e) { return AdminCommon.apiErr(e); }
     // 2026-12-07：不再过滤 is_relay——反代渠道已并入本页
     allSrcs = (d.sources || []);
     renderList();

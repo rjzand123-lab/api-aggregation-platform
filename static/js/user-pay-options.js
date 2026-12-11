@@ -121,7 +121,7 @@ window.PayOptions = (() => {
     const device = opts.dataset.device || '';
     let list = [];
     try {
-      const d = await Api.call('/api/user.php?route=pay_channels&device='
+      const d = await Api.call('/api/user?route=pay_channels&device='
         + encodeURIComponent(device), {}, true);
       list = (d && d.channels) || [];
     } catch (e) {

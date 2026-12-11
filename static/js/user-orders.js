@@ -32,7 +32,7 @@
 
     let d;
     try {
-      d = await Api.call('/api/user.php?route=user_orders&' + qs.toString(), {}, true);
+      d = await Api.call('/api/user?route=user_orders&' + qs.toString(), {}, true);
     } catch (e) {
       view.innerHTML = '<p class="empty">加载失败：'
         + App.esc((e && e.message) || '未知错误') + '</p>';

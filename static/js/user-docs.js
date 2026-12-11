@@ -5,7 +5,7 @@
      ① 结算机制（跨档加价倍率）—— **登录后才能看**，不放首页
      ② 错误码解释表 —— 同样是登录后可见
 
-   为什么数据全部来自后端 /api/user.php?route=docs：
+   为什么数据全部来自后端 /api/user?route=docs：
      倍率与错误码都是后端产生的。前端硬编码一份说明必然与后端漂移
      （改了倍率忘记改前端 / 新增错误码前端不认识），用户看到的就是错的信息。
 
@@ -24,7 +24,7 @@
 
   let data = null;
   try {
-    const res = await Api.call('/api/user.php?route=docs', { method: 'GET' });
+    const res = await Api.call('/api/user?route=docs', { method: 'GET' });
     data = res || {};
   } catch (e) {
     view.innerHTML = '<div class="card"><p class="hint">' +

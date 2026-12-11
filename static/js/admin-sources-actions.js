@@ -58,13 +58,13 @@ window.AdminSourcesActions = (() => {
       }
       else if (act === 'clone') {
         App.confirmDialog('确认克隆该源？副本将停用，名称追加「(副本)」，密钥一并复制。', () => {
-          Api.call('/api/admin.php?route=source_clone', { method: 'POST', body: { id }, csrf: true })
+          Api.call('/api/admin?route=source_clone', { method: 'POST', body: { id }, csrf: true })
             .then(() => { App.flash('已克隆，副本默认停用'); reload(); }).catch(apiErr);
         });
       }
       else if (act === 'delete') {
         App.confirmDialog('确认删除该源？（其全部密钥一并删除，此操作不可恢复）', () => {
-          Api.call('/api/admin.php?route=source_delete', { method: 'POST', body: { id }, csrf: true })
+          Api.call('/api/admin?route=source_delete', { method: 'POST', body: { id }, csrf: true })
             .then(() => { App.flash('已删除'); reload(); }).catch(apiErr);
         });
       }
@@ -76,7 +76,7 @@ window.AdminSourcesActions = (() => {
     view.querySelectorAll('.src-status').forEach(b => b.addEventListener('click', () => {
       const cur = find(b.dataset.id) || {};
       const next = +cur.status ? 0 : 1;
-      Api.call('/api/admin.php?route=source_toggle', { method: 'POST', body: { id: b.dataset.id, status: next }, csrf: true })
+      Api.call('/api/admin?route=source_toggle', { method: 'POST', body: { id: b.dataset.id, status: next }, csrf: true })
         .then(() => { App.flash('已切换'); reload(); }).catch(apiErr);
     }));
 
@@ -89,7 +89,7 @@ window.AdminSourcesActions = (() => {
 
   /** 测试 / 查余额：两个动作的差别只在路由与提示文案 */
   function probe(act, id) {
-    Api.call('/api/admin.php?route=' + (act === 'test' ? 'source_test' : 'balance'), { method: 'POST', body: { id }, csrf: true })
+    Api.call('/api/admin?route=' + (act === 'test' ? 'source_test' : 'balance'), { method: 'POST', body: { id }, csrf: true })
       .then(d => {
         let msg = d.message || '连接正常';
         if (act === 'test' && d.model) msg += '（模型 ' + d.model + ' · ' + (d.ms ?? 0) + 'ms）';

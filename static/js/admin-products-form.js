@@ -5,7 +5,7 @@
    补货弹窗，已经接近 200 行；弹窗这边字段多（类型联动、元→分换算、
    档位勾选），混在一起必然超 240 死线。
 
-   后端：POST /api/admin.php?route=product_save
+   后端：POST /api/admin?route=product_save
          body { id?, name, kind, price_fen, tier_mask, token_limit,
                 expire_days, stock, sort, remark }
          · id 缺省或为 0 = 新建

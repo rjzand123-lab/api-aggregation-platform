@@ -30,7 +30,7 @@ const UserKeysDialogSettings = (() => {
       if (route === 'key_toggle') body.enabled = value;
       else body.value = value;
       try {
-        await Api.call('/api/user.php?route=' + route, { method: 'POST', body, csrf: true });
+        await Api.call('/api/user?route=' + route, { method: 'POST', body, csrf: true });
         App.flash(label); loadKeys();
       } catch (e) { /* Api 已提示 */ }
     };
@@ -67,7 +67,7 @@ const UserKeysDialogSettings = (() => {
         // dsh 无会话头时的处置（2026-12-10）。关=拒绝并提示怎么配；开=接受随机分配。
         const next = +key.dsh_session_accept === 1 ? 0 : 1;
         try {
-          await Api.call('/api/user.php?route=key_limit_update', {
+          await Api.call('/api/user?route=key_limit_update', {
             method: 'POST', csrf: true, body: { id: key.id, dsh_session_accept: next },
           });
           App.flash(next === 1
@@ -81,7 +81,7 @@ const UserKeysDialogSettings = (() => {
         // 接受降智：密钥级开关（2026-11-30）。关=超长直接报错，开=裁掉最早的历史后放行。
         const next = +key.trim_accept === 1 ? 0 : 1;
         try {
-          await Api.call('/api/user.php?route=key_limit_update', {
+          await Api.call('/api/user?route=key_limit_update', {
             method: 'POST', csrf: true, body: { id: key.id, trim_accept: next },
           });
           App.flash(next === 1 ? '已开启：超长会裁掉最早的对话' : '已关闭：超长会直接报错并提示怎么改');
@@ -125,7 +125,7 @@ const UserKeysDialogSettings = (() => {
       const dailyEl = document.getElementById('daily-input');
       const daily = dailyEl ? Math.max(0, Math.floor(+dailyEl.value || 0)) : 0;
       try {
-        await Api.call('/api/user.php?route=key_quota', {
+        await Api.call('/api/user?route=key_quota', {
           method: 'POST', csrf: true,
           body: supportsDaily
           ? { id: key.id, quota_limit: v, daily_limit: daily }

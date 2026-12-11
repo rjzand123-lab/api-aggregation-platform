@@ -13,7 +13,7 @@
   // 查询注册开关：关闭则隐藏表单（后端 403 仍是硬保障，此处只为体验）
   let status = null;
   try {
-    status = await Api.call('/api/user.php?route=register_status', {}, true);
+    status = await Api.call('/api/user?route=register_status', {}, true);
   } catch (e) { /* 查询失败不阻塞，交由提交时后端裁决 */ }
   if (status && !status.enabled) {
     closedBox.style.display = '';
@@ -56,7 +56,7 @@
 
     btn.disabled = true; btn.textContent = '注册中…';
     try {
-      await Api.call('/api/user.php?route=register', {
+      await Api.call('/api/user?route=register', {
         method: 'POST',
         body: { username, password },
         csrf: true,

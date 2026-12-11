@@ -69,7 +69,7 @@ const migrateMarkKey = "schema_migration_version"
 // 这一条最初**漏了 bump 版本号**（提交 aaa0431 只加了迁移项），后果是
 // 2026120501 已于 17:57 写进 settings → 新二进制启动时 RunMigrations
 // 首行比对相等便 return → 列永远建不出来，用户端密钥列表
-// （/api/user.php?route=keys）整页 500「查询失败」，而 migrate 日志里
+// （/api/user?route=keys）整页 500「查询失败」，而 migrate 日志里
 // 一条报错都没有（因为根本没执行）。现在标记值改成「版本号 + 清单指纹」
 // （见下方 migrationMark），指纹随迁移项自动变化，
 // 人忘记 bump 也不会再漏；版本号仍要维护，它是人可读的迁移进度。

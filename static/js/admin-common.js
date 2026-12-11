@@ -80,7 +80,7 @@ const AdminCommon = (() => {
    */
   async function requireLogin() {
     try {
-      await Api.call('/api/admin.php?route=me', {}, true);
+      await Api.call('/api/admin?route=me', {}, true);
       return true;
     } catch (e) {
       // 401 时 Api 已经跳转登录页，无需再渲染提示
@@ -115,7 +115,7 @@ const AdminCommon = (() => {
     logoutBound = true;
     btn.addEventListener('click', async ev => {
       ev.preventDefault();
-      try { await Api.call('/api/admin.php?route=logout', { method: 'POST', csrf: true }); }
+      try { await Api.call('/api/admin?route=logout', { method: 'POST', csrf: true }); }
       catch (e) { /* 失败也跳走，不留在一个退不掉的页面里 */ }
       window.location.href = 'login.html';
     });

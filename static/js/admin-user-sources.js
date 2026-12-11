@@ -14,7 +14,7 @@ const AdminUserSources = (() => {
   async function open(uid, apiErr) {
     let d;
     try {
-      d = await Api.call('/api/admin.php?route=user_sources&user_id=' + encodeURIComponent(uid));
+      d = await Api.call('/api/admin?route=user_sources&user_id=' + encodeURIComponent(uid));
     } catch (e) {
       return (apiErr || (err => App.flash(err.message, true)))(e);
     }

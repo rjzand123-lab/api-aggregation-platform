@@ -19,7 +19,7 @@ window.ModelsActions = (() => {
     const on = inp.checked;
     inp.disabled = true;
     try {
-      const r = await Api.call('/api/admin.php?route=model_toggle', {
+      const r = await Api.call('/api/admin?route=model_toggle', {
         method: 'POST', body: { model_name: name, status: on ? 1 : 0 }, csrf: true,
       });
       const label = inp.closest('.sw').querySelector('.sw-label');
@@ -75,7 +75,7 @@ window.ModelsActions = (() => {
       };
       if (f.sort.value !== '') body.sort = +f.sort.value; // 留空 = 不提交，避免误改排序
       try {
-        const r = await Api.call('/api/admin.php?route=model_save', { method: 'POST', body, csrf: true });
+        const r = await Api.call('/api/admin?route=model_save', { method: 'POST', body, csrf: true });
         close();
         if (onSaved) onSaved((r && r.message) || '已保存');
       } catch (e) { /* Api 已提示，保留弹窗供修改 */ }

@@ -77,7 +77,7 @@ window.ProxySub = (() => {
 
   async function updateSubscription(idx) {
     try {
-      const r = await Api.call('/api/admin.php?route=mihomo_control', { method: 'POST', body: { action: 'update' }, csrf: true });
+      const r = await Api.call('/api/admin?route=mihomo_control', { method: 'POST', body: { action: 'update' }, csrf: true });
       // 同「更新全部」：提交只写 update.flag，轮询等待 cron 完成（时间戳变化）后再刷新
       const before = window._proxyData?.sub_updated?.[0];
       App.flash(r.message || '已提交，cron 将在 1 分钟内处理');

@@ -15,7 +15,7 @@ const SourceAccountBulk = (() => {
   const SUPPORTED = ['trae', 'workbuddy', 'qoder'];
   let sourceId = 0;
   let protocol = '';
-  let apiBase = '/api/admin.php';
+  let apiBase = '/api/admin';
 
   const btn = () => document.getElementById('relay-checkin-all');
   const allBtn = () => document.getElementById('relay-credits-all');

@@ -47,7 +47,7 @@ window.UserOrdersActions = (() => {
       btn.disabled = true;
       btn.textContent = '提交中…';
       try {
-        const d = await Api.call('/api/user.php?route=user_refund_apply', {
+        const d = await Api.call('/api/user?route=user_refund_apply', {
           method: 'POST',
           body: { out_trade_no: no },
           csrf: true,
@@ -95,7 +95,7 @@ window.UserOrdersActions = (() => {
       btn.disabled = true;
       btn.textContent = '下单中…';
       try {
-        const d = await Api.call('/api/user.php?route=pay_repay', {
+        const d = await Api.call('/api/user?route=pay_repay', {
           method: 'POST',
           body: { out_trade_no: no, app_type: appType },
           csrf: true,
@@ -146,7 +146,7 @@ window.UserOrdersActions = (() => {
       btn.disabled = true;
       btn.textContent = '取消中…';
       try {
-        await Api.call('/api/user.php?route=pay_cancel', {
+        await Api.call('/api/user?route=pay_cancel', {
           method: 'POST', body: { out_trade_no: no }, csrf: true,
         });
         App.flash('订单已取消，库存已释放');

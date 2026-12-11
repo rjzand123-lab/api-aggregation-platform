@@ -83,7 +83,7 @@ window.AdminKeysSettings = (() => {
         else if (act === 'rep_toggle') req.value = +c.rep_detect ? 0 : 1;
         else if (act === 'prefer_toggle') req.value = c.prefer === 'coding' ? 'chat' : 'coding';
         btn.disabled = true;
-        Api.call('/api/admin.php?route=key_' + act, { method: 'POST', body: req, csrf: true })
+        Api.call('/api/admin?route=key_' + act, { method: 'POST', body: req, csrf: true })
           .then(async () => {
             App.flash(act === 'ds_toggle' ? '已切换 DS 优化'
               : act === 'rep_toggle' ? '已切换复读熔断'

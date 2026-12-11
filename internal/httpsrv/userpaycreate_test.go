@@ -26,7 +26,7 @@ import (
 // payReqOf 用一段 JSON 造请求并解析
 func payReqOf(t *testing.T, body string) (payCreateReq, error) {
 	t.Helper()
-	r := httptest.NewRequest("POST", "/api/user.php?route=pay_create", strings.NewReader(body))
+	r := httptest.NewRequest("POST", "/api/user?route=pay_create", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	return parsePayCreateBody(r)
 }

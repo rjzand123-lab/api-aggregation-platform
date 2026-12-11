@@ -39,7 +39,7 @@ const SourceModalResource = (() => {
     const src = opts.src || null;
     const isEdit = !!src;
     const isAdmin = opts.isAdmin !== false;
-    const apiBase = isAdmin ? '/api/admin.php' : '/api/user.php';
+    const apiBase = isAdmin ? '/api/admin' : '/api/user';
     const onSaved = opts.onSaved;
 
     const rows = (src?.keys && src.keys.length)

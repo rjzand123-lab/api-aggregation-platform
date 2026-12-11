@@ -69,7 +69,7 @@ document.getElementById('login-form').addEventListener('submit', async function 
   const errBox = document.getElementById('err-box');
   errBox.innerHTML = '';
   try {
-    await Api.call('/api/user.php?route=login', {
+    await Api.call('/api/user?route=login', {
       method: 'POST',
       body: { username: this.username.value, password: this.password.value },
     }, true);

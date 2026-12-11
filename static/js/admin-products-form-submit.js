@@ -78,7 +78,7 @@ window.AdminProductsFormSubmit = (() => {
       if (isNew) body.stock = +fld('stock').value || 0;
       else body.id = +p.id;
       try {
-        await Api.call('/api/admin.php?route=product_save', {
+        await Api.call('/api/admin?route=product_save', {
           method: 'POST', body: body, csrf: true,
         });
         App.flash(isNew ? '已创建商品' : '已保存');

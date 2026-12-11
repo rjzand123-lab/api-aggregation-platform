@@ -58,7 +58,7 @@ const RelayRefresh = (() => {
       false
     );
     try {
-      const d = await Api.call('/api/admin.php?route=relay_refresh_all', {
+      const d = await Api.call('/api/admin?route=relay_refresh_all', {
         method: 'POST', body: { id }, csrf: true,
       });
       close();

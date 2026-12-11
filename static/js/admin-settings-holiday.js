@@ -1,8 +1,8 @@
 /* 管理端 · 系统设置 · 节假日空闲时段半价卡片
  *
- * 后端：GET /api/admin.php?route=holiday_settings
+ * 后端：GET /api/admin?route=holiday_settings
  *        → { mode, options:[{v,label}], holidays, note }
- *       POST /api/admin.php?route=holiday_set { mode, holidays }
+ *       POST /api/admin?route=holiday_set { mode, holidays }
  *
  * 需求（2026-11-27）：仅国庆与春节两个假期的**空闲时段**，单价在源自己
  * 配置的谷价基础上再乘 0.5。开关三态：仅 DeepSeek（默认）/ 全站 / 关闭。
@@ -145,7 +145,7 @@ const AdminSettingsHoliday = (() => {
     }
 
     const save = async () => {
-      await Api.call('/api/admin.php?route=holiday_set', {
+      await Api.call('/api/admin?route=holiday_set', {
         method: 'POST',
         body: { mode: modeEl ? modeEl.value : '', holidays: joinDates(dates) },
         csrf: true,

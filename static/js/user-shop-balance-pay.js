@@ -106,7 +106,7 @@ window.ShopBalancePay = (() => {
       return false;
     }
     try {
-      const d = await Api.call('/api/user.php?route=pay_balance', {
+      const d = await Api.call('/api/user?route=pay_balance', {
         method: 'POST', body: body, csrf: true,
       });
       // 扣款成功后才更新本地余额：失败时不能把数字改小，否则用户会以为

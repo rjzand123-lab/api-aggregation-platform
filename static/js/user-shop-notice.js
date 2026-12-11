@@ -48,7 +48,7 @@ window.ShopNotice = (() => {
    */
   function record(dwellMs, scene) {
     if (typeof Api === 'undefined' || !Api.call) return;
-    Api.call('/api/user.php?route=user_notice_ack', {
+    Api.call('/api/user?route=user_notice_ack', {
       method: 'POST',
       body: { notice: window.RefundRules.NOTICE_ID, version: window.RefundRules.VERSION,
               scene: scene || 'shop_buy_quota', dwell_ms: dwellMs },
@@ -100,7 +100,7 @@ window.ShopNotice = (() => {
     // 这段查询失败一律按「未确认」继续走弹窗——宁可多弹一次，也不可漏提示
     // （漏提示的后果是条款对其不成立，见本文件头的法律依据）。
     if (typeof Api !== 'undefined' && Api.call) {
-      Api.call('/api/user.php?route=user_notice_ack_get&notice=' + window.RefundRules.NOTICE_ID)
+      Api.call('/api/user?route=user_notice_ack_get&notice=' + window.RefundRules.NOTICE_ID)
         .then(d => {
           if (d && d.version === window.RefundRules.VERSION) { markLocal(); proceed(); return; }
           showGate(scene, onAllow);

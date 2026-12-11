@@ -40,7 +40,7 @@ window.AdminUserGrantActions = (() => {
   /** 统一的接口调用 + 成功刷新 */
   async function call(route, body, apiErr, onDone, okMsg) {
     try {
-      await Api.call('/api/admin.php?route=' + route, {
+      await Api.call('/api/admin?route=' + route, {
         method: 'POST', body, csrf: true,
       });
       if (okMsg) App.flash(okMsg);

@@ -123,7 +123,7 @@ window.AdminKeysCreate = (() => {
       body.key_tiers = KeyTiers.maskOf(tiers);
     }
     try {
-      const r = await Api.call('/api/admin.php?route=key_create', { method: 'POST', body, csrf: true });
+      const r = await Api.call('/api/admin?route=key_create', { method: 'POST', body, csrf: true });
       close();
       showCreated(r);
       App.flash('已创建');

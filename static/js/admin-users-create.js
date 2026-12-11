@@ -47,7 +47,7 @@ window.AdminUsersCreate = (() => {
       e.preventDefault();
       const f = e.target;
       try {
-        await Api.call('/api/admin.php?route=user_create', {
+        await Api.call('/api/admin?route=user_create', {
           method: 'POST',
           body: { username: f.username.value.trim(), password: f.password.value, level: +f.level.value },
           csrf: true,

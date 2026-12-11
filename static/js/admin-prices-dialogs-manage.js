@@ -95,7 +95,7 @@ window.PriceDialogManage = (() => {
       if (!models.length && hasWild) { App.flash('本组只剩通配规则，模型不能全清空', true); return; }
       if (!models.length) { App.flash('至少要勾选一个模型；不需要这组就点「删除整组」', true); return; }
       try {
-        await Api.call('/api/admin.php?route=price_group_save', {
+        await Api.call('/api/admin?route=price_group_save', {
           method: 'POST', csrf: true,
           body: Object.assign(PriceDialogUtil.groupBody(g), {
             models,

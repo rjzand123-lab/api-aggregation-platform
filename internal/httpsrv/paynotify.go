@@ -1,6 +1,6 @@
 // 支付平台回调接口（免登录、公网可达）。
 //
-// 挂在 /api/public.php?route=pay_notify 而不是用户端：
+// 挂在 /api/public?route=pay_notify 而不是用户端：
 //
 //	用户端路由全部经过会话 + CSRF 校验，而回调是平台服务器直接 POST 过来的，
 //	既没有 cookie 也没有 CSRF token。放进用户端只能靠 pub 例外，
@@ -68,5 +68,5 @@ func (s *Server) payNotifyURL() string {
 	if base == "" {
 		return ""
 	}
-	return base + "/api/public.php?route=pay_notify"
+	return base + "/api/public?route=pay_notify"
 }

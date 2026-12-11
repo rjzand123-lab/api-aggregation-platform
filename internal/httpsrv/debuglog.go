@@ -76,7 +76,7 @@ func (s *Server) AppendDebugLog(e DebugLogEntry) {
 
 // screenFromPath 从请求路径推断「哪个界面」
 //
-// 前端页面与 API 是分开的，光有 /api/admin.php 看不出是哪个页面的错，
+// 前端页面与 API 是分开的，光有 /api/admin 看不出是哪个页面的错，
 // 因此取值优先级：显式 X-Debug-Screen 头（前端可带）> Referer 里的目录 > 路径推断。
 func screenFromPath(r *http.Request) string {
 	if r == nil {
@@ -112,9 +112,9 @@ func screenFromPath(r *http.Request) string {
 	switch {
 	case strings.HasPrefix(p, "/v1"):
 		return "gateway"
-	case strings.Contains(p, "user.php"):
+	case strings.Contains(p, "/api/user"):
 		return "user_api"
-	case strings.Contains(p, "admin.php"):
+	case strings.Contains(p, "/api/admin"):
 		return "admin_api"
 	}
 	return "static"

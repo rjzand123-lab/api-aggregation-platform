@@ -20,7 +20,7 @@ const AdminRegister = (() => {
     if (!view) return;
     let d;
     try {
-      d = await Api.call('/api/admin.php?route=register_status', {}, true);
+      d = await Api.call('/api/admin?route=register_status', {}, true);
     } catch (e) {
       view.innerHTML = '<div class="alert err">读取注册配置失败：' + T(e && e.message) + '</div>';
       return;
@@ -35,7 +35,7 @@ const AdminRegister = (() => {
           </label>
         </div>
         <p style="margin:10px 0 0;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.6;">
-          关闭后 <span class="mono">/api/user.php?route=register</span> 无条件返回 403，任何请求（含直连接口）都无法注册；
+          关闭后 <span class="mono">/api/user?route=register</span> 无条件返回 403，任何请求（含直连接口）都无法注册；
           用户仍只能由本页「新建用户」创建。注册审计记录自助注册的来源 IP。
         </p>
         ${d.recent && d.recent.length ? `
@@ -51,7 +51,7 @@ const AdminRegister = (() => {
     const sw = document.getElementById('reg-switch');
     if (!sw) return;
     sw.addEventListener('change', () => {
-      Api.call('/api/admin.php?route=register_set', { method: 'POST', body: { enabled: sw.checked ? 1 : 0 }, csrf: true })
+      Api.call('/api/admin?route=register_set', { method: 'POST', body: { enabled: sw.checked ? 1 : 0 }, csrf: true })
         .then(() => App.flash(sw.checked ? '已开放注册' : '已关闭注册（任何注册请求将被拒绝）'))
         .catch(() => { sw.checked = on; });
     });

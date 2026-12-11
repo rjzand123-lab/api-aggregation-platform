@@ -106,8 +106,8 @@
     view.innerHTML = '<div class="loading">加载中…</div>';
     // 商品列表与口径配置并行取：两者互不依赖
     const [dRes, exhRes] = await Promise.allSettled([
-      Api.call('/api/admin.php?route=products_list'),
-      Api.call('/api/admin.php?route=part_exhaust_settings', {}, true),
+      Api.call('/api/admin?route=products_list'),
+      Api.call('/api/admin?route=part_exhaust_settings', {}, true),
     ]);
     if (dRes.status === 'rejected') { return apiErr(dRes.reason); }
     items = (dRes.value && dRes.value.items) || [];
@@ -194,7 +194,7 @@
       if (act === 'toggle') {
         const next = +p.enabled === 1 ? 0 : 1;
         // 全量回传原行 + 只改 enabled（见 saveBody 的注释：save 不是 PATCH）
-        Api.call('/api/admin.php?route=product_save', {
+        Api.call('/api/admin?route=product_save', {
           method: 'POST', body: saveBody(p, { enabled: next }), csrf: true,
         }).then(() => { App.flash(next ? '已上架' : '已下架'); load(); }).catch(apiErr);
         return;
@@ -202,7 +202,7 @@
       if (act === 'del') {
         App.confirmDialog('删除「' + p.name + '」？已有订单不受影响（下单时已存价格快照），'
           + '但用户端会立即看不到这个商品。', () => {
-          Api.call('/api/admin.php?route=product_delete', {
+          Api.call('/api/admin?route=product_delete', {
             method: 'POST', body: { id: id }, csrf: true,
           }).then(() => { App.flash('已删除'); load(); }).catch(apiErr);
         });

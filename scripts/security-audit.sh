@@ -95,7 +95,7 @@ INJ=(
 INJ_VULN=0
 for payload in "${INJ[@]}"; do
   # 登录接口最危险：注入成功会绕过认证
-  RESP=$(curl -s -m 10 -X POST "$BASE/api/user.php?route=login" \
+  RESP=$(curl -s -m 10 -X POST "$BASE/api/user?route=login" \
     -H 'Content-Type: application/json' \
     -d "{\"username\":$(python3 -c "import json,sys;print(json.dumps(sys.argv[1]))" "$payload"),\"password\":\"x\"}" 2>/dev/null)
   if echo "$RESP" | grep -q '"ok":true'; then
@@ -188,19 +188,19 @@ echo "[4] CSRF 保护"
 # 建管理员并登录
 ACRED="sectest-$(python3 -c 'import secrets;print(secrets.token_hex(6))')"
 m_sql "INSERT INTO admins (username,pass_hash,enabled) VALUES ('sectest_admin','$(m_hash_password "$ACRED")',1)"
-curl -s -c /tmp/sec_ck.txt -X POST "$BASE/api/admin.php?route=login" \
+curl -s -c /tmp/sec_ck.txt -X POST "$BASE/api/admin?route=login" \
   -H 'Content-Type: application/json' \
   -d "{\"username\":\"sectest_admin\",\"password\":\"$ACRED\"}" -o /dev/null 2>/dev/null
 
 # 无 CSRF token 的写操作
 CODE=$(curl -s -o /tmp/sec_r.json -w '%{http_code}' -b /tmp/sec_ck.txt -X POST \
-  "$BASE/api/admin.php?route=user_create" -H 'Content-Type: application/json' \
+  "$BASE/api/admin?route=user_create" -H 'Content-Type: application/json' \
   -d '{"username":"sectest_victim","password":"Abcd1234","level":2}' 2>/dev/null)
 if [[ "$CODE" == "403" ]]; then ok "无 CSRF token 的写操作被拒 (403)"; else bad "写操作未校验 CSRF: $CODE"; fi
 
 # 伪造 CSRF token
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/sec_ck.txt -X POST \
-  "$BASE/api/admin.php?route=user_create" -H 'Content-Type: application/json' \
+  "$BASE/api/admin?route=user_create" -H 'Content-Type: application/json' \
   -H 'X-CSRF-Token: forged-token-12345' \
   -d '{"username":"sectest_victim2","password":"Abcd1234","level":2}' 2>/dev/null)
 if [[ "$CODE" == "403" ]]; then ok "伪造 CSRF token 被拒 (403)"; else bad "伪造 token 被接受: $CODE"; fi
@@ -226,15 +226,15 @@ A_UID=$(echo "$A_INFO"|cut -d'|' -f1); A_PASS=$(echo "$A_INFO"|cut -d'|' -f2)
 B_UID=$(echo "$B_INFO"|cut -d'|' -f1)
 
 # A 登录
-curl -s -c /tmp/sec_a.txt -X POST "$BASE/api/user.php?route=login" \
+curl -s -c /tmp/sec_a.txt -X POST "$BASE/api/user?route=login" \
   -H 'Content-Type: application/json' \
   -d "{\"username\":\"sectest_a\",\"password\":\"$A_PASS\"}" -o /dev/null 2>/dev/null
-A_TOK=$(curl -s -b /tmp/sec_a.txt "$BASE/api/user.php?route=csrf" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["token"])' 2>/dev/null)
+A_TOK=$(curl -s -b /tmp/sec_a.txt "$BASE/api/user?route=csrf" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["token"])' 2>/dev/null)
 
 # A 尝试删除 B 的密钥（B 的密钥 id）
 B_KEYID=$(m_query "SELECT id FROM client_keys WHERE user_id=$B_UID LIMIT 1")
 CODE=$(curl -s -o /tmp/sec_i.json -w '%{http_code}' -b /tmp/sec_a.txt -X POST \
-  "$BASE/api/user.php?route=key_delete" -H 'Content-Type: application/json' \
+  "$BASE/api/user?route=key_delete" -H 'Content-Type: application/json' \
   -H "X-CSRF-Token: $A_TOK" -d "{\"id\":$B_KEYID}" 2>/dev/null)
 # 判据不只是状态码，还要确认 B 的密钥真的还在（防「返回错误但实际删了」）
 STILL=$(m_query "SELECT COUNT(*) FROM client_keys WHERE id=$B_KEYID")
@@ -248,7 +248,7 @@ fi
 
 # A 尝试改 B 的密钥档位
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/sec_a.txt -X POST \
-  "$BASE/api/user.php?route=key_tiers_update" -H 'Content-Type: application/json' \
+  "$BASE/api/user?route=key_tiers_update" -H 'Content-Type: application/json' \
   -H "X-CSRF-Token: $A_TOK" -d "{\"id\":$B_KEYID,\"key_tiers\":15}" 2>/dev/null)
 if [[ "$CODE" != "200" ]]; then ok "跨用户改密钥档位被拒 ($CODE)"; else bad "越权修改成功（IDOR）"; fi
 
@@ -258,7 +258,7 @@ echo "[6] 认证绕过"
 # 伪造 Cookie
 for fake in "admin" "1" "sectest" "eyJmYWtlIjoxfQ==" "../../../etc/passwd"; do
   CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Cookie: APIGWADMIN_GO=$fake" \
-    "$BASE/api/admin.php?route=dashboard" 2>/dev/null)
+    "$BASE/api/admin?route=dashboard" 2>/dev/null)
   if [[ "$CODE" == "200" ]]; then bad "伪造 Cookie 通过认证: $fake"; fi
 done
 ok "5 种伪造 Cookie 均未通过认证"
@@ -275,13 +275,13 @@ echo
 echo "[7] 错误信息泄漏"
 LEAK=0
 # 畸形 JSON
-R=$(curl -s -m 10 -X POST "$BASE/api/user.php?route=login" -H 'Content-Type: application/json' \
+R=$(curl -s -m 10 -X POST "$BASE/api/user?route=login" -H 'Content-Type: application/json' \
   -d '{broken json' 2>/dev/null)
 if echo "$R" | grep -qiE 'goroutine|panic|\.go:[0-9]+|sql|mysql|PDO'; then
   bad "畸形 JSON 泄漏内部信息: $(echo "$R"|head -c 100)"; LEAK=$((LEAK+1))
 fi
 # 不存在的路由
-R=$(curl -s -m 10 "$BASE/api/admin.php?route=__nonexistent__" 2>/dev/null)
+R=$(curl -s -m 10 "$BASE/api/admin?route=__nonexistent__" 2>/dev/null)
 if echo "$R" | grep -qiE 'goroutine|panic|\.go:[0-9]+'; then
   bad "未知路由泄漏堆栈"; LEAK=$((LEAK+1))
 fi
@@ -299,10 +299,10 @@ echo
 echo "[8] SSRF 防护"
 A_INFO2=$(mkuser "sectest_c")
 C_PASS=$(echo "$A_INFO2"|cut -d'|' -f2)
-curl -s -c /tmp/sec_c.txt -X POST "$BASE/api/user.php?route=login" \
+curl -s -c /tmp/sec_c.txt -X POST "$BASE/api/user?route=login" \
   -H 'Content-Type: application/json' \
   -d "{\"username\":\"sectest_c\",\"password\":\"$C_PASS\"}" -o /dev/null 2>/dev/null
-C_TOK=$(curl -s -b /tmp/sec_c.txt "$BASE/api/user.php?route=csrf" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["token"])' 2>/dev/null)
+C_TOK=$(curl -s -b /tmp/sec_c.txt "$BASE/api/user?route=csrf" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["token"])' 2>/dev/null)
 
 SSRF_PAYLOADS=(
   "http://169.254.169.254/latest/meta-data/"
@@ -314,7 +314,7 @@ SSRF_PAYLOADS=(
 )
 SSRF_VULN=0
 for u in "${SSRF_PAYLOADS[@]}"; do
-  R=$(curl -s -m 10 -b /tmp/sec_c.txt -X POST "$BASE/api/user.php?route=source_save" \
+  R=$(curl -s -m 10 -b /tmp/sec_c.txt -X POST "$BASE/api/user?route=source_save" \
     -H 'Content-Type: application/json' -H "X-CSRF-Token: $C_TOK" \
     -d "{\"name\":\"ssrf-probe\",\"base_url\":\"$u\",\"keys\":[]}" 2>/dev/null)
   if echo "$R" | grep -q '"ok":true'; then
@@ -343,7 +343,7 @@ echo
 echo "[9] 登录限速"
 LOCKED=0
 for i in $(seq 1 7); do
-  CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST "$BASE/api/user.php?route=login" \
+  CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST "$BASE/api/user?route=login" \
     -H 'Content-Type: application/json' \
     -d '{"username":"sectest_a","password":"wrongpass"}' 2>/dev/null)
   if [[ "$CODE" == "429" ]]; then LOCKED=1; break; fi

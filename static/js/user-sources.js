@@ -18,7 +18,7 @@
 
   // 反代渠道权限上下文：供 user-source-modal-form.js 决定是否渲染反代协议选项
   //
-  // can_create_relay 由后端 /api/user.php?route=me 返回，源自 users.relay_enabled
+  // can_create_relay 由后端 /api/user?route=me 返回，源自 users.relay_enabled
   // （管理员逐用户开通）。用户端建反代源后，协议下拉才出现 WorkBuddy/Trae 等选项。
   window.UserSourceRelayCtx = {
     canCreate: !!me.can_create_relay,
@@ -57,7 +57,7 @@
   async function loadSources() {
     view.innerHTML = '<div class="loading">加载中…</div>';
     let d;
-    try { d = await Api.call('/api/user.php?route=sources', {}, true); } catch (e) { return; }
+    try { d = await Api.call('/api/user?route=sources', {}, true); } catch (e) { return; }
     // 2026-11-26：用户可建自己的反代源，因此不再过滤反代协议。
     // 后端 userapi_part6.go 已保证只返回 user_id = 本人的源（水平隔离），
     // 管理端全局源不会出现在这里。
@@ -82,7 +82,7 @@
       const act = btn.dataset.act, id = btn.dataset.id;
       if (act === 'edit') { const s = srcs.find(x => x.id == id); UserSourceModal.open(s); }
       else if (act === 'test' || act === 'balance') {
-        Api.call('/api/user.php?route=' + (act === 'test' ? 'source_test' : 'balance'), { method: 'POST', body: { id }, csrf: true })
+        Api.call('/api/user?route=' + (act === 'test' ? 'source_test' : 'balance'), { method: 'POST', body: { id }, csrf: true })
           .then(d => {
             let msg = d.message || '连接正常';
             if (act === 'test' && d.model) msg += `（模型 ${d.model} · ${d.ms ?? 0}ms）`;
@@ -92,7 +92,7 @@
       }
       else if (act === 'toggle' || act === 'delete') {
         const confirmMsg = act === 'delete' ? '确认删除该 API 源？删除后该源的密钥将无法使用。' : '';
-        const go = () => Api.call('/api/user.php?route=source_' + act, { method: 'POST', body: { id }, csrf: true })
+        const go = () => Api.call('/api/user?route=source_' + act, { method: 'POST', body: { id }, csrf: true })
           .then(() => { App.flash('已操作'); loadSources(); }).catch(e => App.flash(e.message, true));
         confirmMsg ? App.confirmDialog(confirmMsg, go) : go();
       }

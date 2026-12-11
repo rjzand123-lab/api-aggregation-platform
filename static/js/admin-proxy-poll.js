@@ -12,7 +12,7 @@
       for (let i = 0; i < 18; i++) {
         await new Promise(r => setTimeout(r, 10000));
         try {
-          const p = await Api.call('/api/admin.php?route=proxy_get');
+          const p = await Api.call('/api/admin?route=proxy_get');
           const now = p.sub_updated?.[0];
           if (now && now !== beforeTs) {
             window._proxyData = p;
@@ -29,7 +29,7 @@
       for (let i = 0; i < 24; i++) {
         await new Promise(r => setTimeout(r, 5000));
         try {
-          const p = await Api.call('/api/admin.php?route=proxy_get');
+          const p = await Api.call('/api/admin?route=proxy_get');
           if (!!p.mihomo_running === expectRunning) {
             window._proxyData = p;
             App.flash(expectRunning ? 'mihomo 已启动' : 'mihomo 已停止');

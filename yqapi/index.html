@@ -33,7 +33,7 @@
   // 默认跳登录页：脚本被阻断或校验超时也不会卡在空白页
   window.location.replace(LOGIN);
   try {
-    fetch('/api/admin.php?route=me', {
+    fetch('/api/admin?route=me', {
       headers: { 'Accept': 'application/json' },
       credentials: 'same-origin'
     }).then(function (r) {

@@ -54,7 +54,7 @@ window.WalletShopPay = (() => {
       let s = null;
       try {
         // silent：轮询失败不该每 3 秒弹一次红条
-        s = await Api.call('/api/user.php?route=pay_status', {
+        s = await Api.call('/api/user?route=pay_status', {
           method: 'POST', body: { out_trade_no: outTradeNo }, csrf: true,
         }, true);
       } catch (e) { s = null; }

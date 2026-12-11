@@ -20,7 +20,7 @@ const UserKeysDialogModels = (() => {
   async function openModels() {
     const { T, keyTypeText } = window.UserKeysCtx;
     let d;
-    try { d = await Api.call('/api/user.php?route=keys', {}, true); } catch (e) { return; }
+    try { d = await Api.call('/api/user?route=keys', {}, true); } catch (e) { return; }
     const keys = (d.keys || []).filter(k => k.enabled);
     // 后端回的是整数掩码 key_tiers，keyTypeText 依赖 tiers 数组，这里补齐
     keys.forEach(k => { k.tiers = KeyTiers.listOf(k.key_tiers); });
@@ -46,7 +46,7 @@ const UserKeysDialogModels = (() => {
     async function load() {
       out.innerHTML = '<div class="loading">加载中…</div>';
       let r;
-      try { r = await Api.call('/api/user.php?route=models&key_id=' + sel.value, {}, true); } catch (e) { out.innerHTML = '<p class="empty">' + T(e.message) + '</p>'; return; }
+      try { r = await Api.call('/api/user?route=models&key_id=' + sel.value, {}, true); } catch (e) { out.innerHTML = '<p class="empty">' + T(e.message) + '</p>'; return; }
       const rows = r.models || [];
       allModels = rows.map(m => m.id);
       // models 接口只返回 models 数组，不带密钥信息，标题里的密钥名从本地列表取

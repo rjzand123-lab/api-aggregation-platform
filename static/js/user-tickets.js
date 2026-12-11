@@ -2,7 +2,7 @@
    用户端 · 工单（user/tickets.html）
    职责：列出自己的工单、新建申诉、查看详情并回复。
    依赖：common.js、common-modal.js、api.js、user-common.js
-   后端：/api/user.php?route=tickets|ticket_create|ticket_get|ticket_reply
+   后端：/api/user?route=tickets|ticket_create|ticket_get|ticket_reply
    ============================================================ */
 'use strict';
 
@@ -57,7 +57,7 @@
   async function load() {
     view.innerHTML = '<div class="loading">加载中…</div>';
     try {
-      const d = await Api.call('/api/user.php?route=tickets', {}, true);
+      const d = await Api.call('/api/user?route=tickets', {}, true);
       tickets = d.tickets || [];
       render();
     } catch (e) {
@@ -83,7 +83,7 @@
       const content = document.getElementById('tk-content').value.trim();
       if (!subject || !content) { App.flash('主题和说明都要填', true); return; }
       try {
-        await Api.call('/api/user.php?route=ticket_create', {
+        await Api.call('/api/user?route=ticket_create', {
           method: 'POST', csrf: true,
           body: { subject, content, category: 'appeal' },
         });
@@ -96,7 +96,7 @@
 
   async function openDetail(id) {
     let d;
-    try { d = await Api.call('/api/user.php?route=ticket_get&id=' + id, {}, true); }
+    try { d = await Api.call('/api/user?route=ticket_get&id=' + id, {}, true); }
     catch (e) { App.flash(e.message, true); return; }
     const t = d.ticket || {};
     const msgs = d.messages || [];
@@ -123,7 +123,7 @@
       const content = document.getElementById('tr-content').value.trim();
       if (!content) { App.flash('请先填写内容', true); return; }
       try {
-        await Api.call('/api/user.php?route=ticket_reply', {
+        await Api.call('/api/user?route=ticket_reply', {
           method: 'POST', csrf: true, body: { id: +t.id, content },
         });
         App.flash('已发送');

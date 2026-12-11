@@ -67,7 +67,7 @@ func readUploadOrRaw(r *http.Request, maxBytes int64) (data []byte, fileName str
 	return body, "", ""
 }
 
-// handlePublicExtra 公开路由（api/public.php 全部 4 个）
+// handlePublicExtra 公开路由（api/public 全部 4 个）
 //
 // get_delay_token / sources / models / prices —— 前三者前端首页与代理节点页都在用。
 // 这条链路此前完全没实现（整块遗漏），不是「未启用协议」问题。
@@ -88,7 +88,7 @@ func (s *Server) handlePublicExtra(w http.ResponseWriter, r *http.Request, route
 		// 又是一处不必要的运营信息暴露。
 		//
 		// 保留这个 case 只为回 404 而不是「未知路由」——后者会让仍在缓存里
-		// 的旧页面拿到 404 时误以为接口挂了。新入口见 /api/user.php?route=model_prices。
+		// 的旧页面拿到 404 时误以为接口挂了。新入口见 /api/user?route=model_prices。
 		writeJSON(w, 404, map[string]any{"error": "route removed", "hint": "请登录后在个人中心查看模型价格"})
 		return
 	case "mode":

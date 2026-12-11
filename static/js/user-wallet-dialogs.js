@@ -23,7 +23,7 @@
       body.innerHTML = '<div class="loading">加载中…</div>';
       let d;
       try {
-        d = await Api.call('/api/user.php?route=wallet_day&date=' + encodeURIComponent(date) + '&page=' + p);
+        d = await Api.call('/api/user?route=wallet_day&date=' + encodeURIComponent(date) + '&page=' + p);
       } catch (e) {
         body.innerHTML = '<p class="empty">' + T(e.message || '加载失败') + '</p>';
         return;

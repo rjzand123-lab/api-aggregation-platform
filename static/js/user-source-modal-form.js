@@ -13,7 +13,7 @@
    * 反代协议选项（2026-11-26）
    *
    * 只有管理员给该用户开通「创建反代渠道」权限（users.relay_enabled）后才渲染。
-   * 权限来自 /api/user.php?route=me 的 can_create_relay 字段，由 window.UserSourceRelayCtx 传入。
+   * 权限来自 /api/user?route=me 的 can_create_relay 字段，由 window.UserSourceRelayCtx 传入。
    *
    * 为什么用户端只给「填凭据」这条路，不搬管理端那套登录/签到/积分弹窗：
    * 那些是 18 个专用脚本 + 十余个管理端接口，整体搬到用户端会显著扩大攻击面。

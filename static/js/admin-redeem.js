@@ -21,7 +21,7 @@
     if (filter.batch) q.set('batch', filter.batch);
     q.set('page', filter.page);
     let d;
-    try { d = await Api.call('/api/admin.php?route=redeem_list&' + q.toString()); } catch (e) { return apiErr(e); }
+    try { d = await Api.call('/api/admin?route=redeem_list&' + q.toString()); } catch (e) { return apiErr(e); }
     const codes = d.codes || [];
     const stat = {};
     (d.stat || []).forEach(s => { stat[+s.status] = { n: +s.n, s: +s.s }; });
@@ -83,7 +83,7 @@
       </tr>`).join('');
     tb.querySelectorAll('[data-void]').forEach(btn => btn.addEventListener('click', () => {
       App.confirmDialog('作废后该卡密立即失效（未兑换的才作得了废）。', () => {
-        Api.call('/api/admin.php?route=redeem_void', { method: 'POST', body: { id: +btn.dataset.void }, csrf: true })
+        Api.call('/api/admin?route=redeem_void', { method: 'POST', body: { id: +btn.dataset.void }, csrf: true })
           .then(r => { App.flash('已作废 ' + r.voided + ' 张'); load(); }).catch(apiErr);
       });
     }));

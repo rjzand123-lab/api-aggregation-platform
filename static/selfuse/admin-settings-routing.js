@@ -1,8 +1,8 @@
 /* ============================================================
    管理后台 · 系统设置 /「路由与模型 ID」卡片（admin-settings-routing.js）
    职责：渲染运行时开关 + 切换即保存（无需改数据库/重启）
-   后端：GET  /api/admin.php?route=routing_settings  → { use_abilities, expose_bare }
-         POST /api/admin.php?route=routing_set       → { message }（后端转写到 expose_bare_model_ids）
+   后端：GET  /api/admin?route=routing_settings  → { use_abilities, expose_bare }
+         POST /api/admin?route=routing_set       → { message }（后端转写到 expose_bare_model_ids）
    用法：admin-settings-20261110.js 先 card(初始值) 拼进页面，再 mount(view) 绑定事件。
    依赖：common.js（App.esc / App.flash）、api.js（Api.call）、admin-common.js
    ============================================================ */
@@ -109,7 +109,7 @@ const AdminSettingsRouting = (() => {
       const on = el.checked ? 1 : 0;
       el.disabled = true;                       // 防连点：请求期间禁用
       try {
-        await Api.call('/api/admin.php?route=routing_set', {
+        await Api.call('/api/admin?route=routing_set', {
           method: 'POST',
           body: { [field]: on },
           csrf: true,

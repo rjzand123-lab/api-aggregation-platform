@@ -31,7 +31,7 @@ const RelayAccounts = (() => {
     if (!v.start || !v.end) { App.flash('请填写签到的开始与结束时间', true); return; }
     btn.disabled = true;
     try {
-      const r = await Api.call('/api/admin.php?route=relay_checkin_save', {
+      const r = await Api.call('/api/admin?route=relay_checkin_save', {
         method: 'POST',
         body: { source_id: v.sourceId, account_key: v.accountKey, enabled: v.enabled, start: v.start, end: v.end },
         csrf: true
@@ -83,7 +83,7 @@ const RelayAccounts = (() => {
       const start = (row.querySelector('.relay-ck-start')?.value || '00:00').trim();
       const end = (row.querySelector('.relay-ck-end')?.value || '23:59').trim();
       try {
-        await Api.call('/api/admin.php?route=relay_checkin_save', {
+        await Api.call('/api/admin?route=relay_checkin_save', {
           method: 'POST',
           body: { source_id: srcId, account_key: accountKey, enabled: on ? 1 : 0, start, end },
           csrf: true
@@ -109,7 +109,7 @@ const RelayAccounts = (() => {
     btn.disabled = true;
     btn.textContent = '刷新中…';
     try {
-      const r = await Api.call('/api/admin.php?route=relay_credits_refresh', {
+      const r = await Api.call('/api/admin?route=relay_credits_refresh', {
         method: 'POST',
         body: { source_id: v.sourceId, account_key: v.accountKey },
         csrf: true
@@ -139,7 +139,7 @@ const RelayAccounts = (() => {
     btn.textContent = '签到中…';
     if (tip) tip.textContent = '正在给该渠道所有账号签到并刷新积分，可能需要几秒…';
     try {
-      const r = await Api.call('/api/admin.php?route=relay_checkin_all', {
+      const r = await Api.call('/api/admin?route=relay_checkin_all', {
         method: 'POST', body: { source_id: srcId }, csrf: true
       });
       const items = Array.isArray(r.items) ? r.items : [];

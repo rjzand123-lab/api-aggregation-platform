@@ -47,7 +47,7 @@ const { T, money, typeName, apiErr, logRow } = window.WalletCtx;
   async function load() {
     view.innerHTML = '<div class="loading">加载中…</div>';
     let d;
-    try { d = await Api.call('/api/user.php?route=wallet&mode=' + mode + '&page=' + page); } catch (e) { return apiErr(e); }
+    try { d = await Api.call('/api/user?route=wallet&mode=' + mode + '&page=' + page); } catch (e) { return apiErr(e); }
     view.innerHTML = `
       <div class="view-head"><h2>我的钱包</h2></div>
       <div class="stats">

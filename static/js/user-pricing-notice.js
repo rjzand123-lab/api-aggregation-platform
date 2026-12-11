@@ -47,7 +47,7 @@ window.PricingNotice = (() => {
   function markSeen() {
     try { localStorage.setItem(LS_KEY, '1'); } catch (e) { /* 忽略 */ }
     if (typeof Api === 'undefined' || !Api.call) return;
-    Api.call('/api/user.php?route=user_notice_seen', {
+    Api.call('/api/user?route=user_notice_seen', {
       method: 'POST',
       body: { notice: NOTICE_ID },
       csrf: true,
@@ -129,7 +129,7 @@ window.PricingNotice = (() => {
     if (typeof App === 'undefined' || typeof App.modal !== 'function') return;
     if (lsSeen()) return;
     if (typeof Api === 'undefined' || !Api.call) { open(true); return; }
-    Api.call('/api/user.php?route=user_notice_get&notice=' + NOTICE_ID)
+    Api.call('/api/user?route=user_notice_get&notice=' + NOTICE_ID)
       .then(d => { if (!d || !d.seen) open(true); })
       .catch(() => open(true));
   }

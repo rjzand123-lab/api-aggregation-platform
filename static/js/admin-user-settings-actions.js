@@ -25,7 +25,7 @@ const AdminUserSettingsActions = (() => {
     lvSel.addEventListener('change', async () => {
       const level = +lvSel.value;
       try {
-        await Api.call('/api/admin.php?route=user_set_level', {
+        await Api.call('/api/admin?route=user_set_level', {
           method: 'POST', body: { id: +u.id, level }, csrf: true,
         });
         // 档位决定「哪些档位是自带、不加价」，超出部分按跨档倍率加价。
@@ -48,7 +48,7 @@ const AdminUserSettingsActions = (() => {
       unlim.addEventListener('change', async () => {
         const want = unlim.checked ? 1 : 0;
         try {
-          await Api.call('/api/admin.php?route=user_set_rpm_unlimited', {
+          await Api.call('/api/admin?route=user_set_rpm_unlimited', {
             method: 'POST', body: { id: +u.id, unlimited: want }, csrf: true,
           });
           App.flash(want ? '已开启免限速' : '已关闭免限速');
@@ -74,7 +74,7 @@ const AdminUserSettingsActions = (() => {
           .filter(c => c.checked)
           .map(c => c.value);
         try {
-          await Api.call('/api/admin.php?route=user_set_relay_enabled', {
+          await Api.call('/api/admin?route=user_set_relay_enabled', {
             method: 'POST',
             body: { id: +u.id, enabled: protos.length ? 1 : 0, relay_protocols: protos },
             csrf: true,
@@ -122,7 +122,7 @@ const AdminUserSettingsActions = (() => {
       // 必须按当前状态取反后显式下发，否则「启用」按钮永远点不动
       const next = +u.enabled ? 0 : 1;
       try {
-        await Api.call('/api/admin.php?route=user_toggle', {
+        await Api.call('/api/admin?route=user_toggle', {
           method: 'POST', body: { id: +u.id, enabled: next }, csrf: true,
         });
         App.flash(next ? '已启用' : '已停用');
@@ -135,7 +135,7 @@ const AdminUserSettingsActions = (() => {
       e.preventDefault();
       const pw = e.target.password.value;
       try {
-        await Api.call('/api/admin.php?route=user_reset_pass', {
+        await Api.call('/api/admin?route=user_reset_pass', {
           method: 'POST', body: { id: +u.id, password: pw }, csrf: true,
         });
         e.target.password.value = '';

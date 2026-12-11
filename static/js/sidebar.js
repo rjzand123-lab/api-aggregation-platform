@@ -83,7 +83,7 @@
     if (window.fetch) {
       var settled = false;
       var timer = setTimeout(function () { if (!settled) { settled = true; renderWith(false); } }, 800);
-      fetch('/api/public.php?route=mode', { credentials: 'same-origin' })
+      fetch('/api/public?route=mode', { credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (settled) return;

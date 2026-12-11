@@ -9,7 +9,7 @@
      公开页只能给一个「原价」，用户还得自己乘——那是最容易被当成乱收费
      的做法。登录后能拿到等级，就能直接给出**他这一档实际要付的钱**。
 
-   数据全部来自 /api/user.php?route=model_prices（后端按等级算好倍率），
+   数据全部来自 /api/user?route=model_prices（后端按等级算好倍率），
    前端**不做任何乘法**：倍率规则只在后端 crosstier.go 一处维护，
    前端再算一遍必然漂移，且一旦算错就是「页面价与账单不一致」。
 
@@ -36,7 +36,7 @@
 
   let d = null;
   try {
-    d = await Api.call('/api/user.php?route=model_prices', { method: 'GET' });
+    d = await Api.call('/api/user?route=model_prices', { method: 'GET' });
   } catch (e) {
     view.innerHTML = '<div class="card"><p class="hint">' +
       T(e && e.message ? e.message : '加载失败，请刷新重试') + '</p></div>';

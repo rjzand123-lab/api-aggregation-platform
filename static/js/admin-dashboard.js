@@ -1,6 +1,6 @@
 /* ============================================================
    管理后台 · 概览（admin/dashboard.html）
-   数据：GET /api/admin.php?route=dashboard
+   数据：GET /api/admin?route=dashboard
    图表：MiniChart（面积/环形/条形），维度用顶部按钮切换
 
    2026-11-25 拆分（原文件 271 行 > 200 行硬上限）：
@@ -21,7 +21,7 @@
 
   async function load() {
     let d;
-    try { d = await Api.call('/api/admin.php?route=dashboard'); } catch (e) {
+    try { d = await Api.call('/api/admin?route=dashboard'); } catch (e) {
       // 明确失败态：不再一直停在「加载中…」，便于定位是接口还是前端问题
       view.innerHTML = DashboardRender.errorCard(e && e.message ? e.message : e);
       document.getElementById('dx-retry').addEventListener('click', () => { view.innerHTML = '<div class="loading">加载中…</div>'; load(); });

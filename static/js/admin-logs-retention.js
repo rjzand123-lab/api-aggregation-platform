@@ -7,11 +7,11 @@
    原来要改保留天数得离开日志页、去系统设置里翻，而看到「日志占了多少空间」
    这个决策依据的地方恰恰是日志页本身。
 
-   后端：GET  /api/admin.php?route=log_retention_settings
+   后端：GET  /api/admin?route=log_retention_settings
          → { log_retain_days, balance_log_retain_days, default_log_days,
              default_balance_days, min_days, max_days }
-         POST /api/admin.php?route=log_retention_set  （CSRF）
-         POST /api/admin.php?route=log_purge_now     （CSRF，立刻清理一次）
+         POST /api/admin?route=log_retention_set  （CSRF）
+         POST /api/admin?route=log_purge_now     （CSRF，立刻清理一次）
    用法：页面先 card(初始值) 拼进标签面板，再 mount(容器) 绑定事件。
 
    设计取舍：
@@ -100,7 +100,7 @@ const AdminLogsRetention = (() => {
         say('请填写整数天数', true);
         throw new Error('请填写整数天数');
       }
-      const d = await Api.call('/api/admin.php?route=log_retention_set', {
+      const d = await Api.call('/api/admin?route=log_retention_set', {
         method: 'POST',
         body: { log_retain_days: logDays, balance_log_retain_days: balDays },
         csrf: true,
@@ -143,7 +143,7 @@ const AdminLogsRetention = (() => {
       if (!confirm('按当前保留期立即删除过期明细？此操作不可撤销（日汇总与余额不受影响）。')) return;
       purgeBtn.disabled = true;
       try {
-        const d = await Api.call('/api/admin.php?route=log_purge_now', {
+        const d = await Api.call('/api/admin?route=log_purge_now', {
           method: 'POST', body: {}, csrf: true,
         });
         const r = (d && d.request_logs) || 0;

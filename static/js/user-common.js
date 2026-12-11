@@ -19,7 +19,7 @@ const UserCommon = (() => {
   let _me = null;
   function getMe() {
     if (!_me) {
-      _me = Api.request('/api/user.php?route=me', { method: 'GET' }).catch(err => {
+      _me = Api.request('/api/user?route=me', { method: 'GET' }).catch(err => {
         // 401 由 api.js 处理跳转；其他错误也抛出让调用方决定
         _me = Promise.reject(err);
         throw err;
@@ -45,7 +45,7 @@ const UserCommon = (() => {
    * 当前页，而不是停在原地让用户以为按钮没反应。
    */
   async function doLogout() {
-    try { await Api.call('/api/user.php?route=logout', { method: 'POST', csrf: true }); }
+    try { await Api.call('/api/user?route=logout', { method: 'POST', csrf: true }); }
     catch (e) { /* 失败也要跳走：见上 */ }
     finally { window.location.href = 'login.html'; }
   }

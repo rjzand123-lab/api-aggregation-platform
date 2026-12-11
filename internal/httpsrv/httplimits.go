@@ -39,10 +39,10 @@ func bodyLimitFor(r *http.Request) int64 {
 		return maxBodyAnonymous
 	}
 	// 公开接口（首页源/模型清单、延迟令牌）：匿名，body 最多几百字节
-	if p == "/api/public.php" {
+	if p == "/api/public" {
 		return maxBodyAnonymous
 	}
-	if p == "/api/user.php" || p == "/api/admin.php" {
+	if p == "/api/user" || p == "/api/admin" {
 		switch r.URL.Query().Get("route") {
 		// 登录/注册/CSRF：匿名入口，是爆破与内存耗尽的主要面
 		case "login", "register", "register_status", "csrf":

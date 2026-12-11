@@ -8,7 +8,7 @@
      user-overview-panels.js  模型用量排行 + 最近调用明细
      user-overview-chart.js   近 7 天趋势图（维度切换 + 主题重绘）
      user-overview.js         本文件：取数、组装、绑定
-   数据：/api/user.php?route=me（今日汇总）+ route=overview（近 7 天趋势）
+   数据：/api/user?route=me（今日汇总）+ route=overview（近 7 天趋势）
    图表：MiniChart，维度用按钮切换（Token / 消费 / 请求数）
    ============================================================ */
 'use strict';
@@ -37,7 +37,7 @@
    */
   let selfUse = false;
   try {
-    const mr = await fetch('/api/public.php?route=mode', { credentials: 'same-origin' });
+    const mr = await fetch('/api/public?route=mode', { credentials: 'same-origin' });
     const md = await mr.json();
     selfUse = !!(md && md.data && md.data.self_use);
   } catch (e) { selfUse = false; }
@@ -113,7 +113,7 @@
   /* ---- 近 7 天趋势（接口失败时只降级图表，不影响其余内容） ---- */
   let ovData = null;
   try {
-    ovData = await Api.call('/api/user.php?route=overview');
+    ovData = await Api.call('/api/user?route=overview');
   } catch (e) {
     ovData = null;
   }

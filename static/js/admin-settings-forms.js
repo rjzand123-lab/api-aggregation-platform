@@ -63,7 +63,7 @@ window.AdminSettingsForms = (() => {
     // ---------- 会话安全 ----------
     const idleForm = document.getElementById('idle-form');
     const saveIdle = async () => {
-      await Api.call('/api/admin.php?route=session_set', {
+      await Api.call('/api/admin?route=session_set', {
         method: 'POST', body: { idle_timeout: +idleForm.elements.minutes.value }, csrf: true,
       });
       App.flash('已保存');
@@ -82,7 +82,7 @@ window.AdminSettingsForms = (() => {
     // ---------- 营销激励 ----------
     const mkForm = document.getElementById('marketing-form');
     const saveMarketing = async () => {
-      await Api.call('/api/admin.php?route=marketing_set', {
+      await Api.call('/api/admin?route=marketing_set', {
         method: 'POST',
         body: {
           signup_bonus: +mkForm.elements.signup_bonus.value,
@@ -122,7 +122,7 @@ window.AdminSettingsForms = (() => {
       const cur = namingCardEl.querySelector('input[name="naming_mode"]:checked');
       if (!cur) throw new Error('未找到选中的命名模式');
       // 后端字段名是 naming_mode（读 body["naming_mode"]），早期前端发 mode 导致保存静默失效
-      await Api.call('/api/admin.php?route=naming_set', {
+      await Api.call('/api/admin?route=naming_set', {
         method: 'POST', body: { naming_mode: cur.value }, csrf: true,
       });
       App.flash('命名模式已保存：' + cur.value + '（/v1/models 已切换）');
@@ -139,7 +139,7 @@ window.AdminSettingsForms = (() => {
     debugSwitch.addEventListener('change', async () => {
       const on = debugSwitch.checked ? 1 : 0;
       try {
-        await Api.call('/api/admin.php?route=debug_set', { method: 'POST', body: { enabled: on }, csrf: true });
+        await Api.call('/api/admin?route=debug_set', { method: 'POST', body: { enabled: on }, csrf: true });
         debugLabel.textContent = '当前：' + (on ? '已开启' : '已关闭');
         App.flash(on ? '调试已开启，刷新页面即可看到错误浮层' : '调试已关闭');
       } catch (err) {
@@ -150,7 +150,7 @@ window.AdminSettingsForms = (() => {
 
     document.getElementById('debug-clear').addEventListener('click', async () => {
       try {
-        await Api.call('/api/admin.php?route=debug_clear_log', { method: 'POST', body: {}, csrf: true });
+        await Api.call('/api/admin?route=debug_clear_log', { method: 'POST', body: {}, csrf: true });
         App.flash('debug.log 已清空');
       } catch (err) { AdminCommon.apiErr(err); }
     });
@@ -164,7 +164,7 @@ window.AdminSettingsForms = (() => {
       sessionSwitch.addEventListener('change', async () => {
         const on = sessionSwitch.checked ? 1 : 0;
         try {
-          await Api.call('/api/admin.php?route=debug_set', {
+          await Api.call('/api/admin?route=debug_set', {
             method: 'POST', body: { session_observe: on }, csrf: true,
           });
           sessionLabel.textContent = '记录会话头观测：' + (on ? '已开启' : '已关闭');
@@ -182,7 +182,7 @@ window.AdminSettingsForms = (() => {
     payloadSwitch.addEventListener('change', async () => {
       const on = payloadSwitch.checked ? 1 : 0;
       try {
-        await Api.call('/api/admin.php?route=payload_set', { method: 'POST', body: { enabled: on }, csrf: true });
+        await Api.call('/api/admin?route=payload_set', { method: 'POST', body: { enabled: on }, csrf: true });
         payloadLabel.textContent = '当前：' + (on ? '已开启' : '已关闭');
         App.flash(on ? '已开启请求载荷记录：新请求可回看请求体' : '已关闭请求载荷记录：新请求不再保存请求体');
       } catch (err) {

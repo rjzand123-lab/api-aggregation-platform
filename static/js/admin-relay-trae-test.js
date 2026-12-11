@@ -61,7 +61,7 @@ const RelayTraeTest = (() => {
     if (out) { out.textContent = '正在用 ' + model + ' 发起真实对话…'; out.style.color = ''; }
 
     try {
-      const r = await Api.call('/api/admin.php?route=trae_test_account', {
+      const r = await Api.call('/api/admin?route=trae_test_account', {
         method: 'POST',
         body: { source_id: srcId, account_key: accKey, model },
         csrf: true

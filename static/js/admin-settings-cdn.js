@@ -1,9 +1,9 @@
 /* ============================================================
    管理后台 · 系统设置 /「CDN 真实 IP」卡片（admin-settings-cdn-20261115.js）
    职责：渲染模式/可信网段/透传头/信任任意来源四项配置 + 展示当前识别到的客户端 IP
-   后端：GET  /api/admin.php?route=cdn_settings
+   后端：GET  /api/admin?route=cdn_settings
          → { cdn_mode, cdn_trusted_cidrs, cdn_ip_header, cdn_trust_all, detected_ip }
-         POST /api/admin.php?route=cdn_set（CSRF）
+         POST /api/admin?route=cdn_set（CSRF）
    用法：admin-settings-20261115.js 先 card(初始值) 拼进页面，再 mount(view) 绑定事件。
    安全：所有动态文案均经 App.esc 转义后再拼 HTML；读接口失败时按「关闭」默认值渲染。
    依赖：common.js（App.esc / App.flash）、api.js（Api.call）、admin-common.js
@@ -91,7 +91,7 @@ const AdminSettingsCdn = (() => {
 
     /** 保存（供按钮与「保存本组全部」共用） */
     const save = async () => {
-      const d = await Api.call('/api/admin.php?route=cdn_set', {
+      const d = await Api.call('/api/admin?route=cdn_set', {
         method: 'POST',
         body: {
           mode: mode.value,
@@ -103,7 +103,7 @@ const AdminSettingsCdn = (() => {
       });
       // 配置已改变，重读一次让展示位反映新的解析结果；失败不影响「保存成功」提示
       try {
-        const fresh = await Api.call('/api/admin.php?route=cdn_settings', {}, true);
+        const fresh = await Api.call('/api/admin?route=cdn_settings', {}, true);
         if (ipEl) ipEl.textContent = fresh.detected_ip || '—';
       } catch (e2) { /* 刷新失败忽略 */ }
       App.flash(d.message || '已保存');

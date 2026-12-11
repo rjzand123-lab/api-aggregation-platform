@@ -2,12 +2,12 @@
    个人中心 · 请求日志「查看请求」载荷弹窗
    ------------------------------------------------------------
    打开自己某次请求实际发往上游的请求体。数据来自
-   /api/user.php?route=log_payload&id=N —— 后端在读盘之前就做归属
+   /api/user?route=log_payload&id=N —— 后端在读盘之前就做归属
    校验（internal/httpsrv/userlogpayload.go），前端不承担任何权限判断。
 
    与管理员端 static/js/admin-logs-render.js 的 openPayload 是同一套
    展示思路（对话视图 + 原始 JSON + 复制/下载），但没有直接复用：
-   那边的入口固定打 /api/admin.php 且依赖 admin-logs 页面的多个模块，
+   那边的入口固定打 /api/admin 且依赖 admin-logs 页面的多个模块，
    用户端只需要「读自己一条记录」这一件事。
 
    性能约束（沿用管理端踩过的结论，勿回退）：
@@ -44,7 +44,7 @@ window.UserLogPayload = (() => {
     if (btn) btn.disabled = true;
     let d;
     try {
-      d = await Api.call('/api/user.php?route=log_payload&id=' + encodeURIComponent(logId));
+      d = await Api.call('/api/user?route=log_payload&id=' + encodeURIComponent(logId));
     } catch (e) {
       if (btn) btn.disabled = false;
       App.flash((e && e.message) || '读取请求内容失败', true);

@@ -62,7 +62,7 @@ window.UserKeyCompat = (() => {
         const v = form['f_' + s.key].value;
         if (v) fields[s.key] = v; // 空 = 跟随总开关，不下发
       });
-      Api.call('/api/user.php?route=key_compat_set', {
+      Api.call('/api/user?route=key_compat_set', {
         method: 'POST', csrf: true,
         body: { id: +key.id, mode: form.mode.value, fields },
       }).then(() => {

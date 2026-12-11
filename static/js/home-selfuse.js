@@ -83,14 +83,14 @@
     setNum('st-model', models.length);
   }
 
-  fetch('/api/public.php?route=models').then(function (r) { return r.json(); }).then(function (d) {
+  fetch('/api/public?route=models').then(function (r) { return r.json(); }).then(function (d) {
     renderModels((d && d.data && d.data.models) || []);
   }).catch(function () {
     if (grid) grid.innerHTML = '<div class="empty">模型清单加载失败，请刷新重试</div>';
   });
 
   /* 渠道数（面板已移除，只留数据条数字） */
-  fetch('/api/public.php?route=sources').then(function (r) { return r.json(); }).then(function (d) {
+  fetch('/api/public?route=sources').then(function (r) { return r.json(); }).then(function (d) {
     setNum('st-src', ((d && d.data && d.data.sources) || []).length);
   }).catch(function () {
     setNum('st-src', '—');

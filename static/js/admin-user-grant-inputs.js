@@ -65,7 +65,7 @@ window.AdminUserGrantInputs = (() => {
   async function loadUsage(u) {
     let usage = null;
     try {
-      usage = await Api.call('/api/admin.php?route=user_grant_usage', {
+      usage = await Api.call('/api/admin?route=user_grant_usage', {
         method: 'POST', body: { id: +u.id }, csrf: true,
       });
     } catch (e) {

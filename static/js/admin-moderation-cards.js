@@ -11,9 +11,9 @@
    配置项：检测范围（全站 / 指定源 / 指定源+档位）、上游账号白名单、
    命中是否自动封禁、基线（免费日额度 + 麦块）是否常开、违规封禁的违约金比例。
 
-   后端：GET  /api/admin.php?route=moderation_settings
-        GET  /api/admin.php?route=moderation_records
-        POST /api/admin.php?route=moderation_set
+   后端：GET  /api/admin?route=moderation_settings
+        GET  /api/admin?route=moderation_records
+        POST /api/admin?route=moderation_set
    依赖：common.js（App.esc）、api.js、admin-common.js
    ============================================================ */
 'use strict';
@@ -220,7 +220,7 @@ const AdminModerationCards = (() => {
         refund_violation_pct: +(f.elements.namedItem('refund_violation_pct').value || 0),
       };
       try {
-        await Api.call('/api/admin.php?route=moderation_set', { method: 'POST', body, csrf: true });
+        await Api.call('/api/admin?route=moderation_set', { method: 'POST', body, csrf: true });
         App.flash('已保存');
       } catch (err) { AdminCommon.apiErr(err); }
     });

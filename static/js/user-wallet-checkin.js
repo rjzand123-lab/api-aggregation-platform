@@ -21,7 +21,7 @@ window.WalletCheckin = (() => {
     if (!box) return;
     let st;
     try {
-      st = await Api.call('/api/user.php?route=checkin_status');
+      st = await Api.call('/api/user?route=checkin_status');
     } catch (e) {
       box.innerHTML = '<div class="hint">签到状态加载失败</div>';
       return;
@@ -47,7 +47,7 @@ window.WalletCheckin = (() => {
       btn.disabled = true;
       btn.textContent = '签到中…';
       try {
-        const r = await Api.call('/api/user.php?route=checkin', { method: 'POST', csrf: true });
+        const r = await Api.call('/api/user?route=checkin', { method: 'POST', csrf: true });
         App.flash('签到成功，到账 ¥' + money(r.amount, 2));
         if (typeof onDone === 'function') onDone();
       } catch (err) {

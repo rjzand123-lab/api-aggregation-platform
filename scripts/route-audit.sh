@@ -60,13 +60,13 @@ m_sql "DELETE FROM admins WHERE username='audit_tmp'"
 m_sql "INSERT INTO admins (username,pass_hash,enabled) VALUES ('audit_tmp','$(m_hash_password "$CRED")',1)"
 if [[ -z "$CRED" ]]; then red "无法创建临时管理员"; exit 1; fi
 
-LOGIN=$(curl -s -c "$CK" -X POST "$BASE/api/admin.php?route=login" \
+LOGIN=$(curl -s -c "$CK" -X POST "$BASE/api/admin?route=login" \
   -H 'Content-Type: application/json' \
   -d "{\"username\":\"audit_tmp\",\"password\":\"$CRED\"}")
 if ! echo "$LOGIN" | grep -q '"ok":true'; then
   red "登录失败: $LOGIN"; exit 1
 fi
-TOK=$(curl -s -b "$CK" "$BASE/api/admin.php?route=csrf" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["token"])' 2>/dev/null)
+TOK=$(curl -s -b "$CK" "$BASE/api/admin?route=csrf" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["token"])' 2>/dev/null)
 green "已登录，CSRF=$TOK"
 echo
 
@@ -112,7 +112,7 @@ POST_ROUTES=(
 echo "==================== 只读路由 ===================="
 FAILED=0
 for r in $GET_ROUTES; do
-  url="$BASE/api/admin.php?route=$r"
+  url="$BASE/api/admin?route=$r"
   # source_health 需要 id：取任意一个源做只读探活；无源则跳过。
   if [[ "$r" == "source_health" ]]; then
     sid=$(m_query "SELECT id FROM api_sources ORDER BY id LIMIT 1")
@@ -136,7 +136,7 @@ for item in "${POST_ROUTES[@]}"; do
   r="${item%%|*}"
   body="${item#*|}"
   code=$(curl -s -o /tmp/audit_body.json -w '%{http_code}' -b "$CK" -X POST \
-    "$BASE/api/admin.php?route=$r" -H 'Content-Type: application/json' \
+    "$BASE/api/admin?route=$r" -H 'Content-Type: application/json' \
     -H "X-CSRF-Token: $TOK" -d "$body" 2>/dev/null)
   if [[ "$code" == "500" ]]; then
     red   "  ✗ $r → 500"

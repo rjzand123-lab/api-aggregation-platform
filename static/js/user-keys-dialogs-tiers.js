@@ -146,7 +146,7 @@ const UserKeysDialogTiers = (() => {
         // 后端读 id + key_tiers 掩码，并显式读 key_type 决定反代标记：
         //   勾选反代 → 传 6；取消勾选 → 传按掩码推导的普通类型。
         // （此前后端不读 key_type，取消反代永远不生效）
-        await Api.call('/api/user.php?route=key_tiers_update', {
+        await Api.call('/api/user?route=key_tiers_update', {
           method: 'POST',
           body: {
             id: key.id,

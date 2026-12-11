@@ -1,6 +1,6 @@
-// 用户端 API（/api/user.php?route=...）—— 分发入口。
+// 用户端 API（/api/user?route=...）—— 分发入口。
 //
-// 对齐 PHP api/user.php + api/user-routes/*：
+// 对齐原 PHP 端 api/user.php + api/user-routes/*：
 //
 //	route 查询参数分发，POST 写操作必须带 X-CSRF-Token，
 //	响应统一 {"ok":true,"data":...} / {"ok":false,"error":"..."}

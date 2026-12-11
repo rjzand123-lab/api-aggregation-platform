@@ -75,7 +75,7 @@ window.ShopPlanNote = (() => {
     if (loading) return loading;
     loading = (async () => {
       try {
-        const d = await Api.call('/api/user.php?route=plan_pricing');
+        const d = await Api.call('/api/user?route=plan_pricing');
         return P.setBasis(d);
       } catch (e) {
         return false;

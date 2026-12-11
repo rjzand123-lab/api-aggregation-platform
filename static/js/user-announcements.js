@@ -46,7 +46,7 @@ window.UserAnnouncements = (() => {
   /** 标记已读（不等待、不报错） */
   function ack(id) {
     if (typeof Api === 'undefined' || !Api.call) return;
-    Api.call('/api/user.php?route=user_announcement_ack', {
+    Api.call('/api/user?route=user_announcement_ack', {
       method: 'POST', body: { id: id }, csrf: true,
     }).catch(() => { /* 失败不重试：下次进页面还会再弹一次 */ });
   }
@@ -149,7 +149,7 @@ window.UserAnnouncements = (() => {
   function load() {
     if (typeof Api === 'undefined' || !Api.call) return;
     if (typeof App === 'undefined' || typeof App.modal !== 'function') return;
-    Api.call('/api/user.php?route=user_announcements')
+    Api.call('/api/user?route=user_announcements')
       .then(d => {
         items = (d && Array.isArray(d.items)) ? d.items : [];
         render();

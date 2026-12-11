@@ -8,7 +8,7 @@
 # 不重启就永远是旧的。于是症状特别迷惑——「页面是新的，接口说未知」。
 #
 # 程序里已经会把构建身份写进响应头、启动日志和一个只读探针
-# （/api/admin.php?route=version）。这个脚本负责**把编译时刻真正注进去**，
+# （/api/admin?route=version）。这个脚本负责**把编译时刻真正注进去**，
 # 否则程序只能回退到 git 信息，而没有 git 的部署环境下会显示「未知」。
 #
 # ## 用法
@@ -33,7 +33,7 @@ STAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 COMMIT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 
 # -s -w 去掉符号表与调试信息（体积约减 30%）。
-# -X 注入构建身份：程序启动时会打印，并出现在 /api/admin.php?route=version。
+# -X 注入构建身份：程序启动时会打印，并出现在 /api/admin?route=version。
 GOCACHE="${GOCACHE:-/tmp/gocache-aiapigo}" \
   go build -trimpath \
     -ldflags "-s -w -X aiapigo/internal/app.BuildStamp=$STAMP -X aiapigo/internal/app.BuildCommit=$COMMIT" \

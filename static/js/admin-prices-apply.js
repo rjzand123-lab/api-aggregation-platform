@@ -131,7 +131,7 @@ window.PriceApply = (() => {
       // 而不是"用户刚选的那个源"，否则会把全站价写成源专属价。
       const merged = Array.from(new Set(tpl.models.map(m => m.model).concat(picked)));
       try {
-        await Api.call('/api/admin.php?route=price_group_save', {
+        await Api.call('/api/admin?route=price_group_save', {
           method: 'POST', csrf: true,
           body: {
             source_id: tpl.source_id === null ? 0 : tpl.source_id,

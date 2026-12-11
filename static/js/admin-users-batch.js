@@ -65,7 +65,7 @@ window.AdminUsersBatch = (() => {
         ? '确认删除 ' + names + more + '？该操作不可恢复，其全部密钥与接入源会一并删除。'
         : '确认' + label + ' ' + names + more + '？' + (action === 'ban' ? '封禁后其密钥立即失效。' : '');
       App.confirmDialog(tip, () => {
-        Api.call('/api/admin.php?route=user_batch', {
+        Api.call('/api/admin?route=user_batch', {
           method: 'POST', body: { action, ids }, csrf: true,
         }).then(r => {
           App.flash(label + '成功（' + (r.affected || ids.length) + ' 项）');

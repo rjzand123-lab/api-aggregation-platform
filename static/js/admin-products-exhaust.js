@@ -7,8 +7,8 @@
    三项额度能不能互相顶替，直接决定用户什么时候被停用，与「这个包卖多少钱、
    给多少量」是同一类决定。放在系统设置里，运营调商品规则时根本想不到去那儿找。
 
-   后端：GET  /api/admin.php?route=part_exhaust_settings
-         POST /api/admin.php?route=part_exhaust_set   body:{policy:0|1}
+   后端：GET  /api/admin?route=part_exhaust_settings
+         POST /api/admin?route=part_exhaust_set   body:{policy:0|1}
    契约：settings 只读返回 policy/name/count/pending/since/options；
          set 返回同形状（保存后立即同步，故 policy 即生效值）。
    依赖：common.js（App.esc/App.flash）、api.js（Api.call）、admin-common.js
@@ -109,7 +109,7 @@ const AdminProductsExhaust = (() => {
       try {
         // method: 'POST' 必须显式写：Api.call 默认 GET，写路由会回 405
         // （见 internal/httpsrv/admin_write_calls_test.go 的守门测试）。
-        const r = await Api.call('/api/admin.php?route=part_exhaust_set', {
+        const r = await Api.call('/api/admin?route=part_exhaust_set', {
           method: 'POST',
           body: { policy: v },
           csrf: true,

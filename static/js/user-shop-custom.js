@@ -5,7 +5,7 @@
    让用户自己填金额充值。
 
    后端契约（未改一行代码，走的是既有分支）：
-     POST /api/user.php?route=pay_create  body { amount, subject }
+     POST /api/user?route=pay_create  body { amount, subject }
        amount  = **整数分**（1 元 = 100），不接受浮点
        subject = 订单标题，默认「余额充值」
      响应同商品单：{ out_trade_no, order_no, amount, pay_amount,
@@ -174,7 +174,7 @@ window.UserShopCustom = (() => {
       // 下单期间禁用：连点会建出多张订单，用户可能付两笔
       btn.disabled = true;
       btn.textContent = '下单中…';
-      Api.call('/api/user.php?route=pay_create', {
+      Api.call('/api/user?route=pay_create', {
         method: 'POST',
         body: {
           amount: fen,

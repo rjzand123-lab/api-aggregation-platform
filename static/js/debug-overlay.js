@@ -175,7 +175,7 @@
   // 浮层里刷新后仍能看到。
   //
   // 上报失败一律静默：排查工具自己不能变成新的故障源。
-  var REPORT_API = '/api/admin.php';
+  var REPORT_API = '/api/admin';
 
   function reportError(e) {
     try {

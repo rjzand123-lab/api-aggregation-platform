@@ -54,7 +54,7 @@ window.PriceDialog = (() => {
       const name = ev.target.name.value.trim();
       const models = g.models.map(m => m.model).filter(m => m !== '*');
       try {
-        await Api.call('/api/admin.php?route=price_group_save', {
+        await Api.call('/api/admin?route=price_group_save', {
           method: 'POST', csrf: true,
           body: {
             source_id: g.source_id === null ? 0 : g.source_id,

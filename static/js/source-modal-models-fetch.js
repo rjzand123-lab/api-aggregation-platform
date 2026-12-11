@@ -80,7 +80,7 @@ const SourceModelsFetch = (() => {
    *
    * @param {object} c
    * @param {Array}    c.models  模型状态数组
-   * @param {string}   c.apiBase /api/admin.php 或 /api/user.php
+   * @param {string}   c.apiBase /api/admin 或 /api/user
    * @param {object}   c.src     编辑中的源（可为 null）
    * @param {bool}     c.isAdmin
    * @param {Function} c.render  () => void，重绘列表

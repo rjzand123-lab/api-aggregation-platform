@@ -115,7 +115,7 @@ window.ProxyNodes = (() => {
     const loadNodes = async () => {
       nodeGrid.innerHTML = '<div class="loading">加载节点中…</div>';
       try {
-        const d = await Api.call('/api/admin.php?route=proxy_nodes');
+        const d = await Api.call('/api/admin?route=proxy_nodes');
         if (d.nodes) d.nodes.forEach(n => { const cached = getCachedDelay(n.name); if (cached !== null) n.delay = cached; });
         renderNodes(d);
       } catch (e) { AdminCommon.apiErr(e); }

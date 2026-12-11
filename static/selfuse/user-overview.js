@@ -1,6 +1,6 @@
 /* ============================================================
    个人中心 · 概览（user/index.html）
-   数据：/api/user.php?route=me（今日汇总）+ route=overview（近 7 天趋势）
+   数据：/api/user?route=me（今日汇总）+ route=overview（近 7 天趋势）
    图表：MiniChart，维度用按钮切换（Token / 请求数）
 
    本文件是概览页的脚本实现，只展示「密钥数、请求数、Token 用量、
@@ -114,7 +114,7 @@
   const legendEl = document.getElementById('dx-legend');
   let days;
   try {
-    const ov = await Api.call('/api/user.php?route=overview');
+    const ov = await Api.call('/api/user?route=overview');
     const list = Array.isArray(ov.days) ? ov.days : [];
     const map = {};
     list.forEach(r => { if (r && r.date) map[String(r.date)] = r; });

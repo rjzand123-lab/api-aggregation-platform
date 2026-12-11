@@ -33,7 +33,7 @@
     // 筛选条件统一由 LogsFilterForm 序列化（新增维度只需改那一个文件）
     const qs = ['group=' + logGroup].concat(LogsFilterForm.queryParts(logFilter));
     let d;
-    try { d = await Api.call('/api/admin.php?route=logs&page=' + page + (qs.length ? '&' + qs.join('&') : '')); } catch (e) { return apiErr(e); }
+    try { d = await Api.call('/api/admin?route=logs&page=' + page + (qs.length ? '&' + qs.join('&') : '')); } catch (e) { return apiErr(e); }
     // 载荷落盘降级横幅（payload_alert=null 表示正常，不渲染）
     const payloadAlert = d.payload_alert
       ? `<div class="alert err" style="margin-bottom:16px;"><b>⚠️ 载荷落盘降级中</b>：请求体/上游响应体写文件失败，正文已回落数据库（超 2MB 自动分段存储，<b>不截断</b>）。<br>原因：${T(d.payload_alert.reason)} · 自 ${T(d.payload_alert.since)} · 已失败 ${+d.payload_alert.count} 次。文件恢复可写后会自动重新落盘并清除本提示。</div>`
@@ -123,11 +123,11 @@
       if (isNaN(days) || days < 0 || days > 365) { App.flash('请输入 0~365 之间的数字', true); return; }
       if (!confirm('确认清理日志？\n将删除 ' + days + ' 天之前的所有记录，不可恢复。')) return;
       try {
-        const csrfResp = await fetch('/api/admin.php?route=csrf', { credentials: 'same-origin' });
+        const csrfResp = await fetch('/api/admin?route=csrf', { credentials: 'same-origin' });
         const csrfJson = await csrfResp.json();
         const token = csrfJson && csrfJson.data && csrfJson.data.token;
         if (!token) throw new Error('无法获取安全令牌，请刷新页面');
-        const resp = await fetch('/api/admin.php?route=logs_purge', {
+        const resp = await fetch('/api/admin?route=logs_purge', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': token },
           body: JSON.stringify({ keep_days: days }),
@@ -155,7 +155,7 @@
    */
   async function boot() {
     let lr;
-    try { lr = await Api.call('/api/admin.php?route=log_retention_settings', {}, true); }
+    try { lr = await Api.call('/api/admin?route=log_retention_settings', {}, true); }
     catch (e) {
       lr = { log_retain_days: 7, balance_log_retain_days: 15, default_log_days: 7,
              default_balance_days: 15, min_days: 1, max_days: 3650 };

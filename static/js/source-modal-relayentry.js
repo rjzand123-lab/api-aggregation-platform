@@ -54,7 +54,7 @@ ${SourceModalRelayEntryFrag1.html({ src, isEdit, sec })}${SourceModalRelayEntryF
     const src = opts.src || null;
     const isEdit = !!src;
     const onSaved = opts.onSaved;
-    const apiBase = '/api/admin.php';
+    const apiBase = '/api/admin';
 
     // 额度包显示偏好（渠道级）：必须在账号行渲染前初始化——
     // 账号行里的套餐明细由 SourceAccountInfo.sync 按该偏好过滤，

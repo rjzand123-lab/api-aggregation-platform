@@ -18,7 +18,7 @@ const SourceModels = (() => {
   /**
    * @param {object} ctx
    * @param {Array}  ctx.models  模型状态数组（引用共享，push 对主文件可见）
-   * @param {string} ctx.apiBase /api/admin.php 或 /api/user.php
+   * @param {string} ctx.apiBase /api/admin 或 /api/user
    * @param {object} ctx.src     编辑中的源（可为 null）
    * @param {bool}   ctx.isAdmin
    * @param {bool}   ctx.isEdit

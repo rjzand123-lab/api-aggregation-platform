@@ -27,13 +27,13 @@
   async function load() {
     view.innerHTML = '<div class="loading">加载中…</div>';
     let d;
-    try { d = await Api.call('/api/admin.php?route=price_list'); } catch (e) { return apiErr(e); }
+    try { d = await Api.call('/api/admin?route=price_list'); } catch (e) { return apiErr(e); }
     enforce = d.enforce;
     groups = PriceGroups.build(d.rules || []);
     // 模型清单只在首次需要时拉取（弹窗里用），失败不影响列表渲染
     if (!allModels.length) {
       try {
-        const m = await Api.call('/api/admin.php?route=price_models');
+        const m = await Api.call('/api/admin?route=price_models');
         allModels = m.models || [];
         priceSources = m.sources || [];   // 按源组织，含 alias 与源启用状态
         catalogOnly = m.catalog || [];    // 仅存在于目录、无源支持的模型
@@ -64,7 +64,7 @@
       ${P().page(groups, { enforce, expandedKeys })}`;
 
     document.getElementById('enforce-btn').addEventListener('click', () => {
-      Api.call('/api/admin.php?route=billing_switch', {
+      Api.call('/api/admin?route=billing_switch', {
         method: 'POST', body: { enforce: enforce ? 0 : 1 }, csrf: true,
       }).then(() => { App.flash(enforce ? '已关闭欠费拦截' : '已开启欠费拦截'); load(); }).catch(apiErr);
     });
@@ -92,7 +92,7 @@
         App.confirmDialog(
           `确认删除这组费率？将删除 ${g.models.length} 个模型的规则，这些模型会回到默认价。`,
           () => {
-            Api.call('/api/admin.php?route=price_group_save', {
+            Api.call('/api/admin?route=price_group_save', {
               method: 'POST', csrf: true,
               body: {
                 source_id: g.source_id === null ? 0 : g.source_id,

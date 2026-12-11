@@ -51,7 +51,7 @@
       ev.stopPropagation();
       const node = btn.closest('.node-card').dataset.node;
       try {
-        await Api.call('/api/admin.php?route=proxy_node_select', { method: 'POST', body: { group, node }, csrf: true });
+        await Api.call('/api/admin?route=proxy_node_select', { method: 'POST', body: { group, node }, csrf: true });
         App.flash('已切换到：' + node);
         loadNodes();
       } catch (e) { AdminCommon.apiErr(e); }

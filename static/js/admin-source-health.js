@@ -108,7 +108,7 @@ const SourceHealth = (() => {
 
   async function open(id) {
     try {
-      const d = await Api.call('/api/admin.php?route=source_health&id=' + encodeURIComponent(id));
+      const d = await Api.call('/api/admin?route=source_health&id=' + encodeURIComponent(id));
       render(d);
     } catch (e) {
       App.flash(e.message || '检查失败', true);

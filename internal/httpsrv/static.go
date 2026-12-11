@@ -116,8 +116,8 @@ func (s *Server) staticHandler() http.Handler {
 		//
 		// Go 不执行 PHP，若放行就会把源码原文吐给浏览器（实测 /yqapi/index.php
 		// 返回 200 + 完整 PHP 源码，含 require 路径与逻辑分支）——这是源码泄露。
-		// 真正的 PHP 入口（/api/admin.php、/api/user.php）已在 mux 上注册了独立
-		// 处理器，根本走不到这里，因此这里一律 404 不会影响任何接口。
+		// API 入口已改为无后缀路径（/api/admin、/api/user），旧的 .php 地址
+		// 也不再注册，会走到这里回 404——这是刻意的：旧地址一律不保留兼容。
 		if strings.EqualFold(filepath.Ext(p), ".php") {
 			http.NotFound(w, r)
 			return

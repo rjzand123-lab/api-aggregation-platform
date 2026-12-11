@@ -8,11 +8,11 @@
    拆成独立文件而不是塞进 admin-settings-routing.js：那个文件已 200 行，
    且它讲的是「对外模型 ID 形态」，本卡片讲的是「上游容错」，职责不同。
 
-   后端：GET  /api/admin.php?route=routing_settings
+   后端：GET  /api/admin?route=routing_settings
          → { failover_max_sources, route_cooldown_enabled,
              key_cooldown_sec, quota_cooldown_sec, credit_cooldown_sec,
              coding_ref_threshold, ... }
-         POST /api/admin.php?route=routing_set（CSRF）
+         POST /api/admin?route=routing_set（CSRF）
 
    **注意**：本卡片是「填完按保存」型，参与弹窗底部的「保存本组全部」
    （见 admin-settings-layout.js 的 settings-save 派发）。节点引用在
@@ -127,7 +127,7 @@ const AdminSettingsRoutingAdvanced = (() => {
         throw new Error('冷却时长需在 1~604800 秒之间');
       }
       if (codingRef === null) throw new Error('编程参考分阈值需在 10~100 之间');
-      await Api.call('/api/admin.php?route=routing_set', {
+      await Api.call('/api/admin?route=routing_set', {
         method: 'POST',
         body: {
           failover_max_sources: failover,

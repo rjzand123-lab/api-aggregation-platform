@@ -1,10 +1,10 @@
 /* ============================================================
    后台 · 页面内容管理（admin-content.js）
 
-   后端：GET  /api/admin.php?route=content_list
-         GET  /api/admin.php?route=content_get&key=page:xxx
-         POST /api/admin.php?route=content_save
-         POST /api/admin.php?route=content_toggle
+   后端：GET  /api/admin?route=content_list
+         GET  /api/admin?route=content_get&key=page:xxx
+         POST /api/admin?route=content_save
+         POST /api/admin?route=content_toggle
 
    ## 为什么列表不带正文
    39 个页面正文合计约 160KB，列表全量带回会让每次打开本页都传一遍。
@@ -102,7 +102,7 @@ window.AdminContent = (() => {
 
   async function load() {
     try {
-      const res = await Api.call('/api/admin.php?route=content_list', { method: 'GET' });
+      const res = await Api.call('/api/admin?route=content_list', { method: 'GET' });
       list = (res && res.list) || [];
       render();
     } catch (e) {
@@ -114,7 +114,7 @@ window.AdminContent = (() => {
 
   async function open(key) {
     try {
-      const it = await Api.call('/api/admin.php?route=content_get&key=' + encodeURIComponent(key), { method: 'GET' });
+      const it = await Api.call('/api/admin?route=content_get&key=' + encodeURIComponent(key), { method: 'GET' });
       current = it;
       render();
     } catch (e) {
@@ -126,7 +126,7 @@ window.AdminContent = (() => {
     if (!current) return;
     const body = document.getElementById('content-body').value;
     try {
-      const res = await Api.call('/api/admin.php?route=content_save', {
+      const res = await Api.call('/api/admin?route=content_save', {
         method: 'POST',
         body: {
           key: current.key,
@@ -146,7 +146,7 @@ window.AdminContent = (() => {
 
   async function toggle(key, on) {
     try {
-      await Api.call('/api/admin.php?route=content_toggle', {
+      await Api.call('/api/admin?route=content_toggle', {
         method: 'POST',
         body: { key: key, enabled: on ? 0 : 1 },
         csrf: true,

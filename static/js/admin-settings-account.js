@@ -2,7 +2,7 @@
    管理后台 · 系统设置 /「修改我的密码」卡片（admin-settings-account.js）
 
    职责：管理员自助修改自己的登录密码。
-   后端：POST /api/admin.php?route=admin_pass_change
+   后端：POST /api/admin?route=admin_pass_change
          body { old_password, new_password } → { revoked_sessions }
 
    为什么单独一张卡：旧版全仓没有管理员改密入口，初始密码只能一直用。
@@ -60,7 +60,7 @@ const AdminSettingsAccount = (() => {
       return;
     }
 
-    const res = await Api.call('/api/admin.php?route=admin_pass_change', {
+    const res = await Api.call('/api/admin?route=admin_pass_change', {
       method: 'POST',
       body: { old_password: oldPass, new_password: newPass },
       csrf: true,

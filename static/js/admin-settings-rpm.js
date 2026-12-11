@@ -6,8 +6,8 @@
    2026-12-08：口径从「按用户等级」改为「按生效档位」。用户等级已恒定
    为一，限速改由密钥档位决定（10 / 20 / 30 / 45），买高档包才拿到更宽
    的限速。键名仍是 rpm_level_N（库里已有历史值，改名会作废配置）。
-   后端：GET  /api/admin.php?route=rpm_settings → { rpm_level_0..3, level_names }
-         POST /api/admin.php?route=rpm_set      → { saved:{…} }
+   后端：GET  /api/admin?route=rpm_settings → { rpm_level_0..3, level_names }
+         POST /api/admin?route=rpm_set      → { saved:{…} }
 
    为什么单独一张卡而不是塞进「质量保障」：
    这是**限流**（保护本站），与质量保障的「观察/拦截」是两回事，
@@ -84,7 +84,7 @@ const AdminSettingsRpm = (() => {
     });
     // method/body/csrf 缺一不可：Api.call 默认 GET，而 rpm_set 未登记
     // ro，requireWriteMethodRO 会回 405「该接口仅支持 POST」。
-    const res = await Api.call('/api/admin.php?route=rpm_set', {
+    const res = await Api.call('/api/admin?route=rpm_set', {
       method: 'POST', body, csrf: true,
     });
     // 把后端实际落库的值回填到输入框（2026-12-06 加）：

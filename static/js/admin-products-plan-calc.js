@@ -181,7 +181,7 @@ window.AdminProductsPlanCalc = (() => {
 
     // 基准价异步到达：先显示降级态，到了再解锁并刷新
     degrade('换算依据加载中……');
-    Api.call('/api/admin.php?route=plan_pricing')
+    Api.call('/api/admin?route=plan_pricing')
       .then(d => {
         if (P.setBasis(d)) {
           btnTok.disabled = false;

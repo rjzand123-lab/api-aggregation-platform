@@ -76,13 +76,13 @@ PASS=$(echo "$INFO" | cut -d'|' -f2)
 if [[ -z "$TUID" || -z "$PASS" ]]; then red "无法创建临时用户"; exit 1; fi
 green "临时用户 id=$TUID"
 
-LOGIN=$(curl -s -c "$CK" -X POST "$BASE/api/user.php?route=login" \
+LOGIN=$(curl -s -c "$CK" -X POST "$BASE/api/user?route=login" \
   -H 'Content-Type: application/json' \
   -d "{\"username\":\"uaudit_user\",\"password\":\"$PASS\"}")
 if ! echo "$LOGIN" | grep -q '"ok":true'; then
   red "登录失败: $LOGIN"; exit 1
 fi
-TOK=$(curl -s -b "$CK" "$BASE/api/user.php?route=csrf" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["token"])' 2>/dev/null)
+TOK=$(curl -s -b "$CK" "$BASE/api/user?route=csrf" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["token"])' 2>/dev/null)
 green "已登录，CSRF=$TOK"
 echo
 
@@ -90,7 +90,7 @@ FAILED=0
 check_get() {
   local r="$1"
   local code expr
-  code=$(curl -s -o /tmp/ub.json -w '%{http_code}' -b "$CK" "$BASE/api/user.php?route=$r" 2>/dev/null)
+  code=$(curl -s -o /tmp/ub.json -w '%{http_code}' -b "$CK" "$BASE/api/user?route=$r" 2>/dev/null)
   if [[ "$code" == "200" ]]; then
     green "  ✓ $r → 200"
   elif [[ "$code" == "503" ]]; then
@@ -106,7 +106,7 @@ check_post() {
   local r="$1" body="$2"
   local code
   code=$(curl -s -o /tmp/ub.json -w '%{http_code}' -b "$CK" -X POST \
-    "$BASE/api/user.php?route=$r" -H 'Content-Type: application/json' \
+    "$BASE/api/user?route=$r" -H 'Content-Type: application/json' \
     -H "X-CSRF-Token: $TOK" -d "$body" 2>/dev/null)
   if [[ "$code" == "500" ]]; then
     red   "  ✗ $r → 500"
@@ -127,7 +127,7 @@ for r in me tokens overview models sources wallet checkin_status; do
 done
 # wallet_day 需要 date 参数
 TODAY=$(date +%Y-%m-%d)
-code=$(curl -s -o /tmp/ub.json -w '%{http_code}' -b "$CK" "$BASE/api/user.php?route=wallet_day&date=$TODAY" 2>/dev/null)
+code=$(curl -s -o /tmp/ub.json -w '%{http_code}' -b "$CK" "$BASE/api/user?route=wallet_day&date=$TODAY" 2>/dev/null)
 if [[ "$code" == "200" ]]; then green "  ✓ wallet_day → 200"; else red "  ✗ wallet_day → $code"; head -c 200 /tmp/ub.json|sed 's/^/      /'; echo; FAILED=$((FAILED+1)); fi
 echo
 

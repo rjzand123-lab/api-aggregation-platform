@@ -62,7 +62,7 @@ func (s *Server) publicModels(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, map[string]any{"models": out})
 }
 
-// handlePublicAPI api/public.php 入口（无需认证）
+// handlePublicAPI api/public 入口（无需认证）
 func (s *Server) handlePublicAPI(w http.ResponseWriter, r *http.Request) {
 	route := r.URL.Query().Get("route")
 	s.handlePublicExtra(w, r, route)

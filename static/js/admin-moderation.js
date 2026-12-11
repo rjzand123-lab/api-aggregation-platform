@@ -27,9 +27,9 @@
   // 两张卡分别取：记录可能上千条，它读失败不该让配置卡空白
   // （那会让管理员以为功能没做）。
   const [cfgRes, recRes, rulesRes] = await Promise.allSettled([
-    Api.call('/api/admin.php?route=moderation_settings', {}, true),
-    Api.call('/api/admin.php?route=moderation_records', {}, true),
-    Api.call('/api/admin.php?route=moderation_rules', {}, true),
+    Api.call('/api/admin?route=moderation_settings', {}, true),
+    Api.call('/api/admin?route=moderation_records', {}, true),
+    Api.call('/api/admin?route=moderation_rules', {}, true),
   ]);
   const cfg = cfgRes.status === 'fulfilled' && cfgRes.value ? cfgRes.value : {
     level: 1, source_ids: [], tier_mask: 0, key_ids: [], auto_ban: 1, baseline: 1,

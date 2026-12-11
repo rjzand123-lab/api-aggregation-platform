@@ -16,8 +16,8 @@
      ② 自测——粘一段真实的话，立刻看到命中哪几条、多少分、是放行还是拦截
    两者配合，管理员自己就能判断「缺什么」，而不用相信任何口头保证。
 
-   后端：GET /api/admin.php?route=moderation_rules
-        GET /api/admin.php?route=moderation_selftest&text=...
+   后端：GET /api/admin?route=moderation_rules
+        GET /api/admin?route=moderation_selftest&text=...
    依赖：common.js（App.esc）、api.js、admin-common.js
    ============================================================ */
 'use strict';
@@ -119,7 +119,7 @@ const AdminModerationRules = (() => {
       if (!text) { App.flash('先粘一段文字', true); return; }
       btn.disabled = true;
       try {
-        const d = await Api.call('/api/admin.php?route=moderation_selftest&text='
+        const d = await Api.call('/api/admin?route=moderation_selftest&text='
           + encodeURIComponent(text), {}, true);
         out.innerHTML = renderSelfTest(d || {});
       } catch (e) { AdminCommon.apiErr(e); }

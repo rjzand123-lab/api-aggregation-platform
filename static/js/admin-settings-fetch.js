@@ -19,19 +19,19 @@ window.AdminSettingsFetch = (() => {
     let d, m, n, g, rt, pl, cdn, q, rpm;
     // 这三个是页面的「主数据」：读不到就没有可渲染的东西，提示后中止整页。
     // 其余每项都有契约兜底值，单项失败只影响自己那张卡，不阻塞整页。
-    try { d = await Api.call('/api/admin.php?route=session_settings', {}, true); }
+    try { d = await Api.call('/api/admin?route=session_settings', {}, true); }
     catch (e) { AdminCommon.apiErr(e); return null; }
-    try { m = await Api.call('/api/admin.php?route=marketing_settings', {}, true); }
+    try { m = await Api.call('/api/admin?route=marketing_settings', {}, true); }
     catch (e) { AdminCommon.apiErr(e); return null; }
-    try { n = await Api.call('/api/admin.php?route=naming_settings', {}, true); }
+    try { n = await Api.call('/api/admin?route=naming_settings', {}, true); }
     catch (e) { AdminCommon.apiErr(e); return null; }
     // 调试开关读取失败不应阻塞整页设置
-    try { g = await Api.call('/api/admin.php?route=debug_status', {}, true); }
+    try { g = await Api.call('/api/admin?route=debug_status', {}, true); }
     catch (e) { g = { enabled: 0, config_default: 0, flag_file: 0, log_bytes: 0 }; }
     // 路由开关同理：失败按契约默认值（索引关 / 对外裸名开）渲染，不阻塞整页。
     // 2026-11-27 补齐「容错与冷却」卡要读的字段（故障转移/冷却/编程参考分阈值），
     // 否则读取失败时那张卡会渲染成 0 或空，管理员会以为线上值被清空了。
-    try { rt = await Api.call('/api/admin.php?route=routing_settings', {}, true); }
+    try { rt = await Api.call('/api/admin?route=routing_settings', {}, true); }
     catch (e) {
       rt = {
         use_abilities: 0, expose_bare: 1,
@@ -41,10 +41,10 @@ window.AdminSettingsFetch = (() => {
       };
     }
     // 载荷记录开关同理：失败按「关闭」渲染
-    try { pl = await Api.call('/api/admin.php?route=payload_settings', {}, true); }
+    try { pl = await Api.call('/api/admin?route=payload_settings', {}, true); }
     catch (e) { pl = { enabled: 0, files: 0, bytes: 0 }; }
     // CDN 真实 IP 同理：失败按「关闭」契约默认值渲染，不阻塞整页
-    try { cdn = await Api.call('/api/admin.php?route=cdn_settings', {}, true); }
+    try { cdn = await Api.call('/api/admin?route=cdn_settings', {}, true); }
     catch (e) { cdn = { cdn_mode: 'off', cdn_trusted_cidrs: '', cdn_ip_header: 'x-forwarded-for', cdn_trust_all: 0, detected_ip: '' }; }
     // 每分钟限速默认值：失败按后端兜底值渲染。
     //
@@ -52,7 +52,7 @@ window.AdminSettingsFetch = (() => {
     // 旧兜底是 10/20/40/-1（最高档不限）——那是「按用户等级」的旧口径，
     // 等级恒为一后它已经不成立，留着会让管理员在接口失败时看到一个
     // 与真实运行值不同的页面。
-    try { rpm = await Api.call('/api/admin.php?route=rpm_settings', {}, true); }
+    try { rpm = await Api.call('/api/admin?route=rpm_settings', {}, true); }
     catch (e) {
       rpm = { rpm_level_0: 10, rpm_level_1: 20, rpm_level_2: 30, rpm_level_3: 45,
               level_names: ['初级', '中级', '高级', '最高'] };
@@ -62,7 +62,7 @@ window.AdminSettingsFetch = (() => {
     //   额度包口径 → 商品页   内容安全检测 → 独立页
     // 节假日半价同理：失败按默认（仅 DeepSeek）渲染，不阻塞整页
     let hd;
-    try { hd = await Api.call('/api/admin.php?route=holiday_settings', {}, true); }
+    try { hd = await Api.call('/api/admin?route=holiday_settings', {}, true); }
     catch (e) {
       hd = {
         mode: 'deepseek',
@@ -76,7 +76,7 @@ window.AdminSettingsFetch = (() => {
       };
     }
     // 质量保障开关同理：失败按设计默认值（全部只观察）渲染，不阻塞整页
-    try { q = await Api.call('/api/admin.php?route=quality_settings', {}, true); }
+    try { q = await Api.call('/api/admin?route=quality_settings', {}, true); }
     catch (e) {
       q = {
         settings: {
@@ -89,7 +89,7 @@ window.AdminSettingsFetch = (() => {
 
     // 复读熔断参数同理：失败按「无可调参数」渲染，不阻塞整页
     let rep;
-    try { rep = await Api.call('/api/admin.php?route=repetition_settings', {}, true); }
+    try { rep = await Api.call('/api/admin?route=repetition_settings', {}, true); }
     catch (e) { rep = { items: [], effective: {} }; }
 
     // 界面字号 / 行距同理：失败按「四组默认档 + 各组契约值」渲染，不阻塞整页。
@@ -97,7 +97,7 @@ window.AdminSettingsFetch = (() => {
     // 管理员会以为这个功能没做）。取值必须与 internal/httpsrv/ui-scale.go 的
     // uiScaleGroups 保持一致，改那边记得同步这里。
     let u;
-    try { u = await Api.call('/api/admin.php?route=ui_display_settings', {}, true); }
+    try { u = await Api.call('/api/admin?route=ui_display_settings', {}, true); }
     catch (e) {
       const g = (keys) => keys.map(([key, label, px]) => ({ key, label, px }));
       u = {

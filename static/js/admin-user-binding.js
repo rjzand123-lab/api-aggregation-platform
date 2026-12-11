@@ -7,12 +7,12 @@
    管理员既看不到、也无法修正。
 
    后端：
-     GET  /api/admin.php?route=user_bindings&user_id=N
+     GET  /api/admin?route=user_bindings&user_id=N
           → { items:[{id, source_id, source_name, base_url, tier_name,
                       key_note, key_enabled, reward_plan, active,
                       created_at, revoked_at, revoke_reason}] }
-     POST /api/admin.php?route=user_binding_del { id, reason }
-     POST /api/admin.php?route=user_binding_add
+     POST /api/admin?route=user_binding_del { id, reason }
+     POST /api/admin?route=user_binding_add
           { user_id, source_id, source_key_id, reward_plan }
 
    安全：接口只返回掩码/元信息，本文件**永远拿不到密钥值**。
@@ -112,7 +112,7 @@ const AdminUserBinding = (() => {
   async function open(u) {
     let items = [];
     try {
-      const d = await Api.call('/api/admin.php?route=user_bindings&user_id=' + (+u.id), {}, true);
+      const d = await Api.call('/api/admin?route=user_bindings&user_id=' + (+u.id), {}, true);
       items = (d && d.items) || [];
     } catch (e) {
       AdminCommon.apiErr(e);
@@ -124,7 +124,7 @@ const AdminUserBinding = (() => {
     /** 重新拉取并整表重绘（解除/绑定后调用） */
     const reload = async () => {
       try {
-        const d = await Api.call('/api/admin.php?route=user_bindings&user_id=' + (+u.id), {}, true);
+        const d = await Api.call('/api/admin?route=user_bindings&user_id=' + (+u.id), {}, true);
         items = (d && d.items) || [];
       } catch (e) { AdminCommon.apiErr(e); return; }
       // 就地替换内容，避免重开弹窗导致滚动位置丢失
@@ -144,7 +144,7 @@ const AdminUserBinding = (() => {
           if (!confirm('解除这条绑定？该用户将不再享受「调自己账号只收 0.1 平台费」的权益。')) return;
           btn.disabled = true;
           try {
-            await Api.call('/api/admin.php?route=user_binding_del', {
+            await Api.call('/api/admin?route=user_binding_del', {
               method: 'POST', body: { id: +id, reason: '管理员手工解除' }, csrf: true,
             });
             App.flash('已解除');
@@ -166,7 +166,7 @@ const AdminUserBinding = (() => {
         }
         addBtn.disabled = true;
         try {
-          await Api.call('/api/admin.php?route=user_binding_add', {
+          await Api.call('/api/admin?route=user_binding_add', {
             method: 'POST',
             body: {
               user_id: +u.id,

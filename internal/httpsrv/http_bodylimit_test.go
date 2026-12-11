@@ -19,19 +19,19 @@ func TestBodyLimitFor(t *testing.T) {
 		path, route string
 		want        int64
 	}{
-		{"/api/user.php", "login", maxBodyAnonymous},
-		{"/api/user.php", "register", maxBodyAnonymous},
-		{"/api/user.php", "csrf", maxBodyAnonymous},
-		{"/api/user.php", "me", maxBodyDefault},
-		{"/api/admin.php", "login", maxBodyAnonymous},
-		{"/api/admin.php", "csrf", maxBodyAnonymous},
-		{"/api/admin.php", "sources", maxBodyDefault},
+		{"/api/user", "login", maxBodyAnonymous},
+		{"/api/user", "register", maxBodyAnonymous},
+		{"/api/user", "csrf", maxBodyAnonymous},
+		{"/api/user", "me", maxBodyDefault},
+		{"/api/admin", "login", maxBodyAnonymous},
+		{"/api/admin", "csrf", maxBodyAnonymous},
+		{"/api/admin", "sources", maxBodyDefault},
 		// Trae 上传解析沿用 readUploadOrRaw 自己的上限，不能被 8MB 默认值误伤
-		{"/api/admin.php", "trae_models_import", maxModelsUpload},
-		{"/api/admin.php", "trae_cred_parse", maxCredUpload},
+		{"/api/admin", "trae_models_import", maxModelsUpload},
+		{"/api/admin", "trae_cred_parse", maxCredUpload},
 		{"/install", "", maxBodyAnonymous},
 		{"/install/", "", maxBodyAnonymous},
-		{"/api/public.php", "sources", maxBodyAnonymous},
+		{"/api/public", "sources", maxBodyAnonymous},
 		{"/v1/chat/completions", "", maxBodyDefault},
 	}
 	for _, c := range cases {
@@ -50,7 +50,7 @@ func TestBodyLimitFor(t *testing.T) {
 // 而不是截断后当成「JSON 不合法」（→ 400）。
 func TestDecodeJSONBodyMaxTooLarge(t *testing.T) {
 	big := `{"a":"` + strings.Repeat("x", 2048) + `"}`
-	r := httptest.NewRequest(http.MethodPost, "/api/user.php?route=login", strings.NewReader(big))
+	r := httptest.NewRequest(http.MethodPost, "/api/user?route=login", strings.NewReader(big))
 	_, err := decodeJSONBodyMax(r, 1024)
 	if !errors.Is(err, errBodyTooLarge) {
 		t.Fatalf("err = %v, want errBodyTooLarge", err)
@@ -65,7 +65,7 @@ func TestDecodeJSONBodyMaxTooLarge(t *testing.T) {
 
 // 上限内的正常 JSON 仍要能解出来（不要把上限写成 0 之类让正常请求也失败）。
 func TestDecodeJSONBodyMaxOK(t *testing.T) {
-	r := httptest.NewRequest(http.MethodPost, "/api/user.php?route=login", strings.NewReader(`{"username":"u"}`))
+	r := httptest.NewRequest(http.MethodPost, "/api/user?route=login", strings.NewReader(`{"username":"u"}`))
 	m, err := decodeJSONBodyMax(r, maxBodyAnonymous)
 	if err != nil {
 		t.Fatalf("err = %v", err)

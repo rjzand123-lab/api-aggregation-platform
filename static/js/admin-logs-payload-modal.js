@@ -59,7 +59,7 @@
     btn.disabled = true;
     let d;
     try {
-      d = await Api.call('/api/admin.php?route=log_payload&id=' + logId);
+      d = await Api.call('/api/admin?route=log_payload&id=' + logId);
     } catch (e) {
       btn.disabled = false;
       App.flash((e && e.message) || '读取载荷失败', true);

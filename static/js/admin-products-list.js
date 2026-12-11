@@ -5,8 +5,8 @@
    补货弹窗又是独立交互；两者都不涉及「什么时候加载、点了之后调哪个接口」，
    与主控的职责边界很清晰。
 
-   后端：GET  /api/admin.php?route=products_list → { items:[…], total }
-         POST /api/admin.php?route=product_restock → { id, stock }
+   后端：GET  /api/admin?route=products_list → { items:[…], total }
+         POST /api/admin?route=product_restock → { id, stock }
          · add 是「本次补货增量」，上限 100000（后端校验，这里先拦一次，
            免得用户填 99999999 白等一次往返）
 
@@ -134,7 +134,7 @@ window.AdminProductsList = (() => {
       if (add < 1) { App.flash('补货数量必须大于 0', true); return; }
       if (add > RESTOCK_MAX) { App.flash('单次补货不能超过 ' + RESTOCK_MAX, true); return; }
       try {
-        const r = await Api.call('/api/admin.php?route=product_restock', {
+        const r = await Api.call('/api/admin?route=product_restock', {
           method: 'POST', body: { id: +p.id, add: add }, csrf: true,
         });
         // 后端回补货后的新库存，直接用它报数，不用前端自己再加一遍

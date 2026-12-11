@@ -120,7 +120,7 @@ const AdminUserBillingConvert = (() => {
         ? (parseInt(document.getElementById('cv-expire-preset').value, 10) || 0)
         : 0;
       try {
-        const r = await Api.request('/api/admin.php?route=balance_convert', {
+        const r = await Api.request('/api/admin?route=balance_convert', {
           method: 'POST', csrf: true,
           body: {
             uid: +u.id, direction: dir, amount,

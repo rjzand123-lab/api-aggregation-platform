@@ -11,7 +11,7 @@
    主题切换已收口到 theme-toggle.js（原先这里与 home.js 各一份，
    且本文件的版本漏写图标 → 文档中心按钮空白）。
 
-   为什么数据全部来自后端公开接口（/api/public.php?route=…）：
+   为什么数据全部来自后端公开接口（/api/public?route=…）：
    模型清单与价格是后端费率表的投影，前端硬编码一份必然漂移
    （改了费率忘记改页面，用户看到的就是错价）。
 
@@ -80,7 +80,7 @@
   }
 
   /* ---------- ③ 取数 ---------- */
-  fetch('/api/public.php?route=models').then(function (r) { return r.json(); }).then(function (d) {
+  fetch('/api/public?route=models').then(function (r) { return r.json(); }).then(function (d) {
     renderModels((d && d.data && d.data.models) || []);
   }).catch(function () {
     var g = document.getElementById('model-grid');
@@ -88,7 +88,7 @@
   });
 
   /* 概览数据条：上游渠道数（只统计启用且非用户自有的公开源） */
-  fetch('/api/public.php?route=sources').then(function (r) { return r.json(); }).then(function (d) {
+  fetch('/api/public?route=sources').then(function (r) { return r.json(); }).then(function (d) {
     var list = (d && d.data && d.data.sources) || [];
     setNum('st-src', list.length);
   }).catch(function () {

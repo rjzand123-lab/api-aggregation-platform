@@ -13,7 +13,7 @@ const AdminUserBillingLogs = (() => {
   async function openLogs(u, ctx) {
     let d;
     try {
-      d = await Api.call('/api/admin.php?route=balance_logs&uid=' + encodeURIComponent(u.id));
+      d = await Api.call('/api/admin?route=balance_logs&uid=' + encodeURIComponent(u.id));
     } catch (e) { return ctx.apiErr(e); }
     const logs = Array.isArray(d.logs) ? d.logs : [];
     const rows = logs.map(l => `

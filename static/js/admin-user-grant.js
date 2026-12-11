@@ -53,7 +53,7 @@ const AdminUserGrant = (() => {
     // 渲染错误 → 原样抛出，调试面板能捕获到完整堆栈。
     let data;
     try {
-      data = await Api.call('/api/admin.php?route=user_grant_get', {
+      data = await Api.call('/api/admin?route=user_grant_get', {
         method: 'POST', body: { id: +u.id }, csrf: true,
       });
     } catch (e) {

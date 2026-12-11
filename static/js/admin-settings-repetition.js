@@ -8,9 +8,9 @@
    **一个引用都没有**（`grep repetition static/js` 为空）——等于这套
    可调参数只能改库。这里把入口补上。
 
-   后端：GET  /api/admin.php?route=repetition_settings
+   后端：GET  /api/admin?route=repetition_settings
          → { items:[{key,value,default,min,max,label}], effective:{...} }
-         POST /api/admin.php?route=repetition_set { rep_window, ... }（CSRF）
+         POST /api/admin?route=repetition_set { rep_window, ... }（CSRF）
 
    **参数元信息全部来自后端**（items 里带 min/max/default/label），
    前端不硬编码——两处硬编码必然漂移，而后端才是判定合法性的地方。
@@ -108,7 +108,7 @@ const AdminSettingsRepetition = (() => {
         }
         body[el.getAttribute('data-rep-key')] = n;
       }
-      const d = await Api.call('/api/admin.php?route=repetition_set', {
+      const d = await Api.call('/api/admin?route=repetition_set', {
         method: 'POST', body, csrf: true,
       });
       // 用后端回写的 effective 刷新徽标：后端会夹紧，界面必须反映真实生效值

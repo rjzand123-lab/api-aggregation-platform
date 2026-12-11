@@ -66,7 +66,7 @@ document.getElementById('admin-login-form').addEventListener('submit', async fun
   try {
     // csrf: true —— 先 GET ?route=csrf 取一次性 token（同时拿到匿名会话 Cookie），
     // 再带 X-CSRF-Token 提交登录；后端 adminLogin 会校验，缺 token 直接 403。
-    await Api.call('/api/admin.php?route=login', {
+    await Api.call('/api/admin?route=login', {
       method: 'POST',
       body: { username: this.username.value, password: this.password.value },
       csrf: true,

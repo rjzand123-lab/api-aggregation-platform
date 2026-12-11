@@ -8,7 +8,7 @@
 //	{"is_available":true,"balance_infos":[{"currency":"CNY",
 //	  "total_balance":"110.00","granted_balance":"10.00","topped_up_balance":"100.00"}]}
 //
-// 站内明细（6 位小数精度）走 api/user.php?route=wallet，本接口只给两位小数视图。
+// 站内明细（6 位小数精度）走 api/user?route=wallet，本接口只给两位小数视图。
 package app
 
 import "time"

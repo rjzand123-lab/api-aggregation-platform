@@ -1,6 +1,6 @@
-// 管理端 API（/api/admin.php?route=...）。
+// 管理端 API（/api/admin?route=...）。
 //
-// 对齐 PHP api/admin.php + api/admin-routes/*：
+// 对齐原 PHP 端 api/admin.php + api/admin-routes/*：
 //
 //	route 查询参数分发；写操作必须带 X-CSRF-Token；
 //	响应统一 {"ok":true,"data":...} / {"ok":false,"error":"..."}

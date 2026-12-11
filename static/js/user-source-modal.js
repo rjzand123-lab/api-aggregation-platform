@@ -79,7 +79,7 @@ const UserSourceModal = (() => {
       btn.disabled = true; btn.textContent = '获取中…';
       const tip = document.getElementById('models-tip');
       try {
-        const r = await Api.call('/api/user.php?route=source_fetch_models', { method: 'POST', body: { id: src ? src.id : 0 }, csrf: true });
+        const r = await Api.call('/api/user?route=source_fetch_models', { method: 'POST', body: { id: src ? src.id : 0 }, csrf: true });
         // 后端 source_fetch_models 返回的是**字符串数组**（纯上游 ID），不是对象数组。
         // 早期按对象读：m.id 全是 undefined，所有模型折叠成一条空壳行，列表看起来是空白。
         // 这里同时兼容字符串与对象两种形状，无 id 的脏数据直接跳过。
@@ -110,7 +110,7 @@ const UserSourceModal = (() => {
       btn.disabled = true; btn.textContent = '测速中…';
       tip.style.display = 'block'; tip.textContent = '正在逐个测速，约每模型数秒…';
       try {
-        const r = await Api.call('/api/user.php?route=source_speed_test', { method: 'POST', body: { id: src.id }, csrf: true });
+        const r = await Api.call('/api/user?route=source_speed_test', { method: 'POST', body: { id: src.id }, csrf: true });
         (r.results || []).forEach(res => {
           const hit = models.find(m => m.id === res.model);
           if (hit) hit.meta.speed_ms = res.ok ? res.ms : 0;
@@ -174,7 +174,7 @@ const UserSourceModal = (() => {
         }])),
       };
       try {
-        const r = await Api.call('/api/user.php?route=source_save', { method: 'POST', body, csrf: true });
+        const r = await Api.call('/api/user?route=source_save', { method: 'POST', body, csrf: true });
         close();
         if (r && Array.isArray(r.warnings) && r.warnings.length) {
           App.flash('已保存。注意：' + r.warnings.join('；'));

@@ -14,7 +14,7 @@ const AdminUserBillingQuota = (() => {
   async function openQuota(u, ctx) {
     let d;
     try {
-      d = await Api.call('/api/admin.php?route=key_quotas&uid=' + encodeURIComponent(u.id));
+      d = await Api.call('/api/admin?route=key_quotas&uid=' + encodeURIComponent(u.id));
     } catch (e) { return ctx.apiErr(e); }
     const keys = d.keys || [];
     App.modal(`
@@ -39,7 +39,7 @@ const AdminUserBillingQuota = (() => {
     document.querySelectorAll('.q-save').forEach(btn => btn.addEventListener('click', async () => {
       const input = document.querySelector('.q-in[data-id="' + btn.dataset.id + '"]');
       try {
-        await Api.request('/api/admin.php?route=key_quota_set', {
+        await Api.request('/api/admin?route=key_quota_set', {
           method: 'POST', csrf: true, body: { id: +btn.dataset.id, quota_limit: +input.value },
         });
         App.flash('已更新封顶');
