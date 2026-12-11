@@ -1,36 +1,7 @@
-// 单次上游尝试的独立构建（2026-11-30 架构改造 · 阶段 1 核心）
-//
-// ## 为什么必须有这个入口
-//
-// 改造前的故障转移（failover_part3.go:86-95）：
-//
-//	backupBody := copyMap(body)                          // body 已是 upBody（已处理）
-//	backupBody["model"] = SourceMapModel(next, clientModel)
-//	// 没有任何能力查询 / 预算重算 / 输出限制
-//
-// 于是备用源继承主源的全部处理结果：裁剪过的 messages、封顶过的 max_tokens、
-// 归一过的 tools 与 reasoning_effort、注入或清除过的 thinking。
-//
-// 生产实证（2026-11-30，同一段对话）：
-//
-//	源 79：发送 620 条消息，不裁剪（窗口 NULL → 不判定）
-//	源 299：发送 81 条，裁掉 541 条（窗口 180000）
-//
-// 备用源即使窗口更大，也只能拿到主源裁剩的内容。
-//
-// ## 本入口保证的不变式
-//
-//	I1. 每次调用都从 RawRequest.Body 深拷贝开始，不读取任何上一次的产物。
-//	I2. 模型身份由 ResolveModelIdentity 统一解析，能力查询用 CapabilityModelID。
-//	I3. 上下文预算与输出限制都用**本次源**的能力重新计算。
-//	I4. 任何原地修改只发生在本次副本上，RawRequest 不受影响。
-//
-// ## 与旧路径的关系
-//
-// 旧路径（chatPrepare 里的 PrepareUpstreamRequestEx + ClampMaxOutput + CtxApply）
-// 仍然保留：它是「主源第一次构建」的既有实现，且承担协议校验与参数拒绝。
-// 本入口复用同一批底层函数，只是把它们组织成「从 RawRequest 重新走一遍」，
-// 从而让备用源/同源换模型/降级重试都能得到与主源同等的构建质量。
+// 单次上游尝试的独立构建：备用源、同源换模型、降级重试都从 RawRequest 重走一遍。
+// 不变式：I1 每次深拷贝不读上一次产物；I2 模型身份统一解析；I3 预算与输出上限
+// 用本次源的能力重算；I4 原地修改只发生在本次副本上。旧路径
+// （PrepareUpstreamRequestEx + ClampMaxOutput + CtxApply）仍负责主源首建与协议校验。
 package app
 
 // AttemptBuildInput 构建一次尝试所需的输入
@@ -50,11 +21,7 @@ type AttemptBuildInput struct {
 }
 
 // BuildAttemptRequest 从原始请求独立构建一次上游尝试
-//
-// 主源、备用源、同源换模型、降级重试**都必须**调用本函数。
-// 禁止使用「copyMap(上一次的 Body) + 改 model 字段」的写法。
-//
-// 返回的 AttemptRequest.Reject 非空表示本次尝试不可发送（应换源或直接拒绝）。
+// 禁止「copyMap(上一次的 Body) + 改 model」写法。Reject 非空表示本次不可发送。
 func (a *App) BuildAttemptRequest(in AttemptBuildInput) *AttemptRequest {
 	if in.Raw == nil {
 		return &AttemptRequest{Reject: "内部错误：缺少原始请求快照"}
@@ -151,6 +118,9 @@ func (a *App) prepareForAttempt(body, src map[string]any, id ModelIdentity, key 
 				delete(out, "reasoning_effort")
 			}
 		}
+		// 档位落地必须在 NormalizeRelayEffort 之前：后者只做「取值归一」，
+		// 不认识客户端意图（关闭/低档），先由 applyRelayThinkTier 补出目标值。
+		out = a.applyRelayThinkTier(out, src, id.CapabilityModelID, intent)
 		out = a.NormalizeRelayEffort(out, src, id.CapabilityModelID)
 		out = a.StripRelayThinkConflicts(out, src, id.CapabilityModelID)
 	} else if intent.IsZero() {

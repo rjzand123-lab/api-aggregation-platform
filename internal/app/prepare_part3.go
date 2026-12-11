@@ -1,10 +1,5 @@
-// 发上游前的一次性整形流水线：模型名映射 → 字段适配 → tools 归一 →
-// 思考档位归一/翻译 → 输出上限收敛 → 思考注入。
-//
-// 本文件由 prepare.go 按职责拆分而来。「思考开关」的档位判定与注入
-// （applyThinkingMode / effectiveThinkingMode / ThinkingMode 常量）原先也在这里，
-// 已按职责拆到 prepare_thinking.go：那是被备源路径（attempt_build.go）
-// 单独复用的能力，与「按顺序整形一个 body」不是同一件事。
+// 发上游前的一次性整形流水线：模型名 → 字段适配 → tools → 档位 → 上限 → 思考注入。
+// 思考开关的判定与注入在 prepare_thinking.go（备源路径单独复用它）。
 package app
 
 import (
@@ -23,13 +18,8 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 	out["model"] = SourceMapModel(src, model)
 
 	// 2) 通用字段适配（思考 / 输出上限 / 停止词 …）
-	//
-	// 统一走 field_adapt.go 的流水线：识别语义 → 归一 → 按上游形态渲染。
-	// 顺序很关键：必须基于**客户端原始请求体**（body）识别，再改写 out；
-	// 若放在各字段归一之后，客户端那些非标准表达已经被前面的逻辑动过，
-	// 语义就识别不准了。
-	//
-	// 反代渠道（workbuddy/trae 等）内部直接原样透传，不做语义改写。
+	// 必须基于**客户端原始请求体**识别再改写 out：放在归一之后语义就识别不准了。
+	// 反代渠道在 field_adapt.go 里整体透传，不做语义改写。
 	adapt := a.AdaptFields(out, AdaptContext{
 		App:      a,
 		Source:   src,
@@ -48,15 +38,8 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 	intent := ParseClientIntent(body)
 
 	// 3) tools 归一化
-	//
-	// 必须处理「键存在但值是 null」这种形态：`out["tools"]` 用两值取法拿到的
-	// tools 是 nil，早期条件写成 `ok && tools != nil` 就直接跳过了整段，
-	// **null 原样透传给上游**。实测后果（AMD 源）：
-	//   400 {"issues":[{"code":"invalid_type","expected":"array",
-	//        "received":"null","path":["tools"]}]}
-	// 很多 SDK 在没有工具时会把字段显式写成 null 而不是省略，所以这不是
-	// 边缘情况而是高频路径。统一口径：只要归一后拿不到有效数组，就删掉该键
-	// ——「没有工具」的正确表达是字段缺失，不是 null，也不是空数组。
+	// 必须处理「键存在但值是 null」：SDK 无工具时常显式写 null，原样透传会 400
+	// （AMD 源实测 invalid_type）。没有工具的正确表达是字段缺失，不是 null。
 	if tools, ok := out["tools"]; ok {
 		if norm := NormalizeTools(tools); norm == nil {
 			delete(out, "tools")
@@ -69,21 +52,12 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 	//    这里只兜「客户端没表达意图、但带了非法值」的残余情况）
 	proto := strings.ToLower(strings.TrimSpace(strOf(src, "protocol")))
 
-	// 反代渠道统一补一次「思考意图 → 档位」翻译（2026-11-30）。
-	//
-	// 这些协议不认 OpenAI 的 thinking 字段形态，只认各自的档位字段
-	// （Trae 走 custom_model.reasoning_effort_level，其余走 reasoning_effort）。
-	// 客户端只发 thinking:{type:enabled} 时，意图会在整条链路上丢失，
-	// 上游按自己的默认（多数是不思考）处理 —— 表现就是「明显变呆」。
-	//
-	// 放在这里而不是逐个协议里改：反代协议有七个，逐个补必然漏，
-	// 而「客户端要思考」这层语义与协议无关，入口统一翻译一次即可。
+	// 反代渠道统一翻译「思考意图 → 档位」：这些协议不认 thinking 字段形态，
+	// 只认各自的档位字段，客户端只发 thinking 时意图会丢失、按上游默认走。
+	// 逐个协议补必然漏（有七个），故在此统一翻译一次。
+	// 档位落地见 relay_think_tier.go：关闭与低档也在那里，不只是「要思考」。
 	if relayProtoPassthrough(proto) {
-		if _, has := out["reasoning_effort"]; !has {
-			if it := ParseClientIntent(out); it.Want == ThinkOn && it.Effort != EffortNone {
-				out["reasoning_effort"] = "high"
-			}
-		}
+		out = a.applyRelayThinkTier(out, src, model, intent)
 	}
 
 	if proto == "workbuddy" || proto == "trae" {
@@ -97,12 +71,8 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 		// 而这类网关最低只认 high，low 被上游按自己的默认处理，
 		// 表现为「明明开了思考却明显变傻」（见 relay_effort_normalize.go）。
 		out = a.NormalizeRelayEffort(out, src, model)
-		// 思考字段去矛盾（2026-11-27）：只留该源实测支持的那一个。
-		//
-		// 实测故障：客户端同时发 reasoning_effort=low 与 thinking_token_budget=2048，
-		// 两者互斥，上游行为不可预测。NormalizeRelayEffort 只归一取值，
-		// 不删多余字段，所以矛盾字段会一起透传上去。
-		// 详见 relay_think_strip.go。
+		// 思考字段去矛盾：只留该源实测支持的那一个（NormalizeRelayEffort 只归一
+		// 取值、不删多余字段，互斥字段会一起透传）。详见 relay_think_strip.go。
 		out = a.StripRelayThinkConflicts(out, src, model)
 	} else if intent.IsZero() {
 		NormalizeReasoningEffort(out)
@@ -112,21 +82,9 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 	CapMaxOutputTokens(out)
 
 	// 6) thinking 注入（两级开关）
-	//
-	// 「从不发送」（thinking_mode=2）是源级的**能力声明**——管理员明确说
-	// 该源不吃 thinking 字段，与客户端意图无关，必须无条件生效。
-	//
-	// 早期实现把整段都套在 intent.IsZero() 里，于是客户端只要带上 thinking，
-	// 这个声明就被整个压掉：请求照发、上游 400，管理员在后台看到的设置
-	// 仿佛完全没生效（2026-11-23 AMD 源实测，连续 3 次 400）：
-	//
-	//	"thinking" is not supported on /v1/chat/completions and was not applied.
-	//
-	// 「总是发送」与「自动」才只在客户端未表达意图时介入，避免覆盖
-	// 上面翻译层已经算好的结果。
-	// 「从不发送」清的是**全部**思考类字段而不只是 thinking：客户端可能换用
-	// enable_thinking / preserve_thinking / reasoning 等方言表达同一意图，
-	// 只删 thinking 会漏掉它们，严格上游照样 400。
+	// 「从不发送」是源级能力声明，必须无条件生效（曾套在 intent.IsZero() 里，
+	// 客户端一带 thinking 就被压掉 → 上游 400）。它清的是**全部**思考类字段，
+	// 不只 thinking：客户端会换 enable_thinking / preserve_thinking 等方言。
 	if a.effectiveThinkingMode(src, model) == ThinkingModeOff {
 		clearThinkFields(out)
 	} else if intent.IsZero() {
