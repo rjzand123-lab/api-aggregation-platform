@@ -1,0 +1,137 @@
+---
+kind: cross_cutting
+name: 登录IP与请求IP留痕
+category: 横切主题
+scope:
+  - internal/app/clientip_info.go
+  - internal/app/loginip.go
+  - internal/app/migrate_loginip.go
+  - internal/httpsrv/userapi_loginip.go
+source_files:
+  - internal/app/clientip_info.go
+  - internal/app/clientip_info_test.go
+  - internal/app/loginip_test.go
+  - internal/app/loginip.go
+  - internal/app/migrate_loginip.go
+  - internal/httpsrv/userapi_loginip.go
+  - internal/httpsrv/userapi_overview.go
+  - internal/httpsrv/userapi_part2.go
+  - internal/httpsrv/userapi_part3.go
+  - internal/httpsrv/server_part2.go
+  - internal/httpsrv/chat_part2.go
+  - internal/app/logging.go
+  - internal/app/logging_part2.go
+  - internal/app/failover.go
+  - internal/app/failover_part2.go
+  - internal/app/failover_raw.go
+  - internal/httpsrv/adminusers.go
+  - internal/httpsrv/admin-logs-query.go
+  - internal/httpsrv/admin-logs-render.go
+  - internal/httpsrv/userlogs.go
+  - internal/httpsrv/userlogs_render.go
+  - static/js/user-overview-hero.js
+  - static/js/admin-users-render.js
+  - static/js/admin-logs.js
+  - static/js/admin-logs-render.js
+  - static/js/admin-logs-group.js
+  - static/js/user-logs.js
+---
+
+# 登录IP与请求IP留痕
+
+## 一句话
+
+两个 IP 是两件事：**登录 IP 用来发现盗号**（本次 vs 上次对比），
+**请求 IP 用来发现绕过限速**（最终认定 + 直连来源 + 代理头原文三列对比）。
+
+## 1. 登录 IP：两列才能判读
+
+`users.last_login_ip` / `prev_login_ip` / `last_login_at` 三列。
+
+单独一个 IP 无法判读——用户看到「203.0.113.7」既不知道自己是否被盗号，
+也不知道该不该在意。所以写入时滚动一次（`app/loginip.go` 的 `RecordLoginIP`）：
+
+    prev_login_ip ← last_login_ip   （上一次的）
+    last_login_ip ← 本次
+    last_login_at ← NOW()
+
+**必须在一条 UPDATE 里完成**：MySQL 的赋值在单条语句内左到右顺序求值，
+先写 `prev = last_login_ip` 时读到的仍是旧值。拆成「先查后写两条语句」会产生
+并发登录插队的窗口。
+
+**写入点在登录校验通过之后**（`userapi_part2.go` 的 login 分支）：
+失败尝试不写，否则攻击者连错五次密码就能把「上一次登录 IP」冲成自己的地址，
+把真实痕迹盖掉。失败留痕在 `rate_counters`（见
+[限速计数的三态判定](限速计数的三态判定.md)），两者职责不同。
+
+IP 来源必须是 `clientIP(r)`（即 `app.ResolveClientIP`，不可伪造），
+不是读头拼出来的——理由见 [客户端真实IP的信任链](#) 与 `internal/app/clientip.go` 文件头。
+
+## 2. 展示位置与判空口径
+
+| 位置 | 展示内容 | 文件 |
+|---|---|---|
+| 用户端概览 hero 行 | 登录 IP +（上次 IP）+ 登录时间 | `static/js/user-overview-hero.js` |
+| 用户端概览提示条 | 两次 IP 不同时红色警告 + 建议改密 | 同上 |
+| 管理端用户列表「登录 IP」列 | 本次 / 上次 / 时间，「换过」徽标 | `static/js/admin-users-render.js` |
+
+`login_ip_changed` **由后端算**（`app.LoginIPChanged`，`userapi_loginip.go` 下发），
+前端不自己比较两个 IP：判空口径（首次登录没有「上一次」→ 不提示）只应有一处实现，
+否则前后端各写一份，改一处漏一处就会变成「新用户一登录就看到异地登录警告」。
+
+为什么用户端也要显示：被盗号的当事人是自己，等他发现额度被刷光时损失已经发生。
+
+## 3. 请求 IP：三值快照
+
+`request_logs` 三列（`app/clientip_info.go` 的 `IPInfo`）：
+
+| 列 | 含义 | 用途 |
+|---|---|---|
+| `client_ip` | 最终认定 IP（`ResolveClientIP` 结果） | **限速键同源**，唯一权威 |
+| `client_ip_direct` | 直连来源地址（生产是 frpc/nginx） | 看出链路形态 |
+| `client_ip_forwarded` | 代理头原文（XFF / CF-Connecting-IP，截断 255） | 识别伪造 |
+
+**只看最终 IP 时，「套了代理」与「真的从那个 IP 来」在日志里一模一样。**
+三列并排才能事后识别「客户端自己塞了 X-Forwarded-For」——那是换 IP 绕过
+`rpm:ip:*` 限速桶的典型特征。
+
+传递路径（为什么走 context 而不是加参数）：`server_part2.go` 的 `handleV1` 在鉴权后
+`WithIPInfo` 放一次 → `ProxyWithFailover*` 从 ctx 取出挂到 `FailoverResult.IPInfo`
+→ 四条输出路径（chat 失败/流式/非流式、Anthropic）的 `finishLog` / `logFailure`
+经 `ipInfoOf(res)` 取同一份。逐个加函数参数会牵动十余处签名。
+
+## 4. 疑似代理的判据与边界
+
+`IPInfo.ProxySuspected()`：代理头**最左一跳**与最终认定 IP 不一致即为真。
+
+- 正常用户不发 XFF → 头里只有我们自己的链路写入的值 → 最左就是最终 IP；
+- 套代理/伪造 → 头里最左是客户端自己写的值 → 与认定 IP 不同。
+
+**只是提示，绝不参与限速或权限判定**：判错会误伤正常用户（例如用户自己部署了
+一层反代），而真正的防线是 `clientip.go` 的「来源网段受信才采信头」。
+判据只此一处实现（后端算好 `proxy_suspected` 下发），前端不再比较。
+
+## 5. 迁移与自检
+
+- 列清单：`internal/app/migrate_loginip.go`（追加到 `schemaMigrationsCore`，
+  版本号 bump 到 `2026121201`）。
+- `schemacheck.go` 把 `request_logs.client_ip` 与 `users.last_login_ip` 列为必需列
+  ——缺列时 `LogRequest` 的整条 INSERT 会失败（1054），表现为「请求全成功、日志全没有」。
+- `internal/app/product_test.go` 的测试库构造会补建这些列：测试直连库、不走
+  `RunMigrations`，缺列时测试会以「主键没回传」的形式失败，误导成主键回传写反了。
+
+## 6. 验证方式
+
+- 单测（不连库）：`internal/app/clientip_info_test.go`
+  （Final 与 `ResolveClientIP` 必须逐字一致 / 伪造头判疑似 / 正常链路不误报 / context 往返）。
+- 单测（连真库，连不上则跳过）：`internal/app/loginip_test.go`
+  —— `TestRecordLoginIPRollsPrevious` 钉住「单条 UPDATE 里 prev 读到的是旧值」
+  （写成两条 UPDATE 时 prev 会等于 last，异地登录提示永远不触发）；
+  `TestLogRequestPersistsIPColumns` 钉住三列真的落库、读回后仍能判出疑似代理。
+- 线上可验证：登录后打开用户概览，hero 下方出现「登录 IP：x.x.x.x（上次 y.y.y.y）」；
+  换网络再登录一次，出现红色「这次登录与上次不是同一个 IP」。
+- 管理端 `admin/logs.html` 每行多出「请求 IP」列；客户端自带转发头时该列出现「可疑」徽标。
+
+## 复核记录
+
+- 2026-12-11：本卡随「登录 IP + 请求 IP」需求新建。

@@ -7,9 +7,9 @@
    数据隔离由后端保证（internal/httpsrv/userlogs.go 按 client_keys.user_id
    过滤），前端只负责展示，不承担任何权限判断。
 
-   列口径（2026-11-28 按需求与管理端对齐）：
-     接收时间 / 返回时间 / 客户端（密钥备注名）/ 模型 / 流 / 状态 / 码 /
-     耗时 / 输入-输出-缓存 / 错误 / 操作
+   列口径（2026-11-28 按需求与管理端对齐；2026-12-11 增加「请求 IP」）：
+     接收时间 / 返回时间 / 客户端（密钥备注名）/ 请求 IP / 模型 / 流 /
+     状态 / 码 / 耗时 / 输入-输出-缓存 / 错误 / 操作
 
    · 金额（余额 / 今日消费 / 累计消费）**不在本页展示**：钱包页
      （user/wallet.html）是唯一入口。本页只回答「这一次请求发生了什么」。
@@ -59,6 +59,9 @@
       <td class="mono nowrap" title="本站收到请求的时刻（毫秒级）">${T(fmtTime(r.recv_at, true))}</td>
       <td class="mono nowrap" title="写入日志的时刻（含上游响应 + 排队延迟）">${T(fmtTime(r.resp_at))}</td>
       <td>${T(r.key_name || '—')}</td>
+      ${/* 请求 IP（2026-12-11）：盗号/密钥泄露的第一手证据—— */
+        /* 本人没在调用却出现别的 IP 的消耗，就说明密钥被拿去用了。 */ ''}
+      <td class="mono" title="${T(r.client_ip_direct && r.client_ip_direct !== r.client_ip ? '直连来源：' + r.client_ip_direct : '本次请求认定的客户端 IP')}">${T(r.client_ip || '—')}</td>
       <td class="mono">${T(r.model || '—')}</td>
       <td>${r.stream ? '✓' : '—'}</td>
       <td><span class="badge ${okCls}">${okTxt}</span></td>
@@ -99,15 +102,15 @@
           <button class="btn ghost" id="f-reset" type="button">重置</button>
         </div>
 
-        <!-- 横向滚动容器由 table-scroll.js 自动套上（11 列在窄屏会撑破卡片） -->
+        <!-- 横向滚动容器由 table-scroll.js 自动套上（12 列在窄屏会撑破卡片） -->
         <div>
           <table>
             <thead><tr>
-              <th>接收时间</th><th>返回时间</th><th>客户端</th><th>模型</th><th>流</th>
+              <th>接收时间</th><th>返回时间</th><th>客户端</th><th title="这次调用是从哪个 IP 发起的">请求 IP</th><th>模型</th><th>流</th>
               <th>状态</th><th>码</th><th>耗时</th><th>输入 / 输出 / 缓存</th><th>错误</th><th>操作</th>
             </tr></thead>
             <tbody>
-              ${list.length ? list.map(rowHtml).join('') : '<tr><td colspan="11" class="empty">暂无记录</td></tr>'}
+              ${list.length ? list.map(rowHtml).join('') : '<tr><td colspan="12" class="empty">暂无记录</td></tr>'}
             </tbody>
           </table>
         </div>

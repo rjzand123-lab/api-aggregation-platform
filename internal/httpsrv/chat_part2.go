@@ -1,5 +1,5 @@
 // 本文件由 chat.go 按职责拆分而来（原文件超 200 行硬上限）。
-// 豁免：207 行（200 目标线之上，240 死线之下）。原因：resultOf / classifyErrorSource / logFailure / errorBodyOf / finishLog 是同一次失败请求写同一条 request_logs 记录的分步实现（取结果→判来源→写行→取错误体→收尾），拆开要把 res/at/q 三个中间结构一路传参。
+// 豁免：226 行（200 目标线之上，240 死线之下）。原因：resultOf / classifyErrorSource / ipInfoOf / logFailure / errorBodyOf / finishLog 是同一次请求写同一条 request_logs 记录的分步实现（取结果→判来源→写行→取错误体→收尾），拆开要把 res/at/q 三个中间结构一路传参。
 // 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
 package httpsrv
 
@@ -7,6 +7,18 @@ import (
 	"aiapigo/internal/app"
 	"time"
 )
+
+// ipInfoOf 从故障转移结果里取请求来源 IP 快照（取不到时返回零值）
+//
+// 为什么要从 res 取而不是再读 r：日志在**响应发出之后**才写，而
+// res 是整条链路（含切源重试）唯一的共同载体；把快照挂在那里，
+// 四条输出路径（chat 失败/流式/非流式、Anthropic）就不必各自解析一遍头。
+func ipInfoOf(res *app.FailoverResult) app.IPInfo {
+	if res == nil {
+		return app.IPInfo{}
+	}
+	return res.IPInfo
+}
 
 // logFailure 记录一次失败请求
 //
@@ -111,6 +123,7 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		TrimmedMsgCount: q.TrimmedMsgCount,
 		ToolsCount:      q.ToolsCount,
 		ErrorSource:     classifyErrorSource(resultOf(res), code),
+		IPInfo:          ipInfoOf(res),
 	}
 	s.App.EnqueueBilling(func() { s.App.LogRequest(p) })
 }
@@ -182,6 +195,7 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		TrimmedMsgCount: q.TrimmedMsgCount,
 		ToolsCount:      q.ToolsCount,
 		Quality:         q.Quality,
+		IPInfo:          ipInfoOf(res),
 	}
 	if success && res.Client != nil {
 		// 扣费（在日志之后，需要 request_logs.id 关联）

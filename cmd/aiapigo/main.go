@@ -100,7 +100,9 @@ func main() {
 		log.Printf("%v", err)
 		os.Exit(1)
 	}
-	log.Printf("数据库结构自检通过（%d 表 / %d 关键列）", 13, 22)
+	// 计数直接取清单长度：写死数字时每加一列都会与实际不符，
+	// 而这条日志正是「自检到底查了多少」的唯一线索。
+	log.Printf("数据库结构自检通过（%d 表 / %d 关键列）", len(app.RequiredTables()), len(app.RequiredColumns()))
 
 	// 修复历史遗留的限流僵死键（TTL=-1 会让源永久不可用）
 	if n := a.RepairStaleRateLimitKeys(); n > 0 {

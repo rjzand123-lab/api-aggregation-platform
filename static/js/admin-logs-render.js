@@ -13,6 +13,31 @@
 'use strict';
 {
 
+  /**
+   * 请求 IP 列（2026-12-11）
+   *
+   * 一行显示最终认定 IP，第二行是直连来源，第三行只在「疑似套代理」时出现。
+   *
+   * 为什么疑似才显示代理头：正常请求的代理头里就是同一个 IP（我们自己
+   * 的 frpc/nginx 写的），铺出来只是噪音；而两者不一致时它恰恰是
+   * 「客户端自己塞了 X-Forwarded-For」的唯一证据，必须让他看见。
+   *
+   * 判据由后端下发（proxy_suspected），前端不自己比较——口径只有一处。
+   */
+  function ipCell(i, T) {
+    if (!i.client_ip) return '<td class="muted">—</td>';
+    const direct = i.client_ip_direct && i.client_ip_direct !== i.client_ip
+      ? '<div class="muted mono" style="font-size:var(--fs-1, 11px);" title="直连来源（frpc/nginx 地址）">← ' + T(i.client_ip_direct) + '</div>'
+      : '';
+    const fwd = +i.proxy_suspected
+      ? '<div class="muted mono" style="font-size:var(--fs-1, 11px);max-width:220px;white-space:pre-wrap;word-break:break-all;" title="客户端/代理声明的 X-Forwarded-For 原文">头：' + T(i.client_ip_forwarded) + '</div>'
+      : '';
+    const warn = +i.proxy_suspected
+      ? ' <span class="badge warn" title="代理头最左一跳与认定 IP 不一致：客户端自己带了转发头，疑似用代理换 IP">可疑</span>'
+      : '';
+    return '<td class="mono" title="最终认定的客户端 IP（限速键同源）">' + T(i.client_ip) + warn + direct + fwd + '</td>';
+  }
+
   function renderExpanded(tbody, groups, T, tokCell) {
     tbody.innerHTML = groups.map(g => {
       const i = g.items[0];
@@ -24,6 +49,7 @@
         <td>${T(i.client_name || '-')}</td>
         <td>${T(i.source_name || '-')}</td>
         <td>${T(i.source_key_note || '-')}</td>
+        ${ipCell(i, T)}
         <td class="mono">${T(i.model)}</td>
         <td>${+i.stream ? '✓' : '—'}</td>
         <td>${+i.status ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>'}</td>

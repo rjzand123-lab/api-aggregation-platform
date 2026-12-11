@@ -282,3 +282,5 @@ source_files:
 - 2026-12-10 复核：key_create 的 API 暂停拦截位置不变；创建语句新增几个偏好列，暂停期间仍在写库前直接拒绝。
 
 - 2026-12-10 复核：userapi_part5.go 仅多返回一个 dsh_session_accept 字段，权限暂停逻辑未变。
+
+- 2026-12-11：`handleV1` 在鉴权通过后把 IP 快照放进请求上下文（`app.WithIPInfo`），暂停/权限判定本身未变。（本卡结论已按代码复核）

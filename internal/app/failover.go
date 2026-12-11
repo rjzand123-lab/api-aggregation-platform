@@ -193,6 +193,13 @@ type FailoverResult struct {
 	// 用途：落 upstream_model / capability_model_id，使日志能回答
 	// 「这个请求在哪个源上用了哪个能力配置」。
 	AttemptIdentity ModelIdentity
+
+	// IPInfo 本次请求的来源 IP 快照（2026-12-11，见 clientip_info.go）。
+	//
+	// 由 ProxyWithFailover / ProxyWithFailoverRaw 从 ctx 取出后挂在这里，
+	// 使**所有**输出路径（流式/非流式/失败/Anthropic）写日志时都能拿到
+	// 同一份快照，不必给每个 finishLog/logFailure 加参数。
+	IPInfo IPInfo
 }
 
 // FailoverMaxSources 备源遍历上限（夹紧 1-8）

@@ -56,6 +56,8 @@ var requiredColumns = []requiredColumn{
 	{"request_logs", "prompt_chars_sent", "质量诊断"},
 	{"request_logs", "trim_applied", "裁剪诊断"},
 	{"request_logs", "messages_count", "请求规模诊断"},
+	{"request_logs", "client_ip", "请求来源 IP（日志页「请求 IP」列）"},
+	{"users", "last_login_ip", "登录来源 IP（概览页/用户列表「登录 IP」）"},
 	{"balance_logs", "grant_part", "赠送/充值拆分"},
 	{"settings", "skey", "配置读写"},
 	{"settings", "svalue", "配置读写"},
@@ -67,6 +69,23 @@ var requiredTables = []string{
 	"model_meta", "model_catalog", "settings",
 	"request_logs", "balance_logs", "price_rules", "redeem_codes",
 	"admins", "rate_counters",
+}
+
+// RequiredTables 必需表清单（只读副本，供启动日志打印实际检查项数）
+//
+// 为什么要暴露：启动日志原先写死「13 表 / 22 关键列」，每加一列就与实际
+// 不符，而这条日志恰恰是「自检到底覆盖了多少」的唯一线索。
+func RequiredTables() []string {
+	out := make([]string, len(requiredTables))
+	copy(out, requiredTables)
+	return out
+}
+
+// RequiredColumns 必需列清单（只读副本，理由同上）
+func RequiredColumns() []requiredColumn {
+	out := make([]requiredColumn, len(requiredColumns))
+	copy(out, requiredColumns)
+	return out
 }
 
 // SchemaCheckResult 自检结果

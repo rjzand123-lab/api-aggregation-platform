@@ -58,12 +58,16 @@ func (a *App) ProxyWithFailoverRaw(
 
 	sessionLocked, _ := a.sessionLockedState(src, bctx, keys)
 
+	ipInfo := IPInfoFrom(ctx)
 	if r := a.fallbackChainRaw(ctx, raw, src, upBody, stream, clientModel, client, tierHint,
 		keys, allowModelSwitch, retryDeadline, bctx, sessionLocked, &lastFail); r != nil {
 		r.RecvAt = recvAt
+		r.IPInfo = ipInfo
 		return r
 	}
-	return buildAllFailedResult(src, lastFail, recvAt, client, clientModel)
+	failed := buildAllFailedResult(src, lastFail, recvAt, client, clientModel)
+	failed.IPInfo = ipInfo
+	return failed
 }
 
 // fallbackChainRaw 与 fallbackChain 同构，但把 raw 传给备源遍历

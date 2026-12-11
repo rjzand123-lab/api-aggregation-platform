@@ -92,9 +92,9 @@ func (a *App) LogRequest(p LogParams) int64 {
 			 upstream_model, tool_calls_count, finish_reason, protocol_in, protocol_out,
 			 model_identity_changed, identity_change_reason, parameter_profile,
 			 reasoning_content_stripped, protocol_findings, response_state, error_source,
-			 is_admin_test)
+			 is_admin_test, client_ip, client_ip_direct, client_ip_forwarded)
 		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
-		         ?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		         ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		clientID, sourceID, sourceKeyID, keyNote,
 		truncateUTF8(p.Model, 100),
 		BoolInt(p.Stream), BoolInt(p.Success), p.HTTP, p.MS, ttft, p.Chars,
@@ -111,6 +111,9 @@ func (a *App) LogRequest(p LogParams) int64 {
 		qlInt("reasoning_content_stripped"), ql("protocol_findings"), ql("response_state"),
 		dbErrSource(p.ErrorSource),
 		BoolInt(p.IsAdminTest),
+		// 请求来源 IP 三列（2026-12-11）：空串落库而不是 NULL，让「没记」
+		// 与「记了是空」在查询时同形态；长度已由 IPInfo 生成时截断。
+		p.IPInfo.Final, p.IPInfo.Direct, p.IPInfo.Forwarded,
 	)
 	if err != nil {
 		// 日志失败不能影响响应，但绝不能静默：这条曾被吞掉，导致

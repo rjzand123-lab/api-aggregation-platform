@@ -18,6 +18,15 @@ func (s *Server) handleV1(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 请求来源 IP 快照（2026-12-11）：在**进入任何业务分支之前**放一次，
+	// 由故障转移层从 ctx 取出并挂到结果上，四条输出路径写日志时共用同一份。
+	//
+	// 为什么放在鉴权之后而不是更早：鉴权失败不会写 request_logs，
+	// 提前解析只是白算一遍；而 /v1 的三个数据面入口都从下面这个 switch 出去，
+	// 放在这里能保证「一个都不漏」。
+	r = r.WithContext(app.WithIPInfo(r.Context(),
+		app.ResolveIPInfo(r.Header, r.RemoteAddr, s.App)))
+
 	switch route {
 	case "/models":
 		s.handleModels(w, r, client)

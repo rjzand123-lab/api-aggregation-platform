@@ -40,7 +40,8 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, route string
 func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.App.DB.Query(
 		`SELECT id, username, level, key_tier_level, enabled, balance, granted_balance, granted_expire_at,
-		        relay_enabled, relay_protocols, is_contributor, rpm_unlimited, created_at
+		        relay_enabled, relay_protocols, is_contributor, rpm_unlimited, created_at,
+		        last_login_ip, prev_login_ip, last_login_at
 		 FROM users ORDER BY id DESC`)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
@@ -67,9 +68,9 @@ func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 			// 可建密钥档位（2026-12-08）：等级恒为一后，这个字段才是
 			// 「这个人能用多好的模型」的真正开关，也是跨档加价的基准。
 			// 前端 admin-users.js 用它渲染下拉，与 level 分开显示。
-			"key_tier_level":      appInt(row, "key_tier_level"),
-			"key_tier_name":       app.TierName(appInt(row, "key_tier_level")),
-			"enabled":    appInt(row, "enabled"),
+			"key_tier_level": appInt(row, "key_tier_level"),
+			"key_tier_name":  app.TierName(appInt(row, "key_tier_level")),
+			"enabled":        appInt(row, "enabled"),
 			// 贡献者标记：管理端建密钥/改档位时，前端据此把「专享」渲染成
 			// 只读已勾（专享由贡献者身份派生，不可手动勾选）。
 			"is_contributor": appInt(row, "is_contributor"),
@@ -98,6 +99,15 @@ func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 			// 前端据此渲染开关；只在个别运营/内部账号上为 1。
 			"rpm_unlimited": appInt(row, "rpm_unlimited"),
 			"created_at":    strOf(row, "created_at"),
+			// 登录来源（2026-12-11）：管理员在列表里就能看出「这个号最近
+			// 从哪儿登的、是不是刚换了地方」，不必点进设置弹窗。
+			//
+			// 为什么管理端也要有：用户被盗号时往往自己察觉不到，而管理员
+			// 看到「同一个账号一天内从三个省份登录」是更早的发现信号。
+			"last_login_ip":    strOf(row, "last_login_ip"),
+			"prev_login_ip":    strOf(row, "prev_login_ip"),
+			"last_login_at":    nullableStrValue(row, "last_login_at"),
+			"login_ip_changed": app.LoginIPChanged(row),
 		})
 	}
 	apiOK(w, map[string]any{"users": list})

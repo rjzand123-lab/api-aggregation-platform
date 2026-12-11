@@ -92,7 +92,7 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 		// 可建密钥档位（2026-12-08）：等级恒为一后，用户真正关心的是
 		// 「我能建多高的密钥」，而不是一个恒为「付费」的等级名。
 		keyTier := s.App.KeyTierLevelOf(uid)
-		apiOK(w, map[string]any{
+		me := map[string]any{
 			"id":         uid,
 			"username":   strOf(user, "username"),
 			"level":      level,
@@ -170,64 +170,18 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			// 且 key_quota 支持事后改每日上限。前端据此决定是否显示新控件，
 			// 避免静态资源先更新、Go 进程尚未重启时用户填了却被旧后端忽略。
 			"key_create_prefs": true,
-		})
+		}
+		// 登录来源（2026-12-11）：本次 IP / 上次 IP / 登录时间 / 是否换了地方。
+		//
+		// 为什么不只在管理端显示：被盗号的当事人是自己，等他发现额度被刷光时
+		// 损失已经发生；用户能自查「这次登录地点变了」才有机会第一时间改密码。
+		// 字段与判空口径见 userapi_loginip.go（拆出去是因为本函数已到行数死线）。
+		for k, v := range loginIPFields(user) {
+			me[k] = v
+		}
+		apiOK(w, me)
 
 	case "overview":
-		// 近 7 天用量：读日汇总表（usage_daily），不再聚合 request_logs 明细。
-		//
-		// 为什么必须换源：明细被管理员清理后，用户这边近 7 天曲线会整片空白，
-		// 而「我用过多少」属于用户侧的历史事实，不该因为后台清日志而消失。
-		// 汇总表按 (day, user_id, source_id) 存，这里按 user_id 过滤后按天求和，
-		// 因此仍然**只包含该用户自己**的数据（水平隔离由 SQL 条件保证）。
-		rows, _ := s.App.DB.Query(
-			`SELECT day d, COALESCE(SUM(ok_n),0) req,
-			        COALESCE(SUM(prompt_tokens + completion_tokens),0) tok,
-			        COALESCE(SUM(cached_tokens),0) cached,
-			        COALESCE(SUM(prompt_tokens),0) prompt
-			 FROM usage_daily
-			 WHERE user_id = ? AND day >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
-			 GROUP BY day ORDER BY d ASC`, uid)
-		useByDay := map[string]map[string]any{}
-		for _, row := range rows {
-			useByDay[strOf(row, "d")] = row
-		}
-		// 消费仍读 balance_logs：它是计费流水的权威来源，本来就不随日志清理删除，
-		// 且金额只有这一份，不另存副本以免与账目对不上。
-		costRows, _ := s.App.DB.Query(
-			`SELECT DATE(created_at) d, COALESCE(SUM(-amount),0) cost FROM balance_logs
-			 WHERE user_id = ? AND type = 'consume' AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
-			 GROUP BY DATE(created_at)`, uid)
-		costByDay := map[string]float64{}
-		for _, row := range costRows {
-			// 金额必须用 moneyOf（strconv.ParseFloat）而不是 floatOfAny：
-			// floatOfAny 遇 '-' 直接跳过符号，把负数读成正数。
-			// 当前 SQL 写的是 SUM(-amount)（已是正数）所以暂未出错，
-			// 但只要有人把表达式改成 SUM(amount)，扣费就会变成「收入」。
-			costByDay[strOf(row, "d")] = moneyOf(row["cost"])
-		}
-		// 近 7 天（含今天）逐日填充，缺失日补零
-		now := s.App.Now()
-		days := make([]map[string]any, 0, 7)
-		for i := 6; i >= 0; i-- {
-			d := now.AddDate(0, 0, -i).Format("2006-01-02")
-			u := useByDay[d]
-			days = append(days, map[string]any{
-				"date":     d,
-				"requests": intOfAny(u, "req"),
-				"tokens":   intOfAny(u, "tok"),
-				"cached":   intOfAny(u, "cached"),
-				"prompt":   intOfAny(u, "prompt"),
-				// 输入·未命中 = 输入 - 命中（下限 0，防脏数据为负）。
-				// 前端图表按「命中/未命中/输出」三条线画，与后台看板口径一致。
-				"uncached":   app.MaxInt(0, intOfAny(u, "prompt")-intOfAny(u, "cached")),
-				"completion": intOfAny(u, "tok") - intOfAny(u, "prompt"),
-				"cost":       costByDay[d],
-			})
-		}
-		apiOK(w, map[string]any{
-			"days":       days,
-			"model_rank": s.userModelRank(uid, 7, 6),
-			"recent":     s.userRecentCalls(uid, 8),
-		})
+		s.userOverview(w, uid)
 	}
 }

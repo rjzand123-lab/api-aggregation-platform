@@ -15,20 +15,20 @@ import (
 
 // LogParams 日志参数
 type LogParams struct {
-	Client    *Client
-	Source    map[string]any
-	SourceKey map[string]any
-	Model     string
-	Stream    bool
-	Success   bool
-	HTTP      int
-	MS        int
-	TTFTMs    int
-	Chars     int
-	Error     string
-	Tokens    Usage
-	Body      []byte
-	ErrorBody []byte
+	Client      *Client
+	Source      map[string]any
+	SourceKey   map[string]any
+	Model       string
+	Stream      bool
+	Success     bool
+	HTTP        int
+	MS          int
+	TTFTMs      int
+	Chars       int
+	Error       string
+	Tokens      Usage
+	Body        []byte
+	ErrorBody   []byte
 	RequestedAt time.Time
 	RecvAt      time.Time
 	SentAt      time.Time
@@ -68,6 +68,16 @@ type LogParams struct {
 	//
 	// 测试请求的 client_key_id 恒为 NULL（不属于任何客户端密钥）。
 	IsAdminTest bool
+
+	// IP 请求来源三值快照（2026-12-11，见 clientip_info.go 的文件头）
+	//
+	// 为什么三列都要：只看最终 IP 时，「套了代理」与「真的从那个 IP 来」
+	// 在日志里长得一模一样。三列并排才能事后识别「客户端自己塞了
+	// X-Forwarded-For」——那是换 IP 绕过限速的典型特征。
+	//
+	// 取不到时（后台测试日志、老调用点）三列都是空串，不写 NULL：
+	// 让「没记」与「记了但是空」在查询时是同一种形态。
+	IPInfo IPInfo
 }
 
 // 错误来源常量（写入 request_logs.error_source）

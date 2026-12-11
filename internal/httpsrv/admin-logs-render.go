@@ -5,6 +5,18 @@ package httpsrv
 
 import "aiapigo/internal/app"
 
+// logRowIPInfo 从查询行还原 IP 快照（用于判定「是否疑似套代理」）
+//
+// 只填三个 IP 字段：Via 是「认定方式」，日志页不展示，不必从库里反推
+// （反推需要 settings，而这里只有行数据）。
+func logRowIPInfo(row map[string]any) app.IPInfo {
+	return app.IPInfo{
+		Final:     strOf(row, "client_ip"),
+		Direct:    strOf(row, "client_ip_direct"),
+		Forwarded: strOf(row, "client_ip_forwarded"),
+	}
+}
+
 // logRowsToMaps 把 request_logs 查询结果转成前端契约字段
 //
 // 诊断列（质量保障）必须全部下发：前端 admin-logs-diag.js 的「诊断」列读的就是
@@ -70,5 +82,14 @@ func logRowToMap(row map[string]any) map[string]any {
 		"recv_at": strOf(row, "recv_at"),
 		"sent_at": strOf(row, "sent_at"),
 		"resp_at": strOf(row, "resp_at"),
+		// 请求来源 IP 三列（2026-12-11，见 app/clientip_info.go）：
+		// client_ip 是最终认定（限速键同源），另外两列用于判断
+		// 「他是套了代理还是真的从那个 IP 来」。
+		// proxy_suspected 由后端算好下发：判据（代理头最左一跳 ≠ 最终 IP）
+		// 只应有一处实现，前端再算一遍就会出现两套口径。
+		"client_ip":           strOf(row, "client_ip"),
+		"client_ip_direct":    strOf(row, "client_ip_direct"),
+		"client_ip_forwarded": strOf(row, "client_ip_forwarded"),
+		"proxy_suspected":     app.BoolToIntVal(logRowIPInfo(row).ProxySuspected()),
 	}
 }

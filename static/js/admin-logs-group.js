@@ -49,7 +49,7 @@
           <h3>请求明细（${T(g.items[0].client_name || '-')} · ${T(g.items[0].model)}）</h3>
           <p class="modal-sub">共 ${items.length} 次尝试（${T(g.start)} ~ ${T(g.end)}），按时间正序排列，成功与失败均列出</p>
           <table>
-            <tr><th>接收时间</th><th>返回时间</th><th>客户端</th><th>源</th><th>密钥备注</th><th>模型</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>Token</th><th>诊断</th><th>错误</th><th>操作</th></tr>
+            <tr><th>接收时间</th><th>返回时间</th><th>客户端</th><th>源</th><th>密钥备注</th><th title="最终认定的客户端 IP；出现「可疑」表示客户端自己带了转发头">请求 IP</th><th>模型</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>Token</th><th>诊断</th><th>错误</th><th>操作</th></tr>
             ${items.map(i => `
               <tr>
                 <td class="mono" title="收到请求的时刻">${T(i.requested_at || i.created_at)}</td>
@@ -57,6 +57,7 @@
                 <td>${T(i.client_name || '-')}</td>
                 <td>${T(i.source_name || '-')}</td>
                 <td>${T(i.source_key_note || '-')}</td>
+                <td class="mono" title="${T(i.client_ip_forwarded ? '代理头：' + i.client_ip_forwarded : '')}">${T(i.client_ip || '-')}${+i.proxy_suspected ? ' <span class="badge warn">可疑</span>' : ''}</td>
                 <td class="mono">${T(i.model)}</td>
                 <td>${+i.stream ? '✓' : '—'}</td>
                 <td>${+i.status ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>'}</td>

@@ -44,6 +44,13 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 		// 已是最新算法的账号直接跳过，不做任何多余计算。
 		s.UpgradePasswordIfNeeded("users", appInt(u, "id"), passwordPlain, strOf(u, "pass_hash"))
 
+		// 登录来源留痕（2026-12-11）：滚动 prev ← last 再写本次。
+		//
+		// 放在**校验通过之后**：失败尝试不写，否则攻击者连错几次密码就能
+		// 把「上一次登录 IP」冲成自己的地址，把真实痕迹盖掉。
+		// 用与限速同一个 ip（clientIP(r)，不可伪造），不是读头拼出来的。
+		s.App.RecordLoginIP(appInt(u, "id"), ip)
+
 		_, id := s.sess.create(appInt(u, "id"), strOf(u, "username"), "user")
 		setSessionCookie(w, r, "user", id)
 		apiOK(w, map[string]any{"user": map[string]any{

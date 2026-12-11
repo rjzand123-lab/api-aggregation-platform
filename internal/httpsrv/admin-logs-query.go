@@ -6,7 +6,6 @@ package httpsrv
 import (
 	"net/http"
 	"strings"
-
 )
 
 // logFilter 解析日志筛选条件，返回 WHERE 子句与参数
@@ -60,6 +59,7 @@ const logDetailCols = `r.id, r.client_key_id, r.source_id, r.source_key_note, r.
 		        r.attempt_count, r.response_state, r.protocol_findings,
 		        r.model_identity_changed, r.identity_change_reason, r.parameter_profile,
 		        r.payload_path, r.recv_at, r.sent_at, r.resp_at, r.error_source,
+		        r.client_ip, r.client_ip_direct, r.client_ip_forwarded,
 		        (r.request_body IS NOT NULL AND r.request_body <> '') AS has_inline_body`
 
 // logQueryRows 取当前页日志明细；出错返回 nil（调用方据此回 500）

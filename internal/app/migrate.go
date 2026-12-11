@@ -64,6 +64,9 @@ const migrateMarkKey = "schema_migration_version"
 // 见 migrate_grant_pause.go —— 输出占本份额度 0.6% 标可疑、1% 自动暂停。
 // 2026-12-11 追加：source_keys.shared（共享号标记：接码平台的临时号优先
 // 烧掉，再消耗固定账号），见 migrate_sourcekey_shared.go。
+// 2026-12-11 追加：登录 IP 与请求 IP（users.last_login_ip / prev_login_ip /
+// last_login_at、request_logs.client_ip / client_ip_direct /
+// client_ip_forwarded），见 migrate_loginip.go。
 // 2026-12-07 追加：新增 pay_refunds（退款申请单，人工审核 + 全程留痕；
 // 报表「已退款金额」由它统计，不再恒 0）与 user_extra_grant_batches.order_no
 // （退款按订单号反查额度批次，见 migrate_refunds.go / refund_batch.go）。
@@ -75,7 +78,7 @@ const migrateMarkKey = "schema_migration_version"
 // 一条报错都没有（因为根本没执行）。现在标记值改成「版本号 + 清单指纹」
 // （见下方 migrationMark），指纹随迁移项自动变化，
 // 人忘记 bump 也不会再漏；版本号仍要维护，它是人可读的迁移进度。
-const currentSchemaVersion = 2026121101
+const currentSchemaVersion = 2026121201
 
 // migrationMark 迁移标记值 = 版本号 + 迁移清单指纹。
 //

@@ -57,7 +57,7 @@
           : '按固定窗口合并：同客户端、同模型、同一窗口内的记录自动归为一行（点击可查看每次调用的密钥/状态等明细），避免重试/切换日志堆积。'}</p>
         <table style="margin-top:10px;">
           ${d.group === 'none'
-            ? '<tr><th>接收时间</th><th>返回时间</th><th>客户端</th><th>源</th><th>密钥备注</th><th>模型</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>输入 / 输出 / 缓存</th><th title="质量诊断：上游真实模型、是否裁剪、尝试次数、结束原因、响应状态、协议校验">诊断</th><th>错误</th><th>操作</th></tr>'
+            ? '<tr><th>接收时间</th><th>返回时间</th><th>客户端</th><th>源</th><th>密钥备注</th><th title="最终认定的客户端 IP；下方小字是直连来源，出现「可疑」表示客户端自己带了转发头">请求 IP</th><th>模型</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>输入 / 输出 / 缓存</th><th title="质量诊断：上游真实模型、是否裁剪、尝试次数、结束原因、响应状态、协议校验">诊断</th><th>错误</th><th>操作</th></tr>'
             : '<tr><th>时间段</th><th>耗时</th><th>Token</th></tr>'}
           <tbody id="log-rows"></tbody>
         </table>
@@ -65,7 +65,7 @@
       </div>`;
     const tbody = document.getElementById('log-rows');
     const groups = d.groups || [];
-    const cols = d.group === 'none' ? 11 : 3;
+    const cols = d.group === 'none' ? 15 : 3;
     if (!groups.length) {
       tbody.innerHTML = '<tr><td colspan="' + cols + '" class="empty">没有符合条件的记录</td></tr>';
     } else if (!window.LogsRender) {

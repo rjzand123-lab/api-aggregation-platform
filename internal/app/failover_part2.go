@@ -42,14 +42,18 @@ func (a *App) ProxyWithFailover(
 	sessionLocked, _ := a.sessionLockedState(src, bctx, keys)
 
 	// ① 优先源 + ② 多备源遍历
+	ipInfo := IPInfoFrom(ctx)
 	if r := a.fallbackChain(ctx, src, body, stream, clientModel, client, tierHint,
 		keys, allowModelSwitch, retryDeadline, bctx, sessionLocked, &lastFail); r != nil {
 		r.RecvAt = recvAt
+		r.IPInfo = ipInfo
 		return r
 	}
 
 	// 全部失败
-	return buildAllFailedResult(src, lastFail, recvAt, client, clientModel)
+	failed := buildAllFailedResult(src, lastFail, recvAt, client, clientModel)
+	failed.IPInfo = ipInfo
+	return failed
 }
 
 // buildAllFailedResult 组装「全部源都失败」的最终结果

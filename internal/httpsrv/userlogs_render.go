@@ -52,6 +52,14 @@ func userLogRows(rows []map[string]any) []map[string]any {
 			"has_payload": intOfAny(r, "has_payload") == 1,
 			// 错误文案脱敏：管理端的 error_message 可能含源名/密钥备注
 			"error": userLogSafeError(strOf(r, "error_message")),
+			// 请求来源 IP（2026-12-11）：用户自查「我的密钥是从哪儿被用的」。
+			//
+			// 这是盗号/密钥泄露的第一手证据：如果他本人在家调 API，日志里
+			// 却出现别的城市的 IP，那几笔消耗就不是他花的。
+			// 只下发最终认定 IP 与直连地址；代理头原文对普通用户没有意义，
+			// 反而会把「他可能用了 VPN」这种判断成本推给用户。
+			"client_ip":        strOf(r, "client_ip"),
+			"client_ip_direct": strOf(r, "client_ip_direct"),
 		})
 	}
 	return out

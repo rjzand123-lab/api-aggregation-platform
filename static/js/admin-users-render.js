@@ -75,7 +75,7 @@ const AdminUsersRender = (() => {
                   <tr>
                     <th style="width:34px;"><input type="checkbox" id="user-check-all" title="全选本页"></th>
                     <th>ID</th><th>用户名</th><th>余额(元)<br><span class="muted" style="font-weight:400;font-size:var(--fs-1, 11px);">下行为充值额</span></th><th>其中赠送 / 有效期</th>
-                    <th>密钥数</th><th>接入源</th><th>额外额度</th><th>状态</th><th>操作</th>
+                    <th>密钥数</th><th>接入源</th><th>额外额度</th><th title="最近一次登录来源 IP；下方小字是上一次，两者不同会标红">登录 IP</th><th>状态</th><th>操作</th>
                   </tr>
                 </thead>
                 <tbody id="user-rows"></tbody>
@@ -110,12 +110,36 @@ const AdminUsersRender = (() => {
         <td>${fmt(u.key_n)}</td>
         <td>${+u.source_n ? '<button class="btn sm ghost" data-act="sources" data-id="' + +u.id + '">' + fmt(u.source_n) + ' 个源</button>' : '<span class="muted">—</span>'}</td>
         <td>${grantCell(u)}</td>
+        <td>${loginCell(u)}</td>
         <td>${+u.enabled ? '<span class="badge on">启用</span>' : '<span class="badge off">停用</span>'}</td>
         <td><div class="row-actions">
           <button class="btn sm ghost" data-act="settings" data-id="${+u.id}">设置</button>
           <button class="btn sm danger" data-act="delete" data-id="${+u.id}">删除</button>
         </div></td>
       </tr>`;
+  }
+
+  /**
+   * 登录 IP 列（2026-12-11）
+   *
+   * 本次 IP 在上、上次 IP 在下；两者不同时标红并加「换过」徽标。
+   *
+   * 为什么两行而不是一行：列宽有限，拼成一行会被表格挤到换行，
+   * 反而看不清哪个是本次。而上下的顺序本身就说明了先后。
+   *
+   * 没有任何登录记录（老数据 / 从未登录）时显示「—」，
+   * 不用空白占位——空白会被读成「加载失败」。
+   */
+  function loginCell(u) {
+    if (!u.last_login_ip) return '<span class="muted">—</span>';
+    const at = u.last_login_at ? String(u.last_login_at).slice(0, 16) : '';
+    const head = '<div class="mono" title="最近一次登录：' + T(u.last_login_ip) + (at ? ' · ' + T(at) : '') + '">' +
+      T(u.last_login_ip) + (u.login_ip_changed ? ' <span class="badge warn" title="本次与上次 IP 不同">换过</span>' : '') + '</div>';
+    const prev = u.prev_login_ip
+      ? '<div class="muted mono" title="上一次登录 IP">' + T(u.prev_login_ip) + '</div>'
+      : '';
+    const when = at ? '<div class="muted" style="font-size:var(--fs-1, 11px);">' + T(at) + '</div>' : '';
+    return head + prev + when;
   }
 
   /**

@@ -53,6 +53,7 @@ func (s *Server) userLogs(w http.ResponseWriter, r *http.Request, sess *session)
 		        r.status, r.status_code, r.response_ms, r.ttft_ms,
 		        r.prompt_tokens, r.completion_tokens, r.cached_tokens, r.cost, r.finish_reason,
 		        r.error_message, r.created_at, r.requested_at, r.recv_at, r.messages_count,
+		        r.client_ip, r.client_ip_direct, r.client_ip_forwarded,
 		        (r.payload_path IS NOT NULL AND r.payload_path <> '')
 		          OR (r.request_body IS NOT NULL AND r.request_body <> '') AS has_payload,
 		        c.name AS client_name

@@ -44,7 +44,20 @@ func newProductTestApp(t *testing.T) *App {
 			t.Skipf("建表失败，跳过：%v", err)
 		}
 	}
-	return &App{DB: pool}
+	app := &App{DB: pool}
+	// 确保新增列存在（2026-12-11）：LogRequest 现在会写 client_ip 三列，
+	// 而这些列由启动期迁移补齐——测试直接连库、不走 RunMigrations，
+	// 缺列时 INSERT 会整条失败（1054），测试会以「id 没回传」的形式失败，
+	// 误导成主键回传又写反了。这里与建表同口径先确保存在（幂等）。
+	for _, c := range schemaMigrationsLoginIP {
+		if app.columnExists(c.Table, c.Column) {
+			continue
+		}
+		if !app.addColumn(c) {
+			t.Skipf("加列 %s.%s 失败，跳过：请先跑一次服务完成迁移", c.Table, c.Column)
+		}
+	}
+	return app
 }
 
 // newTestProduct 插一个测试商品，返回 id；测试结束自动删除

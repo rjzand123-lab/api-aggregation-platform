@@ -109,6 +109,16 @@
 # 临时 id 调 ByIDs，禁止再对正式商品做全表加减后快照还原。
 !internal/app/product_test.go
 !internal/app/productstock_bulk_test.go
+# 登录 IP 与请求 IP（2026-12-11）：两条都是「错了不报错，只是看不出被盗号/
+# 被绕限速」的类型——
+#   clientip_info_test.go 钉住「最终认定 IP 与限速用的 ResolveClientIP 逐字一致」
+#     （分叉后限速键与日志 IP 不是同一个值，排查时永远对不上），
+#     以及「客户端自带 X-Forwarded-For 必须判为疑似代理、正常链路不得误报」。
+#   loginip_test.go 钉住「prev ← last 的滚动必须在单条 UPDATE 里完成」
+#     （写成两条语句时 prev 会读到已被覆盖的新值，异地登录提示永远不触发，
+#     而这正是这个功能的全部价值），以及三列 IP 真的落库。
+!internal/app/clientip_info_test.go
+!internal/app/loginip_test.go
 # 选源排序（2026-12-07 口径重写）：需求方明确「每个等级内按优先级、同优先级随机」。
 # 这条规则错了不会报错、不会 panic——只表现为「某个源永远不被打到」或
 # 「改了 priority 不生效」，线上很难被发现。四个用例钉住：优先级升序、
