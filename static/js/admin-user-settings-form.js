@@ -28,14 +28,15 @@ const AdminUserSettingsForm = (() => {
   //
   // 只列 id + 展示名：默认 URL / 凭据说明属于「建源时」的信息，
   // 授权弹窗里不需要（多列一屏放不下，也没人靠它决策）。
+  //
+  // 2026-12-11：收敛为四套在营渠道。kiro / qwen-code / iflow / gemini-cli
+  // 线上零配置，故不再出现在授权勾选里。这里删项只影响「能不能授权」，
+  // 不影响存量源运行（后端 RelayProtocols() 仍认全部八套）。
   const RELAY_PROTO_OPTS = [
     ['workbuddy', 'WorkBuddy'],
     ['trae', 'Trae'],
-    ['kiro', 'Kiro'],
     ['qoder', 'Qoder'],
-    ['qwen-code', 'Qwen Code'],
-    ['iflow', 'iFlow'],
-    ['gemini-cli', 'Gemini CLI'],
+    ['doubao', '豆包'],
   ];
 
   /** 已授权的协议集合（后端回 relay_protocols 逗号串） */

@@ -97,10 +97,17 @@ func (a *App) UserCanCreateRelayProtocol(userID int, protocol string) bool {
 	return false
 }
 
-// RelayProtocolList 全部反代协议 id（顺序固定，便于前端稳定渲染）
+// RelayProtocolList 可**新增**的反代协议 id（顺序固定，便于前端稳定渲染）
 //
 // 与 httpsrv 层的 relayProtocols 元数据表保持同一集合；本函数只给 id，
 // 因为 app 层不该依赖 httpsrv 的展示字段（默认 URL / 凭据说明等）。
+//
+// 2026-12-11：只保留 workbuddy / qoder / trae / doubao 四套在营渠道。
+// kiro、qwen-code、iflow、gemini-cli 从「可新增/可授权」清单移除——它们
+// 线上零配置，且 kiro 缺响应侧实现、qwen-code 上游 WAF 拦截。
+// **注意**：这里只决定「能不能新建/授权」，不决定「能不能运行」。
+// tiers.go 的 RelayProtocols() 仍保留全部协议，否则存量源在保存时会被
+// 归一成 openai（见 sourcemanage_normalize.go），等于把历史渠道改坏。
 func RelayProtocolList() []string {
-	return []string{"workbuddy", "trae", "kiro", "qoder", "qwen-code", "iflow", "gemini-cli", "doubao"}
+	return []string{"workbuddy", "trae", "qoder", "doubao"}
 }

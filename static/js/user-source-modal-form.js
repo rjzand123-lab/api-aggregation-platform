@@ -29,14 +29,13 @@
     // 只渲染**该用户被授权**的渠道（后端 me 返回 relay_protocols 数组）。
     // 不渲染未授权项，避免用户选了一个提交后才被 403 的假选项。
     const allowed = Array.isArray(ctx.protocols) ? ctx.protocols : [];
+    // 2026-12-11：只保留四套在营渠道。kiro / qwen-code / iflow / gemini-cli
+    // 已从后端 RelayProtocolList 移除，这里同步删掉，避免出现「选了提交后被拒」的假选项。
     const names = {
       workbuddy: 'WorkBuddy（腾讯 CodeBuddy 通道）',
       trae: 'Trae（字节 Trae CN）',
-      kiro: 'Kiro（AWS Kiro IDE）',
       qoder: 'Qoder（阿里 Qoder CN）',
-      'qwen-code': 'Qwen Code（阿里通义 CLI）',
-      iflow: 'iFlow（心流）',
-      'gemini-cli': 'Gemini CLI'
+      doubao: '豆包（Doubao 网页版）'
     };
     return allowed.filter(p => names[p]).map(p =>
       '<option value="' + p + '"' + (cur === p ? ' selected' : '') + '>' + App.esc(names[p]) + '</option>'

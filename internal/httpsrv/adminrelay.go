@@ -28,7 +28,17 @@ type relayProtocolMeta struct {
 }
 
 
-// relayProtocols 全部反代协议（顺序与 PHP 一致，前端下拉框按此顺序渲染）
+// relayProtocols 可**新增**的反代协议元数据（前端下拉框按此顺序渲染）
+//
+// 2026-12-11 收敛：只保留四套在营渠道（workbuddy / qoder / doubao / trae）。
+// 移除的 kiro、qwen-code、iflow、gemini-cli 线上零配置，且各自有明确阻塞：
+//   - kiro：缺响应侧实现，选源即被跳过，永远不会出结果
+//   - qwen-code：服务器出口 IP 被上游 WAF 拦截，官方免费额度已停
+//   - iflow：无实际账号在用
+//   - gemini-cli：无实际账号在用
+//
+// **本表只决定「后台能不能新建」。** 存量源的识别、编辑、运行依赖
+// app.RelayProtocols()（tiers.go，仍含全部八套），删本表不会让旧源失效。
 var relayProtocols = []relayProtocolMeta{
 	{"workbuddy", "WorkBuddy",
 		"腾讯 CodeBuddy / WorkBuddy 客户端通道，凭据为登录态 JSON（含 accessToken / refreshToken），支持自动续期",
@@ -42,30 +52,6 @@ var relayProtocols = []relayProtocolMeta{
 		"粘贴 Qoder 凭据 JSON（token / refreshToken / uid / machineId / expiresAtMs），可用「PAT 登录」一键生成",
 		"pat", "qoder",
 		[]string{"auth", "token", "catalog", "upstream", "sign", "stream"}},
-	{"qwen-code", "Qwen Code（阿里通义 CLI）",
-		"阿里通义 Qwen Code CLI 通道（设备码认证）。⚠ 当前服务器出口 IP 被上游 WAF 拦截、官方免费额度已停，暂不可用",
-		"https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-		"粘贴 Qwen Code 凭据 JSON（accessToken / refreshToken / expiresAtMs），可用「设备码登录」一键生成",
-		"device_code", "qwencode",
-		[]string{"auth", "token", "catalog", "upstream", "device"}},
-	{"iflow", "iFlow（心流）",
-		"心流 OpenAI 兼容通道，API Key 直填（无需 OAuth）；固定模型目录，glm-*/deepseek-r1 的 thinking 参数待实测",
-		"https://apis.iflow.cn/v1/chat/completions",
-		"粘贴 iFlow API Key（可直接填裸 Key，或 {\"apiKey\":\"...\",\"expiresAtMs\":0}）",
-		"api_key", "iflow",
-		[]string{"auth", "catalog", "upstream"}},
-	{"kiro", "Kiro（AWS Kiro IDE / Amazon Q Developer）",
-		"AWS SSO OIDC 设备码登录（Builder ID），上游是私有 JSON + AWS Event Stream 二进制帧；凭据含 profileArn，过期自动续期",
-		"https://codewhisperer.us-east-1.amazonaws.com/generateAssistantResponse",
-		"粘贴 Kiro 凭据 JSON（clientId / clientSecret / accessToken / refreshToken / expiresAtMs / profileArn / region），可用「设备码登录」一键生成",
-		"device_code", "kiro",
-		[]string{"auth", "token", "catalog", "upstream", "device", "eventstream", "messages", "profile", "stream"}},
-	{"gemini-cli", "Gemini CLI（Google Code Assist）",
-		"Google Gemini CLI 客户端通道：OAuth 回环回调在用户桌面，服务端只能粘贴 oauth_creds.json；项目号由 loadCodeAssist 自动发现并缓存，access_token 过期自动续期",
-		"https://cloudcode-pa.googleapis.com/v1internal:generateContent",
-		"粘贴 ~/.gemini/oauth_creds.json 的内容（access_token / refresh_token / expiry_date / scope / token_type，可附加 project_id）",
-		"creds_json", "geminicli",
-		[]string{"auth", "token", "catalog", "upstream", "messages", "project", "response", "stream", "tools"}},
 	{"doubao", "豆包（Doubao 网页版）",
 		"字节豆包网页会话通道：凭据为扫码登录后的浏览器 Cookie（无需 a_bogus 签名）。上游是私有 JSON + 字节跳动三行帧（非标准 SSE），只支持文本输入；模型由菜单 model_item_key 指定，工作任务模型走会员额度",
 		"https://www.doubao.com/chat/completion",
@@ -73,7 +59,7 @@ var relayProtocols = []relayProtocolMeta{
 		"cookie", "doubao",
 		[]string{"cookie", "body-prompt", "body-model", "body-option", "frame", "block", "stream", "normalize", "pipe"}},
 	{"trae", "Trae（字节 Trae CN）",
-		"字节 Trae 桌面客户端通道（私有 agent 协议）：凭据为 storage.json 解密后的最小字段集（token/gateway/appId）。JWT 过期后不能自动续期，须回桌面端重新登录",
+		"字节 Trae 桌面客户端通道（私有 agent 协议）：凭据为 storage.json 解密后的最小字段集（token/gateway/appId）。JWT 过期后可自动续期",
 		"https://trae-api-cn.mchost.guru/api/agent/v3/llm_utils_chat",
 		"上传 Trae 的 storage.json（或粘贴解密后的凭据 JSON：token / gateway / appId / userId / expiresAtMs）",
 		"upload_file", "trae",

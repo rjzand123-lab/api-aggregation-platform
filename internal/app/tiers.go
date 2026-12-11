@@ -192,6 +192,11 @@ func KeyTypeAllowsTier(keyType *int, tier int) bool {
 
 // RelayProtocols 反代协议集合（这些 protocol 的源属于「反代源」）
 // 与 PHP 的 common/relay.php relay_protocols() 保持一致
+//
+// 2026-12-11：本表**必须保留全部八套**，即使前台只允许新增四套。
+// 它决定「这条源算不算反代源」，一旦删项，存量源保存时会被
+// sourcemanage_normalize.go 归一成 openai，历史渠道当场改坏。
+// 「只让新建/授权四套」的收敛在 RelayProtocolList() 与 httpsrv 元数据表里做。
 func RelayProtocols() map[string]bool {
 	return map[string]bool{
 		"trae":       true,
