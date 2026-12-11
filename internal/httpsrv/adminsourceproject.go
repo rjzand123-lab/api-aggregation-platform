@@ -73,7 +73,7 @@ func (s *Server) sourceKeys(sid int, protocol string, relay bool, src map[string
 	states map[int]map[string]app.RelayState,
 ) []map[string]any {
 	rows, err := s.App.DB.Query(
-		`SELECT id, note, key_value, enabled, request_count, success_count, fail_count
+		`SELECT id, note, key_value, enabled, request_count, success_count, fail_count, shared
 		 FROM source_keys WHERE source_id = ? ORDER BY id ASC`, sid)
 	if err != nil {
 		return []map[string]any{}
@@ -94,6 +94,9 @@ func (s *Server) sourceKeys(sid int, protocol string, relay bool, src map[string
 			// 前端据此显示「已降级」徽标——否则管理员只看到账号「启用」，
 			// 却不知道它实际已不参与转发。
 			"consecutive_fail": intOfAny(row, "consecutive_fail"),
+			// 共享号标记（2026-12-11）：勾了就优先消耗。缺列时 intOfAny 得 0，
+			// 前端表现为「全部未勾选」——所以 schemacheck 把它列成了必需列。
+			"shared": intOfAny(row, "shared") == 1,
 		}
 		// 实时可用性状态（2026-11-23 新增）：
 		//

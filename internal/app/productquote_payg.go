@@ -82,7 +82,7 @@ func (a *App) priceRuleNoCache(sourceID int, model string) *PriceRule {
 	// 2026-12-06：权重由 planPeakShare() 给出（真实峰时占比），
 	// 不再是「各取一半」——后者把峰时占比当成 50%，实测只有 20.8%。
 	if pr.HasOffpeak {
-		w := planPeakShare()
+		w := a.peakShare()
 		pr.Input = blendPeakOffpeak(pr.PeakInput, pr.OffpeakInput, w)
 		pr.Output = blendPeakOffpeak(pr.PeakOutput, pr.OffpeakOutput, w)
 		pr.Cached = blendPeakOffpeak(pr.PeakCached, pr.OffpeakCached, w)

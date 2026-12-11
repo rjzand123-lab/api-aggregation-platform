@@ -122,7 +122,7 @@ func (a *App) SourceKeyRows(sourceID int) []map[string]any {
 	}
 	rows, err := a.DB.Query(
 		`SELECT id, source_id, note, enabled, request_count, success_count, fail_count,
-		        consecutive_fail, last_used, created_at
+		        consecutive_fail, last_used, created_at, shared
 		   FROM source_keys WHERE source_id = ? ORDER BY id ASC`, sourceID)
 	if err != nil {
 		return nil
@@ -138,6 +138,8 @@ func (a *App) SourceKeyRows(sourceID int) []map[string]any {
 			"success_count":    intOf(r, "success_count"),
 			"fail_count":       intOf(r, "fail_count"),
 			"consecutive_fail": intOf(r, "consecutive_fail"),
+			// 共享号标记（2026-12-11）：管理员看列表时要能区分「临时号」与「自己的号」
+			"shared": intOf(r, "shared") == 1,
 			"last_used":        nullableTimeStr(r, "last_used"),
 			"created_at":       strOf(r, "created_at"),
 		})

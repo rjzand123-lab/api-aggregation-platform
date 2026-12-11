@@ -127,6 +127,7 @@ map（`accounts` / `credits_sum` / `model_rows` / `account_supported` 等）。
 - `static/js/source-modal-picker.js` —— 新增类型选择层
 
 ## 复核记录
+- 2026-12-11：复核 `admin-sources-list.go`——本卡结论仍成立（本回合改动：共享号优先 / 额度包参数可配）；参数类数值现为后台可配的出厂默认值，运行时以 `PlanParams` 快照为准。
 
 - 2026-12-07：首次建立（渠道合并当轮）。`relay_sources` 路由保留未删——
   用户端与后台其它位置仍可能读它，删除是独立任务。

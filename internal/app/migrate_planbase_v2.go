@@ -67,7 +67,7 @@ func (a *App) MigratePlanBaseUnitV2() (bool, int64, error) {
 		// 必须 ROUND 而不是截断：截断会让每个包比脚本算出的少 1 个 token，
 		// 而「脚本重算的 CSV」「库里的商品」「测试里的期望值」三者一旦差 1，
 		// 每次改基准价都要重新对一遍账，那正是这个迁移要消灭的活。
-		want := int64(math.Round(float64(fen) / 100 / (PlanBaseUnit * m) * 1e6 * planBillPerRaw()))
+		want := int64(math.Round(float64(fen) / 100 / (planParams().BaseUnit * m) * 1e6 * planBillPerRaw()))
 		if want <= 0 || want == tok {
 			continue
 		}

@@ -71,6 +71,13 @@ func (s *Server) adminSettingsExt(w http.ResponseWriter, r *http.Request, route 
 		s.adminSettingsExtPartExhaustSettings(w, r)
 	case "part_exhaust_set":
 		s.adminSettingsExtPartExhaustSet(w, r)
+	// 额度包计算参数（2026-12-11）：定价口径，与上面的「技术开关」分组不同。
+	case "plan_params_settings":
+		s.adminSettingsExtPlanParamsSettings(w, r)
+	case "plan_params_set":
+		s.adminSettingsExtPlanParamsSet(w, r)
+	case "plan_recalc":
+		s.adminSettingsExtPlanRecalc(w, r)
 	}
 }
 

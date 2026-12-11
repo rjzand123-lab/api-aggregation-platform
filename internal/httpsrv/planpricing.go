@@ -53,8 +53,16 @@ func (s *Server) planPricingPayload() map[string]any {
 	// 后台新建包必须用「售价 ÷ (基准 × 倍率)」算额度，不能用
 	// 「按量价 × 折扣」——那是旧定价模型，算出来的包会与既有 24 个
 	// 包的标定口径不一致（实测偏差 62%~74%）。
-	out["plan_base_unit"] = app.PlanBaseUnit
-	out["tier_multiplier"] = app.PlanTierMultiplierMap()
+	//
+	// 2026-12-11：这两个数已可后台配置，**不要再从常量取**——
+	// 常量是出厂默认值，覆盖上去会让后台改的参数永远下不到前端，
+	// 表现为「后台改了、建包页还是按旧值算」。
+	p := s.App.PlanParams()
+	out["plan_base_unit"] = p.BaseUnit
+	out["plan_base_unit_balanced"] = p.BaseUnitBalanced
+	out["plan_base_unit_balanced_lite"] = p.BaseUnitBalancedLite
+	out["tier_multiplier"] = p.TierMultiplierMap()
+	out["plan_params"] = p.Map()
 	return out
 }
 

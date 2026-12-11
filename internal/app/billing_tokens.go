@@ -64,7 +64,9 @@ import (
 // 除数是前端契约的一部分（?route=plan_pricing 的 cache_divisor），
 // 前端按同一个式子算「每百万 token 的按量价」。留成常量 1，
 // 两端的算术仍是一处定义、一个数，不会出现「后端不打折、前端还在除 10」。
-const tokenPlanCacheDivisor = 1
+// 2026-12-11 起这个常量只是**出厂默认值**：后台「额度包参数 → 运行时参数」
+// 可以改它（见 planparams.go 的 SettingKeyPlanCacheDivisor）。
+const tokenPlanCacheDivisor = defaultPlanCacheDivisor
 
 // SplitUsage 把一次原始用量拆成三项（唯一拆分点，钳负全在这里）
 //
@@ -169,7 +171,9 @@ func billTokensFromParts(hit, miss, out int64) int64 {
 	if out < 0 {
 		out = 0
 	}
-	n := miss + out + hit/tokenPlanCacheDivisor
+	// 2026-12-11：除数可在后台配置（运行时参数，改动影响存量包消耗速度）。
+	// 下限已在 readPlanParams 夹到 ≥1，这里不会出现除零或负数。
+	n := miss + out + hit/int64(planParams().CacheDivisor)
 	if n < 0 {
 		// 三项都已钳非负时进不来，留作兜底：宁可记 0，不可记负数
 		return 0

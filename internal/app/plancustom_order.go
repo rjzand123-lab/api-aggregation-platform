@@ -66,7 +66,7 @@ func (a *App) CreateCustomQuotaOrder(userID, payFen, tierMask int,
 	if !ok {
 		return nil, ErrCustomVersion
 	}
-	if payFen < CustomMinFen || payFen > CustomMaxFen {
+	if payFen < CustomMinFen() || payFen > CustomMaxFen() {
 		return nil, ErrCustomAmount
 	}
 	// 用户档位只在这里取一次：报价与下单必须用同一个档位值，
@@ -97,7 +97,7 @@ func (a *App) CreateCustomQuotaOrderByTokens(userID int, tokens int64, tierMask 
 	}
 	userTier := a.userTierLevel(userID)
 	payFen, ok := CustomPayForTokens(tokens, tierMask, userTier, version)
-	if !ok || payFen < CustomMinFen || payFen > CustomMaxFen {
+	if !ok || payFen < CustomMinFen() || payFen > CustomMaxFen() {
 		return nil, ErrCustomAmount
 	}
 	// 用**实付金额**反算额度而不是直接用用户填的 token：

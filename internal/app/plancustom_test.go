@@ -135,10 +135,10 @@ func TestCustomRejectsBadInput(t *testing.T) {
 		t.Error("档位 16 不存在，应拒绝")
 	}
 	// 金额超出上下限
-	if _, ok := CustomQuoteByPay(CustomMinFen-1, 1, 0, ""); ok {
+	if _, ok := CustomQuoteByPay(CustomMinFen()-1, 1, 0, ""); ok {
 		t.Error("低于下限应拒绝")
 	}
-	if _, ok := CustomQuoteByPay(CustomMaxFen+1, 1, 0, ""); ok {
+	if _, ok := CustomQuoteByPay(CustomMaxFen()+1, 1, 0, ""); ok {
 		t.Error("高于上限应拒绝")
 	}
 }

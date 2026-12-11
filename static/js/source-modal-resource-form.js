@@ -27,6 +27,8 @@ const SourceModalResourceForm = (() => {
         <input type="text" class="skey-note" placeholder="备注（主账号/备用）" value="${App.esc(v(k.note))}">
         <input type="text" class="skey-val" placeholder="${App.esc(ph)}" value="${App.esc(v(k.key_value))}">
         <label class="skey-en"><input type="checkbox" class="skey-on" ${k.enabled === false ? '' : 'checked'}>启用</label>
+        <!-- 共享号（2026-12-11）：勾上后该账号排在自己固定账号之前先消耗 -->
+        <label class="skey-shared" title="共享号：勾上后只要它还能用就优先消耗，用来尽快烧掉接码平台买的临时号"><input type="checkbox" class="skey-sh" ${k.shared ? 'checked' : ''}>共享号</label>
         <!-- 可用性测试：用本行 Key 真实发一次最小对话。
              普通源没有余额接口可查，唯一能判断「这把 Key 还能不能用」的办法
              就是真跑一次请求（消耗极少量额度，不扣任何用户余额）。 -->

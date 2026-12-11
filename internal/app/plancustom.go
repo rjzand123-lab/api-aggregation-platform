@@ -38,14 +38,21 @@ package app
 
 import "math"
 
-const (
-	// CustomMinFen 自定义额度包单笔下限（分）。与自助充值同一下限：
-	// 金额由用户自己填，1 元是「不刷无意义订单」的护栏。
-	CustomMinFen = 100
-	// CustomMaxFen 单笔上限（分）。与 payMaxAmount 同值，
-	// 不另立一套上限——两处不一致时用户会在两个页面看到不同的限制。
-	CustomMaxFen = 5000000
-)
+// CustomMinFen 自定义额度包单笔下限（分）。与自助充值同一下限：
+// 金额由用户自己填，1 元是「不刷无意义订单」的护栏。
+//
+// ## 2026-12-11 起可配（后台「商品 · 额度包参数」）
+//
+// 出厂默认 100 分；运行时读 planparams.go 的快照。写成函数而不是常量，
+// 是因为常量无法随设置变化——而「用户能自助填多少」正是运营要调的东西。
+func CustomMinFen() int { return planParams().CustomMinFen }
+
+// CustomMaxFen 单笔上限（分）。出厂默认 5000000（5 万元）。
+//
+// 与 payMaxAmount 同值，不另立一套上限——两处不一致时用户会在两个页面
+// 看到不同的限制。上限必须 ≥ 下限，planparams.go 的 readPlanParams
+// 会在读到非法组合时整对回落默认值。
+func CustomMaxFen() int { return planParams().CustomMaxFen }
 
 // CustomTierValid 该档位是否支持自定义额度包（只认四档掩码）
 //

@@ -72,17 +72,19 @@ type PlanPricingBasis struct {
 // 为什么走 priceRuleNoCache 而不是 BillingPrice：报价是低频调用，
 // 而且可能在 App 未 Init（l1 为 nil）时被调用，BillingPrice 会空指针。
 func (a *App) PlanPricing() (PlanPricingBasis, bool) {
+	// 参数走一份快照（2026-12-11 可配化）：命中率、输出占比、三档标定基准
+	// 都从后台设置读，空设置回落出厂默认值。一次读全，避免 6 次各自查缓存。
+	p := a.PlanParams()
 	b := PlanPricingBasis{
 		Model:        canonFlash,
 		PeakShare:    planPeakShare(),
-		CacheHit:     planEstimateCacheHit,
-		OutputRatio:  planEstimateOutputRatio,
-		CacheDivisor: tokenPlanCacheDivisor,
-		// 三档标定基准（常量，不查库）：它们是产品定价决策，与 price_rules
-		// 无关——后者是上游价，前者是「按什么价标定额度」。
-		PlanBaseUnit:             PlanBaseUnit,
-		PlanBaseUnitBalanced:     PlanBaseUnitBalanced,
-		PlanBaseUnitBalancedLite: PlanBaseUnitBalancedLite,
+		CacheHit:     p.CacheHit,
+		OutputRatio:  p.OutputRatio,
+		CacheDivisor: int64(p.CacheDivisor),
+		// 三档标定基准：产品定价决策，与 price_rules（上游价）无关。
+		PlanBaseUnit:             p.BaseUnit,
+		PlanBaseUnitBalanced:     p.BaseUnitBalanced,
+		PlanBaseUnitBalancedLite: p.BaseUnitBalancedLite,
 	}
 	pr := a.priceRuleNoCache(0, b.Model)
 	if pr == nil {

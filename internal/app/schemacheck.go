@@ -50,6 +50,7 @@ var requiredColumns = []requiredColumn{
 	{"api_sources", "token_chars_ratio", "上下文预算校准"},
 	{"api_sources", "context_mode", "上下文模式覆盖"},
 	{"source_keys", "key_value", "上游密钥解密"},
+	{"source_keys", "shared", "共享号优先消耗（缺列时全部账号按普通号处理，接码平台买的临时号不会被优先烧掉）"},
 	{"model_meta", "context_window", "上下文预算"},
 	{"model_meta", "coding_ref", "编程标签"},
 	{"request_logs", "prompt_chars_sent", "质量诊断"},

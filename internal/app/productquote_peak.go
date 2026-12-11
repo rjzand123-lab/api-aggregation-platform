@@ -38,6 +38,31 @@ const planPeakShareFallback = 0.0
 // 由 billingPeakHours 实际算出，不写死数字：时段表是唯一事实来源，
 // 两处各写一份迟早漂移（旧实现正是把 50% 写死在前端与后端各一份）。
 func planPeakShare() float64 {
+	return peakShareWith(planParams().PeakShareOverride)
+}
+
+// peakShare App 方法：报价链路拿得到 *App 时用它自己的参数快照
+//
+// 与全局 planPeakShare 的区别仅在「读哪份设置」：全局入口服务没有 App 的
+// 纯换算/测试场景；这里保证同一个请求里「读价用的权重」与
+// 「倍率分母用的权重」来自同一份快照。
+func (a *App) peakShare() float64 {
+	if a == nil {
+		return peakShareWith(defaultPlanPeakShareOverride)
+	}
+	return peakShareWith(a.PlanParams().PeakShareOverride)
+}
+
+// peakShareWith 给定覆盖值后的实际峰时占比
+//
+// override >= 0 时直接采用（0~1 已在读取侧夹过）；-1 表示按高峰时段表推算。
+func peakShareWith(override float64) float64 {
+	// 2026-12-11：后台可显式覆盖（0~1）；-1 = 按高峰时段表自动推算。
+	// 覆盖的意义：峰时占比本质是「用户实际在峰时跑了多少」，而时段表只是
+	// 理论上限。实际画像变化时，运营可能需要直接用实测占比，而不是改时段表。
+	if override >= 0 {
+		return override
+	}
 	peakHours := 0
 	for _, r := range billingPeakHours {
 		d := r[1] - r[0]

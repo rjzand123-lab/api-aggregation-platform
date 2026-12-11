@@ -227,8 +227,8 @@ func (s *Server) adminSourcesClone(w http.ResponseWriter, r *http.Request) {
 	}
 	// 密钥一并复制（加密值原样搬运，无需解密）
 	s.App.DB.Exec(
-		`INSERT INTO source_keys (source_id, note, key_value, enabled)
-			 SELECT ?, note, key_value, enabled FROM source_keys WHERE source_id = ?`, lastID, sid)
+		`INSERT INTO source_keys (source_id, note, key_value, enabled, shared)
+			 SELECT ?, note, key_value, enabled, shared FROM source_keys WHERE source_id = ?`, lastID, sid)
 	s.App.CacheClear("sources")
 	apiOK(w, map[string]any{"id": int(lastID)})
 }

@@ -61,7 +61,7 @@ const planEstimateCacheHit = 0.92
 // 导出而不是让 httpsrv 再写一遍 0.90：两处各写一份时，改了这里忘了那里，
 // 页面显示的「按 90% 命中估算」就会与实际算额度用的命中率不一致——
 // 用户按页面说明自己复算，会算出不同的结果。
-func PlanEstimateCacheHit() float64 { return planEstimateCacheHit }
+func PlanEstimateCacheHit() float64 { return planParams().CacheHit }
 
 // planEstimateOutputRatio 输出占输入的比例（2026-12-06 需求方改为 1%）
 //
@@ -74,7 +74,7 @@ func PlanEstimateCacheHit() float64 { return planEstimateCacheHit }
 const planEstimateOutputRatio = 0.01
 
 // PlanEstimateOutputRatio 估算输出占比（导出给对比页说明标定口径）。
-func PlanEstimateOutputRatio() float64 { return planEstimateOutputRatio }
+func PlanEstimateOutputRatio() float64 { return planParams().OutputRatio }
 
 // planMissRatio 未命中输入在原始用量里的占比 —— 全仓唯一实现
 //
@@ -93,7 +93,8 @@ func PlanEstimateOutputRatio() float64 { return planEstimateOutputRatio }
 // 命中率 + 输出占比理论上不会超过 1；超过说明有人把两个常量调错了方向，
 // 此时未命中按 0（宁可少算未命中，也不产生负占比让后面的除法炸掉）。
 func planMissRatio() float64 {
-	miss := 1 - planEstimateCacheHit - planEstimateOutputRatio
+	p := planParams()
+	miss := 1 - p.CacheHit - p.OutputRatio
 	if miss < 0 {
 		return 0
 	}
@@ -134,11 +135,12 @@ func unitFromPriceRule(input, cached, output float64) float64 {
 	// 未命中必须独立算（1-命中-输出），不能用 (1-命中)：后者把输出那份
 	// 重复计入未命中。占比与钳负统一由 planMissRatio 给出，与
 	// PlanBaselineUnitPrice、planBillPerRaw、PlanRawTokenEstimate 同源。
+	p := planParams()
 	miss := planMissRatio()
 	raw := miss*input +
-		planEstimateCacheHit*cached +
-		planEstimateOutputRatio*output
-	return raw / planBillPerRaw()
+		p.CacheHit*cached +
+		p.OutputRatio*output
+	return raw / p.BillPerRaw
 }
 
 // planBillPerRaw 每百万原始 token 折算的额度 token（百万）
@@ -152,4 +154,4 @@ func unitFromPriceRule(input, cached, output float64) float64 {
 // 历史：曾是 0.06 + 0.01 + 0.93/10 = 0.163。它让 unitFromPriceRule 把
 // 成本换算成「每百万计费 token」，于是同样的 10 元被标成 1952 万而不是
 // 1.198 亿——数字看着小，用户拿官方账单对不上。
-func planBillPerRaw() float64 { return 1 }
+func planBillPerRaw() float64 { return planParams().BillPerRaw }

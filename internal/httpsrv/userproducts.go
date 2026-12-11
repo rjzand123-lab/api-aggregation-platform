@@ -207,10 +207,10 @@ func (s *Server) userProductsPublic(w http.ResponseWriter, _ *http.Request, uid 
 		// 而真实用户低一档时页面会少算一次跨档加价——下单金额对不上。
 		"user_tier":  s.App.ProductUserTier(uid),
 		"cross_tier": app.CrossTierFactorTable(),
-		// 上下限与后端校验同源（app.CustomMinFen / CustomMaxFen）：
+		// 上下限与后端校验同源（app.CustomMinFen() / CustomMaxFen()）：
 		// 前端提前拦一次只是省一次白跑的下单请求，权威校验仍在服务端。
-		"custom_min_fen": app.CustomMinFen,
-		"custom_max_fen": app.CustomMaxFen,
+		"custom_min_fen": app.CustomMinFen(),
+		"custom_max_fen": app.CustomMaxFen(),
 		// 2026-12-07：额度单位就是原始 token（缓存命中不打折），
 		// 所以这句话不再有「折算」二字。留 raw_per_bill 字段是为了
 		// 前端契约不破（它读这个键决定要不要显示换算说明），值恒为 1。

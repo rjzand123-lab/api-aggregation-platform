@@ -53,6 +53,12 @@ var adminHandlersPart3 = map[string]adminRoute{
 	// settings 只读（含累计分歧计数），set 写入 0/1。
 	"part_exhaust_settings": {h: (*Server).adminSettingsExt, ro: true},
 	"part_exhaust_set":      {h: (*Server).adminSettingsExt},
+	// 额度包计算参数（2026-12-11）：三档基准 + 四档倍率 + 估算比例 + 自定义上下限。
+	// settings 只读（当前值 + 出厂默认值 + 影响面说明），set 白名单写入。
+	"plan_params_settings": {h: (*Server).adminSettingsExt, ro: true},
+	"plan_params_set":      {h: (*Server).adminSettingsExt},
+	// 按当前参数重算在售商品额度（2026-12-11）：手动动作，不随保存自动跑。
+	"plan_recalc": {h: (*Server).adminSettingsExt},
 
 	// —— 内容安全检测（2026-12-08）——
 	// 人机恋 / 破甲 / 用 AI 做违法的事，在**发上游之前**同步判定。

@@ -75,11 +75,23 @@ func parseSourceInput(body map[string]any, userID int, opts sourceInputOpts) app
 		if !ok {
 			continue
 		}
+		// shared 只在管理端表单里出现（账号是管理员采购侧的配置）。
+		// SharedSet 用来区分「提交了 0」与「没提交」——见 app.SourceKeyInput。
+		shared := 0
+		sharedSet := false
+		if opts.Admin {
+			if v, ok := km["shared"]; ok {
+				shared = app.BoolToIntVal(v)
+				sharedSet = true
+			}
+		}
 		keys = append(keys, app.SourceKeyInput{
-			ID:      appInt(km, "id"),
-			Note:    strOf(km, "note"),
-			Value:   strOf(km, "key_value"),
-			Enabled: app.BoolToIntVal(km["enabled"]),
+			ID:        appInt(km, "id"),
+			Note:      strOf(km, "note"),
+			Value:     strOf(km, "key_value"),
+			Enabled:   app.BoolToIntVal(km["enabled"]),
+			Shared:    shared,
+			SharedSet: sharedSet,
 		})
 	}
 	in := app.SaveSourceInput{

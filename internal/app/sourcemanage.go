@@ -62,6 +62,19 @@ type SourceKeyInput struct {
 	Note    string
 	Value   string
 	Enabled int
+	// Shared 共享号（1 = 优先消耗，0 = 普通账号）
+	//
+	// 用途：接码平台买的临时号要先烧掉，再消耗自己的固定账号
+	// （见 failover_keyshared.go）。它只决定「同一个源内部先试哪一把」，
+	// 不跨源比较——源之间的先后仍由 api_sources.priority 决定。
+	Shared int
+	// SharedSet 本次请求是否提交了 shared 字段
+	//
+	// 用户端弹窗没有这个控件（那是管理员采购侧的配置），不提交时
+	// **必须保持库里原值**：否则用户改一次自己的源，管理员标好的共享号
+	// 全部被静默清零，而界面看不出任何变化——正是本项目反复出现的
+	// 「改了没生效 / 被悄悄覆盖」类缺陷。
+	SharedSet bool
 }
 
 // SaveSourceResult 保存结果

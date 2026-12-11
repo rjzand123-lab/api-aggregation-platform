@@ -76,19 +76,14 @@ package app
 // 额度 = 售价 ÷ (基准 × 倍率)。价格翻倍而倍率不动，额度就翻倍。
 // 本次四档售价不变（9.8/12.74/15.68/19.60），所以额度变化完全由
 // 基准与倍率决定。
+// ## 2026-12-11 起从后台设置读（见 planparams.go）
+//
+// 下面的四个数字不再是代码里的唯一来源，而是**出厂默认值**：
+// 管理员在后台「商品 · 额度包参数」里改了之后，这里立刻按新值算。
+// 保留这组数字作为默认值，是为了「空设置 = 与历史完全一致」——
+// 新装库、单测、误删设置行时都回落到它们。
 func planTierMultiplier(tierMask int) float64 {
-	switch tierMask {
-	case 1: // 初级
-		return 0.400 // 全峰多约25%，均衡多约8%
-	case 2: // 中级
-		return 0.410 // 全峰多约22%，均衡多约6%
-	case 4: // 高级
-		return 0.466 // 全峰/均衡均多约8%
-	case 8: // 最高
-		return 0.477 // 全峰/均衡均多约5%，贴近上限
-	default:
-		return 0.410
-	}
+	return planParams().TierMultiplier(tierMask)
 }
 
 // PlanTierMultiplierMap 四档倍率的只读副本（供下发 JSON）
@@ -96,9 +91,5 @@ func planTierMultiplier(tierMask int) float64 {
 // 返回副本而不是直接暴露 map：调用方拿到后若就地修改，会静默改变
 // 所有后续的额度换算，而这类 bug 极难从现象反推。
 func PlanTierMultiplierMap() map[int]float64 {
-	out := make(map[int]float64, 4)
-	for _, m := range []int{1, 2, 4, 8} {
-		out[m] = planTierMultiplier(m)
-	}
-	return out
+	return planParams().TierMultiplierMap()
 }

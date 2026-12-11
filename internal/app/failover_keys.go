@@ -49,6 +49,15 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 		shuffleMaps(shuffled)
 	}
 
+	// 共享号优先（2026-12-11）：管理员标了「共享号」的账号排到最前先烧掉。
+	//
+	// 位置理由见 failover_keyshared.go 文件头：必须在洗牌之后（保留组内随机）。
+	// 排序本身压不过后面的粘性锁定，所以锁定分支还会用
+	// deferSessionLockToShared 再让一次步（绑定普通号且仍有共享号时不锁定）。
+	// 本函数在贡献者自有账号之前调用，但 prioritizeOwnKeys 会把自有账号
+	// 重新提到最前——用自己的账号是用户花钱换来的权益。
+	shuffled = prioritizeSharedKeys(shuffled)
+
 	// 贡献者优先（2026-11-27）：调用者自己贡献的密钥排到最前。
 	//
 	// 为什么必须在洗牌**之后**：洗牌是为了在多账号间分摊压力/规避风控，
@@ -156,7 +165,14 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 				bctx.ClientKeyID, bctx.SourceID, TruncRunes(bctx.Fingerprint, 8), c.boundKeyID)
 			return c
 		}
-		if locked := orderKeysBySession(shuffled, c.boundKeyID); locked != nil {
+		// 共享号优先于粘性（2026-12-11）：绑定的还是普通账号、而候选里
+		// 仍有共享号时，本轮不锁定，按「共享号在前」的顺序试。
+		// 某个共享号成功后 tryOneKey 会把会话改绑到它（见 markKeySuccess），
+		// 之后同一对话仍固定在那个共享号上，不会每轮跳号。
+		if deferSessionLockToShared(shuffled, c.boundKeyID) {
+			log.Printf("会话粘性: key=%d src=%d fp=%s 绑定的是普通账号，仍有共享号待消耗，本轮改试共享号",
+				bctx.ClientKeyID, bctx.SourceID, TruncRunes(bctx.Fingerprint, 8))
+		} else if locked := orderKeysBySession(shuffled, c.boundKeyID); locked != nil {
 			c.shuffled = locked
 			c.lockedKeyID = c.boundKeyID
 		}

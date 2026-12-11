@@ -38,21 +38,21 @@
 
 <script src="/static/js/sidebar-data.js?v=6f41b1ff"></script>
 <script src="/static/js/sidebar-render.js?v=aff6be36"></script>
-<script src="/static/js/sidebar.js?v=0a36c0b1"></script>
+<script src="/static/js/sidebar.js?v=1bd137ce"></script>
 <script src="/static/js/common.js?v=3521d04c"></script>
 <script src="/static/js/common-modal.js?v=b25e1ece"></script>
 <script src="/static/js/theme-skin.js?v=d285725f"></script>
 <script src="/static/js/common-theme.js?v=90c84c15"></script>
-<script src="/static/js/api.js?v=836f9b62"></script>
+<script src="/static/js/api.js?v=ab9dc212"></script>
 <!-- WalletCtx 必须最先加载：下面的 -checkin / -redeem / -dialogs 片段
      会在顶层立即解构它，晚一步就整块抛 TypeError（签到卡死、卡密消失）。 -->
 <script src="/static/js/user-wallet-ctx.js?v=4c7b4ad3"></script>
-<script src="/static/js/user-common.js?v=235bc26a"></script>
-<script src="/static/js/user-wallet-grants.js?v=dcb6261f"></script>
+<script src="/static/js/user-common.js?v=b8f709d8"></script>
+<script src="/static/js/user-wallet-grants.js?v=02ded010"></script>
 <script src="/static/js/user-wallet-spend-tiers.js?v=d5dbe21e"></script>
-<script src="/static/js/user-wallet-checkin.js?v=31148405"></script>
+<script src="/static/js/user-wallet-checkin.js?v=4f466c6b"></script>
 <script src="/static/js/user-wallet-balance-api.js?v=e1469cf5"></script>
-<script src="/static/js/user-wallet-redeem.js?v=105c81e0"></script>
+<script src="/static/js/user-wallet-redeem.js?v=7bf86733"></script>
 <!-- 购买商品（2026-12-03）：主脚本只负责「有哪些商品、买哪个」，
      下单后的支付弹窗与到账轮询在 user-wallet-shop-pay.js。
      两个都须先于 user-wallet.js 加载：主控会在渲染时读 window.WalletShop.card()。 -->
@@ -61,8 +61,8 @@
      「取数 → 装配卡片 → 分页」是两件事，且被当天明细弹窗跨页复用。
      须先于 user-wallet.js 与 user-wallet-dialogs.js 加载。 -->
 <script src="/static/js/user-wallet-log.js?v=4941f39c"></script>
-<script src="/static/js/user-wallet.js?v=6d549c80"></script>
-<script src="/static/js/user-wallet-dialogs.js?v=dbe206fe"></script>
+<script src="/static/js/user-wallet.js?v=ca48d1e0"></script>
+<script src="/static/js/user-wallet-dialogs.js?v=806ca845"></script>
 <script src="/static/js/table-scroll.js?v=2a91b53d"></script>
 </body>
 </html>

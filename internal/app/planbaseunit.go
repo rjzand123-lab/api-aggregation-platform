@@ -131,14 +131,13 @@ func planVersionBalanced(remark string) bool {
 // 让调用方自己 if 的话，后台换算器、商品导入脚本、发货回填三处各写一遍，
 // 迟早有一处漏掉——那时的表现是「页面按 +15% 算、实际入库按 +23%」，
 // 用户拿计算器一验就对不上，而这类偏差不会报任何错。
+// ## 2026-12-11 起从后台设置读（见 planparams.go）
+//
+// 上面三个 const 仍是**出厂默认值**，运行时的值来自管理员设置。
+// 这样「后台改基准 → 新建/重算的商品立刻按新值」不需要发版，
+// 而空设置时行为与改造前逐字相同。
 func PlanBaseUnitByVersion(version string, tierMask int) float64 {
-	if version != "50" {
-		return PlanBaseUnit
-	}
-	if tierMask == 1 || tierMask == 2 {
-		return PlanBaseUnitBalancedLite
-	}
-	return PlanBaseUnitBalanced
+	return planParams().BaseUnitByVersion(version, tierMask)
 }
 
 // PlanBaseUnitForProduct 某个商品该用哪个标定基准

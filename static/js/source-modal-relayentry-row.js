@@ -57,6 +57,9 @@ const SourceModalRelayEntryRow = (() => {
           <span class="skey-credit-detail" data-credit-detail style="display:none;"></span>
         </span>
         <label class="skey-en"><input type="checkbox" class="skey-on" ${k.enabled === false ? '' : 'checked'}>启用</label>
+        <!-- 共享号（2026-12-11）：接码平台买的临时号勾上，会排在自己固定账号
+             之前先烧掉。只影响「同一个源内部先试哪个账号」，不影响源之间的先后。 -->
+        <label class="skey-shared" title="共享号：勾上后只要它还能用就优先消耗，用来尽快烧掉接码平台买的临时号"><input type="checkbox" class="skey-sh" ${k.shared ? 'checked' : ''}>共享号</label>
         <!-- 单独启停（2026-11-28）：不走整弹窗保存，点一下立即生效。
              禁用的账号「相当于不存在」——不参与选源与轮换，但数据保留。 -->
         <button type="button" class="btn sm ghost skey-toggle"

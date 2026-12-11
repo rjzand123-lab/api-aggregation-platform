@@ -139,7 +139,8 @@ planBillPerRaw() = 1                                 ← 2026-12-07 起不再乘
 
 1. **单一合计池**：每包只有一个 `token_limit`，**不得**再拆三项额度、不得再写「任一项用完即停」。
 2. **扣减按 token 总数累加**：`输入（含缓存命中）+ 输出`，扣完才停，缓存不打折
-   （`tokenPlanCacheDivisor = 1`，`internal/app/billing_tokens.go:67`）。
+   （`tokenPlanCacheDivisor = 1` 为**出厂默认值**，2026-12-11 起运行时读
+   `PlanParams.CacheDivisor`，见 `internal/app/billing_tokens.go:67` 与 `planparams.go`）。
 3. `token_limit` = `售价 ÷ (该商品版本/档位对应的 BASE × R) × 1e6` 四舍五入取整，
    由脚本算出、由测试钉住，不手填。**不再乘 0.163**。
 4. 初级包在同价下额度最多，是因为渠道定位不同、能力与稳定性低于中高级渠道，
@@ -234,6 +235,7 @@ R 全部小于 1，所以按 `BASE` 所代表的官方八折峰价画像衡量�
 > `(原始token, 入库token, 单价)`，CSV 的 `total_tokens` 列写的是入库 token。
 
 ## 复核记录
+- 2026-12-11：复核 `billing_tokens.go` / `planbaseunit.go` / `planmultiplier_tier.go` / `planpricing.go` / `productquote.go` / `httpsrv/planpricing.go`——本卡结论仍成立（本回合改动：共享号优先 / 额度包参数可配）；参数类数值现为后台可配的出厂默认值，运行时以 `PlanParams` 快照为准。
 - 2026-12-11（跨档倍率下调）：`crossTierFactors` 由 `1.0/1.3/1.6/2.0` 改为 `1.0/1.24/1.24/1.24`（`internal/app/crosstier.go:66`）。基础按量价已是官方 0.8 倍，跨档倍率必须 <1.25 才能保证「同额买到的 token 仍多于官方」；1.24 时按量价约为官方 99.2%。`crosstier_test.go` 新增 `TestCrossTierKeepsPayAsYouGoCheaperThanOfficial` 锁住上限；`scripts/plan-margin-check.py` 现按「最低等级买家跨到该档」校验约束1。买包不涉及跨档加价（`productprice.go` 早已撤销按档加价）。
 
 - 2026-12-11（倍率上调）：四档 R 由 0.24444444/0.37555556/0.56888889/0.80 上调为 0.400/0.410/0.466/0.477；本卡数值已按新 R 重算。

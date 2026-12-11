@@ -20,7 +20,7 @@ const SourceModalResourceSubmit = (() => {
    * @param {object} c
    * @param {object}   c.src      编辑中的源（可为 null）
    * @param {Array}    c.models   模型状态数组
-   * @param {string}   c.apiBase  /api/admin.php 或 /api/user.php
+   * @param {string}   c.apiBase  /api/admin 或 /api/user
    * @param {bool}     c.isAdmin
    * @param {Function} c.close    关闭弹窗
    * @param {Function} c.onSaved  保存成功回调
@@ -41,6 +41,9 @@ const SourceModalResourceSubmit = (() => {
           note: el.querySelector('.skey-note').value.trim(),
           key_value: kv,
           enabled: el.querySelector('.skey-on').checked ? 1 : 0,
+          // 共享号（2026-12-11）：漏传会被后端当成「未提交」而保留原值，
+          // 表现为「勾了保存后还是没勾」。
+          shared: el.querySelector('.skey-sh')?.checked ? 1 : 0,
         });
       });
       if (!keys.length) { App.flash('至少填写一个上游密钥', true); return; }

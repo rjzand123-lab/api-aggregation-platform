@@ -26,11 +26,12 @@ func PlanBaselineUnitPrice(b PlanPricingBasis) float64 {
 	// 复用同一套命中率/输出比常量，避免「下发一套、算钱另一套」。
 	// 未命中占比与钳负统一由 planMissRatio 给出（productquote.go 的唯一实现）：
 	// 这里原来自带一份，后来者改钳法时漏改一处就会出现「下发的价比算钱的价低」。
+	p := planParams()
 	miss := planMissRatio()
 	perRaw := miss*inp +
-		planEstimateCacheHit*cached +
-		planEstimateOutputRatio*out
-	den := planBillPerRaw()
+		p.CacheHit*cached +
+		p.OutputRatio*out
+	den := p.BillPerRaw
 	if den <= 0 {
 		return 0
 	}

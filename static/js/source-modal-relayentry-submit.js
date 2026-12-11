@@ -48,11 +48,16 @@ document.getElementById('src-form').addEventListener('submit', async ev => {
       // 账号行渲染时已带 data-key-id（见 source-modal-relayentry-row.js），
       // 这里取回来即可让后端走 UPDATE 分支，保住 id 与全部历史。
       const keyId = +(el.dataset.keyId || 0);
+      // 共享号标记必须显式回传（2026-12-11）：
+      // 后端对「没提交 shared」的处理是保持库中原值，所以漏传的表现是
+      // 「勾了保存再打开又没勾」——改了没生效，而不是报错。
+      const shEl = el.querySelector('.skey-sh');
       keys.push({
         id: keyId,
         note: noteEl ? noteEl.value.trim() : '',
         key_value: kv,
         enabled: (onEl && onEl.checked) ? 1 : 0,
+        shared: (shEl && shEl.checked) ? 1 : 0,
       });
     });
     if (!keys.length) { App.flash('至少填写一个账号凭据', true); return; }

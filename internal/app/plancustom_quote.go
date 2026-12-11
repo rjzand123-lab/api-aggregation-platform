@@ -46,7 +46,7 @@ type CustomQuote struct {
 
 // CustomQuoteByPay 按「我要付多少钱」报价
 func CustomQuoteByPay(payFen, tierMask, userTier int, version string) (CustomQuote, bool) {
-	if payFen < CustomMinFen || payFen > CustomMaxFen {
+	if payFen < CustomMinFen() || payFen > CustomMaxFen() {
 		return CustomQuote{}, false
 	}
 	tokens := CustomTokensForPay(payFen, tierMask, userTier, version)
@@ -71,7 +71,7 @@ func CustomQuoteByPay(payFen, tierMask, userTier int, version string) (CustomQuo
 // （多给方向安全）。页面展示正算结果，保证「看到的额度 = 实际到账额度」。
 func CustomQuoteByTokens(tokens int64, tierMask, userTier int, version string) (CustomQuote, bool) {
 	pay, ok := CustomPayForTokens(tokens, tierMask, userTier, version)
-	if !ok || pay < CustomMinFen || pay > CustomMaxFen {
+	if !ok || pay < CustomMinFen() || pay > CustomMaxFen() {
 		return CustomQuote{}, false
 	}
 	baseFen := CustomBaseFen(pay, tierMask, userTier)

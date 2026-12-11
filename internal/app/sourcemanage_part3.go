@@ -29,14 +29,21 @@ func (a *App) saveSourceKeys(sourceID int, keys []SourceKeyInput) error {
 			return err
 		}
 		if k.ID > 0 && existing[k.ID] {
-			a.DB.Exec("UPDATE source_keys SET note=?, key_value=?, enabled=? WHERE id=? AND source_id=?",
-				note, enc, k.Enabled, k.ID, sourceID)
+			if k.SharedSet {
+				a.DB.Exec("UPDATE source_keys SET note=?, key_value=?, enabled=?, shared=? WHERE id=? AND source_id=?",
+					note, enc, k.Enabled, clampShared(k.Shared), k.ID, sourceID)
+			} else {
+				// 没提交 shared 就保持原值：用户端弹窗没有这个控件，
+				// 无条件写 0 会把管理员标好的共享号静默清零。
+				a.DB.Exec("UPDATE source_keys SET note=?, key_value=?, enabled=? WHERE id=? AND source_id=?",
+					note, enc, k.Enabled, k.ID, sourceID)
+			}
 			keep[k.ID] = true
 			continue
 		}
 		_, lastID, err := a.DB.Exec(
-			"INSERT INTO source_keys (source_id, note, key_value, enabled) VALUES (?,?,?,?)",
-			sourceID, note, enc, k.Enabled)
+			"INSERT INTO source_keys (source_id, note, key_value, enabled, shared) VALUES (?,?,?,?,?)",
+			sourceID, note, enc, k.Enabled, clampShared(k.Shared))
 		if err != nil {
 			return err
 		}
@@ -50,6 +57,17 @@ func (a *App) saveSourceKeys(sourceID int, keys []SourceKeyInput) error {
 	}
 	a.CacheClear("sources")
 	return nil
+}
+
+// clampShared 共享号标记归一成 0/1（tinyint 不接受其它数字）
+//
+// 非 0 一律按 1：管理员勾了就是「优先烧掉」，把 2 或 -1 当 0 处理会让
+// 他勾了却看不出为什么没生效。
+func clampShared(v int) int {
+	if v != 0 {
+		return 1
+	}
+	return 0
 }
 
 // ToggleUserSource 启停用户自有源

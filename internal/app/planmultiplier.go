@@ -43,14 +43,10 @@ package app
 //
 // 之所以仍保留特判：任何人改了 deepseek-flash 的挂牌价（哪怕修错字），
 // 包内额度就会整体漂移；特判让「改价」不可能影响锚模型，代价只是一个 if。
-var (
-	// PlanPriceHit 缓存命中输入的分母
-	PlanPriceHit = anchorBlendedPrice().Cached
-	// PlanPriceMiss 缓存未命中输入的分母
-	PlanPriceMiss = anchorBlendedPrice().Input
-	// PlanPriceOut 输出的分母
-	PlanPriceOut = anchorBlendedPrice().Output
-)
+// 历史上这里有三个包级变量 PlanPriceHit/Miss/Out，在进程启动时算一次。
+// 2026-12-11 参数可配化后它们已删除：包级初始化读不到 App/DB，改了设置
+// 也不会刷新。分母统一由 anchorBlendedPrice() 现算（参数快照有 5 秒缓存，
+// 不会每请求查库）。
 
 // PlanPeakCacheShare 锚模型缓存命中价 ÷ 未命中价（0.032/1.60 = 0.02）
 //
@@ -77,14 +73,27 @@ const PlanPeakCacheShare = 0.032 / 1.60
 // 这里要改成函数并在配置变更时刷新（届时 CrossModelMultiplier 已经是
 // 热路径，必须注意）。
 func anchorBlendedPrice() PriceRule {
-	w := planPeakShare()
-	return PriceRule{
-		Input:  blendPeakOffpeak(1.60, 0.80, w),
-		Output: blendPeakOffpeak(6.40, 3.20, w),
-		Cached: blendPeakOffpeak(0.032, 0.0160, w),
-	}
+	return anchorBlendedWith(planParams(), planPeakShare())
 }
 
+// anchorBlendedPrice App 方法：用该实例的参数快照与峰时权重
+func (a *App) anchorBlendedPrice() PriceRule {
+	if a == nil {
+		return anchorBlendedPrice()
+	}
+	return anchorBlendedWith(a.PlanParams(), a.peakShare())
+}
+
+// anchorBlendedWith 按给定参数与峰时占比合成锚模型代表价（纯函数）
+func anchorBlendedWith(p PlanParams, w float64) PriceRule {
+	// 2026-12-11：六个价从后台「运行时参数」读，空设置回落出厂值。
+	// 不要再写字面量——那会让后台改了不生效，且两处各一份必然漂移。
+	return PriceRule{
+		Input:  blendPeakOffpeak(p.AnchorPeakInput, p.AnchorOffpeakInput, w),
+		Output: blendPeakOffpeak(p.AnchorPeakOutput, p.AnchorOffpeakOutput, w),
+		Cached: blendPeakOffpeak(p.AnchorPeakCached, p.AnchorOffpeakCached, w),
+	}
+}
 
 // CrossModelMultiplier 本次请求的三项分项倍率
 //
@@ -137,9 +146,12 @@ func CrossModelMultiplier(a *App, sourceID int, model string) (hit, miss, out fl
 	//
 	// priceRuleNoCache 已做过峰谷加权，这里拿到的就是最终代表价，
 	// 不要再取 Peak*/Offpeak* 那套原始字段（会漏掉谷价，把倍率算高一截）。
-	return partMultiplier(pr.Cached, PlanPriceHit),
-		partMultiplier(pr.Input, PlanPriceMiss),
-		partMultiplier(pr.Output, PlanPriceOut)
+	// 分母现算（参数快照带 5 秒缓存）：锚价与峰时占比都可在后台改，
+	// 不能再用进程启动时算一次的包级变量。
+	den := a.anchorBlendedPrice()
+	return partMultiplier(pr.Cached, den.Cached),
+		partMultiplier(pr.Input, den.Input),
+		partMultiplier(pr.Output, den.Output)
 }
 
 // partMultiplier 单个分项的倍率（4 位小数）

@@ -24,10 +24,11 @@
 
    依赖：common.js / common-modal.js / api.js / admin-common.js，
          admin-products-util.js、-form.js、-list.js 须先于本文件加载
-         admin-tabs.js、admin-products-exhaust.js 须先于本文件加载
+         admin-tabs.js、admin-products-exhaust.js、
+         admin-products-plan-params*.js 须先于本文件加载
 
-   2026-12-08 加「额度包口径」标签后本文件 208 行（200 目标线之上）。
-   不拆的理由：新增的那段是「两标签怎么装配」，与 load() 的取数、渲染、
+   2026-12-11 加「额度包参数」标签后本文件约 227 行（200 目标线之上）。
+   不拆的理由：新增的那段是「三个标签怎么装配」，与 load() 的取数、渲染、
    绑定是同一件事——拆出去会让「页面怎么长出来的」分在两个文件里，
    而拆出来的部分只有一个调用点。仍在 240 死线之下。
    ============================================================ */
@@ -90,7 +91,7 @@
   }
 
   /**
-   * 渲染整页（两个标签：商品 / 额度包口径）
+   * 渲染整页（三个标签：商品 / 额度包口径 / 额度包参数）
    *
    * ## 为什么把「额度包口径」并进商品页（2026-12-08）
    *
@@ -104,10 +105,11 @@
    */
   async function load() {
     view.innerHTML = '<div class="loading">加载中…</div>';
-    // 商品列表与口径配置并行取：两者互不依赖
-    const [dRes, exhRes] = await Promise.allSettled([
+    // 列表、口径和参数互不依赖；后两者读取失败只降级各自标签。
+    const [dRes, exhRes, paramsRes] = await Promise.allSettled([
       Api.call('/api/admin?route=products_list'),
       Api.call('/api/admin?route=part_exhaust_settings', {}, true),
+      Api.call('/api/admin?route=plan_params_settings', {}, true),
     ]);
     if (dRes.status === 'rejected') { return apiErr(dRes.reason); }
     items = (dRes.value && dRes.value.items) || [];
@@ -116,6 +118,9 @@
     const exh = exhRes.status === 'fulfilled' && exhRes.value
       ? exhRes.value
       : { policy: 0, name: '任一项满即用尽（安全优先）', count: 0, pending: 0, since: '', options: [] };
+    const planParams = paramsRes.status === 'fulfilled' && paramsRes.value
+      ? paramsRes.value
+      : null;
 
     const tabs = AdminTabs.build([
       {
@@ -129,6 +134,12 @@
       {
         id: 'exhaust', label: '额度包口径',
         html: window.AdminProductsExhaust ? AdminProductsExhaust.card(exh) : '',
+      },
+      {
+        id: 'params', label: '额度包参数',
+        html: window.AdminProductsPlanParams
+          ? AdminProductsPlanParams.card(planParams)
+          : '<div class="card span-2"><p class="muted">参数模块未加载，请刷新。</p></div>',
       },
     ]);
 
@@ -148,6 +159,9 @@
     bindBulk();
     bindRows();
     if (window.AdminProductsExhaust) AdminProductsExhaust.mount(document.getElementById('apanel-exhaust'));
+    if (window.AdminProductsPlanParams) {
+      AdminProductsPlanParams.mount(document.getElementById('apanel-params'));
+    }
   }
 
   /**

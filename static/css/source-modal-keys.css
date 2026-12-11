@@ -7,8 +7,9 @@
 
 /* ---------- 多密钥行 ---------- */
 .modal-src .skey-row {
-  /* 2026-11-28：末列从 auto auto 扩成 auto auto auto，容纳新增的「启停」按钮 */
-  display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto auto;
+  /* 2026-11-28：末列从 auto auto 扩成 auto auto auto，容纳新增的「启停」按钮。
+     2026-12-11：再扩一列，容纳「共享号」勾选（见下方 .skey-shared）。 */
+  display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto auto auto;
   gap: 8px; align-items: center; margin: 0 0 8px;
   padding: 8px 12px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px;
 }
@@ -21,8 +22,19 @@
   font-size: var(--fs-1, 11px); color: var(--ink-dim); white-space: nowrap; cursor: pointer;
 }
 .modal-src .skey-row .skey-en input { width: 14px; height: 14px; margin: 0; accent-color: var(--amber); }
-.modal-src .skey-row .skey-toggle { grid-column: 4; grid-row: 1; white-space: nowrap; }
-.modal-src .skey-row .skey-del { grid-column: 5; grid-row: 1; white-space: nowrap; }
+/* 共享号勾选（2026-12-11）：与「启用」同款弱化样式，但单独占一格——
+   两者语义完全不同（启用 = 参不参与转发；共享号 = 参不参与时排多前），
+   并排放在同一格里会被当成一个控件。 */
+.modal-src .skey-row .skey-shared {
+  grid-column: 4; grid-row: 1;
+  display: inline-flex; align-items: center; gap: 4px; margin: 0;
+  font-size: var(--fs-1, 11px); color: var(--ink-dim); white-space: nowrap; cursor: pointer;
+}
+.modal-src .skey-row .skey-shared input { width: 14px; height: 14px; margin: 0; accent-color: var(--amber); }
+/* 已勾选共享号：用琥珀色区分「这个号会被优先烧掉」，扫一眼就能数出还剩几个 */
+.modal-src .skey-row .skey-shared:has(input:checked) { color: var(--amber); }
+.modal-src .skey-row .skey-toggle { grid-column: 5; grid-row: 1; white-space: nowrap; }
+.modal-src .skey-row .skey-del { grid-column: 6; grid-row: 1; white-space: nowrap; }
 /* 已禁用的账号：整行降透明度并划线，一眼看出「相当于不存在」
    （数据仍在库里，只是不参与选源与轮换）。
    不用 display:none：管理员必须能看到它才能重新启用。 */

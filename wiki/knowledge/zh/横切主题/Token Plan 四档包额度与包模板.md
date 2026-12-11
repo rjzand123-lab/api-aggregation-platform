@@ -111,7 +111,7 @@ source_files:
 
 **三个基准必须由后端下发**：`?route=plan_pricing` 下发 `plan_base_unit` /
 `plan_base_unit_balanced` / `plan_base_unit_balanced_lite`
-（`internal/app/planpricing.go:107` 的 `PlanPricingMap`）。**前端不做比例换算**：
+（`internal/app/planpricing.go:109` 的 `PlanPricingMap`）。**前端不做比例换算**：
 按比例反推的数值后端一调价就会悄悄错，表现是「页面写的 B 与卡片上的额度对不上」。
 
 ### 复核与取整
@@ -214,6 +214,7 @@ source_files:
 > **这些数均不是 2026-12-10 的报价结论**。
 
 ## 复核记录
+- 2026-12-11：复核 `planbaseunit.go` / `planpricing.go` / `userproducts.go`——本卡结论仍成立（本回合改动：共享号优先 / 额度包参数可配）；参数类数值现为后台可配的出厂默认值，运行时以 `PlanParams` 快照为准。
 - 2026-12-11（跨档倍率下调）：`crossTierFactors` 由 `1.0/1.3/1.6/2.0` 改为 `1.0/1.24/1.24/1.24`（`internal/app/crosstier.go:66`）。基础按量价已是官方 0.8 倍，跨档倍率必须 <1.25 才能保证「同额买到的 token 仍多于官方」；1.24 时按量价约为官方 99.2%。`crosstier_test.go` 新增 `TestCrossTierKeepsPayAsYouGoCheaperThanOfficial` 锁住上限；`scripts/plan-margin-check.py` 现按「最低等级买家跨到该档」校验约束1。买包不涉及跨档加价（`productprice.go` 早已撤销按档加价）。
 
 - 2026-12-10（v3 迁移）：48 个未售商品由 `internal/app/migrate_planbase_v3.go` 按
