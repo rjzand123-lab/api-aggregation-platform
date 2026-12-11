@@ -99,4 +99,14 @@ func TestTraeEffortPickNoDeclaration(t *testing.T) {
 	}
 }
 
+// 空 App（无 DB / 无缓存）不得因读声明而崩：src 为空时 traeModelEffortJSON
+// 直接返回 ""，解析器应走「无声明」分支，即开关默认开启时 low 发 light。
+func TestTraeEffortResolveWithoutDB(t *testing.T) {
+	a := &App{}
+	low := "low"
+	if got := a.traeEffortResolve(nil, "DeepSeek-V4-Flash", "solo_agent", &low); got == nil || *got != "light" {
+		t.Fatalf("无声明时 low 应发 light，实际 %v", got)
+	}
+}
+
 func traeStrPtr(s string) *string { return &s }
