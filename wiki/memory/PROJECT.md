@@ -951,3 +951,10 @@
 - **文件**：internal/app/relaydevice.go
 - **文件**：internal/app/relaystate.go
 - **更新**：2026-12-11
+
+## Trae 选模型靠顶层 config_name，不是 model_name（2026-12-11 实测）
+- **结论**：Trae 聊天端点选模型靠**顶层 config_name**（逐字等于该 function 目录里的 config_info_list[].config_name，大小写敏感），不是 model_name。只发 model_name 时上游静默忽略它、落到该 function 的默认兜底管线（实测 provider 恒为 ep-20261202171509-c84zk）；model_name 与 config_name 并存会回 4023 model is unknown。正确形态是顶层 `model` + `config_name`（两者同值），custom_model 只是思考档位等附加参数的容器、不负责选模型。模型还必须属于请求的 function 的 roster，否则 4001。
+- **依据**：2026-12-11 实测（账号 823，网关 trae-api-cn.mchost.guru）：只发 model_name=DeepSeek-V4-Flash → provider=ep-20261202171509-c84zk；改发顶层 config_name → provider=ali-deepseek-v4-flash；config_name=glm-5 → provider=glm-5；model_name 与 config_name 并存 → 4023 model is unknown。官方插件 prepareSoloBody 发的是 model + config_name，没有 model_name。
+- **文件**：internal/app/trae_part4.go
+- **文件**：internal/app/trae.go
+- **更新**：2026-12-11

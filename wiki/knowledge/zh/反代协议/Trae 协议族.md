@@ -81,3 +81,44 @@ Trae（CN / 国际 / 企业三态）是**私有 SSE 协议**：上游恒为 `HTT
 
 - 2026-12-11（自动续期）：`internal/app/trae.go` 的 `TraeCredentialError` 不再断言「官方不提供自动续期」，改为按「有没有 refreshToken」区分两种过期文案；过期判定改为先看 `expiresAtMs`、缺失则读 JWT 的 `exp`。**本卡上一条「token 不能自动续期」的结论已被推翻并就地订正**，其余（必需字段、网关白名单、身份头）全部未变。
 - 2026-12-11（缓存字段）：`internal/app/trae_stream.go` 与 `trae_aggregate_part2.go` 的 `token_usage` 解析改为共用 `usageOfMap`，补上 `cache_read_input_tokens` 等缓存字段。**协议层结论不变**（上游仍是 HTTP 200 + SSE、鉴权头不变、槽位白名单不变），只是此前漏解析了缓存字段。
+
+### 选模型靠顶层 `config_name`（2026-12-11 实测纠正）
+
+**此前本项目一直只发 `model_name`，这是错的**，也是「选了模型但回答没变」的根因。
+
+| 请求体字段形态 | 结果 |
+|---|---|
+| 只发 `model_name=DeepSeek-V4-Flash` | 上游**静默忽略**，落到该 function 的默认管线（`provider=ep-20261202171509-c84zk`） |
+| 只发 `config_name=DeepSeek-V4-Flash` | ✅ `provider=ali-deepseek-v4-flash` |
+| 只发 `config_name=glm-5` | ✅ `provider=glm-5` |
+| `model_name` + `config_name` 并存 | ❌ **4023 model is unknown** |
+| `model` + `config_name`（同值） | ✅ 正常（与官方客户端一致） |
+
+要点：
+
+- `config_name` 必须**逐字等于**该 function 目录 `config_info_list[].config_name`，**大小写敏感**
+  （全小写 `deepseek-v4-flash` 不在 roster 里，真实名是 `DeepSeek-V4-Flash`）。
+- `custom_model` **不负责选模型**，它只是思考档位等附加参数的容器。
+  实测「只发 custom_model」「model+custom_model 但不发顶层 config_name」都仍落默认管线。
+- 模型还必须属于请求的 `function` 的 roster，否则 `4001 param is invalid`
+  （`kimi-k2.8-preview` 只在 `solo_agent`/`solo_agent_remote`/`chat_v3`，不在 `solo_work_lite`）。
+- 顶层 `model_name` 的真正语义是「内部模型变体名」（目录里形如 `<config>__dev`），
+  常规请求应**完全省略**。实测填 `<config>__max` 会 4023，不要用。
+
+### 缓存字段：上游给，但恒为 0（2026-12-11 实测）
+
+`token_usage` 事件实际带 `cache_read_input_tokens` / `cache_creation_input_tokens`
+/ `reasoning_tokens`，此前解析器只取三个基础字段（已修，见下条复核记录）。
+
+但**把字段接进来之后读数仍恒为 0**：4 万 token 相同前缀连续请求（含固定
+`session_id`、`system` role、多模型）均不命中；同账号 WB 侧命中率 98.3%。
+结论：Trae 通道确实不命中前缀缓存。另实测 `/api/v1/commercial/get_session_usage`
+系列路径全部 **404**，`/trae/api/v1/pay/get_session_usage` 回 **403 路由已封禁**，
+用量接口只有积分字段——**不存在「另调接口拿缓存」这条路**。
+
+### 思考档位：即使路由修正后仍不生效（2026-12-11 实测）
+
+`config_name` 生效后重测，四档思考 token 中位数：不传 134 / light 120 /
+high 118 / extra_high 122——**无显著差异**（样本离散度很小，不是噪声）。
+说明档位是上游侧限制，不是我们的下发问题。代码侧已修掉「绕过声明硬发 light」
+的 bug（见复核记录），但不要把「修了 bug」误当成「档位会分级」。
