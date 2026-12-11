@@ -1,6 +1,6 @@
 ## 禁止给 common/ 下的 PHP 写功能
 - **结论**：**全仓库已无任何 .php 文件**（2026-11-22 删除完毕，回退点 tag `pre-php-removal-20261122`）；改 bug 只改 Go，不要再去找或新建 PHP。docs/ 与 wiki 里任何「xxx.php 负责 yyy」的描述都是历史遗留，判断「谁在跑」要 ls 目录 + 看 crontab + 查 nginx，不能只读 docs。签到由 Go internal/app/relaycron.go 的 RelayCronRun 承担。
-- **依据**：2026-11-22 复原事故：修 workbuddy 反代时误凭 docs/SWITCHOVER.md 的过时描述改了 3 个 PHP 文件（workbuddy-upstream/billing/relay-device），后经 ls 目录不存在 + crontab 无 PHP 任务确认属误改并回滚
+- **依据**：2026-11-22 复原事故：修 workbuddy 反代时误凭当时切换文档中的过时描述改了 3 个 PHP 文件（workbuddy-upstream/billing/relay-device），后经 ls 目录不存在 + crontab 无 PHP 任务确认属误改并回滚
 - **文件**：wiki/memory/PROJECT.md
 - **文件**：internal/app/relaycron.go
 - **文件**：internal/config/config.go
@@ -29,7 +29,6 @@
 - **文件**：internal/config/config.go
 - **文件**：internal/install/dbparams.go
 - **文件**：README.md
-- **文件**：docs/SWITCHOVER.md
 - **更新**：2026-11-21
 
 ## 调试与错误可见性（2026-11-22 修复）

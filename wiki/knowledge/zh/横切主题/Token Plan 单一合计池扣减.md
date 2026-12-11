@@ -136,7 +136,7 @@ usergrant.Grant.HasParts() == false        ← 三项额度全 0 即判为单列
 入库额度 = 售价 ÷ (该版本 PlanBaseUnit × 包倍率 R) × 1e6
 planBillPerRaw() = 1        ← 恒为 1，不再乘任何系数
 
-# 2026-12-10 起：全峰基准 0.20561；R = 0.24444444/0.37555556/0.56888889/0.80
+# 2026-12-11 起：全峰基准 0.20561；R = 0.400/0.410/0.466/0.477
 # 均衡版另有 0.15416（高级/最高）与 0.17879（初级/中级 Lite）
 ```
 
@@ -257,6 +257,7 @@ token 个数口径 0.50%、金额加权 24.02%，**差 48 倍，少收 97.9% 应
 - 2026-12-07（看板双口径 + 残留清理）：管理端「今日各用户用量」恢复两个数——\`tok\`（prompt+completion，用户实际发了多少）与 \`billed\`（乘跨模型倍率后额度实扣多少）。全部调锚模型时两者相等（线上当前 100% deepseek-flash，实测 uid=3/22 完全一致）；调贵模型时 billed > tok。billed 读 \`usage_daily_model\` 逐模型取倍率（\`dashBilledByUser\`，internal/httpsrv/admindashboard_part2.go），因为 \`usage_daily\` 没有模型维度、还原不了倍率。同时清理了描述旧「缓存/10」口径的过时注释。
 - 2026-12-07（定稿）：**取消缓存 1/10 折扣**。`tokenPlanCacheDivisor` 10→1、`planBillPerRaw()` 0.163→1、前端 `CACHE_DIV` 10→1；存量数据由 `migrate_tokenunit.go` 换算。本卡「现在怎么跑」「token_limit 标定」「两个量纲」三节按新口径重写。
 - 2026-12-07：`internal/app/billing_tokens.go`（新增）/`billing_unit.go`/`planmultiplier_parts.go` —— 用量拆分与计费 token 合成收敛为 `SplitUsage`+`PlanTokens` 唯一实现（审查 #1），锚模型口径逐 token 不变（sweep 测试钉住）；本卡结论已按代码复核。
+- 2026-12-11（倍率上调）：四档 R 由 0.24444444/0.37555556/0.56888889/0.80 上调为 0.400/0.410/0.466/0.477；本卡数值已按新 R 重算。
 
 ## 2026-12-08 补充：峰时上限（第二道成本闸）
 

@@ -1,2 +1,0 @@
-model	req	prompt_tokens	cached_tokens	completion_tokens	logged_cost
-deepseek-flash	1394	208013654	204446336	1186349	0.000000
