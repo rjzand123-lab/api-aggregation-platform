@@ -67,6 +67,10 @@ var planParamFields = []planParamField{
 	{Key: app.SettingKeyPlanBaseUnitBalancedLite, Label: "标定基准 · 均衡版（初级/中级）",
 		Min: 0.0001, Max: 100,
 		Note: "初级/中级的均衡版单独更保守：这两档上游是免费号池，多给会把并发吃满。"},
+	{Key: app.SettingKeyPlanBaseUnitValley, Label: "标定基准 · 谷价版",
+		Min: 0.0001, Max: 100,
+		Note: "备注写「谷价版」时用这个。谷价 = 峰价一半，所以它正好是全峰版的一半；" +
+			"同价给约 2 倍额度，但该包在高峰时段一分额度都不能用。"},
 	{Key: app.SettingKeyPlanTierMult1, Label: "档位倍率 · 初级", Min: 0.0001, Max: 100,
 		Note: "倍率越小给得越多。四档都该小于 1（买包比按量便宜）。"},
 	{Key: app.SettingKeyPlanTierMult2, Label: "档位倍率 · 中级", Min: 0.0001, Max: 100,

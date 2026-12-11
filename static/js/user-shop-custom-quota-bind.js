@@ -26,7 +26,7 @@ window.UserShopCustomQuotaBind = (() => {
    * 绑定整块表单
    *
    * @param {object} S 宿主模块的接口
-   *   { getCtx, getMode, setMode, getBalanced, setBalanced,
+   *   { getCtx, getMode, setMode, getVersion, setVersion,
    *     getMask, evaluate, maskName, onPaid }
    */
   function bind(S) {
@@ -88,11 +88,11 @@ window.UserShopCustomQuotaBind = (() => {
     // 版本切换：保留已填的数，只重算显示（清空等于让用户重填一遍）
     box.querySelectorAll('[data-sqc-ver]').forEach(b => {
       b.addEventListener('click', () => {
-        const next = b.dataset.sqcVer === '50';
-        if (next === S.getBalanced()) return;
-        S.setBalanced(next);
+        const next = b.dataset.sqcVer;
+        if (next === S.getVersion()) return;
+        S.setVersion(next);
         box.querySelectorAll('[data-sqc-ver]').forEach(x => {
-          x.classList.toggle('is-on', x.dataset.sqcVer === b.dataset.sqcVer);
+          x.classList.toggle('is-on', x.dataset.sqcVer === next);
         });
         if (input.value.trim() !== '') paint(S.evaluate(input.value));
       });
@@ -124,9 +124,13 @@ window.UserShopCustomQuotaBind = (() => {
       const mask = S.getMask();
       // 标题带版本：支付方式弹窗与账单上都只有这一行字，不标版本用户
       // 事后对不上「我买的是多的那个还是少的那个」。
+      // 谷价版用「（谷价版）」：与后端 customQuotaSubject 同一组字
+      // （那里也按 PlanVersionLabel 拼），避免前端另写一个字面量。
+      const verLabel = S.getVersion() === '0' ? '（谷价版）'
+        : (S.getVersion() === '50' ? '（均衡版）' : '');
       const p = Object.assign({
         tier: mask,
-        name: '自定义额度包·' + S.maskName(mask) + (S.getBalanced() ? '（均衡版）' : ''),
+        name: '自定义额度包·' + S.maskName(mask) + verLabel,
       }, r.payload);
       window.ShopPayCreate.runCustom(btn, p, S.onPaid);
     });

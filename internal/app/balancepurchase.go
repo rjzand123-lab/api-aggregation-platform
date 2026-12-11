@@ -153,6 +153,10 @@ func (a *App) BuyCustomQuotaWithBalance(userID, amountFen int, tokens int64,
 		TokenLimit: q.Tokens,
 		// 与在售额度包一致：不过期（商品表里 quota 的 expire_days 都是 0）
 		ExpireDays: 0,
+		// 版本必须进快照（2026-12-11）：发货重建的 Product 没有 Remark，
+		// 批次备注里的版本标记由它回填——不记版本，自定义谷价/均衡包
+		// 发货后峰时约束失效（见 newCustomQuotaOrder 的同一注释）。
+		Version: version,
 	}
 	order, err := a.createBalancePaidOrder(userID, q.PayFen,
 		customQuotaSubject(q.PayFen, tierMask, version), "", snap, idem)

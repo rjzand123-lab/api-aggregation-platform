@@ -75,6 +75,13 @@ var schemaMigrationsOrderSnapshot = []schemaColumn{
 		Why: "输出是最贵的分项，按下单时的值发货才对得上用户付的价",
 	},
 	{
+		Table: "pay_orders", Column: "snap_version",
+		DDL: "varchar(8) COLLATE utf8mb4_unicode_ci DEFAULT NULL " +
+			"COMMENT '下单时的额度包版本快照(0=谷价版/50=均衡版/100或空=全峰版)；NULL=历史单或非额度包'",
+		Why: "发货重建的商品没有备注，而批次备注里的版本标记（峰时约束判据）由版本推导；" +
+			"不快照版本，谷价版/均衡版订单发货后峰时约束失效",
+	},
+	{
 		Table: "pay_orders", Column: "stock_state",
 		DDL: "varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' " +
 			"COMMENT '库存占用状态：RESERVED=已占一份 RELEASED=已归还 空=历史单或未挂商品'",

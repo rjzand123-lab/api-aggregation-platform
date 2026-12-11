@@ -98,11 +98,21 @@ source_files:
 
 ### 版本判据：只认商品备注
 
-商品没有「版本」列，判据是 remark 含「峰谷各半版」：
+商品没有「版本」列，判据是 remark 子串。**2026-12-11 起三版**：
 
-- 后端 `planVersionBalanced`（`internal/app/planbaseunit.go:117`），按版本/档位取基准走
-  `PlanBaseUnitByVersion`（`:134`）与 `PlanBaseUnitForProduct`（`:144`）
-- 前端同一判据在 `static/js/user-shop-quota.js:107`
+| 版本 | 标记 | 说明 |
+|---|---|---|
+| 全峰版 "100" | 无标记 | 默认；全时可用 |
+| 均衡版 "50" | 「峰谷各半版」 | 峰时最多用掉一半额度 |
+| 谷价版 "0" | 「谷价版」 | **只能谷时用**，峰时一分额度都不扣 |
+
+- 后端 `planVersionBalanced` / `planVersionValley`（`internal/app/planversion.go`），
+  按版本/档位取基准走 `PlanBaseUnitByVersion` 与 `PlanBaseUnitForProduct`
+- **谷价版优先判**（与后端 `PlanVersionOfRemark` 同序）：备注同时含两个标记时
+  判谷价版——方向是收紧（峰时完全不能用），乱序放宽会破坏谷价版成本假设
+- 前端同一判据在 `static/js/user-shop-quota.js` 的 `versionOf`（三态）：
+  `isBalanced` / `isValley` 都由它派生，卡片标签、同价排序、变量表、对比弹窗、
+  自定义换算六处共用这一个判定入口
 
 **为什么不加列**：版本只影响入库时 token_limit 按哪个基准算，是一次性标定参数，
 不参与任何运行时判定（扣减、发货、退款都不看它）；加一列要动表结构、后台表单、
@@ -110,9 +120,10 @@ source_files:
 `planpricing_consistency_test.go` 会按备注反算每个包的额度，改错了立刻报红。
 
 **三个基准必须由后端下发**：`?route=plan_pricing` 下发 `plan_base_unit` /
-`plan_base_unit_balanced` / `plan_base_unit_balanced_lite`
-（`internal/app/planpricing.go:109` 的 `PlanPricingMap`）。**前端不做比例换算**：
-按比例反推的数值后端一调价就会悄悄错，表现是「页面写的 B 与卡片上的额度对不上」。
+`plan_base_unit_balanced` / `plan_base_unit_balanced_lite` / **`plan_base_unit_valley`**
+（`internal/app/planpricing.go` 的 `PlanPricingMap`，谷价版基准 = 全峰版一半 0.10280，
+四档统一）。**前端不做比例换算**：按比例反推的数值后端一调价就会悄悄错，
+表现是「页面写的 B 与卡片上的额度对不上」。
 
 ### 复核与取整
 

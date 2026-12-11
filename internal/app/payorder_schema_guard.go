@@ -44,6 +44,12 @@ type payOrderSchema struct {
 	// 是同日晚上加的，线上完全可能「四列已加、三列还没加上」。合成一个
 	// 布尔会让 INSERT 引用到不存在的列 → 1054 → **所有下单失败**。
 	hasSnapParts bool
+	// hasSnapVersion 版本快照列（snap_version）
+	//
+	// 与 hasSnapshot 分开探测：这列是 2026-12-11 加的，线上必然存在
+	// 「快照主体已加、版本列还没加上」的窗口。合成一个布尔会让
+	// **所有下单**在 INSERT 时引用不存在的列 → 1054。
+	hasSnapVersion bool
 	// hasBalancePay 余额支付两列（pay_method / balance_idem）
 	//
 	// 与快照列分开探测，理由同上：这两列是 2026-12-08 加的，线上必然存在
@@ -75,11 +81,12 @@ func (a *App) payOrderCols() payOrderSchema {
 		return payOrderSchema{}
 	}
 	v := payOrderSchema{
-		hasSnapshot:   a.columnExists("pay_orders", "product_kind"),
-		hasStock:      a.columnExists("pay_orders", "stock_state"),
-		hasReview:     a.columnExists("pay_orders", "review_state"),
-		hasSnapParts:  a.columnExists("pay_orders", "snap_tokens_hit"),
-		hasBalancePay: a.columnExists("pay_orders", "balance_idem"),
+		hasSnapshot:    a.columnExists("pay_orders", "product_kind"),
+		hasStock:       a.columnExists("pay_orders", "stock_state"),
+		hasReview:      a.columnExists("pay_orders", "review_state"),
+		hasSnapParts:   a.columnExists("pay_orders", "snap_tokens_hit"),
+		hasSnapVersion: a.columnExists("pay_orders", "snap_version"),
+		hasBalancePay:  a.columnExists("pay_orders", "balance_idem"),
 	}
 	payOrderSchemaVal = v
 	payOrderSchemaAt = a.Now()
@@ -167,6 +174,17 @@ func buildPayOrderInsert(schema payOrderSchema, order *PayOrder, productID strin
 		cols += ", snap_tokens_hit, snap_tokens_miss, snap_tokens_out"
 		args = append(args, hit, miss, out)
 	}
+	// 版本快照（2026-12-11）：与分项三列同一逻辑——快照主体可写、且版本列
+	// 存在才写。NULL = 历史单或旧逻辑下的订单（发货按回查商品，备注里
+	// 自然带版本标记，行为不变）。
+	var ver any
+	if snap != nil {
+		ver = nilIfEmpty(snap.Version)
+	}
+	if schema.hasSnapshot && schema.hasSnapVersion {
+		cols += ", snap_version"
+		args = append(args, ver)
+	}
 	// 余额支付两列（2026-12-08）：只在列存在时写。
 	//
 	// 空串表示「在线支付」，与历史行（默认值 ''）一致，所以降级路径
@@ -218,6 +236,9 @@ func (a *App) selectPayOrderByNo(outTradeNo string) (map[string]any, error) {
 	// 同上：分项列只在快照主体可读时才有意义（读侧靠 product_kind 判 HasSnapshot）
 	if schema.hasSnapshot && schema.hasSnapParts {
 		cols += ", snap_tokens_hit, snap_tokens_miss, snap_tokens_out"
+	}
+	if schema.hasSnapshot && schema.hasSnapVersion {
+		cols += ", snap_version"
 	}
 	if schema.hasReview {
 		cols += ", review_state"

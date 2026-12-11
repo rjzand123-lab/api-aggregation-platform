@@ -71,7 +71,16 @@ func (a *App) MigratePlanBaseUnitV3() (bool, int64, error) {
 			// 猜一个倍率会让某个包的额度凭空变掉，而没有任何人知道原因。
 			continue
 		}
-		base := PlanBaseUnitByVersion(versionOfRemark(strOf(row, "remark")), mask)
+		// 版本判定用统一出口 PlanVersionOfRemark（谷价版优先 → 均衡版 → 全峰版）：
+		// 之前这里自带的本地 versionOfRemark 只认均衡/全峰两版，2026-12-11 加了
+		// 谷价版之后，注释里所谓「与 PlanVersionOf 同一条判据」就名存实亡了——
+		// 本地函数漏掉谷价版，迁移会把谷价商品按全峰基准算（少给一半额度，
+		// 静默、不报错）。现在迁移、重算、发货、下发共用同一判据。
+		//
+		// 顺带说明：v3/v4 的 settings 标记在线上已是 1，正常情况下不会再执行；
+		// 但同一判据依然要改，否则新库首次启动（无标记）时历史谷价商品会被
+		// 算成半额额度。
+		base := PlanBaseUnitByVersion(PlanVersionOfRemark(strOf(row, "remark")), mask)
 		if base <= 0 {
 			continue
 		}
@@ -91,16 +100,4 @@ func (a *App) MigratePlanBaseUnitV3() (bool, int64, error) {
 		return true, n, err
 	}
 	return true, n, nil
-}
-
-// versionOfRemark 商品备注 → 版本标记（"50" 均衡版 / "100" 全峰版）
-//
-// 与 PlanVersionOf 同一条判据（planVersionBalanced），只是本迁移手上只有
-// remark 字符串、没有 *Product。两处判据必须一致，否则迁移算出的额度与
-// 用户端展示的会分叉。
-func versionOfRemark(remark string) string {
-	if planVersionBalanced(remark) {
-		return "50"
-	}
-	return "100"
 }

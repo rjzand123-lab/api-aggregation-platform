@@ -40,6 +40,7 @@ func (a *App) readPlanParams() PlanParams {
 		BaseUnit:             a.planFloat(SettingKeyPlanBaseUnit, d.BaseUnit, 0.0001, 100),
 		BaseUnitBalanced:     a.planFloat(SettingKeyPlanBaseUnitBalanced, d.BaseUnitBalanced, 0.0001, 100),
 		BaseUnitBalancedLite: a.planFloat(SettingKeyPlanBaseUnitBalancedLite, d.BaseUnitBalancedLite, 0.0001, 100),
+		BaseUnitValley:       a.planFloat(SettingKeyPlanBaseUnitValley, d.BaseUnitValley, 0.0001, 100),
 		TierMult1:            a.planFloat(SettingKeyPlanTierMult1, d.TierMult1, 0.0001, 100),
 		TierMult2:            a.planFloat(SettingKeyPlanTierMult2, d.TierMult2, 0.0001, 100),
 		TierMult4:            a.planFloat(SettingKeyPlanTierMult4, d.TierMult4, 0.0001, 100),

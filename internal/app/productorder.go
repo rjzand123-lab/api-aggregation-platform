@@ -139,6 +139,9 @@ func productSnapshotOf(p *Product) *productSnapshot {
 		TokensMiss: p.TokensMiss,
 		TokensOut:  p.TokensOut,
 		ExpireDays: p.ExpireDays,
+		// 版本快照（2026-12-11）：发货重建的 Product 没有 Remark，
+		// 批次备注里的版本标记由它回填（见 productdeliver_snapshot.go）。
+		Version: PlanVersionOf(p),
 	}
 }
 

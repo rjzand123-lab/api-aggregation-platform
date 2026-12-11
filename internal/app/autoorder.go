@@ -88,28 +88,33 @@ func NormalizeAutoOrder(raw string) string {
 }
 
 // hasNonDailyPackage 有「非每日」的可用额度包（购买/赠送）
+//
+// 时段感知（2026-12-11）：高峰时段谷价版批次（PeakNone）不算可用，
+// 否则自动模式会优先选「购买包」段 → 余额门放行 → 扣减时谷价包被夹到
+// 0 → 全部用量变 Leftover 白送（漏钱，完整推理见 billingchannel.go 的
+// hasUsablePackageAt 注释）。skipped 的谷价包让这一段自然落到后面的段。
 func (a *App) hasNonDailyPackage(userID int) bool {
-	if userID <= 0 {
-		return false
-	}
-	for _, g := range a.UserGrantSet(userID).Active(a.Now()) {
-		if g == nil || isDailyGrant(g) {
-			continue
-		}
-		return true
-	}
-	return false
+	return a.hasPackageAt(userID, a.BillingIsPeak(nil), false)
 }
 
 // hasDailyPackage 有可用的每日免费额度
 func (a *App) hasDailyPackage(userID int) bool {
+	return a.hasPackageAt(userID, a.BillingIsPeak(nil), true)
+}
+
+// hasPackageAt 某时刻、某类批次是否可用（按时段过滤谷价版）
+func (a *App) hasPackageAt(userID int, peak bool, daily bool) bool {
 	if userID <= 0 {
 		return false
 	}
 	for _, g := range a.UserGrantSet(userID).Active(a.Now()) {
-		if g != nil && isDailyGrant(g) {
-			return true
+		if g == nil || isDailyGrant(g) != daily {
+			continue
 		}
+		if peak && g.PeakMode() == usergrant.PeakNone {
+			continue
+		}
+		return true
 	}
 	return false
 }

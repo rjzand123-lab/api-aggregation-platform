@@ -16,6 +16,13 @@ package app
 //
 // missing 的含义与改造前相同：挂了商品但查不到（商品已被删）。
 // 快照路径下商品被删也能发货，因此不会走「按充值兜底」。
+//
+// ## 版本从哪里来（2026-12-11）
+//
+// 快照重建的 Product 没有库存表里的 Remark；而批次备注里的版本标记
+// （谷价版/峰谷各半版，峰时约束的判据）由版本推导。下单时把版本快照进
+// 订单（snap_version），发货时回填成 remark 标记——这样谷价版/均衡版
+// 订单发货后，批次备注里才有版本标记，峰时约束才生效。
 func (a *App) effectiveOrderProduct(order *PayOrder) (product *Product, missing bool) {
 	if order == nil {
 		return nil, false
@@ -38,6 +45,8 @@ func (a *App) effectiveOrderProduct(order *PayOrder) (product *Product, missing 
 		//
 		// 三项全 0 且快照存在 = 下单时商品本来就是历史商品（正常路径），
 		// 不是「没有快照」——后者由 HasSnapshot 判定，与这里无关。
+		// 版本标记回填成 remark（见文件头注释）：全峰版（空）不回填，
+		// 与「备注里没有版本标记 = 全峰版」的既有判据一致。
 		return &Product{
 			ID:         atoiSafe(order.ProductID),
 			Name:       order.Subject,
@@ -49,6 +58,7 @@ func (a *App) effectiveOrderProduct(order *PayOrder) (product *Product, missing 
 			TokensOut:  order.SnapTokensOut,
 			ExpireDays: order.SnapExpireDays,
 			Enabled:    1,
+			Remark:     PlanVersionMarkOf(order.SnapVersion),
 		}, false
 	}
 	return a.orderProduct(order)

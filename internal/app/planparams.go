@@ -40,80 +40,22 @@
 // ③ 管理员误删设置行时自动回落到已知安全值，而不是变成 0 算出无穷额度。
 package app
 
-// 出厂默认值（与历史常量逐字相同，改这里等于改全站口径，慎动）
-const (
-	defaultPlanBaseUnit             = 0.20561
-	defaultPlanBaseUnitBalanced     = 0.15416
-	defaultPlanBaseUnitBalancedLite = 0.17879
-	defaultPlanTierMult1            = 0.400
-	defaultPlanTierMult2            = 0.410
-	defaultPlanTierMult4            = 0.466
-	defaultPlanTierMult8            = 0.477
-	defaultPlanCacheHit             = 0.92
-	defaultPlanOutputRatio          = 0.01
-	defaultPlanBillPerRaw           = 1.0
-	defaultPlanCustomMinFen         = 100
-	defaultPlanCustomMaxFen         = 5000000
-	// defaultPlanCacheDivisor 缓存命中输入计入额度时的除数（1 = 不打折）。
-	// 这是**运行时扣减**参数，与上面「卖包标定」参数的影响面不同：
-	// 改它会立刻改变所有存量包的消耗速度。
-	defaultPlanCacheDivisor = 1
-	// defaultPlanPeakShareOverride 峰时占比覆盖值；-1 = 按高峰时段表自动推算。
-	defaultPlanPeakShareOverride = -1.0
-
-	// 锚模型（deepseek-flash）的峰谷挂牌价，跨模型倍率的分母。
-	// 2026-12-10 起是官方美元价 × 汇率 6.6721 × 0.8（谷价不再打八折）：
-	//   命中 0.006×6.6721×0.8 = 0.03202608，取 0.032
-	//   未命中 0.30×6.6721×0.8 = 1.601304，取 1.60
-	//   输出 1.20×6.6721×0.8 = 6.405216，取 6.40
-	defaultPlanAnchorPeakCached    = 0.032
-	defaultPlanAnchorPeakInput     = 1.60
-	defaultPlanAnchorPeakOutput    = 6.40
-	defaultPlanAnchorOffpeakCached = 0.0160
-	defaultPlanAnchorOffpeakInput  = 0.80
-	defaultPlanAnchorOffpeakOutput = 3.20
-)
-
-// 设置键（写入与读取只认这一组常量，避免手写字符串拼错后静默回落默认值）
-const (
-	SettingKeyPlanBaseUnit             = "plan_base_unit"
-	SettingKeyPlanBaseUnitBalanced     = "plan_base_unit_balanced"
-	SettingKeyPlanBaseUnitBalancedLite = "plan_base_unit_balanced_lite"
-	SettingKeyPlanTierMult1            = "plan_tier_mult_1"
-	SettingKeyPlanTierMult2            = "plan_tier_mult_2"
-	SettingKeyPlanTierMult4            = "plan_tier_mult_4"
-	SettingKeyPlanTierMult8            = "plan_tier_mult_8"
-	SettingKeyPlanCacheHit             = "plan_cache_hit"
-	SettingKeyPlanOutputRatio          = "plan_output_ratio"
-	SettingKeyPlanBillPerRaw           = "plan_bill_per_raw"
-	SettingKeyPlanCustomMinFen         = "plan_custom_min_fen"
-	SettingKeyPlanCustomMaxFen         = "plan_custom_max_fen"
-	// 运行时扣减 / 计价参数（单独分组，见下方 Runtime 标记）
-	SettingKeyPlanCacheDivisor      = "plan_cache_divisor"
-	SettingKeyPlanPeakShareOverride = "plan_peak_share_override"
-
-	SettingKeyPlanAnchorPeakCached    = "plan_anchor_peak_cached"
-	SettingKeyPlanAnchorPeakInput     = "plan_anchor_peak_input"
-	SettingKeyPlanAnchorPeakOutput    = "plan_anchor_peak_output"
-	SettingKeyPlanAnchorOffpeakCached = "plan_anchor_offpeak_cached"
-	SettingKeyPlanAnchorOffpeakInput  = "plan_anchor_offpeak_input"
-	SettingKeyPlanAnchorOffpeakOutput = "plan_anchor_offpeak_output"
-)
-
 // PlanParams 额度包计算参数快照（不可变，读一次用到底）
 type PlanParams struct {
 	BaseUnit             float64
 	BaseUnitBalanced     float64
 	BaseUnitBalancedLite float64
-	TierMult1            float64
-	TierMult2            float64
-	TierMult4            float64
-	TierMult8            float64
-	CacheHit             float64
-	OutputRatio          float64
-	BillPerRaw           float64
-	CustomMinFen         int
-	CustomMaxFen         int
+	// BaseUnitValley 谷价版的标定基准（假设全部用量都在谷时）
+	BaseUnitValley float64
+	TierMult1      float64
+	TierMult2      float64
+	TierMult4      float64
+	TierMult8      float64
+	CacheHit       float64
+	OutputRatio    float64
+	BillPerRaw     float64
+	CustomMinFen   int
+	CustomMaxFen   int
 	// CacheDivisor 缓存命中 token 计入额度时的除数（1 = 全额计入）
 	CacheDivisor int
 	// PeakShareOverride 峰时占比覆盖；<0 表示按 billingPeakHours 自动推算
@@ -134,6 +76,7 @@ func DefaultPlanParams() PlanParams {
 		BaseUnit:             defaultPlanBaseUnit,
 		BaseUnitBalanced:     defaultPlanBaseUnitBalanced,
 		BaseUnitBalancedLite: defaultPlanBaseUnitBalancedLite,
+		BaseUnitValley:       defaultPlanBaseUnitValley,
 		TierMult1:            defaultPlanTierMult1,
 		TierMult2:            defaultPlanTierMult2,
 		TierMult4:            defaultPlanTierMult4,
@@ -182,13 +125,19 @@ func (p PlanParams) TierMultiplierMap() map[int]float64 {
 // 「均衡版在初级/中级用 lite 基准、在高级/最高用均衡基准」是一个产品决策，
 // 收在这一处：后台换算器、自定义包、商品重算、下发接口都调它。
 func (p PlanParams) BaseUnitByVersion(version string, tierMask int) float64 {
-	if version != "50" {
-		return p.BaseUnit
+	switch version {
+	case PlanVersionValley:
+		// 谷价版四档统一：谷价本身就是同一套峰谷表推出来的，
+		// 没有「初级池子小所以要少给」的问题——峰时根本用不了，
+		// 谷时并发压力也远低于高峰。
+		return p.BaseUnitValley
+	case PlanVersionBalanced:
+		if tierMask == 1 || tierMask == 2 {
+			return p.BaseUnitBalancedLite
+		}
+		return p.BaseUnitBalanced
 	}
-	if tierMask == 1 || tierMask == 2 {
-		return p.BaseUnitBalancedLite
-	}
-	return p.BaseUnitBalanced
+	return p.BaseUnit
 }
 
 // Map 参数快照转 map（字段名即后台页面与前端换算的契约）
@@ -205,6 +154,7 @@ func (p PlanParams) Map() map[string]any {
 		SettingKeyPlanBaseUnit:             p.BaseUnit,
 		SettingKeyPlanBaseUnitBalanced:     p.BaseUnitBalanced,
 		SettingKeyPlanBaseUnitBalancedLite: p.BaseUnitBalancedLite,
+		SettingKeyPlanBaseUnitValley:       p.BaseUnitValley,
 		SettingKeyPlanTierMult1:            p.TierMult1,
 		SettingKeyPlanTierMult2:            p.TierMult2,
 		SettingKeyPlanTierMult4:            p.TierMult4,

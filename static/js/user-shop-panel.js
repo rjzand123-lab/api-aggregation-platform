@@ -85,19 +85,27 @@ window.UserShopPanel = (() => {
     const t = S.TABS.find(x => x.key === curTab) || S.TABS[0];
     // 同档内按价格升序：用户决策路径是「我预算多少」，
     // 按价格排比按 id 排更贴近真实选择顺序。
-    // 排序：先按价格，同价再按版本（全峰版在前、均衡版在后）。
+    // 排序：先按价格，同价再按版本（额度从少到多：全峰版 → 均衡版 → 谷价版）。
     //
     // 2026-12-08 货架上同一价位有两个包（全峰版 / 均衡版），只按价格排序时
     // 两者的先后取决于数据库返回顺序——刷新一次可能换个顺序，用户会以为
-    // 商品在变。同价固定「量少的（全峰版）在前」既稳定，也符合直觉：
-    // 先看到标准版，再看到加量版。
+    // 商品在变。同价固定「量少的在前」既稳定，也符合直觉：
+    // 先看到标准版，再看到加量版。2026-12-11 谷价版额度最多，排最后。
     const items = (groups[t.key] || []).slice()
       .sort((a, b) => {
         const d = (+a.price_fen || 0) - (+b.price_fen || 0);
         if (d !== 0) return d;
-        const av = (Q && Q.isBalanced(a)) ? 1 : 0;
-        const bv = (Q && Q.isBalanced(b)) ? 1 : 0;
-        return av - bv;
+        const v = function (x) {
+          if (!Q) return 0;
+          // 版本序数值：全峰版 0 / 均衡版 1 / 谷价版 2（额度从少到多）。
+          // 写成一组 if 而不是嵌套三元：三版排序的语义要能一眼读出。
+          let ver = Q.versionOf ? Q.versionOf(x) : '';
+          if (!ver && Q.isBalanced) ver = Q.isBalanced(x) ? '50' : '100';
+          if (ver === '0') return 2;
+          if (ver === '50') return 1;
+          return 0;
+        };
+        return v(a) - v(b);
       });
     const body = items.length
       ? '<div class="shop-grid">' + items.map(S.cardHTML).join('') + '</div>'

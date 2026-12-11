@@ -5,20 +5,21 @@
 // 按什么价标定额度」——两者都是定价参数，但一个作用于扣减、一个作用于入库，
 // 改一个不会影响另一个。
 //
-// ## 三个基准的分工
+// ## 四个基准的分工
 //
 //	PlanBaseUnit              全峰版 0.20561：假设用户全在高峰跑（成本上限）
 //	PlanBaseUnitBalanced      均衡版 0.15416：峰谷各半，高级/最高用
 //	PlanBaseUnitBalancedLite  均衡版 0.17879：初级/中级用（只多给 15%）
+//	PlanBaseUnitValley        谷价版 0.10280：假设只在谷时跑（峰时不给用）
 //
 // ## 基准只影响入库的 token_limit
 //
 // 扣减仍按原始 token 总数累加（见 billing_tokens.go），跨模型折算仍以
-// PlanPriceHit/Miss/Out 为分母（见 planmultiplier.go）。两版的差别只在
-// 「同一个价，卡片上写多少 token」。
+// PlanPriceHit/Miss/Out 为分母（见 planmultiplier.go）。各版的差别只在
+// 「同一个价，卡片上写多少 token」与「峰时能用多少」。
+//
+// 版本判定已拆到 planversion.go（那边只回答「这是哪一版」）。
 package app
-
-import "strings"
 
 // PlanBaseUnit 包的基准单价（元/百万原始 token）
 //
@@ -103,37 +104,52 @@ const PlanBaseUnitBalanced = 0.15416
 // 于是「同样售价，初级/中级均衡版 = 全峰版 × 1.15」，可直接验证。
 const PlanBaseUnitBalancedLite = 0.17879
 
-// planVersionBalanced 商品的备注里标记「峰谷各半版」时返回 true
+// PlanBaseUnitValley 谷价版的标定基准（元/百万原始 token）
 //
-// ## 为什么用备注判断而不是加一列
+// ## 2026-12-11 新增（需求：做一个只能谷时用的额度包）
 //
-// 版本只影响「入库时 token_limit 按哪个基准算」，是一次性的标定参数，
-// 不参与任何运行时判定（扣减、发货、退款全都不看它）。为它加一列要动
-// products 表结构、后台表单、导入脚本、发货快照四处；而备注本来就存着
-// 这行包的来源说明，写进去零成本。
+// 谷价版假设用户的**全部**用量都发生在谷时，所以三档单价直接取谷价：
 //
-// 代价是备注被改掉时判据会失效——所以测试（planpricing_consistency_test.go）
-// 会按备注反算每个包的额度，改错了立刻报红，不会静默漂移。
-func planVersionBalanced(remark string) bool {
-	return strings.Contains(remark, "峰谷各半版")
-}
+//	缓存命中 0.006 × 6.6721 × 0.8 ÷ 2 = 0.01601304
+//	缓存未命中 0.30 × 6.6721 × 0.8 ÷ 2 = 0.800652
+//	输出     1.20 × 6.6721 × 0.8 ÷ 2 = 3.202608
+//
+// 按 92% / 7% / 1% 加权（与全峰版同一套画像，只换单价）：
+//
+//	0.92×0.01601304 + 0.07×0.800652 + 0.01×3.202608
+//	= 0.014732 + 0.056046 + 0.032026 = 0.102804 → 取 5 位 0.10280
+//
+// **它正好是全峰基准的一半**（0.20561 / 2 = 0.102805），这不是巧合：
+// 谷价 = 峰价 ÷ 2 是官方定价规则，加权是线性的，所以基准也减半。
+// 于是「同样的钱，谷价版给全峰版的 2 倍额度」可以直接口算验证。
+//
+// ## 前提与代价
+//
+// 前提是**用户真的只在谷时用**。所以谷价版的批次在峰时必须一分额度都
+// 不扣（见 usergrant 的 PeakCapped），否则成本按全峰走、售价按谷价卖。
+//
+// 它不满足「全部额度走官方源也不亏」（要求倍率 > 0.656，而比按量便宜
+// 要求 < 0.502，两者矛盾）。现行口径与其它 48 个包一致：只承诺
+// 「一半用量走官方不亏」，见 scripts/plan-margin-check.py。
+const PlanBaseUnitValley = 0.10280
 
 // PlanBaseUnitByVersion 按版本与档位取标定基准
 //
 // 参数：
 //
-//	version 商品版本标记（"50" = 均衡版，其余 = 全峰版）
+//	version  版本标记（"0" 谷价版 / "50" 均衡版 / 其余全峰版）
 //	tierMask 档位掩码（1 初级 / 2 中级 / 4 高级 / 8 最高）
 //
 // ## 为什么版本与档位的对应必须收在一处
 //
-// 「均衡版在初级/中级用 lite 基准、在高级/最高用 0.15416」是一个产品决策。
-// 让调用方自己 if 的话，后台换算器、商品导入脚本、发货回填三处各写一遍，
-// 迟早有一处漏掉——那时的表现是「页面按 +15% 算、实际入库按 +23%」，
-// 用户拿计算器一验就对不上，而这类偏差不会报任何错。
+// 「均衡版在初级/中级用 lite 基准、在高级/最高用 0.15416」「谷价版四档
+// 统一」都是产品决策。让调用方自己 if 的话，后台换算器、商品导入脚本、
+// 发货回填三处各写一遍，迟早有一处漏掉——那时的表现是「页面按 +15% 算、
+// 实际入库按 +23%」，用户拿计算器一验就对不上，而这类偏差不会报任何错。
+//
 // ## 2026-12-11 起从后台设置读（见 planparams.go）
 //
-// 上面三个 const 仍是**出厂默认值**，运行时的值来自管理员设置。
+// 上面几个 const 仍是**出厂默认值**，运行时的值来自管理员设置。
 // 这样「后台改基准 → 新建/重算的商品立刻按新值」不需要发版，
 // 而空设置时行为与改造前逐字相同。
 func PlanBaseUnitByVersion(version string, tierMask int) float64 {
@@ -142,43 +158,12 @@ func PlanBaseUnitByVersion(version string, tierMask int) float64 {
 
 // PlanBaseUnitForProduct 某个商品该用哪个标定基准
 //
-// PlanVersionOf 商品版本标记（"50" = 均衡版 / "100" = 全峰版）
-//
-// 供用户端下发：版本只影响标定基准，不是敏感信息，但**备注本身**是
-// 管理员内部经营信息（渠道类型、包倍率），不能整段下发。
-// 判据仍只在这一处（planVersionBalanced），前端不得自己猜。
-func PlanVersionOf(p *Product) string {
-	if p != nil && planVersionBalanced(p.Remark) {
-		return "50"
-	}
-	return "100"
-}
-
-// PlanVersionMark 备注里那句版本标记本身（"峰谷各半版" / 空串）
-//
-// 存在理由：已上线的前端（static/js/user-shop-quota.js 的 isBalanced 与
-// user-shop-card.js 的版本标签）仍按「remark 里是否含峰谷各半版」判断版本。
-// 后端不再下发整段 remark 之后，这里只回**标记本身**——前端行为不变，
-// 而渠道名、包倍率这类内部信息不再出库。
-func PlanVersionMark(p *Product) string {
-	if p != nil && planVersionBalanced(p.Remark) {
-		return "峰谷各半版"
-	}
-	return ""
-}
-
-// PlanBaseUnitForProduct 某个商品该用哪个标定基准
-//
-// 判据只看商品自己的备注（见 planVersionBalanced）。单独成函数是因为
+// 判据只看商品自己的备注（见 PlanVersionOfRemark）。单独成函数是因为
 // 测试与后台换算器都要用同一条判据——两处各写一遍时，会出现
-// 「测试按均衡版校验、后台按全峰版算」这种两边都自洽、合起来错的情况。
+// 「测试按谷价版校验、后台按全峰版算」这种两边都自洽、合起来错的情况。
 func PlanBaseUnitForProduct(p *Product) float64 {
 	if p == nil {
 		return PlanBaseUnit
 	}
-	v := ""
-	if planVersionBalanced(p.Remark) {
-		v = "50"
-	}
-	return PlanBaseUnitByVersion(v, p.TierMask)
+	return PlanBaseUnitByVersion(PlanVersionOf(p), p.TierMask)
 }

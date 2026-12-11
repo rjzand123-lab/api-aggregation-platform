@@ -79,6 +79,15 @@ type productSnapshot struct {
 	// 否则「下单分项包 → 付款前被改成历史包」会发错口径。
 	TokensHit, TokensMiss, TokensOut int64
 	ExpireDays                       int
+	// Version 商品版本标记（"0" 谷价版 / "50" 均衡版 / "100" 或空 = 全峰版）。
+	//
+	// ## 为什么版本必须进快照（2026-12-11）
+	//
+	// 发货侧（effectiveOrderProduct）**所有**订单都优先用快照重建商品——
+	// 重建出来的 Product 没有 Remark，而批次备注里的版本标记（决定峰时
+	// 约束的判据，见 usergrant.PeakMode）正是由 Remark 推导的。若不快照
+	// 版本，谷价版/均衡版买完发货后备注里没有标记，峰时约束就失效了。
+	Version string
 }
 
 // newPayOrderRowSnap 落一条 CREATED 记录，可带商品发货快照
@@ -202,6 +211,9 @@ func (a *App) PayOrderByNo(outTradeNo string) (*PayOrder, error) {
 		order.SnapTokensMiss = int64Of(row, "snap_tokens_miss")
 		order.SnapTokensOut = int64Of(row, "snap_tokens_out")
 		order.SnapExpireDays = intOf(row, "snap_expire_days")
+		// 版本列缺读（迁移未跑读到 nil）→ 空串 = 全峰版，与「旧快照无版本」
+		// 语义一致：全峰版不需要任何峰时约束，行为不变。
+		order.SnapVersion = strOf(row, "snap_version")
 	}
 	return order, nil
 }

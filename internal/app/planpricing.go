@@ -61,6 +61,12 @@ type PlanPricingBasis struct {
 	PlanBaseUnitBalanced float64
 	// PlanBaseUnitBalancedLite 均衡版·初级/中级 的基准（0.17879）
 	PlanBaseUnitBalancedLite float64
+	// PlanBaseUnitValley 谷价版基准（元/百万原始 token，0.10280）：全峰版的一半
+	//
+	// 谷价 = 峰价 ÷ 2 是官方定价规则，标定加权又是线性的，所以基准正好减半。
+	// 前提是谷价版批次峰时一分额度都不能用（见 usergrant/peak_cap.go），
+	// 否则成本按全峰走、售价按谷价卖。
+	PlanBaseUnitValley float64
 }
 
 // PlanPricing 读基准模型的挂牌费率，组装下发给前端的参数
@@ -72,7 +78,7 @@ type PlanPricingBasis struct {
 // 为什么走 priceRuleNoCache 而不是 BillingPrice：报价是低频调用，
 // 而且可能在 App 未 Init（l1 为 nil）时被调用，BillingPrice 会空指针。
 func (a *App) PlanPricing() (PlanPricingBasis, bool) {
-	// 参数走一份快照（2026-12-11 可配化）：命中率、输出占比、三档标定基准
+	// 参数走一份快照（2026-12-11 可配化）：命中率、输出占比、四档标定基准
 	// 都从后台设置读，空设置回落出厂默认值。一次读全，避免 6 次各自查缓存。
 	p := a.PlanParams()
 	b := PlanPricingBasis{
@@ -81,10 +87,14 @@ func (a *App) PlanPricing() (PlanPricingBasis, bool) {
 		CacheHit:     p.CacheHit,
 		OutputRatio:  p.OutputRatio,
 		CacheDivisor: int64(p.CacheDivisor),
-		// 三档标定基准：产品定价决策，与 price_rules（上游价）无关。
+		// 四档标定基准：产品定价决策，与 price_rules（上游价）无关。
+		//
+		// 谷价版基准 = 全峰版的一半（谷价 = 峰价 ÷ 2，加权线性）。
+		// 它成立的前提是谷价版批次峰时一分额度都不扣（usergrant/peak_cap.go）。
 		PlanBaseUnit:             p.BaseUnit,
 		PlanBaseUnitBalanced:     p.BaseUnitBalanced,
 		PlanBaseUnitBalancedLite: p.BaseUnitBalancedLite,
+		PlanBaseUnitValley:       p.BaseUnitValley,
 	}
 	pr := a.priceRuleNoCache(0, b.Model)
 	if pr == nil {
@@ -116,11 +126,13 @@ func (b PlanPricingBasis) PlanPricingMap() map[string]any {
 		"cache_hit":     b.CacheHit,
 		"output_ratio":  b.OutputRatio,
 		"cache_divisor": b.CacheDivisor,
-		// 标定基准三档（2026-12-08 两版包）：前端按商品备注选其中一个，
-		// 与后端 app.PlanBaseUnitForProduct 同源。
+		// 标定基准四档（2026-12-11 起为四版包）：前端按商品备注选其中一个，
+		// 与后端 app.PlanBaseUnitForProduct 同源。谷价版（备注含「谷价版」）
+		// 用 plan_base_unit_valley——0.10280，正好是全峰版的一半。
 		"plan_base_unit":               b.PlanBaseUnit,
 		"plan_base_unit_balanced":      b.PlanBaseUnitBalanced,
 		"plan_base_unit_balanced_lite": b.PlanBaseUnitBalancedLite,
+		"plan_base_unit_valley":        b.PlanBaseUnitValley,
 	}
 }
 

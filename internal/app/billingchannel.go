@@ -65,52 +65,6 @@ func (a *App) IsFreeUser(c *Client) bool {
 	return intOf(c.User, "level") < LevelPaid
 }
 
-// HasUsableTokenPlan 该用户当前是否有**任一可用**的 Token Plan
-//
-// 「可用」= 启用中 且 未过期 且 未用尽，与 usergrant.GrantSet.Active()
-// 的口径完全一致（直接复用它，不另写一套判定——两套判定迟早漂移）。
-//
-// 返回 false 的情形包含：从没买过、买过但全过期、买过但全用尽。
-// 三种情形对余额门是同一个答案：你现在没有包，去看余额。
-//
-// 两个调用点：余额门（billing_part3.go 的第 ③ 条放行）与通道选择。
-// 放这里而不是 billing_part3.go：它回答的是「通道」问题，而余额门
-// 只是它的一个消费者；放在门那边会让「通道」这个概念散落在两个文件。
-func (a *App) HasUsableTokenPlan(userID int) bool {
-	if userID <= 0 {
-		return false
-	}
-	// 必须用 Active() 而不是 Len()：Len 是「批次总数，含失效」
-	// （见 usergrant/grantset.go:46）。用 Len 的话，一个买过一次、
-	// 早已过期或用尽的用户会永远通过余额门 —— 等于把门彻底废掉。
-	return len(a.UserGrantSet(userID).Active(a.Now())) > 0
-}
-
-// HasPausedTokenPlan 该用户是否有「被自动暂停」的额度包（2026-12-07）
-//
-// ## 为什么单独一个判定而不是并进 HasUsableTokenPlan
-//
-// 「有可用包」与「有包但被我们停了」是两种完全不同的处境：前者放行，
-// 后者必须给出**可解释的拒绝理由**。并进一个布尔值里，用户只会看到
-// 「额度包已用完」——而他的额度其实还剩很多，那是最容易升级成客诉的
-// 一种文案。
-//
-// 只统计「暂停但未过期」的批次：已经过期的包再谈暂停没有意义，
-// 那会让一个半年前的旧包把用户永久锁在「异常使用」的提示里。
-func (a *App) HasPausedTokenPlan(userID int) bool {
-	if userID <= 0 {
-		return false
-	}
-	now := a.Now()
-	for _, g := range a.UserGrantSet(userID).Grants {
-		if g == nil || !g.Paused || !g.Enabled || g.Expired(now) {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
 // PickBillingChannel 决定本次请求走哪条通道
 //
 // ## 判定顺序（顺序本身是规则的一部分，不要重排）

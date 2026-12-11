@@ -190,6 +190,12 @@ type PayOrder struct {
 	SnapTokensMiss int64
 	SnapTokensOut  int64
 	SnapExpireDays int
+	// SnapVersion 下单时的额度包版本快照（"0" 谷价版 / "50" 均衡版 / "100" 或空 = 全峰版）。
+	//
+	// 发货侧重建的 Product 没有 Remark，而批次备注里的版本标记（峰时约束
+	// 判据，usergrant.PeakMode）由版本推导——所以版本必须随快照走，
+	// 否则所有订单发货后版本丢失，谷价版/均衡版峰时约束失效。
+	SnapVersion string
 	// ReviewState 人工复核标记（空 = 无需复核）
 	//
 	// 平台报 PAID 但本地已 CLOSED/FAILED 时置为 ReviewPaidLocalClosed：

@@ -45,23 +45,36 @@ window.PlanPricingQuota = (() => {
   /**
    * 某档位的标定基准（元/百万原始 token）
    *
-   * @param {number}  tierMask 档位掩码（1/2/4/8）
-   * @param {boolean} balanced 是否均衡版（峰谷各半标定）
+   * @param {number} tierMask 档位掩码（1/2/4/8）
+   * @param {string} version  版本标记："0" 谷价版 / "50" 均衡版 / 其余全峰版
    * @returns {number} 未下发返回 0（调用方须降级，不得猜测）
    *
    * 均衡版在初级/中级用 lite 基准（只多给 15%，免费池容量有限），
-   * 在高级/最高用标准均衡基准（多给 23%）。三档全部由后端下发，
-   * 这里只做选择，不参与任何比例换算。
+   * 在高级/最高用标准均衡基准（多给 23%）。谷价版四档统一（谷价本身
+   * 就是同一套峰谷表推出来的，没有「初级池子小所以要少给」的问题）。
+   * 全部由后端下发，这里只做选择，不参与任何比例换算。
    */
-  function planBaseUnitFor(tierMask, balanced) {
+  function planBaseUnitFor(tierMask, version) {
     const b = getBasis();
     if (!b) return 0;
-    if (!balanced) {
-      return Number.isFinite(+b.baseUnit) && +b.baseUnit > 0 ? +b.baseUnit : 0;
+    // 兼容旧的 boolean 入参（2026-12-11）：谷价版进来前签名是
+    // `balanced:boolean`，仓里仍有测试与旧调用点传 true/false。
+    // String(true) === 'true' 既不等于 '50' 也不等于 '0'，若不显式
+    // 归一，所有旧调用会被静默当成标准版——表现为「传了 true 却按
+    // 标准版算」，数值差 30%，且不报错。
+    // 归一方向：true → '50'（均衡版），false → '100'（标准版）。
+    if (version === true) version = '50';
+    else if (version === false || version == null) version = '100';
+    if (String(version) === '0') {
+      return Number.isFinite(+b.baseUnitValley) && +b.baseUnitValley > 0
+        ? +b.baseUnitValley : 0;
     }
-    const lite = +tierMask === 1 || +tierMask === 2;
-    const v = lite ? b.baseUnitBalancedLite : b.baseUnitBalanced;
-    return Number.isFinite(+v) && +v > 0 ? +v : 0;
+    if (String(version) === '50') {
+      const lite = +tierMask === 1 || +tierMask === 2;
+      const v = lite ? b.baseUnitBalancedLite : b.baseUnitBalanced;
+      return Number.isFinite(+v) && +v > 0 ? +v : 0;
+    }
+    return Number.isFinite(+b.baseUnit) && +b.baseUnit > 0 ? +b.baseUnit : 0;
   }
 
   /** 某档位的包倍率，由后端下发；未下发返回 0（调用方须降级，不得猜测） */
@@ -149,11 +162,56 @@ window.PlanPricingQuota = (() => {
     return raw / br;
   }
 
-  /** 未命中占比 = 1 - 命中 - 输出（三项互斥，不能用 1-命中） */
+  /**
+   * 未命中占比 = 1 - 命中 - 输出
+   *
+   * ## 为什么必须这样算（2026-12-06 修正）
+   *
+   * 旧写法用 (1 - hit) 当未命中，把「输出」那一份又算进了未命中里——
+   * 三项占比之和变成 100% + outRatio，成本虚高。输出占比 0.55% 时误差
+   * 只有 0.5%，看不出来；现在输出占比 1%，误差 1%，在百万级 token 上
+   * 就是 1 万个 token 的偏差，不能再忽略。
+   *
+   * 三项互斥：命中 + 未命中 + 输出 = 100%。
+   */
   function missShare(basis) {
     if (!basis) return 0;
     const m = 1 - basis.hit - basis.outRatio;
     return m > 0 ? m : 0;
+  }
+
+  /**
+   * 每百万原始 token 的成本（元）；basis/price 未就绪返回 0
+   *
+   * 2026-12-11 从 plan-pricing.js 移来（那边 254 行超死线）。本文件
+   * 不持有状态，纯函数显式传 basis/price（都由 plan-pricing.js 的
+   * setBasis 构造）：三个公式必须按**同一份** basis 解释，参数显式化
+   * 是为了让「既然只读一份快照」这件事一眼可见。
+   */
+  function costPerMillionRaw(basis, price) {
+    if (!price || !basis) return 0;
+    return missShare(basis) * price.input
+      + basis.hit * price.cache
+      + basis.outRatio * price.output;
+  }
+
+  /**
+   * 每 1 个原始 token 折成多少额度 token
+   *
+   * 2026-12-07 定稿后 cacheDiv = 1，所以它恒等于 1（三项占比之和）。
+   * 保留这条式子而不是直接 return 1：前端与后端用同一个 cache_divisor
+   * 契约，将来若再引入折算，改的是下发值而不是公式。
+   */
+  function billingRatio(basis) {
+    if (!basis) return 0;
+    return missShare(basis) + basis.outRatio + basis.hit / basis.cacheDiv;
+  }
+
+  /** 按量付费折合「每百万 token」多少钱（元，峰谷加权）；未就绪返回 0 */
+  function paygPerMillionBilling(basis, price) {
+    const br = billingRatio(basis);
+    if (br <= 0) return 0;
+    return costPerMillionRaw(basis, price) / br;
   }
 
   return {
@@ -165,6 +223,9 @@ window.PlanPricingQuota = (() => {
     priceForTokens: priceForTokens,
     analyze: analyze,
     paygPerMillionPeak: paygPerMillionPeak,
-    missShare: missShare
+    missShare: missShare,
+    costPerMillionRaw: costPerMillionRaw,
+    billingRatio: billingRatio,
+    paygPerMillionBilling: paygPerMillionBilling
   };
 })();

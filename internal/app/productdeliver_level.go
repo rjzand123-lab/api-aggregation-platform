@@ -36,11 +36,32 @@ func (a *App) grantExpireAt(days int) string {
 // 商品 id 为 0 时说明这是**自定义额度包**（没有商品行，见 plan_custom_order.go）。
 // 此时不能写「购买商品#0」——退款对账要靠「购买商品#<id>」回查商品，
 // 而 #0 会让回填逻辑把这类批次误当成「认不出商品」的脏数据。
+//
+// ## 版本标记必须写进批次备注（2026-12-11 修复存量缺陷）
+//
+// 扣减侧的峰时约束（usergrant 的 PeakMode / PeakCapped）读的是**批次备注**。
+// 此前这里只写「订单 X 购买商品#N「商品名」」，从不写版本标记 → 均衡版
+// 的「峰时最多用一半」在线上从未生效过（实测 user_extra_grant_batches
+// 里 0 条含标记）。现在把版本标记拼进备注，判据才有数据可读。
+//
+// 同一批次可能被退款回填/重放逻辑重建（见 grantbatch 相关），它们复用的
+// 也是本函数，所以收敛在一处即可保证全链路一致。
 func (a *App) grantRemarkOf(order *PayOrder, p *Product) string {
+	base := "订单 " + order.OutTradeNo
 	if p.ID <= 0 {
-		return TruncRunes("订单 "+order.OutTradeNo+" 自定义额度包「"+p.Name+"」", 200)
+		base += " 自定义额度包「" + p.Name + "」"
+	} else {
+		base += " 购买商品#" + Itoa(p.ID) + "「" + p.Name + "」"
 	}
-	return TruncRunes("订单 "+order.OutTradeNo+" 购买商品#"+Itoa(p.ID)+"「"+p.Name+"」", 200)
+	// 版本标记放在商品名之后、截断必须保住它：TruncRunes 从头部截，
+	// 标记放尾部会被截掉，判据就失效了。所以先按「预留标记长度」截主体，
+	// 再拼标记，保证标记永远在 200 字内。
+	mark := PlanVersionMark(p)
+	if mark == "" {
+		return TruncRunes(base, 200)
+	}
+	const headRoom = 24 // “·谷价版” ≤ 5 字 + 1 分隔符，24 字足够把「订单号+商品名」留全
+	return TruncRunes(base, 200-headRoom) + "·" + mark
 }
 
 // creditOrderToBalance 把订单金额全额充进余额（分 → 元）

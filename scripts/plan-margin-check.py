@@ -92,15 +92,26 @@ O_PROMISE = weighted(OFF_PEAK, PROMISE)
 
 
 def cost_unit(kind):
-    """每百万 token 官方成本。全峰按峰价；均衡按峰谷各半。"""
+    """每百万 token 官方成本（按各版本的时段假设）。
+
+    全峰版 → 全峰价（它本来就在峰时用）
+    均衡版 → 峰谷各半（峰时上限 q/2，其余只能在谷时）
+    谷价版 → 全谷价（峰时完全不能扣额度，用量必然全在谷时）
+    """
+    if kind == 'val':
+        return weighted(OFF_OFF, PROMISE)
     if kind == '100':
         return O_PROMISE
     return (O_PROMISE + weighted(OFF_OFF, PROMISE)) / 2
 
 
 def load_packs(price_filter=None):
+    # 版本判定必须三态且谷价版优先（与 app.PlanVersionOfRemark 同序）：
+    # 若只判均衡/全峰，谷价商品会被当成全峰版，成本按峰价高估一倍，
+    # 于是「谷价版比按量省」的结论变成假的。
     sql = ("SELECT id,name,price_fen,token_limit,tier_mask,"
-           "CASE WHEN remark LIKE '%峰谷各半版%' THEN 'bal' ELSE '100' END "
+           "CASE WHEN remark LIKE '%谷价版%' THEN 'val' "
+           "WHEN remark LIKE '%峰谷各半版%' THEN 'bal' ELSE '100' END "
            "FROM products WHERE kind='quota' AND enabled=1 AND price_fen>0")
     if price_filter:
         sql += " AND price_fen=%d" % int(round(price_filter * 100))
@@ -137,7 +148,12 @@ def check_pack(pack):
     # 均衡版的「同口径」是峰谷各半：套餐按这个基准给额度，按量与官方
     # 也必须用 (峰价 + 谷价) / 2。此前这里漏了切换，把均衡版按量量
     # 按全峰计算，导致 q_payg 被低估、套餐优势被虚增。
-    if pack['kind'] == '100':
+    # 谷价版：两侧都取全谷价（买包按谷价标定，不买包同用法也走谷价计费），
+    # 这样「省多少」才是真的；拿峰谷各半比会把按量侧抬高、优势虚增。
+    if pack['kind'] == 'val':
+        payg_cmp = weighted(OFF_OFF, CMP) * D('0.8')
+        official_cmp = weighted(OFF_OFF, CMP)
+    elif pack['kind'] == '100':
         payg_cmp, official_cmp = PAYG_CMP, O_CMP
     else:
         payg_cmp = (PAYG_CMP + O_CMP * D('0.8') / 2) / 2
@@ -156,7 +172,12 @@ def check_pack(pack):
     # 约束2：一半 q 走官方（承诺线成本）。按最保守情形：这一半全部
     # 发生在高峰。均衡版的峰时上限正好是 q/2，因此这种情形物理上可达，
     # 不能用峰谷各半价把它低估。
-    z1 = (q / 2 / D('1e6')) * O_PROMISE
+    #
+    # 谷价版不适用「这一半全在峰时」这个最保守情形：它在峰时一分额度都
+    # 不能扣（usergrant.PeakNone），所以「一半走官方」那一半也只能在谷时，
+    # 按谷价成本算才是可达的上界。
+    z1 = (q / 2 / D('1e6')) * (weighted(OFF_OFF, PROMISE)
+                               if pack['kind'] == 'val' else O_PROMISE)
     c2 = z1 < A
 
     # 约束3：全部 q 走官方。全峰版全部按峰价；均衡版最多 q/2 在峰时，
@@ -166,7 +187,7 @@ def check_pack(pack):
 
     return dict(
         id=pack['id'], name=pack['name'], tier=TIER.get(pack['mask'], '?'),
-        kind='100%高峰' if pack['kind'] == '100' else '均衡版',
+        kind={'val': '谷价版', 'bal': '均衡版'}.get(pack['kind'], '100%高峰'),
         A=str(A), q=int(q),
         q_payg=int(q_payg.to_integral_value(rounding=ROUND_HALF_UP)),
         q_payg_cross=int(q_payg_cross.to_integral_value(rounding=ROUND_HALF_UP)),

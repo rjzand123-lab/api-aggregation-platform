@@ -31,19 +31,28 @@ window.ShopCompareCalc = (() => {
    * @param {object} p 后端 ComparePriceSet
    * @param {number} hit 命中占全部 token 的比例（0~1）
    * @param {number} out 输出占全部 token 的比例（0~1）
-   * @param {boolean} balanced 峰谷是否各半
+   * @param {string} version "0" 谷价版（全谷价）/ "50" 均衡版（峰谷各半）/ 其余全峰
    */
-  function weightedUnitPrice(p, hit, out, balanced) {
+  function weightedUnitPrice(p, hit, out, version) {
     if (!p) return 0;
     const miss = Math.max(0, 1 - hit - out);
     let input = +p.peak_input || 0;
     let cached = +p.peak_cached || 0;
     let output = +p.peak_output || 0;
     // 没配谷价的模型，峰谷同价；不能把缺失的 0 当成「谷时免费」。
-    if (balanced && p.has_offpeak) {
-      input = (input + (+p.off_input || 0)) / 2;
-      cached = (cached + (+p.off_cached || 0)) / 2;
-      output = (output + (+p.off_output || 0)) / 2;
+    if (p.has_offpeak) {
+      if (version === '0') {
+        // 谷价版：整个包只能在谷时用，比价必须按**全谷价**口径，
+        // 不能按峰谷各半——那会把谷价版成本低估一半，用户看到的
+        // 「买包划算」是假的。
+        input = +p.off_input || 0;
+        cached = +p.off_cached || 0;
+        output = +p.off_output || 0;
+      } else if (version === '50') {
+        input = (input + (+p.off_input || 0)) / 2;
+        cached = (cached + (+p.off_cached || 0)) / 2;
+        output = (output + (+p.off_output || 0)) / 2;
+      }
     }
     const cross = +p.cross_factor > 0 ? +p.cross_factor : 1;
     return cross * (hit * cached + miss * input + out * output);
@@ -74,9 +83,9 @@ window.ShopCompareCalc = (() => {
     const qPack = +product.token_limit || 0;
     if (!(yuan > 0) || !(qPack > 0)) return { error: '商品价格或额度缺失，无法对比。' };
 
-    const balanced = c.version === '50';
-    const paygUnit = weightedUnitPrice(c.payg, hit, out, balanced);
-    const officialUnit = weightedUnitPrice(c.official, hit, out, balanced);
+    const version = c.version === '50' ? '50' : (c.version === '0' ? '0' : '100');
+    const paygUnit = weightedUnitPrice(c.payg, hit, out, version);
+    const officialUnit = weightedUnitPrice(c.official, hit, out, version);
     if (!(paygUnit > 0) || !(officialUnit > 0)) return { error: '按量或官方价格为 0，无法对比。' };
 
     const qPayg = yuan / paygUnit * 1e6;
@@ -87,9 +96,11 @@ window.ShopCompareCalc = (() => {
     const packUnit = yuan / (qPack / 1e6);
     return {
       yuan, qPack, qPayg, qOfficial, paygUnit, officialUnit, packUnit,
-      hit, out, miss, balanced, yourFactor, yourPaygUnit, qYourPayg,
-      // 均衡包高峰用量上限 = 总量 50%；全峰包不适用。
-      peakCap: balanced ? qPack / 2 : null,
+      hit, out, miss, balanced: version === '50', valley: version === '0',
+      yourFactor, yourPaygUnit, qYourPayg,
+      // 峰时可用上限：均衡包 = 总量 50%；谷价包 = 0（峰时完全不能用）；
+      // 全峰包不适用。
+      peakCap: version === '50' ? qPack / 2 : (version === '0' ? 0 : null),
       packGtPayg: qPack > qPayg,
       paygGtOfficial: qPayg > qOfficial,
       packGtOfficial: qPack > qOfficial,

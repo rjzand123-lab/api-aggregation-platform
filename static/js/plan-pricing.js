@@ -1,9 +1,17 @@
 /* ============================================================
    额度包定价换算器（plan-pricing.js）
 
-   ## 豁免：239 行（200 目标线之上，240 死线之下）。原因：本文件是「按后端下发基准价做按量成本折算」这一条公式链，setBasis 注入基准、ready/currentBasis/avgPrice 读同一份状态、missShare/costPerMillionRaw/billingRatio/paygPerMillionBilling 四个公式必须按同一份 basis 解释；拆开就要把 basis、price、PEAK_SHARE_FALLBACK 三个私有状态与「命中+未命中+输出=100%」的口径一起当参数传，反而看不出它们算的是同一件事。额度标定（售价↔token）此前已拆到 plan-pricing-quota.js，那次拆走的正是可独立成篇的第二个业务。
-   已确认无重复代码：check-duplicates.sh 对本文件报的两条均非真重复——`blend` 是测试为独立验算按同式重写（刻意不调实现），`analyze` 是转发到 quota 模块的一行壳，实现都只有一份。
-   已确认职责单一、无法再按子流程拆：剩下的每个函数都是同一条公式链上的一步，单独拆出去没有第二个调用点，只会多一层跳转。
+   ## 为什么一直拆（2026-12-11 从 254 行回到 229 行）
+
+   本文件曾因加入谷价基准超 240 死线（254 行）。按职责再拆一轮：
+   标定换算（售价↔token）与四个按量成本公式（missShare /
+   costPerMillionRaw / billingRatio / paygPerMillionBilling）全部移进
+   plan-pricing-quota.js——本文件只剩「状态 + 一句转发」。
+   纯公式显式传 basis/price，不持有状态；本文件保留同名转发，
+   外部调用方与 HTML 加载顺序零改动。
+   已确认无重复代码：check-duplicates.sh 对本文件报的两条均非真重复——
+   `blend` 是测试为独立验算按同式重写（刻意不调实现），
+   `analyze` 是转发到 quota 模块的一行壳，实现都只有一份。
 
    后台建额度包时用：填售价 → 自动算出该给多少 token（或反过来）。
 
@@ -130,6 +138,10 @@ window.PlanPricing = (() => {
         ? +b.plan_base_unit_balanced : 0,
       baseUnitBalancedLite: Number.isFinite(+b.plan_base_unit_balanced_lite) && +b.plan_base_unit_balanced_lite > 0
         ? +b.plan_base_unit_balanced_lite : 0,
+      // 谷价版的基准（2026-12-11）：谷价 = 峰价一半，所以它正好是全峰版
+      // 的一半，同价给约 2 倍额度；但该包高峰时段不能用。
+      baseUnitValley: Number.isFinite(+b.plan_base_unit_valley) && +b.plan_base_unit_valley > 0
+        ? +b.plan_base_unit_valley : 0,
       tierMult: b.tier_multiplier && typeof b.tier_multiplier === 'object'
         ? b.tier_multiplier : null,
     };
@@ -152,49 +164,19 @@ window.PlanPricing = (() => {
   /** 峰谷加权后的代表价（元/百万原始 token）；未就绪返回 null */
   function avgPrice() { return price; }
 
-  /**
-   * 未命中占比 = 1 - 命中 - 输出
-   *
-   * ## 为什么必须这样算（2026-12-06 修正）
-   *
-   * 旧写法用 (1 - hit) 当未命中，把「输出」那一份又算进了未命中里——
-   * 三项占比之和变成 100% + outRatio，成本虚高。输出占比 0.55% 时误差
-   * 只有 0.5%，看不出来；现在输出占比 1%，误差 1%，在百万级 token 上
-   * 就是 1 万个 token 的偏差，不能再忽略。
-   *
-   * 三项互斥：命中 + 未命中 + 输出 = 100%。
-   */
-  function missShare() {
-    if (!basis) return 0;
-    const m = 1 - basis.hit - basis.outRatio;
-    return m > 0 ? m : 0;
-  }
-
-  /** 每百万原始 token 的成本（元）；未就绪返回 0 */
+  /** 每百万原始 token 的成本（元）；实现在 quota 模块（纯函数，显式传 basis/price） */
   function costPerMillionRaw() {
-    if (!price || !basis) return 0;
-    return missShare() * price.input
-      + basis.hit * price.cache
-      + basis.outRatio * price.output;
+    return quota().costPerMillionRaw(basis, price);
   }
 
-  /**
-   * 每 1 个原始 token 折成多少额度 token
-   *
-   * 2026-12-07 定稿后 cacheDiv = 1，所以它恒等于 1（三项占比之和）。
-   * 保留这条式子而不是直接 return 1：前端与后端用同一个 cache_divisor
-   * 契约，将来若再引入折算，改的是下发值而不是公式。
-   */
+  /** 每 1 个原始 token 折成多少额度 token；实现在 quota 模块 */
   function billingRatio() {
-    if (!basis) return 0;
-    return missShare() + basis.outRatio + basis.hit / basis.cacheDiv;
+    return quota().billingRatio(basis);
   }
 
-  /** 按量付费折合「每百万 token」多少钱（元，峰谷加权）；未就绪返回 0 */
+  /** 按量付费折合「每百万 token」多少钱（元，峰谷加权）；实现在 quota 模块 */
   function paygPerMillionBilling() {
-    const br = billingRatio();
-    if (br <= 0) return 0;
-    return costPerMillionRaw() / br;
+    return quota().paygPerMillionBilling(basis, price);
   }
 
   /** 按量付费折合「每百万 token」多少钱（**全峰价**）；实现见 plan-pricing-quota.js */
@@ -202,12 +184,16 @@ window.PlanPricing = (() => {
     return quota().paygPerMillionPeak(basis);
   }
 
-  // 额度标定（售价 ↔ token）实现在 plan-pricing-quota.js：本文件只做
-  // 按量成本折算，加入标定后超 240 行死线。保留同名转发不改调用方。
+  // 全部分解函数实现在 plan-pricing-quota.js：本文件只留「状态 + 转发」。
+  // 按量公式与额度标定都要用同一份 basis/price（见 setBasis），
+  // 所以 quota 模块做成「注入 getter」而不是自己存一份——两处各存一份
+  // 必然出现「plan-pricing 已更新、quota 还是旧的」的半更新状态。
   /** 额度模块未加载时的降级实现：一律返回 0，调用方显示「换算依据未加载」 */
   const NO_QUOTA = {
     tokensForPrice: () => 0, priceForTokens: () => 0,
     planBaseUnit: () => 0, tierMultiplier: () => 0, paygPerMillionPeak: () => 0,
+    costPerMillionRaw: () => 0, billingRatio: () => 0,
+    paygPerMillionBilling: () => 0,
     analyze: () => ({ ratio: 0, perMillion: 0, paygPerMillion: 0, ready: false })
   };
   let quotaMod = null;
@@ -221,8 +207,8 @@ window.PlanPricing = (() => {
   const tokensForPrice = (p, m) => quota().tokensForPrice(p, m);
   const priceForTokens = (t, m) => quota().priceForTokens(t, m);
   const planBaseUnit = () => quota().planBaseUnit();
-  /** 按档位与版本取标定基准（2026-12-08 两版包） */
-  const planBaseUnitFor = (mask, balanced) => quota().planBaseUnitFor(mask, balanced);
+  /** 按档位与版本取标定基准（version："0" 谷价 / "50" 均衡 / 其余全峰） */
+  const planBaseUnitFor = (mask, version) => quota().planBaseUnitFor(mask, version);
   const tierMultiplier = (m) => quota().tierMultiplier(m);
 
   /** 售价 + token 相当于按量付费的多少（实现在 quota 模块，语义见那边） */

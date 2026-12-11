@@ -8,10 +8,36 @@
 // ## 时间口径
 //
 //	全峰包：套餐、本站按量、官方三方都按高峰价；
-//	均衡包：三方都按「高峰 50% + 谷价 50%」。
+//	均衡包：三方都按「高峰 50% + 谷价 50%」；
+//	谷价包：三方都按全谷价（谷价版只能用谷时，见 userproducts.go 的按版本比价说明）。
 //
-// 对比页不是实际账单模拟器：均衡包用户若峰时用得少，谷时占比会更高，
-// 页面必须写明这是「峰谷各半」的假设，不能声称是其真实账单。
+// 对比页不是实际账单模拟器：均衡包用户若峰时用得少，谷时占比会更高；
+// 谷价包用户则**只能**在谷时用。页面必须写明这是「峰谷各半」或「全谷时」
+// 的假设，不能声称是其真实账单。
+//
+// ## 谷价版的比价口径为什么必须是「全谷价」而不是「峰谷各半」（重要）
+//
+// 对比的双方是「买谷价版」与「不买包、同样用法走按量」。用户的用法是
+// 固定的：他接受的主要是能在谷时跑的活（否则他不会考虑谷价版，也享受
+// 不到它的便宜）。同一种用法下：
+//
+//	买包   → 额度按谷价标定（谷价 = 峰价 ÷ 2，所以同价给全峰版 2 倍）
+//	不买包 → 按量付费在谷时本来就按谷价计费
+//
+// 两边用同一套谷价，「省多少」才是真实可比的。若拿「峰谷各半」去比，
+// 按量侧会被峰价那一半拉高——多算了用户根本不承担的峰时成本，省 x%
+// 就虚高了；若拿「全峰价」去比则更离谱，等于给用户编造了一个他完全不
+// 能采纳的贵方案。
+//
+// 与均衡版的本质区别：均衡版那半「峰」是**假设用户会用掉**的（他能
+// 在峰时用，只是被限制用量，所以按量侧按「峰谷各半」估他一半的用量）；
+// 谷价版那半「峰」是**他根本用不了**的（峰时一分额度都扣不了，见
+// usergrant 的 PeakCapped）。把谷价包按峰谷各半估，等于给不存在的峰时
+// 用量计费，虚高的还是按量侧——省 x% 只会在纸面上更好看，而用户一旦
+// 按「省 x%」的假设把活挪到峰时试跑，立刻撞上额度扣不动。
+//
+// 因此口径必须由**包的可用时段**决定（UnitAt 的 version 参数），不能由
+// 用户真实账单决定——账单是未知数，包能用什么时候是发行时已定的。
 package app
 
 // OfficialReferenceModel 官方参考价对应的模型。
@@ -99,16 +125,28 @@ func (a *App) PaygComparePriceSet(productTier, userTier int) (ComparePriceSet, b
 // UnitAt 给定命中/输出占比与版本，返回按量每百万 token 的价格。
 //
 // hit/out 都是占全部 token 的比例，miss = 1-hit-out，三者互斥。
-// balanced=true 时峰谷各半；若该模型没有谷价，峰谷字段相同，结果自然
-// 仍是全天同价，不需要单独分支。
-func (p ComparePriceSet) UnitAt(hit, out float64, balanced bool) float64 {
+// version 是 PlanVersionOf 的返回值：
+//
+//	"100" 全峰版 → 全部按高峰价
+//	"50"  均衡版 → 峰谷各半（峰价与谷价取平均）
+//	"0"   谷价版 → 全部按谷价
+//
+// 峰谷取哪一档由**包的可用时段**决定，不取决于真实账单：
+// 比如谷价包在高峰一分额度都不能用，它的可比对象（不买包走按量）
+// 就必须假设「同样的用法全部发生在谷时」，否则两种口径比的不是
+// 同一种用量模式（详见 userproducts.go 的按版本比价注释）。
+// 若该模型没有配谷价，峰谷字段相同，结果自然仍是全天同价。
+func (p ComparePriceSet) UnitAt(hit, out float64, version string) float64 {
 	miss := 1 - hit - out
 	if miss < 0 {
 		miss = 0
 	}
 	peakInput, peakCached, peakOutput := p.PeakInput, p.PeakCached, p.PeakOutput
 	offInput, offCached, offOutput := p.OffInput, p.OffCached, p.OffOutput
-	if balanced {
+	switch version {
+	case PlanVersionValley:
+		peakInput, peakCached, peakOutput = offInput, offCached, offOutput
+	case PlanVersionBalanced:
 		peakInput = (peakInput + offInput) / 2
 		peakCached = (peakCached + offCached) / 2
 		peakOutput = (peakOutput + offOutput) / 2

@@ -54,19 +54,24 @@ window.UserShopCard = (() => {
   }
 
   /**
-   * 商品版本标签（2026-12-08 新增「均衡版」）
+   * 商品版本标签（2026-12-08 新增「均衡版」，2026-12-11 新增「谷价版」）
    *
-   * 同一价位现在有两个包：标准版（全峰标定）与均衡版（峰谷各半标定）。
-   * 两者只有额度不同，价格一样——不标版本，用户看到「同名同价不同量」
-   * 只会认为其中一个是错的。
+   * 同一价位现在有三个包：标准版（全峰标定）、均衡版（峰谷各半标定）与
+   * 谷价版（全谷价标定）。价格相同、额度不同——不标版本，用户看到
+   * 「同名同价不同量」只会认为其中一个是错的。
    *
    * 判据用备注（导入时写入的版本事实），不用商品名：名字是管理员可改的
    * 展示文案，改一次标签就失效。
    */
   function versionTag(p) {
-    return Q.isBalanced(p)
-      ? '<span class="shop-ver">均衡版 · 额度更多</span>'
-      : '';
+    if (!p) return '';
+    if (Q.isValley(p)) {
+      return '<span class="shop-ver shop-ver-valley">谷价版 · 额度更多 · 仅谷时可用</span>';
+    }
+    if (Q.isBalanced(p)) {
+      return '<span class="shop-ver">均衡版 · 额度更多</span>';
+    }
+    return '';
   }
 
   /**
@@ -124,7 +129,8 @@ window.UserShopCard = (() => {
         + (+p.payg_unit_price > 0 ? (+p.payg_unit_price).toFixed(4) : '—')
         + '/百万</span>'
         + '<span class="shop-row-sub"> · 97%命中/0.5%输出'
-        + (Q.isBalanced(p) ? '/峰谷各半' : '/全峰') + '</span>'));
+        + (Q.isValley(p) ? '/谷价'
+          : Q.isBalanced(p) ? '/峰谷各半' : '/全峰') + '</span>'));
     }
 
     // ③ 用完之后：这是买之前最该知道的一件事，原来完全没写

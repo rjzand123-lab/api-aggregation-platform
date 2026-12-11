@@ -57,7 +57,10 @@ func (a *App) MigratePlanBaseUnitV4() (bool, int64, error) {
 		if !ok || fen <= 0 || tok <= 0 {
 			continue
 		}
-		base := PlanBaseUnitByVersion(versionOfRemark(strOf(row, "remark")), mask)
+		// 版本判定用统一出口 PlanVersionOfRemark（谷价版优先 → 均衡版 → 全峰版，
+		// 理由见 migrate_planbase_v3.go 的注释）：三版商品都要按各自的基准重算，
+		// 本地另写判据会在加版本时漏掉。
+		base := PlanBaseUnitByVersion(PlanVersionOfRemark(strOf(row, "remark")), mask)
 		if base <= 0 {
 			continue
 		}

@@ -59,7 +59,12 @@ func (a *App) RecalcPlanProducts() (changed int64, skipped int64, err error) {
 			skipped++
 			continue
 		}
-		base := p.BaseUnitByVersion(versionOfRemark(strOf(row, "remark")), mask)
+		// 判版本走 PlanVersionOfRemark：谷价版（备注含「谷价版」）会被认出来、
+		// 用谷价基准重算。之前这里复用的是 v3 迁移里的本地 versionOfRemark，
+		// 它只认均衡/全峰两版——谷价商品会被按全峰基准算，等于同一个价
+		// 给回一半额度，且不报错。与迁移、发货、下发共用统一判据后，
+		// 重算结果才可能和用户端展示对得上。
+		base := p.BaseUnitByVersion(PlanVersionOfRemark(strOf(row, "remark")), mask)
 		if base <= 0 || m <= 0 {
 			skipped++
 			continue

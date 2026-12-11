@@ -4,6 +4,8 @@
 // 通用数字工具（floatOf / roundTo 等）已拆到 numberutil.go。
 package app
 
+import "aiapigo/internal/app/usergrant"
+
 // BillingGate 请求前余额门。返回 nil 放行，否则返回错误描述。
 //
 // 三道判定**必须互相独立**（2026-11-29 修复，2026-12-05 方案 A 定稿）：
@@ -103,6 +105,21 @@ func (a *App) BillingGate(c *Client) *GateError {
 	}
 	// 手动「只用额度包」：没有可用包就直接拒绝，且必须说清楚
 	if channel == ChannelTokenPlan && c.BillingMode == BillingModePlan && !a.HasUsableTokenPlan(*c.UserID) {
+		// 峰时 + 只有谷价版包：包还在、只是时段不对。拒绝理由必须
+		// 说清楚，不能让他以为「包用完了」——那会诱发重复购买。
+		//
+		// HasUsableTokenPlan 已经把谷价包从可用集合里剔掉了（见
+		// billingchannel.go 的 hasUsablePackageAt），所以走到这里是
+		// 「没有时段可用的包」；再据「有没有有效谷价包」区分两种原因。
+		if a.BillingIsPeak(nil) && a.hasValleyPackageActive(*c.UserID) {
+			return &GateError{
+				Code: 403,
+				Type: "valley_peak_only",
+				Message: "你的额度包是谷价版，只能在谷时使用（高峰时段：工作日 9:00–12:00、" +
+					"14:00–18:00；周末与法定节假日全天为谷时）。请等到谷时再调用，" +
+					"或在密钥设置里把计费方式切换为「自动」或「按量付费」。",
+			}
+		}
 		return &GateError{
 			Code: 402,
 			Type: "grant_exhausted_stopped",
@@ -161,6 +178,27 @@ type GateError struct {
 	Code    int
 	Type    string
 	Message string
+}
+
+// hasValleyPackageActive 该用户是否有**未过期**的谷价版批次（含已暂停）
+//
+// 只用于余额门区分「谷价包在峰时不可用」与「包真用完了」两种拒绝原因。
+// 用未过滤 Active() 的原始批次：暂停的谷价包即使不参与扣减，也说明
+// 「用户确实持有谷价包」，拒绝文案就该指向时段而不是「包已用完」。
+func (a *App) hasValleyPackageActive(userID int) bool {
+	if userID <= 0 {
+		return false
+	}
+	now := a.Now()
+	for _, g := range a.UserGrantSet(userID).Grants {
+		if g == nil || !g.Enabled || g.Expired(now) {
+			continue
+		}
+		if g.PeakMode() == usergrant.PeakNone {
+			return true
+		}
+	}
+	return false
 }
 
 func floatOf(m map[string]any, key string) float64 {

@@ -77,6 +77,13 @@ func (s *Server) annotateExtraGrant(w http.ResponseWriter, c *app.Client, src ma
 		} else {
 			w.Header().Set("X-Extra-Grant-Remain", "-1")
 		}
+		// 谷价版在高峰时段不可用、本次没走包（走了余额或拒绝）时，必须
+		// 明确告诉用户原因——否则他白天调用失败或扣了余额，只会以为是
+		// 额度包坏了。判据与扣减侧同源（BillingIsPeak + 是否持有谷价包）。
+		if agg != nil && s.App.BillingIsPeak(nil) && s.App.HasUsableValleyOnly(*c.UserID, now) {
+			notice = "谷价版额度包在高峰时段不可用，本次调用已按量计费（从余额扣除）；请谷时再使用额度包"
+			status = "valley_peak"
+		}
 		// 有批次即将到期时也提醒：这是多批次后新增的信息，
 		// 用户需要知道「哪一份先失效」才不会觉得额度凭空变少
 		if earliest := gs.EarliestExpire(now); earliest != "" && notice == "" {

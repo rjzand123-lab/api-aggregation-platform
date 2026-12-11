@@ -121,6 +121,22 @@ TIER_FACTORS = {1: 1.0, 2: 1.3, 4: 1.6, 8: 2.0}
 # 与 internal/app/planbaseunit.go 的 PlanBaseUnitBalancedLite 逐字一致。
 BASE_50_LITE = round(BASE_100 / 1.15, 5)
 
+# 谷价版基准（2026-12-11）：三项全部按谷价加权。
+#
+# 为什么正好是 BASE_100 的一半：谷价三档单价恰好是峰价的一半
+# （0.01601304 = 0.03202608/2，0.800652 = 1.601304/2，3.202608 = 6.405216/2），
+# 成色不变，加权后自然减半。取 5 位小数与 internal/app/planbaseunit.go 的
+# PlanBaseUnitValley = 0.10280 逐字一致。
+# 谷价版在高峰时段**完全不能扣额度**（见 usergrant.PeakNone），
+# 所以这个基准的成本假设是「全部用量都在谷时」。
+#
+# 注意：这里必须从 PLAN_* 取一半，不能用上面的 OFF_* 常量——后者只保留
+# 4 位小数（0.0160/0.80/3.20），加权后得 0.10272，与后端 0.10280 差
+# 0.08%，脚本算的额度会与库里入库值对不上（对账时白查一轮）。
+BASE_0 = round(
+    (PLAN_HIT / 2) * MIX_HIT + (PLAN_MISS / 2) * MIX_MISS
+    + (PLAN_OUT / 2) * MIX_OUT, 5)
+
 # 版本 → (名称后缀, 备注前缀)
 #
 # 后缀进商品名（货架上两版并列，用户一眼看到同名不同量），
@@ -129,11 +145,20 @@ BASE_50_LITE = round(BASE_100 / 1.15, 5)
 VERSIONS = {
     "100": ("", "全峰版"),
     "50": ("·均衡版", "峰谷各半版"),
+    # 谷价版：备注标记「谷价版」是扣减侧峰时约束的判据（见 usergrant.PeakMode），
+    # 商品名后缀必须带「仅谷时可用」，否则用户买了才发现白天用不了。
+    "0": ("·谷价版", "谷价版"),
 }
 
 
 def base_of(version, tier_mask):
-    """按版本与档位取标定基准（与 app.PlanBaseUnitByVersion 逐字一致）。"""
+    """按版本与档位取标定基准（与 app.PlanBaseUnitByVersion 逐字一致）。
+
+    谷价版四档同一个基准（不区分 lite）：它的成本假设是「全部在谷时」，
+    与「免费号池扛不住并发」那条 lite 理由无关。
+    """
+    if version == "0":
+        return BASE_0
     if version != "50":
         return BASE_100
     if tier_mask in (1, 2):
@@ -177,11 +202,11 @@ def main():
     ap = argparse.ArgumentParser(description="Token Plan 包额度计算器")
     ap.add_argument("--csv", action="store_true", help="输出商品导入 CSV")
     ap.add_argument("--price", type=float, action="append", help="只算指定价位（可多次）")
-    ap.add_argument("--version", choices=["100", "50", "both"], default="100",
+    ap.add_argument("--version", choices=["100", "50", "0", "both"], default="100",
                     help="100=全峰版（默认），50=峰谷各半版，both=两版一起")
     args = ap.parse_args()
     prices = args.price or PRICES
-    versions = ["100", "50"] if args.version == "both" else [args.version]
+    versions = ["100", "50", "0"] if args.version == "both" else [args.version]
 
     if args.csv:
         print("name,tier_mask,mult,price_yuan,price_fen,unit_yuan_per_m,"

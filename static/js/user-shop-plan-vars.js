@@ -61,20 +61,21 @@ window.ShopPlanVars = (() => {
   /**
    * 该商品的标定基准 B（元/百万 token）
    *
-   * 三个取值全部由后端下发（?route=plan_pricing 的 plan_base_unit*），
+   * 四个取值全部由后端下发（?route=plan_pricing 的 plan_base_unit*），
    * 与 app.PlanBaseUnitByVersion 同源：
    *
    *   全峰版            0.20561
    *   均衡版·初级/中级   0.17879（只多给 15%，免费池容量有限）
    *   均衡版·高级/最高   0.15416（多给约 33%）
+   *   谷价版            0.10280（全峰版的一半，四档统一；高峰不能用）
    *
    * 前端不做任何比例换算：按比例反推的数值后端一调价就会悄悄错，
    * 而错的表现是「页面写的 B 与卡片上的额度对不上」。
    */
   function baseUnitOf(p, mask) {
-    const bal = window.ShopQuota && window.ShopQuota.isBalanced
-      ? window.ShopQuota.isBalanced(p) : false;
-    return P.planBaseUnitFor ? P.planBaseUnitFor(mask, bal) : P.planBaseUnit();
+    const ver = window.ShopQuota && window.ShopQuota.versionOf
+      ? window.ShopQuota.versionOf(p) : null;
+    return P.planBaseUnitFor ? P.planBaseUnitFor(mask, ver) : P.planBaseUnit();
   }
 
   /**
@@ -110,11 +111,13 @@ window.ShopPlanVars = (() => {
     const miss = b ? Math.max(0, 1 - hit - out) : 0;
     const peak = (b && b.peak) || { input: 0, output: 0, cached: 0 };
     const off = (b && b.offpeak) || { input: 0, output: 0, cached: 0 };
-    const balanced = !!(window.ShopQuota && window.ShopQuota.isBalanced
-      && window.ShopQuota.isBalanced(p));
+    const ver = window.ShopQuota && window.ShopQuota.versionOf
+      ? window.ShopQuota.versionOf(p) : '100';
+    const balanced = ver === '50';
+    const valley = ver === '0';
     return {
       A: A, pay: payFen / 100, tok: tok, B: B, C: C, mask: mask,
-      hit: hit, miss: miss, out: out, balanced: balanced,
+      hit: hit, miss: miss, out: out, balanced: balanced, valley: valley,
       lite: balanced && (mask === 1 || mask === 2),
       b100: P.planBaseUnit ? P.planBaseUnit() : 0.20561,
       pIn: peak.input, pCache: peak.cached, pOut: peak.output,

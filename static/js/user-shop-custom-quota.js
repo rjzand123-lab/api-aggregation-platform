@@ -33,12 +33,13 @@ window.UserShopCustomQuota = (() => {
   let ctx = null;    // 换算上下文（products_public 的 estimate 段）
   let curMask = 0;   // 当前 TAB 的档位掩码
   let mode = 'pay';  // pay = 按金额填，token = 按额度填
-  // 版本（2026-12-08 需求方选 A）：标准版 / 均衡版
+  // 版本（2026-12-08 需求方选 A：标准版 / 均衡版；2026-12-11 加谷价版）。
   //
   // 「自定义购买不应该和 token plan 包的计算方式一模一样嘛，只不过我们是
   // 选择输入了两个变量而已」——所以这里也要能选版本，与预设包同一条公式、
   // 同一组基准。默认标准版：它对应货架上的标准包，用户最先看到的就是它。
-  let balanced = false;
+  // 值域与后端 CustomVersionValid 一致："100" / "50" / "0"。
+  let version = '100';
 
   /** 掩码 → 中文名（与后端 app.TierMaskName 同一组字） */
   function maskName(mask) {
@@ -72,11 +73,14 @@ window.UserShopCustomQuota = (() => {
       + '<div class="sqc-title">自定义额度包</div>'
       + '<div class="sqc-sub">自己定金额或额度，按下面选定的版本换算</div>'
       + '</div>'
-      // 版本选择：与货架上的两个包一一对应，同样的钱选均衡版就多拿。
-      // 用按钮组而不是下拉：只有两个选项，下拉要多点一次才能看到。
+      // 版本选择：与货架上的三个包一一对应，同样的钱选均衡版/谷价版就多拿。
+      // 用按钮组而不是下拉：只有三个选项，下拉要多点一次才能看到。
+      // 谷价版必须自带「仅谷时可用」提示——用户买了才发现白天用不了是
+      // 最没法解释的一类客诉（见 user-shop-card.js versionTag 同因）。
       + '<div class="sqc-vers" role="group" aria-label="版本">'
       + '<button type="button" class="sqc-ver is-on" data-sqc-ver="100">标准版</button>'
       + '<button type="button" class="sqc-ver" data-sqc-ver="50">均衡版 · 额度更多</button>'
+      + '<button type="button" class="sqc-ver" data-sqc-ver="0">谷价版 · 额度更多 · 仅谷时可用</button>'
       + '</div>'
       + cross
       + '<div class="sqc-modes" role="group" aria-label="换算方向">'
@@ -114,31 +118,31 @@ window.UserShopCustomQuota = (() => {
       if (!fen) return { err: '金额格式不正确（最多两位小数）' };
       if (fen < ctx.minFen) return { err: '单笔最低 ' + W.money(ctx.minFen / 100, 0) + ' 元' };
       if (fen > ctx.maxFen) return { err: '单笔最高 ' + W.money(ctx.maxFen / 100, 0) + ' 元' };
-      const tokens = C.tokensOfPay(ctx, fen, curMask, balanced);
+      const tokens = C.tokensOfPay(ctx, fen, curMask, version);
       if (!(tokens > 0)) return { err: '金额太小，换算不出额度' };
       return {
         text: '付 ' + W.money(fen / 100, 2) + ' 元，可得 <b>' + group(tokens) + '</b> token'
           + '（' + Q.quotaText(tokens) + '）',
         // payFen 一并带上：支付方式弹窗要显示「商品名 · ¥金额」，
         // 让用户在选扫码还是拉起 App 之前确认自己要付多少。
-        payload: { amount: fen, payFen: fen, version: balanced ? '50' : '100' },
+        payload: { amount: fen, payFen: fen, version: version },
       };
     }
     // 按额度：只接受纯整数（token 没有小数）
     if (!/^\d{1,12}$/.test(s)) return { err: '额度请填整数（单位 token）' };
     const tokens = parseInt(s, 10);
     if (!(tokens > 0)) return { err: '额度必须大于 0' };
-    const pay = C.payOfTokens(ctx, tokens, curMask, balanced);
+    const pay = C.payOfTokens(ctx, tokens, curMask, version);
     if (!pay) return { err: '额度太小，换算不出金额' };
     if (pay < ctx.minFen) return { err: '折合金额低于 ' + W.money(ctx.minFen / 100, 0) + ' 元' };
     if (pay > ctx.maxFen) return { err: '折合金额超过 ' + W.money(ctx.maxFen / 100, 0) + ' 元' };
     // 回显正算额度而不是用户填的数：金额向上取整后实际会多给一点，
     // 页面写的必须是「真的会到账」的那个数。
-    const got = C.tokensOfPay(ctx, pay, curMask, balanced);
+    const got = C.tokensOfPay(ctx, pay, curMask, version);
     return {
       text: '付 ' + W.money(pay / 100, 2) + ' 元，可得 <b>' + group(got) + '</b> token'
         + '（' + Q.quotaText(got) + '）',
-      payload: { tokens: tokens, payFen: pay, version: balanced ? '50' : '100' },
+      payload: { tokens: tokens, payFen: pay, version: version },
     };
   }
 
@@ -156,8 +160,12 @@ window.UserShopCustomQuota = (() => {
       getCtx: () => ctx,
       getMode: () => mode,
       setMode: v => { mode = v; },
-      getBalanced: () => balanced,
-      setBalanced: v => { balanced = v; },
+      // getBalanced/setBalanced 语义保留给旧 bind 接口：新版改为
+      // getVersion/setVersion，bind 文件两个都读，向后兼容。
+      getBalanced: () => version === '50',
+      setBalanced: v => { version = v ? '50' : '100'; },
+      getVersion: () => version,
+      setVersion: v => { version = v; },
       getMask: () => curMask,
       evaluate: evaluate,
       maskName: maskName,

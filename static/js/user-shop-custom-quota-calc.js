@@ -91,17 +91,24 @@ window.ShopCustomQuotaCalc = (() => {
    *
    * @param {object}  ctx     换算上下文
    * @param {number}  mask    档位掩码
-   * @param {boolean} balanced 是否均衡版
+   * @param {string}  version 版本标记："0" 谷价版 / "50" 均衡版 / 其余全峰版
    * @returns {number} 0 = 拿不到基准，调用方必须降级（不显示、不下单）
    *
    * 三个数全部由后端下发（PlanPricing.planBaseUnitFor），前端不做比例
    * 换算——反推的数值后端一调价就悄悄错，而错的表现是「页面显示 A、
    * 实际到账 B」。
+   *
+   * ## 为什么改成三态（2026-12-11）
+   *
+   * 旧签名是 boolean balanced：true 均衡版、false 标准版。谷价版进来后
+   * boolean 装不下三个版本。参数名改 version 传字符串，旧调用点传
+   * false/true 仍能工作：!!false = "false" ≠ "0" ≠ "50" → 走全峰版，
+   * "true" 同理。向后兼容靠参数解读而不是另造新函数。
    */
-  function baseOf(ctx, mask, balanced) {
+  function baseOf(ctx, mask, version) {
     const P = window.PlanPricing;
     if (!P || !P.planBaseUnitFor) return ctx ? ctx.baseUnit : 0;
-    const v = P.planBaseUnitFor(mask, !!balanced);
+    const v = P.planBaseUnitFor(mask, version);
     return v > 0 ? v : 0;
   }
 
@@ -111,13 +118,13 @@ window.ShopCustomQuotaCalc = (() => {
    * @param {object}  ctx      换算上下文
    * @param {number}  payFen   实付（分）
    * @param {number}  mask     档位掩码
-   * @param {boolean} balanced 是否均衡版（默认 false = 标准版）
+   * @param {string}  version  版本标记（默认全峰版；兼容旧的 boolean 入参）
    */
-  function tokensOfPay(ctx, payFen, mask, balanced) {
+  function tokensOfPay(ctx, payFen, mask, version) {
     if (!ctx) return 0;
     const f = crossFactor(ctx, mask);
     const m = ctx.tierMult[+mask];
-    const base = baseOf(ctx, mask, balanced);
+    const base = baseOf(ctx, mask, version);
     if (!(f > 0) || !(m > 0) || !(base > 0)) return 0;
     const baseFen = Math.round(payFen / f);
     if (baseFen <= 0) return 0;
@@ -134,11 +141,11 @@ window.ShopCustomQuotaCalc = (() => {
    * 用户指定的额度不能少给，所以逐步加 1 分直到正算够数。后端有同一段
    * 补偿（plan_custom.go），两边必须一致，否则页面显示 90 分、下单扣 91 分。
    */
-  function payOfTokens(ctx, tokens, mask, balanced) {
+  function payOfTokens(ctx, tokens, mask, version) {
     if (!ctx) return 0;
     const f = crossFactor(ctx, mask);
     const m = ctx.tierMult[+mask];
-    const base = baseOf(ctx, mask, balanced);
+    const base = baseOf(ctx, mask, version);
     if (!(f > 0) || !(m > 0) || !(base > 0) || !(tokens > 0)) return 0;
     const baseFen = Math.round(tokens / 1e6 * base * m * 100);
     if (baseFen <= 0) return 0;
@@ -146,7 +153,7 @@ window.ShopCustomQuotaCalc = (() => {
     // 上限 1000 次只是防御性护栏（正常 1~2 次即满足）：
     // 真跑满说明公式坏了，返回 0 让调用方显示错误，绝不返回一个错的价。
     for (let i = 0; i < 1000; i++) {
-      if (tokensOfPay(ctx, pay, mask, balanced) >= tokens) return pay;
+      if (tokensOfPay(ctx, pay, mask, version) >= tokens) return pay;
       pay++;
     }
     return 0;
