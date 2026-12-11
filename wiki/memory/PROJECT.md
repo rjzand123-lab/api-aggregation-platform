@@ -943,3 +943,11 @@
 - **文件**：internal/app/trae_login_callback.go
 - **文件**：internal/app/trae_login_poll.go
 - **更新**：2026-12-11
+
+## 反代状态行 account_key 迁移：补 userId 后旧 k: 行要合并
+- **结论**：relay_account_state 的 account_key 口径是「有 userId 用 userId，否则用 k:<sha256(protocol\0plain)[:24]>」（RelayAccountKey）。存量 Trae 凭据补上 userId 后 account_key 会从 `k:xxx` 变成纯数字，状态行会分裂成两行。迁移办法：按**积分值唯一匹配**建立配对（积分是账号强特征），并核对凭据 deviceId 与状态行 device_machine 一致才敢搬；设备覆盖档必须 **machine 与 session 成对**搬运（relayDeviceOverride 只在两者都非空时生效，只搬 device_seed 无效）。无主的 `k:` 历史行保留不删。迁移前必须 mysqldump 备份 relay_account_state。
+- **依据**：2026-12-11 迁移执行：备份 runtime/backup/relay_account_state_20261211_171710.sql；配对依据是积分值唯一匹配 + 凭据 deviceId 与状态行派生值一致；5 组完成迁移，7 个账号状态行无缺失；3 条无主历史行保留未删。
+- **文件**：internal/app/relaycron.go
+- **文件**：internal/app/relaydevice.go
+- **文件**：internal/app/relaystate.go
+- **更新**：2026-12-11
