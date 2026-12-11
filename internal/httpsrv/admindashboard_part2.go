@@ -60,11 +60,14 @@ func (s *Server) dashTrendUserModel(days, limit int) map[string][]map[string]any
 // 成功+失败对不上，管理员会以为统计漏了数据。
 func (s *Server) dashSourcesToday(day string, limit int) []map[string]any {
 	rows, _ := s.App.DB.Query(
-		`SELECT COALESCE(s.name,'') name, COALESCE(SUM(u.ok_n),0) ok_n,
-		        COALESCE(SUM(u.fail_n),0) fail_n, u.source_id sid
+		`SELECT COALESCE(s.name,'') name, COALESCE(s.protocol,'') protocol,
+		        COALESCE(SUM(u.ok_n),0) ok_n,
+		        COALESCE(SUM(u.fail_n),0) fail_n, u.source_id sid,
+		        COALESCE(SUM(u.prompt_tokens),0) prompt,
+		        COALESCE(SUM(u.cached_tokens),0) cached
 		 FROM usage_daily u LEFT JOIN api_sources s ON s.id = u.source_id
 		 WHERE u.day = ?
-		 GROUP BY u.source_id, s.name
+		 GROUP BY u.source_id, s.name, s.protocol
 		 ORDER BY ok_n DESC, sid ASC LIMIT ?`, day, limit)
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
@@ -72,10 +75,22 @@ func (s *Server) dashSourcesToday(day string, limit int) []map[string]any {
 		if name == "" {
 			name = "未记录源"
 		}
+		prompt := intOfAny(row, "prompt")
+		cached := intOfAny(row, "cached")
+		hitRate := 0.0
+		if prompt > 0 {
+			hitRate = app.RoundTo(float64(cached)/float64(prompt)*100, 1)
+		}
 		out = append(out, map[string]any{
 			"name":   name,
 			"ok_n":   intOfAny(row, "ok_n"),
 			"fail_n": intOfAny(row, "fail_n"),
+			// 命中率只用于展示：cached 可能为 0 是因为协议不上报，
+			// cache_state=unreported/unknown 时前端必须显示「未提供/未知」而不是 0%。
+			"prompt":      prompt,
+			"cached":      cached,
+			"hit_rate":    hitRate,
+			"cache_state": cacheStateOf(strOf(row, "protocol")),
 		})
 	}
 	return out

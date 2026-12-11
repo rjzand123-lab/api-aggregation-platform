@@ -36,7 +36,18 @@ window.OverviewHero = (function () {
    *   {me, selfUse, T, hr, hitTok, uncachedTok, outTok, locked, lockReason, greet, apiBase, apiRoot}
    */
   function html(c) {
-    const { me, selfUse, T, hr, hitTok, uncachedTok, outTok, locked, lockReason, greet, apiBase, apiRoot } = c;
+    const { me, selfUse, T, hr, hitTok, uncachedTok, outTok, unreportedTok, unreportedMiss, reportedPrompt, reportedHr, locked, lockReason, greet, apiBase, apiRoot } = c;
+    // 有「不上报缓存」的输入时，主数字用可统计范围的命中率：
+    // 总命中率会把这部分一律当未命中，数字失真（实测 50% vs 98%）。
+    // 总口径仍保留在脚注里，两个数都能对账。
+    const hasUnreported = +unreportedTok > 0;
+    // 有可统计输入时才计算「剔除后命中率」；如果今天所有输入都来自
+    // 不上报缓存的渠道，分母为 0，必须显示「无法统计」而不是 0%。
+    const canReport = hasUnreported && +reportedPrompt > 0;
+    const shownHr = canReport ? reportedHr : hr;
+    const hrLabel = hasUnreported ? (canReport ? '缓存命中率 · 可统计部分' : '缓存命中率 · 暂无数据') : '缓存命中率';
+    const hrValue = canReport ? shownHr + '%' : (hasUnreported ? '—' : shownHr + '%');
+    const hrCls = !canReport && hasUnreported ? '' : (shownHr >= 75 ? 'ok' : shownHr >= 40 ? '' : 'bad');
     return `
     <div class="dx-hero">
       <div class="dx-hero-main">
@@ -64,11 +75,22 @@ window.OverviewHero = (function () {
         /* 卡片宽度有限，用「命中 / 未命中 / 输出」三个短标签； */
         /* 命中与未命中本身就是输入的两部分，加「输入·」前缀是重复信息。 */
         /* 每项包一个 span，靠 .dx-kpi-f 的 flex-wrap 自动换行而不是溢出。 */ ''}
-      ${kpi(hr >= 75 ? 'ok' : hr >= 40 ? '' : 'bad', ICO.cache, '缓存命中率', hr + '%',
+      ${kpi(hrCls, ICO.cache, hrLabel, hrValue,
         `<span>命中 <b>${MiniChart.num(hitTok)}</b></span>` +
         `<span>未命中 <b>${MiniChart.num(uncachedTok)}</b></span>` +
         `<span>输出 <b>${MiniChart.num(outTok)}</b></span>`)}
     </div>
+    ${hasUnreported ? `
+    <p class="dx-cache-note" style="margin:-4px 0 14px;font-size:var(--fs-1,12px);color:var(--ink-faint);line-height:1.7">
+      ${canReport
+        ? `未命中中有 <b>${MiniChart.num(unreportedMiss)}</b> 输入 Token 来自不提供缓存明细的接入方式，
+           无法判断是否真的命中；剔除这部分后，可统计渠道的命中率为 <b>${reportedHr}%</b>
+           （按 ${MiniChart.num(reportedPrompt)} 输入 Token 计算）。
+           全部输入合在一起的原始口径为 <b>${hr}%</b>，该数值会把这部分一律算作未命中。`
+        : `今日输入全部来自不提供缓存明细的接入方式（共 <b>${MiniChart.num(unreportedTok)}</b> Token），
+           因此无法计算真实缓存命中率；上方的「未命中」只是统计口径，不代表这些请求真的没有命中缓存。`}
+      以上均不影响额度扣减：输入与输出仍按实际 Token 全额计入。
+    </p>` : ''}
     <div class="dx-grid">
       <section class="dx-card">
         <div class="dx-card-h">

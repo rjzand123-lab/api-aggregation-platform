@@ -62,7 +62,8 @@
   const locked = !!me.api_banned;
   const lockReason = me.api_ban_reason || '';
   const hr = +me.today_hit_rate || 0;
-  const hrColor = hr >= 75 ? MiniChart.cssv('--ok', '#4fd69a') : hr >= 40 ? MiniChart.cssv('--amber', '#f0b45b') : MiniChart.cssv('--red', '#e0685f');
+  const hrColorOf = v => v >= 75 ? MiniChart.cssv('--ok', '#4fd69a') : v >= 40 ? MiniChart.cssv('--amber', '#f0b45b') : MiniChart.cssv('--red', '#e0685f');
+  const hrColor = hrColorOf(hr);
 
   // 今日 token 三路拆解（2026-11-24 需求）：
   //   命中   = 输入里被缓存命中的部分（单价低）
@@ -76,6 +77,26 @@
   const hitTok = +me.today_cached || 0;
   const uncachedTok = +me.today_uncached || 0;
   const inTok = hitTok + uncachedTok;
+
+  // 其中有多少输入来自「不返回缓存明细」的接入方式（2026-12-11）。
+  // 这部分在上面的拆分里被算进了「未命中」，但它未必真的没命中，
+  // 所以卡片要单独说明，不能让用户拿 0% 当成真实缓存表现。
+  const unreportedTok = Math.min(inTok, Math.max(0, +me.cache_unreported_input || 0));
+  // 其中落在「未命中」里的量；老后端没有该字段时按全部无法判断处理。
+  const unreportedMiss = Math.min(
+    uncachedTok,
+    me.cache_unreported_miss != null ? Math.max(0, +me.cache_unreported_miss || 0) : unreportedTok
+  );
+  const reportedPrompt = +me.reported_prompt || Math.max(0, inTok - unreportedTok);
+  // 可统计范围内的命中率；老后端没有该字段时在前端按同一口径兜底。
+  const reportedHr = me.reported_hit_rate != null
+    ? (+me.reported_hit_rate || 0)
+    : (reportedPrompt > 0 ? Math.round(hitTok / reportedPrompt * 1000) / 10 : 0);
+  // 环形图只在存在可统计输入时画「可统计命中率」；
+  // 全部输入都不上报缓存时显示「—」，避免用 0% 冒充真实命中率。
+  const hasUnreported = unreportedTok > 0;
+  const canReportHit = hasUnreported && reportedPrompt > 0;
+  const ringHr = canReportHit ? reportedHr : hr;
   // 输出 token：优先用后端显式字段，缺失时用「总量 - 输入」兜底
   // （老版本后端只回 today_tokens，不兜底会把输出显示成 0）
   const outTok = me.today_completion != null
@@ -85,7 +106,7 @@
   const greet = hour < 6 ? '夜深了' : hour < 12 ? '上午好' : hour < 18 ? '下午好' : '晚上好';
 
   // 页面骨架（KPI 卡 / 图表容器 / 指引 / 告警与额度卡片）由各分片生成
-  const ctx = { me, selfUse, T, hr, hitTok, uncachedTok, outTok, locked, lockReason, greet, apiBase, apiRoot };
+  const ctx = { me, selfUse, T, hr, hitTok, uncachedTok, outTok, unreportedTok, unreportedMiss, reportedPrompt, reportedHr, ringHr, locked, lockReason, greet, apiBase, apiRoot };
   view.innerHTML = OverviewHero.html(ctx);
 
   const copy = (id, text, msg) => document.getElementById(id).addEventListener('click', () => {
@@ -105,9 +126,10 @@
   /* ---- 命中率环形 ---- */
   MiniChart.donut({
     el: document.getElementById('dx-ring'),
-    pct: hr,
-    sub: '按今日输入 Token',
-    color: hrColor,
+    pct: canReportHit ? ringHr : 0,
+    big: hasUnreported && !canReportHit ? '—' : (canReportHit ? reportedHr + '%' : hr + '%'),
+    sub: canReportHit ? '可统计渠道 · 按输入 Token' : (hasUnreported ? '上游未提供缓存明细' : '按今日输入 Token'),
+    color: canReportHit ? hrColorOf(reportedHr) : (hasUnreported ? MiniChart.cssv('--ink-faint', '#6b7a90') : hrColor),
   });
 
   /* ---- 近 7 天趋势（接口失败时只降级图表，不影响其余内容） ---- */

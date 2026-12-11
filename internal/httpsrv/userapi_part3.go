@@ -49,6 +49,18 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			hitRate = app.RoundTo(float64(cached)/float64(prompt)*100, 1)
 		}
 
+		// 「不上报缓存」的输入量（2026-12-11）：只用于解释命中率，
+		// 不参与扣费。口径见 userapi_cachecoverage.go。
+		unreported := s.userCacheCoverage(uid)
+		cacheUnreported := unreported.prompt
+		cacheUnreportedMiss := app.MaxInt(0, unreported.prompt-unreported.cached)
+		reportedPrompt := app.MaxInt(0, prompt-cacheUnreported)
+		reportedCached := app.MaxInt(0, cached-unreported.cached)
+		reportedHitRate := 0.0
+		if reportedPrompt > 0 {
+			reportedHitRate = app.RoundTo(float64(reportedCached)/float64(reportedPrompt)*100, 1)
+		}
+
 		// 余额预警（2026-11-24 第7条）：近 7 天平均日消费 → 预计还能用几天。
 		//
 		// 为什么用 7 天均值而不是「今天消费」：单日波动太大（周末不调用、
@@ -112,10 +124,21 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			// 一旦口径有偏差就会显示错误数字——显式回传，前端不再自己算。
 			"today_completion": completion,
 			"today_hit_rate":   hitRate,
-			"today_spent":      todaySpent,
-			"today_tokens":     prompt + completion,
-			"balance":          floatOfAny(user["balance"]),
-			"granted_balance":  floatOfAny(user["granted_balance"]),
+			// 以下字段只服务于「命中率为什么是这个数」的解释，
+			// 不改变 today_cached / today_uncached 的既有含义。
+			// cache_unreported_input：上游未提供缓存明细的输入 token；
+			// reported_prompt：扣除这部分后、可统计缓存的输入 token；
+			// reported_hit_rate：只在可统计范围内计算的命中率。
+			"cache_unreported_input": cacheUnreported,
+			// 其中计入「未命中」的部分：若该渠道将来也上报缓存，
+			// 已上报的命中量不应再被说成「无法判断」。
+			"cache_unreported_miss": cacheUnreportedMiss,
+			"reported_prompt":       reportedPrompt,
+			"reported_hit_rate":     reportedHitRate,
+			"today_spent":           todaySpent,
+			"today_tokens":          prompt + completion,
+			"balance":               floatOfAny(user["balance"]),
+			"granted_balance":       floatOfAny(user["granted_balance"]),
 			// 反代权限：等级>=4 或持有有效反代额度（额度用完自动变 false）
 			"can_relay": s.App.UserRelayAllowed(uid),
 			// is_contributor：是否贡献者（决定密钥档位里「专享」那一项是否显示）。

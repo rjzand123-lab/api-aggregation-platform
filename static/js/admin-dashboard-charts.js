@@ -111,7 +111,23 @@ window.DashboardCharts = (() => {
       items: (d.sources_today || []).map(s => ({
         label: T(s.name),
         value: (+s.ok_n || 0) + (+s.fail_n || 0),
-        sub: `成 ${+s.ok_n} · 败 ${+s.fail_n}`,
+        sub: (() => {
+          // 命中率按源拆分（2026-12-11）：合计命中率会被「不上报缓存」
+          // 的源拉低，只有逐源显示才能一眼看出是哪条渠道的问题。
+          // reports_cache=false 时显示「缓存未提供」，不能显示 0%——
+          // 0% 的含义是「上报了但一次没命中」，两者不是一回事。
+          let hit = '';
+          if (+s.prompt > 0) {
+            if (s.cache_state === 'unreported') {
+              hit = ' · 缓存明细未提供';
+            } else if (s.cache_state === 'unknown') {
+              hit = ' · 缓存情况未知';
+            } else {
+              hit = ` · 命中 ${(+s.hit_rate || 0).toFixed(1)}%`;
+            }
+          }
+          return `成 ${+s.ok_n} · 败 ${+s.fail_n}${hit}`;
+        })(),
         color: +s.fail_n > 0 ? MiniChart.cssv('--amber', '#f0b45b') : MiniChart.cssv('--ok', '#4fd69a'),
       })),
       fmt: MiniChart.num,

@@ -126,7 +126,20 @@ func (a *App) LogRequest(p LogParams) int64 {
 
 	// 全站累计 token（独立表，BIGINT 无上限）
 	if p.Success {
-		sum := p.Tokens.Prompt + p.Tokens.Completion + p.Tokens.Cached
+		// 2026-12-11 修正重复计缓存。
+		//
+		// 旧公式 prompt + completion + cached 把缓存加了两遍：OpenAI/DeepSeek
+		// 形状的上游，prompt_tokens **已经包含** cached_tokens。实测全库
+		// cached > prompt 的行是 0，说明本站所有源都属于这一形状，
+		// 正确总量应为 prompt + completion。
+		//
+		// 但不能简单写成 prompt + completion：Anthropic 形状的上游把
+		// cache_read_input_tokens 单列、input_tokens 不含它（见
+		// SplitUsage 的同类说明）。SplitUsage 的三项之和恰好是
+		// max(prompt, cached) + completion：两种形状都不重复、也不少计，
+		// 且负值钳制与扣费路径共用同一份实现。
+		parts := SplitUsage(p.Tokens)
+		sum := int(parts.Hit + parts.Miss + parts.Out)
 		if sum > 0 {
 			a.DB.Exec(
 				`INSERT INTO usage_totals (id, total_tokens) VALUES (1, ?)
