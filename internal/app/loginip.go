@@ -27,6 +27,7 @@ package app
 
 import (
 	"log"
+	"net"
 )
 
 // RecordLoginIP 记录一次成功登录的来源 IP（滚动 prev ← last）
@@ -50,7 +51,19 @@ func (a *App) RecordLoginIP(userID int, ip string) {
 	}
 }
 
-// LoginIPChanged 本次登录 IP 与上一次是否不同（用于前端「异地登录」提示）
+// LoginIPChanged 本次登录 IP 与上一次是否**换了地方**（用于异地登录提示）
+//
+// 判据是「网段」而不是「单个地址」（2026-12-11 修）：
+//
+//	初版写成 last != prev，即两个地址不同就报警。这在真实网络里等于天天报警：
+//	家宽、手机流量的出口 IP 是按段分配的，重启光猫、切换基站、运营商重新
+//	拨号都会换一个同段内的地址（如 61.170.77.45 → 61.170.77.102）。
+//	把这种正常漂移报成「异地登录」，用户两天就学会无视这条警告——
+//	而警告的全部价值就是让他注意到，无视等于没有。
+//
+// 所以比的是段：IPv4 取 /24（同一片 256 个地址，通常同一个小区/同一台
+// 机房出口），IPv6 取 /64（一个用户通常拿到一整个 /64 前缀）。
+// 跨段才提示，同段内换地址不提示。
 //
 // 判空口径：任意一侧为空时返回 false——首次登录没有「上一次」可比，
 // 此时提示「你从新地点登录」只会让新用户困惑。
@@ -60,5 +73,51 @@ func LoginIPChanged(user map[string]any) bool {
 	if last == "" || prev == "" {
 		return false
 	}
-	return last != prev
+	return !SameIPSegment(last, prev)
+}
+
+// SameIPSegment 两个 IP 是否属于同一网段（IPv4 /24、IPv6 /64）
+//
+// 为什么段长写死而不是做成设置项：这条判据只服务于「要不要给用户弹一条
+// 提示」，调粗调细的收益都很小，而多一个设置项就多一处「改了不生效」的
+// 可能。真正需要按段做严格限制的是限速（见 rpm.go），那里的段长才值得可配。
+//
+// 解析失败时按「不同段」处理：宁可多提示一次，也不要因为脏数据
+// 把真正的异地登录静默吞掉。
+func SameIPSegment(a, b string) bool {
+	na := IPNormalize(a)
+	nb := IPNormalize(b)
+	if na == "" || nb == "" {
+		return false
+	}
+	if na == nb {
+		return true
+	}
+	pa := net.ParseIP(na)
+	pb := net.ParseIP(nb)
+	if pa == nil || pb == nil {
+		return false
+	}
+	// 一个 IPv4 一个 IPv6：不可能是同一段
+	if (pa.To4() != nil) != (pb.To4() != nil) {
+		return false
+	}
+	bits := 64
+	if pa.To4() != nil {
+		bits = 24
+	}
+	// 用前缀掩码比较而不是切字符串：IPv6 有压缩写法（::1 与 0:0:0:0:0:0:0:1
+	// 是同一个地址），字符串前缀比对会漏判。
+	_, netA, err := net.ParseCIDR(na + maskSuffix(bits))
+	if err != nil {
+		return false
+	}
+	return netA.Contains(pb)
+}
+
+// maskSuffix 拼出 CIDR 后缀（24 → "/24"）
+//
+// 单独成函数只为让上面那段读起来是「取 /24」而不是一串字符串拼接。
+func maskSuffix(bits int) string {
+	return "/" + Itoa(bits)
 }

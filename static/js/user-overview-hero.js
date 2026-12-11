@@ -178,9 +178,10 @@ window.OverviewHero = (function () {
   function loginWarn(me, T) {
     if (!me.login_ip_changed) return '';
     return `<div class="notice err" style="margin-top:14px;">
-      <b>这次登录与上次不是同一个 IP。</b>
+      <b>这次登录换了一个网段。</b>
       本次 <span class="mono">${T(me.last_login_ip)}</span>，上次 <span class="mono">${T(me.prev_login_ip)}</span>。
-      如果这是你自己换了网络，可以忽略；如果不是，请立即修改密码并检查密钥是否泄露。
+      同一个网段内换地址（比如家里宽带重连、手机切基站）不算换地方，不会提示；
+      这条提示只在跨网段登录时出现。如果这次不是你，请立即修改密码并检查密钥是否泄露。
     </div>`;
   }
 

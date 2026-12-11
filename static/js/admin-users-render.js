@@ -75,7 +75,7 @@ const AdminUsersRender = (() => {
                   <tr>
                     <th style="width:34px;"><input type="checkbox" id="user-check-all" title="全选本页"></th>
                     <th>ID</th><th>用户名</th><th>余额(元)<br><span class="muted" style="font-weight:400;font-size:var(--fs-1, 11px);">下行为充值额</span></th><th>其中赠送 / 有效期</th>
-                    <th>密钥数</th><th>接入源</th><th>额外额度</th><th title="最近一次登录来源 IP；下方小字是上一次，两者不同会标红">登录 IP</th><th>状态</th><th>操作</th>
+                    <th>密钥数</th><th>接入源</th><th>额外额度</th><th title="最近一次登录来源 IP；下方小字是上一次。跨网段登录会标「换过」，同网段内换地址不算">登录 IP</th><th>状态</th><th>操作</th>
                   </tr>
                 </thead>
                 <tbody id="user-rows"></tbody>
@@ -122,7 +122,10 @@ const AdminUsersRender = (() => {
   /**
    * 登录 IP 列（2026-12-11）
    *
-   * 本次 IP 在上、上次 IP 在下；两者不同时标红并加「换过」徽标。
+   * 本次 IP 在上、上次 IP 在下；**跨网段**时加「换过」徽标。
+   *
+   * 判据是网段不是地址（2026-12-11）：家宽/手机流量重启就换同段内的地址，
+   * 按地址比较会让每一行都标「换过」，徽标一多就等于没有。
    *
    * 为什么两行而不是一行：列宽有限，拼成一行会被表格挤到换行，
    * 反而看不清哪个是本次。而上下的顺序本身就说明了先后。
@@ -134,7 +137,7 @@ const AdminUsersRender = (() => {
     if (!u.last_login_ip) return '<span class="muted">—</span>';
     const at = u.last_login_at ? String(u.last_login_at).slice(0, 16) : '';
     const head = '<div class="mono" title="最近一次登录：' + T(u.last_login_ip) + (at ? ' · ' + T(at) : '') + '">' +
-      T(u.last_login_ip) + (u.login_ip_changed ? ' <span class="badge warn" title="本次与上次 IP 不同">换过</span>' : '') + '</div>';
+      T(u.last_login_ip) + (u.login_ip_changed ? ' <span class="badge warn" title="本次与上次不在同一网段（同段内换地址不算）">换过</span>' : '') + '</div>';
     const prev = u.prev_login_ip
       ? '<div class="muted mono" title="上一次登录 IP">' + T(u.prev_login_ip) + '</div>'
       : '';

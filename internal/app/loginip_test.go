@@ -53,13 +53,48 @@ func TestRecordLoginIPRollsPrevious(t *testing.T) {
 		t.Fatalf("prev 应为上一次的 203.0.113.7（滚动读的是旧值），实际 %q", got)
 	}
 
-	// LoginIPChanged 必须跟着变真
+	// 跨段（203.0.113.x → 198.51.100.x）必须提示
 	full, err := a.DB.QueryRow("SELECT last_login_ip, prev_login_ip FROM users WHERE id = ?", id)
 	if err != nil {
 		t.Fatalf("读回失败: %v", err)
 	}
 	if !LoginIPChanged(full) {
-		t.Fatalf("两次 IP 不同时 LoginIPChanged 应为 true：%+v", full)
+		t.Fatalf("跨网段登录时 LoginIPChanged 应为 true：%+v", full)
+	}
+
+	// 同段内换地址**不得**提示（2026-12-11：家宽/手机流量重启就会换地址，
+	// 按地址比较等于天天报警，用户两天就学会无视这条警告）
+	a.RecordLoginIP(id, "198.51.100.77")
+	row, err = a.DB.QueryRow("SELECT last_login_ip, prev_login_ip FROM users WHERE id = ?", id)
+	if err != nil {
+		t.Fatalf("读回失败: %v", err)
+	}
+	if LoginIPChanged(row) {
+		t.Fatalf("同 /24 内换地址不应提示异地登录：%+v", row)
+	}
+}
+
+// TestSameIPSegment 网段判据（IPv4 /24、IPv6 /64）
+func TestSameIPSegment(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+		why  string
+	}{
+		{"61.170.77.45", "61.170.77.102", true, "同 /24：家宽重启换地址"},
+		{"61.170.77.45", "61.170.78.45", false, "跨 /24：换了片区域"},
+		{"61.170.77.45", "61.170.77.45", true, "完全同一个地址"},
+		{"2001:db8:1:2::5", "2001:db8:1:2::ffff", true, "同 /64 前缀"},
+		{"2001:db8:1:2::5", "2001:db8:1:3::5", false, "跨 /64 前缀"},
+		{"2001:db8:0:0:0:0:0:1", "2001:db8::2", true, "IPv6 压缩写法指向同一 /64"},
+		{"61.170.77.45", "2001:db8::1", false, "IPv4 与 IPv6 不可能是同段"},
+		{"", "61.170.77.45", false, "空值按不同段处理（宁可多提示）"},
+		{"not-an-ip", "61.170.77.45", false, "脏数据按不同段处理"},
+	}
+	for _, c := range cases {
+		if got := SameIPSegment(c.a, c.b); got != c.want {
+			t.Fatalf("SameIPSegment(%q,%q)=%v，期望 %v（%s）", c.a, c.b, got, c.want, c.why)
+		}
 	}
 }
 
