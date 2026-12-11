@@ -151,7 +151,16 @@ window.ShopPlanTable = (() => {
         + '</tr>';
     }).filter(Boolean);
     if (!rows.length) return '';
-    return '<table class="pn-table pn-table-wide">'
+    // ## 2026-12-11 手机端溢出修复：表格外面套一层滚动容器
+    //
+    // 7 列在手机上放不下，此前是把「横向滚动」直接加在 <table> 上并给它
+    // min-width:720px——元素自己被撑到 720px，就没有可滚动的余量，
+    // 结果是**撑出卡片**、整页能左右拖，而不是表格内部滑动。
+    //
+    // 现在滚动交给外层 .pn-scroll：它宽度跟随卡片，内部表格才允许更宽。
+    // 桌面上这层容器不产生任何视觉差异（表格本来就在卡片内）。
+    return '<div class="pn-scroll">'
+      + '<table class="pn-table pn-table-wide">'
       + '<thead><tr>'
       + '<th>额度包</th>'
       + '<th class="pn-num">售价</th>'
@@ -163,6 +172,7 @@ window.ShopPlanTable = (() => {
       + '</tr></thead>'
       + '<tbody>' + rows.join('') + '</tbody>'
       + '</table>'
+      + '</div>'
       + '<p class="pn-dim">两边都是 token 总数——同一个池子里扣的那个数，'
       + '输入（含缓存命中）与输出都按实际 token 全额计，同量纲才可比。'
       + '按量一侧用<b>本站按量价</b>（不是官方原价）：你实际能选的只有'

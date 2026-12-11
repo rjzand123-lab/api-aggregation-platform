@@ -136,10 +136,35 @@
 .pn-part-table th:first-child,
 .pn-part-table td:first-child { width: 38%; }
 
-/* 窄屏：表格横向滚动而不是压缩换行（压缩后数字对不齐更难读） */
+/* 对照表的滚动容器（2026-12-11 修手机溢出）
+
+   旧写法把 display:block + overflow-x:auto 直接加在 <table> 上，而同一
+   元素又有 min-width:720px：它自己被撑到 720px，就再没有可滚动的余量，
+   表现成**表格撑出卡片、整页能左右拖**，而不是表格内部滑动。
+
+   滚动必须由「宽度受父级约束、自身不设最小宽」的外层承担，所以表格外面
+   套了这层 .pn-scroll。
+
+   只在放不下时才开滚动（表格最小宽 720px，容器还要扣掉页面与卡片留白）：
+   宽屏下表格本来就铺得开，开 overflow 会因表格取整多出 2px 而凭空冒一条
+   滚动条——那不是修复，是新毛病。断点取 820px（容器约 746px），留出余量。 */
+.pn-scroll {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+}
+
+@media (max-width: 820px) {
+  .pn-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
 @media (max-width: 640px) {
   .pn-card { padding: 16px 16px; }
-  .pn-table { display: block; overflow-x: auto; white-space: nowrap; }
+  /* 手机上一律不换行：数字折行后对不齐，反而更难读 */
+  .pn-table th,
+  .pn-table td { white-space: nowrap; }
   /* 单价表列少，压得下；只有分项名可能折行 */
   .pn-part-table th:first-child,
   .pn-part-table td:first-child { width: 34%; }
