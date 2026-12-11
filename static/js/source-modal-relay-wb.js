@@ -22,8 +22,8 @@ const RelayWb = (() => {
         <div>
           <label>账号区域</label>
           <select id="relay-region">
+            <option value="cn" selected>国区（copilot.tencent.com）</option>
             <option value="global">国际版（workbuddy.ai）</option>
-            <option value="cn">国区（copilot.tencent.com）</option>
           </select>
         </div>
         <div>
