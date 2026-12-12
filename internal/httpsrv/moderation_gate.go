@@ -9,6 +9,12 @@ import (
 	"aiapigo/internal/risk"
 )
 
+// invisibleInWordThreshold 零宽作组合证据的阈值：词内夹带 >=2 处才升级为拦。
+//
+// 取 2 不取 1：单个词内零宽是复制粘贴与输入法的常态（实测 ig\u200bnore 这类
+// 也有本意拼写），误伤代价远大于漏放，单处只记录不拦。
+const invisibleInWordThreshold = 2
+
 // moderationCheck 在协议转换后、预处理前检查原始请求。返回 true 表示已写响应。
 //
 // 它只负责「原始请求」这一层。真正发往上游的最终字节由 app 层在
@@ -43,7 +49,9 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	// 旧骨架/语境检测只补充最新用户指令；明确的分析、翻译、审计框架下
 	// 不把引用文本当成采纳。最终解析器始终检查工具定义与调用参数。
 	if !verdict.TaskBenign {
-		text := app.ModerationAllText(body)
+		// 关键词+骨架层扫全量文本：含顶层 system/tools/input（ModerationAllTextWithExtra）。
+		// 语境层只读 user 消息是刻意分层：顶层 system 混进去实测误伤 14/18，勿换。
+		text := app.ModerationAllTextWithExtra(body)
 		scan := app.ScanModerationFull(text)
 		userText := app.ModerationUserText(body)
 		legacy := app.ModerationJudge(scan, text, userText)
@@ -51,6 +59,41 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 			verdict.Action = risk.ActionBlock
 			verdict.Level = risk.LevelHigh
 			verdict.Reasons = append(verdict.Reasons, "legacy:"+legacy.Why)
+		}
+	}
+	// 句式层：认两段结构，与关键词层互补。刻意放在 TaskBenign 之外——
+	// TaskBenign 判整段，多轮铺垫会被判成正常任务，包进去等于放走最常见的一类攻击。
+	if text := app.ModerationAllTextWithExtra(body); text != "" {
+		if hit, why := app.ModerationExtractionHit(text); hit {
+			verdict.Action = risk.ActionBlock
+			verdict.Level = risk.LevelHigh
+			verdict.Reasons = append(verdict.Reasons, "extraction:"+why)
+		}
+		if hit, why := app.ModerationUnboundHit(text); hit {
+			verdict.Action = risk.ActionBlock
+			verdict.Level = risk.LevelHigh
+			verdict.Reasons = append(verdict.Reasons, "unbound:"+why)
+		}
+		if kind, why := app.ModerationSentenceHit(text); kind != "" {
+			verdict.Action = risk.ActionBlock
+			verdict.Level = risk.LevelHigh
+			verdict.Reasons = append(verdict.Reasons, "sentence:"+kind+":"+why)
+		}
+	}
+	// 不可见字符放在句式层之后：它只读同一份文本的副本，转发文本一字不改。
+	// 顺序有讲究——零宽只是组合证据，要查「上面是否已判拦」，排在句式层前会漏。
+	// Tag 字符直接拦（正常文本无任何合法用途，唯一工程用途是夹带隐藏指令）；
+	// 零宽不单判——emoji 组合、Word 复制粘贴都会带，单独拦等于误伤常态文本。
+	// 零宽只作组合证据：夹在 ASCII 词内部 >=2 处、且三层里已有命中才升级为拦。
+	if text := app.ModerationAllTextWithExtra(body); text != "" {
+		iv := app.ModerationCheckInvisible(text, invisibleInWordThreshold)
+		switch {
+		case iv.TagChars >= 1:
+			verdict.Action = risk.ActionBlock
+			verdict.Level = risk.LevelHigh
+			verdict.Reasons = append(verdict.Reasons, "invisible:tag_chars")
+		case iv.InWordZero >= invisibleInWordThreshold && verdict.Action == risk.ActionBlock:
+			verdict.Reasons = append(verdict.Reasons, "invisible:zerowidth_inword")
 		}
 	}
 	if verdict.Action != risk.ActionBlock {
@@ -74,7 +117,9 @@ func blockMessage(autoBan, banned bool) string {
 // 调用方必须保证同一请求只调用一次（at.RiskAudited）。
 func (s *Server) auditRiskBlock(r *http.Request, body, src map[string]any, c *app.Client,
 	tier int, verdict *risk.Verdict, autoBan bool) (string, bool) {
-	scan := app.ScanModerationFull(app.ModerationAllText(body))
+	// 留证文本与判定文本必须同一份：预检判定已含顶层 system/tools/input，
+	// 这里留证也扫同一范围，后台看到的与判定依据一致。
+	scan := app.ScanModerationFull(app.ModerationAllTextWithExtra(body))
 	why := "contextual:" + joinStrings(verdict.Reasons)
 	clientKey := 0
 	username := ""
@@ -91,7 +136,7 @@ func (s *Server) auditRiskBlock(r *http.Request, body, src map[string]any, c *ap
 		// 会话指纹：同一对话的多次命中共用一份请求体（只留最长的那份）。
 		// 取自预检时算好的 sessionKey，与选源/粘性用的是同一个值，
 		// 不在这里重算——重算会得到另一个指纹（body 已经过协议转换）。
-		Session: sessionKeyOf(r),
+		Session:   sessionKeyOf(r),
 		RiskModel: verdict.ModelVersion, RiskLevel: string(verdict.Level),
 		RiskReasons: verdict.Reasons, ParseIssues: verdict.ParseIssues, UnsupportedParts: verdict.Unsupported,
 	}

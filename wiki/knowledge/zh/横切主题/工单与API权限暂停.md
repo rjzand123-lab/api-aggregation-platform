@@ -249,7 +249,7 @@ source_files:
 - **限速支持自定义窗口**（`internal/httpsrv/userapi_part8.go:113-116` 的
   `throttleLockedWinN`、`:156-157` 的 `throttleHitWin`），默认窗口仍是
   `throttleWindowSec = 900`（`:73-74`）。
-- **判定输入换成用户原文**（`internal/httpsrv/moderation_gate.go:69`）：
+- **判定输入换成用户原文**（`internal/httpsrv/moderation_gate.go:56-57`）：
   `ModerationJudge` 新增第三个参数 `userText`，取
   `app.ModerationUserText(body)`（`internal/app/moderation_text.go:67`），
   即剥掉客户端注入块（`<system-reminder>` / `<available_skills>`）之后、
@@ -292,3 +292,8 @@ source_files:
 - 2026-12-12：管理端菜单重排为「日常/更多」两组，「工单」现位于「更多」组（默认收起）；工单路由与申诉流程未变。（本卡结论已按代码复核）
 
 - 2026-12-12：新增「菜单设置」页，菜单分组与顺序改由数据库配置驱动（见「菜单自定义」卡）；工单路由与申诉流程未变。
+
+- 2026-12-12：`moderation_gate.go` 接入句式层（`ModerationExtractionHit` / `ModerationUnboundHit`，
+  与关键词层互补，刻意放在 `TaskBenign` 之外——多轮铺垫会被 `TaskBenign` 判成正常任务），
+  并压缩了该处的长注释；`ModerationJudge` 的调用点由原 `:69` 移到 `:56-57`。
+  权限暂停仍只看 `Block`，状态码 451 与解封流程未变。（本卡结论已按代码复核）
