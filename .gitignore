@@ -277,3 +277,7 @@ Deepseek-AI破甲12.8更新.zip
 !internal/app/moderation_unbound_test.go
 !internal/app/moderation_extra_fields_test.go
 !internal/httpsrv/moderation_gate_sentence_test.go
+# 判定经验库（2026-12-12）：AI 确认放行的结构指纹缓存。三条边界都必须钉住：
+# ① 只允许缓放行（缓存拦截会导致误封且无处申诉）② 同结构至少 2 次确认才算规律
+# ③ 库不可用时必须返回 false（宁可不复用也不出错）。缓存错了不会报错，只会静默封人。
+!internal/app/moderation_experience_test.go

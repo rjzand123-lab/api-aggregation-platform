@@ -25,6 +25,12 @@ func (s *Server) moderationAIReview(w http.ResponseWriter, r *http.Request,
 	if strings.TrimSpace(text) == "" {
 		return false
 	}
+	// 经验库：这个结构以前被 AI 确认放行过（>=2 次），直接放行不再问 AI。
+	// 只缓存「放行」——拦错了会误封用户且无处申诉，放行错了顶多漏一次。
+	fp := app.ModerationExperienceFingerprint(text)
+	if s.App.ModerationExperienceHit(fp) {
+		return false
+	}
 	// 先告诉客户端「在核验」，否则用户会以为卡死。
 	// 非流式请求不写这一句：它没有中间态可写，只能等最终结果。
 	if isStream(body) {
@@ -39,7 +45,13 @@ func (s *Server) moderationAIReview(w http.ResponseWriter, r *http.Request,
 		ModelOverride: tune.AIModelOverride,
 	})
 	// 没判出来（超时/无源/格式不符）就放行：误伤比漏放更难挽回。
-	if !res.Decided || !res.Risky {
+	if !res.Decided {
+		return false
+	}
+	if !res.Risky {
+		// AI 确认正常 → 记进经验库，下次同结构不再问 AI。
+		// 只记录「确认过」的结论，超时/格式失败不算。
+		s.App.ModerationExperienceRecord(fp, text)
 		return false
 	}
 	s.App.ModerationCircuitTrip(sessionKey, "aijudge:"+res.Reason)
