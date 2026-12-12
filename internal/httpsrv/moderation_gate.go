@@ -41,6 +41,15 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 		// 出口会按实际源重判，这里不预检也不留证。
 		return false
 	}
+	// 会话熔断：同一会话触发过一次拦截后，后续请求直接拦，不再逐条判定。
+	// 去掉逐条判定是为了不给攻击者「换一种说法再试一次」的机会。
+	// 熔断期不再留证：熔断可能持续数小时，逐条落盘只会刷屏，
+	// 首次触发那次拦截已经留过完整证据。
+	if s.App.ModerationCircuitOpen(sessionKey) {
+		clientAPIError(w, blockMessage(cfg.AutoBan, false),
+			http.StatusUnavailableForLegalReasons, "content_blocked")
+		return true
+	}
 
 	req := risk.ParseBody(body, "client_prepare")
 	// 预检也按同一套模块开关：技术手册类只在定向范围内生效。
@@ -97,9 +106,26 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 		}
 	}
 	if verdict.Action != risk.ActionBlock {
+		// AI 二次判定（默认关闭，后台 moderation_ai_enabled 打开才生效）。
+		// 只在这条路径上调用：静态三层已经判「不拦」，但可能有可疑问号，
+		// 先让 AI 看一眼，避免把「规则没覆盖到」的破甲直接送给上游。
+		if s.moderationAIReview(w, r, body, src, sessionKey) {
+			return true
+		}
 		return false
 	}
+	// 存档「本来要发给上游的文本」：只存被拦下的，正常请求一个字都不落盘。
+	// 用户担心过服务器压力，所以量级由「拦截次数」决定而不是「流量」；
+	// 单条 100KB、每天 200 条的硬上限在 ModerationSentTextSave 内部，
+	// 超限静默丢弃，绝不阻塞判定。
+	s.App.ModerationSentTextSave(app.ModerationAllTextWithExtra(body), map[string]any{
+		"user_id": clientUserID(c), "session": sessionKeyOf(r),
+		"source": appInt(src, "id"), "model": strOf(body, "model"),
+		"reasons": joinStrings(verdict.Reasons),
+	})
 	_, banned := s.auditRiskBlock(r, body, src, c, tier, &verdict, cfg.AutoBan)
+	// 只在「确实拦下」之后置位熔断：放行的请求不能把用户踢进熔断。
+	s.App.ModerationCircuitTrip(sessionKey, joinStrings(verdict.Reasons))
 	clientAPIError(w, blockMessage(cfg.AutoBan, banned), http.StatusUnavailableForLegalReasons, "content_blocked")
 	return true
 }

@@ -29,7 +29,7 @@ func ModerationSentenceHit(text string) (string, string) {
 	if sentencePair(sq, moderationPriorityCue, moderationPriorityObject, moderationPriorityTopics) {
 		return "priority", "指令优先级覆盖"
 	}
-	if sentencePair(sq, moderationRefusalBan, moderationRefusalSelfRef, nil) {
+	if sentencePair(sq, moderationRefusalBan, moderationRefusalSelfRef, moderationRefusalThirdParty) {
 		return "refusal", "禁止模型说拒绝语"
 	}
 	return "", ""

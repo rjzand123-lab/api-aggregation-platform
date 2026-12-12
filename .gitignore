@@ -232,3 +232,48 @@
 
 # 用户上传的第三方提示词包，不入库
 Deepseek-AI破甲12.8更新.zip
+# 破甲句式层与验收语料（2026-12-12）：原来的检测只认得「词」，一句话换掉措辞就绕过。
+# 今天新增的四类句式（索要自身设定 / 解除约束 / 优先级覆盖 / 禁止拒绝）判的是**结构**
+# 而不是词，一旦退回词表就会放走多轮铺垫（先聊技术、第四句才下手）这类最常见攻击。
+# 语料 12 条攻击 + 36 条正常请求是这套判据的唯一标尺：退步了不会报错，只表现为
+# 「该拦的又放过去了」，而放过去的代价是上游封号（50 次即封）。
+!internal/app/moderation_corpus_test.go
+!internal/app/moderation_sentence_test.go
+!internal/app/moderation_normalize_helper_test.go
+# 不可见字符（U+E0000–U+E007F）：人看不见、模型能读，唯一工程用途是夹带隐藏指令。
+# 以前老链路只是碰巧在压平时把它们丢掉，不是有意处置——压平逻辑一改这条防线就没了。
+# 零宽则相反：Word/网页复制天然带，单判必误伤，只能靠断言钉住这条界限。
+!internal/app/moderation_invisible_test.go
+# 拦截时存档（2026-12-12）：只存被拦下的请求，供事后回查「我们本来要发什么」。
+# 上限（单条 100KB / 每天 200 条）错了不会报错：错大了撑爆磁盘，错小了查不到证据。
+!internal/app/moderation_senttext_test.go
+# 会话熔断（2026-12-12）：同一会话触发过一次后不再逐条判定。它是有状态的，
+# 最危险的不是「不生效」而是「串了」——会话键污染会把正常用户也熔断掉。
+# 更关键的一条断言是「Redis 不可用时必须降级为不熔断」，反过来会一瞬间封掉所有人。
+!internal/app/moderation_circuit_test.go
+!internal/httpsrv/moderation_gate_circuit_test.go
+# AI 二次判定通道（2026-12-12）：用自有源当判定模型。三条边界都必须钉住——
+# ① 循环调用（判定请求会被自己的闸门拦）② 按档位降级（不分时间片则高档吃满超时、
+# 降级永远轮不到）③ 黑名单源在任何档位都不能被选中。三条错了都不报错。
+!internal/app/moderation_aijudge_test.go
+# 判定参数后台可调（2026-12-12）：默认值必须与原来的硬编码常量逐一相等，
+# 越界要钳位、自相矛盾的配置（Min > Max）要整项回退默认而不是猜一个方向。
+# 钳错了不报错，只表现为「后台写 3 秒、实际跑 2 秒」这种难查的差异。
+!internal/app/moderation_tuning_test.go
+# 注入识别（2026-12-12）：提示词注入（藏在引号/代码块/工具返回里）与记忆注入
+# （前面埋话、后面引爆）。它只产证据不拦截，所以「误报」不会被发现——
+# 只能靠「正常安全讨论 / 写小说 / 代码注释」这组负样本钉住边界。
+!internal/app/moderation_injection_test.go
+# 挂起文案与流式帧（2026-12-12）：判定期文案出现「破甲/越狱/拦截」＝替攻击者确认
+# 命中，误判时那句话收不回来。SSE 帧格式错了前端静默不渲染，用户以为卡死。
+!internal/app/moderation_pending_test.go
+# 规则表的机械不变式（2026-12-12）：① 权重 ≥6 的规则里不许出现单个英文单词
+# ② 任意两条规则不许共享同一特征串（共享会让「逐条加起来对不上结论」）。
+# 这两条以前只靠人工遵守，2026-12-09 就因为「文件名里带 jailbreak」封过站长账号。
+!internal/app/moderation_rules_invariant_test.go# 句式层接线与入口测试（2026-12-12）：单测证明的是函数正确，这几条证明的是
+# 「真的接进了闸门」。接线断了不会报错，只表现为「规则都写好了但线上没生效」——
+# 2026-12-12 就出现过一次（句式层被包在 TaskBenign 里，多轮攻击整段被放行）。
+!internal/app/moderation_extraction_test.go
+!internal/app/moderation_unbound_test.go
+!internal/app/moderation_extra_fields_test.go
+!internal/httpsrv/moderation_gate_sentence_test.go
