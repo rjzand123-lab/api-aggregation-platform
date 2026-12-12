@@ -1,11 +1,4 @@
-/* ============================================================
-   全站侧边栏 · 渲染
-   职责：生成导航 DOM（含分组标题）、active 高亮。
-   关联：数据来自 sidebar-data.js；启动由 sidebar.js 负责。
-
-   结构：nav 数组里 { section: '标题' } 表示一个分组分隔，其余为链接项。
-   分组只做视觉分隔与语义归类，不折叠、不藏二级——所有页面一级可达。
-   ============================================================ */
+/* 全站侧边栏 · 渲染：把扁平导航按 { section } 切成可折叠分组，附搜索框与 active 高亮。数据见 sidebar-data.js，行为见 sidebar.js */
 (function () {
   'use strict';
 
@@ -14,20 +7,36 @@
   var VERSION = window.SidebarData.VERSION;
   var norm = window.SidebarData.norm;
 
+  var CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+
+  /* 按 { section } 标记把扁平数组切成组；折叠只收视觉，所有页面仍一级可达 */
+  function groupNav(nav) {
+    var groups = [], cur = null;
+    nav.forEach(function (item) {
+      if (item.section) { cur = { title: item.section, items: [] }; groups.push(cur); return; }
+      if (!cur) { cur = { title: '', items: [] }; groups.push(cur); }
+      cur.items.push(item);
+    });
+    return groups;
+  }
+
   function render(host, cfg) {
     var here = norm(location.pathname);
-    var links = cfg.nav.map(function (item) {
-      // 分组标题：仅做视觉分隔，不参与高亮
-      if (item.section) {
-        return '<div class="side-section">' + item.section + '</div>';
-      }
-      // 相对 href 按当前页面目录解析，后台目录名可任意修改（active 高亮不受影响）
-      var target = new URL(item.href, location.href).pathname;
-      var active = norm(target) === here || location.pathname === target;
-      var icoHtml = ICONS[item.icon] || '';
-      return '<a href="' + item.href + '" class="side-link' + (active ? ' active' : '') + '">' +
-        '<span class="side-ico">' + icoHtml + '</span>' +
-        '<span class="side-lbl">' + item.label + '</span></a>';
+    var html = groupNav(cfg.nav).map(function (g) {
+      var items = g.items.map(function (item) {
+        var target = new URL(item.href, location.href).pathname;
+        var active = norm(target) === here || location.pathname === target;
+        return '<a href="' + item.href + '" class="side-link' + (active ? ' active' : '') + '">' +
+          '<span class="side-ico">' + (ICONS[item.icon] || '') + '</span>' +
+          '<span class="side-lbl">' + item.label + '</span></a>';
+      }).join('');
+      var head = g.title
+        ? '<button class="side-section" type="button" aria-expanded="true">' +
+            '<span class="side-sec-t">' + g.title + '</span>' +
+            '<span class="side-chev" aria-hidden="true">' + CHEVRON + '</span>' +
+          '</button>'
+        : '';
+      return '<section class="side-group">' + head + '<div class="side-body">' + items + '</div></section>';
     }).join('\n      ');
 
     host.classList.add('sidebar');
@@ -37,16 +46,14 @@
         '<span class="brand-mark" aria-hidden="true">' + BRAND_SVG + '</span>' +
         '<span class="brand-text">API 聚合网站<small>' + cfg.brandSub + '</small></span>' +
       '</a>' +
-      '<nav class="side-nav">' +
-        links +
-      '</nav>' +
+      '<input class="side-search" id="nav-search" type="search" placeholder="搜索菜单…" aria-label="搜索菜单" autocomplete="off">' +
+      '<nav class="side-nav">' + html + '</nav>' +
+      '<p class="side-empty" id="nav-empty" hidden>没有匹配的菜单</p>' +
       '<div class="sidebar-foot">' +
         '<a href="/">← 返回网站首页</a>' +
         '<span class="foot-ver">' + VERSION + '</span>' +
       '</div>';
   }
 
-  window.SidebarRender = {
-    render: render
-  };
+  window.SidebarRender = { render: render, groupNav: groupNav };
 })();

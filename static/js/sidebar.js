@@ -1,15 +1,81 @@
-/* ============================================================
-   全站侧边栏 · 启动与汉堡抽屉
-   职责：窄屏汉堡按钮/遮罩注入、抽屉开关、断点收起，以及 DOM 就绪后的渲染入口。
-   关联：依赖 sidebar-data-20261110.js 与 sidebar-render-20261110.js。
-   ============================================================ */
+/* 全站侧边栏 · 行为：分组折叠（含记忆与「当前页所在组自动展开」）、菜单搜索过滤、窄屏汉堡抽屉 */
 (function () {
   'use strict';
 
   var SETS = window.SidebarData.SETS;
   var render = window.SidebarRender.render;
+  var STORE_KEY = 'apigw-sidefold';
 
-  /* 窄屏汉堡抽屉：汉堡按钮注入顶栏左侧，遮罩注入 body；点击菜单项/遮罩/✕ 关闭 */
+  /* 折叠记忆：数组存「用户手动收起」的组名，其余默认展开 */
+  function loadFold() {
+    try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; }
+    catch (e) { return []; }
+  }
+  function saveFold(arr) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(arr)); } catch (e) { /* 隐私模式忽略 */ }
+  }
+
+  /* 匹配组内任一项即整组保留；无匹配的组整组隐藏 */
+  function groupMatches(group, q) {
+    var head = group.querySelector('.side-sec-t');
+    if (head && head.textContent.indexOf(q) !== -1) return true;
+    return Array.prototype.some.call(group.querySelectorAll('.side-link .side-lbl'),
+      function (l) { return l.textContent.indexOf(q) !== -1; });
+  }
+
+  function applyFilter(nav, q) {
+    var groups = nav.querySelectorAll('.side-group');
+    var shown = 0;
+    Array.prototype.forEach.call(groups, function (g) {
+      var empty = q && !groupMatches(g, q);
+      g.hidden = empty;
+      if (empty) return;
+      shown++;
+      if (q) g.classList.add('force-open');
+      else g.classList.remove('force-open');
+    });
+    // 无匹配时给一句话，而不是留一片空白（用户会以为菜单坏了）
+    var tip = document.getElementById('nav-empty');
+    if (tip) tip.hidden = shown > 0;
+  }
+
+  function initFold(host) {
+    var nav = host.querySelector('.side-nav');
+    if (!nav) return;
+    var hidden = loadFold();
+    var curLink = nav.querySelector('.side-link.active');
+    var curGroup = curLink && curLink.closest('.side-group');
+
+    Array.prototype.forEach.call(nav.querySelectorAll('.side-group'), function (g) {
+      var head = g.querySelector('.side-section');
+      var title = head ? head.querySelector('.side-sec-t').textContent : '';
+      if (head && hidden.indexOf(title) !== -1 && g !== curGroup) g.classList.add('folded');
+    });
+
+    nav.addEventListener('click', function (e) {
+      var head = e.target.closest('.side-section');
+      if (!head) return;
+      var g = head.closest('.side-group');
+      var title = head.querySelector('.side-sec-t').textContent;
+      var folded = g.classList.toggle('folded');
+      head.setAttribute('aria-expanded', folded ? 'false' : 'true');
+      var i = hidden.indexOf(title);
+      if (folded && i === -1) hidden.push(title);
+      if (!folded && i !== -1) hidden.splice(i, 1);
+      saveFold(hidden);
+    });
+
+    // 搜索：输入即过滤；ESC 清空并复位
+    var search = document.getElementById('nav-search');
+    if (search) {
+      search.addEventListener('input', function () { applyFilter(nav, search.value.trim()); });
+      search.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { search.value = ''; applyFilter(nav, ''); }
+      });
+    }
+  }
+
+  /* 窄屏汉堡抽屉：注入顶栏汉堡按钮与遮罩；点菜单项/遮罩/✕ 关闭 */
   function initDrawer(host) {
     var top = document.querySelector('.maintop');
     var mask = document.getElementById('nav-mask');
@@ -41,34 +107,23 @@
     });
     if (mask) mask.addEventListener('click', close);
     if (closeBtn) closeBtn.addEventListener('click', close);
-    // 点击任意导航项后自动关闭抽屉
     var nav = host.querySelector('.side-nav');
     if (nav) nav.addEventListener('click', function (e) {
       if (e.target.closest('.side-link')) close();
     });
-    // 跨断点（回到桌面宽度）自动收起抽屉
     window.addEventListener('resize', function () {
       if (window.innerWidth > 900) close();
     });
   }
 
   function boot() {
-    var host = document.querySelector('[data-sidebar]');
+    // 必须限定到 .sidebar：body 上也有 data-sidebar，不限定会选到 body 并把菜单渲染进 body
+    var host = document.querySelector('.sidebar[data-sidebar], aside[data-sidebar]');
     if (!host) return;
-    var setKey = host.getAttribute('data-sidebar');
-    var cfg = SETS[setKey];
+    var cfg = SETS[host.getAttribute('data-sidebar')];
     if (!cfg) return;
 
-    /**
-     * 先取站点形态再渲染菜单。
-     *
-     * 为什么必须先取：自用模式下要隐藏钱包/用量/注册入口。若先渲染再删，
-     * 用户会看到菜单闪一下再消失（像加载失败），而且「刚出现过又没了」
-     * 本身比从来没出现过更露端倪。
-     *
-     * 失败时按「非自用」处理直接渲染：菜单可见性只是体验层，真正的
-     * 权限与存在性由服务端 404 兜底，不能因为一次 fetch 失败就让整站没菜单。
-     */
+    // 先取站点形态再渲染：自用模式下要隐藏部分入口，先渲染再删会闪一下（详见 sidebar-data.js）
     var done = false;
     var renderWith = function (selfUse) {
       if (done) return;
@@ -77,6 +132,7 @@
         ? window.SidebarData.filterNav(cfg, selfUse)
         : cfg;
       render(host, finalCfg);
+      initFold(host);
       initDrawer(host);
     };
 

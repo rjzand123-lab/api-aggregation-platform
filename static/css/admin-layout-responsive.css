@@ -1,7 +1,4 @@
-/* ============================================================
-   管理后台 · 响应式与「更多」导航（admin-layout 拆分 3/3）
-   窄屏汉堡抽屉 / 媒体查询 / 侧栏「更多」分组 / 双栏网格
-   ============================================================ */
+/* 管理后台 · 响应式与侧栏分组折叠（admin-layout 拆分 3/3）：窄屏汉堡抽屉 / 分组折叠 / 菜单搜索 / 双栏网格 */
 
 /* ---------- 窄屏汉堡抽屉（≤900px）：桌面保持 240px 侧边栏，窄屏转汉堡菜单 ---------- */
 .hamburger {
@@ -20,21 +17,18 @@
 
 @media (max-width: 900px) {
   .layout { display: block; }
-  /* 侧边栏转固定抽屉：默认滑出左侧，打开时滑入 */
   .sidebar {
     position: fixed; top: 0; left: 0; width: 264px; height: 100vh; z-index: 100;
     transform: translateX(-100%); transition: transform .28s ease;
     box-shadow: var(--shadow-lg); overflow-y: auto;
   }
   body.nav-open .sidebar { transform: translateX(0); }
-  /* 半透明遮罩：点按关闭 */
   .nav-mask {
     position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.4);
     opacity: 0; pointer-events: none; transition: opacity .25s ease;
   }
   body.nav-open .nav-mask { opacity: 1; pointer-events: auto; }
   body.nav-open { overflow: hidden; }
-  /* 汉堡按钮（顶栏左侧）只出现在窄屏 */
   .hamburger { display: inline-flex; }
   .drawer-close {
     display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
@@ -43,53 +37,64 @@
     transition: color .15s, border-color .15s;
   }
   .drawer-close:hover { color: var(--red-text); border-color: var(--red); }
-  /* .maintop 的窄屏内边距已收拢到 mobile.css（2026-12-05）：
-     那里统一用 16px，与 .container 的左右内边距对齐，卡片左边缘
-     与顶栏标题才不会差 2px。本处不再重复定义。 */
   .sidebar .brand { padding-right: 48px; }
 }
 
-/* ---------- 侧边栏分组标题（Excel 表头式） ----------
-   设计取向：把每个分组看成一张表，分组标题就是表头——
-     · 铺底（--section-bg，中性叠加；实测 --panel-2 在浅色主题下亮度比仅 1.04 看不出）占一整行，
-       与下面缩进的导航项立刻分层，不会混成一列；
-     · 字号大于导航项（15px/700 vs 13px/500）、颜色用最强的 --ink；
-     · 左对齐、左右内边距与导航项一致（12px），左边缘严丝合缝；
-     · 不可点击、不可选中，避免被误当成导航项。
-   间距策略（关键）：
-     组内 gap=1px（条目彼此紧贴成"表格行"）；
-     组标题上边距 14px（首组 6px）——比组内 1px 大一个量级，分块才看得出来；
-     组标题下边距 6px + 与首项的 3px 呼吸位，往下不留空档。
-   关联：分组数据见 sidebar-data.js，渲染见 sidebar-render.js。 */
-.side-section {
-  margin: 16px 0 8px;
-  padding: 4px 12px;
-  font-size: var(--fs-2, 15px);
-  font-weight: 700;
-  line-height: 1.35;
+/* ---------- 菜单搜索框 ----------
+   与 .side-link / .side-section 同宽同左沿；内缩 1px 抵消边框本身宽度，
+   使框内文字与菜单图标落在同一条竖线上（sidebar.md 第四节）。 */
+.side-search {
+  margin: 12px 0 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 11px;
+  font-size: var(--fs-nav, 14px);
   color: var(--ink);
-  letter-spacing: .02em;
-  font-family: var(--sans);
-  background: var(--section-bg);
+  background: var(--bg-1);
+  border: 1px solid var(--line-soft);
   border-radius: 8px;
-  pointer-events: none;
-  user-select: none;
+  outline: none;
+  transition: border-color .15s, background .15s;
 }
-/* 首组紧跟 brand，用较小上边距；brand 自带下边框，已足够分隔 */
-.side-nav > .side-section:first-child { margin-top: 8px; }
-/* 表头与它下面第一行的呼吸位 */
-.side-section + .side-link { margin-top: 4px; }
+.side-search::placeholder { color: var(--ink-faint); }
+.side-empty { margin: 12px 0 0; padding: 0 12px; font-size: var(--fs-nav, 14px); color: var(--ink-faint); }
+.side-empty[hidden] { display: none; }
+.side-search:focus-visible {
+  border-color: var(--amber);
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
 
-/* ---------- 双栏内容网格（设置页等）：大屏两列填满，窄屏自动单列 ----------
-   minmax 的下界必须用 `min(100%, 380px)` 而不是写死 380px：
-   写死时若容器内容宽 < 380px（窄窗口、或嵌在带内边距的父容器里），
-   grid 轨道仍按 380px 撑开 → 整个网格横向溢出卡片，右侧背景断裂。
-   用 min() 后：容器够宽就按 380px 分两列，不够宽则退化为「一列占满」。 */
+/* ---------- 分组折叠 ----------
+   组标题从纯表头变成可点按钮：标题文字 + 右侧箭头，收起时箭头转向。
+   .folded 隐藏组体；.force-open（搜索命中时）强制展开且禁用折叠动画歧义。 */
+.side-group { margin-top: 4px; }
+.side-group[hidden] { display: none; }
+.side-section {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; margin: 12px 0 2px; padding: 4px 12px;
+  font-size: var(--fs-2, 15px); font-weight: 700; line-height: 1.35;
+  color: var(--ink); letter-spacing: .02em; font-family: var(--sans);
+  background: var(--section-bg); border: none; border-radius: 8px;
+  cursor: pointer; text-align: left;
+  transition: background .15s, color .15s;
+}
+.side-section:hover { background: rgba(var(--amber-rgb),.06); color: var(--amber-text); }
+.side-section:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.side-chev { display: grid; place-items: center; width: 16px; height: 16px; color: var(--ink-faint); transition: transform .18s ease; }
+.side-chev svg { width: 12px; height: 12px; }
+.side-group.folded .side-chev { transform: rotate(-90deg); }
+.side-body {
+  display: flex; flex-direction: column; gap: 1px;
+  overflow: hidden; max-height: 600px;
+  transition: max-height .2s ease, opacity .15s ease;
+}
+.side-group.folded:not(.force-open) .side-body { max-height: 0; opacity: 0; pointer-events: none; }
+.side-group.force-open .side-body { max-height: 600px; opacity: 1; }
+.side-section + .side-link, .side-body .side-link { margin-top: 0; }
+
+/* ---------- 双栏内容网格（设置页等）：大屏两列填满，窄屏自动单列 ---------- */
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
 .grid-2 .card { margin-bottom: 0; min-width: 0; }
 .grid-2 .card.span-2 { grid-column: 1 / -1; }
 @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
-
-
-/* 本文件保留窄屏汉堡抽屉与侧栏「更多」分组。
-   上下分栏页与框内表头吸顶已拆到独立文件（原文件 219 行，超 200 行硬上限）。 */
