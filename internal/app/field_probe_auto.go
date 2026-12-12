@@ -57,7 +57,9 @@ func (a *App) ProbeThinkingForSource(sourceID int) bool {
 	okAny := false
 	for _, model := range models {
 		// 已有新鲜结论就跳过（探测有成本，别重复做）
-		if cap := a.CachedThinkCapability(sourceID, model); cap.Known() {
+		// 用 Resolve 而不是只看 Redis：库里能撑 7 天，只看 Redis
+		// 会在 24h 后把「已经知道」误判成「没探过」。
+		if cap := a.ResolveThinkCapability(src, model); cap.Known() {
 			okAny = true
 			continue
 		}

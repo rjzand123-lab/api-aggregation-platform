@@ -10,7 +10,7 @@ func relayThinkEffort(intent ThinkingIntent, learned ThinkCapability, policy Com
 	if intent.Want == ThinkOff {
 		// 只有实测学到「关不掉」时才提前降级，避免每个请求都撞一次 400。
 		// 未实测的一律原样发关闭，由上游裁决——猜着降级正是改造前的 bug。
-		if policy != CompatPassthrough && learned.Known() && !learned.CanDisable && len(learned.Efforts) > 0 {
+		if policy != CompatPassthrough && learned.CanDisableKnown && !learned.CanDisable && len(learned.Efforts) > 0 {
 			return lowestEffort(learned.Efforts), true
 		}
 		return EffortNone, true
@@ -75,8 +75,9 @@ func (a *App) applyRelayThinkTier(body map[string]any, src map[string]any, model
 		return body
 	}
 	cap := a.ResolveThinkCapability(src, model)
-	// learned 只读探测缓存，不退到 effort_json：后者只声明档位，没测过能否关闭。
-	learned := a.CachedThinkCapability(intOf(src, "id"), SourceRequestModelName(src, model))
+	// learned 只认实测事实（Redis 探测缓存 + 库里带学习时间的记录），
+	// 不含 thinking_protocol 之类的配置声明：那是「声称」，不是「测过」。
+	learned := a.LearnedThinkCapability(src, model)
 	want, ok := relayThinkEffort(intent, learned, policy)
 	if !ok {
 		return body

@@ -30,6 +30,11 @@ type ThinkCapability struct {
 	// 很多上游只能「开启但不可关」，此时客户端要关闭只能报错——
 	// 而不是发一个它ignore的字段假装关闭了。
 	CanDisable bool
+	// CanDisableKnown 上面那个 CanDisable 是「实测/配置出来的」还是「没测过」
+	//
+	// 零值 = 没测过。必须区分：没测过时发关闭是安全的（上游可能能关），
+	// 测过且为 false 才该提前降级，否则就是改造前那个「关了还在思考」的 bug。
+	CanDisableKnown bool
 	// Efforts 该上游支持的强度档位（空表示不支持调档）
 	Efforts []Effort
 	// DefaultOn 不传思考字段时上游默认是否开启（仅用于诊断展示）

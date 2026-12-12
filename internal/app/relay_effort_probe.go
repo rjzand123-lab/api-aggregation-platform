@@ -68,25 +68,35 @@ func (a *App) workbuddyEffortsFor(src map[string]any, model string) ([]Effort, s
 // 与通用路径一致的成本纪律：只看 api_sources.models，绝不遍历
 // model_meta 的全量目录；每个模型之间留间隔，避免触发账号池风控。
 func (a *App) probeRelaySource(src map[string]any) bool {
-	sid := intOf(src, "id")
 	models := jsonStrings(strOf(src, "models"))
 	okAny := false
 	for _, model := range models {
-		if a.CachedThinkCapability(sid, model).Known() {
+		// 用 Resolve 而不是只看 Redis：结论落在库里能撑 7 天，
+		// 只看 Redis 会在 24h 后把「已经知道」误判成「没探过」，白探一轮。
+		if a.ResolveThinkCapability(src, model).Known() {
 			okAny = true
 			continue
 		}
-		efforts, _ := a.relayProbeEfforts(src, model)
-		if len(efforts) > 0 {
-			// CanDisable 保持 false：本轮没有测「能否关闭思考」，
-			// 声称能关会让客户端误以为关掉了而实际拿到思考结果。
-			a.SaveThinkCapability(sid, model, ThinkCapability{
-				Form:    FormReasoningEffort,
-				Efforts: efforts,
-			})
+		if a.probeOneRelayModel(src, model) {
 			okAny = true
 		}
 		time.Sleep(probeBackoff)
 	}
 	return okAny
+}
+
+// probeOneRelayModel 探单个模型的档位并落库（供补探调度按模型推进）
+func (a *App) probeOneRelayModel(src map[string]any, model string) bool {
+	sid := intOf(src, "id")
+	efforts, _ := a.relayProbeEfforts(src, model)
+	if len(efforts) == 0 {
+		return false
+	}
+	// CanDisable 不设：本轮没测「能否关闭」，声称能关会让客户端
+	// 误以为关掉了而实际拿到思考结果。要关闭时撞一次 400 再学。
+	a.SaveThinkCapability(sid, model, ThinkCapability{
+		Form:    FormReasoningEffort,
+		Efforts: efforts,
+	})
+	return true
 }

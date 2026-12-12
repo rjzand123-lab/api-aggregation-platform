@@ -78,22 +78,9 @@ func (a *App) ProbeMissingSources() int {
 			break // 每轮最多一个，避免集中探测触发限流
 		}
 		sid := intOf(row, "id")
-		if relayProtoPassthrough(strOf(row, "protocol")) {
-			continue
-		}
+		isRelay := relayProtoPassthrough(strOf(row, "protocol"))
 		models := jsonStrings(strOf(row, "models"))
 		if len(models) == 0 {
-			continue
-		}
-		// 找第一个还没结论的已勾选模型；全都探过就跳过该源
-		target := ""
-		for _, m := range models {
-			if !a.CachedThinkCapability(sid, m).Known() {
-				target = m
-				break
-			}
-		}
-		if target == "" {
 			continue
 		}
 		if _, busy := probeOnce.LoadOrStore(sid, true); busy {
@@ -104,9 +91,25 @@ func (a *App) ProbeMissingSources() int {
 			probeOnce.Delete(sid)
 			continue
 		}
-		a.probeThinkWithBackoff(src, target)
+		// 找第一个还没有结论的已勾选模型；全都探过就跳过该源。
+		// 用 Resolve 而不是只看 Redis：结论落库能撑 7 天，只看 Redis
+		// 会在 24h 后把「已经知道」误判成「没探过」，天天白探一轮。
+		for _, m := range models {
+			if a.ResolveThinkCapability(src, m).Known() {
+				continue
+			}
+			if isRelay {
+				a.probeOneRelayModel(src, m)
+			} else {
+				a.probeThinkWithBackoff(src, m)
+			}
+			probed++
+			break
+		}
 		probeOnce.Delete(sid)
-		probed++
+		if probed > 0 {
+			break
+		}
 	}
 	return probed
 }

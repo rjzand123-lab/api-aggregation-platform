@@ -73,13 +73,13 @@ func CapabilityFromConfig(src map[string]any) ThinkCapability {
 	raw := strings.ToLower(strings.TrimSpace(strOf(src, "thinking_protocol")))
 	switch raw {
 	case "thinking_object":
-		return ThinkCapability{Form: FormThinkingObject, CanDisable: true,
+		return ThinkCapability{Form: FormThinkingObject, CanDisable: true, CanDisableKnown: true,
 			Efforts: []Effort{EffortLow, EffortMedium, EffortHigh}}
 	case "reasoning_effort":
-		return ThinkCapability{Form: FormReasoningEffort, CanDisable: true,
+		return ThinkCapability{Form: FormReasoningEffort, CanDisable: true, CanDisableKnown: true,
 			Efforts: []Effort{EffortNone, EffortLow, EffortMedium, EffortHigh}}
 	case "enable_thinking":
-		return ThinkCapability{Form: FormEnableThinking, CanDisable: true}
+		return ThinkCapability{Form: FormEnableThinking, CanDisable: true, CanDisableKnown: true}
 	case "none", "unsupported":
 		return ThinkCapability{Form: FormNone}
 	}

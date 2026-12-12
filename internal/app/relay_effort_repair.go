@@ -104,9 +104,49 @@ func (a *App) retryWithConvertedEffort(ctx context.Context, src, sk map[string]a
 	converted["reasoning_effort"] = string(want)
 	delete(converted, "thinking")
 	if retry := a.attempt(ctx, src, sk, keyPlain, converted, stream); retry.OK || retry.HTTP != 400 {
+		// 换算成功就把这次学到的结论记下来，下次直接按结论发，
+		// 不必每个请求都先撞一次 400 再重试（那就是「每次请求都探一次」）。
+		a.rememberEffortRejection(src, strOf(body, "model"), intent, want, errBody)
 		return retry
 	}
 	return at
+}
+
+// rememberEffortRejection 把「上游拒了这个档位、改发那个值才通」写进能力记忆
+//
+// 两件事一起记：
+//   - 关闭被拒 → CanDisable=false（下次要关闭时直接落最低档，不再撞 400）
+//   - 错误体给了支持集合 → 用集合覆盖档位声明（下次就近归一就按它算）
+//
+// 只记实测事实：这个函数只在「换算后重试成功」时被调用。
+func (a *App) rememberEffortRejection(src map[string]any, model string,
+	intent ThinkingIntent, sent Effort, errBody string) {
+
+	sid := intOf(src, "id")
+	if sid <= 0 || model == "" {
+		return
+	}
+	model = SourceRequestModelName(src, model)
+	cap := a.CachedThinkCapability(sid, model)
+	if set := effortSetFromError(errBody); len(set) > 0 {
+		cap.Efforts = set
+		// 集合里没有 none 就说明该源表达不了「不思考」
+		cap.CanDisable = effortSupported(set, EffortNone)
+		cap.CanDisableKnown = true
+	} else if intent.Want == ThinkOff {
+		cap.CanDisable = false
+		cap.CanDisableKnown = true
+		if len(cap.Efforts) == 0 && sent != EffortEmpty {
+			// 连支持集合都没给：至少记住「最低能发这一档」
+			cap.Efforts = []Effort{sent}
+		}
+	}
+	if cap.Form == "" {
+		cap.Form = FormReasoningEffort
+	}
+	if cap.Known() {
+		a.SaveThinkCapability(sid, model, cap)
+	}
 }
 
 // relayEffortFromRejection 上游拒绝档位时，算出该改发的值

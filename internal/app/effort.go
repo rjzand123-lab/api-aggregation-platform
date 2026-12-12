@@ -32,6 +32,10 @@ type effortJSONShape struct {
 		SupportThinking bool  `json:"support_thinking"`
 		Options         []any `json:"options"`
 	} `json:"by_function"`
+	// LearnedAt 这份档位结论是「网关实测学到」的时间（0 = 外部导入/手工填的，永不过期）
+	LearnedAt int64 `json:"learned_at,omitempty"`
+	// CanDisable 实测「能否关闭思考」；nil = 没测过（区别于测出来是 false）
+	CanDisable *bool `json:"can_disable,omitempty"`
 }
 
 // EffortUnion 汇总「模型对外 ID => 客户端档位列表」；只有档位声明的模型才在结果里。

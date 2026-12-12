@@ -94,10 +94,11 @@ func (a *App) ProbeThinkCapability(src map[string]any, model string) (ThinkCapab
 
 		if canDisable || canOn {
 			best = ThinkCapability{
-				Form:       form,
-				CanDisable: canDisable,
-				Efforts:    efforts,
-				DefaultOn:  defaultOn,
+				Form:            form,
+				CanDisable:      canDisable,
+				CanDisableKnown: true,
+				Efforts:         efforts,
+				DefaultOn:       defaultOn,
 			}
 			notes = append(notes, string(form)+"=可用")
 			break // 找到第一个可用形态即可，避免多形态并存触发严格源 400

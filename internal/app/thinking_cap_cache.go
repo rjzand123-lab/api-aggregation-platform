@@ -27,11 +27,14 @@ func thinkProbeCacheKey(sourceID int, model string) string {
 
 // thinkCapCache 序列化形态（ThinkCapability 含 slice，转成可存字符串）
 type thinkCapCache struct {
-	Form       string   `json:"form"`
-	CanDisable bool     `json:"can_disable"`
-	Efforts    []string `json:"efforts"`
-	DefaultOn  bool     `json:"default_on"`
-	ProbedAt   int64    `json:"probed_at"`
+	Form       string `json:"form"`
+	CanDisable bool   `json:"can_disable"`
+	// CanDisableKnown 区分「测出来是 false」与「没测过」：
+	// 没测过时发关闭是安全的，测过 false 才该提前降级。
+	CanDisableKnown bool     `json:"can_disable_known,omitempty"`
+	Efforts         []string `json:"efforts"`
+	DefaultOn       bool     `json:"default_on"`
+	ProbedAt        int64    `json:"probed_at"`
 }
 
 // CachedThinkCapability 读缓存的探测结果；无缓存返回零值
@@ -55,9 +58,10 @@ func (a *App) CachedThinkCapability(sourceID int, model string) ThinkCapability 
 		return ThinkCapability{}
 	}
 	cap := ThinkCapability{
-		Form:       thinkFieldForm(c.Form),
-		CanDisable: c.CanDisable,
-		DefaultOn:  c.DefaultOn,
+		Form:            thinkFieldForm(c.Form),
+		CanDisable:      c.CanDisable,
+		CanDisableKnown: c.CanDisableKnown,
+		DefaultOn:       c.DefaultOn,
 	}
 	for _, e := range c.Efforts {
 		cap.Efforts = append(cap.Efforts, Effort(e))
@@ -71,10 +75,11 @@ func (a *App) SaveThinkCapability(sourceID int, model string, cap ThinkCapabilit
 		return
 	}
 	c := thinkCapCache{
-		Form:       string(cap.Form),
-		CanDisable: cap.CanDisable,
-		DefaultOn:  cap.DefaultOn,
-		ProbedAt:   time.Now().Unix(),
+		Form:            string(cap.Form),
+		CanDisable:      cap.CanDisable,
+		CanDisableKnown: cap.CanDisableKnown,
+		DefaultOn:       cap.DefaultOn,
+		ProbedAt:        time.Now().Unix(),
 	}
 	for _, e := range cap.Efforts {
 		c.Efforts = append(c.Efforts, string(e))
@@ -84,7 +89,7 @@ func (a *App) SaveThinkCapability(sourceID int, model string, cap ThinkCapabilit
 	}
 	// 档位集合额外持久化到 model_meta.effort_json：Redis 只保 24h，
 	// 而档位是长期能力声明（见 thinking_cap_persist.go 头注释）。
-	a.persistEffortJSON(sourceID, model, cap.Efforts)
+	a.persistEffortJSON(sourceID, model, cap)
 }
 
 // ResolveThinkCapability 取该源/模型的思考能力

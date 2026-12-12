@@ -59,12 +59,14 @@ func (a *App) recordThinkingDisableUnsupported(sourceID int, model string) {
 	cap := a.CachedThinkCapability(sourceID, model)
 	if cap.Known() {
 		cap.CanDisable = false
+		cap.CanDisableKnown = true
 		a.SaveThinkCapability(sourceID, model, cap)
 	} else {
 		// 能力未知但也确认了「不能关」：记一条最保守的能力
 		a.SaveThinkCapability(sourceID, model, ThinkCapability{
-			Form:       FormThinkingObject,
-			CanDisable: false,
+			Form:            FormThinkingObject,
+			CanDisable:      false,
+			CanDisableKnown: true,
 		})
 	}
 	a.MarkSemanticUnsupported(sourceID, SemThinking)
@@ -112,6 +114,12 @@ func (a *App) thinkingDisableBlocked(ctx AdaptContext, value any) string {
 
 	// ② 已知支持思考且能关：正常渲染
 	if cap.CanDisable {
+		return ""
+	}
+
+	// 没实测过「关不掉」就不拦：库里的档位声明只说明有哪些档位，
+	// 不说明能否关闭，拿它拦请求等于把「未知」当成「不支持」。
+	if !cap.CanDisableKnown {
 		return ""
 	}
 
