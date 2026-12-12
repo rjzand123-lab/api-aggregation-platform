@@ -216,6 +216,15 @@ func (a *App) RunMigrations() {
 		} else if ran {
 			log.Printf("migrate: 计费方式已回填 %d 把锁定档位的密钥为按量付费", n)
 		}
+		// 反代密钥类型退场（幂等，settings 标记 key_relay_retire_v1）。
+		//
+		// 2026-12-12：反代已并入最高档，key_type=6 不再有任何语义，
+		// 清成按自身档位推导的常规类型。见 migrate_keyrelay_retire.go。
+		if ran, n, err := a.MigrateKeyRelayRetire(); err != nil {
+			log.Printf("migrate: 反代密钥类型退场失败（下次启动重试）: %v", err)
+		} else if ran {
+			log.Printf("migrate: 反代密钥类型已退场，共改写 %d 把密钥", n)
+		}
 	}
 	// 清掉可能残留的 L1/L2 源缓存：新增列后旧缓存里的 source map 不含它，
 	// 读配额配置时会一直拿到零值，表现得像「设置没生效」。

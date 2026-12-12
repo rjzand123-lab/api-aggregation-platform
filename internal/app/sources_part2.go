@@ -8,31 +8,12 @@ import (
 
 // SourceAllowedForRelay 纯档位/反代权限判定，可叠加「额度授予的反代权限」
 //
-// relayAllowed=true 表示该用户因持有有效额外额度而临时获得反代权限，
-// 效果等同于 key_type=6。额度失效后传 false，反代源立即不再放行（自动回落）。
+// relayAllowed=true 表示该用户因持有有效额外额度而临时获得反代权限。
+// 额度失效后传 false，反代源立即不再放行（自动回落）。
 //
-// **2026-11-26 修正：反代「协议」不再自动等于反代「档位」**
-//
-// 旧实现用 `IsRelaySource(src) || tier==4` 判定，等于「只要是反代协议
-// （workbuddy/trae/kiro…），不管弹窗里模型分类选了什么，一律只认反代密钥」。
-// 后果：管理员把 WorkBuddy 的「模型分类」选成「高级模型」，高级密钥依然调不动，
-// 那个下拉对反代渠道形同虚设——与「分类决定哪个档位密钥可调」的文案自相矛盾。
-//
-// 现在**只看档位**：tier=0..3 的源按档位掩码判定。
-// 协议归属（列表页归类、账号/积分机制）仍由 IsRelaySource 决定，
-// 那是「渠道形态」不是「访问权限」。
-//
-// **2026-11-27 修正：反代渠道（tier=4）等于最高档，不再要求反代密钥**
-//
-// 需求原话：「反代渠道现在等于最高等级的……初级也可以调用，但是是走阶梯的，
-// 反正我们有倍率在那儿」。于是：
-//
-//	tier=4 的源 → 用「最高档位」（bit3）判定，与 tier=3 完全一致
-//
-// 即：勾了「最高」的密钥（含初级用户的密钥）就能调反代渠道，
-// 按跨档倍率（×2.0）计费；不再需要 key_type=6 或等级达最高。
-// relayAllowed 参数保留——它现在还用于「额度是否被本次调用消耗」的记账判定
-// （见 grantbridge.go 的 SourceConsumesExtraGrant），删掉会丢掉那个语义。
+// 判定只看档位：tier=4 的源用「最高档」（bit3）判定，与 tier=3 一致；
+// 协议归属（渠道形态）由 IsRelaySource 决定，不是访问权限。
+// key_type=6 已退场（见 migrate_keyrelay_retire.go），只剩 bit3 与 relayAllowed。
 func (a *App) SourceAllowedForRelay(keyType *int, src map[string]any, tierMask *int, relayAllowed bool) bool {
 	tier := intOf(src, "tier")
 	// 反代渠道：按最高档位放行（TierEffective 把 4 折算成 3）
@@ -50,12 +31,9 @@ func (a *App) SourceAllowedForRelay(keyType *int, src map[string]any, tierMask *
 		// **不能用 `*keyType >= LevelMax`**：LevelMax=3 是**用户等级**的顶格，
 		// 而 key_type=3 是「通用」类型（只能调 tier<=2），两者数值撞车。
 		// 那样写会把「通用密钥」误判成有反代权限——静默提权。
-		// 只有 5（全权限，上面已放行）与 6（反代）才真正具备反代访问权。
-		return relayAllowed || *keyType == KEYTypeRelay
-	}
-	// 反代类型密钥可调用普通源：按该密钥携带的档位掩码判定
-	if keyType != nil && *keyType == KEYTypeRelay {
-		return tierMask != nil && KeyMaskAllowsTier(*tierMask, tier)
+		// 2026-12-12：key_type=6（反代）已退场，只剩 5（全权限，上面已放行）
+		// 与额度授予的 relayAllowed。
+		return relayAllowed
 	}
 	if tierMask != nil {
 		return KeyMaskAllowsTier(*tierMask, tier)

@@ -64,7 +64,7 @@ window.AdminKeysSettings = (() => {
             <button type="button" class="btn sm ghost" data-k="compat">打开</button>
           </label>
           ${isSuper ? '' : `<label class="kcfg-row">
-            <span>密钥类型<em>档位与反代权限</em></span>
+            <span>密钥类型<em>模型档位</em></span>
             <button type="button" class="btn sm ghost" data-k="type">修改</button>
           </label>`}
         </div>`;

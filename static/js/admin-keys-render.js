@@ -31,15 +31,12 @@ window.AdminKeysRender = (() => {
     return tiers;
   }
 
-  // 类型列：有 tiers 时按档位组合显示；无 tiers（旧数据/反代/付费）回退 keyTypeBadge
+  // 类型列：有 tiers 时按档位组合显示；无 tiers（旧数据）回退 keyTypeBadge
+  //
+  // 反代已并入最高档（2026-12-12）：不再有单独的「反代」徽标。
   function typeCell(k) {
-    const isRelay = +k.key_type === 6;
     const tiersTxt = (Array.isArray(k.tiers) && k.tiers.length)
       ? T(KeyTiers.describe(tierMask(k.tiers))) : '';
-    if (isRelay) {
-      return '<span class="badge mid" title="可走反代渠道">反代</span>' +
-        (tiersTxt ? '<span class="muted" style="margin-left:4px;">' + tiersTxt + '</span>' : '');
-    }
     if (tiersTxt) {
       return '<span class="badge on">' + tiersTxt + '</span>';
     }

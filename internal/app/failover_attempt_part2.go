@@ -17,6 +17,11 @@ func (a *App) sendAndRepair(ctx context.Context, src, sk map[string]any, keyPlai
 	// 若该源此前已探测出「不认某些非标准字段」，这里预先剥离再发，
 	// 避免每个请求都先撞一次 400 才降级（省掉一次必然失败的往返）。
 	// 没有记录时返回 nil，body 原样使用——支持这些字段的源不受影响。
+	// 思考兼容策略必须在**第一次发送之前**取出来：BuildRequest 会把私有键
+	// 从 body 里删掉（防泄漏），之后再也读不到了。取晚一步的后果是
+	// 「原样透传」模式的密钥在 400 重试时被悄悄换算成别的档位。
+	thinkPolicy := ThinkPolicyFor(body)
+
 	sendBody := body
 	if stripped := a.PreStripKnownFields(body, intOf(src, "id")); stripped != nil {
 		sendBody = stripped
@@ -37,6 +42,10 @@ func (a *App) sendAndRepair(ctx context.Context, src, sk map[string]any, keyPlai
 	//   "thinking" is not supported ... Use "reasoning_effort" ...
 	//    to control thinking.）：先把请求转换过去重试，而不是直接剥离。
 	at = a.retryWithSuggestedForm(ctx, src, sk, keyPlain, body, at, clientModel, stream)
+
+	// 上游拒绝思考档位 / 拒绝关闭思考：按它回的支持集合换算后再试一次。
+	// 必须排在剥离之前——剥离只能让请求跑通，思考控制会彻底丢失。
+	at = a.retryWithConvertedEffort(ctx, src, sk, keyPlain, body, at, stream, thinkPolicy)
 
 	// 上游 400 且错误像参数问题：逐级降级重试
 	return a.retryWithDegradedBody(ctx, src, sk, keyPlain, body, at, stream)

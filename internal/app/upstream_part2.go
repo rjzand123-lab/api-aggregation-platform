@@ -11,11 +11,12 @@ import (
 func (a *App) BuildRequest(src map[string]any, upstreamKey string, body map[string]any, stream bool) (*UpstreamRequest, error) {
 	// 剔除网关内部私有键，防止随 payload 泄漏到上游。
 	//
-	// 目前只有 trimCtxKey（"接受降智"判定结果）走这条路——它由主链路
-	// 通过 SetTrimCtx 注入，供 Trae 构造层读取。各协议分支普遍用
+	// 两个键走这条路：trimCtxKey（"接受降智"判定结果，供 Trae 构造层读）
+	// 与 thinkPolicyKey（思考兼容策略，供 400 修复链读）。各协议分支普遍用
 	// copyMap(body) 或直接引用 body 构造 payload，不在这里删就会原样
 	// 发给上游，轻则被忽略、重则触发上游严格校验报 400。
 	StripTrimCtx(body)
+	StripThinkPolicy(body)
 	baseURL := strings.TrimRight(strOf(src, "base_url"), "/")
 	protocol := strings.ToLower(strings.TrimSpace(strOf(src, "protocol")))
 	if protocol == "" {

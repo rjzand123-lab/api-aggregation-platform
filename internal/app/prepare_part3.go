@@ -52,48 +52,23 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 	//    这里只兜「客户端没表达意图、但带了非法值」的残余情况）
 	proto := strings.ToLower(strings.TrimSpace(strOf(src, "protocol")))
 
-	// 反代渠道统一翻译「思考意图 → 档位」：这些协议不认 thinking 字段形态，
-	// 只认各自的档位字段，客户端只发 thinking 时意图会丢失、按上游默认走。
-	// 逐个协议补必然漏（有七个），故在此统一翻译一次。
-	// 档位落地见 relay_think_tier.go：关闭与低档也在那里，不只是「要思考」。
+	// 反代渠道：落地思考意图 → 按实测集合归一取值 → 去掉互斥字段。
+	// 三件事在 relay_think_tier.go 的 applyRelayThinking 里一次做完，
+	// 备源路径（attempt_build.go）调同一个函数，不再各写一遍。
+	compat := ParseKeyCompat(keyOf(client))
 	if relayProtoPassthrough(proto) {
-		out = a.applyRelayThinkTier(out, src, model, intent)
-	}
-
-	if proto == "workbuddy" || proto == "trae" {
-		if v, ok := out["reasoning_effort"]; ok {
-			if _, isStr := v.(string); !isStr {
-				delete(out, "reasoning_effort")
-			}
-		}
-		// 反代渠道不做语义改写（字段形态一律不动），但**取值**仍需按实测能力
-		// 归一到该源支持的最接近档。实测案例：WorkBuddy 的客户端发 low，
-		// 而这类网关最低只认 high，low 被上游按自己的默认处理，
-		// 表现为「明明开了思考却明显变傻」（见 relay_effort_normalize.go）。
-		out = a.NormalizeRelayEffort(out, src, model)
-		// 思考字段去矛盾：只留该源实测支持的那一个（NormalizeRelayEffort 只归一
-		// 取值、不删多余字段，互斥字段会一起透传）。详见 relay_think_strip.go。
-		out = a.StripRelayThinkConflicts(out, src, model)
+		out = a.applyRelayThinking(out, src, model, intent, compat)
 	} else if intent.IsZero() {
 		NormalizeReasoningEffort(out)
 	}
+	// 把思考兼容策略带给 400 修复链：原样透传模式不许替调用方换算档位。
+	SetThinkPolicy(out, compat.PolicyFor(SemThinking))
 
 	// 5) 输出上限收敛
 	CapMaxOutputTokens(out)
 
 	// 6) thinking 注入（两级开关）
-	// 「从不发送」是源级能力声明，必须无条件生效（曾套在 intent.IsZero() 里，
-	// 客户端一带 thinking 就被压掉 → 上游 400）。它清的是**全部**思考类字段，
-	// 不只 thinking：客户端会换 enable_thinking / preserve_thinking 等方言。
-	if a.effectiveThinkingMode(src, model) == ThinkingModeOff {
-		clearThinkFields(out)
-	} else if intent.IsZero() {
-		var ck map[string]any
-		if client != nil {
-			ck = client.Key
-		}
-		a.applyThinkingMode(out, model, src, ck)
-	}
+	a.applyThinkingGate(out, src, model, intent, keyOf(client))
 
 	return out, ""
 }

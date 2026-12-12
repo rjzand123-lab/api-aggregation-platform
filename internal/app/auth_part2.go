@@ -99,21 +99,6 @@ func (a *App) buildClient(row map[string]any) *Client {
 		c.EffectiveTierMask = c.TierMask | c.ExtraTierMask | c.PlanTierMask
 	}
 
-	// 纯反代密钥（key_type=6 且未勾任何公共档位）必须补上 bit3（最高档）。
-	//
-	// 为什么必须补：反代渠道的访问判定是 KeyMaskAllowsTier(mask, TierRelay)，
-	// 而 TierEffective 把 tier=4 折成 3 → 实际判 bit3。纯反代密钥的
-	// key_tiers 是 0（「纯反代」在库里就是这么存的，见 resolveKeyCreatePerms），
-	// 若不补位，掩码里没有 bit3 → 连自己该走的反代源都进不去。
-	//
-	// 旧公式下这个问题被掩盖了：base | extra | 0 对最高等级用户等于 15，
-	// 顺手带上了 bit3；而等级不再授予档位后，0 就是真的 0，必须显式补。
-	//
-	// 语义上也成立：「最高 = 反代」（TierEffective），所以一把纯反代密钥
-	// 就是「一把只勾了最高档的密钥」，两者不该有权限差异。
-	if c.TierMask == 0 && c.KeyType != nil && *c.KeyType == KEYTypeRelay {
-		c.EffectiveTierMask |= 1 << 3
-	}
 	// 只有「这一笔真的用额度包付账」时才锁到初级档（2026-12-05 方案 A，
 	// 2026-12-08 通道修正）。
 	//
@@ -153,13 +138,10 @@ func (a *App) buildClient(row map[string]any) *Client {
 		c.EffectiveTierMask |= TierExclusiveBit
 	}
 
-	// 反代权限：密钥类型 / 等级 / 额外额度三者任一成立
-	isRelayKey := c.KeyType != nil && *c.KeyType == KEYTypeRelay
-	// 全权限密钥(5) 在 SourceAllowedForRelay 里本来就放行反代源，这里一并算上，
-	// 让 RelayAllowed 成为「是否可访问反代源」的唯一口径，避免两处判断不一致
+	// 反代权限：全权限密钥 / 等级顶格 任一成立（2026-12-12 去掉 key_type=6）
 	fullPerm := c.KeyType != nil && *c.KeyType == 5
 	levelOK := intOf(c.User, "level") >= LevelMax
-	c.RelayOwned = isRelayKey || fullPerm || levelOK
+	c.RelayOwned = fullPerm || levelOK
 	c.RelayAllowed = c.RelayOwned || a.UserExtraRelayAllowed(*c.UserID)
 	// 超级密钥语义（key_type=NULL 即全权限）在 KeyTierMask 里已返回 15，
 	// 与 base|extra 相与不会缩水；此处无需特判。

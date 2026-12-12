@@ -110,32 +110,22 @@ func (a *App) prepareForAttempt(body, src map[string]any, id ModelIdentity, key 
 		}
 	}
 
-	// 4) reasoning_effort 归一（按本次源的能力）
+	// 4) 思考处理（按本次源的能力）
+	// 反代渠道走与主源同一个入口，避免两处顺序各写一遍后悄悄分叉。
 	proto := lowerTrim(strOf(src, "protocol"))
-	if proto == "workbuddy" || proto == "trae" {
-		if v, ok := out["reasoning_effort"]; ok {
-			if _, isStr := v.(string); !isStr {
-				delete(out, "reasoning_effort")
-			}
-		}
-		// 档位落地必须在 NormalizeRelayEffort 之前：后者只做「取值归一」，
-		// 不认识客户端意图（关闭/低档），先由 applyRelayThinkTier 补出目标值。
-		out = a.applyRelayThinkTier(out, src, id.CapabilityModelID, intent)
-		out = a.NormalizeRelayEffort(out, src, id.CapabilityModelID)
-		out = a.StripRelayThinkConflicts(out, src, id.CapabilityModelID)
+	compat := ParseKeyCompat(key)
+	if relayProtoPassthrough(proto) {
+		out = a.applyRelayThinking(out, src, id.CapabilityModelID, intent, compat)
 	} else if intent.IsZero() {
 		NormalizeReasoningEffort(out)
 	}
+	SetThinkPolicy(out, compat.PolicyFor(SemThinking))
 
 	// 5) 输出上限收敛（静态上限，与源无关）
 	CapMaxOutputTokens(out)
 
 	// 6) thinking 注入/清除（按本次源的能力；能力身份用 CapabilityModelID）
-	if a.effectiveThinkingMode(src, id.CapabilityModelID) == ThinkingModeOff {
-		clearThinkFields(out)
-	} else if intent.IsZero() {
-		a.applyThinkingMode(out, id.CapabilityModelID, src, key)
-	}
+	a.applyThinkingGate(out, src, id.CapabilityModelID, intent, key)
 
 	return out, ""
 }

@@ -38,15 +38,9 @@ func (s *Server) adminKeysCreate(w http.ResponseWriter, r *http.Request) {
 	// 传了多档位掩码不报错，而是取其中最高的一档——与存量迁移口径一致，
 	// 避免管理员按旧习惯勾多个时被一句 400 挡住却不知道该选哪个。
 	mask = app.SingleTierMask(mask)
+	// key_type 由掩码推导，不接受客户端指定（2026-12-12 反代类型退场后，
+	// 类型与档位是一一对应的纯投影，见 app.KeyTypeFromMask）。
 	keyType := app.KeyTypeFromMask(mask)
-	if v, ok := body["key_type"]; ok && v != nil {
-		kt := appInt(body, "key_type")
-		if kt < 0 || kt > app.KEYTypeRelay {
-			apiErr(w, "密钥类型取值非法", 400)
-			return
-		}
-		keyType = kt
-	}
 	var userID any
 	if uid := appInt(body, "user_id"); uid > 0 {
 		// 归属校验（2026-12-09 审计修复 #8）：改前只要 user_id>0 就写库，
@@ -165,20 +159,8 @@ func (s *Server) adminKeysTypeUpdate(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "档位取值非法（只能是初级/中级/高级/最高）", 400)
 		return
 	}
+	// key_type 由掩码推导，不接受客户端指定（同上）。
 	keyType := app.KeyTypeFromMask(newMask)
-	// 前端可能直接传 key_type（如反代 6），要尊重；但只接受合法枚举值，
-	// 不接受任意整数（防脏值入库后权限判定出现意外分支）。
-	if v, ok := body["key_type"]; ok && v != nil {
-		kt := appInt(body, "key_type")
-		if kt < 0 || kt > app.KEYTypeRelay {
-			apiErr(w, "密钥类型取值非法", 400)
-			return
-		}
-		keyType = kt
-	} else if app.IntPtrOf(row, "key_type") != nil && *app.IntPtrOf(row, "key_type") == app.KEYTypeRelay {
-		// 原为反代密钥时必须保持 6，否则会被降级
-		keyType = app.KEYTypeRelay
-	}
 	// 档位锁定开关：不传保持原值（见 internal/app/tiers.go 的 keyTierLocked）
 	tierLocked := appInt(row, "tier_locked")
 	if v, ok := body["tier_locked"]; ok && v != nil {

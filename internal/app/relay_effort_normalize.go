@@ -1,17 +1,4 @@
-// 反代渠道的思考档位「取值归一」。
-//
-// 为什么反代渠道也要归一：AdaptFields 对反代协议整体跳过语义改写
-// （见 field_adapt.go 的 relayProtoPassthrough），这是对的——不能把 OpenAI
-// 的字段形态套到私有协议上。但「形态不改」不等于「取值不用管」：
-// 客户端发的 reasoning_effort=low，而该源实测只接受 high/xhigh 时，
-// 这个 low 会被上游按自己的默认处理，表现为「明明开了思考却明显变傻」。
-//
-// 所以本模块只做一件事：字段名与结构一律不动，**只把取值替换成该源
-// 实测支持的最接近档位**。没有实测数据时原样返回——「能力未知」仍按
-// 既有约定透传，不与它抢戏。
-//
-// 关联：relay_effort_probe.go（产生实测数据）、thinking_render.go（OpenAI 系
-// 走完整语义渲染，不需要本模块）、effort_order.go（nearestEffort 就近取值）。
+// 反代渠道的思考档位「取值归一」；关闭（none）不参与归一，原样发上游。
 package app
 
 import (
@@ -34,13 +21,24 @@ func (a *App) NormalizeRelayEffort(body map[string]any, src map[string]any, mode
 	if !ok || strings.TrimSpace(raw) == "" {
 		return body
 	}
+	// 先用客户端口径解析（none/off/disabled 都算关闭），
+	// 再退回上游原生口径（light/high/extra_high…）。
+	// 只用后者会漏掉 none——它不在原生档位表里，于是「关闭」被当成
+	// 「网关不认识的值」，后面照样参与就近归一，等于没修。
+	want, ok := effortFromString(raw)
+	if !ok {
+		want, ok = probeRawCanonical(raw)
+	}
+	if !ok {
+		return body // 客户端给的值网关不认识，不去动它
+	}
+	// 关闭不归一：见文件头。这一行是「关了还在思考」的修复点。
+	if want == EffortNone {
+		return body
+	}
 	cap := a.ResolveThinkCapability(src, model)
 	if len(cap.Efforts) == 0 {
 		return body // 能力未知：原样透传（既有约定，不猜）
-	}
-	want, ok := probeRawCanonical(raw)
-	if !ok {
-		return body // 客户端给的值网关不认识，不去动它
 	}
 	if effortSupported(cap.Efforts, want) {
 		return body // 该源本来就支持这一档，一个字节都不改
@@ -94,5 +92,3 @@ func (a *App) effortJSONCapability(sourceID int, model string) (ThinkCapability,
 	// （thinking_object 的强度另有 budget_tokens 表达，不走这里）。
 	return ThinkCapability{Form: FormReasoningEffort, Efforts: efforts}, true
 }
-
-// effortJSONCapability 见上方定义（此段为重复插入，已删除）。

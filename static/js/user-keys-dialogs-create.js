@@ -4,13 +4,13 @@
    本文件从 user-keys-dialogs.js 拆出，原文件超 200 行硬上限。
    拆法（片段模块 + 主模块编排）：
      本文件        创建密钥（表单 HTML + 提交 + 只显示一次的密钥弹窗）
-     -tiers.js     改档位 / 反代（含可勾档位的权限口径）
+     -tiers.js     改档位（含可勾档位的权限口径）
      -settings.js  密钥设置面板 + 消费封顶
      -models.js    可用模型列表
      主文件        window.UserKeysDialogs 汇总（对外接口不变）
 
    2026-11-10 版：密钥类型下拉改为「模型档位」多选复选框，复用 KeyTiers
-   公共组件；反代密钥（key_type=6）改为独立勾选框，与公共档位互斥。
+   公共组件；档位单选（反代已并入最高档，2026-12-12）。
    依赖：KeyTiers、App.esc/modal/flash/copyText、Api.call、window.UserKeysCtx
    ============================================================ */
 'use strict';
@@ -69,7 +69,6 @@ const UserKeysDialogCreate = (() => {
           <label>模型档位</label>
           <div id="key-tier-checks"></div>
           <p class="modal-sub" style="margin:-2px 0 10px;">可勾选多个模型档位（受账号等级限制），当前等级：${esc(KeyTiers.levelName(me.level))}</p>
-          <label><input type="checkbox" id="key-relay"> 反代渠道（等同最高档；可与上面档位同时生效，只勾反代=纯反代密钥）</label>
           <div class="ff">
             <select name="prefer">
               <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
@@ -106,12 +105,10 @@ const UserKeysDialogCreate = (() => {
     document.getElementById('newkey-copy').addEventListener('click', () => App.copyText(keyValue));
   }
 
-  /** 提交创建：反代传 key_type=6 且不传 tiers；普通密钥传 tiers 数组 */
+  /** 提交创建：传 tiers 数组（反代已并入最高档，2026-12-12） */
   async function submitCreate(f, tierBox, close, loadKeys) {
-    const relay = f.querySelector('#key-relay');
-    const isRelay = !!(relay && relay.checked);
     const tiers = KeyTiers.read(tierBox);
-    if (!isRelay && !tiers.length) { App.flash('请至少勾选一个模型档位', true); return; }
+    if (!tiers.length) { App.flash('请选择一个模型档位', true); return; }
     const body = {
       name: f.name.value.trim(),
       daily_limit: +f.daily_limit.value,
@@ -136,10 +133,8 @@ const UserKeysDialogCreate = (() => {
       if (f.trim_accept && f.trim_accept.checked) body.trim_accept = 1;
       if (f.dsh_session_accept && f.dsh_session_accept.checked) body.dsh_session_accept = 1;
     }
-    // 反代与档位并存：反代决定能否走反代源，key_tiers 掩码决定能走哪些公共档位（纯反代时为空）
     // 后端只认整数掩码 key_tiers，不认 tiers 数组，这里必须转换后再发
-    if (isRelay) body.key_type = 6;
-    if (tiers.length || !isRelay) body.key_tiers = KeyTiers.maskOf(tiers);
+    body.key_tiers = KeyTiers.maskOf(tiers);
     try {
       const r = await Api.call('/api/user?route=key_create', { method: 'POST', body, csrf: true });
       close();
@@ -163,8 +158,7 @@ const UserKeysDialogCreate = (() => {
     //
     // 新的收费口径是「超出等级的档位按跨档倍率加价」（后端 crosstier.go：
     // 跨档统一 ×1.24），而不是「没权限就不能勾」。
-    // 因此这里直接放开四个模型档位（bit0-3 = 15）；反代档不走这里，
-    // 仍由 key_type=6 与反代权限单独控制。
+    // 因此这里直接放开四个模型档位（bit0-3 = 15）。
     //
     // 之所以不再回落 me.tier_mask：那只是「等级 ∪ 额度」的口径，
     // 用户看到灰掉的档位就无法使用跨档付费能力，功能等于不可见。

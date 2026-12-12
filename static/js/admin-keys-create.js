@@ -45,9 +45,8 @@ window.AdminKeysCreate = (() => {
             </select>
             <label>所属用户</label>
           </div>
-          <label>模型档位（可多选）</label>
+          <label>模型档位</label>
           <div id="key-tier-box"></div>
-          <label id="relay-wrap" style="margin-top:8px;"><input type="checkbox" name="relay" value="1"> 反代渠道（等同最高档；可与档位同时生效，只勾反代=纯反代密钥）</label>
           <div class="ff">
             <select name="prefer">
               <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
@@ -85,28 +84,17 @@ window.AdminKeysCreate = (() => {
       // 第 4 参：所选用户是否贡献者（决定「专享」是否显示为只读已勾）
       const contrib = !!(users.find(u => +u.id === +form.user_id.value) || {}).is_contributor;
       KeyTiers.render(box, ALL_TIER_MASK, KeyTiers.listOf(KeyTiers.allowedMask(lvl)), contrib);
-      // 反代勾选框：**所有用户都可见**（2026-11-27）。
-      //
-      // 旧判断是 lvl >= 4，而等级已压缩成 0..3（最高=3），该条件**永远为假**
-      // ——反代勾选框在管理端从来没出现过。
-      //
-      // 现在反代渠道等同最高档，能否访问由「勾了最高档 + 跨档倍率」决定，
-      // 不再需要单独的等级门槛，因此勾选框对所有用户可见。
-      // 后端 resolveKeyCreatePerms 也不再按等级拒绝（见 userapi_part5.go）。
-      const rw = document.getElementById('relay-wrap');
-      if (rw) { rw.style.display = ''; }
     };
     syncTiers();
     form.user_id.addEventListener('change', syncTiers);
     form.addEventListener('submit', e => submit(e, box, close, { reload, apiErr }));
   }
 
-  // 提交新建：反代与档位并存（反代发 key_type=6，同时带上 tiers；纯反代可不勾档位）
+  // 提交新建：只发档位掩码（反代已并入最高档，2026-12-12）
   async function submit(e, box, close, ctx) {
     const { reload, apiErr } = ctx;
     e.preventDefault();
     const f = e.target;
-    const relay = !!(f.relay && f.relay.checked);
     const body = {
       name: f.name.value.trim(),
       user_id: +f.user_id.value,
@@ -116,12 +104,9 @@ window.AdminKeysCreate = (() => {
       prefer: f.prefer ? f.prefer.value : 'chat',
     };
     const tiers = KeyTiers.read(box);
-    if (relay) body.key_type = 6;
-    if (tiers.length || !relay) {
-      if (!tiers.length) { App.flash('请至少选择一个模型档位', true); return; }
-      // 后端只认整数掩码 key_tiers；不传会被当成 0 而回退成 15（全档位），属越权放大
-      body.key_tiers = KeyTiers.maskOf(tiers);
-    }
+    if (!tiers.length) { App.flash('请选择一个模型档位', true); return; }
+    // 后端只认整数掩码 key_tiers；不传会被当成 0 而回退成该等级上限
+    body.key_tiers = KeyTiers.maskOf(tiers);
     try {
       const r = await Api.call('/api/admin?route=key_create', { method: 'POST', body, csrf: true });
       close();

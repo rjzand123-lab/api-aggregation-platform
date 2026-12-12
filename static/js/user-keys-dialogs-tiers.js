@@ -1,9 +1,9 @@
 /* ============================================================
-   个人中心 · 密钥管理 — 弹窗「修改密钥档位 / 反代」
+   个人中心 · 密钥管理 — 弹窗「修改密钥档位」
    ------------------------------------------------------------
    本文件从 user-keys-dialogs.js 拆出，原文件超 200 行硬上限。
    拆法（片段模块 + 主模块编排）：
-     本文件        改档位 / 反代（保存走 key_tiers_update）
+     本文件        改档位（保存走 key_tiers_update）
      -create.js    创建密钥
      -settings.js  密钥设置面板 + 消费封顶
      -models.js    可用模型列表
@@ -24,7 +24,7 @@ const UserKeysDialogTiers = (() => {
     //
     // 新口径是「超出等级的档位按跨档倍率加价」（后端 crosstier.go：
     // 跨档统一 ×1.24），而不是「没权限不能勾」。
-    // 反代渠道（tier=4）等同最高档，勾了「最高」即可调用。
+    // 反代渠道等同最高档，勾了「最高」即可调用（不再有独立勾选框）。
     const allowed = KeyTiers.ALL_TIER_MASK;
     const picked = Array.isArray(key.tiers) ? key.tiers : [];
     // 超出 bit0-3 的历史档位（掩码里存在更高位）不展示，保存时原样保留。
@@ -48,7 +48,6 @@ const UserKeysDialogTiers = (() => {
           <p class="modal-sub" id="bill-hint" style="margin-top:6px;"></p>
           <label>模型档位（可多选）</label>
           <div id="tiers-box"></div>
-          <label class="tier-check" style="margin-top:2px;"><input type="checkbox" id="tiers-relay"> 反代渠道（等同最高档，可与档位并存）</label>
           ${extra.length ? '<p class="modal-sub">该密钥含历史授权的高档位，保存时会保留。</p>' : ''}
           <label class="tier-check" style="margin-top:8px;"><input type="checkbox" id="tiers-lock"${+key.tier_locked ? ' checked' : ''}> 锁定此密钥的档位范围</label>
           <p class="modal-sub" style="margin-top:4px;">
@@ -72,8 +71,6 @@ const UserKeysDialogTiers = (() => {
       </div>`);
     const box = document.getElementById('tiers-box');
     KeyTiers.render(box, allowed, picked.length ? picked : [-1], !!me.is_contributor);
-    const relayEl = document.getElementById('tiers-relay');
-    if (relayEl) relayEl.checked = +key.key_type === 6;
     const lockEl = document.getElementById('tiers-lock');
     const orderList = document.getElementById('order-list');
     const ORDER_NAMES = {
@@ -140,18 +137,15 @@ const UserKeysDialogTiers = (() => {
       // 去重：extra 里是 bit4 以上的历史档位，正常不会与复选表重叠，
       // 但用 Set 兜一层，避免将来放宽范围时重复下发。
       const tiers = [...new Set(KeyTiers.read(box).concat(extra))];
-      const relay = relayEl ? (relayEl.checked ? 1 : 0) : (+key.key_type === 6 ? 1 : 0);
-      if (!tiers.length && !relay) { App.flash('请至少选择一个模型档位', true); return; }
+      if (!tiers.length) { App.flash('请选择一个模型档位', true); return; }
       try {
-        // 后端读 id + key_tiers 掩码，并显式读 key_type 决定反代标记：
-        //   勾选反代 → 传 6；取消勾选 → 传按掩码推导的普通类型。
-        // （此前后端不读 key_type，取消反代永远不生效）
+        // 后端读 id + key_tiers 掩码，key_type 由后端按掩码推导
+        // （反代类型已退场，客户端不再下发 key_type，见 migrate_keyrelay_retire.go）
         await Api.call('/api/user?route=key_tiers_update', {
           method: 'POST',
           body: {
             id: key.id,
             key_tiers: KeyTiers.maskOf(tiers),
-            key_type: relay ? 6 : KeyTiers.keyTypeOf(KeyTiers.maskOf(tiers)),
             // 档位锁定：1=严格按上面勾选（自我限制），0=跟随等级+额外额度
             tier_locked: lockEl && lockEl.checked ? 1 : 0,
             // 计费方式：0=自动 1=按量付费 2=只用额度包（见 app/billmode.go）

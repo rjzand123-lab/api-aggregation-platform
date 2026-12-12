@@ -139,33 +139,13 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 	// 必须放在裁剪之后：先按用户可用上限裁掉他买不起的档位，再收敛成单档，
 	// 否则「勾了最高但没额度」的用户会得到最高档掩码而实际调不动。
 	newMask = app.SingleTierMask(newMask)
+	// key_type 一律由掩码推导，**不接受客户端指定**。
+	//
+	// 安全要点：曾经这里是 keyType = appInt(body, "key_type")，任意值原样入库
+	// ——用户传 5 就把自己的密钥提成全权限（SourceAllowedFor 对 5 全放行，
+	// 连档位限制都绕过）。2026-12-12 起反代类型（6）也退场了，
+	// 类型与档位是一一对应的纯投影，没有任何需要客户端覆盖的语义。
 	keyType := app.KeyTypeFromMask(newMask)
-	// 反代标记的增删由前端显式控制：
-	//   - 传了 key_type=6 → 设为反代
-	//   - 传了 key_type 且非 6 → 取消反代（按掩码推导普通类型）
-	//   - 没传 key_type → 保持原状（原为反代则仍是反代）
-	//
-	// 此前无条件「原为反代就保持 6」，导致用户端取消反代勾选永远不生效，
-	// 只能找管理员在管理端改。
-	//
-	// 安全要点：**不能直接采信客户端传的 key_type**。曾经这里写的是
-	//     keyType = appInt(body, "key_type")
-	// 即任意值原样入库——用户传 key_type=5 就把自己的密钥提成全权限
-	// （SourceAllowedFor 对 5 全放行，连档位限制都绕过）。
-	// 现在只接受两种输入：6（反代）或「非 6 的任意值」→ 一律按掩码重新推导，
-	// 客户端无权指定 5 这种高权限类型。
-	if v, ok := body["key_type"]; ok && v != nil {
-		if appInt(body, "key_type") == app.KEYTypeRelay {
-			if !s.App.UserRelayAllowed(uid) {
-				apiErr(w, "当前等级不能使用反代渠道", 403)
-				return
-			}
-			keyType = app.KEYTypeRelay
-		}
-		// 非 6：保持上面按掩码推导的结果，忽略客户端给的具体值
-	} else if curType := app.IntPtrOf(row, "key_type"); curType != nil && *curType == app.KEYTypeRelay {
-		keyType = app.KEYTypeRelay
-	}
 	// 档位锁定开关（2026-11-26）：不传则保持原值，传了按 0/1 写入。
 	//
 	// 语义见 internal/app/tiers.go 的 keyTierLocked：

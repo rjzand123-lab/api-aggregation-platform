@@ -48,6 +48,25 @@ func (a *App) applyThinkingMode(body map[string]any, model string, src map[strin
 	// 对需要发散/多方案的场景直接变呆。客户端不传就交给上游默认，符合未指定不干预铁律。
 }
 
+// applyThinkingGate 第 6 步：源级「从不发送」优先，其次才按配置注入
+//
+// 主源（prepare_part3.go）与备源（attempt_build.go）共用，避免两处各写
+// 一遍后悄悄分叉——之前反代分支就是这么长出两份的。
+func (a *App) applyThinkingGate(body map[string]any, src map[string]any, model string,
+	intent ThinkingIntent, key map[string]any) {
+
+	// 「从不发送」是源级能力声明，必须无条件生效（曾套在 intent.IsZero() 里，
+	// 客户端一带 thinking 就被压掉 → 上游 400）。它清的是**全部**思考类字段，
+	// 不只 thinking：客户端会换 enable_thinking / preserve_thinking 等方言。
+	if a.effectiveThinkingMode(src, model) == ThinkingModeOff {
+		clearThinkFields(body)
+		return
+	}
+	if intent.IsZero() {
+		a.applyThinkingMode(body, model, src, key)
+	}
+}
+
 // effectiveThinkingMode 模型级优先，其次源级，都未设置则自动
 //
 // 2026-11-30 修（P1-1）：模型级读取必须用**归一后的源内模型身份**。

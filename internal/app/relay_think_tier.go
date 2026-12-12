@@ -1,32 +1,27 @@
-// 反代渠道的思考档位落地：把客户端意图翻成该源真正认的那一个值。
-//
-// 反代协议在 AdaptFields 里整体透传，思考意图统一层对它不生效；
-// 此前的分支只处理「要思考」且固定写 high，关闭与低档意图被丢弃。
+// 反代渠道的思考档位落地：意图原样发，换算交给上游裁决后的修复链。
 package app
 
-// relayThinkEffort 把思考意图翻译成该源可发送的档位值
-//
-// 返回 ok=false 表示没有可发送的值（调用方保持原样，不新增字段）。
-// 关闭按「该源支持的最低档」落地：上游没有关闭档时，最低档是最接近的表达。
-func relayThinkEffort(intent ThinkingIntent, cap ThinkCapability) (Effort, bool) {
+// relayThinkEffort 把思考意图翻译成要写进请求体的档位值。
+// learned 是「上游实测拒绝过关闭」的事实（只来自探测缓存）；ok=false 表示不新增字段。
+func relayThinkEffort(intent ThinkingIntent, learned ThinkCapability, policy CompatPolicy) (Effort, bool) {
 	if intent.Want == ThinkUnspecified {
 		return EffortEmpty, false
 	}
 	if intent.Want == ThinkOff {
-		if len(cap.Efforts) == 0 {
-			return EffortNone, true
+		// 只有实测学到「关不掉」时才提前降级，避免每个请求都撞一次 400。
+		// 未实测的一律原样发关闭，由上游裁决——猜着降级正是改造前的 bug。
+		if policy != CompatPassthrough && learned.Known() && !learned.CanDisable && len(learned.Efforts) > 0 {
+			return lowestEffort(learned.Efforts), true
 		}
-		return lowestEffort(cap.Efforts), true
+		return EffortNone, true
 	}
-	// 要思考但没给强度沿用 high：反代上游默认多是不思考，降到 medium 会变呆。
+	// 要思考：原样用客户端给的强度（没给才补 high）。
+	// 反代上游默认多是不思考，补 high 比补 medium 更贴近「我要它想」的语义。
 	want := intent.Effort
 	if want == EffortEmpty {
 		want = EffortHigh
 	}
-	if len(cap.Efforts) == 0 {
-		return want, true
-	}
-	return nearestEffort(cap.Efforts, want), true
+	return want, true
 }
 
 // lowestEffort 取支持列表里语义最低的一档
@@ -48,13 +43,41 @@ var relayThinkBudget = map[Effort]int{
 	EffortXHigh:  30000,
 }
 
+// applyRelayThinking 反代渠道思考处理的唯一入口
+//
+// 三步顺序固定：落地意图 → 按实测集合归一取值 → 去掉互斥字段。
+// 改造前这三次调用被复制在 prepare_part3.go 与 attempt_build.go 两处，
+// 两处注释还各说各的顺序，改一处必漏另一处。
+func (a *App) applyRelayThinking(body map[string]any, src map[string]any, model string,
+	intent ThinkingIntent, compat ClientKeyCompat) map[string]any {
+
+	if body != nil {
+		// 非字符串的 reasoning_effort（null / 数字）一律删掉：
+		// 没有档位的正确表达是字段缺失，不是 null（上游按类型校验会 400）。
+		if v, ok := body["reasoning_effort"]; ok {
+			if _, isStr := v.(string); !isStr {
+				nb := copyMap(body)
+				delete(nb, "reasoning_effort")
+				body = nb
+			}
+		}
+	}
+	body = a.applyRelayThinkTier(body, src, model, intent, compat.PolicyFor(SemThinking))
+	body = a.NormalizeRelayEffort(body, src, model)
+	return a.StripRelayThinkConflicts(body, src, model)
+}
+
 // applyRelayThinkTier 按形态落地意图：thinking 对象写预算，其余只改档位值
-func (a *App) applyRelayThinkTier(body map[string]any, src map[string]any, model string, intent ThinkingIntent) map[string]any {
+func (a *App) applyRelayThinkTier(body map[string]any, src map[string]any, model string,
+	intent ThinkingIntent, policy CompatPolicy) map[string]any {
+
 	if body == nil || intent.Want == ThinkUnspecified {
 		return body
 	}
 	cap := a.ResolveThinkCapability(src, model)
-	want, ok := relayThinkEffort(intent, cap)
+	// learned 只读探测缓存，不退到 effort_json：后者只声明档位，没测过能否关闭。
+	learned := a.CachedThinkCapability(intOf(src, "id"), SourceRequestModelName(src, model))
+	want, ok := relayThinkEffort(intent, learned, policy)
 	if !ok {
 		return body
 	}

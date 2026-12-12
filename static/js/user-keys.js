@@ -19,7 +19,7 @@
   const T = App.esc;
   const typeBadge = UserCommon.typeBadge;
   // 密钥档位展示：k.tiers（后端回显的档位数组）→ 掩码（tier0=1,1=2,2=4,3=8）；
-  // 没有 tiers（旧接口/旧数据/反代密钥）时返回 -1，由旧 key_type 兜底。
+  // 没有 tiers（旧接口/旧数据）时返回 -1，由旧 key_type 兜底。
   const tiersMask = k => {
     if (!k || !Array.isArray(k.tiers) || !k.tiers.length) return -1;
     // 含专享（4）：describe 能把它渲染成「…+专享」；但写库仍由
@@ -28,12 +28,8 @@
   };
   const keyTypeText = k => {
     const m = tiersMask(k);
-    const isRelay = +k.key_type === 6;
-    // 反代密钥：同时展示「反代」与它携带的公共档位
-    if (isRelay) {
-      const tiersTxt = m > 0 ? ' ' + T(KeyTiers.describe(m)) : '';
-      return '<span class="badge mid" title="可走反代渠道">反代</span>' + (m > 0 ? '<span class="muted" style="margin-left:4px;">' + T(KeyTiers.describe(m)) + '</span>' : '');
-    }
+    // 反代已并入最高档（2026-12-12）：不再有单独的「反代」徽标，
+    // 一把密钥能调什么只由它的档位决定。
     if (m < 0) return typeBadge(k.key_type);
     const cls = (m & 4) ? 'err' : (m & 2) ? 'mid' : 'ok';
     return '<span class="badge ' + cls + '">' + T(KeyTiers.describe(m)) + '</span>';
@@ -135,8 +131,7 @@
       }
       if (el.dataset.act === 'tierlock') {
         // 只翻转开关，不动档位掩码：下发当前 key_tiers 原样 + 新的 tier_locked。
-        // 后端 key_tiers_update 在缺 key_type 时会「原为反代就保持反代」，
-        // 这里显式回传当前 key_type，避免翻转锁定状态时把反代标记弄丢。
+        // 不下发 key_type：它已由后端按掩码推导（反代类型退场）。
         const k = keyById[id];
         const next = +k.tier_locked ? 0 : 1;
         try {
@@ -145,7 +140,6 @@
             body: {
               id: +id,
               key_tiers: +k.key_tiers || 0,
-              key_type: k.key_type === null || k.key_type === undefined ? undefined : +k.key_type,
               tier_locked: next,
             },
             csrf: true,

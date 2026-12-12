@@ -5,7 +5,7 @@
    拆法（片段模块 + 主模块编排）：
      本文件        密钥设置面板（封顶/档位/DS/熔断/用途/启停入口）+ 消费封顶弹窗
      -create.js    创建密钥
-     -tiers.js     改档位 / 反代
+     -tiers.js     改档位
      -models.js    可用模型列表
      主文件        window.UserKeysDialogs 汇总（对外接口不变）
 
@@ -38,9 +38,9 @@ const UserKeysDialogSettings = (() => {
       <div class="modal" style="max-width:480px;">
         <button class="modal-close" data-close>×</button>
         <h3>密钥设置 · ${App.esc(key.name || '')}</h3>
-        <p class="key-settings-note">当前已消费 ${money(key.quota_used)} 元 · ${key.enabled ? '启用中' : '已停用'}${+key.key_type === 6 ? ' · 反代渠道' : ''}</p>
+        <p class="key-settings-note">当前已消费 ${money(key.quota_used)} 元 · ${key.enabled ? '启用中' : '已停用'}</p>
         <div class="key-settings-grid">
-          <button class="btn ghost" data-set="tiers">改档位 / 反代</button>
+          <button class="btn ghost" data-set="tiers">改档位</button>
           <button class="btn ghost" data-set="quota">${supportsNewPrefs ? '限额设置（消费 / 每日）' : '消费封顶'}</button>
           <button class="btn ghost" data-set="ds">${key.ds_opt ? '关闭' : '开启'} DeepSeek 优化</button>
           <button class="btn ghost" data-set="rep">${key.rep_detect ? '关闭' : '开启'} 复读熔断</button>
