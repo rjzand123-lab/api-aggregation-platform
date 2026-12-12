@@ -36,8 +36,8 @@ const UserKeysDialogTiers = (() => {
         <button class="modal-close" data-close>×</button>
         <h3>修改密钥档位</h3>
         <p class="modal-sub">只改档位，密钥值不变，AI 工具无需重新配置。
-          四个档位都可勾；超出你等级（${App.esc(KeyTiers.levelName(me.level))}）的部分按跨档倍率加价
-          （跨档统一 ×1.24）。</p>
+          只能选一个档位；选高于你等级（${App.esc(KeyTiers.levelName(me.level))}）的档位
+          按跨档倍率加价（跨档统一 ×1.24）。</p>
         <form id="tiers-form">
           <label>计费方式（决定这一笔从哪个口袋出钱）</label>
           <div class="bill-tabs" id="bill-tabs" role="tablist">
@@ -46,7 +46,7 @@ const UserKeysDialogTiers = (() => {
             <button type="button" class="bill-tab" data-mode="2" role="tab">只用额度包</button>
           </div>
           <p class="modal-sub" id="bill-hint" style="margin-top:6px;"></p>
-          <label>模型档位（可多选）</label>
+          <label>模型档位（单选）</label>
           <div id="tiers-box"></div>
           ${extra.length ? '<p class="modal-sub">该密钥含历史授权的高档位，保存时会保留。</p>' : ''}
           <label class="tier-check" style="margin-top:8px;"><input type="checkbox" id="tiers-lock"${+key.tier_locked ? ' checked' : ''}> 锁定此密钥的档位范围</label>

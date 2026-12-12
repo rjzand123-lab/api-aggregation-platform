@@ -39,7 +39,7 @@ window.AdminKeysType = (() => {
         <button class="modal-close" data-close>×</button>
         <h3>修改密钥类型</h3>
         <p class="modal-sub">只改档位，密钥值不变，工具无需重新配置。
-          四个档位都可勾；超出所属用户等级（${App.esc(KeyTiers.levelName(level))}）的部分按跨档倍率加价。</p>
+          只能选一个档位；选高于所属用户等级（${App.esc(KeyTiers.levelName(level))}）的档位按跨档倍率加价。</p>
         <form id="type-form">
           <label>模型档位</label>
           <div id="key-type-tier-box"></div>

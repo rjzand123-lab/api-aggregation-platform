@@ -26,7 +26,7 @@ window.AdminKeysCreate = (() => {
       <div class="modal">
         <button class="modal-close" data-close>×</button>
         <h3>新建密钥</h3>
-        <div class="modal-sub">四个模型档位全部可勾；超出所属用户等级的档位按跨档倍率加价。不绑定用户=超级密钥（全权限）。</div>
+        <div class="modal-sub">只能选一个模型档位；选高于所属用户等级的档位按跨档倍率加价。不绑定用户=超级密钥（全权限）。</div>
         <form id="key-form">
           <div class="row">
             <div class="ff">

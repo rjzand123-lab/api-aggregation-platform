@@ -9,7 +9,7 @@
      -models.js    可用模型列表
      主文件        window.UserKeysDialogs 汇总（对外接口不变）
 
-   2026-11-10 版：密钥类型下拉改为「模型档位」多选复选框，复用 KeyTiers
+   2026-11-10 版：密钥类型下拉改为「模型档位」复选框，复用 KeyTiers
    公共组件；档位单选（反代已并入最高档，2026-12-12）。
    依赖：KeyTiers、App.esc/modal/flash/copyText、Api.call、window.UserKeysCtx
    ============================================================ */
@@ -68,7 +68,7 @@ const UserKeysDialogCreate = (() => {
           </div>
           <label>模型档位</label>
           <div id="key-tier-checks"></div>
-          <p class="modal-sub" style="margin:-2px 0 10px;">可勾选多个模型档位（受账号等级限制），当前等级：${esc(KeyTiers.levelName(me.level))}</p>
+          <p class="modal-sub" style="margin:-2px 0 10px;">只能选一个模型档位；选高于当前等级（${esc(KeyTiers.levelName(me.level))}）的档位按跨档倍率加价。</p>
           <div class="ff">
             <select name="prefer">
               <option value="chat">聊天/通用（默认排序：免费优先→速度快优先）</option>
