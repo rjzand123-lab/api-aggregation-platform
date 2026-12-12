@@ -4,7 +4,6 @@ package app
 import (
 	"encoding/json"
 	"strings"
-	"time"
 )
 
 // NormalizeRelayEffort 把反代请求里的思考档位取值归一到该源实测支持的档位。
@@ -50,13 +49,8 @@ func (a *App) NormalizeRelayEffort(body map[string]any, src map[string]any, mode
 	return nb
 }
 
-// effortJSONCapability 从 model_meta.effort_json 读档位声明
-// （来源：库内探测落库，或 IDE 快照导入如 Trae）。
-//
-// 为什么请求路径必须读它：Redis 探测缓存只保 24h，过期即丢；
-// effort_json 才是长期能力声明。不读它的话探测落库等于白做——
-// 库里有数据、请求路径却看不到，仍然原样透传客户端参数。
-//
+// effortJSONCapability 从 model_meta.effort_json 读长期能力声明（探测落库或 IDE 导入）。
+// 必须读它：Redis 那层只保 24h，过期后请求路径就退回「能力未知」并原样透传。
 // 走 ModelMetaAll 的内存缓存（5s L1），不在请求路径上加 DB 查询。
 func (a *App) effortJSONCapability(sourceID int, model string) (ThinkCapability, bool) {
 	mm := a.ModelMetaAll()[sourceID][model]
@@ -86,14 +80,17 @@ func (a *App) effortJSONCapability(sourceID int, model string) (ThinkCapability,
 			efforts = append(efforts, e)
 		}
 	}
+	// 实测「完全不支持思考」：直接按 FormNone 返回，别退成「未知」——
+	// 未知会让请求路径原样透传思考字段，等于又回到上游 400。
+	if len(efforts) == 0 && d.Unsupported {
+		return ThinkCapability{Form: FormNone}, true
+	}
 	if len(efforts) == 0 {
 		return ThinkCapability{}, false
 	}
-	// 实测结论过期：当作「没有声明」，让调度补探重新学一遍。
-	// 外部导入/手工填的（LearnedAt=0）不过期——那不是网关的推断，是事实。
-	if d.LearnedAt > 0 && time.Now().Unix()-d.LearnedAt > learnedEffortTTL {
-		return ThinkCapability{}, false
-	}
+	// 学到的结论**永不过期**（2026-12-12 需求方：学一次就永久记住）。
+	// 唯一的失效路径是被上游再次拒绝——那时 rememberEffortRejection 会覆盖，
+	// 所以「记错了」最多错到下一次请求，不会一直错下去。
 	// 形态按 reasoning_effort 处理：effort_json 描述的就是强度档位语义
 	// （thinking_object 的强度另有 budget_tokens 表达，不走这里）。
 	cap := ThinkCapability{Form: FormReasoningEffort, Efforts: efforts}

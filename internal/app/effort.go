@@ -36,6 +36,8 @@ type effortJSONShape struct {
 	LearnedAt int64 `json:"learned_at,omitempty"`
 	// CanDisable 实测「能否关闭思考」；nil = 没测过（区别于测出来是 false）
 	CanDisable *bool `json:"can_disable,omitempty"`
+	// Unsupported 实测「该模型完全不支持思考」（无档位可发）
+	Unsupported bool `json:"thinking_unsupported,omitempty"`
 }
 
 // EffortUnion 汇总「模型对外 ID => 客户端档位列表」；只有档位声明的模型才在结果里。

@@ -1,4 +1,4 @@
-// 思考档位的「记忆库」：实测学到的结论落库，带学习时间，过期自动重探。
+// 思考档位的「记忆库」：实测学到的结论落库，永久生效。
 package app
 
 import (
@@ -7,22 +7,16 @@ import (
 	"time"
 )
 
-// learnedEffortTTL 实测结论的有效期（秒）。
-//
-// 为什么比 Redis 的 24h 长得多：Redis 过期只是丢缓存，请求路径还能退回
-// 库里的长期声明；库里的记录过期才需要真的重新打一次上游。上游升级频率
-// 远低于一天一次，7 天既能跟上变化，又不会天天为每个模型白烧一轮探测。
-const learnedEffortTTL = 7 * 24 * 3600
-
 // persistEffortJSON 把探测/学习到的结论写入该源该模型的 effort_json。
-//
-// 只在**结论非空**时写：空集合意味着探测失败或上游不校验，
-// 不能拿空值覆盖既有数据（一次网络抖动就把已知能力清空）。
-//
-// 保留原有的 by_function（Trae 之类 IDE 快照导入的分槽位声明），
-// 只覆盖 options 与两个学习标记，避免把导入数据整段冲掉。
+// 结论永久生效（学一次就永久记住），记错了由下一次被拒时覆盖。
+// 保留原有 by_function（IDE 快照导入的分槽位声明），只覆盖 options 与学习标记。
 func (a *App) persistEffortJSON(sourceID int, model string, cap ThinkCapability) {
-	if a.DB == nil || sourceID <= 0 || strings.TrimSpace(model) == "" || len(cap.Efforts) == 0 {
+	if a.DB == nil || sourceID <= 0 || strings.TrimSpace(model) == "" {
+		return
+	}
+	// 「完全不支持思考」也是一种实测结论，必须一起记住：
+	// 否则 Redis 24h 一过就又变回「未知」，然后重新探一轮。
+	if len(cap.Efforts) == 0 && cap.Form != FormNone {
 		return
 	}
 	shape := effortJSONShape{}
@@ -34,6 +28,7 @@ func (a *App) persistEffortJSON(sourceID int, model string, cap ThinkCapability)
 		shape.Options = append(shape.Options, string(e))
 	}
 	shape.LearnedAt = time.Now().Unix()
+	shape.Unsupported = cap.Form == FormNone && len(cap.Efforts) == 0
 	// 只在**实测过**能否关闭时写这个字段：没测过就留空，
 	// 否则「没测过」会被误读成「测出来关不掉」，又回到「关了还在思考」。
 	if cap.CanDisableKnown {
