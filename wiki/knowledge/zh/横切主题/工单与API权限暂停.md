@@ -297,3 +297,5 @@ source_files:
   与关键词层互补，刻意放在 `TaskBenign` 之外——多轮铺垫会被 `TaskBenign` 判成正常任务），
   并压缩了该处的长注释；`ModerationJudge` 的调用点由原 `:69` 移到 `:56-57`。
   权限暂停仍只看 `Block`，状态码 451 与解封流程未变。（本卡结论已按代码复核）
+
+- 2026-12-12：核对 `internal/httpsrv` 工单相关路由与 `APIBanApply` 调用点。`errcodes.go:97,100` 的 451 `api_suspended` / `content_blocked` 与卡内表述一致，未改动。

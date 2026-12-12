@@ -168,3 +168,4 @@ high 118 / extra_high 122——**无显著差异**（样本离散度很小，不
 （历史上 issue #10 曾实测到 `cache_read_input_tokens` 5248/9216，说明更早的管线有池。）
 
 - 2026-12-11（档位四档 + 上下文闸门）：`internal/app/trae.go` 的 `traeEffortLevel` 补齐本站四档映射（off/low/high/max → light/light/high/extra_high），`trae_speed.go` 的 `traeLightPreference` 把 off/none 也纳入低档意图。协议层结论不变（仍是 config_name 选模型、SSE 事件形状不变）。另新增 `contextgate.go` 的上下文付费闸门（免费 256K / 付费 500K~1M），与本卡讨论的 Trae 协议字段无关，闸门在协议转换之前生效。
+- 2026-12-12：核对 `internal/app/trae.go`（`traeRequiredFields` L39 = `token/gateway/appId`；文件头已注明可自动续期）、`internal/app/trae_gateway.go`（`traeAllowedGateways` L15 / `traeGatewayAllowed` L44）、`internal/app/trae_identity.go` / `trae_part4.go`（身份头与 UA：Go 默认 UA 触发 4011，L173-174）、`internal/app/trae_rates.go`（`batch_get_detail_param`、function 取 6）、`internal/app/trae_echo.go`（复读识别）。协议层结论与代码一致，未改动。

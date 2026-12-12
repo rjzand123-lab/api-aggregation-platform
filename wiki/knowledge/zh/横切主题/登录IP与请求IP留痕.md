@@ -158,3 +158,5 @@ IP 来源必须是 `clientIP(r)`（即 `app.ResolveClientIP`，不可伪造）�
 ## 复核记录
 
 - 2026-12-11：本卡随「登录 IP + 请求 IP」需求新建。
+
+- 2026-12-12：核对 `internal/app/loginip.go`、`clientip.go`、`adminsession.go` 等源码。`RecordLoginIP` 单条 UPDATE 滚动两列、`SameIPSegment`(:87) IPv4 /24 与 IPv6 /64、`maskSuffix`(:118)、`adminAlive`(:31) 回查 `admins` 表 与卡内表述一致，未改动。

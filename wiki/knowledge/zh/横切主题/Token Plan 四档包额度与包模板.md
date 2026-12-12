@@ -225,6 +225,7 @@ source_files:
 > **这些数均不是 2026-12-10 的报价结论**。
 
 ## 复核记录
+- 2026-12-12：核对 `scripts/plan-calc.py` 复算全部 48 包额度表（全峰版与均衡版两组数字逐格一致）、`internal/app/planbaseunit.go`（PlanBaseUnit 0.20561 / Balanced 0.15416 / BalancedLite 0.17879）、`planmultiplier_tier.go`（四档 R 0.400/0.410/0.466/0.477）、`planversion.go`（PlanVersionOfRemark 谷价优先）等 4 个源文件。折合单价、字段模板、版本判据（remark 子串，2026-12-11 起三版）均与代码/脚本输出一致。结论与代码一致，未改动。
 - 2026-12-11：复核 `planbaseunit.go` / `planpricing.go` / `userproducts.go`——本卡结论仍成立（本回合改动：共享号优先 / 额度包参数可配）；参数类数值现为后台可配的出厂默认值，运行时以 `PlanParams` 快照为准。
 - 2026-12-11（手机端溢出修复）：对照表外面包了一层 `.pn-scroll` 滚动容器（`static/js/user-shop-plan-table.js` 的 `tableHTML`），滚动样式在 `static/css/user-shop-plan-note.css`。旧写法把 `display:block + overflow-x:auto` 加在 `<table>` 自己身上、而表格又有 `min-width:720px`——元素自己被撑到 720px 就没有可滚动的余量，表现成表格撑出卡片、整页能左右拖。现在滚动交给宽度受父级约束的外层容器，≤820px 才开启滚动（宽屏开启会因表格取整多 2px 而凭空冒滚动条）；≤640px 单元格一律 nowrap。实测 320/360/375/414/768/821/1000/1280 宽度页面均不再横向溢出（docScrollWidth = 视口宽），桌面端渲染不变。
 - 2026-12-11（跨档倍率下调）：`crossTierFactors` 由 `1.0/1.3/1.6/2.0` 改为 `1.0/1.24/1.24/1.24`（`internal/app/crosstier.go:66`）。基础按量价已是官方 0.8 倍，跨档倍率必须 <1.25 才能保证「同额买到的 token 仍多于官方」；1.24 时按量价约为官方 99.2%。`crosstier_test.go` 新增 `TestCrossTierKeepsPayAsYouGoCheaperThanOfficial` 锁住上限；`scripts/plan-margin-check.py` 现按「最低等级买家跨到该档」校验约束1。买包不涉及跨档加价（`productprice.go` 早已撤销按档加价）。

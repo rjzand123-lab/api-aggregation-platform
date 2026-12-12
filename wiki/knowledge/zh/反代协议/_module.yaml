@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: 反代协议
-title: 反代协议（7 套私有上游协议）
+title: 反代协议（8 套私有上游协议）
 scope:
     - internal/app/trae*.go
     - internal/app/kiro*.go
@@ -9,6 +9,7 @@ scope:
     - internal/app/qwencode.go
     - internal/app/geminicli*.go
     - internal/app/iflow.go
+    - internal/app/doubao*.go
 source_files:
     - internal/app/trae.go
     - internal/app/kiro_upstream.go

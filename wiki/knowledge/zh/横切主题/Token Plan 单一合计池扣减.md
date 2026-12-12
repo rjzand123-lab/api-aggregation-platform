@@ -252,6 +252,7 @@ token 个数口径 0.50%、金额加权 24.02%，**差 48 倍，少收 97.9% 应
 > 改并发与分配动 `store_consume_parts.go`。
 
 ## 复核记录
+- 2026-12-12：核对 `internal/app/usergrant/grant_parts.go`（HasParts L85）、`grant_exhaust.go`（Exhausted L163）、`internal/app/billing_unit.go`（planBilledTokens L40）、`billing_tokens.go`（PlanTokens L137、TokenPlanTokens L192）、`billing_uncovered.go`、`productquote.go`（planBillPerRaw 恒 1）、`usergrant/store_consume_out.go`（ConsumeTierOutPeak L57）、`store_consume_parts.go`（ConsumePartsPeak L113）等 8 个源文件。「只看额度列、不看已用列」、「合计池逐项乘倍率（锚模型退化为 1/1/1）」、「token_limit 就是可用 token 数」等断言全部与代码一致。结论与代码一致，未改动。
 - 2026-12-11：复核 `billing_tokens.go`——本卡结论仍成立（本回合改动：共享号优先 / 额度包参数可配）；参数类数值现为后台可配的出厂默认值，运行时以 `PlanParams` 快照为准。
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。

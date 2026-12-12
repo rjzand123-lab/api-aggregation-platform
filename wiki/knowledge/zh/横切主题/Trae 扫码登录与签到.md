@@ -129,6 +129,7 @@ JWT 的 `exp`。两者都拿不到时**判定为「未过期」**（交上游裁
 签到是收益动作，停了就是真金白银的损失。
 
 ## 复核记录
+- 2026-12-12：核对 `internal/app/trae_refresh.go`、`trae_refresh_contract.go`（traeSignDeviceProof 已启用、六段换行签名消息）、`trae_resolve.go`（TraeResolveCredential L24 收口）、`trae.go`（traeCredentialExpired L75、TraeCredentialError L86）、`trae_claim.go`（9074/9095 换号重试）等 5 个源文件。自动续期（旧版先试→新版带 DeviceProof、TokenExpireAt 毫秒、refreshToken 轮换写回、无过期信息判未过期）、签到换号重试、三条安全边界（TraeGatewayAllowed/isPrivateHost/traeBuildDeviceInfo）等断言全部与代码一致。结论与代码一致，未改动。
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
 

@@ -54,8 +54,9 @@ source_files:
 ② 走 Token Plan 时绝不乘按量倍率——包倍率在卖包那一刻已折进额度，扣减时再乘就是二次收费；
 ③ 走余额通道时绝不扣包内额度；④ 跨模型倍率只在 Token Plan 通道内生效，与按量倍率无关。
 
-> 初级两行的值不同：**按量倍率 ×0.5，包倍率 R ×0.400**。作用对象不同（金额 vs 额度），
-> 不要因为都叫「倍率」就互相推导。
+> 初级两行的值不同：**按量倍率（跨 0 档 1.0 / 跨 1～3 档 1.24，2026-12-11 起）与包倍率 R ×0.400**。
+> 作用对象不同（金额 vs 额度），不要因为都叫「倍率」就互相推导。
+> （历史上「按量倍率 ×0.5」是未实现的按渠道倍率目标，已作废，见「Token Plan 渠道与用户体系」卡。）
 
 ### 标定基准与唯一的额度公式
 
@@ -235,6 +236,7 @@ R 全部小于 1，所以按 `BASE` 所代表的官方八折峰价画像衡量�
 > `(原始token, 入库token, 单价)`，CSV 的 `total_tokens` 列写的是入库 token。
 
 ## 复核记录
+- 2026-12-12：核对 `internal/app/crosstier.go`、`planmultiplier_tier.go`、`planbaseunit.go`、`scripts/plan-calc.py` 等 6 个源文件。原「按量倍率 ×0.5」是未实现的按渠道目标（crossTierFactors 已为 1.0/1.24/1.24/1.24），已把该句改为现行跨档倍率并标注 0.5 作废；四档 R、BASE、48 包额度表经 plan-calc.py 复算与卡片一致，其余结论不变。
 - 2026-12-11：复核 `billing_tokens.go` / `planbaseunit.go` / `planmultiplier_tier.go` / `planpricing.go` / `productquote.go` / `httpsrv/planpricing.go`——本卡结论仍成立（本回合改动：共享号优先 / 额度包参数可配）；参数类数值现为后台可配的出厂默认值，运行时以 `PlanParams` 快照为准。
 - 2026-12-11（跨档倍率下调）：`crossTierFactors` 由 `1.0/1.3/1.6/2.0` 改为 `1.0/1.24/1.24/1.24`（`internal/app/crosstier.go:66`）。基础按量价已是官方 0.8 倍，跨档倍率必须 <1.25 才能保证「同额买到的 token 仍多于官方」；1.24 时按量价约为官方 99.2%。`crosstier_test.go` 新增 `TestCrossTierKeepsPayAsYouGoCheaperThanOfficial` 锁住上限；`scripts/plan-margin-check.py` 现按「最低等级买家跨到该档」校验约束1。买包不涉及跨档加价（`productprice.go` 早已撤销按档加价）。
 

@@ -198,6 +198,7 @@ deepseek-ai/DeepSeek-V4.1-Flash-1017 / deepseek-ai/DeepSeek-V4-Flash-0731
   **0.31%**，单个密钥最高 0.63%，离 1% 有充足余量。
 
 ## 复核记录
+- 2026-12-12：核对 `internal/app/planmultiplier.go`（CrossModelMultiplier、anchorBlendedPrice L75/80）、`planmultiplier_parts.go`、`usergrant/grant_pause.go`（SuspiciousOutPermille=7、PauseOutPermille=10）、`planoutputguard.go`（dumpGuardPayload）、`planparams.go`（TierMultiplier L101）等 5 个源文件。分母峰谷加权、锚模型特判、0.7% 可疑线 / 1% 暂停线、暂停仅对付费包与免费日额度生效、「只暂停不停扣、可恢复」等断言与代码一致（数值现为后台可配出厂默认）。结论与代码一致，未改动。
 - 2026-12-11：复核 `planmultiplier.go`——本卡结论仍成立（本回合改动：共享号优先 / 额度包参数可配）；参数类数值现为后台可配的出厂默认值，运行时以 `PlanParams` 快照为准。
 
 - 2026-12-07（分母修正）：跨模型分母从纯峰价改为峰谷加权价，修掉「其他模型倍率整体偏大

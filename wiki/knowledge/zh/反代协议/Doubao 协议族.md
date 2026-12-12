@@ -62,3 +62,4 @@ source_files:
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
 
 - 2026-12-07：`internal/app/doubao_pipe.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
+- 2026-12-12：核对 `internal/app/doubao_stream.go`（`STREAM_MSG_NOTIFY` L118 / `SSE_REPLY_END` L114）、`internal/app/doubao_stream_meta.go`（截断必报错）、`internal/app/doubao_cookie.go`（核心 cookie `sessionid/sessionid_ss/sid_tt/uid_tt` L13）、`internal/app/doubao.go`（`DoubaoMaxBodyBytes=262144` L37 / 710020202）、`internal/app/doubao_normalize.go`（710022004 人机验证）、`internal/app/doubao_block.go`（`thinkingIds` 跨帧保持）。结论与代码一致，未改动。

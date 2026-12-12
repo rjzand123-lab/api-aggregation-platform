@@ -56,3 +56,4 @@ Qoder（阿里 Qoder CN）有**两套平面不能混**：推理平面 `gateway.q
 ## 复核记录
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
+- 2026-12-12：核对 `internal/app/qoder_sign.go`（双平面 `gateway.qoder.com.cn` L32 / `openapi.qoder.com.cn` L34；`QoderCredential` L68；`QoderCosyClientType="5"` L40）、`internal/app/qoder_account.go`（`QoderOpenAPIAccountClientType="10"` L33、签到 campaign claim）、`internal/app/qoder_toolindex.go`（index 0..64 越界防护）。结论与代码一致，未改动。

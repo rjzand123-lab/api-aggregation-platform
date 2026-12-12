@@ -102,6 +102,7 @@ response.output_item.done             {item:{type:"function_call", arguments:"{.
   它记录的是「打算向上游请求什么」，不是客户端收到什么
 
 ## 复核记录
+- 2026-12-12：核对 `internal/app/responses_stream_tool.go`（toolBaseIndex L88、added/delta/done 事件 L76-142）、`responses_stream_part2.go`（handleDelta L10→toolDelta L40）、`responses_toolitems.go`（chatToolCallItems L22）等 3 个文件。三条不变式（toolBaseIndex=10 起编号、工具项进 response.completed.output、msgIdx 在追加前取）与代码一致。结论与代码一致，未改动。
 
 - 2026-12-07：`internal/app/response_part3.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
 - 2026-12-07：`internal/app/response_part2.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。

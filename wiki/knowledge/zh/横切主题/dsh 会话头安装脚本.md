@@ -46,3 +46,7 @@ dsh 默认不发，只能退回内容指纹，长对话里指纹会变，表现�
 ## 撤销
 
 删掉插件目录与 profile 配置里那条 `aiapi-session-header`，重启 dsh。
+
+## 复核记录
+
+- 2026-12-12：核对 `static/tools/dsh-session-header.mjs`、`dsh-session-header.ps1` 两个源文件。`DSH_HOME`/`DSH_PROFILE`/`portableConfigPath`/`aiapi-session-header`/`cordis.patch.yml`、`insert` 形式、只动两处、幂等等断言均与代码一致；脚本确实用 Node 内置模块、Windows 走 ps1 启动器。结论与代码一致，未改动。

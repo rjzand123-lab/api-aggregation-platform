@@ -100,6 +100,7 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 > 同一 `BillingCharge` 路径自动继承「按实际源档位扣包 + 未覆盖部分明确结算」。
 
 ## 复核记录
+- 2026-12-12：核对 `internal/httpsrv/anthropicbill.go`（anthropicBill L17→finishLog）、`anthropicfail.go`（anthropicStream L102、计费 L134）、`chat_part3.go`（anthropicWriteSuccess L12、非流式计费 L34）、`chat_part2.go`（finishLog L164）、`app/response.go`（ExtractUsageTokens L30）、`app/logging_part3.go`（BillingCharge L23）、`billingchannel.go`（PickBillingChannel）等 7 个源文件。两条成功路径必计费、失败不计费、usage 取上游/末帧、计费在响应后、复用 finishLog 不做第二份等断言全部与代码一致；「quota_fail_mark.go 失败路径补记冷却不影响计费」也确认。结论与代码一致，未改动。
 
 - 2026-12-10 复核：/v1/messages 在选源后新增同一道 dsh 会话头闸门（400 session_id_required）；计费与流式收尾逻辑未变。
 

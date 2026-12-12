@@ -46,3 +46,4 @@ Kiro 走 **AWS SSO OIDC（Builder ID）设备码登录**（RFC 8628 变体），
 ## 复核记录
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
+- 2026-12-12：核对 `internal/app/kiro_upstream.go`（`KiroCred` L24、`kiroRegionValid` L92）、`internal/app/kiro_device*.go`（设备码三步登录、暂存 settings 10 分钟 TTL）、`internal/app/selector.go`（L70 响应侧不支持跳过 kiro）、`internal/app/response_proto.go`（`ResponseSideUnsupportedMessage` L57 / 501 `channel_protocol_unsupported`；`kiro_eventstream.go` 已删除、`kiro_stream*.go` 不存在）。结论与代码一致，未改动。

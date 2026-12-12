@@ -87,3 +87,7 @@ WorkBuddy 上游（copilot.tencent.com）对 **system / assistant 消息的提�
 - 出站身份头与设备号派生：`workbuddy_part2.go` / `workbuddy_part3.go`
 - 出站思考档位换名（xhigh → max）：`workbuddy_effort_alias.go`
 - 拒绝后的换源判定：见「上游策略拒绝与换源判定」
+
+## 复核记录
+
+- 2026-12-12：核对 `internal/app/workbuddy_gatephrase.go`（固定句式表 + 形状正则）、`internal/app/workbuddy_gateextras.go`（settings 热加载 `gateway.fingerprints.workbuddy`）、`internal/app/workbuddy_part3.go` / `part4.go`（只改 system/assistant、developer 先转 system）、`internal/app/param_hint.go` / `upstream_reject_test.go`（11-128 识别）。结论与代码一致，未改动。

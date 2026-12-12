@@ -120,3 +120,7 @@ TLS 校验是关闭的（`InsecureSkipVerify: true`），注释说明机场证�
 - `mihomoStop` 若改回 `pkill -f` 会误杀运维 shell；
 - 多订阅合并未移植，直接放开 `len(subs) > 1` 会生成半截配置；
 - `validateSubURL` 必须先解析 IP 再判断，只看主机名挡不住 DNS 指向内网。
+
+## 复核记录
+
+- 2026-12-12：核对 `internal/app/mihomo.go`、`mihomo_part2.go`、`mihomo_part3.go`、`proxy_part2.go` 等 4 个源文件。`MihomoKeepAlive`（mihomo.go:49，scheduler_tasks.go:47 每分钟调）、`mihomoStart` 8 秒/16×500ms 轮询（:122-131）、`secureYAML` 三条覆盖（mihomo_part3.go:15-17 + mixed-port:7890）、`validateSubURL` 先 LookupIP 再判内网（mihomo_part2.go:102）、`mihomoAPI` 超时 1s/3s（proxy_part2.go:61-63）、节点/分组两组类型枚举（:109/:123）、`mihomoStop` 不用 pkill -f 等断言全部与代码一致。结论与代码一致，未改动。

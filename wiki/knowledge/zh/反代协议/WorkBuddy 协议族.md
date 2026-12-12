@@ -58,3 +58,4 @@ WorkBuddy（腾讯 CodeBuddy / Copilot 系）上游是 **OpenAI 方言** `/v2/ch
 ## 复核记录
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
+- 2026-12-12：核对 `internal/app/workbuddy.go`（`WorkBuddyCred` L73 字段、`copilot.tencent.com` L150、`www.codebuddy.cn` L167）、`internal/app/workbuddy_refresh.go`（`X-Auth-Refresh-Source` 等刷新头）、`internal/app/workbuddy_probe.go`（chat 与积分域名分离 L16-22）、`internal/app/workbuddy_effort_alias.go`（xhigh→max）、`internal/app/workbuddy_probe_part3.go`（积分逐套餐 clamp）。结论与代码一致，未改动。

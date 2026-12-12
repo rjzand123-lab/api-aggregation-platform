@@ -44,4 +44,8 @@ API 源弹窗「反代接口 → Trae 协议」面板里，用户最关心的一
 
 - 不回显 token 原文，只显示账号 / 用户ID / 过期时间
 - 上传的文件不落盘：前端 `FormData` 上传 → 服务端解密后仅返回归一凭据
-- Trae token 是 JWT 且官方不自动续期，过期只能重新登录并重新上传
+- Trae token 是 JWT；官方 `ExchangeToken` 续期可用（2026-12-11 起由 `TraeResolveCredential` 自动续期并轮换 refreshToken，见「Trae 扫码登录与签到」）。只有凭据里没有 refreshToken 时才需重登录并重新上传
+
+## 复核记录
+
+- 2026-12-12：核对 `internal/app/trae.go`（`traeCredentialExpired` L75、`TraeCredentialError` L86 已纠正「官方不提供自动续期」）、`trae_refresh_contract.go`、`trae_refresh_all.go`、`trae_resolve.go` 等 5 个源文件。原写「官方不自动续期，过期只能重新登录」，实际 2026-12-11 已实现自动续期（`TraeResolveCredential` 先续期再判定，无 refreshToken 才算死路），已改。

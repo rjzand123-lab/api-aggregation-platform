@@ -34,20 +34,20 @@ source_files:
 | `extraInputText` | [moderation_extra_input.go:12](file://internal/app/moderation_extra_input.go) | Responses 顶层 `input` 的独立入口 |
 
 闸门侧四个调用点全部用的 `ModerationAllTextWithExtra`：
-[moderation_gate.go:54](file://internal/httpsrv/moderation_gate.go)（legacy 三层）、
-[:70](file://internal/httpsrv/moderation_gate.go)（句式层）、
-[:92](file://internal/httpsrv/moderation_gate.go)（不可见字符）、
-[:126](file://internal/httpsrv/moderation_gate.go)（留证文本）。
+[moderation_gate.go:63](file://internal/httpsrv/moderation_gate.go)（legacy 三层）、
+[:75](file://internal/httpsrv/moderation_gate.go)（句式层）、
+[:97](file://internal/httpsrv/moderation_gate.go)（不可见字符）、
+[:133](file://internal/httpsrv/moderation_gate.go)（留证文本）。
 判定与留证取的是同一份文本，后台看到的与判定依据一致。
 
 ## 3. 关键词与骨架层为什么能进 system
 
 ```
-moderation_gate.go:51  if !verdict.TaskBenign {
-moderation_gate.go:54      text := app.ModerationAllTextWithExtra(body)
-moderation_gate.go:55      scan := app.ScanModerationFull(text)
-moderation_gate.go:56      userText := app.ModerationUserText(body)   // 语境层只吃 user
-moderation_gate.go:57      legacy := app.ModerationJudge(scan, text, userText)
+moderation_gate.go:60  if !verdict.TaskBenign {
+moderation_gate.go:63      text := app.ModerationAllTextWithExtra(body)
+moderation_gate.go:64      scan := app.ScanModerationFull(text)
+moderation_gate.go:65      userText := app.ModerationUserText(body)   // 语境层只吃 user
+moderation_gate.go:66      legacy := app.ModerationJudge(scan, text, userText)
 ```
 
 关键词+骨架吃全量 `text`，语境层吃 `userText`。这是刻意分层，注释里写明「勿换」。
@@ -109,3 +109,7 @@ moderation_gate.go:57      legacy := app.ModerationJudge(scan, text, userText)
 
 - `ModerationTruncateForScan`（[moderation_truncate.go:12](file://internal/app/moderation_truncate.go)）在非测试代码里
   **没有找到调用点**（全仓 grep 只命中定义与测试）。它是否被计划接到闸门，未从代码中确认。
+
+## 复核记录
+
+- 2026-12-12：核对 `internal/httpsrv/moderation_gate.go`、`internal/app/moderation_extra_fields.go`、`moderation_extra_input.go` 等 3 个源文件。四个调用点行号在闸门改造后整体后移（relation: 63/75/97/133，代码块 60-66），已改；`ModerationExtraText` 依次抽 system/tools/functions/input、`extraInputText` 处理 Responses 顶层 input、`ModerationAllTextWithExtra` 拼接口径均与代码一致，结论仍成立。
