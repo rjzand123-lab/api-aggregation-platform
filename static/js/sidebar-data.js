@@ -49,7 +49,8 @@
         { href: 'tickets.html', label: '工单', icon: 'logs' },
         { href: 'redeem.html', label: '卡密', icon: 'redeem' },
         { href: 'content.html', label: '内容管理', icon: 'logs' },
-        { href: 'cross.html', label: '异常交叉', icon: 'logs' }
+        { href: 'cross.html', label: '异常交叉', icon: 'logs' },
+        { href: 'menu.html', label: '菜单设置', icon: 'settings' }
       ]
     },
     user: {

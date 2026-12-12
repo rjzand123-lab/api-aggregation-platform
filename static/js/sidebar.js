@@ -40,6 +40,43 @@
     if (tip) tip.hidden = shown > 0;
   }
 
+  /* 按保存的配置重排菜单：只认配置里出现的 href，其余项按默认分组追加在末尾。
+     这样即使某页下线、配置里有脏数据，菜单也不会缺项。 */
+  function applyLayout(cfg, layout) {
+    var byHref = {};
+    cfg.nav.forEach(function (it) { if (!it.section) byHref[it.href] = it; });
+    var groups = [], seen = {}, byTitle = {};
+    layout.forEach(function (s) {
+      var it = byHref[s.href];
+      if (!it || seen[s.href]) return;
+      seen[s.href] = 1;
+      // 同名组只建一次：先查已有，没有再新建，组顺序按首次出现
+      var g = byTitle[s.group];
+      if (!g) {
+        g = { title: s.group, folded: !!s.folded, items: [] };
+        byTitle[s.group] = g;
+        groups.push(g);
+      }
+      g.items.push(it);
+    });
+    // 配置里没有的项（新上线的页面）追加到最后一个组，保证不漏
+    var rest = [];
+    cfg.nav.forEach(function (it) {
+      if (!it.section && !seen[it.href]) rest.push(it);
+    });
+    if (rest.length) {
+      if (!groups.length) groups.push({ title: '其他', folded: false, items: [] });
+      groups[groups.length - 1].items = groups[groups.length - 1].items.concat(rest);
+    }
+    // 转成渲染器认识的扁平格式：{section} + 链接项
+    var nav = [];
+    groups.forEach(function (g) {
+      nav.push(g.folded ? { section: g.title, folded: true } : { section: g.title });
+      g.items.forEach(function (it) { nav.push(it); });
+    });
+    return Object.assign({}, cfg, { nav: nav });
+  }
+
   function initFold(host) {
     var nav = host.querySelector('.side-nav');
     if (!nav) return;
@@ -142,12 +179,14 @@
 
     // 先取站点形态再渲染：自用模式下要隐藏部分入口，先渲染再删会闪一下（详见 sidebar-data.js）
     var done = false;
-    var renderWith = function (selfUse) {
+    var renderWith = function (selfUse, layout) {
       if (done) return;
       done = true;
       var finalCfg = window.SidebarData.filterNav
         ? window.SidebarData.filterNav(cfg, selfUse)
         : cfg;
+      // 管理端菜单可由管理员在「菜单设置」页改分组与顺序（存 settings 表）
+      if (layout && layout.length) finalCfg = applyLayout(finalCfg, layout);
       render(host, finalCfg);
       initFold(host);
       initDrawer(host);
@@ -155,24 +194,28 @@
 
     if (window.fetch) {
       var settled = false;
-      var timer = setTimeout(function () { if (!settled) { settled = true; renderWith(false); } }, 800);
-      fetch('/api/public?route=mode', { credentials: 'same-origin' })
+      // 管理端额外取一次菜单配置；用户端没有自定义菜单，跳过这个请求
+      var isAdmin = host.getAttribute('data-sidebar') === 'admin';
+      var layoutReq = isAdmin
+        ? fetch('/api/admin?route=menu_layout', { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (j) { return (j && j.data && j.data.layout) || null; })
+            .catch(function () { return null; })
+        : Promise.resolve(null);
+
+      var timer = setTimeout(function () { if (!settled) { settled = true; renderWith(false, null); } }, 800);
+      Promise.all([fetch('/api/public?route=mode', { credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
-        .then(function (d) {
+        .catch(function () { return null; }), layoutReq])
+        .then(function (res) {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
-          renderWith(!!(d && d.data && d.data.self_use));
-        })
-        .catch(function () {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          renderWith(false);
+          renderWith(!!(res[0] && res[0].data && res[0].data.self_use), res[1]);
         });
       return;
     }
-    renderWith(false);
+    renderWith(false, null);
   }
 
   if (document.readyState === 'loading') {
