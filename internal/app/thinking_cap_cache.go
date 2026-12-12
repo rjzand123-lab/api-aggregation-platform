@@ -1,17 +1,6 @@
-// 思考能力缓存的读写
-//
-// 能力探测本身较贵（要发若干条真实请求），所以探测结果必须缓存，
-// 主请求路径只读缓存、绝不承担探测开销。
-//
-// 缓存键与 TTL：
-//
-//	thinkcap:<源id>:<模型>   TTL 24h
-//
-// 为什么是 24h 而不是永久：上游会升级（以前不认的字段后来认了、
-// 以前不能关思考后来能关了），永久固化会让结论越来越过时。
-// 24h 后自动重新探测，代价可接受。
-//
-// 探测逻辑见 thinking_probe.go，形态渲染见 thinking_render.go。
+// 思考能力缓存的读写：Redis 是加速层（thinkcap:<源>:<模型>），
+// model_meta.effort_json 才是权威副本。请求路径只读缓存，不做探测。
+// 探测见 thinking_probe.go，落库见 thinking_cap_persist.go。
 package app
 
 import (
@@ -69,7 +58,14 @@ func (a *App) CachedThinkCapability(sourceID int, model string) ThinkCapability 
 	return cap
 }
 
-// SaveThinkCapability 存探测结果（TTL 24h：上游可能升级，不宜永久固化）
+// thinkCapRedisTTL Redis 那层的有效期。
+//
+// 它只是**加速层**：真正的权威副本在 model_meta.effort_json（永久）。
+// 所以这里给长一点没风险——过期只意味着多读一次库，不意味着结论丢失。
+// 取 7 天而不是永久：Redis 是共享实例，留个自动回收的口子。
+const thinkCapRedisTTL = 7 * 24 * 3600
+
+// SaveThinkCapability 存探测结果（Redis 加速层 + model_meta 权威副本）
 func (a *App) SaveThinkCapability(sourceID int, model string, cap ThinkCapability) {
 	if sourceID <= 0 || model == "" || !cap.Known() {
 		return
@@ -84,20 +80,19 @@ func (a *App) SaveThinkCapability(sourceID int, model string, cap ThinkCapabilit
 	for _, e := range cap.Efforts {
 		c.Efforts = append(c.Efforts, string(e))
 	}
-	if b, err := json.Marshal(c); err == nil {
-		a.Redis.SetEX(thinkProbeCacheKey(sourceID, model), 86400, string(b))
+	// Redis 可能未接（安装向导阶段）或临时不可用：两个方法本身会返回 error，
+	// 但 nil Pool 会 panic，必须先判空。结论落库不依赖 Redis，失败照常往下走。
+	if b, err := json.Marshal(c); err == nil && a.Redis != nil {
+		_ = a.Redis.SetEX(thinkProbeCacheKey(sourceID, model), thinkCapRedisTTL, string(b))
 	}
 	// 档位集合额外持久化到 model_meta.effort_json：Redis 只保 24h，
 	// 而档位是长期能力声明（见 thinking_cap_persist.go 头注释）。
 	a.persistEffortJSON(sourceID, model, cap)
 }
 
-// ResolveThinkCapability 取该源/模型的思考能力
-//
-// 优先级：Redis 探测缓存 → 源手动配置 → 未知
-//
-// 不在这里做在线探测：那是耗时操作，不能挂在请求路径上。
-// 在线探测由后台「测试连接 / 探测能力」显式触发，或由调度补探。
+// ResolveThinkCapability 取该源/模型的思考能力。
+// 优先级：Redis 探测缓存 → model_meta 长期声明 → 源配置 → 未知。
+// 不做在线探测：那是耗时操作，不能挂在请求路径上。
 func (a *App) ResolveThinkCapability(src map[string]any, model string) ThinkCapability {
 	// 2026-11-30 修（P1-1）：model 可能是对外别名，而探测缓存与
 	// model_meta.effort_json 都按**源内真名**录入。先归一，

@@ -3,6 +3,7 @@ package app
 
 import (
 	"encoding/json"
+	"log"
 	"strings"
 	"time"
 )
@@ -23,14 +24,23 @@ func (a *App) persistEffortJSON(sourceID int, model string, cap ThinkCapability)
 	if mm := a.ModelMetaAll()[sourceID][model]; mm != nil && strings.TrimSpace(mm.EffortJSON) != "" {
 		_ = json.Unmarshal([]byte(mm.EffortJSON), &shape)
 	}
-	shape.Options = make([]any, 0, len(cap.Efforts))
+	opts := make([]any, 0, len(cap.Efforts))
 	for _, e := range cap.Efforts {
-		shape.Options = append(shape.Options, string(e))
+		opts = append(opts, string(e))
 	}
+	unsupported := cap.Form == FormNone && len(cap.Efforts) == 0
+	// 结论没变就不写库：写一次要清一次 model_meta 全量缓存，
+	// 反复写等于反复把缓存清空、把压力推回数据库。
+	// 比对刻意不看 learned_at——时间每次都在变，比它等于永远「有变化」。
+	if shape.LearnedAt > 0 && sameEffortOptions(shape.Options, opts) &&
+		shape.Unsupported == unsupported && boolPtrEqual(shape.CanDisable, cap) {
+		return
+	}
+	shape.Options = opts
 	shape.LearnedAt = time.Now().Unix()
-	shape.Unsupported = cap.Form == FormNone && len(cap.Efforts) == 0
+	shape.Unsupported = unsupported
 	// 只在**实测过**能否关闭时写这个字段：没测过就留空，
-	// 否则「没测过」会被误读成「测出来关不掉」，又回到「关了还在思考」。
+	// 否则「没测过」会被误读成「测出来关不掉」。
 	if cap.CanDisableKnown {
 		v := cap.CanDisable
 		shape.CanDisable = &v
@@ -40,6 +50,38 @@ func (a *App) persistEffortJSON(sourceID int, model string, cap ThinkCapability)
 		return
 	}
 	s := string(raw)
-	// 失败不影响缓存里的结论：本次请求仍按内存/Redis 的值走，下次补探还会再试。
-	_ = a.ModelMetaSave(sourceID, model, ModelMetaInput{EffortJSON: &s})
+	// 写库失败不影响本次请求（内存/Redis 里已有结论），但必须留痕：
+	// 没有这条日志，故障表现就是「明明学过却天天重探」，很难查。
+	if err := a.ModelMetaSave(sourceID, model, ModelMetaInput{EffortJSON: &s}); err != nil {
+		log.Printf("思考档位结论落库失败（源 %d 模型 %s）：%v", sourceID, model, err)
+	}
+}
+
+// sameEffortOptions 两组档位声明是否等价（顺序无关）
+func sameEffortOptions(old, next []any) bool {
+	if len(old) != len(next) {
+		return false
+	}
+	seen := make(map[string]int, len(old))
+	for _, v := range old {
+		if s, ok := v.(string); ok {
+			seen[s]++
+		}
+	}
+	for _, v := range next {
+		s, ok := v.(string)
+		if !ok || seen[s] == 0 {
+			return false
+		}
+		seen[s]--
+	}
+	return true
+}
+
+// boolPtrEqual 现有 can_disable 是否已经等于本次要写的值
+func boolPtrEqual(cur *bool, cap ThinkCapability) bool {
+	if !cap.CanDisableKnown {
+		return true // 本次不写这个字段，不算变化
+	}
+	return cur != nil && *cur == cap.CanDisable
 }
