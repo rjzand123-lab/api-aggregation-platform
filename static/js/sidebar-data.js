@@ -28,70 +28,28 @@
     admin: {
       brandHref: 'dashboard.html',
       brandSub: 'Admin Console',
-      // 按「业务域」分组（{ section: 标题 } 为分组分隔），全部一级可见、不再藏进「更多」。
-      //
-      // ## 2026-12-08 重排（需求：「总觉得现在的这个分布不是很好」）
-      //
-      // 上一版有 15 项、4 组，问题集中在三处：
-      //
-      //   ① 「贡献审核」在「渠道与模型」组里 —— 它是审核**用户**提交的源，
-      //      属于用户行为，与渠道配置不是一回事。移到「用户与交易」。
-      //   ② 「公告」与「页面内容」各占一项，两套几乎一样的列表/编辑界面，
-      //      而它们回答的是同一个问题：「你写给人看的东西在哪改」。合并成一页。
-      //   ③ 「系统设置」塞了 11 组，其中四组根本不是站级开关
-      //      （支付配置→订单页、额度包口径→商品页、日志保留期→日志页、
-      //       内容安全→独立页）。设置页现在只剩真正的站级开关。
-      //
-      // 判断一项该放哪，用的是一条简单规则：**它回答的是谁的问题**。
-      //   「这笔钱怎么进来的」→ 订单页（含支付配置与退款审核）
-      //   「这个包卖多少、算不算用完」→ 商品页
-      //   「日志占多少、留多久」→ 日志页
-      //   「用户写了什么、我该不该放行」→ 内容管理 / 内容安全
-      // 设置页只留「整站怎么运行」这类没有业务归属的开关。
+      // 两组：日常（默认展开）与更多（folded:true 默认收起）。决策记录见知识卡「管理端信息架构」。
       nav: [
-        { section: '总览' },
+        { section: '日常' },
         { href: 'dashboard.html', label: '概览', icon: 'dashboard' },
-
-        { section: '渠道与模型' },
         { href: 'sources.html', label: 'API源', icon: 'sources' },
+        { href: 'users.html', label: '用户与资金', icon: 'users' },
+        { href: 'orders.html', label: '订单', icon: 'price' },
+        { href: 'products.html', label: '商品', icon: 'tokens' },
+        { href: 'logs.html', label: '日志', icon: 'logs' },
+        { href: 'moderation.html', label: '内容安全', icon: 'settings' },
+        { href: 'settings.html', label: '系统设置', icon: 'settings' },
+
+        { section: '更多', folded: true },
         { href: 'models.html', label: '模型', icon: 'tokens' },
         { href: 'prices.html', label: '费率定价', icon: 'price' },
-        // 「代理设置」常被误当成「反代渠道」——两者在同一组内、名称相邻可对照
         { href: 'proxy.html', label: '代理设置', icon: 'proxy' },
-
-        { section: '用户与交易' },
-        // 「财务」已并入「用户与资金」一页（2026-11-23 需求第 3 条）：
-        // 充值/赠送/流水/封顶都在用户页的「设置」弹窗里，不再单独占一个菜单项。
-        { href: 'users.html', label: '用户与资金', icon: 'users' },
-        // 贡献审核：用户提交自己的 API 源供本站收录，是用户行为审核，
-        // 与「用户与资金」同组（2026-12-08 从「渠道与模型」移来）
-        { href: 'contrib.html', label: '贡献审核', icon: 'users' },
-        // 工单（2026-12-09）：内容安全暂停 API 后的申诉入口，属于用户行为处理
-        { href: 'tickets.html', label: '工单', icon: 'logs' },
         { href: 'keys.html', label: '密钥', icon: 'keys' },
-        // 商品（2026-12-03）：用户端「购买」区块的货源。放在「卡密」旁边，
-        // 两者都是「用户拿钱换额度」的入口，相邻便于对照
-        { href: 'products.html', label: '商品', icon: 'tokens' },
-        // 订单（2026-12-08 起含支付配置与退款审核两个标签）：
-        // 钱怎么进来、退不退、退多少，三件事在同一页
-        { href: 'orders.html', label: '订单', icon: 'price' },
+        { href: 'contrib.html', label: '贡献审核', icon: 'users' },
+        { href: 'tickets.html', label: '工单', icon: 'logs' },
         { href: 'redeem.html', label: '卡密', icon: 'redeem' },
-
-        { section: '内容与运营' },
-        // 内容管理（2026-12-08：公告 + 页面内容合并）：两样都是「写给人看的东西」，
-        // 一个临时通知、一个常驻正文，同一页两个标签
         { href: 'content.html', label: '内容管理', icon: 'logs' },
-        // 内容安全（2026-12-08 从系统设置独立）：配置 + 违规记录表，
-        // 记录表每天都在长，需要经常翻，不适合塞在「填一次就不动」的设置页
-        { href: 'moderation.html', label: '内容安全', icon: 'settings' },
-
-        { section: '系统' },
-        { href: 'logs.html', label: '日志', icon: 'logs' },
-        // 异常交叉（2026-12-11）：把「单看都正常、交叉才露馅」的行为列出来
-        // （密钥跨多网段 / 账号多密钥异网段 / 同段批量注册）。
-        // 放系统组是因为它是运维排查工具，不属于日常业务操作。
-        { href: 'cross.html', label: '异常交叉', icon: 'logs' },
-        { href: 'settings.html', label: '系统设置', icon: 'settings' }
+        { href: 'cross.html', label: '异常交叉', icon: 'logs' }
       ]
     },
     user: {
@@ -145,14 +103,8 @@
     return (p || '').replace(/index\.html$/i, '').replace(/\/+$/, '');
   }
 
-  // 自用模式下不出现的菜单项（按 href 精确匹配）
-  //
-  // 与服务端 app/selfuse.go 的隐藏清单保持一致：服务端负责「访问即 404」，
-  // 这里负责「菜单里看不到」。两层都做是因为——只隐藏菜单挡不住直接输 URL，
-  // 只做 404 又会让菜单上留一个点了就 404 的死链接，同样露出端倪。
-  //
-  // 管理端菜单用的是相对 href（如 'redeem.html'），用户端是绝对路径，
-  // 两种写法都要列上，否则管理端那两项过滤不掉。
+  // 自用模式隐藏清单（与服务端 app/selfuse.go 一致：服务端管 404，这里管菜单）。
+  // 两层都做：只藏菜单挡不住直接输 URL；只 404 会留死链。相对/绝对 href 都要列。
   var SELFUSE_HIDDEN = [
     // 用户端（绝对路径）
     '/user/wallet.html',
@@ -167,12 +119,7 @@
     'products.html'
   ];
 
-  /**
-   * 按站点形态过滤菜单
-   * @param {object} cfg  某个 SETS 条目
-   * @param {boolean} selfUse 是否自用模式
-   * @returns {object} 过滤后的配置（不修改原对象）
-   */
+  // 按站点形态过滤菜单：cfg=SETS 条目，selfUse=是否自用；返回新对象不改原配置
   function filterNav(cfg, selfUse) {
     if (!selfUse || !cfg || !cfg.nav) return cfg;
     var out = [];

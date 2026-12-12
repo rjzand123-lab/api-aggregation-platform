@@ -6,7 +6,8 @@
   var render = window.SidebarRender.render;
   var STORE_KEY = 'apigw-sidefold';
 
-  /* 折叠记忆：数组存「用户手动收起」的组名，其余默认展开 */
+  /* 折叠记忆：数组存「用户手动展开过」的组名。默认收起由数据的 folded 标记决定，
+     用户手动展开/收起过一次后就以记忆为准（记忆优先于默认） */
   function loadFold() {
     try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; }
     catch (e) { return []; }
@@ -42,14 +43,24 @@
   function initFold(host) {
     var nav = host.querySelector('.side-nav');
     if (!nav) return;
-    var hidden = loadFold();
+    var foldedList = loadFold();
+    var expanded = foldedList.expanded || [];
+    var hidden = foldedList.folded || [];
     var curLink = nav.querySelector('.side-link.active');
     var curGroup = curLink && curLink.closest('.side-group');
 
     Array.prototype.forEach.call(nav.querySelectorAll('.side-group'), function (g) {
       var head = g.querySelector('.side-section');
       var title = head ? head.querySelector('.side-sec-t').textContent : '';
-      if (head && hidden.indexOf(title) !== -1 && g !== curGroup) g.classList.add('folded');
+      if (!head) return;
+      // 用户操作过就以记忆为准；没操作过则看数据里的默认折叠标记
+      var touched = hidden.indexOf(title) !== -1 || expanded.indexOf(title) !== -1;
+      var foldByDefault = head.getAttribute('data-folded') === 'true';
+      var shouldFold = touched ? hidden.indexOf(title) !== -1 : foldByDefault;
+      // 当前页所在组永远展开，否则用户在「更多」里会看不到自己在哪
+      if (g === curGroup) shouldFold = false;
+      g.classList.toggle('folded', shouldFold);
+      head.setAttribute('aria-expanded', shouldFold ? 'false' : 'true');
     });
 
     nav.addEventListener('click', function (e) {
@@ -57,12 +68,18 @@
       if (!head) return;
       var g = head.closest('.side-group');
       var title = head.querySelector('.side-sec-t').textContent;
-      var folded = g.classList.toggle('folded');
-      head.setAttribute('aria-expanded', folded ? 'false' : 'true');
-      var i = hidden.indexOf(title);
-      if (folded && i === -1) hidden.push(title);
-      if (!folded && i !== -1) hidden.splice(i, 1);
-      saveFold(hidden);
+      var nowFolded = g.classList.toggle('folded');
+      head.setAttribute('aria-expanded', nowFolded ? 'false' : 'true');
+      // 两个清单互斥：展开过就记在 expanded，收起就记在 folded，后者优先
+      var hi = hidden.indexOf(title), ei = expanded.indexOf(title);
+      if (nowFolded) {
+        if (hi === -1) hidden.push(title);
+        if (ei !== -1) expanded.splice(ei, 1);
+      } else {
+        if (ei === -1) expanded.push(title);
+        if (hi !== -1) hidden.splice(hi, 1);
+      }
+      saveFold({ folded: hidden, expanded: expanded });
     });
 
     // 搜索：输入即过滤；ESC 清空并复位

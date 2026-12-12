@@ -13,7 +13,7 @@
   function groupNav(nav) {
     var groups = [], cur = null;
     nav.forEach(function (item) {
-      if (item.section) { cur = { title: item.section, items: [] }; groups.push(cur); return; }
+      if (item.section) { cur = { title: item.section, folded: !!item.folded, items: [] }; groups.push(cur); return; }
       if (!cur) { cur = { title: '', items: [] }; groups.push(cur); }
       cur.items.push(item);
     });
@@ -30,8 +30,10 @@
           '<span class="side-ico">' + (ICONS[item.icon] || '') + '</span>' +
           '<span class="side-lbl">' + item.label + '</span></a>';
       }).join('');
+      // data-folded：该组默认是否收起（低频组用）；用户手动操作后以记忆为准
       var head = g.title
-        ? '<button class="side-section" type="button" aria-expanded="true">' +
+        ? '<button class="side-section" type="button" aria-expanded="true"' +
+            (g.folded ? ' data-folded="true"' : '') + '>' +
             '<span class="side-sec-t">' + g.title + '</span>' +
             '<span class="side-chev" aria-hidden="true">' + CHEVRON + '</span>' +
           '</button>'
