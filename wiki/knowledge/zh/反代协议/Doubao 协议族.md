@@ -76,9 +76,10 @@ source_files:
 
 - 积分：`POST /commerce/benefit_supply/credit/get_credit_num_optional_tasks`，body `{need_tasks:true}`，取 `data.credit_info.total_credit_num`。**没有 /alice 前缀**，与会员额度不是同一组上游。
 - 积分只有「当前总数」，没有总量/已用，故 Total/Consumed 留 nil（前端显示「—」）。
-- 会员额度 `/alice/commerce/sale/subscription/quota/summary/`（body `{product_line}`）、Bot 额度 `/alice/bot/get_bot_create_quota` 实测都能通；本账号无会员，额度为空。
+- 会员额度 `/alice/commerce/sale/subscription/quota/summary/`，**product_line 必须是 `membership`**：实测只有它返回 `quota_remaining_amount` 与 `switch_data.show_consumption`，传 `doubao` 也能通但这两项缺失。无会员时上游仍回 200 且 `hasActiveSubscription=false`，属正常状态不是失败。`DoubaoFetchQuota` 已接入。
+- Bot 额度 `/alice/bot/get_bot_create_quota` 实测能通，暂未接入。
 - 倍率：上游把价格倍率写在 `tag_list[].text` 文案里（`0.65x`、`限时优惠 0.01x`、`新上线 0.80x`），无独立数字字段。`doubaoTagMultiplier` 从文案解析；无数字的标签（「小额免费」）返回 nil，前端显示「—」，不编值。
-- 签到：`/alice/ug/campaign/landing/checkin` 接口存在，但缺 `scene` 与 `AgwCommonParam` 真实取值，实测返回 `710010702 系统错误`，**尚未接入**。
+- 签到：`/alice/ug/campaign/landing/checkin` 接口存在（缺 biz_params 对象会明确报 400 类型错），但 `scene` 必须是 `campaign_group_code`，该值只能从 `/alice/ug/campaign/list/` 取；而 list 接口实测对所有候选 group_code 都回 `code:2 campaign not found`，空串回 `code:1 invalid param`。**真实 group_code 仍未确定，签到未接入。**
 
 ## 关联
 

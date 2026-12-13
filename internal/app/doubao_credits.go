@@ -71,3 +71,72 @@ func doubaoParseCreditBody(raw []byte) RelayCreditsResult {
 func doubaoCreditText(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
+const (
+	DoubaoQuotaEndpoint = "https://www.doubao.com/alice/commerce/sale/subscription/quota/summary/"
+	// DoubaoProductLine 会员额度的产品线标识（实测只有 membership 返回额度字段，
+	// 传 doubao 也能通但少了 quota_remaining_amount 与 show_consumption）
+	DoubaoProductLine = "membership"
+)
+
+// DoubaoFetchQuota 查会员额度剩余
+//
+// 与积分是两套体系：积分在 /commerce/benefit_supply（无 /alice 前缀），
+// 会员额度在 /alice/commerce。两者都叫「剩余」，但语义不同。
+func (a *App) DoubaoFetchQuota(cred *DoubaoCredential) RelayCreditsResult {
+	if cred == nil {
+		return RelayCreditsResult{Error: "豆包凭据不可用，请先填写 Cookie"}
+	}
+	url := doubaoBuildQueryURL(DoubaoQuotaEndpoint, cred)
+	body := []byte(`{"product_line":"` + DoubaoProductLine + `"}`)
+	res := a.probeHTTP("POST", url, doubaoHeaders(cred), body, doubaoCreditTimeout)
+	if res.Err != nil {
+		return RelayCreditsResult{Error: "额度接口连不上：" + res.Err.Error()}
+	}
+	if res.HTTP != 200 {
+		return RelayCreditsResult{Error: fmt.Sprintf("额度接口 HTTP %d", res.HTTP)}
+	}
+	return doubaoParseQuotaBody(res.Body)
+}
+
+// doubaoParseQuotaBody 解析会员额度响应
+//
+// 无会员时上游仍回 200，只是 hasActiveSubscription=false 且额度为 0——
+// 这是「确实没有会员」，不是查询失败，所以照样返回 OK 并在文案里说清楚。
+func doubaoParseQuotaBody(raw []byte) RelayCreditsResult {
+	var root struct {
+		Data struct {
+			QuotaRemaining string `json:"quota_remaining_amount"`
+			MemberInfo     struct {
+				HasActive bool `json:"hasActiveSubscription"`
+			} `json:"member_info"`
+			Subscription struct {
+				Display struct {
+					ProductName string `json:"product_name"`
+					ShortName   string `json:"short_name"`
+				} `json:"display"`
+			} `json:"current_subscription"`
+		} `json:"data"`
+		Code int `json:"code"`
+	}
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return RelayCreditsResult{Error: "额度接口返回的不是 JSON"}
+	}
+	if root.Code != 0 {
+		return RelayCreditsResult{Error: fmt.Sprintf("额度接口返回错误 %d：%s", root.Code, doubaoBriefCodeText(root.Code))}
+	}
+	var remain float64
+	if s := strings.TrimSpace(root.Data.QuotaRemaining); s != "" {
+		if f, err := strconv.ParseFloat(s, 64); err == nil {
+			remain = f
+		}
+	}
+	if !root.Data.MemberInfo.HasActive {
+		return RelayCreditsResult{OK: true, Remain: remain, Message: "该账号没有生效中的会员，额度为 0"}
+	}
+	name := root.Data.Subscription.Display.ShortName
+	if name == "" {
+		name = root.Data.Subscription.Display.ProductName
+	}
+	return RelayCreditsResult{OK: true, Remain: remain,
+		Message: "会员额度剩余 " + strconv.FormatFloat(remain, 'f', -1, 64) + "（" + name + "）"}
+}

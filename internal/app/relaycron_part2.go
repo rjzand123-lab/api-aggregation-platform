@@ -59,12 +59,19 @@ func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCredit
 		// 额度是「主额度 + 加油包」的合并账，见 qoder_account.go
 		return a.QoderFetchCredits(plain, keyID)
 	case "doubao":
-		// 豆包积分走 /commerce/benefit_supply/credit 那组（注意没有 /alice 前缀）
+		// 豆包有两套「剩余」：积分（/commerce/benefit_supply）与会员额度（/alice/commerce）。
+		// 积分是通用可消费点数，优先展示它；会员额度只在账号有订阅时才有意义。
 		cred := DoubaoParseCredential(plain)
 		if cred == nil {
 			return RelayCreditsResult{Error: "豆包凭据不可用，请先填写 Cookie"}
 		}
-		return a.DoubaoFetchCredits(cred)
+		r := a.DoubaoFetchCredits(cred)
+		if r.OK && r.Message != "" {
+			if q := a.DoubaoFetchQuota(cred); q.OK && q.Message != "" {
+				r.Message += "；" + q.Message
+			}
+		}
+		return r
 	}
 	return RelayCreditsResult{Error: "该渠道暂不支持积分查询"}
 }
