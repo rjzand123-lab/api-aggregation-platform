@@ -47,4 +47,11 @@ func (a *App) migratePlanBaseUnits() {
 	} else if ran {
 		log.Printf("migrate: 四档包额度已按最终倍率重算，共调整 %d 个商品", n)
 	}
+	// 谷价版预设商品补全（幂等）：先跑完 v2/v3/v4，货架 token 与当前参数
+	// 对齐后，谷价版按同一套参数从全峰版克隆额度。
+	if ran, n, err := a.MigrateValleyProducts(); err != nil {
+		log.Printf("migrate: 谷价版预设商品补全失败（下次启动重试）: %v", err)
+	} else if ran {
+		log.Printf("migrate: 已补全谷价版预设商品，新增 %d 个", n)
+	}
 }

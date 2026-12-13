@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"strings"
 
+	"aiapigo/internal/app"
 	"aiapigo/internal/app/usergrant"
 )
 
@@ -79,7 +80,11 @@ func (s *Server) grantAdd(w http.ResponseWriter, r *http.Request, sess *session)
 	}
 	g.TokenUsed = 0 // 新批次：已用量从 0 开始（不能继承别的批次的用量）
 	g.Enabled = true
-	g.Remark = strings.TrimSpace(strOf(body, "remark"))
+	// 版本（高峰版/均衡版/谷价版）与备注合并：版本不是独立列，它是备注里
+	// 的标记，峰时约束据此判定（见 usergrant/peak_cap.go 的 PeakMode）。
+	// 后台选「谷价版」= 备注里带「谷价版」，发出去就自动只给谷时用。
+	g.Remark = app.ApplyPlanVersionToRemark(
+		strOf(body, "version"), strings.TrimSpace(strOf(body, "remark")))
 
 	if err := s.App.GrantAddBatch(g); err != nil {
 		apiErr(w, "新增失败", 500)
@@ -138,10 +143,14 @@ func (s *Server) grantSave(w http.ResponseWriter, r *http.Request, sess *session
 	// 只要再点一次「保存」（哪怕只改备注），它就被悄悄重新启用——
 	// 界面上没有任何提示，而用户那边额度突然又能用了。
 	g.Enabled = cur.Enabled
-	g.Remark = strings.TrimSpace(strOf(body, "remark"))
-	if g.Remark == "" {
-		g.Remark = cur.Remark // 没传备注就保留原备注，避免保存一次就丢
+	// 版本与备注合并。没传备注时用原备注，避免「保存一次就丢备注」；
+	// 但**版本必须能改**：发错版本（该发谷价发成高峰）只能靠这里纠正，
+	// 收回重发会连已用量一起丢。
+	remark := strings.TrimSpace(strOf(body, "remark"))
+	if remark == "" {
+		remark = cur.Remark
 	}
+	g.Remark = app.ApplyPlanVersionToRemark(strOf(body, "version"), remark)
 	// 没传 kind 就保留原值，理由同 remark：老前端不带这个字段，
 	// 若按「不传=赠送」处理，管理员改一次有效期就会把付费包悄悄降成赠送，
 	// 用户限速跟着掉，而界面上什么提示都没有。

@@ -14,6 +14,7 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"aiapigo/internal/app/usergrant"
 )
 
@@ -198,6 +199,10 @@ func (s *Server) grantBatchesView(uid int) []map[string]any {
 			// 「为什么这个用户的限速没变」。
 			"kind":        g.Kind,
 			"kind_name":   usergrant.GrantKindName(g.Kind),
+			// 版本（高峰版/均衡版/谷价版）：从备注标记反推，供后台编辑表单
+			// 回显「这一批发的是哪一版」。不给它，管理员只能靠读备注猜。
+			"version":      app.PlanVersionOfRemark(g.Remark),
+			"version_name": app.PlanVersionNameOfRemark(g.Remark),
 			"expire_at":   g.ExpireAt,
 			"enabled":     g.Enabled,
 			"expired":     expired,

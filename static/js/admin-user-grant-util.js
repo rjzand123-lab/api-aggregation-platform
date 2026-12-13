@@ -89,5 +89,26 @@ window.AdminUserGrantUtil = (() => {
       + '<option value="paid"' + (v === 'paid' ? ' selected' : '') + '>付费（限速按包内档位）</option>';
   }
 
-  return { T, TIERS, num, badge, tierBoxes, kindOptions };
+  /**
+   * 版本下拉（高峰版 / 均衡版 / 谷价版）
+   *
+   * 三个版本的区别只有一个字：**峰时能不能用**。
+   *   高峰版  全天可用（备注无版本标记）
+   *   均衡版  峰时最多用掉一半额度（备注带「峰谷各半版」）
+   *   谷价版  峰时一分都不能用，只能谷时跑（备注带「谷价版」）
+   *
+   * 这个下拉发出去的值最终会写进批次备注——峰时约束正是读备注判定的，
+   * 所以「选谷价版」就等于「发一份谷时才能用的包」。少了这个控件，
+   * 后台就永远只能发高峰版，谷价版额度包只能靠买商品得到。
+   *
+   * @param {string} cur 当前版本（"100"/"50"/"0"，空按高峰版）
+   */
+  function versionOptions(cur) {
+    const v = cur === '0' ? '0' : (cur === '50' ? '50' : '100');
+    return '<option value="100"' + (v === '100' ? ' selected' : '') + '>高峰版（全天可用）</option>'
+      + '<option value="50"' + (v === '50' ? ' selected' : '') + '>均衡版（峰时最多用一半）</option>'
+      + '<option value="0"' + (v === '0' ? ' selected' : '') + '>谷价版（只能谷时用）</option>';
+  }
+
+  return { T, TIERS, num, badge, tierBoxes, kindOptions, versionOptions };
 })();

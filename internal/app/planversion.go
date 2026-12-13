@@ -126,3 +126,47 @@ func PlanVersionLabel(version string) string {
 func PlanVersionMarkOf(version string) string {
 	return PlanVersionLabel(version)
 }
+
+// NormalizePlanVersion 规范化后台传来的版本值（不传/非法 → 全峰版）
+//
+// 后台发放额度包时传的是 "100"/"50"/"0" 或空串。空串归一成全峰版而不是
+// 报错：老前端不带这个字段，报错会让「发一份普通额度」直接失败。
+func NormalizePlanVersion(v string) string {
+	switch v {
+	case PlanVersionValley:
+		return PlanVersionValley
+	case PlanVersionBalanced:
+		return PlanVersionBalanced
+	}
+	return PlanVersionFull
+}
+
+// PlanVersionNameOfRemark 备注 → 版本的用户可见名（后台批次列表用）。
+// 全峰版返回「高峰版」而不是空串：空串会被读成「没版本」。
+func PlanVersionNameOfRemark(remark string) string {
+	switch PlanVersionOfRemark(remark) {
+	case PlanVersionValley:
+		return "谷价版"
+	case PlanVersionBalanced:
+		return "均衡版"
+	}
+	return "高峰版"
+}
+
+// ApplyPlanVersionToRemark 把版本写进批次备注（先清掉旧标记再拼）。
+// 峰时约束的判据是备注里的版本子串，所以「发谷价包」= 备注带「谷价版」。
+// 先清理旧标记再拼，避免双标记被判成更严的版本。
+func ApplyPlanVersionToRemark(version, remark string) string {
+	// 去掉用户/管理员原文里可能残留的版本词，再按选择重新拼
+	clean := strings.ReplaceAll(remark, versionMarkValley, "")
+	clean = strings.ReplaceAll(clean, versionMarkBalanced, "")
+	clean = strings.Trim(clean, "· ")
+	mark := PlanVersionMarkOf(NormalizePlanVersion(version))
+	if mark == "" {
+		return clean
+	}
+	if clean == "" {
+		return mark
+	}
+	return mark + "·" + clean
+}

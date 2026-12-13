@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="/static/css/form-floating-label.css?v=e0de9e46">
 <link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=a7a596cb">
 <link rel="stylesheet" href="/static/css/app.css?v=80c62f9a">
-<link rel="stylesheet" href="/static/css/user-shop.css?v=af638989">
+<link rel="stylesheet" href="/static/css/user-shop.css?v=69200b79">
 <link rel="stylesheet" href="/static/css/user-shop-tabs.css?v=880f2b7c">
 <!-- 自定义金额充值（余额 TAB 里的输入框 + 提交按钮）。与 tabs 同理独立成文件：
      user-shop.css 管「商品卡长什么样」，它管「一个金额输入框」。 -->
@@ -60,7 +60,7 @@
   </div>
 </div>
 
-<script src="/static/js/sidebar-data.js?v=64ce61b8"></script>
+<script src="/static/js/sidebar-data.js?v=ed69d583"></script>
 <script src="/static/js/sidebar-render.js?v=94c6f5c3"></script>
 <script src="/static/js/sidebar.js?v=470b9703"></script>
 <script src="/static/js/common.js?v=3521d04c"></script>
@@ -84,13 +84,17 @@
 <!-- 额度数字与分项展示（纯函数，无副作用）：user-shop.js 在顶层就要读
      window.ShopQuota，顺序反了整块不注册（卡片会缺额度区）。
      2026-12-06 从 user-shop.js 拆出：那边到 199 行，再加分项就顶死线。 -->
-<script src="/static/js/user-shop-quota.js?v=4fa5d6d9"></script>
+<script src="/static/js/user-shop-quota.js?v=1ba04549"></script>
 <!-- 商品卡片 HTML（2026-12-08 从 user-shop.js 拆出：那边 240 行顶死线）。
      卡片要写单价/省多少/用完怎么办，必然超。须先于 user-shop.js 加载——
      后者在模块体里就取 window.UserShopCard 并把 cardHTML 委托给它。 -->
-<script src="/static/js/user-shop-card.js?v=faa02291"></script>
+<script src="/static/js/user-shop-card.js?v=fae30b8a"></script>
 <!-- user-shop.js 是纯格式化模块（无副作用），必须先于 page 加载 -->
-<script src="/static/js/user-shop.js?v=5726519b"></script>
+<script src="/static/js/user-shop.js?v=b2d8ee65"></script>
+<!-- 同价卡内的版本切换（2026-12-13）：点版本 → 卡内额度/对比/购买跟着换。
+     须先于 page 加载——page 的点击委托要读 window.ShopVers；
+     内部读 UserShopCard.bodyHTML，故又须晚于上面那行。 -->
+<script src="/static/js/user-shop-vers.js?v=474b1c53"></script>
 <!-- 支付设备/方式选择器（2026-12-05）：决定下单参数 app_type。
      顶层解构 WalletCtx，须排在 user-wallet-ctx.js 之后；
      须先于 user-shop-custom.js —— 后者渲染时调 PayOptions.deviceHTML。 -->
@@ -174,11 +178,11 @@
 <!-- 余额条与 TAB 面板 HTML（纯格式化）。
      2026-12-07 从 user-shop-page.js 拆出（原 216 行）：那边只留
      「拉数据 → 切 TAB → 绑事件 → 失败态」。须先于主控加载。 -->
-<script src="/static/js/user-shop-panel.js?v=acdd83c0"></script>
+<script src="/static/js/user-shop-panel.js?v=ac984fb9"></script>
 <!-- 额度包三笔账对比（2026-12-11）：calc 为纯计算，compare 负责弹窗。
      必须在 user-shop-page.js 之前加载；页面用事件委托处理 [data-compare]。 -->
 <script src="/static/js/user-shop-compare-calc.js?v=b1f1ec46"></script>
 <script src="/static/js/user-shop-compare.js?v=6b587185"></script>
-<script src="/static/js/user-shop-page.js?v=3918f64d"></script>
+<script src="/static/js/user-shop-page.js?v=3da75b09"></script>
 </body>
 </html>

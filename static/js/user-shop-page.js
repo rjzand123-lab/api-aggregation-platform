@@ -97,6 +97,10 @@
   // 曾写成每次 render 都 addEventListener，刷新三次后点一下会弹三个窗口。
   // 具体流程在 user-shop-buy.js（选支付方式 → 建单 → 弹支付窗）。
   view.addEventListener('click', function (ev) {
+    // 版本按钮排在最前：它在卡片内部，与对比/购买互斥。
+    // 不先拦掉的话，点版本会继续往下走，被 [data-buy] 的 closest 匹配到
+    // 外层按钮（若将来把版本按钮放进购买区）而误弹支付窗。
+    if (window.ShopVers && window.ShopVers.handleClick(ev, allItems)) return;
     // 对比按钮与购买按钮是两条独立流程：先识别对比，找不到商品时再
     // 交给购买处理。不能用 [data-buy] 的同一套选择器，否则会误弹支付窗。
     const cmpBtn = ev.target.closest('[data-compare]');

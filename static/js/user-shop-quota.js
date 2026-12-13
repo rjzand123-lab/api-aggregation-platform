@@ -135,6 +135,17 @@
     return versionOf(p) === '50';
   }
 
+  /**
+   * 版本排序键：全峰版 0 / 均衡版 1 / 谷价版 2（额度从少到多）。同价三版
+   * 必须固定先后（按数据库顺序排会刷新一次换一个位置），判据走 versionOf。
+   */
+  function versionOrder(p) {
+    const v = versionOf(p);
+    if (v === '0') return 2;
+    if (v === '50') return 1;
+    return 0;
+  }
+
   /** 三项的标签与取值顺序固定：与后台表单、额度包面板保持同一顺序 */
   const PARTS = [
     ['命中输入', 'tokens_hit'],
@@ -181,6 +192,7 @@
   window.ShopQuota = {
     quotaText: quotaText,
     versionOf: versionOf,
+    versionOrder: versionOrder,
     isValley: isValley,
     isBalanced: isBalanced,
     partText: partText,

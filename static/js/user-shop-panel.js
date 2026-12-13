@@ -83,32 +83,19 @@ window.UserShopPanel = (() => {
    */
   function panelHTML(curTab, groups) {
     const t = S.TABS.find(x => x.key === curTab) || S.TABS[0];
-    // 同档内按价格升序：用户决策路径是「我预算多少」，
-    // 按价格排比按 id 排更贴近真实选择顺序。
-    // 排序：先按价格，同价再按版本（额度从少到多：全峰版 → 均衡版 → 谷价版）。
-    //
-    // 2026-12-08 货架上同一价位有两个包（全峰版 / 均衡版），只按价格排序时
-    // 两者的先后取决于数据库返回顺序——刷新一次可能换个顺序，用户会以为
-    // 商品在变。同价固定「量少的在前」既稳定，也符合直觉：
-    // 先看到标准版，再看到加量版。2026-12-11 谷价版额度最多，排最后。
+    // 排序与分组都在 user-shop.js（S.groupByPrice）：价格升序、同价按版本序。
+    // 2026-12-13 起同价三版合成一张卡（版本在卡内选），网格里每个元素是一个
+    // 价格组而不是一个商品。Q 仍要保留声明：下方 varsHTML 与说明卡按商品
+    // 维度走，判据必须同源（见文件头 Q 的说明）。
     const items = (groups[t.key] || []).slice()
       .sort((a, b) => {
         const d = (+a.price_fen || 0) - (+b.price_fen || 0);
         if (d !== 0) return d;
-        const v = function (x) {
-          if (!Q) return 0;
-          // 版本序数值：全峰版 0 / 均衡版 1 / 谷价版 2（额度从少到多）。
-          // 写成一组 if 而不是嵌套三元：三版排序的语义要能一眼读出。
-          let ver = Q.versionOf ? Q.versionOf(x) : '';
-          if (!ver && Q.isBalanced) ver = Q.isBalanced(x) ? '50' : '100';
-          if (ver === '0') return 2;
-          if (ver === '50') return 1;
-          return 0;
-        };
-        return v(a) - v(b);
+        return Q ? Q.versionOrder(a) - Q.versionOrder(b) : 0;
       });
+    const priceGroups = S.groupByPrice(items);
     const body = items.length
-      ? '<div class="shop-grid">' + items.map(S.cardHTML).join('') + '</div>'
+      ? '<div class="shop-grid">' + priceGroups.map(S.groupHTML).join('') + '</div>'
       : '<div class="shop-empty">这一档暂时没有在售商品</div>';
     // 说明与对照只挂额度包档位：充值不产生额度包，包内折算对充值用户是噪音
     const note = (curTab !== 'topup' && items.length && window.ShopPlanNote)

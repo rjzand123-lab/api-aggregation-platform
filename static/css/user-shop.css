@@ -234,3 +234,129 @@
   .shop-row { flex-wrap: wrap; gap: 2px; }
   .shop-row-v { text-align: left; }
 }
+
+/* ---------- 同价卡内的版本选择（2026-12-13）----------
+   同一价格原本每个版本一张卡（高峰/均衡/谷价三张并排），用户要先自己
+   发现「这三张是同一个东西」。现在一组一张卡，版本在卡内选。
+
+   版式沿用 .sqc-vers（自定义额度包的版本按钮）的分段控件形态：3 个互斥
+   选项、并排、选中态三重表达。**单独命名**是因为两者语义不同——那边选
+   「按哪版换算」，这边选「买哪一版」，共用一套类会让改一处动两处。
+
+   层级（cards.md 第一节）：价格仍是唯一焦点，版本按钮是**控件**不是
+   焦点：字号小、无重色底、选中只靠底色微变 + 边框 + 字重。 */
+/* 分组卡：版本按钮与卡内主体都是「随选中版本变化」的区域，靠 flex 列
+   的 gap 与卡片其余部分同档；不需要额外间距，这里只做定位锚点。 */
+.shop-card-group { gap: 12px; }
+
+/* 版本标签槽：名称行内的一格，切换版本时只替换它，名称本身不动。
+   inline 是为了让标签与名称同行，不把名称挤到下一行。 */
+.shop-ver-slot { display: inline; }
+
+.shop-vers {
+  display: flex;
+  gap: 6px;
+}
+
+.shop-ver-btn {
+  flex: 1 1 0;
+  min-height: 44px;                 /* 触屏点击区下限（metrics.md 第七节） */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 8px;
+  font-family: inherit;
+  color: var(--ink-dim);
+  background: var(--hover);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background .15s ease-out, color .15s ease-out, border-color .15s ease-out;
+}
+
+.shop-ver-btn:hover { color: var(--ink); }
+
+/* 选中态：底色 + 边框 + 字重三重表达，不只靠颜色（conventions.md 底线） */
+.shop-ver-btn.is-on {
+  color: var(--ink);
+  background: var(--panel);
+  border-color: var(--line);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .10);
+}
+
+/* 售罄版本：禁用但**不消失**（藏起来用户会以为从没上过架）。
+   用灰底深灰字而不是透明度：半透明会把文字一起削弱，对比度不达标
+   （ui-design/buttons.md 第二节）。 */
+.shop-ver-btn.is-out {
+  cursor: not-allowed;
+  opacity: 1;
+  color: var(--btn-disabled-ink, #9aa5b6);
+  background: var(--btn-disabled-bg, #2a3242);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.sv-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-1, 11px);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.sv-sub {
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.shop-ver-btn.is-on .sv-sub { color: var(--ink-dim); }
+.shop-ver-btn.is-out .sv-sub { color: inherit; }
+
+/* 「推荐」小字：不占角标位（.shop-tag 是卡级的），跟在版本名后面。
+   三版并排时角标只有一个能挂，挂卡上说不清推荐的是哪版。 */
+.sv-rec {
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--amber-text);
+  background: rgba(var(--amber-rgb), .14);
+  border-radius: 999px;
+}
+
+/* 版本切换的过渡（cards.md 第三节：视图切换 250~300ms ease-out，
+   只动 transform/opacity）。旧内容淡出 + 微下移 → 换内容 → 淡入归位，
+   不做 display 硬切，也不过渡 width/height。 */
+.shop-body-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: opacity .13s ease-out, transform .13s ease-out;
+}
+
+.shop-body-slot.is-swapping {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+/* 窄屏：版本按钮两行会挤（三列 × 每列两个词），把副标题缩到 9px 并允许
+   卡片内容左对齐——与 .shop-row 的窄屏处理同一口径。 */
+@media (max-width: 420px) {
+  .shop-vers { gap: 4px; }
+  .shop-ver-btn { padding: 6px 4px; }
+  .sv-name { font-size: 10.5px; }
+  .sv-sub { font-size: 9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shop-ver-btn, .shop-body-slot { transition: none; }
+  .shop-body-slot.is-swapping { transform: none; }
+}
+

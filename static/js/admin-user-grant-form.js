@@ -29,7 +29,7 @@
 'use strict';
 
 window.AdminUserGrantForm = (() => {
-  const { T, num, tierBoxes, kindOptions } = window.AdminUserGrantUtil;
+  const { T, num, tierBoxes, kindOptions, versionOptions } = window.AdminUserGrantUtil;
   const Batches = window.AdminUserGrantBatches;
 
   /** 「新增一份」表单（多批次后这是主入口） */
@@ -68,6 +68,12 @@ window.AdminUserGrantForm = (() => {
       + '<label>额度包类型</label></div>'
       + '<p class="ff-hint">赠送包：能用高档模型，但每分钟限速仍按账号等级；'
       + '付费包：限速按包内档位（用户付了钱就该爽用）</p>'
+      // 版本（2026-12-13）：决定峰时能不能用，是「发哪种包」的核心差别
+      + '<div class="ff" style="margin-top:12px;">'
+      + '<select id="ugrant-add-version">' + versionOptions('100') + '</select>'
+      + '<label>额度包版本</label></div>'
+      + '<p class="ff-hint">高峰版全天可用；均衡版峰时最多用一半；'
+      + '谷价版峰时一分都不能用（同价给的额度最多）</p>'
       + '<div class="ff" style="margin-top:12px;">'
       + '<input type="text" id="ugrant-add-remark" maxlength="200" value="" placeholder=" ">'
       + '<label>备注（可选）</label></div>'
@@ -150,6 +156,10 @@ window.AdminUserGrantForm = (() => {
       + '<div class="ff" style="margin-top:10px;">'
       + '<select id="ugrant-edit-kind-' + b.id + '">' + kindOptions(b.kind) + '</select>'
       + '<label>额度包类型</label></div>'
+      // 版本也要能就地纠正：发错版本只能靠这里改，收回重发会丢已用量
+      + '<div class="ff" style="margin-top:10px;">'
+      + '<select id="ugrant-edit-version-' + b.id + '">' + versionOptions(b.version) + '</select>'
+      + '<label>额度包版本</label></div>'
       + '<div class="ff" style="margin-top:10px;max-width:180px;">'
       + '<input type="number" id="ugrant-edit-days-' + b.id + '" min="0" max="3650"'
       + ' value="' + (b.expire_at ? '' : 0) + '" placeholder=" ">'

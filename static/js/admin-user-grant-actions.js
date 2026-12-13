@@ -72,6 +72,8 @@ window.AdminUserGrantActions = (() => {
         expire_days: +document.getElementById('ugrant-add-days').value || 0,
         // 赠送 / 付费：决定这份额度是否提升限速（见 app/rpmtier.go）
         kind: selVal('ugrant-add-kind', 'gift'),
+        // 版本：决定峰时能不能用（写进备注，由后端合并）
+        version: selVal('ugrant-add-version', '100'),
         remark: document.getElementById('ugrant-add-remark').value || '',
       }, apiErr, refresh, '已新增一份额度');
     });
@@ -123,6 +125,7 @@ window.AdminUserGrantActions = (() => {
           deduct_mode: +document.getElementById('ugrant-edit-mode-' + batchId).value,
           expire_days: +document.getElementById('ugrant-edit-days-' + batchId).value || 0,
           kind: selVal('ugrant-edit-kind-' + batchId, 'gift'),
+          version: selVal('ugrant-edit-version-' + batchId, '100'),
         }, apiErr, refresh, '已保存这一份');
         return;
       }

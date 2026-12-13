@@ -99,26 +99,75 @@
   const cardHTML = C.cardHTML;
 
   /**
-   * 标记「推荐」档
-   *
-   * 规则：每个 TAB 内额度最大、且未售罄的那个。
-   * 刻意不做「销量最高」或「性价比最优」——前者需要真实销量，
-   * 后者是主观判断，都会让标记失去意义。
-   *
-   * 余额 TAB 没有额度概念（token_limit 全为 0），规则退化为
-   * 「价格最高的那个」会变成「推荐最贵的」，所以余额 TAB 不标推荐。
+   * 同价分组（2026-12-13）：同一 TAB 内价格相同的额度包合成一组。同一价格
+   * 原本每版一张卡，用户得先看出「这几张是同一个东西」才能比较。只合并
+   * quota 商品；组内按版本固定序，不依赖数据库返回顺序。
    */
+  function groupByPrice(items) {
+    const map = new Map();
+    const out = [];
+    (items || []).forEach(function (p) {
+      // 余额/其他非额度包不分组：每个商品各自一张卡
+      if (p.kind !== 'quota') {
+        out.push({ priceFen: +p.price_fen || 0, items: [p], topup: true });
+        return;
+      }
+      const key = +p.price_fen || 0;
+      let g = map.get(key);
+      if (!g) {
+        g = { priceFen: key, items: [], topup: false };
+        map.set(key, g);
+        out.push(g);
+      }
+      g.items.push(p);
+    });
+    out.forEach(function (g) {
+      g.items.sort(function (a, b) { return Q.versionOrder(a) - Q.versionOrder(b); });
+    });
+    // 价格升序：用户决策路径是「我预算多少」；余额组按 price_fen 同样适用
+    out.sort(function (a, b) { return a.priceFen - b.priceFen; });
+    return out;
+  }
+
+  /**
+   * 一组默认选中哪个版本：高峰版（组内 token 最少、全时段可用、不需额外
+   * 解释，理解成本最低）。它售罄时顺延到下一个未售罄的；全组售罄选第一版。
+   */
+  function defaultOf(group) {
+    const items = group.items || [];
+    if (!items.length) return null;
+    const avail = items.filter(function (p) { return (+p.stock || 0) > 0; });
+    if (!avail.length) return items[0];
+    // items 已按版本序排好，第一个可用就是「最靠前的可用版本」
+    return avail[0];
+  }
+
+  /** 一组的卡片 HTML：单商品组走原来的单卡，多商品组走分组卡 */
+  function groupHTML(group) {
+    if (!group) return '';
+    const items = group.items || [];
+    if (items.length <= 1) return cardHTML(items[0]);
+    return C.groupCardHTML(items, defaultOf(group));
+  }
+
+  /** 标记「推荐」档：同一价格组内额度最大、且未售罄的那个（详见下方注释）。 */
   function markFeatured(items) {
     const groups = groupByTab(items);
     TABS.forEach(t => {
       if (t.key === 'topup') return; // 余额不标推荐
-      const cands = (groups[t.key] || []).filter(p => (+p.stock || 0) > 0);
-      if (!cands.length) return;
-      cands.sort((a, b) => {
-        const d = (+b.token_limit || 0) - (+a.token_limit || 0);
-        return d !== 0 ? d : (+a.price_fen || 0) - (+b.price_fen || 0);
+      // 2026-12-13 分组后重新定义到组内：推荐是「同价三版里额度最大、且未售罄」
+      // 的那一版，表现为该卡标推荐、该版本按钮带「推荐」小字。不再跨价位取
+      // 「全 TAB 额度最大」——分组后每张卡是独立选择，跨价位挑一个只会让最贵
+      // 的那张永远带角标，反而没有指导意义。
+      groupByPrice(groups[t.key] || []).forEach(g => {
+        const cands = (g.items || []).filter(p => (+p.stock || 0) > 0);
+        if (!cands.length) return;
+        cands.sort((a, b) => {
+          const d = (+b.token_limit || 0) - (+a.token_limit || 0);
+          return d !== 0 ? d : Q.versionOrder(a) - Q.versionOrder(b);
+        });
+        cands[0].__featured = true;
       });
-      cands[0].__featured = true;
     });
   }
 
@@ -150,6 +199,9 @@
     esc: esc,
     tabOf: tabOf,
     groupByTab: groupByTab,
+    groupByPrice: groupByPrice,
+    defaultOf: defaultOf,
+    groupHTML: groupHTML,
     cardHTML: cardHTML,
     markFeatured: markFeatured,
     tabsHTML: tabsHTML

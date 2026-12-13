@@ -116,6 +116,7 @@ source_files:
 | 退款政策 | 包一经售出即锁定额度，**不支持部分退款**；若包内额度尚未使用，可在购买后 24 小时内联系客服协商，具体以《服务条款》为准。 |
 
 ## 复核记录
+- 2026-12-13（购买页同价分组）：`static/js/user-shop-quota.js` 新增导出 `versionOrder`（全峰 0 / 均衡 1 / 谷价 2），`user-shop-card.js` 的版本标签改由 `versionTagByCode` 从代号直接得出；对外口径（谷价版仅谷时可用、均衡版峰时最多一半）未变，判据仍单点定义在 `versionOf`，本卡结论不变。
 - 2026-12-12：核对 `internal/app/planpricing.go`、`internal/httpsrv/planpricing.go`、`internal/app/productquote.go`（planBillPerRaw 恒 1、planEstimateCacheHit 92%、planEstimateOutputRatio 1%）、`static/js/user-shop-quota.js`、`user-wallet-grants.js` 等 5 个源文件。「额度就是可用 token 数、不再有 0.163」「合计池不拆三项」「有效期永久 expire_days=0」等对外口径与代码一致；卡内引用的常量（BASE 0.20561、R 四档）与代码同步。结论与代码一致，未改动。
 - 2026-12-11：复核 `planmultiplier.go` / `userproducts.go`——本卡结论仍成立（本回合改动：共享号优先 / 额度包参数可配）；参数类数值现为后台可配的出厂默认值，运行时以 `PlanParams` 快照为准。
 - 2026-12-11（跨档倍率下调）：`crossTierFactors` 由 `1.0/1.3/1.6/2.0` 改为 `1.0/1.24/1.24/1.24`（`internal/app/crosstier.go:66`）。基础按量价已是官方 0.8 倍，跨档倍率必须 <1.25 才能保证「同额买到的 token 仍多于官方」；1.24 时按量价约为官方 99.2%。`crosstier_test.go` 新增 `TestCrossTierKeepsPayAsYouGoCheaperThanOfficial` 锁住上限；`scripts/plan-margin-check.py` 现按「最低等级买家跨到该档」校验约束1。买包不涉及跨档加价（`productprice.go` 早已撤销按档加价）。
@@ -125,3 +126,19 @@ source_files:
 - 2026-12-11（文档迁入）：原 `docs/token-plan/对外话术与FAQ.md` 的硬约束、禁用表述、
   标准问答定论并入本卡；纯修辞技巧（如何措辞更委婉）不迁入。
 - 2026-12-11（倍率上调）：四档 R 由 0.24444444/0.37555556/0.56888889/0.80 上调为 0.400/0.410/0.466/0.477；本卡数值已按新 R 重算。
+
+## 本轮变更（2026-12-13 同价一卡三版选择器）
+
+商店购买页此前是「同价两版各一张卡」（全峰版一张、均衡版一张，谷价版商品上架后
+会变成三张并排）。现改为**同价一张卡、卡内三版可选**：
+
+- 分组：`UserShop.groupByPrice(items)` 按 `price_fen` 归组，价格升序、
+  同价按版本序（高峰 0 / 均衡 1 / 谷价 2）。
+- 卡内版本按钮：`data-ver`（"100"/"50"/"0"），售罄的版本**禁用但不隐藏**。
+- 点版本后卡内的额度、折合单价、省多少、版本标签、对比按钮、购买按钮
+  全部切成该版本商品的数据；谷价版提示「仅谷时可用」。
+- 购买仍走 `data-buy` 里的商品 id，购买流程（`user-shop-buy.js`）不用改。
+- 新文件 `static/js/user-shop-vers.js` 管卡内切换（纯 DOM，无状态），
+  `user-shop-vers.test.js` 覆盖分组与版本序。
+
+高峰版现在也打版本标签（它不再是「默认无需说明」的那版，而是卡内可选项之一）。

@@ -54,24 +54,53 @@ window.UserShopCard = (() => {
   }
 
   /**
-   * 商品版本标签（2026-12-08 新增「均衡版」，2026-12-11 新增「谷价版」）
-   *
-   * 同一价位现在有三个包：标准版（全峰标定）、均衡版（峰谷各半标定）与
-   * 谷价版（全谷价标定）。价格相同、额度不同——不标版本，用户看到
-   * 「同名同价不同量」只会认为其中一个是错的。
-   *
-   * 判据用备注（导入时写入的版本事实），不用商品名：名字是管理员可改的
-   * 展示文案，改一次标签就失效。
+   * 商品版本标签（均衡版 2026-12-08 / 谷价版 2026-12-11 / 高峰版 2026-12-13）
+   * 同价三版同价不同量，不标用户会认为其中一个是错的；判据用备注（导入时
+   * 写入的版本事实），不用商品名。高峰版也标：它是卡内的可选项之一了。
    */
   function versionTag(p) {
-    if (!p) return '';
-    if (Q.isValley(p)) {
+    // 非额度包（余额充值）没有版本概念，标出来只会让人以为买错了东西
+    if (!p || p.kind !== 'quota') return '';
+    return versionTagByCode(Q.versionOf(p));
+  }
+
+  /**
+   * 版本代号 → 标签 HTML：切换时手上只有 data-ver 的代号、没有商品对象，
+   * 所以标签必须能从代号直接得出，否则切换后标签会停在旧版本上。
+   */
+  function versionTagByCode(ver) {
+    if (ver === '0') {
       return '<span class="shop-ver shop-ver-valley">谷价版 · 额度更多 · 仅谷时可用</span>';
     }
-    if (Q.isBalanced(p)) {
-      return '<span class="shop-ver">均衡版 · 额度更多</span>';
-    }
-    return '';
+    if (ver === '50') return '<span class="shop-ver">均衡版 · 额度更多</span>';
+    return '<span class="shop-ver">高峰版 · 全时段可用</span>';
+  }
+
+  /** 版本代号 → 按钮上的版本名（与货架口径同一组字） */
+  function versionName(ver) {
+    if (ver === '0') return '谷价版';
+    if (ver === '50') return '均衡版';
+    return '高峰版';
+  }
+
+  /**
+   * 去掉文案里的版本标记（峰谷各半版 / 谷价版）：备注自 2026-12-09 起只下发
+   * 标记本身，直接展示会重复——版本已由标签和按钮表达。
+   */
+  function stripVer(s) {
+    return String(s == null ? '' : s)
+      .replace(/[·\s]*(?:峰谷各半版|谷价版)[·\s]*/g, '·')
+      .replace(/·{2,}/g, '·')
+      .replace(/^·+|·+$/g, '')
+      .trim();
+  }
+
+  /** 卡头名称：基础名 + 去掉「·9.80元」（价格已经在下面单独展示） */
+  function baseName(p, priceFen) {
+    const raw = stripVer(p && p.name);
+    const tail = '·' + money(priceFen) + '元';
+    const cut = raw.slice(-tail.length) === tail ? raw.slice(0, -tail.length) : raw;
+    return cut.replace(/·+$/, '').trim() || raw;
   }
 
   /**
@@ -147,44 +176,18 @@ window.UserShopCard = (() => {
   }
 
   /**
-   * 单张商品卡
-   *
-   * 设计（对齐 ui-design/cards.md）：
-   *   · 一个焦点：价格 26px / 800 字重，其余全部降权
-   *   · 底色分隔而非硬边框，深浅主题自动适配
-   *   · 无渐变、无发光、无 emoji；推荐档只靠边框加重 + 底色微变
-   *   · 售罄整体降透明到 .58，文字仍可读，按钮 disabled 但不消失
+   * 卡内会随版本切换的那一块（额度 / 信息区 / 描述 / 库存 / 对比 / 购买）。
+   * 切换时只替换这一块，价格与版本按钮原地不动（价格是唯一焦点）；首屏
+   * 渲染与切换共用同一份拼装，两处不会长歪。
    */
-  function cardHTML(p) {
+  function bodyHTML(p) {
     const stock = +p.stock || 0;
     const out = stock <= 0;
-    // ## 2026-12-07 改为单一合计池
-    //
-    // 三项独立扣减会在「命中额度先耗尽」时把包停掉，而此时未命中/输出
-    // 还剩一半以上——重度缓存用户（命中率 96%+）最先撞上这个墙，
-    // 看到「还有 52% 却不能用」。产品决策：不再拆三项，改为单一合计池，
-    // 合计扣完才停。
-    //
-    // 因此商品卡现在**只显示合计**。三项展示代码（partsHTML）保留但
-    // 不再触发：存量已售出的分项包仍需按分项展示剩余量。
     const quota = Q.isParts(p) ? '' : Q.quotaText(p.token_limit);
-    const desc = (p.remark || '').trim();
-    const cls = ['shop-card'];
-    if (out) cls.push('is-out');
-    if (p.__featured && !out) cls.push('is-featured');
-
-    return '<div class="' + cls.join(' ') + '">'
-      + (p.__featured && !out ? '<span class="shop-tag">推荐</span>' : '')
-      + '<div class="shop-name">' + esc(p.name) + versionTag(p) + '</div>'
-      + '<div class="shop-price">'
-      +   '<span class="cur">¥</span>'
-      +   '<span class="num">' + money(payFenOf(p)) + '</span>'
-      + '</div>'
-      // quotaText 返回的是**我们自己拼的 HTML**（数字 + 固定中文 + 一个
-      // span 标签），不含任何用户输入：token_limit 是整数、单位是常量。
-      // 所以这里不套 esc——套了会把 <span> 转成字面文本，精确值就只剩
-      // 一行小字而没有样式。安全边界在上游：数值已 Math.floor 成整数。
-      + (quota ? '<div class="shop-quota"><b>' + quota + '</b> token</div>' : '')
+    const desc = stripVer(p.remark);
+    // 不套额外 div：卡片本身已是 flex 列 + gap，多一层会把间距断掉。
+    // 分组卡由 groupCardHTML 的 .shop-body-slot 承担这个角色。
+    return (quota ? '<div class="shop-quota"><b>' + quota + '</b> token</div>' : '')
       + (Q.isParts(p) ? Q.partsHTML(p) : '')
       + infoHTML(p)
       + (desc ? '<div class="shop-desc">' + esc(desc) + '</div>' : '')
@@ -201,9 +204,106 @@ window.UserShopCard = (() => {
       +   ' data-kind="' + esc(p.kind || '') + '"'
       +   (out ? ' disabled' : '') + '>'
       +   (out ? '已售罄' : '立即购买')
-      + '</button>'
+      + '</button>';
+  }
+
+  /**
+   * 组内版本选择按钮：售罄的版本禁用但不隐藏（藏起来会让人以为没上过架）。
+   * 默认选中由调用方决定（见 user-shop.js 的 defaultOf）。
+   */
+  function versHTML(list, curId) {
+    return '<div class="shop-vers" role="group" aria-label="选择版本">'
+      + list.map(function (p) {
+        const ver = Q.versionOf(p);
+        const out = (+p.stock || 0) <= 0;
+        const on = +p.id === +curId;
+        return '<button type="button" class="shop-ver-btn'
+          + (on ? ' is-on' : '') + (out ? ' is-out' : '') + '"'
+          + ' data-ver="' + ver + '"'
+          + ' data-id="' + (+p.id) + '"'
+          + ' aria-pressed="' + on + '"'
+          + (out ? ' disabled' : '') + '>'
+          + '<span class="sv-name">' + esc(versionName(ver))
+          + (p.__featured && !out ? '<span class="sv-rec">推荐</span>' : '')
+          + '</span>'
+          + '<span class="sv-sub">' + (out ? '已售罄' : versionNote(ver)) + '</span>'
+          + '</button>';
+      }).join('')
       + '</div>';
   }
 
-  return { cardHTML: cardHTML, payFenOf: payFenOf, versionTag: versionTag, infoHTML: infoHTML, money: money };
+  /** 按钮上的版本副标题：只说与「能不能用」有关的事，不重复额度数字 */
+  function versionNote(ver) {
+    if (ver === '0') return '仅谷时可用';
+    if (ver === '50') return '峰时可用一半';
+    return '全时段可用';
+  }
+
+  /**
+   * 同价一组的卡片（2026-12-13）：一组一张卡，版本在卡内选。选中与「推荐」
+   * 是两个口径——选中要最好理解的一版（高峰版），推荐要最划算的一版，
+   * 所以这里不读 __featured 决定选中，只用它定卡级样式。
+   */
+  function groupCardHTML(list, cur) {
+    const allOut = list.every(function (p) { return (+p.stock || 0) <= 0; });
+    const featured = list.some(function (p) { return p.__featured && (+p.stock || 0) > 0; });
+    const cls = ['shop-card', 'shop-card-group'];
+    if (allOut) cls.push('is-out');
+    if (featured && !allOut) cls.push('is-featured');
+    // 分组卡不再挂角标「推荐」：卡内三个版本各有优劣，角标挂在卡上说不清
+    // 是推荐哪个版本。改由版本按钮上的小字「推荐」承担（见 versHTML），
+    // 卡级只保留边框加重 + 底色微变（ui-design/cards.md 第七节：不用徽章）。
+    return '<div class="' + cls.join(' ') + '">'
+      + '<div class="shop-name">' + esc(baseName(cur, payFenOf(cur)))
+      + '<span class="shop-ver-slot">' + versionTag(cur) + '</span></div>'
+      + '<div class="shop-price">'
+      +   '<span class="cur">¥</span>'
+      +   '<span class="num">' + money(payFenOf(cur)) + '</span>'
+      + '</div>'
+      + (list.length > 1 ? versHTML(list, cur.id) : '')
+      + '<div class="shop-body-slot">' + bodyHTML(cur) + '</div>'
+      + '</div>';
+  }
+
+  /**
+   * 单张商品卡
+   *
+   * 设计（对齐 ui-design/cards.md）：
+   *   · 一个焦点：价格 26px / 800 字重，其余全部降权
+   *   · 底色分隔而非硬边框，深浅主题自动适配
+   *   · 无渐变、无发光、无 emoji；推荐档只靠边框加重 + 底色微变
+   *   · 售罄整体降透明到 .58，文字仍可读，按钮 disabled 但不消失
+   */
+  function cardHTML(p) {
+    const stock = +p.stock || 0;
+    const out = stock <= 0;
+    const cls = ['shop-card'];
+    if (out) cls.push('is-out');
+    if (p.__featured && !out) cls.push('is-featured');
+
+    return '<div class="' + cls.join(' ') + '">'
+      + (p.__featured && !out ? '<span class="shop-tag">推荐</span>' : '')
+      + '<div class="shop-name">' + esc(p.name) + versionTag(p) + '</div>'
+      + '<div class="shop-price">'
+      +   '<span class="cur">¥</span>'
+      +   '<span class="num">' + money(payFenOf(p)) + '</span>'
+      + '</div>'
+      // 额度/信息区/描述/库存/按钮统一由 bodyHTML 拼，单卡与分组卡共用，
+      // 避免两处各写一遍「售罄怎么显示、data-buy 带什么」。
+      // quotaText 的返回值是我们自己拼的 HTML（整数 + 固定中文 + 一个 span），
+      // 不含用户输入，故不套 esc（见 user-shop-quota.js）。
+      + bodyHTML(p)
+      + '</div>';
+  }
+
+  return {
+    cardHTML: cardHTML,
+    groupCardHTML: groupCardHTML,
+    bodyHTML: bodyHTML,
+    versionTag: versionTag,
+    versionName: versionName,
+    payFenOf: payFenOf,
+    infoHTML: infoHTML,
+    money: money
+  };
 })();

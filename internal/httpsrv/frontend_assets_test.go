@@ -259,6 +259,42 @@ func TestGrantFormHasKindSelect(t *testing.T) {
 	}
 }
 
+// TestGrantFormHasVersionSelect 额度包版本下拉：高峰/均衡/谷价三选
+//
+// 这个下拉是「后台能不能发出谷价包」的唯一开关。版本不是数据库列，它是
+// 写进批次备注的标记（峰时约束靠备注判定），所以缺了它后台只能发高峰版，
+// 谷价包只能靠用户在商店买——而运营最常见的诉求正是「手动补一份谷价额度」。
+func TestGrantFormHasVersionSelect(t *testing.T) {
+	form := readAsset(t, "static/js/admin-user-grant-form.js")
+	util := readAsset(t, "static/js/admin-user-grant-util.js")
+	if !strings.Contains(util, "function versionOptions") {
+		t.Fatal("admin-user-grant-util.js 缺少 versionOptions（版本下拉）")
+	}
+	// 三个版本值必须齐全，缺一个就等于该版本发不出去
+	for _, v := range []string{"'100'", "'50'", "'0'"} {
+		if !strings.Contains(util, v) {
+			t.Fatalf("versionOptions 缺少版本值 %s", v)
+		}
+	}
+	if !strings.Contains(util, "高峰版") || !strings.Contains(util, "均衡版") || !strings.Contains(util, "谷价版") {
+		t.Fatal("versionOptions 必须给出三个版本的中文名")
+	}
+	if !strings.Contains(form, "ugrant-add-version") {
+		t.Fatal("新增表单缺少版本下拉（id=ugrant-add-version）")
+	}
+	if !strings.Contains(form, "ugrant-edit-version-") {
+		t.Fatal("编辑表单缺少版本下拉（发错版本必须能就地纠正）")
+	}
+	// 动作层必须真的把版本提交上去，否则下拉只是摆设
+	actions := readAsset(t, "static/js/admin-user-grant-actions.js")
+	if !strings.Contains(actions, "'ugrant-add-version'") {
+		t.Fatal("actions 未读取新增表单的版本下拉，提交时不会带 version")
+	}
+	if !strings.Contains(actions, "ugrant-edit-version-") {
+		t.Fatal("actions 未读取编辑表单的版本下拉")
+	}
+}
+
 // TestShopSellsOutUI 售罄商品必须「按钮置灰但不消失」
 //
 // 需求原话：库存为 0 → 显示「已售罄」，按钮置灰但不消失。
