@@ -1,7 +1,4 @@
-// 豆包：模型与档位参数的映射（从 doubao_body.go 拆出）。
-//
-// 这一段是协议里类型最混乱的地方——同一个 reasoning_effort 在三处
-// 分别是数字、数字字符串、档位名，改错一处就静默退化。
+// 豆包：模型与档位参数映射。同一个 reasoning_effort 在三处分别是数字、数字字符串、档位名。
 package app
 
 import (
@@ -19,16 +16,8 @@ var doubaoTaskModels = map[string]bool{
 	"9":            true,
 }
 
-// doubaoTaskModelPrefixes 任务模式模型的 key 前缀
-//
-// 网页菜单里的第三方模型（DeepSeek / Kimi / GLM）key 形如
-// "person-deepseek-v4-pro-ga-260813"，它们同样是**任务模式**：菜单的
-// default_mode 是 3，与 5 / 9 / seed-lite-7b 同一档。
-//
-// 为什么必须在这里判定而不能只靠白名单：菜单会不断加新第三方模型，
-// 逐个登记必然漏（漏了就会按对话形态发请求，agent_mode=2 + mode_id="1"，
-// 上游照样回 200，只是走错模式——没有任何错误可查）。
-// 前缀是稳定的，模型名不是。
+// doubaoTaskModelPrefixes 任务模式模型的 key 前缀（第三方 DeepSeek/Kimi/GLM 等）。
+// 用前缀而非白名单：菜单不断加新模型，漏登记会走错模式且上游不报错。
 var doubaoTaskModelPrefixes = []string{"person-"}
 
 // doubaoIsTaskModel 该 model_item_key 是否走工作任务模式
@@ -44,11 +33,9 @@ func doubaoIsTaskModel(model string) bool {
 	return false
 }
 
-// doubaoReasoningWire 把档位名/数字统一成上游 wire 数值
-//
-// 实测三档：低=3、中=4、高=5（默认高）。xhigh=6 / max=7 仅菜单声明、
-// 未实测，照样透传——不实测就不该假装知道它无效。
-func doubaoReasoningWire(v any) int {
+// doubaoReasoningWire 档位名/数字 → 上游数值（3低 4中 5高 6极高 7最高 8自动）。
+// 未指定时用 def（该模型默认档）；「自动」「Lite」默认 8，硬发 5 会让自动选档失效。
+func doubaoReasoningWire(v any, def int) int {
 	switch x := v.(type) {
 	case string:
 		switch strings.ToLower(strings.TrimSpace(x)) {
@@ -62,20 +49,25 @@ func doubaoReasoningWire(v any) int {
 			return 6
 		case "max", "最高":
 			return 7
+		case "auto", "自动":
+			return 8
 		}
-		if n := firstInt(map[string]any{"v": x}, "v"); n >= 3 && n <= 7 {
+		if n := firstInt(map[string]any{"v": x}, "v"); n >= 3 && n <= 8 {
 			return n
 		}
 	case float64:
-		if n := int(x); n >= 3 && n <= 7 {
+		if n := int(x); n >= 3 && n <= 8 {
 			return n
 		}
 	case int:
-		if x >= 3 && x <= 7 {
+		if x >= 3 && x <= 8 {
 			return x
 		}
 	}
-	return 5 // 默认「高」
+	if def >= 3 && def <= 8 {
+		return def
+	}
+	return 5 // 未知模型回落「高」
 }
 
 // doubaoReasoningName wire 数值 → 档位名（model_extra_params 用，仅 Lite 模型）
@@ -89,6 +81,8 @@ func doubaoReasoningName(n int) string {
 		return "xhigh"
 	case 7:
 		return "max"
+	case 8:
+		return "auto"
 	}
 	return "high"
 }

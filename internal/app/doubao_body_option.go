@@ -8,7 +8,8 @@ package app
 // doubaoBuildBody 组装完整请求体
 func doubaoBuildBody(model, prompt string, body map[string]any) map[string]any {
 	task := doubaoIsTaskModel(model)
-	effort := doubaoReasoningWire(body["reasoning_effort"])
+	// 未显式指定档位时用该模型的默认档（「自动」=8），不是无脑 5
+	effort := doubaoReasoningWire(body["reasoning_effort"], DoubaoDefaultEffort(model))
 
 	agentMode := DoubaoAgentModeChat
 	modeID := DoubaoModeIDChat

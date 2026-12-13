@@ -53,6 +53,14 @@ source_files:
 - `summary` 是**累积快照**而非增量，直接拼会整段重复，必须只取新增尾部（`doubao_block.go`）。
 - 710022004 是人机验证风控，重试只会更严，必须原样上报并提示去过滑块。
 
+## 模型清单与档位（2026-12-13 更新）
+
+- 清单是**静态表**（`doubao_catalog.go` 的 `DoubaoCatalogModels`，18 个），不是登录后从上游拉的；上游加模型必须手工补，否则后台看不到。
+- 每个条目带 `DefaultEffort`：该模型在上游菜单里的默认档位（`reasoning_effort_config.default_level`）。未显式指定档位时用这个值，**不是无脑 5**。
+- 档位取值：3=低 4=中 5=高 6=极高 7=最高 **8=自动**。「自动」「豆包 2.1 Lite」的默认档是 8；硬发 5 会让上游的自动选档失效，且客户端看不到任何报错。
+- 任务模式判据仍是 `person-` 前缀 + 白名单（5/9/seed-lite-7b）。按 2026-11-30 菜单实测，18 个模型的场景归属与该判据**完全一致**，故未改为按 `conversation_mode_list` 判定。
+- 上游改名过一次：`3` 从「豆包 2.1 Turbo」改为「**专家**」。
+
 ## 关联
 
 - 流式管道边界与凭据脱敏：见《流式管道边界与凭据脱敏》
@@ -61,5 +69,6 @@ source_files:
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
 
+- 2026-12-13：`doubao_catalog.go` 补 18 个模型（新增 GLM 5.4 / MiMo V2.6 Pro·Flash / Qwen 4 Max / Qwen 3.8 Max·Flash）、`3` 改名「专家」；`doubao_body_model.go` + `doubao_body_option.go` 支持档位 8（自动）并按模型默认档回落。结论已按代码复核。
 - 2026-12-07：`internal/app/doubao_pipe.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-12：核对 `internal/app/doubao_stream.go`（`STREAM_MSG_NOTIFY` L118 / `SSE_REPLY_END` L114）、`internal/app/doubao_stream_meta.go`（截断必报错）、`internal/app/doubao_cookie.go`（核心 cookie `sessionid/sessionid_ss/sid_tt/uid_tt` L13）、`internal/app/doubao.go`（`DoubaoMaxBodyBytes=262144` L37 / 710020202）、`internal/app/doubao_normalize.go`（710022004 人机验证）、`internal/app/doubao_block.go`（`thinkingIds` 跨帧保持）。结论与代码一致，未改动。
