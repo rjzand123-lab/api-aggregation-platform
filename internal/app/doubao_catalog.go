@@ -1,4 +1,4 @@
-// 豆包：模型候选清单（model_item_key），18 个，取自 2026-11-30 的 brief_list 真实响应。
+// 豆包：模型候选清单（model_item_key）。兜底静态表，真值由 DoubaoFetchCatalog 从上游拉。
 //
 // DefaultEffort 是该模型在上游菜单里的默认档位；不填会回落 5（高），
 // 而「自动」「Lite」默认是 8，硬发 5 会让自动选档失效。
@@ -22,8 +22,8 @@ func DoubaoCatalogModels() []DoubaoCatalogItem {
 		{ID: "0", Name: "豆包 快速", DefaultEffort: 3, Note: "默认对话模型，不支持深度思考"},
 		{ID: "3", Name: "豆包 专家", DefaultEffort: 4, Note: "对话模型，支持深度思考"},
 		{ID: "5", Name: "豆包 2.1 Pro", TaskMode: true, DefaultEffort: 5, Note: "工作任务模式，走会员额度"},
-		{ID: "9", Name: "自动", TaskMode: true, DefaultEffort: 8, Note: "工作任务模式，上游自动选模型与档位"},
-		{ID: "seed-lite-7b", Name: "豆包 2.1 Lite", TaskMode: true, DefaultEffort: 8, Note: "工作任务模式，限时低价"},
+		{ID: "9", Name: "豆包 2.1 Auto", TaskMode: true, DefaultEffort: 4, Note: "工作任务模式，上游自动选模型"},
+		{ID: "seed-lite-7b", Name: "豆包 2.1 Lite", TaskMode: true, DefaultEffort: 4, Note: "工作任务模式，限时低价"},
 		{ID: "person-deepseek-v4-pro-ga-260813", Name: "DeepSeek V4 Pro", TaskMode: true, DefaultEffort: 5, Note: "第三方模型，任务模式"},
 		{ID: "person-deepseek-v4-1-flash-261017", Name: "DeepSeek V4.1 Flash", TaskMode: true, DefaultEffort: 5, Note: "第三方模型，任务模式"},
 		{ID: "person-glm-5-4", Name: "GLM 5.4", TaskMode: true, DefaultEffort: 5, Note: "第三方模型，任务模式"},
@@ -37,6 +37,8 @@ func DoubaoCatalogModels() []DoubaoCatalogItem {
 		{ID: "person-qwen3-8-flash", Name: "Qwen 3.8 Flash", TaskMode: true, DefaultEffort: 5, Note: "第三方模型，任务模式"},
 		{ID: "person-mimo-v2-6-pro", Name: "MiMo V2.6 Pro", TaskMode: true, DefaultEffort: 5, Note: "第三方模型，任务模式"},
 		{ID: "person-mimo-v2-6-flash", Name: "MiMo V2.6 Flash", TaskMode: true, DefaultEffort: 5, Note: "第三方模型，任务模式"},
+		{ID: "person-minimax-m4", Name: "MiniMax M4", TaskMode: true, DefaultEffort: 5, Note: "第三方模型，任务模式"},
+		{ID: "person-step-5", Name: "Step 5", TaskMode: true, DefaultEffort: 5, Note: "第三方模型，任务模式"},
 	}
 }
 

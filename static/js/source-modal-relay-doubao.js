@@ -73,8 +73,8 @@ window.RelayDoubao = (() => {
   }
 
   /**
-   * 拉模型：豆包上游没有稳定 /models，后端返回的是**静态候选清单**
-   * （网页菜单里的 model_item_key）。拿到就交给主弹窗写入模型列表。
+   * 拉模型：后端拿当前 Cookie 真请求上游菜单（brief_list），
+   * 解析 coco_deep_thinking 里的 model_item_key；拉不到时回落静态候选并明确提示。
    */
   async function fetchModels() {
     const raw = rawValue();
@@ -86,7 +86,12 @@ window.RelayDoubao = (() => {
       if (r && r.ok && Array.isArray(r.models) && r.models.length) {
         if (cfg.onModels) cfg.onModels(r.models);
         cfg.setCredential(raw, '凭据已验证，保存后生效');
-        tip('已填入 ' + r.models.length + ' 个模型候选（model_item_key）');
+        // 来源是上游还是静态兜底，直接告诉用户：拉失败时不能让人以为拿到的是真清单
+        const fromUpstream = r.source === 'upstream';
+        tip(fromUpstream
+          ? '已从豆包上游拉取 ' + r.models.length + ' 个模型'
+          : '上游拉取失败，已填入 ' + r.models.length + ' 个静态候选（' + (r.message || '原因未知') + '）',
+          !fromUpstream);
       } else {
         tip('获取失败：' + ((r && r.error) || '上游未返回模型'), true);
       }

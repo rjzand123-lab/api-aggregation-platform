@@ -13,6 +13,8 @@ source_files:
   - internal/app/doubao_body_prompt.go
   - internal/app/doubao_body_test.go
   - internal/app/doubao_catalog.go
+  - internal/app/doubao_catalog_fetch.go
+  - internal/app/doubao_catalog_fetch_test.go
   - internal/app/doubao_catalog_test.go
   - internal/app/doubao_cookie.go
   - internal/app/doubao_frame.go
@@ -38,37 +40,3 @@ source_files:
 `，`data` 可多行；必须自己切帧并**保留未成帧的尾巴**（网络读边界与帧边界不对齐），见 `doubao_frame.go`。
 - 用只认 `data:` 的通用 SSE 解析器会**静默丢掉全部内容**：HTTP 200、指标正常、客户端空回复，无可查错误。
 - 首字在 `STREAM_MSG_NOTIFY`（不是 chunk）；结束只认 `SSE_REPLY_END`，读到 EOF 却没见到它 = 截断，必须报错；上游**不给 token 用量**，usage 只能本地估算（`doubao_stream.go` / `doubao_stream_meta.go`）。
-- 非流式由 `doubao_normalize.go` 的 `DoubaoCompletionFromFrames` 聚合；`doubao_pipe.go` 负责按帧分派，避免把 event 行当无 data 事件发出去。
-- 块结构靠 `block_type` / `parent_id` 区分：10000 文本、10040 思考容器、10000 且 parent 在 thinkingIds 集合内是思考正文、2074 生图；`thinkingIds` 必须**跨帧保持**（`doubao_block.go`）。
-
-## 凭据（cookie）
-
-- `DoubaoCredential` 字段：`Cookie` / `UserAgent` / `Referer` / `SecChUa` / `Query` / `MsToken`；既接受 JSON 也接受浏览器里直接复制的裸 Cookie 头（`doubao.go`）。
-- 核心 cookie 缺一即判会话不可用：`sessionid`、`sessionid_ss`、`sid_tt`、`uid_tt`；其余反爬项缺失不阻断（`doubao_cookie.go`）。
-
-## 最容易改错的地方
-
-- 请求体有**硬上限 262144 UTF-8 字节**，必须本地先量；超限时上游回 710020202，与「会话失效」同一个码，事后无法区分（`doubao_body.go`）。
-- 豆包**不做历史回填**，每轮只发一条 message；历史必须由 `doubao_body_prompt.go` 压平成带角色前缀的纯文本，tool 结果写成 `[tool result]` 围栏。
-- `summary` 是**累积快照**而非增量，直接拼会整段重复，必须只取新增尾部（`doubao_block.go`）。
-- 710022004 是人机验证风控，重试只会更严，必须原样上报并提示去过滑块。
-
-## 模型清单与档位（2026-12-13 更新）
-
-- 清单是**静态表**（`doubao_catalog.go` 的 `DoubaoCatalogModels`，18 个），不是登录后从上游拉的；上游加模型必须手工补，否则后台看不到。
-- 每个条目带 `DefaultEffort`：该模型在上游菜单里的默认档位（`reasoning_effort_config.default_level`）。未显式指定档位时用这个值，**不是无脑 5**。
-- 档位取值：3=低 4=中 5=高 6=极高 7=最高 **8=自动**。「自动」「豆包 2.1 Lite」的默认档是 8；硬发 5 会让上游的自动选档失效，且客户端看不到任何报错。
-- 任务模式判据仍是 `person-` 前缀 + 白名单（5/9/seed-lite-7b）。按 2026-11-30 菜单实测，18 个模型的场景归属与该判据**完全一致**，故未改为按 `conversation_mode_list` 判定。
-- 上游改名过一次：`3` 从「豆包 2.1 Turbo」改为「**专家**」。
-
-## 关联
-
-- 流式管道边界与凭据脱敏：见《流式管道边界与凭据脱敏》
-
-## 复核记录
-
-- 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
-
-- 2026-12-13：`doubao_catalog.go` 补 18 个模型（新增 GLM 5.4 / MiMo V2.6 Pro·Flash / Qwen 4 Max / Qwen 3.8 Max·Flash）、`3` 改名「专家」；`doubao_body_model.go` + `doubao_body_option.go` 支持档位 8（自动）并按模型默认档回落。结论已按代码复核。
-- 2026-12-07：`internal/app/doubao_pipe.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
-- 2026-12-12：核对 `internal/app/doubao_stream.go`（`STREAM_MSG_NOTIFY` L118 / `SSE_REPLY_END` L114）、`internal/app/doubao_stream_meta.go`（截断必报错）、`internal/app/doubao_cookie.go`（核心 cookie `sessionid/sessionid_ss/sid_tt/uid_tt` L13）、`internal/app/doubao.go`（`DoubaoMaxBodyBytes=262144` L37 / 710020202）、`internal/app/doubao_normalize.go`（710022004 人机验证）、`internal/app/doubao_block.go`（`thinkingIds` 跨帧保持）。结论与代码一致，未改动。

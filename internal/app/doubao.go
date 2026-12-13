@@ -1,19 +1,6 @@
-// 豆包（Doubao）网页版反代协议（protocol=doubao）。
-//
-// 上游是 www.doubao.com 的网页会话接口，**不是** OpenAI 兼容协议：
-// 凭据是扫码登录后的浏览器 cookie，请求体是私有 JSON，响应是
-// **字节跳动三行帧变体**（id: / event: / data:），不是标准 SSE。
-//
-// 协议规格来自对 dsh-connect-doubao@0.8.3 的源码审计，关键结论：
-//
-//	· 不需要 a_bogus 签名，纯 cookie 认证（实测上游接受）
-//	· UA 必须带 SamanthaDoubao/<version> 后缀
-//	· Referer 必须是 chrome://doubao-chat/ 而不是 https 地址
-//	· 网页 cookie 配桌面端 UA 是触发 710022004 风控的典型原因，
-//	  所以身份字段必须整体来自同一套；凭据可逐个覆盖，缺省回落内置形态
-//
-// 本文件只放凭据与请求头；请求体构造见 doubao_body.go，
-// 响应解析见 doubao_stream.go。
+// 豆包（Doubao）网页版反代协议（protocol=doubao）：纯 cookie 认证、私有 JSON 请求体、
+// 字节跳动三行帧响应。身份三要素必须同源（UA 带 SamanthaDoubao 后缀、Referer 为 chrome://、
+// sec-ch-ua 原样），混搭会触发 710022004 风控。本文件只放凭据与请求头。
 package app
 
 import (
@@ -126,28 +113,31 @@ func doubaoFillDefaults(c *DoubaoCredential) *DoubaoCredential {
 //
 // web_tab_id 必须每次新生成（网页自己也这么做），复用会提高风控概率。
 func doubaoBuildURL(cred *DoubaoCredential) string {
+	return doubaoBuildQueryURL(DoubaoChatEndpoint, cred)
+}
+
+// doubaoBuildQueryURL 给任意豆包端点拼同一套身份 query（对话与菜单共用）
+func doubaoBuildQueryURL(endpoint string, cred *DoubaoCredential) string {
 	q := url.Values{}
 	for k, v := range doubaoClientParams {
 		q.Set(k, v)
 	}
-	for k, v := range cred.Query {
-		if strings.TrimSpace(v) != "" {
-			q.Set(k, v)
+	if cred != nil {
+		for k, v := range cred.Query {
+			if strings.TrimSpace(v) != "" {
+				q.Set(k, v)
+			}
 		}
 	}
 	q.Set("web_tab_id", doubaoUUID())
-	if cred.MsToken != "" {
+	if cred != nil && cred.MsToken != "" {
 		q.Set("msToken", cred.MsToken)
 	}
-	return DoubaoChatEndpoint + "?" + q.Encode()
+	return endpoint + "?" + q.Encode()
 }
 
-// doubaoHeaders 上游请求头
-//
-// 三个决定成败的身份细节（实测）：
-//   - UA 带 SamanthaDoubao/<version> 后缀
-//   - Referer 是 chrome:// 协议，不是 https
-//   - sec-ch-ua 用真实品牌串，**不做任何 trim/转义**（值本身含引号与逗号）
+// doubaoHeaders 上游请求头。身份三要素：UA 带 SamanthaDoubao 后缀、Referer 是 chrome://、
+// sec-ch-ua 原样（值含引号与逗号，不可 trim/转义）。
 func doubaoHeaders(cred *DoubaoCredential) []HeaderKV {
 	return []HeaderKV{
 		{"User-Agent", cred.UserAgent},

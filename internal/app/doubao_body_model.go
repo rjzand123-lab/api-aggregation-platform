@@ -33,8 +33,8 @@ func doubaoIsTaskModel(model string) bool {
 	return false
 }
 
-// doubaoReasoningWire 档位名/数字 → 上游数值（3低 4中 5高 6极高 7最高 8自动）。
-// 未指定时用 def（该模型默认档）；「自动」「Lite」默认 8，硬发 5 会让自动选档失效。
+// doubaoReasoningWire 档位名/数字 → 上游数值（3低 4中 5高 6极高 7最高）。
+// 未指定时用 def（该模型默认档）；不同模型默认档不同（快速=3 专家=4 Pro=5）。
 func doubaoReasoningWire(v any, def int) int {
 	switch x := v.(type) {
 	case string:
@@ -49,22 +49,20 @@ func doubaoReasoningWire(v any, def int) int {
 			return 6
 		case "max", "最高":
 			return 7
-		case "auto", "自动":
-			return 8
 		}
-		if n := firstInt(map[string]any{"v": x}, "v"); n >= 3 && n <= 8 {
+		if n := firstInt(map[string]any{"v": x}, "v"); n >= 3 && n <= 7 {
 			return n
 		}
 	case float64:
-		if n := int(x); n >= 3 && n <= 8 {
+		if n := int(x); n >= 3 && n <= 7 {
 			return n
 		}
 	case int:
-		if x >= 3 && x <= 8 {
+		if x >= 3 && x <= 7 {
 			return x
 		}
 	}
-	if def >= 3 && def <= 8 {
+	if def >= 3 && def <= 7 {
 		return def
 	}
 	return 5 // 未知模型回落「高」
@@ -81,8 +79,6 @@ func doubaoReasoningName(n int) string {
 		return "xhigh"
 	case 7:
 		return "max"
-	case 8:
-		return "auto"
 	}
 	return "high"
 }
