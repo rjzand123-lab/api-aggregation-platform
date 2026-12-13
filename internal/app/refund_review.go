@@ -220,6 +220,9 @@ func (a *App) approveRefund(r *PayRefund, amountFen int, auditor, remark string)
 	if r.UserID > 0 {
 		a.grantStore().Invalidate(r.UserID)
 	}
+	// 邀请返利扣回：订单已确认退款，把当初返给邀请人的 5% 收回。
+	// 放在事务提交之后：扣回失败只告警，不能反过来把已经成立的退款回滚。
+	a.RevokeRebateOnRefundByNo(r.OutTradeNo)
 	a.auditRefundApproved(r, amountFen, auditor, remark)
 	log.Printf("refund: 已通过退款 id=%d out_trade_no=%s amount_fen=%d batch=%d auditor=%s",
 		r.ID, r.OutTradeNo, amountFen, r.BatchID, auditor)

@@ -299,3 +299,14 @@ source_files:
   权限暂停仍只看 `Block`，状态码 451 与解封流程未变。（本卡结论已按代码复核）
 
 - 2026-12-12：核对 `internal/httpsrv` 工单相关路由与 `APIBanApply` 调用点。`errcodes.go:97,100` 的 451 `api_suspended` / `content_blocked` 与卡内表述一致，未改动。
+
+## 本轮变更（2026-12-13 邀请机制）
+
+新增邀请机制（见「邀请机制」卡片），与本文档相关的改动：
+
+- `deliverPaidOrder` 入口新增 `RebateOnOrderPaid` 调用：订单确认到账后给邀请人返 5%。
+  位置在函数最前、与商品类型无关，因为它是回调/查单/余额支付三条到账路径的唯一汇聚点。
+- `refund_review.go` 在退款事务提交后新增 `RevokeRebateOnRefundByNo`：扣回已发返利。
+- `migrate.go` 的 `currentSchemaVersion` 递增到 `2026121301`；`migrate_part3.go` 的
+  建表清单追加 `schemaMigrationInviteTables`（`invite_rebates` / `invite_grants`）。
+- 路由表新增 `invite`（只读），`register` 由占位桩改为真实实现。

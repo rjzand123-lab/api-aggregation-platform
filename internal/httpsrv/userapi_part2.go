@@ -68,7 +68,7 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 			apiErr(w, "注册已关闭", 403)
 			return
 		}
-		apiErr(w, "注册接口迁移中", 503)
+		s.userRegister(w, r)
 
 	default:
 		apiErr(w, "未知接口", 404)

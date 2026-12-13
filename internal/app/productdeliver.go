@@ -47,6 +47,10 @@ func (a *App) deliverPaidOrder(order *PayOrder) {
 	if a == nil || a.DB == nil || order == nil || order.UserID <= 0 {
 		return
 	}
+	// 邀请返利：钱已确认到账（本函数只在 PAID 后调用），与商品类型无关。
+	// 放在发货前，保证「充值单」这种没有商品的订单也能返；
+	// 幂等由 invite_rebates 的唯一索引兜住，重复回调不会重复返。
+	a.RebateOnOrderPaid(order)
 	product, missing := a.effectiveOrderProduct(order)
 	if product == nil {
 		// 两种「没有商品」：没挂商品 = 自定义金额充值（正常路径，保持原行为）；

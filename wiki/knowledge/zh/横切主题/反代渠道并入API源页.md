@@ -213,3 +213,7 @@ API 源页本身与反代渠道的合并逻辑未变。
 - 2026-12-12：新增「菜单设置」页，菜单分组与顺序改由 settings 表 admin_menu_layout 驱动（见「菜单自定义」卡）；API源入口与反代渠道合并逻辑均未变。
 
 - 2026-12-12：原写「`COL_N = 11`」，实际 `static/js/admin-sources.js:84` 为 `const COL_N = 12;`（此后表头又加过一列），已改。其余「表头 9 列 → 11 列」的描述对应本次加列时的状态，作为历史保留。核对 `admin-sources.js` 等源码。
+## 本轮变更（2026-12-13 邀请机制）
+
+`sidebar-data.js` 在「账户」分组新增一项 `{ href: '/user/invite.html', label: '邀请好友', icon: 'share' }`，
+并补了对应的 `share` 图标定义。菜单结构本身（分组顺序、渲染方式）未改。

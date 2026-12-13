@@ -22,6 +22,17 @@
     return;
   }
 
+  // 邀请链接进来时给一句确认：让用户知道「我是被谁邀请的、能拿到什么」。
+  // 邀请码无效也不提示错误——后端会静默按自然注册处理。
+  const inviteFromUrl = new URLSearchParams(location.search).get('invite') || '';
+  if (inviteFromUrl) {
+    const hint = document.getElementById('invite-hint');
+    if (hint) {
+      hint.style.display = '';
+      hint.innerHTML = '<div class="alert">你正在通过好友邀请链接注册，注册后自动生效。</div>';
+    }
+  }
+
   form.addEventListener('submit', async function (e) {
     e.preventDefault();
     errBox.innerHTML = '';
@@ -58,7 +69,8 @@
     try {
       await Api.call('/api/user?route=register', {
         method: 'POST',
-        body: { username, password },
+        // 邀请来源：注册页没有邀请码输入框，只认邀请链接里的 ?invite=
+        body: { username, password, password2, invite: new URLSearchParams(location.search).get('invite') || '' },
         csrf: true,
       }, true);
       window.location.href = '/user/login.html?registered=1';

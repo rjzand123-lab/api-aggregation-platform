@@ -160,3 +160,9 @@ IP 来源必须是 `clientIP(r)`（即 `app.ResolveClientIP`，不可伪造）�
 - 2026-12-11：本卡随「登录 IP + 请求 IP」需求新建。
 
 - 2026-12-12：核对 `internal/app/loginip.go`、`clientip.go`、`adminsession.go` 等源码。`RecordLoginIP` 单条 UPDATE 滚动两列、`SameIPSegment`(:87) IPv4 /24 与 IPv6 /64、`maskSuffix`(:118)、`adminAlive`(:31) 回查 `admins` 表 与卡内表述一致，未改动。
+## 本轮变更（2026-12-13 邀请机制）
+
+`userapi_part2.go` 的 `register` 分支由占位桩（返回 503「注册接口迁移中」）
+改为调用真实实现 `s.userRegister(w, r)`。注册沿用登录同一个 IP 限速桶
+（`throttleLocked/throttleFail/throttleClear`）与 `clientIP(r)` 口径，
+因此「登录 IP 与请求 IP」的判定链没有任何变化，只是多了一个消耗它的入口。

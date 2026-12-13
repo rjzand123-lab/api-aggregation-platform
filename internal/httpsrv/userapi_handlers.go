@@ -87,6 +87,9 @@ var userHandlers = map[string]userRoute{
 	"source_toggle": {h: (*Server).userSourceManage},
 	"source_delete": {h: (*Server).userSourceManage},
 
+	// 邀请中心：自己的邀请链接 + 邀请了多少人 + 累计返利（只读）
+	"invite": {h: userInviteHandler, ro: true},
+
 	// —— 工单与 API 暂停通知（2026-12-09）——
 	// 内容安全命中后只停 API、不封账号：用户仍可登录并在工单里申诉。
 	"tickets":           {h: userTicketsHandler, ro: true},
