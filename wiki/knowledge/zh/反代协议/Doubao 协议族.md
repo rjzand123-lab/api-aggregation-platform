@@ -74,9 +74,10 @@ source_files:
 
 ## 积分与倍率（2026-12-13 实测）
 
-- 积分：`POST /commerce/benefit_supply/credit/get_credit_num_optional_tasks`，body `{need_tasks:true}`，取 `data.credit_info.total_credit_num`。**没有 /alice 前缀**，与会员额度不是同一组上游。
-- 积分只有「当前总数」，没有总量/已用，故 Total/Consumed 留 nil（前端显示「—」）。
-- 会员额度 `/alice/commerce/sale/subscription/quota/summary/`，**product_line 必须是 `membership`**：实测只有它返回 `quota_remaining_amount` 与 `switch_data.show_consumption`，传 `doubao` 也能通但这两项缺失。无会员时上游仍回 200 且 `hasActiveSubscription=false`，属正常状态不是失败。`DoubaoFetchQuota` 已接入。
+- **额度优先于积分（2026-12-13 修正）**：用户网页上看到的余额是**额度**，不是积分。`RelayAccountCredits` 的 doubao 分支已改为额度为主显示、积分只在 >0 时作补充，避免「有额度却显示 0」的误判。
+- 额度 `POST /alice/commerce/sale/subscription/quota/summary/`，**product_line 必须是 `membership`**：只有它返回 `quota_remaining_amount`、`quota_blance_usage`（明细：套餐/赠送各自 total/used）与 `switch_data.show_consumption`，传 `doubao` 会缺这些。无会员时上游仍回 200 且 `hasActiveSubscription=false`，属正常状态不是失败。
+- 额度金额是**带千分位的字符串**（如 `"2,342"`），解析前必须去逗号，否则 ParseFloat 失败静默变 0。
+- 积分：`POST /commerce/benefit_supply/credit/get_credit_num_optional_tasks`，body `{need_tasks:true}`，取 `data.credit_info.total_credit_num`。**没有 /alice 前缀**，与额度不是同一组上游；实测账号普遍为 0。
 - Bot 额度 `/alice/bot/get_bot_create_quota` 实测能通，暂未接入。
 - 倍率：上游把价格倍率写在 `tag_list[].text` 文案里（`0.65x`、`限时优惠 0.01x`、`新上线 0.80x`），无独立数字字段。`doubaoTagMultiplier` 从文案解析；无数字的标签（「小额免费」）返回 nil，前端显示「—」，不编值。
 - 签到：`POST /alice/ug/campaign/landing/checkin`，body `{"scene":"pc_incentive_task_mvp_v3","biz_params":{},"AgwCommonParam":{}}`，返回 `checked_in/reward_amount=200/idempotent`。**2026-12-13 已接入并实测签到成功**（`reward_code:"quota_grant"`，奖励是额度不是积分）。

@@ -106,7 +106,12 @@ func doubaoParseQuotaBody(raw []byte) RelayCreditsResult {
 	var root struct {
 		Data struct {
 			QuotaRemaining string `json:"quota_remaining_amount"`
-			MemberInfo     struct {
+			BlanceUsage    []struct {
+				Title       string `json:"title"`
+				TotalAmount string `json:"total_amount"`
+				UsedAmount  string `json:"used_amount"`
+			} `json:"quota_blance_usage"`
+			MemberInfo struct {
 				HasActive bool `json:"hasActiveSubscription"`
 			} `json:"member_info"`
 			Subscription struct {
@@ -124,21 +129,33 @@ func doubaoParseQuotaBody(raw []byte) RelayCreditsResult {
 	if root.Code != 0 {
 		return RelayCreditsResult{Error: fmt.Sprintf("额度接口返回错误 %d：%s", root.Code, doubaoBriefCodeText(root.Code))}
 	}
-	var remain float64
-	if s := strings.TrimSpace(root.Data.QuotaRemaining); s != "" {
-		if f, err := strconv.ParseFloat(s, 64); err == nil {
-			remain = f
+	// 上游给的是带千分位的字符串（如 "2,342"），解析前先去掉逗号
+	parseAmount := func(s string) float64 {
+		s = strings.ReplaceAll(strings.TrimSpace(s), ",", "")
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			return 0
 		}
+		return f
+	}
+	remain := parseAmount(root.Data.QuotaRemaining)
+	// 明细：套餐 / 赠送 等分类的额度构成
+	var parts []string
+	for _, u := range root.Data.BlanceUsage {
+		total := parseAmount(u.TotalAmount)
+		if total <= 0 {
+			continue
+		}
+		parts = append(parts, u.Title+" "+doubaoCreditText(total))
+	}
+	msg := "剩余额度 " + doubaoCreditText(remain)
+	if len(parts) > 0 {
+		msg += "（" + strings.Join(parts, " + ") + "）"
 	}
 	if !root.Data.MemberInfo.HasActive {
-		return RelayCreditsResult{OK: true, Remain: remain, Message: "该账号没有生效中的会员，额度为 0"}
+		msg += "，无生效会员"
 	}
-	name := root.Data.Subscription.Display.ShortName
-	if name == "" {
-		name = root.Data.Subscription.Display.ProductName
-	}
-	return RelayCreditsResult{OK: true, Remain: remain,
-		Message: "会员额度剩余 " + strconv.FormatFloat(remain, 'f', -1, 64) + "（" + name + "）"}
+	return RelayCreditsResult{OK: true, Remain: remain, Message: msg}
 }
 const (
 	// DoubaoCheckinEndpoint 每日签到。scene=活动组（2026-12-13 实测：_v3 有效，_v2 也通）
