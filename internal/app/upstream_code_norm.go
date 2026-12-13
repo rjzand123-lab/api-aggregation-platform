@@ -29,6 +29,8 @@ var upstreamExactCodes = map[string]string{
 	"710022004": CodeUpstreamVerifying,
 	"710012001": CodeUpstreamAuth,
 	"710020202": CodeUpstreamParam,
+	// 10605 Qoder 排队（RESOURCE_LIMIT，见 upstream_queue.go）
+	"10605": CodeUpstreamQueue,
 }
 
 // upstreamCodeRules 子串归一的规则表（顺序即优先级）

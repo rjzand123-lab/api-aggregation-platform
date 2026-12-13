@@ -108,6 +108,18 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 		}
 	}
 
+	// 排队中（Qoder 10605 / RESOURCE_LIMIT）：上游明说「等 N 秒再来」。
+	//
+	// 必须排在 401/403 分支之前：这类响应的外层码是 403，走通用分支会被
+	// 判成「凭据失效」并锁源 30 分钟——而真实原因只是套餐容量排队，
+	// 30 秒后就能正常调用（request_logs 124499/124500 实测）。
+	if sig := UpstreamQueueSignal(at.Body, []byte(at.Error)); sig.Queued {
+		sec := QueueRetrySeconds(sig)
+		at.RetryAfter = sec
+		a.QueueCooldownMark(src, keyID, sec)
+		return at, outcomeFailed
+	}
+
 	// 限流码：按「分钟级」还是「日级」分流处理（2026-11-23 修复封号风险）
 	//
 	// 为什么必须分流：

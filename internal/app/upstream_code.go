@@ -48,6 +48,11 @@ const (
 	CodeUpstreamParam = "upstream_invalid_request"
 	CodeUpstreamTimeout   = "upstream_timeout"
 	CodeUpstreamVerifying = "upstream_verification_required"
+	// CodeUpstreamQueue 上游排队中（Qoder 10605 / RESOURCE_LIMIT）
+	//
+	// 语义是「请求没被执行，等 N 秒再来」，既不是凭据失效也不是额度耗尽：
+	// 冷却按上游给的秒数，对外 429 + Retry-After，客户端据此退避。
+	CodeUpstreamQueue = "upstream_queued"
 )
 
 // upstreamCodeFields 业务码可能出现的字段名（顺序即优先级）
@@ -68,14 +73,40 @@ func UpstreamCodeOf(body []byte) string {
 	if len(body) == 0 {
 		return ""
 	}
+	// 逐层还原被转义成字符串的 JSON：Qoder 这类上游把真实业务码
+	// 套在 2~3 层字符串信封里，不还原只能看到外层的 403。
+	text := unescapeJSONText(string(body))
 	var doc map[string]any
 	if json.Unmarshal(body, &doc) == nil {
 		if c := codeInObject(doc, 0); c != "" {
+			// 外层给的是 HTTP 状态码（403/429/5xx）→ 往里找真正的业务码。
+			// 只看外层会把「排队 10605」记成「403 凭据失效」。
+			if !isGatewayStatusCode(c) {
+				return c
+			}
+			if inner := upstreamCodeFromText(text); inner != "" && !isGatewayStatusCode(inner) {
+				return inner
+			}
 			return c
 		}
 	}
 	// 非 JSON（纯文本错误体）：按文本里的 code 字样兜底
-	return upstreamCodeFromText(string(body))
+	return upstreamCodeFromText(text)
+}
+
+// gatewayStatusCodes 这些码是 HTTP 层的状态回显，不是上游业务码
+//
+// 出现在 {"code":"403"} 这种位置时只说明「网关拒绝了」，真正原因在更里层。
+var gatewayStatusCodes = map[string]bool{
+	"400": true, "401": true, "402": true, "403": true, "404": true,
+	"405": true, "408": true, "409": true, "413": true, "415": true,
+	"422": true, "429": true, "500": true, "501": true, "502": true,
+	"503": true, "504": true,
+}
+
+// isGatewayStatusCode 该码是否是 HTTP 状态回显
+func isGatewayStatusCode(code string) bool {
+	return gatewayStatusCodes[strings.TrimSpace(code)]
 }
 
 // codeInObject 递归找业务码（最多下探 3 层，防御异常深嵌）
@@ -119,14 +150,27 @@ func upstreamCodeFromText(text string) string {
 	if strings.TrimSpace(text) == "" {
 		return ""
 	}
+	// 先找非网关状态码的业务码（10605 / 4026 …），全都只是状态回显时
+	// 才退回第一个匹配——否则 "Qoder 上游 403：{...10605...}" 永远取到 403。
+	fallback := ""
 	for _, re := range upstreamCodeTextRes {
-		if m := re.FindStringSubmatch(text); len(m) == 2 {
-			if c := codeScalar(m[1]); c != "" {
+		for _, m := range re.FindAllStringSubmatch(text, 8) {
+			if len(m) != 2 {
+				continue
+			}
+			c := codeScalar(m[1])
+			if c == "" {
+				continue
+			}
+			if !isGatewayStatusCode(c) {
 				return c
+			}
+			if fallback == "" {
+				fallback = c
 			}
 		}
 	}
-	return ""
+	return fallback
 }
 
 // codeScalar 把「码字段」的值转成字符串，并过滤掉表示成功的值

@@ -32,6 +32,18 @@ func (a *App) cooldownOnFailure(src map[string]any, fail *AttemptResult) {
 		if sec, all := a.sourceEarliestRecovery(src); all {
 			a.SourceCooldownMark(srcID, sec, "额度耗尽")
 		}
+	case UpstreamQueueSignal(fail.Body, []byte(fail.Error)).Queued:
+		// 排队是账号级短时事实：单账号排队只冷却该账号（已在 classifyFailure
+		// 里按上游秒数写好），不锁源、更不能判「凭据失效」。
+		// 只有全源账号都在冷却时才短暂锁源，且锁到最早恢复时刻。
+		if sec, all := a.sourceEarliestRecovery(src); all {
+			if sec > queueMaxWait {
+				sec = queueMaxWait
+			}
+			a.SourceCooldownMark(srcID, sec, "上游排队")
+		} else {
+			log.Printf("源%d 单账号排队，仅冷却该账号，不锁整源", srcID)
+		}
 	case fail.HTTP == 401 || fail.HTTP == 403:
 		// 同样 403，性质可能完全不同，冷却时长要区分：
 		//

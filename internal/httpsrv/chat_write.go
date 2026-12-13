@@ -28,10 +28,18 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 	if code < 400 {
 		code = 502
 	}
+	// 上游排队：改判 429 + Retry-After，别让客户端把「等 30 秒」当成
+	// 403（不重试）或 502（立刻重试，把排队的上游再打一遍）。
+	queueSec := queueRetryAfter(at, "")
+	if queueSec > 0 {
+		code = 429
+		w.Header().Set("Retry-After", app.Itoa(queueSec))
+	}
 	// 全密钥不可用/限流：必须带 Retry-After，客户端 SDK 据此退避。
 	// 此前只有「选源阶段就失败」的路径设了这个头，走到 failover 失败返回
 	// 的 429 没有头，SDK 会立刻重试 → 把已经限流的上游再打一遍。
-	if code == 429 {
+	// 排队分支已按上游给的秒数设过头，这里不能再用 60 秒把它盖掉。
+	if code == 429 && queueSec <= 0 {
 		retry := at.RetryAfter
 		if retry < 1 {
 			retry = 60
@@ -49,6 +57,13 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 
 	logMsg := failureLogMessage(at, code)
 	clientMsg := failureClientMessage(at, model)
+	if queueSec > 0 {
+		// 排队文案用登记表里那条「按 Retry-After 退避」的指引，
+		// 而不是「上游返回异常，请稍后重试」——后者等于没说等多久。
+		if hint := errDocHint(app.CodeUpstreamQueue); hint != "" {
+			clientMsg = "模型 " + model + " " + hint
+		}
+	}
 
 	// 模块 E：响应状态（失败路径）
 	s.applyResponseState(bag, at, stream, r, false, app.Usage{}, "", nil)
@@ -60,7 +75,11 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 	// 上游回 429 时若仍写 upstream_error，SDK 会认为「不是限流」而立刻重试，
 	// 把已经限流的上游再打一遍。这里优先用上游归一码（最精确），
 	// 取不到时按状态码派生（见 errcodes.go 的 upstreamFailType）。
-	writeClientError(w, code, clientMsg, upstreamFailType(code, at.UpstreamCodeNorm))
+	typ := upstreamFailType(code, at.UpstreamCodeNorm)
+	if queueSec > 0 {
+		typ = app.CodeUpstreamQueue
+	}
+	writeClientError(w, code, clientMsg, typ)
 }
 
 // chatWriteStream 流式输出路径

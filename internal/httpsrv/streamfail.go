@@ -125,6 +125,13 @@ func (s *Server) chatStreamFailure(w http.ResponseWriter, r *http.Request, res *
 	if normCode == "" {
 		normCode = at.UpstreamCodeNorm
 	}
+	// 上游排队：改判 429 + Retry-After。外层 403 会让客户端当成鉴权失败
+	// 直接放弃，而真实情况只是等 30 秒（Qoder 10605 / RESOURCE_LIMIT）。
+	if queueSec := queueRetryAfter(at, reason); queueSec > 0 {
+		code = 429
+		normCode = app.CodeUpstreamQueue
+		w.Header().Set("Retry-After", app.Itoa(queueSec))
+	}
 	typ := upstreamFailType(code, normCode)
 	// 文案优先用登记表里那条「怎么做」：上游在流内报业务码时
 	// （Trae 4026 上下文超限 / 4008 额度用尽），只说「请稍后重试」
@@ -158,6 +165,7 @@ func (s *Server) chatStreamFailure(w http.ResponseWriter, r *http.Request, res *
 	// 账号从未被冷却，会话又固定绑在它上面 → 同一段对话连续撞同一把空账号。
 	// 判据与冷却时长复用 app 侧同一份实现，这里只负责在失败收尾时调用。
 	s.markQuotaCooldownFromFailure(res, reason)
+	s.markQueueCooldownFromFailure(res, reason)
 
 	// 失败日志：错误文案用上游原文（含业务码），落库供管理员排查
 	logMsg := reason

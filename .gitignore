@@ -138,6 +138,11 @@
 # 上游无响应超时（2026-12-09）：必须同时钉住「流式开门前 30s 失败换号」
 # 与「开门后的长回答/非流式不受 30s 限制」，否则容易把慢回答误杀或再次干等 180s。
 !internal/app/upstream_header_timeout_test.go
+# 上游排队（2026-12-13）：Qoder 10605 的外层码是 403，取码一旦退回外层就会被
+# 判成「凭据失效」锁源 30 分钟，而真实语义只是等 30 秒。用例钉住三件事：
+# 三层字符串信封里必须取到 10605、文案形式（「Qoder 上游 403：{…}」）同样取得到、
+# 非排队文本（4026/4008/上下文超限）一条都不能误判。
+!internal/app/upstream_queue_test.go
 !internal/app/failover_timeout_test.go
 !internal/app/trae_speed_test.go
 

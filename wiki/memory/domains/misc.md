@@ -495,3 +495,11 @@
 - **文件**：internal/app/productdeliver_level.go
 - **文件**：internal/app/usergrant/peak_cap.go
 - **更新**：2026-12-11
+
+## Qoder 10605 是排队不是凭据失效
+- **结论**：Qoder 的 dfmodel 在套餐容量紧张时回 HTTP 200 + 流内 statusCodeValue 403，正文套两层字符串 JSON 里写 code=10605/subCode=RESOURCE_LIMIT/isQueued=true/retryAfterSeconds=30。外层 403 只是网关状态回显，真实语义是「本次没执行、等 N 秒再来」，必须按排队处理（冷却该账号 N 秒 + 对外 429 + Retry-After + error.type=upstream_queued），不能判凭据失效锁源 30 分钟。
+- **依据**：request_logs 124499/124500 真实原文；改前只取到外层 403 → 归一为空 → 对外 502 且不冷却/不换号。
+- **文件**：internal/app/upstream_queue.go
+- **文件**：internal/app/upstream_code.go
+- **文件**：internal/httpsrv/queuefail.go
+- **更新**：2026-12-13

@@ -39,6 +39,16 @@ func anthropicFail(w http.ResponseWriter, res *app.FailoverResult, model string,
 			msg = at.ClientMessage
 		}
 	}
+	// 上游排队：外层 403 会被 Anthropic SDK 当成鉴权失败（不重试），
+	// 而真实语义是「等 N 秒再来」，改判 429 并带上退避秒数。
+	if queueSec := queueRetryAfter(at, ""); queueSec > 0 {
+		code = 429
+		norm = app.CodeUpstreamQueue
+		w.Header().Set("Retry-After", app.Itoa(queueSec))
+		if hint := errDocHint(app.CodeUpstreamQueue); hint != "" {
+			msg = "模型 " + model + " " + hint
+		}
+	}
 	// 429 必须带 Retry-After：缺了它 Anthropic SDK 会立刻重试（同 chat 端点）
 	if code == 429 {
 		retry := 60
@@ -135,12 +145,22 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 		return false
 	}
 	code := streamFailCode(at)
+	reason := streamFailReason(out)
 	// 额度耗尽回写账号冷却（2026-12-10）：与 chat 端点同口径，见
 	// quota_fail_mark.go 的文件头说明。
-	s.markQuotaCooldownFromFailure(res, streamFailReason(out))
+	s.markQuotaCooldownFromFailure(res, reason)
+	s.markQueueCooldownFromFailure(res, reason)
+	// 上游排队：改判 429 + Retry-After（见 queuefail.go）。
+	norm := at.UpstreamCodeNorm
+	queueSec := queueRetryAfter(at, reason)
+	if queueSec > 0 {
+		code = 429
+		norm = app.CodeUpstreamQueue
+		w.Header().Set("Retry-After", app.Itoa(queueSec))
+	}
 	// 同上：头没发出去时给真实错误码 + JSON 信封，已发头才退回流内错误事件。
 	writeStreamFailResult(w, out, false, true,
-		streamErrorMessage(streamFailReason(out), code),
-		upstreamFailType(code, at.UpstreamCodeNorm), code)
+		streamErrorMessage(reason, code),
+		upstreamFailType(code, norm), code)
 	return true
 }
