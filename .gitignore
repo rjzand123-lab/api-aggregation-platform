@@ -289,3 +289,16 @@ Deepseek-AI破甲12.8更新.zip
 
 # 根目录编译产物（go build ./cmd/aiapigo 默认输出在这里）
 /aiapigo
+# —— 白名单：谷价版三版体系（2026-12-13）——
+# 三处判据只要有一处漏掉谷价版，行为都会静默错：谷价商品按全峰基准算额度
+# （同价少给一半）、或后台发了谷价包却按高峰版放开峰时（成本翻倍）。
+# 这三份钉住的是「版本 → 额度」「版本 → 峰时约束」「补全幂等」。
+!internal/app/migrate_valley_products_test.go
+!internal/app/grant_version_peak_test.go
+# 这条会真实写 products 表，因此测试前快照、只删自己新增的那批；
+# 漏了收尾就会往正式货架插 24 个商品（本轮已经发生过一次）。
+!internal/app/migrate_valley_products_db_test.go
+# 定价一致性：商品额度必须等于「售价 ÷ (版本基准 × 档位倍率) × 计费系数」。
+# 它此前漏判谷价版，谷价商品上架后 24 行全被误报偏差 100%——漏判方向是
+# 「把对的商品报成错的」，会诱人去改商品，正是最该钉住的。
+!internal/app/planpricing_consistency_test.go
