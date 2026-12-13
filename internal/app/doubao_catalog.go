@@ -10,6 +10,8 @@ type DoubaoCatalogItem struct {
 	Name          string `json:"name"`
 	TaskMode      bool   `json:"task_mode"`      // 工作任务模式（走会员付费额度）
 	DefaultEffort int    `json:"default_effort"` // 上游菜单里该模型的默认档位
+	// Multiplier 上游菜单里的价格倍率（tag_list 的 "0.65x"）；nil = 上游未声明
+	Multiplier *float64 `json:"multiplier,omitempty"`
 	Note          string `json:"note,omitempty"`
 }
 

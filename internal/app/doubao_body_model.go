@@ -68,6 +68,19 @@ func doubaoReasoningWire(v any, def int) int {
 	return 5 // 未知模型回落「高」
 }
 
+// doubaoThinkOff 客户端是否要求关闭思考
+//
+// 上游用 need_deep_think=0 表达关闭；网关的关闭口径复用 effortFromString
+// （none/off/disabled/false/0 都算），避免两处判定不一致。
+func doubaoThinkOff(v any) bool {
+	s, ok := v.(string)
+	if !ok {
+		return false
+	}
+	e, known := effortFromString(s)
+	return known && e == EffortNone
+}
+
 // doubaoReasoningName wire 数值 → 档位名（model_extra_params 用，仅 Lite 模型）
 func doubaoReasoningName(n int) string {
 	switch n {

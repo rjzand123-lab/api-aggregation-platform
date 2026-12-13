@@ -58,6 +58,13 @@ func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCredit
 	case "qoder":
 		// 额度是「主额度 + 加油包」的合并账，见 qoder_account.go
 		return a.QoderFetchCredits(plain, keyID)
+	case "doubao":
+		// 豆包积分走 /commerce/benefit_supply/credit 那组（注意没有 /alice 前缀）
+		cred := DoubaoParseCredential(plain)
+		if cred == nil {
+			return RelayCreditsResult{Error: "豆包凭据不可用，请先填写 Cookie"}
+		}
+		return a.DoubaoFetchCredits(cred)
 	}
 	return RelayCreditsResult{Error: "该渠道暂不支持积分查询"}
 }
@@ -82,13 +89,8 @@ func (a *App) RelayAccountCheckin(protocol, plain string, keyID int) RelayChecki
 		if !r.OK {
 			return RelayCheckinResult{State: "failed", Message: r.Message}
 		}
-		// 注意：TraeCheckin 内部**已经**做过 PHP 映射
-		// （claimed→claimed / already-claimed→already / disabled→unsupported），
-		// 这里直接透传即可。
-		//
-		// 早期这里又映射了一遍，而第二遍的 case 写的是 "already-claimed"/"disabled"，
-		// 永远匹配不上第一遍产出的 "already"/"unsupported"，于是全部落进
-		// default→"failed"——表现就是「明明今天已签到，列表却显示签到失败」。
+		// TraeCheckin 内部已做过 PHP 映射，这里直接透传；再映射一遍会让
+		// 已签到的账号被判成「签到失败」（历史 bug）。
 		return RelayCheckinResult{State: r.Status, Message: r.Message}
 	case "workbuddy":
 		cred := WorkBuddyParseCredential(plain)

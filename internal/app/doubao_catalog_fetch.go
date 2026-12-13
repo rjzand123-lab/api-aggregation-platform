@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -102,6 +103,7 @@ func doubaoParseCatalog(raw []byte) ([]DoubaoCatalogItem, error) {
 				Name:          strings.TrimSpace(strOf(it, "name")),
 				TaskMode:      intOf(it, "agent_mode") == DoubaoAgentModeTask,
 				DefaultEffort: effort,
+				Multiplier:    doubaoTagMultiplier(it["tag_list"]),
 			})
 		}
 	}
@@ -134,4 +136,43 @@ func doubaoBriefCodeText(code int) string {
 		return "请求参数不被接受（或会话失效）"
 	}
 	return "未知错误"
+}
+// doubaoTagMultiplier 从 tag_list 里取价格倍率
+//
+// 上游把倍率放在标签文案里（"0.65x"、"限时优惠 0.01x"、"新上线 0.80x"），
+// 没有独立数字字段。取不到就返回 nil（前端显示「—」），绝不编一个值。
+func doubaoTagMultiplier(v any) *float64 {
+	list, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	for _, raw := range list {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if f, ok := parseDoubaoMultiplier(strOf(m, "text")); ok {
+			return &f
+		}
+	}
+	return nil
+}
+
+// parseDoubaoMultiplier 从标签文案里解析 "0.65x" 这类倍率
+//
+// 只认「数字+x」结尾的形态；"小额免费"这类没有数字的返回 false。
+func parseDoubaoMultiplier(text string) (float64, bool) {
+	text = strings.TrimSpace(text)
+	if text == "" || !strings.HasSuffix(text, "x") {
+		return 0, false
+	}
+	body := strings.TrimSpace(strings.TrimSuffix(text, "x"))
+	if i := strings.LastIndexAny(body, " \t"); i >= 0 {
+		body = body[i+1:]
+	}
+	f, err := strconv.ParseFloat(body, 64)
+	if err != nil || f < 0 {
+		return 0, false
+	}
+	return f, true
 }

@@ -8,8 +8,10 @@ package app
 // doubaoBuildBody 组装完整请求体
 func doubaoBuildBody(model, prompt string, body map[string]any) map[string]any {
 	task := doubaoIsTaskModel(model)
-	// 未显式指定档位时用该模型的默认档（「自动」=8），不是无脑 5
+	// 未显式指定档位时用该模型的默认档，不是无脑 5
 	effort := doubaoReasoningWire(body["reasoning_effort"], DoubaoDefaultEffort(model))
+	// 关闭思考：上游用 need_deep_think=0 表达（实测 2026-12-13：0/2 都不产生思考块）
+	off := doubaoThinkOff(body["reasoning_effort"])
 
 	agentMode := DoubaoAgentModeChat
 	modeID := DoubaoModeIDChat
@@ -19,6 +21,9 @@ func doubaoBuildBody(model, prompt string, body map[string]any) map[string]any {
 		modeID = DoubaoModeIDTask
 		// 任务模型沿用抓包到的真实形态 10001，不是 3
 		deepThink = DoubaoDeepThinkTask
+	}
+	if off {
+		deepThink = DoubaoDeepThinkOff
 	}
 
 	now := nowMs()
