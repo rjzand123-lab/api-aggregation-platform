@@ -21,6 +21,9 @@ source_files:
 
 日志说成功、库里没变化，是这类 bug 最典型的迷惑形态。
 
+> 本卡所引 `relaycron.go` 现含 `relayAccountProtocols` 清单（trae/workbuddy/qoder/doubao），
+> 积分/签到能力以它为准；不支持协议的账号不会进入调度刷新。
+
 ## 两个叠加的缺陷
 
 ### 1. nil 指针被拼成字面量 `'<nil>'`

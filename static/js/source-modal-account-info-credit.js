@@ -1,17 +1,7 @@
 /* ============================================================
-   API聚合网站 · 反代凭据行「积分文案」
-   ------------------------------------------------------------
-   本文件从 source-modal-account-info.js 拆出，原文件超 200 行硬上限。
-   拆法（片段模块 + 主模块编排）：本文件只放「积分数字 → 人话」的纯函数，
-   不碰 DOM 事件、不发请求。
-
-   职责：
-     creditText()   行内一行紧凑文案（剩余 / 总额）
-     creditTitle()  悬停提示里的套餐明细（不占版面）
-     num()          数字收敛（3901.850000 → 3901.85）
-     readCredit()   读出后端下发的积分 JSON 缓存
-     defaultCreditRoute() 按协议推导积分路由
-   依赖：无（纯函数）；由 sync / fetch 模块调用。
+   反代凭据行「积分文案」：纯函数，不发请求。
+   creditText/creditTitle/num/readCredit/defaultCreditRoute，
+   由 sync / fetch 模块调用。
    ============================================================ */
 'use strict';
 
@@ -64,14 +54,10 @@ const SourceAccountInfoCredit = (() => {
     try { row.__credit = JSON.parse(raw); } catch (e) { row.__credit = null; }
   }
 
-  /**
-   * 按协议推导积分路由（与 source-modal-account-bulk.js 的 SUPPORTED 同口径）
-   *
-   * 服务端 relay_credits_refresh 内部按协议分发，所以支持账号视图的协议
-   * 统一走这一条；不支持的协议返回空串（按钮隐藏 + 点击给明确提示）。
-   */
+  /** 按协议推导积分路由（与 bulk 的 SUPPORTED 同口径）：统一走
+   *  relay_credits_refresh，不支持的协议返回空串。 */
   function defaultCreditRoute(proto) {
-    const SUPPORTED = ['trae', 'workbuddy', 'qoder'];
+    const SUPPORTED = ['trae', 'workbuddy', 'qoder', 'doubao'];
     return SUPPORTED.indexOf(String(proto || '').trim()) !== -1 ? 'relay_credits_refresh' : '';
   }
 

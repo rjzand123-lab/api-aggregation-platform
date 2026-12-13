@@ -1,20 +1,6 @@
-// 反代账号定时任务（对应 PHP common/relay-cron.php relay_cron_run）。
-//
-// 职责：刷新积分缓存 + 到点自动签到。由 Scheduler 每分钟调用。
-//
-// 参数与 PHP 完全一致：
-//
-//	RELAY_CREDITS_TTL     = 1800（积分缓存 30 分钟）
-//	RELAY_CREDITS_PER_RUN = 2（每轮最多刷新 2 个账号，避免吃光上游预算）
-//	RELAY_CHECKIN_PER_RUN = 3（每轮最多执行 3 次签到）
-//
-// 关键设计（来自 PHP 注释，都是踩过坑的）：
-//   - 同一账号可能配多把密钥（主/备），**账号维度只处理一次**，
-//     否则同一行状态被重复刷新、还把单轮预算吃光导致别的账号轮不到。
-//   - 首次发现账号（状态行为空）默认开启全天随机签到，与"一般就是全天
-//     随机某个时间签到"的预期一致；不需要可在列表里关掉。
-//   - 签到已了结 → 排到下一个自然日窗口；失败 → 今天窗口内 30 分钟后重试，
-//     避免失败后每 30 分钟无限重试。
+// 反代账号定时任务：刷新积分缓存 + 到点自动签到（由 Scheduler 每分钟调用）。
+// 参数与预算（RELAY_CREDITS_TTL/PER_RUN/CHECKIN_PER_RUN）与 PHP 侧一致；
+// 账号维度只处理一次，签到排下一个自然日、失败 30 分钟后重试，详见提交说明。
 package app
 
 import (
@@ -70,7 +56,7 @@ type RelayAccountInfo struct {
 // 单一来源：cron 的选源 SQL、签到/积分刷新、HTTP 层的账号校验与前端按钮显隐
 // 都以它为准。加一个协议只改这里，避免「某处支持某处不支持」的漂移
 // （此前 relaycron 的 SQL 写死 trae/workbuddy，qoder 即使实现了也永远轮不到）。
-var relayAccountProtocols = []string{"trae", "workbuddy", "qoder"}
+var relayAccountProtocols = []string{"trae", "workbuddy", "qoder", "doubao"}
 
 // relayAccountProtocolSQL 供 SQL IN (...) 使用的协议清单字面量
 //
@@ -110,12 +96,8 @@ type RelayCreditsResult struct {
 	Total    *float64
 	Consumed *float64
 	Ratio    *float64
-	// Packages 套餐/资源包明细（WorkBuddy 等按套餐记账的渠道才有）。
-	//
-	// 为什么必须有：这些渠道的「余额」是多个套餐各自的剩余额合计，只回一个
-	// 总数时管理员看不出「还剩多少、哪个套餐先到期」。早期这里不往下传，
-	// 于是编辑弹窗的「查积分」只显示一个数字，看起来像没查到套餐。
-	// 每条形如 {name, capacity, remain, used, end_time}。
+	// Packages 套餐/资源包明细（按套餐记账的渠道才有），形如
+	// {name, capacity, remain, used, end_time}——只有一个总数时看不出套餐明细。
 	Packages []map[string]any
 	Error    string
 	Message  string
