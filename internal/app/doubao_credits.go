@@ -140,3 +140,55 @@ func doubaoParseQuotaBody(raw []byte) RelayCreditsResult {
 	return RelayCreditsResult{OK: true, Remain: remain,
 		Message: "会员额度剩余 " + strconv.FormatFloat(remain, 'f', -1, 64) + "（" + name + "）"}
 }
+const (
+	// DoubaoCheckinEndpoint 每日签到。scene=活动组（2026-12-13 实测：_v3 有效，_v2 也通）
+	DoubaoCheckinEndpoint = "https://www.doubao.com/alice/ug/campaign/landing/checkin"
+	// DoubaoCampaignV3 探索豆包领权益活动组（跟随上游默认值 um）
+	DoubaoCampaignV3 = "pc_incentive_task_mvp_v3"
+)
+
+// DoubaoCheckin 每日签到（领 200 额度）
+//
+// 实测返回 checked_in+reward_amount=200。idempotent=true 表示当天已签，
+// 属于正常状态，state=already。注意奖励类型是额度（quota_grant），
+// 不是积分 credit——积分接口在签到后不变是预期。
+func (a *App) DoubaoCheckin(cred *DoubaoCredential) RelayCheckinResult {
+	if cred == nil {
+		return RelayCheckinResult{State: "failed", Message: "豆包凭据不可用，请先填写 Cookie"}
+	}
+	url := doubaoBuildQueryURL(DoubaoCheckinEndpoint, cred)
+	body := []byte(`{"scene":"` + DoubaoCampaignV3 + `","biz_params":{},"AgwCommonParam":{}}`)
+	res := a.probeHTTP("POST", url, doubaoHeaders(cred), body, doubaoCreditTimeout)
+	if res.Err != nil {
+		return RelayCheckinResult{State: "failed", Message: "签到接口连不上：" + res.Err.Error()}
+	}
+	if res.HTTP != 200 {
+		return RelayCheckinResult{State: "failed", Message: fmt.Sprintf("签到接口 HTTP %d", res.HTTP)}
+	}
+	return doubaoParseCheckinBody(res.Body)
+}
+
+// doubaoParseCheckinBody 解析签到响应
+func doubaoParseCheckinBody(raw []byte) RelayCheckinResult {
+	var root struct {
+		Data struct {
+			CheckedIn  bool    `json:"checked_in"`
+			IDempotent bool    `json:"idempotent"`
+			RewardNum  float64 `json:"reward_amount"`
+		} `json:"data"`
+		Code int `json:"code"`
+	}
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return RelayCheckinResult{State: "failed", Message: "签到接口返回的不是 JSON"}
+	}
+	if root.Code != 0 {
+		return RelayCheckinResult{State: "failed", Message: fmt.Sprintf("签到失败：%s", doubaoBriefCodeText(root.Code))}
+	}
+	if root.Data.IDempotent {
+		return RelayCheckinResult{State: "already", Message: "今天已签到过"}
+	}
+	if !root.Data.CheckedIn {
+		return RelayCheckinResult{State: "failed", Message: "签到返回未成功（checked_in=false）"}
+	}
+	return RelayCheckinResult{State: "claimed", Message: fmt.Sprintf("签到成功，领取 %s 额度", doubaoCreditText(root.Data.RewardNum))}
+}

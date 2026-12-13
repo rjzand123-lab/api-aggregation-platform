@@ -122,6 +122,12 @@ func doubaoBuildQueryURL(endpoint string, cred *DoubaoCredential) string {
 	for k, v := range doubaoClientParams {
 		q.Set(k, v)
 	}
+	// 设备级参数按凭据现算：写死会让活动类接口按「别人的设备」隔离
+	for k, v := range doubaoDeviceParams(cred) {
+		if strings.TrimSpace(v) != "" {
+			q.Set(k, v)
+		}
+	}
 	if cred != nil {
 		for k, v := range cred.Query {
 			if strings.TrimSpace(v) != "" {

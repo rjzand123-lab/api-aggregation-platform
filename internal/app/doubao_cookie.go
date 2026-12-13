@@ -4,41 +4,99 @@
 // 哪些项缺了算不可用」直接决定请求能不能发出去。
 package app
 
-import "strings"
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"strings"
+)
 
-// doubaoCoreCookies 缺一即判「会话不可用」的 4 个 cookie
-//
-// 其余辅助项（sid_guard/ttwid/odin_tt/passport_csrf_token/s_v_web_id）
-// 缺失不阻断：它们属于反爬与过期类，被拦截掉不影响会话本身可用。
+// doubaoCoreCookies 缺一即判「会话不可用」的 4 个 cookie；其余辅助项
+// （sid_guard/ttwid/odin_tt 等反爬类）缺失不阻断会话本身可用。
 var doubaoCoreCookies = []string{"sessionid", "sessionid_ss", "sid_tt", "uid_tt"}
 
 // doubaoClientParams 固化身份参数（网页指纹缺失时的兜底）
 //
-// 这些是桌面端网页请求的真实取值。凭据里带了 query 指纹时以指纹为准
-// （见 DoubaoParseCredential），这里只保证「没有指纹也能发出去」。
+// 设备级参数（device_id/tea_uuid/web_id）不写在这里：写死会让活动类接口
+// 按「别人的设备」隔离（2026-12-13 实测），由 doubaoDeviceParams 按凭据现算。
 var doubaoClientParams = map[string]string{
-	"aid":                    "582478",
-	"real_aid":               "582478",
+	"aid":                    "497858",
+	"real_aid":               "497858",
 	"version_code":           "20800",
-	"pc_version":             "2.31.4",
-	"device_id":              "2697515174213273",
-	"tea_uuid":               "2697515174213273",
-	"web_id":                 "7677868049198630415",
-	"fp":                     "verify_2697515174213273",
-	"chromium_version":       "147.0.7727.149",
-	"runtime_version":        "3.39.0",
-	"channel":                "win",
+	"pc_version":             "2.38.18",
+	"doubao_pc_version":      "5.76.78",
+	"runtime_version":        "5.76.78",
+	"runtime":                "web",
 	"language":               "zh",
-	"region":                 "CN",
-	"sys_region":             "CN",
-	"tz_name":                "Asia/Shanghai",
 	"pkg_type":               "release_version",
-	"client_platform":        "pc_client",
 	"device_platform":        "web",
-	"doubao_device_platform": "desktop",
+	"doubao_device_platform": "web",
 	"web_platform":           "desktop",
 	"samantha_web":           "1",
 	"use-olympus-account":    "1",
+}
+
+// doubaoDeviceParams 设备级参数：必须与凭据同源不能跨账号复用。
+//
+// 写死的 device_id 会让活动类接口全挂（2026-12-13 实测）；真实网页的
+// device_id 就是 LARK JWT 的 web_device_id，按凭据现算，缺了再派生。
+func doubaoDeviceParams(cred *DoubaoCredential) map[string]string {
+	if cred == nil {
+		return map[string]string{}
+	}
+	dev := doubaoDeviceID(cred)
+	return map[string]string{
+		"device_id": dev,
+		"tea_uuid":  dev,
+		"web_id":    dev,
+	}
+}
+
+// doubaoDeviceID 设备号：先取 LARK JWT 的 web_device_id，再按 uid_tt 派生
+func doubaoDeviceID(cred *DoubaoCredential) string {
+	if cred != nil {
+		if id := larkWebDeviceID(doubaoCookiePairs(cred.Cookie)["LARK_SUITE_ACCESS_TOKEN"]); id != "" {
+			return id
+		}
+	}
+	return doubaoDerivedID(doubaoCookiePairs(cred.Cookie)["uid_tt"])
+}
+
+// larkWebDeviceID 从 LARK 访问令牌的 JWT payload 里取 web_device_id
+//
+// 真实网页把 device_id / tea_uuid / web_id 都填成这个值（抓包 2026-12-13）。
+// JWT 是 JWS 三段式，payload 段的 base64url 解出来就是 JSON。
+func larkWebDeviceID(token string) string {
+	parts := strings.Split(token, ".")
+	if len(parts) < 2 {
+		return ""
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var m struct {
+		SessionExtra struct {
+			WebDeviceID string `json:"web_device_id"`
+		} `json:"session_extra"`
+	}
+	if err := json.Unmarshal(payload, &m); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(m.SessionExtra.WebDeviceID)
+}
+
+// doubaoDerivedID 按账号派生稳定设备号（16 位数字，与上游形态一致）
+func doubaoDerivedID(seed string) string {
+	if seed == "" {
+		seed = "doubao"
+	}
+	sum := sha256.Sum256([]byte("doubao-device\x00" + seed))
+	var b strings.Builder
+	for i := 0; i < 16; i++ {
+		b.WriteByte(byte('0' + sum[i]%10))
+	}
+	return b.String()
 }
 
 // doubaoCookieOK cookie 串是否含全部必需项

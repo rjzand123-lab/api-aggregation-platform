@@ -79,7 +79,8 @@ source_files:
 - 会员额度 `/alice/commerce/sale/subscription/quota/summary/`，**product_line 必须是 `membership`**：实测只有它返回 `quota_remaining_amount` 与 `switch_data.show_consumption`，传 `doubao` 也能通但这两项缺失。无会员时上游仍回 200 且 `hasActiveSubscription=false`，属正常状态不是失败。`DoubaoFetchQuota` 已接入。
 - Bot 额度 `/alice/bot/get_bot_create_quota` 实测能通，暂未接入。
 - 倍率：上游把价格倍率写在 `tag_list[].text` 文案里（`0.65x`、`限时优惠 0.01x`、`新上线 0.80x`），无独立数字字段。`doubaoTagMultiplier` 从文案解析；无数字的标签（「小额免费」）返回 nil，前端显示「—」，不编值。
-- 签到：`/alice/ug/campaign/landing/checkin` 接口存在（缺 biz_params 对象会明确报 400 类型错），但 `scene` 必须是 `campaign_group_code`，该值只能从 `/alice/ug/campaign/list/` 取；而 list 接口实测对所有候选 group_code 都回 `code:2 campaign not found`，空串回 `code:1 invalid param`。**真实 group_code 仍未确定，签到未接入。**
+- 签到：`POST /alice/ug/campaign/landing/checkin`，body `{"scene":"pc_incentive_task_mvp_v3","biz_params":{},"AgwCommonParam":{}}`，返回 `checked_in/reward_amount=200/idempotent`。**2026-12-13 已接入并实测签到成功**（`reward_code:"quota_grant"`，奖励是额度不是积分）。
+- **设备号陷阱（2026-12-13 实测，最容易踩）**：URL 参数 `device_id/tea_uuid/web_id` 不能写死，必须取 LARK JWT（`LARK_SUITE_ACCESS_TOKEN`）里 `session_extra.web_device_id`。写死成别人设备号会让活动类接口（v3/detail、checkin）一律返回 `campaign not found`，而对话接口不校验——所以只在签到/活动时暴露，极具迷惑性。
 
 ## 关联
 
@@ -89,6 +90,7 @@ source_files:
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
 
+- 2026-12-13（第三批）：**签到打通**。根因是写死的设备号导致活动接口按「别人的设备」隔离；改为从 LARK JWT 现算设备号后签到成功（200 额度）。`AgwCommonParam` 传 `{}` 即可。
 - 2026-12-13（第二批）：补「关闭思考」`need_deep_think=0`、积分查询、倍率解析三件，均已实测。签到因缺 scene/AgwCommonParam 未接入。
 - 2026-12-13：`doubao_catalog.go` 补 18 个模型（新增 GLM 5.4 / MiMo V2.6 Pro·Flash / Qwen 4 Max / Qwen 3.8 Max·Flash）、`3` 改名「专家」；`doubao_body_model.go` + `doubao_body_option.go` 支持档位 8（自动）并按模型默认档回落。结论已按代码复核。
 - 2026-12-07：`internal/app/doubao_pipe.go` —— 订正注释/接入新实现；本卡结论已按代码复核。

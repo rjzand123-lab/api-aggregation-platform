@@ -112,6 +112,13 @@ func (a *App) RelayAccountCheckin(protocol, plain string, keyID int) RelayChecki
 	case "qoder":
 		// 每日活动「领取」是真发送 POST claim，语义与 trae/workbuddy 同类
 		return a.QoderClaimCampaign(plain, keyID)
+	case "doubao":
+		// 豆包每日签到领 200 额度（scene=pc_incentive_task_mvp_v3）
+		cred := DoubaoParseCredential(plain)
+		if cred == nil {
+			return RelayCheckinResult{State: "failed", Message: "豆包凭据不可用，请先填写 Cookie"}
+		}
+		return a.DoubaoCheckin(cred)
 	}
 	return RelayCheckinResult{State: "unsupported", Message: "该渠道暂不支持签到"}
 }
