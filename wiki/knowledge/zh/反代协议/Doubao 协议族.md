@@ -59,7 +59,9 @@ source_files:
 
 ## 模型清单与档位（2026-12-13 更新）
 
-- 清单是**静态表**（`doubao_catalog.go` 的 `DoubaoCatalogModels`，18 个），不是登录后从上游拉的；上游加模型必须手工补，否则后台看不到。
+- **清单来源（2026-12-14 改）**：`brief_list` 已不再返回 `coco_deep_thinking` 菜单（8 个 entry 全是 `coco_instruction`/`coco_record_web_old`，`item_list` 全空），改用**聊天页 SSR**：`GET https://www.doubao.com/chat/`（带 Cookie），HTML 里 `actionBarBriefList.rawResponse` 内嵌的就是原 `brief_list` 完整响应，结构与解析器完全一致。`DoubaoFetchCatalog` 已改为优先走这条路，失败才回落静态表（`DoubaoCatalogModels`，20 个）。
+- 提取 `rawResponse` 必须**按大括号配对扫描**，不能用正则：这段 JSON 约 150KB、含大量转义斜杠，正则会在第一个内层大括号处截断。
+- `probe_relay.go` 的 doubao 分支此前是「不假装能拉，让管理员手填」，已改为真拉；这是后台「获取模型列表」按钮返回「请手动填写模型 key」的直接原因。
 - 每个条目带 `DefaultEffort`：该模型在上游菜单里的默认档位（`reasoning_effort_config.default_level`）。未显式指定档位时用这个值，**不是无脑 5**。
 - 档位取值：3=低 4=中 5=高 6=极高 7=最高 **8=自动**。「自动」「豆包 2.1 Lite」的默认档是 8；硬发 5 会让上游的自动选档失效，且客户端看不到任何报错。
 - 任务模式判据仍是 `person-` 前缀 + 白名单（5/9/seed-lite-7b）。按 2026-11-30 菜单实测，18 个模型的场景归属与该判据**完全一致**，故未改为按 `conversation_mode_list` 判定。

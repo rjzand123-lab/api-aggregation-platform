@@ -1,25 +1,4 @@
-// 反代渠道的模型目录拉取分派。
-//
-// 为什么需要这个文件：通用 ProbeModels（probe.go）假设上游是标准 OpenAI 方言，
-// 把 base_url 结尾的 /chat/completions 换成 /models 去打。但 7 套反代协议各有
-// **完全不同的目录来源**：
-//
-//	workbuddy  /v3/config（产品文档，根本不是 /models）
-//	trae       私有 /trae/api/...（带签名）
-//	qoder      COSY 签名 + 专有路径
-//	gemini-cli Code Assist 私有接口
-//	iflow      不联网，用内置静态目录（只校验 Key）
-//	kiro       静态目录（凭据过期时不去打上游）
-//	qwen-code  标准 /v1/models，但要客户端身份头
-//
-// 一律走 /models 的后果就是 404 —— 这正是「从API源获取」在反代渠道上报
-// 「上游返回 404」的根因。本文件把请求按协议分派给各自的实现，
-// 让后台那一个按钮对普通源与反代源都能用。
-//
-// 关联：internal/app/probe.go（通用 ProbeModels，普通源仍走那里）、
-//
-//	internal/app/{workbuddy_probe,trae_probe,qoder,geminicli,iflow}.go、
-//	internal/httpsrv/adminsources.go（source_fetch_models 路由）
+// 反代渠道的模型目录拉取分派：各协议目录来源完全不同，一律打 /models 必然 404。
 package app
 
 import "strings"
@@ -86,22 +65,8 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 			}
 			return ProbeResult{Message: msg, URL: r.URL}, true
 		}
-		// 自动落库上下文窗口（2026-11-24）：Trae 的倍率注册表带
-		// context_window_tokens，拿到就填进 model_meta，不必手工录。
-		//
-		// **2026-12-09 改为只填 NULL，不再覆盖已有值。**
-		//
-		// 原注释写着「只填 NULL」，但 AutoFillModelLength 已在 2026-11-27
-		// 改成**覆盖写入**（那次是为了让 WorkBuddy 的上游声明能刷新旧值）。
-		// 于是这里变成每分钟把注册表的声明值盖回库里：
-		//
-		//	实测源 66：手工填 1,048,576（实测确认能吃 1M）
-		//	→ 约 1 分钟后被探针改回 200,000
-		//	→ 请求重新开始被过早裁剪，而界面上看不出是谁改的
-		//
-		// 注册表里的 context_window_tokens 是**账号理论额度**（dev/max 两档），
-		// 不等于单次请求实际能吃多少——实测 1M 就证明声明值偏保守。
-		// 实测值必须能压住声明值，否则「测出来的数」永远留不住。
+		// 只填 NULL 不覆盖：注册表的 context_window_tokens 是账号理论额度，
+		// 不等于单次实际能吃多少（实测源 66 手工 1M 被探针盖回 200,000）。
 		for _, m := range r.Models {
 			mid := strOf(m, "id")
 			if cw := intOf(m, "context_window"); mid != "" && cw > 0 {
@@ -128,10 +93,29 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 		return withItems(fromIFlowResult(r), r), true
 
 	case "doubao":
-		// 豆包模型清单来自网页菜单（brief_list），条目是 model_item_key 而不是
-		// 模型名，且「选哪个模型」实际由 mode_id + agent_mode 决定。
-		// 这里**不假装能拉**：让管理员按菜单手填 key，比拉一个对不上的列表安全。
-		return ProbeResult{Message: "豆包上游的模型清单来自网页菜单（model_item_key），请在下方手动填写模型 key，例如 0 / 3 / 5 / 9 / seed-lite-7b"}, true
+		// 豆包清单是 model_item_key（不是模型名），但结构与其它渠道一样可枚举。
+		// 2026-12-14：brief_list 已不再返回模型菜单，改由聊天页 SSR 提取（见 DoubaoFetchCatalog）。
+		cred := DoubaoParseCredential(key)
+		if cred == nil {
+			return ProbeResult{Message: DoubaoCredentialError(key)}, true
+		}
+		items, url, err := a.DoubaoFetchCatalog(cred)
+		if err != nil || len(items) == 0 {
+			msg := "豆包上游菜单拉取失败"
+			if err != nil {
+				msg += "：" + err.Error()
+			}
+			return ProbeResult{Message: msg, URL: url}, true
+		}
+		ids := make([]string, 0, len(items))
+		pitems := make([]ProbeModelItem, 0, len(items))
+		for _, it := range items {
+			ids = append(ids, it.ID)
+			pitems = append(pitems, ProbeModelItem{
+				ID: it.ID, Name: it.Name, Multiplier: it.Multiplier, Note: it.Note,
+			})
+		}
+		return ProbeResult{OK: true, Models: ids, Items: pitems, URL: url}, true
 
 	case "kiro":
 		// Kiro 上游（AWS CodeWhisperer）没有可用凭据拉的模型目录接口，
@@ -166,12 +150,8 @@ func fromIFlowResult(r IFlowProbeResult) ProbeResult {
 	if len(out.Models) == 0 {
 		return ProbeResult{Message: "上游未返回任何模型", URL: r.URL}
 	}
-	// 能力字段统一走通用扫描器（2026-11-24）：
-	//
-	// qoder / gemini-cli / iflow / qwen-code 的目录结构各不相同，但都
-	// 返回 []map{id:...}。这里用 ScanContextWindow / ScanMaxOutput 按语义
-	// 识别长度信息，不必为每个协议写一套解析——新增协议只要模型项里
-	// 有类似 context_length / max_model_len 的键，就自动生效。
+	// 能力字段走通用扫描器：各协议目录结构不同但都是 []map{id:...}，
+	// 按语义键识别即可，新增协议无需另写解析。
 	caps := make(map[string]ModelCaps, len(r.Models))
 	for _, m := range r.Models {
 		id := strings.TrimSpace(strOf(m, "id"))
