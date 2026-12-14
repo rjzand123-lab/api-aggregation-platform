@@ -120,6 +120,16 @@ func doubaoParseQuotaBody(raw []byte) RelayCreditsResult {
 					ShortName   string `json:"short_name"`
 				} `json:"display"`
 			} `json:"current_subscription"`
+			// IncentiveQuota 活动赠送额度（签到奖励记在这里，与套餐/赠送分开）
+			IncentiveQuota struct {
+				WindowLimitGroups []struct {
+					FeatureGroupName string `json:"feature_group_name"`
+					WindowLimits     []struct {
+						TotalAmount string `json:"total_amount"`
+						EndTime     int64  `json:"end_time"`
+					} `json:"window_limits"`
+				} `json:"window_limit_groups"`
+			} `json:"incentive_quota_section"`
 		} `json:"data"`
 		Code int `json:"code"`
 	}
@@ -139,18 +149,41 @@ func doubaoParseQuotaBody(raw []byte) RelayCreditsResult {
 		return f
 	}
 	remain := parseAmount(root.Data.QuotaRemaining)
-	// 明细：套餐 / 赠送 等分类的额度构成
+	// 明细：套餐 / 赠送 等分类的额度构成；giftTotal 记「赠送」栏，
+	// 供后面判断活动额度是否已被它包含（上游两处算的是同一笔）。
 	var parts []string
+	giftTotal := 0.0
 	for _, u := range root.Data.BlanceUsage {
 		total := parseAmount(u.TotalAmount)
 		if total <= 0 {
 			continue
 		}
 		parts = append(parts, u.Title+" "+doubaoCreditText(total))
+		if u.Title == "赠送" {
+			giftTotal = total
+		}
+	}
+	// 活动赠送额度（签到奖励）。上游把它同时算进「赠送」一栏，
+	// 所以只在赠送为 0（还没签到过）时才单独加一段，避免同一笔钱显示两遍。
+	incentive := 0.0
+	var incentiveEnd int64
+	for _, g := range root.Data.IncentiveQuota.WindowLimitGroups {
+		for _, w := range g.WindowLimits {
+			incentive += parseAmount(w.TotalAmount)
+			if w.EndTime > incentiveEnd {
+				incentiveEnd = w.EndTime
+			}
+		}
 	}
 	msg := "剩余额度 " + doubaoCreditText(remain)
 	if len(parts) > 0 {
 		msg += "（" + strings.Join(parts, " + ") + "）"
+	}
+	if incentive > 0 && incentive > giftTotal {
+		msg += "，活动赠送 " + doubaoCreditText(incentive-giftTotal)
+	}
+	if incentiveEnd > 0 && incentive > 0 {
+		msg += "，活动额度 " + time.UnixMilli(incentiveEnd).Format("01-02") + " 到期"
 	}
 	if !root.Data.MemberInfo.HasActive {
 		msg += "，无生效会员"

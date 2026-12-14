@@ -181,6 +181,12 @@
 # 用户临时上传的分析包（如 Trae 客户端 bundle），不属于项目内容
 /out.zip
 
+# 豆包签名服务的依赖与浏览器二进制（2026-12-14）
+# 都是 npm/CDN 可重装的产物，几十 MB，不入库；只跟踪自己的脚本。
+/tools/abogus/node_modules/
+/tools/abogus/browsers/
+/tools/abogus/package-lock.json
+
 # Android 调试包（客户端构建产物，不属于服务端代码）
 *.apk
 
