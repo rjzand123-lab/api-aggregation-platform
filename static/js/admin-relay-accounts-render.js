@@ -24,11 +24,8 @@ const RelayAccRender = (() => {
   const num = v => (v === null || v === undefined || v === '') ? null : String(Math.round(Number(v) * 100) / 100);
 
   /**
-   * 最近签到时间（需求指定格式）：
-   *   今天 → 「今天 HH:MM」；昨天 → 「昨天 HH:MM」；更早 → 「MM-DD HH:MM」（跨年带年份）
-   *
-   * 与弹窗里的 source-modal-account-device.js 同一口径：两处若不一致，
-   * 同一账号在列表和弹窗里会显示不同的时间，排查时会误以为是两次签到。
+   * 最近签到时间：今天/昨天/更早三档（跨年带年份）。
+   * 与弹窗 source-modal-account-device.js 同一口径，避免两处对不上。
    */
   function lastCheckinText(ck) {
     const ts = Number((ck || {}).last_at);
@@ -62,8 +59,28 @@ const RelayAccRender = (() => {
     return parts.join(' · ');
   }
 
-  /** 积分一行：剩余 / 总额 + 更新时间；<=0 高亮「已用完」，未知给出原因 */
-  function creditLine(a) {
+  /** 额度包查看偏好（与弹窗 source-modal-credit-pkg.js 同一口径）。
+      来源渠道级开关；列表行默认都开（历史行为），避免旧缓存源全部不显示。 */
+  function pkgPrefs(it) {
+    const show = it ? +it.credits_pkg_show !== 0 : true;
+    const hideUsed = it ? +it.credits_pkg_hide_used !== 0 : true;
+    return { show, hideUsed };
+  }
+
+  /** 按渠道偏好过滤额度包列表（不修改入参；剩余 NaN/缺失按「未用完」保留） */
+  function filterPkgs(list, prefs) {
+    const pkgs = Array.isArray(list) ? list : [];
+    if (!prefs.show) return [];
+    if (!prefs.hideUsed) return pkgs;
+    return pkgs.filter(p => {
+      const n = Number((p || {}).remain);
+      return !Number.isFinite(n) || n > 0;
+    });
+  }
+
+  /** 积分一行：剩余 / 总额 + 更新时间；<=0 高亮「已用完」，未知给出原因。
+      src 为源行（上面的额度包查看开关在此行），账号对象本身没有该字段。 */
+  function creditLine(a, src) {
     const c = a.credits || {};
     const err = String(c.error || '').trim();
     const remain = num(c.remain);
@@ -81,8 +98,10 @@ const RelayAccRender = (() => {
     if (zero) html += (typeof RelayRecoverText !== 'undefined')
       ? RelayRecoverText.usedUpHtml(a) : ' <span class="badge err sm">已用完</span>';
     if (c.at) html += '<span class="muted"> · ' + T(stamp(c.at)) + ' 更新</span>';
-    // 额度包明细（豆包/WorkBuddy 等渠道有；数组为空就不显示，避免行内噪音）
-    const pkgs = Array.isArray(c.packages) ? c.packages : [];
+    // 额度包明细（豆包/WorkBuddy 等渠道有）：按渠道查看偏好过滤后还有剩余才显示。
+    // 折叠明细行可换行；主行的「积分列」用它时需要先截断，避免把主行撑成多行。
+    const prefs = pkgPrefs(src || a);
+    const pkgs = filterPkgs(c.packages, prefs);
     if (pkgs.length) {
       const bits = pkgs.map(p => {
         const nm = String(p.name || '额度包');
@@ -111,12 +130,8 @@ const RelayAccRender = (() => {
   const accountTitle = a => AccName.title(a);
 
   /**
-   * 主行「账号」列：每个账号一段，备注名后面直接跟着它自己的积分（不展开也能看）
-   *
-   * 2026-12-11 从 <div> 改成 <span>：主行现在要求「默认恒为单行、点开才换行」，
-   * 多个 div 天生各占一行，会把行高撑成账号数 × 行高。span 由本页 CSS 控制
-   * 分隔符与换行（.src-acc-item），展开后才每账号一行。
-   * 明细块（accountBlock）不动，那里本来就该每账号一块。
+   * 主行「账号」列：每账号一段，备注名后跟它自己的积分。
+   * 用 span 而非 div：主行默认单行，展开浮层才每账号一行（CSS 控制）。
    */
   function accountCell(it) {
     const list = Array.isArray(it.accounts) ? it.accounts : [];
@@ -126,13 +141,28 @@ const RelayAccRender = (() => {
       const zero = remain !== null && Number((a.credits || {}).remain) <= 0;
       const tail = remain === null ? '<span class="muted"> · 积分 —</span>'
         : '<span' + (zero ? ' style="color:var(--red)"' : '') + '> · 剩余 ' + T(remain) + '</span>';
-      const tip = accountTitle(a);
+      // 悬停提示：备注名说明打底，末尾补该账号「还剩哪些额度包」——
+      // 主行默认只露「剩余 N」，包明细在展开浮层/明细行才完整可见。
+      const tip = accountTitle(a) + pkgTip(it, a);
       return '<span class="mono src-acc-item"'
         + (tip ? ' title="' + T(tip) + '"' : '') + '>'
         + '<span class="src-acc-name">' + T(accountName(a))
         + (a.enabled === false ? ' <span class="badge off sm">停用</span>' : '') + '</span>'
         + '<span class="src-acc-credit">' + tail + '</span></span>';
     }).join('');
+  }
+
+  /** 主行账号格悬停补丁：该账号「还剩哪些额度包」（按渠道偏好过滤，耗尽不显示） */
+  function pkgTip(it, a) {
+    const prefs = pkgPrefs(it);
+    const pkgs = filterPkgs((a.credits || {}).packages, prefs);
+    if (!pkgs.length) return '';
+    const bits = pkgs.map(p => {
+      const nm = String(p.name || '额度包');
+      const left = num(p.remain) || '?';
+      return nm + ' 剩 ' + left + (p.end_time ? '（' + T(p.end_time) + ' 到期）' : '');
+    });
+    return '\n额度包：' + bits.join('；');
   }
 
   /** 主行「积分 / 签到」列：合计剩余 + 已用完账号数（同样只用行内元素，见上） */
@@ -161,7 +191,7 @@ const RelayAccRender = (() => {
       + '<span class="badge ' + (on ? 'on' : 'off') + ' sm">' + (on ? '启用' : '停用') + '</span>'
       + '<span class="mono"' + (accountTitle(a) ? ' title="' + T(accountTitle(a)) + '"' : '') + '>' + T(name) + '</span>'
       + (sub ? '<span class="muted">' + T(sub) + '</span>' : '')
-      + '<span>' + creditLine(a) + '</span>'
+      + '<span>' + creditLine(a, it) + '</span>'
       + '</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;">'
       + '<label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" class="relay-ck-en"' + (ck.enabled ? ' checked' : '') + '>自动签到</label>'

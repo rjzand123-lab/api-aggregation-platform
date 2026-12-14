@@ -1,17 +1,6 @@
 // 反代渠道单账号可用性测试路由（trae_test_account 及其它协议）。
-//
-// 历史：本路由最初只为 Trae 实现（trae_test_account），前端也把「账号行测试」
-// 硬编码成这个 route。后果是其余 6 个反代协议点测试一律回
-// 「Trae 凭据不完整：需要 token / gateway / appId」——这正是
-// 「针对某个账号测试千奇百怪」的最大来源（渠道协议不同，报错却都是 Trae 的）。
-//
-// 2026-11-26 重做：
-//   - 路由名保留 trae_test_account（前端与旧调用方仍在用，改名会静默失效）
-//   - 但凭据校验与请求构造按**源协议**分派，不再假定 Trae
-//   - 真正执行走 app.TestSourceKey（线上同一条 attempt 出口）
-//
-// 关联：internal/app/source_test_pipeline.go（执行）、
-// internal/app/credential_check.go（按协议的凭据完整性校验）。
+// 路由名沿用旧名（前端在用），凭据校验与请求构造按协议分派，
+// 执行走 app.TestSourceKey（线上同一条 attempt 出口）。详史见提交说明。
 package httpsrv
 
 import (
@@ -21,18 +10,10 @@ import (
 	"aiapigo/internal/app"
 )
 
-// adminRelayTestAccount 用指定模型真实测一个账号能否产出内容
-//
-// 入参：
-//
-//	credential 或 source_id  凭据来源（与其它 relay 路由一致）
-//	protocol                 源协议（缺省按源记录推断；未保存的行由前端传）
-//	account_key              可选，仅用于日志/回显，不参与凭据解析
-//	model                    可选，要测的模型名（前端固定传该渠道第一个启用模型）
-//
-// 返回（无论成败都给出可读说明）：
-//
-//	ok / model / ms / reply / reason / error_code / http
+// adminRelayTestAccount 用指定模型真实测一个账号能否产出内容。
+// 入参：credential 或 source_id（凭据来源）；protocol（源协议，缺省按源
+// 记录推断）；account_key（多账号时按它精确匹配密钥）；model（要测的模型）。
+// 返回 ok / model / ms / reply / reason / error_code / http。
 func (s *Server) adminRelayTestAccount(w http.ResponseWriter, r *http.Request) {
 	body, err := decodeJSONBody(r)
 	if err != nil {
@@ -40,48 +21,52 @@ func (s *Server) adminRelayTestAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 凭据：内联优先（未保存的新行），否则按 source_id 取第一把
-	plain := strings.TrimSpace(strOf(body, "credential"))
+	// 源记录与协议：必须在凭据定位之前拿到——按 account_key 匹配账号时，
+	// 派生账号标识需要协议（doubao 按 uid_tt、trae 按 userId…），协议不同算出的 key 就不同。
 	sid := appInt(body, "source_id")
 	if sid <= 0 {
 		sid = appInt(body, "id")
 	}
+	src, msg := s.testRelaySource(body, sid)
+	if msg != "" {
+		apiErr(w, msg, 400)
+		return
+	}
+	protocol := strings.ToLower(strings.TrimSpace(strOf(src, "protocol")))
+	if protocol == "" {
+		protocol = strings.ToLower(strings.TrimSpace(strOf(body, "protocol")))
+	}
+
+	// 凭据：内联优先（未保存的新行），否则按 source_id 从启用密钥里定位。
+	// 定位规则与 relay_credits_refresh 同口径：带 account_key 时按它精确匹配
+	// （多账号渠道点第二个账号的「测试」，不能测到第一把上），否则退回第一把。
+	plain := strings.TrimSpace(strOf(body, "credential"))
 	var sk map[string]any
 	if plain == "" {
 		if sid <= 0 {
 			apiErr(w, "缺少凭据：请提供 credential（凭据 JSON）或 source_id（已保存的源）", 400)
 			return
 		}
-		// 已保存的源：取第一把启用凭据（与其它 relay 路由同口径）。
 		// 注意这里不能用 relayCredentialWithKey：它内部会再次读 r.Body，
 		// 而 body 已被本函数读过一次，再读只会拿到空。
-		row, err := s.App.DB.QueryRow(
-			"SELECT id, note, enabled, key_value FROM source_keys WHERE source_id = ? AND enabled = 1 ORDER BY id ASC LIMIT 1", sid)
-		if err != nil || row == nil {
+		want := strings.TrimSpace(strOf(body, "account_key"))
+		for _, k := range s.App.SourceKeysEnabled(sid) {
+			p := s.App.KeyDecrypt(strOf(k, "key_value"))
+			if p == "" {
+				continue
+			}
+			if want == "" || app.RelayAccountKey(protocol, p) == want {
+				plain = p
+				sk = k
+				break
+			}
+		}
+		if plain == "" {
 			apiErr(w, "该源没有可用的上游凭据", 400)
 			return
 		}
-		plain = s.App.KeyDecrypt(strOf(row, "key_value"))
-		if plain == "" {
-			apiErr(w, "凭据解密失败（.keys/enc.key 不可用或数据损坏）", 400)
-			return
-		}
-		sk = row
 	}
 
-	// 源记录：已保存则从库里取（拿 base_url / models / 协议），
-	// 未保存则用前端传来的当前配置（弹窗里改了还没保存时最需要测）。
-	src, msg := s.testRelaySource(body, sid)
-	if msg != "" {
-		apiErr(w, msg, 400)
-		return
-	}
-
-	// 协议：源记录优先，其次请求体（未保存的新行可能连源都没有）
-	protocol := strings.ToLower(strings.TrimSpace(strOf(src, "protocol")))
-	if protocol == "" {
-		protocol = strings.ToLower(strings.TrimSpace(strOf(body, "protocol")))
-	}
 	if protocol == "" {
 		apiErr(w, "无法判断渠道协议：请提供 protocol 或已保存的源", 400)
 		return

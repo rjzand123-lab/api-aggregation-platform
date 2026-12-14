@@ -46,20 +46,8 @@ const RelayAccounts = (() => {
   }
 
   /**
-   * 批量设置本渠道所有账号的「自动签到」开关并逐个保存。
-   *
-   * 为什么需要（2026-11-26 用户反馈）：原来每个账号块各有独立的勾选框与
-   * 保存按钮，6 个账号要勾 6 次、点 6 次保存；漏掉任何一个，那个账号就
-   * 永远不参与自动签到，且界面上看不出来（勾选框空着而已）。
-   *
-   * 用「逐个调用既有单账号接口」而不是新开一个批量路由：
-   * 服务端 relay_checkin_save 已含时间窗校验与 next_checkin_at 重排，
-   * 批量路由等于把同一套逻辑再写一遍，反而容易漂移。账号数是个位数，
-   * 串行几次请求的代价可以忽略。
-   *
-   * @param {boolean} on       true=全部勾上，false=全部取消
-   * @param {Element} btn      触发按钮（用于禁用与文案）
-   * @param {Function} reload  保存后重新拉数据
+   * 批量设置全部账号自动签到开关，逐个复用单账号接口（校验/重排单源）。
+   * @param on 全部勾上/取消; btn 触发按钮; reload 重拉
    */
   async function bulkCheckin(on, btn, reload) {
     const srcId = Number(btn.dataset.src || 0);
@@ -176,10 +164,15 @@ const RelayAccounts = (() => {
       if (saveBtn) { e.preventDefault(); saveCheckin(saveBtn, reload); return; }
       const refreshBtn = e.target.closest('[data-ck-refresh]');
       if (refreshBtn) { e.preventDefault(); refreshCredits(refreshBtn, reload); return; }
-      // 单账号可用性测试：真实发一次对话，成功/失败都会写回该账号块下方
+      // 单账号可用性测试：成功/失败都写回该账号块下方。
+      // 模块缺失时明确提示，别让事件委托整段抛错影响其它按钮。
       const testBtn = e.target.closest('[data-test-acc]');
       if (testBtn) {
         e.preventDefault();
+        if (typeof RelayTraeTest === 'undefined') {
+          App.flash('单账号测试模块未加载，请刷新页面重试', true);
+          return;
+        }
         RelayTraeTest.run(testBtn, reload);
       }
     });

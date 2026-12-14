@@ -26,19 +26,9 @@ const SourceAccountInfoFetch = (() => {
   function setSourceId(id) { currentSrcId = Number(id) > 0 ? Number(id) : 0; }
 
   /**
-   * 绑定每行「查积分」按钮。
-   *
-   * 用事件委托绑在列表容器上：凭据行会被反复增删（扫码登录会追加行、
-   * 删除按钮会移除行），逐行绑监听会在新行上失效。
-   *
-   * **历史缺陷（2026-11-23 修复）**：本函数写好了但**全项目从未被调用**，
-   * 于是每行「查积分」按钮点了完全没反应（既不发请求也不报错）——
-   * 用户看到的就是「点了没反应，不知道为什么」。
-   * 现在由 mount() 自动调用，协议变更时由 setRoute() 更新路由，
-   * 不再依赖调用方记得手动接线。
-   *
-   * @param {Function} call    (route, body) => Promise
-   * @param {string}   route   积分路由（如 relay_credits_refresh）；空串表示当前协议不支持
+   * 绑定每行「查积分」按钮（事件委托，行会被增删；历史上本函数写了
+   * 从未被调用导致点了没反应，现由 mount() 自动接线）。
+   * @param {Function} call (route, body) => Promise; route 积分路由（空串=不支持）
    */
   function bindCreditButtons(call, route) {
     creditCtx = { call, route };
@@ -67,16 +57,9 @@ const SourceAccountInfoFetch = (() => {
   }
 
   /**
-   * 查询单行账号的积分并就地刷新（点该行「查积分」按钮时调用）。
-   *
-   * 为什么按行查而不是整源查一次：反代源可以是多个账号共存（一行一个号），
-   * 每个号的余额互不相同。整源查一次只能拿到"第一个可用密钥"的结果，
-   * 写到行上就是错的号配错的数。这里用该行自己的凭据查，结果也只写回该行。
-   *
-   * @param {Element} row    .skey-row
-   * @param {Function} call  (route, body) => Promise
-   * @param {string} route   协议对应的积分路由（如 wb_credits）
-   * @returns {Promise<{ok:boolean,msg?:string}>}
+   * 查询单行积分并就地刷新（按行查：多账号余额互不相同，整源查一次
+   * 会把第一个账号的结果写到别的行上）。
+   * @param row .skey-row; call (route,body)=>Promise; route 协议积分路由
    */
   async function fetchCreditsForRow(row, call, route) {
     if (!row) return { ok: false, msg: '行不存在' };
@@ -87,12 +70,8 @@ const SourceAccountInfoFetch = (() => {
     const old = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = '查询中…'; }
     try {
-      // 请求体两种形态都要兼容（2026-11-23）：
-      //   relay_credits_refresh → { source_id, account_key }（服务端自己查库定位账号）
-      //   wb_credits / trae_credits → { credential, source_id }（内联凭据）
-      //
-      // 统一路由优先：它按 account_key 精确定位，多账号渠道不会张冠李戴
-      // （内联凭据方式在「同一行凭据未保存」时才用）。
+      // 请求体两种形态：统一路由 {source_id,account_key} 按 account_key 精确
+      // 定位；内联路由 {credential, source_id}（wb_credits/trae_credits，未保存行才用）。
       const sid = currentSourceId();
       const accountKey = row.dataset.accountKey || '';
       const useUnified = route === 'relay_credits_refresh';
@@ -104,24 +83,24 @@ const SourceAccountInfoFetch = (() => {
         return { ok: false, msg: sid ? '该账号尚未保存，请先保存渠道再查询积分' : '请先保存该渠道，再查询积分' };
       }
       const r = await call(route, body);
-      // 三种返回结构都要认（2026-11-23 需求第 1 条：查积分看不到套餐）：
-      //   wb_credits              → { total, accounts:[{name,remain,capacity,end_time}] }
-      //   relay_credits_refresh   → { remain, total, consumed, ratio, packages:[...] }
-      //   trae/qoder 旧路由        → { total, remain, consumed, ratio }（扁平，无明细）
-      // 原来只读 r.accounts，于是统一路由返回的 packages 被整段丢弃，
-      // 弹窗里「查积分」永远只有一个合计数字——看起来就像不支持套餐。
+      // 三种返回结构都认：wb_credits 的 {accounts:[明细]}、统一路由的
+      // {packages:[...]}、旧路由扁平 {remain}（无明细）——原来只读 accounts
+      // 会把 packages 丢弃，弹窗永远只有一个合计数字。
       const accounts = Array.isArray(r.accounts) ? r.accounts
         : (Array.isArray(r.packages) ? r.packages : []);
       let remain = r.remain;
+      // 总额：后端给的 total 优先。只有补给「只按套餐记账、没有独立总额」的老路由
+      // （wb_credits）时，才用各套餐容量之和当总额——包明细本身已逐条给出
+      // 剩余/容量，行内「/ 总额」不该再被包之和顶替（豆包 remain 是总额度，
+      // 用包容量和替换会让「剩余 X / 总额 Y」出现 Y < X 的怪象）。
       let totalCap = (r.total !== undefined && r.total !== null && r.total !== '') ? r.total : null;
-      if (accounts.length) {
-        // 后端（workbuddy 分支）已按套餐逐个 clamp 后求和，直接用它当剩余；
-        // 总额 = 各套餐容量之和（任一缺容量时保持后端给的 null，不编造）
+      if (Array.isArray(r.accounts) && accounts.length) {
+        // 旧形态（仅 wb_credits 有顶层 accounts）：总额 = 各套餐容量之和
         const capSum = accounts.reduce((s, a) => s + (Number(a.capacity) || 0), 0);
         if (capSum > 0) totalCap = capSum;
-        if (remain === undefined || remain === null || remain === '') remain = r.total;
-      } else if (remain === undefined || remain === null || remain === '') {
-        remain = r.total;
+      }
+      if (remain === undefined || remain === null || remain === '') {
+        remain = (r.total !== undefined && r.total !== null && r.total !== '') ? r.total : totalCap;
       }
       row.__credit = {
         remain,
