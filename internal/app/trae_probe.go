@@ -5,6 +5,7 @@ package app
 import (
 	"encoding/json"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -37,12 +38,8 @@ func (a *App) traeProbeEndpoint(c map[string]any) (string, string) {
 		{"User-Agent", "TraeClient/TTNet"},
 	}
 	function := strings.TrimSpace(strOf(c, "function"))
-	// 与聊天请求同一套白名单：目录查询也不能用未开通/被限流的槽位。
-	//
-	// 曾经只判空：凭据里存着 solo_agent 时这里会拿它去查目录，而该槽位
-	// 在本 appId 下要么 2001 未开通、要么 4011 限流，结果就是目录永远查不到，
-	// 表现为「探测模型列表失败」——但聊天却能成功（聊天侧已改写成 chat_v3），
-	// 两个功能对不上，很难联想到是同一个根因。
+	// 与聊天请求同一套白名单：目录查询也不能用未开通/限流的槽位。
+	// 曾只判空：凭据存 solo_agent 时目录永远查不到，而聊天却成功，极难排查。
 	if function == "" || !traeIsChatCallableFunction(function) {
 		function = traeDefaultFunction
 	}
@@ -64,12 +61,8 @@ func (a *App) traeProbeEndpoint(c map[string]any) (string, string) {
 
 // TraeProbeModels 获取 Trae 模型目录（含倍率）
 //
-// 对齐 PHP common/trae-catalog.php trae_probe_models：
-//  1. 连通性校验（只读、不烧额度）
-//  2. 倍率注册表**只用来查倍率**，不当目录用——注册表是配置注册表
-//     （实测 302 条 config），包含 IDE 界面根本不显示的配置项，
-//     拿它全量当模型列表会冒出用户没见过的模型名
-//  3. 用兜底名单 + 注册表里同名模型的倍率组装结果，并明确标注 fallback=true
+// 真实目录优先：注册表里「用户可见聊天模型」直接作为目录（含 4.1 等新模型）；
+// 注册表失败/拉空才退回内置兜底名单 + 同名匹配倍率。
 func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 	if msg := TraeCredentialError(c); msg != "" {
 		return TraeModelProbe{Error: msg}
@@ -79,12 +72,32 @@ func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 		return TraeModelProbe{URL: url, Error: errMsg}
 	}
 	rates := a.TraeFetchRatesMap(c, TraeCatalogFunctions(c))
-	models := make([]map[string]any, 0, len(TraeFallbackModels()))
+
+	// 真实目录：注册表里「用户可见的聊天模型」
+	realIDs := make([]string, 0, len(rates.Map))
+	for id, info := range rates.Map {
+		if info.Selected {
+			realIDs = append(realIDs, id)
+		}
+	}
+	sort.Strings(realIDs)
+
+	models := make([]map[string]any, 0, 32)
 	matched := 0
-	for _, pair := range TraeFallbackModels() {
-		id, display := pair[0], pair[1]
-		var multiplier, rateDiscount, rateActivity any
-		if info, ok := rates.Map[id]; ok {
+	real := len(realIDs) > 0
+	if real {
+		for _, id := range realIDs {
+			info := rates.Map[id]
+			// 显示名优先用内置名单里登记过的（跟上游 config_name 大小写一致时），
+			// 否则直接用 id 本身——绝不编造显示名。
+			display := id
+			for _, pair := range TraeFallbackModels() {
+				if pair[0] == id && pair[1] != "" {
+					display = pair[1]
+					break
+				}
+			}
+			var multiplier, rateDiscount, rateActivity any
 			if info.Rate != nil {
 				multiplier = *info.Rate
 			}
@@ -94,25 +107,68 @@ func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 			if info.RateActivity != nil {
 				rateActivity = *info.RateActivity
 			}
-			if multiplier != nil {
+			if info.Rate != nil {
 				matched++
 			}
+			models = append(models, map[string]any{
+				"id":             id,
+				"name":           display,
+				"vision":         false,
+				"multiplier":     multiplier,
+				"rateDiscount":   rateDiscount,
+				"rateActivity":   rateActivity,
+				"context_window": info.ContextWindow,
+			})
 		}
-		// 上下文窗口（2026-11-24）：倍率注册表里带 context_window_tokens，
-		// 取到就一并下发，供上层自动填 model_meta。
-		ctxWin := 0
-		if info, ok := rates.Map[id]; ok {
-			ctxWin = info.ContextWindow
+	} else {
+		// 兜底：内置名单 + 同名匹配倍率（保持原逻辑）
+		for _, pair := range TraeFallbackModels() {
+			id, display := pair[0], pair[1]
+			var multiplier, rateDiscount, rateActivity any
+			if info, ok := rates.Map[id]; ok {
+				if info.Rate != nil {
+					multiplier = *info.Rate
+				}
+				if info.RateDiscount != nil {
+					rateDiscount = *info.RateDiscount
+				}
+				if info.RateActivity != nil {
+					rateActivity = *info.RateActivity
+				}
+				if multiplier != nil {
+					matched++
+				}
+				if info.ContextWindow > 0 {
+					// 窗口信息在兜底里也一并带出来
+					models = append(models, map[string]any{
+						"id":             id,
+						"name":           display,
+						"vision":         false,
+						"multiplier":     multiplier,
+						"rateDiscount":   rateDiscount,
+						"rateActivity":   rateActivity,
+						"context_window": info.ContextWindow,
+					})
+					continue
+				}
+			}
+			models = append(models, map[string]any{
+				"id":             id,
+				"name":           display,
+				"vision":         false,
+				"multiplier":     multiplier,
+				"rateDiscount":   rateDiscount,
+				"rateActivity":   rateActivity,
+				"context_window": 0,
+			})
 		}
-		models = append(models, map[string]any{
-			"id":             id,
-			"name":           display,
-			"vision":         false,
-			"multiplier":     multiplier,
-			"rateDiscount":   rateDiscount,
-			"rateActivity":   rateActivity,
-			"context_window": ctxWin,
-		})
+	}
+
+	msg := "这是内置参考名单（" + Itoa(len(models)) + " 个，其中 " + Itoa(matched) +
+		" 个从倍率注册表匹配到倍率），**不一定等于你账号在 IDE 里的目录**；" +
+		"要拿到真实目录与档位声明，请上传桌面端的 state.vscdb"
+	if real {
+		msg = "已从倍率注册表拿到真实可见目录（" + Itoa(len(models)) + " 个模型）"
 	}
 	return TraeModelProbe{
 		OK:      true,
@@ -120,11 +176,7 @@ func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 		Models:  models,
 		Count:   len(models),
 		Matched: matched,
-		// 兜底名单只是「参考」，不是该账号的真实目录 —— 必须说清楚，
-		// 否则用户会把它当成 IDE 里那份（曾导致「为什么列出的模型我账号里没有」）。
-		Message: "这是内置参考名单（" + Itoa(len(models)) + " 个，其中 " + Itoa(matched) +
-			" 个从倍率注册表匹配到倍率），**不一定等于你账号在 IDE 里的目录**；" +
-			"要拿到真实目录与档位声明，请上传桌面端的 state.vscdb",
+		Message: msg,
 	}
 }
 

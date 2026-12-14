@@ -1,34 +1,8 @@
 // Trae 模型消耗倍率与目录（protocol=trae 专用）。
 //
-// 倍率是「模型配置注册表」下发的：
-//
-//	POST {gateway}/api/ide/v1/batch_get_detail_param   （约 1.4MB 响应）
-//
-// 三个请求头一个都不能少，且失败方式都不直观：
-//
-//	X-Ide-Token        缺 → 401 + code:1001
-//	X-App-Id           缺 → 200 但只剩 1.3KB 空壳（无任何 config）
-//	X-Ide-Version-Code 用小值 → 200 但只回 6.5KB 空壳（**静默降级，最坑**）
-//
-// 所以版本号必须取凭据里的 appVersionCode（= product.json buildId），不能另设魔法值。
-//
-// 取值路径（display_contact_config 是**字符串化的 JSON**，要先解一层）：
-//
-//	function_configs[].config_info_list[].config_name                     → 模型 id
-//	  display_contact_config.consumption_rate.data.rate                   → 当前倍率
-//	  display_contact_config.discount.data.consumption_rate               → 会员价
-//	  display_contact_config.activity_discount.data.current.consumption_rate → 活动价
-//
-// ⚠️ functions 数组长度对上游延迟是非线性的（9 个约 10s，12 个会超时），必须分批。
-//
-// 目录：Trae 没有公开的 /models 接口。真实目录在桌面端 state.vscdb 的
-// model_list_map 里，服务端拿不到；但倍率注册表会返回**该产品全部模型的
-// config_name + consumption_rate**，正好可以当目录用。
-// 但注册表是「配置注册表」（实测 302 条 config），含 IDE 界面根本不显示的配置项，
-// 拿它全量当模型列表会冒出用户没见过的模型名 —— 因此只拿它给**兜底名单**补倍率，
-// 不乱扩列表。真实目录请用「上传 models.json」。
-//
-// 对齐 PHP common/trae-rate.php + trae-catalog.php。
+// 倍率来自 POST {gateway}/api/ide/v1/batch_get_detail_param；三个身份头缺一不可
+// （缺 X-App-Id / 版本号偏小都会静默返回空壳，见 wiki 卡片「Trae 协议族」）。
+// 目录取值路径与可见性判据同见该卡片；对齐 PHP common/trae-rate.php。
 package app
 
 import (
@@ -67,16 +41,16 @@ func traeRateNumber(v any) *float64 {
 }
 
 // traeRateInfo 单个模型的倍率信息
+//
+// Selected=用户可见聊天模型（usage=chat_completion 且开关非关、未隐藏）。
+// 注册表里还有大量不可见配置，全量当目录会冒出用户没见过的模型名。
 type traeRateInfo struct {
 	Rate         *float64 `json:"rate"`
 	RateDiscount *float64 `json:"rateDiscount"`
 	RateActivity *float64 `json:"rateActivity"`
-	// 上下文窗口（2026-11-24 新增，2026-11-27 修正取值）
-	//
-	// 实测 Trae 的 batch_get_detail_param 响应里带 context_window_tokens
-	// = {dev: 256000, max: 1000000}。**取 dev 而非 max**——理由与实测数据
-	// 见 trae_rates_part2.go 的 traeContextWindow 注释：取 max 会让预算
-	// 判定「大请求安全」，实际上游接不住、返回空流、token 记 0。
+	Selected     bool     `json:"selected"`
+	// 上下文窗口：取 dev 而非 max——取 max 会让预算判定「大请求安全」，
+	// 实际上游接不住、返回空流（详见 traeContextWindow）。
 	ContextWindow int `json:"contextWindow"`
 }
 
@@ -100,6 +74,15 @@ func TraeParseRates(doc map[string]any) map[string]traeRateInfo {
 			id := strings.TrimSpace(strOf(entry, "config_name"))
 			if id == "" {
 				continue
+			}
+			// 可见的聊天模型：usage=chat_completion、开关不为 false、不隐藏。
+			// 上游实测：v4-flash 现在 switch=false（已不可选），4.1 为 true。
+			selected := strings.ToLower(strings.TrimSpace(strOf(entry, "usage"))) == "chat_completion"
+			if sw, ok := entry["config_switch"].(bool); ok && !sw {
+				selected = false
+			}
+			if inv, ok := entry["is_invisible_to_user"].(bool); ok && inv {
+				selected = false
 			}
 			contact := traeEmbeddedJSON(entry["display_contact_config"])
 			if contact == nil {
@@ -139,10 +122,11 @@ func TraeParseRates(doc map[string]any) map[string]traeRateInfo {
 				continue
 			}
 			if prev, exists := out[id]; !exists {
-				out[id] = traeRateInfo{Rate: rate, RateDiscount: rateDiscount, RateActivity: rateActivity, ContextWindow: ctxWin}
+				out[id] = traeRateInfo{Rate: rate, RateDiscount: rateDiscount, RateActivity: rateActivity, Selected: selected, ContextWindow: ctxWin}
 			} else if prev.ContextWindow == 0 && ctxWin > 0 {
 				// 同一模型出现在多个 function 下：补齐窗口信息
 				prev.ContextWindow = ctxWin
+				prev.Selected = prev.Selected || selected
 				out[id] = prev
 			}
 		}
