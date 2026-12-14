@@ -187,6 +187,9 @@
 /tools/abogus/browsers/
 /tools/abogus/package-lock.json
 
+# 浏览器抓包导出的 Cookie/Token 临时文本（2026-12-14，含登录凭据，禁止入库）
+/新建文本.txt
+
 # Android 调试包（客户端构建产物，不属于服务端代码）
 *.apk
 

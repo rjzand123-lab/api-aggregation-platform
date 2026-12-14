@@ -22,6 +22,9 @@ window.AdminSourcesActions = (() => {
   // 同一时刻只开一个；重新渲染列表时 bind() 会先关掉旧浮层。
   let accPop = null;
   let accAnchor = null;
+  // 源级「测试」状态（按源 id 保存）：重绘后由 bind 恢复，不依赖一闪而过的提示
+  const testState = {};
+  let viewEl = null;
 
   function closeAccPop() {
     if (accPop) accPop.remove();
@@ -83,16 +86,11 @@ window.AdminSourcesActions = (() => {
     closeAccPop();
   }, true);
 
-  /**
-   * 绑定当前渲染出来的所有行内交互
-   *
-   * @param {Element} view     页面容器（#app-view）
-   * @param {Array}   srcs     当前显示的行数据（用于查当前状态）
-   * @param {Function} reload  重新拉列表
-   */
+  /** 绑定当前渲染出来的所有行内交互（view=页面容器，srcs=当前显示的行数据，reload=重新拉列表） */
   function bind(view, srcs, reload) {
     const { apiErr } = AdminCommon;
     const find = id => srcs.find(x => String(x.id) === String(id));
+    viewEl = view;
     closeAccPop();
 
     // ---------- 单行截断格：点一下就地展开，再点收起（2026-12-11） ----------
@@ -146,7 +144,8 @@ window.AdminSourcesActions = (() => {
       const act = btn.dataset.act, id = btn.dataset.id;
       const s = find(id);
       if (act === 'edit') openModal(s, reload);
-      else if (act === 'test' || act === 'balance') probe(act, id);
+      else if (act === 'test') runTest(id);
+      else if (act === 'balance') checkBalance(id);
       else if (act === 'health') SourceHealth.open(id);
       // WorkBuddy 一键续期（2026-12-07 从反代渠道页迁来）：
       // 逐个账号用 refreshToken 换新 token，接口只返回状态不返回凭据。
@@ -185,25 +184,57 @@ window.AdminSourcesActions = (() => {
 
     // 反代账号块的签到/刷新积分按钮（重绘后重新挂，事件委托在容器上）
     if (typeof RelayAccounts !== 'undefined') RelayAccounts.bind(view, reload);
+
+    // 重绘后恢复仍在进行/已有结果的源级测试状态
+    view.querySelectorAll('[data-src-test-row]').forEach(r => syncTestRow(r.dataset.srcTestRow));
   }
 
-  /** 测试 / 查余额：两个动作的差别只在路由与提示文案 */
-  function probe(act, id) {
-    Api.call('/api/admin?route=' + (act === 'test' ? 'source_test' : 'balance'), { method: 'POST', body: { id }, csrf: true })
+  /** 把某个源的测试状态同步到当前表格（按钮文案/禁用 + 结果行） */
+  function syncTestRow(id) {
+    if (!viewEl) return;
+    const row = viewEl.querySelector('[data-src-test-row="' + id + '"]');
+    const out = viewEl.querySelector('[data-src-test-out="' + id + '"]');
+    const btn = viewEl.querySelector('[data-act="test"][data-id="' + id + '"]');
+    const st = testState[id];
+    if (row) row.style.display = st ? '' : 'none';
+    if (out && st) {
+      out.textContent = st.text || '';
+      out.style.color = st.running ? 'var(--ink-dim)' : (st.ok ? 'var(--ok-text)' : 'var(--red-text)');
+    }
+    if (btn) {
+      btn.disabled = !!(st && st.running);
+      btn.textContent = st && st.running ? '测试中…' : '测试';
+    }
+  }
+
+  /** 源级「测试」：真实发一次最小对话，结果留在该源下方 */
+  function runTest(id) {
+    const key = String(id);
+    if (testState[key] && testState[key].running) return;
+    testState[key] = { running: true, text: '正在测试…用该源第一把启用密钥真实发一次对话，最长约 3 分钟。' };
+    syncTestRow(key);
+    Api.call('/api/admin?route=source_test', { method: 'POST', body: { id }, csrf: true }, true)
       .then(d => {
-        let msg = d.message || '连接正常';
-        if (act === 'test' && d.model) msg += '（模型 ' + d.model + ' · ' + (d.ms ?? 0) + 'ms）';
-        App.flash(msg);
+        const r = (window.TestResult && TestResult.describe)
+          ? TestResult.describe(d)
+          : { text: d.message || (d.ok ? '测试完成' : '测试失败'), bad: !d.ok };
+        testState[key] = { running: false, ok: !r.bad, text: r.text };
+        syncTestRow(key);
       })
+      .catch(e => {
+        testState[key] = { running: false, ok: false, text: '✗ 测试失败 · ' + (e.message || e) };
+        syncTestRow(key);
+      });
+  }
+
+  /** 查余额：结果仍用提示条 */
+  function checkBalance(id) {
+    Api.call('/api/admin?route=balance', { method: 'POST', body: { id }, csrf: true })
+      .then(d => App.flash(d.message || '连接正常'))
       .catch(e => App.flash(e.message, true));
   }
 
-  /**
-   * 打开统一新增/编辑弹窗
-   *
-   * src 为 null = 新增（弹窗顶部两个 TAB 可切换）；
-   * src 有值 = 编辑（TAB 按该源类型自动选中并锁定，见 source-modal-picker.js）。
-   */
+  /** 打开统一新增/编辑弹窗：src 为 null = 新增，有值 = 编辑（TAB 按源类型自动选中） */
   function openModal(src, reload) {
     if (typeof SourceModalPicker !== 'undefined') {
       SourceModalPicker.open({ src, isAdmin: true, onSaved: reload });

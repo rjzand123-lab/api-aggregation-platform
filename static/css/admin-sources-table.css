@@ -57,7 +57,7 @@
 /* 行高 = 字号 × 2.9（默认 12px 时 34.8px），能装下 badge 与按钮，
    同时保证桌面点击区 ≥32px。上下内边距与左右内边距同样按字号推导。 */
 .src-table > thead > tr > th,
-.src-table > tbody > tr:not([data-detail]) > td {
+.src-table > tbody > tr:not([data-detail]):not([data-src-test-row]) > td {
   padding: calc(var(--fs-1, 12px) * .4) calc(var(--fs-1, 12px) * .85);
   font-size: var(--fs-1, 12px);
   line-height: calc(var(--fs-1, 12px) * 1.5);
@@ -65,7 +65,7 @@
   vertical-align: middle;
   overflow: hidden;
 }
-.src-table > tbody > tr:not([data-detail]) {
+.src-table > tbody > tr:not([data-detail]):not([data-src-test-row]) {
   height: calc(var(--fs-1, 12px) * 2.9);
 }
 
@@ -183,6 +183,16 @@
   overflow: visible;
   text-overflow: clip;
   font-size: var(--fs-2, 15px);
+}
+
+/* 源级测试结果行：允许换行展示完整失败原因，字号与主行一致 */
+.src-table > tbody > tr[data-src-test-row] > td {
+  padding: calc(var(--fs-1, 12px) * .45) calc(var(--fs-1, 12px) * .85);
+  font-size: var(--fs-1, 12px);
+  line-height: 1.5;
+  white-space: normal;
+  word-break: break-word;
+  overflow: visible;
 }
 
 /* 触摸屏表头吸顶时保证背景不透明（与 admin-layout-components.css 同口径） */

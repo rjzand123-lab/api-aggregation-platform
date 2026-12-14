@@ -217,3 +217,10 @@ API 源页本身与反代渠道的合并逻辑未变。
 
 `sidebar-data.js` 在「账户」分组新增一项 `{ href: '/user/invite.html', label: '邀请好友', icon: 'share' }`，
 并补了对应的 `share` 图标定义。菜单结构本身（分组顺序、渲染方式）未改。
+
+## 2026-12-14：列表页「测试」按钮加测试中状态与行内结果
+
+- `admin-sources-row.js` 每行新增一个默认隐藏的 `tr[data-src-test-row]`（colspan=12），承载该源测试结论；
+- `admin-sources-actions.js` 的 `runTest` 点击后按钮变「测试中…」并禁用，结论按 `TestResult.describe` 写成绿字/红字留在结果行；状态存模块内 `testState`，列表重绘后由 `bind` 恢复；
+- 「查余额」仍走提示条，不再与测试共用一个函数；
+- `admin-sources-table.css` 的主行单行规则排除 `tr[data-src-test-row]`，结果行允许换行显示完整失败原因。

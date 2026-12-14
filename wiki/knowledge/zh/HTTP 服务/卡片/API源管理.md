@@ -60,7 +60,7 @@ source_files:
 
 ### 前端
 
-- admin-sources.js：源列表主控；admin-sources-actions.js：行内交互（编辑/克隆/测试/检查/查余额/一键续期/删除）。
+- admin-sources.js：源列表主控；admin-sources-actions.js：行内交互（编辑/克隆/测试/检查/查余额/一键续期/删除）。源级「测试」点击后按钮进入「测试中…」禁用态，结果写在源下方新增的结果行（`tr[data-src-test-row]`），成功/失败按 `TestResult.describe` 着绿/红字；进行中与结果状态在列表重绘后由 `AdminSourcesActions.bind` 恢复。
 - admin-sources-probe.js：协议自检折叠面板（relay_probe / relay_status），复用 RelayProbeRender。
 - admin-source-health.js：渠道检查弹窗（源级冷却 + 每账号冷却原因/剩余时间）。
 

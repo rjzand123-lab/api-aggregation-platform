@@ -36,13 +36,7 @@ window.AdminSourcesRow = (() => {
   const { tierBadge } = AdminCommon;
   const DASH = '<span class="muted">—</span>';
 
-  /**
-   * 可展开格：默认单行省略，点一下就地展开（绑定见 admin-sources-actions.js）
-   *
-   * 为什么不用全局 .cell-fold：那个类在 admin-layout-forms.css 里写死
-   * height:28px / max-width:190px，不随字号变；本页要求宽高都跟着 --fs-1 缩放，
-   * 改全局会影响其它页面，所以本页单独用 .src-fold + .src-clamp。
-   */
+  /** 可展开格：默认单行省略，点一下就地展开（绑定见 admin-sources-actions.js） */
   const foldCell = (cls, inner, title) =>
     '<td class="' + cls + ' src-fold" tabindex="0" aria-expanded="false"'
     + ' title="' + T(title) + '">' + inner + '</td>';
@@ -130,21 +124,10 @@ window.AdminSourcesRow = (() => {
           '点击展开/收起完整累计')}
         <td class="col-status"><span class="badge ${+s.status ? 'on' : 'off'} src-status" data-id="${s.id}" style="cursor:pointer;" title="点击切换启用/停用">${+s.status ? '启用' : '停用'}</span></td>
         <td class="col-ops">${opsSum}${opsFull}</td>
-      </tr>` + detailRow(s);
+      </tr>` + detailRow(s) + testRow(s);
   }
 
-  /**
-   * 预算量尺：实测字符/token 与配置值对照（2026-12-09）
-   *
-   * 为什么需要这一格：token_chars_ratio 决定「多少字符折成 1 个 token」，
-   * 是上下文裁剪的量尺。它配错时**没有任何报错**——只是悄悄把用户的
-   * 历史裁掉。源 66 曾长期配 1.35 而实测 3.00，等于把 token 数放大 2.2 倍，
-   * 10 万字符的请求就被判定超预算、砍掉上百条历史，而界面上一个数都看不到。
-   *
-   * 判据：偏差 >20% 标黄（与后端自动校准的写入阈值 ratioMinChange 同口径，
-   * 免得「界面标黄但自动校准不动」或反过来）。样本不足时明说「样本不足」，
-   * 不给假数字——那比不显示更糟。
-   */
+  /** 预算量尺：实测字符/token 与配置值对照，偏差 >20% 标黄（同后端 ratioMinChange 阈值） */
   function ratioCell(s) {
     const cfg = (s.token_chars_ratio === null || s.token_chars_ratio === undefined)
       ? null : +s.token_chars_ratio;
@@ -174,13 +157,7 @@ window.AdminSourcesRow = (() => {
       + '</span>', tip);
   }
 
-  /**
-   * 反代源的折叠明细行（默认隐藏）
-   *
-   * 内容由 AdminSourcesDetail 提供（签到计划 / 一键签到 / 模型块），
-   * 普通源返回空串——没有第二张表就不该多渲染一个空 tr，
-   * 否则表格会出现看不见的空行（colspan 撑高）。
-   */
+  /** 反代源的折叠明细行（默认隐藏）：内容由 AdminSourcesDetail 提供，普通源返回空串 */
   function detailRow(s) {
     if (!s.is_relay || typeof AdminSourcesDetail === 'undefined') return '';
     const body = AdminSourcesDetail.body(s);
@@ -191,6 +168,12 @@ window.AdminSourcesRow = (() => {
     return '<tr data-detail="1" data-models="' + T(JSON.stringify(picked)) + '"'
       + ' style="display:none;"><td colspan="12" style="padding:8px 14px;">'
       + body + '</td></tr>';
+  }
+
+  /** 源级「测试」结果行：默认隐藏，测试中/完成后由 actions 模块显示 */
+  function testRow(s) {
+    return '<tr data-src-test-row="' + T(s.id) + '" style="display:none;">'
+      + '<td colspan="12"><span data-src-test-out="' + T(s.id) + '"></span></td></tr>';
   }
 
   return { rowHtml: rowHtml };
