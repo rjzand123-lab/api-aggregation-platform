@@ -58,28 +58,13 @@ func QwenBuildRequest(src map[string]any, c *QwenCredential, body map[string]any
 	return &UpstreamRequest{URL: qwenEndpoint(src, c), Headers: headers, Payload: raw}, nil
 }
 
-// QwenCatalogModels 固定模型表
-//
-// 上游没有 /models 接口给 OAuth 凭据，官方 CLI 也是把模型写死在
-// QWEN_OAUTH_MODELS 里，故这里不联网。
-func QwenCatalogModels() []map[string]any {
-	return []map[string]any{
-		{"id": "coder-model", "name": "coder-model", "vision": true, "reasoning": false,
-			"note": "Qwen Code 默认编码模型（官方目录里同时标注了视觉能力）"},
-		{"id": "vision-model", "name": "vision-model", "vision": true, "reasoning": false,
-			"note": "视觉理解（图片输入）"},
-		{"id": "qwen3-coder-plus", "name": "qwen3-coder-plus", "vision": false, "reasoning": false,
-			"note": "通义千问 3 编码增强版"},
-		{"id": "qwen3-coder-flash", "name": "qwen3-coder-flash", "vision": false, "reasoning": false,
-			"note": "通义千问 3 编码轻量版（低延迟）"},
-	}
-}
-
 // QwenProbeModels 「从 API 获取模型」入口
 //
-// 目录静态，但仍校验凭据：凭据坏了要立刻在后台报错，而不是等转发时 401。
+// Qwen Code 的 OAuth 凭据上游没有官方 /models 目录接口，但后台允许配置
+// OpenAI 兼容的 base_url：那种上游通常有 /models。因此先真去问一次，
+// 拿到就用真实目录；拿不到如实报错，绝不内置假名单。
 func (a *App) QwenProbeModels(src map[string]any, key string, keyID int) IFlowProbeResult {
-	base := strings.TrimSpace(strOf(src, "base_url"))
+	base := strings.TrimRight(strings.TrimSpace(strOf(src, "base_url")), "/")
 	if base == "" {
 		base = QwenDefaultChatURL()
 	}
@@ -87,18 +72,55 @@ func (a *App) QwenProbeModels(src map[string]any, key string, keyID int) IFlowPr
 	if c == nil || c.AccessToken == "" {
 		return IFlowProbeResult{URL: base, Error: "凭据无法解析（缺少 accessToken），请重新做设备码登录"}
 	}
-	models := QwenCatalogModels()
-	return IFlowProbeResult{OK: true, Models: models, URL: base, Count: len(models), Source: "static"}
+	modelsURL := base + "/models"
+	if r, ok := a.qwenRemoteModels(modelsURL, c); ok {
+		return r
+	}
+	return IFlowProbeResult{URL: modelsURL, Count: 0,
+		Error: "上游没有返回模型目录（" + modelsURL + "）；请在上方手动填写可用模型名"}
+}
+
+// qwenRemoteModels 试问上游 /models（OpenAI 兼容形状：data[].id）
+//
+// 只有 2xx 且能解析出非空 data[] 才算成功；其余（404/401/形状不符）一律返回
+// ok=false，由调用方如实报错——不拿内置表冒充。
+func (a *App) qwenRemoteModels(modelsURL string, c *QwenCredential) (IFlowProbeResult, bool) {
+	res := a.probeHTTP("GET", modelsURL, []HeaderKV{
+		{"Authorization", "Bearer " + c.AccessToken},
+		{"Accept", "application/json"},
+		{"User-Agent", "QwenCode/" + QwenClientVersion},
+	}, nil, 15*time.Second)
+	if res.Err != nil || res.HTTP < 200 || res.HTTP >= 300 {
+		return IFlowProbeResult{}, false
+	}
+	var j map[string]any
+	if json.Unmarshal(res.Body, &j) != nil || j == nil {
+		return IFlowProbeResult{}, false
+	}
+	data, _ := j["data"].([]any)
+	models := make([]map[string]any, 0, len(data))
+	for _, raw := range data {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		id := strings.TrimSpace(strOf(m, "id"))
+		if id == "" {
+			continue
+		}
+		models = append(models, map[string]any{"id": id, "name": id})
+	}
+	if len(models) == 0 {
+		return IFlowProbeResult{}, false
+	}
+	return IFlowProbeResult{OK: true, Models: models, URL: modelsURL, Count: len(models), Source: "upstream"}, true
 }
 
 // ---------------------------------------------------------------- 设备码登录
 
-// qwenVerifierKey settings 键：device_code 只出现在哈希里，不落明文键名
-//
-// 必须用 sha1（与 PHP common/qwencode-device.php 一致）：
-//   - settings.skey 是 varchar(64)，sha256 的十六进制串有 64 字符，
-//     加上前缀 9 字符共 73 字符会被 MySQL 截断/报错，导致 verifier 根本存不进去
-//   - 用 sha1 还保证 PHP↔Go 切换时未过期的一次性 verifier 仍能复用
+// qwenVerifierKey settings 键：device_code 只出现在哈希里，不落明文键名。
+// 必须用 sha1（与 PHP 一致）：skey 是 varchar(64)，sha256 加前缀会超长被截断；
+// 用 sha1 还保证 PHP↔Go 切换时未过期的一次性 verifier 仍能复用。
 func qwenVerifierKey(deviceCode string) string {
 	sum := sha1.Sum([]byte(deviceCode))
 	return "qwen_dev_" + hex.EncodeToString(sum[:])

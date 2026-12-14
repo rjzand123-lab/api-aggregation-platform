@@ -3,14 +3,15 @@ package app
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // IFlowRemoteModels 用给定 Key 打一次 GET /v1/models。
 //
-// 仅当端点不存在（404/405）或响应不是标准 data[] 时退化静态表，标 source=static；
-// 401/403/5xx/网络错误一律报错——不能拿静态表掩盖无效 Key。
+// 401/403/5xx/网络错误、端点不存在（404/405）、响应非标准 data[] 一律报错——
+// 绝不拿内置表冒充上游目录，否则管理员会以为上游有这些模型。
 func (a *App) IFlowRemoteModels(apiKey string, useProxy bool) IFlowProbeResult {
 	up := &UpstreamRequest{
 		URL: IFlowModelsURL,
@@ -28,17 +29,15 @@ func (a *App) IFlowRemoteModels(apiKey string, useProxy bool) IFlowProbeResult {
 		}
 	}
 	if res.HTTP == 404 || res.HTTP == 405 {
-		return iflowStaticResult("上游未提供 /v1/models 端点，已回退固定模型列表")
+		return IFlowProbeResult{URL: IFlowModelsURL, Count: 0,
+			Error: "上游不提供模型目录（GET /v1/models 返回 " + strconv.Itoa(res.HTTP) + "）；请在源配置里手动填写模型名"}
 	}
 	body := string(res.Body)
 	if res.HTTP < 200 || res.HTTP >= 300 {
 		return IFlowProbeResult{URL: IFlowModelsURL, Source: "static", Count: 0, Error: iflowUpstreamError(body, res.HTTP)}
 	}
 	models, errMsg, fallback := iflowRemotePayload(body)
-	if fallback {
-		return iflowStaticResult(errMsg)
-	}
-	if errMsg != "" {
+	if fallback || errMsg != "" {
 		return IFlowProbeResult{URL: IFlowModelsURL, Source: "static", Count: 0, Error: errMsg}
 	}
 	return IFlowProbeResult{OK: true, Models: models, URL: IFlowModelsURL, Count: len(models), Source: "upstream"}

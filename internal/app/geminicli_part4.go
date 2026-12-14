@@ -57,34 +57,10 @@ func (a *App) GeminiPrepareRequest(src map[string]any, plainKey string, body map
 
 // ---------------------------------------------------------------- 模型目录
 
-// GeminiCatalogModels 静态模型表（顺序与参考实现一致，首项为缺省模型）
-//
-// 上游没有可用的模型列表接口（Code Assist 是私有平面），参考实现也是硬编码。
-// 所有模型均为多模态文本模型，可接受图片输入，故 vision=true（与上游能力一致）。
-func GeminiCatalogModels() []map[string]any {
-	rows := [][2]string{
-		{"gemini-3-flash-preview", "Gemini 3 Flash 预览版（参考实现的缺省模型）"},
-		{"gemini-2.5-flash", "Gemini 2.5 Flash（稳定，低延迟）"},
-		{"gemini-2.5-flash-lite", "Gemini 2.5 Flash Lite（最省额度）"},
-		{"gemini-2.5-pro", "Gemini 2.5 Pro"},
-		{"gemini-3-pro-preview", "Gemini 3 Pro 预览版"},
-		{"gemini-3.1-pro-preview", "Gemini 3.1 Pro 预览版"},
-		{"gemini-3.1-flash-lite-preview", "Gemini 3.1 Flash Lite 预览版"},
-		{"gemini-3.5-flash", "Gemini 3.5 Flash"},
-		{"gemini-3.6-flash", "Gemini 3.6 Flash"},
-		{"gemini-3.7-flash", "Gemini 3.7 Flash"},
-		{"gemini-3.8-flash", "Gemini 3.8 Flash"},
-	}
-	out := make([]map[string]any, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, map[string]any{"id": r[0], "name": r[0], "note": r[1], "vision": true})
-	}
-	return out
-}
-
 // GeminiProbeModels 「从 API 获取模型」入口
 //
-// 先续期 + 项目发现（真实连通性校验），再返回静态目录。
+// Code Assist 是私有平面，不提供模型列表接口；这里只做真实连通性校验
+// （续期 + 项目发现），不返回任何内置假名单。
 func (a *App) GeminiProbeModels(src map[string]any, key string, keyID int) IFlowProbeResult {
 	url := GeminiCodeAssist + "/" + GeminiAPIVersion + ":loadCodeAssist"
 	c := a.GeminiResolveCredential(key, keyID)
@@ -95,6 +71,6 @@ func (a *App) GeminiProbeModels(src map[string]any, key string, keyID int) IFlow
 	if _, errMsg := a.GeminiEnsureProject(c, keyID); errMsg != "" {
 		return IFlowProbeResult{URL: url, Error: errMsg}
 	}
-	models := GeminiCatalogModels()
-	return IFlowProbeResult{OK: true, Models: models, URL: url, Count: len(models), Source: "static"}
+	return IFlowProbeResult{URL: url, Count: 0,
+		Error: "Gemini Code Assist 不提供模型目录接口，请在上方手动填写可用模型名"}
 }

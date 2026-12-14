@@ -61,8 +61,9 @@ func (a *App) traeProbeEndpoint(c map[string]any) (string, string) {
 
 // TraeProbeModels 获取 Trae 模型目录（含倍率）
 //
-// 真实目录优先：注册表里「用户可见聊天模型」直接作为目录（含 4.1 等新模型）；
-// 注册表失败/拉空才退回内置兜底名单 + 同名匹配倍率。
+// 目录**唯一来源**是倍率注册表里「用户可见的聊天模型」：
+// usage=chat_completion 且 config_switch≠false 且 is_invisible_to_user≠true。
+// 注册表拉不到就报错，绝不回退硬编码名单——假名单会让人以为上游有、实际没有。
 func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 	if msg := TraeCredentialError(c); msg != "" {
 		return TraeModelProbe{Error: msg}
@@ -73,7 +74,6 @@ func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 	}
 	rates := a.TraeFetchRatesMap(c, TraeCatalogFunctions(c))
 
-	// 真实目录：注册表里「用户可见的聊天模型」
 	realIDs := make([]string, 0, len(rates.Map))
 	for id, info := range rates.Map {
 		if info.Selected {
@@ -81,94 +81,35 @@ func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 		}
 	}
 	sort.Strings(realIDs)
-
-	models := make([]map[string]any, 0, 32)
-	matched := 0
-	real := len(realIDs) > 0
-	if real {
-		for _, id := range realIDs {
-			info := rates.Map[id]
-			// 显示名优先用内置名单里登记过的（跟上游 config_name 大小写一致时），
-			// 否则直接用 id 本身——绝不编造显示名。
-			display := id
-			for _, pair := range TraeFallbackModels() {
-				if pair[0] == id && pair[1] != "" {
-					display = pair[1]
-					break
-				}
-			}
-			var multiplier, rateDiscount, rateActivity any
-			if info.Rate != nil {
-				multiplier = *info.Rate
-			}
-			if info.RateDiscount != nil {
-				rateDiscount = *info.RateDiscount
-			}
-			if info.RateActivity != nil {
-				rateActivity = *info.RateActivity
-			}
-			if info.Rate != nil {
-				matched++
-			}
-			models = append(models, map[string]any{
-				"id":             id,
-				"name":           display,
-				"vision":         false,
-				"multiplier":     multiplier,
-				"rateDiscount":   rateDiscount,
-				"rateActivity":   rateActivity,
-				"context_window": info.ContextWindow,
-			})
-		}
-	} else {
-		// 兜底：内置名单 + 同名匹配倍率（保持原逻辑）
-		for _, pair := range TraeFallbackModels() {
-			id, display := pair[0], pair[1]
-			var multiplier, rateDiscount, rateActivity any
-			if info, ok := rates.Map[id]; ok {
-				if info.Rate != nil {
-					multiplier = *info.Rate
-				}
-				if info.RateDiscount != nil {
-					rateDiscount = *info.RateDiscount
-				}
-				if info.RateActivity != nil {
-					rateActivity = *info.RateActivity
-				}
-				if multiplier != nil {
-					matched++
-				}
-				if info.ContextWindow > 0 {
-					// 窗口信息在兜底里也一并带出来
-					models = append(models, map[string]any{
-						"id":             id,
-						"name":           display,
-						"vision":         false,
-						"multiplier":     multiplier,
-						"rateDiscount":   rateDiscount,
-						"rateActivity":   rateActivity,
-						"context_window": info.ContextWindow,
-					})
-					continue
-				}
-			}
-			models = append(models, map[string]any{
-				"id":             id,
-				"name":           display,
-				"vision":         false,
-				"multiplier":     multiplier,
-				"rateDiscount":   rateDiscount,
-				"rateActivity":   rateActivity,
-				"context_window": 0,
-			})
-		}
+	if len(realIDs) == 0 {
+		return TraeModelProbe{URL: url, Error: "上游倍率注册表没有返回任何可见模型" +
+			"（可能是凭据失效、版本号偏小被静默降级，或该账号确实没有可用模型）"}
 	}
 
-	msg := "这是内置参考名单（" + Itoa(len(models)) + " 个，其中 " + Itoa(matched) +
-		" 个从倍率注册表匹配到倍率），**不一定等于你账号在 IDE 里的目录**；" +
-		"要拿到真实目录与档位声明，请上传桌面端的 state.vscdb"
-	if real {
-		msg = "已从倍率注册表拿到真实可见目录（" + Itoa(len(models)) + " 个模型）"
+	models := make([]map[string]any, 0, len(realIDs))
+	matched := 0
+	for _, id := range realIDs {
+		info := rates.Map[id]
+		var multiplier, rateDiscount, rateActivity any
+		if info.Rate != nil {
+			multiplier = *info.Rate
+			matched++
+		}
+		if info.RateDiscount != nil {
+			rateDiscount = *info.RateDiscount
+		}
+		if info.RateActivity != nil {
+			rateActivity = *info.RateActivity
+		}
+		models = append(models, map[string]any{
+			"id":             id,
+			"name":           id,
+			"vision":         false,
+			"multiplier":     multiplier,
+			"rateDiscount":   rateDiscount,
+			"rateActivity":   rateActivity,
+			"context_window": info.ContextWindow,
+		})
 	}
 	return TraeModelProbe{
 		OK:      true,
@@ -176,7 +117,7 @@ func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 		Models:  models,
 		Count:   len(models),
 		Matched: matched,
-		Message: msg,
+		Message: "已从倍率注册表拿到真实可见目录（" + Itoa(len(models)) + " 个模型）",
 	}
 }
 

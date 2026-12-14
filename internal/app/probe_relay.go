@@ -84,8 +84,8 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 		return withItems(fromIFlowResult(r), r), true
 
 	case "iflow":
-		// 不联网：只校验 Key，模型来自内置静态目录
-		r := IFlowProbeModels(src, key)
+		// 真去问上游 /v1/models；上游不提供就明确报错，不回退内置表
+		r := a.IFlowProbeModels(src, key)
 		return withItems(fromIFlowResult(r), r), true
 
 	case "qwen-code":

@@ -66,7 +66,8 @@ Trae（CN / 国际 / 企业三态）是**私有 SSE 协议**：上游恒为 `HTT
 - 倍率注册表 `batch_get_detail_param` 三个头缺一不可；`X-Ide-Version-Code` 用小值只回 6.5KB 空壳（静默降级）；function 要分批，实测 12 个会超时（`trae_rates.go` 取 6）。
 - 探测 / 目录查询的 function 槽位必须与聊天一致（chat_v3），曾因用 solo_agent 导致目录永远查不到而聊天却正常。
 - **模型目录的真实来源就是倍率注册表**（`TraeProbeModels`）：`usage=chat_completion` 且 `config_switch≠false` 且 `is_invisible_to_user≠true` 的 `config_name` 才是用户可见聊天模型（2026-12-14 实测 153 条 config 只筛出 29 条，custom_model/summary/隐藏项全滤掉）。旧的「只给兜底名单补倍率」会在上游上新时漏模型。
-- `deepseek-v4.1-flash` 是**独立于** `DeepSeek-V4-Flash` 的上游配置（倍率 0.06 vs 0.2）；v4-flash 已被标记 `config_switch=false`（不再对用户开放）。兜底名单里把 4.1 显示名贴在 v4-flash 上已过时。
+- `deepseek-v4.1-flash` 是**独立于** `DeepSeek-V4-Flash` 的上游配置（倍率 0.06 vs 0.2）；v4-flash 已被标记 `config_switch=false`（不再对用户开放）。
+- **2026-12-14 起彻底删除 `TraeFallbackModels()` 兜底名单**：注册表拉不到（凭据失效/版本号偏小被静默降级/账号无模型）就如实报错，不再用硬编码名单顶着。实测源 66 真实目录 26 个模型、全部带倍率。
 - 复读是「伪成功」：HTTP 200、大量 output 事件、无 error、正文非空，唯一异常是逐字重复最后一条 user 文本且没有 token_usage，必须由 `trae_echo.go` 识别。
 - 思考档位**必须在模型声明的 `options` 里**（`model_meta.effort_json`）：上游对不认识的档位静默忽略，不报错。所以「强制 light」只在声明含 light 时才成立，声明只有 high/extra_high 时低思考请求要落到 high，否则等于没发档位（实测 light 的思考 token 中位数反而高于 high）。解析与决策已拆成 `traeEffortDeclared` + `traeEffortPick`（`trae_part2.go`），决策是纯函数、可脱库单测。
 

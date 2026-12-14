@@ -71,26 +71,6 @@ func uniqueStrings(in []string) []string {
 	return out
 }
 
-// TraeFallbackModels 兜底模型名（仅当倍率注册表拉不到时用）。
-//
-// 键=上游内部 ID，值=IDE 显示名。2026-12-14 实测 4.1 是独立配置、
-// v4-flash 已 switch=false，故拆成两条。真实目录以注册表为准，这里只保证不空。
-func TraeFallbackModels() [][2]string {
-	return [][2]string{
-		{"deepseek-v4.1-flash", "DeepSeek-V4.1-Flash"},
-		{"DeepSeek-V4-Flash", "DeepSeek-V4-Flash"},
-		{"DeepSeek-V4-Pro", "DeepSeek-V4-Pro"},
-		{"glm-5.3", "GLM-5.3"},
-		{"glm-5.3-flash", "GLM-5.3-Flash"},
-		{"kimi-k3", "Kimi-K3"},
-		{"kimi-k2.8-preview", "Kimi-K2.8-Preview"},
-		{"qwen3.8-max", "Qwen3.8-Max"},
-		{"qwen3.8-flash", "Qwen3.8-Flash"},
-		{"minimax-m3", "MiniMax-M3"},
-		{"doubao-seed-2.1-pro", "Doubao-Seed-2.1-Pro"},
-	}
-}
-
 // traeCatalogFunctions 要查询的 function 槽位：
 // Trae CN 的三个分组 + 凭据里的默认槽位（去重）
 func TraeCatalogFunctions(c map[string]any) []string {

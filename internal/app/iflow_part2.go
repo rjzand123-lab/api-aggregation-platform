@@ -25,29 +25,6 @@ func IFlowBuildRequest(src map[string]any, cred *IFlowCredential, body map[strin
 	return &UpstreamRequest{URL: iflowEndpoint(src), Headers: headers, Payload: raw}, nil
 }
 
-// IFlowCatalogModel 静态目录条目
-type IFlowCatalogModel struct {
-	ID        string
-	Name      string
-	Vision    bool
-	Reasoning bool
-	Note      string
-}
-
-// IFlowCatalogModels 固定模型表（iFlow 没有给 API Key 的稳定 /models 目录）
-//
-// 能力标注只按模型自身公开定位，不按名称臆测。
-func IFlowCatalogModels() []IFlowCatalogModel {
-	return []IFlowCatalogModel{
-		{"iflow-rome-30ba3b", "iflow-rome-30ba3b", false, false, "iFlow 自有 Rome 模型（默认目录项，能力未实测）"},
-		{"qwen3-coder-plus", "qwen3-coder-plus", false, false, "通义千问 3 编码增强版"},
-		{"qwen3-max", "qwen3-max", false, true, "通义千问 3 旗舰，支持思考模式（字段待实测）"},
-		{"qwen3-vl-plus", "qwen3-vl-plus", true, false, "通义千问 3 视觉增强版（图片输入）"},
-		{"glm-4.6", "glm-4.6", false, true, "智谱 GLM-4.6；报告提示需注入 thinking 参数（TODO）"},
-		{"deepseek-r1", "deepseek-r1", false, true, "DeepSeek R1 推理模型；报告提示需注入 thinking 参数（TODO）"},
-	}
-}
-
 // IFlowProbeResult 目录探测结果
 type IFlowProbeResult struct {
 	OK     bool
@@ -58,37 +35,19 @@ type IFlowProbeResult struct {
 	Source string // static / upstream
 }
 
-// iflowStaticResult 静态目录结果（source=static：明确告诉后台这不是上游权威列表）
-func iflowStaticResult(note string) IFlowProbeResult {
-	models := IFlowCatalogModels()
-	out := make([]map[string]any, 0, len(models))
-	for _, m := range models {
-		out = append(out, map[string]any{
-			"id": m.ID, "name": m.Name, "vision": m.Vision,
-			"reasoning": m.Reasoning, "note": m.Note,
-		})
-	}
-	return IFlowProbeResult{OK: true, Models: out, URL: IFlowModelsURL, Error: note, Count: len(out), Source: "static"}
-}
-
-// IFlowProbeModels 「从 API 获取模型」入口：不联网，只校验凭据。
+// IFlowProbeModels 「从 API 获取模型」入口：真去问上游 /v1/models。
 //
-// 仍校验凭据：Key 坏了要立刻在后台报错，而不是等转发时 401。
-func IFlowProbeModels(src map[string]any, key string) IFlowProbeResult {
-	base := strings.TrimSpace(strOf(src, "base_url"))
-	url := IFlowDefaultChatURL
-	if base != "" {
-		url = base
-	}
-	if IFlowParseCredential(key) == nil {
+// 端点存在且返回标准 data[] → 用真实目录；404/405、形状不符、Key 无效一律如实报错，
+// 绝不用内置表冒充（iFlow 实测公开网络就是 404）。
+func (a *App) IFlowProbeModels(src map[string]any, key string) IFlowProbeResult {
+	cred := IFlowParseCredential(key)
+	if cred == nil {
 		return IFlowProbeResult{
-			URL: url, Source: "static", Count: 0,
-			Error: "凭据无法解析：请填写 iFlow API Key（裸 Key 或 {\"apiKey\":\"...\"} JSON）",
+			URL: IFlowModelsURL, Count: 0,
+			Error: "凭据无法解析：请填写 iFlow API Key（裸 Key 或 JSON）",
 		}
 	}
-	res := iflowStaticResult("")
-	res.URL = url
-	return res
+	return a.IFlowRemoteModels(cred.APIKey, strOf(src, "use_proxy") == "1")
 }
 
 // iflowUpstreamError 提取上游错误文案
