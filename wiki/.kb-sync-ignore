@@ -9,3 +9,6 @@
 # 它不是可执行源码，也没有任何代码引用它；真正的表结构定义在
 # internal/install/schema_gen.go，那里已有卡片覆盖。
 docs/pricing-audit-20261203/schema_core.sql
+
+# 2026-12-14 排查豆包签到时的试验脚本（a_bogus 签名验证），历史遗留未跟踪文件，非源码。
+tools/abogus/server.js

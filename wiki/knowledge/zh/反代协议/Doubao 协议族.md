@@ -82,6 +82,10 @@ source_files:
 - **活动赠送额度（2026-12-14 新增显示）**：同一响应里的 `incentive_quota_section.window_limit_groups[]`，`feature_group="doubao_activity_reward_quota"`，`window_limits[].total_amount` 就是签到攒下的额度，`end_time` 是毫秒时间戳（到期日）。
   实测它与 `quota_blance_usage` 里「赠送」那一栏**是同一笔钱**（都是 200），所以文案只在「活动额度 > 赠送栏」时才单独加一段，否则同一笔显示两遍；到期日始终补在末尾。
   当前输出形如：`剩余额度 2342（套餐 2142 + 赠送 200），活动额度 01-12 到期`。
+   **额度包明细（2026-12-14 方案 A 新增）**：`doubaoParseQuotaBody` 现在把 `quota_blance_usage` 各分类
+   （套餐/赠送）按 `{name, capacity, remain, end_time}` 填进 `Packages` 返回，由 RelayAccountCredits
+   一并缓存到 `relay_account_state.credits_packages`，前端账号行据此逐条列出「额度包：套餐 剩 X / 赠送
+   剩 Y 到期 MM-DD」。防重复口径不变：活动赠送若已被「赠送」栏包含就不重复列，否则补齐一条「活动赠送」。
 - 积分：`POST /commerce/benefit_supply/credit/get_credit_num_optional_tasks`，body `{need_tasks:true}`，取 `data.credit_info.total_credit_num`。**没有 /alice 前缀**，与额度不是同一组上游；实测账号普遍为 0。
 - Bot 额度 `/alice/bot/get_bot_create_quota` 实测能通，暂未接入。
 - 倍率：上游把价格倍率写在 `tag_list[].text` 文案里（`0.65x`、`限时优惠 0.01x`、`新上线 0.80x`），无独立数字字段。`doubaoTagMultiplier` 从文案解析；无数字的标签（「小额免费」）返回 nil，前端显示「—」，不编值。

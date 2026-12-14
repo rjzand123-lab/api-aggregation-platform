@@ -81,6 +81,19 @@ const RelayAccRender = (() => {
     if (zero) html += (typeof RelayRecoverText !== 'undefined')
       ? RelayRecoverText.usedUpHtml(a) : ' <span class="badge err sm">已用完</span>';
     if (c.at) html += '<span class="muted"> · ' + T(stamp(c.at)) + ' 更新</span>';
+    // 额度包明细（豆包/WorkBuddy 等渠道有；数组为空就不显示，避免行内噪音）
+    const pkgs = Array.isArray(c.packages) ? c.packages : [];
+    if (pkgs.length) {
+      const bits = pkgs.map(p => {
+        const nm = String(p.name || '额度包');
+        const left = num(p.remain);
+        const leftTxt = left === null ? '?'
+          : (p.capacity !== undefined && p.capacity !== null && Number(p.capacity) > Number(p.remain)
+            ? left + '/' + num(p.capacity) : String(left));
+        return nm + ' 剩 ' + leftTxt + (p.end_time ? ' 到期 ' + T(p.end_time) : '');
+      });
+      html += '<br><span class="muted" style="font-size:var(--fs-1,11px)">额度包：' + bits.join('；') + '</span>';
+    }
     return html;
   }
 

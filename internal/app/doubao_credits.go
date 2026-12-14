@@ -67,10 +67,12 @@ func doubaoParseCreditBody(raw []byte) RelayCreditsResult {
 	}
 	return RelayCreditsResult{OK: true, Remain: root.Data.CreditInfo.Total, Message: msg}
 }
+
 // doubaoCreditText 积分整数转文案（上游给的是整数，但 JSON 解出来是 float64）
 func doubaoCreditText(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
+
 const (
 	DoubaoQuotaEndpoint = "https://www.doubao.com/alice/commerce/sale/subscription/quota/summary/"
 	// DoubaoProductLine 会员额度的产品线标识（实测只有 membership 返回额度字段，
@@ -175,6 +177,45 @@ func doubaoParseQuotaBody(raw []byte) RelayCreditsResult {
 			}
 		}
 	}
+
+	// 额度包明细（前端账号行的数据源，一条 = 上游 quota_blance_usage 的一个分类）：
+	// 套餐/赠送分开记；活动赠送若已被「赠送」栏包含就不重复列，否则补齐一条，
+	// 与下方文案同一套防重复口径，避免把同一笔额度显示两遍。
+	// 带宽度的明细比一个合计数字更能回答「签到攒的和豆包送的各有多少」。
+	var pkgs []map[string]any
+	for _, u := range root.Data.BlanceUsage {
+		total := parseAmount(u.TotalAmount)
+		if total <= 0 {
+			continue
+		}
+		used := parseAmount(u.UsedAmount)
+		left := total - used
+		if left < 0 {
+			left = 0
+		}
+		p := map[string]any{
+			"name":     u.Title,
+			"capacity": total,
+			"remain":   left,
+		}
+		if u.Title == "赠送" && incentiveEnd > 0 {
+			p["end_time"] = time.UnixMilli(incentiveEnd).Format("2006-01-02")
+		}
+		pkgs = append(pkgs, p)
+	}
+	if incentive > giftTotal {
+		extra := incentive - giftTotal
+		p := map[string]any{
+			"name":     "活动赠送",
+			"capacity": extra,
+			"remain":   extra,
+		}
+		if incentiveEnd > 0 {
+			p["end_time"] = time.UnixMilli(incentiveEnd).Format("2006-01-02")
+		}
+		pkgs = append(pkgs, p)
+	}
+
 	msg := "剩余额度 " + doubaoCreditText(remain)
 	if len(parts) > 0 {
 		msg += "（" + strings.Join(parts, " + ") + "）"
@@ -188,8 +229,9 @@ func doubaoParseQuotaBody(raw []byte) RelayCreditsResult {
 	if !root.Data.MemberInfo.HasActive {
 		msg += "，无生效会员"
 	}
-	return RelayCreditsResult{OK: true, Remain: remain, Message: msg}
+	return RelayCreditsResult{OK: true, Remain: remain, Message: msg, Packages: pkgs}
 }
+
 const (
 	// DoubaoCheckinEndpoint 每日签到。scene=活动组（2026-12-13 实测：_v3 有效，_v2 也通）
 	DoubaoCheckinEndpoint = "https://www.doubao.com/alice/ug/campaign/landing/checkin"
