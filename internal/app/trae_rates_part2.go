@@ -71,10 +71,16 @@ func uniqueStrings(in []string) []string {
 	return out
 }
 
-// traeCatalogFunctions 要查询的 function 槽位：
-// Trae CN 的三个分组 + 凭据里的默认槽位（去重）
+// traeCatalogFunctions 要查询的 function 槽位：全部含可见聊天模型的分组（去重）。
+//
+// 只查 solo_agent/chat_v3/builder_v3 会漏掉 solo_coder 等分组里的模型
+// （glm-5、kimi-k2.5、qwen-3.5、DeepSeek-V4-Flash 等实测在聊天槽位可调用）。
 func TraeCatalogFunctions(c map[string]any) []string {
-	slots := []string{"solo_agent", "chat_v3", "builder_v3"}
+	slots := []string{
+		"solo_agent", "chat_v3", "builder_v3", "solo_work_lite",
+		"solo_agent_remote", "solo_work_remote", "solo_agent_lite", "solo_coder",
+		"solo_design_lite", "solo_design_remote",
+	}
 	if f := strings.TrimSpace(strOf(c, "function")); f != "" {
 		slots = append(slots, f)
 	}

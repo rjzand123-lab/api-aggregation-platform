@@ -118,14 +118,19 @@ func TraeParseRates(doc map[string]any) map[string]traeRateInfo {
 			// 上下文窗口（2026-11-24）：即使没有倍率也值得记下来，
 			// 因为窗口信息与倍率是独立的两类数据。
 			ctxWin := traeContextWindow(entry)
-			if rate == nil && rateDiscount == nil && rateActivity == nil && ctxWin == 0 {
+			// 可见聊天模型即使没有倍率/窗口数据也必须保留：上游有 3 个可见模型
+			// （glm-4.7-flash / mimo-v2.5 / mimo-v2.5-pro）没有下发倍率，此前被这条
+			// 条件误删，表现为「获取的模型列表不完整」。
+			if !selected && rate == nil && rateDiscount == nil && rateActivity == nil && ctxWin == 0 {
 				continue
 			}
 			if prev, exists := out[id]; !exists {
 				out[id] = traeRateInfo{Rate: rate, RateDiscount: rateDiscount, RateActivity: rateActivity, Selected: selected, ContextWindow: ctxWin}
-			} else if prev.ContextWindow == 0 && ctxWin > 0 {
-				// 同一模型出现在多个 function 下：补齐窗口信息
-				prev.ContextWindow = ctxWin
+			} else {
+				// 同一模型出现在多个 function 下：补齐窗口并合并可见性
+				if prev.ContextWindow == 0 && ctxWin > 0 {
+					prev.ContextWindow = ctxWin
+				}
 				prev.Selected = prev.Selected || selected
 				out[id] = prev
 			}
