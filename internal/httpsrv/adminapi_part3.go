@@ -27,25 +27,23 @@ func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
 	if authErr != nil {
 		// 数据库故障必须与「密码错」区分开，且不计失败次数——数据库挂掉会把
 		// 所有管理员锁死在限速里。
+		s.recordLoginAttempt(r, "admin", 0, username, false, "db_error")
 		apiErr(w, "服务暂时不可用，请稍后重试", 500)
 		return
 	}
 	if !okAuth {
 		s.adminLoginFail(ip, username)
+		s.recordLoginAttempt(r, "admin", 0, username, false, "bad_cred")
 		apiErr(w, "用户名或密码错误", 401)
 		return
 	}
 	s.adminLoginClear(ip, username)
+	s.recordLoginAttempt(r, "admin", appInt(row, "id"), username, true, "")
 	s.issueAdminSession(w, r, row, pass)
 }
 
 // adminLoginGate 登录前置校验：CSRF 与二维限速。通过返回 true，否则已写好响应返回 false。
-//
-// CSRF（登录 CSRF 修复，2026-12-07）：login 是 pub 路由，不走 handleAdminAPI 的
-// checkCSRF，因此必须在 handler 内显式校验。前端登录页先用 GET ?route=csrf 取
-// token 与匿名会话 Cookie（adminCSRFHandler），再带 X-CSRF-Token 提交本请求。
-// 拿不到 token / 会话（或 token 不匹配）→ 明确 403，绝不静默放行
-// （旧实现直接跳过，第三方页面可诱导受害者以攻击者账号登录）。
+// login 是 pub 路由，必须在 handler 内显式校验 CSRF；缺 token/会话直接 403。
 func (s *Server) adminLoginGate(w http.ResponseWriter, r *http.Request, ip, username string) bool {
 	loginSess, _, hasSess := s.currentSession(r, "admin")
 	if !hasSess || !checkCSRF(r, loginSess) {
@@ -54,6 +52,7 @@ func (s *Server) adminLoginGate(w http.ResponseWriter, r *http.Request, ip, user
 	}
 	// 二维限速：IP 与账号任一维度超限即拒（见 adminloginguard.go）。
 	if s.adminLoginLocked(ip, username) {
+		s.recordLoginAttempt(r, "admin", 0, username, false, "locked")
 		apiErr(w, "尝试过于频繁，请 15 分钟后再试", 429)
 		return false
 	}

@@ -24,17 +24,20 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 		// 登录失败限速（15 分钟窗口，≥5 次锁定）
 		ip := clientIP(r)
 		if s.throttleLocked("user", ip) {
+			s.recordLoginAttempt(r, "user", 0, username, false, "locked")
 			apiErr(w, "尝试过于频繁，请 15 分钟后再试", 429)
 			return
 		}
 		u, okAuth, authErr := s.verifyUserCredential(r, username, passwordPlain)
 		if authErr != nil {
 			// 与管理员登录同一原则：数据库故障 ≠ 密码错，不能回 401 掩盖故障
+			s.recordLoginAttempt(r, "user", 0, username, false, "db_error")
 			apiErr(w, "服务暂时不可用，请稍后重试", 500)
 			return
 		}
 		if !okAuth {
 			s.throttleFail("user", ip)
+			s.recordLoginAttempt(r, "user", appInt(u, "id"), username, false, "bad_cred")
 			apiErr(w, "用户名或密码错误", 401)
 			return
 		}
@@ -50,6 +53,7 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 		// 把「上一次登录 IP」冲成自己的地址，把真实痕迹盖掉。
 		// 用与限速同一个 ip（clientIP(r)，不可伪造），不是读头拼出来的。
 		s.App.RecordLoginIP(appInt(u, "id"), ip)
+		s.recordLoginAttempt(r, "user", appInt(u, "id"), username, true, "")
 
 		_, id := s.sess.create(appInt(u, "id"), strOf(u, "username"), "user")
 		setSessionCookie(w, r, "user", id)

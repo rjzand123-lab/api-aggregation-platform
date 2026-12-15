@@ -11,9 +11,9 @@ import (
 const migrateMarkKey = "schema_migration_version"
 
 // currentSchemaVersion 本代码期望的迁移版本：每新增一条迁移就 +1（单调递增）。
-// 2026-12-15 追加：model_meta.max_ok_chars / min_fail_chars（上下文容量自动学习），见 migrate_ctxcap.go。
+// 2026-12-15 追加：login_logs 登录日志表（migrate_loginlogs.go）。
 // 历史迁移记录见 git 历史与知识库；标记值同时含清单指纹（migrationMark），忘记 bump 也能自愈。
-const currentSchemaVersion = 2026121501
+const currentSchemaVersion = 2026121502
 
 // migrationMark 迁移标记值 = 版本号 + 迁移清单指纹（2026-12-05 线上事故后加）。
 // 指纹覆盖清单内容，忘记 bump 版本号也能自愈；只取表名列名不取 DDL 全文。

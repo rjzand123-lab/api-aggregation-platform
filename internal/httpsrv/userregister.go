@@ -1,13 +1,6 @@
 // 用户注册（2026-12-13）：免邀请码，支持邀请链接。
-//
-// 契约与登录同一套：匿名小体积请求体、IP 限速、Argon2id 哈希、
-// 成功后直接建会话并下发 Cookie，前端无需再跳一次登录。
-//
-// ## 邀请口径
-//
-// 注册表单**没有邀请码输入框**：来源由邀请链接的 ?invite= 参数带进来。
-// 邀请码无效/被禁用/不存在一律**静默当作自然注册**——不能因为邀请码填错
-// 就让用户注册不了，那会把「链接过期」变成「注册失败」。
+// 契约与登录同一套：匿名小体积请求体、IP 限速、Argon2id 哈希、成功后直接建会话。
+// 注册表单没有邀请码输入框，来源由邀请链接的 ?invite= 参数带入；无效邀请码静默按自然注册处理。
 package httpsrv
 
 import (
@@ -93,6 +86,7 @@ func (s *Server) userRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 注册即登录：与 login 同一套会话与 Cookie 处理
+	s.recordLoginAttempt(r, "user", newID, username, true, "register")
 	_, sessID := s.sess.create(newID, username, "user")
 	setSessionCookie(w, r, "user", sessID)
 	s.throttleClear("user", ip)

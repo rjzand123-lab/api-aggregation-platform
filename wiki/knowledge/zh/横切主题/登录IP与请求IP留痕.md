@@ -143,7 +143,12 @@ IP 来源必须是 `clientIP(r)`（即 `app.ResolveClientIP`，不可伪造）�
 - `internal/app/product_test.go` 的测试库构造会补建这些列：测试直连库、不走
   `RunMigrations`，缺列时测试会以「主键没回传」的形式失败，误导成主键回传写反了。
 
-## 6. 验证方式
+## 6. 登录日志表（2026-12-15 新增）
+
+`login_logs` 在每次登录尝试（成功/失败、用户/管理员）落一行，`client_ip` / `client_ip_direct` / `client_ip_forwarded` 与请求日志三列同源（`ResolveIPInfo`）。
+个人中心通过 `route=login_logs` 查看自己的记录。边缘节点名单失效时，认定 IP 可能变成边缘节点地址，但直连地址与原始转发记录仍保留，可事后还原；前端会并列展示这三列。
+
+## 7. 验证方式
 
 - 单测（不连库）：`internal/app/clientip_info_test.go`
   （Final 与 `ResolveClientIP` 必须逐字一致 / 伪造头判疑似 / 正常链路不误报 / context 往返）。

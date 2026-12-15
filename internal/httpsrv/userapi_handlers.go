@@ -42,6 +42,8 @@ var userHandlers = map[string]userRoute{
 	"profile_update":  {h: (*Server).userProfileHandler},
 	"email_bind":      {h: (*Server).userProfileHandler},
 	"password_change": {h: (*Server).userProfileHandler},
+	// 登录日志（只读，只看自己）
+	"login_logs": {h: userLoginLogsHandler, ro: true},
 
 	// 用户文档：等级结算机制 + 错误码解释（登录后才可访问）
 	"docs": {h: userDocsHandler, ro: true},

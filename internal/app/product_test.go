@@ -39,7 +39,7 @@ func newProductTestApp(t *testing.T) *App {
 		t.Skipf("连不上 MySQL，跳过：%v", err)
 	}
 	// 确保两张表存在（与生产迁移同一份 DDL，幂等）
-	for _, sql := range append(schemaMigrationProductsTables, schemaMigrationPayTables...) {
+	for _, sql := range append(append(schemaMigrationProductsTables, schemaMigrationPayTables...), schemaMigrationLoginLogTables...) {
 		if _, _, err := pool.Exec(sql); err != nil {
 			t.Skipf("建表失败，跳过：%v", err)
 		}

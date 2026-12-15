@@ -36,6 +36,11 @@ func userLogoutHandler(s *Server, w http.ResponseWriter, r *http.Request, _ stri
 	apiOK(w, map[string]any{})
 }
 
+// userLoginLogsHandler 个人中心登录日志（只看自己）
+func userLoginLogsHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, sess *session, _ map[string]any) {
+	s.userLoginLogs(w, r, sess)
+}
+
 // userCSRFHandler 下发当前会话的 CSRF token
 func userCSRFHandler(_ *Server, w http.ResponseWriter, _ *http.Request, _ string, sess *session, _ map[string]any) {
 	apiOK(w, map[string]any{"token": sess.CSRF})

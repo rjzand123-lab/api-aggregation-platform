@@ -67,7 +67,11 @@
         <div id="pass-msg"></div>
         <button class="btn primary" type="submit">修改密码</button>
       </form>
-    </div>`;
+    </div>
+
+    <div id="login-logs-slot"></div>`;
+
+  if (typeof UserLoginLogs !== 'undefined') UserLoginLogs.mount(document.getElementById('login-logs-slot'));
 
   const show = (id, ok, text) => {
     const box = document.getElementById(id);
