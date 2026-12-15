@@ -1,39 +1,7 @@
-// 思考意图（thinking intent）的统一语义层
+// 思考意图（thinking intent）的统一语义层：客户端 N 种表达 → 唯一意图 → 上游 M 种表达。
 //
-// 为什么需要这一层（2026-11-23 实测结论）：
-// 客户端与上游对「思考」的表达方式完全不统一，而网关此前把它们当成
-// 一堆互不相关的字段名原样透传，导致语义彻底失效。实测（deepseek-flash，
-// 六种「不思考」表达全部失败）：
-//
-//	客户端表达                          实际结果
-//	不传思考字段                        上游仍思考
-//	reasoning_effort: "none"            上游仍思考
-//	reasoning_effort: "off"             上游仍思考
-//	enable_thinking: false              上游仍思考
-//	preserve_thinking: false            上游仍思考
-//	thinking: {type:"disabled"}         某源直接 400
-//
-// 根因不是「字段名不匹配」，而是**缺失语义中间层**：
-//   - 客户端说「不要思考」的方式有 N 种（reasoning_effort=none / thinking.type=disabled
-//     / enable_thinking=false / preserve_thinking=false …）
-//   - 上游接受「不要思考」的方式也有 M 种，且**各源不同**
-//   - 而 N 与 M 没有任何对应关系，原样透传等于把 A 方言扔给只懂 B 方言的上游
-//
-// 更危险的是「静默错误」：字段被上游忽略时不会报错，请求照常 200，
-// 但客户端要「不思考」却拿到了思考结果、要「深度思考」却拿到浅思考——
-// 代码质量、token 成本、响应延迟全部悄悄走偏，比直接 400 更难发现。
-//
-// 因此本文件定义唯一的中间语义，流程变为：
-//
-//	客户端字段（N 种表达）
-//	   ↓ ParseClientIntent  ← 归一化，只关心「用户到底想要什么」
-//	ThinkingIntent（网关内部唯一语义）
-//	   ↓ RenderForUpstream  ← 按该源实际认的形态翻译
-//	上游字段（M 种表达之一）
-//
-// 无法翻译时**明确报错**而不是静默降级——这是本项目明确的取舍：
-// 宁可让客户端看到「该模型不支持关闭思考」，也不要它以为自己关掉了、
-// 结果拿到与被预期相反的思考行为。
+// 缺这一层时字段被上游静默忽略，请求照常 200，但「要关闭却思考、要深度却浅思」不会报错。
+// 决策记录（2026-11-23 六种关闭方言实测、为何选择明确报错而非静默降级）见提交说明与知识库。
 package app
 
 import (
@@ -45,15 +13,7 @@ func (ti ThinkingIntent) IsZero() bool {
 	return ti.Want == ThinkUnspecified && ti.Effort == EffortEmpty && ti.Budget == 0
 }
 
-// effortFromString 统一各家的强度写法到本站档位
-//
-// 覆盖实测见到的各家方言：
-//
-//	none/disabled/false/off/0  → 关闭（返回 ok=false 由调用方转成 ThinkOff）
-//	minimal/light/min/low      → low
-//	medium/mid                 → medium
-//	high                       → high
-//	max/maximum/xhigh/extra_high/absolute → xhigh
+// effortFromString 统一各家的强度写法到本站档位（方言清单见知识库卡片）。
 func effortFromString(raw string) (Effort, bool) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "auto", "default":
@@ -72,18 +32,9 @@ func effortFromString(raw string) (Effort, bool) {
 	return EffortEmpty, false
 }
 
-// ParseClientIntent 从客户端请求体解析出统一思考意图
-//
-// 解析优先级（同一请求可能同时带多种表达，按「越明确越优先」）：
-//
-//  1. thinking.type          —— 最直接："enabled"/"disabled"
-//  2. reasoning_effort       —— OpenAI 半标准
-//  3. reasoning.effort       —— 嵌套写法（部分客户端）
-//  4. enable_thinking        —— 布尔（通义/部分中转）
-//  5. preserve_thinking      —— 布尔（宝塔 Agent 等；false 视为不思考）
-//  6. thinking.budget_tokens / thinking_token_budget —— 只带预算
-//
-// 冲突时以靠前者为准，并记录 Source 便于排查「为什么这次没关掉思考」。
+// ParseClientIntent 从客户端请求体解析出统一思考意图。
+// 优先级：thinking.type ← reasoning_effort ← reasoning.effort ← enable_thinking
+// ← preserve_thinking ← 只带预算；冲突以靠前者为准，Source 记录命中方言。
 func ParseClientIntent(body map[string]any) ThinkingIntent {
 	if body == nil {
 		return ThinkingIntent{}
@@ -100,6 +51,12 @@ func ParseClientIntent(body map[string]any) ThinkingIntent {
 				// thinking 里可能同时带预算
 				if b := intOf(th, "budget_tokens"); b > 0 {
 					it.Budget = b
+				}
+				// 开关与强度是两个维度：早期实现取到本分支就 return，
+				// 把同请求里的 reasoning_effort 丢掉，下游当成「未指定」补 high。
+				if e, src := clientEffortLevel(body); e != EffortEmpty {
+					it.Effort = e
+					it.Source = "thinking.type+" + src
 				}
 				return it
 			}
@@ -161,6 +118,24 @@ func ParseClientIntent(body map[string]any) ThinkingIntent {
 	}
 
 	return ThinkingIntent{}
+}
+
+// clientEffortLevel 只解析「强度」这一维（不含开关语义）。
+// 返回 EffortEmpty = 没给强度；none 属开关维度，不在这里返回，避免矛盾组合。
+func clientEffortLevel(body map[string]any) (Effort, string) {
+	if s, ok := body["reasoning_effort"].(string); ok {
+		if e, ok := effortFromString(s); ok && e != EffortNone {
+			return e, "reasoning_effort"
+		}
+	}
+	if r, ok := body["reasoning"].(map[string]any); ok {
+		if s, ok := r["effort"].(string); ok {
+			if e, ok := effortFromString(s); ok && e != EffortNone {
+				return e, "reasoning.effort"
+			}
+		}
+	}
+	return EffortEmpty, ""
 }
 
 // intentFromEffort 把强度转成意图（none → ThinkOff）

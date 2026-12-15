@@ -314,3 +314,11 @@ Deepseek-AI破甲12.8更新.zip
 # 它此前漏判谷价版，谷价商品上架后 24 行全被误报偏差 100%——漏判方向是
 # 「把对的商品报成错的」，会诱人去改商品，正是最该钉住的。
 !internal/app/planpricing_consistency_test.go
+
+# —— 白名单：思考档位被吞（2026-12-15 线上「选低档仍深度思考」）——
+# 客户端同时发 thinking={type:enabled} 与 reasoning_effort=low 时，解析层在
+# 第一个分支就 return，把强度整条丢掉，下游按「未指定」补 high。
+# 它不报错、不 panic，只表现为「低档也在雷霆思考」+ 单步 4~13 秒，
+# 属于最典型的静默变呆缺陷，必须常驻断言钉住。
+!internal/app/thinking_intent_effort_test.go
+!internal/app/relay_think_tier_keep_test.go
