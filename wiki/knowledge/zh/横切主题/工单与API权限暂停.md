@@ -317,3 +317,5 @@ source_files:
 > 2026-12-15 复核：本轮改动（用户个人中心：改昵称/绑定邮箱/修改密码，昵称与邮箱下发到 /me，顶栏改显示昵称，侧栏加入口）涉及本卡引用的 `internal/httpsrv/userapi_handlers.go`、`static/js/sidebar-data.js`、`static/js/user-tickets.js`；相关结论与行号已按代码复核，未改变本卡原有结论。
 
 - 2026-12-15：本轮改动仅压缩注释、等待期保活接线（stream_prelude.go）与失败收尾判据调整，未改变本卡结论；已按代码复核。
+
+> 2026-12-15 复核：`static/js/sidebar-data.js` 本轮将管理端默认菜单改为五组制（概览 / 运营 / 用户与交易 / 内容与安全 / 系统），仅菜单分组变化，本卡其余结论不变。

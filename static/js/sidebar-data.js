@@ -29,28 +29,34 @@
     admin: {
       brandHref: 'dashboard.html',
       brandSub: 'Admin Console',
-      // 两组：日常（默认展开）与更多（folded:true 默认收起）。决策记录见知识卡「管理端信息架构」。
+      // 按业务域五组、全部默认展开。决策记录见知识卡「管理端信息架构」。
       nav: [
-        { section: '日常' },
+        { section: '概览' },
         { href: 'dashboard.html', label: '概览', icon: 'dashboard' },
-        { href: 'sources.html', label: 'API源', icon: 'sources' },
-        { href: 'users.html', label: '用户与资金', icon: 'users' },
-        { href: 'orders.html', label: '订单', icon: 'price' },
-        { href: 'products.html', label: '商品', icon: 'tokens' },
-        { href: 'logs.html', label: '日志', icon: 'logs' },
-        { href: 'moderation.html', label: '内容安全', icon: 'settings' },
-        { href: 'settings.html', label: '系统设置', icon: 'settings' },
 
-        { section: '更多', folded: true },
+        { section: '运营' },
+        { href: 'sources.html', label: 'API源', icon: 'sources' },
         { href: 'models.html', label: '模型', icon: 'tokens' },
         { href: 'prices.html', label: '费率定价', icon: 'price' },
         { href: 'proxy.html', label: '代理设置', icon: 'proxy' },
-        { href: 'keys.html', label: '密钥', icon: 'keys' },
+
+        { section: '用户与交易' },
+        { href: 'users.html', label: '用户与资金', icon: 'users' },
+        { href: 'orders.html', label: '订单', icon: 'price' },
+        { href: 'products.html', label: '商品', icon: 'tokens' },
         { href: 'contrib.html', label: '贡献审核', icon: 'users' },
         { href: 'tickets.html', label: '工单', icon: 'logs' },
-        { href: 'redeem.html', label: '卡密', icon: 'redeem' },
+
+        { section: '内容与安全' },
+        { href: 'logs.html', label: '日志', icon: 'logs' },
+        { href: 'moderation.html', label: '内容安全', icon: 'settings' },
         { href: 'content.html', label: '内容管理', icon: 'logs' },
         { href: 'cross.html', label: '异常交叉', icon: 'logs' },
+
+        { section: '系统' },
+        { href: 'settings.html', label: '系统设置', icon: 'settings' },
+        { href: 'keys.html', label: '密钥', icon: 'keys' },
+        { href: 'redeem.html', label: '卡密', icon: 'redeem' },
         { href: 'menu.html', label: '菜单设置', icon: 'settings' }
       ]
     },

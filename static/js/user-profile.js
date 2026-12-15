@@ -18,48 +18,52 @@
   if (topUser) topUser.textContent = me.nickname || me.username;
 
   view.innerHTML = `
-    <div class="card">
-      <h2>昵称</h2>
-      <form id="nick-form">
-        <div class="ff">
-          <input type="text" name="nickname" placeholder=" " maxlength="30" value="${T(me.nickname || '')}" autocomplete="nickname">
-          <label>显示昵称</label>
-        </div>
-        <p class="ff-hint">最多 30 个字，留空则显示用户名（${T(me.username)}）。</p>
-        <div id="nick-msg"></div>
-        <button class="btn primary" type="submit">保存昵称</button>
-      </form>
-    </div>
+    <div class="grid-2 account-grid">
+      <div class="card">
+        <h2>昵称</h2>
+        <form id="nick-form" class="account-form">
+          <div class="ff">
+            <input type="text" name="nickname" placeholder=" " maxlength="30" value="${T(me.nickname || '')}" autocomplete="nickname">
+            <label>显示昵称</label>
+          </div>
+          <p class="ff-hint">最多 30 个字，留空则显示用户名（${T(me.username)}）。</p>
+          <div id="nick-msg"></div>
+          <button class="btn primary" type="submit">保存昵称</button>
+        </form>
+      </div>
 
-    <div class="card">
-      <h2>绑定邮箱</h2>
-      <form id="email-form">
-        <div class="ff">
-          <input type="email" name="email" placeholder=" " maxlength="254" value="${T(me.email || '')}" autocomplete="email">
-          <label>邮箱</label>
-        </div>
-        <p class="ff-hint">当前只保存邮箱地址，暂不发送验证邮件；后续接入登录系统后再开放验证。${me.email && !me.email_verified ? '（当前邮箱未验证）' : ''}</p>
-        <div id="email-msg"></div>
-        <button class="btn primary" type="submit">保存邮箱</button>
-      </form>
+      <div class="card">
+        <h2>绑定邮箱</h2>
+        <form id="email-form" class="account-form">
+          <div class="ff">
+            <input type="email" name="email" placeholder=" " maxlength="254" value="${T(me.email || '')}" autocomplete="email">
+            <label>邮箱</label>
+          </div>
+          <p class="ff-hint">当前只保存邮箱地址，暂不发送验证邮件；后续接入登录系统后再开放验证。${me.email && !me.email_verified ? '（当前邮箱未验证）' : ''}</p>
+          <div id="email-msg"></div>
+          <button class="btn primary" type="submit">保存邮箱</button>
+        </form>
+      </div>
     </div>
 
     <div class="card">
       <h2>修改密码</h2>
-      <form id="pass-form">
+      <form id="pass-form" class="account-form">
         <div class="ff">
           <input type="password" name="old_password" placeholder=" " autocomplete="current-password" required>
           <label>当前密码</label>
         </div>
-        <div class="ff" style="margin-top:12px;">
-          <input type="password" name="new_password" placeholder=" " autocomplete="new-password" required>
-          <label>新密码</label>
+        <div class="ff-row">
+          <div class="ff">
+            <input type="password" name="new_password" placeholder=" " autocomplete="new-password" required>
+            <label>新密码</label>
+          </div>
+          <div class="ff">
+            <input type="password" name="new_password2" placeholder=" " autocomplete="new-password" required>
+            <label>确认新密码</label>
+          </div>
         </div>
         <p class="ff-hint">8-72 位，须同时包含字母和数字。修改后其他设备需要重新登录。</p>
-        <div class="ff" style="margin-top:12px;">
-          <input type="password" name="new_password2" placeholder=" " autocomplete="new-password" required>
-          <label>确认新密码</label>
-        </div>
         <div id="pass-msg"></div>
         <button class="btn primary" type="submit">修改密码</button>
       </form>

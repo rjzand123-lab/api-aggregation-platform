@@ -7,6 +7,15 @@
 (async () => {
   const view = document.getElementById('app-view');
 
+  let me;
+  try { me = await UserCommon.getMe(); } catch (e) {
+    view.innerHTML = '<div class="alert err">' + App.esc(e.message) + '</div>';
+    return;
+  }
+  UserCommon.bindLogout();
+  const topUser = document.getElementById('top-user');
+  if (topUser) topUser.textContent = me.nickname || me.username;
+
   let d;
   try {
     d = await Api.call('/api/user?route=invite', {}, false);
@@ -21,28 +30,27 @@
   const maxN = d.max_rebates || 3;
 
   view.innerHTML = `
-    <div class="card" style="padding:20px;">
-      <h2 style="margin:0 0 8px;font-size:18px;">邀请好友，双方都有奖励</h2>
-      <p style="margin:0 0 18px;color:var(--muted,#666);line-height:1.7;">
-        每邀请 1 位好友注册，你获得 <b>1 个初级额度包（100 万 token）</b>。<br>
+    <div class="card">
+      <h2>邀请好友，双方都有奖励</h2>
+      <p class="hint" style="margin:0 0 18px;font-size:var(--fs-nav,14px);line-height:1.8;">
+        每邀请 1 位好友注册，你获得 <b>1 个初级额度包（100 万 token）</b>。
         好友之后每次充值或购买额度包，你获得其<b>本次实付金额的 ${rate}%</b>，
         直接进你的充值余额。每位好友最多返 ${maxN} 次。
       </p>
 
-      <div style="margin-bottom:16px;">
-        <div style="font-size:13px;color:var(--muted,#666);margin-bottom:6px;">你的专属邀请链接</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <input id="invite-link" readonly value="${App.esc(link)}"
-                 style="flex:1;min-width:240px;padding:10px 12px;border:1px solid var(--line,#ddd);border-radius:8px;background:var(--bg,#fff);font-size:13px;">
-          <button id="copy-btn" class="btn" style="padding:10px 18px;">复制链接</button>
+      <div class="invite-link-row">
+        <div class="invite-link-box">
+          <label for="invite-link">你的专属邀请链接</label>
+          <input id="invite-link" readonly value="${App.esc(link)}">
         </div>
-        <div id="copy-msg" style="font-size:13px;color:var(--muted,#666);margin-top:6px;"></div>
+        <button id="copy-btn" class="btn primary" type="button">复制链接</button>
       </div>
+      <div id="copy-msg" class="hint" role="status"></div>
+    </div>
 
-      <div style="display:flex;gap:24px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line,#eee);">
-        <div><div style="font-size:22px;font-weight:600;">${d.invited || 0}</div><div style="font-size:13px;color:var(--muted,#666);">已邀请好友</div></div>
-        <div><div style="font-size:22px;font-weight:600;">¥${Number(d.rebate_sum || 0).toFixed(2)}</div><div style="font-size:13px;color:var(--muted,#666);">累计返利</div></div>
-      </div>
+    <div class="stats account-stats">
+      <div class="stat"><div class="num">${d.invited || 0}</div><div class="label">已邀请好友</div></div>
+      <div class="stat"><div class="num">¥${Number(d.rebate_sum || 0).toFixed(2)}</div><div class="label">累计返利</div></div>
     </div>
   `;
 
