@@ -48,22 +48,19 @@ window.AdminUserGrantUtil = (() => {
     return `<span class="badge ${cls}">${T(name || status || '未设置')}</span>`;
   }
 
-  /**
-   * 档位复选框（本来就有权限的置灰但可见）
-   *
-   * 置灰而非隐藏：隐藏会让人以为「这个档位不存在」，置灰 + 「（本来就有）」
-   * 才能表达「这一档是等级自带的，不用额外发」。
-   */
+  /** 档位复选框：本来就有权限的也允许勾选（额度包是 token 池，勾选=抵扣哪一档） */
   function tierBoxes(baseMask, curMask, idPrefix) {
     return TIERS.map(t => {
       const owned = (baseMask & t.bit) !== 0;
-      const checked = (curMask & t.bit) !== 0 || owned;
-      const tip = owned ? '该等级本来就能用这一档' : '勾选后额外开放这一档';
+      const checked = (curMask & t.bit) !== 0;
+      const tip = owned
+        ? '该等级本来就能用这一档；勾选后这份额度包会抵扣这一档的调用'
+        : '勾选后额外开放这一档，并由这份额度包抵扣';
       return '<label class="tier-check' + (owned ? ' is-off' : '') + '"'
         + ' style="display:inline-flex;align-items:center;gap:6px;margin:0 14px 8px 0;"'
         + ' title="' + tip + '">'
         + '<input type="checkbox" value="' + t.bit + '" data-role="tier" data-prefix="' + idPrefix + '"'
-        + (checked ? ' checked' : '') + (owned ? ' disabled' : '') + '> ' + T(t.name)
+        + (checked ? ' checked' : '') + '> ' + T(t.name)
         + (owned ? '<span class="muted" style="font-size:var(--fs-1, 11px);">（本来就有）</span>' : '')
         + '</label>';
     }).join('');

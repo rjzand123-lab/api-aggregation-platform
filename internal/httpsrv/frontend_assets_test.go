@@ -295,6 +295,30 @@ func TestGrantFormHasVersionSelect(t *testing.T) {
 	}
 }
 
+// TestGrantFormAllowsOwnedTiers 档位复选框不得禁用「本来就有」的档位
+//
+// 额度包是 token 池，勾选表示这份包的额度抵扣哪一档，不是只开放权限。
+// 此前把 base_mask 里的档位 disabled，所有用户都勾不了初级，管理员永远
+// 发不出初级额度包。
+func TestGrantFormAllowsOwnedTiers(t *testing.T) {
+	util := readAsset(t, "static/js/admin-user-grant-util.js")
+	start := strings.Index(util, "function tierBoxes")
+	if start < 0 {
+		t.Fatal("admin-user-grant-util.js 缺少 tierBoxes")
+	}
+	end := strings.Index(util[start:], "\n  }")
+	if end < 0 {
+		t.Fatal("无法定位 tierBoxes 函数体")
+	}
+	body := util[start : start+end]
+	if strings.Contains(body, "disabled") {
+		t.Fatal("tierBoxes 不得禁用本来就有权限的档位（否则无法发放初级额度包）")
+	}
+	if !strings.Contains(body, "const checked = (curMask & t.bit) !== 0;") {
+		t.Fatal("tierBoxes 的勾选态必须只来自 curMask，不能把 baseMask 强制勾上")
+	}
+}
+
 // TestShopSellsOutUI 售罄商品必须「按钮置灰但不消失」
 //
 // 需求原话：库存为 0 → 显示「已售罄」，按钮置灰但不消失。
