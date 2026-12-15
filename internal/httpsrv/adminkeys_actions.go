@@ -34,9 +34,12 @@ func (s *Server) adminKeysCreate(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "档位取值非法（只能是初级/中级/高级/最高）", 400)
 		return
 	}
-	// 单档位收敛（2026-12-04）：一把密钥只属于一个档位。
-	// 传了多档位掩码不报错，而是取其中最高的一档——与存量迁移口径一致，
-	// 避免管理员按旧习惯勾多个时被一句 400 挡住却不知道该选哪个。
+	// 先校验非法位，再收敛单档位；反过来脏位会被收敛函数悄悄丢掉。
+	// 单档位收敛（2026-12-04）：多档位取最高的一档。
+	if mask&^15 != 0 {
+		apiErr(w, "档位取值非法（只能是初级/中级/高级/最高）", 400)
+		return
+	}
 	mask = app.SingleTierMask(mask)
 	// key_type 由掩码推导，不接受客户端指定（2026-12-12 反代类型退场后，
 	// 类型与档位是一一对应的纯投影，见 app.KeyTypeFromMask）。
@@ -146,19 +149,14 @@ func (s *Server) adminKeysTypeUpdate(w http.ResponseWriter, r *http.Request) {
 	if v, ok := body["key_tiers"]; ok && v != nil {
 		newMask = appInt(body, "key_tiers")
 	}
-	// 单档位收敛（2026-12-04）：同创建路径，多档位取最高的一档。
-	// 存量密钥即便没被迁移覆盖，任何一次编辑也会被自动纠正。
-	newMask = app.SingleTierMask(newMask)
 	// 掩码合法性：只有 bit0-3 是模型档位（初级/中级/高级/最高）。
-	//
-	// 与用户端 userKeysKeyTiersUpdate 保持一致：档位不再按等级拦截
-	// （超出等级的档位由跨档倍率加价，见 app/crosstier.go），
-	// 但**非法位必须拒绝**——脏掩码会让 KeyMaskAllowsTier 出现
-	// 「谁都匹配不上」的源，表现为「密钥看着正常却什么都调不了」。
+	// 必须先校验再收敛：SingleTierMask 会丢弃高位，先收敛会让脏位被静默吞掉。
 	if newMask&^15 != 0 {
 		apiErr(w, "档位取值非法（只能是初级/中级/高级/最高）", 400)
 		return
 	}
+	// 单档位收敛（2026-12-04）：同创建路径，多档位取最高的一档。
+	newMask = app.SingleTierMask(newMask)
 	// key_type 由掩码推导，不接受客户端指定（同上）。
 	keyType := app.KeyTypeFromMask(newMask)
 	// 档位锁定开关：不传保持原值（见 internal/app/tiers.go 的 keyTierLocked）

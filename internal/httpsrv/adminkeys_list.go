@@ -13,7 +13,7 @@ import (
 // adminKeysList 密钥列表（不含明文，key 字段只回掩码）
 func (s *Server) adminKeysList(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.App.DB.Query(
-		`SELECT k.id, k.user_id, k.name, k.key_type, k.key_tiers, k.tier_locked, k.enabled, k.ds_opt,
+		`SELECT k.id, k.user_id, k.name, k.key_type, k.key_tiers, k.tier_locked, k.billing_mode, k.auto_order, k.enabled, k.ds_opt,
 	        k.rep_detect, k.daily_limit, k.quota_limit, k.quota_used,
 	        k.request_count, k.prefer, k.compat_json, k.created_at, u.username owner_name,
 	        COALESCE(u.is_contributor, 0) owner_contributor,
@@ -38,6 +38,9 @@ func (s *Server) adminKeysList(w http.ResponseWriter, r *http.Request) {
 			"key_tiers":         appInt(row, "key_tiers"),
 			// 档位锁定：1=严格按 key_tiers（自我限制），0=跟随用户等级+额度
 			"tier_locked": appInt(row, "tier_locked"),
+			// 计费方式与自动模式顺序：后台设置弹窗回显，与用户端口径一致
+			"billing_mode": appInt(row, "billing_mode"),
+			"auto_order":   strOf(row, "auto_order"),
 			"enabled":     appInt(row, "enabled"),
 			"ds_opt":      appInt(row, "ds_opt"),
 			"rep_detect":  appInt(row, "rep_detect"),

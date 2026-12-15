@@ -110,47 +110,23 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	curMask := appInt(row, "key_tiers")
-	// key_tiers 缺省时保持原值，**不能**当成 0。
-	//
-	// 为什么必须特判：本路由现在也承担「只翻转档位锁定开关」的请求
-	// （密钥列表行内的「锁定/解锁」按钮），那种请求不携带档位。
-	// 若按 appInt 的缺省语义取 0，就会把密钥的档位全部清空——
-	// 表现为「点了一下锁定，密钥突然什么模型都调不了」，且没有任何报错。
+	// key_tiers 缺省时保持原值：本路由也承担只翻转锁定开关的请求，
+	// 按 appInt 缺省取 0 会清空档位，表现为密钥突然调不了任何模型。
 	newMask := curMask
 	if v, ok := body["key_tiers"]; ok && v != nil {
 		newMask = appInt(body, "key_tiers")
 	}
-	// **2026-12-04：档位按「等级 | 有效额度包」裁剪**，与建密钥口径一致。
-	//
-	// 上限必须用 EffectiveUserTierMaskFor 而不是 UserAllowedTierMask：
-	// 高级量包（tier_mask=8）靠它才能被勾进密钥。
-	//
-	// 裁剪而不是报错：与建密钥保持一致，且存量密钥（掩码含高档位的）
-	// 用户下次修改时会被自动纠正，而不是卡住无法操作。
-	//
-	// 注意：必须与 resolveKeyCreatePerms 用同一个函数，否则两条路径
-	// 的上限不一致 —— 用户可以在建密钥时被裁，再通过本接口改回去。
-	newMask &= s.App.EffectiveUserTierMaskFor(uid, appInt(user, "level"))
+	// 档位不再按账号上限裁剪（2026-11-27）：超出等级的部分按跨档倍率加价，
+	// 与管理端改档位口径一致。裁剪会把用户刚选的高级悄悄压回初级。
 	if newMask&^15 != 0 {
 		apiErr(w, "档位取值非法", 400)
 		return
 	}
-	// 单档位收敛（2026-12-04）：一把密钥只属于一个档位，多档位取最高的一档。
-	// 必须放在裁剪之后：先按用户可用上限裁掉他买不起的档位，再收敛成单档，
-	// 否则「勾了最高但没额度」的用户会得到最高档掩码而实际调不动。
+	// 单档位收敛：一把密钥只属于一个档位，多档位取最高的一档。
 	newMask = app.SingleTierMask(newMask)
-	// key_type 一律由掩码推导，**不接受客户端指定**。
-	//
-	// 安全要点：曾经这里是 keyType = appInt(body, "key_type")，任意值原样入库
-	// ——用户传 5 就把自己的密钥提成全权限（SourceAllowedFor 对 5 全放行，
-	// 连档位限制都绕过）。2026-12-12 起反代类型（6）也退场了，
-	// 类型与档位是一一对应的纯投影，没有任何需要客户端覆盖的语义。
+	// key_type 一律由掩码推导，不接受客户端指定（曾经客户端可传值提权）。
 	keyType := app.KeyTypeFromMask(newMask)
-	// 档位锁定开关（2026-11-26）：不传则保持原值，传了按 0/1 写入。
-	//
-	// 语义见 internal/app/tiers.go 的 keyTierLocked：
-	//   locked=1 → 该密钥严格按 key_tiers（用户主动限制，比如「免费专用」）
-	//   locked=0 → 跟随用户等级+额外额度（默认，额度一发即生效）
+	// 档位锁定开关：不传保持原值；1=严格按 key_tiers，0=跟随等级与额外额度。
 	tierLocked := appInt(row, "tier_locked")
 	if v, ok := body["tier_locked"]; ok && v != nil {
 		tierLocked = appInt(body, "tier_locked")
@@ -158,13 +134,7 @@ func (s *Server) userKeysKeyTiersUpdate(w http.ResponseWriter, r *http.Request, 
 			tierLocked = 1
 		}
 	}
-	// 额度包用尽后的行为（2026-12-05 方案 A）：不传则保持原值。
-	//
-	//	0 → stop    用完即停（默认）
-	//	1 → balance 继续扣余额
-	//
-	// 只在 0/1 之间归一，其它值一律按 0（停）：方向偏「不花钱」，
-	// 见 migrate_keyprefs.go 的字段说明。
+	// 额度包用尽后的行为：不传保持原值；0=用完即停，1=继续扣余额。
 	exhaust := appInt(row, "grant_exhaust_action")
 	if v, ok := body["grant_exhaust_action"]; ok && v != nil {
 		exhaust = appInt(body, "grant_exhaust_action")

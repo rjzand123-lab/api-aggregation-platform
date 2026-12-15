@@ -34,15 +34,43 @@ window.AdminKeysType = (() => {
     // 不绑定用户 = 超级密钥，视为顶格
     const level = bound ? (levels[k.user_id] ?? 0) : LEVEL_MAX;
     const picked = AdminKeysRender.tiersOf(k);
+    // 计费方式与自动顺序：与用户端 key_tiers_update 共用同一套口径
+    const ORDER_NAMES = {
+      paid: '购买的额度包',
+      balance: '按量付费（按这把钥匙勾选的档位）',
+      daily: '每天送的免费额度（只能用初级档）',
+    };
+    const ORDER_DEFAULT = ['paid', 'balance', 'daily'];
+    const parseOrder = raw => {
+      const known = String(raw || '').split(',').map(s => s.trim()).filter(s => ORDER_NAMES[s]);
+      const uniq = Array.from(new Set(known));
+      ORDER_DEFAULT.forEach(s => { if (!uniq.includes(s)) uniq.push(s); });
+      return uniq.slice(0, 3);
+    };
+    let order = parseOrder(k.auto_order);
+    let billMode = Number(k.billing_mode) || 0;
     const close = App.modal(`
       <div class="modal" style="max-width:460px;">
         <button class="modal-close" data-close>×</button>
         <h3>修改密钥类型</h3>
-        <p class="modal-sub">只改档位，密钥值不变，工具无需重新配置。
+        <p class="modal-sub">只改档位与密钥设置，密钥值不变，工具无需重新配置。
           只能选一个档位；选高于所属用户等级（${App.esc(KeyTiers.levelName(level))}）的档位按跨档倍率加价。</p>
         <form id="type-form">
+          <label>计费方式（决定这一笔从哪个口袋出钱）</label>
+          <div class="bill-tabs" id="bill-tabs" role="tablist">
+            <button type="button" class="bill-tab" data-mode="0" role="tab">自动</button>
+            <button type="button" class="bill-tab" data-mode="1" role="tab">按量付费</button>
+            <button type="button" class="bill-tab" data-mode="2" role="tab">只用额度包</button>
+          </div>
           <label>模型档位</label>
           <div id="key-type-tier-box"></div>
+          <label class="tier-check" style="margin-top:8px;"><input type="checkbox" id="type-lock"${+k.tier_locked ? ' checked' : ''}> 锁定此密钥的档位范围</label>
+          <p class="modal-sub" style="margin-top:4px;">不勾选：跟随用户等级与额外额度自动开放；勾选：严格只允许上面勾选的档位。</p>
+          <div id="exhaust-wrap">
+            <label>自动模式的扣费顺序（从上往下依次尝试）</label>
+            <div id="order-list" style="margin-top:8px;"></div>
+            <p class="modal-sub" style="margin-top:6px;">排在前面的先用；某一段付不起时自动跳到下一段，全部付不起才会被拒绝。</p>
+          </div>
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>
             <button type="submit" class="btn primary">确定</button>
@@ -56,6 +84,38 @@ window.AdminKeysType = (() => {
     // 超级密钥（不绑定用户）没有归属，不显示专享。
     const ownerContrib = +k.owner_contributor === 1;
     KeyTiers.render(box, ALL_TIER_MASK, picked.length ? picked : [-1], ownerContrib);
+    const billTabs = Array.from(document.querySelectorAll('#bill-tabs .bill-tab'));
+    const exhaustWrap = document.getElementById('exhaust-wrap');
+    const orderList = document.getElementById('order-list');
+    const syncBill = () => {
+      billTabs.forEach(btn => btn.classList.toggle('active', Number(btn.dataset.mode) === billMode));
+      if (exhaustWrap) exhaustWrap.style.display = billMode === 0 ? '' : 'none';
+    };
+    billTabs.forEach(btn => btn.addEventListener('click', () => {
+      billMode = Number(btn.dataset.mode) || 0;
+      syncBill();
+    }));
+    syncBill();
+    const renderOrder = () => {
+      if (!orderList) return;
+      orderList.innerHTML = order.map((stage, i) => `
+        <div class="order-row">
+          <span class="order-no">${i + 1}</span>
+          <span class="order-name">${ORDER_NAMES[stage]}</span>
+          <button type="button" class="order-mv" data-move="up" data-i="${i}"${i === 0 ? ' disabled' : ''}>↑</button>
+          <button type="button" class="order-mv" data-move="down" data-i="${i}"${i === order.length - 1 ? ' disabled' : ''}>↓</button>
+        </div>`).join('');
+      orderList.querySelectorAll('.order-mv').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.dataset.i);
+          const j = btn.dataset.move === 'up' ? i - 1 : i + 1;
+          if (j < 0 || j >= order.length) return;
+          [order[i], order[j]] = [order[j], order[i]];
+          renderOrder();
+        });
+      });
+    };
+    renderOrder();
     // 存量密钥里超出本次可勾范围的档位（旧数据）：复选表不展示，保存时原样保留
     const extraTiers = picked.filter(t => +t >= 4);
     if (extraTiers.length) {
@@ -70,7 +130,18 @@ window.AdminKeysType = (() => {
       if (!tiers.length) { App.flash('请选择一个模型档位', true); return; }
       try {
         // key_type 由后端按掩码推导（反代类型已退场）
-        await Api.call('/api/admin?route=key_type_update', { method: 'POST', body: { id: keyId, key_tiers: KeyTiers.maskOf(tiers) }, csrf: true });
+        const lockEl = document.getElementById('type-lock');
+        await Api.call('/api/admin?route=key_type_update', {
+          method: 'POST',
+          body: {
+            id: keyId,
+            key_tiers: KeyTiers.maskOf(tiers),
+            tier_locked: lockEl && lockEl.checked ? 1 : 0,
+            billing_mode: billMode,
+            auto_order: order.join(','),
+          },
+          csrf: true,
+        });
         App.flash('已修改');
         close();
         reload();
