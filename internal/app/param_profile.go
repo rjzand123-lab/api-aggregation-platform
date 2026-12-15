@@ -17,6 +17,7 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 )
 
@@ -104,7 +105,55 @@ func ParamProfile(upstreamBody map[string]any, thinkMode int) string {
 	if _, ok := upstreamBody["tool_choice"]; ok {
 		parts = append(parts, "tc:1")
 	}
+
+	// 采样与生成参数（2026-12-15）：不开请求落盘时，这里是看这些值的唯一出处。
+	// 只记「客户端确实给了」的字段，没给的省略——不写默认值，否则每行都一样长、
+	// 反而看不出差异。
+	parts = appendFloat(parts, "temp", upstreamBody["temperature"])
+	parts = appendFloat(parts, "topp", upstreamBody["top_p"])
+	parts = appendFloat(parts, "pres", upstreamBody["presence_penalty"])
+	parts = appendFloat(parts, "freq", upstreamBody["frequency_penalty"])
+	parts = appendFloat(parts, "tempf", upstreamBody["top_k"])
+	if v, ok := upstreamBody["seed"]; ok && v != nil {
+		if n, ok := toIntStrict(v); ok {
+			parts = append(parts, "seed:"+Itoa(n))
+		}
+	}
+	if n, ok := toIntStrict(upstreamBody["n"]); ok && n > 1 {
+		parts = append(parts, "n:"+Itoa(n))
+	}
+	if v, ok := upstreamBody["stream"].(bool); ok && v {
+		parts = append(parts, "stream:1")
+	}
+	if v, ok := upstreamBody["stop"]; ok && v != nil {
+		parts = append(parts, "stop:1")
+	}
 	return TruncRunes(strings.Join(parts, ","), 191)
+}
+
+// appendFloat 把客户端显式给出的浮点参数写成 k:v
+//
+// 只认数字类型：字符串/布尔/对象都不是采样参数的形状，忽略而不是写进去，
+// 否则档案里会出现 temp:null 这类没有判断价值的条目。
+func appendFloat(parts []string, key string, v any) []string {
+	if v == nil {
+		return parts
+	}
+	var f float64
+	switch x := v.(type) {
+	case float64:
+		f = x
+	case float32:
+		f = float64(x)
+	case int:
+		f = float64(x)
+	case int64:
+		f = float64(x)
+	default:
+		return parts
+	}
+	// %g 去掉多余的小数 0：0.7 不写成 0.700000，1.0 写成 1
+	return append(parts, key+":"+strconv.FormatFloat(f, 'g', 6, 64))
 }
 
 // ParamGuardRejectReason P3 拒绝判定
