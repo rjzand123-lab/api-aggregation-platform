@@ -1,12 +1,6 @@
 // HTTP 会话与 CSRF（对齐 PHP 的 auth-session.php + csrf_helpers.php）。
-//
-// 与 PHP 的兼容策略：
-//   - 会话不存 PHP 会话文件，改用本服务自己的签名 Cookie（HMAC）。
-//     因为切换目录后若继续读写 PHP 会话文件，需要精确复刻 PHP 的 session 序列化格式，
-//     风险远大于收益；用户重新登录一次即可，其余语义（空闲超时/独立 Cookie/CSRF）保持一致。
-//   - 管理员与用户端使用不同 Cookie 名，与 PHP 的 APIGWADMIN / APIGWUSER 对应，
-//     同一浏览器可同时登录两种身份且互不影响。
-//   - CSRF token 与会话绑定，写操作必须带 X-CSRF-Token 头。
+// 会话走本服务自己的 Cookie（HMAC），两端用不同 Cookie 名可同时登录互不影响；
+// CSRF token 与会话绑定，写操作必须带 X-CSRF-Token 头。
 package httpsrv
 
 import (
@@ -70,6 +64,14 @@ func (s *sessionStore) create(uid int, name, kind string) (*session, string) {
 		CSRF: randomHex(16), LastActive: time.Now(),
 	}
 	s.mu.Lock()
+	if uid > 0 {
+		// 同一账号同一端只保留最新登录：后登录顶掉先登录，旧窗口下次请求即 401。
+		for oldID, old := range s.data {
+			if old != nil && old.UID == uid && old.Kind == kind {
+				delete(s.data, oldID)
+			}
+		}
+	}
 	s.data[id] = sess
 	s.mu.Unlock()
 	return sess, id
@@ -88,12 +90,8 @@ func (s *sessionStore) del(id string) {
 	s.mu.Unlock()
 }
 
-// delByUID 删除某账号在指定端的全部会话，返回删除条数。
-//
-// keepID 非空时保留该会话（改密后保留「当前这次操作」的会话，只踢掉其它会话）。
-// 这是「按管理员清理会话」的唯一入口：管理员改密、被停用/删除时，内存会话表
-// 没有 uid→session 索引就找不到旧会话；adminAlive 只保证「账号仍启用」，
-// 无法表达「改密后旧 Cookie 作废」这层语义。
+// delByUID 删除某账号在指定端的全部会话，返回删除条数；keepID 非空时保留该会话。
+// 这是「按管理员清理会话」的唯一入口，用于表达「改密后旧 Cookie 作废」。
 func (s *sessionStore) delByUID(uid int, kind, keepID string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,12 +124,7 @@ func (s *sessionStore) touch(id string, timeoutMin int) (*session, bool) {
 }
 
 // randomHex 生成 n 个十六进制字符的随机串（会话 id / CSRF / 客户端密钥 / 卡密码共用）。
-//
-// 熵源失败时**直接 panic，绝不返回可预测值**：旧实现在 rand.Read 失败时退化为
-// 「纳秒时间戳的十六进制」，会话 id 与 CSRF token 都变得可枚举，而返回值看起来
-// 完全合法、没有任何告警——这正是 install_part2.go 注释里写的「生成弱密码比失败
-// 更危险」。这里与安装期同一口径（panic），由 HTTP handler 的 panic 兜底转 500，
-// 即 fail-closed：宁可本次会话创建失败，也不发一个可预测的会话 id。
+// 熵源失败时直接 panic（fail-closed），绝不返回可预测的会话 id。
 func randomHex(n int) string {
 	b := make([]byte, n/2)
 	if _, err := rand.Read(b); err != nil {

@@ -35,13 +35,7 @@ const SiteHeader = (() => {
   <div class="bg-noise"></div>
 </div>`;
 
-  /**
-   * 渲染背景特效 + 顶栏
-   * @param {object} o
-   * @param {Array<{href:string,text:string}>} o.nav 导航项
-   * @param {string} o.cta 'home'（首页：只有登录）| 'pricing'（定价页：返回首页 + 登录）
-   * @param {string} [o.title] 顶栏注释文案（便于在源码里定位页面）
-   */
+  /** 渲染背景特效 + 顶栏；o.nav 导航项，o.cta 'home' | 'pricing'，o.title 顶栏注释文案 */
   function render(o) {
     const opts = o || {};
     const nav = (opts.nav || []).map(n =>
@@ -65,11 +59,34 @@ ${nav}
     </nav>
     <div class="top-cta">
       <button class="theme-toggle theme-toggle-home" id="theme-toggle" aria-label="切换主题" title="切换主题"></button>${backHome}
-      <a class="btn btn-primary btn-sm" href="/user/login.html">登录</a>
+      <a class="btn btn-primary btn-sm" id="site-header-login" href="/user/login.html">登录</a>
     </div>
   </div>
 </header>`;
     document.write(html);
+    syncLoginState();
+  }
+
+  // 顶栏「登录」按钮按真实会话切换：已登录显示「进入个人中心」，未登录保持「登录」。
+  function syncLoginState() {
+    const run = () => {
+      const link = document.getElementById('site-header-login');
+      if (!link || !window.fetch) return;
+      fetch('/api/user?route=me', { credentials: 'same-origin' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(j => {
+          if (j && j.ok === true) {
+            link.textContent = '进入个人中心';
+            link.href = '/user/index.html';
+          }
+        })
+        .catch(() => { /* 未登录或网络失败时保持默认「登录」 */ });
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', run);
+    } else {
+      run();
+    }
   }
 
 
