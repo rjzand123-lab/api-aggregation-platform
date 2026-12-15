@@ -86,6 +86,19 @@ const AdminSettingsBasics = (() => {
             <b>已经发出去的赠送批次一律不改</b>（否则等于单方面缩短已承诺的权益）。
           </p>
         </div>
+        <div>
+          <div class="ff">
+            <input type="number" name="topup_bonus_percent" min="0" max="100" step="0.01" value="${m.topup_bonus_percent ?? 0}" placeholder=" ">
+            <label>充值加送比例（%）</label>
+          </div>
+          <p class="sw-note" style="display:block;margin:6px 0 0;line-height:1.7;">
+            用户每充一笔，除本金外再按这个比例送一笔余额，<b>0 = 不送</b>。<br>
+            例：填 <b>1</b>，充 100 元到账 101 元（100 本金 + 1 加送）。<br>
+            本金计入充值余额（不过期、可退）；<b>加送的计入赠送余额</b>，按上面的
+            「赠送额度默认有效期」过期，不能用于买包、不参与退款金额。<br>
+            改动只影响<b>之后的充值</b>，已经送出去的钱不动。
+          </p>
+        </div>
         <button class="btn primary" type="submit">保存营销激励</button>
       </form>
     </div>`;

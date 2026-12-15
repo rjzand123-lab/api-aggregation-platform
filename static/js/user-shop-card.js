@@ -136,6 +136,7 @@ window.UserShopCard = (() => {
    * @returns {string} 无可用数据时返回空串（不编数字）
    */
   function infoHTML(p) {
+    if (p.kind === 'topup') return topupBonusHTML(p);
     if (p.kind !== 'quota') return '';
     const rows = [];
 
@@ -173,6 +174,31 @@ window.UserShopCard = (() => {
 
     // ④ 剩余份数放最后：它是库存信息，不影响「值不值」的判断
     return '<div class="shop-rows">' + rows.join('') + '</div>';
+  }
+
+  /**
+   * 充值商品的「多送多少」一行（2026-12-16）
+   *
+   * 金额一律用后端下发的 bonus_fen，前端不自己乘：页面与到账必须同源。
+   * 后端没下发（比例 0）时整行不显示，绝不写「最高多送 X%」这种话。
+   */
+  function topupBonusHTML(p) {
+    const bonusFen = +p.bonus_fen || 0;
+    const pct = +p.bonus_percent || 0;
+    if (!(bonusFen > 0) || !(pct > 0)) return '';
+    const pay = payFenOf(p);
+    const rows = [
+      row('多送', '<b class="shop-save">' + trimPct(pct) + '%</b>'
+        + '<span class="shop-row-sub"> · 充 ¥' + money(pay) + ' 到账 ¥'
+        + money(pay + bonusFen) + '</span>'),
+      row('送的钱', '计入赠送余额：有有效期、不能买包、不参与退款')
+    ];
+    return '<div class="shop-rows">' + rows.join('') + '</div>';
+  }
+
+  /** 比例文案：1 → 「1」，0.5 → 「0.5」，1.25 → 「1.25」（去尾零） */
+  function trimPct(v) {
+    return String(+v.toFixed(2));
   }
 
   /**

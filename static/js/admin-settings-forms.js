@@ -91,6 +91,8 @@ window.AdminSettingsForms = (() => {
           checkin_max: +mkForm.elements.checkin_max.value,
           // 赠送默认有效期（天，0 = 永久）。漏传会让该输入框「改了但没保存」。
           grant_expire_days: +(mkForm.elements.grant_expire_days?.value ?? 0) || 0,
+          // 充值加送比例（%，0 = 不送）。同样必须传，否则改了等于没保存。
+          topup_bonus_percent: +(mkForm.elements.topup_bonus_percent?.value ?? 0) || 0,
         },
         csrf: true,
       });

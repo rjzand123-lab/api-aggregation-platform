@@ -35,6 +35,13 @@ const (
 	// 混进 adjust 会让这个筛选彻底失去意义。
 	AuditTypeRecharge = "recharge"
 
+	// AuditTypeGrant 平台赠送（2026-12-16 新增）
+	//
+	// 目前只有「充值加送」在用：它是充值带来的、但不是用户付的钱，
+	// 记成 recharge 会和订单实付金额对不上账。与 adjust 也不同——
+	// adjust 是管理员手工改的，这里是系统按配置自动送的。
+	AuditTypeGrant = "grant"
+
 	// AuditTypeRefundApply 用户申请退款（2026-12-07 新增）
 	//
 	// amount 恒为 0：申请本身不动钱。记进来的理由是「有金额后果的事件起点」——

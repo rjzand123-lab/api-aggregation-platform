@@ -106,6 +106,9 @@ func (s *Server) adminSettingsMarketingSettings(w http.ResponseWriter, r *http.R
 		// 赠送额度默认有效期（天，0 = 永久）。
 		// 只对「新入账且未单独指定有效期」的赠送生效，不改写已有批次。
 		"grant_expire_days": s.App.SettingInt(app.SettingGrantExpireDays, 0),
+		// 充值加送比例（百分比，0 = 不送）。
+		// 与商品无关：所有充值到账都按它加送，包括自定义金额充值。
+		"topup_bonus_percent": s.App.TopupBonusPercent(),
 	})
 }
 
@@ -164,6 +167,17 @@ func (s *Server) adminSettingsMarketingSet(w http.ResponseWriter, r *http.Reques
 			n = 3650
 		}
 		s.App.SettingPut(app.SettingGrantExpireDays, app.Itoa(n))
+	}
+	// 充值加送比例：0 ~ 100（100 = 充一百送一百）。
+	// 超上限直接报错而不是静默夹紧——这是动钱的方向，管理员以为存了 500%
+	// 而实际只生效 100%，会对着「说好的多送」扯皮。
+	if v, ok := body["topup_bonus_percent"]; ok {
+		f := moneyOf(v)
+		if f < 0 || f > app.MaxTopupBonusPercent {
+			apiErr(w, "充值加送比例必须在 0 ~ 100 之间", 400)
+			return
+		}
+		s.App.SettingPut(app.SettingTopupBonusPercent, app.FmtMoney(f, 4))
 	}
 	apiOK(w, map[string]any{})
 }

@@ -82,6 +82,14 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 		"plan_version": app.PlanVersionOf(&p),
 		"sold_out":     p.Stock <= 0,
 	}
+	// 充值加送（2026-12-16）：只对充值类商品下发，且比例 > 0 才带这两个键。
+	// 卡片按「充 X 到 Y」展示；比例是后端口径，前端不自己乘。
+	if p.Kind == app.ProductKindTopup {
+		if pct := s.App.TopupBonusPercent(); pct > 0 {
+			out["bonus_percent"] = pct
+			out["bonus_fen"] = int(float64(payFen) * pct / 100)
+		}
+	}
 	// 对比弹窗的原始三项费率（2026-12-11）。只对有档位的额度包下发；
 	// 读不到该档位价格时不下发 compare，前端显示「暂无法对比」，不编价。
 	if p.Kind == app.ProductKindQuota && p.TierMask != 0 {
