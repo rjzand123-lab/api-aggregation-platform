@@ -114,14 +114,13 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 	} else if v, ok := body["reasoning"].(string); ok && strings.TrimSpace(v) != "" {
 		requested = &v
 	}
-	// 统一意图兜底（2026-11-30）：客户端常用 thinking:{type:enabled} /
-	// enable_thinking / preserve_thinking 表达「要思考」，而 Trae 私有协议
-	// 只认 custom_model.reasoning_effort_level。此前这里只看 reasoning_effort /
-	// reasoning，别的方言整条丢失——客户端开了思考，Trae 却直接给答案，
-	// 表现就是「明显呆、不推理」。档位取 high：Trae 只认 light/high/extra_high。
+	// 统一意图兜底（2026-11-30）：客户端常用 thinking/enable_thinking 表达「要思考」，
+	// 而 Trae 私有协议只认 custom_model.reasoning_effort_level。
+	// 档位按 low 解析（2026-12-15）：声明里有 light 就取 light，写死 high 会让
+	// 「要思考但没指定强度」的请求一律用最高档，与用户要的最低档不符。
 	if requested == nil {
 		if it := ParseClientIntent(body); it.Want == ThinkOn {
-			lvl := "high"
+			lvl := "low"
 			requested = &lvl
 		}
 	}
