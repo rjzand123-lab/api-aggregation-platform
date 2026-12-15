@@ -16,7 +16,7 @@ source_files:
   - internal/app/responses_toolitems.go
   - internal/app/response_part3.go
   - internal/app/response_part2.go
-    - internal/app/responses_content.go
+  - internal/app/responses_content.go
 ---
 
 ## 结论

@@ -104,4 +104,6 @@ source_files:
 - 2026-12-13（第二批）：补「关闭思考」`need_deep_think=0`、积分查询、倍率解析三件，均已实测。签到因缺 scene/AgwCommonParam 未接入。
 - 2026-12-13：`doubao_catalog.go` 补 18 个模型（新增 GLM 5.4 / MiMo V2.6 Pro·Flash / Qwen 4 Max / Qwen 3.8 Max·Flash）、`3` 改名「专家」；`doubao_body_model.go` + `doubao_body_option.go` 支持档位 8（自动）并按模型默认档回落。结论已按代码复核。
 - 2026-12-07：`internal/app/doubao_pipe.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
+- 2026-12-15：复核 `internal/app/doubao*.go`（20 个文件）自 2026-12-14 `3eede8a`（额度包明细方案 A）以来**零 diff**：`doubaoParseQuotaBody` 仍是把 `quota_blance_usage` 各分类按 `{name, capacity, remain}` 填进 `Packages`、活动赠送只在超出「赠送」栏时补一条并带 `end_time`（`doubao_credits.go:181-227`）。额度优先于积分、product_line=membership、千分位字符串去逗号、设备号取自 LARK JWT 等断言未变。
+
 - 2026-12-12：核对 `internal/app/doubao_stream.go`（`STREAM_MSG_NOTIFY` L118 / `SSE_REPLY_END` L114）、`internal/app/doubao_stream_meta.go`（截断必报错）、`internal/app/doubao_cookie.go`（核心 cookie `sessionid/sessionid_ss/sid_tt/uid_tt` L13）、`internal/app/doubao.go`（`DoubaoMaxBodyBytes=262144` L37 / 710020202）、`internal/app/doubao_normalize.go`（710022004 人机验证）、`internal/app/doubao_block.go`（`thinkingIds` 跨帧保持）。结论与代码一致，未改动。

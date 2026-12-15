@@ -220,7 +220,26 @@ API 源页本身与反代渠道的合并逻辑未变。
 
 ## 2026-12-14：列表页「测试」按钮加测试中状态与行内结果
 
-- `admin-sources-row.js` 每行新增一个默认隐藏的 `tr[data-src-test-row]`（colspan=12），承载该源测试结论；
-- `admin-sources-actions.js` 的 `runTest` 点击后按钮变「测试中…」并禁用，结论按 `TestResult.describe` 写成绿字/红字留在结果行；状态存模块内 `testState`，列表重绘后由 `bind` 恢复；
-- 「查余额」仍走提示条，不再与测试共用一个函数；
-- `admin-sources-table.css` 的主行单行规则排除 `tr[data-src-test-row]`，结果行允许换行显示完整失败原因。
+- `admin-sources-row.js` 每行新增一个默认隐藏的 `tr[data-src-test-row]`（colspan=12，紧随主行），承载该源测试结论；`syncTestRow` 按行内当时的状态回填文字与颜色（绿 `--ok-text` / 红 `--red-text`），测试中显示 `--ink-dim`；
+- `admin-sources-actions.js` 的 `runTest` 点击后按钮变「测试中…」并禁用，结论按 `TestResult.describe` 写成绿字/红字留在结果行；状态存模块内 `testState`（按源 id），列表重绘后由 `bind` 遍历 `[data-src-test-row]` 恢复；
+- 「查余额」仍走提示条（`App.flash`），不再与测试共用一个函数；
+- `admin-sources-table.css` 的主行单行规则排除 `tr[data-src-test-row]`，结果行 `white-space: normal` / `word-break: break-word` / `overflow: visible`，允许换行显示完整失败原因。
+
+`TestResult` 缺失时的降级：`runTest` 写 `typeof window.TestResult` 判断，缺失就退回 `d.message` 或「测试完成/失败」——结果行照常出现，不会整块消失（其余两个测试入口是硬依赖，模块缺失直接报错）。
+
+## 复核记录（2026-12-15）
+
+对照 `internal/httpsrv/admin-sources-list.go`、`adminrelaysources.go`、`static/js/admin-sources*.js`、`source-modal-*.js`、`sidebar-data.js`、`yqapi/sources.html` 逐条核对，本卡结论全部成立：
+
+| 卡内断言 | 现状 |
+|---|---|
+| 表头列数 `COL_N = 12` | `admin-sources.js:84` 仍为 12；空状态行用 `colspan="${COL_N}"` |
+| 反代源复用 `RelayAccRender` 三处 | `accountCell`(:139) / `creditCell`(:172) / `detailBody`(:222) 均在 `admin-relay-accounts-render.js`，本卡无第二套实现 |
+| 汇总条 `AdminSourcesDetail.summary` 只统计当前档位反代源 | `admin-sources-detail.js:52` 先 `filter(s => s && s.is_relay)`，调用方只传当前 TAB 的列表 |
+| 一键续期转发 + 缺失提示 | `admin-sources-actions.js:153` 先 `typeof RelayRefresh === 'undefined'` 再给「续期模块未加载，请刷新页面」 |
+| 续期按钮的协议条件 | `admin-sources-row.js:101` 已从 `workbuddy` 扩到「`workbuddy` 或 `trae`」（卡内 2026-12-11 一条已记） |
+| 「测试」结果留在行内 | 见上一节，2026-12-14 落地 |
+
+自 2026-12-14 之后本卡 source_files 里的**后端**（`admin-sources-list.go`、`adminrelaysources.go`）与**列表前端**（`admin-sources*.js`、`source-modal-picker.js`、`source-modal-resource.js`、`source-modal-account-test.js`）都没有新提交：本轮 `yqapi/sources.html` 的改动只有两类——① 2026-12-14 `a02b2d8` 的静态资源版本号刷新；② 2026-12-14 `02f7c16` 补回 `admin-relay-trae-test.js` 这个**漏引**（详见《反代账号管理》卡的问题 1）；③ 2026-12-15 `1812367` 加 `relay-credit-pkg-list.js` 与两个 css `<link>`（额度包明细，属《反代账号管理》范围）。这三处都不改变「反代渠道并入 API 源页」的架构结论。
+
+**当前脚本清单的一处非直觉顺序**（改页面时照着抄，别凭直觉重排）：`admin-relay-trae-test.js` 必须夹在 `admin-relay-accounts-render.js` 与 `admin-relay-accounts.js` 之间——前者渲染账号块、后者的事件委托调 `RelayTraeTest.run`；而 `test-result-text.js` 早在第 66 行就已加载，所以 `RelayTraeTest.describe` 在那时已经可用。

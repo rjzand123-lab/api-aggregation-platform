@@ -49,3 +49,5 @@ API 源弹窗「反代接口 → Trae 协议」面板里，用户最关心的一
 ## 复核记录
 
 - 2026-12-12：核对 `internal/app/trae.go`（`traeCredentialExpired` L75、`TraeCredentialError` L86 已纠正「官方不提供自动续期」）、`trae_refresh_contract.go`、`trae_refresh_all.go`、`trae_resolve.go` 等 5 个源文件。原写「官方不自动续期，过期只能重新登录」，实际 2026-12-11 已实现自动续期（`TraeResolveCredential` 先续期再判定，无 refreshToken 才算死路），已改。
+- 2026-12-15：核对三份文件与 `yqapi/sources.html`，结论全部成立，未改正文。实测行数 131 / 76 / 112（合计 319），职责划分与「依赖注入而不是读全局」的描述一致：`source-modal-relay-trae.js` 的 `bind` 里 `RelayTraeCred.create(...)` / `RelayTraeModels.create(...)` 是直接实例化、没有 `typeof` 兜底，所以「顺序反了面板会白屏」仍是硬约束。加载顺序实测为 `-credits.js`（87 行）→ `-cred.js`（88）→ `-models.js`（89）→ 总装（90），且都在 `source-modal-account-info-*`（91-99）之前。自 2026-12-12 建卡以来这三份文件没有任何提交，后端侧的 Trae 改动（模型目录、额度包解析）未触及本卡 range。
+  **一处已知缺口（本轮新增记录）**：2026-12-15 起 `TraeCreditsResult` 多了 `Packages`（`internal/app/trae_probe_packs.go` 解析 `user_entitlement_pack_list`），额度包明细走的是**账号行**（`source-modal-account-info-sync.js` 读 `row.__credit.packages` → `RelayPkgList`）与列表页；而本面板顶部那行积分提示（`source-modal-relay-trae-credits.js` 的 `relay-trae-bill-tip`）只拼 `剩余 / 总额 / 已用` 三个数，不显示额度包构成。两处口径不同不是 bug 而是分工（顶部是「快速看一眼余额」），但改 Trae 积分展示时要清楚它们不是同一个渲染点。

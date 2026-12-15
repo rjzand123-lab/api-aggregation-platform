@@ -2,6 +2,10 @@
 kind: business_term
 name: v1 user quota 的空壳契约
 category: 横切主题
+scope:
+  - internal/app/userquota.go
+  - internal/httpsrv/userquota.go
+  - internal/app/balance.go
 source_files:
   - internal/app/userquota.go
   - internal/httpsrv/userquota.go

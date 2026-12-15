@@ -37,7 +37,8 @@ source_files:
 [moderation_gate.go:63](file://internal/httpsrv/moderation_gate.go)（legacy 三层）、
 [:75](file://internal/httpsrv/moderation_gate.go)（句式层）、
 [:97](file://internal/httpsrv/moderation_gate.go)（不可见字符）、
-[:133](file://internal/httpsrv/moderation_gate.go)（留证文本）。
+[:121](file://internal/httpsrv/moderation_gate.go)（待发文本存档）与
+[:148](file://internal/httpsrv/moderation_gate.go)（留证文本）。
 判定与留证取的是同一份文本，后台看到的与判定依据一致。
 
 ## 3. 关键词与骨架层为什么能进 system
@@ -113,3 +114,4 @@ moderation_gate.go:66      legacy := app.ModerationJudge(scan, text, userText)
 ## 复核记录
 
 - 2026-12-12：核对 `internal/httpsrv/moderation_gate.go`、`internal/app/moderation_extra_fields.go`、`moderation_extra_input.go` 等 3 个源文件。四个调用点行号在闸门改造后整体后移（relation: 63/75/97/133，代码块 60-66），已改；`ModerationExtraText` 依次抽 system/tools/functions/input、`extraInputText` 处理 Responses 顶层 input、`ModerationAllTextWithExtra` 拼接口径均与代码一致，结论仍成立。
+- 2026-12-15：复核 `internal/httpsrv/moderation_gate.go`、`internal/app/moderation_extra_fields.go`、`moderation_extra_input.go`、`moderation_text.go`、`moderation_truncate.go`。卡片最后提交（7c82639）后源文件无变化；原写留证文本在 :133，实际 :133 是 `blockMessage`，留证文本在 :148，且新增了 :121 的 `ModerationSentTextSave` 调用点，已更正。其余结论与代码一致。

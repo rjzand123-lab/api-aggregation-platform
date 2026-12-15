@@ -50,3 +50,5 @@ dsh 默认不发，只能退回内容指纹，长对话里指纹会变，表现�
 ## 复核记录
 
 - 2026-12-12：核对 `static/tools/dsh-session-header.mjs`、`dsh-session-header.ps1` 两个源文件。`DSH_HOME`/`DSH_PROFILE`/`portableConfigPath`/`aiapi-session-header`/`cordis.patch.yml`、`insert` 形式、只动两处、幂等等断言均与代码一致；脚本确实用 Node 内置模块、Windows 走 ps1 启动器。结论与代码一致，未改动。
+
+- 2026-12-15：`user/guide.html` 自 2026-12-12 以来只有 `sidebar-data.js` 的 `?v=` 随侧栏内容哈希刷新，指南页里引用安装脚本的说明与命令示例未变；`static/tools/` 下两个脚本本身零改动。本卡结论不变。

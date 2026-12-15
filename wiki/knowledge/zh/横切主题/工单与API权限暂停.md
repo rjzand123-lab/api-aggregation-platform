@@ -310,3 +310,5 @@ source_files:
 - `migrate.go` 的 `currentSchemaVersion` 递增到 `2026121301`；`migrate_part3.go` 的
   建表清单追加 `schemaMigrationInviteTables`（`invite_rebates` / `invite_grants`）。
 - 路由表新增 `invite`（只读），`register` 由占位桩改为真实实现。
+
+- 2026-12-15：核对 source_files 所列源码，自卡片最后提交（e6d143a）以来仅 `user/tickets.html` / `yqapi/tickets.html` 资源版本号（`?v=`）变化；权限暂停与工单结论与代码一致，未改动。
