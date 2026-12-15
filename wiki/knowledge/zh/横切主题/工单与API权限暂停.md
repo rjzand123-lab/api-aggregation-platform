@@ -29,6 +29,8 @@ source_files:
   - yqapi/tickets.html
 ---
 
+> 复核（2026-12-16）：server.go 新增用户系统路由，工单逻辑未变。
+
 # 工单与 API 权限暂停
 
 ## 2026-12-09 需求

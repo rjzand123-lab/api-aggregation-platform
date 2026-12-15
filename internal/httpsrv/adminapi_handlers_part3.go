@@ -140,6 +140,13 @@ var adminHandlersPart3 = map[string]adminRoute{
 	// —— 界面显示（字号档位）——
 	// 读写拆在 adminsettings-ui.go；实际生效的 --fs-* 变量由 /ui-scale.css
 	// 动态输出（ui-scale.go），本对路由只动 settings.ui_font_scale 一行。
+	// —— 本地用户系统（对齐 88 认证平台接口）——
+	"user_auth_settings":    {h: (*Server).adminSettingsUserAuth, ro: true},
+	"user_auth_set":         {h: (*Server).adminSettingsUserAuth},
+	"user_auth_keys":        {h: (*Server).adminSettingsUserAuth, ro: true},
+	"user_auth_key_create":  {h: (*Server).adminSettingsUserAuth},
+	"user_auth_key_rotate":  {h: (*Server).adminSettingsUserAuth},
+	"user_auth_key_revoke":  {h: (*Server).adminSettingsUserAuth},
 	"ui_display_settings": {h: (*Server).adminSettingsUIDisplaySettings, ro: true},
 	"ui_display_set":      {h: (*Server).adminSettingsUIDisplaySet},
 }

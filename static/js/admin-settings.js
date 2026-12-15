@@ -30,7 +30,7 @@
   if (!fetched) return;
   // 2026-12-08：pay / exh / md / mdRec 已随卡片搬到别的页（订单 / 商品 / 内容安全），
   // 本页不再取它们——少三个请求，也少三处「搬走了但取数还在」的死代码。
-  const { d, m, n, g, rt, pl, cdn, q, rpm, hd, rep, u } = fetched;
+  const { d, m, n, g, rt, pl, cdn, q, rpm, hd, rep, u, ua } = fetched;
 
   const namingRadios = AdminSettingsForms.namingRadios(n);
   const namingPreview = modeKey => AdminSettingsForms.namingPreview(n, modeKey);
@@ -79,6 +79,11 @@
         cards: [AdminSettingsRpm.card(rpm)],
       },
       {
+        id: 'g-userauth', title: '用户系统',
+        note: '登录/注册/找回密码接口由本站实现还是转发到认证平台；发信配置与应用 API 密钥。',
+        cards: [AdminSettingsUserAuth.card(ua)],
+      },
+      {
         id: 'g-quality', title: '质量保障',
         note: '模型上下文、协议结构、参数与响应的分级防护，默认全部只观察不干预。',
         cards: [AdminSettingsQuality.card(q)],
@@ -98,6 +103,7 @@
   AdminSettingsQuality.mount(view);
   AdminSettingsHoliday.mount(view);
   AdminSettingsAccount.mount(view);
+  AdminSettingsUserAuth.mount(view);
   // 命名模式/会话/营销/调试/载荷的表单与开关绑定
   AdminSettingsForms.bind(view, n);
   // 界面字号/行距卡片的保存（四组一次提交）已随卡片拆到 admin-settings-ui.js

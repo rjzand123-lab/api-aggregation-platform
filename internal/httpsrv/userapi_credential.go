@@ -20,7 +20,7 @@ import (
 // 关联：userapi_part2.go 的 login 分支、password.Verify（Argon2id/bcrypt 自动识别）。
 func (s *Server) verifyUserCredential(r *http.Request, username, pass string) (map[string]any, bool, error) {
 	row, qerr := s.App.DB.QueryRow(
-		"SELECT id, username, pass_hash, level, enabled FROM users WHERE username = ? LIMIT 1", username)
+		"SELECT id, username, pass_hash, level, enabled, status, ban_reason FROM users WHERE username = ? LIMIT 1", username)
 	if qerr == mydb.ErrNoRows {
 		return nil, false, nil
 	}
@@ -28,8 +28,8 @@ func (s *Server) verifyUserCredential(r *http.Request, username, pass string) (m
 		logErr("user_login", r, "查询用户账号失败（数据库不可用）", qerr)
 		return nil, false, qerr
 	}
-	if appInt(row, "enabled") != 1 {
-		return row, false, nil // 已停用按认证失败处理，不暴露「账号存在但被禁用」
+	if appInt(row, "enabled") != 1 || appInt(row, "status") == 2 || appInt(row, "status") == 0 {
+		return row, false, nil // 已停用/封禁按认证失败处理，不暴露「账号存在但被禁用」
 	}
 	verified, verr := VerifyPassword(strOf(row, "pass_hash"), pass)
 	if verr != nil {

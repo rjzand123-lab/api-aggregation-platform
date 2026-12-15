@@ -42,6 +42,9 @@ func bodyLimitFor(r *http.Request) int64 {
 	if p == "/api/public" {
 		return maxBodyAnonymous
 	}
+	if strings.HasPrefix(p, "/api/v1/auth/") || p == "/api/v1/apps/self.php" {
+		return maxBodyAnonymous
+	}
 	if p == "/api/user" || p == "/api/admin" {
 		switch r.URL.Query().Get("route") {
 		// 登录/注册/CSRF：匿名入口，是爆破与内存耗尽的主要面

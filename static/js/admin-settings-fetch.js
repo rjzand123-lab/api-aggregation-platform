@@ -111,7 +111,12 @@ window.AdminSettingsFetch = (() => {
       };
     }
 
-    return { d, m, n, g, rt, pl, cdn, q, rpm, hd, rep, u };
+    // 本地用户系统配置：失败按本地模式 + 空地址兜底，不阻塞整页
+    let ua;
+    try { ua = await Api.call('/api/admin?route=user_auth_settings', {}, true); }
+    catch (e) { ua = { mode: 'local', remote_url: '', mail_api_url: '', mail_from: '', remote_key_set: false, mail_key_set: false }; }
+
+    return { d, m, n, g, rt, pl, cdn, q, rpm, hd, rep, u, ua };
   }
 
   return { load: load };

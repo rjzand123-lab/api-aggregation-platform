@@ -77,6 +77,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/admin", s.handleAdminAPI)
 	// 公开接口（首页源/模型/价目表 + 代理节点延迟令牌）
 	mux.HandleFunc("/api/public", s.handlePublicAPI)
+	// 本地用户系统认证接口（对齐 88 认证平台文档）：/api/v1/auth/* 与 /api/v1/apps/self.php
+	mux.HandleFunc("/api/v1/auth/", s.handleUserAuthAPI)
+	mux.HandleFunc("/api/v1/apps/self.php", s.handleUserAuthAppsSelf)
 	// 安装向导：仅在未安装时可用，已安装会 302 到首页。
 	// 必须在 "/" 静态托管之前注册，否则会被 static.go 的 /install 屏蔽规则吃掉。
 	mux.HandleFunc("/install", s.handleInstall)
