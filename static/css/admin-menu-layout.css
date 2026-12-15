@@ -34,6 +34,16 @@
 
 .menu-foot { display: flex; align-items: center; gap: 12px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
 
+/* 「不常用」收纳卡：勾选进/出，取消即回原分组 */
+.menu-rare-box { margin: 0 0 20px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 10px; background: rgba(var(--amber-rgb), .04); }
+.menu-rare-head { font-size: var(--fs-nav, 14px); font-weight: 600; color: var(--ink); }
+.menu-rare-tip { margin: 4px 0 8px; font-size: var(--fs-1, 11px); }
+.menu-rare-item { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: var(--fs-nav, 14px); color: var(--ink); cursor: pointer; }
+.menu-rare-item input { accent-color: var(--amber); }
+.menu-rare-grp { margin-left: auto; font-size: var(--fs-1, 11px); color: var(--ink-faint); }
+.menu-rare { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-1, 11px); color: var(--ink-dim); cursor: pointer; white-space: nowrap; }
+.menu-rare input { accent-color: var(--amber); }
+
 @media (max-width: 720px) {
   .menu-row { flex-wrap: wrap; }
   .menu-row-name { flex: 1 0 auto; }

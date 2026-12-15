@@ -29,7 +29,7 @@
       order.push({ name: g.title, folded: !!g.folded });
       g.items.forEach(function (it) {
         defGroupOf[it.href] = g.title;
-        state.items.push({ href: it.href, label: it.label, icon: it.icon, group: g.title, folded: !!g.folded });
+        state.items.push({ href: it.href, label: it.label, icon: it.icon, group: g.title, folded: !!g.folded, rare: !!it.rare });
       });
     });
     state.groups = order;
@@ -43,6 +43,8 @@
       var found = state.items.filter(function (it) { return it.href === s.href; })[0];
       if (!found) return;   // 页面已下线，忽略
       found.group = s.group || found.group;
+      // 旧配置没有 rare 字段时沿用默认标记，不要因为升级把收纳状态清空
+      if (typeof s.rare === 'boolean') found.rare = s.rare;
       reordered.push(found);
     });
     state.items.forEach(function (it) {
@@ -60,11 +62,29 @@
     });
   }
 
+  /* 「不常用」收纳卡：列出当前被收进去的入口。这里取消勾选即放回它原来的分组——
+     分组字段全程没被改写，所以不需要再选一次分组。 */
+  function rareCardHtml() {
+    var rare = state.items.filter(function (it) { return it.rare; });
+    return '<div class="menu-rare-box">' +
+      '<div class="menu-rare-head">不常用（默认收起，共 ' + rare.length + ' 项）</div>' +
+      '<p class="muted menu-rare-tip">取消勾选即放回它原来的分组，不用重新选分组。</p>' +
+      (rare.length
+        ? rare.map(function (it) {
+            return '<label class="menu-rare-item">' +
+              '<input type="checkbox" data-release="' + esc(it.href) + '" checked> ' +
+              esc(it.label) + '<span class="menu-rare-grp">原分组：' + esc(it.group) + '</span></label>';
+          }).join('')
+        : '<p class="muted">暂无。在下面任一分组里勾「不常用」即可收进这里。</p>') +
+    '</div>';
+  }
+
   function render() {
     var html = '' +
       '<div class="card">' +
         '<h3 class="menu-title">菜单设置</h3>' +
-        '<p class="muted menu-tip">调整顺序与分组，保存后刷新页面生效。只改菜单的排列，不改动任何页面的访问权限，也不会删除入口。</p>' +
+        '<p class="muted menu-tip">调整顺序与分组，保存后刷新页面生效。只改菜单的排列，不改动任何页面的访问权限，也不会删除入口。勾「不常用」的入口会收进侧栏底部的「不常用」组；取消勾选即回到它原来的分组，不用重新选分组。</p>' +
+        rareCardHtml() +
         '<div class="menu-editor">' +
           state.groups.map(function (g, gi) {
             var items = state.items.filter(function (it) { return it.group === g.name; });
@@ -80,6 +100,7 @@
                   '<span class="menu-row-name">' + esc(it.label) + '</span>' +
                   '<span class="menu-row-href">' + esc(it.href) + '</span>' +
                   '<span class="menu-row-acts">' +
+                    '<label class="menu-rare"><input type="checkbox" data-rare="' + idx + '"' + (it.rare ? ' checked' : '') + '> 不常用</label>' +
                     '<button class="btn-mini" data-move="' + idx + '" data-dir="-1" title="上移">↑</button>' +
                     '<button class="btn-mini" data-move="' + idx + '" data-dir="1" title="下移">↓</button>' +
                     '<select class="menu-row-sel" data-item="' + idx + '">' +
@@ -142,6 +163,22 @@
         render();
       });
     });
+    view.querySelectorAll('[data-rare]').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        state.items[parseInt(cb.getAttribute('data-rare'), 10)].rare = cb.checked;
+        render();
+      });
+    });
+    view.querySelectorAll('[data-release]').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        var href = cb.getAttribute('data-release');
+        var it = state.items.filter(function (x) { return x.href === href; })[0];
+        if (!it) return;
+        // 只清标记，group 原样保留 → 自动回到原分组
+        it.rare = false;
+        render();
+      });
+    });
     view.querySelectorAll('[data-fold]').forEach(function (cb) {
       cb.addEventListener('change', function () {
         state.groups[parseInt(cb.getAttribute('data-fold'), 10)].folded = cb.checked;
@@ -160,7 +197,7 @@
     var msg = document.getElementById('menu-msg');
     var payload = state.items.map(function (it) {
       var g = state.groups.filter(function (x) { return x.name === it.group; })[0] || { folded: false };
-      return { href: it.href, group: it.group, folded: !!g.folded };
+      return { href: it.href, group: it.group, folded: !!g.folded, rare: !!it.rare };
     });
     try {
       await Api.call('/api/admin?route=menu_layout_set', { method: 'POST', body: { layout: payload }, csrf: true });

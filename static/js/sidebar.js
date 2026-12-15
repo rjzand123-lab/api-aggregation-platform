@@ -47,9 +47,11 @@
     cfg.nav.forEach(function (it) { if (!it.section) byHref[it.href] = it; });
     var groups = [], seen = {}, byTitle = {};
     layout.forEach(function (s) {
-      var it = byHref[s.href];
-      if (!it || seen[s.href]) return;
+      var base = byHref[s.href];
+      if (!base || seen[s.href]) return;
       seen[s.href] = 1;
+      // 保存的「是否收进不常用」优先于默认；未保存过（旧配置）时沿用默认
+      var it = (typeof s.rare === 'boolean') ? Object.assign({}, base, { rare: s.rare }) : base;
       // 同名组只建一次：先查已有，没有再新建，组顺序按首次出现
       var g = byTitle[s.group];
       if (!g) {
@@ -187,6 +189,10 @@
         : cfg;
       // 管理端菜单可由管理员在「菜单设置」页改分组与顺序（存 settings 表）
       if (layout && layout.length) finalCfg = applyLayout(finalCfg, layout);
+      // 标了 rare 的入口最后统一收进「不常用」组；原分组归属不变，勾掉即回原分组
+      if (window.SidebarData.collectRare) {
+        finalCfg = Object.assign({}, finalCfg, { nav: window.SidebarData.collectRare(finalCfg.nav) });
+      }
       render(host, finalCfg);
       initFold(host);
       initDrawer(host);

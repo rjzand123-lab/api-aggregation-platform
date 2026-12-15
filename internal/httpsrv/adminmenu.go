@@ -13,15 +13,18 @@ import (
 // menuLayoutKey settings 表里的配置键
 const menuLayoutKey = "admin_menu_layout"
 
-// 菜单配置的大小上限：17 个入口 + 2 个组标题，留足余量仍远小于此值。
+// 菜单配置的大小上限：18 个入口 + 若干组标题，留足余量仍远小于此值。
 // 上限的作用是挡住「把整张表当 KV 塞进来」的误用与超大请求。
 const menuLayoutMaxBytes = 8 * 1024
 
 // menuItem 一个菜单项的分组与排序
 type menuItem struct {
-	Href string `json:"href"` // 例如 dashboard.html，与 sidebar-data.js 一致
-	Group string `json:"group"` // 组标题，例如 日常 / 更多
-	Folded bool `json:"folded"` // 该组默认是否收起（组内任一项标记即生效）
+	Href   string `json:"href"`   // 例如 dashboard.html，与 sidebar-data.js 一致
+	Group  string `json:"group"`  // 原分组标题，例如 内容与安全
+	Folded bool   `json:"folded"` // 该组默认是否收起（组内任一项标记即生效）
+	// Rare 是否收进「不常用」收纳区。只影响渲染位置：取消后按 Group 原样回到原分组，
+	// 因此勾选/取消都不需要重新选分组（2026-12-15）。
+	Rare bool `json:"rare"`
 }
 
 // menuLayout GET 返回当前配置：配置、可用菜单项清单、默认分组。
@@ -71,7 +74,7 @@ func (s *Server) adminMenuLayoutSet(w http.ResponseWriter, r *http.Request, rout
 		}
 		href := strings.TrimSpace(strOfAny(m, "href"))
 		group := strings.TrimSpace(strOfAny(m, "group"))
-		// href 只允许「文件名.html」这种形态：不接受斜杠、协议、.. 
+		// href 只允许「文件名.html」这种形态：不接受斜杠、协议、..
 		// 它最终只用于和固定清单比对，但先挡掉畸形值，免得脏数据写进库。
 		if href == "" || len(href) > 64 || strings.ContainsAny(href, "/\\:<>\"' ") {
 			apiErr(w, "菜单项地址不合法："+href, 400)
@@ -90,6 +93,7 @@ func (s *Server) adminMenuLayoutSet(w http.ResponseWriter, r *http.Request, rout
 			Href:   href,
 			Group:  group,
 			Folded: boolOfAny(m, "folded"),
+			Rare:   boolOfAny(m, "rare"),
 		})
 	}
 

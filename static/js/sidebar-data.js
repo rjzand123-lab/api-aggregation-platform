@@ -25,6 +25,10 @@
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>',
   };
 
+  /* 「不常用」收纳区：标记 rare 的入口在侧栏统一收进这一组（默认收起）。
+     关键约束——分组归属不被改写：rare 只决定渲染到哪，取消后原样回到原分组。 */
+  var RARE_TITLE = '不常用';
+
   var SETS = {
     admin: {
       brandHref: 'dashboard.html',
@@ -50,8 +54,9 @@
         { section: '内容与安全' },
         { href: 'logs.html', label: '日志', icon: 'logs' },
         { href: 'moderation.html', label: '内容安全', icon: 'settings' },
-        { href: 'content.html', label: '内容管理', icon: 'logs' },
-        { href: 'cross.html', label: '异常交叉', icon: 'logs' },
+        // 内容管理 / 异常交叉：低频查阅型入口，默认收进「不常用」，要用时勾出来
+        { href: 'content.html', label: '内容管理', icon: 'logs', rare: true },
+        { href: 'cross.html', label: '异常交叉', icon: 'logs', rare: true },
 
         { section: '系统' },
         { href: 'settings.html', label: '系统设置', icon: 'settings' },
@@ -106,6 +111,33 @@
       ]
     }
   };
+
+  /* 把标了 rare 的入口从原分组摘出，统一追加到末尾的「不常用」组（默认收起）。
+     原分组的顺序与折叠标记原样保留；组被摘空时标题一并去掉。 */
+  function collectRare(nav) {
+    var groups = [], cur = null;
+    (nav || []).forEach(function (item) {
+      if (item.section) {
+        cur = { title: item.section, folded: !!item.folded, items: [], rare: [] };
+        groups.push(cur);
+        return;
+      }
+      if (!cur) { cur = { title: '', folded: false, items: [], rare: [] }; groups.push(cur); }
+      (item.rare ? cur.rare : cur.items).push(item);
+    });
+    var out = [], rareAll = [];
+    groups.forEach(function (g) {
+      if (!g.items.length && !g.rare.length) return;
+      if (g.title) out.push(g.folded ? { section: g.title, folded: true } : { section: g.title });
+      g.items.forEach(function (it) { out.push(it); });
+      rareAll = rareAll.concat(g.rare);
+    });
+    if (rareAll.length) {
+      out.push({ section: RARE_TITLE, folded: true });
+      rareAll.forEach(function (it) { out.push(it); });
+    }
+    return out;
+  }
 
   var BRAND_SVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
@@ -172,6 +204,8 @@
     BRAND_SVG: BRAND_SVG,
     norm: norm,
     SELFUSE_HIDDEN: SELFUSE_HIDDEN,
-    filterNav: filterNav
+    filterNav: filterNav,
+    RARE_TITLE: RARE_TITLE,
+    collectRare: collectRare
   };
 })();
