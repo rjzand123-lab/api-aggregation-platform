@@ -53,7 +53,7 @@ func (s *Server) adminRelayWbCredits(w http.ResponseWriter, r *http.Request, own
 	acctKey := app.RelayAccountKey("workbuddy", plain)
 	totalCap := 0.0
 	for _, acc := range res.Accounts {
-		if v, ok := acc["capacity"].(float64); ok {
+		if v, ok := acc["capacity"].(float64); ok && strOf(acc, "unit") == "credits" {
 			totalCap += v
 		}
 	}
@@ -79,8 +79,10 @@ func (s *Server) adminRelayWbCredits(w http.ResponseWriter, r *http.Request, own
 		}
 	}
 	apiOK(w, map[string]any{
-		"total":    res.Total,
-		"accounts": res.Accounts,
+		"total":           res.Total,
+		"remain":          res.Total,
+		"resource_points": res.ResourceTotal,
+		"accounts":        res.Accounts,
 		// packages 与统一路由（relay_credits_refresh）同名同构，
 		// 前端只需认一套字段名，不必按路由分支
 		"packages":    res.Accounts,

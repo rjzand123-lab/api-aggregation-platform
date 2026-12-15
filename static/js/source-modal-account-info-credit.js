@@ -21,6 +21,7 @@ const SourceAccountInfoCredit = (() => {
     if (c.remain === null || c.remain === undefined || c.remain === '') return saved ? '积分 —' : '';
     let t = '剩余 ' + num(c.remain);
     if (c.total !== null && c.total !== undefined && c.total !== '') t += ' / 总额 ' + num(c.total);
+    if (Number(c.resourcePoints) > 0) t += ' · 资源点 ' + num(c.resourcePoints) + '（仅云服务）';
     return t;
   }
 
@@ -30,13 +31,18 @@ const SourceAccountInfoCredit = (() => {
     if (!c) return '';
     if (c.error) return String(c.error);
     const pkgs = Array.isArray(c.packages) ? c.packages : [];
-    if (!pkgs.length) return '';
-    return pkgs.map(p => {
+    const lines = [];
+    if (Number(c.resourcePoints) > 0) {
+      lines.push('资源点 ' + num(c.resourcePoints) + '：仅用于云服务，不能用于对话');
+    }
+    if (!pkgs.length) return lines.join('\n');
+    const pkgLines = pkgs.map(p => {
       const bits = [String(p.name || '套餐')];
       bits.push('剩 ' + num(p.remain) + (p.capacity ? ' / 共 ' + num(p.capacity) : ''));
       if (p.end_time) bits.push('到期 ' + p.end_time);
       return bits.join('：');
-    }).join('\n');
+    });
+    return lines.concat(pkgLines).join('\n');
   }
 
   /** 极简转义：套餐名来自上游，不能直接当 HTML 插入 */

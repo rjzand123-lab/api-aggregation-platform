@@ -79,9 +79,11 @@ func extractModelItems(root map[string]any) []WorkBuddyModelItem {
 
 // WorkBuddyCreditsResult 积分查询结果
 type WorkBuddyCreditsResult struct {
-	OK       bool
-	Total    float64
-	Accounts []map[string]any
-	Message  string
-	Error    string
+	OK            bool
+	Total         float64
+	CreditTotal   float64
+	ResourceTotal float64
+	Accounts      []map[string]any
+	Message       string
+	Error         string
 }

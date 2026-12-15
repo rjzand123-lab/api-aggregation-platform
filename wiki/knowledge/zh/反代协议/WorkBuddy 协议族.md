@@ -48,6 +48,7 @@ WorkBuddy（腾讯 CodeBuddy / Copilot 系）上游是 **OpenAI 方言** `/v2/ch
 - 思考档位不声明，只能用**哨兵拒绝法**实测：baseline 必须成功，再发随机哨兵判断是否校验，最后逐档扫描（`workbuddy_probe_effort.go`）。
 - 上游认的档位名是 `low/medium/high/**max**`，**没有 xhigh**；本站对外声明四档含 xhigh，出站前必须把 xhigh 换成 max，否则上游静默按默认档处理（思考量比 high 还少，从响应里看不出异常）。换名只在出站做，不动字段形态（`workbuddy_effort_alias.go`）。
 - 积分按套餐计：每个套餐的剩余额度必须**逐个 clamp 后再相加**，先加总再 clamp 会让一个异常负值扣掉别家额度（`workbuddy_probe_part3.go`）。
+- 积分只算 `CapacityUnit=credits` 的套餐；`CapacityUnit=point` 是云服务资源点，不能用于对话，单独汇总为 `ResourceTotal` / 接口字段 `resource_points`，不计入余额与总额（2026-12-15）。
 - 渠道提示词拦截（11-128）是另一层，见《WorkBuddy 渠道校验拦截》。
 
 ## 关联
@@ -59,3 +60,4 @@ WorkBuddy（腾讯 CodeBuddy / Copilot 系）上游是 **OpenAI 方言** `/v2/ch
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
 - 2026-12-12：核对 `internal/app/workbuddy.go`（`WorkBuddyCred` L73 字段、`copilot.tencent.com` L150、`www.codebuddy.cn` L167）、`internal/app/workbuddy_refresh.go`（`X-Auth-Refresh-Source` 等刷新头）、`internal/app/workbuddy_probe.go`（chat 与积分域名分离 L16-22）、`internal/app/workbuddy_effort_alias.go`（xhigh→max）、`internal/app/workbuddy_probe_part3.go`（积分逐套餐 clamp）。结论与代码一致，未改动。
+- 2026-12-15：`workbuddyParseCreditBody` 按 `CapacityUnit` 拆分 credits 与 point；单测 `workbuddy_credits_test.go` 钉住「资源点不算对话积分」。卡片结论已同步。

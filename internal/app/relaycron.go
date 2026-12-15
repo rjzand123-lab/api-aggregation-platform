@@ -96,6 +96,8 @@ type RelayCreditsResult struct {
 	Total    *float64
 	Consumed *float64
 	Ratio    *float64
+	// ResourcePoints 不能用于对话的额度（如 WorkBuddy 资源点），单独下发。
+	ResourcePoints float64
 	// Packages 套餐/资源包明细（按套餐记账的渠道才有），形如
 	// {name, capacity, remain, used, end_time}——只有一个总数时看不出套餐明细。
 	Packages []map[string]any

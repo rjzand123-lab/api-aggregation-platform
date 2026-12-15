@@ -97,6 +97,10 @@ const RelayAccRender = (() => {
     // 徽标与倒计时的拼装统一在 admin-relay-recover-text.js。
     if (zero) html += (typeof RelayRecoverText !== 'undefined')
       ? RelayRecoverText.usedUpHtml(a) : ' <span class="badge err sm">已用完</span>';
+    if (Number(c.resource_points) > 0) {
+      html += '<span class="muted" title="资源点只能用于应用云服务，不能用于对话"> · 资源点 '
+        + T(num(c.resource_points)) + '（仅云服务）</span>';
+    }
     if (c.at) html += '<span class="muted"> · ' + T(stamp(c.at)) + ' 更新</span>';
     // 额度包明细：一个包一个 chip，按到期升序（先到期先烧），见 relay-credit-pkg-list.js。
     // 明细行可以换行，不必折叠；但包太多时仍然截断，否则一个账号块能占掉半屏。

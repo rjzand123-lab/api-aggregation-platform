@@ -9,17 +9,45 @@ import (
 
 // relayCreditsDoc 状态行 → 前端积分字段（口径与 PHP relay_state_credits 一致）
 func relayCreditsDoc(st app.RelayState) map[string]any {
+	packages := parsePackages(st.CreditsPackages)
+	creditPkgs, resourcePoints, creditRemain, creditTotal := splitCreditPackages(packages)
+	remain := floatPtrVal(st.CreditsRemain)
+	total := floatPtrVal(st.CreditsTotal)
+	if resourcePoints > 0 {
+		remain = creditRemain
+		total = creditTotal
+	}
 	return map[string]any{
-		"remain":   floatPtrVal(st.CreditsRemain),
-		"total":    floatPtrVal(st.CreditsTotal),
-		"consumed": floatPtrVal(st.CreditsConsumed),
-		"ratio":    floatPtrVal(st.CreditsRatio),
-		"at":       int64PtrVal(st.CreditsAt),
-		"error":    st.CreditsError,
+		"remain":          remain,
+		"total":           total,
+		"consumed":        floatPtrVal(st.CreditsConsumed),
+		"ratio":           floatPtrVal(st.CreditsRatio),
+		"at":              int64PtrVal(st.CreditsAt),
+		"error":           st.CreditsError,
+		"resource_points": resourcePoints,
 		// 套餐明细：缓存里存的是 JSON 文本，解析失败时给空数组而不是 null，
 		// 前端可直接 pkgs.length 判断有无明细
-		"packages": parsePackages(st.CreditsPackages),
+		"packages": creditPkgs,
 	}
+}
+
+// splitCreditPackages 把可对话的 credits 套餐与资源点分开。
+// 老缓存没有 unit 字段，按名称里的「资源点」兜底识别。
+func splitCreditPackages(pkgs []map[string]any) (credits []map[string]any, resourcePoints, creditRemain, creditTotal float64) {
+	credits = make([]map[string]any, 0, len(pkgs))
+	for _, p := range pkgs {
+		unit := strings.ToLower(strings.TrimSpace(strOf(p, "unit")))
+		name := strOf(p, "name")
+		isPoint := unit == "point" || (unit == "" && strings.Contains(name, "资源点"))
+		if isPoint {
+			resourcePoints += floatOfAny(p["remain"])
+			continue
+		}
+		credits = append(credits, p)
+		creditRemain += floatOfAny(p["remain"])
+		creditTotal += floatOfAny(p["capacity"])
+	}
+	return credits, resourcePoints, creditRemain, creditTotal
 }
 
 // parsePackages 套餐明细 JSON → 数组；空/损坏一律返回空数组
@@ -108,11 +136,6 @@ func jsonStrings(raw string) []string {
 }
 
 // quotaStatusText 额度耗尽状态的可读文案（空串 = 正常）
-//
-// 做成 httpsrv 侧的本地包装而不是直接调 app.QuotaStatusOf：
-// 一是把「取哪个字段、怎么格式化」这类展示逻辑留在展示层，
-// 二是这个调用点历史上踩过一次编译期符号解析异常的坑，
-// 用一层显式包装后语义不依赖编译器的跨包导出推断，更稳。
 func quotaStatusText(a *app.App, row map[string]any) string {
 	if a == nil || row == nil {
 		return ""

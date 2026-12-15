@@ -47,12 +47,13 @@ func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCredit
 		// 什么时候到期——这正是「查积分不显示套餐」的成因。
 		totalCap := 0.0
 		for _, acc := range r.Accounts {
-			if v, ok := acc["capacity"].(float64); ok && v > 0 {
+			if v, ok := acc["capacity"].(float64); ok && v > 0 && strOf(acc, "unit") == "credits" {
 				totalCap += v
 			}
 		}
 		res := RelayCreditsResult{
 			OK: true, Remain: r.Total, Message: r.Message, Packages: r.Accounts,
+			ResourcePoints: r.ResourceTotal,
 		}
 		if totalCap > 0 {
 			res.Total = &totalCap

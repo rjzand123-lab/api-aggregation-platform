@@ -143,3 +143,4 @@ case *string:   if x == nil { return "NULL" }; return quote(*x)
 - 2026-12-09：RelayStateGet 补上 a.DB==nil 早返回，把「无数据库」从 panic 变成默认状态；这是本卡所述 nil 指针陷阱的又一处封堵。
 
 - 2026-12-07：`internal/app/relaystate.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
+- 2026-12-15：积分缓存口径补充：`credits_remain/credits_total` 只存对话积分；WorkBuddy 资源点从 `credits_packages` 中拆出单独下发，不再混入余额。nil 指针写入规则未变。

@@ -86,8 +86,17 @@ const SourceAccountInfoFetch = (() => {
       // 三种返回结构都认：wb_credits 的 {accounts:[明细]}、统一路由的
       // {packages:[...]}、旧路由扁平 {remain}（无明细）——原来只读 accounts
       // 会把 packages 丢弃，弹窗永远只有一个合计数字。
-      const accounts = Array.isArray(r.accounts) ? r.accounts
+      const allAccounts = Array.isArray(r.accounts) ? r.accounts
         : (Array.isArray(r.packages) ? r.packages : []);
+      // 资源点（unit=point）是云服务额度，不能用于对话，从积分和额度包里拆出去。
+      const isPoint = a => String(a && a.unit || '').toLowerCase() === 'point'
+        || (!a.unit && String(a && a.name || '').includes('资源点'));
+      const accounts = allAccounts.filter(a => !isPoint(a));
+      let resourcePoints = Number(r.resource_points) || 0;
+      if (!resourcePoints) {
+        resourcePoints = allAccounts.filter(isPoint)
+          .reduce((s, a) => s + (Number(a.remain) || 0), 0);
+      }
       let remain = r.remain;
       // 总额：后端给的 total 优先。只有补给「只按套餐记账、没有独立总额」的老路由
       // （wb_credits）时，才用各套餐容量之和当总额——包明细本身已逐条给出
@@ -106,6 +115,7 @@ const SourceAccountInfoFetch = (() => {
         remain,
         total: totalCap,
         packages: accounts,
+        resourcePoints,
       };
       // 后端回传的 account_key 写回行，后续一键查询/刷新能精确定位该账号
       if (r.account_key) row.dataset.accountKey = String(r.account_key);

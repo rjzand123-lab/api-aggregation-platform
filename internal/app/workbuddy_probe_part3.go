@@ -18,12 +18,7 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 	if c == nil {
 		return WorkBuddyCreditsResult{Error: "凭据无法解析"}
 	}
-	// 企业号（仅国区）走单周期额度接口；此处按个人号逻辑处理，企业号走同一路径
-	//
-	// 过滤字段名必须是 CycleEndTimeRange*（周期结束时间）。
-	// 早前写成 PackageEndTimeRange*，而上游的套餐记录里**没有 PackageEndTime 字段**
-	// ——名字对不上时上游不报错，直接回 0 条（HTTP 200 + TotalCount=0），
-	// 于是前端永远显示"剩余 0"。这是"积分逻辑不对"的真实原因之一。
+	// 过滤字段名必须是 CycleEndTimeRange*；写成 PackageEndTimeRange* 上游会静默回 0 条。
 	now := time.Now()
 	body, _ := json.Marshal(map[string]any{
 		"PageNumber":             1,
@@ -43,14 +38,20 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 	if res.HTTP < 200 || res.HTTP >= 300 {
 		return WorkBuddyCreditsResult{Error: "上游 HTTP " + Itoa(res.HTTP)}
 	}
+	return workbuddyParseCreditBody(res.Body)
+}
+
+// workbuddyParseCreditBody 解析计费接口返回，只把 credits 套餐计入对话积分。
+// 资源点（CapacityUnit=point）是云服务额度，不能用于对话，单独统计。
+func workbuddyParseCreditBody(body []byte) WorkBuddyCreditsResult {
 	var j map[string]any
-	if json.Unmarshal(res.Body, &j) != nil {
+	if json.Unmarshal(body, &j) != nil {
 		return WorkBuddyCreditsResult{Error: "响应不是 JSON"}
 	}
 	if code := intOf(j, "code"); code != 0 {
 		msg := strOf(j, "msg")
 		if msg == "" {
-			msg = "HTTP " + Itoa(res.HTTP)
+			msg = "上游返回错误"
 		}
 		return WorkBuddyCreditsResult{Error: "上游拒绝：" + msg}
 	}
@@ -62,6 +63,8 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 
 	accounts := make([]map[string]any, 0, len(rawList))
 	total := 0.0
+	creditTotal := 0.0
+	resourceTotal := 0.0
 	for _, item := range rawList {
 		acc, ok := item.(map[string]any)
 		if !ok {
@@ -86,16 +89,17 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 		if remain > size {
 			remain = size
 		}
-		total += remain
-		// 字段名必须对齐上游真实返回（2026-11 实测）：
-		//   PackageName        套餐名（"Free Plan Subscription"）—— 不是 Name
-		//   CycleCapacitySize  本周期总额度
-		//   CycleCapacityRemain 本周期剩余（与 CapacityRemain 不同：后者是
-		//                      "本包总剩余"，跨周期累计，不能用来算本期可用）
-		//   CycleEndTime       本周期结束时间 —— 不是 PackageEndTime
-		//
-		// 早前这里读 Name / PackageEndTime，两者在上游根本不存在（恒为空串），
-		// 前端把它们拼进提示时就出现了「1500100100」这类没有分隔的数字乱码。
+		unit := strings.ToLower(strings.TrimSpace(strOf(acc, "CapacityUnit")))
+		if unit == "" {
+			unit = "credits"
+		}
+		if unit == "credits" {
+			total += remain
+			creditTotal += size
+		} else {
+			resourceTotal += remain
+		}
+		// 字段名对齐上游：PackageName / CycleCapacitySize / CycleCapacityRemain / CycleEndTime。
 		name := strOf(acc, "PackageName")
 		if name == "" {
 			name = strOf(acc, "SubProductName")
@@ -109,9 +113,17 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 			"remain":   remain,
 			"used":     size - remain,
 			"end_time": strOf(acc, "CycleEndTime"),
+			"unit":     unit,
 		})
 	}
-	return WorkBuddyCreditsResult{OK: true, Total: total, Accounts: accounts, Message: "剩余 " + trimNumStr(total)}
+	msg := "剩余 " + trimNumStr(total)
+	if resourceTotal > 0 {
+		msg += "（资源点 " + trimNumStr(resourceTotal) + " 不可用于对话）"
+	}
+	return WorkBuddyCreditsResult{
+		OK: true, Total: total, CreditTotal: creditTotal, ResourceTotal: resourceTotal,
+		Accounts: accounts, Message: msg,
+	}
 }
 
 // WorkBuddyCheckinResult 签到结果

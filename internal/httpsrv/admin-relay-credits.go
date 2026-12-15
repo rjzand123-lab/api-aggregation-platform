@@ -47,12 +47,7 @@ func (s *Server) adminRelayCreditsSettings(w http.ResponseWriter, r *http.Reques
 }
 
 // adminRelayCreditsRefresh 刷新账号积分与套餐明细
-//
 // ownerUID：0 = 管理端（可操作全局源）；>0 = 用户端（只能操作自己的源）。
-//
-// 本函数原先直接 `SELECT * FROM api_sources WHERE id = ?`，**没有任何归属校验**——
-// 在只服务管理端时无害，一旦开放给用户端就是水平越权（用户 A 传 B 的 source_id
-// 即可让 B 的上游账号被刷新、并读到 B 的积分套餐明细）。
 func (s *Server) adminRelayCreditsRefresh(w http.ResponseWriter, r *http.Request, body map[string]any, ownerUID int) {
 	sid := appInt(body, "source_id")
 	accountKey := strings.TrimSpace(strOf(body, "account_key"))
@@ -172,11 +167,12 @@ func (s *Server) adminRelayCreditsRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 	apiOK(w, map[string]any{
-		"remain":      remain,
-		"total":       total,
-		"consumed":    consumed,
-		"ratio":       ratio,
-		"packages":    res.Packages,
-		"account_key": accountKey,
+		"remain":          remain,
+		"total":           total,
+		"consumed":        consumed,
+		"ratio":           ratio,
+		"resource_points": res.ResourcePoints,
+		"packages":        res.Packages,
+		"account_key":     accountKey,
 	})
 }
