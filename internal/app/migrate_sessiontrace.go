@@ -28,6 +28,11 @@ var schemaIndexesSessionTrace = []schemaIndex{
 		SQL: "CREATE INDEX `idx_session` ON `request_logs` (`session_fp`, `created_at`)",
 		Why: "按会话折叠与按会话筛选都走这个前缀；无索引时日志页每次翻页都要全表扫",
 	},
+	{
+		Table: "request_logs", Name: "idx_session_id",
+		SQL: "CREATE INDEX `idx_session_id` ON `request_logs` (`session_fp`, `id`)",
+		Why: "按会话取「最近活跃的 N 个」需要 ORDER BY MAX(id)：带上 id 才能走松散索引扫描，实测 138ms → 16ms",
+	},
 }
 
 func init() {

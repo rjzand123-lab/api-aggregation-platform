@@ -8,28 +8,27 @@ import (
 	"time"
 )
 
-// logGroupBySession 按会话指纹聚合；空指纹（历史数据/探测请求）每条单独成组，
-// 合并成一行会把上千条无关请求压成巨型组。
+// logGroupBySession 按会话指纹聚合（空指纹归到同一个「无会话ID」组）。
+//
+// 空指纹组的明细条数已由 SQL 侧封顶（logSessionEmptyCap），这里只负责归组，
+// 组上的 capped 标记让前端说明「只显示了最近 N 条」。
 func logGroupBySession(list []map[string]any) []map[string]any {
 	groups := []map[string]any{}
-	// byKey 只登记「有指纹」的组：同段对话的后续请求追加到已存在的组里。
-	// 空指纹不登记，因此每条都走下面的新建分支，天然单条成组。
 	byKey := map[string]map[string]any{}
 	for _, it := range list {
 		fp := strOf(it, "session_fp")
-		if fp != "" {
-			if g, ok := byKey[fp]; ok {
-				g["items"] = append(g["items"].([]map[string]any), it)
-				continue
-			}
+		if g, ok := byKey[fp]; ok {
+			g["items"] = append(g["items"].([]map[string]any), it)
+			continue
 		}
 		g := map[string]any{
 			"session_fp": fp,
 			"items":      []map[string]any{it},
 		}
-		if fp != "" {
-			byKey[fp] = g
+		if fp == "" {
+			g["capped"] = logSessionEmptyCap
 		}
+		byKey[fp] = g
 		groups = append(groups, g)
 	}
 	return groups

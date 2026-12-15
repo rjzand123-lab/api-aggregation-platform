@@ -5,13 +5,13 @@
   const prev = window.LogsRender || {};
 
   /**
-   * 会话展示名：有指纹显示前 8 位；没有则标「单条记录」。
+   * 会话展示名：有指纹显示前 8 位；没有则标「无会话ID」。
    *
-   * 空指纹只出现在「升级前的历史数据」与「无 messages 的探测请求」上，
-   * 后端会把它们各自单独成组，所以这里说「单条」是准确的，不是泛指。
+   * 空指纹是升级前的老记录与无 messages 的探测请求，它们合并成一组，
+   * 后端只取最近若干条，组标题下方说明。
    */
   function sessLabel(fp) {
-    return fp ? fp.slice(0, 8) : '单条记录（无会话）';
+    return fp ? fp.slice(0, 8) : '无会话ID';
   }
 
   /** 单次调用的简表行（会话展开后显示，列比逐条视图精简） */
@@ -55,13 +55,14 @@
       return `<tr class="log-sess" data-sess="${T(fp)}">
         <td class="mono"><strong>${T(sessLabel(fp))}</strong>
           ${fp ? '<a href="#" class="muted" data-sess-only="' + T(fp) + '" title="只看这段对话的全部请求" style="margin-left:6px;font-size:var(--fs-1, 11px);">只看</a>' : ''}
+          ${g.capped ? '<div class="muted" style="font-size:var(--fs-1, 11px);">升级前老记录，仅显示最近 ' + (+g.capped) + ' 条</div>' : ''}
           ${fp ? '<div class="muted" style="font-size:var(--fs-1, 11px);">消息数 ' + (+first.session_msg_count || 0) + '</div>' : ''}</td>
         <td class="mono">${fmt(items.length)}</td>
         <td class="mono" style="white-space:nowrap;">${T(span)}</td>
         <td>${T(models || '-')}<div class="muted" style="font-size:var(--fs-1, 11px);">${T(sources || '-')}</div></td>
         <td>${statusBadge}</td>
         <td>${items.length > 1
-          ? '<button class="btn ghost" type="button" data-sess-toggle="' + gi + '">展开</button>'
+          ? '<button class="btn ghost" type="button" data-sess-toggle="' + gi + '">展开 ' + fmt(items.length) + ' 条</button>'
           : '<span class="muted">—</span>'}</td>
       </tr>
       <tr data-sess-body="${gi}" hidden><td colspan="6" style="padding:0 0 8px;">
