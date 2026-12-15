@@ -106,7 +106,7 @@ func (s *Server) adminSettingsMarketingSettings(w http.ResponseWriter, r *http.R
 		// 赠送额度默认有效期（天，0 = 永久）。
 		// 只对「新入账且未单独指定有效期」的赠送生效，不改写已有批次。
 		"grant_expire_days": s.App.SettingInt(app.SettingGrantExpireDays, 0),
-		// 充值加送比例（百分比，0 = 不送）。
+		// 充值加送比例（百分比，默认 1.5，0 = 不送）。
 		// 与商品无关：所有充值到账都按它加送，包括自定义金额充值。
 		"topup_bonus_percent": s.App.TopupBonusPercent(),
 	})

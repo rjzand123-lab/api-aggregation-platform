@@ -18,8 +18,8 @@ import "log"
 
 // PayCreditBalance 支付到账入账（元）
 //
-// 本金计入普通余额（grant_part=0；充值是用户付的钱，不受赠送有效期约束）。
-// 加送（2026-12-16）另记一笔：合成一条流水会让金额与订单实付对不上账。
+// 本金与加送都计入充值余额（grant_part=0，不受赠送有效期约束）。
+// 加送另记一笔：合成一条流水会让金额与订单实付对不上账。
 // 加送失败不撤销本金、不返回错误——只记日志等人工补，否则会被重复入账。
 func (a *App) PayCreditBalance(userID int, amountYuan float64, remark string) error {
 	if userID <= 0 || amountYuan <= 0 {
@@ -36,7 +36,7 @@ func (a *App) PayCreditBalance(userID int, amountYuan float64, remark string) er
 	return nil
 }
 
-// creditTopupBonus 充值加送：单独入一笔赠送
+// creditTopupBonus 充值加送：单独入一笔充值余额（不是赠送余额）
 //
 // 比例 <= 0 或金额取整后为 0 时什么都不做（不写 0 元流水）。
 // 失败只记日志：调用方无法在这里失败重试——它上面那笔本金已经落库，
@@ -48,12 +48,10 @@ func (a *App) creditTopupBonus(userID int, amountYuan float64, remark string) {
 	}
 	bonusRemark := "充值加送 " + FmtMoney(a.TopupBonusPercent(), 2) + "%·" + remark
 	before := a.SnapshotOf(userID)
-	// ExpireDays 传 0 = 未指定，交给全局「赠送额度默认有效期」；
-	// 与后台手工赠送同一口径，不在充值路径另定一套过期规则。
-	meta := billingMeta{GrantPart: bonus, ExpireDays: 0}
-	if err := a.billingApply(userID, bonus, "grant", bonusRemark, "pay", meta, false); err != nil {
+	// 与本金同一口径：type=recharge、grant_part=0，进充值余额。
+	if err := a.billingApply(userID, bonus, "recharge", bonusRemark, "pay", billingMeta{}, false); err != nil {
 		log.Printf("充值加送失败（本金已到账，需补送）user_id=%d bonus=%v: %v", userID, bonus, err)
 		return
 	}
-	a.AuditWriteAfter(userID, AuditTypeGrant, bonus, before, bonusRemark, "pay", "recharge", "")
+	a.AuditWriteAfter(userID, AuditTypeRecharge, bonus, before, bonusRemark, "pay", "recharge", "")
 }

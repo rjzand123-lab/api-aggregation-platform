@@ -1,5 +1,5 @@
-// 充值加送：本金进充值余额，加送进赠送余额（退款天然只退本金）。
-// 比例存 settings，0 = 不送；异常值一律按 0，只允许少送不允许误送。
+// 充值加送：本金与加送都进充值余额（不过期、可用于买包）。
+// 比例存 settings，默认 1.5%；异常值一律按 0，只允许少送不允许误送。
 package app
 
 import (
@@ -7,8 +7,11 @@ import (
 	"strings"
 )
 
-// SettingTopupBonusPercent 充值加送比例（百分比，如 1 = 多送 1%）
+// SettingTopupBonusPercent 充值加送比例（百分比，如 1.5 = 多送 1.5%）
 const SettingTopupBonusPercent = "topup_bonus_percent"
+
+// DefaultTopupBonusPercent 未配置时的默认加送比例（百分比）
+const DefaultTopupBonusPercent = "1.5"
 
 // MaxTopupBonusPercent 加送比例上限（100 = 充一百送一百）
 //
@@ -21,7 +24,7 @@ const MaxTopupBonusPercent = 100.0
 // 夹在 0 ~ MaxTopupBonusPercent：负数会让加送变成倒扣，超大值是一针写错
 // 就能把余额送穿的资损口子。
 func (a *App) TopupBonusPercent() float64 {
-	return clampTopupBonusPercent(a.SettingGet(SettingTopupBonusPercent, "0"))
+	return clampTopupBonusPercent(a.SettingGet(SettingTopupBonusPercent, DefaultTopupBonusPercent))
 }
 
 // clampTopupBonusPercent 把配置原文解析成可用比例（异常一律 0）

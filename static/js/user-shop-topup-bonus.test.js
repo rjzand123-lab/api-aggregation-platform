@@ -28,10 +28,11 @@ function topup(extra) {
 }
 
 test('有加送时卡片写出比例与到账金额', () => {
-  const html = C.cardHTML(topup({ bonus_percent: 1, bonus_fen: 10 }));
+  const html = C.cardHTML(topup({ bonus_percent: 1.5, bonus_fen: 15 }));
   assert.match(html, /多送/, '应出现「多送」一行');
-  assert.match(html, /1%/, '应写出比例 1%');
-  assert.match(html, /充 ¥10\.00 到账 ¥10\.10/, '应写出充值金额与到账总额');
+  assert.match(html, /1\.5%/, '应写出比例 1.5%');
+  assert.match(html, /充 ¥10\.00 到账 ¥10\.15/, '应写出充值金额与到账总额');
+  assert.match(html, /计入充值余额/, '应写明加送进充值余额');
 });
 
 test('比例为 0 时一个字都不显示', () => {

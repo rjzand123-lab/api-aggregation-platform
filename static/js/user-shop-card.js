@@ -191,7 +191,7 @@ window.UserShopCard = (() => {
       row('多送', '<b class="shop-save">' + trimPct(pct) + '%</b>'
         + '<span class="shop-row-sub"> · 充 ¥' + money(pay) + ' 到账 ¥'
         + money(pay + bonusFen) + '</span>'),
-      row('送的钱', '计入赠送余额：有有效期、不能买包、不参与退款')
+      row('送的钱', '计入充值余额：和本金一样不过期、可买包')
     ];
     return '<div class="shop-rows">' + rows.join('') + '</div>';
   }
