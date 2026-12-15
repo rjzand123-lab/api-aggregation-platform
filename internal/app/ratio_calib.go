@@ -1,36 +1,8 @@
-// 上下文预算的「字符/token 换算系数」自动校准（2026-12-09）。
-//
-// ## 为什么需要这个
-//
-// api_sources.token_chars_ratio 决定「1 个 token 折合多少字符」，是上下文
-// 预算估算的量尺。它一旦配错，裁剪判定就整体失真，而且**不会有任何报错**：
-//
-//	实测（2026-12-09，源 66 Trae）：配置 1.35，真实 3.00
-//	→ 估算放大 2.2 倍 → 10 万字符的请求被当成 7.7 万 token
-//	→ 预算 14 万，超过即裁剪 → 真实只用了 3 万 token 就被砍掉 166 条历史
-//
-// 更糟的是这个值**后台没有输入框**（前端从未引用过该列），只能改库，
-// 于是「配错了没人知道、知道了也没地方改」。
-//
-// ## 为什么可以自动算
-//
-// 它本质由上游的分词器决定，不随内容飘。实测各时间窗口（1/3/7/14 天）
-// 算出来完全一致：Trae 3.00、WB 2.18。标准差 0.1~0.2，足够稳定。
-//
-// 数据来源是 request_logs 里**上游真实回报的 prompt_tokens** 与
-// 我们实际发出的 prompt_chars_sent —— 两者同源于同一次请求，比值即真实量尺。
-// 这比任何主动探测都可信，且零成本（一次 GROUP BY）。
-//
-// ## 安全边界
-//
-// 自动写库必须能「自己停下来」，否则一次数据异常就会把全站裁剪判定带偏：
-//   - 样本不足（< ratioMinSamples）不写
-//   - 总 token 太少（< ratioMinTokens）不写：小请求的比值噪声大
-//   - 单条请求比值离散度太大（max/min > ratioMaxSpread）不写：
-//     说明这批请求内容构成差异极大，一个常数概括不了
-//   - 与现有值差异不足 ratioMinChange 不写：避免每分钟抖动
-//   - 结果必须落在 ctxCharsRatio 认的区间 (0.5, 20) 内，否则不写
-//   - 全局开关 settings.ratio_auto_calib 可一键关掉
+// 上下文预算的「字符/token 换算系数」自动校准（2026-12-09；2026-12-15 改判据）。
+// 从 request_logs 的 prompt_chars_sent / prompt_tokens 聚合比值反推真实系数并写回 api_sources。
+// 准入边界见 Usable()：样本>=20、token>=10万、区间(0.5,20)、前后半窗聚合比值相对差<=ratioMaxDrift。
+// 与现值差异 <= ratioMinChange 不写，避免每分钟抖动；settings.ratio_auto_calib=0 可关掉。
+// 详细事故记录见 wiki「上下文预算的换算系数」。
 package app
 
 import (
@@ -44,8 +16,8 @@ const (
 	ratioMinSamples = 20
 	// ratioMinTokens 这些请求的 token 总和下限（小请求比值噪声大）
 	ratioMinTokens = 100000
-	// ratioMaxSpread 单条请求比值 max/min 的上限，超过说明样本不可概括
-	ratioMaxSpread = 1.60
+	// ratioMaxDrift 前后两半窗口聚合比值的相对差上限，超过说明内容构成在变
+	ratioMaxDrift = 0.25
 	// ratioMinChange 与现有值的相对差异超过它才写（避免每分钟抖动）
 	ratioMinChange = 0.20
 	// ratioMinTokenPerReq 单条请求至少这么多 token 才计入样本
@@ -60,8 +32,9 @@ type RatioSample struct {
 	Count    int
 	Chars    int64
 	Tokens   int64
-	MinRatio float64
-	MaxRatio float64
+	// RecentChars/RecentTokens 近一半窗口（sinceDays/2）的字符与 token 总量
+	RecentChars  int64
+	RecentTokens int64
 }
 
 // Measured 该样本算出的字符/token（0 = 样本不可用）
@@ -84,11 +57,14 @@ func (s RatioSample) Usable() bool {
 	if r <= 0.5 || r >= 20 {
 		return false // 与 ctxCharsRatio 的认可区间保持一致
 	}
-	// 单条请求比值离散度：min 可能为 0（异常行），用 >0 才判
-	if s.MinRatio > 0 && s.MaxRatio > 0 && s.MaxRatio/s.MinRatio > ratioMaxSpread {
-		return false
+	// 前后两半窗口的聚合比值要一致；任一半样本不足时无从对比，放行
+	olderTokens := s.Tokens - s.RecentTokens
+	if s.RecentTokens < ratioMinTokens || olderTokens < ratioMinTokens {
+		return true
 	}
-	return true
+	recent := float64(s.RecentChars) / float64(s.RecentTokens)
+	older := float64(s.Chars-s.RecentChars) / float64(olderTokens)
+	return math.Abs(recent-older) <= r*ratioMaxDrift
 }
 
 // QueryRatioSamples 从历史日志统计各源的字符/token 实测比值
@@ -102,13 +78,17 @@ func (a *App) QueryRatioSamples(sinceDays int) ([]RatioSample, error) {
 	if sinceDays <= 0 {
 		sinceDays = 14
 	}
+	half := sinceDays / 2
+	if half < 1 {
+		half = 1
+	}
 	rows, err := a.DB.Query(
 		`SELECT source_id,
 		        COUNT(*) AS n,
 		        SUM(prompt_chars_sent) AS chars,
 		        SUM(prompt_tokens) AS toks,
-		        MIN(prompt_chars_sent / GREATEST(prompt_tokens, 1)) AS min_r,
-		        MAX(prompt_chars_sent / GREATEST(prompt_tokens, 1)) AS max_r
+		        SUM(CASE WHEN created_at >= NOW() - INTERVAL ? DAY THEN prompt_chars_sent ELSE 0 END) AS recent_chars,
+		        SUM(CASE WHEN created_at >= NOW() - INTERVAL ? DAY THEN prompt_tokens ELSE 0 END) AS recent_toks
 		   FROM request_logs
 		  WHERE created_at >= NOW() - INTERVAL ? DAY
 		    AND source_id IS NOT NULL
@@ -116,19 +96,19 @@ func (a *App) QueryRatioSamples(sinceDays int) ([]RatioSample, error) {
 		    AND prompt_tokens >= ?
 		    AND prompt_chars_sent > 0
 		  GROUP BY source_id`,
-		sinceDays, ratioMinTokenPerReq)
+		half, half, sinceDays, ratioMinTokenPerReq)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]RatioSample, 0, len(rows))
 	for _, r := range rows {
 		s := RatioSample{
-			SourceID: intOf(r, "source_id"),
-			Count:    intOf(r, "n"),
-			Chars:    int64(floatOf(r, "chars")),
-			Tokens:   int64(floatOf(r, "toks")),
-			MinRatio: floatOf(r, "min_r"),
-			MaxRatio: floatOf(r, "max_r"),
+			SourceID:     intOf(r, "source_id"),
+			Count:        intOf(r, "n"),
+			Chars:        int64(floatOf(r, "chars")),
+			Tokens:       int64(floatOf(r, "toks")),
+			RecentChars:  int64(floatOf(r, "recent_chars")),
+			RecentTokens: int64(floatOf(r, "recent_toks")),
 		}
 		if s.SourceID <= 0 {
 			continue

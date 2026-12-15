@@ -1,0 +1,104 @@
+/* ============================================================
+   额度包明细样式（relay-credit-pkg-list.js 的输出）
+   ------------------------------------------------------------
+   2026-12-14：额度包原先挤成「名字 剩 X；名字 剩 Y；…」一行分号串——
+   Trae 一个账号常有 20+ 个包，那条串能横穿整个明细块，还看不出「哪个先到期」。
+   现在一个包一个 chip，按到期升序排（先到期先烧），过期的压暗。
+
+   ## 为什么单独一个文件，而不是改 admin-relay-panel.css
+
+   那个文件里的 .skey-credit-pkg 规则**从未生效**：它是 2026-12-07 渠道合并时
+   从 relay.html 迁出的，但没有任何页面再 <link> 它（原页被删、sources.html
+   漏带）。所以弹窗里的额度包一直是浏览器默认行内盒——包名和数字挤成一团。
+   本文件只装**当前确实被加载**的额度包样式，并在页面里 <link> 进来。
+   （清理 admin-relay-panel.css 里的死样式要走 code-review 授权，不在此顺手删。）
+
+   类前缀统一 .rpk-*（relay package），列表页与编辑弹窗共用同一套。
+   尺寸一律 calc(var(--fs-1) * N)：字号档位变化时整块同步缩放。
+   ============================================================ */
+
+/* 明细块：标题 + 包列表，在账号块里另起一行 */
+.relay-pkg-block {
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  gap: calc(var(--fs-1, 12px) * .35) calc(var(--fs-1, 12px) * .6);
+  margin-top: calc(var(--fs-1, 12px) * .35);
+  width: 100%;
+}
+.relay-pkg-cap {
+  flex: none; color: var(--ink-faint);
+  font-size: var(--fs-1, 12px);
+  line-height: 1.8;
+}
+.relay-pkg-list {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: calc(var(--fs-1, 12px) * .3) calc(var(--fs-1, 12px) * .45);
+  min-width: 0;
+}
+
+/* 单个包：名称 / 剩余 / 到期三段。剩余用等宽数字，多行对齐不出锯齿。 */
+.rpk {
+  display: inline-flex; align-items: baseline;
+  gap: calc(var(--fs-1, 12px) * .35);
+  padding: calc(var(--fs-1, 12px) * .12) calc(var(--fs-1, 12px) * .5);
+  border-radius: calc(var(--fs-1, 12px) * .45);
+  background: rgba(var(--mid-rgb), .07);
+  border: 1px solid rgba(var(--mid-rgb), .18);
+  font-size: var(--fs-1, 12px);
+  line-height: 1.8;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.rpk-name { color: var(--ink); font-weight: 600; }
+.rpk-left {
+  font-style: normal; font-family: var(--mono);
+  color: var(--ink-dim); font-variant-numeric: tabular-nums;
+}
+.rpk-end {
+  font-style: normal; color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 已用完：压暗 + 划掉剩余数字。不整块删掉——管理员要能确认「这个包确实用光了」，
+   而不是猜它是不是被渠道开关（credits_pkg_hide_used）藏了。 */
+.rpk.is-used {
+  opacity: .62;
+}
+.rpk.is-used .rpk-left { text-decoration: line-through; }
+
+/* 未生效的包（新用户福利等）：虚线边，与「可用但还没用」区分开 */
+.rpk[data-inactive="1"] {
+  border-style: dashed;
+  opacity: .72;
+}
+
+/* 「另有 N 个」：同尺寸但不占视觉重心 */
+.rpk-more {
+  font-size: var(--fs-1, 12px);
+  color: var(--ink-faint);
+  line-height: 1.8;
+  padding: 0 calc(var(--fs-1, 12px) * .3);
+}
+
+/* 窄屏：不横向撑破，改成每条包独占一行（仍按到期升序） */
+@media (max-width: 720px) {
+  .relay-pkg-list {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: calc(var(--fs-1, 12px) * .25);
+  }
+  .rpk { white-space: normal; }
+}
+/* 弹窗账号行里的明细容器（<span data-credit-detail>）。
+   原本 .skey-credit-detail 的 display:flex 定义在 admin-relay-panel.css——
+   那个文件没有任何页面加载，所以这里一直是行内盒：多个包会在同一行里
+   连成一串。补成块级 flex，包之间才有稳定间距。 */
+.modal-src .skey-row .skey-credit-detail {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: calc(var(--fs-1, 12px) * .3) calc(var(--fs-1, 12px) * .45);
+  width: 100%;
+  margin-top: calc(var(--fs-1, 12px) * .35);
+}
+
+/* 弹窗里的明细直接平铺，不需要列表页那个「额度包 N」标题（标题只为
+   区分一个账号下的多组包，弹窗一行只有一个账号，加了是噪音）。 */
+.modal-src .skey-row .relay-pkg-block { margin-top: 0; width: auto; }

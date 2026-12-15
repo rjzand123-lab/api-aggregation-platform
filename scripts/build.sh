@@ -147,6 +147,13 @@ if [ "$DO_ASSETS" -eq 1 ]; then
     if [ "$(id -u)" -eq 0 ]; then
       chown www:www *.html user/*.html yqapi/*.html static/*.html static/selfuse/*.html 2>/dev/null || \
         gray "  · 页面属主修正失败，请手工确认（应为 www:www）"
+
+      # 新建的 js/css 同样是 root:root 600（写工具默认掩码），服务以 www 运行 → 403。
+      # 2026-12-15 两次踩到：relay-credit-pkg.css、source-modal-density.css 都是
+      # 「页面正常、唯独那块样式没生效」，排查时极像前端写错了。
+      # 这里只修**不可被 www 读取**的文件，不动已有归属，避免 r 型大改。
+      find static user yqapi -type f \( -name '*.js' -o -name '*.css' \) ! -perm -o=r 2>/dev/null \
+        | while IFS= read -r f; do chown www:www "$f"; chmod 644 "$f"; done
     fi
   fi
 else

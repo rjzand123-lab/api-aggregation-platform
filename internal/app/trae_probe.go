@@ -129,6 +129,12 @@ type TraeCreditsResult struct {
 	Remain           *float64
 	Ratio            *float64
 	IsCreditsBilling bool
-	Message          string
-	Error            string
+	// Packages 额度包明细（Trae 上游的 user_entitlement_pack_list）。
+	//
+	// 键名与 WorkBuddy / 豆包同一套（name/capacity/remain/used/end_time），
+	// 前端才能用同一份渲染，不必按渠道分支。按到期时间升序，
+	// 「先到期先烧」是选包的唯一依据。
+	Packages []map[string]any
+	Message  string
+	Error    string
 }

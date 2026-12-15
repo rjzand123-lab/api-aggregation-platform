@@ -98,20 +98,23 @@ const RelayAccRender = (() => {
     if (zero) html += (typeof RelayRecoverText !== 'undefined')
       ? RelayRecoverText.usedUpHtml(a) : ' <span class="badge err sm">已用完</span>';
     if (c.at) html += '<span class="muted"> · ' + T(stamp(c.at)) + ' 更新</span>';
-    // 额度包明细（豆包/WorkBuddy 等渠道有）：按渠道查看偏好过滤后还有剩余才显示。
-    // 折叠明细行可换行；主行的「积分列」用它时需要先截断，避免把主行撑成多行。
+    // 额度包明细：一个包一个 chip，按到期升序（先到期先烧），见 relay-credit-pkg-list.js。
+    // 明细行可以换行，不必折叠；但包太多时仍然截断，否则一个账号块能占掉半屏。
     const prefs = pkgPrefs(src || a);
     const pkgs = filterPkgs(c.packages, prefs);
     if (pkgs.length) {
-      const bits = pkgs.map(p => {
-        const nm = String(p.name || '额度包');
-        const left = num(p.remain);
-        const leftTxt = left === null ? '?'
-          : (p.capacity !== undefined && p.capacity !== null && Number(p.capacity) > Number(p.remain)
-            ? left + '/' + num(p.capacity) : String(left));
-        return nm + ' 剩 ' + leftTxt + (p.end_time ? ' 到期 ' + T(p.end_time) : '');
-      });
-      html += '<br><span class="muted" style="font-size:var(--fs-1,11px)">额度包：' + bits.join('；') + '</span>';
+      const totalN = Array.isArray(c.packages) ? c.packages.length : pkgs.length;
+      // 折叠阈值 8：超过就只列前 8 个 + 「另有 N 个」。过期包很多时（Trae 常见 20+），
+      // 全列出来会把「还剩几个能用」这个真正的信息淹掉。
+      const listHtml = (typeof RelayPkgList !== 'undefined')
+        ? RelayPkgList.html(pkgs, { limit: 8 })
+        : T(pkgs.map(p => String(p.name || '额度包')).join('；'));
+      const hiddenUsed = totalN - pkgs.length;
+      // 全用 span：调用方（accountBlock / creditLine）常把它塞进 <span>，
+      // 放 <div> 会形成非法的块级嵌套，浏览器会自动断行补标签，布局随即崩掉。
+      html += '<span class="relay-pkg-block"><span class="relay-pkg-cap">额度包 '
+        + (hiddenUsed > 0 ? pkgs.length + '/' + totalN : String(totalN)) + '</span>'
+        + '<span class="relay-pkg-list">' + listHtml + '</span></span>';
     }
     return html;
   }
@@ -152,17 +155,17 @@ const RelayAccRender = (() => {
     }).join('');
   }
 
-  /** 主行账号格悬停补丁：该账号「还剩哪些额度包」（按渠道偏好过滤，耗尽不显示） */
+  /** 主行账号格悬停补丁：该账号「还剩哪些额度包」（按渠道偏好过滤，耗尽不显示）
+      主行高度固定单行，塞不进 chip 列表，只能用 title；但排序与日期格式
+      必须和明细块一致（共享模块同源），否则两处对不上会让人以为数据不同。 */
   function pkgTip(it, a) {
     const prefs = pkgPrefs(it);
     const pkgs = filterPkgs((a.credits || {}).packages, prefs);
     if (!pkgs.length) return '';
-    const bits = pkgs.map(p => {
-      const nm = String(p.name || '额度包');
-      const left = num(p.remain) || '?';
-      return nm + ' 剩 ' + left + (p.end_time ? '（' + T(p.end_time) + ' 到期）' : '');
-    });
-    return '\n额度包：' + bits.join('；');
+    const txt = (typeof RelayPkgList !== 'undefined')
+      ? RelayPkgList.text(pkgs, { limit: 10 })
+      : pkgs.map(p => String(p.name || '额度包') + ' 剩 ' + (num(p.remain) || '?')).join('；');
+    return '\n额度包（先到期先烧）：' + txt;
   }
 
   /** 主行「积分 / 签到」列：合计剩余 + 已用完账号数（同样只用行内元素，见上） */

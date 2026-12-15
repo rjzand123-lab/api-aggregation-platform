@@ -23,8 +23,12 @@
 <link rel="stylesheet" href="/static/css/source-modal.css?v=9eee532b">
 <link rel="stylesheet" href="/static/css/source-modal-labels.css?v=90f1400d">
 <link rel="stylesheet" href="/static/css/source-modal-keys.css?v=12235ea9">
+<!-- 字号层级与提示治理（2026-12-15）：必须排在 labels/keys 之后，才能覆盖其 11px 规则 -->
+<link rel="stylesheet" href="/static/css/source-modal-density.css?v=1bb0d127">
 <link rel="stylesheet" href="/static/css/admin-source-tabs.css?v=bd2edca9">
 <link rel="stylesheet" href="/static/css/admin-sources-table.css?v=f80a88c9">
+<!-- 额度包明细样式：列表页与编辑弹窗共用（relay-credit-pkg-list.js 的输出） -->
+<link rel="stylesheet" href="/static/css/relay-credit-pkg.css?v=b5210398">
 <link rel="stylesheet" href="/static/css/mobile.css?v=f6e17d4f">
 <link rel="stylesheet" href="/static/css/mobile-content.css?v=d9026a6c">
 </head>
@@ -86,8 +90,11 @@
 <script src="/static/js/source-modal-relay-trae.js?v=318d2fb9"></script>
 <script src="/static/js/source-modal-account-info-label.js?v=0e1f7c46"></script>
 <script src="/static/js/source-modal-account-info-credit.js?v=f59a28a6"></script>
+<!-- 额度包明细渲染（纯函数，列表页与弹窗共用）。必须在其两个使用方之前：
+     source-modal-account-info-sync.js（弹窗账号行）与 admin-relay-accounts-render.js（列表）。 -->
+<script src="/static/js/relay-credit-pkg-list.js?v=1a2d51f7"></script>
 <script src="/static/js/source-modal-credit-pkg.js?v=710f63de"></script>
-<script src="/static/js/source-modal-account-info-sync.js?v=9189fc96"></script>
+<script src="/static/js/source-modal-account-info-sync.js?v=b3987abc"></script>
 <script src="/static/js/source-modal-account-info-fetch.js?v=72c305f4"></script>
 <script src="/static/js/source-modal-account-info.js?v=1e389b00"></script>
 <script src="/static/js/source-modal-account-device-checkin.js?v=905f4311"></script>
@@ -100,9 +107,9 @@
 <script src="/static/js/source-modal-relayentry-models.js?v=5cbd8fac"></script>
 <script src="/static/js/source-key-toggle.js?v=6a9f28ad"></script>
 <script src="/static/js/source-modal-relayentry-row.js?v=023aebef"></script>
-<script src="/static/js/source-modal-relayentry-frag1.js?v=8874921a"></script>
-<script src="/static/js/source-modal-relayentry-frag2.js?v=86a88378"></script>
-<script src="/static/js/source-modal-relayentry-frag3.js?v=6611d5c5"></script>
+<script src="/static/js/source-modal-relayentry-frag1.js?v=bb1c18e2"></script>
+<script src="/static/js/source-modal-relayentry-frag2.js?v=5eca8121"></script>
+<script src="/static/js/source-modal-relayentry-frag3.js?v=eb501925"></script>
 <script src="/static/js/source-modal-relayentry-accounts.js?v=5d8abbbc"></script>
 <script src="/static/js/source-modal-relayentry-submit.js?v=62500f51"></script>
 <script src="/static/js/source-modal-relayentry.js?v=f033cac7"></script>
@@ -112,7 +119,7 @@
 <script src="/static/js/admin-relay-probe-render.js?v=c0c4277d"></script>
 <script src="/static/js/admin-relay-recover-text.js?v=33ba448f"></script>
 <script src="/static/js/admin-relay-account-name.js?v=9b83f290"></script>
-<script src="/static/js/admin-relay-accounts-render.js?v=68be5562"></script>
+<script src="/static/js/admin-relay-accounts-render.js?v=60a7937a"></script>
 <!-- 单账号「测试」按钮：依赖 test-result-text.js（第 62 行），需在 accounts.js 事件委托之前加载 -->
 <script src="/static/js/admin-relay-trae-test.js?v=cd643cbb"></script>
 <script src="/static/js/admin-relay-accounts.js?v=3a7a4430"></script>

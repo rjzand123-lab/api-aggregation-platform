@@ -8,15 +8,8 @@ import (
 	"strings"
 )
 
-// logFilter 解析日志筛选条件，返回 WHERE 子句与参数
-//
-// 参数与 PHP api/admin-routes/logs.php 对齐：支持 status/source/key/q，
-// 2026-11-26 起新增 from/to（时间范围）、code（状态码）、error_source、
-// proto（入/出站协议）、stream、attempt_min、diag（诊断类）。
-//
-// 每个维度由 admin-logs-filters.go 的 logCond* 单独构造，本函数只负责拼接：
-// 空片段（条件未启用或参数非法）直接跳过，因此「乱传参数」表现为
-// 「该条件不生效」，不会 500，也不会退化成全表条件。
+// logFilter 解析日志筛选条件，返回 WHERE 与参数（维度构造见 admin-logs-filters.go 的 logCond*）；
+// 空片段跳过：非法参数表现为该条件不生效，不 500、不退化成全表条件。
 func (s *Server) logFilter(r *http.Request) (string, []any) {
 	conds := []func(*http.Request) (string, []any){
 		logCondModel, logCondStatus, logCondSourceKey, logCondTime,
@@ -43,18 +36,13 @@ func (s *Server) logCount(whereSQL string, args []any) int {
 	return total
 }
 
-// logDetailCols 明细查询的列清单（单点定义）
-//
-// 抽成常量是因为现在有两个查询要用它：逐条视图（logQueryRows）与
-// 合并视图的第二步（admin-logs-groupsql.go 的 logRowsOfGroups）。
-// 两处各写一份列清单，新增一列时必然漏掉一处——漏的那一侧表现为
-// 「某个字段在合并模式里永远是空」，很难查。
+// logDetailCols 明细查询的列清单（单点定义：逐条视图与合并视图第二步共用，防漏列）。
 const logDetailCols = `r.id, r.client_key_id, r.source_id, r.source_key_note, r.model, r.stream,
 		        r.status, r.status_code, r.response_ms, r.ttft_ms, r.prompt_tokens,
 		        r.completion_tokens, r.cached_tokens, r.cost, r.finish_reason,
 		        r.protocol_in, r.protocol_out, r.error_message, r.requested_at, r.created_at,
 		        c.name AS client_name, s.name AS source_name,
-		        r.upstream_model, r.messages_count, r.prompt_chars_sent,
+		        r.upstream_model, r.messages_count, r.prompt_chars, r.prompt_chars_sent,
 		        r.trim_applied, r.trimmed_messages_count, r.tools_count, r.tool_calls_count,
 		        r.attempt_count, r.response_state, r.protocol_findings,
 		        r.model_identity_changed, r.identity_change_reason, r.parameter_profile,

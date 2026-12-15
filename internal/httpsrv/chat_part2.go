@@ -20,27 +20,9 @@ func ipInfoOf(res *app.FailoverResult) app.IPInfo {
 	return res.IPInfo
 }
 
-// logFailure 记录一次失败请求
-//
-// 为什么要单独做：早期只有成功路径写日志，导致「限流/无可用源」这类失败
-// 在 request_logs 里完全不可见——运维时看到的是「没有请求」，而不是「请求都失败了」。
-// 失败日志必须记录 status_code 与错误原因，才能判断是上游限流还是配置问题。
-// classifyErrorSource 判定这次失败发生在哪一层，用于日志的「来源」列
-//
-// 为什么要单独判定而不是看状态码：502 有两种来源——
-//
-//	· 上游真的回了 502（透传）→ upstream
-//	· 我们没拿到任何 HTTP 响应（连接失败/客户端断开）→ network
-//
-// 而 429 同样有两种：
-//
-//	· 上游限流，我们把它的 429 透传 → upstream
-//	· 本站冷却/无源，自己写的 429 → platform
-//
-// 判据是 at.HTTP：它记录**上游实际返回的状态码**，没有响应时为 0。
-// 注意不能直接用 code（对外状态码）——chatWriteFailure 里 code<400 会被
-// 改写成 502，那时 code 已不是上游的真实状态。
-// resultOf 安全取出 res 里的上游尝试结果（res 可能为 nil）
+// logFailure 记录失败请求（失败也必须落日志，否则限流/无源在日志里完全不可见）。
+// classifyErrorSource 判错误来源层：at.HTTP==0 → network，>=400 或上游错误信封 → upstream，否则 platform。
+// resultOf 安全取出 res 里的上游尝试结果（res 可能为 nil）。
 func resultOf(res *app.FailoverResult) *app.AttemptResult {
 	if res == nil {
 		return nil
@@ -108,7 +90,7 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		HTTP:      code,
 		MS:        ms,
 		TTFTMs:    -1,
-		Chars:     q.PromptCharsSent,
+		Chars:     q.PromptChars,
 		Error:     errMsg,
 		// 上游原始错误体必须落库：没有它，后台只能看到「（工具定义不被上游接受）」
 		// 这种关键词猜测文案，永远不知道上游到底报了什么字段。
@@ -131,6 +113,7 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 // qualityMeta 质量诊断元信息（随 finishLog 一起落库）
 type qualityMeta struct {
 	MessagesCount   int
+	PromptChars     int // 裁剪前消息字符数（未裁剪时与 PromptCharsSent 相同）
 	PromptCharsSent int
 	TrimApplied     int
 	TrimmedMsgCount int
@@ -139,20 +122,8 @@ type qualityMeta struct {
 	Quality map[string]any
 }
 
-// errorBodyOf 决定「上游错误体」字段该不该写
-//
-// 2026-11-27 修复（字段语义错位）：此前 finishLog 无条件把 at.Body 写进
-// ErrorBody，而 at.Body 是**上游响应体**——成功时它就是正常的
-// chat.completion（含 tool_calls、usage）。于是每一次成功请求的
-// request_logs.upstream_error / payload 文件里的 "upstream_error" 都塞着
-// 一段合法响应，排查时极易误读成「上游报错了」。
-//
-// 实测后果：payload 文件里 36 条「upstream_error」解压后全是成功的
-// tool_calls 响应（finish_reason=tool_calls、usage 正常），据此一度误判
-// 「工具调用被吞」。真正该记的只有失败时的错误体。
-//
-// 成功时返回 nil：PayloadWrite 会跳过该字段，日志里 upstream_error 为 NULL，
-// 「有值 = 上游真的报错了」这条判读规则才成立。
+// errorBodyOf 只在失败时返回上游错误体（成功返回 nil）；
+// 旧实现把成功响应也写进 upstream_error，使「有值=上游报错」判读失效。
 func errorBodyOf(success bool, at *app.AttemptResult) []byte {
 	if success || at == nil {
 		return nil
@@ -177,7 +148,7 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		HTTP:      at.HTTP,
 		MS:        ms,
 		TTFTMs:    ttft,
-		Chars:     q.PromptCharsSent,
+		Chars:     q.PromptChars,
 		Error:     at.Error,
 		Tokens:    usage,
 		// Body 是**实际发往上游**的请求体（不是客户端原始 body）：
@@ -208,13 +179,8 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		if res.SourceKey != nil {
 			keyID = intOfAny(res.SourceKey, "id")
 		}
-		// **必须在同一个 goroutine 内串行**：BillingCharge 要用 logID
-		// 回写 request_logs.cost，而 logID 由 LogRequest 的 INSERT 产生。
-		// 若两者并发，UPDATE 可能跑在 INSERT 之前 → 影响 0 行 → cost 静默丢失
-		// （这正是 cost 一直是 0 的第二个成因，见 app/logging_cost.go）。
-		// 走有界队列（见 app/billqueue.go）：固定 worker 串行执行，队列满时
-		// 回压阻塞而不丢弃；进程退出前 main 会 CloseBillingQueue 等它落库。
-		// **仍必须同任务串行**：BillingCharge 依赖 LogRequest 产生的 logID。
+		// 必须与 LogRequest 同任务串行：BillingCharge 用后者返回的 logID 回写 cost；
+		// 并发会让 UPDATE 早于 INSERT、静默丢 cost。队列见 app/billqueue.go。
 		s.App.EnqueueBilling(func() {
 			logID := s.App.LogRequest(p)
 			// stream 透传：只有流式请求的消费才允许把余额扣成负数（透支口径）

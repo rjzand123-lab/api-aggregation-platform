@@ -166,3 +166,5 @@ IP 来源必须是 `clientIP(r)`（即 `app.ResolveClientIP`，不可伪造）�
 改为调用真实实现 `s.userRegister(w, r)`。注册沿用登录同一个 IP 限速桶
 （`throttleLocked/throttleFail/throttleClear`）与 `clientIP(r)` 口径，
 因此「登录 IP 与请求 IP」的判定链没有任何变化，只是多了一个消耗它的入口。
+
+> 2026-12-15：`chat_part2.go` 的日志参数 `Chars` 改取裁剪前字符数（`qualityMeta.PromptChars`）；`admin-logs-query.go` / `admin-logs-render.go` 多下发 `prompt_chars`。IP 三列与 `ipInfoOf` 的取数口径未变，本卡结论不变。

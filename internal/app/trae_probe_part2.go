@@ -8,17 +8,8 @@ import (
 	"time"
 )
 
-// TraeFetchCredits 查询 Trae 额度（剩余积分）
-//
-// 对齐 PHP common/trae-account.php trae_fetch_credits：
-//
-//	POST {accountBase}/trae/api/v2/pay/ide_user_ent_usage
-//	body {"req_source":1}
-//	CN 用 api.trae.cn，国际版用 growsg-normal.trae.ai（由 TraeAccountBase 决定）。
-//
-// 上游只给「已消耗 / 总额」与消耗比例，**没有 remain 字段**，剩余要自己相减。
-// 故意用 POST（不是 GET /api/v1/credit/get_user_credit——那是已废弃的旧端点，
-// 打过去只会 404）。
+// TraeFetchCredits 查询 Trae 额度：POST ide_user_ent_usage（CN/国际由 TraeAccountBase 决定）。
+// 上游只给已用/总额，剩余自减；旧 GET get_user_credit 已废弃。
 func (a *App) TraeFetchCredits(c map[string]any) TraeCreditsResult {
 	base := TraeAccountBase(c)
 	if !TraeGatewayAllowed(base) {
@@ -85,6 +76,13 @@ func (a *App) TraeFetchCredits(c map[string]any) TraeCreditsResult {
 	if consumed != nil {
 		msg += "，已用 " + trimNumStr(*consumed)
 	}
+	// 额度包明细：上游一直在返回（user_entitlement_pack_list），之前整个丢掉了
+	// （见 trae_probe_packs.go）。拿不到列表时留空，界面退回「只有合计」的旧样子。
+	packs, _ := j["user_entitlement_pack_list"].([]any)
+	packages := traePackDocs(packs)
+	if len(packages) > 0 {
+		msg += "，共 " + Itoa(len(packages)) + " 个额度包"
+	}
 	return TraeCreditsResult{
 		OK:               true,
 		Total:            total,
@@ -92,6 +90,7 @@ func (a *App) TraeFetchCredits(c map[string]any) TraeCreditsResult {
 		Remain:           remain,
 		Ratio:            TraeNum(summary["consumption_ratio"]),
 		IsCreditsBilling: isCreditsBilling,
+		Packages:         packages,
 		Message:          msg,
 	}
 }

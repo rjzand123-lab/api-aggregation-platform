@@ -25,8 +25,11 @@ func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCredit
 		if r.Remain != nil {
 			remain = *r.Remain
 		}
+		// 额度包明细一并透传：Trae 上游本来就给 user_entitlement_pack_list，
+		// 只回合计数字时界面看不出这些额度是哪几个包给的、哪个先到期
+		// （解析见 trae_probe_packs.go）。
 		return RelayCreditsResult{
-			OK: true, Remain: remain, Message: r.Message,
+			OK: true, Remain: remain, Packages: r.Packages, Message: r.Message,
 		}
 	case "workbuddy":
 		cred := WorkBuddyParseCredential(plain)

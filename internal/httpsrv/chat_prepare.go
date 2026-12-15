@@ -35,19 +35,14 @@ func (s *Server) chatPrepare(w http.ResponseWriter, r *http.Request, body map[st
 		return nil, nil, qualityMeta{}, false
 	}
 
-	// 输出上限封顶（2026-11-27）：请求值不得超过上游真实能给的量
-	//
-	// 必须在上下文预算**之前**：预算计算会用 max_tokens 预留输出空间
-	//（见 CtxBudgetFor 的 reserve），先封顶才能让预算也算对。
-	//
-	// 实测故障：WorkBuddy 的 deepseek-v4-flash 探测到 max_output_tokens=50000，
-	// 但客户端请求 65536，我们照原样发了出去。上游接不住这个数字时
-	// 要么截短回复（体感「回答变浅」），要么直接 400。
-	//
-	// 探测不到时用通用兜底值（见 maxoutput_clamp.go），并异步补探（最多 3 次）。
+	// 输出上限封顶：必须在上下文预算之前（预算用 max_tokens 预留输出）；
+	// 客户端要得超过上游能力时截到上限，探测不到走 maxoutput_clamp.go 的兜底。
 	if limit, from := s.App.ClampMaxOutput(upBody, src, model); limit > 0 {
 		bag.Set(map[string]any{"max_output_clamped": limit, "max_output_source": from})
 	}
+
+	// 裁剪前字符数：裁剪后只剩发出去的部分，日志里要能同时看到「裁前 → 裁后」
+	promptChars := sentChars(upBody)
 
 	// 上下文预算（模块 A）
 	var trimApplied bool
@@ -60,7 +55,7 @@ func (s *Server) chatPrepare(w http.ResponseWriter, r *http.Request, body map[st
 
 	// 诊断袋与质量元信息
 	s.chatFillDiagnostics(bag, body, upBody, src, model, c, isResponses)
-	qmeta := buildQualityMeta(upBody, trimApplied, trimmedCount)
+	qmeta := buildQualityMeta(upBody, promptChars, trimApplied, trimmedCount)
 	return upBody, bag, qmeta, true
 }
 
@@ -71,12 +66,7 @@ func (s *Server) chatFillDiagnostics(bag *app.QualityBag, body, upBody map[strin
 		"parameter_profile": app.ParamProfile(upBody, s.App.EffectiveThinkingMode(src, model)),
 	})
 
-	// 模块 B：换源漂移检测（记录「同一密钥+同一模型短时间换了源」）。
-	//
-	// 注意这里**不写 upstream_model**：此刻还没发请求，src 只是初始选源，
-	// 故障切换可能换到别的源，而不同源的上游模型名本就可能不同
-	// （这正是别名要解决的问题）。上游模型名在拿到最终结果后按
-	// 实际成功的源重算，见 resolveFinalUpstreamModel。
+	// 模块 B：换源漂移检测（此刻不写 upstream_model，最终上游名按实际成功的源回填）。
 	s.App.ModelIdentityDriftCheck(bag, strOf(body, "model"), c.KeyID, intOfAny(src, "id"))
 
 	// 协议入/出（写日志用：客户端协议 vs 实际发往上游的协议）
@@ -91,9 +81,10 @@ func (s *Server) chatFillDiagnostics(bag *app.QualityBag, body, upBody map[strin
 }
 
 // buildQualityMeta 组装质量诊断元信息（裁剪前后都要记，后台日志页据此判断请求规模）
-func buildQualityMeta(upBody map[string]any, trimApplied bool, trimmedCount int) qualityMeta {
+func buildQualityMeta(upBody map[string]any, promptChars int, trimApplied bool, trimmedCount int) qualityMeta {
 	q := qualityMeta{
 		MessagesCount:   countMessages(upBody["messages"]),
+		PromptChars:     promptChars,
 		PromptCharsSent: sentChars(upBody),
 		TrimApplied:     0,
 		TrimmedMsgCount: 0,
@@ -138,13 +129,7 @@ func (s *Server) chatValidateRequest(w http.ResponseWriter, body map[string]any,
 	return true
 }
 
-// chatApplyContextBudget 上下文预算裁剪（模块 A）
-//
-// 超预算的处置只看 settings.context_trim_accept（与 context_guard_mode 无关）：
-// 关闭（默认）→ 400 拒绝并告知怎么改；开启 → 裁剪后放行。
-// system 本身超预算时无论如何都明确 400，绝不发出去让上游静默截断。
-//
-// 返回 (处理后的请求体, 是否裁剪过, 裁剪条数, 是否继续)。
+// chatApplyContextBudget 上下文预算（超限处置只看 settings.context_trim_accept；system 超预算必 400）。
 func (s *Server) chatApplyContextBudget(w http.ResponseWriter, upBody map[string]any, src map[string]any, model string, c *app.Client) (map[string]any, bool, int, bool) {
 	out, trimmed, count, reject := s.applyContextBudget(upBody, src, model, c)
 	if reject != "" {
@@ -154,14 +139,7 @@ func (s *Server) chatApplyContextBudget(w http.ResponseWriter, upBody map[string
 	return out, trimmed, count, true
 }
 
-// applyContextBudget 上下文预算的实际计算（两条入向路径共用）
-//
-// 抽出来的原因（2026-12-09 审查 2.5）：/v1/messages 的 anthropicPrepare
-// 原先完全没做这一步，同一把密钥换到 messages 端点就能绕过上下文闸门。
-// 两条路径的错误形状不同（chat 是 OpenAI 错误体、anthropic 是 Anthropic 错误体），
-// 所以这里只返回拒绝文案，由各自调用方决定怎么写出。
-//
-// 返回 (处理后的请求体, 是否裁剪过, 裁剪条数, 拒绝文案)；拒绝文案为空表示通过。
+// applyContextBudget 上下文预算计算（chat 与 anthropic 共用；只返回拒绝文案，错误形状由调用方决定）。
 func (s *Server) applyContextBudget(upBody map[string]any, src map[string]any, model string, c *app.Client) (map[string]any, bool, int, string) {
 	var key map[string]any
 	if c != nil {

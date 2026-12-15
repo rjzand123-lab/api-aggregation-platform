@@ -1,0 +1,172 @@
+/* ============================================================
+   反代渠道弹窗 · 字号层级与提示噪音治理（2026-12-15 重构）
+   ------------------------------------------------------------
+   ## 为什么要单独一个文件
+
+   用户反馈：「小字一堆看着很难受」。量化后问题非常具体——
+
+   | 问题 | 改造前 |
+   |---|---|
+   | 弹窗内字号档位数 | **1 档**（28 处全部 var(--fs-1, 11px)） |
+   | 输入框正文 | 11px —— 与标签、提示、徽标「完全同号」 |
+   | 「高级选项」一节 | 15 条 fld-hint，正文约 654 字 |
+
+   字号只有一档，等于**没有任何层级**：字段名、你正在填的内容、
+   下方的解释说明、旁边的状态徽标，四类东西视觉上完全等价。
+   眼睛没有任何落点，扫过去就是一片全文同大的 11px —— 这正是
+   「密密麻麻堆在一起」的成因，与颜色、留白都无关。
+
+   ## 改法（对齐项目 ui-design/metrics.md 与 generation-guard.md）
+
+   业务界面只准 4 级、相邻差 ≥4px。本弹窗取：
+
+     标题 15px（--fs-2）  →  正文/输入 13px  →  辅助说明 12px  →  (11px 仅留给徽标)
+
+   11px 保留给**状态徽标**（可用/冷却/积分用完这类二字标签）：
+   徽标是「扫一眼的表态」，不是要读的句子，压小反而对——
+   但提示句（fld-hint）必须抬到 12px，因为那是要读的内容。
+
+   ## 提示怎么处理（这才是「一堆小字」的主因）
+
+   不是简单删掉，而是**按「是否每次都要读」分三档**：
+
+     · 每次都影响填写 → 留在字段下方（无标记，正常 12px）
+     · 举例、边界值   → 收进 label 尾部的小字（.fld-tip）
+     · 原理/踩坑史     → 收进字段的 ⓘ，悬停才显示
+
+   判断依据只有一条：**这一句是「填之前要知道」还是「填错了才想看」。**
+   前者留明面，后者收起来——把踩坑史摆在外面，等于每次都让人读一遍。
+   ============================================================ */
+
+/* ---------- 1. 输入正文抬到 13px：与标签/提示拉开 ---------- */
+/* 输入框里的内容是「主信息」——你正在填的东西，必须比周围的说明文字重。
+   改造前它与 label、fld-hint 同为 11px，表单看起来就是一整块同色文字。 */
+.modal-src .fld input:not([type="checkbox"]),
+.modal-src .fld select,
+.modal-src .fld textarea,
+.modal-src .skey-row input:not([type="checkbox"]),
+.modal-src .mtool input {
+  font-size: var(--fs-2, 13px);
+  line-height: 1.5;
+}
+
+/* ---------- 2. 字段标签 12px 半粗：作为「组名」而非正文 ---------- */
+.modal-src .fld > label {
+  font-size: 12px;
+  letter-spacing: .01em;
+}
+.modal-src .fld:has(> input:not([type="checkbox"]), > select, > textarea) > label {
+  font-size: 11px;
+}
+
+/* ---------- 3. 提示句 12px：要读的内容不能是 11px ---------- */
+/* 改造前 11px + --ink-faint（对比 4.9:1，勉强达标）在密集段落里仍然难读：
+   155 字/条的说明文字用 11px 排出来就是一团灰。抬到 12px 并放宽行高。 */
+.modal-src .fld-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--ink-dim);
+  line-height: 1.6;
+  /* 提示单条最多两行：更长的说明本来就不该平铺在这里，见文件头「三档」。 */
+  max-width: 68ch;
+}
+/* 连续多条提示（改造前 frag3 有字段挂了 3 条）之间给出行距，
+   但不给额外 margin —— 它们属于同一字段，不该看出来是两段。 */
+.modal-src .fld-hint + .fld-hint { margin-top: 2px; }
+
+/* ---------- 4. 可展开的详细说明（原生 <details>） ---------- */
+/* 为什么用 <details> 而不是绝对定位的气泡：
+     .modal 是 overflow:hidden、.modal-body 是 overflow-y:auto，
+   绝对定位的气泡一旦超出滚动容器的上/下边界就会被**裁掉**，
+   而字段在表单里的位置又随内容变化，靠 CSS 猜方向不可靠。
+   <details> 展开时把内容推进文档流，永远在可视区内，
+   且原生支持键盘（Tab + Enter）与触屏点击，不需要一行 JS。
+
+   视觉上：summary 就是那行短提示，右侧多一个极小的 ⓘ；
+   点开后详情缩进并带一条左侧细线，与主提示区分开。 */
+.modal-src .fld-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--ink-dim);
+  line-height: 1.6;
+  max-width: 68ch;
+}
+.modal-src .fld-note > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex; align-items: baseline; gap: 4px;
+  /* summary 自带 focus 框，用项目统一的焦点色，不裸奔 */
+}
+.modal-src .fld-note > summary::-webkit-details-marker { display: none; }
+.modal-src .fld-note > summary:focus-visible {
+  outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 4px;
+}
+/* 只有「还有详情」的提示才出这个标记：纯短提示仍是普通 <p>，不带 ⓘ */
+.modal-src .fld-note > summary::after {
+  content: 'i';
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 13px; height: 13px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  color: var(--ink-faint);
+  font-size: 9px; font-style: italic; line-height: 1;
+  transition: color .14s, border-color .14s;
+}
+.modal-src .fld-note > summary:hover::after,
+.modal-src .fld-note[open] > summary::after {
+  color: var(--ink); border-color: var(--ink-faint);
+}
+/* 展开后的详情：左侧细线 + 略暗，读起来是「附注」而不是正文 */
+.modal-src .fld-note > div {
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-soft);
+  color: var(--ink-faint);
+}
+/* ---------- 5. 分区标题：与正文拉开，让人能「数出有几组」 ---------- */
+.modal-src .fsec-t b { font-size: 13px; }
+.modal-src .fsec-t span { font-size: 12px; color: var(--ink-faint); }
+
+/* ---------- 6. 账号行：凭据、徽标、按钮的层级 ---------- */
+/* 凭据输入框用等宽字体是对的（那是一大串 JSON），但正文必须够大，
+   否则一行只能看清开头几个字符。 */
+.modal-src .skey-row .skey-val { font-size: 12px; }
+/* 状态徽标保持 11px：它们是「表态」不是「句子」，小反而扫得快 */
+.modal-src .skey-acc, .modal-src .skey-credit { font-size: 12px; }
+/* 账号行的两组勾选（启用 / 共享号）与按钮统一 12px，和输入框协调 */
+.modal-src .skey-row .skey-en,
+.modal-src .skey-row .skey-shared { font-size: 12px; }
+
+/* ---------- 7. 字段分组（.fgrp）：让「高级选项」能数出有几组 ---------- */
+/* 改造前第 5 节是三个无标题 fgrid 直接竖向排列，15 个控件一路排下去，
+   看不出边界在哪——分组本身就能显著降低「一堆东西」的观感。
+
+   组间留白 > 组内留白（metrics.md 的节奏公理），且不靠分割线：
+   线会再加一层视觉噪音，间距已经够了。 */
+.modal-src .fgrp + .fgrp { margin-top: 20px; }
+.modal-src .fgrp-h {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-dim);
+  letter-spacing: .02em;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line-soft);
+}
+/* ---------- 9. 批量操作条（原为行内 style，收进 CSS） ---------- */
+/* 改造前这一条把 flex/gap/margin/padding/border 全写在 style 属性里，
+   既难覆盖也难调整密度。收进样式表后统一走字号刻度。 */
+.modal-src .relay-ck-bar {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: 8px;
+  margin: 12px 0 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--bg-2);
+}
+.modal-src .relay-ck-bar-h {
+  font-size: 12px; font-weight: 600; color: var(--ink-dim);
+  margin-right: 2px;
+}

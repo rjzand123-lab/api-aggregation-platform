@@ -9,6 +9,9 @@
    改一节不必读另外几节。原来的 buildHtml 一个函数 137 行，
    AI 要改「认证方式」得先读完整个高级选项区块，容易改错位置。
 
+   2026-12-15 提示精简：本节 2 条长提示文案收短，
+   原理性内容（档位沿革）收进 ⓘ，与 frag3 同一套分寸。
+
    用法：由 source-modal-relayentry.js 的 buildHtml 按顺序拼接。
    ============================================================ */
 'use strict';
@@ -27,11 +30,10 @@ const SourceModalRelayEntryFrag1 = (() => {
           ${sec(1, '渠道信息', '用于在列表中识别这个渠道', `
           <div class="fgrid">
             <div class="fld"><label>名称 <span class="fld-tip">选协议后自动带出，可改</span></label>
-              <input type="text" name="name" value="${App.esc(v(src?.name))}" placeholder=" " required>
-              <p class="fld-hint">如：Trae 主账号</p>
+              <input type="text" name="name" value="${App.esc(v(src?.name))}" placeholder="如：Trae 主账号" required>
             </div>
             <div class="fld"><label>优先级 <span class="fld-tip">数字越小越先用</span></label>
-              <input type="number" name="priority" value="${v(src?.priority) || 100}" placeholder=" ">
+              <input type="number" name="priority" value="${v(src?.priority) || 100}" placeholder="100">
             </div>
             <div class="fld"><label>模型分类 <span class="fld-tip">决定哪个档位的密钥可调用</span></label>
               <select name="tier">
@@ -40,19 +42,18 @@ const SourceModalRelayEntryFrag1 = (() => {
                 <option value="2" ${src && +src.tier === 2 ? 'selected' : ''}>高级模型（高级密钥可调）</option>
                 <option value="3" ${!src || +src.tier >= 3 ? 'selected' : ''}>最高模型（最高级密钥可调）</option>
               </select>
-              <p class="fld-hint">2026-12-03 起反代渠道不再是独立档位，就是普通源，按档位选即可（通常选「最高」）。
-                存量 tier=4 的源已自动并入最高档。</p>
+              <details class="fld-note"><summary>通常选「最高」</summary><div>2026-12-03 起反代渠道不再是独立档位，就是普通源，按档位选即可。存量 tier=4 的源已自动并入最高档。</div></details>
             </div>
-            <label class="fcheck"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该渠道</label>
+            <div class="fld"><label class="fcheck wide"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该渠道</label></div>
           </div>`)}
 
-          ${sec(2, '认证方式', '选协议后按提示登录/上传，凭据自动填入下方', `
+          ${sec(2, '认证方式', '选协议后按提示登录或上传，凭据自动填入下方', `
           <div id="pane-relay"></div>`)}
 
-          <div id="relay-ck-bar" style="display:none;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 4px;padding:8px 10px;border:1px solid var(--line-soft);border-radius:9px;background:var(--bg-2);">
-            <span class="hint" style="margin:0;font-weight:600;">账号操作</span>
-            <button type="button" class="btn sm ghost" id="relay-credits-all" style="display:none;">一键查积分（全部账号）</button>
-            <button type="button" class="btn sm primary" id="relay-checkin-all" style="display:none;">一键签到（全部账号）</button>
+          <div id="relay-ck-bar" class="relay-ck-bar" style="display:none;">
+            <span class="relay-ck-bar-h">批量操作</span>
+            <button type="button" class="btn sm ghost" id="relay-credits-all" style="display:none;">查积分（全部账号）</button>
+            <button type="button" class="btn sm primary" id="relay-checkin-all" style="display:none;">签到（全部账号）</button>
             <span class="hint" id="relay-checkin-all-tip" style="margin:0;display:none;"></span>
           </div>
     `;

@@ -10,8 +10,8 @@ import "testing"
 
 func TestRatioSampleUsable(t *testing.T) {
 	base := RatioSample{
-		SourceID: 1, Count: 30, Chars: 300000, Tokens: 100000,
-		MinRatio: 2.9, MaxRatio: 3.1,
+		SourceID: 1, Count: 30, Chars: 600000, Tokens: 200000,
+		RecentChars: 300000, RecentTokens: 100000,
 	}
 	if !base.Usable() {
 		t.Fatal("样本充足且稳定时应可用")
@@ -24,8 +24,8 @@ func TestRatioSampleUsable(t *testing.T) {
 		{"样本条数不足", func(s *RatioSample) { s.Count = ratioMinSamples - 1 }},
 		{"token 总量不足", func(s *RatioSample) { s.Tokens = ratioMinTokens - 1 }},
 		{"比值过小（低于认可区间）", func(s *RatioSample) { s.Chars = 40000 }},
-		{"比值过大（高于认可区间）", func(s *RatioSample) { s.Chars = 3000000 }},
-		{"离散度过大", func(s *RatioSample) { s.MaxRatio = 5.0 }},
+		{"比值过大（高于认可区间）", func(s *RatioSample) { s.Chars = 4200000 }},
+		{"前后两半比值不一致", func(s *RatioSample) { s.RecentChars = 500000 }},
 		{"token 为 0", func(s *RatioSample) { s.Tokens = 0 }},
 		{"条数为 0", func(s *RatioSample) { s.Count = 0 }},
 	}
@@ -45,7 +45,7 @@ func TestRatioSampleUsable(t *testing.T) {
 func TestRatioSampleBoundaryInclusive(t *testing.T) {
 	s := RatioSample{
 		SourceID: 1, Count: ratioMinSamples, Chars: ratioMinTokens * 3, Tokens: ratioMinTokens,
-		MinRatio: 2.9, MaxRatio: 3.1,
+		RecentChars: ratioMinTokens * 3 / 2, RecentTokens: ratioMinTokens / 2,
 	}
 	if !s.Usable() {
 		t.Fatalf("正好等于下限时应可用，实测比值 %.3f", s.Measured())

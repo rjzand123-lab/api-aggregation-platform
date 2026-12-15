@@ -55,21 +55,11 @@ const SourceAccountInfoSync = (() => {
       if ((creditEl.title || '') !== title) creditEl.title = title;
     }
 
-    // 「查积分」按钮：行内有凭据就显示。
-    //
-    // 2026-11-23（需求第 9 条）：不再因为「协议不支持积分查询」就隐藏按钮。
-    // 隐藏会让管理员以为「这个渠道没有这个功能」，而实际原因是上游没提供
-    // 积分接口——点一下给出明确说明比默默消失清楚得多。
-    // 真正无凭据的行才隐藏（那种情况确实无从查起）。
+    // 「查积分」按钮：有凭据就行内显示；协议不支持积分查询也显示，点了给出说明而非静默消失。
     const cbtn = row.querySelector('[data-credit-btn]');
     if (cbtn) cbtn.style.display = raw === '' ? 'none' : '';
 
-    // 套餐明细区：查到套餐就按条列出（2026-11-23 需求第 1 条）
-    //
-    // 原来是 `pkgs.length > 1` 才显示——只有**一个**套餐时整块隐藏，
-    // 于是 WorkBuddy 这类「单套餐账号」点查积分只看到一个数字，
-    // 管理员以为不支持套餐。现在 >=1 就显示：一个套餐时那条明细本身就是
-    // 「剩余 X / 共 Y · 到期 Z」的完整说明，比一个裸数字有用。
+    // 套餐明细区：查到 >=1 条就显示（单套餐也显示那条「剩余/共/到期」的完整说明）。
     const detail = row.querySelector('[data-credit-detail]');
     if (detail) {
       const pkgsRaw = (untouched && row.__credit && Array.isArray(row.__credit.packages))
@@ -81,12 +71,13 @@ const SourceAccountInfoSync = (() => {
       const pkgs = (typeof SourceModalCreditPkg !== 'undefined')
         ? SourceModalCreditPkg.filterPackages(pkgsRaw) : pkgsRaw;
       if (pkgs.length >= 1) {
-        detail.innerHTML = pkgs.map(p => `
-          <span class="skey-credit-pkg">
-            <b>${escHtml(String(p.name || '套餐'))}</b>
-            <i>剩 ${num(p.remain)}${p.capacity ? ' / 共 ' + num(p.capacity) : ''}</i>
-            ${p.end_time ? `<em>到期 ${escHtml(String(p.end_time))}</em>` : ''}
-          </span>`).join('');
+        // 与列表页共用 relay-credit-pkg-list.js：一个包一个 chip，按到期升序。
+        // 弹窗里全列出来（这是管理员点开看细节的地方，截断反而要再点一次），
+        // 但样式仍是同一套，不会出现「列表里是卡片、弹窗里是一行分号串」。
+        detail.innerHTML = (typeof RelayPkgList !== 'undefined')
+          ? RelayPkgList.html(pkgs)
+          : pkgs.map(p => '<span class="rpk"><b class="rpk-name">'
+              + escHtml(String(p.name || '套餐')) + '</b></span>').join('');
         detail.style.display = '';
       } else {
         detail.innerHTML = '';
@@ -98,19 +89,14 @@ const SourceAccountInfoSync = (() => {
     return { label: accText, credit };
   }
 
-  /** 刷新全部行，并把账号汇总写到「账号凭据」标题下（未展开也能看出有几个号） */
+  /** 刷新全部行（重渲账号标签/积分/额度包明细）；2026-12-15 去掉重复的账号汇总行。 */
   function refresh() {
-    const labels = [];
+    let n = 0;
     document.querySelectorAll('#skey-list .skey-row').forEach(row => {
       const o = sync(row);
-      if (o.label) labels.push(o.label);
+      if (o.label) n++;
     });
-    const el = document.getElementById('skey-acc-summary');
-    if (el) {
-      el.textContent = labels.length ? '当前 ' + labels.length + ' 个账号：' + labels.join(' · ') : '';
-      el.style.display = labels.length ? '' : 'none';
-    }
-    return labels.length;
+    return n;
   }
 
   /** 给一行绑定输入监听（幂等，动态新增的行可重复调用） */
