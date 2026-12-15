@@ -12,22 +12,12 @@ import (
 	"aiapigo/internal/app"
 )
 
-// writeStreamFailResult 流式失败收尾：按「响应头是否已发出」二选一
-//
-// 分歧点只有一个：app.StreamOutcome.HeadersSent（= 是否已经给客户端发过字节）。
-//
-//	未发头 → 一个字节都没给客户端，状态码还改得动：写**普通 JSON 错误**
-//	         （chat/responses 用 OpenAI 形状，anthropic 用 message 形状），
-//	         状态码是真实错误码（502，或上游给的 4xx/5xx）。客户端 SDK
-//	         据此重试或报错，而不是把「200 + 空内容 + [DONE]」当成成功。
-//	已发头 → 响应头与状态码已经上线，改不了：补一条协议合法的流内错误帧，
-//	         至少让客户端知道本次生成失败了（历史行为，兜底用）。
-//
-// 改造前所有流式失败都走后者：pipeStream 一进门就 WriteHeader(200)，
-// 于是「上游一个字节都没吐」的请求同样是 200——审查报告里的「伪成功」。
-// 现在正常路径走第一条；第二条只在「已经流出半截内容才失败」时命中。
+// writeStreamFailResult 流式失败收尾：按「响应头是否已发出」二选一。
+// 未发头 → 写真实状态码 + JSON 错误体；已发头（含保活先开流）→ 补流内错误帧。
 func writeStreamFailResult(w http.ResponseWriter, out app.StreamOutcome, isResponses, isAnthropic bool, msg, typ string, code int) {
-	if !out.HeadersSent {
+	// 保活已提前开了流（stream_prelude.go）时，状态码已锁定 200，
+	// 再写 JSON 错误体只会污染已开的 SSE 流，所以同样走流内错误帧。
+	if !out.HeadersSent && !preludeFired(w) {
 		if isAnthropic {
 			// Anthropic 客户端不认 OpenAI 的形状（见 anthropicfail.go 的说明）
 			anthropicAPIError(w, code, msg, typ)
@@ -41,13 +31,8 @@ func writeStreamFailResult(w http.ResponseWriter, out app.StreamOutcome, isRespo
 	}
 }
 
-// writeStreamError 往已开流的响应里补一条协议合法的错误事件
-//
-// 三种客户端协议的错误帧形状完全不同，写错了客户端会整条流解析失败：
-//
-//	chat      data: {"error":{...}}            + data: [DONE]
-//	anthropic event: error / {"type":"error","error":{...}}
-//	responses event: error / {"type":"error","error":{...}}
+// writeStreamError 往已开流的响应里补协议合法的错误事件，三种形状：
+// chat 用 data: {"error":{...}} + [DONE]；anthropic / responses 用 event: error。
 func writeStreamError(w io.Writer, flusher http.Flusher, isResponses, isAnthropic bool, msg, typ string, code int) {
 	var frame string
 	if isResponses || isAnthropic {

@@ -182,7 +182,7 @@ func (s *Server) auditRiskBlock(r *http.Request, body, src map[string]any, c *ap
 // handleFinalRiskBlock 在 failover 返回本地拦截后补齐审计并写协议对应错误。
 // 此时还没有任何上游响应、密钥冷却或计费。
 func (s *Server) handleFinalRiskBlock(w http.ResponseWriter, r *http.Request, c *app.Client,
-	src map[string]any, model string, tier int, at *app.AttemptResult, anthropic bool) bool {
+	src map[string]any, model string, tier int, at *app.AttemptResult, anthropic, isResponses bool) bool {
 	if at == nil || !at.RiskBlocked {
 		return false
 	}
@@ -201,6 +201,10 @@ func (s *Server) handleFinalRiskBlock(w http.ResponseWriter, r *http.Request, c 
 	// 文案只由「这次是否真的暂停成功」决定。at.ClientMessage 是发送前
 	// 预置的，那时还不知道封禁会不会成功，直接用它会把失败说成已暂停。
 	msg := blockMessage(scope.AutoBan, banned)
+	// 保活已开流时状态码已锁定 200，只能补流内错误帧（见 stream_prelude.go）。
+	if writePreludeStreamError(w, isResponses, anthropic, msg, "content_blocked", http.StatusUnavailableForLegalReasons) {
+		return true
+	}
 	if anthropic {
 		anthropicAPIError(w, http.StatusUnavailableForLegalReasons, msg, "content_blocked")
 	} else {

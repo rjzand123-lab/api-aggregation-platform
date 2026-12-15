@@ -75,7 +75,7 @@ func TestFinalRiskBlockWithoutUserDoesNotClaimBan(t *testing.T) {
 	rec := httptest.NewRecorder()
 	at := &app.AttemptResult{RiskBlocked: true, RiskVerdict: blockVerdict(),
 		ClientMessage: app.ModerationBlockMessageFor(true)}
-	if !s.handleFinalRiskBlock(rec, req, &app.Client{KeyID: 1}, map[string]any{"id": 1}, "m", 1, at, false) {
+	if !s.handleFinalRiskBlock(rec, req, &app.Client{KeyID: 1}, map[string]any{"id": 1}, "m", 1, at, false, false) {
 		t.Fatal("应当写出拦截响应")
 	}
 	if rec.Code != http.StatusUnavailableForLegalReasons {
@@ -96,7 +96,7 @@ func TestFinalRiskBlockAuditsOnce(t *testing.T) {
 	rec := httptest.NewRecorder()
 	at := &app.AttemptResult{RiskBlocked: true, RiskVerdict: blockVerdict()}
 	for i := 0; i < 2; i++ {
-		s.handleFinalRiskBlock(rec, req, nil, map[string]any{"id": 1}, "m", 1, at, true)
+		s.handleFinalRiskBlock(rec, req, nil, map[string]any{"id": 1}, "m", 1, at, true, false)
 	}
 	if n := countEvidence(t, a); n != 1 {
 		t.Fatalf("证据必须恰好一条，got %d", n)

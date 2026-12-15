@@ -50,11 +50,7 @@ func (s *Server) anthropicFailLog(res *app.FailoverResult, c *app.Client, model 
 	s.logFailure(res, c, model, stream, code, at.Error, at.Body, qualityMeta{})
 }
 
-// anthropicQuotaGate 客户端日限额 + 余额门
-//
-// 与 handleChat 口径一致：此前 Anthropic 端点漏了日限额这一步，
-// 同一把密钥走 /v1/messages 可以绕过 daily_limit，而 /v1/chat/completions 会拦。
-//
+// anthropicQuotaGate 客户端日限额 + 余额门，口径与 handleChat 一致；
 // 返回 false 表示已写出错误响应。
 func (s *Server) anthropicQuotaGate(w http.ResponseWriter, r *http.Request, c *app.Client) bool {
 	// 每分钟限速：与 chat 路径同一套口径（账号 + IP 双维度）
@@ -136,14 +132,8 @@ func (s *Server) anthropicPrepare(w http.ResponseWriter, chatBody map[string]any
 		return nil, false
 	}
 
-	// 输出上限封顶 + 上下文预算（2026-12-09 审查 2.5）
-	//
-	// 这两步原先只在 chat 路径有（见 chat_prepare.go:48、:56），anthropic 路径
-	// 完全没有：同一把密钥换到 /v1/messages，超长上下文与超大 max_tokens 就不受
-	// 同一道闸门约束。顺序与 chat 端点严格一致，理由也一样——预算计算会用
-	// max_tokens 预留输出空间（见 CtxBudgetFor 的 reserve），先封顶预算才算得对。
-	//
-	// 这里不写诊断袋（bag 只属于 chat 路径），所以丢弃 ClampMaxOutput 的来源标记。
+	// 输出上限封顶 + 上下文预算：顺序与 chat 端点一致（见 chat_prepare.go），
+	// 预算计算会用 max_tokens 预留输出空间，须先封顶。bag 只属 chat 路径故丢弃来源标记。
 	s.App.ClampMaxOutput(upBody, src, model)
 	budgeted, _, _, ctxReject := s.applyContextBudget(upBody, src, model, c)
 	if ctxReject != "" {
@@ -161,16 +151,8 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// 会话身份必须在**协议转换之前**用原始 Anthropic body 算（2026-12-09）。
-	//
-	// 为什么不能放在 AnthropicToChat 之后：转换器是白名单重建
-	// （anthropic_to_chat.go），只搬 model/stream/max_tokens/temperature/
-	// top_p/stop/tools/tool_choice/thinking/messages。原始 body 里的
-	// conversation_id / session_id / chat_id 会在转换后**丢失**，
-	// 只剩请求头还能参与身份计算。
-	//
-	// 同时这也修掉了「先选源、后算身份」的顺序问题（设计 §1.4）：
-	// 原来 anthropicSelectSource 在 :180 就选完源了，绑定优先根本来不及生效。
+	// 会话身份必须在协议转换前用原始 Anthropic body 算：转换器是白名单重建，
+	// conversation_id / session_id / chat_id 转换后会丢失（见 anthropic_to_chat.go）。
 	sess := app.SessionIdentityOf(sessionHeaders(r), body)
 
 	// Anthropic 请求 → chat 形状（内部统一按 chat 处理）
@@ -209,15 +191,8 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// 内容安全检测（2026-12-08）—— 与 /v1/chat/completions 同一条闸门。
-	//
-	// **必须在这个端点上也挂**：三条数据面入口（chat / responses / messages）
-	// 走的是各自独立的选源与预处理函数，只挂一条的话，换个端点就能绕过检测。
-	// 用 chatBody（协议转换后）而不是原始 body：ModerationInputs 认的是
-	// messages 结构，Anthropic 的 content 分块在转换后才是统一形状。
-	//
-	// 会话身份已在函数开头用**原始 body** 算好（sess），这里直接复用：
-	// 绝不能用 upBody 重算（它可能已被上下文裁剪，指纹会漂移）。
+	// 内容安全检测：三条数据面各自独立，必须都挂；用转换后的 chatBody
+	// （ModerationInputs 认 messages 结构）。sess 已在开头用原始 body 算好。
 	if s.moderationCheck(w, r, chatBody, src, c, tierOfSrc(src), sess.Fingerprint) {
 		return
 	}
@@ -226,9 +201,17 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
+	// 等待期保活：与 chat 端点同口径，必须包在转发之前（见 stream_prelude.go）。
+	if stream {
+		if flusher, ok := w.(http.Flusher); ok {
+			pre := newStreamPrelude(w, flusher)
+			defer pre.Close()
+			w = pre
+		}
+	}
 	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto, sess)
 	if res.Result != nil && res.Result.RiskBlocked {
-		s.handleFinalRiskBlock(w, r, c, res.Source, model, tierOfSrc(src), res.Result, true)
+		s.handleFinalRiskBlock(w, r, c, res.Source, model, tierOfSrc(src), res.Result, true, false)
 		return
 	}
 	if res.Result == nil || !res.Result.OK {

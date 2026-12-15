@@ -13,16 +13,9 @@ import (
 	"aiapigo/internal/app"
 )
 
-// chatWriteFailure 上游失败路径
-//
-// 两条消息彻底分开：
-//   - logMsg    完整诊断，含源名/源id/密钥id/上游真实模型名 → **只落日志**
-//   - clientMsg 脱敏文案，只提客户端自己请求的模型别名     → **返回客户端**
-//
-// 之前把同一份 msg 既写日志又返回客户端，导致终端用户看到
-// 「源「moss」#77 模型 nex-n2.6-2026-11-05：上游返回 HTTP 400」——
-// 渠道商、源编号、真实模型名全泄了，而他请求的明明是别名 deepseek-flash。
-func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, c *app.Client, model string, stream bool, bag *app.QualityBag, qmeta qualityMeta) {
+// chatWriteFailure 上游失败路径：logMsg 含源/密钥/真名只落日志，
+// clientMsg 脱敏只提请求别名并返回客户端，避免泄露渠道与真实模型名。
+func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, c *app.Client, model string, stream, isResponses bool, bag *app.QualityBag, qmeta qualityMeta) {
 	// 上游错误：区分「流式已开始」与「尚未开始」
 	code := at.HTTP
 	if code < 400 {
@@ -47,12 +40,8 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 		w.Header().Set("Retry-After", app.Itoa(retry))
 	}
 
-	// 额度耗尽回写账号冷却（2026-12-10）：上游可能用「200 + 错误信封」报额度用尽，
-	// 此时 failover 层只看到 200 不会冷却该账号，会话会反复撞同一把空账号。
-	//
-	// 只喂**确认是错误信封**的正文（IsDefiniteErrorEnvelope），不喂整段 at.Body：
-	// at.Body 在某些失败路径上是上游正常响应体，里面可能因为用户提问而含
-	// "quota" 字样——拿它判额度会把健康账号冤枉地锁到次日。
+	// 额度耗尽回写账号冷却：只喂确认是错误信封的正文（IsDefiniteErrorEnvelope），
+	// 不喂整段 at.Body——正常回复里也可能含 "quota" 字样，会冤枉锁账号。
 	s.markQuotaCooldownFromFailure(res, quotaFailureText(at))
 
 	logMsg := failureLogMessage(at, code)
@@ -79,7 +68,11 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 	if queueSec > 0 {
 		typ = app.CodeUpstreamQueue
 	}
-	writeClientError(w, code, clientMsg, typ)
+	// 等待期保活已替客户端开了流（stream_prelude.go）：状态码已锁 200，
+	// 只能补流内错误帧；否则仍写真实状态码 + JSON 错误体。
+	if !writePreludeStreamError(w, isResponses, false, clientMsg, typ, code) {
+		writeClientError(w, code, clientMsg, typ)
+	}
 }
 
 // chatWriteStream 流式输出路径
@@ -123,12 +116,8 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 		bag.ToolCalls(outcome.ToolCalls)
 	}
 
-	// 上游在流内报错（Trae event:error / 豆包 STREAM_ERROR / Qoder error）：
-	// 必须让客户端看见，并按失败记账。
-	//
-	// 此前 outcome.ErrMsg 被采集了却**没有任何地方读**，于是
-	// 「HTTP 200 + 半截正文 + 正常 [DONE]」被当成成功，还照常扣费。
-	// 详见 streamfail.go 的模块注释。
+	// 上游流内报错必须让客户端看见并按失败记账，
+	// 不能当「200 + 半截正文」成功扣费（见 streamfail.go）。
 	if streamFailed(outcome) {
 		s.chatStreamFailure(w, r, res, at, model, isResponses, bag, qmeta, outcome)
 		return
@@ -156,14 +145,8 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, isResponses bool, bag *app.QualityBag, qmeta qualityMeta, reqBody map[string]any) {
 	at.Body = s.App.NormalizeNonStream(at.Body, strings.ToLower(strOf(res.Source, "protocol")), model)
 
-	// 「思考吃光输出预算导致空回答」检测（2026-12-02 P0 修复）。
-	//
-	// 必须在归一之后判定：部分反代上游（Trae/Qoder）即使 stream=false 也回 SSE，
-	// 归一前是事件流，解析不出 usage/reasoning_tokens。归一后才是标准
-	// chat.completion，检测才有意义。
-	//
-	// 命中时改判为失败：给用户可操作的文案、不扣费、记失败日志。
-	// 详见 app/response_empty.go 的模块注释。
+	// 「思考吃光输出预算导致空回答」检测：必须在归一后判定（Trae/Qoder 恒回 SSE），
+	// 命中改判失败、不扣费，见 app/response_empty.go。
 	if empty := app.DetectEmptyReplyFromReasoning(at.Body); empty.Matched {
 		at.OK = false
 		at.HTTP = 400
@@ -173,27 +156,18 @@ func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.
 		at.ClientMessage = "模型 " + model + " 本次回答为空：思考过程已消耗全部输出预算" +
 			"（reasoning " + app.Itoa(empty.ReasoningTokens) + " token），未生成正文。" +
 			"请调大 max_tokens / max_completion_tokens，或关闭思考后重试。"
-		s.chatWriteFailure(w, r, res, at, res.Client, model, false, bag, qmeta)
+		s.chatWriteFailure(w, r, res, at, res.Client, model, false, isResponses, bag, qmeta)
 		return
 	}
 
-	// 上游 HTTP 200 但用错误信封报失败（Trae 4026/4008、豆包 710022004 等）。
-	//
-	// 必须在**归一之后**判定：Trae/Qoder 即使 stream=false 也回 SSE，
-	// 归一前是一段事件流，看不出里面是错误帧；归一后才是标准 error 信封。
-	//
-	// 改造前这类响应会带着 200 状态码透传给客户端，并被计费——
-	// 用户拿到「成功」但内容是错误，平台还照收钱。现在按失败处理：
-	// 正确的错误码 + 可操作文案 + 不扣费。
-	// 用严格结构判定（IsDefiniteErrorEnvelope），不能用带关键词的
-	// ResponseIsErrorEnvelope：后者会把「正文里恰好出现 4026」的正常回复
-	// 判成失败——用户问「4026 是什么意思」就会触发。
+	// 上游 HTTP 200 但用错误信封报失败（Trae 4026、豆包 710022004 等）：
+	// 归一后判定、按失败处理不扣费；须用严格结构判定，不能按关键词判。
 	if app.IsDefiniteErrorEnvelope(at.Body) {
 		at.OK = false
 		at.UpstreamCode, at.UpstreamCodeNorm = app.UpstreamCodePair(at.Body)
 		// 文案由 chatWriteFailure 按归一码从登记表取（含「怎么做」），
 		// 这里不另写一份，避免两处文案分叉。
-		s.chatWriteFailure(w, r, res, at, res.Client, model, false, bag, qmeta)
+		s.chatWriteFailure(w, r, res, at, res.Client, model, false, isResponses, bag, qmeta)
 		return
 	}
 

@@ -11,12 +11,7 @@ import (
 	"time"
 )
 
-// streamWriter 流式响应写入口
-//
-// 为什么做成结构体而不是在 pipeStream 里闭包：写入口需要携带的可变状态
-// （是否已掐断）要能被循环条件读到，闭包只能通过外层变量共享，
-// 而外层变量一旦被多个分支使用就很容易漏判（这正是改造前 write 与
-// writeSSELine 两套写法的由来）。
+// streamWriter 流式响应写入口：带可变状态（是否已掐断），故用结构体而非闭包。
 type streamWriter struct {
 	w        http.ResponseWriter
 	flusher  http.Flusher
@@ -52,17 +47,12 @@ var streamRespHeaders = [][2]string{
 	{"X-Accel-Buffering", "no"},
 }
 
-// ensureStreamHeaders 首次真正写字节时把响应头（含 200）发出去
-//
-// 为什么必须推迟到这一刻：Header 在 WriteHeader 之后改不了，状态码也是
-// 在那一刻定下来的。改造前在 pipeStream 入口就 WriteHeader(200)+Flush，
-// 于是**上游一个字节都没吐**时客户端手里已经有 200，错误只能写进流内，
-// 客户端拿到「200 + 空流 + [DONE]」——就是审查报告里的「伪成功」。
-// 推迟之后，空流/首帧前失败还能用真实 HTTP 错误码收尾
-// （见 internal/httpsrv/streamfail_write.go）。
-//
-// 不在这里 Flush：让响应头与首帧在同一次 flush 里出去。改造前那次
-// Flush 发的是空 body，纯粹多一个空包；对客户端而言首帧内容与顺序不变。
+// StreamRespHeaders 返回流式响应的固定响应头（供 httpsrv 等待期保活复用同一份来源）
+func StreamRespHeaders() [][2]string { return streamRespHeaders }
+
+// ensureStreamHeaders 首次真正写字节时发响应头（含 200）：推迟才能让空流
+// 仍回真实错误码（见 internal/httpsrv/streamfail_write.go）；不在这里 Flush，
+// 让响应头与首帧一起出去。
 func ensureStreamHeaders(w http.ResponseWriter, out *StreamOutcome) {
 	if out.HeadersSent {
 		return
@@ -77,12 +67,8 @@ func ensureStreamHeaders(w http.ResponseWriter, out *StreamOutcome) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// write 写一段文本给客户端；已掐断时静默丢弃
-//
-// !ContentSeen 时连收尾补帧也不写：上游一个内容帧都没有（空流 / 只有
-// [DONE] / 只有心跳注释）时，一个字节都不发，响应头也随之不发，
-// 调用方（httpsrv）才能用真实状态码收尾。只要有内容，本函数写出的字节
-// 与改造前逐字节相同——改的只是「第一个字节何时发、连带响应头」。
+// write 写一段文本给客户端；已掐断时静默丢弃。!ContentSeen 时一个字节都不写
+// （响应头也不发），让 httpsrv 能用真实状态码收尾。
 func (sw *streamWriter) write(s string) {
 	if s == "" || sw.stopped || !sw.out.ContentSeen {
 		return
@@ -93,16 +79,9 @@ func (sw *streamWriter) write(s string) {
 	sw.out.WroteAny = true
 }
 
-// feedUpstream 用**上游 chat 帧**喂透支限制器；返回 true 表示已超限并完成收尾
-//
-// 为什么计数点在这里、而不是在 write 里：write 拿到的是**出向帧**，
-// responses / anthropic 客户端的那份已经不是 chat 形状，StreamDelta
-// 解析不出正文，于是这两条协议永远不会超限——等于给它们留了无限透支的口子。
-// 上游 chat 帧是三条路径共同的、语义唯一的输入（trae 私有帧经转换后
-// 同样落成 chat 帧），在这里计数才能保证「不论客户端用哪套协议，限额一致」。
-//
-// 只统计正文与思维链增量：SSE 信封每帧百来字节，按信封算会把限额
-// 算小一个数量级（详见 StreamGuard.Feed）。
+// feedUpstream 用上游 chat 帧喂透支限制器，返回 true 表示已超限并收尾。
+// 出向帧在 responses / anthropic 下已不是 chat 形状，必须在这里计数；
+// 且只统计正文与思维链增量（见 StreamGuard.Feed）。
 func (sw *streamWriter) feedUpstream(chunk string) bool {
 	if sw.stopped || sw.guard == nil {
 		return false
@@ -114,13 +93,8 @@ func (sw *streamWriter) feedUpstream(chunk string) bool {
 	return true
 }
 
-// abortOverdraft 透支超限时的收尾
-//
-// 收尾序列（说明 + finish_reason + [DONE]/转换器 Finish）由
-// overdraftAbort 生成，与复读熔断共用一份实现，见 repetition_abort.go。
-//
-// 关键：收尾文本**不经过 guard**，否则它自己的说明帧会被算进下一次判定，
-// 在极小限额下可能连收尾都写不完。
+// abortOverdraft 透支超限收尾：序列由 overdraftAbort 生成（与复读熔断共用），
+// 收尾文本不经过 guard，否则极小限额下连收尾都写不完。
 func (sw *streamWriter) abortOverdraft() {
 	sw.stopped = true
 	sw.out.FinishRsn = overdraftFinishReason
