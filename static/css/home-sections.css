@@ -8,7 +8,7 @@
    单栏让标题、副文案、CTA 与接口地址形成一条纵向阅读线，
    比左右分栏更像「一屏说清这是什么」，也避免右栏空着或塞冗余内容。
    max-width 收到 860px：单栏正文行宽超过这个值会开始难读。 */
-.hero { position: relative; max-width: 860px; margin: 0 auto; padding: 96px 24px 56px; text-align: left; }
+.hero { position: relative; max-width: 1080px; margin: 0 auto; padding: 96px 24px 56px; text-align: left; }
 .hero-tag { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: var(--fs-1, 11px); color: var(--teal-text); border: 1px solid rgba(var(--teal-rgb),.28); background: rgba(var(--teal-rgb),.07); padding: 4px 12px; border-radius: 999px; letter-spacing: .06em; margin-bottom: 24px; }
 .hero-tag .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: pulse 2.2s ease-in-out infinite; }
 @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
@@ -83,7 +83,7 @@
 .code-body .cm { color: #5c6a7e; } .code-body .kw { color: var(--teal-text); } .code-body .st { color: var(--amber-text); } .code-body .nl { color: #8b98ab; }
 
 /* ---------- CTA ---------- */
-.cta-band { margin: 0 24px; border: 1px solid var(--line); border-radius: 16px; background: radial-gradient(ellipse 70% 120% at 50% -20%, rgba(var(--amber-rgb),.12), transparent 60%), var(--panel); padding: 56px 32px; text-align: center; }
+.cta-band { margin: 0; border: 1px solid var(--line); border-radius: 16px; background: radial-gradient(ellipse 70% 120% at 50% -20%, rgba(var(--amber-rgb),.12), transparent 60%), var(--panel); padding: 56px 32px; text-align: center; }
 .cta-band h2 { font-size: clamp(24px, 3.4vw, 34px); font-weight: 800; }
 .cta-band p { margin: 12px auto 24px; color: var(--ink-dim); max-width: 520px; font-size: var(--fs-2, 15px); }
 .cta-band .cta-btns { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }

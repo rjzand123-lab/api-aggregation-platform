@@ -89,6 +89,7 @@
   overflow: hidden; max-height: 600px;
   transition: max-height .2s ease, opacity .15s ease;
 }
+.side-body .side-link { margin-left: 10px; }
 .side-group.folded:not(.force-open) .side-body { max-height: 0; opacity: 0; pointer-events: none; }
 .side-group.force-open .side-body { max-height: 600px; opacity: 1; }
 .side-section + .side-link, .side-body .side-link { margin-top: 0; }
