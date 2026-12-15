@@ -63,10 +63,12 @@ func (a *App) ProxyWithFailoverRaw(
 		keys, allowModelSwitch, retryDeadline, bctx, sessionLocked, &lastFail); r != nil {
 		r.RecvAt = recvAt
 		r.IPInfo = ipInfo
+		r.SessionFP, r.SessionMsgCount = sess.Fingerprint, sess.MsgCount
 		return r
 	}
 	failed := buildAllFailedResult(src, lastFail, recvAt, client, clientModel)
 	failed.IPInfo = ipInfo
+	failed.SessionFP, failed.SessionMsgCount = sess.Fingerprint, sess.MsgCount
 	return failed
 }
 

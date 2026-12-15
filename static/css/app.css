@@ -202,6 +202,40 @@
 @media (max-width: 720px) {
   .log-filter-row > div:last-child { margin-left: 0; }
 }
+/* ---------- 后台日志：报错默认收起（2026-12-15） ----------
+   上游报错常是整段 JSON/HTML，铺进表格会把页面撑到几屏高，窄屏与手机上
+   直接把后面的日志挤走。收起后行高恒定（min-height 给个固定基线），
+   点开才显示全文，全文超长时在框内滚动而不是继续撑高页面。 */
+.log-err { max-width: 100%; }
+.log-err > summary {
+  cursor: pointer; list-style: none; padding: 4px 6px; border-radius: 4px;
+  background: color-mix(in srgb, var(--red, #e5484d) 10%, transparent);
+  color: var(--red, #e5484d); line-height: 1.45;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px;
+}
+.log-err > summary::-webkit-details-marker { display: none; }
+.log-err > summary:hover { background: color-mix(in srgb, var(--red, #e5484d) 16%, transparent); }
+.log-err-body {
+  margin: 6px 0 0; padding: 8px 10px; border-radius: 6px;
+  background: var(--bg-2, #0f151d); border: 1px solid var(--line);
+  white-space: pre-wrap; word-break: break-word; line-height: 1.55;
+  min-height: 80px; max-height: 240px; overflow: auto; font-size: var(--fs-1, 11px);
+}
+@media (max-width: 720px) {
+  .log-err > summary { max-width: 100%; }
+  .log-err-body { max-height: 180px; }
+}
+
+/* ---------- 后台日志：会话折叠 ---------- */
+.log-sess > td { vertical-align: top; }
+
+/* 筛选表单操作区：与字段分行，右对齐 */
+.log-filter-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .log-filter-actions { justify-content: stretch; }
+  .log-filter-actions > .btn { flex: 1; }
+}
+
 /* Token 列标签：输入/输出/缓存 分行显示 */
 .tok-lbl { color: var(--ink-faint); font-size: var(--fs-1, 11px); }
 .tok-row { line-height: 1.7; white-space: nowrap; }

@@ -85,7 +85,7 @@ func (s *Server) logGroupCount(whereSQL string, winSize int64) int {
 	// GROUP BY 用**裸表达式**而不是别名：MySQL 5.7 里
 	// "GROUP BY expr AS k1" 是语法错误（别名只能单独出现，不能跟着 AS）。
 	// 这一点在子查询里尤其隐蔽——整条语句直接 1064，接口只会回「查询失败」。
-	q := "SELECT COUNT(*) c FROM (SELECT 1 AS x FROM request_logs r WHERE " + whereSQL +
+	q := "SELECT COUNT(*) c FROM (SELECT 1 AS x" + logJoin + " WHERE " + whereSQL +
 		" GROUP BY " + logWindowTupleInner(winSize) + ") t"
 	total := 0
 	if row, err := s.App.DB.QueryRow(q); err == nil {
@@ -101,7 +101,7 @@ func (s *Server) logGroupCount(whereSQL string, winSize int64) int {
 func (s *Server) logGroupKeys(whereSQL string, args []any, winSize int64, per, page int) []map[string]any {
 	q := "SELECT " + logWindowAliased(winSize) +
 		", MIN(r.created_at) AS gstart, MAX(r.created_at) AS gend, MAX(r.id) AS gid, COUNT(*) AS gn" +
-		" FROM request_logs r WHERE " + whereSQL +
+		logJoin + " WHERE " + whereSQL +
 		" GROUP BY " + logWindowTupleInner(winSize) + " ORDER BY gid DESC LIMIT ? OFFSET ?"
 	listArgs := append(append([]any{}, args...), per, (page-1)*per)
 	rows, err := s.App.DB.Query(q, listArgs...)
@@ -131,9 +131,7 @@ func (s *Server) logRowsOfGroups(whereSQL string, args []any, winSize int64, key
 	}
 	// 明细列与 logQueryRows 完全一致：两处各写一份 SELECT 列表，
 	// 迟早会在「新增一列忘了同步」上分叉，所以这里复用同一段 SQL 常量。
-	q := "SELECT " + logDetailCols + " FROM request_logs r" +
-		" LEFT JOIN client_keys c ON c.id = r.client_key_id" +
-		" LEFT JOIN api_sources s ON s.id = r.source_id" +
+	q := "SELECT " + logDetailCols + logJoin +
 		" WHERE " + whereSQL + " AND " + logWindowTuple(winSize) + " IN (" + strings.Join(holders, ", ") + ")" +
 		" ORDER BY r.id DESC"
 	rows, err := s.App.DB.Query(q, append(append([]any{}, args...), tupleArgs...)...)

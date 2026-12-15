@@ -33,9 +33,10 @@ func (s *Server) adminLogsList(w http.ResponseWriter, r *http.Request) {
 	page := app.MaxInt(1, app.AtoiSafe(r.URL.Query().Get("page")))
 	const per = 30
 
-	// 时间分组：none=不分组（每行一组）；10m/1h/1d=按窗口聚合
+	// 分组方式：none=不分组（每行一组）；session=按会话折叠（绘图 ID）；
+	// 10m/1h/1d=按时间窗口聚合
 	fGroup := strings.TrimSpace(r.URL.Query().Get("group"))
-	if fGroup != "10m" && fGroup != "1h" && fGroup != "1d" {
+	if fGroup != "10m" && fGroup != "1h" && fGroup != "1d" && fGroup != "session" {
 		fGroup = "none"
 	}
 	winSize := map[string]int64{"10m": 600, "1h": 3600, "1d": 86400}[fGroup]
@@ -48,7 +49,16 @@ func (s *Server) adminLogsList(w http.ResponseWriter, r *http.Request) {
 	// 每页只剩一行；而 total 却是记录条数，页码与内容对不上。
 	var rows []map[string]any
 	var total int
-	if winSize > 0 {
+	if fGroup == "session" {
+		// 会话折叠：与窗口合并同理，先在库里对**组**分页，再取本页明细。
+		total = s.logSessionCount(whereSQL)
+		keys := s.logSessionKeys(whereSQL, args, per, page)
+		rows = s.logRowsOfSessions(whereSQL, args, keys)
+		if rows == nil {
+			apiErr(w, "查询失败", 500)
+			return
+		}
+	} else if winSize > 0 {
 		total = s.logGroupCount(whereSQL, winSize)
 		keys := s.logGroupKeys(whereSQL, args, winSize, per, page)
 		rows = s.logRowsOfGroups(whereSQL, args, winSize, keys)
@@ -66,7 +76,12 @@ func (s *Server) adminLogsList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	list := logRowsToMaps(rows)
-	groups := logGroupByWindow(list, winSize)
+	var groups []map[string]any
+	if fGroup == "session" {
+		groups = logGroupBySession(list)
+	} else {
+		groups = logGroupByWindow(list, winSize)
+	}
 
 	pages := (total + per - 1) / per
 	if pages < 1 {

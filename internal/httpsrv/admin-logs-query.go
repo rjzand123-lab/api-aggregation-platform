@@ -12,7 +12,7 @@ import (
 // 空片段跳过：非法参数表现为该条件不生效，不 500、不退化成全表条件。
 func (s *Server) logFilter(r *http.Request) (string, []any) {
 	conds := []func(*http.Request) (string, []any){
-		logCondModel, logCondStatus, logCondSourceKey, logCondTime,
+		logCondModel, logCondStatus, logCondSourceKey, logCondSession, logCondTime,
 		logCondStatusCode, logCondErrorSource, logCondProtocol,
 		logCondStream, logCondAttempt, logCondDiag,
 	}
@@ -27,10 +27,19 @@ func (s *Server) logFilter(r *http.Request) (string, []any) {
 	return strings.Join(where, " AND "), args
 }
 
+// logJoin 日志查询统一的数据来源与关联
+//
+// 关键词筛选会匹配 s.name（API 源名），所以「有 WHERE 的地方」都必须带上
+// 这个关联。分开写会漏掉计数组的 JOIN，表现为筛选一出关键词就整页报
+// 「查询失败」——而逐条明细却是好的，很难一眼看出。
+const logJoin = ` FROM request_logs r
+		 LEFT JOIN client_keys c ON c.id = r.client_key_id
+		 LEFT JOIN api_sources s ON s.id = r.source_id`
+
 // logCount 统计符合筛选条件的日志总数
 func (s *Server) logCount(whereSQL string, args []any) int {
 	total := 0
-	if row, err := s.App.DB.QueryRow("SELECT COUNT(*) c FROM request_logs r WHERE "+whereSQL, args...); err == nil {
+	if row, err := s.App.DB.QueryRow("SELECT COUNT(*) c"+logJoin+" WHERE "+whereSQL, args...); err == nil {
 		total = intOfAny(row, "c")
 	}
 	return total
@@ -48,16 +57,14 @@ const logDetailCols = `r.id, r.client_key_id, r.source_id, r.source_key_note, r.
 		        r.model_identity_changed, r.identity_change_reason, r.parameter_profile,
 		        r.payload_path, r.recv_at, r.sent_at, r.resp_at, r.error_source,
 		        r.client_ip, r.client_ip_direct, r.client_ip_forwarded,
+		        r.session_fp, r.session_msg_count,
 		        (r.request_body IS NOT NULL AND r.request_body <> '') AS has_inline_body`
 
 // logQueryRows 取当前页日志明细；出错返回 nil（调用方据此回 500）
 func (s *Server) logQueryRows(whereSQL string, args []any, per, page int) []map[string]any {
 	listArgs := append(append([]any{}, args...), per, (page-1)*per)
 	rows, err := s.App.DB.Query(
-		`SELECT `+logDetailCols+`
-		 FROM request_logs r
-		 LEFT JOIN client_keys c ON c.id = r.client_key_id
-		 LEFT JOIN api_sources s ON s.id = r.source_id
+		`SELECT `+logDetailCols+logJoin+`
 		 WHERE `+whereSQL+`
 		 ORDER BY r.id DESC LIMIT ? OFFSET ?`, listArgs...)
 	if err != nil {

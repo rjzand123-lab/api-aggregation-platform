@@ -106,6 +106,8 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		ToolsCount:      q.ToolsCount,
 		ErrorSource:     classifyErrorSource(resultOf(res), code),
 		IPInfo:          ipInfoOf(res),
+		SessionFP:       res.SessionFP,
+		SessionMsgCount: res.SessionMsgCount,
 	}
 	s.App.EnqueueBilling(func() { s.App.LogRequest(p) })
 }
@@ -167,6 +169,8 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		ToolsCount:      q.ToolsCount,
 		Quality:         q.Quality,
 		IPInfo:          ipInfoOf(res),
+		SessionFP:       res.SessionFP,
+		SessionMsgCount: res.SessionMsgCount,
 	}
 	if success && res.Client != nil {
 		// 扣费（在日志之后，需要 request_logs.id 关联）

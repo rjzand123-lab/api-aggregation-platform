@@ -200,6 +200,13 @@ type FailoverResult struct {
 	// 使**所有**输出路径（流式/非流式/失败/Anthropic）写日志时都能拿到
 	// 同一份快照，不必给每个 finishLog/logFailure 加参数。
 	IPInfo IPInfo
+
+	// SessionFP 本次请求的会话指纹（2026-12-15），由转发层从传入的 sess 原样带出。
+	//
+	// 与 IPInfo 同理：挂在结果上，让每条输出路径写日志时都能拿到，
+	// 不必给 finishLog / logFailure 再加两个参数。
+	SessionFP       string
+	SessionMsgCount int
 }
 
 // FailoverMaxSources 备源遍历上限（夹紧 1-8）

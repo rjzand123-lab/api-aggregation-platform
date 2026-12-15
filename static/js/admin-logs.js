@@ -13,7 +13,9 @@
   const fmt = n => (n || 0).toLocaleString();
   const tokCell = i => fmt(+i.prompt_tokens || 0) + ' / ' + fmt(+i.completion_tokens || 0) + ' / ' + fmt(+i.cached_tokens || 0);
   let logFilter = {};
-  let logGroup = 'none';
+  // 默认按会话（绘画 ID）折叠：多会话并发时先看「哪些对话在跑」，
+  // 需要逐条时再切「逐条展开」。
+  let logGroup = 'session';
 
   /**
    * 日志列表容器（页内标签的「日志列表」面板）
@@ -27,11 +29,32 @@
    */
   const logHost = () => document.getElementById('log-host') || view;
 
+  /** 各分组方式的表头（三种结构差异大，写成表驱动，避免三元嵌套越滚越深） */
+  const LOG_COLS = {
+    none: '<tr><th>接收时间</th><th>返回时间</th><th>客户端</th><th>源</th><th>密钥备注</th><th title="最终认定的客户端 IP；下方小字是直连来源，出现「可疑」表示客户端自己带了转发头">请求 IP</th><th>模型</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>输入 / 输出 / 缓存</th><th title="质量诊断：上游真实模型、是否裁剪、尝试次数、结束原因、响应状态、协议校验">诊断</th><th>错误</th><th>操作</th></tr>',
+    session: '<tr><th>会话（绘画 ID）</th><th>请求数</th><th>时间范围</th><th>模型 / 源</th><th>结果</th><th>操作</th></tr>',
+    merged: '<tr><th>时间段</th><th>耗时</th><th>Token</th></tr>',
+  };
+
+  /** 各分组方式的说明文案 */
+  const GROUP_HINT = {
+    none: '逐条展示每次调用记录。可点上方的「按会话折叠」把同一段对话的请求合成一行。',
+    session: '按会话（绘画 ID）折叠：同一段对话的所有请求自动归为一行，跨小时也不会被切断——多会话并发时靠它分辨哪条请求属于哪段对话、走了哪个上游源。',
+    merged: '按固定窗口合并：同客户端、同模型、同一窗口内的记录自动归为一行（点击可查看每次调用的密钥/状态等明细），避免重试/切换日志堆积。',
+  };
+
+  /** URL 上的会话锁定值（空=未锁定） */
+  const sessFilterOn = () => new URLSearchParams(location.search).get('session') || '';
+
   async function loadLogs(page = 1) {
     const host = logHost();
     host.innerHTML = '<div class="loading">加载中…</div>';
     // 筛选条件统一由 LogsFilterForm 序列化（新增维度只需改那一个文件）
     const qs = ['group=' + logGroup].concat(LogsFilterForm.queryParts(logFilter));
+    // 会话筛选走 URL 参数：会话行上的「只看」链接直接带 ?session=，刷新后仍生效。
+    // 它不进表单，所以不占筛选表单的位置，只作为一次性的「锁定到这段对话」。
+    const sessQ = new URLSearchParams(location.search).get('session');
+    if (sessQ) qs.push('session=' + encodeURIComponent(sessQ));
     let d;
     try { d = await Api.call('/api/admin?route=logs&page=' + page + (qs.length ? '&' + qs.join('&') : '')); } catch (e) { return apiErr(e); }
     // 载荷落盘降级横幅（payload_alert=null 表示正常，不渲染）
@@ -48,24 +71,24 @@
       <div class="card">
         ${LogsFilterForm.html(d, logFilter)}
         <div class="log-grpbar">
-          <span class="hint">合并查看：</span>
-          ${[['none', '展开'], ['10m', '每10分钟'], ['1h', '每1小时'], ['1d', '每天']].map(([v, t]) =>
+          <span class="hint">分组方式：</span>
+          ${[['session', '按会话折叠'], ['none', '逐条展开'], ['10m', '每10分钟'], ['1h', '每1小时'], ['1d', '每天']].map(([v, t]) =>
             '<button type="button" class="btn ghost grp-btn' + (logGroup === v ? ' active' : '') + '" data-grp="' + v + '">' + t + '</button>').join('')}
+          ${d.group === 'session' ? '<button type="button" class="btn ghost" id="log-expand-all" style="margin-left:auto;">查看全部会话明细</button>' : ''}
         </div>
-        <p class="hint" style="margin-top:10px;">${d.group === 'none'
-          ? '逐条展示每次调用记录。可点上方按钮按时间窗口合并（同客户端 + 同模型 + 同窗口归为一行，点击可查看明细）。'
-          : '按固定窗口合并：同客户端、同模型、同一窗口内的记录自动归为一行（点击可查看每次调用的密钥/状态等明细），避免重试/切换日志堆积。'}</p>
+        ${sessFilterOn() ? '<div class="notice info" style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
+          + '<span>已锁定到会话 <b>' + T(sessFilterOn().slice(0, 8)) + '</b>，只显示这段对话的请求。</span>'
+          + '<button class="btn sm ghost" type="button" id="sess-clear">取消锁定</button></div>' : ''}
+        <p class="hint" style="margin-top:10px;">${GROUP_HINT[d.group] || GROUP_HINT.none}</p>
         <table style="margin-top:10px;">
-          ${d.group === 'none'
-            ? '<tr><th>接收时间</th><th>返回时间</th><th>客户端</th><th>源</th><th>密钥备注</th><th title="最终认定的客户端 IP；下方小字是直连来源，出现「可疑」表示客户端自己带了转发头">请求 IP</th><th>模型</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>输入 / 输出 / 缓存</th><th title="质量诊断：上游真实模型、是否裁剪、尝试次数、结束原因、响应状态、协议校验">诊断</th><th>错误</th><th>操作</th></tr>'
-            : '<tr><th>时间段</th><th>耗时</th><th>Token</th></tr>'}
+          ${LOG_COLS[d.group] || LOG_COLS.none}
           <tbody id="log-rows"></tbody>
         </table>
         <div class="pager" id="log-pager"></div>
       </div>`;
     const tbody = document.getElementById('log-rows');
     const groups = d.groups || [];
-    const cols = d.group === 'none' ? 15 : 3;
+    const cols = d.group === 'none' ? 15 : d.group === 'session' ? 6 : 3;
     if (!groups.length) {
       tbody.innerHTML = '<tr><td colspan="' + cols + '" class="empty">没有符合条件的记录</td></tr>';
     } else if (!window.LogsRender) {
@@ -80,9 +103,25 @@
       return;
     } else if (d.group === 'none') {
       window.LogsRender.renderExpanded(tbody, groups, T, tokCell);
+    } else if (d.group === 'session') {
+      window.LogsRender.renderSessions(tbody, groups, T, fmt, tokCell);
     } else {
       window.LogsRender.renderMerged(tbody, groups, T, fmt, tokCell);
     }
+    // 取消会话锁定：从 URL 去掉 session 参数后重载
+    const sessClear = document.getElementById('sess-clear');
+    if (sessClear) sessClear.addEventListener('click', () => {
+      const url = new URL(location.href);
+      url.searchParams.delete('session');
+      location.href = url.toString();
+    });
+    // 「查看全部会话明细」：一次性展开本页所有会话，便于滚动通读
+    const expandAll = document.getElementById('log-expand-all');
+    if (expandAll) expandAll.addEventListener('click', () => {
+      const anyClosed = Array.from(document.querySelectorAll('[data-sess-body]')).some(el => el.hidden);
+      document.querySelectorAll('[data-sess-body]').forEach(el => { el.hidden = !anyClosed; });
+      expandAll.textContent = anyClosed ? '收起全部会话明细' : '查看全部会话明细';
+    });
     // 合并查看按钮
     view.querySelectorAll('.grp-btn').forEach(btn => btn.addEventListener('click', () => {
       const v = btn.dataset.grp;

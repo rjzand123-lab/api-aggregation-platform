@@ -38,6 +38,23 @@
     return '<td class="mono" title="最终认定的客户端 IP（限速键同源）">' + T(i.client_ip) + warn + direct + fwd + '</td>';
   }
 
+  /**
+   * 错误列（2026-12-15）：默认收起、固定高度，点开看全文。
+   *
+   * 上游报错常是整段 JSON / HTML（几百行），直接铺进表格会把页面撑到
+   * 几屏高，PC 窄屏与手机上尤其明显：报错一旦变长，下面的日志就被挤走。
+   * 折起来后每行高度恒定，需要详情时再点开。
+   */
+  function errCell(i, T) {
+    const err = String(i.error_message || '');
+    if (err === '') return '<td class="muted">—</td>';
+    const head = err.split('\n')[0].slice(0, 80);
+    return '<td style="max-width:420px;">'
+      + '<details class="log-err"><summary title="点击展开完整报错">'
+      + T(head) + (err.length > head.length ? '…' : '')
+      + '</summary><pre class="log-err-body">' + T(err) + '</pre></details></td>';
+  }
+
   function renderExpanded(tbody, groups, T, tokCell) {
     tbody.innerHTML = groups.map(g => {
       const i = g.items[0];
@@ -57,7 +74,7 @@
         <td title="上游耗时 ${+i.response_ms}ms｜首字 ${+i.ttft_ms >= 0 ? (+i.ttft_ms + 'ms') : '非流式/未捕获'}（前段开销 = 发送上游 − 接收，见首列提示）">${+i.response_ms}ms${+i.ttft_ms >= 0 ? ` <span class="muted">(首字 ${+i.ttft_ms}ms)</span>` : ''}</td>
         <td class="mono">${tokCell(i)}</td>
         ${window.LogsDiag ? window.LogsDiag.cell(i, T) : '<td class="muted">—</td>'}
-        <td class="muted" style="max-width:420px;white-space:pre-wrap;word-break:break-word;line-height:1.55;" title="${T(i.error_message)}">${T(i.error_message)}</td>
+        ${errCell(i, T)}
         <td>${hasBody ? '<button class="btn ghost log-view-btn" data-log-id="' + (+i.id) + '">查看请求</button>' : '<span class="muted">—</span>'}</td>
       </tr>`;
     }).join('');

@@ -78,6 +78,13 @@ type LogParams struct {
 	// 取不到时（后台测试日志、老调用点）三列都是空串，不写 NULL：
 	// 让「没记」与「记了但是空」在查询时是同一种形态。
 	IPInfo IPInfo
+
+	// SessionFP 会话指纹（2026-12-15）：转发层做会话粘性用的那个值，原样落库。
+	//
+	// 为什么落的必须是它、不能另算一遍：日志要与绑定键对得上，
+	// 两套哈希会让「日志显示同一对话」与「实际换了账号」互相矛盾。
+	SessionFP       string
+	SessionMsgCount int
 }
 
 // 错误来源常量（写入 request_logs.error_source）

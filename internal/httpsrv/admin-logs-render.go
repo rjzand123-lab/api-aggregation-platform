@@ -87,5 +87,9 @@ func logRowToMap(row map[string]any) map[string]any {
 		"client_ip_direct":    strOf(row, "client_ip_direct"),
 		"client_ip_forwarded": strOf(row, "client_ip_forwarded"),
 		"proxy_suspected":     app.BoolToIntVal(logRowIPInfo(row).ProxySuspected()),
+		// 会话溯源两列（2026-12-15）：前端「按会话折叠」的折叠键就是 session_fp，
+		// 空串表示该次请求未能识别会话（探测请求 / 无 messages），前端归到「未识别会话」。
+		"session_fp":        strOf(row, "session_fp"),
+		"session_msg_count": appInt(row, "session_msg_count"),
 	}
 }

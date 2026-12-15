@@ -47,12 +47,14 @@ func (a *App) ProxyWithFailover(
 		keys, allowModelSwitch, retryDeadline, bctx, sessionLocked, &lastFail); r != nil {
 		r.RecvAt = recvAt
 		r.IPInfo = ipInfo
+		r.SessionFP, r.SessionMsgCount = sess.Fingerprint, sess.MsgCount
 		return r
 	}
 
 	// 全部失败
 	failed := buildAllFailedResult(src, lastFail, recvAt, client, clientModel)
 	failed.IPInfo = ipInfo
+	failed.SessionFP, failed.SessionMsgCount = sess.Fingerprint, sess.MsgCount
 	return failed
 }
 

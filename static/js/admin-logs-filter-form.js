@@ -1,24 +1,10 @@
-/* ============================================================
-   管理后台 · 请求日志（admin/logs.html）- 筛选表单
-   ------------------------------------------------------------
-   从 admin-logs.js 拆出（2026-11-26 扩展筛选后，主文件会超 200 行硬上限）。
-   职责：① 生成筛选表单 HTML ② 读表单值 → 筛选对象 ③ 值 → 查询串。
-
-   字段与后端 internal/httpsrv/admin-logs-filters.go 的 logCond* 一一对应：
-     source / status / key / q          原有四项
-     from / to                          接收时间范围（datetime-local）
-     code                               状态码（429 / 500-599 / 5xx）
-     error_source                       错误来源（upstream/platform/network）
-     proto                              协议（入站或出站任一命中）
-     stream                             是否流式
-     attempt_min                        尝试次数下限
-     diag                               诊断类（裁剪 / 身份改写 / 重试）
-   ============================================================ */
+/* 请求日志筛选表单：生成 HTML / 读表单 / 转查询串（三件事一个文件）。
+   字段与后端 admin-logs-filters.go 的 logCond* 一一对应，改一处必须同步两处。 */
 'use strict';
 
 const LogsFilterForm = (() => {
 
-  /** 下拉选项：值与后端白名单逐字一致，改一处必须同步两处 */
+  /** 下拉选项：值与后端白名单逐字一致 */
   const ERROR_SOURCES = [
     ['', '全部'],
     ['upstream', '上游返回错误'],
@@ -33,13 +19,11 @@ const LogsFilterForm = (() => {
     ['any', '任一诊断异常（含重试）'],
   ];
 
-  // 转义直接用 common.js 的 App.esc（2026-12-07 重复代码自查：原包装只是
-  // 把 null/undefined 折成空串，App.esc 本身就是这个语义）
   const esc = App.esc;
 
-  /** 一个筛选字段的外壳：标签 + 控件，统一宽度与对齐 */
+  /** 一个筛选字段的外壳：标签 + 控件 */
   function field(label, inner, minW) {
-    return '<div style="min-width:' + (minW || 130) + 'px;"><label>' + esc(label) + '</label>' + inner + '</div>';
+    return '<div class="lf-item" style="min-width:' + (minW || 130) + 'px;"><label>' + esc(label) + '</label>' + inner + '</div>';
   }
 
   function selectHtml(name, opts, cur) {
@@ -48,12 +32,7 @@ const LogsFilterForm = (() => {
     ).join('') + '</select>';
   }
 
-  /**
-   * 生成整个筛选表单
-   * @param {object} d 后端返回（sources / keys）
-   * @param {object} f 当前筛选状态
-   * @returns {string} HTML
-   */
+  /** 生成整个筛选表单 */
   function html(d, f) {
     const srcOpts = [['0', '全部']].concat((d.sources || []).map(s => [String(s.id), s.name]));
     const keyOpts = [['0', '全部']].concat((d.keys || []).map(k => [String(k.id), k.name]));
@@ -61,27 +40,27 @@ const LogsFilterForm = (() => {
     return `
       <form id="log-filter" class="log-filter">
         <div class="log-filter-row">
+          ${field('关键词', '<input type="text" name="q" id="f-q" value="' + esc(f.q || '') + '" placeholder="模型 / 源名 / 协议，如 trae">', 240)}
           ${field('API源', selectHtml('source', srcOpts, f.source || 0), 150)}
-          ${field('状态', selectHtml('status', statusOpts, f.status === undefined ? -1 : f.status), 110)}
           ${field('密钥', selectHtml('key', keyOpts, f.key || 0), 140)}
-          ${field('模型包含', '<input type="text" name="q" id="f-q" value="' + esc(f.q || '') + '" placeholder="模糊匹配">', 130)}
-          ${field('状态码', '<input type="text" name="code" id="f-code" value="' + esc(f.code || '') + '" placeholder="429 / 500-599 / 5xx">', 160)}
+          ${field('状态', selectHtml('status', statusOpts, f.status === undefined ? -1 : f.status), 110)}
         </div>
         <div class="log-filter-row">
           ${field('接收时间起', '<input type="datetime-local" name="from" id="f-from" value="' + esc(f.from || '') + '">', 175)}
           ${field('接收时间止', '<input type="datetime-local" name="to" id="f-to" value="' + esc(f.to || '') + '">', 175)}
+          ${field('状态码', '<input type="text" name="code" id="f-code" value="' + esc(f.code || '') + '" placeholder="429 / 5xx">', 130)}
           ${field('错误来源', selectHtml('error_source', ERROR_SOURCES, f.error_source || ''), 140)}
-          ${field('协议（入/出站）', selectHtml('proto', PROTOCOLS.map(p => [p, p || '全部']), f.proto || ''), 140)}
-          ${field('是否流式', selectHtml('stream', [['', '全部'], ['1', '流式'], ['0', '非流式']], f.stream === undefined ? '' : f.stream), 110)}
         </div>
         <div class="log-filter-row">
+          ${field('协议（入/出站）', selectHtml('proto', PROTOCOLS.map(p => [p, p || '全部']), f.proto || ''), 140)}
+          ${field('是否流式', selectHtml('stream', [['', '全部'], ['1', '流式'], ['0', '非流式']], f.stream === undefined ? '' : f.stream), 110)}
           ${field('尝试次数≥', '<input type="number" name="attempt_min" id="f-attempt_min" min="1" max="99" value="' + esc(f.attempt_min || '') + '" placeholder="如 2 看重试">', 130)}
-          ${field('质量诊断', selectHtml('diag', DIAGS, f.diag || ''), 170)}
-          <div style="display:flex;gap:8px;align-items:flex-end;margin-left:auto;">
-            <button class="btn" type="submit">筛选</button>
-            <button class="btn ghost" type="button" id="f-reset">重置</button>
-            <button class="btn ghost" type="button" id="btn-purge">清理日志</button>
-          </div>
+          ${field('质量诊断', selectHtml('diag', DIAGS, f.diag || ''), 160)}
+        </div>
+        <div class="log-filter-actions">
+          <button class="btn" type="submit">筛选</button>
+          <button class="btn ghost" type="button" id="f-reset">重置</button>
+          <button class="btn ghost" type="button" id="btn-purge">清理日志</button>
         </div>
       </form>`;
   }
@@ -122,7 +101,6 @@ const LogsFilterForm = (() => {
     Object.keys(f).forEach(k => {
       const v = f[k];
       if (v === undefined || v === null || v === '') return;
-      // from/to 里的 ':' 与 '+' 必须编码；其余值同样统一编码，避免 & # 截断
       parts.push(k + '=' + encodeURIComponent(v));
     });
     return parts;

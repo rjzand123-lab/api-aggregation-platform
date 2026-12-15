@@ -8,6 +8,33 @@ import (
 	"time"
 )
 
+// logGroupBySession 按会话指纹聚合；空指纹（历史数据/探测请求）每条单独成组，
+// 合并成一行会把上千条无关请求压成巨型组。
+func logGroupBySession(list []map[string]any) []map[string]any {
+	groups := []map[string]any{}
+	// byKey 只登记「有指纹」的组：同段对话的后续请求追加到已存在的组里。
+	// 空指纹不登记，因此每条都走下面的新建分支，天然单条成组。
+	byKey := map[string]map[string]any{}
+	for _, it := range list {
+		fp := strOf(it, "session_fp")
+		if fp != "" {
+			if g, ok := byKey[fp]; ok {
+				g["items"] = append(g["items"].([]map[string]any), it)
+				continue
+			}
+		}
+		g := map[string]any{
+			"session_fp": fp,
+			"items":      []map[string]any{it},
+		}
+		if fp != "" {
+			byKey[fp] = g
+		}
+		groups = append(groups, g)
+	}
+	return groups
+}
+
 // logGroupByWindow 按「日期 + 窗口序号」把明细聚合成 groups
 //
 // winSize 为 0 时每行单独一组（group=none）。

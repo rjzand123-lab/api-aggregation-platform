@@ -1,18 +1,4 @@
-/* ============================================================
-   API聚合网站 · 请求载荷「对话视图」编排
-   ------------------------------------------------------------
-   把 LogPayloadRounds 的解析结果画成可读界面：
-     · 系统提示词  顶部独立折叠块（默认收起，通常很长）
-     · 对话轮次    每轮一个折叠块（默认只展开最新一轮，标题带提问首行）
-     · 工具调用    交给 LogPayloadHeavy 懒渲染
-     · 其它参数    交给 LogPayloadHeavy 懒渲染
-
-   依赖：
-     LogPayloadRounds   解析（纯函数）
-     LogPayloadViewCore 共用样式/转义
-     LogPayloadHeavy    重内容懒渲染
-     App.esc            转义
-   ============================================================ */
+/* 请求载荷「对话视图」编排：系统提示词 / 轮次 / 工具 / 其它参数四块。 */
 'use strict';
 
 const LogPayloadView = (() => {
@@ -20,15 +6,20 @@ const LogPayloadView = (() => {
   const core = () => LogPayloadViewCore;
   const esc = s => core().esc(s);
 
-  /** 系统提示词：默认折叠（通常很长，展开会挤掉对话） */
+  /**
+   * 系统提示词：折叠 + **懒渲染**（展开时才把正文写进 DOM）
+   *
+   * 实测一段真实载荷的系统提示词就有 11 万字符（占整页 7 成），只折叠
+   * 不懒渲染仍然要把它塞进 DOM——<details> 收起只是不显示，排版代价照付。
+   * 正文改为展开时由 attach 用 textContent 写入，与工具块同一策略。
+   */
   function systemBlock(system) {
     if (!system || system.length === 0) return '';
     const joined = system.map(s => s.text).join('\n\n---\n\n');
-    return `<details style="${core().CARD}">
+    return `<details data-lp-system="1" style="${core().CARD}">
       <summary style="cursor:pointer;font-weight:600;">
         系统提示词（${system.length} 条，${esc(core().sizeOf(joined))}）— 点击展开
       </summary>
-      ${system.map(s => `<pre style="${core().PRE}">${esc(s.text || '（空）')}</pre>`).join('')}
     </details>`;
   }
 
@@ -40,11 +31,29 @@ const LogPayloadView = (() => {
   }
 
   /**
+   * 框架注入的上下文（<system-reminder> 等）：与「用户」分开放
+   *
+   * 这些内容是客户端自动塞进去的，不是用户打的字。混进轮次会让人
+   * 误以为「用户说了这些」，排查时找不到真正的提问。
+   */
+  function injectionsBlock(injections) {
+    if (!injections || injections.length === 0) return '';
+    // 只给摘要行，正文在展开时由 bindInjections 懒写入（单段可达上万字符）
+    const rows = injections.map((o, i) => `<details data-lp-inj="${i}" style="margin:6px 0;border:1px solid var(--line,#333);border-radius:6px;padding:6px 10px;">
+      <summary style="cursor:pointer;font-size:var(--fs-1, 11px);">#${o.index + 1} — ${esc(core().sizeOf(o.text))}</summary>
+    </details>`);
+    return `<details style="${core().CARD}">
+      <summary style="cursor:pointer;font-weight:600;">
+        自动注入的上下文（${injections.length} 条）— 非用户输入，点击展开
+      </summary>
+      ${rows.join('')}
+    </details>`;
+  }
+
+  /**
    * 对话轮次：每轮一个可折叠块，用户在上、助手在下
    *
-   * 默认只展开**最新一轮**，其余收起：长对话（实测 776 条消息）里
-   * 全展开会把最新问题推到几屏之外，排查时反而要先滚动。折叠块标题
-   * 带轮号 + 用户提问首行，收起状态也能一眼扫到每轮问了什么。
+   * 默认只展开最新一轮：长对话里全展开会把最新问题推到几屏之外。
    */
   function roundsBlock(rounds) {
     if (!rounds || rounds.length === 0) return '';
@@ -55,16 +64,12 @@ const LogPayloadView = (() => {
       if (r.assistant && r.assistant.length) {
         r.assistant.forEach(a => parts.push(core().msgBlock('assistant', a.text)));
       } else {
-        // 这轮助手没有「文字」回复，但很可能发了工具调用（那属于机器交互，
-        // 统一收在下面的工具区块里）。不解释清楚会让人以为回复丢了。
         parts.push(`<div style="font-size:var(--fs-1, 11px);opacity:.6;margin:4px 0 8px;">
           （本轮助手没有文字回复，可能只发起了工具调用——见下方「工具调用 / 结果」）</div>`);
       }
       const head = r.user ? (preview(r.user.text, 48) || '（空提问）') : '（无用户消息）';
       const stat = '用户 ' + (r.user ? core().sizeOf(r.user.text) : '0 字')
         + ' · 助手 ' + r.assistant.length + ' 段';
-      // 折叠块本身不套卡片边框（内部每条消息已是卡片，双层边框很脏），
-      // 用一条左侧竖线表示「这几条属于同一轮」。
       return `<details data-lp-round="${r.no}"${r.no === last ? ' open' : ''}
         style="margin:8px 0;border-left:2px solid var(--line,#333);padding-left:8px;">
         <summary style="cursor:pointer;font-size:var(--fs-1, 11px);line-height:1.6;">
@@ -113,13 +118,15 @@ const LogPayloadView = (() => {
       </div>`;
     }
     const heavy = typeof LogPayloadHeavy !== 'undefined' ? LogPayloadHeavy : null;
+    const userCount = (parsed.rounds || []).filter(r => r.user).length;
     return [
       `<p style="font-size:var(--fs-1, 11px);opacity:.7;margin:0 0 6px;">
-        共 ${parsed.total} 条消息：系统 ${parsed.system.length} · 对话 ${parsed.rounds.length} 轮 ·
-        工具 ${parsed.tools.length} · 其它 ${parsed.others.length}
+        共 ${parsed.total} 条消息：系统 ${parsed.system.length} · 用户输入 ${userCount} 轮 ·
+        自动注入 ${(parsed.injections || []).length} · 工具 ${parsed.tools.length} · 其它 ${parsed.others.length}
       </p>`,
       systemBlock(parsed.system),
       roundsBlock(parsed.rounds),
+      injectionsBlock(parsed.injections),
       heavy ? heavy.toolsBlock(parsed.tools) : '',
       othersBlock(parsed.others),
       heavy ? heavy.metaBlock(parsed.meta) : '',
@@ -136,10 +143,44 @@ const LogPayloadView = (() => {
     }));
   }
 
-  /** 挂载交互：轮次折叠按钮 + 重内容懒渲染（委托给 LogPayloadHeavy） */
+  /** 系统提示词懒渲染：展开时才写入正文（避免 11 万字符常驻 DOM） */
+  function bindSystem(root, parsed) {
+    const box = root.querySelector('[data-lp-system]');
+    if (!box || !parsed || !parsed.system) return;
+    box.addEventListener('toggle', () => {
+      if (!box.open || box.dataset.lpFilled === '1') return;
+      const joined = parsed.system.map(s => s.text || '（空）').join('\n\n---\n\n');
+      const pre = document.createElement('pre');
+      pre.style.cssText = core().PRE;
+      pre.textContent = joined;
+      box.appendChild(pre);
+      box.dataset.lpFilled = '1';
+    });
+  }
+
+  /** 注入内容懒渲染：展开时才写正文 */
+  function bindInjections(root, parsed) {
+    const inj = (parsed && parsed.injections) || [];
+    root.querySelectorAll('[data-lp-inj]').forEach(el => {
+      el.addEventListener('toggle', () => {
+        if (!el.open || el.dataset.lpFilled === '1') return;
+        const o = inj[Number(el.dataset.lpInj)];
+        if (!o) return;
+        const pre = document.createElement('pre');
+        pre.style.cssText = core().PRE;
+        pre.textContent = o.text || '（空）';
+        el.appendChild(pre);
+        el.dataset.lpFilled = '1';
+      });
+    });
+  }
+
+  /** 挂载交互：轮次折叠 + 系统提示词/注入内容懒渲染 + 重内容懒渲染 */
   function attach(root, parsed) {
     if (!root) return;
     bindRoundToggles(root);
+    bindSystem(root, parsed);
+    bindInjections(root, parsed);
     if (typeof LogPayloadHeavy === 'undefined') return;
     LogPayloadHeavy.attach(root, parsed);
   }

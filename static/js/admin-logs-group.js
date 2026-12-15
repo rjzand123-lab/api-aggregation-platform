@@ -14,6 +14,17 @@
    * 判据与逐条视图完全一致（has_payload 由后端按「有 payload_path 或库里有正文」
    * 计算），两处不会出现「逐条能看、合并不能看」的分叉。
    */
+  /** 错误列：默认收起、固定高度，与逐条视图同一形态（窄屏/手机上不被撑高） */
+  function errCell(i, T) {
+    const err = String(i.error_message || '');
+    if (err === '') return '<td class="muted">—</td>';
+    const head = err.split('\n')[0].slice(0, 80);
+    return '<td style="max-width:420px;">'
+      + '<details class="log-err"><summary title="点击展开完整报错">'
+      + T(head) + (err.length > head.length ? '…' : '')
+      + '</summary><pre class="log-err-body">' + T(err) + '</pre></details></td>';
+  }
+
   function payloadCell(i, T) {
     const has = +i.has_payload === 1 || (i.request_body && i.request_body !== '');
     return has
@@ -65,7 +76,7 @@
                 <td title="上游耗时 ${+i.response_ms}ms｜首字 ${+i.ttft_ms >= 0 ? (+i.ttft_ms + 'ms') : '非流式/未捕获'}">${+i.response_ms}ms${+i.ttft_ms >= 0 ? ` <span class="muted">(首字 ${+i.ttft_ms}ms)</span>` : ''}</td>
                 <td class="mono">${tokCell(i)}</td>
                 ${window.LogsDiag ? window.LogsDiag.cell(i, T) : '<td class="muted">—</td>'}
-                <td class="muted" style="max-width:420px;white-space:pre-wrap;word-break:break-word;line-height:1.55;" title="${T(i.error_message)}">${T(i.error_message)}</td>
+                ${errCell(i, T)}
                 <td>${payloadCell(i, T)}</td>
               </tr>`).join('')}
           </table>
