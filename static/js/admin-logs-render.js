@@ -55,6 +55,18 @@
       + '</summary><pre class="log-err-body">' + T(err) + '</pre></details></td>';
   }
 
+  /**
+   * 会话 ID 单元格：列表上直接可见（不再只藏在折叠分组的标题里）。
+   *
+   * 空值明确写「无」，不显示空白——否则会被当成「字段没渲染」。
+   */
+  function sessCell(i, T) {
+    const fp = String(i.session_fp || '');
+    if (fp === '') return '<span class="muted" title="升级前的老记录或探测请求，当时没有落会话标识">无</span>';
+    return '<a href="#" class="sess-link" data-sess-only="' + T(fp) + '" title="会话 ' + T(fp) + '（消息 ' + (+i.session_msg_count || 0) + ' 条）— 点击只看这段对话">'
+      + T(fp.slice(0, 8)) + '</a>';
+  }
+
   function renderExpanded(tbody, groups, T, tokCell) {
     tbody.innerHTML = groups.map(g => {
       const i = g.items[0];
@@ -67,7 +79,9 @@
         <td>${T(i.source_name || '-')}</td>
         <td>${T(i.source_key_note || '-')}</td>
         ${ipCell(i, T)}
+        <td class="mono">${sessCell(i, T)}</td>
         <td class="mono">${T(i.model)}</td>
+        ${window.LogsParams ? window.LogsParams.cell(i, T) : '<td class="muted">—</td>'}
         <td>${+i.stream ? '✓' : '—'}</td>
         <td>${+i.status ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>'}</td>
         <td>${+i.status_code}</td>
@@ -83,6 +97,13 @@
       // 它是另一个文件里的函数，本文件不持有它（加载顺序无关，点击时才取）。
       btn.addEventListener('click', () => window.LogsRender.openPayload(+btn.dataset.logId, btn));
     });
+    // 会话 ID 链接：锁定到该会话（与折叠分组里的「只看」同一个 URL 参数）
+    tbody.querySelectorAll('[data-sess-only]').forEach(a => a.addEventListener('click', ev => {
+      ev.preventDefault();
+      const url = new URL(location.href);
+      url.searchParams.set('session', a.dataset.sessOnly);
+      location.href = url.toString();
+    }));
   }
 
   // 只挂 renderExpanded：openPayload 已随载荷弹窗迁到 admin-logs-payload-modal.js，

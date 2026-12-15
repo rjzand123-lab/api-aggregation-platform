@@ -20,22 +20,9 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 		return nil, fmt.Errorf("缺少模型名")
 	}
 
-	// 上下文预算：超出上游窗口会把整条请求打成 4026「上下文超限」
-	//
-	// 2026-11-30 修复：这是**第二处**会删用户历史的入口（第一处是
-	// contexttrim_calc.go 的 ctxTrimToBudget）。原先它只按源的
-	// context_budget_chars 无条件裁剪，而该列默认值 18000 字符
-	// （约 1 万 token）——比窗口预算激进得多，且完全绕过「接受降智」开关。
-	//
-	// 现在与主链路同一口径：只有该密钥明确接受裁剪时才裁。
-	// 未接受时传 0（TraeTrimMessages 对 budgetChars<=0 直接原样返回）。
-	// 密钥由主链路通过 body 的私有键注入（见 CtxTrimAllowedFor），不进上游 payload。
-	budgetChars := 0
-	if a.CtxTrimAllowedFor(body) {
-		budgetChars = intOf(src, "context_budget_chars")
-	}
+	// 上下文：这里不再裁剪。真超限由上游报 4026，failover 当场裁一次重试
+	// （2026-12-15，见 ctxtrim_retry.go）；提前按字符预算猜没有任何依据。
 	msgs, _ := body["messages"].([]any)
-	msgs = TraeTrimMessages(msgs, budgetChars)
 
 	appVersion := intOf(cred, "appVersionCode")
 	if appVersion == 0 {

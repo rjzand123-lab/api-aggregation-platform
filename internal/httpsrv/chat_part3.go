@@ -132,15 +132,15 @@ func (s *Server) anthropicPrepare(w http.ResponseWriter, chatBody map[string]any
 		return nil, false
 	}
 
-	// 输出上限封顶 + 上下文预算：顺序与 chat 端点一致（见 chat_prepare.go），
-	// 预算计算会用 max_tokens 预留输出空间，须先封顶。bag 只属 chat 路径故丢弃来源标记。
+	// 输出上限封顶（顺序与 chat 端点一致：预算要用 max_tokens 预留输出）。
+	// 上下文不再提前裁剪/拒绝，统一走 CtxApply（2026-12-15 移除估算裁剪）。
 	s.App.ClampMaxOutput(upBody, src, model)
-	budgeted, _, _, ctxReject := s.applyContextBudget(upBody, src, model, c)
-	if ctxReject != "" {
-		anthropicAPIError(w, 400, ctxReject, "context_budget_exceeded")
+	res := s.App.CtxApply(upBody, src, model, c.Key)
+	if res.Reject != "" {
+		anthropicAPIError(w, 400, res.Reject, "context_budget_exceeded")
 		return nil, false
 	}
-	return budgeted, true
+	return res.Body, true
 }
 
 // handleAnthropicMessages /v1/messages（Anthropic 客户端协议）

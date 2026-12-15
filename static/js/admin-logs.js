@@ -31,7 +31,7 @@
 
   /** 各分组方式的表头（三种结构差异大，写成表驱动，避免三元嵌套越滚越深） */
   const LOG_COLS = {
-    none: '<tr><th>接收时间</th><th>返回时间</th><th>客户端</th><th>源</th><th>密钥备注</th><th title="最终认定的客户端 IP；下方小字是直连来源，出现「可疑」表示客户端自己带了转发头">请求 IP</th><th>模型</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>输入 / 输出 / 缓存</th><th title="质量诊断：上游真实模型、是否裁剪、尝试次数、结束原因、响应状态、协议校验">诊断</th><th>错误</th><th>操作</th></tr>',
+    none: '<tr><th>接收时间</th><th>返回时间</th><th>客户端</th><th>源</th><th>密钥备注</th><th title="最终认定的客户端 IP；下方小字是直连来源，出现「可疑」表示客户端自己带了转发头">请求 IP</th><th>会话 ID</th><th>模型</th><th title="本次请求实际发往上游的参数摘要（思考 / 最大输出 / 工具等），无需开启请求落盘">参数</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>输入 / 输出 / 缓存</th><th title="质量诊断：上游真实模型、是否裁剪、尝试次数、结束原因、响应状态、协议校验">诊断</th><th>错误</th><th>操作</th></tr>',
     session: '<tr><th>会话（绘画 ID）</th><th>请求数</th><th>时间范围</th><th>模型 / 源</th><th>结果</th><th>操作</th></tr>',
     merged: '<tr><th>时间段</th><th>耗时</th><th>Token</th></tr>',
   };
@@ -88,7 +88,7 @@
       </div>`;
     const tbody = document.getElementById('log-rows');
     const groups = d.groups || [];
-    const cols = d.group === 'none' ? 15 : d.group === 'session' ? 6 : 3;
+    const cols = d.group === 'none' ? 17 : d.group === 'session' ? 6 : 3;
     if (!groups.length) {
       tbody.innerHTML = '<tr><td colspan="' + cols + '" class="empty">没有符合条件的记录</td></tr>';
     } else if (!window.LogsRender) {

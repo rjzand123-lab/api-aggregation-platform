@@ -226,6 +226,22 @@
   .log-err-body { max-height: 180px; }
 }
 
+/* ---------- 后台日志：参数摘要标签 ----------
+   参数档案是一串 think:1,maxtok:50000,tools:keep，直接铺在单元格里读不动。
+   拆成「浅色键名 + 深色值」的小标签，扫一眼就能看出这次请求的参数形态。 */
+.param-cell { max-width: 260px; line-height: 1.9; }
+.param-tag {
+  display: inline-flex; align-items: baseline; gap: 3px;
+  margin: 0 4px 2px 0; padding: 1px 6px; border-radius: 4px;
+  background: var(--bg-2, #0f151d); border: 1px solid var(--line-soft, var(--line));
+  font-size: var(--fs-1, 11px); white-space: nowrap;
+}
+.param-k { color: var(--ink-faint, #7d8794); }
+.param-v { color: var(--ink, inherit); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 会话 ID 链接：等宽显示，避免 l/1、O/0 看混 */
+.sess-link { font-family: var(--mono, ui-monospace, monospace); letter-spacing: .02em; }
+
 /* ---------- 后台日志：会话折叠 ---------- */
 .log-sess > td { vertical-align: top; }
 
