@@ -160,7 +160,7 @@ const SourceModalResourceForm = (() => {
               <p class="fld-hint">优先级：单个模型 &gt; 这条上游 &gt; 系统设置。这里只管「预算怎么算」，
                 超限是拒绝还是裁剪仍只看系统设置的「接受降智」。</p>
             </div>
-            <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
+            <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，留空 = 自动</span></label>
               <!-- step="any" 而不是 step="1000"（2026-11-25 修复「无法保存」）：
                    step=1000 时填 500、12345 这类非千位倍数的值，浏览器原生校验
                    会判定 stepMismatch 并**静默阻止整个表单提交**，提示还是英文的
@@ -168,7 +168,7 @@ const SourceModalResourceForm = (() => {
                    预算本来就是任意字符数，没有「必须整千」的语义，
                    因此放开 step，由后端做范围钳制。 -->
               <input type="number" name="context_budget_chars" min="0" max="2000000" step="any" value="${App.esc(v(src?.context_budget_chars))}" placeholder=" ">
-              <p class="fld-hint">留空 = 不裁剪；填任意字符数即可</p>
+              <p class="fld-hint">留空 = 自动学习真实上限；填数字 = 手动指定（优先）</p>
             </div>
             <div class="fld"><label>会话粘性 <span class="fld-tip">同一对话固定用同一密钥</span></label>
               <select name="session_affinity">

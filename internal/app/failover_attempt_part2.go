@@ -5,21 +5,11 @@ import (
 	"context"
 )
 
-// sendAndRepair 发出请求，并在收到 400 时按两级策略自动修复重试
-//
-// 三步顺序不能变：
-//  1. 发请求（带「该源已知不认的字段」预剥离，省掉一次必然失败的往返）
-//  2. 若上游明确拒绝「关闭思考」→ 记住该源没这能力，后续请求准备阶段就拒
-//  3. 若上游点名了正确思考形态 / 像是参数问题 → 转换或逐级剥离后重试
+// sendAndRepair 发请求，并在 400 时按固定顺序修复重试（预剥离 → 思考形态 → 降级）。
 func (a *App) sendAndRepair(ctx context.Context, src, sk map[string]any, keyPlain string,
 	body map[string]any, stream bool, clientModel string) *AttemptResult {
 
-	// 若该源此前已探测出「不认某些非标准字段」，这里预先剥离再发，
-	// 避免每个请求都先撞一次 400 才降级（省掉一次必然失败的往返）。
-	// 没有记录时返回 nil，body 原样使用——支持这些字段的源不受影响。
-	// 思考兼容策略必须在**第一次发送之前**取出来：BuildRequest 会把私有键
-	// 从 body 里删掉（防泄漏），之后再也读不到了。取晚一步的后果是
-	// 「原样透传」模式的密钥在 400 重试时被悄悄换算成别的档位。
+	// 已知不认的字段预先剥离；思考兼容策略必须在首次发送前取出（BuildRequest 会删私有键）。
 	thinkPolicy := ThinkPolicyFor(body)
 
 	sendBody := body
@@ -48,5 +38,8 @@ func (a *App) sendAndRepair(ctx context.Context, src, sk map[string]any, keyPlai
 	at = a.retryWithConvertedEffort(ctx, src, sk, keyPlain, body, at, stream, thinkPolicy)
 
 	// 上游 400 且错误像参数问题：逐级降级重试
-	return a.retryWithDegradedBody(ctx, src, sk, keyPlain, body, at, stream)
+	at = a.retryWithDegradedBody(ctx, src, sk, keyPlain, body, at, stream)
+
+	// 上游说上下文太长：裁掉最旧历史后重试一次（方案 B，2026-12-15）
+	return a.ctxOverflowTrimRetry(ctx, src, sk, keyPlain, body, at, stream)
 }

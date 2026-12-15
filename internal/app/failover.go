@@ -1,14 +1,5 @@
-// 故障切换与重试：源内密钥随机化、同源换模型、多备源遍历、429 挂起重试、源级冷却回写。
-// 豁免：214 行（200 目标线之上，240 死线之下）。原因：本文件只剩重试常量（SourceKeyMaxFail / 429 等待预算等）、bindCtx 结构体与 RateLimitCodes 判定，是故障切换策略的「参数与类型定义处」；行为实现已在 failover_part2~5 / failover_attempt / failover_keys。
-// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
-//
-// 严格对齐 PHP common/proxy-retry.php + common/proxy-failover.php。
-// 这是数据面最核心的一段，每条策略都有明确的线上依据：
-//   - 密钥随机起始：避免总是先打第一个 Key 导致它先被限流
-//   - 有备源可切时完全不等待：否则白等十几秒，用户体感就是没反应
-//   - 上限 55s < 外层 60s：超过仍 429 就快速失败，让客户端拿 Retry-After 自行退避
-//   - 连续 2 个 key 无 HTTP 响应就跳出本源：避免 5 个 key × 60s 干等
-//   - 流式只在「已输出内容」时短路：避免客户端收到两段回复
+// 故障切换与重试：重试常量、bindCtx 与 RateLimitCodes 判定（行为实现见 failover_part2~5）。
+// 策略：密钥随机起始防限流；有备源可切时不等待；429 上限 55s 让客户端退避。
 package app
 
 import (
@@ -34,13 +25,7 @@ const (
 	defaultFailoverMaxSources = 3
 )
 
-// bindCtx 会话绑定与密钥独占的上下文
-//
-// 单独打包成一个结构体而不是往每个函数再加两三个参数：
-// trySource → tryBackups → trySource → trySourceKeys 是四层调用链，
-// 逐个加参数会让签名迅速膨胀，且新增一项配置就要改四处。
-//
-// 零值 = 两个功能都关闭（行为与改造前完全一致），因此旧调用方无需感知。
+// bindCtx 会话绑定与密钥独占的上下文（零值 = 两个功能都关闭，旧调用方无需感知）。
 type bindCtx struct {
 	// ClientKeyID 客户端密钥 id（会话绑定的隔离维度）
 	ClientKeyID int
@@ -88,6 +73,8 @@ type AttemptResult struct {
 	Error      string
 	RetryAfter int
 	NoContent  bool
+	// TrimmedForOverflow 本次是「上游报超限 → 裁掉最旧历史 → 重试成功」的结果
+	TrimmedForOverflow bool
 	// 流式响应体（OK 且 stream 时非 nil）
 	StreamBody io.ReadCloser
 	Duration   time.Duration
@@ -101,36 +88,13 @@ type AttemptResult struct {
 	// 只在失败路径使用，成功路径由 FailoverResult.SourceKey 承载。
 	LastKey map[string]any
 
-	// LastSource 最后真正失败的那个源。
-	//
-	// 为什么必须单独记（2026-11-23 修复）：failover 会先试初始源、再依次试备源，
-	// 而落日志时用的是 FailoverResult.Source（初始选源）。于是「初始源 A、实际
-	// 失败在备源 B」的场景里，request_logs.source_id 记成 A、错误消息里却写着 B：
-	//
-	//	source_id = 74（超算中心）  错误消息 = 源「moss」#77 ...
-	//
-	// 后果是 A 被反复记失败并进入冷却，B 的 fail_count 始终为 0——真正坏的源
-	// 没被标记，无辜的源被砍掉，可用容量凭空减少。排查时也完全对不上号。
+	// LastSource 最后真正失败的那个源：日志与冷却按它记账，避免记成初始选源。
 	LastSource map[string]any
 
 	// Payload 实际发往上游的请求体（仅失败时保留，供 payload_log 落盘排查）。
-	//
-	// 为什么需要：上游 400 只说一句 invalid_request，不告诉你是哪个字段；
-	// 而没有原始请求体就无法逐字段比对「我们能发什么 / 上游不认什么」。
-	// 之前日志里 Body 恒为 nil（见 chat.go 的 Body: nil），导致这类问题只能靠猜。
-	// 只在失败时赋值：成功请求体通常是几十上百 KB，没必要常驻内存。
 	Payload []byte
 
-	// ClientMessage 可以安全返回给 API 调用方的错误消息（脱敏后）。
-	//
-	// 为什么要把「内部诊断」和「对外文案」分开：
-	// FailoverResult 的 Error 是给管理员排查用的，里面刻意写了源名、源 id、
-	// 密钥 id 与备注、以及**实际发给上游的真实模型名**（如 nex-n2.6-2026-11-05）。
-	// 这些一旦原样返回给终端用户，等于把后端的渠道结构、真实模型、密钥编号
-	// 全部泄出去——而用户那边看到的本该是自己请求的别名（如 deepseek-flash）。
-	//
-	// 所以：Error 只落日志；客户端拿 ClientMessage。为空时由上层回落为
-	// 一条通用文案（宁可少说，不可多说）。
+	// ClientMessage 可安全返回给 API 调用方的错误消息（脱敏）；Error 只落日志。
 	ClientMessage string
 
 	// 三段耗时绝对时间点（落 request_logs 的 recv_at/sent_at/resp_at）。

@@ -54,11 +54,9 @@ const SourceModalRelayEntryFrag3 = (() => {
                      「只算预算、不管超限处置」是原理，收进 ⓘ -->
                 <details class="fld-note"><summary>优先级：单个模型 &gt; 这条渠道 &gt; 系统设置</summary><div>这里只决定「预算怎么算」。超限时是拒绝还是裁剪，仍只看系统设置里的「接受降智」。</div></details>
               </div>
-              <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，0 = 不裁剪</span></label>
-                <!-- step="any"：step=1000 时非千位倍数会被原生校验静默拦下，
-                     整个表单无法提交（2026-11-25 修复，与普通源弹窗同步） -->
+              <div class="fld"><label>上下文预算 <span class="fld-tip">字符数，留空 = 自动</span></label>
                 <input type="number" name="context_budget_chars" min="0" max="2000000" step="any" value="${App.esc(v(src?.context_budget_chars))}" placeholder=" ">
-                <details class="fld-note"><summary>留空 = 不裁剪</summary><div>发往上游前把消息裁到该字符数以内。Trae 实测约 2.3 万字符可过、2.5 万起报 4026，建议填 18000。</div></details>
+                <details class="fld-note"><summary>留空 = 自动学习</summary><div>请求不再提前裁剪，只有上游报「上下文超限」时才裁掉最旧历史重试一次。填了数字就按它裁（手动优先）；留空则用系统学到的真实上限。</div></details>
               </div>
             </div>
           </div>

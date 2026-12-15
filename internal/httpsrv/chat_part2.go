@@ -172,6 +172,14 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		SessionFP:       res.SessionFP,
 		SessionMsgCount: res.SessionMsgCount,
 	}
+	// 上下文容量自动学习：成功就记下「这次发了多少字符、上游接住了」。
+	// 按源内真实模型名记账（与预算/裁剪同一口径），写库放后台不阻塞响应。
+	if success && res.Source != nil && q.PromptCharsSent > 0 {
+		srcID := intOfAny(res.Source, "id")
+		capModel := app.SourceRequestModelName(res.Source, model)
+		chars := q.PromptCharsSent
+		go s.App.CtxCapRecordOK(srcID, capModel, chars)
+	}
 	if success && res.Client != nil {
 		// 扣费（在日志之后，需要 request_logs.id 关联）
 		// 模块 F：计费按源内真实模型名（别名只对外展示），真名无费率时回落别名费率。

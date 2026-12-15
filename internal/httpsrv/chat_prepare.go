@@ -44,12 +44,11 @@ func (s *Server) chatPrepare(w http.ResponseWriter, r *http.Request, body map[st
 	// 裁剪前字符数：裁剪后只剩发出去的部分，日志里要能同时看到「裁前 → 裁后」
 	promptChars := sentChars(upBody)
 
-	// 上下文预算（模块 A）
+	// 上下文：只保留付费闸门（本站自己设的输入上限），不再按估算提前裁剪。
+	// 请求原样发出去，真撞上游超限时由 failover 当场裁一次重试（2026-12-15）。
 	var trimApplied bool
 	var trimmedCount int
-	var budgetOK bool
-	upBody, trimApplied, trimmedCount, budgetOK = s.chatApplyContextBudget(w, upBody, src, model, c)
-	if !budgetOK {
+	if !s.chatGateContext(w, upBody, c) {
 		return nil, nil, qualityMeta{}, false
 	}
 
@@ -129,37 +128,15 @@ func (s *Server) chatValidateRequest(w http.ResponseWriter, body map[string]any,
 	return true
 }
 
-// chatApplyContextBudget 上下文预算（超限处置只看 settings.context_trim_accept；system 超预算必 400）。
-func (s *Server) chatApplyContextBudget(w http.ResponseWriter, upBody map[string]any, src map[string]any, model string, c *app.Client) (map[string]any, bool, int, bool) {
-	out, trimmed, count, reject := s.applyContextBudget(upBody, src, model, c)
-	if reject != "" {
-		clientAPIError(w, reject, 400, "context_budget_exceeded")
-		return nil, false, 0, false
-	}
-	return out, trimmed, count, true
-}
-
-// applyContextBudget 上下文预算计算（chat 与 anthropic 共用；只返回拒绝文案，错误形状由调用方决定）。
-func (s *Server) applyContextBudget(upBody map[string]any, src map[string]any, model string, c *app.Client) (map[string]any, bool, int, string) {
-	var key map[string]any
-	if c != nil {
-		key = c.Key
-	}
-	// 付费闸门（2026-12-11）：免费 256K / 付费 500K（可调至 1M）。
-	// 放在 CtxApply 之前：它比模型窗口更严时先按它拒，这样免费用户
-	// 拿到的是「为什么被限、怎么解锁」，而不是一句上游的超限报错。
+// chatGateContext 本站自设的输入上限闸门（免费 256K / 付费 500K，可调至 1M）。
+//
+// 这是**付费档位**的限制，与模型真实窗口无关，故保留；模型窗口那条线已改为
+// 「撞到上游超限再裁」（见 ctxtrim_retry.go），不再按估算提前拒绝或裁剪。
+func (s *Server) chatGateContext(w http.ResponseWriter, upBody map[string]any, c *app.Client) bool {
 	gate := s.App.CtxGateForClient(c)
 	if rej := s.App.CtxGateReject(upBody, gate); rej != "" {
-		return nil, false, 0, rej
+		clientAPIError(w, rej, 400, "context_budget_exceeded")
+		return false
 	}
-	ctxRes := s.App.CtxApply(upBody, src, model, key)
-	if ctxRes.Reject != "" {
-		return nil, false, 0, ctxRes.Reject
-	}
-	// 把「本次是否允许裁剪」传下去：Trae 协议有自己的字符预算裁剪
-	// （api_sources.context_budget_chars，默认 18000 字符），它拿不到密钥，
-	// 只能靠这个私有键与主链路保持同一口径，否则会出现
-	// 「主链路不裁、Trae 照裁」的不一致。发上游前由 StripTrimCtx 剔除。
-	app.SetTrimCtx(ctxRes.Body, s.App.CtxTrimAllowed(key))
-	return ctxRes.Body, ctxRes.TrimApplied, ctxRes.TrimmedCount, ""
+	return true
 }
