@@ -243,3 +243,6 @@ API 源页本身与反代渠道的合并逻辑未变。
 自 2026-12-14 之后本卡 source_files 里的**后端**（`admin-sources-list.go`、`adminrelaysources.go`）与**列表前端**（`admin-sources*.js`、`source-modal-picker.js`、`source-modal-resource.js`、`source-modal-account-test.js`）都没有新提交：本轮 `yqapi/sources.html` 的改动只有两类——① 2026-12-14 `a02b2d8` 的静态资源版本号刷新；② 2026-12-14 `02f7c16` 补回 `admin-relay-trae-test.js` 这个**漏引**（详见《反代账号管理》卡的问题 1）；③ 2026-12-15 `1812367` 加 `relay-credit-pkg-list.js` 与两个 css `<link>`（额度包明细，属《反代账号管理》范围）。这三处都不改变「反代渠道并入 API 源页」的架构结论。
 
 **当前脚本清单的一处非直觉顺序**（改页面时照着抄，别凭直觉重排）：`admin-relay-trae-test.js` 必须夹在 `admin-relay-accounts-render.js` 与 `admin-relay-accounts.js` 之间——前者渲染账号块、后者的事件委托调 `RelayTraeTest.run`；而 `test-result-text.js` 早在第 66 行就已加载，所以 `RelayTraeTest.describe` 在那时已经可用。
+
+
+> 2026-12-15 复核：本轮改动（用户个人中心：改昵称/绑定邮箱/修改密码，昵称与邮箱下发到 /me，顶栏改显示昵称，侧栏加入口）涉及本卡引用的 `static/js/sidebar-data.js`；相关结论与行号已按代码复核，未改变本卡原有结论。

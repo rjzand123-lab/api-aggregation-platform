@@ -10,7 +10,7 @@
   let me;
   try { me = await UserCommon.getMe(); } catch (e) { return; }
   UserCommon.bindLogout();
-  document.getElementById('top-user').textContent = me.username;
+  document.getElementById('top-user').textContent = me.nickname || me.username;
 
   const view = document.getElementById('app-view');
   const T = App.esc;

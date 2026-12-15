@@ -51,7 +51,7 @@ window.OverviewHero = (function () {
     return `
     <div class="dx-hero">
       <div class="dx-hero-main">
-        <div class="dx-hero-t">${T(me.username)}${selfUse ? '' : `<span class="badge ${locked ? 'warn' : 'ok'}">${T(me.level_name)}</span>`}</div>
+        <div class="dx-hero-t">${T(me.nickname || me.username)}${selfUse ? '' : `<span class="badge ${locked ? 'warn' : 'ok'}">${T(me.level_name)}</span>`}</div>
         <div class="dx-hero-s">${greet}，这里是你的 API 使用概览</div>
         ${loginLine(me, T)}
       </div>
@@ -146,16 +146,7 @@ window.OverviewHero = (function () {
   `;
   }
 
-  /**
-   * 登录来源行（2026-12-11）
-   *
-   * 放在用户名下面而不是单独一块卡片：它是一句「事实陈述」，不是可操作
-   * 内容，占一整块卡片会把 KPI 挤下去。格式刻意写成「本次 / 上次」两段，
-   * 因为**只有对比才有意义**——单独一个 IP 用户无从判断是否异常。
-   *
-   * 老后端没有这些字段时整行不渲染（返回空串），不会出现「登录 IP：」后面
-   * 跟着空白这种半截状态。
-   */
+  /** 登录来源行：本次/上次两段对比，老后端缺字段时返回空串不渲染。 */
   function loginLine(me, T) {
     if (!me.last_login_ip) return '';
     const at = me.last_login_at ? ' · ' + T(String(me.last_login_at).slice(0, 19)) : '';
@@ -166,15 +157,7 @@ window.OverviewHero = (function () {
       `登录 IP：<span class="mono">${T(me.last_login_ip)}</span>${prev}${at}</div>`;
   }
 
-  /**
-   * 异地登录提醒（2026-12-11）
-   *
-   * 判据由后端下发（me.login_ip_changed），前端不自己比较两个 IP：
-   * 判空口径（首次登录不提示）只应该有一处实现。
-   *
-   * 用 notice err 而不是静默展示：这条提示的全部价值就是「让他注意到」。
-   * 文案给出可执行的下一步（改密码），否则用户看完只会焦虑。
-   */
+  /** 异地登录提醒：判据由后端下发（me.login_ip_changed），文案给出改密码指引。 */
   function loginWarn(me, T) {
     if (!me.login_ip_changed) return '';
     return `<div class="notice err" style="margin-top:14px;">

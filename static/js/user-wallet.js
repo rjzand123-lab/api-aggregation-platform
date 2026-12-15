@@ -6,17 +6,7 @@
    ============================================================ */
 'use strict';
 
-/* 共享工具由 user-wallet-ctx.js 先行挂载（必须在本文件之前加载）。
- *
- * 为什么不能在这里定义：wallet.html 里的 -checkin / -redeem 片段会在顶层
- * 立即解构 window.WalletCtx，它们必须能看到已定义的值。曾经 WalletCtx
- * 定义在本文件、片段却先加载，两个片段当场 TypeError → 签到卡片永远
- * 停在「加载中…」、卡密兑换整块消失（见 user-wallet-ctx.js 文件头）。
- *
- * logRow / partTag 已随流水行渲染迁到 user-wallet-log.js，由它挂到同一个
- * WalletCtx 上（同样须先于本文件加载）：本文件与 user-wallet-dialogs.js
- * 都从这里取，实现只有一份。
- */
+/* 共享工具由 user-wallet-ctx.js 先行挂载，本文件必须在它之后加载。 */
 const { T, money, typeName, apiErr, logRow } = window.WalletCtx;
 
 (async () => {
@@ -30,7 +20,7 @@ const { T, money, typeName, apiErr, logRow } = window.WalletCtx;
   }
   UserCommon.bindLogout();
   const topUser = document.getElementById('top-user');
-  if (topUser) topUser.textContent = me.username;
+  if (topUser) topUser.textContent = me.nickname || me.username;
 
   const view = document.getElementById('app-view');
   let mode = 'summary';
@@ -122,13 +112,7 @@ const { T, money, typeName, apiErr, logRow } = window.WalletCtx;
         '<p class="hint" style="margin:0;">额度包模块未加载，请强制刷新页面（Ctrl+Shift+R）后重试。</p>';
     }
 
-    // 购买商品：异步挂载，失败只影响该卡片，不打断钱包页其余内容。
-    // 到账回调传 load：充值类商品成功后余额变了，统计条要跟着变。
-    //
-    // 与额度包同样的处理：脚本缺失时把占位换成明确提示，
-    // 不能静默跳过——那样卡片会永远停在「加载中…」，用户完全不知道发生了什么。
-    // 购买商品已迁到独立页面 /user/shop.html（2026-12-04），
-    // 钱包页只保留跳转入口，不再挂载商品模块。
+    // 购买商品入口已迁到 /user/shop.html，这里只保留跳转，脚本缺失时给明确提示。
 
     // 每日签到卡片：由 user-wallet-checkin.js 独立渲染（含签到交互）。
     if (window.WalletCheckin) {

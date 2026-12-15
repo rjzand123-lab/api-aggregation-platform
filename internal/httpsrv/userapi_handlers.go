@@ -1,23 +1,5 @@
-// 用户端 route → 处理器映射（**唯一权威登记**）。
-//
-// 重构由来（2026-11-30）：原来三个维度各自登记、靠人工同步——
-//
-//	① userRoutes（map[string]bool）      → 接口是否存在
-//	② handleUserAPI 的 switch 字面量列表  → 怎么处理
-//	③ userReadOnlyRoutes / publicUserRoutes → 方法收口 / 免登录
-//
-// 漏登 ② 不会编译报错，请求落到 default 返回 503
-// 「接口尚未迁移到 Go 实现: xxx」——key_limit_update 就是这样坏的：
-// 实现（userapi_keylimit.go）早就写好、①也登了，唯独 ② 漏了它，
-// 用户点「保存密钥偏好」（每分钟上限/超长处置）必然失败。
-//
-// 现在三个维度合并进**一张表**：键 = 接口是否存在，值里的 h = 去处，
-// ro = 是否只读（允许 GET），pub = 是否免登录。
-// 少写 h 会被 init() 的启动期自检拦下，「存在但无处可去」
-// 「放行了却不认识」这类漂移结构上不可能发生。
-//
-// 新增用户端接口 = 在这里加一行。没有第二处要登记。
-// 处理器签名适配器与 requireWriteMethodRO 在同目录 userapi_handlerfns.go。
+// 用户端 route → 处理器映射（唯一权威登记）：键=接口存在，h=去处，ro=只读，pub=免登录。
+// 新增用户端接口只在这里加一行；少写 h 会被 init 自检拦下。
 package httpsrv
 
 import "net/http"
@@ -55,6 +37,11 @@ var userHandlers = map[string]userRoute{
 	"me":     {h: (*Server).userProfile, ro: true},
 	// overview 是「首页概览」，纯只读查询
 	"overview": {h: (*Server).userProfile, ro: true},
+
+	// —— 个人中心：改昵称 / 绑定邮箱（预留验证）/ 修改密码 ——
+	"profile_update":  {h: (*Server).userProfileHandler},
+	"email_bind":      {h: (*Server).userProfileHandler},
+	"password_change": {h: (*Server).userProfileHandler},
 
 	// 用户文档：等级结算机制 + 错误码解释（登录后才可访问）
 	"docs": {h: userDocsHandler, ro: true},
@@ -106,11 +93,7 @@ var userHandlers = map[string]userRoute{
 	"balance":             {h: (*Server).userSourceProbe, ro: true},
 
 	// —— 钱包 / 签到 / 额度包 ——
-	// 在线支付：两条都必须 POST（见 userpay.go / paynotify.go）。
-	//
-	// pay_status 虽然名字像查询，但它会**主动调平台查单并在确认到账后写库**
-	//（标记 PAID + 入账）。因此不能标 ro：标了就等于允许 GET，而 GET 会绕过
-	// CSRF 校验——等于给了「让已登录用户被动触发一次入账」的口子。
+	// pay_status 会主动查单并写库，不能标 ro（GET 绕过 CSRF 等于被动触发入账）。
 	"pay_create": {h: userPayHandler},
 	// 余额支付（2026-12-08）：用充值余额直接买额度包。
 	//
@@ -195,13 +178,7 @@ var userHandlers = map[string]userRoute{
 	"wb_probe_effort":     {h: userRelayRouteHandler},
 }
 
-// init 启动期自检：登记了却没有处理器的路由直接让进程起不来。
-//
-// 为什么用 panic 而不是打日志：h 为 nil 只可能是编码错误（编译能过、
-// 逻辑错），静默放行等于把「接口存在但永远 500」带到线上。
-// fail fast 让错误在部署那一刻暴露，而不是等用户点保存才发现。
-//
-// 注意：**不要**在表里留 nil 占位——那不是占位，是启动失败。
+// init 启动期自检：登记了却没有处理器的路由直接让进程起不来（fail fast，不留 nil 占位）。
 func init() {
 	for route, e := range userHandlers {
 		if e.h == nil {

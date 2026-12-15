@@ -32,7 +32,7 @@
   }
   UserCommon.bindLogout();
   const topUser = document.getElementById('top-user');
-  if (topUser) topUser.textContent = me.username || '';
+  if (topUser) topUser.textContent = me.nickname || me.username || '';
 
   let d = null;
   try {

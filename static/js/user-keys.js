@@ -13,7 +13,7 @@
   }
   UserCommon.bindLogout();
   const topUser = document.getElementById('top-user');
-  if (topUser) topUser.textContent = me.username;
+  if (topUser) topUser.textContent = me.nickname || me.username;
 
   const view = document.getElementById('app-view');
   const T = App.esc;
@@ -34,21 +34,7 @@
     const cls = (m & 4) ? 'err' : (m & 2) ? 'mid' : 'ok';
     return '<span class="badge ' + cls + '">' + T(KeyTiers.describe(m)) + '</span>';
   };
-  /**
-   * 「资源包」单元格：该密钥是否先不动额外额度包
-   *
-   * **2026-11-27 语义修正**：tier_locked 的真实含义是「我有额度包，但这次先别用」，
-   * 不是「限制档位范围」。
-   *
-   *	未锁定（默认）→ 勾选的档位 + 额度包叠加
-   *	已锁定        → 只用勾选的档位，额度包一律不参与
-   *
-   * 旧文案写「已锁定/跟随」会让用户以为它是「权限收紧开关」，而实际它只影响
-   * 「额度包要不要现在消耗」——名字与行为不符正是「设了高档却一直走初级」的
-   * 认知来源之一。这里直接按真实语义命名。
-   *
-   * 后端字段：client_keys.tier_locked（见 internal/app/auth_part2.go）
-   */
+  /** 「资源包」单元格：tier_locked=1 表示先不使用额度包；字段见 internal/app/auth_part2.go。 */
   const tierScopeCell = k => {
     const locked = +k.tier_locked;
     const txt = locked

@@ -26,15 +26,7 @@
   }
   UserCommon.bindLogout();
 
-  /**
-   * 自用模式：隐藏一切「钱/等级」相关展示（2026-11-23）。
-   *
-   * 自用场景下余额、消费、等级都没有意义，留着等于告诉使用者
-   * 「这站原本是对外运营的」。这里在渲染前先取一次站点形态，
-   * 之后整页按「自用」分支渲染（不渲染对应 DOM，而不是 CSS 隐藏）。
-   *
-   * 取失败按公开站渲染：这只是展示层，真正拦截在服务端。
-   */
+  // 自用模式：渲染前取一次站点形态，隐藏余额/等级等运营概念；真正拦截在服务端。
   let selfUse = false;
   try {
     const mr = await fetch('/api/public?route=mode', { credentials: 'same-origin' });
@@ -42,38 +34,20 @@
     selfUse = !!(md && md.data && md.data.self_use);
   } catch (e) { selfUse = false; }
 
-  document.getElementById('top-user').textContent = me.username;
+  document.getElementById('top-user').textContent = me.nickname || me.username;
   const view = document.getElementById('app-view');
   const T = App.esc;
   const apiBase = location.protocol + '//' + location.host + '/v1';
   const apiRoot = location.protocol + '//' + location.host;
 
-  // 「API 权限被暂停」只能由后端说了算（2026-12-09 修）
-  //
-  // 这里原本写的是 `me.level < 2`。等级当时有五档，「<2」等于「没到中级」，
-  // 那时它勉强能表达「低等级用户调用受限」。后来等级压成「免费 / 付费」
-  // 两级（见 internal/app/levels.go），0 = 免费、1 = 付费，于是
-  // `level < 2` 对**所有人**恒成立——每个用户打开概览页都看到
-  // 「账号已锁定，暂时无法调用」，包括从没被处罚过的人。
-  //
-  // 判据现在只认后端下发的 api_banned（来自 api_bans 表，未解除的记录）。
-  // 不在前端重新推导：处罚状态是钱与权限的事，前端猜错的代价是
-  // 「没被罚的人以为被封了，跑去提工单」，而真被罚的人可能反而看不到原因。
+  // API 暂停状态只认后端下发的 me.api_banned，前端不按等级推导。
   const locked = !!me.api_banned;
   const lockReason = me.api_ban_reason || '';
   const hr = +me.today_hit_rate || 0;
   const hrColorOf = v => v >= 75 ? MiniChart.cssv('--ok', '#4fd69a') : v >= 40 ? MiniChart.cssv('--amber', '#f0b45b') : MiniChart.cssv('--red', '#e0685f');
   const hrColor = hrColorOf(hr);
 
-  // 今日 token 三路拆解（2026-11-24 需求）：
-  //   命中   = 输入里被缓存命中的部分（单价低）
-  //   未命中 = 输入里实际计费的部分（单价高）
-  //   输出   = completion
-  // 三者互不重叠：hit + uncached = 输入，out 独立。
-  // 「总 Token」= 输入 + 输出 = hit + uncached + out，与 me.today_tokens 同口径。
-  //
-  // 为什么要拆开展示：只给一个「总 token」看不出成本结构——同样 100 万 token，
-  // 全是未命中 vs 八成命中，费用能差一个数量级。
+  // 今日 token 三路拆解：命中 + 未命中 = 输入，输出独立；与 me.today_tokens 同口径。
   const hitTok = +me.today_cached || 0;
   const uncachedTok = +me.today_uncached || 0;
   const inTok = hitTok + uncachedTok;

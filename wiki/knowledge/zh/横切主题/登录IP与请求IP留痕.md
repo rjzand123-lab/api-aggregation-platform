@@ -170,3 +170,6 @@ IP 来源必须是 `clientIP(r)`（即 `app.ResolveClientIP`，不可伪造）�
 > 2026-12-15：`chat_part2.go` 的日志参数 `Chars` 改取裁剪前字符数（`qualityMeta.PromptChars`）；`admin-logs-query.go` / `admin-logs-render.go` 多下发 `prompt_chars`。IP 三列与 `ipInfoOf` 的取数口径未变，本卡结论不变。
 
 - 2026-12-15：核对 source_files 所列源码，自卡片最后提交（1812367）以来无变化；登录 IP 与请求 IP 留痕结论与代码一致，未改动。
+
+
+> 2026-12-15 复核：本轮改动（用户个人中心：改昵称/绑定邮箱/修改密码，昵称与邮箱下发到 /me，顶栏改显示昵称，侧栏加入口）涉及本卡引用的 `internal/httpsrv/userapi_part3.go`、`static/js/user-overview-hero.js`；相关结论与行号已按代码复核，未改变本卡原有结论。

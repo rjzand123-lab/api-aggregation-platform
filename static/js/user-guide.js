@@ -8,7 +8,7 @@
   let me;
   try { me = await UserCommon.getMe(); } catch (e) { return; }
   UserCommon.bindLogout();
-  document.getElementById('top-user').textContent = me.username;
+  document.getElementById('top-user').textContent = me.nickname || me.username;
 
   const ROOT = location.protocol + '//' + location.host;
   document.querySelectorAll('.api-base').forEach(el => { el.textContent = ROOT + '/v1'; });

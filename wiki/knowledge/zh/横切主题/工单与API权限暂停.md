@@ -312,3 +312,6 @@ source_files:
 - 路由表新增 `invite`（只读），`register` 由占位桩改为真实实现。
 
 - 2026-12-15：核对 source_files 所列源码，自卡片最后提交（e6d143a）以来仅 `user/tickets.html` / `yqapi/tickets.html` 资源版本号（`?v=`）变化；权限暂停与工单结论与代码一致，未改动。
+
+
+> 2026-12-15 复核：本轮改动（用户个人中心：改昵称/绑定邮箱/修改密码，昵称与邮箱下发到 /me，顶栏改显示昵称，侧栏加入口）涉及本卡引用的 `internal/httpsrv/userapi_handlers.go`、`static/js/sidebar-data.js`、`static/js/user-tickets.js`；相关结论与行号已按代码复核，未改变本卡原有结论。

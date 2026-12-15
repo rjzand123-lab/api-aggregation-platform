@@ -12,16 +12,7 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 
 	switch route {
 	case "me":
-		// 今日 token 统计：读日汇总表（清空明细后今日数字仍在，只滞后一分钟）
-		// today_tokens 就是**额度口径**（2026-12-07 定稿）：prompt + completion。
-		//
-		// 曾经这里额外给一个「计费 token」（未命中 + 输出 + 缓存/10）用于解释
-		// 「额度 1000 万、用量 2700 万」的假象。现在额度就是 token 总数
-		// （缓存命中不打折，见 app/billing_tokens.go 的 tokenPlanCacheDivisor），
-		// 两个口径合一，所以那个字段已删除。
-		//
-		// 注意它来自日汇总表（按「日期×用户×源」聚合，不带模型维度），
-		// 跨模型倍率无法在这里还原；权威扣减量是额度包的 token_used。
+		// 今日 token 统计读日汇总表（清空明细后仍有值，最多滞后一分钟）。
 		row, _ := s.App.DB.QueryRow(
 			`SELECT COALESCE(SUM(prompt_tokens),0) p, COALESCE(SUM(cached_tokens),0) cached,
 			        COALESCE(SUM(completion_tokens),0) c,
@@ -61,17 +52,7 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			reportedHitRate = app.RoundTo(float64(reportedCached)/float64(reportedPrompt)*100, 1)
 		}
 
-		// 余额预警（2026-11-24 第7条）：近 7 天平均日消费 → 预计还能用几天。
-		//
-		// 为什么用 7 天均值而不是「今天消费」：单日波动太大（周末不调用、
-		// 某天大任务），用今天推算会让预警数字天天跳；7 天均值更稳定。
-		// 口径与 overview 的消费来源一致（balance_logs 的 consume 流水），
-		// 避免「预警算出来的钱」与「钱包页看到的消费」对不上。
-		//
-		// 窗口必须是「含今天在内的 7 个自然日」= INTERVAL 6 DAY。
-		// 写成 INTERVAL 7 DAY 时，条件覆盖的是 7 天前 00:00 至今，实际是 8 天，
-		// 却仍除以 7，日均会被系统性放大 → days_left 偏小 → 用户看到偏悲观的
-		// 「还能用几天」。overview 的消费曲线用的是 INTERVAL 6 DAY，这里必须对齐。
+		// 余额预警：近 7 天（含今天，INTERVAL 6 DAY）日均消费 → 预计还能用几天。
 		avg7 := 0.0
 		if cr, err := s.App.DB.QueryRow(
 			`SELECT COALESCE(SUM(-amount),0) s FROM balance_logs
@@ -93,10 +74,13 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 		// 「我能建多高的密钥」，而不是一个恒为「付费」的等级名。
 		keyTier := s.App.KeyTierLevelOf(uid)
 		me := map[string]any{
-			"id":         uid,
-			"username":   strOf(user, "username"),
-			"level":      level,
-			"level_name": app.LevelName(level),
+			"id":             uid,
+			"username":       strOf(user, "username"),
+			"nickname":       strOf(user, "nickname"),
+			"email":          strOf(user, "email"),
+			"email_verified": appInt(user, "email_verified") == 1,
+			"level":          level,
+			"level_name":     app.LevelName(level),
 			// key_tier_level / key_tier_name：概览页据此告诉用户
 			// 「你能建多高档的密钥、更高的要买包」
 			"key_tier_level": keyTier,
@@ -158,12 +142,7 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			// days_left = -1 表示「无法预估」（近 7 天没有消费记录）
 			"avg_spent_7d": app.RoundTo(avg7, 4),
 			"days_left":    daysLeft,
-			// API 暂停状态（2026-12-09）：概览页据此显示「权限已暂停」并给出原因。
-			//
-			// 必须由后端下发：前端曾经自己算 `level < 2` 当作「被锁定」，
-			// 等级压成「免费 / 付费」两级后这个判据对**所有付费用户**恒成立，
-			// 于是每个人打开概览页都看到「账号已锁定，暂时无法调用」——
-			// 实际一次都没被处罚过。判定权只能留在后端（api_bans 表）。
+			// API 暂停状态由后端下发（api_bans 表），前端不自己推导，否则等级压缩后会误判。
 			"api_banned":     appInt(user, "api_banned") == 1,
 			"api_ban_reason": strOf(user, "api_ban_reason"),
 			// 能力标记：创建密钥时可一次保存消费封顶/兼容/超长/dsh 偏好，

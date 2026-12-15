@@ -72,6 +72,8 @@
         // 邀请好友（2026-12-13）：邀请链接 + 已邀请人数 + 返利。
         // 与「钱包」同属「钱」的入口，放在订单后面便于找到。
         { href: '/user/invite.html', label: '邀请好友', icon: 'share' },
+        // 个人中心（2026-12-15）：改昵称、绑定邮箱、修改密码，归在「账户」组。
+        { href: '/user/profile.html', label: '个人中心', icon: 'settings' },
 
         { section: '使用' },
         { href: '/user/keys.html', label: '密钥管理', icon: 'keys' },
