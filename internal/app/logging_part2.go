@@ -47,77 +47,30 @@ func (a *App) LogRequest(p LogParams) int64 {
 		reqAt = a.Now()
 	}
 
-	// 质量诊断列：从诊断袋取。
-	//
-	// 关键缺陷（2026-11-22 修复）：这些列里有 3 个在库里是 NOT NULL
-	// （tool_calls_count / model_identity_changed / reasoning_content_stripped），
-	// 而早期实现对「诊断袋为空」一律写 NULL —— 只要相关质量开关没开
-	// （默认就是关的），整条 INSERT 就会报
-	//   1048 Column 'tool_calls_count' cannot be null
-	// 然后被下面的 `if err != nil { return }` 静默吞掉：
-	// 请求本身成功，但 request_logs 里**一条日志都没有**，
-	// 后台看日志像「没有请求」，实际是每次都被数据库拒了。
-	// 这里按列的可空性分开取值：NOT NULL 列缺值写 0，可空列仍写 NULL。
-	ql := func(key string) any {
-		if p.Quality == nil {
-			return nil
-		}
-		return p.Quality[key]
-	}
-	// qlInt 用于 NOT NULL 的诊断计数列：没有值时必须写 0（写 NULL 会整条失败）
-	qlInt := func(key string) any {
-		if p.Quality == nil {
-			return 0
-		}
-		if v, ok := p.Quality[key]; ok && v != nil {
-			return v
-		}
-		return 0
-	}
+	// 诊断列取值（ql / qlInt）与列顺序统一在 logging_rowvals.go：
+	// 那里按 NOT NULL 与否分开取，缺值的诊断计数写 0 而不是 NULL——
+	// 早期写 NULL 会让整条 INSERT 报 1048 并被静默吞掉，
+	// 表现为「请求全成功、日志全没有」。
 
-	// mydb.Pool.Exec 的返回顺序是 (affected, lastInsertID, err)。
+	// 写库：有占位行就 UPDATE 补齐，没有则照旧 INSERT（见 logging_pending.go）。
 	//
+	// 两条路径共用 logging_rowvals.go 的列清单与 logging_rowwrite.go 的 SQL 生成，
+	// 列顺序只有一处定义，不会出现「INSERT 有这列、UPDATE 漏了这列」。
+	//
+	// mydb.Pool.Exec 的返回顺序是 (affected, lastInsertID, err)。
 	// **2026-12-06 修**：这里原写作 `insertID, _, err :=`，于是 insertID 拿到的
 	// 是「影响行数」——INSERT 恒为 1。后果是连锁的：
 	//   request_logs.cost 回写永远 UPDATE id=1（行不存在）→ 全库 cost=0；
 	//   balance_logs.request_log_id 全为 1 → 流水与日志彻底对不上。
-	// 生产库实测：20513 笔流水 request_log_id 全部 = 1，request_logs 主键已到 90579。
-	_, insertID, err := a.DB.Exec(
-		`INSERT INTO request_logs
-			(client_key_id, source_id, source_key_id, source_key_note, model, stream, status,
-			 status_code, response_ms, ttft_ms, prompt_chars, error_message,
-			 prompt_tokens, completion_tokens, cached_tokens, request_body, upstream_error, requested_at,
-			 messages_count, prompt_chars_sent, trim_applied, trimmed_messages_count, tools_count,
-			 recv_at, sent_at, resp_at, payload_path,
-			 upstream_model, tool_calls_count, finish_reason, protocol_in, protocol_out,
-			 model_identity_changed, identity_change_reason, parameter_profile,
-			 reasoning_content_stripped, protocol_findings, response_state, error_source,
-			 is_admin_test, client_ip, client_ip_direct, client_ip_forwarded,
-			 session_fp, session_msg_count)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
-		         ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		clientID, sourceID, sourceKeyID, keyNote,
-		truncateUTF8(p.Model, 100),
-		BoolInt(p.Stream), BoolInt(p.Success), p.HTTP, p.MS, ttft, p.Chars,
-		truncateUTF8(p.Error, 500),
-		p.Tokens.Prompt, p.Tokens.Completion, p.Tokens.Cached,
-		dbBody, dbErrBody,
-		reqAt.In(a.locOrUTC()).Format("2006-01-02 15:04:05"),
-		p.MessagesCount, p.PromptCharsSent, p.TrimApplied, p.TrimmedMsgCount, p.ToolsCount,
-		dbTimeOrNil(p.RecvAt, a.locOrUTC()), dbTimeOrNil(p.SentAt, a.locOrUTC()), dbTimeOrNil(p.RespAt, a.locOrUTC()),
-		payloadPath,
-		ql("upstream_model"), qlInt("tool_calls_count"), ql("finish_reason"),
-		ql("protocol_in"), ql("protocol_out"),
-		qlInt("model_identity_changed"), ql("identity_change_reason"), ql("parameter_profile"),
-		qlInt("reasoning_content_stripped"), ql("protocol_findings"), ql("response_state"),
-		dbErrSource(p.ErrorSource),
-		BoolInt(p.IsAdminTest),
-		// 请求来源 IP 三列（2026-12-11）：空串落库而不是 NULL，让「没记」
-		// 与「记了是空」在查询时同形态；长度已由 IPInfo 生成时截断。
-		p.IPInfo.Final, p.IPInfo.Direct, p.IPInfo.Forwarded,
-		// 会话溯源两列（2026-12-15）：空串同样表示「未能识别会话」，不写 NULL。
-		p.SessionFP, p.SessionMsgCount,
-	)
+	vals := logRowVals(p, reqAt, ttft, a.locOrUTC(), clientID, sourceID, sourceKeyID, keyNote,
+		dbBody, dbErrBody, payloadPath)
+	insertID := p.PendingID
+	var err error
+	if insertID > 0 {
+		insertID, err = a.updateLogRow(insertID, vals)
+	} else {
+		insertID, err = a.insertLogRow(vals)
+	}
 	if err != nil {
 		// 日志失败不能影响响应，但绝不能静默：这条曾被吞掉，导致
 		// 「请求全成功、日志全没有」，排查时完全看不出原因。

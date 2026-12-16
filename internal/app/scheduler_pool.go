@@ -85,6 +85,10 @@ func (s *Scheduler) patrolTasks() []schedTask {
 			s.app.flushPartExhaustDivergence()
 		}},
 		{name: "purge_rate_counters", run: s.maybePurgeRateCounters},
+		// 卡死的「进行中」日志行兜底（见 logging_pending_sweep.go）：
+		// 进程中途退出/客户端断开会让占位行永远停在 status=2。
+		// 轻量（一条带索引的 UPDATE），放在巡检池。
+		{name: "sweep_pending_logs", run: func() { s.app.SweepStalePendingLogs() }},
 		// 日志过期清理（默认 7/15 天，见 logretention.go）：可能删几十万行，标 heavy。
 		{name: "purge_expired_logs", run: s.maybePurgeExpiredLogs, heavy: true},
 		// 违规留证过期清理（默认 15 天 = 用户端申诉期，见 moderation_retention.go）。

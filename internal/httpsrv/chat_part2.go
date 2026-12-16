@@ -13,6 +13,17 @@ import (
 // 为什么要从 res 取而不是再读 r：日志在**响应发出之后**才写，而
 // res 是整条链路（含切源重试）唯一的共同载体；把快照挂在那里，
 // 四条输出路径（chat 失败/流式/非流式、Anthropic）就不必各自解析一遍头。
+// pendingLogIDOf 取入口占位行 id（见 app/logging_pending.go）；res 为 nil 时返回 0。
+//
+// 失败路径同样要用它回填：否则「无可用源」这类在选源阶段就失败的请求，
+// 会在占位行之外再插一行，日志页出现重复记录。
+func pendingLogIDOf(res *app.FailoverResult) int64 {
+	if res == nil {
+		return 0
+	}
+	return res.PendingLogID
+}
+
 func ipInfoOf(res *app.FailoverResult) app.IPInfo {
 	if res == nil {
 		return app.IPInfo{}
@@ -108,6 +119,7 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		IPInfo:          ipInfoOf(res),
 		SessionFP:       res.SessionFP,
 		SessionMsgCount: res.SessionMsgCount,
+		PendingID:       pendingLogIDOf(res),
 	}
 	s.App.EnqueueBilling(func() { s.App.LogRequest(p) })
 }
@@ -171,6 +183,7 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		IPInfo:          ipInfoOf(res),
 		SessionFP:       res.SessionFP,
 		SessionMsgCount: res.SessionMsgCount,
+		PendingID:       res.PendingLogID,
 	}
 	// 上下文容量自动学习：成功就记下「这次发了多少字符、上游接住了」。
 	// 按源内真实模型名记账（与预算/裁剪同一口径），写库放后台不阻塞响应。

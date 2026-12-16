@@ -6,6 +6,7 @@ package httpsrv
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"aiapigo/internal/app"
 )
@@ -28,9 +29,37 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	clientModel, _ := body["model"].(string)
 	raw := app.NewRawRequest(body, clientModel, stream, isResponses)
 
+	// 1.8) 占位日志行（2026-12-16）：请求一进来就落一行 status=2「进行中」，
+	// 用户能在日志页立刻看到接收时间，而不是等上游回来才「凭空冒出来」一条。
+	//
+	// 位置在选源之前：选源可能失败（无可用源/全部冷却），那种情况同样要有
+	// 一行可看；它会在失败路径被回填成 status=0。
+	// 写失败不阻断请求（日志是观测手段），此时 pendingLogID=0，结束走原 INSERT。
+	pendingLogID := s.App.BeginPendingLog(app.LogParams{
+		Client: c,
+		Model:  clientModel,
+		Stream: stream,
+	}, time.Now())
+	r = r.WithContext(app.WithPendingLogID(r.Context(), pendingLogID))
+	// 提前拒绝的出口必须收尾占位行（见 AbandonPendingLog）：这些分支不写
+	// request_logs（没有上游用量），不标记就永远停在「进行中」。
+	// 已正常回填的行 status 已是 0/1，这里的条件 UPDATE 不会覆盖真实结果。
+	abandoned := false
+	defer func() {
+		if !abandoned && pendingLogID > 0 {
+			s.App.AbandonPendingLog(pendingLogID, "请求在上游之前结束（未产生用量）")
+		}
+	}()
+	// finishPending 显式收尾（带具体原因），让用户知道为什么这条没有用量；
+	// 不调它就由上面的 defer 用通用原因收尾，绝不会漏成「永远进行中」。
+	finishPending := func(msg string) {
+		s.App.AbandonPendingLog(pendingLogID, msg)
+	}
+
 	// 2) 选源（同时得到会话身份，转发层复用同一个值，不重算）
 	src, model, sess, ok := s.chatSelectSource(w, r, body, c)
 	if !ok {
+		finishPending("选源失败：模型没有可用的 API 源（不存在/已禁用/已限流）")
 		return
 	}
 	// 响应侧没有协议转换的渠道（当前只有 kiro）直接拒绝，不进入转发。
@@ -39,6 +68,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	// 「会话绑定命中」等绕过排序的路径：宁可给一条明确的 501，
 	// 也不让用户拿到 200 + 空流这种伪成功（审查 06 🔴4）。
 	if app.ResponseSideUnsupported(strOf(src, "protocol")) {
+		finishPending("渠道不支持响应侧协议转换（未发送上游）")
 		clientAPIError(w, app.ResponseSideUnsupportedMessage(strOf(src, "protocol")),
 			http.StatusNotImplemented, "channel_protocol_unsupported")
 		return
@@ -50,18 +80,21 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	// 2.5) 内容安全检测：选源后、预处理前（范围可细化到源/档位/账号，
 	// 且留证要的是用户原始内容，见 app.ModerationInScope）。命中回 403 并落盘封禁。
 	if s.moderationCheck(w, r, body, src, c, tierOfSrc(src), sess.Fingerprint) {
+		finishPending("内容安全检测拦截（未发送上游）")
 		return
 	}
 
 	// 2.6) dsh 会话头强制：选源后、预处理前，只看原始请求 UA 与会话头。
 	// 不带会话头时长对话指纹漂移、账号来回跳，是最明显的风控特征，故默认拒绝。
 	if s.dshSessionRequired(w, r, src, c, true) {
+		finishPending("缺少会话标识，按规则拒绝（未发送上游）")
 		return
 	}
 
 	// 3) 预处理（协议校验 / 参数拒绝 / 思考翻译 / 上下文预算）
 	upBody, bag, qmeta, ok := s.chatPrepare(w, r, body, src, model, c, isResponses)
 	if !ok {
+		finishPending("请求预处理未通过（协议/参数/上下文预算，未发送上游）")
 		return
 	}
 
@@ -97,11 +130,17 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 
 	if !at.OK {
 		if s.handleFinalRiskBlock(w, r, c, res.Source, model, tierOfSrc(src), at, false, isResponses) {
+			// 内容拦截是本地结论，不产生上游用量、也不写 request_logs：
+			// 占位行交给上面的 defer 收尾。
 			return
 		}
+		// 以下两条路径都会经 LogRequest 回填占位行（PendingID），不再走兜底。
+		abandoned = true
 		s.chatWriteFailure(w, r, res, at, c, model, stream, isResponses, bag, qmeta)
 		return
 	}
+	// 成功输出同样在内部完成回填
+	abandoned = true
 	if stream {
 		s.chatWriteStream(w, r, res, at, model, c, isResponses, bag, qmeta, upBody)
 		return

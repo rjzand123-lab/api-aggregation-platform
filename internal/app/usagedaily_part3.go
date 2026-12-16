@@ -75,7 +75,7 @@ func (a *App) UsageDailyBackfill(days int) (int, error) {
 		        COALESCE(SUM(CASE WHEN r.status = 1 AND r.response_ms > 0 THEN r.response_ms ELSE 0 END),0) ms_sum,
 		        SUM(CASE WHEN r.status = 1 AND r.response_ms > 0 THEN 1 ELSE 0 END) ms_n
 		 FROM request_logs r LEFT JOIN client_keys k ON k.id = r.client_key_id
-		 WHERE r.created_at >= ?
+		 WHERE r.created_at >= ? AND r.status <> 2
 		 GROUP BY d, uid, sid
 		 ON DUPLICATE KEY UPDATE
 			ok_n = VALUES(ok_n), fail_n = VALUES(fail_n),

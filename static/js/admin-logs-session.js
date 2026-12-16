@@ -23,11 +23,11 @@
         + '</summary><pre class="log-err-body">' + T(err) + '</pre></details>';
     const hasBody = +i.has_payload === 1;
     return `<tr>
-      <td class="mono">${T(i.recv_at || i.requested_at || i.created_at)}</td>
+      <td class="mono" title="${T(i.recv_at || i.requested_at || i.created_at)}">${T(String(i.recv_at || i.requested_at || i.created_at || '').slice(11) || '-')}</td>
       <td>${T(i.source_name || '-')}</td>
       <td class="mono">${T(i.model)}</td>
       <td>${+i.stream ? '✓' : '—'}</td>
-      <td>${+i.status ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>'}</td>
+      <td>${(window.LogsStatus ? window.LogsStatus.badge(i.status) : (+i.status ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>'))}</td>
       <td>${+i.status_code}</td>
       <td>${+i.response_ms}ms</td>
       <td class="mono">${tokCell(i)}</td>
@@ -41,13 +41,15 @@
       const items = g.items.slice().reverse();
       const first = items[0];
       const fp = g.session_fp || '';
-      const failN = items.filter(i => !+i.status).length;
-      const okN = items.length - failN;
-      const statusBadge = failN === 0
+      // 进行中（status=2）单列：既不是成功也不是失败，算进任一边都会误导
+      const pendN = items.filter(i => window.LogsStatus && window.LogsStatus.isPending(i.status)).length;
+      const failN = items.filter(i => +i.status === 0).length;
+      const okN = items.filter(i => +i.status === 1).length;
+      const statusBadge = failN === 0 && pendN === 0
         ? '<span class="badge ok">全部成功</span>'
-        : okN === 0
+        : okN === 0 && pendN === 0
           ? '<span class="badge err">全部失败</span>'
-          : '<span class="badge warn">成功 ' + fmt(okN) + ' / 失败 ' + fmt(failN) + '</span>';
+          : '<span class="badge warn">成功 ' + fmt(okN) + ' / 失败 ' + fmt(failN) + (pendN ? ' / 进行中 ' + fmt(pendN) : '') + '</span>';
       const models = Array.from(new Set(items.map(i => i.model).filter(Boolean))).join(' / ');
       const sources = Array.from(new Set(items.map(i => i.source_name).filter(Boolean))).join(' / ');
       const times = items.map(i => i.recv_at || i.created_at).filter(Boolean).sort();

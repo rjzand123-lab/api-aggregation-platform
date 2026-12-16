@@ -34,6 +34,12 @@ type LogParams struct {
 	SentAt      time.Time
 	RespAt      time.Time
 
+	// PendingID 入口占位行的 request_logs.id（0 = 没有占位行，结束时就新插一行）
+	//
+	// 见 logging_pending.go：请求一进来先写 status=2 的占位行，结束时用这个 id
+	// 回填整行并改成 0/1。为 0 时（后台测试、老调用点）走原来的 INSERT。
+	PendingID int64
+
 	// 质量诊断字段（与 request_logs 列同名，随同一次 INSERT 写入）
 	MessagesCount   int
 	PromptCharsSent int

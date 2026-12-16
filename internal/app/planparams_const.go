@@ -16,18 +16,25 @@ package app
 
 // 出厂默认值（与历史常量逐字相同，改这里等于改全站口径，慎动）
 const (
-	defaultPlanBaseUnit             = 0.20561
-	defaultPlanBaseUnitBalanced     = 0.15416
-	defaultPlanBaseUnitBalancedLite = 0.17879
+	// 2026-12-16 按需求方口径重定：95% 缓存命中 / 4.4% 未命中 / 0.6% 输出，
+	// 按**官方原价**加权得 0.17400 元/百万原始 token，作为全峰版基准。
+	// 旧值 0.20561 是 92/7/1 与官方八折价的加权结果，已废弃。
+	defaultPlanBaseUnit             = 0.17400
+	defaultPlanBaseUnitBalanced     = 0.13050
+	defaultPlanBaseUnitBalancedLite = 0.15138
 	// defaultPlanBaseUnitValley 谷价版标定基准：全峰版的一半（谷价 = 峰价 ÷ 2）。
 	// 它成立的前提是「谷价版批次峰时一分额度都不扣」，见 usergrant/peak_cap.go。
-	defaultPlanBaseUnitValley = 0.10280
-	defaultPlanTierMult1      = 0.400
-	defaultPlanTierMult2      = 0.410
-	defaultPlanTierMult4      = 0.466
-	defaultPlanTierMult8      = 0.477
-	defaultPlanCacheHit       = 0.92
-	defaultPlanOutputRatio    = 0.01
+	defaultPlanBaseUnitValley = 0.08700
+	// 四档倍率（2026-12-16）：包 = 同价按量能买的量 × 1.15（多给 15%）。
+	// 基准就是官方加权价 0.17400，故倍率 = 该档百分比 ÷ 1.15：
+	// 0.60/1.15=0.5217、0.70/1.15=0.6087、0.75/1.15=0.6522、0.80/1.15=0.6957。
+	defaultPlanTierMult1 = 0.5217
+	defaultPlanTierMult2 = 0.6087
+	defaultPlanTierMult4 = 0.6522
+	defaultPlanTierMult8 = 0.6957
+	// 2026-12-16 按需求方口径调整：95% 缓存命中 / 0.6% 输出（未命中 4.4%）
+	defaultPlanCacheHit       = 0.95
+	defaultPlanOutputRatio    = 0.006
 	defaultPlanBillPerRaw     = 1.0
 	defaultPlanCustomMinFen   = 100
 	defaultPlanCustomMaxFen   = 5000000
@@ -39,16 +46,15 @@ const (
 	defaultPlanPeakShareOverride = -1.0
 
 	// 锚模型（deepseek-flash）的峰谷挂牌价，跨模型倍率的分母。
-	// 2026-12-10 起是官方美元价 × 汇率 6.6721 × 0.8（谷价不再打八折）：
-	//   命中 0.006×6.6721×0.8 = 0.03202608，取 0.032
-	//   未命中 0.30×6.6721×0.8 = 1.601304，取 1.60
-	//   输出 1.20×6.6721×0.8 = 6.405216，取 6.40
-	defaultPlanAnchorPeakCached    = 0.032
-	defaultPlanAnchorPeakInput     = 1.60
-	defaultPlanAnchorPeakOutput    = 6.40
-	defaultPlanAnchorOffpeakCached = 0.0160
-	defaultPlanAnchorOffpeakInput  = 0.80
-	defaultPlanAnchorOffpeakOutput = 3.20
+	// 2026-12-16 起是**官方原价**（与 price_rules 同步，DeepSeek Flash 已改回原价）：
+	//   命中 0.04、未命中 2.00、输出 8.00；谷时 0.02 / 1.00 / 4.00。
+	// 四档百分比在计费时再乘，最高档 80% 即官方八折。
+	defaultPlanAnchorPeakCached    = 0.04
+	defaultPlanAnchorPeakInput     = 2.00
+	defaultPlanAnchorPeakOutput    = 8.00
+	defaultPlanAnchorOffpeakCached = 0.02
+	defaultPlanAnchorOffpeakInput  = 1.00
+	defaultPlanAnchorOffpeakOutput = 4.00
 )
 
 // 设置键（写入与读取只认这一组常量，避免手写字符串拼错后静默回落默认值）

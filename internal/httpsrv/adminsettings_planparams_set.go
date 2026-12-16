@@ -88,6 +88,9 @@ func (s *Server) adminSettingsExtPlanParamsSet(w http.ResponseWriter, r *http.Re
 	// 让本实例立即按新值算：清掉参数快照缓存，不依赖 5 秒 TTL。
 	// （SettingPut 已删 setting: 键，但 planparams 是聚合快照，要单独删。）
 	s.App.InvalidatePlanParams()
+	// 按量付费档位百分比是另一份缓存（paygtier_settings.go），
+	// 这里一并失效，否则改了百分比要等重启才生效。
+	s.App.ReloadPaygTierPct()
 	apiOK(w, s.planParamsPayload())
 }
 

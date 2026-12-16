@@ -57,6 +57,10 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	// attempt_count 全为 0（见 attempt_counter.go 注释）。
 	attemptCount(ctx)
 	sentAt := time.Now()
+	// 占位日志行补「真正发出上游」的时刻（见 logging_pending.go）：
+	// 放在这里而不是调用方，是因为切源重试会多次走到这里，最终一次才是
+	// 「真正的发送时间」；调用方拿不到每次尝试的时刻。
+	a.MarkLogSent(PendingLogIDFrom(ctx), sentAt)
 	res := a.ForwardOnceCtx(ctx, src, up, stream)
 	// WorkBuddy 401/403 兜底刷新（2026-12-04）：
 	// WorkBuddyNeedsRefresh 依赖 expiresAtMs，旧凭据可能没有这个字段，
@@ -75,6 +79,7 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 				up = up2
 				attemptCount(ctx)
 				sentAt = time.Now()
+				a.MarkLogSent(PendingLogIDFrom(ctx), sentAt)
 				res = a.ForwardOnceCtx(ctx, src, up2, stream)
 			}
 		}

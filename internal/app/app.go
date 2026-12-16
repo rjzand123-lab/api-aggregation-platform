@@ -42,6 +42,12 @@ type App struct {
 	// riskSess 会话级风险累积（有界 TTL 表，见 risk_session.go）
 	riskSess     *sessionRiskTable
 	riskSessOnce sync.Once
+
+	// pendingLogColOK 请求日志的 pending_at 列是否已确认存在（见 logging_pending.go）
+	//
+	// 只增不减：列一旦建好，本进程生命周期内不会消失。用它把
+	// information_schema 查询限制成「每进程一次」，避免拖慢热路径。
+	pendingLogColOK bool
 }
 
 var (

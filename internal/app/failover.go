@@ -171,6 +171,13 @@ type FailoverResult struct {
 	// 不必给 finishLog / logFailure 再加两个参数。
 	SessionFP       string
 	SessionMsgCount int
+
+	// PendingLogID 入口占位行的 request_logs.id（2026-12-16，见 logging_pending.go）
+	//
+	// 挂在这里与 IPInfo / SessionFP 同理：四条输出路径（chat 成功/失败、流式、
+	// Anthropic）写日志时都要用它回填同一行，否则会各插一行、日志页出现重复。
+	// 为 0 表示没有占位行，走原来的 INSERT。
+	PendingLogID int64
 }
 
 // FailoverMaxSources 备源遍历上限（夹紧 1-8）

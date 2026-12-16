@@ -47,7 +47,15 @@ func (a *App) migratePlanBaseUnits() {
 	} else if ran {
 		log.Printf("migrate: 四档包额度已按最终倍率重算，共调整 %d 个商品", n)
 	}
-	// 谷价版预设商品补全（幂等）：先跑完 v2/v3/v4，货架 token 与当前参数
+	// v5：2026-12-16 新口径（95% 命中 / 0.6% 输出，按官方原价加权 0.17400，
+	// 四档倍率 0.6900/0.8050/0.8625/0.9200，包=同价按量×1.15）。
+	// 必须在 v4 之后：它覆盖 v4 的结果，且要用 v4 已定稿的档位倍率之外的新值。
+	if ran, n, err := a.MigratePlanBaseUnitV5(); err != nil {
+		log.Printf("migrate: 新口径包额度重算失败（下次启动重试）: %v", err)
+	} else if ran {
+		log.Printf("migrate: 包额度已按新口径（95%%命中/0.6%%输出）重算，共调整 %d 个商品", n)
+	}
+	// 谷价版预设商品补全（幂等）：先跑完 v2/v3/v4/v5，货架 token 与当前参数
 	// 对齐后，谷价版按同一套参数从全峰版克隆额度。
 	if ran, n, err := a.MigrateValleyProducts(); err != nil {
 		log.Printf("migrate: 谷价版预设商品补全失败（下次启动重试）: %v", err)

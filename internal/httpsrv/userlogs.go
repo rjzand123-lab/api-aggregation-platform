@@ -107,16 +107,21 @@ func (s *Server) userLogWhere(r *http.Request, ownKeys []int) (string, []any) {
 		where = append(where, "r.model = ?")
 		args = append(args, m)
 	}
-	// 按状态筛选（success/error）
+	// 按状态筛选（success/error/pending）
+	//
+	// 失败判据写 status = 0 而不是 status <> 1：进行中（status=2）既不是成功
+	// 也不是失败，用「不等于成功」当失败会让正在跑的请求混进失败列表。
 	switch strings.TrimSpace(q.Get("status")) {
 	case "success":
 		where = append(where, "r.status = 1")
 	case "error":
-		where = append(where, "r.status <> 1")
+		where = append(where, "r.status = 0")
+	case "pending":
+		where = append(where, "r.status = 2")
 	}
 	// 只看出问题的请求（排查粘性/失败时最常用）
 	if q.Get("only_error") == "1" {
-		where = append(where, "r.status <> 1")
+		where = append(where, "r.status = 0")
 	}
 	return strings.Join(where, " AND "), args
 }

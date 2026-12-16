@@ -66,7 +66,11 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 	// 档位取自**实际使用的源**而非请求里的模型名：同一模型名可能同时
 	// 存在于多个档位的源上（family 模式），只有看实际源才知道这次
 	// 究竟跨了几档。这与 UsedExtraTier 的判定口径一致。
-	factor = combineCrossTierAndDiscount(factor, a.CrossTierFactorFor(c, sourceID))
+	//
+	// 2026-12-16：跨档加价**已被按档位折扣取代**（见 paygtier_discount.go）。
+	// 两者都表达「调更好的档位要多付」，叠加就变成重复收钱，且会把最高档
+	// 从官方八折抬到 99.2%，直接破掉「比官方便宜」这条承诺。故只保留档位折扣。
+	factor *= a.paygTierFactorFor(sourceID)
 
 	// 贡献者调用自己的上游账号（2026-11-27）：不扣额度包 token，
 	// 只收平台服务费（平台当时价格 ×0.1）。

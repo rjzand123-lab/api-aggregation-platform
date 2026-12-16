@@ -29,11 +29,10 @@
    */
   const logHost = () => document.getElementById('log-host') || view;
 
-  /** 各分组方式的表头（三种结构差异大，写成表驱动，避免三元嵌套越滚越深） */
   const LOG_COLS = {
-    none: '<tr><th>接收时间</th><th>返回时间</th><th>客户端</th><th>源</th><th>密钥备注</th><th title="最终认定的客户端 IP；下方小字是直连来源，出现「可疑」表示客户端自己带了转发头">请求 IP</th><th>会话 ID</th><th>模型</th><th title="本次请求实际发往上游的参数摘要（思考 / 最大输出 / 工具等），无需开启请求落盘">参数</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>输入 / 输出 / 缓存</th><th title="质量诊断：上游真实模型、是否裁剪、尝试次数、结束原因、响应状态、协议校验">诊断</th><th>错误</th><th>操作</th></tr>',
-    session: '<tr><th>会话（绘画 ID）</th><th>请求数</th><th>时间范围</th><th>模型 / 源</th><th>结果</th><th>操作</th></tr>',
-    merged: '<tr><th>时间段</th><th>耗时</th><th>Token</th></tr>',
+    none: '<tr><th class="col-time">接收时间</th><th class="col-back">返回时间</th><th class="col-client">客户端</th><th class="col-source">源</th><th class="col-keynote">密钥备注</th><th class="col-ip" title="最终认定的客户端 IP；下方小字是直连来源，出现「可疑」表示客户端自己带了转发头">请求 IP</th><th class="col-sess">会话 ID</th><th class="col-model">模型</th><th class="col-params" title="本次请求实际发往上游的参数摘要（思考 / 最大输出 / 工具等），无需开启请求落盘">参数</th><th class="col-stream">流</th><th class="col-status">状态</th><th class="col-code">码</th><th class="col-ms">耗时</th><th class="col-tokens" title="输入(未命中) / 输出 / 缓存命中">输入 / 输出 / 缓存</th><th class="col-diag" title="质量诊断：上游真实模型、是否裁剪、尝试次数、结束原因、响应状态、协议校验">诊断</th><th class="col-err">错误</th><th class="col-ops">操作</th></tr>',
+    session: '<tr><th class="col-sess">会话（绘画 ID）</th><th class="col-code">请求数</th><th class="col-ms">时间范围</th><th class="col-model">模型 / 源</th><th class="col-status">结果</th><th class="col-ops">操作</th></tr>',
+    merged: '<tr><th class="col-ms">时间段</th><th class="col-code">耗时</th><th class="col-tokens">Token</th></tr>',
   };
 
   /** 各分组方式的说明文案 */
@@ -80,10 +79,12 @@
           + '<span>已锁定到会话 <b>' + T(sessFilterOn().slice(0, 8)) + '</b>，只显示这段对话的请求。</span>'
           + '<button class="btn sm ghost" type="button" id="sess-clear">取消锁定</button></div>' : ''}
         <p class="hint" style="margin-top:10px;">${GROUP_HINT[d.group] || GROUP_HINT.none}</p>
-        <table style="margin-top:10px;">
-          ${LOG_COLS[d.group] || LOG_COLS.none}
-          <tbody id="log-rows"></tbody>
-        </table>
+        <div class="log-table-wrap">
+          <table class="log-table" style="margin-top:10px;">
+            ${LOG_COLS[d.group] || LOG_COLS.none}
+            <tbody id="log-rows"></tbody>
+          </table>
+        </div>
         <div class="pager" id="log-pager"></div>
       </div>`;
     const tbody = document.getElementById('log-rows');
@@ -108,6 +109,8 @@
     } else {
       window.LogsRender.renderMerged(tbody, groups, T, fmt, tokCell);
     }
+    // 表格重绘后刷新「可点击展开」状态（见 admin-logs-cellzoom.js）
+    if (window.LogsCellZoom) window.LogsCellZoom.refresh(document.querySelector('.log-table'));
     // 取消会话锁定：从 URL 去掉 session 参数后重载
     const sessClear = document.getElementById('sess-clear');
     if (sessClear) sessClear.addEventListener('click', () => {

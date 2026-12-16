@@ -58,6 +58,19 @@ type planParamField struct {
 // 改一个数全站存量包的消耗速度立刻变化，属于资金行为变更，
 // 需求方明确要求「只影响之后新建或手动改价的商品」。
 var planParamFields = []planParamField{
+	// —— 按量付费的档位百分比（2026-12-16 新增）——
+	// 需求方口径：后台只配一份最高档挂牌价，四档各给一个百分比；
+	// 按量付费 = 挂牌价 × 本百分比，额度包 = 按量价 × 包倍率。
+	{Key: app.SettingKeyPaygTierPct1, Label: "按量付费档位百分比 · 初级",
+		Min: 0.0001, Max: 1,
+		Note: "相对官方挂牌价。如 0.60 = 官方六折。最高档必须 ≤ 0.80，否则破「比官方便宜」。"},
+	{Key: app.SettingKeyPaygTierPct2, Label: "按量付费档位百分比 · 中级",
+		Min: 0.0001, Max: 1, Note: "同上。应高于初级、低于高级。"},
+	{Key: app.SettingKeyPaygTierPct4, Label: "按量付费档位百分比 · 高级",
+		Min: 0.0001, Max: 1, Note: "同上。"},
+	{Key: app.SettingKeyPaygTierPct8, Label: "按量付费档位百分比 · 最高",
+		Min: 0.0001, Max: 1,
+		Note: "同上。这一档是价格上限：0.80 = 官方八折（需求方定的封顶）。"},
 	{Key: app.SettingKeyPlanBaseUnit, Label: "标定基准 · 全峰版",
 		Min: 0.0001, Max: 100,
 		Note: "元/百万原始 token。额度 = 售价 ÷ (本值 × 档位倍率) × 100 万。调大 = 同样售价给更少额度。"},

@@ -34,10 +34,13 @@ func logCondModel(r *http.Request) (string, []any) {
 		[]any{like, like, like, like}
 }
 
-// logCondStatus 成功/失败（status=0/1）
+// logCondStatus 成功/失败/进行中（status=0/1/2）
+//
+// 2 = 进行中（见 app/logging_pending.go）：请求已接收、上游还没回。
+// 不加这个值就无法只看「正在跑」的请求，而它恰恰是本次改造要暴露的东西。
 func logCondStatus(r *http.Request) (string, []any) {
 	v := strings.TrimSpace(r.URL.Query().Get("status"))
-	if v != "0" && v != "1" {
+	if v != "0" && v != "1" && v != "2" {
 		return "", nil
 	}
 	return "r.status = ?", []any{app.AtoiSafe(v)}

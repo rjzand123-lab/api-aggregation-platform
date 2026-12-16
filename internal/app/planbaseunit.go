@@ -60,7 +60,7 @@ package app
 // 远低于官方价（自有渠道 0.01 元/百万），所以这个基准留了很厚的安全垫。
 //
 // 它是商品 token_limit 的标定基准（售价 ÷ (本值 × 包倍率) = 应得额度）。
-const PlanBaseUnit = 0.20561
+const PlanBaseUnit = 0.17400
 
 // PlanBaseUnitBalanced 「峰谷各半版」的标定基准（元/百万原始 token）
 //
@@ -87,7 +87,7 @@ const PlanBaseUnit = 0.20561
 // 衡量，初级（0.0377）会亏；用实测池子成本衡量，初级仍亏。所以均衡版
 // 只给**高级/最高**两档上架（见 docs/token-plan/产品规则总纲.md），
 // 初级/中级只有全峰版。
-const PlanBaseUnitBalanced = 0.15416
+const PlanBaseUnitBalanced = 0.13050
 
 // PlanBaseUnitBalancedLite 初级/中级「均衡版」的标定基准
 //
@@ -102,7 +102,7 @@ const PlanBaseUnitBalanced = 0.15416
 //
 // 取值：PlanBaseUnit ÷ 1.15 = 0.20561/1.15 = 0.178791 → 取 5 位 0.17879。
 // 于是「同样售价，初级/中级均衡版 = 全峰版 × 1.15」，可直接验证。
-const PlanBaseUnitBalancedLite = 0.17879
+const PlanBaseUnitBalancedLite = 0.15138
 
 // PlanBaseUnitValley 谷价版的标定基准（元/百万原始 token）
 //
@@ -131,7 +131,7 @@ const PlanBaseUnitBalancedLite = 0.17879
 // 它不满足「全部额度走官方源也不亏」（要求倍率 > 0.656，而比按量便宜
 // 要求 < 0.502，两者矛盾）。现行口径与其它 48 个包一致：只承诺
 // 「一半用量走官方不亏」，见 scripts/plan-margin-check.py。
-const PlanBaseUnitValley = 0.10280
+const PlanBaseUnitValley = 0.08700
 
 // PlanBaseUnitByVersion 按版本与档位取标定基准
 //

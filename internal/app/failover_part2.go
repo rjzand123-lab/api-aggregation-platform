@@ -43,11 +43,14 @@ func (a *App) ProxyWithFailover(
 
 	// ① 优先源 + ② 多备源遍历
 	ipInfo := IPInfoFrom(ctx)
+	// 占位行 id（见 logging_pending.go），与 failover_raw.go 同口径挂到结果上
+	pendingID := PendingLogIDFrom(ctx)
 	if r := a.fallbackChain(ctx, src, body, stream, clientModel, client, tierHint,
 		keys, allowModelSwitch, retryDeadline, bctx, sessionLocked, &lastFail); r != nil {
 		r.RecvAt = recvAt
 		r.IPInfo = ipInfo
 		r.SessionFP, r.SessionMsgCount = sess.Fingerprint, sess.MsgCount
+		r.PendingLogID = pendingID
 		return r
 	}
 
@@ -55,6 +58,7 @@ func (a *App) ProxyWithFailover(
 	failed := buildAllFailedResult(src, lastFail, recvAt, client, clientModel)
 	failed.IPInfo = ipInfo
 	failed.SessionFP, failed.SessionMsgCount = sess.Fingerprint, sess.MsgCount
+	failed.PendingLogID = pendingID
 	return failed
 }
 

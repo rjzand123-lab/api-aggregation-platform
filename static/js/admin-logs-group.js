@@ -36,13 +36,15 @@
     tbody.innerHTML = groups.map(g => {
       const totalMs = g.items.reduce((a, i) => a + (+i.response_ms || 0), 0);
       const sumTok = g.items.reduce((a, i) => [a[0] + (+i.prompt_tokens || 0), a[1] + (+i.completion_tokens || 0), a[2] + (+i.cached_tokens || 0)], [0, 0, 0]);
-      const failN = g.items.filter(i => !+i.status).length;
-      const okN = g.items.length - failN;
-      const statusBadge = failN === 0
-        ? '<span class="badge ok">成功 ' + fmt(g.items.length) + '</span>'
-        : okN === 0
+      // 进行中（status=2）既不算成功也不算失败，必须单独计（见 admin-logs-status.js）
+      const pendN = g.items.filter(i => window.LogsStatus && window.LogsStatus.isPending(i.status)).length;
+      const failN = g.items.filter(i => +i.status === 0).length;
+      const okN = g.items.filter(i => +i.status === 1).length;
+      const statusBadge = failN === 0 && pendN === 0
+        ? '<span class="badge ok">成功 ' + fmt(okN) + '</span>'
+        : okN === 0 && pendN === 0
           ? '<span class="badge err">失败 ' + fmt(failN) + '</span>'
-          : '<span class="badge warn">成功 ' + fmt(okN) + ' / 失败 ' + fmt(failN) + '</span>';
+          : '<span class="badge warn">成功 ' + fmt(okN) + ' / 失败 ' + fmt(failN) + (pendN ? ' / 进行中 ' + fmt(pendN) : '') + '</span>';
       return `
       <tr class="log-group" data-gid="${g.items[0].id}" style="cursor:pointer;">
         <td title="点击查看明细">${T(g.start)} ~ ${T(g.end)} ${statusBadge}</td>
@@ -71,7 +73,7 @@
                 <td class="mono" title="${T(i.client_ip_forwarded ? '代理头：' + i.client_ip_forwarded : '')}">${T(i.client_ip || '-')}${+i.proxy_suspected ? ' <span class="badge warn">可疑</span>' : ''}</td>
                 <td class="mono">${T(i.model)}</td>
                 <td>${+i.stream ? '✓' : '—'}</td>
-                <td>${+i.status ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>'}</td>
+                <td>${(window.LogsStatus ? window.LogsStatus.badge(i.status) : (+i.status ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>'))}</td>
                 <td>${+i.status_code}</td>
                 <td title="上游耗时 ${+i.response_ms}ms｜首字 ${+i.ttft_ms >= 0 ? (+i.ttft_ms + 'ms') : '非流式/未捕获'}">${+i.response_ms}ms${+i.ttft_ms >= 0 ? ` <span class="muted">(首字 ${+i.ttft_ms}ms)</span>` : ''}</td>
                 <td class="mono">${tokCell(i)}</td>

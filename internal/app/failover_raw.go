@@ -59,16 +59,20 @@ func (a *App) ProxyWithFailoverRaw(
 	sessionLocked, _ := a.sessionLockedState(src, bctx, keys)
 
 	ipInfo := IPInfoFrom(ctx)
+	// 入口占位行 id（见 logging_pending.go）：四条输出路径写日志都用它回填同一行
+	pendingID := PendingLogIDFrom(ctx)
 	if r := a.fallbackChainRaw(ctx, raw, src, upBody, stream, clientModel, client, tierHint,
 		keys, allowModelSwitch, retryDeadline, bctx, sessionLocked, &lastFail); r != nil {
 		r.RecvAt = recvAt
 		r.IPInfo = ipInfo
 		r.SessionFP, r.SessionMsgCount = sess.Fingerprint, sess.MsgCount
+		r.PendingLogID = pendingID
 		return r
 	}
 	failed := buildAllFailedResult(src, lastFail, recvAt, client, clientModel)
 	failed.IPInfo = ipInfo
 	failed.SessionFP, failed.SessionMsgCount = sess.Fingerprint, sess.MsgCount
+	failed.PendingLogID = pendingID
 	return failed
 }
 
