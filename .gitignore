@@ -322,3 +322,7 @@ Deepseek-AI破甲12.8更新.zip
 # 属于最典型的静默变呆缺陷，必须常驻断言钉住。
 !internal/app/thinking_intent_effort_test.go
 !internal/app/relay_think_tier_keep_test.go
+
+# 阿里云全球边缘节点过滤（2026-12-16）：边缘节点被误认成用户 IP 会让限速键
+# 退化成全站共用、日志看不出真人；这组用例钉住「跳过边缘节点、不误伤真实用户」。
+!internal/app/aliyun_edge_test.go

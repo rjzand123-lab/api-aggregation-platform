@@ -10,6 +10,8 @@ scope:
 source_files:
   - internal/app/clientip_info.go
   - internal/app/clientip_info_test.go
+  - internal/app/aliyun_edge.go
+  - internal/app/frp_ip.go
   - internal/app/loginip_test.go
   - internal/app/loginip.go
   - internal/app/migrate_loginip.go
@@ -150,6 +152,8 @@ IP 来源必须是 `clientIP(r)`（即 `app.ResolveClientIP`，不可伪造）�
 
 ## 7. 验证方式
 
+FRP 链路解析来源 IP 时，除了本机/内网和已配置的 CDN 网段，还会跳过内置的阿里云边缘节点网段（`internal/app/aliyun_edge.go`，AS24429 宣告网段）。全球模式下 XFF 中间的 `163.181.x.x` 等边缘节点不会再被认成用户 IP，会继续向左取真实来源。
+
 - 单测（不连库）：`internal/app/clientip_info_test.go`
   （Final 与 `ResolveClientIP` 必须逐字一致 / 伪造头判疑似 / 正常链路不误报 / context 往返）。
 - 单测（连真库，连不上则跳过）：`internal/app/loginip_test.go`
@@ -161,6 +165,8 @@ IP 来源必须是 `clientIP(r)`（即 `app.ResolveClientIP`，不可伪造）�
 - 管理端 `admin/logs.html` 每行多出「请求 IP」列；客户端自带转发头时该列出现「可疑」徽标。
 
 ## 复核记录
+
+- 2026-12-16：新增阿里云全球边缘节点过滤（`aliyun_edge.go`），`frp_ip.go` 解析来源 IP 时跳过这些网段；本卡结论与行号已复核。
 
 - 2026-12-11：本卡随「登录 IP + 请求 IP」需求新建。
 
