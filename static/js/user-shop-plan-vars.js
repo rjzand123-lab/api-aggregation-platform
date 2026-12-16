@@ -126,6 +126,8 @@ window.ShopPlanVars = (() => {
       cCache: hit * peak.cached,
       cMiss: miss * peak.input,
       cOut: out * peak.output,
+      // 档位百分比（相对官方价，后台可改）：缺省 0 表示未下发，文案降级
+      paygPct: (b && b.paygTierPct) ? b.paygTierPct : null,
     };
   }
 
@@ -168,15 +170,14 @@ window.ShopPlanVars = (() => {
       row('A', '标价（元）', v.A.toFixed(2),
         '后台给这个包定的价，商品卡上那个「' + v.A.toFixed(2) + '」就是它。'
         + '所有人买都是这个价，与你的账号档位无关。'),
-      // B 用 5 位：新基准 0.20561，只留 4 位会变 0.2056，用户按页面数字
-      // 复算会与卡片额度差几万个 token——「可自证」是这张卡的唯一卖点。
       row('B', '额度标定基准（元/百万 token）', v.B.toFixed(5),
         '只用于计算「这个价给多少额度」，<b>不是平台真实进货价</b>。'
         + esc(Copy.basis(v))),
       row('C', '档位系数', v.C.toFixed(4),
         Copy.tierName(v.mask) + '档当前的标定系数，由后端实时下发。'
         + '系数在<b>分母</b>上：数字越大，同样的钱给的 token 越少。'
-        + '它不是用户等级折扣，也不会改变你要付的钱；只决定这个档位的包给多少额度。'),
+        + '它不是用户等级折扣，也不会改变你要付的钱；只决定这个档位的包给多少额度。'
+        + 'C 由「该档位按量百分比 ÷ 1.15」得出：包比同价按量多给 15%。'),
       row('token', '额度（token）', num(v.tok),
         '卡片上显示的那个额度，就是按上面四个数算出来的结果。'),
     ].join('');
@@ -201,6 +202,18 @@ window.ShopPlanVars = (() => {
       + '请点商品卡上的「对比：买包 / 按量 / 官方」，那里可以自己改命中率和输出占比。'
       + '按量与官方的可购量会随命中率变化，套餐额度则是固定的，不能把不同命中率下的数字直接相比。'
       + '</span></div>'
+      + '<div class="pv-formula"><b>按量付费价怎么来的</b><br>'
+      + '本站按量价 = 官方价 × <b>档位百分比</b>。四个档位的百分比在管理员后台'
+      + '「额度包参数」页配置（改完保存即生效）。'
+      + (v.paygPct && v.paygPct[v.mask]
+        ? '当前本档（' + Copy.tierName(v.mask) + '）为 <b>'
+          + Math.round(+v.paygPct[v.mask] * 100) + '%</b>（即官方 '
+          + (Math.round(+v.paygPct[v.mask] * 1000) / 100) + ' 折）。'
+        : '')
+      + '<br>'
+      + '<span class="pv-note">所以档位越高、单价越接近官方价，但每一档都低于官方价。'
+      + '「官方价」指 DeepSeek 官方刊例价（美元价 × 核算汇率）。'
+      + '实际峰价、谷价在「对比」弹窗里逐项列出。</span></div>'
       + '<div class="pv-copy"><button type="button" id="pv-copy-btn"'
       // data-text 只作为「点了才有值」的兜底：真正复制时由 bind 现拼
       // （见 user-shop-plan-copy.js），避免属性里的换行被 HTML 规范折叠。
