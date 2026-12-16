@@ -27,7 +27,7 @@
 <link rel="stylesheet" href="/static/css/user-shop-custom.css?v=9788ff11">
 <!-- 自定义额度包（2026-12-08）：四个额度包 TAB 各一块「自己填金额/额度」。
      与上面那份（余额自定义充值）分开——一个买余额、一个买带档位的额度包。 -->
-<link rel="stylesheet" href="/static/css/user-shop-custom-quota.css?v=15075504">
+<link rel="stylesheet" href="/static/css/user-shop-custom-quota.css?v=003ce170">
 <link rel="stylesheet" href="/static/css/user-pay-method.css?v=0d1c9dcd">
 <link rel="stylesheet" href="/static/css/user-shop-plan-note.css?v=51aa750c">
 <!-- 变量表（2026-12-08）：商品卡上每个数字分别是哪个变量、为什么是这个值。
@@ -148,11 +148,11 @@
      早于 plan-pricing.js 则 configure() 拿到未就绪的基准并**整块隐藏**：
      不报错、不提示，表现成「这个功能没做」。 -->
 <script src="/static/js/user-shop-custom-quota-calc.js?v=b7a34dab"></script>
-<script src="/static/js/user-shop-custom-quota.js?v=141ed319"></script>
+<script src="/static/js/user-shop-custom-quota.js?v=ffa4f1bf"></script>
 <!-- 自定义包的表单事件（2026-12-08 从上面那个文件拆出：那边 248 行超死线）。
      必须在 user-shop-custom-quota.js 之后加载：bind() 里要读
      window.UserShopCustomQuotaBind。 -->
-<script src="/static/js/user-shop-custom-quota-bind.js?v=4708ee9e"></script>
+<script src="/static/js/user-shop-custom-quota-bind.js?v=820e8162"></script>
 <!-- 说明卡的三块内容各自成文件（见各文件头），note 只拼骨架：
      -calc  按量付费的算式区（价格由后端下发）
      -parts 一个合计池怎么算（计费 token 公式；2026-12-07 起不再拆三项）
@@ -178,7 +178,7 @@
 <!-- 余额条与 TAB 面板 HTML（纯格式化）。
      2026-12-07 从 user-shop-page.js 拆出（原 216 行）：那边只留
      「拉数据 → 切 TAB → 绑事件 → 失败态」。须先于主控加载。 -->
-<script src="/static/js/user-shop-panel.js?v=ac984fb9"></script>
+<script src="/static/js/user-shop-panel.js?v=93a42b79"></script>
 <!-- 额度包三笔账对比（2026-12-11）：calc 为纯计算，compare 负责弹窗。
      必须在 user-shop-page.js 之前加载；页面用事件委托处理 [data-compare]。 -->
 <script src="/static/js/user-shop-compare-calc.js?v=b1f1ec46"></script>

@@ -30,6 +30,18 @@ window.UserShopCustomQuotaBind = (() => {
    *     getMask, evaluate, maskName, onPaid }
    */
   function bind(S) {
+    // 预设包下方的引导入口：点了滚到表单并聚焦输入框，用户不用自己找。
+    const guide = document.getElementById('shop-custom-guide');
+    if (guide) {
+      guide.addEventListener('click', ev => {
+        ev.preventDefault();
+        const el = document.getElementById('sqc-input');
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        }
+      });
+    }
     const box = document.getElementById('sqc');
     if (!box || !S.getCtx()) return;
     const input = document.getElementById('sqc-input');

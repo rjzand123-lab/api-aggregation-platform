@@ -59,6 +59,17 @@ window.UserShopPanel = (() => {
     return window.UserShopCustomQuota.section(t.mask);
   }
 
+  /** 预设包下方「没有想买的价格？点这里自己填」引导（仅额度包档位） */
+  function customGuideHTML(curTab, hasItems) {
+    if (!hasItems || curTab === 'topup' || !window.UserShopCustomQuota) return '';
+    const t = S.TABS.find(x => x.key === curTab);
+    if (!t || !t.mask) return '';
+    return '<p class="shop-custom-guide">'
+      + '这一档没有你想买的价格？'
+      + '<a href="#sqc" id="shop-custom-guide">点这里自己填金额 →</a>'
+      + '</p>';
+  }
+
   // isBalanced 用 Q.isBalanced（user-shop-quota.js 导出）：判据只在一处定义，
   // 卡片标签、同价排序、变量表三处必须同源（见那边的注释）。
 
@@ -119,6 +130,8 @@ window.UserShopPanel = (() => {
       + relook
       + refundLink
       + body
+      // 预设包下方显眼的引导入口：这一档没合适的价位就直接点去自定义。
+      + customGuideHTML(curTab, items.length > 0)
       // 自定义额度包（2026-12-08 位置调整，需求原话：「把自定义额度包移动到
       // 具体额度包下方而不是对比表下方」）。
       //

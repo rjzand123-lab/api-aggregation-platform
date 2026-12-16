@@ -227,3 +227,28 @@
 @media (prefers-reduced-motion: reduce) {
   .sqc-ver { transition: none; }
 }
+
+/* ---------- 预设包下方的自定义引导入口 ----------
+   放在商品卡网格与自定义表单之间：先看到预置价位，没合适的立刻点这里。
+   用主题主色浅底 + 下划线链接，比普通文字醒目，又不抢商品卡本身。 */
+.shop-custom-guide {
+  margin: 14px 0 0;
+  padding: 12px 16px;
+  font-size: 13px;
+  color: var(--ink-dim);
+  background: rgba(var(--brand-rgb, 37, 99, 235), .07);
+  border: 1px dashed rgba(var(--brand-rgb, 37, 99, 235), .4);
+  border-radius: 12px;
+  line-height: 1.6;
+}
+
+.shop-custom-guide a {
+  margin-left: 6px;
+  font-weight: 600;
+  color: var(--brand, #2563eb);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.shop-custom-guide a:hover { opacity: .8; }
+
