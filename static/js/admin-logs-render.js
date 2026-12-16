@@ -1,29 +1,11 @@
-/* 请求日志 · 展开模式渲染（逐条明细）
- *
- * 「查看请求」→ 按需读取载荷：runtime/logs/payload/ 文件优先（完整未截断），
- * 文件缺失/老数据回落库内正文（可能已被 65535 截断）。
- *
- * 本文件只负责把日志行拼成 <tr>（逐条明细一行）；载荷弹窗本身——
- * 读取、美化、预览截断、对话视图/原始 JSON 切换、复制与下载——在
- * admin-logs-payload-modal.js，这里只挂按钮并调用它的 openPayload。
- *
- * 性能约束（重要，勿回退）：载荷常有数 MB，只渲染预览、完整内容走
- * 「复制全文 / 下载」，详见 admin-logs-payload-modal.js 文件头。
- */
+/* 请求日志 · 展开模式渲染：只把日志行拼成 <tr>。
+   载荷读取/美化/复制/下载全在 admin-logs-payload-modal.js（性能约束见其文件头）。
+   载荷优先读 runtime/logs/payload/ 文件，缺失时回落库内正文（可能已被截断）。 */
 'use strict';
 {
 
-  /**
-   * 请求 IP 列（2026-12-11）
-   *
-   * 一行显示最终认定 IP，第二行是直连来源，第三行只在「疑似套代理」时出现。
-   *
-   * 为什么疑似才显示代理头：正常请求的代理头里就是同一个 IP（我们自己
-   * 的 frpc/nginx 写的），铺出来只是噪音；而两者不一致时它恰恰是
-   * 「客户端自己塞了 X-Forwarded-For」的唯一证据，必须让他看见。
-   *
-   * 判据由后端下发（proxy_suspected），前端不自己比较——口径只有一处。
-   */
+  /* 请求 IP 列：首行认定 IP，次行直连来源，仅「疑似套代理」时才铺代理头。
+     是否可疑由后端 proxy_suspected 决定，前端不重复判断（口径只有一处）。 */
   function ipCell(i, T) {
     if (!i.client_ip) return '<td class="muted">—</td>';
     const direct = i.client_ip_direct && i.client_ip_direct !== i.client_ip
@@ -38,13 +20,7 @@
     return '<td class="mono" title="最终认定的客户端 IP（限速键同源）">' + T(i.client_ip) + warn + direct + fwd + '</td>';
   }
 
-  /**
-   * 错误列（2026-12-15）：默认收起、固定高度，点开看全文。
-   *
-   * 上游报错常是整段 JSON / HTML（几百行），直接铺进表格会把页面撑到
-   * 几屏高，PC 窄屏与手机上尤其明显：报错一旦变长，下面的日志就被挤走。
-   * 折起来后每行高度恒定，需要详情时再点开。
-   */
+  /* 错误列：默认收起、点开看全文。上游报错常有几百行，铺开会把整页撑高。 */
   function errCell(i, T) {
     const err = String(i.error_message || '');
     if (err === '') return '<td class="muted">—</td>';
@@ -67,12 +43,14 @@
       + T(fp.slice(0, 8)) + '</a>';
   }
 
-  /** 时间列只显示到秒：完整时间（含日期）放在 title 里，列宽才能收窄 */
-  function shortTime(v) {
+  /** 时间列分两行：上行日期、下行时分秒。列宽不用加宽，跨天也分得清 */
+  function timeCellHtml(v) {
     const s = String(v || '');
     if (s === '') return '-';
-    // "2026-12-16 13:04:06" → "13:04:06"；同一天的行不用重复日期
-    return s.length > 11 ? s.slice(11) : s;
+    // "2026-12-16 13:04:06" → 日期 "12-16" + 时间 "13:04:06"；年份在 title 里
+    return s.length > 16
+      ? '<span style="display:block;">' + s.slice(5, 10) + '</span><span style="display:block;">' + s.slice(11, 19) + '</span>'
+      : s;
   }
 
   function renderExpanded(tbody, groups, T, tokCell) {
@@ -81,8 +59,8 @@
       const hasBody = +i.has_payload === 1 || (i.request_body && i.request_body !== '');
       return `
       <tr>
-        <td class="mono col-time" title="接收 ${T(i.recv_at || '-')} → 发送上游 ${T(i.sent_at || '-')} → 上游返回 ${T(i.resp_at || '-')}">${T(shortTime(i.recv_at || i.requested_at || i.created_at))}</td>
-        <td class="mono" title="写入日志的时刻（含上游响应+排队延迟）">${T(i.created_at)}</td>
+        <td class="mono col-time" title="接收 ${T(i.recv_at || '-')} → 发送上游 ${T(i.sent_at || '-')} → 上游返回 ${T(i.resp_at || '-')}">${timeCellHtml(i.recv_at || i.requested_at || i.created_at)}</td>
+        <td class="mono col-back" title="写入日志的时刻（含上游响应+排队延迟）：${T(i.created_at || '-')}">${timeCellHtml(i.created_at)}</td>
         <td>${T(i.client_name || '-')}</td>
         <td>${T(i.source_name || '-')}</td>
         <td>${T(i.source_key_note || '-')}</td>
