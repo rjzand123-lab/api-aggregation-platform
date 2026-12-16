@@ -25,7 +25,7 @@ window.ShopPlanNoteCalc = (() => {
    *
    * @returns {string} 含峰谷加权说明与逐项计算的 <pre>
    */
-  function html() {
+  function html(tierMask) {
     const P = window.PlanPricing;
     const b = P && P.currentBasis();
     if (!b) {
@@ -33,41 +33,47 @@ window.ShopPlanNoteCalc = (() => {
     }
     const avg = P.avgPrice();
     const raw = P.costPerMillionRaw();
-    const hitPct = (b.hit * 100).toFixed(0);
-    // ## 未命中必须独立算（1 - 命中 - 输出），不能用 1 - 命中
-    //
-    // 三项互斥、和为 100%：命中 93% + 未命中 6% + 输出 1%。
-    // 用 1-命中 得 7%，会把输出那 1% 重复算进未命中，导致页面上
-    // 用户按公式自己复算的结果与后端算的对不上（差 6%）。
-    // 这个坑在代码里已出现过 5 次，这里是第 6 处。
-    const missPct = (100 - b.hit * 100 - b.outRatio * 100).toFixed(0);
-    // 峰谷按**真实占比**加权，文案必须把这个比例说出来，
-    // 否则用户会以为是「峰谷各半」——那是旧实现的错误口径。
+    // 占比保留两位（4.4% 写成 4% 会与真实值差 10%）；整数时不带小数
+    const pct = x => (Math.round(x * 10000) / 100) + '%';
     const sharePct = (b.peakShare * 100).toFixed(1);
     const restPct = (100 - +sharePct).toFixed(1);
 
-    let out = '<p>以 ' + (b.model || '基准模型') + ' 的<b>峰谷加权价</b>为基准'
-      + '（元每百万 token）：输入 ¥' + avg.input.toFixed(2)
-      + ' / 输出 ¥' + avg.output.toFixed(2)
-      + ' / 缓存 ¥' + avg.cache.toFixed(3) + '。</p>';
+    // 包额度标定用的是**官方峰价**加权（不是峰谷加权）：包覆盖全时段，
+    // 用峰价才对得上卡片上的 token 数。这里必须与后端标定同源。
+    const pk = b.peak;
+    const peakRaw = (1 - b.hit - b.outRatio) * pk.input
+      + b.hit * pk.cached + b.outRatio * pk.output;
+    let out = '<p>以 ' + (b.model || '基准模型') + ' 的<b>官方峰价</b>为基准'
+      + '（元每百万 token）：输入 ¥' + pk.input.toFixed(2)
+      + ' / 输出 ¥' + pk.output.toFixed(2)
+      + ' / 缓存 ¥' + pk.cached.toFixed(3) + '。</p>';
     if (b.hasOffpeak) {
-      out += '<p class="pn-dim">峰价（¥' + b.peak.input.toFixed(2) + ' / ¥'
-        + b.peak.output.toFixed(2) + ' / ¥' + b.peak.cached.toFixed(3)
-        + '）与谷价（¥' + b.offpeak.input.toFixed(2) + ' / ¥'
-        + b.offpeak.output.toFixed(2) + ' / ¥' + b.offpeak.cached.toFixed(3)
-        + '）按真实时段占比加权：高峰占 ' + sharePct + '%，空闲占 '
-        + restPct + '%。</p>';
+      out += '<p class="pn-dim">谷价是峰价的一半：输入 ¥'
+        + b.offpeak.input.toFixed(2) + ' / 输出 ¥'
+        + b.offpeak.output.toFixed(2) + ' / 缓存 ¥'
+        + b.offpeak.cached.toFixed(3) + '。'
+        + '包额度按峰价标定（覆盖全时段，含高峰），所以用峰价才对得上卡片数字。'
+        + '按量实际计费会按真实时段占比（高峰占 ' + sharePct + '%，空闲占 '
+        + restPct + '%）加权，所以实际按量支出通常低于按峰价算的数。</p>';
     }
-    out += '<p>另假设（三项均占全部 token，合计 100%）缓存命中率 ' + hitPct + '%、输出占全部 token '
-      + (b.outRatio * 100).toFixed(2) + '%。</p>';
-    out += '<pre class="pn-calc">每百万原始 token 成本\n'
-      + '  = 未命中输入 ' + missPct + '% × ' + avg.input.toFixed(2)
-      + ' = ' + ((1 - b.hit - b.outRatio) * avg.input).toFixed(4) + '\n'
-      + '  + 缓存命中   ' + hitPct + '% × ' + avg.cache.toFixed(3)
-      + ' = ' + (b.hit * avg.cache).toFixed(4) + '\n'
-      + '  + 输出      ' + (b.outRatio * 100).toFixed(2) + '% × ' + avg.output.toFixed(2)
-      + ' = ' + (b.outRatio * avg.output).toFixed(4) + '\n'
-      + '  = ¥' + raw.toFixed(4) + ' / 百万原始 token</pre>';
+    out += '<p>另假设（三项均占全部 token，合计 100%）缓存命中率 ' + pct(b.hit) + '、输出占全部 token '
+      + pct(b.outRatio) + '、未命中 ' + pct(1 - b.hit - b.outRatio) + '。</p>';
+    out += '<pre class="pn-calc">每百万原始 token 的官方峰价加权\n'
+      + '  = 未命中输入 ' + pct(1 - b.hit - b.outRatio) + ' × ' + pk.input.toFixed(2)
+      + ' = ' + ((1 - b.hit - b.outRatio) * pk.input).toFixed(4) + '\n'
+      + '  + 缓存命中   ' + pct(b.hit) + ' × ' + pk.cached.toFixed(3)
+      + ' = ' + (b.hit * pk.cached).toFixed(4) + '\n'
+      + '  + 输出      ' + pct(b.outRatio) + ' × ' + pk.output.toFixed(2)
+      + ' = ' + (b.outRatio * pk.output).toFixed(4) + '\n'
+      + '  = ¥' + peakRaw.toFixed(4) + ' / 百万原始 token</pre>';
+    // 档位百分比：按量价 = 官方价 × 该档百分比（后台可改，最高 80%）。
+    const tp = tierMask && P.paygTierPct ? P.paygTierPct(tierMask) : 0;
+    if (tp > 0) {
+      out += '<p class="pn-dim">上面是<b>官方挂牌价</b>。本站按量价还要乘'
+        + '<b>档位百分比</b>（本档 ' + Math.round(tp * 100) + '%，'
+        + '即官方 ' + (Math.round(tp * 1000) / 100) + ' 折；后台可改）：'
+        + '本站按量价 = 官方价 × ' + Math.round(tp * 100) + '%。</p>';
+    }
     return out;
   }
 

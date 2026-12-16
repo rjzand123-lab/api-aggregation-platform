@@ -158,7 +158,7 @@ window.UserShopCard = (() => {
         + '<span class="shop-row-sub"> · ¥'
         + (+p.payg_unit_price > 0 ? (+p.payg_unit_price).toFixed(4) : '—')
         + '/百万</span>'
-        + '<span class="shop-row-sub"> · 97%命中/0.5%输出'
+        + '<span class="shop-row-sub"> · 95%命中/0.6%输出'
         + (Q.isValley(p) ? '/谷价'
           : Q.isBalanced(p) ? '/峰谷各半' : '/全峰') + '</span>'));
     }

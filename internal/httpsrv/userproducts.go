@@ -100,7 +100,9 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 			// 不再只有两态。旧值用 92% 标定结构 + 真实峰谷占比，和弹窗各说
 			// 一套，用户会以为数字被改过。
 			version := app.PlanVersionOf(&p)
-			paygUnit = payg.UnitAt(0.97, 0.005, version) // CrossFactor=1，同档标准价
+			// 2026-12-16：做包画像改为 95% 命中 / 4.4% 未命中 / 0.6% 输出，
+			// 对比默认占比必须同源，否则卡片「省多少」与说明卡口径打架。
+			paygUnit = payg.UnitAt(0.95, 0.006, version) // CrossFactor=1，同档标准价
 			if paygUnit > 0 && unit > 0 {
 				savePct = int((1 - unit/paygUnit) * 100)
 			}
@@ -110,7 +112,7 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 			// 「套餐 > 同档按量 > 官方」的主比较。
 			yourPayg := payg
 			yourPayg.CrossFactor = payg.YourCrossFactor
-			yourUnit := yourPayg.UnitAt(0.97, 0.005, version)
+			yourUnit := yourPayg.UnitAt(0.95, 0.006, version)
 			out["your_payg_unit_price"] = yourUnit
 			// ## 谷价版为什么按「全谷价」比价而不是「峰谷各半」
 			//
@@ -119,7 +121,7 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 			// 在谷时本来就按谷价计费——两边同一套谷价，「省多少」才是真的。
 			// 若拿峰谷各半去比，按量侧被峰价拉高，算出来的省 x% 也虚高。
 			// 完整推导见 productquote_compare.go 文件头的「谷价版比价口径」。
-			out["payg_basis"] = "97%命中 / 2.5%未命中 / 0.5%输出；" + map[string]string{
+			out["payg_basis"] = "95%命中 / 4.4%未命中 / 0.6%输出；" + map[string]string{
 				"0": "全谷价", "50": "峰谷各半", "100": "全峰价",
 			}[version]
 			out["compare"] = map[string]any{
@@ -127,8 +129,8 @@ func (s *Server) productQuote(uid int, p app.Product, payFen int, channel, billi
 				"official":      app.OfficialComparePriceSet(),
 				"version":       version,
 				"fx":            app.OfficialCNYPerUSD,
-				"default_hit":   0.97,
-				"default_out":   0.005,
+				"default_hit":   0.95,
+				"default_out":   0.006,
 				"max_out":       0.006,
 				"calibrate_hit": app.PlanEstimateCacheHit(),
 				"calibrate_out": app.PlanEstimateOutputRatio(),

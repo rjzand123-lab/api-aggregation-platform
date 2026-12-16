@@ -189,6 +189,20 @@ window.PlanPricing = (() => {
     return quota().paygPerMillionPeak(basis);
   }
 
+  /** 某档位的按量付费百分比（相对官方价）；未下发返回 0 */
+  function paygTierPct(mask) {
+    if (!basis || !basis.paygTierPct) return 0;
+    const v = +basis.paygTierPct[+mask];
+    return v > 0 && v <= 1 ? v : 0;
+  }
+
+  /** 某档位按量付费的全峰单价（挂牌价 × 该档百分比）；未就绪返回 0 */
+  function paygPerMillionPeakFor(mask) {
+    const base = paygPerMillionPeak();
+    const pct = paygTierPct(mask);
+    return base > 0 && pct > 0 ? base * pct : 0;
+  }
+
   // 全部分解函数实现在 plan-pricing-quota.js：本文件只留「状态 + 转发」。
   // 按量公式与额度标定都要用同一份 basis/price（见 setBasis），
   // 所以 quota 模块做成「注入 getter」而不是自己存一份——两处各存一份
@@ -231,6 +245,8 @@ window.PlanPricing = (() => {
     billingRatio: billingRatio,
     paygPerMillionBilling: paygPerMillionBilling,
     paygPerMillionPeak: paygPerMillionPeak,
+    paygTierPct: paygTierPct,
+    paygPerMillionPeakFor: paygPerMillionPeakFor,
     planBaseUnit: planBaseUnit,
     planBaseUnitFor: planBaseUnitFor,
     tierMultiplier: tierMultiplier,

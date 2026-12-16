@@ -108,7 +108,11 @@ window.ShopPlanNote = (() => {
 
   /** 完整说明卡片的 HTML */
   function cardHTML(items) {
-    const payg = P ? P.paygPerMillionPeak() : 0;
+    // 按量价要乘当前档位的百分比（官方价 × 该档百分比）；取不到档位就退回官方价。
+    const tierMask = items && items.length ? (+items[0].tier_mask || 0) : 0;
+    const payg = P
+      ? (tierMask && P.paygPerMillionPeakFor ? P.paygPerMillionPeakFor(tierMask) : P.paygPerMillionPeak())
+      : 0;
     const calc = window.ShopPlanNoteCalc;
     return '<div class="pn-card">'
       + '<h3>额度包（Token Plan）怎么算的</h3>'
@@ -126,7 +130,7 @@ window.ShopPlanNote = (() => {
 
       + '<div class="pn-block">'
       + '<h4>2. 按量付费怎么折算</h4>'
-      + (calc ? calc.html() : '<p class="pn-dim">换算依据加载中……</p>')
+      + (calc ? calc.html(tierMask) : '<p class="pn-dim">换算依据加载中……</p>')
       + '</div>'
 
       + '<div class="pn-block">'
