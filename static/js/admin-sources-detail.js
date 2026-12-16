@@ -23,12 +23,7 @@
 'use strict';
 
 window.AdminSourcesDetail = (() => {
-  /**
-   * 明细行内容
-   *
-   * 渲染模块未加载时（脚本顺序错/缓存旧版本）只显示账号数量，
-   * 不抛错——否则一个子模块缺失会让整张源列表渲染中断。
-   */
+  /** 明细行内容；渲染模块未加载时降级为账号数量，不中断整张源列表。 */
   function body(s) {
     const list = Array.isArray(s.accounts) ? s.accounts : [];
     if (typeof RelayAccRender === 'undefined') {
@@ -39,16 +34,7 @@ window.AdminSourcesDetail = (() => {
     return RelayAccRender.detailBody(s);
   }
 
-  /**
-   * 顶部汇总条（2026-12-07 恢复）
-   *
-   * 需求原话：「之前在返代渠道页面的那几个对渠道相关的功能」。
-   * 原来反代渠道页顶部有一条：渠道 N/M · 账号 N · 自动签到 N · 合计剩余积分 N，
-   * 外加「积分已用完」的红色徽标。合并时漏掉了，这里按同一口径恢复。
-   *
-   * 统计只算**当前档位 TAB 下已显示的**反代源，不是全站反代源——
-   * 管理员切到「最高」档时看的是这一档的家底，混进别的档会让他对不上数。
-   */
+  /** 顶部汇总条：只统计当前档位 TAB 下已显示的反代源，口径与旧反代页一致。 */
   function summary(list) {
     const items = (list || []).filter(s => s && s.is_relay);
     if (!items.length) return '';
@@ -59,6 +45,7 @@ window.AdminSourcesDetail = (() => {
       ? i.accounts.filter(a => a.checkin && a.checkin.enabled).length : 0), 0);
     const credits = items.reduce((sum, i) => sum + (Number(i.credits_sum) || 0), 0);
     const exhausted = items.reduce((n, i) => n + (Number(i.accounts_exhausted) || 0), 0);
+    const expN = (typeof RelayExpiring !== 'undefined') ? RelayExpiring.allForSources(items).length : 0;
     // 金额口径与原反代页一致：两位小数
     const num = v => String(Math.round(Number(v) * 100) / 100);
     const chip = (label, value, cls) => '<span class="badge ' + cls
@@ -70,6 +57,10 @@ window.AdminSourcesDetail = (() => {
       + chip('自动签到', checkin, checkin ? 'on' : 'off')
       + chip('合计剩余积分', num(credits), 'ok')
       + (exhausted ? chip('积分已用完', exhausted, 'err') : '')
+      + (expN > 0
+        ? '<button type="button" class="btn sm ghost" id="src-exp-all" title="点击查看 7 天内到期的额度包及所属账号">'
+          + '7 天内到期 ' + expN + ' 个</button>'
+        : '')
       + '</div>';
   }
 

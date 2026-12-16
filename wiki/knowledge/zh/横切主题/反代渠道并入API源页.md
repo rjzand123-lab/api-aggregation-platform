@@ -12,6 +12,7 @@ source_files:
   - static/js/admin-sources-row.js
   - static/js/admin-sources-actions.js
   - static/js/admin-sources-detail.js
+  - static/js/admin-relay-expiring.js
   - static/js/admin-sources-probe.js
   - static/js/source-modal-picker.js
   - static/js/source-modal-resource.js
@@ -234,8 +235,8 @@ API 源页本身与反代渠道的合并逻辑未变。
 | 卡内断言 | 现状 |
 |---|---|
 | 表头列数 `COL_N = 12` | `admin-sources.js:84` 仍为 12；空状态行用 `colspan="${COL_N}"` |
-| 反代源复用 `RelayAccRender` 三处 | `accountCell`(:139) / `creditCell`(:172) / `detailBody`(:222) 均在 `admin-relay-accounts-render.js`，本卡无第二套实现 |
-| 汇总条 `AdminSourcesDetail.summary` 只统计当前档位反代源 | `admin-sources-detail.js:52` 先 `filter(s => s && s.is_relay)`，调用方只传当前 TAB 的列表 |
+| 反代源复用 `RelayAccRender` 三处 | `accountCell`(:143) / `creditCell`(:176) / `detailBody`(:231) 均在 `admin-relay-accounts-render.js`，本卡无第二套实现 |
+| 汇总条 `AdminSourcesDetail.summary` 只统计当前档位反代源 | `admin-sources-detail.js:39` 先 `filter(s => s && s.is_relay)`，调用方只传当前 TAB 的列表 |
 | 一键续期转发 + 缺失提示 | `admin-sources-actions.js:153` 先 `typeof RelayRefresh === 'undefined'` 再给「续期模块未加载，请刷新页面」 |
 | 续期按钮的协议条件 | `admin-sources-row.js:101` 已从 `workbuddy` 扩到「`workbuddy` 或 `trae`」（卡内 2026-12-11 一条已记） |
 | 「测试」结果留在行内 | 见上一节，2026-12-14 落地 |
@@ -252,3 +253,7 @@ API 源页本身与反代渠道的合并逻辑未变。
 - 2026-12-15：新增「不常用」收纳区。入口可在菜单设置页逐个勾选/取消，收进侧栏底部默认收起的「不常用」组；**取消勾选即回到它原来的分组**（分组字段全程不改写，只是渲染时被 collectRare 摘出来）。默认被收进的入口：内容管理、异常交叉。
 
 - 2026-12-15：`static/js/sidebar-data.js` 默认菜单调整——原「更多」组里的 10 个入口（模型、费率定价、代理设置、贡献审核、工单、内容管理、异常交叉、密钥、卡密、菜单设置）改标 rare，统一收进侧栏底部默认收起的「不常用」组；其余入口与所属分组不变，取消标记即回原分组。
+
+> 2026-12-16 复核：`admin-sources-actions.js` 绑定 `RelayExpiring` 的渠道/汇总条点击弹窗，`admin-sources-detail.js` 汇总条新增「7 天内到期 N 个」入口；渠道合并与列表渲染结论不变。
+
+> 2026-12-16 复核：`yqapi/sources.html:123` 新增 `admin-relay-expiring.js` 脚本标签（置于 `admin-relay-accounts-render.js` 之后），页内其余脚本顺序不变、相关静态资源版本号同步刷新。

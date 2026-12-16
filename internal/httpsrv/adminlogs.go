@@ -1,11 +1,4 @@
-// 管理端请求日志路由分发。
-//
-// 从 admincore.go 拆出（原 adminLogs 单函数 276 行、admincore.go 2076 行，均超硬上限）。
-// 逻辑本体按职责拆在 admin-logs-*.go：
-//   - admin-logs-query.go：筛选条件、计数、明细查询、下拉选项
-//   - admin-logs-render.go：明细行 → 前端契约字段
-//   - admin-logs-group.go：按时间窗口聚合
-//   - admin-logs-maintain.go：清理与载荷查看
+// 管理端请求日志路由分发；查询、渲染、分组与清理分在 admin-logs-*.go。
 package httpsrv
 
 import (
@@ -20,6 +13,8 @@ func (s *Server) adminLogs(w http.ResponseWriter, r *http.Request, route string,
 	switch route {
 	case "logs":
 		s.adminLogsList(w, r)
+	case "logs_session":
+		s.adminLogSessionRows(w, r)
 	case "logs_purge":
 		s.adminLogsPurge(w, r)
 	case "log_payload":
@@ -49,15 +44,18 @@ func (s *Server) adminLogsList(w http.ResponseWriter, r *http.Request) {
 	// 每页只剩一行；而 total 却是记录条数，页码与内容对不上。
 	var rows []map[string]any
 	var total int
+	var sessionGroups []map[string]any
 	if fGroup == "session" {
-		// 会话折叠：与窗口合并同理，先在库里对**组**分页，再取本页明细。
-		total = s.logSessionCount(whereSQL)
+		// 会话折叠：先对组分页，只返回摘要；明细在展开某段对话时再按需取。
+		// 计数必须带上筛选参数：否则带条件时会因占位符缺参查失败，
+		// total 恒为 0，分页只剩一页（筛选后页码失效）。
+		total = s.logSessionCount(whereSQL, args)
 		keys := s.logSessionKeys(whereSQL, args, per, page)
-		rows = s.logRowsOfSessions(whereSQL, args, keys)
-		if rows == nil {
+		if keys == nil {
 			apiErr(w, "查询失败", 500)
 			return
 		}
+		sessionGroups = s.logSessionSummaries(whereSQL, args, keys)
 	} else if winSize > 0 {
 		total = s.logGroupCount(whereSQL, winSize)
 		keys := s.logGroupKeys(whereSQL, args, winSize, per, page)
@@ -75,11 +73,11 @@ func (s *Server) adminLogsList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	list := logRowsToMaps(rows)
 	var groups []map[string]any
 	if fGroup == "session" {
-		groups = logGroupBySession(list)
+		groups = sessionGroups
 	} else {
+		list := logRowsToMaps(rows)
 		groups = logGroupByWindow(list, winSize)
 	}
 

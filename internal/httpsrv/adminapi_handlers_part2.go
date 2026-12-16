@@ -1,18 +1,12 @@
 // 管理端路由表（续）：日志 / 资金 / 价格 / 卡密 / 源 / 源测试 / 源密钥 / 模型 / 反代。
-//
-// 从 adminapi_handlers.go 按体积拆出（原文件 262 行，超 240 死线）。
-// Go 不允许把一个 map 字面量拆到两个文件，因此这里用「分部 + init 合并」：
-// 每张分表在自己的文件里定义、在自己的 init() 里合并进 adminHandlers，
-// 合并时做重名检测（重名 = 两条登记抢同一 route）。
-//
-// 本表之后的反代厂商 / 设置扩展 / 商品 / 贡献 / 用户绑定 / 代理 / 基础设置
-// 在 adminapi_handlers_part3.go。新增接口时按业务域挑一张表加一行即可，
-// 「新增接口只加一行」的性质不因拆表而改变。
+// 每张分表在本文件定义、在 init() 合并进 adminHandlers（重名即 panic）。
+// 后续扩展表见 adminapi_handlers_part3.go；新增接口按业务域挑一张表加一行。
 package httpsrv
 
 var adminHandlersPart2 = map[string]adminRoute{
 	// —— 日志 ——
 	"logs": {h: (*Server).adminLogs, ro: true},
+	"logs_session": {h: (*Server).adminLogs, ro: true},
 	// 订单列表（2026-12-05）：只读 pay_orders，不写库、不打平台。
 	// 手动「同步查单」是另一条路由——列表页刷新不该有副作用。
 	"pay_orders": {h: adminPayOrdersHandler, ro: true},
@@ -130,14 +124,7 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"trae_login_complete": {h: (*Server).adminRelay},
 }
 
-// init 把本分表合并进权威表 adminHandlers。
-//
-// 放在定义表的同一个文件里是刻意的：2026-11-30 拆表时合并点写在了主文件
-// （adminapi_handlers.go），却漏掉这段代码，结果本表 123 条路由全部没登记，
-// 管理后台每个页面都回 404「未知接口」。谁定义表谁负责注册，新增分表照抄
-// 这一行即可，不依赖主文件记得它的存在。
-//
-// 包级变量先于所有 init 完成初始化，所以这里 adminHandlers 一定已就绪。
+// init 把本分表合并进权威表 adminHandlers；谁定义表谁负责注册，避免漏合并导致路由 404。
 func init() {
 	registerAdminRoutes(adminHandlersPart2)
 }

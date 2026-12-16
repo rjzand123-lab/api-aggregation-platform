@@ -17,16 +17,7 @@
   // 需要逐条时再切「逐条展开」。
   let logGroup = 'session';
 
-  /**
-   * 日志列表容器（页内标签的「日志列表」面板）
-   *
-   * ## 为什么列表写进 #log-host 而不是整个 #app-view
-   *
-   * 2026-12-08 加了「保留期」标签。若列表仍然重绘整个 #app-view，
-   * 每次翻页/改筛选都会把标签栏一起重建 → 当前选中的标签被打回第一个，
-   * 用户在「保留期」里保存后刷新一次就跳回列表。
-   * 所以标签栏与两个面板一次性建好，列表只重绘自己那一块。
-   */
+  /** 日志列表容器（页内标签的「日志列表」面板）；只重绘列表块，避免重建标签栏。 */
   const logHost = () => document.getElementById('log-host') || view;
 
   const LOG_COLS = {
@@ -44,6 +35,15 @@
 
   /** URL 上的会话锁定值（空=未锁定） */
   const sessFilterOn = () => new URLSearchParams(location.search).get('session') || '';
+
+  /** 按需加载某段会话的明细（列表接口只给摘要，展开时再取） */
+  async function loadSessionDetail(fp) {
+    const qs = ['route=logs_session', 'session=' + encodeURIComponent(fp)];
+    const parts = LogsFilterForm.queryParts(logFilter);
+    if (parts.length) qs.push(...parts);
+    const d = await Api.call('/api/admin?' + qs.join('&'));
+    return Array.isArray(d.items) ? d.items : [];
+  }
 
   async function loadLogs(page = 1) {
     const host = logHost();
@@ -105,7 +105,7 @@
     } else if (d.group === 'none') {
       window.LogsRender.renderExpanded(tbody, groups, T, tokCell);
     } else if (d.group === 'session') {
-      window.LogsRender.renderSessions(tbody, groups, T, fmt, tokCell);
+      window.LogsRender.renderSessions(tbody, groups, T, fmt, tokCell, { loadDetail: loadSessionDetail });
     } else {
       window.LogsRender.renderMerged(tbody, groups, T, fmt, tokCell);
     }
@@ -120,9 +120,17 @@
     });
     // 「查看全部会话明细」：一次性展开本页所有会话，便于滚动通读
     const expandAll = document.getElementById('log-expand-all');
-    if (expandAll) expandAll.addEventListener('click', () => {
+    if (expandAll) expandAll.addEventListener('click', async () => {
       const anyClosed = Array.from(document.querySelectorAll('[data-sess-body]')).some(el => el.hidden);
-      document.querySelectorAll('[data-sess-body]').forEach(el => { el.hidden = !anyClosed; });
+      if (anyClosed) {
+        if (!window.LogsRender || !window.LogsRender.expandAllSessions) return;
+        expandAll.disabled = true;
+        expandAll.textContent = '正在展开…';
+        await window.LogsRender.expandAllSessions(tbody);
+        expandAll.disabled = false;
+      } else if (window.LogsRender && window.LogsRender.collapseAllSessions) {
+        window.LogsRender.collapseAllSessions(tbody);
+      }
       expandAll.textContent = anyClosed ? '收起全部会话明细' : '查看全部会话明细';
     });
     // 合并查看按钮
@@ -189,12 +197,7 @@
     });
   }
 
-  /**
-   * 建标签骨架（日志列表 / 保留期），然后加载列表
-   *
-   * 保留期卡片的初始值在这里取：它是「日志留多久」的配置，与列表同页。
-   * 读不到时按后端默认值（7 / 15 天）渲染，不阻塞列表——列表是主内容。
-   */
+  /** 建标签骨架（日志列表 / 保留期）并加载列表；保留期读取失败不阻塞主列表。 */
   async function boot() {
     let lr;
     try { lr = await Api.call('/api/admin?route=log_retention_settings', {}, true); }

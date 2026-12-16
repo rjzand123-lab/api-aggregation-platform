@@ -187,6 +187,22 @@ window.AdminSourcesActions = (() => {
 
     // 重绘后恢复仍在进行/已有结果的源级测试状态
     view.querySelectorAll('[data-src-test-row]').forEach(r => syncTestRow(r.dataset.srcTestRow));
+
+    // 7 天内到期的额度包：点击查看该渠道的账号与额度包明细
+    view.querySelectorAll('.relay-expiring-btn').forEach(btn => btn.addEventListener('click', e => {
+      e.stopPropagation();
+      if (typeof RelayExpiring === 'undefined') { App.flash('到期提醒模块未加载，请刷新页面', true); return; }
+      const s = find(btn.dataset.expSrc);
+      if (!s) return;
+      RelayExpiring.openModal(RelayExpiring.forSource(s), '7 天内到期的额度包 · ' + (s.name || ''));
+    }));
+    const expAll = view.querySelector('#src-exp-all');
+    if (expAll) expAll.addEventListener('click', e => {
+      e.stopPropagation();
+      if (typeof RelayExpiring === 'undefined') { App.flash('到期提醒模块未加载，请刷新页面', true); return; }
+      const rows = RelayExpiring.allForSources(srcs.filter(s => s && s.is_relay));
+      RelayExpiring.openModal(rows, '7 天内到期的额度包（本档全部反代渠道，共 ' + rows.length + ' 个）');
+    });
   }
 
   /** 把某个源的测试状态同步到当前表格（按钮文案/禁用 + 结果行） */

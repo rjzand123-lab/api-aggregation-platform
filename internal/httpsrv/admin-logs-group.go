@@ -8,32 +8,6 @@ import (
 	"time"
 )
 
-// logGroupBySession 按会话指纹聚合（空指纹归到同一个「无会话ID」组）。
-//
-// 空指纹组的明细条数已由 SQL 侧封顶（logSessionEmptyCap），这里只负责归组，
-// 组上的 capped 标记让前端说明「只显示了最近 N 条」。
-func logGroupBySession(list []map[string]any) []map[string]any {
-	groups := []map[string]any{}
-	byKey := map[string]map[string]any{}
-	for _, it := range list {
-		fp := strOf(it, "session_fp")
-		if g, ok := byKey[fp]; ok {
-			g["items"] = append(g["items"].([]map[string]any), it)
-			continue
-		}
-		g := map[string]any{
-			"session_fp": fp,
-			"items":      []map[string]any{it},
-		}
-		if fp == "" {
-			g["capped"] = logSessionEmptyCap
-		}
-		byKey[fp] = g
-		groups = append(groups, g)
-	}
-	return groups
-}
-
 // logGroupByWindow 按「日期 + 窗口序号」把明细聚合成 groups
 //
 // winSize 为 0 时每行单独一组（group=none）。

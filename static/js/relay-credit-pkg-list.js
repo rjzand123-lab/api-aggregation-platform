@@ -120,5 +120,37 @@ window.RelayPkgList = (() => {
     return (Array.isArray(list) ? list : []).filter(p => p && !isUsedUp(p)).length;
   }
 
-  return { html, text, parts, endText, isUsedUp, activeCount, num };
+  /** 到期时间 → 本地时间戳（毫秒）；只认 YYYY-MM-DD 开头，无法解析返回 null */
+  function endMs(v) {
+    const s = String(v == null ? '' : v).trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+      Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0));
+    return isNaN(d.getTime()) ? null : d.getTime();
+  }
+
+  /** 距到期还有几天（向上取整；已过期或无法解析返回 null） */
+  function daysLeft(p, nowMs) {
+    const end = endMs((p || {}).end_time);
+    if (end === null) return null;
+    const now = nowMs === undefined ? Date.now() : Number(nowMs);
+    const ms = end - now;
+    return ms < 0 ? null : Math.ceil(ms / 86400000);
+  }
+
+  /** 未来 days 天内到期、且还没用完的包（已过期/已用完/未生效不算） */
+  function expiring(list, days, nowMs) {
+    const limit = Number(days) > 0 ? Number(days) : 7;
+    const now = nowMs === undefined ? Date.now() : Number(nowMs);
+    const upper = now + limit * 86400000;
+    const out = (Array.isArray(list) ? list : []).filter(p => {
+      if (!p || p.inactive || isUsedUp(p)) return false;
+      const end = endMs(p.end_time);
+      return end !== null && end >= now && end <= upper;
+    });
+    return out.sort((a, b) => (endMs(a.end_time) || 0) - (endMs(b.end_time) || 0));
+  }
+
+  return { html, text, parts, endText, isUsedUp, activeCount, num, endMs, daysLeft, expiring };
 })();

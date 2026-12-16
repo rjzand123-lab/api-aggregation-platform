@@ -9,6 +9,8 @@ scope:
     - 'static/js/admin-sources*.js'
 source_files:
     - internal/httpsrv/adminsources.go
+    - internal/httpsrv/admin-sources-list.go
+    - internal/httpsrv/admin-source-health.go
     - internal/httpsrv/admin-sources-save.go
     - internal/httpsrv/admin-source-util.go
     - internal/httpsrv/admin-source-keys.go
@@ -23,6 +25,7 @@ source_files:
     - static/js/admin-source-health.js
     - static/js/admin-sources-detail.js
     - static/js/admin-sources-row.js
+    - static/js/admin-relay-expiring.js
 ---
 
 ## 概述
@@ -69,3 +72,5 @@ source_files:
 - 保存路径与测试路径的 SSRF 白名单（UrlGuardError）必须保持一致——同一地址在保存被拒、测试也必须被拒。
 - 修改源字段时先核对 sourceinput.go 是否已收口默认值，HTTP 层不要重复抄字段映射。
 - keyHealthOf 的判定顺序是前端徽标的权威口径，改动需同步 admin-source-health.js 与密钥行渲染。
+
+> 2026-12-16 复核：`admin-sources-actions.js` 新增 7 天内到期额度包弹窗入口，`admin-sources-detail.js` 汇总条显示临期数量；源管理与保存逻辑未变。

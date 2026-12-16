@@ -178,10 +178,15 @@ const RelayAccRender = (() => {
     const sum = num(it.credits_sum);
     const exhausted = Number(it.accounts_exhausted || 0);
     const unknown = Number(it.accounts_unknown || 0);
+    const expN = (typeof RelayExpiring !== 'undefined') ? RelayExpiring.countForSource(it) : 0;
+    const expBtn = expN > 0
+      ? '<button type="button" class="btn sm ghost relay-expiring-btn" data-exp-src="' + T(it.id) + '"'
+        + ' title="7 天内到期额度包 ' + expN + ' 个，点击查看账号与额度包">快到期 ' + expN + ' 个</button> '
+      : '';
     const bits = [];
     if (exhausted > 0) bits.push('<span class="badge err sm">' + exhausted + ' 个账号积分已用完</span>');
     if (unknown > 0) bits.push('<span class="badge off sm">' + unknown + ' 个待查询</span>');
-    return '<b>合计剩余 ' + T(sum === null ? '—' : sum) + '</b> <span>' + (bits.join(' ') || '<span class="muted">全部可用</span>') + '</span>';
+    return expBtn + '<b>合计剩余 ' + T(sum === null ? '—' : sum) + '</b> <span>' + (bits.join(' ') || '<span class="muted">全部可用</span>') + '</span>';
   }
 
   /** 单个账号块：身份 + 积分 + 签到计划 + 状态 */
