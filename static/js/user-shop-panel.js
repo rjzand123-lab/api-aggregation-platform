@@ -66,7 +66,7 @@ window.UserShopPanel = (() => {
     if (!t || !t.mask) return '';
     return '<p class="shop-custom-guide">'
       + '这一档没有你想买的价格？'
-      + '<a href="#sqc" id="shop-custom-guide">回到上面自己填金额 →</a>'
+      + '<a href="#sqc" id="shop-custom-guide">点这里自己填金额 →</a>'
       + '</p>';
   }
 
@@ -129,11 +129,11 @@ window.UserShopPanel = (() => {
       + customHTML(curTab === 'topup')
       + relook
       + refundLink
-      // 自定义额度包：2026-12-16 需求方要求放到预置卡片上方、退款说明按钮下方。
-      + customQuotaHTML(curTab)
-      + body
-      // 预置包下方保留引导入口：浏览完价位可直接跳去上面自定义。
+      // 2026-12-16 需求方指定：引导句紧贴退款说明按钮下方，自定义填写框留在卡片下方。
       + customGuideHTML(curTab, items.length > 0)
+      + body
+      // 自定义额度包：留在预置卡片下方（填写区在浏览价位之后）。
+      + customQuotaHTML(curTab)
       // 变量表（2026-12-08）：需求方要求「把每个数据是多少、为什么是这个
       // 数据放到购买页，并告知变量是谁，让别人不懂的可以直接复制问 AI」。
       // 位置在自定义额度包**之后**、对照图与说明卡之前：买不买已经定了，

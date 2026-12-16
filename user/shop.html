@@ -148,11 +148,11 @@
      早于 plan-pricing.js 则 configure() 拿到未就绪的基准并**整块隐藏**：
      不报错、不提示，表现成「这个功能没做」。 -->
 <script src="/static/js/user-shop-custom-quota-calc.js?v=edf7b510"></script>
-<script src="/static/js/user-shop-custom-quota.js?v=5beedd89"></script>
+<script src="/static/js/user-shop-custom-quota.js?v=4fdafbcd"></script>
 <!-- 自定义包的表单事件（2026-12-08 从上面那个文件拆出：那边 248 行超死线）。
      必须在 user-shop-custom-quota.js 之后加载：bind() 里要读
      window.UserShopCustomQuotaBind。 -->
-<script src="/static/js/user-shop-custom-quota-bind.js?v=820e8162"></script>
+<script src="/static/js/user-shop-custom-quota-bind.js?v=f55c656f"></script>
 <!-- 说明卡的三块内容各自成文件（见各文件头），note 只拼骨架：
      -calc  按量付费的算式区（价格由后端下发）
      -parts 一个合计池怎么算（计费 token 公式；2026-12-07 起不再拆三项）
@@ -178,7 +178,7 @@
 <!-- 余额条与 TAB 面板 HTML（纯格式化）。
      2026-12-07 从 user-shop-page.js 拆出（原 216 行）：那边只留
      「拉数据 → 切 TAB → 绑事件 → 失败态」。须先于主控加载。 -->
-<script src="/static/js/user-shop-panel.js?v=7446e27e"></script>
+<script src="/static/js/user-shop-panel.js?v=c373d792"></script>
 <!-- 额度包三笔账对比（2026-12-11）：calc 为纯计算，compare 负责弹窗。
      必须在 user-shop-page.js 之前加载；页面用事件委托处理 [data-compare]。 -->
 <script src="/static/js/user-shop-compare-calc.js?v=9e4c1bf0"></script>

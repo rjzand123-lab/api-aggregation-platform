@@ -30,7 +30,7 @@ window.UserShopCustomQuotaBind = (() => {
    *     getMask, evaluate, maskName, onPaid }
    */
   function bind(S) {
-    // 预设包下方的引导入口：点了滚到表单并聚焦输入框，用户不用自己找。
+    // 退款说明下方的引导入口：点了滚到下方表单并聚焦输入框，用户不用自己找。
     const guide = document.getElementById('shop-custom-guide');
     if (guide) {
       guide.addEventListener('click', ev => {

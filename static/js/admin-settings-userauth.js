@@ -66,8 +66,8 @@ const AdminSettingsUserAuth = (() => {
       </tr>`).join('') + '</tbody></table>';
   }
 
-  async function refreshKeys(view) {
-    const box = view.querySelector('#ua-keys');
+  async function refreshKeys(root) {
+    const box = root.querySelector('#ua-keys');
     if (!box) return;
     try {
       const d = await Api.call('/api/admin?route=user_auth_keys', {}, true);
@@ -77,8 +77,8 @@ const AdminSettingsUserAuth = (() => {
           const r = await Api.call('/api/admin?route=user_auth_key_rotate', {
             method: 'POST', body: { key_id: +btn.dataset.uaRotate }, csrf: true,
           });
-          showKeyResult(view, r);
-          refreshKeys(view);
+          showKeyResult(root, r);
+          refreshKeys(root);
         } catch (e) { App.flash(e.message || '轮换失败', true); }
       }));
       box.querySelectorAll('[data-ua-revoke]').forEach(btn => btn.addEventListener('click', async () => {
@@ -93,8 +93,8 @@ const AdminSettingsUserAuth = (() => {
     } catch (e) { box.innerHTML = '<div class="alert err">' + T(e.message || '读取失败') + '</div>'; }
   }
 
-  function showKeyResult(view, r) {
-    const box = view.querySelector('#ua-key-result');
+  function showKeyResult(root, r) {
+    const box = root.querySelector('#ua-key-result');
     if (!box || !r) return;
     box.innerHTML = '<div class="alert ok">新密钥（只显示这一次，请立即保存）：<br>' +
       '<code>' + T(r.prefix || '') + '.' + T(r.secret || '') + '</code></div>';
@@ -103,31 +103,48 @@ const AdminSettingsUserAuth = (() => {
   async function mount(view) {
     const save = view.querySelector('#ua-save');
     if (!save) return;
-    const btn = view.querySelector('#ua-key-create');
+    // 取值一律以卡片自身为根：打开分组弹窗时卡片被搬进弹窗，不再位于 view 之下，
+    // 用 view 查字段只会拿到 null，保存时直接抛错（接口因此返回 500）。
+    const root = save.closest('.card') || view;
+    const btn = root.querySelector('#ua-key-create');
     if (btn) btn.addEventListener('click', async () => {
       try {
         const r = await Api.call('/api/admin?route=user_auth_key_create', { method: 'POST', body: {}, csrf: true });
-        showKeyResult(view, r);
-        refreshKeys(view);
+        showKeyResult(root, r);
+        refreshKeys(root);
       } catch (e) { App.flash(e.message || '生成失败', true); }
     });
-    save.addEventListener('click', async () => {
+
+    async function saveConfig() {
+      const mode = root.querySelector('#ua-mode');
+      const remoteUrl = root.querySelector('#ua-remote-url');
+      const mailUrl = root.querySelector('#ua-mail-url');
+      const mailFrom = root.querySelector('#ua-mail-from');
+      if (!mode || !remoteUrl || !mailUrl || !mailFrom) {
+        throw new Error('配置项没加载完整，请刷新页面重试');
+      }
       const body = {
-        mode: view.querySelector('#ua-mode').value,
-        remote_url: view.querySelector('#ua-remote-url').value.trim(),
-        mail_api_url: view.querySelector('#ua-mail-url').value.trim(),
-        mail_from: view.querySelector('#ua-mail-from').value.trim(),
+        mode: mode.value,
+        remote_url: remoteUrl.value.trim(),
+        mail_api_url: mailUrl.value.trim(),
+        mail_from: mailFrom.value.trim(),
       };
-      const rk = view.querySelector('#ua-remote-key').value.trim();
-      const mk = view.querySelector('#ua-mail-key').value.trim();
+      const remoteKey = root.querySelector('#ua-remote-key');
+      const mailKey = root.querySelector('#ua-mail-key');
+      const rk = remoteKey ? remoteKey.value.trim() : '';
+      const mk = mailKey ? mailKey.value.trim() : '';
       if (rk) body.remote_key = rk;
       if (mk) body.mail_api_key = mk;
-      try {
-        await Api.call('/api/admin?route=user_auth_set', { method: 'POST', body, csrf: true });
-        App.flash('用户系统配置已保存');
-      } catch (e) { App.flash(e.message || '保存失败', true); }
+      await Api.call('/api/admin?route=user_auth_set', { method: 'POST', body, csrf: true });
+      App.flash('用户系统配置已保存');
+    }
+
+    save.addEventListener('click', async () => {
+      try { await saveConfig(); } catch (e) { App.flash(e.message || '保存失败', true); }
     });
-    await refreshKeys(view);
+    // 弹窗底部「保存本组全部」此前漏接这张卡，点了底部按钮对用户系统配置无反应
+    AdminSettingsLayout.wireSave(root, saveConfig);
+    await refreshKeys(root);
   }
 
   return { card, mount };
