@@ -1,83 +1,65 @@
-/* 请求日志表格：固定列宽 + 点击展开（2026-12-16）
- *
- * ## 解决什么
- *
- * 旧表格 17 列内容自然撑开，全屏也塞不下，横向滚动条在页面最底部，
- * 必须滑到底才能左右拉。现在给每列一个上限宽度，超出的省略号显示，
- * 点单元格展开全文——一屏能看完整行，不再需要页底横滚。
- *
- * ## 为什么用 table-layout: fixed
- *
- * 默认 auto 布局会按内容扩张列宽，max-width 根本压不住。
- * fixed 让列宽由表头设定，内容再长也只溢出被裁剪（配合省略号）。
- *
- * ## 为什么保留横滚而不是强制不滚
- *
- * 窄屏/手机上 17 列必然放不下；固定列宽后总宽仍可能超屏，
- * 所以容器保留 overflow-x，但表头吸顶，滚动时始终知道自己在看哪列。
- */
+/* 请求日志表格：按容器比例分列，桌面一屏不横滚（2026-12-16） */
 
 .log-table-wrap {
   overflow-x: auto;
-  /* 表头吸顶时不要被父级 card 的圆角裁掉 */
   border-radius: 8px;
 }
 
+/* 17 列按比例分满容器：桌面不再出现横向滚动条，窄屏才允许滚动 */
 .log-table {
   table-layout: fixed;
   width: 100%;
-  /* 17 列的最小总宽：低于这个值各列会挤到无法阅读，宁可横向滚动 */
-  min-width: 1500px;
+  font-size: var(--fs-1, 12px);
 }
-
+.log-table th,
+.log-table td {
+  padding: 12px 6px;
+}
 .log-table th {
   position: sticky;
   top: 0;
   z-index: 2;
 }
 
-/* 单元格统一行为：单行、超长省略；点击后由 .is-open 放开 */
+/* 单元格单行省略；点击后由 .is-open 展开全文 */
 .log-table td {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 0; /* 配合 table-layout:fixed，让 text-overflow 真正生效 */
+  max-width: 0;
 }
-
-/* 点击展开：放开高度与宽度限制，完整显示内容 */
 .log-table td.is-open {
   white-space: normal;
   overflow: visible;
   word-break: break-word;
-  /* 展开时仍然限高，避免一条超长载荷把整页撑成几屏（内部滚动查看） */
   max-height: 320px;
   overflow-y: auto;
 }
+.log-table td.is-clipped { cursor: zoom-in; }
+.log-table td.is-clipped.is-open { cursor: zoom-out; }
 
-/* 可展开提示：只在内容真的被截断时才由 JS 加这个类 */
-.log-table td.is-clipped {
-  cursor: zoom-in;
+/* 各列宽度占比，合计 100% */
+.log-table .col-time { width: 6.4%; }
+.log-table .col-back { width: 6.4%; }
+.log-table .col-client { width: 6.2%; }
+.log-table .col-source { width: 5.2%; }
+.log-table .col-keynote { width: 4.8%; }
+.log-table .col-ip { width: 8.4%; }
+.log-table .col-sess { width: 4.8%; }
+.log-table .col-model { width: 6.8%; }
+.log-table .col-params { width: 7%; }
+.log-table .col-stream { width: 2.6%; }
+.log-table .col-status { width: 4.4%; }
+.log-table .col-code { width: 3%; }
+.log-table .col-ms { width: 6.2%; }
+.log-table .col-tokens { width: 7%; }
+.log-table .col-diag { width: 7%; }
+.log-table .col-err { width: 7%; }
+.log-table .col-ops { width: 6.8%; }
+/* 操作列按钮压缩左右留白，保证 17 列时「查看请求」不被截断 */
+.log-table .log-view-btn { padding: 4px 5px; min-height: 32px; }
+
+/* 窄屏保留横向滚动，避免 17 列挤到不可读 */
+@media (max-width: 1100px) {
+  .log-table { min-width: 950px; }
 }
-
-.log-table td.is-clipped.is-open {
-  cursor: zoom-out;
-}
-
-/* 时间列收窄：只显示到秒，毫秒与日期靠 title 看 */
-.log-table .col-time { width: 108px; }
-.log-table .col-back { width: 108px; }
-.log-table .col-client { width: 96px; }
-.log-table .col-source { width: 96px; }
-.log-table .col-keynote { width: 88px; }
-.log-table .col-ip { width: 120px; }
-.log-table .col-sess { width: 92px; }
-.log-table .col-model { width: 128px; }
-.log-table .col-params { width: 150px; }
-.log-table .col-stream { width: 44px; }
-.log-table .col-status { width: 64px; }
-.log-table .col-code { width: 56px; }
-.log-table .col-ms { width: 104px; }
-.log-table .col-tokens { width: 150px; }
-.log-table .col-diag { width: 150px; }
-.log-table .col-err { width: 150px; }
-.log-table .col-ops { width: 92px; }
