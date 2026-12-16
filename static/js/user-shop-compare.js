@@ -123,7 +123,13 @@ window.ShopCompare = (() => {
       + ' + 未命中 ' + cmpPct(r.miss) + ' + 输出 ' + cmpPct(r.out) + ' = 100%。</p>'
       + '<p><b>官方峰价</b>（元/百万）：缓存命中 ' + r.official.peak_cached
       + '，未命中输入 ' + r.official.peak_input + '，输出 ' + r.official.peak_output
+      + '；谷价：' + r.official.off_cached + ' / ' + r.official.off_input
+      + ' / ' + r.official.off_output
       + '。来源：DeepSeek 刊例美元价 × 核算汇率 ' + r.fx + '；谷价为峰价一半。</p>'
+      + '<p><b>档位折扣由管理员后台变量控制</b>：各档位相对官方价的百分比在后台'
+      + '「额度包参数」页配置，改完保存即生效。当前该档位按量价 = 官方价 × '
+      + (r.tierPct ? (r.tierPct * 100).toFixed(0) + '%' : '（未下发）')
+      + '；页面上的按量价已按这个百分比算好。</p>'
       + '<p><b>本站按量</b>取该档位最贵的可用模型 ' + esc(r.payg.model)
       + '，避免低估你的按量支出。主比较使用同档标准价（倍数 '
       + r.payg.cross_factor + '）；你的实际跨档倍数另列在结果②′。峰价：命中 ' + r.payg.peak_cached + ' / 输入 ' + r.payg.peak_input

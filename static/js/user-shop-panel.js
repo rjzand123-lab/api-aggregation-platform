@@ -66,7 +66,7 @@ window.UserShopPanel = (() => {
     if (!t || !t.mask) return '';
     return '<p class="shop-custom-guide">'
       + '这一档没有你想买的价格？'
-      + '<a href="#sqc" id="shop-custom-guide">点这里自己填金额 →</a>'
+      + '<a href="#sqc" id="shop-custom-guide">回到上面自己填金额 →</a>'
       + '</p>';
   }
 
@@ -129,17 +129,11 @@ window.UserShopPanel = (() => {
       + customHTML(curTab === 'topup')
       + relook
       + refundLink
-      + body
-      // 预设包下方显眼的引导入口：这一档没合适的价位就直接点去自定义。
-      + customGuideHTML(curTab, items.length > 0)
-      // 自定义额度包（2026-12-08 位置调整，需求原话：「把自定义额度包移动到
-      // 具体额度包下方而不是对比表下方」）。
-      //
-      // 原来它排在对照图与说明卡之后，也就是整页最底部——用户要先读完
-      // 三大块说明才看得到「自己填金额」。现在紧跟商品卡网格：先看到这一档
-      // 有哪些包、各给多少量，紧接着就是「不满意就自己填」的入口。
-      // 变量表/对照图/说明卡仍然在后面，它们是解释，不是购买动作。
+      // 自定义额度包：2026-12-16 需求方要求放到预置卡片上方、退款说明按钮下方。
       + customQuotaHTML(curTab)
+      + body
+      // 预置包下方保留引导入口：浏览完价位可直接跳去上面自定义。
+      + customGuideHTML(curTab, items.length > 0)
       // 变量表（2026-12-08）：需求方要求「把每个数据是多少、为什么是这个
       // 数据放到购买页，并告知变量是谁，让别人不懂的可以直接复制问 AI」。
       // 位置在自定义额度包**之后**、对照图与说明卡之前：买不买已经定了，

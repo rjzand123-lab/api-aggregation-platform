@@ -56,8 +56,9 @@ window.PlanPricing = (() => {
   // planEstimateCacheHit(0.92) / planEstimateOutputRatio(0.01) 保持一致，
   // 否则「后端挂了走兜底」时算出的按量单价是旧口径（曾写成 0.90/0.0055）。
   // 2026-12-07：命中 93% → 92%（漏改只在后端挂掉时暴露，平时看不出来）。
-  const HIT = 0.92;
-  const OUT_RATIO = 0.01;
+  // 2026-12-16 新口径：95% 命中 / 0.6% 输出；与后端默认值保持一致。
+  const HIT = 0.95;
+  const OUT_RATIO = 0.006;
   // 缓存命中不打折（2026-12-07）：额度就是 token 总数，缓存命中全量计入。
   // 这个兜底值必须与后端 tokenPlanCacheDivisor 一致，否则后端挂了走兜底时
   // 前端算出的按量单价会小 6 倍（历史上它就是 10，正是那个口径）。
@@ -144,6 +145,10 @@ window.PlanPricing = (() => {
         ? +b.plan_base_unit_valley : 0,
       tierMult: b.tier_multiplier && typeof b.tier_multiplier === 'object'
         ? b.tier_multiplier : null,
+      // 按量付费档位百分比（相对官方挂牌价，后台可改）：展示用，
+      // 让用户看到「折扣由后台变量控制」，而不是写死在页面上的数。
+      paygTierPct: b.payg_tier_pct && typeof b.payg_tier_pct === 'object'
+        ? b.payg_tier_pct : null,
     };
     // 代表价 = 峰谷按真实占比加权（不是各取一半）
     const blend = (p, o) => share * p + (1 - share) * o;

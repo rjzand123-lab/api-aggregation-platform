@@ -64,10 +64,10 @@ window.ShopPlanVars = (() => {
    * 四个取值全部由后端下发（?route=plan_pricing 的 plan_base_unit*），
    * 与 app.PlanBaseUnitByVersion 同源：
    *
-   *   全峰版            0.20561
-   *   均衡版·初级/中级   0.17879（只多给 15%，免费池容量有限）
-   *   均衡版·高级/最高   0.15416（多给约 33%）
-   *   谷价版            0.10280（全峰版的一半，四档统一；高峰不能用）
+   *   全峰版            0.17400（2026-12-16 起）
+   *   均衡版·初级/中级   0.15138（只多给 15%，免费池容量有限）
+   *   均衡版·高级/最高   0.13050（多给约 33%）
+   *   谷价版            0.08700（全峰版的一半，四档统一；高峰不能用）
    *
    * 前端不做任何比例换算：按比例反推的数值后端一调价就会悄悄错，
    * 而错的表现是「页面写的 B 与卡片上的额度对不上」。
@@ -119,7 +119,7 @@ window.ShopPlanVars = (() => {
       A: A, pay: payFen / 100, tok: tok, B: B, C: C, mask: mask,
       hit: hit, miss: miss, out: out, balanced: balanced, valley: valley,
       lite: balanced && (mask === 1 || mask === 2),
-      b100: P.planBaseUnit ? P.planBaseUnit() : 0.20561,
+      b100: P.planBaseUnit ? P.planBaseUnit() : 0.17400,
       pIn: peak.input, pCache: peak.cached, pOut: peak.output,
       oIn: off.input, oCache: off.cached, oOut: off.output,
       // 三项加权，用于展示 B 的来历

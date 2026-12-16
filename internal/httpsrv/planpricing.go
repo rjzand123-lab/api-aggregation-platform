@@ -65,6 +65,9 @@ func (s *Server) planPricingPayload() map[string]any {
 	// 不随基础 plan_pricing 一起下发的话，换算器里会缺一个数。
 	out["plan_base_unit_valley"] = p.BaseUnitValley
 	out["tier_multiplier"] = p.TierMultiplierMap()
+	// 按量付费档位百分比（相对官方挂牌价）：用户端要展示「折扣由后台控制」，
+	// 实际峰价/谷价也要能看到，不能只在后台配了却在前端藏着。
+	out["payg_tier_pct"] = s.App.PaygTierPctMap()
 	out["plan_params"] = p.Map()
 	return out
 }

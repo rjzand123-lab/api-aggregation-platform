@@ -8,22 +8,22 @@
 <script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
 <!-- 字号档位：由后端按系统设置动态输出，必须在主题 CSS 之前加载 -->
 <link rel="stylesheet" href="/ui-scale.css">
-<link rel="stylesheet" href="/static/css/admin-theme.css?v=fd3ed48a">
-<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0ef33cd5">
-<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=a830ff9d">
-<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=ee5600ed">
-<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=14d5a103">
-<link rel="stylesheet" href="/static/css/admin-products-plan-calc.css?v=b2c82772">
-<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=88a1d066">
-<link rel="stylesheet" href="/static/css/admin-layout-split-pane.css?v=1f4bb1db">
-<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=dd9b131e">
-<link rel="stylesheet" href="/static/css/admin-components.css?v=6f066308">
-<link rel="stylesheet" href="/static/css/admin-tabs.css?v=0bebf476">
-<link rel="stylesheet" href="/static/css/form-floating-label.css?v=e0de9e46">
-<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=a7a596cb">
-<link rel="stylesheet" href="/static/css/app.css?v=80c62f9a">
-<link rel="stylesheet" href="/static/css/mobile.css?v=f6e17d4f">
-<link rel="stylesheet" href="/static/css/mobile-content.css?v=d9026a6c">
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=85cec580">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=3f62488b">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=f2f47ff8">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=023a8c89">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=80f42054">
+<link rel="stylesheet" href="/static/css/admin-products-plan-calc.css?v=940cb304">
+<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=1493c850">
+<link rel="stylesheet" href="/static/css/admin-layout-split-pane.css?v=2f24bfb7">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=d26e51ba">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=7b5a4339">
+<link rel="stylesheet" href="/static/css/admin-tabs.css?v=538cfdaa">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=58eb1539">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=f61c0e5f">
+<link rel="stylesheet" href="/static/css/app.css?v=3754c2bf">
+<link rel="stylesheet" href="/static/css/mobile.css?v=ad37497b">
+<link rel="stylesheet" href="/static/css/mobile-content.css?v=aea721e0">
 </head>
 <body>
 <div class="layout">
@@ -38,45 +38,45 @@
   </div>
 </div>
 
-<script src="/static/js/sidebar-data.js?v=72ca5775"></script>
-<script src="/static/js/sidebar-render.js?v=94c6f5c3"></script>
-<script src="/static/js/sidebar.js?v=470b9703"></script>
-<script src="/static/js/common.js?v=3521d04c"></script>
-<script src="/static/js/common-modal.js?v=b25e1ece"></script>
-<script src="/static/js/theme-skin.js?v=d285725f"></script>
-<script src="/static/js/common-theme.js?v=90c84c15"></script>
-<script src="/static/js/api.js?v=ab9dc212"></script>
-<script src="/static/js/admin-common.js?v=ab08e734"></script>
+<script src="/static/js/sidebar-data.js?v=574b7a23"></script>
+<script src="/static/js/sidebar-render.js?v=d14c3ae9"></script>
+<script src="/static/js/sidebar.js?v=5a53b5fd"></script>
+<script src="/static/js/common.js?v=e500e90a"></script>
+<script src="/static/js/common-modal.js?v=266d7d74"></script>
+<script src="/static/js/theme-skin.js?v=a2e057ca"></script>
+<script src="/static/js/common-theme.js?v=3abcbb51"></script>
+<script src="/static/js/api.js?v=9eae168f"></script>
+<script src="/static/js/admin-common.js?v=a0d37c78"></script>
 <!-- 商品分片：按依赖顺序加载，顺序不可调换。
      util 先（另两个模块在顶层立即解构它的工具，晚一步就整块抛 TypeError），
      然后 form / list 各自独立，最后由 admin-products.js 主控调度。 -->
-<script src="/static/js/admin-products-util.js?v=668219d6"></script>
+<script src="/static/js/admin-products-util.js?v=7fcb0f1a"></script>
 <!-- 定价换算纯函数：前后台共用同一套公式，避免两边算出的结果漂移 -->
-<script src="/static/js/plan-pricing-quota.js?v=ab996efc"></script>
-<script src="/static/js/plan-pricing.js?v=68a9792d"></script>
+<script src="/static/js/plan-pricing-quota.js?v=2e9d844a"></script>
+<script src="/static/js/plan-pricing.js?v=b005fcac"></script>
 <!-- 售价 ↔ token 自动换算控件 -->
-<script src="/static/js/admin-products-plan-calc.js?v=6662ecf1"></script>
+<script src="/static/js/admin-products-plan-calc.js?v=38892a86"></script>
 <!-- 弹窗提交（校验 + 请求体组装 + POST product_save）。
      2026-12-07 从 admin-products-form.js 拆出（原 218 行）：提交侧规则
      与后端 ValidateProductPrice 一一对应，集中一处才好核对。
      须先于 admin-products-form.js 加载。 -->
-<script src="/static/js/admin-products-form-submit.js?v=459cc087"></script>
-<script src="/static/js/admin-products-form.js?v=ca51c2f5"></script>
-<script src="/static/js/admin-products-list.js?v=52c0018e"></script>
-<script src="/static/js/admin-products-bulk.js?v=da3a932d"></script>
+<script src="/static/js/admin-products-form-submit.js?v=5acfa70b"></script>
+<script src="/static/js/admin-products-form.js?v=c96995c8"></script>
+<script src="/static/js/admin-products-list.js?v=95971095"></script>
+<script src="/static/js/admin-products-bulk.js?v=8e16cc33"></script>
 <!-- 页内标签 + 额度包口径（2026-12-08）：口径原在系统设置，它是商品规则，
      与「卖多少钱、给多少量」同类，搬到商品页与列表并列。 -->
-<script src="/static/js/admin-tabs.js?v=03105599"></script>
-<script src="/static/js/admin-products-exhaust.js?v=6d96b7df"></script>
-<script src="/static/js/admin-products-plan-params-render.js?v=5bf5b788"></script>
-<script src="/static/js/admin-products-plan-params-actions.js?v=04f039e0"></script>
-<script src="/static/js/admin-products-plan-params.js?v=29e2936e"></script>
-<script src="/static/js/admin-products.js?v=23839bae"></script>
-<script src="/static/js/debug-overlay-css.js?v=1ea0908f"></script>
-<script src="/static/js/debug-overlay-store.js?v=2a94a808"></script>
-<script src="/static/js/debug-overlay-render.js?v=e1e8b48c"></script>
-<script src="/static/js/debug-overlay-net.js?v=88007ae2"></script>
-<script src="/static/js/debug-overlay.js?v=3ffbeb14"></script>
-<script src="/static/js/table-scroll.js?v=2a91b53d"></script>
+<script src="/static/js/admin-tabs.js?v=bf57cdb4"></script>
+<script src="/static/js/admin-products-exhaust.js?v=809f629a"></script>
+<script src="/static/js/admin-products-plan-params-render.js?v=6ea2aad4"></script>
+<script src="/static/js/admin-products-plan-params-actions.js?v=f7a93d07"></script>
+<script src="/static/js/admin-products-plan-params.js?v=dfac61e3"></script>
+<script src="/static/js/admin-products.js?v=a3642794"></script>
+<script src="/static/js/debug-overlay-css.js?v=364f27a3"></script>
+<script src="/static/js/debug-overlay-store.js?v=5e709677"></script>
+<script src="/static/js/debug-overlay-render.js?v=6ffeb6ee"></script>
+<script src="/static/js/debug-overlay-net.js?v=04df3c0a"></script>
+<script src="/static/js/debug-overlay.js?v=e4dc9cc8"></script>
+<script src="/static/js/table-scroll.js?v=387dd64f"></script>
 </body>
 </html>

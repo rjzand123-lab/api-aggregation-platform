@@ -71,7 +71,7 @@ window.UserShopCustomQuota = (() => {
     return '<div class="sqc" id="sqc">'
       + '<div class="sqc-head">'
       + '<div class="sqc-title">没找到想买的价格？</div>'
-      + '<div class="sqc-sub">上面是预置的几个价位。想买别的金额，或想按 token 数量反推价格，在下面自己填。</div>'
+      + '<div class="sqc-sub">下面有预置的价位。想买别的金额，或想按 token 数量反推价格，直接在这里自己填。</div>'
       + '</div>'
       // 版本选择：与货架上的三个包一一对应，同样的钱选均衡版/谷价版就多拿。
       // 用按钮组而不是下拉：只有三个选项，下拉要多点一次才能看到。

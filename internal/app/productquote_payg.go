@@ -41,7 +41,13 @@ func (a *App) PayAsYouGoUnitPrice(productTier, userTier int) float64 {
 	if span >= len(crossTierFactors) {
 		span = len(crossTierFactors) - 1
 	}
-	return roundTo(base*crossTierFactors[span], 3)
+	// 2026-12-16：按量实扣 = 挂牌价 × 档位百分比。展示的按量单价必须同源，
+	// 否则卡片上「比按量省 X%」会按未打折的挂牌价算，用户看到的省幅偏小。
+	pct := a.PaygTierPct(productTier)
+	if pct <= 0 || pct > 1 {
+		pct = 1
+	}
+	return roundTo(base*crossTierFactors[span]*pct, 3)
 }
 
 // tierListUnitPrice 某档位按量付费的等效挂牌单价（元/百万计费 token）

@@ -50,8 +50,11 @@ window.ShopPlanCopy = (() => {
    * 三种版本的 derivation 不同：全峰 / 峰谷各半 / 初中级只多给 15%。
    */
   function basis(v) {
-    const structure = '固定标定结构为 92% 命中、7% 未命中、1% 输出'
-      + '（未命中 = 1 - 命中 - 输出，三项合计 100%）。';
+    // 占比由后端下发（当前 95% 命中 / 4.4% 未命中 / 0.6% 输出），
+    // 不写死：写死会在后台调占比后与页面上的数对不上。
+    const pct = x => (x * 100).toFixed(x * 100 % 1 === 0 ? 0 : 1) + '%';
+    const structure = '固定标定结构为 ' + pct(v.hit) + ' 命中、' + pct(v.miss)
+      + ' 未命中、' + pct(v.out) + ' 输出（未命中 = 1 - 命中 - 输出，三项合计 100%）。';
     if (v.valley) {
       return '谷价版 B 的来历：三项全按谷价加权（命中缓存 / 未命中输入 / 输出'
         + '都用谷价）。谷价 = 峰价 ÷ 2，加权是线性的，所以 B 正好是'
@@ -68,17 +71,17 @@ window.ShopPlanCopy = (() => {
     }
     if (v.balanced) {
       return '高级/最高均衡版按峰谷各半加权：'
-        + 'B = 92%×(峰缓存 ' + v.pCache.toFixed(5) + ' + 谷缓存 '
+        + 'B = ' + pct(v.hit) + '×(峰缓存 ' + v.pCache.toFixed(5) + ' + 谷缓存 '
         + v.oCache.toFixed(5) + ')/2'
-        + ' + 7%×(峰输入 ' + v.pIn.toFixed(5) + ' + 谷输入 '
+        + ' + ' + pct(v.miss) + '×(峰输入 ' + v.pIn.toFixed(5) + ' + 谷输入 '
         + v.oIn.toFixed(5) + ')/2'
-        + ' + 1%×(峰输出 ' + v.pOut.toFixed(5) + ' + 谷输出 '
+        + ' + ' + pct(v.out) + '×(峰输出 ' + v.pOut.toFixed(5) + ' + 谷输出 '
         + v.oOut.toFixed(5) + ')/2'
         + ' ≈ ' + v.B.toFixed(5) + '。';
     }
-    return '全峰版按高峰价加权：B = 92%×缓存 ' + v.pCache.toFixed(5)
-      + ' + 7%×未命中输入 ' + v.pIn.toFixed(5)
-      + ' + 1%×输出 ' + v.pOut.toFixed(5)
+    return '全峰版按高峰价加权：B = ' + pct(v.hit) + '×缓存 ' + v.pCache.toFixed(5)
+      + ' + ' + pct(v.miss) + '×未命中输入 ' + v.pIn.toFixed(5)
+      + ' + ' + pct(v.out) + '×输出 ' + v.pOut.toFixed(5)
       + ' ≈ ' + v.B.toFixed(5) + '。' + structure;
   }
 

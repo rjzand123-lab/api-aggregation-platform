@@ -98,6 +98,7 @@ window.ShopCompareCalc = (() => {
       yuan, qPack, qPayg, qOfficial, paygUnit, officialUnit, packUnit,
       hit, out, miss, balanced: version === '50', valley: version === '0',
       yourFactor, yourPaygUnit, qYourPayg,
+      tierPct: +c.payg.tier_pct > 0 ? +c.payg.tier_pct : 0,
       // 峰时可用上限：均衡包 = 总量 50%；谷价包 = 0（峰时完全不能用）；
       // 全峰包不适用。
       peakCap: version === '50' ? qPack / 2 : (version === '0' ? 0 : null),

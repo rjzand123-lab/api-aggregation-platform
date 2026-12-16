@@ -69,6 +69,9 @@ type ComparePriceSet struct {
 	CrossFactor float64 `json:"cross_factor"`
 	// YourCrossFactor 当前买家实际的跨档倍数；1 表示无需跨档。
 	YourCrossFactor float64 `json:"your_cross_factor"`
+	// TierPct 该档位按量付费百分比（相对官方挂牌价，后台可改）。
+	// 弹窗据此说明「折扣由管理员后台变量控制」，并让用户看到当前生效值。
+	TierPct float64 `json:"tier_pct"`
 }
 
 // OfficialComparePriceSet 官方参考价（无跨档倍数）。
@@ -104,6 +107,13 @@ func (a *App) PaygComparePriceSet(productTier, userTier int) (ComparePriceSet, b
 		peakIn, peakCache, peakOut = pr.Input, pr.Cached, pr.Output
 		offIn, offCache, offOut = peakIn, peakCache, peakOut
 	}
+	// 2026-12-16：挂牌价存官方原价，按量实扣还要乘档位百分比。
+	// 对比价必须同源，否则页面显示「按量价」是官方原价、实扣却是折后价，
+	// 用户看到的「买包省多少」会偏小。取不到百分比时按 1（原价）不编造。
+	if pct := a.PaygTierPct(productTier); pct > 0 && pct <= 1 {
+		peakIn, peakCache, peakOut = peakIn*pct, peakCache*pct, peakOut*pct
+		offIn, offCache, offOut = offIn*pct, offCache*pct, offOut*pct
+	}
 	out := ComparePriceSet{
 		PeakInput:       peakIn,
 		PeakCached:      peakCache,
@@ -115,6 +125,7 @@ func (a *App) PaygComparePriceSet(productTier, userTier int) (ComparePriceSet, b
 		Model:           pr.Model,
 		CrossFactor:     1,
 		YourCrossFactor: CrossTierFactor(userTier, productTier),
+		TierPct:         a.PaygTierPct(productTier),
 	}
 	if out.YourCrossFactor <= 0 {
 		out.YourCrossFactor = 1

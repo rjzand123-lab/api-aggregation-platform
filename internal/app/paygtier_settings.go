@@ -69,3 +69,13 @@ func (a *App) ReloadPaygTierPct() {
 	paygPctLoaded = false
 	paygPctMu.Unlock()
 }
+
+// PaygTierPctMap 四档当前百分比快照（键 = 档位掩码 1/2/4/8，供前端展示）
+func (a *App) PaygTierPctMap() map[int]float64 {
+	masks := [4]int{1, 2, 4, 8}
+	out := make(map[int]float64, 4)
+	for i, m := range masks {
+		out[m] = a.PaygTierPct(i)
+	}
+	return out
+}
