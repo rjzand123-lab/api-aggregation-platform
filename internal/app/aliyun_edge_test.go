@@ -41,3 +41,27 @@ func TestIsAliyunEdgeIP(t *testing.T) {
 		t.Fatal("2404:2280:1f0::1 应判为阿里云边缘节点")
 	}
 }
+
+// TestFRPClientIPSkipsCloudflare 接入 Cloudflare 后，边缘节点同样不得被当成用户 IP
+func TestFRPClientIPSkipsCloudflare(t *testing.T) {
+	a := newIPTestApp(t)
+	h := http.Header{}
+	h.Set("X-Forwarded-For", "61.170.77.45, 172.70.100.5, 127.0.0.1")
+
+	if got := a.frpClientIP(h, "127.0.0.1"); got != "61.170.77.45" {
+		t.Fatalf("应跳过 Cloudflare 边缘节点 172.70.100.5，实际 %q", got)
+	}
+}
+
+// TestIsCloudflareEdgeIP 内置网段命中与不命中
+func TestIsCloudflareEdgeIP(t *testing.T) {
+	if !isCloudflareEdgeIP("172.70.100.5") {
+		t.Fatal("172.70.100.5 应判为 Cloudflare 边缘节点")
+	}
+	if !isCloudflareEdgeIP("104.16.0.1") {
+		t.Fatal("104.16.0.1 应判为 Cloudflare 边缘节点")
+	}
+	if isCloudflareEdgeIP("61.170.77.45") {
+		t.Fatal("61.170.77.45 不应判为 Cloudflare 边缘节点")
+	}
+}

@@ -46,9 +46,23 @@ func (a *App) frpClientIP(headers http.Header, remote string) string {
 		if isAliyunEdgeIP(ip) {
 			continue // 阿里云全球边缘节点：所有用户共用，不能当限速键
 		}
+		if isCloudflareEdgeIP(ip) {
+			continue // Cloudflare 边缘节点：所有用户共用，不能当限速键
+		}
 		return ip
 	}
 	return ""
+}
+
+// isCloudflareEdgeIP 判断地址是否属于 Cloudflare 边缘节点。
+// 无条件跳过：后续接入 Cloudflare 时，不能把边缘节点当成用户 IP。
+func isCloudflareEdgeIP(ip string) bool {
+	for _, cidr := range cdnCloudflareCIDRs() {
+		if IPInCIDR(ip, cidr) {
+			return true
+		}
+	}
+	return false
 }
 
 // isCDNNodeIP 该地址是否属于 CDN 回源节点（由众多用户共用）。
