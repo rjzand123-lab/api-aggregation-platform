@@ -1,6 +1,6 @@
 // 豆包（Doubao）网页版反代协议（protocol=doubao）：纯 cookie 认证、私有 JSON 请求体、
-// 字节跳动三行帧响应。身份三要素必须同源（UA 带 SamanthaDoubao 后缀、Referer 为 chrome://、
-// sec-ch-ua 原样），混搭会触发 710022004 风控。本文件只放凭据与请求头。
+// 字节跳动三行帧响应。默认用网页身份（Cookie 来自网页登录，身份三要素必须同为网页口径，
+// 与桌面客户端混用会触发 710022004 风控）；签到活动页另需电脑版身份，见 doubao_credits.go。
 package app
 
 import (

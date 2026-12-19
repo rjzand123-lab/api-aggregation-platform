@@ -138,6 +138,8 @@ func doubaoBriefCodeText(code int) string {
 		return "会话已失效，请重新扫码登录并更新 Cookie"
 	case 710020202, 710010202:
 		return "请求参数不被接受（或会话失效）"
+	case 710010702:
+		return "活动页要求官方签名，需在豆包电脑版活动页完成"
 	}
 	return "未知错误"
 }
