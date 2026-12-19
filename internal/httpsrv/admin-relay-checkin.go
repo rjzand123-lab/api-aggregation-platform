@@ -23,7 +23,8 @@ func (s *Server) findRelayAccount(sourceID int, accountKey string) map[string]an
 	if !app.RelayAccountSupported(protocol) {
 		return nil
 	}
-	for _, k := range s.App.SourceKeysEnabled(sourceID) {
+	// 停用账号也允许通过校验：签到不因停用而失效。
+	for _, k := range s.App.SourceKeysAll(sourceID) {
 		plain := s.App.KeyDecrypt(strOf(k, "key_value"))
 		if plain == "" {
 			continue
@@ -115,9 +116,9 @@ func (s *Server) adminRelayCheckinAll(w http.ResponseWriter, r *http.Request, bo
 		return
 	}
 
-	accounts := s.App.RelayAccountKeys(sid, protocol)
+	accounts := s.App.RelayAccountKeysAll(sid, protocol)
 	if len(accounts) == 0 {
-		apiErr(w, "该渠道还没有已保存的启用账号", 400)
+		apiErr(w, "该渠道还没有已保存的账号", 400)
 		return
 	}
 
@@ -369,8 +370,8 @@ func (s *Server) adminRelayCheckinSettings(w http.ResponseWriter, r *http.Reques
 		"checkin_end":     end,
 		"next_checkin_at": next,
 	}
-	// 该源下所有账号一起改：签到策略是渠道级设置，不是单账号设置
-	keys := s.App.SourceKeysEnabled(sid)
+	// 该源下所有账号一起改（含停用账号）：签到策略是渠道级设置，停用账号同样照常签到
+	keys := s.App.SourceKeysAll(sid)
 	src, qerr := s.App.DB.QueryRow("SELECT protocol FROM api_sources WHERE id = ?", sid)
 	protocol := ""
 	if qerr == nil && src != nil {

@@ -23,8 +23,12 @@ func (a *App) TraeCheckinStatus(cred map[string]any, accountKey ...string) (map[
 		reqSource = rs
 	}
 	body, _ := json.Marshal(map[string]any{"req_source": reqSource})
-	res := a.probeHTTP(http.MethodPost, base+"/trae/api/v2/ug/checkin_credits/status",
-		a.traeCheckinHeadersFor(cred, token, a.traeDeviceID(cred, accountKey...), accountKey...), body, 20*time.Second)
+	key := ""
+	if len(accountKey) > 0 {
+		key = accountKey[0]
+	}
+	res := a.probeHTTPForAccount(http.MethodPost, base+"/trae/api/v2/ug/checkin_credits/status",
+		a.traeCheckinHeadersFor(cred, token, a.traeDeviceID(cred, accountKey...), accountKey...), body, 20*time.Second, key)
 	if res.Err != nil {
 		return nil, errString("签到状态查询失败：" + res.Err.Error())
 	}

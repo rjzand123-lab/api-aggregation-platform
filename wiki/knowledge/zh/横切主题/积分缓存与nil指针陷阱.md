@@ -144,3 +144,5 @@ case *string:   if x == nil { return "NULL" }; return quote(*x)
 
 - 2026-12-07：`internal/app/relaystate.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
 - 2026-12-15：积分缓存口径补充：`credits_remain/credits_total` 只存对话积分；WorkBuddy 资源点从 `credits_packages` 中拆出单独下发，不再混入余额。nil 指针写入规则未变。
+
+> **2026-12-19 复核（停用仍签到 + 账号级固定出口）**：本轮新增账号专属代理出口（按账号分配 mihomo 出口节点、专属本地监听端口）与停用账号仍进签到列表并继续自动签到的逻辑；本卡结论未受影响。

@@ -10,12 +10,7 @@ import (
 	"unicode"
 )
 
-// proxyTypeAllowed 手动代理的类型白名单
-//
-// 取值来源：前端下拉（http / https / socks5 / socks4，见
-// static/js/admin-proxy-render.js:71-76）。数据面只特判 socks5
-// （internal/app/upstream_part4.go:145-155），其余一律按 http 处理，
-// 所以白名单必须与前端一致，不能自己发明新值。
+// proxyTypeAllowed 手动代理的类型白名单：与前端下拉一致，数据面只特判 socks5。
 func proxyTypeAllowed(t string) bool {
 	switch t {
 	case "http", "https", "socks5", "socks4":
@@ -24,13 +19,8 @@ func proxyTypeAllowed(t string) bool {
 	return false
 }
 
-// proxyGroupAllowed 分组名白名单：字母/数字/下划线/短横线
-//
-// 用 unicode.IsLetter 而不是 ASCII 判断：mihomo 的默认分组名是中文
-// 「AI服务」（internal/app/proxy_part2.go:139），只放行 ASCII 会把
-// 默认分组直接拒掉，节点切换功能整体失效。
-// 斜杠、点、百分号、反斜杠、控制字符全部不在白名单内——
-// 这些正是路径穿越（../..）与百分号解码绕过的必要字符。
+// proxyGroupAllowed 分组名白名单：用 unicode.IsLetter 以兼容中文分组名，
+// 拒绝斜杠、点、百分号等路径穿越字符。
 func proxyGroupAllowed(g string) bool {
 	if g == "" || len(g) > 64 {
 		return false
@@ -56,12 +46,7 @@ func (s *Server) adminProxy(w http.ResponseWriter, r *http.Request, route string
 			apiErr(w, "请求体必须是合法的 JSON", 400)
 			return
 		}
-		// mode / type 白名单（2026-12-09 审计修复 #20）：
-		// 改前 mode 走 OrDefault，任何非 "mihomo" 的值都被**静默降级**成 manual，
-		// 管理员以为存的是 mihomo；type 则完全原样落进配置。
-		// 合法取值来自前端下拉（static/js/admin-proxy-render.js:71-76）与
-		// internal/app/proxy.go:92（mode 只判 "mihomo"）、
-		// internal/app/upstream_part4.go:145-155（type 只特判 "socks5"，其余按 http）。
+		// mode / type 白名单：合法取值见前端下拉与 internal/app/proxy.go。
 		mode := app.OrDefault(strings.TrimSpace(strOf(body, "mode")), "manual")
 		if mode != "manual" && mode != "mihomo" {
 			apiErr(w, "代理模式只能是 manual 或 mihomo", 400)
@@ -152,5 +137,25 @@ func (s *Server) adminProxy(w http.ResponseWriter, r *http.Request, route string
 			return
 		}
 		apiOK(w, map[string]any{"now": node})
+
+	case "account_proxy_get":
+		apiOK(w, map[string]any{
+			"map": s.App.AccountProxyMap(),
+			"base_port": app.AccountProxyPortBase,
+		})
+
+	case "account_proxy_set":
+		body, _ := decodeJSONBody(r)
+		accountKey := strings.TrimSpace(strOf(body, "account_key"))
+		node := strings.TrimSpace(strOf(body, "node"))
+		if accountKey == "" {
+			apiErr(w, "缺少账号标识", 400)
+			return
+		}
+		if err := s.App.SetAccountProxy(accountKey, node); err != nil {
+			serverErr(w, r, "account_proxy_set", "保存账号出口失败", err)
+			return
+		}
+		apiOK(w, map[string]any{"account_key": accountKey, "node": node})
 	}
 }

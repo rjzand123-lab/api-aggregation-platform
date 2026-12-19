@@ -216,6 +216,22 @@ func (a *App) SourceKeysEnabled(sourceID int) []map[string]any {
 	return keys
 }
 
+// SourceKeysAll 某源下全部上游密钥（含停用），供签到等收益动作使用。
+//
+// 与 SourceKeysEnabled 的区别：那个只回 enabled=1（转发选源用）；
+// 停用账号不再接流量，但每日签到仍应照常执行。
+func (a *App) SourceKeysAll(sourceID int) []map[string]any {
+	if a.DB == nil {
+		return nil
+	}
+	keys, err := a.DB.Query(
+		"SELECT * FROM source_keys WHERE source_id = ? ORDER BY id ASC", sourceID)
+	if err != nil {
+		return nil
+	}
+	return keys
+}
+
 // recoverCooledKeys 重置「连续失败但已超过 60s 未使用」的密钥，使其重新参与轮换。
 // 与 PHP 的 recover_cooled_keys 一致：只清 consecutive_fail，不动其它状态。
 func (a *App) recoverCooledKeys(keys []map[string]any, redisKey string) {

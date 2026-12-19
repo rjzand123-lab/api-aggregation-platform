@@ -67,14 +67,10 @@ func (s *Server) adminRelayCreditsRefresh(w http.ResponseWriter, r *http.Request
 		apiErr(w, "该渠道暂不支持积分查询（"+protocol+"）", 400)
 		return
 	}
-	// 定位要刷新的那个账号：带 account_key 时按它挑密钥，否则退回第一把。
-	//
-	// 早期实现「永远取第一个启用密钥」，多账号渠道点第二个账号的「刷新积分」
-	// 实际刷的是第一个账号，还把结果写到第二个账号的状态行上（数字张冠李戴）。
-	// PHP 侧 relay_account_find 是严格按 account_key 匹配的，这里对齐。
-	keys := s.App.SourceKeysEnabled(sid)
+	// 严格按 account_key 匹配（不对齐会张冠李戴）；停用账号也能刷新积分。
+	keys := s.App.SourceKeysAll(sid)
 	if len(keys) == 0 {
-		apiErr(w, "该源没有启用的密钥", 400)
+		apiErr(w, "该源还没有已保存的密钥", 400)
 		return
 	}
 	want := strings.TrimSpace(strOf(body, "account_key"))

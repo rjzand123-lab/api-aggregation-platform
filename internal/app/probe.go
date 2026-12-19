@@ -81,6 +81,12 @@ func (a *App) probeKey(src map[string]any) string {
 
 // probeHTTP GET 或 POST（不跟随重定向，防 SSRF 面扩大）
 func (a *App) probeHTTP(method, url string, headers []HeaderKV, body []byte, timeout time.Duration) *UpstreamResponse {
+	return a.probeHTTPForAccount(method, url, headers, body, timeout, "")
+}
+
+// probeHTTPForAccount 同 probeHTTP，但按账号标识走该账号的专属代理出口。
+// accountKey 为空或该账号未分配出口时，行为与 probeHTTP 完全一致。
+func (a *App) probeHTTPForAccount(method, url string, headers []HeaderKV, body []byte, timeout time.Duration, accountKey string) *UpstreamResponse {
 	start := time.Now()
 	req, err := http.NewRequest(method, url, strings.NewReader(string(body)))
 	if err != nil {
@@ -101,6 +107,16 @@ func (a *App) probeHTTP(method, url string, headers []HeaderKV, body []byte, tim
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
+	}
+	if proxyURL, live := a.accountProxyURL(accountKey); proxyURL != "" && live {
+		if c, ok := a.proxyClientForURL(proxyURL, false); ok {
+			// 探针类请求要自己的超时，不沿用转发的长总超时
+			client = &http.Client{
+				Timeout:       timeout,
+				Transport:     c.Transport,
+				CheckRedirect: c.CheckRedirect,
+			}
+		}
 	}
 	resp, err := client.Do(req)
 	res := &UpstreamResponse{Duration: time.Since(start)}

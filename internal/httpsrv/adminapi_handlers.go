@@ -364,6 +364,8 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"mihomo_control":    {h: (*Server).adminProxy},
 	"proxy_nodes":       {h: (*Server).adminProxy, ro: true},
 	"proxy_node_select": {h: (*Server).adminProxy},
+	"account_proxy_get":  {h: (*Server).adminProxy, ro: true},
+	"account_proxy_set":  {h: (*Server).adminProxy},
 
 	// —— 反代列表 ——
 	"relay_sources": {h: (*Server).adminRelayList, ro: true},

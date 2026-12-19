@@ -98,8 +98,8 @@ func (a *App) traeClaimWithRotate(cred map[string]any, accountKey, base, token, 
 			deviceID = traeNewCheckinDevice()
 		}
 		headers := a.traeCheckinHeadersFor(cred, token, deviceID, accountKey)
-		res := a.probeHTTP(http.MethodPost, base+"/trae/api/v2/ug/checkin_credits/claim",
-			headers, body, 20*time.Second)
+		res := a.probeHTTPForAccount(http.MethodPost, base+"/trae/api/v2/ug/checkin_credits/claim",
+			headers, body, 20*time.Second, accountKey)
 		if res.Err != nil {
 			return 0, "", "", errString("签到失败：" + res.Err.Error())
 		}

@@ -60,3 +60,5 @@ Qoder（阿里 Qoder CN）有**两套平面不能混**：推理平面 `gateway.q
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
 - 2026-12-19：对齐 dsh-provider-qoder 插件（1.1.108）的 COSY 头与签名身份内容：补业务头/场景头/机器头，去掉多余 `Cosy-Bodyhash`/`Cosy-Bodylength`/`Cosy-Sigpath`/`Cosy-Clientip: 127.0.0.1` 与空组织头，版本号 1.1.38/1.0.1 → 1.1.108；对话与目录请求补 `X-Request-Id`/`X-Session-ID`，business 块 version 对齐 1.1.108 并补 model_key。
 - 2026-12-12：核对 `internal/app/qoder_sign.go`（双平面 `gateway.qoder.com.cn` L32 / `openapi.qoder.com.cn` L34；`QoderCredential` L68；`QoderCosyClientType="5"` L40）、`internal/app/qoder_account.go`（`QoderOpenAPIAccountClientType="10"` L33、签到 campaign claim）、`internal/app/qoder_toolindex.go`（index 0..64 越界防护）。结论与代码一致，未改动。
+
+> **2026-12-19 复核（停用仍签到 + 账号级固定出口）**：本轮新增账号专属代理出口（按账号分配 mihomo 出口节点、专属本地监听端口）与停用账号仍进签到列表并继续自动签到的逻辑；本卡结论未受影响。

@@ -254,7 +254,7 @@ type WorkBuddyCreditsResult struct {
 // 信封是多层嵌套：data.Response.Data.Accounts。
 // 每个套餐的剩余额度必须**逐个 clamp 后再相加**——先加总再 clamp 会让一个异常负值
 // 扣掉别家的额度（上游偶发 CycleCapacityRemain > CycleCapacitySize，历史实测踩过）。
-func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResult {
+func (a *App) WorkBuddyFetchCredits(plainCredential string, accountKey ...string) WorkBuddyCreditsResult {
 	c := WorkBuddyParseCredential(plainCredential)
 	if c == nil {
 		return WorkBuddyCreditsResult{Error: "凭据无法解析"}
@@ -272,7 +272,7 @@ func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResu
 	})
 	url := workbuddyBillingBase(c.Domain) + "/v2/billing/meter/get-user-resource"
 	headers := a.workbuddyBillingHeaders(c)
-	res := a.probeHTTP(http.MethodPost, url, headers, body, 20*time.Second)
+	res := a.probeHTTPForAccount(http.MethodPost, url, headers, body, 20*time.Second, firstOr(accountKey))
 	if res.Err != nil {
 		return WorkBuddyCreditsResult{Error: "请求失败：" + res.Err.Error()}
 	}
@@ -375,7 +375,7 @@ type WorkBuddyCheckinResult struct {
 }
 
 // WorkBuddyCheckin 执行每日签到
-func (a *App) WorkBuddyCheckin(plainCredential string) WorkBuddyCheckinResult {
+func (a *App) WorkBuddyCheckin(plainCredential string, accountKey ...string) WorkBuddyCheckinResult {
 	c := WorkBuddyParseCredential(plainCredential)
 	if c == nil {
 		return WorkBuddyCheckinResult{Message: "凭据无法解析"}
@@ -386,7 +386,7 @@ func (a *App) WorkBuddyCheckin(plainCredential string) WorkBuddyCheckinResult {
 	}
 	url := workbuddyBillingBase(c.Domain) + "/v2/billing/meter/daily-checkin"
 	headers := a.workbuddyBillingHeaders(c)
-	res := a.probeHTTP(http.MethodPost, url, headers, []byte("{}"), 20*time.Second)
+	res := a.probeHTTPForAccount(http.MethodPost, url, headers, []byte("{}"), 20*time.Second, firstOr(accountKey))
 	if res.Err != nil {
 		return WorkBuddyCheckinResult{Message: "请求失败：" + res.Err.Error()}
 	}

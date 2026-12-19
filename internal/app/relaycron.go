@@ -50,6 +50,9 @@ type RelayAccountInfo struct {
 	AccountKey string
 	KeyID      int
 	Plain      string
+	// KeyEnabled 该密钥行是否处于启用态。
+	// 停用账号不参与转发，但签到照常：后台列表要能看到它，定时任务也要签。
+	KeyEnabled bool
 }
 
 // relayAccountProtocols 支持「账号视图 + 积分 + 签到」的协议清单
@@ -157,8 +160,23 @@ func RelayAccountKey(protocol, plain string) string {
 
 // relayAccountKeys 某源下所有启用密钥的账号视图（对齐 PHP relay_account_keys）
 func (a *App) RelayAccountKeys(sourceID int, protocol string) []RelayAccountInfo {
+	return a.relayAccountKeys(sourceID, protocol, false)
+}
+
+// RelayAccountKeysAll 某源下全部密钥（含停用）的账号视图。
+// 签到用：停用只代表「不接转发流量」，签到是收益动作，停用账号照样签。
+func (a *App) RelayAccountKeysAll(sourceID int, protocol string) []RelayAccountInfo {
+	return a.relayAccountKeys(sourceID, protocol, true)
+}
+
+func (a *App) relayAccountKeys(sourceID int, protocol string, includeDisabled bool) []RelayAccountInfo {
 	out := []RelayAccountInfo{}
-	keys := a.SourceKeysEnabled(sourceID)
+	var keys []map[string]any
+	if includeDisabled {
+		keys = a.SourceKeysAll(sourceID)
+	} else {
+		keys = a.SourceKeysEnabled(sourceID)
+	}
 	for _, k := range keys {
 		plain := a.KeyDecrypt(strOf(k, "key_value"))
 		if plain == "" {
@@ -174,6 +192,7 @@ func (a *App) RelayAccountKeys(sourceID int, protocol string) []RelayAccountInfo
 			AccountKey: key,
 			KeyID:      intOf(k, "id"),
 			Plain:      plain,
+			KeyEnabled: intOf(k, "enabled") == 1,
 		})
 	}
 	return out
@@ -218,7 +237,7 @@ func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCredit
 		if cred == nil {
 			return RelayCreditsResult{Error: "WorkBuddy 凭据格式不对"}
 		}
-		r := a.WorkBuddyFetchCredits(plain)
+		r := a.WorkBuddyFetchCredits(plain, RelayAccountKey(protocol, plain))
 		if !r.OK {
 			return RelayCreditsResult{Error: r.Error}
 		}
@@ -251,11 +270,12 @@ func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCredit
 		if cred == nil {
 			return RelayCreditsResult{Error: "豆包凭据不可用，请先填写 Cookie"}
 		}
-		q := a.DoubaoFetchQuota(cred)
+		daKey := RelayAccountKey(protocol, plain)
+		q := a.DoubaoFetchQuota(cred, daKey)
 		if !q.OK {
 			return q
 		}
-		if c := a.DoubaoFetchCredits(cred); c.OK && c.Remain > 0 {
+		if c := a.DoubaoFetchCredits(cred, daKey); c.OK && c.Remain > 0 {
 			q.Message += "；积分 " + doubaoCreditText(c.Remain)
 		}
 		return q
@@ -291,7 +311,7 @@ func (a *App) RelayAccountCheckin(protocol, plain string, keyID int) RelayChecki
 		if cred == nil {
 			return RelayCheckinResult{State: "failed", Message: "WorkBuddy 凭据格式不对"}
 		}
-		r := a.WorkBuddyCheckin(plain)
+		r := a.WorkBuddyCheckin(plain, RelayAccountKey(protocol, plain))
 		if !r.OK {
 			return RelayCheckinResult{State: "failed", Message: r.Message}
 		}
@@ -305,7 +325,7 @@ func (a *App) RelayAccountCheckin(protocol, plain string, keyID int) RelayChecki
 		if cred == nil {
 			return RelayCheckinResult{State: "failed", Message: "豆包凭据不可用，请先填写 Cookie"}
 		}
-		return a.DoubaoCheckin(cred)
+		return a.DoubaoCheckin(cred, RelayAccountKey(protocol, plain))
 	}
 	return RelayCheckinResult{State: "unsupported", Message: "该渠道暂不支持签到"}
 }

@@ -36,8 +36,8 @@ func qoderAccountHeaders(token string) []HeaderKV {
 }
 
 // qoderAccountGET 打一次账号侧 GET，返回 (httpCode, body, err)
-func (a *App) qoderAccountGET(path, token string) (int, string, error) {
-	res := a.probeHTTP("GET", QoderOpenAPI+path, qoderAccountHeaders(token), nil, qoderAccountTimeout)
+func (a *App) qoderAccountGET(path, token string, accountKey ...string) (int, string, error) {
+	res := a.probeHTTPForAccount("GET", QoderOpenAPI+path, qoderAccountHeaders(token), nil, qoderAccountTimeout, firstOr(accountKey))
 	if res.Err != nil {
 		return 0, "", res.Err
 	}
@@ -169,9 +169,10 @@ func (a *App) QoderFetchCredits(plain string, keyID int) RelayCreditsResult {
 	if c == nil || strings.TrimSpace(c.Token) == "" {
 		return RelayCreditsResult{Error: "Qoder 凭据无法解析（缺少 token），请重新用 PAT 登录"}
 	}
+	accKey := RelayAccountKey("qoder", plain)
 	var errs []string
 
-	httpCode, body, err := a.qoderAccountGET(QoderPathAccountUsage, c.Token)
+	httpCode, body, err := a.qoderAccountGET(QoderPathAccountUsage, c.Token, accKey)
 	if err != nil {
 		errs = append(errs, "额度接口连不上："+err.Error())
 	} else if httpCode >= 200 && httpCode < 300 {
@@ -198,9 +199,9 @@ func (a *App) QoderFetchCredits(plain string, keyID int) RelayCreditsResult {
 		rawURL := QoderOpenAPI + QoderPathQuotaLegacy
 		headers, herr := QoderCosyHeaders(nil, rawURL, c)
 		if herr == nil {
-			res := a.probeHTTP("GET", rawURL, append(headers,
+			res := a.probeHTTPForAccount("GET", rawURL, append(headers,
 				HeaderKV{"Accept", "application/json"},
-				HeaderKV{"User-Agent", "qoder-connect"}), nil, qoderAccountTimeout)
+				HeaderKV{"User-Agent", "qoder-connect"}), nil, qoderAccountTimeout, accKey)
 			if res.Err != nil {
 				errs = append(errs, "备用额度接口连不上："+res.Err.Error())
 			} else if res.HTTP >= 200 && res.HTTP < 300 {
@@ -277,11 +278,11 @@ type QoderCampaignState struct {
 //
 // 判定优先看 campaigns[] 的逐条 claimStatus（权威），其次才退回
 // showCampaign/claimable 汇总字段——汇总是服务端算的，可能与逐条不一致。
-func (a *App) QoderFetchCampaign(c *QoderCredential) (QoderCampaignState, string) {
+func (a *App) QoderFetchCampaign(c *QoderCredential, accountKey ...string) (QoderCampaignState, string) {
 	if c == nil || strings.TrimSpace(c.Token) == "" {
 		return QoderCampaignState{}, "Qoder 凭据无法解析（缺少 token）"
 	}
-	httpCode, body, err := a.qoderAccountGET(QoderPathCampaigns, c.Token)
+	httpCode, body, err := a.qoderAccountGET(QoderPathCampaigns, c.Token, firstOr(accountKey))
 	if err != nil {
 		return QoderCampaignState{}, "签到活动接口连不上：" + err.Error()
 	}
@@ -359,7 +360,8 @@ func (a *App) QoderClaimCampaign(plain string, keyID int) RelayCheckinResult {
 	if c == nil || strings.TrimSpace(c.Token) == "" {
 		return RelayCheckinResult{State: "failed", Message: "Qoder 凭据无法解析（缺少 token）"}
 	}
-	st, errMsg := a.QoderFetchCampaign(c)
+	accKey := RelayAccountKey("qoder", plain)
+	st, errMsg := a.QoderFetchCampaign(c, accKey)
 	if errMsg != "" {
 		return RelayCheckinResult{State: "failed", Message: errMsg}
 	}
@@ -377,8 +379,8 @@ func (a *App) QoderClaimCampaign(plain string, keyID int) RelayCheckinResult {
 	}
 
 	path := QoderPathCampaigns + "/" + urlPathEscape(st.Campaign.ID) + "/claim"
-	res := a.probeHTTP("POST", QoderOpenAPI+path, append(qoderAccountHeaders(c.Token),
-		HeaderKV{"Content-Type", "application/json"}), []byte("{}"), qoderAccountTimeout)
+	res := a.probeHTTPForAccount("POST", QoderOpenAPI+path, append(qoderAccountHeaders(c.Token),
+		HeaderKV{"Content-Type", "application/json"}), []byte("{}"), qoderAccountTimeout, accKey)
 	if res.Err != nil {
 		return RelayCheckinResult{State: "failed", Message: "领取请求连不上：" + res.Err.Error()}
 	}

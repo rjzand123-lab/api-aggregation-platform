@@ -122,3 +122,5 @@ TLS 校验是关闭的（`InsecureSkipVerify: true`），注释说明机场证�
 ## 复核记录
 
 - 2026-12-12：核对 `internal/app/mihomo.go`、`mihomo.go`、`mihomo.go`、`proxy.go` 等 4 个源文件。`MihomoKeepAlive`（mihomo.go:49，scheduler_tasks.go:47 每分钟调）、`mihomoStart` 8 秒/16×500ms 轮询（:122-131）、`secureYAML` 三条覆盖（internal/app/mihomo.go:337-17 + mixed-port:7890）、`validateSubURL` 先 LookupIP 再判内网（internal/app/mihomo.go:259）、`mihomoAPI` 超时 1s/3s（internal/app/proxy.go:209-63）、节点/分组两组类型枚举（:109/:123）、`mihomoStop` 不用 pkill -f 等断言全部与代码一致。结论与代码一致，未改动。
+
+> **2026-12-19 复核（停用仍签到 + 账号级固定出口）**：本轮新增账号专属代理出口（按账号分配 mihomo 出口节点、专属本地监听端口）与停用账号仍进签到列表并继续自动签到的逻辑；本卡结论未受影响。

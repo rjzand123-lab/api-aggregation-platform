@@ -60,10 +60,9 @@ func (s *Server) relaySourceItem(row map[string]any, states map[int]map[string]a
 				"credits":     credits,
 				"checkin":     checkin,
 			})
-			if !enabled {
-				continue
+			if enabled {
+				enabledKeys++
 			}
-			enabledKeys++
 			if account == "—" && label != "" && label != "—" {
 				account = label
 			}
@@ -74,7 +73,11 @@ func (s *Server) relaySourceItem(row map[string]any, states map[int]map[string]a
 				} else if labelByAccount[accKey] == "—" || labelByAccount[accKey] == "" {
 					labelByAccount[accKey] = label
 				}
-				enabledByAccount[accKey] = true
+				// 停用账号也进签到列表（签到照常），仅「启用」标记取任意一把密钥
+				// 是否启用：只要有一把启用就算启用，否则算停用。
+				if enabled {
+					enabledByAccount[accKey] = true
+				}
 				notesByAccount[accKey] = append(notesByAccount[accKey], map[string]any{
 					"id": appInt(k, "id"), "note": strOf(k, "note"), "enabled": enabled,
 				})

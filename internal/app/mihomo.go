@@ -203,6 +203,7 @@ func (a *App) MihomoRegenerateConfig() error {
 	}
 
 	yaml = secureYAML(yaml)
+	yaml = a.injectAccountProxyListeners(yaml)
 
 	// tun 段（读 settings.proxy 的 tun_enable，与 PHP 一致）
 	tunOn := false

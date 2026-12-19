@@ -21,12 +21,12 @@ const (
 //
 // 上游只给一个整数积分（total_credit_num），没有「总量/已用」的概念，
 // 因此只填 Remain；Total/Consumed 留 nil（前端显示「—」而不是编一个值）。
-func (a *App) DoubaoFetchCredits(cred *DoubaoCredential) RelayCreditsResult {
+func (a *App) DoubaoFetchCredits(cred *DoubaoCredential, accountKey ...string) RelayCreditsResult {
 	if cred == nil {
 		return RelayCreditsResult{Error: "豆包凭据不可用，请先填写 Cookie"}
 	}
 	url := doubaoBuildQueryURL(DoubaoCreditEndpoint, cred)
-	res := a.probeHTTP("POST", url, doubaoHeaders(cred), []byte(`{"need_tasks":true}`), doubaoCreditTimeout)
+	res := a.probeHTTPForAccount("POST", url, doubaoHeaders(cred), []byte(`{"need_tasks":true}`), doubaoCreditTimeout, firstOr(accountKey))
 	if res.Err != nil {
 		return RelayCreditsResult{Error: "积分接口连不上：" + res.Err.Error()}
 	}
@@ -84,13 +84,13 @@ const (
 //
 // 与积分是两套体系：积分在 /commerce/benefit_supply（无 /alice 前缀），
 // 会员额度在 /alice/commerce。两者都叫「剩余」，但语义不同。
-func (a *App) DoubaoFetchQuota(cred *DoubaoCredential) RelayCreditsResult {
+func (a *App) DoubaoFetchQuota(cred *DoubaoCredential, accountKey ...string) RelayCreditsResult {
 	if cred == nil {
 		return RelayCreditsResult{Error: "豆包凭据不可用，请先填写 Cookie"}
 	}
 	url := doubaoBuildQueryURL(DoubaoQuotaEndpoint, cred)
 	body := []byte(`{"product_line":"` + DoubaoProductLine + `"}`)
-	res := a.probeHTTP("POST", url, doubaoHeaders(cred), body, doubaoCreditTimeout)
+	res := a.probeHTTPForAccount("POST", url, doubaoHeaders(cred), body, doubaoCreditTimeout, firstOr(accountKey))
 	if res.Err != nil {
 		return RelayCreditsResult{Error: "额度接口连不上：" + res.Err.Error()}
 	}
@@ -241,7 +241,7 @@ const (
 
 // DoubaoCheckin 每日签到（领 200 额度）：领取接口要求页面安全 SDK 的 a_bogus 签名，
 // 缺失即 710010702；这里按已验证的开源实现本地算签名（doubao_abogus.go）。
-func (a *App) DoubaoCheckin(cred *DoubaoCredential) RelayCheckinResult {
+func (a *App) DoubaoCheckin(cred *DoubaoCredential, accountKey ...string) RelayCheckinResult {
 	if cred == nil {
 		return RelayCheckinResult{State: "failed", Message: "豆包凭据不可用，请先填写 Cookie"}
 	}
@@ -250,7 +250,7 @@ func (a *App) DoubaoCheckin(cred *DoubaoCredential) RelayCheckinResult {
 	query := doubaoCheckinQuery(cred)
 	sig := AbogusSign(ua, query, string(body), 0)
 	url := DoubaoCheckinEndpoint + "?" + query + "&a_bogus=" + doubaoQueryEscape(sig)
-	res := a.probeHTTP("POST", url, doubaoCheckinHeaders(cred, ua), body, doubaoCreditTimeout)
+	res := a.probeHTTPForAccount("POST", url, doubaoCheckinHeaders(cred, ua), body, doubaoCreditTimeout, firstOr(accountKey))
 	if res.Err != nil {
 		return RelayCheckinResult{State: "failed", Message: "签到接口连不上：" + res.Err.Error()}
 	}

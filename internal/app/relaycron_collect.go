@@ -34,7 +34,9 @@ func (a *App) relayCronCollectTasks(sum *RelayCronSummary, sources []relayCronSo
 		// 停用的源不再接流量，余额数字不急着更新（省上游请求）；
 		// 而签到是**收益动作**，停了就是真金白银的损失。
 		srcActive := src.Status == 1
-		for _, acc := range a.RelayAccountKeys(src.ID, src.Protocol) {
+		// 账号停用（enabled=0）同样只跳过积分刷新：不再接转发流量，
+		// 但签到收益不能丢，否则停用的账号永远领不到每日奖励。
+		for _, acc := range a.RelayAccountKeysAll(src.ID, src.Protocol) {
 			once := Itoa(acc.SourceID) + "|" + acc.AccountKey
 			if seen[once] {
 				continue
@@ -49,7 +51,7 @@ func (a *App) relayCronCollectTasks(sum *RelayCronSummary, sources []relayCronSo
 			if st.CreditsAt != nil {
 				at = *st.CreditsAt
 			}
-			if srcActive && (at <= 0 || now.Unix()-at >= int64(creditsTTL)) {
+			if srcActive && acc.KeyEnabled && (at <= 0 || now.Unix()-at >= int64(creditsTTL)) {
 				tasks.credits = append(tasks.credits, creditTask{
 					sid: acc.SourceID, at: at, keyID: acc.KeyID,
 					protocol: acc.Protocol, key: acc.AccountKey, plain: acc.Plain,

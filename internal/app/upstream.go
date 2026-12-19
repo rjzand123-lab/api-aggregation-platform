@@ -388,7 +388,11 @@ func (a *App) ForwardOnceCtx(parent context.Context, src map[string]any, up *Ups
 	if headerTimeout {
 		client = streamHTTPClient
 	}
-	if boolOf(src, "use_proxy") {
+	// 账号级专属出口优先：该账号分配了出口节点且专属端口在监听 → 走它。
+	// 这是「一个账号一个出口 IP」的来源；未分配时才退回源级全局代理。
+	if c, ok := a.accountProxyClient(src, headerTimeout); ok {
+		client = c
+	} else if boolOf(src, "use_proxy") {
 		if c, ok := a.proxyHTTPClient(headerTimeout); ok {
 			client = c
 		}
@@ -529,6 +533,14 @@ var (
 // 代理配置读 settings.proxy / config.proxy
 func (a *App) proxyHTTPClient(headerTimeout bool) (*http.Client, bool) {
 	proxyURL := a.proxyURL()
+	if proxyURL == "" {
+		return nil, false
+	}
+	return a.proxyClientForURL(proxyURL, headerTimeout)
+}
+
+// proxyClientForURL 按指定代理地址构造/复用 HTTP 客户端。
+func (a *App) proxyClientForURL(proxyURL string, headerTimeout bool) (*http.Client, bool) {
 	if proxyURL == "" {
 		return nil, false
 	}
