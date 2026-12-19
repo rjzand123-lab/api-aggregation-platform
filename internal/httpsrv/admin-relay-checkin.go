@@ -168,14 +168,17 @@ func (s *Server) relayCheckinOne(sid int, protocol string, acc app.RelayAccountI
 	}
 
 	var r app.RelayCheckinResult
+	alreadyDone := false
 	// 今天已了结（可能是本进程或备用站签的）：如实回报，不再打上游。
-	// 备用站与本站共用同一张表，它的签到结果在这里同样可见。
+	// 但只有「真的签到成功/已签」才算「今天已经签到过了」；失败与无活动要原样回报。
 	if st.LastCheckinDate == time.Unix(now, 0).In(s.App.Loc()).Format("2006-01-02") &&
 		app.RelayCheckinSettled(st.LastCheckinState) {
-		r = app.RelayCheckinResult{
-			State:   st.LastCheckinState,
-			Message: "今天已经签到过了（" + st.LastCheckinMsg + "）",
+		alreadyDone = true
+		msg := st.LastCheckinMsg
+		if app.RelayCheckinSucceeded(st.LastCheckinState) {
+			msg = "今天已经签到过了（" + st.LastCheckinMsg + "）"
 		}
+		r = app.RelayCheckinResult{State: st.LastCheckinState, Message: msg}
 	} else {
 		r = s.App.RelayAccountCheckin(protocol, acc.Plain, acc.KeyID)
 	}
@@ -188,8 +191,11 @@ func (s *Server) relayCheckinOne(sid int, protocol string, acc app.RelayAccountI
 		// 手工点签到同样要遵守，否则连点会一直撞 9074。
 		next = app.RelayScheduleRetry(now, startT, endT, s.App.Loc(), st.CheckinFailures+1)
 	}
-	if err := s.App.RelayStateSaveCheckin(sid, key, r.State, r.Message, &next); err != nil {
-		log.Printf("relay_checkin_all: 保存签到状态失败 source=%d key=%s: %v", sid, key, err)
+	// 已了结时不再回写：回写的包装文案下次会被再包一层，越套越长。
+	if !alreadyDone {
+		if err := s.App.RelayStateSaveCheckin(sid, key, r.State, r.Message, &next); err != nil {
+			log.Printf("relay_checkin_all: 保存签到状态失败 source=%d key=%s: %v", sid, key, err)
+		}
 	}
 
 	// 回读连败次数：SaveCheckin 里已经 +1 或清零，直接读库拿到**落库后**的真值，

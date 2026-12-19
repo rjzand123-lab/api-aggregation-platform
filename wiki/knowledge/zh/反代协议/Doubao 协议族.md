@@ -6,6 +6,7 @@ scope:
   - internal/app/doubao*.go
 source_files:
   - internal/app/doubao.go
+  - internal/app/doubao_abogus.go
   - internal/app/doubao_block.go
   - internal/app/doubao_body.go
   - internal/app/doubao_body_model.go
@@ -106,6 +107,7 @@ source_files:
 - 2026-12-07：`internal/app/doubao_pipe.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-15：复核 `internal/app/doubao*.go`（20 个文件）自 2026-12-14 `3eede8a`（额度包明细方案 A）以来**零 diff**：`doubaoParseQuotaBody` 仍是把 `quota_blance_usage` 各分类按 `{name, capacity, remain}` 填进 `Packages`、活动赠送只在超出「赠送」栏时补一条并带 `end_time`（`doubao_credits.go:181-227`）。额度优先于积分、product_line=membership、千分位字符串去逗号、设备号取自 LARK JWT 等断言未变。
 
+- 2026-12-19（签到签名）：签到领取接口要求页面安全 SDK 的 `a_bogus` 签名，缺失即 `710010702`（实测与开源 LAVARONG/DoubaoWork2API 一致）。新增 `doubao_abogus.go` 纯 Go 实现（SM3 + 非标准 RC4 + 字母表 base64，参数 page_id=26930 / aid=497858），与 Python 参考实现逐字节对照通过；签到请求改为活动页形态：UA 带 `SamanthaDoubao` 且加 `SamanExplorer`、query 固定顺序（`aid=497858`、`web_platform=desktop`、`doubao_pc_version=5.76.40`、`pc_version=2.38.7`、`runtime=web`、`web_tab_id` 每次新、`msToken` 在签名内）、请求体 `{"scene":"pc_incentive_task_mvp_v3"}`，签名放在 query 末尾。`710010702` 不再标 unsupported（补签名后应消失；再出现说明算法升级），保留 failed 并带错误码。
 - 2026-12-19（签到修复）：对照 DoubaoWork-Daily 等开源实现，签到请求单独走电脑版身份——UA 必须带 `SamanthaDoubao`（活动页以它判是否电脑版，缺了提示「仅支持在豆包电脑版参与」）、query 改电脑版口径（`aid=1044603`、`client_platform=pc_client`、`web_platform/doubao_device_platform=desktop`、`pc_version=2.33.5`、`runtime_version=3.42.2`），请求体带按设备现算的 `AgwCommonParam`（明文 JSON 字符串，`Agw-Js-Conv: str`）。聊天/菜单仍走网页身份，不受影响。另：`710010702` 改为 `unsupported`（活动页要官方 SDK 现场签名，纯接口复现不了，且失败会消耗当天额度，不再当天重试）；签到失败文案补带原始错误码。
 - 2026-12-19（身份对齐）：对照 4 个开源实现（dsh-connect-doubao、doubao-2api、doubao-free-api、doubaowebapi）后修正——网页登录的 Cookie 必须配**网页身份**：默认 UA 去桌面 `SamanthaDoubao` 后缀、Referer 改 `https://www.doubao.com/chat/`、默认 query 改网页口径（`aid=497858`、`pc_version/doubao_pc_version=3.46.7`、`web_platform=browser`，补 region/sys_region/tz_name、去桌面 runtime/channel/client_platform）；凭据带网页指纹时整套替换默认 query（不再混搭），设备参数补 `fp=verify_<设备号>`；有 `passport_csrf_token` 时补 `x-tt-passport-csrf-token` 头。接口地址与请求体字段未变。
 - 2026-12-19：修 `doubao_pipe.go` 读取循环：原来用 `SSEError() != ""` 判断「出错即停」，而 `SSEError()` 在未见 `SSE_REPLY_END` 时就报截断，导致第一段内容到达即中断读取、所有流式请求都被判「流被截断」。改为只认 `conv.errMsg != ""`（真正的 STREAM_ERROR 帧）；补 `TestDoubaoPipe_ReadsToEndAfterFirstContent`。实测同源同账号小/大上下文均正常收到结束标记。

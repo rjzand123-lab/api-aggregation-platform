@@ -7,7 +7,6 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -240,15 +239,18 @@ const (
 	DoubaoCampaignV3 = "pc_incentive_task_mvp_v3"
 )
 
-// DoubaoCheckin 每日签到（领 200 额度）：活动页只认电脑版身份且要 AgwCommonParam，
-// 故签到单独构造请求；idempotent=true 表示当天已签。
+// DoubaoCheckin 每日签到（领 200 额度）：领取接口要求页面安全 SDK 的 a_bogus 签名，
+// 缺失即 710010702；这里按已验证的开源实现本地算签名（doubao_abogus.go）。
 func (a *App) DoubaoCheckin(cred *DoubaoCredential) RelayCheckinResult {
 	if cred == nil {
 		return RelayCheckinResult{State: "failed", Message: "豆包凭据不可用，请先填写 Cookie"}
 	}
-	url := doubaoBuildCheckinURL(cred)
-	body := doubaoCheckinBody(cred)
-	res := a.probeHTTP("POST", url, doubaoCheckinHeaders(cred), body, doubaoCreditTimeout)
+	ua := doubaoCheckinUA(cred)
+	body := doubaoCheckinBody()
+	query := doubaoCheckinQuery(cred)
+	sig := AbogusSign(ua, query, string(body), 0)
+	url := DoubaoCheckinEndpoint + "?" + query + "&a_bogus=" + doubaoQueryEscape(sig)
+	res := a.probeHTTP("POST", url, doubaoCheckinHeaders(cred, ua), body, doubaoCreditTimeout)
 	if res.Err != nil {
 		return RelayCheckinResult{State: "failed", Message: "签到接口连不上：" + res.Err.Error()}
 	}
@@ -258,64 +260,84 @@ func (a *App) DoubaoCheckin(cred *DoubaoCredential) RelayCheckinResult {
 	return doubaoParseCheckinBody(res.Body)
 }
 
-// doubaoCheckinQuery 签到专用 query：电脑版客户端口径（活动页按它判定是否电脑版）
-//
-// 与聊天/菜单的网页口径分开：活动页校验「是否豆包电脑版」，缺电脑版参数会被
-// 「仅支持在豆包电脑版参与」拦下。设备号仍按凭据现算，不写死。
-func doubaoCheckinQuery(cred *DoubaoCredential) map[string]string {
-	q := map[string]string{
-		"aid":                    "1044603",
-		"real_aid":               "1044603",
-		"device_platform":        "web",
-		"version_code":           "20800",
-		"samantha_web":           "1",
-		"web_platform":           "desktop",
-		"doubao_device_platform": "desktop",
-		"client_platform":        "pc_client",
-		"pkg_type":               "release_version",
-		"runtime":                "web",
-		"runtime_version":        "3.42.2",
-		"pc_version":             "2.33.5",
-		"doubao_pc_version":      "2.33.5",
-		"use-olympus-account":    "1",
-		"language":               "zh",
-		"region":                 "CN",
-		"sys_region":             "CN",
-	}
-	for k, v := range doubaoDeviceParams(cred) {
-		if strings.TrimSpace(v) != "" {
-			q[k] = v
-		}
-	}
-	return q
-}
-
-// doubaoBuildCheckinURL 签到地址：电脑版 query + 每次新 web_tab_id + msToken
-func doubaoBuildCheckinURL(cred *DoubaoCredential) string {
-	q := url.Values{}
-	for k, v := range doubaoCheckinQuery(cred) {
-		q.Set(k, v)
-	}
-	q.Set("web_tab_id", doubaoUUID())
-	if cred != nil && cred.MsToken != "" {
-		q.Set("msToken", cred.MsToken)
-	}
-	return DoubaoCheckinEndpoint + "?" + q.Encode()
-}
-
-// doubaoCheckinHeaders 签到专用请求头：电脑版 UA（带 SamanthaDoubao）+ 网页来源
-//
-// UA 必须带电脑版标识，否则活动页直接拒绝；其余沿用通用公开头。
-func doubaoCheckinHeaders(cred *DoubaoCredential) []HeaderKV {
+// doubaoCheckinUA 签到 UA：必须带电脑版标识（活动页按它判是否电脑版），并加活动页标识
+func doubaoCheckinUA(cred *DoubaoCredential) string {
 	ua := cred.UserAgent
 	if !strings.Contains(ua, "SamanthaDoubao") {
 		ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
 			"(KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/2.33.5"
 	}
+	if !strings.Contains(ua, "SamanExplorer") {
+		ua += " SamanExplorer"
+	}
+	return ua
+}
+
+// doubaoCheckinQuery 签到 query：按参考实现验证过的参数与顺序拼接（签名要求一字不差）
+func doubaoCheckinQuery(cred *DoubaoCredential) string {
+	dev := doubaoDeviceID(cred)
+	webID := doubaoCheckinWebID(cred, dev)
+	ver := "5.76.40"
+	pcVer := "2.38.7"
+	params := [][2]string{
+		{"version_code", "20800"}, {"language", "zh"}, {"device_platform", "web"},
+		{"doubao_device_platform", "web"}, {"aid", "497858"}, {"os", ""},
+		{"real_aid", "497858"}, {"pkg_type", "release_version"}, {"device_id", dev},
+		{"pc_version", pcVer}, {"doubao_pc_version", ver}, {"web_id", webID},
+		{"tea_uuid", webID}, {"region", "CN"}, {"sys_region", "CN"},
+		{"samantha_web", "1"}, {"web_platform", "desktop"}, {"use-olympus-account", "1"},
+		{"web_tab_id", doubaoUUID()}, {"runtime_version", ver}, {"runtime", "web"},
+	}
+	var sb strings.Builder
+	for i, kv := range params {
+		if i > 0 {
+			sb.WriteByte('&')
+		}
+		sb.WriteString(kv[0])
+		sb.WriteByte('=')
+		sb.WriteString(doubaoQueryEscape(kv[1]))
+	}
+	if cred != nil && cred.MsToken != "" {
+		sb.WriteString("&msToken=")
+		sb.WriteString(doubaoQueryEscape(cred.MsToken))
+	}
+	return sb.String()
+}
+
+// doubaoCheckinWebID 活动页 web_id/tea_uuid：优先用凭据里的，缺了按设备号现算
+func doubaoCheckinWebID(cred *DoubaoCredential, dev string) string {
+	if cred != nil {
+		if v := strings.TrimSpace(cred.Query["web_id"]); v != "" {
+			return v
+		}
+	}
+	return dev
+}
+
+// doubaoQueryEscape 同 JS encodeURIComponent：签名与实际发送必须一字不差
+func doubaoQueryEscape(s string) string {
+	var sb strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			strings.IndexByte("-_.!~*'()", c) >= 0 {
+			sb.WriteByte(c)
+		} else {
+			sb.WriteString("%")
+			const hex = "0123456789ABCDEF"
+			sb.WriteByte(hex[c>>4])
+			sb.WriteByte(hex[c&0xF])
+		}
+	}
+	return sb.String()
+}
+
+// doubaoCheckinHeaders 签到专用请求头：活动页同源 fetch 形态
+func doubaoCheckinHeaders(cred *DoubaoCredential, ua string) []HeaderKV {
 	h := []HeaderKV{
 		{"User-Agent", ua},
 		{"Origin", "https://www.doubao.com"},
-		{"Referer", "https://www.doubao.com/chat/"},
+		{"Referer", "https://www.doubao.com/pc/agent-explore?enter_method=fixed_entry"},
 		{"Accept", "application/json, text/plain, */*"},
 		{"Accept-Language", "zh-CN,zh;q=0.9"},
 		{"Agw-Js-Conv", "str"},
@@ -328,36 +350,9 @@ func doubaoCheckinHeaders(cred *DoubaoCredential) []HeaderKV {
 	return h
 }
 
-// doubaoCheckinBody 签到请求体：scene + 按设备拼出的 AgwCommonParam（JSON 字符串）
-func doubaoCheckinBody(cred *DoubaoCredential) []byte {
-	dev := doubaoDeviceID(cred)
-	agw := map[string]any{
-		"version_code":           "0",
-		"language":               "zh",
-		"device_platform":        "web",
-		"doubao_device_platform": "web",
-		"os":                     "windows",
-		"real_aid":               497858,
-		"pkg_type":               "web",
-		"device_id":              dev,
-		"pc_version":             "2.33.5",
-		"doubao_pc_version":      "2.33.5",
-		"web_id":                 dev,
-		"tea_uuid":               dev,
-		"region":                 "cn",
-		"sys_region":             "cn",
-		"samantha_web":           1,
-		"web_platform":           "web",
-		"use-olympus-account":    1,
-		"aid":                    497858,
-	}
-	agwJSON, _ := json.Marshal(agw)
-	payload := map[string]any{
-		"scene":          DoubaoCampaignV3,
-		"AgwCommonParam": string(agwJSON),
-	}
-	b, _ := json.Marshal(payload)
-	return b
+// doubaoCheckinBody 签到请求体（与参考实现一致，紧凑 JSON）
+func doubaoCheckinBody() []byte {
+	return []byte("{\"scene\":\"" + DoubaoCampaignV3 + "\"}")
 }
 
 // doubaoParseCheckinBody 解析签到响应
@@ -374,11 +369,8 @@ func doubaoParseCheckinBody(raw []byte) RelayCheckinResult {
 		return RelayCheckinResult{State: "failed", Message: "签到接口返回的不是 JSON"}
 	}
 	if root.Code != 0 {
-		// 710010702：活动页要求官方 SDK 现场生成的 biz_params，纯接口复现不了，
-		// 且失败会消耗当天额度；标记为 unsupported（已了结）停止当天重试。
-		if root.Code == 710010702 {
-			return RelayCheckinResult{State: "unsupported", Message: "签到需在豆包电脑版活动页完成（上游要求活动页签名）"}
-		}
+		// 710010702：领取验签没过（缺签名或算法已升级），保留失败状态以便排查；
+		// 不再标记为 unsupported——补上签名后该码应消失，若仍出现说明需更新签名算法。
 		return RelayCheckinResult{State: "failed", Message: fmt.Sprintf("签到失败：%s（错误码 %d）", doubaoBriefCodeText(root.Code), root.Code)}
 	}
 	if root.Data.IDempotent {
