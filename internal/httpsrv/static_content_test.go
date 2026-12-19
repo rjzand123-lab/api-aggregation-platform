@@ -113,6 +113,25 @@ func TestMergeFallsBackToDbBody(t *testing.T) {
 	}
 }
 
+// TestMergeKeepsScriptInPlace 夹在正文之间的 script 必须留在原位
+//
+// 2026-12-19 文档中心事故：接入方式 / 平台特性靠 document.write 在所在位置
+// 生成内容，被挪到末尾后整段内容堆到了页脚下面。
+func TestMergeKeepsScriptInPlace(t *testing.T) {
+	db := `<html><body><div id="nav"></div><script src="/static/js/b.js?v=2"></script><h1>新标题</h1><script src="/static/js/c.js?v=2"></script><p>新正文</p></body></html>`
+	out := mergeContentBody(testShell, db)
+	ib := strings.Index(out, "b.js")
+	ic := strings.Index(out, "c.js")
+	iTitle := strings.Index(out, "新标题")
+	iBody := strings.Index(out, "新正文")
+	if !(ib < iTitle && iTitle < ic && ic < iBody) {
+		t.Fatalf("script 位置没保住：b=%d 标题=%d c=%d 正文=%d\n%s", ib, iTitle, ic, iBody, out)
+	}
+	if strings.Contains(out, "v=2") {
+		t.Fatalf("版本号应以文件为准：%s", out)
+	}
+}
+
 // TestBodyInnerPlainFragment 后台只存正文片段时整段当正文
 func TestBodyInnerPlainFragment(t *testing.T) {
 	inner, ok := bodyInner("只是一段文字")

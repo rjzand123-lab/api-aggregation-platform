@@ -1,23 +1,5 @@
 // 内容库读路径的骨架合成（static_content.go 按职责拆分出来）。
-//
-// ## 为什么需要合成（2026-12-06 事故）
-//
-// 内容块按整页存 HTML，于是页面里的 script/link 也被一起存进库。
-// 而导入是 INSERT IGNORE（只补缺不覆盖），文件里 bump 了 ?v= 或新增了
-// script，库里那份**永远不会更新**。实测 38 条里 28 条与文件不一致，
-// 其中 3 条缺 script——页面能打开但对应区块静默不工作。
-//
-// ## 骨架标签必须原位保留，不能集中提前
-//
-// 实测全站 38 个页面：head 里有 35 个 script，**body 内有 574 个**，
-// body 之后一个都没有。
-//
-// 一开始的实现是「把文件的 script 全部提到 body 开头再拼库正文」，
-// 结果字节数一样但页面行为变了：script 在 body 内的位置本身就是语义——
-// 某个脚本必须排在某些 DOM 节点之后才找得到它们，内联脚本也依赖
-// 它前面的外链脚本先执行。集中提前会静默改变这些先后关系。
-//
-// 正确做法：**保留文件 body 的骨架布局**，只把正文换成库里的。
+// 保留文件 body 的骨架布局，只把正文换成库里的；细节见知识库「内容库与骨架层同步」。
 package httpsrv
 
 import (
@@ -25,18 +7,10 @@ import (
 	"strings"
 )
 
-// assetMarker 骨架标签的分隔标记
-//
-// 用控制字符 U+0000：HTML 正文里不可能出现，不会与内容撞车。
-// 注意在 Go 源码里必须写成转义序列，不能写字面量，否则源文件本身
-// 会被当成二进制文件（实测踩过）。
+// assetMarker 骨架标签的分隔标记；控制字符 U+0000 不会与正文撞车（须写转义序列）。
 const assetMarker = "\u0000"
 
-// 正文与骨架的定位标记。
-//
-// 不引入 HTML 解析器：本项目页面是手写、结构稳定、body 一定存在且不嵌套，
-// 用定位标记比拖一个解析器进依赖树更可控，也保留了正文的原始字节
-// （解析器会重排属性顺序、改写自闭合标签，反而制造 diff 噪音）。
+// 正文与骨架的定位标记；不引入 HTML 解析器，保留正文原始字节。
 var (
 	reBodyOpen  = regexp.MustCompile(`(?i)<body[^>]*>`)
 	reBodyClose = regexp.MustCompile(`(?i)</body\s*>`)
@@ -45,24 +19,12 @@ var (
 	reAssetTag = regexp.MustCompile(`(?is)<script\b[^>]*>.*?</script\s*>|<script\b[^>]*/>|<link\b[^>]*>`)
 )
 
-// mergeContentBody 文件骨架 + 库正文 = 实际输出
-//
-// 定位失败就退回库正文——宁可少几个 script，
-// 也不能因为格式异常把整页弄坏（输出空串或半截 HTML）。
+// mergeContentBody 文件骨架 + 库正文 = 实际输出；定位失败退回库正文。
 func mergeContentBody(fileBody, dbBody string) string {
-	// 内容完全一致时直接输出文件那一份。
-	//
-	// 这不是性能优化，是**正确性**要求：合成会重排字节（正文提前、
-	// 骨架的空行留在原位），字节数相同但布局变了。库与文件一致是常态
-	// （改完页面会跑 sync-content），此时没有任何理由去动它——
-	// 动了只会让「线上输出」与「磁盘文件」对不上，出问题时无法用
-	// diff 比对定位。
+	// 内容完全一致时直接输出文件那一份（正确性：合成会重排字节，线上输出须与磁盘文件一致）。
 	if fileBody == dbBody {
 		return fileBody
 	}
-	// bodyShell 已经包含「能不能定位 body」的判断，不必再单独调 bodyInner
-	// 探一次——两次判断的失败条件完全重合，多一次调用只会让读者以为
-	// 它们是不同的前提。
 	head, tail, ok := bodyShell(fileBody)
 	if !ok {
 		return dbBody
@@ -72,19 +34,23 @@ func mergeContentBody(fileBody, dbBody string) string {
 	return head + spliceBody(fileInner, dbInner) + tail
 }
 
-// spliceBody 保留文件 body 的骨架布局，正文换成库里的
-//
-// 规则：
-//   - 文件 body 内的骨架标签**原位照抄**，位置与顺序都不动
-//   - 文件 body 内的非标签内容丢弃（那是旧正文），只留空白保持缩进
-//   - 库正文放在骨架标签之前（脚本要能操作到正文的 DOM 节点）
-//   - 库正文里自带的骨架标签去重后一并输出
-//
-// 已知限制：文件里「夹在两段正文之间的 script」会被移到全部正文之后。
-// 骨架标签彼此的相对顺序不变，所以脚本间依赖仍然成立；但如果某个脚本
-// 依赖它前面某段正文里的元素先渲染，这个先后关系会变。本项目没有这种
-// 写法（脚本都在页面末尾统一初始化），故不做更复杂的锚点还原。
+// spliceBody 保留文件 body 的骨架布局，正文换成库里的。
+// 骨架标签数量一致时按段一一对应（正文段用库里的，标签原位、版本号用文件里的）；
+// 数量不一致才退回「库正文为主、文件标签按序补上」。
+// 夹在正文之间的内联调用脚本必须留在原位，否则内容会堆到页脚下面。
 func spliceBody(fileInner, dbInner string) string {
+	_, fileTags := splitSegments(fileInner)
+	dbTexts, dbTags := splitSegments(dbInner)
+	if len(fileTags) == len(dbTags) {
+		var b strings.Builder
+		b.Grow(len(fileInner) + len(dbInner))
+		for i, tag := range fileTags {
+			b.WriteString(dbTexts[i])
+			b.WriteString(tag)
+		}
+		b.WriteString(dbTexts[len(fileTags)])
+		return b.String()
+	}
 	fileAssets := assetTags(fileInner)
 	// 库正文里的骨架标签先剥出来（避免同一标签在正文与骨架里各出现一次）
 	dbAssets := assetTags(dbInner)
@@ -105,6 +71,18 @@ func spliceBody(fileInner, dbInner string) string {
 		b.WriteString(blankOnly(part))
 	}
 	return b.String()
+}
+
+// splitSegments 把 body 内按骨架标签切成文本段与标签段（文本段永远多一个）。
+func splitSegments(s string) (texts, tags []string) {
+	prev := 0
+	for _, m := range reAssetTag.FindAllStringIndex(s, -1) {
+		texts = append(texts, s[prev:m[0]])
+		tags = append(tags, s[m[0]:m[1]])
+		prev = m[1]
+	}
+	texts = append(texts, s[prev:])
+	return texts, tags
 }
 
 // markAssets 把每个骨架标签用 assetMarker 包起来，便于按段切分
