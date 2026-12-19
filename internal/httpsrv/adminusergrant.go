@@ -1,32 +1,12 @@
 // 管理端「用户额外额度」接口（多批次版，2026-11-25 改造）。
-//
-// 独立成文件而不是塞进 admincore.go：该文件已 1000+ 行，再堆用户额度读写
-// 会突破单文件职责边界（file-organization 纪律）。
-//
-// 路由（都在管理端鉴权后）：
-//
-//	user_grant_get      读某用户的全部额度批次 + 聚合汇总
-//	user_grant_add      新增一份额度（追加，不影响已有批次）
-//	user_grant_save     修改**指定批次**的配置（需传 batch_id）
-//	user_grant_reset    清零已用量（传 batch_id 清零该批；不传清零全部）
-//	user_grant_del      收回（传 batch_id 删该批；不传收回全部）
-//	user_grant_usage    该用户额度消耗明细（哪把密钥花了多少）
-//	user_grant_resume   恢复一份被自动暂停的额度（清暂停与可疑，抬输出基线）
-//
-// 安全边界（全部服务端独立校验，不信任前端）：
-//   - user_id 必须是正整数且用户真实存在
-//   - tier_mask 只接受 0..31（bit0-3 四档 + bit4 反代），超范围直接拒绝而不是截断
-//   - token_limit / 有效期做范围钳制，防止写入异常值
-//   - batch_id 必须属于该用户（防越权改别人的额度）
-//   - 自用模式下这些路由随 selfUseHiddenAdminRoutes 一起 404（见 selfuse.go）
+// 详细决策记录已移入知识库与提交说明。
 package httpsrv
 
 import (
-	"net/http"
-	"strings"
-
 	"aiapigo/internal/app"
 	"aiapigo/internal/app/usergrant"
+	"net/http"
+	"strings"
 )
 
 // adminUserGrant 用户额外额度管理
@@ -52,12 +32,7 @@ func (s *Server) adminUserGrant(w http.ResponseWriter, r *http.Request, route st
 }
 
 // grantAdd 新增一份额度（追加，不覆盖已有的任何一份）
-//
-// 这是需求的核心入口：「上一份还没用完也没过期，我再送一点」
-// → 新开一行，旧的剩余量与到期日原样保留，互不影响。
-//
-// 成功后必须落一条后台审计（2026-12-07，审查 #7）：这是「谁能用哪些付费
-// 模型」这个最值钱的权限，此前发放/修改/收回三处一条审计都没有。
+// 详细决策记录已移入知识库与提交说明。
 func (s *Server) grantAdd(w http.ResponseWriter, r *http.Request, sess *session) {
 	body, err := decodeJSONBody(r)
 	if err != nil {
@@ -182,4 +157,91 @@ func (s *Server) findBatch(uid, batchID int) *usergrant.Grant {
 		}
 	}
 	return nil
+}
+
+// ---- 合并自 adminusergrant_part2.go ----
+
+// 本文件由 adminusergrant.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// grantReset 清零已用量
+// 详细决策记录已移入知识库与提交说明。
+func (s *Server) grantReset(w http.ResponseWriter, r *http.Request) {
+	body, err := decodeJSONBody(r)
+	if err != nil {
+		apiErr(w, "请求体必须是合法的 JSON", 400)
+		return
+	}
+	uid := appInt(body, "id")
+	batchID := appInt(body, "batch_id")
+	if uid <= 0 {
+		apiErr(w, "参数错误", 400)
+		return
+	}
+	if s.App.UserGrantSet(uid).Len() == 0 {
+		apiErr(w, "该用户没有额外额度", 404)
+		return
+	}
+	if batchID > 0 {
+		// 越权防护：该批次必须属于这个用户
+		if s.findBatch(uid, batchID) == nil {
+			apiErr(w, "该批次不存在或不属于该用户", 404)
+			return
+		}
+		if err := s.App.GrantResetUsedBatch(uid, batchID); err != nil {
+			apiErr(w, "清零失败", 500)
+			return
+		}
+	} else {
+		if err := s.App.GrantResetUsed(uid); err != nil {
+			apiErr(w, "清零失败", 500)
+			return
+		}
+	}
+	apiOK(w, map[string]any{
+		"grant":   s.grantView(uid, s.App.UserGrantSet(uid)),
+		"batches": s.grantBatchesView(uid),
+	})
+}
+
+// grantDel 收回额度
+// 详细决策记录已移入知识库与提交说明。
+func (s *Server) grantDel(w http.ResponseWriter, r *http.Request, sess *session) {
+	body, err := decodeJSONBody(r)
+	if err != nil {
+		apiErr(w, "请求体必须是合法的 JSON", 400)
+		return
+	}
+	uid := appInt(body, "id")
+	batchID := appInt(body, "batch_id")
+	if uid <= 0 {
+		apiErr(w, "参数错误", 400)
+		return
+	}
+	if batchID > 0 {
+		// 越权防护：该批次必须属于这个用户
+		cur := s.findBatch(uid, batchID)
+		if cur == nil {
+			apiErr(w, "该批次不存在或不属于该用户", 404)
+			return
+		}
+		if err := s.App.GrantDeleteBatch(uid, batchID); err != nil {
+			apiErr(w, "收回失败", 500)
+			return
+		}
+		s.auditGrantChange(sess, uid, grantAuditDel, cur, nil)
+	} else {
+		// 收回全部：先把改前的批次快照下来，再删——删完就再也读不到了
+		before := s.App.UserGrantSet(uid).Grants
+		if err := s.App.GrantDelete(uid); err != nil {
+			apiErr(w, "收回失败", 500)
+			return
+		}
+		for _, g := range before {
+			s.auditGrantChange(sess, uid, grantAuditDel, g, nil)
+		}
+	}
+	apiOK(w, map[string]any{
+		"grant":   s.grantView(uid, s.App.UserGrantSet(uid)),
+		"batches": s.grantBatchesView(uid),
+	})
 }

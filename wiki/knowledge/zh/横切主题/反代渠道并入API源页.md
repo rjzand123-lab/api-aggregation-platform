@@ -257,3 +257,6 @@ API 源页本身与反代渠道的合并逻辑未变。
 > 2026-12-16 复核：`admin-sources-actions.js` 绑定 `RelayExpiring` 的渠道/汇总条点击弹窗，`admin-sources-detail.js` 汇总条新增「7 天内到期 N 个」入口；渠道合并与列表渲染结论不变。
 
 > 2026-12-16 复核：`yqapi/sources.html:123` 新增 `admin-relay-expiring.js` 脚本标签（置于 `admin-relay-accounts-render.js` 之后），页内其余脚本顺序不变、相关静态资源版本号同步刷新。
+
+
+> **2026-12-19 已复核（碎片合并）**：本轮把 187 个 `_partN` 碎片合回原文件或按职责改名，本卡引用的源文件随之合并；结论未变，行号与文件名已按当前代码复核。

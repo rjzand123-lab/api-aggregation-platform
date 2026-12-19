@@ -17,14 +17,14 @@ source_files:
   - internal/app/migrate_loginip.go
   - internal/httpsrv/userapi_loginip.go
   - internal/httpsrv/userapi_overview.go
-  - internal/httpsrv/userapi_part2.go
-  - internal/httpsrv/userapi_part3.go
-  - internal/httpsrv/server_part2.go
-  - internal/httpsrv/chat_part2.go
+  - internal/httpsrv/userapi_public.go
+  - internal/httpsrv/userapi_profile.go
+  - internal/httpsrv/server.go
+  - internal/httpsrv/chat.go
   - internal/app/logging.go
-  - internal/app/logging_part2.go
+  - internal/app/logging.go
   - internal/app/failover.go
-  - internal/app/failover_part2.go
+  - internal/app/failover.go
   - internal/app/failover_raw.go
   - internal/httpsrv/adminusers.go
   - internal/httpsrv/admin-logs-query.go
@@ -61,7 +61,7 @@ source_files:
 先写 `prev = last_login_ip` 时读到的仍是旧值。拆成「先查后写两条语句」会产生
 并发登录插队的窗口。
 
-**写入点在登录校验通过之后**（`userapi_part2.go` 的 login 分支）：
+**写入点在登录校验通过之后**（`userapi_public.go` 的 login 分支）：
 失败尝试不写，否则攻击者连错五次密码就能把「上一次登录 IP」冲成自己的地址，
 把真实痕迹盖掉。失败留痕在 `rate_counters`（见
 [限速计数的三态判定](限速计数的三态判定.md)），两者职责不同。
@@ -120,7 +120,7 @@ IP 来源必须是 `clientIP(r)`（即 `app.ResolveClientIP`，不可伪造）�
 三列并排才能事后识别「客户端自己塞了 X-Forwarded-For」——那是换 IP 绕过
 `rpm:ip:*` 限速桶的典型特征。
 
-传递路径（为什么走 context 而不是加参数）：`server_part2.go` 的 `handleV1` 在鉴权后
+传递路径（为什么走 context 而不是加参数）：`server.go` 的 `handleV1` 在鉴权后
 `WithIPInfo` 放一次 → `ProxyWithFailover*` 从 ctx 取出挂到 `FailoverResult.IPInfo`
 → 四条输出路径（chat 失败/流式/非流式、Anthropic）的 `finishLog` / `logFailure`
 经 `ipInfoOf(res)` 取同一份。逐个加函数参数会牵动十余处签名。
@@ -173,17 +173,17 @@ FRP 链路解析来源 IP 时，除了本机/内网和已配置的 CDN 网段，
 - 2026-12-12：核对 `internal/app/loginip.go`、`clientip.go`、`adminsession.go` 等源码。`RecordLoginIP` 单条 UPDATE 滚动两列、`SameIPSegment`(:87) IPv4 /24 与 IPv6 /64、`maskSuffix`(:118)、`adminAlive`(:31) 回查 `admins` 表 与卡内表述一致，未改动。
 ## 本轮变更（2026-12-13 邀请机制）
 
-`userapi_part2.go` 的 `register` 分支由占位桩（返回 503「注册接口迁移中」）
+`userapi_public.go` 的 `register` 分支由占位桩（返回 503「注册接口迁移中」）
 改为调用真实实现 `s.userRegister(w, r)`。注册沿用登录同一个 IP 限速桶
 （`throttleLocked/throttleFail/throttleClear`）与 `clientIP(r)` 口径，
 因此「登录 IP 与请求 IP」的判定链没有任何变化，只是多了一个消耗它的入口。
 
-> 2026-12-15：`chat_part2.go` 的日志参数 `Chars` 改取裁剪前字符数（`qualityMeta.PromptChars`）；`admin-logs-query.go` / `admin-logs-render.go` 多下发 `prompt_chars`。IP 三列与 `ipInfoOf` 的取数口径未变，本卡结论不变。
+> 2026-12-15：`chat.go` 的日志参数 `Chars` 改取裁剪前字符数（`qualityMeta.PromptChars`）；`admin-logs-query.go` / `admin-logs-render.go` 多下发 `prompt_chars`。IP 三列与 `ipInfoOf` 的取数口径未变，本卡结论不变。
 
 - 2026-12-15：核对 source_files 所列源码，自卡片最后提交（1812367）以来无变化；登录 IP 与请求 IP 留痕结论与代码一致，未改动。
 
 
-> 2026-12-15 复核：本轮改动（用户个人中心：改昵称/绑定邮箱/修改密码，昵称与邮箱下发到 /me，顶栏改显示昵称，侧栏加入口）涉及本卡引用的 `internal/httpsrv/userapi_part3.go`、`static/js/user-overview-hero.js`；相关结论与行号已按代码复核，未改变本卡原有结论。
+> 2026-12-15 复核：本轮改动（用户个人中心：改昵称/绑定邮箱/修改密码，昵称与邮箱下发到 /me，顶栏改显示昵称，侧栏加入口）涉及本卡引用的 `internal/httpsrv/userapi_profile.go`、`static/js/user-overview-hero.js`；相关结论与行号已按代码复核，未改变本卡原有结论。
 
 - 2026-12-15：本卡所引源文件随「上下文裁剪改自动学习」有改动（请求路径不再按估算提前裁剪；超限时裁一次重试并自动学习容量）。本卡其余结论未变。
 
@@ -192,4 +192,4 @@ FRP 链路解析来源 IP 时，除了本机/内网和已配置的 CDN 网段，
 
 > 2026-12-16 复核：`static/js/admin-logs.js` 仅新增会话明细按需加载与展开控制，请求 IP 列与判定口径未变。
 
-> **2026-12-19 复核**：本轮修复概览接口余额字段的负号丢失（`internal/httpsrv/userapi_part3.go` 中 `balance`、`granted_balance` 由 `floatOfAny` 改为 `moneyOf`），只影响金额解析，未改变本卡结论。
+> **2026-12-19 复核**：本轮修复概览接口余额字段的负号丢失（`internal/httpsrv/userapi_profile.go` 中 `balance`、`granted_balance` 由 `floatOfAny` 改为 `moneyOf`），只影响金额解析，未改变本卡结论。

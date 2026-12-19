@@ -6,12 +6,12 @@ scope:
   - internal/app/kiro*.go
 source_files:
   - internal/app/kiro_device.go
-  - internal/app/kiro_device_part2.go
-  - internal/app/kiro_device_part3.go
+  - internal/app/kiro_device.go
+  - internal/app/kiro_device.go
   - internal/app/kiro_messages.go
   - internal/app/kiro_upstream.go
-  - internal/app/kiro_upstream_part2.go
-  - internal/app/kiro_upstream_part3.go
+  - internal/app/kiro_upstream.go
+  - internal/app/kiro_upstream.go
   - internal/app/kiro_uuid_test.go
 ---
 

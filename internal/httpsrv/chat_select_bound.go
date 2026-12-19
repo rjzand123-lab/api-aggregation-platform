@@ -1,31 +1,11 @@
 // 会话绑定优先的选源（2026-11-30 整改 · 第五部分）
-//
-// ## 插入点
-//
-// chatSelectSource（chat_select.go:18）在 family 分支里直接调
-// SelectFamilyModel → SourceCandidates 排序 → cands[0]。
-// 排序在「读绑定」之前发生，导致已绑定会话随渠道排序迁移。
-//
-// 本文件提供 chatSelectBound，在走普通调度**之前**先试绑定：
-//
-//	绑定可用 → 直接返回原渠道 + 原账号，完全不看排序
-//	绑定不可用 → 返回迁移原因，调用方走普通调度并更新绑定
-//	无绑定 → 返回空，调用方走普通调度
-//
-// ## 与旧逻辑的关系
-//
-// 旧的两层结构（渠道层 SourceCandidates + 账号层 prepareKeyCandidates）
-// 完全保留，只是把「渠道层的入口」多了一个前置分支。
-// 账号层的粘性（prepareKeyCandidates 里的 orderKeysBySession）
-// 在本改造后成为「绑定命中后的二次确认」：
-// 渠道已由绑定决定，账号也应命中同一个 keyID。
+// 详细决策记录已移入知识库与提交说明。
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"net/http"
 	"strings"
-
-	"aiapigo/internal/app"
 )
 
 // boundSelectOutcome 绑定优先选源的结果
@@ -86,13 +66,7 @@ func (s *Server) chatSelectBound(w http.ResponseWriter, r *http.Request, body ma
 }
 
 // appAnyAffinity 是否存在任何源开启了会话粘性
-//
-// 为什么需要：SessionAffinityEnabled(nil) 只读全局开关，
-// 而生产里粘性是**按源**配置的（源 79 开、源 9 关）。
-// 若只看全局开关（生产为 0），绑定优先逻辑会被整体跳过，
-// 于是「源 79 已开启粘性」的会话仍然随排序迁移——与产品规则冲突。
-//
-// 因此这里改为「只要有任意一个源开启，就启用绑定优先」。
+// 详细决策记录已移入知识库与提交说明。
 func (s *Server) appAnyAffinity() bool {
 	for _, src := range s.App.SourcesForUser(nil) {
 		if s.App.SessionAffinityEnabled(src) {
@@ -100,4 +74,44 @@ func (s *Server) appAnyAffinity() bool {
 		}
 	}
 	return false
+}
+
+// ---- 合并自 chat_select_bound_part2.go ----
+
+// 绑定优先选源的 handler 侧接线（2026-11-30 整改 · 第六部分）
+//
+// 本文件把 app.ResolveBoundSource 接进 chatSelectSource，
+// 并负责「绑定不可用 → 受控迁移」的第一步：先在同渠道内换账号，
+// 只有在原渠道整体不可用时才交给普通调度换渠道。
+
+// tryBoundSource 尝试用会话绑定决定渠道
+// 详细决策记录已移入知识库与提交说明。
+func (s *Server) tryBoundSource(w http.ResponseWriter, r *http.Request, body map[string]any,
+	c *app.Client, sess app.SessionIdentity) boundSelectOutcome {
+
+	if sess.Fingerprint == "" {
+		return boundSelectOutcome{}
+	}
+	return s.chatSelectBound(w, r, body, c, sess.Fingerprint, sess.MsgCount)
+}
+
+// boundRouteForLog 供后续日志使用：把绑定信息塞进诊断袋
+//
+// 不在请求路径上做额外 Redis 读——直接用选源阶段已经拿到的结果。
+func boundRouteForLog(bag *app.QualityBag, route *app.SessionRoute, migrateReason string, fromLegacy bool) {
+	if bag == nil || route == nil {
+		return
+	}
+	m := map[string]any{
+		"session_bound_source_id": route.SourceID,
+		"session_bound_key_id":    route.KeyID,
+		"session_generation":      route.Generation,
+	}
+	if migrateReason != "" {
+		m["session_migrate_reason"] = migrateReason
+	}
+	if fromLegacy {
+		m["session_binding_source"] = "legacy"
+	}
+	bag.Set(m)
 }

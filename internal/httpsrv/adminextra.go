@@ -1,18 +1,16 @@
 // 补齐的 4 个管理端 / 公开路由：
-//
-//	relay_probe          渠道可达性探测（HEAD，直连优先再走代理，缓存 300s）
-//	get_delay_token      一次性令牌（IP 限速 20/分钟，10s TTL）——公开路由
-//	trae_cred_parse      解析上传的 storage.json / dGMF 密文 / credential.json
-//	trae_models_import   导入 models.json 或 state.vscdb（SQLite）
+// 详细决策记录已移入知识库与提交说明。
 package httpsrv
 
 import (
 	"aiapigo/internal/app"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 )
 
@@ -81,14 +79,7 @@ func (s *Server) handlePublicExtra(w http.ResponseWriter, r *http.Request, route
 		return
 	case "prices":
 		// 公开价格表已下线（2026-11-27）。
-		//
-		// 需求：「移除文档中心的模型定价，模型定价在用户后台登录之后显示，
-		// 根据其账号等级显示」。价格从此是**按等级不同的钱**，公开给一个
-		// 未登录也能拿到的原价表既没有意义（用户还得自己乘跨档倍率），
-		// 又是一处不必要的运营信息暴露。
-		//
-		// 保留这个 case 只为回 404 而不是「未知路由」——后者会让仍在缓存里
-		// 的旧页面拿到 404 时误以为接口挂了。新入口见 /api/user?route=model_prices。
+// 详细决策记录已移入知识库与提交说明。
 		writeJSON(w, 404, map[string]any{"error": "route removed", "hint": "请登录后在个人中心查看模型价格"})
 		return
 	case "mode":
@@ -145,4 +136,220 @@ func (s *Server) handlePublicExtra(w http.ResponseWriter, r *http.Request, route
 	token := hex.EncodeToString(buf)
 	s.App.Redis.SetEX("delay_token_"+token, 10, "unused")
 	apiOK(w, map[string]any{"token": token})
+}
+
+// ---- 合并自 adminextra_part2.go ----
+
+// 本文件由 adminextra.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// adminTraeExtra Trae 上传解析相关路由
+func (s *Server) adminTraeExtra(w http.ResponseWriter, r *http.Request, route string) {
+	switch route {
+	case "trae_cred_parse":
+		data, _, errMsg := readUploadOrRaw(r, maxCredUpload)
+		if errMsg != "" {
+			apiErr(w, errMsg, 400)
+			return
+		}
+		res := app.TraeVaultParse(string(data))
+		if !res.OK {
+			apiErr(w, res.Error, 400)
+			return
+		}
+		// 凭据 JSON 原样返回给前端保存（不回显 token 片段）
+		credJSON, _ := json.Marshal(res.Credential)
+		msg := "Trae 凭据已解析，请保存"
+		if res.Expired {
+			msg = "Trae 凭据已解析，请保存（⚠ token 已过期，需重新登录后重新上传）"
+		}
+		apiOK(w, map[string]any{
+			"credential":  string(credJSON),
+			"source":      res.Source,
+			"userId":      res.UserID,
+			"username":    res.Username,
+			"expiredAt":   res.ExpiredAt,
+			"expired":     res.Expired,
+			"hasDeviceId": res.DeviceID != "",
+			"message":     msg,
+		})
+
+	case "trae_models_import":
+		data, fname, errMsg := readUploadOrRaw(r, maxModelsUpload)
+		if errMsg != "" {
+			apiErr(w, errMsg, 400)
+			return
+		}
+		// 自动识别：SQLite（state.vscdb）或 models.json
+		var models []map[string]any
+		var product string
+		source := "models.json"
+		if app.TraeIsSQLite(data) {
+			j, perr := app.TraeVscdbModelMap(data)
+			if perr != nil {
+				apiErr(w, "这个 state.vscdb 里没有找到模型目录：请确认是 Trae CN 的 User/globalStorage/state.vscdb，且该账号在 IDE 里登录过", 400)
+				return
+			}
+			parsed := app.TraeParseModelMap(j, []string{"solo_agent", "chat_v3", "builder_v3"})
+			if !parsed.OK {
+				apiErr(w, parsed.Error, 400)
+				return
+			}
+			models, product = parsed.Models, parsed.Product
+			source = "state.vscdb"
+		} else {
+			parsed := app.TraeParseModelsSnapshot(string(data))
+			if !parsed.OK {
+				apiErr(w, parsed.Error, 400)
+				return
+			}
+			models, product = parsed.Models, parsed.Product
+		}
+		effortCount := 0
+		for _, m := range models {
+			if v, ok := m["reasoning"]; ok && v != nil {
+				effortCount++
+			}
+		}
+		apiOK(w, map[string]any{
+			"count":        len(models),
+			"models":       models,
+			"product":      product,
+			"effortModels": effortCount,
+			"source":       source,
+			"file":         fname,
+		})
+	}
+}
+
+var _ = base64.StdEncoding
+
+// adminRelayProbeExtra relay_probe 与 Trae 上传解析（管理端入口）
+func (s *Server) adminRelayProbeExtra(w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	switch route {
+	case "relay_probe":
+		s.relayProbeRun(w, r, 0)
+	default:
+		s.adminTraeExtra(w, r, route)
+	}
+}
+
+// relayProbeRun relay_probe 本体，双端共用（ownerUID 语义同 relayAccountDispatch）
+// 详细决策记录已移入知识库与提交说明。
+func (s *Server) relayProbeRun(w http.ResponseWriter, r *http.Request, ownerUID int) {
+	body, err := decodeJSONBody(r)
+	if err != nil {
+		apiErr(w, "请求体必须是合法的 JSON", 400)
+		return
+	}
+	id := strOf(body, "id")
+	if id == "" {
+		apiErr(w, "缺少渠道 id", 400)
+		return
+	}
+	// 查该渠道的 default_url
+	var defaultURL string
+	for _, p := range relayProtocols {
+		if p.ID == id {
+			defaultURL = p.DefaultURL
+			break
+		}
+	}
+	if defaultURL == "" {
+		apiErr(w, "未知渠道", 400)
+		return
+	}
+	res := s.App.RelayProbeHost(defaultURL)
+	// 只有管理端才落全局设置：用户端探测只是「帮我看一眼通不通」，
+	// 不该改写后台的渠道探测状态。
+	if ownerUID == 0 {
+		// 缓存 300s 供列表页复用
+		cache := map[string]any{
+			"state": res.State, "http": res.HTTP, "ms": res.MS,
+			"checked_at": res.CheckedAt, "via": res.Via,
+		}
+		if b, err := json.Marshal(cache); err == nil {
+			s.App.SettingPut("relay_probe_"+id, string(b))
+		}
+	}
+	apiOK(w, map[string]any{
+		"id": id, "state": res.State, "http": res.HTTP,
+		"ms": res.MS, "checked_at": res.CheckedAt, "via": res.Via,
+	})
+}
+
+// publicSources 公开源清单（首页/价格页用，只含启用且非用户自有源）
+// 详细决策记录已移入知识库与提交说明。
+func (s *Server) publicSources(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.App.DB.Query(
+		`SELECT id, tier FROM api_sources
+		 WHERE status = 1 AND user_id IS NULL ORDER BY priority ASC, id ASC`)
+	if err != nil {
+		// 固定文案：驱动原文（库名/列名/账号）只进日志，不进匿名响应
+		logErr("public_sources", r, "查询公开源清单失败", err)
+		writeJSON(w, 500, map[string]any{"error": "查询失败"})
+		return
+	}
+	out := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, map[string]any{
+			"id":   appInt(r, "id"),
+			"tier": appInt(r, "tier"),
+		})
+	}
+	apiOK(w, map[string]any{"sources": out})
+}
+
+// ---- 合并自 adminextra_part3.go ----
+
+// 本文件由 adminextra.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// publicModels 公开模型清单（按计费归一后的模型名聚合）
+// 详细决策记录已移入知识库与提交说明。
+func (s *Server) publicModels(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.App.DB.Query(
+		`SELECT id, models FROM api_sources
+		 WHERE status = 1 AND user_id IS NULL ORDER BY priority ASC, id ASC`)
+	if err != nil {
+		// 固定文案：驱动原文只进日志，不进匿名响应
+		logErr("public_models", r, "查询公开模型清单失败", err)
+		writeJSON(w, 500, map[string]any{"error": "查询失败"})
+		return
+	}
+	// 每归一模型 → 提供它的不同源 id 集合（用 id 去重，不是用名字：
+	// 两个渠道同名时用名字会少算一路冗余）
+	counts := map[string]map[int]struct{}{}
+	for _, row := range rows {
+		sid := appInt(row, "id")
+		for _, raw := range app.JSONStrings(strOf(row, "models")) {
+			raw = strings.TrimSpace(raw)
+			if raw == "" || raw == "*" {
+				continue
+			}
+			canon := app.BillingModelCanonical(raw)
+			if counts[canon] == nil {
+				counts[canon] = map[int]struct{}{}
+			}
+			counts[canon][sid] = struct{}{}
+		}
+	}
+	out := make([]map[string]any, 0, len(counts))
+	for id, set := range counts {
+		out = append(out, map[string]any{"id": id, "count": len(set)})
+	}
+	// DeepSeek 排前面，其余按字典序
+	sort.Slice(out, func(i, j int) bool {
+		ai := strings.HasPrefix(strings.ToLower(out[i]["id"].(string)), "deepseek")
+		bj := strings.HasPrefix(strings.ToLower(out[j]["id"].(string)), "deepseek")
+		if ai != bj {
+			return ai
+		}
+		return out[i]["id"].(string) < out[j]["id"].(string)
+	})
+	apiOK(w, map[string]any{"models": out})
+}
+
+// handlePublicAPI api/public 入口（无需认证）
+func (s *Server) handlePublicAPI(w http.ResponseWriter, r *http.Request) {
+	route := r.URL.Query().Get("route")
+	s.handlePublicExtra(w, r, route)
 }

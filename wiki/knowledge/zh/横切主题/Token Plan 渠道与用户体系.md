@@ -11,7 +11,7 @@ source_files:
     - internal/app/billingchannel.go
     - internal/app/crosstier.go
     - internal/app/freedaily.go
-    - internal/app/billing_part3.go
+    - internal/app/billing.go
     - internal/app/billing_tokens.go
     - internal/app/product_parts.go
     - internal/app/migrate_products_parts.go
@@ -188,7 +188,7 @@ source_files:
 
 ### 不改的东西
 
-1. **权限判定链**（`auth_part2.go` 的 `buildClient`）不动。
+1. **权限判定链**（`auth.go` 的 `buildClient`）不动。
 2. **余额通道计价公式**不动，只补初级 ×0.5 的下向折扣（现有是「向下调用不加价」，
    需改为「向下调用按 0.5 折算」）。
 3. **限速（RPM）**不动。

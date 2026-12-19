@@ -1,23 +1,20 @@
 // 调试浮层的后端支撑：错误收集、分页查询、清空。
-//
-// 为什么需要这一层：Go 侧原本只把调试信息塞进 JSON 的 debug 字段，
-// 管理员必须在 F12 里翻响应体才能看到——而 PHP 侧一直有 HTML 浮层。
-// 这里补上「页面自己能看见」的能力，同时把错误按**界面/操作**归类落盘，
-// 这样「API源有哪些报错」可以直接在后台按钮里读，不用连服务器。
-//
-// 存储：runtime/debug.log，一行一条 JSON（JSONL）。
-// 选 JSONL 而不是纯文本：字段可检索、可结构化展示（时间/界面/操作/状态码/原因）。
-// 读取时只读文件尾部 N KB，日志涨到几百 MB 也不会把内存吃爆。
+// 详细决策记录已移入知识库与提交说明。
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
+	"time"
 )
 
 // DebugLogEntry 一条调试日志
@@ -175,4 +172,238 @@ func (s *Server) ReadDebugLog(limit int, screen string) []DebugLogEntry {
 		out[i], out[j] = out[j], out[i]
 	}
 	return out
+}
+
+// ---- 合并自 debuglog_part2.go ----
+
+// 本文件由 debuglog.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// DebugLogScreens 日志里出现过的界面清单（供前端下拉筛选）
+func (s *Server) DebugLogScreens() []string {
+	entries := s.ReadDebugLog(5000, "")
+	set := map[string]bool{}
+	for _, e := range entries {
+		if e.Screen != "" {
+			set[e.Screen] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// DebugLogStats 日志概览：条数、大小、各界面错误数
+func (s *Server) DebugLogStats() map[string]any {
+	path := s.debugLogPath()
+	size := int64(0)
+	if fi, err := os.Stat(path); err == nil {
+		size = fi.Size()
+	}
+	entries := s.ReadDebugLog(5000, "")
+	byScreen := map[string]int{}
+	for _, e := range entries {
+		key := e.Screen
+		if key == "" {
+			key = "unknown"
+		}
+		byScreen[key]++
+	}
+	return map[string]any{
+		"size":      size,
+		"count":     len(entries),
+		"by_screen": byScreen,
+		"file":      path,
+		"truncated": size > 8<<20,
+	}
+}
+
+// errLoggerInstance 便于在包级函数里写日志（apiErr 拿不到 *Server）
+//
+// 用原子变量挂一个「当前 Server」，启动时注册。多实例部署时最后注册者生效，
+// 但本项目是单实例（与 PHP 的 FPM 单机一致），够用。
+var errLoggerInstance atomicServerPtr
+
+type atomicServerPtr struct {
+	mu sync.RWMutex
+	v  *Server
+}
+
+func (a *atomicServerPtr) set(s *Server) {
+	a.mu.Lock()
+	a.v = s
+	a.mu.Unlock()
+}
+
+func (a *atomicServerPtr) get() *Server {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.v
+}
+
+// RegisterErrLogger 启动时调用，让包级 apiErr 能把错误落到 debug.log
+func RegisterErrLogger(s *Server) { errLoggerInstance.set(s) }
+
+// logRequestError 包级函数可调用的错误落盘入口
+func logRequestError(r *http.Request, status int, msg, raw string, stack string) {
+	s := errLoggerInstance.get()
+	if s == nil {
+		return
+	}
+	// 只记 4xx/5xx：正常请求不落盘，避免日志被日常流量撑爆
+	if status < 400 {
+		return
+	}
+	level := "ERROR"
+	if status < 500 {
+		level = "WARN"
+	}
+	if stack != "" {
+		level = "PANIC"
+	}
+	action := ""
+	if r != nil {
+		action = r.URL.Query().Get("route")
+		if action == "" {
+			action = r.URL.Path
+		}
+	}
+	s.AppendDebugLog(DebugLogEntry{
+		Level:  level,
+		Screen: screenFromPath(r),
+		Action: action,
+		Method: reqMethod(r),
+		Path:   reqURI(r),
+		Status: status,
+		Msg:    msg,
+		Raw:    raw,
+		Stack:  stack,
+	})
+}
+
+func reqMethod(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	return r.Method
+}
+
+func reqURI(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	return r.URL.RequestURI()
+}
+
+var _ = time.Now
+
+// statusRecorder 包一层 ResponseWriter，记录最终状态码与响应体前若干字节
+//
+// 为什么记响应体：错误原因（如「用户名或密码错误」「查询失败」）就在 body 里，
+// 只在中间件层拿状态码是拿不到人可读原因的。截断到 2KB 足够放下 JSON 错误体。
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	if s.status == 0 {
+		s.status = code
+	}
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusRecorder) Write(b []byte) (int, error) {
+	if s.status == 0 {
+		s.status = http.StatusOK
+	}
+	if s.body.Len() < 2048 {
+		remain := 2048 - s.body.Len()
+		if len(b) <= remain {
+			s.body.Write(b)
+		} else {
+			s.body.Write(b[:remain])
+		}
+	}
+	return s.ResponseWriter.Write(b)
+}
+
+// ---- 合并自 debuglog_part3.go ----
+
+// 本文件由 debuglog.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// Flush 把 Flush 透传给底层 ResponseWriter。
+// 详细决策记录已移入知识库与提交说明。
+func (s *statusRecorder) Flush() {
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Hijack 透传连接劫持能力（WebSocket/协议升级场景需要）。
+// 与 Flush 同理：内嵌接口不会自动继承它。
+func (s *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := s.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, http.ErrNotSupported
+	}
+	return h.Hijack()
+}
+
+// debugCapture 中间件：把 4xx/5xx 响应记进 debug.log
+//
+// 放在 recoverPanic 内层、业务 handler 外层，能同时覆盖
+// 「业务主动 apiErr」与「panic 兜底」两条错误路径。
+// 只记错误，正常请求零开销（仅一层 Write 包装）。
+func debugCapture(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{ResponseWriter: w}
+		next.ServeHTTP(rec, r)
+
+		if rec.status < 400 {
+			return
+		}
+		// 从 JSON 响应体里抽 error 文案，作为人可读原因。
+		//
+		// rec.body.Bytes() 只取底层切片（零拷贝），随后**只做一次**
+		// string() 转换，msg 与 raw 共用这一份；旧实现 msg 与 raw 各
+		// String() 一次（响应体被复制两遍）。
+		body := rec.body.Bytes()
+		rb := string(body)
+		msg := strings.TrimSpace(rb)
+		var doc struct {
+			Error any `json:"error"`
+		}
+		if json.Unmarshal(body, &doc) == nil {
+			switch v := doc.Error.(type) {
+			case string:
+				msg = v
+			case map[string]any:
+				if s, ok := v["message"].(string); ok {
+					msg = s
+				}
+			}
+		}
+		// 静态资源的 404 噪音很大（favicon 等），不记
+		if rec.status == 404 && strings.Contains(r.URL.Path, ".") &&
+			!strings.HasSuffix(r.URL.Path, ".php") {
+			return
+		}
+		// 登录态探测不算错误。
+// 详细决策记录已移入知识库与提交说明。
+		route := r.URL.Query().Get("route")
+		// 只跳过「页面加载时的登录态探针」，其余 401 一律记录。
+// 详细决策记录已移入知识库与提交说明。
+		if rec.status == 401 && (route == "me" || route == "csrf") {
+			return
+		}
+
+		// raw 必须是**响应原文**，不是再解析一遍的 msg。
+// 详细决策记录已移入知识库与提交说明。
+		raw := app.TruncRunesEllipsis(rb, 4096)
+		logRequestError(r, rec.status, msg, raw, "")
+	})
 }

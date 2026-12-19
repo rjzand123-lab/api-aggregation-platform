@@ -1,19 +1,14 @@
 // iFlow（心流）反代协议（protocol=iflow）。
-//
-// iFlow 是唯一「API Key 直填」的反代渠道：没有 OAuth 回环、没有 refresh_token，
-// 也接受裸 Key 字符串（管理员从控制台复制后直接粘贴）。
-//
-// 上游是标准 OpenAI 兼容接口（https://apis.iflow.cn/v1/chat/completions），
-// 请求体原样透传，本文件只做三件事：补 Bearer、补官方 CLI 身份头、按 stream 语义对齐。
-//
-// 对齐 PHP common/iflow-auth.php + common/iflow-upstream.php + common/iflow-catalog.php。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -112,11 +107,7 @@ func iflowUpstreamHeaders(apiKey string, stream bool) []HeaderKV {
 }
 
 // iflowPrepareBody 请求体透传：只按调用方语义对齐 stream 标记，
-// 其余字段（tools/temperature/…）原样保留。
-//
-// 已知坑（PHP 报告 3.5）：glm-* / deepseek-r1 需要注入 thinking 参数，
-// 但官方字段名/取值尚未拿到可核对证据（不同版本可能是 enable_thinking /
-// thinking / reasoning_effort）。按「不改请求体」实现最简版——错误字段会被上游 400。
+// 详细决策记录已移入知识库与提交说明。
 func iflowPrepareBody(body map[string]any, stream bool) map[string]any {
 	if stream {
 		body["stream"] = true
@@ -148,4 +139,179 @@ func IFlowAppError(raw string) string {
 		return ""
 	}
 	return "iFlow 返回错误（status=" + strOf(j, "status") + "）：" + fmt.Sprint(msg)
+}
+
+// ---- 合并自 iflow_part2.go ----
+
+// 本文件由 iflow.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// IFlowBuildRequest 构造 iFlow 对话请求
+func IFlowBuildRequest(src map[string]any, cred *IFlowCredential, body map[string]any, stream bool) (*UpstreamRequest, error) {
+	if cred == nil || !iflowKeyOK(cred.APIKey) {
+		return nil, fmt.Errorf("iFlow 渠道凭据不可用：缺少有效 API Key，请在后台重新填写")
+	}
+	if strings.TrimSpace(strOf(body, "model")) == "" {
+		return nil, fmt.Errorf("缺少模型名")
+	}
+	raw, err := encodeJSON(iflowPrepareBody(copyMap(body), stream))
+	if err != nil {
+		return nil, err
+	}
+	headers := iflowUpstreamHeaders(cred.APIKey, stream)
+	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
+	return &UpstreamRequest{URL: iflowEndpoint(src), Headers: headers, Payload: raw}, nil
+}
+
+// IFlowProbeResult 目录探测结果
+type IFlowProbeResult struct {
+	OK     bool
+	Models []map[string]any
+	URL    string
+	Error  string
+	Count  int
+	Source string // static / upstream
+}
+
+// IFlowProbeModels 「从 API 获取模型」入口：真去问上游 /v1/models。
+//
+// 端点存在且返回标准 data[] → 用真实目录；404/405、形状不符、Key 无效一律如实报错，
+// 绝不用内置表冒充（iFlow 实测公开网络就是 404）。
+func (a *App) IFlowProbeModels(src map[string]any, key string) IFlowProbeResult {
+	cred := IFlowParseCredential(key)
+	if cred == nil {
+		return IFlowProbeResult{
+			URL: IFlowModelsURL, Count: 0,
+			Error: "凭据无法解析：请填写 iFlow API Key（裸 Key 或 JSON）",
+		}
+	}
+	return a.IFlowRemoteModels(cred.APIKey, strOf(src, "use_proxy") == "1")
+}
+
+// iflowUpstreamError 提取上游错误文案
+func iflowUpstreamError(body string, http int) string {
+	var j map[string]any
+	msg := ""
+	if err := json.Unmarshal([]byte(body), &j); err == nil && j != nil {
+		if e, ok := j["error"].(map[string]any); ok {
+			msg = strOf(e, "message")
+		} else if e, ok := j["error"].(string); ok {
+			msg = e
+		}
+		if msg == "" {
+			msg = strOf(j, "message")
+		}
+	}
+	if msg == "" {
+		trim := strings.TrimSpace(body)
+		if trim == "" {
+			msg = "上游返回空响应"
+		} else {
+			msg = TruncRunes(trim, 200)
+		}
+	}
+	return "iFlow 校验失败（HTTP " + strconv.Itoa(http) + "）：" + msg
+}
+
+// iflowNormalizeRemote 归一上游 data[]：只认 id，视觉只信 input_modalities（不按模型名猜）
+func iflowNormalizeRemote(list []any) []map[string]any {
+	out := make([]map[string]any, 0, len(list))
+	for _, raw := range list {
+		id := ""
+		vision := false
+		switch m := raw.(type) {
+		case map[string]any:
+			id = strings.TrimSpace(strOf(m, "id"))
+			if mods, ok := m["input_modalities"].([]any); ok {
+				for _, v := range mods {
+					if s, ok := v.(string); ok && s == "image" {
+						vision = true
+					}
+				}
+			}
+		case string:
+			id = strings.TrimSpace(m)
+		}
+		if id == "" {
+			continue
+		}
+		out = append(out, map[string]any{"id": id, "name": id, "vision": vision})
+	}
+	return out
+}
+
+// iflowRemotePayload 解析 /v1/models 响应。
+//
+// 实测上游错误信封是 HTTP 200 + {"status":"434","msg":"Invalid apiKey..."}，
+// 因此 2xx 也必须先识别信封，否则会把坏 Key 当成成功。
+// 返回 (models, errMsg, fallback)
+func iflowRemotePayload(raw string) ([]map[string]any, string, bool) {
+	var j map[string]any
+	if err := json.Unmarshal([]byte(raw), &j); err != nil || j == nil {
+		return nil, "上游 /v1/models 响应不是标准 data[]，已回退固定模型列表", true
+	}
+	if _, hasStatus := j["status"]; hasStatus {
+		if _, hasData := j["data"]; !hasData {
+			if _, hasMsg := j["msg"]; hasMsg {
+				return nil, "iFlow 校验失败（status=" + strOf(j, "status") + "）：" + strOf(j, "msg"), false
+			}
+		}
+	}
+	list, ok := j["data"].([]any)
+	if !ok {
+		return nil, "上游 /v1/models 响应不是标准 data[]，已回退固定模型列表", true
+	}
+	models := iflowNormalizeRemote(list)
+	if len(models) == 0 {
+		return nil, "上游 /v1/models 未返回任何模型，已回退固定模型列表", true
+	}
+	return models, "", false
+}
+
+// ---- 合并自 iflow_part3.go ----
+
+// 本文件由 iflow.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// IFlowRemoteModels 用给定 Key 打一次 GET /v1/models。
+//
+// 401/403/5xx/网络错误、端点不存在（404/405）、响应非标准 data[] 一律报错——
+// 绝不拿内置表冒充上游目录，否则管理员会以为上游有这些模型。
+func (a *App) IFlowRemoteModels(apiKey string, useProxy bool) IFlowProbeResult {
+	up := &UpstreamRequest{
+		URL: IFlowModelsURL,
+		Headers: []HeaderKV{
+			{"Authorization", "Bearer " + apiKey},
+			{"Accept", "application/json"},
+			{"User-Agent", IFlowUserAgent},
+		},
+	}
+	res := a.probeHTTP(http.MethodGet, up.URL, up.Headers, nil, 20*time.Second)
+	if res.Err != nil {
+		return IFlowProbeResult{
+			URL: IFlowModelsURL, Source: "static", Count: 0,
+			Error: "请求 iFlow 模型列表失败：" + res.Err.Error() + "（请检查服务器出网/代理设置）",
+		}
+	}
+	if res.HTTP == 404 || res.HTTP == 405 {
+		return IFlowProbeResult{URL: IFlowModelsURL, Count: 0,
+			Error: "上游不提供模型目录（GET /v1/models 返回 " + strconv.Itoa(res.HTTP) + "）；请在源配置里手动填写模型名"}
+	}
+	body := string(res.Body)
+	if res.HTTP < 200 || res.HTTP >= 300 {
+		return IFlowProbeResult{URL: IFlowModelsURL, Source: "static", Count: 0, Error: iflowUpstreamError(body, res.HTTP)}
+	}
+	models, errMsg, fallback := iflowRemotePayload(body)
+	if fallback || errMsg != "" {
+		return IFlowProbeResult{URL: IFlowModelsURL, Source: "static", Count: 0, Error: errMsg}
+	}
+	return IFlowProbeResult{OK: true, Models: models, URL: IFlowModelsURL, Count: len(models), Source: "upstream"}
+}
+
+// firstNonEmptyStr 取第一个非空字符串字段（PHP 的 ?? 链等价）
+func firstNonEmptyStr(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v := strOf(m, k); strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }

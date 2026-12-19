@@ -22,7 +22,7 @@ source_files:
     - internal/app/trae_account_util.go
     - internal/app/trae_checkin.go
     - internal/app/trae_claim.go
-    - internal/app/relaycron_part3.go
+    - internal/app/relaycron.go
     - internal/app/relaycron_state.go
     - internal/app/relaycron_collect.go
     - internal/app/relaycron_credits.go
@@ -39,7 +39,7 @@ source_files:
 ## Trae 扫码登录与签到（2026-12-06 拆分后整理）
 
 > 2026-12-06 把原本 706 行的 `trae_login.go`、254 行的 `trae_account.go`、
-> 291 行的 `relaycron_part3.go`、257 行的 `admin-trae-login.go` 按职责拆分，
+> 291 行的 `relaycron.go`、257 行的 `admin-trae-login.go` 按职责拆分，
 > 全部降到 200 行以内。**搬迁函数与原实现逐字一致**（用
 > `git show d6a9cc0:<file>` 提取原函数体 diff 为空验证）。
 
@@ -138,7 +138,7 @@ JWT 的 `exp`。两者都拿不到时**判定为「未过期」**（交上游裁
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
 
 - 2026-12-07：`internal/app/trae_claim.go` 删除零引用 `TraeClaimCheckin`（带账号维度的 `TraeClaimCheckinKeyed` 才是活入口）；签到流程未变。
-- 2026-12-07：`internal/app/relaycron_part3.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
+- 2026-12-07：`internal/app/relaycron.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-07：`internal/app/trae_login_flow.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-07：`internal/httpsrv/admin-trae-login-util.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-07：`internal/httpsrv/admin-trae-login.go` —— 订正注释/接入新实现；本卡结论已按代码复核。

@@ -1,43 +1,14 @@
 // 上游「每日额度耗尽」的识别与冷却。
-//
-// 与「限流（429）」的区别：
-//
-//	限流    —— 这一分钟内别再打，60 秒后恢复（KeyCooldownMark 默认 60s）
-//	额度耗尽 —— 今天这家的额度已经用完了，等到**次日刷新时刻**才恢复
-//	            （魔塔社区这类每日额度，默认 0 点刷新，可按源配置整点）
-//
-// 为什么要单独一套：如果把额度耗尽也按 60 秒冷却，那么「今天已经用完」的
-// 密钥会在 60 秒后又被选中、又被拒绝，整天反复空打上游；反过来如果把限流
-// 按额度耗尽处理，一次偶发 429 就会把源锁到第二天，容量白白损失。
-//
-// 识别口径（双重判定，都可在源上配置）：
-//   - 状态码：api_sources.quota_exhausted_codes（默认 402）—— 这是「需要付费/额度用尽」的标准码
-//   - 关键词：api_sources.quota_reset_keywords（默认见 defaultQuotaKeywords）——
-//     各家文案不统一，靠响应体兜底（"insufficient_quota" / "额度已用完" / "余额不足" 等）
-//
-// 状态存两处：
-//   - Redis `qcd:<keyID>`  —— 转发链路的热路径只读它（TTL = 距刷新时刻的秒数）
-//   - api_sources.quota_exhausted_until —— 仅用于后台展示「这个源今天没额度了」
-//
-// 关联：internal/app/cooldown.go（KeyCooldown*）、failover.go（判定与回写）
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
 	"strings"
+	"time"
 )
 
 // LongRateLimitMinSeconds 「日级限流」的判定阈值（秒）
-//
-// 上游 Retry-After 超过它就不再当「分钟级限速」处理，而是锁到恢复时刻。
-//
-// 取值 120 秒（2 分钟）的依据：
-//   - 分钟级限速的恢复时间典型是 1~60 秒（日日新等「每分钟 N 次」的形态），
-//     120 秒足以覆盖并留余量，不会把它们误锁；
-//   - 日级限流的 Retry-After 典型是 3600（1 小时）或 86400（24 小时），
-//     远超 120 秒，能稳定识别。
-//
-// 落在 61~120 秒之间的上游要求按分钟级处理（冷却 60 秒后重试），
-// 因为这种量级更可能是「短时突发限流」，等太久反而损失容量。
+// 详细决策记录已移入知识库与提交说明。
 const LongRateLimitMinSeconds = 120
 
 // defaultQuotaCodes 默认视为「额度耗尽」的状态码
@@ -82,19 +53,7 @@ var defaultQuotaKeywords = []string{
 }
 
 // longRateLimitKeywords 命中即视为「日级/小时级限流」的关键词（小写匹配）
-//
-// 为什么必须与 defaultQuotaKeywords 分开（2026-11-23 修复封号风险）：
-//
-//	上游的 429 有两种语义完全不同的情况——
-//	  · **分钟级限速**：每分钟 N 次，过了这一分钟就自动恢复（日日新这类）。
-//	    这是本项目大量使用的形态，必须保持 60 秒短冷却，否则锁一整天等于
-//	    把「每日额度很大、只是每分钟限速」的优质上游容量白白浪费。
-//	  · **日级/小时级限流**：24 小时或到次日才恢复（魔塔社区这类）。
-//	    若仍按 60 秒冷却，会一天重打 1440 次——从上游风控视角就是
-//	    「被限制后仍高频冲击」，实测后果是账号被封 7 天。
-//
-//	区分依据：响应体里出现「每天/24小时/明天再来」这类语义。
-//	真正的分钟级限流文案不会包含这些词。
+// 详细决策记录已移入知识库与提交说明。
 var longRateLimitKeywords = []string{
 	// 英文：明确的时间跨度
 	"24 hours", "24 hour", "per day", "per-day", "daily rate", "daily request",
@@ -108,15 +67,7 @@ var longRateLimitKeywords = []string{
 }
 
 // isLongRateLimit 判断一次 429/限流失败是否属于「日级/小时级」限流
-//
-// 判据（任一命中即算日级）：
-//  1. Retry-After 明确指出等待时间超过分钟级阈值（retryAfter > LongRateLimitMinSeconds）
-//  2. 响应体命中 longRateLimitKeywords
-//
-// 为什么优先看 Retry-After：这是上游最权威的表态。很多上游返回
-// `429 + Retry-After: 86400`，不依赖任何文案就能判定要等一天。
-//
-// 参数 retryAfter 为上游 Retry-After 解析出的秒数（0 = 未提供）。
+// 详细决策记录已移入知识库与提交说明。
 func isLongRateLimit(retryAfter int, body []byte) bool {
 	// ① 上游明确要求等待超过阈值
 	if retryAfter > LongRateLimitMinSeconds {
@@ -169,12 +120,7 @@ func QuotaKeywords(src map[string]any) []string {
 }
 
 // QuotaExhausted 判定一次失败是否属于「上游额度耗尽」
-//
-// 判据：状态码命中 **且**（关键词命中 **或** 状态码是 402）
-//
-// 为什么 402 不要求关键词：402 本身就是「付费/额度」语义，上游常只回一句
-// "Payment Required" 不带细节；而其它码（如管理员额外配了 403）必须有
-// 关键词兜底，否则会把「账号待验证」这类 403 也判成额度耗尽、锁到第二天。
+// 详细决策记录已移入知识库与提交说明。
 func QuotaExhausted(src map[string]any, httpCode int, body []byte) bool {
 	if httpCode <= 0 || !QuotaCodes(src)[httpCode] {
 		return false
@@ -197,4 +143,164 @@ func quotaBodyMatch(keywords []string, body []byte) bool {
 		}
 	}
 	return false
+}
+
+// ---- 合并自 quota_part2.go ----
+
+// 本文件由 quota.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// QuotaResetHour 该源每日额度的刷新整点（0-23，默认 0 = 零点）
+func QuotaResetHour(src map[string]any) int {
+	h := intOf(src, "quota_reset_hour")
+	if h < 0 || h > 23 {
+		return 0
+	}
+	return h
+}
+
+// QuotaResetAt 下一次额度刷新的时间点（站内时区）
+//
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) QuotaResetAt(src map[string]any) time.Time {
+	return a.QuotaResetAtFrom(src, a.Now())
+}
+
+// QuotaResetAtFrom 「以给定时刻为基准」的下一次刷新点
+//
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) QuotaResetAtFrom(src map[string]any, now time.Time) time.Time {
+	if a.loc != nil {
+		now = now.In(a.loc)
+	}
+	h := QuotaResetHour(src)
+	next := time.Date(now.Year(), now.Month(), now.Day(), h, 0, 0, 0, now.Location())
+	if !next.After(now) {
+		next = next.AddDate(0, 0, 1)
+	}
+	return next
+}
+
+// QuotaCooldownSeconds 额度耗尽时该密钥还要冷却多少秒（至少 1 秒）
+//
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) QuotaCooldownSeconds(src map[string]any) int {
+	if a.QuotaCooldownUsesReset(src) {
+		sec := int(a.QuotaResetAt(src).Sub(a.Now()).Seconds())
+		if sec < 1 {
+			sec = 1
+		}
+		if sec > 86400 {
+			sec = 86400
+		}
+		return sec
+	}
+	sec := a.QuotaCooldownSec(src)
+	if sec > 86400 {
+		sec = 86400
+	}
+	return sec
+}
+
+// QuotaCooldownMark 把某密钥标记为「额度耗尽冷却」（到刷新时刻为止）
+//
+// 返回本次冷却秒数。同时写 Redis（热路径）与 api_sources 留痕（后台展示）。
+func (a *App) QuotaCooldownMark(src map[string]any, keyID int) int {
+	// 2026-12-19 审查修复：总开关关闭时不再写冷却（否则关开关仍累积、重开后复活）
+	if !a.RouteCooldownEnabled() {
+		return 0
+	}
+	sec := a.QuotaCooldownSeconds(src)
+	if keyID > 0 {
+		a.Redis.SetEX("qcd:"+Itoa(keyID), sec, "1")
+		// 同步记录建立时刻：quotaCooldownForAccount 要靠它判断「缓存积分
+		// 是不是冷却之后刷新的」，否则过期缓存会立刻把这条冷却清掉
+		// （见 quota_cooldown_stamp.go）。
+		a.QuotaCooldownMarkStamp(keyID, sec)
+	}
+	// 源级留痕：额度耗尽通常意味着**这个源今天都没额度了**（同一账号池），
+	// 写库是为了后台「渠道列表」能直接看出状态；不影响转发判定。
+	// 详细决策记录已移入知识库与提交说明。
+	if sid := intOf(src, "id"); sid > 0 && a.DB != nil {
+		// 留痕必须与 Redis 的 TTL 用同一个口径，否则后台显示的到期时间
+		// 与转发实际跳过的时长对不上（固定时长口径下不再等于刷新整点）。
+		until := a.Now().Add(time.Duration(sec) * time.Second).Format("2006-01-02 15:04:05")
+		a.DB.Exec("UPDATE api_sources SET quota_exhausted_until = ? WHERE id = ?", until, sid)
+		a.l1.del("sources_enabled")
+	}
+	return sec
+}
+
+// LongRateLimitMark 把某密钥标记为「日级限流」长冷却
+//
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) LongRateLimitMark(src map[string]any, keyID int, retryAfter int) int {
+	if !a.RouteCooldownEnabled() {
+		return 0
+	}
+	toReset := a.QuotaCooldownSeconds(src) // 到刷新时刻的秒数（上限 24h）
+	sec := toReset
+	if retryAfter > 0 && retryAfter < sec {
+		sec = retryAfter
+	}
+	if sec < 1 {
+		sec = 1
+	}
+	if sec > 86400 {
+		sec = 86400
+	}
+	if keyID > 0 {
+		a.Redis.SetEX("qcd:"+Itoa(keyID), sec, "1")
+		// 与 QuotaCooldownMark 同一口径：日级限流写 qcd 也要留建立时刻
+		a.QuotaCooldownMarkStamp(keyID, sec)
+	}
+	if sid := intOf(src, "id"); sid > 0 && a.DB != nil {
+		until := a.Now().Add(time.Duration(sec) * time.Second).Format("2006-01-02 15:04:05")
+		a.DB.Exec("UPDATE api_sources SET quota_exhausted_until = ? WHERE id = ?", until, sid)
+		if a.l1 != nil {
+			a.l1.del("sources_enabled")
+		}
+	}
+	return sec
+}
+
+// QuotaCooldownActive 该密钥是否处于「额度耗尽」冷却
+//
+// 受总开关 route_cooldown_enabled 控制（2026-11-29 修复，与 KeyCooldownActive
+// 同批）：关掉开关即不再用额度冷却拦请求。QuotaCooldownRemaining 是展示用的
+// 剩余时长查询，不加开关判断（见 KeyCooldownActive 的说明）。
+func (a *App) QuotaCooldownActive(keyID int) bool {
+	if !a.RouteCooldownEnabled() || keyID <= 0 {
+		return false
+	}
+	// 未接 Redis 时无冷却状态（单测 / 安装向导阶段）。
+	// 2026-11-30 修复：改造前这里直接解引用 nil Pool 会 panic，
+	// 而本函数在请求路径上（prepareKeyCandidates 逐个候选账号调用）。
+	if a.Redis == nil {
+		return false
+	}
+	ttl, err := a.Redis.TTL("qcd:" + Itoa(keyID))
+	if err != nil {
+		return false
+	}
+	return ttl != -2
+}
+
+// QuotaCooldownRemaining 该密钥额度冷却剩余秒数（0 = 不在冷却）
+func (a *App) QuotaCooldownRemaining(keyID int) int {
+	if keyID <= 0 || a.Redis == nil {
+		return 0
+	}
+	ttl, err := a.Redis.TTL("qcd:" + Itoa(keyID))
+	if err != nil || ttl <= 0 {
+		return 0
+	}
+	return int(ttl)
+}
+
+// QuotaCooldownClear 成功一次即清除额度冷却
+func (a *App) QuotaCooldownClear(keyID int) {
+	if keyID <= 0 {
+		return
+	}
+	a.Redis.Del("qcd:" + Itoa(keyID))
 }

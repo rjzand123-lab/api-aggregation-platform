@@ -1,19 +1,10 @@
 // 编程参考数据自动标注（对应 PHP scripts/fetch-coding-ref.php）。
-//
-// 原理：拉取 OpenRouter 官方模型目录，优先用目录内 benchmarks 的实测基准
-// （Artificial Analysis 编程指数 coding_index / DesignArena 代码类 ELO）折算 0-100 参考分，
-// 无实测数据时回退解析厂商官方自述词义。
-// 参考分 ≥ coding_ref_threshold（settings，默认 65）的模型自动勾选「编程」标签。
-//
-// 可信性：
-//   - 只取「公开基准/厂商官方自述」作依据，不猜测、不编造
-//   - coding_ref_note 记录来源与日期，可审计
-//   - 人工填写过（coding_manual=1）的模型只更新信号分，不覆盖人工值
-//   - 新加模型无需操作：全量扫描启用源，下次调度自动标注
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -114,8 +105,14 @@ func FetchOpenRouterCatalog() map[string]ORModel {
 }
 
 // CollectModelsForRef 收集待标注模型：全部启用源的 models 列表
-func (a *App) CollectModelsForRef() []struct{ SID int; Model string } {
-	var out []struct{ SID int; Model string }
+func (a *App) CollectModelsForRef() []struct {
+	SID   int
+	Model string
+} {
+	var out []struct {
+		SID   int
+		Model string
+	}
 	rows, err := a.DB.Query("SELECT id, models FROM api_sources WHERE status = 1")
 	if err != nil {
 		return out
@@ -126,7 +123,10 @@ func (a *App) CollectModelsForRef() []struct{ SID int; Model string } {
 			if m == "" || m == "*" {
 				continue
 			}
-			out = append(out, struct{ SID int; Model string }{sid, m})
+			out = append(out, struct {
+				SID   int
+				Model string
+			}{sid, m})
 		}
 	}
 	return out
@@ -155,13 +155,7 @@ func ORFindModel(model string, catalog map[string]ORModel) string {
 }
 
 // CodingRefThreshold 编程勾选阈值（settings，默认 50）
-//
-// 2026-11-27 由 65 下调到 50：参考值的口径从「coding_index」换成了
-// 「0.7×工程指数 + 0.3×综合智能」，后者分布更低（实测最低 9、中位 35.3、
-// 最高 70.4），沿用 65 只能命中 12 个左右，几乎等于不标。
-// 取 50 命中 26/108（约前 24%），且明显高于中位数，不会滥标。
-//
-// 仍可由后台 settings 的 coding_ref_threshold 覆盖。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) CodingRefThreshold() int {
 	v := a.SettingInt("coding_ref_threshold", 50)
 	if v >= 10 && v <= 100 {
@@ -178,3 +172,76 @@ type RefUpdateResult struct {
 	Changed     int
 	Skipped     int
 }
+
+// ---- 合并自 codingref_fetch_part2.go ----
+
+// 本文件由 codingref_fetch.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// RunCodingRefUpdate 执行一次标注（对应 fetch-coding-ref.php 主流程）
+func (a *App) RunCodingRefUpdate() (RefUpdateResult, error) {
+	var res RefUpdateResult
+	catalog := FetchOpenRouterCatalog()
+	if catalog == nil {
+		return res, errors.New("OpenRouter 目录拉取失败（HTTP 非 2xx 或无 data）")
+	}
+	res.CatalogSize = len(catalog)
+	threshold := a.CodingRefThreshold()
+	targets := a.CollectModelsForRef()
+	res.Targets = len(targets)
+	today := a.Now().Format("2006-01-02")
+
+	for _, t := range targets {
+		orID := ORFindModel(t.Model, catalog)
+		if orID == "" {
+			continue // 目录中没有该模型 → 不动
+		}
+		res.Matched++
+		entry := catalog[orID]
+		sig := RefScoreCombined(entry.Desc, entry.CodingIndex, entry.CodeElo)
+		if sig.Score <= 0 {
+			continue // 无编程信号 → 不动
+		}
+		note := sig.Note + "（OpenRouter 官方目录 " + today + "）"
+
+		// 查既有行：人工覆盖过则只更新信号分，不覆盖人工值
+		row, err := a.DB.QueryRow(
+			"SELECT coding_ref, coding_ref_note, coding_manual FROM model_meta WHERE source_id = ? AND model_id = ?",
+			t.SID, t.Model)
+		if err == nil && row != nil {
+			manual := intOf(row, "coding_manual") == 1 ||
+				(strOf(row, "coding_ref_note") != "" &&
+					!strings.Contains(strOf(row, "coding_ref_note"), "OpenRouter 官方目录"))
+			if manual {
+				a.DB.Exec(
+					"UPDATE model_meta SET coding_ref_note = ?, coding_ref_at = NOW() WHERE source_id = ? AND model_id = ?",
+					note, t.SID, t.Model)
+				res.Changed++
+				continue
+			}
+		}
+
+		// 自动标注：参考分 ≥ 阈值 → 自动勾「编程」
+		autoCoding := 0
+		if sig.Score >= threshold {
+			autoCoding = 1
+		}
+		_, _, err = a.DB.Exec(
+			`INSERT INTO model_meta (source_id, model_id, coding_ref, coding_ref_note, coding_ref_at, coding)
+			 VALUES (?, ?, ?, ?, NOW(), ?)
+			 ON DUPLICATE KEY UPDATE coding_ref = VALUES(coding_ref), coding_ref_note = VALUES(coding_ref_note),
+			                         coding_ref_at = NOW(), coding = VALUES(coding)`,
+			t.SID, t.Model, sig.Score, note, autoCoding)
+		if err != nil {
+			res.Skipped++
+			continue
+		}
+		res.Changed++
+	}
+	// 写库成功后失效缓存：编码参考分/coding 标记都进 ModelMetaAll
+	if res.Changed > 0 {
+		a.ModelMetaInvalidate()
+	}
+	return res, nil
+}
+
+var _ = time.Now

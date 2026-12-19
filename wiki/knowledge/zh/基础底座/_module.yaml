@@ -11,20 +11,20 @@ source_files:
     - internal/mydb/pool.go
     - internal/mydb/sha.go
     - internal/mydb/util.go
-    - internal/mydb/mydb_part2.go
-    - internal/mydb/mydb_part3.go
-    - internal/mydb/mydb_part4.go
-    - internal/mydb/mydb_part5.go
-    - internal/mydb/mydb_part6.go
+    - internal/mydb/mydb_tx.go
+    - internal/mydb/mydb_handshake.go
+    - internal/mydb/mydb_protocol.go
+    - internal/mydb/mydb_result.go
+    - internal/mydb/mydb_value.go
     - internal/redisclient/redis.go
-    - internal/redisclient/redis_part2.go
-    - internal/redisclient/redis_part3.go
-    - internal/redisclient/redis_part4.go
+    - internal/redisclient/redis.go
+    - internal/redisclient/redis.go
+    - internal/redisclient/redis.go
     - internal/password/argon2.go
-    - internal/password/argon2_part2.go
-    - internal/password/argon2_part3.go
+    - internal/password/argon2.go
+    - internal/password/argon2.go
     - internal/password/bcrypt.go
-    - internal/password/bcrypt_part2.go
+    - internal/password/bcrypt.go
     - internal/password/blake2b.go
     - internal/password/blowfish_tables.go
     - internal/password/password.go

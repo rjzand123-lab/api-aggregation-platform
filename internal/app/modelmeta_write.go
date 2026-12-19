@@ -1,13 +1,10 @@
 // model_meta 的写入路径（2026-11-24 新增）
-//
-// 背景：source_save 一直**只读不写** model_meta。管理员在源弹窗里填的
-// 上下文窗口 / 最大输出 / 工具支持 / 上下文模式 / 倍率 / 别名等，存完
-// 再打开弹窗全部回退成空——因为根本没有写过库。
-// 实测：库里 82 条 model_meta 记录的能力字段几乎全是 NULL。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
 	"encoding/json"
+	"strings"
 )
 
 // ModelMetaInput 单个模型的能力入参（前端 model_meta[modelID] 的形状）
@@ -34,13 +31,7 @@ type ModelMetaInput struct {
 }
 
 // ModelMetaSave 保存某源某模型的能力字段（有则更新，无则插入）
-//
-// 为什么用 INSERT ... ON DUPLICATE KEY UPDATE 而不是先查再插：
-// 一条 SQL 完成，并发下不会因为「查完插入时已被别人插入」而报冲突。
-// 依赖 model_meta 上 (source_id, model_id) 的唯一索引。
-//
-// 注意：只更新**非 nil** 的字段（用 COALESCE 式的 CASE 表达），
-// 这样上层「只改一个字段」的调用不会把其它字段清空。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) ModelMetaSave(sourceID int, modelID string, in ModelMetaInput) error {
 	if sourceID <= 0 || modelID == "" {
 		return nil
@@ -94,12 +85,7 @@ func (a *App) ModelMetaSave(sourceID int, modelID string, in ModelMetaInput) err
 }
 
 // 能力字段的合法上下限（2026-12-09 管理端校验审计 #7）
-//
-// 为什么要有上限而不只是「拒绝负数」：这些值直接参与请求裁剪与计费，
-// 一个 int 边界值（如 context_window=2^62）会让 contextbudget 的
-// 加减法溢出成负数，表现为「所有请求都被判超限」；而 multiplier 为 0
-// 或负数会让 CrossModelMultiplier 的分项倍率归零/为负（billing_unit.go:81-84
-// 调用后 Normalize 只兜 0 不兜负），等于白送或反向计费。
+// 详细决策记录已移入知识库与提交说明。
 const (
 	// maxModelContextWindow 上下文窗口上限（token）。当前最大真实窗口约 200 万，
 	// 留 5 倍余量给未来模型，同时挡住 int 边界值。
@@ -216,4 +202,77 @@ func floatPtrOf(m map[string]any, k string) *float64 {
 		}
 	}
 	return nil
+}
+
+// ---- 合并自 modelmeta_write_part2.go ----
+
+// 本文件由 modelmeta_write.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// AutoFillModelLength 用上游声明的长度信息写入 model_meta
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) AutoFillModelLength(sourceID int, modelID string, ctxLen, maxOut int) {
+	if sourceID <= 0 || modelID == "" || (ctxLen <= 0 && maxOut <= 0) {
+		return
+	}
+	// 确保行存在
+	if _, _, err := a.DB.Exec(
+		`INSERT INTO model_meta (source_id, model_id) VALUES (?, ?)
+		 ON DUPLICATE KEY UPDATE model_id = model_id`, sourceID, modelID); err != nil {
+		return
+	}
+	// 覆盖写入，只写探测到的非零值（见函数头注释）
+	if ctxLen > 0 {
+		a.DB.Exec(`UPDATE model_meta SET context_window = ?
+		 WHERE source_id = ? AND model_id = ?`, ctxLen, sourceID, modelID)
+	}
+	if maxOut > 0 {
+		a.DB.Exec(`UPDATE model_meta SET max_output_tokens = ?
+		 WHERE source_id = ? AND model_id = ?`, maxOut, sourceID, modelID)
+	}
+	a.ModelMetaInvalidate()
+}
+
+// AutoFillModelLengthIfEmpty 只在 context_window 为空时用上游声明填一次
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) AutoFillModelLengthIfEmpty(sourceID int, modelID string, ctxLen int) {
+	if sourceID <= 0 || modelID == "" || ctxLen <= 0 {
+		return
+	}
+	if _, _, err := a.DB.Exec(
+		`INSERT INTO model_meta (source_id, model_id, context_window) VALUES (?, ?, ?)
+		 ON DUPLICATE KEY UPDATE context_window = COALESCE(context_window, VALUES(context_window))`,
+		sourceID, modelID, ctxLen); err != nil {
+		return
+	}
+	a.ModelMetaInvalidate()
+}
+
+// AutoFillModelFlags 用上游声明自动填「工具调用」能力
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) AutoFillModelFlags(sourceID int, modelID string, tools, reasoning, vision bool) {
+	if sourceID <= 0 || modelID == "" {
+		return
+	}
+	if _, _, err := a.DB.Exec(
+		`INSERT INTO model_meta (source_id, model_id) VALUES (?, ?)
+		 ON DUPLICATE KEY UPDATE model_id = model_id`, sourceID, modelID); err != nil {
+		return
+	}
+	sets := make([]string, 0, 3)
+	if tools {
+		sets = append(sets, "supports_tools = 1")
+	}
+	if reasoning {
+		sets = append(sets, "supports_reasoning = 1")
+	}
+	if vision {
+		sets = append(sets, "vision = 1")
+	}
+	if len(sets) == 0 {
+		return
+	}
+	a.DB.Exec(
+		`UPDATE model_meta SET `+strings.Join(sets, ", ")+`
+		 WHERE source_id = ? AND model_id = ?`, sourceID, modelID)
+	a.ModelMetaInvalidate()
 }

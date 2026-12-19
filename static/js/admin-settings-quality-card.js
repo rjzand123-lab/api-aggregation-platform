@@ -103,6 +103,17 @@ window.AdminSettingsQualityCard = (() => {
             <button class="btn ghost" id="quality-import-budget-force" title="用实测值覆盖已有配置。确认旧值是错的再用">导入并覆盖已有值</button>
             <span class="muted" style="margin-left:8px;">扫描 docs/ 下的 csv 与 jsonl</span>
           </div>
+
+          <div style="border-top:1px solid #2b3446;margin-top:14px;padding-top:12px;">
+            ${toggle('quality-auto-probe', '自动探测模型能力', s.auto_probe_enabled,
+              '关闭（默认）后，后台不会自动向上游发探测请求；开启后保存源或定时任务会探测模型能力，每次探测都会消耗上游额度。')}
+            <div style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <b style="font-size:var(--fs-2, 12px);">最近探测记录</b>
+              <button class="btn ghost" id="quality-refresh-probe-logs">刷新</button>
+              <span class="muted" id="quality-probe-logs-state"></span>
+            </div>
+            <div id="quality-probe-logs" style="margin-top:8px;max-height:320px;overflow:auto;"></div>
+          </div>
         </div>
       </div>
     </div>`;

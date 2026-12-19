@@ -1,27 +1,5 @@
 // Token 估算与上下文预算（模块 A）。
-//
-// 为什么不引 tokenizer：请求路径上跑远端/本地 BPE 分词器，30 万字符量级要几十到
-// 几百毫秒，与本项目「管理开销 < 5ms」的红线冲突；且各上游 tokenizer 不同、无法统一。
-//
-// L1 算法（O(n)，不做逐字符循环）：
-//
-//	ASCII 约 4 字符/token，CJK 约 1.7 字符/token（即 0.6 token/字）。
-//	用 UTF-8 长度差反推 CJK 字数：cjk ≈ (bytes - chars) / 2
-//	（CJK 占 3 字节算 1 字符，比 ASCII 多 2 字节；2 字节拉丁文会略微高估。）
-//
-// **CJK 系数为什么是 0.6 而不是 1.0**（2026-11-28 按线上数据校准）：
-// 早期按「中文 1 token/字」估算，方向保守但错得太多——线上实测
-// （request_logs 65037，源 79 deepseek-flash）
-//
-//	prompt_chars = 494037，prompt_tokens = 214005  →  1.97 字符/token
-//
-// 即真实约 0.51 token/字，按 1.0 估算会**高估近一倍**。高估的后果不是安全，
-// 而是把本来能跑通的请求误判为超限并拒绝——用户明明没超窗口却调不通。
-// 取 0.6（约 1.67 字符/token）留了约 20% 余量，配合预算里的 5% 安全边际
-// 与输出预留，整体仍是「略高估」的保守方向，但不会误杀。
-//
-// 有源级校准系数（api_sources.token_chars_ratio，字符/token）时优先用它，
-// 该值由历史 request_logs.prompt_chars / prompt_tokens 回归得出。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -46,14 +24,7 @@ const (
 	// CtxProtectRatio 保护模式的预算比例：窗口的 60%
 	CtxProtectRatio = 0.6
 	// CtxFallbackMaxOutput 输出上限的**通用兜底值**（探测不到时用它）
-	//
-	// 需求（2026-11-27）：「如果超过三次都没探测出来，就取数值最通用的那一种填进去」。
-	//
-	// 取 8192 而不是 65536：这是一个几乎所有模型都支持的最小公约数
-	// （OpenAI 兼容接口的常见默认就是 4096~8192）。
-	// 探测不到时我们**不知道上游能给多少**，此时请求越大越危险——
-	// 上游要么截短回复（体感「回答变浅」），要么直接 400。
-	// 宁可让用户明确多要一次，也不要默默发一个上游接不住的数字。
+// 详细决策记录已移入知识库与提交说明。
 	CtxFallbackMaxOutput = 8192
 	// CtxProbeMaxAttempts 输出上限的探测重试次数
 	//
@@ -82,23 +53,7 @@ func EstTokensText(text string, ratio *float64) int {
 }
 
 // EstTokensMessage 估算一条消息的 token 数（content + tool_calls + 结构开销）
-//
-// 关键修复（2026-11-28）：必须对**真实文本**估算，不能先量字符数再造一串
-// ASCII 送进 EstTokensText。
-//
-// 历史缺陷：旧实现是 EstTokensText(stringsRepeat("x", messageChars(mm)))，
-// 而 stringsRepeat 生成的全是 ASCII 'x'，于是 EstTokensText 里
-// 「cjk ≈ (bytes-chars)/2」恒为 0 → 每条中文消息都按 0.25 token/字符算，
-// 只有真实值的约 1/4。线上实测（源 79，request_logs 65037）：
-//
-//	prompt_chars = 494037，prompt_tokens = 214005  →  2.31 字符/token
-//	旧估算：494037 × 0.25 ≈ 123509 token（低估 42%）
-//
-// 后果：上下文超限判定永远判不出来——明明超了上游窗口，估算值却远低于预算，
-// 请求照样发出去，然后被上游 400（context_length_exceeded）。这正是
-// 「超限默认拒绝」功能一开始失效的根因，必须连同修复。
-//
-// 性能：直接逐段累加进 tokCounter，不再把整条消息拼成一个新字符串。
+// 详细决策记录已移入知识库与提交说明。
 func EstTokensMessage(m any, ratio *float64) int {
 	mm, ok := m.(map[string]any)
 	if !ok {
@@ -174,4 +129,109 @@ type CtxBudget struct {
 	Window  *int
 	Reserve int
 	Mode    int
+}
+
+// ---- 合并自 contextbudget_part2.go ----
+
+// 本文件由 contextbudget.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// CtxBudgetFor 计算本次请求的 messages 预算（tokens）
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) CtxBudgetFor(src map[string]any, model string, body map[string]any, mode int) CtxBudget {
+	out := CtxBudget{Mode: mode}
+
+	// 只读窗口：探测预算 input_budget_tokens 刻意**不参与**判定，原因见下。
+	//
+	// 用 ModelCapIntFor 而不是 ModelCapInt：请求链路上的 model 可能是**对外别名**，
+	// 而能力列按源内**真名**录入。直接查别名行会读到 NULL，预算就此失效
+	// （2026-11-30 实测：源 79 别名行窗口 NULL、真名行 1000000）。详见 modelcap_for.go。
+	windowPtr := a.ModelCapIntFor(src, model, "context_window")
+	maxOutPtr := a.ModelCapIntFor(src, model, "max_output_tokens")
+	maxOut := 0
+	if maxOutPtr != nil {
+		maxOut = *maxOutPtr
+	}
+	// 预算的**唯一权威来源是人工配置的 context_window**。
+// 详细决策记录已移入知识库与提交说明。
+	if windowPtr == nil || *windowPtr <= 0 {
+		return out
+	}
+	window := *windowPtr
+	out.Window = &window
+
+	// 输出预留：取客户端实际请求的输出量，模型上限只在客户端要得更多时才封顶
+// 详细决策记录已移入知识库与提交说明。
+	clientMax := 0
+	for _, f := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {
+		if v, ok := body[f]; ok && v != nil {
+			if n, ok := toIntStrict(v); ok && n > clientMax {
+				clientMax = n
+			}
+		}
+	}
+	reserve := clientMax
+	if reserve == 0 {
+		// 客户端没声明输出量 → 按模型上限预留（保守）
+		reserve = maxOut
+	} else if maxOut > 0 && reserve > maxOut {
+		// 客户端要得比模型能给的多 → 以模型上限为准
+		reserve = maxOut
+	}
+	if reserve > CtxMaxOutputCap {
+		reserve = CtxMaxOutputCap
+	}
+	out.Reserve = reserve
+
+	// 预算公式（与 PHP ctx_budget 逐字一致）：
+	//   budget = mode==protect ? floor(window*0.6) : window
+	//   budget = floor(budget - reserve - budget*0.05)
+	// 注意：这里**不扣 tools**——tools 的扣除发生在 ctx_apply 里。
+	// 早期实现把两步合并，导致预算比 PHP 少 205 token（实测对拍发现）。
+	budget := window
+	if mode == CtxProtect {
+		budget = int(math.Floor(float64(window) * CtxProtectRatio))
+	}
+	budget = int(math.Floor(float64(budget) - float64(reserve) - float64(budget)*CtxSafetyMargin))
+	if budget < 0 {
+		budget = 0
+	}
+	out.Tokens = &budget
+	return out
+}
+
+// runeCount 字符数（等价 mb_strlen UTF-8）
+func runeCount(s string) int {
+	n := 0
+	for range s {
+		n++
+	}
+	return n
+}
+
+// tokCounter 累加文本的「字符数 + 字节数」，不物化拼接后的字符串。
+//
+// token 估算只依赖 (chars, bytes) 两个量，而两者都对字符串拼接可加，
+// 所以逐段累加与「先拼成一个大串再量」得到完全相同的数值——只是不再
+// 为每条消息复制一份 content+tool_calls+reasoning 的整串（审查 07 中项 11）。
+type tokCounter struct {
+	chars int
+	bytes int
+}
+
+func (t *tokCounter) add(s string) {
+	t.chars += runeCount(s)
+	t.bytes += len(s)
+}
+
+// tokensFrom 由 (chars, bytes) 算 token 数（EstTokensText 的纯计算核心）。
+func tokensFrom(chars, bytes int, ratio *float64) int {
+	if chars == 0 {
+		return 0
+	}
+	if ratio != nil && *ratio > 0 {
+		return int(math.Ceil(float64(chars) / *ratio))
+	}
+	// UTF-8 多字节额外字节数的一半 ≈ CJK 字符数
+	cjk := int(math.Max(0, math.Min(float64(chars), float64(bytes-chars)/2)))
+	return int(math.Ceil(float64(cjk)*TokenCJKPerChar + float64(chars-cjk)*0.25))
 }

@@ -1,25 +1,17 @@
 // 配置加载：支持 JSON 与 PHP 数组两种载体
-//
-// 历史背景：本项目的配置曾由 PHP 站点生成，格式是 PHP 数组字面量。
-// Go 从不执行 PHP，只是把其中的字面量当数据结构解析。
-//
-// 现在的策略：**优先 JSON，PHP 仅作兼容回退**。
-//   - 新部署生成 config.json（标准格式，任何语言都能读，不再需要 PHP 语法知识）
-//   - 老部署的 config.php 继续可读，不会因为升级而挂掉
-//
-// 为什么保留 PHP 分支（2026-11-22 决定）：项目已无任何 .php 文件，本站也早已
-// 使用 config.json，这段解析器在本站不生效。保留它纯粹是为了「其他环境若还是
-// 旧载体，升级后不会启动失败」。代价只是几十行只读解析代码——它不执行 PHP，
-// 与读 JSON 无本质区别，因此不影响「纯 Go 项目」的定性。
-//
-// 两种载体的字段完全等价，解析结果一致（有测试覆盖）。
+// 详细决策记录已移入知识库与提交说明。
 package config
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -162,4 +154,289 @@ func load(root string) (*Config, error) {
 	c.Source = "php"
 	parsePHPConfig(c, string(data))
 	return finalize(c)
+}
+
+// ---- 合并自 config_part2.go ----
+
+// 本文件由 config.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// finalize 补齐默认值并校验必填项
+func finalize(c *Config) (*Config, error) {
+	if c.DB.Host == "" || c.DB.Name == "" {
+		return nil, errors.New("config: db section incomplete（需要 db.host 与 db.name）")
+	}
+	if c.Timezone == "" {
+		c.Timezone = "Asia/Shanghai"
+	}
+	if c.Redis.Host == "" {
+		c.Redis.Host = "127.0.0.1"
+	}
+	if c.Redis.Port == 0 {
+		c.Redis.Port = 6379
+	}
+	if c.DB.Port == 0 {
+		c.DB.Port = 3306
+	}
+	if c.DB.Charset == "" {
+		c.DB.Charset = "utf8mb4"
+	}
+	return c, nil
+}
+
+// defaultRuntimeDir 推导本项目自己的运行期目录。
+// 详细决策记录已移入知识库与提交说明。
+func defaultRuntimeDir() string {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		return "runtime" // 退化：工作目录下的 runtime
+	}
+	dir := filepath.Dir(exe)
+	// 二进制在 bin/ 下 → 项目根是上一层
+	if filepath.Base(dir) == "bin" && filepath.Base(filepath.Dir(dir)) != "/" {
+		dir = filepath.Dir(dir)
+	}
+	return filepath.Join(dir, "runtime")
+}
+
+// ---------------------------------------------------------------- JSON 载体
+
+// jsonConfig JSON 配置文件的磁盘结构
+//
+// 字段名用 snake_case，与旧 PHP 载体保持一致，迁移时逐字段对应、零歧义。
+type jsonConfig struct {
+	DB struct {
+		Host    string `json:"host"`
+		Port    int    `json:"port"`
+		Name    string `json:"name"`
+		User    string `json:"user"`
+		Pass    string `json:"pass"`
+		Charset string `json:"charset"`
+	} `json:"db"`
+	Redis struct {
+		Host   string `json:"host"`
+		Port   int    `json:"port"`
+		Prefix string `json:"prefix"`
+	} `json:"redis"`
+	GeminiCLI struct {
+		ClientID     string `json:"client_id"`
+		ClientSecret string `json:"client_secret"`
+	} `json:"gemini_cli"`
+	Limits struct {
+		SourceMinute int `json:"source_minute"`
+	} `json:"limits"`
+	Proxy struct {
+		Type string `json:"type"`
+		Host string `json:"host"`
+		Port int    `json:"port"`
+		User string `json:"user"`
+		Pass string `json:"pass"`
+	} `json:"proxy"`
+	Timezone string `json:"timezone"`
+	Version  string `json:"version"`
+	Debug    bool   `json:"debug"`
+}
+
+// parseJSONConfig 解析 JSON 配置
+func parseJSONConfig(c *Config, data []byte) error {
+	var j jsonConfig
+	if err := json.Unmarshal(data, &j); err != nil {
+		return err
+	}
+	c.DB = DBConfig{
+		Host: j.DB.Host, Port: j.DB.Port, Name: j.DB.Name,
+		User: j.DB.User, Pass: j.DB.Pass, Charset: j.DB.Charset,
+	}
+	c.Redis = RedisConfig{Host: j.Redis.Host, Port: j.Redis.Port, Prefix: j.Redis.Prefix}
+	c.GeminiCLI = GeminiCLIConfig{ClientID: j.GeminiCLI.ClientID, ClientSecret: j.GeminiCLI.ClientSecret}
+	c.Limits = LimitsConfig{SourceMinute: j.Limits.SourceMinute}
+	c.Proxy = ProxyConfig{
+		Type: j.Proxy.Type, Host: j.Proxy.Host, Port: j.Proxy.Port,
+		User: j.Proxy.User, Pass: j.Proxy.Pass,
+	}
+	c.Timezone = j.Timezone
+	c.Version = j.Version
+	c.Debug = j.Debug
+	return nil
+}
+
+// MarshalJSONConfig 把配置序列化成 JSON 载体（迁移与安装向导用）
+//
+// 缩进两空格、末尾换行：便于人工查看与 diff。
+func MarshalJSONConfig(c *Config) ([]byte, error) {
+	var j jsonConfig
+	j.DB.Host, j.DB.Port, j.DB.Name = c.DB.Host, c.DB.Port, c.DB.Name
+	j.DB.User, j.DB.Pass, j.DB.Charset = c.DB.User, c.DB.Pass, c.DB.Charset
+	j.Redis.Host, j.Redis.Port, j.Redis.Prefix = c.Redis.Host, c.Redis.Port, c.Redis.Prefix
+	j.GeminiCLI.ClientID, j.GeminiCLI.ClientSecret = c.GeminiCLI.ClientID, c.GeminiCLI.ClientSecret
+	j.Limits.SourceMinute = c.Limits.SourceMinute
+	j.Proxy.Type, j.Proxy.Host, j.Proxy.Port = c.Proxy.Type, c.Proxy.Host, c.Proxy.Port
+	j.Proxy.User, j.Proxy.Pass = c.Proxy.User, c.Proxy.Pass
+	j.Timezone, j.Version, j.Debug = c.Timezone, c.Version, c.Debug
+
+	b, err := json.MarshalIndent(j, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
+}
+
+// ---------------------------------------------------------------- PHP 载体（兼容）
+
+// ---- 合并自 config_part3.go ----
+
+// 本文件由 config.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// parsePHPConfig 解析 PHP 数组载体
+//
+// 刻意不做通用 PHP 解析（复杂度高、且我们从不执行 PHP），
+// 只解析 config.php 这几种固定形态：'key' => 'value' / 'key' => 数字 / 嵌套 array ()。
+func parsePHPConfig(c *Config, body string) {
+	section := func(name string) string {
+		idx := strings.Index(body, "'"+name+"'")
+		if idx < 0 {
+			return ""
+		}
+		rest := body[idx:]
+		open := strings.Index(rest, "(")
+		if open < 0 {
+			return ""
+		}
+		depth := 0
+		for i := open; i < len(rest); i++ {
+			switch rest[i] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth == 0 {
+					return rest[open : i+1]
+				}
+			}
+		}
+		return ""
+	}
+	get := func(sec, key string) string { return phpStringValue(sec, key) }
+
+	if s := section("db"); s != "" {
+		c.DB.Host = get(s, "host")
+		c.DB.Port = atoi(get(s, "port"), 3306)
+		c.DB.Name = get(s, "name")
+		c.DB.User = get(s, "user")
+		c.DB.Pass = get(s, "pass")
+		c.DB.Charset = get(s, "charset")
+	}
+	if s := section("redis"); s != "" {
+		c.Redis.Host = get(s, "host")
+		c.Redis.Port = atoi(get(s, "port"), 6379)
+		c.Redis.Prefix = get(s, "prefix")
+	}
+	if s := section("gemini_cli"); s != "" {
+		c.GeminiCLI.ClientID = get(s, "client_id")
+		c.GeminiCLI.ClientSecret = get(s, "client_secret")
+	}
+	if s := section("limits"); s != "" {
+		c.Limits.SourceMinute = atoi(get(s, "source_minute"), 60)
+	}
+	if s := section("proxy"); s != "" {
+		c.Proxy.Type = get(s, "type")
+		c.Proxy.Host = get(s, "host")
+		c.Proxy.Port = atoi(get(s, "port"), 0)
+		c.Proxy.User = get(s, "user")
+		c.Proxy.Pass = get(s, "pass")
+	}
+	c.Timezone = phpScalar(body, "timezone")
+	c.Version = phpScalar(body, "version")
+	c.Debug = phpScalar(body, "debug") == "true" || phpScalar(body, "debug") == "1"
+}
+
+func atoi(s string, def int) int {
+	if s == "" {
+		return def
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return def
+	}
+	return n
+}
+
+// phpStringValue 从 PHP 数组片段中取 key 对应的字符串/数字值
+func phpStringValue(sec, key string) string {
+	needle := "'" + key + "'"
+	idx := strings.Index(sec, needle)
+	if idx < 0 {
+		return ""
+	}
+	rest := sec[idx+len(needle):]
+	arrow := strings.Index(rest, "=>")
+	if arrow < 0 {
+		return ""
+	}
+	rest = strings.TrimSpace(rest[arrow+2:])
+	if rest == "" {
+		return ""
+	}
+	if rest[0] == '\'' || rest[0] == '"' {
+		q := rest[0]
+		end := 1
+		for end < len(rest) {
+			if rest[end] == '\\' {
+				end += 2
+				continue
+			}
+			if rest[end] == q {
+				break
+			}
+			end++
+		}
+		if end >= len(rest) {
+			return ""
+		}
+		return unescapePHP(rest[1:end])
+	}
+	// 数字或 true/false
+	end := 0
+	for end < len(rest) && (rest[end] == '-' || rest[end] == '.' || (rest[end] >= '0' && rest[end] <= '9')) {
+		end++
+	}
+	if end > 0 {
+		return rest[:end]
+	}
+	for end < len(rest) && rest[end] != ',' && rest[end] != ')' && rest[end] != '\n' {
+		end++
+	}
+	return strings.TrimSpace(rest[:end])
+}
+
+// phpScalar 取顶层的 key => value
+func phpScalar(body, key string) string {
+	return phpStringValue(body, key)
+}
+
+func unescapePHP(s string) string {
+	var sb strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			switch s[i] {
+			case 'n':
+				sb.WriteByte('\n')
+			case 't':
+				sb.WriteByte('\t')
+			case 'r':
+				sb.WriteByte('\r')
+			case '\\':
+				sb.WriteByte('\\')
+			case '\'':
+				sb.WriteByte('\'')
+			case '"':
+				sb.WriteByte('"')
+			default:
+				sb.WriteByte(s[i])
+			}
+			continue
+		}
+		sb.WriteByte(s[i])
+	}
+	return sb.String()
 }

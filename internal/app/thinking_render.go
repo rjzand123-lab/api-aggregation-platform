@@ -1,20 +1,5 @@
 // 思考意图 → 上游字段的翻译层
-//
-// 接 thinking_intent.go：那里把客户端 N 种表达归一成 ThinkingIntent，
-// 本文件负责按「该源实际认的形态」翻译成上游字段。
-//
-// 三条铁律：
-//
-//  1. **不静默降级**。客户端明确要「不思考」而上游无法表达时，返回错误，
-//     绝不装作成功——否则客户端以为自己关掉了，实际拿到思考结果，
-//     延迟与成本都走偏，却无从察觉（比直接 400 危险得多）。
-//
-//  2. **未指定不干预**。客户端没提思考时一个字都不加，完全交给上游默认。
-//     线上各源默认行为不同，强行统一会突然改变所有现有用户的行为。
-//
-//  3. **形态按源走**。同一个「不思考」，对 thinking_object 源发
-//     {"type":"disabled"}，对 reasoning_effort 源发 "none"，
-//     对 enable_thinking 源发 false——各说各的方言，别混着发。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 // ThinkCapability 某个源/模型对思考的支持能力
@@ -47,13 +32,7 @@ func (c ThinkCapability) Known() bool {
 }
 
 // Unsupported 该源**明确**不支持思考（区别于「未知」）
-//
-// 这个区分很关键：
-//   - 未知（Form == ""）  → 不敢动，原样透传客户端字段
-//   - 明确不支持（FormNone）→ 走兼容策略：转换 / 舍弃 / 报错引导
-//
-// 早期实现把 FormNone 归入「未知」，导致上游明确不支持时
-// 网关仍按基线猜一个形态发出去，三种兼容策略全部失效。
+// 详细决策记录已移入知识库与提交说明。
 func (c ThinkCapability) Unsupported() bool {
 	return c.Form == FormNone
 }
@@ -93,4 +72,52 @@ func clearThinkFields(body map[string]any) bool {
 		}
 	}
 	return changed
+}
+
+// ---- 合并自 thinking_render_part2.go ----
+
+// 本文件由 thinking_render.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// renderOff 按形态写入「关闭思考」
+//
+// 返回 ok=false 表示该形态无法表达关闭。
+func renderOff(body map[string]any, form thinkFieldForm) (map[string]any, bool) {
+	switch form {
+	case FormThinkingObject:
+		body["thinking"] = map[string]any{"type": "disabled"}
+		return body, true
+	case FormReasoningEffort:
+		body["reasoning_effort"] = string(EffortNone)
+		return body, true
+	case FormEnableThinking:
+		body["enable_thinking"] = false
+		return body, true
+	}
+	return body, false
+}
+
+// renderOn 按形态写入「开启思考」及强度
+func renderOn(body map[string]any, form thinkFieldForm, effort Effort, budget int) (map[string]any, bool) {
+	switch form {
+	case FormThinkingObject:
+		th := map[string]any{"type": "enabled"}
+		if budget > 0 {
+			th["budget_tokens"] = budget
+		}
+		body["thinking"] = th
+		// 强度另行叠加（field_baseline.go 注释明确：thinking.type 管开关，强度另行叠加）。
+		// FormThinkingObject 只表达开关无法承载强度，必须同时写 reasoning_effort，
+		// 否则客户端要 high 却拿到上游默认档，是覆盖面最广的变笨缺陷。
+		if effort != EffortEmpty && effort != EffortMedium {
+			body["reasoning_effort"] = string(effort)
+		}
+		return body, true
+	case FormReasoningEffort:
+		body["reasoning_effort"] = string(effort)
+		return body, true
+	case FormEnableThinking:
+		body["enable_thinking"] = true
+		return body, true
+	}
+	return body, false
 }

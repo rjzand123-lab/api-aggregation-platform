@@ -5,17 +5,17 @@ category: 横切主题
 scope:
   - internal/app/responses_stream*.go
   - internal/app/responses_toolitems.go
-  - internal/app/response_part3.go
+  - internal/app/response.go
 source_files:
   - internal/app/responses_stream.go
-  - internal/app/responses_stream_part2.go
+  - internal/app/responses_stream.go
   - internal/app/responses_stream_emit.go
   - internal/app/responses_stream_finish.go
   - internal/app/responses_stream_items.go
   - internal/app/responses_stream_tool.go
   - internal/app/responses_toolitems.go
-  - internal/app/response_part3.go
-  - internal/app/response_part2.go
+  - internal/app/response.go
+  - internal/app/response.go
   - internal/app/responses_content.go
 ---
 
@@ -63,7 +63,7 @@ response.output_item.done             {item:{type:"function_call", arguments:"{.
 这些事件全被吞掉后，客户端只看到一条 `output_text` 消息 —— agent 循环
 无工具可执行，于是本轮直接收尾。**服务端完全静默**，这是最难查的一类缺陷。
 
-非流式路径 `response_part3.go` 的 `ChatToResponses` 有同一个缺陷：
+非流式路径 `response.go` 的 `ChatToResponses` 有同一个缺陷：
 `message.tool_calls` 没被转成 `function_call` 项。
 
 ## 修法
@@ -71,7 +71,7 @@ response.output_item.done             {item:{type:"function_call", arguments:"{.
 | 位置 | 改动 |
 |---|---|
 | `responses_stream_tool.go`（新增） | 按 `index` 归并分片，产出 added / arguments.delta / arguments.done / output_item.done |
-| `responses_stream_part2.go` | `handleDelta` 接入 `toolDelta`；`finish` 把工具项并进 `response.completed.output` |
+| `responses_stream.go` | `handleDelta` 接入 `toolDelta`；`finish` 把工具项并进 `response.completed.output` |
 | `responses_toolitems.go`（新增） | 非流式：`chatToolCallItems` 把 `message.tool_calls` 转 `function_call` 项 |
 
 ## 三条必须守住的不变式
@@ -102,9 +102,9 @@ response.output_item.done             {item:{type:"function_call", arguments:"{.
   它记录的是「打算向上游请求什么」，不是客户端收到什么
 
 ## 复核记录
-- 2026-12-12：核对 `internal/app/responses_stream_tool.go`（toolBaseIndex L88、added/delta/done 事件 L76-142）、`responses_stream_part2.go`（handleDelta L10→toolDelta L40）、`responses_toolitems.go`（chatToolCallItems L22）等 3 个文件。三条不变式（toolBaseIndex=10 起编号、工具项进 response.completed.output、msgIdx 在追加前取）与代码一致。结论与代码一致，未改动。
+- 2026-12-12：核对 `internal/app/responses_stream_tool.go`（toolBaseIndex L88、added/delta/done 事件 L76-142）、`responses_stream.go`（handleDelta L10→toolDelta L40）、`responses_toolitems.go`（chatToolCallItems L22）等 3 个文件。三条不变式（toolBaseIndex=10 起编号、工具项进 response.completed.output、msgIdx 在追加前取）与代码一致。结论与代码一致，未改动。
 
-- 2026-12-07：`internal/app/response_part3.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
-- 2026-12-07：`internal/app/response_part2.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
-- 2026-12-07：`internal/app/response_part2.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
-- 2026-12-07（去重/拆分批）：本卡涉及的 `responses_stream*.go` / `responses_toolitems.go` / `response_part2.go` / `response_part3.go` 本轮仅发生「工具函数改调 `app.Itoa` / `app.TruncRunes` 等统一实现」的机械替换与注释订正；`handleDelta` 的 `toolDelta` 归并、`toolBaseIndex`(=10) 起编号、工具项并入 `response.completed.output` 三条不变式与代码一致。描述仍准确。
+- 2026-12-07：`internal/app/response.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
+- 2026-12-07：`internal/app/response.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
+- 2026-12-07：`internal/app/response.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
+- 2026-12-07（去重/拆分批）：本卡涉及的 `responses_stream*.go` / `responses_toolitems.go` / `response.go` / `response.go` 本轮仅发生「工具函数改调 `app.Itoa` / `app.TruncRunes` 等统一实现」的机械替换与注释订正；`handleDelta` 的 `toolDelta` 归并、`toolBaseIndex`(=10) 起编号、工具项并入 `response.completed.output` 三条不变式与代码一致。描述仍准确。

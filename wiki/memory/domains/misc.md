@@ -242,7 +242,7 @@
 - **结论**：反代档（tier=4 / 反代协议）不参与位掩码，导致「仅反代额度」被三处逻辑漏掉（2026-11-25 修复）：①Client.ExtraOnlyTierMask 原本只算 EffectiveTierMask&^BaseTierMask，而反代权限走 RelayAllowed 独立通道、不在 EffectiveTierMask 里 → 免费用户持 tier_mask=16 时该值恒为 0；修法：当 RelayAllowed && !RelayOwned 时补 TierRelayBit。②SourceCandidatesSort 的 extraOn 原本把 tier>3 一律排除 → 反代源永远排普通源之后；修法：tier==TierRelay 或 IsRelaySource 时按 TierRelayBit 判定。③额度记账表 user_extra_grants 只有 user_id 粒度，**不记录消耗在哪个反代账号**，查账只能靠 request_logs.source_key_id 反推。
 - **依据**：2026-11-25 排查用户反馈「给了反代额度却不优先消耗」定位并修复。
 - **文件**：internal/app/auth.go
-- **文件**：internal/app/sources_part3.go
+- **文件**：internal/app/sources.go
 - **文件**：internal/app/grantbridge.go
 - **文件**：internal/app/tiers.go
 - **更新**：2026-11-25
@@ -250,44 +250,44 @@
 ## 调试浮层无原始错误的两处采集缺口
 - **结论**：调试浮层「看不到原始错误」不是前端问题，是后端两处从未采集（2026-11-25 修复）：①debugCapture 中间件调用 logRequestError 时 raw 恒传 ""，而前端 debug-overlay-render.js 有 e.raw 分支 → 「原始：」永不显示；修法：传响应体原文（truncRunes 截 4KB）。②recoverPanic 捕获了 stack 却用 `_ = stack` 丢弃，只打 stdout → panic 类错误在浮层里只有「服务器内部错误」；修法：logRequestError 写入 stack（截 4KB），仍不放进响应体。另注意 debug.log 只有调试开关打开且发生 4xx/5xx 才有内容，文件为 0 字节时先查开关（common/config.json 的 debug 字段 / 后台按钮）。
 - **依据**：2026-11-25 用户反馈「调试模式内容列表不显示原始错误」，定位到两处采集缺口。
-- **文件**：internal/httpsrv/debuglog_part3.go
+- **文件**：internal/httpsrv/debuglog.go
 - **文件**：internal/httpsrv/debug.go
 - **文件**：static/js/debug-overlay-render.js
 - **更新**：2026-11-25
 
 ## 日志自动过期 / 错误来源标记 / 钱包性能优化（2026-11-25）
-- **结论**：日志过期与错误来源（2026-11-25 新增）：①自动过期在 internal/app/logretention.go，settings 键 log_retain_days（默认 7）/ balance_log_retain_days（默认 15），调度器 maybePurgeExpiredLogs 用 Redis 日期标记保证每日一次；只删 request_logs 与 balance_logs，**绝不删** usage_daily/usage_totals/user_grant_batches（前者是「清明细后图表仍在」的基础）。越界值回落到默认而非边界值。②request_logs.error_source（upstream/platform/network）由 chat_part2.go 的 classifyErrorSource 判定，判据是 at.HTTP（上游真实状态码）而非对外 code——因为 chatWriteFailure 会把 code<400 改写成 502。502/429 本站和上游都会产生，不区分会导致排查方向反。③钱包性能：BillingPrice 加 2 秒 TTL 缓存（价表仅 32 行，6 处写入点逐个失效易漏故用自然过期）+ BillingSpendPartsTriple 把三次聚合合并为一次 + balance_logs 加 (user_id,type,created_at) 索引。
+- **结论**：日志过期与错误来源（2026-11-25 新增）：①自动过期在 internal/app/logretention.go，settings 键 log_retain_days（默认 7）/ balance_log_retain_days（默认 15），调度器 maybePurgeExpiredLogs 用 Redis 日期标记保证每日一次；只删 request_logs 与 balance_logs，**绝不删** usage_daily/usage_totals/user_grant_batches（前者是「清明细后图表仍在」的基础）。越界值回落到默认而非边界值。②request_logs.error_source（upstream/platform/network）由 chat.go 的 classifyErrorSource 判定，判据是 at.HTTP（上游真实状态码）而非对外 code——因为 chatWriteFailure 会把 code<400 改写成 502。502/429 本站和上游都会产生，不区分会导致排查方向反。③钱包性能：BillingPrice 加 2 秒 TTL 缓存（价表仅 32 行，6 处写入点逐个失效易漏故用自然过期）+ BillingSpendPartsTriple 把三次聚合合并为一次 + balance_logs 加 (user_id,type,created_at) 索引。
 - **依据**：2026-11-25 实施日志自动过期 + 错误来源标记 + 钱包性能优化。
 - **文件**：internal/app/logretention.go
 - **文件**：internal/httpsrv/adminsettings-logretention.go
-- **文件**：internal/httpsrv/chat_part2.go
-- **文件**：internal/app/billing_part2.go
+- **文件**：internal/httpsrv/chat.go
+- **文件**：internal/app/billing.go
 - **文件**：internal/app/billingspendparts.go
 - **文件**：static/js/admin-logs-retention.js
 - **更新**：2026-11-25
 
 ## 反代渠道权限只看 tier，不看协议（2026-11-26 修正）
-- **结论**：**反代「协议」不再自动等于反代「档位」，访问权限只由 api_sources.tier 决定**：tier=4 才要求反代密钥/全权限/超级密钥/额度授予；tier=0..3 的反代协议渠道（workbuddy/trae/kiro…）与普通渠道同一套档位规则，弹窗「模型分类」选高级就高级密钥可调。判定收口在 internal/app/sources_part2.go 的 SourceAllowedForRelay（旧实现用 `IsRelaySource(src) || tier==4`，导致反代渠道的分类下拉形同虚设）；sources_part3.go 的 SourceCandidatesSort.extraOn 与 grantbridge.go 的 UsedExtraTier 同步改为只看 tier=4，否则「高级档额度+高级档反代渠道」会被误记成反代额度消费。IsRelaySource 保留但只用于渠道形态归类（列表页分组、账号/积分机制），不再参与权限判定。另：admin-sources-save.go 对 tier 做 0..4 夹紧——tier>4 的源对任何密钥都不可达（KeyMaskAllowsTier 对 >3 恒 false，tier!=4 又进不了反代放行分支），表现为「源启用了但谁都调不到」。
-- **依据**：internal/app/sources_part2.go、internal/app/sources_part3.go、internal/app/grantbridge.go、internal/httpsrv/admin-sources-save.go
-- **文件**：internal/app/sources_part2.go
-- **文件**：internal/app/sources_part3.go
+- **结论**：**反代「协议」不再自动等于反代「档位」，访问权限只由 api_sources.tier 决定**：tier=4 才要求反代密钥/全权限/超级密钥/额度授予；tier=0..3 的反代协议渠道（workbuddy/trae/kiro…）与普通渠道同一套档位规则，弹窗「模型分类」选高级就高级密钥可调。判定收口在 internal/app/sources.go 的 SourceAllowedForRelay（旧实现用 `IsRelaySource(src) || tier==4`，导致反代渠道的分类下拉形同虚设）；sources.go 的 SourceCandidatesSort.extraOn 与 grantbridge.go 的 UsedExtraTier 同步改为只看 tier=4，否则「高级档额度+高级档反代渠道」会被误记成反代额度消费。IsRelaySource 保留但只用于渠道形态归类（列表页分组、账号/积分机制），不再参与权限判定。另：admin-sources-save.go 对 tier 做 0..4 夹紧——tier>4 的源对任何密钥都不可达（KeyMaskAllowsTier 对 >3 恒 false，tier!=4 又进不了反代放行分支），表现为「源启用了但谁都调不到」。
+- **依据**：internal/app/sources.go、internal/app/sources.go、internal/app/grantbridge.go、internal/httpsrv/admin-sources-save.go
+- **文件**：internal/app/sources.go
+- **文件**：internal/app/sources.go
 - **文件**：internal/app/grantbridge.go
 - **文件**：internal/httpsrv/admin-sources-save.go
 - **更新**：2026-11-26
 
 ## 源优先级排序链路与 2026-11-26 重排结果
 - **结论**：**源优先级已重排（2026-11-26，数据改动不是代码）**：魔塔社区=1、WorkBuddy=2、Trae=3，其余按原 priority,id 顺序顺延 4..19（日日新4 超算中心5 智谱GLM6 NVIDIA NIM7 Claudeflare8 openruter9 Agents10 DeepSeek11 小米MiMo12 谷歌13 麦块14 moss15 AMD16 讯飞17 groq18 b.ai19）。表备份在 /tmp/api_sources_backup_20261126144222.sql。注意 priority 只是排序链路 `SourceCandidatesSort` 的**第四顺位**，前面还有 ①额度解锁档优先 ②免费优先（model_meta.is_free）③速度优先（model_meta.speed_ms，0 视为最慢）。当前 model_meta 全表 is_free=0、speed_ms=0（同一 key 下所有源打平），所以 priority 实际生效；一旦有人给某个源标了「免费」或测了速，它会先于 priority 被选中——调优先级不生效时先查这两个字段。
-- **依据**：数据库 api_sources 表当前排序；internal/app/sources_part3.go 排序链路
-- **文件**：internal/app/sources_part3.go
+- **依据**：数据库 api_sources 表当前排序；internal/app/sources.go 排序链路
+- **文件**：internal/app/sources.go
 - **更新**：2026-11-26
 
 ## 用户可建反代渠道 + 越权防护收口（relay-owner.go）
 - **结论**：**用户可建自己的反代渠道（2026-11-26），权限由 users.relay_enabled 逐用户开通**：该列早已存在于 schema（注释即「是否允许创建反代类型密钥，管理员逐用户启用」）但此前无任何代码读取，现由 app.UserCanCreateRelaySource 收口判定，后续改付费功能只需改这一个函数。**两个语义别混**：UserRelayAllowed = 能用反代密钥消费；UserCanCreateRelaySource = 能建反代源（托管自己的上游凭据）。**越权防护是本次核心**：原先这些接口一律写 `WHERE id = ? AND user_id IS NULL`（只认全局源，不可能越权也不可能给用户用），开放后必须放宽成「全局源 或 本人源」，统一收口在 internal/httpsrv/relay-owner.go 的 relaySourceFor(sourceID, ownerUID)/relaySourceForUser，ownerUID=0 表示管理端、>0 表示用户端只能碰自己的源；「不存在」与「无权」必须返回同一句「渠道不存在或无权操作」404，否则可枚举他人 source_id。**最危险的坑**：relayCredential / relayCredentialWithKey 在传 source_id 时会解密该源的上游凭据，不改就是「用户传别人 source_id 直接拿到别人账号凭据」；两者已改为可变参数 ownerUID（缺省 0 = 管理端，11 个既有调用点无需改动，漏传只退化为管理端语义而不会变成「谁都能读」）。用户端刻意不开放 relay_checkin_settings / relay_credits_settings（改全局配置）与 trae_test_account（运维成本）。
-- **依据**：internal/httpsrv/relay-owner.go、internal/app/grantbridge.go、internal/httpsrv/userapi.go、internal/httpsrv/userapi_part6.go
+- **依据**：internal/httpsrv/relay-owner.go、internal/app/grantbridge.go、internal/httpsrv/userapi.go、internal/httpsrv/userapi_sources.go
 - **文件**：internal/httpsrv/relay-owner.go
 - **文件**：internal/httpsrv/admin-relay-dispatch.go
 - **文件**：internal/app/grantbridge.go
-- **文件**：internal/httpsrv/userapi_part6.go
+- **文件**：internal/httpsrv/userapi_sources.go
 - **更新**：2026-11-26
 
 ## 反代授权按渠道多选 + 全局源越权修复（2026-11-26）
@@ -334,19 +334,19 @@
 - **更新**：2026-11-26
 
 ## 反代账号签到状态行的创建与幂等规则
-- **结论**：**反代账号签到状态行的创建时机**：`relay_account_state` 行由两处创建——①每分钟一轮的 `RelayCronRun`（`relaycron_part3.go`，判据 `st.Protocol == ""` 即「首次发现」）②保存渠道后主动调 `App.RelayInitAccountStates(sourceID, protocol)`（`internal/app/relayinit.go`）。②是 2026-11-26 为解决「新增账号后要手动点一键签到」加的：只靠 ① 时，保存完立刻打开明细会看到「自动签到未勾选、无下次签到时间」，因为 cron 还没跑到。两处口径必须一致（`checkin_enabled=1` + `RelayScheduleNext(now,"00:00","23:59")` 随机排期）。**幂等铁律**：`RelayInitAccountStates` 遇到已有状态行（`st.Protocol != ""`）只补协议，绝不覆盖 `checkin_enabled` —— 管理员手动关掉的签到不能被一次保存重新打开。`RelayStateDefaults().CheckinEnabled` 已改为 1（未建行时的展示默认值，让前端首次渲染就显示已勾选），但 `relaycron_part3.go` 的入队条件 `CheckinEnabled==1 && NextCheckinAt!=nil` 中 `NextCheckinAt` 才是真正的门闩，故默认值改 1 不会导致误签。协议参数须以库里实际值为准，不能信前端 body（普通源弹窗也发 protocol=openai/anthropic）。
+- **结论**：**反代账号签到状态行的创建时机**：`relay_account_state` 行由两处创建——①每分钟一轮的 `RelayCronRun`（`relaycron.go`，判据 `st.Protocol == ""` 即「首次发现」）②保存渠道后主动调 `App.RelayInitAccountStates(sourceID, protocol)`（`internal/app/relayinit.go`）。②是 2026-11-26 为解决「新增账号后要手动点一键签到」加的：只靠 ① 时，保存完立刻打开明细会看到「自动签到未勾选、无下次签到时间」，因为 cron 还没跑到。两处口径必须一致（`checkin_enabled=1` + `RelayScheduleNext(now,"00:00","23:59")` 随机排期）。**幂等铁律**：`RelayInitAccountStates` 遇到已有状态行（`st.Protocol != ""`）只补协议，绝不覆盖 `checkin_enabled` —— 管理员手动关掉的签到不能被一次保存重新打开。`RelayStateDefaults().CheckinEnabled` 已改为 1（未建行时的展示默认值，让前端首次渲染就显示已勾选），但 `relaycron.go` 的入队条件 `CheckinEnabled==1 && NextCheckinAt!=nil` 中 `NextCheckinAt` 才是真正的门闩，故默认值改 1 不会导致误签。协议参数须以库里实际值为准，不能信前端 body（普通源弹窗也发 protocol=openai/anthropic）。
 - **依据**：relayinit.go 新增 RelayInitAccountStates；RelayStateDefaults.CheckinEnabled 改 1
 - **文件**：internal/app/relayinit.go
 - **文件**：internal/app/relaystate.go
-- **文件**：internal/app/relaycron_part3.go
+- **文件**：internal/app/relaycron.go
 - **文件**：internal/httpsrv/admin-sources-save.go
 - **更新**：2026-11-26
 
 ## 余额三分（充值/赠送）展示口径与额度互转（2026-11-27）
-- **结论**：users.balance 是总余额，granted_balance 是其中赠送部分，充值额 = balance - granted（无独立列）。前端三处必须用 topupOf() 做 clamp ≥0 再显示（admin-users-render.js / admin-user-settings-form.js / admin-user-billing-util.js 各一份，因 render 加载早于 billing-util 不能互相依赖）。额度互转 route=balance_convert（internal/app/balanceconvert.go + balanceconvert_part2.go）：双向 grant_to_topup/topup_to_grant，amount=0 表示全部，超额必须报错不可静默夹上限，只允许转未过期赠送批次，总额 balance 恒定不变，审计写 type=convert 且 amount=0 的流水（方向与金额记 remark）。
+- **结论**：users.balance 是总余额，granted_balance 是其中赠送部分，充值额 = balance - granted（无独立列）。前端三处必须用 topupOf() 做 clamp ≥0 再显示（admin-users-render.js / admin-user-settings-form.js / admin-user-billing-util.js 各一份，因 render 加载早于 billing-util 不能互相依赖）。额度互转 route=balance_convert（internal/app/balanceconvert.go + balanceconvert.go）：双向 grant_to_topup/topup_to_grant，amount=0 表示全部，超额必须报错不可静默夹上限，只允许转未过期赠送批次，总额 balance 恒定不变，审计写 type=convert 且 amount=0 的流水（方向与金额记 remark）。
 - **依据**：实现与实测验证（部分/全额/双向/超额/过期不可转，总额恒不变）
 - **文件**：internal/app/balanceconvert.go
-- **文件**：internal/app/balanceconvert_part2.go
+- **文件**：internal/app/balanceconvert.go
 - **文件**：internal/httpsrv/adminbillingconvert.go
 - **文件**：static/js/admin-user-billing-convert.js
 - **更新**：2026-11-26
@@ -365,17 +365,17 @@
 - **结论**：跨档倍率已在生产环境生效并对账验证无误：余额「今日消费」高于「按费率原价估算」不是金额计算 bug，而是用户调用高于自己等级档位的源时按 crossTierFactors（跨1档×1.3 / 跨2档×1.6 / 跨3档×2.0）加价。排查套路：balance_logs 逐笔按 (prompt-cached)×输入价+cached×缓存价+completion×输出价÷1e6 重算基础价，再按源分组对比 charged/base 比值即可还原倍率；比值分组后逐源恒定即计费正确。实例：aaa（初级 level=0）2026-11-27 消费 6.2749 元，原价 4.9898 元，差额全部来自「日日新」源（tier=2，跨 2 档 ×1.6，3.4269/2.1418）；麦块/tokenrouter/AMD 均 tier=0 按原价 ×1.0。注意 request_logs.cost 恒为 0 不落库，真实扣费只在 balance_logs（含 prompt/cached/completion_tokens 可重算）。
 - **依据**：生产库逐笔对账：charged/base 比值按源分组恒定（日日新=1.6，其余=1.0），总额 6.274927 与 balance_logs 汇总分毫不差
 - **文件**：internal/app/crosstier.go
-- **文件**：internal/app/logging_part3.go
-- **文件**：internal/app/billing_part2.go
+- **文件**：internal/app/logging.go
+- **文件**：internal/app/billing.go
 - **更新**：2026-11-27
 
 ## 钱包消费去向（按档位拆分 + 跨档加价说明，2026-11-27）
-- **结论**：钱包「消费去向」按源档位拆分消费（2026-11-27 新增）：internal/app/billingspendtiers.go 的 SpendTiers 按 TierEffective 归一的档位聚合 balance_logs，返回金额/原价估算/倍率/笔数/是否跨档；倍率必须**按档各自校准**（Amount/Base 每档独立），全局等比缩放会把真实倍率抹平（实测把 1.6 和 1.0 算成 1.27 和 0.80）。源已删除时档位记为 -1「未知档位」而非 tier=0，否则无法归属的消费会伪装成免费档。前端 static/js/user-wallet-spend-tiers.js 渲染「钱花在哪了（今日）」，跨档加价>0 时才提示。同时废弃表 user_extra_grants 正式下线：migrate_part2.go 的 CREATE TABLE IF NOT EXISTS 必须一并删除（只 DROP 表会让它在下次启动复活），GrantBatchMigrateExtra 已删。钱包页已拆成 user-wallet.js(198行)+spend-tiers/checkin/balance-api/redeem 四个独立部件。
+- **结论**：钱包「消费去向」按源档位拆分消费（2026-11-27 新增）：internal/app/billingspendtiers.go 的 SpendTiers 按 TierEffective 归一的档位聚合 balance_logs，返回金额/原价估算/倍率/笔数/是否跨档；倍率必须**按档各自校准**（Amount/Base 每档独立），全局等比缩放会把真实倍率抹平（实测把 1.6 和 1.0 算成 1.27 和 0.80）。源已删除时档位记为 -1「未知档位」而非 tier=0，否则无法归属的消费会伪装成免费档。前端 static/js/user-wallet-spend-tiers.js 渲染「钱花在哪了（今日）」，跨档加价>0 时才提示。同时废弃表 user_extra_grants 正式下线：migrate.go 的 CREATE TABLE IF NOT EXISTS 必须一并删除（只 DROP 表会让它在下次启动复活），GrantBatchMigrateExtra 已删。钱包页已拆成 user-wallet.js(198行)+spend-tiers/checkin/balance-api/redeem 四个独立部件。
 - **依据**：实测：aaa 今日高级档 3.426891/原价 2.141807=1.6，初级档 2.848036/原价 2.848038=1.0，跨档加价 1.285084 与退款金额一致
 - **文件**：internal/app/billingspendtiers.go
 - **文件**：internal/httpsrv/userwallettier.go
 - **文件**：static/js/user-wallet-spend-tiers.js
-- **文件**：internal/app/migrate_part2.go
+- **文件**：internal/app/migrate.go
 - **更新**：2026-11-27
 
 ## 上游错误码与对外错误契约
@@ -392,11 +392,11 @@
 ## Trae 思考不生效：网关已正确下发，是上游不产出 reasoning_content
 - **结论**：Trae 源「开了思考却没思考」不是网关 bug。实测（2026-11-29，直连 trae-api-cn.mchost.guru）：请求体里 custom_model.reasoning_effort_level 已正确写入 high/extra_high，function=solo_agent；但上游返回的 SSE 中 reasoning_content 片段恒为 0，且传档位与不传档位的响应完全一致。四个模型（DeepSeek-V4-Flash / DeepSeek-V4-Pro / glm-5.3 / kimi-k3）全部零思考产出。chat_v3 槽位同样零思考且会复读正文，不可用。effort_json 的 support_thinking/options 只是「上游接受哪些档位值」的能力声明，不代表上游真的产出思考内容。排查这类问题必须先看 request_logs.parameter_profile（本例为 effort:high 证明网关侧正确），再看上游真实响应，不要先改网关。
 - **依据**：2026-11-29 排查用户报障「Trae 有思考字段但没进思考模式」。逐层验证：parameter_profile=effort:high → payload 落盘 custom_model.reasoning_effort_level=high → 直连上游多模型多档位对照，结论为上游不产出。
-- **文件**：internal/app/trae_part4.go
-- **文件**：internal/app/trae_part2.go
-- **文件**：internal/app/trae_stream_part2.go
+- **文件**：internal/app/trae.go
+- **文件**：internal/app/trae.go
+- **文件**：internal/app/trae_stream.go
 - **文件**：internal/app/relay_effort_normalize.go
-- **文件**：internal/app/prepare_part3.go
+- **文件**：internal/app/prepare.go
 - **更新**：2026-11-29
 
 ## 限流时挂起等待而非立即 429（2026-12-01 修复）
@@ -405,7 +405,7 @@
 - **文件**：internal/app/failover_nokey_wait.go
 - **文件**：internal/app/failover_keys.go
 - **文件**：internal/app/failover_round.go
-- **文件**：internal/app/failover_part2.go
+- **文件**：internal/app/failover.go
 - **更新**：2026-12-01
 
 ## 会话指纹必须在选源与转发两阶段共用同一份（2026-12-01 修复）
@@ -429,7 +429,7 @@
 - **结论**：管理端与用户端路由已合并为单张表：adminHandlers（adminapi_handlers.go 31 条 + _part2 124 条，registerAdminRoutes 在 init 合并，重名/空处理器直接 panic）与 userHandlers（userapi_handlers.go L46，init 校验 h 非空）。表项同时承载存在性/分发去向/只读 ro/免登录 pub，用 type alias 让 method expression 直接赋值。改造前「存在性」与「分发」分属两张表、靠人工同步，漏登不编译报错只让线上接口静默 404/503——真实事故：key_limit_update（用户端漏登 switch，保存密钥偏好必失败）、user_set_relay_enabled / key_compat_set / trae_login_complete（管理端漏登，前端在调后端 404）、以及一次分表未合并导致管理端 123 条路由全部 404。新增接口只在对应表加一行，没有第二处要登记；写回旧的「在 adminRoutes map 里登记 + 在 switch 里加 case」三步法就是退回事故。
 - **依据**：2026-11-30 用脚本比对两表差集查出的线上已坏路由；当前管理端 155 条、用户端 62 条
 - **文件**：internal/httpsrv/adminapi_handlers.go
-- **文件**：internal/httpsrv/adminapi_handlers_part2.go
+- **文件**：internal/httpsrv/adminapi_handlers.go
 - **文件**：internal/httpsrv/userapi_handlers.go
 - **文件**：internal/httpsrv/userapi_handlerfns.go
 - **更新**：2026-12-01
@@ -442,15 +442,15 @@
 - **更新**：2026-12-01
 
 ## 模型变呆的静默缺陷清单(2026-12-02修复)
-- **结论**：一组让模型'变呆'的静默缺陷已修复，核心不变式：1)thinking.type只表达开关,强度必须另行叠加reasoning_effort(thinking_render_part2.go的FormThinkingObject分支曾丢effort);2)无能力数据时不得凭猜改用户请求(max_tokens的8192兜底曾静默截断长文,改为返回0保持原值);3)上下文裁剪必须保护所有system消息而非仅首条,且裁后要清理孤儿tool消息(否则上游400);4)思考控制类字段(thinking/preserve_thinking/sem:thinking)绝不能写进1小时预剥离缓存,否则该源1小时内静默降智(两条路径:字段名过滤漏网+sem:前缀漏网);5)备源路径必须透传key.ds_opt(applyThinkingMode签名曾用client*Client导致备源传nil丢思考注入);6)不得静默注入temperature=0.1等无依据参数;7)reasoning_content必须计入上下文预算估算,否则低估导致静默截断;8)思考吃光输出预算致正文为空(空回答)时应改判失败给可操作文案而非返回空。HEAD曾预存CtxTrimAllowed三态失效(全局context_trim_accept开关不生效),恢复-1跟随全局/0拒绝/1接受。
+- **结论**：一组让模型'变呆'的静默缺陷已修复，核心不变式：1)thinking.type只表达开关,强度必须另行叠加reasoning_effort(thinking_render.go的FormThinkingObject分支曾丢effort);2)无能力数据时不得凭猜改用户请求(max_tokens的8192兜底曾静默截断长文,改为返回0保持原值);3)上下文裁剪必须保护所有system消息而非仅首条,且裁后要清理孤儿tool消息(否则上游400);4)思考控制类字段(thinking/preserve_thinking/sem:thinking)绝不能写进1小时预剥离缓存,否则该源1小时内静默降智(两条路径:字段名过滤漏网+sem:前缀漏网);5)备源路径必须透传key.ds_opt(applyThinkingMode签名曾用client*Client导致备源传nil丢思考注入);6)不得静默注入temperature=0.1等无依据参数;7)reasoning_content必须计入上下文预算估算,否则低估导致静默截断;8)思考吃光输出预算致正文为空(空回答)时应改判失败给可操作文案而非返回空。HEAD曾预存CtxTrimAllowed三态失效(全局context_trim_accept开关不生效),恢复-1跟随全局/0拒绝/1接受。
 - **依据**：生产实证+子代理审计报告:模型回答明显变笨、空回答、截断、agent规则丢失;git提交749d1db部署PID238439;全量go test通过
-- **文件**：internal/app/thinking_render_part2.go
+- **文件**：internal/app/thinking_render.go
 - **文件**：internal/app/maxoutput_clamp.go
-- **文件**：internal/app/trae_part5.go
+- **文件**：internal/app/trae.go
 - **文件**：internal/app/responses.go
 - **文件**：internal/app/upstream_fields.go
 - **文件**：internal/app/attempt_build.go
-- **文件**：internal/app/prepare_part3.go
+- **文件**：internal/app/prepare.go
 - **文件**：internal/app/contextaccept.go
 - **文件**：internal/app/response_empty.go
 - **文件**：internal/app/contextbudget.go
@@ -486,7 +486,7 @@
 ## Trae 选模型靠顶层 config_name，不是 model_name（2026-12-11 实测）
 - **结论**：Trae 聊天端点选模型靠**顶层 config_name**（逐字等于该 function 目录里的 config_info_list[].config_name，大小写敏感），不是 model_name。只发 model_name 时上游静默忽略它、落到该 function 的默认兜底管线（实测 provider 恒为 ep-20261202171509-c84zk）；model_name 与 config_name 并存会回 4023 model is unknown。正确形态是顶层 `model` + `config_name`（两者同值），custom_model 只是思考档位等附加参数的容器、不负责选模型。模型还必须属于请求的 function 的 roster，否则 4001。
 - **依据**：2026-12-11 实测（账号 823，网关 trae-api-cn.mchost.guru）：只发 model_name=DeepSeek-V4-Flash → provider=ep-20261202171509-c84zk；改发顶层 config_name → provider=ali-deepseek-v4-flash；config_name=glm-5 → provider=glm-5；model_name 与 config_name 并存 → 4023 model is unknown。官方插件 prepareSoloBody 发的是 model + config_name，没有 model_name。
-- **文件**：internal/app/trae_part4.go
+- **文件**：internal/app/trae.go
 - **文件**：internal/app/trae.go
 - **更新**：2026-12-11
 

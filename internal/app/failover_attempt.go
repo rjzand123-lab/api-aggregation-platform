@@ -1,15 +1,10 @@
 // 单个密钥的尝试流程：抢独占租约 → 发请求 → 400 降级重试 → 结果分类。
-// 豁免：210 行（200 目标线之上，240 死线之下）。原因：tryOneKey / classifyFailure / finalOutcome / onKeySuccess / shortCircuitOn400 是单把密钥一次尝试的完整生命周期（抢租约→发请求→分类→冷却/绑定），分类顺序本身有语义，拆开会让「顺序不能改」失去可读位置。
-// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
-//
-// 从 failover_part4.go 的 trySourceKeys 抽出（原函数 591 行，超 50 行硬上限）。
-// 这段是数据面最热的路径，每个请求都会走，改动必须逐条对照注释里的实测依据。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
-	"context"
-
 	"aiapigo/internal/risk"
+	"context"
 )
 
 // keyAttemptOutcome 单密钥尝试的结果分类
@@ -48,13 +43,7 @@ func (a *App) tryOneKey(ctx context.Context, src, sk map[string]any, body map[st
 	}
 
 	// 密钥独占（第 14 条）：该密钥正被另一个请求使用 → 本轮越过它。
-	//
-	// 「正在被使用」用 Redis 租约表达（SetNX 抢，TTL 兜底，持有期间续期）。
-	// 目的：避免并发请求同时打在同一个账号上，把该账号的每日额度迅速打满
-	// （WorkBuddy 这类一天有限额的渠道尤其明显）。
-	//
-	// 注意顺序：必须在「积分/额度检查」之后、真正发请求之前抢租约，
-	// 因为发请求前才知道这个密钥是不是真的可用。
+// 详细决策记录已移入知识库与提交说明。
 	if busy, release := a.acquireKeyLease(keyID, bctx.Exclusive, lockedKeyID); busy != nil {
 		return busy, outcomeFailed
 	} else if release != nil {
@@ -92,12 +81,7 @@ func (a *App) tryOneKey(ctx context.Context, src, sk map[string]any, body map[st
 }
 
 // classifyFailure 失败后果分类：额度耗尽 / 限流分流 / 其它上游失败的冷却标记
-//
-// 顺序有讲究（与 PHP 及历史实测一致），改动前务必逐条核对：
-//  1. 额度耗尽（402 或响应体命中关键词）→ 长冷却，等到每日刷新
-//  2. 限流码 → 按分钟级/日级分流
-//  3. 其它非客户端错误 → 短冷却，继续换下一把
-//  4. 流式已输出 → 短路（避免客户端收到两段回复）
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream bool) (*AttemptResult, keyAttemptOutcome) {
 	keyID := intOf(sk, "id")
 	// 额度耗尽（402 或响应体命中关键词）：不是限流，等到每日刷新时刻才恢复。
@@ -125,27 +109,10 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 	}
 
 	// 限流码：按「分钟级」还是「日级」分流处理（2026-11-23 修复封号风险）
-	//
-	// 为什么必须分流：
-	//   · 分钟级限速（日日新这类「每分钟 N 次、每日额度很大」）——
-	//     过了这一分钟自动恢复，保持 60 秒短冷却。锁长了等于白白浪费
-	//     优质上游的容量，这是本项目主要使用的形态。
-	//   · 日级/小时级限流（魔塔这类 24 小时）——若仍按 60 秒冷却，
-	//     一天会重打 1440 次，上游风控视角就是「被限制后仍高频冲击」，
-	//     实测后果是账号被封 7 天。
-	//
-	// 分流依据见 isLongRateLimit：优先信上游的 Retry-After，
-	// 其次看响应体是否含「每天/24小时/明天再试」这类日级语义。
+// 详细决策记录已移入知识库与提交说明。
 	if RateLimitCodes(src)[at.HTTP] {
 		// 限流码里也可能藏着「额度已用尽」（2026-11-28 线上实证）：
-		//
-		//	HTTP 429 {"error":{"data":{"code":14018,
-		//	  "msg":"额度已用尽，请访问以下链接，购买加量包以获取更多额度…"}}}
-		//
-		// 上游用 429 表达「今天没额度了」。若按普通限流只冷却 60 秒，
-		// 60 秒后同一个已空的账号又会被选中、又打一次上游、又回同一个 429，
-		// 全天反复空打（这正是「账号明明冷却了还在往上面请求」的第二个成因）。
-		// 命中额度关键词时按「锁到刷新时刻」的长冷却处理。
+// 详细决策记录已移入知识库与提交说明。
 		quotaWord := quotaBodyMatch(QuotaKeywords(src), at.Body)
 		// 反代账号实时积分 > 0：上游说额度没了但账号还有钱，不锁一整天，按普通限流短冷却（2026-12-19）。
 		creditsLeft := quotaWord && a.RelayCreditsStillAvailable(src, sk)
@@ -165,15 +132,7 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 	}
 
 	// 其它「非客户端参数错误」的上游失败（401/403/404/5xx/网络错误）：
-	// **也一并让该密钥短暂冷却并继续试下一把密钥**。
-	//
-	// 2026-11-23 按需求统一：只要不是 400 这类「客户端自己请求错了」，
-	// 都要自动尝试下一个密钥。此前 401/403 只是继续循环，但**不标记冷却**，
-	// 于是同一个坏密钥在每一轮里都会被重新选中、重新撞一次上游
-	// （一轮内有 N 把 key 就是 N 次无效请求，且下一轮还会重复）。
-	//
-	// 冷却时长取 60 秒而不是额度耗尽的长冷却：401/403 可能只是这一把 key
-	// 被上游临时风控，长冷却会让管理员换了 key 也要等一整天才恢复。
+// 详细决策记录已移入知识库与提交说明。
 	if isUpstreamNonClientError(at.HTTP) && !RateLimitCodes(src)[at.HTTP] {
 		// 401/403/5xx 这类也按可配置时长冷却：默认仍是 60 秒，
 		// 管理员若把该源配成一天，说明他清楚这些 key 短期救不回来。
@@ -201,20 +160,10 @@ func (a *App) onKeySuccess(keyID int, bctx bindCtx) {
 	// （上游可能重置了额度、或该账号换了计费方式）。
 	a.QuotaCooldownClear(keyID)
 	// 会话粘性：把「这次成功的密钥」记到该会话上。
-	//
-	// 为什么要在这里**重写**绑定而不是只在首次写：
-	// 绑定的密钥可能后来被限流/停用，这次实际用的是别的密钥——
-	// 若不更新，后续请求还会先试那个已失效的，白白多打一次上游。
-	// 以「本次真正成功的密钥」为准，绑定始终指向当前可用且账号稳定的那把。
+// 详细决策记录已移入知识库与提交说明。
 	if bctx.Affinity && bctx.Fingerprint != "" {
 		// 2026-11-30 整改：改为写**全局会话绑定**（channel+account 组合）。
-		//
-		// 旧写法只写按源键 sess:{key}:{src}:{fp}，导致「换源=换键=读不到绑定」，
-		// 于是渠道排序一变会话就迁移渠道。新写法把组合写进全局键，
-		// 并带 generation 做 CAS，防旧请求覆盖新绑定。
-		//
-		// 旧键**同时**写入，仅用于回滚期兼容（新代码读新键优先）。
-		// 待兼容层移除时一并删掉（见 sessionroute_legacy.go 移除条件）。
+// 详细决策记录已移入知识库与提交说明。
 		a.CommitSessionRoute(bctx.ClientKeyID, bctx.Fingerprint, bctx.BoundRoute,
 			bctx.SourceID, keyID, bctx.MsgCount, bctx.ClientModel)
 		a.SessionBindSet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, keyID, bctx.MsgCount)
@@ -222,22 +171,7 @@ func (a *App) onKeySuccess(keyID int, bctx bindCtx) {
 }
 
 // shortCircuitOn400 上游 400 参数错误的短路处理
-//
-// **立即短路，不再换密钥、不再换备源、不冷却源。**
-//
-// 依据：400 是「你这次请求的参数不对」，与密钥、源的健康度都无关。
-// 换 3 把密钥、再换 3 个备源，上游对这同一份 body 只会回同一个 400，
-// 白白放大 6 倍上游请求量，还让客户端多等几秒才拿到同一个错误。
-//
-// 更糟的连带伤害（2026-11-23 排查实证）：这些 400 会被计入源失败，
-// 而 failover 换源后落库的 source_id 又是初始源 —— 结果「moss 报 400」
-// 被记成「超算中心失败 14 次」，超算因此被冷却，moss 的 fail_count 仍是 0。
-// 真正坏的源没被标记，无辜的源被砍掉。
-//
-// 例外：上面的 sanitizeChatMessages 清洗重试已经试过一次，仍未通过
-// 才走到这里，说明不是能被自动修复的脏数据，交给客户端自己修。
-// 注意用 at.HTTP == 400 而非 4xx：401/403 是凭据问题，
-// 必须继续换密钥（另一把 key 可能有效），429 也必须继续换。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) shortCircuitOn400(src, sk map[string]any, at *AttemptResult, clientModel string, stream bool) *AttemptResult {
 	at.LastSource = src
 	at.LastKey = sk
@@ -246,4 +180,49 @@ func (a *App) shortCircuitOn400(src, sk map[string]any, at *AttemptResult, clien
 	//  用户就不知道是自己的参数要改）。
 	at.ClientMessage = a.publicFailMessage(at, clientModel, stream)
 	return at
+}
+
+// ---- 合并自 failover_attempt_part2.go ----
+
+// 本文件由 failover_attempt.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// sendAndRepair 发请求，并在 400 时按固定顺序修复重试（预剥离 → 思考形态 → 降级）。
+func (a *App) sendAndRepair(ctx context.Context, src, sk map[string]any, keyPlain string,
+	body map[string]any, stream bool, clientModel string) *AttemptResult {
+
+	// 已知不认的字段预先剥离；思考兼容策略必须在首次发送前取出（BuildRequest 会删私有键）。
+	thinkPolicy := ThinkPolicyFor(body)
+
+	sendBody := body
+	if stripped := a.PreStripKnownFields(body, intOf(src, "id")); stripped != nil {
+		sendBody = stripped
+	}
+
+	at := a.attempt(ctx, src, sk, keyPlain, sendBody, stream)
+	if at != nil && at.RiskBlocked {
+		return at
+	}
+
+	// 上游明确拒绝「关闭思考」：不是网关翻译错了，而是该源确实没这能力。
+	// 记住它，后续请求直接在准备阶段拒绝，不再白打一次上游。
+	if !at.OK && at.HTTP == 400 && ThinkingDisableRejected(at.Body) {
+		a.recordThinkingDisableUnsupported(intOf(src, "id"), clientModel)
+		at.Error = "该渠道不支持关闭思考（上游原文：" +
+			TruncRunes(string(at.Body), 120) + "）"
+	}
+
+	// 上游点名了**正确的思考形态**（实测 AMD 源原文：
+	//   "thinking" is not supported ... Use "reasoning_effort" ...
+	//    to control thinking.）：先把请求转换过去重试，而不是直接剥离。
+	at = a.retryWithSuggestedForm(ctx, src, sk, keyPlain, body, at, clientModel, stream)
+
+	// 上游拒绝思考档位 / 拒绝关闭思考：按它回的支持集合换算后再试一次。
+	// 必须排在剥离之前——剥离只能让请求跑通，思考控制会彻底丢失。
+	at = a.retryWithConvertedEffort(ctx, src, sk, keyPlain, body, at, stream, thinkPolicy)
+
+	// 上游 400 且错误像参数问题：逐级降级重试
+	at = a.retryWithDegradedBody(ctx, src, sk, keyPlain, body, at, stream)
+
+	// 上游说上下文太长：裁掉最旧历史后重试一次（方案 B，2026-12-15）
+	return a.ctxOverflowTrimRetry(ctx, src, sk, keyPlain, body, at, stream)
 }

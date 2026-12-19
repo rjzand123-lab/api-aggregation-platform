@@ -10,7 +10,7 @@ source_files:
   - internal/app/trae_account.go
   - internal/app/trae_account_util.go
   - internal/app/trae_aggregate.go
-  - internal/app/trae_aggregate_part2.go
+  - internal/app/trae_aggregate.go
   - internal/app/trae_checkin.go
   - internal/app/trae_checkin_device.go
   - internal/app/trae_claim.go
@@ -23,21 +23,21 @@ source_files:
   - internal/app/trae_login_flow.go
   - internal/app/trae_login_poll.go
   - internal/app/trae_login_region.go
-  - internal/app/trae_part2.go
-  - internal/app/trae_part3.go
-  - internal/app/trae_part4.go
-  - internal/app/trae_part5.go
+  - internal/app/trae.go
+  - internal/app/trae.go
+  - internal/app/trae.go
+  - internal/app/trae.go
   - internal/app/trae_probe.go
-  - internal/app/trae_probe_part2.go
+  - internal/app/trae_probe.go
   - internal/app/trae_probe_packs.go
   - internal/app/trae_rates.go
-  - internal/app/trae_rates_part2.go
+  - internal/app/trae_rates.go
   - internal/app/trae_stream.go
-  - internal/app/trae_stream_part2.go
+  - internal/app/trae_stream.go
   - internal/app/trae_speed.go
   - internal/app/trae_test_account.go
   - internal/app/traevault.go
-  - internal/app/traevault_part2.go
+  - internal/app/traevault.go
 ---
 
 # Trae 协议族
@@ -48,7 +48,7 @@ Trae（CN / 国际 / 企业三态）是**私有 SSE 协议**：上游恒为 `HTT
 
 ## 请求 / 响应形状（SSE，非流式必须自己聚合）
 
-- 响应**永远是 SSE**，即使客户端要非流式；非流式必须由 `trae_aggregate.go` / `trae_aggregate_part2.go` 把整段事件流聚合成 `chat.completion`，否则原始 `event:progress_notice` / `metadata` 帧会直接漏给客户端。
+- 响应**永远是 SSE**，即使客户端要非流式；非流式必须由 `trae_aggregate.go` / `trae_aggregate.go` 把整段事件流聚合成 `chat.completion`，否则原始 `event:progress_notice` / `metadata` 帧会直接漏给客户端。
 - `tool_calls` 内层字段名是 `function_call`，且**分片下发**：id/name 只在首片，后续片只有 index + arguments；首片缺 id 时 `trae_stream.go` 会生成并记忆，否则下游 tool/result 配对失败。
 - 有工具调用时上游仍报 `finish_reason:"stop"`，必须改写成 `tool_calls`；没带 tools 时模型会漏 `<|FunctionCallBegin|>` 标记进正文，须清洗。
 - 上游可能只发 `error` 就断流，需保留 lastErrorHint 并在收尾补可见提示。
@@ -72,7 +72,7 @@ Trae（CN / 国际 / 企业三态）是**私有 SSE 协议**：上游恒为 `HTT
 - **目录必须查全部聊天槽位（10 个），不能只查 3 个**：`TraeCatalogFunctions` 覆盖 solo_agent/chat_v3/builder_v3/solo_work_lite/solo_agent_remote/solo_work_remote/solo_agent_lite/solo_coder/solo_design_lite/solo_design_remote。只查 3 个会漏掉 solo_coder 的 glm-5/kimi-k2.5/qwen-3.5/DeepSeek-V4-Flash 等（实测这些在聊天槽位可正常调用）。工具槽位（git_ai/code_reviewer/code_review_summary/multimodal/system_diagnosis）的模型（code-review-judge、deepseek-V3、multimodal_image_kimi-k2.5 等）在聊天槽位报 param invalid，不纳入目录。并集实测 38 个。
 - **可见模型即使没有倍率/窗口也必须保留**：`TraeParseRates` 原先「rate/discount/activity 都空且 ctxWin=0 就 continue」会误删可见模型（glm-4.7-flash/mimo-v2.5/mimo-v2.5-pro 三个没有下发倍率）。现在只有不可见且无数据的条目才跳过。
 - 复读是「伪成功」：HTTP 200、大量 output 事件、无 error、正文非空，唯一异常是逐字重复最后一条 user 文本且没有 token_usage，必须由 `trae_echo.go` 识别。
-- 思考档位**必须在模型声明的 `options` 里**（`model_meta.effort_json`）：上游对不认识的档位静默忽略，不报错。所以「强制 light」只在声明含 light 时才成立，声明只有 high/extra_high 时低思考请求要落到 high，否则等于没发档位（实测 light 的思考 token 中位数反而高于 high）。解析与决策已拆成 `traeEffortDeclared` + `traeEffortPick`（`trae_part2.go`），决策是纯函数、可脱库单测。
+- 思考档位**必须在模型声明的 `options` 里**（`model_meta.effort_json`）：上游对不认识的档位静默忽略，不报错。所以「强制 light」只在声明含 light 时才成立，声明只有 high/extra_high 时低思考请求要落到 high，否则等于没发档位（实测 light 的思考 token 中位数反而高于 high）。解析与决策已拆成 `traeEffortDeclared` + `traeEffortPick`（`trae.go`），决策是纯函数、可脱库单测。
 
 ## 关联
 
@@ -86,7 +86,7 @@ Trae（CN / 国际 / 企业三态）是**私有 SSE 协议**：上游恒为 `HTT
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
 
 - 2026-12-11（自动续期）：`internal/app/trae.go` 的 `TraeCredentialError` 不再断言「官方不提供自动续期」，改为按「有没有 refreshToken」区分两种过期文案；过期判定改为先看 `expiresAtMs`、缺失则读 JWT 的 `exp`。**本卡上一条「token 不能自动续期」的结论已被推翻并就地订正**，其余（必需字段、网关白名单、身份头）全部未变。
-- 2026-12-11（缓存字段）：`internal/app/trae_stream.go` 与 `trae_aggregate_part2.go` 的 `token_usage` 解析改为共用 `usageOfMap`，补上 `cache_read_input_tokens` 等缓存字段。**协议层结论不变**（上游仍是 HTTP 200 + SSE、鉴权头不变、槽位白名单不变），只是此前漏解析了缓存字段。
+- 2026-12-11（缓存字段）：`internal/app/trae_stream.go` 与 `trae_aggregate.go` 的 `token_usage` 解析改为共用 `usageOfMap`，补上 `cache_read_input_tokens` 等缓存字段。**协议层结论不变**（上游仍是 HTTP 200 + SSE、鉴权头不变、槽位白名单不变），只是此前漏解析了缓存字段。
 
 ### 选模型靠顶层 `config_name`（2026-12-11 实测纠正）
 
@@ -176,7 +176,7 @@ high 118 / extra_high 122——**无显著差异**（样本离散度很小，不
 - 2026-12-11（档位四档 + 上下文闸门）：`internal/app/trae.go` 的 `traeEffortLevel` 补齐本站四档映射（off/low/high/max → light/light/high/extra_high），`trae_speed.go` 的 `traeLightPreference` 把 off/none 也纳入低档意图。协议层结论不变（仍是 config_name 选模型、SSE 事件形状不变）。另新增 `contextgate.go` 的上下文付费闸门（免费 256K / 付费 500K~1M），与本卡讨论的 Trae 协议字段无关，闸门在协议转换之前生效。
 - 2026-12-14（源 66 数据层）：`api_sources.models` 改为 `["deepseek-v4.1-flash"]`、别名保持 `DeepSeek-flash`（对外名不变）、`model_map` 改 `deepseek-v4.1-flash→deepseek-v4.1-flash`；`model_meta` 补 4.1 能力行（倍率 0.06 / 窗口 350000）；`abilities` 重建该源（`route_use_abilities=1` 时缺索引会静默不选中）。旧值备份在 `/tmp/source66_backup_20261214.txt`。
 - 2026-12-14（模型列表修复）：看「Trae 获取模型列表」只有一份内置名单，与倍率注册表里现存的 29 个真实可见模型不符——账号 766 真机上 `deepseek-v4.1-flash` 明明可用，榜单却停在 `DeepSeek-V4-Flash`。改 `TraeProbeModels` 为真实目录优先（`trae_rates.go` 新增 `Selected` 可见性判据），兜底名单拆出独立 4.1 条目。上游实测 4.1 倍率 0.06、窗口 350K、`switch=true`；v4-flash 已 `switch=false`。
-- 2026-12-12：核对 `internal/app/trae.go`（`traeRequiredFields` L39 = `token/gateway/appId`；文件头已注明可自动续期）、`internal/app/trae_gateway.go`（`traeAllowedGateways` L15 / `traeGatewayAllowed` L44）、`internal/app/trae_identity.go` / `trae_part4.go`（身份头与 UA：Go 默认 UA 触发 4011，L173-174）、`internal/app/trae_rates.go`（`batch_get_detail_param`、function 取 6）、`internal/app/trae_echo.go`（复读识别）。协议层结论与代码一致，未改动。
+- 2026-12-12：核对 `internal/app/trae.go`（`traeRequiredFields` L39 = `token/gateway/appId`；文件头已注明可自动续期）、`internal/app/trae_gateway.go`（`traeAllowedGateways` L15 / `traeGatewayAllowed` L44）、`internal/app/trae_identity.go` / `trae.go`（身份头与 UA：Go 默认 UA 触发 4011，L173-174）、`internal/app/trae_rates.go`（`batch_get_detail_param`、function 取 6）、`internal/app/trae_echo.go`（复读识别）。协议层结论与代码一致，未改动。
 
 > 2026-12-15：`TraeCreditsResult` 新增 `Packages`（额度包明细）；`TraeFetchCredits` 从 `user_entitlement_pack_list` 解析额度包（`trae_probe_packs.go`），积分合计与协议字段不变，本卡结论不变。
 

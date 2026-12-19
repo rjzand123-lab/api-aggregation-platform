@@ -1,24 +1,14 @@
 // Gemini CLI（Google Code Assist）反代协议（protocol=gemini-cli）。
-//
-// 上游是 Code Assist 私有 JSON，不是 OpenAI / Gemini 公开协议：
-//
-//	POST {CODE_ASSIST}/v1internal:generateContent             （非流式）
-//	POST {CODE_ASSIST}/v1internal:streamGenerateContent?alt=sse（流式）
-//	body {model, project, request:{contents, systemInstruction?, generationConfig?, tools?}}
-//
-// 响应统一包在 `response` 字段里。
-//
-// 对齐 PHP common/geminicli-{auth,token,project,upstream,messages,tools,response,stream,catalog}.php。
-//
-// 凭据是桌面端 ~/.gemini/oauth_creds.json（OAuth 回环回调在用户桌面，
-// 服务端只能粘贴），项目号由 loadCodeAssist 自动发现并缓存。
-//
-// ⚠ client_secret 是 Google 认定的密钥形态（GitHub push protection 会拒推），
-// 必须从 config 读取，不写死在源码里。缺这段时该渠道不可用（refresh 时给明确提示）。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -166,4 +156,407 @@ func (a *App) geminiHTTP(endpoint string, headers []HeaderKV, body string, metho
 		return 0, "", res.Err
 	}
 	return res.HTTP, string(res.Body), nil
+}
+
+// ---- 合并自 geminicli_part2.go ----
+
+// 本文件由 geminicli.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// geminiCredentialFromToken token 响应 → 凭据（保留旧 refresh_token / project_id；
+// Google 也可能轮换 refresh）
+func geminiCredentialFromToken(doc map[string]any, old *GeminiCredential) *GeminiCredential {
+	expMs := nowMs() + 3600000
+	if in, ok := doc["expires_in"]; ok && in != nil {
+		if f, ok := toFloat(in); ok && f > 0 {
+			expMs = time.Now().Unix()*1000 + int64(f*1000)
+		}
+	}
+	c := &GeminiCredential{
+		AccessToken:  strings.TrimSpace(strOf(doc, "access_token")),
+		RefreshToken: strings.TrimSpace(strOf(doc, "refresh_token")),
+		ExpiresAtMs:  expMs,
+		Scope:        strings.TrimSpace(strOf(doc, "scope")),
+		TokenType:    strings.TrimSpace(strOf(doc, "token_type")),
+	}
+	if c.TokenType == "" {
+		c.TokenType = "Bearer"
+	}
+	if old != nil {
+		if c.RefreshToken == "" {
+			c.RefreshToken = old.RefreshToken
+		}
+		if c.Scope == "" {
+			c.Scope = old.Scope
+		}
+		c.ProjectID = old.ProjectID
+	}
+	return c
+}
+
+// GeminiRefreshResult 刷新结果
+type GeminiRefreshResult struct {
+	OK         bool
+	Credential *GeminiCredential
+	HTTP       int
+	Error      string
+	Body       string
+}
+
+// GeminiRefreshToken 用 refresh_token 换新 token
+func (a *App) GeminiRefreshToken(c *GeminiCredential) GeminiRefreshResult {
+	if c == nil || strings.TrimSpace(c.RefreshToken) == "" {
+		return GeminiRefreshResult{Error: "凭据里没有 refresh_token，无法自动续期（请重新粘贴 oauth_creds.json）"}
+	}
+	secret := a.GeminiOAuthClientSecret()
+	if secret == "" {
+		return GeminiRefreshResult{Error: "服务端未配置 Gemini CLI 的 OAuth client_secret（common/config.php 的 gemini_cli.client_secret），该渠道暂不可用"}
+	}
+	form := "client_id=" + url.QueryEscape(GeminiOAuthClientID) +
+		"&client_secret=" + url.QueryEscape(secret) +
+		"&refresh_token=" + url.QueryEscape(c.RefreshToken) +
+		"&grant_type=refresh_token"
+	httpCode, body, err := a.geminiHTTP(GeminiOAuthTokenURL, []HeaderKV{
+		{"Content-Type", "application/x-www-form-urlencoded"},
+		{"Accept", "application/json"},
+	}, form, "POST")
+	if err != nil {
+		return GeminiRefreshResult{Error: "网络错误：" + err.Error()}
+	}
+	var j map[string]any
+	if json.Unmarshal([]byte(body), &j) != nil {
+		j = nil
+	}
+	at := strings.TrimSpace(strOf(j, "access_token"))
+	if httpCode < 200 || httpCode >= 300 || at == "" {
+		// 上游错误体可能回显 refresh_token 片段，一律先脱敏再外传
+		secrets := []string{c.RefreshToken, c.AccessToken}
+		rawMsg := firstNonEmptyStr(j, "error_description", "error")
+		reason := "上游未返回说明"
+		if rawMsg != "" {
+			reason = GeminiMask(rawMsg, secrets)
+		}
+		return GeminiRefreshResult{
+			HTTP:  httpCode,
+			Error: "Google 拒绝刷新（HTTP " + strconv.Itoa(httpCode) + "）：" + reason,
+			Body:  GeminiMask(body, secrets),
+		}
+	}
+	return GeminiRefreshResult{OK: true, Credential: geminiCredentialFromToken(j, c), HTTP: httpCode}
+}
+
+// GeminiPersistCredential 把凭据密文回写 source_keys（keyID=0 时只返回，不落库）
+func (a *App) GeminiPersistCredential(c *GeminiCredential, keyID int) {
+	if keyID <= 0 {
+		return
+	}
+	if enc, err := a.KeyEncrypt(GeminiSerializeCredential(c)); err == nil {
+		a.DB.Exec("UPDATE source_keys SET key_value = ? WHERE id = ?", enc, keyID)
+	}
+}
+
+// GeminiRefreshAndPersist 续期并回写（抢不到锁返回 nil，本次沿用旧 token，上游 401 会暴露）
+func (a *App) GeminiRefreshAndPersist(c *GeminiCredential, keyID int) *GeminiCredential {
+	if keyID <= 0 {
+		res := a.GeminiRefreshToken(c)
+		if !res.OK {
+			return nil
+		}
+		return res.Credential
+	}
+	lockKey := "geminicli_refresh_lock:" + strconv.Itoa(keyID)
+	locked, err := a.Redis.SetNX(lockKey, "1")
+	if err != nil || !locked {
+		return nil
+	}
+	a.Redis.Expire(lockKey, GeminiRefreshLockTTL)
+	defer a.Redis.Del(lockKey)
+
+	res := a.GeminiRefreshToken(c)
+	if !res.OK || res.Credential == nil {
+		return nil
+	}
+	a.GeminiPersistCredential(res.Credential, keyID)
+	return res.Credential
+}
+
+// GeminiResolveCredential 取本次请求可用凭据（必要时先续期）；解析失败返回 nil
+func (a *App) GeminiResolveCredential(plainKey string, sourceKeyID int) *GeminiCredential {
+	c := GeminiParseCredential(plainKey)
+	if c == nil {
+		return nil
+	}
+	if !GeminiNeedsRefresh(c) || c.RefreshToken == "" {
+		return c
+	}
+	if fresh := a.GeminiRefreshAndPersist(c, sourceKeyID); fresh != nil {
+		return fresh
+	}
+	return c
+}
+
+// ---------------------------------------------------------------- 项目发现
+
+// geminiProjectCacheKey 缓存键：用 refresh_token 指纹（access_token 每次续期都变，不能做键）
+func geminiProjectCacheKey(c *GeminiCredential) string {
+	seed := c.RefreshToken
+	if seed == "" {
+		seed = c.AccessToken
+	}
+	sum := sha1.Sum([]byte(seed))
+	return "geminicli_project:" + hex.EncodeToString(sum[:])
+}
+
+// geminiProjectFromResponse 从 loadCodeAssist 响应里取项目号（string 或 {id:...} 两种形状都兜）
+func geminiProjectFromResponse(doc map[string]any) string {
+	v, ok := doc["cloudaicompanionProject"]
+	if !ok || v == nil {
+		return ""
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		return strings.TrimSpace(strOf(x, "id"))
+	case string:
+		return strings.TrimSpace(x)
+	}
+	return ""
+}
+
+// ---- 合并自 geminicli_part3.go ----
+
+// 本文件由 geminicli.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// geminiLoadPayload loadCodeAssist 请求体（照抄参考实现的 clientMetadata）
+func geminiLoadPayload() map[string]any {
+	return map[string]any{
+		"cloudaicompanionProject": "",
+		"metadata": map[string]any{
+			"ideType":     "IDE_UNSPECIFIED",
+			"platform":    "PLATFORM_UNSPECIFIED",
+			"pluginType":  "GEMINI",
+			"duetProject": "",
+		},
+	}
+}
+
+// GeminiLoadResult loadCodeAssist 结果
+type GeminiLoadResult struct {
+	OK      bool
+	Project string
+	HTTP    int
+	Error   string
+	Body    string
+}
+
+// GeminiLoadCodeAssist 调一次 loadCodeAssist（不缓存、不回写）
+func (a *App) GeminiLoadCodeAssist(c *GeminiCredential) GeminiLoadResult {
+	if c == nil || strings.TrimSpace(c.AccessToken) == "" {
+		return GeminiLoadResult{Error: "凭据缺少 access_token，无法发现项目"}
+	}
+	raw, err := encodeJSON(geminiLoadPayload())
+	if err != nil {
+		return GeminiLoadResult{Error: "构造 loadCodeAssist 请求体失败"}
+	}
+	httpCode, body, ferr := a.geminiHTTP(GeminiCodeAssist+"/"+GeminiAPIVersion+":loadCodeAssist", []HeaderKV{
+		{"Content-Type", "application/json"},
+		{"Accept", "application/json"},
+		{"Authorization", "Bearer " + c.AccessToken},
+		{"X-Goog-Api-Client", GeminiAPIClient},
+	}, string(raw), "POST")
+	if ferr != nil {
+		return GeminiLoadResult{Error: "网络错误：" + ferr.Error()}
+	}
+	var j map[string]any
+	if json.Unmarshal([]byte(body), &j) != nil {
+		j = nil
+	}
+	project := geminiProjectFromResponse(j)
+	secrets := []string{c.AccessToken, c.RefreshToken}
+	if httpCode < 200 || httpCode >= 300 {
+		return GeminiLoadResult{
+			HTTP:  httpCode,
+			Error: "Google 拒绝 loadCodeAssist（HTTP " + strconv.Itoa(httpCode) + "）：" + GeminiMask(body, secrets),
+			Body:  GeminiMask(body, secrets),
+		}
+	}
+	if project == "" {
+		return GeminiLoadResult{
+			HTTP: httpCode,
+			Error: "loadCodeAssist 未返回 cloudaicompanionProject：该 Google 账号可能尚未开通 Code Assist" +
+				"（免费档需先在 Gemini CLI 里完成一次登录）",
+			Body: GeminiMask(body, secrets),
+		}
+	}
+	return GeminiLoadResult{OK: true, Project: project, HTTP: httpCode}
+}
+
+// GeminiEnsureProject 解析本次请求要用的项目号：凭据自带 → Redis → loadCodeAssist（并回写）
+func (a *App) GeminiEnsureProject(c *GeminiCredential, keyID int) (string, string) {
+	if own := strings.TrimSpace(c.ProjectID); own != "" {
+		return own, ""
+	}
+	cacheKey := geminiProjectCacheKey(c)
+	if cached, err := a.Redis.Get(cacheKey); err == nil && cached != "" {
+		return cached, ""
+	}
+	r := a.GeminiLoadCodeAssist(c)
+	if !r.OK {
+		return "", r.Error
+	}
+	a.Redis.SetEX(cacheKey, GeminiProjectTTL, r.Project)
+	// 项目号随凭据落库：下次请求不必再探测（写失败不影响本次请求）
+	c.ProjectID = r.Project
+	a.GeminiPersistCredential(c, keyID)
+	return r.Project, ""
+}
+
+// ---------------------------------------------------------------- 请求构造
+
+// geminicliEndpoint 推理端点
+//
+// base_url 可覆盖（末尾 :action 由 stream 决定），缺省走 Code Assist。
+// base_url 里的 `:generateContent` / `:streamGenerateContent` 与 ?alt= 会被归一重建，
+// 避免管理员粘错动作或重复 alt 参数。
+func geminicliEndpoint(src map[string]any, stream bool) string {
+	base := strings.TrimSpace(strOf(src, "base_url"))
+	if base == "" {
+		base = GeminiCodeAssist + "/" + GeminiAPIVersion
+	}
+	// 去掉 query/fragment
+	if i := strings.IndexAny(base, "?#"); i >= 0 {
+		base = base[:i]
+	}
+	for _, suffix := range []string{":generateContent", ":streamGenerateContent"} {
+		base = strings.TrimSuffix(base, suffix)
+	}
+	base = strings.TrimRight(base, "/")
+	action := "generateContent"
+	if stream {
+		action = "streamGenerateContent"
+	}
+	if stream {
+		return base + ":" + action + "?alt=sse"
+	}
+	return base + ":" + action
+}
+
+// geminicliPlatform 伪装平台串
+func geminicliPlatform() string { return "linux; x64" }
+
+// geminicliAPIHeaders 上游请求头（源自定义头由 mergeExtraHeaders 统一追加）
+func geminicliAPIHeaders(c *GeminiCredential, model string) []HeaderKV {
+	if model == "" {
+		model = "unknown"
+	}
+	return []HeaderKV{
+		{"Content-Type", "application/json"},
+		{"Accept", "application/json"},
+		{"Authorization", "Bearer " + c.AccessToken},
+		{"User-Agent", "GeminiCLI/" + GeminiCLIVersion + "/" + model + " (" + geminicliPlatform() + ")"},
+		{"X-Goog-Api-Client", GeminiAPIClient},
+	}
+}
+
+// geminicliGenerationConfig OpenAI 采样参数 → Gemini generationConfig
+// （只映射语义等价项，不做猜测性补全）
+func geminicliGenerationConfig(body map[string]any) map[string]any {
+	cfg := map[string]any{}
+	if v, ok := toFloat(body["temperature"]); ok {
+		cfg["temperature"] = v
+	}
+	if v, ok := toFloat(body["top_p"]); ok {
+		cfg["topP"] = v
+	}
+	if max := firstInt(body, "max_completion_tokens", "max_tokens"); max > 0 {
+		cfg["maxOutputTokens"] = max
+	}
+	switch stop := body["stop"].(type) {
+	case string:
+		if stop != "" {
+			cfg["stopSequences"] = []any{stop}
+		}
+	case []any:
+		seq := make([]any, 0, len(stop))
+		for _, v := range stop {
+			if s, ok := v.(string); ok {
+				seq = append(seq, s)
+			}
+		}
+		if len(seq) > 0 {
+			cfg["stopSequences"] = seq
+		}
+	}
+	return cfg
+}
+
+// ---- 合并自 geminicli_part4.go ----
+
+// 本文件由 geminicli.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// GeminiBuildRequest 构造 Code Assist 请求
+func GeminiBuildRequest(src map[string]any, c *GeminiCredential, body map[string]any, stream bool) (*UpstreamRequest, error) {
+	model := strings.TrimSpace(strOf(body, "model"))
+	project := strings.TrimSpace(c.ProjectID)
+	if model == "" {
+		return nil, fmt.Errorf("缺少模型名")
+	}
+	if project == "" {
+		return nil, fmt.Errorf("Gemini CLI 渠道缺少项目号：loadCodeAssist 未能发现 cloudaicompanionProject")
+	}
+	msgs, _ := body["messages"].([]any)
+	conv := GeminiMessagesToContents(msgs)
+	if len(conv.Contents) == 0 {
+		return nil, fmt.Errorf("Gemini CLI 渠道请求缺少可用消息内容")
+	}
+	request := map[string]any{"contents": conv.Contents}
+	if conv.SystemInstruction != nil {
+		request["systemInstruction"] = conv.SystemInstruction
+	}
+	if cfg := geminicliGenerationConfig(body); len(cfg) > 0 {
+		request["generationConfig"] = cfg
+	}
+	if tools := GeminiToolDeclarations(body["tools"]); tools != nil {
+		request["tools"] = tools
+	}
+	raw, err := encodeJSON(map[string]any{"model": model, "project": project, "request": request})
+	if err != nil {
+		return nil, err
+	}
+	headers := geminicliAPIHeaders(c, model)
+	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
+	return &UpstreamRequest{URL: geminicliEndpoint(src, stream), Headers: headers, Payload: raw}, nil
+}
+
+// GeminiPrepareRequest 反代分派入口：解析凭据（必要时续期）→ 发现项目号 → 构造请求
+func (a *App) GeminiPrepareRequest(src map[string]any, plainKey string, body map[string]any, stream bool) (*UpstreamRequest, error) {
+	keyID := intOf(src, "_key_id")
+	c := a.GeminiResolveCredential(plainKey, keyID)
+	if c == nil || c.AccessToken == "" {
+		return nil, fmt.Errorf("Gemini CLI 渠道凭据不可用：缺少 access_token，请重新粘贴 oauth_creds.json")
+	}
+	project, errMsg := a.GeminiEnsureProject(c, keyID)
+	if errMsg != "" {
+		return nil, fmt.Errorf("Gemini CLI 渠道%s", errMsg)
+	}
+	c.ProjectID = project
+	return GeminiBuildRequest(src, c, body, stream)
+}
+
+// ---------------------------------------------------------------- 模型目录
+
+// GeminiProbeModels 「从 API 获取模型」入口
+//
+// Code Assist 是私有平面，不提供模型列表接口；这里只做真实连通性校验
+// （续期 + 项目发现），不返回任何内置假名单。
+func (a *App) GeminiProbeModels(src map[string]any, key string, keyID int) IFlowProbeResult {
+	url := GeminiCodeAssist + "/" + GeminiAPIVersion + ":loadCodeAssist"
+	c := a.GeminiResolveCredential(key, keyID)
+	if c == nil {
+		return IFlowProbeResult{URL: url, Error: "凭据无法解析：请粘贴 ~/.gemini/oauth_creds.json 的完整内容" +
+			"（需含 access_token / refresh_token）"}
+	}
+	if _, errMsg := a.GeminiEnsureProject(c, keyID); errMsg != "" {
+		return IFlowProbeResult{URL: url, Error: errMsg}
+	}
+	return IFlowProbeResult{URL: url, Count: 0,
+		Error: "Gemini Code Assist 不提供模型目录接口，请在上方手动填写可用模型名"}
 }

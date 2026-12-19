@@ -1,23 +1,10 @@
 // abilities 物化索引：模型×渠道 可用性索引（路由加速用）
-//
-// 对应 PHP common/abilities.php。
-//
-// 为什么需要它：选源原本是「遍历所有源、逐个判 source_supports」，源多时
-// 每次请求都要扫全表。abilities 表把「哪个模型在哪个渠道可用」物化成
-// (model_name, channel_id) 行，开启 route_use_abilities 后先用索引把候选
-// 缩小，再走原有的档位/限流/冷却过滤。
-//
-// 关键设计（都是 PHP 里踩过的坑）：
-//   - 索引未命中时**必须回退线性扫描**：索引可能没重建、或该源是 '*' 透传源。
-//     否则「索引一空就 503」，明明有可用源却报没源。
-//   - 用户自有源不参与索引过滤：用户端路由直接改写自有源，没有重建钩子，
-//     用索引会漏掉它们。
-//   - 开关默认 0（线性扫描），行为与未引入本模块时完全一致。
-//   - 重建成功后必须清缓存，否则路由读到旧候选。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
 	"encoding/json"
+	"strings"
 )
 
 // AbilitiesTTLRedis abilities 缓存 TTL（秒）
@@ -49,12 +36,7 @@ func (a *App) AbilitiesLookup(model string) []map[string]any {
 		return nil
 	}
 	// 2026-11-30 清理死字段 weight：
-	// 它此前被 SELECT 出来、放进 map、还进了 Redis 缓存，但**没有任何
-	// 排序或选择逻辑读它**（SelectorAbilityIDs 只取 channel_id/enabled）。
-	// 生产 30 行 abilities 的 weight 全部是 0，写入侧也恒写 0。
-	//
-	// 保留一个「配置了却不生效」的字段比删掉更危险：运营会以为调它有用。
-	// 因此查询侧不再取它，缓存里的旧数据即使带 weight 也无人读取。
+// 详细决策记录已移入知识库与提交说明。
 	rows, err := a.DB.Query(
 		`SELECT channel_id, enabled, priority FROM abilities
 		 WHERE model_name = ? AND enabled = 1 ORDER BY priority ASC, channel_id ASC`, model)
@@ -180,4 +162,77 @@ func (a *App) AbilitiesCatalogModels() map[string]bool {
 		}
 	}
 	return out
+}
+
+// ---- 合并自 abilities_part2.go ----
+
+// 本文件由 abilities.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// AbilitiesExpandModels 展开一个源的模型列表
+// 详细决策记录已移入知识库与提交说明。
+func AbilitiesExpandModels(models string, catalog map[string]bool) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, 8)
+
+	appendModel := func(m string) {
+		if m == "" || seen[m] {
+			return
+		}
+		seen[m] = true
+		out = append(out, m)
+	}
+
+	// ① 先按 JSON 数组解析（models 列的规范格式）
+	var list []string
+	trimmed := strings.TrimSpace(models)
+	if strings.HasPrefix(trimmed, "[") {
+		var parsed []string
+		if err := json.Unmarshal([]byte(trimmed), &parsed); err == nil {
+			list = parsed
+		}
+	}
+	// ② 不是 JSON 才退回「逗号/换行/空白分隔」
+	if list == nil {
+		list = strings.FieldsFunc(models, func(r rune) bool {
+			return r == ',' || r == '\n' || r == '\r' || r == ' ' || r == '\t'
+		})
+	}
+
+	for _, part := range list {
+		m := strings.TrimSpace(part)
+		if m == "" {
+			continue
+		}
+		if m == "*" {
+			// 透传源：目录里所有模型都可用
+			for name := range catalog {
+				appendModel(name)
+			}
+			continue
+		}
+		appendModel(m)
+	}
+	return out
+}
+
+// SelectorAbilityIDs 某模型的 abilities 候选渠道 id 集合
+//
+// 返回 (id集合, 是否有索引数据)。第二个返回值用来区分
+// 「索引里没有该模型」与「索引本身为空」——调用方据此决定是否回退线性扫描。
+func (a *App) SelectorAbilityIDs(model string) (map[int]bool, bool) {
+	rows := a.AbilitiesLookup(model)
+	if len(rows) == 0 {
+		return nil, false
+	}
+	ids := make(map[int]bool, len(rows))
+	for _, r := range rows {
+		cid := intOf(r, "channel_id")
+		if cid > 0 && intOf(r, "enabled") == 1 {
+			ids[cid] = true
+		}
+	}
+	if len(ids) == 0 {
+		return nil, false
+	}
+	return ids, true
 }

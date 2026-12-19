@@ -1,16 +1,15 @@
 // Package redisclient 实现零依赖的 Redis 客户端（RESP2 协议）。
-//
-// 为什么手写：本项目要求 0 外部依赖。PHP 侧用的是 phpredis 的
-// 字符串/哈希/SCAN/TTL 这几类命令，RESP 协议是公开的文本协议，
-// 手写可控且能精确对齐 prefix 行为（config.redis.prefix 必须与 PHP 一致，
-// 否则主备站缓存会互相污染——知识库记录过这类事故）。
+// 详细决策记录已移入知识库与提交说明。
 package redisclient
 
 import (
 	"bufio"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -181,4 +180,417 @@ func (p *Pool) Do(args ...any) (any, error) {
 	}
 	p.put(c)
 	return v, err
+}
+
+// ---- 合并自 redis_part2.go ----
+
+// 本文件由 redis.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// Key 给键加上全局前缀
+// 详细决策记录已移入知识库与提交说明。
+func (p *Pool) Key(key string) string {
+	return p.cfg.Prefix + key
+}
+
+// DoPrefixed 对第一个 key 参数自动加前缀
+func (p *Pool) DoPrefixed(args ...any) (any, error) {
+	if len(args) < 2 {
+		return nil, errors.New("redis: missing key")
+	}
+	args[1] = p.cfg.Prefix + fmt.Sprint(args[1])
+	return p.Do(args...)
+}
+
+func (c *Client) do(args ...any) (any, error) {
+	_ = c.nc.SetWriteDeadline(time.Now().Add(3 * time.Second))
+	if err := writeCommand(c.nc, args...); err != nil {
+		return nil, err
+	}
+	_ = c.nc.SetReadDeadline(time.Now().Add(3 * time.Second))
+	return readReply(c.r)
+}
+
+// Get 读字符串；键不存在返回 ErrNil
+func (p *Pool) Get(key string) (string, error) {
+	v, err := p.DoPrefixed("GET", key)
+	if err != nil {
+		return "", err
+	}
+	s, _ := v.(string)
+	return s, nil
+}
+
+// Set 写字符串
+func (p *Pool) Set(key string, val any) error {
+	_, err := p.DoPrefixed("SET", key, val)
+	return err
+}
+
+// SetEX 带过期写字符串
+func (p *Pool) SetEX(key string, ttl int, val any) error {
+	_, err := p.DoPrefixed("SETEX", key, ttl, val)
+	return err
+}
+
+// Del 删除键
+func (p *Pool) Del(keys ...string) (int64, error) {
+	args := make([]any, 0, len(keys)+1)
+	args = append(args, "DEL")
+	for _, k := range keys {
+		args = append(args, p.cfg.Prefix+k)
+	}
+	v, err := p.Do(args...)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := v.(int64)
+	return n, nil
+}
+
+// TTL 剩余秒数（-1 无过期，-2 不存在）
+func (p *Pool) TTL(key string) (int64, error) {
+	v, err := p.DoPrefixed("TTL", key)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := v.(int64)
+	return n, nil
+}
+
+// Expire 设置过期秒数
+func (p *Pool) Expire(key string, ttl int) (bool, error) {
+	v, err := p.DoPrefixed("EXPIRE", key, ttl)
+	if err != nil {
+		return false, err
+	}
+	n, _ := v.(int64)
+	return n == 1, nil
+}
+
+// SetNX 仅当键不存在时写入，返回是否写入
+func (p *Pool) SetNX(key string, val any) (bool, error) {
+	v, err := p.DoPrefixed("SETNX", key, val)
+	if err != nil {
+		return false, err
+	}
+	n, _ := v.(int64)
+	return n == 1, nil
+}
+
+// Ping 健康检查
+func (p *Pool) Ping() error {
+	_, err := p.Do("PING")
+	return err
+}
+
+// Keys 按模式取键（注意：生产大库应优先用 Scan）
+func (p *Pool) Keys(pattern string) ([]string, error) {
+	v, err := p.DoPrefixed("KEYS", pattern)
+	if err != nil {
+		return nil, err
+	}
+	return toStringSlice(v), nil
+}
+
+// Scan 游标扫描，返回 [键, 新游标]
+// 注意两点：
+//  1. 游标必须作为字符串发送（Redis 不接受整数游标，会报 ERR invalid cursor）
+//  2. SCAN 的第一个参数是游标不是键，不能用 DoPrefixed（会把前缀拼到游标上）
+func (p *Pool) Scan(cursor uint64, pattern string, count int) ([]string, uint64, error) {
+	// 模式需要带前缀，才能扫描到本实例命名空间下的键
+	v, err := p.Do("SCAN", strconv.FormatUint(cursor, 10), "MATCH", p.cfg.Prefix+pattern, "COUNT", count)
+	if err != nil {
+		return nil, 0, err
+	}
+	arr, ok := v.([]any)
+	if !ok || len(arr) != 2 {
+		return nil, 0, errors.New("redis: bad SCAN reply")
+	}
+	cursorStr, _ := arr[0].(string)
+	next, _ := strconv.ParseUint(cursorStr, 10, 64)
+	keys := toStringSlice(arr[1])
+	// SCAN 返回的键已含服务端前缀，去掉前缀以对齐 phpredis OPT_PREFIX 行为
+	for i := range keys {
+		keys[i] = strings.TrimPrefix(keys[i], p.cfg.Prefix)
+	}
+	return keys, next, nil
+}
+
+// ScanAll 扫描出全部匹配键
+func (p *Pool) ScanAll(pattern string) ([]string, error) {
+	var cursor uint64
+	var out []string
+	for {
+		keys, next, err := p.Scan(cursor, pattern, 200)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, keys...)
+		if next == 0 {
+			return out, nil
+		}
+		cursor = next
+	}
+}
+
+// ---- 合并自 redis_part3.go ----
+
+// 本文件由 redis.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// FlushDB 清空当前库（对应 PHP cache_clear('all')）
+func (p *Pool) FlushDB() error {
+	_, err := p.Do("FLUSHDB")
+	return err
+}
+
+// HGetAll 读整个哈希
+func (p *Pool) HGetAll(key string) (map[string]string, error) {
+	v, err := p.DoPrefixed("HGETALL", key)
+	if err != nil {
+		return nil, err
+	}
+	arr, ok := v.([]any)
+	if !ok {
+		return map[string]string{}, nil
+	}
+	out := make(map[string]string, len(arr)/2)
+	for i := 0; i+1 < len(arr); i += 2 {
+		k, _ := arr[i].(string)
+		val, _ := arr[i+1].(string)
+		out[k] = val
+	}
+	return out, nil
+}
+
+// HSet 写哈希字段
+func (p *Pool) HSet(key string, field string, val any) error {
+	_, err := p.DoPrefixed("HSET", key, field, val)
+	return err
+}
+
+// HIncrByFloat 哈希字段浮点自增（字段不存在时按 0 起算）
+//
+// delta 显式用 'f' 格式化而不是交给 writeCommand 的 'g'：
+// 'g' 可能输出 1e+06 这类科学计数法，Redis 虽能解析，但键值在
+// redis-cli 里查看时可读性差，排查用量统计时容易看错。
+func (p *Pool) HIncrByFloat(key string, field string, delta float64) error {
+	_, err := p.DoPrefixed("HINCRBYFLOAT", key, field,
+		strconv.FormatFloat(delta, 'f', -1, 64))
+	return err
+}
+
+// ---------------------------------------------------------------- RESP 编解码
+
+func writeCommand(w io.Writer, args ...any) error {
+	var sb strings.Builder
+	sb.WriteString("*")
+	sb.WriteString(strconv.Itoa(len(args)))
+	sb.WriteString("\r\n")
+	for _, a := range args {
+		var s string
+		switch x := a.(type) {
+		case string:
+			s = x
+		case []byte:
+			s = string(x)
+		case int:
+			s = strconv.Itoa(x)
+		case int64:
+			s = strconv.FormatInt(x, 10)
+		case uint64:
+			s = strconv.FormatUint(x, 10)
+		case float64:
+			s = strconv.FormatFloat(x, 'g', -1, 64)
+		default:
+			s = fmt.Sprint(x)
+		}
+		sb.WriteString("$")
+		sb.WriteString(strconv.Itoa(len(s)))
+		sb.WriteString("\r\n")
+		sb.WriteString(s)
+		sb.WriteString("\r\n")
+	}
+	_, err := io.WriteString(w, sb.String())
+	return err
+}
+
+func readReply(r *bufio.Reader) (any, error) {
+	line, err := readLine(r)
+	if err != nil {
+		return nil, err
+	}
+	if len(line) == 0 {
+		return nil, errors.New("redis: empty reply")
+	}
+	switch line[0] {
+	case '+':
+		return string(line[1:]), nil
+	case '-':
+		msg := string(line[1:])
+		if strings.HasPrefix(msg, "ERR") || strings.Contains(msg, "no such key") {
+			return nil, errors.New("redis: " + msg)
+		}
+		return nil, errors.New("redis: " + msg)
+	case ':':
+		n, err := strconv.ParseInt(string(line[1:]), 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		return n, nil
+	case '$':
+		n, err := strconv.Atoi(string(line[1:]))
+		if err != nil {
+			return nil, err
+		}
+		if n == -1 {
+			return nil, ErrNil
+		}
+		buf := make([]byte, n+2)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return nil, err
+		}
+		return string(buf[:n]), nil
+	case '*':
+		n, err := strconv.Atoi(string(line[1:]))
+		if err != nil {
+			return nil, err
+		}
+		if n == -1 {
+			return nil, ErrNil
+		}
+		arr := make([]any, 0, n)
+		for i := 0; i < n; i++ {
+			v, err := readReply(r)
+			if err != nil {
+				if errors.Is(err, ErrNil) {
+					arr = append(arr, nil)
+					continue
+				}
+				return nil, err
+			}
+			arr = append(arr, v)
+		}
+		return arr, nil
+	default:
+		return nil, fmt.Errorf("redis: unexpected reply %q", line)
+	}
+}
+
+func readLine(r *bufio.Reader) ([]byte, error) {
+	line, err := r.ReadBytes('\n')
+	if err != nil {
+		return nil, err
+	}
+	if len(line) >= 2 && line[len(line)-2] == '\r' {
+		return line[:len(line)-2], nil
+	}
+	return line[:len(line)-1], nil
+}
+
+func toStringSlice(v any) []string {
+	arr, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(arr))
+	for _, x := range arr {
+		if s, ok := x.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ---- 合并自 redis_part4.go ----
+
+// 本文件由 redis.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// recordFailure 记录一次失败，达到阈值则打开熔断
+func (p *Pool) recordFailure() {
+	p.mu.Lock()
+	p.failCount++
+	if p.failCount >= BreakerThreshold {
+		p.openUntil = time.Now().Add(BreakerWindow)
+		p.failCount = 0
+	}
+	p.mu.Unlock()
+}
+
+// recordSuccess 成功即清零失败计数
+func (p *Pool) recordSuccess() {
+	p.mu.Lock()
+	p.failCount = 0
+	p.mu.Unlock()
+}
+
+// IncrWithTTL 原子地 INCR 并在首次写入时设置 TTL，返回计数
+// 详细决策记录已移入知识库与提交说明。
+const incrWithTTLScript = `
+local c = redis.call('INCR', KEYS[1])
+if c == 1 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return c
+`
+
+// IncrWithTTL 原子计数并保证有 TTL
+// 详细决策记录已移入知识库与提交说明。
+func (p *Pool) IncrWithTTL(key string, ttlSeconds int) (int64, error) {
+	v, err := p.Do("EVAL", incrWithTTLScript, 1, p.cfg.Prefix+key, ttlSeconds)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := v.(int64)
+	return n, nil
+}
+
+// incrWithTTLResetScript 每次 INCR 都**重置** TTL
+// 详细决策记录已移入知识库与提交说明。
+const incrWithTTLResetScript = `
+local c = redis.call('INCR', KEYS[1])
+redis.call('EXPIRE', KEYS[1], ARGV[1])
+return c
+`
+
+// IncrWithTTLReset 原子计数并把 TTL 重置为 ttlSeconds，返回计数
+//
+// 用于「计数键的生命周期必须等于本次冷却时长」的场景（源级冷却退避阶梯）：
+// 冷却多久，计数就活多久，冷却一到期计数自动归零，不会跨窗口累积。
+func (p *Pool) IncrWithTTLReset(key string, ttlSeconds int) (int64, error) {
+	if ttlSeconds < 1 {
+		ttlSeconds = 1
+	}
+	v, err := p.Do("EVAL", incrWithTTLResetScript, 1, p.cfg.Prefix+key, ttlSeconds)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := v.(int64)
+	return n, nil
+}
+
+// SetNXEx 原子地设置键（不存在时才写）并带 TTL
+//
+// 用于并发续期锁：AWS 每次 refresh 可能轮换 refreshToken，
+// 并发续期会把旧 token 用废，必须原子抢锁。
+// 用 Lua 保证「判断存在 + 写入 + 设 TTL」不被打断（避免崩溃后留下无 TTL 的僵死锁）。
+const setNxExScript = `
+if redis.call('EXISTS', KEYS[1]) == 0 then
+  redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+  return 1
+end
+return 0
+`
+
+// SetNXEx 仅当键不存在时写入，并设置过期秒数
+// 详细决策记录已移入知识库与提交说明。
+func (p *Pool) SetNXEx(key string, val any, ttlSeconds int) (bool, error) {
+	if ttlSeconds < 1 {
+		ttlSeconds = 1
+	}
+	v, err := p.Do("EVAL", setNxExScript, 1, p.cfg.Prefix+key, val, ttlSeconds)
+	if err != nil {
+		return false, err
+	}
+	n, _ := v.(int64)
+	return n == 1, nil
 }

@@ -84,6 +84,7 @@ const AdminSettingsQuality = (() => {
       ['#quality-param-guard', 'param_guard'],
       ['#quality-response-integrity', 'response_integrity'],
       ['#quality-log-fields', 'quality_log_fields'],
+      ['#quality-auto-probe', 'auto_probe_enabled'],
     ];
     // 一次性动作：扫描 docs/ 下历史探测记录并写库（服务端执行，命令行连不上库）
     const runImport = async (overwrite, btn) => {
@@ -116,6 +117,40 @@ const AdminSettingsQuality = (() => {
         el.disabled = false;
       });
     });
+
+    // 探测记录：可视化查看最近每次自动探测的结果
+    const logsEl = cardEl.querySelector('#quality-probe-logs');
+    const logsState = cardEl.querySelector('#quality-probe-logs-state');
+    const kindLabel = k => ({ input_budget: '输入预算', thinking: '思考能力', max_output: '输出上限', relay_effort: '反代档位' }[k] || k || '探测');
+    const loadLogs = async () => {
+      if (!logsEl) { return; }
+      if (logsState) { logsState.textContent = '加载中…'; }
+      try {
+        const r = await Api.call('/api/admin?route=probe_logs&limit=50', {}, true);
+        const list = (r && r.list) || [];
+        if (!list.length) {
+          logsEl.innerHTML = '<p class="muted" style="margin:0;">暂无探测记录</p>';
+        } else {
+          logsEl.innerHTML = '<table><thead><tr><th>时间</th><th>类型</th><th>来源</th><th>模型</th><th>结果</th><th>说明</th></tr></thead><tbody>' +
+            list.map(x => '<tr>' +
+              '<td>' + App.esc(x.created_at) + '</td>' +
+              '<td>' + App.esc(kindLabel(x.kind)) + '</td>' +
+              '<td>' + App.esc(x.source_name || ('源 #' + x.source_id)) + '</td>' +
+              '<td>' + App.esc(x.model) + '</td>' +
+              '<td>' + (x.ok ? '<span class="badge on">成功</span>' : '<span class="badge off">未得出结论</span>') + '</td>' +
+              '<td>' + App.esc(x.tokens ? ('预算 ' + x.tokens + ' token，' + x.steps + ' 步') : (x.note || (x.steps ? (x.steps + ' 步') : ''))) + '</td>' +
+              '</tr>').join('') +
+            '</tbody></table>';
+        }
+        if (logsState) { logsState.textContent = '共 ' + list.length + ' 条'; }
+      } catch (e) {
+        if (logsState) { logsState.textContent = '加载失败'; }
+        if (logsEl) { logsEl.innerHTML = '<p class="muted" style="margin:0;">加载探测记录失败</p>'; }
+      }
+    };
+    const refreshBtn = cardEl.querySelector('#quality-refresh-probe-logs');
+    if (refreshBtn) { refreshBtn.addEventListener('click', loadLogs); }
+    loadLogs();
   }
 
   return { card, mount };

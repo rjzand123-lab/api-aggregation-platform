@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="/static/css/admin-components.css?v=6f066308">
 <link rel="stylesheet" href="/static/css/form-floating-label.css?v=e0de9e46">
 <link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=a7a596cb">
-<link rel="stylesheet" href="/static/css/app.css?v=c93a1d58">
+<link rel="stylesheet" href="/static/css/app.css?v=3e9d51de">
 <!-- 日志表格：比例分列 + 点击展开（2026-12-16） -->
 <link rel="stylesheet" href="/static/css/admin-logs-table.css?v=c2c86ccf">
 <link rel="stylesheet" href="/static/css/mobile.css?v=f6e17d4f">
@@ -40,7 +40,7 @@
 </div>
 
 <script src="/static/js/sidebar-data.js?v=6c2c2d3a"></script>
-<script src="/static/js/sidebar-render.js?v=94c6f5c3"></script>
+<script src="/static/js/sidebar-render.js?v=054a5036"></script>
 <script src="/static/js/sidebar.js?v=12789a10"></script>
 <script src="/static/js/common.js?v=3521d04c"></script>
 <script src="/static/js/common-modal.js?v=b25e1ece"></script>
@@ -49,29 +49,29 @@
 <script src="/static/js/api.js?v=ab9dc212"></script>
 <script src="/static/js/admin-common.js?v=ab08e734"></script>
 <script src="/static/js/admin-logs-diag.js?v=942e84a2"></script>
-<script src="/static/js/admin-logs-rounds.js?v=7f3e91a2"></script>
+<script src="/static/js/admin-logs-rounds.js?v=10bfc4cb"></script>
 <script src="/static/js/admin-logs-payload-core.js?v=fd378ece"></script>
 <script src="/static/js/admin-logs-payload-heavy.js?v=83ff3813"></script>
-<script src="/static/js/admin-logs-payload-view.js?v=3d9f6b71"></script>
+<script src="/static/js/admin-logs-payload-view.js?v=a9646a28"></script>
 <!-- 载荷弹窗（查看请求 → 读取/美化/截断/复制/下载）。
      2026-12-07 从 admin-logs-render.js 拆出（原 215 行）：那边只留
      「日志行拼 <tr>」。两者都往 window.LogsRender 增量合并，本行先挂
      openPayload，下一行再挂 renderExpanded，互不覆盖。 -->
 <script src="/static/js/admin-logs-payload-modal.js?v=4e3d362e"></script>
 <script src="/static/js/admin-logs-render.js?v=a94fd14a"></script>
-<script src="/static/js/admin-logs-group.js?v=0123d977"></script>
+<script src="/static/js/admin-logs-group.js?v=989fae83"></script>
 <!-- 会话折叠渲染（2026-12-15）：默认按绘画 ID 把一段对话的请求合成一行 -->
 <!-- 参数摘要列（2026-12-15）：库里的 parameter_profile 直接显示，无需开请求落盘 -->
-<script src="/static/js/admin-logs-params.js?v=8d2f4b61"></script>
+<script src="/static/js/admin-logs-params.js?v=7d32da03"></script>
 <script src="/static/js/admin-logs-session.js?v=07b09540"></script>
-<script src="/static/js/admin-logs-filter-form.js?v=c1520f28"></script>
+<script src="/static/js/admin-logs-filter-form.js?v=828009b4"></script>
 <!-- 页内标签 + 保留期（2026-12-08）：管日志的地方才该设日志留多久。
      原在系统设置页，看到「日志占了多少空间」的地方反而是这里。 -->
 <script src="/static/js/admin-tabs.js?v=03105599"></script>
 <script src="/static/js/admin-logs-retention.js?v=c9899d21"></script>
 <!-- 日志单元格点击展开（2026-12-16），必须在渲染脚本之前定义 -->
-<script src="/static/js/admin-logs-cellzoom.js?v=a1b2c3d4"></script>
-<script src="/static/js/admin-logs-status.js?v=e5f6a7b8"></script>
+<script src="/static/js/admin-logs-cellzoom.js?v=76151871"></script>
+<script src="/static/js/admin-logs-status.js?v=a39264b9"></script>
 <script src="/static/js/admin-logs.js?v=5b36bbb1"></script>
 <script src="/static/js/debug-overlay-css.js?v=1ea0908f"></script>
 <script src="/static/js/debug-overlay-store.js?v=2a94a808"></script>

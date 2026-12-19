@@ -1,21 +1,5 @@
 // 新源自动探测与补探测
-//
-// 解决的问题：通用字段适配依赖「该源认哪种字段形态」（见 field_adapt.go）。
-// 内置基线只覆盖 OpenAI 常见情形，**新加的源可能正好是基线猜错的那一档**
-// （实测魔塔社区不认 stream_options 就是反例）。
-//
-// 此前的缺口：探测只能由管理员手动调后台 API，新加源后如果没人点，
-// 该源就一直走「基线猜测」——猜对了没事，猜错了就是：
-//   - 客户端要关思考 → 翻译成 thinking.type=disabled → 上游 400
-//   - 或者更好一点：上游忽略该字段 → 静默按默认思考（更难发现）
-//
-// 现在补上三条自动路径：
-//
-//	① 保存源后立即异步探测（不阻塞保存响应，失败不影响保存）
-//	② 每轮调度补探「还没有能力记录」的源（兜住漏网的、以及缓存过期的）
-//	③ 探测带退避重试，避开上游限流（实测连续 30 请求会被 429 打断）
-//
-// 探测结果写 redis thinkcap/fldform 缓存，主请求路径只读缓存，不承担探测开销。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -33,7 +17,7 @@ const probeBackoff = 1200 * time.Millisecond
 //
 // 供「保存源后异步调用」与「调度补探」复用。返回是否探测成功。
 func (a *App) ProbeThinkingForSource(sourceID int) bool {
-	if sourceID <= 0 {
+	if sourceID <= 0 || !a.AutoProbeEnabled() {
 		return false
 	}
 	src := a.LoadSource(sourceID)
@@ -54,6 +38,7 @@ func (a *App) ProbeThinkingForSource(sourceID int) bool {
 	if len(models) == 0 {
 		return false
 	}
+	sourceName := strOf(src, "name")
 	okAny := false
 	for _, model := range models {
 		// 已有新鲜结论就跳过（探测有成本，别重复做）
@@ -68,10 +53,21 @@ func (a *App) ProbeThinkingForSource(sourceID int) bool {
 			okAny = true
 			continue
 		}
+		ckey := probeCooldownKey("thinking", sourceID, model)
+		if probeInCooldown(ckey) {
+			continue
+		}
 		cap, note := a.probeThinkWithBackoff(src, model)
 		if cap.Known() {
 			okAny = true
+			probeMarkSuccess(ckey)
+		} else {
+			probeMarkFailure(ckey)
 		}
+		a.RecordProbeLog(ProbeLogEntry{
+			Kind: "thinking", SourceID: sourceID, SourceName: sourceName,
+			Model: model, OK: cap.Known(), Note: note,
+		})
 		// 已经限流：继续探只会让整个源更久不可用，本轮到此为止
 		if strings.Contains(note, "429") || strings.Contains(note, "限流") {
 			break
@@ -105,11 +101,7 @@ func (a *App) probeThinkWithBackoff(src map[string]any, model string) (ThinkCapa
 }
 
 // tryCapabilityFromModelsDecl 试着从已缓存的能力清单（/v1/models 解析结果）推断
-//
-// 为什么优先于行为探测：读声明是免费的（数据已在 caps:<sid> 缓存里），
-// 而行为探测要发若干条真实请求、耗时数秒、还可能触发上游限流。
-//
-// 返回 false 表示声明不足以判定，调用方应改为行为探测。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) tryCapabilityFromModelsDecl(src map[string]any, model string) bool {
 	sid := intOf(src, "id")
 	caps := a.capsFromCache(sid)
@@ -132,10 +124,6 @@ func (a *App) tryCapabilityFromModelsDecl(src map[string]any, model string) bool
 		return true
 	}
 	// 声明说支持思考，但**没说用哪个字段形态**，也没说能否关闭。
-	//
-	// 实测：日日新返回 supported_features=[tools,json_mode,reasoning]，
-	// 只说明「支持思考」，对 thinking.type 还是 reasoning_effort 毫无线索。
-	// 所以这里**不猜形态**，返回 false 让调用方走行为探测——
-	// 猜错形态的代价是客户端请求被上游 400，比多探一次昂贵得多。
+// 详细决策记录已移入知识库与提交说明。
 	return false
 }

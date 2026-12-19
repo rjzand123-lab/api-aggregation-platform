@@ -57,10 +57,10 @@
 - **结论**：额外额度从「一个用户一份」改为「多份、每份独立到期」。表 user_extra_grants（user_id 唯一键）已被 user_extra_grant_batches（user_id 普通索引）取代，老数据由 app.GrantBatchMigrateExtra 幂等搬迁（只搬新表里还没有该用户的记录，避免幽灵额度）。核心类型是 usergrant.GrantSet：Active(now) 过滤出「enabled && 未过期 && 未用尽」并按到期升序排列（= FIFO 扣减顺序，永不过期排最后）；TierMask 取各有效批次的并集；RemainingTokens 是各批剩余之和（任一不限量返回 -1）；Aggregate 产出「虚拟单份」让既有 20+ 处 a.UserGrant(uid) 调用点零改动。扣量 usergrant.Store.AddUsed 按 FIFO 分配到各批次（先到期的先扣，有限量批次扣满后溢出到下一批），不能简单对单行自增。路由：新增 user_grant_add（纯 INSERT 追加），user_grant_save/reset/del 改为必须传 batch_id 才能精确操作某一份，不传则作用于全部；batch_id 一律校验归属防越权。关键不变式：旧批到期只让旧批失效，绝不拖垮新批（TestBatchIndependence 钉死）；一批失效不参与档位并集也不影响其它批（TestUnionNotAllRequired）。
 - **文件**：internal/app/usergrant/grantset.go
 - **文件**：internal/app/usergrant/store.go
-- **文件**：internal/app/usergrant/store_part2.go
+- **文件**：internal/app/usergrant/store.go
 - **文件**：internal/app/grantbridge.go
 - **文件**：internal/httpsrv/adminusergrant.go
-- **文件**：internal/app/migrate_part2.go
+- **文件**：internal/app/migrate.go
 - **更新**：2026-11-25
 
 ## 弹窗「测试」按钮必须走线上同一管线（2026-11-26 重做）
@@ -83,17 +83,17 @@
 
 ## 请求日志判读陷阱（Trae 源指标 / upstream_error 语义 / 工具调用计数）
 - **结论**：request_logs 有三处会让排查方向跑偏的陷阱，2026-11-27 已全部修复（提交 c929842）：① 此前 Trae 流式路径在 traeConv 分支 `continue`，绕过 collectFrameMetrics/scanChatFrames，导致 protocol_out=trae 的记录 finish_reason 恒 NULL、tool_calls_count 恒 0——判读时不能据此说「Trae 不调工具」，同客户端同模型换源对比（WorkBuddy 正常）才是有效对照；② tool_calls_count 原用 `+= len(calls)` 累加，而 OpenAI 流式 tool_calls 的 arguments 分片下发、每片带相同 index，于是出现 857/6159 这类虚高数字，真实调用数只有 1~2 个，正确语义是 max(index)+1；③ finishLog 原无条件 `ErrorBody: at.Body`，成功时 at.Body 就是正常 chat.completion，于是 payload 文件里 upstream_error 塞满成功响应（实测 36 条解压全是 finish_reason=tool_calls 的正常体），现改为成功写 NULL。结论：看日志时「upstream_error 有值」不等于上游报错（历史数据尤其如此），判断一次请求成败以 status/finish_reason 为准。
-- **文件**：internal/app/response_part2.go
-- **文件**：internal/app/response_part3.go
-- **文件**：internal/httpsrv/chat_part2.go
+- **文件**：internal/app/response.go
+- **文件**：internal/app/response.go
+- **文件**：internal/httpsrv/chat.go
 - **更新**：2026-11-26
 
 ## Trae 零 token 根因：context_window 取错（max vs dev）
 - **结论**：Trae 零 token 请求根因（2026-11-27 定位并修）：上游 context_window_tokens 返回 {dev:256000, max:1000000}，代码原取 max 填进 model_meta.context_window → 预算模块判定 56 万字符安全 → 原样发给上游 → 上游 400~800ms 返回 status 200 空流、不发 token_usage 事件 → prompt_tokens/completion_tokens 双 0（BillingCharge 见 cost<=0 直接 return，不计费也看不出失败）。真实可用上限是 dev=256000（当日 188 条按字符分档：<10万 0%失败、30-40万 50%、>50万 52.5%，分界正好在 25.6 万）。修复三处：①traeContextWindow 改取 dev；②DB 里 9 条 model_meta.context_window 1000000→256000；③api_sources id=66 配 context_budget_chars=1200000（TraeTrimMessages 的 budgetChars<=0 时完全不裁剪，之前是 0 所以这个为 Trae 定制的截断功能从未生效）、token_chars_ratio=1.75、context_mode=1。注意 messageChars 用 len(s) 算**字节**不是字符，中文 3 字节/字，配预算值必须按字节。另新增 response_state=zero_usage 状态（成功有内容但 token 全 0），此前只能落 ok 与正常请求无法区分；该列还受 settings.response_integrity 开关控制（默认 0 不写，已置 1）。param_profile 记录的是归一后 OpenAI 形状参数，私有协议源（trae/qoder）转换后上游并无 max_tokens/thinking，看到 maxtok 别误判为编造。
 - **依据**：实测：188条Trae请求中38条零token；>50万字符失败率52.5%，分界落在dev=256000；真实字符/token比稳定1.75
-- **文件**：internal/app/trae_rates_part2.go
-- **文件**：internal/app/trae_part4.go
-- **文件**：internal/app/trae_part5.go
+- **文件**：internal/app/trae_rates.go
+- **文件**：internal/app/trae.go
+- **文件**：internal/app/trae.go
 - **文件**：internal/app/response_state.go
 - **文件**：internal/app/param_profile.go
 - **更新**：2026-11-27
@@ -101,7 +101,7 @@
 ## Trae 槽位选择与复读伪成功（2026-11-27 二次修正）
 - **结论**：Trae 默认槽位必须是 solo_agent，不是 chat_v3：chat_v3 会把请求里最后一条 user 消息当待续写文本复读（HTTP 200 + 大量 output 事件 + 不发 token_usage + 正文 9.8 万字重复），靠状态码完全看不出问题。判定槽位可用不能只看「有 token 流」，必须看正文是否在干活。已新增 trae_echo.go 做复读检测（echoed_user_message），口径是回复里重复「最后一条 user 前 48 字符」3 次以上。
 - **依据**：18:40 用真实凭据直连上游对照实测：solo_agent 1.8s 返回 tool_calls；chat_v3 11.6s 复读注入文本，连测三次稳定复现。提交 9de243c。
-- **文件**：internal/app/traevault_part2.go
+- **文件**：internal/app/traevault.go
 - **文件**：internal/app/trae_echo.go
 - **文件**：internal/app/response_state.go
 - **更新**：2026-11-27
@@ -117,15 +117,15 @@
 - **结论**：签到「插件能签满、我们不能」的根因是重试节奏：官方 dsh-connect-trae 用指数退避（30s→60s→120s→…→30min 封顶，步长 30*2^(n-1)），本项目原为固定 30 分钟，导致 9074「没抢到名额」这类几分钟内就恢复的情况白等到名额被抢完。已改为指数退避（relayschedule.go 的 relayCheckinRetryDelay），新增 relay_account_state.checkin_failures 记连败次数，成功即清零；MaxShift 必须取 7（取 6 只能到 960 秒，够不到 1800 封顶）。插件 perAccountCheckinDevice 默认 false 与本站一致，设备号派生不是差距所在。
 - **依据**：对照官方 dsh-connect-trae auto-checkin.ts：指数退避 30s→60s→…→30min 封顶（FIRST_ATTEMPT_SPREAD_MS 12e5、3e4*2^failures）；本项目原为固定 1800 秒。插件 perAccountCheckinDevice 默认 false，与本站一致，故差距在退避节奏而非设备号派生。提交 c156d05。
 - **文件**：internal/app/relayschedule.go
-- **文件**：internal/app/relaycron_part3.go
-- **文件**：internal/app/relaystate_part2.go
+- **文件**：internal/app/relaycron.go
+- **文件**：internal/app/relaystate.go
 - **更新**：2026-11-27
 
 ## 签到不执行的根因：cron 选源按 status 过滤
 - **结论**：签到「不重试、文案不更新」的根因是 cron 选源 SQL 带了 `status = 1`：源停用后整批账号从不进入签到队列，所以 next_checkin_at 不推进、checkin_failures 恒为 0、界面永远显示上一次失败。判别方法：看 credits_at 是否也停滞（积分刷新与签到同在 RelayCronRun，一起停即证明任务没跑）。已改为选源不过滤 status（只保留 user_id IS NULL + 协议白名单），停用源仅跳过积分刷新、签到照做——status 是流量开关，签到是收益动作，必须解耦。前端此前丢弃了服务端下发的 next_at/message，现补显示「已连续失败 N 次 + 下次自动签到 HH:MM + 上游原话」。
 - **依据**：实测：api_sources id=66（Trae）status=0，cron 选源 SQL 带 status=1 导致整批 Trae 账号从未入队；next_checkin_at 过期两小时未推进、credits_at 停在 19:36（TTL 5 分钟）、checkin_failures 恒 0。修复提交 de7c1bb：选源去掉 status 过滤，停用源只跳过积分刷新、签到照做；前端补齐 next_at/message/failures 显示。
-- **文件**：internal/app/relaycron_part3.go
-- **文件**：internal/httpsrv/adminrelaysources_part2.go
+- **文件**：internal/app/relaycron.go
+- **文件**：internal/httpsrv/adminrelaysources.go
 - **文件**：static/js/source-modal-account-device-checkin.js
 - **更新**：2026-11-27
 
@@ -136,7 +136,7 @@
 - **文件**：internal/app/contextmode.go
 - **文件**：internal/app/contextbudget.go
 - **文件**：internal/app/contexttrim_calc.go
-- **文件**：internal/app/trae_part5.go
+- **文件**：internal/app/trae.go
 - **文件**：internal/httpsrv/adminsettings.go
 - **更新**：2026-12-01
 
@@ -151,9 +151,9 @@
 
 ## response_ms 只到上游响应头，流式慢要看 created_at-recv_at（2026-12-09）
 - **结论**：request_logs.response_ms/resp_at 是拿到上游响应头的耗时，不是完整流式回答耗时；2026-12-09 Trae 正常响应头约2秒，但2k–6k token回答平均约51秒、6k以上约116秒。排查“慢”必须同时看完整时长与completion_tokens。超时口径（2026-12-09 最终实现）：流式响应头30秒；流式/非流式总上限均180秒；响应体60秒无新内容断开；非流式不套30秒响应头超时；无响应超时且有其它可用账号时，本次请求额外立即换号一轮（最多一轮），已输出内容后不重发。
-- **依据**：生产 request_logs 24小时统计与 internal/app/upstream.go、upstream_part3.go、upstream_part4.go 代码复核。
+- **依据**：生产 request_logs 24小时统计与 internal/app/upstream.go、upstream.go、upstream.go 代码复核。
 - **文件**：internal/app/upstream.go
-- **文件**：internal/app/upstream_part3.go
+- **文件**：internal/app/upstream.go
 - **更新**：2026-12-09
 
 ## Trae 可以自动续期：旧版 ExchangeToken 实测有效（2026-12-11 纠正）

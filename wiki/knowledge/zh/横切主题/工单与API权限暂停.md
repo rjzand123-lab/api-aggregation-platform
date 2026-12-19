@@ -14,13 +14,13 @@ source_files:
   - internal/httpsrv/usertickets.go
   - internal/httpsrv/admintickets.go
   - internal/httpsrv/moderation_gate.go
-  - internal/httpsrv/server_part2.go
-  - internal/httpsrv/userapi_part5.go
+  - internal/httpsrv/server.go
+  - internal/httpsrv/userapi_keys.go
   - internal/app/moderation_enforce.go
-  - internal/app/auth_part2.go
+  - internal/app/auth.go
   - internal/app/refund_violation.go
   - internal/httpsrv/userapi_handlers.go
-  - internal/httpsrv/adminapi_handlers_part3.go
+  - internal/httpsrv/adminapi_handlers.go
   - static/js/user-tickets.js
   - static/js/admin-tickets.js
   - static/js/user-ban-notice.js
@@ -81,8 +81,8 @@ source_files:
 
 > 2026-12-09 措辞定稿：全文案去掉「疑似」二字。判定只有拦与不拦两档，
 > 文案再写「疑似」会让用户以为还有待核实的中间态。落点：
-> `server_part2.go`（封禁页）、`moderation_gate.go`（记录原因）、
-> `errcodes.go`（451 错误码说明）、`userapi_part5.go`（建密钥拦截）、
+> `server.go`（封禁页）、`moderation_gate.go`（记录原因）、
+> `errcodes.go`（451 错误码说明）、`userapi_keys.go`（建密钥拦截）、
 > `user-ban-notice.js`（站内信弹窗）。
 
 > 2026-12-09 修正：文案现在按**实际处置**选（开自动暂停 / 未开 / 只是可疑放行
@@ -248,7 +248,7 @@ source_files:
   10 条（`:20-23` 的 `ticketCreatePerHour`、`:43-44` 的判定与 429 文案、
   `:59` 的计数）。窗口 1 小时而不是默认 15 分钟——申诉是低频动作，
   15 分钟窗口挡不住脚本刷。
-- **限速支持自定义窗口**（`internal/httpsrv/userapi_part8.go:113-116` 的
+- **限速支持自定义窗口**（`internal/httpsrv/userapi_throttle.go:94-116` 的
   `throttleLockedWinN`、`:156-157` 的 `throttleHitWin`），默认窗口仍是
   `throttleWindowSec = 900`（`:73-74`）。
 - **判定输入换成用户原文**（`internal/httpsrv/moderation_gate.go:56-57`）：
@@ -279,17 +279,17 @@ source_files:
 合并而失效。
 
 ## 复核记录
-- 2026-12-11：复核 `adminapi_handlers_part3.go`——本卡结论仍成立（本回合改动：共享号优先 / 额度包参数可配）；参数类数值现为后台可配的出厂默认值，运行时以 `PlanParams` 快照为准。
+- 2026-12-11：复核 `adminapi_handlers.go`——本卡结论仍成立（本回合改动：共享号优先 / 额度包参数可配）；参数类数值现为后台可配的出厂默认值，运行时以 `PlanParams` 快照为准。
 
 - 2026-12-10 复核：key_create 的 API 暂停拦截位置不变；创建语句新增几个偏好列，暂停期间仍在写库前直接拒绝。
 
-- 2026-12-10 复核：userapi_part5.go 仅多返回一个 dsh_session_accept 字段，权限暂停逻辑未变。
+- 2026-12-10 复核：userapi_keys.go 仅多返回一个 dsh_session_accept 字段，权限暂停逻辑未变。
 
 - 2026-12-11：`handleV1` 在鉴权通过后把 IP 快照放进请求上下文（`app.WithIPInfo`），暂停/权限判定本身未变。（本卡结论已按代码复核）
 
 - 2026-12-11：`sidebar-data.js` 新增「异常交叉」菜单项；工单与权限暂停的路由未变。（本卡结论已按代码复核）
 
-- 2026-12-12：`auth_part2.go` 删掉「纯反代密钥补 bit3」与 `key_type=6` 的 RelayOwned 分支（反代类型退场）；权限暂停的判定位置与顺序未变。（本卡结论已按代码复核）
+- 2026-12-12：`auth.go` 删掉「纯反代密钥补 bit3」与 `key_type=6` 的 RelayOwned 分支（反代类型退场）；权限暂停的判定位置与顺序未变。（本卡结论已按代码复核）
 
 - 2026-12-12：管理端菜单重排为「日常/更多」两组，「工单」现位于「更多」组（默认收起）；工单路由与申诉流程未变。（本卡结论已按代码复核）
 
@@ -309,7 +309,7 @@ source_files:
 - `deliverPaidOrder` 入口新增 `RebateOnOrderPaid` 调用：订单确认到账后给邀请人返 5%。
   位置在函数最前、与商品类型无关，因为它是回调/查单/余额支付三条到账路径的唯一汇聚点。
 - `refund_review.go` 在退款事务提交后新增 `RevokeRebateOnRefundByNo`：扣回已发返利。
-- `migrate.go` 的 `currentSchemaVersion` 递增到 `2026121301`；`migrate_part3.go` 的
+- `migrate.go` 的 `currentSchemaVersion` 递增到 `2026121301`；`migrate.go` 的
   建表清单追加 `schemaMigrationInviteTables`（`invite_rebates` / `invite_grants`）。
 - 路由表新增 `invite`（只读），`register` 由占位桩改为真实实现。
 

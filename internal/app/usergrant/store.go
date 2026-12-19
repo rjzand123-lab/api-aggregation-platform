@@ -1,26 +1,11 @@
 // 额外额度的读写与缓存（多批次版，2026-11-25 改造）。
-// 豁免：211 行（200 目标线之上，240 死线之下）。原因：Store 的 GetSet / Get / grantFromRow / cacheSet / Invalidate / now 是同一份「多批次额度」读缓存实现，缓存键、TTL 与失效点必须与读路径同处一处，否则「清零额度后不生效」会重现。
-// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
-//
-// 表：user_extra_grant_batches（一个用户多行，每行一份独立额度）
-//
-// 缓存策略与项目其它热路径一致（L1 进程内 + Redis 短 TTL + DB 为准）：
-//
-//	读：L1 3s → Redis 5s → DB
-//	写：写库后**立即失效**两层缓存
-//
-// 为什么读缓存要这么短（3s/5s）：token_used 是随每次调用递增的计数器，
-// 缓存过长会让「额度刚用完还能继续调」的窗口变大，等于变相多送额度。
-// 3 秒窗口下单用户最多多花几次请求的量，可接受；但写入侧必须失效缓存，
-// 否则管理员「清零额度」后要等 TTL 才生效，看起来像按钮没反应。
-//
-// 缓存里存的是**整个 GrantSet**（全部批次），不是单份：
-// 判定要用到「哪些批次有效」「FIFO 先扣哪一份」，只缓存一份必然错。
+// 详细决策记录已移入知识库与提交说明。
 package usergrant
 
 import (
 	"aiapigo/internal/mydb"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -56,12 +41,7 @@ const (
 )
 
 // GetSet 读取某用户的**全部**额度批次
-//
-// 返回空集合（而非 nil）表示该用户没有任何额度记录 —— 这是最常见的情况，
-// 调用方不需要判 nil，直接对空集合调 Active() 得到空切片即可。
-//
-// 为什么不返回 (*GrantSet, error) 里的 nil：调用点有 20+ 处，
-// 每处都写 `if s == nil` 只会制造遗漏点；空集合天然「没有有效批次」。
+// 详细决策记录已移入知识库与提交说明。
 func (s *Store) GetSet(userID int) *GrantSet {
 	if userID <= 0 {
 		return NewGrantSet(nil)
@@ -94,14 +74,7 @@ func (s *Store) GetSet(userID int) *GrantSet {
 		return NewGrantSet(nil)
 	}
 	// kind 必须带上：限速判定（app/rpmtier.go）要区分赠送/付费，
-	// 漏读会让所有付费包都被当成赠送 → 付费用户永远拿不到应有的限速。
-	// 分项六列必须一起读：漏读会让分项包在缓存/展示层表现为三项全 0，
-	// 从而被 HasParts 判成历史包 → 按单列口径扣，扣减速度瞬间差 5 倍。
-	// 暂停六列必须一起读：漏读会让一份被暂停的包在缓存/展示层显示成
-	// 「生效中」，用户点开额度页看到的仍是满额度，而请求一直被拒。
-	// token_used_peak 同样必须一起读（2026-12-08）：漏读会让均衡版的峰时
-	// 已用量恒为 0，于是「峰时只能用一半」的约束永远不生效——而且不报错，
-	// 表现为「配了也不管用」。
+// 详细决策记录已移入知识库与提交说明。
 	rows, err := s.DB.Query(
 		`SELECT id, user_id, tier_mask, token_limit, token_used, deduct_mode, expire_at, enabled, kind, remark,
 		        token_limit_hit, token_limit_miss, token_limit_out,
@@ -124,17 +97,7 @@ func (s *Store) GetSet(userID int) *GrantSet {
 }
 
 // Get 读取某用户的「聚合视图」（兼容既有单份调用点）
-//
-// 这是过渡层：项目里已有 20+ 处调用 a.UserGrant(uid) 拿单份做展示/判断，
-// 全部改成多批次会引入大量回归风险。这里返回**有效批次的聚合视图**，
-// 让那些调用点行为不变（剩余量是各批之和、档位是并集）。
-//
-// 返回 nil 表示**当前没有任何有效额度**（全部过期/用尽/停用/从未发放）。
-// 注意与「有额度记录但都已失效」等价 —— 展示层要区分这两种情况时
-// 必须用 GetSet 看 Len()，不能用这个。
-//
-// 重要：nil 判断的语义与改造前**完全一致**（改造前：无记录 → nil），
-// 因此既有调用点无需任何修改。
+// 详细决策记录已移入知识库与提交说明。
 func (s *Store) Get(userID int) *Grant {
 	gs := s.GetSet(userID)
 	if gs.Len() == 0 {
@@ -142,11 +105,7 @@ func (s *Store) Get(userID int) *Grant {
 	}
 	now := s.now()
 	// 没有任何有效批次时，返回 nil 还是「最后一份已失效」？
-	//
-	// 选 nil：既有调用点普遍写成 `if g == nil || !g.Enabled { 无额度 }`，
-	// 返回一份已失效的 Grant 会让它们继续走到「有额度」分支，
-	// 然后各自判 Expired/Exhausted —— 那就是改造前的散落判断，
-	// 正是这次要消灭的东西。统一返回 nil = 单一真相。
+// 详细决策记录已移入知识库与提交说明。
 	agg := gs.Aggregate(now)
 	if agg == nil {
 		// 全部失效：仍返回 nil。但展示层需要「历史存在」信息时用 GetSet。
@@ -180,7 +139,7 @@ func grantFromRow(row map[string]any) *Grant {
 		TokenUsedHit:   asInt64(row["token_used_hit"]),
 		TokenUsedMiss:  asInt64(row["token_used_miss"]),
 		TokenUsedOut:   asInt64(row["token_used_out"]),
-		DeductMode: NormalizeDeductMode(asInt(row["deduct_mode"])),
+		DeductMode:     NormalizeDeductMode(asInt(row["deduct_mode"])),
 		// 列缺失/空串一律回落 gift（NormalizeGrantKind 内收口）：
 		// 迁移未跑完或老缓存里没有该字段时，方向必须是「不提速」。
 		Kind:    NormalizeGrantKind(asString(row["kind"])),
@@ -227,4 +186,134 @@ func (s *Store) Invalidate(userID int) {
 	if s.Redis != nil {
 		s.Redis.Del(key)
 	}
+}
+
+// ---- 合并自 store_part2.go ----
+
+// 本文件由 store.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// AddBatch 新增一份额度（**追加**，不覆盖已有的任何一份）
+// 详细决策记录已移入知识库与提交说明。
+func (s *Store) AddBatch(g *Grant) error {
+	if s.DB == nil || g == nil || g.UserID <= 0 {
+		return nil
+	}
+	enabled := 0
+	if g.Enabled {
+		enabled = 1
+	}
+	var expire any
+	if strings.TrimSpace(g.ExpireAt) != "" {
+		expire = strings.TrimSpace(g.ExpireAt)
+	}
+	// 具体的 INSERT 在 store_orderno.go：那里要按 order_no 列是否存在降级
+	// （迁移窗口里无条件写新列会让**所有发包失败**，用户付了钱拿不到货）。
+	if err := s.AddBatchRow(g, expire, enabled); err != nil {
+		return err
+	}
+	s.Invalidate(g.UserID)
+	return nil
+}
+
+// mirrorLimit 落库时 token_limit 该写的值
+// 详细决策记录已移入知识库与提交说明。
+func mirrorLimit(g *Grant) int64 {
+	if g.HasParts() {
+		return g.TokenLimitHit + g.TokenLimitMiss + g.TokenLimitOut
+	}
+	return g.TokenLimit
+}
+
+// UpdateBatch 修改**指定批次**的配置（不改 token_used）
+//
+// 刻意不覆盖 token_used：管理员改一下扣费模式/额度上限就白送一整份额度，
+// 那是漏洞。要改已用量走 SetUsed。
+func (s *Store) UpdateBatch(g *Grant) error {
+	if s.DB == nil || g == nil || g.ID <= 0 {
+		return nil
+	}
+	enabled := 0
+	if g.Enabled {
+		enabled = 1
+	}
+	var expire any
+	if strings.TrimSpace(g.ExpireAt) != "" {
+		expire = strings.TrimSpace(g.ExpireAt)
+	}
+	// kind 一并写：管理员把「赠送」改成「付费」是本次改造的常规操作
+	// （用户补款后升级为付费包），漏写会让界面上的改动静默失效。
+	// 分项三列一并写：管理员把一份历史包「补上分项额度」是本次改造的
+	// 常规操作，漏写会让界面上的改动静默失效（包继续按单列口径扣）。
+	if _, _, err := s.DB.Exec(
+		`UPDATE user_extra_grant_batches
+		 SET tier_mask = ?, token_limit = ?, deduct_mode = ?, kind = ?, expire_at = ?, enabled = ?, remark = ?,
+		     token_limit_hit = ?, token_limit_miss = ?, token_limit_out = ?
+		 WHERE id = ?`,
+		g.TierMask, mirrorLimit(g), int(g.DeductMode), NormalizeGrantKind(g.Kind), expire, enabled,
+		truncate(g.Remark, 200),
+		g.TokenLimitHit, g.TokenLimitMiss, g.TokenLimitOut, g.ID); err != nil {
+		return err
+	}
+	s.Invalidate(g.UserID)
+	return nil
+}
+
+// DeleteBatch 删除指定批次（收回某一批，其它批不受影响）
+func (s *Store) DeleteBatch(userID, batchID int) error {
+	if s.DB == nil || userID <= 0 || batchID <= 0 {
+		return nil
+	}
+	if _, _, err := s.DB.Exec(
+		"DELETE FROM user_extra_grant_batches WHERE id = ? AND user_id = ?", batchID, userID); err != nil {
+		return err
+	}
+	s.Invalidate(userID)
+	return nil
+}
+
+// DeleteAll 删除某用户的**全部**批次（彻底收回额外额度）
+func (s *Store) DeleteAll(userID int) error {
+	if s.DB == nil || userID <= 0 {
+		return nil
+	}
+	if _, _, err := s.DB.Exec("DELETE FROM user_extra_grant_batches WHERE user_id = ?", userID); err != nil {
+		return err
+	}
+	s.Invalidate(userID)
+	return nil
+}
+
+// Expired 该份额度是否已过期（expire_at 为空 = 永不过期）
+//
+// 过期判定放在读时计算而不是靠定时任务：定时任务挂了会导致过期额度
+// 永久有效（越权），而读时计算最多多生效几秒，出错方向是「少放行」。
+func (g *Grant) Expired(now time.Time) bool {
+	if g == nil {
+		return false
+	}
+	s := strings.TrimSpace(g.ExpireAt)
+	if s == "" {
+		return false
+	}
+	// 兼容 "2006-01-02 15:04:05" 与纯日期两种写法
+	for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02"} {
+		if t, err := time.ParseInLocation(layout, s, now.Location()); err == nil {
+			return now.After(t)
+		}
+	}
+	// 解析不了按已过期处理：宁可收回权限，也不能让脏数据变成永久授权
+	return true
+}
+
+// truncate 截断字符串到 n 个字符（按 rune 计，避免把中文截半个）
+func truncate(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if n <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
 }

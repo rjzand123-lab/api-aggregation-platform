@@ -1,17 +1,5 @@
 // 输入预算探测的**调度**：什么时候探、探哪个、结果怎么落库。
-//
-// 与历史反推（inputbudget.go）的分工：
-//
-//	inputbudget.go      —— 有历史数据时用日志反推（零成本，优先）
-//	本文件              —— 历史数据不足时才主动探测（有成本，兜底）
-//
-// ## 为什么必须「历史优先」
-//
-// 主动探测要发真实的大请求，既消耗上游额度，又有被限流的风险。
-// 而历史日志里已经有「这个模型成功吃过多少 token」的事实——
-// 拿事实当结论，比花额度去试更准也更安全。
-//
-// 所以调度顺序是：先跑一次全量反推，只对「反推不出结论」的模型主动探测。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -30,7 +18,7 @@ var inputProbeOnce sync.Map
 //
 // 调用点可能在请求路径或保存源之后，因此必须**立即返回**。
 func (a *App) ScheduleInputBudgetProbe(sourceID int) {
-	if sourceID <= 0 {
+	if sourceID <= 0 || !a.AutoProbeEnabled() {
 		return
 	}
 	key := Itoa(sourceID)
@@ -49,12 +37,18 @@ func (a *App) ScheduleInputBudgetProbe(sourceID int) {
 //
 // 只探 api_sources.models 里**已勾选启用**的模型：
 // 未勾选的模型本来就不对外提供，探它纯属浪费上游额度
-//（与 field_probe_auto.go 的原则一致）。
+// （与 field_probe_auto.go 的原则一致）。
 func (a *App) probeInputBudgetForSource(sourceID int) int {
+	return a.probeInputBudgetForSourceEx(sourceID, false)
+}
+
+// probeInputBudgetForSourceEx force=true 时忽略失败冷却（管理员手动触发）。
+func (a *App) probeInputBudgetForSourceEx(sourceID int, force bool) int {
 	src := a.LoadSource(sourceID)
 	if src == nil {
 		return 0
 	}
+	sourceName := strOf(src, "name")
 	models := jsonStrings(strOf(src, "models"))
 	if len(models) == 0 {
 		return 0
@@ -65,13 +59,28 @@ func (a *App) probeInputBudgetForSource(sourceID int) int {
 		if a.ModelCapInt(sourceID, model, "input_budget_tokens") != nil {
 			continue
 		}
+		// 失败冷却：同一对象失败后逐步拉长间隔，避免每分钟重复消耗额度
+		ckey := probeCooldownKey("input_budget", sourceID, model)
+		if !force && probeInCooldown(ckey) {
+			continue
+		}
 		res := a.probeInputBudgetOnce(src, model)
 		if res.Budget <= 0 {
+			probeMarkFailure(ckey)
+			a.RecordProbeLog(ProbeLogEntry{
+				Kind: "input_budget", SourceID: sourceID, SourceName: sourceName,
+				Model: model, OK: false, Steps: res.Steps, Note: res.Note,
+			})
 			log.Printf("输入预算探测: 源%d 模型%s 未得出结论（%s，%d 步）",
 				sourceID, model, res.Note, res.Steps)
 			continue
 		}
+		probeMarkSuccess(ckey)
 		a.writeInputBudgetIfTighter(sourceID, model, res.Budget)
+		a.RecordProbeLog(ProbeLogEntry{
+			Kind: "input_budget", SourceID: sourceID, SourceName: sourceName,
+			Model: model, OK: true, Tokens: res.Budget, Steps: res.Steps, Note: res.Note,
+		})
 		log.Printf("输入预算探测: 源%d 模型%s → %d token（%d 步）",
 			sourceID, model, res.Budget, res.Steps)
 		probed++
@@ -85,24 +94,17 @@ func (a *App) probeInputBudgetForSource(sourceID int) int {
 }
 
 // ProbeInputBudgetForSourceSync 同步探测单个源（供后台手动触发）
-//
-// 与 ScheduleInputBudgetProbe 的区别：那个是异步（保存源后用），
-// 这个是同步（管理员点按钮后要立刻看到结果）。
-//
-// 有成本：每个还没有预算的已勾选模型都要发若干条真实大请求。
-// 调用方必须是管理员显式操作，不能放在请求路径上。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) ProbeInputBudgetForSourceSync(sourceID int) int {
-	return a.probeInputBudgetForSource(sourceID)
+	return a.probeInputBudgetForSourceEx(sourceID, true)
 }
 
 // ProbeMissingInputBudgets 调度器每轮补探一个源（供定时任务调用）
-//
-// 每轮最多探 1 个源：探测会发真实大请求，集中探容易触发整体限流
-//（与 ProbeMissingSources 的节流策略一致）。
-//
-// 排序按「最近 24h 调用量」降序：流量大的源优先拿到准确预算，
-// 因为它们最可能踩到超限（见 field_probe_schedule.go 的同类说明）。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) ProbeMissingInputBudgets() int {
+	if !a.AutoProbeEnabled() {
+		return 0
+	}
 	rows, err := a.DB.Query(
 		`SELECT s.id, COALESCE(v.n, 0) AS recent
 		   FROM api_sources s

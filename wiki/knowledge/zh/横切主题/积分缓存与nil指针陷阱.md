@@ -122,7 +122,7 @@ TTL 30 分钟（`RelayCreditsTTL = 1800`）。缓存不刷新不会把账号永�
 `*int` / `*string` / `*float64`，语义正是「传了才更新」，前端只提交部分字段时
 其余为 nil → `is_free = '<nil>'` → MySQL 1366。
 
-修复（`internal/mydb/mydb_part6.go` 的 `sqlLiteral`）：
+修复（`internal/mydb/mydb_value.go` 的 `sqlLiteral`）：
 
 ```go
 case *int:      if x == nil { return "NULL" }; return itoa(int64(*x))

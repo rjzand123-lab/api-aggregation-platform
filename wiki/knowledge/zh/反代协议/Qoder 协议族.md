@@ -7,16 +7,16 @@ scope:
 source_files:
   - internal/app/qoder.go
   - internal/app/qoder_account.go
-  - internal/app/qoder_account_part2.go
-  - internal/app/qoder_account_part3.go
-  - internal/app/qoder_part2.go
-  - internal/app/qoder_part3.go
-  - internal/app/qoder_part4.go
+  - internal/app/qoder_account.go
+  - internal/app/qoder_account.go
+  - internal/app/qoder.go
+  - internal/app/qoder.go
+  - internal/app/qoder.go
   - internal/app/qoder_sign.go
-  - internal/app/qoder_sign_part2.go
-  - internal/app/qoder_sign_part3.go
+  - internal/app/qoder_sign.go
+  - internal/app/qoder_sign.go
   - internal/app/qoder_stream.go
-  - internal/app/qoder_stream_part2.go
+  - internal/app/qoder_stream.go
   - internal/app/qoder_stream_usage_test.go
   - internal/app/qoder_toolindex.go
   - internal/app/qoder_toolindex_test.go
@@ -31,7 +31,7 @@ Qoder（阿里 Qoder CN）有**两套平面不能混**：推理平面 `gateway.q
 ## 请求 / 响应形状（SSE 双层信封）
 
 - 响应 `data:` 是双层信封：`{"statusCodeValue":200,"body":"{\"choices\":[...]}"}`，内层 `body` 是**字符串**，里面才是 OpenAI chunk；流末内层为 `"[DONE]"`（`qoder_stream.go`）。
-- 业务错误可能藏在 HTTP 200 信封里，非流式也必须让客户端看见，不能伪装成空回复（`qoder_stream_part2.go`）。
+- 业务错误可能藏在 HTTP 200 信封里，非流式也必须让客户端看见，不能伪装成空回复（`qoder_stream.go`）。
 - 两平面契约不同：`Cosy-Version` 网关 `1.1.38`、OpenAPI `1.0.1`；客户端类型也不同（见下）。
 
 ## 鉴权 / 凭据
@@ -46,7 +46,7 @@ Qoder（阿里 Qoder CN）有**两套平面不能混**：推理平面 `gateway.q
 - `tool_calls[].index` 由对端完全控制：旧实现直接当切片下标，`-1` 越界 panic、`1000000` 循环 append 约 200MB、`1000000000` 直接 OOM。现在只接受 0..64，越界按到达顺序分配（`qoder_toolindex.go`）。
 - 账号侧 `Cosy-ClientType` 必须是 **10**（App 主包常量），不是网关的 5；用 5 查 `/sash/api/v1/me/campaigns` 会稳定回「无活动」，把有奖励账号误判成没活动（`qoder_account.go`）。
 - 额度有两条来源：先 `/sash/api/v2/me/usage`（Bearer，字段全），失败才回落 `/api/v2/quota/usage`（COSY 签名）；只读 userQuota 会得 0/0 被当成「不限量」。
-- 流式 usage 可能是**累积值不是增量**，必须「取最新」而不是相加，否则用量翻好几倍（`qoder_stream_part2.go`）。
+- 流式 usage 可能是**累积值不是增量**，必须「取最新」而不是相加，否则用量翻好几倍（`qoder_stream.go`）。
 - 签到是**真领取** `POST /sash/api/v1/me/campaigns/<id>/claim`，路径由活动页 JS 动态拼，静态搜 `/sash/` 搜不到不代表没有接口。
 
 ## 关联

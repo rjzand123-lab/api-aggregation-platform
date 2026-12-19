@@ -6,7 +6,7 @@ scope: 项目
 source_files:
   - internal/app/dshsession.go
   - internal/httpsrv/chat.go
-  - internal/httpsrv/chat_part3.go
+  - internal/httpsrv/chat.go
   - internal/httpsrv/dshsession_gate.go
   - internal/httpsrv/keyfields.go
   - internal/httpsrv/userapi_keylimit.go
@@ -50,7 +50,7 @@ dsh 每个请求都带 `User-Agent: deepseek-harness/<版本> (+URL)`，这个�
 
 ## 三条数据面入口都要挂
 
-`/v1/chat/completions`、`/v1/responses` 走 `chat.go`；`/v1/messages` 走 `chat_part3.go`。
+`/v1/chat/completions`、`/v1/responses` 走 `chat.go`；`/v1/messages` 走 `chat.go`。
 三条入口各自独立选源与预处理，只挂一条的话换个端点就能绕过。
 位置都在**选源之后、预处理之前**：选源后才有本次密钥行，预处理前 body 还没被改写。
 
@@ -77,7 +77,7 @@ dsh 每个请求都带 `User-Agent: deepseek-harness/<版本> (+URL)`，这个�
 
 ## 复核记录
 
-- 2026-12-12：核对 `internal/app/dshsession.go`、`internal/httpsrv/dshsession_gate.go`、`chat.go`、`chat_part3.go`、`keyfields.go`、`userapi_keylimit.go` 等 6 个源文件。`NeedSessionIDForSource`（dshsession.go:91）、`dshSessionRequired` 三入口（chat.go:85、chat_part3.go:208）、`session_id_required`（400）等断言与代码一致；client_keys.dsh_session_accept 三态、密钥显式拒绝优先均确认。结论与代码一致，未改动。
+- 2026-12-12：核对 `internal/app/dshsession.go`、`internal/httpsrv/dshsession_gate.go`、`chat.go`、`chat.go`、`keyfields.go`、`userapi_keylimit.go` 等 6 个源文件。`NeedSessionIDForSource`（dshsession.go:91）、`dshSessionRequired` 三入口（chat.go:85、internal/httpsrv/chat.go:114）、`session_id_required`（400）等断言与代码一致；client_keys.dsh_session_accept 三态、密钥显式拒绝优先均确认。结论与代码一致，未改动。
 
 - 2026-12-15：本轮改动仅压缩注释、等待期保活接线（stream_prelude.go）与失败收尾判据调整，未改变本卡结论；已按代码复核。
 

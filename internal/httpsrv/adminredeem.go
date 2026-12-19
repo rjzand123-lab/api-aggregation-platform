@@ -112,13 +112,7 @@ func (s *Server) adminRedeemRedeemCreate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	// 赠送金额有效期（仅 kind=1 有意义）
-	//
-	// 入参两种写法：
-	//   expire_days 已换算好的天数（前端把「数量 + 单位」换算后传）
-	//   expire_value + expire_unit 原始数量与单位（供其它调用方直接用）
-	//
-	// 上限按单位夹紧（时≤24、分≤1440、秒≤86400、天≤3650、年≤10），
-	// 换算后的天数再统一夹到 0..3650：0 = 永不过期。
+// 详细决策记录已移入知识库与提交说明。
 	expireDays := 7 // 默认 7 天（需求指定）
 	if kind == 1 {
 		if _, ok := body["expire_days"]; ok {
@@ -171,4 +165,56 @@ func (s *Server) adminRedeemRedeemVoid(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiOK(w, map[string]any{})
+}
+
+// ---- 合并自 adminredeem_part2.go ----
+
+// 本文件由 adminredeem.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// adminRedeemRedeemDelete redeem_delete 路由分支（从 adminRedeem 拆出）
+func (s *Server) adminRedeemRedeemDelete(w http.ResponseWriter, r *http.Request) {
+	// 批量删除卡密记录（2026-11-24）
+// 详细决策记录已移入知识库与提交说明。
+	body, _ := decodeJSONBody(r)
+	rawIDs, _ := body["ids"].([]any)
+	ids := make([]int, 0, len(rawIDs))
+	for _, v := range rawIDs {
+		if n := intOfAny(map[string]any{"v": v}, "v"); n > 0 {
+			ids = append(ids, n)
+		}
+	}
+	if len(ids) == 0 {
+		apiErr(w, "请选择要删除的卡密", 400)
+		return
+	}
+	// 上限保护：一次最多 500 条，避免误传超大数组把连接占死
+	if len(ids) > 500 {
+		apiErr(w, "一次最多删除 500 条", 400)
+		return
+	}
+	// 逐条统计（用于回显「删了几条、其中几条已用」），并参数化拼接 IN
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	// 先数一下将要删掉多少已使用的（仅用于返回信息，不影响行为）
+	usedCnt := 0
+	if row, err := s.App.DB.QueryRow(
+		"SELECT COUNT(*) c FROM redeem_codes WHERE status = 1 AND id IN ("+
+			strings.Join(placeholders, ",")+")", args...); err == nil {
+		usedCnt = intOfAny(row, "c")
+	}
+	res, _, err := s.App.DB.Exec(
+		"DELETE FROM redeem_codes WHERE id IN ("+strings.Join(placeholders, ",")+")", args...)
+	if err != nil {
+		apiErr(w, "删除失败", 500)
+		return
+	}
+	apiOK(w, map[string]any{
+		"deleted": res,
+		"used":    usedCnt,
+		"note":    "已使用的卡密仅删除记录，余额与流水不回退",
+	})
 }

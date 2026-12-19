@@ -1,23 +1,5 @@
 // 日志自动过期清理（请求日志 / 余额流水），保留天数可在系统设置里配置。
-//
-// 需求（2026-11-25）：所有日志默认 7 天后过期，余额流水默认 15 天过期，
-// 两个天数都要能在管理后台「系统设置」里调整。
-//
-// 为什么做成定时任务而不是写库时顺手删：
-//   - 写库路径是数据面热路径（每个请求都要 INSERT），在里面跑 DELETE 会
-//     把「偶尔的清理成本」摊到「每一次请求」上，且无法限流、无法失败重试。
-//   - 过期是「按天粒度」的事，每天跑一次足够；用日期标记保证幂等。
-//
-// 与现有「手动清理」（adminLogsPurge）的关系：
-//
-//	那个是管理员点按钮的即时操作（可指定任意天数，甚至清空全部）；
-//	本文件是后台自动兜底。两者互不冲突，手动清理不影响自动过期的配置。
-//
-// 不清理什么：
-//   - usage_daily / usage_daily_model / usage_totals（日汇总与累计）
-//     这三张表是「清掉明细后图表历史仍在」的实现基础，删了等于抹掉报表。
-//   - user_grant_batches（赠送批次）：它有自己按到期时间的清理语义，
-//     与本文件的「日志保留期」是两回事，混在一起会误删未到期的额度。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -157,12 +139,7 @@ func (s *Scheduler) maybePurgeModeration() {
 }
 
 // maybePurgeExpiredLogs 每日一次清理过期日志
-//
-// 与 maybePurgeRateCounters 同一套幂等思路：用 Redis 日期标记控制频率，
-// 天然每天一次、可重入；Redis 不可用时下次 tick 会重试，不会漏掉。
-//
-// 为什么把标记写在**成功后**：DELETE 失败（如锁等待超时）时若已写标记，
-// 当天就不会再尝试，过期数据要再积压一天。宁可多试几次。
+// 详细决策记录已移入知识库与提交说明。
 func (s *Scheduler) maybePurgeExpiredLogs() {
 	today := s.app.Now().Format("2006-01-02")
 	if v, err := s.app.Redis.Get(logPurgeMarkKey); err == nil && v == today {
@@ -170,8 +147,9 @@ func (s *Scheduler) maybePurgeExpiredLogs() {
 	}
 	reqN := s.app.PurgeExpiredRequestLogs()
 	balN := s.app.PurgeExpiredBalanceLogs()
+	probeN := s.app.PurgeExpiredProbeLogs()
 	s.app.Redis.SetEX(logPurgeMarkKey, 25*3600, today)
-	if reqN > 0 || balN > 0 {
-		log.Printf("日志过期清理完成：请求日志 %d 条 / 余额流水 %d 条", reqN, balN)
+	if reqN > 0 || balN > 0 || probeN > 0 {
+		log.Printf("日志过期清理完成：请求日志 %d 条 / 余额流水 %d 条 / 探测记录 %d 条", reqN, balN, probeN)
 	}
 }

@@ -1,19 +1,5 @@
 // Package mydb 实现零依赖的 MySQL 客户端（文本协议 + COM_QUERY）。
-//
-// 为什么手写而不是引 github.com/go-sql-driver/mysql：
-// 本项目要求 0 外部依赖。服务器为 MySQL 5.7 + mysql_native_password，
-// 该认证只需 SHA1（标准库 crypto/sha1 已具备），协议本身是公开文档格式，
-// 因此手写可控且无供应链风险。
-//
-// 支持：
-//   - 握手 v10 + HandshakeResponse41
-//   - mysql_native_password 认证
-//   - COM_QUERY 文本协议，? 占位符参数化（严格转义，杜绝注入）
-//   - 结果集按列类型还原为 Go 原生类型（int64/float64/string/[]byte/nil），
-//     与 PHP 8 PDO(ATTR_EMULATE_PREPARES=false) 的原生类型行为对齐
-//   - COM_PING 保活、连接池
-//
-// 不支持（当前项目未使用）：多语句、COM_STMT_PREPARE 二进制协议、SSL。
+// 详细决策记录已移入知识库与提交说明。
 package mydb
 
 import (
@@ -40,8 +26,8 @@ const (
 
 // 命令
 const (
-	comQuit = 0x01
-	comPing = 0x0e
+	comQuit  = 0x01
+	comPing  = 0x0e
 	comQuery = 0x03
 )
 

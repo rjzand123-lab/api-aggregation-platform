@@ -1,40 +1,31 @@
 // 用户端「额外额度」与「等级结算说明」的只读视图。
-//
-// 与 adminusergrant.go 的区别：那个是管理端（可写、含内部字段），
-// 这里只做只读展示，且**刻意不暴露**内部 id、原始枚举值等运维信息。
-//
-// 自用模式（self_use_mode）下的处理：
-//   - 额外额度与「折扣/结算」本质是付费运营概念，自用模式下不展示
-//   - 但接口不能 404（前端 me 路由是核心接口，整个 404 会让页面挂掉），
-//     因此返回 enabled=false 的空壳，前端按「无此项」渲染
-//
-// 这样即使后续在公开模式新增了更多运营字段，自用模式只需在这里返回空壳，
-// 不需要改前端页面结构，满足「切换自用模式后依旧能处理新增的那部分」。
+// 详细决策记录已移入知识库与提交说明。
 package httpsrv
 
 import (
-	"net/http"
-	"time"
 	"aiapigo/internal/app"
 	"aiapigo/internal/app/usergrant"
+	"net/http"
+	"strings"
+	"time"
 )
 
 // selfGrantView 用户端看到的额外额度（只读、脱敏，多批次聚合）
 func (s *Server) selfGrantView(r *http.Request, uid int) map[string]any {
 	empty := map[string]any{
-		"exists":      false,
-		"batch_count": 0,
-		"tier_names":  "",
-		"token_limit": 0,
-		"token_used":  0,
-		"token_remain": 0,
-		"unlimited":   false,
-		"percent":     0,
-		"expire_at":   "",
+		"exists":          false,
+		"batch_count":     0,
+		"tier_names":      "",
+		"token_limit":     0,
+		"token_used":      0,
+		"token_remain":    0,
+		"unlimited":       false,
+		"percent":         0,
+		"expire_at":       "",
 		"earliest_expire": "",
-		"status":      "none",
-		"status_name": "",
-		"deduct_name": "",
+		"status":          "none",
+		"status_name":     "",
+		"deduct_name":     "",
 	}
 	// 自用模式：整块不展示（返回空壳，前端自然不渲染）
 	if s.selfUseShrink(r) {
@@ -54,19 +45,19 @@ func (s *Server) selfGrantView(r *http.Request, uid int) map[string]any {
 			status, statusName = "expired", "已过期"
 		}
 		return map[string]any{
-			"exists":      true,
-			"batch_count": gs.Len(),
-			"tier_names":  "",
-			"token_limit": 0,
-			"token_used":  0,
-			"token_remain": 0,
-			"unlimited":   false,
-			"percent":     0,
-			"expire_at":   "",
+			"exists":          true,
+			"batch_count":     gs.Len(),
+			"tier_names":      "",
+			"token_limit":     0,
+			"token_used":      0,
+			"token_remain":    0,
+			"unlimited":       false,
+			"percent":         0,
+			"expire_at":       "",
 			"earliest_expire": "",
-			"status":      status,
-			"status_name": statusName,
-			"deduct_name": "",
+			"status":          status,
+			"status_name":     statusName,
+			"deduct_name":     "",
 		}
 	}
 	pct := 0
@@ -78,19 +69,19 @@ func (s *Server) selfGrantView(r *http.Request, uid int) map[string]any {
 		pct = int(used * 100 / agg.TokenLimit)
 	}
 	return map[string]any{
-		"exists":      true,
-		"batch_count": gs.Len(),
-		"tier_names":  usergrant.MaskTierNames(agg.TierMask),
-		"token_limit": agg.TokenLimit,
-		"token_used":  agg.TokenUsed,
-		"token_remain": gs.RemainingTokens(now),
-		"unlimited":   agg.Unlimited(),
-		"percent":     pct,
-		"expire_at":   agg.ExpireAt,
+		"exists":          true,
+		"batch_count":     gs.Len(),
+		"tier_names":      usergrant.MaskTierNames(agg.TierMask),
+		"token_limit":     agg.TokenLimit,
+		"token_used":      agg.TokenUsed,
+		"token_remain":    gs.RemainingTokens(now),
+		"unlimited":       agg.Unlimited(),
+		"percent":         pct,
+		"expire_at":       agg.ExpireAt,
 		"earliest_expire": gs.EarliestExpire(now),
-		"status":      "active",
-		"status_name": "生效中",
-		"deduct_name": usergrant.DeductModeName(agg.DeductMode),
+		"status":          "active",
+		"status_name":     "生效中",
+		"deduct_name":     usergrant.DeductModeName(agg.DeductMode),
 		// 逐份明细：用户端也要能看「每份各剩多少、哪天到期」，
 		// 否则多份额度只给一个合计数字，用户不知道哪份先失效。
 		// 只列有效份（已作废的列出来只会让人困惑），且不带数据库 id（脱敏）。
@@ -164,11 +155,7 @@ func (s *Server) levelBillingDoc(r *http.Request) map[string]any {
 // 现在文档与返回都从 errCodeTable 取，改一处即两边同步。
 
 // userDocs 用户文档：等级结算机制 + 错误码解释
-//
-// 需求：这两份说明「用户登录之后才能看」——放首页等于对未注册访客
-// 公开运营规则，而登录后看则能结合该用户自己的等级给出针对性说明。
-//
-// 自用模式：整块返回 enabled=false（自用场景没有等级与计费概念）。
+// 详细决策记录已移入知识库与提交说明。
 func (s *Server) userDocs(w http.ResponseWriter, r *http.Request) {
 	billing := s.levelBillingDoc(r)
 	resp := map[string]any{
@@ -180,4 +167,108 @@ func (s *Server) userDocs(w http.ResponseWriter, r *http.Request) {
 		resp["billing"] = map[string]any{"enabled": false}
 	}
 	apiOK(w, resp)
+}
+
+// ---- 合并自 usergrantview_part2.go ----
+
+// 本文件由 usergrantview.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// annotateExtraGrant 在响应头里标注「本次调用是否用到了额外额度、额度还剩多少」
+// 详细决策记录已移入知识库与提交说明。
+func (s *Server) annotateExtraGrant(w http.ResponseWriter, c *app.Client, src map[string]any) {
+	if c == nil || c.UserID == nil || *c.UserID <= 0 {
+		return
+	}
+	gs := s.App.UserGrantSet(*c.UserID)
+	if gs.Len() == 0 {
+		return
+	}
+	// 本次是否真的用到了额外额度（看实际选中的源档位）
+	usedExtra := s.App.UsedExtraTier(c, intOfAny(src, "id"))
+	if usedExtra {
+		w.Header().Set("X-Extra-Grant-Used", "1")
+	} else {
+		w.Header().Set("X-Extra-Grant-Used", "0")
+	}
+
+	now := s.App.Now()
+	agg := gs.Aggregate(now)
+	status := "active"
+	notice := ""
+	if agg == nil {
+		// 全部批次都失效：区分「过期」与「用尽」给用户看
+		anyEnabled, anyUnexpired := false, false
+		for _, g := range gs.Grants {
+			if g == nil {
+				continue
+			}
+			if g.Enabled {
+				anyEnabled = true
+				if !g.Expired(now) {
+					anyUnexpired = true
+				}
+			}
+		}
+		switch {
+		case !anyEnabled:
+			status = "off"
+			notice = "额外额度已停用，已回落到原等级档位"
+		case !anyUnexpired:
+			status = "expired"
+			notice = "额外额度已过期，已回落到原等级档位"
+		default:
+			status = "exhausted"
+			notice = "额外额度已用尽，已回落到原等级档位；如需继续使用高档模型请联系管理员"
+		}
+	} else {
+		// 生效中：剩余量很少时提前提醒（避免「突然不能用」的困惑）
+		if rem := gs.RemainingTokens(now); rem >= 0 {
+			w.Header().Set("X-Extra-Grant-Remain", app.Itoa64(rem))
+			// 剩余不足 5% 时给提示（按各有效批次上限之和算基准）
+			if total := gs.TotalLimit(now); total > 0 && rem*100 < total*5 {
+				notice = "额外额度即将用尽（剩余 " + app.Itoa64(rem) + " token）"
+			}
+		} else {
+			w.Header().Set("X-Extra-Grant-Remain", "-1")
+		}
+		// 谷价版在高峰时段不可用、本次没走包（走了余额或拒绝）时，必须
+		// 明确告诉用户原因——否则他白天调用失败或扣了余额，只会以为是
+		// 额度包坏了。判据与扣减侧同源（BillingIsPeak + 是否持有谷价包）。
+		if agg != nil && s.App.BillingIsPeak(nil) && s.App.HasUsableValleyOnly(*c.UserID, now) {
+			notice = "谷价版额度包在高峰时段不可用，本次调用已按量计费（从余额扣除）；请谷时再使用额度包"
+			status = "valley_peak"
+		}
+		// 有批次即将到期时也提醒：这是多批次后新增的信息，
+		// 用户需要知道「哪一份先失效」才不会觉得额度凭空变少
+		if earliest := gs.EarliestExpire(now); earliest != "" && notice == "" {
+			if t, err := time.ParseInLocation("2006-01-02 15:04:05", earliest, now.Location()); err == nil {
+				if d := t.Sub(now); d > 0 && d < 72*time.Hour {
+					notice = "有一份额外额度将在 " + earliest + " 到期"
+				}
+			}
+		}
+	}
+	w.Header().Set("X-Extra-Grant-Status", status)
+	if notice != "" {
+		// 中文提示不能直接放 header（HTTP 头只允许 ASCII）：
+		// 这里做 URL 编码，客户端可按需解码；不解码也不会导致请求失败。
+		w.Header().Set("X-Extra-Grant-Notice", urlEncode(notice))
+	}
+}
+
+// urlEncode 把中文提示编码成可安全放进 HTTP 头的 ASCII 串
+func urlEncode(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte("0123456789ABCDEF"[c>>4])
+		b.WriteByte("0123456789ABCDEF"[c&0x0F])
+	}
+	return b.String()
 }

@@ -3,15 +3,15 @@ kind: cross_cutting
 name: Anthropic 端点计费
 category: cross_cutting
 scope:
-    - 'internal/httpsrv/chat_part3.go'
+    - 'internal/httpsrv/chat.go'
     - 'internal/httpsrv/anthropicfail.go'
     - 'internal/httpsrv/anthropicbill.go'
 source_files:
     - internal/httpsrv/anthropicbill.go
-    - internal/httpsrv/chat_part3.go
+    - internal/httpsrv/chat.go
     - internal/httpsrv/anthropicfail.go
-    - internal/httpsrv/chat_part2.go
-    - internal/app/logging_part3.go
+    - internal/httpsrv/chat.go
+    - internal/app/logging.go
     - internal/app/logging_cost.go
     - internal/app/response.go
     - internal/httpsrv/quota_fail_mark.go
@@ -55,7 +55,7 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 
 ### 为什么必须复用 finishLog 而不是自己调 BillingCharge
 
-`finishLog`（`chat_part2.go`）在调 `BillingCharge` 前做了三件事，任何一件漏掉
+`finishLog`（`chat.go`）在调 `BillingCharge` 前做了三件事，任何一件漏掉
 都会让账目与 chat 端点分叉：
 
 1. `billModel = SourceRequestModelName(res.Source, model)` —— 按**源内真实模型名**
@@ -93,26 +93,26 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 
 ## 关联
 
-- 计费实现与折扣/额度包口径见 `internal/app/logging_part3.go` 的 `BillingCharge`
+- 计费实现与折扣/额度包口径见 `internal/app/logging.go` 的 `BillingCharge`
 - 流式透支限制器见「流式透支掐断与余额下限」
 - 失败错误形状见「上游错误码与对外错误契约」
 > **2026-12-06**：额度扣减入口改为 `consumeTokenPlan`，Anthropic 端点经
 > 同一 `BillingCharge` 路径自动继承「按实际源档位扣包 + 未覆盖部分明确结算」。
 
 ## 复核记录
-- 2026-12-12：核对 `internal/httpsrv/anthropicbill.go`（anthropicBill L17→finishLog）、`anthropicfail.go`（anthropicStream L102、计费 L134）、`chat_part3.go`（anthropicWriteSuccess L12、非流式计费 L34）、`chat_part2.go`（finishLog L164）、`app/response.go`（ExtractUsageTokens L30）、`app/logging_part3.go`（BillingCharge L23）、`billingchannel.go`（PickBillingChannel）等 7 个源文件。两条成功路径必计费、失败不计费、usage 取上游/末帧、计费在响应后、复用 finishLog 不做第二份等断言全部与代码一致；「quota_fail_mark.go 失败路径补记冷却不影响计费」也确认。结论与代码一致，未改动。
+- 2026-12-12：核对 `internal/httpsrv/anthropicbill.go`（anthropicBill L17→finishLog）、`anthropicfail.go`（anthropicStream L102、计费 L134）、`chat.go`（anthropicWriteSuccess L12、非流式计费 L34）、`chat.go`（finishLog L164）、`app/response.go`（ExtractUsageTokens L30）、`app/logging.go`（BillingCharge L23）、`billingchannel.go`（PickBillingChannel）等 7 个源文件。两条成功路径必计费、失败不计费、usage 取上游/末帧、计费在响应后、复用 finishLog 不做第二份等断言全部与代码一致；「quota_fail_mark.go 失败路径补记冷却不影响计费」也确认。结论与代码一致，未改动。
 
 - 2026-12-10 复核：/v1/messages 在选源后新增同一道 dsh 会话头闸门（400 session_id_required）；计费与流式收尾逻辑未变。
 
-- 2026-12-09：response.go 新增首字节时间戳、chat_part2.go 把日志耗时改为端到端；属统计口径修正，不改变计费与 Anthropic 端点换算。
+- 2026-12-09：response.go 新增首字节时间戳、chat.go 把日志耗时改为端到端；属统计口径修正，不改变计费与 Anthropic 端点换算。
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
 
 - 2026-12-07：`internal/app/response.go` 删除零引用 `PipeStream` / `PipeStreamProto`（通用转发助手，已被各协议专用实现取代）；计费口径本身未变。
-- 2026-12-07：`internal/httpsrv/chat_part2.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
+- 2026-12-07：`internal/httpsrv/chat.go` —— 删除零引用符号/订正注释；本卡结论已按代码复核。
 - 2026-12-07：`internal/app/response.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-07：`internal/httpsrv/anthropicfail.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
-- 2026-12-07：`internal/httpsrv/chat_part3.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
+- 2026-12-07：`internal/httpsrv/chat.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-09：同日改的是该端点上游的检测判定（扫描范围，见「内容安全检测与封禁」卡），`moderationCheck` 的调用签名与位置未变，本卡结论不变。
 - 2026-12-07：`internal/app/response.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
 - 2026-12-07：`internal/httpsrv/anthropicfail.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
@@ -132,7 +132,7 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 
 ## 2026-12-09 补充：/v1/messages 补采样校验与输出封顶
 
-`internal/httpsrv/chat_part3.go` 本轮两处改动，**计费口径未变**：
+`internal/httpsrv/chat.go` 本轮两处改动，**计费口径未变**：
 
 - `:124-126` 在 `AnthropicToChat` 之后、发上游之前调
   `app.ValidateSamplingParams(chatBody)`：temperature 0~2、top_p 0~1，
@@ -147,11 +147,11 @@ base_url 指到 `/v1/messages`，同样的模型、同样的上游账号，**一
 
 - 2026-12-13：`anthropicfail.go` 的 `anthropicFail` 与 `anthropicStream` 新增「上游排队」改判（429 + Retry-After + type=upstream_queued）；计费口径未变，失败仍不扣费。
 
-- 2026-12-09：本卡引用的源码有改动，已按代码复核。改动内容：`failover_keys.go` 在账号层补「是否新会话」复查（开关 `account_session_guard`，默认关闭，关闭时行为不变）；`chat_part3.go` 把会话身份计算移到协议转换与选源之前（开关 `messages_bound_priority`）。本卡结论未因此改变。
+- 2026-12-09：本卡引用的源码有改动，已按代码复核。改动内容：`failover_keys.go` 在账号层补「是否新会话」复查（开关 `account_session_guard`，默认关闭，关闭时行为不变）；`chat.go` 把会话身份计算移到协议转换与选源之前（开关 `messages_bound_priority`）。本卡结论未因此改变。
 
-- 2026-12-11：`chat_part2.go` 新增 `ipInfoOf(res)`，`logFailure` / `finishLog` 的 `LogParams` 多带一个 `IPInfo`；Anthropic 路径经同一函数写日志，计费口径未变。（本卡结论已按代码复核）
+- 2026-12-11：`chat.go` 新增 `ipInfoOf(res)`，`logFailure` / `finishLog` 的 `LogParams` 多带一个 `IPInfo`；Anthropic 路径经同一函数写日志，计费口径未变。（本卡结论已按代码复核）
 
-> 2026-12-15：`chat_part2.go` 的 `LogParams.Chars` 改取裁剪前字符数（`qualityMeta.PromptChars`）；Anthropic 路径仍传空 `qualityMeta`，计费口径未变，本卡结论不变。
+> 2026-12-15：`chat.go` 的 `LogParams.Chars` 改取裁剪前字符数（`qualityMeta.PromptChars`）；Anthropic 路径仍传空 `qualityMeta`，计费口径未变，本卡结论不变。
 
 - 2026-12-15：本轮改动仅压缩注释、等待期保活接线（stream_prelude.go）与失败收尾判据调整，未改变本卡结论；已按代码复核。
 - 2026-12-15：本卡所引源文件随「上下文裁剪改自动学习」有改动（请求路径不再按估算提前裁剪；超限时裁一次重试并自动学习容量）。本卡其余结论未变。

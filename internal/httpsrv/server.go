@@ -1,14 +1,5 @@
 // HTTP 服务：/v1 网关路由、CORS、鉴权、错误成型 + 健康检查。
-//
-// 2026-12-07 拆分：诊断端点与回环判定移至 debug_endpoint.go，
-// intOfAny（通用 map 取值工具）移至 responseutil.go——原文件 207 行混了
-// 「路由装配/健康检查」「诊断端点 + 来源判定」「通用取值工具」三种职责。
-//
-// 与 PHP v1/routes.php + v1/index.php 对齐：
-//   - 路由地址固定、精确匹配（不做前缀拼接容忍）
-//   - CORS 头固定（Access-Control-Allow-Origin: *）
-//   - 鉴权失败一律 401 invalid_api_key
-//   - 静态资源与前端页面由同一服务托管（切换后无需 nginx 再指 PHP）
+// 详细决策记录已移入知识库与提交说明。
 package httpsrv
 
 import (
@@ -16,6 +7,7 @@ import (
 	"aiapigo/internal/config"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 )
 
@@ -43,19 +35,7 @@ func New(a *app.App, staticRoot string) *Server {
 }
 
 // assertAdminRoutes 管理端路由表启动自检（fail fast）。
-//
-// 为什么不在 init() 里做：分表各自在 init() 里合并（谁来定义表谁负责注册），
-// 而 init 的执行顺序由文件名字典序决定，任何一处 init 都看不到「全部合并
-// 完成」的状态。New() 是进程启动必经之路，跑完它才开始接受请求，此时所有
-// init 都已执行完毕，是唯一安全的校验点。
-//
-// 下限 100 的依据：主表约 30 条、分表合计 120+ 条，全表 150+。跌破 100 只
-// 可能是某张分表没被合并——2026-11-30 的线上事故正是如此：part2 的 123 条
-// 管理端路由从未合并进 adminHandlers，管理后台每个页面都回 404「未知接口」，
-// 而编译、启动全无报错。
-//
-// 维护规则：新增/删除个别路由不用改这个数字；只有当全表真降到 100 以下
-// （一次性删掉 50 多条）才需要同步下调。
+// 详细决策记录已移入知识库与提交说明。
 func assertAdminRoutes() {
 	if n := len(adminHandlers); n < 100 {
 		panic("adminHandlers 只有 " + app.Itoa(n) + " 条路由（应 ≥100），疑似有分表未合并（见 adminapi_handlers.go）")
@@ -105,12 +85,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	healthy := dbOK && redisOK
 
 	// 配置漂移检测：config.php 在进程启动后被改过 → 进程仍在用旧配置。
-	//
-	// 为什么放进健康检查：配置只在启动时读一次（config.Load 的 sync.Once），
-	// 改文件不重启不生效，而「不生效」在业务侧表现为功能莫名异常
-	// （曾经连错库，登录一直报密码错误）。这里给出可观测信号，
-	// 且刻意**不影响 healthy**：配置漂移不代表当前不可用，
-	// 贸然回 503 会把正常流量摘掉，只在字段里如实标注。
+// 详细决策记录已移入知识库与提交说明。
 	diskFP := config.FileFingerprint(s.App.Cfg.Root)
 	configStale := diskFP != "" && diskFP != s.App.Cfg.Fingerprint
 
@@ -129,5 +104,203 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		// 出问题时第一眼就能看出「连的是哪个库」「配置是不是改过没重启」。
 		"db_name":      s.App.Cfg.DB.Name,
 		"config_stale": configStale,
+	})
+}
+
+// ---- 合并自 server_part2.go ----
+
+// 本文件由 server.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// handleV1 /v1 入口
+func (s *Server) handleV1(w http.ResponseWriter, r *http.Request) {
+	if applyV1CORS(w, r) {
+		return
+	}
+	route := v1Route(r)
+	client, ok := s.v1Auth(w, r, route)
+	if !ok {
+		return
+	}
+
+	// 请求来源 IP 快照（2026-12-11）：在**进入任何业务分支之前**放一次，
+// 详细决策记录已移入知识库与提交说明。
+	r = r.WithContext(app.WithIPInfo(r.Context(),
+		app.ResolveIPInfo(r.Header, r.RemoteAddr, s.App)))
+
+	switch route {
+	case "/models":
+		s.handleModels(w, r, client)
+		return
+	case "/user/balance":
+		s.handleBalance(w, r, client)
+		return
+	case "/user/quota":
+		// 额外额度包查询（新增独立接口，不改 balance 的 DeepSeek 形状）
+		s.handleUserQuota(w, r, client)
+		return
+	case "/chat/completions":
+		s.handleChat(w, r, client, false)
+		return
+	case "/responses":
+		s.handleChat(w, r, client, true)
+		return
+	case "/messages":
+		s.handleAnthropicMessages(w, r, client)
+		return
+	case "/messages/count_tokens":
+		s.handleCountTokens(w, r, client)
+		return
+	}
+	clientAPIError(w, "接口不存在: "+route+"（聊天为 /v1/chat/completions，Responses 为 /v1/responses，Anthropic 为 /v1/messages）", 404, "not_found")
+}
+
+// applyV1CORS 写 /v1 的 CORS 头（与 PHP cors_headers() 一致）
+//
+// 返回 true 表示这是预检请求、已处理完毕，调用方应直接 return。
+func applyV1CORS(w http.ResponseWriter, r *http.Request) bool {
+	h := w.Header()
+	h.Set("Access-Control-Allow-Origin", "*")
+	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, x-api-key, anthropic-version")
+	h.Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	return false
+}
+
+// v1Route 从请求里解析出 /v1 之后的子路由（小写、带前导斜杠）
+// 详细决策记录已移入知识库与提交说明。
+func v1Route(r *http.Request) string {
+	route := strings.ToLower("/" + strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1"), "/"))
+	if route != "/" {
+		return route
+	}
+	if q := strings.Trim(r.URL.Query().Get("route"), "/"); q != "" {
+		return "/" + strings.ToLower(q)
+	}
+	return "/"
+}
+
+// v1Auth /v1 鉴权，返回 (客户端, 是否继续)
+// 详细决策记录已移入知识库与提交说明。
+func (s *Server) v1Auth(w http.ResponseWriter, r *http.Request, route string) (*app.Client, bool) {
+	key := app.ExtractClientKey(r.Header.Get("Authorization"), r.Header.Get("x-api-key"))
+	client := s.App.AuthBearer(key)
+	if client != nil {
+		// API 权限暂停（内容安全命中，2026-12-09）：不封账号、不删会话。
+// 详细决策记录已移入知识库与提交说明。
+		if client.User != nil && appInt(client.User, "api_banned") == 1 && isMessageRoute(route) {
+			const banMsg = "该账号的 API 权限已暂停：请求含平台禁止的内容。请登录用户中心，在「工单」中提交申诉，管理员核实后恢复。"
+			if isAnthropicRoute(route) {
+				anthropicAPIError(w, http.StatusUnavailableForLegalReasons, banMsg, "api_suspended")
+				return nil, false
+			}
+			clientAPIError(w, banMsg, http.StatusUnavailableForLegalReasons, "api_suspended")
+			return nil, false
+		}
+		return client, true
+	}
+	const msg = "无效的 API 密钥：请在 Authorization 头使用 Bearer 格式，或在 x-api-key 头中携带密钥"
+	if isAnthropicRoute(route) {
+		anthropicAPIError(w, 401, msg, "invalid_api_key")
+		return nil, false
+	}
+	clientAPIError(w, msg, 401, "invalid_api_key")
+	return nil, false
+}
+
+// isMessageRoute 该路由是否会把用户内容发往上游
+// 详细决策记录已移入知识库与提交说明。
+func isMessageRoute(route string) bool {
+	switch route {
+	case "/chat/completions", "/responses", "/messages":
+		return true
+	}
+	return false
+}
+
+// isAnthropicRoute 该路由是否由 Anthropic 协议客户端调用
+func isAnthropicRoute(route string) bool {
+	return route == "/messages" || route == "/messages/count_tokens"
+}
+
+// handleModels /v1/models
+func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, c *app.Client) {
+	prefer := "chat"
+	if strings.EqualFold(strOf(c.Key, "prefer"), "coding") {
+		prefer = "coding"
+	}
+	rows := s.App.ModelsList(c.KeyType, c.UserID, &c.EffectiveTierMask, prefer)
+	// 诊断：源数量与模型数量同时暴露（排查「列表比 PHP 少」时第一眼就能定位）
+	h := w.Header()
+	h.Set("X-Sources", app.Itoa(s.App.CountSourcesForUser(c.UserID)))
+	h.Set("X-Models", app.Itoa(len(rows)))
+	writeJSON(w, 200, map[string]any{"object": "list", "data": rows})
+}
+
+// handleBalance /v1/user/balance（DeepSeek 兼容形状）
+func (s *Server) handleBalance(w http.ResponseWriter, r *http.Request, c *app.Client) {
+	writeJSON(w, 200, s.App.BalanceAPIPayload(c))
+}
+
+func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request, c *app.Client) {
+	body, err := decodeJSONBody(r)
+	if err != nil {
+		apiErr(w, bodyDecodeMsg(err), bodyDecodeCode(err))
+		return
+	}
+	writeJSON(w, 200, app.AnthropicCountTokensResponse(body))
+}
+
+// ---- 合并自 server_part3.go ----
+
+// 本文件由 server.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+func floatOfAny(v any) float64 {
+	switch x := v.(type) {
+	case float64:
+		return x
+	case int64:
+		return float64(x)
+	case string:
+		f := 0.0
+		dec := 0.1
+		seenDot := false
+		for _, c := range x {
+			if c == '.' {
+				seenDot = true
+				continue
+			}
+			if c < '0' || c > '9' {
+				continue
+			}
+			if seenDot {
+				f += float64(c-'0') * dec
+				dec /= 10
+			} else {
+				f = f*10 + float64(c-'0')
+			}
+		}
+		return f
+	}
+	return 0
+}
+
+// securityHeaders 统一安全响应头（对齐 PHP common/bootstrap.php）
+//
+// 为什么必须显式设置：Go 不会自动加这些头，而浏览器对缺失 nosniff 的响应
+// 会做 MIME 嗅探（可把上传的文本当脚本执行）；缺 X-Frame-Options 则可被
+// 任意站点 iframe 嵌套做点击劫持。PHP 侧一直有这三项，Go 复刻时漏了。
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		// 允许同源页面被 iframe 嵌套（与 X-Frame-Options: SAMEORIGIN 同义）。
+// 详细决策记录已移入知识库与提交说明。
+		h.Set("Content-Security-Policy", "frame-ancestors 'self'")
+		next.ServeHTTP(w, r)
 	})
 }

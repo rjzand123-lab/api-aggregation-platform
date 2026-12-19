@@ -11,7 +11,7 @@ import (
 // 探测思考形态与档位，以及模型目录（据此回填窗口/输出上限/工具能力）。
 // 必须异步：探测要发若干条真实请求，同步做会让保存等十几秒。
 func (a *App) ScheduleProbeNewSource(sourceID int) {
-	if sourceID <= 0 {
+	if sourceID <= 0 || !a.AutoProbeEnabled() {
 		return
 	}
 	go func() {
@@ -33,6 +33,9 @@ var probeOnce sync.Map
 // 每轮最多探 1 个模型：探测要真打上游，集中探会触发整体限流。
 // 全程只读内存快照与能力缓存，不查库（详见文件头）。
 func (a *App) ProbeMissingSources() int {
+	if !a.AutoProbeEnabled() {
+		return 0
+	}
 	rows := a.probeSourceOrder()
 	for _, row := range rows {
 		sid := intOf(row, "id")
@@ -62,10 +65,28 @@ func (a *App) ProbeMissingSources() int {
 			probeOnce.Delete(sid)
 			continue
 		}
+		ckey := probeCooldownKey("thinking", sid, target)
+		if probeInCooldown(ckey) {
+			probeOnce.Delete(sid)
+			continue
+		}
+		sourceName := strOf(src, "name")
 		if isRelay {
-			a.probeOneRelayModel(src, target)
+			ok := a.probeOneRelayModel(src, target)
+			if ok {
+				probeMarkSuccess(ckey)
+			} else {
+				probeMarkFailure(ckey)
+			}
+			a.RecordProbeLog(ProbeLogEntry{Kind: "relay_effort", SourceID: sid, SourceName: sourceName, Model: target, OK: ok})
 		} else {
-			a.probeThinkWithBackoff(src, target)
+			cap, note := a.probeThinkWithBackoff(src, target)
+			if cap.Known() {
+				probeMarkSuccess(ckey)
+			} else {
+				probeMarkFailure(ckey)
+			}
+			a.RecordProbeLog(ProbeLogEntry{Kind: "thinking", SourceID: sid, SourceName: sourceName, Model: target, OK: cap.Known(), Note: note})
 		}
 		probeOnce.Delete(sid)
 		return 1

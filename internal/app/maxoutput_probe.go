@@ -1,21 +1,5 @@
 // 输出上限的补探调度：探不到就重试，最多 3 次，之后不再打扰上游。
-// 豁免：206 行（200 目标线之上，240 死线之下）。原因：ScheduleMaxOutputProbe / probeMaxOutputOnce / maxOutputFromCapsCache / probeMaxOutputByRequest / maxOutputFromResponse 与 maxOutputProbeState 是同一条「探不到就重试、最多 3 次」的调度状态机，计数状态与判定必须同文件。
-// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
-//
-// 需求（2026-11-27）：「一直探，直到探出来为止……如果超过三次都没有
-// 探测出来，那么就取数值最通用的那一种填进去」。
-//
-// ## 为什么需要单独的计数
-//
-// 现有的思考能力补探（field_probe_auto.go）没有次数上限——它靠「已有结论
-// 就跳过」来收敛。但输出上限不同：**探不到就是探不到**，没有结论可存，
-// 于是每轮调度都会重探一次，永久性地给上游发请求。
-//
-// 实测代价：WorkBuddy 连续约 30 个请求会被 429 拒绝。一个探不出上限的源
-// 如果每轮都探，会把该源打到限流，**反而让正常请求不可用**——这比
-// 上限不准严重得多。
-//
-// 所以这里必须有硬性次数上限，用尽即停，退回通用兜底值。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -43,13 +27,12 @@ func maxOutputProbeKey(sourceID int, model string) string {
 }
 
 // ScheduleMaxOutputProbe 安排一次异步补探（幂等、有次数上限）
-//
-// 调用点在请求路径上，因此必须**立即返回**：探测要发真实上游请求，
-// 让用户请求等它不可接受。
-//
-// 已探到 / 已放弃 / 正在探测中的，直接返回不重复安排。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) ScheduleMaxOutputProbe(sourceID int, model string) {
 	if sourceID <= 0 || model == "" {
+		return
+	}
+	if !a.AutoProbeEnabled() {
 		return
 	}
 	// 未接数据库时无法探测（单测 / 安装向导阶段）。
@@ -91,6 +74,11 @@ func (a *App) ScheduleMaxOutputProbe(sourceID int, model string) {
 
 	go func() {
 		ok := a.probeMaxOutputOnce(sourceID, model)
+		sourceName := ""
+		if src := a.LoadSource(sourceID); src != nil {
+			sourceName = strOf(src, "name")
+		}
+		a.RecordProbeLog(ProbeLogEntry{Kind: "max_output", SourceID: sourceID, SourceName: sourceName, Model: model, OK: ok})
 		maxOutProbeMu.Lock()
 		if cur := maxOutProbeState[key]; cur != nil && ok {
 			cur.Done = true
@@ -142,11 +130,7 @@ func (a *App) maxOutputFromCapsCache(sourceID int, model string) int {
 }
 
 // probeMaxOutputByRequest 用一次极小请求探输出上限
-//
-// 策略：发 max_tokens=1 的最小请求，从**成功响应**里读上游回报的上限字段。
-// 不从错误信息里猜数字——那需要正则匹配各家不同的报错文案，脆弱且容易猜错。
-//
-// 返回 0 表示这次没探到（不是错误，下次再试）。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) probeMaxOutputByRequest(src map[string]any, model string) int {
 	rows, err := a.DB.Query(
 		"SELECT key_value FROM source_keys WHERE source_id = ? AND enabled = 1 LIMIT 1",
@@ -176,12 +160,7 @@ func (a *App) probeMaxOutputByRequest(src map[string]any, model string) int {
 }
 
 // maxOutputFromResponse 从上游成功响应里提取声明的输出上限
-//
-// 各家字段名不同（max_output_tokens / maxOutputTokens / max_tokens），
-// 统一按「最长匹配」取：只认响应顶层或 usage 同级出现的声明字段，
-// 不去猜正文里的数字（那会把模型回答里的数字当成上限）。
-//
-// 返回 0 = 响应里没有声明（这是常态，很多网关不回这个字段）。
+// 详细决策记录已移入知识库与提交说明。
 func maxOutputFromResponse(raw string) int {
 	if raw == "" {
 		return 0

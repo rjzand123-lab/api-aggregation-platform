@@ -1,23 +1,10 @@
 // 模块 C：协议与工具调用结构校验（只读，绝不修改请求）
-//
-// 对应 PHP common/protocol-validate.php + common/protocol-validate-rules.php。
-//
-// 为什么需要：网关原本只判「messages 是否为空」，对结构几乎原样透传。
-// 结构非法的请求（tool_calls 与 tool 结果配对断裂、tool_calls.id 重复）
-// 会让上游 400 或产生语义错乱，但日志里只留下「上游 400」，无法归因到具体消息。
-//
-// 默认行为（protocol_validate=0）：全部规则**只记录**
-//
-//	→ 违规项写进 request_logs.protocol_findings（逗号分隔规则名），请求照常发出。
-//
-// 开关置 1：仅 tool_call_orphan（tool 结果的 tool_call_id 找不到对应 tool_calls）
-//
-//	升级为 400 拦截——这种结构必然被上游拒或导致上下文错乱，且客户端能自己修。
-//
-// 性能：一次 O(n) 遍历，纯内存，不查库。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -44,11 +31,7 @@ var protocolKnownBlockTypes = map[string]bool{
 }
 
 // ProtocolValidate 校验一份（已归一为 chat 形状的）请求体
-//
-// original 为归一前的原始请求体（用于「system 丢失 / 角色顺序」对比）；
-// nil 表示本就是 chat 协议、无可对比的对象。
-//
-// 返回违规规则名（去重、按发现顺序）。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) ProtocolValidate(body, original map[string]any) []string {
 	// 两个开关都关：整段校验跳过（零开销）
 	if !a.QualityLogEnabled() && a.QualitySwitch("protocol_validate") == "0" {
@@ -182,4 +165,193 @@ func filterNonSystem(seq []string) []string {
 		}
 	}
 	return out
+}
+
+// ---- 合并自 protocol_validate_part2.go ----
+
+// 本文件由 protocol_validate.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+func stringSliceEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// protocolEachMessageRules 逐条消息结构规则：assistant 结构、tool_calls.id、arguments、多模态块
+func protocolEachMessageRules(msgs []any) []string {
+	found := map[string]bool{}
+	var order []string
+	add := func(rule string) {
+		if !found[rule] {
+			found[rule] = true
+			order = append(order, rule)
+		}
+	}
+
+	seenIDs := map[string]bool{}
+	for _, item := range msgs {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		role := strOf(m, "role")
+		tc, hasTC := m["tool_calls"].([]any)
+		content := m["content"]
+
+		// assistant 结构：带 tool_calls 时 content 可为 null；不带时应有内容
+		if role == "assistant" && (!hasTC || len(tc) == 0) && (content == nil || content == "") {
+			add(RuleAssistantEmpty)
+		}
+		if hasTC {
+			for _, r := range protocolToolCallsRules(tc, seenIDs) {
+				add(r)
+			}
+		}
+		// 多模态内容块：只识别已知块类型，未知块记录
+		if parts, ok := content.([]any); ok {
+			for _, part := range parts {
+				pm, ok := part.(map[string]any)
+				if !ok {
+					continue
+				}
+				if !protocolKnownBlockTypes[strOf(pm, "type")] {
+					add(RuleMediaBlockUnknown)
+				}
+			}
+		}
+	}
+	return order
+}
+
+// protocolToolCallsRules 单个 assistant 的 tool_calls 规则
+//
+// id 非空且唯一、arguments 是合法 JSON 且非空。
+// seenIDs 跨消息累计（检测全局重复）。
+func protocolToolCallsRules(tc []any, seenIDs map[string]bool) []string {
+	found := map[string]bool{}
+	var order []string
+	add := func(rule string) {
+		if !found[rule] {
+			found[rule] = true
+			order = append(order, rule)
+		}
+	}
+
+	for _, item := range tc {
+		call, ok := item.(map[string]any)
+		if !ok {
+			add(RuleToolCallIDMissing)
+			continue
+		}
+		id := strings.TrimSpace(strOf(call, "id"))
+		if id == "" {
+			add(RuleToolCallIDMissing)
+		} else if seenIDs[id] {
+			add(RuleToolCallIDDup)
+		} else {
+			seenIDs[id] = true
+		}
+
+		var args any
+		if fn, ok := call["function"].(map[string]any); ok {
+			args = fn["arguments"]
+		}
+		switch v := args.(type) {
+		case nil:
+			add(RuleToolArgsEmpty)
+		case string:
+			if v == "" {
+				add(RuleToolArgsEmpty)
+			} else {
+				// arguments 必须是合法 JSON（上游普遍按字符串解析后再校验 schema）
+				var decoded any
+				if json.Unmarshal([]byte(v), &decoded) != nil {
+					add(RuleToolArgsInvalid)
+				}
+			}
+		}
+	}
+	return order
+}
+
+// protocolToolPairingOrphan 检测 tool_call_id 配对断裂
+//
+// 每条 role=tool 的 tool_call_id 必须出现在此前某条 assistant 的 tool_calls 中。
+// 这是唯一可能升级为「拦截」的规则。
+func protocolToolPairingOrphan(msgs []any) bool {
+	declared := map[string]bool{}
+	for _, item := range msgs {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		role := strOf(m, "role")
+		if role == "assistant" {
+			if tcs, ok := m["tool_calls"].([]any); ok {
+				for _, c := range tcs {
+					if call, ok := c.(map[string]any); ok {
+						if id := strings.TrimSpace(strOf(call, "id")); id != "" {
+							declared[id] = true
+						}
+					}
+				}
+			}
+			continue
+		}
+		if role != "tool" {
+			continue
+		}
+		tid := strings.TrimSpace(strOf(m, "tool_call_id"))
+		if tid == "" || !declared[tid] {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- 合并自 protocol_validate_part3.go ----
+
+// 本文件由 protocol_validate.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// protocolToolOrphanDetail 指出第一条对不上的 tool 消息，供拦截文案定位
+//
+// 不给完整内容，避免回显用户数据。
+func protocolToolOrphanDetail(msgs []any) string {
+	declared := map[string]bool{}
+	for i, item := range msgs {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		role := strOf(m, "role")
+		if role == "assistant" {
+			if tcs, ok := m["tool_calls"].([]any); ok {
+				for _, c := range tcs {
+					if call, ok := c.(map[string]any); ok {
+						if id := strings.TrimSpace(strOf(call, "id")); id != "" {
+							declared[id] = true
+						}
+					}
+				}
+			}
+			continue
+		}
+		if role != "tool" {
+			continue
+		}
+		tid := strings.TrimSpace(strOf(m, "tool_call_id"))
+		if tid == "" {
+			return fmt.Sprintf("第 %d 条 tool 消息缺少 tool_call_id", i+1)
+		}
+		if !declared[tid] {
+			return fmt.Sprintf("第 %d 条 tool 消息的 tool_call_id 在其之前没有对应的 tool_calls", i+1)
+		}
+	}
+	return "工具调用配对不完整"
 }

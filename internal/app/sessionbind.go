@@ -1,32 +1,10 @@
 // 反代渠道的「会话粘性」与「密钥独占」。
-//
-// 解决两个真实的风控与配额问题（2026-11-23 需求）：
-//
-//  ① 会话粘性（session affinity）
-//     现状：trySourceKeys 每轮都**随机打乱**密钥顺序，且失败立刻换下一把。
-//     后果：同一段对话的第 1 轮打到账号 A、第 2 轮打到账号 B —— 从上游看是
-//     「同一台设备、短时间内多个账号交替活跃」，这是非常典型的风控特征
-//     （官方本来就不允许第三方反代，这种行为等于主动暴露）。
-//     做法：把「会话指纹 → 密钥 id」绑定在 Redis 里（带 TTL），同一会话
-//     后续请求优先（或只）用同一把密钥。
-//
-//  ② 密钥独占（key exclusivity）
-//     现状：并发请求会同时选中同一把密钥，把该账号的每日额度快速打满。
-//     做法：请求真正发往上游前「租用」该密钥（Redis SetNX + TTL），
-//     租约期间其它请求直接越过它，改选其它还有余量的密钥。
-//
-// 两者都是**开关**，默认关闭；反代渠道（尤其 WorkBuddy 这类每日额度渠道）
-// 可在渠道配置里单独打开，两者可同时生效。
-//
-// 为什么默认关闭：普通 OpenAI 兼容源没有账号维度（一把 key 就是一条通道），
-// 打开独占会让并发能力直接退化成「一把 key 同时只能跑一个请求」。
-//
-// 关联：internal/app/failover.go（消费方）、
-//
-//	internal/httpsrv/chat.go（会话指纹来源）
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
+	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -50,12 +28,7 @@ const (
 
 const (
 	// sessionBindTTL 会话绑定有效期（秒）
-	//
-	// 30 分钟：覆盖一次正常对话的间隔。太短会在用户思考/走开时失效
-	// （然后切到另一个账号，风控特征又出现）。
-	//
-	// 「用户换新对话时还在用旧账号」不再靠缩短 TTL 解决——那会误伤长对话。
-	// 现在靠绑定值里的消息数快照判定（见 sessionBindState），TTL 保持较长。
+// 详细决策记录已移入知识库与提交说明。
 	sessionBindTTL = 1800
 	// keyLeaseTTL 密钥租约有效期（秒）
 	//
@@ -99,3 +72,169 @@ func (a *App) featureFlag(src map[string]any, column, settingKey string) bool {
 }
 
 // ---------------------------------------------------------------- 会话绑定
+
+// ---- 合并自 sessionbind_part2.go ----
+
+// 本文件由 sessionbind.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// sessionBindState 会话绑定的存储值。
+// 详细决策记录已移入知识库与提交说明。
+type sessionBindState struct {
+	// KeyID 绑定的上游密钥 id
+	KeyID int `json:"k"`
+	// MsgCount 上次该会话的 messages 条数（用于识别「换了新对话」）
+	MsgCount int `json:"m"`
+}
+
+// parseSessionBindState 解析绑定值；兼容旧格式（纯数字 = 只有 keyID）
+//
+// 兼容旧值很重要：升级瞬间 Redis 里可能还是纯 "472"，若解析失败会被当成
+// 未绑定 → 所有进行中的对话集体换账号，反而制造风控特征。
+func parseSessionBindState(raw string) sessionBindState {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return sessionBindState{}
+	}
+	// 旧格式：纯整数
+	if n := atoiSafe(raw); n > 0 {
+		return sessionBindState{KeyID: n}
+	}
+	var st sessionBindState
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		return sessionBindState{}
+	}
+	return st
+}
+
+// countMsgList 数 messages 数组的条数（会话区分用；非数组/缺失返回 0）
+func countMsgList(v any) int {
+	list, ok := v.([]any)
+	if !ok {
+		return 0
+	}
+	return len(list)
+}
+
+// sessionBindKey 会话绑定键（客户端密钥 id + 源 id + 会话指纹）
+// 详细决策记录已移入知识库与提交说明。
+func sessionBindKey(clientKeyID, sourceID int, fingerprint string) string {
+	return "sess:" + Itoa(clientKeyID) + ":" + Itoa(sourceID) + ":" + fingerprint
+}
+
+// SessionBindGet 查该会话在**该源**上已绑定的密钥 id（0 = 未绑定或已判定为新对话）
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) SessionBindGet(clientKeyID, sourceID int, fingerprint string, msgCount int) int {
+	if fingerprint == "" {
+		return 0
+	}
+	// 未接 Redis 时无绑定（单测 / 安装向导阶段）。
+	// 2026-11-30 修复：改造前直接解引用 nil Pool 会 panic。
+	if a.Redis == nil {
+		return 0
+	}
+	raw, err := a.Redis.Get(sessionBindKey(clientKeyID, sourceID, fingerprint))
+	if err != nil {
+		return 0
+	}
+	st := parseSessionBindState(raw)
+	if st.KeyID <= 0 {
+		return 0
+	}
+	// 消息数回退 → 新对话，不继承旧账号
+	if msgCount > 0 && st.MsgCount > 0 && msgCount < st.MsgCount {
+		return 0
+	}
+	return st.KeyID
+}
+
+// SessionBindSet 把会话在该源上绑定到某密钥（续期 TTL，同时记录本次消息数）
+func (a *App) SessionBindSet(clientKeyID, sourceID int, fingerprint string, keyID int, msgCount int) {
+	if fingerprint == "" || keyID <= 0 || a.Redis == nil {
+		return
+	}
+	b, err := json.Marshal(sessionBindState{KeyID: keyID, MsgCount: msgCount})
+	if err != nil {
+		return
+	}
+	a.Redis.SetEX(sessionBindKey(clientKeyID, sourceID, fingerprint), sessionBindTTL, string(b))
+}
+
+// ---------------------------------------------------------------- 密钥租约
+
+// keyLeaseKey 密钥租约键
+func keyLeaseKey(keyID int) string { return "klease:" + Itoa(keyID) }
+
+// KeyLeaseAcquire 尝试租用某密钥；成功返回 true
+//
+// 用 SetNX（不存在才写入）：并发请求里只有一个能拿到，其它直接 false → 跳过。
+// 这正是「某密钥正在被使用，其它请求暂时不用它」的实现。
+func (a *App) KeyLeaseAcquire(keyID int) bool {
+	if keyID <= 0 {
+		return false
+	}
+	ok, err := a.Redis.SetNXEx(keyLeaseKey(keyID), "1", keyLeaseTTL)
+	if err != nil {
+		// Redis 不可用时**放行**而不是拒绝：独占是优化项，
+		// 不能因为缓存故障让所有请求都选不到密钥（那会变成全站 429）。
+		return true
+	}
+	return ok
+}
+
+// KeyLeaseRelease 释放租约（请求结束必须调用，失败也不影响正确性——TTL 兜底）
+func (a *App) KeyLeaseRelease(keyID int) {
+	if keyID <= 0 {
+		return
+	}
+	a.Redis.Del(keyLeaseKey(keyID))
+}
+
+// KeyLeaseActive 该密钥当前是否被占用
+func (a *App) KeyLeaseActive(keyID int) bool {
+	if keyID <= 0 {
+		return false
+	}
+	ttl, err := a.Redis.TTL(keyLeaseKey(keyID))
+	if err != nil {
+		return false
+	}
+	return ttl != -2
+}
+
+// ---- 合并自 sessionbind_part3.go ----
+
+// 本文件由 sessionbind.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// KeyLeaseRenewLoop 持有期间定期续期，直到 stop 关闭
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) KeyLeaseRenewLoop(keyID int, stop <-chan struct{}) {
+	if keyID <= 0 {
+		return
+	}
+	t := time.NewTicker(keyLeaseRenewEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			a.Redis.SetEX(keyLeaseKey(keyID), keyLeaseTTL, "1")
+		}
+	}
+}
+
+// ---------------------------------------------------------------- 密钥排序
+
+// orderKeysBySession 按会话绑定重排密钥列表
+// 详细决策记录已移入知识库与提交说明。
+func orderKeysBySession(keys []map[string]any, boundKeyID int) []map[string]any {
+	if boundKeyID <= 0 || len(keys) <= 1 {
+		return keys
+	}
+	for _, k := range keys {
+		if intOf(k, "id") == boundKeyID {
+			return []map[string]any{k}
+		}
+	}
+	return nil // 绑定的密钥已不在候选里：交给调用方重新挑并重绑
+}

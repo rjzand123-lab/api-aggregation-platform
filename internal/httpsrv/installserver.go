@@ -1,24 +1,16 @@
 // 安装向导模式的 HTTP 服务：进程「未安装」时唯一的入口。
-//
-// 与正常模式的区别：**不初始化 App**（没有配置文件、可能也没有库）。
-// 只挂载安装向导的 3 个接口 + 安装页面 + 少量静态资源，
-// 其余路径一律返回「请先完成安装」，避免暴露半成品服务。
-//
-// 为什么安装向导只有这一份实现：cmd/aiapigo/main.go 按 install.Detect 的结论
-// 二选一启动——未安装只启动本服务，已安装只启动正式模式的 Server，两者互斥。
-// 所以正式模式的 /install 永远无事可做，只 302 回首页（见 (*Server).handleInstall）。
-// 历史上这里曾有两份逐字重复的向导实现（*Server 版在 install.go + install_part2.go），
-// 已因三处行为分叉（已安装分支、status 字段、完成日志）合并到本实现并删除。
+// 详细决策记录已移入知识库与提交说明。
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
+	"aiapigo/internal/install"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"aiapigo/internal/install"
+	"sync"
 )
 
 // InstallServer 未安装时使用的极简服务
@@ -55,11 +47,7 @@ func (s *InstallServer) Handler() http.Handler {
 }
 
 // handleInstall 正式模式下的 /install 入口：一律 302 回首页。
-//
-// 正式模式的 Server 只会在「已安装」状态下启动（安装锁或配置文件任一存在，
-// 详见 cmd/aiapigo/main.go 的 install.Detect 分支），此时向导没有任何可做的事：
-// 真要重装必须重启成安装模式（进程的 App 单例与配置都只初始化一次）。
-// 向导的实现只在 InstallServer 里，这里刻意不留第二份。
+// 详细决策记录已移入知识库与提交说明。
 func (s *Server) handleInstall(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusFound)
 }
@@ -125,4 +113,171 @@ func (s *InstallServer) servePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(b)
+}
+
+// ---- 合并自 installserver_part2.go ----
+
+// 安装向导的写路径：run（建库 → 建表 → 管理员 → 配置 → 锁）与请求体参数解析。
+//
+// 本文件由 installserver.go 按职责拆分而来（合并在原 200 行硬上限之上）。
+
+// installFail 安装失败响应：对外只给固定文案，原文进日志（2026-12-07 审查修复）
+// 详细决策记录已移入知识库与提交说明。
+func installFail(w http.ResponseWriter, stage, msg string, err error) {
+	log.Printf("[install] %s失败: %v", stage, err)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": false, "error": msg, "stage": stage,
+	})
+}
+
+// installRunMu 串行化 run：安装是「建库 + 建表 + 建管理员 + 写配置 + 写锁」的复合写，
+// 详细决策记录已移入知识库与提交说明。
+var installRunMu sync.Mutex
+
+// run 执行安装
+func (s *InstallServer) run(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "只支持 POST"})
+		return
+	}
+	installRunMu.Lock()
+	defer installRunMu.Unlock()
+
+	// 安装锁是最后一道防线：已安装就拒绝，防止覆盖配置。
+	// 必须在拿锁之后检测：并发请求里排在后面的那个，此刻锁文件已被写好了。
+	if st := install.Detect(s.root); st.Installed {
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"ok": false, "error": "已安装。如需重装，请先删除 install/.installed",
+		})
+		return
+	}
+	body, err := decodeJSONBody(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求体必须是合法 JSON"})
+		return
+	}
+	p := installParamsFromBody(body)
+	// Normalize 的报错是我们自己写的参数校验文案（"数据库名不能为空" 这类），
+	// 不含驱动细节，可以原样回显——安装页需要它告诉用户改哪一项。
+	if err := p.Normalize(); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+
+	// 1) 建库（临时连接：目标库可能还不存在）。已存在则不报错，返回 created=false。
+	created, err := install.CreateDatabase(p)
+	if err != nil {
+		installFail(w, "建库", "数据库连接或建库失败：请检查数据库地址、账号、密码与 CREATE 权限后重试", err)
+		return
+	}
+
+	// 2) 建表 + 管理员（幂等：只补缺失的表与缺失的管理员）
+	res, err := install.RunWithParams(s.root, p, install.Options{
+		Root:          s.root,
+		AdminUser:     strOf(body, "admin_user"),
+		AdminPassword: strOf(body, "admin_pass"),
+	})
+	if err != nil {
+		installFail(w, "建表", "初始化数据库表结构失败：请检查数据库账号权限后重试", err)
+		return
+	}
+
+	// 3) 生成正式配置
+	cfgPath, err := install.WriteConfig(s.root, p,
+		app.OrDefault(strOf(body, "timezone"), "Asia/Shanghai"), "1.2.0")
+	if err != nil {
+		installFail(w, "写配置", "写入配置文件失败：请确认站点目录对运行用户（www）可写后重试", err)
+		return
+	}
+
+	// 4) 写安装锁（最后一步：前面失败都不写锁，可重试）
+	if err := install.WriteLock(s.root, "1.2.0"); err != nil {
+		installFail(w, "写安装锁", "写入安装锁失败：请确认站点目录对运行用户（www）可写后重试", err)
+		return
+	}
+	// 管理员初始密码**不进响应体**（2026-12-09 审查 4.3）。
+// 详细决策记录已移入知识库与提交说明。
+	pwFile := ""
+	if res.AdminCreated {
+		path, werr := install.WriteInitialPasswordFile(s.root, res.AdminPassword)
+		if werr != nil {
+			log.Printf("[install] 管理员已创建，但初始密码写入文件失败：%v", werr)
+		} else {
+			// 响应里只给**相对站点根**的路径，不回绝对路径：
+			// 该接口匿名可达，绝对路径会泄露服务器目录结构。
+			log.Printf("[install] 管理员初始密码已写入 %s（0600）", path)
+			pwFile = "install/.admin_initial_password"
+		}
+	}
+	log.Printf("安装完成：库 %s，新建表 %d，管理员 %s", p.Name, len(res.TablesCreated), res.AdminUser)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true,
+		"data": map[string]any{
+			"database_created": created,
+			"tables_created":   len(res.TablesCreated),
+			"tables_existed":   len(res.TablesExisted),
+			"admin_created":    res.AdminCreated,
+			"admin_user":       res.AdminUser,
+			// 初始密码只落 0600 文件，这里只给路径；写失败时为空，前端按提示处理。
+			"admin_password_file": pwFile,
+			"config_path":         cfgPath,
+			"login_url":           s.AdminLoginURL(),
+		},
+	})
+}
+
+// installParamsFromBody 从请求体提取数据库参数（缺省项用 DefaultDBParams 兜底）
+func installParamsFromBody(body map[string]any) install.DBParams {
+	d := install.DefaultDBParams()
+	return install.DBParams{
+		Host:        app.OrDefault(strOf(body, "host"), d.Host),
+		Port:        intOr(body, "port", d.Port),
+		Name:        strOf(body, "name"),
+		User:        strOf(body, "user"),
+		Pass:        strOf(body, "pass"),
+		RedisHost:   app.OrDefault(strOf(body, "redis_host"), d.RedisHost),
+		RedisPort:   intOr(body, "redis_port", d.RedisPort),
+		RedisPrefix: app.OrDefault(strOf(body, "redis_prefix"), d.RedisPrefix),
+	}
+}
+
+// intOr 取整数，缺失或非正时用默认值（JSON 数字落地是 float64，字符串来自手填表单）
+func intOr(m map[string]any, k string, def int) int {
+	v, ok := m[k]
+	if !ok || v == nil {
+		return def
+	}
+	switch x := v.(type) {
+	case float64:
+		if int(x) > 0 {
+			return int(x)
+		}
+	case int:
+		if x > 0 {
+			return x
+		}
+	case int64:
+		if int(x) > 0 {
+			return int(x)
+		}
+	case string:
+		if n := atoiSafe(x); n > 0 {
+			return n
+		}
+	}
+	return def
+}
+
+// atoiSafe 宽松解析整数（非数字返回 0）
+func atoiSafe(s string) int {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return 0
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
 }

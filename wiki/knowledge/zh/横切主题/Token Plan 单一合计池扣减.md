@@ -19,7 +19,7 @@ source_files:
     - internal/app/usergrant/store_consume_parts_single.go
     - internal/app/usergrant/store_consume_parts_alloc.go
     - internal/app/usergrant/store_consume_parts_order.go
-    - internal/app/usergrant/store_part2.go
+    - internal/app/usergrant/store.go
     - internal/app/usergrant/part_usage.go
     - internal/app/partexhaust_policy.go
     - internal/app/partexhaust_count.go
@@ -215,7 +215,7 @@ token 个数口径 0.50%、金额加权 24.02%，**差 48 倍，少收 97.9% 应
 
 所以本卡下面这些机制**不是死代码，是给存量包用的**：
 
-- `mirrorLimit`（`internal/app/usergrant/store_part2.go:63`）：分项包落库时
+- `mirrorLimit`（`internal/app/usergrant/store.go:229`）：分项包落库时
   `token_limit` 写三项之和作为镜像。单列 TokenLimit 有 20+ 处只读调用点
   （展示、封顶、门禁），留 0 会被旧口径当成「不限量」而白送。
 - 0 分项按「无额度」而非「不限量」：一次漏写就是无限免费输出。
@@ -256,7 +256,7 @@ token 个数口径 0.50%、金额加权 24.02%，**差 48 倍，少收 97.9% 应
 - 2026-12-11：复核 `billing_tokens.go`——本卡结论仍成立（本回合改动：共享号优先 / 额度包参数可配）；参数类数值现为后台可配的出厂默认值，运行时以 `PlanParams` 快照为准。
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
-- 2026-12-07（看板双口径 + 残留清理）：管理端「今日各用户用量」恢复两个数——\`tok\`（prompt+completion，用户实际发了多少）与 \`billed\`（乘跨模型倍率后额度实扣多少）。全部调锚模型时两者相等（线上当前 100% deepseek-flash，实测 uid=3/22 完全一致）；调贵模型时 billed > tok。billed 读 \`usage_daily_model\` 逐模型取倍率（\`dashBilledByUser\`，internal/httpsrv/admindashboard_part2.go），因为 \`usage_daily\` 没有模型维度、还原不了倍率。同时清理了描述旧「缓存/10」口径的过时注释。
+- 2026-12-07（看板双口径 + 残留清理）：管理端「今日各用户用量」恢复两个数——\`tok\`（prompt+completion，用户实际发了多少）与 \`billed\`（乘跨模型倍率后额度实扣多少）。全部调锚模型时两者相等（线上当前 100% deepseek-flash，实测 uid=3/22 完全一致）；调贵模型时 billed > tok。billed 读 \`usage_daily_model\` 逐模型取倍率（\`dashBilledByUser\`，internal/httpsrv/admindashboard.go），因为 \`usage_daily\` 没有模型维度、还原不了倍率。同时清理了描述旧「缓存/10」口径的过时注释。
 - 2026-12-07（定稿）：**取消缓存 1/10 折扣**。`tokenPlanCacheDivisor` 10→1、`planBillPerRaw()` 0.163→1、前端 `CACHE_DIV` 10→1；存量数据由 `migrate_tokenunit.go` 换算。本卡「现在怎么跑」「token_limit 标定」「两个量纲」三节按新口径重写。
 - 2026-12-07：`internal/app/billing_tokens.go`（新增）/`billing_unit.go`/`planmultiplier_parts.go` —— 用量拆分与计费 token 合成收敛为 `SplitUsage`+`PlanTokens` 唯一实现（审查 #1），锚模型口径逐 token 不变（sweep 测试钉住）；本卡结论已按代码复核。
 - 2026-12-11（倍率上调）：四档 R 由 0.24444444/0.37555556/0.56888889/0.80 上调为 0.400/0.410/0.466/0.477；本卡数值已按新 R 重算。

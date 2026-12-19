@@ -6,14 +6,17 @@
 package install
 
 import (
+	"aiapigo/internal/config"
+	"aiapigo/internal/mydb"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
-	"aiapigo/internal/mydb"
+	"time"
 )
 
 // DBParams 安装向导收集的数据库参数
@@ -156,4 +159,67 @@ func EnsureEncKey(root string) error {
 		return fmt.Errorf("写入加密密钥失败：%w", err)
 	}
 	return nil
+}
+
+// ---- 合并自 dbparams_part2.go ----
+
+// 本文件由 dbparams.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// WriteConfig 生成正式配置文件 common/config.json。
+// 详细决策记录已移入知识库与提交说明。
+func WriteConfig(root string, p DBParams, timezone, version string) (string, error) {
+	dir := filepath.Join(root, "common")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("创建 common 目录失败：%w", err)
+	}
+	path := filepath.Join(dir, "config.json")
+
+	// 备份已有配置（JSON 与旧 PHP 载体都备份，防止升级时丢配置）
+	for _, old := range []string{path, filepath.Join(dir, "config.php")} {
+		if _, err := os.Stat(old); err != nil {
+			continue
+		}
+		bak := old + ".bak-" + timeStamp()
+		if b, rerr := os.ReadFile(old); rerr == nil {
+			if werr := os.WriteFile(bak, b, 0o600); werr != nil {
+				return "", fmt.Errorf("备份原配置失败：%w", werr)
+			}
+		}
+	}
+
+	if timezone == "" {
+		timezone = "Asia/Shanghai"
+	}
+	if version == "" {
+		version = "1.2.0"
+	}
+
+	cfg := &config.Config{
+		DB: config.DBConfig{
+			Host: p.Host, Port: p.Port, Name: p.Name,
+			User: p.User, Pass: p.Pass, Charset: "utf8mb4",
+		},
+		Redis: config.RedisConfig{
+			Host: p.RedisHost, Port: p.RedisPort, Prefix: p.RedisPrefix,
+		},
+		Limits:   config.LimitsConfig{SourceMinute: 60},
+		Proxy:    config.ProxyConfig{Type: "http"},
+		Timezone: timezone,
+		Version:  version,
+	}
+	data, err := config.MarshalJSONConfig(cfg)
+	if err != nil {
+		return "", fmt.Errorf("生成配置内容失败：%w", err)
+	}
+
+	// 权限 600：含数据库密码
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return "", fmt.Errorf("写入配置文件失败：%w", err)
+	}
+	return path, nil
+}
+
+// timeStamp 生成备份用时间戳
+func timeStamp() string {
+	return strconv.FormatInt(time.Now().Unix(), 10)
 }

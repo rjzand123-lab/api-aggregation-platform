@@ -6,14 +6,11 @@ package app
 
 import (
 	"strings"
+	"time"
 )
 
 // finishRoundNoTried 本轮没有任何密钥真正发出请求（全部在冷却中）的收尾
-//
-// 返回 (是否已产出终态结果)。
-//   - true  → 调用方应直接 return nil（额度耗尽/积分用完等不可等待的终态）
-//   - false → 本轮可等待，调用方应在预算内挂起后重来一轮
-//     （见 failover_part4.go 的 suspendNoKeyRound）
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) finishRoundNoTried(src map[string]any, keys []map[string]any, clientModel string,
 	st keySkipState, passFail *AttemptResult, lastFail **AttemptResult) bool {
 
@@ -23,17 +20,7 @@ func (a *App) finishRoundNoTried(src map[string]any, keys []map[string]any, clie
 	passFail.RetryAfter = a.noKeyRetryAfter(keys, st)
 
 	// 全部 key 都不可用时的终态判定。
-	//
-	// 2026-12-01 调整：**限流冷却不再直接 429**，改为在预算内挂起等待
-	// （见 failover_part4.go 的 suspendNoKeyRound）。原因是生产实测
-	// （request_logs 76606–76610）「一个账号被上游限流 60 秒 → 整个会话
-	// 连续 5 个并发请求全部立即失败」，而源内另外 10 个账号完全健康。
-	//
-	// 仍然立即终态的两种情形：
-	//   · 额度耗尽 / 积分用完：当天不会恢复，等也没用（allNoCreditOrQuota）
-	//   · 只有独占占用：等 2 秒即可，由 suspendNoKeyRound 快速重试
-	//
-	// 这里只负责把「不可等待」的终态判掉，可等待的交给调用方。
+// 详细决策记录已移入知识库与提交说明。
 
 	if a.allNoCreditOrQuota(src, clientModel, st, passFail, lastFail) {
 		return true
@@ -186,4 +173,79 @@ func failWhere(src, body map[string]any) string {
 		where += "模型 " + m + "："
 	}
 	return where
+}
+
+// ---- 合并自 failover_round_part2.go ----
+
+// 本文件由 failover_round.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// allNoCreditOrQuota 处理「积分全用完」与「额度全耗尽」两个不可等待的终态
+//
+// 两者都不是限流：等下去不会恢复，所以必须给出「明天再来 / 联系管理员」
+// 这类准确文案，而不是笼统的「稍后重试」。
+func (a *App) allNoCreditOrQuota(src map[string]any, clientModel string, st keySkipState,
+	passFail *AttemptResult, lastFail **AttemptResult) bool {
+
+	// 全部积分用完：不是限流，等也不会恢复。
+// 详细决策记录已移入知识库与提交说明。
+	allNoCredit := st.candTotal > 0 && st.skipNoCredit >= st.candTotal
+	allQuota := st.candTotal > 0 && st.quotaHits >= st.candTotal
+	if allNoCredit && st.skipCooling == 0 && st.skipDegraded == 0 {
+		passFail.Error = "该渠道账号积分已全部用完，暂不请求（签到或充值拿到积分后自动恢复）"
+		passFail.ClientMessage = modelTxtFor(clientModel) +
+			"服务暂时不可用，请稍后重试或联系管理员"
+		*lastFail = passFail
+		return true
+	}
+	// 全部额度耗尽：等到刷新时刻才恢复，可能是几小时，不能报「稍后重试」误导
+	if allQuota && st.skipCooling == 0 && st.skipDegraded == 0 {
+		passFail.HTTP = 429
+		passFail.QuotaExhausted = true
+		passFail.Error = "源内账号今日额度均已用完，等待上游额度刷新（源「" +
+			strOf(src, "name") + "」#" + Itoa(intOf(src, "id")) + "，刷新整点 " +
+			Itoa(QuotaResetHour(src)) + ":00）"
+		passFail.ClientMessage = modelTxtFor(clientModel) +
+			"今日额度已用完，请稍后重试或明天再来"
+		*lastFail = passFail
+		return true
+	}
+	return false
+}
+
+// lastTriedKey 找出「最后真正尝试的那把 key」的展示串
+//
+// 必须是「最后真正尝试的那把 key」，不能取 keys[0]：
+// 密钥是随机起始顺序试的，取列表第一个会报错报成一把
+// 根本没被尝试的 key，排查时直接找错对象。
+func lastTriedKey(keys []map[string]any, passFail *AttemptResult) (string, string) {
+	who := "未知"
+	note := ""
+	last := passFail.LastKey
+	if last == nil {
+		for _, k := range keys {
+			if intOf(k, "id") > 0 {
+				last = k
+				break
+			}
+		}
+	}
+	if last != nil {
+		who = "key#" + Itoa(intOf(last, "id"))
+		note = strings.TrimSpace(strOf(last, "note"))
+	}
+	return who, note
+}
+
+// shouldRetryRound 判定本轮失败后是否应挂起重试（2026-11-23 按需求放宽）
+// 详细决策记录已移入知识库与提交说明。
+func shouldRetryRound(tried int, roundCodes []int, retryDeadline time.Time) bool {
+	if tried <= 0 || retryDeadline.IsZero() {
+		return false
+	}
+	for _, code := range roundCodes {
+		if isClientFaultCode(code) {
+			return false
+		}
+	}
+	return true
 }

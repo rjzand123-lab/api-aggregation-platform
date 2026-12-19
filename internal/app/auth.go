@@ -1,12 +1,5 @@
 // 客户端密钥鉴权（Bearer / x-api-key）+ 三级缓存（L1 进程内 10s → Redis 15s → DB）。
-// 豁免：211 行（200 目标线之上，240 死线之下）。原因：Client 结构体（约 85 行，字段语义注释占大半）+ ExtractClientKey / HashKey / AuthBearer / resolveClient / resolveUserInto 构成同一条「密钥→客户端上下文」链路，字段定义与其组装逻辑分开会让权限口径难核对。
-// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
-//
-// 严格对齐 PHP 的 common/auth.php auth_bearer() 与 common/auth-cache.php：
-//   - 密钥以 key_value 列存 "h:"+sha256(明文)，比较用哈希而非明文
-//   - 命中缓存要恢复 user 子对象；用户被禁用/删除则密钥失效
-//   - 无效密钥做负缓存（L1 3s / Redis 5s）防暴力枚举
-//   - key_type=NULL 表示超级密钥（不绑定用户），全权限
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -48,13 +41,7 @@ type Client struct {
 	// ExtraTierMask 额外额度当前**有效**的档位掩码（停用/过期/用尽恒为 0）
 	ExtraTierMask int
 	// RelayAllowed 该密钥当前能否访问**反代源**
-	//
-	// 两个来源任一成立：
-	//	① 密钥是全权限类型（key_type=5）或等级顶格
-	//	② 持有「有效且未用尽」的额外反代额度
-	//
-	// 与 ExtraTierMask 同一套回落逻辑：额度用尽/过期/停用后此项变 false，
-	// 反代源当次即不再放行。库里 key_type 不动，额度恢复后自动再次生效。
+// 详细决策记录已移入知识库与提交说明。
 	RelayAllowed bool
 	// RelayOwned 反代权限是否**本来就属于该用户**（全权限=5 / 等级顶格）
 	//
@@ -63,55 +50,16 @@ type Client struct {
 	// 否则老用户调用反代会被无故扣掉一份赠送额度。
 	RelayOwned bool
 	// PlanTierMask 档位月卡当前开放的档位（0 = 没有月卡或已过期）
-	//
-	// **与 ExtraTierMask 分开存，不能合并**：两者语义不同，且必须能从
-	// EffectiveTierMask 的差集里排掉——ExtraOnlyTierMask 的语义是
-	// 「靠额度包才拿到的档位」（要扣包内 token），月卡带来的档位**不扣包**
-	// （它根本不是一个包）。合并成一个字段会让月卡用户每调一次高档源
-	// 都被判定「消耗额度包」，去扣一份他可能根本没有的包量。
+// 详细决策记录已移入知识库与提交说明。
 	PlanTierMask int
 	// EffectiveTierMask 运行时真正生效的掩码
-	//
-	// **2026-11-27 口径修正（需求方明确）**：权限的唯一来源是密钥**勾选的档位**，
-	// 等级只决定「跨档要加多少价」（crosstier.go），**不再授予档位**。
-	//
-	//	未锁定（默认）→ TierMask | ExtraTierMask | PlanTierMask   勾选 + 资源包 + 月卡
-	//	已锁定        → TierMask | PlanTierMask                    只用勾选 + 月卡，资源包先不动
-	//
-	// 月卡（PlanTierMask）在**锁定状态下也叠加**：锁定的语义是
-	// 「先别动我的额度包」（见 TierLocked 注释），不是「别用我买的月卡」。
-	// 月卡是买来的档位本身，锁掉等于用户付了钱却用不了。
-	//
-	// 旧实现把等级掩码 base 并进来（`base | extra | key_tiers`），而
-	// UserAllowedTierMask(3)=15，于是**最高等级用户勾什么都等于全档位**，
-	// 密钥弹窗里勾的档位形同虚设——这正是「设了最高+高级却一直走初级」的根因。
+// 详细决策记录已移入知识库与提交说明。
 	EffectiveTierMask int
 	// TierLocked 该密钥是否勾了「暂不使用资源包」
-	//
-	// 需求原话：「假如说有额度包了，但是我不想先使用额度包的，那么就需要打开这个功能」。
-	//
-	// 语义**不是**「限制档位范围」（旧注释的理解），而是「本次先别动我的额度包」：
-	// 勾上后运行时掩码只取密钥勾选的档位，额外额度包一律不参与。
+// 详细决策记录已移入知识库与提交说明。
 	TierLocked bool
 	// GrantExhaustStop 额度包用尽后是否「用完即停」（2026-12-05 方案 A）
-	//
-	// 来源：client_keys.grant_exhaust_action，0=stop（默认）/ 1=balance。
-	//
-	//	true  → 包用尽即拒绝，即便余额有钱（免费用户默认）
-	//	false → 包用尽后回落余额继续扣费（用户显式打开）
-	//
-	// ## 为什么默认 true（停）
-	//
-	// 判错方向必须偏「不花钱」：判成停但用户想花，他打开开关即可；
-	// 判成扣钱但用户想停，就是静默扣钱 —— 那是资损 + 客诉。
-	// 存量密钥全部默认停，保证升级后不会有人被意外扣钱。
-	//
-	// ## 与 TierLocked 的区别
-	//
-	//	TierLocked          有包时「先别动我的包」，走余额（有包也可能扣钱）
-	//	GrantExhaustStop    包**用完之后**怎么办：停，还是继续扣
-	//
-	// 两者正交，可以同时存在。
+// 详细决策记录已移入知识库与提交说明。
 	GrantExhaustStop bool
 }
 
@@ -219,4 +167,133 @@ func (a *App) resolveUserInto(row map[string]any) {
 		return
 	}
 	row["user"] = user
+}
+
+// ---- 合并自 auth_part2.go ----
+
+// 本文件由 auth.go 按职责拆分而来（原文件超 200 行硬上限）。
+// 豁免：211 行（200 目标线之上，240 死线之下）。原因：buildClient 是单个 161 行函数（掩码合成 + 反代权限 + 额度回落全在一次计算里），authCacheNegative / UserByID / copyMap / copyWithout 是它和 auth.go 的配套小工具，各只有一两处调用。
+// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
+
+// buildClient 组装认证上下文（方法形式：需要读用户的额外额度）
+func (a *App) buildClient(row map[string]any) *Client {
+	if len(row) == 0 {
+		return nil
+	}
+	c := &Client{Key: row, KeyID: intOf(row, "id")}
+	c.UserID = IntPtrOf(row, "user_id")
+	if u, ok := row["user"].(map[string]any); ok {
+		c.User = u
+	}
+	c.KeyType = IntPtrOf(row, "key_type")
+	c.TierMask = KeyTierMask(row)
+	c.BillingMode = BillingModeOf(row)
+	c.AutoOrder = AutoOrderOf(row)
+	// 额外额度：base（等级）与 extra（额度）分开存，运行时掩码按并集裁剪。
+	// 超级密钥（无绑定用户）没有任何额度概念，直接全权。
+	if c.UserID == nil {
+		c.BaseTierMask = 15
+		c.ExtraTierMask = 0
+		c.EffectiveTierMask = c.TierMask
+		// 超级密钥（无绑定用户）天然全权限
+		c.RelayAllowed = true
+		c.RelayOwned = true
+		return c
+	}
+	// 2026-12-08：档位上限改由 users.key_tier_level 决定（等级已恒定为一，
+	// 读 level 会让所有人拿到全档位、跨档加价恒为 ×1.0）。
+	base := UserAllowedTierMask(a.KeyTierLevelOf(*c.UserID))
+	c.BaseTierMask = base
+	c.ExtraTierMask = a.UserExtraTierMask(*c.UserID)
+	// 档位月卡（2026-12-05）：与额度包**分开**取，不并进 ExtraTierMask。
+	// 理由见 auth.go 的 PlanTierMask 注释：并进去会让 ExtraOnlyTierMask
+	// 把月卡带来的档位误判成「消耗额度包」。
+	c.PlanTierMask = a.TierPlanMask(*c.UserID)
+	c.TierLocked = keyTierLocked(row)
+	// 额度包用尽后的行为：默认 stop（用完即停），见 auth.go 的 GrantExhaustStop。
+	//
+	// 用 == 0 判定「停」而不是 == 1 判定「扣钱」：列缺失/脏数据时 intOf 返回 0
+	// → 判成停 → 不扣钱。方向偏保守，见字段注释。
+	c.GrantExhaustStop = intOf(row, "grant_exhaust_action") == 0
+
+	// 运行时生效掩码（**2026-12-04 最终口径：包可以临时解锁高级渠道**）
+	//
+	// 详细决策记录已移入知识库与提交说明。
+	if c.TierLocked {
+		c.EffectiveTierMask = c.TierMask | c.PlanTierMask
+	} else {
+		c.EffectiveTierMask = c.TierMask | c.ExtraTierMask | c.PlanTierMask
+	}
+
+	// 只有「这一笔真的用额度包付账」时才锁到初级档（2026-12-05 方案 A，
+	// 2026-12-08 通道修正）。
+	// 详细决策记录已移入知识库与提交说明。
+	if a.UserGrantSet(*c.UserID).OnlyFreeTier(a.Now()) {
+		c.EffectiveTierMask = narrowToPrimaryTier(c.EffectiveTierMask, c.PlanTierMask, a.PickBillingChannel(c))
+	}
+
+	// 专享（2026-11-27）：贡献者身份自动叠加，用户不可手动勾选/取消。
+	//
+	// 详细决策记录已移入知识库与提交说明。
+	if intOf(c.User, "is_contributor") == 1 {
+		c.EffectiveTierMask |= TierExclusiveBit
+	}
+
+	// 反代权限：全权限密钥 / 等级顶格 任一成立（2026-12-12 去掉 key_type=6）
+	fullPerm := c.KeyType != nil && *c.KeyType == 5
+	levelOK := intOf(c.User, "level") >= LevelMax || a.SelfUseModeOn()
+	c.RelayOwned = fullPerm || levelOK
+	c.RelayAllowed = c.RelayOwned || a.UserExtraRelayAllowed(*c.UserID)
+	// 超级密钥语义（key_type=NULL 即全权限）在 KeyTierMask 里已返回 15，
+	// 与 base|extra 相与不会缩水；此处无需特判。
+	return c
+}
+
+// authCacheNegative 缓存无效密钥，防暴力枚举反复查库
+// 注意 Redis 键必须与读取键一致（PHP 侧曾有 'auth:auth:xxx' 错位 bug）
+func (a *App) authCacheNegative(l1Key string) {
+	a.l1.setNeg(l1Key, 3*time.Second)
+	// l1Key 形如 "auth:<hash>"，与 L2 读取键同名，必须一致（PHP 曾有 auth:auth: 错位 bug）
+	a.Redis.SetEX(l1Key, 5, "null")
+}
+
+// UserByID 查用户（仅启用中的）
+func (a *App) UserByID(id int) (map[string]any, error) {
+	// 带上 API 暂停状态（2026-12-09）：内容安全命中后不再封账号，只停 API。
+	// 用 LEFT JOIN 而不是再查一次表：鉴权是每个 /v1 请求的热路径，
+	// 多一次往返等于把并发砍半；user 行本来就有 5s 缓存，随缓存一起生效。
+	row, err := a.DB.QueryRow(
+		`SELECT u.*,
+		        (b.user_id IS NOT NULL) AS api_banned,
+		        COALESCE(b.reason, '') AS api_ban_reason,
+		        COALESCE(b.moderation_ref, '') AS api_ban_ref
+		   FROM users u
+		   LEFT JOIN api_bans b ON b.user_id = u.id AND b.lifted_at IS NULL
+		  WHERE u.id = ? AND u.enabled = 1 LIMIT 1`, id)
+	if err != nil {
+		return nil, err
+	}
+	return row, nil
+}
+
+func copyMap(m map[string]any) map[string]any {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func copyWithout(m map[string]any, skip string) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		if k == skip {
+			continue
+		}
+		out[k] = v
+	}
+	return out
 }

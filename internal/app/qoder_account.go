@@ -1,27 +1,11 @@
 // Qoder 账号侧平面：额度查询 + 每日签到活动（protocol=qoder 专用）。
-//
-// 与 qoder.go 的 OpenAPI 平面（PAT 交换 / 刷新 / userinfo）**同一个 host**，
-// 但用的是另一套客户端契约，两个易错点都在这里：
-//
-//  1. `Cosy-ClientType` 必须是 **10**（App 主包的全局常量），不是网关平面的 5。
-//     `GET /sash/api/v1/me/campaigns` **按客户端类型门控**：用 5 会稳定返回
-//     `{showCampaign:false,claimable:false,campaigns:[]}`——这个形状与「账号
-//     压根没有活动」完全一样，据此判断会把有奖励的账号误判成「无活动」。
-//
-//  2. 额度有两条来源，优先 App 自己那条，失败才回落 COSY 签名那条：
-//     - `GET /sash/api/v2/me/usage`（普通 Bearer，字段更全）
-//     - `GET /api/v2/quota/usage`（COSY 签名，社区参考实现那条）
-//
-// 签到是**真领取**：`POST /sash/api/v1/me/campaigns/<campaignId>/claim`，
-// 路径由活动页自己的 JS 拼成（静态搜 /sash/ 搜不到，早期据此误判为「无领取接口」）。
-//
-// 契约来源：DSH 插件 dsh-workbuddy-trae-qoder-connect 的
-// lib/providers/qoder/index.js（createQoderAccountClient），并与本机实测对照。
-//
-// 安全：token/PAT 只在内存里流转，不写日志、不进返回体。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
+	"encoding/json"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -97,11 +81,7 @@ func qoderSumPtr(a, b *float64) *float64 {
 }
 
 // qoderShapeAccountUsage 解析 /sash/api/v2/me/usage
-//
-// 实测要点（来自插件注释，且本机对照一致）：
-//   - `displayMode == "enterprise"` 时没有可用数字，只有外链；
-//   - `userQuota` 可能是 0/0 而真正可用的是 `addOnQuota`（加油包），
-//     只读 userQuota 会得到 0/0 并被 `total==0` 误判成「不限量」，所以必须合并。
+// 详细决策记录已移入知识库与提交说明。
 func qoderShapeAccountUsage(doc map[string]any) (qoderCreditsShape, bool) {
 	if strOf(doc, "displayMode") == "enterprise" {
 		return qoderCreditsShape{Source: "account-usage", Unlimited: false,
@@ -174,4 +154,269 @@ func qoderShapeLegacyQuota(doc map[string]any) (qoderCreditsShape, bool) {
 	}
 	out.Unlimited = total != nil && *total == 0
 	return out, true
+}
+
+// ---- 合并自 qoder_account_part2.go ----
+
+// 本文件由 qoder_account.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// QoderFetchCredits 查询账号额度（对齐 PHP/PHP 侧 relay_account_credits 的口径）
+//
+// 先打 App 那条（Bearer + ClientType 10），失败回落 COSY 签名那条；
+// 两条都失败才返回错误。凭据解析失败或上游拒绝时给出可读原因，不假装成功。
+func (a *App) QoderFetchCredits(plain string, keyID int) RelayCreditsResult {
+	c := a.QoderResolveCredential(plain, keyID)
+	if c == nil || strings.TrimSpace(c.Token) == "" {
+		return RelayCreditsResult{Error: "Qoder 凭据无法解析（缺少 token），请重新用 PAT 登录"}
+	}
+	var errs []string
+
+	httpCode, body, err := a.qoderAccountGET(QoderPathAccountUsage, c.Token)
+	if err != nil {
+		errs = append(errs, "额度接口连不上："+err.Error())
+	} else if httpCode >= 200 && httpCode < 300 {
+		var doc map[string]any
+		if json.Unmarshal([]byte(body), &doc) == nil && doc != nil {
+			if shape, ok := qoderShapeAccountUsage(doc); ok {
+				return qoderCreditsToResult(shape)
+			}
+			if doc["displayMode"] != nil {
+				// 企业账号：上游没给可用数字，按「不限量」之外的中性结果返回
+				return RelayCreditsResult{OK: true, Error: "",
+					Message: "企业账号额度需在 Qoder 控制台查看"}
+			}
+			errs = append(errs, "额度接口没有返回 qoderUsage")
+		} else {
+			errs = append(errs, "额度接口返回的不是 JSON")
+		}
+	} else {
+		errs = append(errs, "额度接口 HTTP "+strconv.Itoa(httpCode))
+	}
+
+	// 回落：COSY 签名的备用额度接口
+	if strings.TrimSpace(c.UID) != "" {
+		rawURL := QoderOpenAPI + QoderPathQuotaLegacy
+		headers, herr := QoderCosyHeaders(nil, rawURL, c)
+		if herr == nil {
+			res := a.probeHTTP("GET", rawURL, append(headers,
+				HeaderKV{"Accept", "application/json"},
+				HeaderKV{"User-Agent", "qoder-connect"}), nil, qoderAccountTimeout)
+			if res.Err != nil {
+				errs = append(errs, "备用额度接口连不上："+res.Err.Error())
+			} else if res.HTTP >= 200 && res.HTTP < 300 {
+				var doc map[string]any
+				if json.Unmarshal(res.Body, &doc) == nil && doc != nil {
+					if shape, ok := qoderShapeLegacyQuota(doc); ok {
+						return qoderCreditsToResult(shape)
+					}
+					errs = append(errs, "备用额度接口没有返回 userQuota")
+				} else {
+					errs = append(errs, "备用额度接口返回的不是 JSON")
+				}
+			} else {
+				errs = append(errs, "备用额度接口 HTTP "+strconv.Itoa(res.HTTP))
+			}
+		}
+	}
+	if len(errs) == 0 {
+		errs = append(errs, "额度查询失败")
+	}
+	return RelayCreditsResult{Error: strings.Join(errs, " ／ ")}
+}
+
+// qoderCreditsToResult 额度归一结果 → 统一返回结构
+func qoderCreditsToResult(s qoderCreditsShape) RelayCreditsResult {
+	remain := float64(0)
+	if s.Remaining != nil {
+		remain = *s.Remaining
+	}
+	msg := "剩余 " + qoderNumText(remain)
+	if s.Unlimited {
+		msg = "不限量（上游未给总额）"
+	} else if s.Used != nil {
+		msg += " · 已用 " + qoderNumText(*s.Used)
+	}
+	return RelayCreditsResult{
+		OK:       true,
+		Remain:   remain,
+		Total:    s.Total,
+		Consumed: s.Used,
+		Ratio:    s.Percentage,
+		Message:  msg,
+	}
+}
+
+// trimFloat 去掉浮点尾随零（给用户看的数字）
+func qoderNumText(f float64) string {
+	s := strconv.FormatFloat(f, 'f', 2, 64)
+	s = strings.TrimRight(s, "0")
+	return strings.TrimRight(s, ".")
+}
+
+// QoderCampaign 一条签到活动（只留判定与展示需要的字段）
+type QoderCampaign struct {
+	ID        string
+	Action    string
+	Status    string
+	Reward    *float64
+	Available bool
+}
+
+// QoderCampaignState 签到活动整体状态
+type QoderCampaignState struct {
+	// Supported false = 该账号没有签到活动（上游 404 或空文档）
+	Supported    bool
+	ShowCampaign bool
+	Claimable    bool
+	ClaimedToday bool
+	Campaign     *QoderCampaign
+	Reason       string
+}
+
+// QoderFetchCampaign 读取签到活动状态（只读）
+//
+// 判定优先看 campaigns[] 的逐条 claimStatus（权威），其次才退回
+// showCampaign/claimable 汇总字段——汇总是服务端算的，可能与逐条不一致。
+func (a *App) QoderFetchCampaign(c *QoderCredential) (QoderCampaignState, string) {
+	if c == nil || strings.TrimSpace(c.Token) == "" {
+		return QoderCampaignState{}, "Qoder 凭据无法解析（缺少 token）"
+	}
+	httpCode, body, err := a.qoderAccountGET(QoderPathCampaigns, c.Token)
+	if err != nil {
+		return QoderCampaignState{}, "签到活动接口连不上：" + err.Error()
+	}
+	if httpCode == 404 {
+		return QoderCampaignState{Supported: false, Reason: "当前账号没有签到活动"}, ""
+	}
+	if httpCode < 200 || httpCode >= 300 {
+		return QoderCampaignState{}, "签到活动接口 HTTP " + strconv.Itoa(httpCode)
+	}
+	var doc map[string]any
+	if json.Unmarshal([]byte(body), &doc) != nil || doc == nil {
+		return QoderCampaignState{}, "签到活动接口返回的不是 JSON"
+	}
+	return classifyQoderCampaign(doc), ""
+}
+
+// ---- 合并自 qoder_account_part3.go ----
+
+// 本文件由 qoder_account.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// classifyQoderCampaign 把活动接口的响应文档归类成签到状态
+//
+// 抽成纯函数是为了可测：这段判定的三种错法（把「用错 ClientType 的空文档」
+// 当成没活动、把「已领」当成没活动、把非领奖励活动当成签到）都会静默失败，
+// 只有对着构造的文档逐条断言才拦得住。
+func classifyQoderCampaign(doc map[string]any) QoderCampaignState {
+	st := QoderCampaignState{
+		Supported:    true,
+		ShowCampaign: doc["showCampaign"] == true,
+		Claimable:    doc["claimable"] == true,
+	}
+	list, _ := doc["campaigns"].([]any)
+	for _, raw := range list {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		action := strOf(m, "actionType")
+		status := strOf(m, "claimStatus")
+		id := strOf(m, "campaignId")
+		if action != "CLAIM_BENEFIT" {
+			continue
+		}
+		if status == "CLAIMED" {
+			st.ClaimedToday = true
+		}
+		if status == "CLAIMABLE" && id != "" {
+			cp := QoderCampaign{ID: id, Action: action, Status: status}
+			if benefit, ok := m["benefit"].(map[string]any); ok {
+				if strOf(benefit, "kind") == "CREDITS" {
+					cp.Reward = qoderNumPtr(benefit["amount"])
+				}
+			}
+			st.Campaign = &cp
+		}
+	}
+	if st.Campaign != nil {
+		st.Claimable = true
+		st.Reason = "今日有可领取的奖励"
+		if st.Campaign.Reward != nil {
+			st.Reason += "（+" + qoderNumText(*st.Campaign.Reward) + " credits）"
+		}
+	} else if st.ClaimedToday {
+		st.Reason = "今日奖励已领取过"
+	} else {
+		st.Reason = "当前账号没有进行中的签到活动"
+	}
+	return st
+}
+
+// QoderClaimCampaign 领取今日签到奖励
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) QoderClaimCampaign(plain string, keyID int) RelayCheckinResult {
+	c := a.QoderResolveCredential(plain, keyID)
+	if c == nil || strings.TrimSpace(c.Token) == "" {
+		return RelayCheckinResult{State: "failed", Message: "Qoder 凭据无法解析（缺少 token）"}
+	}
+	st, errMsg := a.QoderFetchCampaign(c)
+	if errMsg != "" {
+		return RelayCheckinResult{State: "failed", Message: errMsg}
+	}
+	if !st.Supported {
+		return RelayCheckinResult{State: "unsupported", Message: st.Reason}
+	}
+	if st.Campaign == nil {
+		// 有活动但今天没得领 → already；连活动开关都没有 → unsupported。
+		// 这两支必须分开：把「没有活动」报成 already 会让界面显示「已签到」
+		// 却看不到积分变化（插件侧就是这么踩过的）。
+		if st.ShowCampaign || st.ClaimedToday {
+			return RelayCheckinResult{State: "already", Message: st.Reason}
+		}
+		return RelayCheckinResult{State: "unsupported", Message: st.Reason}
+	}
+
+	path := QoderPathCampaigns + "/" + urlPathEscape(st.Campaign.ID) + "/claim"
+	res := a.probeHTTP("POST", QoderOpenAPI+path, append(qoderAccountHeaders(c.Token),
+		HeaderKV{"Content-Type", "application/json"}), []byte("{}"), qoderAccountTimeout)
+	if res.Err != nil {
+		return RelayCheckinResult{State: "failed", Message: "领取请求连不上：" + res.Err.Error()}
+	}
+	if res.HTTP == 404 || res.HTTP == 410 {
+		return RelayCheckinResult{State: "already", Message: "领取窗口已结束或活动已下线"}
+	}
+	if res.HTTP < 200 || res.HTTP >= 300 {
+		text := strings.ToLower(string(res.Body))
+		// 上游明说「已领过 / 不符合条件」时按已领处理（幂等重试的常见返回）
+		for _, needle := range []string{"已领取", "已经领取", "重复领取", "already", "not eligible"} {
+			if strings.Contains(text, needle) {
+				return RelayCheckinResult{State: "already", Message: "今日奖励已领取过"}
+			}
+		}
+		brief := TruncRunes(strings.Join(strings.Fields(string(res.Body)), " "), 120)
+		return RelayCheckinResult{State: "failed", Message: "领取失败（HTTP " + strconv.Itoa(res.HTTP) + "）" + brief}
+	}
+	msg := "已领取今日奖励"
+	if st.Campaign.Reward != nil {
+		msg = "已领取 +" + qoderNumText(*st.Campaign.Reward) + " credits"
+	}
+	return RelayCheckinResult{State: "claimed", Message: msg}
+}
+
+// urlPathEscape 路径段转义（campaignId 来自上游，仍按不可信处理）
+func urlPathEscape(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
+			r == '-' || r == '_' || r == '.' || r == '~':
+			b.WriteRune(r)
+		default:
+			b.WriteString("%")
+			const hexd = "0123456789ABCDEF"
+			b.WriteByte(hexd[(r>>4)&0xF])
+			b.WriteByte(hexd[r&0xF])
+		}
+	}
+	return b.String()
 }

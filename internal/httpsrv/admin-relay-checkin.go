@@ -5,6 +5,7 @@ package httpsrv
 
 import (
 	"aiapigo/internal/app"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -93,15 +94,7 @@ func (s *Server) adminRelayCheckinSave(w http.ResponseWriter, r *http.Request, b
 }
 
 // adminRelayCheckinAll 立即给该渠道所有已保存账号各签一次到（并顺手刷新积分）
-//
-// 语义必须与 PHP api/admin-routes/relay-account.php 的 relay_checkin_all 一致：
-// **立即给该渠道所有已保存账号各签一次到**（并顺手刷新积分），不是「批量改调度计划」。
-//
-// 早期实现把它做成了「对所有账号应用同一签到时间段」，语义完全不同：
-//   - 真正想签到的人点这个按钮，实际什么都没签（只改了配置）
-//   - 还会拿 source_keys.note（人类可读名，如「GitHub」「269」）当 account_key，
-//     而真实 account_key 是凭据派生标识（如 trae 的 1945470076989146），
-//     于是往 relay_account_state 里写入一批永远对不上真实账号的垃圾行
+// 详细决策记录已移入知识库与提交说明。
 func (s *Server) adminRelayCheckinAll(w http.ResponseWriter, r *http.Request, body map[string]any, ownerUID int) {
 	sid := appInt(body, "source_id")
 	if sid <= 0 {
@@ -154,5 +147,254 @@ func (s *Server) adminRelayCheckinAll(w http.ResponseWriter, r *http.Request, bo
 		"protocol":  protocol,
 		"items":     items,
 		"summary":   sum,
+	})
+}
+
+// ---- 合并自 admin-relay-checkin_part2.go ----
+
+// 本文件由 admin-relay-checkin.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// relayCheckinOne 对单个账号执行一次签到 + 积分刷新，返回该账号的结果项
+// 详细决策记录已移入知识库与提交说明。
+func (s *Server) relayCheckinOne(sid int, protocol string, acc app.RelayAccountInfo, now int64) map[string]any {
+	key := acc.AccountKey
+	st := s.App.RelayStateGet(sid, key)
+	startT, endT := "00:00", "23:59"
+	if st.CheckinStart != "" {
+		startT = st.CheckinStart
+	}
+	if st.CheckinEnd != "" {
+		endT = st.CheckinEnd
+	}
+
+	var r app.RelayCheckinResult
+	// 今天已了结（可能是本进程或备用站签的）：如实回报，不再打上游。
+	// 备用站与本站共用同一张表，它的签到结果在这里同样可见。
+	if st.LastCheckinDate == time.Unix(now, 0).In(s.App.Loc()).Format("2006-01-02") &&
+		app.RelayCheckinSettled(st.LastCheckinState) {
+		r = app.RelayCheckinResult{
+			State:   st.LastCheckinState,
+			Message: "今天已经签到过了（" + st.LastCheckinMsg + "）",
+		}
+	} else {
+		r = s.App.RelayAccountCheckin(protocol, acc.Plain, acc.KeyID)
+	}
+	settled := app.RelayCheckinSettled(r.State)
+	var next int64
+	if settled {
+		next = app.RelayScheduleNextDay(now, startT, endT, s.App.Loc())
+	} else {
+		// 指数退避：按连续失败次数算下一次（见 relayschedule.go）。
+		// 手工点签到同样要遵守，否则连点会一直撞 9074。
+		next = app.RelayScheduleRetry(now, startT, endT, s.App.Loc(), st.CheckinFailures+1)
+	}
+	if err := s.App.RelayStateSaveCheckin(sid, key, r.State, r.Message, &next); err != nil {
+		log.Printf("relay_checkin_all: 保存签到状态失败 source=%d key=%s: %v", sid, key, err)
+	}
+
+	// 回读连败次数：SaveCheckin 里已经 +1 或清零，直接读库拿到**落库后**的真值，
+	// 不在这里重算——重算就得复制一份「什么算 settled」的判断，容易与存储层漂移。
+	failures := 0
+	if st2 := s.App.RelayStateGet(sid, key); st2.AccountKey != "" {
+		failures = st2.CheckinFailures
+	}
+
+	// 只有「真的签到成功」才回写签到时刻；失败、以及「该账号没有签到活动」
+// 详细决策记录已移入知识库与提交说明。
+	var lastAt, lastDate any
+	if app.RelayCheckinSucceeded(r.State) {
+		lastAt = now
+		lastDate = time.Unix(now, 0).In(s.App.Loc()).Format("2006-01-02")
+	}
+
+	// 签到后顺手刷新积分，让「账号旁边」的数字当场更新；积分失败不影响签到结论
+	cr := s.App.RelayAccountCredits(protocol, acc.Plain, acc.KeyID)
+	creditDoc := map[string]any{
+		"remain": nil, "total": nil, "consumed": nil,
+		"ratio": nil, "at": now, "error": "",
+	}
+	if cr.OK {
+		creditDoc["remain"] = cr.Remain
+		creditDoc["total"] = cr.Total
+		creditDoc["consumed"] = cr.Consumed
+		creditDoc["ratio"] = cr.Ratio
+		creditDoc["packages"] = cr.Packages
+	} else {
+		creditDoc["error"] = cr.Error
+	}
+	errMsg := ""
+	if !cr.OK {
+		errMsg = cr.Error
+	}
+	if err := s.App.RelayStateSaveCredits(sid, key, creditDoc, errMsg); err != nil {
+		log.Printf("relay_checkin_all: 保存积分失败 source=%d key=%s: %v", sid, key, err)
+	}
+	if cr.OK {
+		s.App.RelayCreditsClearQuotaLock(acc.KeyID, cr.Remain)
+	}
+
+	return map[string]any{
+		"account_key": key,
+		"state":       r.State,
+		"message":     r.Message,
+		"next_at":     next,
+		// 签到时间要回给前端：弹窗里每行「最近签到时间」靠它即时刷新。
+// 详细决策记录已移入知识库与提交说明。
+		"last_at":   lastAt,
+		"last_date": lastDate,
+		"credits":   creditDoc,
+		// failures 连续失败次数：前端靠它显示「已连续失败 N 次」，
+		// 让管理员一眼看出系统确实在重试（而不是只看到一条陈旧的失败文案）。
+		"failures": failures,
+	}
+}
+
+// ---- 合并自 admin-relay-checkin_part3.go ----
+
+// 本文件由 admin-relay-checkin.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// adminRelayCheckinSettings 自动签到配置读写（关/固定时间/当日窗口随机）
+func (s *Server) adminRelayCheckinSettings(w http.ResponseWriter, r *http.Request, body map[string]any) {
+	// 自动签到的读/写：关 / 固定时间 / 当日窗口内随机
+// 详细决策记录已移入知识库与提交说明。
+	sid := appInt(body, "source_id")
+	if sid <= 0 {
+		apiErr(w, "缺少 source_id", 400)
+		return
+	}
+	if _, ok := body["enabled"]; !ok {
+		// 读：渠道级签到配置。
+// 详细决策记录已移入知识库与提交说明。
+		rows, qerr := s.App.DB.Query(
+			"SELECT checkin_enabled, checkin_start, checkin_end FROM relay_account_state WHERE source_id = ? ORDER BY id ASC", sid)
+		isOn := false
+		var start, end string
+		type winKey struct{ s, e string }
+		counts := map[winKey]int{}
+		order := make([]winKey, 0, 4)
+		sameFixed := true
+		first := true
+		if qerr == nil {
+			for _, row := range rows {
+				if intOfAny(row, "checkin_enabled") != 1 {
+					continue
+				}
+				isOn = true
+				s := strOf(row, "checkin_start")
+				e := strOf(row, "checkin_end")
+				k := winKey{s, e}
+				if _, seen := counts[k]; !seen {
+					order = append(order, k)
+				}
+				counts[k]++
+				// fixed 判据：所有开启账号都是 start==end 且窗口相同
+				if first {
+					sameFixed = s != "" && s == e
+					first = false
+				} else if s != e || s != start {
+					sameFixed = false
+				}
+				if start == "" {
+					start, end = s, e
+				}
+			}
+		}
+		// 取出现次数最多的窗口（并列保持首次出现顺序，结果稳定可预期）
+		best := 0
+		for _, k := range order {
+			if counts[k] > best {
+				best = counts[k]
+				start, end = k.s, k.e
+			}
+		}
+		mode := "random"
+		if isOn && sameFixed {
+			mode = "fixed"
+		}
+		var startVal, endVal any
+		if start != "" {
+			startVal = start
+		}
+		if end != "" {
+			endVal = end
+		}
+		apiOK(w, map[string]any{
+			"enabled": isOn,
+			"mode":    mode,
+			"start":   startVal,
+			"end":     endVal,
+		})
+		return
+	}
+
+	on := appInt(body, "enabled") == 1
+	mode := strings.TrimSpace(strOf(body, "mode"))
+	if mode != "fixed" {
+		mode = "random"
+	}
+	start := strings.TrimSpace(strOf(body, "start"))
+	end := strings.TrimSpace(strOf(body, "end"))
+	if mode == "fixed" {
+		if app.RelayScheduleTimeNorm(start) == "" {
+			start = "09:00"
+		}
+		end = start
+	} else {
+		start, end = "00:00", "23:59"
+	}
+	// 时间窗必须同日且 end > start（跨零点明确拒绝，见 relayschedule.go）
+	if on && app.RelayScheduleWindow(start, end) == nil {
+		apiErr(w, "时间窗非法：结束时间必须晚于开始时间（不支持跨零点）", 400)
+		return
+	}
+
+	enabledVal := 0
+	if on {
+		enabledVal = 1
+	}
+	// 下次签到时间：开启时按新的时间窗重排一次，关闭时清空
+	var next any
+	if on {
+		next = app.RelayScheduleNext(time.Now().Unix(), start, end, s.App.Loc())
+	}
+	fields := map[string]any{
+		"checkin_enabled": enabledVal,
+		"checkin_start":   start,
+		"checkin_end":     end,
+		"next_checkin_at": next,
+	}
+	// 该源下所有账号一起改：签到策略是渠道级设置，不是单账号设置
+	keys := s.App.SourceKeysEnabled(sid)
+	src, qerr := s.App.DB.QueryRow("SELECT protocol FROM api_sources WHERE id = ?", sid)
+	protocol := ""
+	if qerr == nil && src != nil {
+		protocol = strOf(src, "protocol")
+	}
+	n := 0
+	for _, k := range keys {
+		plain := s.App.KeyDecrypt(strOf(k, "key_value"))
+		if plain == "" {
+			continue
+		}
+		acctKey := app.RelayAccountKey(protocol, plain)
+		if acctKey == "" {
+			continue
+		}
+		f := map[string]any{"protocol": protocol}
+		for kk, vv := range fields {
+			f[kk] = vv
+		}
+		if err := s.App.RelayStateUpsert(sid, acctKey, f); err != nil {
+			log.Printf("relay_checkin_settings: 保存失败 source=%d key=%s: %v", sid, acctKey, err)
+			continue
+		}
+		n++
+	}
+	apiOK(w, map[string]any{
+		"enabled": on,
+		"mode":    mode,
+		"start":   start,
+		"end":     end,
+		"updated": n,
 	})
 }

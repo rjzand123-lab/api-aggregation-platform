@@ -4,12 +4,12 @@ name: mihomo 代理进程管理
 category: 横切主题
 scope:
   - internal/app/mihomo*.go
-  - internal/app/proxy_part2.go
+  - internal/app/proxy.go
 source_files:
   - internal/app/mihomo.go
-  - internal/app/mihomo_part2.go
-  - internal/app/mihomo_part3.go
-  - internal/app/proxy_part2.go
+  - internal/app/mihomo.go
+  - internal/app/mihomo.go
+  - internal/app/proxy.go
 ---
 
 ## 结论
@@ -64,7 +64,7 @@ go 进程本身不开锁 fd，子进程默认只继承 0/1/2，等价于那个�
 
 ## 五、配置生成：只支持单订阅
 
-`MihomoRegenerateConfig()`（`mihomo_part2.go:26`）：
+`MihomoRegenerateConfig()`（`internal/app/mihomo.go:183`）：
 
 - 订阅链接读 `settings.proxy` 的 `sub_url`，回退 `proxy/sub_url.txt`（`mihomoSubURLs` L76）；
 - **多于一个订阅时明确报错**（L33-36）：PHP 侧合并逻辑 400 行，当前部署只有一个订阅，
@@ -78,7 +78,7 @@ tun 段按 `settings.proxy` 的 `tun_enable` 决定，开启时附加
 
 ## 六、三项强制安全覆盖
 
-`secureYAML()`（`mihomo_part3.go:14`）用三条正则强制覆盖：
+`secureYAML()`（`internal/app/mihomo.go:336`）用三条正则强制覆盖：
 
 | 项 | 强制值 | 不覆盖的后果 |
 |----|--------|--------------|
@@ -90,7 +90,7 @@ tun 段按 `settings.proxy` 的 `tun_enable` 决定，开启时附加
 
 ## 七、订阅链接的 SSRF 校验
 
-`validateSubURL()`（`mihomo_part2.go:102`）要求 http/https 且**解析后**不得是
+`validateSubURL()`（`internal/app/mihomo.go:259`）要求 http/https 且**解析后**不得是
 `IsLoopback` / `IsPrivate` / `IsLinkLocalUnicast` / `IsUnspecified` 地址。
 先做 `net.LookupIP` 再逐 IP 判断，而不是只看主机名字符串。
 
@@ -100,7 +100,7 @@ TLS 校验是关闭的（`InsecureSkipVerify: true`），注释说明机场证�
 
 ## 八、本地控制 API 的超时
 
-`mihomoAPI()`（`proxy_part2.go:51`）把超时收紧到连接 1 秒 / 总 3 秒：
+`mihomoAPI()`（`internal/app/proxy.go:199`）把超时收紧到连接 1 秒 / 总 3 秒：
 注释说明 mihomo 假死时否则会拖住请求数十秒。响应体读取上限约 256KB。
 
 `MihomoControl()`（L17）只写标记文件并返回「已提交，cron 将在 1 分钟内处理」；
@@ -123,4 +123,4 @@ TLS 校验是关闭的（`InsecureSkipVerify: true`），注释说明机场证�
 
 ## 复核记录
 
-- 2026-12-12：核对 `internal/app/mihomo.go`、`mihomo_part2.go`、`mihomo_part3.go`、`proxy_part2.go` 等 4 个源文件。`MihomoKeepAlive`（mihomo.go:49，scheduler_tasks.go:47 每分钟调）、`mihomoStart` 8 秒/16×500ms 轮询（:122-131）、`secureYAML` 三条覆盖（mihomo_part3.go:15-17 + mixed-port:7890）、`validateSubURL` 先 LookupIP 再判内网（mihomo_part2.go:102）、`mihomoAPI` 超时 1s/3s（proxy_part2.go:61-63）、节点/分组两组类型枚举（:109/:123）、`mihomoStop` 不用 pkill -f 等断言全部与代码一致。结论与代码一致，未改动。
+- 2026-12-12：核对 `internal/app/mihomo.go`、`mihomo.go`、`mihomo.go`、`proxy.go` 等 4 个源文件。`MihomoKeepAlive`（mihomo.go:49，scheduler_tasks.go:47 每分钟调）、`mihomoStart` 8 秒/16×500ms 轮询（:122-131）、`secureYAML` 三条覆盖（internal/app/mihomo.go:337-17 + mixed-port:7890）、`validateSubURL` 先 LookupIP 再判内网（internal/app/mihomo.go:259）、`mihomoAPI` 超时 1s/3s（internal/app/proxy.go:209-63）、节点/分组两组类型枚举（:109/:123）、`mihomoStop` 不用 pkill -f 等断言全部与代码一致。结论与代码一致，未改动。

@@ -7,6 +7,9 @@ import (
 	"aiapigo/internal/app"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -45,12 +48,7 @@ func (s *Server) adminRelayList(w http.ResponseWriter, r *http.Request, route st
 	}
 	if route == "relay_status" {
 		// relay_status 的 items 是「协议自检行」，不是源列表！
-		//
-		// 前端 admin-relay-probe-render.js 每行读的是：
-		//   id/name/note/credential/auth_kind/impl_files{total,present,missing}/
-		//   sources{enabled,total}/models/probe
-		// 早期把源列表直接塞进 items，字段全对不上，协议自检表显示
-		// 「0 / 0 缺失」（表现为反代渠道页残缺）。源列表由 relay_sources 提供。
+// 详细决策记录已移入知识库与提交说明。
 		apiOK(w, map[string]any{
 			"items":   s.relayProtocolItems(list),
 			"network": s.relayNetworkState(),
@@ -110,11 +108,7 @@ func (s *Server) namingExamples() []map[string]any {
 		return []map[string]any{}
 	}
 	// 四种模式各自的档位前缀（顺序：free/mid/high/paid 等）
-	//
-	// ⚠️ 这些是**模型名前缀**（管理员在客户端里填的模型 ID 前缀），
-	// 属于对外接口契约。2026-11-27 展示名改成「初级/中级/高级/专享」时
-	// 故意不改这里——改了会让存量客户端配好的模型名全部失配。
-	// 本函数只是「改名后长什么样」的示例预览，必须与实际解析词表一致。
+// 详细决策记录已移入知识库与提交说明。
 	prefixByMode := map[string][4]string{
 		"english":  {"free", "mid", "high", "paid"},
 		"english2": {"free", "standard", "premium", "paid"},
@@ -153,4 +147,122 @@ func (s *Server) namingExamples() []map[string]any {
 		}
 	}
 	return out
+}
+
+// ---- 合并自 adminrelaylist_part2.go ----
+
+// 本文件由 adminrelaylist.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// relayProtocolItems 组装协议自检行（对齐 PHP relay_status_items）
+//
+// sources 的 enabled/total 从源列表统计；models 取该协议所有源里的模型并集
+// 再与 model_catalog 求交（PHP 同样用 catalog 过滤，避免展示未上架的模型）。
+func (s *Server) relayProtocolItems(sources []map[string]any) []map[string]any {
+	// 协议 → 启用/总数
+	type cnt struct{ enabled, total int }
+	stats := map[string]*cnt{}
+	for _, it := range sources {
+		proto, _ := it["protocol"].(string)
+		if proto == "" {
+			continue
+		}
+		if stats[proto] == nil {
+			stats[proto] = &cnt{}
+		}
+		stats[proto].total++
+		if appInt(map[string]any{"v": it["status"]}, "v") == 1 {
+			stats[proto].enabled++
+		}
+	}
+
+	// model_catalog 白名单
+	catalog := map[string]bool{}
+	if rows, err := s.App.DB.Query("SELECT model_name FROM model_catalog"); err == nil {
+		for _, r := range rows {
+			catalog[strOf(r, "model_name")] = true
+		}
+	}
+
+	out := make([]map[string]any, 0, len(relayProtocols))
+	for _, meta := range relayProtocols {
+		id := meta.ID
+
+		// 该协议所有源的模型并集
+		modelSet := map[string]bool{}
+		for _, it := range sources {
+			if proto, _ := it["protocol"].(string); proto != id {
+				continue
+			}
+			var ms []string
+			if json.Unmarshal([]byte(strOf(it, "models")), &ms) != nil {
+				continue
+			}
+			for _, m := range ms {
+				if m != "" && (len(catalog) == 0 || catalog[m]) {
+					modelSet[m] = true
+				}
+			}
+		}
+
+		st := stats[id]
+		enabled, total := 0, 0
+		if st != nil {
+			enabled, total = st.enabled, st.total
+		}
+
+		out = append(out, map[string]any{
+			"id":          id,
+			"name":        meta.Name,
+			"note":        meta.Note,
+			"credential":  meta.Credential,
+			"default_url": meta.DefaultURL,
+			"auth_kind":   meta.AuthKind,
+			"impl_files":  relayImplFiles(meta.FilePrefix, meta.Expected),
+			"sources":     map[string]any{"enabled": enabled, "total": total},
+			"models":      len(modelSet),
+			"probe":       map[string]any{"state": "unknown", "checked_at": 0},
+		})
+	}
+	return out
+}
+
+// relayImplFiles 统计某协议的实现文件
+// 详细决策记录已移入知识库与提交说明。
+func relayImplFiles(prefix string, _ []string) map[string]any {
+	base := ""
+	if exe, err := os.Executable(); err == nil {
+		d := filepath.Dir(exe)
+		if filepath.Base(d) == "bin" {
+			d = filepath.Dir(d)
+		}
+		base = filepath.Join(d, "internal", "app")
+	}
+	if base == "" {
+		return map[string]any{"total": 0, "present": 0, "missing": []string{}, "files": []string{}}
+	}
+
+	files := []string{}
+	entries, _ := os.ReadDir(base)
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		if strings.HasPrefix(name, prefix+"_") || strings.HasPrefix(name, prefix+"-") ||
+			name == prefix+".go" {
+			files = append(files, name)
+		}
+	}
+	sort.Strings(files)
+
+	missing := []string{}
+	if len(files) == 0 {
+		missing = []string{prefix + ".go（未找到该协议的实现文件）"}
+	}
+	return map[string]any{
+		"total":   len(files),
+		"present": len(files),
+		"missing": missing,
+		"files":   files,
+	}
 }

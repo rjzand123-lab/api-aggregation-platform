@@ -5,6 +5,8 @@ package app
 
 import (
 	"aiapigo/internal/app/usergrant"
+	"aiapigo/internal/redisclient"
+	"time"
 )
 
 // grantStore 构造额外额度存储（每次调用都新建，内部无状态，代价可忽略）
@@ -111,4 +113,78 @@ func (a *App) KeyTierLevelOf(userID int) int {
 		return 0
 	}
 	return tier
+}
+
+// ---- 合并自 grantbridge_part2.go ----
+
+// 本文件由 grantbridge.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// GrantPriceFactor 本次请求的最终价格系数
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) GrantPriceFactor(c *Client, usedExtra bool) float64 {
+	levelFactor := 1.0
+	var g *usergrant.Grant
+	if c != nil && c.UserID != nil && *c.UserID > 0 {
+		if u := c.User; u != nil {
+			levelFactor = usergrant.LevelFactor(intOf(u, "level"))
+		}
+		g = a.UserGrant(*c.UserID)
+	}
+	return usergrant.PriceFactor(levelFactor, g, usedExtra)
+}
+
+// GrantAddBatch 新增一份额度（追加，不影响已有批次）
+func (a *App) GrantAddBatch(g *usergrant.Grant) error {
+	return a.grantStore().AddBatch(g)
+}
+
+// GrantUpdateBatch 修改指定批次的配置（不改已用量）
+func (a *App) GrantUpdateBatch(g *usergrant.Grant) error {
+	return a.grantStore().UpdateBatch(g)
+}
+
+// GrantDeleteBatch 删除指定批次
+func (a *App) GrantDeleteBatch(userID, batchID int) error {
+	return a.grantStore().DeleteBatch(userID, batchID)
+}
+
+// GrantDelete 彻底收回该用户的**全部**额度
+func (a *App) GrantDelete(userID int) error {
+	return a.grantStore().DeleteAll(userID)
+}
+
+// GrantResetUsed 清零**全部批次**的已用量
+func (a *App) GrantResetUsed(userID int) error {
+	return a.grantStore().ResetUsedAll(userID)
+}
+
+// GrantResetUsedBatch 清零**指定批次**的已用量
+func (a *App) GrantResetUsedBatch(userID, batchID int) error {
+	return a.grantStore().ResetUsedBatch(userID, batchID)
+}
+
+// ---------------------------------------------------------------- 适配器
+
+// l1Adapter 把 app.ttlCache 适配成 usergrant.L1
+type l1Adapter struct{ c *ttlCache }
+
+func (l l1Adapter) Get(key string) (any, bool) { return l.c.get(key) }
+func (l l1Adapter) Set(key string, val any, ttl time.Duration) {
+	l.c.set(key, val, ttl)
+}
+func (l l1Adapter) Del(key string) { l.c.del(key) }
+
+// redisAdapter 把 redisclient.Pool 适配成 usergrant.Redis
+//
+// 注意 Del 的签名差异：Pool.Del 接受可变参数并返回 (int64, error)，
+// 而接口只需要「删掉一个键」，因此这里吞掉返回值，只透传错误。
+type redisAdapter struct{ c *redisclient.Pool }
+
+func (r redisAdapter) Get(key string) (string, error) { return r.c.Get(key) }
+func (r redisAdapter) SetEX(key string, sec int, v string) error {
+	return r.c.SetEX(key, sec, v)
+}
+func (r redisAdapter) Del(key string) error {
+	_, err := r.c.Del(key)
+	return err
 }

@@ -1,19 +1,5 @@
 // WorkBuddy 扫码/手机号登录（protocol=workbuddy 专用）。
-//
-// 对齐 PHP common/workbuddy-login.php：
-//  1. POST {base}/v2/plugin/auth/state?platform=CLI   → {state, authUrl}
-//  2. 用户在浏览器打开 authUrl 扫码/短信登录
-//  3. GET {base}/v2/plugin/auth/token?state=…          → {accessToken, refreshToken, expiresIn, domain}
-//  4. GET {base}/v2/plugin/login/account?state=…       → {uid, nickname, enterpriseId}
-//
-// 设计取舍（与 PHP 一致）：**无状态**。state 由前端持有，每次轮询原样带回，
-// 服务端不落库、不占 Redis。服务端只负责转发并整理成凭据 JSON。
-//
-// 关键实测事实：未授权时上游回 HTTP 200 + {code:11217,msg:"login ing..."}，
-// 不存在的 state 返回完全相同的响应，因此无法从上游判断「授权码是否过期」，
-// 过期由前端倒计时控制（WORKBUDDY_LOGIN_STATE_TTL = 900）。
-//
-// 关联：internal/app/workbuddy.go（凭据结构与区域判定）、internal/httpsrv/adminrelayproviders.go（路由）
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -21,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -183,4 +170,22 @@ func (a *App) WorkBuddyLoginPoll(state, region string) map[string]any {
 		"credential": cred,
 		"nickname":   strOf(a2.data, "nickname"),
 	}
+}
+
+// ---- 合并自 workbuddy_login_part2.go ----
+
+// 本文件由 workbuddy_login.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// workbuddyStateOK 授权码形状校验（上游是十六进制串）
+func workbuddyStateOK(state string) bool {
+	s := strings.TrimSpace(state)
+	if len(s) < 20 || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') && r != '-' {
+			return false
+		}
+	}
+	return true
 }

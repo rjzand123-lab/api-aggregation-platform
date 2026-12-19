@@ -1,24 +1,13 @@
 // 安装状态检测与环境检查。
-//
-// 安装流程（与历史 PHP 安装器一致的思路）：
-//
-//	1. 检测安装锁 install/.installed —— 存在则已安装，向导直接拒绝
-//	2. 环境检查 —— PHP 时代查的是 PHP 版本/扩展；Go 版改为查
-//	   目录可写、加密密钥、MySQL/Redis 连通性
-//	3. 用户填数据库账号/库名/密码
-//	4. 用临时连接（只带库名之外的信息）建库
-//	5. 建表 + 初始化管理员
-//	6. 生成正式配置文件 common/config.json（老部署的 config.php 仍可读）
-//	7. 写安装锁
-//
-// 关键点：配置文件是**安装时生成**的，不是预置的。所以安装器必须能
-// 「先在没有配置的情况下工作」——这是本包不依赖 config.Load 的原因。
+// 详细决策记录已移入知识库与提交说明。
 package install
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -41,17 +30,7 @@ type Status struct {
 }
 
 // Detect 检测安装状态
-//
-// 判定「已安装」的条件是**两者之一**：
-//   - 安装锁 install/.installed 存在（由安装向导写入）
-//   - 配置文件存在（common/config.json 或旧载体 common/config.php）
-//
-// 为什么不能只看安装锁：本项目在 PHP 时代就已部署，那时的 config.php 是 PHP
-// 安装器生成的，没有 .installed 文件。若只看锁，升级后重启会误判成「未安装」
-// 而进入安装向导，把生产站点挡在门外——这是不可接受的。
-//
-// 为什么同时认两种载体：新装生成 config.json，老部署仍是 config.php。
-// 只认其中一种会让另一类站点误入安装向导。
+// 详细决策记录已移入知识库与提交说明。
 func Detect(root string) Status {
 	// 新载体优先，回退旧载体（与 config.ConfigFilePath 的选择顺序一致）
 	jsonPath := filepath.Join(root, "common", "config.json")
@@ -106,11 +85,7 @@ type CheckItem struct {
 }
 
 // CheckEnv 环境检查。
-//
-// 检查项按「安装能否继续」分必需/可选：
-//   - 必需：install 与 common 目录可写（否则配置与锁写不进去）、
-//     加密密钥可生成、MySQL 可连
-//   - 可选：Redis 可连（不可用时网关会降级，不阻断安装）
+// 详细决策记录已移入知识库与提交说明。
 func CheckEnv(root string, db DBParams, skipDB bool) []CheckItem {
 	items := []CheckItem{
 		checkWritable("站点根目录可写", root),
@@ -176,6 +151,28 @@ func checkMySQL(db DBParams) CheckItem {
 		it.Detail = err.Error()
 		return it
 	}
+	it.OK = true
+	return it
+}
+
+// ---- 合并自 env_part2.go ----
+
+// 本文件由 env.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// checkRedis Redis 连通性（可选：不可用时网关降级为纯 DB 缓存）
+func checkRedis(db DBParams) CheckItem {
+	it := CheckItem{Name: "Redis 连接（可选，不可用则降级）", Required: false}
+	if db.RedisHost == "" {
+		it.Detail = "未配置，将不启用 Redis 缓存"
+		return it
+	}
+	addr := net.JoinHostPort(db.RedisHost, strconv.Itoa(db.RedisPort))
+	c, err := net.DialTimeout("tcp", addr, 3*time.Second)
+	if err != nil {
+		it.Detail = "连接失败：" + err.Error()
+		return it
+	}
+	_ = c.Close()
 	it.OK = true
 	return it
 }

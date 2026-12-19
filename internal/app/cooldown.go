@@ -5,6 +5,7 @@
 package app
 
 import (
+	"strings"
 	"time"
 )
 
@@ -30,26 +31,7 @@ func (a *App) RouteCooldownEnabled() bool {
 }
 
 // sourceCooldownHits Redis 里的连续失败计数；inc=true 时自增
-//
-// ttlSeconds 是本次冷却时长：计数键的 TTL **必须等于本次冷却秒数**，
-// 这样「冷却结束」与「计数归零」是同一个时刻。
-//
-// 历史缺陷（2026-11-23 修复）：旧实现固定用 IncrWithTTL(key, 3600)，
-// 即计数键活 1 小时而冷却只有 60/300/900 秒。后果是自我强化的死循环：
-//
-//	第 1 次 5xx → 冷却 60s，hits=1
-//	60s 后冷却到期，但 hits 仍为 1（还差 1 小时才过期）
-//	第 2 次 5xx → hits=2 → 冷却 300s
-//	300s 后到期，hits 仍是 2 → 第 3 次 5xx 直接 900s
-//	此后每次失败都按最高档锁 15 分钟
-//
-// 更糟的是 SourceCooldownClear（唯一会删这个键的地方）只在**成功返回**时调用，
-// 而源在 900 秒冷却期里根本不会被选中 → 永远不可能成功 → 计数永远清不掉。
-// 实测线上 `aiapi:source_cd_hits:75 = 4` 而该源 `fail_count = 1`，
-// 计数与实际失败次数脱钩，坐实了这个累积。
-//
-// 修复：TTL 与本次冷却时长一致。冷却到期 = 计数归零，阶梯重新从 60 秒开始。
-// ttlSeconds <= 0 时按最高档兜底，避免写出 TTL=-1 的永久键。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) sourceCooldownHits(sourceID int, inc bool, ttlSeconds int) int {
 	key := "source_cd_hits:" + Itoa(sourceID)
 	if !inc {
@@ -164,4 +146,294 @@ func (a *App) SourceCooldownRemaining(sourceID int) int {
 		return 0
 	}
 	return rem
+}
+
+// ---- 合并自 cooldown_part2.go ----
+
+// 本文件由 cooldown.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// SourceCooldownMark 标记源冷却
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) SourceCooldownMark(sourceID int, seconds int, reason string) {
+	if !a.RouteCooldownEnabled() || sourceID <= 0 {
+		return
+	}
+	until := time.Now().Add(time.Duration(seconds) * time.Second)
+	untilStr := until.In(a.locOrUTC()).Format("2006-01-02 15:04:05")
+	a.DB.Exec("UPDATE api_sources SET cooldown_until = ?, cooldown_reason = ? WHERE id = ?",
+		untilStr, reason, sourceID)
+	// 覆盖 Redis 键，跨进程即时生效
+	a.Redis.SetEX("source_cd:"+Itoa(sourceID), seconds, Itoa(int(until.Unix())))
+	a.l1.set("source_cd:"+Itoa(sourceID), until.Unix(), sourceCooldownCacheTTL*time.Second)
+	a.l1.del("sources_enabled")
+}
+
+// SourceCooldownClear 成功一次即清除冷却（同时归零连续失败计数）
+func (a *App) SourceCooldownClear(sourceID int) {
+	if sourceID <= 0 {
+		return
+	}
+	a.DB.Exec("UPDATE api_sources SET cooldown_until = NULL, cooldown_reason = '' WHERE id = ?", sourceID)
+	a.Redis.Del("source_cd:"+Itoa(sourceID), "source_cd_hits:"+Itoa(sourceID))
+	a.l1.del("source_cd:" + Itoa(sourceID))
+	a.l1.del("sources_enabled")
+}
+
+// ---------------------------------------------------------------- 源级分钟限流
+
+// SourceRateLimited 源是否**已经**超过每分钟请求限制（纯只读判断）
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) SourceRateLimited(sourceID int, model string) bool {
+	limit := a.Cfg.Limits.SourceMinute
+	if limit <= 0 {
+		limit = 60
+	}
+	redisKey := "rate:source:" + Itoa(sourceID)
+	if a.Redis != nil {
+		if v, err := a.Redis.Get(redisKey); err == nil {
+			if v == "" {
+				return false // 无计数 = 本分钟还没请求过
+			}
+			return atoiSafe(v) >= limit
+		}
+	}
+	// Redis 不可用：降级查库（同样只读）
+	period := a.Now().Format("2006-01-02 15:04")
+	ckey := "source:" + Itoa(sourceID)
+	count := 0
+	if row, err := a.DB.QueryRow(
+		"SELECT count FROM rate_counters WHERE ckey = ? AND period = ?",
+		ckey, period); err == nil {
+		count = intOf(row, "count")
+	}
+	return count >= limit
+}
+
+// RateHitSource 记录「本源即将处理一次请求」（真正发往上游前调用）
+//
+// 与 SourceRateLimited 分离是本次修复的核心：只有真打上游才消耗配额。
+// 选源阶段遍历候选时不得调用本函数，否则又会退化成「查一次算一次」。
+func (a *App) RateHitSource(sourceID int) {
+	redisKey := "rate:source:" + Itoa(sourceID)
+	// 原子 INCR + EXPIRE：分开写会在两步之间产生 TTL=-1 的僵死键，
+	// 计数超过上限后该源永久不可用（线上实测 count=128/TTL=-1）。
+	if _, err := a.Redis.IncrWithTTL(redisKey, 60); err == nil {
+		return
+	}
+	// 降级：DB 计数（原子 UPSERT）
+	period := a.Now().Format("2006-01-02 15:04")
+	ckey := "source:" + Itoa(sourceID)
+	a.DB.Exec(
+		`INSERT INTO rate_counters (ckey, period, count) VALUES (?, ?, 1)
+		 ON DUPLICATE KEY UPDATE count = count + 1`, ckey, period)
+}
+
+// ---------------------------------------------------------------- 密钥级冷却
+
+// toInt64Any 任意数值形态 → int64
+func toInt64Any(v any) (int64, bool) {
+	switch x := v.(type) {
+	case int64:
+		return x, true
+	case int:
+		return int64(x), true
+	case float64:
+		return int64(x), true
+	case string:
+		return int64(atoiSafe(x)), true
+	case []byte:
+		return int64(atoiSafe(string(x))), true
+	}
+	return 0, false
+}
+
+// KeyCooldownSeconds 密钥撞限流后的冷却时长（秒）
+// 详细决策记录已移入知识库与提交说明。
+const KeyCooldownSeconds = 60
+
+// keyCdSecondsToNextMinute 兼容旧调用点的兜底秒数（现在恒为 60）
+func keyCdSecondsToNextMinute() int {
+	return KeyCooldownSeconds
+}
+
+// KeyCooldownActive 该密钥是否在限流冷却中
+// 详细决策记录已移入知识库与提交说明。
+func (a *App) KeyCooldownActive(keyID int) bool {
+	if !a.RouteCooldownEnabled() || keyID <= 0 {
+		return false
+	}
+	// Redis 未接（单测 / 安装向导 / 缓存故障）：按「未冷却」处理。
+// 详细决策记录已移入知识库与提交说明。
+	if a.Redis == nil {
+		return false
+	}
+	// EXISTS 语义：TTL >= 0 表示存在
+	ttl, err := a.Redis.TTL("kcd:" + Itoa(keyID))
+	if err != nil {
+		return false
+	}
+	return ttl != -2
+}
+
+// KeyCooldownRemaining 该密钥还要冷却多少秒（0=未在冷却）
+func (a *App) KeyCooldownRemaining(keyID int) int {
+	if keyID <= 0 || a.Redis == nil {
+		return 0
+	}
+	ttl, err := a.Redis.TTL("kcd:" + Itoa(keyID))
+	if err != nil || ttl <= 0 {
+		return 0
+	}
+	return int(ttl)
+}
+
+// ---- 合并自 cooldown_part3.go ----
+
+// 本文件由 cooldown.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// KeyCooldownMinRemaining 一组密钥里最早恢复的还要等几秒（0=至少一个可用）
+func (a *App) KeyCooldownMinRemaining(keyIDs []int) int {
+	min := -1
+	for _, id := range keyIDs {
+		rem := a.KeyCooldownRemaining(id)
+		if rem <= 0 {
+			return 0
+		}
+		if min < 0 || rem < min {
+			min = rem
+		}
+	}
+	if min < 0 {
+		return 0
+	}
+	return min
+}
+
+// KeyCooldownMark 标记密钥冷却（默认 60 秒），返回本次冷却秒数
+//
+// 上限放宽到 24 小时：每日额度耗尽（QuotaExhausted）要冷却到「次日刷新时刻」，
+// 那可能远大于 60 秒。限流路径仍只传 nil（= KeyCooldownSeconds）。
+func (a *App) KeyCooldownMark(keyID int, seconds *int) int {
+	if keyID <= 0 || !a.RouteCooldownEnabled() {
+		return 0
+	}
+	sec := KeyCooldownSeconds
+	if seconds != nil {
+		sec = *seconds
+		if sec < 1 {
+			sec = 1
+		}
+		if sec > 86400 {
+			sec = 86400
+		}
+	}
+	a.Redis.SetEX("kcd:"+Itoa(keyID), sec, "1")
+	return sec
+}
+
+// KeyCooldownClear 成功一次即解除该密钥冷却
+func (a *App) KeyCooldownClear(keyID int) {
+	if keyID <= 0 {
+		return
+	}
+	a.Redis.Del("kcd:" + Itoa(keyID))
+}
+
+// CooldownWait 冷却期等待查询
+//
+// 详细决策记录已移入知识库与提交说明。
+type CooldownWait struct {
+	Seconds int
+	Reason  string
+}
+
+// CooldownWaitScan 扫描候选源，返回仍在冷却中的最长剩余秒数
+//
+// model 为空表示 auto 模式（不按模型过滤）。
+func (a *App) CooldownWaitScan(model string, keyType *int, userID *int, tierMask *int, requireVision bool) CooldownWait {
+	best := CooldownWait{}
+	if !a.RouteCooldownEnabled() {
+		return best
+	}
+	now := time.Now()
+	for _, src := range a.SourcesForUser(userID) {
+		if !a.SourceRouteAllowed(keyType, src, userID, tierMask) {
+			continue
+		}
+		if model != "" && !SourceSupports(src, model) {
+			continue
+		}
+		if requireVision && !SourceHasVision(src) {
+			continue
+		}
+		until := a.sourceCooldownFromDB(intOf(src, "id"))
+		if until <= now.Unix() {
+			continue
+		}
+		rem := int(until - now.Unix())
+		if rem > best.Seconds {
+			best.Seconds = rem
+			best.Reason = strOf(src, "cooldown_reason")
+		}
+	}
+	return best
+}
+
+// CooldownReject 选源失败时的准确拒绝（429 限流 / 503 其它）
+//
+// 返回 (消息, 状态码, Retry-After)；无冷却返回零值。
+func (a *App) CooldownReject(wait CooldownWait) (string, int, int) {
+	if wait.Seconds <= 0 {
+		return "", 0, 0
+	}
+	reason := wait.Reason
+	isRateLimit := reason == "" || strings.Contains(reason, "限流")
+	retry := wait.Seconds
+	if retry < 1 {
+		retry = 1
+	}
+	if isRateLimit {
+		return "模型服务暂时达到上游限流，约 " + Itoa(retry) + " 秒后自动恢复",
+			429, retry
+	}
+	return "模型服务暂时不可用（" + reason + "），约 " + Itoa(retry) + " 秒后自动重试",
+		503, retry
+}
+
+// ---- 合并自 cooldown_part4.go ----
+
+// 本文件由 cooldown.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// KeyCooldownWaitScan 扫描候选源的 key 级冷却，返回最早恢复秒数
+//
+// 用于选源完全失败时判断「是不是所有源的密钥都在冷却」。
+func (a *App) KeyCooldownWaitScan(model string, keyType *int, userID *int, tierMask *int) int {
+	best := 0
+	for _, src := range a.SourcesForUser(userID) {
+		if !a.SourceRouteAllowed(keyType, src, userID, tierMask) {
+			continue
+		}
+		if model != "" && !SourceSupports(src, model) {
+			continue
+		}
+		if a.SourceCooldownActive(intOf(src, "id")) {
+			continue // 源级冷却由 CooldownWaitScan 负责
+		}
+		keys := a.SourceKeysEnabled(intOf(src, "id"))
+		if len(keys) == 0 {
+			continue
+		}
+		ids := make([]int, 0, len(keys))
+		for _, k := range keys {
+			ids = append(ids, intOf(k, "id"))
+		}
+		rem := a.KeyCooldownMinRemaining(ids)
+		if rem <= 0 {
+			return 0 // 至少有一个 key 可用
+		}
+		if best == 0 || rem < best {
+			best = rem
+		}
+	}
+	return best
 }

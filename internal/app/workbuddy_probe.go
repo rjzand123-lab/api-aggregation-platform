@@ -70,11 +70,7 @@ func (a *App) workbuddyBillingHeaders(c *WorkBuddyCred) []HeaderKV {
 }
 
 // WorkBuddyModelItem 目录里的一条模型（形状对齐前端 mergeFromApi 的入参）
-//
-// 为什么不能只回 []string：前端 source-modal-models.js 的 mergeFromApi 读的是
-// m.id / m.name / m.multiplier / m.vision。只回字符串数组时 m.id 恒为
-// undefined，模型虽被 push 进列表但每行都是空的一片——用户划到底也"看不到
-// 模型"。这里直接给出结构化字段，前后端契约对齐。
+// 详细决策记录已移入知识库与提交说明。
 type WorkBuddyModelItem struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name,omitempty"`
@@ -92,12 +88,7 @@ type WorkBuddyModelItem struct {
 }
 
 // WorkBuddyProbeModels 从 /v3/config 拉模型目录
-//
-// 注意：旧的 /console/enterprises/personal/models 在国际版 500，国区也非权威；
-// /v3/config 才是产品文档与桌面客户端一致的路径。
-//
-// 返回 (结构化模型, 请求地址, 错误)。第二个返回值仍是 []string 兼容旧调用方，
-// 见 WorkBuddyProbeModelsRich。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) WorkBuddyProbeModels(plainCredential string) ([]string, string, string) {
 	rich, url, errMsg := a.WorkBuddyProbeModelsRich(plainCredential)
 	if errMsg != "" {
@@ -165,4 +156,283 @@ func mapOfAny(v any) map[string]any {
 		return m
 	}
 	return nil
+}
+
+// ---- 合并自 workbuddy_probe_part2.go ----
+
+// 本文件由 workbuddy_probe.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// extractModelItems 从 /v3/config 里提取结构化模型列表（去重保序）
+//
+// 优先读顶层 data.models（实测最权威、带 credits）；找不到时退回递归扫描，
+// 兼容不同版本把目录放在别处的情况。
+func extractModelItems(root map[string]any) []WorkBuddyModelItem {
+	out := make([]WorkBuddyModelItem, 0, 32)
+	seen := map[string]bool{}
+
+	add := func(m map[string]any) {
+		id := strings.TrimSpace(strOf(m, "id"))
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, WorkBuddyModelItem{
+			ID:         id,
+			Name:       strings.TrimSpace(strOf(m, "name")),
+			Multiplier: workbuddyParseCredits(strOf(m, "credits")),
+			Vision:     boolOf(m, "supportsImages"),
+			// 长度信息：优先 contextWindow.defaultLength，退回 maxInputTokens。
+			// 用 defaultLength 而不是上限 960000——默认值是产品实际用的窗口，
+			// 上限是理论可配的最大值，按上限填会让预算算得过于乐观。
+			ContextWindow:   workbuddyContextLen(m),
+			MaxInputTokens:  intOf(m, "maxInputTokens"),
+			MaxOutputTokens: intOf(m, "maxOutputTokens"),
+			Tools:           boolOf(m, "supportsToolCall"),
+			Reasoning:       boolOf(m, "supportsReasoning"),
+		})
+	}
+
+	// 首选：data.models（或根上的 models）
+	for _, holder := range []map[string]any{root, mapOfAny(root["data"])} {
+		if holder == nil {
+			continue
+		}
+		if arr, ok := holder["models"].([]any); ok {
+			for _, it := range arr {
+				if m, ok := it.(map[string]any); ok {
+					add(m)
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+
+	// 兜底：递归扫描（只收带 id 的对象）
+	var walk func(v any, depth int)
+	walk = func(v any, depth int) {
+		if depth > 6 || v == nil {
+			return
+		}
+		switch x := v.(type) {
+		case []any:
+			for _, item := range x {
+				if m, ok := item.(map[string]any); ok && strings.TrimSpace(strOf(m, "id")) != "" {
+					add(m)
+					continue
+				}
+				walk(item, depth+1)
+			}
+		case map[string]any:
+			for _, val := range x {
+				walk(val, depth+1)
+			}
+		}
+	}
+	walk(root, 0)
+	return out
+}
+
+// WorkBuddyCreditsResult 积分查询结果
+type WorkBuddyCreditsResult struct {
+	OK            bool
+	Total         float64
+	CreditTotal   float64
+	ResourceTotal float64
+	Accounts      []map[string]any
+	Message       string
+	Error         string
+}
+
+// ---- 合并自 workbuddy_probe_part3.go ----
+
+// 本文件由 workbuddy_probe.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// WorkBuddyFetchCredits 查询积分余额
+//
+// 信封是多层嵌套：data.Response.Data.Accounts。
+// 每个套餐的剩余额度必须**逐个 clamp 后再相加**——先加总再 clamp 会让一个异常负值
+// 扣掉别家的额度（上游偶发 CycleCapacityRemain > CycleCapacitySize，历史实测踩过）。
+func (a *App) WorkBuddyFetchCredits(plainCredential string) WorkBuddyCreditsResult {
+	c := WorkBuddyParseCredential(plainCredential)
+	if c == nil {
+		return WorkBuddyCreditsResult{Error: "凭据无法解析"}
+	}
+	// 过滤字段名必须是 CycleEndTimeRange*；写成 PackageEndTimeRange* 上游会静默回 0 条。
+	now := time.Now()
+	body, _ := json.Marshal(map[string]any{
+		"PageNumber":             1,
+		"PageSize":               100,
+		"ProductCode":            "p_tcaca",
+		"Status":                 []int{0, 3},
+		"CycleEndTimeRangeBegin": now.Format("2006-01-02 15:04:05"),
+		// 窗口取 400 天：覆盖年付套餐，避免到期日较远的套餐被过滤掉
+		"CycleEndTimeRangeEnd": now.AddDate(0, 0, 400).Format("2006-01-02 15:04:05"),
+	})
+	url := workbuddyBillingBase(c.Domain) + "/v2/billing/meter/get-user-resource"
+	headers := a.workbuddyBillingHeaders(c)
+	res := a.probeHTTP(http.MethodPost, url, headers, body, 20*time.Second)
+	if res.Err != nil {
+		return WorkBuddyCreditsResult{Error: "请求失败：" + res.Err.Error()}
+	}
+	if res.HTTP < 200 || res.HTTP >= 300 {
+		return WorkBuddyCreditsResult{Error: "上游 HTTP " + Itoa(res.HTTP)}
+	}
+	return workbuddyParseCreditBody(res.Body)
+}
+
+// workbuddyParseCreditBody 解析计费接口返回，只把 credits 套餐计入对话积分。
+// 资源点（CapacityUnit=point）是云服务额度，不能用于对话，单独统计。
+func workbuddyParseCreditBody(body []byte) WorkBuddyCreditsResult {
+	var j map[string]any
+	if json.Unmarshal(body, &j) != nil {
+		return WorkBuddyCreditsResult{Error: "响应不是 JSON"}
+	}
+	if code := intOf(j, "code"); code != 0 {
+		msg := strOf(j, "msg")
+		if msg == "" {
+			msg = "上游返回错误"
+		}
+		return WorkBuddyCreditsResult{Error: "上游拒绝：" + msg}
+	}
+	// 信封：data.Response.Data.Accounts
+	data, _ := j["data"].(map[string]any)
+	response, _ := data["Response"].(map[string]any)
+	inner, _ := response["Data"].(map[string]any)
+	rawList, _ := inner["Accounts"].([]any)
+
+	accounts := make([]map[string]any, 0, len(rawList))
+	total := 0.0
+	creditTotal := 0.0
+	resourceTotal := 0.0
+	for _, item := range rawList {
+		acc, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		num := func(k string) float64 {
+			if v, ok := acc[k]; ok && v != nil {
+				return floatOf(acc, k)
+			}
+			return 0
+		}
+		size := num("CycleCapacitySize")
+		cycleRemain := num("CycleCapacityRemain")
+		if size <= 0 {
+			continue
+		}
+		// 逐套餐 clamp 后再相加（关键：避免异常负值扣掉别家额度）
+		remain := cycleRemain
+		if remain < 0 {
+			remain = 0
+		}
+		if remain > size {
+			remain = size
+		}
+		unit := strings.ToLower(strings.TrimSpace(strOf(acc, "CapacityUnit")))
+		if unit == "" {
+			unit = "credits"
+		}
+		if unit == "credits" {
+			total += remain
+			creditTotal += size
+		} else {
+			resourceTotal += remain
+		}
+		// 字段名对齐上游：PackageName / CycleCapacitySize / CycleCapacityRemain / CycleEndTime。
+		name := strOf(acc, "PackageName")
+		if name == "" {
+			name = strOf(acc, "SubProductName")
+		}
+		if name == "" {
+			name = "套餐"
+		}
+		accounts = append(accounts, map[string]any{
+			"name":     name,
+			"capacity": size,
+			"remain":   remain,
+			"used":     size - remain,
+			"end_time": strOf(acc, "CycleEndTime"),
+			"unit":     unit,
+		})
+	}
+	msg := "剩余 " + trimNumStr(total)
+	if resourceTotal > 0 {
+		msg += "（资源点 " + trimNumStr(resourceTotal) + " 不可用于对话）"
+	}
+	return WorkBuddyCreditsResult{
+		OK: true, Total: total, CreditTotal: creditTotal, ResourceTotal: resourceTotal,
+		Accounts: accounts, Message: msg,
+	}
+}
+
+// WorkBuddyCheckinResult 签到结果
+type WorkBuddyCheckinResult struct {
+	OK      bool
+	Status  string // claimed / already / unsupported
+	Message string
+}
+
+// WorkBuddyCheckin 执行每日签到
+func (a *App) WorkBuddyCheckin(plainCredential string) WorkBuddyCheckinResult {
+	c := WorkBuddyParseCredential(plainCredential)
+	if c == nil {
+		return WorkBuddyCheckinResult{Message: "凭据无法解析"}
+	}
+	// 企业号不支持签到，直接给确定结论，不打这趟注定失败的请求
+	if c.EnterpriseID != "" {
+		return WorkBuddyCheckinResult{OK: true, Status: "unsupported", Message: "企业账号不支持每日签到"}
+	}
+	url := workbuddyBillingBase(c.Domain) + "/v2/billing/meter/daily-checkin"
+	headers := a.workbuddyBillingHeaders(c)
+	res := a.probeHTTP(http.MethodPost, url, headers, []byte("{}"), 20*time.Second)
+	if res.Err != nil {
+		return WorkBuddyCheckinResult{Message: "请求失败：" + res.Err.Error()}
+	}
+	var j map[string]any
+	json.Unmarshal(res.Body, &j)
+	if res.HTTP >= 200 && res.HTTP < 300 && intOf(j, "code") == 0 {
+		return WorkBuddyCheckinResult{OK: true, Status: "claimed", Message: "签到成功"}
+	}
+	// 10001 通常表示「今天已签」或「无此活动」，按文案区分（不谎报已签）
+	msg := strOf(j, "msg")
+	if intOf(j, "code") == 10001 {
+		if strings.Contains(msg, "已") || strings.Contains(strings.ToLower(msg), "already") {
+			return WorkBuddyCheckinResult{OK: true, Status: "already", Message: "今天已经签过到了"}
+		}
+		return WorkBuddyCheckinResult{OK: true, Status: "unsupported", Message: "该账号无签到活动（" + msg + "）"}
+	}
+	if msg == "" {
+		msg = "HTTP " + Itoa(res.HTTP)
+	}
+	return WorkBuddyCheckinResult{Message: "签到失败：" + msg}
+}
+
+// ---------------------------------------------------------------- 工具
+
+// ---- 合并自 workbuddy_probe_part4.go ----
+
+// 本文件由 workbuddy_probe.go 按职责拆分而来（原文件超 200 行硬上限）。
+
+// trimNumStr 浮点转字符串（去掉多余小数位）
+func trimNumStr(f float64) string {
+	if f == float64(int(f)) {
+		return Itoa(int(f))
+	}
+	return strconv.FormatFloat(f, 'f', -1, 64)
+}
+
+// workbuddyContextLen 从模型对象取「默认上下文窗口」
+//
+// 上游形状：contextWindow: {defaultLength: 300000, supportedLengths: [...]}
+// 优先 defaultLength（产品实际用的窗口）；缺失时退回 maxInputTokens（理论上限）。
+// 两者都没有则返回 0（= 未知，调用方跳过写入）。
+func workbuddyContextLen(m map[string]any) int {
+	if cw := mapOfAny(m["contextWindow"]); cw != nil {
+		if n := intOf(cw, "defaultLength"); n > 0 {
+			return n
+		}
+	}
+	return intOf(m, "maxInputTokens")
 }

@@ -8,13 +8,13 @@ scope:
   - internal/app/anthropic*.go
 source_files:
   - internal/httpsrv/anthropic_to_chat.go
-  - internal/httpsrv/chat_part4.go
+  - internal/httpsrv/chat.go
   - internal/app/anthropic_request_in.go
   - internal/app/anthropic.go
-  - internal/app/anthropic_part2.go
+  - internal/app/anthropic.go
   - internal/app/anthropic_stream_out.go
-  - internal/app/anthropic_stream_out_part2.go
-  - internal/app/anthropic_stream_out_part3.go
+  - internal/app/anthropic_stream_out.go
+  - internal/app/anthropic_stream_out.go
 ---
 
 ## 结论
@@ -38,7 +38,7 @@ source_files:
 
 ## 修法（两份实现必须对称）
 
-出向 `chat → anthropic`（`anthropic_part2.go`）与入向 `anthropic → chat`
+出向 `chat → anthropic`（`anthropic.go`）与入向 `anthropic → chat`
 （`anthropic_request_in.go`）是一对，只做一半等于没做。入向要处理：
 
 | Anthropic | chat | 注意 |

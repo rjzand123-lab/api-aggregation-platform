@@ -46,12 +46,7 @@ window.AdminSettingsFetch = (() => {
     // CDN 真实 IP 同理：失败按「关闭」契约默认值渲染，不阻塞整页
     try { cdn = await Api.call('/api/admin?route=cdn_settings', {}, true); }
     catch (e) { cdn = { cdn_mode: 'off', cdn_trusted_cidrs: '', cdn_ip_header: 'x-forwarded-for', cdn_trust_all: 0, detected_ip: '' }; }
-    // 每分钟限速默认值：失败按后端兜底值渲染。
-    //
-    // 2026-12-08：四档阈值改为 10 / 20 / 30 / 45，与 app/rpmDefaults 逐字一致。
-    // 旧兜底是 10/20/40/-1（最高档不限）——那是「按用户等级」的旧口径，
-    // 等级恒为一后它已经不成立，留着会让管理员在接口失败时看到一个
-    // 与真实运行值不同的页面。
+    // 每分钟限速默认值：失败按后端兜底值渲染（四档 10/20/30/45，与后端一致）。
     try { rpm = await Api.call('/api/admin?route=rpm_settings', {}, true); }
     catch (e) {
       rpm = { rpm_level_0: 10, rpm_level_1: 20, rpm_level_2: 30, rpm_level_3: 45,
@@ -82,6 +77,7 @@ window.AdminSettingsFetch = (() => {
         settings: {
           context_guard_mode: '0', context_guard_warn_tokens: '200000', model_identity_guard: '0',
           protocol_validate: '0', param_guard: '0', response_integrity: '0', quality_log_fields: '1',
+          auto_probe_enabled: '0',
         },
         meta: { models_total: 0, with_window: 0, with_tools: 0, with_mode: 0 },
       };
