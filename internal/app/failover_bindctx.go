@@ -1,4 +1,4 @@
-// 会话绑定上下文的构建（会话粘性 / 密钥独占 / 共享号不锁定）。
+// 会话绑定上下文的构建（会话粘性 / 密钥独占）。
 // 指纹与消息数由调用方用客户端原始请求算一次并传入（选源与转发共用），本文件不重算。
 // 绑定来源统一读 bctx.BoundRoute（全局键 session_route，兼容旧键）。
 package app
@@ -76,7 +76,7 @@ func SessionIdentityOf(headers map[string]string, body map[string]any) SessionId
 
 // sessionLockedState 该会话是否锁定在某个账号（严格粘性）。
 // 与 prepareKeyCandidates 同源（bctx.BoundRoute）、同解绑口径（额度/积分耗尽即解绑）。
-// 共享号不锁定；候选里还有共享号时也不锁定（见 deferSessionLockToShared）。
+// 共享号与普通号同等参与锁定（2026-12-19）。
 func (a *App) sessionLockedState(src map[string]any, bctx bindCtx, keys []map[string]any) (bool, int) {
 	if !bctx.Affinity || bctx.Fingerprint == "" {
 		return false, 0
@@ -95,14 +95,7 @@ func (a *App) sessionLockedState(src map[string]any, bctx bindCtx, keys []map[st
 	if sk == nil {
 		return false, 0 // 绑定的账号已不在候选里（被停用/删除）
 	}
-	// 共享号不锁定（与 prepareKeyCandidates 的 deferSessionLockToShared 同口径）：
-	// 多个共享号时每次随机挑，不能死磕一个。
-	if intOf(sk, "shared") == 1 {
-		return false, 0
-	}
-	if deferSessionLockToShared(keys, boundID) {
-		return false, 0
-	}
+
 	// 长冷却：当天不可能恢复，解绑改选同源其它账号。
 	// 积分恢复（签到成功）后立即解除冷却。
 	if active, _ := a.quotaCooldownForAccount(src, sk); active {

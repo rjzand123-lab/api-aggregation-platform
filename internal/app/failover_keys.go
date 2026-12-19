@@ -23,7 +23,7 @@ type keyCandidates struct {
 }
 
 // prepareKeyCandidates 洗牌并应用共享号优先/会话粘性锁定。
-// 共享号在洗牌后排到最前；候选里有共享号时不锁定（每次随机挑一个）。
+// 共享号在洗牌后排到最前；锁定规则与普通号相同。
 // 其余情况：已绑定 → 严格锁定该账号；未绑定 → 保持洗牌顺序。
 // 额度/积分耗尽/限流冷却时解绑（见下方各分支）；锁定账号豁免密钥独占租约。
 func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bctx bindCtx) keyCandidates {
@@ -89,12 +89,9 @@ func (a *App) prepareKeyCandidates(src map[string]any, keys []map[string]any, bc
 				bctx.ClientKeyID, bctx.SourceID, TruncRunes(bctx.Fingerprint, 8), c.boundKeyID)
 			return c
 		}
-		// 共享号不参与粘性锁定：候选里还有共享号时本轮不锁定，按「共享号优先随机」试。
-		// 绑定的是共享号也重新随机（共享号是先用先弃的临时号，不能死磕一个）。
-		if deferSessionLockToShared(shuffled, c.boundKeyID) {
-			log.Printf("会话粘性: key=%d src=%d fp=%s 本轮不锁定，按共享号优先随机选号",
-				bctx.ClientKeyID, bctx.SourceID, TruncRunes(bctx.Fingerprint, 8))
-		} else if locked := orderKeysBySession(shuffled, c.boundKeyID); locked != nil {
+		// 共享号与普通号同等参与会话粘性（2026-12-19）：选中后固定使用，
+		// 不再每轮在共享号里随机换。
+		if locked := orderKeysBySession(shuffled, c.boundKeyID); locked != nil {
 			c.shuffled = locked
 			c.lockedKeyID = c.boundKeyID
 		}
