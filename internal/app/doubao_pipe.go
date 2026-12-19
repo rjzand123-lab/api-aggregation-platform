@@ -1,9 +1,6 @@
 // 豆包流式管道（从 response_part2.go 的 pipeStream 分派而来）。
-//
-// 为什么单独一个管道：豆包上游是「id:/event:/data:」三行帧，帧边界在空行。
-// 通用的按行 Scanner 会把 event 行与 data 行拆成两次迭代，转换器拿不到
-// 「哪个 event 配哪个 data」；而按行转发又会把 event 行当无 data 事件发出去，
-// 严格客户端（OpenAI SDK）遇到会 JSON.parse 失败整条流挂掉。
+// 豆包上游是「id:/event:/data:」三行帧，必须自己切帧；按行转发会把 event 行
+// 当无 data 事件发出去，严格客户端（OpenAI SDK）遇到会整条流挂掉。
 package app
 
 import (
@@ -46,7 +43,9 @@ func pipeDoubaoStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 				}
 			}
 			// 业务错误帧（STREAM_ERROR）到达即停：继续读只会拿到空尾巴
-			if conv.SSEError() != "" {
+			// 只认真正的错误帧：SSEError() 在「尚未收到结束标记」时也会报截断，
+			// 那是读到 EOF 之后的结论，不能用来中断读取循环。
+			if conv.errMsg != "" {
 				break
 			}
 		}
@@ -91,13 +90,8 @@ func pipeDoubaoStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 	return out
 }
 
-// writeConvFrames 把 chat SSE 文本逐行喂给出向转换器
-//
-// 出向转换器按 "\n\n" 切帧，逐行喂并补回换行即可还原帧边界。
-//
-// 循环末尾原本还有一个 io.WriteString(w, "") + Flush：空写不会产生 body
-// 字节，却会触发 net/http 的**隐式 WriteHeader(200)**——正是要让空流不发
-// 头所不能接受的。真正有帧时循环内已经 flush 过，这一句删掉不改变任何输出。
+// writeConvFrames 把 chat SSE 文本逐行喂给出向转换器（按 "\n\n" 切帧，补回换行还原边界）。
+// 这里不能加空写 + Flush：空写会触发 net/http 隐式 WriteHeader(200)，空流就不该发头。
 func writeConvFrames(sw *streamWriter, conv clientStreamConv, sse string) {
 	for _, line := range strings.Split(sse, "\n") {
 		if line == "" {
