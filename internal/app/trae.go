@@ -427,7 +427,7 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 
 	appVersion := intOf(cred, "appVersionCode")
 	if appVersion == 0 {
-		appVersion = 1238630385922
+		appVersion = traeDefaultVersionCode
 	}
 	function := strings.TrimSpace(strOf(cred, "function"))
 	// 槽位口径：只认实测可用的聊天槽位，其余一律改写（2026-11-27 实测修正）
@@ -532,18 +532,43 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 	}
 	token := strOf(cred, "token")
 	// User-Agent 必须显式设置：Go 的默认 UA "Go-http-client/1.1" 会被 Trae 上游
-	// 识别为非官方客户端并返回 event:error(code 4011)，而 PHP cURL 默认不发 UA
-	// 所以一直正常。用空 UA 与官方 UA 都实测可用，这里取空值以最贴近 cURL 行为。
+	// 识别为非官方客户端并返回 event:error(code 4011)。
+	// 2026-12-19：对齐当前客户端插件的公开请求头（版本号、产品标识、追踪头），
+	// 不引入插件内部字段。版本号与凭据里的 appVersionCode 同源。
+	versionCode := Itoa(appVersion)
+	traceID := randomHex(32)
 	headers := []HeaderKV{
 		{"Content-Type", "application/json"},
 		{"Authorization", "Cloud-IDE-JWT " + token},
 		{"x-ide-token", token},
 		{"Accept", "text/event-stream"},
-		{"User-Agent", ""},
+		{"User-Agent", "Trae/" + versionCode},
+		{"x-app-id", traeAppIDFor(a, cred)},
+		{"x-app-version-code", versionCode},
+		{"x-ide-version-code", versionCode},
+		{"x-ide-version-type", "stable"},
+		{"x-plugin-channel", "icube-ai"},
+		{"request-traffic-type", "prod"},
+		{"x-custom-trace-id", traceID},
+		{"x-flow-traceparent", "04-" + traceID + "-" + traceID[:16] + "-01"},
 	}
 	// 设备号：按 userId 派生，覆盖凭据原值
 	if dev := a.traeDeviceID(cred); dev != "" {
 		headers = append(headers, HeaderKV{"x-device-id", dev})
+	}
+	if machine := strings.TrimSpace(strOf(cred, "machineId")); machine != "" {
+		headers = append(headers, HeaderKV{"x-machine-id", machine})
+	}
+	if devType := strings.TrimSpace(strOf(cred, "deviceType")); devType != "" {
+		headers = append(headers, HeaderKV{"x-device-type", devType})
+	}
+	if osVer := strings.TrimSpace(strOf(cred, "osVersion")); osVer != "" {
+		headers = append(headers, HeaderKV{"x-os-version", osVer})
+	}
+	if appVer := strings.TrimSpace(strOf(cred, "appVersion")); appVer != "" {
+		headers = append(headers,
+			HeaderKV{"x-app-version", appVer},
+			HeaderKV{"x-ide-version", appVer})
 	}
 	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
 	return &UpstreamRequest{URL: endpoint, Headers: headers, Payload: raw}, nil

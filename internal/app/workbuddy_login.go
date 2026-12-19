@@ -15,7 +15,7 @@ import (
 const (
 	workbuddyLoginTimeout = 20  // 秒
 	workbuddyLoginTTL     = 900 // 授权码有效期（秒），前端倒计时用
-	workbuddyLoginVersion = "5.7.6"
+	workbuddyLoginVersion = "5.8.3"
 )
 
 // workbuddyLoginBase 登录基址（按 region，与 chat 基址不同）
@@ -47,7 +47,7 @@ func workbuddyLoginHeaders(region string) []HeaderKV {
 		{"Origin", origin},
 		{"Referer", origin + "/"},
 		{"User-Agent", workbuddyClientUA},
-		{"X-Product", "SaaS"},
+		{"X-Product", workbuddyAttributionName},
 		{"X-IDE-Type", "WorkBuddy"},
 		{"X-IDE-Name", "WorkBuddy"},
 		{"X-IDE-Version", workbuddyLoginVersion},

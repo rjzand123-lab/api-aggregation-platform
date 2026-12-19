@@ -19,9 +19,9 @@ import (
 const (
 	// 官方客户端 UA（上游会校验，缺失/异常可能被拒）
 	workbuddyClientUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-		"(KHTML, like Gecko) WorkBuddy/5.7.0 Chrome/128.0.0.0 Electron/32.0.0 Safari/537.36"
-	// 官方桌面客户端版本号
-	workbuddyClientVersion = "5.7.6"
+		"(KHTML, like Gecko) WorkBuddy/5.8.3 Chrome/128.0.0.0 Electron/32.0.0 Safari/537.36"
+	// 官方桌面客户端版本号（2026-12-19 对齐 dsh-connect-workbuddy 当前自报值）
+	workbuddyClientVersion = "5.8.3"
 	// 归属头里的客户端自称。
 	//
 	// 与插件 dsh-connect-workbuddy 的 balanced 档一致：X-Product / X-IDE-Name /

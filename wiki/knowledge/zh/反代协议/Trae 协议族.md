@@ -181,3 +181,5 @@ high 118 / extra_high 122——**无显著差异**（样本离散度很小，不
 > 2026-12-15：`TraeCreditsResult` 新增 `Packages`（额度包明细）；`TraeFetchCredits` 从 `user_entitlement_pack_list` 解析额度包（`trae_probe_packs.go`），积分合计与协议字段不变，本卡结论不变。
 
 > 2026-12-15（复核数量）：`internal/app/trae*.go`（33 个源文件）自 `1812367` 起**零 diff**；上一批 `2184657`（删除全部反代渠道内置模型名单）已把 `TraeProbeModels` 收敛成「只认倍率注册表里 `Selected` 的可见模型、拉不到就如实报错」（`trae_probe.go:62-84`、`trae_rates.go:45-51`），与正文「模型目录的真实来源就是倍率注册表」「2026-12-14 起彻底删除兜底名单」两条一致。SSE 事件形状、`config_name` 选模型、鉴权三件套等协议层结论未变。
+
+- 2026-12-19：Trae 对话请求头对齐当前客户端公开参数（`x-app-id` / 版本号 / 追踪头 / 设备类型与系统版本头），凭据缺 `appVersionCode` 时默认构建号改用现役值；接口地址与请求体字段未变。
