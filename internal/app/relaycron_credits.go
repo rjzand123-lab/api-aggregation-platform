@@ -15,24 +15,7 @@ func (a *App) relayCronRunCredits(sum *RelayCronSummary, creditTasks []creditTas
 		t := creditTasks[i]
 		r := a.RelayAccountCredits(t.protocol, t.plain, t.keyID)
 		if r.OK {
-			// 只带非 nil 的字段：Total/Consumed/Ratio 是指针，某些渠道（Trae）
-			// 只返回 remain。把 nil 指针塞进 map 会被拼成字面量 '<nil>'，
-			// MySQL 报 error 1366 Incorrect decimal value 整条 UPDATE 失败。
-			cv := map[string]any{"remain": r.Remain}
-			if r.Total != nil {
-				cv["total"] = *r.Total
-			}
-			if r.Consumed != nil {
-				cv["consumed"] = *r.Consumed
-			}
-			if r.Ratio != nil {
-				cv["ratio"] = *r.Ratio
-			}
-			// 套餐明细一并缓存：后台列表与弹窗都读这份缓存，缺了它
-			// 就只能显示合计数字（WorkBuddy 明明有多个套餐）
-			if len(r.Packages) > 0 {
-				cv["packages"] = r.Packages
-			}
+			cv := relayCreditsSnapshot(r)
 			// 不再丢弃写库错误：失败要计入 Failed，否则日志报「成功」而库里没变
 			if e := a.RelayStateSaveCredits(t.sid, t.key, cv, ""); e != nil {
 				log.Printf("积分保存失败 sid=%d: %v", t.sid, e)
@@ -45,4 +28,25 @@ func (a *App) relayCronRunCredits(sum *RelayCronSummary, creditTasks []creditTas
 			sum.CreditsFailed++
 		}
 	}
+}
+
+// relayCreditsSnapshot 把积分查询结果转成写库字段
+//
+// 只带非 nil 字段：Total/Consumed/Ratio 是指针，某些渠道只返回 remain。
+// nil 指针塞进 map 会被拼成 '<nil>'，MySQL 1366 整条更新失败。
+func relayCreditsSnapshot(r RelayCreditsResult) map[string]any {
+	cv := map[string]any{"remain": r.Remain}
+	if r.Total != nil {
+		cv["total"] = *r.Total
+	}
+	if r.Consumed != nil {
+		cv["consumed"] = *r.Consumed
+	}
+	if r.Ratio != nil {
+		cv["ratio"] = *r.Ratio
+	}
+	if len(r.Packages) > 0 {
+		cv["packages"] = r.Packages
+	}
+	return cv
 }

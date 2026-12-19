@@ -103,7 +103,11 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 	// 额度耗尽（402 或响应体命中关键词）：不是限流，等到每日刷新时刻才恢复。
 	// 必须在「限流码」判断**之前**并且互斥：402 命中额度就不该再按 60 秒冷却。
 	if QuotaExhausted(src, at.HTTP, at.Body) {
-		if sec := a.QuotaCooldownMark(src, keyID); sec > 0 {
+		// 反代账号被判额度耗尽前先实时查积分：还有余额说明是上游误报/限流文案，不锁账号（2026-12-19）。
+		if a.RelayCreditsStillAvailable(src, sk) {
+			kcs := a.KeyCooldownSec(src)
+			a.KeyCooldownMark(keyID, &kcs)
+		} else if sec := a.QuotaCooldownMark(src, keyID); sec > 0 {
 			return at, outcomeQuota
 		}
 	}
@@ -142,12 +146,15 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 		// 60 秒后同一个已空的账号又会被选中、又打一次上游、又回同一个 429，
 		// 全天反复空打（这正是「账号明明冷却了还在往上面请求」的第二个成因）。
 		// 命中额度关键词时按「锁到刷新时刻」的长冷却处理。
-		if quotaBodyMatch(QuotaKeywords(src), at.Body) {
+		quotaWord := quotaBodyMatch(QuotaKeywords(src), at.Body)
+		// 反代账号实时积分 > 0：上游说额度没了但账号还有钱，不锁一整天，按普通限流短冷却（2026-12-19）。
+		creditsLeft := quotaWord && a.RelayCreditsStillAvailable(src, sk)
+		if quotaWord && !creditsLeft {
 			sec := a.LongRateLimitMark(src, keyID, at.RetryAfter)
 			logQuotaOrRateLimit("额度耗尽(429)", keyID, intOf(src, "id"), sec, at.RetryAfter)
 			return at, outcomeQuota
 		}
-		if isLongRateLimit(at.RetryAfter, at.Body) {
+		if !creditsLeft && isLongRateLimit(at.RetryAfter, at.Body) {
 			sec := a.LongRateLimitMark(src, keyID, at.RetryAfter)
 			logQuotaOrRateLimit("日级限流", keyID, intOf(src, "id"), sec, at.RetryAfter)
 			return at, outcomeRateLimited

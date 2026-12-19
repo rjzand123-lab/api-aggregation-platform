@@ -32,6 +32,8 @@ source_files:
     - internal/app/relaydevice_trae.go
 ---
 
+> 2026-12-19：`relaycron_credits.go` 抽出 `relayCreditsSnapshot` 供实时复核复用，行为不变。
+
 ## Trae 扫码登录与签到（2026-12-06 拆分后整理）
 
 > 2026-12-06 把原本 706 行的 `trae_login.go`、254 行的 `trae_account.go`、

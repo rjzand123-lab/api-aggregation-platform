@@ -42,6 +42,10 @@ func (a *App) QuotaCooldownFromFailure(src, sk map[string]any, text string) int 
 	if keyID <= 0 {
 		return 0
 	}
+	// 反代账号：实时查积分，还有余额说明不是真耗尽，不锁账号（2026-12-19）。
+	if a.RelayCreditsStillAvailable(src, sk) {
+		return 0
+	}
 	// 已经在冷却：不重复写库/写日志（流式失败可能被同一条流触发多次）
 	if a.QuotaCooldownActive(keyID) {
 		return a.QuotaCooldownRemaining(keyID)
