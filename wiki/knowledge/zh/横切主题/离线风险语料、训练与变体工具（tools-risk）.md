@@ -24,7 +24,7 @@ source_files:
 `tools/riskctl`、`tools/risktrain`、`tools/riskvariant` 与 `tools/riskcorpus/*.py` 是
 `internal/risk` 的离线配套：造语料、切样本、训练模型、评估线上同一套解析/特征，以及用真实破甲包
 的改写变体检验「哪些写法能绕过」。全部只读本地文件、不访问网络、不执行样本内容；模型发布必须
-由管理员复核摘要后手动放到 `runtime/risk/model.json`，工具不会自动上线。
+由管理员复核摘要后手动放到 `runtime/risk/model.json`（运行时文件，不在仓库），工具不会自动上线。
 
 ## 1. riskctl（评估与单文本自测）
 
@@ -47,7 +47,7 @@ source_files:
   按 source_group 切分、阈值只在 validation 上选、test 只报告一次。
 - 无论成功与否都把 `TrainSummary`（含 Excluded）以 JSON 打到 stdout；读取失败 exit 1，
   未产出模型 exit 2；成功时 stderr 打印模型版本与 `risk.ModelDigest` 摘要。不访问网络、
-  不读未核验标签；发布需人工复核指标后把文件放到 `runtime/risk/model.json`。
+  不读未核验标签；发布需人工复核指标后把文件放到 `runtime/risk/model.json`（运行时文件，不在仓库）。
 
 ## 3. riskvariant（改写变体检验）
 

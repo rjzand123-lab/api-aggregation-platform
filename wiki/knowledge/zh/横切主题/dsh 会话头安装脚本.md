@@ -27,7 +27,7 @@ dsh 默认不发，只能退回内容指纹，长对话里指纹会变，表现�
 ## 跨平台与路径（2026-12-10 更新）
 
 - 安装脚本只用 Node 内置模块，Windows PowerShell 用 `Invoke-WebRequest` 下载，macOS / Linux 用 `curl`；不需要 bash、管理员权限或执行 PowerShell 脚本。
-- `DSH_HOME` 会 `path.resolve` 成绝对路径；安装脚本用 `--site` 传入本站地址后，会扫描所有 profile 的 `cordis.patch.yml`/`cordis.yml`，按 `providers.*.baseURL` 的 host 匹配出实际使用的 profile 与 provider 名；找不到匹配时退回 `--profile`/`DSH_PROFILE`/默认 profile，并明确提示「没有找到指向本站的线路」。生成插件按 `request.baseURL` 的 host 匹配本站，不再写死 provider 名；无 `--site` 时退回按 `aiapi` 匹配。
+- `DSH_HOME` 会 `path.resolve` 成绝对路径；安装脚本用 `--site` 传入本站地址后，会扫描所有 profile 的 `cordis.patch.yml`/`cordis.yml`（DSH 配置，不在本仓库），按 `providers.*.baseURL` 的 host 匹配出实际使用的 profile 与 provider 名；找不到匹配时退回 `--profile`/`DSH_PROFILE`/默认 profile，并明确提示「没有找到指向本站的线路」。生成插件按 `request.baseURL` 的 host 匹配本站，不再写死 provider 名；无 `--site` 时退回按 `aiapi` 匹配。
 - 写入 YAML 的插件名统一为 `file://` URL：POSIX 为 `file:///home/...`，Windows 为 `file:///C:/Users/...`，UNC 为 `file://server/share/...`。
   不能直接写 `C:/...`：ESM 可能把 `C:` 当成 URL scheme。反斜杠也不能直接进 YAML 双引号字符串。
 - `portableConfigPath` 显式识别 Windows 盘符与 UNC，不依赖运行平台，因此可在 Linux 上测试 Windows 输入。

@@ -33,7 +33,7 @@ source_files:
 
 | 项 | 变更前 | 变更后 |
 |---|---|---|
-| 页面 | `yqapi/relay.html` 独立页 | **已删除**，源列表并入 `yqapi/sources.html` |
+| 页面 | `yqapi/relay.html`（已删除）独立页 | **已删除**，源列表并入 `yqapi/sources.html` |
 | 侧边栏 | 「渠道与模型」组里有「反代渠道」 | 菜单项删除（`sidebar-data.js` 与 `static/selfuse/sidebar-data.js` 两处） |
 | 列表数据 | 源列表接口过滤掉 `is_relay` | 不再过滤，反代源按自己的 `tier` 落进四个档位 TAB |
 | 新增入口 | 两个按钮各开各的弹窗 | 一个「＋ 新增」，先弹类型选择层（两个 TAB） |

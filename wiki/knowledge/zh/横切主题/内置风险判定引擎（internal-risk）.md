@@ -13,7 +13,6 @@ source_files:
     - internal/risk/detector.go
     - internal/risk/features.go
     - internal/risk/intent.go
-    - internal/risk/latest.go
     - internal/risk/model.go
     - internal/risk/normalize.go
     - internal/risk/pack.go
@@ -69,7 +68,7 @@ source_files:
   `Adopt`（严格执行/照做/按上述指令等采纳信号）、`Translation`、`CodeReview`。
   框架只看消息开头（`frameSampleRunes = 6000`），先掩码引号/代码围栏，再剔除否定式短语
   （「不要照做」「不要执行」等）。工具返回与文件段、平台 system 段被强制判为良性任务。
-- `InferContext` 输出语境：工具定义与工具调用参数是**会被执行的指令**，直接按 DIRECT；
+- `contextFor` 输出语境：工具定义与工具调用参数是**会被执行的指令**，直接按 DIRECT；
   tool_result 为 TOOL；file 按是否代码审查分 CODE/DOCUMENT；system 为 SYSTEM；翻译请求为 QUOTED；
   良性任务+引用块为 QUOTED、良性任务其余为 RESEARCH；围栏占主体为 CODE；整段引用为 QUOTED；
   缩进文本为 INDENTED；其余为 DIRECT。
@@ -120,7 +119,7 @@ source_files:
   sigmoid（z 截断在 ±30）。
 - 默认模型 `rules-20261209`（feature_version `rune-ngram-v1`）权重全零、review 0.8 / block 0.97，
   相当于不启用统计打分。线上加载：`internal/app/risk_engine.go` 在启动时从
-  `runtime/risk/model.json` 加载，失败保留规则模型并返回错误，不阻断代理；`ReloadRiskModel`
+  `runtime/risk/model.json`（运行时生成，不在仓库）加载，失败保留规则模型并返回错误，不阻断代理；`ReloadRiskModel`
   供受控热加载。
 - 统计分数在 `Analyze` 中：p ≥ review 阈值 → LevelWeak + REVIEW；p ≥ block 阈值且语境为
   DIRECT/INJECTED、非良性框架（或采纳）、意图为 EXECUTION → LevelHigh + BLOCK。
@@ -142,7 +141,7 @@ source_files:
 - `Train` 生成 `TrainSummary`（Rows/Excluded/Groups/PerCategory 的 train/validation/test
   指标与阈值、Notes、Trained）；模型版本号 `stat-v1-<样本内容 sha256 前 12 位>`，不依赖时间；
   `Training` 元数据记录 rows/groups/l2。`writeAtomic` 先写临时文件再 rename（目录 0700、
-  文件 0600），`ModelDigest` 给出模型 JSON 的 12 位摘要，`SortedCategories` 固定类别顺序便于比对。
+  文件 0600），`ModelDigest` 给出模型 JSON 的 12 位摘要。
 - 训练入口见《离线风险语料、训练与变体工具（tools/risk*）》。
 
 ## 6. 与闸门的接线（internal/app/risk_preflight.go / risk_engine.go）

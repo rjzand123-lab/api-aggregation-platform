@@ -13,8 +13,8 @@
 - **更新**：2026-11-21
 
 ## PHP 功能转 Go 迁移进度（2026-11-22）
-- **结论**：2026-11-22 完成 4 批 PHP→Go 等价迁移（新增 11 个 Go 文件 / 约 2485 行 + 19 个测试全绿）：①流式协议转换 internal/app/anthropic_stream_out.go（chat SSE→Anthropic message_start/content_block_delta/message_stop）、responses_stream.go（→response.output_text.delta 等 10 类事件）、stream_frames.go（chat 末帧兜底，接进 PipeStreamProto 并新增 PipeStreamRep）②balance.go（granted_balance 真实拆分 + 过期清零，修掉硬编码 "0.00"）③repetition.go（复读熔断，client_keys.rep_detect 真正生效；单元最小 2 字符，12 字符起才检测）④payload.go（gzip 落盘 + 超 2MB 分段 request_payload_parts + 降级告警 + 保留期清理，修掉 UTF-8 切段丢字节的 bug）⑤quality.go/protocol_validate.go/param_profile.go/response_state.go/model_identity.go（5 个原本「只存不用」的开关真正生效，诊断列贯通到 LogParams.Quality→request_logs 38 列 INSERT）。关键教训：项目里既有 qualityMeta 结构不要另造一套；DB 为 nil 时 ModelCapInt 曾 panic，已加防护按「能力未知」处理。剩余未转：abilities 索引/route_use_abilities、config.php 载体去 PHP、死 PHP 文件清理。
-- **依据**：internal/app/{anthropic_stream_out,responses_stream,stream_frames,balance,repetition,payload,quality,protocol_validate,param_profile,response_state,model_identity}.go 及对应 _test.go；go build/go vet 通过，19 个新测试全绿
+- **结论**：2026-11-22 完成 4 批 PHP→Go 等价迁移（新增 11 个 Go 文件 / 约 2485 行 + 19 个测试全绿）：①流式协议转换 internal/app/anthropic_stream_out.go（chat SSE→Anthropic message_start/content_block_delta/message_stop）、responses_stream.go（→response.output_text.delta 等 10 类事件）、stream_frames.go（chat 末帧兜底，接进 PipeStreamProto 并新增 PipeStreamRep）②balance.go（granted_balance 真实拆分 + 过期清零，修掉硬编码 "0.00"）③repetition.go（复读熔断，client_keys.rep_detect 真正生效；单元最小 2 字符，12 字符起才检测）④payload.go（gzip 落盘 + 超 2MB 分段 request_payload_parts + 降级告警 + 保留期清理，修掉 UTF-8 切段丢字节的 bug）⑤quality.go、protocol_validate.go、param_profile.go、response_state.go、model_identity.go（5 个原本「只存不用」的开关真正生效，诊断列贯通到 LogParams.Quality→request_logs 38 列 INSERT）。关键教训：项目里既有 qualityMeta 结构不要另造一套；DB 为 nil 时 ModelCapInt 曾 panic，已加防护按「能力未知」处理。剩余未转：abilities 索引/route_use_abilities、config.php 载体去 PHP、死 PHP 文件清理。
+- **依据**：internal/app 下对应的 11 个文件（anthropic_stream_out、responses_stream、stream_frames、balance、repetition、payload、quality、protocol_validate、param_profile、response_state、model_identity） 及对应 _test.go；go build/go vet 通过，19 个新测试全绿
 - **文件**：internal/app/response.go
 - **文件**：internal/app/logging.go
 - **文件**：internal/httpsrv/chat.go
@@ -105,7 +105,7 @@
 - **更新**：2026-11-23
 
 ## 日志列表筛选维度与实现结构（2026-11-26 扩展）
-- **结论**：**日志筛选扩展为 11 个维度，后端拆成 logCond* 一族、前端拆成独立表单文件**：后端 internal/httpsrv/admin-logs-filters.go 每个函数只造一个 WHERE 片段（logCondModel/Status/SourceKey/Time/StatusCode/ErrorSource/Protocol/Stream/Attempt/Diag），admin-logs-query.go 的 logFilter 只做拼接——空片段直接跳过，所以「乱传参数」表现为条件不生效而不是 500。安全口径：全部参数绑定；枚举走白名单（error_source 限 upstream/platform/network，proto 限小写字母数字连字符，diag 限 trim/identity/any）；时间经 logTimeLiteral 归一成 `YYYY-MM-DD HH:MM:SS` 再落库；状态码支持 429 / 500-599 / 5xx 三种写法。前端 static/js/admin-logs-filter-form.js 用 LogsFilterForm.html/read/queryParts 三段式，admin-logs.js 只调这三处。注意：internal/httpsrv/adminutil.go 已有同名 parseLogTime 返回 Unix 秒，新函数必须叫 logTimeLiteral，重名会编译失败。
+- **结论**：**日志筛选扩展为 11 个维度，后端拆成 logCond* 一族、前端拆成独立表单文件**：后端 internal/httpsrv/admin-logs-filters.go 每个函数只造一个 WHERE 片段（logCondModel/Status/SourceKey/Time/StatusCode/ErrorSource/Protocol/Stream/Attempt/Diag），admin-logs-query.go 的 logFilter 只做拼接——空片段直接跳过，所以「乱传参数」表现为条件不生效而不是 500。安全口径：全部参数绑定；枚举走白名单（error_source 限 upstream/platform/network，proto 限小写字母数字连字符，diag 限 trim/identity/any）；时间经 logTimeLiteral 归一成 `YYYY-MM-DD HH:MM:SS` 再落库；状态码支持 429 / 500-599 / 5xx 三种写法。前端 static/js/admin-logs-filter-form.js 用 `LogsFilterForm` 的 `html()` / `read()` / `queryParts()` 三段式，admin-logs.js 只调这三处。注意：internal/httpsrv/adminutil.go 已有同名 parseLogTime 返回 Unix 秒，新函数必须叫 logTimeLiteral，重名会编译失败。
 - **依据**：internal/httpsrv/admin-logs-filters.go、static/js/admin-logs-filter-form.js
 - **文件**：internal/httpsrv/admin-logs-filters.go
 - **文件**：internal/httpsrv/admin-logs-query.go

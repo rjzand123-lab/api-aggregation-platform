@@ -276,7 +276,7 @@
 - **更新**：2026-11-26
 
 ## 源优先级排序链路与 2026-11-26 重排结果
-- **结论**：**源优先级已重排（2026-11-26，数据改动不是代码）**：魔塔社区=1、WorkBuddy=2、Trae=3，其余按原 priority,id 顺序顺延 4..19（日日新4 超算中心5 智谱GLM6 NVIDIA NIM7 Claudeflare8 openruter9 Agents10 DeepSeek11 小米MiMo12 谷歌13 麦块14 moss15 AMD16 讯飞17 groq18 b.ai19）。表备份在 /tmp/api_sources_backup_20261126144222.sql。注意 priority 只是排序链路 `SourceCandidatesSort` 的**第四顺位**，前面还有 ①额度解锁档优先 ②免费优先（model_meta.is_free）③速度优先（model_meta.speed_ms，0 视为最慢）。当前 model_meta 全表 is_free=0、speed_ms=0（同一 key 下所有源打平），所以 priority 实际生效；一旦有人给某个源标了「免费」或测了速，它会先于 priority 被选中——调优先级不生效时先查这两个字段。
+- **结论**：**源优先级已重排（2026-11-26，数据改动不是代码）**：魔塔社区=1、WorkBuddy=2、Trae=3，其余按原 priority,id 顺序顺延 4..19（日日新4 超算中心5 智谱GLM6 NVIDIA NIM7 Claudeflare8 openruter9 Agents10 DeepSeek11 小米MiMo12 谷歌13 麦块14 moss15 AMD16 讯飞17 groq18 b.ai19）。表备份当时在 /tmp/api_sources_backup_20261126144222.sql（临时文件，现已不在）。注意 priority 只是排序链路 `SourceCandidatesSort` 的**第四顺位**，前面还有 ①额度解锁档优先 ②免费优先（model_meta.is_free）③速度优先（model_meta.speed_ms，0 视为最慢）。当前 model_meta 全表 is_free=0、speed_ms=0（同一 key 下所有源打平），所以 priority 实际生效；一旦有人给某个源标了「免费」或测了速，它会先于 priority 被选中——调优先级不生效时先查这两个字段。
 - **依据**：数据库 api_sources 表当前排序；internal/app/sources.go 排序链路
 - **文件**：internal/app/sources.go
 - **更新**：2026-11-26
@@ -307,7 +307,7 @@
 - **更新**：2026-11-26
 
 ## 反代账号行额度包显示开关（渠道级两开关）
-- **结论**：反代渠道弹窗的「额度包」显示由**渠道级**两个开关控制（不是账号级）：①`api_sources.credits_pkg_show`（是否显示额度包，默认1=开）②`api_sources.credits_pkg_hide_used`（是否隐藏已用完的包，默认1=开，且必须在①打开时才可操作——关①时②置灰禁用但保留勾选值）。两者放在弹窗第3节「账号凭据」标题下，逻辑单一来源 `static/js/source-modal-credit-pkg.js`（html/bind/init/filterPackages）：`source-modal-account-info-sync.js` 渲染 `[data-credit-detail]` 前用 `filterPackages()` **在渲染前过滤**（不是 CSS 隐藏，否则留空白），`remain<=0` 判为用完、`remain` 缺失(null)不算用完。保存链：submit 用 `name="credits_pkg_show"/"credits_pkg_hide_used"` 回传 0/1 → admin-sources-save 仅在 body 带该键时 UPDATE（普通源弹窗无此控件，无条件写会把默认「开」改成「关」）→ admin-sources-list 投影回前端。迁移项拆到 `internal/app/migrate_relaypkg.go`（migrate.go 已近 200 行上限），由 migrate_part3 合并 `schemaMigrationsCore`+`schemaMigrationsRelayPkg` 执行，版本号 2026112604。
+- **结论**：反代渠道弹窗的「额度包」显示由**渠道级**两个开关控制（不是账号级）：①`api_sources.credits_pkg_show`（是否显示额度包，默认1=开）②`api_sources.credits_pkg_hide_used`（是否隐藏已用完的包，默认1=开，且必须在①打开时才可操作——关①时②置灰禁用但保留勾选值）。两者放在弹窗第3节「账号凭据」标题下，逻辑单一来源 `static/js/source-modal-credit-pkg.js`（html/bind/init/filterPackages）：`source-modal-account-info-sync.js` 渲染 `[data-credit-detail]` 前用 `filterPackages()` **在渲染前过滤**（不是 CSS 隐藏，否则留空白），`remain<=0` 判为用完、`remain` 缺失(null)不算用完。保存链：submit 用 `name="credits_pkg_show"/"credits_pkg_hide_used"` 回传 0/1 → admin-sources-save 仅在 body 带该键时 UPDATE（普通源弹窗无此控件，无条件写会把默认「开」改成「关」）→ admin-sources-list 投影回前端。迁移项拆到 `internal/app/migrate_relaypkg.go`（migrate.go 已近 200 行上限），由 `migrate.go` 合并 `schemaMigrationsCore`+`schemaMigrationsRelayPkg` 执行（原 `migrate_part3` 已合并），版本号 2026112604。
 - **依据**：source-modal-credit-pkg.js 为单一来源；sync 渲染明细前调用 filterPackages；api_sources 两列经 migrate_relaypkg.go 添加
 - **文件**：static/js/source-modal-credit-pkg.js
 - **文件**：static/js/source-modal-account-info-sync.js
@@ -435,7 +435,7 @@
 - **更新**：2026-12-01
 
 ## 知识库快照被 runtime/.gocache 污染导致漏报变更（2026-12-01）
-- **结论**：新的 wiki 图谱服务（/root/wiki-knowledge-graph）在 2026-12-01 22:20 重建快照后，8804 条里 7857 条是 runtime/.gocache 的 Go 编译缓存（ignore.mjs 的 IGNORE_DIRS 不含 runtime/），于是 kb_check_changes 只报 runtime/debug.log 一个变更，把 11-28 之后 51 个 commit、178 个源码文件的真实变更全部吞掉；kb_stats 的 coverage 0.9% 也是被污染的分母（8804 而非真实约 900）。判断知识库是否过期不能只看 kb_check_changes，要用「知识产物最新 mtime vs git log --since 该时间 --name-only」自己算增量集。runtime/ 已在 .gitignore 里但索引器不读 .gitignore，需要时在 ignore.mjs 的 IGNORE_DIRS 补 runtime。
+- **结论**：新的 wiki 图谱服务（/root/wiki-knowledge-graph）在 2026-12-01 22:20 重建快照后，8804 条里 7857 条是 runtime/.gocache 的 Go 编译缓存（外部图谱服务的 ignore.mjs，不在本仓库；其 IGNORE_DIRS 不含 runtime/），于是 kb_check_changes 只报 runtime/debug.log 一个变更，把 11-28 之后 51 个 commit、178 个源码文件的真实变更全部吞掉；kb_stats 的 coverage 0.9% 也是被污染的分母（8804 而非真实约 900）。判断知识库是否过期不能只看 kb_check_changes，要用「知识产物最新 mtime vs git log --since 该时间 --name-only」自己算增量集。runtime/ 已在 .gitignore 里但索引器不读 .gitignore，需要时在 ignore.mjs 的 IGNORE_DIRS 补 runtime。
 - **依据**：2026-12-01 实测：快照 old 357 条 → new 8804 条，added 8522 中 7857 为 runtime/.gocache；知识产物最新 mtime 为 2026-11-28T13:00
 - **文件**：wiki/.meta/file-snapshot.json
 - **文件**：wiki/knowledge/zh/_index.yaml

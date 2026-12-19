@@ -14,7 +14,7 @@ source_files:
 ## Trae 凭据上传与模型导入（`source-modal-relay-trae*.js`，2026-12-07 拆出两份）
 
 API 源弹窗「反代接口 → Trae 协议」面板里，用户最关心的一步：
-**选桌面端 `storage.json`（或同目录 `credential.json` / `models.json`）上传，
+**选桌面端 `storage.json`（或同目录 `credential.json` / `models.json`；均为用户本机文件，不在本仓库）上传，
 服务端解密 `dGMF` 信封并归一成最小凭据 JSON**，自动写进共享凭据框。
 
 ### 三份文件的职责
