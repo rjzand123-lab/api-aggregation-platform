@@ -6,6 +6,7 @@
 package httpsrv
 
 import (
+	"log"
 	"net/http"
 
 	"aiapigo/internal/install"
@@ -37,10 +38,7 @@ func (s *InstallServer) status(w http.ResponseWriter, r *http.Request) {
 
 // check 环境检查：目录可写、加密密钥、MySQL/Redis 连通性
 //
-// 先 Normalize 再探测：Normalize 会把「库名为空 / 含非法字符 / 端口越界」
-// 变成一条可读的 400，而不是让它们伪装成「连不上数据库」。
-// 早期两份实现里有一版在库名/账号为空时跳过数据库探测（skipDB），
-// 这个分支已被 Normalize 的显式报错取代——少一条路径，报错还更准。
+// 详细决策记录已移入知识库与提交说明。
 func (s *InstallServer) check(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "只支持 POST"})
@@ -67,8 +65,15 @@ func (s *InstallServer) check(w http.ResponseWriter, r *http.Request) {
 		if it.Required && !it.OK {
 			canInstall = false
 		}
+		detail := it.Detail
+		if !it.OK {
+			// 2026-12-19 审查修复：失败项只给固定文案，原始错误（含数据库主机/路径）
+			// 只写服务端日志，避免匿名安装检查接口成为内网信息侦察入口
+			log.Printf("install check failed: %s: %s", it.Name, it.Detail)
+			detail = "检查未通过，请查看服务端日志"
+		}
 		out = append(out, map[string]any{
-			"name": it.Name, "ok": it.OK, "detail": it.Detail, "required": it.Required,
+			"name": it.Name, "ok": it.OK, "detail": detail, "required": it.Required,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

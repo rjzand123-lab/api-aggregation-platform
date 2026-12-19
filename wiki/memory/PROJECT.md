@@ -894,10 +894,11 @@
 - **文件**：internal/app/contentblock_write.go
 - **更新**：2026-12-06
 
-## Token Plan 合计池口径（2026-12-07 反转）：PlanBaseUnit 0.1518 与 PlanBasePrice 0.2905 不可混用
-- **结论**：Token Plan 2026-12-07 口径反转：24 个在售包改单一合计池（tokens_hit/miss/out 全 0），倍率下调（0.55/0.65/0.80/0.90），对比基准改官方峰价。两个数不可混用：PlanBaseUnit=0.1518（额度标定基准，productquote.go），PlanBasePrice=0.2905（EquivalentTokens 的分母，internal/app/usergrant/grant_parts.go，旧值 0.398 已作废），两者相差 1.91 倍。合计池扣减必须逐项乘跨模型倍率（planBilledTokens）；锚模型倍率 1/1/1 时退化为 TokenPlanTokens，逐 token 相同。
-- **依据**：代码事实：internal/app/planmultiplier.go:102 PlanBaseUnit=0.1518；internal/app/usergrant/grant_parts.go:68 PlanBasePrice=0.2905（:171-172 记录旧值 0.398 对应 90/8.5/1.5 口径）；billing_uncovered.go 的 planBilledTokens 逐项乘倍率；2026-12-07 全仓审查复核。
-- **文件**：internal/app/planmultiplier.go
+## Token Plan 合计池口径（2026-12-07 反转，2026-12-16 更新数值）：PlanBaseUnit 0.17400 与 PlanBasePrice 0.316 不可混用
+- **结论**：Token Plan 2026-12-07 口径反转：24 个在售包改单一合计池（tokens_hit/miss/out 全 0），对比基准改官方峰价。**当前（2026-12-16）两个数不可混用**：PlanBaseUnit=0.17400（额度标定基准，internal/app/planbaseunit.go:63，官方原价 × 95%命中/4.4%未命中/0.6%输出），PlanBasePrice=0.316（EquivalentTokens 的分母，internal/app/usergrant/grant_parts.go:73，92/7/1 口径，旧值 0.2905/0.398 已作废），两者相差约 1.82 倍。合计池扣减必须逐项乘跨模型倍率（planBilledTokens）；锚模型倍率 1/1/1 时退化为 TokenPlanTokens，逐 token 相同。四档包倍率当前为 0.5217/0.6087/0.6522/0.6957（internal/app/planparams_const.go:31-34）。
+- **依据**：代码事实：internal/app/planbaseunit.go:63 PlanBaseUnit=0.17400；internal/app/usergrant/grant_parts.go:73 PlanBasePrice=0.316（:171-178 记录旧值 0.398/0.2905 对应 90/8.5/1.5、93/6/1 口径）；billing_uncovered.go 的 planBilledTokens 逐项乘倍率；2026-12-16 按代码复核。
+- **文件**：internal/app/planbaseunit.go
+- **文件**：internal/app/planparams_const.go
 - **文件**：internal/app/usergrant/grant_parts.go
 - **文件**：internal/app/billing_uncovered.go
 - **更新**：2026-12-07
@@ -918,8 +919,8 @@
 - **更新**：2026-12-09
 
 ## 额度包定价三约束与验证方法
-- **结论**：2026-12-11 利润优先定稿：四档 R=0.400/0.410/0.466/0.477；约束1要求同额套餐量>本站按量量>官方量，且最低等级跨档买家也要满足；约束2为一半 Q 全部在高峰走官方仍不亏，已无「初级豁免」；约束3全官方仅记录。标定92/7/1用于 Q，购买页比价97/2.5/0.5，成本承诺97/2.4/0.6，三者不能混。因 Q 按 CAL 标定而比价按 CMP，不能仅凭 R<1 断言约束1。当前 B 下 R 区间：全峰0.3281~0.5016，均衡初/中0.3773~0.4326，均衡高/最0.4376~0.5017。跨档系数已改为1.0/1.24/1.24/1.24（0.8×1.24=0.992<1），买包不加价。48个在售包通过约束1（含跨档）+2，约束3为0/48。
-- **依据**：2026-12-11 需求方定稿；scripts/plan-margin-check.py 实测验证
+- **结论**：2026-12-11 利润优先定稿（**2026-12-16 数值已重定**）：四档 R=0.5217/0.6087/0.6522/0.6957（=该档按量百分比÷1.15）；约束1要求同额套餐量>本站按量量>官方量，且最低等级跨档买家也要满足；约束2为一半 Q 全部在高峰走官方仍不亏，已无「初级豁免」；约束3全官方仅记录。**当前画像统一为 95%命中/4.4%未命中/0.6%输出**（旧的 92/7/1、97/2.5/0.5、97/2.4/0.6 三套已收敛）；全峰基准 B=0.17400，均衡初/中 0.15138、均衡高/最 0.13050、谷价 0.08700。按当前参数手算 R 下界（O/(2B)）：全峰 0.5004、均衡初/中 0.5752、均衡高/最 0.6672；约束1上界按各档百分比：0.6005/0.7006/0.7506/0.8006。跨档系数仍为 1.0/1.24/1.24/1.24，但**实扣已由档位百分比取代跨档加价**，仅展示与旧校验脚本仍读它。48个在售包按新口径由 MigratePlanBaseUnitV5 重算。
+- **依据**：2026-12-16 按 internal/app/planbaseunit.go、planparams_const.go、crosstier.go、logging_part3.go 复核；scripts/plan-margin-check.py 仍为旧常量，更新前不能拿它的输出当现行结论
 - **文件**：scripts/plan-margin-check.py
 - **文件**：internal/app/planmultiplier_tier.go
 - **文件**：internal/app/planbaseunit.go

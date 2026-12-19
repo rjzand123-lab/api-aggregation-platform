@@ -1,23 +1,6 @@
 // 出站 URL 安全守卫（SSRF 防护）。
 //
-// 为什么必须有这一层：API 源功能本质是「用户填一个地址，服务器去请求」，
-// 没有校验时用户可以让服务器访问它自己的内网：
-//   - http://127.0.0.1:6379        本机 Redis
-//   - http://169.254.169.254/...   云厂商元数据（内含临时凭据，可提权整机）
-//   - http://192.168.x.x:8500      局域网其它服务
-//   - file:///etc/passwd           本地文件读取
-//   - gopher://...                 任意 TCP 协议（打 Redis/Memcached）
-//
-// 判定分两层，缺一不可：
-//  1. 字面量层：协议必须 http/https；主机名/字面 IP 不得落在内网网段
-//  2. 解析层：对域名做 DNS 解析，任一解析结果落在内网同样拒绝
-//     （防止 attacker.com 解析到 127.0.0.1 绕过第 1 层）
-//
-// 已知残留风险（明确记录，不假装解决）：
-//
-//	DNS Rebinding —— 校验时解析到公网、请求时解析到内网。彻底修复需要在
-//	建立连接时固定已校验的 IP（自定义 Dialer + 校验通过的地址白名单），
-//	本次不引入；当前两层校验已挡住直接 IP 与静态域名解析两类攻击。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -109,10 +92,8 @@ func urlHostIsPrivate(host string) string {
 	defer cancel()
 	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, h)
 	if err != nil || len(addrs) == 0 {
-		// 解析失败/超时：按「无法证明是内网」放行，由真正的请求自然失败。
-		// 这与 PHP 侧行为一致（timeout getent 失败即放行），
-		// 目的是不让一个不存在的域名把请求卡住数十秒。
-		return ""
+		// 2026-12-19 审查修复：解析失败/超时一律拒绝，不再放行
+		return "域名解析失败，无法确认目标地址是否安全"
 	}
 	for _, a := range addrs {
 		if isPrivateIP(a.IP) {
@@ -120,6 +101,34 @@ func urlHostIsPrivate(host string) string {
 		}
 	}
 	return ""
+}
+
+// guardedDialContext 拨号前解析目标地址并拒绝内网/保留地址
+//
+// 目的：堵住 DNS Rebinding —— 保存时校验解析到公网，真正请求时域名被切到内网。
+// 连接建立时再查一次，且直接对解析出的 IP 建立连接，避免「查的是 A、连的是 B」。
+func guardedDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	if ip := net.ParseIP(host); ip != nil {
+		if isPrivateIP(ip) {
+			return nil, errors.New("目标地址属于内网/保留地址，已拒绝连接")
+		}
+		return d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+	}
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil || len(ips) == 0 {
+		return nil, errors.New("域名解析失败，无法确认目标地址是否安全")
+	}
+	for _, ipa := range ips {
+		if isPrivateIP(ipa.IP) {
+			return nil, errors.New("域名解析到内网/保留地址，已拒绝连接")
+		}
+	}
+	return d.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
 }
 
 // isPrivateIP IP 是否属于内网/保留/不可路由

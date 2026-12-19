@@ -10,17 +10,8 @@
 
 window.OverviewChart = (function () {
 
-  /**
-   * 把后端 route=overview 的 days 整理成图表数据（缺失时本地补 7 天零值）。
-   *
-   * 后端契约（route=overview）返回的是 **{days: [{date, requests, tokens, cached, prompt, cost}]}**，
-   * 且日期已由后端补齐成连续 7 天（缺失日补零）、格式为 "YYYY-MM-DD"。
-   *
-   * 这里曾经读 ov.trend 与 r.d / r.tok / r.req —— 三个字段名全都对不上，
-   * 于是 map 恒为空、每天都是 0，图表永远显示「近 7 天暂无用量记录」，
-   * 而库里其实有数据（实测某天 218 请求 / 2875 万 token / 消费 ¥1.95）。
-   * 教训：前后端字段名必须逐字一致，且改后端契约时要把读取方一起改。
-   */
+  // 把后端 route=overview 的 days 整理成图表数据（缺失时本地补 7 天零值）。
+  // 后端契约字段为 date/requests/tokens/cached/prompt/cost，详见知识库。
   function normalizeDays(ov) {
     const list = Array.isArray(ov && ov.days) ? ov.days : [];
     const map = {};
@@ -67,13 +58,7 @@ window.OverviewChart = (function () {
       return false;
     }
 
-    // Token 维度只画一条线（2026-11-24 需求）。
-    //
-    // 原先画了四条（总 Token + 命中/未命中/输出三条拆线），图上线条互相压盖，
-    // 反而看不出「我每天用了多少」这个主要问题。用户的诉求是：一条线画出去，
-    // 在图里说明清楚它是什么就够了；拆解明细放在上方命中率卡片里呈现。
-    //
-    // 口径：总 = 输入（命中+未命中）+ 输出，= 后端 tokens 字段。
+    // Token 维度只画一条线（口径：总 = 输入（命中+未命中）+ 输出 = 后端 tokens 字段）。
     const dims = {
       tok: {
         yFmt: MiniChart.num,
@@ -104,7 +89,7 @@ window.OverviewChart = (function () {
           .map(s => `<span class="dx-lg"><i style="background:${s.color}"></i>${s.name}</span>`).join('') +
           (cfg.note ? `<span class="dx-lg" style="opacity:.72;font-size:var(--fs-1, 11px)">${cfg.note}</span>` : '');
       } catch (err) {
-        chartEl.innerHTML = '<p class="mc-empty">图表渲染失败：' + err.message + '</p>';
+        chartEl.innerHTML = '<p class="mc-empty">图表渲染失败：' + App.esc(err.message) + '</p>';
       }
     }
     draw('近 7 天暂无用量记录');

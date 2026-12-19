@@ -1,33 +1,6 @@
 // 数据表访问频率统计（只读，2026-12-06）。
 //
-// ## 为什么要在应用层自己数
-//
-// 数据库账号 api_yiqion_cn 没有 performance_schema 权限（实测 1142），
-// 想用真实数据决定「先优化哪张表」只能自己统计。于是：
-//
-//	mydb 发 SQL 前回调 → 本文件提取表名 → 进程内计数 → 后台只读快照
-//
-// ## 记什么、不记什么
-//
-// 只记「表名 → 读取次数 / 写入次数」。**不记 SQL 原文、不记参数**：
-// 参数里有密钥、有用户输入，记下来既是泄露面，也会让内存随流量膨胀。
-// 提取不出表名的语句只累加一个 skipped 计数，用于判断提取器是否漏了写法。
-//
-// ## 性能（默认关闭）
-//
-// 统计是**默认关闭**的（tableStats.on=false）：钩子虽然注册，但 record 首行
-// 只是一次 atomic.Bool 读就返回，不解析 SQL。后台统计页第一次打开时才
-// 由 TableStatsSnapshot 置 true 开始累计（"打开统计页才付这份成本"）。
-//
-// 启用后每次 Query/Exec 的开销：
-//   - 提取是一次 O(n) 字节扫描（n 封顶 maxSQLScan），无正则、无反射
-//   - 计数先走 RWMutex 读锁，表已存在时不升级写锁；单表计数用原子加
-//   - 跟踪表数封顶 maxTrackedTables，超出后新表不再登记（防止异常 SQL 撑爆 map）
-//
-// ## 不持久化
-//
-// 进程内存计数，重启清零。这是刻意的：它的用途是「这一轮部署里谁最热」，
-// 落库反而会引入写放大与清理负担。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -69,7 +42,6 @@ type tableStats struct {
 // 默认关闭：生产常开时每条 SQL 都要多一次字节扫描，收益只在"决定优化哪张表"
 // 这种低频排查场景，不值得让每个请求都付。后台统计页打开时自动打开（见
 // TableStatsSnapshot），管理员需要时可显式调用。
-func SetTableStatsEnabled(on bool) { tableStatsInst.on.Store(on) }
 
 var tableStatsInst = &tableStats{tables: make(map[string]*tableCounter)}
 

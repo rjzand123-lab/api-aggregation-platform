@@ -164,13 +164,16 @@ func (s *Server) authUserByLogin(login string) (map[string]any, error) {
 		"SELECT * FROM users WHERE email = ? OR username = ? LIMIT 1", login, login)
 }
 
+// errMailNotConfigured 邮件服务未配置：调用方只记日志，不向用户回显
+var errMailNotConfigured = errors.New("邮件服务未配置")
+
 // authSendCodeMail 发验证码邮件（失败只记日志，不回显内部原因）
 func (s *Server) authSendCodeMail(email, code, typ string) error {
 	cfg := s.App.UserAuthMailConfigFromSettings()
 	if cfg.APIURL == "" || cfg.APIKey == "" {
-		// 未配置邮件时把验证码写入后台日志，便于本地联调
-		logErr("user_auth", nil, "邮件服务未配置，验证码仅记录日志 email="+email+" code="+code, nil)
-		return nil
+		// 未配置邮件：不把验证码写日志（日志可读即等于账号可被接管）
+		logErr("user_auth", nil, "邮件服务未配置，验证码无法发送 email="+email, nil)
+		return errMailNotConfigured
 	}
 	actions := map[string]string{"register": "完成注册", "login": "登录账户", "reset": "重置密码"}
 	action := actions[typ]

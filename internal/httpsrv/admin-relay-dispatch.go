@@ -1,18 +1,6 @@
 // 反代账号路由分发：签到、积分刷新、设备指纹管理。
 //
-// 从 adminrelayaccount.go 拆出（原 adminRelayAccount 单函数 534 行、文件 593 行，均超硬上限）。
-// 逻辑本体按职责拆在：
-//   - admin-relay-checkin.go：签到（单账号配置 / 一键全签 / 自动签到计划）
-//   - admin-relay-credits.go：积分与套餐刷新
-//   - admin-relay-device.go：设备指纹读写
-//
-// **双端共用（2026-11-26）**：用户现在可以建自己的反代渠道，因此这套账号操作
-// 也开放给用户端。两端走同一个分发函数，差异只有 ownerUID：
-//
-//	管理端调用：ownerUID = 0  → 允许全局源（user_id IS NULL）
-//	用户端调用：ownerUID = 当前用户 ID → 只允许自己的源
-//
-// 归属判定收口在 relay-owner.go，本文件不重复实现。
+// 详细决策记录已移入知识库与提交说明。
 package httpsrv
 
 import "net/http"
@@ -60,18 +48,7 @@ func (s *Server) relayAccountDispatch(w http.ResponseWriter, r *http.Request, ro
 
 // userRelayRoute 用户端反代「探测/登录/积分」路由分发（2026-11-26）
 //
-// 与管理端的 adminRelay 是同一批 handler，唯一差异是**显式传入 uid**：
-// 这些 handler 内部通过 relayCredential(r, uid) 取凭据，而 relayCredential
-// 会按 uid 做归属校验 —— 用户传别人的 source_id 会拿到「渠道不存在或无权操作」。
-//
-// 为什么单独写一个 switch 而不复用 adminRelay：adminRelay 的签名带 *session
-// 且语义是「管理端」，混用会让后来人以为用户端也能操作全局源。分开写虽然
-// 重复一份路由名，但把「两端权限不同」这件事写死在代码结构里。
-//
-// 刻意**不开放**的路由（用户端无此需求，开放即扩大攻击面）：
-//
-//	relay_checkin_settings / relay_credits_settings  改的是全局配置
-//	trae_test_account                                单账号真实对话，成本高且属运维
+// 详细决策记录已移入知识库与提交说明。
 func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route string, uid int) {
 	switch route {
 	// ---- 账号级（读凭据，需归属校验）----
@@ -114,7 +91,7 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 	case "wb_login_poll":
 		s.adminRelayWbLoginPoll(w, r)
 	case "wb_probe_effort":
-		s.adminRelayWbProbeEffort(w, r)
+		s.adminRelayWbProbeEffort(w, r, uid)
 
 	default:
 		apiErr(w, "该反代路由不支持用户端调用: "+route, 403)

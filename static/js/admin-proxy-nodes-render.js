@@ -2,6 +2,8 @@
 'use strict';
 {
   const T = (s) => { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
+  // 属性位置需连引号一起转义，textContent 方案不转义引号，不能用于属性
+  const A = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const typeTag = (t) => ({ Vless: 'VLESS', Trojan: 'Trojan', Hysteria2: 'HY2', Shadowsocks: 'SS', Vmess: 'VMess', Http: 'HTTP', Socks5: 'SOCKS5' }[t] || t || '—');
 
   function renderNodeGrid(nodeGrid, sorted, aiNow, searchKeyword) {
@@ -18,12 +20,12 @@
           const delayClass = invalidDelay ? 'off' : n.delay < 200 ? 'ok' : n.delay < 500 ? 'mid' : 'warn';
           const delayText = invalidDelay ? '超时' : `${n.delay}ms`;
           return `
-            <div class="node-card ${isSelected ? 'selected' : ''}" data-node="${T(n.name)}"
+            <div class="node-card ${isSelected ? 'selected' : ''}" data-node="${A(n.name)}"
                  style="padding:14px;border:2px solid ${isSelected ? 'var(--primary)' : 'var(--border)'};border-radius:8px;cursor:pointer;transition:all 0.2s;position:relative;${isSelected ? 'background:rgba(59,130,246,0.04);box-shadow:0 0 0 1px var(--primary), 0 2px 8px rgba(59,130,246,0.12);' : ''}"
                  onmouseover="this.style.borderColor='${isSelected ? 'var(--primary)' : 'var(--primary-light)'}'; this.style.boxShadow='0 2px 12px rgba(59,130,246,0.15)'"
                  onmouseout="this.style.borderColor='${isSelected ? 'var(--primary)' : 'var(--border)'}'; this.style.boxShadow='${isSelected ? '0 0 0 1px var(--primary), 0 2px 8px rgba(59,130,246,0.12)' : 'none'}'">
               ${isSelected ? '<div style="position:absolute;top:10px;right:10px;width:10px;height:10px;background:var(--primary);border-radius:50%;box-shadow:0 0 0 2px rgba(59,130,246,0.2);"></div>' : ''}
-              <div style="font-weight:600;font-size:var(--fs-1, 11px);margin-bottom:10px;padding-right:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${T(n.name)}">
+              <div style="font-weight:600;font-size:var(--fs-1, 11px);margin-bottom:10px;padding-right:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${A(n.name)}">
                 ${T(n.name)}
               </div>
               <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">

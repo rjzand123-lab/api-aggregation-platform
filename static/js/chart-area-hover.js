@@ -64,11 +64,11 @@
       if (typeof o.extraTip === 'function') {
         try { extra = o.extraTip(idx) || ''; } catch (e) { extra = ''; }
       }
-      tip.innerHTML = '<div class="mc-tip-t">' + labels[idx] + '</div>' +
+      tip.innerHTML = '<div class="mc-tip-t">' + App.esc(labels[idx]) + '</div>' +
         series.map(s => {
           const v = (s.values || [])[idx];
           return '<div class="mc-tip-r"><i style="background:' + colorOf(s) + '"></i>' +
-            '<span>' + (s.name || '') + '</span><b>' + (isVal(v) ? yFmt(+v) : '—') + '</b></div>';
+            '<span>' + App.esc(s.name || '') + '</span><b>' + (isVal(v) ? yFmt(+v) : '—') + '</b></div>';
         }).join('') + extra;
       tip.hidden = false;
       const tw = tip.offsetWidth || 150;

@@ -64,7 +64,7 @@ source_files:
 | 按量付费（未买包） | 有余额，无可用包 | 余额通道，**乘按量倍率** |
 | 包内消费 | 有可用包且未锁定档位 | Token Plan 通道，**不乘按量倍率**，扣**合计额度** |
 
-> 通道选择的实现在 `internal/app/billingchannel.go:155` 的 `PickBillingChannel`；
+> 通道选择的实现在 `internal/app/billingchannel.go:41` 的 `PickBillingChannel`；
 > 余额门与本函数同源（`BillingGate` 直接用它的结论），否则会出现「门按包放行、
 > 通道却扣余额」的资损形态。完整顺序（手动模式 → 有非每日包 → 免费日额度 → 余额）
 > 见 [双通道计费体系](双通道计费体系.md) 与 [密钥计费方式与消耗顺序](密钥计费方式与消耗顺序.md)。

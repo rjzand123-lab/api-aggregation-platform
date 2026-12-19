@@ -7,6 +7,8 @@
 
 window.ProxyNodes = (() => {
   const T = (s) => { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
+  // 属性位置需连引号一起转义，textContent 方案不转义引号，不能用于属性
+  const A = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let sortBy = 'delay';
 
   function mount(container) {
@@ -77,7 +79,7 @@ window.ProxyNodes = (() => {
         const isActive = g === currentGroup;
         const currentNow = groups[g].now ? T(groups[g].now.substring(0, 15)) + '...' : '—';
         return `
-          <div class="group-tab ${isActive ? 'active' : ''}" data-group="${T(g)}"
+          <div class="group-tab ${isActive ? 'active' : ''}" data-group="${A(g)}"
                style="padding:12px 16px;border-left:4px solid ${isActive ? 'var(--primary)' : 'transparent'};margin-bottom:6px;font-size:var(--fs-1, 11px);cursor:pointer;transition:all 0.2s;${isActive ? 'background:linear-gradient(90deg, rgba(59,130,246,0.08) 0%, transparent 100%);box-shadow:inset 0 0 0 1px rgba(59,130,246,0.15);' : 'background:transparent;'}">
             <div style="font-weight:${isActive ? '700' : '500'};color:${isActive ? 'var(--primary)' : 'var(--text)'};margin-bottom:6px;font-size:var(--fs-1, 11px);">${T(g)}</div>
             <div style="font-size:var(--fs-1, 11px);color:${isActive ? 'var(--primary)' : 'var(--text-secondary)'};opacity:${isActive ? '0.85' : '1'};">

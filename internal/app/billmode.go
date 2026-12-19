@@ -1,21 +1,6 @@
 // 密钥计费方式（2026-12-08）：用 tab 标签把「按量付费」与「额度包」绑到密钥上。
 //
-// 需求原话：「密钥直接使用 tab 标签的形式绑定按量付费和额度包的形式，
-// 意思就是说他如果要使用额度包就自己去切换，如果使用按量付费就自己去切换……
-// 做好自动化切换的逻辑」「如果走按量付费，用户可以自己选择调用哪一个级别的，
-// 反正多付费就行了」「如果说走额度包，那就纯走额度包」。
-//
-// 三档语义（列 client_keys.billing_mode）：
-//
-//	0 自动（默认）  有可用额度包就走包；包空了按「用完继续扣余额」开关决定停或扣余额
-//	                 —— 即 2026-12-05 方案 A 的行为，存量密钥全部落这一档
-//	1 按量付费      永远走余额，不看包；勾了哪一档就能调哪一档，跨档按倍率加价
-//	                 （这就是「多付费就行」）
-//	2 只用额度包    永远走包，绝不扣余额；包用完/过期就明确拒绝，让用户自己切回来
-//
-// 为什么单列一个文件：通道选择、余额门、档位收窄三处都要读「模式」，
-// 而 billingchannel.go 已在 200 行目标线之上；枚举、钳位与文案集中在这里，
-// 三处各写一份「magic number 1/2」迟早漂移。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 const (
@@ -59,17 +44,6 @@ func ClampBillingMode(n int) int {
 		return BillingModeAuto
 	}
 	return n
-}
-
-// BillingModeName 模式名（日志与后台列表用，不要用于前端展示文案）
-func BillingModeName(mode int) string {
-	switch mode {
-	case BillingModeBalance:
-		return "balance"
-	case BillingModePlan:
-		return "plan"
-	}
-	return "auto"
 }
 
 // forcedChannel 手动模式 → 固定通道；自动模式返回 false（交给规则算）

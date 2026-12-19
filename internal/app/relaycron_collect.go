@@ -24,6 +24,8 @@ func (a *App) relayCronCollectTasks(sum *RelayCronSummary, sources []relayCronSo
 
 	// 积分刷新间隔（秒）：本轮统一取值，避免循环内反复读 settings
 	creditsTTL := a.RelayCreditsTTLSeconds()
+	// 2026-12-19 审查修复：签到总开关关闭时，不再按账号级开关入队签到
+	globalCheckin := a.CheckinEnabled()
 
 	for _, src := range sources {
 		// 源已停用：只跳过**积分刷新**，签到照做。
@@ -55,7 +57,7 @@ func (a *App) relayCronCollectTasks(sum *RelayCronSummary, sources []relayCronSo
 			}
 
 			// 到点签到任务（**不看源 status**：签到是收益动作，停用源也该继续领）
-			if st.CheckinEnabled == 1 && st.NextCheckinAt != nil &&
+			if globalCheckin && st.CheckinEnabled == 1 && st.NextCheckinAt != nil &&
 				*st.NextCheckinAt > 0 && *st.NextCheckinAt <= now.Unix() &&
 				st.LastCheckinDate != today {
 				tasks.checkins = append(tasks.checkins, checkinTask{

@@ -18,10 +18,7 @@ func (a *App) ProbeModels(src map[string]any) ProbeResult {
 	if res, handled := a.probeRelayModels(src); handled {
 		// 统一收口：反代分支无论走哪条路径，只要探测结果带能力字段，
 		// 就在这里自动落库（2026-11-24）。
-		//
-		// 为什么放在这里而不是每个 case 里各写一遍：反代协议有 8 个分支，
-		// 逐个写容易漏（此前 workbuddy/trae 就是各自写、其它协议完全没接）。
-		// 放在统一出口，新增协议只要返回 Caps 就自动生效。
+		// 详细决策记录已移入知识库与提交说明。
 		a.autoFillFromProbeResult(src, res)
 		return res
 	}
@@ -123,15 +120,6 @@ func (a *App) ProbeSpeed(src map[string]any, model string) ProbeResult {
 		return ProbeResult{Message: fmt.Sprintf("上游 HTTP %d", res.HTTP)}
 	}
 	return ProbeResult{OK: true, MS: int(res.Duration.Milliseconds())}
-}
-
-func containsStr(list []string, v string) bool {
-	for _, s := range list {
-		if s == v {
-			return true
-		}
-	}
-	return false
 }
 
 // toStringList 任意值 → []string（字符串或字符串数组都接受）

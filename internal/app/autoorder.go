@@ -1,17 +1,6 @@
 // 自动模式的三段顺序（2026-12-08）。
 //
-// 需求原话：「这个顺序让他们自己去选择，用户自己去选择，默认情况下是先用购买
-// 额度包，用完了之后直接使用密钥的单选，最后再去使用每天送的免费额度，
-// 默认情况下是这个顺序，但是用户自己可以去更改顺序」。
-//
-// 三段：
-//
-//	paid     已购买的额度包（含管理员赠送的非每日包）
-//	balance  按量付费（按密钥勾选的档位，从余额扣钱）
-//	daily    每天送的免费额度（只覆盖初级档）
-//
-// 顺序直接决定「先花谁的钱」，所以解析必须收敛成**恰好三段**：脏值/缺段
-// 会让某一段彻底不可达（用户以为在用免费额度，其实一直在扣余额）。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -40,13 +29,7 @@ const DefaultAutoOrder = StagePaid + "," + StageBalance + "," + StageDaily
 
 // AutoOrderOf 读密钥的自动模式顺序（逗号分隔）；列缺失/脏数据回落默认顺序
 //
-// 解析规则（必须收敛成恰好三段）：
-//   - 只认 known 的三个词，未知词丢弃
-//   - 重复的只保留第一次出现的位置
-//   - 缺的段按默认顺序补到末尾
-//
-// 为什么要这么严：顺序直接决定「先花谁的钱」，脏值解析成半截会让
-// 某一段彻底不可达（用户以为自己在用免费额度，其实一直在扣余额）。
+// 详细决策记录已移入知识库与提交说明。
 func AutoOrderOf(key map[string]any) []string {
 	raw := ""
 	if key != nil {
@@ -82,17 +65,9 @@ func isKnownStage(s string) bool {
 	return s == StagePaid || s == StageBalance || s == StageDaily
 }
 
-// NormalizeAutoOrder 入参钳位（保存接口用）：解析后序列化回库
-func NormalizeAutoOrder(raw string) string {
-	return strings.Join(parseAutoOrder(raw), ",")
-}
-
 // hasNonDailyPackage 有「非每日」的可用额度包（购买/赠送）
 //
-// 时段感知（2026-12-11）：高峰时段谷价版批次（PeakNone）不算可用，
-// 否则自动模式会优先选「购买包」段 → 余额门放行 → 扣减时谷价包被夹到
-// 0 → 全部用量变 Leftover 白送（漏钱，完整推理见 billingchannel.go 的
-// hasUsablePackageAt 注释）。skipped 的谷价包让这一段自然落到后面的段。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) hasNonDailyPackage(userID int) bool {
 	return a.hasPackageAt(userID, a.BillingIsPeak(nil), false)
 }
@@ -149,10 +124,7 @@ func (a *App) stageUsable(c *Client, stage string) bool {
 
 // isDailyGrant 该批次是否「每日免费额度」
 //
-// 两种存法都要认：2026-12-05 起 kind=daily；更早的是 kind=gift，
-// 靠 remark 前缀 free-daily: 区分（见 freedaily.go 的 FreeDailyGranted）。
-// 只认 kind=daily 会让存量用户的「有没有免费额度」判不出来 ——
-// 结果是免费用户被当成「没有任何包」，所有请求直接落到余额被拒。
+// 详细决策记录已移入知识库与提交说明。
 func isDailyGrant(g *usergrant.Grant) bool {
 	if g == nil {
 		return false

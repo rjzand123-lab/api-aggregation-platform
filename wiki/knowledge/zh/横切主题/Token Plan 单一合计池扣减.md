@@ -69,7 +69,7 @@ usergrant.Grant.HasParts() == false        ← 三项额度全 0 即判为单列
   → Exhausted(): TokenUsed >= TokenLimit
 ```
 
-判据在 `internal/app/usergrant/grant_parts.go:80`（`HasParts`），
+判据在 `internal/app/usergrant/grant_parts.go:85`（`HasParts`），
 用尽判定在 `internal/app/usergrant/grant_exhaust.go:163`（`Exhausted`）。
 两者都**只看额度列、不看已用列**：已用列单独非 0 只是扣减中间态，
 不能因此把一份单列包判成分项包。

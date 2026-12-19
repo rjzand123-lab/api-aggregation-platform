@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
 )
 
 // 模型发布：原子写入 + 可引用的摘要。
@@ -37,12 +36,3 @@ func ModelDigest(m *Model) string {
 	return hex.EncodeToString(s[:])[:12]
 }
 
-// SortedCategories 固定顺序，便于比对两次训练结果。
-func SortedCategories(m *Model) []string {
-	out := make([]string, 0, len(m.Categories))
-	for k := range m.Categories {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}

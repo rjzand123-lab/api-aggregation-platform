@@ -16,22 +16,14 @@ func QuotaResetHour(src map[string]any) int {
 
 // QuotaResetAt 下一次额度刷新的时间点（站内时区）
 //
-// 语义：以「今天/明天的 resetHour:00:00」为刷新点。
-//   - 当前时间早于今天该整点 → 今天该整点
-//   - 否则 → 明天该整点
-//
-// resetHour=0 时即「次日零点」，与需求默认值一致。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) QuotaResetAt(src map[string]any) time.Time {
 	return a.QuotaResetAtFrom(src, a.Now())
 }
 
 // QuotaResetAtFrom 「以给定时刻为基准」的下一次刷新点
 //
-// 为什么需要这个版本：RelayCreditRecover 接收调用方传入的 now
-// （便于测试注入、也便于在一次请求里用同一个时刻算多处），
-// 但内部若改调 QuotaResetAt 就会偷偷用真实时钟 a.Now()，
-// 于是「传入时刻」与「实际计算基准」不一致——测试里注入的时间
-// 完全失效，线上也会让同一请求内两处判断出现秒级漂移。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) QuotaResetAtFrom(src map[string]any, now time.Time) time.Time {
 	if a.loc != nil {
 		now = now.In(a.loc)
@@ -46,12 +38,7 @@ func (a *App) QuotaResetAtFrom(src map[string]any, now time.Time) time.Time {
 
 // QuotaCooldownSeconds 额度耗尽时该密钥还要冷却多少秒（至少 1 秒）
 //
-// 两种口径（2026-11-27 需求）：
-//   - 默认：固定时长，取自 QuotaCooldownSec（源级可覆盖，全局默认 24 小时）
-//   - 该源配了 quota_cooldown_follow_reset=1：锁到下次刷新整点
-//
-// 上限 86400（24 小时）：固定时长口径下再长也不超过一天，
-// 因为「每日额度」本身就是按天刷新的。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) QuotaCooldownSeconds(src map[string]any) int {
 	if a.QuotaCooldownUsesReset(src) {
 		sec := int(a.QuotaResetAt(src).Sub(a.Now()).Seconds())
@@ -74,6 +61,10 @@ func (a *App) QuotaCooldownSeconds(src map[string]any) int {
 //
 // 返回本次冷却秒数。同时写 Redis（热路径）与 api_sources 留痕（后台展示）。
 func (a *App) QuotaCooldownMark(src map[string]any, keyID int) int {
+	// 2026-12-19 审查修复：总开关关闭时不再写冷却（否则关开关仍累积、重开后复活）
+	if !a.RouteCooldownEnabled() {
+		return 0
+	}
 	sec := a.QuotaCooldownSeconds(src)
 	if keyID > 0 {
 		a.Redis.SetEX("qcd:"+Itoa(keyID), sec, "1")
@@ -84,10 +75,7 @@ func (a *App) QuotaCooldownMark(src map[string]any, keyID int) int {
 	}
 	// 源级留痕：额度耗尽通常意味着**这个源今天都没额度了**（同一账号池），
 	// 写库是为了后台「渠道列表」能直接看出状态；不影响转发判定。
-	//
-	// DB 判空（2026-12-10）：单测/安装向导阶段只构造最小 App（Redis 有、DB 没有），
-	// 此时 a.DB 是 nil，直接 Exec 会 panic。留痕只是展示用途，缺库时跳过即可，
-	// 不能让「记一笔展示信息」把转发链路带崩。
+	// 详细决策记录已移入知识库与提交说明。
 	if sid := intOf(src, "id"); sid > 0 && a.DB != nil {
 		// 留痕必须与 Redis 的 TTL 用同一个口径，否则后台显示的到期时间
 		// 与转发实际跳过的时长对不上（固定时长口径下不再等于刷新整点）。
@@ -100,16 +88,11 @@ func (a *App) QuotaCooldownMark(src map[string]any, keyID int) int {
 
 // LongRateLimitMark 把某密钥标记为「日级限流」长冷却
 //
-// 与 QuotaCooldownMark 的区别：冷却时长取「上游要求」与「到下次刷新」中
-// **较短**的那个——上游说 1 小时就锁 1 小时，不必锁到次日零点（多锁的
-// 时间是纯损失）；上游说 24 小时而刷新点是 3 小时后，就锁到刷新点。
-//
-// 为什么要单独一个函数而不是复用 QuotaCooldownMark：
-// QuotaCooldownMark 恒锁到「次日刷新时刻」，对「上游只说 1 小时」的场景
-// 会多锁十几小时，白白损失该账号的容量。
-//
-// 参数 retryAfter：上游 Retry-After 秒数（0 = 上游没给，按刷新时刻算）。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) LongRateLimitMark(src map[string]any, keyID int, retryAfter int) int {
+	if !a.RouteCooldownEnabled() {
+		return 0
+	}
 	toReset := a.QuotaCooldownSeconds(src) // 到刷新时刻的秒数（上限 24h）
 	sec := toReset
 	if retryAfter > 0 && retryAfter < sec {

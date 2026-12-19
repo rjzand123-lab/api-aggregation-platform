@@ -152,7 +152,7 @@ IP 来源必须是 `clientIP(r)`（即 `app.ResolveClientIP`，不可伪造）�
 
 ## 7. 验证方式
 
-FRP 链路解析来源 IP 时，除了本机/内网和已配置的 CDN 网段，还会跳过内置的阿里云边缘节点网段（`internal/app/aliyun_edge.go`，AS24429 宣告网段）。全球模式下 XFF 中间的 `163.181.x.x` 等边缘节点不会再被认成用户 IP，会继续向左取真实来源。
+FRP 链路解析来源 IP 时，除了本机/内网和已配置的 CDN 网段，还会跳过内置的阿里云边缘节点网段（`internal/app/aliyun_edge.go`，AS24429 宣告网段）与 **Cloudflare 边缘节点网段**（2026-12-18 新增，`internal/app/frp_ip.go:49` 的 `isCloudflareEdgeIP` 判断，网段表见 `clientip.go` 的 `cdnCloudflareCIDRs`）。全球模式下 XFF 中间的 `163.181.x.x` 等阿里云边缘节点或 Cloudflare 边缘节点不会再被认成用户 IP，会继续向左取真实来源。
 
 - 单测（不连库）：`internal/app/clientip_info_test.go`
   （Final 与 `ResolveClientIP` 必须逐字一致 / 伪造头判疑似 / 正常链路不误报 / context 往返）。

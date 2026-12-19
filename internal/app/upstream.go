@@ -1,12 +1,6 @@
 // 上游转发：请求组装、单次转发、流式接管、失败换源。
 //
-// 与 PHP common/proxy-*.php 对齐的关键约束（每一条都是线上事故换来的）：
-//   - 总超时 180s（原 300s 太长，上游挂起会白占连接很久）
-//   - Trae 流式响应头等待 30s：上游不开门就尽快失败换号，不等满总超时
-//   - 响应体停滞检测：连续 60s 零字节即断开（正常长回答是持续有字节的）
-//   - 不跟随上游 3xx（缩小 SSRF 面）
-//   - 捕获 Retry-After 用于 429 挂起重试
-//   - 流式模式错误 body 不吐给客户端（否则客户端把 JSON 错误当 SSE 解析）
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -58,10 +52,7 @@ func (u *UpstreamRequest) header(name string) string {
 
 // HTTPClient 上游 HTTP 客户端（复用连接）
 //
-// 超时策略：
-//   - 总超时 180s；连接超时 10s
-//   - 只有流式客户端启用 30s 响应头超时；非流式可能等完整回答后才返回响应头
-//   - 响应体另用自定义读超时：连续 60s 无数据即断开
+// 详细决策记录已移入知识库与提交说明。
 const (
 	upstreamTotalTimeout          = 180 * time.Second
 	upstreamResponseHeaderTimeout = 30 * time.Second
@@ -81,10 +72,8 @@ var allowTimeoutFailover = useTraeHeaderTimeout
 var httpClient = &http.Client{
 	Timeout: upstreamTotalTimeout,
 	Transport: &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout:   10 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
+		// 2026-12-19 审查修复：拨号时复检目标地址，防 DNS Rebinding 绕过 SSRF 白名单
+		DialContext: guardedDialContext,
 		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
 		TLSHandshakeTimeout: 10 * time.Second,
 		// 连接池上限（缺陷 #10）：网关上游是少数几个 host（每源一个 base_url），

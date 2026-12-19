@@ -39,20 +39,6 @@ func PaygTierDiscount(tier int) float64 {
 	return paygTierDiscounts[tier]
 }
 
-// SetPaygTierDiscount 覆盖某档位折扣（后台改价用，v<=0 或 >1 视为重置为出厂值）
-func SetPaygTierDiscount(tier int, v float64) {
-	if tier < 0 || tier > len(paygTierDiscounts)-1 {
-		return
-	}
-	paygTierMu.Lock()
-	defer paygTierMu.Unlock()
-	if v <= 0 || v > 1 {
-		delete(paygTierOverride, tier)
-		return
-	}
-	paygTierOverride[tier] = v
-}
-
 // paygTierFactorFor 本次调用的档位折扣系数（从实际使用的源推导）
 //
 // 与跨档加价取同一个来源（实际源而不是请求模型名）：同一模型名可能挂在
@@ -77,11 +63,3 @@ func (a *App) paygTierFactorFor(sourceID int) float64 {
 	return PaygTierDiscount(tier) / priceRuleOfficialRatio
 }
 
-// PaygTierDiscountsMap 四档当前折扣的只读快照（供后台页面展示）
-func PaygTierDiscountsMap() map[int]float64 {
-	out := make(map[int]float64, len(paygTierDiscounts))
-	for i := range paygTierDiscounts {
-		out[i] = PaygTierDiscount(i)
-	}
-	return out
-}

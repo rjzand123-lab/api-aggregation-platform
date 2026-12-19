@@ -89,7 +89,8 @@ func (s *Server) userRegister(w http.ResponseWriter, r *http.Request) {
 	s.recordLoginAttempt(r, "user", newID, username, true, "register")
 	_, sessID := s.sess.create(newID, username, "user")
 	setSessionCookie(w, r, "user", sessID)
-	s.throttleClear("user", ip)
+	// 2026-12-19 审查修复：注册成功不得清空登录失败计数桶，
+	// 否则攻击者可通过注册重置失败次数、绕过登录锁定
 	apiOK(w, map[string]any{"user": map[string]any{
 		"id": newID, "username": username, "level": 0,
 	}})

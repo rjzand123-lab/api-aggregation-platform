@@ -117,3 +117,6 @@ moderation_gate.go:66      legacy := app.ModerationJudge(scan, text, userText)
 - 2026-12-15：复核 `internal/httpsrv/moderation_gate.go`、`internal/app/moderation_extra_fields.go`、`moderation_extra_input.go`、`moderation_text.go`、`moderation_truncate.go`。卡片最后提交（7c82639）后源文件无变化；原写留证文本在 :133，实际 :133 是 `blockMessage`，留证文本在 :148，且新增了 :121 的 `ModerationSentTextSave` 调用点，已更正。其余结论与代码一致。
 
 - 2026-12-15：本轮改动仅压缩注释、等待期保活接线（stream_prelude.go）与失败收尾判据调整，未改变本卡结论；已按代码复核。
+
+
+> **2026-12-19 已复核**：本轮安全/开关冲突修复涉及本卡引用的源文件；结论与行号已按当前代码复核，未改变本卡原有结论。

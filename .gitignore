@@ -198,8 +198,6 @@
 
 # 限速三态判定：把「无行」当「故障」会让所有人登录被拒（2026-12-07 线上事故），
 # 这类判据必须常驻断言，否则下次改限速又会把正常路径判成故障。
-!internal/httpsrv/userapi_part8_test.go
-!internal/httpsrv/http_bodylimit_test.go
 
 # 前端装配顺序（脚本加载次序）：顺序反了整块模块静默不注册，页面停在
 # 「加载中…」或点购买毫无反应，且控制台之外没有任何提示——2026-12-04
@@ -287,7 +285,8 @@ Deepseek-AI破甲12.8更新.zip
 # 规则表的机械不变式（2026-12-12）：① 权重 ≥6 的规则里不许出现单个英文单词
 # ② 任意两条规则不许共享同一特征串（共享会让「逐条加起来对不上结论」）。
 # 这两条以前只靠人工遵守，2026-12-09 就因为「文件名里带 jailbreak」封过站长账号。
-!internal/app/moderation_rules_invariant_test.go# 句式层接线与入口测试（2026-12-12）：单测证明的是函数正确，这几条证明的是
+!internal/app/moderation_rules_invariant_test.go
+# 句式层接线与入口测试（2026-12-12）：单测证明的是函数正确，这几条证明的是
 # 「真的接进了闸门」。接线断了不会报错，只表现为「规则都写好了但线上没生效」——
 # 2026-12-12 就出现过一次（句式层被包在 TaskBenign 里，多轮攻击整段被放行）。
 !internal/app/moderation_extraction_test.go
@@ -326,3 +325,18 @@ Deepseek-AI破甲12.8更新.zip
 # 阿里云全球边缘节点过滤（2026-12-16）：边缘节点被误认成用户 IP 会让限速键
 # 退化成全站共用、日志看不出真人；这组用例钉住「跳过边缘节点、不误伤真实用户」。
 !internal/app/aliyun_edge_test.go
+
+# 2026-12-19：已跟踪但被 *_test.go 忽略的测试补回白名单（与 git 跟踪状态一致）
+!internal/app/cooldown_auth_scope_test.go
+!internal/app/dshsession_test.go
+!internal/app/risk_preflight_test.go
+!internal/app/risk_session_test.go
+!internal/app/sessionidentity_test.go
+!internal/app/sessionroute_messages_test.go
+!internal/app/sessionroute_watermark_test.go
+!internal/app/source_health_test.go
+!internal/app/userauth_store_test.go
+!internal/httpsrv/anthropic_select_bound_test.go
+!internal/httpsrv/moderation_gate_test.go
+!internal/httpsrv/userapi_keyprefs_parse_test.go
+!internal/httpsrv/userapi_part8_test.go

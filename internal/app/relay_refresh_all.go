@@ -1,10 +1,6 @@
 // WorkBuddy 一键续期：对指定源的所有启用账号逐个用 refreshToken 换新 token。
 //
-// 安全边界（用户明确要求）：
-//   - 凭据只在内存中解密后传给 WorkBuddyRefresh；
-//   - 本文件不返回、不打印、不记录 accessToken / refreshToken / key_value；
-//   - 接口只返回账号 id/备注、成功失败、过期时间戳、固定错误文案；
-//   - 日志只记账号 id 与成功/失败，不记任何凭据内容。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -27,14 +23,19 @@ func (a *App) RefreshAllWorkBuddy(sourceID int) (map[string]any, bool) {
 	if strOf(src, "protocol") != "workbuddy" {
 		return map[string]any{"error": "仅支持 WorkBuddy 渠道"}, true
 	}
+	return a.refreshAllSourceAccounts(sourceID, src, a.refreshOneWorkBuddy), true
+}
+
+// refreshAllSourceAccounts 全量续期的公共骨架：并发 3 跑单账号续期并汇总
+//
+// 2026-12-19 审查修复：WorkBuddy 与 Trae 两处全量续期骨架逐行相同，
+// 统一到这里，各渠道只提供单账号续期回调。
+func (a *App) refreshAllSourceAccounts(sourceID int, src map[string]any, one func(map[string]any) map[string]any) map[string]any {
 	keys := a.SourceKeysEnabled(sourceID)
 	if len(keys) == 0 {
-		return map[string]any{"error": "该渠道没有启用中的账号"}, true
+		return map[string]any{"error": "该渠道没有启用中的账号"}
 	}
-
 	items := make([]map[string]any, len(keys))
-	// 并发 3：11 个账号串行最坏 11×15s，管理端请求可能超时；
-	// 并发太高又容易触发上游风控，3 是本项目探测类请求的常用折中。
 	sem := make(chan struct{}, 3)
 	var wg sync.WaitGroup
 	for i, sk := range keys {
@@ -43,11 +44,10 @@ func (a *App) RefreshAllWorkBuddy(sourceID int) (map[string]any, bool) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			items[i] = a.refreshOneWorkBuddy(sk)
+			items[i] = one(sk)
 		}(i, sk)
 	}
 	wg.Wait()
-
 	okN := 0
 	for _, it := range items {
 		if it["ok"] == true {
@@ -61,7 +61,7 @@ func (a *App) RefreshAllWorkBuddy(sourceID int) (map[string]any, bool) {
 		"ok_count":     okN,
 		"failed_count": len(items) - okN,
 		"items":        items,
-	}, true
+	}
 }
 
 // refreshOneWorkBuddy 单账号续期；返回值不含任何 token / 明文

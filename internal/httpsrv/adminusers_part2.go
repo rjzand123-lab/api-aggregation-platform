@@ -13,14 +13,7 @@ import (
 func (s *Server) adminUsersUserBatch(w http.ResponseWriter, r *http.Request) {
 	// 用户批量操作（封禁 / 启用 / 删除）
 	//
-	// 需求第 4 条：用户列表要能勾选后批量处理。单个 user_toggle 只能一次一个，
-	// 管理员清理一批违规账号要点几十次。
-	//
-	// 安全边界：
-	//   - ids 必须是正整数数组，逐个校验后参数化（不拼字符串）
-	//   - 最多 200 个/次，避免一次误操作删掉整库
-	//   - 删除是**物理删除**且级联清理该用户的密钥与源（否则留下孤儿行，
-	//     且残留的密钥仍然能通过鉴权——那才是最危险的）
+	// 详细决策记录已移入知识库与提交说明。
 	body, err := decodeJSONBody(r)
 	if err != nil {
 		apiErr(w, "请求体必须是合法的 JSON", 400)
@@ -58,11 +51,7 @@ func (s *Server) adminUsersUserBatch(w http.ResponseWriter, r *http.Request) {
 		case "delete":
 			// 级联：先删该用户的密钥与源（含源的密钥），再删用户。
 			// 顺序不能反：删了用户就查不到他有哪些源了。
-			//
-			// 全部放在**一个事务**里：任一步失败整体回滚，不留「用户删了、
-			// 密钥还在」的孤儿行——残留密钥仍然能通过鉴权，那才是最危险的。
-			// redeem_codes.used_by 置 NULL 而不是删卡密：卡密是收过钱的凭证，
-			// 账要永久留着，只解除与已删用户的关联。
+			// 详细决策记录已移入知识库与提交说明。
 			var userAffected int64
 			if e := s.App.DB.Tx(func(tx *mydb.Tx) error {
 				rows, e2 := tx.Query("SELECT id FROM api_sources WHERE user_id = ?", uid)
@@ -145,12 +134,10 @@ func (s *Server) adminUsersUserResetPass(w http.ResponseWriter, r *http.Request)
 	}
 	// 改密后必须让该用户**所有**旧会话失效（2026-12-07 审查修复）。
 	//
-	// 改前这里只改库里的哈希：会话是按随机 id 存在内存 map 里的，改密后
-	// 受害者已经登录的 Cookie 仍然有效——账号被盗时「管理员重置密码」
-	// 赶不走攻击者，等于没做处置。与 admin_pass_change 同一套做法
-	// （sessionStore.delByUID），差别只在用户端不保留当前会话：这次操作是
-	// 管理员在后台发起的，被重置者本来就不该继续在线。
+	// 详细决策记录已移入知识库与提交说明。
 	revoked := s.sess.delByUID(uid, "user", "")
+	// 2026-12-19 审查修复：重置密码同步撤销已签发访问令牌
+	s.App.RevokeUserAuthTokens(uid)
 	log.Printf("user_reset_pass admin_ip=%s user_id=%d revoked_sessions=%d", clientIP(r), uid, revoked)
 	apiOK(w, map[string]any{"revoked_sessions": revoked})
 }

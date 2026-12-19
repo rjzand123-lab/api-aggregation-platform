@@ -1,10 +1,6 @@
 // 运行期调试开关（从 levels.go 拆出）。
 //
-// 拆分理由：levels.go 在 2026-12-04 承担了「用户等级两级化」的说明与
-// 常量定义，内容变长；而调试开关与等级毫无关系——它只是恰好历史上
-// 被放在同一个文件里（都源自 PHP 的 common/levels.php）。
-//
-// 按职责拆开后，levels.go 只讲「等级是什么」，本文件只讲「调试怎么开」。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -14,32 +10,25 @@ import (
 
 // RuntimeDebugOn 运行期调试开关是否开启
 //
-// 双写任一为真即视为开启（与 SetRuntimeDebug 的写入方式对称）：
-//  1. settings 表的 debug_runtime（后台按钮的主存储）
-//  2. runtime/debug.on 标记文件（运维可直接 touch/rm 切换，无需进后台）
-//
-// 为什么必须读文件：早期实现只写不读，文件成了永久无人读取的死代码——
-// 运维按注释「touch runtime/debug.on 即可开启调试」操作后毫无效果，
-// 排查时还会误判「开关坏了」。这里补上读取，让写入的两处都真正生效。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) RuntimeDebugOn() bool {
-	if row, err := a.DB.QueryRow("SELECT svalue FROM settings WHERE skey = 'debug_runtime' LIMIT 1"); err == nil && row != nil {
-		if strOf(row, "svalue") == "1" {
-			return true
+	on := a.debugFileOn()
+	if !on {
+		if row, err := a.DB.QueryRow("SELECT svalue FROM settings WHERE skey = 'debug_runtime' LIMIT 1"); err == nil && row != nil {
+			if strOf(row, "svalue") == "1" {
+				on = true
+			}
 		}
 	}
-	return a.debugFileOn()
+	// 2026-12-19 审查修复：读到的状态同步到包级原子开关，
+	// 避免「状态页显示已开、实际输出仍关」的文件通道与状态位脱节
+	SetDebug(on)
+	return on
 }
 
 // SettingDebugSessionObserve 会话头观测的独立开关（2026-12-08）
 //
-// ## 为什么要从「调试总开关」里拆出来
-//
-// 会话头观测是**每次调用写一条** DEBUG 记录，而真错误是偶发的。
-// 两者混在一个列表里，错误被彻底淹没——用户的原话是
-// 「每一次都是一堆那个会话头指纹之类的东西显示出来」。
-//
-// 拆开后：总开关只管真错误（4xx/5xx/panic/逻辑异常），
-// 这个开关只在排查「会话粘性没生效」时才临时打开。
+// 详细决策记录已移入知识库与提交说明。
 const SettingDebugSessionObserve = "debug_session_observe"
 
 // DebugSessionObserveOn 是否记录会话头观测（默认关）

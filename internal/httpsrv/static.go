@@ -1,11 +1,6 @@
 // 静态资源托管：切换目录后由 Go 直接输出前端 html/js/css。
 // 豁免：212 行（200 目标线之上，240 死线之下）。原因：整个文件只有 staticHandler 一个函数加它的敏感前缀黑名单表（blockedPrefixes），黑名单与遍历逻辑必须同处一处才能一眼核对「哪些目录不对外」。（2026-12-07 长缓存判定本身拆在 static_cache.go，这里只留一个 if + 提前 return。）
-// 已确认：无重复代码（check-duplicates.sh 已跑，本文件无真重复函数）、职责单一、无法按子流程继续拆。
-//
-// 安全约束（与 nginx 现存规则对齐，不能因为换实现而放开）：
-//   - 拒绝 ../ 路径遍历
-//   - 敏感目录（.keys / common / wiki / install / proxy / 源码目录）一律 404
-//   - 只允许已存在的普通文件
+// 详细决策记录已移入知识库与提交说明。
 package httpsrv
 
 import (
@@ -22,31 +17,22 @@ import (
 var blockedPrefixes = []string{
 	"/.keys", "/.git", "/common", "/wiki", "/install", "/proxy",
 	"/internal", "/runtime", "/scripts", "/docs",
+	// 2026-12-19 审查补：/testdata 含内容审核语料与真实用户样本，
+	// /tools 含内部签名服务源码与 165MB 浏览器包，二者此前公网可直接下载。
+	"/testdata", "/tools",
 	// 2026-12-07 审查补：这三个目录此前都在黑名单外，实测公网可下
 	// /bin/aiapigo（16MB 线上二进制）、/cmd/aiapigo/*.go（启动装配源码）、
 	// /deploy/gemini-cli-secret.md（写明 client_secret 的落点与配置状态）。
 	"/bin", "/cmd", "/deploy",
 	// 自用模式的替代资源目录（2026-11-24 补）。
 	//
-	// 这些文件只用于「自用模式下替换原文件」，本身绝不该被直接请求——
-	// 它由 staticHandler 内部按 SelfUseAssetOverride 读取并输出。
-	//
-	// 不拦截的后果：任何人访问 /static/selfuse/ 都能看到一组「精简版」
-	// 前端文件（没有余额/注册/卡密/费率菜单），据此可直接推断本站存在
-	// 「自用模式」切换机制，进而猜测完整形态下有哪些运营功能。
-	// 这正是自用模式要隐藏的信息，属于典型的信息泄露。
+	// 详细决策记录已移入知识库与提交说明。
 	"/static/selfuse",
 }
 
 // blockedFiles 根目录下的工程文件：不是前端资源，一律不对外输出。
 //
-// 为什么需要它：blockedPrefixes 只按「目录前缀」拦，根目录的**单个文件**全被
-// 放行。实测 /go.mod、/README.md、/run.sh 都能被公网直接读到——其中 run.sh
-// 含服务器绝对路径、监听端口与部署结构，README.md 含安装步骤与端口约定，
-// 属于典型的信息泄露（security-audit.sh 的「敏感文件」一项就是这样报出来的）。
-//
-// 用白名单思路更稳，但根目录既有 index.html、404.html，也有前端要引用的样式；
-// 逐个补黑名单可在不放宽任何现有页面的前提下收口，且新增此类文件时容易维护。
+// 详细决策记录已移入知识库与提交说明。
 var blockedFiles = []string{
 	"/go.mod", "/go.sum", "/README.md", "/run.sh", "/DEPLOY.md",
 }
@@ -65,6 +51,12 @@ func (s *Server) staticHandler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		// 2026-12-19 审查补：点开头的路径一律不对外（.gitignore/.htaccess/.keys 等），
+		// 只放行 .well-known（证书校验等标准用途）。
+		if hasHiddenSegment(p) {
+			http.NotFound(w, r)
+			return
+		}
 		for _, b := range blockedPrefixes {
 			if p == b || strings.HasPrefix(p, b+"/") {
 				http.NotFound(w, r)
@@ -80,12 +72,7 @@ func (s *Server) staticHandler() http.Handler {
 		}
 		// 自用模式：被下线的页面视为「不存在」（2026-11-23）
 		//
-		// 用 404 而不是 403/重定向：
-		//   403 等于承认「这里有东西但你无权」，探测者会据此推断站点原有
-		//   注册/余额/卡密体系；重定向会留下 Location 痕迹。404 与访问一个
-		//   从未存在过的路径完全一致，无法区分。
-		//
-		// 判定放在静态层而非前端 JS：直接输入 URL 也要挡住，不能只靠菜单隐藏。
+		// 详细决策记录已移入知识库与提交说明。
 		selfUse := s.selfUseShrink(r)
 		if selfUse {
 			if app.SelfUseHidesPage(p) || s.selfUseHidesAdminPath(p) {
@@ -114,10 +101,7 @@ func (s *Server) staticHandler() http.Handler {
 		}
 		// 绝不把 .php 当静态文件输出。
 		//
-		// Go 不执行 PHP，若放行就会把源码原文吐给浏览器（实测 /yqapi/index.php
-		// 返回 200 + 完整 PHP 源码，含 require 路径与逻辑分支）——这是源码泄露。
-		// API 入口已改为无后缀路径（/api/admin、/api/user），旧的 .php 地址
-		// 也不再注册，会走到这里回 404——这是刻意的：旧地址一律不保留兼容。
+		// 详细决策记录已移入知识库与提交说明。
 		if strings.EqualFold(filepath.Ext(p), ".php") {
 			http.NotFound(w, r)
 			return
@@ -133,27 +117,7 @@ func (s *Server) staticHandler() http.Handler {
 
 		// 缓存策略（2026-11-24 补）。
 		//
-		// 为什么必须有：原先这里完全不发 Cache-Control，浏览器会启用
-		// **启发式缓存**（RFC 7234：无显式指令时按 Last-Modified 推算，
-		// 常缓存数天）。后果是「改了前端文件、用户看不到更新」——
-		// 实测踩过三次：首页样式不生效、管理员额外额度按钮不出现、
-		// 各类「改了没反应」，排查时都像功能坏了，实际是被旧缓存挡住。
-		//
-		// 取值理由：
-		//   no-cache 不是「不缓存」，而是「可以存，但每次必须回源校验」。
-		//   配合 http.ServeFile 自动输出的 Last-Modified/ETag，
-		//   未修改时返回 304（几乎零开销），修改后立刻拿到新内容。
-		//   比 max-age=0 更强：后者部分浏览器仍可能复用过期副本。
-		//
-		// 例外：带 ?v=<内容哈希> 且哈希与当前文件一致的 js/css 发长缓存（2026-12-07）。
-		//
-		// 旧注释说「引用处普遍没有版本号参数，做不到内容变→URL 变」，这个前提
-		// 已经不成立：scripts/bump-asset-version.sh 已给全部 js/css 引用补上内容
-		// 哈希。仍然保留 no-cache 的代价是每次打开后台都要回源校验 25~53 个资源，
-		// 手机网络上光等待就接近 1 秒（详见 static_cache.go 文件头）。
-		//
-		// 判定放在这里、用提前 return 而不是改造 http.FileServer：缓存策略只该
-		// 在「决定怎么发响应头」这一处做，不扩散到文件服务的实现里。
+		// 详细决策记录已移入知识库与提交说明。
 		if assetImmutable(w, r, root) {
 			fs.ServeHTTP(w, r)
 			return
@@ -162,10 +126,7 @@ func (s *Server) staticHandler() http.Handler {
 
 		// 目录请求：只认 index.html，**绝不列目录**
 		//
-		// 原实现目录下没有 index.html 就交给 fs.ServeHTTP，http.FileServer 会
-		// 直接输出目录清单。后台目录（如 yqapi/）历史上只有 index.php（由 PHP
-		// 做登录跳转），Go 不执行 PHP，于是未登录访问 /yqapi/ 会把整站后台的
-		// 页面文件名全部列出来 —— 既泄露结构，又让人误以为「进了后台还没登录」。
+		// 详细决策记录已移入知识库与提交说明。
 		full := filepath.Join(root, filepath.Clean("/"+p))
 		if fi, err := os.Stat(full); err == nil && fi.IsDir() {
 			// 目录必须带尾斜杠：访问 /yqapi（无斜杠）时若直接吐 index.html，
@@ -212,4 +173,14 @@ func (s *Server) staticHandler() http.Handler {
 		}
 		fs.ServeHTTP(w, r)
 	})
+}
+
+// hasHiddenSegment 路径是否含点开头的段（.well-known 例外）
+func hasHiddenSegment(p string) bool {
+	for _, seg := range strings.Split(strings.Trim(p, "/"), "/") {
+		if strings.HasPrefix(seg, ".") && seg != ".well-known" {
+			return true
+		}
+	}
+	return false
 }

@@ -164,6 +164,8 @@ func (s *Server) userPasswordChange(w http.ResponseWriter, r *http.Request, uid 
 	}
 	s.throttleClear("user_pass_change", uidKey)
 	revoked := s.sess.delByUID(uid, "user", sessionID(r, "user"))
+	// 2026-12-19 审查修复：改密同时撤销已签发的访问令牌，否则旧令牌仍可调用
+	s.App.RevokeUserAuthTokens(uid)
 	log.Printf("user_audit action=pass_change user_id=%d ip=%s revoked_sessions=%d", uid, clientIP(r), revoked)
 	apiOK(w, map[string]any{"revoked_sessions": revoked})
 }

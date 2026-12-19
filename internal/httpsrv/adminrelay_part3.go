@@ -8,7 +8,8 @@ import (
 )
 
 // adminRelayWbProbeEffort wb_probe_effort 路由分支（从 adminRelay 拆出）
-func (s *Server) adminRelayWbProbeEffort(w http.ResponseWriter, r *http.Request) {
+// ownerUID 可选：用户端调用时传入当前用户 ID，用于校验 source_id 归属
+func (s *Server) adminRelayWbProbeEffort(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
 	// 先解析 body（relayCredential 会读取请求体，这里必须先取出来，
 	// 否则 body 被消费后第二次读不到 model 字段）
 	var body map[string]any
@@ -26,6 +27,13 @@ func (s *Server) adminRelayWbProbeEffort(w http.ResponseWriter, r *http.Request)
 	if c := strings.TrimSpace(strOf(body, "credential")); c != "" {
 		plain = c
 	} else if sid := appInt(body, "source_id"); sid > 0 {
+		// 2026-12-19 审查修复：用户端必须校验源归属，不能凭任意 source_id 解密他人凭据
+		if uid := uidOf(ownerUID); uid > 0 {
+			if _, ok := s.relaySourceFor(sid, uid); !ok {
+				apiErr(w, "渠道不存在或无权操作", 400)
+				return
+			}
+		}
 		row, err := s.App.DB.QueryRow(
 			"SELECT key_value FROM source_keys WHERE source_id = ? AND enabled = 1 ORDER BY id ASC LIMIT 1", sid)
 		if err != nil || row == nil {

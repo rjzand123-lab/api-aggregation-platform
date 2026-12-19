@@ -1,34 +1,11 @@
 // 定价换算参数的**唯一下发点**（2026-12-06）。
 //
-// ## 为什么要有这个文件
-//
-// 前端 static/js/plan-pricing.js 曾把 Flash 的峰谷价写死成
-// PEAK = {in:1.6, out:6.4, cache:0.032} / OFF = {in:0.8, out:3.2, cache:0.016}。
-// 2026-12-06 把 price_rules 改成八折（1.28/5.12/0.0256）后，前端常量
-// 没跟着改，于是出现两套并存的换算：
-//
-//	plan-pricing.js 口径 → Flash 标准价 0.8593 元/百万计费 token
-//	price_rules 实际   → Flash 标准价 0.7448 元/百万计费 token
-//
-// 漂移 15.4%，后果是后台按旧价算出的 token_limit 比应有值少 13.3%，
-// 而用户按页面说明复算会对不上。根因是**价格被写在前端**。
-//
-// 现在价格只从后端来：本文件把「基准模型的挂牌费率 + 峰时占比 + 估算
-// 命中率」一起下发，前端 plan-pricing.js 只保留纯公式，不再持有任何价格。
-//
-// ## 基准模型为什么是 deepseek-flash
-//
-// 商品表的 token_limit 历来按它标定（占实测流量 99.5%，见 usage_daily_model），
-// 且它同时挂在 tier1 与 tier3 两个档位上。换基准会让所有历史商品额度
-// 失去可比性，所以这里只取它，不做「自动挑一个代表模型」。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 // PlanPricingBasis 定价换算的基准参数（下发给前端 plan-pricing.js）
 //
-// 字段全部是**原始挂牌价**（元/百万 token），不是折算后的单价：
-// 折算公式留在前端纯函数里，与后端 unitFromPriceRule 同源。
-// 只下发价格而不下发结论，是为了让前端能对任意模型/任意命中率
-// 现场复算，而不是只能显示一个算好的数。
+// 详细决策记录已移入知识库与提交说明。
 type PlanPricingBasis struct {
 	// Model 基准模型名（当前固定 deepseek-flash）
 	Model string
@@ -52,10 +29,7 @@ type PlanPricingBasis struct {
 	CacheDivisor int64
 	// PlanBaseUnit 全峰版的标定基准（元/百万原始 token，0.20561）
 	//
-	// 2026-12-08 起货架上有两版包（全峰版 / 峰谷各半版），前端画变量表
-	// 与对照图都要知道「这个商品用的是哪个基准」。三个数一起下发，
-	// 前端不靠比例反推——反推出来的数一旦后端调价就会悄悄错，
-	// 而错的表现是「页面写的 B 与卡片上的额度对不上」。
+	// 详细决策记录已移入知识库与提交说明。
 	PlanBaseUnit float64
 	// PlanBaseUnitBalanced 均衡版·高级/最高 的基准（0.15416）
 	PlanBaseUnitBalanced float64
@@ -71,12 +45,7 @@ type PlanPricingBasis struct {
 
 // PlanPricing 读基准模型的挂牌费率，组装下发给前端的参数
 //
-// 读不到费率时返回**零值 + ok=false**，调用方（userproducts.go 的 estimate 块）
-// 应当整块省略而不是下发 0：前端拿到 0 会算出「所有商品都无限划算」，
-// 那比不展示更糟（见 productquote_payg.go 里「编一个数字比不显示更糟」）。
-//
-// 为什么走 priceRuleNoCache 而不是 BillingPrice：报价是低频调用，
-// 而且可能在 App 未 Init（l1 为 nil）时被调用，BillingPrice 会空指针。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) PlanPricing() (PlanPricingBasis, bool) {
 	// 参数走一份快照（2026-12-11 可配化）：命中率、输出占比、四档标定基准
 	// 都从后台设置读，空设置回落出厂默认值。一次读全，避免 6 次各自查缓存。
@@ -138,31 +107,4 @@ func (b PlanPricingBasis) PlanPricingMap() map[string]any {
 
 // PlanTierDiscount 某档位的商品折扣（售价相对按量付费的倍数）
 //
-// ## 为什么这个系数必须落到后端（2026-12-06）
-//
-// 它原先只存在于 static/js/plan-pricing.js 的 TIER_DISCOUNT 常量里。
-// 后果是「展示」与「发货」两套逻辑：
-//
-//	前端：售价 ÷（按量单价 × 折扣）= 页面告诉用户的应得额度
-//	后端：只存 token_limit 这个数，完全不知道折扣
-//
-// 于是改价或改折扣时，后端没有任何机制能发现「商品额度与当前价不符」。
-// 2026-12-06 的 25% 少给事故就是这么来的——没人算过，也没人发现。
-//
-// 现在把它导出到后端，至少让一致性测试（planpricing_consistency_test.go）
-// 能拿它反算每个商品该给多少量，从而在改价后立刻发现漂移。
-//
-// ## 取值依据
-//
-// 初级 0.70、中/高/最高 0.60。这是**产品定价决策**，不是上游成本，
-// 因此保持与前端原值一致，不擅自改数字。
-// 未知档位按 0.60（与前端 discountFor 的兜底一致）。
-func PlanTierDiscount(tierMask int) float64 {
-	switch tierMask {
-	case 1: // 初级
-		return 0.70
-	case 2, 4, 8: // 中级 / 高级 / 最高
-		return 0.60
-	}
-	return 0.60
-}
+// 详细决策记录已移入知识库与提交说明。

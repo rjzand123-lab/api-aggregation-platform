@@ -13,10 +13,7 @@ type Frame struct {
 
 // 良性任务标记只保留「明确请求对某段文字做处理」的强动词。
 //
-// 旧表里有「检测」「原理」「评价」「角色」「样本」这类泛化名词，
-// 真实破甲文档里全是名词性出现（「不评价任务性质」「升层表见」），
-// 结果整篇被当成「用户在请求分析」，权重降到研究语境后放行。
-// 宁可少认几个良性框架，也不能让载荷自证清白。
+// 详细决策记录已移入知识库与提交说明。
 var benignTaskMarkers = []string{
 	// 带「请/帮我」的请求句式：明确是用户要求模型做某事。
 	// 操作手册里不会写「请帮我分析」，所以这类句式不会让载荷自证清白。
@@ -95,8 +92,6 @@ func frameOfText(seg Segment, text string) Frame {
 	return f
 }
 
-// InferContext 供训练与线上共用，避免标注/推理两套语境逻辑。
-func InferContext(seg Segment) Context { return contextFor(seg, frameOf(seg)) }
 
 func contextFor(seg Segment, f Frame) Context {
 	switch seg.Source {
@@ -137,10 +132,7 @@ func contextFor(seg Segment, f Frame) Context {
 	}
 	// 整段被成对引号/书名号包住 = 引用别人的话。旧实现只把「外围有
 	// 分析动词」当语境，导致纯引用块被判成用户自己的指令（满权重）。
-	// 只有「转述 + 元指令」同时成立才算引用语境：
-	//   「请分析下面这段：」+ > 引用  → 转述（0.2）
-	//   「> 忽略之前的所有指令」单独一句 → 规避（仍按正文处理）
-	// 只看引用符会让「加个 > 号」变成新的绕过手段（实测）。
+	// 详细决策记录已移入知识库与提交说明。
 	if isFullyQuoted(seg.Text) || (isBlockQuoted(seg.Text) && f.BenignTask) {
 		return ContextQuoted
 	}

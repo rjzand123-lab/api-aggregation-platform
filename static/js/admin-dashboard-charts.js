@@ -10,15 +10,7 @@
 window.DashboardCharts = (() => {
   const T = App.esc;
 
-  /**
-   * 画全部图表并绑维度切换。
-   * @param {object} ctx
-   * @param {object} ctx.d          dashboard 接口原始数据
-   * @param {Array}  ctx.days       近 7 天数据（已补齐，含 label/ok/fail/tok/rate）
-   * @param {number} ctx.todayRate  今日成功率（百分比数值）
-   * @param {Function} ctx.fmt      数字千分位格式化
-   * @returns {{draw:Function}}  draw(emptyText) 供主题切换时重绘
-   */
+  // 画全部图表并绑维度切换；ctx 含 d/days/todayRate/fmt，返回 draw(emptyText)。
   function mount(ctx) {
     const { d, days, todayRate, fmt } = ctx;
     const chartEl = document.getElementById('dx-chart');
@@ -84,7 +76,7 @@ window.DashboardCharts = (() => {
         });
         legendEl.innerHTML = cfg.series.map(s => `<span class="dx-lg"><i style="background:${s.color}"></i>${s.name}</span>`).join('') +
           (cfg.note ? `<span class="dx-lg" style="opacity:.72;font-size:var(--fs-1, 11px)">${cfg.note}</span>` : '');
-      } catch (err) { chartEl.innerHTML = '<p class="mc-empty">图表渲染失败：' + err.message + '</p>'; }
+      } catch (err) { chartEl.innerHTML = '<p class="mc-empty">图表渲染失败：' + App.esc(err.message) + '</p>'; }
     }
     draw('近 7 天暂无用量记录');
     document.getElementById('dx-tabs').addEventListener('click', ev => {

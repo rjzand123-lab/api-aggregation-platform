@@ -73,10 +73,7 @@ func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request)
 	}
 	// 上下文付费闸门：付费档输入上限（token）
 	//
-	// 只接受 [500K, 1M] 区间内的值，越界或非数字一律忽略（保持原值不动）。
-	// 为什么不夹紧到边界：管理员填 5M 说明他想要更长，夹成 1M 会让他以为
-	// 设置成功了；忽略则界面上仍显示旧值，他能立刻看出没生效。
-	// 为什么不在这里写 256K：免费档刻意不可调（防白嫖），见 contextgate.go。
+	// 详细决策记录已移入知识库与提交说明。
 	if _, ok := body[app.SettingCtxGatePaidTokens]; ok {
 		n := appInt(body, app.SettingCtxGatePaidTokens)
 		if n >= app.CtxGatePaidTokens && n <= app.CtxGatePaidMaxTokens {
@@ -126,12 +123,7 @@ func (s *Server) adminSettingsRoutingSet(w http.ResponseWriter, r *http.Request)
 	}
 	// 站点形态开关：并进 routing_set，**不单独暴露一个路由名**（2026-11-24）
 	//
-	// 为什么不单开路由：前端 JS 里出现 /route=self_use_set 这样的字符串，
-	// 本身就在提示「有个叫自用模式的东西」。并进已有的 routing_set 后，
-	// 前端只需多发一个普通字段，源码里没有任何额外提示。
-	//
-	// 同时保留原先的 self_use_set 路由（运维脚本/旧书签仍可用），两条路径
-	// 写同一个键，互不冲突。
+	// 详细决策记录已移入知识库与提交说明。
 	if v, ok := body["self_use_mode"]; ok {
 		on := app.BoolToIntVal(v)
 		if err := s.App.SettingPut(app.SettingSelfUseMode, app.Itoa(on)); err != nil {
@@ -175,11 +167,11 @@ func (s *Server) adminSettingsDebugSet(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "保存失败", 500)
 		return
 	}
-	// 立即同步到请求处理层：否则「点了开关但仍看不到原始错误」，
-	// 管理员会以为开关没生效（必须重启才生效在后台是不可接受的）
-	SetDebug(on || s.App.Cfg.Debug)
+	// 2026-12-19 审查修复：后台开关必须能关掉调试，不再与 Cfg.Debug 做 OR
+	// （配置为真时 on||true 恒真，按钮永远关不掉）
+	SetDebug(on)
 	// 同步到 app 包内的诊断日志开关（缺陷 #9），两处状态保持一致。
-	app.SetDebug(on || s.App.Cfg.Debug)
+	app.SetDebug(on)
 	// 会话头观测开关（独立字段，缺省不动）：只在显式传了才改，
 	// 否则「只切总开关」会把这个子开关一起重置掉。
 	if v, ok := body["session_observe"]; ok {

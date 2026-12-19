@@ -84,42 +84,8 @@ func (a *App) ModerationSentTextSave(text string, meta map[string]any) (string, 
 // 路径必须落在留证根下，拒绝 .. 与绝对路径，与现有 ModerationPayloadRead 同口径：
 // 输入完全来自后台记录，按不可信处理，否则就是一个任意文件读取口子。
 func (a *App) ModerationSentTextRead(rel string) (string, bool) {
-	rel = strings.TrimSpace(rel)
-	if rel == "" || a == nil || a.Cfg == nil || a.Cfg.RuntimeDir == "" {
-		return "", false
-	}
-	if strings.Contains(rel, "\\") {
-		return "", false
-	}
-	if strings.HasPrefix(rel, "/") || strings.Contains(rel, "..") {
-		return "", false
-	}
-	parts := strings.Split(rel, "/")
-	if len(parts) != 2 {
-		return "", false
-	}
-	day, name := parts[0], parts[1]
-	if !validModerationDay(day) || !validModerationSentTextName(name) {
-		return "", false
-	}
-	root := a.ModerationRoot()
-	p := filepath.Join(root, filepath.FromSlash(rel))
-	// 二次确认：Clean 之后必须仍在 root 下（防符号链接式绕过分段校验）
-	cleanRoot := filepath.Clean(root)
-	cleanP := filepath.Clean(p)
-	if cleanP != cleanRoot && !strings.HasPrefix(cleanP, cleanRoot+string(filepath.Separator)) {
-		return "", false
-	}
-	st, err := os.Stat(cleanP)
 	// 读回上限给到写入上限的两倍：截断标记会让文件略超 100KB，留足余量。
-	if err != nil || st.IsDir() || st.Size() > 2*moderationSentTextMax {
-		return "", false
-	}
-	b, err := os.ReadFile(cleanP)
-	if err != nil {
-		return "", false
-	}
-	return string(b), true
+	return a.moderationReadRelFile(rel, 2*moderationSentTextMax, validModerationSentTextName)
 }
 
 // moderationSentTextCount 数当天已存的待发文本条数（只数 .sent.txt）

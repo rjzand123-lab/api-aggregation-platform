@@ -5,7 +5,6 @@ package risk
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 // ParseBody 解析已由协议层解码的请求体。protocol 仅用于审计，不改变安全语义。
@@ -196,11 +195,3 @@ func parseTopLevelInput(r *Request, input any) {
 	}
 }
 
-// LooksLikeChatBody 供协议适配测试确认是否存在 messages。
-func LooksLikeChatBody(body map[string]any) bool {
-	if body == nil {
-		return false
-	}
-	_, ok := body["messages"]
-	return ok || strings.TrimSpace(fmt.Sprint(body["input"])) != "<nil>"
-}

@@ -8,6 +8,11 @@
   var norm = window.SidebarData.norm;
 
   var CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+  var esc = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
 
   /* 按 { section } 标记把扁平数组切成组；折叠只收视觉，所有页面仍一级可达 */
   function groupNav(nav) {
@@ -34,7 +39,7 @@
       var head = g.title
         ? '<button class="side-section" type="button" aria-expanded="true"' +
             (g.folded ? ' data-folded="true"' : '') + '>' +
-            '<span class="side-sec-t">' + g.title + '</span>' +
+            '<span class="side-sec-t">' + esc(g.title) + '</span>' +
             '<span class="side-chev" aria-hidden="true">' + CHEVRON + '</span>' +
           '</button>'
         : '';

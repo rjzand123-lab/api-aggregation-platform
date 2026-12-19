@@ -68,6 +68,11 @@ func isCloudflareEdgeIP(ip string) bool {
 // isCDNNodeIP 该地址是否属于 CDN 回源节点（由众多用户共用）。
 // 优先用显式配置 cdn_trusted_cidrs；cloudflare 模式未配置时用内置 CF 网段。
 func (a *App) isCDNNodeIP(ip string) bool {
+	// 2026-12-19 审查修复：阿里云边缘节点与 Cloudflare 边缘节点一样属于
+	// 「所有用户共用的 CDN 节点」，不依赖 cdn_mode 开关，统一排除
+	if isAliyunEdgeIP(ip) {
+		return true
+	}
 	mode := strings.ToLower(strings.TrimSpace(a.SettingGet("cdn_mode", "off")))
 	if mode != "cloudflare" && mode != "proxy" {
 		return false // 未启用 CDN 模式：不存在 CDN 节点概念

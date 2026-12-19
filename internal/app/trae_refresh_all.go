@@ -1,20 +1,12 @@
 // Trae 一键续期 / 补全身份：对指定源的所有启用账号逐个续期并补昵称。
 //
-// 与 relay_refresh_all.go（WorkBuddy）同一套安全边界：
-//   - 凭据只在内存中解密后使用；
-//   - 本文件不返回、不打印、不记录 token / refreshToken / key_value；
-//   - 接口只返回账号 id/备注/昵称、成功失败、过期时间戳、固定错误文案。
-//
-// 为什么把「补昵称」并进续期而不是单开一个按钮：两者都要为每个账号解一次
-// 凭据并发一次上游请求，分成两个按钮等于把同一批账号打两遍（有风控成本）。
-// 续期成功时顺手把 userId / username 补上，一个动作解决两件事。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
 	"encoding/json"
 	"log"
 	"strings"
-	"sync"
 )
 
 // RefreshAllTrae 对指定 Trae 源的所有启用账号执行一次续期 + 身份补全
@@ -28,40 +20,7 @@ func (a *App) RefreshAllTrae(sourceID int) (map[string]any, bool) {
 	if src == nil {
 		return nil, false
 	}
-	keys := a.SourceKeysEnabled(sourceID)
-	if len(keys) == 0 {
-		return map[string]any{"error": "该渠道没有启用中的账号"}, true
-	}
-
-	items := make([]map[string]any, len(keys))
-	// 并发 3：与 WorkBuddy 同一折中（串行会超时，太高会触发上游风控）
-	sem := make(chan struct{}, 3)
-	var wg sync.WaitGroup
-	for i, sk := range keys {
-		wg.Add(1)
-		go func(i int, sk map[string]any) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			items[i] = a.refreshOneTrae(sk)
-		}(i, sk)
-	}
-	wg.Wait()
-
-	okN := 0
-	for _, it := range items {
-		if it["ok"] == true {
-			okN++
-		}
-	}
-	return map[string]any{
-		"source_id":    sourceID,
-		"name":         strOf(src, "name"),
-		"total":        len(items),
-		"ok_count":     okN,
-		"failed_count": len(items) - okN,
-		"items":        items,
-	}, true
+	return a.refreshAllSourceAccounts(sourceID, src, a.refreshOneTrae), true
 }
 
 // refreshOneTrae 单账号续期 + 补身份；返回值不含任何 token / 明文

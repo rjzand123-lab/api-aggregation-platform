@@ -24,7 +24,9 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	cfg := s.App.ModerationConfigOf()
 	// 自用模式显式写「关闭」，否则最终闸门读不到 scope 会退回默认全站策略，
 	// 等于自用请求在出口被重新打开检测。
-	scope := app.RiskScope{Cfg: cfg, Tier: tier, AutoBan: cfg.AutoBan, SelfUse: s.App.SelfUseModeOn()}
+	// 2026-12-19 审查修复：与页面/接口层同一口径（selfUseShrink，含开关文件与内网豁免），
+	// 不再直接用裸 SelfUseModeOn 造成两层结论不同
+	scope := app.RiskScope{Cfg: cfg, Tier: tier, AutoBan: cfg.AutoBan, SelfUse: s.selfUseShrink(r)}
 	*r = *r.WithContext(app.WithRiskRequest(r.Context(), scope, sessionKey))
 	if scope.SelfUse {
 		// 自用模式连源密钥都不查：既不检测，也不做无意义的缓存/DB 访问。

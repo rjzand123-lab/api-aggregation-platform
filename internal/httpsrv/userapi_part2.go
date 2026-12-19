@@ -21,9 +21,11 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 		username := strings.TrimSpace(strOf(body, "username"))
 		passwordPlain := strOf(body, "password")
 
-		// 登录失败限速（15 分钟窗口，≥5 次锁定）
+		// 登录失败限速（15 分钟窗口，≥5 次锁定）：IP 与账号双维度，
+		// 任一达到阈值即拒绝，防止换 IP 对同一账号无限爆破
 		ip := clientIP(r)
-		if s.throttleLocked("user", ip) {
+		userKey := strings.ToLower(strings.TrimSpace(username))
+		if s.throttleLocked("user", ip) || s.throttleLocked("user_usr", userKey) {
 			s.recordLoginAttempt(r, "user", 0, username, false, "locked")
 			apiErr(w, "尝试过于频繁，请 15 分钟后再试", 429)
 			return
@@ -37,11 +39,13 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 		}
 		if !okAuth {
 			s.throttleFail("user", ip)
+			s.throttleFail("user_usr", userKey)
 			s.recordLoginAttempt(r, "user", appInt(u, "id"), username, false, "bad_cred")
 			apiErr(w, "用户名或密码错误", 401)
 			return
 		}
 		s.throttleClear("user", ip)
+		s.throttleClear("user_usr", userKey)
 
 		// 与管理员登录同一口径：旧 bcrypt 登录成功后升级为 Argon2id，
 		// 已是最新算法的账号直接跳过，不做任何多余计算。

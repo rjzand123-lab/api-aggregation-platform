@@ -29,7 +29,7 @@ func (a *App) KeyCooldownMinRemaining(keyIDs []int) int {
 // 上限放宽到 24 小时：每日额度耗尽（QuotaExhausted）要冷却到「次日刷新时刻」，
 // 那可能远大于 60 秒。限流路径仍只传 nil（= KeyCooldownSeconds）。
 func (a *App) KeyCooldownMark(keyID int, seconds *int) int {
-	if keyID <= 0 {
+	if keyID <= 0 || !a.RouteCooldownEnabled() {
 		return 0
 	}
 	sec := KeyCooldownSeconds
@@ -56,10 +56,7 @@ func (a *App) KeyCooldownClear(keyID int) {
 
 // CooldownWait 冷却期等待查询
 //
-// 背景：源级冷却会把限流/故障的源暂时移出候选集，选源随即失败，
-// 旧行为一律报 503「没有可用的 API 源」，客户端看不出是限流、也不会退避重试。
-// 这里只读：按与选源相同的过滤口径扫描候选，取仍在冷却中的最长剩余秒数与原因，
-// 让选源失败时能给出准确状态码（限流=429 + Retry-After）而不是笼统的 503。
+// 详细决策记录已移入知识库与提交说明。
 type CooldownWait struct {
 	Seconds int
 	Reason  string

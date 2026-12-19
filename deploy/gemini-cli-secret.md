@@ -1,9 +1,9 @@
 # Gemini CLI 渠道需要的 client_secret
 
-> ⚠️ 2026-12-07 全仓审查：本文档曾把*真实的* client_secret 明文提交进仓库，
-> 已替换为占位符。该值仍存在于 git 历史（提交 392520d），
-> **必须在 Google Cloud 控制台轮换该 OAuth 客户端密钥**，然后只写进未被跟踪的
-> 配置文件。文档里不要再出现真实值。
+> 2026-12-19 复核：文档此前声称「真实值在提交 392520d 的 git 历史里」，实际扫描
+> 全部 10889 个 git 对象后，历史里只有占位符（`GOCSPX-...` / `GOCSPX-secret`），
+> 没有真实密钥。真实值只在本机未跟踪的 common/config.json 里。
+> 以后仍然只许写进未跟踪的配置文件，文档里不要出现真实值。
 
 Gemini CLI 渠道的 OAuth 刷新需要 Google 桌面客户端的 `client_secret`。
 它属于 Google 认定的密钥形态（GitHub push protection 会直接拒绝推送），
