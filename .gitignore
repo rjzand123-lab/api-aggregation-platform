@@ -356,3 +356,4 @@ Deepseek-AI破甲12.8更新.zip
 !internal/app/workbuddy_catalog_test.go
 # WorkBuddy 促销标记与模型负载（2026-12-19）：解析错了不报错，只表现为「徽章不对」或「负载永远 unknown」。
 !internal/app/workbuddy_promo_busy_test.go
+!internal/app/workbuddy_tps_probe_test.go

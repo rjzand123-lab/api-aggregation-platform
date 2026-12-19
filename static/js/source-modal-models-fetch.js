@@ -88,6 +88,34 @@ const SourceModelsFetch = (() => {
       }
     });
 
+    // 单个模型「探/测」：先查可用性，再测输出速度（仅 WorkBuddy 协议支持）。
+    document.getElementById('models-box').addEventListener('click', async ev => {
+      const btn = ev.target.closest('.mi-probe-btn');
+      if (!btn) return;
+      const i = +btn.dataset.i;
+      const m = models[i];
+      if (!m || !m.id) return;
+      const out = btn.parentElement.querySelector('.mi-probe-res[data-i="' + i + '"]');
+      const credEl = document.getElementById('relay-cred');
+      const credential = credEl ? credEl.value.trim() : '';
+      const payload = { model: m.id, source_id: src ? src.id : 0, credential };
+      btn.disabled = true; if (out) out.textContent = '检测中…';
+      try {
+        const r = await Api.call(apiBase + '?route=wb_model_probe', { method: 'POST', body: payload, csrf: true });
+        if (!r || !r.ok) {
+          if (out) out.textContent = '不可用' + (r && r.outcome ? '（' + r.outcome + '）' : '') + (r && r.message ? ' ' + r.message : '');
+        } else {
+          if (out) out.textContent = '可用 ' + (r.elapsed_ms || 0) + 'ms';
+          const t = await Api.call(apiBase + '?route=wb_model_tps', { method: 'POST', body: payload, csrf: true });
+          if (t && t.ok && out) {
+            out.textContent += ' · ' + (t.tokens_per_second || 0) + ' 字/秒';
+          } else if (out && t && t.message) {
+            out.textContent += ' · 测速：' + t.message;
+          }
+        }
+      } catch (e) { if (out) out.textContent = '检测失败：' + e.message; }
+      btn.disabled = false;
+    });
     document.getElementById('models-speed').addEventListener('click', async () => {
       if (!models.length) { App.flash('先配置或获取模型再测速', true); return; }
       if (!src && !isAdmin) { App.flash('新源需先保存一次，再打开弹窗测速', true); return; }

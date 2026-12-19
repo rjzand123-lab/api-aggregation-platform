@@ -41,6 +41,8 @@ const SourceModelsRender = (() => {
           ${m.mult !== undefined && m.mult !== null ? `<span class="mi-mult" title="积分倍率（越低越便宜；×0 表示当前免费）">×${(+m.mult)}</span>` : ''}
           ${(Array.isArray(m.promos) ? m.promos.slice(0, 2) : []).filter(p => p && p.badge).map(p => `<span class="mi-mult" title="促销/档位标记">${App.esc(p.badge)}</span>`).join('')}
           ${m.busyLevel && m.busyLevel !== 'unknown' ? `<span class="mi-tag" title="模型当前负载">${App.esc(m.busyLevel)}</span>` : ''}
+          <button type="button" class="mi-probe-btn" data-i="${i}" title="对模型发一次最小请求判断当前是否可用，并测输出速度" style="margin-left:4px;">探/测</button>
+          <span class="mi-probe-res" data-i="${i}"></span>
           ${m.reasoning === true ? `<span class="mi-mult" title="上游声明支持思考档位${Array.isArray(m.effortOptions) && m.effortOptions.length ? '：' + App.esc(m.effortOptions.join('/')) : ''}">思考${Array.isArray(m.effortOptions) && m.effortOptions.length ? ' ' + App.esc(m.effortOptions.join('/')) : ''}</span>` : ''}
           <!-- 紧凑态标签：只展示「已开启的能力」，一眼看清不用展开 -->
           <span class="mi-tags">

@@ -37,6 +37,7 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 			// 倍率透传：这就是「获取模型列表（含倍率）」要显示的值
 			catalog = append(catalog, ProbeModelItem{
 				ID: m.ID, Name: m.Name, Multiplier: m.Multiplier, Vision: m.Vision,
+				Reasoning: m.Reasoning, Promos: m.Promos, BusyLevel: m.BusyLevel,
 			})
 			// 自动落库（2026-11-24）：上游 /v3/config 本来就给了窗口与输出上限，
 			// 拿到就填进 model_meta，管理员不必手工录。

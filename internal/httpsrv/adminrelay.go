@@ -71,6 +71,10 @@ func (s *Server) adminRelay(w http.ResponseWriter, r *http.Request, route string
 		s.adminRelayWbLoginPoll(w, r)
 	case "wb_probe_effort":
 		s.adminRelayWbProbeEffort(w, r)
+	case "wb_model_tps":
+		s.adminRelayWbModelTps(w, r)
+	case "wb_model_probe":
+		s.adminRelayWbModelProbe(w, r)
 	case "trae_probe":
 		s.adminRelayTraeProbe(w, r)
 	case "trae_test_account":

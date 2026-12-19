@@ -13,12 +13,15 @@ import (
 // ProbeModelItem 结构化模型条目（可带倍率等上游声明）
 // 详细决策记录已移入知识库与提交说明。
 type ProbeModelItem struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name,omitempty"`
-	Multiplier *float64 `json:"multiplier,omitempty"`
-	Vision     bool     `json:"vision,omitempty"`
-	Reasoning  bool     `json:"reasoning,omitempty"`
-	Note       string   `json:"note,omitempty"`
+	ID         string          `json:"id"`
+	Name       string          `json:"name,omitempty"`
+	Multiplier *float64        `json:"multiplier,omitempty"`
+	Vision     bool            `json:"vision,omitempty"`
+	Reasoning  bool            `json:"reasoning,omitempty"`
+	Note       string          `json:"note,omitempty"`
+	// 上游促销/档位标记与当前负载（WorkBuddy 等协议带回，前端直接展示）
+	Promos    []WorkBuddyPromo `json:"promos,omitempty"`
+	BusyLevel string           `json:"busy_level,omitempty"`
 }
 
 // ProbeResult 探活结果

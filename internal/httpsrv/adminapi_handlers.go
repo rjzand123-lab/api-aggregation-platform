@@ -230,6 +230,8 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"wb_login_start":      {h: (*Server).adminRelay},
 	"wb_login_poll":       {h: (*Server).adminRelay},
 	"wb_probe_effort":     {h: (*Server).adminRelay, ro: true},
+	"wb_model_tps":        {h: (*Server).adminRelay},
+	"wb_model_probe":      {h: (*Server).adminRelay},
 	"trae_probe":          {h: (*Server).adminRelay, ro: true},
 	"trae_credits":        {h: (*Server).adminRelay, ro: true},
 	"trae_checkin":        {h: (*Server).adminRelay},

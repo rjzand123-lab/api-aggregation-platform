@@ -178,6 +178,8 @@ var userHandlers = map[string]userRoute{
 	"wb_login_start":      {h: userRelayRouteHandler},
 	"wb_login_poll":       {h: userRelayRouteHandler},
 	"wb_probe_effort":     {h: userRelayRouteHandler},
+	"wb_model_tps":        {h: userRelayRouteHandler},
+	"wb_model_probe":      {h: userRelayRouteHandler},
 }
 
 // init 启动期自检：登记了却没有处理器的路由直接让进程起不来（fail fast，不留 nil 占位）。

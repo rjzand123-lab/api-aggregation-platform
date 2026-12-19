@@ -16,6 +16,7 @@ source_files:
   - internal/app/workbuddy_effort_alias.go
   - internal/app/workbuddy_probe.go
   - internal/app/workbuddy_busy.go
+  - internal/app/workbuddy_tps_probe.go
   - internal/app/workbuddy_probe_effort.go
   - internal/app/workbuddy_probe_effort.go
   - internal/app/workbuddy_probe.go

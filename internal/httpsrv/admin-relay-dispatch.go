@@ -92,6 +92,10 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 		s.adminRelayWbLoginPoll(w, r)
 	case "wb_probe_effort":
 		s.adminRelayWbProbeEffort(w, r, uid)
+	case "wb_model_tps":
+		s.adminRelayWbModelTps(w, r, uid)
+	case "wb_model_probe":
+		s.adminRelayWbModelProbe(w, r, uid)
 
 	default:
 		apiErr(w, "该反代路由不支持用户端调用: "+route, 403)
