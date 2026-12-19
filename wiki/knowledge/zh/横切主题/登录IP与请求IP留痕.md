@@ -193,3 +193,5 @@ FRP 链路解析来源 IP 时，除了本机/内网和已配置的 CDN 网段，
 > 2026-12-16 复核：`static/js/admin-logs.js` 仅新增会话明细按需加载与展开控制，请求 IP 列与判定口径未变。
 
 > **2026-12-19 复核**：本轮修复概览接口余额字段的负号丢失（`internal/httpsrv/userapi_profile.go` 中 `balance`、`granted_balance` 由 `floatOfAny` 改为 `moneyOf`），只影响金额解析，未改变本卡结论。
+
+> **2026-12-19 复核（签到防护）**：本轮在 `internal/httpsrv/server.go` 增加 `checkinGuard` 字段、在 `userapi_wallet.go` 的签到分支接入一次性票据/签名校验、前端签到脚本改为取票并签名。原卡结论与行号未受影响，详见 [[签到防护]]。

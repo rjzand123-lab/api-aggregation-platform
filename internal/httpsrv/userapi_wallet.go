@@ -26,12 +26,19 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 	case "checkin_status":
 		amt, done := s.App.CheckinToday(uid)
 		min, max := s.App.CheckinRange()
-		apiOK(w, map[string]any{
+		out := map[string]any{
 			"enabled": s.App.CheckinEnabled(),
 			"done":    done,
 			"amount":  amt,
 			"range":   []float64{min, max},
-		})
+		}
+		if out["enabled"] == true && done == false {
+			ticket, key, ttl := s.checkinGuard.issue(uid)
+			out["ticket"] = ticket
+			out["sign_key"] = key
+			out["ticket_ttl"] = ttl
+		}
+		apiOK(w, out)
 
 	case "checkin":
 		if r.Method != http.MethodPost {
@@ -40,6 +47,16 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 		}
 		if s.throttleLocked("checkin", clientIP(r)) {
 			apiErr(w, "签到尝试过于频繁，请 15 分钟后再试", 429)
+			return
+		}
+		body, err := decodeJSONBody(r)
+		if err != nil {
+			apiErr(w, "请求体必须是合法的 JSON", 400)
+			return
+		}
+		if msg := s.checkinGuard.verify(uid, r, body); msg != "" {
+			s.throttleFail("checkin", clientIP(r))
+			apiErr(w, msg, 403)
 			return
 		}
 		res := s.App.CheckinDo(uid)

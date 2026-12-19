@@ -18,6 +18,9 @@ type Server struct {
 
 	sess *sessionStore // 会话存储（管理端/用户端共用，按 Kind 区分）
 
+	// 签到防护：一次性票据、nonce 与行为轨迹去重（进程内存）
+	checkinGuard *checkinGuard
+
 	// 调试日志常驻写句柄（见 debuglog.go AppendDebugLog）。
 	// 不再每条日志 open/close 一次；按大小轮转，并发由 debugMu 串行化。
 	debugMu   sync.Mutex
@@ -28,7 +31,7 @@ type Server struct {
 // New 构造
 func New(a *app.App, staticRoot string) *Server {
 	assertAdminRoutes()
-	s := &Server{App: a, Static: staticRoot, sess: newSessionStore()}
+	s := &Server{App: a, Static: staticRoot, sess: newSessionStore(), checkinGuard: newCheckinGuard()}
 	// 让包级错误路径（recoverPanic / apiErr 等）也能落到 debug.log
 	RegisterErrLogger(s)
 	return s
