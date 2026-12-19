@@ -1,29 +1,15 @@
-// 上游业务码的归一规则：把上游各式各样的业务码收成一组稳定对外码。
-//
-// 从 upstream_code.go 拆出（原文件 255 行，超 240 行死线）。
-// 拆分依据是职责：upstream_code.go 只负责**取**（从各形状的错误体里
-// 抠出业务码原值），本文件只负责**翻译**（原值 → 客户端能分支的稳定码）。
-// 两者独立可测，混在一起会让「取码」的解析细节淹没「翻译」的规则表。
+// 上游业务码的归一规则（取码见 upstream_code.go）：精确码表 → 子串规则。
 package app
 
 import "strings"
 
-// upstreamExactCodes 精确码表（整个业务码等于该值时才命中）
-//
-// 全部来自上游真实报码，逐条有出处：
-//
-//	4026        Trae 上下文超限（见 trae_part5.go）
-//	4008        Trae 配额用尽（见 response_state.go）
-//	4011        Trae 限流（见 trae_part4.go）
-//	14018       429 里的额度耗尽码（见 failover_attempt.go 的实测注释）
-//	434         iFlow 的 apiKey 无效（用 status 表达，见 iflow_part2.go）
-//	710022004   豆包人机验证风控（见 doubao_normalize.go）
-//	710012001   豆包会话失效
-//	710020202   豆包请求被拒
+// upstreamExactCodes 精确码表（整个业务码等于该值时才命中），来源为各渠道实测。
+// 3004/4011 Trae 限流，4026 上下文，4008/14018 额度，10605 排队，434 认证，710* 豆包。
 var upstreamExactCodes = map[string]string{
 	"4026":      CodeUpstreamContext,
 	"4008":      CodeUpstreamQuota,
 	"4011":      CodeUpstreamRateLimit,
+	"3004":      CodeUpstreamRateLimit,
 	"14018":     CodeUpstreamQuota,
 	"434":       CodeUpstreamAuth,
 	"710022004": CodeUpstreamVerifying,
@@ -33,13 +19,7 @@ var upstreamExactCodes = map[string]string{
 	"10605": CodeUpstreamQueue,
 }
 
-// upstreamCodeRules 子串归一的规则表（顺序即优先级）
-//
-// 为什么用子串而不是精确匹配：上游的码名并不统一，
-// 同一个「上下文超限」可能是 context_length_exceeded / context_length /
-// maximum context length / too many tokens。但**具体短语必须排在
-// 宽泛词之前**，否则宽泛词会掩盖真实原因（这个坑在 failover_part7.go
-// 的 UpstreamFailHint 里已经踩过一次）。
+// upstreamCodeRules 子串归一的规则表（顺序即优先级）；具体短语必须排在宽泛词之前。
 var upstreamCodeRules = []struct {
 	needles []string
 	code    string

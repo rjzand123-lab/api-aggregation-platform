@@ -593,7 +593,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 	}
 	if res.Result == nil || !res.Result.OK {
 		s.anthropicFailLog(res, c, model, stream)
-		anthropicFail(w, res, model, stream, c)
+		s.anthropicFail(w, res, model, stream, c)
 		return
 	}
 	s.anthropicWriteSuccess(w, res, res.Result, model, c, stream)

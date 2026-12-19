@@ -13,7 +13,7 @@ import (
 //
 // Anthropic 的错误体形状与 OpenAI 不同：顶层有 "type":"error"，
 // 错误详情在 error 里（type + message），没有数字 code 字段。
-func anthropicFail(w http.ResponseWriter, res *app.FailoverResult, model string, stream bool, c *app.Client) {
+func (s *Server) anthropicFail(w http.ResponseWriter, res *app.FailoverResult, model string, stream bool, c *app.Client) {
 	code := 502
 	msg := "上游请求失败，请稍后重试"
 	norm := ""
@@ -28,18 +28,27 @@ func anthropicFail(w http.ResponseWriter, res *app.FailoverResult, model string,
 			msg = at.ClientMessage
 		}
 	}
-	// 上游排队：外层 403 会被 Anthropic SDK 当成鉴权失败（不重试），
-	// 而真实语义是「等 N 秒再来」，改判 429 并带上退避秒数。
-	if queueSec := queueRetryAfter(at, ""); queueSec > 0 {
+	// 排队/限流：外层 403/502 会被 SDK 当成鉴权失败或立刻重试，改判 429 + Retry-After。
+	queueSec := queueRetryAfter(at, "")
+	rateSec := rateLimitRetryAfter(at, "", norm)
+	if queueSec > 0 {
 		code = 429
 		norm = app.CodeUpstreamQueue
 		w.Header().Set("Retry-After", app.Itoa(queueSec))
 		if hint := errDocHint(app.CodeUpstreamQueue); hint != "" {
 			msg = "模型 " + model + " " + hint
 		}
+	} else if rateSec > 0 {
+		code = 429
+		norm = app.CodeUpstreamRateLimit
+		w.Header().Set("Retry-After", app.Itoa(rateSec))
+		if hint := errDocHint(app.CodeUpstreamRateLimit); hint != "" {
+			msg = "模型 " + model + " " + hint
+		}
+		s.markRateLimitCooldownFromFailure(res, quotaFailureText(at))
 	}
 	// 429 必须带 Retry-After：缺了它 Anthropic SDK 会立刻重试（同 chat 端点）
-	if code == 429 {
+	if code == 429 && queueSec <= 0 && rateSec <= 0 {
 		retry := 60
 		if at != nil && at.RetryAfter > 0 {
 			retry = at.RetryAfter
@@ -117,17 +126,24 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 	}
 	code := streamFailCode(at)
 	reason := streamFailReason(out)
-	// 额度耗尽回写账号冷却（2026-12-10）：与 chat 端点同口径，见
-	// quota_fail_mark.go 的文件头说明。
-	s.markQuotaCooldownFromFailure(res, reason)
-	s.markQueueCooldownFromFailure(res, reason)
-	// 上游排队：改判 429 + Retry-After（见 queuefail.go）。
 	norm := at.UpstreamCodeNorm
 	queueSec := queueRetryAfter(at, reason)
+	rateSec := rateLimitRetryAfter(at, reason, norm)
 	if queueSec > 0 {
 		code = 429
 		norm = app.CodeUpstreamQueue
 		w.Header().Set("Retry-After", app.Itoa(queueSec))
+	} else if rateSec > 0 {
+		code = 429
+		norm = app.CodeUpstreamRateLimit
+		w.Header().Set("Retry-After", app.Itoa(rateSec))
+	}
+	// 排队/限流/额度耗尽都发生在 200 + 流内错误帧里，按文案补记账号冷却（限流优先）。
+	if rateSec > 0 {
+		s.markRateLimitCooldownFromFailure(res, reason)
+	} else {
+		s.markQuotaCooldownFromFailure(res, reason)
+		s.markQueueCooldownFromFailure(res, reason)
 	}
 	// 同上：头没发出去时给真实错误码 + JSON 信封，已发头才退回流内错误事件。
 	writeStreamFailResult(w, out, false, true,

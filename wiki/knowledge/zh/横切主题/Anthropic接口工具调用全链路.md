@@ -88,3 +88,5 @@ Anthropic 的多轮工具对话长这样：
 - 2026-12-12：核对 `internal/httpsrv/anthropic_to_chat.go`（AnthropicToChat L26、tools L39、tool_choice L41）、`internal/app/anthropic_request_in.go`（AnthropicToolsToChat L89、AnthropicToolChoiceToChat L116、tool_use/tool_result L71/73）、`anthropic_stream_out*.go`（tool_use 块 + input_json_delta）等 3 个文件。入向 tools/tool_choice/tool_use/tool_result 转换已实现且与出向对称、「只有 tool_result 的 user 消息不保留、转 role=tool」判据（anthropic_to_chat.go:72）、thinking 丢弃均与代码一致。结论与代码一致，未改动。
 
 - 2026-12-07：`internal/app/anthropic_stream_out.go` —— 订正注释/接入新实现；本卡结论已按代码复核。
+
+> **2026-12-19 已复核**：本轮修复 Trae 流内限流被报成 502 涉及本卡引用的源文件；已按当前代码复核，结论未变。
