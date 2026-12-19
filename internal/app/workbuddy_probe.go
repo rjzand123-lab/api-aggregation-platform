@@ -69,6 +69,18 @@ func (a *App) workbuddyBillingHeaders(c *WorkBuddyCred) []HeaderKV {
 	return headers
 }
 
+// workbuddyCatalogHeaders 读模型目录的头：UA 换成插件国区的复合身份，并补归属头。
+func workbuddyCatalogHeaders(in []HeaderKV) []HeaderKV {
+	out := make([]HeaderKV, 0, len(in)+1)
+	for _, h := range in {
+		if h.Name == "User-Agent" {
+			h.Value = workbuddyCatalogUA
+		}
+		out = append(out, h)
+	}
+	return append(out, HeaderKV{"X-Agent-Purpose", "conversation"})
+}
+
 // WorkBuddyModelItem 目录里的一条模型（形状对齐前端 mergeFromApi 的入参）
 // 详细决策记录已移入知识库与提交说明。
 type WorkBuddyModelItem struct {
@@ -109,7 +121,7 @@ func (a *App) WorkBuddyProbeModelsRich(plainCredential string) ([]WorkBuddyModel
 	}
 	base := WorkBuddyChatBase(c.Domain)
 	url := base + "/v3/config"
-	headers := a.workbuddyBillingHeaders(c)
+	headers := workbuddyCatalogHeaders(a.workbuddyBillingHeaders(c))
 	res := a.probeHTTP(http.MethodGet, url, headers, nil, 20*time.Second)
 	if res.Err != nil {
 		return nil, url, "请求失败：" + res.Err.Error()
@@ -172,7 +184,14 @@ func extractModelItems(root map[string]any) []WorkBuddyModelItem {
 
 	add := func(m map[string]any) {
 		id := strings.TrimSpace(strOf(m, "id"))
-		if id == "" || seen[id] {
+		if id == "" || seen[id] || workbuddyRouterModel(id) {
+			return
+		}
+		// 与插件 parseUpstreamModel 一致：停用的、没有输入/输出上限的条目不是可选模型
+		if b, ok := m["disabled"].(bool); ok && b {
+			return
+		}
+		if intOf(m, "maxInputTokens") <= 0 || intOf(m, "maxOutputTokens") <= 0 {
 			return
 		}
 		seen[id] = true
@@ -204,7 +223,7 @@ func extractModelItems(root map[string]any) []WorkBuddyModelItem {
 				}
 			}
 			if len(out) > 0 {
-				return out
+				return workbuddyApplyCliRoster(holder, out)
 			}
 		}
 	}
@@ -231,7 +250,51 @@ func extractModelItems(root map[string]any) []WorkBuddyModelItem {
 		}
 	}
 	walk(root, 0)
-	return out
+	return workbuddyApplyCliRoster(mapOfAny(root["data"]), out)
+}
+
+// workbuddyApplyCliRoster 与插件 selectCliModels 一致：上游 agents 里有 cli 清单时，
+// 只展示这份清单里的模型（按清单顺序）；没有清单时原样返回。
+func workbuddyApplyCliRoster(holder map[string]any, items []WorkBuddyModelItem) []WorkBuddyModelItem {
+	if holder == nil {
+		return items
+	}
+	agents, _ := holder["agents"].([]any)
+	for _, ag := range agents {
+		a, _ := ag.(map[string]any)
+		if a == nil || strOf(a, "name") != "cli" {
+			continue
+		}
+		raw, _ := a["models"].([]any)
+		ids := make([]string, 0, len(raw))
+		for _, x := range raw {
+			if s, ok := x.(string); ok && strings.TrimSpace(s) != "" {
+				ids = append(ids, s)
+			}
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		byID := make(map[string]WorkBuddyModelItem, len(items))
+		for _, it := range items {
+			byID[it.ID] = it
+		}
+		out := make([]WorkBuddyModelItem, 0, len(ids))
+		for _, id := range ids {
+			if it, ok := byID[id]; ok && !workbuddyRouterModel(id) {
+				out = append(out, it)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return items
+}
+
+// workbuddyRouterModel 上游的路由模型不是真实模型（与插件 ROUTER_MODEL_IDS 一致）。
+func workbuddyRouterModel(id string) bool {
+	return id == "auto" || id == "default-model"
 }
 
 // WorkBuddyCreditsResult 积分查询结果

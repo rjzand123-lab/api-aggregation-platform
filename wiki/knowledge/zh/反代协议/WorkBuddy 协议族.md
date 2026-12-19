@@ -49,6 +49,8 @@ WorkBuddy（腾讯 CodeBuddy / Copilot 系）上游是 **OpenAI 方言** `/v2/ch
 - 上游认的档位名是 `low/medium/high/**max**`，**没有 xhigh**；本站对外声明四档含 xhigh，出站前必须把 xhigh 换成 max，否则上游静默按默认档处理（思考量比 high 还少，从响应里看不出异常）。换名只在出站做，不动字段形态（`workbuddy_effort_alias.go`）。
 - 积分按套餐计：每个套餐的剩余额度必须**逐个 clamp 后再相加**，先加总再 clamp 会让一个异常负值扣掉别家额度（`workbuddy_probe.go`）。
 - 积分只算 `CapacityUnit=credits` 的套餐；`CapacityUnit=point` 是云服务资源点，不能用于对话，单独汇总为 `ResourceTotal` / 接口字段 `resource_points`，不计入余额与总额（2026-12-15）。
+- 模型目录按请求身份（UA）区分：国区要用插件 PRODUCT_UA（`WorkBuddy/5.8.3 WorkBuddy/5.8.3 CLI/2.161.0`）读 `/v3/config`，才拿得到含 `deepseek-v4.1-flash` 等模型的完整目录；桌面 UA 那份缺 v4.1（2026-12-19 实测 41 条 vs 66 条）。
+- 目录模型要按插件 `selectCliModels` 过滤：只展示 `agents` 中 `cli` 清单里的模型，去掉路由模型 `auto` / `default-model`，并跳过 `disabled` 或没有输入/输出上限的条目；否则一堆实验/内部模型会全部列出来（`workbuddy_probe.go`）。
 - 渠道提示词拦截（11-128）是另一层，见《WorkBuddy 渠道校验拦截》。
 
 ## 关联
@@ -62,5 +64,6 @@ WorkBuddy（腾讯 CodeBuddy / Copilot 系）上游是 **OpenAI 方言** `/v2/ch
 - 2026-12-12：核对 `internal/app/workbuddy.go`（`WorkBuddyCred` L73 字段、`copilot.tencent.com` L150、`www.codebuddy.cn` L167）、`internal/app/workbuddy_refresh.go`（`X-Auth-Refresh-Source` 等刷新头）、`internal/app/workbuddy_probe.go`（chat 与积分域名分离 L16-22）、`internal/app/workbuddy_effort_alias.go`（xhigh→max）、`internal/app/workbuddy_probe.go`（积分逐套餐 clamp）。结论与代码一致，未改动。
 - 2026-12-15：`workbuddyParseCreditBody` 按 `CapacityUnit` 拆分 credits 与 point；单测 `workbuddy_credits_test.go` 钉住「资源点不算对话积分」。卡片结论已同步。
 - 2026-12-19：客户端版本从 5.7.6 升到 5.8.3（聊天 UA、归属头、登录头同步），登录头 `X-Product` 改为与其它归属头同值；接口与字段形状未变。
+- 2026-12-19：目录读取改用插件国区复合 UA（`workbuddyCatalogUA`）并补 `X-Agent-Purpose: conversation`；`extractModelItems` 增加 cli 清单过滤与路由模型/停用/无上限过滤，与插件 `selectCliModels` 对齐；新增 `workbuddy_catalog_test.go` 回归测试。
 
 > **2026-12-19 复核（停用仍签到 + 账号级固定出口）**：本轮新增账号专属代理出口（按账号分配 mihomo 出口节点、专属本地监听端口）与停用账号仍进签到列表并继续自动签到的逻辑；本卡结论未受影响。

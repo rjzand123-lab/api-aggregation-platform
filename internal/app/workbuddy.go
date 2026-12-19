@@ -22,6 +22,9 @@ const (
 		"(KHTML, like Gecko) WorkBuddy/5.8.3 Chrome/128.0.0.0 Electron/32.0.0 Safari/537.36"
 	// 官方桌面客户端版本号（2026-12-19 对齐 dsh-connect-workbuddy 当前自报值）
 	workbuddyClientVersion = "5.8.3"
+	// 读模型目录专用的客户端身份：与插件 dsh-connect-workbuddy 国区 PRODUCT_UA 一致。
+	// 上游按 UA 区分返回哪份目录，桌面 UA 那份没有 v4.1 等模型。
+	workbuddyCatalogUA = "WorkBuddy/5.8.3 WorkBuddy/5.8.3 CLI/2.161.0"
 	// 归属头里的客户端自称。
 	//
 	// 与插件 dsh-connect-workbuddy 的 balanced 档一致：X-Product / X-IDE-Name /
