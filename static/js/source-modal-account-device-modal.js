@@ -22,16 +22,6 @@
 const SourceAccountDeviceModal = (() => {
   /**
    * 该协议是否有「设备身份」概念。
-   *
-   * 2026-11-23（需求第 9 条）：所有反代协议都给这个按钮。
-   *
-   * 为什么不再按协议白名单：设备号覆盖档本身是通用的（relay_account_state 的
-   * device_machine/device_session 对任何账号都能存），转发侧也是"有覆盖就用覆盖"
-   * 的通用逻辑。按协议硬编码白名单的结果是——新增一家反代渠道时忘了加进清单，
-   * 那个渠道就永远看不到设备身份按钮（而它明明可以用）。
-   *
-   * 由 app.RelayProtocols() 的同一份清单驱动（前端拿不到后端常量，
-   * 所以这里保持同一组协议名，并在注释里标注单一来源）。
    */
   const RELAY_PROTOCOLS = ['trae', 'kiro', 'workbuddy', 'gemini-cli', 'qoder', 'qwen-code', 'iflow'];
 
@@ -42,7 +32,6 @@ const SourceAccountDeviceModal = (() => {
 
   /**
    * 打开某账号的「设备身份」二级弹窗。
-   *
    * @param {Element}  row  .skey-row
    * @param {object}   ctx  { call, sourceId }
    */
@@ -67,6 +56,18 @@ const SourceAccountDeviceModal = (() => {
         <h3>设备身份</h3>
         <p class="modal-sub">上游把设备号当风控维度。账号被标记时换一组干净的设备号往往就能恢复，
           只影响这个账号（不影响站内其它账号）。</p>
+        <div id="dev-trae-wrap" style="display:none;margin:12px 0;">
+          <p class="hint" id="dev-trae-warn" style="color:var(--warn,#d9a441);"></p>
+          <table class="table" style="width:100%;font-size:12px;">
+            <thead><tr><th>参数</th><th>实际发送值</th><th>范围</th></tr></thead>
+            <tbody id="dev-trae-body"></tbody>
+          </table>
+          <details style="margin-top:10px;">
+            <summary style="cursor:pointer;">登录设备信息</summary>
+            <div id="dev-trae-login" class="hint" style="margin-top:6px;word-break:break-all;"></div>
+          </details>
+        </div>
+        <div id="dev-generic-wrap">
         <div style="margin:14px 0;">
           <label style="display:block;margin-bottom:6px;">Machine-ID</label>
           <div style="display:flex;gap:8px;align-items:center;">
@@ -83,6 +84,7 @@ const SourceAccountDeviceModal = (() => {
             <button type="button" class="btn sm ghost" id="dev-session-rand" title="只随机这一个">随机</button>
           </div>
         </div>
+        </div>
         <p class="hint" id="dev-tip"></p>
         <div class="modal-actions">
           <button type="button" class="btn ghost" data-close>关闭</button>
@@ -94,6 +96,58 @@ const SourceAccountDeviceModal = (() => {
     const mEl = document.getElementById('dev-machine');
     const sEl = document.getElementById('dev-session');
     const tipEl = document.getElementById('dev-tip');
+    const traeWrap = document.getElementById('dev-trae-wrap');
+    const genericWrap = document.getElementById('dev-generic-wrap');
+    const traeBody = document.getElementById('dev-trae-body');
+    const traeWarn = document.getElementById('dev-trae-warn');
+    const traeLogin = document.getElementById('dev-trae-login');
+
+    /** 渲染 Trae 实际发送参数（逐项，textContent 写入） */
+    const renderTrae = t => {
+      if (!t || !Array.isArray(t.items)) return;
+      if (traeBody) {
+        traeBody.textContent = '';
+        t.items.forEach(it => {
+          const tr = document.createElement('tr');
+          const td1 = document.createElement('td');
+          td1.textContent = it.label || it.name || '';
+          td1.title = it.name || '';
+          const td2 = document.createElement('td');
+          td2.className = 'mono';
+          td2.style.wordBreak = 'break-all';
+          td2.textContent = it.value || '（未发送）';
+          const td3 = document.createElement('td');
+          td3.textContent = it.scope_text || '';
+          tr.append(td1, td2, td3);
+          traeBody.appendChild(tr);
+        });
+      }
+      if (traeWarn) traeWarn.textContent = (t.warnings || []).join(' ');
+      if (traeLogin) {
+        const l = t.login || {};
+        traeLogin.textContent = '';
+        [
+          ['账号 UID', l.user_id], ['账号名', l.username], ['登录设备号', l.device_id],
+          ['登录机器码', l.machine_id], ['设备名', l.device_name],
+          ['设备型号', l.device_model], ['登录密钥', l.has_key ? '已保存' : '缺失'],
+        ].forEach(pair => {
+          const p = document.createElement('div');
+          p.textContent = pair[0] + '：' + (pair[1] || '（空）');
+          traeLogin.appendChild(p);
+        });
+      }
+    };
+
+    const isTrae = !!(cur.trae && Array.isArray(cur.trae.items));
+    if (isTrae) {
+      if (traeWrap) traeWrap.style.display = '';
+      if (genericWrap) genericWrap.style.display = 'none';
+      renderTrae(cur.trae);
+      const randAll = document.getElementById('dev-rand-all');
+      if (randAll) randAll.textContent = '换一个设备号';
+      const restore = document.getElementById('dev-restore');
+      if (restore) restore.title = '删除单独设置的设备号，回到该账号登录设备号';
+    }
 
     /** 把一组设备号写进弹窗 */
     const render = d => {
@@ -108,6 +162,14 @@ const SourceAccountDeviceModal = (() => {
       }
     };
     render(cur);
+
+    /** 重新读取并刷新弹窗（Trae 改设备号后表格需同步） */
+    const reload = async () => {
+      try {
+        const d = await ctx.call('relay_device_get', { source_id: sid, account_key: accountKey });
+        if (isTrae && d && d.trae) renderTrae(d.trae);
+      } catch (e) { /* 刷新失败不打断当前弹窗 */ }
+    };
 
     /**
      * 随机设备号。
@@ -133,6 +195,7 @@ const SourceAccountDeviceModal = (() => {
             ? '已同时随机 Machine-ID 与 Session-ID（立即生效）。'
             : (which === 'machine' ? '已随机 Machine-ID（Session-ID 保持不变）。' : '已随机 Session-ID（Machine-ID 保持不变）。');
         }
+        await reload();
         App.flash('设备身份已更新');
       } catch (e) {
         if (tipEl) tipEl.textContent = label || '';
@@ -149,6 +212,7 @@ const SourceAccountDeviceModal = (() => {
       try {
         await ctx.call('relay_device_clear', { source_id: sid, account_key: accountKey });
         render({ overridden: false });
+        await reload();
         App.flash('已恢复默认设备号');
       } catch (e) {
         App.flash('恢复失败：' + e.message, true);

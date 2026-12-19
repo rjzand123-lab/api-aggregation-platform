@@ -6,6 +6,7 @@ scope:
     - 'internal/app/trae_*.go'
     - 'internal/httpsrv/admin-trae-login*.go'
 source_files:
+    - internal/app/trae_profile.go
     - internal/app/trae_refresh.go
     - internal/app/trae_refresh_contract.go
     - internal/app/trae_resolve.go
@@ -145,3 +146,5 @@ JWT 的 `exp`。两者都拿不到时**判定为「未过期」**（交上游裁
 
 
 > **2026-12-19 已复核**：本轮安全/开关冲突修复涉及本卡引用的源文件；结论与行号已按当前代码复核，未改变本卡原有结论。
+
+> 2026-12-19（每账号完整设备参数）：新增 `internal/app/trae_profile.go`，按账号稳定派生设备档案（设备类型/品牌/CPU/系统/型号/设备名）；聊天、模型目录、额度、倍率、签到统一走 `traeIdentityHeaders` 携带同一套设备参数；聊天设备号默认改用登录设备号（后台覆盖档优先，无合法设备号时回退账号派生）；重新扫码/更新凭据后清除该账号旧设备覆盖档；登录与续期的 DeviceInfo 写入同一档案，UA 统一 `Trae/<构建号>`；后台 `relay_device_get` 对 Trae 额外返回实际发送参数（白名单，不含 token/私钥），设备弹窗逐项展示并折叠登录设备信息。本卡其余结论不变。

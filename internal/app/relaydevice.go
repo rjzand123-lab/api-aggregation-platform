@@ -1,22 +1,4 @@
 // 反代账号的设备身份覆盖（后台「更换设备」）。
-//
-// 背景：反代渠道上游会把「设备号」当风控维度。默认情况下设备号由
-// 「本机盐 + 账号 uid」派生（见 workbuddy.go 的 relayDeviceWorkBuddy）：
-// 同一账号恒定、不同账号自动隔离，无需任何配置。
-//
-// 但本机盐是**全局**的——想给某个被标记的账号换一组干净设备号时，
-// 改本机盐会连带所有账号一起变（等于全站换设备，风险更大）。
-// 所以这里提供按账号的覆盖档：relay_account_state 里为该账号存一对
-// device_machine / device_session，转发时优先用它。
-//
-// 存储与读取：
-//   - 写入走 RelayStateUpsert（列已在 RelayStateColumns 白名单里）
-//   - 读取走进程内 LRU 小缓存，避免每次上游请求都查一次库；
-//     TTL 很短（见 deviceOverrideTTL），换了设备号最多几秒后生效
-//
-// 关联：internal/app/workbuddy.go（消费方）、
-//
-//	internal/httpsrv/adminrelayaccount.go（relay_device_reset 路由）
 package app
 
 import (
@@ -67,6 +49,9 @@ func (a *App) relayDeviceOverride(accountKey string) *[2]string {
 
 	// 查库：device_machine / device_session 两列都要有值才算有效覆盖
 	var machine, session string
+	if a.DB == nil {
+		return nil
+	}
 	row, err := a.DB.QueryRow(
 		"SELECT device_machine, device_session FROM relay_account_state WHERE account_key = ? LIMIT 1",
 		key)
@@ -101,6 +86,19 @@ func RelayDeviceOverrideClear(accountKey string) {
 	deviceOverrideMu.Lock()
 	delete(deviceOverrideCache, key)
 	deviceOverrideMu.Unlock()
+}
+
+// clearTraeDeviceOverride 清掉该账号的设备覆盖档（重登录后回到登录设备号）
+func (a *App) clearTraeDeviceOverride(sourceID int, accountKey string) {
+	if sourceID <= 0 || accountKey == "" {
+		return
+	}
+	_ = a.RelayStateUpsert(sourceID, accountKey, map[string]any{
+		"device_machine": "",
+		"device_session": "",
+		"device_seed":    "",
+	})
+	RelayDeviceOverrideClear(accountKey)
 }
 
 // NewRelayDevicePair 生成一组新的设备号（36 位小写十六进制）
@@ -139,17 +137,6 @@ func (a *App) sourceProtocolOf(sourceID int) string {
 }
 
 // RelayDeviceIdentity 取某账号「实际生效」的设备身份
-//
-// 返回 (machine, session, overridden, errMsg)：
-//   - overridden=true  用了 relay_account_state 里的覆盖档（后台随机过）
-//   - overridden=false 按本机盐 + 账号派生（默认行为）
-//
-// 为什么不直接读覆盖档：界面上必须显示「现在到底在用哪组设备号」。
-// 只读覆盖档时，没随机过的账号显示空白，管理员无法判断，也不敢点随机
-// （怕覆盖掉什么）。这里返回实际值，语义才完整。
-//
-// 派生口径与转发路径一致（relayDeviceWorkBuddy）：同一账号在这里看到的值，
-// 就是上游真正收到的值——否则「后台显示 A、上游收到 B」会让排查彻底失效。
 func (a *App) RelayDeviceIdentity(sourceID int, accountKey string) (machine, session string, overridden bool, errMsg string) {
 	key := strings.TrimSpace(accountKey)
 	if key == "" {
@@ -158,6 +145,7 @@ func (a *App) RelayDeviceIdentity(sourceID int, accountKey string) (machine, ses
 	if sourceID <= 0 {
 		return "", "", false, "缺少 source_id"
 	}
+	proto := a.sourceProtocolOf(sourceID)
 	// 确认账号确实属于该源：否则可以拿任意 account_key 探测设备号
 	row, err := a.DB.QueryRow(
 		"SELECT device_machine, device_session FROM relay_account_state WHERE source_id = ? AND account_key = ? LIMIT 1",
@@ -166,16 +154,16 @@ func (a *App) RelayDeviceIdentity(sourceID int, accountKey string) (machine, ses
 		m := strings.TrimSpace(strOf(row, "device_machine"))
 		s := strings.TrimSpace(strOf(row, "device_session"))
 		if m != "" && s != "" {
+			if proto == "trae" {
+				// Trae 实际只发 16 位纯数字，后台必须显示同一个值
+				d := traeNormalizeDeviceID(m)
+				return d, d, true, ""
+			}
 			return m, s, true, ""
 		}
 	}
 	// 默认派生（与转发路径完全同一口径）
-	//
-	// 注意 Trae 是特例：它的 x-device-id 是 16 位纯数字（见 relayDeviceTrae），
-	// 而其它协议是 36 位十六进制。若这里一律用 relayDeviceDigest，后台显示的
-	// 会和上游实际收到的不是同一个值——「后台显示 A、上游收到 B」会让排查
-	// 彻底失效（这正是本函数注释开头强调要避免的事）。
-	if proto := a.sourceProtocolOf(sourceID); proto == "trae" {
+	if proto == "trae" {
 		if d := a.relayDeviceTrae(key); d != "" {
 			// Trae 只用一个 deviceId 维度，session 维度对它无意义；
 			// 两个字段都回同一个值，避免界面上出现一个空字段让人误以为没配置。

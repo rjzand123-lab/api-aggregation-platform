@@ -1,11 +1,4 @@
 // Trae 续期的「新版契约」与落库：DeviceProof 签名 + 回写数据库。
-//
-// 从 trae_refresh.go 按职责拆出（原文件 362 行，超 240 死线）：
-//   - trae_refresh.go  过期判定 + 换令牌入口 + 旧版契约
-//   - 本文件           新版契约（需签名）+ 响应解析 + 合并 + 回写
-//
-// 两半的分界是「要不要碰私钥」：新版契约必须用登录时那对 ECDSA 密钥签
-// 六段消息，旧版不用。混在一处时，读「怎么续期」会被签名细节打断。
 package app
 
 import (
@@ -49,7 +42,7 @@ func (a *App) traeExchangeCurrent(base string, cred map[string]any) (*traeExchan
 	devInfo := traeBuildDeviceInfo(
 		strings.TrimSpace(strOf(cred, "deviceId")),
 		strings.TrimSpace(strOf(cred, "deviceMachine")),
-		traePublicKeyOf(priv), a.TraeIDEVersion(),
+		traePublicKeyOf(priv), a.traeAppVersionOf(cred),
 	)
 	body, _ := json.Marshal(map[string]any{
 		"ClientID":     traeLoginClientID,
@@ -65,7 +58,7 @@ func (a *App) traeExchangeCurrent(base string, cred map[string]any) (*traeExchan
 	res := a.probeHTTP("POST", base+traeExchangePathCurrent, []HeaderKV{
 		{"Content-Type", "application/json"},
 		{"Accept", "application/json"},
-		{"User-Agent", traeRefreshUA},
+		{"User-Agent", traeClientUA(cred)},
 	}, body, traeRefreshTimeout)
 	return traeParseExchange(res, "新版")
 }

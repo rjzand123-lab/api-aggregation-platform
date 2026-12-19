@@ -5,6 +5,7 @@ category: 反代协议
 scope:
   - internal/app/trae*.go
 source_files:
+    - internal/app/trae_profile.go
   - internal/app/trae.go
   - internal/app/trae_gateway.go
   - internal/app/trae_account.go
@@ -183,3 +184,5 @@ high 118 / extra_high 122——**无显著差异**（样本离散度很小，不
 > 2026-12-15（复核数量）：`internal/app/trae*.go`（33 个源文件）自 `1812367` 起**零 diff**；上一批 `2184657`（删除全部反代渠道内置模型名单）已把 `TraeProbeModels` 收敛成「只认倍率注册表里 `Selected` 的可见模型、拉不到就如实报错」（`trae_probe.go:62-84`、`trae_rates.go:45-51`），与正文「模型目录的真实来源就是倍率注册表」「2026-12-14 起彻底删除兜底名单」两条一致。SSE 事件形状、`config_name` 选模型、鉴权三件套等协议层结论未变。
 
 - 2026-12-19：Trae 对话请求头对齐当前客户端公开参数（`x-app-id` / 版本号 / 追踪头 / 设备类型与系统版本头），凭据缺 `appVersionCode` 时默认构建号改用现役值；接口地址与请求体字段未变。
+
+> 2026-12-19（每账号完整设备参数）：新增 `internal/app/trae_profile.go`，按账号稳定派生设备档案（设备类型/品牌/CPU/系统/型号/设备名）；聊天、模型目录、额度、倍率、签到统一走 `traeIdentityHeaders` 携带同一套设备参数；聊天设备号默认改用登录设备号（后台覆盖档优先，无合法设备号时回退账号派生）；重新扫码/更新凭据后清除该账号旧设备覆盖档；登录与续期的 DeviceInfo 写入同一档案，UA 统一 `Trae/<构建号>`；后台 `relay_device_get` 对 Trae 额外返回实际发送参数（白名单，不含 token/私钥），设备弹窗逐项展示并折叠登录设备信息。本卡其余结论不变。

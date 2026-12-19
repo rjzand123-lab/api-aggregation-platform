@@ -80,9 +80,23 @@ func (a *App) traeDeviceID(cred map[string]any, accountKey ...string) string {
 	if len(accountKey) > 0 && strings.TrimSpace(accountKey[0]) != "" {
 		key = strings.TrimSpace(accountKey[0])
 	}
-	// relayDeviceTrae 见 relay_device.go
-	if d := a.relayDeviceTrae(key); d != "" {
+	// ① 后台单独设置的覆盖档优先（聊天/签到/目录等所有链路统一生效）
+	if key != "" {
+		if ov := a.relayDeviceOverride(key); ov != nil {
+			if d := traeNormalizeDeviceID(ov[0]); d != "" {
+				return d
+			}
+		}
+	}
+	// ② 默认用该账号登录时生成的设备号（与登录/续期同一套）
+	if d := strings.TrimSpace(strOf(cred, "deviceId")); traeCheckinDeviceValid(d) {
 		return d
+	}
+	// ③ 老凭据没有合法设备号时按账号派生
+	if key != "" {
+		if d := a.relayDeviceTrae(key); d != "" {
+			return d
+		}
 	}
 	return strings.TrimSpace(strOf(cred, "deviceId"))
 }
@@ -425,13 +439,10 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 	// （2026-12-15，见 ctxtrim_retry.go）；提前按字符预算猜没有任何依据。
 	msgs, _ := body["messages"].([]any)
 
-	appVersion := intOf(cred, "appVersionCode")
-	if appVersion == 0 {
-		appVersion = traeDefaultVersionCode
-	}
+	appVersion := traeVersionCodeOf(cred)
 	function := strings.TrimSpace(strOf(cred, "function"))
 	// 槽位口径：只认实测可用的聊天槽位，其余一律改写（2026-11-27 实测修正）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if function == "" || !traeIsChatCallableFunction(function) {
 		function = traeDefaultFunction
 	}
@@ -444,7 +455,7 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 		"app_version_code": appVersion,
 		"function":         function,
 		// 选模型靠**顶层 config_name**，不是 model_name（2026-12-11 实测纠正）
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		"model":       model,
 		"config_name": model,
 		"messages":    traeMessages(msgs),
@@ -535,7 +546,7 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 	// 识别为非官方客户端并返回 event:error(code 4011)。
 	// 2026-12-19：对齐当前客户端插件的公开请求头（版本号、产品标识、追踪头），
 	// 不引入插件内部字段。版本号与凭据里的 appVersionCode 同源。
-	versionCode := Itoa(appVersion)
+	versionCode := Itoa(traeVersionCodeOf(cred))
 	traceID := randomHex(32)
 	headers := []HeaderKV{
 		{"Content-Type", "application/json"},
@@ -552,24 +563,9 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 		{"x-custom-trace-id", traceID},
 		{"x-flow-traceparent", "04-" + traceID + "-" + traceID[:16] + "-01"},
 	}
-	// 设备号：按 userId 派生，覆盖凭据原值
-	if dev := a.traeDeviceID(cred); dev != "" {
-		headers = append(headers, HeaderKV{"x-device-id", dev})
-	}
-	if machine := strings.TrimSpace(strOf(cred, "machineId")); machine != "" {
-		headers = append(headers, HeaderKV{"x-machine-id", machine})
-	}
-	if devType := strings.TrimSpace(strOf(cred, "deviceType")); devType != "" {
-		headers = append(headers, HeaderKV{"x-device-type", devType})
-	}
-	if osVer := strings.TrimSpace(strOf(cred, "osVersion")); osVer != "" {
-		headers = append(headers, HeaderKV{"x-os-version", osVer})
-	}
-	if appVer := strings.TrimSpace(strOf(cred, "appVersion")); appVer != "" {
-		headers = append(headers,
-			HeaderKV{"x-app-version", appVer},
-			HeaderKV{"x-ide-version", appVer})
-	}
+	// 设备参数：每账号一套（设备号/机器码/类型/品牌/CPU/系统/版本），
+	// 与目录/额度/倍率/签到共用 traeIdentityHeaders，保证同一账号同一台设备。
+	headers = append(headers, a.traeIdentityHeaders(cred)...)
 	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
 	return &UpstreamRequest{URL: endpoint, Headers: headers, Payload: raw}, nil
 }

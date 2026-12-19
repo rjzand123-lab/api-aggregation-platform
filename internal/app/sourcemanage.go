@@ -26,7 +26,7 @@ type SaveSourceInput struct {
 	RateLimit    string
 	Keys         []SourceKeyInput
 	// SessionAffinity / KeyExclusive 防风控三态（-1 跟随全局 / 0 关 / 1 开）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	SessionAffinity int
 	KeyExclusive    int
 	// 三档冷却时长（秒）：0 = 跟随全局/代码默认，>0 = 该源单独指定
@@ -58,7 +58,7 @@ type SourceKeyInput struct {
 	// 不跨源比较——源之间的先后仍由 api_sources.priority 决定。
 	Shared int
 	// SharedSet 本次请求是否提交了 shared 字段
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	SharedSet bool
 }
 
@@ -122,6 +122,19 @@ func (a *App) saveSourceKeys(sourceID int, keys []SourceKeyInput) error {
 			return err
 		}
 		if k.ID > 0 && existing[k.ID] {
+			// Trae 重新扫码/换凭据后清掉该账号旧的单独设备号，回到登录设备号
+			if a.sourceProtocolOf(sourceID) == "trae" {
+				if oldRow, oerr := a.DB.QueryRow("SELECT key_value FROM source_keys WHERE id = ? AND source_id = ?", k.ID, sourceID); oerr == nil && oldRow != nil {
+					oldPlain := a.KeyDecrypt(strOf(oldRow, "key_value"))
+					oldCred, newCred := TraeParseCredential(oldPlain), TraeParseCredential(val)
+					if oldCred != nil && newCred != nil &&
+						strings.TrimSpace(strOf(oldCred, "deviceId")) != strings.TrimSpace(strOf(newCred, "deviceId")) {
+						if key := RelayAccountKey("trae", val); key != "" {
+							a.clearTraeDeviceOverride(sourceID, key)
+						}
+					}
+				}
+			}
 			if k.SharedSet {
 				a.DB.Exec("UPDATE source_keys SET note=?, key_value=?, enabled=?, shared=? WHERE id=? AND source_id=?",
 					note, enc, k.Enabled, clampShared(k.Shared), k.ID, sourceID)

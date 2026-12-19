@@ -34,28 +34,27 @@ func (s *Server) adminRelayDeviceGet(w http.ResponseWriter, r *http.Request, bod
 		apiErr(w, errMsg, 400)
 		return
 	}
-	apiOK(w, map[string]any{
+	out := map[string]any{
 		"machine_id": machine,
 		"session_id": session,
 		"overridden": overridden,
-	})
+	}
+	// Trae 额外返回实际发往上游的完整设备参数（白名单，不含 token/私钥）
+	if src := s.App.LoadSource(sid); src != nil && strOf(src, "protocol") == "trae" {
+		if k := s.findRelayAccount(sid, accountKey); k != nil {
+			if plain := s.App.KeyDecrypt(strOf(k, "key_value")); plain != "" {
+				if cred := app.TraeParseCredential(plain); cred != nil {
+					out["trae"] = s.App.TraeDeviceView(cred, accountKey)
+				}
+			}
+		}
+	}
+	apiOK(w, out)
 }
 
 // adminRelayDeviceReset 重置设备指纹（可选 machine / session）
 func (s *Server) adminRelayDeviceReset(w http.ResponseWriter, r *http.Request, body map[string]any, ownerUID int) {
 	// 给某账号换一组设备号（X-Machine-ID / X-Session-ID）
-	//
-	// 为什么需要：上游把设备号当风控维度。账号被标记时换一组干净的设备号
-	// 往往就能恢复，而默认设备号由本机盐派生、改盐会影响全站所有账号。
-	// 这里按账号覆盖，只影响被点的那一个。
-	//
-	// which 参数（2026-11-23 新增）：
-	//   machine 只随机 Machine-ID（Session-ID 保持原值）
-	//   session 只随机 Session-ID（Machine-ID 保持原值）
-	//   both / 缺省 两个都换
-	//
-	// 支持单独随机的原因：有时只需要换会话（上游按会话计数），
-	// 而换机器号会被判定为「换了台设备」触发更严的风控。
 	sid := appInt(body, "source_id")
 	accountKey := strings.TrimSpace(strOf(body, "account_key"))
 	if sid <= 0 || accountKey == "" {

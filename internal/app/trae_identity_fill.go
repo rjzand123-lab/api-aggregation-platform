@@ -1,22 +1,4 @@
 // Trae 账号身份补全（昵称 / userId）。
-//
-// 职责：把「账号叫什么」这件事收口。凭据里只有 userId 时后台只能显示
-// 「UID 1234…」，管理员根本分不清是哪个号。
-//
-// 两条来源，按权威性排序：
-//  1. 扫码登录回调里的 `userInfo`（官方授权页直接给的，最权威）；
-//  2. `GetUserInfo` 接口（拿现有 token 反问「我是谁」，适用于存量账号）。
-//
-// ## 实测（2026-12-11）
-//
-// POST {accountBase}/cloudide/api/v3/trae/GetUserInfo
-//   body {"ReqSource":"IDE","IDEVersion":"<版本>"}
-//   header X-Cloudide-Token: <token>
-// → Result.UserID / Result.ScreenName
-//
-// 注意：新版路径 `/trae/api/v3/oauth/GetUserInfo` 是 404，只有旧版路径存在。
-//
-// 安全：本文件只读取身份字段，不打印、不返回任何 token。
 package app
 
 import (
@@ -52,7 +34,7 @@ func (a *App) TraeGetUserInfo(cred map[string]any) (string, string, string) {
 	res := a.probeHTTP("POST", base+traeUserInfoPath, []HeaderKV{
 		{"Content-Type", "application/json"},
 		{"Accept", "application/json"},
-		{"User-Agent", traeRefreshUA},
+		{"User-Agent", traeClientUA(cred)},
 		{"X-Cloudide-Token", token},
 	}, body, 15*time.Second)
 	if res.Err != nil {
@@ -75,12 +57,6 @@ func (a *App) TraeGetUserInfo(cred map[string]any) (string, string, string) {
 }
 
 // TraeFillIdentity 补齐凭据里缺失的 userId / username（就地修改并返回是否改动）
-//
-// 只在字段为空时写，已有值一律不动：上传 storage.json 得到的 username
-// 是官方客户端写的，比我们从接口拿到的更权威。
-//
-// 为什么必须补 userId：上游靠它认账号，认不出来就拿不到该账号下的模型
-// 目录，请求会被兜底到别的槽位，表现就是「Trae 明显变呆」。
 func (a *App) TraeFillIdentity(cred map[string]any) bool {
 	if cred == nil {
 		return false
@@ -119,15 +95,6 @@ func (a *App) TraeFillIdentity(cred map[string]any) bool {
 }
 
 // traeCallbackUserInfo 从扫码回调的 userInfo 参数里取身份
-//
-// 官方回调把身份塞在 `userInfo` 这个 **JSON 字符串**里（与 authCodeInfo 同
-// 一种形态）。字段是 UserID / ScreenName。
-//
-// ## 为什么要先解两层（2026-12-11 实测）
-//
-// 回调里 `userInfo` 的值经过了两层 URL 编码，只解一次会得到乱码
-// （trae-cn-ref 实测过「昵称变成 Óû§8847309959」）。所以这里最多解两次，
-// 解到能 JSON 解析为止。
 func traeCallbackUserInfo(vals url.Values) (string, string) {
 	raw := strings.TrimSpace(vals.Get("userInfo"))
 	if raw == "" {

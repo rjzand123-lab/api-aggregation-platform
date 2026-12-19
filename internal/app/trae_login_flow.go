@@ -1,10 +1,4 @@
 // Trae 扫码登录：发起登录、取中间态、回调地址推导。
-//
-// 从 trae_login.go 拆出。这里是一次登录握手的「前半段」——把 PKCE、
-// 设备身份、区域端点组装成授权链接，并把中间态写进 Redis 等回调。
-//
-// 回调地址（traeLoginCallbackURL）也放这里：它只被发起流程使用，且其
-// 语义（Trae 只接受 127.0.0.1 回调）是发起参数的一部分。
 
 package app
 
@@ -14,28 +8,11 @@ import (
 )
 
 // TraeIDEVersion 客户端版本号（用户真实使用的 Trae 版本）
-//
-// 为什么做成配置项而不是硬编码：上游可能校验版本下限，而客户端会持续升级。
-// 写死一个版本号，升级后就必然失效；做成设置项只需管理员改个数字。
-//
-// 默认值仍是空串——宁可让上游明确报「版本不合法」，也不要编一个假版本
-// 假装自己是客户端（那只会让排查时更难判断真实原因）。
 func (a *App) TraeIDEVersion() string {
 	return strings.TrimSpace(a.SettingGet("trae_ide_version", ""))
 }
 
 // TraeLoginStart 发起扫码登录，返回授权链接
-//
-// 回调地址**固定为本机回环**（见 traeLoginCallbackURL 注释），与请求 Host /
-// X-Forwarded-* 没有任何关系。（2026-12-07 审查修复：这里原先还有一个
-// publicBase 参数，由 HTTP 层按 X-Forwarded-Host 等请求头拼出来，但函数内部
-// 从未使用——去掉它，任何请求头都无法再影响授权链接里的任何地址。）
-//
-// 返回 (data, errMsg)；data 含 state / authUrl / ttl。
-// 中间态（PKCE verifier + 私钥 + 设备信息）写 Redis，等回调时取用。
-//
-// region 决定授权页、换 token 端点与写入凭据的网关（见 traeLoginEndpoints）。
-// 传空串按 CN 处理，保持既有调用方行为不变。
 func (a *App) TraeLoginStart(sourceID int, region traeLoginRegion) (map[string]any, string) {
 	if region == "" {
 		region = traeLoginRegionCN
@@ -51,7 +28,11 @@ func (a *App) TraeLoginStart(sourceID int, region traeLoginRegion) (map[string]a
 	machineID := traeMachineID()
 
 	ideVer := a.TraeIDEVersion()
-	devInfo := traeBuildDeviceInfo(deviceID, machineID, pubPEM, ideVer)
+	if ideVer == "" {
+		ideVer = traeDefaultIDEVersion
+	}
+	prof := traeDeviceProfile(machineID)
+	devInfo := traeBuildDeviceInfoProfiled(deviceID, machineID, pubPEM, ideVer, prof)
 
 	// 回调地址：走本站普通接口（不起临时端口，见文件头注释）
 	callback := a.traeLoginCallbackURL()
@@ -65,7 +46,6 @@ func (a *App) TraeLoginStart(sourceID int, region traeLoginRegion) (map[string]a
 	//   client_id / redirect / login_trace_id / auth_callback_url
 	//   machine_id / device_id / 一组 x_* / code_challenge(+method)
 	//   loginScope / doubao_passport
-	osInfo := traeOSInfo()
 	q := []string{
 		"login_version=1",
 		"auth_from=trae",
@@ -83,9 +63,9 @@ func (a *App) TraeLoginStart(sourceID int, region traeLoginRegion) (map[string]a
 		// x_* 是客户端 querystring.stringify 的一组设备上下文
 		"x_device_id=" + deviceID,
 		"x_machine_id=" + machineID,
-		"x_device_brand=",
-		"x_device_type=" + osInfo,
-		"x_os_version=",
+		"x_device_brand=" + prof["deviceBrand"],
+		"x_device_type=" + prof["deviceType"],
+		"x_os_version=" + prof["osVersion"],
 		"x_app_version=" + ideVer,
 		"x_app_type=stable",
 		"code_challenge=" + challenge,
@@ -134,23 +114,6 @@ func (a *App) traeLoginGetState(state string) *traeLoginState {
 }
 
 // traeLoginCallbackURL 授权回调地址（**本机回环**，不是本站地址）
-//
-// Trae 授权页只接受 http://127.0.0.1:<port>/authorize，理由有三（均为客户端
-// 源码里的硬事实）：
-//  1. 客户端 buildLoginUrl 里回调地址是写死的 `http://127.0.0.1:${i}/authorize`
-//  2. 配套的本地 HTTP 服务只 `listen(0, "127.0.0.1")`，公网连不进来
-//  3. i18n 文案明确写着 "回调地址不合法，仅允许本地地址"
-//
-// 所以服务器部署**不能**把本站地址当回调——那必然被授权页拒绝，表现为
-// 「网络错误，请刷新页面重试」。
-//
-// 这里填的 127.0.0.1 不需要真的有人监听：Trae 只校验这个地址「合法」，
-// 授权完成后浏览器跳到它、连不上就报错——但**地址栏里那条 URL 带着
-// 全部授权数据**，用户把它粘回后台即可（见 TraeLoginCallbackFromURL）。
-// 这就是「纯项目内、不跑任何本地脚本」的完整方案。
-//
-// 端口可配置（settings.trae_bridge_port，默认 34567）：纯粹为了让粘贴
-// 回来的 URL 形状固定，随便一个端口都行。
 func (a *App) traeLoginCallbackURL() string {
 	port := a.SettingInt("trae_bridge_port", 34567)
 	if port < 1024 || port > 65535 {

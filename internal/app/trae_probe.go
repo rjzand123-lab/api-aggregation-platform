@@ -35,9 +35,10 @@ func (a *App) traeProbeEndpoint(c map[string]any) (string, string) {
 		{"Accept", "*/*"},
 		{"X-Ide-Token", token},
 		{"X-App-Id", traeAppIDFor(a, c)},
-		{"X-Ide-Version-Code", Itoa(intOf(c, "appVersionCode"))},
-		{"User-Agent", "TraeClient/TTNet"},
+		{"X-Ide-Version-Code", Itoa(traeVersionCodeOf(c))},
+		{"User-Agent", traeClientUA(c)},
 	}
+	headers = append(headers, a.traeIdentityHeaders(c)...)
 	function := strings.TrimSpace(strOf(c, "function"))
 	// 与聊天请求同一套白名单：目录查询也不能用未开通/限流的槽位。
 	// 曾只判空：凭据存 solo_agent 时目录永远查不到，而聊天却成功，极难排查。
@@ -158,9 +159,7 @@ func (a *App) TraeFetchCredits(c map[string]any) TraeCreditsResult {
 		{"Authorization", "Cloud-IDE-JWT " + token},
 		{"X-Ide-Token", token},
 	}
-	if dev := a.traeDeviceID(c); dev != "" {
-		headers = append(headers, HeaderKV{"X-Device-Id", dev})
-	}
+	headers = append(headers, a.traeIdentityHeaders(c)...)
 	// req_source：CN=1 / SOLO=2（旧凭据没有该字段时按 product 推导）
 	reqSource := 1
 	if strOf(c, "product") == "solo" {

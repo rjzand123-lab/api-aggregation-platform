@@ -155,13 +155,11 @@ func (a *App) traeRatesHeaders(c map[string]any) []HeaderKV {
 		{"Accept", "*/*"},
 		{"X-Ide-Token", strOf(c, "token")},
 		{"X-App-Id", traeAppIDFor(a, c)},
-		{"X-Ide-Version-Code", Itoa(intOf(c, "appVersionCode"))},
-		{"User-Agent", "TraeClient/TTNet"},
+		{"X-Ide-Version-Code", Itoa(traeVersionCodeOf(c))},
+		{"User-Agent", traeClientUA(c)},
 	}
-	// 与账号/对话链路同一份派生设备号，避免同一账号在两处表现为两台设备
-	if dev := a.traeDeviceID(c); dev != "" {
-		headers = append(headers, HeaderKV{"X-Device-Id", dev})
-	}
+	// 与账号/对话链路同一套设备参数，避免同一账号在两处表现为两台设备
+	headers = append(headers, a.traeIdentityHeaders(c)...)
 	return headers
 }
 

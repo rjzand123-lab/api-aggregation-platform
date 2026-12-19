@@ -11,13 +11,6 @@ import (
 )
 
 // TraeClaimCheckinKeyed 同 TraeClaimCheckin，但带上 account_key
-//
-// accountKey 用于把签到换出来的新设备号写回该账号的覆盖档。传空则跳过写回
-// （签到本身照常进行，只是下次会再撞一轮 9074）。
-//
-// 为什么不让本函数自己从 cred 推导 account_key：RelayAccountKey 需要**明文
-// 凭据**，而这里只有解析后的 map；调用方（cron / 后台路由）手里都有
-// acc.AccountKey，透传比反推可靠。
 func (a *App) TraeClaimCheckinKeyed(cred map[string]any, accountKey string) (status, msg string, checkin map[string]any) {
 	// 1) 设备号 + 2) 状态预检（任一步失败都可能直接有结论，不必去打领取接口）
 	deviceID, verdict, vMsg, vCheckin := a.traeClaimPrecheck(cred, accountKey)
@@ -39,7 +32,7 @@ func (a *App) TraeClaimCheckinKeyed(cred map[string]any, accountKey string) (sta
 	}
 	body, _ := json.Marshal(map[string]any{"req_source": reqSource})
 
-	code, lastMsg, rotated, err := a.traeClaimWithRotate(base, token, deviceID, body)
+	code, lastMsg, rotated, err := a.traeClaimWithRotate(cred, accountKey, base, token, deviceID, body)
 	if err != nil {
 		return "failed", err.Error(), nil
 	}
@@ -70,12 +63,6 @@ func (a *App) TraeClaimCheckinKeyed(cred map[string]any, accountKey string) (sta
 }
 
 // traeClaimPrecheck 准备设备号并读一次签到状态，给出「还要不要领取」的结论
-//
-// verdict 非空即表示已有结论（failed / disabled / already-claimed），
-// 调用方应原样返回，不要再打领取接口。
-//
-// 设备号先判存在再判形状：缺了/形状不对上游回 9004，连资格都没有，
-// 与其发出去拿错误码，不如就地换一个合法号。
 func (a *App) traeClaimPrecheck(cred map[string]any, accountKey string) (deviceID, verdict, msg string, checkin map[string]any) {
 	deviceID = a.traeDeviceID(cred, accountKey)
 	if deviceID == "" {
@@ -101,14 +88,7 @@ func (a *App) traeClaimPrecheck(cred map[string]any, accountKey string) (deviceI
 }
 
 // traeClaimWithRotate 反复调用 claim 接口，遇到「设备号已用过」就换新号
-//
-// 返回值：
-//   - code / lastMsg：最后一次上游回的业务码与消息（code==0 表示成功）
-//   - rotated：换号后真正成功的那个号（未换号则空串）
-//   - err：网络层失败，调用方需原样当作失败返回
-//
-// 只有 9074/9095 才换号重试；1001（认证失败）/9004（参数错）换号也没用。
-func (a *App) traeClaimWithRotate(base, token, deviceID string, body []byte) (code int, lastMsg, rotated string, err error) {
+func (a *App) traeClaimWithRotate(cred map[string]any, accountKey, base, token, deviceID string, body []byte) (code int, lastMsg, rotated string, err error) {
 	total := traeCheckinBusyRetries + 1
 	for attempt := 0; attempt < total; attempt++ {
 		if attempt > 0 {
@@ -117,7 +97,7 @@ func (a *App) traeClaimWithRotate(base, token, deviceID string, body []byte) (co
 			// 关键动作：换一个全新的 16 位数字号
 			deviceID = traeNewCheckinDevice()
 		}
-		headers := traeCheckinHeaders(token, deviceID)
+		headers := a.traeCheckinHeadersFor(cred, token, deviceID, accountKey)
 		res := a.probeHTTP(http.MethodPost, base+"/trae/api/v2/ug/checkin_credits/claim",
 			headers, body, 20*time.Second)
 		if res.Err != nil {

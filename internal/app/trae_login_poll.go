@@ -1,11 +1,4 @@
 // Trae 扫码登录：轮询结果与用 AuthCode 换 token。
-//
-// 从 trae_login.go 拆出。这是握手的「后半段」：前端轮询，拿到回调写入
-// 的 AuthCode 后一次性兑换 token，并按区域端点组装成与手动上传
-// storage.json 同形状的凭据（复用现有转发逻辑）。
-//
-// 单独成文件的原因：换 token 的字段拼装与凭据形状是全文件最长的逻辑，
-// 与发起流程混在一处时两边都难读。
 
 package app
 
@@ -142,19 +135,6 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 		// （trae_part4.go）另有兜底值，但这两条链路没有，取默认凭据表的同款值。
 		"appVersionCode": traeDefaultVersionCode,
 		// function 取 traeDefaultFunction（= chat_v3），不能写 "default"
-		//
-		// 两次修正叠加在这里：
-		//   ① 2026-11-26：此处曾写死 "default"，而它不是合法槽位，导致
-		//      **扫码登录得到的账号一律不可用**（上游回 no function config
-		//      found），表现为「有的账号能用、有的不能用」。
-		//   ② 2026-11-27：改用 chat_v3 而非 solo_agent。实测 solo_agent
-		//      几乎必被 4011 限流（Solo 配额池），chat_v3 正常且不丢 tool_calls。
-		//      详见 traevault_part2.go 的 traeDefaultFunction 注释。
-		//
-		// 口径与其它三处保持一致（都取 traeDefaultFunction）：
-		//   trae_part4.go   请求构造时 function 为空的兜底
-		//   trae_probe.go   目录探测的兜底
-		//   traevault_part2.go 默认凭据表
 		"function":     traeDefaultFunction,
 		"token":        token,
 		"refreshToken": refresh,
@@ -169,6 +149,11 @@ func (a *App) traeExchangeAuthCode(st *traeLoginState, authCode string) (map[str
 		"deviceMachine": st.MachineID,
 		"devicePrivate": st.PrivateKeyPEM,
 	}
+	// 登录时的设备档案一并落进凭据，后续聊天/续期沿用同一套参数
+	for k, v := range traeDeviceProfile(st.MachineID) {
+		cred[k] = v
+	}
+	cred["appVersion"] = a.traeAppVersionOf(cred)
 	if exp := int64(floatOf(result, "ExpiredAt")); exp > 0 {
 		cred["expiresAtMs"] = exp * 1000
 	}
