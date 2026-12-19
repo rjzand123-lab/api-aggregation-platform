@@ -11,6 +11,8 @@ source_files:
 
 # dsh 会话头安装脚本
 
+> 2026-12-19 复核：`user/guide.html` 顶部新增「新手五步上手」文字版卡片，下方 dsh 会话头安装说明与命令示例未变，本卡结论不受影响。
+
 ## 是什么
 
 安装本体是一个可直接下载执行的 node 脚本（`static/tools/dsh-session-header.mjs`）；Windows 另有 `static/tools/dsh-session-header.ps1` 启动器，负责在 PATH 找不到 `node` 时寻找 dsh/Node 运行时并调用本体。两者给 dsh 装一个小插件，

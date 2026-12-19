@@ -1,0 +1,11 @@
+/* 概览页新手引导：四块蒙层留出真实高亮区，说明卡片浮在其上 */
+.tour-part { position: fixed; z-index: 200; background: rgba(5,8,12,.58); }
+.tour-ring { position: fixed; z-index: 201; border: 2px solid var(--amber); border-radius: 12px; pointer-events: none; box-shadow: 0 0 0 4px rgba(var(--amber-rgb), .18); }
+.tour-card { position: fixed; z-index: 202; width: min(360px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 20px; }
+.tour-card h3 { font-size: var(--fs-2, 15px); margin: 0 0 8px; padding-right: 28px; }
+.tour-progress { font-size: var(--fs-1, 12px); color: var(--ink-faint); margin-bottom: 6px; }
+.tour-text { font-size: var(--fs-1, 13px); color: var(--ink-dim); line-height: 1.8; margin: 0 0 16px; }
+.tour-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.tour-close { position: absolute; top: 12px; right: 14px; background: none; border: 0; color: var(--ink-faint); font-size: 20px; line-height: 1; cursor: pointer; padding: 4px; }
+.tour-close:hover { color: var(--amber-text); }
+.tour-card .btn:focus-visible, .tour-close:focus-visible { outline: 2px solid var(--focus-ring, var(--amber)); outline-offset: 2px; }
