@@ -173,13 +173,20 @@ func (a *App) ModelMetaSaveMap(sourceID int, raw map[string]any) {
 }
 
 // strPtrOf 取字符串字段；缺失/null 返回 nil
+// 对象（map）会被序列化成 JSON 字符串：前端 effort_json 传的是对象而非字符串。
 func strPtrOf(m map[string]any, k string) *string {
 	v, ok := m[k]
 	if !ok || v == nil {
 		return nil
 	}
-	if s, ok := v.(string); ok {
-		return &s
+	switch x := v.(type) {
+	case string:
+		return &x
+	case map[string]any:
+		if b, err := json.Marshal(x); err == nil {
+			s := string(b)
+			return &s
+		}
 	}
 	return nil
 }

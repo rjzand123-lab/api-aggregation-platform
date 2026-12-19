@@ -345,3 +345,6 @@ Deepseek-AI破甲12.8更新.zip
 # 是安全边界，坏了不报错只会静默放行；必须常驻断言钉住。
 !internal/httpsrv/checkin_guard_test.go
 !internal/app/checkinpenalty_test.go
+# 模型高级设置保存丢失（2026-12-19）：前端 effort_json 传对象、后端只认字符串，
+# 对象被静默丢弃——「填了思考档位、保存重开就没有」，不报错不崩溃，必须常驻断言。
+!internal/app/modelmeta_write_test.go
