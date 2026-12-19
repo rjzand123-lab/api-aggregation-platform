@@ -23,6 +23,7 @@ func (a *App) relayCronRunCredits(sum *RelayCronSummary, creditTasks []creditTas
 				continue
 			}
 			sum.Credits++
+			a.RelayCreditsClearQuotaLock(t.keyID, r.Remain)
 		} else {
 			_ = a.RelayStateSaveCredits(t.sid, t.key, nil, r.Error)
 			sum.CreditsFailed++

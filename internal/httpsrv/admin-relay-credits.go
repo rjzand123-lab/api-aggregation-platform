@@ -148,6 +148,9 @@ func (s *Server) adminRelayCreditsRefresh(w http.ResponseWriter, r *http.Request
 	// account_key 必须是与签到一致的派生标识（RelayAccountKey），
 	// 不能用 note（人类可读名如「Trae 主账号8935」）——
 	// 那样会往状态表里插一条对不上真实账号的孤儿行，签到历史与积分各存一份。
+	if res.OK {
+		s.App.RelayCreditsClearQuotaLock(keyID, res.Remain)
+	}
 	if accountKey == "" {
 		accountKey = app.RelayAccountKey(protocol, plain)
 	}

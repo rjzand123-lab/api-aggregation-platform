@@ -58,6 +58,7 @@ func (a *App) relayCronRunCheckins(sum *RelayCronSummary, checkinTasks []checkin
 						cv["packages"] = cr.Packages
 					}
 					_ = a.RelayStateSaveCredits(t.sid, t.key, cv, "")
+					a.RelayCreditsClearQuotaLock(t.keyID, cr.Remain)
 				}
 			}
 		} else {

@@ -32,6 +32,8 @@ source_files:
     - internal/app/relaydevice_trae.go
 ---
 
+> 2026-12-19（二）：`relaycron_checkin.go` / `relaycron_credits.go` 在签到或定时刷新拿到余额 > 0 时调用 `RelayCreditsClearQuotaLock` 解除残留额度冷却。
+
 > 2026-12-19：`relaycron_credits.go` 抽出 `relayCreditsSnapshot` 供实时复核复用，行为不变。
 
 ## Trae 扫码登录与签到（2026-12-06 拆分后整理）

@@ -92,6 +92,9 @@ func (s *Server) relayCheckinOne(sid int, protocol string, acc app.RelayAccountI
 	if err := s.App.RelayStateSaveCredits(sid, key, creditDoc, errMsg); err != nil {
 		log.Printf("relay_checkin_all: 保存积分失败 source=%d key=%s: %v", sid, key, err)
 	}
+	if cr.OK {
+		s.App.RelayCreditsClearQuotaLock(acc.KeyID, cr.Remain)
+	}
 
 	return map[string]any{
 		"account_key": key,

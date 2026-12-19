@@ -52,3 +52,14 @@ func (a *App) saveRelayCreditsSnapshot(src, sk map[string]any, protocol, plain s
 		log.Printf("积分复核: key=%d 保存积分失败: %v", intOf(sk, "id"), err)
 	}
 }
+
+// RelayCreditsClearQuotaLock 积分刷新确认余额 > 0 后，主动解除残留的额度耗尽冷却（2026-12-19）。
+// 后台徽标读的就是这把锁，清掉后徽标随之恢复「可用」。
+func (a *App) RelayCreditsClearQuotaLock(keyID int, remain float64) {
+	if a == nil || keyID <= 0 || remain <= 0 || !a.QuotaCooldownActive(keyID) {
+		return
+	}
+	a.QuotaCooldownClear(keyID)
+	a.QuotaCooldownClearStamp(keyID)
+	log.Printf("积分刷新: key=%d 余额 %s > 0，主动解除额度耗尽冷却", keyID, trimNumStr(remain))
+}
