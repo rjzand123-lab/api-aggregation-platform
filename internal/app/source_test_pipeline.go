@@ -1,28 +1,5 @@
-// 管理端「单行可用性测试」的统一入口（普通源的密钥行 + 反代渠道的账号行）。
-//
-// 为什么要有这个文件（2026-11-26 重做）：
-//
-// 此前「测试」按钮另开了一条手工搭的迷你管线（BuildRequest + ForwardOnce）。
-// 它与线上真实转发在五个地方分叉，每一处分叉都在管理端表现为「千奇百怪的 bug」：
-//
-//	① 绕过 sendAndRepair —— 字段兼容修复（PreStripKnownFields / 400 降级 /
-//	   思考形态纠偏）全不生效 → 线上能通、测试报 400
-//	② 没注入 _key_id —— WorkBuddy / Kiro / Qoder / Qwen 的 token 续期回写失效
-//	③ 不抢密钥独占租约 —— 测试与线上请求并发打同一账号，撞上游限制被误判
-//	④ 响应解析只认 OpenAI 形状 —— Anthropic 的 content[] 与反代的恒 SSE 都被判失败
-//	⑤ 反代路由硬编码成 Trae —— 其余 6 个协议点测试只会回「Trae 凭据不完整」
-//
-// 现在统一收敛到线上同一条腿（attempt → sendAndRepair → BuildRequest → ForwardOnce），
-// 测试与真实请求的差别被压缩到「只发一次最小对话、不换源、不换密钥」这一点。
-//
-// 明确的副作用边界（与线上真实请求的**故意差异**，改前务必确认）：
-//   - 只测指定那一把密钥，失败不自动换下一把（否则测不出这行本身坏没坏）
-//   - 不写冷却、不动会话绑定——测试不该改变线上路由状态
-//   - 写 request_logs（is_admin_test=1，client_key_id=NULL），并按费率记录 cost，
-//     但**不从任何用户钱包扣款**（测试是管理员行为，账不能记到用户头上）
-//
-// 关联：failover_attempt_part2.go（sendAndRepair）、failover_part5.go（attempt 唯一出口）、
-// internal/httpsrv/admin-source-test.go 与 adminrelay-trae-test.go（路由层调用方）。
+// 管理端单行可用性测试入口：走线上同一条 attempt 出口，只发一次最小对话，不改线上路由状态。
+// 只测指定密钥、不自动换号；测试日志写 is_admin_test=1，不扣用户钱包。详见知识库相关卡片。
 package app
 
 import (
@@ -52,18 +29,7 @@ type SourceTestResult struct {
 	LogID int64
 }
 
-// TestSourceKey 用「指定密钥 + 指定模型」真实测一次对话
-//
-// 参数说明：
-//
-//	src      源记录（已保存的整行；内存态新源的临时记录也可）
-//	sk       该行的密钥行（可为 nil：内存态新源尚未入库，没有 source_keys.id）
-//	keyPlain 该行输入框里的明文凭据（未保存的新行也能测，不落库不记日志）
-//	model    要测的模型（空 = 回退该源 models 里的第一个非 * 模型）
-//
-// 与旧实现的区别：不再自己拼 BuildRequest + ForwardOnce，而是走 attempt
-// （唯一真正发往上游的出口），因此自动获得字段预剥离、_key_id 注入、
-// 400 降级重试与租约互斥。
+// TestSourceKey 用指定密钥和模型真实测一次对话，复用线上 attempt 出口；空模型取源内首个非 * 模型。
 func (a *App) TestSourceKey(src, sk map[string]any, keyPlain, model string) SourceTestResult {
 	res := SourceTestResult{}
 	keyPlain = strings.TrimSpace(keyPlain)
@@ -141,9 +107,14 @@ func (a *App) TestSourceKey(src, sk map[string]any, keyPlain, model string) Sour
 		if msg == "" {
 			msg = strOf(e, "type")
 		}
-		res.Reason = "上游拒绝：" + msg
-		if res.ErrCode != "" {
-			res.Reason += "（code " + res.ErrCode + "）"
+		if UpstreamRateLimitSignal([]byte(msg)) || NormalizeUpstreamCode(res.ErrCode) == CodeUpstreamRateLimit {
+			res.Reason = "上游限流（管理员单次测试，不切换账号；请稍后重试）：" + msg
+			res.HTTPCode = 429
+		} else {
+			res.Reason = "上游拒绝：" + msg
+			if res.ErrCode != "" {
+				res.Reason += "（code " + res.ErrCode + "）"
+			}
 		}
 		return res
 	}

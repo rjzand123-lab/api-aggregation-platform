@@ -23,7 +23,7 @@ type TraeStreamConverter struct {
 	sseErr     string
 
 	// toolIDs 按 tool_call index 记忆已下发的 id。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	toolIDs map[int]string
 
 	lastEvent        string // 当前事件名（event: 行与 data: 行成对）
@@ -105,13 +105,16 @@ func (c *TraeStreamConverter) Feed(line string) string {
 		return c.handleOutput(data)
 	case "token_usage":
 		// 缓存字段必须一起取（2026-12-11）：上游 token_usage 事件**本来就带**
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		c.usage = usageOfMap(data)
 		return ""
 	case "error":
 		msg := strOf(data, "message")
 		if msg == "" {
 			msg = payload
+		}
+		if code := intOf(data, "code"); code == 3004 || code == 4011 || code == 4017 {
+			msg = "Trae 上游限流（code " + Itoa(code) + "）：" + msg
 		}
 		c.lastErr = msg
 		c.sseErr = msg
@@ -165,7 +168,7 @@ func (c *TraeStreamConverter) handleOutput(data map[string]any) string {
 				"type":  "function",
 			}
 			// id / name 只在首片，后续片没有——不能按「无名」丢弃。
-// 详细决策记录已移入知识库与提交说明。
+			// 详细决策记录已移入知识库与提交说明。
 			idx := intOf(tcm, "index")
 			id := strOf(tcm, "id")
 			if id != "" {

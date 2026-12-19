@@ -356,6 +356,10 @@ func traeMessages(messages []any) []any {
 		}
 		role, _ := m["role"].(string)
 		mm := copyMap(m)
+		if role == "developer" {
+			mm["role"] = "system"
+			role = "system"
+		}
 		if role == "assistant" {
 			hasContent := false
 			if c, ok := mm["content"]; ok && c != nil {

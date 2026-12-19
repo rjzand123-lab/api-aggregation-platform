@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// UpstreamRateLimitCooldownSeconds 上游限流后账号的冷却秒数（30 分钟，与 DSH Trae 插件默认一致）
-const UpstreamRateLimitCooldownSeconds = 1800
+// UpstreamRateLimitCooldownSeconds 上游限流后账号的冷却秒数（18 分钟，与官方 Trae 插件未知限流兜底一致）
+const UpstreamRateLimitCooldownSeconds = 1080
 
 // upstreamRateLimitKeywords 明确表达限流的短语（小写）；不含宽泛的 "requests have exceeded"，避免误伤额度文案
 var upstreamRateLimitKeywords = []string{

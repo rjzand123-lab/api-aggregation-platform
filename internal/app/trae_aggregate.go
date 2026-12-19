@@ -118,6 +118,9 @@ func TraeErrorText(data any) string {
 			return v
 		}
 	}
+	if code := intOf(m, "code"); code == 3004 || code == 4011 || code == 4017 {
+		return "Trae 上游限流（code " + Itoa(code) + "）"
+	}
 	// 业务码兜底
 	if code := intOf(m, "code"); code != 0 {
 		return "业务码 " + Itoa(code)
@@ -206,7 +209,7 @@ func TraeCompletionFromSSE(raw string, modelHint string) []byte {
 			msg := TraeErrorText(data)
 			lastErrorHint = msg
 			// 只记录错误，**不拼进 content**（2026-11-26 修）
-// 详细决策记录已移入知识库与提交说明。
+			// 详细决策记录已移入知识库与提交说明。
 		case "done":
 			if m, ok := data.(map[string]any); ok {
 				if sawToolCall {
@@ -219,7 +222,7 @@ func TraeCompletionFromSSE(raw string, modelHint string) []byte {
 	}
 
 	// 上游发了 error 帧 → 一律判失败，即使之前已经流出了部分正文。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if lastErrorHint != "" {
 		errText = lastErrorHint
 		if partial := strings.TrimSpace(content); partial != "" {
