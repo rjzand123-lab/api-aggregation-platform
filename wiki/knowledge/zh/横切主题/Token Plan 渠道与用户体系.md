@@ -24,8 +24,6 @@ source_files:
 
 ## Token Plan 渠道与用户体系
 
-> 原 `docs/token-plan/渠道与用户体系.md` 与 `实现清单.md` 的生效规则已迁入本卡，
-> 本卡不再依赖这两个文件。
 > 包倍率 R、BASE 与比价推导的正文只在 [Token Plan 产品规则体系](Token Plan 产品规则体系.md)；
 > 跨模型折算与风控见 [Token Plan 跨模型折算与风控](Token Plan 跨模型折算与风控.md)；
 > 各价位额度见 [Token Plan 四档包额度与包模板](Token Plan 四档包额度与包模板.md)；
@@ -238,6 +236,4 @@ source_files:
 
 - 2026-12-10（v3 迁移）：`migrate_planbase_v3.go` 排在 v2 之后（v2 不区分均衡版），
   按 `PlanBaseUnitForProduct` 区分版本重算 48 个未售商品，`math.Round` 取整，已售批次不动。
-- 2026-12-11（文档迁入）：原 `docs/token-plan/渠道与用户体系.md` 与 `实现清单.md` 的
-  规则正文并入本卡，本卡自此自足。
 - 2026-12-11（倍率上调）：四档 R 由 0.24444444/0.37555556/0.56888889/0.80 上调为 0.400/0.410/0.466/0.477；本卡数值已按新 R 重算。

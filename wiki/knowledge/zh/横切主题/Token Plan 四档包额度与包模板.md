@@ -21,7 +21,6 @@ source_files:
 
 ## Token Plan 四档包额度与包模板
 
-> 原 `docs/token-plan/四档包模板.md` 的生效规则已迁入本卡，本卡不再依赖该文件。
 > 公式、BASE 推导、R 的定义与两种比价的**正文只在**
 > [Token Plan 产品规则体系](Token Plan 产品规则体系.md)，本卡不复制第二套推导；
 > 跨模型折算与风控见 [Token Plan 跨模型折算与风控](Token Plan 跨模型折算与风控.md)；
@@ -238,9 +237,6 @@ source_files:
 
 - 2026-12-10（v3 迁移）：48 个未售商品由 `internal/app/migrate_planbase_v3.go` 按
   `PlanBaseUnitForProduct` 区分版本重算，`math.Round` 取整，已售批次不动。
-- 2026-12-11（文档迁入）：原 `docs/token-plan/四档包模板.md` 的额度表、字段模板、
-  展示规则并入本卡，本卡自此自足；公式与 R 的定义仍只在
-  [Token Plan 产品规则体系](Token Plan 产品规则体系.md) 维护一份。
 - 2026-12-11（倍率上调）：四档 R 由 0.24444444/0.37555556/0.56888889/0.80 上调为 0.5217/0.6087/0.6522/0.6957；本卡数值已按新 R 重算。
 
 ## 本轮变更（2026-12-13 同价一卡三版选择器）

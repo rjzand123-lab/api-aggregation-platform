@@ -23,8 +23,8 @@
 - **文件**：cmd/aiapigo/main.go
 - **更新**：2026-11-21
 
-## PHP 已全部删除（2026-11-22）
-- **结论**：2026-11-22 **PHP 已全部删除，项目成为纯 Go**：全仓库 0 个 .php（原 common/ 192 + proxy/ 5）。删除前先补齐 Go 侧真实缺口（流式协议转换/余额拆分/复读熔断/载荷落盘/质量诊断 5 开关/abilities 索引/配置载体改 JSON），并打了回退 tag `pre-php-removal-20261122`。配置载体改为 common/config.json（标准 JSON），config.Load 仍兼容读旧 config.php 且 JSON 优先，安装向导已改为生成 JSON。**判断「谁在跑」的方法仍然有效：ls 目录 + crontab + nginx，不只看 docs**。迁移纪律：Go 已有等价实现的能力不再重写（否则同一上游跑两套代码无法排查），只补真实缺口再删 PHP。
+## 纯 Go 运行时（2026-11-22 起）
+- **结论**：项目为纯 Go 服务：全仓库 0 个 .php。切换前已补齐 Go 侧真实缺口（流式协议转换/余额拆分/复读熔断/载荷落盘/质量诊断 5 开关/abilities 索引/配置载体改 JSON），并打了回退 tag `pre-php-removal-20261122`。配置载体为 common/config.json（标准 JSON），安装向导生成 JSON。**判断「谁在跑」的方法仍然有效：ls 目录 + crontab + nginx，不只看 docs**。迁移纪律：Go 已有等价实现的能力不再重写。
 - **依据**：2026-11-22 执行：find 确认全仓库 .php 计数为 0；go build ./... 通过；纯 Go 二进制在无任何 PHP 文件的环境下启动并完成 DB 结构自检、管理端/静态页/安装检测均正常
 - **文件**：internal/config/config.go
 - **文件**：internal/install/dbparams.go
@@ -276,7 +276,7 @@
 - **更新**：2026-11-26
 
 ## 源优先级排序链路与 2026-11-26 重排结果
-- **结论**：**源优先级已重排（2026-11-26，数据改动不是代码）**：魔塔社区=1、WorkBuddy=2、Trae=3，其余按原 priority,id 顺序顺延 4..19（日日新4 超算中心5 智谱GLM6 NVIDIA NIM7 Claudeflare8 openruter9 Agents10 DeepSeek11 小米MiMo12 谷歌13 麦块14 moss15 AMD16 讯飞17 groq18 b.ai19）。表备份当时在 /tmp/api_sources_backup_20261126144222.sql（临时文件，现已不在）。注意 priority 只是排序链路 `SourceCandidatesSort` 的**第四顺位**，前面还有 ①额度解锁档优先 ②免费优先（model_meta.is_free）③速度优先（model_meta.speed_ms，0 视为最慢）。当前 model_meta 全表 is_free=0、speed_ms=0（同一 key 下所有源打平），所以 priority 实际生效；一旦有人给某个源标了「免费」或测了速，它会先于 priority 被选中——调优先级不生效时先查这两个字段。
+- **结论**：**源优先级已重排（2026-11-26，数据改动不是代码）**：魔塔社区=1、WorkBuddy=2、Trae=3，其余按原 priority,id 顺序顺延 4..19（日日新4 超算中心5 智谱GLM6 NVIDIA NIM7 Claudeflare8 openruter9 Agents10 DeepSeek11 小米MiMo12 谷歌13 麦块14 moss15 AMD16 讯飞17 groq18 b.ai19）。注意 priority 只是排序链路 `SourceCandidatesSort` 的**第四顺位**，前面还有 ①额度解锁档优先 ②免费优先（model_meta.is_free）③速度优先（model_meta.speed_ms，0 视为最慢）。当前 model_meta 全表 is_free=0、speed_ms=0（同一 key 下所有源打平），所以 priority 实际生效；一旦有人给某个源标了「免费」或测了速，它会先于 priority 被选中——调优先级不生效时先查这两个字段。
 - **依据**：数据库 api_sources 表当前排序；internal/app/sources.go 排序链路
 - **文件**：internal/app/sources.go
 - **更新**：2026-11-26
@@ -307,7 +307,7 @@
 - **更新**：2026-11-26
 
 ## 反代账号行额度包显示开关（渠道级两开关）
-- **结论**：反代渠道弹窗的「额度包」显示由**渠道级**两个开关控制（不是账号级）：①`api_sources.credits_pkg_show`（是否显示额度包，默认1=开）②`api_sources.credits_pkg_hide_used`（是否隐藏已用完的包，默认1=开，且必须在①打开时才可操作——关①时②置灰禁用但保留勾选值）。两者放在弹窗第3节「账号凭据」标题下，逻辑单一来源 `static/js/source-modal-credit-pkg.js`（html/bind/init/filterPackages）：`source-modal-account-info-sync.js` 渲染 `[data-credit-detail]` 前用 `filterPackages()` **在渲染前过滤**（不是 CSS 隐藏，否则留空白），`remain<=0` 判为用完、`remain` 缺失(null)不算用完。保存链：submit 用 `name="credits_pkg_show"/"credits_pkg_hide_used"` 回传 0/1 → admin-sources-save 仅在 body 带该键时 UPDATE（普通源弹窗无此控件，无条件写会把默认「开」改成「关」）→ admin-sources-list 投影回前端。迁移项拆到 `internal/app/migrate_relaypkg.go`（migrate.go 已近 200 行上限），由 `migrate.go` 合并 `schemaMigrationsCore`+`schemaMigrationsRelayPkg` 执行（原 `migrate_part3` 已合并），版本号 2026112604。
+- **结论**：反代渠道弹窗的「额度包」显示由**渠道级**两个开关控制（不是账号级）：①`api_sources.credits_pkg_show`（是否显示额度包，默认1=开）②`api_sources.credits_pkg_hide_used`（是否隐藏已用完的包，默认1=开，且必须在①打开时才可操作——关①时②置灰禁用但保留勾选值）。两者放在弹窗第3节「账号凭据」标题下，逻辑单一来源 `static/js/source-modal-credit-pkg.js`（html/bind/init/filterPackages）：`source-modal-account-info-sync.js` 渲染 `[data-credit-detail]` 前用 `filterPackages()` **在渲染前过滤**（不是 CSS 隐藏，否则留空白），`remain<=0` 判为用完、`remain` 缺失(null)不算用完。保存链：submit 用 `name="credits_pkg_show"/"credits_pkg_hide_used"` 回传 0/1 → admin-sources-save 仅在 body 带该键时 UPDATE（普通源弹窗无此控件，无条件写会把默认「开」改成「关」）→ admin-sources-list 投影回前端。迁移项拆到 `internal/app/migrate_relaypkg.go`（migrate.go 已近 200 行上限），由 `migrate.go` 合并 `schemaMigrationsCore`+`schemaMigrationsRelayPkg` 执行，版本号 2026112604。
 - **依据**：source-modal-credit-pkg.js 为单一来源；sync 渲染明细前调用 filterPackages；api_sources 两列经 migrate_relaypkg.go 添加
 - **文件**：static/js/source-modal-credit-pkg.js
 - **文件**：static/js/source-modal-account-info-sync.js
@@ -426,7 +426,7 @@
 - **更新**：2026-12-01
 
 ## 路由表驱动：新增接口只加一行（2026-11-30）
-- **结论**：管理端与用户端路由已合并为单张表：adminHandlers（adminapi_handlers.go 31 条 + _part2 124 条，registerAdminRoutes 在 init 合并，重名/空处理器直接 panic）与 userHandlers（userapi_handlers.go L46，init 校验 h 非空）。表项同时承载存在性/分发去向/只读 ro/免登录 pub，用 type alias 让 method expression 直接赋值。改造前「存在性」与「分发」分属两张表、靠人工同步，漏登不编译报错只让线上接口静默 404/503——真实事故：key_limit_update（用户端漏登 switch，保存密钥偏好必失败）、user_set_relay_enabled / key_compat_set / trae_login_complete（管理端漏登，前端在调后端 404）、以及一次分表未合并导致管理端 123 条路由全部 404。新增接口只在对应表加一行，没有第二处要登记；写回旧的「在 adminRoutes map 里登记 + 在 switch 里加 case」三步法就是退回事故。
+- **结论**：管理端与用户端路由已合并为单张表：adminHandlers（adminapi_handlers.go 内主表、Part2、Part3 三张表在 init 合并，重名/空处理器直接 panic）与 userHandlers（userapi_handlers.go L46，init 校验 h 非空）。表项同时承载存在性/分发去向/只读 ro/免登录 pub，用 type alias 让 method expression 直接赋值。改造前「存在性」与「分发」分属两张表、靠人工同步，漏登不编译报错只让线上接口静默 404/503——真实事故：key_limit_update（用户端漏登 switch，保存密钥偏好必失败）、user_set_relay_enabled / key_compat_set / trae_login_complete（管理端漏登，前端在调后端 404）、以及一次分表未合并导致管理端 123 条路由全部 404。新增接口只在对应表加一行，没有第二处要登记；写回旧的「在 adminRoutes map 里登记 + 在 switch 里加 case」三步法就是退回事故。
 - **依据**：2026-11-30 用脚本比对两表差集查出的线上已坏路由；当前管理端 155 条、用户端 62 条
 - **文件**：internal/httpsrv/adminapi_handlers.go
 - **文件**：internal/httpsrv/adminapi_handlers.go
@@ -435,7 +435,7 @@
 - **更新**：2026-12-01
 
 ## 知识库快照被 runtime/.gocache 污染导致漏报变更（2026-12-01）
-- **结论**：新的 wiki 图谱服务（/root/wiki-knowledge-graph）在 2026-12-01 22:20 重建快照后，8804 条里 7857 条是 runtime/.gocache 的 Go 编译缓存（外部图谱服务的 ignore.mjs，不在本仓库；其 IGNORE_DIRS 不含 runtime/），于是 kb_check_changes 只报 runtime/debug.log 一个变更，把 11-28 之后 51 个 commit、178 个源码文件的真实变更全部吞掉；kb_stats 的 coverage 0.9% 也是被污染的分母（8804 而非真实约 900）。判断知识库是否过期不能只看 kb_check_changes，要用「知识产物最新 mtime vs git log --since 该时间 --name-only」自己算增量集。runtime/ 已在 .gitignore 里但索引器不读 .gitignore，需要时在 ignore.mjs 的 IGNORE_DIRS 补 runtime。
+- **结论**：新的 wiki 图谱服务（/root/wiki-knowledge-graph）在 2026-12-01 22:20 重建快照后，8804 条里 7857 条是 runtime/.gocache 的 Go 编译缓存（外部图谱服务未忽略 runtime/），于是 kb_check_changes 只报 runtime/debug.log 一个变更，把 11-28 之后 51 个 commit、178 个源码文件的真实变更全部吞掉；kb_stats 的 coverage 0.9% 也是被污染的分母（8804 而非真实约 900）。判断知识库是否过期不能只看 kb_check_changes，要用「知识产物最新 mtime vs git log --since 该时间 --name-only」自己算增量集。runtime/ 已在 .gitignore 里但索引器不读 .gitignore，需要时在外部图谱服务的忽略目录配置里补上 runtime。
 - **依据**：2026-12-01 实测：快照 old 357 条 → new 8804 条，added 8522 中 7857 为 runtime/.gocache；知识产物最新 mtime 为 2026-11-28T13:00
 - **文件**：wiki/.meta/file-snapshot.json
 - **文件**：wiki/knowledge/zh/_index.yaml

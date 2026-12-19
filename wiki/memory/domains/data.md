@@ -1,5 +1,5 @@
 ## 知识库定位事故（2026-11-22）
-- **结论**：**事故（2026-11-22）：知识库把自己描述成「PHP 复刻版」+「PHP 当 oracle」，导致新会话被误导去写 PHP 代码**（另一对话在修功能时直接新建/修改了 PHP 文件）。根因：wiki 的 26 个文件通篇把项目定位为 PHP 项目的 Go 复刻版、把「对齐 PHP」写成编码纪律、把已删除的 aiapi.yiqit.top 写成站点根。已全量纠偏：项目定位改为「纯 Go 服务」、验证方式改为「真实 DB 断言 + 前后端契约比对 + 真实 HTTP」、路径改为 /www/wwwroot/api.yiqion.cn。**教训：知识库里的「历史定位」会被当成当前事实执行，定位变更时必须同步改写全部派生文档，不能只改代码。**
+- **结论**：**事故（2026-11-22）：知识库把自己描述成「PHP 复刻版」+「PHP 当 oracle」，导致新会话被误导去写 PHP 代码**（另一对话在修功能时直接新建/修改了 PHP 文件）。根因：wiki 的 26 个文件通篇把项目定位为 PHP 项目的 Go 复刻版、把「对齐 PHP」写成编码纪律。已全量纠偏：项目定位改为「纯 Go 服务」、验证方式改为「真实 DB 断言 + 前后端契约比对 + 真实 HTTP」、路径改为 /www/wwwroot/api.yiqion.cn。**教训：知识库里的「历史定位」会被当成当前事实执行，定位变更时必须同步改写全部派生文档，不能只改代码。**
 - **文件**：wiki/memory/PROJECT.md
 - **文件**：wiki/zh/content/项目概述/项目介绍.md
 - **文件**：wiki/zh/content/部署运维/部署与切换.md
@@ -62,7 +62,7 @@
 - **更新**：2026-11-23
 
 ## 用户与财务合并 + 操作列收敛 + 表头吸顶实现要点
-- **结论**：**用户页与财务页已合并（2026-11-23），财务不再是独立页**：`admin-billing.js`、`admin-billing-dialogs.js` 已删除，侧边栏「财务」菜单项移除，`users.html` 标题改为「用户与资金」。职责拆分：`admin-users-render.js`（纯 HTML 片段）/`admin-users.js`（取数+事件+批量+新建用户，198 行）/`admin-user-settings.js`（设置弹窗：等级/启停/重置密码/资金/API源）/`admin-user-billing.js`（充值/流水/封顶，上下文由 `init({reload,apiErr})` 注入，不再靠 window.BillingCtx）/`admin-user-sources.js`（接入源只读）。操作列只剩「设置」「删除」，等级降为用户名下方灰字。**表头吸顶的关键：滚动容器必须是表格的父层** —— 表格放进 `.pane-scroll` 而 `.table-scroll` 自身不滚时，`th` 的 sticky 以外层为参照，表头照样滚走；正确结构是 `.pane-fill`（撑满、不滚动）> `.table-scroll.table-sticky`（内部双向滚动）。另需 `border-collapse: separate` + `box-shadow: inset 0 -1px 0`（`border-bottom` 在 sticky 时会滚走），表头背景必须不透明。**不要给整页滚动的表格加 sticky th**：那类表格被 `table-scroll.js` 自动包进限高容器后会出现双重滚动，桌面端滚轮会卡住。
+- **结论**：**用户页与财务页已合并（2026-11-23），财务不再是独立页**：侧边栏「财务」菜单项移除，`users.html` 标题改为「用户与资金」。职责拆分：`admin-users-render.js`（纯 HTML 片段）/`admin-users.js`（取数+事件+批量+新建用户，198 行）/`admin-user-settings.js`（设置弹窗：等级/启停/重置密码/资金/API源）/`admin-user-billing.js`（充值/流水/封顶，上下文由 `init({reload,apiErr})` 注入，不再靠 window.BillingCtx）/`admin-user-sources.js`（接入源只读）。操作列只剩「设置」「删除」，等级降为用户名下方灰字。**表头吸顶的关键：滚动容器必须是表格的父层** —— 表格放进 `.pane-scroll` 而 `.table-scroll` 自身不滚时，`th` 的 sticky 以外层为参照，表头照样滚走；正确结构是 `.pane-fill`（撑满、不滚动）> `.table-scroll.table-sticky`（内部双向滚动）。另需 `border-collapse: separate` + `box-shadow: inset 0 -1px 0`（`border-bottom` 在 sticky 时会滚走），表头背景必须不透明。**不要给整页滚动的表格加 sticky th**：那类表格被 `table-scroll.js` 自动包进限高容器后会出现双重滚动，桌面端滚轮会卡住。
 - **依据**：实施用户页合并财务 + 操作列收敛 + 表头吸顶，验证 sticky 参照物要求
 - **文件**：static/js/admin-users.js
 - **文件**：static/js/admin-users-render.js

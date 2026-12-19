@@ -34,7 +34,7 @@
 - **更新**：2026-11-23
 
 ## 页面样式错乱先查 CSS 是否加载（本项目两处漏引）
-- **结论**：「页面看起来没样式/长得不对」先查 CSS 是否真的被加载，而不是先改样式：本项目实测 pricing.html 只引用了 home-theme.css + home-sections.css，而价格表、FAQ、模型清单的规则分别住在 home-sections-price-table.css（已删除）/ home-sections-faq.css / home-sections-pricing.css —— 那三份从未被该页引用，价格表与 FAQ 一直吃浏览器默认样式。同理自用版首页也漏引 home-sections-pricing.css 与 home-sections-faq.css。核对方法：把页面里用到的 class 与「已加载 CSS 里定义的选择器」做集合差。
+- **结论**：「页面看起来没样式/长得不对」先查 CSS 是否真的被加载，而不是先改样式：本项目实测 pricing.html 只引用了 home-theme.css + home-sections.css，而 FAQ、模型清单的规则分别住在 home-sections-faq.css / home-sections-pricing.css —— 那两份从未被该页引用，FAQ 一直吃浏览器默认样式。同理自用版首页也漏引 home-sections-pricing.css 与 home-sections-faq.css。核对方法：把页面里用到的 class 与「已加载 CSS 里定义的选择器」做集合差。
 - **依据**：2026-11-25 重构时实测：旧 pricing.html 只引 home-theme + home-sections，价格表/FAQ 样式在另两个文件里从未加载。
 - **文件**：pricing.html
 - **文件**：static/selfuse/index.html

@@ -73,7 +73,7 @@ source_files:
 
 ### 2. 命中后只暂停 API
 
-`moderation_gate.go` 不再调 `ModerationBanUser`（已删除），改调
+`moderation_gate.go` 改调
 `APIBanApply(uid, reason, detail, ref)`，其中 `ref` 是本次落盘的请求体
 相对路径。**不删浏览器会话**：用户要能登录看通知、提交工单。
 
@@ -135,7 +135,6 @@ source_files:
 - 解除后无需重启/重新登录：`CacheClear("keys")` 清掉鉴权缓存，下一次请求即恢复。
 - `refund_violation.go` 的「违规封禁」判据已同时看 `api_bans`
   （旧 `enabled=0` 口径保留兼容历史数据）。
-- 旧 `ModerationBanUser` 已删除：不允许再回退到「封账号」。
 
 ## 2026-12-09 追加：探活接口放行（查模型 / 查余额）
 

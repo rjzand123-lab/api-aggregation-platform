@@ -33,7 +33,7 @@ source_files:
 
 | 项 | 变更前 | 变更后 |
 |---|---|---|
-| 页面 | `yqapi/relay.html`（已删除）独立页 | **已删除**，源列表并入 `yqapi/sources.html` |
+| 页面 | 独立的反代渠道页 | 源列表并入 `yqapi/sources.html` |
 | 侧边栏 | 「渠道与模型」组里有「反代渠道」 | 菜单项删除（`sidebar-data.js` 与 `static/selfuse/sidebar-data.js` 两处） |
 | 列表数据 | 源列表接口过滤掉 `is_relay` | 不再过滤，反代源按自己的 `tier` 落进四个档位 TAB |
 | 新增入口 | 两个按钮各开各的弹窗 | 一个「＋ 新增」，先弹类型选择层（两个 TAB） |
@@ -259,4 +259,3 @@ API 源页本身与反代渠道的合并逻辑未变。
 > 2026-12-16 复核：`yqapi/sources.html:123` 新增 `admin-relay-expiring.js` 脚本标签（置于 `admin-relay-accounts-render.js` 之后），页内其余脚本顺序不变、相关静态资源版本号同步刷新。
 
 
-> **2026-12-19 已复核（碎片合并）**：本轮把 187 个 `_partN` 碎片合回原文件或按职责改名，本卡引用的源文件随之合并；结论未变，行号与文件名已按当前代码复核。

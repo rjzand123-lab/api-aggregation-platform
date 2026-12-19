@@ -1,10 +1,10 @@
 ## 项目定位与硬约束
-- **结论**：本项目是**纯 Go 服务**（module aiapigo，go 1.27，零外部依赖）：nginx 全站 proxy_pass 到 127.0.0.1:23188，没有任何 fastcgi/PHP 解析，Go 进程即唯一运行时。**2026-11-22 起全仓库 0 个 .php 文件**（原 common/ 192 个 + proxy/ 5 个已全部删除，能力等价迁移为 Go）。配置载体是 common/config.json（标准 JSON），config.Load 仍兼容读旧 config.php 且 JSON 优先。**新功能一律写 Go**；硬约束是绝不改 nginx（配置片段放 deploy/ 由用户在宝塔操作）。
+- **结论**：本项目是**纯 Go 服务**（module aiapigo，go 1.27，零外部依赖）：nginx 全站 proxy_pass 到 127.0.0.1:23188，没有任何 fastcgi/PHP 解析，Go 进程即唯一运行时。全仓库 0 个 .php 文件（能力已等价迁移为 Go）。配置载体是 common/config.json（标准 JSON），config.Load 仍兼容读旧 config.php 且 JSON 优先。**新功能一律写 Go**；硬约束是绝不改 nginx（配置片段放 deploy/ 由用户在宝塔操作）。
 - **依据**：go.mod、internal/config/config.go、internal/httpsrv/server.go、/www/server/panel/vhost/nginx/go_api聚合站备案.conf
 - **更新**：2026-11-18
 
 ## 复刻纪律与命名约束
-- **结论**：协议名必须沿用既有键名（是 qwen-code/gemini-cli，不是 qwencode/geminicli），因为这些名字是**前端契约与数据库已有数据**的一部分，改名会打断存量配置；settings.skey 是 varchar(64)，哈希键统一用 sha1 而非 sha256。注意：这条纪律的由来是当年与 PHP 对齐，如今 PHP 已删除，**「对齐 PHP」不再是有效判据，以 Go 代码与数据库现状为准**。
+- **结论**：协议名必须沿用既有键名（是 qwen-code/gemini-cli，不是 qwencode/geminicli），因为这些名字是**前端契约与数据库已有数据**的一部分，改名会打断存量配置；settings.skey 是 varchar(64)，哈希键统一用 sha1 而非 sha256。**判据以 Go 代码与数据库现状为准**。
 - **依据**：internal/app/tiers.go、internal/app/qwencode.go、internal/app/trae_probe.go、internal/app/settings.go
 - **更新**：2026-11-18
 
@@ -18,8 +18,8 @@
 - **依据**：internal/app/trae_probe.go、internal/app/trae_rates.go、internal/app/traevault.go
 - **更新**：2026-11-18
 
-## 验证方式（PHP oracle 已失效）
-- **结论**：**PHP oracle 已失效**——原 PHP 站已删除，「拿 PHP 逐字段对拍」不再是可行或有效的验证手段，任何引用该路径的测试（17 个 _test.go 硬编码 aiapi.yiqit.top）都会因连不上旧库而失败，**这是测试环境缺失，不代表业务代码有错**。当前有效的验证方式：① 直接对真实数据库/上游断言（如 internal/httpsrv 的契约测试）；② 前后端字段契约双向比对（前端 Api.call 的 body 键 vs 后端 decodeJSONBody 读取的键）；③ 真实 HTTP 打服务端口 23188 验行为。代码审查可发现字段错位类缺陷，但不能替代运行时验证。
+## 验证方式
+- **结论**：验证以真实数据库与上游为准；任何引用旧站点路径的测试（17 个 _test.go 硬编码 aiapi.yiqit.top）都会因连不上而失败，**这是测试环境缺失，不代表业务代码有错**。当前有效的验证方式：① 直接对真实数据库/上游断言（如 internal/httpsrv 的契约测试）；② 前后端字段契约双向比对（前端 Api.call 的 body 键 vs 后端 decodeJSONBody 读取的键）；③ 真实 HTTP 打服务端口 23188 验行为。代码审查可发现字段错位类缺陷，但不能替代运行时验证。
 - **依据**：internal/httpsrv/*_test.go 实测结果、wiki/memory/PROJECT.md 本条的修订过程
 - **更新**：2026-11-18
 
@@ -32,7 +32,7 @@
 - **更新**：2026-11-21
 
 ## 知识库定位事故（2026-11-22）
-- **结论**：**事故（2026-11-22）：知识库把自己描述成「PHP 复刻版」+「PHP 当 oracle」，导致新会话被误导去写 PHP 代码**（另一对话在修功能时直接新建/修改了 PHP 文件）。根因：wiki 的 26 个文件通篇把项目定位为 PHP 项目的 Go 复刻版、把「对齐 PHP」写成编码纪律、把已删除的 aiapi.yiqit.top 写成站点根。已全量纠偏：项目定位改为「纯 Go 服务」、验证方式改为「真实 DB 断言 + 前后端契约比对 + 真实 HTTP」、路径改为 /www/wwwroot/api.yiqion.cn。**教训：知识库里的「历史定位」会被当成当前事实执行，定位变更时必须同步改写全部派生文档，不能只改代码。**
+- **结论**：**事故（2026-11-22）：知识库把自己描述成「PHP 复刻版」+「PHP 当 oracle」，导致新会话被误导去写 PHP 代码**（另一对话在修功能时直接新建/修改了 PHP 文件）。根因：wiki 的 26 个文件通篇把项目定位为 PHP 项目的 Go 复刻版、把「对齐 PHP」写成编码纪律。已全量纠偏：项目定位改为「纯 Go 服务」、验证方式改为「真实 DB 断言 + 前后端契约比对 + 真实 HTTP」、路径改为 /www/wwwroot/api.yiqion.cn。**教训：知识库里的「历史定位」会被当成当前事实执行，定位变更时必须同步改写全部派生文档，不能只改代码。**
 - **文件**：wiki/memory/PROJECT.md
 - **文件**：wiki/zh/content/项目概述/项目介绍.md
 - **文件**：wiki/zh/content/部署运维/部署与切换.md
@@ -72,8 +72,8 @@
 - **文件**：internal/app/quality.go
 - **更新**：2026-11-21
 
-## PHP 已全部删除（2026-11-22）
-- **结论**：2026-11-22 **PHP 已全部删除，项目成为纯 Go**：全仓库 0 个 .php（原 common/ 192 + proxy/ 5）。删除前先补齐 Go 侧真实缺口（流式协议转换/余额拆分/复读熔断/载荷落盘/质量诊断 5 开关/abilities 索引/配置载体改 JSON），并打了回退 tag `pre-php-removal-20261122`。配置载体改为 common/config.json（标准 JSON），config.Load 仍兼容读旧 config.php 且 JSON 优先，安装向导已改为生成 JSON。**判断「谁在跑」的方法仍然有效：ls 目录 + crontab + nginx，不只看 docs**。迁移纪律：Go 已有等价实现的能力不再重写（否则同一上游跑两套代码无法排查），只补真实缺口再删 PHP。
+## 纯 Go 运行时（2026-11-22 起）
+- **结论**：项目为纯 Go 服务：全仓库 0 个 .php。切换前已补齐 Go 侧真实缺口（流式协议转换/余额拆分/复读熔断/载荷落盘/质量诊断 5 开关/abilities 索引/配置载体改 JSON），并打了回退 tag `pre-php-removal-20261122`。配置载体为 common/config.json（标准 JSON），安装向导生成 JSON。**判断「谁在跑」的方法仍然有效：ls 目录 + crontab + nginx，不只看 docs**。迁移纪律：Go 已有等价实现的能力不再重写。
 - **依据**：2026-11-22 执行：find 确认全仓库 .php 计数为 0；go build ./... 通过；纯 Go 二进制在无任何 PHP 文件的环境下启动并完成 DB 结构自检、管理端/静态页/安装检测均正常
 - **文件**：internal/config/config.go
 - **文件**：internal/install/dbparams.go
@@ -338,7 +338,7 @@
 - **更新**：2026-11-23
 
 ## 用户与财务合并 + 操作列收敛 + 表头吸顶实现要点
-- **结论**：**用户页与财务页已合并（2026-11-23），财务不再是独立页**：`admin-billing.js`、`admin-billing-dialogs.js` 已删除，侧边栏「财务」菜单项移除，`users.html` 标题改为「用户与资金」。职责拆分：`admin-users-render.js`（纯 HTML 片段）/`admin-users.js`（取数+事件+批量+新建用户，198 行）/`admin-user-settings.js`（设置弹窗：等级/启停/重置密码/资金/API源）/`admin-user-billing.js`（充值/流水/封顶，上下文由 `init({reload,apiErr})` 注入，不再靠 window.BillingCtx）/`admin-user-sources.js`（接入源只读）。操作列只剩「设置」「删除」，等级降为用户名下方灰字。**表头吸顶的关键：滚动容器必须是表格的父层** —— 表格放进 `.pane-scroll` 而 `.table-scroll` 自身不滚时，`th` 的 sticky 以外层为参照，表头照样滚走；正确结构是 `.pane-fill`（撑满、不滚动）> `.table-scroll.table-sticky`（内部双向滚动）。另需 `border-collapse: separate` + `box-shadow: inset 0 -1px 0`（`border-bottom` 在 sticky 时会滚走），表头背景必须不透明。**不要给整页滚动的表格加 sticky th**：那类表格被 `table-scroll.js` 自动包进限高容器后会出现双重滚动，桌面端滚轮会卡住。
+- **结论**：**用户页与财务页已合并（2026-11-23），财务不再是独立页**：侧边栏「财务」菜单项移除，`users.html` 标题改为「用户与资金」。职责拆分：`admin-users-render.js`（纯 HTML 片段）/`admin-users.js`（取数+事件+批量+新建用户，198 行）/`admin-user-settings.js`（设置弹窗：等级/启停/重置密码/资金/API源）/`admin-user-billing.js`（充值/流水/封顶，上下文由 `init({reload,apiErr})` 注入，不再靠 window.BillingCtx）/`admin-user-sources.js`（接入源只读）。操作列只剩「设置」「删除」，等级降为用户名下方灰字。**表头吸顶的关键：滚动容器必须是表格的父层** —— 表格放进 `.pane-scroll` 而 `.table-scroll` 自身不滚时，`th` 的 sticky 以外层为参照，表头照样滚走；正确结构是 `.pane-fill`（撑满、不滚动）> `.table-scroll.table-sticky`（内部双向滚动）。另需 `border-collapse: separate` + `box-shadow: inset 0 -1px 0`（`border-bottom` 在 sticky 时会滚走），表头背景必须不透明。**不要给整页滚动的表格加 sticky th**：那类表格被 `table-scroll.js` 自动包进限高容器后会出现双重滚动，桌面端滚轮会卡住。
 - **依据**：实施用户页合并财务 + 操作列收敛 + 表头吸顶，验证 sticky 参照物要求
 - **文件**：static/js/admin-users.js
 - **文件**：static/js/admin-users-render.js
@@ -522,7 +522,7 @@
 - **更新**：2026-11-25
 
 ## 页面样式错乱先查 CSS 是否加载（本项目两处漏引）
-- **结论**：「页面看起来没样式/长得不对」先查 CSS 是否真的被加载，而不是先改样式：本项目实测 pricing.html 只引用了 home-theme.css + home-sections.css，而价格表、FAQ、模型清单的规则分别住在 home-sections-price-table.css（已删除）/ home-sections-faq.css / home-sections-pricing.css —— 那三份从未被该页引用，价格表与 FAQ 一直吃浏览器默认样式。同理自用版首页也漏引 home-sections-pricing.css 与 home-sections-faq.css。核对方法：把页面里用到的 class 与「已加载 CSS 里定义的选择器」做集合差。
+- **结论**：「页面看起来没样式/长得不对」先查 CSS 是否真的被加载，而不是先改样式：本项目实测 pricing.html 只引用了 home-theme.css + home-sections.css，而 FAQ、模型清单的规则分别住在 home-sections-faq.css / home-sections-pricing.css —— 那两份从未被该页引用，FAQ 一直吃浏览器默认样式。同理自用版首页也漏引 home-sections-pricing.css 与 home-sections-faq.css。核对方法：把页面里用到的 class 与「已加载 CSS 里定义的选择器」做集合差。
 - **依据**：2026-11-25 重构时实测：旧 pricing.html 只引 home-theme + home-sections，价格表/FAQ 样式在另两个文件里从未加载。
 - **文件**：pricing.html
 - **文件**：static/selfuse/index.html
@@ -602,7 +602,7 @@
 - **更新**：2026-11-26
 
 ## 源优先级排序链路与 2026-11-26 重排结果
-- **结论**：**源优先级已重排（2026-11-26，数据改动不是代码）**：魔塔社区=1、WorkBuddy=2、Trae=3，其余按原 priority,id 顺序顺延 4..19（日日新4 超算中心5 智谱GLM6 NVIDIA NIM7 Claudeflare8 openruter9 Agents10 DeepSeek11 小米MiMo12 谷歌13 麦块14 moss15 AMD16 讯飞17 groq18 b.ai19）。表备份当时在 /tmp/api_sources_backup_20261126144222.sql（临时文件，现已不在）。注意 priority 只是排序链路 `SourceCandidatesSort` 的**第四顺位**，前面还有 ①额度解锁档优先 ②免费优先（model_meta.is_free）③速度优先（model_meta.speed_ms，0 视为最慢）。当前 model_meta 全表 is_free=0、speed_ms=0（同一 key 下所有源打平），所以 priority 实际生效；一旦有人给某个源标了「免费」或测了速，它会先于 priority 被选中——调优先级不生效时先查这两个字段。
+- **结论**：**源优先级已重排（2026-11-26，数据改动不是代码）**：魔塔社区=1、WorkBuddy=2、Trae=3，其余按原 priority,id 顺序顺延 4..19（日日新4 超算中心5 智谱GLM6 NVIDIA NIM7 Claudeflare8 openruter9 Agents10 DeepSeek11 小米MiMo12 谷歌13 麦块14 moss15 AMD16 讯飞17 groq18 b.ai19）。注意 priority 只是排序链路 `SourceCandidatesSort` 的**第四顺位**，前面还有 ①额度解锁档优先 ②免费优先（model_meta.is_free）③速度优先（model_meta.speed_ms，0 视为最慢）。当前 model_meta 全表 is_free=0、speed_ms=0（同一 key 下所有源打平），所以 priority 实际生效；一旦有人给某个源标了「免费」或测了速，它会先于 priority 被选中——调优先级不生效时先查这两个字段。
 - **依据**：数据库 api_sources 表当前排序；internal/app/sources.go 排序链路
 - **文件**：internal/app/sources.go
 - **更新**：2026-11-26
@@ -641,7 +641,7 @@
 - **更新**：2026-11-26
 
 ## 反代账号行额度包显示开关（渠道级两开关）
-- **结论**：反代渠道弹窗的「额度包」显示由**渠道级**两个开关控制（不是账号级）：①`api_sources.credits_pkg_show`（是否显示额度包，默认1=开）②`api_sources.credits_pkg_hide_used`（是否隐藏已用完的包，默认1=开，且必须在①打开时才可操作——关①时②置灰禁用但保留勾选值）。两者放在弹窗第3节「账号凭据」标题下，逻辑单一来源 `static/js/source-modal-credit-pkg.js`（html/bind/init/filterPackages）：`source-modal-account-info-sync.js` 渲染 `[data-credit-detail]` 前用 `filterPackages()` **在渲染前过滤**（不是 CSS 隐藏，否则留空白），`remain<=0` 判为用完、`remain` 缺失(null)不算用完。保存链：submit 用 `name="credits_pkg_show"/"credits_pkg_hide_used"` 回传 0/1 → admin-sources-save 仅在 body 带该键时 UPDATE（普通源弹窗无此控件，无条件写会把默认「开」改成「关」）→ admin-sources-list 投影回前端。迁移项拆到 `internal/app/migrate_relaypkg.go`（migrate.go 已近 200 行上限），由 `migrate.go` 合并 `schemaMigrationsCore`+`schemaMigrationsRelayPkg` 执行（原 `migrate_part3` 已合并），版本号 2026112604。
+- **结论**：反代渠道弹窗的「额度包」显示由**渠道级**两个开关控制（不是账号级）：①`api_sources.credits_pkg_show`（是否显示额度包，默认1=开）②`api_sources.credits_pkg_hide_used`（是否隐藏已用完的包，默认1=开，且必须在①打开时才可操作——关①时②置灰禁用但保留勾选值）。两者放在弹窗第3节「账号凭据」标题下，逻辑单一来源 `static/js/source-modal-credit-pkg.js`（html/bind/init/filterPackages）：`source-modal-account-info-sync.js` 渲染 `[data-credit-detail]` 前用 `filterPackages()` **在渲染前过滤**（不是 CSS 隐藏，否则留空白），`remain<=0` 判为用完、`remain` 缺失(null)不算用完。保存链：submit 用 `name="credits_pkg_show"/"credits_pkg_hide_used"` 回传 0/1 → admin-sources-save 仅在 body 带该键时 UPDATE（普通源弹窗无此控件，无条件写会把默认「开」改成「关」）→ admin-sources-list 投影回前端。迁移项拆到 `internal/app/migrate_relaypkg.go`（migrate.go 已近 200 行上限），由 `migrate.go` 合并 `schemaMigrationsCore`+`schemaMigrationsRelayPkg` 执行，版本号 2026112604。
 - **依据**：source-modal-credit-pkg.js 为单一来源；sync 渲染明细前调用 filterPackages；api_sources 两列经 migrate_relaypkg.go 添加
 - **文件**：static/js/source-modal-credit-pkg.js
 - **文件**：static/js/source-modal-account-info-sync.js
@@ -816,7 +816,7 @@
 - **更新**：2026-12-01
 
 ## 路由表驱动：新增接口只加一行（2026-11-30）
-- **结论**：管理端与用户端路由已合并为单张表：adminHandlers（adminapi_handlers.go 31 条 + _part2 124 条，registerAdminRoutes 在 init 合并，重名/空处理器直接 panic）与 userHandlers（userapi_handlers.go L46，init 校验 h 非空）。表项同时承载存在性/分发去向/只读 ro/免登录 pub，用 type alias 让 method expression 直接赋值。改造前「存在性」与「分发」分属两张表、靠人工同步，漏登不编译报错只让线上接口静默 404/503——真实事故：key_limit_update（用户端漏登 switch，保存密钥偏好必失败）、user_set_relay_enabled / key_compat_set / trae_login_complete（管理端漏登，前端在调后端 404）、以及一次分表未合并导致管理端 123 条路由全部 404。新增接口只在对应表加一行，没有第二处要登记；写回旧的「在 adminRoutes map 里登记 + 在 switch 里加 case」三步法就是退回事故。
+- **结论**：管理端与用户端路由已合并为单张表：adminHandlers（adminapi_handlers.go 内主表、Part2、Part3 三张表在 init 合并，重名/空处理器直接 panic）与 userHandlers（userapi_handlers.go L46，init 校验 h 非空）。表项同时承载存在性/分发去向/只读 ro/免登录 pub，用 type alias 让 method expression 直接赋值。改造前「存在性」与「分发」分属两张表、靠人工同步，漏登不编译报错只让线上接口静默 404/503——真实事故：key_limit_update（用户端漏登 switch，保存密钥偏好必失败）、user_set_relay_enabled / key_compat_set / trae_login_complete（管理端漏登，前端在调后端 404）、以及一次分表未合并导致管理端 123 条路由全部 404。新增接口只在对应表加一行，没有第二处要登记；写回旧的「在 adminRoutes map 里登记 + 在 switch 里加 case」三步法就是退回事故。
 - **依据**：2026-11-30 用脚本比对两表差集查出的线上已坏路由；当前管理端 155 条、用户端 62 条
 - **文件**：internal/httpsrv/adminapi_handlers.go
 - **文件**：internal/httpsrv/adminapi_handlers.go
@@ -836,7 +836,7 @@
 - **更新**：2026-12-01
 
 ## 知识库快照被 runtime/.gocache 污染导致漏报变更（2026-12-01）
-- **结论**：新的 wiki 图谱服务（/root/wiki-knowledge-graph）在 2026-12-01 22:20 重建快照后，8804 条里 7857 条是 runtime/.gocache 的 Go 编译缓存（外部图谱服务的 ignore.mjs，不在本仓库；其 IGNORE_DIRS 不含 runtime/），于是 kb_check_changes 只报 runtime/debug.log 一个变更，把 11-28 之后 51 个 commit、178 个源码文件的真实变更全部吞掉；kb_stats 的 coverage 0.9% 也是被污染的分母（8804 而非真实约 900）。判断知识库是否过期不能只看 kb_check_changes，要用「知识产物最新 mtime vs git log --since 该时间 --name-only」自己算增量集。runtime/ 已在 .gitignore 里但索引器不读 .gitignore，需要时在 ignore.mjs 的 IGNORE_DIRS 补 runtime。
+- **结论**：新的 wiki 图谱服务（/root/wiki-knowledge-graph）在 2026-12-01 22:20 重建快照后，8804 条里 7857 条是 runtime/.gocache 的 Go 编译缓存（外部图谱服务未忽略 runtime/），于是 kb_check_changes 只报 runtime/debug.log 一个变更，把 11-28 之后 51 个 commit、178 个源码文件的真实变更全部吞掉；kb_stats 的 coverage 0.9% 也是被污染的分母（8804 而非真实约 900）。判断知识库是否过期不能只看 kb_check_changes，要用「知识产物最新 mtime vs git log --since 该时间 --name-only」自己算增量集。runtime/ 已在 .gitignore 里但索引器不读 .gitignore，需要时在外部图谱服务的忽略目录配置里补上 runtime。
 - **依据**：2026-12-01 实测：快照 old 357 条 → new 8804 条，added 8522 中 7857 为 runtime/.gocache；知识产物最新 mtime 为 2026-11-28T13:00
 - **文件**：wiki/.meta/file-snapshot.json
 - **文件**：wiki/knowledge/zh/_index.yaml

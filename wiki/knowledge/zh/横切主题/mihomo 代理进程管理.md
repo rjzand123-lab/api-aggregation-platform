@@ -19,9 +19,7 @@ mihomo 由 Go 进程自己托管（保活 + 配置生成 + 启停），不再依
 
 ## 一、为什么改为内置
 
-`mihomo.go` 文件头（L3-16）说明：原方案依赖 www 用户的 crontab 每分钟跑 `keepalive.sh`（已删除），
-而那个脚本里生成配置要调 PHP（`gen-config.php` → `bootstrap.php` → PDO 读 settings）。
-Go 重写后整条链路不再需要 PHP 与 cron：
+`mihomo.go` 文件头（L3-16）说明：Go 实现后整条链路不再需要 PHP 与 cron：
 
 | 职责 | 实现 |
 |------|------|

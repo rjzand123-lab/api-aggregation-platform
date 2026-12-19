@@ -26,7 +26,7 @@ Kiro 走 **AWS SSO OIDC（Builder ID）设备码登录**（RFC 8628 变体），
 - 登录三步：`POST /client/register`（每次新建公共客户端）→ `POST /device_authorization` → 管理员浏览器授权 → 前端**轮询** `POST /token` 换 accessToken（`kiro_device.go`）。
 - 发起与轮询是两个独立请求，clientId/clientSecret 不共享内存，暂存 `settings` 表 `kiro_dev_<sha1(device_code)>`，10 分钟 TTL。
 - 请求体映射：OpenAI messages → Kiro `conversationState` 的 history + currentMessage；user/assistant 必须交替、连续同角色合并；system 合并进首条 user；tools 为空时注入 `no_tool_available` 占位工具（`kiro_messages.go`）。
-- 上游响应是 AWS Event Stream **二进制帧**，与文本 SSE 完全不同；旧的 `kiro_eventstream.go` / `kiro_stream.go` 因带越界 bug 且从未接线已删除，**不要按旧文件名复活**。
+- 上游响应是 AWS Event Stream **二进制帧**，与文本 SSE 完全不同。
 
 ## 鉴权 / 凭据
 
@@ -46,4 +46,4 @@ Kiro 走 **AWS SSO OIDC（Builder ID）设备码登录**（RFC 8628 变体），
 ## 复核记录
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
-- 2026-12-12：核对 `internal/app/kiro_upstream.go`（`KiroCred` L24、`kiroRegionValid` L92）、`internal/app/kiro_device*.go`（设备码三步登录、暂存 settings 10 分钟 TTL）、`internal/app/selector.go`（L70 响应侧不支持跳过 kiro）、`internal/app/response_proto.go`（`ResponseSideUnsupportedMessage` L57 / 501 `channel_protocol_unsupported`；`kiro_eventstream.go` 已删除、`kiro_stream*.go` 不存在）。结论与代码一致，未改动。
+- 2026-12-12：核对 `internal/app/kiro_upstream.go`（`KiroCred` L24、`kiroRegionValid` L92）、`internal/app/kiro_device*.go`（设备码三步登录、暂存 settings 10 分钟 TTL）、`internal/app/selector.go`（L70 响应侧不支持跳过 kiro）、`internal/app/response_proto.go`（`ResponseSideUnsupportedMessage` L57 / 501 `channel_protocol_unsupported`）。结论与代码一致，未改动。
