@@ -23,15 +23,16 @@ var doubaoClientParams = map[string]string{
 	"aid":                    "497858",
 	"real_aid":               "497858",
 	"version_code":           "20800",
-	"pc_version":             "2.38.18",
-	"doubao_pc_version":      "5.76.78",
-	"runtime_version":        "5.76.78",
-	"runtime":                "web",
+	"pc_version":             "3.46.7",
+	"doubao_pc_version":      "3.46.7",
 	"language":               "zh",
+	"region":                 "CN",
+	"sys_region":             "CN",
+	"tz_name":                "Asia/Shanghai",
 	"pkg_type":               "release_version",
 	"device_platform":        "web",
 	"doubao_device_platform": "web",
-	"web_platform":           "desktop",
+	"web_platform":           "browser",
 	"samantha_web":           "1",
 	"use-olympus-account":    "1",
 }
@@ -49,6 +50,7 @@ func doubaoDeviceParams(cred *DoubaoCredential) map[string]string {
 		"device_id": dev,
 		"tea_uuid":  dev,
 		"web_id":    dev,
+		"fp":        "verify_" + dev,
 	}
 }
 

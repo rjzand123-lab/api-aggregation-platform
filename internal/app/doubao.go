@@ -93,12 +93,14 @@ func DoubaoParseCredential(plain string) *DoubaoCredential {
 // msToken 未单独给出时从 cookie 串里取——它在网页请求里就是 cookie 项，
 // 只是发送位置在 URL query 而不是 Cookie 头。
 func doubaoFillDefaults(c *DoubaoCredential) *DoubaoCredential {
+	// 默认按网页身份：Cookie 来自网页登录，UA/Referer/sec-ch-ua 必须同为网页口径，
+	// 与桌面客户端身份（SamanthaDoubao / chrome://）混用会触发风控。
 	if c.UserAgent == "" {
 		c.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-			"(KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/2.31.4"
+			"(KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36"
 	}
 	if c.Referer == "" {
-		c.Referer = "chrome://doubao-chat/"
+		c.Referer = "https://www.doubao.com/chat/"
 	}
 	if c.SecChUa == "" {
 		c.SecChUa = `"Chromium";v="147", "Not.A/Brand";v="8"`
@@ -119,17 +121,19 @@ func doubaoBuildURL(cred *DoubaoCredential) string {
 // doubaoBuildQueryURL 给任意豆包端点拼同一套身份 query（对话与菜单共用）
 func doubaoBuildQueryURL(endpoint string, cred *DoubaoCredential) string {
 	q := url.Values{}
-	for k, v := range doubaoClientParams {
-		q.Set(k, v)
-	}
-	// 设备级参数按凭据现算：写死会让活动类接口按「别人的设备」隔离
-	for k, v := range doubaoDeviceParams(cred) {
-		if strings.TrimSpace(v) != "" {
+	if cred != nil && len(cred.Query) > 0 {
+		// 网页指纹是完整的一套身份：整套替换，不与桌面默认值混搭。
+		for k, v := range cred.Query {
+			if strings.TrimSpace(v) != "" {
+				q.Set(k, v)
+			}
+		}
+	} else {
+		for k, v := range doubaoClientParams {
 			q.Set(k, v)
 		}
-	}
-	if cred != nil {
-		for k, v := range cred.Query {
+		// 设备级参数按凭据现算：写死会让活动类接口按「别人的设备」隔离
+		for k, v := range doubaoDeviceParams(cred) {
 			if strings.TrimSpace(v) != "" {
 				q.Set(k, v)
 			}
@@ -142,10 +146,10 @@ func doubaoBuildQueryURL(endpoint string, cred *DoubaoCredential) string {
 	return endpoint + "?" + q.Encode()
 }
 
-// doubaoHeaders 上游请求头。身份三要素：UA 带 SamanthaDoubao 后缀、Referer 是 chrome://、
-// sec-ch-ua 原样（值含引号与逗号，不可 trim/转义）。
+// doubaoHeaders 上游请求头。身份三要素（UA / Referer / sec-ch-ua）必须同为网页口径，
+// 与凭据里的浏览器指纹整套一致；值含引号与逗号，不可 trim/转义。
 func doubaoHeaders(cred *DoubaoCredential) []HeaderKV {
-	return []HeaderKV{
+	headers := []HeaderKV{
 		{"User-Agent", cred.UserAgent},
 		{"Referer", cred.Referer},
 		{"Accept", "*/*"},
@@ -164,6 +168,10 @@ func doubaoHeaders(cred *DoubaoCredential) []HeaderKV {
 		{"Cookie", cred.Cookie},
 		{"Content-Type", "application/json"},
 	}
+	if csrf := strings.TrimSpace(doubaoCookiePairs(cred.Cookie)["passport_csrf_token"]); csrf != "" {
+		headers = append(headers, HeaderKV{"x-tt-passport-csrf-token", csrf})
+	}
+	return headers
 }
 
 // DoubaoCredentialError 凭据完整性校验（供管理端「账号行测试」用）
