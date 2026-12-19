@@ -1,9 +1,11 @@
 # Windows 专用启动器：系统 PATH 里没有 node 时，自动找到 dsh 自带或正在使用的运行环境。
 # 只负责找到 Node 并执行 dsh-session-header.mjs；不修改 PATH、不安装依赖、不联网下载其他东西。
+# -Site 传本站地址，安装脚本据此自动识别客户实际使用的 profile 与线路名。
 param(
   [string]$ScriptUrl = '',
   [string]$MjsPath = '',
-  [string]$NodePath = ''
+  [string]$NodePath = '',
+  [string]$Site = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -144,7 +146,9 @@ if (-not $working) {
 
 Write-Host "使用运行环境：$working"
 try {
-  $result = Invoke-Node -Exe $working -Arguments @($mjs) -TimeoutMs 120000
+  $nodeArgs = @($mjs)
+  if ($Site) { $nodeArgs += @('--site', $Site) }
+  $result = Invoke-Node -Exe $working -Arguments $nodeArgs -TimeoutMs 120000
 } catch {
   Write-Host "安装没有完成：$($_.Exception.Message)"
   exit 1

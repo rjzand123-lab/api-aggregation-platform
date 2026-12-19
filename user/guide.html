@@ -116,14 +116,14 @@ claude</pre></div>
 X-Session-Id: my-chat-0001</pre></div>
         <p class="g-note"><b>支持自定义请求头的客户端</b>（常见于「自定义 Header / 模型设置」）直接加这一行即可，<b>不用安装或执行任何东西</b>。注意不要每次请求都生成新编号，否则就失去了“认出同一段对话”的作用。</p>
         <p class="g-note"><b>不愿意配置也可以</b>：到「密钥管理 → 设置」打开<b>「接受随机分配账号」</b>，该密钥会继续按原有兜底方式调度，一般也能正常使用，只是不保证同一段对话始终固定在同一账号。</p>
-        <p class="g-note"><b>dsh（DeepSeek Harness）用户</b>：它默认不发这个头。下面的安装方式适配 <b>Windows、macOS 和 Linux</b>，不需要管理员权限，也不需要你先会安装或配置 Node。Windows 启动器会自动寻找 dsh 正在使用的运行环境；即使输入 <code>node</code> 提示“无法识别”，也可以直接试。重复执行不会重复写入，装完<b>重启 dsh</b> 生效。</p>
+        <p class="g-note"><b>dsh（DeepSeek Harness）用户</b>：它默认不发这个头。下面的安装方式适配 <b>Windows、macOS 和 Linux</b>，不需要管理员权限，也不需要你先会安装或配置 Node。Windows 启动器会自动寻找 dsh 正在使用的运行环境；即使输入 <code>node</code> 提示“无法识别”，也可以直接试。脚本会<b>自动找到 baseURL 指向本站的那个配置和线路名</b>，不用管你给它起的是 <code>aiapi</code> 还是别的名字；重复执行不会重复写入，装完<b>重启 dsh</b> 生效，屏幕最后一行会直接告诉你有没有生效。</p>
         <p class="g-note"><b>Windows（PowerShell）</b>：把下面两行一起复制进去并回车。第二行只对这一次安装临时允许运行本地脚本，<b>不会修改系统的 PowerShell 设置</b>。</p>
         <div class="gcode"><pre>Invoke-WebRequest -Uri "<span class="api-root"></span>/static/tools/dsh-session-header.ps1" -OutFile "$env:TEMP\dsh-session-header.ps1"
-&amp; "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\dsh-session-header.ps1" -ScriptUrl "<span class="api-root"></span>/static/tools/dsh-session-header.mjs"</pre></div>
+&amp; "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\dsh-session-header.ps1" -ScriptUrl "<span class="api-root"></span>/static/tools/dsh-session-header.mjs" -Site "<span class="api-root"></span>"</pre></div>
         <p class="g-note">如果最后仍提示没有找到运行环境，把 dsh 主程序或 <code>node.exe</code> 的完整路径加到第二行末尾，例如 <code>-NodePath "C:\Users\你的用户名\AppData\Local\Programs\dsh\dsh.exe"</code>。路径按你电脑上的实际位置填写。</p>
         <p class="g-note"><b>macOS / Linux（终端）</b>：</p>
-        <div class="gcode"><pre>curl -fsSL <span class="api-root"></span>/static/tools/dsh-session-header.mjs -o /tmp/dsh-session-header.mjs &amp;&amp; node /tmp/dsh-session-header.mjs</pre></div>
-        <p class="g-note">命令行版通常使用 <code>web</code>，桌面版如果只有 <code>desktop</code> 配置目录会自动选择。如果你的 dsh 使用其他 profile：安装时用 <code>DSH_PROFILE=名字</code> 指定要写入的配置，启动 dsh 时也要用 <code>dsh --profile 名字</code>，两边名字必须一致，否则插件不会加载。dsh 主目录不是默认位置时，安装时另用 <code>DSH_HOME=你的.dsh目录</code> 指定。Windows PowerShell 设置环境变量写作 <code>$env:DSH_PROFILE="名字"</code>；macOS / Linux 写作 <code>DSH_PROFILE=名字 node 脚本路径</code>。</p>
+        <div class="gcode"><pre>curl -fsSL <span class="api-root"></span>/static/tools/dsh-session-header.mjs -o /tmp/dsh-session-header.mjs &amp;&amp; node /tmp/dsh-session-header.mjs --site "<span class="api-root"></span>"</pre></div>
+        <p class="g-note">脚本会扫描 dsh 的所有 profile，找到 baseURL 指向本站的那个，并自动用它的线路名；如果没找到，会明确提示「没有找到指向本站的线路」并按默认线路名安装。也可以用 <code>--profile 名字</code> 强制指定要写入的配置；启动 dsh 时要用 <code>dsh --profile 名字</code>，两边名字必须一致。dsh 主目录不是默认位置时，用 <code>DSH_HOME=你的.dsh目录</code> 指定。</p>
         <p class="g-note"><b>不信任一键脚本？</b>这很合理。插件本体不联网、不装依赖，只做「新建一个插件文件 + 改一行 dsh 配置」两件事；Windows 启动器只从本站下载安装脚本，不会下载其他软件。你可以先下载源码、自己读过再执行。</p>
         <p class="g-note"><b>Windows（PowerShell）</b>：先下载启动器和安装脚本，用记事本审阅；确认后再执行最后一行。它使用已经下载的脚本，不会在执行时重新下载。</p>
         <div class="gcode"><pre><span class="g-k"># 1) 只下载，不执行</span>
@@ -167,7 +167,7 @@ export function apply(ctx) {
     - id: aiapi-session-header
       name: "file:///绝对路径/index.mjs"</pre></div>
         <p class="g-note">注意：<code>name</code> 必须写成 <b>file URL 形式的绝对路径</b>，dsh 不会展开 <code>~</code>。例如 Linux 为 <code>file:///home/你的用户名/.dsh/plugins/aiapi-session-header/index.mjs</code>，root 用户通常是 <code>file:///root/.dsh/...</code>；macOS 为 <code>file:///Users/你的用户名/.dsh/...</code>；Windows 为 <code>file:///C:/Users/你的用户名/.dsh/plugins/aiapi-session-header/index.mjs</code>（<b>正斜杠 /</b>，不要用反斜杠）。不确定就用上面的安装命令自动生成，不用手写。保存后重启 dsh 生效。</p>
-        <p class="g-note">插件只给本站线路加这个头，不发正文、不改模型参数。默认识别 provider 名 <code>aiapi</code>；如果你在 dsh 里给本站起了别的名字，把插件源码里的 <code>request?.provider !== 'aiapi'</code> 改成同一个名字即可。想撤销就删掉对应 <code>.dsh</code> 主目录下的 <code>plugins/aiapi-session-header</code> 目录和 profile 配置里那条 <code>aiapi-session-header</code>，再重启 dsh。profile 名不是 <code>web</code> 时，路径里的 <code>web</code> 换成实际名字。</p>
+        <p class="g-note">插件只给本站线路加这个头，不发正文、不改模型参数。手动方式默认按 provider 名 <code>aiapi</code> 匹配；如果你在 dsh 里给本站起了别的名字，把插件源码里的 <code>request?.provider !== 'aiapi'</code> 改成同一个名字即可（用上面的安装命令则不用改，脚本会自动识别）。想撤销就删掉对应 <code>.dsh</code> 主目录下的 <code>plugins/aiapi-session-header</code> 目录和 profile 配置里那条 <code>aiapi-session-header</code>，再重启 dsh。profile 名不是 <code>web</code> 时，路径里的 <code>web</code> 换成实际名字。</p>
         <p class="g-note"><b>用 dsh 但暂时不想配置的用户</b>：在部分对会话稳定性有要求的线路上，请求没带会话编号时可能会被直接拒绝，并提示 <code>session_id_required</code>。这不是密钥失效，也不是模型不可用；按提示装上插件，或到「密钥管理 → 设置」打开<b>「接受随机分配账号」</b>即可继续使用。后者走原有兜底调度，一般不影响正常问答，但不保证同一对话始终固定账号。</p>
       </div>
 

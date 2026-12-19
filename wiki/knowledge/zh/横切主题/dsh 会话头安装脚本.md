@@ -27,7 +27,7 @@ dsh 默认不发，只能退回内容指纹，长对话里指纹会变，表现�
 ## 跨平台与路径（2026-12-10 更新）
 
 - 安装脚本只用 Node 内置模块，Windows PowerShell 用 `Invoke-WebRequest` 下载，macOS / Linux 用 `curl`；不需要 bash、管理员权限或执行 PowerShell 脚本。
-- `DSH_HOME` 会 `path.resolve` 成绝对路径；profile 由 `DSH_PROFILE` 选择；未指定时，web 不存在而 desktop 存在则自动用 desktop，否则默认 web。
+- `DSH_HOME` 会 `path.resolve` 成绝对路径；安装脚本用 `--site` 传入本站地址后，会扫描所有 profile 的 `cordis.patch.yml`/`cordis.yml`，按 `providers.*.baseURL` 的 host 匹配出实际使用的 profile 与 provider 名；找不到匹配时退回 `--profile`/`DSH_PROFILE`/默认 profile，并明确提示「没有找到指向本站的线路」。生成插件按 `request.baseURL` 的 host 匹配本站，不再写死 provider 名；无 `--site` 时退回按 `aiapi` 匹配。
 - 写入 YAML 的插件名统一为 `file://` URL：POSIX 为 `file:///home/...`，Windows 为 `file:///C:/Users/...`，UNC 为 `file://server/share/...`。
   不能直接写 `C:/...`：ESM 可能把 `C:` 当成 URL scheme。反斜杠也不能直接进 YAML 双引号字符串。
 - `portableConfigPath` 显式识别 Windows 盘符与 UNC，不依赖运行平台，因此可在 Linux 上测试 Windows 输入。
@@ -42,7 +42,7 @@ dsh 默认不发，只能退回内容指纹，长对话里指纹会变，表现�
 - 幂等：配置里已有 `aiapi-session-header` 就跳过写入，只更新插件文件
 - 只动两处：`$DSH_HOME/plugins/aiapi-session-header/`（新建）与 profile 的 `cordis.patch.yml`（追加一条 `insert`）
 - 必须用 `insert` 形式：patch 文件里裸写 `- id:` 只会被当作「覆盖已有插件」，新插件会被静默忽略
-- 插件只对 `provider === 'aiapi'` 生效，不发正文、不改模型参数；编号做白名单字符校验
+- 插件只对本站线路生效（传了 `--site` 时按 `request.baseURL` 的 host 判断，否则按 provider 名 `aiapi`），不发正文、不改模型参数；编号做白名单字符校验
 - 不联网、不装依赖；找不到 profile 目录时报错退出，不写半截配置
 
 ## 撤销
@@ -54,3 +54,8 @@ dsh 默认不发，只能退回内容指纹，长对话里指纹会变，表现�
 - 2026-12-12：核对 `static/tools/dsh-session-header.mjs`、`dsh-session-header.ps1` 两个源文件。`DSH_HOME`/`DSH_PROFILE`/`portableConfigPath`/`aiapi-session-header`/`cordis.patch.yml`、`insert` 形式、只动两处、幂等等断言均与代码一致；脚本确实用 Node 内置模块、Windows 走 ps1 启动器。结论与代码一致，未改动。
 
 - 2026-12-15：`user/guide.html` 自 2026-12-12 以来只有 `sidebar-data.js` 的 `?v=` 随侧栏内容哈希刷新，指南页里引用安装脚本的说明与命令示例未变；`static/tools/` 下两个脚本本身零改动。本卡结论不变。
+
+- 2026-12-19：安装脚本增加 `--site` 自动识别（按 `baseURL` 匹配 profile 与 provider），Windows 启动器增加 `-Site` 透传；指南里的安装命令补上 `-Site` / `--site`，并说明找不到本站线路时的提示。已用临时 DSH_HOME 验证匹配、回退、幂等与插件只给本站 host 加头。
+
+
+> **2026-12-19 已复核（碎片合并）**：本轮把 187 个 `_partN` 碎片合回原文件或按职责改名，本卡引用的源文件随之合并；结论未变，行号与文件名已按当前代码复核。
