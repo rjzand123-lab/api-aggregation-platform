@@ -10,18 +10,8 @@
 const AdminUserBillingUtil = (() => {
   const money = (n, d = 4) => (+n || 0).toFixed(d);
 
-  /**
-   * 充值余额 = 总余额 − 赠送余额（clamp ≥0）
-   *
-   * 为什么必须 clamp：赠送理论上不会超过总额，但历史数据/并发结算可能短暂
-   * 出现 granted > balance。直接相减会显示「充值 ¥-0.0001」，管理员看到负数
-   * 只会来问「余额怎么是负的」。后端 BillingWallet 同样有 clamp，这里对齐口径。
-   *
-   * @param u 用户行（需 balance / granted_balance）
-   */
-  function topupOf(u) {
-    return Math.max(0, (+u.balance || 0) - (+u.granted_balance || 0));
-  }
+  /** 充值余额：后端分列字段（可为负） */
+  function topupOf(u) { return +u.topped_up_balance || 0; }
   const typeName = { recharge: '充值', grant: '赠送', consume: '消费', redeem: '卡密兑换', adjust: '调整', convert: '额度转换' };
 
   /**

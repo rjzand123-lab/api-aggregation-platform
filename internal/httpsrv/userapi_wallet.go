@@ -128,10 +128,11 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 		s.throttleClear("redeem", clientIP(r))
 		// 重新取余额
 		u2, _ := s.App.UserByID(uid)
+		granted := moneyOf(u2["granted_balance"])
 		apiOK(w, map[string]any{
-			"amount":  res.Amount,
-			"balance": floatOfAny(u2["balance"]),
-			"granted": floatOfAny(u2["granted_balance"]),
+			"amount":    res.Amount,
+			"granted":   granted,
+			"topped_up": moneyOf(u2["balance"]) - granted,
 		})
 
 	case "wallet_day":

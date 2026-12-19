@@ -9,19 +9,12 @@
 'use strict';
 
 const AdminUserBillingAdjust = (() => {
-  const { money, expireDaysOf } = AdminUserBillingUtil;
+  const { money, expireDaysOf, topupOf } = AdminUserBillingUtil;
 
-  /**
-   * 调整余额：充值 / 赠送 / 扣减
-   *
-   * @param {object} u     用户行（需 id / username / balance / granted_balance）
-   * @param {string} [preset] 预选操作（recharge / grant / reduce）
-   * @param {object} ctx   用户页注入的上下文 { apiErr, reload }
-   *
-   * 为什么要 preset（2026-11-24）：扣减原先只是下拉框第三项，用户反馈
-   * 「找不到扣减入口」。现在用户弹窗里拆出独立按钮，点击后直接把下拉
-   * 预选到目标操作，但仍保留切换能力——一个弹窗覆盖三种操作，不重复实现。
-   */
+  /** 调整余额：充值 / 赠送 / 扣减，一个弹窗三种操作。
+   *  @param {object} u 用户行（含 balance / granted_balance）
+   *  @param {string} [preset] 预选操作（recharge / grant / reduce）
+   *  @param {object} ctx 用户页注入的上下文 { apiErr, reload } */
   function openAdjust(u, preset, ctx) {
     const action = ['recharge', 'grant', 'reduce'].includes(preset) ? preset : 'recharge';
     // 扣减时把「赠送优先」的后果说清楚：管理员最容易在这里误判
@@ -36,7 +29,7 @@ const AdminUserBillingAdjust = (() => {
       <div class="modal">
         <button class="modal-close" data-close>×</button>
         <h3>${action === 'reduce' ? '扣减余额' : '调整余额'} · ${App.esc(u.username)}</h3>
-        <p class="modal-sub">当前余额 ¥${money(u.balance)}（其中赠送 ¥${money(u.granted_balance)}）</p>
+        <p class="modal-sub">赠送余额 ¥${money(u.granted_balance)} / 充值余额 ¥${money(topupOf(u))}</p>
         ${reduceNote}
         <form id="adj-form">
           <div class="ff">
@@ -109,7 +102,8 @@ const AdminUserBillingAdjust = (() => {
         // 提示语用中文动作名：原先直接拼 f.action.value，会显示成
         // 「已调整，reduce 1.0000 元」这种半英半中的句子。
         const actTxt = { recharge: '已充值', grant: '已赠送', reduce: '已扣减' }[f.action.value] || '已调整';
-        App.flash(actTxt + ' ' + money(Math.abs(+r.changed || 0)) + ' 元，现余额 ¥' + money(r.balance));
+        App.flash(actTxt + ' ' + money(Math.abs(+r.changed || 0)) + ' 元，赠送余额 ¥' + money(r.granted_balance)
+          + ' / 充值余额 ¥' + money(r.topped_up_balance));
         ctx.reload();
       } catch (e) { ctx.apiErr(e); }
     });

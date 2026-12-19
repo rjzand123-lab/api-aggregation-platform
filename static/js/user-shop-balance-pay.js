@@ -35,18 +35,15 @@ window.ShopBalancePay = (() => {
    */
   function setWallet(w) {
     const v = w && typeof w.topped_up !== 'undefined' ? +w.topped_up : 0;
-    topup = v > 0 ? v : 0;
+    topup = v;
   }
 
   /** 当前充值余额（元） */
   function topupYuan() { return topup; }
 
-  /**
-   * 支付方式弹窗里的「用充值余额支付」选项
-   *
-   * @param {number} amountFen 这一单要付多少（分）
-   * @returns {object|null} null = 这一单不该出现余额选项
-   */
+  /** 支付方式弹窗里的「用充值余额支付」选项
+   *  @param {number} amountFen 这一单要付多少（分）
+   *  @returns {object|null} null = 这一单不该出现余额选项 */
   function methodOption(amountFen) {
     const fen = Math.round(+amountFen || 0);
     if (fen <= 0) return null; // 没有金额就没有「够不够」可言（如续付订单）
@@ -65,12 +62,8 @@ window.ShopBalancePay = (() => {
   }
 
   /**
-   * 生成幂等键
-   *
-   * 为什么必须是随机串而不是「商品 id + 时间」：重复提交的裁决靠唯一索引，
-   * 而唯一索引需要两次提交算出**同一个**值。所以键要在「用户点下这一次」
-   * 时生成一次，然后在整个重试过程中复用——本函数每次调用都生成新值，
-   * 调用方必须只调一次并把结果带到底。
+   * 生成幂等键：重复提交靠唯一索引裁决，两次提交必须算出同一个值。
+   * 本函数每调一次都生成新值，调用方只能调一次并把结果带到底。
    */
   function newIdem() {
     const bytes = new Uint8Array(12);
@@ -84,14 +77,11 @@ window.ShopBalancePay = (() => {
     return 'b' + s; // 前缀固定字母：服务端只接受字母数字与 - _
   }
 
-  /**
-   * 发起一次余额购买
-   *
-   * @param {object}   p      { productId } 或 { tier, tokens, amount, version }
-   * @param {string}   name   商品名（成功提示用）
-   * @param {Function} onDone 成功后的刷新回调（页面重新拉余额与商品）
-   * @returns {Promise<boolean>} 是否买成功
-   */
+  /** 发起一次余额购买
+   *  @param {object} p { productId } 或 { tier, tokens, amount, version }
+   *  @param {string} name 商品名（成功提示用）
+   *  @param {Function} onDone 成功后的刷新回调
+   *  @returns {Promise<boolean>} 是否买成功 */
   async function pay(p, name, onDone) {
     const body = { idem: newIdem() };
     if (p && p.productId) {
@@ -111,8 +101,8 @@ window.ShopBalancePay = (() => {
       });
       // 扣款成功后才更新本地余额：失败时不能把数字改小，否则用户会以为
       // 「钱扣了但没买成」，而实际一分没动。
-      if (d && typeof d.balance !== 'undefined') {
-        setWallet({ topped_up: d.topup_balance, balance: d.balance });
+      if (d && typeof d.topup_balance !== 'undefined') {
+        setWallet({ topped_up: d.topup_balance });
       }
       App.flash((name ? name + ' 已到账' : '购买成功') + '，额度已生效');
       if (typeof onDone === 'function') onDone();

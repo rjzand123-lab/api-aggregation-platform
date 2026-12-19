@@ -1,18 +1,7 @@
-// 资金审计账本写入（balance_audit_logs）。
-//
-// 表结构见 auditschema.go。本文件只负责「怎么记」，不负责「什么时候记」——
-// 调用点在各资金入口（签到 / 卡密兑换 / 管理员调整 / 额度互转）。
-//
-// 为什么模型调用消费不记在这里：
-//   消费是高频事件（一次对话几十上百条），记进来就退化成第二个 balance_logs，
-//   又把关键入账淹没了。消费明细在 balance_logs 里查，账本只回答
-//   「他的钱是怎么进来的、怎么被拿走的（人为动作）」。
-//
-// 快照口径（重要）：
-//   before 由调用方在变动**之前**读（读不到就传零值，本表不做推断）；
-//   after 由本函数在变动**之后**读，保证记的是库里真实值，而不是
-//   「before + amount」这种算出来的数——clamp、到期清零、FIFO 扣减都会
-//   让实际结果偏离简单相加，算出来的快照会骗人。
+// 资金审计账本写入（balance_audit_logs）：只记资金事件，不含模型调用消费。
+// before 由调用方在变动前读，after 由本函数在变动后读——不用 before+amount 推算，
+// 因为 clamp、到期清零、FIFO 扣减都会让实际值与简单相加不一致。
+// 表结构见 auditschema.go，调用点在各资金入口。
 
 package app
 
@@ -24,7 +13,7 @@ import (
 type BalanceSnapshot struct {
 	Balance float64 // 总余额
 	Granted float64 // 其中赠送
-	Topup   float64 // 其中充值（= Balance - Granted，clamp ≥0）
+	Topup   float64 // 其中充值（= Balance - Granted，可为负）
 }
 
 // SnapshotOf 读某用户的余额快照（三项一次取齐，避免多次查询期间被并发改动）
@@ -45,9 +34,6 @@ func (a *App) SnapshotOf(userID int) BalanceSnapshot {
 	if granted < 0 {
 		granted = 0
 	}
-	if granted > balance {
-		granted = balance
-	}
 	return BalanceSnapshot{
 		Balance: balance,
 		Granted: granted,
@@ -57,16 +43,16 @@ func (a *App) SnapshotOf(userID int) BalanceSnapshot {
 
 // AuditEvent 一条待写入的审计事件
 type AuditEvent struct {
-	UserID  int
-	Type    string // AuditTypeCheckin / Redeem / Adjust / Convert / GrantExp
-	Amount  float64
-	Before  BalanceSnapshot
-	After   BalanceSnapshot
+	UserID   int
+	Type     string // AuditTypeCheckin / Redeem / Adjust / Convert / GrantExp
+	Amount   float64
+	Before   BalanceSnapshot
+	After    BalanceSnapshot
 	ExpireAt string // 本次入账赠送的到期时间，无则空
-	Remark  string
+	Remark   string
 	Operator string
-	RefType string
-	RefID   string
+	RefType  string
+	RefID    string
 	// BalanceLogID 对应 balance_logs.id（可选）
 	BalanceLogID int64
 	// CreatedAt 事件发生时间（"YYYY-MM-DD HH:MM:SS"）。

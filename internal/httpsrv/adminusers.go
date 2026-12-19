@@ -80,9 +80,9 @@ func (s *Server) adminUsersUsers(w http.ResponseWriter, r *http.Request) {
 			// 反代渠道创建权限（管理员逐用户开通，见 app.UserCanCreateRelaySource）
 			"relay_enabled": appInt(row, "relay_enabled"),
 			// 已授权的渠道白名单（逗号分隔协议 id）；前端据此回显多选框
-			"relay_protocols": strOf(row, "relay_protocols"),
-			"balance":         floatOfAny(row["balance"]),
-			"granted_balance": floatOfAny(row["granted_balance"]),
+			"relay_protocols":   strOf(row, "relay_protocols"),
+			"granted_balance":   moneyOf(row["granted_balance"]),
+			"topped_up_balance": moneyOf(row["balance"]) - moneyOf(row["granted_balance"]),
 			// 赠送余额过期时间：用户页合并财务后，这一列直接显示在列表里
 			// （原来是财务页独有的字段，合并后两个页面共用同一份 users 数据）
 			"granted_expire_at": nullableStrValue(row, "granted_expire_at"),

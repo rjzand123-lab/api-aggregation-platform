@@ -259,3 +259,5 @@ API 源页本身与反代渠道的合并逻辑未变。
 > 2026-12-16 复核：`yqapi/sources.html:123` 新增 `admin-relay-expiring.js` 脚本标签（置于 `admin-relay-accounts-render.js` 之后），页内其余脚本顺序不变、相关静态资源版本号同步刷新。
 
 
+
+> **2026-12-19 复核（签到惩罚）**：本轮新增 `checkin_penalty_events` 表（`migrate_checkinpenalty.go`）、签到惩罚应用层与 `checkin_penalties` / `checkin_penalty_lift` 管理端路由，侧边栏新增「签到惩罚」入口；原卡结论未受影响，详见 [[签到防护]]。

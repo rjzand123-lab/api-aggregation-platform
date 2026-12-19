@@ -21,13 +21,8 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 			apiErr(w, "请求体必须是合法的 JSON", 400)
 			return
 		}
-		// 兼容两种字段名：前端弹窗（admin-user-billing.js）传 uid，
-		// 其它调用方/旧接口传 user_id。
-		//
-		// 历史缺陷（2026-11-23 修复）：这里原先只读 user_id，前端却只发 uid，
-		// 于是 uid 恒为 0 → 直接落进「参数错误」分支 → 后台「调整余额」
-		// 弹窗任何操作都失败，且 balance_logs 里查不到任何 balance_adjust 记录
-		// （因为在写库之前就被拒绝了）。表现为「点确认就提示参数错误」。
+		// 兼容两种字段名：前端弹窗传 uid，其它调用方/旧接口传 user_id。
+		// （只读 user_id 时前端只发 uid，uid 恒为 0，调账一律「参数错误」。）
 		uid := appInt(body, "user_id")
 		if uid <= 0 {
 			uid = appInt(body, "uid")
@@ -37,7 +32,7 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 			return
 		}
 
-		amount := floatOfAny(body["amount"])
+		amount := moneyOf(body["amount"])
 		if amount == 0 {
 			apiErr(w, "参数错误：金额不能为 0", 400)
 			return
@@ -95,11 +90,12 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 			apiErr(w, "调整余额失败", 500)
 			return
 		}
-		after := s.App.UserBalance(uid)
+		wal := s.App.BillingWallet(uid)
 		apiOK(w, map[string]any{
-			"balance": after,
-			"changed": after - before,
-			"action":  action,
+			"granted_balance":   wal.Granted,
+			"topped_up_balance": wal.ToppedUp,
+			"changed":           wal.Balance - before,
+			"action":            action,
 		})
 
 	case "balance_logs":
@@ -131,9 +127,9 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 				"username":          strOf(row, "username"),
 				"client_key_id":     app.IntPtrOf(row, "client_key_id"),
 				"type":              strOf(row, "type"),
-				"amount":            floatOfAny(row["amount"]),
-				"balance_after":     floatOfAny(row["balance_after"]),
-				"grant_part":        floatOfAny(row["grant_part"]),
+				"amount":            moneyOf(row["amount"]),
+				"balance_after":     moneyOf(row["balance_after"]),
+				"grant_part":        moneyOf(row["grant_part"]),
 				"model":             strOf(row, "model"),
 				"source_id":         app.IntPtrOf(row, "source_id"),
 				"prompt_tokens":     appInt(row, "prompt_tokens"),
@@ -194,5 +190,3 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 		apiOK(w, map[string]any{"quota_limit": limit})
 	}
 }
-
-// ---------------------------------------------------------------- 费率

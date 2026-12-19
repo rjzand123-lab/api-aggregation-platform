@@ -195,3 +195,5 @@ FRP 链路解析来源 IP 时，除了本机/内网和已配置的 CDN 网段，
 > **2026-12-19 复核**：本轮修复概览接口余额字段的负号丢失（`internal/httpsrv/userapi_profile.go` 中 `balance`、`granted_balance` 由 `floatOfAny` 改为 `moneyOf`），只影响金额解析，未改变本卡结论。
 
 > **2026-12-19 复核（签到防护）**：本轮在 `internal/httpsrv/server.go` 增加 `checkinGuard` 字段、在 `userapi_wallet.go` 的签到分支接入一次性票据/签名校验、前端签到脚本改为取票并签名。原卡结论与行号未受影响，详见 [[签到防护]]。
+
+> **2026-12-19 复核（余额分列）**：本轮余额展示改为「赠送余额 / 充值余额」两项、去掉合计；充值余额 = 总额 − 赠送，可为负（负值即欠款），不再夹成 0。后端用户列表与调账接口新增 topped_up_balance，/v1/user/balance 不再返回 total_balance。

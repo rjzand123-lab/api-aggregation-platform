@@ -28,10 +28,9 @@ const AdminUserBillingAudit = (() => {
     grant_expire: '赠送到期',
   };
 
-  /** 金额三元组渲染：总额 / 其中赠送 / 其中充值 */
-  function triple(total, granted, topup) {
-    return `<b>${money(total)}</b>`
-      + `<div class="muted" style="font-size:var(--fs-1, 11px);">赠 ${money(granted)} / 充 ${money(topup)}</div>`;
+  /** 金额两元组渲染：赠送 / 充值（不再显示合计） */
+  function pair(granted, topup) {
+    return `<div>赠 ${money(granted)} / 充 ${money(topup)}</div>`;
   }
 
   /** 变动额：正数加号，负数标灰 */
@@ -41,12 +40,9 @@ const AdminUserBillingAudit = (() => {
     return `<span class="${v < 0 ? 'muted' : ''}">${v > 0 ? '+' : ''}${money(v)}</span>`;
   }
 
-  /**
-   * 打开资金账本
-   *
-   * @param {object} u   用户行（需 id / username）
-   * @param {object} ctx 用户页注入的上下文 { apiErr }
-   */
+  /** 打开资金账本
+   *  @param {object} u 用户行（需 id / username）
+   *  @param {object} ctx 用户页注入的上下文 { apiErr } */
   async function openAudit(u, ctx) {
     let d;
     try {
@@ -59,8 +55,8 @@ const AdminUserBillingAudit = (() => {
         <td class="muted" style="font-size:var(--fs-1, 11px);">${App.esc(l.created_at)}</td>
         <td>${App.esc(auditTypeName[l.type] || l.type)}</td>
         <td>${delta(l.amount)}</td>
-        <td>${triple(l.balance_before, l.granted_before, l.topup_before)}</td>
-        <td>${triple(l.balance_after, l.granted_after, l.topup_after)}</td>
+        <td>${pair(l.granted_before, l.topup_before)}</td>
+        <td>${pair(l.granted_after, l.topup_after)}</td>
         <td class="muted" style="font-size:var(--fs-1, 11px);">${App.esc(l.expire_at || '—')}</td>
         <td class="muted">${App.esc(l.remark || '')}</td>
         <td class="muted" style="font-size:var(--fs-1, 11px);">${App.esc(l.operator || '')}</td>
@@ -78,8 +74,8 @@ const AdminUserBillingAudit = (() => {
           <table>
             <thead><tr>
               <th>时间</th><th>事件</th><th>变动</th>
-              <th>变动前<br><span class="muted" style="font-weight:400;font-size:var(--fs-1, 11px);">总额（赠/充）</span></th>
-              <th>变动后<br><span class="muted" style="font-weight:400;font-size:var(--fs-1, 11px);">总额（赠/充）</span></th>
+              <th>变动前<br><span class="muted" style="font-weight:400;font-size:var(--fs-1, 11px);">赠送/充值</span></th>
+              <th>变动后<br><span class="muted" style="font-weight:400;font-size:var(--fs-1, 11px);">赠送/充值</span></th>
               <th>赠送到期</th><th>说明</th><th>操作者</th>
             </tr></thead>
             <tbody>${rows || '<tr><td colspan="8" class="empty">还没有资金事件记录</td></tr>'}</tbody>

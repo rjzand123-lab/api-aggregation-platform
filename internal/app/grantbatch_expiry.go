@@ -1,13 +1,6 @@
 // 赠送到期的扣减原语与「无批次历史数据」的结算入口（2026-12-07）。
-//
-// 从 grantbatch_part3.go 拆出：那边加完「到期真扣余额」的说明后 223 行，
-// 超过 200 行目标线。拆分依据是职责——
-//
-//	grantbatch_part3.go   批次口径：哪些批次过期了、清零、汇总金额
-//	本文件                扣减口径：金额怎么落到 users 两列上、流水怎么写
-//
-// 后者是两条入口（批次口径 / 历史单字段口径）共用的**唯一**实现，
-// 这样「到期怎么扣钱」只有一份代码，不会两条路径各写一遍再漂移。
+// 批次口径（哪些过期、汇总金额）在别处；本文件只管金额怎么落到 users 两列
+// 与流水怎么写——两条入口共用这一份实现，不会各写一遍再漂移。
 package app
 
 import (
@@ -17,20 +10,9 @@ import (
 	"aiapigo/internal/mydb"
 )
 
-// settleLegacyGrantedExpiry 没有批次记录的历史数据：按 users.granted_expire_at
-// 判定过期，并把赠送额从余额里真扣掉（返回实扣金额）
-//
-// ## 为什么还需要它
-//
-// 正常路径每笔赠送都有批次（GrantBatchAdd / 兑换 / 签到），但迁移失败、
-// 或早期直接 UPDATE 过余额的用户没有批次，只剩单一过期时间字段。
-// 旧实现在 balance.go 里对这类数据只做 SET granted_balance = 0，
-// 同样把赠送额变成了永久余额——与 #1 是同一个洞，只是入口不同。
-//
-// ## 幂等
-//
-// 判定与扣减都由 WHERE granted_balance > 0 把住：第一次执行把赠送清零、
-// 余额减掉；重复执行时该行不再匹配，影响行数为 0，一分不动。
+// settleLegacyGrantedExpiry 没有批次的历史数据：按 users.granted_expire_at 判过期，
+// 把赠送额从余额里真扣掉（旧实现只 SET granted_balance = 0，等于转成永久余额）。
+// 幂等由 WHERE granted_balance > 0 把住：重复执行影响 0 行。
 func (a *App) settleLegacyGrantedExpiry(userID int) float64 {
 	if userID <= 0 || a.DB == nil {
 		return 0
@@ -84,21 +66,16 @@ func (a *App) settleLegacyGrantedExpiry(userID int) float64 {
 	return burned
 }
 
-// deductGrantedExpiryInTx 事务内把到期赠送额从余额里扣掉，并写一条赠送到期流水
-//
-// guard 为 true 时追加 WHERE granted_balance > 0，作为「只执行一次」的闸门；
-// 返回实际扣到的金额（0 = 本次没有需要扣的）。
-//
-// 为什么这一处保留 GREATEST(0, …)：clamp 方向是对的——到期回收的是白给的
-// 额度，绝不能把用户自己充的钱扣成负数。与审查 #2 里被删掉的
-// GREATEST(0, balance + delta) 不是一回事：那个掩盖了「扣不到」的事实，
-// 这个只是把「最多扣到 0」这条规则写进语句。
+// deductGrantedExpiryInTx 事务内把到期赠送额从余额里扣掉，并写一条赠送到期流水。
+// guard 为 true 时追加 WHERE granted_balance > 0，作为「只执行一次」的闸门。
+// balance 一列**不夹 0**：到期回收要如实扣减，欠款账户因此更负正是想要的语义
+// （此前 GREATEST(0, balance - ?) 会把欠款抹平成 0，等于凭空送钱）。
 func deductGrantedExpiryInTx(tx *mydb.Tx, userID int, amount float64, guard bool) (float64, error) {
 	if amount <= 0 {
 		return 0, nil
 	}
 	stmt := "UPDATE users SET granted_balance = GREATEST(0, granted_balance - ?), " +
-		"balance = GREATEST(0, balance - ?) WHERE id = ?"
+		"balance = balance - ? WHERE id = ?"
 	args := []any{roundTo(amount, 6), roundTo(amount, 6), userID}
 	if guard {
 		stmt += " AND granted_balance > 0"

@@ -56,7 +56,8 @@ window.OverviewHero = (function () {
         ${loginLine(me, T)}
       </div>
       <div class="dx-hero-side">
-        ${selfUse ? '' : `<span class="dx-chip">余额 <b>${money(me.balance)}</b></span>
+        ${selfUse ? '' : `<span class="dx-chip">充值余额 <b>${money(me.topped_up_balance)}</b></span>
+        <span class="dx-chip">赠送余额 <b>${money(me.granted_balance)}</b></span>
         <span class="dx-chip">今日消费 <b>${money(me.today_spent)}</b></span>`}
       </div>
     </div>

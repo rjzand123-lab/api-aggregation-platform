@@ -1,16 +1,8 @@
-// 管理端「赠送额 ↔ 充值额 互转」路由（route=balance_convert，2026-11-27 新增）
-//
-// 从 adminbilling.go 拆出：该文件已接近 200 行硬上限，转换是独立业务单元。
-//
-// 契约（与 static/js/admin-user-billing-convert.js 一一对应）：
-//
-//	入参 {uid, direction, amount, expire_days, remark}
-//	  direction   grant_to_topup | topup_to_grant
-//	  amount      0 = 全部可转金额（前端默认填满），>0 = 部分转换
-//	  expire_days 仅 topup_to_grant 需要（>0）
-//	出参 {amount, direction, balance, granted, topped_up, grant_before, topup_before}
-//
-// 权限：管理端路由（adminRoutes 白名单 + 管理端会话），无需额外判定。
+// 管理端「赠送额 ↔ 充值额 互转」路由（route=balance_convert，2026-11-27 新增）。
+// 入参 {uid, direction, amount, expire_days, remark}：direction 为
+// grant_to_topup / topup_to_grant，amount 为 0 表示全部转换，expire_days 仅
+// topup_to_grant 需要。出参 {amount, direction, granted, topped_up, grant_before,
+// topup_before}。前端契约见 static/js/admin-user-billing-convert.js。
 package httpsrv
 
 import (
@@ -38,7 +30,7 @@ func (s *Server) adminBalanceConvert(w http.ResponseWriter, r *http.Request, ses
 	}
 
 	direction := strings.ToLower(strings.TrimSpace(strOf(body, "direction")))
-	amount := floatOfAny(body["amount"])
+	amount := moneyOf(body["amount"])
 	if amount < 0 {
 		apiErr(w, "参数错误：金额不能为负", 400)
 		return
@@ -58,7 +50,6 @@ func (s *Server) adminBalanceConvert(w http.ResponseWriter, r *http.Request, ses
 	apiOK(w, map[string]any{
 		"amount":       res.Amount,
 		"direction":    res.Direction,
-		"balance":      res.Balance,
 		"granted":      res.Granted,
 		"topped_up":    res.ToppedUp,
 		"grant_before": res.GrantBefore,

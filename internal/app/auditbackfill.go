@@ -1,30 +1,7 @@
-// 资金审计账本的历史回填（balance_audit_logs）。
-//
-// 背景：账本是 2026-11-27 新增的，之前的资金事件只存在于 balance_logs。
-// 而 balance_logs 按 balance_log_retain_days（默认 7~15 天）自动清理，
-// 不回填的话「历史上他兑换过什么」会随时间彻底消失。
-//
-// 回填范围：balance_logs 里所有**资金事件**类型：
-//
-//	checkin→checkin  redeem→redeem  adjust→adjust  grant→checkin(签到奖励)
-//
-// 刻意**不回填** consume（模型调用消费）：账本的定位就是「把消费排除掉，
-// 让资金事件不被淹没」。把几千条消费搬进来等于自毁设计目的。
-//
-// 回填时「变动前」的算法：
-//   历史流水只存了 balance_after 与 grant_part，没存变动前的三项构成。
-//   因此按「变动后 = 变动前 + 本次变动」反推：
-//     balance_before = balance_after - amount
-//     granted_before = granted_after - grant_part(带符号)
-//     granted_after 只能近似为「该条记录的 grant_part 在变动后的累计效果」，
-//     无法精确复原——历史数据没有存那一刻的赠送总额。
-//
-//   处理方式：granted_before/after 用 grant_part 直接推出（能推出的部分），
-//   topup 用 balance - granted 反算。**宁可标出「历史回填」也不编造精度**：
-//   回填记录的 remark 会带「历史回填」前缀，管理员看到就知道该行的
-//   赠送快照是近似值，不是当时精确值。
-//
-// 幂等：以 balance_log_id 唯一判定，已回填过的流水不会重复插入。
+// 资金审计账本的历史回填（balance_audit_logs）：把 balance_logs 清理期之前
+// 的资金事件（checkin/redeem/adjust/grant）补进账本，刻意不回填 consume。
+// 历史流水没存变动前构成，赠送额只能由 grant_part 反推，remark 标「历史回填」。
+// 幂等：balance_log_id 唯一。细节见知识卡「数据库结构自检与资金审计账本」。
 package app
 
 import (
@@ -84,9 +61,6 @@ func (a *App) AuditBackfillFromBalanceLogs() int {
 			amount := roundTo(floatOf(r, "amount"), 6)
 			balAfter := roundTo(floatOf(r, "balance_after"), 6)
 			balBefore := roundTo(balAfter-amount, 6)
-			if balBefore < 0 {
-				balBefore = 0 // 被 clamp 到 0 的扣费，反推会得到负数
-			}
 
 			// grant_part 是「本次涉及赠送的绝对值」，带符号还原：
 			//   入账 → 赠送增加 grant_part；扣减 → 赠送减少 grant_part
@@ -95,13 +69,7 @@ func (a *App) AuditBackfillFromBalanceLogs() int {
 				grantPart = -grantPart
 			}
 			grantAfter := roundTo(maxFloat(0, grantPart), 6)
-			if grantAfter > balAfter {
-				grantAfter = balAfter
-			}
 			grantBefore := roundTo(maxFloat(0, grantAfter-grantPart), 6)
-			if grantBefore > balBefore {
-				grantBefore = balBefore
-			}
 
 			remark := strOf(r, "remark")
 			// 卡密号从 remark（"卡密兑换 XXXXXXXX"）里解析出来存进 ref_id：
@@ -115,12 +83,12 @@ func (a *App) AuditBackfillFromBalanceLogs() int {
 				Before: BalanceSnapshot{
 					Balance: balBefore,
 					Granted: grantBefore,
-					Topup:   roundTo(maxFloat(0, balBefore-grantBefore), 6),
+					Topup:   roundTo(balBefore-grantBefore, 6),
 				},
 				After: BalanceSnapshot{
 					Balance: balAfter,
 					Granted: grantAfter,
-					Topup:   roundTo(maxFloat(0, balAfter-grantAfter), 6),
+					Topup:   roundTo(balAfter-grantAfter, 6),
 				},
 				Remark:       "历史回填（赠送快照为近似值）：" + remark,
 				Operator:     strOf(r, "operator"),

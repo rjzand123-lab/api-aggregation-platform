@@ -1,17 +1,7 @@
 // 用户端「用充值余额直接买额度包」（route = pay_balance，2026-12-08）。
-//
-// ## 为什么不复用 pay_create
-//
-// pay_create 的语义是「建一张待支付订单，然后去支付平台收银台」。余额支付
-// 没有收银台、没有待支付状态、没有平台单号——它建单即已支付。两者共用一个
-// 路由，前端就得靠「返回里有没有 pay_url」猜自己买成了没有，而猜错的后果是
-// 用户以为没买成、再点一次（虽然幂等键挡住了二次扣款，但体验是坏的）。
-//
-// ## 与 pay_create 共用的东西
-//
-// 入参形态完全一致（product_id / custom_tier / tokens / amount / custom_version），
-// 所以解析与校验都复用同一套函数（app.CustomTierValid / app.CustomQuote*），
-// 不在这里另写一遍金额公式——两套公式必然漂移。
+// 不复用 pay_create：那个语义是去收银台等支付，余额支付建单即已支付；
+// 共用一个路由会让前端靠「有没有 pay_url」猜结果，猜错就是重复下单。
+// 入参形态与 pay_create 一致，解析与金额校验复用同一套函数，不另写公式。
 package httpsrv
 
 import (
@@ -30,17 +20,10 @@ func userPayBalanceHandler(s *Server, w http.ResponseWriter, r *http.Request, _ 
 	s.payBalance(w, r, appInt(user, "id"))
 }
 
-// payBalance 用充值余额买额度包
-//
-// 请求体：
-//
-//	{ "product_id": 12, "idem": "..." }                        买预设商品
-//	{ "custom_tier": 4, "amount": 1000, "idem": "..." }        自定义包（按金额）
-//	{ "custom_tier": 4, "tokens": 50000000, "idem": "..." }    自定义包（按额度）
-//
-// idem 是前端生成的幂等键：双击 / 重试 / 浏览器重发都必须带同一个值，
-// 否则会各扣一笔钱。没有它一律拒绝——「忘了传就退化成不幂等」是资金路径上
-// 最不能接受的设计。
+// payBalance 用充值余额买额度包。请求体三种形态：买预设商品 {product_id, idem}、
+// 自定义包按金额 {custom_tier, amount, idem}、按额度 {custom_tier, tokens, idem}。
+// idem 是前端生成的幂等键（双击/重试/浏览器重发都必须同一个值），缺失一律拒绝——
+// 「忘传就退化成不幂等」是资金路径上最不能接受的设计。
 func (s *Server) payBalance(w http.ResponseWriter, r *http.Request, uid int) {
 	if r.Method != http.MethodPost {
 		apiErr(w, "仅支持 POST", 405)
@@ -109,7 +92,6 @@ func payBalanceResponse(res *app.BalancePurchaseResult) map[string]any {
 		"status":        res.Order.Status,
 		"paid":          true,
 		"pay_method":    app.PayMethodBalance,
-		"balance":       res.BalanceAfter,
 		"topup_balance": res.TopupAfter,
 		"duplicated":    res.Duplicated,
 	}

@@ -49,13 +49,8 @@
     if (window.ShopPlanVars) window.ShopPlanVars.bind();
   }
 
-  /**
-   * 渲染（TAB 条 + 当前面板）
-   *
-   * 购买点击用委托绑在容器上且只绑一次：曾写成每次 render 都
-   * addEventListener，刷新三次后点一下会弹三个窗口（容器没被替换，
-   * 旧监听器不会消失）。
-   */
+  /** 渲染（TAB 条 + 当前面板）。购买点击用委托绑在容器上且只绑一次——
+   *  曾每次 render 都绑，刷新三次后点一下会弹三个窗口。 */
   function render(bal) {
     const empty = !allItems.length;
     // 商品全空时仍保留自定义充值：预设商品是管理员配的，而「充多少钱」
@@ -114,16 +109,9 @@
     window.ShopBuy.handleClick(ev, load);
   });
 
-  /**
-   * 失败态：**必须显式替换掉「加载中…」**
-   *
-   * view 的初始内容就是那句「加载中…」（见 shop.html）。中途抛错而没人
-   * 接住时，它会永久留在页面上——用户看到转圈转到底、没有任何提示，只能
-   * 去猜是缓存挂了还是数据库挂了。把「出错了」说成人话，是排查成本的分水岭。
-   *
-   * @param {string}  msg   可读文案
-   * @param {boolean} retry 是否给重试入口（渲染失败可原地重试，省一次 F5）
-   */
+  /** 失败态：必须显式替换掉「加载中…」，否则它会永久留在页面上。
+   *  @param {string} msg 可读文案
+   *  @param {boolean} retry 是否给重试入口（省一次 F5） */
   function showError(msg, retry) {
     view.innerHTML = '<div class="shop-empty">' + msg
       + (retry ? '<br><a href="#" id="shop-retry">点此重试</a>' : '') + '</div>';
@@ -135,25 +123,9 @@
   async function load() {
     view.innerHTML = '<div class="shop-empty">加载中…</div>';
 
-    // 三段数据并发拉（2026-12-07 性能治理）。
-    //
-    // 原先 products_public → wallet → plan_pricing 是串行 await：三个 RTT
-    // 叠起来，手机网络上光排队就多出 200ms 以上，而三者**互不依赖**——
-    // 商品列表不参与余额计算，定价基准也不依赖商品数据。并发后总耗时≈最慢
-    // 的那一个，而不是三者之和。
-    //
-    // 降级语义必须逐段保留，所以用一个 catch 把各段失败收敛成「该段自己的
-    // 返回值」，而不是 Promise.all 直接整体 reject：
-    //   - 商品失败是致命的（页面上没有东西可买），由下面的 if 判空后走
-    //     「商品加载失败」文案并 return，不能落到渲染段；
-    //   - 余额失败**不影响商品展示**（余额只是辅助信息，整页因它空白是最差
-    //     的降级），失败即 null，渲染时余额条不显示；
-    //   - 定价基准失败不抛错（ShopPlanNote.preload 内部已 catch 并降级成
-    //     「换算依据加载中」），所以这里不用额外兜底。
-    //
-    // 用 .catch 把失败包成 { ok:false } 而不是让 Promise.all 短路：短路会让
-    // 另外两个已经发出的请求结果被丢掉，也就分不清「商品失败」还是「余额
-    // 失败」，失败文案会张冠李戴。
+    // 三段并发拉（2026-12-07）：三者互不依赖，并发后总耗时≈最慢的一个。
+    // 降级逐段保留——商品失败致命，余额失败只是不显示余额条，定价失败静默降级。
+    // 失败包成 { ok:false } 而不是让 Promise.all 短路，否则分不清哪段失败。
     const pick = p => p.then(v => ({ ok: true, v }), e => ({ ok: false, e }));
     // 定价基准的请求与商品/余额同时发出，但**等结果**要放在渲染前（见下方
     // await planP）：不 await 会先渲染「换算依据加载中」再跳成真实数字。
@@ -182,22 +154,16 @@
     let wallet = null;
     if (rWal.ok) {
       const w = rWal.v;
-      wallet = w && typeof w.balance !== 'undefined' ? w.balance : null;
+      wallet = w && typeof w.topped_up !== 'undefined'
+        ? { topped_up: w.topped_up, granted: w.granted } : null;
       // 余额支付要的是「充值余额」而不是总余额（赠送额不能买包），
       // 判据只在这里交一次，弹窗与下单都用它，避免两处各算一遍。
       if (window.ShopBalancePay) window.ShopBalancePay.setWallet(w || {});
     }
 
-    // 渲染段整体兜底（2026-12-06）：markFeatured / groupByTab / cardHTML /
-    // ShopPlanNote.cardHTML 全部依赖商品字段的形状（token_limit、tier_mask…），
-    // 任一字段异常都会冒到 load()，而 load() 是 IIFE 里裸调用的、没人接 →
-    // 「加载中…」永久留在页面上。
-    //
-    // 不包住整个 load：取数据那两段各自已有失败收敛（pick()），且失败文案
-    // 不同（「商品加载失败」/ 静默降级），混在一起会让用户分不清是网络还是
-    // 页面本身的问题。
-    // 渲染前等基准到达（preload 内部已 catch，失败只会降级成「加载中」文案，
-    // 不会抛到这里）。这一步与上面两个请求是并发发出的，不额外占用一个 RTT。
+    // 渲染段整体兜底（2026-12-06）：各渲染函数都依赖商品字段形状，任一异常都会
+    // 冒到裸调用的 load()，把「加载中…」永远留在页面上。不包住整个 load——
+    // 取数两段已有各自失败收敛，混在一起会让用户分不清是网络还是页面问题。
     await planP;
 
     try {

@@ -20,31 +20,26 @@ const AdminUserBillingConvert = (() => {
 
   /** 取某方向下的「可转上限」 */
   function maxOf(u, dir) {
-    const balance = +u.balance || 0;
     const granted = +u.granted_balance || 0;
-    const topup = Math.max(0, balance - granted);
+    const topup = +u.topped_up_balance || 0;
     return dir === 'grant_to_topup' ? granted : topup;
   }
 
-  /**
-   * 打开互转弹窗
-   *
-   * @param {object} u   用户行（需 id / username / balance / granted_balance）
-   * @param {object} ctx 用户页注入的上下文 { apiErr, reload }
-   */
+  /** 打开互转弹窗
+   *  @param {object} u 用户行（需 id / username / balance / granted_balance）
+   *  @param {object} ctx 用户页注入的上下文 { apiErr, reload } */
   function openConvert(u, ctx) {
     let dir = 'grant_to_topup';
-    const balance = +u.balance || 0;
     const granted = +u.granted_balance || 0;
-    const topup = Math.max(0, balance - granted);
+    const topup = +u.topped_up_balance || 0;
 
     const close = App.modal(`
       <div class="modal">
         <button class="modal-close" data-close>×</button>
         <h3>额度互转 · ${App.esc(u.username)}</h3>
         <p class="modal-sub">
-          总余额 ¥${money(balance)}（赠送 ¥${money(granted)} / 充值 ¥${money(topup)}）
-          <br><b>互转不改变总余额</b>，只改变这笔钱算「赠送」还是「充值」。
+          赠送余额 ¥${money(granted)} / 充值余额 ¥${money(topup)}
+          <br><b>互转不改变两项合计</b>，只改变这笔钱算「赠送」还是「充值」。
         </p>
         <form id="cv-form">
           <div class="ff">
@@ -129,8 +124,8 @@ const AdminUserBillingConvert = (() => {
         });
         close();
         const dirTxt = dir === 'grant_to_topup' ? '赠送转充值' : '充值转赠送';
-        App.flash(dirTxt + ' ' + money(r.amount) + ' 元成功，现余额 ¥' + money(r.balance)
-          + '（赠送 ¥' + money(r.granted) + ' / 充值 ¥' + money(r.topped_up) + '）');
+        App.flash(dirTxt + ' ' + money(r.amount) + ' 元成功，赠送余额 ¥' + money(r.granted)
+          + ' / 充值余额 ¥' + money(r.topped_up));
         ctx.reload();
       } catch (e) { ctx.apiErr(e); }
     });

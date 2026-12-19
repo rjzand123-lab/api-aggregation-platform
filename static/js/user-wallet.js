@@ -41,9 +41,8 @@ const { T, money, typeName, apiErr, logRow } = window.WalletCtx;
     view.innerHTML = `
       <div class="view-head"><h2>我的钱包</h2></div>
       <div class="stats">
-        <div class="stat"><div class="num">¥${money(d.balance, 2)}</div><div class="label">当前余额</div></div>
-        <div class="stat"><div class="num">¥${money(d.granted, 2)}</div><div class="label">其中赠送</div></div>
-        <div class="stat"><div class="num">¥${money(d.topped_up, 2)}</div><div class="label">充值余额</div></div>
+        <div class="stat"><div class="num">¥${money(d.granted, 2)}</div><div class="label">赠送余额</div></div>
+        <div class="stat"><div class="num">¥${money(d.topped_up, 2)}</div><div class="label">${d.topped_up < 0 ? '充值余额（欠费）' : '充值余额'}</div></div>
       </div>
       <!-- 第一排：两张无表格的短卡片并排（宽屏两列，窄屏自动单列） -->
       <div class="grid-2">

@@ -15,21 +15,10 @@ import (
 // 这里只带「差多少」这个数字，因为只有 SQL 读到的值才是权威的）
 var errTopupShort = errors.New("app: 充值余额不足")
 
-// debitTopupInTx 从「充值余额」里扣一笔（赠送余额一分不动）
-//
-// ## 判据全在 WHERE 里
-//
-//	balance - granted_balance >= 金额
-//
-// 这条条件同时表达了「够不够」与「并发安全」：两个并发请求各自读到够用，
-// 但只有一条 UPDATE 能在行锁下通过判据，另一条影响 0 行 → 拒绝。
-// 先 SELECT 再 UPDATE 必然有这个窗口（与 productstock.go 同一个道理）。
-//
-// ## 为什么 granted_balance 要按 GREATEST(..., 0) 参与
-//
-// 脏数据里 granted_balance 可能大于 balance（历史 bug 遗留）。若不钳 0，
-// 「充值余额」会算成负数，条件恒不成立——用户明明有钱却永远买不了。
-// 钳 0 的方向是「按最少的充值余额算」，宁可让他少买，也不能让他用赠送额买。
+// debitTopupInTx 从「充值余额」里扣一笔，赠送余额一分不动。
+// 判据 balance - GREATEST(granted_balance,0) >= 金额 全写在 WHERE 里，
+// 同时表达「够不够」与「并发安全」：并发请求只有一条能在行锁下通过。
+// granted_balance 钳 0 是防脏数据（历史 bug 遗留），方向是宁可少买。
 func debitTopupInTx(tx *mydb.Tx, userID, amountFen int) error {
 	amount := float64(amountFen) / 100
 	// 条件里两处都要用同一个「钳 0 后的赠送额」，否则判据与扣减各算一次
@@ -52,9 +41,6 @@ func debitTopupInTx(tx *mydb.Tx, userID, amountFen int) error {
 		return errUserNotFound
 	}
 	have := roundTo(floatOf(row, "balance")-floatOf(row, "g"), 6)
-	if have < 0 {
-		have = 0
-	}
 	return &topupShortError{Need: amount, Have: have}
 }
 
@@ -75,16 +61,9 @@ func asTopupShort(err error) *topupShortError {
 	return nil
 }
 
-// writePurchaseLogInTx 写一条余额流水（type=consume）
-//
-// ## 为什么记 consume 而不是新造一个类型
-//
-// 钱包页与后台流水页的类型名表（WalletCtx.typeName / admin-user-billing-util.js）
-// 是固定清单，加一个新类型会让这一行显示成英文原词。而这次扣款在账务上
-// 确实就是「消费」——钱花出去了，备注里写明买的是哪个包。
-//
-// grant_part 恒为 0：本功能一分赠送额都不扣，流水上必须体现这一点，
-// 否则按流水反算的「消费分项」会把赠送额算进去。
+// writePurchaseLogInTx 写一条余额流水（type=consume）：前端类型名表是固定清单，
+// 新造类型会显示成英文原词；本次扣款在账务上就是消费，买的是哪个包写 remark。
+// grant_part 恒为 0——本功能一分赠送额都不扣，否则反算消费分项会算错。
 func writePurchaseLogInTx(tx *mydb.Tx, userID, amountFen int, subject string) error {
 	amount := -float64(amountFen) / 100
 	row, err := tx.QueryRow("SELECT balance FROM users WHERE id = ? LIMIT 1", userID)

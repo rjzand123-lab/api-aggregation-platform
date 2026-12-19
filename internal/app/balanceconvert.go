@@ -67,7 +67,7 @@ func (a *App) BalanceConvert(userID int, direction string, amount float64, expir
 		}
 		balance := roundTo(floatOf(row, "balance"), 6)
 		granted := roundTo(floatOf(row, "granted_balance"), 6)
-		topup := roundTo(maxFloat(0, balance-granted), 6)
+		topup := roundTo(balance-granted, 6)
 
 		res.GrantBefore = granted
 		res.TopupBefore = topup
@@ -149,7 +149,7 @@ func (a *App) BalanceConvert(userID int, direction string, amount float64, expir
 		} else {
 			res.Granted = roundTo(granted+want, 6)
 		}
-		res.ToppedUp = roundTo(maxFloat(0, balance-res.Granted), 6)
+		res.ToppedUp = roundTo(balance-res.Granted, 6)
 		res.ExpireDays = expireDays
 		return nil
 	})

@@ -165,18 +165,18 @@ func (a *App) RedeemTry(code string, userID int, ip string) RedeemResult {
 			Balance: roundTo(floatOf(urow, "balance"), 6),
 			Granted: roundTo(floatOf(urow, "granted_balance"), 6),
 		}
-		beforeSnap.Topup = roundTo(maxFloat(0, beforeSnap.Balance-beforeSnap.Granted), 6)
+		beforeSnap.Topup = roundTo(beforeSnap.Balance-beforeSnap.Granted, 6)
 
 		// 入账语句：error 必须逐条检查并回滚。
 		// 丢弃 error 的后果是「卡密标成已用、余额没加上」——事务照常提交，
 		// 用户钱货两空且没有任何日志，事后无法定位。
 		grantDelta := grantPart
 		if _, _, uerr := tx.Exec(
-			"UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?), balance = GREATEST(0, balance + ?) WHERE id = ?",
+			"UPDATE users SET granted_balance = GREATEST(0, granted_balance + ?), balance = balance + ? WHERE id = ?",
 			grantDelta, amount, userID); uerr != nil {
 			return uerr
 		}
-		balanceAfter := roundTo(maxFloat(0, floatOf(urow, "balance")+amount), 6)
+		balanceAfter := roundTo(floatOf(urow, "balance")+amount, 6)
 		if _, _, lerr := tx.Exec(
 			`INSERT INTO balance_logs
 				(user_id, type, amount, balance_after, grant_part, remark, operator)

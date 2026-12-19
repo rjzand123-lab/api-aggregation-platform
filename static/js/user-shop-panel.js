@@ -18,19 +18,17 @@ window.UserShopPanel = (() => {
   const S = window.UserShop;
   // W = WalletCtx：余额用它 money（接受元），与 S.money（分→元）区分
   const W = window.WalletCtx;
-  // Q = ShopQuota（user-shop-quota.js 导出）。
-  //
-  // 2026-12-08 修「页面渲染出错：Q is not defined」：本文件在 panelHTML 的
-  // 同价排序里用了 Q.isBalanced，但从未声明过 Q —— 只在注释里说「用
-  // Q.isBalanced」。整块在第一次渲染时就抛 ReferenceError，表现为购买页
-  // 只剩一句「加载中…」。声明放在模块顶层（与 S/W 同处），并保留下方
-  // 调用点的空值判断：脚本顺序错时只是排序退化，不再整页崩。
+  // Q = ShopQuota（user-shop-quota.js 导出）。曾只在注释里写「用 Q.isBalanced」
+  // 却未声明，首次渲染就抛 ReferenceError，整页只剩「加载中…」。
+  // 故在模块顶层声明，并保留下方调用点的空值判断——顺序错只是排序退化。
   const Q = window.ShopQuota || null;
 
-  /** 余额条：balance 本身是元，不能用 S.money（分→元），price_fen 才是分 */
-  function balanceHTML(bal) {
+  /** 余额条：两项均为元，不能用 S.money（分→元），price_fen 才是分 */
+  function balanceHTML(w) {
     return '<div class="shop-balance">'
-      + '<span>当前余额 <b>¥' + W.money(bal, 2) + '</b></span>'
+      + '<span>充值余额 <b>¥' + W.money(w.topped_up, 2) + '</b>'
+      + (w.topped_up < 0 ? '<span class="muted">（欠费，充值后先抵扣）</span>' : '') + '</span>'
+      + '<span>赠送余额 <b>¥' + W.money(w.granted, 2) + '</b></span>'
       + '<a href="wallet.html">去钱包充值 →</a>'
       + '</div>';
   }
@@ -44,13 +42,9 @@ window.UserShopPanel = (() => {
   }
 
   /**
-   * 自定义额度包（只在四个额度包 TAB 出现，2026-12-08）
-   *
-   * 放在预设商品卡**下方**：用户先看到「10 元给多少」这类锚点，
-   * 再决定要不要自己填数。放在上方会让没有价格概念的人无从下手。
-   *
-   * 档位由当前 TAB 决定，不由用户再选一次——他已经在那个 TAB 里了，
-   * 再让他选一遍等于问「你确定你点的是中级吗」。
+   * 自定义额度包（只在四个额度包 TAB 出现，2026-12-08）。
+   * 放在预设商品卡下方：先给「10 元给多少」的锚点，再让人自己填数。
+   * 档位由当前 TAB 决定，不再让用户选第二遍。
    */
   function customQuotaHTML(curTab) {
     if (!window.UserShopCustomQuota || curTab === 'topup') return '';
@@ -73,12 +67,9 @@ window.UserShopPanel = (() => {
   // isBalanced 用 Q.isBalanced（user-shop-quota.js 导出）：判据只在一处定义，
   // 卡片标签、同价排序、变量表三处必须同源（见那边的注释）。
 
-  /**
-   * 变量表（只在额度包档位出现；模块缺失或基准未就绪时返回空串）
-   *
-   * @param {string} curTab 当前 TAB
-   * @param {Array}  items  该 TAB 的商品（已按价格升序）
-   */
+  /** 变量表（只在额度包档位出现；模块缺失或基准未就绪时返回空串）
+   *  @param {string} curTab 当前 TAB
+   *  @param {Array} items 该 TAB 的商品（已按价格升序） */
   function varsHTML(curTab, items) {
     if (curTab === 'topup' || !window.ShopPlanVars) return '';
     const t = S.TABS.find(x => x.key === curTab);
@@ -86,12 +77,9 @@ window.UserShopPanel = (() => {
     return window.ShopPlanVars.section(items, t.mask);
   }
 
-  /**
-   * 当前 TAB 的面板：提示语 + 自定义充值 + 卡片网格
-   *
-   * @param {string} curTab 当前 TAB 的 key
-   * @param {object} groups 已按 TAB 分组的商品（S.groupByTab 的返回值）
-   */
+  /** 当前 TAB 的面板：提示语 + 自定义充值 + 卡片网格
+   *  @param {string} curTab 当前 TAB 的 key
+   *  @param {object} groups 已按 TAB 分组的商品（S.groupByTab 的返回值） */
   function panelHTML(curTab, groups) {
     const t = S.TABS.find(x => x.key === curTab) || S.TABS[0];
     // 排序与分组都在 user-shop.js（S.groupByPrice）：价格升序、同价按版本序。
