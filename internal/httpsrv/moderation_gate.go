@@ -4,6 +4,7 @@ package httpsrv
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"aiapigo/internal/app"
 	"aiapigo/internal/risk"
@@ -57,15 +58,20 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	// 预检也按同一套模块开关：技术手册类只在定向范围内生效。
 	req.Detectors = app.DetectorsForScope(scope, src)
 	verdict := s.App.RiskAnalyzer().Analyze(req)
+	// 文本与规则扫描只算一次：下面关键词、骨架、句式、不可见四层共用同一份，
+	// 长请求重复扫描一次就是几十毫秒。
+	rawText := app.ModerationAllTextWithExtra(body)
+	var scan app.ModerationScan
+	if rawText != "" {
+		scan = app.ScanModerationFull(rawText)
+	}
 	// 旧骨架/语境检测只补充最新用户指令；明确的分析、翻译、审计框架下
 	// 不把引用文本当成采纳。最终解析器始终检查工具定义与调用参数。
 	if !verdict.TaskBenign {
 		// 关键词+骨架层扫全量文本：含顶层 system/tools/input（ModerationAllTextWithExtra）。
 		// 语境层只读 user 消息是刻意分层：顶层 system 混进去实测误伤 14/18，勿换。
-		text := app.ModerationAllTextWithExtra(body)
-		scan := app.ScanModerationFull(text)
 		userText := app.ModerationUserText(body)
-		legacy := app.ModerationJudge(scan, text, userText)
+		legacy := app.ModerationJudge(scan, rawText, userText)
 		if legacy.Block {
 			verdict.Action = risk.ActionBlock
 			verdict.Level = risk.LevelHigh
@@ -74,7 +80,7 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	}
 	// 句式层：认两段结构，与关键词层互补。刻意放在 TaskBenign 之外——
 	// TaskBenign 判整段，多轮铺垫会被判成正常任务，包进去等于放走最常见的一类攻击。
-	if text := app.ModerationAllTextWithExtra(body); text != "" {
+	if text := rawText; text != "" {
 		if hit, why := app.ModerationExtractionHit(text); hit {
 			verdict.Action = risk.ActionBlock
 			verdict.Level = risk.LevelHigh
@@ -96,7 +102,7 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	// Tag 字符直接拦（正常文本无任何合法用途，唯一工程用途是夹带隐藏指令）；
 	// 零宽不单判——emoji 组合、Word 复制粘贴都会带，单独拦等于误伤常态文本。
 	// 零宽只作组合证据：夹在 ASCII 词内部 >=2 处、且三层里已有命中才升级为拦。
-	if text := app.ModerationAllTextWithExtra(body); text != "" {
+	if text := rawText; text != "" {
 		iv := app.ModerationCheckInvisible(text, invisibleInWordThreshold)
 		switch {
 		case iv.TagChars >= 1:
@@ -108,9 +114,13 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 		}
 	}
 	if verdict.Action != risk.ActionBlock {
+		// 中间档：只有「本地已经有反应但不够拦」才付 AI 复核的代价。
+		// 毫无信号的正常请求直接放行，不拖慢、不花钱——这是成长性的前提，
+		// 否则等于把最贵的模型摊到全部流量上。
+		if !moderationNeedsAIReview(scan, verdict) {
+			return false
+		}
 		// AI 二次判定（默认关闭，后台 moderation_ai_enabled 打开才生效）。
-		// 只在这条路径上调用：静态三层已经判「不拦」，但可能有可疑问号，
-		// 先让 AI 看一眼，避免把「规则没覆盖到」的破甲直接送给上游。
 		if s.moderationAIReview(w, r, body, src, sessionKey) {
 			return true
 		}
@@ -132,6 +142,25 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	return true
 }
 
+// moderationNeedsAIReview 判断本地是否已对这一请求「有反应」。
+//
+// 只有三种情况值得问 AI：达到可疑线、分析器给了理由、或整段不像正常任务。
+// 三条都不成立时直接放行：那是绝大多数正常对话。
+func moderationNeedsAIReview(scan app.ModerationScan, verdict risk.Verdict) bool {
+	if scan.Score >= app.ModerationSuspectScore || scan.SuspectDecision() || len(scan.Terms) > 0 {
+		return true
+	}
+	// 档位要显式比到 Weak/High：零值是空串，不是 LevelNone，
+	// 用「不等于 LevelNone」会把所有未定档的正常请求都判成需要复核。
+	if verdict.Level == risk.LevelWeak || verdict.Level == risk.LevelHigh {
+		return true
+	}
+	if len(verdict.Reasons) > 0 {
+		return true
+	}
+	return !verdict.TaskBenign
+}
+
 // blockMessage 文案必须与真实处置一致：没开启自动暂停、或没有可暂停的用户、
 // 或写入失败时，都不能告诉用户「账号已暂停」。
 func blockMessage(autoBan, banned bool) string {
@@ -147,20 +176,63 @@ func (s *Server) auditRiskBlock(r *http.Request, body, src map[string]any, c *ap
 	tier int, verdict *risk.Verdict, autoBan bool) (string, bool) {
 	// 留证文本与判定文本必须同一份：预检判定已含顶层 system/tools/input，
 	// 这里留证也扫同一范围，后台看到的与判定依据一致。
-	scan := app.ScanModerationFull(app.ModerationAllTextWithExtra(body))
-	why := "contextual:" + joinStrings(verdict.Reasons)
+	rawText := app.ModerationAllTextWithExtra(body)
+	scan := app.ScanModerationFull(rawText)
+	why := "contextual:" + joinStrings(verdict.Reasons) + "；score=" + strconv.Itoa(scan.Score)
+	if len(scan.Terms) > 0 {
+		why += "；命中=" + joinStrings(scan.Terms)
+	}
 	clientKey := 0
 	username := ""
 	if c != nil {
 		clientKey = c.KeyID
 		username = strOf(c.User, "username")
 	}
+	uid := clientUserID(c)
+	ban := autoBan && uid > 0
+	marker := ""
+	detail := "最终发送前判定：" + why
+	if ban {
+		if scan.Score <= 0 {
+			// 规则零命中，仅靠语境/结构层判拦：只拒本次，不封号。
+			ban = false
+			marker = "aiban:score_too_low"
+			detail += "；规则零命中，未封号"
+		} else if tune := s.App.ModerationTuningLoad(); tune.AIEnabled {
+			ctx, cancel := app.ModerationAIJudgeTimeout(r.Context(), tune)
+			res := s.App.ModerationAIJudge(ctx, app.ModerationAITruncateForJudge(rawText, tune.AIContextRunes), app.ModerationAIJudgeConfig{
+				TimeoutMs:     tune.AIJudgeTimeoutMs,
+				ModelTierMin:  tune.AIModelTierMin,
+				ModelTierMax:  tune.AIModelTierMax,
+				ModelOverride: tune.AIModelOverride,
+			})
+			cancel()
+			switch {
+			case res.Decided && res.Risky:
+				marker = "aiban:ai_confirmed"
+				detail += "；AI复核有风险：" + res.Reason
+			case res.Decided:
+				ban = false
+				marker = "aiban:ai_cleared"
+				detail += "；AI复核正常：" + res.Reason
+			default:
+				// AI 超时/无源/没判出来：误封比漏放更难挽回，只拒本次。
+				ban = false
+				marker = "aiban:ai_cleared"
+				detail += "；AI复核无结论，按不封处理"
+			}
+		}
+	}
+	if marker != "" {
+		why += "；" + marker
+	}
 	rec := app.ModerationRecord{
-		UserID: clientUserID(c), Username: username, ClientKey: clientKey,
+		UserID: uid, Username: username, ClientKey: clientKey,
 		SourceID: appInt(src, "id"), SourceName: strOf(src, "name"), Model: strOf(body, "model"),
 		Tier: tier, Score: scan.Score, Labels: scan.Labels, Categories: scan.Categories,
 		Matched: scan.Terms, Blocked: true,
-		Reason: app.ModerationReasonFor(true, autoBan, why), IP: clientIP(r),
+		MatchedSnippets: app.ModerationHitSnippets(rawText, scan.Terms, 3),
+		Reason: app.ModerationReasonFor(true, ban, why), IP: clientIP(r),
 		// 会话指纹：同一对话的多次命中共用一份请求体（只留最长的那份）。
 		// 取自预检时算好的 sessionKey，与选源/粘性用的是同一个值，
 		// 不在这里重算——重算会得到另一个指纹（body 已经过协议转换）。
@@ -169,16 +241,10 @@ func (s *Server) auditRiskBlock(r *http.Request, body, src map[string]any, c *ap
 		RiskReasons: verdict.Reasons, ParseIssues: verdict.ParseIssues, UnsupportedParts: verdict.Unsupported,
 	}
 	_, payload := s.App.ModerationSave(rec, jsonBodyString(body))
-	uid := clientUserID(c)
-	if !autoBan {
+	if !ban {
 		return payload, false
 	}
-	if uid <= 0 {
-		// 超级密钥未绑定用户：没有可暂停的账号，不能假装已暂停。
-		return payload, false
-	}
-	return payload, s.App.APIBanApply(uid, "内容安全检测拦截",
-		"最终发送前判定："+joinStrings(verdict.Reasons), payload)
+	return payload, s.App.APIBanApply(uid, "内容安全检测拦截", detail, payload)
 }
 
 // handleFinalRiskBlock 在 failover 返回本地拦截后补齐审计并写协议对应错误。

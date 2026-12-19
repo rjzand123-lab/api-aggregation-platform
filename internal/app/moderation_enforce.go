@@ -1,21 +1,7 @@
-// 内容安全检测的「处置」侧：落盘违规请求、封禁账号、查违规记录（2026-12-08）。
+// 内容安全检测的处置侧：落盘违规请求、封禁账号、查违规记录。
 //
-// 与 moderation.go / moderation_rules.go 的分工：
-//
-//	moderation.go        读配置、判定作用域（这次要不要查）
-//	moderation_rules.go  规则表与匹配（查出来是什么）
-//	本文件               命中之后干什么（拦下、落盘、封禁、留证）
-//
-// ## 落盘为什么不复用 PayloadWrite
-//
-// PayloadWrite 写的是「上游请求/响应」，受 payload_log 开关控制，且按天
-// 滚动清理。违规证据要的正好相反：**必须无条件保存**、必须长期可查、
-// 且要带上「谁、什么时候、命中哪条规则、发了什么」。所以单独一个目录
-// runtime/logs/moderation/：一行一条 JSONL，同目录下再存一份完整请求体。
-//
-// 注意：这里落的是**用户自己提交的内容**，其中可能含个人隐私。它只在
-// 「已被判定为违规、待管理员核实」时产生，且目录 0700、文件 0600，
-// 与载荷日志同一套权限口径。
+// 独立目录 runtime/logs/moderation/，不受 payload_log 开关与滚动清理影响；
+// 落的是用户提交内容，目录 0700、文件 0600。
 package app
 
 import (
@@ -42,6 +28,8 @@ type ModerationRecord struct {
 	// Matched 命中的具体特征词（2026-12-09 新增）：只记「破甲·忽略规则」
 	// 无法判断是误伤还是真命中，带上具体词才能一眼定位。
 	Matched []string `json:"matched,omitempty"`
+	// MatchedSnippets 命中词及其上下文片段，供后台直接看出拦截原因。
+	MatchedSnippets []string `json:"matched_snippets,omitempty"`
 	// Skeleton 命中的破甲骨架族（2026-12-09 新增，见 moderation_skeleton.go）
 	//
 	// 与 Labels 分开记：Labels 是关键词规则，Skeleton 是结构判定。
@@ -54,12 +42,8 @@ type ModerationRecord struct {
 	Reason string `json:"reason"`
 	// PayloadFile 完整请求体的相对路径（相对 moderation 根）
 	PayloadFile string `json:"payload_file"`
-	// Session 会话指纹（2026-12-09）：同一次对话的多次请求共用一个值。
-	//
-	// 用途：同一会话只保留**最长的那一份**请求体。agent 类客户端每轮都把全部
-	// 历史重发一遍，所以后一份必然包含前一份；留最长的那份既省磁盘又不丢内容。
-	// 空值 = 无法识别会话（旧记录、或没有 messages 的请求），此时按老行为
-	// 每次独立落盘。
+	// Session 会话指纹：同一对话的多次请求共用一个值，用于只留最长的那份请求体。
+	// 空值 = 无法识别会话，按每次独立落盘处理。
 	Session string `json:"session,omitempty"`
 	// IP 客户端 IP（排查同一个人换号）
 	IP string `json:"ip"`
@@ -94,21 +78,8 @@ func (a *App) ModerationSave(rec ModerationRecord, requestBody string) (string, 
 		log.Printf("[moderation] 创建留证目录失败: %v", err)
 		return "", ""
 	}
-	// 请求体单独一个文件：它可能很大，而记录本身要能一行一条被 grep/读取。
-	//
-	// 但**同一会话只留最长的一份**（2026-12-09 需求）：
-	//
-	// 需求原话：「落盘的话它不要批量占用」「最好是落盘最长的那一次，因为按照
-	// 会话 ID 的特性，我们其实是可以去判定它是不是一个会话里面的，如果是一个
-	// 会话里面，就自动留取最长的那一份，这样它此前的那些记录也会都有」。
-	//
-	// 依据是真的：agent 类客户端每一轮都把**全部历史**重新发一遍，所以同一会话
-	// 的后一次请求体必然包含前一次的全部内容。实测 2026-12-09 一天 97 个请求体
-	// 共 65MB，去重后只有 42 份、最大的一份 1.9MB 就含了 580 条消息的完整历史。
-	// 留最长的那份，既省磁盘，又不丢任何上下文。
-	//
-	// 判据是**字节数**而不是消息条数：条数相同但内容更长的（工具返回更大）
-	// 那份才是更完整的。
+	// 请求体单独成文件；同一会话只留最长的一份，判据是字节数而非消息条数——
+	// agent 客户端每轮重发全部历史，后一份必然包含前一份。
 	if requestBody != "" {
 		base := now.Format("20060102-150405") + "-" + randomHex(6)
 		rec.PayloadFile = a.moderationSavePayload(day, rec.Session, base, requestBody)

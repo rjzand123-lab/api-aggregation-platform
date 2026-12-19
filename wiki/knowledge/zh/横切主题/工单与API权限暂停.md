@@ -331,3 +331,6 @@ source_files:
 > **2026-12-19 复核（签到防护）**：本轮在 `internal/httpsrv/server.go` 增加 `checkinGuard` 字段、在 `userapi_wallet.go` 的签到分支接入一次性票据/签名校验、前端签到脚本改为取票并签名。原卡结论与行号未受影响，详见 [[签到防护]]。
 
 > **2026-12-19 复核（签到惩罚）**：本轮新增 `checkin_penalty_events` 表（`migrate_checkinpenalty.go`）、签到惩罚应用层与 `checkin_penalties` / `checkin_penalty_lift` 管理端路由，侧边栏新增「签到惩罚」入口；原卡结论未受影响，详见 [[签到防护]]。
+
+
+> **2026-12-19 已复核**：本轮补齐成长性四处缺口（封禁前 AI 复核刹车、中间档接线、拦截带命中原文、经验库两头学习），涉及本卡引用的闸门与经验库源文件；已按当前代码复核，本卡原有结论未变。

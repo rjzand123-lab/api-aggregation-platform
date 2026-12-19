@@ -54,6 +54,8 @@ func (s *Server) moderationAIReview(w http.ResponseWriter, r *http.Request,
 		s.App.ModerationExperienceRecord(fp, text)
 		return false
 	}
+	// 判违规也留档：只学放行会让这套系统越来越松，永远发现不了新写法。
+	s.App.ModerationExperienceRecordBlock(fp, text, res.Reason)
 	s.App.ModerationCircuitTrip(sessionKey, "aijudge:"+res.Reason)
 	clientAPIError(w, app.ModerationPendingReasonText(true, res.Reason),
 		http.StatusUnavailableForLegalReasons, "content_blocked")
