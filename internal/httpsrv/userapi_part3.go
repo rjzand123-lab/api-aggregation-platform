@@ -121,8 +121,8 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 			"reported_hit_rate":     reportedHitRate,
 			"today_spent":           todaySpent,
 			"today_tokens":          prompt + completion,
-			"balance":               floatOfAny(user["balance"]),
-			"granted_balance":       floatOfAny(user["granted_balance"]),
+			"balance":               moneyOf(user["balance"]),
+			"granted_balance":       moneyOf(user["granted_balance"]),
 			// 反代权限：等级>=4 或持有有效反代额度（额度用完自动变 false）
 			"can_relay": s.App.UserRelayAllowed(uid),
 			// is_contributor：是否贡献者（决定密钥档位里「专享」那一项是否显示）。
