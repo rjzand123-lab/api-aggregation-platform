@@ -1,36 +1,13 @@
-/* ============================================================
-   API聚合网站 · API源弹窗「模型列表」获取 / 测速
-   ------------------------------------------------------------
-   本文件从 source-modal-models.js 拆出，原文件超 200 行硬上限。
-   拆法（片段模块 + 主模块编排）：
-     本文件            从 API 获取模型（合并进状态）+ 一键测速
-     -render.js        列表渲染 + 手动添加
-     主文件            SourceModels.create 编排（对外接口不变）
-
-   这一段的坑集中在「后端返回形状不统一」：source_fetch_models 回纯 ID
-   字符串数组，各反代协议专属路由回对象数组，早期只按对象读，字符串被当成
-   空壳塞进列表 → 界面一行行空白。合并逻辑必须两种都认。
-   依赖：Api.call、App.flash、SourceModelsRender（渲染回显）
-   ============================================================ */
+/* API聚合网站 · API源弹窗「模型列表」获取 / 测速
+   从 source-modal-models.js 拆出：从 API 获取模型（合并进状态）+ 一键测速。
+   后端可能回纯 ID 字符串或对象数组，合并逻辑两种都认（否则渲染空白行）。
+   依赖：Api.call、App.flash、SourceModelsRender。 */
 'use strict';
 
 const SourceModelsFetch = (() => {
 
-  /**
-   * 把后端返回的模型合并进状态（保留已有勾选；倍率/视觉取上游声明）
-   *
-   * 兼容两种形状：
-   *   - 字符串数组：source_fetch_models（普通源与反代源共用）返回的是**纯 ID 字符串**
-   *   - 对象数组：各反代协议的专属路由返回带 multiplier / vision / reasoning 的对象
-   *
-   * 早期只按对象数组读，字符串被当成「无 id 的空壳」塞进列表，界面渲染成
-   * 一行行空白——API 源和反代渠道点「获取模型列表」都是这个症状，
-   * 必须走协议专属按钮才能拿到结果。
-   *
-   * @param {Array}    models 模型状态数组（引用共享）
-   * @param {Array}    list   后端返回的 models
-   * @param {object}   caps   后端返回的 caps（id → {vision,reasoning,tools,...}），可选
-   */
+  /** 把后端返回的模型合并进状态（保留已有勾选；倍率/视觉/促销/负载取上游声明）。
+   *  兼容纯 ID 字符串数组与对象数组两种形状；@param models 状态数组，list 返回的 models，caps 能力表。 */
   function merge(models, list, caps) {
     const capOf = id => {
       const k = String(id);
@@ -52,6 +29,8 @@ const SourceModelsFetch = (() => {
 
       if (hit) {
         if (m.multiplier !== undefined) hit.mult = m.multiplier;
+        if (Array.isArray(m.promos)) hit.promos = m.promos;
+        if (typeof m.busy_level === 'string') hit.busyLevel = m.busy_level;
         hit.vis = vision;
         hit.meta.vision = vision;
         // 档位声明（Trae 的 models.json 会带；上游下发，不在前端猜）
@@ -67,6 +46,8 @@ const SourceModelsFetch = (() => {
         if (typeof m.name === 'string' && m.name !== '') hit.display = m.name;
       } else {
         models.push({ id, display: (typeof m.name === 'string' && m.name !== '') ? m.name : '', on: false, vis: vision, mult: m.multiplier,
+          promos: Array.isArray(m.promos) ? m.promos : [],
+          busyLevel: typeof m.busy_level === 'string' ? m.busy_level : '',
           reasoning, effortOptions: Array.isArray(m.effort_options) ? m.effort_options : [],
           effortByFunction: (m.effort_by_function && typeof m.effort_by_function === 'object') ? m.effort_by_function : null,
           meta: { free: false, vision, coding: false, chat: true, speed_ms: 0 } });
@@ -75,16 +56,7 @@ const SourceModelsFetch = (() => {
     SourceModelsRender.render(models, document.getElementById('models-input').value);
   }
 
-  /**
-   * 绑定模型区工具栏（添加 / 过滤 / 获取列表 / 一键测速）
-   *
-   * @param {object} c
-   * @param {Array}    c.models  模型状态数组
-   * @param {string}   c.apiBase /api/admin 或 /api/user
-   * @param {object}   c.src     编辑中的源（可为 null）
-   * @param {bool}     c.isAdmin
-   * @param {Function} c.render  () => void，重绘列表
-   */
+  /** 绑定模型区工具栏（添加/过滤/获取列表/一键测速）。@param c {models, apiBase, src, isAdmin, render} */
   function bind(c) {
     const { models, apiBase, src, isAdmin, render } = c;
     const addBtn = document.getElementById('models-add');

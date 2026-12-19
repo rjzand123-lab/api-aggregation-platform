@@ -15,6 +15,7 @@ source_files:
   - internal/app/workbuddy.go
   - internal/app/workbuddy_effort_alias.go
   - internal/app/workbuddy_probe.go
+  - internal/app/workbuddy_busy.go
   - internal/app/workbuddy_probe_effort.go
   - internal/app/workbuddy_probe_effort.go
   - internal/app/workbuddy_probe.go
@@ -51,6 +52,7 @@ WorkBuddy（腾讯 CodeBuddy / Copilot 系）上游是 **OpenAI 方言** `/v2/ch
 - 积分只算 `CapacityUnit=credits` 的套餐；`CapacityUnit=point` 是云服务资源点，不能用于对话，单独汇总为 `ResourceTotal` / 接口字段 `resource_points`，不计入余额与总额（2026-12-15）。
 - 模型目录按请求身份（UA）区分：国区要用插件 PRODUCT_UA（`WorkBuddy/5.8.3 WorkBuddy/5.8.3 CLI/2.161.0`）读 `/v3/config`，才拿得到含 `deepseek-v4.1-flash` 等模型的完整目录；桌面 UA 那份缺 v4.1（2026-12-19 实测 41 条 vs 66 条）。
 - 目录模型要按插件 `selectCliModels` 过滤：只展示 `agents` 中 `cli` 清单里的模型，去掉路由模型 `auto` / `default-model`，并跳过 `disabled` 或没有输入/输出上限的条目；否则一堆实验/内部模型会全部列出来（`workbuddy_probe.go`）。
+- 模型目录同时带回促销/档位标记（上游 `modelPromotions` / `modelTiers`，挂到 `promos`）与当前负载（`/v2/chat/busy`，`busy_level`，见 `workbuddy_busy.go`）；负载查询失败不阻塞目录返回。
 - 渠道提示词拦截（11-128）是另一层，见《WorkBuddy 渠道校验拦截》。
 
 ## 关联

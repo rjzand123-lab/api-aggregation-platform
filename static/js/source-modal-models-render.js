@@ -15,12 +15,7 @@
 
 const SourceModelsRender = (() => {
 
-  /**
-   * 渲染模型列表。
-   *
-   * @param {Array}  models  模型状态数组（引用共享，事件里直接改元素）
-   * @param {string} keyword 非空时按模型名包含过滤（大小写不敏感）
-   */
+  /** 渲染模型列表。@param models 模型状态数组（引用共享），keyword 非空时按模型名过滤。 */
   function render(models, keyword = '') {
     const box = document.getElementById('models-box');
     if (!box) return;
@@ -44,6 +39,8 @@ const SourceModelsRender = (() => {
           <span class="mi-name" title="上游 ID：${App.esc(m.id)}${m.display && m.display !== m.id ? '（界面显示名：' + App.esc(m.display) + '）' : ''}">${App.esc(m.display && m.display !== m.id ? m.display : m.id)}</span>${m.display && m.display !== m.id ? `<span class="mi-mult" title="上游真实 ID：${App.esc(m.id)}">${App.esc(m.id)}</span>` : ''}
           <input type="text" class="mi-alias-input" data-i="${i}" maxlength="191" value="${App.esc(m.alias || '')}" placeholder="别名（可选）" title="给这个模型起一个对外统一的名字。多个源填同一个别名，就会组成故障转移组：某一条的密钥被限流/用满时自动切到另一条。留空 = 不改名，客户端按原名请求。">${m.alias ? `<span class="mi-alias-tag" title="客户端用这个名字请求，落到本源时自动换成上游真名 ${App.esc(m.id)}">⇄ 对外名</span>` : ''}
           ${m.mult !== undefined && m.mult !== null ? `<span class="mi-mult" title="积分倍率（越低越便宜；×0 表示当前免费）">×${(+m.mult)}</span>` : ''}
+          ${(Array.isArray(m.promos) ? m.promos.slice(0, 2) : []).filter(p => p && p.badge).map(p => `<span class="mi-mult" title="促销/档位标记">${App.esc(p.badge)}</span>`).join('')}
+          ${m.busyLevel && m.busyLevel !== 'unknown' ? `<span class="mi-tag" title="模型当前负载">${App.esc(m.busyLevel)}</span>` : ''}
           ${m.reasoning === true ? `<span class="mi-mult" title="上游声明支持思考档位${Array.isArray(m.effortOptions) && m.effortOptions.length ? '：' + App.esc(m.effortOptions.join('/')) : ''}">思考${Array.isArray(m.effortOptions) && m.effortOptions.length ? ' ' + App.esc(m.effortOptions.join('/')) : ''}</span>` : ''}
           <!-- 紧凑态标签：只展示「已开启的能力」，一眼看清不用展开 -->
           <span class="mi-tags">
@@ -111,17 +108,8 @@ const SourceModelsRender = (() => {
       const v = parseInt(inp.value, 10);
       m.meta.coding_ref = (!isNaN(v) && v > 0 && v <= 100) ? v : 0;
     }));
-    // 手工填档位：逗号分隔的原生档位（light/high/extra_high）。
-    // 快照没解析出档位时用它补；填了即视为「支持思考」，清空即取消声明。
-    // 展开/收起高级设置（2026-11-25）
-    //
-    // 为什么用「点击切换 class」而不是重建列表：
-    // 展开状态是纯视觉的，不该写回 models 数据、更不该触发整表重绘
-    // （重绘会丢焦点、丢掉刚展开的状态）。这里只切 DOM class。
-    //
-    // 为什么用按钮而不是 <details>：
-    // <details> 无法与「整行 flex 布局 + 右侧按钮」自然结合，
-    // 且展开时会把按钮挤走。用独立按钮 + 受控 div 更可控。
+    // 手工填档位：逗号分隔的原生档位，填了即视为支持思考、清空即取消声明。
+    // 展开/收起高级设置只切 DOM class（不重建列表），用按钮 + 受控 div 而非 <details>。
     box.querySelectorAll('.mi-expand').forEach(btn => {
       btn.addEventListener('click', () => {
         const item = btn.closest('.model-item');

@@ -97,6 +97,19 @@ type WorkBuddyModelItem struct {
 	MaxOutputTokens int  `json:"max_output_tokens,omitempty"` // 最大输出
 	Tools           bool `json:"tools,omitempty"`             // supportsToolCall
 	Reasoning       bool `json:"reasoning,omitempty"`         // supportsReasoning
+	// 促销/档位标记（上游 modelPromotions / modelTiers，与插件 withPromos 一致）
+	Promos []WorkBuddyPromo `json:"promos,omitempty"`
+	// 模型当前负载等级（/v2/chat/busy 查询；未查询时为空）
+	BusyLevel string `json:"busy_level,omitempty"`
+}
+
+// WorkBuddyPromo 一条促销/档位标记（简化版：id + 徽章文字 + 优先级）
+type WorkBuddyPromo struct {
+	ID       string   `json:"id,omitempty"`
+	Source   string   `json:"source,omitempty"` // promotion / tier
+	ModelIDs []string `json:"model_ids,omitempty"`
+	Badge    string   `json:"badge,omitempty"`
+	Priority int      `json:"priority,omitempty"`
 }
 
 // WorkBuddyProbeModels 从 /v3/config 拉模型目录
@@ -136,6 +149,18 @@ func (a *App) WorkBuddyProbeModelsRich(plainCredential string) ([]WorkBuddyModel
 	items := extractModelItems(j)
 	if len(items) == 0 {
 		return nil, url, "响应中没有模型列表"
+	}
+	// 负载查询失败不影响目录返回（与插件 attachBusyLevels 的可选语义一致）
+	ids := make([]string, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	if levels, lvErr := a.WorkBuddyFetchModelBusy(plainCredential, ids); lvErr == "" {
+		for i := range items {
+			if lv, ok := levels[items[i].ID]; ok {
+				items[i].BusyLevel = lv
+			}
+		}
 	}
 	return items, url, ""
 }
@@ -223,7 +248,7 @@ func extractModelItems(root map[string]any) []WorkBuddyModelItem {
 				}
 			}
 			if len(out) > 0 {
-				return workbuddyApplyCliRoster(holder, out)
+				return workbuddyAttachPromos(holder, workbuddyApplyCliRoster(holder, out))
 			}
 		}
 	}
@@ -250,7 +275,78 @@ func extractModelItems(root map[string]any) []WorkBuddyModelItem {
 		}
 	}
 	walk(root, 0)
-	return workbuddyApplyCliRoster(mapOfAny(root["data"]), out)
+	data := mapOfAny(root["data"])
+	return workbuddyAttachPromos(data, workbuddyApplyCliRoster(data, out))
+}
+
+// workbuddyAttachPromos 读上游 modelPromotions / modelTiers 并挂到对应模型上（与插件 withPromos 一致）。
+// 上游没给这些字段时原样返回。
+func workbuddyAttachPromos(holder map[string]any, items []WorkBuddyModelItem) []WorkBuddyModelItem {
+	if holder == nil || len(items) == 0 {
+		return items
+	}
+	byModel := map[string][]WorkBuddyPromo{}
+	for _, key := range []string{"modelPromotions", "modelTiers"} {
+		arr, _ := holder[key].([]any)
+		source := "promotion"
+		if key == "modelTiers" {
+			source = "tier"
+		}
+		for _, raw := range arr {
+			m, _ := raw.(map[string]any)
+			if m == nil {
+				continue
+			}
+			if en, ok := m["enabled"].(bool); ok && !en {
+				continue
+			}
+			badge := workbuddyBadgeLabel(m["badge"])
+			if badge == "" {
+				continue
+			}
+			ids, _ := m["modelIds"].([]any)
+			promo := WorkBuddyPromo{
+				ID:     strOf(m, "id"),
+				Source: source,
+				Badge:  badge,
+			}
+			if p, ok := m["priority"].(float64); ok {
+				promo.Priority = int(p)
+			}
+			for _, x := range ids {
+				if id, ok := x.(string); ok && id != "" {
+					promo.ModelIDs = append(promo.ModelIDs, id)
+					byModel[id] = append(byModel[id], promo)
+				}
+			}
+		}
+	}
+	if len(byModel) == 0 {
+		return items
+	}
+	for i := range items {
+		if ps, ok := byModel[items[i].ID]; ok {
+			items[i].Promos = ps
+		}
+	}
+	return items
+}
+
+// workbuddyBadgeLabel 取促销徽章的文字，兼容对象(优先 label/labelEn/shortLabel)或字符串。
+func workbuddyBadgeLabel(v any) string {
+	if s, ok := v.(string); ok {
+		return strings.TrimSpace(s)
+	}
+	m, _ := v.(map[string]any)
+	if m == nil {
+		return ""
+	}
+	for _, k := range []string{"label", "labelEn", "shortLabel", "shortLabelEn"} {
+		if s := strings.TrimSpace(strOf(m, k)); s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // workbuddyApplyCliRoster 与插件 selectCliModels 一致：上游 agents 里有 cli 清单时，

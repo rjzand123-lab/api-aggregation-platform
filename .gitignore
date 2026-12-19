@@ -354,3 +354,5 @@ Deepseek-AI破甲12.8更新.zip
 # WorkBuddy 模型目录过滤（2026-12-19）：目录 UA 与 cli 清单过滤错了不报错，
 # 只表现为「缺 v4.1」或「一堆猎奇实验模型」，必须常驻断言。
 !internal/app/workbuddy_catalog_test.go
+# WorkBuddy 促销标记与模型负载（2026-12-19）：解析错了不报错，只表现为「徽章不对」或「负载永远 unknown」。
+!internal/app/workbuddy_promo_busy_test.go
