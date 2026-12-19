@@ -191,3 +191,5 @@ FRP 链路解析来源 IP 时，除了本机/内网和已配置的 CDN 网段，
 > 日志占位口径见[请求日志先占位后回填](请求日志先占位后回填.md)，定价口径见[商品定价与计费口径](商品定价与计费口径.md)。
 
 > 2026-12-16 复核：`static/js/admin-logs.js` 仅新增会话明细按需加载与展开控制，请求 IP 列与判定口径未变。
+
+> **2026-12-19 复核**：本轮修复概览接口余额字段的负号丢失（`internal/httpsrv/userapi_part3.go` 中 `balance`、`granted_balance` 由 `floatOfAny` 改为 `moneyOf`），只影响金额解析，未改变本卡结论。
