@@ -8,6 +8,14 @@ import (
 	"time"
 )
 
+// checkinPenaltyText 惩罚中的用户提示文案。
+func checkinPenaltyText(pen app.CheckinPenaltyState) string {
+	if pen.Permanent {
+		return "签到请求异常，已被永久限制签到，如有疑问请联系管理员"
+	}
+	return "签到请求异常，已限制签到至 " + pen.BlockUntil + "，如有疑问请联系管理员"
+}
+
 // userWallet 钱包、卡密、签到
 func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string, sess *session, user map[string]any) {
 	uid := appInt(user, "id")
@@ -26,13 +34,19 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 	case "checkin_status":
 		amt, done := s.App.CheckinToday(uid)
 		min, max := s.App.CheckinRange()
+		pen := s.App.CheckinPenaltyOf(uid)
 		out := map[string]any{
 			"enabled": s.App.CheckinEnabled(),
 			"done":    done,
 			"amount":  amt,
 			"range":   []float64{min, max},
 		}
-		if out["enabled"] == true && done == false {
+		if pen.Blocked {
+			out["penalty_blocked"] = true
+			out["penalty_until"] = pen.BlockUntil
+			out["penalty_permanent"] = pen.Permanent
+		}
+		if out["enabled"] == true && done == false && !pen.Blocked {
 			ticket, key, ttl := s.checkinGuard.issue(uid)
 			out["ticket"] = ticket
 			out["sign_key"] = key
@@ -49,14 +63,23 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 			apiErr(w, "签到尝试过于频繁，请 15 分钟后再试", 429)
 			return
 		}
+		if pen := s.App.CheckinPenaltyOf(uid); pen.Blocked {
+			apiErr(w, checkinPenaltyText(pen), 403)
+			return
+		}
 		body, err := decodeJSONBody(r)
 		if err != nil {
 			apiErr(w, "请求体必须是合法的 JSON", 400)
 			return
 		}
-		if msg := s.checkinGuard.verify(uid, r, body); msg != "" {
-			s.throttleFail("checkin", clientIP(r))
-			apiErr(w, msg, 403)
+		if reason := s.checkinGuard.verify(uid, r, body); reason != "" {
+			if CheckinGuardForged(reason) {
+				pen := s.App.CheckinPenaltyRecordFail(uid, reason, clientIP(r), r.UserAgent())
+				s.throttleFail("checkin", clientIP(r))
+				apiErr(w, checkinPenaltyText(pen), 403)
+				return
+			}
+			apiErr(w, checkinGuardFailText, 403)
 			return
 		}
 		res := s.App.CheckinDo(uid)
@@ -73,6 +96,7 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 			return
 		}
 		s.throttleClear("checkin", clientIP(r))
+		s.App.CheckinPenaltyClearOnSuccess(uid)
 		apiOK(w, map[string]any{"amount": res.Amount})
 
 	case "wallet_redeem":

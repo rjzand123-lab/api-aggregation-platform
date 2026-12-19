@@ -340,3 +340,8 @@ Deepseek-AI破甲12.8更新.zip
 !internal/httpsrv/moderation_gate_test.go
 !internal/httpsrv/userapi_keyprefs_parse_test.go
 !internal/httpsrv/userapi_part8_test.go
+
+# 签到防护与失败惩罚（2026-12-19）：票据一次性、签名时间窗、翻倍天数与伪造判定
+# 是安全边界，坏了不报错只会静默放行；必须常驻断言钉住。
+!internal/httpsrv/checkin_guard_test.go
+!internal/app/checkinpenalty_test.go

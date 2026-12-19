@@ -56,7 +56,14 @@ window.WalletCheckin = (() => {
       return;
     }
 
+    if (st.penalty_blocked) {
+      const until = st.penalty_permanent ? '永久' : ('至 ' + st.penalty_until);
+      box.innerHTML = `<div style="color:var(--ink-dim);font-size:var(--fs-1, 11px);">签到请求异常，已限制签到 ${until}，如有疑问请联系管理员。</div>`;
+      return;
+    }
+
     const shownAt = Date.now();
+    let ticketAt = Date.now();
     let moves = 0;
     let trailSeed = randomHex(16);
     function onAct(e) {
@@ -78,10 +85,17 @@ window.WalletCheckin = (() => {
       btn.disabled = true;
       btn.textContent = '签到中…';
       try {
-        // 票据过期或失败后重新取一张，避免用户停留在页面过久无法签到
+        // 票据过期后重新取一张，避免用户停留在页面过久无法签到
         let cur = st;
-        if (!cur.ticket || !cur.sign_key) {
+        const ttlMs = (Number(cur.ticket_ttl) || 120) * 1000;
+        if (!cur.ticket || !cur.sign_key || Date.now() - ticketAt > ttlMs - 10000) {
           cur = await Api.call('/api/user?route=checkin_status');
+          ticketAt = Date.now();
+          if (cur.penalty_blocked) {
+            const until = cur.penalty_permanent ? '永久' : ('至 ' + cur.penalty_until);
+            box.innerHTML = `<div style="color:var(--ink-dim);font-size:var(--fs-1, 11px);">签到请求异常，已限制签到 ${until}，如有疑问请联系管理员。</div>`;
+            return;
+          }
         }
         const b = collectBehavior(shownAt, moves, trailSeed);
         const ts = String(Math.floor(Date.now() / 1000));
@@ -101,7 +115,10 @@ window.WalletCheckin = (() => {
         btn.textContent = '立即签到';
         apiErr(err);
         // 票据可能已失效：重新拉一张，用户再点一次即可
-        try { st = await Api.call('/api/user?route=checkin_status'); } catch (e2) {}
+        try {
+          st = await Api.call('/api/user?route=checkin_status');
+          ticketAt = Date.now();
+        } catch (e2) {}
       }
     });
   }

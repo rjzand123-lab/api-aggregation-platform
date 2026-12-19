@@ -51,6 +51,7 @@
         { href: 'products.html', label: '商品', icon: 'tokens' },
         { href: 'contrib.html', label: '贡献审核', icon: 'users', rare: true },
         { href: 'tickets.html', label: '工单', icon: 'logs', rare: true },
+        { href: 'checkin-penalty.html', label: '签到惩罚', icon: 'logs', rare: true },
 
         { section: '内容与安全' },
         { href: 'logs.html', label: '日志', icon: 'logs' },

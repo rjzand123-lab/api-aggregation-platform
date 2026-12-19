@@ -1,8 +1,5 @@
 // 签到防护：一次性票据 + 请求签名 + 行为特征（不做人机验证）。
-//
-// 票据只存进程内存：重启后失效，用户刷新页面重取即可；抓包抄走的票用完即作废。
-// 签名密钥随票据一次性下发（浏览器端计算 HMAC-SHA256），只提高脚本门槛，
-// 真正防重放靠票据单次消费 + nonce/轨迹摘要去重。
+// 票据与去重表只存进程内存，重启失效；防重放靠票据单次消费 + nonce/轨迹去重。
 package httpsrv
 
 import (
@@ -37,6 +34,7 @@ type checkinTicket struct {
 type checkinGuard struct {
 	mu        sync.Mutex
 	tickets   map[string]*checkinTicket
+	used      map[string]time.Time
 	nonces    map[string]time.Time
 	trails    map[string]time.Time
 	lastSweep time.Time
@@ -45,6 +43,7 @@ type checkinGuard struct {
 func newCheckinGuard() *checkinGuard {
 	return &checkinGuard{
 		tickets: make(map[string]*checkinTicket),
+		used:    make(map[string]time.Time),
 		nonces:  make(map[string]time.Time),
 		trails:  make(map[string]time.Time),
 	}
@@ -59,6 +58,11 @@ func (g *checkinGuard) sweepLocked(now time.Time) {
 	for k, tk := range g.tickets {
 		if now.After(tk.exp) {
 			delete(g.tickets, k)
+		}
+	}
+	for k, exp := range g.used {
+		if now.After(exp) {
+			delete(g.used, k)
 		}
 	}
 	for k, exp := range g.nonces {
@@ -104,7 +108,7 @@ func (g *checkinGuard) issue(uid int) (ticket, key string, ttlSec int) {
 	return ticket, hex.EncodeToString(kb), int(checkinTicketTTL / time.Second)
 }
 
-// verify 校验签到请求；通过后消费票据、nonce 与轨迹摘要，返回空串。
+// verify 校验签到请求；通过返回空串，否则返回失败原因代码（见 CheckinGuardForged）。
 func (g *checkinGuard) verify(uid int, r *http.Request, body map[string]any) string {
 	ticket := strOf(body, "ticket")
 	ts := strOf(body, "ts")
@@ -114,31 +118,46 @@ func (g *checkinGuard) verify(uid int, r *http.Request, body map[string]any) str
 	dwell := intOfAny(body, "dwell")
 	moves := intOfAny(body, "moves")
 	if ticket == "" || !isHexLen(ticket, 32) || !isHexLen(nonce, 32) || !isHexLen(trail, 64) || !isHexLen(sig, 64) {
-		return checkinGuardFailText
+		return "bad_format"
 	}
 	tsNum, err := strconv.ParseInt(ts, 10, 64)
 	if err != nil {
-		return checkinGuardFailText
+		return "bad_ts"
 	}
 	now := time.Now()
 	if d := now.Sub(time.Unix(tsNum, 0)); d > checkinSignWindow || d < -checkinSignWindow {
-		return checkinGuardFailText
+		return "bad_ts"
 	}
-	if dwell < checkinMinDwellMs || moves < checkinMinMoves || !sameOriginRequest(r) {
-		return checkinGuardFailText
+	if !sameOriginRequest(r) {
+		return "bad_origin"
+	}
+	if dwell < checkinMinDwellMs {
+		return "dwell_short"
+	}
+	if moves < checkinMinMoves {
+		return "moves_few"
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.sweepLocked(now)
 	tk := g.tickets[ticket]
-	if tk == nil || tk.uid != uid || now.After(tk.exp) {
-		return checkinGuardFailText
+	if tk == nil {
+		if _, wasUsed := g.used[ticket]; wasUsed {
+			return "ticket_used"
+		}
+		return "ticket_unknown"
+	}
+	if tk.uid != uid {
+		return "bad_sig"
+	}
+	if now.After(tk.exp) {
+		return "ticket_expired"
 	}
 	if _, used := g.nonces[nonce]; used {
-		return checkinGuardFailText
+		return "replay_nonce"
 	}
 	if _, seen := g.trails[trail]; seen {
-		return checkinGuardFailText
+		return "replay_trail"
 	}
 	canonical := checkinCanonicalRoute + ts + "\n" + nonce + "\n" + ticket + "\n" +
 		strconv.Itoa(dwell) + "\n" + strconv.Itoa(moves) + "\n" + trail
@@ -146,12 +165,24 @@ func (g *checkinGuard) verify(uid int, r *http.Request, body map[string]any) str
 	mac.Write([]byte(canonical))
 	want := hex.EncodeToString(mac.Sum(nil))
 	if !hmac.Equal([]byte(want), []byte(sig)) {
-		return checkinGuardFailText
+		return "bad_sig"
 	}
 	delete(g.tickets, ticket)
+	g.used[ticket] = now.Add(checkinTicketTTL + 10*time.Minute)
 	g.nonces[nonce] = now.Add(checkinSignWindow)
 	g.trails[trail] = now.Add(10 * time.Minute)
 	return ""
+}
+
+// CheckinGuardForged 失败原因是否属于「明确伪造」（需要累计惩罚）。
+//
+// bad_ts 不计入：用户电脑时钟偏差时正常点按钮也会触发，不能当伪造。
+func CheckinGuardForged(reason string) bool {
+	switch reason {
+	case "bad_format", "bad_origin", "bad_sig", "replay_nonce", "replay_trail", "ticket_used":
+		return true
+	}
+	return false
 }
 
 func isHexLen(s string, n int) bool {

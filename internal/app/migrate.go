@@ -15,7 +15,7 @@ const migrateMarkKey = "schema_migration_version"
 // 2026-12-15 追加：login_logs 登录日志表（migrate_loginlogs.go）。
 // 2026-12-19 追加：probe_logs 自动探测记录表（migrate_probelogs.go）。
 // 历史迁移记录见 git 历史与知识库；标记值同时含清单指纹（migrationMark），忘记 bump 也能自愈。
-const currentSchemaVersion = 2026121901
+const currentSchemaVersion = 2026121902
 
 // migrationMark 迁移标记值 = 版本号 + 迁移清单指纹（2026-12-05 线上事故后加）。
 // 指纹覆盖清单内容，忘记 bump 版本号也能自愈；只取表名列名不取 DDL 全文。

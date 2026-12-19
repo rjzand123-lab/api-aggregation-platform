@@ -327,6 +327,10 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"ticket_unban":    {h: adminTicketsHandler},
 	"ticket_complete": {h: adminTicketsHandler},
 
+	// —— 签到惩罚（证据留痕 + 手动解除）——
+	"checkin_penalties":    {h: adminCheckinPenaltyHandler, ro: true},
+	"checkin_penalty_lift": {h: adminCheckinPenaltyHandler},
+
 	// —— 商品 ——
 	// products_list 只读；其余三条是写操作（不登记 ro）。
 	// 上下架不单独开路由：走 product_save 改 enabled，见 adminproducts.go。
