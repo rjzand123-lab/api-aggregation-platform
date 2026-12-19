@@ -548,10 +548,18 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 	// 不引入插件内部字段。版本号与凭据里的 appVersionCode 同源。
 	versionCode := Itoa(traeVersionCodeOf(cred))
 	traceID := randomHex(32)
+	uid := strings.TrimSpace(strOf(cred, "userId"))
+	if uid == "" {
+		uid = strings.TrimSpace(strOf(src, "userId"))
+	}
 	headers := []HeaderKV{
 		{"Content-Type", "application/json"},
 		{"Authorization", "Cloud-IDE-JWT " + token},
 		{"x-ide-token", token},
+		{"X-Cloudide-Token", token},
+		{"x-uid", uid},
+		{"x-request-id", traceID},
+		{"x-trae-request-id", traceID},
 		{"Accept", "text/event-stream"},
 		{"User-Agent", "Trae/" + versionCode},
 		{"x-app-id", traeAppIDFor(a, cred)},

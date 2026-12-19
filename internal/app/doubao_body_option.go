@@ -47,6 +47,7 @@ func doubaoOption(model string, effort, agentMode int, modeID string, deepThink 
 		"is_audio":               false,
 		"answer_with_suggest":    false,
 		"agent_mode":             agentMode, // 数字
+		"conversation_mode":      doubaoConvMode(doubaoIsTaskModel(model), deepThink),
 		"tts_switch":             false,
 		"need_deep_think":        deepThink, // 数字：0 / 3 / 10001
 		"click_clear_context":    false,
@@ -63,16 +64,16 @@ func doubaoOption(model string, effort, agentMode int, modeID string, deepThink 
 		"unique_key":             doubaoUUID(),
 		"start_seq":              0,
 		// 首轮恒为 true：本协议不复用会话，见 doubao_body_prompt.go
-		"need_create_conversation":  true,
-		"conversation_init_option":  map[string]any{"need_ack_conversation": true},
-		"conversation_init_ext":     doubaoConvInitExt(model, effort, modeID),
-		"regen_query_id":            []any{},
-		"edit_query_id":             []any{},
-		"regen_instruction":         "",
-		"no_replace_for_regen":      false,
-		"message_from":              0,
-		"shared_app_name":           "",
-		"shared_app_id":             "",
+		"need_create_conversation": true,
+		"conversation_init_option": map[string]any{"need_ack_conversation": true},
+		"conversation_init_ext":    doubaoConvInitExt(model, effort, modeID),
+		"regen_query_id":           []any{},
+		"edit_query_id":            []any{},
+		"regen_instruction":        "",
+		"no_replace_for_regen":     false,
+		"message_from":             0,
+		"shared_app_name":          "",
+		"shared_app_id":            "",
 		// 必须为 true，否则上游不下发增量帧（只给整段一次性块）
 		"sse_recv_event_options":    map[string]any{"support_chunk_delta": true},
 		"support_lazy_fetch_stream": true,
@@ -88,17 +89,24 @@ func doubaoOption(model string, effort, agentMode int, modeID string, deepThink 
 		"related_deleted_message_ids": map[string]any{},
 		"connector_info_list":         []any{},
 		"model_config":                doubaoModelConfig(model, effort),
-		"aggregate_params":            doubaoAggregate(model, effort, agentMode, modeID, deepThink),
+		"queue_client_state": map[string]any{
+			"queue_enabled": true, "queue_is_empty": true, "queue_submit_mode": 2,
+		},
+		"aggregate_params": doubaoAggregate(model, effort, agentMode, modeID, deepThink),
 	}
 }
 
 // doubaoConvInitExt 第一处模型/档位写入（reasoning_effort 是**字符串**）
 func doubaoConvInitExt(model string, effort int, modeID string) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"model_item_key":   model,
 		"reasoning_effort": Itoa(effort),
 		"mode_id":          modeID,
 	}
+	if doubaoIsTaskModel(model) {
+		out["agent_task_param"] = `{"runtime_type":2,"sandbox_auth_type":1}`
+	}
+	return out
 }
 
 // doubaoModelConfig 第二处写入（reasoning_effort 是**数字**）

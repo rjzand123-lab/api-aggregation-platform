@@ -72,7 +72,7 @@ const traeLegacyVersionCode = 20250819
 //
 // 表现就是用户看到的：会话里模型回答变成一长串
 // 「Elapsed since the preceding model-visible message: unavailable.」。
-const traeDefaultFunction = "solo_agent"
+const traeDefaultFunction = "solo_work_lite"
 
 // traeChatFunctionFallbacks 可尝试的聊天槽位，按本账号实测可用性排序
 //
@@ -81,4 +81,4 @@ const traeDefaultFunction = "solo_agent"
 //
 // 2026-12-01 补测：solo_work_lite / solo_work_remote 在当前 appId 下回
 // 2001 no function config found，未列入。
-var traeChatFunctionFallbacks = []string{"solo_agent", "chat_v3"}
+var traeChatFunctionFallbacks = []string{"solo_work_remote", "solo_work_lite", "solo_agent_remote", "chat_v3", "solo_coder"}
