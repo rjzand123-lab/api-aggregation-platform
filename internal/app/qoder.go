@@ -15,9 +15,10 @@ func qoderOpenAPIHeaders() []HeaderKV {
 	return []HeaderKV{
 		{"Content-Type", "application/json"},
 		{"Accept", "application/json"},
-		{"User-Agent", "qoder-connect"},
+		{"User-Agent", "qoder/" + QoderCosyVersion},
 		{"Cosy-Version", QoderOpenAPIVersion},
 		{"Cosy-ClientType", QoderOpenAPIClientType},
+		{"Cosy-MachineOS", QoderMachineOS()},
 	}
 }
 
@@ -39,7 +40,10 @@ func (a *App) qoderFetchUID(token string) string {
 	httpCode, body, err := a.qoderHTTP(QoderOpenAPI+"/api/v1/userinfo", []HeaderKV{
 		{"Authorization", "Bearer " + token},
 		{"Accept", "application/json"},
-		{"User-Agent", "qoder-connect"},
+		{"User-Agent", "qoder/" + QoderCosyVersion},
+		{"Cosy-Version", QoderCosyVersion},
+		{"Cosy-ClientType", QoderCosyClientType},
+		{"Cosy-MachineOS", QoderMachineOS()},
 	}, "", "GET")
 	if err != nil || httpCode < 200 || httpCode >= 300 {
 		return ""
@@ -254,15 +258,16 @@ func qoderChatContext(modelKey, prompt string, reasoning bool) map[string]any {
 }
 
 // qoderBusinessBlock 组装 business 块
-func qoderBusinessBlock(rid, prompt string) map[string]any {
+func qoderBusinessBlock(rid, prompt, modelKey string) map[string]any {
 	return map[string]any{
-		"product":  "cli",
-		"version":  "1.0.0",
-		"type":     "agent",
-		"stage":    "start",
-		"id":       rid,
-		"name":     TruncRunes(prompt, 30),
-		"begin_at": nowMs(),
+		"product":   "cli",
+		"version":   QoderCosyVersion,
+		"type":      "agent",
+		"stage":     "start",
+		"id":        rid,
+		"model_key": modelKey,
+		"name":      TruncRunes(prompt, 30),
+		"begin_at":  nowMs(),
 	}
 }
 
@@ -300,7 +305,7 @@ func QoderPayload(body map[string]any, modelKey string) map[string]any {
 		"parameters":       params,
 		"chat_context":     qoderChatContext(modelKey, prompt, reasoning),
 		"model_config":     map[string]any{"key": modelKey, "source": "system"},
-		"business":         qoderBusinessBlock(rid, prompt),
+		"business":         qoderBusinessBlock(rid, prompt, modelKey),
 	}
 	if tools, ok := body["tools"].([]any); ok {
 		payload["tools"] = tools
@@ -328,7 +333,8 @@ func QoderBuildRequest(src map[string]any, c *QoderCredential, body map[string]a
 	if model == "" {
 		return nil, fmt.Errorf("缺少模型名")
 	}
-	jsonBody, err := json.Marshal(QoderPayload(body, model))
+	payload := QoderPayload(body, model)
+	jsonBody, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("qoder: 请求体编码失败（可能含非法 UTF-8）: %w", err)
 	}
@@ -338,13 +344,18 @@ func QoderBuildRequest(src map[string]any, c *QoderCredential, body map[string]a
 	if err != nil {
 		return nil, err
 	}
+	rid := strings.TrimSpace(strOf(payload, "request_id"))
+	sid := strings.TrimSpace(strOf(payload, "session_id"))
 	headers = append(headers,
 		HeaderKV{"Content-Type", "application/json"},
 		HeaderKV{"Accept", "text/event-stream"},
 		HeaderKV{"Cache-Control", "no-cache"},
+		HeaderKV{"Connection", "keep-alive"},
 		HeaderKV{"Accept-Encoding", "identity"},
 		HeaderKV{"X-Model-Key", model},
 		HeaderKV{"X-Model-Source", "system"},
+		HeaderKV{"X-Request-Id", rid},
+		HeaderKV{"X-Session-ID", sid},
 	)
 	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
 	return &UpstreamRequest{URL: rawURL, Headers: headers, Payload: encoded}, nil
@@ -480,7 +491,10 @@ func (a *App) QoderProbeModels(src map[string]any, key string, keyID int) IFlowP
 	}
 	headers = append(headers,
 		HeaderKV{"Accept", "application/json"},
-		HeaderKV{"User-Agent", "qoder-connect"},
+		HeaderKV{"User-Agent", "qoder/" + QoderCosyVersion},
+		HeaderKV{"Cosy-Version", QoderCosyVersion},
+		HeaderKV{"Cosy-ClientType", QoderCosyClientType},
+		HeaderKV{"Cosy-MachineOS", QoderMachineOS()},
 	)
 	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
 

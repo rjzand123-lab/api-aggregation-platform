@@ -32,7 +32,9 @@ Qoder（阿里 Qoder CN）有**两套平面不能混**：推理平面 `gateway.q
 
 - 响应 `data:` 是双层信封：`{"statusCodeValue":200,"body":"{\"choices\":[...]}"}`，内层 `body` 是**字符串**，里面才是 OpenAI chunk；流末内层为 `"[DONE]"`（`qoder_stream.go`）。
 - 业务错误可能藏在 HTTP 200 信封里，非流式也必须让客户端看见，不能伪装成空回复（`qoder_stream.go`）。
-- 两平面契约不同：`Cosy-Version` 网关 `1.1.38`、OpenAPI `1.0.1`；客户端类型也不同（见下）。
+- 两平面契约不同：`Cosy-Version` 网关与 OpenAPI 现统一为 `1.1.108`（对齐 dsh-provider-qoder 插件 `qoder/1.1.108`）；客户端类型仍不同（见下）。
+- COSY 请求头必须带齐：`Cosy-Business-Product: cli`、`Cosy-Business-Type: agent`、`Cosy-Scene: assistant`、`Cosy-Machineos`、`Login-Version: v2`；模型请求额外带 `Cosy-MachineHostname`，非模型请求带 `Cosy-Clientip`（值为 machineID）。缺业务头会被上游判为非客户端流量回 403（`qoder_sign.go`）。
+- 签名身份块 `info` 只放 `uid` + `security_oauth_token`（与插件一致），不再带空 `name`/`aid`/`email`；模型目录/对话请求还需带与载荷一致的 `X-Request-Id` / `X-Session-ID`。
 
 ## 鉴权 / 凭据
 
@@ -56,4 +58,5 @@ Qoder（阿里 Qoder CN）有**两套平面不能混**：推理平面 `gateway.q
 ## 复核记录
 
 - 2026-12-07（Go 去重批）：本文件涉及的源码仅发生「工具函数改调统一实现」的机械替换（Itoa / TruncRunes / BoolToIntVal / IntPtrOf / OrDefault / MaxInt），逻辑与行为未变；本卡结论已按代码复核。
+- 2026-12-19：对齐 dsh-provider-qoder 插件（1.1.108）的 COSY 头与签名身份内容：补业务头/场景头/机器头，去掉多余 `Cosy-Bodyhash`/`Cosy-Bodylength`/`Cosy-Sigpath`/`Cosy-Clientip: 127.0.0.1` 与空组织头，版本号 1.1.38/1.0.1 → 1.1.108；对话与目录请求补 `X-Request-Id`/`X-Session-ID`，business 块 version 对齐 1.1.108 并补 model_key。
 - 2026-12-12：核对 `internal/app/qoder_sign.go`（双平面 `gateway.qoder.com.cn` L32 / `openapi.qoder.com.cn` L34；`QoderCredential` L68；`QoderCosyClientType="5"` L40）、`internal/app/qoder_account.go`（`QoderOpenAPIAccountClientType="10"` L33、签到 campaign claim）、`internal/app/qoder_toolindex.go`（index 0..64 越界防护）。结论与代码一致，未改动。

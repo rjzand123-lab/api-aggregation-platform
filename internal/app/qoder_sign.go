@@ -15,6 +15,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -27,10 +28,10 @@ const (
 	QoderGateway = "https://gateway.qoder.com.cn"
 	// QoderOpenAPI OpenAPI 平面（PAT 交换 / token 刷新 / userinfo）
 	QoderOpenAPI = "https://openapi.qoder.com.cn"
-	// QoderCosyVersion 网关平面的 Cosy-Version（落后会被裁剪模型列表）
-	QoderCosyVersion = "1.1.38"
-	// QoderOpenAPIVersion OpenAPI 平面的版本线（与网关不同）
-	QoderOpenAPIVersion = "1.0.1"
+	// QoderCosyVersion 网关平面的 Cosy-Version（与客户端插件 qoder/1.1.108 对齐）
+	QoderCosyVersion = "1.1.108"
+	// QoderOpenAPIVersion OpenAPI 平面的版本线（与客户端插件一致）
+	QoderOpenAPIVersion = "1.1.108"
 	// QoderCosyClientType 网关平面客户端类型
 	QoderCosyClientType = "5"
 	// QoderOpenAPIClientType OpenAPI 平面客户端类型
@@ -265,9 +266,6 @@ func QoderEncryptIdentity(uid, token string) (string, string, error) {
 	userInfo, err := json.Marshal(map[string]any{
 		"uid":                  uid,
 		"security_oauth_token": token,
-		"name":                 "",
-		"aid":                  "",
-		"email":                "",
 	})
 	if err != nil {
 		return "", "", err
@@ -352,9 +350,11 @@ func QoderCosyHeaders(body []byte, rawURL string, c *QoderCredential) ([]HeaderK
 	if machineID == "" {
 		machineID = QoderUUID4()
 	}
-	bodyHash := md5.Sum(body)
+	isModelRequest := sigPath == "/api/v2/service/pro/sse/agent_chat_generation"
+	hostname, _ := os.Hostname()
+	hostname = strings.TrimSpace(hostname)
 
-	return []HeaderKV{
+	headers := []HeaderKV{
 		{"Authorization", "Bearer COSY." + payloadB64 + "." + sig},
 		{"Cosy-Key", cosyKey},
 		{"Cosy-User", uid},
@@ -365,14 +365,17 @@ func QoderCosyHeaders(body []byte, rawURL string, c *QoderCredential) ([]HeaderK
 		{"Cosy-Machinetype", "5"},
 		{"Cosy-Machineos", QoderMachineOS()},
 		{"Cosy-Clienttype", QoderCosyClientType},
-		{"Cosy-Clientip", "127.0.0.1"},
-		{"Cosy-Bodyhash", hex.EncodeToString(bodyHash[:])},
-		{"Cosy-Bodylength", strconv.Itoa(len(body))},
-		{"Cosy-Sigpath", sigPath},
+		{"Cosy-Business-Product", "cli"},
+		{"Cosy-Business-Type", "agent"},
+		{"Cosy-Scene", "assistant"},
 		{"Cosy-Data-Policy", QoderCosyDataPolicy},
-		{"Cosy-Organization-Id", ""},
-		{"Cosy-Organization-Tags", ""},
 		{"Login-Version", "v2"},
-		{"X-Request-Id", QoderUUID4()},
-	}, nil
+	}
+	if isModelRequest && hostname != "" {
+		headers = append(headers, HeaderKV{"Cosy-MachineHostname", hostname})
+	}
+	if !isModelRequest {
+		headers = append(headers, HeaderKV{"Cosy-Clientip", machineID})
+	}
+	return headers, nil
 }
