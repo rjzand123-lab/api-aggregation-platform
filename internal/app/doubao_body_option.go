@@ -104,7 +104,10 @@ func doubaoConvInitExt(model string, effort int, modeID string) map[string]any {
 		"mode_id":          modeID,
 	}
 	if doubaoIsTaskModel(model) {
-		out["agent_task_param"] = `{"runtime_type":2,"sandbox_auth_type":1}`
+		out["agent_task_param"] = map[string]any{
+			"runtime_type":      2,
+			"sandbox_auth_type": 1,
+		}
 	}
 	return out
 }

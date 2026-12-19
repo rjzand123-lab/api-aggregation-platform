@@ -107,7 +107,7 @@ func doubaoModelExtra(model string, effort int) map[string]any {
 	out := map[string]any{}
 	switch {
 	case strings.HasPrefix(model, "person-"):
-		out = map[string]any{"memory_profile": "300k_230", "total_window_size": "300000"}
+		out = map[string]any{"input_token_limit": "256k", "memory_profile": "300k_230", "total_window_size": "300000"}
 	case model == "seed-lite-7b":
 		out = map[string]any{"input_token_limit": "256k", "memory_profile": "256k", "total_window_size": "256000"}
 	default:
