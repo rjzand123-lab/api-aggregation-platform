@@ -266,7 +266,7 @@ func qoderBusinessBlock(rid, prompt, modelKey string) map[string]any {
 		"stage":     "start",
 		"id":        rid,
 		"model_key": modelKey,
-		"name":      TruncRunes(prompt, 30),
+		"name":      TruncRunes(strings.TrimSpace(prompt), 10),
 		"begin_at":  nowMs(),
 	}
 }
@@ -299,21 +299,63 @@ func QoderPayload(body map[string]any, modelKey string) map[string]any {
 		"chat_prompt":      "",
 		"image_urls":       nil,
 		"aliyun_user_type": "",
-		"system":           "",
+		"system":           qoderSystemBlock(messages),
 		"messages":         messages,
 		"tools":            []any{},
 		"parameters":       params,
 		"chat_context":     qoderChatContext(modelKey, prompt, reasoning),
-		"model_config":     map[string]any{"key": modelKey, "source": "system"},
-		"business":         qoderBusinessBlock(rid, prompt, modelKey),
+		"model_config": map[string]any{
+			"key": modelKey, "is_reasoning": reasoning,
+			"max_output_tokens": params["max_tokens"], "source": "system",
+		},
+		"business": qoderBusinessBlock(rid, prompt, modelKey),
 	}
 	if tools, ok := body["tools"].([]any); ok {
-		payload["tools"] = tools
-	}
-	if tc, ok := body["tool_choice"]; ok {
-		payload["tool_choice"] = tc
+		payload["tools"] = qoderWireTools(tools)
 	}
 	return payload
+}
+
+// qoderSystemBlock 官方 wire 把 system 消息单独提成 [{type:text,text:...}]。
+func qoderSystemBlock(messages []any) []any {
+	out := []any{}
+	for _, raw := range messages {
+		m, ok := raw.(map[string]any)
+		if !ok || strOf(m, "role") != "system" {
+			continue
+		}
+		if text, ok := m["content"].(string); ok && strings.TrimSpace(text) != "" {
+			out = append(out, map[string]any{"type": "text", "text": text})
+		}
+	}
+	return out
+}
+
+// qoderWireTools 官方 translateTools：把 namespace/平铺工具统一成 function 形状。
+func qoderWireTools(tools []any) []any {
+	out := make([]any, 0, len(tools))
+	for _, raw := range tools {
+		t, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		fn := t
+		if f, ok := t["function"].(map[string]any); ok {
+			fn = f
+		}
+		name := strOf(fn, "name")
+		if name == "" {
+			continue
+		}
+		out = append(out, map[string]any{
+			"type": "function",
+			"function": map[string]any{
+				"name": name, "description": strOf(fn, "description"),
+				"parameters": fn["parameters"],
+			},
+		})
+	}
+	return out
 }
 
 // ---- 合并自 qoder_part3.go ----
@@ -349,6 +391,7 @@ func QoderBuildRequest(src map[string]any, c *QoderCredential, body map[string]a
 	headers = append(headers,
 		HeaderKV{"Content-Type", "application/json"},
 		HeaderKV{"Accept", "text/event-stream"},
+		HeaderKV{"User-Agent", "qoder/" + QoderCosyVersion},
 		HeaderKV{"Cache-Control", "no-cache"},
 		HeaderKV{"Connection", "keep-alive"},
 		HeaderKV{"Accept-Encoding", "identity"},
