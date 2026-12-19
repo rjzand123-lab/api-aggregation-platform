@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -47,13 +48,12 @@ func traeRateNumber(v any) *float64 {
 // Selected=用户可见聊天模型（usage=chat_completion 且开关非关、未隐藏）。
 // 注册表里还有大量不可见配置，全量当目录会冒出用户没见过的模型名。
 type traeRateInfo struct {
-	Rate         *float64 `json:"rate"`
-	RateDiscount *float64 `json:"rateDiscount"`
-	RateActivity *float64 `json:"rateActivity"`
-	Selected     bool     `json:"selected"`
-	// 上下文窗口：取 dev 而非 max——取 max 会让预算判定「大请求安全」，
-	// 实际上游接不住、返回空流（详见 traeContextWindow）。
-	ContextWindow int `json:"contextWindow"`
+	Rate          *float64 `json:"rate"`
+	RateDiscount  *float64 `json:"rateDiscount"`
+	RateActivity  *float64 `json:"rateActivity"`
+	Selected      bool     `json:"selected"`
+	Functions     []string `json:"functions,omitempty"`
+	ContextWindow int      `json:"contextWindow"`
 }
 
 // TraeParseRates 从注册表文档抽出 model_id => 倍率（纯函数，不联网）
@@ -67,6 +67,7 @@ func TraeParseRates(doc map[string]any) map[string]traeRateInfo {
 		if !ok {
 			continue
 		}
+		functionName := strings.TrimSpace(strOf(fn, "function"))
 		list, _ := fn["config_info_list"].([]any)
 		for _, rawEntry := range list {
 			entry, ok := rawEntry.(map[string]any)
@@ -127,18 +128,88 @@ func TraeParseRates(doc map[string]any) map[string]traeRateInfo {
 				continue
 			}
 			if prev, exists := out[id]; !exists {
-				out[id] = traeRateInfo{Rate: rate, RateDiscount: rateDiscount, RateActivity: rateActivity, Selected: selected, ContextWindow: ctxWin}
+				info := traeRateInfo{Rate: rate, RateDiscount: rateDiscount, RateActivity: rateActivity, Selected: selected, ContextWindow: ctxWin}
+				if selected && functionName != "" && traeIsChatCallableFunction(functionName) {
+					info.Functions = []string{functionName}
+				}
+				out[id] = info
 			} else {
 				// 同一模型出现在多个 function 下：补齐窗口并合并可见性
 				if prev.ContextWindow == 0 && ctxWin > 0 {
 					prev.ContextWindow = ctxWin
 				}
 				prev.Selected = prev.Selected || selected
+				if selected && functionName != "" && traeIsChatCallableFunction(functionName) {
+					seen := false
+					for _, f := range prev.Functions {
+						if f == functionName {
+							seen = true
+							break
+						}
+					}
+					if !seen {
+						prev.Functions = append(prev.Functions, functionName)
+					}
+				}
 				out[id] = prev
 			}
 		}
 	}
+	for id, info := range out {
+		if len(info.Functions) > 1 {
+			sort.SliceStable(info.Functions, func(i, j int) bool {
+				return traeFunctionPriority(info.Functions[i]) < traeFunctionPriority(info.Functions[j])
+			})
+			out[id] = info
+		}
+	}
 	return out
+}
+
+// traeFunctionPriority 槽位在官方 CN 聊天优先级里的位置。
+func traeFunctionPriority(name string) int {
+	for i, f := range traeChatFunctionFallbacks {
+		if f == name {
+			return i
+		}
+	}
+	return len(traeChatFunctionFallbacks)
+}
+
+// traePreferredFunction 按官方 CN 优先级返回第一个可用聊天槽位。
+func traePreferredFunction(functions []string) string {
+	best := ""
+	bestRank := len(traeChatFunctionFallbacks) + 1
+	for _, fn := range functions {
+		if !traeIsChatCallableFunction(fn) {
+			continue
+		}
+		rank := traeFunctionPriority(fn)
+		if rank < bestRank {
+			best, bestRank = fn, rank
+		}
+	}
+	return best
+}
+
+// traeModelFunctions 从倍率注册表里查该模型在哪些聊天槽位下可见。
+func (a *App) traeModelFunctions(cred map[string]any, model string) []string {
+	if a == nil || a.DB == nil || cred == nil || strings.TrimSpace(model) == "" {
+		return nil
+	}
+	res := a.TraeFetchRatesMap(cred, TraeCatalogFunctions(cred))
+	if len(res.Map) == 0 {
+		return nil
+	}
+	if info, ok := res.Map[model]; ok && len(info.Functions) > 0 {
+		return info.Functions
+	}
+	for id, info := range res.Map {
+		if strings.EqualFold(id, model) && len(info.Functions) > 0 {
+			return info.Functions
+		}
+	}
+	return nil
 }
 
 // TraeRatesResult 倍率注册表拉取结果

@@ -441,10 +441,14 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 
 	appVersion := traeVersionCodeOf(cred)
 	function := strings.TrimSpace(strOf(cred, "function"))
-	// 槽位口径：只认实测可用的聊天槽位，其余一律改写（2026-11-27 实测修正）
-	// 详细决策记录已移入知识库与提交说明。
+	// 官方插件按模型归属的 function 调用，不再把所有模型固定丢进一个槽位。
 	if function == "" || !traeIsChatCallableFunction(function) {
 		function = traeDefaultFunction
+	}
+	if owned := a.traeModelFunctions(cred, model); len(owned) > 0 {
+		if preferred := traePreferredFunction(owned); preferred != "" {
+			function = preferred
+		}
 	}
 
 	payload := map[string]any{
@@ -461,10 +465,11 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 		"messages":    traeMessages(msgs),
 		"stream":      true, // 上游恒为 SSE，非流式由 stream 层聚合
 	}
-	// 企业版网关必须带 per-call session_id：个人版网关收到它会回 4001，
-	// 企业版网关缺它会回 4001，两者互斥，只能按网关分别处理。
-	if traeIsEnterpriseGateway(strOf(cred, "gateway")) {
-		payload["session_id"] = "sess_" + randomHex(32)
+	// 官方 SOLO 请求始终带独立 session_id；企业版也复用同一口径。
+	if s := strings.TrimSpace(strOf(body, "session_id")); s != "" {
+		payload["session_id"] = s
+	} else {
+		payload["session_id"] = QoderUUID4()
 	}
 	if mt := intOf(body, "max_tokens"); mt > 0 {
 		payload["max_tokens"] = mt
@@ -542,10 +547,7 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 		return nil, err
 	}
 	token := strOf(cred, "token")
-	// User-Agent 必须显式设置：Go 的默认 UA "Go-http-client/1.1" 会被 Trae 上游
-	// 识别为非官方客户端并返回 event:error(code 4011)。
-	// 2026-12-19：对齐当前客户端插件的公开请求头（版本号、产品标识、追踪头），
-	// 不引入插件内部字段。版本号与凭据里的 appVersionCode 同源。
+	// 身份头对齐官方 SOLO 请求：UA、插件渠道、app 版本与每次调用独立追踪 ID。
 	versionCode := Itoa(traeVersionCodeOf(cred))
 	traceID := randomHex(32)
 	uid := strings.TrimSpace(strOf(cred, "userId"))
