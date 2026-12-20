@@ -510,7 +510,7 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 		requested = &v
 	}
 	// 统一意图兜底（2026-11-30）：客户端常用 thinking/enable_thinking 表达「要思考」，
-	// 而 Trae 私有协议只认 custom_model.reasoning_effort_level。
+	// 而 Trae 私有协议只认档位字段。
 	// 档位按 low 解析（2026-12-15）：声明里有 light 就取 light，写死 high 会让
 	// 「要思考但没指定强度」的请求一律用最高档，与用户要的最低档不符。
 	if requested == nil {
@@ -525,6 +525,9 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 	// 于是明明声明了 high/extra_high，却被当成「无声明」走静态映射。
 	effort := a.traeEffortResolve(src, model, function, requested)
 	if effort != nil {
+		// 官方插件把档位放请求体顶层 reasoning_effort（2026-12-11 核对）；
+		// custom_model.reasoning_effort_level 仍保留作兼容，两处同值。
+		payload["reasoning_effort"] = *effort
 		payload["custom_model"] = map[string]any{
 			"provider":                    "",
 			"is_preset":                   true,
