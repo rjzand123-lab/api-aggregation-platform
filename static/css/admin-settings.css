@@ -123,6 +123,8 @@
   padding: 16px 24px;
   text-align: left;
   cursor: pointer;
+  color: var(--ink);
+  font-family: inherit;
   border-radius: 16px;
   border: 1px solid rgba(127, 127, 160, .22);
   background: rgba(127, 127, 160, .06);
@@ -135,8 +137,8 @@
   transform: translateY(-1px);
   outline: none;
 }
-.settings-tile-title { font-size: var(--fs-2, 15px); font-weight: 600; }
-.settings-tile-note { font-size: var(--fs-1, 11px); opacity: .68; line-height: 1.5; }
+.settings-tile-title { font-size: var(--fs-2, 15px); font-weight: 600; color: var(--ink); }
+.settings-tile-note { font-size: var(--fs-1, 11px); color: var(--ink-dim); line-height: 1.5; }
 /* 弹窗里的卡片之间留出间距，避免贴在一起 */
 .settings-modal-slot { display: flex; flex-direction: column; gap: 16px; }
 /* 新骨架只有「宫格 + 隐藏仓库」两个子元素。旧的 .settings-shell 是

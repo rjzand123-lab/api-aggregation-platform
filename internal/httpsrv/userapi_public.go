@@ -4,6 +4,8 @@ package httpsrv
 import (
 	"net/http"
 	"strings"
+
+	"aiapigo/internal/app"
 )
 
 func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route string) {
@@ -29,6 +31,21 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 			s.recordLoginAttempt(r, "user", 0, username, false, "locked")
 			apiErr(w, "尝试过于频繁，请 15 分钟后再试", 429)
 			return
+		}
+		// 远端认证模式：先走远端平台。远端明确禁用直接拒绝；远端账号不存在、
+		// 平台不可用或被远端限流时回落本地账号——远端对「账号不存在」也会计失败，
+		// 若按它的限流拒绝，几个存量本地账号正常登录就会把全站锁死。
+		if s.App.UserAuthMode() == "remote" {
+			res := s.App.RemoteAuthLogin(username, passwordPlain, ip)
+			switch res.Kind {
+			case app.RemoteAuthOK:
+				s.finishRemoteUserLogin(w, r, res, username, passwordPlain, ip, userKey)
+				return
+			case app.RemoteAuthDisabled:
+				s.recordLoginAttempt(r, "user", 0, username, false, "disabled")
+				apiErr(w, "账户已被禁用", 403)
+				return
+			}
 		}
 		u, okAuth, authErr := s.verifyUserCredential(r, username, passwordPlain)
 		if authErr != nil {

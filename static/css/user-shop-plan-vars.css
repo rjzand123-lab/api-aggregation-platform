@@ -10,7 +10,7 @@
   margin-top: 20px;
   padding: 20px 20px 18px;
   border-radius: var(--radius, 12px);
-  background: var(--surface, #fff);
+  background: var(--panel);
   border: 1px solid var(--line, #e5e7eb);
 }
 
@@ -25,7 +25,7 @@
   margin: 0 0 14px;
   font-size: 12px;
   line-height: 1.7;
-  color: var(--ink-2);
+  color: var(--ink-dim);
 }
 
 .pv-lead b { color: var(--ink); }
@@ -48,7 +48,7 @@
 
 .pv-table th {
   font-weight: 600;
-  color: var(--ink-2);
+  color: var(--ink-dim);
   background: var(--hover, #fafafa);
   white-space: nowrap;
 }
@@ -69,7 +69,7 @@
   color: var(--ink);
 }
 
-.pv-why { color: var(--ink-2); line-height: 1.65; }
+.pv-why { color: var(--ink-dim); line-height: 1.65; }
 
 /* 公式区：与表格分开，用户只想知道「怎么算」时看这一块就够 */
 .pv-formula {
@@ -89,7 +89,7 @@
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px dashed var(--line, #ddd);
-  color: var(--ink-2);
+  color: var(--ink-dim);
   font-size: 11.5px;
   line-height: 1.7;
 }
@@ -118,7 +118,7 @@
 
 .pv-copy-hint {
   font-size: 11.5px;
-  color: var(--ink-3, #9ca3af);
+  color: var(--ink-faint);
   line-height: 1.6;
 }
 

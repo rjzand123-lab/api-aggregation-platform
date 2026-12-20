@@ -39,7 +39,7 @@ const AdminSettingsUserAuth = (() => {
         </div>
         <div class="ff" style="margin-bottom:10px;">
           <input type="password" id="ua-remote-key" value="" autocomplete="off" placeholder=" ">
-          <label>远程 API Key（${d && d.remote_key_set ? '已设置，留空保持不变' : '未设置'}）</label>
+          <label>远程 API Key（完整 key：prefix.secret；${d && d.remote_key_set ? '已设置，留空保持不变' : '未设置'}）</label>
         </div>
       </div>
       <button class="btn primary" id="ua-save">保存用户系统配置</button>

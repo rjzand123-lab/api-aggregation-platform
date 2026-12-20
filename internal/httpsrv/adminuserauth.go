@@ -26,13 +26,19 @@ func (s *Server) adminSettingsUserAuth(w http.ResponseWriter, r *http.Request, r
 	}
 }
 
+// remoteKeyConfigured 远端 API Key 是否为完整可用形态（prefix.secret）
+func remoteKeyConfigured(a *app.App) bool {
+	_, _, ok := a.RemoteAuthKeyParts()
+	return ok
+}
+
 // adminUserAuthSettings 读取当前用户系统配置
 func (s *Server) adminUserAuthSettings(w http.ResponseWriter, r *http.Request) {
 	cfg := s.App.UserAuthMailConfigFromSettings()
 	apiOK(w, map[string]any{
 		"mode":           s.App.UserAuthMode(),
 		"remote_url":     s.App.UserAuthRemoteURL(),
-		"remote_key_set": s.App.UserAuthRemoteKey() != "",
+		"remote_key_set": remoteKeyConfigured(s.App),
 		"mail_api_url":   cfg.APIURL,
 		"mail_from":      cfg.From,
 		"mail_key_set":   cfg.APIKey != "",
@@ -70,9 +76,14 @@ func (s *Server) adminUserAuthSet(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// 密钥类字段：只在填写了新值时覆盖，空值表示保持原样
+	// 密钥类字段：只在填写了新值时覆盖，空值表示保持原样；远端 Key 加密保存
 	if v, ok := body["remote_key"].(string); ok && strings.TrimSpace(v) != "" {
-		if err := s.App.SettingPut("user_auth_remote_key", strings.TrimSpace(v)); err != nil {
+		enc, eerr := s.App.KeyEncrypt(strings.TrimSpace(v))
+		if eerr != nil {
+			apiErr(w, "加密密钥不可用，无法保存", 500)
+			return
+		}
+		if err := s.App.SettingPut("user_auth_remote_key", enc); err != nil {
 			apiErr(w, "保存失败", 500)
 			return
 		}

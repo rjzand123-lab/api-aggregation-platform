@@ -17,7 +17,7 @@ func (s *Server) userLoginLogs(w http.ResponseWriter, r *http.Request, sess *ses
 		total = intOfAny(row, "c")
 	}
 	rows, err := s.App.DB.Query(
-		`SELECT id, username, success, reason, client_ip, client_ip_direct, client_ip_forwarded, ip_via, created_at
+		`SELECT id, success, reason, client_ip, created_at
 		   FROM login_logs WHERE user_id = ? AND kind = 'user'
 		  ORDER BY id DESC LIMIT ? OFFSET ?`, sess.UID, per, (page-1)*per)
 	if err != nil {
@@ -27,15 +27,11 @@ func (s *Server) userLoginLogs(w http.ResponseWriter, r *http.Request, sess *ses
 	list := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		list = append(list, map[string]any{
-			"id":               appInt(row, "id"),
-			"username":         strOf(row, "username"),
-			"success":          appInt(row, "success") == 1,
-			"reason":           strOf(row, "reason"),
-			"client_ip":        strOf(row, "client_ip"),
-			"client_ip_direct": strOf(row, "client_ip_direct"),
-			"ip_forwarded":     strOf(row, "client_ip_forwarded"),
-			"ip_via":           strOf(row, "ip_via"),
-			"created_at":       strOf(row, "created_at"),
+			"id":         appInt(row, "id"),
+			"success":    appInt(row, "success") == 1,
+			"reason":     strOf(row, "reason"),
+			"client_ip":  strOf(row, "client_ip"),
+			"created_at": strOf(row, "created_at"),
 		})
 	}
 	pages := (total + per - 1) / per

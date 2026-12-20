@@ -10,6 +10,7 @@
    历史值 #5c6a7e(深色 3.36:1) 与 #a39098(浅色 2.62:1) 都低于 AA，实测观感「灰得看不清」，
    2026-11-13 调整为达标色：深色 #7d8ba0(5.34:1)、浅色 #786267(4.90:1)。 */
 :root {
+  color-scheme: dark;
   --bg: #0b0e13; --bg-2: #0f141b; --panel: #121824; --panel-2: #161d2b;
   --line: #1f2a3a; --line-soft: #1a2331;
   --text: #e8eef5; --text-secondary: #8b98ab; --text-tertiary: #7d8ba0;
@@ -51,6 +52,7 @@
 
 /* 浅色 = 站点默认主题（无 localStorage 时 <head> 内联脚本就设 data-theme="light"）。 */
 [data-theme="light"] {
+  color-scheme: light;
   --bg: #fdf5f7; --bg-2: #fbecef; --panel: #ffffff; --panel-2: #fff0f5;
   --line: #f0d8df; --line-soft: #f6e8ec;
   --text: #2d2126; --text-secondary: #6d5b62; --text-tertiary: #786267;
@@ -131,6 +133,19 @@ body {
 }
 a { color: var(--teal-text); text-decoration: none; }
 a:hover { text-decoration: underline; }
+
+/* 浏览器自动填充会用浅色底盖掉输入框背景：用内阴影盖回主题底色，文字保持主题前景色 */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:autofill,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--ink) !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-2) inset !important;
+  box-shadow: 0 0 0 1000px var(--bg-2) inset !important;
+  caret-color: var(--ink);
+}
 
 /* ---------- 多配色入口（data-palette 浮层）----------
    admin-theme.css 与 home-theme.css 各持一份是历史原因（两套页面加载不同 CSS：

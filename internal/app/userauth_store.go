@@ -86,9 +86,13 @@ func (a *App) UserAuthRemoteURL() string {
 	return strings.TrimSpace(a.SettingGet("user_auth_remote_url", "http://192.168.2.4:88"))
 }
 
-// UserAuthRemoteKey 远程认证平台 API Key（仅 remote 模式使用）
+// UserAuthRemoteKey 远程认证平台 API Key（仅 remote 模式使用，v2 密文先解密）
 func (a *App) UserAuthRemoteKey() string {
-	return strings.TrimSpace(a.SettingGet("user_auth_remote_key", ""))
+	raw := strings.TrimSpace(a.SettingGet("user_auth_remote_key", ""))
+	if raw == "" {
+		return ""
+	}
+	return strings.TrimSpace(a.KeyDecrypt(raw))
 }
 
 // RandomDigits 生成 n 位数字验证码（crypto/rand）

@@ -51,6 +51,23 @@
 
 /* ---------- 表格单元格动作组 ---------- */
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* 行内动作区的输入框（如钱包卡密）：不在 form 内，需要单独套用主题配色 */
+.row-actions input[type="text"] {
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--bg-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: var(--fs-1, 11px);
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+.row-actions input[type="text"]:focus {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 3px rgba(var(--amber-rgb), .14);
+}
 
 /* ---------- 小徽章尺寸 ---------- */
 .badge.sm { font-size: var(--fs-1, 11px); padding: 1px 8px; }
