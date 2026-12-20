@@ -1,4 +1,4 @@
-// 本地用户系统的终端用户管理接口（/api/v1/apps/self.php）：列表与封禁/解封/禁用/删除/重置密码。
+// 本地用户系统的终端用户管理接口（/api/v1/apps/self，兼容 .php）：列表与封禁/解封/禁用/删除/重置密码/设置头像。
 package httpsrv
 
 import (
@@ -9,18 +9,8 @@ import (
 	"aiapigo/internal/mydb"
 )
 
-// handleUserAuthAppsSelf 处理 /api/v1/apps/self.php（GET 列表 / POST 管理）
-func (s *Server) handleUserAuthAppsSelf(w http.ResponseWriter, r *http.Request) {
-	bodyBytes, ok := authReadBody(w, r)
-	if !ok {
-		return
-	}
-	bodyStr := string(bodyBytes)
-	if s.App.UserAuthMode() == "remote" {
-		if s.proxyAuthToRemote(w, r, bodyBytes) {
-			return
-		}
-	}
+// authAppsSelf 处理 /api/v1/apps/self（GET 列表 / POST 管理）
+func (s *Server) authAppsSelf(w http.ResponseWriter, r *http.Request, bodyStr string) {
 	if !s.authVerifyAPIKey(w, r, bodyStr, "users.manage") {
 		return
 	}
@@ -32,15 +22,15 @@ func (s *Server) handleUserAuthAppsSelf(w http.ResponseWriter, r *http.Request) 
 		userAuthErr(w, "仅支持 GET/POST", http.StatusMethodNotAllowed)
 		return
 	}
-	body := authJSON(bodyBytes)
+	body := authJSON([]byte(bodyStr))
 	s.authAppsSelfManage(w, r, body)
 }
 
 // authAppsSelfList 获取终端用户列表
 func (s *Server) authAppsSelfList(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.App.DB.Query(
-		"SELECT id, email, username, enabled, status, ban_reason, email_verified, last_login_at, created_at " +
-			"FROM users WHERE email IS NOT NULL AND email <> '' ORDER BY id DESC")
+		"SELECT id, email, username, enabled, status, ban_reason, email_verified, last_login_at, created_at, avatar_url, avatar_status " +
+			"FROM users WHERE email IS NOT NULL AND email <> '' ORDER BY created_at DESC")
 	if err != nil {
 		logErr("user_auth", r, "查询终端用户列表失败", err)
 		userAuthErr(w, "服务暂时不可用，请稍后重试", http.StatusInternalServerError)
@@ -48,6 +38,10 @@ func (s *Server) authAppsSelfList(w http.ResponseWriter, r *http.Request) {
 	}
 	list := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
+		avatar := ""
+		if st := strOf(row, "avatar_status"); st == "" || st == "approved" {
+			avatar = strOf(row, "avatar_url")
+		}
 		list = append(list, map[string]any{
 			"id":             appInt(row, "id"),
 			"email":          strOf(row, "email"),
@@ -57,6 +51,7 @@ func (s *Server) authAppsSelfList(w http.ResponseWriter, r *http.Request) {
 			"email_verified": appInt(row, "email_verified"),
 			"last_login_at":  nullableStrValue(row, "last_login_at"),
 			"created_at":     strOf(row, "created_at"),
+			"avatar":         avatar,
 		})
 	}
 	userAuthOK(w, list, "ok")
@@ -132,19 +127,36 @@ func (s *Server) authAppsSelfManage(w http.ResponseWriter, r *http.Request, body
 		userAuthOK(w, nil, "密码已重置，终端用户需重新登录")
 	case "set_avatar":
 		avatarURL := strings.TrimSpace(strOf(body, "avatar_url"))
-		if !validAvatarURL(avatarURL) {
-			userAuthErr(w, "头像地址必须是 http/https 链接", http.StatusBadRequest)
+		if avatarURL != "" && !app.ValidAvatarURL(avatarURL) {
+			userAuthErr(w, "头像地址不正确，请填写 http:// 或 https:// 开头的图片地址", http.StatusBadRequest)
 			return
 		}
-		status := "approved"
 		if avatarURL == "" {
-			status = ""
+			if _, _, err := s.App.DB.Exec(
+				"UPDATE users SET avatar_url = '', avatar_status = 'approved', avatar_reason = '', avatar_pending_url = '' WHERE id = ?", uid); err != nil {
+				userAuthErr(w, "操作失败，请稍后重试", http.StatusInternalServerError)
+				return
+			}
+			userAuthOK(w, map[string]any{"avatar": ""}, "头像已清除")
+			return
 		}
-		if _, _, err := s.App.DB.Exec("UPDATE users SET avatar_url = ?, avatar_status = ? WHERE id = ?", avatarURL, status, uid); err != nil {
+		review, rerr := s.App.ProcessAvatarURL(uid, avatarURL)
+		if rerr != nil {
 			userAuthErr(w, "操作失败，请稍后重试", http.StatusInternalServerError)
 			return
 		}
-		userAuthOK(w, map[string]any{"avatar": avatarURL, "status": status, "reason": ""}, "头像已更新")
+		row, _ := s.App.DB.QueryRow("SELECT avatar_url, avatar_status FROM users WHERE id = ? LIMIT 1", uid)
+		avatar := ""
+		if row != nil && strOf(row, "avatar_status") == "approved" {
+			avatar = strOf(row, "avatar_url")
+		}
+		msg := "头像已更新"
+		if review.Status == "pending" {
+			msg = "头像已提交，等待审核"
+		} else if review.Status == "rejected" {
+			msg = "头像未通过审核"
+		}
+		userAuthOK(w, map[string]any{"avatar": avatar, "status": review.Status, "reason": review.Reason}, msg)
 	default:
 		userAuthErr(w, "无效操作", http.StatusBadRequest)
 	}

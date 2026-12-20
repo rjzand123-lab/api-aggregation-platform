@@ -1,9 +1,8 @@
-// 开发者密钥管理与头像举报接口：/api/v1/apps/{app_id}/keys.php 与 /api/v1/apps/self/avatar-report.php。
+// 开发者密钥管理与头像举报接口：/api/v1/apps/{app_id}/keys 与 /api/v1/apps/self/avatar-report（兼容 .php 后缀）。
 package httpsrv
 
 import (
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -12,19 +11,25 @@ import (
 
 // handleUserAuthApps 处理 /api/v1/apps/* 下的密钥管理与头像举报。
 func (s *Server) handleUserAuthApps(w http.ResponseWriter, r *http.Request) {
-	bodyBytes, ok := authReadBody(w, r)
-	if !ok {
-		return
+	bodyBytes := []byte{}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		var ok bool
+		bodyBytes, ok = authReadBody(w, r)
+		if !ok {
+			return
+		}
 	}
 	if s.App.UserAuthMode() == "remote" && s.proxyAuthToRemote(w, r, bodyBytes) {
 		return
 	}
-	path := strings.TrimPrefix(r.URL.Path, "/api/v1/apps/")
+	path := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/apps/"), ".php")
 	switch {
-	case path == "self/avatar-report.php":
+	case path == "self":
+		s.authAppsSelf(w, r, string(bodyBytes))
+	case path == "self/avatar-report":
 		s.handleAvatarReport(w, r, string(bodyBytes))
-	case strings.HasSuffix(path, "/keys.php"):
-		s.handleAppKeys(w, r, strings.TrimSuffix(path, "/keys.php"), string(bodyBytes))
+	case strings.HasSuffix(path, "/keys"):
+		s.handleAppKeys(w, r, strings.TrimSuffix(path, "/keys"), string(bodyBytes))
 	default:
 		userAuthErr(w, "未知接口", http.StatusNotFound)
 	}
@@ -78,12 +83,17 @@ func (s *Server) handleAvatarReport(w http.ResponseWriter, r *http.Request, body
 		return
 	}
 	if _, _, err := s.App.DB.Exec(
-		"UPDATE users SET avatar_status = 'pending', avatar_report_status = 'pending', avatar_report_reason = ?, avatar_reported_at = NOW() WHERE id = ?",
+		"UPDATE users SET avatar_report_status = 'pending', avatar_report_reason = ?, avatar_reported_at = NOW() WHERE id = ?",
 		reason, uid); err != nil {
 		userAuthErr(w, "操作失败，请稍后重试", http.StatusInternalServerError)
 		return
 	}
-	userAuthOK(w, map[string]any{"status": "pending"}, "举报已受理")
+	review, rerr := s.App.StrictRecheckAvatar(uid)
+	if rerr != nil {
+		userAuthOK(w, map[string]any{"status": "pending"}, "举报已受理，头像已进入人工复审")
+		return
+	}
+	userAuthOK(w, map[string]any{"status": review.Status}, "举报已受理")
 }
 
 // handleAppKeys 开发者密钥管理：仅管理员会话可调用（对应认证平台的开发者 Session）。
@@ -181,19 +191,4 @@ func (s *Server) appKeyRotate(w http.ResponseWriter, appID, keyID int) {
 		return
 	}
 	userAuthOK(w, map[string]any{"prefix": prefix, "secret": secret, "api_key": fullKey}, "密钥已轮换")
-}
-
-// validAvatarURL 头像地址只接受 http/https，空串表示清除。
-func validAvatarURL(raw string) bool {
-	if raw == "" {
-		return true
-	}
-	if len(raw) > 500 {
-		return false
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	return (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }

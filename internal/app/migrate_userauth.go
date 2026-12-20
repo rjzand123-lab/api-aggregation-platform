@@ -82,6 +82,16 @@ var schemaMigrationsUserAuth = []schemaColumn{
 		DDL: "datetime DEFAULT NULL COMMENT '头像举报时间'",
 		Why: "头像举报列表展示举报时间",
 	},
+	{
+		Table: "users", Column: "avatar_reason",
+		DDL: "varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '头像审核原因'",
+		Why: "头像审核结论需要向对接方回显原因",
+	},
+	{
+		Table: "users", Column: "avatar_pending_url",
+		DDL: "varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '待审头像地址'",
+		Why: "待审头像需要保留地址供人工与复审使用",
+	},
 }
 
 func init() {

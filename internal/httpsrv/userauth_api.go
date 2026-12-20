@@ -24,6 +24,11 @@ func userAuthOK(w http.ResponseWriter, data any, message string) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// userAuthOKNull 成功响应且显式返回 data 为 null（重置密码接口契约）
+func userAuthOKNull(w http.ResponseWriter, message string) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": nil, "message": message})
+}
+
 // userAuthErr 认证平台格式错误响应：{"ok":false,"error":...}
 func userAuthErr(w http.ResponseWriter, msg string, code int) {
 	writeJSON(w, code, map[string]any{"ok": false, "error": msg})
@@ -65,7 +70,7 @@ func authPermissionForPath(method, path string) string {
 		return "auth.login"
 	case "verify-mfa":
 		return "auth.verify"
-	case "password-reset", "password-reset-confirm":
+	case "password-reset", "password-reset-confirm", "password-reset/confirm":
 		return "auth.password_reset"
 	case "me":
 		return "auth.me"
@@ -189,8 +194,11 @@ func (s *Server) authUserByLogin(login string) (map[string]any, error) {
 var errMailNotConfigured = errors.New("邮件服务未配置")
 
 // authSendCodeMail 发验证码邮件（失败只记日志，不回显内部原因）
-func (s *Server) authSendCodeMail(email, code, typ string) error {
+func (s *Server) authSendCodeMail(email, code, typ, from string) error {
 	cfg := s.App.UserAuthMailConfigFromSettings()
+	if strings.TrimSpace(from) != "" {
+		cfg.From = strings.TrimSpace(from)
+	}
 	if cfg.APIURL == "" || cfg.APIKey == "" {
 		// 未配置邮件：不把验证码写日志（日志可读即等于账号可被接管）
 		logErr("user_auth", nil, "邮件服务未配置，验证码无法发送 email="+email, nil)
@@ -212,9 +220,13 @@ func (s *Server) authSendCodeMail(email, code, typ string) error {
 // handleUserAuthAPI 认证接口入口（/api/v1/auth/*）
 func (s *Server) handleUserAuthAPI(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/auth/"), ".php")
-	bodyBytes, ok := authReadBody(w, r)
-	if !ok {
-		return
+	bodyBytes := []byte{}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		var ok bool
+		bodyBytes, ok = authReadBody(w, r)
+		if !ok {
+			return
+		}
 	}
 	bodyStr := string(bodyBytes)
 	if s.App.UserAuthMode() == "remote" {
@@ -237,6 +249,8 @@ func (s *Server) handleUserAuthAPI(w http.ResponseWriter, r *http.Request) {
 	case "password-reset":
 		s.authPasswordReset(w, r, body)
 	case "password-reset-confirm":
+		s.authPasswordResetConfirm(w, r, body)
+	case "password-reset/confirm":
 		s.authPasswordResetConfirm(w, r, body)
 	case "me":
 		s.authMe(w, r)

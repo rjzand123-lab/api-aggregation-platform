@@ -203,3 +203,4 @@ FRP 链路解析来源 IP 时，除了本机/内网和已配置的 CDN 网段，
 > **2026-12-20 复核**：`userapi_public.go` 普通登录支持远端认证优先、本地兜底；远端成功同样走 `RecordLoginIP` 与成功日志，远端登录请求的 `X-Forwarded-For` 使用本站已解析的 `clientIP(r)`，不改变本卡 IP 信任链结论。
 
 > **2026-12-20 追加**：`server.go` 增加 `/api/v1/apps/` 分发路由；登录 IP 与请求 IP 留痕结论不变。
+\n\n> **2026-12-20 复核（认证接口路径去 .php）**：`server.go` 将 `/api/v1/apps/self.php` 路由改为 `/api/v1/apps/self`（并保留 `.php` 兼容）；本卡结论不变。

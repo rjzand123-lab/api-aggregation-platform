@@ -59,7 +59,7 @@ func (s *Server) authRegister(w http.ResponseWriter, r *http.Request, body map[s
 		userAuthErr(w, "服务暂时不可用，请稍后重试", http.StatusInternalServerError)
 		return
 	}
-	if err := s.authSendCodeMail(email, code, "register"); err != nil {
+	if err := s.authSendCodeMail(email, code, "register", strOf(body, "from")); err != nil {
 		logErr("user_auth", r, "发送注册验证码邮件失败", err)
 	}
 	userAuthOK(w, nil, "验证码已发送至您的邮箱")
@@ -140,7 +140,8 @@ func (s *Server) authRegisterAfterVerify(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	userAuthOK(w, map[string]any{
-		"user_id": uid, "email": email, "access_token": token,
+		"user_id": uid, "access_token": token,
+		"expires_in": int(s.App.UserAuthTokenTTL().Seconds()),
 	}, "注册成功")
 }
 
@@ -206,6 +207,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request, body map[stri
 	}
 	userAuthOK(w, map[string]any{
 		"user_id": uid, "email": strOf(row, "email"), "access_token": token,
+		"expires_in": int(s.App.UserAuthTokenTTL().Seconds()),
 	}, "登录成功")
 }
 
@@ -229,6 +231,7 @@ func (s *Server) authLoginAfterVerify(w http.ResponseWriter, r *http.Request, em
 	s.App.RecordLoginIP(uid, clientIP(r))
 	userAuthOK(w, map[string]any{
 		"user_id": uid, "email": email, "access_token": token,
+		"expires_in": int(s.App.UserAuthTokenTTL().Seconds()),
 	}, "登录成功")
 }
 
@@ -252,7 +255,7 @@ func (s *Server) authPasswordReset(w http.ResponseWriter, r *http.Request, body 
 		code, cerr := app.RandomDigits(6)
 		if cerr == nil {
 			if serr := s.App.SaveUserAuthCode(email, "reset", code, ""); serr == nil {
-				if merr := s.authSendCodeMail(email, code, "reset"); merr != nil {
+				if merr := s.authSendCodeMail(email, code, "reset", strOf(body, "from")); merr != nil {
 					logErr("user_auth", r, "发送重置验证码邮件失败", merr)
 				}
 			}
@@ -323,7 +326,7 @@ func (s *Server) authResetAfterVerify(w http.ResponseWriter, r *http.Request, bo
 	}
 	s.App.RevokeUserAuthTokens(uid)
 	s.sess.delByUID(uid, "user", "")
-	userAuthOK(w, nil, "密码重置成功")
+	userAuthOKNull(w, "密码重置成功")
 }
 
 // authMe 获取当前用户信息（Bearer access_token）

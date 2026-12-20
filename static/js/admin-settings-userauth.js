@@ -9,7 +9,7 @@ const AdminSettingsUserAuth = (() => {
     return `<div class="card">
       <h3>用户系统</h3>
       <p class="modal-sub">
-        登录 / 注册 / 找回密码等用户系统接口（/api/v1/auth/* 与 /api/v1/apps/self.php）的实现方式。
+        登录 / 注册 / 找回密码等用户系统接口（/api/v1/auth/* 与 /api/v1/apps/self）的实现方式。
         本地实现用本站用户表并由下方发信接口发验证码；远程认证平台把请求原样转发过去，邮件由平台自己发。
       </p>
       <div class="ua-tabs" role="tablist" aria-label="用户系统实现方式">
