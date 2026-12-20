@@ -57,6 +57,31 @@ var schemaMigrationsUserAuth = []schemaColumn{
 		DDL: "varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '封禁原因'",
 		Why: "封禁时给用户看的原因",
 	},
+	{
+		Table: "users", Column: "avatar_url",
+		DDL: "varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '头像图片地址'",
+		Why: "认证接口 set_avatar 与头像举报需要保存头像",
+	},
+	{
+		Table: "users", Column: "avatar_status",
+		DDL: "varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '头像状态：approved/pending/rejected'",
+		Why: "头像状态展示与举报复审结果",
+	},
+	{
+		Table: "users", Column: "avatar_report_status",
+		DDL: "varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '头像举报处理状态'",
+		Why: "头像举报列表与处理状态",
+	},
+	{
+		Table: "users", Column: "avatar_report_reason",
+		DDL: "varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '头像举报原因'",
+		Why: "头像举报原因留痕",
+	},
+	{
+		Table: "users", Column: "avatar_reported_at",
+		DDL: "datetime DEFAULT NULL COMMENT '头像举报时间'",
+		Why: "头像举报列表展示举报时间",
+	},
 }
 
 func init() {

@@ -12,17 +12,8 @@ import (
 	"strings"
 )
 
-// 请求体上限。改前是 decodeJSONBody 里一处未命名的 io.LimitReader(64<<20)：
-// 上限没有名字、没有按入口分档，而且**超限是静默截断**——截断后的 JSON 必然
-// 解析失败，调用方只看到「请求体必须是合法的 JSON」，既看不出真实原因，
-// 也没有可观测性。
-//
-// 两档按「谁在发」划分：
-//   - maxBodyDefault：已鉴权接口（聊天 / 管理端 / 用户端），8MB（审查 07 🟡17
-//     要求从 64MB 收敛；管理端有批量导入 JSON 的场景，1MB 会误伤，取 8MB）。
-//   - maxBodyAnonymous：匿名入口（登录 / 注册 / CSRF / 安装向导 / 公开接口），
-//     body 只有几十字节的账号密码，64KB 足够。匿名请求不该能拿大 body 占内存
-//     ——nginx 的 client_max_body_size 50m 只是外部兜底，直连端口或换反代时不存在。
+// 请求体上限分两档：已鉴权接口 8MB（兼容管理端批量导入），匿名入口 64KB。
+// 超限必须显式回 413，不再静默截断；细节见知识库《请求体上限与会话空闲超时》。
 const (
 	maxBodyDefault   = 8 << 20
 	maxBodyAnonymous = 64 << 10
@@ -42,7 +33,7 @@ func bodyLimitFor(r *http.Request) int64 {
 	if p == "/api/public" {
 		return maxBodyAnonymous
 	}
-	if strings.HasPrefix(p, "/api/v1/auth/") || p == "/api/v1/apps/self.php" {
+	if strings.HasPrefix(p, "/api/v1/auth/") || strings.HasPrefix(p, "/api/v1/apps/") {
 		return maxBodyAnonymous
 	}
 	if p == "/api/user" || p == "/api/admin" {
@@ -50,10 +41,7 @@ func bodyLimitFor(r *http.Request) int64 {
 		// 登录/注册/CSRF：匿名入口，是爆破与内存耗尽的主要面
 		case "login", "register", "register_status", "csrf":
 			return maxBodyAnonymous
-		// Trae 上传解析：复用 readUploadOrRaw 自己的两个上限（adminextra.go 的
-		// maxCredUpload / maxModelsUpload）。这里必须显式放行，否则中间件会先把
-		// 8MB 默认上限套上，让「64MB 的 state.vscdb / models.json 导入」被 413 拒绝
-		// ——那是本次收口唯一会误伤既有功能的地方，上限只认一处来源。
+			// Trae 上传解析：显式放行到 maxCredUpload / maxModelsUpload，上限只认一处来源。
 		case "trae_cred_parse":
 			return maxCredUpload
 		case "trae_models_import":
@@ -63,13 +51,8 @@ func bodyLimitFor(r *http.Request) int64 {
 	return maxBodyDefault
 }
 
-// bodyLimit 请求体上限中间件（挂在根 handler 上，覆盖所有入口）
-//
-// 为什么放在中间件而不是只改各个 handler：全仓有 100+ 处 decodeJSONBody 调用，
-// 逐个改既放大 diff 又必然漏。这里用 http.MaxBytesReader 统一给 Body 套上限
-// （超限时它还会告诉 ResponseWriter 关连接），并在 Content-Length 已知且超限时
-// **直接回 413**——正常客户端（浏览器 fetch / SDK）都会带长度，这一条就覆盖了
-// 全部入口。长度未知（chunked）的情况由解码阶段返回 errBodyTooLarge 兜底。
+// bodyLimit 请求体上限中间件：统一套 MaxBytesReader，已知长度超限直接回 413。
+// 未知长度由解码阶段返回 errBodyTooLarge 兜底。
 func bodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := bodyLimitFor(r)
@@ -90,11 +73,7 @@ func bodyLimit(next http.Handler) http.Handler {
 	})
 }
 
-// decodeAnonymousBody 匿名入口（登录 / 注册 / CSRF）的请求体解码：小上限 + 413。
-//
-// 返回 (body, true) 表示解析成功；false 表示**已写好响应**，调用方直接 return。
-// 超限回 413 而不是 400：HTTP 语义上「请求体太大」是 413，网关/监控据此区分
-// 「客户端在灌 body」与「参数写错了」。文案都是固定文案，不含驱动错误。
+// decodeAnonymousBody 匿名入口请求体解码：小上限 + 413；false 表示已写好响应。
 func decodeAnonymousBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
 	body, err := decodeJSONBodyMax(r, maxBodyAnonymous)
 	if err == nil {
@@ -152,15 +131,7 @@ func decodeJSONBodyMax(r *http.Request, limit int64) (map[string]any, error) {
 	return m, nil
 }
 
-// serverErr 内部失败的统一出口：对外固定文案，原文只进日志（2026-12-07 审查修复）。
-//
-// 改前的普遍写法是 apiErr(w, "保存失败："+err.Error(), 500)：数据库驱动错误
-// （"Error 1054 (42S22): Unknown column …"、库名/账号/SQL 片段）会原样送到
-// 调用方。用户/管理员看到的是内部结构，攻击者看到的是可用的侦察信息。
-//
-// 口径：msg 必须是**我们能对用户说的话**（"保存失败，请稍后重试"这类），
-// 绝不包含变量；err 只给 logErr。5xx 是否附调试详情由 apiErr 决定
-// （仅管理端 + 调试开关，详情落在 debug.log）。
+// serverErr 内部失败统一出口：对外固定文案、不含变量，原文只给 logErr 进日志。
 func serverErr(w http.ResponseWriter, r *http.Request, scope, msg string, err error) {
 	logErr(scope, r, msg, err)
 	apiErr(w, msg, http.StatusInternalServerError)

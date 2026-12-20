@@ -37,7 +37,18 @@ func (s *Server) authVerifyAPIKey(w http.ResponseWriter, r *http.Request, body, 
 		userAuthErr(w, "缺少 API Key 或签名", http.StatusUnauthorized)
 		return false
 	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if _, nonce, _, ok := app.ParseSigHeader(sig); !ok || nonce == "" {
+			userAuthErr(w, "缺少 nonce（防重放）", http.StatusUnauthorized)
+			return false
+		}
+	}
 	ok, msg := s.App.VerifyUserAuthSignature(prefix, sig, body, needPerm)
+	if !ok && s.App.UserAuthMode() == "remote" {
+		if rok, _ := s.App.VerifyConfiguredRemoteSignature(prefix, sig, body); rok {
+			ok, msg = true, ""
+		}
+	}
 	if !ok {
 		userAuthErr(w, msg, http.StatusUnauthorized)
 		return false
@@ -64,8 +75,8 @@ func authPermissionForPath(method, path string) string {
 	return ""
 }
 
-// proxyAuthToRemote 远程模式：把请求原样转发给认证平台
-func (s *Server) proxyAuthToRemote(w http.ResponseWriter, r *http.Request, body []byte) {
+// proxyAuthToRemote 远程模式：把请求原样转发给认证平台；远端不可用时返回 false 由调用方回落本地。
+func (s *Server) proxyAuthToRemote(w http.ResponseWriter, r *http.Request, body []byte) bool {
 	base := strings.TrimRight(s.App.UserAuthRemoteURL(), "/")
 	target := base + r.URL.Path
 	if r.URL.RawQuery != "" {
@@ -73,10 +84,10 @@ func (s *Server) proxyAuthToRemote(w http.ResponseWriter, r *http.Request, body 
 	}
 	req, err := http.NewRequest(r.Method, target, strings.NewReader(string(body)))
 	if err != nil {
-		userAuthErr(w, "远程认证平台地址无效", http.StatusBadGateway)
-		return
+		logErr("user_auth", r, "创建远端认证请求失败", err)
+		return false
 	}
-	for _, h := range []string{"Content-Type", "X-Api-Key", "X-Signature", "Authorization"} {
+	for _, h := range []string{"Content-Type", "X-Api-Key", "X-Signature", "Authorization", "Cookie"} {
 		if v := r.Header.Get(h); v != "" {
 			req.Header.Set(h, v)
 		}
@@ -84,14 +95,24 @@ func (s *Server) proxyAuthToRemote(w http.ResponseWriter, r *http.Request, body 
 	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		userAuthErr(w, "远程认证平台暂时不可用", http.StatusBadGateway)
-		return
+		logErr("user_auth", r, "请求远端认证平台失败", err)
+		return false
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 500 {
+		logErr("user_auth", r, "远端认证平台返回服务端错误", nil)
+		return false
+	}
+	var check map[string]any
+	if err := json.Unmarshal(data, &check); err != nil {
+		logErr("user_auth", r, "远端认证平台返回非 JSON 响应", err)
+		return false
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(resp.StatusCode)
 	w.Write(data)
+	return true
 }
 
 // authReadBody 读请求体并做上限保护
@@ -197,17 +218,12 @@ func (s *Server) handleUserAuthAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	bodyStr := string(bodyBytes)
 	if s.App.UserAuthMode() == "remote" {
-		s.proxyAuthToRemote(w, r, bodyBytes)
-		return
+		if s.proxyAuthToRemote(w, r, bodyBytes) {
+			return
+		}
 	}
 	if !s.authVerifyAPIKey(w, r, bodyStr, authPermissionForPath(r.Method, path)) {
 		return
-	}
-	if path == "batch-import" && r.Method == http.MethodPost {
-		if _, nonce, _, sigOK := app.ParseSigHeader(r.Header.Get("X-Signature")); !sigOK || nonce == "" {
-			userAuthErr(w, "缺少 nonce（防重放）", http.StatusUnauthorized)
-			return
-		}
 	}
 	body := authJSON(bodyBytes)
 

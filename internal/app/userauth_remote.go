@@ -59,8 +59,12 @@ func splitRemoteAuthKey(raw string) (prefix, secret string, ok bool) {
 }
 
 func remoteAuthSignature(secret, ts, nonce, body string) string {
+	base := ts + "." + body
+	if nonce != "" {
+		base = ts + "." + nonce + "." + body
+	}
 	m := hmac.New(sha512.New, []byte(secret))
-	_, _ = m.Write([]byte(ts + "." + nonce + "." + body))
+	_, _ = m.Write([]byte(base))
 	return hex.EncodeToString(m.Sum(nil))
 }
 

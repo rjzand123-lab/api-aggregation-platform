@@ -124,20 +124,9 @@ func (s *Server) adminUserAuthKeys(w http.ResponseWriter, r *http.Request) {
 
 // adminUserAuthKeyCreate 生成新的应用 API 密钥（secret 仅本次显示）
 func (s *Server) adminUserAuthKeyCreate(w http.ResponseWriter, r *http.Request) {
-	prefix, secret, fullKey, err := app.GenAppAPIKey()
-	if err != nil {
-		apiErr(w, "生成密钥失败", 500)
-		return
-	}
-	encSecret, eerr := s.App.KeyEncrypt(secret)
-	if eerr != nil {
-		apiErr(w, "加密密钥不可用，无法保存", 500)
-		return
-	}
 	perms := `["auth.register","auth.login","auth.verify","auth.password_reset","auth.me"]`
-	if _, _, err := s.App.DB.Exec(
-		"INSERT INTO app_api_keys (app_id, prefix, secret, permissions, rate_limit, status) VALUES (1,?,?,?,60,1)",
-		prefix, encSecret, perms); err != nil {
+	prefix, secret, fullKey, err := s.createUserAuthKey(1, perms, 60)
+	if err != nil {
 		apiErr(w, "保存失败", 500)
 		return
 	}
@@ -158,28 +147,35 @@ func (s *Server) adminUserAuthKeyRotate(w http.ResponseWriter, r *http.Request) 
 		apiErr(w, "操作失败", 500)
 		return
 	}
-	prefix, secret, fullKey, gerr := app.GenAppAPIKey()
-	if gerr != nil {
-		apiErr(w, "生成密钥失败", 500)
-		return
-	}
-	encSecret, eerr := s.App.KeyEncrypt(secret)
-	if eerr != nil {
-		apiErr(w, "加密密钥不可用，无法保存", 500)
-		return
-	}
 	perms := strOf(row, "permissions")
 	if perms == "" {
 		perms = `["auth.register","auth.login","auth.verify","auth.password_reset","auth.me"]`
 	}
-	if _, _, err := s.App.DB.Exec(
-		"INSERT INTO app_api_keys (app_id, prefix, secret, permissions, rate_limit, status) VALUES (1,?,?,?,?,1)",
-		prefix, encSecret, perms, appInt(row, "rate_limit")); err != nil {
+	prefix, secret, fullKey, err := s.createUserAuthKey(1, perms, appInt(row, "rate_limit"))
+	if err != nil {
 		apiErr(w, "保存失败", 500)
 		return
 	}
 	apiOK(w, map[string]any{"prefix": prefix, "secret": secret, "api_key": fullKey,
 		"message": "密钥已轮换，新密钥如下"})
+}
+
+// createUserAuthKey 生成并保存一把应用 API 密钥（secret 加密存储）。
+func (s *Server) createUserAuthKey(appID int, perms string, rateLimit int) (prefix, secret, fullKey string, err error) {
+	prefix, secret, fullKey, err = app.GenAppAPIKey()
+	if err != nil {
+		return "", "", "", err
+	}
+	encSecret, eerr := s.App.KeyEncrypt(secret)
+	if eerr != nil {
+		return "", "", "", eerr
+	}
+	if _, _, err = s.App.DB.Exec(
+		"INSERT INTO app_api_keys (app_id, prefix, secret, permissions, rate_limit, status) VALUES (?,?,?,?,?,1)",
+		appID, prefix, encSecret, perms, rateLimit); err != nil {
+		return "", "", "", err
+	}
+	return prefix, secret, fullKey, nil
 }
 
 // adminUserAuthKeyRevoke 吊销密钥

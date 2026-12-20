@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -249,6 +250,17 @@ func GenAppAPIKey() (prefix, secret, fullKey string, err error) {
 	return prefix, secret, prefix + "." + secret, nil
 }
 
+// userAuthSignature 计算应用接口签名：GET（无 nonce）为 ts+"."+body，其余为 ts+"."+nonce+"."+body。
+func userAuthSignature(secret, ts, nonce, body string) string {
+	base := ts + "." + body
+	if nonce != "" {
+		base = ts + "." + nonce + "." + body
+	}
+	mac := hmac.New(sha512.New, []byte(secret))
+	mac.Write([]byte(base))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 // VerifyUserAuthSignature 校验应用 API Key 的 HMAC 签名、时间窗与所需权限
 func (a *App) VerifyUserAuthSignature(prefix, sigHeader, body, needPerm string) (bool, string) {
 	row, err := a.DB.QueryRow(
@@ -279,13 +291,34 @@ func (a *App) VerifyUserAuthSignature(prefix, sigHeader, body, needPerm string) 
 	if err != nil || absInt64(time.Now().Unix()-tsNum) > 300 {
 		return false, "签名已过期"
 	}
-	base := ts + "." + body
-	if nonce != "" {
-		base = ts + "." + nonce + "." + body
+	expected := userAuthSignature(secret, ts, nonce, body)
+	if subtle.ConstantTimeCompare([]byte(expected), []byte(v1)) != 1 {
+		return false, "签名验证失败"
 	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(base))
-	expected := hex.EncodeToString(mac.Sum(nil))
+	if nonce != "" {
+		fresh, err := a.Redis.SetNXEx("nonce:userauth:"+prefix+":"+nonce, 1, 300)
+		if err != nil || !fresh {
+			return false, "Nonce 已使用"
+		}
+	}
+	return true, ""
+}
+
+// VerifyConfiguredRemoteSignature 远端模式下用已配置的远端 API Key 验签，供远端不可用时本地接手。
+func (a *App) VerifyConfiguredRemoteSignature(prefix, sigHeader, body string) (bool, string) {
+	rp, secret, ok := a.RemoteAuthKeyParts()
+	if !ok || prefix != rp {
+		return false, ""
+	}
+	ts, nonce, v1, ok := parseSignatureHeader(sigHeader)
+	if !ok {
+		return false, "签名格式错误"
+	}
+	tsNum, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil || absInt64(time.Now().Unix()-tsNum) > 300 {
+		return false, "签名已过期"
+	}
+	expected := userAuthSignature(secret, ts, nonce, body)
 	if subtle.ConstantTimeCompare([]byte(expected), []byte(v1)) != 1 {
 		return false, "签名验证失败"
 	}

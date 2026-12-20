@@ -338,3 +338,5 @@ source_files:
 > **2026-12-19 复核（停用仍签到 + 账号级固定出口）**：本轮新增账号专属代理出口（按账号分配 mihomo 出口节点、专属本地监听端口）与停用账号仍进签到列表并继续自动签到的逻辑；本卡结论未受影响。
 
 > **2026-12-19 复核（WorkBuddy 模型探针与测速）**：本轮改动 `adminapi_handlers.go、userapi_handlers.go`（模型条目补 `promos`/`busy_level` 字段；新增 WorkBuddy 可用性探针与输出测速 `wb_model_probe`/`wb_model_tps` 路由及前端按钮）；本卡结论未受影响。
+
+> **2026-12-20 复核**：`server.go` 增加 `/api/v1/apps/` 分发路由；工单与 API 权限暂停结论不变。

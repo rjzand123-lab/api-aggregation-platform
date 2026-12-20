@@ -63,6 +63,7 @@ func (s *Server) Handler() http.Handler {
 	// 本地用户系统认证接口（对齐 88 认证平台文档）：/api/v1/auth/* 与 /api/v1/apps/self.php
 	mux.HandleFunc("/api/v1/auth/", s.handleUserAuthAPI)
 	mux.HandleFunc("/api/v1/apps/self.php", s.handleUserAuthAppsSelf)
+	mux.HandleFunc("/api/v1/apps/", s.handleUserAuthApps)
 	// 安装向导：仅在未安装时可用，已安装会 302 到首页。
 	// 必须在 "/" 静态托管之前注册，否则会被 static.go 的 /install 屏蔽规则吃掉。
 	mux.HandleFunc("/install", s.handleInstall)
@@ -88,7 +89,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	healthy := dbOK && redisOK
 
 	// 配置漂移检测：config.php 在进程启动后被改过 → 进程仍在用旧配置。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	diskFP := config.FileFingerprint(s.App.Cfg.Root)
 	configStale := diskFP != "" && diskFP != s.App.Cfg.Fingerprint
 
@@ -126,7 +127,7 @@ func (s *Server) handleV1(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 请求来源 IP 快照（2026-12-11）：在**进入任何业务分支之前**放一次，
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	r = r.WithContext(app.WithIPInfo(r.Context(),
 		app.ResolveIPInfo(r.Header, r.RemoteAddr, s.App)))
 
@@ -192,7 +193,7 @@ func (s *Server) v1Auth(w http.ResponseWriter, r *http.Request, route string) (*
 	client := s.App.AuthBearer(key)
 	if client != nil {
 		// API 权限暂停（内容安全命中，2026-12-09）：不封账号、不删会话。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		if client.User != nil && appInt(client.User, "api_banned") == 1 && isMessageRoute(route) {
 			const banMsg = "该账号的 API 权限已暂停：请求含平台禁止的内容。请登录用户中心，在「工单」中提交申诉，管理员核实后恢复。"
 			if isAnthropicRoute(route) {
@@ -302,7 +303,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		// 允许同源页面被 iframe 嵌套（与 X-Frame-Options: SAMEORIGIN 同义）。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		h.Set("Content-Security-Policy", "frame-ancestors 'self'")
 		next.ServeHTTP(w, r)
 	})

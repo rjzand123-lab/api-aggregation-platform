@@ -357,3 +357,7 @@ Deepseek-AI破甲12.8更新.zip
 # WorkBuddy 促销标记与模型负载（2026-12-19）：解析错了不报错，只表现为「徽章不对」或「负载永远 unknown」。
 !internal/app/workbuddy_promo_busy_test.go
 !internal/app/workbuddy_tps_probe_test.go
+
+# 认证平台签名固定为 HMAC-SHA512、头像地址仅允许 http/https：签错/放宽会静默放行，必须常驻断言。
+!internal/app/userauth_sign_test.go
+!internal/httpsrv/userauth_apps_test.go

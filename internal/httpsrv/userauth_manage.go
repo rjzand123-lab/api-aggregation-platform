@@ -17,8 +17,9 @@ func (s *Server) handleUserAuthAppsSelf(w http.ResponseWriter, r *http.Request) 
 	}
 	bodyStr := string(bodyBytes)
 	if s.App.UserAuthMode() == "remote" {
-		s.proxyAuthToRemote(w, r, bodyBytes)
-		return
+		if s.proxyAuthToRemote(w, r, bodyBytes) {
+			return
+		}
 	}
 	if !s.authVerifyAPIKey(w, r, bodyStr, "users.manage") {
 		return
@@ -29,11 +30,6 @@ func (s *Server) handleUserAuthAppsSelf(w http.ResponseWriter, r *http.Request) 
 	}
 	if r.Method != http.MethodPost {
 		userAuthErr(w, "仅支持 GET/POST", http.StatusMethodNotAllowed)
-		return
-	}
-	// 管理操作必须携带 nonce 防重放
-	if _, nonce, _, sigOK := app.ParseSigHeader(r.Header.Get("X-Signature")); !sigOK || nonce == "" {
-		userAuthErr(w, "缺少 nonce（防重放）", http.StatusUnauthorized)
 		return
 	}
 	body := authJSON(bodyBytes)
@@ -134,6 +130,21 @@ func (s *Server) authAppsSelfManage(w http.ResponseWriter, r *http.Request, body
 		s.App.RevokeUserAuthTokens(uid)
 		s.sess.delByUID(uid, "user", "")
 		userAuthOK(w, nil, "密码已重置，终端用户需重新登录")
+	case "set_avatar":
+		avatarURL := strings.TrimSpace(strOf(body, "avatar_url"))
+		if !validAvatarURL(avatarURL) {
+			userAuthErr(w, "头像地址必须是 http/https 链接", http.StatusBadRequest)
+			return
+		}
+		status := "approved"
+		if avatarURL == "" {
+			status = ""
+		}
+		if _, _, err := s.App.DB.Exec("UPDATE users SET avatar_url = ?, avatar_status = ? WHERE id = ?", avatarURL, status, uid); err != nil {
+			userAuthErr(w, "操作失败，请稍后重试", http.StatusInternalServerError)
+			return
+		}
+		userAuthOK(w, map[string]any{"avatar": avatarURL, "status": status, "reason": ""}, "头像已更新")
 	default:
 		userAuthErr(w, "无效操作", http.StatusBadRequest)
 	}

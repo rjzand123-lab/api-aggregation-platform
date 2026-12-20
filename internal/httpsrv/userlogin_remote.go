@@ -26,6 +26,7 @@ func (s *Server) finishRemoteUserLogin(w http.ResponseWriter, r *http.Request, r
 		apiErr(w, "账户已被禁用", 403)
 		return
 	}
+	s.syncRemotePasswordToLocal(row, password)
 	s.throttleClear("user", ip)
 	s.throttleClear("user_usr", userKey)
 	uid := appInt(row, "id")
@@ -88,6 +89,26 @@ func (s *Server) resolveRemoteLocalUser(w http.ResponseWriter, r *http.Request, 
 		return nil, ierr
 	}
 	return s.App.DB.QueryRow("SELECT * FROM users WHERE id = ? LIMIT 1", int(lastID))
+}
+
+// syncRemotePasswordToLocal 远端登录成功后，把本次校验通过的密码哈希写回本地已有账号。
+func (s *Server) syncRemotePasswordToLocal(row map[string]any, password string) {
+	uid := appInt(row, "id")
+	if uid <= 0 || password == "" {
+		return
+	}
+	if ok, err := VerifyPassword(strOf(row, "pass_hash"), password); err == nil && ok {
+		return
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return
+	}
+	if _, _, err := s.App.DB.Exec("UPDATE users SET pass_hash = ? WHERE id = ?", hash, uid); err != nil {
+		return
+	}
+	s.App.RevokeUserAuthTokens(uid)
+	s.sess.delByUID(uid, "user", "")
 }
 
 // remoteLocalUsername 远端成功但本地无账号时，用邮箱前缀或登录名生成可显示的本地用户名。
