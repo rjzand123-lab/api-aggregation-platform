@@ -36,6 +36,37 @@
       <div class="sub">API 聚合网站 · 登录后进入个人中心</div>
     </div>
     <div id="err-box"></div>
+    <!-- 老账号首次登录补邮箱：登录表单验证通过后显示，验证码通过前不建立会话 -->
+    <div id="bind-box" style="display:none;">
+      <form id="bind-form1">
+        <p class="ff-hint" style="margin:0;">首次登录需要补全邮箱并同步到认证平台。邮箱验证码会发送到下面填写的地址。</p>
+        <div>
+          <div class="ff">
+            <input type="email" id="bind-email" name="email" autocomplete="email" placeholder=" " required>
+            <label>邮箱</label>
+          </div>
+          <p class="ff-hint">请填写常用邮箱，之后用它登录</p>
+        </div>
+        <div>
+          <div class="ff">
+            <input type="password" id="bind-newpass" name="new_password" autocomplete="new-password" placeholder=" ">
+            <label>新密码（可选）</label>
+          </div>
+          <p class="ff-hint">留空沿用刚才的密码；认证平台要求至少 12 位且包含数字，原密码不满足时请在这里设置新密码</p>
+        </div>
+        <button class="btn btn-primary" id="bind-send" type="submit">发送验证码</button>
+        <p style="margin-top:16px;font-size:var(--fs-1, 11px);color:var(--ink-dim);text-align:center;"><a href="#" id="bind-cancel">返回重新登录</a></p>
+      </form>
+      <form id="bind-form2" style="display:none;">
+        <p class="ff-hint" id="bind-tip" style="margin:0;"></p>
+        <div class="ff">
+          <input type="text" id="bind-code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder=" " required>
+          <label>邮箱验证码</label>
+        </div>
+        <button class="btn btn-primary" id="bind-submit" type="submit">验证并完成</button>
+        <p style="margin-top:16px;font-size:var(--fs-1, 11px);color:var(--ink-dim);text-align:center;"><a href="#" id="bind-back">重新填写邮箱</a></p>
+      </form>
+    </div>
     <form id="login-form">
       <!-- 浮动标签：input 必须在前、label 紧随其后（CSS 用相邻兄弟选择器），
            且 placeholder 必须是一个空格，否则 :placeholder-shown 恒为 false。 -->
@@ -49,7 +80,7 @@
       </div>
       <button class="btn btn-primary" type="submit">登录</button>
     </form>
-    <p style="margin-top:16px;font-size:var(--fs-1, 11px);color:var(--ink-dim);text-align:center;">没有账号？<a href="register.html">立即注册</a>，或联系管理员开通</p>
+    <p id="reg-hint" style="margin-top:16px;font-size:var(--fs-1, 11px);color:var(--ink-dim);text-align:center;">没有账号？<a href="register.html">立即注册</a>，或联系管理员开通</p>
     <!-- 协议入口：未登录用户看不到侧栏，这一页是唯一能触达协议的未登录页面 -->
     <p style="margin-top:8px;font-size:var(--fs-1, 11px);color:var(--ink-dim);text-align:center;">
       <a href="/user/terms.html">用户协议</a> · <a href="/user/privacy.html">隐私协议</a>
@@ -62,23 +93,123 @@
 <script src="/static/js/common-theme.js?v=90c84c15"></script>
 <script src="/static/js/api.js?v=ab9dc212"></script>
 <script>
-document.getElementById('login-form').addEventListener('submit', async function (e) {
-  e.preventDefault();
-  const btn = this.querySelector('button');
-  btn.disabled = true; btn.textContent = '登录中…';
+(function () {
   const errBox = document.getElementById('err-box');
-  errBox.innerHTML = '';
-  try {
-    await Api.call('/api/user?route=login', {
-      method: 'POST',
-      body: { username: this.username.value, password: this.password.value },
-    }, true);
-    window.location.href = '/user/index.html';
-  } catch (err) {
-    errBox.innerHTML = '<div class="alert err">' + App.esc(err.message) + '</div>';
-    btn.disabled = false; btn.textContent = '登录';
+  const loginForm = document.getElementById('login-form');
+  const regHint = document.getElementById('reg-hint');
+  const bindBox = document.getElementById('bind-box');
+  const bindForm1 = document.getElementById('bind-form1');
+  const bindForm2 = document.getElementById('bind-form2');
+  const bindTip = document.getElementById('bind-tip');
+  const bindCode = document.getElementById('bind-code');
+  let cred = { username: '', password: '' };
+  let bindToken = '';
+
+  function showErr(msg) {
+    errBox.innerHTML = '<div class="alert err">' + App.esc(msg) + '</div>';
   }
-});
+  function clearErr() { errBox.innerHTML = ''; }
+  function setBusy(btn, busy, text) {
+    btn.disabled = busy;
+    btn.textContent = text;
+  }
+  function showBind() {
+    clearErr();
+    loginForm.style.display = 'none';
+    if (regHint) regHint.style.display = 'none';
+    bindBox.style.display = '';
+    bindForm1.style.display = '';
+    bindForm2.style.display = 'none';
+    document.getElementById('bind-email').focus();
+  }
+  function backToLogin() {
+    bindBox.style.display = 'none';
+    loginForm.style.display = '';
+    if (regHint) regHint.style.display = '';
+    clearErr();
+  }
+
+  loginForm.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const btn = this.querySelector('button');
+    const username = this.username.value.trim();
+    const password = this.password.value;
+    clearErr();
+    setBusy(btn, true, '登录中…');
+    try {
+      const d = await Api.call('/api/user?route=login', {
+        method: 'POST',
+        body: { username: username, password: password },
+      }, true);
+      if (d && d.need_email_bind) {
+        cred = { username: username, password: password };
+        setBusy(btn, false, '登录');
+        showBind();
+        return;
+      }
+      window.location.href = '/user/index.html';
+    } catch (err) {
+      showErr(err.message);
+      setBusy(btn, false, '登录');
+    }
+  });
+
+  bindForm1.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const btn = document.getElementById('bind-send');
+    const email = document.getElementById('bind-email').value.trim();
+    const newPassword = document.getElementById('bind-newpass').value;
+    clearErr();
+    if (!email) { showErr('请填写邮箱'); return; }
+    setBusy(btn, true, '发送中…');
+    try {
+      const d = await Api.call('/api/user?route=email_bind_send', {
+        method: 'POST',
+        body: { username: cred.username, password: cred.password, email: email, new_password: newPassword },
+      }, true);
+      bindToken = (d && d.bind_token) || '';
+      bindTip.textContent = '验证码已发送至 ' + ((d && d.email) || email) + '，请查收邮件（垃圾箱也看一下）。';
+      bindCode.value = '';
+      bindForm1.style.display = 'none';
+      bindForm2.style.display = '';
+      bindCode.focus();
+    } catch (err) {
+      showErr(err.message);
+    } finally {
+      setBusy(btn, false, '发送验证码');
+    }
+  });
+
+  bindForm2.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const btn = document.getElementById('bind-submit');
+    const code = bindCode.value.trim();
+    clearErr();
+    if (!code) { showErr('请填写邮箱验证码'); return; }
+    setBusy(btn, true, '验证中…');
+    try {
+      await Api.call('/api/user?route=email_bind_verify', {
+        method: 'POST',
+        body: { bind_token: bindToken, code: code },
+      }, true);
+      window.location.href = '/user/index.html';
+    } catch (err) {
+      showErr(err.message);
+      setBusy(btn, false, '验证并完成');
+    }
+  });
+
+  document.getElementById('bind-cancel').addEventListener('click', function (e) {
+    e.preventDefault();
+    backToLogin();
+  });
+  document.getElementById('bind-back').addEventListener('click', function (e) {
+    e.preventDefault();
+    clearErr();
+    bindForm2.style.display = 'none';
+    bindForm1.style.display = '';
+  });
+})();
 (function () {
   const errBox = document.getElementById('err-box');
   if (errBox && new URLSearchParams(location.search).has('registered')) {

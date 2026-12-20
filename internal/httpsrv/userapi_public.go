@@ -64,6 +64,12 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 		s.throttleClear("user", ip)
 		s.throttleClear("user_usr", userKey)
 
+		// 无邮箱或未验证邮箱的老账号：先补邮箱，验证码通过前不建会话。
+		if strings.TrimSpace(strOf(u, "email")) == "" || appInt(u, "email_verified") != 1 {
+			apiOK(w, map[string]any{"need_email_bind": true, "username": strOf(u, "username")})
+			return
+		}
+
 		// 与管理员登录同一口径：旧 bcrypt 登录成功后升级为 Argon2id，
 		// 已是最新算法的账号直接跳过，不做任何多余计算。
 		s.UpgradePasswordIfNeeded("users", appInt(u, "id"), passwordPlain, strOf(u, "pass_hash"))
@@ -81,6 +87,12 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 		apiOK(w, map[string]any{"user": map[string]any{
 			"id": appInt(u, "id"), "username": strOf(u, "username"), "level": appInt(u, "level"),
 		}})
+
+	case "email_bind_send":
+		s.userEmailBindSend(w, r)
+
+	case "email_bind_verify":
+		s.userEmailBindVerify(w, r)
 
 	case "register", "register_status":
 		// 注册开关（settings.register_enabled，默认关闭）

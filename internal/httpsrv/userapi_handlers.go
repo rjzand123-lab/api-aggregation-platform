@@ -30,6 +30,9 @@ var userHandlers = map[string]userRoute{
 	"login":           {h: userPublicHandler, pub: true},
 	"register":        {h: userPublicHandler, pub: true},
 	"register_status": {h: userPublicHandler, pub: true},
+	// 老账号首次登录补邮箱（迁移用，验证码通过前不建会话）
+	"email_bind_send":   {h: userPublicHandler, pub: true},
+	"email_bind_verify": {h: userPublicHandler, pub: true},
 
 	// —— 会话 ——
 	"logout": {h: userLogoutHandler},

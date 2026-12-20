@@ -341,3 +341,5 @@ source_files:
 
 > **2026-12-20 复核**：`server.go` 增加 `/api/v1/apps/` 分发路由；工单与 API 权限暂停结论不变。
 \n\n> **2026-12-20 复核（认证接口路径去 .php）**：`server.go` 将 `/api/v1/apps/self.php` 路由改为 `/api/v1/apps/self`（并保留 `.php` 兼容）；本卡结论不变。
+
+> **2026-12-20 复核（老账号补邮箱）**：`userapi_handlers.go` 仅新增两条补邮箱路由登记；工单与权限暂停结论不变。
