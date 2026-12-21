@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-75538fa8fa5c2a68
+title: static/css · 6
+dir_name: m-75538fa8fa5c2a68
+scope: [static/css/user-register-agree.css, static/css/user-shop-compare.css, static/css/user-shop-custom-quota.css, static/css/user-shop-custom.css, static/css/user-shop-notice.css, static/css/user-shop-plan-note.css, static/css/user-shop-plan-vars.css, static/css/user-shop-relook.css, static/css/user-shop-tabs.css, static/css/user-shop.css, static/css/user-tour.css]
+source_files: [static/css/user-register-agree.css, static/css/user-shop-compare.css, static/css/user-shop-custom-quota.css, static/css/user-shop-custom.css, static/css/user-shop-notice.css, static/css/user-shop-plan-note.css, static/css/user-shop-plan-vars.css, static/css/user-shop-relook.css, static/css/user-shop-tabs.css, static/css/user-shop.css, static/css/user-tour.css]
+children: []
+depends_on: []
+page: zh/content/核心功能模块/m-75538fa8fa5c2a68.md

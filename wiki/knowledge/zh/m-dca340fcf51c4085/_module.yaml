@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-dca340fcf51c4085
+title: internal/httpsrv · 16
+dir_name: m-dca340fcf51c4085
+scope: [internal/httpsrv/static_content_assets.go, internal/httpsrv/static_content_merge.go, internal/httpsrv/static_content_test.go, internal/httpsrv/stream_prelude.go, internal/httpsrv/stream_prelude_test.go, internal/httpsrv/streamfail.go, internal/httpsrv/streamfail_firstbyte_test.go, internal/httpsrv/streamfail_test.go, internal/httpsrv/streamfail_write.go, internal/httpsrv/ui-scale-assets_test.go, internal/httpsrv/ui-scale-css.go, internal/httpsrv/ui-scale.go]
+source_files: [internal/httpsrv/static_content_assets.go, internal/httpsrv/static_content_merge.go, internal/httpsrv/static_content_test.go, internal/httpsrv/stream_prelude.go, internal/httpsrv/stream_prelude_test.go, internal/httpsrv/streamfail.go, internal/httpsrv/streamfail_firstbyte_test.go, internal/httpsrv/streamfail_test.go, internal/httpsrv/streamfail_write.go, internal/httpsrv/ui-scale-assets_test.go, internal/httpsrv/ui-scale-css.go, internal/httpsrv/ui-scale.go]
+children: []
+depends_on: [m-1b37588b419cf3e1, m-2400ecbcc006e1e9, m-5030819ad19e314f, m-51e87e1265270811, m-c2bd9716b7c2636a, m-f19556ad8395991f, m-fbda6e11fe199a47, m-fea8c65a6f5d531f]
+page: zh/content/核心功能模块/m-dca340fcf51c4085.md

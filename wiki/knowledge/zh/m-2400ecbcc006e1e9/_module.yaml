@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-2400ecbcc006e1e9
+title: internal/app · 33
+dir_name: m-2400ecbcc006e1e9
+scope: [internal/app/moderation_tuning_test.go, internal/app/moderation_unbound_judge.go, internal/app/moderation_unbound_test.go, internal/app/no_content.go, internal/app/no_content_test.go, internal/app/noticeacks.go, internal/app/numberutil.go, internal/app/param_hint.go, internal/app/param_profile.go, internal/app/param_profile_ext_test.go, internal/app/partexhaust_count.go, internal/app/partexhaust_count_test.go]
+source_files: [internal/app/moderation_tuning_test.go, internal/app/moderation_unbound_judge.go, internal/app/moderation_unbound_test.go, internal/app/no_content.go, internal/app/no_content_test.go, internal/app/noticeacks.go, internal/app/numberutil.go, internal/app/param_hint.go, internal/app/param_profile.go, internal/app/param_profile_ext_test.go, internal/app/partexhaust_count.go, internal/app/partexhaust_count_test.go]
+children: []
+depends_on: [m-148062edd110c34b, m-1b37588b419cf3e1, m-1d053c1d26143016, m-51e87e1265270811, m-615096e5ef5076e9, m-6449e76a06f582dd, m-690f8d33859f4708, m-82eee8c499fe4e11, m-8d17296b8f07d1e1, m-ab910bb28d302f2d, m-af1757e7e3d5278f, m-b56fbe220a603e0b, m-d22d69241d1b667a, m-e3e19cbfed3c56d4, m-e91cfdb275f1edfd, m-f34846cfe808dabd, m-fea8c65a6f5d531f]
+page: zh/content/核心功能模块/m-2400ecbcc006e1e9.md

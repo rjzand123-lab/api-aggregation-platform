@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: m-759e03f2b4405f7e
+title: tools/abogus/browsers/chrome-linux64
+dir_name: m-759e03f2b4405f7e
+scope: [tools/abogus/browsers/chrome-linux64/vk_swiftshader_icd.json]
+source_files: [tools/abogus/browsers/chrome-linux64/vk_swiftshader_icd.json]
+children: []
+depends_on: []

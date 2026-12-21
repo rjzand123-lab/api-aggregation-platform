@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-ade24ac6c3d0d325
+title: internal/app · 29
+dir_name: m-ade24ac6c3d0d325
+scope: [internal/app/moderation_judge_test.go, internal/app/moderation_normalize_helper.go, internal/app/moderation_normalize_helper_test.go, internal/app/moderation_payload.go, internal/app/moderation_payload_merge.go, internal/app/moderation_payload_test.go, internal/app/moderation_pending.go, internal/app/moderation_pending_sse.go, internal/app/moderation_pending_test.go, internal/app/moderation_read.go, internal/app/moderation_records.go, internal/app/moderation_records_test.go]
+source_files: [internal/app/moderation_judge_test.go, internal/app/moderation_normalize_helper.go, internal/app/moderation_normalize_helper_test.go, internal/app/moderation_payload.go, internal/app/moderation_payload_merge.go, internal/app/moderation_payload_test.go, internal/app/moderation_pending.go, internal/app/moderation_pending_sse.go, internal/app/moderation_pending_test.go, internal/app/moderation_read.go, internal/app/moderation_records.go, internal/app/moderation_records_test.go]
+children: []
+depends_on: [m-103477069718ba67, m-1d053c1d26143016, m-2400ecbcc006e1e9, m-28e5f34a808abdc5, m-690f8d33859f4708, m-8d17296b8f07d1e1, m-b56fbe220a603e0b, m-d22d69241d1b667a]
+page: zh/content/核心功能模块/m-ade24ac6c3d0d325.md

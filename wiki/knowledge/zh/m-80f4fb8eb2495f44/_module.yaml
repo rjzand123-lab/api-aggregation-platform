@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-80f4fb8eb2495f44
+title: internal/app · 62
+dir_name: m-80f4fb8eb2495f44
+scope: [internal/app/trae_login_region.go, internal/app/trae_payload_test.go, internal/app/trae_probe.go, internal/app/trae_probe_packs.go, internal/app/trae_probe_packs_test.go, internal/app/trae_profile.go, internal/app/trae_profile_test.go, internal/app/trae_rates.go, internal/app/trae_refresh.go, internal/app/trae_refresh_all.go, internal/app/trae_refresh_contract.go, internal/app/trae_refresh_test.go]
+source_files: [internal/app/trae_login_region.go, internal/app/trae_payload_test.go, internal/app/trae_probe.go, internal/app/trae_probe_packs.go, internal/app/trae_probe_packs_test.go, internal/app/trae_profile.go, internal/app/trae_profile_test.go, internal/app/trae_rates.go, internal/app/trae_refresh.go, internal/app/trae_refresh_all.go, internal/app/trae_refresh_contract.go, internal/app/trae_refresh_test.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-15d7a14d2dc5bbec, m-2400ecbcc006e1e9, m-27785fda56aec11f, m-3a9131a312a77085, m-40417cb9be83b33b, m-490ddd244a17586b, m-624af99e4d4f0254, m-690f8d33859f4708, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-a814ef50dc361b6f, m-c397ded8b27b36e7, m-f34846cfe808dabd]
+page: zh/content/核心功能模块/m-80f4fb8eb2495f44.md

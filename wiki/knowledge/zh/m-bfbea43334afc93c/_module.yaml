@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-bfbea43334afc93c
+title: yqapi · 2
+dir_name: m-bfbea43334afc93c
+scope: [yqapi/moderation.html, yqapi/orders.html, yqapi/panel.html, yqapi/prices.html, yqapi/products.html, yqapi/proxy.html, yqapi/redeem.html, yqapi/settings.html, yqapi/sources.html, yqapi/tickets.html, yqapi/users.html]
+source_files: [yqapi/moderation.html, yqapi/orders.html, yqapi/panel.html, yqapi/prices.html, yqapi/products.html, yqapi/proxy.html, yqapi/redeem.html, yqapi/settings.html, yqapi/sources.html, yqapi/tickets.html, yqapi/users.html]
+children: []
+depends_on: []
+page: zh/content/核心功能模块/m-bfbea43334afc93c.md

@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-30ba0fa24fc1b2bb
+title: internal/app · 24
+dir_name: m-30ba0fa24fc1b2bb
+scope: [internal/app/migrate_tierplans.go, internal/app/migrate_tierrelay.go, internal/app/migrate_tokenunit.go, internal/app/migrate_userauth.go, internal/app/migrate_usertier.go, internal/app/migrate_usertier_level1.go, internal/app/migrate_valley_products.go, internal/app/migrate_valley_products_db_test.go, internal/app/migrate_valley_products_test.go, internal/app/mihomo.go, internal/app/model_alias.go, internal/app/model_alias_config.go]
+source_files: [internal/app/migrate_tierplans.go, internal/app/migrate_tierrelay.go, internal/app/migrate_tokenunit.go, internal/app/migrate_userauth.go, internal/app/migrate_usertier.go, internal/app/migrate_usertier_level1.go, internal/app/migrate_valley_products.go, internal/app/migrate_valley_products_db_test.go, internal/app/migrate_valley_products_test.go, internal/app/mihomo.go, internal/app/model_alias.go, internal/app/model_alias_config.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-1b37588b419cf3e1, m-2384ae9e4813d8cc, m-2400ecbcc006e1e9, m-4a5c4affb1104e5c, m-6449e76a06f582dd, m-8d17296b8f07d1e1, m-ab910bb28d302f2d, m-c21eff559da388f3, m-c397ded8b27b36e7]
+page: zh/content/核心功能模块/m-30ba0fa24fc1b2bb.md

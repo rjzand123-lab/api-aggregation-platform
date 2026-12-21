@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-c21eff559da388f3
+title: internal/app · 1
+dir_name: m-c21eff559da388f3
+scope: [internal/app/abilities.go, internal/app/abilities_selfheal.go, internal/app/abilities_test.go, internal/app/abilities_weight_cleanup.go, internal/app/abilities_weight_test.go, internal/app/account_proxy.go, internal/app/account_proxy_test.go, internal/app/aliyun_edge.go, internal/app/aliyun_edge_test.go, internal/app/announcement.go, internal/app/announcement_cache.go]
+source_files: [internal/app/abilities.go, internal/app/abilities_selfheal.go, internal/app/abilities_test.go, internal/app/abilities_weight_cleanup.go, internal/app/abilities_weight_test.go, internal/app/account_proxy.go, internal/app/account_proxy_test.go, internal/app/aliyun_edge.go, internal/app/aliyun_edge_test.go, internal/app/announcement.go, internal/app/announcement_cache.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-1b37588b419cf3e1, m-2400ecbcc006e1e9, m-30ba0fa24fc1b2bb, m-40417cb9be83b33b, m-55a789758feee00f, m-690f8d33859f4708, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-ab910bb28d302f2d, m-cec3b93d0a378902, m-f044ca19968de8b9]
+page: zh/content/核心功能模块/m-c21eff559da388f3.md

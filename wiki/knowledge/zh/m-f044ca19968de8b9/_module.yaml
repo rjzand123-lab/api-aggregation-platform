@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-f044ca19968de8b9
+title: internal/app · 15
+dir_name: m-f044ca19968de8b9
+scope: [internal/app/freedaily_gate_test.go, internal/app/freedaily_issue.go, internal/app/freedaily_test.go, internal/app/freemodel.go, internal/app/freemodel_test.go, internal/app/frp_ip.go, internal/app/geminicli.go, internal/app/geminicli_buffer_limit_test.go, internal/app/geminicli_convert.go, internal/app/grant_version_peak_test.go, internal/app/grantbatch.go]
+source_files: [internal/app/freedaily_gate_test.go, internal/app/freedaily_issue.go, internal/app/freedaily_test.go, internal/app/freemodel.go, internal/app/freemodel_test.go, internal/app/frp_ip.go, internal/app/geminicli.go, internal/app/geminicli_buffer_limit_test.go, internal/app/geminicli_convert.go, internal/app/grant_version_peak_test.go, internal/app/grantbatch.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-07315f3c47156270, m-148062edd110c34b, m-2400ecbcc006e1e9, m-3a9131a312a77085, m-3d8296f298f7740b, m-40417cb9be83b33b, m-51e87e1265270811, m-58a5a1dd5018a1f8, m-6449e76a06f582dd, m-690f8d33859f4708, m-7cf244681d2584de, m-85fa102f607a6e37, m-87cc714abd231179, m-8d17296b8f07d1e1, m-ab910bb28d302f2d, m-af1757e7e3d5278f, m-c21eff559da388f3, m-c397ded8b27b36e7, m-cec3b93d0a378902, m-e91cfdb275f1edfd, m-f34846cfe808dabd, m-fbda6e11fe199a47, m-fea8c65a6f5d531f]
+page: zh/content/核心功能模块/m-f044ca19968de8b9.md

@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-85fa102f607a6e37
+title: internal/app · 52
+dir_name: m-85fa102f607a6e37
+scope: [internal/app/risk_preflight.go, internal/app/risk_preflight_test.go, internal/app/risk_session.go, internal/app/risk_session_test.go, internal/app/rpm.go, internal/app/rpmlimit.go, internal/app/rpmlimit_test.go, internal/app/rpmtier.go, internal/app/rpmtier_test.go, internal/app/rpmunlimited.go, internal/app/runtimedebug.go]
+source_files: [internal/app/risk_preflight.go, internal/app/risk_preflight_test.go, internal/app/risk_session.go, internal/app/risk_session_test.go, internal/app/rpm.go, internal/app/rpmlimit.go, internal/app/rpmlimit_test.go, internal/app/rpmtier.go, internal/app/rpmtier_test.go, internal/app/rpmunlimited.go, internal/app/runtimedebug.go]
+children: []
+depends_on: [m-01c092a45b0e16e8, m-05d4bf3083481f29, m-1279b6f2d8651f8d, m-148062edd110c34b, m-196e861e874f8ba4, m-2400ecbcc006e1e9, m-2e34cb275543da6a, m-40417cb9be83b33b, m-53149e903f37444a, m-690f8d33859f4708, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-91c9eb668ce0dd8f, m-ab910bb28d302f2d, m-aec1a3b767712e03, m-d3e69335c269eea3, m-defee9e926e5c836]
+page: zh/content/核心功能模块/m-85fa102f607a6e37.md

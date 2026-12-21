@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-246ac90e94d9317b
+title: internal/app · 22
+dir_name: m-246ac90e94d9317b
+scope: [internal/app/migrate_logpending.go, internal/app/migrate_moneyfix.go, internal/app/migrate_orders.go, internal/app/migrate_ordersnapshot.go, internal/app/migrate_payamount.go, internal/app/migrate_payurl.go, internal/app/migrate_peakshare.go, internal/app/migrate_plan_peak_price.go, internal/app/migrate_planbase_chain.go, internal/app/migrate_planbase_v2.go, internal/app/migrate_planbase_v3.go, internal/app/migrate_planbase_v4.go]
+source_files: [internal/app/migrate_logpending.go, internal/app/migrate_moneyfix.go, internal/app/migrate_orders.go, internal/app/migrate_ordersnapshot.go, internal/app/migrate_payamount.go, internal/app/migrate_payurl.go, internal/app/migrate_peakshare.go, internal/app/migrate_plan_peak_price.go, internal/app/migrate_planbase_chain.go, internal/app/migrate_planbase_v2.go, internal/app/migrate_planbase_v3.go, internal/app/migrate_planbase_v4.go]
+children: []
+depends_on: [m-148062edd110c34b, m-2384ae9e4813d8cc, m-30ba0fa24fc1b2bb, m-6449e76a06f582dd, m-74e8cbe61ffa65c9, m-8d17296b8f07d1e1, m-ab910bb28d302f2d, m-c397ded8b27b36e7, m-f9b03b810038e70c, m-fe7a4af15a78d220]
+page: zh/content/核心功能模块/m-246ac90e94d9317b.md

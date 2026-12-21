@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-155b18ae347d9421
+title: internal/app · 36
+dir_name: m-155b18ae347d9421
+scope: [internal/app/paygtier_discount.go, internal/app/paygtier_discount_test.go, internal/app/paygtier_settings.go, internal/app/payload.go, internal/app/paymoney.go, internal/app/paynotify.go, internal/app/paynotify_test.go, internal/app/payorder.go, internal/app/payorder_data.go, internal/app/payorder_model.go, internal/app/payorder_platform.go, internal/app/payorder_purge.go]
+source_files: [internal/app/paygtier_discount.go, internal/app/paygtier_discount_test.go, internal/app/paygtier_settings.go, internal/app/payload.go, internal/app/paymoney.go, internal/app/paynotify.go, internal/app/paynotify_test.go, internal/app/payorder.go, internal/app/payorder_data.go, internal/app/payorder_model.go, internal/app/payorder_platform.go, internal/app/payorder_purge.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-40417cb9be83b33b, m-6449e76a06f582dd, m-82eee8c499fe4e11, m-87cc714abd231179, m-8d17296b8f07d1e1, m-a814ef50dc361b6f, m-ab910bb28d302f2d, m-c397ded8b27b36e7, m-d873f4b6abf949ac, m-f9b03b810038e70c, m-fea8c65a6f5d531f]
+page: zh/content/核心功能模块/m-155b18ae347d9421.md

@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-103477069718ba67
+title: internal/app · 31
+dir_name: m-103477069718ba67
+scope: [internal/app/moderation_rules_table.go, internal/app/moderation_rules_unbound.go, internal/app/moderation_rules_view.go, internal/app/moderation_rules_view_test.go, internal/app/moderation_scan.go, internal/app/moderation_scan_test.go, internal/app/moderation_sentence_judge.go, internal/app/moderation_sentence_test.go, internal/app/moderation_senttext.go, internal/app/moderation_senttext_test.go, internal/app/moderation_skeleton.go, internal/app/moderation_skeleton_corpus_test.go]
+source_files: [internal/app/moderation_rules_table.go, internal/app/moderation_rules_unbound.go, internal/app/moderation_rules_view.go, internal/app/moderation_rules_view_test.go, internal/app/moderation_scan.go, internal/app/moderation_scan_test.go, internal/app/moderation_sentence_judge.go, internal/app/moderation_sentence_test.go, internal/app/moderation_senttext.go, internal/app/moderation_senttext_test.go, internal/app/moderation_skeleton.go, internal/app/moderation_skeleton_corpus_test.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-1d053c1d26143016, m-2400ecbcc006e1e9, m-28e5f34a808abdc5, m-8d17296b8f07d1e1, m-91c9eb668ce0dd8f, m-ade24ac6c3d0d325, m-b56fbe220a603e0b]
+page: zh/content/核心功能模块/m-103477069718ba67.md

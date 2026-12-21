@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: m-a0b96b94c621fe3d
+title: tools/abogus/browsers/chrome-linux64/WidevineCdm
+dir_name: m-a0b96b94c621fe3d
+scope: [tools/abogus/browsers/chrome-linux64/WidevineCdm/manifest.json]
+source_files: [tools/abogus/browsers/chrome-linux64/WidevineCdm/manifest.json]
+children: []
+depends_on: []

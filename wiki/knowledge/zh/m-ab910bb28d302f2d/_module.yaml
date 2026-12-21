@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-ab910bb28d302f2d
+title: internal/app · 56
+dir_name: m-ab910bb28d302f2d
+scope: [internal/app/sessionroute_watermark_test.go, internal/app/settings.go, internal/app/source_health.go, internal/app/source_health_keys.go, internal/app/source_health_test.go, internal/app/source_keytest.go, internal/app/source_test_attempt.go, internal/app/source_test_body.go, internal/app/source_test_pipeline.go, internal/app/source_test_ratelimit_test.go, internal/app/sourcekey_toggle.go, internal/app/sourcekey_toggle_test.go]
+source_files: [internal/app/sessionroute_watermark_test.go, internal/app/settings.go, internal/app/source_health.go, internal/app/source_health_keys.go, internal/app/source_health_test.go, internal/app/source_keytest.go, internal/app/source_test_attempt.go, internal/app/source_test_body.go, internal/app/source_test_pipeline.go, internal/app/source_test_ratelimit_test.go, internal/app/sourcekey_toggle.go, internal/app/sourcekey_toggle_test.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-150b8b80dd39c414, m-2400ecbcc006e1e9, m-3a9131a312a77085, m-40417cb9be83b33b, m-4554325ae1979b4b, m-490ddd244a17586b, m-51e87e1265270811, m-615096e5ef5076e9, m-690f8d33859f4708, m-6de32b627b3784aa, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-a814ef50dc361b6f, m-cfcfbdf27b893053, m-fbda6e11fe199a47, m-fea8c65a6f5d531f]
+page: zh/content/核心功能模块/m-ab910bb28d302f2d.md

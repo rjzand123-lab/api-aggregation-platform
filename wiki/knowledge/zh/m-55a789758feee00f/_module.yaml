@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-55a789758feee00f
+title: internal/app · 45
+dir_name: m-55a789758feee00f
+scope: [internal/app/rating_test.go, internal/app/ratio_calib.go, internal/app/ratio_calib_test.go, internal/app/ratio_calib_tick.go, internal/app/ratio_projection.go, internal/app/rawrequest.go, internal/app/rawrequest_test.go, internal/app/readfile_testutil_test.go, internal/app/redact.go, internal/app/redact_test.go, internal/app/redeem.go]
+source_files: [internal/app/rating_test.go, internal/app/ratio_calib.go, internal/app/ratio_calib_test.go, internal/app/ratio_calib_tick.go, internal/app/ratio_projection.go, internal/app/rawrequest.go, internal/app/rawrequest_test.go, internal/app/readfile_testutil_test.go, internal/app/redact.go, internal/app/redact_test.go, internal/app/redeem.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-15d7a14d2dc5bbec, m-196e861e874f8ba4, m-2400ecbcc006e1e9, m-3a9131a312a77085, m-690f8d33859f4708, m-8d17296b8f07d1e1, m-ab910bb28d302f2d, m-cfcfbdf27b893053, m-defee9e926e5c836]
+page: zh/content/核心功能模块/m-55a789758feee00f.md

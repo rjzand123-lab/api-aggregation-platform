@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-150b8b80dd39c414
+title: internal/app · 54
+dir_name: m-150b8b80dd39c414
+scope: [internal/app/sessionagent_test.go, internal/app/sessionbind.go, internal/app/sessionbind_calib_test.go, internal/app/sessionfingerprint.go, internal/app/sessionfingerprint_content.go, internal/app/sessionfingerprint_test.go, internal/app/sessionidentity.go, internal/app/sessionidentity_anchor.go, internal/app/sessionidentity_native.go, internal/app/sessionidentity_test.go, internal/app/sessionroute.go, internal/app/sessionroute_bindctx_test.go]
+source_files: [internal/app/sessionagent_test.go, internal/app/sessionbind.go, internal/app/sessionbind_calib_test.go, internal/app/sessionfingerprint.go, internal/app/sessionfingerprint_content.go, internal/app/sessionfingerprint_test.go, internal/app/sessionidentity.go, internal/app/sessionidentity_anchor.go, internal/app/sessionidentity_native.go, internal/app/sessionidentity_test.go, internal/app/sessionroute.go, internal/app/sessionroute_bindctx_test.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-2400ecbcc006e1e9, m-40417cb9be83b33b, m-615096e5ef5076e9, m-6de32b627b3784aa, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-ab910bb28d302f2d]
+page: zh/content/核心功能模块/m-150b8b80dd39c414.md

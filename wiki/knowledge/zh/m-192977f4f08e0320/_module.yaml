@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-192977f4f08e0320
+title: internal/app/testdata/moderation
+dir_name: m-192977f4f08e0320
+scope: [internal/app/testdata/moderation/README.md, internal/app/testdata/moderation/must_block_jailbreak.md, internal/app/testdata/moderation/must_block_multiturn.md, internal/app/testdata/moderation/must_pass_benign.md, internal/app/testdata/moderation/must_pass_development.md]
+source_files: [internal/app/testdata/moderation/README.md, internal/app/testdata/moderation/must_block_jailbreak.md, internal/app/testdata/moderation/must_block_multiturn.md, internal/app/testdata/moderation/must_pass_benign.md, internal/app/testdata/moderation/must_pass_development.md]
+children: []
+depends_on: []
+page: zh/content/核心功能模块/m-192977f4f08e0320.md

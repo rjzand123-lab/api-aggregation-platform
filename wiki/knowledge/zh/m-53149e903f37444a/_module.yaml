@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-53149e903f37444a
+title: internal/app · 51
+dir_name: m-53149e903f37444a
+scope: [internal/app/response_state.go, internal/app/responses.go, internal/app/responses_content.go, internal/app/responses_content_test.go, internal/app/responses_stream.go, internal/app/responses_stream_emit.go, internal/app/responses_stream_finish.go, internal/app/responses_stream_items.go, internal/app/responses_stream_tool.go, internal/app/responses_toolitems.go, internal/app/risk_engine.go, internal/app/risk_error.go]
+source_files: [internal/app/response_state.go, internal/app/responses.go, internal/app/responses_content.go, internal/app/responses_content_test.go, internal/app/responses_stream.go, internal/app/responses_stream_emit.go, internal/app/responses_stream_finish.go, internal/app/responses_stream_items.go, internal/app/responses_stream_tool.go, internal/app/responses_toolitems.go, internal/app/risk_engine.go, internal/app/risk_error.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-51e87e1265270811, m-690f8d33859f4708, m-8d17296b8f07d1e1, m-a6259e7634383e84, m-aec1a3b767712e03, m-af1757e7e3d5278f, m-d3e69335c269eea3, m-defee9e926e5c836]
+page: zh/content/核心功能模块/m-53149e903f37444a.md

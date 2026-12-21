@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-148062edd110c34b
+title: internal/mydb
+dir_name: m-148062edd110c34b
+scope: [internal/mydb/mydb.go, internal/mydb/mydb_handshake.go, internal/mydb/mydb_protocol.go, internal/mydb/mydb_result.go, internal/mydb/mydb_tx.go, internal/mydb/mydb_value.go, internal/mydb/pool.go, internal/mydb/sha.go, internal/mydb/statshook.go, internal/mydb/util.go]
+source_files: [internal/mydb/mydb.go, internal/mydb/mydb_handshake.go, internal/mydb/mydb_protocol.go, internal/mydb/mydb_result.go, internal/mydb/mydb_tx.go, internal/mydb/mydb_value.go, internal/mydb/pool.go, internal/mydb/sha.go, internal/mydb/statshook.go, internal/mydb/util.go]
+children: []
+depends_on: []
+page: zh/content/核心功能模块/m-148062edd110c34b.md

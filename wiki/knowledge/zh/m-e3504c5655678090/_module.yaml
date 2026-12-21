@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-e3504c5655678090
+title: internal/app · 20
+dir_name: m-e3504c5655678090
+scope: [internal/app/migrate_announcement.go, internal/app/migrate_balancepay.go, internal/app/migrate_bans_tickets.go, internal/app/migrate_billmode.go, internal/app/migrate_checkinpenalty.go, internal/app/migrate_content.go, internal/app/migrate_contrib.go, internal/app/migrate_contrib_index.go, internal/app/migrate_corecols.go, internal/app/migrate_ctxcap.go, internal/app/migrate_deliver.go, internal/app/migrate_deliver_recover.go]
+source_files: [internal/app/migrate_announcement.go, internal/app/migrate_balancepay.go, internal/app/migrate_bans_tickets.go, internal/app/migrate_billmode.go, internal/app/migrate_checkinpenalty.go, internal/app/migrate_content.go, internal/app/migrate_contrib.go, internal/app/migrate_contrib_index.go, internal/app/migrate_corecols.go, internal/app/migrate_ctxcap.go, internal/app/migrate_deliver.go, internal/app/migrate_deliver_recover.go]
+children: []
+depends_on: [m-148062edd110c34b, m-ab910bb28d302f2d]
+page: zh/content/核心功能模块/m-e3504c5655678090.md
