@@ -1,6 +1,9 @@
 /* 用户认证流程：验证码行 + 找回密码步骤条（注册页与找回密码页共用）。 */
 
-/* 验证码输入框与发送按钮并排：输入框占满剩余宽度，按钮不换行 */
+/* 验证码输入框与发送按钮并排：输入框占满剩余宽度，按钮不换行。
+   登录卡片有一条 .login-card .btn { width:100%; padding:12px; font-size:15px }
+   的通用规则，这里必须把宽度/上边距/字号/内边距全部覆盖，否则发送按钮
+   会被拉成整行主按钮大小（2026-12-21 反馈）。 */
 .code-row {
   display: flex;
   gap: 8px;
@@ -10,13 +13,29 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-.code-row > .btn {
+.login-card .code-row > .btn {
   flex: 0 0 auto;
-  padding: 0 14px;
-  min-width: 104px;
+  width: auto;
+  margin-top: 0;
+  padding: 0 12px;
+  min-width: 0;
+  font-size: var(--fs-1, 11px);
+  font-weight: 500;
+  align-self: stretch;
+  box-shadow: none;
 }
-.code-row > .btn[disabled] {
-  min-width: 104px;
+.login-card .code-row > .btn[disabled] {
+  min-width: 0;
+}
+/* 表单里单独放的小号发送按钮（如登录补邮箱页发生在字段之后）：
+   不占满整行，保持小按钮形态。 */
+.login-card .btn.code-btn {
+  width: auto;
+  justify-self: start;
+  margin-top: 8px;
+  padding: 8px 14px;
+  font-size: var(--fs-1, 11px);
+  box-shadow: none;
 }
 
 /* 找回密码三步步骤条：当前步高亮，已完成步显示对勾 */
