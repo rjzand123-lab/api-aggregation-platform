@@ -39,7 +39,7 @@ func doubaoReasoningWire(v any, def int) int {
 	switch x := v.(type) {
 	case string:
 		switch strings.ToLower(strings.TrimSpace(x)) {
-		case "low", "低":
+		case "minimal", "low", "低":
 			return 3
 		case "mid", "medium", "中":
 			return 4

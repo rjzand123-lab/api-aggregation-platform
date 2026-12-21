@@ -37,10 +37,12 @@ func lowestEffort(list []Effort) Effort {
 
 // relayThinkBudget 各档位允许的思考 token 上限（按 257 字/秒折算等待时间）
 var relayThinkBudget = map[Effort]int{
-	EffortLow:    3000,
-	EffortMedium: 6000,
-	EffortHigh:   12000,
-	EffortXHigh:  30000,
+	EffortMinimal: 1500,
+	EffortLow:     3000,
+	EffortMedium:  6000,
+	EffortHigh:    12000,
+	EffortXHigh:   30000,
+	EffortMax:     60000,
 }
 
 // applyRelayThinking 反代渠道思考处理的唯一入口

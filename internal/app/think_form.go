@@ -55,12 +55,14 @@ const (
 type Effort string
 
 const (
-	EffortNone   Effort = "none"
-	EffortLow    Effort = "low"
-	EffortMedium Effort = "medium"
-	EffortHigh   Effort = "high"
-	EffortXHigh  Effort = "xhigh"
-	EffortEmpty  Effort = ""
+	EffortNone    Effort = "none"
+	EffortMinimal Effort = "minimal"
+	EffortLow     Effort = "low"
+	EffortMedium  Effort = "medium"
+	EffortHigh    Effort = "high"
+	EffortXHigh   Effort = "xhigh"
+	EffortMax     Effort = "max"
+	EffortEmpty   Effort = ""
 )
 
 // ThinkingIntent 网关内部的唯一思考语义

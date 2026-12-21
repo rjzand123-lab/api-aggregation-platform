@@ -195,11 +195,11 @@ func NormalizeReasoningEffort(body map[string]any) {
 	}
 	e := strings.ToLower(strings.TrimSpace(s))
 	switch e {
-	case "low", "medium", "high", "xhigh", "none":
+	case "minimal", "low", "medium", "high", "xhigh", "max", "none":
 		return
 	}
 	alias := map[string]string{
-		"max": "xhigh", "maximum": "xhigh", "absolute": "xhigh",
+		"maximum": "max", "absolute": "max", "highest": "max",
 		"min": "low", "minimum": "low", "off": "none",
 	}
 	if v, ok := alias[e]; ok {

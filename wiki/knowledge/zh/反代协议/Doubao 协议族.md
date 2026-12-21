@@ -114,3 +114,5 @@ source_files:
 - 2026-12-12：核对 `internal/app/doubao_stream.go`（`STREAM_MSG_NOTIFY` L118 / `SSE_REPLY_END` L114）、`internal/app/doubao_stream_meta.go`（截断必报错）、`internal/app/doubao_cookie.go`（核心 cookie `sessionid/sessionid_ss/sid_tt/uid_tt` L13）、`internal/app/doubao.go`（`DoubaoMaxBodyBytes=262144` L37 / 710020202）、`internal/app/doubao_normalize.go`（710022004 人机验证）、`internal/app/doubao_block.go`（`thinkingIds` 跨帧保持）。结论与代码一致，未改动。
 
 > **2026-12-19 复核（停用仍签到 + 账号级固定出口）**：本轮新增账号专属代理出口（按账号分配 mihomo 出口节点、专属本地监听端口）与停用账号仍进签到列表并继续自动签到的逻辑；本卡结论未受影响。
+
+> **2026-12-21 复核（思考档位扩展）**：`doubao_body_model.go` 的档位名映射把 `minimal` 与 `low` 同落 3；本卡结论不受影响。

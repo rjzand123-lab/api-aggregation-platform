@@ -1,7 +1,7 @@
 // /v1/models 的思考档位输出。
 //
 // 数据来自 model_meta.effort_json（IDE 快照导入或手工填写）。上游原生档位
-// （light/high/extra_high…）先归一到网关认的客户端档位（low/medium/high/xhigh），
+// （light/high/extra_high…）先归一到网关认的客户端档位（minimal/low/medium/high/xhigh/max），
 // 再按模型取并集。未声明的模型不输出该字段——客户端按「不支持档位」处理。
 package app
 
@@ -10,17 +10,21 @@ import (
 	"strings"
 )
 
-// effortCanonical 上游原生档位 → 客户端档位（网关只认 low/medium/high/xhigh）
+// effortCanonical 上游原生档位 → 客户端档位（网关只认 minimal/low/medium/high/xhigh/max）
 func effortCanonical(native string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(native)) {
-	case "light", "low", "minimal", "min":
+	case "minimal":
+		return "minimal", true
+	case "light", "low", "min":
 		return "low", true
 	case "medium":
 		return "medium", true
 	case "high":
 		return "high", true
-	case "extra_high", "xhigh", "max", "maximum":
+	case "extra_high", "xhigh":
 		return "xhigh", true
+	case "max", "maximum":
+		return "max", true
 	}
 	return "", false
 }

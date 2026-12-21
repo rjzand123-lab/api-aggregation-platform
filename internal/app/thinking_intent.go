@@ -20,14 +20,18 @@ func effortFromString(raw string) (Effort, bool) {
 		return EffortEmpty, false
 	case "none", "off", "disabled", "false", "0", "no", "never":
 		return EffortNone, true
-	case "minimal", "light", "min", "minimum", "low":
+	case "minimal":
+		return EffortMinimal, true
+	case "light", "min", "minimum", "low":
 		return EffortLow, true
 	case "medium", "mid", "normal", "standard":
 		return EffortMedium, true
 	case "high":
 		return EffortHigh, true
-	case "max", "maximum", "xhigh", "extra_high", "extrahigh", "absolute", "highest":
+	case "xhigh", "extra_high", "extrahigh":
 		return EffortXHigh, true
+	case "max", "maximum", "absolute", "highest":
+		return EffortMax, true
 	}
 	return EffortEmpty, false
 }
