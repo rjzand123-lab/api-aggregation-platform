@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-07315f3c47156270
+title: internal/app · 16
+dir_name: m-07315f3c47156270
+scope: [internal/app/grantbatch_expiry.go, internal/app/grantbatch_migrate.go, internal/app/grantbridge.go, internal/app/grantbridge_consume.go, internal/app/holiday.go, internal/app/holiday_settings.go, internal/app/holiday_test.go, internal/app/iflow.go, internal/app/import_budget.go, internal/app/inputbudget.go, internal/app/inputbudget_history.go, internal/app/inputbudget_measure.go]
+source_files: [internal/app/grantbatch_expiry.go, internal/app/grantbatch_migrate.go, internal/app/grantbridge.go, internal/app/grantbridge_consume.go, internal/app/holiday.go, internal/app/holiday_settings.go, internal/app/holiday_test.go, internal/app/iflow.go, internal/app/import_budget.go, internal/app/inputbudget.go, internal/app/inputbudget_history.go, internal/app/inputbudget_measure.go]
+children: []
+depends_on: [m-01c092a45b0e16e8, m-05d4bf3083481f29, m-148062edd110c34b, m-196e861e874f8ba4, m-2400ecbcc006e1e9, m-2e34cb275543da6a, m-3a9131a312a77085, m-3d8296f298f7740b, m-51e87e1265270811, m-53149e903f37444a, m-690f8d33859f4708, m-8d17296b8f07d1e1, m-a5ab1291e4545a4c, m-a6259e7634383e84, m-a814ef50dc361b6f, m-ab910bb28d302f2d, m-c397ded8b27b36e7, m-defee9e926e5c836, m-e3e19cbfed3c56d4, m-e91cfdb275f1edfd, m-f044ca19968de8b9, m-f34846cfe808dabd, m-fbda6e11fe199a47, m-fea8c65a6f5d531f]
+page: zh/content/核心功能模块/m-07315f3c47156270.md

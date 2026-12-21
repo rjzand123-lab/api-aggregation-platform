@@ -30,6 +30,10 @@ var userHandlers = map[string]userRoute{
 	"login":           {h: userPublicHandler, pub: true},
 	"register":        {h: userPublicHandler, pub: true},
 	"register_status": {h: userPublicHandler, pub: true},
+	"register_send":   {h: userPublicHandler, pub: true},
+	// 找回密码：邮箱验证码分三步，全部匿名且只接受 POST
+	"password_reset_send":    {h: userPublicHandler, pub: true},
+	"password_reset_confirm": {h: userPublicHandler, pub: true},
 	// 老账号首次登录补邮箱（迁移用，验证码通过前不建会话）
 	"email_bind_send":   {h: userPublicHandler, pub: true},
 	"email_bind_verify": {h: userPublicHandler, pub: true},

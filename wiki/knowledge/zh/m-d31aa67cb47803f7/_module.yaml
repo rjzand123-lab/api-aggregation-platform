@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-d31aa67cb47803f7
+title: internal/httpsrv · 17
+dir_name: m-d31aa67cb47803f7
+scope: [internal/httpsrv/ui-scale-css.go, internal/httpsrv/ui-scale.go, internal/httpsrv/ui-scale_test.go, internal/httpsrv/user-model-prices.go, internal/httpsrv/userannouncement.go, internal/httpsrv/userapi-grants.go, internal/httpsrv/userapi.go, internal/httpsrv/userapi_cachecoverage.go, internal/httpsrv/userapi_credential.go, internal/httpsrv/userapi_handlerfns.go, internal/httpsrv/userapi_handlers.go, internal/httpsrv/userapi_keycreate_limits.go]
+source_files: [internal/httpsrv/ui-scale-css.go, internal/httpsrv/ui-scale.go, internal/httpsrv/ui-scale_test.go, internal/httpsrv/user-model-prices.go, internal/httpsrv/userannouncement.go, internal/httpsrv/userapi-grants.go, internal/httpsrv/userapi.go, internal/httpsrv/userapi_cachecoverage.go, internal/httpsrv/userapi_credential.go, internal/httpsrv/userapi_handlerfns.go, internal/httpsrv/userapi_handlers.go, internal/httpsrv/userapi_keycreate_limits.go]
+children: []
+depends_on: [m-047c37fde17b4b52, m-05d4bf3083481f29, m-07315f3c47156270, m-148062edd110c34b, m-2e34cb275543da6a, m-3a9131a312a77085, m-40417cb9be83b33b, m-5030819ad19e314f, m-5be8424f9b3e4199, m-7811ef45bb4042bf, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-a5ab1291e4545a4c, m-a6259e7634383e84, m-a79d16c035d79cb0, m-bdb7856709381d05, m-c21eff559da388f3, m-c2bd9716b7c2636a, m-d46d20da8e47e08d, m-d8c0a96c64005483, m-defee9e926e5c836]
+page: zh/content/核心功能模块/m-d31aa67cb47803f7.md

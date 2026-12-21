@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-a814ef50dc361b6f
+title: internal/app · 57
+dir_name: m-a814ef50dc361b6f
+scope: [internal/app/sourcekey_toggle_test.go, internal/app/sourcekeycount.go, internal/app/sourcemanage.go, internal/app/sourcemanage_normalize.go, internal/app/sourcemanage_write.go, internal/app/sources.go, internal/app/sources_count.go, internal/app/sources_sort_test.go, internal/app/sqlite.go, internal/app/stall_reader_test.go, internal/app/stream_buffer_limit_test.go, internal/app/stream_empty_test.go]
+source_files: [internal/app/sourcekey_toggle_test.go, internal/app/sourcekeycount.go, internal/app/sourcemanage.go, internal/app/sourcemanage_normalize.go, internal/app/sourcemanage_write.go, internal/app/sources.go, internal/app/sources_count.go, internal/app/sources_sort_test.go, internal/app/sqlite.go, internal/app/stall_reader_test.go, internal/app/stream_buffer_limit_test.go, internal/app/stream_empty_test.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-07315f3c47156270, m-148062edd110c34b, m-1b37588b419cf3e1, m-2400ecbcc006e1e9, m-30ba0fa24fc1b2bb, m-3a9131a312a77085, m-40417cb9be83b33b, m-51e87e1265270811, m-6449e76a06f582dd, m-690f8d33859f4708, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-a5ab1291e4545a4c, m-a6259e7634383e84, m-ab910bb28d302f2d, m-c21eff559da388f3, m-d873f4b6abf949ac, m-e3e19cbfed3c56d4, m-fbda6e11fe199a47]
+page: zh/content/核心功能模块/m-a814ef50dc361b6f.md

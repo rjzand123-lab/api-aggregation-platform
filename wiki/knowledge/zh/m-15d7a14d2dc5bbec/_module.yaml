@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-15d7a14d2dc5bbec
+title: internal/app · 66
+dir_name: m-15d7a14d2dc5bbec
+scope: [internal/app/workbuddy_effort_alias.go, internal/app/workbuddy_effort_alias_test.go, internal/app/workbuddy_gateextras.go, internal/app/workbuddy_gatephrase.go, internal/app/workbuddy_login.go, internal/app/workbuddy_probe.go, internal/app/workbuddy_probe_effort.go, internal/app/workbuddy_promo_busy_test.go, internal/app/workbuddy_refresh.go, internal/app/workbuddy_refresh_loop.go, internal/app/workbuddy_tps_probe.go, internal/app/workbuddy_tps_probe_test.go]
+source_files: [internal/app/workbuddy_effort_alias.go, internal/app/workbuddy_effort_alias_test.go, internal/app/workbuddy_gateextras.go, internal/app/workbuddy_gatephrase.go, internal/app/workbuddy_login.go, internal/app/workbuddy_probe.go, internal/app/workbuddy_probe_effort.go, internal/app/workbuddy_promo_busy_test.go, internal/app/workbuddy_refresh.go, internal/app/workbuddy_refresh_loop.go, internal/app/workbuddy_tps_probe.go, internal/app/workbuddy_tps_probe_test.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-1d053c1d26143016, m-2400ecbcc006e1e9, m-40417cb9be83b33b, m-490ddd244a17586b, m-690f8d33859f4708, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-a814ef50dc361b6f, m-ab910bb28d302f2d, m-c397ded8b27b36e7, m-defee9e926e5c836, m-fbda6e11fe199a47, m-fea8c65a6f5d531f]
+page: zh/content/核心功能模块/m-15d7a14d2dc5bbec.md

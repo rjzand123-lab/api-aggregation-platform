@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: m-40417cb9be83b33b
+title: internal/redisclient
+dir_name: m-40417cb9be83b33b
+scope: [internal/redisclient/redis.go]
+source_files: [internal/redisclient/redis.go]
+children: []
+depends_on: []

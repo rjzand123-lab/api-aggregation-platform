@@ -39,7 +39,8 @@ func bodyLimitFor(r *http.Request) int64 {
 	if p == "/api/user" || p == "/api/admin" {
 		switch r.URL.Query().Get("route") {
 		// 登录/注册/CSRF：匿名入口，是爆破与内存耗尽的主要面
-		case "login", "register", "register_status", "csrf", "email_bind_send", "email_bind_verify":
+		case "login", "register", "register_status", "register_send", "csrf", "email_bind_send", "email_bind_verify",
+			"password_reset_send", "password_reset_confirm":
 			return maxBodyAnonymous
 			// Trae 上传解析：显式放行到 maxCredUpload / maxModelsUpload，上限只认一处来源。
 		case "trae_cred_parse":

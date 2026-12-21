@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: m-7f07b6a300a4f79d
+title: internal/config
+dir_name: m-7f07b6a300a4f79d
+scope: [internal/config/config.go]
+source_files: [internal/config/config.go]
+children: []
+depends_on: []

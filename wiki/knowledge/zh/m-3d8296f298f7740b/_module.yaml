@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-3d8296f298f7740b
+title: internal/app/usergrant · 3
+dir_name: m-3d8296f298f7740b
+scope: [internal/app/usergrant/parts_test_setup_test.go, internal/app/usergrant/peak_cap.go, internal/app/usergrant/peak_cap_test.go, internal/app/usergrant/store.go, internal/app/usergrant/store_consume.go, internal/app/usergrant/store_consume_out.go, internal/app/usergrant/store_consume_out_test.go, internal/app/usergrant/store_consume_parts.go, internal/app/usergrant/store_consume_parts_alloc.go]
+source_files: [internal/app/usergrant/parts_test_setup_test.go, internal/app/usergrant/peak_cap.go, internal/app/usergrant/peak_cap_test.go, internal/app/usergrant/store.go, internal/app/usergrant/store_consume.go, internal/app/usergrant/store_consume_out.go, internal/app/usergrant/store_consume_out_test.go, internal/app/usergrant/store_consume_parts.go, internal/app/usergrant/store_consume_parts_alloc.go]
+children: []
+depends_on: [m-01c092a45b0e16e8, m-148062edd110c34b, m-2e34cb275543da6a, m-e91cfdb275f1edfd]
+page: zh/content/核心功能模块/m-3d8296f298f7740b.md

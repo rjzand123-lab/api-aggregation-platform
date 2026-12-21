@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-7cf244681d2584de
+title: internal/app · 9
+dir_name: m-7cf244681d2584de
+scope: [internal/app/cooldown_auth_scope.go, internal/app/cooldown_auth_scope_test.go, internal/app/cooldown_sec.go, internal/app/cooldown_sec_test.go, internal/app/credential_check.go, internal/app/crosstier.go, internal/app/crosstier_doc.go, internal/app/crosstier_test.go, internal/app/crypt.go, internal/app/ctxcap.go, internal/app/ctxcap_manual.go, internal/app/ctxcap_test.go]
+source_files: [internal/app/cooldown_auth_scope.go, internal/app/cooldown_auth_scope_test.go, internal/app/cooldown_sec.go, internal/app/cooldown_sec_test.go, internal/app/credential_check.go, internal/app/crosstier.go, internal/app/crosstier_doc.go, internal/app/crosstier_test.go, internal/app/crypt.go, internal/app/ctxcap.go, internal/app/ctxcap_manual.go, internal/app/ctxcap_test.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-07315f3c47156270, m-1279b6f2d8651f8d, m-148062edd110c34b, m-196e861e874f8ba4, m-1b37588b419cf3e1, m-2400ecbcc006e1e9, m-4554325ae1979b4b, m-490ddd244a17586b, m-615096e5ef5076e9, m-690f8d33859f4708, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-a814ef50dc361b6f, m-ab910bb28d302f2d, m-cfcfbdf27b893053, m-defee9e926e5c836, m-f044ca19968de8b9]
+page: zh/content/核心功能模块/m-7cf244681d2584de.md

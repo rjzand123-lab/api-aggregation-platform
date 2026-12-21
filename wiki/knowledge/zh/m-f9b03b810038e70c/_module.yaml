@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-f9b03b810038e70c
+title: internal/app · 37
+dir_name: m-f9b03b810038e70c
+scope: [internal/app/payorder_purge.go, internal/app/payorder_purge_test.go, internal/app/payorder_schema_guard.go, internal/app/payorder_schema_guard_test.go, internal/app/paypage.go, internal/app/paystate.go, internal/app/paystate_test.go, internal/app/paysweep.go, internal/app/paytransport.go, internal/app/perf_fix_test.go, internal/app/planbaseunit.go, internal/app/planbilled_test.go]
+source_files: [internal/app/payorder_purge.go, internal/app/payorder_purge_test.go, internal/app/payorder_schema_guard.go, internal/app/payorder_schema_guard_test.go, internal/app/paypage.go, internal/app/paystate.go, internal/app/paystate_test.go, internal/app/paysweep.go, internal/app/paytransport.go, internal/app/perf_fix_test.go, internal/app/planbaseunit.go, internal/app/planbilled_test.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-155b18ae347d9421, m-2384ae9e4813d8cc, m-2400ecbcc006e1e9, m-3a9131a312a77085, m-40417cb9be83b33b, m-4a5c4affb1104e5c, m-51e87e1265270811, m-58a5a1dd5018a1f8, m-6449e76a06f582dd, m-82eee8c499fe4e11, m-8d17296b8f07d1e1, m-ab910bb28d302f2d, m-c397ded8b27b36e7, m-d873f4b6abf949ac, m-f0e284e8247e4323, m-fe7a4af15a78d220]
+page: zh/content/核心功能模块/m-f9b03b810038e70c.md

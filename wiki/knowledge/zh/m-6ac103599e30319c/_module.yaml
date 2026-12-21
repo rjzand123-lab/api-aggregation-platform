@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-6ac103599e30319c
+title: static/css · 4
+dir_name: m-6ac103599e30319c
+scope: [static/css/home-sections-pricing.css, static/css/home-sections.css, static/css/home-theme.css, static/css/home-trust.css, static/css/install.css, static/css/key-tiers.css, static/css/legal.css, static/css/mobile-content.css, static/css/mobile-marketing.css, static/css/mobile.css]
+source_files: [static/css/home-sections-pricing.css, static/css/home-sections.css, static/css/home-theme.css, static/css/home-trust.css, static/css/install.css, static/css/key-tiers.css, static/css/legal.css, static/css/mobile-content.css, static/css/mobile-marketing.css, static/css/mobile.css]
+children: []
+depends_on: []
+page: zh/content/核心功能模块/m-6ac103599e30319c.md

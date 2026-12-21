@@ -81,6 +81,7 @@
       <button class="btn btn-primary" type="submit">登录</button>
     </form>
     <p id="reg-hint" style="margin-top:16px;font-size:var(--fs-1, 11px);color:var(--ink-dim);text-align:center;">没有账号？<a href="register.html">立即注册</a>，或联系管理员开通</p>
+    <p id="forgot-hint" style="margin-top:8px;font-size:var(--fs-1, 11px);color:var(--ink-dim);text-align:center;"><a href="/user/forgot.html">忘记密码？</a></p>
     <!-- 协议入口：未登录用户看不到侧栏，这一页是唯一能触达协议的未登录页面 -->
     <p style="margin-top:8px;font-size:var(--fs-1, 11px);color:var(--ink-dim);text-align:center;">
       <a href="/user/terms.html">用户协议</a> · <a href="/user/privacy.html">隐私协议</a>
@@ -97,6 +98,7 @@
   const errBox = document.getElementById('err-box');
   const loginForm = document.getElementById('login-form');
   const regHint = document.getElementById('reg-hint');
+  const forgotHint = document.getElementById('forgot-hint');
   const bindBox = document.getElementById('bind-box');
   const bindForm1 = document.getElementById('bind-form1');
   const bindForm2 = document.getElementById('bind-form2');
@@ -117,6 +119,7 @@
     clearErr();
     loginForm.style.display = 'none';
     if (regHint) regHint.style.display = 'none';
+    if (forgotHint) forgotHint.style.display = 'none';
     bindBox.style.display = '';
     bindForm1.style.display = '';
     bindForm2.style.display = 'none';
@@ -126,6 +129,7 @@
     bindBox.style.display = 'none';
     loginForm.style.display = '';
     if (regHint) regHint.style.display = '';
+    if (forgotHint) forgotHint.style.display = '';
     clearErr();
   }
 

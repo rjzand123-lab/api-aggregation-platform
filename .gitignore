@@ -361,3 +361,8 @@ Deepseek-AI破甲12.8更新.zip
 # 认证平台签名固定为 HMAC-SHA512、头像地址仅允许 http/https：签错/放宽会静默放行，必须常驻断言。
 !internal/app/userauth_sign_test.go
 !internal/httpsrv/userauth_apps_test.go
+
+# 注册邮箱验证码与找回密码（2026-12-21）：三个匿名写入口的路由登记、
+# 匿名请求体上限与远端重置请求形状是安全边界，坏了会静默放行或报未知接口。
+!internal/app/userauth_remote_reset_test.go
+!internal/httpsrv/userpasswordreset_test.go

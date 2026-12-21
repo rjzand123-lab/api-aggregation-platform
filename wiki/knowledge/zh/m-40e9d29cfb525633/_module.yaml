@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-40e9d29cfb525633
+title: internal/app · 49
+dir_name: m-40e9d29cfb525633
+scope: [internal/app/relaydevice_trae.go, internal/app/relaydevice_trae_test.go, internal/app/relayinit.go, internal/app/relaylabel.go, internal/app/relayperm.go, internal/app/relayprobe.go, internal/app/relayschedule.go, internal/app/relayschedule_retry.go, internal/app/relaystate.go, internal/app/relaystate_checkin.go, internal/app/repetition.go, internal/app/repetition_abort.go]
+source_files: [internal/app/relaydevice_trae.go, internal/app/relaydevice_trae_test.go, internal/app/relayinit.go, internal/app/relaylabel.go, internal/app/relayperm.go, internal/app/relayprobe.go, internal/app/relayschedule.go, internal/app/relayschedule_retry.go, internal/app/relaystate.go, internal/app/relaystate_checkin.go, internal/app/repetition.go, internal/app/repetition_abort.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-1b37588b419cf3e1, m-3a9131a312a77085, m-490ddd244a17586b, m-51e87e1265270811, m-5dc66f6e947ba1fd, m-624af99e4d4f0254, m-690f8d33859f4708, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-a6259e7634383e84, m-defee9e926e5c836, m-fea8c65a6f5d531f]
+page: zh/content/核心功能模块/m-40e9d29cfb525633.md

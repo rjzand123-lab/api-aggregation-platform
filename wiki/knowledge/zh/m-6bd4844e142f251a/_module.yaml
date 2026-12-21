@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: m-6bd4844e142f251a
+title: tools/abogus/browsers/chrome-linux64/hyphen-data
+dir_name: m-6bd4844e142f251a
+scope: [tools/abogus/browsers/chrome-linux64/hyphen-data/manifest.json]
+source_files: [tools/abogus/browsers/chrome-linux64/hyphen-data/manifest.json]
+children: []
+depends_on: []

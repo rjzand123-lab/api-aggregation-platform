@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-d3e69335c269eea3
+title: internal/risk · 2
+dir_name: m-d3e69335c269eea3
+scope: [internal/risk/detector_test.go, internal/risk/falsepositive_test.go, internal/risk/features.go, internal/risk/intent.go, internal/risk/model.go, internal/risk/normalize.go, internal/risk/pack.go, internal/risk/pack_gate_test.go, internal/risk/parse.go]
+source_files: [internal/risk/detector_test.go, internal/risk/falsepositive_test.go, internal/risk/features.go, internal/risk/intent.go, internal/risk/model.go, internal/risk/normalize.go, internal/risk/pack.go, internal/risk/pack_gate_test.go, internal/risk/parse.go]
+children: []
+depends_on: [m-302607624eab383c, m-aec1a3b767712e03]
+page: zh/content/核心功能模块/m-d3e69335c269eea3.md

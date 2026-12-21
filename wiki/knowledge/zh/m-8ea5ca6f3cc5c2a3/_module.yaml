@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: m-8ea5ca6f3cc5c2a3
+title: tools/riskctl
+dir_name: m-8ea5ca6f3cc5c2a3
+scope: [tools/riskctl/main.go]
+source_files: [tools/riskctl/main.go]
+children: []
+depends_on: [m-aec1a3b767712e03, m-d3e69335c269eea3]

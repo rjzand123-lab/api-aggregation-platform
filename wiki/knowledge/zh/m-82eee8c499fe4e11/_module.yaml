@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-82eee8c499fe4e11
+title: internal/app · 34
+dir_name: m-82eee8c499fe4e11
+scope: [internal/app/partexhaust_flush_test.go, internal/app/partexhaust_number.go, internal/app/partexhaust_policy.go, internal/app/partexhaust_policy_test.go, internal/app/payamount.go, internal/app/payamount_test.go, internal/app/paychannels.go, internal/app/payclient.go, internal/app/payclient_test.go, internal/app/payclientsign.go, internal/app/paycreate_audit_test.go]
+source_files: [internal/app/partexhaust_flush_test.go, internal/app/partexhaust_number.go, internal/app/partexhaust_policy.go, internal/app/partexhaust_policy_test.go, internal/app/payamount.go, internal/app/payamount_test.go, internal/app/paychannels.go, internal/app/payclient.go, internal/app/payclient_test.go, internal/app/payclientsign.go, internal/app/paycreate_audit_test.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-155b18ae347d9421, m-2400ecbcc006e1e9, m-4a5c4affb1104e5c, m-690f8d33859f4708, m-7f07b6a300a4f79d, m-87cc714abd231179, m-8d17296b8f07d1e1, m-ab910bb28d302f2d, m-e91cfdb275f1edfd, m-f9b03b810038e70c]
+page: zh/content/核心功能模块/m-82eee8c499fe4e11.md

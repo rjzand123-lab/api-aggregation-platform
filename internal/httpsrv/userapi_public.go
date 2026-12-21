@@ -107,6 +107,19 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 		}
 		s.userRegister(w, r)
 
+	case "register_send":
+		if s.App.SettingGet("register_enabled", "0") != "1" {
+			apiErr(w, "注册已关闭", 403)
+			return
+		}
+		s.userRegisterSend(w, r)
+
+	case "password_reset_send":
+		s.userPasswordResetSend(w, r)
+
+	case "password_reset_confirm":
+		s.userPasswordResetConfirm(w, r)
+
 	default:
 		apiErr(w, "未知接口", 404)
 	}

@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-690f8d33859f4708
+title: internal/app · 63
+dir_name: m-690f8d33859f4708
+scope: [internal/app/trae_refresh_test.go, internal/app/trae_resolve.go, internal/app/trae_speed.go, internal/app/trae_speed_test.go, internal/app/trae_stream.go, internal/app/trae_test_account.go, internal/app/trae_trim_effect_test.go, internal/app/trae_usage_cache_test.go, internal/app/traevault.go, internal/app/trimctx.go, internal/app/trimctx_test.go, internal/app/ttlcache.go]
+source_files: [internal/app/trae_refresh_test.go, internal/app/trae_resolve.go, internal/app/trae_speed.go, internal/app/trae_speed_test.go, internal/app/trae_stream.go, internal/app/trae_test_account.go, internal/app/trae_trim_effect_test.go, internal/app/trae_usage_cache_test.go, internal/app/traevault.go, internal/app/trimctx.go, internal/app/trimctx_test.go, internal/app/ttlcache.go]
+children: []
+depends_on: [m-2400ecbcc006e1e9, m-51e87e1265270811, m-624af99e4d4f0254, m-80f4fb8eb2495f44, m-8d17296b8f07d1e1, m-ab910bb28d302f2d, m-f0e284e8247e4323, m-f34846cfe808dabd, m-fbda6e11fe199a47, m-fea8c65a6f5d531f]
+page: zh/content/核心功能模块/m-690f8d33859f4708.md

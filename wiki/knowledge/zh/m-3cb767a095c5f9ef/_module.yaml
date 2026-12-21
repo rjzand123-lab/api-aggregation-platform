@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-3cb767a095c5f9ef
+title: tools/abogus
+dir_name: m-3cb767a095c5f9ef
+scope: [tools/abogus/package-lock.json, tools/abogus/package.json, tools/abogus/server.js]
+source_files: [tools/abogus/package-lock.json, tools/abogus/package.json, tools/abogus/server.js]
+children: []
+depends_on: [m-49fdf8d09a76b428, m-7f314936bd01f971, m-89b273b7ffd6c682, m-f8ae907cb26243a6, m-fe175114b1d11b02]
+page: zh/content/核心功能模块/m-3cb767a095c5f9ef.md

@@ -6,16 +6,31 @@ import (
 	"strings"
 )
 
+// remoteAuthSendReset 在平台发起密码重置（纯函数，便于测试）。
+func remoteAuthSendReset(base, prefix, secret, email, clientIP string, client *http.Client) (string, error) {
+	out, err := remoteAuthPost(base, prefix, secret, "/api/v1/auth/password-reset", struct {
+		Email string `json:"email"`
+	}{Email: email}, clientIP, client)
+	return remoteAuthBindResult(out, err)
+}
+
+// remoteAuthConfirmReset 在平台校验重置验证码并写入新密码（纯函数）。
+func remoteAuthConfirmReset(base, prefix, secret, email, code, password, clientIP string, client *http.Client) (string, error) {
+	out, err := remoteAuthPost(base, prefix, secret, "/api/v1/auth/password-reset/confirm", struct {
+		Email    string `json:"email"`
+		Code     string `json:"code"`
+		Password string `json:"password"`
+	}{Email: email, Code: code, Password: password}, clientIP, client)
+	return remoteAuthBindResult(out, err)
+}
+
 // RemoteAuthSendResetCode 在平台发起密码重置（发送重置验证码）。
 func (a *App) RemoteAuthSendResetCode(email string) (string, error) {
 	base, prefix, secret, err := a.remoteAuthTarget()
 	if err != nil {
 		return "", err
 	}
-	out, err := remoteAuthPost(base, prefix, secret, "/api/v1/auth/password-reset", struct {
-		Email string `json:"email"`
-	}{Email: email}, "", &http.Client{Timeout: remoteAuthTimeout})
-	return remoteAuthBindResult(out, err)
+	return remoteAuthSendReset(base, prefix, secret, email, "", &http.Client{Timeout: remoteAuthTimeout})
 }
 
 // RemoteAuthConfirmReset 在平台校验重置验证码并写入新密码。
@@ -24,12 +39,7 @@ func (a *App) RemoteAuthConfirmReset(email, code, password string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	out, err := remoteAuthPost(base, prefix, secret, "/api/v1/auth/password-reset/confirm", struct {
-		Email    string `json:"email"`
-		Code     string `json:"code"`
-		Password string `json:"password"`
-	}{Email: email, Code: code, Password: password}, "", &http.Client{Timeout: remoteAuthTimeout})
-	return remoteAuthBindResult(out, err)
+	return remoteAuthConfirmReset(base, prefix, secret, email, code, password, "", &http.Client{Timeout: remoteAuthTimeout})
 }
 
 // RemoteAuthPlatformFault 远端返回文案是否说明平台自身不可用（应回落本地）。

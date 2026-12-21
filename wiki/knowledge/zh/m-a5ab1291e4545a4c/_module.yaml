@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-a5ab1291e4545a4c
+title: internal/app · 53
+dir_name: m-a5ab1291e4545a4c
+scope: [internal/app/sampling_validate.go, internal/app/sampling_validate_test.go, internal/app/scheduler.go, internal/app/scheduler_content.go, internal/app/scheduler_pool.go, internal/app/scheduler_relay.go, internal/app/scheduler_tasks.go, internal/app/scheduler_usage.go, internal/app/schemacheck.go, internal/app/selector.go, internal/app/selfuse.go]
+source_files: [internal/app/sampling_validate.go, internal/app/sampling_validate_test.go, internal/app/scheduler.go, internal/app/scheduler_content.go, internal/app/scheduler_pool.go, internal/app/scheduler_relay.go, internal/app/scheduler_tasks.go, internal/app/scheduler_usage.go, internal/app/schemacheck.go, internal/app/selector.go, internal/app/selfuse.go]
+children: []
+depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-30ba0fa24fc1b2bb, m-40417cb9be83b33b, m-4554325ae1979b4b, m-53149e903f37444a, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-a814ef50dc361b6f, m-ab910bb28d302f2d, m-af1757e7e3d5278f, m-c21eff559da388f3, m-cec3b93d0a378902, m-defee9e926e5c836, m-f0e284e8247e4323, m-f34846cfe808dabd, m-fbda6e11fe199a47]
+page: zh/content/核心功能模块/m-a5ab1291e4545a4c.md

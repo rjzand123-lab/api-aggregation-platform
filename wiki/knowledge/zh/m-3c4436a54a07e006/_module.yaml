@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: m-3c4436a54a07e006
+title: tools/riskvariant
+dir_name: m-3c4436a54a07e006
+scope: [tools/riskvariant/main.go]
+source_files: [tools/riskvariant/main.go]
+children: []
+depends_on: [m-aec1a3b767712e03, m-d3e69335c269eea3]

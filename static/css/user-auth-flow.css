@@ -1,0 +1,86 @@
+/* 用户认证流程：验证码行 + 找回密码步骤条（注册页与找回密码页共用）。 */
+
+/* 验证码输入框与发送按钮并排：输入框占满剩余宽度，按钮不换行 */
+.code-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.code-row > .ff {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.code-row > .btn {
+  flex: 0 0 auto;
+  padding: 0 14px;
+  min-width: 104px;
+}
+.code-row > .btn[disabled] {
+  min-width: 104px;
+}
+
+/* 找回密码三步步骤条：当前步高亮，已完成步显示对勾 */
+.reset-steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+}
+.reset-steps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--fs-1, 11px);
+  color: var(--ink-faint);
+}
+.reset-steps li::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--line);
+}
+.reset-steps li:last-child::after {
+  display: none;
+}
+.reset-steps .step-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.reset-steps li.active {
+  color: var(--amber-text);
+  font-weight: 600;
+}
+.reset-steps li.active .step-dot {
+  border-color: var(--amber);
+  color: var(--amber-text);
+}
+.reset-steps li.done {
+  color: var(--ink-dim);
+}
+.reset-steps li.done .step-dot {
+  border-color: var(--amber);
+  background: rgba(var(--amber-rgb), .14);
+  color: var(--amber-text);
+}
+.reset-steps .step-label {
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .reset-steps .step-label {
+    display: none;
+  }
+}

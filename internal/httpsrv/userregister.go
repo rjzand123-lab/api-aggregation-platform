@@ -1,22 +1,174 @@
-// 用户注册（2026-12-13）：免邀请码，支持邀请链接。
-// 契约与登录同一套：匿名小体积请求体、IP 限速、Argon2id 哈希、成功后直接建会话。
-// 注册表单没有邀请码输入框，来源由邀请链接的 ?invite= 参数带入；无效邀请码静默按自然注册处理。
+// 用户注册（2026-12-21）：邮箱 + 验证码注册；远端认证模式优先平台，失败回落本地。
+// 发送验证码与最终提交共用 parseRegisterForm 一套校验；成功后直接建会话。
 package httpsrv
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"aiapigo/internal/app"
+	"aiapigo/internal/mydb"
 )
 
-// userRegister 处理 route=register
+const registerCodeSentMsg = "验证码已发送至您的邮箱"
+
+// registerForm 注册提交字段（发送验证码与最终注册共用同一套校验）。
+type registerForm struct {
+	Email     string
+	Username  string
+	Password  string
+	Password2 string
+	Invite    string
+}
+
+// parseRegisterForm 解析并校验注册表单；错误文案为空表示通过。
+func parseRegisterForm(body map[string]any) (registerForm, string) {
+	f := registerForm{
+		Username:  strings.TrimSpace(strOf(body, "username")),
+		Password:  strOf(body, "password"),
+		Password2: strOf(body, "password2"),
+		Invite:    strings.TrimSpace(strOf(body, "invite")),
+	}
+	email, msg := normalizeEmail(strOf(body, "email"))
+	if msg != "" {
+		return f, msg
+	}
+	f.Email = email
+	if msg := registerUsernameInvalidMsg(f.Username); msg != "" {
+		return f, msg
+	}
+	if msg := app.RegisterValidatePassword(f.Password); msg != "" {
+		return f, msg
+	}
+	if f.Password2 == "" || f.Password != f.Password2 {
+		return f, "两次输入的密码不一致"
+	}
+	return f, ""
+}
+
+// registerEmailTaken 本地是否已有该邮箱账号（忽略大小写）。
+func (s *Server) registerEmailTaken(email string) (bool, error) {
+	_, err := s.App.DB.QueryRow("SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1", email)
+	if err != nil {
+		if errors.Is(err, mydb.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// registerUsernameTaken 本地是否已有该用户名。
+func (s *Server) registerUsernameTaken(username string) (bool, error) {
+	_, err := s.App.DB.QueryRow("SELECT id FROM users WHERE username = ? LIMIT 1", username)
+	if err != nil {
+		if errors.Is(err, mydb.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// invalidateAuthCodes 把该邮箱某类型的未使用验证码全部作废，避免新旧来源混淆。
+func (s *Server) invalidateAuthCodes(email, typ string) {
+	if _, _, err := s.App.DB.Exec(
+		"UPDATE user_auth_codes SET used = 1 WHERE email = ? AND type = ? AND used = 0", email, typ); err != nil {
+		logErr("user_auth", nil, "清理旧验证码失败 email="+email+" type="+typ, err)
+	}
+}
+
+// userRegisterSend 处理 route=register_send：校验注册信息并发送邮箱验证码。
+func (s *Server) userRegisterSend(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		apiErr(w, "仅支持 POST", 405)
+		return
+	}
+	ip := clientIP(r)
+	if s.throttleLockedN("reg_send", ip, 20) {
+		apiErr(w, "操作过于频繁，请稍后再试", 429)
+		return
+	}
+	s.throttleHitWin("reg_send", ip, throttleWindowSec)
+	body, ok := decodeAnonymousBody(w, r)
+	if !ok {
+		return
+	}
+	f, msg := parseRegisterForm(body)
+	if msg != "" {
+		apiErr(w, msg, 400)
+		return
+	}
+	if taken, err := s.registerEmailTaken(f.Email); err != nil {
+		logErr("register", r, "查询邮箱占用失败", err)
+		apiErr(w, "服务暂时不可用，请稍后重试", 500)
+		return
+	} else if taken {
+		apiErr(w, "该邮箱已注册", 400)
+		return
+	}
+	if taken, err := s.registerUsernameTaken(f.Username); err != nil {
+		logErr("register", r, "查询用户名占用失败", err)
+		apiErr(w, "服务暂时不可用，请稍后重试", 500)
+		return
+	} else if taken {
+		apiErr(w, "用户名已存在", 400)
+		return
+	}
+	if s.App.UserAuthMode() == "remote" {
+		pmsg, err := s.App.RemoteAuthSendBindCode(f.Email, f.Password, f.Username)
+		if err == nil && !app.RemoteAuthPlatformFault(pmsg) {
+			if pmsg != "" {
+				apiErr(w, strings.TrimSpace(pmsg), 400)
+				return
+			}
+			s.invalidateAuthCodes(f.Email, "register")
+			apiOK(w, map[string]any{"message": registerCodeSentMsg})
+			return
+		}
+		logErr("register", r, "远端发送注册验证码失败，回落本地", err)
+	}
+	s.registerSendLocal(w, r, f)
+}
+
+// registerSendLocal 本地模式（或远端故障回落）生成并保存注册验证码。
+func (s *Server) registerSendLocal(w http.ResponseWriter, r *http.Request, f registerForm) {
+	if cd := s.App.UserAuthCodeCooldown(f.Email); cd > 0 {
+		apiErr(w, "验证码发送过于频繁，请 "+app.Itoa(cd)+" 秒后再试", 400)
+		return
+	}
+	hash, herr := HashPassword(f.Password)
+	if herr != nil {
+		apiErr(w, "密码处理失败，请稍后重试", 500)
+		return
+	}
+	code, cerr := app.RandomDigits(6)
+	if cerr != nil {
+		apiErr(w, "验证码生成失败", 500)
+		return
+	}
+	pending, _ := json.Marshal(map[string]any{
+		"email": f.Email, "password_hash": hash, "username": f.Username,
+	})
+	if err := s.App.SaveUserAuthCode(f.Email, "register", code, string(pending)); err != nil {
+		logErr("register", r, "保存注册验证码失败", err)
+		apiErr(w, "服务暂时不可用，请稍后重试", 500)
+		return
+	}
+	if err := s.authSendCodeMail(f.Email, code, "register", ""); err != nil {
+		logErr("register", r, "发送注册验证码邮件失败", err)
+	}
+	apiOK(w, map[string]any{"message": registerCodeSentMsg})
+}
+
+// userRegister 处理 route=register：校验邮箱验证码后完成注册并登录。
 func (s *Server) userRegister(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		apiErr(w, "仅支持 POST", 405)
 		return
 	}
-	// 注册是匿名入口，用与登录同一个限速桶：同 IP 连刷会先被锁
 	ip := clientIP(r)
 	if s.throttleLocked("user", ip) {
 		apiErr(w, "尝试过于频繁，请 15 分钟后再试", 429)
@@ -26,71 +178,141 @@ func (s *Server) userRegister(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	username := strings.TrimSpace(strOf(body, "username"))
-	password := strOf(body, "password")
-	password2 := strOf(body, "password2")
-	inviteCode := strings.TrimSpace(strOf(body, "invite"))
-
-	// 用户名规则与前端一致（3-50 位，字母数字下划线短横线中文）。
-	// 前端只是体验，服务端才是裁决：绕过 JS 直接打接口也必须拦住。
-	if msg := registerUsernameInvalidMsg(username); msg != "" {
+	f, msg := parseRegisterForm(body)
+	if msg != "" {
 		apiErr(w, msg, 400)
 		return
 	}
-	if msg := app.RegisterValidatePassword(password); msg != "" {
-		apiErr(w, msg, 400)
+	code := strings.TrimSpace(strOf(body, "code"))
+	if code == "" {
+		apiErr(w, "请填写邮箱验证码", 400)
 		return
 	}
-	if password2 != "" && password != password2 {
-		apiErr(w, "两次输入的密码不一致", 400)
-		return
+	if s.App.UserAuthMode() == "remote" {
+		rec, err := s.App.LatestUserAuthCode(f.Email, "register")
+		if err != nil {
+			logErr("register", r, "查询注册验证码失败", err)
+			apiErr(w, "服务暂时不可用，请稍后重试", 500)
+			return
+		}
+		if rec == nil {
+			s.registerRemoteVerify(w, r, f, code)
+			return
+		}
 	}
+	s.registerLocalVerify(w, r, f, code)
+}
 
-	// 先查重再插入只是为了让用户拿到「用户名已存在」这句人话；
-	// 真正的唯一性由 uk_username 兜底（并发下查重必然漏）。
-	if row, _ := s.App.DB.QueryRow("SELECT id FROM users WHERE username = ?", username); row != nil {
-		apiErr(w, "用户名已存在", 400)
+// registerRemoteVerify 远端校验注册验证码并完成本地映射；平台故障时尝试本地兜底。
+func (s *Server) registerRemoteVerify(w http.ResponseWriter, r *http.Request, f registerForm, code string) {
+	pmsg, err := s.App.RemoteAuthVerifyBindCode(f.Email, code)
+	if err != nil || app.RemoteAuthPlatformFault(pmsg) {
+		logErr("register", r, "远端注册验证码校验失败，尝试回落本地", err)
+		if rec, qerr := s.App.LatestUserAuthCode(f.Email, "register"); qerr == nil && rec != nil {
+			s.registerLocalVerify(w, r, f, code)
+			return
+		}
+		apiErr(w, "认证平台暂时不可用，请稍后重试", 503)
 		return
 	}
-	hash, herr := HashPassword(password)
+	if pmsg != "" {
+		apiErr(w, strings.TrimSpace(pmsg), 400)
+		return
+	}
+	if taken, terr := s.registerEmailTaken(f.Email); terr != nil {
+		logErr("register", r, "查询邮箱占用失败", terr)
+		apiErr(w, "服务暂时不可用，请稍后重试", 500)
+		return
+	} else if taken {
+		apiErr(w, "该邮箱已注册", 400)
+		return
+	}
+	hash, herr := HashPassword(f.Password)
 	if herr != nil {
 		apiErr(w, "密码处理失败，请稍后重试", 500)
 		return
 	}
-	// 邀请人解析：无效码回 0（自然注册），不报错
-	inviterID := s.App.InviterIDByCode(inviteCode)
+	s.finishUserRegister(w, r, f.Email, f.Username, hash, f.Invite)
+}
 
-	// inviter_id 用 NULL 表达「没有邀请人」：写 0 会让按邀请人统计时
-	// 把所有自然注册都算到 id=0 名下（那一行根本不存在）。
+// registerLocalVerify 校验本地注册验证码，并从待验证数据恢复用户名与密码哈希。
+func (s *Server) registerLocalVerify(w http.ResponseWriter, r *http.Request, f registerForm, code string) {
+	rec, emsg, err := s.App.ConsumeUserAuthCode(f.Email, "register", code)
+	if err != nil {
+		logErr("register", r, "校验注册验证码失败", err)
+		apiErr(w, "服务暂时不可用，请稍后重试", 500)
+		return
+	}
+	if emsg != "" {
+		apiErr(w, emsg, 400)
+		return
+	}
+	var pending struct {
+		Email        string `json:"email"`
+		PasswordHash string `json:"password_hash"`
+		Username     string `json:"username"`
+	}
+	if err := json.Unmarshal([]byte(rec.Data), &pending); err != nil ||
+		pending.Email != f.Email || pending.PasswordHash == "" || pending.Username == "" {
+		apiErr(w, "注册信息已过期，请重新注册", 400)
+		return
+	}
+	if ok, verr := VerifyPassword(pending.PasswordHash, f.Password); verr != nil || !ok {
+		apiErr(w, "密码已变更，请重新获取验证码", 400)
+		return
+	}
+	if taken, terr := s.registerEmailTaken(f.Email); terr != nil {
+		logErr("register", r, "查询邮箱占用失败", terr)
+		apiErr(w, "服务暂时不可用，请稍后重试", 500)
+		return
+	} else if taken {
+		apiErr(w, "该邮箱已注册", 400)
+		return
+	}
+	s.finishUserRegister(w, r, f.Email, pending.Username, pending.PasswordHash, f.Invite)
+}
+
+// finishUserRegister 注册落库、邀请赠包、建会话并返回用户信息。
+func (s *Server) finishUserRegister(w http.ResponseWriter, r *http.Request, email, username, passHash, inviteCode string) {
+	if taken, err := s.registerUsernameTaken(username); err != nil {
+		logErr("register", r, "查询用户名占用失败", err)
+		apiErr(w, "服务暂时不可用，请稍后重试", 500)
+		return
+	} else if taken {
+		suffix, rerr := app.RandomDigits(4)
+		if rerr != nil {
+			suffix = "0000"
+		}
+		username = app.TruncRunes(username, 50-len([]rune(suffix))-1) + "_" + suffix
+	}
+	inviterID := s.App.InviterIDByCode(inviteCode)
 	var inviterArg any
 	if inviterID > 0 {
 		inviterArg = inviterID
 	}
 	_, lastID, err := s.App.DB.Exec(
-		"INSERT INTO users (username, pass_hash, level, enabled, inviter_id) VALUES (?,?,?,1,?)",
-		username, hash, 0, inviterArg)
+		"INSERT INTO users (username, pass_hash, level, enabled, email, email_verified, status, inviter_id) VALUES (?,?,0,1,?,1,1,?)",
+		username, passHash, email, inviterArg)
 	if err != nil {
-		// 唯一索引冲突（并发同名注册）也走这里：回同一句话，不泄露底层报错
 		if isDupKeyError(err) {
+			if taken, _ := s.registerEmailTaken(email); taken {
+				apiErr(w, "该邮箱已注册", 400)
+				return
+			}
 			apiErr(w, "用户名已存在", 400)
 			return
 		}
+		logErr("register", r, "注册落库失败", err)
 		apiErr(w, "注册失败，请稍后重试", 500)
 		return
 	}
 	newID := int(lastID)
-	// 赠包在注册成功之后发：发包失败不能让注册失败（用户已经建好了）。
-	// 幂等由 invite_grants 的唯一索引兜住，这里不重试也不补偿。
 	if inviterID > 0 {
 		s.App.GrantInviteSignupBonus(inviterID, newID)
 	}
-
-	// 注册即登录：与 login 同一套会话与 Cookie 处理
 	s.recordLoginAttempt(r, "user", newID, username, true, "register")
 	_, sessID := s.sess.create(newID, username, "user")
 	setSessionCookie(w, r, "user", sessID)
-	// 2026-12-19 审查修复：注册成功不得清空登录失败计数桶，
-	// 否则攻击者可通过注册重置失败次数、绕过登录锁定
 	apiOK(w, map[string]any{"user": map[string]any{
 		"id": newID, "username": username, "level": 0,
 	}})

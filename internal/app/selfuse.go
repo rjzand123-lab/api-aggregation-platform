@@ -64,8 +64,11 @@ func (a *App) SelfUseBypassActive(clientIP string, loopbackViaProxy bool) bool {
 // 这里原本有余额/注册系统。
 var selfUseHiddenRoutes = map[string]bool{
 	// 注册：自用模式没有开放注册的概念
-	"register":        true,
-	"register_status": true,
+	"register":               true,
+	"register_status":        true,
+	"register_send":          true,
+	"password_reset_send":    true,
+	"password_reset_confirm": true,
 	// 资金：余额、钱包、流水、卡密兑换、密钥封顶
 	"balance":       true,
 	"wallet":        true,
@@ -84,18 +87,18 @@ var selfUseHiddenRoutes = map[string]bool{
 	// 这个直接列出逐模型单价，不隐藏等于把整套定价表暴露出去。
 	"model_prices": true,
 	// 2026-12-19：自用模式把全部付费/商品/订单/充值入口隐藏（无损切免费）
-	"pay_create":      true,
-	"pay_balance":     true,
-	"pay_status":      true,
-	"pay_channels":    true,
-	"products_public": true,
-	"plan_pricing":    true,
-	"user_orders":     true,
-	"pay_repay":       true,
-	"pay_cancel":      true,
-	"user_refunds":    true,
+	"pay_create":        true,
+	"pay_balance":       true,
+	"pay_status":        true,
+	"pay_channels":      true,
+	"products_public":   true,
+	"plan_pricing":      true,
+	"user_orders":       true,
+	"pay_repay":         true,
+	"pay_cancel":        true,
+	"user_refunds":      true,
 	"user_refund_apply": true,
-	"invite":          true,
+	"invite":            true,
 }
 
 // SelfUseHidesRoute 该用户端路由在自用模式下是否应视为不存在
@@ -106,6 +109,7 @@ func SelfUseHidesRoute(route string) bool {
 // selfUseHiddenPages 自用模式下**不存在**的用户端页面。
 var selfUseHiddenPages = map[string]bool{
 	"/user/register.html": true, // 注册页
+	"/user/forgot.html":   true, // 找回密码页（注册体系的一部分）
 	"/user/wallet.html":   true, // 钱包（余额/流水/兑换）
 	"/user/docs.html":     true, // 计费与错误码说明（等级折扣属于运营概念）
 	// 模型价格页（2026-11-27）：同属付费运营概念，自用模式下视为不存在
@@ -143,12 +147,12 @@ var selfUseHiddenAdminRoutes = map[string]bool{
 	"redeem_save":      true,
 	"redeem_del":       true,
 	// 2026-12-19：订单/商品/定价等付费运营管理路由一并隐藏
-	"orders":      true,
-	"order_get":   true,
-	"products":    true,
+	"orders":       true,
+	"order_get":    true,
+	"products":     true,
 	"product_save": true,
-	"product_del": true,
-	"prices":      true,
+	"product_del":  true,
+	"prices":       true,
 }
 
 // SelfUseHidesAdminRoute 该管理端路由在自用模式下是否应视为不存在

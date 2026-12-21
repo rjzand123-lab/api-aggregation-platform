@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=a7a596cb">
 <link rel="stylesheet" href="/static/css/app.css?v=2d4d8f3a">
 <link rel="stylesheet" href="/static/css/user-register-agree.css?v=a950eeac">
+<link rel="stylesheet" href="/static/css/user-auth-flow.css?v=7b8fd966">
 <link rel="stylesheet" href="/static/css/mobile.css?v=f6e17d4f">
 <link rel="stylesheet" href="/static/css/mobile-content.css?v=d9026a6c">
 </head>
@@ -45,6 +46,13 @@
            原来的说明文字从 label 后的小字改为 .ff-hint，位置不变，字号统一。 -->
       <div>
         <div class="ff">
+          <input type="email" name="email" autocomplete="email" placeholder=" " required>
+          <label>邮箱</label>
+        </div>
+        <p class="ff-hint">用于接收注册验证码，也是找回密码的凭证</p>
+      </div>
+      <div>
+        <div class="ff">
           <input type="text" name="username" autocomplete="username" placeholder=" " required>
           <label>用户名</label>
         </div>
@@ -55,11 +63,21 @@
           <input type="password" name="password" autocomplete="new-password" placeholder=" " required>
           <label>密码</label>
         </div>
-        <p class="ff-hint">8-72 位，须同时包含字母和数字</p>
+        <p class="ff-hint">8-72 位，须同时包含字母和数字；认证平台要求至少 12 位且包含数字</p>
       </div>
       <div class="ff">
         <input type="password" name="password2" autocomplete="new-password" placeholder=" " required>
         <label>确认密码</label>
+      </div>
+      <div>
+        <div class="code-row">
+          <div class="ff">
+            <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder=" " required>
+            <label>邮箱验证码</label>
+          </div>
+          <button class="btn ghost" id="send-code" type="button">获取验证码</button>
+        </div>
+        <p class="ff-hint">验证码 5 分钟内有效</p>
       </div>
       <!-- 协议同意（2026-12-06）：未勾选不允许提交。
            前端校验只为体验，真正的合规依据是用户勾选这个动作本身。 -->
@@ -80,7 +98,7 @@
 <script src="/static/js/theme-skin.js?v=d285725f"></script>
 <script src="/static/js/common-theme.js?v=90c84c15"></script>
 <script src="/static/js/api.js?v=ab9dc212"></script>
-<script src="/static/js/user-register.js?v=3578533d"></script>
+<script src="/static/js/user-register.js?v=c581ab60"></script>
 <script src="/static/js/table-scroll.js?v=2a91b53d"></script>
 </body>
 </html>
