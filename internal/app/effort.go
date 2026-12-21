@@ -10,9 +10,11 @@ import (
 	"strings"
 )
 
-// effortCanonical 上游原生档位 → 客户端档位（网关只认 minimal/low/medium/high/xhigh/max）
+// effortCanonical 思考档位原名 → 客户端档位（none/minimal/low/medium/high/xhigh/max）
 func effortCanonical(native string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(native)) {
+	case "none":
+		return "none", true
 	case "minimal":
 		return "minimal", true
 	case "light", "low", "min":

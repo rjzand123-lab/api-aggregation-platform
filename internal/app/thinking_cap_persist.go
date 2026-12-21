@@ -28,6 +28,9 @@ func (a *App) persistEffortJSON(sourceID int, model string, cap ThinkCapability)
 	for _, e := range cap.Efforts {
 		opts = append(opts, string(e))
 	}
+	if cap.CanDisableKnown && cap.CanDisable && !effortSupported(cap.Efforts, EffortNone) {
+		opts = append([]any{string(EffortNone)}, opts...)
+	}
 	unsupported := cap.Form == FormNone && len(cap.Efforts) == 0
 	// 结论没变就不写库：写一次要清一次 model_meta 全量缓存，
 	// 反复写等于反复把缓存清空、把压力推回数据库。
