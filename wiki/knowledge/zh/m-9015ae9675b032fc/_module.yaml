@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-9015ae9675b032fc
-title: internal/httpsrv · 21
-dir_name: m-9015ae9675b032fc
-scope: [internal/httpsrv/usernotice.go, internal/httpsrv/usernotice_ack.go, internal/httpsrv/userorders.go, internal/httpsrv/userpay.go, internal/httpsrv/userpaybalance.go, internal/httpsrv/userpaybalance_test.go, internal/httpsrv/userpaycancel.go, internal/httpsrv/userpaychannels.go, internal/httpsrv/userpaycreate.go, internal/httpsrv/userpaycreate_test.go, internal/httpsrv/userpayrepay.go, internal/httpsrv/userproducts.go]
-source_files: [internal/httpsrv/usernotice.go, internal/httpsrv/usernotice_ack.go, internal/httpsrv/userorders.go, internal/httpsrv/userpay.go, internal/httpsrv/userpaybalance.go, internal/httpsrv/userpaybalance_test.go, internal/httpsrv/userpaycancel.go, internal/httpsrv/userpaychannels.go, internal/httpsrv/userpaycreate.go, internal/httpsrv/userpaycreate_test.go, internal/httpsrv/userpayrepay.go, internal/httpsrv/userproducts.go]
-children: []
-depends_on: [m-047c37fde17b4b52, m-148062edd110c34b, m-155b18ae347d9421, m-196e861e874f8ba4, m-2384ae9e4813d8cc, m-2400ecbcc006e1e9, m-40417cb9be83b33b, m-4a5c4affb1104e5c, m-5030819ad19e314f, m-6449e76a06f582dd, m-74e8cbe61ffa65c9, m-82eee8c499fe4e11, m-8d17296b8f07d1e1, m-a6259e7634383e84, m-bdb7856709381d05, m-c2bd9716b7c2636a, m-c397ded8b27b36e7, m-defee9e926e5c836, m-f9b03b810038e70c, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-9015ae9675b032fc.md

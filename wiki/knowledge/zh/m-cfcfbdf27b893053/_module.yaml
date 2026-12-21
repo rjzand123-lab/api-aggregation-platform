@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-cfcfbdf27b893053
-title: internal/app · 44
-dir_name: m-cfcfbdf27b893053
-scope: [internal/app/quality_fields.go, internal/app/quota.go, internal/app/quota_cooldown_stamp.go, internal/app/quota_cooldown_stamp_test.go, internal/app/quota_credit_recheck.go, internal/app/quota_credit_recheck_test.go, internal/app/quota_failure.go, internal/app/quota_failure_test.go, internal/app/quota_status.go, internal/app/qwencode.go, internal/app/rate_limit_failure.go, internal/app/rate_limit_failure_test.go]
-source_files: [internal/app/quality_fields.go, internal/app/quota.go, internal/app/quota_cooldown_stamp.go, internal/app/quota_cooldown_stamp_test.go, internal/app/quota_credit_recheck.go, internal/app/quota_credit_recheck_test.go, internal/app/quota_failure.go, internal/app/quota_failure_test.go, internal/app/quota_status.go, internal/app/qwencode.go, internal/app/rate_limit_failure.go, internal/app/rate_limit_failure_test.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-07315f3c47156270, m-148062edd110c34b, m-15d7a14d2dc5bbec, m-2400ecbcc006e1e9, m-40417cb9be83b33b, m-40e9d29cfb525633, m-4554325ae1979b4b, m-51e87e1265270811, m-6449e76a06f582dd, m-690f8d33859f4708, m-6de32b627b3784aa, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-a6259e7634383e84, m-a814ef50dc361b6f, m-ab910bb28d302f2d, m-c397ded8b27b36e7, m-e3e19cbfed3c56d4, m-f34846cfe808dabd, m-fbda6e11fe199a47, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-cfcfbdf27b893053.md

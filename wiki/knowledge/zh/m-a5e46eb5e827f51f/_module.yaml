@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-a5e46eb5e827f51f
-title: static/css · 1
-dir_name: m-a5e46eb5e827f51f
-scope: [static/css/admin-components.css, static/css/admin-layout-base.css, static/css/admin-layout-components.css, static/css/admin-layout-forms.css, static/css/admin-layout-models.css, static/css/admin-layout-responsive.css, static/css/admin-layout-split-pane.css, static/css/admin-layout-sticky-head.css, static/css/admin-logs-table.css, static/css/admin-menu-layout.css]
-source_files: [static/css/admin-components.css, static/css/admin-layout-base.css, static/css/admin-layout-components.css, static/css/admin-layout-forms.css, static/css/admin-layout-models.css, static/css/admin-layout-responsive.css, static/css/admin-layout-split-pane.css, static/css/admin-layout-sticky-head.css, static/css/admin-logs-table.css, static/css/admin-menu-layout.css]
-children: []
-depends_on: []
-page: zh/content/核心功能模块/m-a5e46eb5e827f51f.md

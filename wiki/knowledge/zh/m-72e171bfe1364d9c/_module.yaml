@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-72e171bfe1364d9c
-title: user · 1
-dir_name: m-72e171bfe1364d9c
-scope: [user/contrib.html, user/docs.html, user/guide.html, user/index.html, user/invite.html, user/keys.html, user/login.html, user/logs.html, user/model-price.html]
-source_files: [user/contrib.html, user/docs.html, user/guide.html, user/index.html, user/invite.html, user/keys.html, user/login.html, user/logs.html, user/model-price.html]
-children: []
-depends_on: []
-page: zh/content/核心功能模块/m-72e171bfe1364d9c.md

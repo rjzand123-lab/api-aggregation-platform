@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-2384ae9e4813d8cc
-title: internal/app · 38
-dir_name: m-2384ae9e4813d8cc
-scope: [internal/app/plancustom.go, internal/app/plancustom_deliver_test.go, internal/app/plancustom_match_test.go, internal/app/plancustom_order.go, internal/app/plancustom_quote.go, internal/app/plancustom_test.go, internal/app/planmultiplier.go, internal/app/planmultiplier_parts.go, internal/app/planmultiplier_test.go, internal/app/planmultiplier_tier.go, internal/app/planoutputguard.go, internal/app/planparams.go]
-source_files: [internal/app/plancustom.go, internal/app/plancustom_deliver_test.go, internal/app/plancustom_match_test.go, internal/app/plancustom_order.go, internal/app/plancustom_quote.go, internal/app/plancustom_test.go, internal/app/planmultiplier.go, internal/app/planmultiplier_parts.go, internal/app/planmultiplier_test.go, internal/app/planmultiplier_tier.go, internal/app/planoutputguard.go, internal/app/planparams.go]
-children: []
-depends_on: [m-01c092a45b0e16e8, m-0307efe03a726109, m-05d4bf3083481f29, m-07315f3c47156270, m-148062edd110c34b, m-155b18ae347d9421, m-196e861e874f8ba4, m-2400ecbcc006e1e9, m-3a9131a312a77085, m-3d8296f298f7740b, m-4a5c4affb1104e5c, m-6449e76a06f582dd, m-690f8d33859f4708, m-74e8cbe61ffa65c9, m-8d17296b8f07d1e1, m-c397ded8b27b36e7, m-e91cfdb275f1edfd, m-f9b03b810038e70c]
-page: zh/content/核心功能模块/m-2384ae9e4813d8cc.md

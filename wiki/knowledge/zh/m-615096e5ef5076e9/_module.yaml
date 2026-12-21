@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-615096e5ef5076e9
-title: internal/app · 13
-dir_name: m-615096e5ef5076e9
-scope: [internal/app/failover_attempt.go, internal/app/failover_bindctx.go, internal/app/failover_cooldown.go, internal/app/failover_degrade.go, internal/app/failover_keys.go, internal/app/failover_keyshared.go, internal/app/failover_keyshared_test.go, internal/app/failover_keyskip.go, internal/app/failover_nokey_wait.go, internal/app/failover_policy_test.go, internal/app/failover_raw.go, internal/app/failover_round.go]
-source_files: [internal/app/failover_attempt.go, internal/app/failover_bindctx.go, internal/app/failover_cooldown.go, internal/app/failover_degrade.go, internal/app/failover_keys.go, internal/app/failover_keyshared.go, internal/app/failover_keyshared_test.go, internal/app/failover_keyskip.go, internal/app/failover_nokey_wait.go, internal/app/failover_policy_test.go, internal/app/failover_raw.go, internal/app/failover_round.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-1279b6f2d8651f8d, m-148062edd110c34b, m-150b8b80dd39c414, m-196e861e874f8ba4, m-2400ecbcc006e1e9, m-27785fda56aec11f, m-28e5f34a808abdc5, m-4554325ae1979b4b, m-49eb6c4eee8ee5b6, m-690f8d33859f4708, m-6de32b627b3784aa, m-7cf244681d2584de, m-85fa102f607a6e37, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-a5ab1291e4545a4c, m-a6259e7634383e84, m-a814ef50dc361b6f, m-ab910bb28d302f2d, m-af1757e7e3d5278f, m-cec3b93d0a378902, m-cfcfbdf27b893053, m-defee9e926e5c836, m-e3e19cbfed3c56d4, m-fbda6e11fe199a47, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-615096e5ef5076e9.md

@@ -1,8 +1,0 @@
-schema_version: 1
-module_path: m-c43a4f8751b29431
-title: tools/abogus/browsers/chrome-linux64/resources/accessibility/reading_mode_gdocs_helper
-dir_name: m-c43a4f8751b29431
-scope: [tools/abogus/browsers/chrome-linux64/resources/accessibility/reading_mode_gdocs_helper/content.js, tools/abogus/browsers/chrome-linux64/resources/accessibility/reading_mode_gdocs_helper/gdocs_script.js]
-source_files: [tools/abogus/browsers/chrome-linux64/resources/accessibility/reading_mode_gdocs_helper/content.js, tools/abogus/browsers/chrome-linux64/resources/accessibility/reading_mode_gdocs_helper/gdocs_script.js]
-children: []
-depends_on: []

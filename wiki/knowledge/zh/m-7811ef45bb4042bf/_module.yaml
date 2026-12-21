@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-7811ef45bb4042bf
-title: internal/httpsrv · 11
-dir_name: m-7811ef45bb4042bf
-scope: [internal/httpsrv/chat_preflight.go, internal/httpsrv/chat_prepare.go, internal/httpsrv/chat_select.go, internal/httpsrv/chat_select_bound.go, internal/httpsrv/chat_write.go, internal/httpsrv/checkin_guard.go, internal/httpsrv/checkin_guard_test.go, internal/httpsrv/debug.go, internal/httpsrv/debug_endpoint.go, internal/httpsrv/debuglog.go, internal/httpsrv/debuglog_client.go, internal/httpsrv/debuglog_file.go]
-source_files: [internal/httpsrv/chat_preflight.go, internal/httpsrv/chat_prepare.go, internal/httpsrv/chat_select.go, internal/httpsrv/chat_select_bound.go, internal/httpsrv/chat_write.go, internal/httpsrv/checkin_guard.go, internal/httpsrv/checkin_guard_test.go, internal/httpsrv/debug.go, internal/httpsrv/debug_endpoint.go, internal/httpsrv/debuglog.go, internal/httpsrv/debuglog_client.go, internal/httpsrv/debuglog_file.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-150b8b80dd39c414, m-1b37588b419cf3e1, m-2400ecbcc006e1e9, m-30ba0fa24fc1b2bb, m-3a9131a312a77085, m-4554325ae1979b4b, m-5030819ad19e314f, m-51e87e1265270811, m-53149e903f37444a, m-615096e5ef5076e9, m-624af99e4d4f0254, m-6449e76a06f582dd, m-6de32b627b3784aa, m-85fa102f607a6e37, m-a5ab1291e4545a4c, m-a6259e7634383e84, m-a79d16c035d79cb0, m-a814ef50dc361b6f, m-bdb7856709381d05, m-c2bd9716b7c2636a, m-cec3b93d0a378902, m-d873f4b6abf949ac, m-dca340fcf51c4085, m-defee9e926e5c836, m-f0e284e8247e4323, m-f19556ad8395991f, m-f34846cfe808dabd, m-fbda6e11fe199a47, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-7811ef45bb4042bf.md

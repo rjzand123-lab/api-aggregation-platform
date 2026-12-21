@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-9b2b14ce950aa503
-title: internal/httpsrv · 8
-dir_name: m-9b2b14ce950aa503
-scope: [internal/httpsrv/adminsettings-ui_test.go, internal/httpsrv/adminsettings.go, internal/httpsrv/adminsettings_holiday.go, internal/httpsrv/adminsettings_partexhaust.go, internal/httpsrv/adminsettings_planparams.go, internal/httpsrv/adminsettings_planparams_set.go, internal/httpsrv/adminsettings_probelogs.go, internal/httpsrv/adminsettingspay.go, internal/httpsrv/adminsourceproject.go, internal/httpsrv/adminsources.go, internal/httpsrv/admintablestats.go, internal/httpsrv/admintickets.go]
-source_files: [internal/httpsrv/adminsettings-ui_test.go, internal/httpsrv/adminsettings.go, internal/httpsrv/adminsettings_holiday.go, internal/httpsrv/adminsettings_partexhaust.go, internal/httpsrv/adminsettings_planparams.go, internal/httpsrv/adminsettings_planparams_set.go, internal/httpsrv/adminsettings_probelogs.go, internal/httpsrv/adminsettingspay.go, internal/httpsrv/adminsourceproject.go, internal/httpsrv/adminsources.go, internal/httpsrv/admintablestats.go, internal/httpsrv/admintickets.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-07315f3c47156270, m-148062edd110c34b, m-150b8b80dd39c414, m-155b18ae347d9421, m-1ca4afa78931e044, m-2384ae9e4813d8cc, m-2400ecbcc006e1e9, m-40e9d29cfb525633, m-4554325ae1979b4b, m-49eb6c4eee8ee5b6, m-5030819ad19e314f, m-5be8424f9b3e4199, m-6449e76a06f582dd, m-6cb754a69b890b59, m-7cf244681d2584de, m-82eee8c499fe4e11, m-a4d456dc66e918cc, m-ab910bb28d302f2d, m-bdb7856709381d05, m-c2bd9716b7c2636a, m-cec3b93d0a378902, m-cfcfbdf27b893053, m-defee9e926e5c836, m-e91cfdb275f1edfd, m-f34846cfe808dabd, m-fbda6e11fe199a47, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-9b2b14ce950aa503.md

@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-a79d16c035d79cb0
-title: internal/httpsrv · 15
-dir_name: m-a79d16c035d79cb0
-scope: [internal/httpsrv/rpmmsg.go, internal/httpsrv/selfuseguard.go, internal/httpsrv/server.go, internal/httpsrv/session.go, internal/httpsrv/session_idle.go, internal/httpsrv/session_test.go, internal/httpsrv/sessionobserve.go, internal/httpsrv/sessionobserve_test.go, internal/httpsrv/sourceinput.go, internal/httpsrv/sourceinput_test.go, internal/httpsrv/static.go, internal/httpsrv/static_cache.go]
-source_files: [internal/httpsrv/rpmmsg.go, internal/httpsrv/selfuseguard.go, internal/httpsrv/server.go, internal/httpsrv/session.go, internal/httpsrv/session_idle.go, internal/httpsrv/session_test.go, internal/httpsrv/sessionobserve.go, internal/httpsrv/sessionobserve_test.go, internal/httpsrv/sourceinput.go, internal/httpsrv/sourceinput_test.go, internal/httpsrv/static.go, internal/httpsrv/static_cache.go]
-children: []
-depends_on: [m-047c37fde17b4b52, m-05d4bf3083481f29, m-148062edd110c34b, m-150b8b80dd39c414, m-2400ecbcc006e1e9, m-396a5a540ea369dc, m-40417cb9be83b33b, m-5be8424f9b3e4199, m-7811ef45bb4042bf, m-7f07b6a300a4f79d, m-85fa102f607a6e37, m-91c9eb668ce0dd8f, m-a5ab1291e4545a4c, m-a6259e7634383e84, m-a814ef50dc361b6f, m-ab910bb28d302f2d, m-bdb7856709381d05, m-c2bd9716b7c2636a, m-cec3b93d0a378902, m-defee9e926e5c836, m-f19556ad8395991f, m-f454c1f43db375d4, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-a79d16c035d79cb0.md

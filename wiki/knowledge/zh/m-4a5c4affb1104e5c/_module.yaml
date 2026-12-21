@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-4a5c4affb1104e5c
-title: internal/app · 41
-dir_name: m-4a5c4affb1104e5c
-scope: [internal/app/productdeliver.go, internal/app/productdeliver_fixture_test.go, internal/app/productdeliver_level.go, internal/app/productdeliver_snapshot.go, internal/app/productdeliver_state.go, internal/app/productdeliver_state_test.go, internal/app/productdeliver_test.go, internal/app/productexpire.go, internal/app/productexpire_test.go, internal/app/productorder.go, internal/app/productorder_audit_test.go, internal/app/productprice.go]
-source_files: [internal/app/productdeliver.go, internal/app/productdeliver_fixture_test.go, internal/app/productdeliver_level.go, internal/app/productdeliver_snapshot.go, internal/app/productdeliver_state.go, internal/app/productdeliver_state_test.go, internal/app/productdeliver_test.go, internal/app/productexpire.go, internal/app/productexpire_test.go, internal/app/productorder.go, internal/app/productorder_audit_test.go, internal/app/productprice.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-07315f3c47156270, m-148062edd110c34b, m-155b18ae347d9421, m-196e861e874f8ba4, m-2400ecbcc006e1e9, m-3a9131a312a77085, m-6449e76a06f582dd, m-74e8cbe61ffa65c9, m-87cc714abd231179, m-8d17296b8f07d1e1, m-c397ded8b27b36e7, m-defee9e926e5c836, m-f9b03b810038e70c, m-fe7a4af15a78d220, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-4a5c4affb1104e5c.md

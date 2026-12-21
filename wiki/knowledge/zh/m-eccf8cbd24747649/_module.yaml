@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-eccf8cbd24747649
-title: scripts
-dir_name: m-eccf8cbd24747649
-scope: [scripts/audit_bisect.py, scripts/audit_create_temp_key.py, scripts/audit_probe_direct.py, scripts/audit_probe_gateway.py, scripts/check-api-urls.js, scripts/check-window-modules.js, scripts/plan-calc.py, scripts/plan-margin-check.py]
-source_files: [scripts/audit_bisect.py, scripts/audit_create_temp_key.py, scripts/audit_probe_direct.py, scripts/audit_probe_gateway.py, scripts/check-api-urls.js, scripts/check-window-modules.js, scripts/plan-calc.py, scripts/plan-margin-check.py]
-children: []
-depends_on: []
-page: zh/content/核心功能模块/m-eccf8cbd24747649.md

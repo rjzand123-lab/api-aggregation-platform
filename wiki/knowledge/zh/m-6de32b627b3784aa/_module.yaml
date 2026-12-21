@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-6de32b627b3784aa
-title: internal/app · 55
-dir_name: m-6de32b627b3784aa
-scope: [internal/app/sessionroute_bindctx_test.go, internal/app/sessionroute_cas.go, internal/app/sessionroute_commit.go, internal/app/sessionroute_legacy.go, internal/app/sessionroute_lua.go, internal/app/sessionroute_messages.go, internal/app/sessionroute_messages_test.go, internal/app/sessionroute_order_test.go, internal/app/sessionroute_redis_test.go, internal/app/sessionroute_resolve.go, internal/app/sessionroute_test.go, internal/app/sessionroute_testutil_test.go]
-source_files: [internal/app/sessionroute_bindctx_test.go, internal/app/sessionroute_cas.go, internal/app/sessionroute_commit.go, internal/app/sessionroute_legacy.go, internal/app/sessionroute_lua.go, internal/app/sessionroute_messages.go, internal/app/sessionroute_messages_test.go, internal/app/sessionroute_order_test.go, internal/app/sessionroute_redis_test.go, internal/app/sessionroute_resolve.go, internal/app/sessionroute_test.go, internal/app/sessionroute_testutil_test.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-150b8b80dd39c414, m-2400ecbcc006e1e9, m-40417cb9be83b33b, m-4554325ae1979b4b, m-615096e5ef5076e9, m-690f8d33859f4708, m-8d17296b8f07d1e1, m-a814ef50dc361b6f, m-ab910bb28d302f2d, m-af1757e7e3d5278f, m-cfcfbdf27b893053, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-6de32b627b3784aa.md

@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-61cb55dacf4d9b9e
-title: static/js · 2
-dir_name: m-61cb55dacf4d9b9e
-scope: [static/js/admin-keys-create.js, static/js/admin-keys-render.js, static/js/admin-keys-settings.js, static/js/admin-keys-type.js, static/js/admin-keys.js, static/js/admin-logs-cellzoom.js, static/js/admin-logs-diag.js, static/js/admin-logs-filter-form.js, static/js/admin-logs-group.js, static/js/admin-logs-params.js, static/js/admin-logs-payload-core.js, static/js/admin-logs-payload-heavy.js]
-source_files: [static/js/admin-keys-create.js, static/js/admin-keys-render.js, static/js/admin-keys-settings.js, static/js/admin-keys-type.js, static/js/admin-keys.js, static/js/admin-logs-cellzoom.js, static/js/admin-logs-diag.js, static/js/admin-logs-filter-form.js, static/js/admin-logs-group.js, static/js/admin-logs-params.js, static/js/admin-logs-payload-core.js, static/js/admin-logs-payload-heavy.js]
-children: []
-depends_on: [m-02b7ef000ac4d677, m-093e556068f87c84, m-17b2b696b888f600, m-2879524547de59f5, m-49fdf8d09a76b428, m-4a0880c7b781ece1, m-66e9e03aacff03b2, m-73dcb6ed1e0a5633, m-7842dd16fee4bcf4, m-7f314936bd01f971, m-84b1f41b98e08281, m-89b273b7ffd6c682, m-8bdd0dc3235b0afc, m-a29d5c64b4af1d5e, m-a2a13d25d722a7d9, m-a93380143008bc91, m-b1909d8705ffc79c, m-c10a6f1a222fb18c, m-d5302be315d13126, m-d71aaa4d394b7af7, m-da39b6703d6c4964, m-ed6aa61c88c74b04, m-ee39a173d939203a, m-f00a462de31d4944, m-f601043134e293a5, m-f8ae907cb26243a6, m-fe175114b1d11b02]
-page: zh/content/核心功能模块/m-61cb55dacf4d9b9e.md

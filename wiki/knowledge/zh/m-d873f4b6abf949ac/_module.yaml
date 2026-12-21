@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-d873f4b6abf949ac
-title: internal/app · 19
-dir_name: m-d873f4b6abf949ac
-scope: [internal/app/logging_pending_test.go, internal/app/logging_rowvals.go, internal/app/logging_rowwrite.go, internal/app/logging_util.go, internal/app/loginip.go, internal/app/loginip_test.go, internal/app/loginlogs.go, internal/app/loginlogs_test.go, internal/app/logretention.go, internal/app/maxoutput_clamp.go, internal/app/maxoutput_probe.go, internal/app/migrate.go]
-source_files: [internal/app/logging_pending_test.go, internal/app/logging_rowvals.go, internal/app/logging_rowwrite.go, internal/app/logging_util.go, internal/app/loginip.go, internal/app/loginip_test.go, internal/app/loginlogs.go, internal/app/loginlogs_test.go, internal/app/logretention.go, internal/app/maxoutput_clamp.go, internal/app/maxoutput_probe.go, internal/app/migrate.go]
-children: []
-depends_on: [m-0307efe03a726109, m-05d4bf3083481f29, m-07315f3c47156270, m-148062edd110c34b, m-155b18ae347d9421, m-1d053c1d26143016, m-2400ecbcc006e1e9, m-246ac90e94d9317b, m-30ba0fa24fc1b2bb, m-40417cb9be83b33b, m-49eb6c4eee8ee5b6, m-6449e76a06f582dd, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-ab910bb28d302f2d, m-c397ded8b27b36e7, m-cec3b93d0a378902, m-defee9e926e5c836, m-e3504c5655678090, m-e5ddd30147ee0a02, m-f34846cfe808dabd, m-fbda6e11fe199a47, m-fe7a4af15a78d220, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-d873f4b6abf949ac.md

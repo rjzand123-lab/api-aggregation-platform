@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-ad03fa59779f07ef
-title: 根目录
-dir_name: m-ad03fa59779f07ef
-scope: [404.html, README.md, index.html, pricing.html]
-source_files: [404.html, README.md, index.html, pricing.html]
-children: []
-depends_on: []
-page: zh/content/核心功能模块/m-ad03fa59779f07ef.md

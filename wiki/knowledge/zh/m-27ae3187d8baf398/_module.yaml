@@ -1,8 +1,0 @@
-schema_version: 1
-module_path: m-27ae3187d8baf398
-title: docs
-dir_name: m-27ae3187d8baf398
-scope: [docs/register-machine.md]
-source_files: [docs/register-machine.md]
-children: []
-depends_on: []

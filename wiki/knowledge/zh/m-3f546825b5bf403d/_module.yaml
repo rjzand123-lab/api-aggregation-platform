@@ -1,8 +1,0 @@
-schema_version: 1
-module_path: m-3f546825b5bf403d
-title: tools/abogus/browsers/chrome-linux64/resources/accessibility
-dir_name: m-3f546825b5bf403d
-scope: [tools/abogus/browsers/chrome-linux64/resources/accessibility/reading_mode_gdocs_helper_manifest.json]
-source_files: [tools/abogus/browsers/chrome-linux64/resources/accessibility/reading_mode_gdocs_helper_manifest.json]
-children: []
-depends_on: []

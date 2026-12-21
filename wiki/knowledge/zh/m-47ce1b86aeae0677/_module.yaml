@@ -1,8 +1,0 @@
-schema_version: 1
-module_path: m-47ce1b86aeae0677
-title: static/tools
-dir_name: m-47ce1b86aeae0677
-scope: [static/tools/dsh-session-header.mjs]
-source_files: [static/tools/dsh-session-header.mjs]
-children: []
-depends_on: []

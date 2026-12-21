@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-137775c75c5c1df6
-title: internal/httpsrv · 6
-dir_name: m-137775c75c5c1df6
-scope: [internal/httpsrv/adminpayorders.go, internal/httpsrv/adminpayorders_handler.go, internal/httpsrv/adminpayorders_purge.go, internal/httpsrv/adminpayorders_purge_handler.go, internal/httpsrv/adminpayorders_row.go, internal/httpsrv/adminpricegroups.go, internal/httpsrv/adminprices.go, internal/httpsrv/adminproducts-bulk.go, internal/httpsrv/adminproducts.go, internal/httpsrv/adminproxy.go, internal/httpsrv/adminredeem.go, internal/httpsrv/adminrefund.go]
-source_files: [internal/httpsrv/adminpayorders.go, internal/httpsrv/adminpayorders_handler.go, internal/httpsrv/adminpayorders_purge.go, internal/httpsrv/adminpayorders_purge_handler.go, internal/httpsrv/adminpayorders_row.go, internal/httpsrv/adminpricegroups.go, internal/httpsrv/adminprices.go, internal/httpsrv/adminproducts-bulk.go, internal/httpsrv/adminproducts.go, internal/httpsrv/adminproxy.go, internal/httpsrv/adminredeem.go, internal/httpsrv/adminrefund.go]
-children: []
-depends_on: [m-0307efe03a726109, m-047c37fde17b4b52, m-148062edd110c34b, m-1b37588b419cf3e1, m-1ca4afa78931e044, m-2400ecbcc006e1e9, m-27785fda56aec11f, m-30ba0fa24fc1b2bb, m-5030819ad19e314f, m-74e8cbe61ffa65c9, m-7811ef45bb4042bf, m-a79d16c035d79cb0, m-ab910bb28d302f2d, m-bdb7856709381d05, m-c21eff559da388f3, m-c2bd9716b7c2636a, m-c397ded8b27b36e7, m-d873f4b6abf949ac, m-defee9e926e5c836, m-f19556ad8395991f, m-f9b03b810038e70c, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-137775c75c5c1df6.md

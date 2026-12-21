@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-6449e76a06f582dd
-title: internal/app · 39
-dir_name: m-6449e76a06f582dd
-scope: [internal/app/planparams_const.go, internal/app/planparams_read.go, internal/app/planparams_read_test.go, internal/app/planparams_test.go, internal/app/planpricing.go, internal/app/planpricing_consistency_test.go, internal/app/planpricing_test.go, internal/app/planpricing_unit.go, internal/app/planrecalc.go, internal/app/planversion.go, internal/app/planversion_test.go, internal/app/prepare.go]
-source_files: [internal/app/planparams_const.go, internal/app/planparams_read.go, internal/app/planparams_read_test.go, internal/app/planparams_test.go, internal/app/planpricing.go, internal/app/planpricing_consistency_test.go, internal/app/planpricing_test.go, internal/app/planpricing_unit.go, internal/app/planrecalc.go, internal/app/planversion.go, internal/app/planversion_test.go, internal/app/prepare.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-2384ae9e4813d8cc, m-2400ecbcc006e1e9, m-49eb6c4eee8ee5b6, m-690f8d33859f4708, m-74e8cbe61ffa65c9, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-a6259e7634383e84, m-a814ef50dc361b6f, m-ab910bb28d302f2d, m-af1757e7e3d5278f, m-c397ded8b27b36e7, m-f9b03b810038e70c, m-fe7a4af15a78d220]
-page: zh/content/核心功能模块/m-6449e76a06f582dd.md

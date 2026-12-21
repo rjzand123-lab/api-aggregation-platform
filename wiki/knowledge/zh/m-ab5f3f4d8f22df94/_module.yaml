@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-ab5f3f4d8f22df94
-title: yqapi · 1
-dir_name: m-ab5f3f4d8f22df94
-scope: [yqapi/checkin-penalty.html, yqapi/content.html, yqapi/contrib.html, yqapi/cross.html, yqapi/dashboard.html, yqapi/index.html, yqapi/keys.html, yqapi/login.html, yqapi/logs.html, yqapi/menu.html, yqapi/models.html]
-source_files: [yqapi/checkin-penalty.html, yqapi/content.html, yqapi/contrib.html, yqapi/cross.html, yqapi/dashboard.html, yqapi/index.html, yqapi/keys.html, yqapi/login.html, yqapi/logs.html, yqapi/menu.html, yqapi/models.html]
-children: []
-depends_on: []
-page: zh/content/核心功能模块/m-ab5f3f4d8f22df94.md

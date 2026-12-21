@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-e91cfdb275f1edfd
-title: internal/app/usergrant · 1
-dir_name: m-e91cfdb275f1edfd
-scope: [internal/app/usergrant/grant.go, internal/app/usergrant/grant_exhaust.go, internal/app/usergrant/grant_exhaust_count.go, internal/app/usergrant/grant_exhaust_count_test.go, internal/app/usergrant/grant_exhaust_test.go, internal/app/usergrant/grant_parts.go, internal/app/usergrant/grant_parts_remain.go, internal/app/usergrant/grant_parts_test.go, internal/app/usergrant/grant_pause.go]
-source_files: [internal/app/usergrant/grant.go, internal/app/usergrant/grant_exhaust.go, internal/app/usergrant/grant_exhaust_count.go, internal/app/usergrant/grant_exhaust_count_test.go, internal/app/usergrant/grant_exhaust_test.go, internal/app/usergrant/grant_parts.go, internal/app/usergrant/grant_parts_remain.go, internal/app/usergrant/grant_parts_test.go, internal/app/usergrant/grant_pause.go]
-children: []
-depends_on: [m-01c092a45b0e16e8, m-148062edd110c34b, m-2e34cb275543da6a, m-3d8296f298f7740b]
-page: zh/content/核心功能模块/m-e91cfdb275f1edfd.md

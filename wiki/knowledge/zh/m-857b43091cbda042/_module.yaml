@@ -1,8 +1,0 @@
-schema_version: 1
-module_path: m-857b43091cbda042
-title: tools/abogus/browsers/chrome-linux64/PrivacySandboxAttestationsPreloaded
-dir_name: m-857b43091cbda042
-scope: [tools/abogus/browsers/chrome-linux64/PrivacySandboxAttestationsPreloaded/manifest.json]
-source_files: [tools/abogus/browsers/chrome-linux64/PrivacySandboxAttestationsPreloaded/manifest.json]
-children: []
-depends_on: []

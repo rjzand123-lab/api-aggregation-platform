@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-2e34cb275543da6a
-title: internal/app/usergrant · 4
-dir_name: m-2e34cb275543da6a
-scope: [internal/app/usergrant/store_consume_parts_edge_test.go, internal/app/usergrant/store_consume_parts_order.go, internal/app/usergrant/store_consume_parts_single.go, internal/app/usergrant/store_consume_parts_test.go, internal/app/usergrant/store_consume_test.go, internal/app/usergrant/store_orderno.go, internal/app/usergrant/store_usage.go, internal/app/usergrant/store_usage_test.go, internal/app/usergrant/store_util.go, internal/app/usergrant/tiernames.go]
-source_files: [internal/app/usergrant/store_consume_parts_edge_test.go, internal/app/usergrant/store_consume_parts_order.go, internal/app/usergrant/store_consume_parts_single.go, internal/app/usergrant/store_consume_parts_test.go, internal/app/usergrant/store_consume_test.go, internal/app/usergrant/store_orderno.go, internal/app/usergrant/store_usage.go, internal/app/usergrant/store_usage_test.go, internal/app/usergrant/store_util.go, internal/app/usergrant/tiernames.go]
-children: []
-depends_on: [m-01c092a45b0e16e8, m-148062edd110c34b, m-3d8296f298f7740b, m-7f07b6a300a4f79d, m-e91cfdb275f1edfd]
-page: zh/content/核心功能模块/m-2e34cb275543da6a.md

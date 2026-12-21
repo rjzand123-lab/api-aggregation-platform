@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-74e8cbe61ffa65c9
-title: internal/app · 42
-dir_name: m-74e8cbe61ffa65c9
-scope: [internal/app/productprice_batch.go, internal/app/productquote.go, internal/app/productquote_compare.go, internal/app/productquote_db_test.go, internal/app/productquote_payg.go, internal/app/productquote_peak.go, internal/app/productquote_peak_test.go, internal/app/productquote_test.go, internal/app/productstock.go, internal/app/productstock_bulk.go, internal/app/productstock_bulk_test.go, internal/app/productstock_lock_test.go]
-source_files: [internal/app/productprice_batch.go, internal/app/productquote.go, internal/app/productquote_compare.go, internal/app/productquote_db_test.go, internal/app/productquote_payg.go, internal/app/productquote_peak.go, internal/app/productquote_peak_test.go, internal/app/productquote_test.go, internal/app/productstock.go, internal/app/productstock_bulk.go, internal/app/productstock_bulk_test.go, internal/app/productstock_lock_test.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-155b18ae347d9421, m-196e861e874f8ba4, m-2400ecbcc006e1e9, m-3a9131a312a77085, m-4a5c4affb1104e5c, m-6449e76a06f582dd, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-c397ded8b27b36e7]
-page: zh/content/核心功能模块/m-74e8cbe61ffa65c9.md

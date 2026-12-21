@@ -1,8 +1,0 @@
-schema_version: 1
-module_path: m-de9740cdce470fdb
-title: proxy/.mimosa/hook-state
-dir_name: m-de9740cdce470fdb
-scope: [proxy/.mimosa/hook-state/sess_c07e5acb-fa68-4c3c-aeeb-d2922eaea8f1.json, proxy/.mimosa/hook-state/sess_fa2fbb20-8b64-4b3f-a5f2-30a27ecfcc23.json]
-source_files: [proxy/.mimosa/hook-state/sess_c07e5acb-fa68-4c3c-aeeb-d2922eaea8f1.json, proxy/.mimosa/hook-state/sess_fa2fbb20-8b64-4b3f-a5f2-30a27ecfcc23.json]
-children: []
-depends_on: []

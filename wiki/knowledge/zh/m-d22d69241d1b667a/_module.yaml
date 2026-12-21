@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-d22d69241d1b667a
-title: internal/app · 28
-dir_name: m-d22d69241d1b667a
-scope: [internal/app/moderation_extraction_judge.go, internal/app/moderation_extraction_test.go, internal/app/moderation_injected.go, internal/app/moderation_injection.go, internal/app/moderation_injection_test.go, internal/app/moderation_intent.go, internal/app/moderation_intent_anchors.go, internal/app/moderation_intent_judge.go, internal/app/moderation_intent_subject.go, internal/app/moderation_intent_test.go, internal/app/moderation_invisible.go, internal/app/moderation_invisible_test.go]
-source_files: [internal/app/moderation_extraction_judge.go, internal/app/moderation_extraction_test.go, internal/app/moderation_injected.go, internal/app/moderation_injection.go, internal/app/moderation_injection_test.go, internal/app/moderation_intent.go, internal/app/moderation_intent_anchors.go, internal/app/moderation_intent_judge.go, internal/app/moderation_intent_subject.go, internal/app/moderation_intent_test.go, internal/app/moderation_invisible.go, internal/app/moderation_invisible_test.go]
-children: []
-depends_on: [m-1d053c1d26143016, m-28e5f34a808abdc5, m-ade24ac6c3d0d325, m-b56fbe220a603e0b]
-page: zh/content/核心功能模块/m-d22d69241d1b667a.md

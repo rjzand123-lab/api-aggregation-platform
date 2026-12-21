@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-5030819ad19e314f
-title: internal/httpsrv · 14
-dir_name: m-5030819ad19e314f
-scope: [internal/httpsrv/moderation_retention.go, internal/httpsrv/paynotify.go, internal/httpsrv/payrefundnote_test.go, internal/httpsrv/perf_fix_test.go, internal/httpsrv/planpricing.go, internal/httpsrv/planpricing_assets_test.go, internal/httpsrv/queuefail.go, internal/httpsrv/quota_fail_mark.go, internal/httpsrv/ratefail.go, internal/httpsrv/ratefail_test.go, internal/httpsrv/relay-owner.go, internal/httpsrv/responseutil.go]
-source_files: [internal/httpsrv/moderation_retention.go, internal/httpsrv/paynotify.go, internal/httpsrv/payrefundnote_test.go, internal/httpsrv/perf_fix_test.go, internal/httpsrv/planpricing.go, internal/httpsrv/planpricing_assets_test.go, internal/httpsrv/queuefail.go, internal/httpsrv/quota_fail_mark.go, internal/httpsrv/ratefail.go, internal/httpsrv/ratefail_test.go, internal/httpsrv/relay-owner.go, internal/httpsrv/responseutil.go]
-children: []
-depends_on: [m-148062edd110c34b, m-155b18ae347d9421, m-1d053c1d26143016, m-2384ae9e4813d8cc, m-2400ecbcc006e1e9, m-53149e903f37444a, m-6449e76a06f582dd, m-aad22948d8550b8d, m-ab910bb28d302f2d, m-bdb7856709381d05, m-c2bd9716b7c2636a, m-cfcfbdf27b893053, m-dca340fcf51c4085, m-defee9e926e5c836, m-fbda6e11fe199a47]
-page: zh/content/核心功能模块/m-5030819ad19e314f.md

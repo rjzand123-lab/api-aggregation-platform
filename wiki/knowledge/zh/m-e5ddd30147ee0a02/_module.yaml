@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-e5ddd30147ee0a02
-title: internal/app · 21
-dir_name: m-e5ddd30147ee0a02
-scope: [internal/app/migrate_deliver_recover.go, internal/app/migrate_experience.go, internal/app/migrate_grant_parts.go, internal/app/migrate_grant_pause.go, internal/app/migrate_grantkind.go, internal/app/migrate_invite.go, internal/app/migrate_keyprefs.go, internal/app/migrate_keyrelay_retire.go, internal/app/migrate_keytier_single.go, internal/app/migrate_levelbinary.go, internal/app/migrate_levels.go, internal/app/migrate_loginip.go]
-source_files: [internal/app/migrate_deliver_recover.go, internal/app/migrate_experience.go, internal/app/migrate_grant_parts.go, internal/app/migrate_grant_pause.go, internal/app/migrate_grantkind.go, internal/app/migrate_invite.go, internal/app/migrate_keyprefs.go, internal/app/migrate_keyrelay_retire.go, internal/app/migrate_keytier_single.go, internal/app/migrate_levelbinary.go, internal/app/migrate_levels.go, internal/app/migrate_loginip.go]
-children: []
-depends_on: [m-148062edd110c34b, m-ab910bb28d302f2d]
-page: zh/content/核心功能模块/m-e5ddd30147ee0a02.md

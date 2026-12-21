@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-5dc66f6e947ba1fd
-title: internal/app · 11
-dir_name: m-5dc66f6e947ba1fd
-scope: [internal/app/doubao_body_prompt.go, internal/app/doubao_body_test.go, internal/app/doubao_catalog.go, internal/app/doubao_catalog_fetch.go, internal/app/doubao_catalog_fetch_test.go, internal/app/doubao_catalog_test.go, internal/app/doubao_cookie.go, internal/app/doubao_credits.go, internal/app/doubao_credits_test.go, internal/app/doubao_frame.go, internal/app/doubao_normalize.go, internal/app/doubao_pipe.go]
-source_files: [internal/app/doubao_body_prompt.go, internal/app/doubao_body_test.go, internal/app/doubao_catalog.go, internal/app/doubao_catalog_fetch.go, internal/app/doubao_catalog_fetch_test.go, internal/app/doubao_catalog_test.go, internal/app/doubao_cookie.go, internal/app/doubao_credits.go, internal/app/doubao_credits_test.go, internal/app/doubao_frame.go, internal/app/doubao_normalize.go, internal/app/doubao_pipe.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-1279b6f2d8651f8d, m-1d053c1d26143016, m-2400ecbcc006e1e9, m-40e9d29cfb525633, m-53149e903f37444a, m-8d17296b8f07d1e1, m-c397ded8b27b36e7, m-e3e19cbfed3c56d4, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-5dc66f6e947ba1fd.md

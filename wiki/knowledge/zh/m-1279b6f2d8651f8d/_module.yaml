@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-1279b6f2d8651f8d
-title: internal/app · 10
-dir_name: m-1279b6f2d8651f8d
-scope: [internal/app/ctxoverflow.go, internal/app/ctxreal_test.go, internal/app/ctxtrim_retry.go, internal/app/debugflag.go, internal/app/diag_wb_ds_test.go, internal/app/doubao.go, internal/app/doubao_abogus.go, internal/app/doubao_abogus_test.go, internal/app/doubao_block.go, internal/app/doubao_body.go, internal/app/doubao_body_model.go, internal/app/doubao_body_option.go]
-source_files: [internal/app/ctxoverflow.go, internal/app/ctxreal_test.go, internal/app/ctxtrim_retry.go, internal/app/debugflag.go, internal/app/diag_wb_ds_test.go, internal/app/doubao.go, internal/app/doubao_abogus.go, internal/app/doubao_abogus_test.go, internal/app/doubao_block.go, internal/app/doubao_body.go, internal/app/doubao_body_model.go, internal/app/doubao_body_option.go]
-children: []
-depends_on: [m-07315f3c47156270, m-148062edd110c34b, m-15d7a14d2dc5bbec, m-2400ecbcc006e1e9, m-4554325ae1979b4b, m-490ddd244a17586b, m-49eb6c4eee8ee5b6, m-51e87e1265270811, m-5dc66f6e947ba1fd, m-690f8d33859f4708, m-7cf244681d2584de, m-7f07b6a300a4f79d, m-8d17296b8f07d1e1, m-a6259e7634383e84, m-c397ded8b27b36e7, m-e3e19cbfed3c56d4, m-f0e284e8247e4323, m-fbda6e11fe199a47]
-page: zh/content/核心功能模块/m-1279b6f2d8651f8d.md

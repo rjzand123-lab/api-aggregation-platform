@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-87cc714abd231179
-title: internal/app · 35
-dir_name: m-87cc714abd231179
-scope: [internal/app/paycreate_error.go, internal/app/paycredit.go, internal/app/paycredit_test.go, internal/app/paydeliver_audit.go, internal/app/paydeliver_claim.go, internal/app/paydeliver_guard.go, internal/app/paydeliver_record.go, internal/app/paydeliver_recover.go, internal/app/paydeliver_recover_effect_test.go, internal/app/paydeliver_recover_fixture_test.go, internal/app/paydeliver_recover_race_test.go, internal/app/paydeliver_recover_test.go]
-source_files: [internal/app/paycreate_error.go, internal/app/paycredit.go, internal/app/paycredit_test.go, internal/app/paydeliver_audit.go, internal/app/paydeliver_claim.go, internal/app/paydeliver_guard.go, internal/app/paydeliver_record.go, internal/app/paydeliver_recover.go, internal/app/paydeliver_recover_effect_test.go, internal/app/paydeliver_recover_fixture_test.go, internal/app/paydeliver_recover_race_test.go, internal/app/paydeliver_recover_test.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-155b18ae347d9421, m-2400ecbcc006e1e9, m-3a9131a312a77085, m-4a5c4affb1104e5c, m-8d17296b8f07d1e1, m-d873f4b6abf949ac, m-defee9e926e5c836, m-fe7a4af15a78d220]
-page: zh/content/核心功能模块/m-87cc714abd231179.md

@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-b56fbe220a603e0b
-title: internal/app · 32
-dir_name: m-b56fbe220a603e0b
-scope: [internal/app/moderation_skeleton_families.go, internal/app/moderation_skeleton_match.go, internal/app/moderation_skeleton_matcher.go, internal/app/moderation_skeleton_positions.go, internal/app/moderation_skeleton_test.go, internal/app/moderation_skeleton_window.go, internal/app/moderation_strip.go, internal/app/moderation_strip_lines.go, internal/app/moderation_test.go, internal/app/moderation_text.go, internal/app/moderation_truncate.go, internal/app/moderation_tuning.go]
-source_files: [internal/app/moderation_skeleton_families.go, internal/app/moderation_skeleton_match.go, internal/app/moderation_skeleton_matcher.go, internal/app/moderation_skeleton_positions.go, internal/app/moderation_skeleton_test.go, internal/app/moderation_skeleton_window.go, internal/app/moderation_strip.go, internal/app/moderation_strip_lines.go, internal/app/moderation_test.go, internal/app/moderation_text.go, internal/app/moderation_truncate.go, internal/app/moderation_tuning.go]
-children: []
-depends_on: [m-103477069718ba67, m-1d053c1d26143016, m-2400ecbcc006e1e9, m-28e5f34a808abdc5, m-91c9eb668ce0dd8f, m-ab910bb28d302f2d, m-d22d69241d1b667a]
-page: zh/content/核心功能模块/m-b56fbe220a603e0b.md

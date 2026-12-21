@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-cec3b93d0a378902
-title: internal/app · 6
-dir_name: m-cec3b93d0a378902
-scope: [internal/app/buildinfo_test.go, internal/app/checkinpenalty.go, internal/app/checkinpenalty_test.go, internal/app/clientip.go, internal/app/clientip_info.go, internal/app/clientip_info_test.go, internal/app/codingref.go, internal/app/codingref_fetch.go, internal/app/contentblock.go, internal/app/contentblock_admin.go, internal/app/contentblock_cache.go, internal/app/contentblock_codec.go]
-source_files: [internal/app/buildinfo_test.go, internal/app/checkinpenalty.go, internal/app/checkinpenalty_test.go, internal/app/clientip.go, internal/app/clientip_info.go, internal/app/clientip_info_test.go, internal/app/codingref.go, internal/app/codingref_fetch.go, internal/app/contentblock.go, internal/app/contentblock_admin.go, internal/app/contentblock_cache.go, internal/app/contentblock_codec.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-2400ecbcc006e1e9, m-40417cb9be83b33b, m-58a5a1dd5018a1f8, m-690f8d33859f4708, m-8d17296b8f07d1e1, m-ab910bb28d302f2d, m-f044ca19968de8b9, m-f0e284e8247e4323, m-f34846cfe808dabd, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-cec3b93d0a378902.md

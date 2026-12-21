@@ -1,8 +1,0 @@
-schema_version: 1
-module_path: m-ef6804be098dacae
-title: common
-dir_name: m-ef6804be098dacae
-scope: [common/config.json]
-source_files: [common/config.json]
-children: []
-depends_on: []

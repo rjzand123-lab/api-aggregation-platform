@@ -1,8 +1,0 @@
-schema_version: 1
-module_path: m-f336c1239fd3196e
-title: tools/risktrain
-dir_name: m-f336c1239fd3196e
-scope: [tools/risktrain/main.go]
-source_files: [tools/risktrain/main.go]
-children: []
-depends_on: [m-302607624eab383c]

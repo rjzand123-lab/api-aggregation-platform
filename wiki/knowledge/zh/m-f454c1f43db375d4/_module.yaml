@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: m-f454c1f43db375d4
-title: internal/httpsrv · 5
-dir_name: m-f454c1f43db375d4
-scope: [internal/httpsrv/admindir.go, internal/httpsrv/adminextra.go, internal/httpsrv/adminkeycompat.go, internal/httpsrv/adminkeys.go, internal/httpsrv/adminkeys_actions.go, internal/httpsrv/adminkeys_list.go, internal/httpsrv/adminloginguard.go, internal/httpsrv/adminloginguard_test.go, internal/httpsrv/adminlogs.go, internal/httpsrv/adminmenu.go, internal/httpsrv/adminmenu_test.go, internal/httpsrv/adminpassword.go]
-source_files: [internal/httpsrv/admindir.go, internal/httpsrv/adminextra.go, internal/httpsrv/adminkeycompat.go, internal/httpsrv/adminkeys.go, internal/httpsrv/adminkeys_actions.go, internal/httpsrv/adminkeys_list.go, internal/httpsrv/adminloginguard.go, internal/httpsrv/adminloginguard_test.go, internal/httpsrv/adminlogs.go, internal/httpsrv/adminmenu.go, internal/httpsrv/adminmenu_test.go, internal/httpsrv/adminpassword.go]
-children: []
-depends_on: [m-05d4bf3083481f29, m-148062edd110c34b, m-196e861e874f8ba4, m-2400ecbcc006e1e9, m-3a9131a312a77085, m-40417cb9be83b33b, m-40e9d29cfb525633, m-5030819ad19e314f, m-58a5a1dd5018a1f8, m-690f8d33859f4708, m-6cb754a69b890b59, m-7811ef45bb4042bf, m-a6259e7634383e84, m-a79d16c035d79cb0, m-a814ef50dc361b6f, m-aad22948d8550b8d, m-ab910bb28d302f2d, m-bdb7856709381d05, m-c2bd9716b7c2636a, m-cec3b93d0a378902, m-defee9e926e5c836, m-f18a48d3e910746c, m-f19556ad8395991f, m-fb12855b68583961, m-fea8c65a6f5d531f]
-page: zh/content/核心功能模块/m-f454c1f43db375d4.md

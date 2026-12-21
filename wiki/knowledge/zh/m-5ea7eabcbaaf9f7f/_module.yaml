@@ -1,8 +1,0 @@
-schema_version: 1
-module_path: m-5ea7eabcbaaf9f7f
-title: deploy
-dir_name: m-5ea7eabcbaaf9f7f
-scope: [deploy/gemini-cli-secret.md]
-source_files: [deploy/gemini-cli-secret.md]
-children: []
-depends_on: []
