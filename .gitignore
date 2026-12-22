@@ -366,3 +366,7 @@ Deepseek-AI破甲12.8更新.zip
 # 匿名请求体上限与远端重置请求形状是安全边界，坏了会静默放行或报未知接口。
 !internal/app/userauth_remote_reset_test.go
 !internal/httpsrv/userpasswordreset_test.go
+# DeepSeek 优化补档位 + workBuddy 历史思考剥离（2026-12-22）：两条都是
+# 静默行为——补档位错了只会让思考变长、剥离漏了只让积分变贵，日志里不报错，
+# 只能靠用例钉住。
+!internal/app/prepare_thinking_test.go

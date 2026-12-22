@@ -1,10 +1,6 @@
 // 思考开关（thinking）的档位判定与注入：模型级 → 源级 → 自动。
-//
-// 从 prepare_part3.go 拆出（该文件当时 212 行，而豁免声明写的是 209 行）。
-// 与整形流水线的区别：这里读的是**配置**（model_meta.thinking_mode、
-// api_sources.thinking_mode），产出「该不该往 body 里写 thinking」；
-// 而流水线关心的是字段之间的顺序与形态。备源路径（attempt_build.go）
-// 只用到这里的判定与注入，不需要整条流水线。
+// 这里读的是配置（model_meta.thinking_mode、api_sources.thinking_mode），
+// 产出「该不该往 body 里写 thinking」；整形流水线只关心字段顺序与形态。
 package app
 
 import (
@@ -44,8 +40,38 @@ func (a *App) applyThinkingMode(body map[string]any, model string, src map[strin
 	if _, ok := body["thinking"]; !ok {
 		body["thinking"] = map[string]any{"type": "enabled"}
 	}
+	// 只补开关不补档位，上游会按默认档（通常偏高）思考。客户端没表达
+	// 思考意图时才走到这里，此时补该源支持的最低档；客户端显式给了
+	// 档位（body 已有 reasoning_effort）则不动。
+	if _, has := body["reasoning_effort"]; !has {
+		if e := a.lowestThinkingEffort(src, model); e != "" {
+			body["reasoning_effort"] = e
+		}
+	}
 	// 不再注入 temperature=0.1：无需求依据，且是静默改写。0.1 显著抑制多样性，
 	// 对需要发散/多方案的场景直接变呆。客户端不传就交给上游默认，符合未指定不干预铁律。
+}
+
+// lowestThinkingEffort 取该源该模型可用的最低「思考」档位（排除 none）。
+// 只在能力形态明确是 reasoning_effort 时返回，其他形态不猜字段名。
+func (a *App) lowestThinkingEffort(src map[string]any, model string) string {
+	cap := a.ResolveThinkCapability(src, model)
+	if cap.Form != FormReasoningEffort {
+		return ""
+	}
+	best, found := EffortEmpty, false
+	for _, e := range cap.Efforts {
+		if e == EffortNone {
+			continue
+		}
+		if !found || effortOrder(e) < effortOrder(best) {
+			best, found = e, true
+		}
+	}
+	if !found {
+		return string(EffortLow)
+	}
+	return string(best)
 }
 
 // applyThinkingGate 第 6 步：源级「从不发送」优先，其次才按配置注入
@@ -67,13 +93,8 @@ func (a *App) applyThinkingGate(body map[string]any, src map[string]any, model s
 	}
 }
 
-// effectiveThinkingMode 模型级优先，其次源级，都未设置则自动
-//
-// 2026-11-30 修（P1-1）：模型级读取必须用**归一后的源内模型身份**。
-// 原实现直接拿请求链路上的 model 查 ModelMetaAll，而该值可能是对外别名
-// （family 模式下 SelectFamilyModel 返回的就是别名），于是
-// model_meta.thinking_mode 永远读不到，配置形同虚设。
-// 与 ModelCapIntFor 的修复是同一类错位，这里补上。
+// effectiveThinkingMode 模型级优先，其次源级，都未设置则自动。
+// 模型级必须用归一后的源内模型身份查，否则别名永远读不到配置。
 func (a *App) effectiveThinkingMode(src map[string]any, model string) int {
 	// 模型级：model_meta.thinking_mode（别名归一后再查）
 	if mm := a.ModelMetaAll()[intOf(src, "id")][SourceRequestModelName(src, model)]; mm != nil {

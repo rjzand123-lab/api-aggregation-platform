@@ -413,6 +413,12 @@ func (a *App) WorkBuddyPrepareBody(body map[string]any, domain string) map[strin
 			continue
 		}
 		role, _ := mm["role"].(string)
+		// 历史思考不回放给上游：与 66/304 的通用归一一致，避免模型被自己
+		// 以前的思考越带越长、也避免每轮重复为这些内容付输入 token。
+		if _, has := mm["reasoning_content"]; has {
+			a.qualityStrippedCount++
+			delete(mm, "reasoning_content")
+		}
 		if role == "developer" {
 			mm["role"] = "system"
 			role = "system"
