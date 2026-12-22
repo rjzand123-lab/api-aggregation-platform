@@ -1,23 +1,8 @@
-/* ============================================================
-   API聚合网站 · API源弹窗「反代接口」面板 · Qoder 协议
-    职责：Qoder 渠道的两步引导 + 凭据换取：
-      1) 「① 打开 Qoder PAT 生成页」直接跳转到官方 PAT 生成地址
-         （此前界面没给地址，用户不知道去哪生成 pt- 开头的 PAT）；
-      2) 粘贴 PAT → qoder_pat_login 换凭据，写进共享凭据框；
-      3) qoder_probe 拉模型目录，交给主弹窗的模型合并函数。
-    界面不回显 token（只提示「凭据已生成，保存后自动续期」），
-    PAT 输入框用完即清，PAT 不留在页面里。
-    隐藏的 WorkBuddy 专用控件由宿面板按协议不渲染。
-    依赖：寄生面板 SourceRelayPanel（source-modal-relay-*.js）
-    文件名说明：改版后改日期后缀（不用 ?v=），规避 12h 静态缓存拿不到新 JS。
-    ============================================================ */
+/* Qoder 渠道面板：PAT 引导换凭据 + 拉模型/额度/签到 + 付费能力按钮（不显 token）。 */
 'use strict';
 
 const RelayQoder = (() => {
-  /** Qoder 官方 PAT 生成页。
-   *  来源：dsh-workbuddy-trae-qoder-connect 插件
-   *  lib/providers/qoder/index.js「请到 https://qoder.com.cn/account/integrations 建一个 pt- 开头的 PAT」。
-   *  硬编码常量，不接受任何用户输入，避免把外链做成可注入的拼接口。 */
+  /** Qoder 官方 PAT 生成页（硬编码常量，不接用户输入）。 */
   const PAT_URL = 'https://qoder.com.cn/account/integrations';
 
   /** 顶部：两步引导——① 跳转生成页 ② 粘贴 PAT 换凭据 */
@@ -44,15 +29,20 @@ const RelayQoder = (() => {
       <div><button type="button" class="btn ghost" id="relay-qoder-credits" style="width:100%;">查询额度</button></div>
       <div><button type="button" class="btn ghost" id="relay-qoder-checkin" style="width:100%;">领取今日奖励</button></div>
     </div>
-    <p class="hint" id="relay-qoder-tip" style="display:none;"></p>`;
+    <p class="hint" id="relay-qoder-tip" style="display:none;"></p>` + mediaHtml();
 
-  /**
-   * @param {object} c
-   * @param {Function} c.call        (route, body) => Promise
-   * @param {Function} c.currentCred () => 凭据框内容
-   * @param {object}   c.ctx         面板上下文（onModels）
-   * @param {Function} c.setCredential (json, tip) => void
-   */
+  /** 付费能力按钮（显式点击才扣额度） */
+  const mediaHtml = () => `
+    <div class="row" style="margin-top:10px;">
+      <div><button type="button" class="btn ghost" id="relay-qoder-websearch" style="width:100%;">联网搜索</button></div>
+      <div><button type="button" class="btn ghost" id="relay-qoder-imgsearch" style="width:100%;">图片搜索</button></div>
+    </div>
+    <div class="row" style="margin-top:6px;">
+      <div><button type="button" class="btn ghost" id="relay-qoder-draw" style="width:100%;">文生图</button></div>
+      <div><button type="button" class="btn ghost" id="relay-qoder-video" style="width:100%;">文生视频</button></div>
+    </div>`;
+
+  /** @param c {call, currentCred, ctx, setCredential} */
   function bind(c) {
     const { call, currentCred, ctx, setCredential } = c;
     const tipEl = () => document.getElementById('relay-qoder-tip');
@@ -117,6 +107,14 @@ const RelayQoder = (() => {
         btn.disabled = false; btn.textContent = '查询额度';
       }
     });
+
+    // 付费能力：显式点击才发请求（弹窗内二次确认）
+    const media = () => (typeof RelayQoderMedia !== 'undefined' ? RelayQoderMedia.create({ call, currentCred }) : null);
+    const onMedia = (id, kind) => { document.getElementById(id)?.addEventListener('click', () => { const m = media(); if (m) m.open(kind); }); };
+    onMedia('relay-qoder-websearch', 'search');
+    onMedia('relay-qoder-imgsearch', 'image_search');
+    onMedia('relay-qoder-draw', 'draw');
+    onMedia('relay-qoder-video', 'video');
 
     // 签到：真发 POST claim；claimed/already/unsupported 都算正常结论，只有网络/上游错误才报错
     document.getElementById('relay-qoder-checkin')?.addEventListener('click', async () => {

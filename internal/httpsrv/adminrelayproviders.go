@@ -29,6 +29,16 @@ func (s *Server) adminRelayProviders(w http.ResponseWriter, r *http.Request, rou
 		s.adminRelayProvidersQoderCredits(w, r)
 	case "qoder_checkin":
 		s.adminRelayProvidersQoderCheckin(w, r)
+	case "qoder_web_search":
+		s.adminRelayQoderWebSearch(w, r)
+	case "qoder_image_search":
+		s.adminRelayQoderImageSearch(w, r)
+	case "qoder_draw_image":
+		s.adminRelayQoderDrawImage(w, r)
+	case "qoder_video_submit":
+		s.adminRelayQoderVideoSubmit(w, r)
+	case "qoder_video_poll":
+		s.adminRelayQoderVideoPoll(w, r)
 	case "qwencode_device_start":
 		s.adminRelayProvidersQwencodeDeviceStart(w, r)
 	case "qwencode_device_poll":

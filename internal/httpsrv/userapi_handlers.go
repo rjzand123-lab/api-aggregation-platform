@@ -197,6 +197,11 @@ var userHandlers = map[string]userRoute{
 	"qoder_probe":     {h: userRelayRouteHandler, ro: true},
 	"qoder_credits":   {h: userRelayRouteHandler, ro: true},
 	"qoder_checkin":   {h: userRelayRouteHandler},
+	"qoder_web_search":   {h: userRelayRouteHandler, ro: true},
+	"qoder_image_search": {h: userRelayRouteHandler, ro: true},
+	"qoder_draw_image":   {h: userRelayRouteHandler},
+	"qoder_video_submit": {h: userRelayRouteHandler},
+	"qoder_video_poll":   {h: userRelayRouteHandler, ro: true},
 	// 单账号可用性测试：只在本人源上可用（内联凭据不读库）
 	"trae_test_account": {h: userRelayRouteHandler},
 	// 账号行启停：只允许操作本人源下的账号（ownerUID 校验）

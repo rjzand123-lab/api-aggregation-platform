@@ -117,6 +117,16 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 		s.adminRelayProvidersQoderCredits(w, r, uid)
 	case "qoder_checkin":
 		s.adminRelayProvidersQoderCheckin(w, r, uid)
+	case "qoder_web_search":
+		s.adminRelayQoderWebSearch(w, r, uid)
+	case "qoder_image_search":
+		s.adminRelayQoderImageSearch(w, r, uid)
+	case "qoder_draw_image":
+		s.adminRelayQoderDrawImage(w, r, uid)
+	case "qoder_video_submit":
+		s.adminRelayQoderVideoSubmit(w, r, uid)
+	case "qoder_video_poll":
+		s.adminRelayQoderVideoPoll(w, r, uid)
 	// 单账号可用性测试：uid 用于源归属校验（内联凭据仍允许）
 	case "trae_test_account":
 		s.adminRelayTestAccount(w, r, uid)
