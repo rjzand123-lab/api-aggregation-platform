@@ -52,9 +52,13 @@ ${SourceModalRelayEntryFrag1.html({ src, isEdit, sec })}${SourceModalRelayEntryF
 
   function open(opts) {
     const src = opts.src || null;
+    // 两级选择器已选定渠道时，新增弹窗直接锁定该渠道（编辑时以源自身协议为准）
+    const presetProtocol = String(opts.protocol || '').trim();
     const isEdit = !!src;
     const onSaved = opts.onSaved;
-    const apiBase = '/api/admin';
+    // 服务端接口前缀由调用方决定：管理端 /api/admin，用户端 /api/user
+    //（用户端复用同一套渠道面板，归属由各接口内部按会话 uid 校验）。
+    const apiBase = opts.apiBase || '/api/admin';
 
     // 额度包显示偏好（渠道级）：必须在账号行渲染前初始化——
     // 账号行里的套餐明细由 SourceAccountInfo.sync 按该偏好过滤，
@@ -72,13 +76,7 @@ ${SourceModalRelayEntryFrag1.html({ src, isEdit, sec })}${SourceModalRelayEntryF
 
     const close = App.modal(buildHtml({ src, isEdit, rowHtml }), false);
 
-    // ---- 表单提交：**必须最先绑定** ----
-    //
-    // 这里踩过坑（2026-11-26「点保存没反应」）：原来 Submit.bind 是 open()
-    // 的最后一步，前面任何个子模块（账号行 / 模型区 / 反代面板）只要抛一次
-    // 异常，就轮到它不执行 —— 表现为保存按钮点了完全没反应，且**没有任何提示**，
-    // 因为连提交处理器都没挂上。把提交接线提前到最前面，任何后续子模块出错
-    // 都不会影响保存主链路。
+    // 提交接线必须最先绑定：任何后续子模块抛异常都不会影响保存主链路（否则表现为点保存无反应）
     SourceModalRelayEntrySubmit.bind({ src, models, apiBase, close, onSaved });
 
     // 以下子模块互不依赖，任一失败只降级它自己的功能，不连累保存。
@@ -104,7 +102,7 @@ ${SourceModalRelayEntryFrag1.html({ src, isEdit, sec })}${SourceModalRelayEntryF
     // ---- 反代协议面板：直接挂载（本弹窗没有普通面板，不需要 Tab）----
     if (typeof SourceRelayPanel !== 'undefined') {
       guard('反代面板', () => SourceRelayPanel.mountInline({
-        models, apiBase, src, rows, isEdit,
+        models, apiBase, src, rows, isEdit, presetProtocol,
         mergeModels: list => modelPanel.mergeFromApi(list),
       }));
     } else {

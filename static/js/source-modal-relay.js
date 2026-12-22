@@ -63,13 +63,7 @@ const SourceRelayPanel = (() => {
   /** 当前可用的凭据串：优先已登录结果，其次手填内容 */
   const currentCred = () => (document.getElementById('relay-cred')?.value || '').trim();
 
-  /** 设置凭据（同时通知主表单写入密钥框；不回显 token 本身）
-   *
-   *  note 可选：解析凭据时顺带拿到的账号名（如 Trae 的 username）。
-   *  传了它，新增账号行时会把账号名填进「备注」框，管理员一眼能分清
-   *  哪个账号是哪个——此前解析出的 username 只显示在提示文字里，
-   *  一保存就丢了，多账号并存时只能靠人工备注区分。
-   */
+  /** 设置凭据并通知主表单写入密钥框（不回显 token）；note 可选，用于把账号名填入备注 */
   function setCredential(json, tip, note) {
     const el = document.getElementById('relay-cred');
     if (el) el.value = json;
@@ -82,8 +76,10 @@ const SourceRelayPanel = (() => {
   function html() {
     return `
       <div class="relay-pane">
-        <label>反代类型</label>
-        <select id="relay-protocol"></select>
+        <div id="relay-proto-row">
+          <label>反代类型</label>
+          <select id="relay-protocol"></select>
+        </div>
         <p class="hint" id="relay-note"></p>
         <div id="relay-top"></div>
         <label>凭据（登录后自动填入；也可手动粘贴 JSON）</label>
@@ -105,7 +101,12 @@ const SourceRelayPanel = (() => {
     });
 
     const sel = document.getElementById('relay-protocol');
-    const list = await SourceRelayProto.loadProtocols(ctx.apiBase);
+    let list = await SourceRelayProto.loadProtocols(ctx.apiBase);
+    // 用户端只能选被管理员授权的渠道（后端仍会再校验一次，前端不给出假选项）
+    if (typeof window !== 'undefined' && window.__relayUserSide) {
+      const allowed = (window.UserSourceRelayCtx && window.UserSourceRelayCtx.protocols) || [];
+      list = list.filter(p => allowed.indexOf(p.id) !== -1);
+    }
     list.forEach(p => {
       const o = document.createElement('option');
       o.value = p.id;
@@ -117,6 +118,12 @@ const SourceRelayPanel = (() => {
     const ids = list.map(p => p.id);
     // 编辑既有反代源：优先选中该源自身的协议（qoder 源打开即进 qoder 模式）
     if (ctx.srcProtocol && ids.indexOf(ctx.srcProtocol) !== -1) sel.value = ctx.srcProtocol;
+    // 两级选择器已选渠道（新增）：直接用该渠道，隐藏重复的协议下拉
+    else if (ctx.presetProtocol && ids.indexOf(ctx.presetProtocol) !== -1) {
+      sel.value = ctx.presetProtocol;
+      const row = document.getElementById('relay-proto-row');
+      if (row) row.style.display = 'none';
+    }
 
     const syncMeta = () => {
       const o = sel.selectedOptions[0];

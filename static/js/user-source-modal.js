@@ -7,8 +7,17 @@
 
 const UserSourceModal = (() => {
 
-  function open(src = null) {
+  function open(src = null, opts = {}) {
     const isEdit = !!src;
+    // 2026-12-23：反代渠道复用同一套渠道专属面板，接口前缀走 /api/user，
+    // 归属由各接口按会话 uid 校验；普通源仍走下方原有表单。
+    const presetProtocol = String(opts.protocol || '').trim();
+    // 编辑反代源时无论权限是否变化都走渠道面板（否则会被普通表单的协议下拉覆盖）
+    const relayProtocol = (src && src.is_relay && src.protocol) ? src.protocol : presetProtocol;
+    if (relayProtocol && typeof SourceModalRelayEntry !== 'undefined') {
+      SourceModalRelayEntry.open({ src, protocol: relayProtocol, apiBase: '/api/user', onSaved: opts.onSaved });
+      return;
+    }
     // 空值归一化：表单模板模块内也有同名助手（各自独立，避免跨文件耦合）
     const v = s => (s === undefined || s === null) ? '' : s;
     const rows = (src?.keys && src.keys.length) ? src.keys : [{ id: 0, note: '', key_value: '', enabled: true }];

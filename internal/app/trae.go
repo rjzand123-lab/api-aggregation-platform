@@ -1,5 +1,5 @@
 // Trae 反代协议（protocol=trae）。
-// 详细决策记录已移入知识库与提交说明。
+// 思考档位解析已拆到 trae_effort.go。
 package app
 
 import (
@@ -101,29 +101,6 @@ func (a *App) traeDeviceID(cred map[string]any, accountKey ...string) string {
 	return strings.TrimSpace(strOf(cred, "deviceId"))
 }
 
-// traeEffortLevel 本站四档 → Trae 线上档位；nil 表示不设置
-// 详细决策记录已移入知识库与提交说明。
-func traeEffortLevel(effort string) *string {
-	e := strings.ToLower(strings.TrimSpace(effort))
-	if e == "" {
-		return nil
-	}
-	m := map[string]string{
-		// 本站四档
-		"off": "light", "low": "light", "high": "high", "max": "extra_high",
-		// 线上值直通（客户端可能已经用了上游词表）
-		"light": "light", "extra_high": "extra_high",
-		// 各家方言归一
-		"none": "light", "minimal": "light", "min": "light", "minimum": "light",
-		"medium": "high", "mid": "high", "normal": "high", "standard": "high",
-		"xhigh": "extra_high", "maximum": "extra_high", "high_plus": "extra_high",
-	}
-	if v, ok := m[e]; ok {
-		return &v
-	}
-	return nil
-}
-
 // TraeUserIDFromToken 从 JWT 的 data.id 取用户标识
 // 详细决策记录已移入知识库与提交说明。
 func TraeUserIDFromToken(token string) string {
@@ -149,179 +126,6 @@ func TraeUserIDFromToken(token string) string {
 // ---- 合并自 trae_part2.go ----
 
 // 本文件由 trae.go 按职责拆分而来（原文件超 200 行硬上限）。
-
-// traeEffortResolve 结合模型声明的档位解析最终要发给上游的档位。
-// 解析（traeEffortDeclared）与决策（traeEffortPick）分开，是为了让决策能脱离
-// 数据库单测——声明来自 model_meta，单测不该为此起一个真库。
-func (a *App) traeEffortResolve(src map[string]any, upstreamModel, function string, requested *string) *string {
-	available, def := traeEffortDeclared(a.traeModelEffortJSON(src, upstreamModel), function)
-	return traeEffortPick(available, def, requested, a.traePreferLightEffort())
-}
-
-// traeEffortDeclared 从模型声明的 JSON 里取出可用档位与默认档。
-//
-// by_function 优先于顶层 options：同一个模型在不同槽位（如 solo_agent）声明的
-// 能力不同，顶层 options 是兜底，只有该函数没声明时才用。
-func traeEffortDeclared(declaredJSON, function string) ([]string, *string) {
-	if declaredJSON == "" {
-		return nil, nil
-	}
-	var available []string
-	var def *string
-	var declared struct {
-		Options    []any                      `json:"options"`
-		Default    string                     `json:"default"`
-		ByFunction map[string]json.RawMessage `json:"by_function"`
-	}
-	if json.Unmarshal([]byte(declaredJSON), &declared) != nil {
-		return nil, nil
-	}
-	fn := strings.TrimSpace(function)
-	if fn != "" {
-		if raw, ok := declared.ByFunction[fn]; ok {
-			var cfg struct {
-				SupportThinking bool   `json:"support_thinking"`
-				Options         []any  `json:"options"`
-				DefaultLevel    string `json:"default_level"`
-			}
-			if json.Unmarshal(raw, &cfg) == nil && cfg.SupportThinking {
-				available = toStringJP(cfg.Options)
-				if cfg.DefaultLevel != "" {
-					d := cfg.DefaultLevel
-					def = &d
-				}
-			}
-		}
-	}
-	if len(available) == 0 {
-		available = toStringJP(declared.Options)
-	}
-	if def == nil && declared.Default != "" {
-		d := declared.Default
-		def = &d
-	}
-	return available, def
-}
-
-// traeEffortPick 纯函数：给定模型声明的可用档位 + 客户端请求，算出最终档位。
-// available 为空表示模型没有档位声明，此时回退静态映射（改造前行为）。
-func traeEffortPick(available []string, def, requested *string, preferLight bool) *string {
-	if v, ok := traeForcedLight(requested, available, preferLight); ok {
-		return &v
-	}
-
-	// 未声明：回退静态映射，等同于改造前行为
-	if len(available) == 0 {
-		if requested == nil {
-			return nil
-		}
-		return traeEffortLevel(*requested)
-	}
-
-	contains := func(list []string, v string) bool {
-		for _, x := range list {
-			if x == v {
-				return true
-			}
-		}
-		return false
-	}
-
-	// 客户端没指定：用声明的默认档；默认不可用则取最低档
-	if requested == nil || strings.TrimSpace(*requested) == "" {
-		if def != nil && contains(available, *def) {
-			return def
-		}
-		v := available[0]
-		return &v
-	}
-
-	canon := strings.ToLower(strings.TrimSpace(*requested))
-	prefs := map[string][]string{
-		"low": {"light", "low"}, "minimal": {"light", "low"}, "min": {"light", "low"},
-		"medium": {"high", "medium"}, "high": {"high", "medium"},
-		"xhigh": {"extra_high", "xhigh", "high"}, "max": {"extra_high", "xhigh", "high"},
-		"maximum": {"extra_high", "xhigh", "high"},
-		"none":    {"light"}, "off": {"light"},
-		"light": {"light"}, "extra_high": {"extra_high"},
-	}
-	pref := prefs[canon]
-	if pref == nil {
-		if mapped := traeEffortLevel(canon); mapped != nil {
-			pref = []string{*mapped}
-		}
-	}
-	if pref != nil {
-		for _, p := range pref {
-			if contains(available, p) {
-				v := p
-				return &v
-			}
-		}
-	}
-	// 完全无法识别：回到声明默认档（比按高低瞎猜更可预测）
-	if canon == "" || pref == nil {
-		if def != nil && contains(available, *def) {
-			return def
-		}
-		v := available[0]
-		return &v
-	}
-	// 偏好全不命中：按原生档位高低取最接近的
-	order := map[string]int{"light": 0, "low": 0, "medium": 1, "high": 1, "extra_high": 2, "xhigh": 2}
-	wantRank := map[string]int{
-		"low": 0, "minimal": 0, "min": 0, "none": 0, "off": 0,
-		"medium": 1, "high": 1, "xhigh": 2, "max": 2, "maximum": 2,
-	}
-	best := available[0]
-	bestDiff := 1 << 30
-	wr := wantRank[canon]
-	for _, av := range available {
-		d := order[av] - wr
-		if d < 0 {
-			d = -d
-		}
-		if d < bestDiff {
-			bestDiff = d
-			best = av
-		}
-	}
-	return &best
-}
-
-// traeModelEffortJSON 读取当前模型的思考档位声明
-//
-// model_meta 按「目录写法」存，而这里拿到的是已映射后的上游名，
-// 因此同时用上游名与反查 model_map 得到的目录名各查一次。
-func (a *App) traeModelEffortJSON(src map[string]any, upstreamModel string) string {
-	sid := intOf(src, "id")
-	if sid <= 0 || upstreamModel == "" {
-		return ""
-	}
-	candidates := []string{upstreamModel}
-	modelMap := jsonMap(strOf(src, "model_map"))
-	for alias, up := range modelMap {
-		if up == upstreamModel {
-			candidates = append(candidates, alias)
-		}
-	}
-	if len(candidates) == 0 {
-		return ""
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(candidates)), ",")
-	args := make([]any, 0, len(candidates)+1)
-	args = append(args, sid)
-	for _, c := range candidates {
-		args = append(args, c)
-	}
-	row, err := a.DB.QueryRow(
-		"SELECT effort_json FROM model_meta WHERE source_id = ? AND model_id IN ("+placeholders+
-			") AND effort_json IS NOT NULL AND effort_json <> '' LIMIT 1", args...)
-	if err != nil || row == nil {
-		return ""
-	}
-	return strOf(row, "effort_json")
-}
 
 // ---- 合并自 trae_part3.go ----
 
@@ -469,6 +273,21 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 		"messages":    traeMessages(msgs),
 		"stream":      true, // 上游恒为 SSE，非流式由 stream 层聚合
 	}
+	// 识图能力：按本源 vision_models / model_meta 计算后声明给上游，
+	// 不再一律写 false（否则模型选择器与宿主会把识图模型当纯文本）。
+	// 两个来源任一声明即认为支持；二者都未声明时保持 false。
+	multimodal := false
+	for _, v := range SourceVisionModels(src) {
+		if v == model {
+			multimodal = true
+			break
+		}
+	}
+	if !multimodal {
+		if p := a.ModelCapIntFor(src, model, "vision"); p != nil && *p == 1 {
+			multimodal = true
+		}
+	}
 	// 官方 SOLO 请求始终带独立 session_id；企业版也复用同一口径。
 	if s := strings.TrimSpace(strOf(body, "session_id")); s != "" {
 		payload["session_id"] = s
@@ -536,7 +355,7 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 			"model_name":                  model,
 			"display_model_name":          model,
 			"use_remote_service":          true,
-			"multimodal":                  false,
+			"multimodal":                  multimodal,
 			"reasoning_effort_level":      *effort,
 			"prompt_max_tokens":           nil,
 			"toolcall_history_max_tokens": nil,

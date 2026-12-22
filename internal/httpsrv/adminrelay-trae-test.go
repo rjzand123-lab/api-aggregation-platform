@@ -14,7 +14,11 @@ import (
 // 入参：credential 或 source_id（凭据来源）；protocol（源协议，缺省按源
 // 记录推断）；account_key（多账号时按它精确匹配密钥）；model（要测的模型）。
 // 返回 ok / model / ms / reply / reason / error_code / http。
-func (s *Server) adminRelayTestAccount(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminRelayTestAccount(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
+	uid := 0
+	if len(ownerUID) > 0 {
+		uid = ownerUID[0]
+	}
 	body, err := decodeJSONBody(r)
 	if err != nil {
 		apiErr(w, "请求体必须是合法的 JSON", 400)
@@ -26,6 +30,15 @@ func (s *Server) adminRelayTestAccount(w http.ResponseWriter, r *http.Request) {
 	sid := appInt(body, "source_id")
 	if sid <= 0 {
 		sid = appInt(body, "id")
+	}
+	// 用户端调用（uid>0）：只能测试自己的源，防止拿别人 source_id 消耗/探测账号。
+	// 内联凭据（sid<=0）不读库，允许直接测试。
+	if uid > 0 && sid > 0 {
+		if _, ok := s.relaySourceFor(sid, uid); !ok {
+			msg, code := relayErrNotFound()
+			apiErr(w, msg, code)
+			return
+		}
 	}
 	src, msg := s.testRelaySource(body, sid)
 	if msg != "" {

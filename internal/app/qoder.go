@@ -282,10 +282,12 @@ func QoderPayload(body map[string]any, modelKey string) map[string]any {
 		reasoning = b
 	}
 	payload := map[string]any{
-		"request_id":       rid,
-		"request_set_id":   rid,
-		"chat_record_id":   rid,
-		"session_id":       QoderUUID4(),
+		"request_id":     rid,
+		"request_set_id": rid,
+		"chat_record_id": rid,
+		// 会话内稳定：客户端会话头/请求体带会话标识时按它派生 UUID 形状，
+		// 否则按 system+首条 user 内容派生，避免每个请求都变成新会话。
+		"session_id":       qoderSessionID(body),
 		"stream":           true,
 		"chat_task":        "FREE_INPUT",
 		"is_reply":         true,
@@ -314,6 +316,22 @@ func QoderPayload(body map[string]any, modelKey string) map[string]any {
 		payload["tools"] = qoderWireTools(tools)
 	}
 	return payload
+}
+
+// qoderSessionID 会话内稳定的 Qoder session_id（UUID 形状）。
+//
+// 官方插件按 [identityScope, userId, sessionId] 做 HMAC 派生；这里用网关已有的
+// 会话指纹（显式会话头/请求体会话字段/system+首条 user），再把 32 位 hex
+// 拼成 UUID 形状，避免每个请求都新开一个上游会话（上游无法识别多轮上下文）。
+func qoderSessionID(body map[string]any) string {
+	fp := SessionFingerprint(map[string]string{}, body)
+	if fp == "" {
+		return QoderUUID4()
+	}
+	if len(fp) >= 32 {
+		return fp[0:8] + "-" + fp[8:12] + "-" + fp[12:16] + "-" + fp[16:20] + "-" + fp[20:32]
+	}
+	return QoderUUID4()
 }
 
 // qoderSystemBlock 官方 wire 把 system 消息单独提成 [{type:text,text:...}]。

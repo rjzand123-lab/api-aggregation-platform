@@ -9,18 +9,7 @@
   // 与原实现一致的空值归一化（避免 null/undefined 直接进 value）
   function v(s) { return (s === undefined || s === null) ? '' : s; }
 
-  /**
-   * 反代协议选项（2026-11-26）
-   *
-   * 只有管理员给该用户开通「创建反代渠道」权限（users.relay_enabled）后才渲染。
-   * 权限来自 /api/user?route=me 的 can_create_relay 字段，由 window.UserSourceRelayCtx 传入。
-   *
-   * 为什么用户端只给「填凭据」这条路，不搬管理端那套登录/签到/积分弹窗：
-   * 那些是 18 个专用脚本 + 十余个管理端接口，整体搬到用户端会显著扩大攻击面。
-   * 用户端当前支持：选协议 → 填凭据 JSON → 填模型 → 保存后即可调用；
-   * 签到/积分/设备指纹等运维操作在「我的API源」列表页另行提供（复用同一批接口，
-   * 后端按 uid 校验归属，只能操作自己的源）。
-   */
+  /** 旧版反代协议下拉选项（现已停用：用户端改走两级选择与渠道面板，保留函数避免加载期引用报错） */
   function relayOpts(src) {
     const ctx = window.UserSourceRelayCtx;
     if (!ctx || !ctx.canCreate) return '';
@@ -71,7 +60,6 @@
             <select name="protocol">
               <option value="openai" ${!src || (src.protocol || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
               <option value="anthropic" ${src?.protocol === 'anthropic' ? 'selected' : ''}>Anthropic Messages（/v1/messages）</option>
-              ${relayOpts(src)}
             </select>
             <label>上游协议</label>
           </div>

@@ -38,20 +38,8 @@ const RelayWb = (() => {
       </div>
     </div>`;
 
-  /**
-   * 操作区：自动化设置（积分刷新间隔 / 自动签到）。
-   *
-   * 2026-11-23 精简（需求第 10 条）：
-   *   - 「模型目录」区已移除。它的唯一作用是拉模型列表，而「支持模型」区
-   *     本来就有「获取模型列表」按钮，走的是同一个后端接口
-   *     （source_fetch_models → app.ProbeModels，内部按协议分派）。
-   *     两处入口做同一件事，反而让人以为它们拉的不是同一份目录。
-   *   - 「设备身份」区已移除。它要求先在下拉里选账号再点按钮，而每个账号
-   *     现在**自己那一行**就有「设备身份」按钮（见 SourceAccountDevice），
-   *     定位更准（不会选错号），也不必先「查积分」才能知道有哪些账号。
-   *   - 「实测思考档位」按钮保留在「支持模型」区（它作用于模型列表）。
-   */
-  const opsHtml = () => `
+  /** 操作区：自动化设置（积分刷新间隔 / 自动签到）；用户端不渲染（全局设置仅管理端可改） */
+  const opsHtml = () => (typeof window !== 'undefined' && window.__relayUserSide) ? '' : `
     <div class="fsec">
       <div class="fsec-h">
         <div class="fsec-t">
@@ -100,8 +88,8 @@ const RelayWb = (() => {
     on('relay-login', ops.login);
     // 「实测思考档位」按钮在「支持模型」区，作用于模型列表
     on('relay-probe-inline', ops.probe);
-    // 自动化设置（积分刷新间隔 / 自动签到）
-    if (ops.bindAutomation) ops.bindAutomation();
+    // 自动化设置（积分刷新间隔 / 自动签到）——仅管理端；用户端不渲染也不请求
+    if (!(typeof window !== 'undefined' && window.__relayUserSide) && ops.bindAutomation) ops.bindAutomation();
   }
 
   return { topHtml, opsHtml, bind };

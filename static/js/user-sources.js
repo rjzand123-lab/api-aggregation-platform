@@ -97,7 +97,21 @@
         confirmMsg ? App.confirmDialog(confirmMsg, go) : go();
       }
     }));
-    document.getElementById('src-add').addEventListener('click', () => UserSourceModal.open(null));
+  // 2026-12-23：新增源先选「正常接口 / 反代渠道」，反代再选具体渠道（仅列出被授权渠道）
+  document.getElementById('src-add').addEventListener('click', () => {
+    const ctx = window.UserSourceRelayCtx || {};
+    if (typeof SourceModalTwoStep === 'undefined' || !ctx.canCreate || !ctx.protocols.length) {
+      UserSourceModal.open(null);
+      return;
+    }
+    const names = { trae: 'Trae', workbuddy: 'WorkBuddy', qoder: 'Qoder', doubao: '豆包' };
+    SourceModalTwoStep.open({
+      title: '接入自己的API',
+      relayProtocols: ctx.protocols.map(id => ({ id, name: names[id] || id })),
+      onNormal: () => UserSourceModal.open(null),
+      onRelayChannel: id => UserSourceModal.open(null, { protocol: id }),
+    });
+  });
   }
 
   loadSources();

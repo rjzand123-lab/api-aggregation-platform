@@ -134,19 +134,17 @@ func (a *App) WorkBuddyProbeModelsRich(plainCredential string) ([]WorkBuddyModel
 	}
 	base := WorkBuddyChatBase(c.Domain)
 	url := base + "/v3/config"
-	headers := workbuddyCatalogHeaders(a.workbuddyBillingHeaders(c))
-	res := a.probeHTTP(http.MethodGet, url, headers, nil, 20*time.Second)
-	if res.Err != nil {
-		return nil, url, "请求失败：" + res.Err.Error()
+	// 国际版目录因 UA 而异（CLI 与 APP 两份互不包含），按官方插件口径
+	// 分别用 CLI UA 与桌面 APP UA 各读一次再合并；国内版保持单次。
+	items, errMsg := a.workbuddyProbeCatalog(c, url, workbuddyCatalogUA)
+	if errMsg != "" {
+		return nil, url, errMsg
 	}
-	if res.HTTP < 200 || res.HTTP >= 300 {
-		return nil, url, "上游 HTTP " + Itoa(res.HTTP)
+	if WorkBuddyRegion(c.Domain) == "global" {
+		if appItems, appErr := a.workbuddyProbeCatalog(c, url, workbuddyClientUA); appErr == "" {
+			items = workbuddyMergeCatalog(items, appItems)
+		}
 	}
-	var j map[string]any
-	if json.Unmarshal(res.Body, &j) != nil {
-		return nil, url, "响应不是 JSON"
-	}
-	items := extractModelItems(j)
 	if len(items) == 0 {
 		return nil, url, "响应中没有模型列表"
 	}
@@ -163,6 +161,45 @@ func (a *App) WorkBuddyProbeModelsRich(plainCredential string) ([]WorkBuddyModel
 		}
 	}
 	return items, url, ""
+}
+
+// workbuddyProbeCatalog 以指定 UA 读一次 /v3/config 并解析模型列表。
+func (a *App) workbuddyProbeCatalog(c *WorkBuddyCred, url, ua string) ([]WorkBuddyModelItem, string) {
+	headers := workbuddyCatalogHeaders(a.workbuddyBillingHeaders(c))
+	for i := range headers {
+		if headers[i].Name == "User-Agent" {
+			headers[i].Value = ua
+		}
+	}
+	res := a.probeHTTP(http.MethodGet, url, headers, nil, 20*time.Second)
+	if res.Err != nil {
+		return nil, "请求失败：" + res.Err.Error()
+	}
+	if res.HTTP < 200 || res.HTTP >= 300 {
+		return nil, "上游 HTTP " + Itoa(res.HTTP)
+	}
+	var j map[string]any
+	if json.Unmarshal(res.Body, &j) != nil {
+		return nil, "响应不是 JSON"
+	}
+	return extractModelItems(j), ""
+}
+
+// workbuddyMergeCatalog 合并两份目录（先出现的优先，后到的只补缺失 ID）。
+func workbuddyMergeCatalog(first, second []WorkBuddyModelItem) []WorkBuddyModelItem {
+	out := append([]WorkBuddyModelItem{}, first...)
+	seen := map[string]bool{}
+	for _, m := range out {
+		seen[m.ID] = true
+	}
+	for _, m := range second {
+		if m.ID == "" || seen[m.ID] {
+			continue
+		}
+		seen[m.ID] = true
+		out = append(out, m)
+	}
+	return out
 }
 
 // workbuddyParseCredits 把上游的 "x0.15" 解析成 0.15

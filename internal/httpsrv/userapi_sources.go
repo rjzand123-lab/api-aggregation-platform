@@ -18,27 +18,36 @@ func (s *Server) userSourcesList(w http.ResponseWriter, r *http.Request, route s
 		return
 	}
 	// sources：**只返回本人自有源**。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	rows := s.App.OwnSources(&uid)
 	out := make([]map[string]any, 0, len(rows))
+	// 反代账号状态（积分缓存/签到）一次查全，按 [source_id][account_key] 取
+	states := s.App.RelayStateAll()
 	for _, src := range rows {
+		sid := appInt(src, "id")
+		proto := strOf(src, "protocol")
+		isRelay := app.RelayProtocols()[proto]
 		out = append(out, map[string]any{
-			"id":            appInt(src, "id"),
+			"id":            sid,
 			"name":          strOf(src, "name"),
 			"base_url":      strOf(src, "base_url"),
-			"protocol":      strOf(src, "protocol"),
+			"protocol":      proto,
 			"models":        strOf(src, "models"),
 			"vision_models": strOf(src, "vision_models"),
 			"model_map":     strOf(src, "model_map"),
 			"model_aliases": strOf(src, "model_aliases"),
-			"tier":          appInt(src, "tier"),
-			"status":        appInt(src, "status"),
-			"priority":      appInt(src, "priority"),
-			"is_own":        intOfAny(src, "user_id") == uid,
+			// 编辑回填（仅本人自有源）：凭据解密后返回给本人，供反代渠道面板回填；
+			// 非反代源只需普通密钥，沿用 sourceKeys 的统一投影。
+			"keys":       s.sourceKeys(sid, proto, isRelay, src, states),
+			"model_meta": s.sourceModelMeta(sid),
+			"tier":       appInt(src, "tier"),
+			"status":     appInt(src, "status"),
+			"priority":   appInt(src, "priority"),
+			"is_own":     intOfAny(src, "user_id") == uid,
 			// 反代判定由后端单一来源给出，前端不再镜像协议表。
 			// 必须真的返回：前端过滤器写的是 `!s.is_relay`，字段缺失时
 			// undefined 恒为假值 → 过滤等于没生效，反代源照样列出。
-			"is_relay": app.RelayProtocols()[strOf(src, "protocol")],
+			"is_relay": isRelay,
 		})
 	}
 	apiOK(w, map[string]any{"sources": out})
@@ -56,7 +65,7 @@ func (s *Server) userSourceManage(w http.ResponseWriter, r *http.Request, route 
 	switch route {
 	case "source_save":
 		// 反代协议需要管理员逐用户开通（users.relay_enabled）。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		if proto := strings.ToLower(strings.TrimSpace(strOf(body, "protocol"))); app.RelayProtocols()[proto] {
 			// 按**具体渠道**校验（2026-11-26）：管理员可以只授权 Trae、
 			// 不授权 WorkBuddy（各渠道的上游账号成本与风控强度差异很大）。

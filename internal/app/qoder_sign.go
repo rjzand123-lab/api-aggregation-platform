@@ -28,10 +28,10 @@ const (
 	QoderGateway = "https://gateway.qoder.com.cn"
 	// QoderOpenAPI OpenAPI 平面（PAT 交换 / token 刷新 / userinfo）
 	QoderOpenAPI = "https://openapi.qoder.com.cn"
-	// QoderCosyVersion 网关平面的 Cosy-Version（与客户端插件 qoder/1.1.108 对齐）
-	QoderCosyVersion = "1.1.108"
+	// QoderCosyVersion 网关平面的 Cosy-Version（与当前 Qoder 客户端 1.2.1 对齐）
+	QoderCosyVersion = "1.2.1"
 	// QoderOpenAPIVersion OpenAPI 平面的版本线（与客户端插件一致）
-	QoderOpenAPIVersion = "1.1.108"
+	QoderOpenAPIVersion = "1.2.1"
 	// QoderCosyClientType 网关平面客户端类型
 	QoderCosyClientType = "5"
 	// QoderOpenAPIClientType OpenAPI 平面客户端类型

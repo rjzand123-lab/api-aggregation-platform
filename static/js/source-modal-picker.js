@@ -26,12 +26,7 @@
 const SourceModalPicker = (() => {
   const T = App.esc;
 
-  /**
-   * 打开选择层
-   * @param opts {src, isAdmin, onSaved}
-   *   src 有值 → 编辑：直接开对应弹窗，TAB 锁定（不再多弹一层选择）
-   *   src 为 null → 新增：先出 TAB 选择层
-   */
+  /** 打开选择层：编辑直接开对应弹窗；新增先出「正常/反代 → 渠道」两级选择 */
   function open(opts) {
     const src = opts.src || null;
     // 编辑：按类型直接开，不弹选择层（多一次点击没有信息量）
@@ -47,12 +42,27 @@ const SourceModalPicker = (() => {
       }
       return;
     }
-    // 新增：选择层
+    // 新增：两级选择（正常接口/反代渠道 → 具体渠道）
     openChooser(opts);
   }
 
   /** 选择层：两个 TAB + 说明，选中即打开对应弹窗 */
   function openChooser(opts) {
+    // 2026-12-23：统一到共享两级选择器（正常/反代 → 渠道），用户端复用同一份。
+    if (typeof SourceModalTwoStep !== 'undefined') {
+      SourceModalTwoStep.open({
+        title: '新增源',
+        onNormal: () => SourceModalResource.open({ src: null, isAdmin: opts.isAdmin !== false, onSaved: opts.onSaved }),
+        onRelayChannel: id => {
+          if (typeof SourceModalRelayEntry === 'undefined') {
+            App.flash('反代渠道弹窗未加载，请刷新页面（Ctrl+F5）后重试', true);
+            return;
+          }
+          SourceModalRelayEntry.open({ src: null, protocol: id, onSaved: opts.onSaved });
+        },
+      });
+      return;
+    }
     const html = `
       <div class="modal" style="max-width:520px;">
         <button class="modal-close" data-close>×</button>

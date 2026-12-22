@@ -187,6 +187,15 @@ var userHandlers = map[string]userRoute{
 	"wb_probe_effort":     {h: userRelayRouteHandler},
 	"wb_model_tps":        {h: userRelayRouteHandler},
 	"wb_model_probe":      {h: userRelayRouteHandler},
+	// —— Qoder 专属（2026-12-23）：与管理员同一实现，账号类接口内部按 ownerUID 校验归属 ——
+	"qoder_pat_login": {h: userRelayRouteHandler},
+	"qoder_probe":     {h: userRelayRouteHandler, ro: true},
+	"qoder_credits":   {h: userRelayRouteHandler, ro: true},
+	"qoder_checkin":   {h: userRelayRouteHandler},
+	// 单账号可用性测试：只在本人源上可用（内联凭据不读库）
+	"trae_test_account": {h: userRelayRouteHandler},
+	// 账号行启停：只允许操作本人源下的账号（ownerUID 校验）
+	"source_key_toggle": {h: userRelayRouteHandler},
 }
 
 // init 启动期自检：登记了却没有处理器的路由直接让进程起不来（fail fast，不留 nil 占位）。

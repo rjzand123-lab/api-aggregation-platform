@@ -1,9 +1,5 @@
-// 上游密钥/反代账号启停的后台接口。
-//
-// 路由：source_key_list / source_key_toggle / source_keys_toggle_all
-//
-// 与 adminkeys.go 的 key_toggle 区分：那个是客户端密钥（client_keys），
-// 本文件是上游密钥（source_keys）。两者的 id 空间也不同，混用会禁错对象。
+// 上游密钥/反代账号启停的后台接口：source_key_list / source_key_toggle / source_keys_toggle_all。
+// 与客户端密钥 key_toggle（client_keys）区分：本文件是上游 source_keys，两者 id 空间不同。
 package httpsrv
 
 import (
@@ -27,12 +23,7 @@ func (s *Server) adminSourceKeyManage(w http.ResponseWriter, r *http.Request, ro
 	}
 }
 
-// adminSourceKeyList 列出某源全部密钥（含已禁用的）
-//
-// 管理端必须能看到被禁用的密钥才能重新启用，所以不能用
-// SourceKeysEnabled（那个只回启用中的）。
-//
-// **不返回密钥明文**：只回状态与统计，凭据不出库。
+// adminSourceKeyList 列出某源全部密钥（含已禁用的）；只回状态与统计，不返回明文。
 func (s *Server) adminSourceKeyList(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
 	sourceID := appInt(body, "source_id")
@@ -55,13 +46,19 @@ func (s *Server) adminSourceKeyList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// adminSourceKeyToggle 启用/禁用单把上游密钥
-//
-// body: { id, enabled }
-//
-// enabled 必须是显式布尔：不接受「缺省即取反」——并发点击或重放时
-// 「取反」会得到不可预期的结果（点两次等于没点，看起来像 bug）。
+// adminSourceKeyToggle 启用/禁用单把上游密钥（body: { id, enabled }）。
+// enabled 必须显式传布尔，不接受缺省取反（并发/重放会得到不可预期结果）。
 func (s *Server) adminSourceKeyToggle(w http.ResponseWriter, r *http.Request) {
+	s.adminSourceKeyToggleOwner(w, r, 0)
+}
+
+// sourceKeyToggleForUser 用户端启停自己源下的账号（按 ownerUID 校验归属）。
+func (s *Server) sourceKeyToggleForUser(w http.ResponseWriter, r *http.Request, uid int) {
+	s.adminSourceKeyToggleOwner(w, r, uid)
+}
+
+// adminSourceKeyToggleOwner 启停单把凭据。ownerUID>0 时只允许操作本人源的账号。
+func (s *Server) adminSourceKeyToggleOwner(w http.ResponseWriter, r *http.Request, ownerUID int) {
 	body, _ := decodeJSONBody(r)
 	id := appInt(body, "id")
 	if id <= 0 {
@@ -73,6 +70,19 @@ func (s *Server) adminSourceKeyToggle(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "enabled 必须显式传 true/false", 400)
 		return
 	}
+	if ownerUID > 0 {
+		row, err := s.App.DB.QueryRow("SELECT source_id FROM source_keys WHERE id = ?", id)
+		if err != nil || row == nil {
+			msg, code := relayErrNotFound()
+			apiErr(w, msg, code)
+			return
+		}
+		if _, ok := s.relaySourceFor(appInt(row, "source_id"), ownerUID); !ok {
+			msg, code := relayErrNotFound()
+			apiErr(w, msg, code)
+			return
+		}
+	}
 	n, err := s.App.SetSourceKeyEnabled(id, v)
 	if err != nil {
 		apiErr(w, "保存失败", 500)
@@ -81,12 +91,7 @@ func (s *Server) adminSourceKeyToggle(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, map[string]any{"id": id, "enabled": v, "changed": n})
 }
 
-// adminSourceKeysToggleAll 一键启停某源下全部密钥
-//
-// body: { source_id, enabled }
-//
-// 用途：整个反代渠道临时下线（比如账号集体被限流），
-// 或恢复。比逐个点快，也避免漏掉几把。
+// adminSourceKeysToggleAll 一键启停某源下全部密钥（body: { source_id, enabled }）。
 func (s *Server) adminSourceKeysToggleAll(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONBody(r)
 	sourceID := appInt(body, "source_id")

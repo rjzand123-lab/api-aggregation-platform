@@ -17,17 +17,7 @@
 
 const SourceModalRelayInline = (() => {
 
-  /**
-   * 内联挂载（反代专用弹窗调用）：直接把面板放进 #pane-relay 并接线。
-   *
-   * 与旧 mountTabs 的区别：不再需要「普通接口 / 反代接口」Tab，
-   * 也不再依赖隐藏的普通面板承载「名称 / base_url」输入框——
-   * 那些字段现在由反代弹窗自己明面渲染（见 source-modal-relayentry.js）。
-   * 因此这里不做任何 DOM 隐藏/disabled 的补偿动作，逻辑只有一条直线。
-   *
-   * @param {object} c    需要提供：apiBase / src / rows / mergeModels / models / isEdit
-   * @param {object} deps { html, bind, getCtx }——面板壳与接线由主模块提供
-   */
+  /** 内联挂载：把面板放进 #pane-relay 并接线（c=apiBase/src/rows/models；deps=html/bind/getCtx） */
   function mountInline(c, deps) {
     const { html, bind, getCtx } = deps;
     const pane = document.getElementById('pane-relay');
@@ -54,6 +44,7 @@ const SourceModalRelayInline = (() => {
     bind({
       apiBase: c.apiBase,
       srcProtocol,
+      presetProtocol: c.presetProtocol || '',
       existingKey: c.rows && c.rows[0] ? (c.rows[0].key_value || '') : '',
       sourceId,
       firstEnabledModel: () => (c.models.find(m => m.on) || {}).id || '',
@@ -62,15 +53,8 @@ const SourceModalRelayInline = (() => {
         const list = document.getElementById('skey-list');
         if (!list) return;
 
-        // 列表为空（新增渠道、或用户删光了所有行）时先建一行。
-        //
-        // 这就是「上传解析成功但账号列表里看不到账号」的真正原因：
-        // 原实现直接 `if (!first) return`，而新增渠道时 #skey-list 里
-        // 一个 .skey-row 都没有 → first 为 null → 直接返回，凭据既不填入
-        // 也不建行，界面上什么都没发生（连报错都没有）。
-        //
-        // 修法：没有行就点一次「＋ 添加账号」，复用既有的建行逻辑
-        // （它会把身份/积分/设备/签到子模块一并挂好），再取第一行。
+        // 列表为空（新增渠道/用户删光了行）时先点一次「＋ 添加账号」建行，再取第一行填入，
+        // 复用既有建行逻辑（它会挂好身份/积分/设备/签到子模块）。
         let first = list.querySelector('.skey-row .skey-val');
         if (!first) {
           const add = document.getElementById('skey-add');

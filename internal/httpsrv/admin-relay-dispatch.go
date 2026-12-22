@@ -97,6 +97,22 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 	case "wb_model_probe":
 		s.adminRelayWbModelProbe(w, r, uid)
 
+	// ---- Qoder 专属（PAT 换取凭据 / 模型目录 / 额度 / 每日奖励）----
+	// PAT 换取不读库内凭据，无越权面；其余三条内部按 ownerUID 校验归属。
+	case "qoder_pat_login":
+		s.adminRelayProvidersQoderPatLogin(w, r)
+	case "qoder_probe":
+		s.adminRelayProvidersQoderProbe(w, r, uid)
+	case "qoder_credits":
+		s.adminRelayProvidersQoderCredits(w, r, uid)
+	case "qoder_checkin":
+		s.adminRelayProvidersQoderCheckin(w, r, uid)
+	// 单账号可用性测试：uid 用于源归属校验（内联凭据仍允许）
+	case "trae_test_account":
+		s.adminRelayTestAccount(w, r, uid)
+	case "source_key_toggle":
+		s.sourceKeyToggleForUser(w, r, uid)
+
 	default:
 		apiErr(w, "该反代路由不支持用户端调用: "+route, 403)
 	}
