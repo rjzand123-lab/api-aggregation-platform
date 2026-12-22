@@ -77,6 +77,13 @@ const RelayTraeOps = (() => {
       btn.disabled = false; btn.textContent = '查看倍率表';
     }
   });
+
+  /** 文生图：显式点击才调用，成功即扣上游积分 */
+  document.getElementById('relay-trae-draw')?.addEventListener('click', () => {
+    const cred = needCred(); if (!cred) return;
+    if (typeof RelayTraeImage === 'undefined') { showTip('文生图模块未加载：source-modal-relay-trae-image.js'); return; }
+    RelayTraeImage.open({ call, currentCred });
+  });
   }
 
   return { bind };

@@ -60,6 +60,8 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 		s.adminRelayTraeCheckin(w, r, uid)
 	case "trae_rates":
 		s.adminRelayTraeRates(w, r, uid)
+	case "trae_draw_image":
+		s.adminRelayTraeDrawImage(w, r, uid)
 	case "wb_fetch_models":
 		s.adminRelayWbFetchModels(w, r, uid)
 	case "wb_credits":

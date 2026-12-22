@@ -48,6 +48,9 @@ const RelayTraeView = (() => {
     <div class="row" style="margin-top:10px;">
       <div><button type="button" class="btn ghost" id="relay-trae-models" style="width:100%;">获取模型列表（含倍率）</button></div>
       <div><button type="button" class="btn ghost" id="relay-trae-rates" style="width:100%;">查看倍率表</button></div>
+    </div>
+    <div class="row" style="margin-top:10px;">
+      <div><button type="button" class="btn ghost" id="relay-trae-draw" style="width:100%;">文生图（按张扣积分）</button></div>
     </div>`;
 
   return { topHtml, opsHtml };

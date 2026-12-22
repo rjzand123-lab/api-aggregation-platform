@@ -85,6 +85,8 @@ func (s *Server) adminRelay(w http.ResponseWriter, r *http.Request, route string
 		s.adminRelayTraeCheckin(w, r)
 	case "trae_rates":
 		s.adminRelayTraeRates(w, r)
+	case "trae_draw_image":
+		s.adminRelayTraeDrawImage(w, r)
 	case "trae_login_start":
 		s.adminTraeLoginStart(w, r)
 	case "trae_login_poll":
@@ -467,6 +469,12 @@ func (s *Server) relayCredentialWithKey(r *http.Request, ownerUID ...int) (plain
 	if err != nil {
 		return "", 0, "请求体必须是合法的 JSON"
 	}
+	return s.relayCredentialForBody(body, uidOf(ownerUID))
+}
+
+// relayCredentialForBody 从已解码的请求体取凭据（与 relayCredentialWithKey 同口径，
+// 供需要同时读取 prompt 等其它字段的 handler 复用，避免请求体被二次消费）。
+func (s *Server) relayCredentialForBody(body map[string]any, ownerUID int) (plain string, keyID int, errMsg string) {
 	if c := strings.TrimSpace(strOf(body, "credential")); c != "" {
 		return c, 0, ""
 	}
@@ -477,7 +485,7 @@ func (s *Server) relayCredentialWithKey(r *http.Request, ownerUID ...int) (plain
 	// 归属校验（越权关卡）：传 source_id 时本函数会**解密该源的上游凭据**，
 	// 若不校验，用户端传别人的 source_id 就能拿到别人的账号凭据。
 	// ownerUID 缺省 0 = 管理端（保持既有调用点行为不变）。
-	if _, ok := s.relaySourceFor(sid, uidOf(ownerUID)); !ok {
+	if _, ok := s.relaySourceFor(sid, ownerUID); !ok {
 		msg, _ := relayErrNotFound()
 		return "", 0, msg
 	}

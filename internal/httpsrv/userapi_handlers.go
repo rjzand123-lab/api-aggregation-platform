@@ -172,6 +172,7 @@ var userHandlers = map[string]userRoute{
 	"trae_credits":        {h: userRelayRouteHandler, ro: true},
 	"trae_checkin":        {h: userRelayRouteHandler},
 	"trae_rates":          {h: userRelayRouteHandler, ro: true},
+	"trae_draw_image":     {h: userRelayRouteHandler},
 	"trae_cred_parse":     {h: userRelayRouteHandler, ro: true},
 	"trae_models_import":  {h: userRelayRouteHandler},
 	"relay_probe":         {h: userRelayRouteHandler, ro: true},

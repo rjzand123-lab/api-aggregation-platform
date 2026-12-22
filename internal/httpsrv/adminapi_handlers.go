@@ -236,6 +236,7 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"trae_credits":        {h: (*Server).adminRelay, ro: true},
 	"trae_checkin":        {h: (*Server).adminRelay},
 	"trae_rates":          {h: (*Server).adminRelay, ro: true},
+	"trae_draw_image":     {h: (*Server).adminRelay},
 	"trae_test_account":   {h: (*Server).adminRelay},
 	"trae_login_start":    {h: (*Server).adminRelay},
 	"trae_login_poll":     {h: (*Server).adminRelay},
