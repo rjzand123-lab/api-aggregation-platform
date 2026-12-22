@@ -225,6 +225,11 @@ func qoderParameters(body map[string]any) map[string]any {
 	if v, ok := toFloat(body["temperature"]); ok {
 		params["temperature"] = v
 	}
+	// 上下文档位：客户端显式给 context_length（token）就透传给上游，
+	// 对应官方插件 parameters.context_length / model_config.context_config。
+	if cl := firstInt(body, "context_length", "context_window_tokens"); cl > 0 {
+		params["context_length"] = cl
+	}
 	effort := strings.ToLower(strings.TrimSpace(strOf(body, "reasoning_effort")))
 	matched := false
 	for _, e := range qoderEfforts {
@@ -314,6 +319,15 @@ func QoderPayload(body map[string]any, modelKey string) map[string]any {
 	}
 	if tools, ok := body["tools"].([]any); ok {
 		payload["tools"] = qoderWireTools(tools)
+	}
+	// 上下文档位：显式指定 context_length 时标成默认档位（官方插件按
+	// model_config.context_config 标 is_default，使上游按该档位计费/限额）。
+	if cl, ok := params["context_length"]; ok {
+		if mc, ok := payload["model_config"].(map[string]any); ok {
+			mc["context_config"] = map[string]any{
+				"tier": map[string]any{"token_count": cl, "is_default": true},
+			}
+		}
 	}
 	return payload
 }
@@ -523,14 +537,43 @@ func qoderNormalizeModels(chat []any) []map[string]any {
 			maxTokens = int(n)
 		}
 		out = append(out, map[string]any{
-			"id":             id,
-			"name":           name,
-			"vision":         vision,
-			"multiplier":     multiplier,
-			"reasoning":      reasoning,
-			"context_window": qoderContextWindow(m),
-			"max_tokens":     maxTokens,
+			"id":              id,
+			"name":            name,
+			"vision":          vision,
+			"multiplier":      multiplier,
+			"reasoning":       reasoning,
+			"context_window":  qoderContextWindow(m),
+			"context_options": qoderContextOptions(m),
+			"max_tokens":      maxTokens,
 		})
+	}
+	return out
+}
+
+// qoderContextOptions 模型目录里的上下文档位（context_config 的 key → token_count/is_default）
+func qoderContextOptions(m map[string]any) map[string]any {
+	cfg, ok := m["context_config"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	out := map[string]any{}
+	for key, raw := range cfg {
+		w, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		n, ok := qoderNum(w["token_count"])
+		if !ok || n <= 0 {
+			continue
+		}
+		entry := map[string]any{"token_count": int(n)}
+		if b, ok := qoderBool(w["is_default"]); ok {
+			entry["is_default"] = b
+		}
+		out[key] = entry
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }
