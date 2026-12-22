@@ -38,8 +38,24 @@ const RelayWb = (() => {
       </div>
     </div>`;
 
-  /** 操作区：自动化设置（积分刷新间隔 / 自动签到）；用户端不渲染（全局设置仅管理端可改） */
-  const opsHtml = () => (typeof window !== 'undefined' && window.__relayUserSide) ? '' : `
+  /** 媒体能力操作区：生图/生视频/联网搜索（双端可用，均为显式付费操作） */
+  const mediaHtml = () => `
+    <div class="fsec">
+      <div class="fsec-h">
+        <div class="fsec-t">
+          <b>付费能力</b>
+          <span>生图、生视频与联网搜索都会消耗该账号积分，按次计费</span>
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <div><button type="button" class="btn ghost" id="relay-wb-draw" style="width:100%;">文生图</button></div>
+        <div><button type="button" class="btn ghost" id="relay-wb-video" style="width:100%;">文生视频</button></div>
+        <div><button type="button" class="btn ghost" id="relay-wb-search" style="width:100%;">联网搜索</button></div>
+      </div>
+    </div>`;
+
+  /** 自动化操作区（仅管理端；用户端不渲染） */
+  const autoHtml = () => (typeof window !== 'undefined' && window.__relayUserSide) ? '' : `
     <div class="fsec">
       <div class="fsec-h">
         <div class="fsec-t">
@@ -82,6 +98,8 @@ const RelayWb = (() => {
       <p class="hint" id="relay-checkin-mode-tip" style="margin:6px 0 0;"></p>
     </div>`;
 
+  const opsHtml = () => mediaHtml() + autoHtml();
+
   /** 把操作区按钮接到 RelayOps（每次重绘后重新接，旧 DOM 已丢弃） */
   function bind(ops) {
     const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
@@ -90,6 +108,10 @@ const RelayWb = (() => {
     on('relay-probe-inline', ops.probe);
     // 自动化设置（积分刷新间隔 / 自动签到）——仅管理端；用户端不渲染也不请求
     if (!(typeof window !== 'undefined' && window.__relayUserSide) && ops.bindAutomation) ops.bindAutomation();
+    // 媒体能力（生图/生视频/搜索）
+    on('relay-wb-draw', () => { if (ops.openDraw) ops.openDraw(); });
+    on('relay-wb-video', () => { if (ops.openVideo) ops.openVideo(); });
+    on('relay-wb-search', () => { if (ops.openSearch) ops.openSearch(); });
   }
 
   return { topHtml, opsHtml, bind };

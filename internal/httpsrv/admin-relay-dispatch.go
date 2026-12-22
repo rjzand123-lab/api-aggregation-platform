@@ -68,6 +68,14 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 		s.adminRelayWbCredits(w, r, uid)
 	case "wb_checkin":
 		s.adminRelayWbCheckin(w, r, uid)
+	case "wb_draw_image":
+		s.adminRelayWbDrawImage(w, r, uid)
+	case "wb_video_submit":
+		s.adminRelayWbVideoSubmit(w, r, uid)
+	case "wb_video_poll":
+		s.adminRelayWbVideoPoll(w, r, uid)
+	case "wb_web_search":
+		s.adminRelayWbWebSearch(w, r, uid)
 	// ---- 不读库内凭据（纯协议元数据 / 前端上传内容解析）----
 	// 这三个不碰 api_sources/source_keys，无越权面，直接复用入口函数：
 	//   relay_probe   只查静态协议表拿 default_url

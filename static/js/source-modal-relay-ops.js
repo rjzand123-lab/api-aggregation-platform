@@ -1,36 +1,12 @@
-/* ============================================================
-   API聚合网站 · API源弹窗「反代接口」操作区（积分/模型/档位）
-   从 source-modal-relay.js 抽出（该文件曾超 200 行规则）。
-   这些操作都围绕「一次上游调用」，与登录流程（拿凭据）职责不同，故分开。
-   依赖：window.RelayOps.create(ctx)，ctx 由 relay 面板注入
-
-   拆分（2026-11-25）：原文件 233 行，超 200 行硬上限，按职责切成 3 个片段模块，
-   本文件只保留 create() 编排与共享的轮询定时器，对外接口
-   （login / stopPoll / fetchModels / probe / bindAutomation）完全不变：
-     source-modal-relay-ops-login.js       登录轮询
-     source-modal-relay-ops-probe.js       获取模型 / 实测思考档位
-     source-modal-relay-ops-automation.js  自动化设置（积分间隔 / 签到模式）
-   ============================================================ */
+/* 反代面板操作区矩阵：create() 编排 login/probe/automation/media，定时器统一托管。 */
 'use strict';
 
 const RelayOps = (() => {
 
-  /**
-   * 「本主体没有操作区」的占位实现。
-   *
-   * 反代面板统一由 SourceRelayProto 拼成「顶部控件 + 操作区」两段，
-   * 但设备码 / 纯 Key / 凭据 JSON / 豆包 Cookie 这四种主体根本没有操作区，
-   * 于是四个模块各自写了一份 `opsHtml = () => ''`（2026-12-07 重复代码自查）。
-   * 收成一份后，「返回空串」这个约定只有一处定义，新增主体直接引用即可。
-   */
+  /** 无操作区主体的占位实现（device/key/creds/doubao 共用，返回空串） */
   const emptyOps = () => '';
 
-  /**
-   * @param {object} c
-   * @param {Function} c.call        (route, body) => Promise
-   * @param {Function} c.currentCred () => string
-   * @param {object}   c.ctx         面板上下文（onModels / firstEnabledModel）
-   */
+  /** @param c {call, currentCred, ctx, setCredential} */
   function create(c) {
     // 解构出宿面板提供的三个依赖，下面的函数体沿用这些名字，保持可读
     const { call, currentCred, ctx, setCredential } = c;
@@ -60,6 +36,12 @@ const RelayOps = (() => {
     /** 自动化设置：积分刷新间隔 + 签到模式 */
     const bindAutomation = () => RelayOpsAutomation.bindAutomation({ call, ctx });
 
+    /** WorkBuddy 付费能力弹窗（生图/生视频/搜索），懒创建避免加载期依赖 */
+    const wbMedia = () => (typeof RelayWbMedia !== 'undefined' ? RelayWbMedia.create({ call, currentCred }) : null);
+    const openDraw = () => { const m = wbMedia(); if (m) m.open('draw'); };
+    const openVideo = () => { const m = wbMedia(); if (m) m.open('video'); };
+    const openSearch = () => { const m = wbMedia(); if (m) m.open('search'); };
+
     /** 属性值转义：账号备注来自用户输入，不能直接拼进 HTML 属性 */
     function escAttr(s) {
       return String(s).replace(/[&<>"']/g, ch => ({
@@ -70,7 +52,7 @@ const RelayOps = (() => {
     // bindDevice 已移除（2026-11-23，需求第 10 条）：
     // 设备身份改到「账号凭据」区每一行自己的按钮上（SourceAccountDevice），
     // 不再需要在面板底部先选账号再点按钮。
-    return { login, stopPoll, fetchModels, probe, bindAutomation };
+    return { login, stopPoll, fetchModels, probe, bindAutomation, openDraw, openVideo, openSearch };
   }
 
   return { create, emptyOps };

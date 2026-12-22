@@ -65,6 +65,14 @@ func (s *Server) adminRelay(w http.ResponseWriter, r *http.Request, route string
 		s.adminRelayWbCredits(w, r)
 	case "wb_checkin":
 		s.adminRelayWbCheckin(w, r)
+	case "wb_draw_image":
+		s.adminRelayWbDrawImage(w, r)
+	case "wb_video_submit":
+		s.adminRelayWbVideoSubmit(w, r)
+	case "wb_video_poll":
+		s.adminRelayWbVideoPoll(w, r)
+	case "wb_web_search":
+		s.adminRelayWbWebSearch(w, r)
 	case "wb_login_start":
 		s.adminRelayWbLoginStart(w, r)
 	case "wb_login_poll":
