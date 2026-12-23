@@ -215,6 +215,7 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"relay_device_get":       {h: (*Server).adminRelayAccount},
 	"relay_credits_settings": {h: (*Server).adminRelayAccount, ro: true},
 	"relay_checkin_settings": {h: (*Server).adminRelayAccount, ro: true},
+	"relay_wb_thinking":      {h: (*Server).adminRelayAccount, ro: true},
 
 	// —— 反代探测扩展 ——
 	"relay_probe":        {h: (*Server).adminRelayProbeExtra},

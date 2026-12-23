@@ -96,6 +96,15 @@ const RelayWb = (() => {
         </div>
       </div>
       <p class="hint" id="relay-checkin-mode-tip" style="margin:6px 0 0;"></p>
+      <div class="row" style="margin-top:10px;">
+        <div>
+          <label>历史思考回放</label>
+          <select id="relay-wb-thinking">
+            <option value="1" selected>剥离（默认，省 token）</option>
+            <option value="0">保留（模型可见自己以前的思考）</option>
+          </select>
+        </div>
+      </div>
     </div>`;
 
   const opsHtml = () => mediaHtml() + autoHtml();
@@ -112,6 +121,19 @@ const RelayWb = (() => {
     on('relay-wb-draw', () => { if (ops.openDraw) ops.openDraw(); });
     on('relay-wb-video', () => { if (ops.openVideo) ops.openVideo(); });
     on('relay-wb-search', () => { if (ops.openSearch) ops.openSearch(); });
+    // 历史思考回放开关（仅管理端，全局设置）
+    const thSel = document.getElementById('relay-wb-thinking');
+    if (thSel && typeof Api !== 'undefined') {
+      Api.call('/api/admin?route=relay_wb_thinking', { method: 'POST', body: {}, csrf: true })
+        .then(r => { thSel.value = r.drop ? '1' : '0'; })
+        .catch(() => {});
+      thSel.addEventListener('change', async () => {
+        try {
+          await Api.call('/api/admin?route=relay_wb_thinking', { method: 'POST', body: { drop: thSel.value === '1' }, csrf: true });
+          App.flash(thSel.value === '1' ? '已保存：剥离历史思考' : '已保存：保留历史思考');
+        } catch (e) { App.flash('保存失败：' + e.message, true); }
+      });
+    }
   }
 
   return { topHtml, opsHtml, bind };

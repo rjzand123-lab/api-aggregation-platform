@@ -37,12 +37,12 @@ const (
 	relayDeviceNamespace = "aiapi-relay/device/v1"
 	relayDeviceFile      = "relay-device.json"
 	// 外部设备盐文件（可选）：存在则优先于 runtime/relay-device.json。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	workbuddyDeviceSaltFileEnv = "WORKBUDDY_DEVICE_SALT_FILE"
 	// 设备 token 文件（可选）：存在则额外发 X-Device-Token。
 	workbuddyDeviceTokenFileEnv = "WORKBUDDY_DEVICE_TOKEN_FILE"
 	// 派生命名空间覆盖（可选）：仅当要与插件算出同一组设备号时才需要。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	workbuddyDeviceNamespaceEnv = "WORKBUDDY_DEVICE_NAMESPACE"
 )
 
@@ -374,7 +374,7 @@ func (a *App) WorkBuddyHeaders(cred *WorkBuddyCred, upstreamKey string) []Header
 	}
 
 	// 会话头：国区与国际版都发（插件实测：官方向两侧都发，只在国际版是硬门槛）。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	rootID := uuidv7()
 	for _, hk := range []string{
 		"X-Conversation-ID", "X-Conversation-Request-ID",
@@ -388,6 +388,9 @@ func (a *App) WorkBuddyHeaders(cred *WorkBuddyCred, upstreamKey string) []Header
 	}
 	return headers
 }
+
+// WorkBuddyDropThinkingKey 历史思考剥离开关（1=剥离，默认；0=保留回放）。
+const WorkBuddyDropThinkingKey = "workbuddy_drop_thinking"
 
 // WorkBuddyPrepareBody 修正请求体以适配 WorkBuddy 上游
 // 详细决策记录已移入知识库与提交说明。
@@ -407,6 +410,8 @@ func (a *App) WorkBuddyPrepareBody(body map[string]any, domain string) map[strin
 	}
 	// 规则表每请求取一次：内部按 settings 原文缓存编译结果，循环里不再重复解析
 	gate := a.workbuddyGateTable()
+	// 历史思考是否回放：默认剥离（0=保留），对齐官方插件的 dropAllThinking 开关
+	dropThinking := a.SettingInt(WorkBuddyDropThinkingKey, 1) != 0
 	for i, m := range msgs {
 		mm, ok := m.(map[string]any)
 		if !ok {
@@ -415,9 +420,11 @@ func (a *App) WorkBuddyPrepareBody(body map[string]any, domain string) map[strin
 		role, _ := mm["role"].(string)
 		// 历史思考不回放给上游：与 66/304 的通用归一一致，避免模型被自己
 		// 以前的思考越带越长、也避免每轮重复为这些内容付输入 token。
-		if _, has := mm["reasoning_content"]; has {
-			a.qualityStrippedCount++
-			delete(mm, "reasoning_content")
+		if dropThinking {
+			if _, has := mm["reasoning_content"]; has {
+				a.qualityStrippedCount++
+				delete(mm, "reasoning_content")
+			}
 		}
 		if role == "developer" {
 			mm["role"] = "system"

@@ -35,6 +35,8 @@ func (s *Server) relayAccountDispatch(w http.ResponseWriter, r *http.Request, ro
 		s.adminRelayCheckinSettings(w, r, body)
 	case "relay_credits_settings":
 		s.adminRelayCreditsSettings(w, r, body)
+	case "relay_wb_thinking":
+		s.adminRelayWbThinking(w, r, body)
 	case "relay_device_get":
 		s.adminRelayDeviceGet(w, r, body, ownerUID)
 	case "relay_device_reset":
