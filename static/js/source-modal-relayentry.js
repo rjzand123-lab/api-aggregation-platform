@@ -75,6 +75,8 @@ ${SourceModalRelayEntryFrag1.html({ src, isEdit, sec })}${SourceModalRelayEntryF
 
 
     const close = App.modal(buildHtml({ src, isEdit, rowHtml }), false);
+    // 新版布局：左侧分节目录 + 右侧当前节（仅视觉壳，不改字段与绑定）
+    if (typeof SourceModalShell !== 'undefined') SourceModalShell.enhance(close.root);
 
     // 提交接线必须最先绑定：任何后续子模块抛异常都不会影响保存主链路（否则表现为点保存无反应）
     SourceModalRelayEntrySubmit.bind({ src, models, apiBase, close, onSaved });

@@ -51,6 +51,8 @@ const SourceModalResource = (() => {
     const models = SourceModalResourceModels.build(src);
 
     const close = App.modal(SourceModalResourceForm.buildHtml({ src, isEdit, isAdmin, rowHtml }), false);
+    // 新版布局：左侧分节目录 + 右侧当前节（仅视觉壳，不改字段与绑定）
+    if (typeof SourceModalShell !== 'undefined') SourceModalShell.enhance(close.root);
 
     // ---- 密钥行的增删 ----
     const bindSkeyRow = el => el.querySelector('.skey-del')?.addEventListener('click', () => el.remove());

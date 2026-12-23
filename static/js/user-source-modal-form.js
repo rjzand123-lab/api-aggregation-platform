@@ -32,6 +32,14 @@
   }
 
   function html(src, isEdit, rowHtml) {
+    const sec = (n, title, desc, body) => `
+      <section class="fsec">
+        <div class="fsec-h">
+          <span class="fsec-n">${n}</span>
+          <div class="fsec-t"><b>${title}</b>${desc ? `<span>${desc}</span>` : ''}</div>
+        </div>
+        ${body}
+      </section>`;
     return `
       <div class="modal">
         <button class="modal-close" data-close>×</button>
@@ -41,6 +49,7 @@
           <!-- 浮动标签（.ff）：input 在前、label 紧随其后，placeholder 必须是一个空格。
                原 placeholder 里的说明文字搬到字段下方的 .ff-hint，
                因为 placeholder 一输入就消失，而这类说明恰恰是输入时要看的。 -->
+          ${sec(1, '基本信息', '用于在列表中识别这个源', `
           <div class="row">
             <div class="ff">
               <input type="text" name="name" value="${App.esc(v(src?.name))}" placeholder=" " required>
@@ -50,7 +59,9 @@
               <input type="number" name="priority" value="${v(src?.priority) || 100}" placeholder=" ">
               <label>优先级（越小越先用）</label>
             </div>
-          </div>
+          </div>`)}
+
+          ${sec(2, '连接配置', '上游地址与协议', `
           <div class="ff">
             <input type="text" name="base_url" value="${App.esc(v(src?.base_url))}" placeholder=" " required>
             <label>上游完整URL（含路径）</label>
@@ -63,14 +74,18 @@
             </select>
             <label>上游协议</label>
           </div>
-          <label>上游密钥（多密钥顺序主备）</label>
-          <div id="skey-list">${rowHtml}</div>
-          <button type="button" class="btn ghost" id="skey-add">＋ 添加密钥</button>
           <div class="ff">
             <input type="text" name="balance_url" value="${App.esc(v(src?.balance_url))}" placeholder=" ">
             <label>余额查询URL（可选）</label>
           </div>
-          <p class="ff-hint">例：https://api.deepseek.com/user/balance</p>
+          <p class="ff-hint">例：https://api.deepseek.com/user/balance</p>`)}
+
+          ${sec(3, '上游密钥', '可配多个，按顺序主备自动切换', `
+          <label>上游密钥（多密钥顺序主备）</label>
+          <div id="skey-list">${rowHtml}</div>
+          <button type="button" class="btn ghost" id="skey-add">＋ 添加密钥</button>`)}
+
+          ${sec(4, '支持模型', '勾选 = 启用该模型', `
           <label>支持模型（从 API 获取或手动输入；勾选=启用该模型，勾选"图片"=多模态）</label>
           <div class="skey-row">
             <input type="text" id="models-input" placeholder="输入关键词过滤模型列表；或输入模型名，逗号分隔，回车/点添加">
@@ -80,7 +95,9 @@
           </div>
           ${isEdit ? '' : '<p class="hint">为安全起见，需先保存该源，再重新打开编辑弹窗，才能从 API 获取模型列表</p>'}
           <div id="models-tip" class="hint" style="display:none;"></div>
-          <div class="models-box" id="models-box"></div>
+          <div class="models-box" id="models-box"></div>`)}
+
+          ${sec(5, '高级选项', '不填保持默认', `
           <div class="ff">
             <textarea name="model_map" placeholder=" ">${App.esc(v(src?.model_map))}</textarea>
             <label>模型映射（JSON对象，可选）</label>
@@ -97,7 +114,7 @@
           </div>
           <p class="ff-hint">留空 = 仅 429；部分服务商用 503/529 表示过载可填 429,503</p>
           <p class="hint">该源返回这些状态码时视为「限流」，流式请求会挂起重试（默认 429）。</p>
-          <label style="margin-top:12px;"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该源</label>
+          <label style="margin-top:12px;"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该源</label>`)}
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>
             <button type="submit" class="btn primary">保存</button>

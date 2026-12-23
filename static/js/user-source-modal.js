@@ -57,6 +57,8 @@ const UserSourceModal = (() => {
       });
     } catch (e) {}
     const close = App.modal(UserSourceModalForm.html(src, isEdit, rowHtml), false);
+    // 新版布局：左侧分节目录 + 右侧当前节（仅视觉壳，不改字段与绑定）
+    if (typeof SourceModalShell !== 'undefined') SourceModalShell.enhance(close.root);
 
     document.getElementById('skey-add').addEventListener('click', () => {
       const list = document.getElementById('skey-list');
