@@ -31,6 +31,7 @@ type ModelMeta struct {
 	SupportsTools *int
 	ContextMode   *int
 	InputBudget   *int
+	ProvidersJSON string
 }
 
 // ModelMetaAll 全部标签：map[sourceID]map[modelID]*ModelMeta
@@ -52,7 +53,7 @@ func (a *App) loadModelMetaAll() map[int]map[string]*ModelMeta {
 	rows, err := a.DB.Query(`SELECT source_id, model_id, speed_ms, is_free, vision, coding, chat,
 		coding_ref, coding_ref_note, coding_ref_at, coding_manual, effort_json, thinking_mode,
 		multiplier, context_window, max_output_tokens,
-		supports_tools, context_mode, input_budget_tokens FROM model_meta`)
+		supports_tools, context_mode, input_budget_tokens, providers_json FROM model_meta`)
 	if err != nil {
 		// 查库失败返回空表且不写缓存（见 modelmeta_cache.go「空结果不写缓存」）
 		return out
@@ -72,6 +73,7 @@ func (a *App) loadModelMetaAll() map[int]map[string]*ModelMeta {
 			CodingRefAt:   strOf(r, "coding_ref_at"),
 			CodingManual:  intOf(r, "coding_manual"),
 			EffortJSON:    strOf(r, "effort_json"),
+			ProvidersJSON: strOf(r, "providers_json"),
 			ThinkingMode:  intOf(r, "thinking_mode"),
 		}
 		if v, ok := r["multiplier"]; ok && v != nil {

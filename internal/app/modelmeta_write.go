@@ -28,6 +28,7 @@ type ModelMetaInput struct {
 	SupportsTools   *int
 	ContextMode     *int
 	InputBudget     *int
+	ProvidersJSON   *string
 }
 
 // ModelMetaSave 保存某源某模型的能力字段（有则更新，无则插入）
@@ -53,6 +54,10 @@ func (a *App) ModelMetaSave(sourceID int, modelID string, in ModelMetaInput) err
 	if in.EffortJSON != nil {
 		effortJSON = *in.EffortJSON
 	}
+	var providersJSON any
+	if in.ProvidersJSON != nil {
+		providersJSON = *in.ProvidersJSON
+	}
 	_, _, err := a.DB.Exec(
 		`UPDATE model_meta SET
 		    is_free            = COALESCE(?, is_free),
@@ -69,11 +74,13 @@ func (a *App) ModelMetaSave(sourceID int, modelID string, in ModelMetaInput) err
 		    max_output_tokens  = COALESCE(?, max_output_tokens),
 		    supports_tools     = COALESCE(?, supports_tools),
 		    context_mode       = COALESCE(?, context_mode),
-		    input_budget_tokens= COALESCE(?, input_budget_tokens)
+		    input_budget_tokens= COALESCE(?, input_budget_tokens),
+		    providers_json     = COALESCE(?, providers_json)
 		 WHERE source_id = ? AND model_id = ?`,
 		in.IsFree, in.Vision, in.Coding, in.Chat, in.SpeedMs,
 		in.CodingRef, in.CodingRefNote, in.Multiplier, effortJSON, in.ThinkingMode,
 		in.ContextWindow, in.MaxOutputTokens, in.SupportsTools, in.ContextMode, in.InputBudget,
+		providersJSON,
 		sourceID, modelID)
 	if err != nil {
 		return err
@@ -164,6 +171,7 @@ func (a *App) ModelMetaSaveMap(sourceID int, raw map[string]any) {
 			SupportsTools:   IntPtrOf(m, "supports_tools"),
 			ContextMode:     IntPtrOf(m, "context_mode"),
 			InputBudget:     IntPtrOf(m, "input_budget_tokens"),
+			ProvidersJSON:   providersJSONPtrOf(m),
 		}
 		if err := a.ModelMetaSave(sourceID, modelID, in); err != nil {
 			// 单项失败不阻断其它模型
@@ -173,6 +181,42 @@ func (a *App) ModelMetaSaveMap(sourceID int, raw map[string]any) {
 }
 
 // strPtrOf 取字符串字段；缺失/null 返回 nil
+
+// providersJSONPtrOf 接收前端 providers 字符串数组或 JSON 字符串，统一为 JSON 数组文本。
+func providersJSONPtrOf(m map[string]any) *string {
+		v, ok := m["providers"]
+		if !ok || v == nil {
+			return nil
+		}
+		switch x := v.(type) {
+		case []any:
+			arr := make([]string, 0, len(x))
+			for _, it := range x {
+				if s, ok := it.(string); ok {
+					s = strings.TrimSpace(s)
+					if s != "" && len(s) <= 80 {
+						arr = append(arr, s)
+					}
+				}
+			}
+			if len(arr) == 0 {
+				return nil
+			}
+			if b, err := json.Marshal(arr); err == nil {
+				s := string(b)
+				return &s
+			}
+		case string:
+			var arr []string
+			if json.Unmarshal([]byte(x), &arr) == nil && len(arr) > 0 {
+				if b, err := json.Marshal(arr); err == nil {
+					s := string(b)
+					return &s
+				}
+			}
+		}
+		return nil
+	}
 // 对象（map）会被序列化成 JSON 字符串：前端 effort_json 传的是对象而非字符串。
 func strPtrOf(m map[string]any, k string) *string {
 	v, ok := m[k]

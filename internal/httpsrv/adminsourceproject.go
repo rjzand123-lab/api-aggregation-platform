@@ -1,16 +1,8 @@
-// 源列表行的「凭据 + 模型标签」投影（对应 PHP api/admin-routes/source-list.php 的尾段）。
-//
-// 职责：给 sources 路由的每一行补三样前端弹窗必需的数据：
-//   - keys[]：解密后的凭据 + 账号标签，反代源还要带 account_key/credits
-//     （弹窗「账号凭据」区据此显示「这是哪个号、还剩多少积分」）
-//   - model_meta：模型标签（倍率/思考档位/能力），编辑时回填勾选状态
-//   - is_relay / relay_name：后端单一来源判定，前端不再镜像协议表
-//
-// 安全：明文凭据只在本次响应里回到**管理员**的编辑弹窗（PHP 侧同样如此，
-// 否则无法编辑既有密钥）；不写日志、不进其它列表接口。
+// 源列表行投影：keys[]（管理员弹窗解密用，不写日志）、model_meta、is_relay/relay_name。
 package httpsrv
 
 import (
+	"encoding/json"
 	"strings"
 
 	"aiapigo/internal/app"
@@ -28,7 +20,7 @@ func (s *Server) sourceModelMeta(sid int) map[string]any {
 		if m.Multiplier != nil {
 			multiplier = *m.Multiplier
 		}
-		out[modelID] = map[string]any{
+		row := map[string]any{
 			"speed_ms":          m.SpeedMs,
 			"is_free":           m.IsFree,
 			"vision":            m.Vision,
@@ -50,6 +42,13 @@ func (s *Server) sourceModelMeta(sid int) map[string]any {
 			"context_mode":        intPtrAny(m.ContextMode),
 			"input_budget_tokens": intPtrAny(m.InputBudget),
 		}
+		if m.ProvidersJSON != "" {
+			var providers []string
+			if json.Unmarshal([]byte(m.ProvidersJSON), &providers) == nil && len(providers) > 0 {
+				row["providers"] = providers
+			}
+		}
+		out[modelID] = row
 	}
 	return out
 }
@@ -62,13 +61,7 @@ func nullableEmptyString(v string) any {
 	return v
 }
 
-// sourceKeys 某源的凭据列表（解密 + 账号标签 + 积分缓存）
-//
-// relay 为 true 时才补 account/account_key/credits：普通源的密钥只是一串 Key，
-// 没有「账号」概念，多算一次解密只是浪费。
-//
-// src 是该源的数据库行：反代账号的「积分用完后何时恢复」要读源的
-// quota_reset_hour（刷新整点），没有它算不出倒计时。
+// sourceKeys 某源的凭据列表（解密 + 账号标签 + 积分缓存）；反代源才补账号与积分。
 func (s *Server) sourceKeys(sid int, protocol string, relay bool, src map[string]any,
 	states map[int]map[string]app.RelayState,
 ) []map[string]any {
@@ -98,17 +91,7 @@ func (s *Server) sourceKeys(sid int, protocol string, relay bool, src map[string
 			// 前端表现为「全部未勾选」——所以 schemacheck 把它列成了必需列。
 			"shared": intOfAny(row, "shared") == 1,
 		}
-		// 实时可用性状态（2026-11-23 新增）：
-		//
-		// 这些状态**只存在于 Redis**（TTL 键），库里没有，所以必须在读取时
-		// 现场查。前端要回答的核心问题是「这个账号现在能不能用、为什么不能用」：
-		//   · 限流冷却中   → 撞了 429，等这一分钟过去（分钟级限速）
-		//   · 额度耗尽     → 今天没额度了，等刷新时刻（日级限流/每日额度）
-		//   · 正在被占用   → 密钥独占租约持有中（另一个请求正在用）
-		//   · 已降级       → 连续失败超限，被自动跳过
-		//
-		// 不展示这些时，管理员看到「6 个账号全启用、0 失败」，却不知道为什么
-		// 请求总落到某几个账号上——正是本次排查踩的坑。
+		// 实时可用性状态只在 Redis（TTL 键），读取时现场查：冷却中/额度耗尽/占用中/已降级。
 		item["cooldown_seconds"] = s.App.KeyCooldownRemaining(keyID)
 		item["quota_seconds"] = s.App.QuotaCooldownRemaining(keyID)
 		item["busy"] = s.App.KeyLeaseActive(keyID)
@@ -142,17 +125,7 @@ func intPtrAny(p *int) any {
 	return *p
 }
 
-// keyHealthOf 把密钥的实时状态归一成给前端直接用的结论
-//
-// 返回 {level, label, seconds}：
-//
-//	level   ok / cooling / quota / ncredit / busy / degraded / off
-//	label   中文短标签（前端直接显示，不必自己判断）
-//	seconds 剩余秒数（0 = 不适用）
-//
-// 为什么由后端算而不让前端算：判定顺序有语义（额度耗尽优先于限流、
-// 降级优先于冷却），前端各写一套很容易漂移，出现「徽标显示可用、
-// 实际却被跳过」的矛盾。
+// keyHealthOf 把密钥实时状态归一成 {level,label,seconds}，由后端算避免前后端判定顺序漂移。
 func keyHealthOf(item map[string]any) map[string]any {
 	enabled, _ := item["enabled"].(bool)
 	if !enabled {

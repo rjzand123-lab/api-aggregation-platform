@@ -102,6 +102,7 @@ const SourceModalResourceSubmit = (() => {
             coding_ref_note: m.meta.coding_ref_note || '',
             multiplier: (m.mult === undefined || m.mult === null) ? '' : m.mult,
             thinking_mode: m.thinkingMode || 0,
+			providers: Array.isArray(m.providers) && m.providers.length ? m.providers : undefined,
             ...(typeof ModelCapabilityUI !== 'undefined' ? ModelCapabilityUI.toPayload(m.cap) : {}),
             effort_json: m.effortByFunction
               ? { by_function: m.effortByFunction, options: Array.isArray(m.effortOptions) ? m.effortOptions : [] }
