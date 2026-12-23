@@ -1,0 +1,105 @@
+// Qoder 排队等待的回归测试：queue/status 解析与排队错误识别。
+package app
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+const qoderQueueStatusQueued = `{"isQueued":true,"serviceAvailable":false,"waitTime":30,"retryAfterSeconds":30,"modelKey":"dfmodel","queueType":"p2"}`
+const qoderQueueStatusReady = `{"isQueued":false,"serviceAvailable":true,"modelKey":"dfmodel","queueType":"p2"}`
+
+func TestQoderQueueParseStatus(t *testing.T) {
+	st, ok := qoderQueueParseStatus([]byte(qoderQueueStatusQueued))
+	if !ok || !st.IsQueued || st.ServiceAvailable || st.WaitTime != 30 || st.RetryAfter != 30 {
+		t.Fatalf("解析排队状态失败: %+v ok=%v", st, ok)
+	}
+	if st.QueueType != "p2" {
+		t.Fatalf("queueType 应为 p2，实际 %q", st.QueueType)
+	}
+}
+
+func TestQoderQueueParseStatusReady(t *testing.T) {
+	st, ok := qoderQueueParseStatus([]byte(qoderQueueStatusReady))
+	if !ok || st.IsQueued || !st.ServiceAvailable {
+		t.Fatalf("解析放行状态失败: %+v ok=%v", st, ok)
+	}
+}
+
+func TestQoderQueueParseStatusArray(t *testing.T) {
+	st, ok := qoderQueueParseStatus([]byte("[" + qoderQueueStatusQueued + "]"))
+	if !ok || !st.IsQueued {
+		t.Fatalf("数组壳解析失败: %+v ok=%v", st, ok)
+	}
+}
+
+func TestQoderQueueInterval(t *testing.T) {
+	if got := qoderQueueInterval(qoderQueuePollResult{RetryAfter: 30}); got != 30 {
+		t.Fatalf("retryAfter=30 应为 30，实际 %d", got)
+	}
+	if got := qoderQueueInterval(qoderQueuePollResult{RetryAfter: 0}); got != qoderQueueDefaultInterval {
+		t.Fatalf("无秒数应回落默认 %d，实际 %d", qoderQueueDefaultInterval, got)
+	}
+	if got := qoderQueueInterval(qoderQueuePollResult{RetryAfter: 9999}); got != qoderQueueMaxInterval {
+		t.Fatalf("超上限应夹到 %d，实际 %d", qoderQueueMaxInterval, got)
+	}
+}
+
+func TestQoderExtractQueueMeta(t *testing.T) {
+	meta := QoderExtractQueueMeta("上游业务码 10605：" + qoderQueueBody)
+	if meta.QueueType != "p2" || meta.ModelKey != "dfmodel" {
+		t.Fatalf("取 queueType/modelKey 失败: %+v", meta)
+	}
+}
+
+func TestQoderQueueStatusURL(t *testing.T) {
+	got := qoderQueueStatusURL(QoderRegionChina, "rs-1", "dfmodel", "p2")
+	want := QoderGateway + qoderQueueStatusPath + "?modelKey=dfmodel&queueType=p2&requestSetId=rs-1"
+	if got != want {
+		t.Fatalf("URL 不符: %s != %s", got, want)
+	}
+}
+
+func TestQoderQueueWaitPollsUntilReady(t *testing.T) {
+	polls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		polls++
+		if polls < 2 {
+			w.Write([]byte(`{"isQueued":true,"serviceAvailable":false,"waitTime":1}`))
+			return
+		}
+		w.Write([]byte(`{"isQueued":false,"serviceAvailable":true}`))
+	}))
+	defer srv.Close()
+	qoderQueueBaseOverride = srv.URL
+	defer func() { qoderQueueBaseOverride = "" }()
+
+	a := &App{}
+	c := &QoderCredential{Token: "tok", UID: "u1", MachineID: "m1"}
+	ok := a.qoderQueueWait(context.Background(), c, "rs-1", "dfmodel", "p2")
+	if !ok {
+		t.Fatalf("排队等待应放行，实际 false（polls=%d）", polls)
+	}
+	if polls < 2 {
+		t.Fatalf("应至少轮询两次（先排队后放行），实际 %d 次", polls)
+	}
+}
+
+func TestQoderQueueWaitRespectsCancel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"isQueued":true,"serviceAvailable":false,"waitTime":30}`))
+	}))
+	defer srv.Close()
+	qoderQueueBaseOverride = srv.URL
+	defer func() { qoderQueueBaseOverride = "" }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	a := &App{}
+	c := &QoderCredential{Token: "tok", UID: "u1", MachineID: "m1"}
+	if a.qoderQueueWait(ctx, c, "rs-1", "dfmodel", "p2") {
+		t.Fatal("已取消的 ctx 不应返回放行")
+	}
+}

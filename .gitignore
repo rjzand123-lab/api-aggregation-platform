@@ -167,6 +167,10 @@
 !internal/app/refund_batch_test.go
 !internal/app/billing_unit_test.go
 !internal/app/qoder_toolindex_test.go
+# Qoder 排队等待（2026-12-24）：官方插件收 10605 会轮询 queue/status 放行后重试，
+# 网关此前直接把 429 甩给客户端导致「一调用就不行」。用例钉住 queue/status 解析、
+# 轮询等待与取消、请求身份（queueType/modelKey）提取。
+!internal/app/qoder_queue_test.go
 !internal/app/redact_test.go
 !internal/app/stream_buffer_limit_test.go
 !internal/app/geminicli_buffer_limit_test.go

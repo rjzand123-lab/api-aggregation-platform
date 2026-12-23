@@ -1,0 +1,233 @@
+// Qoder 排队等待（10605 / RESOURCE_LIMIT）：轮询 queue/status 直到放行再重试。
+//
+// 对齐官方插件 dsh-provider-qoder：收到 10605 后不把 429 甩给客户端，而是
+// GET /algo/api/v2/service/ask/queue/status 查询 isQueued/serviceAvailable，
+// 放行后用同一 request_set_id、新 request_id 重发请求。
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// qoderQueueBaseOverride 测试用：覆盖排队状态查询的网关基址（生产为空）。
+var qoderQueueBaseOverride = ""
+
+const (
+	qoderQueueStatusPath      = "/algo/api/v2/service/ask/queue/status"
+	qoderQueueDefaultInterval = 10
+	qoderQueueMaxInterval     = 30
+	qoderQueueMinInterval     = 1
+	qoderQueueMaxWaitSeconds  = 3600
+)
+
+var (
+	queueTypeRe     = regexp.MustCompile(`"queuetype"\s*:\s*"([^"]{1,64})"`)
+	queueModelKeyRe = regexp.MustCompile(`"modelkey"\s*:\s*"([^"]{1,128})"`)
+)
+
+// qoderQueuePollResult 一次 queue/status 的解析结果
+type qoderQueuePollResult struct {
+	IsQueued         bool
+	HasIsQueued      bool
+	ServiceAvailable bool
+	HasAvailable     bool
+	WaitTime         int
+	RetryAfter       int
+	QueueType        string
+}
+
+// qoderQueueStatusURL 构造排队状态查询 URL
+func qoderQueueStatusURL(region, requestSetID, modelKey, queueType string) string {
+	q := url.Values{}
+	q.Set("requestSetId", requestSetID)
+	q.Set("modelKey", modelKey)
+	if queueType != "" {
+		q.Set("queueType", queueType)
+	}
+	base := qoderGatewayBase(region)
+	if qoderQueueBaseOverride != "" {
+		base = qoderQueueBaseOverride
+	}
+	return base + qoderQueueStatusPath + "?" + q.Encode()
+}
+
+// qoderQueueParseStatus 从 queue/status 响应体解析排队状态（兼容数组/对象壳）
+func qoderQueueParseStatus(body []byte) (qoderQueuePollResult, bool) {
+	var raw any
+	if json.Unmarshal(body, &raw) != nil {
+		return qoderQueuePollResult{}, false
+	}
+	for _, rec := range qoderQueueRecords(raw) {
+		res := qoderQueuePollResult{}
+		if v, ok := rec["isQueued"].(bool); ok {
+			res.IsQueued, res.HasIsQueued = v, true
+		}
+		if v, ok := rec["serviceAvailable"].(bool); ok {
+			res.ServiceAvailable, res.HasAvailable = v, true
+		}
+		if n, ok := qoderNum(rec["waitTime"]); ok {
+			res.WaitTime = int(n)
+		}
+		if n, ok := qoderNum(rec["retryAfterSeconds"]); ok {
+			res.RetryAfter = int(n)
+		}
+		if s, ok := rec["queueType"].(string); ok {
+			res.QueueType = strings.TrimSpace(s)
+		}
+		if res.HasIsQueued || res.HasAvailable {
+			return res, true
+		}
+	}
+	return qoderQueuePollResult{}, false
+}
+
+// qoderQueueRecords 展开响应体里的候选记录（数组/对象/嵌套都兼容）
+func qoderQueueRecords(raw any) []map[string]any {
+	out := make([]map[string]any, 0, 4)
+	var walk func(v any, depth int)
+	walk = func(v any, depth int) {
+		if depth > 4 || v == nil {
+			return
+		}
+		switch x := v.(type) {
+		case []any:
+			for _, item := range x {
+				walk(item, depth+1)
+			}
+		case map[string]any:
+			if _, ok := x["isQueued"]; ok {
+				out = append(out, x)
+				return
+			}
+			if _, ok := x["serviceAvailable"]; ok {
+				out = append(out, x)
+				return
+			}
+			for _, key := range []string{"data", "result", "body", "queue"} {
+				if inner, ok := x[key]; ok {
+					walk(inner, depth+1)
+				}
+			}
+		}
+	}
+	walk(raw, 0)
+	return out
+}
+
+// qoderQueueInterval 本轮轮询前等待的秒数（上游给的 retryAfter/waitTime，夹到区间）
+func qoderQueueInterval(res qoderQueuePollResult) int {
+	sec := res.RetryAfter
+	if sec <= 0 {
+		sec = res.WaitTime
+	}
+	if sec <= 0 {
+		sec = qoderQueueDefaultInterval
+	}
+	if sec < qoderQueueMinInterval {
+		sec = qoderQueueMinInterval
+	}
+	if sec > qoderQueueMaxInterval {
+		sec = qoderQueueMaxInterval
+	}
+	return sec
+}
+
+// qoderQueuePollOnce 发一次 queue/status 请求
+func (a *App) qoderQueuePollOnce(c *QoderCredential, requestSetID, modelKey, queueType string) (qoderQueuePollResult, bool) {
+	rawURL := qoderQueueStatusURL(QoderRegion(c), requestSetID, modelKey, queueType)
+	headers, err := QoderCosyHeaders(nil, rawURL, c)
+	if err != nil {
+		return qoderQueuePollResult{}, false
+	}
+	headers = append(headers,
+		HeaderKV{"Accept", "application/json"},
+		HeaderKV{"Accept-Encoding", "identity"},
+		HeaderKV{"User-Agent", "qoder/" + QoderCosyVersion},
+		HeaderKV{"Cosy-Version", QoderCosyVersion},
+		HeaderKV{"Cosy-ClientType", QoderCosyClientType},
+		HeaderKV{"Cosy-MachineOS", QoderMachineOS()},
+	)
+	res := a.probeHTTP("GET", rawURL, headers, nil, 30*time.Second)
+	if res.Err != nil || res.HTTP < 200 || res.HTTP >= 300 {
+		return qoderQueuePollResult{}, false
+	}
+	return qoderQueueParseStatus(res.Body)
+}
+
+// qoderQueueWait 等待排队放行（true = 已放行可重试）
+func (a *App) qoderQueueWait(ctx context.Context, c *QoderCredential, requestSetID, modelKey, queueType string) bool {
+	deadline := time.Now().Add(qoderQueueMaxWaitSeconds * time.Second)
+	interval := 0 // 首轮立即查询，之后按上游给的秒数等待
+	for {
+		if ctx.Err() != nil || time.Now().After(deadline) {
+			return false
+		}
+		if interval > 0 {
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(time.Duration(interval) * time.Second):
+			}
+		}
+		st, ok := a.qoderQueuePollOnce(c, requestSetID, modelKey, queueType)
+		if !ok {
+			continue
+		}
+		if st.HasIsQueued && !st.IsQueued && (!st.HasAvailable || st.ServiceAvailable) {
+			return true
+		}
+		if st.HasIsQueued || st.HasAvailable {
+			interval = qoderQueueInterval(st)
+		}
+	}
+}
+
+// qoderQueueRetry 若本次响应是 Qoder 排队（10605），等待放行后重发请求。
+func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain string,
+	body map[string]any, stream bool, up *UpstreamRequest, res *UpstreamResponse) (*UpstreamResponse, *UpstreamRequest, bool) {
+
+	if res == nil || res.Err != nil || (res.HTTP >= 200 && res.HTTP < 300) {
+		return res, up, false
+	}
+	if !UpstreamQueueSignal(res.Body).Queued {
+		return res, up, false
+	}
+	c := a.QoderResolveCredential(keyPlain, intOf(src, "_key_id"))
+	if c == nil {
+		return res, up, false
+	}
+	meta := QoderExtractQueueMeta(string(res.Body))
+	queueModel := meta.ModelKey
+	if queueModel == "" {
+		queueModel = strings.TrimSpace(strOf(body, "model"))
+	}
+	rid := headerValue(up.Headers, "X-Request-Id")
+	if rid == "" {
+		return res, up, false
+	}
+	if !a.qoderQueueWait(ctx, c, rid, queueModel, meta.QueueType) {
+		return res, up, false
+	}
+	src2 := copyMap(src)
+	src2["_qoder_request_set_id"] = rid
+	up2, err := a.BuildRequest(src2, keyPlain, body, stream)
+	if err != nil {
+		return res, up, false
+	}
+	return a.ForwardOnceCtx(ctx, src2, up2, stream), up2, true
+}
+
+// headerValue 取请求头值（大小写不敏感）
+func headerValue(headers []HeaderKV, name string) string {
+	for _, h := range headers {
+		if strings.EqualFold(h.Name, name) {
+			return h.Value
+		}
+	}
+	return ""
+}

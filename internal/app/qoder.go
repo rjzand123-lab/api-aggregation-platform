@@ -281,10 +281,21 @@ func qoderBusinessBlock(rid, prompt, modelKey string) map[string]any {
 }
 
 // QoderPayload OpenAI chat 请求体 → Qoder agent_chat_generation 载荷
+//
+// reuseRequestSetID 非空时沿用原 request_set_id（排队重试用），request_id 换新。
 func QoderPayload(body map[string]any, modelKey string, region ...string) map[string]any {
+	return qoderPayloadWithSetID(body, modelKey, "", region...)
+}
+
+// qoderPayloadWithSetID 同 QoderPayload，但可沿用指定 request_set_id（排队重试用）。
+func qoderPayloadWithSetID(body map[string]any, modelKey, reuseRequestSetID string, region ...string) map[string]any {
 	messages, _ := body["messages"].([]any)
 	prompt := qoderLastUserText(messages)
 	rid := QoderUUID4()
+	setID := rid
+	if strings.TrimSpace(reuseRequestSetID) != "" {
+		setID = reuseRequestSetID
+	}
 	params := qoderParameters(body)
 	reasoning := false
 	if b, ok := params["enable_thinking"].(bool); ok {
@@ -293,7 +304,7 @@ func QoderPayload(body map[string]any, modelKey string, region ...string) map[st
 	reg := NormalizeQoderRegion(firstOr(region))
 	payload := map[string]any{
 		"request_id":     rid,
-		"request_set_id": rid,
+		"request_set_id": setID,
 		"chat_record_id": rid,
 		// 会话内稳定：客户端会话头/请求体带会话标识时按它派生 UUID 形状，
 		// 否则按 system+首条 user 内容派生，避免每个请求都变成新会话。
@@ -413,7 +424,7 @@ func (a *App) QoderBuildRequest(src map[string]any, c *QoderCredential, body map
 	if model == "" {
 		return nil, fmt.Errorf("缺少模型名")
 	}
-	payload := QoderPayload(body, model, QoderRegion(c))
+	payload := qoderPayloadWithSetID(body, model, strOf(src, "_qoder_request_set_id"), QoderRegion(c))
 	jsonBody, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("qoder: 请求体编码失败（可能含非法 UTF-8）: %w", err)
@@ -441,6 +452,27 @@ func (a *App) QoderBuildRequest(src map[string]any, c *QoderCredential, body map
 	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
 	return &UpstreamRequest{URL: rawURL, Headers: headers, Payload: encoded}, nil
 }
+
+// QoderQueueMeta 排队等待需要的请求身份（request_set_id / model_key / queue_type）
+type QoderQueueMeta struct {
+	RequestSetID string
+	ModelKey     string
+	QueueType    string
+}
+
+// QoderExtractQueueMeta 从排队错误文本里取 queueType（上游三层信封里带）
+func QoderExtractQueueMeta(text string) QoderQueueMeta {
+	low := strings.ToLower(unescapeJSONText(text))
+	meta := QoderQueueMeta{}
+	if m := queueTypeRe.FindStringSubmatch(low); len(m) == 2 {
+		meta.QueueType = m[1]
+	}
+	if m := queueModelKeyRe.FindStringSubmatch(low); len(m) == 2 {
+		meta.ModelKey = m[1]
+	}
+	return meta
+}
+
 
 // ---------------------------------------------------------------- 目录
 
