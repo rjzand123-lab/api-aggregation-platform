@@ -43,7 +43,7 @@ func (a *App) tryOneKey(ctx context.Context, src, sk map[string]any, body map[st
 	}
 
 	// 密钥独占（第 14 条）：该密钥正被另一个请求使用 → 本轮越过它。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if busy, release := a.acquireKeyLease(keyID, bctx.Exclusive, lockedKeyID); busy != nil {
 		return busy, outcomeFailed
 	} else if release != nil {
@@ -102,17 +102,17 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 	// 判成「凭据失效」并锁源 30 分钟——而真实原因只是套餐容量排队，
 	// 30 秒后就能正常调用（request_logs 124499/124500 实测）。
 	if sig := UpstreamQueueSignal(at.Body, []byte(at.Error)); sig.Queued {
-		sec := QueueRetrySeconds(sig)
+		sec := a.QueueRetrySecondsFor(sig)
 		at.RetryAfter = sec
 		a.QueueCooldownMark(src, keyID, sec)
 		return at, outcomeFailed
 	}
 
 	// 限流码：按「分钟级」还是「日级」分流处理（2026-11-23 修复封号风险）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if RateLimitCodes(src)[at.HTTP] {
 		// 限流码里也可能藏着「额度已用尽」（2026-11-28 线上实证）：
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		quotaWord := quotaBodyMatch(QuotaKeywords(src), at.Body)
 		// 反代账号实时积分 > 0：上游说额度没了但账号还有钱，不锁一整天，按普通限流短冷却（2026-12-19）。
 		creditsLeft := quotaWord && a.RelayCreditsStillAvailable(src, sk)
@@ -132,7 +132,7 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 	}
 
 	// 其它「非客户端参数错误」的上游失败（401/403/404/5xx/网络错误）：
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if isUpstreamNonClientError(at.HTTP) && !RateLimitCodes(src)[at.HTTP] {
 		// 401/403/5xx 这类也按可配置时长冷却：默认仍是 60 秒，
 		// 管理员若把该源配成一天，说明他清楚这些 key 短期救不回来。
@@ -160,10 +160,10 @@ func (a *App) onKeySuccess(keyID int, bctx bindCtx) {
 	// （上游可能重置了额度、或该账号换了计费方式）。
 	a.QuotaCooldownClear(keyID)
 	// 会话粘性：把「这次成功的密钥」记到该会话上。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if bctx.Affinity && bctx.Fingerprint != "" {
 		// 2026-11-30 整改：改为写**全局会话绑定**（channel+account 组合）。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		a.CommitSessionRoute(bctx.ClientKeyID, bctx.Fingerprint, bctx.BoundRoute,
 			bctx.SourceID, keyID, bctx.MsgCount, bctx.ClientModel)
 		a.SessionBindSet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, keyID, bctx.MsgCount)

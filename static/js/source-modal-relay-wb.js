@@ -105,6 +105,11 @@ const RelayWb = (() => {
           </select>
         </div>
       </div>
+      <div class="row" style="margin-top:10px;">
+        <div><button type="button" class="btn ghost" id="relay-wb-benefits" style="width:100%;">查看权益活动</button></div>
+        <div><button type="button" class="btn primary" id="relay-wb-claim-gift" style="width:100%;">领取新人礼</button></div>
+      </div>
+      <p class="hint" id="relay-wb-benefits-tip" style="margin:6px 0 0;display:none;"></p>
     </div>`;
 
   const opsHtml = () => mediaHtml() + autoHtml();
@@ -134,6 +139,31 @@ const RelayWb = (() => {
         } catch (e) { App.flash('保存失败：' + e.message, true); }
       });
     }
+    // 权益活动：查看 + 领取（领取会改变账号状态，显式点击才发）
+    const benTip = document.getElementById('relay-wb-benefits-tip');
+    const credOf = () => (ops.currentCred ? ops.currentCred() : '');
+    on('relay-wb-benefits', async () => {
+      const cred = credOf();
+      if (!cred) { App.flash('请先登录或粘贴凭据', true); return; }
+      try {
+        const r = await ops.call('wb_benefits', { credential: cred });
+        const list = Array.isArray(r.benefits) ? r.benefits : [];
+        if (benTip) {
+          benTip.style.display = 'block';
+          benTip.textContent = list.length
+            ? list.map(b => (b.kind === 'gift' ? '新人礼' : '补偿权益') + '：' + (b.claimed ? '已领取' : (b.active ? '可领取' : '未生效')) + (b.credit_num ? '（' + b.credit_num + ' 积分）' : '')).join('；')
+            : '该账号没有权益活动';
+        }
+      } catch (e) { App.flash('查询权益失败：' + e.message, true); }
+    });
+    on('relay-wb-claim-gift', async () => {
+      const cred = credOf();
+      if (!cred) { App.flash('请先登录或粘贴凭据', true); return; }
+      try {
+        const r = await ops.call('wb_benefit_claim', { credential: cred, kind: 'gift' });
+        App.flash(r.message || '已处理', r.state === 'unsupported' || r.state === 'inactive');
+      } catch (e) { App.flash('领取失败：' + e.message, true); }
+    });
   }
 
   return { topHtml, opsHtml, bind };

@@ -26,7 +26,10 @@ const SourceModalRelayEntryFrag2 = (() => {
                放在「账号凭据」标题下：它控制的正是下方每个账号行里的额度包明细。 -->
           ${typeof SourceModalCreditPkg !== 'undefined' ? SourceModalCreditPkg.html(src) : ''}
           <div id="skey-list">${rowHtml}</div>
-          <button type="button" class="btn ghost sm" id="skey-add">＋ 添加账号</button>`)}
+          <button type="button" class="btn ghost sm" id="skey-add">＋ 添加账号</button>
+          <button type="button" class="btn ghost sm" id="relay-account-export">导出账号</button>
+          <button type="button" class="btn ghost sm" id="relay-account-import">导入账号</button>
+          <input type="file" id="relay-account-file" accept=".json,application/json" style="display:none;">`)}
 
           ${sec(4, '支持模型', '勾选 = 启用该模型', `
           <div class="mtool">

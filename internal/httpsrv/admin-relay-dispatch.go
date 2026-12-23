@@ -37,6 +37,8 @@ func (s *Server) relayAccountDispatch(w http.ResponseWriter, r *http.Request, ro
 		s.adminRelayCreditsSettings(w, r, body)
 	case "relay_wb_thinking":
 		s.adminRelayWbThinking(w, r, body)
+	case "relay_qoder_settings":
+		s.adminRelayQoderSettings(w, r, body)
 	case "relay_device_get":
 		s.adminRelayDeviceGet(w, r, body, ownerUID)
 	case "relay_device_reset":
@@ -45,6 +47,8 @@ func (s *Server) relayAccountDispatch(w http.ResponseWriter, r *http.Request, ro
 		s.adminRelayDeviceClear(w, r, body, ownerUID)
 	case "relay_credits_refresh":
 		s.adminRelayCreditsRefresh(w, r, body, ownerUID)
+	case "relay_account_export", "relay_account_import":
+		s.adminRelayTransfer(w, r, body, ownerUID, route)
 	}
 }
 
@@ -70,6 +74,10 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 		s.adminRelayWbCredits(w, r, uid)
 	case "wb_checkin":
 		s.adminRelayWbCheckin(w, r, uid)
+	case "wb_benefits":
+		s.adminRelayWbBenefits(w, r, uid)
+	case "wb_benefit_claim":
+		s.adminRelayWbBenefitClaim(w, r, uid)
 	case "wb_draw_image":
 		s.adminRelayWbDrawImage(w, r, uid)
 	case "wb_video_submit":
@@ -113,6 +121,8 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 	// PAT 换取不读库内凭据，无越权面；其余三条内部按 ownerUID 校验归属。
 	case "qoder_pat_login":
 		s.adminRelayProvidersQoderPatLogin(w, r)
+	case "qoder_oauth_begin", "qoder_oauth_poll":
+		s.adminRelayQoderOAuth(w, r, route)
 	case "qoder_probe":
 		s.adminRelayProvidersQoderProbe(w, r, uid)
 	case "qoder_credits":

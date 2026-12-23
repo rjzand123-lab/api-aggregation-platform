@@ -403,7 +403,8 @@ func qoderWireTools(tools []any) []any {
 //
 // URL 用源 base_url（缺省走官方 chat 路径）。payload 是 Encode=1 编码后的裸字节，
 // 签名覆盖的也是这份编码结果。
-func QoderBuildRequest(src map[string]any, c *QoderCredential, body map[string]any) (*UpstreamRequest, error) {
+func (a *App) QoderBuildRequest(src map[string]any, c *QoderCredential, body map[string]any) (*UpstreamRequest, error) {
+	body = a.qoderPrepareBody(body)
 	rawURL := strings.TrimSpace(strOf(src, "base_url"))
 	if rawURL == "" {
 		rawURL = qoderGatewayBase(QoderRegion(c)) + QoderChatPath

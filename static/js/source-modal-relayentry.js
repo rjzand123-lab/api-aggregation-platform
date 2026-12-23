@@ -94,6 +94,9 @@ ${SourceModalRelayEntryFrag1.html({ src, isEdit, sec })}${SourceModalRelayEntryF
     // 账号行增删与子模块挂载（见 source-modal-relayentry-accounts.js）
     // models 一并传入：账号行的「测试」按钮要从中挑一个已勾选的模型
     guard('账号行', () => SourceModalRelayEntryAccounts.bind({ src, apiBase, models }));
+    guard('账号导入导出', () => {
+      if (typeof SourceModalRelayAccountIO !== 'undefined') SourceModalRelayAccountIO.bind({ src, apiBase });
+    });
 
     // ---- 模型区（无状态渲染模块复用）----
     const modelPanel = (typeof SourceModels !== 'undefined')

@@ -31,7 +31,11 @@ const RelayQoder = (() => {
       placeholder="粘贴网页端生成的 pt- 开头 PAT">
     <div class="row" style="margin-top:10px;">
       <div><button type="button" class="btn primary" id="relay-pat-login" style="width:100%;">② 用 PAT 换取凭据</button></div>
-    </div>`;
+    </div>
+    <div class="row" style="margin-top:6px;">
+      <div><button type="button" class="btn ghost" id="relay-qoder-oauth" style="width:100%;">③ 通过 Qoder 登录（浏览器授权）</button></div>
+    </div>
+    <p class="hint" id="relay-qoder-oauth-tip" style="display:none;"></p>`;
 
   /** 操作区：拉模型目录 + 额度 / 每日签到（对齐 dsh 插件 qoder 面板的能力） */
   const opsHtml = () => `
@@ -42,7 +46,24 @@ const RelayQoder = (() => {
       <div><button type="button" class="btn ghost" id="relay-qoder-credits" style="width:100%;">查询额度</button></div>
       <div><button type="button" class="btn ghost" id="relay-qoder-checkin" style="width:100%;">领取今日奖励</button></div>
     </div>
-    <p class="hint" id="relay-qoder-tip" style="display:none;"></p>` + mediaHtml();
+    <p class="hint" id="relay-qoder-tip" style="display:none;"></p>` + mediaHtml() + advancedHtml();
+
+  /** 高级设置（仅管理端全局项；用户端不渲染） */
+  const advancedHtml = () => (typeof window !== 'undefined' && window.__relayUserSide) ? '' : `
+    <div class="row" style="margin-top:10px;">
+      <div>
+        <label>历史思考回放</label>
+        <select id="relay-qoder-thinking">
+          <option value="1" selected>保留（默认，模型可见以前的思考）</option>
+          <option value="0">剥离（省 token）</option>
+        </select>
+      </div>
+      <div>
+        <label>排队等待上限（秒）</label>
+        <input type="number" id="relay-qoder-queue" min="30" max="3600" step="10" value="600">
+      </div>
+    </div>
+    <p class="hint" id="relay-qoder-adv-tip" style="margin:6px 0 0;display:none;"></p>`;
 
   /** 付费能力按钮（显式点击才扣额度） */
   const mediaHtml = () => `
@@ -106,6 +127,59 @@ const RelayQoder = (() => {
         showTip('获取失败：' + e.message);
       } finally {
         btn.disabled = false; btn.textContent = '获取模型列表';
+      }
+    });
+
+    // 网页授权：打开 qoder 官网选账号，轮询 deviceToken/poll 拿凭据
+    // 高级设置（仅管理端）：历史思考回放 + 排队等待上限
+    const advSel = document.getElementById('relay-qoder-thinking');
+    const advQueue = document.getElementById('relay-qoder-queue');
+    if (advSel && typeof Api !== 'undefined' && !(typeof window !== 'undefined' && window.__relayUserSide)) {
+      Api.call('/api/admin?route=relay_qoder_settings', { method: 'POST', body: {}, csrf: true })
+        .then(r => { advSel.value = r.preserve_thinking ? '1' : '0'; if (advQueue) advQueue.value = r.queue_max_wait || 600; })
+        .catch(() => {});
+      const save = async () => {
+        try {
+          await Api.call('/api/admin?route=relay_qoder_settings', { method: 'POST', body: { preserve_thinking: advSel.value === '1', queue_max_wait: Number(advQueue?.value || 600) }, csrf: true });
+          App.flash('已保存 Qoder 高级设置');
+        } catch (e) { App.flash('保存失败：' + e.message, true); }
+      };
+      advSel.addEventListener('change', save);
+      advQueue?.addEventListener('change', save);
+    }
+    document.getElementById('relay-qoder-oauth')?.addEventListener('click', async () => {
+      const btn = document.getElementById('relay-qoder-oauth');
+      const tip = document.getElementById('relay-qoder-oauth-tip');
+      const region = document.getElementById('relay-qoder-region')?.value || 'china';
+      btn.disabled = true; btn.textContent = '发起授权…';
+      try {
+        const begin = await call('qoder_oauth_begin', { region });
+        if (begin.url) window.open(begin.url, '_blank', 'noopener');
+        if (tip) { tip.style.display = 'block'; tip.textContent = '已打开 Qoder 授权页，请在浏览器中完成登录授权…'; }
+        const deadline = Date.now() + 9 * 60 * 1000;
+        let done = false;
+        while (Date.now() < deadline) {
+          await new Promise(r => setTimeout(r, 2000));
+          try {
+            const p = await call('qoder_oauth_poll', { state: begin.state });
+            if (p.pending) continue;
+            if (p.credential) {
+              setCredential(p.credential, '网页授权成功，保存后自动续期');
+              if (tip) { tip.textContent = '授权成功，已填入凭据'; }
+              App.flash('Qoder 网页授权成功');
+              done = true;
+              break;
+            }
+          } catch (e) {
+            if (tip) tip.textContent = '轮询失败：' + e.message;
+            break;
+          }
+        }
+        if (!done && tip) tip.textContent = '尚未完成授权（可再点一次重新发起）';
+      } catch (e) {
+        if (tip) { tip.style.display = 'block'; tip.textContent = '发起授权失败：' + e.message; }
+      } finally {
+        btn.disabled = false; btn.textContent = '③ 通过 Qoder 登录（浏览器授权）';
       }
     });
 
