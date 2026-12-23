@@ -68,6 +68,7 @@ type QoderCredential struct {
 	MachineID    string
 	ExpiresAtMs  int64
 	PAT          string
+	Region       string // china（默认）/ global
 }
 
 // qoderValidatePAT PAT 形状校验：pt- 前缀，仅字母数字下划线与连字符
@@ -127,6 +128,7 @@ func QoderParseCredential(plain string) *QoderCredential {
 		MachineID:    strings.TrimSpace(strOf(j, "machineId")),
 		ExpiresAtMs:  int64(firstInt(j, "expiresAtMs")),
 		PAT:          strings.TrimSpace(strOf(j, "pat")),
+		Region:       NormalizeQoderRegion(strOf(j, "region")),
 	}
 }
 
@@ -141,6 +143,9 @@ func QoderSerializeCredential(c *QoderCredential) string {
 	}
 	if c.PAT != "" {
 		out["pat"] = c.PAT
+	}
+	if c.Region != "" {
+		out["region"] = c.Region
 	}
 	b, err := json.Marshal(out)
 	if err != nil {

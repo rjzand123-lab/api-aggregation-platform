@@ -9,12 +9,9 @@ import (
 	"time"
 )
 
-// qoderCenterBase Qoder 中心网关（搜索/图片上传走它）。
-func qoderCenterBase() string { return "https://gateway.qoder.com.cn" }
-
 // qoderProURL 构造 Qoder pro 服务端点。
-func qoderProURL(path string) string {
-	return qoderCenterBase() + "/algo" + path + "?Encode=1"
+func qoderProURL(region, path string) string {
+	return qoderCenterBaseOf(region) + "/algo" + path + "?Encode=1"
 }
 
 // qoderMediaPost 发一次 Encode=1 编码请求：body 为编码后的字节，签名覆盖它。
@@ -61,7 +58,7 @@ func (a *App) QoderWebSearch(plain, query string) ([]map[string]any, string) {
 	ri := strings.TrimSpace(c.UID)
 	_ = ri
 	payload := map[string]any{"payload": string(inner), "encodeVersion": "1"}
-	raw, errMsg := a.qoderMediaPost(qoderCenterBase()+"/algo/api/v1/webSearch/oneSearch?Encode=1", c, payload, 60*time.Second, "application/json")
+	raw, errMsg := a.qoderMediaPost(qoderCenterBaseOf(QoderRegion(c))+"/algo/api/v1/webSearch/oneSearch?Encode=1", c, payload, 60*time.Second, "application/json")
 	if errMsg != "" {
 		return nil, errMsg
 	}
@@ -125,7 +122,7 @@ func (a *App) QoderSearchImages(plain, query string) ([]map[string]any, string) 
 	}
 	inner, _ := json.Marshal(map[string]any{"query": query, "count": 5})
 	payload := map[string]any{"payload": string(inner), "encodeVersion": "1", "requestId": QoderUUID4(), "timestamp": Itoa(int(time.Now().Unix()))}
-	raw, errMsg := a.qoderMediaPost(qoderProURL("/api/v2/service/pro/imageSearch"), c, payload, 60*time.Second, "application/json")
+	raw, errMsg := a.qoderMediaPost(qoderProURL(QoderRegion(c), "/api/v2/service/pro/imageSearch"), c, payload, 60*time.Second, "application/json")
 	if errMsg != "" {
 		return nil, errMsg
 	}
@@ -183,7 +180,7 @@ func (a *App) QoderGenerateImage(plain, prompt, size string) (string, string) {
 		}},
 	})
 	payload := map[string]any{"payload": string(inner), "encodeVersion": "1", "sessionId": qoderSessionIDFromSrc(plain), "requestId": QoderUUID4()}
-	raw, errMsg := a.qoderMediaPost(qoderProURL("/api/v2/service/pro/generateImage"), c, payload, 180*time.Second, "application/json")
+	raw, errMsg := a.qoderMediaPost(qoderProURL(QoderRegion(c), "/api/v2/service/pro/generateImage"), c, payload, 180*time.Second, "application/json")
 	if errMsg != "" {
 		return "", errMsg
 	}
@@ -260,7 +257,7 @@ func (a *App) QoderSubmitVideo(plain, prompt, size string, seconds float64) (map
 	}
 	inner, _ := json.Marshal(innerMap)
 	payload := map[string]any{"payload": string(inner), "encodeVersion": "1", "sessionId": qoderSessionIDFromSrc(plain), "requestId": rid}
-	raw, errMsg := a.qoderMediaPost(qoderProURL("/api/v2/service/pro/videos"), c, payload, 120*time.Second, "application/json")
+	raw, errMsg := a.qoderMediaPost(qoderProURL(QoderRegion(c), "/api/v2/service/pro/videos"), c, payload, 120*time.Second, "application/json")
 	if errMsg != "" {
 		return nil, errMsg
 	}
@@ -299,7 +296,7 @@ func (a *App) QoderPollVideo(plain, taskID string) (map[string]any, string) {
 	if taskID == "" {
 		return nil, "缺少 task_id"
 	}
-	rawURL := qoderProURL("/api/v2/service/pro/videos/" + urlPathEscape(taskID))
+	rawURL := qoderProURL(QoderRegion(c), "/api/v2/service/pro/videos/"+urlPathEscape(taskID))
 	rawURL = strings.Replace(rawURL, "?Encode=1", "", 1)
 	headers, err := QoderCosyHeaders(nil, rawURL, c)
 	if err != nil {

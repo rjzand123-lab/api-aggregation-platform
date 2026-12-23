@@ -36,8 +36,9 @@ func (a *App) qoderHTTP(endpoint string, headers []HeaderKV, body string, method
 }
 
 // qoderFetchUID userinfo：普通 Bearer 即可（COSY 签名需要 uid，而这一步就是为了拿 uid）
-func (a *App) qoderFetchUID(token string) string {
-	httpCode, body, err := a.qoderHTTP(QoderOpenAPI+"/api/v1/userinfo", []HeaderKV{
+func (a *App) qoderFetchUID(token string, region ...string) string {
+	reg := NormalizeQoderRegion(firstOr(region))
+	httpCode, body, err := a.qoderHTTP(qoderOpenAPIBase(reg)+"/api/v1/userinfo", []HeaderKV{
 		{"Authorization", "Bearer " + token},
 		{"Accept", "application/json"},
 		{"User-Agent", "qoder/" + QoderCosyVersion},
@@ -63,13 +64,14 @@ type QoderExchangeResult struct {
 }
 
 // QoderExchangePAT PAT → jobToken 交换，并补齐 uid / machineId
-func (a *App) QoderExchangePAT(pat string) QoderExchangeResult {
+func (a *App) QoderExchangePAT(pat string, region ...string) QoderExchangeResult {
 	pat = strings.TrimSpace(pat)
 	if !qoderValidatePAT(pat) {
 		return QoderExchangeResult{Error: "PAT 格式不正确：应为 pt- 开头的令牌"}
 	}
+	reg := NormalizeQoderRegion(firstOr(region))
 	reqBody, _ := json.Marshal(map[string]any{"personal_token": pat})
-	httpCode, body, err := a.qoderHTTP(QoderOpenAPI+"/api/v1/jobToken/exchange", qoderOpenAPIHeaders(), string(reqBody), "POST")
+	httpCode, body, err := a.qoderHTTP(qoderOpenAPIBase(reg)+"/api/v1/jobToken/exchange", qoderOpenAPIHeaders(), string(reqBody), "POST")
 	if err != nil {
 		return QoderExchangeResult{Error: "连不上 Qoder OpenAPI，请检查服务器网络"}
 	}
@@ -87,7 +89,7 @@ func (a *App) QoderExchangePAT(pat string) QoderExchangeResult {
 	if token == "" {
 		return QoderExchangeResult{Error: "PAT 交换没有返回 token（PAT 可能无效）"}
 	}
-	uid := a.qoderFetchUID(token)
+	uid := a.qoderFetchUID(token, reg)
 	if uid == "" {
 		return QoderExchangeResult{Error: "无法读取 Qoder 账号信息（uid），PAT 可能已失效"}
 	}
@@ -98,6 +100,7 @@ func (a *App) QoderExchangePAT(pat string) QoderExchangeResult {
 		MachineID:    QoderUUID4(),
 		ExpiresAtMs:  qoderTokenExpiry(j),
 		PAT:          pat,
+		Region:       reg,
 	}}
 }
 
@@ -108,7 +111,7 @@ func (a *App) qoderRefreshToken(c *QoderCredential) *QoderCredential {
 		return nil
 	}
 	reqBody, _ := json.Marshal(map[string]any{"refresh_token": rt})
-	httpCode, body, err := a.qoderHTTP(QoderOpenAPI+"/api/v1/jobToken/refresh", qoderOpenAPIHeaders(), string(reqBody), "POST")
+	httpCode, body, err := a.qoderHTTP(qoderOpenAPIBase(QoderRegion(c))+"/api/v1/jobToken/refresh", qoderOpenAPIHeaders(), string(reqBody), "POST")
 	if err != nil || httpCode < 200 || httpCode >= 300 {
 		return nil
 	}
@@ -131,6 +134,7 @@ func (a *App) qoderRefreshToken(c *QoderCredential) *QoderCredential {
 		MachineID:    c.MachineID,
 		ExpiresAtMs:  qoderTokenExpiry(j),
 		PAT:          c.PAT,
+		Region:       c.Region,
 	}
 }
 
@@ -151,7 +155,7 @@ func (a *App) qoderRefreshAndPersist(c *QoderCredential, sourceKeyID int) *Qoder
 
 	fresh := a.qoderRefreshToken(c)
 	if fresh == nil && c.PAT != "" {
-		if ex := a.QoderExchangePAT(c.PAT); ex.OK {
+		if ex := a.QoderExchangePAT(c.PAT, c.Region); ex.OK {
 			fresh = ex.Credential
 		}
 	}
@@ -277,7 +281,7 @@ func qoderBusinessBlock(rid, prompt, modelKey string) map[string]any {
 }
 
 // QoderPayload OpenAI chat 请求体 → Qoder agent_chat_generation 载荷
-func QoderPayload(body map[string]any, modelKey string) map[string]any {
+func QoderPayload(body map[string]any, modelKey string, region ...string) map[string]any {
 	messages, _ := body["messages"].([]any)
 	prompt := qoderLastUserText(messages)
 	rid := QoderUUID4()
@@ -286,6 +290,7 @@ func QoderPayload(body map[string]any, modelKey string) map[string]any {
 	if b, ok := params["enable_thinking"].(bool); ok {
 		reasoning = b
 	}
+	reg := NormalizeQoderRegion(firstOr(region))
 	payload := map[string]any{
 		"request_id":     rid,
 		"request_set_id": rid,
@@ -301,7 +306,7 @@ func QoderPayload(body map[string]any, modelKey string) map[string]any {
 		"version":          "3",
 		"agent_id":         "agent_common",
 		"task_id":          "common",
-		"session_type":     QoderSessionType,
+		"session_type":     qoderSessionTypeFor(reg),
 		"code_language":    "",
 		"chat_prompt":      "",
 		"image_urls":       nil,
@@ -401,13 +406,13 @@ func qoderWireTools(tools []any) []any {
 func QoderBuildRequest(src map[string]any, c *QoderCredential, body map[string]any) (*UpstreamRequest, error) {
 	rawURL := strings.TrimSpace(strOf(src, "base_url"))
 	if rawURL == "" {
-		rawURL = QoderGateway + QoderChatPath
+		rawURL = qoderGatewayBase(QoderRegion(c)) + QoderChatPath
 	}
 	model := strings.TrimSpace(strOf(body, "model"))
 	if model == "" {
 		return nil, fmt.Errorf("缺少模型名")
 	}
-	payload := QoderPayload(body, model)
+	payload := QoderPayload(body, model, QoderRegion(c))
 	jsonBody, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("qoder: 请求体编码失败（可能含非法 UTF-8）: %w", err)
@@ -589,6 +594,7 @@ func (a *App) QoderProbeModels(src map[string]any, key string, keyID int) IFlowP
 	if c == nil || c.Token == "" || c.UID == "" {
 		return IFlowProbeResult{URL: rawURL, Error: "凭据无法解析（缺少 token 或 uid），请重新登录 Qoder"}
 	}
+	rawURL = qoderGatewayBase(QoderRegion(c)) + QoderModelPath
 	headers, err := QoderCosyHeaders(nil, rawURL, c)
 	if err != nil {
 		return IFlowProbeResult{URL: rawURL, Error: "生成 Qoder 签名失败：" + err.Error()}

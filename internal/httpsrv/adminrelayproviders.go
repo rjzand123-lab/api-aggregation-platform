@@ -74,7 +74,8 @@ func (s *Server) adminRelayProvidersQoderPatLogin(w http.ResponseWriter, r *http
 		apiErr(w, "请填写 Qoder PAT（pt- 开头）", 400)
 		return
 	}
-	res := s.App.QoderExchangePAT(pat)
+	region := app.NormalizeQoderRegion(strOf(body, "region"))
+	res := s.App.QoderExchangePAT(pat, region)
 	if !res.OK {
 		apiErr(w, res.Error, 400)
 		return

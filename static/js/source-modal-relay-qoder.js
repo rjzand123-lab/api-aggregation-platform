@@ -2,17 +2,30 @@
 'use strict';
 
 const RelayQoder = (() => {
-  /** Qoder 官方 PAT 生成页（硬编码常量，不接用户输入）。 */
-  const PAT_URL = 'https://qoder.com.cn/account/integrations';
+  /** Qoder 官方 PAT 生成页（按区域二选一，均为硬编码常量，不接用户输入）。 */
+  const PAT_URLS = {
+    china: 'https://qoder.com.cn/account/integrations',
+    global: 'https://qoder.com/account/integrations',
+  };
+  const patUrl = () => PAT_URLS[(document.getElementById('relay-qoder-region')?.value || 'china')] || PAT_URLS.china;
 
   /** 顶部：两步引导——① 跳转生成页 ② 粘贴 PAT 换凭据 */
   const topHtml = () => `
     <p class="hint">第 1 步：到 Qoder 网页端生成 PAT（通常以 <b>pt-</b> 开头），复制回下面输入框。</p>
     <div class="row" style="margin-top:6px;">
-      <div><a class="btn ghost" href="${PAT_URL}" target="_blank" rel="noopener noreferrer"
+      <div>
+        <label>账号区域</label>
+        <select id="relay-qoder-region">
+          <option value="china" selected>国内版（qoder.com.cn）</option>
+          <option value="global">国际版（qoder.com / qoder.sh）</option>
+        </select>
+      </div>
+    </div>
+    <div class="row" style="margin-top:6px;">
+      <div><a class="btn ghost" id="relay-qoder-pat-link" href="${PAT_URLS.china}" target="_blank" rel="noopener noreferrer"
         style="width:100%;display:block;text-align:center;text-decoration:none;">① 打开 Qoder PAT 生成页 ↗</a></div>
     </div>
-    <p class="hint mono" style="word-break:break-all;">${PAT_URL}</p>
+    <p class="hint mono" id="relay-qoder-pat-url" style="word-break:break-all;">${PAT_URLS.china}</p>
     <label>Qoder PAT</label>
     <input type="password" id="relay-pat" autocomplete="off" spellcheck="false"
       placeholder="粘贴网页端生成的 pt- 开头 PAT">
@@ -48,6 +61,14 @@ const RelayQoder = (() => {
     const tipEl = () => document.getElementById('relay-qoder-tip');
     const showTip = t => { const el = tipEl(); if (el) { el.style.display = 'block'; el.textContent = t; } };
 
+    // 区域切换：同步 PAT 生成页链接与展示文本
+    document.getElementById('relay-qoder-region')?.addEventListener('change', () => {
+      const link = document.getElementById('relay-qoder-pat-link');
+      const text = document.getElementById('relay-qoder-pat-url');
+      if (link) link.setAttribute('href', patUrl());
+      if (text) text.textContent = patUrl();
+    });
+
     document.getElementById('relay-pat-login')?.addEventListener('click', async () => {
       const inp = document.getElementById('relay-pat');
       const btn = document.getElementById('relay-pat-login');
@@ -56,7 +77,8 @@ const RelayQoder = (() => {
       btn.disabled = true; btn.textContent = '换取中…';
       showTip('正在用 PAT 换取凭据…');
       try {
-        const r = await call('qoder_pat_login', { pat });
+        const region = document.getElementById('relay-qoder-region')?.value || 'china';
+        const r = await call('qoder_pat_login', { pat, region });
         // 只把凭据写进凭据框（会同步主表单密钥框），不在界面回显 token
         setCredential(r.credential, '凭据已生成，保存后自动续期');
         if (inp) inp.value = '';

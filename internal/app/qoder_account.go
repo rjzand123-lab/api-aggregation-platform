@@ -44,6 +44,15 @@ func (a *App) qoderAccountGET(path, token string, accountKey ...string) (int, st
 	return res.HTTP, string(res.Body), nil
 }
 
+// qoderAccountGETFor 带区域的账号侧 GET（海外账号走 openapi.qoder.sh）
+func (a *App) qoderAccountGETFor(region, path, token string, accountKey ...string) (int, string, error) {
+	res := a.probeHTTPForAccount("GET", qoderOpenAPIBase(region)+path, qoderAccountHeaders(token), nil, qoderAccountTimeout, firstOr(accountKey))
+	if res.Err != nil {
+		return 0, "", res.Err
+	}
+	return res.HTTP, string(res.Body), nil
+}
+
 // qoderCreditsShape 额度归一结果
 //
 // 与插件 shapeQuota 同口径：percentage 统一成 0..1；total==0 视为不限量。
@@ -172,7 +181,7 @@ func (a *App) QoderFetchCredits(plain string, keyID int) RelayCreditsResult {
 	accKey := RelayAccountKey("qoder", plain)
 	var errs []string
 
-	httpCode, body, err := a.qoderAccountGET(QoderPathAccountUsage, c.Token, accKey)
+	httpCode, body, err := a.qoderAccountGETFor(QoderRegion(c), QoderPathAccountUsage, c.Token, accKey)
 	if err != nil {
 		errs = append(errs, "额度接口连不上："+err.Error())
 	} else if httpCode >= 200 && httpCode < 300 {
@@ -196,7 +205,7 @@ func (a *App) QoderFetchCredits(plain string, keyID int) RelayCreditsResult {
 
 	// 回落：COSY 签名的备用额度接口
 	if strings.TrimSpace(c.UID) != "" {
-		rawURL := QoderOpenAPI + QoderPathQuotaLegacy
+		rawURL := qoderOpenAPIBase(QoderRegion(c)) + QoderPathQuotaLegacy
 		headers, herr := QoderCosyHeaders(nil, rawURL, c)
 		if herr == nil {
 			res := a.probeHTTPForAccount("GET", rawURL, append(headers,
@@ -282,7 +291,7 @@ func (a *App) QoderFetchCampaign(c *QoderCredential, accountKey ...string) (Qode
 	if c == nil || strings.TrimSpace(c.Token) == "" {
 		return QoderCampaignState{}, "Qoder 凭据无法解析（缺少 token）"
 	}
-	httpCode, body, err := a.qoderAccountGET(QoderPathCampaigns, c.Token, firstOr(accountKey))
+	httpCode, body, err := a.qoderAccountGETFor(QoderRegion(c), QoderPathCampaigns, c.Token, firstOr(accountKey))
 	if err != nil {
 		return QoderCampaignState{}, "签到活动接口连不上：" + err.Error()
 	}
@@ -379,7 +388,7 @@ func (a *App) QoderClaimCampaign(plain string, keyID int) RelayCheckinResult {
 	}
 
 	path := QoderPathCampaigns + "/" + urlPathEscape(st.Campaign.ID) + "/claim"
-	res := a.probeHTTPForAccount("POST", QoderOpenAPI+path, append(qoderAccountHeaders(c.Token),
+	res := a.probeHTTPForAccount("POST", qoderOpenAPIBase(QoderRegion(c))+path, append(qoderAccountHeaders(c.Token),
 		HeaderKV{"Content-Type", "application/json"}), []byte("{}"), qoderAccountTimeout, accKey)
 	if res.Err != nil {
 		return RelayCheckinResult{State: "failed", Message: "领取请求连不上：" + res.Err.Error()}
