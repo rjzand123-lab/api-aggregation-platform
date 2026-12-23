@@ -22,7 +22,12 @@ const (
 	qoderQueueDefaultInterval = 10
 	qoderQueueMaxInterval     = 30
 	qoderQueueMinInterval     = 1
-	qoderQueueMaxWaitSeconds  = 3600
+	// qoderQueueMaxRecoveries 单次请求最多经历几轮「排队放行→重发」
+	// （对齐官方插件 ModelQueue.recoveries 上限 10）。
+	qoderQueueMaxRecoveries = 10
+	// qoderQueuePollMaxFailures 连续多少次 queue/status 轮询失败后放弃
+	// （对齐官方插件：3 次连续失败即抛 QODER_QUEUE_FAILED）。
+	qoderQueuePollMaxFailures = 3
 )
 
 var (
@@ -161,24 +166,41 @@ func (a *App) qoderQueuePollOnce(c *QoderCredential, requestSetID, modelKey, que
 
 // qoderQueueWait 等待排队放行（true = 已放行可重试）
 func (a *App) qoderQueueWait(ctx context.Context, c *QoderCredential, requestSetID, modelKey, queueType string) bool {
-	deadline := time.Now().Add(qoderQueueMaxWaitSeconds * time.Second)
+	deadline := time.Now().Add(time.Duration(a.queueMaxWaitFor()) * time.Second)
+	return a.qoderQueueWaitUntil(ctx, c, requestSetID, modelKey, queueType, deadline)
+}
+
+// qoderQueueWaitUntil 同 qoderQueueWait，但由调用方给总等待截止时间
+// （重试循环多轮共用同一份 queue_max_wait 预算）。
+func (a *App) qoderQueueWaitUntil(ctx context.Context, c *QoderCredential, requestSetID, modelKey, queueType string, deadline time.Time) bool {
 	interval := 0 // 首轮立即查询，之后按上游给的秒数等待
+	failures := 0
 	for {
 		if ctx.Err() != nil || time.Now().After(deadline) {
 			return false
 		}
 		if interval > 0 {
-			select {
-			case <-ctx.Done():
+			if !qoderQueueSleep(ctx, interval, deadline) {
 				return false
-			case <-time.After(time.Duration(interval) * time.Second):
 			}
 		}
 		st, ok := a.qoderQueuePollOnce(c, requestSetID, modelKey, queueType)
 		if !ok {
+			// 轮询失败不能零间隔忙等：连续 3 次失败放弃，否则按默认间隔退避。
+			failures++
+			if failures >= qoderQueuePollMaxFailures {
+				return false
+			}
+			interval = qoderQueueDefaultInterval
 			continue
 		}
+		failures = 0
 		if st.HasIsQueued && !st.IsQueued && (!st.HasAvailable || st.ServiceAvailable) {
+			// 官方插件在「已放行」状态下仍会按 retryAfterSeconds 再等一次
+			// （线上实测 ready 响应带 retryAfterSeconds:2），不等就重发会再次 10605。
+			if st.RetryAfter > 0 && !qoderQueueSleep(ctx, qoderQueueInterval(st), deadline) {
+				return false
+			}
 			return true
 		}
 		if st.HasIsQueued || st.HasAvailable {
@@ -187,7 +209,29 @@ func (a *App) qoderQueueWait(ctx context.Context, c *QoderCredential, requestSet
 	}
 }
 
+// qoderQueueSleep 睡 sec 秒（夹到距 deadline 的剩余时间）；ctx 取消或超时返回 false
+func qoderQueueSleep(ctx context.Context, sec int, deadline time.Time) bool {
+	wait := time.Duration(sec) * time.Second
+	if remain := time.Until(deadline); remain <= 0 {
+		return false
+	} else if wait > remain {
+		wait = remain
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
 // qoderQueueRetry 若本次响应是 Qoder 排队（10605），等待放行后重发请求。
+//
+// 对齐官方插件：等待放行后用同一 request_set_id、新 request_id 重发；
+// 若再次 10605 继续下一轮恢复（上限 qoderQueueMaxRecoveries 轮、总等待受
+// queue_max_wait 约束），不是一次失败就把 429 与账号冷却甩给后续请求。
 func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain string,
 	body map[string]any, stream bool, up *UpstreamRequest, res *UpstreamResponse) (*UpstreamResponse, *UpstreamRequest, bool) {
 
@@ -201,25 +245,37 @@ func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain 
 	if c == nil {
 		return res, up, false
 	}
-	meta := QoderExtractQueueMeta(string(res.Body))
-	queueModel := meta.ModelKey
-	if queueModel == "" {
-		queueModel = strings.TrimSpace(strOf(body, "model"))
-	}
 	rid := headerValue(up.Headers, "X-Request-Id")
 	if rid == "" {
 		return res, up, false
 	}
-	if !a.qoderQueueWait(ctx, c, rid, queueModel, meta.QueueType) {
-		return res, up, false
+	deadline := time.Now().Add(time.Duration(a.queueMaxWaitFor()) * time.Second)
+	curRes, curUp := res, up
+	retried := false
+	for i := 0; i < qoderQueueMaxRecoveries; i++ {
+		meta := QoderExtractQueueMeta(string(curRes.Body))
+		queueModel := meta.ModelKey
+		if queueModel == "" {
+			queueModel = strings.TrimSpace(strOf(body, "model"))
+		}
+		if !a.qoderQueueWaitUntil(ctx, c, rid, queueModel, meta.QueueType, deadline) {
+			return curRes, curUp, retried
+		}
+		src2 := copyMap(src)
+		src2["_qoder_request_set_id"] = rid
+		up2, err := a.BuildRequest(src2, keyPlain, body, stream)
+		if err != nil {
+			return curRes, curUp, retried
+		}
+		r2 := a.ForwardOnceCtx(ctx, src2, up2, stream)
+		curRes, curUp = r2, up2
+		retried = true
+		if r2.Err != nil || (r2.HTTP >= 200 && r2.HTTP < 300) ||
+			!UpstreamQueueSignal(r2.Body).Queued {
+			return r2, up2, true
+		}
 	}
-	src2 := copyMap(src)
-	src2["_qoder_request_set_id"] = rid
-	up2, err := a.BuildRequest(src2, keyPlain, body, stream)
-	if err != nil {
-		return res, up, false
-	}
-	return a.ForwardOnceCtx(ctx, src2, up2, stream), up2, true
+	return curRes, curUp, retried
 }
 
 // headerValue 取请求头值（大小写不敏感）

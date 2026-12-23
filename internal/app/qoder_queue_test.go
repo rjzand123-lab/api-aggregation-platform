@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 const qoderQueueStatusQueued = `{"isQueued":true,"serviceAvailable":false,"waitTime":30,"retryAfterSeconds":30,"modelKey":"dfmodel","queueType":"p2"}`
@@ -101,5 +102,49 @@ func TestQoderQueueWaitRespectsCancel(t *testing.T) {
 	c := &QoderCredential{Token: "tok", UID: "u1", MachineID: "m1"}
 	if a.qoderQueueWait(ctx, c, "rs-1", "dfmodel", "p2") {
 		t.Fatal("已取消的 ctx 不应返回放行")
+	}
+}
+
+// 线上实测 ready 响应也带 retryAfterSeconds:2：放行后必须按它先等再重发，
+// 否则立刻重发会再次撞上 10605。
+func TestQoderQueueWaitHonorsRetryAfterWhenReady(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"isQueued":false,"serviceAvailable":true,"retryAfterSeconds":1}`))
+	}))
+	defer srv.Close()
+	qoderQueueBaseOverride = srv.URL
+	defer func() { qoderQueueBaseOverride = "" }()
+
+	a := &App{}
+	c := &QoderCredential{Token: "tok", UID: "u1", MachineID: "m1"}
+	start := time.Now()
+	if !a.qoderQueueWait(context.Background(), c, "rs-1", "dfmodel", "p2") {
+		t.Fatal("ready 后应放行")
+	}
+	if elapsed := time.Since(start); elapsed < 900*time.Millisecond {
+		t.Fatalf("ready 带 retryAfterSeconds=1 时应至少等 1 秒，实际 %v", elapsed)
+	}
+}
+
+// 轮询失败时不能零间隔忙等：无超时预算内应持续退避，直到 ctx 截止返回 false。
+func TestQoderQueueWaitPollFailureBacksOff(t *testing.T) {
+	polls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		polls++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	qoderQueueBaseOverride = srv.URL
+	defer func() { qoderQueueBaseOverride = "" }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	a := &App{}
+	c := &QoderCredential{Token: "tok", UID: "u1", MachineID: "m1"}
+	if a.qoderQueueWait(ctx, c, "rs-1", "dfmodel", "p2") {
+		t.Fatal("轮询全失败不应放行")
+	}
+	if polls > 3 {
+		t.Fatalf("失败后应退避而非忙等，300ms 内不应轮询 %d 次", polls)
 	}
 }
