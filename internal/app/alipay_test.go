@@ -82,3 +82,18 @@ func TestAlipaySettingsParse(t *testing.T) {
 		t.Fatalf("order mismatch %v", o)
 	}
 }
+
+// TestAlipayBuildRequestUsesSettingsOrder 渠道设置里配了模型的厂商顺序时，
+// 自动补的 provider.order 必须能通过校验，不能报「provider.order 必须是厂商名数组」。
+func TestAlipayBuildRequestUsesSettingsOrder(t *testing.T) {
+	a := &App{}
+	src := map[string]any{"alipay_json": `{"models":{"deepseek-v4.1-flash-1214":["deepseek"]}}`}
+	cred := &AlipayCredential{APIKey: "ak-test"}
+	req, err := a.AlipayBuildRequest(src, cred, map[string]any{"model": "deepseek-v4.1-flash-1214"}, false)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	if !strings.Contains(string(req.Payload), `"provider":{"order":["deepseek"]}`) {
+		t.Fatalf("payload missing provider.order: %s", req.Payload)
+	}
+}

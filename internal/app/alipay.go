@@ -155,6 +155,15 @@ func alipayProviderNameOK(s string) bool {
 	return true
 }
 
+// alipayAnyStrings 把 []string 转成 []any（校验与 JSON 下发都按 []any 处理）。
+func alipayAnyStrings(list []string) []any {
+	out := make([]any, 0, len(list))
+	for _, s := range list {
+		out = append(out, s)
+	}
+	return out
+}
+
 // AlipayBuildRequest 构造支付宝上游请求（OpenAI 兼容 + 厂商字段校验）。
 func (a *App) AlipayBuildRequest(src map[string]any, cred *AlipayCredential, body map[string]any, stream bool) (*UpstreamRequest, error) {
 	if cred == nil || cred.APIKey == "" {
@@ -167,7 +176,9 @@ func (a *App) AlipayBuildRequest(src map[string]any, cred *AlipayCredential, bod
 	if _, has := payload["provider"]; !has {
 		model := strings.TrimSpace(strOf(payload, "model"))
 		if order := AlipayProviderOrderForModel(src, model); len(order) > 0 {
-			pm := map[string]any{"order": order}
+			// 配置里的厂商顺序是 []string，而客户端 JSON 解出来是 []any；
+			// 校验按 []any 断言，这里先转成 []any 再校验并下发。
+			pm := map[string]any{"order": alipayAnyStrings(order)}
 			if msg := alipayNormalizeProvider(map[string]any{"provider": pm}); msg != "" {
 				return nil, fmt.Errorf("支付宝渠道设置错误：%s", msg)
 			}
