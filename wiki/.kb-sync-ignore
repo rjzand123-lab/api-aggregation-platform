@@ -123,4 +123,4 @@ tools/riskcorpus/build_curated.py
 tools/riskcorpus/inventory.py
 tools/riskcorpus/label_units.py
 tools/riskcorpus/segment.py
-wiki/project.db
+wiki/.kb-sync-ignore

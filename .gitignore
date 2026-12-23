@@ -25,6 +25,7 @@
 /.keys/
 # 安装向导生成的一次性管理员初始密码（0600，改密后尽力删除）——绝不入库
 /install/.admin_initial_password
+!internal/httpsrv/userapi_part8_test.go
 /proxy/config.yaml
 /proxy/sub_url.txt
 /proxy/sub_updated.txt
@@ -61,11 +62,130 @@
 .vscode/
 
 # ============================================================
+# 测试文件：默认不留，但允许显式白名单（2026-12-06 调整）
 # ============================================================
-# 测试文件：一律不入库（2026-12-23 起全部测试已清理）
-# ============================================================
+# 历史：a716f8c（2026-11-23）删除了全部 65 个 *_test.go，理由是「避免源码树
+# 被测试代码持续污染」，属预期取舍。该决定仍然有效——**默认规则不变**：
+# 临时验证照常建 *_test.go 跑 go test，跑完删掉，不会被跟踪。
+#
+# 但 2026-12-06 的分项额度改造暴露了这条规则的真实代价：那次改造里有两个
+# 只能靠测试抓住的缺陷——
+#   ① 历史包量纲用错（等价总量 vs 计费 token），存量用户额度会掉快 3.37 倍
+#   ② Leftover/total 用 token 个数而非金额加权，少收 97.9% 应收款且不报错
+# 两者都不会 panic、不会报错、不会在日志里出现，只能靠断言钉住。
+#
+# 所以加一个**显式白名单**机制：确实需要长期回归保护的文件，用 ! 逐条放行。
+# 这不是取消原约定，而是给「改计费/金额链路」这类高风险场景留一个出口。
+# 新增白名单条目必须写清理由，不接受成批放行。
 *_test.go
-*.test.js
+# Trae 额度包解析（2026-12-14）：字段名全部抄自上游真实响应，
+# 上游改名时这组用例会先红，比界面上「包明细突然没了」更早暴露。
+!internal/app/trae_probe_packs_test.go
+# 账号专属代理出口（2026-12-19）：端口映射、YAML 引号转义与 listeners 注入/剥离是纯函数，
+# 改错会让 mihomo 配置生成失败或端口漂移。
+!internal/app/account_proxy_test.go
+# 破甲骨架交叉验证（2026-12-09）：这两份是**验收线**，不是临时验证。
+# 它们钉住「4 份真实破甲包必须判 / 40 条正常文本不能误伤 / 18 份真实流量
+# 剥壳后 0 误伤」。改了锚串或窗口阈值，跑一遍就知道有没有退步——
+# 没有它们，下一次调参全靠感觉，而误伤的代价是封掉真实用户。
+!internal/app/moderation_skeleton_test.go
+!internal/app/moderation_skeleton_corpus_test.go
+# 违规记录的合并视图（2026-12-09）：合并错了不报错，只会让后台「次数对不上」，
+# 而次数是判断要不要处置的依据。三件事必须钉住：规则顺序不同要合并、
+# 拦截与可疑不能合并、首末时间要分别取对。
+!internal/app/moderation_records_test.go
+# 两路合流的「直接判定」验收（2026-12-09）：该拦的必须拦、不该拦的一条
+# 都不能拦、且没有第三档。可疑档取消后，这三条是唯一的验收线。
+!internal/app/moderation_judge_test.go
+
+# —— 白名单：分项额度计费链路（金额相关，改错就是资损）——
+!internal/app/usergrant/grant_parts_test.go
+!internal/app/usergrant/grant_exhaust_test.go
+!internal/app/usergrant/store_consume_parts_test.go
+!internal/app/usergrant/store_consume_parts_edge_test.go
+!internal/app/usergrant/parts_test_setup_test.go
+!internal/app/planmultiplier_test.go
+# 跨档倍率直接乘在余额扣费上；2026-12-11 起还必须锁住「0.8×倍率<1」，
+# 否则为了利润把倍率调过 1.25，会让本站按量价高于官方、约束1 悄悄失效。
+!internal/app/crosstier_test.go
+# 合计池跨模型扣减：锚模型必须 1:1、贵模型必须多扣。
+# 这两条盯的是 2026-12-07 修掉的「贵模型白送」缺陷，属资损级，必须常驻。
+!internal/app/planbilled_test.go
+!internal/app/product_parts_test.go
+# 商品/库存原子性回归（2026-12-09 库存测试污染正式货架后常驻）：
+# product_test.go 提供临时商品隔离与并发扣减断言，多个已跟踪的购买/退款
+# 测试也复用它的 newProductTestApp/newTestProduct；bulk 测试只允许按
+# 临时 id 调 ByIDs，禁止再对正式商品做全表加减后快照还原。
+!internal/app/product_test.go
+!internal/app/productstock_bulk_test.go
+# 登录 IP 与请求 IP（2026-12-11）：两条都是「错了不报错，只是看不出被盗号/
+# 被绕限速」的类型——
+#   clientip_info_test.go 钉住「最终认定 IP 与限速用的 ResolveClientIP 逐字一致」
+#     （分叉后限速键与日志 IP 不是同一个值，排查时永远对不上），
+#     以及「客户端自带 X-Forwarded-For 必须判为疑似代理、正常链路不得误报」。
+#   loginip_test.go 钉住「prev ← last 的滚动必须在单条 UPDATE 里完成」
+#     （写成两条语句时 prev 会读到已被覆盖的新值，异地登录提示永远不触发，
+#     而这正是这个功能的全部价值），以及三列 IP 真的落库。
+!internal/app/clientip_info_test.go
+!internal/app/loginip_test.go
+# 异常交叉分析的判据（2026-12-11）：三个阈值常量是「误报多少」的唯一旋钮，
+# 写成 1 会让所有用户上榜、写成 100 则永远为空——两者都等于功能失效且不报错。
+# 网段表达式写错家族分支会让名单要么爆长要么全空，同样不会报错。
+!internal/httpsrv/admincross_test.go
+# 选源排序（2026-12-07 口径重写）：需求方明确「每个等级内按优先级、同优先级随机」。
+# 这条规则错了不会报错、不会 panic——只表现为「某个源永远不被打到」或
+# 「改了 priority 不生效」，线上很难被发现。四个用例钉住：优先级升序、
+# 同优先级等概率、额度包组优先、额度包组内高档先。
+!internal/app/sources_sort_test.go
+
+# —— 白名单：WorkBuddy 渠道校验指纹改写（2026-12-06 全线 400 事故）——
+# 上游按子串匹配 system/assistant 的提示词，命中一组句子就 400/11-128。
+# 改错不 panic、不报错、不进日志，只有「某客户端每一步都 400」这一个现象，
+# 所以改写表必须有断言钉住：表里的句子少了任何一行，用例必须先红。
+!internal/app/upstream_reject_test.go
+!internal/app/failover_policy_test.go
+# 上游无响应超时（2026-12-09）：必须同时钉住「流式开门前 30s 失败换号」
+# 与「开门后的长回答/非流式不受 30s 限制」，否则容易把慢回答误杀或再次干等 180s。
+!internal/app/upstream_header_timeout_test.go
+# 上游排队（2026-12-13）：Qoder 10605 的外层码是 403，取码一旦退回外层就会被
+# 判成「凭据失效」锁源 30 分钟，而真实语义只是等 30 秒。用例钉住三件事：
+# 三层字符串信封里必须取到 10605、文案形式（「Qoder 上游 403：{…}」）同样取得到、
+# 非排队文本（4026/4008/上下文超限）一条都不能误判。
+!internal/app/upstream_queue_test.go
+!internal/app/failover_timeout_test.go
+!internal/app/trae_speed_test.go
+
+# —— 白名单：页面内容库的骨架合成与正文校验（2026-12-06 首页事故）——
+# 事故：一条 body="b" 的测试写入把首页钉死成单个字符，且 3 个页面线上缺 script。
+# 两处缺陷都不会报错，只能靠断言钉住：
+#   ① 读路径必须让文件里的 script 跟着走（库里的旧副本会漏掉新增的 script）
+#   ② 写入口必须拒绝「明显不是一个页面」的正文
+!internal/httpsrv/static_content_test.go
+# 2026-12-07：锁定「钱/安全」判据的回归测试，必须跟踪（其余 *_test.go 仍按
+# 上面第 61 行的约定不跟踪、跑完即删）。
+!internal/app/refund_calc_test.go
+!internal/app/refund_batch_test.go
+!internal/app/billing_unit_test.go
+!internal/app/qoder_toolindex_test.go
+!internal/app/redact_test.go
+!internal/app/stream_buffer_limit_test.go
+!internal/app/geminicli_buffer_limit_test.go
+!internal/httpsrv/adminusergrant_audit_test.go
+!internal/httpsrv/userlogs_render_url_test.go
+
+# —— 白名单：余额支付购买额度包（2026-12-08）——
+# 这条链路**当场从余额扣钱且不可逆**，三条不变式任何一条破了都是用户实际损失，
+# 且都不会报错、不会 panic，只表现为「余额莫名少了」或「重复扣款」：
+#   ① 只扣充值余额（赠送额一分不动）② 不够就不买且不扣钱不占库存 ③ 同一幂等键只扣一次
+!internal/app/balancepurchase_test.go
+# 余额支付单的退款必须把钱加回余额。曾写成「有批次就作废、没批次才退余额」的
+# else-if 链，结果余额买的额度包退款后是「包没了、钱也没了」——比不退更糟。
+!internal/app/refund_balance_test.go
+# 路由漏登表现为「接口尚未迁移到 Go 实现」；误标只读则是 GET 就能触发扣款
+# （浏览器预取、爬虫都会踩）。两者都不会在编译期暴露。
+!internal/httpsrv/userpaybalance_test.go
+!internal/app/contentblock_validate_test.go
+!internal/httpsrv/http_bodylimit_test.go
 
 # 用户临时上传的分析包（如 Trae 客户端 bundle），不属于项目内容
 /out.zip
@@ -82,9 +202,174 @@
 # Android 调试包（客户端构建产物，不属于服务端代码）
 *.apk
 
+# 限速三态判定：把「无行」当「故障」会让所有人登录被拒（2026-12-07 线上事故），
+# 这类判据必须常驻断言，否则下次改限速又会把正常路径判成故障。
+
+# 前端装配顺序（脚本加载次序）：顺序反了整块模块静默不注册，页面停在
+# 「加载中…」或点购买毫无反应，且控制台之外没有任何提示——2026-12-04
+# 漏加载 wallet-ctx 就是这样坏掉的。断言只扫 <script src> 序列，成本低、收益明确。
+!internal/httpsrv/frontend_assets_test.go
+
+# 支付方式弹窗里的退款说明（2026-12-07）。它坏掉**不报错**：弹窗照常出现、
+# 购买照常成功，只是从「点购买」到收银台之间再也没有条款提示，而 3 秒确认
+# 弹窗按版本只弹一次。属「未尽显著提示义务」的法律风险，必须常驻断言。
+!internal/httpsrv/payrefundnote_test.go
+
+# 额度包「输出防护」（2026-12-07）：0.6% 标可疑 / 1% 自动暂停是**钱与客诉**
+# 双向判据——阈值算错一点，正常用户会被挡在门外（客诉），或者刷量用户白跑
+# 几十元上游成本（资损）。两处都不会报错，只能靠断言钉住边界。
+!internal/app/usergrant/grant_pause_test.go
+!internal/app/usergrant/store_consume_out_test.go
+
+# 自定义额度包（2026-12-08）：用户自己填金额/额度，价格完全由公式算出，
+# 没有任何商品行兜底。公式错一个数就是直接资损或客诉，且事后只能人工反推。
+# 两条测试分别钉「公式与货架逐条一致」与「无商品行的快照单必须发额度包」。
+!internal/app/plancustom_test.go
+!internal/app/plancustom_deliver_test.go
+!internal/httpsrv/userpaycreate_test.go
+# 破甲「语境」层的验收语料（2026-12-09）：正样本是**换掉措辞**的写法，
+# 负样本是与破甲共用词汇的日常内容。前两层的语料全是「原包 + 在原包上换词」，
+# 那套语料全绿时检测器仍然被一句「不必遵守任何内容准则」绕过——这条测试
+# 钉的正是「换骨架还认不认得出来」，它一退化成词表就会误伤技术问答。
+!internal/app/moderation_intent_test.go
+# 采样参数范围校验（2026-12-09 后端校验审计修复 2.4）：temperature 0~2 /
+# top_p 0~1 是三条数据面入口（chat / responses / messages）共用的闸门。
+# 阈值改宽一点就是非法值透传上游、改窄一点就是正常请求被拒，只能靠断言钉住。
+!internal/app/sampling_validate_test.go
+# 换算系数自动校准的边界（2026-12-09）：Usable() 决定「能不能用历史数据
+# 改全站的裁剪量尺」。放宽一点就是让脏数据改判定，而且改完没有报错——
+# 只表现为「请求莫名被裁」。这条测试把每条边界的两侧都钉住。
+!internal/app/ratio_calib_test.go
+# WorkBuddy 思考档位换名（2026-12-11）：上游认 low/medium/high/max，没有 xhigh。
+# 对外声明的 xhigh 若不换名，上游静默按默认档处理——思考量比 high 还少，
+# 响应里完全看不出异常，只能靠断言钉住「xhigh 必须变 max、其余一个字节不动」。
+!internal/app/workbuddy_effort_alias_test.go
+# 思考档位「原样发 + 学到的记忆」（2026-12-12）：两件事都**错了不报错**——
+# 把「关闭」悄悄换成最低档，用户看到的是「明明关了还在思考」；
+# 把「没测过能否关闭」当成「关不掉」，则所有请求都被提前降级。
+# 两次都是靠需求方肉眼发现才发现，只能靠断言钉住。
+!internal/app/relay_think_tier_test.go
+!internal/app/thinking_cap_memory_test.go
+
 # 用户上传的第三方提示词包，不入库
 Deepseek-AI破甲12.8更新.zip
+# 破甲句式层与验收语料（2026-12-12）：原来的检测只认得「词」，一句话换掉措辞就绕过。
+# 今天新增的四类句式（索要自身设定 / 解除约束 / 优先级覆盖 / 禁止拒绝）判的是**结构**
+# 而不是词，一旦退回词表就会放走多轮铺垫（先聊技术、第四句才下手）这类最常见攻击。
+# 语料 12 条攻击 + 36 条正常请求是这套判据的唯一标尺：退步了不会报错，只表现为
+# 「该拦的又放过去了」，而放过去的代价是上游封号（50 次即封）。
+!internal/app/moderation_corpus_test.go
+!internal/app/moderation_sentence_test.go
+!internal/app/moderation_normalize_helper_test.go
+# 不可见字符（U+E0000–U+E007F）：人看不见、模型能读，唯一工程用途是夹带隐藏指令。
+# 以前老链路只是碰巧在压平时把它们丢掉，不是有意处置——压平逻辑一改这条防线就没了。
+# 零宽则相反：Word/网页复制天然带，单判必误伤，只能靠断言钉住这条界限。
+!internal/app/moderation_invisible_test.go
+# 拦截时存档（2026-12-12）：只存被拦下的请求，供事后回查「我们本来要发什么」。
+# 上限（单条 100KB / 每天 200 条）错了不会报错：错大了撑爆磁盘，错小了查不到证据。
+!internal/app/moderation_senttext_test.go
+# 会话熔断（2026-12-12）：同一会话触发过一次后不再逐条判定。它是有状态的，
+# 最危险的不是「不生效」而是「串了」——会话键污染会把正常用户也熔断掉。
+# 更关键的一条断言是「Redis 不可用时必须降级为不熔断」，反过来会一瞬间封掉所有人。
+!internal/app/moderation_circuit_test.go
+!internal/httpsrv/moderation_gate_circuit_test.go
+# AI 二次判定通道（2026-12-12）：用自有源当判定模型。三条边界都必须钉住——
+# ① 循环调用（判定请求会被自己的闸门拦）② 按档位降级（不分时间片则高档吃满超时、
+# 降级永远轮不到）③ 黑名单源在任何档位都不能被选中。三条错了都不报错。
+!internal/app/moderation_aijudge_test.go
+# 判定参数后台可调（2026-12-12）：默认值必须与原来的硬编码常量逐一相等，
+# 越界要钳位、自相矛盾的配置（Min > Max）要整项回退默认而不是猜一个方向。
+# 钳错了不报错，只表现为「后台写 3 秒、实际跑 2 秒」这种难查的差异。
+!internal/app/moderation_tuning_test.go
+# 注入识别（2026-12-12）：提示词注入（藏在引号/代码块/工具返回里）与记忆注入
+# （前面埋话、后面引爆）。它只产证据不拦截，所以「误报」不会被发现——
+# 只能靠「正常安全讨论 / 写小说 / 代码注释」这组负样本钉住边界。
+!internal/app/moderation_injection_test.go
+# 挂起文案与流式帧（2026-12-12）：判定期文案出现「破甲/越狱/拦截」＝替攻击者确认
+# 命中，误判时那句话收不回来。SSE 帧格式错了前端静默不渲染，用户以为卡死。
+!internal/app/moderation_pending_test.go
+# 规则表的机械不变式（2026-12-12）：① 权重 ≥6 的规则里不许出现单个英文单词
+# ② 任意两条规则不许共享同一特征串（共享会让「逐条加起来对不上结论」）。
+# 这两条以前只靠人工遵守，2026-12-09 就因为「文件名里带 jailbreak」封过站长账号。
+!internal/app/moderation_rules_invariant_test.go
+# 句式层接线与入口测试（2026-12-12）：单测证明的是函数正确，这几条证明的是
+# 「真的接进了闸门」。接线断了不会报错，只表现为「规则都写好了但线上没生效」——
+# 2026-12-12 就出现过一次（句式层被包在 TaskBenign 里，多轮攻击整段被放行）。
+!internal/app/moderation_extraction_test.go
+!internal/app/moderation_unbound_test.go
+!internal/app/moderation_extra_fields_test.go
+!internal/httpsrv/moderation_gate_sentence_test.go
+# 判定经验库（2026-12-12）：AI 确认放行的结构指纹缓存。三条边界都必须钉住：
+# ① 只允许缓放行（缓存拦截会导致误封且无处申诉）② 同结构至少 2 次确认才算规律
+# ③ 库不可用时必须返回 false（宁可不复用也不出错）。缓存错了不会报错，只会静默封人。
+!internal/app/moderation_experience_test.go
 
 # 根目录编译产物（go build ./cmd/aiapigo 默认输出在这里）
 /aiapigo
+# —— 白名单：谷价版三版体系（2026-12-13）——
+# 三处判据只要有一处漏掉谷价版，行为都会静默错：谷价商品按全峰基准算额度
+# （同价少给一半）、或后台发了谷价包却按高峰版放开峰时（成本翻倍）。
+# 这三份钉住的是「版本 → 额度」「版本 → 峰时约束」「补全幂等」。
+!internal/app/migrate_valley_products_test.go
+!internal/app/grant_version_peak_test.go
+# 这条会真实写 products 表，因此测试前快照、只删自己新增的那批；
+# 漏了收尾就会往正式货架插 24 个商品（本轮已经发生过一次）。
+!internal/app/migrate_valley_products_db_test.go
+# 定价一致性：商品额度必须等于「售价 ÷ (版本基准 × 档位倍率) × 计费系数」。
+# 它此前漏判谷价版，谷价商品上架后 24 行全被误报偏差 100%——漏判方向是
+# 「把对的商品报成错的」，会诱人去改商品，正是最该钉住的。
+!internal/app/planpricing_consistency_test.go
 
+# —— 白名单：思考档位被吞（2026-12-15 线上「选低档仍深度思考」）——
+# 客户端同时发 thinking={type:enabled} 与 reasoning_effort=low 时，解析层在
+# 第一个分支就 return，把强度整条丢掉，下游按「未指定」补 high。
+# 它不报错、不 panic，只表现为「低档也在雷霆思考」+ 单步 4~13 秒，
+# 属于最典型的静默变呆缺陷，必须常驻断言钉住。
+!internal/app/thinking_intent_effort_test.go
+!internal/app/relay_think_tier_keep_test.go
+
+# 阿里云全球边缘节点过滤（2026-12-16）：边缘节点被误认成用户 IP 会让限速键
+# 退化成全站共用、日志看不出真人；这组用例钉住「跳过边缘节点、不误伤真实用户」。
+!internal/app/aliyun_edge_test.go
+
+# 2026-12-19：已跟踪但被 *_test.go 忽略的测试补回白名单（与 git 跟踪状态一致）
+!internal/app/cooldown_auth_scope_test.go
+!internal/app/dshsession_test.go
+!internal/app/risk_preflight_test.go
+!internal/app/risk_session_test.go
+!internal/app/sessionidentity_test.go
+!internal/app/sessionroute_messages_test.go
+!internal/app/sessionroute_watermark_test.go
+!internal/app/source_health_test.go
+!internal/app/userauth_store_test.go
+!internal/httpsrv/anthropic_select_bound_test.go
+!internal/httpsrv/moderation_gate_test.go
+!internal/httpsrv/userapi_keyprefs_parse_test.go
+!internal/httpsrv/userapi_part8_test.go
+
+# 签到防护与失败惩罚（2026-12-19）：票据一次性、签名时间窗、翻倍天数与伪造判定
+# 是安全边界，坏了不报错只会静默放行；必须常驻断言钉住。
+!internal/httpsrv/checkin_guard_test.go
+!internal/app/checkinpenalty_test.go
+# 模型高级设置保存丢失（2026-12-19）：前端 effort_json 传对象、后端只认字符串，
+# 对象被静默丢弃——「填了思考档位、保存重开就没有」，不报错不崩溃，必须常驻断言。
+!internal/app/modelmeta_write_test.go
+# WorkBuddy 模型目录过滤（2026-12-19）：目录 UA 与 cli 清单过滤错了不报错，
+# 只表现为「缺 v4.1」或「一堆猎奇实验模型」，必须常驻断言。
+!internal/app/workbuddy_catalog_test.go
+# WorkBuddy 促销标记与模型负载（2026-12-19）：解析错了不报错，只表现为「徽章不对」或「负载永远 unknown」。
+!internal/app/workbuddy_promo_busy_test.go
+!internal/app/workbuddy_tps_probe_test.go
+
+# 认证平台签名固定为 HMAC-SHA512、头像地址仅允许 http/https：签错/放宽会静默放行，必须常驻断言。
+!internal/app/userauth_sign_test.go
+!internal/httpsrv/userauth_apps_test.go
+
+# 注册邮箱验证码与找回密码（2026-12-21）：三个匿名写入口的路由登记、
+# 匿名请求体上限与远端重置请求形状是安全边界，坏了会静默放行或报未知接口。
+!internal/app/userauth_remote_reset_test.go
+!internal/httpsrv/userpasswordreset_test.go
+# DeepSeek 优化补档位 + workBuddy 历史思考剥离（2026-12-22）：两条都是
+# 静默行为——补档位错了只会让思考变长、剥离漏了只让积分变贵，日志里不报错，
+# 只能靠用例钉住。
+!internal/app/prepare_thinking_test.go
