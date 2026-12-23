@@ -110,7 +110,7 @@ func ConvertBodyToForm(body map[string]any, form thinkFieldForm) map[string]any 
 	if effort == EffortEmpty {
 		effort = EffortMedium
 	}
-	if _, ok := renderOn(cp, form, effort, intent.Budget); !ok {
+	if _, ok := renderOn(cp, form, effort, thinkBudgetFor(effort, intent.Budget)); !ok {
 		return nil
 	}
 	return cp

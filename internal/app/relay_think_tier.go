@@ -108,7 +108,7 @@ func applyRelayThinkObject(body map[string]any, want Effort, intent ThinkingInte
 		return nb
 	}
 	th := map[string]any{"type": "enabled"}
-	if budget, ok := relayThinkBudget[want]; ok && budget > 0 {
+	if budget := thinkBudgetFor(want, intent.Budget); budget > 0 {
 		th["budget_tokens"] = budget
 	}
 	nb["thinking"] = th

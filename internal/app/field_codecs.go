@@ -41,7 +41,7 @@ func (thinkingCodec) Render(body map[string]any, value any, form string) bool {
 	if effort == EffortEmpty {
 		effort = EffortMedium
 	}
-	_, ok = renderOn(body, f, effort, intent.Budget)
+	_, ok = renderOn(body, f, effort, thinkBudgetFor(effort, intent.Budget))
 	return ok
 }
 

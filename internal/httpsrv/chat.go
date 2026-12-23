@@ -140,7 +140,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	// 成功输出同样在内部完成回填
 	abandoned = true
 	if stream {
-		s.chatWriteStream(w, r, res, at, model, c, isResponses, bag, qmeta, upBody)
+		s.chatWriteStream(w, r, res, at, model, c, isResponses, bag, qmeta, upBody, app.ThinkQuotaForBody(raw.Body))
 		return
 	}
 	s.chatWriteOnce(w, r, res, at, model, isResponses, bag, qmeta, upBody)
@@ -386,10 +386,10 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 // 本文件由 chat.go 按职责拆分而来（原文件超 200 行硬上限）。
 
 // anthropicWriteSuccess 成功路径输出（流式转发 / 非流式协议转换）
-func (s *Server) anthropicWriteSuccess(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, stream bool) {
+func (s *Server) anthropicWriteSuccess(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, stream bool, thinkLimit int) {
 	if stream && at.StreamBody != nil {
 		// 计费在 anthropicStream 内部收尾：usage 只有读完流才知道
-		s.anthropicStream(w, res, at, model, c)
+		s.anthropicStream(w, res, at, model, c, thinkLimit)
 		return
 	}
 	// 非流式：chat → anthropic 形状
@@ -548,7 +548,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request,
 		s.anthropicFail(w, res, model, stream, c)
 		return
 	}
-	s.anthropicWriteSuccess(w, res, res.Result, model, c, stream)
+	s.anthropicWriteSuccess(w, res, res.Result, model, c, stream, app.ThinkQuotaForBody(chatBody))
 }
 
 // ---- 合并自 chat_part4.go ----

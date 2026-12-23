@@ -89,6 +89,10 @@ func (sw *streamWriter) feedUpstream(chunk string) bool {
 	if !sw.guard.Feed(chunk) {
 		return false
 	}
+	if sw.guard.ThinkFired() {
+		sw.abortThinkQuota()
+		return true
+	}
 	sw.abortOverdraft()
 	return true
 }
@@ -110,6 +114,17 @@ func (sw *streamWriter) abortOverdraft() {
 	// 首帧就超限时（上游一口气吐了一大段），不置位会让调用方按
 	// 「一个字节都没输出」记账——response_state 会判成空响应，
 	// 用户拿到的却是半截回答 + 提示，两边对不上，扣费也会被跳过。
+	sw.out.WroteAny = true
+}
+
+// abortThinkQuota 思考额度到顶收尾：与透支/复读共用同一套中止序列。
+func (sw *streamWriter) abortThinkQuota() {
+	sw.stopped = true
+	sw.out.FinishRsn = thinkQuotaFinishReason
+	sw.out.ContentSeen = true
+	ensureStreamHeaders(sw.w, sw.out)
+	_, _ = io.WriteString(sw.w, abortWithNote(sw.toClient, sw.meta, &sw.out.Usage, ThinkQuotaClientNote(sw.guard.thinkLimit)))
+	sw.flusher.Flush()
 	sw.out.WroteAny = true
 }
 
