@@ -20,6 +20,8 @@ type SourceTestResult struct {
 	Reason   string // 失败时：可读原因（含上游错误码/HTTP 状态）
 	ErrCode  string // 上游业务码（有就填）
 	HTTPCode int    // 上游 HTTP 状态码
+	// RawBody 上游原始响应体（完整，仅管理端测试结果展示；用户端不返回）
+	RawBody string
 
 	// Usage 本次真实消耗的 token（计入 request_logs，并据此记 cost）
 	Usage Usage
@@ -70,6 +72,7 @@ func (a *App) TestSourceKey(src, sk map[string]any, keyPlain, model string) Sour
 	at := a.AttemptOnce(context.Background(), src, sk, keyPlain, body, false)
 	res.MS = int64(at.Duration.Milliseconds())
 	res.HTTPCode = at.HTTP
+	res.RawBody = string(at.Body)
 
 	if at.Error != "" {
 		res.Reason = "请求失败：" + at.Error
@@ -128,6 +131,8 @@ func (a *App) TestSourceKey(src, sk map[string]any, keyPlain, model string) Sour
 		return res
 	}
 	res.OK = true
+	// 成功响应体不返回给管理端展示，raw_body 只保留失败时的上游原文
+	res.RawBody = ""
 	if text == "" {
 		text = "（模型返回了工具调用，无正文）"
 	}

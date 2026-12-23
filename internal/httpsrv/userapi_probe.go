@@ -43,7 +43,7 @@ func (s *Server) userSourceProbe(w http.ResponseWriter, r *http.Request, route s
 	case "source_test":
 		res := s.App.ProbeSource(src)
 		if !res.OK {
-			apiErr(w, res.Message, 400)
+			apiErr(w, "测试失败，请检查源配置或稍后重试", 400)
 			return
 		}
 		apiOK(w, map[string]any{
@@ -53,7 +53,7 @@ func (s *Server) userSourceProbe(w http.ResponseWriter, r *http.Request, route s
 	case "balance":
 		res := s.App.ProbeBalance(src)
 		if !res.OK {
-			apiErr(w, res.Message, 400)
+			apiErr(w, "查询余额失败，请检查配置或稍后重试", 400)
 			return
 		}
 		apiOK(w, map[string]any{"status": "ok", "message": res.Message, "balance": res.Balance})
@@ -62,7 +62,7 @@ func (s *Server) userSourceProbe(w http.ResponseWriter, r *http.Request, route s
 		// 与后台同一条分派：反代源走各自目录接口，普通源走标准 /models
 		res := s.App.ProbeModels(src)
 		if !res.OK {
-			apiErr(w, res.Message, 400)
+			apiErr(w, "获取模型列表失败，请检查配置或稍后重试", 400)
 			return
 		}
 		apiOK(w, map[string]any{"models": res.Models, "caps": res.Caps, "url": res.URL})
@@ -101,15 +101,12 @@ func (s *Server) userSourceProbe(w http.ResponseWriter, r *http.Request, route s
 			}
 			// 每个模型测 2 次取最快（与 PHP 一致）
 			best := 0
-			errMsg := ""
 			for i := 0; i < 2; i++ {
 				res := s.App.ProbeSpeed(src, m)
 				if res.OK {
 					if best == 0 || res.MS < best {
 						best = res.MS
 					}
-				} else if errMsg == "" {
-					errMsg = res.Message
 				}
 			}
 			item := map[string]any{"model": m}
@@ -125,7 +122,8 @@ func (s *Server) userSourceProbe(w http.ResponseWriter, r *http.Request, route s
 					s.App.ModelMetaInvalidate()
 				}
 			} else {
-				item["error"] = errMsg
+				// 用户端只给固定脱敏文案，上游原始耗时失败原因只留管理端日志
+				item["error"] = "测速失败，请稍后重试"
 			}
 			results = append(results, item)
 		}

@@ -58,7 +58,8 @@ const logDetailCols = `r.id, r.client_key_id, r.source_id, r.source_key_note, r.
 		        r.payload_path, r.recv_at, r.sent_at, r.resp_at, r.error_source,
 		        r.client_ip, r.client_ip_direct, r.client_ip_forwarded,
 		        r.session_fp, r.session_msg_count,
-		        (r.request_body IS NOT NULL AND r.request_body <> '') AS has_inline_body`
+		        (r.request_body IS NOT NULL AND r.request_body <> '') AS has_inline_body,
+		        (r.upstream_error IS NOT NULL AND r.upstream_error <> '') AS has_inline_err`
 
 // logQueryRows 取当前页日志明细；出错返回 nil（调用方据此回 500）
 func (s *Server) logQueryRows(whereSQL string, args []any, per, page int) []map[string]any {

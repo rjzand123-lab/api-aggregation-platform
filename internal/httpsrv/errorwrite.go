@@ -1,16 +1,5 @@
-// 错误响应的成型规则：error.type 派生、流内错误帧（SSE）信封、给调用方的「下一步动作」。
-//
-// 它**不是**「HTTP 错误的统一出口」，本文件不设 Retry-After，也不写请求标识
-// （本站没有请求标识这回事）。Retry-After 只由真正知道退避秒数的调用方设置：
-// 选源冷却在 chat_select.go 的 chatRejectNoSource，failover 失败在 chat_write.go。
-// 在这里统一补头做不到——本文件拿到的只是一个数字状态码，「该退避几秒」在别处。
-//
-// 从 server_part2.go 拆出：那里已有 writeJSON / clientAPIError / itoa 等
-// 通用工具，而这里放的是「错误响应应该长什么样」的业务决策，
-// 混在一起会让 server_part2.go 超 200 行且职责不清。
-//
-// 关联：errcodes.go（错误码登记表与 error.type 派生规则）、
-// httpjson.go（writeJSON / clientAPIError / itoa 的实现）。
+// 错误响应成型规则：error.type 派生、SSE 错误帧、给调用方的下一步动作。
+// 非 HTTP 错误统一出口；Retry-After 由调用方设置；关联 errcodes.go、httpjson.go。
 package httpsrv
 
 import (
@@ -35,17 +24,9 @@ func marshalNoEscape(v any) (string, error) {
 	return strings.TrimRight(buf.String(), "\n"), nil
 }
 
-// writeClientError 写一条 OpenAI 兼容的错误响应；typ 为空时按状态码派生
-//
-// 与 clientAPIError 的区别只有这一条：**typ 为空就派生**。不补 Retry-After
-// （见文件头），也不做别的跨字段处理——别指望它顺手修好什么。
-//
-// 为什么只有一个调用方（chat_write.go 的流式失败路径）：它存在的前提是
-// 「调用方自己给不出 error.type」。那条路径手上只有 upstream 状态码与归一码，
-// upstreamFailType 仍可能返回空串，于是需要「空则按状态码派生」兜底；
-// 其余调用点都非常清楚自己该写 403 key_type_mismatch / 429 rate_limit_exceeded
-// 之类，直接调 clientAPIError 更直白。新代码若同样拿不准类型再用本函数，
-// 不要为「统一出口」把已知类型的调用点改成它。
+// writeClientError 写一条 OpenAI 兼容错误响应；typ 为空时按状态码派生。
+// 与 clientAPIError 的区别仅此一条。唯一调用方是 chat_write.go 流式失败路径
+// （那里可能给不出 error.type）；其余调用点直接调 clientAPIError 更直白。
 func writeClientError(w http.ResponseWriter, code int, msg, typ string) {
 	if typ == "" {
 		typ = errorTypeForStatus(code)
@@ -71,15 +52,11 @@ func upstreamErrorEnvelope(msg, typ string, code int) map[string]any {
 	}
 }
 
-// protocolErrorEnvelope Anthropic / Responses 协议的错误信封
-//
-// 这两个协议的错误事件形状与 OpenAI 不同，多一层顶层 "type":"error"：
-//
-//	Anthropic  event: error / {"type":"error","error":{"type":"...","message":"..."}}
-//	Responses  event: error / {"type":"error","error":{...}}
-//
-// 少这层 type，官方 SDK 会把该事件当成未知类型静默忽略——
-// 客户端于是只看到流提前结束，拿不到任何错误原因。
+// protocolErrorEnvelope Anthropic / Responses 协议的错误信封。
+// 两协议事件比 OpenAI 多一层顶层 "type":"error"：
+//   Anthropic event: error / {"type":"error","error":{"type":..,"message":..}}
+//   Responses event: error / {"type":"error","error":{..}}
+// 少这层 type 官方 SDK 会静默忽略。
 func protocolErrorEnvelope(msg, typ string, code int) map[string]any {
 	inner := upstreamErrorEnvelope(msg, typ, code)["error"]
 	return map[string]any{
@@ -130,14 +107,34 @@ func streamErrorHint(code int) string {
 	return "请稍后重试"
 }
 
-// streamErrorMessage 组装流式错误帧的完整文案（原因 + 下一步）
+// streamErrorMessage 组装流式错误帧的完整文案（下一步指引）
 //
-// 上游原文（reason）只在调试模式下附上：它对终端用户无用，
-// 且可能带源名/模型真名等内部信息。生产环境只给脱敏后的可操作指引。
+// 上游原文不进调用方文案：它可能带源名/模型真名等内部信息，平台侧
+// 已在失败日志里完整记录。调用方始终只看脱敏后的可操作指引。
 func streamErrorMessage(reason string, code int) string {
 	base := "本次生成未能完成：" + streamErrorHint(code)
-	if r := strings.TrimSpace(reason); r != "" && DebugEnabled() {
-		base += "（上游原因：" + app.TruncRunesEllipsis(r, 300) + "）"
-	}
 	return base
+}
+
+// relayProbeUserMsg 探测/账号类接口的错误文案分档：
+// 用户端（uid>0）只给固定脱敏文案；管理员（uid==0）保留上游原文以便排查。
+func relayProbeUserMsg(ownerUID []int, msg string) string {
+	if uidOf(ownerUID) > 0 {
+		return "操作失败，请检查凭据或稍后重试"
+	}
+	return msg
+}
+
+// relayProbeUserResult 探测结果里可能夹带上游原文的字段（reason/warning）
+// 对用户端统一替换为固定文案；管理员端原样返回。
+func relayProbeUserResult(ownerUID []int, out map[string]any) map[string]any {
+	if uidOf(ownerUID) == 0 {
+		return out
+	}
+	for _, k := range []string{"reason", "warning"} {
+		if v, ok := out[k].(string); ok && strings.TrimSpace(v) != "" {
+			out[k] = "检测失败，请检查凭据或稍后重试"
+		}
+	}
+	return out
 }

@@ -15,10 +15,10 @@ func (s *Server) adminRelayWbBenefits(w http.ResponseWriter, r *http.Request, ow
 	}
 	res := s.App.WorkBuddyFetchBenefits(plain)
 	if !res.OK {
-		apiErr(w, res.Message, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, res.Message), 400)
 		return
 	}
-	apiOK(w, map[string]any{"benefits": res.Benefits, "message": res.Message})
+	apiOK(w, map[string]any{"benefits": res.Benefits, "message": relayProbeUserMsg(ownerUID, res.Message)})
 }
 
 // adminRelayWbBenefitClaim wb_benefit_claim：领取指定权益（kind=compensation|gift）
@@ -44,8 +44,8 @@ func (s *Server) adminRelayWbBenefitClaim(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if state == "" {
-		apiErr(w, msg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, msg), 400)
 		return
 	}
-	apiOK(w, map[string]any{"state": state, "message": msg})
+	apiOK(w, map[string]any{"state": state, "message": relayProbeUserMsg(ownerUID, msg)})
 }

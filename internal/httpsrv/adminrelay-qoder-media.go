@@ -20,7 +20,7 @@ func (s *Server) adminRelayQoderWebSearch(w http.ResponseWriter, r *http.Request
 	}
 	items, errMsg := s.App.QoderWebSearch(plain, strOf(body, "query"))
 	if errMsg != "" {
-		apiErr(w, errMsg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, errMsg), 400)
 		return
 	}
 	apiOK(w, map[string]any{"results": items})
@@ -40,7 +40,7 @@ func (s *Server) adminRelayQoderImageSearch(w http.ResponseWriter, r *http.Reque
 	}
 	items, errMsg := s.App.QoderSearchImages(plain, strOf(body, "query"))
 	if errMsg != "" {
-		apiErr(w, errMsg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, errMsg), 400)
 		return
 	}
 	apiOK(w, map[string]any{"results": items})
@@ -60,7 +60,7 @@ func (s *Server) adminRelayQoderDrawImage(w http.ResponseWriter, r *http.Request
 	}
 	url, errMsg := s.App.QoderGenerateImage(plain, strOf(body, "prompt"), strOf(body, "size"))
 	if errMsg != "" {
-		apiErr(w, errMsg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, errMsg), 400)
 		return
 	}
 	apiOK(w, map[string]any{"url": url})
@@ -80,7 +80,7 @@ func (s *Server) adminRelayQoderVideoSubmit(w http.ResponseWriter, r *http.Reque
 	}
 	res, errMsg := s.App.QoderSubmitVideo(plain, strOf(body, "prompt"), strOf(body, "size"), floatOfAny(body["seconds"]))
 	if errMsg != "" {
-		apiErr(w, errMsg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, errMsg), 400)
 		return
 	}
 	apiOK(w, res)
@@ -100,7 +100,7 @@ func (s *Server) adminRelayQoderVideoPoll(w http.ResponseWriter, r *http.Request
 	}
 	res, errMsg := s.App.QoderPollVideo(plain, strOf(body, "task_id"))
 	if errMsg != "" {
-		apiErr(w, errMsg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, errMsg), 400)
 		return
 	}
 	apiOK(w, res)

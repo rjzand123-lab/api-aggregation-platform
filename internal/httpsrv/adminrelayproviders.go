@@ -66,6 +66,11 @@ func (s *Server) adminRelayProviders(w http.ResponseWriter, r *http.Request, rou
 
 // adminRelayProvidersQoderPatLogin qoder_pat_login 路由分支（从 adminRelayProviders 拆出）
 func (s *Server) adminRelayProvidersQoderPatLogin(w http.ResponseWriter, r *http.Request) {
+	s.adminRelayProvidersQoderPatLoginForOwner(w, r, 0)
+}
+
+// adminRelayProvidersQoderPatLoginForOwner 按角色分档：用户端失败只回脱敏文案。
+func (s *Server) adminRelayProvidersQoderPatLoginForOwner(w http.ResponseWriter, r *http.Request, ownerUID int) {
 	var body map[string]any
 	if msg := decodeBodyInto(r, &body); msg != "" {
 		apiErr(w, msg, 400)
@@ -79,7 +84,11 @@ func (s *Server) adminRelayProvidersQoderPatLogin(w http.ResponseWriter, r *http
 	region := app.NormalizeQoderRegion(strOf(body, "region"))
 	res := s.App.QoderExchangePAT(pat, region)
 	if !res.OK {
-		apiErr(w, res.Error, 400)
+		msg := res.Error
+		if ownerUID > 0 {
+			msg = "PAT 登录失败，请检查令牌或稍后重试"
+		}
+		apiErr(w, msg, 400)
 		return
 	}
 	c := res.Credential
@@ -108,7 +117,7 @@ func (s *Server) adminRelayProvidersQoderProbe(w http.ResponseWriter, r *http.Re
 	}
 	res := s.App.QoderProbeModels(map[string]any{}, plain, keyID)
 	if !res.OK {
-		apiErr(w, res.Error, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, res.Error), 400)
 		return
 	}
 	apiOK(w, map[string]any{"count": res.Count, "models": res.Models})
@@ -124,7 +133,7 @@ func (s *Server) adminRelayProvidersQoderCredits(w http.ResponseWriter, r *http.
 	}
 	res := s.App.QoderFetchCredits(plain, keyID)
 	if !res.OK {
-		apiErr(w, "查询额度失败："+res.Error, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, "查询额度失败："+res.Error), 400)
 		return
 	}
 	apiOK(w, map[string]any{
@@ -147,9 +156,9 @@ func (s *Server) adminRelayProvidersQoderCheckin(w http.ResponseWriter, r *http.
 	res := s.App.QoderClaimCampaign(plain, keyID)
 	switch res.State {
 	case "claimed", "already", "unsupported":
-		apiOK(w, map[string]any{"state": res.State, "message": res.Message})
+		apiOK(w, map[string]any{"state": res.State, "message": relayProbeUserMsg(ownerUID, res.Message)})
 	default:
-		apiErr(w, res.Message, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, res.Message), 400)
 	}
 }
 
@@ -267,7 +276,7 @@ func (s *Server) adminRelayProvidersGeminicliProbe(w http.ResponseWriter, r *htt
 	}
 	res := s.App.GeminiProbeModels(map[string]any{}, plain, keyID)
 	if !res.OK {
-		apiErr(w, res.Error, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, res.Error), 400)
 		return
 	}
 	apiOK(w, map[string]any{

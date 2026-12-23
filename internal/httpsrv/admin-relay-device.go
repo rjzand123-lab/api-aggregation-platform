@@ -31,7 +31,7 @@ func (s *Server) adminRelayDeviceGet(w http.ResponseWriter, r *http.Request, bod
 	}
 	machine, session, overridden, errMsg := s.App.RelayDeviceIdentity(sid, accountKey)
 	if errMsg != "" {
-		apiErr(w, errMsg, 400)
+		apiErr(w, relayProbeUserMsg([]int{ownerUID}, errMsg), 400)
 		return
 	}
 	out := map[string]any{

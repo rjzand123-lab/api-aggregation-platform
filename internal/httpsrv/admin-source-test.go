@@ -1,17 +1,8 @@
-// 管理端源测试路由：连通性测试、单密钥测试、查余额、获取模型列表、思考能力探测、单模型测速。
-//
-// 从 adminsources.go 拆出（原文件 701 行，超 200 行硬上限）。
-//
-// 2026-11-26 重做 source_test / source_key_test：两者都改为走 app.TestSourceKey
-// （线上同一条 attempt 出口），差别只在「用哪把密钥」：
-//
-//	source_test      渠道级：取该源第一把启用密钥（与 probeKey 同口径），
-//	                 用于列表页的「测试」按钮
-//	source_key_test  行级：用请求体里那一把（未保存的新行也能测），
-//	                 用于编辑弹窗每行密钥旁的「测试」按钮
-//
-// 两者都会写 request_logs（is_admin_test=1）并按费率记录 token 用量，
-// 但**不从任何用户钱包扣款**——测试是管理员行为。
+// 管理端源测试路由：连通性、单密钥、余额、模型列表、思考能力、单模型测速。
+// 从 adminsources.go 拆出。source_test/source_key_test 都走 app.TestSourceKey
+// （线上同一条 attempt 出口），差别只在用哪把密钥：
+// source_test 取源第一把启用密钥；source_key_test 用请求体里那一把。
+// 两者都写 request_logs（is_admin_test=1）并记录 token 用量，但不扣用户钱包。
 package httpsrv
 
 import (
@@ -64,6 +55,7 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 			"reply":   res.Reply,
 			"reason":  res.Reason,
 			"http":    res.HTTPCode,
+			"raw_body": res.RawBody,
 		})
 
 	case "balance":

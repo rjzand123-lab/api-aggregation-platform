@@ -103,9 +103,24 @@ func (s *Server) adminRelayTestAccount(w http.ResponseWriter, r *http.Request, o
 		"error_code": res.ErrCode,
 		"http":       res.HTTPCode,
 	}
+	// 上游原文完整返回只给管理员；用户端只拿脱敏后的 reason。
+	if uid == 0 {
+		out["raw_body"] = res.RawBody
+	} else {
+		out["reason"] = userFacingTestReason(res)
+	}
 	// 测试本身成功执行即返回 200，可用性由 ok 字段表达——
 	// 否则前端拿到 4xx 还要从错误体里反解，容易把「账号不可用」误当成「接口出错」。
 	apiOK(w, out)
+}
+
+// userFacingTestReason 用户端测试失败反馈：只给固定脱敏文案，
+// 上游原文与内部诊断只保留在管理端测试结果/日志里。
+func userFacingTestReason(res app.SourceTestResult) string {
+	if res.HTTPCode > 0 {
+		return "测试失败（HTTP " + app.Itoa(res.HTTPCode) + "），请检查凭据或稍后重试"
+	}
+	return "测试失败，请检查凭据或稍后重试"
 }
 
 // testRelaySource 取得要测试的反代源记录

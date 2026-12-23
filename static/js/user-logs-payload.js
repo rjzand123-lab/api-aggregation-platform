@@ -1,9 +1,10 @@
 /* ============================================================
    个人中心 · 请求日志「查看请求」载荷弹窗
    ------------------------------------------------------------
-   打开自己某次请求实际发往上游的请求体。数据来自
-   /api/user?route=log_payload&id=N —— 后端在读盘之前就做归属
-   校验（internal/httpsrv/userlogpayload.go），前端不承担任何权限判断。
+  打开自己某次请求实际发往上游的请求体。数据来自
+  /api/user?route=log_payload&id=N —— 后端在读盘之前就做归属
+  校验（internal/httpsrv/userlogpayload.go），前端不承担任何权限判断。
+   用户端不展示上游错误体（后端已不下发，管理员端才可见完整原文）。
 
    与管理员端 static/js/admin-logs-render.js 的 openPayload 是同一套
    展示思路（对话视图 + 原始 JSON + 复制/下载），但没有直接复用：
@@ -33,10 +34,9 @@ window.UserLogPayload = (() => {
   const { prettify, clip, sizeText, download } = LogPayloadViewCore;
 
   /** 体积摘要（不含 HTML，调用方负责转义） */
-  function metaText(reqFull, errFull) {
+  function metaText(reqFull) {
     const req = reqFull === '' ? '无' : sizeText(reqFull.length) + ' / ' + reqFull.split('\n').length + ' 行';
-    const err = errFull === '' ? '无' : sizeText(errFull.length) + ' / ' + errFull.split('\n').length + ' 行';
-    return '请求体 ' + req + ' · 上游错误体 ' + err;
+    return '请求体 ' + req;
   }
 
   /** 打开某条日志的载荷（btn 可为空；有则期间禁用防连点） */
@@ -56,15 +56,13 @@ window.UserLogPayload = (() => {
     // source 由后端 payloadSource 判定：file=落盘文件、db=库里正文、
     // none=确实没有记录。文件被清理/权限不足时后端读不到会回落到库内正文，
     // 两者都空才走 none。
-    if (d.source === 'none' || (d.request_body === '' && d.upstream_error === '')) {
+    if (d.source === 'none' || d.request_body === '') {
       App.flash('该记录没有可查看的请求内容（载荷记录未开启或已被清理）', true);
       return;
     }
 
     const reqFull = prettify(d.request_body);
-    const errFull = prettify(d.upstream_error);
     const reqClip = clip(reqFull, PREVIEW_MAX);
-    const errClip = clip(errFull, PREVIEW_MAX);
 
     // 对话视图：把 messages 解析成「系统提示词 / 轮次」，避免在几十 KB 的
     // JSON 里找 role。解析失败返回 null，此时给明确说明并引导看原始 JSON。
@@ -75,11 +73,9 @@ window.UserLogPayload = (() => {
       ? LogPayloadView.render(parsed)
       : '<div style="opacity:.8;">（对话视图脚本未加载，请强制刷新页面）</div>';
 
-    const cutNote = (reqClip.dropped || errClip.dropped)
+    const cutNote = reqClip.dropped
       ? '<br>预览上限 ' + sizeText(PREVIEW_MAX) + '：'
-        + (reqClip.dropped ? '请求体省略 ' + sizeText(reqClip.dropped) : '')
-        + (reqClip.dropped && errClip.dropped ? '，' : '')
-        + (errClip.dropped ? '错误体省略 ' + sizeText(errClip.dropped) : '')
+        + '请求体省略 ' + sizeText(reqClip.dropped)
         + '。完整内容请用上方「复制全文 / 下载」。'
       : '';
 
@@ -88,7 +84,7 @@ window.UserLogPayload = (() => {
         <button class="modal-close" data-close>×</button>
         <h3>请求内容</h3>
         <p class="modal-sub">这是你自己这次请求实际发往上游的内容。可在「对话视图」按轮次阅读，或切到「原始 JSON」看原文。</p>
-        <p class="modal-sub">${T(metaText(reqFull, errFull))}${cutNote}</p>
+        <p class="modal-sub">${T(metaText(reqFull))}${cutNote}</p>
         <div style="display:flex;gap:6px;margin:10px 0 0;">
           <button class="btn sm" type="button" id="up-tab-conv">对话视图</button>
           <button class="btn sm ghost" type="button" id="up-tab-raw">原始 JSON</button>
@@ -98,12 +94,9 @@ window.UserLogPayload = (() => {
           <div class="modal-actions" style="justify-content:flex-start;">
             <button class="btn ghost" type="button" id="up-copy-req">复制请求体全文</button>
             <button class="btn ghost" type="button" id="up-dl-req">下载请求体 JSON</button>
-            ${errFull === '' ? '' : '<button class="btn ghost" type="button" id="up-copy-err">复制错误体全文</button>'}
           </div>
           <h4 style="margin:10px 0 4px;">请求体（原始 JSON）</h4>
           <pre id="up-req" style="${PRE_STYLE}"></pre>
-          <h4 style="margin:10px 0 4px;">上游错误体</h4>
-          <pre id="up-err" style="${PRE_STYLE}"></pre>
         </div>
       </div>`);
 
@@ -130,9 +123,7 @@ window.UserLogPayload = (() => {
 
     // 大文本用 textContent 写入：不产生巨型 innerHTML 字符串
     const preReq = document.getElementById('up-req');
-    const preErr = document.getElementById('up-err');
     if (preReq) preReq.textContent = reqFull === '' ? '（无）' : reqClip.text;
-    if (preErr) preErr.textContent = errFull === '' ? '（无）' : errClip.text;
 
     const bindCopy = (id, text, emptyLabel) => {
       const el = document.getElementById(id);
@@ -141,7 +132,6 @@ window.UserLogPayload = (() => {
       el.addEventListener('click', () => App.copyText(text));
     };
     bindCopy('up-copy-req', reqFull, '请求体为空');
-    bindCopy('up-copy-err', errFull, '错误体为空');
     const dl = document.getElementById('up-dl-req');
     if (dl) {
       if (reqFull === '') dl.disabled = true;

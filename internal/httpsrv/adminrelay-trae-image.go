@@ -32,7 +32,7 @@ func (s *Server) adminRelayTraeDrawImage(w http.ResponseWriter, r *http.Request,
 	}
 	res := s.App.TraeDrawImage(cred, prompt, size)
 	if !res.OK {
-		apiErr(w, res.Error, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, res.Error), 400)
 		return
 	}
 	out := map[string]any{
@@ -43,6 +43,9 @@ func (s *Server) adminRelayTraeDrawImage(w http.ResponseWriter, r *http.Request,
 	}
 	if res.Error != "" {
 		out["warning"] = res.Error
+	}
+	if uidOf(ownerUID) > 0 && !res.OK {
+		out["warning"] = "生成失败，请稍后重试"
 	}
 	apiOK(w, out)
 }

@@ -162,7 +162,11 @@ func (s *Server) adminRelayCreditsRefresh(w http.ResponseWriter, r *http.Request
 		log.Printf("relay_credits_refresh: 保存积分失败 source=%d key=%s: %v", sid, accountKey, err)
 	}
 	if errMsg != "" {
-		apiErr(w, "刷新积分失败："+errMsg, 400)
+		msg := "刷新积分失败：" + errMsg
+		if ownerUID > 0 {
+			msg = "刷新积分失败，请检查凭据或稍后重试"
+		}
+		apiErr(w, msg, 400)
 		return
 	}
 	apiOK(w, map[string]any{

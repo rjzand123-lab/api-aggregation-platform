@@ -144,6 +144,11 @@ func (s *Server) handlePublicExtra(w http.ResponseWriter, r *http.Request, route
 
 // adminTraeExtra Trae 上传解析相关路由
 func (s *Server) adminTraeExtra(w http.ResponseWriter, r *http.Request, route string) {
+	s.adminTraeExtraForOwner(w, r, route, 0)
+}
+
+// adminTraeExtraForOwner 按角色分档：用户端上传解析失败只给脱敏文案。
+func (s *Server) adminTraeExtraForOwner(w http.ResponseWriter, r *http.Request, route string, ownerUID int) {
 	switch route {
 	case "trae_cred_parse":
 		data, _, errMsg := readUploadOrRaw(r, maxCredUpload)
@@ -153,7 +158,11 @@ func (s *Server) adminTraeExtra(w http.ResponseWriter, r *http.Request, route st
 		}
 		res := app.TraeVaultParse(string(data))
 		if !res.OK {
-			apiErr(w, res.Error, 400)
+			msg := res.Error
+			if ownerUID > 0 {
+				msg = "解析 Trae 凭据失败，请确认上传的是正确的凭据文件"
+			}
+			apiErr(w, msg, 400)
 			return
 		}
 		// 凭据 JSON 原样返回给前端保存（不回显 token 片段）
@@ -191,7 +200,11 @@ func (s *Server) adminTraeExtra(w http.ResponseWriter, r *http.Request, route st
 			}
 			parsed := app.TraeParseModelMap(j, []string{"solo_agent", "chat_v3", "builder_v3"})
 			if !parsed.OK {
-				apiErr(w, parsed.Error, 400)
+				msg := parsed.Error
+				if ownerUID > 0 {
+					msg = "解析模型文件失败，请确认文件来自 Trae"
+				}
+				apiErr(w, msg, 400)
 				return
 			}
 			models, product = parsed.Models, parsed.Product
@@ -199,7 +212,11 @@ func (s *Server) adminTraeExtra(w http.ResponseWriter, r *http.Request, route st
 		} else {
 			parsed := app.TraeParseModelsSnapshot(string(data))
 			if !parsed.OK {
-				apiErr(w, parsed.Error, 400)
+				msg := parsed.Error
+				if ownerUID > 0 {
+					msg = "解析模型文件失败，请确认文件来自 Trae"
+				}
+				apiErr(w, msg, 400)
 				return
 			}
 			models, product = parsed.Models, parsed.Product

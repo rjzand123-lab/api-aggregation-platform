@@ -10,6 +10,11 @@ import (
 
 // adminRelayQoderOAuth qoder_oauth_begin / qoder_oauth_poll
 func (s *Server) adminRelayQoderOAuth(w http.ResponseWriter, r *http.Request, route string) {
+	s.adminRelayQoderOAuthForOwner(w, r, route, 0)
+}
+
+// adminRelayQoderOAuthForOwner 按角色分档：用户端只给脱敏失败文案。
+func (s *Server) adminRelayQoderOAuthForOwner(w http.ResponseWriter, r *http.Request, route string, ownerUID int) {
 	body, err := decodeJSONBody(r)
 	if err != nil {
 		apiErr(w, "请求体必须是合法的 JSON", 400)
@@ -19,7 +24,11 @@ func (s *Server) adminRelayQoderOAuth(w http.ResponseWriter, r *http.Request, ro
 		region := app.NormalizeQoderRegion(strOf(body, "region"))
 		url, state, err := s.App.QoderOAuthBegin(region)
 		if err != nil {
-			apiErr(w, err.Error(), 400)
+			msg := err.Error()
+			if ownerUID > 0 {
+				msg = "发起授权失败，请稍后重试"
+			}
+			apiErr(w, msg, 400)
 			return
 		}
 		apiOK(w, map[string]any{"url": url, "state": state, "expires_in": 600})
@@ -27,6 +36,9 @@ func (s *Server) adminRelayQoderOAuth(w http.ResponseWriter, r *http.Request, ro
 	}
 	cred, pending, msg := s.App.QoderOAuthPoll(strings.TrimSpace(strOf(body, "state")))
 	if msg != "" {
+		if ownerUID > 0 {
+			msg = "授权失败，请重新发起"
+		}
 		apiErr(w, msg, 400)
 		return
 	}

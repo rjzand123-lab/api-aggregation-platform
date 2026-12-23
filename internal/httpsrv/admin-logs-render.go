@@ -54,7 +54,8 @@ func logRowToMap(row map[string]any) map[string]any {
 		// has_payload 认 payload_path（正常落盘）与 request_body（降级回写）两来源；
 		// 只看前者会在落盘降级期间把「查看请求」按钮全部隐藏。
 		"has_payload": app.BoolToIntVal(strOf(row, "payload_path") != "" ||
-			intOfAny(row, "has_inline_body") == 1),
+			intOfAny(row, "has_inline_body") == 1 ||
+			intOfAny(row, "has_inline_err") == 1),
 		"requested_at": strOf(row, "requested_at"),
 		"created_at":   strOf(row, "created_at"),
 		// ---- 质量保障诊断列（前端「诊断」列 + 明细弹窗依赖）----

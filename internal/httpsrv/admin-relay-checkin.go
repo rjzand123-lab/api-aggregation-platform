@@ -146,9 +146,28 @@ func (s *Server) adminRelayCheckinAll(w http.ResponseWriter, r *http.Request, bo
 	apiOK(w, map[string]any{
 		"source_id": sid,
 		"protocol":  protocol,
-		"items":     items,
+		"items":     relayCheckinItemsForOwner(items, ownerUID),
 		"summary":   sum,
 	})
+}
+
+// relayCheckinItemsForOwner 用户端（ownerUID>0）收掉每条结果里的上游原文；
+// 管理员端保留完整 message / credits.error 供排查。
+func relayCheckinItemsForOwner(items []map[string]any, ownerUID int) []map[string]any {
+	if ownerUID == 0 {
+		return items
+	}
+	for _, it := range items {
+		if st, _ := it["state"].(string); st == "failed" {
+			it["message"] = "签到失败，请检查凭据或稍后重试"
+		}
+		if cd, ok := it["credits"].(map[string]any); ok {
+			if e, _ := cd["error"].(string); e != "" {
+				cd["error"] = "积分查询失败"
+			}
+		}
+	}
+	return items
 }
 
 // ---- 合并自 admin-relay-checkin_part2.go ----

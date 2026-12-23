@@ -1,15 +1,8 @@
-// 行级「单密钥测试」路由实现（source_key_test）。
-//
-// 从 admin-source-test.go 拆出：那段路由集已超 100 行，而本路由的职责
-// （拼源记录 → 真跑一次对话 → 落测试日志 → 组装可读结果）与其它探活路由不同，
-// 且它是**唯一允许「未保存配置」参与测试**的接口，单独放便于审计。
-//
-// 两种入参形态（前端按「已保存 / 未保存」自动选择）：
-//
-//	source_id + key              已保存的源：源记录从库里取
-//	source（JSON 对象）+ key      未保存的新源：用弹窗里的当前配置拼内存态源
-//
-// 安全：key 与 source 只在本函数内存里流转，不落库、不写日志正文。
+// 行级「单密钥测试」路由实现（source_key_test），从 admin-source-test.go 拆出。
+// 职责：拼源记录→真跑一次对话→落测试日志→组装可读结果；是唯一允许
+// 「未保存配置」参与测试的接口，便于审计。
+// 入参：source_id + key（已保存源）或 source + key（未保存配置）；
+// key 与 source 只在内存流转，不落库、不写日志正文。
 package httpsrv
 
 import (
@@ -44,6 +37,7 @@ func (s *Server) adminSourceKeyTest(w http.ResponseWriter, body map[string]any, 
 		"reply":  res.Reply,
 		"reason": res.Reason,
 		"http":   res.HTTPCode,
+		"raw_body": res.RawBody,
 		// token 用量一并回传：管理员能看到这次测试真实消耗了多少（不扣钱）
 		"prompt_tokens":     res.Usage.Prompt,
 		"completion_tokens": res.Usage.Completion,
@@ -53,13 +47,9 @@ func (s *Server) adminSourceKeyTest(w http.ResponseWriter, body map[string]any, 
 	apiOK(w, out)
 }
 
-// testSourceRecord 取得要测试的源记录与密钥行
-//
+// testSourceRecord 取得要测试的源记录与密钥行。
 // 返回 errMsg 非空表示无法测试（缺配置/源不存在）。
-//
-// 为什么支持内存态源：编辑弹窗里改了 base_url / protocol 但还没保存时，
-// 管理员最需要验证的恰恰是「新配置对不对」。若强制先保存再测，
-// 就会把错误配置写进库（并可能被线上请求选中）。
+// 支持内存态源：编辑弹窗未保存的新配置也能先测，避免把错误配置写进库。
 func (s *Server) testSourceRecord(body map[string]any, sid int) (map[string]any, map[string]any, string) {
 	// 优先：前端传来的当前配置（未保存场景）
 	if raw, ok := body["source"].(map[string]any); ok && raw != nil {

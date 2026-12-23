@@ -138,7 +138,7 @@ func (s *Server) adminRelayWbFetchModels(w http.ResponseWriter, r *http.Request,
 	// 读的是这些键，只回 id 字符串数组会渲染成一片空行
 	items, url, errMsg := s.App.WorkBuddyProbeModelsRich(plain)
 	if errMsg != "" {
-		apiErr(w, errMsg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, errMsg), 400)
 		return
 	}
 	apiOK(w, map[string]any{"models": items, "url": url})
@@ -183,7 +183,7 @@ func (s *Server) adminRelayWbCredits(w http.ResponseWriter, r *http.Request, own
 	}
 	res := s.App.WorkBuddyFetchCredits(plain)
 	if !res.OK {
-		apiErr(w, "查询积分失败："+res.Error, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, "查询积分失败："+res.Error), 400)
 		return
 	}
 	// 返回账号标识与套餐明细，并把结果写进 relay_account_state：
@@ -237,14 +237,19 @@ func (s *Server) adminRelayWbCheckin(w http.ResponseWriter, r *http.Request, own
 	}
 	res := s.App.WorkBuddyCheckin(plain)
 	if !res.OK {
-		apiErr(w, res.Message, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, res.Message), 400)
 		return
 	}
-	apiOK(w, map[string]any{"message": res.Message, "status": res.Status})
+	apiOK(w, map[string]any{"message": relayProbeUserMsg(ownerUID, res.Message), "status": res.Status})
 }
 
 // adminRelayWbLoginStart wb_login_start 路由分支（从 adminRelay 拆出）
 func (s *Server) adminRelayWbLoginStart(w http.ResponseWriter, r *http.Request) {
+	s.adminRelayWbLoginStartForOwner(w, r, 0)
+}
+
+// adminRelayWbLoginStartForOwner 发起 WorkBuddy 登录（用户端失败文案脱敏）。
+func (s *Server) adminRelayWbLoginStartForOwner(w http.ResponseWriter, r *http.Request, ownerUID int) {
 	var body map[string]any
 	if msg := decodeBodyInto(r, &body); msg != "" {
 		apiErr(w, msg, 400)
@@ -256,7 +261,11 @@ func (s *Server) adminRelayWbLoginStart(w http.ResponseWriter, r *http.Request) 
 	}
 	data, errMsg := s.App.WorkBuddyLoginStart(region)
 	if errMsg != "" {
-		apiErr(w, "发起登录失败："+errMsg, 400)
+		msg := "发起登录失败：" + errMsg
+		if ownerUID > 0 {
+			msg = "发起登录失败，请稍后重试"
+		}
+		apiErr(w, msg, 400)
 		return
 	}
 	apiOK(w, data)
@@ -264,6 +273,11 @@ func (s *Server) adminRelayWbLoginStart(w http.ResponseWriter, r *http.Request) 
 
 // adminRelayWbLoginPoll wb_login_poll 路由分支（从 adminRelay 拆出）
 func (s *Server) adminRelayWbLoginPoll(w http.ResponseWriter, r *http.Request) {
+	s.adminRelayWbLoginPollForOwner(w, r, 0)
+}
+
+// adminRelayWbLoginPollForOwner 轮询 WorkBuddy 登录（用户端失败文案脱敏）。
+func (s *Server) adminRelayWbLoginPollForOwner(w http.ResponseWriter, r *http.Request, ownerUID int) {
 	var body map[string]any
 	if msg := decodeBodyInto(r, &body); msg != "" {
 		apiErr(w, msg, 400)
@@ -298,7 +312,11 @@ func (s *Server) adminRelayWbLoginPoll(w http.ResponseWriter, r *http.Request) {
 	case "waiting":
 		apiOK(w, map[string]any{"status": "waiting"})
 	default:
-		apiErr(w, "登录失败："+strOf(res, "error"), 400)
+		msg := "登录失败：" + strOf(res, "error")
+		if ownerUID > 0 {
+			msg = "登录失败，请重新发起"
+		}
+		apiErr(w, msg, 400)
 	}
 }
 
@@ -354,7 +372,7 @@ func (s *Server) adminRelayWbProbeEffort(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	res := s.App.WorkBuddyProbeEffort(cred, model)
-	apiOK(w, res)
+	apiOK(w, relayProbeUserResult(ownerUID, res))
 }
 
 // adminRelayTraeProbe trae_probe 路由分支（从 adminRelay 拆出）
@@ -377,7 +395,7 @@ func (s *Server) adminRelayTraeProbe(w http.ResponseWriter, r *http.Request, own
 	}
 	res := s.App.TraeProbeModels(cred)
 	if !res.OK {
-		apiErr(w, "获取模型失败："+res.Error, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, "获取模型失败："+res.Error), 400)
 		return
 	}
 	apiOK(w, map[string]any{"models": res.Models, "url": res.URL})
@@ -399,7 +417,7 @@ func (s *Server) adminRelayTraeCredits(w http.ResponseWriter, r *http.Request, o
 	}
 	res := s.App.TraeFetchCredits(cred)
 	if !res.OK {
-		apiErr(w, "查询积分失败："+res.Error, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, "查询积分失败："+res.Error), 400)
 		return
 	}
 	// 字段对齐 PHP api/admin-routes/trae.php 的 trae_credits 返回
@@ -430,10 +448,10 @@ func (s *Server) adminRelayTraeCheckin(w http.ResponseWriter, r *http.Request, o
 	}
 	res := s.App.TraeCheckin(cred)
 	if !res.OK {
-		apiErr(w, res.Message, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, res.Message), 400)
 		return
 	}
-	apiOK(w, map[string]any{"message": res.Message})
+	apiOK(w, map[string]any{"message": relayProbeUserMsg(ownerUID, res.Message)})
 }
 
 // adminRelayTraeRates trae_rates 路由分支（从 adminRelay 拆出）
@@ -456,7 +474,7 @@ func (s *Server) adminRelayTraeRates(w http.ResponseWriter, r *http.Request, own
 		if msg == "" {
 			msg = "倍率注册表没有返回任何模型"
 		}
-		apiErr(w, msg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, msg), 400)
 		return
 	}
 	// 字段对齐 PHP api/admin-routes/trae-billing.php 的 trae_rates

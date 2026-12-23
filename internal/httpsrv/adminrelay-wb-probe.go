@@ -55,7 +55,11 @@ func (s *Server) adminRelayWbModelTps(w http.ResponseWriter, r *http.Request, ow
 		apiErr(w, msg, 400)
 		return
 	}
-	apiOK(w, s.App.WorkBuddyMeasureTps(cred, model))
+	tps := s.App.WorkBuddyMeasureTps(cred, model)
+	if uidOf(ownerUID) > 0 && !tps.OK {
+		tps.Message = "测速失败，请检查凭据或稍后重试"
+	}
+	apiOK(w, tps)
 }
 
 // adminRelayWbModelProbe wb_model_probe 路由分支：判断模型当前是否可用。
@@ -65,5 +69,9 @@ func (s *Server) adminRelayWbModelProbe(w http.ResponseWriter, r *http.Request, 
 		apiErr(w, msg, 400)
 		return
 	}
-	apiOK(w, s.App.WorkBuddyProbeModel(cred, model))
+	res := s.App.WorkBuddyProbeModel(cred, model)
+	if uidOf(ownerUID) > 0 && !res.OK {
+		res.Message = "检测失败，请检查凭据或稍后重试"
+	}
+	apiOK(w, res)
 }

@@ -1,17 +1,7 @@
-// 用户端日志的行渲染（与 userlogs.go 的查询分离）。
-//
-// 为什么要单独渲染：管理端 logRowsToMaps 输出的字段面是给管理员看的
-// （含 payload_path、error_source、protocol_findings 等内部诊断信息），
-// 直接复用会把内部细节暴露给用户。这里只挑用户自查真正需要的字段，
-// 并**脱敏错误文案**（不带上游源真名、密钥备注等内部标识）。
-//
-// 列口径（2026-11-28 按需求对齐管理端）：
-//
-//	接收时间 / 返回时间 / 客户端（密钥备注名）/ 模型 / 流 / 状态 / 码 /
-//	耗时 / 输入-输出-缓存 / 错误 / 操作
-//
-// 「实际走的源」一列已按要求去掉（排查源粘性时改看详情），因此 source_name
-// 不再下发——不下发比前端拿到却不显示更安全，少一个泄露面。
+// 用户端日志的行渲染（与查询分离）。
+// 管理端 logRowsToMaps 字段面含内部诊断，不能复用；这里只挑用户需要的字段。
+// 错误文案按状态码生成固定脱敏说明，不下发上游原文/源名/密钥备注等内部标识。
+// 不下发 source_name 等内部字段。
 package httpsrv
 
 import (
@@ -50,19 +40,42 @@ func userLogRows(rows []map[string]any) []map[string]any {
 			// 有载荷才给「查看请求」按钮（与 userlogpayload.go 的归属校验配套：
 			// 按钮只是入口，真正的越权防线在后端）
 			"has_payload": intOfAny(r, "has_payload") == 1,
-			// 错误文案脱敏：管理端的 error_message 可能含源名/密钥备注
-			"error": userLogSafeError(strOf(r, "error_message")),
-			// 请求来源 IP（2026-12-11）：用户自查「我的密钥是从哪儿被用的」。
-			//
-			// 这是盗号/密钥泄露的第一手证据：如果他本人在家调 API，日志里
-			// 却出现别的城市的 IP，那几笔消耗就不是他花的。
-			// 只下发最终认定 IP 与直连地址；代理头原文对普通用户没有意义，
-			// 反而会把「他可能用了 VPN」这种判断成本推给用户。
+			// 用户端只给按状态码生成的脱敏说明，不下发上游原文/内部诊断
+			"error": userLogFriendlyError(intOfAny(r, "status_code"), strOf(r, "error_message")),
+			// 请求来源 IP（用户自查密钥是否被盗用）：只下发最终认定 IP 与直连地址，
+			// 代理头原文对普通用户无意义。
 			"client_ip":        strOf(r, "client_ip"),
 			"client_ip_direct": strOf(r, "client_ip_direct"),
 		})
 	}
 	return out
+}
+
+// userLogFriendlyError 用户端错误列：按状态码给固定可操作说明。
+//
+// 上游原文可能含源名、账号、套餐、密钥等内部信息，只留管理端日志；
+// 用户只需要知道「下一步该做什么」。无状态码但有错误时也回固定文案。
+func userLogFriendlyError(status int, raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	switch {
+	case status == 400 || status == 413 || status == 422:
+		return "请求参数不合法或上下文超限，请调整请求后重试"
+	case status == 401:
+		return "API 密钥无效或已失效"
+	case status == 402:
+		return "账户余额不足，请充值后重试"
+	case status == 403:
+		return "无权调用或上游要求验证，请联系管理员"
+	case status == 404:
+		return "模型或接口不存在"
+	case status == 429:
+		return "请求过于频繁或额度受限，请稍后重试"
+	case status >= 500:
+		return "上游服务异常，请稍后重试"
+	}
+	return "请求失败，请稍后重试"
 }
 
 // userLogFirstTime 按顺序取第一个非空时间字段
@@ -78,25 +91,16 @@ func userLogFirstTime(r map[string]any, keys ...string) string {
 	return ""
 }
 
-// userLogErrorInternalMarkers 内部标识的两条固定写法
-//
-// 这两个模式来自写入端的**确定格式**（不是猜词）：
-//
-//	internal/app/failover_round_part2.go  "源「"+name+"」#"+id
-//	internal/app/failover_keyskip.go      "key id="+id+"（"+note+"）"
-//
-// 为什么要脱敏：日志页按需求已去掉「实际走的源」一列，若错误文案里还写着
-// 源名与源 id，等于从侧门把刚隐藏的信息漏回去；密钥备注虽属用户自己的，
-// 但夹在「key id=5（备注）」这种内部句式里对用户没有价值，只会增加误读。
+// userLogErrorInternalMarkers 内部标识的两条固定写法（来自写入端确定格式，
+// 例如 "源「"+name+"」#"+id / "key id="+id+"（"+note+"）"）。
+// 日志页已去掉「实际走的源」列，错误文案里不能从侧门漏回去；
+// 密钥备注夹在内部句式里对用户无价值。
 var userLogErrorInternalMarkers = regexp.MustCompile(
 	`源「[^」]*」#\d+|key id=\d+（[^）]*）`)
 
-// userLogURLLike 匹配错误文案里形如 URL 的片段（http/https）。
-//
-// 纵深防御：上游凭据可能被拼进请求 URL 的 query（如豆包 msToken），而
-// *url.Error 的文本会带上完整 URL。产生处已在 app.redactURLError 脱敏，
-// 但历史数据、其它错误来源仍可能把带 query 的 URL 带进来；用户端展示前
-// 再兜一次，抹掉 query/fragment，只留 scheme+host+path。
+// userLogURLLike 匹配错误文案里的 http(s) URL 片段。
+// 纵深防御：上游凭据可能拼在 URL query 中；用户端展示前抹掉 query/fragment，
+// 只留 scheme+host+path（产生处已在 app.redactURLError 脱敏）。
 var userLogURLLike = regexp.MustCompile(`https?://[^\s"'<>]+`)
 
 // userLogRedactURLs 把文本里每个 URL 的 query/fragment 抹成 ***。
@@ -121,13 +125,8 @@ func userLogRedactURLs(s string) string {
 	})
 }
 
-// userLogSafeError 错误文案脱敏
-//
-// 四件事：截断（避免超长堆栈撑爆页面）+ 替换内部标识（源名/源 id/内部
-// 密钥句式）+ 抹掉 URL query 中的凭据 + 保持空串语义。
-//
-// 边界：只替换上面两条**有确定格式**的内部标记，不做「看到像名词就删」
-// 的模糊清洗——那会误伤正常的错误描述，让用户看不懂失败原因。
+// userLogSafeError 错误文案脱敏（截断 + 替换内部标识 + 抹 URL query + 保持空串）。
+// 只替换有确定格式的内部标记，不做模糊清洗，避免误伤正常错误描述。
 func userLogSafeError(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {

@@ -23,7 +23,7 @@ func (s *Server) adminRelayWbDrawImage(w http.ResponseWriter, r *http.Request, o
 	model := strings.TrimSpace(strOf(body, "model"))
 	res, errMsg := s.App.WorkBuddyGenerateImage(plain, strOf(body, "prompt"), size, model)
 	if errMsg != "" {
-		apiErr(w, errMsg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, errMsg), 400)
 		return
 	}
 	apiOK(w, res)
@@ -45,7 +45,7 @@ func (s *Server) adminRelayWbVideoSubmit(w http.ResponseWriter, r *http.Request,
 	res, errMsg := s.App.WorkBuddySubmitVideo(plain, strOf(body, "prompt"), strOf(body, "model"),
 		strOf(body, "resolution"), strOf(body, "aspect_ratio"), strOf(body, "negative_prompt"), seconds)
 	if errMsg != "" {
-		apiErr(w, errMsg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, errMsg), 400)
 		return
 	}
 	apiOK(w, res)
@@ -65,7 +65,7 @@ func (s *Server) adminRelayWbVideoPoll(w http.ResponseWriter, r *http.Request, o
 	}
 	res, errMsg := s.App.WorkBuddyPollVideo(plain, strOf(body, "task_id"))
 	if errMsg != "" {
-		apiErr(w, errMsg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, errMsg), 400)
 		return
 	}
 	apiOK(w, res)
@@ -85,7 +85,7 @@ func (s *Server) adminRelayWbWebSearch(w http.ResponseWriter, r *http.Request, o
 	}
 	res, errMsg := s.App.WorkBuddyWebSearch(plain, strOf(body, "query"), appInt(body, "max_results"))
 	if errMsg != "" {
-		apiErr(w, errMsg, 400)
+		apiErr(w, relayProbeUserMsg(ownerUID, errMsg), 400)
 		return
 	}
 	apiOK(w, res)

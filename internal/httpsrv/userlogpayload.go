@@ -1,20 +1,7 @@
-// 用户端「查看请求载荷」：只能打开自己的日志。
-//
-// 为什么需要（2026-11-28 需求）：用户端日志页加了「操作」列，要能看到自己
-// 某次对话实际发往上游的请求体。管理端已有 adminLogPayload，但**绝不能**
-// 直接复用——它按 id 直查，没有任何归属校验，任何登录用户传别人的
-// log_id 就能读到别人的完整对话内容（典型的水平越权）。
-//
-// 安全边界（本文件唯一重要的事）：
-//
-//	日志 id 必须先经「属于自己」校验，通过后才去读载荷。校验用与列表
-//	完全相同的口径——request_logs.client_key_id 必须落在
-//	client_keys.user_id = 当前用户 的集合里。不存在/不属于自己统一返回
-//	同一句 404，不泄露「这条日志是否存在」。
-//
-//	为什么不在读完之后再判：PayloadDetail 会把整段请求体（可能数 MB）读进
-//	内存，先读后判等于让任何人都能用随机 id 逼服务端读盘，既是越权隐患也
-//	是放大攻击面。
+// 用户端「查看请求载荷」：只能打开自己的日志，绝不复用 adminLogPayload。
+// 日志 id 必须先经「属于自己」校验（client_keys.user_id 口径）再读载荷；
+// 不存在/不属于自己统一 404，不泄露记录是否存在。
+// 先校验后读盘（PayloadDetail 可能读入数 MB）；用户端不下发上游错误体。
 package httpsrv
 
 import (
@@ -39,15 +26,15 @@ func (s *Server) userLogPayload(w http.ResponseWriter, r *http.Request, sess *se
 
 	// 归属已确认，此处 App 必然可用（userOwnsLog 已判过），无需重复判空
 	reqBody, upErr, path := s.App.PayloadDetail(int64(logID))
-	if reqBody == "" && upErr == "" && path == "" {
+	_ = upErr // 用户端不下发上游错误体：只在管理员端可见
+	if reqBody == "" && path == "" {
 		apiErr(w, "该记录没有载荷（请求体未记录或已被清理）", 404)
 		return
 	}
 
 	apiOK(w, map[string]any{
-		"request_body":   reqBody,
-		"upstream_error": upErr,
-		"source":         payloadSource(reqBody, upErr, path),
+		"request_body": reqBody,
+		"source":       payloadSource(reqBody, "", path),
 	})
 }
 

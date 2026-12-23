@@ -36,7 +36,11 @@ window.TestResult = (() => {
     let why = r.reason || '未知原因';
     if (r.error_code) why += '（code ' + r.error_code + '）';
     if (r.http && r.http !== 200) why += '（HTTP ' + r.http + '）';
-    return { text: '✗ 不可用 · ' + model + ' · ' + ms + ' · ' + why, bad: true };
+    // 管理端测试结果带完整上游原文（raw_body），一并展示便于排查；
+    // 用户端后端不返回 raw_body，这里自然为空。
+    const raw = typeof r.raw_body === 'string' ? r.raw_body.trim() : '';
+    const tail = raw ? '｜上游原文：' + raw : '';
+    return { text: '✗ 不可用 · ' + model + ' · ' + ms + ' · ' + why + tail, bad: true };
   }
 
   return { describe };

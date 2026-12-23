@@ -97,19 +97,19 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 	case "wb_protocols":
 		s.adminRelayWbProtocols(w, r)
 	case "trae_cred_parse", "trae_models_import":
-		s.adminTraeExtra(w, r, route)
+		s.adminTraeExtraForOwner(w, r, route, uid)
 
 	// ---- 登录流程（凭据由前端内联传入，不查库）----
 	case "trae_login_start":
-		s.adminTraeLoginStart(w, r)
+		s.adminTraeLoginStartForOwner(w, r, uid)
 	case "trae_login_poll":
-		s.adminTraeLoginPoll(w, r)
+		s.adminTraeLoginPollForOwner(w, r, uid)
 	case "trae_login_complete":
-		s.adminTraeLoginComplete(w, r)
+		s.adminTraeLoginCompleteForOwner(w, r, uid)
 	case "wb_login_start":
-		s.adminRelayWbLoginStart(w, r)
+		s.adminRelayWbLoginStartForOwner(w, r, uid)
 	case "wb_login_poll":
-		s.adminRelayWbLoginPoll(w, r)
+		s.adminRelayWbLoginPollForOwner(w, r, uid)
 	case "wb_probe_effort":
 		s.adminRelayWbProbeEffort(w, r, uid)
 	case "wb_model_tps":
@@ -120,9 +120,9 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 	// ---- Qoder 专属（PAT 换取凭据 / 模型目录 / 额度 / 每日奖励）----
 	// PAT 换取不读库内凭据，无越权面；其余三条内部按 ownerUID 校验归属。
 	case "qoder_pat_login":
-		s.adminRelayProvidersQoderPatLogin(w, r)
+		s.adminRelayProvidersQoderPatLoginForOwner(w, r, uid)
 	case "qoder_oauth_begin", "qoder_oauth_poll":
-		s.adminRelayQoderOAuth(w, r, route)
+		s.adminRelayQoderOAuthForOwner(w, r, route, uid)
 	case "qoder_probe":
 		s.adminRelayProvidersQoderProbe(w, r, uid)
 	case "qoder_credits":
