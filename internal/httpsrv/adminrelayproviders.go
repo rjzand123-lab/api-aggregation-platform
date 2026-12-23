@@ -23,6 +23,8 @@ func (s *Server) adminRelayProviders(w http.ResponseWriter, r *http.Request, rou
 	switch route {
 	case "qoder_pat_login":
 		s.adminRelayProvidersQoderPatLogin(w, r)
+	case "qoder_oauth_begin", "qoder_oauth_poll":
+		s.adminRelayQoderOAuth(w, r, route)
 	case "qoder_probe":
 		s.adminRelayProvidersQoderProbe(w, r)
 	case "qoder_credits":
@@ -57,6 +59,10 @@ func (s *Server) adminRelayProviders(w http.ResponseWriter, r *http.Request, rou
 		s.adminRelayProvidersDoubaoCredsCheck(w, r)
 	case "doubao_probe":
 		s.adminRelayProvidersDoubaoProbe(w, r)
+	case "alipay_probe":
+		s.adminRelayProvidersAlipayProbe(w, r)
+	case "alipay_providers":
+		s.adminRelayProvidersAlipayProviders(w, r)
 	default:
 		apiErr(w, "未知反代路由: "+route, 400)
 	}

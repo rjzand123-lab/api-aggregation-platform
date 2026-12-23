@@ -210,12 +210,15 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"relay_checkin_save":     {h: (*Server).adminRelayAccount},
 	"relay_checkin_all":      {h: (*Server).adminRelayAccount},
 	"relay_credits_refresh":  {h: (*Server).adminRelayAccount},
+	"relay_account_export":   {h: (*Server).adminRelayAccount, ro: true},
+	"relay_account_import":   {h: (*Server).adminRelayAccount},
 	"relay_device_reset":     {h: (*Server).adminRelayAccount},
 	"relay_device_clear":     {h: (*Server).adminRelayAccount},
 	"relay_device_get":       {h: (*Server).adminRelayAccount},
 	"relay_credits_settings": {h: (*Server).adminRelayAccount, ro: true},
 	"relay_checkin_settings": {h: (*Server).adminRelayAccount, ro: true},
 	"relay_wb_thinking":      {h: (*Server).adminRelayAccount, ro: true},
+	"relay_qoder_settings":   {h: (*Server).adminRelayAccount, ro: true},
 
 	// —— 反代探测扩展 ——
 	"relay_probe":        {h: (*Server).adminRelayProbeExtra},
@@ -228,6 +231,8 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"wb_credits":          {h: (*Server).adminRelay, ro: true},
 	"relay_refresh_all":   {h: (*Server).adminRelayRefreshAll},
 	"wb_checkin":          {h: (*Server).adminRelay},
+	"wb_benefits":         {h: (*Server).adminRelay, ro: true},
+	"wb_benefit_claim":    {h: (*Server).adminRelay},
 	"wb_draw_image":       {h: (*Server).adminRelay},
 	"wb_video_submit":     {h: (*Server).adminRelay},
 	"wb_video_poll":       {h: (*Server).adminRelay},
@@ -262,6 +267,8 @@ func init() {
 var adminHandlersPart3 = map[string]adminRoute{
 	// —— 反代厂商 ——
 	"qoder_pat_login":       {h: (*Server).adminRelayProviders},
+	"qoder_oauth_begin":     {h: (*Server).adminRelayProviders},
+	"qoder_oauth_poll":      {h: (*Server).adminRelayProviders, ro: true},
 	"qoder_probe":           {h: (*Server).adminRelayProviders, ro: true},
 	"qoder_credits":         {h: (*Server).adminRelayProviders, ro: true},
 	"qoder_checkin":         {h: (*Server).adminRelayProviders},
@@ -279,6 +286,8 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"iflow_probe":           {h: (*Server).adminRelayProviders, ro: true},
 	"doubao_creds_check":    {h: (*Server).adminRelayProviders, ro: true},
 	"doubao_probe":          {h: (*Server).adminRelayProviders, ro: true},
+	"alipay_probe":          {h: (*Server).adminRelayProviders, ro: true},
+	"alipay_providers":      {h: (*Server).adminRelayProviders, ro: true},
 
 	// —— 设置扩展 ——
 	"rpm_settings":     {h: (*Server).adminSettingsExt, ro: true},
@@ -377,8 +386,8 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"mihomo_control":    {h: (*Server).adminProxy},
 	"proxy_nodes":       {h: (*Server).adminProxy, ro: true},
 	"proxy_node_select": {h: (*Server).adminProxy},
-	"account_proxy_get":  {h: (*Server).adminProxy, ro: true},
-	"account_proxy_set":  {h: (*Server).adminProxy},
+	"account_proxy_get": {h: (*Server).adminProxy, ro: true},
+	"account_proxy_set": {h: (*Server).adminProxy},
 
 	// —— 反代列表 ——
 	"relay_sources": {h: (*Server).adminRelayList, ro: true},

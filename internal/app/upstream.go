@@ -134,7 +134,7 @@ type UpstreamResponse struct {
 // 7 套反代协议各有独立实现，见 upstream_relay.go）
 func (a *App) BuildRequest(src map[string]any, upstreamKey string, body map[string]any, stream bool) (*UpstreamRequest, error) {
 	// 剔除网关内部私有键，防止随 payload 泄漏到上游。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	StripTrimCtx(body)
 	StripThinkPolicy(body)
 	baseURL := strings.TrimRight(strOf(src, "base_url"), "/")
@@ -225,7 +225,7 @@ func (a *App) BuildRequest(src map[string]any, upstreamKey string, body map[stri
 		if cred == nil || cred.UID == "" {
 			return nil, fmt.Errorf("Qoder 渠道凭据不可用：缺少 token/uid，请重新做 PAT 登录")
 		}
-		return QoderBuildRequest(src, cred, body)
+		return a.QoderBuildRequest(src, cred, body)
 
 	case "qwen-code":
 		// Qwen Code：标准 OpenAI 兼容，请求体原样透传，只补 Bearer 与官方身份头。
@@ -250,6 +250,14 @@ func (a *App) BuildRequest(src map[string]any, upstreamKey string, body map[stri
 			return nil, fmt.Errorf("豆包渠道凭据不可用：缺少必需 cookie（sessionid / sessionid_ss / sid_tt / uid_tt）")
 		}
 		return DoubaoBuildRequest(src, cred, body, stream)
+
+	case "alipay":
+		// 支付宝 MaaS：OpenAI 兼容 + 模型厂商路由字段（provider）校验。
+		cred := AlipayParseCredential(upstreamKey)
+		if cred == nil {
+			return nil, fmt.Errorf("支付宝渠道凭据不可用：请填写有效 API Key")
+		}
+		return a.AlipayBuildRequest(src, cred, body, stream)
 
 	case "gemini-cli":
 		// Gemini CLI：Code Assist 私有 JSON；凭据续期 + 项目号发现在 GeminiPrepareRequest 内。

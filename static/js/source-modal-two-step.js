@@ -11,13 +11,14 @@
 const SourceModalTwoStep = (() => {
   const T = App.esc;
   const KNOWN_NAMES = {
-    trae: 'Trae', workbuddy: 'WorkBuddy', qoder: 'Qoder', doubao: '豆包'
+    trae: 'Trae', workbuddy: 'WorkBuddy', qoder: 'Qoder', doubao: '豆包', alipay: '支付宝 MaaS'
   };
   const KNOWN_NOTES = {
     trae: '字节 Trae 客户端通道，支持扫码/凭据解析、积分、签到、模型与档位',
     workbuddy: '腾讯 WorkBuddy / CodeBuddy 通道，支持扫码登录、积分、签到与自动化',
     qoder: '阿里 Qoder 通道，支持 PAT 登录、模型目录、额度与每日奖励',
-    doubao: '豆包网页版 Cookie 通道（文本对话）'
+    doubao: '豆包网页版 Cookie 通道（文本对话）',
+    alipay: '支付宝 MaaS 官方 API（OpenAI 兼容，支持指定模型厂商）'
   };
 
   /** 规范化渠道清单：只保留有 id 的项，补中文名与说明 */

@@ -31,6 +31,7 @@ const SourceModelsFetch = (() => {
         if (m.multiplier !== undefined) hit.mult = m.multiplier;
         if (Array.isArray(m.promos)) hit.promos = m.promos;
         if (typeof m.busy_level === 'string') hit.busyLevel = m.busy_level;
+        if (typeof m.note === 'string' && m.note !== '') hit.note = m.note;
         hit.vis = vision;
         hit.meta.vision = vision;
         // 档位声明（Trae 的 models.json 会带；上游下发，不在前端猜）
@@ -48,6 +49,7 @@ const SourceModelsFetch = (() => {
         models.push({ id, display: (typeof m.name === 'string' && m.name !== '') ? m.name : '', on: false, vis: vision, mult: m.multiplier,
           promos: Array.isArray(m.promos) ? m.promos : [],
           busyLevel: typeof m.busy_level === 'string' ? m.busy_level : '',
+          note: typeof m.note === 'string' ? m.note : '',
           reasoning, effortOptions: Array.isArray(m.effort_options) ? m.effort_options : [],
           effortByFunction: (m.effort_by_function && typeof m.effort_by_function === 'object') ? m.effort_by_function : null,
           meta: { free: false, vision, coding: false, chat: true, speed_ms: 0 } });

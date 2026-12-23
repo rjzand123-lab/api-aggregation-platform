@@ -1,10 +1,4 @@
-// 反代来源的「账号展示串」（对应 PHP common/relay-account.php relay_account_label）。
-//
-// 职责：从已解密的凭据里提取「能认人、但不泄露完整凭据」的短标签，
-// 供后台「反代渠道」列表的「账号」列展示。
-//
-// 安全：只输出 uid 前几位、API Key 前 4 位、profileArn 末 6 位等截断信息，
-// 绝不回显 accessToken / refreshToken / 完整 Key。
+// 反代来源的「账号展示串」：只输出截断信息，绝不回显完整凭据。
 package app
 
 import (
@@ -23,6 +17,10 @@ func RelayAccountLabel(protocol, credentialJSON string) string {
 		// iFlow 允许直接填裸 API Key（见 relay.py 的凭据提示），
 		// 这类凭据不是 JSON，按 Key 前缀展示而不是误报「格式异常」。
 		if protocol == "iflow" && !strings.HasPrefix(raw, "{") {
+			return runePrefix(raw, 4) + "***"
+		}
+		// 支付宝同样允许直接贴裸 API Key（非 JSON）
+		if protocol == "alipay" && !strings.HasPrefix(raw, "{") {
 			return runePrefix(raw, 4) + "***"
 		}
 		// 豆包同样允许直接粘贴裸 Cookie 头（非 JSON），按 sessionid 前缀展示
@@ -108,6 +106,13 @@ func RelayAccountLabel(protocol, credentialJSON string) string {
 			return runePrefix(v, 4) + "***"
 		}
 		return "—"
+
+	case "alipay":
+		key := str("apiKey")
+		if key == "" {
+			return "—"
+		}
+		return runePrefix(key, 4) + "***"
 
 	case "trae":
 		// 例：张三 · UID uid-778…（账号名 + userId 前 8 位）

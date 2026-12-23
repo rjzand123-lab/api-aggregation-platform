@@ -1,20 +1,4 @@
-// 通用字段适配层：流水线调度
-//
-// 本文件只负责「调度」——按语义依次走识别 → 归一 → 渲染，
-// 并在渲染不了时按密钥的三档策略收尾。具体语义的编解码在 field_codecs.go，
-// 形态解析在 field_form.go + field_baseline.go，
-// 上游拒绝的识别与学习在 field_reject.go / field_convert_retry.go。
-//
-// 三档策略的落点（见 field_compat.go 的说明）：
-//
-//	passthrough   整段跳过，body 一个字都不动
-//	convert_only  尝试转换；转不了就**原样发送**，交给上游裁决
-//	ensure        尝试转换；转不了就**丢弃该字段**，保证请求可用（默认）
-//
-// 注意「转换」本身始终要做（passthrough 除外）——三档的区别只在于
-// 「转换失败之后怎么办」，不是「要不要转换」。
-//
-// 语义与接口定义见 field_semantic.go。
+// 通用字段适配层调度；三档策略见 field_compat.go，语义定义见 field_semantic.go。
 package app
 
 import (
@@ -25,7 +9,7 @@ import (
 // 网关不该按 OpenAI 语义改写；见 prepare.go 里 workbuddy/trae 的历史处理）
 func relayProtoPassthrough(proto string) bool {
 	switch strings.ToLower(strings.TrimSpace(proto)) {
-	case "workbuddy", "trae", "qoder", "gemini-cli", "kiro", "iflow", "doubao":
+	case "workbuddy", "trae", "qoder", "gemini-cli", "kiro", "iflow", "doubao", "alipay":
 		return true
 	}
 	return false
@@ -80,13 +64,7 @@ func (a *App) AdaptFields(body map[string]any, ctx AdaptContext) AdaptResult {
 		if form != "" && form != string(FormNone) &&
 			!a.fieldUnsupported(unsupported, codec.Semantic()) {
 
-			// 「关不掉思考」优先按策略处理，不要盲目渲染后撞上游 400
-			//
-			// 2026-11-30 修（P0）：旧实现在 convert_only（默认档）下
-			// 「原样透传 + continue」，于是客户端明确要求 OFF 却拿到思考结果。
-			// 现在 thinkingDisableBlocked 只在「支持思考但关不掉」时返回非空，
-			// 此时默认**明确拒绝**（不再静默），只有密钥显式配 ensure/passthrough
-			// 才会走到这里（它返回空串，走正常流程）。
+			// 「关不掉思考」优先按策略处理，不要盲目渲染后撞上游 400（见 thinkingDisableBlocked）。
 			if codec.Semantic() == SemThinking {
 				if rj := a.thinkingDisableBlocked(ctx, value); rj != "" {
 					res.Reject = rj

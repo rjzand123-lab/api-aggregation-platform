@@ -48,6 +48,8 @@ const SourceRelayPanel = (() => {
       RelayCreds.bind(Object.assign({ call, setCredential, ctx }, RelayCreds.meta(id)));
     } else if (id === 'iflow' && typeof RelayKey !== 'undefined') {
       RelayKey.bind({ call, setCredential, ctx, probeRoute: 'iflow_probe' });
+    } else if (id === 'alipay' && typeof RelayKey !== 'undefined') {
+      RelayKey.bind({ call, setCredential, ctx, probeRoute: 'alipay_probe' });
     } else if (id === 'doubao' && typeof window !== 'undefined' && window.RelayDoubao) {
       // 豆包：裸 Cookie 凭据 + 静态模型候选（上游无稳定 /models）
       RelayDoubao.bind(Object.assign({ call, setCredential, ctx }, RelayDoubao.meta()));
