@@ -72,13 +72,28 @@ func (a *App) hasNonDailyPackage(userID int) bool {
 	return a.hasPackageAt(userID, a.BillingIsPeak(nil), false)
 }
 
+// hasNonDailyPackageForTier 有覆盖指定档位的非每日可用额度包
+func (a *App) hasNonDailyPackageForTier(userID, tier int) bool {
+	return a.hasPackageAtTier(userID, a.BillingIsPeak(nil), false, tier)
+}
+
 // hasDailyPackage 有可用的每日免费额度
 func (a *App) hasDailyPackage(userID int) bool {
 	return a.hasPackageAt(userID, a.BillingIsPeak(nil), true)
 }
 
+// hasDailyPackageForTier 有覆盖指定档位的每日免费额度
+func (a *App) hasDailyPackageForTier(userID, tier int) bool {
+	return a.hasPackageAtTier(userID, a.BillingIsPeak(nil), true, tier)
+}
+
 // hasPackageAt 某时刻、某类批次是否可用（按时段过滤谷价版）
 func (a *App) hasPackageAt(userID int, peak bool, daily bool) bool {
+	return a.hasPackageAtTier(userID, peak, daily, -1)
+}
+
+// hasPackageAtTier 某时刻、某类批次是否覆盖指定档位（tier<0 表示不限档位）
+func (a *App) hasPackageAtTier(userID int, peak bool, daily bool, tier int) bool {
 	if userID <= 0 {
 		return false
 	}
@@ -87,6 +102,9 @@ func (a *App) hasPackageAt(userID int, peak bool, daily bool) bool {
 			continue
 		}
 		if peak && g.PeakMode() == usergrant.PeakNone {
+			continue
+		}
+		if tier >= 0 && !grantCoversTier(g, tier) {
 			continue
 		}
 		return true
@@ -108,16 +126,25 @@ func autoStageChannel(stage string) BillingChannel {
 //	按量付费：余额 > 0（余额不足时不该挡住后面的免费额度）
 //	每日免费额度：有当日额度
 func (a *App) stageUsable(c *Client, stage string) bool {
+	return a.stageUsableForTier(c, stage, keyTierOf(c))
+}
+
+// stageUsableForTier 该段能否支付指定档位的这一笔
+//
+//	购买包：有覆盖该档位、剩余且当前时段允许的非每日包
+//	按量付费：余额 > 0（余额不足时不该挡住后面的免费额度）
+//	每日免费额度：有覆盖该档位且有余量的当日额度
+func (a *App) stageUsableForTier(c *Client, stage string, tier int) bool {
 	if c == nil || c.UserID == nil || *c.UserID <= 0 {
 		return false
 	}
 	switch stage {
 	case StagePaid:
-		return a.hasNonDailyPackage(*c.UserID)
+		return a.hasNonDailyPackageForTier(*c.UserID, tier)
 	case StageBalance:
 		return floatOf(c.User, "balance") > 0
 	case StageDaily:
-		return a.hasDailyPackage(*c.UserID)
+		return a.hasDailyPackageForTier(*c.UserID, tier)
 	}
 	return false
 }

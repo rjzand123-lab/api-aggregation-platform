@@ -22,39 +22,9 @@ func (s *Server) chatPreflight(w http.ResponseWriter, r *http.Request, c *app.Cl
 		return nil, false
 	}
 
-	// 客户端日限额
-	daily := intOfMap(c.Key, "daily_limit")
-	if daily > 0 && s.App.ClientUsedToday(c.KeyID) >= daily {
-		clientAPIError(w, "已达今日请求上限", 429, "rate_limit_exceeded")
-		return nil, false
-	}
-	// 日限额计数：检查通过后立即 +1。
-	//
-	// 此前这里**只检查不计数**：ClientUsedToday 读的是 rate_counters 里
-	// `ckey='client:<id>'` 的行，而请求链路上没有任何地方写入这条计数
-	// （RateHit 只在用户端动作节流 ThrottleFail 里调用，与 API 请求无关）。
-	// 于是计数器恒为 0，daily_limit 设成任何值都不生效 —— 形同虚设。
-	// 实测库中 client:* 计数器为 0 条，证实该缺陷。
-	if daily > 0 {
-		s.App.RateHit("client:"+app.Itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
-	}
-
-	// 每分钟限速（主动限流，保护本站）。
-	//
-	// 与上游限流应对是两回事：那套是「上游嫌我们快，换账号重试」，
-	// 目的是让用户能调通；这里是「我们嫌用户快，直接拒绝」，目的是
-	// 保护本站不被脚本刷爆。两套并存，互不替代。
-	//
-	// 账号 + IP 双维度，用同一套等级阈值（需求方口径）：单密钥刷爆会被
-	// 账号维度拦住，多开密钥绕过会被 IP 维度拦住。
-	if sec := s.App.RPMExceeded(c, app.ResolveClientIP(r.Header, r.RemoteAddr, s.App, nil)); sec > 0 {
-		clientAPIError(w, rpmRejectMessage(s.App, c, sec), 429, "rpm_limit_exceeded")
-		return nil, false
-	}
-
-	// 余额拦截门
-	if gate := s.App.BillingGate(c); gate != nil {
-		clientAPIError(w, gate.Message, gate.Code, gate.Type)
+	// 日限额、每分钟限速、余额/额度包门：与 /v1/messages 共用同一套实现。
+	if rej := s.v1QuotaGate(r, c); rej != nil {
+		clientAPIError(w, rej.Message, rej.Code, rej.Type)
 		return nil, false
 	}
 

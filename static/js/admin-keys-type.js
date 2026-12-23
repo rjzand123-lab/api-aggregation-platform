@@ -64,12 +64,10 @@ window.AdminKeysType = (() => {
           </div>
           <label>模型档位</label>
           <div id="key-type-tier-box"></div>
-          <label class="tier-check" style="margin-top:8px;"><input type="checkbox" id="type-lock"${+k.tier_locked ? ' checked' : ''}> 锁定此密钥的档位范围</label>
-          <p class="modal-sub" style="margin-top:4px;">不勾选：跟随用户等级与额外额度自动开放；勾选：严格只允许上面勾选的档位。</p>
           <div id="exhaust-wrap">
             <label>自动模式的扣费顺序（从上往下依次尝试）</label>
             <div id="order-list" style="margin-top:8px;"></div>
-            <p class="modal-sub" style="margin-top:6px;">排在前面的先用；某一段付不起时自动跳到下一段，全部付不起才会被拒绝。</p>
+            <p class="modal-sub" style="margin-top:6px;">排在前面的先用；某一段付不起当前档位时自动跳到下一段，全部付不起才会被拒绝。</p>
           </div>
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>
@@ -130,13 +128,11 @@ window.AdminKeysType = (() => {
       if (!tiers.length) { App.flash('请选择一个模型档位', true); return; }
       try {
         // key_type 由后端按掩码推导（反代类型已退场）
-        const lockEl = document.getElementById('type-lock');
         await Api.call('/api/admin?route=key_type_update', {
           method: 'POST',
           body: {
             id: keyId,
             key_tiers: KeyTiers.maskOf(tiers),
-            tier_locked: lockEl && lockEl.checked ? 1 : 0,
             billing_mode: billMode,
             auto_order: order.join(','),
           },

@@ -42,6 +42,17 @@ func (a *App) PickBillingChannel(c *Client) BillingChannel {
 	if c == nil || c.UserID == nil || *c.UserID <= 0 {
 		return ChannelBalance
 	}
+	return a.pickBillingChannelForTier(c, keyTierOf(c))
+}
+
+// pickBillingChannelForTier 按指定档位选择通道（BillingCharge 用实际源档位）
+//
+// 自动模式的每一段都必须真的能付当前档位，否则跳到下一段；全都不行再
+// 回落余额，由余额门给出明确拒绝。
+func (a *App) pickBillingChannelForTier(c *Client, tier int) BillingChannel {
+	if c == nil || c.UserID == nil || *c.UserID <= 0 {
+		return ChannelBalance
+	}
 	// ⓪ 手动模式（2026-12-08）：密钥设置里的 tab 说了算，优先于下面四条自动规则。
 	//
 	// 为什么排在自动规则之前：这是用户自己的选择。此前「用哪个口袋」完全由系统算，
@@ -54,7 +65,7 @@ func (a *App) PickBillingChannel(c *Client) BillingChannel {
 	//
 	// 详细决策记录已移入知识库与提交说明。
 	for _, stage := range c.AutoOrder {
-		if a.stageUsable(c, stage) {
+		if a.stageUsableForTier(c, stage, tier) {
 			return autoStageChannel(stage)
 		}
 	}
@@ -63,12 +74,17 @@ func (a *App) PickBillingChannel(c *Client) BillingChannel {
 	return ChannelBalance
 }
 
-// narrowToPrimaryTier 「只有初级档额度」时生效档位的收窄判定（2026-12-08）
+// keyTierOf 该密钥自身勾选的档位序号（0..3）
 //
-// 详细决策记录已移入知识库与提交说明。
-func narrowToPrimaryTier(mask, planMask int, channel BillingChannel) int {
-	if planMask != 0 || channel == ChannelBalance {
-		return mask
+// 优先读 key_tiers 原值（TierMask）；老键没有该值时回落到生效掩码。
+// 运行时 EffectiveTierMask 已经固定等于 TierMask，这里兼容只构造了
+// EffectiveTierMask 的调用方与历史测试。
+func keyTierOf(c *Client) int {
+	if c == nil {
+		return 0
 	}
-	return 1
+	if c.TierMask != 0 {
+		return SingleTierOf(c.TierMask)
+	}
+	return SingleTierOf(c.EffectiveTierMask)
 }

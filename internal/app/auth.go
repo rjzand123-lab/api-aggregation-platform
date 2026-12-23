@@ -41,7 +41,7 @@ type Client struct {
 	// ExtraTierMask 额外额度当前**有效**的档位掩码（停用/过期/用尽恒为 0）
 	ExtraTierMask int
 	// RelayAllowed 该密钥当前能否访问**反代源**
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	RelayAllowed bool
 	// RelayOwned 反代权限是否**本来就属于该用户**（全权限=5 / 等级顶格）
 	//
@@ -50,16 +50,17 @@ type Client struct {
 	// 否则老用户调用反代会被无故扣掉一份赠送额度。
 	RelayOwned bool
 	// PlanTierMask 档位月卡当前开放的档位（0 = 没有月卡或已过期）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	PlanTierMask int
 	// EffectiveTierMask 运行时真正生效的掩码
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	EffectiveTierMask int
 	// TierLocked 该密钥是否勾了「暂不使用资源包」
-// 详细决策记录已移入知识库与提交说明。
+	//
+	// 2026-12-23：仅保留读取兼容 DB/API，buildClient 不再用它改变生效档位。
 	TierLocked bool
 	// GrantExhaustStop 额度包用尽后是否「用完即停」（2026-12-05 方案 A）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	GrantExhaustStop bool
 }
 
@@ -216,21 +217,12 @@ func (a *App) buildClient(row map[string]any) *Client {
 	// → 判成停 → 不扣钱。方向偏保守，见字段注释。
 	c.GrantExhaustStop = intOf(row, "grant_exhaust_action") == 0
 
-	// 运行时生效掩码（**2026-12-04 最终口径：包可以临时解锁高级渠道**）
-	//
-	// 详细决策记录已移入知识库与提交说明。
-	if c.TierLocked {
-		c.EffectiveTierMask = c.TierMask | c.PlanTierMask
-	} else {
-		c.EffectiveTierMask = c.TierMask | c.ExtraTierMask | c.PlanTierMask
-	}
-
-	// 只有「这一笔真的用额度包付账」时才锁到初级档（2026-12-05 方案 A，
-	// 2026-12-08 通道修正）。
-	// 详细决策记录已移入知识库与提交说明。
-	if a.UserGrantSet(*c.UserID).OnlyFreeTier(a.Now()) {
-		c.EffectiveTierMask = narrowToPrimaryTier(c.EffectiveTierMask, c.PlanTierMask, a.PickBillingChannel(c))
-	}
+	// 运行时生效档位（2026-12-23 最终口径）：密钥可用档位固定为自身勾选的
+	// key_tiers。额度包与档位月卡都不再扩大可用档位，只作为扣费口袋参与
+	// 自动模式选择；tier_locked 列保留兼容读取，但不再参与运行时判定。
+	// 旧「只有初级档额度时收窄到初级」的逻辑也一并删除：密钥档位固定，
+	// 自动回落负责选择当前档位真的能付的口袋。
+	c.EffectiveTierMask = c.TierMask
 
 	// 专享（2026-11-27）：贡献者身份自动叠加，用户不可手动勾选/取消。
 	//

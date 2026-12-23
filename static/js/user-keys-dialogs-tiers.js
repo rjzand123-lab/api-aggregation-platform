@@ -49,17 +49,12 @@ const UserKeysDialogTiers = (() => {
           <label>模型档位（单选）</label>
           <div id="tiers-box"></div>
           ${extra.length ? '<p class="modal-sub">该密钥含历史授权的高档位，保存时会保留。</p>' : ''}
-          <label class="tier-check" style="margin-top:8px;"><input type="checkbox" id="tiers-lock"${+key.tier_locked ? ' checked' : ''}> 锁定此密钥的档位范围</label>
-          <p class="modal-sub" style="margin-top:4px;">
-            不勾选（默认）：这把密钥自动跟随你当前的等级与额外额度，管理员给你加额度后立即生效。<br>
-            勾选：严格只允许上面勾选的档位，<b>之后新增的额度也不会自动开放</b>（适合「免费专用」这类固定用途的密钥）。
-          </p>
           <!-- 自动模式的顺序（2026-12-08）：只在「自动」下有意义，用户自己排 -->
           <div id="exhaust-wrap">
             <label>自动模式的扣费顺序（从上往下依次尝试）</label>
             <div id="order-list" style="margin-top:8px;"></div>
             <p class="modal-sub" style="margin-top:6px;">
-              排在前面的先用；某一段付不起（没包 / 余额为 0 / 没当日免费额度）时，
+              排在前面的先用；某一段付不起当前档位（没包 / 包不覆盖这一档 / 余额为 0 / 没当日免费额度）时，
               自动跳到下一段。全部付不起才会被拒绝。
             </p>
           </div>
@@ -71,7 +66,6 @@ const UserKeysDialogTiers = (() => {
       </div>`);
     const box = document.getElementById('tiers-box');
     KeyTiers.render(box, allowed, picked.length ? picked : [-1], !!me.is_contributor);
-    const lockEl = document.getElementById('tiers-lock');
     const orderList = document.getElementById('order-list');
     const ORDER_NAMES = {
       paid: '购买的额度包',
@@ -113,7 +107,7 @@ const UserKeysDialogTiers = (() => {
     // 「用完继续扣余额」只在「自动」下有意义：手动模式已经指定了口袋，
     // 那个开关再显示只会让人以为还能再兜一层。
     const BILL_HINTS = {
-      0: '自动：有可用额度包就先走额度包；包用完了，按下面「用完继续扣余额」的开关决定停还是扣余额。',
+      0: '自动：按下面顺序从前往后找第一个能支付当前档位的口袋；付不起就跳过，继续看下一项。',
       1: '按量付费：一律从余额扣钱，不看额度包。勾了哪一档就能调哪一档，超出你等级的部分按跨档倍率加价；余额为 0 会被拒绝。',
       2: '只用额度包：只从额度包出，绝不扣余额。包用完或过期就直接拒绝，需要你自己切回来。',
     };
@@ -146,8 +140,6 @@ const UserKeysDialogTiers = (() => {
           body: {
             id: key.id,
             key_tiers: KeyTiers.maskOf(tiers),
-            // 档位锁定：1=严格按上面勾选（自我限制），0=跟随等级+额外额度
-            tier_locked: lockEl && lockEl.checked ? 1 : 0,
             // 计费方式：0=自动 1=按量付费 2=只用额度包（见 app/billmode.go）
             billing_mode: billMode,
             // 自动模式的三段顺序（paid/balance/daily）：从上往下依次尝试

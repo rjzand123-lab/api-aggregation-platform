@@ -5,6 +5,9 @@
   var SETS = window.SidebarData.SETS;
   var render = window.SidebarRender.render;
   var STORE_KEY = 'apigw-sidefold';
+  var sidebarState = null;   // 当前已渲染的 {host, cfg, selfUse}，供保存后刷新复用
+  var pendingLayout = null;  // 首次渲染完成前收到的保存结果，渲染时优先使用
+  var resizeBound = false;
 
   /* 折叠记忆：数组存「用户手动展开过」的组名。默认收起由数据的 folded 标记决定，
      用户手动展开/收起过一次后就以记忆为准（记忆优先于默认） */
@@ -44,7 +47,19 @@
      这样即使某页下线、配置里有脏数据，菜单也不会缺项。 */
   function applyLayout(cfg, layout) {
     var byHref = {};
-    cfg.nav.forEach(function (it) { if (!it.section) byHref[it.href] = it; });
+    var defaultGroupOf = {};
+    var defaultFoldedOf = {};
+    var section = '';
+    var sectionFolded = false;
+    cfg.nav.forEach(function (it) {
+      if (it.section) { section = it.section; sectionFolded = !!it.folded; return; }
+      if (it.href) {
+        byHref[it.href] = it;
+        defaultGroupOf[it.href] = section;
+        defaultFoldedOf[it.href] = sectionFolded;
+      }
+    });
+    var RARE_TITLE = (window.SidebarData && window.SidebarData.RARE_TITLE) || '不常用';
     var groups = [], seen = {}, byTitle = {};
     layout.forEach(function (s) {
       var base = byHref[s.href];
@@ -52,11 +67,15 @@
       seen[s.href] = 1;
       // 保存的「是否收进不常用」优先于默认；未保存过（旧配置）时沿用默认
       var it = (typeof s.rare === 'boolean') ? Object.assign({}, base, { rare: s.rare }) : base;
+      // 旧配置可能把「不常用」存成真实分组名；它是渲染收纳区，不是分组
+      var groupTitle = s.group;
+      var fallback = !groupTitle || groupTitle === RARE_TITLE;
+      if (fallback) groupTitle = defaultGroupOf[s.href] || '其他';
       // 同名组只建一次：先查已有，没有再新建，组顺序按首次出现
-      var g = byTitle[s.group];
+      var g = byTitle[groupTitle];
       if (!g) {
-        g = { title: s.group, folded: !!s.folded, items: [] };
-        byTitle[s.group] = g;
+        g = { title: groupTitle, folded: fallback ? !!defaultFoldedOf[s.href] : !!s.folded, items: [] };
+        byTitle[groupTitle] = g;
         groups.push(g);
       }
       g.items.push(it);
@@ -77,6 +96,35 @@
       g.items.forEach(function (it) { nav.push(it); });
     });
     return Object.assign({}, cfg, { nav: nav });
+  }
+
+  /* 用当前侧栏配置重新渲染；layout 由调用方传入，保存后不必再请求一次。 */
+  function paint(layout) {
+    if (!sidebarState) return false;
+    var host = sidebarState.host;
+    var cfg = sidebarState.cfg;
+    var finalCfg = window.SidebarData.filterNav
+      ? window.SidebarData.filterNav(cfg, sidebarState.selfUse)
+      : cfg;
+    // 管理端菜单可由管理员在「菜单设置」页改分组与顺序（存 settings 表）
+    if (layout && layout.length) finalCfg = applyLayout(finalCfg, layout);
+    // 标了 rare 的入口最后统一收进「不常用」组；原分组归属不变，勾掉即回原分组
+    if (window.SidebarData.collectRare) {
+      finalCfg = Object.assign({}, finalCfg, { nav: window.SidebarData.collectRare(finalCfg.nav) });
+    }
+    render(host, finalCfg);
+    initFold(host);
+    initDrawer(host);
+    return true;
+  }
+
+  /* 保存菜单后由菜单设置页调用；重复渲染不会重复绑定抽屉事件或插入汉堡按钮。 */
+  function refresh(layout) {
+    if (!sidebarState) {
+      pendingLayout = layout || null;
+      return !!(pendingLayout && document.querySelector('.sidebar[data-sidebar], aside[data-sidebar]'));
+    }
+    return paint(layout);
   }
 
   function initFold(host) {
@@ -155,21 +203,34 @@
 
     var close = function () {
       document.body.classList.remove('nav-open');
-      if (hamburger) hamburger.classList.remove('is-open');
+      var h = document.getElementById('nav-hamburger');
+      if (h) h.classList.remove('is-open');
     };
-    if (hamburger) hamburger.addEventListener('click', function () {
-      var open = document.body.classList.toggle('nav-open');
-      hamburger.classList.toggle('is-open', open);
-    });
-    if (mask) mask.addEventListener('click', close);
-    if (closeBtn) closeBtn.addEventListener('click', close);
+    if (hamburger && !hamburger.__navBound) {
+      hamburger.addEventListener('click', function () {
+        var open = document.body.classList.toggle('nav-open');
+        hamburger.classList.toggle('is-open', open);
+      });
+      hamburger.__navBound = true;
+    }
+    if (mask && !mask.__navBound) {
+      mask.addEventListener('click', close);
+      mask.__navBound = true;
+    }
+    if (closeBtn && !closeBtn.__navBound) {
+      closeBtn.addEventListener('click', close);
+      closeBtn.__navBound = true;
+    }
     var nav = host.querySelector('.side-nav');
     if (nav) nav.addEventListener('click', function (e) {
       if (e.target.closest('.side-link')) close();
     });
-    window.addEventListener('resize', function () {
-      if (window.innerWidth > 900) close();
-    });
+    if (!resizeBound) {
+      window.addEventListener('resize', function () {
+        if (window.innerWidth > 900) close();
+      });
+      resizeBound = true;
+    }
   }
 
   function boot() {
@@ -184,18 +245,10 @@
     var renderWith = function (selfUse, layout) {
       if (done) return;
       done = true;
-      var finalCfg = window.SidebarData.filterNav
-        ? window.SidebarData.filterNav(cfg, selfUse)
-        : cfg;
-      // 管理端菜单可由管理员在「菜单设置」页改分组与顺序（存 settings 表）
-      if (layout && layout.length) finalCfg = applyLayout(finalCfg, layout);
-      // 标了 rare 的入口最后统一收进「不常用」组；原分组归属不变，勾掉即回原分组
-      if (window.SidebarData.collectRare) {
-        finalCfg = Object.assign({}, finalCfg, { nav: window.SidebarData.collectRare(finalCfg.nav) });
-      }
-      render(host, finalCfg);
-      initFold(host);
-      initDrawer(host);
+      sidebarState = { host: host, cfg: cfg, selfUse: selfUse };
+      var useLayout = pendingLayout || layout;
+      pendingLayout = null;
+      paint(useLayout);
     };
 
     if (window.fetch) {
@@ -223,6 +276,8 @@
     }
     renderWith(false, null);
   }
+
+  window.SidebarRefresh = refresh;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);

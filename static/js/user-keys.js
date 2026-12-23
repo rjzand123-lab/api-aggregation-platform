@@ -34,18 +34,6 @@
     const cls = (m & 4) ? 'err' : (m & 2) ? 'mid' : 'ok';
     return '<span class="badge ' + cls + '">' + T(KeyTiers.describe(m)) + '</span>';
   };
-  /** 「资源包」单元格：tier_locked=1 表示先不使用额度包；字段见 internal/app/auth_part2.go。 */
-  const tierScopeCell = k => {
-    const locked = +k.tier_locked;
-    const txt = locked
-      ? '<span class="badge mid" title="只按上面勾选的档位走，资源包（额外额度）一律不使用">不用资源包</span>'
-      : '<span class="badge ok" title="勾选的档位 + 资源包（额外额度）叠加使用">用资源包</span>';
-    return '<span class="tier-scope" style="display:inline-flex;align-items:center;gap:6px;">' + txt +
-      '<button class="btn sm ghost" data-act="tierlock" data-id="' + k.id +
-      '" title="' + (locked ? '改为同时使用资源包' : '改为先不使用资源包') + '">' +
-      (locked ? '改用资源包' : '先不用') + '</button></span>';
-  };
-
   const fmt = n => (n || 0).toLocaleString();
 
   const money = n => (+n || 0).toFixed(4);
@@ -81,7 +69,7 @@
       </div>
       <div class="card">
         <table>
-          <tr><th>备注</th><th>类型</th><th title="资源包=额外额度包。默认叠加使用；选「先不用」则只按勾选的档位走">资源包</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>字段兼容</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
+          <tr><th>备注</th><th>类型</th><th>DS优化</th><th>复读熔断</th><th>用途</th><th>字段兼容</th><th>日限额</th><th>累计请求</th><th>状态</th><th>操作</th></tr>
           <tbody id="key-rows"></tbody>
         </table>
         ${keys.length ? '' : '<p class="empty">还没有密钥，点击右上角「新建密钥」创建</p>'}
@@ -93,7 +81,6 @@
       <tr>
         <td><b>${T(k.name)}</b></td>
         <td>${keyTypeText(k)}</td>
-        <td>${tierScopeCell(k)}</td>
         <td>${k.ds_opt ? '<span class="badge on" title="网关自动为 DeepSeek 模型注入 thinking+temperature=0.1">开</span>' : '<span class="badge off" title="默认关闭">关</span>'}</td>
         <td>${k.rep_detect ? '<span class="badge on" title="检测到模型复读死循环时强制截断输出">开</span>' : '<span class="badge off" title="默认关闭，原样透传">关</span>'}</td>
         <td>${k.prefer === 'coding' ? '<span class="badge on" title="模型列表按编程参考分从高到低排序">编程</span>' : '<span class="badge off" title="模型列表按免费优先→速度快排序">聊天</span>'}</td>
@@ -113,26 +100,6 @@
       const id = el.dataset.id;
       if (el.dataset.act === 'settings') {
         window.UserKeysDialogs.openSettings(keyById[id]);
-        return;
-      }
-      if (el.dataset.act === 'tierlock') {
-        // 只翻转开关，不动档位掩码：下发当前 key_tiers 原样 + 新的 tier_locked。
-        // 不下发 key_type：它已由后端按掩码推导（反代类型退场）。
-        const k = keyById[id];
-        const next = +k.tier_locked ? 0 : 1;
-        try {
-          await Api.call('/api/user?route=key_tiers_update', {
-            method: 'POST',
-            body: {
-              id: +id,
-              key_tiers: +k.key_tiers || 0,
-              tier_locked: next,
-            },
-            csrf: true,
-          });
-          App.flash(next ? '已改为先不使用资源包' : '已改为同时使用资源包');
-          loadKeys();
-        } catch (e) { /* Api 已提示 */ }
         return;
       }
       if (el.dataset.act === 'delete') {

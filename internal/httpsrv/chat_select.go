@@ -12,14 +12,8 @@ import (
 	"aiapigo/internal/app"
 )
 
-// chatSelectSource 选源，返回 (源, 模型名, 会话身份, 是否继续)
-//
-// 返回 false 表示已写出错误响应，调用方应立即 return。
-//
-// ★ 会话身份（指纹 + 消息数）在这里用**客户端原始 body** 算出并返回，
-// 由调用方一路传给转发层。转发层绝不能用 upBody 重算：upBody 已经过
-// 上下文裁剪，裁剪后 messages 与原始请求不同 → 指纹漂移 → 读写不到
-// 同一个绑定键（详见 app/failover_bindctx.go 文件头）。
+// chatSelectSource 选源，返回 (源, 模型名, 会话身份, 是否继续)。
+// 会话身份必须用客户端原始 body 计算，转发层不要用裁剪后的 upBody 重算。
 func (s *Server) chatSelectSource(w http.ResponseWriter, r *http.Request, body map[string]any, c *app.Client) (map[string]any, string, app.SessionIdentity, bool) {
 	// 会话身份只算一次：选源用它读绑定，转发用它写绑定。
 	//
@@ -41,14 +35,7 @@ func (s *Server) chatSelectSource(w http.ResponseWriter, r *http.Request, body m
 		return picked, m, sess, true
 	}
 
-	// ★ 会话绑定优先（2026-11-30 整改）
-	//
-	// 必须在 SelectFamilyModel / chatSelectBare 之前：
-	// 那些函数内部会走 SourceCandidates 排序，一旦先排序，
-	// 已绑定会话就会随渠道 priority/新增渠道迁移，
-	// 违背「同一有效会话保持原渠道+原账号」的产品规则。
-	//
-	// 绑定命中时不进入任何排序路径。
+	// 会话绑定优先于 family/裸名排序：已绑定会话不随渠道优先级迁移。
 	if tier == nil {
 		if out := s.tryBoundSource(w, r, body, c, sess); out.Handled {
 			return nil, "", sess, false
@@ -90,11 +77,9 @@ func (s *Server) chatSelectSource(w http.ResponseWriter, r *http.Request, body m
 
 // chatSelectAuto auto 模式：随机选一个可用源，并在同源内换模型
 func (s *Server) chatSelectAuto(w http.ResponseWriter, c *app.Client) (map[string]any, string, bool) {
-	picked, m := s.App.PickRandomSource(app.SelectCtx{
-		KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
-	})
-	if picked == nil {
-		clientAPIError(w, "没有可用的 API 源（可能全部禁用或已限流）", 503, "no_source_available")
+	picked, m, rej := s.v1SelectAuto(c)
+	if rej != nil {
+		clientAPIError(w, rej.Message, rej.Code, rej.Type)
 		return nil, "", false
 	}
 	return picked, m, true
@@ -103,10 +88,8 @@ func (s *Server) chatSelectAuto(w http.ResponseWriter, c *app.Client) (map[strin
 // chatSelectTiered 带档位前缀时（如「中等/xxx」）必须把档位作为硬约束传下去，
 // 否则无该档位源时会错误地选到别的档位（PHP 会正确返回 503）
 func (s *Server) chatSelectTiered(w http.ResponseWriter, bare string, tier *int, c *app.Client) (map[string]any, bool) {
-	picked := s.App.PickSource(bare, app.SelectCtx{
-		KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, TierHint: tier, ExtraTierMask: c.ExtraOnlyTierMask(),
-	})
-	if picked == nil {
+	picked, _, rej := s.v1SelectDirect(c, bare, tier)
+	if rej != nil {
 		s.chatRejectNoSource(w, bare, c)
 		return nil, false
 	}
@@ -121,9 +104,7 @@ func (s *Server) chatSelectBare(w http.ResponseWriter, bare string, tier *int, c
 		clientAPIError(w, msg, gcode, gtyp)
 		return nil, "", false
 	}
-	picked := s.App.PickSource(model, app.SelectCtx{
-		KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, TierHint: tier, ExtraTierMask: c.ExtraOnlyTierMask(),
-	})
+	picked := s.v1PickSource(c, model, tier)
 	if picked == nil {
 		s.chatRejectNoSourceBare(w, model, c)
 		return nil, "", false
@@ -154,21 +135,9 @@ func (s *Server) chatRejectNoSourceBare(w http.ResponseWriter, model string, c *
 }
 
 // chatRejectPrecheck 两个选源失败分支共用的前置判定：档位分类 → 源级冷却 → 密钥级冷却。
-//
-// 返回 true 表示响应已写出（调用方立即 return）；false 表示三段都不成立，
-// 由调用方写各自分支的兜底文案。
-//
-// 为什么这三段必须是一份实现：它们表达的是「同一个模型在不同入口必须给出同样的
-// 状态码与 Retry-After」。两处一旦分叉，同一故障在裸名与非裸名路径上就会给出
-// 不同的 code，客户端退避策略随之失准。
-//
-// 顺序有讲究：先看「档位分类不匹配」（403，客户端自己能改），
-// 再看源级冷却 → 密钥级冷却（429，带 Retry-After 让 SDK 正确退避），
-// 最后才轮到各分支自己的兜底。
+// 返回 true 表示已写出错误响应。
 func (s *Server) chatRejectPrecheck(w http.ResponseWriter, model string, c *app.Client) bool {
-	if s.App.SourceTierBlocked(model, app.SelectCtx{
-		KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask, RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
-	}) {
+	if s.App.SourceTierBlocked(model, s.v1SelectCtx(c)) {
 		clientAPIError(w, "模型 \""+model+"\" 属于其他分类，你的密钥类型不可调用", 403, "key_type_mismatch")
 		return true
 	}

@@ -48,15 +48,15 @@ type LogParams struct {
 	Quality map[string]any
 
 	// ErrorSource 错误来源（upstream / platform / network，空 = 未判定）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	ErrorSource string
 
 	// IsAdminTest 本次是否为管理端「单行可用性测试」触发的请求
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	IsAdminTest bool
 
 	// IP 请求来源三值快照（2026-12-11，见 clientip_info.go 的文件头）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	IPInfo IPInfo
 
 	// SessionFP 会话指纹（2026-12-15）：转发层做会话粘性用的那个值，原样落库。
@@ -124,7 +124,7 @@ func (a *App) LogRequest(p LogParams) int64 {
 	// 表现为「请求全成功、日志全没有」。
 
 	// 写库：有占位行就 UPDATE 补齐，没有则照旧 INSERT（见 logging_pending.go）。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	vals := logRowVals(p, reqAt, ttft, a.locOrUTC(), clientID, sourceID, sourceKeyID, keyNote,
 		dbBody, dbErrBody, payloadPath)
 	insertID := p.PendingID
@@ -149,7 +149,7 @@ func (a *App) LogRequest(p LogParams) int64 {
 	// 全站累计 token（独立表，BIGINT 无上限）
 	if p.Success {
 		// 2026-12-11 修正重复计缓存。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		parts := SplitUsage(p.Tokens)
 		sum := int(parts.Hit + parts.Miss + parts.Out)
 		if sum > 0 {
@@ -214,7 +214,7 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 	usedExtra := a.UsedExtraTier(c, sourceID)
 
 	// 免费模型（2026-12-02）：目录里标了 is_free 的模型既不扣钱、
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	freeModel := a.IsFreeModelAny(model, fallbackModel)
 
 	// 价格系数：等级折扣（仅超额调用）+ 额外额度扣费模式，取最低值。
@@ -225,11 +225,11 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 	factor := a.GrantPriceFactor(c, usedExtra)
 
 	// 跨档倍率（2026-11-27 新增）：用户调用高于自己等级的档位时加价。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	factor *= a.paygTierFactorFor(sourceID)
 
 	// 贡献者调用自己的上游账号（2026-11-27）：不扣额度包 token，
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	ownKey := a.IsOwnContributedKey(userID, sourceKeyID)
 	if ownKey {
 		factor = PlatformFeeFactor
@@ -246,11 +246,11 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 	}
 
 	// 先把「这次按原价值多少钱」写进 request_logs。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	a.writeRequestLogCost(requestLogID, cost)
 
 	// 零价/零系数早退：仍然要计额度用量。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if cost <= 0 || charged <= 0 {
 		if !freeModel {
 			a.consumeTokenPlan(c, userID, tokens, sourceID, 0, model, 0, stream)
@@ -259,11 +259,19 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 	}
 
 	// ===== 2026-12-04 双通道分流 =====
-// 详细决策记录已移入知识库与提交说明。
-	channel := a.PickBillingChannel(c)
+	// 详细决策记录已移入知识库与提交说明。
+	// 用最终实际源的档位选择口袋：与 gate 的密钥档位口径一致，源查不到或
+	// 档位非法时才回落到密钥自身档位。
+	tier := keyTierOf(c)
+	if src := a.SourceByID(sourceID); src != nil {
+		if t := TierEffective(intOf(src, "tier")); t >= 0 && t <= TierMax {
+			tier = t
+		}
+	}
+	channel := a.pickBillingChannelForTier(c, tier)
 	if channel == ChannelTokenPlan {
 		// Token Plan 通道：不动余额，只消耗包内 token。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		a.consumeTokenPlan(c, userID, tokens, sourceID, charged, model, requestLogID, stream)
 		// 密钥封顶仍要累计：封顶是「这把密钥一共花了多少钱」的闸门，
 		// 与从哪个口袋出无关（否则用户可以靠买包绕开封顶）。
@@ -300,7 +308,7 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 	}
 
 	// **2026-12-04 移除**：这里原有一段「usedExtra 时 GrantConsume」。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	return charged
 }
 
@@ -341,7 +349,7 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 	delta = roundTo(delta, 6)
 
 	// 赠送额度按批次结算过期（2026-11-23 / 2026-12-07）：
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if exp := a.expireGrantBatchesInto(userID); exp > 0 {
 		if row2, err2 := a.DB.QueryRow(
 			"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID); err2 == nil && row2 != nil {
@@ -358,7 +366,7 @@ func (a *App) billingApply(userID int, delta float64, typ, remark, operator stri
 	var grantDelta float64
 	if delta < 0 {
 		// 扣减：先扣赠送，扣的必须是**未过期**批次（FIFO：先到期的先扣）。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		want := minFloat(granted, -delta)
 		a.GrantBatchesConsume(userID, want)
 		grantDelta = -want

@@ -234,7 +234,7 @@ func (a *App) BillingPrice(sourceID int, model string) *PriceRule {
 	}
 	pr := priceRuleFromRow(row, raw)
 	// 缓存的是「高峰基准价 + 谷价 + 是否配了谷价」，时段与节假日
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	cached := *pr
 	a.l1.set(cacheKey, &cached, billingPriceCacheTTL)
 	return a.applyOffpeakIfNeeded(pr, raw)
@@ -262,7 +262,7 @@ func (a *App) applyOffpeakIfNeeded(pr *PriceRule, model string) *PriceRule {
 			out.OffpeakUsed = true
 		}
 		// 节假日半价（2026-11-27）：在**已经套用谷价之后**再乘 0.5。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		if a.HolidayHalfApplies(nil, model) {
 			out.Input = ApplyHolidayHalf(out.Input)
 			out.Output = ApplyHolidayHalf(out.Output)
@@ -326,13 +326,15 @@ func (a *App) BillingGate(c *Client) *GateError {
 		}
 	}
 	// ② 额度包用尽后的行为（2026-12-05 方案 A）：**用完即停** vs 继续扣余额。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	channel := a.PickBillingChannel(c)
+	tier := keyTierOf(c)
+	hasUsable := c.UserID != nil && *c.UserID > 0 && a.HasUsableTokenPlanForTier(*c.UserID, tier)
 	// ②.五 额度包被自动暂停：只有「这一笔确实要用包」时才拿它拒绝
 	//
 	// 判据从「未锁定档位」改为「通道不是余额」：锁定档位已经不再表示走余额，
 	// 而抽到余额的人本来就不用包，按暂停拒绝等于把「我不花你的额度」也否掉。
-	if channel != ChannelBalance && !a.HasUsableTokenPlan(*c.UserID) && a.HasPausedTokenPlan(*c.UserID) {
+	if channel != ChannelBalance && !hasUsable && c.UserID != nil && a.HasPausedTokenPlanForTier(*c.UserID, tier) {
 		return &GateError{
 			Code: 403,
 			Type: "grant_paused",
@@ -341,10 +343,10 @@ func (a *App) BillingGate(c *Client) *GateError {
 		}
 	}
 	// 手动「只用额度包」：没有可用包就直接拒绝，且必须说清楚
-	if channel == ChannelTokenPlan && c.BillingMode == BillingModePlan && !a.HasUsableTokenPlan(*c.UserID) {
+	if channel == ChannelTokenPlan && c.BillingMode == BillingModePlan && !hasUsable {
 		// 峰时 + 只有谷价版包：包还在、只是时段不对。拒绝理由必须
-// 详细决策记录已移入知识库与提交说明。
-		if a.BillingIsPeak(nil) && a.hasValleyPackageActive(*c.UserID) {
+		// 详细决策记录已移入知识库与提交说明。
+		if a.BillingIsPeak(nil) && a.hasValleyPackageActiveForTier(*c.UserID, tier) {
 			return &GateError{
 				Code: 403,
 				Type: "valley_peak_only",
@@ -356,23 +358,22 @@ func (a *App) BillingGate(c *Client) *GateError {
 		return &GateError{
 			Code: 402,
 			Type: "grant_exhausted_stopped",
-			Message: "本密钥设置为「只用额度包」，但额度包已用完或已过期。" +
+			Message: "本密钥设置为「只用额度包」，但当前档位没有可用的额度包（未购买、已用完、已过期或档位不覆盖）。" +
 				"请购买/领取新的额度包，或在密钥设置里把计费方式切换为「自动」或「按量付费」",
 		}
 	}
-	if channel == ChannelTokenPlan && a.HasUsableTokenPlan(*c.UserID) {
+	if channel == ChannelTokenPlan && hasUsable {
 		return nil
 	}
 
 	// 「用完即停」开关（grant_exhaust_action）已不再参与判定（2026-12-08）。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 
 	// ②.九 三段全付不起（没有包、余额也是 0）：直接拒绝
 	//
 	// 与 billing_enforce 无关：那是「允不允许欠费」的策略开关，而这里回答的是
 	// 「这一笔到底有没有东西可付」。没有口袋可扣的单子如果放过去，成本全落在平台。
-	if channel == ChannelBalance && BillingUserID(c) > 0 &&
-		!a.HasUsableTokenPlan(*c.UserID) && floatOf(c.User, "balance") <= 0 {
+	if channel == ChannelBalance && BillingUserID(c) > 0 && floatOf(c.User, "balance") <= 0 {
 		return &GateError{
 			Code:    402,
 			Type:    "insufficient_user_quota",
@@ -415,6 +416,11 @@ type GateError struct {
 // 用未过滤 Active() 的原始批次：暂停的谷价包即使不参与扣减，也说明
 // 「用户确实持有谷价包」，拒绝文案就该指向时段而不是「包已用完」。
 func (a *App) hasValleyPackageActive(userID int) bool {
+	return a.hasValleyPackageActiveForTier(userID, -1)
+}
+
+// hasValleyPackageActiveForTier 该用户是否有覆盖指定档位的未过期谷价批次
+func (a *App) hasValleyPackageActiveForTier(userID, tier int) bool {
 	if userID <= 0 {
 		return false
 	}
@@ -424,6 +430,9 @@ func (a *App) hasValleyPackageActive(userID int) bool {
 			continue
 		}
 		if g.PeakMode() == usergrant.PeakNone {
+			if tier >= 0 && !grantCoversTier(g, tier) {
+				continue
+			}
 			return true
 		}
 	}

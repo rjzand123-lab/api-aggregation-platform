@@ -32,7 +32,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	raw := app.NewRawRequest(body, clientModel, stream, isResponses)
 
 	// 1.8) 占位日志行（2026-12-16）：请求一进来就落一行 status=2「进行中」，
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	pendingLogID := s.App.BeginPendingLog(app.LogParams{
 		Client: c,
 		Model:  clientModel,
@@ -430,21 +430,8 @@ func (s *Server) anthropicFailLog(res *app.FailoverResult, c *app.Client, model 
 // anthropicQuotaGate 客户端日限额 + 余额门，口径与 handleChat 一致；
 // 返回 false 表示已写出错误响应。
 func (s *Server) anthropicQuotaGate(w http.ResponseWriter, r *http.Request, c *app.Client) bool {
-	// 每分钟限速：与 chat 路径同一套口径（账号 + IP 双维度）
-	if sec := s.App.RPMExceeded(c, app.ResolveClientIP(r.Header, r.RemoteAddr, s.App, nil)); sec > 0 {
-		anthropicAPIError(w, 429, rpmRejectMessage(s.App, c, sec), "rpm_limit_exceeded")
-		return false
-	}
-	daily := intOfMap(c.Key, "daily_limit")
-	if daily > 0 && s.App.ClientUsedToday(c.KeyID) >= daily {
-		anthropicAPIError(w, 429, "已达今日请求上限，请明天再来或联系管理员提高上限", "rate_limit_exceeded")
-		return false
-	}
-	if daily > 0 {
-		s.App.RateHit("client:"+app.Itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
-	}
-	if gate := s.App.BillingGate(c); gate != nil {
-		anthropicAPIError(w, gate.Code, gate.Message, gate.Type)
+	if rej := s.v1QuotaGate(r, c); rej != nil {
+		anthropicAPIError(w, rej.Code, rej.Message, rej.Type)
 		return false
 	}
 	return true
@@ -454,26 +441,22 @@ func (s *Server) anthropicQuotaGate(w http.ResponseWriter, r *http.Request, c *a
 //
 // 返回 (源, 模型名, 是否继续)。返回 false 表示已写出错误响应。
 func (s *Server) anthropicSelectSource(w http.ResponseWriter, chatBody map[string]any, bare string, c *app.Client) (map[string]any, string, bool) {
-	ctx := app.SelectCtx{
-		KeyType: c.KeyType, UserID: c.UserID, TierMask: &c.EffectiveTierMask,
-		RelayAllowed: c.RelayAllowed, ExtraTierMask: c.ExtraOnlyTierMask(),
-	}
 	if bare == "" || strings.EqualFold(bare, "auto") {
-		picked, m := s.App.PickRandomSource(ctx)
-		if picked == nil {
-			anthropicAPIError(w, 503, "没有可用的 API 源（可能全部禁用或已限流），请稍后重试", "no_source_available")
+		picked, m, rej := s.v1SelectAuto(c)
+		if rej != nil {
+			anthropicAPIError(w, rej.Code, rej.Message, rej.Type)
 			return nil, "", false
 		}
 		chatBody["model"] = m
 		return picked, m, true
 	}
-	picked := s.App.PickSource(bare, ctx)
-	if picked == nil {
-		anthropicAPIError(w, 503, "模型 \""+bare+"\" 没有可用的 API 源（不存在、已禁用或已限流），请核对模型名或稍后重试", "no_source_available")
+	picked, model, rej := s.v1SelectDirect(c, bare, nil)
+	if rej != nil {
+		anthropicAPIError(w, rej.Code, rej.Message, rej.Type)
 		return nil, "", false
 	}
-	chatBody["model"] = bare
-	return picked, bare, true
+	chatBody["model"] = model
+	return picked, model, true
 }
 
 // anthropicPrepare 协议结构校验 → 参数分级拒绝 → 思考语义翻译
@@ -481,43 +464,12 @@ func (s *Server) anthropicSelectSource(w http.ResponseWriter, chatBody map[strin
 // 三步的顺序与 chat 端点完全一致（见 chat_prepare.go），错误形状换成
 // Anthropic 的。返回 false 表示已写出错误响应。
 func (s *Server) anthropicPrepare(w http.ResponseWriter, chatBody map[string]any, src map[string]any, model string, c *app.Client) (map[string]any, bool) {
-	// 模块 C：协议结构校验
-	if rules := s.App.ProtocolValidate(chatBody, nil); len(rules) > 0 {
-		if reject := s.App.ProtocolEnforceReject(rules, chatBody["messages"].([]any)); reject != "" {
-			anthropicAPIError(w, 400, reject, "invalid_tool_call_structure")
-			return nil, false
-		}
-	}
-	// 模块 D：P3 参数分级拒绝
-	if reason := s.App.ParamGuardRejectReason(chatBody, src, model); reason != "" {
-		anthropicAPIError(w, 400, reason, "unsupported_parameter")
+	prepared, rej := s.v1Prepare(chatBody, src, model, c)
+	if rej != nil {
+		anthropicAPIError(w, rej.Code, rej.Message, rej.Type)
 		return nil, false
 	}
-	// 采样参数范围校验（2026-12-09 审查 2.4）：与 chat 端点共用同一个校验函数。
-	// AnthropicToChat 会把 temperature/top_p 原样搬进 chatBody，所以这里校验
-	// 的就是客户端原始值；不校验的话换到 /v1/messages 就能把非法值透传给上游。
-	if reason := app.ValidateSamplingParams(chatBody); reason != "" {
-		anthropicAPIError(w, 400, reason, "invalid_sampling_parameter")
-		return nil, false
-	}
-	upBody, thinkReject := s.App.PrepareUpstreamRequestEx(chatBody, src, model, c)
-	if thinkReject != "" {
-		// type 与 chat 端点对齐为 thinking_not_supported：此前这里用
-		// invalid_request_error，同一语义在两条端点上报不同 type，
-		// 客户端按 type 分支时行为不一致。
-		anthropicAPIError(w, 400, thinkReject, "thinking_not_supported")
-		return nil, false
-	}
-
-	// 输出上限封顶（顺序与 chat 端点一致：预算要用 max_tokens 预留输出）。
-	// 上下文不再提前裁剪/拒绝，统一走 CtxApply（2026-12-15 移除估算裁剪）。
-	s.App.ClampMaxOutput(upBody, src, model)
-	res := s.App.CtxApply(upBody, src, model, c.Key)
-	if res.Reject != "" {
-		anthropicAPIError(w, 400, res.Reject, "context_budget_exceeded")
-		return nil, false
-	}
-	return res.Body, true
+	return prepared.UpBody, true
 }
 
 // handleAnthropicMessages /v1/messages（Anthropic 客户端协议）
