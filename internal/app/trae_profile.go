@@ -99,13 +99,17 @@ func (a *App) traeAppVersionOf(cred map[string]any) string {
 	return traeDefaultIDEVersion
 }
 
-// traeVersionCodeOf 该账号的构建号（旧假值统一升级）
+// traeVersionCodeOf 该账号发往上游的版本号（对齐插件 normalizeTraeVersionCode）：
+// 用户凭据若自带真实数字构建号则原样用；否则按地区发花名册版本号。
 func traeVersionCodeOf(cred map[string]any) int {
 	v := intOf(cred, "appVersionCode")
-	if v <= 0 || v == traeLegacyVersionCode {
-		return traeDefaultVersionCode
+	if v > 0 && v != traeLegacyVersionCode && v != traeDefaultVersionCode {
+		return v
 	}
-	return v
+	if traeIsIntlCredential(cred) {
+		return traeRosterVersionCodeSG
+	}
+	return traeRosterVersionCodeCN
 }
 
 // traeMachineFor 该账号聊天/刷新共用的机器码（64 位十六进制）

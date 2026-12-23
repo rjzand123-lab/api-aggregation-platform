@@ -103,6 +103,10 @@ func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 		if info.RateActivity != nil {
 			rateActivity = *info.RateActivity
 		}
+		var promos []map[string]any
+		if badge := traeActivityBadge(info.Activity, time.Now()); badge != "" {
+			promos = []map[string]any{{"badge": badge}}
+		}
 		models = append(models, map[string]any{
 			"id":             id,
 			"name":           id,
@@ -111,6 +115,7 @@ func (a *App) TraeProbeModels(c map[string]any) TraeModelProbe {
 			"rateDiscount":   rateDiscount,
 			"rateActivity":   rateActivity,
 			"context_window": info.ContextWindow,
+			"promos":         promos,
 		})
 	}
 	return TraeModelProbe{

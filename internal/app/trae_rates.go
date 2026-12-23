@@ -54,6 +54,8 @@ type traeRateInfo struct {
 	Selected      bool     `json:"selected"`
 	Functions     []string `json:"functions,omitempty"`
 	ContextWindow int      `json:"contextWindow"`
+	// Activity 活动折扣原文：促销徽标按渲染时刻判定（对齐插件的 activityDiscount）
+	Activity map[string]any `json:"-"`
 }
 
 // TraeParseRates 从注册表文档抽出 model_id => 倍率（纯函数，不联网）
@@ -128,7 +130,7 @@ func TraeParseRates(doc map[string]any) map[string]traeRateInfo {
 				continue
 			}
 			if prev, exists := out[id]; !exists {
-				info := traeRateInfo{Rate: rate, RateDiscount: rateDiscount, RateActivity: rateActivity, Selected: selected, ContextWindow: ctxWin}
+				info := traeRateInfo{Rate: rate, RateDiscount: rateDiscount, RateActivity: rateActivity, Selected: selected, ContextWindow: ctxWin, Activity: activity}
 				if selected && functionName != "" && traeIsChatCallableFunction(functionName) {
 					info.Functions = []string{functionName}
 				}

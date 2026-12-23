@@ -53,6 +53,21 @@ func traeGatewayAllowed(rawURL string) bool {
 	return traeHostAllowed(host)
 }
 
+// traeIsIntlCredential 凭据是否指向国际版（推理网关或账号网关在 trae.ai 域）
+func traeIsIntlCredential(cred map[string]any) bool {
+	for _, key := range []string{"gateway", "accountBase"} {
+		u, err := url.Parse(strings.TrimSpace(strOf(cred, key)))
+		if err != nil {
+			continue
+		}
+		host := strings.ToLower(u.Hostname())
+		if host == "trae.ai" || strings.HasSuffix(host, ".trae.ai") {
+			return true
+		}
+	}
+	return false
+}
+
 // traeHostAllowed 主机名是否在白名单内（已解析出的 host 直接判定）
 func traeHostAllowed(host string) bool {
 	host = strings.ToLower(strings.TrimSpace(host))
