@@ -100,9 +100,9 @@ const SourceModalResourceForm = (() => {
             ${isAdmin ? tierField : ''}
             <div class="fld"><label>上游协议</label>
               <select name="protocol">
-                <option value="openai" ${(protocol || src?.protocol || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
+                <option value="openai" ${((protocol || src?.protocol || 'openai') === 'openai' && !((src?.base_url || '').includes('maas-api.antdigital.com'))) ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
                 <option value="anthropic" ${(protocol || src?.protocol) === 'anthropic' ? 'selected' : ''}>Anthropic Messages（/v1/messages）</option>
-                <option value="alipay" ${(protocol || src?.protocol) === 'alipay' ? 'selected' : ''}>支付宝 MaaS（/v1/chat/completions，支持指定厂商）</option>
+                <option value="alipay" ${((protocol || src?.protocol) === 'alipay' || ((protocol || src?.protocol) === 'openai' && (src?.base_url || '').includes('maas-api.antdigital.com'))) ? 'selected' : ''}>支付宝 MaaS（/v1/chat/completions，支持指定厂商）</option>
               </select>
             </div>
             <label class="fcheck"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该源</label>

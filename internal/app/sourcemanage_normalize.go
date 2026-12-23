@@ -50,6 +50,9 @@ func normalizeSaveSource(in SaveSourceInput) (saveSourceNormalized, string) {
 	} else if RelayProtocols()[raw] {
 		out.proto = raw
 	}
+	if out.proto == "openai" && strings.Contains(strings.ToLower(strings.TrimSpace(in.BaseURL)), "maas-api.antdigital.com") {
+		out.proto = "alipay"
+	}
 
 	// SSRF 防护：先归一化 base_url 再校验，确保校验对象就是实际落库/发出的地址。
 	in.BaseURL = NormalizeBaseURL(in.BaseURL, out.proto)

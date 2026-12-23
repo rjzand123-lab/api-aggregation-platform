@@ -69,9 +69,9 @@
           <p class="ff-hint">例：https://api.deepseek.com/v1 —— 末尾接口路径可省略，保存时自动补全；重复的路径会自动去重</p>
           <div class="ff">
             <select name="protocol">
-              <option value="openai" ${(protocol || src?.protocol || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
+              <option value="openai" ${((protocol || src?.protocol || 'openai') === 'openai' && !((src?.base_url || '').includes('maas-api.antdigital.com'))) ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
               <option value="anthropic" ${(protocol || src?.protocol) === 'anthropic' ? 'selected' : ''}>Anthropic Messages（/v1/messages）</option>
-              <option value="alipay" ${(protocol || src?.protocol) === 'alipay' ? 'selected' : ''}>支付宝 MaaS（/v1/chat/completions，支持指定厂商）</option>
+              <option value="alipay" ${((protocol || src?.protocol) === 'alipay' || ((protocol || src?.protocol) === 'openai' && (src?.base_url || '').includes('maas-api.antdigital.com'))) ? 'selected' : ''}>支付宝 MaaS（/v1/chat/completions，支持指定厂商）</option>
             </select>
             <label>上游协议</label>
           </div>

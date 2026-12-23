@@ -117,27 +117,36 @@ const SourceModalResource = (() => {
       }).join('');
       box.innerHTML = modelsHtml || '<p class="fld-hint">支付宝目录为空</p>';
     };
+    const loadAlipayCatalog = async () => {
+      const btn = document.getElementById('alipay-fetch-catalog');
+      const tip = document.getElementById('alipay-catalog-tip');
+      if (btn) btn.disabled = true;
+      if (tip) tip.textContent = '获取中…';
+      try {
+        const r = await Api.call(apiBase + '?route=alipay_catalog', { method: 'POST', body: {}, csrf: true });
+        alipayCatalog = (Array.isArray(r.items) ? r.items : []).map(it => ({
+          id: it.id, name: it.name || it.id,
+          providers: Array.isArray(it.providers) ? it.providers : []
+        }));
+        renderAlipayCatalog();
+        if (tip) tip.textContent = '已获取 ' + alipayCatalog.length + ' 个模型';
+      } catch (err) {
+        if (tip) tip.textContent = '获取失败：' + err.message;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
     const alipayFetchBtn = document.getElementById('alipay-fetch-catalog');
-    if (alipayFetchBtn) {
-      alipayFetchBtn.addEventListener('click', async () => {
-        const tip = document.getElementById('alipay-catalog-tip');
-        alipayFetchBtn.disabled = true;
-        if (tip) tip.textContent = '获取中…';
-        try {
-          const r = await Api.call(apiBase + '?route=alipay_catalog', { method: 'POST', body: {}, csrf: true });
-          alipayCatalog = (Array.isArray(r.items) ? r.items : []).map(it => ({
-            id: it.id, name: it.name || it.id,
-            providers: Array.isArray(it.providers) ? it.providers : []
-          }));
-          renderAlipayCatalog();
-          if (tip) tip.textContent = '已获取 ' + alipayCatalog.length + ' 个模型';
-        } catch (err) {
-          if (tip) tip.textContent = '获取失败：' + err.message;
-        } finally {
-          alipayFetchBtn.disabled = false;
-        }
-      });
-    }
+    if (alipayFetchBtn) alipayFetchBtn.addEventListener('click', loadAlipayCatalog);
+    const protoSel = document.querySelector('#src-form select[name="protocol"]');
+    const protoResolvedAlipay = () => {
+      const pv = protoSel ? protoSel.value : (src?.protocol || presetProtocol || 'openai');
+      const urlEl = document.querySelector('#src-form input[name="base_url"]');
+      const url = (urlEl ? urlEl.value : '') || src?.base_url || '';
+      return pv === 'alipay' || (pv === 'openai' && String(url).includes('maas-api.antdigital.com'));
+    };
+    if (protoResolvedAlipay()) loadAlipayCatalog();
+    if (protoSel) protoSel.addEventListener('change', () => { if (protoResolvedAlipay()) loadAlipayCatalog(); });
 
     // ---- 提交 ----
     SourceModalResourceSubmit.bind({ src, models, apiBase, isAdmin, close, onSaved });
