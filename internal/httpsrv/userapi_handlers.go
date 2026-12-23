@@ -97,6 +97,7 @@ var userHandlers = map[string]userRoute{
 	// 源探测：balance 只读；其余三条原本不在只读白名单，保持「必须 POST」，
 	// 本次重构**不借机放宽方法收口**（GET 会绕过 CSRF 这一层）。
 	"source_fetch_models": {h: (*Server).userSourceProbe},
+	"alipay_catalog":      {h: userAlipayCatalogHandler},
 	"source_test":         {h: (*Server).userSourceProbe},
 	"source_speed_test":   {h: (*Server).userSourceProbe},
 	"balance":             {h: (*Server).userSourceProbe, ro: true},

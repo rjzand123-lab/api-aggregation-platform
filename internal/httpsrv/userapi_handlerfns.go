@@ -29,6 +29,11 @@ func userPublicHandler(s *Server, w http.ResponseWriter, r *http.Request, route 
 	s.userPublicRoute(w, r, route)
 }
 
+// userAlipayCatalogHandler 支付宝公开模型/厂商目录（用户端只读）
+func userAlipayCatalogHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, sess *session, _ map[string]any) {
+	s.alipayCatalog(w, r, route, sess)
+}
+
 // userLogoutHandler 退出登录（销毁会话 + 清 Cookie）
 func userLogoutHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session, _ map[string]any) {
 	s.sess.del(sessionID(r, "user"))

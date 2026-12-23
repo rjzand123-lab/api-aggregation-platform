@@ -210,9 +210,10 @@ const SourceModalResourceForm = (() => {
             </div>
           </div>`)}
 
-          ${sec(6, '支付宝设置', '仅协议为支付宝 MaaS 时生效；按模型勾选默认使用的厂商（需先获取模型列表）', `
+          ${sec(6, '支付宝设置', '仅协议为支付宝 MaaS 时生效；按模型勾选默认使用的厂商', `
           <div id="alipay-settings" class="alipay-settings">
-            ${alipayModelsHtml || '<p class="fld-hint">暂无已选模型；先在「支持模型」里获取并启用模型，再回来勾选可用厂商。</p>'}
+            <div class="mtool"><button type="button" class="btn ghost sm" id="alipay-fetch-catalog">获取支付宝模型与厂商</button><span id="alipay-catalog-tip" class="hint"></span></div>
+            <div id="alipay-catalog-box">${alipayModelsHtml || '<p class="fld-hint">点上方按钮拉取支付宝模型与厂商目录，再为每个模型勾选允许使用的厂商。</p>'}</div>
             <p class="fld-hint">勾选顺序即厂商优先顺序；不勾=由客户端指定；请求体显式携带 provider 时仍以客户端为准。</p>
           </div>`)} 
 

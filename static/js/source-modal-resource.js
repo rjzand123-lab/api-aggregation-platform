@@ -92,6 +92,53 @@ const SourceModalResource = (() => {
       });
     }
 
+    // ---- 支付宝设置：独立获取公开模型/厂商目录（不依赖支持模型里已拿到的厂商） ----
+    let alipayCatalog = null;
+    const savedAlipay = (() => {
+      try { return (JSON.parse(src?.alipay_json || '{}').models) || {}; } catch (e) { return {}; }
+    })();
+    const renderAlipayCatalog = () => {
+      const box = document.getElementById('alipay-catalog-box');
+      if (!box) return;
+      const items = alipayCatalog || [];
+      if (!items.length) {
+        box.innerHTML = '<p class="fld-hint">点上方按钮拉取支付宝模型与厂商目录，再为每个模型勾选允许使用的厂商。</p>';
+        return;
+      }
+      const modelsHtml = items.map(m => {
+        const providers = Array.isArray(m.providers) ? m.providers : [];
+        const sel = Array.isArray(savedAlipay[m.id]) ? savedAlipay[m.id] : [];
+        return `<div class="alipay-model-item" data-model="${App.esc(m.id)}">
+          <div style="margin-bottom:4px;"><b>${App.esc(m.id)}</b></div>
+          <div class="alipay-providers" style="display:flex;flex-wrap:wrap;gap:10px;">
+            ${providers.map(p => `<label class="fcheck" style="margin:0;"><input type="checkbox" class="alipay-provider-cb" data-model="${App.esc(m.id)}" data-provider="${App.esc(p)}" ${sel.includes(String(p)) ? 'checked' : ''}> ${App.esc(p)}</label>`).join('')}
+          </div>
+        </div>`;
+      }).join('');
+      box.innerHTML = modelsHtml || '<p class="fld-hint">支付宝目录为空</p>';
+    };
+    const alipayFetchBtn = document.getElementById('alipay-fetch-catalog');
+    if (alipayFetchBtn) {
+      alipayFetchBtn.addEventListener('click', async () => {
+        const tip = document.getElementById('alipay-catalog-tip');
+        alipayFetchBtn.disabled = true;
+        if (tip) tip.textContent = '获取中…';
+        try {
+          const r = await Api.call(apiBase + '?route=alipay_catalog', { method: 'POST', body: {}, csrf: true });
+          alipayCatalog = (Array.isArray(r.items) ? r.items : []).map(it => ({
+            id: it.id, name: it.name || it.id,
+            providers: Array.isArray(it.providers) ? it.providers : []
+          }));
+          renderAlipayCatalog();
+          if (tip) tip.textContent = '已获取 ' + alipayCatalog.length + ' 个模型';
+        } catch (err) {
+          if (tip) tip.textContent = '获取失败：' + err.message;
+        } finally {
+          alipayFetchBtn.disabled = false;
+        }
+      });
+    }
+
     // ---- 提交 ----
     SourceModalResourceSubmit.bind({ src, models, apiBase, isAdmin, close, onSaved });
   }

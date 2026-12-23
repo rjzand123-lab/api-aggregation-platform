@@ -186,6 +186,7 @@ var adminHandlersPart2 = map[string]adminRoute{
 
 	// —— 源测试 ——
 	"source_fetch_models":       {h: (*Server).adminSourceTest},
+	"alipay_catalog":            {h: (*Server).alipayCatalog},
 	"source_test":               {h: (*Server).adminSourceTest},
 	"source_health":             {h: (*Server).adminSourceHealth, ro: true},
 	"import_measured_budget":    {h: (*Server).adminImportMeasuredBudget},
