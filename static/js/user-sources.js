@@ -104,11 +104,11 @@
       UserSourceModal.open(null);
       return;
     }
-    const names = { trae: 'Trae', workbuddy: 'WorkBuddy', qoder: 'Qoder', doubao: '豆包', alipay: '支付宝 MaaS' };
+    const names = { trae: 'Trae', workbuddy: 'WorkBuddy', qoder: 'Qoder', doubao: '豆包' };
     SourceModalTwoStep.open({
       title: '接入自己的API',
       relayProtocols: ctx.protocols.map(id => ({ id, name: names[id] || id })),
-      onNormal: () => UserSourceModal.open(null),
+      onNormal: protocol => UserSourceModal.open(null, { protocol }),
       onRelayChannel: id => UserSourceModal.open(null, { protocol: id }),
     });
   });

@@ -40,7 +40,7 @@ const SourceModalResourceForm = (() => {
 
   /** 弹窗 HTML（普通源专属，无 Tab、无反代字段） */
   function buildHtml(p) {
-    const { src, isEdit, isAdmin, rowHtml } = p;
+    const { src, isEdit, isAdmin, rowHtml, protocol } = p;
     const v = s => (s === undefined || s === null) ? '' : s;
     const sec = (n, title, desc, body) => `
       <section class="fsec">
@@ -80,8 +80,9 @@ const SourceModalResourceForm = (() => {
             ${isAdmin ? tierField : ''}
             <div class="fld"><label>上游协议</label>
               <select name="protocol">
-                <option value="openai" ${!src || (src.protocol || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
-                <option value="anthropic" ${src?.protocol === 'anthropic' ? 'selected' : ''}>Anthropic Messages（/v1/messages）</option>
+                <option value="openai" ${(protocol || src?.protocol || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
+                <option value="anthropic" ${(protocol || src?.protocol) === 'anthropic' ? 'selected' : ''}>Anthropic Messages（/v1/messages）</option>
+                <option value="alipay" ${(protocol || src?.protocol) === 'alipay' ? 'selected' : ''}>支付宝 MaaS（/v1/chat/completions，支持指定厂商）</option>
               </select>
             </div>
             <label class="fcheck"><input type="checkbox" name="status" ${!src || +src.status ? 'checked' : ''}> 启用该源</label>

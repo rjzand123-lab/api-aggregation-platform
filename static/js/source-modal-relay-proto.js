@@ -7,7 +7,7 @@ const SourceRelayProto = (() => {
   const NO_PROTO = `<p class="hint">该协议未登记为反代渠道，按普通源处理：凭据当上游 API Key 用，保存后走普通转发链路。</p>`;
   // 展示名兜底：正常情况下用 wb_protocols 返回的 name（与 common/relay.php 一致），
   // 仅当后端没给 name 时才用这里，避免下拉出现英文 id。
-  const PROTO_NAMES = { 'qwen-code': 'Qwen Code', iflow: 'iFlow', kiro: 'Kiro', 'gemini-cli': 'Gemini CLI', alipay: '支付宝 MaaS' };
+  const PROTO_NAMES = { 'qwen-code': 'Qwen Code', iflow: 'iFlow', kiro: 'Kiro', 'gemini-cli': 'Gemini CLI' };
 
   // 协议 → 面板模块映射；用 typeof 判断顶层 const（window.X 恒为 undefined）。
   /** 取面板模块：兼容「顶层 const」与「显式挂 window」两种导出方式 */
@@ -20,7 +20,6 @@ const SourceRelayProto = (() => {
     kiro:         { mod: () => (typeof RelayDevice !== 'undefined' ? RelayDevice : null), label: '设备码',      file: 'device' },
     'gemini-cli': { mod: () => (typeof RelayCreds !== 'undefined' ? RelayCreds : pick('RelayCreds')), label: '凭据 JSON', file: 'creds' },
     iflow:        { mod: () => (typeof RelayKey !== 'undefined' ? RelayKey : null),      label: 'API Key',     file: 'key' },
-    alipay:       { mod: () => (typeof RelayKey !== 'undefined' ? RelayKey : null),      label: 'API Key',     file: 'key' },
     trae:         { mod: () => (typeof RelayTrae !== 'undefined' ? RelayTrae : null),    label: 'Trae',        file: 'trae' },
     // 豆包是「裸 Cookie 头」而不是 JSON，故不复用 RelayCreds
     doubao:       { mod: () => (typeof window !== 'undefined' && window.RelayDoubao ? window.RelayDoubao : null), label: '豆包', file: 'doubao' },

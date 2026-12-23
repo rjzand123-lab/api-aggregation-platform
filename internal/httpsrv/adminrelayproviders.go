@@ -59,10 +59,6 @@ func (s *Server) adminRelayProviders(w http.ResponseWriter, r *http.Request, rou
 		s.adminRelayProvidersDoubaoCredsCheck(w, r)
 	case "doubao_probe":
 		s.adminRelayProvidersDoubaoProbe(w, r)
-	case "alipay_probe":
-		s.adminRelayProvidersAlipayProbe(w, r)
-	case "alipay_providers":
-		s.adminRelayProvidersAlipayProviders(w, r)
 	default:
 		apiErr(w, "未知反代路由: "+route, 400)
 	}

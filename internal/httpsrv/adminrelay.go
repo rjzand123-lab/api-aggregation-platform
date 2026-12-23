@@ -53,12 +53,6 @@ var relayProtocols = []relayProtocolMeta{
 		"上传 Trae 的 storage.json（或粘贴解密后的凭据 JSON：token / gateway / appId / userId / expiresAtMs）",
 		"upload_file", "trae",
 		[]string{"auth", "upstream", "stream", "stream-util", "aggregate", "catalog", "rate", "account", "models", "vscdb", "vault", "vault-const", "vault-parse"}},
-	{"alipay", "支付宝 MaaS",
-		"支付宝 MaaS（蚂蚁数字科技）官方 API：API Key 认证，OpenAI 兼容接口；支持请求体 provider 字段选择模型厂商（antdigital / deepseek 等），模型与厂商清单来自支付宝公开目录",
-		"https://maas-api.antdigital.com/v1/chat/completions",
-		"粘贴支付宝 MaaS 控制台签发的 API Key（或 {\"apiKey\":\"...\"} JSON）",
-		"api_key", "alipay",
-		[]string{"credential", "upstream", "probe"}},
 }
 
 func (s *Server) adminRelay(w http.ResponseWriter, r *http.Request, route string, sess *session) {

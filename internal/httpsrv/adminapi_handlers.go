@@ -286,8 +286,6 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"iflow_probe":           {h: (*Server).adminRelayProviders, ro: true},
 	"doubao_creds_check":    {h: (*Server).adminRelayProviders, ro: true},
 	"doubao_probe":          {h: (*Server).adminRelayProviders, ro: true},
-	"alipay_probe":          {h: (*Server).adminRelayProviders, ro: true},
-	"alipay_providers":      {h: (*Server).adminRelayProviders, ro: true},
 
 	// —— 设置扩展 ——
 	"rpm_settings":     {h: (*Server).adminSettingsExt, ro: true},

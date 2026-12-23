@@ -37,6 +37,7 @@ const SourceModalResource = (() => {
    */
   function open(opts) {
     const src = opts.src || null;
+    const presetProtocol = String(opts.protocol || '').trim();
     const isEdit = !!src;
     const isAdmin = opts.isAdmin !== false;
     const apiBase = isAdmin ? '/api/admin' : '/api/user';
@@ -50,7 +51,7 @@ const SourceModalResource = (() => {
     // 模型状态（含模块 F 的别名回填）
     const models = SourceModalResourceModels.build(src);
 
-    const close = App.modal(SourceModalResourceForm.buildHtml({ src, isEdit, isAdmin, rowHtml }), false);
+    const close = App.modal(SourceModalResourceForm.buildHtml({ src, isEdit, isAdmin, rowHtml, protocol: presetProtocol }), false);
     // 新版布局：左侧分节目录 + 右侧当前节（仅视觉壳，不改字段与绑定）
     if (typeof SourceModalShell !== 'undefined') SourceModalShell.enhance(close.root);
 
@@ -84,7 +85,7 @@ const SourceModalResource = (() => {
       SourceAccountTest.bind(call, models, {
         route: 'source_key_test',
         sourceId: src ? src.id : 0,
-        protocol: src?.protocol || 'openai',
+        protocol: src?.protocol || presetProtocol || 'openai',
         collect: () => (typeof SourceModalTestConfig !== 'undefined')
           ? SourceModalTestConfig.collect({ srcId: src ? src.id : 0, models })
           : null,

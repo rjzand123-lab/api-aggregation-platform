@@ -14,7 +14,9 @@ const UserSourceModal = (() => {
     const presetProtocol = String(opts.protocol || '').trim();
     // 编辑反代源时无论权限是否变化都走渠道面板（否则会被普通表单的协议下拉覆盖）
     const relayProtocol = (src && src.is_relay && src.protocol) ? src.protocol : presetProtocol;
-    if (relayProtocol && typeof SourceModalRelayEntry !== 'undefined') {
+    // 正常接口协议（openai/anthropic/alipay）不走反代面板；只有反代协议才进渠道面板
+    const normalProto = ['openai', 'anthropic', 'alipay'].indexOf(presetProtocol) !== -1;
+    if (relayProtocol && !normalProto && typeof SourceModalRelayEntry !== 'undefined') {
       SourceModalRelayEntry.open({ src, protocol: relayProtocol, apiBase: '/api/user', onSaved: opts.onSaved });
       return;
     }
@@ -56,7 +58,7 @@ const UserSourceModal = (() => {
         });
       });
     } catch (e) {}
-    const close = App.modal(UserSourceModalForm.html(src, isEdit, rowHtml), false);
+    const close = App.modal(UserSourceModalForm.html(src, isEdit, rowHtml, presetProtocol), false);
     // 新版布局：左侧分节目录 + 右侧当前节（仅视觉壳，不改字段与绑定）
     if (typeof SourceModalShell !== 'undefined') SourceModalShell.enhance(close.root);
 

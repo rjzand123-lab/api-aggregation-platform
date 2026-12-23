@@ -1,9 +1,4 @@
-// 保存用户自有源的入参归一化与校验。
-//
-// 从 sourcemanage_part2.go 的 SaveUserSource 抽出（原函数 209 行，超 50 行硬上限）。
-// 这里只做「把前端提交的原始值变成可安全入库的值」：
-// 协议白名单、SSRF 防护、限流码校验、各 JSON 列序列化、别名归一与合法性校验。
-// 校验失败一律返回 errMsg（调用方原样回给前端），不写库。
+// 保存用户自有源的入参归一化与校验；校验失败返回 errMsg，不写库。
 package app
 
 import (
@@ -40,34 +35,22 @@ func normalizeSaveSource(in SaveSourceInput) (saveSourceNormalized, string) {
 	if strings.TrimSpace(in.Name) == "" {
 		return out, "名称不能为空"
 	}
-	// 名称长度：api_sources.name 是 varchar(100)，按字符收窄到 60。
-	// 不校验时超长值要么被 MySQL 截断（用户下次编辑看到的名字与填的不同），
-	// 要么整条保存失败而错误文案只有「保存失败」。
+	// 名称长度按字符收窄到 60（api_sources.name 是 varchar(100)），防截断/保存失败。
 	if len([]rune(strings.TrimSpace(in.Name))) > sourceNameMaxLen {
 		return out, "源名称不能超过 60 个字符"
 	}
-	// 协议白名单：普通通道只有 openai/anthropic，但**反代渠道必须原样保留**。
-	//
-	// 早期这里只认 anthropic、其余一律写成 openai，后果是：在后台「反代渠道」页
-	// 新增或编辑一个 Trae/Qoder 渠道并保存，protocol 被改成 openai —— 该源立刻
-	// 掉出反代清单（relay_sources 查不到）、选源时被当普通源、凭据也不再按反代
-	// 协议解析，等于点一次「保存」就把渠道打坏。PHP 侧 source-manage.php 的判定是
-	// `($protocol === 'anthropic' || relay_is_relay_protocol($protocol))`，这里对齐。
+	// 协议白名单：openai/anthropic/alipay 及反代协议；未知值统一回落 openai。
 	out.proto = "openai"
 	raw := strings.ToLower(strings.TrimSpace(in.Protocol))
 	if raw == "anthropic" {
 		out.proto = "anthropic"
+	} else if raw == "alipay" {
+		out.proto = "alipay"
 	} else if RelayProtocols()[raw] {
 		out.proto = raw
 	}
 
-	// SSRF 防护 + 限流码校验
-	//
-	// 2026-11-27 顺序调整：**先归一化 base_url，再校验**。
-	// 归一化会补全/去重路径后缀（见 baseurl.go），若先校验再补全，
-	// 校验的是用户原始输入、实际发出去的是补全后的地址——两者不一致，
-	// 等于 SSRF 白名单校验可以被「先写合法地址再靠补全改成别的」绕过。
-	// 先归一化则校验对象就是最终落库值，不存在这个缺口。
+	// SSRF 防护：先归一化 base_url 再校验，确保校验对象就是实际落库/发出的地址。
 	in.BaseURL = NormalizeBaseURL(in.BaseURL, out.proto)
 	out.baseURL = in.BaseURL
 	rateLimit, msg := normalizeSourceURLsAndRateLimit(in)
@@ -139,13 +122,7 @@ func marshalSourceJSON(out *saveSourceNormalized, in SaveSourceInput) string {
 	return ""
 }
 
-// normalizeSourceAliases 归一化并校验模型别名表
-//
-// 校验失败直接拒存，避免坏配置进库后变成「请求莫名 404 / 莫名打到另一个模型」
-// 这种线上难排查问题。
-//
-// 别名落在已启用的模型上才有意义：未在 models 里声明的模型不会参与路由，
-// 静默丢弃会让人误以为配好了却没生效，这里直接提示。
+// normalizeSourceAliases 归一化并校验模型别名表；别名必须落在已启用模型上。
 func normalizeSourceAliases(in SaveSourceInput) (map[string]string, []byte, string) {
 	aliases, aliasErr := NormalizeAliasMap(in.ModelAliases)
 	if aliasErr != "" {

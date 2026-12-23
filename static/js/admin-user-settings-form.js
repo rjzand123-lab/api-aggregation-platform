@@ -29,7 +29,6 @@ const AdminUserSettingsForm = (() => {
     ['trae', 'Trae'],
     ['qoder', 'Qoder'],
     ['doubao', '豆包'],
-    ['alipay', '支付宝 MaaS'],
   ];
 
   /** 已授权的协议集合（后端回 relay_protocols 逗号串） */

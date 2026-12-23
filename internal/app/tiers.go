@@ -94,7 +94,6 @@ func RelayProtocols() map[string]bool {
 		"qwen-code":  true,
 		"iflow":      true,
 		"doubao":     true,
-		"alipay":     true,
 	}
 }
 

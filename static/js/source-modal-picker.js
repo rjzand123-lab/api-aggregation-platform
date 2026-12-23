@@ -52,7 +52,7 @@ const SourceModalPicker = (() => {
     if (typeof SourceModalTwoStep !== 'undefined') {
       SourceModalTwoStep.open({
         title: '新增源',
-        onNormal: () => SourceModalResource.open({ src: null, isAdmin: opts.isAdmin !== false, onSaved: opts.onSaved }),
+        onNormal: protocol => SourceModalResource.open({ src: null, isAdmin: opts.isAdmin !== false, onSaved: opts.onSaved, protocol }),
         onRelayChannel: id => {
           if (typeof SourceModalRelayEntry === 'undefined') {
             App.flash('反代渠道弹窗未加载，请刷新页面（Ctrl+F5）后重试', true);

@@ -25,14 +25,13 @@
       trae: 'Trae（字节 Trae CN）',
       qoder: 'Qoder（阿里 Qoder CN）',
       doubao: '豆包（Doubao 网页版）',
-      alipay: '支付宝 MaaS'
     };
     return allowed.filter(p => names[p]).map(p =>
       '<option value="' + p + '"' + (cur === p ? ' selected' : '') + '>' + App.esc(names[p]) + '</option>'
     ).join('');
   }
 
-  function html(src, isEdit, rowHtml) {
+  function html(src, isEdit, rowHtml, protocol) {
     const sec = (n, title, desc, body) => `
       <section class="fsec">
         <div class="fsec-h">
@@ -70,8 +69,9 @@
           <p class="ff-hint">例：https://api.deepseek.com/v1 —— 末尾接口路径可省略，保存时自动补全；重复的路径会自动去重</p>
           <div class="ff">
             <select name="protocol">
-              <option value="openai" ${!src || (src.protocol || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
-              <option value="anthropic" ${src?.protocol === 'anthropic' ? 'selected' : ''}>Anthropic Messages（/v1/messages）</option>
+              <option value="openai" ${(protocol || src?.protocol || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（/chat/completions）</option>
+              <option value="anthropic" ${(protocol || src?.protocol) === 'anthropic' ? 'selected' : ''}>Anthropic Messages（/v1/messages）</option>
+              <option value="alipay" ${(protocol || src?.protocol) === 'alipay' ? 'selected' : ''}>支付宝 MaaS（/v1/chat/completions，支持指定厂商）</option>
             </select>
             <label>上游协议</label>
           </div>

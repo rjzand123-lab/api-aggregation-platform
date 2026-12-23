@@ -9,6 +9,10 @@ import "strings"
 // handled=false，由调用方回落到通用 ProbeModels。
 func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled bool) {
 	protocol := strings.ToLower(strings.TrimSpace(strOf(src, "protocol")))
+	// 支付宝属于正常接口协议：目录探测仍走支付宝公开模型目录（带厂商清单）。
+	if protocol == "alipay" {
+		return a.probeAlipayModels(src), true
+	}
 	if !RelayProtocols()[protocol] {
 		return ProbeResult{}, false
 	}
@@ -124,10 +128,6 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 		// 明确告知去手填，而不是去打一个注定 404 的 /models。
 		return ProbeResult{Message: "Kiro 上游不提供模型目录接口，请在下方手动填写模型 ID"}, true
 
-	case "alipay":
-		// 支付宝 MaaS：模型与可用厂商来自公开模型目录（page-list），
-		// 不依赖 API Key；拉不到时降级为提示。
-		return a.probeAlipayModels(src), true
 	}
 
 	// 已登记但未在此分派：明确报错，而不是悄悄去打 /models 拿一个莫名的 404
