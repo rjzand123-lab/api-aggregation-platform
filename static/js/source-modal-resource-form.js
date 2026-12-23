@@ -40,7 +40,7 @@ const SourceModalResourceForm = (() => {
 
   /** 弹窗 HTML（普通源专属，无 Tab、无反代字段） */
   function buildHtml(p) {
-    const { src, isEdit, isAdmin, rowHtml, protocol } = p;
+    const { src, isEdit, isAdmin, rowHtml, protocol, models } = p;
     const v = s => (s === undefined || s === null) ? '' : s;
     const sec = (n, title, desc, body) => `
       <section class="fsec">
@@ -65,13 +65,25 @@ const SourceModalResourceForm = (() => {
         </select>
       </div>`;
 
-    let alipayMode = 'none', alipayProviders = '';
-    try {
-      const aj = JSON.parse(src?.alipay_json || '{}');
-      const ap = aj.provider || {};
-      if (Array.isArray(ap.only)) { alipayMode = 'only'; alipayProviders = ap.only.join(','); }
-      else if (Array.isArray(ap.order)) { alipayMode = 'order'; alipayProviders = ap.order.join(','); }
-    } catch (e) {}
+    let alipayModels = {};
+    try { alipayModels = (JSON.parse(src?.alipay_json || '{}').models) || {}; } catch (e) {}
+    const alipaySel = id => Array.isArray(alipayModels[id]) ? alipayModels[id] : [];
+    const alipayModelsHtml = (models || []).map(m => {
+      const providers = Array.isArray(m.providers) ? m.providers : [];
+      if (!providers.length) return `
+        <div class="alipay-model-item" data-model="${App.esc(m.id)}">
+          <b>${App.esc(m.id)}</b> <span class="fld-hint">（先获取模型列表拿到可用厂商）</span>
+        </div>`;
+      const sel = alipaySel(String(m.id));
+      return `
+        <div class="alipay-model-item" data-model="${App.esc(m.id)}">
+          <div style="margin-bottom:4px;"><b>${App.esc(m.id)}</b> <span class="fld-hint">${m.on ? '' : '（未启用该模型，不生效）'}</span></div>
+          <div class="alipay-providers" style="display:flex;flex-wrap:wrap;gap:10px;">
+            ${providers.map(p => `<label class="fcheck" style="margin:0;"><input type="checkbox" class="alipay-provider-cb" data-model="${App.esc(m.id)}" data-provider="${App.esc(p)}" ${sel.includes(String(p)) ? 'checked' : ''}> ${App.esc(p)}</label>`).join('')}
+          </div>
+        </div>`;
+    }).join('');
+
 
     return `
       <div class="modal modal-src">
@@ -198,19 +210,10 @@ const SourceModalResourceForm = (() => {
             </div>
           </div>`)}
 
-          ${sec(6, '支付宝设置', '仅协议为支付宝 MaaS 时生效（渠道级默认厂商路由）', `
-          <div class="fgrid" id="alipay-settings">
-            <div class="fld"><label>默认厂商策略 <span class="fld-tip">客户端未传 provider 时使用</span></label>
-              <select name="alipay_mode">
-                <option value="none" ${!src?.alipay_json ? 'selected' : ''}>不指定（由客户端决定）</option>
-                <option value="only" ${alipayMode === 'only' ? 'selected' : ''}>仅使用指定厂商（only）</option>
-                <option value="order" ${alipayMode === 'order' ? 'selected' : ''}>按厂商优先顺序（order）</option>
-              </select>
-            </div>
-            <div class="fld"><label>厂商列表 <span class="fld-tip">逗号分隔，如 antdigital,deepseek</span></label>
-              <input type="text" name="alipay_providers" placeholder=" " value="${App.esc(alipayProviders)}">
-              <p class="fld-hint">可选厂商见支付宝公开目录；请求体显式带 provider 时以客户端为准</p>
-            </div>
+          ${sec(6, '支付宝设置', '仅协议为支付宝 MaaS 时生效；按模型勾选默认使用的厂商（需先获取模型列表）', `
+          <div id="alipay-settings" class="alipay-settings">
+            ${alipayModelsHtml || '<p class="fld-hint">暂无已选模型；先在「支持模型」里获取并启用模型，再回来勾选可用厂商。</p>'}
+            <p class="fld-hint">勾选顺序即厂商优先顺序；不勾=由客户端指定；请求体显式携带 provider 时仍以客户端为准。</p>
           </div>`)} 
 
         </form>

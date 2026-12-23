@@ -1,4 +1,4 @@
-// 支付宝 MaaS 渠道级设置：存于 api_sources.alipay_json，默认厂商路由策略。
+// 支付宝 MaaS 渠道级设置：存于 api_sources.alipay_json，按模型配置默认厂商路由。
 package app
 
 import (
@@ -6,9 +6,25 @@ import (
 	"strings"
 )
 
-// AlipaySettings 支付宝渠道设置（protocol=alipay 的源级默认，客户端显式传 provider 时以客户端为准）。
+// AlipaySettings 支付宝渠道设置：models[模型ID] = 该模型默认可选厂商优先顺序。
 type AlipaySettings struct {
-	Provider map[string]any `json:"provider,omitempty"`
+	Models map[string][]string `json:"models,omitempty"`
+}
+
+// alipaySettingsModelKey 只接受非空模型名（与模型目录里的 name/id 对照）。
+func alipaySettingsModelKey(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 200 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c == '/' || c == ':' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // AlipayParseSettings 解析并校验 api_sources.alipay_json；空值返回 nil。
@@ -22,49 +38,75 @@ func AlipayParseSettings(raw string) (*AlipaySettings, string) {
 		return nil, "支付宝设置格式错误：需为 JSON 对象"
 	}
 	for k := range m {
-		if k != "provider" {
-			return nil, "支付宝设置只支持 provider 字段"
+		if k != "models" {
+			return nil, "支付宝设置只支持 models 字段"
 		}
 	}
 	s := &AlipaySettings{}
-	if p, ok := m["provider"]; ok {
-		pm, ok := p.(map[string]any)
+	rawModels, ok := m["models"]
+	if !ok || rawModels == nil {
+		return s, ""
+	}
+	maps, ok := rawModels.(map[string]any)
+	if !ok {
+		return nil, "支付宝设置 models 必须是对象：{模型ID:[厂商...]}"
+	}
+	if len(maps) > 500 {
+		return nil, "支付宝设置模型数量过多"
+	}
+	s.Models = make(map[string][]string, len(maps))
+	for model, v := range maps {
+		if !alipaySettingsModelKey(model) {
+			return nil, "支付宝设置模型名不合法：" + model
+		}
+		arr, ok := v.([]any)
 		if !ok {
-			return nil, "支付宝设置 provider 必须是对象"
+			return nil, "支付宝设置 " + model + " 的厂商列表必须是数组"
 		}
-		if msg := alipayNormalizeProvider(map[string]any{"provider": pm}); msg != "" {
-			return nil, msg
-		}
-		if msg := alipayProviderListField(pm, "only"); msg != "" {
-			return nil, msg
-		}
-		if _, ok := pm["only"]; !ok {
-			if _, ok2 := pm["order"]; !ok2 {
-				return nil, "支付宝设置 provider 至少要包含 only 或 order"
+		list := make([]string, 0, len(arr))
+		seen := map[string]bool{}
+		for _, it := range arr {
+			ps, ok := it.(string)
+			if !ok {
+				return nil, "支付宝设置 " + model + " 的厂商列表必须是非空字符串数组"
+			}
+			ps = strings.TrimSpace(ps)
+			if !alipayProviderNameOK(ps) {
+				return nil, "支付宝设置 " + model + " 的厂商名不合法：" + ps
+			}
+			if !seen[ps] {
+				seen[ps] = true
+				list = append(list, ps)
 			}
 		}
-		s.Provider = pm
+		if len(list) > 0 {
+			s.Models[model] = list
+		}
 	}
 	return s, ""
 }
 
 // AlipaySettingsJSON 将支付宝设置归一化为 JSON 文本（无设置返回空串）。
 func AlipaySettingsJSON(raw string) (string, string) {
-	var m map[string]any
-	if strings.TrimSpace(raw) != "" {
-		if err := json.Unmarshal([]byte(raw), &m); err != nil {
-			return "", "支付宝设置格式错误：需为 JSON 对象"
-		}
-	}
-	if len(m) == 0 {
-		return "", ""
-	}
-	if _, msg := AlipayParseSettings(raw); msg != "" {
+	s, msg := AlipayParseSettings(raw)
+	if msg != "" {
 		return "", msg
 	}
-	b, err := json.Marshal(m)
+	if s == nil || len(s.Models) == 0 {
+		return "", ""
+	}
+	b, err := json.Marshal(s)
 	if err != nil {
 		return "", "支付宝设置格式错误"
 	}
 	return string(b), ""
+}
+
+// AlipayProviderOrderForModel 返回该模型渠道默认厂商优先顺序（无则 nil）。
+func AlipayProviderOrderForModel(src map[string]any, model string) []string {
+	sett, _ := AlipayParseSettings(strOf(src, "alipay_json"))
+	if sett == nil {
+		return nil
+	}
+	return sett.Models[strings.TrimSpace(model)]
 }

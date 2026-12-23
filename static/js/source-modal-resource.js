@@ -51,7 +51,7 @@ const SourceModalResource = (() => {
     // 模型状态（含模块 F 的别名回填）
     const models = SourceModalResourceModels.build(src);
 
-    const close = App.modal(SourceModalResourceForm.buildHtml({ src, isEdit, isAdmin, rowHtml, protocol: presetProtocol }), false);
+    const close = App.modal(SourceModalResourceForm.buildHtml({ src, isEdit, isAdmin, rowHtml, protocol: presetProtocol, models }), false);
     // 新版布局：左侧分节目录 + 右侧当前节（仅视觉壳，不改字段与绑定）
     if (typeof SourceModalShell !== 'undefined') SourceModalShell.enhance(close.root);
 

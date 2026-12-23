@@ -19,6 +19,8 @@ type ProbeModelItem struct {
 	Vision     bool            `json:"vision,omitempty"`
 	Reasoning  bool            `json:"reasoning,omitempty"`
 	Note       string          `json:"note,omitempty"`
+	// Providers 可选厂商名（支付宝公开目录等协议声明），供前端按模型选择厂商
+	Providers  []string        `json:"providers,omitempty"`
 	// 上游促销/档位标记与当前负载（WorkBuddy 等协议带回，前端直接展示）
 	Promos    []WorkBuddyPromo `json:"promos,omitempty"`
 	BusyLevel string           `json:"busy_level,omitempty"`

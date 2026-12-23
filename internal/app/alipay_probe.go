@@ -20,7 +20,7 @@ func (a *App) probeAlipayModels(src map[string]any) ProbeResult {
 			}
 		}
 		pitems = append(pitems, ProbeModelItem{
-			ID: it.ID, Name: it.Name, Note: "厂商: " + strings.Join(names, " / "),
+			ID: it.ID, Name: it.Name, Note: "厂商: " + strings.Join(names, " / "), Providers: names,
 		})
 		if sid > 0 && (it.ContextLen > 0 || it.MaxTokens > 0) {
 			a.AutoFillModelLengthIfEmpty(sid, it.ID, it.ContextLen)

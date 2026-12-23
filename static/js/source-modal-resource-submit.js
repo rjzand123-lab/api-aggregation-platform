@@ -65,13 +65,14 @@ const SourceModalResourceSubmit = (() => {
           // thinking_mode 由自动探测接管，既有值原样回传保留。
           thinking_mode: +(src?.thinking_mode || 0),
 	  ...(() => {
-	    const modeEl = fld('alipay_mode');
-	    const listEl = fld('alipay_providers');
-	    if (!modeEl || !listEl) return {};
-	    const mode = String(modeEl.value || 'none').trim();
-	    const list = String(listEl.value || '').split(',').map(s => s.trim()).filter(Boolean);
-	    if (mode === 'none' || !list.length) return { alipay_json: '' };
-	    return { alipay_json: JSON.stringify({ provider: { [mode]: list } }) };
+	    const out = {};
+	    document.querySelectorAll('#alipay-settings .alipay-model-item').forEach(it => {
+	      const mid = it.getAttribute('data-model');
+	      const checked = Array.from(it.querySelectorAll('input.alipay-provider-cb:checked')).map(x => x.getAttribute('data-provider'));
+	      const m = models.find(x => String(x.id) === mid);
+	      if (mid && checked.length && (!m || m.on)) out[mid] = checked;
+	    });
+	    return { alipay_json: Object.keys(out).length ? JSON.stringify({ models: out }) : '' };
 	  })(),
           // 上下文预算：空 = 0（不裁剪），不再回填 18000。
           // 源级上下文模式（2026-12-09）：-1 表示「跟随系统设置」，后端存 NULL。

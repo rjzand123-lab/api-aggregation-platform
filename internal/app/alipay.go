@@ -165,11 +165,13 @@ func (a *App) AlipayBuildRequest(src map[string]any, cred *AlipayCredential, bod
 	}
 	payload := copyMap(body)
 	if _, has := payload["provider"]; !has {
-		if sett, _ := AlipayParseSettings(strOf(src, "alipay_json")); sett != nil && len(sett.Provider) > 0 {
-			if msg := alipayNormalizeProvider(map[string]any{"provider": sett.Provider}); msg != "" {
+		model := strings.TrimSpace(strOf(payload, "model"))
+		if order := AlipayProviderOrderForModel(src, model); len(order) > 0 {
+			pm := map[string]any{"order": order}
+			if msg := alipayNormalizeProvider(map[string]any{"provider": pm}); msg != "" {
 				return nil, fmt.Errorf("支付宝渠道设置错误：%s", msg)
 			}
-			payload["provider"] = sett.Provider
+			payload["provider"] = pm
 		}
 	}
 	if stream {

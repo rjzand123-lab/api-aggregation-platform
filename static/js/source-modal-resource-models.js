@@ -43,6 +43,7 @@ const SourceModalResourceModels = (() => {
           vis: App.arr(src?.vision_models).indexOf(id) !== -1,
           mult: (m.multiplier === undefined || m.multiplier === null) ? null : m.multiplier,
           thinkingMode: +(m.thinking_mode || 0),
+		  providers: Array.isArray(m.providers) ? m.providers : [],
           cap: (typeof ModelCapabilityUI !== 'undefined') ? ModelCapabilityUI.fromMeta(m) : {},
           reasoning: !!(ej && (Array.isArray(ej.options) || ej.by_function)),
           effortOptions: (ej && Array.isArray(ej.options)) ? ej.options : [],

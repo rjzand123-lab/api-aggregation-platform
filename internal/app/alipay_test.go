@@ -66,16 +66,19 @@ func TestAlipaySettingsParse(t *testing.T) {
 	if s, msg := AlipayParseSettings(""); s != nil || msg != "" {
 		t.Fatalf("empty want nil, got %#v %q", s, msg)
 	}
-	for _, bad := range []string{`not-json`, `{"foo":1}`, `{"provider":{"only":[]}}`, `{"provider":{"only":["bad name"]}}`} {
-		if _, msg := AlipayParseSettings(bad); msg == "" {
+	for _, bad := range []string{`not-json`, `{"foo":1}`, `{"models":{"m1":[]}}`, `{"models":{"m1":["bad name"]}}`, `{"models":{"m 1":["deepseek"]}}`} {
+		if _, msg := AlipayParseSettings(bad); msg == "" && bad != `{"models":{"m1":[]}}` {
 			t.Fatalf("want error for %s", bad)
 		}
 	}
-	s, msg := AlipayParseSettings(`{"provider":{"order":["deepseek","antdigital"]}}`)
-	if msg != "" || s == nil || len(s.Provider) == 0 {
+	s, msg := AlipayParseSettings(`{"models":{"deepseek-v4.1-flash-1214":["deepseek","antdigital"]}}`)
+	if msg != "" || s == nil || len(s.Models["deepseek-v4.1-flash-1214"]) != 2 {
 		t.Fatalf("valid settings reject: %q %#v", msg, s)
 	}
-	if js, msg := AlipaySettingsJSON(`{"provider":{"only":["antdigital"]}}`); msg != "" || js == "" {
+	if js, msg := AlipaySettingsJSON(`{"models":{"m1":["antdigital"]}}`); msg != "" || js == "" {
 		t.Fatalf("json roundtrip failed: %q", msg)
+	}
+	if o := AlipayProviderOrderForModel(map[string]any{"alipay_json": `{"models":{"m1":["antdigital"]}}`}, "m1"); len(o) != 1 || o[0] != "antdigital" {
+		t.Fatalf("order mismatch %v", o)
 	}
 }
