@@ -14,17 +14,7 @@
 
 const SourceModalResourceSubmit = (() => {
 
-  /**
-   * 绑定表单提交
-   *
-   * @param {object} c
-   * @param {object}   c.src      编辑中的源（可为 null）
-   * @param {Array}    c.models   模型状态数组
-   * @param {string}   c.apiBase  /api/admin 或 /api/user
-   * @param {bool}     c.isAdmin
-   * @param {Function} c.close    关闭弹窗
-   * @param {Function} c.onSaved  保存成功回调
-   */
+  /** 绑定表单提交：c={src,models,apiBase,isAdmin,close,onSaved} */
   function bind(c) {
     const { src, models, apiBase, isAdmin, close, onSaved } = c;
 
@@ -72,22 +62,18 @@ const SourceModalResourceSubmit = (() => {
             const n = el ? parseInt(String(el.value).trim(), 10) : 0;
             return Number.isFinite(n) && n >= 0 && n <= 23 ? n : 0;
           })(),
-          // thinking_mode 不再由弹窗设置（2026-11-23 第 12 条）：
-          // 思考形态已由自动逻辑接管——保存源时后台会异步探测该源认哪种
-          // 思考字段（thinking_probe.go），探测结论缓存 24h，请求时由
-          // thinking_intent.go 的语义层按结论渲染。手工下拉与自动结论冲突时
-          // 只会让人以为「设置了没生效」，因此移除；既有值原样回传保留。
+          // thinking_mode 由自动探测接管，既有值原样回传保留。
           thinking_mode: +(src?.thinking_mode || 0),
-          // 上下文预算：空 = 0（不裁剪），**不再回填 18000**
-          //
-          // 2026-11-24 修复「清空保存后重开又变回 18000」：
-          // 原来空值一律回填 18000，等于管理员的「清空」动作永远不生效——
-          // 保存后库里有值，下次打开弹窗又看到 18000，看起来像清理失败。
-          //
-          // 为什么默认不给 18000：字符预算完全取决于上游实际能收多少，
-          // 各家差别很大，凭空设一个数会让短上下文的上游被截断、长上下文的
-          // 上游被白白浪费。留空/0 = 不裁剪，由上游自己决定，这才是正确的
-          // 默认行为；发现问题时管理员再手工填。
+	  ...(() => {
+	    const modeEl = fld('alipay_mode');
+	    const listEl = fld('alipay_providers');
+	    if (!modeEl || !listEl) return {};
+	    const mode = String(modeEl.value || 'none').trim();
+	    const list = String(listEl.value || '').split(',').map(s => s.trim()).filter(Boolean);
+	    if (mode === 'none' || !list.length) return { alipay_json: '' };
+	    return { alipay_json: JSON.stringify({ provider: { [mode]: list } }) };
+	  })(),
+          // 上下文预算：空 = 0（不裁剪），不再回填 18000。
           // 源级上下文模式（2026-12-09）：-1 表示「跟随系统设置」，后端存 NULL。
           // 与 token 预算、模型级 context_mode 是三层不同的东西，别合并。
           context_mode: (() => {

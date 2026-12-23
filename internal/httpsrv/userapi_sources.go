@@ -36,6 +36,7 @@ func (s *Server) userSourcesList(w http.ResponseWriter, r *http.Request, route s
 			"vision_models": strOf(src, "vision_models"),
 			"model_map":     strOf(src, "model_map"),
 			"model_aliases": strOf(src, "model_aliases"),
+			"alipay_json":   strOf(src, "alipay_json"),
 			// 编辑回填（仅本人自有源）：凭据解密后返回给本人，供反代渠道面板回填；
 			// 非反代源只需普通密钥，沿用 sourceKeys 的统一投影。
 			"keys":       s.sourceKeys(sid, proto, isRelay, src, states),

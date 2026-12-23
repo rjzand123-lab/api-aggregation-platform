@@ -65,6 +65,14 @@ const SourceModalResourceForm = (() => {
         </select>
       </div>`;
 
+    let alipayMode = 'none', alipayProviders = '';
+    try {
+      const aj = JSON.parse(src?.alipay_json || '{}');
+      const ap = aj.provider || {};
+      if (Array.isArray(ap.only)) { alipayMode = 'only'; alipayProviders = ap.only.join(','); }
+      else if (Array.isArray(ap.order)) { alipayMode = 'order'; alipayProviders = ap.order.join(','); }
+    } catch (e) {}
+
     return `
       <div class="modal modal-src">
         <button class="modal-close" data-close>×</button>
@@ -189,6 +197,21 @@ const SourceModalResourceForm = (() => {
               <p class="fld-hint">某密钥正在处理请求时，其它请求越过它改用别的密钥（避免单账号额度被瞬间打满）。</p>
             </div>
           </div>`)}
+
+          ${sec(6, '支付宝设置', '仅协议为支付宝 MaaS 时生效（渠道级默认厂商路由）', `
+          <div class="fgrid" id="alipay-settings">
+            <div class="fld"><label>默认厂商策略 <span class="fld-tip">客户端未传 provider 时使用</span></label>
+              <select name="alipay_mode">
+                <option value="none" ${!src?.alipay_json ? 'selected' : ''}>不指定（由客户端决定）</option>
+                <option value="only" ${alipayMode === 'only' ? 'selected' : ''}>仅使用指定厂商（only）</option>
+                <option value="order" ${alipayMode === 'order' ? 'selected' : ''}>按厂商优先顺序（order）</option>
+              </select>
+            </div>
+            <div class="fld"><label>厂商列表 <span class="fld-tip">逗号分隔，如 antdigital,deepseek</span></label>
+              <input type="text" name="alipay_providers" placeholder=" " value="${App.esc(alipayProviders)}">
+              <p class="fld-hint">可选厂商见支付宝公开目录；请求体显式带 provider 时以客户端为准</p>
+            </div>
+          </div>`)} 
 
         </form>
         <div class="modal-actions">

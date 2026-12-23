@@ -13,7 +13,7 @@ import (
 func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.App.DB.Query(
 		`SELECT s.id, s.user_id, s.name, s.base_url, s.protocol, s.tier, s.status,
-		        s.priority, s.models, s.vision_models, s.model_map, s.model_aliases, s.extra_headers,
+		        s.priority, s.models, s.vision_models, s.model_map, s.model_aliases, s.extra_headers, s.alipay_json,
 		        s.use_proxy, s.rate_limit_codes, s.thinking_mode, s.context_budget_chars,
 		        s.quota_exhausted_codes, s.quota_reset_keywords, s.quota_reset_hour,
 		        s.quota_exhausted_until, s.session_affinity, s.key_exclusive,
@@ -67,17 +67,12 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 			"model_map":            strOf(row, "model_map"),
 			"model_aliases":        strOf(row, "model_aliases"),
 			"extra_headers":        strOf(row, "extra_headers"),
+			"alipay_json":          strOf(row, "alipay_json"),
 			"use_proxy":            appInt(row, "use_proxy"),
 			"rate_limit_codes":     strOf(row, "rate_limit_codes"),
 			"thinking_mode":        appInt(row, "thinking_mode"),
 			"context_budget_chars": appInt(row, "context_budget_chars"),
-			// 上下文预算的两个「量尺」参数（2026-12-09）：
-			//   token_chars_ratio 字符/token 换算系数（NULL=按字符构成估算）
-			//   context_mode      0透明 / 1平衡 / 2保护（NULL=跟随全局）
-			// 这两个值此前前端完全看不到，配错了也无人察觉——源 66 曾长期
-			// 用 1.35 而实测 3.00，等于把 token 数放大 2.2 倍，10 万字符就被
-			// 判定超预算并裁掉上百条历史。现在随列表下发，前端按「实测 vs 配置」
-			// 给出偏差提示。
+			// 上下文预算量尺参数：token_chars_ratio（NULL=按字符估算）与 context_mode（NULL=跟随全局）。
 			"token_chars_ratio":     nullableFloatValue(row, "token_chars_ratio"),
 			"context_mode":          app.IntPtrOf(row, "context_mode"),
 			"ratio_measured":        s.App.MeasuredCharsPerToken(sid),
@@ -108,50 +103,11 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 			"is_relay":   isRelay,
 			"relay_name": relayName,
 		}
-		// 反代源额外带上「账号 / 积分 / 签到 / 模型行」投影（2026-12-07 渠道合并）。
-		//
-		// 反代渠道页已并入本页，明细行（展开后）沿用原来的账号块渲染，
-		// 因此这里必须提供与 relay_sources 同形状的字段。普通源不带这些键，
-		// 前端按 is_relay 分支，不会读到 undefined。
-		//
-		// 复用 relaySourceItem 而不是在 SQL 里再拼一遍：那段投影含凭据解密与
-		// 按账号聚合，是唯一的实现点（改口径只改一处）。
+		// 反代源附带与 relay_sources 同形状的投影字段，复用 relaySourceItem。
 		if isRelay {
-			// **凭据明文必须保住**（2026-12-08 修复「编辑反代源保存时提示
-			// 至少填写一个账号凭据」）。
-			//
-			// 根因：relaySourceItem 也返回一个 "keys"，但那是给**列表渲染**
-			// 用的投影（id/note/account/enabled/credits/checkin），按安全约定
-			// 刻意**不含 key_value**。下面这个 for 循环把它整份盖到
-			// item["keys"] 上，于是上面 sourceKeys 刚填好的明文被抹掉：
-			//
-			//   弹窗 → src.keys[].key_value 全是 undefined → 每行输入框空白
-			//   → 提交时 keys.length === 0 → 「至少填写一个账号凭据」
-			//
-			// 而管理员什么都没改，只是点开再保存。保存链路本身没问题，
-			// 坏的是「回填数据在合并投影时丢了字段」。
-			//
-			// 修法：合并前先把完整凭据取出来，合并后原样放回。不改成
-			// 「让 relaySourceItem 也返回明文」——那份投影还被 relay_sources
-			// 用，而它的注释明确承诺不含完整凭据，不该为一个调用点破例。
+			// 合并投影前保留 sourceKeys 的完整凭据（relaySourceItem 的 keys 不含 key_value）。
 			fullKeys := item["keys"]
-			// **models 也必须保住「JSON 字符串」形态**（2026-12-09 修复「给模型
-			// 勾选后点保存，重新打开模型列表还是空的」）。
-			//
-			// 根因：relaySourceItem 也返回一个 "models"，但那是**已解析的数组**
-			// （[]string）。下面这个 for 循环把它整份盖到 item["models"] 上，
-			// 于是本路由原本的 strOf 字符串被替换成数组。而前端（编辑弹窗
-			// source-modal-relayentry-models.js、行渲染 admin-sources-row.js）
-			// 读到的 models 都是**JSON 字符串**，会做 JSON.parse：
-			//
-			//   JSON.parse(["DeepSeek-V4-Flash"]) → 先把数组转成 "DeepSeek-V4-Flash"
-			//   → 不是合法 JSON → 抛错 → 被 try/catch 吞掉 → 模型列表渲染成空。
-			//
-			// 库里其实一直存得好好的（保存完全成功），坏的是「读回来解析不了」。
-			// 所以现象是「勾了保存，重开还是空的」。
-			//
-			// 修法与 keys 同理：合并前取出字符串版，合并后放回。relay_sources
-			// 那个路由仍单独返回数组给旧反代页，不受影响。
+			// models 保持 JSON 字符串形态（relaySourceItem 返回数组，前端按字符串 JSON.parse）。
 			fullModels := item["models"]
 			for k, v := range s.relaySourceItem(row, states) {
 				item[k] = v

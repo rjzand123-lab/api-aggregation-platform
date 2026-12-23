@@ -22,6 +22,7 @@ type saveSourceNormalized struct {
 	visionJSON  []byte
 	mapJSON     []byte
 	headersJSON []byte
+	alipayJSON  string
 	aliasesJSON []byte
 	aliases     map[string]string
 }
@@ -58,6 +59,13 @@ func normalizeSaveSource(in SaveSourceInput) (saveSourceNormalized, string) {
 		return out, msg
 	}
 	out.rateLimit = rateLimit
+	if out.proto == "alipay" {
+		alipayJSON, msg := AlipaySettingsJSON(in.AlipayJSON)
+		if msg != "" {
+			return out, msg
+		}
+		out.alipayJSON = alipayJSON
+	}
 
 	// 附加请求头的键名黑名单（审查 06 🟡6）：必须在**保存时**就报错。
 	// 运行期静默跳过会让管理员以为配上了却毫无效果，更糟的是

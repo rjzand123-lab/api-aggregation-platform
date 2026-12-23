@@ -1,15 +1,4 @@
-// 保存源的请求体解析：管理端与用户端共用一套（2026-12-07 审查 #4）。
-//
-// ## 为什么必须共用
-//
-// 同一个 app.SaveSourceInput 原本由 admin-sources-save.go 与 userapi_part6.go
-// 各手写一份：keys[] 子循环 13 行逐字相同，13 个字段的映射除一处外全部同串。
-// 而那一处已经分叉 —— Priority 缺省时管理端落 100、用户端落 0，而
-// api_sources.priority 的语义是「越小越先被使用」，于是用户自建的源排到了
-// 全部全局渠道之前（调度器先试它，再由它决定是否 failover）。
-//
-// 现在只有 parseSourceInput 一份：字段映射、默认值、钳负都在这里，
-// 两端各留自己的鉴权分支与 admin 专有的 tier/thinking_mode 落库段。
+// 保存源请求体解析：管理端与用户端共用 parseSourceInput。
 package httpsrv
 
 import (
@@ -18,24 +7,10 @@ import (
 	"aiapigo/internal/app"
 )
 
-// defaultSourcePriority 源优先级的默认值（数字越小越先被使用）
-//
-// 这个数在四处出现，必须同一个：api_sources.priority 列默认值 100
-// （install/schema_gen.go）、管理端弹窗、用户端弹窗（static/js 的
-// value 默认 100）、以及下面 parseSourceInput 里这一处。
-//
-// 用户端曾缺省落 0（比所有渠道都小），保存一次源就把自己的源顶到最前，
-// 直接改变全站的路由顺序 —— 这是 2026-12-07 审查 #4 指出的分叉。
+// defaultSourcePriority 源默认优先级（越小越先用；四处一致=100）。
 const defaultSourcePriority = 100
 
-// 源优先级的合法区间（数字越小越先被使用）
-//
-// 调度按 priority 升序（internal/app/selector_part2.go:66），而用户自建的源
-// 也进同一张表：不钳的话，用户填 -99999 就能把自己的源排到全部全局源之前，
-// 由他来「决定」全站先试哪条上游（包括他自己的、可控的地址）。
-// 上限只是防离谱大数（int 溢出到负数、或让该源永远排最后）。
-//
-// 两端共用本函数：管理端要排到 1 以下属于配置错误，同样钳住更安全。
+// 源优先级合法区间：调度按 priority 升序，两端共用钳制防用户插队。
 const (
 	minSourcePriority = 1
 	maxSourcePriority = 10000
@@ -109,6 +84,7 @@ func parseSourceInput(body map[string]any, userID int, opts sourceInputOpts) app
 		ModelMap:     toStringMap(body["model_map"]),
 		ModelAliases: toStringMap(body["model_aliases"]),
 		ExtraHeaders: toStringMap(body["extra_headers"]),
+		AlipayJSON:   strOf(body, "alipay_json"),
 		RateLimit:    strOf(body, "rate_limit_codes"),
 		Keys:         keys,
 	}

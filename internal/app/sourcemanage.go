@@ -23,6 +23,8 @@ type SaveSourceInput struct {
 	// 模块 F：源内模型名 → 对外别名；多个源填同名别名即组成故障转移组
 	ModelAliases map[string]string
 	ExtraHeaders map[string]string
+	// AlipayJSON 支付宝渠道级设置（protocol=alipay 的默认厂商路由，随源保存）
+	AlipayJSON   string
 	RateLimit    string
 	Keys         []SourceKeyInput
 	// SessionAffinity / KeyExclusive 防风控三态（-1 跟随全局 / 0 关 / 1 开）

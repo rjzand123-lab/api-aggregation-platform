@@ -6,12 +6,7 @@ package app
 
 import "log"
 
-// saveSourceUpdate 更新已有源（必须校验归属，防 IDOR）
-//
-// 全局源的 api_sources.user_id 是 NULL（不是 0）。早期这里一律用
-// `user_id = ?` 配 0 去比，SQL 里 NULL = 0 恒为假 —— 于是后台「反代渠道」
-// 页编辑任何一个全局渠道都会拿到「源不存在或无权修改」，等于反代渠道
-// 永远改不了。归属判定分两支：UserID>0 比本人，UserID==0 只认全局源。
+// saveSourceUpdate 更新已有源并校验归属；全局源 user_id 为 NULL。
 func (a *App) saveSourceUpdate(in SaveSourceInput, n saveSourceNormalized) SaveSourceResult {
 	var ownerRow map[string]any
 	var qerr error
@@ -74,12 +69,7 @@ func (a *App) saveSourceUpdate(in SaveSourceInput, n saveSourceNormalized) SaveS
 	return SaveSourceResult{ID: in.ID, Warnings: SourceAliasConflicts(n.aliases, in.Models)}
 }
 
-// saveSourceInsert 新增源
-//
-// user_id 必须写 NULL 而不是 0：全局源（后台添加的反代/普通渠道）在库里
-// 用 user_id IS NULL 表示。若写 0，后续编辑走 `WHERE id=? AND user_id IS NULL`
-// 就永远匹配不到（NULL 与 0 不相等），表现为「新建成功但立刻改不了，
-// 报源不存在或无权修改」。这条曾真实踩坑：后台添加反代后无法再编辑。
+// saveSourceInsert 新增源；全局源 user_id 必须写 NULL（不是 0）。
 func (a *App) saveSourceInsert(in SaveSourceInput, n saveSourceNormalized) SaveSourceResult {
 	var owner any
 	if in.UserID > 0 {
@@ -106,15 +96,15 @@ func (a *App) saveSourceInsert(in SaveSourceInput, n saveSourceNormalized) SaveS
 	insertArgs := []any{
 		owner, in.Name, in.BaseURL, n.proto, in.BalanceURL, in.Priority, in.Status, in.UseProxy,
 		string(n.modelsJSON), string(n.visionJSON), string(n.mapJSON), string(n.aliasesJSON),
-		string(n.headersJSON), n.rateLimit,
+		string(n.headersJSON), n.rateLimit, n.alipayJSON,
 	}
 	insertArgs = append(insertArgs, insertExtra...)
 	_, lastID, err := a.DB.Exec(
 		`INSERT INTO api_sources
 			(user_id, name, base_url, protocol, tier, balance_url, priority, status, use_proxy,
-			 models, vision_models, model_map, model_aliases, extra_headers, rate_limit_codes`+
+			 models, vision_models, model_map, model_aliases, extra_headers, rate_limit_codes, alipay_json`+
 			insertCols+`)
-		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?,?`+insertHolders+`)`, insertArgs...)
+		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?`+insertHolders+`)`, insertArgs...)
 	if err != nil {
 		return SaveSourceResult{Err: "保存失败"}
 	}
@@ -135,7 +125,7 @@ func (a *App) execSourceUpdate(in SaveSourceInput, n saveSourceNormalized, featu
 	baseArgs := []any{
 		in.Name, in.BaseURL, n.proto, in.BalanceURL, in.Priority,
 		in.Status, in.UseProxy, string(n.modelsJSON), string(n.visionJSON),
-		string(n.mapJSON), string(n.aliasesJSON), string(n.headersJSON), n.rateLimit,
+		string(n.mapJSON), string(n.aliasesJSON), string(n.headersJSON), n.rateLimit, n.alipayJSON,
 	}
 	baseArgs = append(baseArgs, featureArgs...)
 
@@ -144,7 +134,7 @@ func (a *App) execSourceUpdate(in SaveSourceInput, n saveSourceNormalized, featu
 		_, _, err := a.DB.Exec(
 			`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
 			        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, model_aliases=?,
-			        extra_headers=?, rate_limit_codes=?`+featureCols+`
+			        extra_headers=?, rate_limit_codes=?, alipay_json=?`+featureCols+`
 			 WHERE id = ? AND user_id = ?`, args...)
 		return err
 	}
@@ -152,7 +142,7 @@ func (a *App) execSourceUpdate(in SaveSourceInput, n saveSourceNormalized, featu
 	_, _, err := a.DB.Exec(
 		`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
 		        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, model_aliases=?,
-		        extra_headers=?, rate_limit_codes=?`+featureCols+`
+		        extra_headers=?, rate_limit_codes=?, alipay_json=?`+featureCols+`
 		 WHERE id = ? AND (user_id IS NULL OR user_id = 0)`, args...)
 	return err
 }

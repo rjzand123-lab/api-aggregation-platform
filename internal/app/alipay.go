@@ -164,6 +164,14 @@ func (a *App) AlipayBuildRequest(src map[string]any, cred *AlipayCredential, bod
 		return nil, fmt.Errorf("参数错误：%s", msg)
 	}
 	payload := copyMap(body)
+	if _, has := payload["provider"]; !has {
+		if sett, _ := AlipayParseSettings(strOf(src, "alipay_json")); sett != nil && len(sett.Provider) > 0 {
+			if msg := alipayNormalizeProvider(map[string]any{"provider": sett.Provider}); msg != "" {
+				return nil, fmt.Errorf("支付宝渠道设置错误：%s", msg)
+			}
+			payload["provider"] = sett.Provider
+		}
+	}
 	if stream {
 		payload["stream"] = true
 	}
