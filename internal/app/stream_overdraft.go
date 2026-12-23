@@ -85,24 +85,6 @@ type StreamGuard struct {
 	limit int
 	used  int
 	fired bool
-	// thinkLimit 思考额度（估算 token），0 表示不限制；thinkUsed 按推理增量累计
-	thinkLimit int
-	thinkChars int
-	thinkBytes int
-	thinkFired bool
-}
-
-// WithThinkBudget 挂上思考额度限制；限额 <= 0 时原样返回。
-// 余额充足时 guard 原本为 nil，这里按需创建，供流式推理计数使用。
-func (g *StreamGuard) WithThinkBudget(limit int) *StreamGuard {
-	if limit <= 0 {
-		return g
-	}
-	if g == nil {
-		g = &StreamGuard{}
-	}
-	g.thinkLimit = limit
-	return g
 }
 
 // NewStreamGuard 按余额与费率构造限制器；返回 nil 表示无需挂载
@@ -129,36 +111,23 @@ func (g *StreamGuard) Used() int { return g.used }
 // Fired 是否已判定超限
 func (g *StreamGuard) Fired() bool { return g.fired }
 
-// ThinkFired 是否因思考额度到顶而触发
-func (g *StreamGuard) ThinkFired() bool { return g.thinkFired }
-
 // Feed 统计一帧输出；返回 true 表示已超限，调用方必须立刻收尾并停止转发
 //
 // 只数**正文与思维链**的增量，不数 SSE 信封：信封每帧固定百来字节，
 // 按信封长度计费会把限额算小一个数量级，用户会在远不到 0.5 元时被掐断。
 // 思维链同样计入——它按输出 token 计价，跳过它等于把成本转嫁给平台。
 func (g *StreamGuard) Feed(chunk string) bool {
-	if g.fired || g.thinkFired {
+	if g.fired {
 		return true
 	}
 	if chunk == "" {
 		return false
 	}
 	content, reasoning := StreamDelta(chunk)
-	if g.thinkLimit > 0 && reasoning != "" {
-		g.thinkChars += runeCount(reasoning)
-		g.thinkBytes += len(reasoning)
-		if tokensFrom(g.thinkChars, g.thinkBytes, nil) > g.thinkLimit {
-			g.thinkFired = true
-			return true
-		}
-	}
-	if g.limit > 0 {
-		g.used += runeCount(content) + runeCount(reasoning)
-		if g.used >= g.limit {
-			g.fired = true
-			return true
-		}
+	g.used += runeCount(content) + runeCount(reasoning)
+	if g.used >= g.limit {
+		g.fired = true
+		return true
 	}
 	return false
 }

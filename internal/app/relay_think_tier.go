@@ -92,11 +92,13 @@ func (a *App) applyRelayThinkTier(body map[string]any, src map[string]any, model
 	}
 	if cur, has := body["reasoning_effort"].(string); has {
 		if e, known := probeRawCanonical(cur); known && e == want {
+			applyThinkBudget(body, want, intent.Budget)
 			return body
 		}
 	}
 	nb := copyMap(body)
 	nb["reasoning_effort"] = string(want)
+	applyThinkBudget(nb, want, intent.Budget)
 	return nb
 }
 
@@ -108,9 +110,7 @@ func applyRelayThinkObject(body map[string]any, want Effort, intent ThinkingInte
 		return nb
 	}
 	th := map[string]any{"type": "enabled"}
-	if budget := thinkBudgetFor(want, intent.Budget); budget > 0 {
-		th["budget_tokens"] = budget
-	}
 	nb["thinking"] = th
+	applyThinkBudget(nb, want, intent.Budget)
 	return nb
 }

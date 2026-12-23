@@ -46,6 +46,7 @@ func (a *App) applyThinkingMode(body map[string]any, model string, src map[strin
 	if _, has := body["reasoning_effort"]; !has {
 		if e := a.lowestThinkingEffort(src, model); e != "" {
 			body["reasoning_effort"] = e
+			applyThinkBudget(body, Effort(e), 0)
 		}
 	}
 	// 不再注入 temperature=0.1：无需求依据，且是静默改写。0.1 显著抑制多样性，

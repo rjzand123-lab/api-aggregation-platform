@@ -84,6 +84,8 @@ func (a *App) StripRelayThinkConflicts(body map[string]any, src map[string]any, 
 	}
 
 	keep := relayThinkFieldKeep(cap.Form)
+	// 思考预算字段与些档位字段不互斥：它是额度不是开关，留着才能让上游少想。
+	budgetKeep := map[string]bool{"thinking_token_budget": true, "thinking_budget": true}
 
 	// 先数一下有几个思考字段：<=1 个且就是要保留的那个 → 无需改动
 	present := make([]string, 0, len(thinkFields))
@@ -102,6 +104,9 @@ func (a *App) StripRelayThinkConflicts(body map[string]any, src map[string]any, 
 	nb := copyMap(body)
 	for _, f := range present {
 		if f == keep {
+			continue
+		}
+		if budgetKeep[f] {
 			continue
 		}
 		delete(nb, f)

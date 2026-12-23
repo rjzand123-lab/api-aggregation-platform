@@ -1,17 +1,5 @@
-// 按思考档位限制思考额度：默认档位额度来自 relayThinkBudget（唯一来源）。
+// 按思考档位下发思考预算：档位额度来自 relayThinkBudget（唯一来源）。
 package app
-
-const thinkQuotaFinishReason = "think_quota"
-
-// ThinkQuotaForBody 从客户端原始请求体取本次思考额度（token）。
-// 客户端未要求思考时返回 0，不限制；客户端另给预算时取更小值。
-func ThinkQuotaForBody(body map[string]any) int {
-	intent := ParseClientIntent(body)
-	if intent.Want != ThinkOn {
-		return 0
-	}
-	return thinkBudgetFor(intent.Effort, thinkBudgetField(body))
-}
 
 // thinkBudgetFor 档位额度与客户端显式预算取更小值；未给档位只认显式预算。
 func thinkBudgetFor(effort Effort, clientBudget int) int {
@@ -25,24 +13,21 @@ func thinkBudgetFor(effort Effort, clientBudget int) int {
 	return limit
 }
 
-// thinkBudgetField 客户端显式给的思考预算（各写法）。
-// 不能只看 ParseClientIntent：带 reasoning_effort 时它提前返回，读不到同请求里的预算。
-func thinkBudgetField(body map[string]any) int {
-	if th, ok := body["thinking"].(map[string]any); ok {
-		if b := intOf(th, "budget_tokens"); b > 0 {
-			return b
-		}
+// applyThinkBudget 按档位给请求体下发思考预算，覆盖所有上游。
+// thinking 对象已存在时写 budget_tokens（Anthropic 系）；
+// 其余形态加一个纯额度字段 thinking_token_budget，不新造思考开关字段——
+// 给不认 thinking 的源平白加上它会立刻 400。
+func applyThinkBudget(body map[string]any, effort Effort, budget int) {
+	if body == nil || effort == EffortEmpty || effort == EffortNone {
+		return
 	}
-	if r, ok := body["reasoning"].(map[string]any); ok {
-		if b := intOf(r, "max_tokens"); b > 0 {
-			return b
-		}
+	b := thinkBudgetFor(effort, budget)
+	if b <= 0 {
+		return
 	}
-	return intOf(body, "thinking_token_budget")
-}
-
-// ThinkQuotaClientNote 思考额度到顶的客户端说明。
-func ThinkQuotaClientNote(limit int) string {
-	return "\n\n[网关提示] 本次思考已达到所选思考档位的额度上限（约 " +
-		Itoa(limit) + " token），网关已中止继续思考以避免长时间等待。可提高思考档位或换用不思考的模型后重试。"
+	th, ok := body["thinking"].(map[string]any)
+	if ok {
+		th["budget_tokens"] = b
+	}
+	body["thinking_token_budget"] = b
 }

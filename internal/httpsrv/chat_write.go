@@ -93,7 +93,7 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 //
 // reqBody 是发往上游的请求体：仅用于「复读最后一条 user 消息」这类
 // 伪成功响应的判定（见 app.TraeEchoedUserMessage），不参与输出。
-func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, isResponses bool, bag *app.QualityBag, qmeta qualityMeta, reqBody map[string]any, thinkLimit int) {
+func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, isResponses bool, bag *app.QualityBag, qmeta qualityMeta, reqBody map[string]any) {
 	if at.StreamBody == nil {
 		// 上游返回 2xx 但没有流：按一次性响应处理
 		app.WriteChatResponse(w, at, isResponses, false)
@@ -111,7 +111,7 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 	// 流式透支限制器：余额 > 0 时返回 nil（零开销），余额 ≤ 0 时按本次
 	// 实际使用的源+模型算字符上限。判定与扣费口径一致：都按源内真实模型名
 	// 取价（别名只是对外展示名），否则「同一个真模型走不同别名」会按两套价算限额。
-	guard := s.App.StreamOverdraftGuard(c, intOfAny(res.Source, "id"), app.SourceRequestModelName(res.Source, model)).WithThinkBudget(thinkLimit)
+	guard := s.App.StreamOverdraftGuard(c, intOfAny(res.Source, "id"), app.SourceRequestModelName(res.Source, model))
 	outcome := app.PipeStreamRep(w, flusher, at.StreamBody, isResponses, false,
 		strings.ToLower(strOf(res.Source, "protocol")), model, s.App.RepCfgFor(c.Key), guard)
 	at.StreamBody.Close()
