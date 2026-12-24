@@ -80,10 +80,6 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 		}
 		return ProbeResult{OK: true, Models: modelIDsFromMaps(r.Models), Items: itemsFromMaps(r.Models), URL: r.URL}, true
 
-	case "qoder":
-		r := a.QoderProbeModels(src, key, keyID)
-		return withItems(fromIFlowResult(r), r), true
-
 	case "gemini-cli":
 		r := a.GeminiProbeModels(src, key, keyID)
 		return withItems(fromIFlowResult(r), r), true
@@ -146,7 +142,7 @@ func withItems(out ProbeResult, r IFlowProbeResult) ProbeResult {
 
 // fromIFlowResult 把 IFlowProbeResult 归一成 ProbeResult
 //
-// qoder / gemini-cli / iflow 的目录函数共用这个返回类型（历史原因：
+// gemini-cli / iflow 的目录函数共用这个返回类型（历史原因：
 // 最早只有 iflow 需要"从上游取目录"）。
 func fromIFlowResult(r IFlowProbeResult) ProbeResult {
 	if !r.OK && r.Error != "" {

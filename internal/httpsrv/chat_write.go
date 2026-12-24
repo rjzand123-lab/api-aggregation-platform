@@ -159,7 +159,7 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.FailoverResult, at *app.AttemptResult, model string, isResponses bool, bag *app.QualityBag, qmeta qualityMeta, reqBody map[string]any) {
 	at.Body = s.App.NormalizeNonStream(at.Body, strings.ToLower(strOf(res.Source, "protocol")), model)
 
-	// 「思考吃光输出预算导致空回答」检测：必须在归一后判定（Trae/Qoder 恒回 SSE），
+	// 「思考吃光输出预算导致空回答」检测：必须在归一后判定（Trae 恒回 SSE），
 	// 命中改判失败、不扣费，见 app/response_empty.go。
 	if empty := app.DetectEmptyReplyFromReasoning(at.Body); empty.Matched {
 		at.OK = false

@@ -15,7 +15,6 @@ const SourceRelayProto = (() => {
 
   const PANEL_MODS = {
     workbuddy:    { mod: () => (typeof RelayWb !== 'undefined' ? RelayWb : null),        label: 'WorkBuddy',   file: 'wb' },
-    qoder:        { mod: () => (typeof RelayQoder !== 'undefined' ? RelayQoder : null),  label: 'Qoder',       file: 'qoder' },
     'qwen-code':  { mod: () => (typeof RelayDevice !== 'undefined' ? RelayDevice : null), label: '设备码',      file: 'device' },
     kiro:         { mod: () => (typeof RelayDevice !== 'undefined' ? RelayDevice : null), label: '设备码',      file: 'device' },
     'gemini-cli': { mod: () => (typeof RelayCreds !== 'undefined' ? RelayCreds : pick('RelayCreds')), label: '凭据 JSON', file: 'creds' },

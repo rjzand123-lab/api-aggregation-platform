@@ -1,4 +1,4 @@
-// 上游「排队中」信号的识别与冷却（Qoder 10605 / RESOURCE_LIMIT 这类）。
+// 上游「排队中」信号的识别与冷却（上游 10605 / RESOURCE_LIMIT 这类）。
 //
 // 这类响应外层只报 403，真实原因（isQueued / retryAfterSeconds）套在多层
 // 字符串 JSON 里。只看外层码会判成「凭据失效」锁源 30 分钟，而真实语义是
@@ -34,7 +34,7 @@ var (
 
 // unescapeJSONText 逐层还原被转义成字符串的 JSON（最多 3 层）
 //
-// Qoder 的错误正文是三层字符串信封，不还原就一个关键词都搜不到。
+// 上游的错误正文可能是三层字符串信封，不还原就一个关键词都搜不到。
 func unescapeJSONText(s string) string {
 	for i := 0; i < 3; i++ {
 		next := strings.ReplaceAll(s, "\\\"", "\"")

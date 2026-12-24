@@ -219,7 +219,6 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"relay_credits_settings": {h: (*Server).adminRelayAccount, ro: true},
 	"relay_checkin_settings": {h: (*Server).adminRelayAccount, ro: true},
 	"relay_wb_thinking":      {h: (*Server).adminRelayAccount, ro: true},
-	"relay_qoder_settings":   {h: (*Server).adminRelayAccount, ro: true},
 
 	// —— 反代探测扩展 ——
 	"relay_probe":        {h: (*Server).adminRelayProbeExtra},
@@ -267,17 +266,6 @@ func init() {
 // adminHandlersPart3 管理端路由表第三部分
 var adminHandlersPart3 = map[string]adminRoute{
 	// —— 反代厂商 ——
-	"qoder_pat_login":       {h: (*Server).adminRelayProviders},
-	"qoder_oauth_begin":     {h: (*Server).adminRelayProviders},
-	"qoder_oauth_poll":      {h: (*Server).adminRelayProviders, ro: true},
-	"qoder_probe":           {h: (*Server).adminRelayProviders, ro: true},
-	"qoder_credits":         {h: (*Server).adminRelayProviders, ro: true},
-	"qoder_checkin":         {h: (*Server).adminRelayProviders},
-	"qoder_web_search":      {h: (*Server).adminRelayProviders, ro: true},
-	"qoder_image_search":    {h: (*Server).adminRelayProviders, ro: true},
-	"qoder_draw_image":      {h: (*Server).adminRelayProviders},
-	"qoder_video_submit":    {h: (*Server).adminRelayProviders},
-	"qoder_video_poll":      {h: (*Server).adminRelayProviders, ro: true},
 	"qwencode_device_start": {h: (*Server).adminRelayProviders},
 	"qwencode_device_poll":  {h: (*Server).adminRelayProviders},
 	"kiro_device_start":     {h: (*Server).adminRelayProviders},

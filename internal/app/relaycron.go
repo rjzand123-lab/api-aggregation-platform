@@ -59,8 +59,8 @@ type RelayAccountInfo struct {
 //
 // 单一来源：cron 的选源 SQL、签到/积分刷新、HTTP 层的账号校验与前端按钮显隐
 // 都以它为准。加一个协议只改这里，避免「某处支持某处不支持」的漂移
-// （此前 relaycron 的 SQL 写死 trae/workbuddy，qoder 即使实现了也永远轮不到）。
-var relayAccountProtocols = []string{"trae", "workbuddy", "qoder", "doubao"}
+// （此前 relaycron 的 SQL 写死 trae/workbuddy，其它协议即使实现了也永远轮不到）。
+var relayAccountProtocols = []string{"trae", "workbuddy", "doubao"}
 
 // relayAccountProtocolSQL 供 SQL IN (...) 使用的协议清单字面量
 //
@@ -134,13 +134,6 @@ func RelayAccountKey(protocol, plain string) string {
 		if cred := WorkBuddyParseCredential(plain); cred != nil {
 			uid = strings.TrimSpace(cred.UID)
 		}
-	case "qoder":
-		// qoder 的状态行必须按 uid 归属：PAT 交换会重签 token，
-		// 用内容指纹当标识会让「同一次登录」在续期后变成另一个账号，
-		// 积分与签到历史平白断裂。
-		if cred := QoderParseCredential(plain); cred != nil {
-			uid = strings.TrimSpace(cred.UID)
-		}
 	case "doubao":
 		// 豆包按 uid_tt 归属：同一账号重新扫码后 sessionid 会变，
 		// 但 uid_tt 不变，用 cookie 内容指纹会让账号在重新登录后分裂。
@@ -204,7 +197,7 @@ func (a *App) relayAccountKeys(sourceID int, protocol string, includeDisabled bo
 
 // RelayAccountCredits 查询账号积分（对齐 PHP relay_account_credits）
 //
-// keyID 是 source_keys.id：可续期渠道（qoder）需要在查询前先把过期 token 换掉
+// keyID 是 source_keys.id：可续期渠道需要在查询前先把过期 token 换掉
 // 并把新 token 回写到该行，否则每次查询都在用旧 token 撞 401。
 func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCreditsResult {
 	switch protocol {
@@ -260,9 +253,6 @@ func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCredit
 			res.Total = &totalCap
 		}
 		return res
-	case "qoder":
-		// 额度是「主额度 + 加油包」的合并账，见 qoder_account.go
-		return a.QoderFetchCredits(plain, keyID)
 	case "doubao":
 		// 豆包有两套账：额度（/alice/commerce，网页上看到的数字）与积分（/commerce/benefit_supply）。
 		// 额度才是用户关心的余额，作为主显示；积分常为 0，只作为补充。
@@ -285,7 +275,7 @@ func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCredit
 
 // RelayAccountCheckin 执行一次每日签到（对齐 PHP relay_account_checkin）
 //
-// keyID 同 RelayAccountCredits：qoder 在领取前可能需要先续期 token。
+// keyID 同 RelayAccountCredits：部分渠道在领取前可能需要先续期 token。
 func (a *App) RelayAccountCheckin(protocol, plain string, keyID int) RelayCheckinResult {
 	switch protocol {
 	case "trae":
@@ -316,9 +306,6 @@ func (a *App) RelayAccountCheckin(protocol, plain string, keyID int) RelayChecki
 			return RelayCheckinResult{State: "failed", Message: r.Message}
 		}
 		return RelayCheckinResult{State: r.Status, Message: r.Message}
-	case "qoder":
-		// 每日活动「领取」是真发送 POST claim，语义与 trae/workbuddy 同类
-		return a.QoderClaimCampaign(plain, keyID)
 	case "doubao":
 		// 豆包每日签到领 200 额度（scene=pc_incentive_task_mvp_v3）
 		cred := DoubaoParseCredential(plain)

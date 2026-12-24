@@ -30,12 +30,6 @@ func CredentialError(protocol, plain string) string {
 			return "WorkBuddy 凭据不完整：需要 accessToken（可粘贴登录态 JSON）"
 		}
 
-	case "qoder":
-		cred := QoderParseCredential(plain)
-		if cred == nil || strings.TrimSpace(cred.UID) == "" {
-			return "Qoder 凭据不完整：需要 token / uid（请重新做 PAT 登录）"
-		}
-
 	case "kiro":
 		if KiroParseCredential(plain) == nil {
 			return "Kiro 凭据不完整：需要 clientId / clientSecret / accessToken / refreshToken（请重新做设备码登录）"

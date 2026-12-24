@@ -801,16 +801,6 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 			}
 		}
 	}
-	// Qoder 10605 排队：轮询 queue/status 等放行后重试，不把 429 甩给客户端。
-	// 与官方插件一致：放行后换新 request_id，沿用同一 request_set_id。
-	if strOf(src, "protocol") == "qoder" {
-		if res2, up2, ok := a.qoderQueueRetry(ctx, src, keyPlain, body, stream, up, res); ok {
-			up, res = up2, res2
-			attemptCount(ctx)
-			sentAt = time.Now()
-			a.MarkLogSent(PendingLogIDFrom(ctx), sentAt)
-		}
-	}
 	// Trae agent-v3 新通道失败（网络错误或 400/404/429/5xx）时回退旧 llm_utils_chat 一次，
 	// 避免新通道出问题把整条链路切死。
 	if up.A3 != nil && traeA3WantsFallback(res) {
