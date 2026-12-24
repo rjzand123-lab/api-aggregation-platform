@@ -87,10 +87,14 @@ const AdminSettingsLayout = (() => {
            <button type="button" class="btn primary" data-save-group>保存本组全部</button>
          </div>
        </div>`,
-      true,
+      // 遮罩不响应点击关闭（conventions：默认禁止点遮罩关闭），避免点到弹窗
+      // 外的留白就把整层关掉、用户以为弹窗被清空；关闭只走 ×/关闭/ESC。
+      false,
       () => {
         if (activeClose === close) activeClose = null;
-        nodes.forEach(n => pane.appendChild(n));
+        // 只搬回仍属于本弹窗的节点：若节点已被后续打开的弹窗搬进新 slot，
+        // 这里再搬会把新弹窗的卡片抢回隐藏仓库，新弹窗就变空了。
+        nodes.forEach(n => { if (close.root.contains(n)) pane.appendChild(n); });
       }
     );
     activeClose = close;

@@ -14,7 +14,8 @@
 
 /* ---------- 统一尺度（唯一来源，改这里即可整体调松紧） ---------- */
 .settings-shell,
-.settings-body {
+.settings-body,
+.settings-modal-slot {
   --set-gap-card: 24px;    /* 卡片之间 */
   --set-gap-group: 32px;   /* 分组之间 */
   --set-gap-nav: 24px;     /* 导航与内容之间 */

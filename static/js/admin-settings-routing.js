@@ -200,14 +200,9 @@ const AdminSettingsRouting = (() => {
     const bare = view.querySelector('#routing-bare');
     if (!abilities || !bare) { return; }
 
-    /**
-     * 提交单个开关
-     * @param {HTMLInputElement} el    触发开关
-     * @param {string}           field 契约字段名（use_abilities / expose_bare，后端转写到运行时键）
-     * @param {Function}         after 保存成功后的附属 UI 更新
-     */
-    const save = async (el, field, after) => {
-      const on = el.checked ? 1 : 0;
+    /** 提交单个开关/数值：value 缺省读 el.checked（0/1），数字输入显式传值。 */
+    const save = async (el, field, after, value) => {
+      const on = value !== undefined ? value : (el.checked ? 1 : 0);
       el.disabled = true;                       // 防连点：请求期间禁用
       try {
         await Api.call('/api/admin?route=routing_set', {
@@ -218,7 +213,8 @@ const AdminSettingsRouting = (() => {
         after(on);
         App.flash('已保存');
       } catch (err) {
-        el.checked = !el.checked;               // 失败把开关拨回原状态
+        if (value === undefined) el.checked = !el.checked;   // 开关失败拨回原状态
+        else el.value = el.dataset.old || '';                // 数字输入失败恢复旧值
         AdminCommon.apiErr(err);
       } finally {
         el.disabled = false;
@@ -255,7 +251,8 @@ const AdminSettingsRouting = (() => {
           return;
         }
         gateEl.dataset.old = n;
-        save(gateEl, 'ctx_gate_paid_tokens', () => {});
+        // 数字输入不是复选框：必须显式传值，否则 save 会读成 0（静默失效）。
+        save(gateEl, 'ctx_gate_paid_tokens', () => {}, n);
       });
       gateEl.dataset.old = gateEl.value;
     }
