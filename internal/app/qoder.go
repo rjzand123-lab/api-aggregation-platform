@@ -220,37 +220,6 @@ func qoderLastUserText(messages []any) string {
 	return ""
 }
 
-// qoderParameters 上游 parameters 块：思考开关 / max_tokens / temperature / 档位
-func qoderParameters(body map[string]any) map[string]any {
-	params := map[string]any{"enable_thinking": false}
-	if max := firstInt(body, "max_tokens", "max_completion_tokens"); max > 0 {
-		params["max_tokens"] = max
-	}
-	if v, ok := toFloat(body["temperature"]); ok {
-		params["temperature"] = v
-	}
-	// 上下文档位：客户端显式给 context_length（token）就透传给上游，
-	// 对应官方插件 parameters.context_length / model_config.context_config。
-	if cl := firstInt(body, "context_length", "context_window_tokens"); cl > 0 {
-		params["context_length"] = cl
-	}
-	effort := strings.ToLower(strings.TrimSpace(strOf(body, "reasoning_effort")))
-	matched := false
-	for _, e := range qoderEfforts {
-		if e == effort {
-			matched = true
-			break
-		}
-	}
-	if matched {
-		params["enable_thinking"] = true
-		params["reasoning_effort"] = effort
-	} else if b, ok := body["enable_thinking"].(bool); ok && b {
-		params["enable_thinking"] = true
-	}
-	return params
-}
-
 // qoderChatContext 组装 chat_context 块（客户端用来展示「这轮问了什么」）
 func qoderChatContext(modelKey, prompt string, reasoning bool) map[string]any {
 	return map[string]any{
@@ -266,20 +235,6 @@ func qoderChatContext(modelKey, prompt string, reasoning bool) map[string]any {
 	}
 }
 
-// qoderBusinessBlock 组装 business 块
-func qoderBusinessBlock(rid, prompt, modelKey string) map[string]any {
-	return map[string]any{
-		"product":   "cli",
-		"version":   QoderCosyVersion,
-		"type":      "agent",
-		"stage":     "start",
-		"id":        rid,
-		"model_key": modelKey,
-		"name":      TruncRunes(strings.TrimSpace(prompt), 10),
-		"begin_at":  nowMs(),
-	}
-}
-
 // QoderPayload OpenAI chat 请求体 → Qoder agent_chat_generation 载荷
 //
 // reuseRequestSetID 非空时沿用原 request_set_id（排队重试用），request_id 换新。
@@ -288,122 +243,14 @@ func QoderPayload(body map[string]any, modelKey string, region ...string) map[st
 }
 
 // qoderPayloadWithSetID 同 QoderPayload，但可沿用指定 request_set_id（排队重试用）。
+// 线上入口走 qoderWirePayload（带 App/账号上下文，可读模型元数据与任务身份）。
 func qoderPayloadWithSetID(body map[string]any, modelKey, reuseRequestSetID string, region ...string) map[string]any {
-	messages, _ := body["messages"].([]any)
-	prompt := qoderLastUserText(messages)
-	rid := QoderUUID4()
-	setID := rid
-	if strings.TrimSpace(reuseRequestSetID) != "" {
-		setID = reuseRequestSetID
-	}
-	params := qoderParameters(body)
-	reasoning := false
-	if b, ok := params["enable_thinking"].(bool); ok {
-		reasoning = b
-	}
-	reg := NormalizeQoderRegion(firstOr(region))
-	payload := map[string]any{
-		"request_id":     rid,
-		"request_set_id": setID,
-		"chat_record_id": rid,
-		// 会话内稳定：客户端会话头/请求体带会话标识时按它派生 UUID 形状，
-		// 否则按 system+首条 user 内容派生，避免每个请求都变成新会话。
-		"session_id":       qoderSessionID(body),
-		"stream":           true,
-		"chat_task":        "FREE_INPUT",
-		"is_reply":         true,
-		"is_retry":         false,
-		"source":           1,
-		"version":          "3",
-		"agent_id":         "agent_common",
-		"task_id":          "common",
-		"session_type":     qoderSessionTypeFor(reg),
-		"code_language":    "",
-		"chat_prompt":      "",
-		"image_urls":       nil,
-		"aliyun_user_type": "",
-		"system":           qoderSystemBlock(messages),
-		"messages":         messages,
-		"tools":            []any{},
-		"parameters":       params,
-		"chat_context":     qoderChatContext(modelKey, prompt, reasoning),
-		"model_config": map[string]any{
-			"key": modelKey, "is_reasoning": reasoning,
-			"max_output_tokens": params["max_tokens"], "source": "system",
-		},
-		"business": qoderBusinessBlock(rid, prompt, modelKey),
-	}
-	if tools, ok := body["tools"].([]any); ok {
-		payload["tools"] = qoderWireTools(tools)
-	}
-	// 上下文档位：显式指定 context_length 时标成默认档位（官方插件按
-	// model_config.context_config 标 is_default，使上游按该档位计费/限额）。
-	if cl, ok := params["context_length"]; ok {
-		if mc, ok := payload["model_config"].(map[string]any); ok {
-			mc["context_config"] = map[string]any{
-				"tier": map[string]any{"token_count": cl, "is_default": true},
-			}
-		}
-	}
-	return payload
+	return qoderWirePayload(nil, nil, nil, body, modelKey, reuseRequestSetID, NormalizeQoderRegion(firstOr(region)))
 }
 
-// qoderSessionID 会话内稳定的 Qoder session_id（UUID 形状）。
-//
-// 官方插件按 [identityScope, userId, sessionId] 做 HMAC 派生；这里用网关已有的
-// 会话指纹（显式会话头/请求体会话字段/system+首条 user），再把 32 位 hex
-// 拼成 UUID 形状，避免每个请求都新开一个上游会话（上游无法识别多轮上下文）。
+// qoderSessionID 会话内稳定的 Qoder session_id（无账号上下文时的兼容入口）。
 func qoderSessionID(body map[string]any) string {
-	fp := SessionFingerprint(map[string]string{}, body)
-	if fp == "" {
-		return QoderUUID4()
-	}
-	if len(fp) >= 32 {
-		return fp[0:8] + "-" + fp[8:12] + "-" + fp[12:16] + "-" + fp[16:20] + "-" + fp[20:32]
-	}
-	return QoderUUID4()
-}
-
-// qoderSystemBlock 官方 wire 把 system 消息单独提成 [{type:text,text:...}]。
-func qoderSystemBlock(messages []any) []any {
-	out := []any{}
-	for _, raw := range messages {
-		m, ok := raw.(map[string]any)
-		if !ok || strOf(m, "role") != "system" {
-			continue
-		}
-		if text, ok := m["content"].(string); ok && strings.TrimSpace(text) != "" {
-			out = append(out, map[string]any{"type": "text", "text": text})
-		}
-	}
-	return out
-}
-
-// qoderWireTools 官方 translateTools：把 namespace/平铺工具统一成 function 形状。
-func qoderWireTools(tools []any) []any {
-	out := make([]any, 0, len(tools))
-	for _, raw := range tools {
-		t, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		fn := t
-		if f, ok := t["function"].(map[string]any); ok {
-			fn = f
-		}
-		name := strOf(fn, "name")
-		if name == "" {
-			continue
-		}
-		out = append(out, map[string]any{
-			"type": "function",
-			"function": map[string]any{
-				"name": name, "description": strOf(fn, "description"),
-				"parameters": fn["parameters"],
-			},
-		})
-	}
-	return out
+	return qoderWireSessionID(nil, body)
 }
 
 // ---- 合并自 qoder_part3.go ----
@@ -424,7 +271,7 @@ func (a *App) QoderBuildRequest(src map[string]any, c *QoderCredential, body map
 	if model == "" {
 		return nil, fmt.Errorf("缺少模型名")
 	}
-	payload := qoderPayloadWithSetID(body, model, strOf(src, "_qoder_request_set_id"), QoderRegion(c))
+	payload := qoderWirePayload(a, src, c, body, model, strOf(src, "_qoder_request_set_id"), QoderRegion(c))
 	jsonBody, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("qoder: 请求体编码失败（可能含非法 UTF-8）: %w", err)
