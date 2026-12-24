@@ -101,7 +101,7 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 	}
 	// 透支限制器与 chat 端点同口径（Anthropic 端点此前漏挂会让用户
 	// 换一个端点就能无限透支，与「余额门只在 chat 上生效」是同一类缺陷）。
-	guard := s.App.StreamOverdraftGuard(c, intOfAny(res.Source, "id"), app.SourceRequestModelName(res.Source, model))
+	guard := s.App.StreamOverdraftGuard(c, intOfAny(res.Source, "id"), s.App.CapabilityModelNameFor(res.Source, model))
 	out := app.PipeStreamRep(w, flusher, at.StreamBody, false, true,
 		strings.ToLower(strOf(res.Source, "protocol")), model, nil, guard)
 	at.StreamBody.Close()

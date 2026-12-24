@@ -178,7 +178,11 @@ func (a *App) relayAccountKeys(sourceID int, protocol string, includeDisabled bo
 		if plain == "" {
 			continue
 		}
-		key := RelayAccountKey(protocol, plain)
+		// 优先读持久化的 account_key 列（§6.6）；列缺失/为空时按明文推导。
+		key := strOf(k, "account_key")
+		if key == "" {
+			key = RelayAccountKey(protocol, plain)
+		}
 		if key == "" {
 			continue
 		}

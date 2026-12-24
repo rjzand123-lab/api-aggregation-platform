@@ -1,42 +1,59 @@
-// 模型能力的「别名感知」读取
-//
-// ## 为什么需要这一层（2026-11-30 审计实测确认）
-//
-// model_meta 的能力列（context_window / max_output_tokens / context_mode /
-// supports_tools）是按**源内真名**录入的，而请求链路上传下来的 model
-// 往往是**对外别名**（family 模式下 SelectFamilyModel 返回的就是别名）。
-//
-// 生产库实测证据：
-//
-//	源 79 WorkBuddy
-//	  deepseek-flash     （别名行）context_window = NULL       ← 预算查这行
-//	  deepseek-v4-flash  （真名行）context_window = 1000000    ← 配置在这行
-//	  deepseek-flash     （别名行）context_window = NULL
-//	  dfmodel            （真名行）context_window = 180000
-//
-// 后果：CtxBudgetFor 读不到窗口 → Tokens=nil → 超限不判定 → 原样放行。
-// 源 79 因此出现「433,400 字符与 615,111 字符的 prompt_tokens 都卡在 319,8xx」
-// 的上游静默截断（网关完全无感知，因为 HTTP 200 且 prompt_tokens > 0）。
-//
-// 影响面：配置了 model_aliases 的 10 个源，其中 30 个模型行的窗口配置失效。
-//
-// ## 修复方式
-//
-// 查 model_meta 之前先把别名归一成真名。SourceRequestModelName 已实现该语义
-// （真名优先 → 别名反查 → 都没有则原值返回），这里直接复用它，不另写一套。
-//
-// 对没配别名表的源（绝大多数），SourceRequestModelName 原值返回，
-// 行为与引入本层之前**逐字节一致**。
+// 模型能力的「身份感知」读取：先经身份解析拿 CapabilityModelID，再查 EffectiveCapability。
+// 未命中能力快照/定义时回退旧 model_meta 读取，保持兼容行为。
 package app
 
-// ModelCapIntFor 别名感知的模型能力读取
+// capabilityColumnInt 从强类型能力取整型列；covered=false 表示该列不在能力结构里。
 //
-// 与 ModelCapInt 的唯一区别：先用 src 的别名表把 model 归一成源内真名。
+// nil 指针保持 nil（未知≠0）；明确 false 映射为 0。
+func capabilityColumnInt(c *ModelCapability, column string) (*int, bool) {
+	if c == nil {
+		return nil, false
+	}
+	boolInt := func(b *bool) *int {
+		if b == nil {
+			return nil
+		}
+		n := 0
+		if *b {
+			n = 1
+		}
+		return &n
+	}
+	switch column {
+	case "context_window":
+		return c.ContextWindow, true
+	case "max_input_tokens":
+		return c.MaxInputTokens, true
+	case "max_output_tokens":
+		return c.MaxOutputTokens, true
+	case "supports_tools":
+		return boolInt(c.Tools), true
+	case "supports_reasoning":
+		return boolInt(c.Reasoning), true
+	case "vision":
+		return boolInt(c.Vision), true
+	}
+	return nil, false
+}
+
+// ModelCapIntFor 身份感知的模型能力读取
 //
-// src 需带该源的 model_aliases 与 models 列（请求链路上的 src 都带；
-// 探测路径传入的 src 同样来自 api_sources 查询，也带）。
-//
-// 拿不到别名表时原值返回，因此对未配置别名的源零影响。
+// 1) 经 ResolveModelIdentityFor 得 CapabilityModelID（绑定/别名/model_map_capability）；
+// 2) EffectiveCapability 命中则按列返回（nil=未知，不再回退旧值）；
+// 3) 未命中或列不在能力结构内（如 context_mode），回退旧 ModelCapInt。
 func (a *App) ModelCapIntFor(src map[string]any, model, column string) *int {
-	return a.ModelCapInt(intOf(src, "id"), SourceRequestModelName(src, model), column)
+	if a == nil || src == nil {
+		return nil
+	}
+	sid := intOf(src, "id")
+	id := a.ResolveModelIdentityFor(src, model)
+	capModel := id.CapabilityModelID
+	if sid > 0 && capModel != "" {
+		if cap, ok := a.EffectiveCapability(sid, capModel); ok {
+			if v, covered := capabilityColumnInt(cap, column); covered {
+				return v
+			}
+		}
+	}
+	return a.ModelCapInt(sid, capModel, column)
 }

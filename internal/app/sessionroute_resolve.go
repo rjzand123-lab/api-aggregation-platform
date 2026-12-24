@@ -1,28 +1,6 @@
-// 会话绑定优先的渠道解析（2026-11-30 整改 · 第四部分）
-//
-// ## 本次改造的调度顺序变化
-//
-// 改造前（chatSelectSource → SourceCandidates 排序 → cands[0]）：
-// 渠道排序**先**决定目标渠道，渠道内账号粘性只在选中源之后生效。
-// 于是「改渠道 priority / 加新渠道」会让已绑定会话迁移渠道。
-//
-// 改造后（本文件 ResolveBoundSource）：
-//
-//	① 读全局绑定（新键优先，旧键兜底）
-//	② 有绑定 → 验证该绑定是否仍可用（渠道存在且启用、支持本次模型、
-//	   不在冷却、不限流、账号仍存在且可用）
-//	③ 可用 → 直接返回绑定渠道，**完全不看排序**
-//	④ 不可用 → 返回 nil + 迁移原因，交调用方走受控迁移
-//	⑤ 无绑定 → 返回 nil + 空原因，交调用方走普通调度
-//
-// 这样「普通渠道排序不得在读取会话绑定之前决定已有会话的目标渠道」
-// 就从结构上得到保证：排序函数在绑定命中时根本不会被调用。
-//
-// ## 为什么不在这里做迁移
-//
-// 迁移需要「选新渠道 + 选新账号 + 更新绑定」三步，涉及调度层与账号层，
-// 放在这里会让本文件同时依赖两边。本文件只做**判定**，
-// 迁移由 sessionroute_migrate.go 与 failover 侧协作完成。
+// 会话绑定优先的渠道解析：先读全局绑定并校验可用性，命中则直接返回绑定渠道不看排序，
+// 不可用返回迁移原因、无绑定返回空原因交普通调度；本文件只做判定，迁移由其它文件协作。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 // BoundSourceDecision 绑定解析结果
@@ -71,7 +49,7 @@ func (a *App) ResolveBoundSource(clientKeyID int, fingerprint, clientModel strin
 	if intOf(src, "status") != 1 {
 		return BoundSourceDecision{Route: route, MigrateReason: MigrateReasonSourceGone}
 	}
-	if !SourceSupports(src, clientModel) {
+	if !a.sourceSupportsModel(src, clientModel) {
 		return BoundSourceDecision{Route: route, MigrateReason: MigrateReasonSourceNoModel}
 	}
 	if a.SourceCooldownActive(route.SourceID) {

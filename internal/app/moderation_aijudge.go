@@ -302,7 +302,7 @@ func (a *App) moderationAIJudgeModel(src map[string]any, override string) string
 // moderationAIJudgeBody 组装请求体：思考参数只给最低档，输出上限收到两行结论的量
 func moderationAIJudgeBody(src map[string]any, model, text string) map[string]any {
 	return map[string]any{
-		"model":            SourceMapModel(src, model),
+		"model":            ResolveModelIdentity(src, model).UpstreamModelNameOf(),
 		"messages":         []any{map[string]any{"role": "user", "content": moderationAIJudgePrompt(text)}},
 		"max_tokens":       moderationAIJudgeMaxTokens,
 		"temperature":      0,

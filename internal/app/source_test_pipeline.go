@@ -64,7 +64,7 @@ func (a *App) TestSourceKey(src, sk map[string]any, keyPlain, model string) Sour
 	// max_tokens 不能取太小（旧实现写死 16）：推理模型会把 16 个 token 全用在
 	// 思考上，正文为空会被误判成「账号不可用」。256 足以产出可见正文。
 	body := map[string]any{
-		"model":      SourceMapModel(src, model),
+		"model":      a.UpstreamModelFor(src, model),
 		"messages":   []any{map[string]any{"role": "user", "content": "你好"}},
 		"max_tokens": 256,
 	}

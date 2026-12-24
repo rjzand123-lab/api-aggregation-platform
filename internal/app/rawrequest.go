@@ -1,38 +1,7 @@
-// 请求不可变与深拷贝基础设施（2026-11-30 架构改造 · 阶段 1）
-//
-// ## 为什么需要这一层
-//
-// 2026-11-30 专项审查确认了三个互相叠加的缺陷：
-//
-//	① 原始请求在故障转移前丢失
-//	   chatForward 只接收 upBody（已经过 AdaptFields / tools 归一 /
-//	   reasoning 归一 / CapOutput / thinking / ClampMaxOutput / CtxApply 裁剪）。
-//	   备用源只能拿到主源处理后的结果，无法恢复被裁掉的历史。
-//
-//	② copyMap 是浅拷贝
-//	   auth_part2.go:120 只复制最外层 map，messages 数组及其元素、tools 数组
-//	   在新旧 body 之间共享同一底层对象。而 UpstreamNormalizeOpenAIBody 会
-//	   原地 delete(mm, "reasoning_content")，第一次构建请求就把原对象改了。
-//
-//	③ 因此「备用源重新构建」在实现上做不到
-//	   即使调用方想重建，也没有可用的原始数据。
-//
-// ## 本文件提供什么
-//
-//   - CloneJSONMap：真正的深拷贝（map/slice/基础类型/nil 全覆盖）
-//   - RawRequest：不可变原始请求快照（建立后只读）
-//   - AttemptRequest：单次上游尝试的独立请求
-//   - BuildAttemptRequest：从 RawRequest 独立构建本次尝试的统一入口
-//
-// ## 不变式（Invariants）
-//
-//   I1. RawRequest.Body 建立后不得被任何下游函数原地修改。
-//   I2. 每次 AttemptRequest 的 Body 必须由 RawRequest.Body 深拷贝派生，
-//       禁止以上一次 AttemptRequest.Body 为输入。
-//   I3. 协议构建阶段的原地修改（删 reasoning_content 等）只允许发生在
-//       本次 AttemptRequest 的独立副本上。
-//
-// 违反 I2 会导致「主源裁剪结果传给备用源」，这正是本次要消除的缺陷。
+// 请求不可变与深拷贝基础设施：RawRequest 保存客户端原始请求（建立后只读），
+// 每次 AttemptRequest 的 Body 都由 RawRequest.Body 深拷贝派生，禁止以上一次产物为输入；
+// CloneJSONMap 递归深拷贝 map/slice，避免原地删 reasoning_content 影响原对象。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 // CloneJSONValue 深拷贝一个 JSON 形态的值
@@ -63,16 +32,8 @@ func CloneJSONValue(v any) any {
 	}
 }
 
-// CloneJSONMap 深拷贝一个 map[string]any
-//
-// 与 auth_part2.go:120 的 copyMap 的区别：copyMap 只复制最外层键值，
-// 嵌套的 map/slice 仍共享引用。本函数递归复制，因此对副本的任何原地修改
-// 都不会影响源对象。
-//
-// 为什么不用 JSON 往返（marshal→unmarshal）：
-//   - 往返会把 int 变成 float64、把大整数丢精度、把 nil 切片变成空切片，
-//     并额外产生几十 MB 的临时分配（30 万字符的请求要序列化两次）。
-//   - 递归拷贝是 O(n) 单遍，且保持原类型。
+// CloneJSONMap 递归深拷贝 map[string]any，对副本的原地修改不影响源对象；
+// 不用 JSON 往返以避免 int→float64 精度损失、nil 切片变化和额外序列化开销。
 func CloneJSONMap(m map[string]any) map[string]any {
 	if m == nil {
 		return nil
@@ -84,13 +45,8 @@ func CloneJSONMap(m map[string]any) map[string]any {
 	return out
 }
 
-// RawRequest 不可变的原始客户端请求快照
-//
-// 建立时机：chatPreflight 完成（协议归一、消息校验）之后、选源之前。
-// 此后任何阶段都不得修改 Body —— 需要修改时先 CloneJSONMap。
-//
-// 为什么把 ClientModel 单独存：Body["model"] 会被选源阶段原地改写
-//（chat_select.go 的 body["model"] = matched），必须留一份客户端原值。
+// RawRequest 不可变的原始客户端请求快照：建立于协议归一、选源之前，
+// 之后需要修改时先 CloneJSONMap；ClientModel 单独保存客户端原值以防选源改写。
 type RawRequest struct {
 	// Body 原始请求体（只读）
 	Body map[string]any
@@ -132,10 +88,18 @@ func (r *RawRequest) CloneBody() map[string]any {
 type AttemptRequest struct {
 	// SourceID 本次尝试的上游源 id
 	SourceID int
+	// ProviderID 本次尝试的供应商 id（绑定或渠道归属）
+	ProviderID int
+	// BindingID 本次尝试命中的 model_alias_bindings.id（0=未命中）
+	BindingID int64
+	// UpstreamVersion 本次尝试的上游模型版本（可空）
+	UpstreamVersion string
 	// Source 本次尝试的上游源行
 	Source map[string]any
 	// Identity 本次尝试的模型身份（见 model_identity_resolve.go）
 	Identity ModelIdentity
+	// CapabilitySnapshotID 本次尝试引用的能力快照 id（0=未写/未命中）
+	CapabilitySnapshotID int64
 	// Body 本次尝试的独立请求体（已做参数适配与上下文预算）
 	Body map[string]any
 	// AttemptNumber 第几次尝试（从 1 开始）

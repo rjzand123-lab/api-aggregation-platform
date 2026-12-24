@@ -3,6 +3,7 @@
 > 对应阶段 1 任务 1（模块边界规范）。规则服务于渐进式重构：**约束新增与修改代码，不强制搬迁历史文件**。
 > 当前检查脚本：`scripts/check-modules.sh`（已接入 `scripts/build.sh` 第 3 步静态检查）。
 > 阶段 2A 起新增协议中心包 `internal/proto` 与 `internal/proto/adapters`；其边界规则与当前检查脚本的覆盖缺口见第 1、2、3 节。
+> 阶段 3 起新增模型中心相关文件（业务逻辑与存储集中在 `internal/app`，后台路由在 `internal/httpsrv`，未新增顶层包）；文件职责与不变式见第 6 节，设计口径见 [model-center.md](model-center.md)。
 
 ## 1. 分层与依赖规则
 
@@ -87,4 +88,45 @@ bash scripts/check-modules.sh
   - 计划中的 `internal/store`（统一数据访问/事务边界）尚未建立，当前由 `app` 直接经 `mydb` 访问（阶段 3/6 视需要引入）；
   - 统一日志入口（`observability.Log`）在关键路径的覆盖仍在推进；`app` 侧当前通过 `logging_requestid_column.go` 保持与 observability 相同契约的 ctx 适配（未直接 import observability）；
   - 统一配置读取（`config/registry.go` + `app/settings_registry.go`）与配置版本化（`config_versions` 表、记录函数）已落地基础能力；运行期配置写入调用点、请求级配置快照/校验/预览/回滚按阶段 1 任务 13 继续推进。
-  - 阶段 2A 新增的 `internal/proto` 与 `internal/proto/adapters` 尚未接入 `httpsrv` 请求主链路（阶段 2B 流水线）；`proto.ProtocolDesc.NewUpstream`/`NewInbound` 字段已预留但内置协议均未注册适配器构造函数；`scripts/check-modules.sh` 尚未登记 proto 反向依赖规则（见第 3 节）。
+  - 阶段 2A 新增的 `internal/proto` 与 `internal/proto/adapters` 尚未接入 `httpsrv` 请求主链路：阶段 2B 统一流水线（`internal/httpsrv/pipeline.go`）用 `v1Inbound` 回调复用骨架，`httpsrv` 当前仍未 import `proto`，`proto.ProtocolDesc.NewUpstream`/`NewInbound` 字段已预留但内置协议均未注册适配器构造函数；`scripts/check-modules.sh` 尚未登记 proto 反向依赖规则（见第 3 节）。
+
+## 6. 阶段 3 模型中心新增文件职责与不变式（实现完成，未正式验收）
+
+阶段 3 未新增 `internal/*` 顶层包：模型中心与供应商账号的业务逻辑、存储与视图落在 `internal/app`（只依赖 `config`、`mydb` 与既有支撑包，符合第 1 节规则）；后台/用户端路由在 `internal/httpsrv`（只负责参数解析、鉴权/CSRF、脱敏与响应，业务规则在 `app`）；新增配置项 `model_bindings_source`（默认 `both`）与 `model_center_snapshot_write`（默认 `1`）登记在 `internal/config/registry.go`；迁移版本 `currentSchemaVersion = 2026122501`，`schema_gen.go` 同步 7 张新表与补列。
+
+| 文件 | 职责 | 状态（2026-12-25） |
+|---|---|---|
+| `internal/app/modelcenter.go` | 模型注册中心 façade：强类型 `ModelBinding`/`ModelCapability`/`ReasoningEffort`；`ResolveUpstreamModel`、`ChannelModelBindings`、`EffectiveCapability`、`SnapshotCapability`；配置开关 `ModelBindingsSource`/`ModelCenterSnapshotWrite` | 已实现 |
+| `internal/app/modelcenter_store.go` | 新表 SQL 读写集中处：绑定加载/CRUD、能力快照查重与写入、能力定义与 `model_meta` 回退查询 | 已实现 |
+| `internal/app/modelcenter_cache.go` | 绑定/能力缓存：L1 5 秒 + Redis 60 秒，键 `mc:bindings:<channel>`、`mc:cap:<channel>:<hash>`，与旧键隔离；错误当未命中 | 已实现 |
+| `internal/app/model_alias_bindings.go` | 绑定表校验（`validateBindingInput`）、同渠道同上游冲突检查（`conflictWithOtherPublic`）、列表/保存/删除（写后清缓存） | 已实现 |
+| `internal/app/model_identity_resolve.go` | `ModelIdentity` 结构、纯函数 `ResolveModelIdentity`（legacy 口径）、`resolveModelIdentity` 绑定/回退核心、`mapModelFromSourceModel`、`capabilityModelOverride` | 已实现 |
+| `internal/app/model_identity_app.go` | 请求链路唯一入口 `ResolveModelIdentityFor`（三态查绑定/回退/版本读取与 `both` 差异日志）、`UpstreamModelFor`、`CapabilityModelNameFor`、`SnapshotForIdentity` | 已实现 |
+| `internal/app/selector_bindings.go` | 选源三态：`selectorSupportsModel`、`sourceBindingSupports`、`sourceSupportsModel`（`new` 绑定命中或 `*` 通配；`legacy` 旧逻辑；`both` 并集） | 已实现 |
+| `internal/app/modelcap_for.go` | `ModelCapIntFor`：经 `ResolveModelIdentityFor` 取 `CapabilityModelID` → `EffectiveCapability`（覆盖列 nil=未知），未命中/未覆盖列回退旧 `ModelCapInt` | 已实现 |
+| `internal/app/models.go`、`models_list_refs.go`、`models_list_row.go`、`models_upstreams.go` | `/v1/models` 公共模型 + `upstreams` 明细：三态枚举公共模型名、按 `EffectiveCapability` 组装各上游能力、顶层 `capabilities` 仅在全部 upstream 能力一致时输出 | 已实现 |
+| `internal/app/account_key.go` | `account_key` 派生（复用 `RelayAccountKey`）、读列优先与回退派生、幂等回填（`BackfillAccountKeys`）、`SourceKeysWithLimits` | 已实现 |
+| `internal/app/account_limits.go` | 账号并发/RPM/TPM/有效期/权重字段读取（`AccountLimits`，nil=NULL）与校验归一（`NormalizeAccountLimits`、`validateSourceKeyLimits`、`tableColumnSet`） | 已实现 |
+| `internal/app/providers_store.go` | 供应商校验（`providerCodeRe`）、列表/保存/删除（其下有渠道拒绝物理删，提示停用） | 已实现 |
+| `internal/app/modelcenter_admin.go`、`modelcenter_admin_store.go` | 能力定义/版本/上游模型/价格版本入参校验与 CRUD，快照只读查询（`ListCapabilitySnapshots`） | 已实现 |
+| `internal/app/modelcenter_views.go` | 账号→模型授权视图（`AccountBindings`）、用户端只读绑定（`UserModelBindings`）、密钥明文读取（`SourceKeySecrets`，仅服务端内部用） | 已实现 |
+| `internal/app/migrate_p3_tables.go` | 7 张新表建表清单，`init` 追加到 `schemaMigrationTables` | 已实现 |
+| `internal/app/migrate_p3_cols.go` | `api_sources`/`source_keys`/`request_logs` 补 18 列与 3 个索引，`init` 追加到 `schemaMigrationsCore`/`schemaMigrationIndexes` | 已实现 |
+| `internal/app/migrate_p3_backfill.go` | 阶段 3 增量回填唯一入口 `MigrateP3Backfill`（默认供应商与渠道归属、`account_key` 回填、绑定展开），settings 标记 `p3_backfill_v1`；纯函数 `p3BindingsOfSource` 供测试 | 已实现 |
+| `internal/app/abilities_rebuild_from_bindings.go` | `RebuildAbilitiesFromBindings`：按启用绑定 + 启用渠道在事务内重建 `abilities`（`weight` 写 0，priority 取绑定 priority，最小去重）；`abilities.go`/`abilities_selfheal.go` 在非 `legacy` 模式接入 | 已实现 |
+| `internal/app/logging_identity_columns.go`、`logging.go`、`logging_rowvals.go` | `request_logs.capability_snapshot_id` / `upstream_model_version` 的列就绪探测与写入（缺列降级不报错）；`attempt_build.go`/`pipeline.go` 携带快照 id | 已实现 |
+| `internal/app/sourcemanage.go`、`sourcemanage_write.go`、`sourcemanage_normalize.go`、`sources.go`、`relaycron.go` | 渠道扩展列与密钥限额列保存、`account_key` 落列、`sources` 行带出新列、账号视图优先读 `account_key` 列 | 已实现（改造） |
+| `internal/httpsrv/admin-modelcenter.go`、`admin-providers.go`、`admin-model-bindings.go` | 管理端路由：供应商 CRUD、模型定义/版本/上游模型/价格版本 CRUD、快照只读、绑定 CRUD、账号授权视图、`abilities_rebuild`；只做参数解析与响应，调用 `app` | 已实现 |
+| `internal/httpsrv/user-modelcenter.go` | 用户端只读路由 `user_model_bindings_list`：仅本人名下渠道的绑定与去重公共模型，无写操作 | 已实现 |
+| `internal/httpsrv/adminapi_handlers.go`、`userapi_handlers.go`、`sourceinput.go`、`admin-sources-list.go`、`admin-sources-save.go`、`admin-source-keys.go`、`admin-source-key-test.go` | 新 route 注册（列表 `ro: true`、写操作需 POST+CSRF）；源/密钥表单解析新增列与限额；列表密钥脱敏（`ContribKeyMask`），`source_key_test` 对掩码按 `key_id` 回填原文 | 已实现（前端页面/控件待补） |
+| `internal/app/*_test.go`、`internal/httpsrv/admin-modelcenter_test.go` | 阶段 3 新增测试：账号键/限额、迁移清单与回填、身份解析三态、能力快照/优先级、绑定与列表同名不同能力、协议清单、选源三态、后台路由/越权/脱敏 | 已实现（已加入 `.gitignore` 白名单） |
+| `scripts/rollback-p3.sql`、`scripts/verify-p3.sh` | 结构回滚（只删本阶段新增索引/列/7 表）；测试库「迁移 → 回滚 → 再迁移」验证（默认 dry-run，`--apply` 要求 `_test` 库） | 已落盘（未在测试库 `--apply` 演练） |
+
+阶段 3 新增/修改代码必须遵守的不变式：
+
+1. **模型身份解析只走 `ResolveModelIdentityFor`**（App 入口；纯函数 `ResolveModelIdentity` 为 legacy 口径）：调用点不得直接使用 `SourceMapModel`/`SourceRequestModelName`（保留为定义/内部辅助，当前直调点为 0）；解析顺序为绑定表优先 → 别名回退（按三态）→ `model_map` 传输层改名 → `model_map_capability` 能力归属覆盖，真名优先。
+2. **能力只走 `EffectiveCapability`**：优先级为快照 > `scope=upstream` 能力定义 > `model_meta` 探测值；不做跨源能力并集；返回 `nil,false` 时调用方按「不做该能力判定」处理，禁止把 `nil` 当「不支持」。
+3. **绑定读来源受 `model_bindings_source` 控制**（`new|legacy|both`，默认 `both`，非法值回退 `both`）：身份解析、选源、`/v1/models`、`abilities` 重建共用该开关；`new` 未命中绑定不进入候选，`*` 通配渠道保持原语义；回滚切 `legacy`。
+4. **能力快照按 `(channel_id, upstream_model, capability_hash)` 去重**，写入受 `model_center_snapshot_write` 控制；`model_meta` 只保留运营标签职责；请求日志写快照 id 与上游版本时按列就绪探测降级。
+5. **新表 SQL 集中在 `modelcenter_store.go`/`modelcenter_admin_store.go`/`providers_store.go`、绑定校验在 `model_alias_bindings.go`**；`httpsrv` 不写 SQL、不直接拼表名/列名；后台接口通过 `app` façade 调用。
+6. **迁移只增列、幂等可回滚**：不删既有列/表、不改既有列语义；回滚脚本只回退本阶段新增对象；旧表/旧列与 `abilities.weight` 清理由单独变更处理（见 [model-center.md](model-center.md) 与 [ADR 0003](../adr/0003-phase3-model-center.md)）。

@@ -24,7 +24,7 @@ func (a *App) ModelResolveMaps() (catalog map[string]bool, alias map[string]stri
 		}
 	}
 	// 别名表：alias → model_name。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if rows, err := a.DB.Query("SELECT alias, model_name FROM model_aliases"); err == nil {
 		for _, r := range rows {
 			al := strOf(r, "alias")
@@ -44,7 +44,7 @@ func (a *App) ModelResolveMaps() (catalog map[string]bool, alias map[string]stri
 // modelResolveSourceSupports 是否有启用源支持该模型（保留原始名）
 func (a *App) modelResolveSourceSupports(model string) bool {
 	for _, src := range a.SourcesEnabled() {
-		if SourceSupports(src, model) {
+		if a.sourceSupportsModel(src, model) {
 			return true
 		}
 	}
@@ -175,7 +175,7 @@ func (a *App) RejectBareModelName(model string, keyType *int, userID *int, tierM
 		if !a.SourceRouteAllowed(keyType, src, userID, tierMask) {
 			continue
 		}
-		if !SourceSupports(src, model) {
+		if !a.sourceSupportsModel(src, model) {
 			continue
 		}
 		reachable[a.TierModelPrefix(intOf(src, "tier"))] = true
@@ -223,7 +223,7 @@ func (a *App) SelectFamilyModel(model string, keyType *int, userID *int, tierMas
 			if !a.SourceRouteAllowed(keyType, src, userID, tierMask) {
 				continue
 			}
-			if !SourceSupports(src, cand) {
+			if !a.sourceSupportsModel(src, cand) {
 				continue
 			}
 			reachable[intOf(src, "tier")] = true
@@ -235,7 +235,7 @@ func (a *App) SelectFamilyModel(model string, keyType *int, userID *int, tierMas
 		return nil, "", code, typ + "|" + msg
 	}
 	// RelayAllowed 必须在这里定出来（2026-11-25 修复）：
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	ctx := SelectCtx{
 		KeyType:       keyType,
 		UserID:        userID,
@@ -245,7 +245,7 @@ func (a *App) SelectFamilyModel(model string, keyType *int, userID *int, tierMas
 	}
 	if len(reachable) > 1 {
 		// 同名模型跨多个档位都有可用源时，**不再报错**。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		target := -1
 		if extraMask != 0 {
 			for t := range reachable {
@@ -297,7 +297,7 @@ func (a *App) SelectFamilyModel(model string, keyType *int, userID *int, tierMas
 func (a *App) tierNamesSupportingModel(model string, userID *int) []string {
 	var seen [TierMax + 1]bool
 	for _, src := range a.SourcesForUser(userID) {
-		if !SourceSupports(src, model) {
+		if !a.sourceSupportsModel(src, model) {
 			continue
 		}
 		if t := TierEffective(intOf(src, "tier")); t >= 0 && t <= TierMax {

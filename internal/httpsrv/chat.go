@@ -51,6 +51,14 @@ func ipInfoOf(res *app.FailoverResult) app.IPInfo {
 	return res.IPInfo
 }
 
+// capabilityLogFields 从切换结果取能力快照 id 与上游模型版本（供 request_logs 追溯列）。
+func capabilityLogFields(res *app.FailoverResult) (int64, string) {
+	if res == nil {
+		return 0, ""
+	}
+	return res.CapabilitySnapshotID, res.AttemptIdentity.UpstreamVersion
+}
+
 // logFailure 记录失败请求（失败也必须落日志，否则限流/无源在日志里完全不可见）。
 // classifyErrorSource 判错误来源层：at.HTTP==0 → network，>=400 或上游错误信封 → upstream，否则 platform。
 // resultOf 安全取出 res 里的上游尝试结果（res 可能为 nil）。
@@ -111,6 +119,7 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 	if ms < 0 {
 		ms = 0
 	}
+	snapID, upVer := capabilityLogFields(res)
 	p := app.LogParams{
 		Client:    client,
 		Source:    src,
@@ -125,22 +134,24 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		Error:     errMsg,
 		// 上游原始错误体必须落库：没有它，后台只能看到「（工具定义不被上游接受）」
 		// 这种关键词猜测文案，永远不知道上游到底报了什么字段。
-		Body:            reqPayload,
-		ErrorBody:       errBody,
-		RecvAt:          recvAt,
-		SentAt:          recvAt,
-		RespAt:          time.Now(),
-		MessagesCount:   q.MessagesCount,
-		PromptCharsSent: q.PromptCharsSent,
-		TrimApplied:     q.TrimApplied,
-		TrimmedMsgCount: q.TrimmedMsgCount,
-		ToolsCount:      q.ToolsCount,
-		ErrorSource:     classifyErrorSource(resultOf(res), code),
-		IPInfo:          ipInfoOf(res),
-		SessionFP:       res.SessionFP,
-		SessionMsgCount: res.SessionMsgCount,
-		PendingID:       pendingLogIDOf(res),
-		RequestID:       requestIDOrNil(res, nil),
+		Body:                 reqPayload,
+		ErrorBody:            errBody,
+		RecvAt:               recvAt,
+		SentAt:               recvAt,
+		RespAt:               time.Now(),
+		MessagesCount:        q.MessagesCount,
+		PromptCharsSent:      q.PromptCharsSent,
+		TrimApplied:          q.TrimApplied,
+		TrimmedMsgCount:      q.TrimmedMsgCount,
+		ToolsCount:           q.ToolsCount,
+		ErrorSource:          classifyErrorSource(resultOf(res), code),
+		IPInfo:               ipInfoOf(res),
+		SessionFP:            res.SessionFP,
+		SessionMsgCount:      res.SessionMsgCount,
+		PendingID:            pendingLogIDOf(res),
+		RequestID:            requestIDOrNil(res, nil),
+		CapabilitySnapshotID: snapID,
+		UpstreamModelVersion: upVer,
 	}
 	s.App.EnqueueBilling(func() { s.App.LogRequest(p) })
 }
@@ -173,6 +184,7 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 	if !at.SentAt.IsZero() {
 		ms = int(time.Since(at.SentAt).Milliseconds())
 	}
+	snapID, upVer := capabilityLogFields(res)
 	p := app.LogParams{
 		Client:    res.Client,
 		Source:    res.Source,
@@ -190,35 +202,37 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		// 排查上游 400 时真正有用的是「我们到底发了什么」，参数收敛、
 		// thinking 注入、模型改名都在这之后的 body 里。
 		// 之前这里恒为 nil，payload_log 打开也拿不到请求体，只能靠猜。
-		Body:            at.Payload,
-		ErrorBody:       errorBodyOf(success, at),
-		RecvAt:          res.RecvAt,
-		SentAt:          at.SentAt,
-		RespAt:          at.RespAt,
-		MessagesCount:   q.MessagesCount,
-		PromptCharsSent: q.PromptCharsSent,
-		TrimApplied:     q.TrimApplied,
-		TrimmedMsgCount: q.TrimmedMsgCount,
-		ToolsCount:      q.ToolsCount,
-		Quality:         q.Quality,
-		IPInfo:          ipInfoOf(res),
-		SessionFP:       res.SessionFP,
-		SessionMsgCount: res.SessionMsgCount,
-		PendingID:       res.PendingLogID,
-		RequestID:       requestIDOrNil(res, at),
+		Body:                 at.Payload,
+		ErrorBody:            errorBodyOf(success, at),
+		RecvAt:               res.RecvAt,
+		SentAt:               at.SentAt,
+		RespAt:               at.RespAt,
+		MessagesCount:        q.MessagesCount,
+		PromptCharsSent:      q.PromptCharsSent,
+		TrimApplied:          q.TrimApplied,
+		TrimmedMsgCount:      q.TrimmedMsgCount,
+		ToolsCount:           q.ToolsCount,
+		Quality:              q.Quality,
+		IPInfo:               ipInfoOf(res),
+		SessionFP:            res.SessionFP,
+		SessionMsgCount:      res.SessionMsgCount,
+		PendingID:            res.PendingLogID,
+		RequestID:            requestIDOrNil(res, at),
+		CapabilitySnapshotID: snapID,
+		UpstreamModelVersion: upVer,
 	}
 	// 上下文容量自动学习：成功就记下「这次发了多少字符、上游接住了」。
 	// 按源内真实模型名记账（与预算/裁剪同一口径），写库放后台不阻塞响应。
 	if success && res.Source != nil && q.PromptCharsSent > 0 {
 		srcID := intOfAny(res.Source, "id")
-		capModel := app.SourceRequestModelName(res.Source, model)
+		capModel := s.App.CapabilityModelNameFor(res.Source, model)
 		chars := q.PromptCharsSent
 		go s.App.CtxCapRecordOK(srcID, capModel, chars)
 	}
 	if success && res.Client != nil {
 		// 扣费（在日志之后，需要 request_logs.id 关联）
 		// 模块 F：计费按源内真实模型名（别名只对外展示），真名无费率时回落别名费率。
-		billModel := app.SourceRequestModelName(res.Source, model)
+		billModel := s.App.CapabilityModelNameFor(res.Source, model)
 		sourceID := intOfAny(res.Source, "id")
 		// sourceKeyID 用于判定「是否用了贡献者自己的上游账号」——
 		// 用到则只收平台服务费（×0.1）且不扣额度包 token

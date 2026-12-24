@@ -31,7 +31,7 @@ func (s *Server) adminSourceKeyList(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "请指定源", 400)
 		return
 	}
-	keys := s.App.SourceKeyRows(sourceID)
+	keys := s.adminSourceKeyRows(sourceID)
 	onN := 0
 	for _, k := range keys {
 		if intOfAny(k, "enabled") == 1 {
@@ -44,6 +44,37 @@ func (s *Server) adminSourceKeyList(w http.ResponseWriter, r *http.Request) {
 		"enabled": onN,
 		"off":     len(keys) - onN,
 	})
+}
+
+// adminSourceKeyRows 管理端密钥列表投影：只返回状态、账号标识与阶段 3 限额字段，
+// 绝不返回 key_value（明文或密文都不下发）。
+func (s *Server) adminSourceKeyRows(sourceID int) []map[string]any {
+	rows := s.App.SourceKeysWithLimits(sourceID)
+	out := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		lim := s.App.SourceAccountLimits(r)
+		out = append(out, map[string]any{
+			"id":               appInt(r, "id"),
+			"source_id":        appInt(r, "source_id"),
+			"note":             strOf(r, "note"),
+			"enabled":          appInt(r, "enabled"),
+			"account_key":      strOf(r, "account_key"),
+			"weight":           lim.Weight,
+			"max_concurrency":  intPtrAny(lim.MaxConcurrency),
+			"rpm_limit":        intPtrAny(lim.RPMLimit),
+			"tpm_limit":        intPtrAny(lim.TPMLimit),
+			"expires_at":       strPtrAny(lim.ExpiresAt),
+			"status_reason":    lim.StatusReason,
+			"request_count":    appInt(r, "request_count"),
+			"success_count":    appInt(r, "success_count"),
+			"fail_count":       appInt(r, "fail_count"),
+			"consecutive_fail": appInt(r, "consecutive_fail"),
+			"shared":           appInt(r, "shared") == 1,
+			"last_used":        nullableStrValue(r, "last_used"),
+			"created_at":       strOf(r, "created_at"),
+		})
+	}
+	return out
 }
 
 // adminSourceKeyToggle 启用/禁用单把上游密钥（body: { id, enabled }）。

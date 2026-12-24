@@ -1,26 +1,13 @@
-// /v1/models 列表装配（阶段 1）：遍历可达源，展开「源 × 模型」引用记录。
-//
-// 从 models_part2.go 的 ModelsList 抽出（原函数 205 行，超 50 行硬上限）。
-// 与 PHP _models_aggregate_caps 的行为严格一致：能力并集遍历的是
-// **能力缓存里的每个模型**，而不是源配置的模型列表。
+// /v1/models 列表装配（阶段 1）：遍历可达源，展开「源 × 公共模型」引用。
 package app
 
-// modelsCollectRefs 收集所有可达源下的模型引用，同时汇总能力并集
-//
-// 返回：
-//   - refs        按出现顺序的「源 × 模型」引用
-//   - byPubID     对外 ID → 该 ID 下的全部引用（跨源容灾/别名合并）
-//   - capsByPubID 对外 ID → 能力并集（reasoning/tools/json_mode/vision）
-//   - hasCapsEntry 该对外 ID 在上游能力清单里是否有条目
-func (a *App) modelsCollectRefs(keyType *int, userID *int, tierMask *int) (
-	refs []srcModelRef,
-	byPubID map[string][]srcModelRef,
-	capsByPubID map[string]map[string]bool,
-	hasCapsEntry map[string]bool,
-) {
-	byPubID = map[string][]srcModelRef{}
-	capsByPubID = map[string]map[string]bool{}
-	hasCapsEntry = map[string]bool{}
+import "strings"
+
+// modelsCollectRefs 收集所有可达源下的公共模型引用（不再做跨源能力并集）
+func (a *App) modelsCollectRefs(keyType *int, userID *int, tierMask *int) ([]srcModelRef, map[string][]srcModelRef) {
+	refs := make([]srcModelRef, 0, 16)
+	byPubID := map[string][]srcModelRef{}
+	mode := a.ModelBindingsSource()
 
 	for _, src := range a.SourcesForUser(userID) {
 		if !a.SourceRouteAllowed(keyType, src, userID, tierMask) {
@@ -28,50 +15,72 @@ func (a *App) modelsCollectRefs(keyType *int, userID *int, tierMask *int) (
 		}
 		tier := intOf(src, "tier")
 		sid := intOf(src, "id")
-		a.aggregateSourceCaps(sid, tier, capsByPubID, hasCapsEntry)
-		for _, m := range jsonStrings(strOf(src, "models")) {
-			if m == "*" {
-				continue
+		var bindings []ModelBinding
+		if mode != "legacy" {
+			bindings = a.ChannelModelBindings(sid)
+		}
+		for _, pub := range modelsSourcePublicNames(mode, src, bindings) {
+			id := a.ResolveModelIdentityFor(src, pub)
+			model := id.SourceModelID
+			if model == "" {
+				model = pub
 			}
-			// 模块 F：配了别名的模型，对外 ID 用别名。
-			// 于是「日日新 deepseek-flash」与「魔塔 DeepSeek-V4.1-Flash-1017（别名 deepseek-flash）」
-			// 在列表里合并成同一个 ID，客户端只看到一条，请求时自动跨上游容灾。
-			pubName := m
-			if alias := SourceModelAliasOf(src, m); alias != "" {
-				pubName = alias
+			ref := srcModelRef{
+				srcID:   sid,
+				model:   model,
+				pubName: pub,
+				pubID:   a.ModelIDForTier(tier, pub),
+				tier:    tier,
+				src:     src,
+				id:      id,
 			}
-			pubID := a.ModelIDForTier(tier, pubName)
-			ref := srcModelRef{srcID: sid, model: m, pubID: pubID, tier: tier}
 			refs = append(refs, ref)
-			byPubID[pubID] = append(byPubID[pubID], ref)
+			byPubID[ref.pubID] = append(byPubID[ref.pubID], ref)
 		}
 	}
-	return refs, byPubID, capsByPubID, hasCapsEntry
+	return refs, byPubID
 }
 
-// aggregateSourceCaps 把一个源的能力缓存并入对外 ID 的能力并集
+// modelsSourcePublicNames 纯函数：按绑定来源三态列出该源对外公共模型名（小写去重）。
 //
-// PHP 的 _models_aggregate_caps 是遍历「能力缓存里的每个模型」而不是「源配置的模型列表」：
-// 上游 /models 返回的模型集合可能比配置更全（配置只是可调用的子集），
-// 能力并集因此可能包含配置里没有的模型。这里严格照搬，避免能力信息丢失。
-func (a *App) aggregateSourceCaps(sid, tier int, capsByPubID map[string]map[string]bool, hasCapsEntry map[string]bool) {
-	for cm, c := range a.SourceCaps(sid) {
-		pubID := a.ModelIDForTier(tier, cm)
-		hasCapsEntry[pubID] = true
-		if capsByPubID[pubID] == nil {
-			capsByPubID[pubID] = map[string]bool{}
+//	legacy 仅 src.models（别名替换为对外名）；new 仅绑定表 public_model；both 为并集。
+func modelsSourcePublicNames(mode string, src map[string]any, bindings []ModelBinding) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, 8)
+	add := func(name string, allowSlash bool) {
+		name = strings.TrimSpace(name)
+		if name == "" || name == "*" {
+			return
 		}
-		if c.Reasoning {
-			capsByPubID[pubID]["reasoning"] = true
+		if !allowSlash && strings.Contains(name, "/") {
+			return
 		}
-		if c.Tools {
-			capsByPubID[pubID]["tools"] = true
+		k := strings.ToLower(name)
+		if seen[k] {
+			return
 		}
-		if c.JSONMode {
-			capsByPubID[pubID]["json_mode"] = true
-		}
-		if c.Vision {
-			capsByPubID[pubID]["vision"] = true
+		seen[k] = true
+		out = append(out, name)
+	}
+	if mode != "new" {
+		for _, m := range jsonStrings(strOf(src, "models")) {
+			if m == "*" || strings.TrimSpace(m) == "" {
+				continue
+			}
+			pub := m
+			if alias := SourceModelAliasOf(src, m); alias != "" {
+				pub = alias
+			}
+			add(pub, true)
 		}
 	}
+	if mode != "legacy" {
+		for _, b := range bindings {
+			if b.Status == 0 {
+				continue
+			}
+			add(b.PublicModel, false)
+		}
+	}
+	return out
 }

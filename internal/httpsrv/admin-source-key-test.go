@@ -15,6 +15,27 @@ import (
 // adminSourceKeyTest 用指定密钥真实测一次对话
 func (s *Server) adminSourceKeyTest(w http.ResponseWriter, body map[string]any, sid int) {
 	key := strings.TrimSpace(strOf(body, "key"))
+	// 列表接口对密钥脱敏后，回传的可能是掩码（含 ****）或只带 key_id；
+	// 此时按 key_id 从库取原文，避免把掩码当密钥发给上游导致「测试失败」。
+	if sid > 0 && (key == "" || isMaskedKeyValue(key)) && appInt(body, "key_id") > 0 {
+		if secrets, msg := s.App.SourceKeySecrets(sid); msg == "" {
+			kid := appInt(body, "key_id")
+			for _, sec := range secrets {
+				if sec.ID == kid {
+					key = sec.Plain
+					break
+				}
+			}
+		}
+		if key == "" {
+			apiErr(w, "该密钥行不存在或已失效，请刷新后重试", 400)
+			return
+		}
+		if isMaskedKeyValue(key) {
+			apiErr(w, "该行密钥无法还原，请重新填写完整密钥后再测试", 400)
+			return
+		}
+	}
 	if key == "" {
 		apiErr(w, "该行还没有填写上游密钥", 400)
 		return

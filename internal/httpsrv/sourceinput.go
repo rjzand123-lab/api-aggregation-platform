@@ -3,6 +3,7 @@ package httpsrv
 
 import (
 	"net/http"
+	"strings"
 
 	"aiapigo/internal/app"
 )
@@ -54,19 +55,42 @@ func parseSourceInput(body map[string]any, userID int, opts sourceInputOpts) app
 		// SharedSet 用来区分「提交了 0」与「没提交」——见 app.SourceKeyInput。
 		shared := 0
 		sharedSet := false
+		weight := 0
+		weightSet := false
+		var maxConc, rpmLimit, tpmLimit *int
+		var expiresAt *string
 		if opts.Admin {
 			if v, ok := km["shared"]; ok {
 				shared = app.BoolToIntVal(v)
 				sharedSet = true
 			}
+			// 阶段 3 账号层限额：缺省/空串保持 nil/false（不覆盖库中原值）。
+			if v, ok := km["weight"]; ok && v != nil {
+				weight = intOfAny(km, "weight")
+				weightSet = true
+			}
+			maxConc = optionalLimitPtr(km, "max_concurrency")
+			rpmLimit = optionalLimitPtr(km, "rpm_limit")
+			tpmLimit = optionalLimitPtr(km, "tpm_limit")
+			if v, ok := km["expires_at"]; ok && v != nil {
+				if s := strings.TrimSpace(strOf(km, "expires_at")); s != "" {
+					expiresAt = &s
+				}
+			}
 		}
 		keys = append(keys, app.SourceKeyInput{
-			ID:        appInt(km, "id"),
-			Note:      strOf(km, "note"),
-			Value:     strOf(km, "key_value"),
-			Enabled:   app.BoolToIntVal(km["enabled"]),
-			Shared:    shared,
-			SharedSet: sharedSet,
+			ID:             appInt(km, "id"),
+			Note:           strOf(km, "note"),
+			Value:          strOf(km, "key_value"),
+			Enabled:        app.BoolToIntVal(km["enabled"]),
+			Shared:         shared,
+			SharedSet:      sharedSet,
+			Weight:         weight,
+			WeightSet:      weightSet,
+			MaxConcurrency: maxConc,
+			RPMLimit:       rpmLimit,
+			TPMLimit:       tpmLimit,
+			ExpiresAt:      expiresAt,
 		})
 	}
 	in := app.SaveSourceInput{
@@ -104,7 +128,49 @@ func parseSourceInput(body map[string]any, userID int, opts sourceInputOpts) app
 	in.CreditCooldownSec = appInt(body, "credit_cooldown_sec")
 	// 额度冷却是否锁到刷新整点（1=是，0=用固定时长）
 	in.QuotaCooldownFollowReset = appInt(body, "quota_cooldown_follow_reset")
+	// 阶段 3 渠道扩展列：键存在才置 XxxSet=true，缺省不覆盖库中原值。
+	if v, ok := body["provider_id"]; ok && v != nil {
+		in.ProviderID = intOfAny(body, "provider_id")
+		in.ProviderIDSet = true
+	}
+	if v, ok := body["weight"]; ok && v != nil {
+		in.Weight = intOfAny(body, "weight")
+		in.WeightSet = true
+	}
+	if v, ok := body["connect_timeout_ms"]; ok && v != nil {
+		in.ConnectTimeoutMs = intOfAny(body, "connect_timeout_ms")
+		in.ConnectTimeoutMsSet = true
+	}
+	if v, ok := body["max_conns"]; ok && v != nil {
+		in.MaxConns = intOfAny(body, "max_conns")
+		in.MaxConnsSet = true
+	}
+	if v, ok := body["status_reason"]; ok {
+		in.StatusReason = strOf(map[string]any{"v": v}, "v")
+		in.StatusReasonSet = true
+	}
+	if v, ok := body["disabled_at"]; ok {
+		in.DisabledAt = strings.TrimSpace(strOf(map[string]any{"v": v}, "v"))
+		in.DisabledAtSet = true
+	}
+	if v, ok := body["model_map_capability"]; ok {
+		in.ModelMapCapability = jsonTextOf(v)
+		in.ModelMapCapabilitySet = true
+	}
 	return in
+}
+
+// optionalLimitPtr 读取可选限额字段：缺失/null/空串 → nil（不限）；显式 0 保留给 app 校验。
+func optionalLimitPtr(m map[string]any, key string) *int {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return nil
+	}
+	if s, isStr := v.(string); isStr && strings.TrimSpace(s) == "" {
+		return nil
+	}
+	n := intOfAny(m, key)
+	return &n
 }
 
 // apiSourceSaved 保存源的统一响应：回 id，附带「保存成功但不会生效」的提醒

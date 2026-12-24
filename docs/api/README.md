@@ -23,9 +23,9 @@
 |---|---|---|
 | `POST /v1/chat/completions` | `handleChat(w, r, client, false)` | OpenAI Chat 兼容；选源、协议转换、流式/非流式、计费 |
 | `POST /v1/responses` | `handleChat(w, r, client, true)` | OpenAI Responses 兼容 |
-| `POST /v1/messages` | `handleAnthropicMessages` | Anthropic Messages 兼容（与 chat 链路仍存在不对称，阶段 2B 收口进行中） |
+| `POST /v1/messages` | `handleAnthropicMessages` | Anthropic Messages 兼容（阶段 2B 已接入统一流水线与 Anthropic 响应侧） |
 | `POST /v1/messages/count_tokens` | `handleCountTokens` | Token 估算 |
-| `GET /v1/models` | `handleModels` | 模型列表（ID 集合与顺序稳定） |
+| `GET /v1/models` | `handleModels` | 模型列表：公共模型 + `upstreams` 明细（阶段 3 已落地），见 §2.1 |
 | `GET /v1/user/balance` | `handleBalance` | DeepSeek 兼容余额形状 |
 | `GET /v1/user/quota` | `handleUserQuota` | 额外额度包查询（独立接口，不改 balance 形状） |
 
@@ -33,6 +33,17 @@
 - 错误信封：流式/非流式差异在 `internal/httpsrv/errorwrite.go` 与 `chat_errbody.go` 处理；对外 `error.type` 统一来自 `errcodes.go` 的 `errCodeTable`。
 - **按入站协议输出错误形状**：`/v1/messages` 及 `/v1/messages/*` 输出 Anthropic 形状（顶层 `type: "error"` + `error.type/message`），其余 `/v1/*` 输出 OpenAI 形状（`error.message/type/code`），非 `/v1` 路径保持平台形状；判定与写出集中在 `internal/httpsrv/protocol_error.go`（`writeProtocolError`）。`bodyLimit` 的 413 已走该入口，`request_too_large` 已在 `errCodeTable` 登记（`errcodes.go`）；当前仅 413 已切换，其余错误路径由阶段 2B 统一。测试见 `internal/httpsrv/protocol_error_test.go`。
 - 兼容性：`/v1` 为对外协议兼容路径，字段只增不删；上游协议适配在 `internal/app`，不把供应商专有逻辑写进入口层。
+
+### 2.1 `/v1/models` 公共模型 + `upstreams`（阶段 3 已落地）
+
+阶段 3 已把 `/v1/models` 从「源引用聚合 + 跨源能力并集」改为**公共模型 + `upstreams` 明细**（实现：`internal/app/models.go`、`models_list_refs.go`、`models_list_row.go`、`models_upstreams.go`；响应由 `internal/httpsrv/server.go` 的 `handleModels` 输出 `{object: "list", data: [...]}`，并保留 `X-Sources`/`X-Models` 响应头）：
+
+- **每行（公共模型）**：`id`、`object`、`created`、`owned_by`、`labels`（`model_meta` 运营标签：`speed_ms`/`is_free`/`vision`/`coding`/`chat`/`coding_ref`/`context_window`/`max_output_tokens` 等）、按需的 `reasoning_effort_levels`、以及 `upstreams` 数组；`auto` 恒为第一行。
+- **`upstreams` 每条**对应一个「渠道 × 上游模型」：`upstream_model`，可选 `provider`（供应商展示名，取 `providers.name`，空则 `code`）、`channel`（渠道名）、`channel_id`、`capabilities`（该渠道 × 上游模型的 `EffectiveCapability`，未知键不输出）。
+- **顶层 `capabilities` 兼容字段**：仅当全部 upstream 的 `capabilities` 非空且完全一致时输出同一份能力；存在分歧时省略该字段，客户端按 `upstreams` 明细判断（同名模型不同能力互不覆盖）。
+- **公共模型名枚举**：按 `model_bindings_source` 三态（默认 `both`）：`new` 仅绑定表 `public_model`；`legacy` 仅 `api_sources.models`（别名替换为对外名）；`both` 为并集（小写去重）。
+- **排序**：`auto` 第一 → `prefer`（`coding` 按 `coding_ref` 降序，否则免费优先）→ `speed_ms` → `id`；`vision` 标签取该对外 ID 下任一源声明兜底；速度取 `model_meta` 不变。
+- **测试**：`internal/app/models_list_bindings_test.go` 覆盖「两源同公共模型、能力不同 → 两条 upstream 且顶层不输出歧义并集」；`models_list_bindings_test.go` 同时锁定 `both`/`new`/`legacy` 公共模型名枚举。
 
 ## 3. 管理端与用户端
 
@@ -55,6 +66,41 @@
 
 - 面向开发者认证平台：`handleUserAuthAPI` 按 path 分发（register / verify-mfa / login / password-reset 等）并统一做 API Key + HMAC/nonce 校验；`handleUserAuthApps` 处理应用读取接口。
 - `UserAuthMode() == "remote"` 时可代理到远端认证服务（`proxyAuthToRemote`）。
+
+### 3.5 阶段 3 模型中心管理接口（已落地，接口可用；前端页面待补）
+
+阶段 3 管理端按 `/api/admin?route=` 新增 17 个 route（登记在 `internal/httpsrv/adminapi_handlers.go` 的 `adminHandlersPart3`；列表类 `ro: true` 走 GET，其余写操作 POST + CSRF；处理函数在 `internal/httpsrv/admin-providers.go`、`admin-modelcenter.go`、`admin-model-bindings.go`）：
+
+| route | 方法 | 说明 |
+|---|---|---|
+| `providers_list` | GET（`ro`） | 供应商列表（启用优先、id 升序），返回 `providers` |
+| `provider_save` | POST | 新增/更新供应商（`code` 唯一、`name` 必填；`status=0` 即停用） |
+| `provider_delete` | POST | 删除供应商：其下无渠道才物理删除，有渠道拒绝并提示停用 |
+| `model_definitions_list` | GET（`ro`） | 能力定义列表，可按 `scope`/`model_key` 过滤，返回 `definitions`/`total` |
+| `model_definitions_save` | POST | 能力定义新增/更新（`capabilities`/`params` 接受 JSON 值） |
+| `model_versions_list` | GET（`ro`） | 模型版本列表，可按 `scope`/`model_key` 过滤，返回 `versions`/`total` |
+| `model_versions_save` | POST | 模型版本新增/更新（`capabilities_def_id`/`effective_from/to` 可选） |
+| `upstream_models_list` | GET（`ro`） | 上游模型列表，可按 `provider_id`/`channel_id` 过滤，返回 `upstream_models`/`total` |
+| `upstream_models_save` | POST | 上游模型新增/更新 |
+| `model_bindings_list` | GET（`ro`） | 绑定列表，可按 `public_model`/`channel_id`/`provider_id`/`status`/`limit`/`offset` 过滤，返回 `bindings`/`total` |
+| `model_bindings_save` | POST | 绑定新增/更新（套绑定约束；更新未提交 `status` 时保留库中原状态） |
+| `model_bindings_delete` | POST | 删除绑定（`id`） |
+| `model_capability_snapshots_list` | GET（`ro`） | 能力快照只读查询（`channel_id`/`upstream_model`/`limit`），返回 `snapshots`/`total` |
+| `model_price_versions_list` | GET（`ro`） | 价格版本关联列表（`scope`/`model_key`），返回 `price_versions`/`total` |
+| `model_price_versions_save` | POST | 价格版本关联新增/更新（阶段 6 计费消费） |
+| `accounts_bindings_list` | GET（`ro`） | 账号 → 模型授权视图（`channel_id` 可选），返回 `accounts`/`total`；不含明文密钥 |
+| `abilities_rebuild` | POST | 显式重建 `abilities` 索引（保存源不会自动全量重建），返回重建条数 |
+
+既有管理端 route 的扩展（实际名称以 `adminapi_handlers.go` 为准）：
+
+- `sources`（GET, `ro`）：每行新增 `provider_id`/`provider_code`/`provider_name`/`weight`/`connect_timeout_ms`/`max_conns`/`status_reason`/`disabled_at`/`model_map_capability`/`model_bindings`（渠道绑定摘要）；密钥列表的 `key_value` 脱敏为掩码；`source_clone` 一并复制新列与密钥限额列。
+- `source_save`（POST）：接受渠道新列（`provider_id`/`weight`/`connect_timeout_ms`/`max_conns`/`status_reason`/`disabled_at`/`model_map_capability`）与 `keys[]` 限额字段（`weight`/`max_concurrency`/`rpm_limit`/`tpm_limit`/`expires_at`）；写入密钥时派生并持久化 `account_key`；限额按 [模型中心文档](../architecture/model-center.md) §7 校验（`max_concurrency=0` 拒绝、`rpm_limit`/`tpm_limit=0` 归一 NULL、`expires_at` 拒绝 0/过去时间）。**保存源不会自动同步 `model_alias_bindings`**；已设置的账号限额无法通过保存源清空回 `NULL`（已知限制）。
+- `source_key_list`（POST, `ro`）：返回 `id`/`source_id`/`note`/`enabled`/`account_key`/`weight`/`max_concurrency`/`rpm_limit`/`tpm_limit`/`expires_at`/`status_reason` 与统计，**不返回 `key_value`**。
+- `source_key_test`（POST）：兼容列表脱敏后的掩码或只带 `key_id` 的回传，按 `key_id` 从库取原文后再测试。
+- 用户端 `/api/user?route=` 新增 1 个只读 route：`user_model_bindings_list`（GET, `ro`；`internal/httpsrv/user-modelcenter.go`），仅返回本人 `user_id` 名下渠道的绑定与去重排序后的可用公共模型（`bindings`/`models`/`total`），不提供写操作、不暴露其他用户或全局（`channel_id IS NULL`）绑定。
+
+- **安全与脱敏**：新 route 已纳入管理端鉴权（会话 + 写操作强制 POST + CSRF）与用户端会话校验；`internal/httpsrv/admin-modelcenter_test.go` 覆盖路由注册、需登录、用户端只读、供应商删除校验、入参校验、密钥脱敏与掩码按 `key_id` 还原。具体响应字段以代码与测试为准。
+- **状态**：接口已落地并测试；**前端页面/控件尚未改造（T3.13 页面待补）**，管理后台静态页面仍使用旧字段。
 
 ## 4. 错误体系
 

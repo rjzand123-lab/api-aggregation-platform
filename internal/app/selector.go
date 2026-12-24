@@ -17,7 +17,7 @@ type SelectCtx struct {
 	TierMask  *int
 	HasVision bool
 	// ExtraTierMask 额外额度当前开放的档位掩码（仅「因额度才解锁」的位）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	ExtraTierMask int
 	// TierHint 显式档位约束（来自「免费/模型」这类前缀）。
 	// 缺这个字段会导致带前缀的调用忽略档位——实测「中等/glm-5.3-flash」
@@ -64,11 +64,11 @@ func (a *App) SourceCandidates(model string, excludeIds []int, ctx SelectCtx) []
 		if !a.SourceRouteAllowedRelay(ctx.KeyType, src, ctx.UserID, ctx.TierMask, ctx.RelayAllowed) {
 			continue
 		}
-		if !SourceSupports(src, model) {
+		if !a.sourceSupportsModel(src, model) {
 			continue
 		}
 		// 响应侧没有协议转换的渠道一律不进候选（当前只有 kiro）。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		if ResponseSideUnsupported(strOf(src, "protocol")) {
 			continue
 		}
@@ -98,7 +98,7 @@ func (a *App) PickSource(model string, ctx SelectCtx) map[string]any {
 // SourceTierBlocked 是否存在「支持该模型但档位不允许」的源（用于给出 403 而非 503）
 func (a *App) SourceTierBlocked(model string, ctx SelectCtx) bool {
 	for _, src := range a.SourcesForUser(ctx.UserID) {
-		if !SourceSupports(src, model) {
+		if !a.sourceSupportsModel(src, model) {
 			continue
 		}
 		if !a.SourceRouteAllowedRelay(ctx.KeyType, src, ctx.UserID, ctx.TierMask, ctx.RelayAllowed) {

@@ -4,6 +4,7 @@ package app
 
 import (
 	"encoding/json"
+	"log"
 	"strings"
 )
 
@@ -36,7 +37,7 @@ func (a *App) AbilitiesLookup(model string) []map[string]any {
 		return nil
 	}
 	// 2026-11-30 清理死字段 weight：
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	rows, err := a.DB.Query(
 		`SELECT channel_id, enabled, priority FROM abilities
 		 WHERE model_name = ? AND enabled = 1 ORDER BY priority ASC, channel_id ASC`, model)
@@ -91,6 +92,14 @@ func (a *App) AbilitiesRebuild(channelID int) int {
 	if a.DB == nil {
 		return 0
 	}
+	if a.ModelBindingsSource() != "legacy" {
+		n, err := a.RebuildAbilitiesFromBindings()
+		if err != nil {
+			log.Printf("abilities 重建（绑定表）失败: %v", err)
+			return 0
+		}
+		return n
+	}
 	catalog := a.AbilitiesCatalogModels()
 
 	var rows []map[string]any
@@ -133,15 +142,14 @@ func (a *App) AbilitiesRebuild(channelID int) int {
 		a.DB.Exec("DELETE FROM abilities")
 	}
 	for _, r := range rows {
-		// 不再写 weight 列（2026-11-30）：该列已无消费方。
-		// 列本身仍保留在表里——存量库已有该列，删列属破坏性 DDL，
-		// 不在本次范围。新库建表也保留它（默认 0），保证新旧库结构一致。
+		// weight 已不参与调度：写入恒写 0，存量非 0 在下方统一清零（保留列，不删列）。
 		a.DB.Exec(
-			`INSERT INTO abilities (model_name, channel_id, enabled, priority)
-			 VALUES (?, ?, 1, ?)
-			 ON DUPLICATE KEY UPDATE priority = VALUES(priority), enabled = 1`,
+			`INSERT INTO abilities (model_name, channel_id, enabled, priority, weight)
+			 VALUES (?, ?, 1, ?, 0)
+			 ON DUPLICATE KEY UPDATE priority = VALUES(priority), enabled = 1, weight = 0`,
 			r["model_name"], r["channel_id"], r["priority"])
 	}
+	a.DB.Exec("UPDATE abilities SET weight = 0 WHERE weight <> 0")
 	a.AbilitiesClearCache() // 重建成功后主动失效，避免路由读到旧候选
 	return len(rows)
 }

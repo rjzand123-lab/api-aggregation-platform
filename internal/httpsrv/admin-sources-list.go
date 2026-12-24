@@ -20,8 +20,12 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 		        s.credits_pkg_show, s.credits_pkg_hide_used,
 		        s.request_count, s.success_count, s.fail_count, s.cooldown_until,
 		        s.cooldown_reason, s.last_used, s.created_at, u.username owner_name,
+		        s.provider_id, s.weight, s.connect_timeout_ms, s.max_conns,
+		        s.status_reason, s.disabled_at, s.model_map_capability,
+		        p.code provider_code, p.name provider_name,
 		        s.token_chars_ratio, s.context_mode
 		 FROM api_sources s LEFT JOIN users u ON u.id = s.user_id
+		 LEFT JOIN providers p ON p.id = s.provider_id
 		 ORDER BY s.priority ASC, s.id ASC`)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
@@ -96,12 +100,23 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 			"key_count":             keyCount,
 			// 凭据明细：编辑弹窗要靠它回填「账号凭据」区。
 			// 缺这一项时弹窗只剩一行空白输入框，管理员会以为密钥丢了。
-			"keys": s.sourceKeys(sid, protocol, isRelay, row, states),
+			"keys": s.adminSourceKeysForList(sid, protocol, isRelay, row, states),
 			// 模型标签：倍率/思考档位/能力，编辑时回填勾选与徽标
 			"model_meta": s.sourceModelMeta(sid),
 			// 反代判定由后端单一来源给出（app.RelayProtocols），前端不再镜像协议表
 			"is_relay":   isRelay,
 			"relay_name": relayName,
+			// 阶段 3 渠道扩展列与模型绑定摘要
+			"provider_id":          appInt(row, "provider_id"),
+			"provider_code":        strOf(row, "provider_code"),
+			"provider_name":        strOf(row, "provider_name"),
+			"weight":               appInt(row, "weight"),
+			"connect_timeout_ms":   appInt(row, "connect_timeout_ms"),
+			"max_conns":            appInt(row, "max_conns"),
+			"status_reason":        strOf(row, "status_reason"),
+			"disabled_at":          nullableStrValue(row, "disabled_at"),
+			"model_map_capability": strOf(row, "model_map_capability"),
+			"model_bindings":       s.App.ChannelModelBindings(sid),
 		}
 		// 反代源附带与 relay_sources 同形状的投影字段，复用 relaySourceItem。
 		if isRelay {
@@ -166,8 +181,9 @@ func (s *Server) adminSourcesClone(w http.ResponseWriter, r *http.Request) {
 		`INSERT INTO api_sources
 				(user_id, name, base_url, protocol, api_key, balance_url, tier, models, vision_models,
 				 model_map, model_aliases, extra_headers, use_proxy, rate_limit_codes, context_budget_chars,
-				 thinking_mode, priority, status)
-			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`,
+				 thinking_mode, priority, status, provider_id, weight, connect_timeout_ms, max_conns,
+				 model_map_capability)
+			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?)`,
 		nullableIntAny(row["user_id"]),
 		strOf(row, "name")+" 副本",
 		strOf(row, "base_url"), strOf(row, "protocol"), strOf(row, "api_key"),
@@ -176,15 +192,55 @@ func (s *Server) adminSourcesClone(w http.ResponseWriter, r *http.Request) {
 		strOf(row, "extra_headers"),
 		appInt(row, "use_proxy"), strOf(row, "rate_limit_codes"),
 		appInt(row, "context_budget_chars"), appInt(row, "thinking_mode"),
-		appInt(row, "priority"))
+		appInt(row, "priority"), appInt(row, "provider_id"), appInt(row, "weight"),
+		appInt(row, "connect_timeout_ms"), appInt(row, "max_conns"),
+		strOf(row, "model_map_capability"))
 	if err != nil {
 		apiErr(w, "克隆失败", 500)
 		return
 	}
 	// 密钥一并复制（加密值原样搬运，无需解密）
 	s.App.DB.Exec(
-		`INSERT INTO source_keys (source_id, note, key_value, enabled, shared)
-			 SELECT ?, note, key_value, enabled, shared FROM source_keys WHERE source_id = ?`, lastID, sid)
+		`INSERT INTO source_keys (source_id, note, key_value, enabled, shared, account_key,
+			 weight, max_concurrency, rpm_limit, tpm_limit, expires_at, status_reason)
+			 SELECT ?, note, key_value, enabled, shared, account_key,
+			 weight, max_concurrency, rpm_limit, tpm_limit, expires_at, status_reason
+			 FROM source_keys WHERE source_id = ?`, lastID, sid)
 	s.App.CacheClear("sources")
 	apiOK(w, map[string]any{"id": int(lastID)})
+}
+
+// adminSourceKeysForList 管理端列表的密钥投影：明文脱敏为掩码，并补齐阶段 3 账号限额字段。
+// 明文只留在服务端，接口与前端只见 key_value 掩码（app.ContribKeyMask）。
+func (s *Server) adminSourceKeysForList(sid int, protocol string, relay bool, row map[string]any,
+	states map[int]map[string]app.RelayState,
+) []map[string]any {
+	keys := s.sourceKeys(sid, protocol, relay, row, states)
+	limits := make(map[int]map[string]any, len(keys))
+	for _, kr := range s.App.SourceKeysWithLimits(sid) {
+		limits[intOfAny(kr, "id")] = kr
+	}
+	for _, k := range keys {
+		k["key_value"] = app.ContribKeyMask(strOf(k, "key_value"))
+		lr := limits[intOfAny(k, "id")]
+		lim := s.App.SourceAccountLimits(lr)
+		if ak := strOf(lr, "account_key"); ak != "" {
+			k["account_key"] = ak
+		}
+		k["weight"] = lim.Weight
+		k["max_concurrency"] = intPtrAny(lim.MaxConcurrency)
+		k["rpm_limit"] = intPtrAny(lim.RPMLimit)
+		k["tpm_limit"] = intPtrAny(lim.TPMLimit)
+		k["expires_at"] = strPtrAny(lim.ExpiresAt)
+		k["status_reason"] = lim.StatusReason
+	}
+	return keys
+}
+
+// strPtrAny 可空字符串指针 → any（nil 保持 null）。
+func strPtrAny(p *string) any {
+	if p == nil {
+		return nil
+	}
+	return *p
 }

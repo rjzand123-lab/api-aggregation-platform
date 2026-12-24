@@ -1,24 +1,6 @@
-// 上游思考能力探测
-//
-// 背景：要做「客户端意图 → 上游字段」的语义翻译，必须知道每个上游
-// 实际认哪种形态、能否关闭思考、支持哪些强度档。这些信息库里基本为空
-// （实测 model_meta.supports_reasoning 全 NULL、effort_json 仅 1 条）。
-//
-// 探测策略（成本低、可重复）：
-//
-//	第 1 步：发一条**不带任何思考字段**的最小请求
-//	         → 记下「默认是否思考」，同时确认该源可用
-//	第 2 步：按形态候选逐个试「关闭思考」，看哪个被接受
-//	         候选顺序按源协议从最可能到最不可能
-//	第 3 步：对每种形态再试「开启高思考」，确认能否调档
-//
-// 成本控制：
-//   - 请求体极小（messages 只有 "hi"、不带 tools、不带 max_tokens）
-//   - 结果写 Redis 缓存（TTL 24h），不每次请求都探
-//   - 探测失败不阻断主流程，回退到「能力未知」的保守策略
-//
-// 为什么不用一次请求搞定：不同形态对同一上游的接受度不同，
-// 必须分别试才能知道「该源认哪一个」（moss 实测只认一部分，多字段并存直接 400）。
+// 上游思考能力探测：三步探测（不带思考字段确认可用→试关闭形态→试开启高思考），
+// 请求极小、结果写 Redis 24h、失败不阻断主流程回退「能力未知」。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -28,12 +10,7 @@ import (
 	"time"
 )
 
-// thinkProbeForms 探测顺序：按「最常见 → 最少见」
-//
-// 顺序影响探测请求数：命中早的源试得少。理由：
-//   - thinking_object 在 DeepSeek/Anthropic 系最常见
-//   - reasoning_effort 在 OpenAI 系与多数中转常见
-//   - enable_thinking 主要通义系
+// thinkProbeForms 探测顺序按「最常见→最少见」，命中越早探测请求越少。
 var thinkProbeForms = []thinkFieldForm{
 	FormThinkingObject,
 	FormReasoningEffort,
@@ -56,7 +33,7 @@ func (a *App) ProbeThinkCapability(src map[string]any, model string) (ThinkCapab
 
 	// 基础请求体：极小、不带 tools、不带 max_tokens（推理类模型会拒绝）
 	base := map[string]any{
-		"model":    SourceMapModel(src, model),
+		"model":    a.UpstreamModelFor(src, model),
 		"messages": []any{map[string]any{"role": "user", "content": "hi"}},
 		"stream":   false,
 	}

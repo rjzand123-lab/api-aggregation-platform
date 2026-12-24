@@ -5,8 +5,10 @@
 package httpsrv
 
 import (
+	"encoding/json"
 	"log"
 	"net/http"
+	"strings"
 
 	"aiapigo/internal/app"
 )
@@ -24,7 +26,17 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 	}
 	// 字段映射、默认值与钳负见 sourceinput.go 的 parseSourceInput（用户端共用同一份）：
 	// 这里不再逐字段抄一遍，抄一次就多一处会分叉的默认值（Priority 就是这么分的）。
-	res := s.App.SaveUserSource(parseSourceInput(body, userID, sourceInputOpts{Admin: true}))
+	in, msg := normalizeAdminSourceInput(parseSourceInput(body, userID, sourceInputOpts{Admin: true}))
+	if msg != "" {
+		apiErr(w, msg, 400)
+		return
+	}
+	in.Keys, msg = s.resolveMaskedSourceKeys(in.ID, in.Keys)
+	if msg != "" {
+		apiErr(w, msg, 400)
+		return
+	}
+	res := s.App.SaveUserSource(in)
 	if res.Err != "" {
 		apiErr(w, res.Err, 400)
 		return
@@ -32,13 +44,7 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 	// 管理端可设置 tier、thinking_mode 等高级字段
 	if res.ID > 0 {
 		if v, ok := body["tier"]; ok {
-			// 档位夹紧到合法范围 0..3（初级/中级/高级/最高）。
-			//
-			// **2026-12-03**：反代不再是第五档，档位只有 0..3。
-			// 前端已不再提供 4，但老接口调用方可能仍传 4——**映射成 3 最高**
-			// 而不是夹成 0：语义上「反代渠道 = 最高档」，降成初级会把
-			// 一个本该最高档的源悄悄变成免费源（用户能白嫖），方向错误。
-			// 其它越界值（负数、>4）仍夹成 0。
+			// 档位夹紧到 0..3；旧调用方传 4 映射成 3 最高（不降成免费源），其它越界夹 0。
 			t := intOfAny(map[string]any{"v": v}, "v")
 			if t == app.TierRelay {
 				t = app.TierMax
@@ -48,12 +54,7 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 			s.App.DB.Exec("UPDATE api_sources SET tier = ? WHERE id = ?", t, res.ID)
 		}
 		if v, ok := body["thinking_mode"]; ok {
-			// 思考形态白名单（2026-12-09 审计修复 #4）：
-			// 取值只有 app.ThinkingModeAuto(0) / On(1) / Off(2)，
-			// 见 internal/app/prepare_thinking.go:16-18。
-			// 越界值夹成 0（自动）——与上面 tier 的处理同口径：不拒绝保存，
-			// 但不让脏值进库（effectiveThinkingMode 只认 1/2，其它一律按自动，
-			// 写进去的 7 与 0 行为一致，夹紧是为了让库里读到的值可解释）。
+			// 思考形态白名单只有 0/1/2（自动/注入/不注入），越界夹成 0，与 tier 同口径。
 			tm := intOfAny(map[string]any{"v": v}, "v")
 			if tm < app.ThinkingModeAuto || tm > app.ThinkingModeOff {
 				tm = app.ThinkingModeAuto
@@ -126,16 +127,8 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 				app.BoolToIntVal(v), res.ID)
 		}
 		s.App.CacheClear("sources")
-		// 反代渠道：保存后立即为所有账号建签到状态行。
-		//
-		// 为什么必须在这里做（2026-11-26 用户反馈「新增账号后要手动点一键签到」）：
-		// 状态行原本只由每分钟一轮的定时调度在「首次发现账号」时创建，
-		// 保存完立刻打开明细，账号块显示「自动签到未勾选」、也没有下次签到时间，
-		// 看起来就是「这个账号没被纳入签到」。主动初始化把这段时序差抹掉。
-		//
-		// 协议以**库里刚写好的值**为准，不信前端传参：编辑普通源时 body 里
-		// 也可能是 openai/anthropic，靠前端值判断会误把非反代源当反代处理。
-		// RelayInitAccountStates 内部还会再校验一次协议是否在反代清单里。
+		// 反代渠道保存后立即为所有账号建签到状态行，抹掉定时调度建行的时序差；
+		// 协议以库里刚写好的值为准，RelayInitAccountStates 内部还会再校验反代协议。
 		proto := ""
 		if row, e := s.App.DB.QueryRow("SELECT protocol FROM api_sources WHERE id = ?", res.ID); e == nil && row != nil {
 			proto = strOf(row, "protocol")
@@ -144,19 +137,8 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 			log.Printf("relay: 保存渠道 %d 后初始化 %d 个账号的签到状态", res.ID, n)
 		}
 	}
-	// 新源/改过的源：异步探测其字段能力（思考形态等），不阻塞保存响应。
-	//
-	// 为什么必须自动做：通用字段适配依赖「该源认哪种形态」，
-	// 内置基线只覆盖常见情形；新源若没探测就全靠猜，猜错的表现是
-	// 「客户端要关思考 → 上游 400」或更糟的「静默按默认思考」。
-	// 模型级能力字段（上下文窗口 / 最大输出 / 工具支持 / 上下文模式 /
-	// 倍率 / 思考档位 / 速测分…）：2026-11-24 修复。
-	//
-	// 此前这里**完全没写 model_meta**：管理员在弹窗里填的上下文窗口等
-	// 存完就丢，再打开弹窗全部回退成空。实测库里 82 条记录的能力字段
-	// 几乎全是 NULL，正是因为这条链路从来没接过。
-	//
-	// 必须放在 res.ID 确定之后（新建时 ID 才存在）。
+	// 新源/改过的源异步探测字段能力（思考形态等），不阻塞保存响应；
+	// model_meta 须在 res.ID 确定后写入，否则管理员填的上下文窗口等存完即丢。
 	if res.ID > 0 {
 		if mm, ok := body["model_meta"].(map[string]any); ok && len(mm) > 0 {
 			s.App.ModelMetaSaveMap(res.ID, mm)
@@ -171,4 +153,114 @@ func (s *Server) adminSourcesSave(w http.ResponseWriter, r *http.Request) {
 	}
 	apiSourceSaved(w, res)
 
+}
+
+// normalizeAdminSourceInput 管理端保存前的基础校验与归一（限额套 app.NormalizeAccountLimits）；
+// 返回中文错误文案或空串。容器层校验只拦截明显非法值，业务约束仍由 app 层最终把关。
+func normalizeAdminSourceInput(in app.SaveSourceInput) (app.SaveSourceInput, string) {
+	if in.ProviderIDSet && in.ProviderID < 0 {
+		return in, "供应商 ID 不能为负数"
+	}
+	if in.WeightSet && in.Weight < 0 {
+		return in, "权重不能为负数"
+	}
+	if in.ConnectTimeoutMsSet && in.ConnectTimeoutMs < 0 {
+		return in, "连接超时不能为负数"
+	}
+	if in.MaxConnsSet && in.MaxConns < 0 {
+		return in, "最大并发连接不能为负数"
+	}
+	if in.ModelMapCapabilitySet && in.ModelMapCapability != "" {
+		var m map[string]any
+		if json.Unmarshal([]byte(in.ModelMapCapability), &m) != nil {
+			return in, "model_map_capability 必须是 JSON 对象（{源内模型: 能力归属模型}）"
+		}
+	}
+	for i := range in.Keys {
+		k := in.Keys[i]
+		if k.WeightSet && k.Weight < 0 {
+			return in, "账号权重不能为负数"
+		}
+		lim, msg := app.NormalizeAccountLimits(app.AccountLimits{
+			Weight: k.Weight, MaxConcurrency: k.MaxConcurrency,
+			RPMLimit: k.RPMLimit, TPMLimit: k.TPMLimit, ExpiresAt: k.ExpiresAt,
+		})
+		if msg != "" {
+			return in, msg
+		}
+		in.Keys[i].MaxConcurrency = lim.MaxConcurrency
+		in.Keys[i].RPMLimit = lim.RPMLimit
+		in.Keys[i].TPMLimit = lim.TPMLimit
+		in.Keys[i].ExpiresAt = lim.ExpiresAt
+	}
+	return in, ""
+}
+
+// isMaskedKeyValue 判断密钥值是否为脱敏掩码（app.ContribKeyMask 的输出含 ****）。
+func isMaskedKeyValue(v string) bool {
+	v = strings.TrimSpace(v)
+	return v == "(空)" || strings.Contains(v, "****")
+}
+
+// resolveMaskedSourceKeys 把编辑弹窗回传的脱敏掩码还原为库中原文（仅当掩码匹配现有密钥）；
+// 避免把掩码写回库覆盖真实密钥；无法匹配时返回错误。明文只在服务端内存中使用，不回传。
+func (s *Server) resolveMaskedSourceKeys(sourceID int, keys []app.SourceKeyInput) ([]app.SourceKeyInput, string) {
+	out := make([]app.SourceKeyInput, len(keys))
+	copy(out, keys)
+	hasMasked := false
+	for _, k := range out {
+		if isMaskedKeyValue(k.Value) {
+			hasMasked = true
+			break
+		}
+	}
+	if !hasMasked {
+		return out, ""
+	}
+	if sourceID <= 0 {
+		return keys, "密钥值不能是脱敏掩码，请填写完整密钥"
+	}
+	if s.App == nil || s.App.DB == nil {
+		return keys, "数据库不可用"
+	}
+	existing, errMsg := s.App.SourceKeySecrets(sourceID)
+	if errMsg != "" {
+		return keys, errMsg
+	}
+	for i := range out {
+		val := strings.TrimSpace(out[i].Value)
+		if !isMaskedKeyValue(val) {
+			continue
+		}
+		hit := -1
+		if out[i].ID > 0 {
+			for j := range existing {
+				if existing[j].ID == out[i].ID && existing[j].Mask == val {
+					hit = j
+					break
+				}
+			}
+		} else {
+			note := strings.TrimSpace(out[i].Note)
+			for j := range existing {
+				if existing[j].Mask != val {
+					continue
+				}
+				if hit < 0 || (note != "" && existing[j].Note == note) {
+					hit = j
+				}
+				if note != "" && existing[j].Note == note {
+					break
+				}
+			}
+		}
+		if hit < 0 {
+			return keys, "密钥值看起来是脱敏掩码，且未匹配到现有密钥，请重新填写完整密钥"
+		}
+		out[i].Value = existing[hit].Plain
+		if out[i].ID == 0 {
+			out[i].ID = existing[hit].ID
+		}
+	}
+	return out, ""
 }

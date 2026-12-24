@@ -76,6 +76,14 @@ type AttemptResult struct {
 	Error      string
 	RetryAfter int
 	NoContent  bool
+	// Identity 本次尝试的模型身份（可用处回填 BindingID/ProviderID/UpstreamVersion）
+	Identity ModelIdentity
+	// ProviderID / BindingID / UpstreamVersion 身份关键字段的直接副本（便于日志/审计）
+	ProviderID      int
+	BindingID       int64
+	UpstreamVersion string
+	// CapabilitySnapshotID 本次尝试引用的能力快照 id（0=未写/未命中）
+	CapabilitySnapshotID int64
 	// TrimmedForOverflow 本次是「上游报超限 → 裁掉最旧历史 → 重试成功」的结果
 	TrimmedForOverflow bool
 	// RequestID 统一请求 ID（observability 中间件生成），与 logs / 响应头闭环
@@ -162,6 +170,8 @@ type FailoverResult struct {
 	// 用途：落 upstream_model / capability_model_id，使日志能回答
 	// 「这个请求在哪个源上用了哪个能力配置」。
 	AttemptIdentity ModelIdentity
+	// CapabilitySnapshotID 本次成功尝试引用的能力快照 id（0=未写/未命中）
+	CapabilitySnapshotID int64
 
 	// IPInfo 本次请求的来源 IP 快照（2026-12-11，见 clientip_info.go）。
 	//
@@ -247,7 +257,7 @@ func (a *App) ProxyWithFailover(
 	var lastFail *AttemptResult
 
 	// 会话是否已锁定某个账号（严格粘性生效的前提）。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	sessionLocked, _ := a.sessionLockedState(src, bctx, keys)
 
 	// ① 优先源 + ② 多备源遍历
@@ -304,7 +314,7 @@ func buildAllFailedResult(src map[string]any, lastFail *AttemptResult, recvAt ti
 // 详细决策记录已移入知识库与提交说明。
 func (a *App) retryDeadlineFor(src map[string]any, clientModel string, client *Client, keys []map[string]any, bctx bindCtx) time.Time {
 	// 有备源可切时**不等待**：白等十几秒后才发现备源能用，用户体感就是没反应。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	locked, _ := a.sessionLockedState(src, bctx, keys)
 	retryMax := SourceKeyRetryMax
 	if !locked {
@@ -375,7 +385,7 @@ func (a *App) trySource(
 	if allowModelSwitch {
 		for _, alt := range sourceOtherModels(src, clientModel) {
 			altBody := copyMap(body)
-			altBody["model"] = SourceMapModel(src, alt)
+			altBody["model"] = a.UpstreamModelFor(src, alt)
 			r := a.trySourceKeys(ctx, src, keys, altBody, stream, clientModel, bctx, lastFail, retryDeadline)
 			if r != nil {
 				r.Switched = true
@@ -415,7 +425,7 @@ func (a *App) tryBackups(
 
 	for len(tried) <= max {
 		// 必须把 tierHint 传下去：主源是按「显式档位前缀」选的（如「高级/deepseek-flash」），
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		cands := a.SourceCandidates(clientModel, tried, SelectCtx{
 			KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask, RelayAllowed: client.RelayAllowed, ExtraTierMask: client.ExtraOnlyTierMask(),
 			TierHint: tierHint,
@@ -427,11 +437,11 @@ func (a *App) tryBackups(
 		tried = append(tried, intOf(next, "id"))
 
 		backupBody := copyMap(body)
-		backupBody["model"] = SourceMapModel(next, clientModel)
+		backupBody["model"] = a.UpstreamModelFor(next, clientModel)
 		keys := a.SourceKeysEnabled(intOf(next, "id"))
 
 		// 备源必须用自己的 SourceID 重算 bindCtx（2026-11-23 修复）：
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		nextBctx := bctx
 		nextBctx.SourceID = intOf(next, "id")
 
@@ -513,7 +523,7 @@ func (a *App) trySourceKeys(
 		}
 
 		// 「本轮一个请求都没发出」：全部密钥在冷却中。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		if tried == 0 {
 			if !a.suspendNoKeyRound(ctx, keys, passFail, st, retryDeadline, &retryRound) {
 				return nil
@@ -544,7 +554,7 @@ func (a *App) suspendAndRetry(ctx context.Context, keys []map[string]any, passFa
 	*retryRound++
 	wait := a.roundRetryWait(keys, passFail, *retryRound)
 	// 额度耗尽/积分用完这类「等到明天才恢复」的冷却：挂起期间不会恢复，
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if st.quotaHits > 0 && st.candTotal > 0 && st.quotaHits >= st.candTotal {
 		return false
 	}
@@ -755,7 +765,7 @@ func firstKeyID(keys []map[string]any) int {
 
 func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any, keyPlain string, body map[string]any, stream bool) *AttemptResult {
 	// 源级分钟限流计数：**只在这里计数**，这是唯一真正发往上游的出口。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if sk != nil {
 		src = copyMap(src)
 		src["_key_id"] = intOf(sk, "id")
@@ -781,7 +791,7 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	}
 	a.RateHitSource(intOf(src, "id"))
 	// 尝试计数（2026-11-30 修复 P0-4）：必须在真正发出请求前累加。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	attemptCount(ctx)
 	sentAt := time.Now()
 	// 占位日志行补「真正发出上游」的时刻（见 logging_pending.go）：
@@ -840,7 +850,7 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 		RespAt:     respAt,
 	}
 	// 保留实际发往上游的请求体，供 payload_log 落盘排查。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if !at.OK || a.PayloadLogEnabled() {
 		// Trae agent-v3 的请求体是 AES-GCM 密文，日志里存明文便于排查
 		// （仅影响落日志的副本，不动发往上游的字节）。

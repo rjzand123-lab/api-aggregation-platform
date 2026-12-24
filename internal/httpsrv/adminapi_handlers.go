@@ -425,6 +425,26 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"user_auth_key_revoke": {h: (*Server).adminSettingsUserAuth},
 	"ui_display_settings":  {h: (*Server).adminSettingsUIDisplaySettings, ro: true},
 	"ui_display_set":       {h: (*Server).adminSettingsUIDisplaySet},
+
+	// —— 供应商 / 模型注册中心 / 模型绑定（阶段 3）——
+	// 列表类只读（ro:true），save/delete 与显式重建都是写操作（不登记 ro）。
+	"providers_list":                  {h: (*Server).adminProviders, ro: true},
+	"provider_save":                   {h: (*Server).adminProviders},
+	"provider_delete":                 {h: (*Server).adminProviders},
+	"model_definitions_list":          {h: (*Server).adminModelCenter, ro: true},
+	"model_definitions_save":          {h: (*Server).adminModelCenter},
+	"model_versions_list":             {h: (*Server).adminModelCenter, ro: true},
+	"model_versions_save":             {h: (*Server).adminModelCenter},
+	"upstream_models_list":            {h: (*Server).adminModelCenter, ro: true},
+	"upstream_models_save":            {h: (*Server).adminModelCenter},
+	"model_capability_snapshots_list": {h: (*Server).adminModelCenter, ro: true},
+	"model_price_versions_list":       {h: (*Server).adminModelCenter, ro: true},
+	"model_price_versions_save":       {h: (*Server).adminModelCenter},
+	"model_bindings_list":             {h: (*Server).adminModelBindings, ro: true},
+	"model_bindings_save":             {h: (*Server).adminModelBindings},
+	"model_bindings_delete":           {h: (*Server).adminModelBindings},
+	"accounts_bindings_list":          {h: (*Server).adminModelBindings, ro: true},
+	"abilities_rebuild":               {h: (*Server).adminModelBindings},
 }
 
 // init 把本分表合并进权威表 adminHandlers。

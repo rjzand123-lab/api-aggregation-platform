@@ -1,32 +1,6 @@
-// 模块 F：源级模型别名（跨上游同名故障转移）。
-//
-// 要解决的问题：同一个模型在不同上游的名字往往不一样。
-//   - 日日新上游里它就叫 deepseek-flash
-//   - 魔塔/魔搭上游里它叫 DeepSeek-V4.1-Flash-1017
-//   - 官方上游可能又是另一个名字
-// 若客户端必须按各家真实名字请求，就无法把它们当成「同一个模型」做故障转移：
-// A 家被限流时只能报错，不能自动去 B 家。
-//
-// 这里的做法：在**源上**给某个模型填一个别名（对外统一名）。
-//   api_sources.model_aliases = {"源内模型名": "对外别名"}
-//   {"deepseek-v4.1-flash": "deepseek-flash"}
-//
-// 于是多个源声明同一个别名，就天然组成一个故障转移组：
-//   客户端只请求 deepseek-flash
-//     → 源 9（真名就叫 deepseek-flash）直接用
-//     → 源 75（真名 deepseek-v4.1-flash，别名 deepseek-flash）落源时换成真名
-//   某一条的密钥被限流/用满时，现有的 failover 遍历会自动打另一条。
-//
-// 三条硬约束（都为了「不会出问题」）：
-//  1. 别名不含 "/"：档位前缀（free/xxx）与族名前缀都靠 "/" 分隔解析，
-//     别名带斜杠会被 SplitModelPrefix 剥掉，出现「配了别名却永远解析不到」。
-//  2. 同一源内两个模型不得映射到同一个别名：否则落源时无法确定该用哪个模型。
-//  3. 没配别名的源/模型，行为与引入本模块之前**逐字节一致**——别名表为空时
-//     所有函数立即返回原值，不产生任何额外语义。
-//
-// 关联：sourcemanage.go（保存时校验）、sources.go（SourceMapModel 落源换名）、
-// selector.go（候选过滤认别名）、models.go（/v1/models 用别名对外展示）、
-// abilities.go（路由索引纳入别名）。
+// 模块 F：源级模型别名（跨上游同名故障转移）：api_sources.model_aliases = {源内模型名: 对外别名}，
+// 多个源声明同一别名即组成故障转移组；约束：别名不含 '/'、同源两模型不映射同一别名、
+// 未配别名的源/模型行为与改造前逐字节一致。关联：sourcemanage/selector/models/abilities。
 package app
 
 import "strings"
@@ -113,11 +87,10 @@ func SourceDeclaresRealModel(src map[string]any, model string) bool {
 	return false
 }
 
-// SourceRequestModelName 请求名 → 本源内的模型名（仅别名层，不含 model_map）
+// legacyAliasModelName 请求名 → 本源内的模型名（仅旧别名列，不含 model_map）
 //
-// 用途：计费/统计要按「源内真实模型」算单价，而不是按别名算。
-// 真名优先：请求名若已是本源真实模型名，不做任何转换。
-func SourceRequestModelName(src map[string]any, requested string) string {
+// 仅供身份解析器在 legacy/both 回退时使用；新代码必须经 ResolveModelIdentity/For。
+func legacyAliasModelName(src map[string]any, requested string) string {
 	if SourceDeclaresRealModel(src, requested) {
 		return requested
 	}

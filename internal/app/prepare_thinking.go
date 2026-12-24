@@ -107,7 +107,7 @@ func (a *App) applyThinkingGate(body map[string]any, src map[string]any, model s
 // 模型级必须用归一后的源内模型身份查，否则别名永远读不到配置。
 func (a *App) effectiveThinkingMode(src map[string]any, model string) int {
 	// 模型级：model_meta.thinking_mode（别名归一后再查）
-	if mm := a.ModelMetaAll()[intOf(src, "id")][SourceRequestModelName(src, model)]; mm != nil {
+	if mm := a.ModelMetaAll()[intOf(src, "id")][a.CapabilityModelNameFor(src, model)]; mm != nil {
 		if mm.ThinkingMode == ThinkingModeOn || mm.ThinkingMode == ThinkingModeOff {
 			return mm.ThinkingMode
 		}

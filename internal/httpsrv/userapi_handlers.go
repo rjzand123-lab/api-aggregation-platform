@@ -74,6 +74,8 @@ var userHandlers = map[string]userRoute{
 	"models":       {h: (*Server).userSourcesList, ro: true},
 	"sources":      {h: (*Server).userSourcesList, ro: true},
 	"model_prices": {h: userModelPricesHandler, ro: true},
+	// 阶段 3：用户端只读模型绑定（仅本人名下渠道；不放开写操作）
+	"user_model_bindings_list": {h: (*Server).userModelBindingsList, ro: true},
 
 	// 请求日志：只能看自己密钥产生的记录（userlogs.go）；载荷仅管理端可见
 	"logs": {h: userLogsHandler, ro: true},

@@ -133,6 +133,20 @@ func (a *App) tryBackupsRaw(ctx context.Context, raw *RawRequest, src map[string
 			r.Switched = true
 			r.AttemptBody = built.Body
 			r.AttemptIdentity = built.Identity
+			r.CapabilitySnapshotID = built.CapabilitySnapshotID
+			if r.Result != nil {
+				if r.Result.Identity.UpstreamModel == "" {
+					r.Result.Identity = built.Identity
+				}
+				if r.Result.BindingID == 0 {
+					r.Result.ProviderID = built.Identity.ProviderID
+					r.Result.BindingID = built.Identity.BindingID
+					r.Result.UpstreamVersion = built.Identity.UpstreamVersion
+				}
+				if r.Result.CapabilitySnapshotID == 0 {
+					r.Result.CapabilitySnapshotID = built.CapabilitySnapshotID
+				}
+			}
 			if r.Model == "" {
 				r.Model = clientModel
 			}

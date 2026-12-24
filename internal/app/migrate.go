@@ -14,8 +14,9 @@ const migrateMarkKey = "schema_migration_version"
 // currentSchemaVersion 本代码期望的迁移版本：每新增一条迁移就 +1（单调递增）。
 // 2026-12-15 追加：login_logs 登录日志表（migrate_loginlogs.go）。
 // 2026-12-19 追加：probe_logs 自动探测记录表（migrate_probelogs.go）。
+// 2026-12-25 追加：阶段 3 模型中心/供应商 7 表 + api_sources/source_keys/request_logs 补列（migrate_p3_*.go）。
 // 历史迁移记录见 git 历史与知识库；标记值同时含清单指纹（migrationMark），忘记 bump 也能自愈。
-const currentSchemaVersion = 2026121902
+const currentSchemaVersion = 2026122501
 
 // migrationMark 迁移标记值 = 版本号 + 迁移清单指纹（2026-12-05 线上事故后加）。
 // 指纹覆盖清单内容，忘记 bump 版本号也能自愈；只取表名列名不取 DDL 全文。
@@ -79,10 +80,10 @@ var schemaMigrationTables = []string{
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='赠送额度批次(按金额加权过期)'`,
 
 	// user_extra_grants 建表语句已于 2026-11-27 **移除**（不是注释掉）。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 
 	// user_extra_grant_batches：额外额度**按批次**分别记账（2026-11-25）。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	`CREATE TABLE IF NOT EXISTS ` + "`user_extra_grant_batches`" + ` (
   ` + "`id`" + ` int(10) unsigned NOT NULL AUTO_INCREMENT,
   ` + "`user_id`" + ` int(10) unsigned NOT NULL COMMENT 'users.id',
@@ -101,7 +102,7 @@ var schemaMigrationTables = []string{
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户额外额度批次(每批独立到期)'`,
 
 	// usage_daily：按「日期 × 用户 × 源」的日汇总（2026-11-24）。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	`CREATE TABLE IF NOT EXISTS ` + "`usage_daily`" + ` (
   ` + "`day`" + ` date NOT NULL COMMENT '统计日（站点时区）',
   ` + "`user_id`" + ` int(10) unsigned NOT NULL DEFAULT '0' COMMENT 'users.id；0=未绑定用户（超级密钥）',
@@ -120,7 +121,7 @@ var schemaMigrationTables = []string{
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='日用量汇总(日期×用户×源，清空明细不受影响)'`,
 
 	// usage_daily_model：按「日期 × 用户 × 模型」的日汇总（2026-11-24）。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	`CREATE TABLE IF NOT EXISTS ` + "`usage_daily_model`" + ` (
   ` + "`day`" + ` date NOT NULL COMMENT '统计日（站点时区）',
   ` + "`user_id`" + ` int(10) unsigned NOT NULL DEFAULT '0' COMMENT 'users.id；0=未绑定用户',
@@ -144,7 +145,7 @@ var schemaMigrationIndexes = []schemaIndex{
 	},
 	{
 		// 2026-11-25：钱包页消费统计的复合索引。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		Table: "balance_logs", Name: "idx_user_type_created",
 		SQL: "CREATE INDEX `idx_user_type_created` ON `balance_logs` (`user_id`, `type`, `created_at`)",
 		Why: "钱包消费统计按用户+类型过滤并聚合，缺该索引会回表扫全部流水",
@@ -183,7 +184,7 @@ var schemaColumnFixes = []schemaColumnFix{
 // 详细决策记录已移入知识库与提交说明。
 func (a *App) RunMigrations() {
 	// 版本比对：**以数据库为唯一权威**，Redis 只是加速缓存。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	allTables := make([]string, 0, len(schemaMigrationTables)+len(schemaMigrationAuditTables)+len(schemaMigrationContribTables)+len(schemaMigrationPayTables)+len(schemaMigrationProductsTables)+len(schemaMigrationTierPlanTables)+len(schemaMigrationRefundTables)+len(schemaMigrationNoticeAckTables)+len(schemaMigrationBanTicketTables)+len(schemaMigrationExperienceTables)+len(schemaMigrationInviteTables))
 	allTables = append(allTables, schemaMigrationTables...)
 	allTables = append(allTables, schemaMigrationAuditTables...)
@@ -215,6 +216,9 @@ func (a *App) RunMigrations() {
 	if a.SettingGet(migrateMarkKey, "") == sig {
 		a.Redis.SetEX(markKey, 3600, sig)
 		a.recordSchemaMigration("data_migrated", sig)
+		// 结构已是最新时也要跑阶段 3 回填：已有库升级后回填标记可能未落（上次部分失败
+		// 或回滚脚本清掉），不提前返回，由回填内部的 settings 标记保证只跑一次。
+		a.MigrateP3Backfill()
 		return
 	}
 	// 走到这里说明 DB 标记落后：无论 Redis 说什么都必须重新执行迁移。
@@ -343,7 +347,7 @@ func (a *App) RunMigrations() {
 			log.Printf("migrate: 等级已压成两级（免费/付费），共调整 %d 个用户", n)
 		}
 		// 等级恒定为一 + 回填可建密钥档位（幂等，settings 标记 user_tier_level1_v1）。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		if ran, n, err := a.MigrateUserTierLevel(); err != nil {
 			log.Printf("migrate: 等级恒为一迁移失败（下次启动重试）: %v", err)
 		} else if ran {
@@ -387,6 +391,10 @@ func (a *App) RunMigrations() {
 			log.Printf("migrate: 反代密钥类型已退场，共改写 %d 把密钥", n)
 		}
 	}
+	// 阶段 3 数据回填（幂等，settings 标记 p3_backfill_v1）：默认供应商、渠道归属、
+	// 账号标识、别名绑定展开。放在结构迁移之后与失败分支之外：已有库即使
+	// 结构迁移标记已是最新版本也要执行一次（缺表/缺列由回填内部安全跳过）。
+	a.MigrateP3Backfill()
 	// 清掉可能残留的 L1/L2 源缓存：新增列后旧缓存里的 source map 不含它，
 	// 读配额配置时会一直拿到零值，表现得像「设置没生效」。
 	a.CacheClear("sources")

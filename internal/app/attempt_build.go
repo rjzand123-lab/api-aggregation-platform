@@ -31,8 +31,8 @@ func (a *App) BuildAttemptRequest(in AttemptBuildInput) *AttemptRequest {
 		return &AttemptRequest{Reject: "内部错误：缺少上游源"}
 	}
 
-	// ① 统一解析模型身份（唯一入口，不允许各功能自行猜）
-	id := ResolveModelIdentity(src, in.ClientModel)
+	// ① 统一解析模型身份（唯一入口，绑定/别名/能力归属都在此收口）
+	id := a.ResolveModelIdentityFor(src, in.ClientModel)
 
 	// ② 从原始请求深拷贝一份独立副本（I1：绝不以上一次的产物为输入）
 	body := in.Raw.CloneBody()
@@ -41,11 +41,14 @@ func (a *App) BuildAttemptRequest(in AttemptBuildInput) *AttemptRequest {
 	}
 
 	at := &AttemptRequest{
-		SourceID:      intOf(src, "id"),
-		Source:        src,
-		Identity:      id,
-		Body:          body,
-		AttemptNumber: in.AttemptNumber,
+		SourceID:        intOf(src, "id"),
+		ProviderID:      id.ProviderID,
+		BindingID:       id.BindingID,
+		UpstreamVersion: id.UpstreamVersion,
+		Source:          src,
+		Identity:        id,
+		Body:            body,
+		AttemptNumber:   in.AttemptNumber,
 	}
 
 	// ③ 协议准备（字段适配 / tools 归一 / reasoning / thinking / 输出上限）
@@ -73,6 +76,8 @@ func (a *App) BuildAttemptRequest(in AttemptBuildInput) *AttemptRequest {
 
 	// ⑥ 把「本次是否允许裁剪」传给协议层（Trae 有自己的字符预算裁剪）
 	SetTrimCtx(at.Body, a.CtxTrimAllowed(in.Key))
+	// ⑦ 能力快照：拿到 EffectiveCapability 时按开关写快照并带回 id
+	at.CapabilitySnapshotID = a.SnapshotForIdentity(id.SourceID, id)
 	return at
 }
 

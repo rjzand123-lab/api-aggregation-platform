@@ -35,6 +35,8 @@ var specs = []SettingSpec{
 	{Key: "timeout.total", Kind: "int", Default: "600", Min: 1, Max: 86400, Desc: "单次上游请求总时长上限秒数"},
 	{Key: "route_cooldown_enabled", Kind: "bool", Default: "1", Desc: "源级冷却总开关"},
 	{Key: "quota_cooldown_follow_reset", Kind: "bool", Default: "0", Desc: "额度冷却改为锁到刷新整点"},
+	{Key: "model_bindings_source", Kind: "string", Default: "both", Desc: "模型绑定读取来源：new|legacy|both"},
+	{Key: "model_center_snapshot_write", Kind: "bool", Default: "1", Desc: "是否写入模型能力快照"},
 }
 
 // SpecOf 按 key 查规格

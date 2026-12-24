@@ -229,8 +229,28 @@ func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, raw *app.Ra
 
 	res := s.App.ProxyWithFailoverRaw(r.Context(), raw, src, upBody, stream, model, c, tier, isAuto, sess)
 
-	// 模块 B/F：按**最终成功的源**补上游真实模型名；故障切换后最终源可能已不是初始 src。
-	if up := app.UpstreamModelName(res.Source, model); up != "" {
+	// 模块 B/F：按**最终成功的源**解析身份并补上游真实模型名；故障切换后最终源可能已不是初始 src。
+	finalID := s.App.ResolveModelIdentityFor(res.Source, model)
+	if res.AttemptIdentity.UpstreamModel == "" && res.AttemptIdentity.SourceModelID == "" {
+		res.AttemptIdentity = finalID
+	}
+	if res.CapabilitySnapshotID == 0 {
+		res.CapabilitySnapshotID = s.App.SnapshotForIdentity(intOfAny(res.Source, "id"), res.AttemptIdentity)
+	}
+	if res.Result != nil {
+		if res.Result.Identity.UpstreamModel == "" && res.Result.Identity.SourceModelID == "" {
+			res.Result.Identity = res.AttemptIdentity
+		}
+		if res.Result.BindingID == 0 {
+			res.Result.ProviderID = res.AttemptIdentity.ProviderID
+			res.Result.BindingID = res.AttemptIdentity.BindingID
+			res.Result.UpstreamVersion = res.AttemptIdentity.UpstreamVersion
+		}
+		if res.Result.CapabilitySnapshotID == 0 {
+			res.Result.CapabilitySnapshotID = res.CapabilitySnapshotID
+		}
+	}
+	if up := app.UpstreamModelName(res.AttemptIdentity); up != "" {
 		bag.Set(map[string]any{"upstream_model": app.TruncRunesEllipsis(up, 100)})
 	}
 	return res

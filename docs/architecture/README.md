@@ -8,6 +8,7 @@
 | 文档 | 内容 |
 |---|---|
 | [modules.md](modules.md) | internal 包边界规则、当前依赖事实、例外登记、违规检查方式 |
+| [model-center.md](model-center.md) | 阶段 3 模型中心与供应商账号体系：四层对象、7 张新表、能力键与快照、模型身份解析、别名收敛、账号字段语义（阶段 3 实现完成，验收演练/页面待补） |
 | [version-compat.md](version-compat.md) | 构建身份、版本对象、N-1 兼容承诺、重大变更流程 |
 | [../modules/README.md](../modules/README.md) | 模块文档索引与模块设计模板 |
 | [../database/README.md](../database/README.md) | 表清单概览、迁移机制、schema_gen 生成方式 |

@@ -1,18 +1,6 @@
-// 模块 B：模型身份保障（记录真实上游模型 + 换源漂移检测）
-//
-// 对应 PHP common/model-identity-record.php。
-//
-// 要解决的两个问题：
-//  1. 日志里 model 列存的是「源内模型名」，看不出实际打到哪个上游模型。
-//     这里提供 UpstreamModelName，由调用方在**拿到最终源之后**补
-//     upstream_model（别名→真名→model_map 映射后的真实名字），事后能回查。
-//     不在请求前写：故障切换会换源，提前算会记成另一个源的上游模型名。
-//  2. 同一密钥+同一模型短时间内换源，会让用户观察到「同一个模型行为不一致」。
-//     这里用 Redis 记录上次走的源，检测漂移并留痕。
-//
-// 开关 model_identity_guard：
-//   - 0（默认）记录 only
-//   - 1 记录 + 收紧换模型语义（非 autoMode 一律不允许换模型）
+// 模块 B：模型身份保障（记录真实上游模型 + 换源漂移检测）；
+// 上游模型名在拿到最终源后写日志（避免故障切换记录源不一致）；
+// model_identity_guard=0 只记录、=1 收紧非 autoMode 的换模型语义。
 package app
 
 import (
@@ -83,16 +71,15 @@ func (a *App) ModelIdentityDriftCheck(q *QualityBag, publicModel string, clientK
 	a.ModelIdentityRecordChange(q, "source_drift", prevSource, sourceID)
 }
 
-// UpstreamModelName 按**最终实际使用的源**计算上游模型名
+// UpstreamModelName 取本次尝试解析结果里的上游模型名（供日志回填）。
 //
-// 供请求结束后写日志用：别名 → 源内真名 → model_map → 上游名。
-// 与 PrepareUpstreamRequest 用的同一个 SourceMapModel，保证日志与实发一致；
-// 差别只在于这里用的是 res.Source（可能已经切过源），而不是初始选源。
-func UpstreamModelName(finalSource map[string]any, requestedModel string) string {
-	if finalSource == nil {
+// 身份必须由解析器在拿到最终源后给出（ResolveModelIdentityFor），
+// 这里只读结果，不再自行做别名/model_map 二次计算。
+func UpstreamModelName(id ModelIdentity) string {
+	if id.UpstreamModel == "" && id.SourceModelID == "" {
 		return ""
 	}
-	return SourceMapModel(finalSource, requestedModel)
+	return id.UpstreamModelNameOf()
 }
 
 // ModelIdentityRecordChange 记录「模型身份被改变」及其原因

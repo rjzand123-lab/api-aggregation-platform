@@ -107,7 +107,7 @@ func (a *App) effortJSONCapability(sourceID int, model string) (ThinkCapability,
 // 配置里的 thinking_protocol 只是声明，没测过关闭是否被接受，
 // 拿它当「关不掉」就会把所有请求都提前翻成最低档。
 func (a *App) LearnedThinkCapability(src map[string]any, model string) ThinkCapability {
-	model = SourceRequestModelName(src, model)
+	model = a.CapabilityModelNameFor(src, model)
 	if cap := a.CachedThinkCapability(intOf(src, "id"), model); cap.Known() && cap.CanDisableKnown {
 		return cap
 	}

@@ -14,6 +14,10 @@ import (
 )
 
 // adminModels 模型目录路由分发
+//
+// 兼容期说明：model_catalog 仍是公共模型主表（可见性/标签/价格来源），本文件行为不变；
+// 阶段 3 新增的 model_definitions/model_versions/upstream_models/model_price_versions 由
+// admin-modelcenter.go 路由管理，通过 model_catalog.model_name ↔ 公共模型名的约定对应。
 func (s *Server) adminModels(w http.ResponseWriter, r *http.Request, route string, sess *session) {
 	switch route {
 	case "models":

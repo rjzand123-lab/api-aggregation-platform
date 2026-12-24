@@ -415,3 +415,16 @@ Deepseek-AI破甲12.8更新.zip
 !internal/app/timeout_wire_test.go
 !internal/app/timeout_stream_wire_test.go
 !internal/app/private_stream_guard_test.go
+
+# 阶段 3（2026-12-25）：模型中心/账号字段/身份解析/后台接口为数据一致性关键路径，
+# 测试和迁移静态校验必须常驻（测试库连不上时相关 DB 用例自动 Skip，不执行 DDL）。
+!internal/app/account_key_test.go
+!internal/app/account_limits_test.go
+!internal/app/migrate_p3_test.go
+!internal/app/model_identity_resolve_test.go
+!internal/app/modelcenter_capability_test.go
+!internal/app/modelcenter_test.go
+!internal/app/models_list_bindings_test.go
+!internal/app/proto_lists_test.go
+!internal/app/selector_bindings_test.go
+!internal/httpsrv/admin-modelcenter_test.go

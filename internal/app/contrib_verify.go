@@ -1,26 +1,6 @@
-// 贡献链路的底层操作：密钥实测校验 + 源匹配 + 密钥绑定。
-//
-// 实测部分：用「用户提交的密钥 + 已存在源 + 该源已勾选的模型」真发一次
-// 最小请求，跑通才算这条贡献可用。
-//
-// matchSourceByURL / bindContributionKey 原在 contrib.go，因该文件超过
-// 200 行硬上限而迁到此处（职责同属「贡献的底层操作」，不是实测专属）。
-//
-// 为什么必须实测（2026-11-27 需求）：
-//
-//	贡献只做「地址 + 密钥格式」校验是不够的——密钥可能无效、可能没有该模型
-//	的权限、可能额度已耗尽。这些在写库那一刻全都看不出来，等管理员点「通过」
-//	才发现不能用，用户已经拿到回报，只能反过来追回。
-//
-// 为什么复用 ProbeSource 的请求构造而不是另写一套：
-//	BuildRequest + ForwardOnce 已经覆盖了各协议（含反代）的签名、头部、
-//	路径拼接与代理设置。另写一套必然与真实转发路径漂移，测出来的结论不可信。
-//
-// 与 ProbeSource 的唯一区别：密钥与模型由调用方指定，不读库存。
-// 贡献者是「还没入库的新密钥」，读库存永远读不到它。
-//
-// 关联：contrib.go（SubmitContribution 的已有源分支调用本函数）、
-// probe_part2.go（ProbeSource 原版）、upstream_part2.go（BuildRequest）。
+// 贡献链路底层操作：密钥实测校验 + 源匹配 + 密钥绑定，复用 ProbeSource 的
+// BuildRequest/ForwardOnce 路径（覆盖各协议签名与代理），但密钥与模型由调用方指定。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -51,7 +31,7 @@ func (a *App) ProbeWithKey(src map[string]any, key, model string) ProbeResult {
 	}
 
 	body := map[string]any{
-		"model":    SourceMapModel(src, model),
+		"model":    a.UpstreamModelFor(src, model),
 		"messages": []any{map[string]any{"role": "user", "content": "hi"}},
 	}
 	up, err := a.BuildRequest(src, key, body, false)
@@ -76,13 +56,8 @@ func (a *App) ProbeWithKey(src map[string]any, key, model string) ProbeResult {
 	return ProbeResult{OK: true, Message: "连接正常", Model: model}
 }
 
-// VerifyContributionSource 已有源路径的实测校验
-//
-// 返回空串表示通过；否则为可直接展示给用户的失败原因。
-//
-// 只在「匹配到已有源」这条路径调用：那种情况源已有勾选的模型列表，
-// 才有东西可测。全新源此刻还没有模型清单，实测会在管理员导入模型后
-// 由审核环节负责（见 adminContribApprove）。
+// VerifyContributionSource 已有源路径的实测校验：返回空串表示通过；
+// 仅匹配到已有源的路径调用（全新源由管理员导入模型后审核）。
 func (a *App) VerifyContributionSource(sourceID int, key string) string {
 	src := a.SourceByID(sourceID)
 	if src == nil {
@@ -98,13 +73,9 @@ func (a *App) VerifyContributionSource(sourceID int, key string) string {
 	}
 	// 带上可操作信息：用户能据此判断是密钥错了还是地址错了
 	return "该密钥在现有上游上实测未通过：" + msg
-}// matchSourceByURL 按 base_url 精确匹配已有源（0 = 未匹配）
-//
-// 只匹配全局源（user_id IS NULL）与任意用户源——用户贡献的是「上游」，
-// 与源归属无关。禁用源不参与匹配：绑到一个已停用的源上等于白绑。
-//
-// 为什么用 TRIM 与大小写不敏感：用户手填地址常有大小写/尾随空格差异，
-// 严格字节比较会把同一个源判成两个。
+} // matchSourceByURL 按 base_url 精确匹配已有源（0 = 未匹配）
+// 匹配全局源与任意用户源（禁用源不参与）；地址去空格并大小写不敏感，
+// 避免同一源因大小写/尾随空格差异被判成两个。
 func (a *App) matchSourceByURL(url string) int {
 	if url == "" {
 		return 0
@@ -118,13 +89,8 @@ func (a *App) matchSourceByURL(url string) int {
 	return intOf(row, "id")
 }
 
-// bindContributionKey 把用户贡献的密钥写入 source_keys 并建立归属
-//
-// 返回 (source_key_id, 错误文案)。
-//
-// 校验：
-//   - 同一用户对同一源不能重复提交同一把密钥（避免重复绑定刷额度包）
-//   - 同一把密钥不能被两个用户同时认领（唯一索引 uk_source_key 兜底）
+// bindContributionKey 把用户贡献的密钥写入 source_keys 并建立归属；
+// 同一用户对同一源不能重复绑定，同一密钥不能被两个用户认领（唯一索引兜底）。
 func (a *App) bindContributionKey(sourceID, userID int, keyValue string, rewardPlan int) (int, string) {
 	enc, err := a.KeyEncrypt(keyValue)
 	if err != nil {

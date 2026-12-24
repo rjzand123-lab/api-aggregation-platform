@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"strings"
 )
 
@@ -45,6 +46,24 @@ type SaveSourceInput struct {
 	// 保持库里原值。用于「表单里没有这两个控件」的调用方（用户端 source_save）。
 	// 管理端有控件、必须能写，故它不设这个标记。
 	PreserveFeatureFlags bool
+	// 阶段 3 渠道扩展列（api_sources.provider_id/weight/connect_timeout_ms/max_conns/
+	// status_reason/disabled_at/model_map_capability）。XxxSet 标记区分「提交了 0/空」
+	// 与「表单没有该字段」：未 Set 不写该列，保留库中原值。PreserveFeatureFlags=true
+	// （用户端）时整体不写这些列。
+	ProviderID            int
+	ProviderIDSet         bool
+	Weight                int
+	WeightSet             bool
+	ConnectTimeoutMs      int
+	ConnectTimeoutMsSet   bool
+	MaxConns              int
+	MaxConnsSet           bool
+	StatusReason          string
+	StatusReasonSet       bool
+	DisabledAt            string
+	DisabledAtSet         bool
+	ModelMapCapability    string
+	ModelMapCapabilitySet bool
 }
 
 // SourceKeyInput 上游密钥入参
@@ -62,6 +81,14 @@ type SourceKeyInput struct {
 	// SharedSet 本次请求是否提交了 shared 字段
 	// 详细决策记录已移入知识库与提交说明。
 	SharedSet bool
+	// 阶段 3 账号层限额（§4.5）：nil 指针 = 本次未提交，UPDATE 时不覆盖库中原值。
+	// WeightSet 显式标记：weight 0 是合法值（不参与加权），必须与「未提交」区分。
+	Weight         int
+	WeightSet      bool
+	MaxConcurrency *int
+	RPMLimit       *int
+	TPMLimit       *int
+	ExpiresAt      *string
 }
 
 // SaveSourceResult 保存结果
@@ -85,6 +112,10 @@ func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
 	if errMsg != "" {
 		return SaveSourceResult{Err: errMsg}
 	}
+	// 账号限额校验必须在任何写库之前完成，非法入参整体拒绝。
+	if msg := validateSourceKeyLimits(in.Keys); msg != "" {
+		return SaveSourceResult{Err: msg}
+	}
 	// 归一化后的地址必须回写到 in：写库两处（update/insert）用的都是
 	// in.BaseURL，而 in 是值传递，normalizeSaveSource 里改的是副本。
 	// 不回写就等于「校验的是补全后的地址、存进去的是用户原始输入」，
@@ -101,10 +132,18 @@ func (a *App) SaveUserSource(in SaveSourceInput) SaveSourceResult {
 // 本文件由 sourcemanage.go 按职责拆分而来（原文件超 200 行硬上限）。
 
 // saveSourceKeys 保存源的密钥列表（明文必须加密后落库）
+// 阶段 3 新列（account_key/weight/限额/有效期）按库中列是否存在动态写入，
+// 未迁移库自动降级为旧列，不因缺列整条保存失败。
 func (a *App) saveSourceKeys(sourceID int, keys []SourceKeyInput) error {
 	if len(keys) == 0 {
 		return nil
 	}
+	// 限额校验先于任何写库动作，非法入参整体拒绝。
+	if msg := validateSourceKeyLimits(keys); msg != "" {
+		return errors.New(msg)
+	}
+	cols := a.tableColumnSet("source_keys")
+	protocol := a.sourceProtocolOf(sourceID)
 	// 现有密钥 id 集合（用于区分更新/新增）
 	existing := map[int]bool{}
 	rows, _ := a.DB.Query("SELECT id FROM source_keys WHERE source_id = ?", sourceID)
@@ -123,9 +162,12 @@ func (a *App) saveSourceKeys(sourceID int, keys []SourceKeyInput) error {
 		if err != nil {
 			return err
 		}
+		lim, _ := normalizeKeyInputLimits(k)
+		ext := sourceKeyExtAssignments(cols, protocol, val, k, lim)
+		updClause, updArgs := extUpdate(ext)
 		if k.ID > 0 && existing[k.ID] {
 			// Trae 重新扫码/换凭据后清掉该账号旧的单独设备号，回到登录设备号
-			if a.sourceProtocolOf(sourceID) == "trae" {
+			if protocol == "trae" {
 				if oldRow, oerr := a.DB.QueryRow("SELECT key_value FROM source_keys WHERE id = ? AND source_id = ?", k.ID, sourceID); oerr == nil && oldRow != nil {
 					oldPlain := a.KeyDecrypt(strOf(oldRow, "key_value"))
 					oldCred, newCred := TraeParseCredential(oldPlain), TraeParseCredential(val)
@@ -137,21 +179,24 @@ func (a *App) saveSourceKeys(sourceID int, keys []SourceKeyInput) error {
 					}
 				}
 			}
+			sql := "UPDATE source_keys SET note=?, key_value=?, enabled=?" + updClause
+			args := []any{note, enc, k.Enabled}
+			args = append(args, updArgs...)
 			if k.SharedSet {
-				a.DB.Exec("UPDATE source_keys SET note=?, key_value=?, enabled=?, shared=? WHERE id=? AND source_id=?",
-					note, enc, k.Enabled, clampShared(k.Shared), k.ID, sourceID)
-			} else {
-				// 没提交 shared 就保持原值：用户端弹窗没有这个控件，
-				// 无条件写 0 会把管理员标好的共享号静默清零。
-				a.DB.Exec("UPDATE source_keys SET note=?, key_value=?, enabled=? WHERE id=? AND source_id=?",
-					note, enc, k.Enabled, k.ID, sourceID)
+				sql += ", shared=?"
+				args = append(args, clampShared(k.Shared))
 			}
+			sql += " WHERE id=? AND source_id=?"
+			args = append(args, k.ID, sourceID)
+			a.DB.Exec(sql, args...)
 			keep[k.ID] = true
 			continue
 		}
-		_, lastID, err := a.DB.Exec(
-			"INSERT INTO source_keys (source_id, note, key_value, enabled, shared) VALUES (?,?,?,?,?)",
-			sourceID, note, enc, k.Enabled, clampShared(k.Shared))
+		insCols, insHolders, insArgs := extInsert(ext)
+		sql := "INSERT INTO source_keys (source_id, note, key_value, enabled, shared" + insCols + ") VALUES (?,?,?,?,?" + insHolders + ")"
+		args := []any{sourceID, note, enc, k.Enabled, clampShared(k.Shared)}
+		args = append(args, insArgs...)
+		_, lastID, err := a.DB.Exec(sql, args...)
 		if err != nil {
 			return err
 		}
@@ -163,8 +208,66 @@ func (a *App) saveSourceKeys(sourceID int, keys []SourceKeyInput) error {
 			a.DB.Exec("DELETE FROM source_keys WHERE id = ? AND source_id = ?", id, sourceID)
 		}
 	}
-	a.CacheClear("sources")
+	if a.l1 != nil {
+		a.CacheClear("sources")
+	}
 	return nil
+}
+
+// sourceKeyExt 密钥扩展列名与取值对
+type sourceKeyExt struct {
+	col string
+	val any
+}
+
+// sourceKeyExtAssignments 生成密钥扩展列与参数（列名/占位符一一对应，顺序固定）。
+//   - account_key 列存在时始终按明文重算（换 key 后标识跟着变）
+//   - weight 仅 WeightSet 时写（0 是合法权重，未提交不覆盖）
+//   - 限额/有效期仅显式提交时写（nil 指针保持库中原值）
+func sourceKeyExtAssignments(cols map[string]bool, protocol, val string, k SourceKeyInput, lim AccountLimits) []sourceKeyExt {
+	out := []sourceKeyExt{}
+	add := func(col string, v any) {
+		if cols[col] {
+			out = append(out, sourceKeyExt{col: col, val: v})
+		}
+	}
+	add("account_key", DeriveAccountKey(protocol, val))
+	if k.WeightSet {
+		add("weight", lim.Weight)
+	}
+	if lim.MaxConcurrency != nil {
+		add("max_concurrency", *lim.MaxConcurrency)
+	}
+	if lim.RPMLimit != nil {
+		add("rpm_limit", *lim.RPMLimit)
+	}
+	if lim.TPMLimit != nil {
+		add("tpm_limit", *lim.TPMLimit)
+	}
+	if lim.ExpiresAt != nil {
+		add("expires_at", *lim.ExpiresAt)
+	}
+	return out
+}
+
+// extAssignments 生成扩展列的 UPDATE 片段（", col=?"）与 INSERT 列/占位符片段。
+func extUpdate(ext []sourceKeyExt) (string, []any) {
+	clause, args := "", []any{}
+	for _, e := range ext {
+		clause += ", " + e.col + "=?"
+		args = append(args, e.val)
+	}
+	return clause, args
+}
+
+func extInsert(ext []sourceKeyExt) (string, string, []any) {
+	colClause, holderClause, args := "", "", []any{}
+	for _, e := range ext {
+		colClause += ", " + e.col
+		holderClause += ",?"
+		args = append(args, e.val)
+	}
+	return colClause, holderClause, args
 }
 
 // clampShared 共享号标记归一成 0/1（tinyint 不接受其它数字）

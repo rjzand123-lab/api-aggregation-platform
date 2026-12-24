@@ -4,7 +4,59 @@
 // 两个阶段的归属判定都有「NULL vs 0」的历史坑，改动前务必读注释。
 package app
 
-import "log"
+import (
+	"log"
+	"strings"
+)
+
+// sourceExtClauses 阶段 3 渠道扩展列（api_sources）的 UPDATE/INSERT 片段。
+// 只写显式 Set 且库里确实存在的列；未迁移库自动降级为旧列。
+// PreserveFeatureFlags（用户端）整体不写。
+func (a *App) sourceExtClauses(in SaveSourceInput, n saveSourceNormalized) (updCols string, updArgs []any, insCols, insHolders string, insArgs []any) {
+	if in.PreserveFeatureFlags {
+		return
+	}
+	cols := a.tableColumnSet("api_sources")
+	type ext struct {
+		col string
+		val any
+	}
+	items := []ext{}
+	add := func(col string, v any) {
+		if cols[col] {
+			items = append(items, ext{col: col, val: v})
+		}
+	}
+	if in.ProviderIDSet {
+		add("provider_id", in.ProviderID)
+	}
+	if in.WeightSet {
+		add("weight", in.Weight)
+	}
+	if in.ConnectTimeoutMsSet {
+		add("connect_timeout_ms", in.ConnectTimeoutMs)
+	}
+	if in.MaxConnsSet {
+		add("max_conns", in.MaxConns)
+	}
+	if in.StatusReasonSet {
+		add("status_reason", truncateUTF8(strings.TrimSpace(in.StatusReason), 120))
+	}
+	if in.DisabledAtSet {
+		add("disabled_at", n.disabledAt)
+	}
+	if in.ModelMapCapabilitySet {
+		add("model_map_capability", n.modelMapCap)
+	}
+	for _, e := range items {
+		updCols += ", " + e.col + "=?"
+		updArgs = append(updArgs, e.val)
+		insCols += ", " + e.col
+		insHolders += ",?"
+		insArgs = append(insArgs, e.val)
+	}
+	return
+}
 
 // saveSourceUpdate 更新已有源并校验归属；全局源 user_id 为 NULL。
 func (a *App) saveSourceUpdate(in SaveSourceInput, n saveSourceNormalized) SaveSourceResult {
@@ -48,7 +100,8 @@ func (a *App) saveSourceUpdate(in SaveSourceInput, n saveSourceNormalized) SaveS
 			BoolToIntVal(in.QuotaCooldownFollowReset == 1),
 		}
 	}
-	if err := a.execSourceUpdate(in, n, featureCols, featureArgs); err != nil {
+	extUpdCols, extUpdArgs, _, _, _ := a.sourceExtClauses(in, n)
+	if err := a.execSourceUpdate(in, n, featureCols, featureArgs, extUpdCols, extUpdArgs); err != nil {
 		return SaveSourceResult{Err: "保存失败"}
 	}
 	a.CacheClear("sources")
@@ -98,13 +151,15 @@ func (a *App) saveSourceInsert(in SaveSourceInput, n saveSourceNormalized) SaveS
 		string(n.modelsJSON), string(n.visionJSON), string(n.mapJSON), string(n.aliasesJSON),
 		string(n.headersJSON), n.rateLimit, n.alipayJSON,
 	}
+	_, _, extInsCols, extInsHolders, extInsArgs := a.sourceExtClauses(in, n)
 	insertArgs = append(insertArgs, insertExtra...)
+	insertArgs = append(insertArgs, extInsArgs...)
 	_, lastID, err := a.DB.Exec(
 		`INSERT INTO api_sources
 			(user_id, name, base_url, protocol, tier, balance_url, priority, status, use_proxy,
 			 models, vision_models, model_map, model_aliases, extra_headers, rate_limit_codes, alipay_json`+
-			insertCols+`)
-		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?`+insertHolders+`)`, insertArgs...)
+			insertCols+extInsCols+`)
+		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?`+insertHolders+extInsHolders+`)`, insertArgs...)
 	if err != nil {
 		return SaveSourceResult{Err: "保存失败"}
 	}
@@ -121,20 +176,21 @@ func (a *App) saveSourceInsert(in SaveSourceInput, n saveSourceNormalized) SaveS
 }
 
 // execSourceUpdate 执行 UPDATE（按归属分两支，避免 NULL = 0 让更新静默变成 0 行）
-func (a *App) execSourceUpdate(in SaveSourceInput, n saveSourceNormalized, featureCols string, featureArgs []any) error {
+func (a *App) execSourceUpdate(in SaveSourceInput, n saveSourceNormalized, featureCols string, featureArgs []any, extCols string, extArgs []any) error {
 	baseArgs := []any{
 		in.Name, in.BaseURL, n.proto, in.BalanceURL, in.Priority,
 		in.Status, in.UseProxy, string(n.modelsJSON), string(n.visionJSON),
 		string(n.mapJSON), string(n.aliasesJSON), string(n.headersJSON), n.rateLimit, n.alipayJSON,
 	}
 	baseArgs = append(baseArgs, featureArgs...)
+	baseArgs = append(baseArgs, extArgs...)
 
 	if in.UserID > 0 {
 		args := append(append([]any{}, baseArgs...), in.ID, in.UserID)
 		_, _, err := a.DB.Exec(
 			`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
 			        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, model_aliases=?,
-			        extra_headers=?, rate_limit_codes=?, alipay_json=?`+featureCols+`
+			        extra_headers=?, rate_limit_codes=?, alipay_json=?`+featureCols+extCols+`
 			 WHERE id = ? AND user_id = ?`, args...)
 		return err
 	}
@@ -142,7 +198,7 @@ func (a *App) execSourceUpdate(in SaveSourceInput, n saveSourceNormalized, featu
 	_, _, err := a.DB.Exec(
 		`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
 		        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, model_aliases=?,
-		        extra_headers=?, rate_limit_codes=?, alipay_json=?`+featureCols+`
+		        extra_headers=?, rate_limit_codes=?, alipay_json=?`+featureCols+extCols+`
 		 WHERE id = ? AND (user_id IS NULL OR user_id = 0)`, args...)
 	return err
 }

@@ -4,6 +4,7 @@ package app
 import (
 	"encoding/json"
 	"strings"
+	"time"
 )
 
 // sourceNameMaxLen 源名称长度上限（按字符）
@@ -25,6 +26,9 @@ type saveSourceNormalized struct {
 	alipayJSON  string
 	aliasesJSON []byte
 	aliases     map[string]string
+	// 阶段 3 扩展列归一值（nil = 写 NULL；仅 Set 的字段使用）
+	disabledAt  *string
+	modelMapCap *string
 }
 
 // normalizeSaveSource 校验并归一化保存源的入参
@@ -88,7 +92,76 @@ func normalizeSaveSource(in SaveSourceInput) (saveSourceNormalized, string) {
 	}
 	out.aliases = aliases
 	out.aliasesJSON = aliasesJSON
+	if msg := validateSourceExtInput(in, &out); msg != "" {
+		return out, msg
+	}
 	return out, ""
+}
+
+// validateSourceExtInput 校验阶段 3 渠道扩展列入参（未提交的字段不校验），
+// 并把需要转 NULL/规范格式的两个文本列写进 out。
+func validateSourceExtInput(in SaveSourceInput, out *saveSourceNormalized) string {
+	if in.PreserveFeatureFlags {
+		// 用户端表单没有这些控件，整体保持库中原值。
+		return ""
+	}
+	if in.ProviderIDSet && in.ProviderID < 0 {
+		return "供应商 ID 不合法"
+	}
+	if in.WeightSet && in.Weight < 0 {
+		return "渠道权重不能为负数"
+	}
+	if in.ConnectTimeoutMsSet && in.ConnectTimeoutMs < 0 {
+		return "连接超时不能为负数"
+	}
+	if in.MaxConnsSet && in.MaxConns < 0 {
+		return "最大连接数不能为负数"
+	}
+	if in.StatusReasonSet && len([]rune(strings.TrimSpace(in.StatusReason))) > 120 {
+		return "状态原因不能超过 120 个字符"
+	}
+	if in.DisabledAtSet {
+		p, msg := normalizeSourceDisabledAt(in.DisabledAt)
+		if msg != "" {
+			return msg
+		}
+		out.disabledAt = p
+	}
+	if in.ModelMapCapabilitySet {
+		p, msg := normalizeCapabilityJSON(in.ModelMapCapability)
+		if msg != "" {
+			return msg
+		}
+		out.modelMapCap = p
+	}
+	return ""
+}
+
+// normalizeSourceDisabledAt 禁用时间：空串→NULL；非空须为可解析时间并规范化为 datetime。
+func normalizeSourceDisabledAt(raw string) (*string, string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, ""
+	}
+	t, ok := parseExpiresAtTime(raw)
+	if !ok {
+		return nil, "禁用时间格式错误，应为 YYYY-MM-DD HH:MM:SS"
+	}
+	s := t.In(time.Local).Format("2006-01-02 15:04:05")
+	return &s, ""
+}
+
+// normalizeCapabilityJSON 模型映射能力列：空→NULL；非空必须是 JSON 对象。
+func normalizeCapabilityJSON(raw string) (*string, string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, ""
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+		return nil, "模型映射能力必须是 JSON 对象"
+	}
+	return &raw, ""
 }
 
 // normalizeSourceURLsAndRateLimit SSRF 防护与限流状态码归一

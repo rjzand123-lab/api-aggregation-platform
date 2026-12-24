@@ -1,6 +1,6 @@
 # 分阶段进度看板
 
-> 对应阶段 1 任务 14（进度交接）。最近更新：2026-12-25（阶段 1 完成；阶段 2A 协议中心基础已落地，2B 进行中）。
+> 对应阶段 1 任务 14（进度交接）。最近更新：2026-12-25（阶段 1、2 已完成；阶段 3 实现完成，测试库验收演练与前端页面待补，未验收）。
 > 状态口径：✅ 已完成（验收通过）｜🚧 进行中｜⏳ 待开始。阶段验收通过后才能将下一阶段标记为进行中；每次阶段验收后同步更新本看板与对应 pN 文档的验收记录。
 > 总路线与依赖见 [总体实施计划](aiapigo-implementation-plan.md) 第九章；阶段 0 现状见 [p0 审计报告](phases/p0-audit-report.md)，计划覆盖核验见 [p0 覆盖核验](phases/p0-coverage-check.md)。
 
@@ -10,8 +10,8 @@
 |---|---|---|---|---|---|
 | 0 | 现状全面审计与基线建立 | ✅ 已完成 | [p0-audit-report.md](phases/p0-audit-report.md)、[p0-coverage-check.md](phases/p0-coverage-check.md) | 无 | 现状架构/功能/数据/链路/风险清单、分阶段拆分；p1~p12 文档覆盖核验（3.13 配置中心与第八章八类文档的缺口已在 p1 中补为任务 13/14） |
 | 1 | 架构基础与工程治理 | ✅ 已完成 | [p1-architecture-foundation.md](phases/p1-architecture-foundation.md) | 0 | 模块边界与检查、统一配置/日志/Request ID/错误结构、迁移版本表与回滚验证、基础测试与 CI、文档体系、ADR、备份恢复、配置中心版本化、版本兼容基线（15 项任务） |
-| 2 | 统一请求引擎与协议中心 | 🚧 进行中 | [p2-request-engine.md](phases/p2-request-engine.md) | 1 | 2A 协议中心基础已完成（协议能力矩阵单一来源、内部结构、入站适配器、上游分派注册化、413 错误形状、ADR 0002）；2B 统一流水线/私有流/取消与分层超时进行中 |
-| 3 | 供应商/渠道/账号三层与统一模型中心 | ⏳ 待开始 | [p3-model-provider.md](phases/p3-model-provider.md) | 1 | provider 层、账号持久化身份、统一模型注册与映射表 |
+| 2 | 统一请求引擎与协议中心 | ✅ 已完成 | [p2-request-engine.md](phases/p2-request-engine.md) | 1 | 提交 f3d9c520：2A 协议中心基础（协议注册表单一来源、内部结构、入站适配器、上游分派注册化、413 错误形状、ADR 0002）+ 2B 统一流水线骨架、私有流统一 guard、Anthropic 响应侧、分层超时 |
+| 3 | 供应商/渠道/账号三层与统一模型中心 | 🚧 进行中 | [p3-model-provider.md](phases/p3-model-provider.md) | 1 | 实现完成：迁移 7 表 + 补列 + 回填、模型中心 façade/绑定/能力快照、账号字段与持久化、身份解析收口、选源三态、`/v1/models` 公共模型 + `upstreams`、后台接口与用户端只读视图；验收演练（测试库回滚 `verify-p3.sh --apply`）与前端页面/控件待补（详见第 4 节） |
 | 4 | 智能调度与会话 | ⏳ 待开始 | [p4-scheduler-session.md](phases/p4-scheduler-session.md) | 3 | 负载均衡、权重、熔断器、主动健康检查、会话粘性与多实例协调 |
 | 5 | 上下文与思考参数中心化 | ⏳ 待开始 | [p5-context.md](phases/p5-context.md) | 2 | 统一 Token 估算、裁剪授权与可见化、思考参数/能力探测收口 |
 | 6 | 计费/账本/TokenPlan 中心 | ⏳ 待开始 | [p6-billing-tokenplan.md](phases/p6-billing-tokenplan.md) | 1 | 预扣/结算/冲正/幂等/对账、价格版本、整数金额、套餐与权益 |
@@ -40,33 +40,68 @@
   - 配置中心版本化（p1 任务 13）：`config_versions` 表与 `ConfigVersionRecord`/`ConfigVersionLatest` 已有；
   - 版本号与兼容性基线（p1 任务 15）：`internal/config/version.go` 已定义 `APIVersion`/`CompatPolicy`，构建身份见 `internal/app/buildinfo.go` 与 `/api/admin?route=version`，策略见 `docs/architecture/version-compat.md`。
 
-## 3. 阶段 2 进度说明（进行中）
+## 3. 阶段 2 进度说明（已完成）
 
-阶段 2 分两段推进：**2A 协议中心基础**（已完成，不切主链路）与 **2B 统一流水线**（进行中）。任务编号对应 [p2 文档](phases/p2-request-engine.md) 第 3 节任务清单。
+阶段 2 分两段推进：**2A 协议中心基础** 与 **2B 统一流水线与可靠性**；已完成，提交 `f3d9c520`（`feat(pipeline): 阶段2B 统一请求流水线、私有流统一 guard 与 Anthropic 响应侧、分层超时`）。任务编号对应 [p2 文档](phases/p2-request-engine.md) 第 3 节任务清单。
 
-- **2A 已完成（证据入口）**：
+- **2A 已交付（证据入口）**：
   - T2.1 内部结构：`internal/proto/` 的 `request.go`、`response.go`、`stream.go`、`error.go`、`validate.go`，单测 `request_test.go`、`error_test.go`、`registry_test.go`；验收 `go test ./internal/proto/...`。
   - T2.2 协议能力矩阵单一来源：`internal/proto/registry.go`（内置 11 个上游/渠道协议 + 3 个入站客户端协议；`RelayProtocols`/`RelayAccountProtocols`/`ResponseSideUnsupported` 由注册表派生）；`internal/app/tiers.go`、`relaycron.go`、`response_proto.go` 改为调用派生函数；锁定测试 `internal/app/protocol_single_source_test.go`。
-  - T2.3 入站适配器：`internal/proto/adapters/` 的 `openai_chat.go`、`openai_responses.go`、`anthropic.go`、`sse.go`、`helpers.go` 及单测；尚未接入 `httpsrv` 主链路（2B）。
+  - T2.3 入站适配器：`internal/proto/adapters/` 的 `openai_chat.go`、`openai_responses.go`、`anthropic.go`、`sse.go`、`helpers.go` 及单测（独立包内可测，尚未接入 `httpsrv` 主链路）。
   - T2.4 上游分派注册化：`internal/app/upstream_protocol_registry.go`（`upstreamBuildHandlers` 11 项注册，重复注册 panic），`upstream.go` 的 `BuildRequest` 只查表；一致性断言 `TestDispatchTablesMatchProtoRegistry`。
-  - T2.6 统一错误结构与按入站协议错误形状（部分）：`internal/proto/error.go`（`Error.ForClient` 按 OpenAI/Anthropic/平台三形状且脱敏）；`internal/httpsrv/protocol_error.go` 的 `writeProtocolError` 与 `errcodes.go` 已登记的 `request_too_large`；仅 `bodyLimit` 的 413 已切换，测试 `internal/httpsrv/protocol_error_test.go`；其余错误路径 2B 统一。
-  - 文档：`docs/adr/0002-phase2-protocol-center.md`、`docs/architecture/modules.md`（proto 边界与脚本覆盖缺口）、`docs/architecture/README.md`、`docs/api/README.md`。
-- **2B 进行中（未完成，未验收）**：
-  - T2.5 统一流式管道与私有流（`qoder`/`gemini-cli`/`doubao`）接入统一 guard 与协议转换；
-  - T2.7 取消透传与分层超时；
-  - T2.8 23 步请求流水线与 `request_id` 贯穿落库/响应头；`httpsrv` 接入 `internal/proto` 与 `adapters`（当前 `httpsrv` 尚未 import `proto`）；
-  - T2.9 兼容性测试矩阵与回归基线；
-  - 配套：`scripts/check-modules.sh` 尚未把 `proto`/`adapters` 反向依赖加入 `FORBIDDEN`（见 [modules.md](../architecture/modules.md) 第 3 节）。
-- **验收口径**：阶段 2 未验收；逐项以 [p2 文档](phases/p2-request-engine.md) 第 6 节测试与验收清单为准。
+  - T2.6 统一错误结构与按入站协议错误形状（部分）：`internal/proto/error.go`（`Error.ForClient` 按 OpenAI/Anthropic/平台三形状且脱敏）；`internal/httpsrv/protocol_error.go` 的 `writeProtocolError` 与 `errcodes.go` 已登记的 `request_too_large`，413 已切换，测试 `internal/httpsrv/protocol_error_test.go`。
+- **2B 已交付（提交 f3d9c520）**：
+  - 数据面统一请求流水线骨架 `internal/httpsrv/pipeline.go`（chat 与 `/v1/messages` 共用骨架，协议差异经 `v1Inbound` 回调注入），配套测试 `pipeline_error_shape_test.go`、`pipeline_parity_test.go`；
+  - 私有流统一 guard：`internal/app/private_stream_guard.go`（含 `private_stream_guard_test.go`），`qoder`/`gemini-cli`/`doubao` 私有流接入统一 guard；
+  - Anthropic 上游响应侧与流式：`internal/app/anthropic_upstream.go`、`anthropic_upstream_emit.go`、`anthropic_upstream_pipe.go`、`anthropic_upstream_stream.go`；
+  - 取消透传与分层超时：`internal/app/timeout.go`、`timeout_stream.go`、`timeout_transport.go` 与 `timeout_test.go`、`timeout_stream_wire_test.go`、`timeout_wire_test.go`；
+  - 配套：`internal/app/response.go`/`response_normalize.go`、`internal/httpsrv/chat.go` 等接入流水线。
+- **遗留说明（不阻断阶段 2 完成口径，后续处理）**：`internal/httpsrv` 目前仍未 import `internal/proto`（统一流水线用 `v1Inbound` 回调复用骨架，入站适配器 `proto/adapters` 尚未接入主链路）；`scripts/check-modules.sh` 尚未把 `proto`/`adapters` 反向依赖加入 `FORBIDDEN`（见 [modules.md](../architecture/modules.md) 第 3 节）。
+- **验收证据**：提交 `f3d9c520`；文档见 [ADR 0002](../adr/0002-phase2-protocol-center.md)、[modules.md](../architecture/modules.md)、[api/README.md](../api/README.md)。
 
-## 4. 阶段 0 关键结论（交接摘要）
+## 4. 阶段 3 进度说明（实现完成，验收演练与页面待补，未验收）
+
+状态口径：以下按 2026-12-25 当前磁盘实现与阶段 3 验证结果核对；**阶段 3 未正式验收**：测试库回滚演练（`scripts/verify-p3.sh --apply`）未执行、前端页面/控件未改造。任务编号对应 [p3 文档](phases/p3-model-provider.md) 第 3 节，设计口径见 [模型中心文档](../architecture/model-center.md) 与 [ADR 0003](../adr/0003-phase3-model-center.md)。
+
+| 任务 | 状态 | 证据 / 说明 |
+|---|---|---|
+| T3.1 `providers` 表 + 迁移 + 后台 CRUD；存量回填默认供应商 | ✅ 已完成 | `migrate_p3_tables.go` 建表、`migrate_p3_backfill.go` 建 `default` 供应商并回填 `provider_id`；`providers_store.go` + `internal/httpsrv/admin-providers.go`（`providers_list`/`provider_save`/`provider_delete`，有渠道拒绝物理删）；单测 `TestValidateProviderInput`、`TestProviderDeleteGate` |
+| T3.2 `api_sources` 补列 | ✅ 已完成 | `migrate_p3_cols.go` 7 列 + `idx_provider`、`schema_gen.go` 同步；`sources.go` 行带出新列；选源经 `selector_bindings.go` 三态（默认 `both`）保持兼容 |
+| T3.3 `source_keys` 补列 + `account_key` 持久化/回填 | ✅ 已完成 | 9 列 + 2 索引；`account_key.go`（`DeriveAccountKey` 复用 `RelayAccountKey`、`AccountKeyForRow` 读列优先、`BackfillAccountKeys` 仅空串幂等回填）；写密钥时落 `account_key`，`relaycron.go` 优先读列；单测 `account_key_test.go`（3 项） |
+| T3.4 账号并发/RPM/TPM 字段与读取接口 | ✅ 已完成 | `account_limits.go`（`AccountLimits`、`AccountLimitsFromRow`、`NormalizeAccountLimits`、`validateSourceKeyLimits`）；`sourceinput.go`/`admin-sources-list.go`/`admin-source-keys.go` 读取与校验；单测 `account_limits_test.go`（10 项，覆盖 NULL/0/正数）；计数器与限流判定属阶段 4 |
+| T3.5 模型注册中心 5 表 | ✅ 已完成 | `model_definitions`/`model_versions`/`upstream_models`/`model_capability_snapshots`/`model_price_versions` 建表；`modelcenter_admin.go`/`modelcenter_admin_store.go` 提供定义/版本/上游模型/价格版本 CRUD 与快照只读查询；后台 route 已注册 |
+| T3.6 绑定表 + 展开回填 | ✅ 已完成 | `model_alias_bindings` 建表、展开回填（`migrate_p3_backfill.go`）、校验/冲突/CRUD（`model_alias_bindings.go`）；读路径按三态使用绑定（`selector_bindings.go`、`model_identity_app.go`、`models_list_refs.go`）；后台 `model_bindings_list/save/delete`、`accounts_bindings_list`；测试 `modelcenter_test.go`、`selector_bindings_test.go`、`models_list_bindings_test.go` |
+| T3.7 `model_map_capability` 补列 + 后台控件 + 保存校验 | ✅ 已完成 | 补列已同步；`model_identity_resolve.go` 的 `capabilityModelOverride` 命中/大小写不敏感；`sourceinput.go`/`admin-sources-save.go` 接收并校验 JSON 对象（`normalizeCapabilityJSON`）；`model_identity_resolve_test.go` |
+| T3.8 身份解析收口（14 处直调点迁入 `ResolveModelIdentity`） | ✅ 已完成 | `ResolveModelIdentityFor`（App 入口，三态查绑定 + 回退旧列 + 版本读取）与 `ResolveModelIdentity`（纯函数 legacy 口径）；`UpstreamModelFor`/`CapabilityModelNameFor` 替换调用点；`SourceMapModel`/`SourceRequestModelName` 直调点为 0（`grep` 仅剩 `sources.go:291` 定义与内部辅助，`SourceRequestModelName` 已改内部 `legacyAliasModelName`）；`model_identity_resolve_test.go` |
+| T3.9 `/v1/models` 公共模型 + `upstreams` | ✅ 已完成 | `models.go`/`models_list_refs.go`/`models_list_row.go`/`models_upstreams.go`：按公共模型分组输出 `upstreams` 明细（供应商/渠道/上游模型/能力），顶层 `capabilities` 仅在全部 upstream 能力一致时输出；`models_list_bindings_test.go` 覆盖同名不同能力 |
+| T3.10 能力查询走能力快照 + `CapabilityModelID` | ✅ 已完成 | `modelcap_for.go` 经 `ResolveModelIdentityFor` → `EffectiveCapability`（快照 > `scope=upstream` 定义 > `model_meta` 回退）；`SnapshotForIdentity` 在 `attempt_build.go`/`pipeline.go` 写快照 id，`logging.go` 落 `request_logs.capability_snapshot_id` 与 `upstream_model_version`（列就绪探测，缺列降级）；`modelcenter_capability_test.go` |
+| T3.11 协议清单收口 | ✅ 已完成 | 阶段 2A 已由 `internal/proto` 注册表派生（`tiers.go`/`relaycron.go`/`response_proto.go`），`credential_check.go` 键集合由 `protocol_single_source_test.go` 锁定；本阶段 `proto_lists_test.go` 复核推导一致 |
+| T3.12 `abilities` 由绑定重建；`abilities.weight` 清理 | ✅ 已完成 | `abilities_rebuild_from_bindings.go`；`abilities.go`/`abilities_selfheal.go` 在非 `legacy` 模式下按绑定重建（`weight` 写 0）；后台 `abilities_rebuild` 显式重建 route；`abilities.weight` 死列 DDL 删除按只增不改留待单独变更 |
+| T3.13 后台管理接口与页面 | 🚧 进行中（接口完成、页面待补） | 17 个管理端新 route + 1 个用户端只读 route 已注册；既有 `sources`/`source_save`/`source_key_list`/`source_key_test` 扩展新列与脱敏；`admin-modelcenter_test.go`（11 项：路由注册/需登录/越权/校验/脱敏）；**前端页面/控件尚未改造（静态页面仍用旧字段）** |
+| T3.14 回滚脚本与双读校验工具 | 🚧 进行中 | `scripts/rollback-p3.sql`、`scripts/verify-p3.sh` 已落盘并通过 dry-run；**尚未在真实测试库执行 `--apply` 演练**（迁移→回滚→再迁移） |
+
+阶段 3 共用基础与验证结果：
+
+- 迁移：`currentSchemaVersion = 2026122501`；`schemaMigrationP3Tables`（7 表）、`schemaMigrationsP3Core`（18 列）、`schemaIndexesP3`（3 索引）通过 `init` 追加；`RunMigrations` 在结构迁移后调用 `MigrateP3Backfill()`（标记 `settings.p3_backfill_v1`）；`schema_gen.go` 基础表 20→27 张。
+- 配置：`model_bindings_source`（`new|legacy|both`，默认 `both`）、`model_center_snapshot_write`（默认 `1`）登记在 `internal/config/registry.go`。
+- 验证（反馈结果）：全量 `go test ./... -count=1` 通过、`go vet ./...` 通过、`check-code-gate` 通过、`check-graph-usage` 97 符号通过；带库单测在缺新表/连不上测试库的环境自动 `t.Skip`。
+- 已知遗留：
+  1. `scripts/verify-p3.sh` 未执行 `--apply`，迁移与回滚尚未在真实测试库演练（T3.14）。
+  2. T3.13 前端页面/控件未改造，管理端接口已可用但静态页面仍用旧字段。
+  3. `-race` 下 `internal/app` 有既有、与本阶段无关的失败（`TestSkeletonPerf`、`TestDeliverCustomQuotaWithoutProduct`）；非 race 全量通过。
+  4. 源保存无法把已设置的账号限额清空回 `NULL`（`sourceKeyExtAssignments` 只在非 nil 时写列）——已知限制。
+  5. 别名保存源时不同步写 `model_alias_bindings`（旧列仍写；绑定表通过回填/后台绑定接口维护），默认 `both` 下旧别名仍生效；旧列/旧表清理由单独变更处理。
+  6. `abilities.weight` DDL 删除、`model_meta.providers_json`（提交 `562748aa` 的既有列，不属阶段 3）等不在本阶段范围。
+- 测试文件：`internal/app/account_key_test.go`、`account_limits_test.go`、`migrate_p3_test.go`、`model_identity_resolve_test.go`、`modelcenter_capability_test.go`、`modelcenter_test.go`、`models_list_bindings_test.go`、`proto_lists_test.go`、`selector_bindings_test.go`、`internal/httpsrv/admin-modelcenter_test.go`（已加入 `.gitignore` 白名单）。
+
+## 5. 阶段 0 关键结论（交接摘要）
 
 - 单进程 Go 模块化单体、零外部依赖；`internal/app` 与 `internal/httpsrv` 体量大、职责边界弱，协议/模型/计费存在主备两套路径。
-- MySQL 约 50 张表（当前代码 DDL 共 52 张）；迁移幂等但缺版本回滚验证；`request_logs` 原无 `request_id`；`balance_logs` 有保留期清理、长期账本为 `balance_audit_logs`。
+- MySQL 约 50 张表（当前代码 DDL 共 59 张，含阶段 3 新增 7 张）；迁移幂等但缺版本回滚验证；`request_logs` 原无 `request_id`；`balance_logs` 有保留期清理、长期账本为 `balance_audit_logs`。
 - 高优先级风险：计费无预扣/幂等、内存队列扣费；多实例协调缺失；部分协议正确性缺口；上下文裁剪未授权；无 RBAC/IP 白名单/泄露检测；告警缺失。
 - 详细证据与风险清单见 [p0 审计报告](phases/p0-audit-report.md)。
 
-## 5. 维护约定
+## 6. 维护约定
 
 - 每阶段开工/验收时更新本表状态与对应 pN 文档；阶段内任务状态若需要跟踪，在对应 pN 文档中逐项记录证据与结论，不在此处堆叠明细。
 - 状态变更必须附带验收证据（测试/检查命令与结果、提交或文档位置）；没有证据不标记 ✅。

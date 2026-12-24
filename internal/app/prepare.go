@@ -248,7 +248,7 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 	out := copyMap(body)
 
 	// 1) 按源映射模型名
-	out["model"] = SourceMapModel(src, model)
+	out["model"] = a.UpstreamModelFor(src, model)
 
 	// 2) 通用字段适配（思考 / 输出上限 / 停止词 …）
 	// 必须基于**客户端原始请求体**识别再改写 out：放在归一之后语义就识别不准了。

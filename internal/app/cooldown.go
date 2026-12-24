@@ -263,7 +263,7 @@ func (a *App) KeyCooldownActive(keyID int) bool {
 		return false
 	}
 	// Redis 未接（单测 / 安装向导 / 缓存故障）：按「未冷却」处理。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if a.Redis == nil {
 		return false
 	}
@@ -360,7 +360,7 @@ func (a *App) CooldownWaitScan(model string, keyType *int, userID *int, tierMask
 		if !a.SourceRouteAllowed(keyType, src, userID, tierMask) {
 			continue
 		}
-		if model != "" && !SourceSupports(src, model) {
+		if model != "" && !a.sourceSupportsModel(src, model) {
 			continue
 		}
 		if requireVision && !SourceHasVision(src) {
@@ -413,7 +413,7 @@ func (a *App) KeyCooldownWaitScan(model string, keyType *int, userID *int, tierM
 		if !a.SourceRouteAllowed(keyType, src, userID, tierMask) {
 			continue
 		}
-		if model != "" && !SourceSupports(src, model) {
+		if model != "" && !a.sourceSupportsModel(src, model) {
 			continue
 		}
 		if a.SourceCooldownActive(intOf(src, "id")) {

@@ -97,7 +97,7 @@ func (a *App) ResolveThinkCapability(src map[string]any, model string) ThinkCapa
 	// 2026-11-30 修（P1-1）：model 可能是对外别名，而探测缓存与
 	// model_meta.effort_json 都按**源内真名**录入。先归一，
 	// 否则别名请求永远查不到档位声明，退回「能力未知」并原样透传。
-	model = SourceRequestModelName(src, model)
+	model = a.CapabilityModelNameFor(src, model)
 	if cap := a.CachedThinkCapability(intOf(src, "id"), model); cap.Known() {
 		return cap
 	}

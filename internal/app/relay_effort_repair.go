@@ -112,13 +112,8 @@ func (a *App) retryWithConvertedEffort(ctx context.Context, src, sk map[string]a
 	return at
 }
 
-// rememberEffortRejection 把「上游拒了这个档位、改发那个值才通」写进能力记忆
-//
-// 两件事一起记：
-//   - 关闭被拒 → CanDisable=false（下次要关闭时直接落最低档，不再撞 400）
-//   - 错误体给了支持集合 → 用集合覆盖档位声明（下次就近归一就按它算）
-//
-// 只记实测事实：这个函数只在「换算后重试成功」时被调用。
+// rememberEffortRejection 把实测的档位拒绝/支持集合写入能力记忆，
+// 只在「换算后重试成功」时调用：关闭被拒记 CanDisable=false，错误体给集合则覆盖档位声明。
 func (a *App) rememberEffortRejection(src map[string]any, model string,
 	intent ThinkingIntent, sent Effort, errBody string) {
 
@@ -126,7 +121,7 @@ func (a *App) rememberEffortRejection(src map[string]any, model string,
 	if sid <= 0 || model == "" {
 		return
 	}
-	model = SourceRequestModelName(src, model)
+	model = a.CapabilityModelNameFor(src, model)
 	cap := a.CachedThinkCapability(sid, model)
 	if set := effortSetFromError(errBody); len(set) > 0 {
 		cap.Efforts = set

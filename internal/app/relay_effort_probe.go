@@ -1,16 +1,5 @@
-// 反代渠道的思考档位实测接入。
-//
-// 反代渠道（workbuddy/trae…）有各自的私有协议，不套用 OpenAI 基线探测
-// （见 field_adapt.go 的 relayProtoPassthrough），但它们同样存在「客户端要 low、
-// 上游只认 high」的问题——WorkBuddy 就是线上实例，占全站 87% 流量。
-//
-// 因此这里不复用通用探测，而是按协议分派到各自的专用实现：
-//   - workbuddy：WorkBuddyProbeEffort（哨兵拒绝法 + 逐档扫描，已有实现）
-//   - 其余：明确返回「暂未接入」，绝不猜——猜错会让请求被上游 400
-//
-// 结果经 probeRawCanonical 归一后写 ThinkCapability（Redis 24h）
-// 与 model_meta.effort_json（长期持久），两处都由 SaveThinkCapability 落。
-// 请求路径上的取值归一由 relay_effort_normalize.go 负责。
+// 反代渠道思考档位实测接入：按协议分派（workbuddy 专用探测，其余明确返回暂未接入，
+// 绝不猜以免上游 400）；结果写 ThinkCapability（Redis 24h）与 model_meta.effort_json。
 package app
 
 import (
@@ -42,7 +31,7 @@ func (a *App) workbuddyEffortsFor(src map[string]any, model string) ([]Effort, s
 	if cred == nil || strings.TrimSpace(cred.AccessToken) == "" {
 		return nil, "密钥格式无法解析"
 	}
-	res := a.WorkBuddyProbeEffort(cred, SourceMapModel(src, model))
+	res := a.WorkBuddyProbeEffort(cred, a.UpstreamModelFor(src, model))
 	validation := strOf(res, "validation")
 	if validation != "validating" {
 		return nil, "档位结论不可用（" + validation + "）：" + strOf(res, "reason")

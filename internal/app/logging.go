@@ -68,6 +68,11 @@ type LogParams struct {
 
 	// RequestID 本次请求的统一 Request ID（observability 中间件生成，落 request_logs.request_id）
 	RequestID string
+
+	// CapabilitySnapshotID 本次请求引用的能力快照 id（0=未写/未命中）
+	CapabilitySnapshotID int64
+	// UpstreamModelVersion 本次实际使用的上游模型版本（可空）
+	UpstreamModelVersion string
 }
 
 // 错误来源常量（写入 request_logs.error_source）
@@ -128,16 +133,20 @@ func (a *App) LogRequest(p LogParams) int64 {
 
 	// 写库：有占位行就 UPDATE 补齐，没有则照旧 INSERT（见 logging_pending.go）。
 	// 详细决策记录已移入知识库与提交说明。
-	// request_id 列可能尚未由迁移建立（发版窗口）：有值且列存在才带该列。
-	ridCol := p.RequestID != "" && a.requestIDColumnReady()
+	// 迁移新增列可能尚未建立（发版窗口）：有值且列存在才带该列，缺列不报错。
+	opt := logOptCols{
+		requestID:          p.RequestID != "" && a.requestIDColumnReady(),
+		capabilitySnapshot: p.CapabilitySnapshotID > 0 && a.requestLogColumnReady("capability_snapshot_id"),
+		upstreamVersion:    p.UpstreamModelVersion != "" && a.requestLogColumnReady("upstream_model_version"),
+	}
 	vals := logRowVals(p, reqAt, ttft, a.locOrUTC(), clientID, sourceID, sourceKeyID, keyNote,
-		dbBody, dbErrBody, payloadPath, ridCol)
+		dbBody, dbErrBody, payloadPath, opt)
 	insertID := p.PendingID
 	var err error
 	if insertID > 0 {
-		insertID, err = a.updateLogRow(insertID, vals, ridCol)
+		insertID, err = a.updateLogRow(insertID, vals, opt)
 	} else {
-		insertID, err = a.insertLogRow(vals, ridCol)
+		insertID, err = a.insertLogRow(vals, opt)
 	}
 	if err != nil {
 		// 日志失败不能影响响应，但绝不能静默：这条曾被吞掉，导致

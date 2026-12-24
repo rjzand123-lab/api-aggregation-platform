@@ -218,6 +218,8 @@ func (a *App) SourceKeysEnabled(sourceID int) []map[string]any {
 	if err != nil {
 		return nil
 	}
+	// 阶段 3 §6.6：保证返回行带 account_key（列缺失/为空时按明文派生补齐）。
+	a.fillAccountKeys(sourceID, keys)
 	a.recoverCooledKeys(keys, "")
 	if b, err := json.Marshal(keys); err == nil {
 		a.Redis.SetEX(redisKey, 30, string(b))
