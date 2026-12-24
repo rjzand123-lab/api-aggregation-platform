@@ -45,12 +45,7 @@ const LogPayloadRounds = (() => {
     return Array.isArray(m) ? m : [];
   }
 
-  /**
-   * 框架自动注入的上下文：形如 <system-reminder>...</system-reminder>
-   *
-   * 它被上游客户端塞进 role=user 的消息里，但用户从没打过这些字。
-   * 判据只看开头标签，不做全文正则扫描（长载荷上逐条跑正则没必要）。
-   */
+  /** 框架自动注入上下文（<system-reminder>）：只看开头标签，避免长载荷正则扫描 */
   function isInjected(text) {
     const t = String(text || '').trimStart();
     return t.startsWith('<system-reminder') || t.startsWith('<system_reminder');
@@ -110,12 +105,7 @@ const LogPayloadRounds = (() => {
     };
   }
 
-  /**
-   * 把扁平的 user/assistant 序列配成轮次
-   *
-   * 规则：user 开新一轮，紧随其后的 assistant 归入同一轮；
-   * 没有 user 开头的 assistant 单独成轮，不丢。
-   */
+  /** 扁平 user/assistant 配成轮次：user 开新一轮，assistant 归同一轮，不丢消息 */
   function pairRounds(list) {
     const out = [];
     let cur = null;
@@ -141,6 +131,8 @@ const LogPayloadRounds = (() => {
       if (skip[k]) return;
       const v = body[k];
       if (v === null || v === undefined) { out.push({ key: k, value: '' }); return; }
+      // 超长字符串（如 Trae 的 query）走懒渲染，避免整段塞进标题行
+      if (typeof v === 'string' && v.length > 400) { out.push({ key: k, value: v, complex: true }); return; }
       if (typeof v === 'object') {
         try { out.push({ key: k, value: JSON.stringify(v, null, 2), complex: true }); }
         catch { out.push({ key: k, value: '[无法序列化]', complex: true }); }
@@ -151,13 +143,86 @@ const LogPayloadRounds = (() => {
     return out;
   }
 
+  /* ---- Trae agent-v3 适配：请求体没有 messages，对话被拉平进 query ---- */
+
+  /** 行首标记 → 块类型（对应 internal/app/trae_agentv3_body.go 的拉平格式） */
+  function traeBlockKind(line) {
+    if (/^User:/.test(line)) return 'user';
+    if (/^Assistant:/.test(line)) return 'assistant';
+    if (/^Assistant \[tool_call /.test(line) || /^\[Assistant called tool /.test(line)) return 'toolcall';
+    if (/^Tool result \(/.test(line) || /^Tool\(/.test(line)) return 'tool';
+    return '';
+  }
+
+  /** 拉平 transcript → messages 数组（切分靠行首标记，正文里同形字面量会被误切，已知近似） */
+  function traeTranscriptMessages(prompt) {
+    let text = String(prompt || '');
+    text = text.replace(/^## Conversation Transcript\n\n?/, '');
+    text = text.replace(/\n\nContinue directly from the latest tool outputs above\.[\s\S]*$/, '');
+    const blocks = [];
+    let cur = null;
+    text.split('\n').forEach(line => {
+      const kind = traeBlockKind(line);
+      if (kind) { if (cur) blocks.push(cur); cur = { kind, lines: [line] }; return; }
+      if (cur) { cur.lines.push(line); return; }
+      cur = { kind: 'user', lines: [line] };
+    });
+    if (cur) blocks.push(cur);
+
+    const msgs = [];
+    blocks.forEach(b => {
+      const head = b.lines[0];
+      const body = b.lines.slice(1).join('\n').trim();
+      const join = (a, c) => [a, c].filter(Boolean).join('\n');
+      if (b.kind === 'user') { msgs.push({ role: 'user', content: join(head.replace(/^User:\s?/, ''), body) }); return; }
+      if (b.kind === 'assistant') { msgs.push({ role: 'assistant', content: join(head.replace(/^Assistant:\s?/, ''), body) }); return; }
+      if (b.kind === 'tool') {
+        const nm = head.match(/name=([^),]+)/);
+        msgs.push({ role: 'tool', name: nm ? nm[1].trim() : '', content: body || head });
+        return;
+      }
+      const m = head.match(/^Assistant \[tool_call ([^(]+)\([^)]*\)\]:\s?(.*)$/)
+        || head.match(/^\[Assistant called tool ([^\s(]+) .*with arguments:\s?(.*)$/);
+      if (m) msgs.push({ role: 'tool', name: m[1].trim(), content: join(m[2], body) });
+      else msgs.push({ role: 'tool', name: '', content: join(head, body) });
+    });
+    return msgs;
+  }
+
+  /** Trae agent-v3 请求体 → 带合成 messages 的 body（不是该形态返回 null） */
+  function traeA3Body(body) {
+    if (!body || body.agent_version !== 'v3') return null;
+    if (Array.isArray(body.messages) && body.messages.length > 0) return null;
+    let prompt = '';
+    try {
+      const q = JSON.parse(body.query);
+      prompt = (q && q[0] && q[0].data && q[0].data.content) || '';
+    } catch { /* 非 JSON 的 query 不认作 Trae 形态 */ }
+    if (!prompt) return null;
+    const msgs = traeTranscriptMessages(prompt);
+    if (!msgs.length) return null;
+
+    let system = '';
+    if (Array.isArray(body.raw_rules)) {
+      body.raw_rules.forEach(r => { if (r && typeof r.content === 'string' && r.content) system = system ? system + '\n\n' + r.content : r.content; });
+    }
+    if (!system) {
+      try {
+        const v = JSON.parse(body.render_context && body.render_context.variables);
+        system = (v && v.custom_agent_prompt) || '';
+      } catch { /* 无变量模板时忽略 */ }
+    }
+    if (system) msgs.unshift({ role: 'system', content: system });
+    return Object.assign({}, body, { messages: msgs });
+  }
+
   /** 解析整段请求体文本；解析失败返回 null，调用方回落到「原始 JSON」 */
   function parseText(raw) {
     if (!raw || typeof raw !== 'string') return null;
     let body;
     try { body = JSON.parse(raw); } catch { return null; }
     if (!body || typeof body !== 'object') return null;
-    return parse(body);
+    return parse(traeA3Body(body) || body);
   }
 
   return { parse, parseText, contentText, messagesOf, isInjected };
