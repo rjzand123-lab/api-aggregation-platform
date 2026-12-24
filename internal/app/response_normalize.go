@@ -2,7 +2,7 @@
 //
 // 为什么放在 app 包（2026-11-26 从 internal/httpsrv/chat_write.go 下沉）：
 // 线上输出路径（chatWriteOnce）与「单行可用性测试」（source_test_pipeline.go）
-// 必须用**同一份**归一逻辑。此前测试自己解析 JSON，遇到 Trae/Qoder 这类
+// 必须用**同一份**归一逻辑。此前测试自己解析 JSON，遇到 Trae 这类
 // 「即使 stream=false 也回 SSE」的上游一律判「响应不是 JSON」，
 // 表现为「线上能用、测试说不可用」——归一逻辑复制一份就必然再次分叉。
 //
@@ -30,7 +30,7 @@ import (
 // NormalizeNonStream 把非流式响应体归一成标准 completion
 //
 // 顺序很重要：
-//  1. 先按协议做**专用**转换（Trae/Qoder 的私有帧只有各自的聚合器认）
+//  1. 先按协议做**专用**转换（Trae 的私有帧只有各自的聚合器认）
 //  2. 再按内容做**通用**检测（任何像 SSE 的响应都聚合，含心跳注释）
 //  3. 都不匹配则原样返回（已是合法 JSON 的普通响应）
 //
@@ -40,9 +40,6 @@ func (a *App) NormalizeNonStream(body []byte, protocol, model string) []byte {
 	case "trae":
 		// Trae 私有事件流：event:progress_notice / event:metadata ...
 		return TraeCompletionFromSSE(string(body), model)
-	case "qoder":
-		// Qoder 即使 stream=false 也回 SSE 信封
-		return []byte(QoderCompletionFromSSE(string(body)))
 	case "gemini-cli":
 		// Code Assist 非流式回单个 JSON（包在 response 信封里）
 		return []byte(GeminiCompletionFromJSON(string(body), model))

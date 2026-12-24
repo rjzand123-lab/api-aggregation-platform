@@ -11,7 +11,7 @@ const LogsFilterForm = (() => {
     ['platform', '本站拒绝'],
     ['network', '网络/超时'],
   ];
-  const PROTOCOLS = ['', 'chat', 'openai', 'anthropic', 'responses', 'trae', 'workbuddy', 'kiro', 'gemini-cli', 'qoder', 'qwen-code', 'iflow'];
+  const PROTOCOLS = ['', 'chat', 'openai', 'anthropic', 'responses', 'trae', 'workbuddy', 'kiro', 'gemini-cli', 'qwen-code', 'iflow'];
   const DIAGS = [
     ['', '全部'],
     ['trim', '发生过上下文裁剪'],

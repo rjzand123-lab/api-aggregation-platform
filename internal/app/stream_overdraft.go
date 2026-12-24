@@ -22,7 +22,7 @@
 //
 // ## 已知缺口
 //
-// 私有协议分支（pipeSpecialProto 的 qoder / gemini-cli / doubao）走各自的
+// 私有协议分支（pipeSpecialProto 的 gemini-cli / doubao）走各自的
 // 转发函数，本限制器尚未接入；它们仍在余额下限的保护范围内。补挂时要按
 // 各自的 write 点分别接 streamWriter.feed，不要图省事只改一个。
 package app

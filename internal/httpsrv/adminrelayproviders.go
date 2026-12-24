@@ -1,4 +1,4 @@
-// 反代渠道的专属管理员路由：Qoder / Qwen Code / Gemini CLI / iFlow。
+// 反代渠道的专属管理员路由：Qwen Code / Gemini CLI / iFlow。
 // 详细决策记录已移入知识库与提交说明。
 package httpsrv
 
@@ -21,26 +21,6 @@ var kiroDeviceCodeRe = regexp.MustCompile(`^[A-Za-z0-9._~+/=-]{8,1000}$`)
 
 func (s *Server) adminRelayProviders(w http.ResponseWriter, r *http.Request, route string, sess *session) {
 	switch route {
-	case "qoder_pat_login":
-		s.adminRelayProvidersQoderPatLogin(w, r)
-	case "qoder_oauth_begin", "qoder_oauth_poll":
-		s.adminRelayQoderOAuth(w, r, route)
-	case "qoder_probe":
-		s.adminRelayProvidersQoderProbe(w, r)
-	case "qoder_credits":
-		s.adminRelayProvidersQoderCredits(w, r)
-	case "qoder_checkin":
-		s.adminRelayProvidersQoderCheckin(w, r)
-	case "qoder_web_search":
-		s.adminRelayQoderWebSearch(w, r)
-	case "qoder_image_search":
-		s.adminRelayQoderImageSearch(w, r)
-	case "qoder_draw_image":
-		s.adminRelayQoderDrawImage(w, r)
-	case "qoder_video_submit":
-		s.adminRelayQoderVideoSubmit(w, r)
-	case "qoder_video_poll":
-		s.adminRelayQoderVideoPoll(w, r)
 	case "qwencode_device_start":
 		s.adminRelayProvidersQwencodeDeviceStart(w, r)
 	case "qwencode_device_poll":
@@ -61,104 +41,6 @@ func (s *Server) adminRelayProviders(w http.ResponseWriter, r *http.Request, rou
 		s.adminRelayProvidersDoubaoProbe(w, r)
 	default:
 		apiErr(w, "未知反代路由: "+route, 400)
-	}
-}
-
-// adminRelayProvidersQoderPatLogin qoder_pat_login 路由分支（从 adminRelayProviders 拆出）
-func (s *Server) adminRelayProvidersQoderPatLogin(w http.ResponseWriter, r *http.Request) {
-	s.adminRelayProvidersQoderPatLoginForOwner(w, r, 0)
-}
-
-// adminRelayProvidersQoderPatLoginForOwner 按角色分档：用户端失败只回脱敏文案。
-func (s *Server) adminRelayProvidersQoderPatLoginForOwner(w http.ResponseWriter, r *http.Request, ownerUID int) {
-	var body map[string]any
-	if msg := decodeBodyInto(r, &body); msg != "" {
-		apiErr(w, msg, 400)
-		return
-	}
-	pat := strings.TrimSpace(strOf(body, "pat"))
-	if pat == "" {
-		apiErr(w, "请填写 Qoder PAT（pt- 开头）", 400)
-		return
-	}
-	region := app.NormalizeQoderRegion(strOf(body, "region"))
-	res := s.App.QoderExchangePAT(pat, region)
-	if !res.OK {
-		msg := res.Error
-		if ownerUID > 0 {
-			msg = "PAT 登录失败，请检查令牌或稍后重试"
-		}
-		apiErr(w, msg, 400)
-		return
-	}
-	c := res.Credential
-	prefix := ""
-	if len(c.Token) > 6 {
-		prefix = c.Token[:6] + "…"
-	} else {
-		prefix = c.Token + "…"
-	}
-	apiOK(w, map[string]any{
-		"credential":    app.QoderSerializeCredential(c),
-		"uid":           c.UID,
-		"token_prefix":  prefix,
-		"expires_at_ms": c.ExpiresAtMs,
-		"has_refresh":   c.RefreshToken != "",
-		"message":       "Qoder 凭据已生成，请粘贴到「密钥」框保存",
-	})
-}
-
-// adminRelayProvidersQoderProbe qoder_probe 路由分支（从 adminRelayProviders 拆出）
-func (s *Server) adminRelayProvidersQoderProbe(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
-	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
-	if msg != "" {
-		apiErr(w, msg, 400)
-		return
-	}
-	res := s.App.QoderProbeModels(map[string]any{}, plain, keyID)
-	if !res.OK {
-		apiErr(w, relayProbeUserMsg(ownerUID, res.Error), 400)
-		return
-	}
-	apiOK(w, map[string]any{"count": res.Count, "models": res.Models})
-}
-
-// adminRelayProvidersQoderCredits qoder_credits 路由分支（从 adminRelayProviders 拆出）
-func (s *Server) adminRelayProvidersQoderCredits(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
-	// 额度：主额度 + 加油包合并账（口径见 app/qoder_account.go）
-	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
-	if msg != "" {
-		apiErr(w, msg, 400)
-		return
-	}
-	res := s.App.QoderFetchCredits(plain, keyID)
-	if !res.OK {
-		apiErr(w, relayProbeUserMsg(ownerUID, "查询额度失败："+res.Error), 400)
-		return
-	}
-	apiOK(w, map[string]any{
-		"remain":   res.Remain,
-		"total":    res.Total,
-		"consumed": res.Consumed,
-		"ratio":    res.Ratio,
-		"message":  res.Message,
-	})
-}
-
-// adminRelayProvidersQoderCheckin qoder_checkin 路由分支（从 adminRelayProviders 拆出）
-func (s *Server) adminRelayProvidersQoderCheckin(w http.ResponseWriter, r *http.Request, ownerUID ...int) {
-	// 每日活动「领取」：真的发 POST claim（与 trae/workbuddy 的签到语义一致）
-	plain, keyID, msg := s.relayCredentialWithKey(r, ownerUID...)
-	if msg != "" {
-		apiErr(w, msg, 400)
-		return
-	}
-	res := s.App.QoderClaimCampaign(plain, keyID)
-	switch res.State {
-	case "claimed", "already", "unsupported":
-		apiOK(w, map[string]any{"state": res.State, "message": relayProbeUserMsg(ownerUID, res.Message)})
-	default:
-		apiErr(w, relayProbeUserMsg(ownerUID, res.Message), 400)
 	}
 }
 

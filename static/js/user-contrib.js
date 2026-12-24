@@ -82,7 +82,6 @@
               <option value="trae">Trae</option>
               <option value="kiro">Kiro</option>
               <option value="workbuddy">WorkBuddy</option>
-              <option value="qoder">Qoder</option>
               <option value="qwen-code">Qwen-Code</option>
               <option value="iflow">iFlow</option>
               <option value="gemini-cli">Gemini-CLI</option>

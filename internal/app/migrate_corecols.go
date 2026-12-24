@@ -138,7 +138,7 @@ var schemaMigrationsCore = []schemaColumn{
 	// users.relay_enabled 只能表达「开/关」，无法表达「只给他 Trae，不给 WorkBuddy」——
 	// 而各反代渠道的上游账号成本、风控强度、可用性差别很大，必须能逐个授予。
 	//
-	// 存储：逗号分隔的协议 id（trae/workbuddy/kiro/qoder/qwen-code/iflow/gemini-cli）。
+	// 存储：逗号分隔的协议 id（trae/workbuddy/kiro/qwen-code/iflow/gemini-cli）。
 	// 用 varchar 而不是 SET/JSON：
 	//   - SET 改协议要 ALTER TABLE，而协议表在代码里随时可能增删；
 	//   - JSON 在 MySQL 5.7 上可用但本项目的 mydb 层统一按字符串读，多一层解析无收益。

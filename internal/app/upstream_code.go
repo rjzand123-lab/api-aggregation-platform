@@ -48,7 +48,7 @@ const (
 	CodeUpstreamParam = "upstream_invalid_request"
 	CodeUpstreamTimeout   = "upstream_timeout"
 	CodeUpstreamVerifying = "upstream_verification_required"
-	// CodeUpstreamQueue 上游排队中（Qoder 10605 / RESOURCE_LIMIT）
+	// CodeUpstreamQueue 上游排队中（10605 / RESOURCE_LIMIT）
 	//
 	// 语义是「请求没被执行，等 N 秒再来」，既不是凭据失效也不是额度耗尽：
 	// 冷却按上游给的秒数，对外 429 + Retry-After，客户端据此退避。
@@ -73,7 +73,7 @@ func UpstreamCodeOf(body []byte) string {
 	if len(body) == 0 {
 		return ""
 	}
-	// 逐层还原被转义成字符串的 JSON：Qoder 这类上游把真实业务码
+	// 逐层还原被转义成字符串的 JSON：这类上游把真实业务码
 	// 套在 2~3 层字符串信封里，不还原只能看到外层的 403。
 	text := unescapeJSONText(string(body))
 	var doc map[string]any
@@ -151,7 +151,7 @@ func upstreamCodeFromText(text string) string {
 		return ""
 	}
 	// 先找非网关状态码的业务码（10605 / 4026 …），全都只是状态回显时
-	// 才退回第一个匹配——否则 "Qoder 上游 403：{...10605...}" 永远取到 403。
+	// 才退回第一个匹配——否则 "上游 403：{...10605...}" 永远取到 403。
 	fallback := ""
 	for _, re := range upstreamCodeTextRes {
 		for _, m := range re.FindAllStringSubmatch(text, 8) {

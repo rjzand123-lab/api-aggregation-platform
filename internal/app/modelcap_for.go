@@ -11,7 +11,6 @@
 //	源 79 WorkBuddy
 //	  deepseek-flash     （别名行）context_window = NULL       ← 预算查这行
 //	  deepseek-v4-flash  （真名行）context_window = 1000000    ← 配置在这行
-//	源 299 qoder
 //	  deepseek-flash     （别名行）context_window = NULL
 //	  dfmodel            （真名行）context_window = 180000
 //

@@ -31,8 +31,8 @@ type errorBody struct {
 	Type    string `json:"type"`
 	// Code 统一为字符串。
 	//
-	// 改造前这里是 int，而 Trae/Qoder 的错误信封里 code 是字符串
-	// （"trae_upstream" / "qoder_upstream"）——同一个 JSON 字段两种类型，
+	// 改造前这里是 int，而 Trae 等渠道的错误信封里 code 是字符串
+	// （"trae_upstream" 等）——同一个 JSON 字段两种类型，
 	// 严格客户端（Go 结构体、TS 类型校验）反序列化会直接失败。
 	// 字符串能同时承载 HTTP 码（"502"）与业务码（"context_length_exceeded"），
 	// 且与 OpenAI 官方错误体的 code 类型一致。

@@ -77,7 +77,7 @@ func minInt(a, b int) int {
 // Itoa int → 十进制字符串（唯一实现）
 //
 // 本项目的「整数转字符串」曾散落在 5 处各写一份，行为一致、只是名字不同：
-// app 的 itoa / itoaSafe / itoaCheckin / itoaQoder、httpsrv 的 itoa。
+// app 的 itoa / itoaSafe / itoaCheckin、httpsrv 的 itoa。
 // 这里收敛为单一来源，httpsrv 经 app.Itoa 复用。
 //
 // **保留手写取模循环而不是换成 strconv.Itoa**：两者对 0、负数、普通大数

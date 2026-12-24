@@ -45,7 +45,7 @@ const (
 // upstreamBody 是实际发往上游的请求体（已按源适配过）。
 //
 // **重要语义边界（2026-11-27 补充说明）**：本函数看到的是**归一成 OpenAI chat
-// 形状**的请求体，而私有协议的源（如 trae / qoder）在真正发出前还会再做一次
+// 形状**的请求体，而私有协议的源（如 trae）在真正发出前还会再做一次
 // 格式转换——转换后上游收到的是它自己的私有字段（Trae 是
 // custom_model/function/messages 那套，根本没有 max_tokens / thinking）。
 //

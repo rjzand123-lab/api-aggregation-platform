@@ -20,7 +20,7 @@
 
 const SourceAccountInfoLabel = (() => {
   // 有前端解析规则的协议；其余协议只取后端 account 标签。
-  // 注意 qoder 不在此列：它的凭据是 token JSON，前端只展示「uid 前 8 位」意义不大，
+  // 注意：特殊凭据形态不在此列，
   // 直接用后端下发的 account 标签（与 PHP relay_account_label 同一口径）。
   const LOCAL = ['trae', 'workbuddy'];
 

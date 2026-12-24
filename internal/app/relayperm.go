@@ -70,5 +70,5 @@ func (a *App) UserCanCreateRelayProtocol(userID int, protocol string) bool {
 //
 // 详细决策记录已移入知识库与提交说明。
 func RelayProtocolList() []string {
-	return []string{"workbuddy", "trae", "qoder", "doubao"}
+	return []string{"workbuddy", "trae", "doubao"}
 }

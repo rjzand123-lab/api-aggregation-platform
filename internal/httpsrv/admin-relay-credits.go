@@ -96,7 +96,7 @@ func (s *Server) adminRelayCreditsRefresh(w http.ResponseWriter, r *http.Request
 	}
 	// 各渠道的额度口径差异全部收敛在 app.RelayAccountCredits（单一来源），
 	// 这里不再按协议各写一份 switch —— 那样每新增一个渠道就要改两处，
-	// 且 qoder 的「主额度 + 加油包」这类口径根本没法在 HTTP 层重复实现。
+	// 且部分渠道的「主额度 + 加油包」这类口径根本没法在 HTTP 层重复实现。
 	res := s.App.RelayAccountCredits(protocol, plain, keyID)
 	var errMsg string
 	var remain, total, consumed, ratio any

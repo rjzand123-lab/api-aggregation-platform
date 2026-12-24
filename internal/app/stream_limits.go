@@ -1,4 +1,4 @@
-// 私有协议流式转换器的缓冲上限（豆包 / Qoder 共用）。
+// 私有协议流式转换器的缓冲上限（豆包等共用）。
 //
 // 背景（2026-12-07 全仓审查）：私有协议管道在读循环入口就接管字节流，缓冲
 // 是裸字符串拼接：上游持续输出不含帧边界（空行）的字节流时，尾巴会一直
@@ -25,18 +25,6 @@ func (c *DoubaoStreamConverter) doubaoBufOverflow(chunk string) bool {
 	c.errMsg = "上游流缓冲超过 4MB 仍无完整帧，已终止该请求"
 	c.buf = ""
 	log.Printf("doubao: 流缓冲超限（已有 %d 字节 + 新到 %d 字节 > %d），终止请求", cur, len(chunk), streamMaxBufBytes)
-	return true
-}
-
-// qoderBufOverflow 同上（Qoder 转换器）。
-func (c *QoderStreamConverter) qoderBufOverflow(chunk string) bool {
-	if len(c.buf)+len(chunk) <= streamMaxBufBytes {
-		return false
-	}
-	cur := len(c.buf)
-	c.streamErr = "上游流缓冲超过 4MB 仍无完整帧，已终止该请求"
-	c.buf = ""
-	log.Printf("qoder: 流缓冲超限（已有 %d 字节 + 新到 %d 字节 > %d），终止请求", cur, len(chunk), streamMaxBufBytes)
 	return true
 }
 

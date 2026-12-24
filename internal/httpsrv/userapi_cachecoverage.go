@@ -18,7 +18,6 @@ package httpsrv
 // cacheUnreportedProtocols 确定不提供缓存明细的接入协议。
 //
 // trae：token_usage 事件无缓存字段（缓存数需另调商业用量接口，尚未接入）。
-// qoder：用量直接透传上游 chunk，是否含缓存取决于上游；历史上一直为 0，
 // 但没有证据证明它一定不报，故暂不列入，避免把真实未命中误标成缺失。
 var cacheUnreportedProtocols = []string{"trae"}
 

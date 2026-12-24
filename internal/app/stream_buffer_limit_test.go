@@ -32,14 +32,3 @@ func TestDoubaoFeedBufferLimitIncremental(t *testing.T) {
 	}
 }
 
-// TestQoderFeedBufferLimit 同上（Qoder 私有管道）。
-func TestQoderFeedBufferLimit(t *testing.T) {
-	conv := NewQoderStreamConverter()
-	conv.Feed(strings.Repeat("x", streamMaxBufBytes+1))
-	if msg := conv.SSEError(); msg == "" {
-		t.Fatalf("超限后应报错，实际无错误")
-	}
-	if len(conv.buf) != 0 {
-		t.Fatalf("超限后应清空缓冲，实际残留 %d 字节", len(conv.buf))
-	}
-}

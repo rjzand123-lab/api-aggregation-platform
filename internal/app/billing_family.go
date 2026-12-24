@@ -34,15 +34,12 @@ type familyRule struct {
 // 与通配的 1.0281 只差舍入——说明「碰巧数值相同」，而不是「显式配过价」。
 //
 // 风险在于：一旦有人调整 `*` 通配的价，这两个模型会跟着静默变价，
-// 而它们各自属于不同的上游（Qoder 反代 / 讯飞星火），成本结构并不相同。
+// 而它们各自属于不同的上游，成本结构并不相同。
 // 显式列出后，改通配不再波及它们，且 FamilyNote 能给出可读来源。
 func familyRules() []familyRule {
 	return []familyRule{
 		{regexp.MustCompile(`deepseek.*pro`), [3]float64{9, 27, 0.3}, "DeepSeek Pro 官方价"},
 		{regexp.MustCompile(`deepseek`), [3]float64{2, 8, 0.04}, "DeepSeek Flash 官方价（高峰）"},
-		// dfmodel：Qoder 反代渠道的对外模型名。锚定整串，避免被下面的
-		// 通用规则（如 glm|llama|...）抢走——它不属于任何开源模型家族。
-		{regexp.MustCompile(`^dfmodel$`), [3]float64{1, 2, 0.1}, "Qoder 反代参考价"},
 		// spark：讯飞星火。x2.6 是当前的挂载版本。
 		{regexp.MustCompile(`^spark(?:-|$)`), [3]float64{1, 2, 0.1}, "讯飞星火参考价"},
 		{regexp.MustCompile(`glm.*flashx`), [3]float64{2, 7, 0.57}, "GLM-5.3-FlashX 官方价"},

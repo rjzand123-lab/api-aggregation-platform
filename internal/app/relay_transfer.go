@@ -44,10 +44,6 @@ func relayTransferUID(protocol, plain string) string {
 		if c := WorkBuddyParseCredential(plain); c != nil {
 			return strings.TrimSpace(c.UID)
 		}
-	case "qoder":
-		if c := QoderParseCredential(plain); c != nil {
-			return strings.TrimSpace(c.UID)
-		}
 	}
 	return ""
 }

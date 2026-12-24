@@ -1,6 +1,6 @@
 // 反代渠道的思考档位实测接入。
 //
-// 反代渠道（workbuddy/trae/qoder…）有各自的私有协议，不套用 OpenAI 基线探测
+// 反代渠道（workbuddy/trae…）有各自的私有协议，不套用 OpenAI 基线探测
 // （见 field_adapt.go 的 relayProtoPassthrough），但它们同样存在「客户端要 low、
 // 上游只认 high」的问题——WorkBuddy 就是线上实例，占全站 87% 流量。
 //

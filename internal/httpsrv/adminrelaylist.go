@@ -15,7 +15,7 @@ import (
 
 // adminRelayList 反代渠道列表（源 + 账号标签）
 func (s *Server) adminRelayList(w http.ResponseWriter, r *http.Request, route string, sess *session) {
-	relayProtocols := []string{"trae", "kiro", "workbuddy", "gemini-cli", "qoder", "qwen-code", "iflow", "doubao"}
+	relayProtocols := []string{"trae", "kiro", "workbuddy", "gemini-cli", "qwen-code", "iflow", "doubao"}
 	ph := make([]string, len(relayProtocols))
 	args := make([]any, len(relayProtocols))
 	for i, p := range relayProtocols {

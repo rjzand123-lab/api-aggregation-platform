@@ -1,7 +1,7 @@
 // 采样参数（temperature / top_p）的范围与类型校验（2026-12-09 审查修复 2.4）。
 //
 // 为什么要有这个文件：这两项此前全仓只有「搬运」没有「校验」——
-// anthropic_to_chat.go 原样搬、responses.go 原样透传、qoder/geminicli 原样改写，
+// anthropic_to_chat.go 原样搬、responses.go 原样透传、geminicli 原样改写，
 // 客户端发 -1 / 1e18 / "0.5" / [0.5] 时只有上游才会报错，
 // 用户看到的是「上游 400」而不是「你哪个参数传错了」。
 //
