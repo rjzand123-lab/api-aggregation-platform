@@ -31,3 +31,30 @@ func applyThinkBudget(body map[string]any, effort Effort, budget int) {
 	}
 	body["thinking_token_budget"] = b
 }
+
+// thinkBudgetOf 读取已下发的思考预算（Trae 等私有协议重建 payload 时透传用）。
+// thinking 对象里的 budget_tokens 优先，其次顶层 thinking_token_budget。
+func thinkBudgetOf(body map[string]any) int {
+	if body == nil {
+		return 0
+	}
+	if th, ok := body["thinking"].(map[string]any); ok {
+		if b := intOf(th, "budget_tokens"); b > 0 {
+			return b
+		}
+	}
+	if b := intOf(body, "thinking_token_budget"); b > 0 {
+		return b
+	}
+	return 0
+}
+
+// copyThinkBudget 把已算好的预算原样复制到私有协议 payload（不存在不写）。
+func copyThinkBudget(dst, src map[string]any) {
+	if dst == nil {
+		return
+	}
+	if b := thinkBudgetOf(src); b > 0 {
+		dst["thinking_token_budget"] = b
+	}
+}

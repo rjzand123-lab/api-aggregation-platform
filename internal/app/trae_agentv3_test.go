@@ -107,6 +107,55 @@ func TestTraeA3BuildTaskBody(t *testing.T) {
 	}
 }
 
+// 请求体已带档位预算时，agent-v3 明文必须透传 thinking_token_budget。
+func TestTraeA3BuildTaskBodyCarriesThinkBudget(t *testing.T) {
+	a := &App{}
+	cred := traeA3TestCred()
+	body := map[string]any{
+		"model":                 "deepseek-v4.1-flash-1214",
+		"messages":              []any{map[string]any{"role": "user", "content": "你好"}},
+		"thinking_token_budget": 3000,
+	}
+	up, err := a.traeA3BuildRequest(map[string]any{}, cred, body)
+	if err != nil || up == nil {
+		t.Fatalf("build: up=%v err=%v", up, err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(traeA3DecryptForTest(t, up)), &m); err != nil {
+		t.Fatalf("plain json: %v", err)
+	}
+	if got := intOf(m, "thinking_token_budget"); got != 3000 {
+		t.Fatalf("agent-v3 明文应带思考预算 3000，实际 %v", got)
+	}
+}
+
+// 旧通道（llm_utils_chat）payload 也必须透传思考预算。
+func TestTraeLegacyBuildRequestCarriesThinkBudget(t *testing.T) {
+	a := &App{}
+	cred := traeA3TestCred()
+	src := map[string]any{"protocol": "trae", "trae_legacy": 1}
+	body := map[string]any{
+		"model":                 "deepseek-v4.1-flash-1214",
+		"messages":              []any{map[string]any{"role": "user", "content": "你好"}},
+		"reasoning_effort":      "low",
+		"thinking_token_budget": 3000,
+	}
+	up, err := a.TraeBuildRequest(src, cred, body, true)
+	if err != nil || up == nil {
+		t.Fatalf("build: up=%v err=%v", up, err)
+	}
+	if up.A3 != nil {
+		t.Fatalf("trae_legacy=1 应走旧通道，不应有 A3 元信息")
+	}
+	var m map[string]any
+	if err := json.Unmarshal(up.Payload, &m); err != nil {
+		t.Fatalf("payload json: %v", err)
+	}
+	if got := intOf(m, "thinking_token_budget"); got != 3000 {
+		t.Fatalf("旧通道 payload 应带思考预算 3000，实际 %v（payload=%s）", got, string(up.Payload))
+	}
+}
+
 func traeA3DecryptForTest(t *testing.T, up *UpstreamRequest) string {
 	t.Helper()
 	out := traeA3Decrypt(string(up.Payload), up.header("X-Request-Pin"), up.header("X-Requested-At"))

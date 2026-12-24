@@ -352,6 +352,8 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 			"extra_config":                nil,
 			"persist_meta":                nil,
 		}
+		// 思考预算：上游对不认识字段静默忽略，透传纯额度字段不另造开关。
+		copyThinkBudget(payload, body)
 	}
 
 	raw, err := encodeJSON(payload)

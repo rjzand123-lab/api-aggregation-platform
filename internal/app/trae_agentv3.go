@@ -223,6 +223,8 @@ func (a *App) traeA3BuildTaskBody(cred, body map[string]any, model string, effor
 	if effort != nil && *effort != "" {
 		bodyMap["reasoning_effort_level"] = *effort
 	}
+	// 思考预算：上游对不认识字段静默忽略，透传纯额度字段不另造开关。
+	copyThinkBudget(bodyMap, body)
 	return bodyMap, allowed, nil
 }
 
