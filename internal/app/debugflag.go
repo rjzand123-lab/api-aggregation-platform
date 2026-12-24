@@ -14,3 +14,26 @@ func SetDebug(on bool) { debugOn.Store(on) }
 
 // DebugOn 当前是否开启调试。
 func DebugOn() bool { return debugOn.Load() }
+
+// debugSink 跨包调试日志出口（httpsrv 启动时注册，把 app 层失败写进 debug.log）
+var debugSink atomic.Value // func(level, screen, action, msg, raw string)
+
+// SetDebugSink 注册调试日志出口（传 nil 关闭）
+func SetDebugSink(fn func(level, screen, action, msg, raw string)) {
+	if fn == nil {
+		fn = func(string, string, string, string, string) {}
+	}
+	debugSink.Store(fn)
+}
+
+// DebugEmit 记一条 app 层调试日志：普通模式只记摘要，调试开启时附完整原文
+func DebugEmit(level, screen, action, msg, raw string) {
+	fn, ok := debugSink.Load().(func(string, string, string, string, string))
+	if !ok || fn == nil {
+		return
+	}
+	if !DebugOn() {
+		raw = ""
+	}
+	fn(level, screen, action, msg, raw)
+}

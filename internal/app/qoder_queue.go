@@ -290,6 +290,8 @@ func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain 
 		if !a.qoderQueueWaitUntil(ctx, c, rid, queueModel, meta.QueueType, deadline) {
 			log.Printf("[qoder-queue] 等待放行失败/超时: attempt=%d rid=%s model=%s queueType=%s",
 				i+1, rid, queueModel, meta.QueueType)
+			DebugEmit("WARN", "gateway", "qoder_queue",
+				"Qoder 排队等待放行失败/超时: rid="+rid+" model="+queueModel, string(curRes.Body))
 			return curRes, curUp, retried
 		}
 		src2 := copyMap(src)
@@ -310,6 +312,8 @@ func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain 
 		}
 	}
 	log.Printf("[qoder-queue] 达到恢复上限仍未放行: rid=%s", rid)
+	DebugEmit("WARN", "gateway", "qoder_queue",
+		"Qoder 排队达到恢复上限仍未放行: rid="+rid, string(curRes.Body))
 	return curRes, curUp, retried
 }
 

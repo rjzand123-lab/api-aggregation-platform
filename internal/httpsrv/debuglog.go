@@ -393,16 +393,17 @@ func debugCapture(next http.Handler) http.Handler {
 			return
 		}
 		// 登录态探测不算错误。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		route := r.URL.Query().Get("route")
 		// 只跳过「页面加载时的登录态探针」，其余 401 一律记录。
-// 详细决策记录已移入知识库与提交说明。
-		if rec.status == 401 && (route == "me" || route == "csrf") {
+		// 详细决策记录已移入知识库与提交说明。
+		if rec.status == 401 && (route == "me" || route == "csrf" ||
+			route == "debug_log" || route == "debug_clear_log" || route == "debug_status") {
 			return
 		}
 
 		// raw 必须是**响应原文**，不是再解析一遍的 msg。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		raw := app.TruncRunesEllipsis(rb, 4096)
 		logRequestError(r, rec.status, msg, raw, "")
 	})

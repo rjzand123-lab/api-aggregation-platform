@@ -129,5 +129,21 @@ func (s *Server) chatStreamFailure(w http.ResponseWriter, r *http.Request, res *
 	} else if at.UpstreamCode != "" {
 		logMsg = "上游业务码 " + at.UpstreamCode + "：" + logMsg
 	}
+	// 流内报错也进调试面板：此时响应头已发出（状态码 200），通用采集只看
+	// 状态码抓不到；未发头时走的是 >=400 的 JSON，已有 debugCapture 兜底。
+	if out.HeadersSent || preludeFired(w) {
+		raw := reason
+		if DebugEnabled() && at != nil && len(at.Body) > 0 {
+			raw = reason + "\n上游响应体：" + string(at.Body)
+		}
+		path, method := "", ""
+		if r != nil {
+			path, method = r.URL.RequestURI(), r.Method
+		}
+		s.AppendDebugLog(DebugLogEntry{
+			Level: "WARN", Screen: "gateway", Action: "stream_failure", Method: method,
+			Path: path, Status: code, Msg: logMsg, Raw: app.TruncRunesEllipsis(raw, 4096),
+		})
+	}
 	s.logFailure(res, res.Client, model, true, code, logMsg, at.Body, qmeta)
 }

@@ -34,6 +34,10 @@ func New(a *app.App, staticRoot string) *Server {
 	s := &Server{App: a, Static: staticRoot, sess: newSessionStore(), checkinGuard: newCheckinGuard()}
 	// 让包级错误路径（recoverPanic / apiErr 等）也能落到 debug.log
 	RegisterErrLogger(s)
+	// app 层失败也写进 debug.log（普通模式摘要，调试开启带原文）
+	app.SetDebugSink(func(level, screen, action, msg, raw string) {
+		s.AppendDebugLog(DebugLogEntry{Level: level, Screen: screen, Action: action, Msg: msg, Raw: raw})
+	})
 	return s
 }
 

@@ -84,6 +84,10 @@ func (a *App) tryOneKey(ctx context.Context, src, sk map[string]any, body map[st
 // 详细决策记录已移入知识库与提交说明。
 func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream bool) (*AttemptResult, keyAttemptOutcome) {
 	keyID := intOf(sk, "id")
+	DebugEmit("WARN", "gateway", "upstream_failure",
+		"上游尝试失败：源="+Itoa(intOf(src, "id"))+" key="+Itoa(keyID)+
+			" HTTP="+Itoa(at.HTTP)+" 原因="+at.Error,
+		string(at.Body))
 	// 额度耗尽（402 或响应体命中关键词）：不是限流，等到每日刷新时刻才恢复。
 	// 必须在「限流码」判断**之前**并且互斥：402 命中额度就不该再按 60 秒冷却。
 	if QuotaExhausted(src, at.HTTP, at.Body) {

@@ -113,6 +113,9 @@ func (a *App) QueueCooldownMark(src map[string]any, keyID, sec int) int {
 	got := a.KeyCooldownMark(keyID, &sec)
 	log.Printf("上游排队：key=%d src=%d 冷却 %ds（上游要求等待，不是凭据失效）",
 		keyID, intOf(src, "id"), got)
+	DebugEmit("WARN", "gateway", "queue_cooldown",
+		"上游排队：key="+strconv.Itoa(keyID)+" src="+strconv.Itoa(intOf(src, "id"))+
+			" 冷却 "+strconv.Itoa(got)+"s（上游要求等待，不是凭据失效）", "")
 	return got
 }
 
