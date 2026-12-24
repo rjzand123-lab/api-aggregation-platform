@@ -4,15 +4,12 @@
    从 admin-settings.css 拆出（原文件超 200 行硬上限）。
    ============================================================ */
 
-/* ---------- 组内卡片：统一规格 ---------- */
-/*
-   关键修复：原实现只写了 .settings-group .grid-2 .card { margin-bottom: 0 }，
-   卡片的 padding 却由各卡片自己内联（18px 20px 混用），导致：
-     · 同一行两张卡内边距不一致，文字起始位置对不齐
-     · 卡片高度随内容长短参差，视觉上「大小不匀」
-   现在统一在 CSS 里定，内联样式不再负责尺寸。
-*/
-.settings-group .card {
+/* ---------- 组内卡片：统一规格 ----------
+   2026-12-24：设置页改成「按钮宫格 → 弹窗」后，卡片落在 .settings-pane（隐藏仓库）
+   或 .settings-modal-slot（弹窗内）里，旧选择器 .settings-group .card 已不存在于 DOM，
+   导致弹窗内卡片排版全部失效（label 变块级、开关不 inline、字段宽度丢失）。
+   这里用 :is() 同时覆盖两种容器，后续再改骨架只需改这一处。 */
+:is(.settings-pane, .settings-modal-slot) .card {
   margin-bottom: 0;
   padding: var(--set-pad-card);
   border-radius: var(--set-radius-card);
@@ -20,8 +17,8 @@
   box-sizing: border-box;
 }
 /* 组内两列：等高对齐（stretch），避免一高一矮留下锯齿边缘 */
-.settings-group .grid-2 { align-items: stretch; }
-.settings-group .grid-2 > .card { height: 100%; }
+:is(.settings-pane, .settings-modal-slot) .grid-2 { align-items: stretch; }
+:is(.settings-pane, .settings-modal-slot) .grid-2 > .card { height: 100%; }
 
 /* ---------- 卡片内部排版：统一表单节奏 ---------- */
 /*
@@ -32,52 +29,52 @@
      · 表单内每项之间：14px
      · 字段内 label → 控件：6px
 */
-.settings-group .card > b:first-child,
-.settings-group .card > h3:first-child {
+:is(.settings-pane, .settings-modal-slot) .card > b:first-child,
+:is(.settings-pane, .settings-modal-slot) .card > h3:first-child {
   display: block;
   font-size: var(--fs-2, 15px);
   line-height: 1.4;
   margin-bottom: 8px;
 }
-.settings-group .card form { display: grid; gap: 16px; }
-.settings-group .card label {
+:is(.settings-pane, .settings-modal-slot) .card form { display: grid; gap: 16px; }
+:is(.settings-pane, .settings-modal-slot) .card label {
   display: block;
   margin-bottom: 8px;
   font-size: var(--fs-1, 11px);
   font-weight: 600;
   color: var(--ink);
 }
-.settings-group .card label:last-child { margin-bottom: 0; }
+:is(.settings-pane, .settings-modal-slot) .card label:last-child { margin-bottom: 0; }
 /* 开关类 label 自带布局，不套用上面的块级间距 */
-.settings-group .card label.sw { display: inline-flex; margin-bottom: 0; }
-.settings-group .card input[type="number"],
-.settings-group .card input[type="text"],
-.settings-group .card input[type="date"],
-.settings-group .card select {
+:is(.settings-pane, .settings-modal-slot) .card label.sw { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 0; }
+:is(.settings-pane, .settings-modal-slot) .card input[type="number"],
+:is(.settings-pane, .settings-modal-slot) .card input[type="text"],
+:is(.settings-pane, .settings-modal-slot) .card input[type="date"],
+:is(.settings-pane, .settings-modal-slot) .card select {
   width: 100%;
   box-sizing: border-box;
 }
 /* 说明性小字：与控件保持 6px，不与下一个字段粘连 */
-.settings-group .card .sw-note,
-.settings-group .card p.sw-note {
+:is(.settings-pane, .settings-modal-slot) .card .sw-note,
+:is(.settings-pane, .settings-modal-slot) .card p.sw-note {
   margin: 8px 0 0;
   font-size: var(--fs-1, 11px);
   line-height: 1.7;
   color: var(--ink-dim);
 }
 /* 卡片内的主按钮：不与上方字段贴边，也不无限拉宽 */
-.settings-group .card form > button.btn { justify-self: start; margin-top: 2px; }
+:is(.settings-pane, .settings-modal-slot) .card form > button.btn { justify-self: start; margin-top: 2px; }
 
 /* ---------- 卡片内的通用排版类（替代各文件的内联 style） ---------- */
 /* 卡片标题下的说明段：与标题 8px、与下方内容 14px */
-.settings-group .card .set-desc {
+:is(.settings-pane, .settings-modal-slot) .card .set-desc {
   margin: 0 0 16px;
   font-size: var(--fs-1, 11px);
   line-height: 1.7;
   color: var(--ink-dim);
 }
 /* 卡片内的多列布局：自适应，窄屏自动单列 */
-.settings-group .card .set-cols {
+:is(.settings-pane, .settings-modal-slot) .card .set-cols {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: var(--set-gap-card);
@@ -100,7 +97,6 @@
     padding: 0 12px;
     white-space: nowrap;
   }
-  .settings-group { margin-bottom: 24px; }
 }
 
 /* 单卡分组：限宽单列，卡片不随容器无限拉伸（表单类卡片过宽反而难填） */

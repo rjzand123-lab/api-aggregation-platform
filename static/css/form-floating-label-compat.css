@@ -9,7 +9,7 @@
 
 /* ---------- 压制既有表单样式对本组件的干扰 ----------
    admin-layout-components.css 有 `form label { display:block; margin:14px 0 6px; ... }`
-   admin-settings.css 有 `.settings-group .card label { display:block; margin-bottom:6px; ... }`
+   admin-settings.css 有 `.settings-group .card, .settings-pane .card, .settings-modal-slot .card label { display:block; margin-bottom:6px; ... }`
    后者特异度 (0,0,2,1) 高于 `.ff > label` (0,0,1,1)，必须显式拉平，
    否则设置页里的浮动标签会被打回「块级标签 + 6px 下边距」，布局崩掉。
 
@@ -18,7 +18,7 @@
    一旦在此写死 color，由于本规则特异度 (0,0,3,1) 高于
    `.ff > input:focus + label` (0,0,2,2)，设置页的标签浮起后会永久
    停在 ink-faint，聚焦高亮失效（本次审查发现的缺陷）。 */
-.settings-group .card .ff > label {
+.settings-group .card, .settings-pane .card, .settings-modal-slot .card .ff > label {
   display: block;
   position: absolute;
   margin: 0;
@@ -28,12 +28,12 @@
 }
 /* 设置页里浮起标签的颜色必须按特异度重新声明一遍，
    否则仍会被上面这条 (0,0,3,1) 的规则挡住（它虽未写 color，
-   但 .settings-group .card label (0,0,2,1) 写了 color: var(--ink)）。 */
-.settings-group .card .ff > input:focus + label,
-.settings-group .card .ff > input:not(:placeholder-shown) + label,
-.settings-group .card .ff > textarea:focus + label,
-.settings-group .card .ff > textarea:not(:placeholder-shown) + label,
-.settings-group .card .ff > select + label {
+   但 .settings-group .card, .settings-pane .card, .settings-modal-slot .card label (0,0,2,1) 写了 color: var(--ink)）。 */
+.settings-group .card, .settings-pane .card, .settings-modal-slot .card .ff > input:focus + label,
+.settings-group .card, .settings-pane .card, .settings-modal-slot .card .ff > input:not(:placeholder-shown) + label,
+.settings-group .card, .settings-pane .card, .settings-modal-slot .card .ff > textarea:focus + label,
+.settings-group .card, .settings-pane .card, .settings-modal-slot .card .ff > textarea:not(:placeholder-shown) + label,
+.settings-group .card, .settings-pane .card, .settings-modal-slot .card .ff > select + label {
   /* top/transform 必须一并声明：基础压制规则没写 top，
      若这里只改字号和颜色，标签会仍停在 50% 处压住输入文字 */
   top: 9px;
@@ -41,14 +41,14 @@
   font-size: var(--fs-1, 11px);
   color: var(--amber-text);
 }
-.settings-group .card .ff > input:not(:focus):not(:placeholder-shown) + label,
-.settings-group .card .ff > textarea:not(:focus):not(:placeholder-shown) + label,
-.settings-group .card .ff > select:not(:focus) + label {
+.settings-group .card, .settings-pane .card, .settings-modal-slot .card .ff > input:not(:focus):not(:placeholder-shown) + label,
+.settings-group .card, .settings-pane .card, .settings-modal-slot .card .ff > textarea:not(:focus):not(:placeholder-shown) + label,
+.settings-group .card, .settings-pane .card, .settings-modal-slot .card .ff > select:not(:focus) + label {
   color: var(--ink-dim);
 }
 
 /* 设置卡片里的字段容器：不再需要额外间距（gap 已由 form 的 grid 提供） */
-.settings-group .card .ff {
+.settings-group .card, .settings-pane .card, .settings-modal-slot .card .ff {
   margin: 0;
 }
 

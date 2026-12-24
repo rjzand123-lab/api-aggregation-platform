@@ -182,6 +182,7 @@ const AdminSettingsBasics = (() => {
       <form id="user-source-form" style="display:grid;gap:12px;">
         <label class="sw" style="display:flex;align-items:center;gap:8px;margin:0;">
           <input type="checkbox" id="user-source-use" ${use ? 'checked' : ''}>
+          <span class="sw-track"><span class="sw-knob"></span></span>
           <span class="sw-label">使用用户添加的账号：${use ? '已开启' : '已关闭'}</span>
         </label>
         <div class="ff" style="max-width:320px;">
