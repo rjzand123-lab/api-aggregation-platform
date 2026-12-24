@@ -14,17 +14,11 @@ const SourceModalRelayEntryRow = (() => {
 
   /**
    * 账号凭据行（反代：含账号身份 / 积分 / 查积分 / 设备身份 / 最近签到）
-   *
-   * 三个按钮必须**每个反代协议都有**（需求第 9 条）：
-   *   查积分    用本行凭据查余额（不消耗额度）
-   *   设备身份  二级弹窗查看/随机 Machine-ID 与 Session-ID（可单条随机或一键随机）
-   *   最近签到  展示最近一次签到时间（今天几点 / 昨天 / 具体日期）
-   *
-   * 为什么都放在账号行内：这些信息都是「按账号」的，放在渠道级会张冠李戴
-   * （一个渠道常有多账号，各自积分/签到/设备身份互不相同）。
+   * 这些信息都按账号区分，放在行内；用户端设备按钮只做随机、不展示明细。
    */
   function accountRowHtml(k, i) {
     const v = s => (s === undefined || s === null) ? '' : s;
+    const userSide = (typeof window !== 'undefined' && window.__relayUserSide);
     const ck = k.checkin || {};
     const hl = k.health || {};
     return `
@@ -46,7 +40,7 @@ const SourceModalRelayEntryRow = (() => {
           <button type="button" class="btn sm ghost skey-credit-btn" data-credit-btn
                   title="用本行凭据查询该账号的剩余积分（不消耗额度）">查积分</button>
           <button type="button" class="btn sm ghost skey-device-btn" data-device-btn
-                  title="查看/随机该账号的设备身份（Machine-ID / Session-ID）">设备身份</button>
+                  title="${userSide ? '随机该账号的设备身份（由后台计算，不展示明细）' : '查看/随机该账号的设备身份（Machine-ID / Session-ID）'}">${userSide ? '随机设备身份' : '设备身份'}</button>
           <!-- 可用性测试：用本行凭据真实发一次最小对话。
                与「查积分」的区别：查积分只读余额，余额有剩 ≠ 能产出内容
                （账号被风控 / token 半失效 / appId 不配套时读接口照样 200）。
@@ -70,14 +64,8 @@ const SourceModalRelayEntryRow = (() => {
   }
 
   /**
-   * 健康度徽标。
-   *
-   * 只展示「需要管理员注意」的状态，可用的账号也显示一个弱化的「可用」，
-   * 这样列表里每行状态一致、不会因为有的行有徽标有的没有而显得错位。
-   *
-   * 剩余时间格式按量级区分：
-   *   限流冷却（分钟级）   → 「45s」
-   *   积分用完/额度耗尽    → 「3h20m」或「2d3h」（这类常跨到次日）
+   * 健康度徽标：每行都显示状态保持对齐，可用账号显示弱化的「可用」。
+   * 剩余时间按量级区分（秒 / 分 / 时 / 天）。
    */
   function healthBadge(k) {
     const h = k.health || {};

@@ -50,12 +50,12 @@ const SourceModalRelayEntryFrag1 = (() => {
           ${sec(2, '认证方式', '选协议后按提示登录或上传，凭据自动填入下方', `
           <div id="pane-relay"></div>`)}
 
-          ${(typeof window !== 'undefined' && window.__relayUserSide) ? '' : `<div id="relay-ck-bar" class="relay-ck-bar" style="display:none;">
+          <div id="relay-ck-bar" class="relay-ck-bar" style="display:none;">
             <span class="relay-ck-bar-h">批量操作</span>
             <button type="button" class="btn sm ghost" id="relay-credits-all" style="display:none;">查积分（全部账号）</button>
             <button type="button" class="btn sm primary" id="relay-checkin-all" style="display:none;">签到（全部账号）</button>
             <span class="hint" id="relay-checkin-all-tip" style="margin:0;display:none;"></span>
-          </div>`}
+          </div>
     `;
   }
 

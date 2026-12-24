@@ -39,6 +39,11 @@ func (s *Server) adminRelayDeviceGet(w http.ResponseWriter, r *http.Request, bod
 		"session_id": session,
 		"overridden": overridden,
 	}
+	if ownerUID > 0 {
+		// 用户端只看是否已单独设置，不返回设备号明文与 Trae 明细
+		apiOK(w, map[string]any{"overridden": overridden})
+		return
+	}
 	// Trae 额外返回实际发往上游的完整设备参数（白名单，不含 token/私钥）
 	if src := s.App.LoadSource(sid); src != nil && strOf(src, "protocol") == "trae" {
 		if k := s.findRelayAccount(sid, accountKey); k != nil {
@@ -99,6 +104,11 @@ func (s *Server) adminRelayDeviceReset(w http.ResponseWriter, r *http.Request, b
 	}
 	// 清缓存，让新设备号立刻生效（不必等 TTL）
 	app.RelayDeviceOverrideClear(accountKey)
+	if ownerUID > 0 {
+		// 用户端只确认随机完成，不返回新生成的设备号明文
+		apiOK(w, map[string]any{"ok": true, "which": which})
+		return
+	}
 	// 回给前端的必须是「实际生效值」而不是刚写入的原始值：
 	// Trae 的 x-device-id 是 16 位纯数字（见 app.traeDigitsFromHex），
 	// 直接回 36 位十六进制会让界面显示 A、上游实际收到 B。

@@ -12,15 +12,36 @@ func (a *App) UserCanCreateRelaySource(userID int) bool {
 	return len(a.UserRelayProtocols(userID)) > 0
 }
 
-// UserRelayProtocols 该用户可创建的反代协议白名单
+// UserRelayProtocols 该用户被授权可创建的反代协议白名单（2026-11-26）
 //
-// 2026-12-24：按需求把平台反代能力全部开放给用户，不再依赖管理员逐用户开通
-// （users.relay_enabled / relay_protocols 仍保留在库中，但不再作为建源门槛）。
+// 创建权限仍由管理员在后台逐用户勾选（users.relay_enabled / relay_protocols），
+// 未授权返回空列表。白名单为空一律按关闭处理，不解释成全部渠道。
 func (a *App) UserRelayProtocols(userID int) []string {
 	if userID <= 0 {
 		return nil
 	}
-	return RelayProtocolList()
+	u, err := a.UserByID(userID)
+	if err != nil || u == nil {
+		return nil
+	}
+	if intOf(u, "relay_enabled") != 1 {
+		return nil
+	}
+	raw := strings.TrimSpace(strOf(u, "relay_protocols"))
+	if raw == "" {
+		return nil
+	}
+	out := make([]string, 0, 8)
+	seen := map[string]bool{}
+	for _, p := range strings.Split(raw, ",") {
+		p = strings.ToLower(strings.TrimSpace(p))
+		if p == "" || seen[p] || !RelayProtocols()[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out
 }
 
 // UserCanCreateRelayProtocol 该用户能否创建指定协议的反代源

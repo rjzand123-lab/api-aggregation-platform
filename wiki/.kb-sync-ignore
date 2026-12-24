@@ -229,3 +229,8 @@ static/js/user-logs-payload.js
 static/js/user-logs.js
 internal/app/usersources.go
 internal/httpsrv/adminsettings-usersource.go
+
+internal/httpsrv/admin-relay-device.go
+static/js/source-modal-account-device.js
+static/js/source-modal-relayentry-frag1.js
+static/js/source-modal-relayentry-row.js

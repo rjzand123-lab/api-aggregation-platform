@@ -33,7 +33,13 @@ const SourceAccountDevice = (() => {
       SourceAccountDeviceCheckin.renderRow(row);
       // ---- 设备身份按钮：只有该协议有设备号概念时才显示 ----
       const btn = row.querySelector('[data-device-btn]');
-      if (btn) btn.style.display = SourceAccountDeviceModal.hasDevice(proto) ? '' : 'none';
+      if (btn) {
+        btn.style.display = SourceAccountDeviceModal.hasDevice(proto) ? '' : 'none';
+        if (typeof window !== 'undefined' && window.__relayUserSide) {
+          btn.textContent = '随机设备身份';
+          btn.title = '随机该账号的设备身份（由后台计算，不展示明细）';
+        }
+      }
     });
   }
 
@@ -42,6 +48,28 @@ const SourceAccountDevice = (() => {
     const sel = document.querySelector('#src-form select[name="protocol"]');
     const v = sel ? String(sel.value || '').trim() : '';
     return v || String(ctx.protocol || '').trim();
+  }
+
+  /**
+   * 用户端随机设备身份：不展示设备号明文，直接让后端换一组并生效。
+   * @param {object} c   当前上下文 { call, sourceId }
+   * @param {Element} row .skey-row
+   */
+  async function randomUserDevice(c, row) {
+    const accountKey = row.dataset.accountKey || '';
+    const sid = c.sourceId || 0;
+    if (!sid) { App.flash('请先保存这个渠道，再随机设备身份', true); return; }
+    if (!accountKey) { App.flash('该账号尚未保存，请先保存渠道', true); return; }
+    const btn = row.querySelector('[data-device-btn]');
+    if (btn) btn.disabled = true;
+    try {
+      await c.call('relay_device_reset', { source_id: sid, account_key: accountKey, which: 'both' });
+      App.flash('设备身份已随机（立即生效）');
+    } catch (e) {
+      App.flash('随机失败：' + e.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   /**
@@ -58,16 +86,17 @@ const SourceAccountDevice = (() => {
       const row = btn.closest('.skey-row');
       if (!row) return;
       if (!ctx.call) { App.flash('面板未就绪，请刷新页面后重试', true); return; }
+      if (typeof window !== 'undefined' && window.__relayUserSide) {
+        randomUserDevice(ctx, row);
+        return;
+      }
       SourceAccountDeviceModal.openDeviceModal(row, ctx);
     });
   }
 
   /**
    * 弹窗挂载后调用。
-   * @param {object} o
-   * @param {Function} o.call       (route, body) => Promise
-   * @param {number}   o.sourceId   源 id（新增为 0）
-   * @param {string}   o.protocol   源协议
+   * @param {object} o { call: (route, body) => Promise, sourceId: number, protocol: string }
    */
   function mount(o) {
     ctx = {
