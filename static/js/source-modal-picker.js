@@ -86,7 +86,7 @@ const SourceModalPicker = (() => {
     const DESC = {
       normal: '普通上游接口：填上游 URL 与 API Key，可选 OpenAI 兼容或 Anthropic Messages 协议。'
         + '同一个源可配多个密钥做主备。',
-      relay: '反代渠道：借用官方客户端的登录态转发（Trae / WorkBuddy 等）。'
+      relay: '反代渠道：借用官方客户端的登录态转发（Trae / WorkBuddy / Qoder 等）。'
         + '需要先选协议，再登录或上传凭据；每个渠道可挂多个账号，各自签到与积分。',
     };
     let kind = 'normal';

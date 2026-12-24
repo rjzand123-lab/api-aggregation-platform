@@ -147,9 +147,9 @@
 # 上游无响应超时（2026-12-09）：必须同时钉住「流式开门前 30s 失败换号」
 # 与「开门后的长回答/非流式不受 30s 限制」，否则容易把慢回答误杀或再次干等 180s。
 !internal/app/upstream_header_timeout_test.go
-# 上游排队（2026-12-13）：10605 的外层码是 403，取码一旦退回外层就会被
+# 上游排队（2026-12-13）：Qoder 10605 的外层码是 403，取码一旦退回外层就会被
 # 判成「凭据失效」锁源 30 分钟，而真实语义只是等 30 秒。用例钉住三件事：
-# 三层字符串信封里必须取到 10605、文案形式（「上游 403：{…}」）同样取得到、
+# 三层字符串信封里必须取到 10605、文案形式（「Qoder 上游 403：{…}」）同样取得到、
 # 非排队文本（4026/4008/上下文超限）一条都不能误判。
 !internal/app/upstream_queue_test.go
 !internal/app/failover_timeout_test.go
@@ -166,6 +166,11 @@
 !internal/app/refund_calc_test.go
 !internal/app/refund_batch_test.go
 !internal/app/billing_unit_test.go
+!internal/app/qoder_toolindex_test.go
+# Qoder 排队等待（2026-12-24）：官方插件收 10605 会轮询 queue/status 放行后重试，
+# 网关此前直接把 429 甩给客户端导致「一调用就不行」。用例钉住 queue/status 解析、
+# 轮询等待与取消、请求身份（queueType/modelKey）提取。
+!internal/app/qoder_queue_test.go
 !internal/app/redact_test.go
 !internal/app/stream_buffer_limit_test.go
 !internal/app/geminicli_buffer_limit_test.go

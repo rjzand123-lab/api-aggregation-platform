@@ -1,4 +1,4 @@
-// 上游排队信号的回归测试：上游 10605 / RESOURCE_LIMIT 取码与等待秒数。
+// 上游排队信号的回归测试：Qoder 10605 / RESOURCE_LIMIT 取码与等待秒数。
 //
 // 这里的样本全部来自 request_logs 124499/124500 的真实原文（三层字符串信封）。
 package app
@@ -7,18 +7,18 @@ import (
 	"testing"
 )
 
-// nestedQueueBody 线上原文（外层 403，内层 10605 排队）
-const nestedQueueBody = `{"code":"403","message":"{\"code\":\"10605\",\"message\":\"{\\\"isQueued\\\":true,\\\"modelKey\\\":\\\"dfmodel\\\",\\\"queueCount\\\":0,\\\"queueType\\\":\\\"p2\\\",\\\"retryAfterSeconds\\\":30,\\\"serviceAvailable\\\":false,\\\"subCode\\\":\\\"RESOURCE_LIMIT\\\",\\\"waitTime\\\":30}\",\"subCode\":\"RESOURCE_LIMIT\"}"}`
+// qoderQueueBody 线上原文（外层 403，内层 10605 排队）
+const qoderQueueBody = `{"code":"403","message":"{\"code\":\"10605\",\"message\":\"{\\\"isQueued\\\":true,\\\"modelKey\\\":\\\"dfmodel\\\",\\\"queueCount\\\":0,\\\"queueType\\\":\\\"p2\\\",\\\"retryAfterSeconds\\\":30,\\\"serviceAvailable\\\":false,\\\"subCode\\\":\\\"RESOURCE_LIMIT\\\",\\\"waitTime\\\":30}\",\"subCode\":\"RESOURCE_LIMIT\"}"}`
 
 func TestUpstreamCodeOfPrefersNestedBusinessCode(t *testing.T) {
-	if got := UpstreamCodeOf([]byte(nestedQueueBody)); got != "10605" {
+	if got := UpstreamCodeOf([]byte(qoderQueueBody)); got != "10605" {
 		t.Fatalf("取码应为内层业务码 10605，实际 %q", got)
 	}
 }
 
 func TestUpstreamCodeFromStreamReason(t *testing.T) {
-	// 流内错误帧被包成「上游 403：{...}」的文案，取码不能取到 403。
-	reason := "上游 403：" + nestedQueueBody
+	// 流内错误帧被包成「Qoder 上游 403：{...}」的文案，取码不能取到 403。
+	reason := "Qoder 上游 403：" + qoderQueueBody
 	if got := UpstreamCodeOf([]byte(reason)); got != "10605" {
 		t.Fatalf("文案取码应为 10605，实际 %q", got)
 	}
@@ -31,7 +31,7 @@ func TestNormalizeQueueCode(t *testing.T) {
 }
 
 func TestUpstreamQueueSignal(t *testing.T) {
-	sig := UpstreamQueueSignal([]byte(nestedQueueBody))
+	sig := UpstreamQueueSignal([]byte(qoderQueueBody))
 	if !sig.Queued {
 		t.Fatal("应识别为排队")
 	}
@@ -44,7 +44,7 @@ func TestUpstreamQueueSignal(t *testing.T) {
 }
 
 func TestUpstreamQueueSignalFromReasonText(t *testing.T) {
-	sig := UpstreamQueueSignal([]byte("上游 403：" + nestedQueueBody))
+	sig := UpstreamQueueSignal([]byte("Qoder 上游 403：" + qoderQueueBody))
 	if !sig.Queued || sig.RetryAfter != 30 {
 		t.Fatalf("文案里也要能识别排队与秒数，实际 %+v", sig)
 	}

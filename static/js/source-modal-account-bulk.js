@@ -4,7 +4,8 @@
 
 const SourceAccountBulk = (() => {
   // 支持签到/积分的协议；与服务端 app.RelayAccountSupported() 保持同一清单
-  const SUPPORTED = ['trae', 'workbuddy', 'doubao'];
+  //（加了 qoder：它有每日活动，领取走 POST /sash/api/v1/me/campaigns/<id>/claim）
+  const SUPPORTED = ['trae', 'workbuddy', 'qoder', 'doubao'];
   let sourceId = 0;
   let protocol = '';
   let apiBase = '/api/admin';

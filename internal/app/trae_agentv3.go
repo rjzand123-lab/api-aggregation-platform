@@ -248,7 +248,7 @@ func (a *App) traeA3BuildHeaders(src, cred map[string]any, pin, requestedAt stri
 	}
 	appVer := a.traeAppVersionOf(cred)
 	versionCode := Itoa(traeVersionCodeOf(cred))
-	requestID := KiroUUID4()
+	requestID := QoderUUID4()
 	trace := strings.ReplaceAll(requestID, "-", "")
 	if len(trace) > 32 {
 		trace = trace[:32]

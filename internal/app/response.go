@@ -165,7 +165,7 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	// 真正写字节时由唯一写入口发（ensureStreamHeaders，见 stream_overdraft_write.go
 	// 文件头「为什么推迟」与「正常流字节为何不变」）。
 	if o, done := pipeSpecialProto(w, flusher, body, proto, modelHint, isResponses, isAnthropic, out); done {
-		// 私有协议管道（gemini-cli / doubao）自己判内容与收尾：
+		// 私有协议管道（qoder / gemini-cli / doubao）自己判内容与收尾：
 		// 写过东西就算有内容（它们各自的写入口已置 HeadersSent），
 		// 失败由各自的 SSEError 上报。
 		if o.WroteAny {
@@ -631,7 +631,48 @@ func (errEmptyJSON) Error() string { return "app: JSON 编码结果为空或 nul
 
 var _ = time.Now
 
-// ---------------------------------------------------------------- Gemini 流式管道
+// ---------------------------------------------------------------- Qoder / Gemini 流式管道
+
+// pipeQoderStream Qoder SSE → OpenAI chat SSE（按原始块读取）
+//
+// 上游把 OpenAI chunk 包在 {"statusCodeValue":200,"body":"..."} 里，
+// body 是字符串，所以必须按 \n\n 找帧边界并做两层解包。
+func pipeQoderStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, out StreamOutcome) StreamOutcome {
+	conv := NewQoderStreamConverter()
+	// 与 pipeStream 共用同一个写入口（见 stream_overdraft_write.go）：
+	// 响应头在首字节才发，空流时一个字节都不发，httpsrv 才能用真实 502 收尾。
+	sw := newStreamWriter(w, flusher, nil, nil, &out, nil)
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := body.Read(buf)
+		if n > 0 {
+			if s := conv.Feed(string(buf[:n])); s != "" {
+				out.ContentSeen = true
+				sw.write(s)
+			}
+			if conv.SSEError() != "" {
+				break
+			}
+		}
+		if err != nil {
+			// 客户端断开导致的 context.Canceled 不算上游失败（同 response_part2）
+			if err != io.EOF && !errors.Is(err, context.Canceled) {
+				out.Err = err
+			}
+			break
+		}
+	}
+	if conv.SSEError() != "" {
+		out.ErrMsg = conv.SSEError()
+	}
+	// 把流里收集到的用量回填给计费/日志。
+	//
+	// 这一步此前缺失，导致 qoder 渠道「调用成功但 token 全是 0」：
+	// 日志与扣费都靠 out.Usage，而 qoder 走的是独立管道，
+	// 不像 PipeStreamProto 那样有 out.Usage = ExtractUsageTokens(u)。
+	out.Usage = ExtractUsageTokens(conv.Usage())
+	return out
+}
 
 // ---- 合并自 response_part5.go ----
 

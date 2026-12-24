@@ -23,6 +23,7 @@
     const names = {
       workbuddy: 'WorkBuddy（腾讯 CodeBuddy 通道）',
       trae: 'Trae（字节 Trae CN）',
+      qoder: 'Qoder（阿里 Qoder CN）',
       doubao: '豆包（Doubao 网页版）',
     };
     return allowed.filter(p => names[p]).map(p =>

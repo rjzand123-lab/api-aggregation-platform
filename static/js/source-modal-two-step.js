@@ -1,7 +1,7 @@
 /* ============================================================
    管理端 / 用户端 · 新增源「类型 → 反代渠道」两级选择器（2026-12-23）
    职责：先选「正常接口 / 反代渠道」；选反代后展开渠道清单（Trae /
-         WorkBuddy / 豆包 等，来自后端 wb_protocols 或授权清单），
+         WorkBuddy / Qoder / 豆包 等，来自后端 wb_protocols 或授权清单），
          选定渠道再打开该渠道自己的编辑弹窗。
    为什么独立文件：管理端与用户端必须同一条两级语义，写两份会分叉。
    依赖：App.modal/App.esc，Api.call（可选，用于拉协议清单）。
@@ -11,11 +11,12 @@
 const SourceModalTwoStep = (() => {
   const T = App.esc;
   const KNOWN_NAMES = {
-    trae: 'Trae', workbuddy: 'WorkBuddy', doubao: '豆包'
+    trae: 'Trae', workbuddy: 'WorkBuddy', qoder: 'Qoder', doubao: '豆包'
   };
   const KNOWN_NOTES = {
     trae: '字节 Trae 客户端通道，支持扫码/凭据解析、积分、签到、模型与档位',
     workbuddy: '腾讯 WorkBuddy / CodeBuddy 通道，支持扫码登录、积分、签到与自动化',
+    qoder: '阿里 Qoder 通道，支持 PAT 登录、模型目录、额度与每日奖励',
     doubao: '豆包网页版 Cookie 通道（文本对话）',
   };
 
@@ -54,7 +55,7 @@ const SourceModalTwoStep = (() => {
             正常接口<span class="src-tab-n">OpenAI / Anthropic / 支付宝</span>
           </button>
           <button type="button" class="src-tab" role="tab" aria-selected="false" data-kind="relay">
-            反代渠道<span class="src-tab-n">Trae / WorkBuddy</span>
+            反代渠道<span class="src-tab-n">Trae / WorkBuddy / Qoder</span>
           </button>
         </div>
         <div id="ts-step"></div>

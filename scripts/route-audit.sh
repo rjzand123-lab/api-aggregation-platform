@@ -94,6 +94,8 @@ POST_ROUTES=(
   "cdn_set|{\"mode\":\"cloudflare\",\"trusted_cidrs\":\"\",\"ip_header\":\"x-forwarded-for\",\"trust_all\":0}"
   "quality_set|{\"context_guard_mode\":1}"
   "billing_switch|{\"billing_enforce\":1}"
+  "qoder_pat_login|{\"pat\":\"bad\"}"
+  "qoder_probe|{\"credential\":\"garbage\"}"
   "qwencode_device_start|{}"
   "qwencode_device_poll|{\"device_code\":\"AAAAAAAAAAAAAAAAAAAA\"}"
   "geminicli_probe|{\"credential\":\"notjson\"}"

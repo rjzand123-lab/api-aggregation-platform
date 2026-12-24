@@ -27,6 +27,7 @@ const AdminUserSettingsForm = (() => {
   const RELAY_PROTO_OPTS = [
     ['workbuddy', 'WorkBuddy'],
     ['trae', 'Trae'],
+    ['qoder', 'Qoder'],
     ['doubao', '豆包'],
   ];
 

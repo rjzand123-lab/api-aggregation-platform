@@ -297,7 +297,7 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 	if s := strings.TrimSpace(strOf(body, "session_id")); s != "" {
 		payload["session_id"] = s
 	} else {
-		payload["session_id"] = KiroUUID4()
+		payload["session_id"] = QoderUUID4()
 	}
 	if mt := intOf(body, "max_tokens"); mt > 0 {
 		payload["max_tokens"] = mt

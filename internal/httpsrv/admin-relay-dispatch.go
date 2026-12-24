@@ -37,6 +37,8 @@ func (s *Server) relayAccountDispatch(w http.ResponseWriter, r *http.Request, ro
 		s.adminRelayCreditsSettings(w, r, body)
 	case "relay_wb_thinking":
 		s.adminRelayWbThinking(w, r, body)
+	case "relay_qoder_settings":
+		s.adminRelayQoderSettings(w, r, body)
 	case "relay_device_get":
 		s.adminRelayDeviceGet(w, r, body, ownerUID)
 	case "relay_device_reset":
@@ -115,6 +117,28 @@ func (s *Server) userRelayRoute(w http.ResponseWriter, r *http.Request, route st
 	case "wb_model_probe":
 		s.adminRelayWbModelProbe(w, r, uid)
 
+	// ---- Qoder 专属（PAT 换取凭据 / 模型目录 / 额度 / 每日奖励）----
+	// PAT 换取不读库内凭据，无越权面；其余三条内部按 ownerUID 校验归属。
+	case "qoder_pat_login":
+		s.adminRelayProvidersQoderPatLoginForOwner(w, r, uid)
+	case "qoder_oauth_begin", "qoder_oauth_poll":
+		s.adminRelayQoderOAuthForOwner(w, r, route, uid)
+	case "qoder_probe":
+		s.adminRelayProvidersQoderProbe(w, r, uid)
+	case "qoder_credits":
+		s.adminRelayProvidersQoderCredits(w, r, uid)
+	case "qoder_checkin":
+		s.adminRelayProvidersQoderCheckin(w, r, uid)
+	case "qoder_web_search":
+		s.adminRelayQoderWebSearch(w, r, uid)
+	case "qoder_image_search":
+		s.adminRelayQoderImageSearch(w, r, uid)
+	case "qoder_draw_image":
+		s.adminRelayQoderDrawImage(w, r, uid)
+	case "qoder_video_submit":
+		s.adminRelayQoderVideoSubmit(w, r, uid)
+	case "qoder_video_poll":
+		s.adminRelayQoderVideoPoll(w, r, uid)
 	// 单账号可用性测试：uid 用于源归属校验（内联凭据仍允许）
 	case "trae_test_account":
 		s.adminRelayTestAccount(w, r, uid)

@@ -2,8 +2,8 @@ schema_version: 1
 module_path: m-1b37588b419cf3e1
 title: internal/app · 43
 dir_name: m-1b37588b419cf3e1
-scope: [internal/app/productwrite_test.go, internal/app/protocol_validate.go, internal/app/proxy.go, internal/app/quality.go, internal/app/quality_fields.go]
-source_files: [internal/app/productwrite_test.go, internal/app/protocol_validate.go, internal/app/proxy.go, internal/app/quality.go, internal/app/quality_fields.go]
+scope: [internal/app/productwrite_test.go, internal/app/protocol_validate.go, internal/app/proxy.go, internal/app/qoder.go, internal/app/qoder_account.go, internal/app/qoder_sign.go, internal/app/qoder_stream.go, internal/app/qoder_stream_usage_test.go, internal/app/qoder_toolindex.go, internal/app/qoder_toolindex_test.go, internal/app/quality.go, internal/app/quality_fields.go]
+source_files: [internal/app/productwrite_test.go, internal/app/protocol_validate.go, internal/app/proxy.go, internal/app/qoder.go, internal/app/qoder_account.go, internal/app/qoder_sign.go, internal/app/qoder_stream.go, internal/app/qoder_stream_usage_test.go, internal/app/qoder_toolindex.go, internal/app/qoder_toolindex_test.go, internal/app/quality.go, internal/app/quality_fields.go]
 children: []
 depends_on: [m-07315f3c47156270, m-148062edd110c34b, m-1d053c1d26143016, m-2400ecbcc006e1e9, m-40417cb9be83b33b, m-51e87e1265270811, m-690f8d33859f4708, m-74e8cbe61ffa65c9, m-7cf244681d2584de, m-8d17296b8f07d1e1, m-a4d456dc66e918cc, m-ab910bb28d302f2d, m-c397ded8b27b36e7, m-f34846cfe808dabd, m-fea8c65a6f5d531f]
 page: zh/content/核心功能模块/m-1b37588b419cf3e1.md

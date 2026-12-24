@@ -90,6 +90,7 @@ func RelayProtocols() map[string]bool {
 		"kiro":       true,
 		"workbuddy":  true,
 		"gemini-cli": true,
+		"qoder":      true,
 		"qwen-code":  true,
 		"iflow":      true,
 		"doubao":     true,

@@ -3,12 +3,13 @@
    职责：按后端 relay_protocols() 的登记清单渲染协议下拉；选中协议变化时
          按「协议 → 主体」映射重绘：
            workbuddy  → RelayWb（账号区域/扫码登录/积分/签到/档位实测）
+           qoder      → RelayQoder（PAT 登录 + 拉模型目录）
            qwen-code  → RelayDevice（设备码：生成→授权链接→轮询取凭据）
            iflow      → RelayKey（API Key）；gemini-cli → RelayCreds（粘贴凭据 JSON）
          未登记协议降级为「按普通源处理」。同时提供共享凭据框与协议元数据回调。
    凭据：共享凭据框（#relay-cred）各协议都可手填 JSON；保存仍走主表单
          source_save，本面板只负责产出凭据与设定字段。
-   依赖：RelayWb / RelayDevice / RelayKey / RelayCreds、SourceRelayTabs
+   依赖：RelayWb / RelayQoder / RelayDevice / RelayKey / RelayCreds、SourceRelayTabs
    文件名说明：改版后改日期后缀（不用 ?v=），规避 12h 静态缓存拿不到新 JS。
 
    拆分（2026-11-25）：原文件 285 行，超 200 行硬上限，按职责切成 2 个片段模块，
@@ -34,7 +35,9 @@ const SourceRelayPanel = (() => {
     document.getElementById('relay-top').innerHTML = top;
     document.getElementById('relay-ops').innerHTML = opsHtml;
     if (id === 'workbuddy' && typeof RelayWb !== 'undefined') RelayWb.bind(ops);
-    else if ((id === 'qwen-code' || id === 'kiro') && typeof RelayDevice !== 'undefined') {
+    else if (id === 'qoder' && typeof RelayQoder !== 'undefined') {
+      RelayQoder.bind({ call, currentCred, ctx, setCredential });
+    } else if ((id === 'qwen-code' || id === 'kiro') && typeof RelayDevice !== 'undefined') {
       // 设备码协议 → 各自的后台路由（新增设备码渠道只需在这张表里加一行）
       const devRoutes = {
         'qwen-code': ['qwencode_device_start', 'qwencode_device_poll'],
@@ -113,7 +116,7 @@ const SourceRelayPanel = (() => {
       sel.appendChild(o);
     });
     const ids = list.map(p => p.id);
-    // 编辑既有反代源：优先选中该源自身的协议
+    // 编辑既有反代源：优先选中该源自身的协议（qoder 源打开即进 qoder 模式）
     if (ctx.srcProtocol && ids.indexOf(ctx.srcProtocol) !== -1) sel.value = ctx.srcProtocol;
     // 两级选择器已选渠道（新增）：直接用该渠道，隐藏重复的协议下拉
     else if (ctx.presetProtocol && ids.indexOf(ctx.presetProtocol) !== -1) {

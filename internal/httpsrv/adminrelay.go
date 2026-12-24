@@ -35,6 +35,12 @@ var relayProtocols = []relayProtocolMeta{
 		"粘贴 WorkBuddy 凭据 JSON（accessToken / refreshToken / uid / domain / expiresAtMs）",
 		"qr", "workbuddy",
 		[]string{"auth", "refresh", "catalog", "upstream", "login", "billing", "probe-effort"}},
+	{"qoder", "Qoder（阿里 Qoder CN）",
+		"阿里 Qoder CN 官方客户端通道（COSY 签名 + Encode=1），凭据由管理员 PAT 登录生成，token 过期自动续期",
+		"https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1",
+		"粘贴 Qoder 凭据 JSON（token / refreshToken / uid / machineId / expiresAtMs），可用「PAT 登录」一键生成",
+		"pat", "qoder",
+		[]string{"auth", "token", "catalog", "upstream", "sign", "stream"}},
 	{"doubao", "豆包（Doubao 网页版）",
 		"字节豆包网页会话通道：凭据为扫码登录后的浏览器 Cookie（无需 a_bogus 签名）。上游是私有 JSON + 字节跳动三行帧（非标准 SSE），只支持文本输入；模型由菜单 model_item_key 指定，工作任务模型走会员额度",
 		"https://www.doubao.com/chat/completion",
@@ -486,7 +492,7 @@ func (s *Server) adminRelayTraeRates(w http.ResponseWriter, r *http.Request, own
 
 // relayCredentialWithKey 同 relayCredential，但额外返回 source_keys.id
 //
-// gemini-cli / qwen-code 等需要续期的渠道要把新 token 回写到对应密钥行，
+// gemini-cli / qwen-code / qoder 等需要续期的渠道要把新 token 回写到对应密钥行，
 // 只有 keyID 存在时才能写；内联凭据（尚未保存）keyID 为 0。
 func (s *Server) relayCredentialWithKey(r *http.Request, ownerUID ...int) (plain string, keyID int, errMsg string) {
 	body, err := decodeJSONBody(r)

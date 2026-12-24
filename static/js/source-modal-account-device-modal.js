@@ -23,7 +23,7 @@ const SourceAccountDeviceModal = (() => {
   /**
    * 该协议是否有「设备身份」概念。
    */
-  const RELAY_PROTOCOLS = ['trae', 'kiro', 'workbuddy', 'gemini-cli', 'qwen-code', 'iflow'];
+  const RELAY_PROTOCOLS = ['trae', 'kiro', 'workbuddy', 'gemini-cli', 'qoder', 'qwen-code', 'iflow'];
 
   const hasDevice = proto => RELAY_PROTOCOLS.indexOf(String(proto || '').trim()) !== -1;
 

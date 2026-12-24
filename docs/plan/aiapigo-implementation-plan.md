@@ -45,7 +45,7 @@
 - 知识库：`wiki/README.md`、`wiki/graph.json`、`wiki/manifest.json`、`wiki/knowledge/card/...`。
 - 文档目录当前仅 `docs/register-machine.md`，缺总纲要求的 architecture / modules / adr / audit / migration 等体系。
 - Git 远端：`gitee`、`github` 两个。
-- 协议现状：已有 OpenAI Chat、Responses、Anthropic Messages；上游含 trae、workbuddy、kiro、qwen-code、iflow、gemini-cli 等反代协议。
+- 协议现状：已有 OpenAI Chat、Responses、Anthropic Messages；上游含 trae、workbuddy、kiro、qoder、qwen-code、iflow、gemini-cli 等反代协议。
 
 ---
 
