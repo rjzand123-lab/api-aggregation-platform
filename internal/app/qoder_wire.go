@@ -441,7 +441,7 @@ func qoderWirePayload(a *App, src map[string]any, c *QoderCredential, body map[s
 	return map[string]any{
 		"request_id":       rid,
 		"request_set_id":   requestSetID,
-		"chat_record_id":   requestSetID,
+		"chat_record_id":   rid,
 		"session_id":       sessionID,
 		"stream":           true,
 		"chat_task":        QoderChatTask,

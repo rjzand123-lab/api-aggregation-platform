@@ -193,6 +193,8 @@ func (a *App) qoderQueueWaitUntil(ctx context.Context, c *QoderCredential, reque
 		}
 		if interval > 0 {
 			if !qoderQueueSleep(ctx, interval, deadline) {
+				log.Printf("[qoder-queue] 等待被取消/超时: err=%v rid=%s model=%s",
+					ctx.Err(), requestSetID, modelKey)
 				return false
 			}
 		}

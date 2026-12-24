@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -199,6 +200,57 @@ func TestQoderQueueParseStatus(t *testing.T) {
 	meta := QoderExtractQueueMeta(`{"code":"403","message":"{\"code\":\"10605\",\"message\":\"{\\\"modelKey\\\":\\\"dfmodel\\\",\\\"queueType\\\":\\\"p2\\\"}\"}"}`)
 	if meta.ModelKey != "dfmodel" || meta.QueueType != "p2" {
 		t.Fatalf("排队 meta 解析不对: %+v", meta)
+	}
+}
+
+func TestQoderRebuildRetryStageProcessing(t *testing.T) {
+	body := map[string]any{
+		"model":    "dfmodel",
+		"messages": []any{map[string]any{"role": "user", "content": "hi"}},
+	}
+	c := &QoderCredential{UID: "u", Token: "t", MachineID: "m"}
+	payload := qoderWirePayload(nil, nil, c, body, "dfmodel")
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	up := &UpstreamRequest{
+		URL:     "https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation?Encode=1",
+		Payload: []byte(QoderObjectEncode(string(raw))),
+	}
+	sent := qoderParseSentPayload(up, "dfmodel")
+	if sent == nil {
+		t.Fatal("应能从已发请求还原任务身份")
+	}
+	origSet := sent.RequestSetID
+	origReq := sent.RequestID
+	origBegin := payload["business"].(map[string]any)["begin_at"]
+	up2, err := qoderRebuildRetry(nil, c, sent, up)
+	if err != nil {
+		t.Fatalf("重建重试请求失败: %v", err)
+	}
+	m := qoderDecodeSent(up2)
+	if m == nil {
+		t.Fatal("重建后的请求应可解码")
+	}
+	biz, _ := m["business"].(map[string]any)
+	if biz["stage"] != "processing" {
+		t.Fatalf("重发 business.stage 应为 processing，实际 %v", biz["stage"])
+	}
+	if m["request_set_id"] != origSet || biz["id"] != origSet {
+		t.Fatalf("重发应保持 request_set_id / business.id，实际 %v / %v", m["request_set_id"], biz["id"])
+	}
+	if m["request_id"] == origReq {
+		t.Fatal("重发应换新的 request_id")
+	}
+	if m["chat_record_id"] != m["request_id"] {
+		t.Fatalf("chat_record_id 应等于本次 request_id，实际 %v vs %v", m["chat_record_id"], m["request_id"])
+	}
+	if b1, ok1 := qoderNum(biz["begin_at"]); !ok1 || fmt.Sprint(int64(b1)) != fmt.Sprint(origBegin) {
+		t.Fatalf("重发应保持 business.begin_at，实际 %v vs %v", biz["begin_at"], origBegin)
+	}
+	if m["session_id"] != payload["session_id"] {
+		t.Fatalf("重发应保持 session_id，实际 %v vs %v", m["session_id"], payload["session_id"])
 	}
 }
 

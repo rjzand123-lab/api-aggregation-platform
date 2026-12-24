@@ -47,13 +47,21 @@ func qoderParseSentPayload(up *UpstreamRequest, fallbackModel string) *qoderSent
 	return id
 }
 
-// qoderRebuildRetry 原样复用 payload，只换 request_id / chat_record_id，
-// 并重新 Encode=1 与 COSY 签名（request_set_id / session_id / business 不变）
+// qoderRebuildRetry 复用同一轮任务身份重发：只换 request_id / chat_record_id，
+// 并把 business.stage 从 start 切到 processing（与插件 host.mjs 同口径：
+// request_set_id 不变时重发仍是「继续原任务」；继续发 start 会被上游当成
+// 新任务重新排进 10605 队列），request_set_id / session_id / business.begin_at 不变，
+// 并重新 Encode=1 与 COSY 签名。
 func qoderRebuildRetry(src map[string]any, c *QoderCredential, sent *qoderSentIdentity, up *UpstreamRequest) (*UpstreamRequest, error) {
 	p := copyMap(sent.Payload)
 	newID := QoderUUID4()
 	p["request_id"] = newID
 	p["chat_record_id"] = newID
+	if biz, ok := p["business"].(map[string]any); ok {
+		nb := copyMap(biz)
+		nb["stage"] = "processing"
+		p["business"] = nb
+	}
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return nil, err
@@ -125,11 +133,13 @@ func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain 
 		}
 		if !a.qoderQueueWaitUntil(ctx, c, setID, sent.RequestID, sent.SessionID, queueModel, meta.QueueType, deadline) {
 			log.Printf("[qoder-queue] 等待放行失败/超时: attempt=%d set=%s", i+1, setID)
+			go a.qoderQueueRelease(curUp, c, sent.ModelKey)
 			return curRes, curUp, retried
 		}
 		up2, err := qoderRebuildRetry(src, c, sent, curUp)
 		if err != nil {
 			log.Printf("[qoder-queue] 重建请求失败: attempt=%d err=%v", i+1, err)
+			go a.qoderQueueRelease(curUp, c, sent.ModelKey)
 			return curRes, curUp, retried
 		}
 		r2 := a.ForwardOnceCtx(ctx, src, up2, stream)
@@ -139,7 +149,11 @@ func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain 
 		log.Printf("[qoder-queue] 重发结果: attempt=%d http=%d err=%v bodyLen=%d body=%.160s",
 			i+1, r2.HTTP, r2.Err, len(r2.Body), string(r2.Body))
 		if r2.Err != nil || (r2.HTTP >= 200 && r2.HTTP < 300) || !UpstreamQueueSignal(r2.Body).Queued {
-			go a.qoderQueueRelease(curUp, c, sent.ModelKey)
+			// 成功时不能立刻 ask/finish：此时流式响应还在读取中，提前结束会把
+			// 正在生成的任务收尾掉（插件也不在成功路径调用 finish）。
+			if r2.Err != nil || !(r2.HTTP >= 200 && r2.HTTP < 300) {
+				go a.qoderQueueRelease(curUp, c, sent.ModelKey)
+			}
 			return r2, up2, true
 		}
 	}
