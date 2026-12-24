@@ -6,8 +6,10 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log"
 	"net/url"
 	"regexp"
@@ -249,7 +251,13 @@ func qoderQueueSleep(ctx context.Context, sec int, deadline time.Time) bool {
 func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain string,
 	body map[string]any, stream bool, up *UpstreamRequest, res *UpstreamResponse) (*UpstreamResponse, *UpstreamRequest, bool) {
 
-	if res == nil || res.Err != nil || (res.HTTP >= 200 && res.HTTP < 300) {
+	if res == nil || res.Err != nil {
+		return res, up, false
+	}
+	// Qoder 的 10605 排队是「HTTP 200 + 流内错误信封帧」，不是 HTTP 403：
+	// 先用首帧判别并转成失败形态，否则这里的 2xx 短路永远进不去重试。
+	qoderQueueMarkIfQueued(res)
+	if res.HTTP >= 200 && res.HTTP < 300 {
 		return res, up, false
 	}
 	queued := UpstreamQueueSignal(res.Body).Queued
@@ -314,3 +322,59 @@ func headerValue(headers []HeaderKV, name string) string {
 	}
 	return ""
 }
+
+// qoderQueueMarkIfQueued 识别「HTTP 200 + 流内 10605 错误信封帧」的排队响应。
+// Qoder 的排队不是 HTTP 403：上游先回 200，再在 SSE 帧里用 statusCodeValue=403
+// 的信封报 10605/isQueued。attempt 层看到 200 就短路，排队重试永远进不去；
+// 这里在流开头窥视前若干字节，命中就关流并改写成 429 失败形态，未命中则原样回填。
+func qoderQueueMarkIfQueued(res *UpstreamResponse) {
+	if res == nil || res.StreamBody == nil {
+		return
+	}
+	if res.HTTP < 200 || res.HTTP >= 300 {
+		return
+	}
+	head, _ := io.ReadAll(io.LimitReader(res.StreamBody, 4096))
+	if len(head) == 0 {
+		return
+	}
+	// 窥视完把流拼回去：非排队时调用方还要继续读整条流。
+	res.StreamBody = &prefixedReadCloser{
+		prefix: bytes.NewReader(head),
+		rc:     res.StreamBody,
+	}
+	if !UpstreamQueueSignal(head).Queued && !qoderFrameIsQueueError(head) {
+		return
+	}
+	// 命中排队：关流并转成「失败」形态（保留原文供后续解析 retryAfter/queueType）。
+	_ = res.StreamBody.Close()
+	res.StreamBody = nil
+	res.Body = head
+	res.HTTP = 429
+	res.Err = nil
+}
+
+// qoderFrameIsQueueError 判断流首段里是否出现排队类错误信封帧
+func qoderFrameIsQueueError(head []byte) bool {
+	s := string(head)
+	if !strings.Contains(s, "statusCodeValue") {
+		return false
+	}
+	return strings.Contains(s, "10605") || strings.Contains(s, "isQueued") ||
+		strings.Contains(s, "RESOURCE_LIMIT")
+}
+
+// prefixedReadCloser 把已读取的头部字节拼回流（窥视后不影响调用方继续读）
+type prefixedReadCloser struct {
+	prefix *bytes.Reader
+	rc     io.ReadCloser
+}
+
+func (p *prefixedReadCloser) Read(b []byte) (int, error) {
+	if p.prefix.Len() > 0 {
+		return p.prefix.Read(b)
+	}
+	return p.rc.Read(b)
+}
+
+func (p *prefixedReadCloser) Close() error { return p.rc.Close() }

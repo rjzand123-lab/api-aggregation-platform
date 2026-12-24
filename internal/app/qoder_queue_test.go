@@ -3,8 +3,10 @@ package app
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -146,5 +148,39 @@ func TestQoderQueueWaitPollFailureBacksOff(t *testing.T) {
 	}
 	if polls > 3 {
 		t.Fatalf("失败后应退避而非忙等，300ms 内不应轮询 %d 次", polls)
+	}
+}
+
+// Qoder 排队是「HTTP 200 + 流内 10605 错误信封帧」，不是 HTTP 403。
+// 首帧窥视应能把 200 改写成排队失败形态，普通 200 流则原样保留。
+func TestQoderQueueMarkIfQueuedFromStream(t *testing.T) {
+	queuedBody := `data: {"statusCodeValue":403,"body":"{\"code\":\"10605\",\"message\":\"{\\\"isQueued\\\":true,\\\"modelKey\\\":\\\"dfmodel\\\",\\\"queueType\\\":\\\"p2\\\",\\\"retryAfterSeconds\\\":30}\"}"}`
+	res := &UpstreamResponse{
+		HTTP:       200,
+		StreamBody: io.NopCloser(strings.NewReader(queuedBody)),
+	}
+	qoderQueueMarkIfQueued(res)
+	if res.HTTP != 429 {
+		t.Fatalf("排队帧应改写为 429，实际 %d", res.HTTP)
+	}
+	if res.StreamBody != nil {
+		t.Fatal("命中排队应关闭流（StreamBody 置 nil）")
+	}
+	if !UpstreamQueueSignal(res.Body).Queued {
+		t.Fatalf("改写后的 Body 应能识别排队：%s", string(res.Body))
+	}
+
+	normal := "data: {\"statusCodeValue\":200,\"body\":\"{\\\"choices\\\":[{\\\"delta\\\":{\\\"content\\\":\\\"hi\\\"}}]}\"}\n\n"
+	res2 := &UpstreamResponse{
+		HTTP:       200,
+		StreamBody: io.NopCloser(strings.NewReader(normal)),
+	}
+	qoderQueueMarkIfQueued(res2)
+	if res2.HTTP != 200 || res2.StreamBody == nil {
+		t.Fatalf("普通 200 流不应改写：http=%d stream=%v", res2.HTTP, res2.StreamBody)
+	}
+	got, _ := io.ReadAll(res2.StreamBody)
+	if string(got) != normal {
+		t.Fatalf("普通流内容必须原样保留：%q != %q", string(got), normal)
 	}
 }
