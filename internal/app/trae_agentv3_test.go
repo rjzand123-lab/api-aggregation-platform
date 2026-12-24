@@ -109,23 +109,32 @@ func TestTraeA3BuildTaskBody(t *testing.T) {
 
 func traeA3DecryptForTest(t *testing.T, up *UpstreamRequest) string {
 	t.Helper()
-	baseKey, _ := hex.DecodeString(traeA3BaseKeyHex)
-	salt, _ := hex.DecodeString(up.header("X-Request-Pin"))
-	key := append([]byte(nil), baseKey...)
-	for i := 0; i < 8; i++ {
-		key[i] ^= salt[i]
-	}
-	blob, err := base64.StdEncoding.DecodeString(string(up.Payload))
-	if err != nil {
-		t.Fatalf("payload base64: %v", err)
-	}
-	block, _ := aes.NewCipher(key)
-	gcm, _ := cipher.NewGCM(block)
-	out, err := gcm.Open(nil, blob[:12], blob[12:], []byte(up.header("X-Requested-At")))
-	if err != nil {
-		t.Fatalf("decrypt: %v", err)
+	out := traeA3Decrypt(string(up.Payload), up.header("X-Request-Pin"), up.header("X-Requested-At"))
+	if out == nil {
+		t.Fatalf("decrypt failed")
 	}
 	return string(out)
+}
+
+func TestTraeA3DecryptRoundtripAndMeta(t *testing.T) {
+	plain := `{"a":1,"msg":"你好"}`
+	enc, pin, requestedAt, err := traeA3Encrypt(plain)
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+	if got := traeA3Decrypt(enc, pin, requestedAt); string(got) != plain {
+		t.Fatalf("roundtrip: got %q want %q", got, plain)
+	}
+	// 参数不对/被篡改时必须解不出（返回 nil，调用方保留密文）
+	if got := traeA3Decrypt(enc, pin, requestedAt+"x"); got != nil {
+		t.Fatalf("wrong AAD should fail: %q", got)
+	}
+	if got := traeA3Decrypt(enc, "deadbeefdeadbeef", requestedAt); got != nil {
+		t.Fatalf("wrong pin should fail: %q", got)
+	}
+	if got := traeA3Decrypt("not-base64", pin, requestedAt); got != nil {
+		t.Fatalf("bad input should fail: %q", got)
+	}
 }
 
 func TestTraeA3ImageCurrentTurnFallsBack(t *testing.T) {

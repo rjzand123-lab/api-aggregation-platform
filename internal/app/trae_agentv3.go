@@ -21,6 +21,10 @@ const traeA3BaseKeyHex = "6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68
 // TraeA3Meta 响应侧翻译所需的元信息（工具白名单）
 type TraeA3Meta struct {
 	Allowed map[string]bool
+	// Pin / RequestedAt 是请求体加密时的 salt 与 AAD（分别对应
+	// X-Request-Pin / X-Requested-At 请求头），供日志落盘时解出明文。
+	Pin         string
+	RequestedAt string
 }
 
 // traeA3SettingOn 新通道开关：设置项 trae_agent_v3=0 时强制回旧通道
@@ -100,6 +104,43 @@ func traeA3Encrypt(plaintext string) (body, pin, requestedAt string, err error) 
 	blob = append(blob, nonce...)
 	blob = append(blob, sealed...)
 	return base64.StdEncoding.EncodeToString(blob), hex.EncodeToString(salt), requestedAt, nil
+}
+
+// traeA3Decrypt 解开 traeA3Encrypt 的密文（日志排查用，不改动发往上游的字节）。
+//
+// pin 即 X-Request-Pin（salt 的 hex），requestedAt 即 X-Requested-At（AAD）。
+// 参数不全或校验不过返回 nil，调用方应保留原密文，不丢数据。
+func traeA3Decrypt(encBody, pin, requestedAt string) []byte {
+	baseKey, derr := hex.DecodeString(traeA3BaseKeyHex)
+	if derr != nil || len(baseKey) != 32 {
+		return nil
+	}
+	salt, serr := hex.DecodeString(strings.TrimSpace(pin))
+	if serr != nil || len(salt) != 8 {
+		return nil
+	}
+	blob, berr := base64.StdEncoding.DecodeString(strings.TrimSpace(encBody))
+	if berr != nil || len(blob) < 12+16 {
+		return nil
+	}
+	key := make([]byte, 32)
+	copy(key, baseKey)
+	for i := 0; i < 8; i++ {
+		key[i] ^= salt[i]
+	}
+	block, kerr := aes.NewCipher(key)
+	if kerr != nil {
+		return nil
+	}
+	gcm, gerr := cipher.NewGCM(block)
+	if gerr != nil {
+		return nil
+	}
+	plain, oerr := gcm.Open(nil, blob[:12], blob[12:], []byte(requestedAt))
+	if oerr != nil {
+		return nil
+	}
+	return plain
 }
 
 // traeA3EncodeComponent 近似 JS encodeURIComponent（空格转 %20）
@@ -282,7 +323,7 @@ func (a *App) traeA3BuildRequest(src, cred, body map[string]any) (*UpstreamReque
 		URL:     traeA3Origin + traeA3Path,
 		Headers: headers,
 		Payload: []byte(encBody),
-		A3:      &TraeA3Meta{Allowed: allowed},
+		A3:      &TraeA3Meta{Allowed: allowed, Pin: pin, RequestedAt: requestedAt},
 	}, nil
 }
 

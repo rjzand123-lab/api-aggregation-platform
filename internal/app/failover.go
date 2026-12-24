@@ -844,7 +844,17 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	// 保留实际发往上游的请求体，供 payload_log 落盘排查。
 // 详细决策记录已移入知识库与提交说明。
 	if !at.OK || a.PayloadLogEnabled() {
-		at.Payload = up.Payload
+		// Trae agent-v3 的请求体是 AES-GCM 密文，日志里存明文便于排查
+		// （仅影响落日志的副本，不动发往上游的字节）。
+		if up.A3 != nil {
+			if plain := traeA3Decrypt(string(up.Payload), up.A3.Pin, up.A3.RequestedAt); plain != nil {
+				at.Payload = plain
+			} else {
+				at.Payload = up.Payload
+			}
+		} else {
+			at.Payload = up.Payload
+		}
 	}
 	if res.Err != nil {
 		at.Error = res.Err.Error()
