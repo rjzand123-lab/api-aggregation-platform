@@ -395,3 +395,14 @@ Deepseek-AI破甲12.8更新.zip
 !internal/config/version_test.go
 !internal/app/settings_registry_test.go
 !internal/app/migrate_governance_test.go
+
+# 阶段 2A 协议中心（2026-12-25）：协议注册表单一来源、入站适配器解析/编码与
+# 413 按协议形状都是静默行为——协议清单漂移或形状错了客户端不报错，只是解析失败，必须常驻断言。
+!internal/proto/registry_test.go
+!internal/proto/request_test.go
+!internal/proto/error_test.go
+!internal/proto/adapters/anthropic_test.go
+!internal/proto/adapters/openai_responses_test.go
+!internal/proto/adapters/sse_test.go
+!internal/app/protocol_single_source_test.go
+!internal/httpsrv/protocol_error_test.go

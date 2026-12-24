@@ -8,6 +8,8 @@ package app
 import (
 	"io"
 	"net/http"
+
+	"aiapigo/internal/proto"
 )
 
 // pipeSpecialProto 若 proto 属于私有协议，由对应实现接管并返回 done=true
@@ -28,11 +30,7 @@ func pipeSpecialProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 // 请求侧能建但响应侧无分支的协议（如 kiro）选源阶段直接跳过、入口兜 501，
 // 宁可明确报错也不给伪成功。
 func ResponseSideUnsupported(protocol string) bool {
-	switch lowerTrim(protocol) {
-	case "kiro":
-		return true
-	}
-	return false
+	return proto.ResponseSideUnsupported(protocol)
 }
 
 // ResponseSideUnsupportedMessage 该渠道被拒绝时给调用方的可读文案

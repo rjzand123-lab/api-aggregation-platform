@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"log"
 	"strings"
+
+	"aiapigo/internal/proto"
 )
 
 const (
@@ -55,12 +57,9 @@ type RelayAccountInfo struct {
 	KeyEnabled bool
 }
 
-// relayAccountProtocols 支持「账号视图 + 积分 + 签到」的协议清单
-//
-// 单一来源：cron 的选源 SQL、签到/积分刷新、HTTP 层的账号校验与前端按钮显隐
-// 都以它为准。加一个协议只改这里，避免「某处支持某处不支持」的漂移
-// （此前 relaycron 的 SQL 写死 trae/workbuddy，其它协议即使实现了也永远轮不到）。
-var relayAccountProtocols = []string{"trae", "workbuddy", "qoder", "doubao"}
+// relayAccountProtocols 支持「账号视图 + 积分 + 签到」的协议清单。
+// 由 proto 注册表派生：加协议只改 proto 注册表，避免各处清单漂移。
+var relayAccountProtocols = proto.RelayAccountProtocols()
 
 // relayAccountProtocolSQL 供 SQL IN (...) 使用的协议清单字面量
 //
@@ -399,13 +398,13 @@ func (a *App) RelayCronRun() RelayCronSummary {
 	a.relayCronRunCredits(&sum, tasks.credits)
 
 	// 签到：按下次时间排序，取前 3（最先到的优先）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	creditsLeft := RelayCreditsPerRun - minInt(len(tasks.credits), RelayCreditsPerRun)
 	sortCheckinTasks(tasks.checkins)
 	a.relayCronRunCheckins(&sum, tasks.checkins, now, creditsLeft)
 
 	// 贡献权益失效扫描（2026-11-27）：
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if n := a.SweepRevokedContribKeys(); n > 0 {
 		log.Printf("贡献权益: 本轮解除 %d 个失效的贡献归属", n)
 	}

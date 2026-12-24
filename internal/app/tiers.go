@@ -2,6 +2,8 @@
 // 详细决策记录已移入知识库与提交说明。
 package app
 
+import "aiapigo/internal/proto"
+
 // KEYTYPERELAY 反代密钥类型
 const KEYTypeRelay = 6
 
@@ -85,16 +87,7 @@ func KeyTypeAllowsTier(keyType *int, tier int) bool {
 // RelayProtocols 反代协议集合（这些 protocol 的源属于「反代源」）
 // 详细决策记录已移入知识库与提交说明。
 func RelayProtocols() map[string]bool {
-	return map[string]bool{
-		"trae":       true,
-		"kiro":       true,
-		"workbuddy":  true,
-		"gemini-cli": true,
-		"qoder":      true,
-		"qwen-code":  true,
-		"iflow":      true,
-		"doubao":     true,
-	}
+	return proto.RelayProtocols()
 }
 
 // ---- 合并自 tiers_part2.go ----

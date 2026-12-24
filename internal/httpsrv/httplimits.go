@@ -58,13 +58,9 @@ func bodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := bodyLimitFor(r)
 		if r.ContentLength > limit {
-			// /v1 是 OpenAI 兼容面：错误体必须是 {"error":{message,type,code}}
-			// 形状（SDK 按它解析），不能套管理端/用户端的 {ok:false,error}。
-			if strings.HasPrefix(r.URL.Path, "/v1") {
-				clientAPIError(w, "请求体过大", http.StatusRequestEntityTooLarge, "request_too_large")
-				return
-			}
-			apiErr(w, "请求体过大", http.StatusRequestEntityTooLarge)
+			// 形状按入站协议定：/v1/messages 走 Anthropic，其余 /v1 走 OpenAI，
+			// 管理端/认证平台保持 {ok:false,error}。不能一律套 OpenAI 形状。
+			writeProtocolError(w, r, http.StatusRequestEntityTooLarge, "request_too_large", "", "请求体过大")
 			return
 		}
 		if r.Body != nil {

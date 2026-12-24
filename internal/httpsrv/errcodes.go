@@ -1,37 +1,7 @@
 // 对外错误码登记表：客户端看到的每一个 error.type 的唯一来源。
-//
-// ## 为什么要「登记制」
-//
-// 之前 apiErrorDocs（用户端错误码说明表）是手写的一份，而 clientAPIError
-// 的调用点是另一份。两边必然漂移——实测就漂了：
-//
-//	文档写 404 model_not_found   实际返回 400 model_not_found
-//	文档写 500 internal_error    实际返回 internal_server_error
-//	文档写 403 model_not_allowed 全仓没有这个 type
-//	文档写 504 upstream_timeout  全仓没有产生点
-//
-// 反过来 key_type_mismatch / thinking_not_supported / unsupported_parameter /
-// invalid_tool_call_structure / context_budget_exceeded / not_found 这些
-// **真实会返回**的 type 表里一个都没有，用户按文档排查必然扑空。
-//
-// 现在两边都从 errCodeTable 取：改一处即两边同步。
-//
-// 维护约束（改这张表前必读）：
-//  1. 只登记**有真实产生点**的 type。改造前 504 upstream_timeout 写在文档里
-//     却全仓没有产生点，用户按文档排查永远等不到它——表本身在骗人。
-//  2. 新增 clientAPIError 调用点必须同时登记，否则文档里查不到。
-//  3. 同一个 type 不能挂两个不同状态码，也不能用同一 type 表达两种不同
-//     的处理动作（例：本地 JSON 解析失败与「上游不认字段」必须分开）。
-//
-// ## error.type 与 HTTP 状态码必须语义一致
-//
-// 客户端 SDK 多数按 error.type 决定是否退避重试：
-//
-//	· 429 配 type=upstream_error → 该退避的不退避，立刻重试把上游再打一遍
-//	· 502 配 type=rate_limit_exceeded → 该换模型的去死等
-//
-// 因此 type 一律由 statusCode 派生（errorTypeForStatus），
-// 只在有更精确的语义时才由调用方显式指定。
+// 登记制约束：只登记有真实产生点的 type；新增 clientAPIError 调用点必须同时登记；
+// 一个 type 不挂两个状态码，也不表达两种处理动作。type 默认由状态码派生，
+// 仅在语义更精确时由调用方指定。详细决策记录已移入知识库与提交说明。
 package httpsrv
 
 import "aiapigo/internal/app"
@@ -87,6 +57,8 @@ var errCodeTable = []errCodeDoc{
 		"上游账号需要先完成验证（实名/人机验证/激活）才能调用。请联系管理员到对应渠道面板完成验证后重试"},
 	{404, "not_found",
 		"接口路径不存在。请核对请求地址：聊天为 /v1/chat/completions，Responses 为 /v1/responses，Anthropic 为 /v1/messages"},
+	{413, "request_too_large",
+		"请求体超过大小上限（已鉴权接口 8MB，匿名入口 64KB）。请缩短输入或减少附带文件后重试"},
 	{429, "rate_limit_exceeded",
 		"已达今日请求上限，或上游限流。请按响应头 Retry-After 的秒数退避后重试（不要立刻重试，否则会持续命中限流）"},
 	{429, app.CodeUpstreamQuota,
@@ -131,13 +103,7 @@ func apiErrorDocs() []map[string]any {
 	return out
 }
 
-// errDocHint 按 error.type 查登记表里的「含义 + 怎么做」文案
-//
-// 用于上游 2xx + 业务错误信封的情形：此时 HTTP 状态码是 200，
-// publicFailMessage 只能按 502 兜底说「服务暂时不可用，请稍后重试」——
-// 而真实原因是「上下文超限，该缩短输入」。用登记表文案能直接指对方向。
-//
-// 返回空串表示该 type 未登记（调用方回落到原有文案，不要凭空编造）。
+// errDocHint 按 error.type 查登记表里的「含义 + 怎么做」文案；空串表示未登记。
 func errDocHint(typ string) string {
 	if typ == "" {
 		return ""
@@ -156,6 +122,8 @@ func errDocHint(typ string) string {
 // 优先级：调用方给的上游归一码 > 状态码派生。
 func errorTypeForStatus(code int) string {
 	switch {
+	case code == 413:
+		return "request_too_large"
 	case code == 429:
 		return "rate_limit_exceeded"
 	case code == 402:
@@ -174,14 +142,8 @@ func errorTypeForStatus(code int) string {
 	return app.CodeUpstreamGeneric
 }
 
-// upstreamFailType 上游失败时的 error.type
-//
-// 顺序：上游归一码（最精确）→ 状态码派生。
-//
-// 为什么不能一律 upstream_error（改造前的做法）：上游回 429 时
-// 就变成「HTTP 429 + type=upstream_error」这种自相矛盾的组合，
-// SDK 按 type 判断时不会退避（详见 chat_part4.go 的 cooldownErrType 注释，
-// 那里已经为选源路径修过同一个问题，失败路径此前漏了）。
+// upstreamFailType 上游失败时的 error.type：上游归一码（最精确）→ 状态码派生。
+// 不能一律 upstream_error，避免「HTTP 429 + type=upstream_error」让 SDK 不按类型退避。
 func upstreamFailType(code int, norm string) string {
 	if norm != "" {
 		return norm

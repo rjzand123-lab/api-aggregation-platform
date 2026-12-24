@@ -244,3 +244,17 @@ internal/observability/log.go
 internal/observability/requestid.go
 scripts/check-backup.sh
 scripts/check-modules.sh
+
+internal/app/upstream_protocol_registry.go
+internal/httpsrv/protocol_error.go
+internal/proto/adapters/anthropic.go
+internal/proto/adapters/helpers.go
+internal/proto/adapters/openai_chat.go
+internal/proto/adapters/openai_responses.go
+internal/proto/adapters/sse.go
+internal/proto/error.go
+internal/proto/registry.go
+internal/proto/request.go
+internal/proto/response.go
+internal/proto/stream.go
+internal/proto/validate.go
