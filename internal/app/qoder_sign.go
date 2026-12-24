@@ -257,6 +257,27 @@ func QoderEncodeBody(plain string) string {
 	return sb.String()
 }
 
+// QoderDecodeBody 逆向 Encode=1 编码，用于还原已发出的请求体（排队重试复用身份）。
+func QoderDecodeBody(encoded string) (string, bool) {
+	n := len(encoded)
+	edge := n / 3
+	reordered := encoded[n-edge:] + encoded[edge:n-edge] + encoded[:edge]
+	var table [256]byte
+	for i := 0; i < 64; i++ {
+		table[qoderEncAlphabet[i]] = qoderStdAlphabet[i]
+	}
+	table['$'] = '='
+	out := make([]byte, n)
+	for i := 0; i < n; i++ {
+		out[i] = table[reordered[i]]
+	}
+	raw, err := base64.StdEncoding.DecodeString(string(out))
+	if err != nil || !json.Valid(raw) {
+		return "", false
+	}
+	return string(raw), true
+}
+
 // QoderEncryptIdentity 加密身份块：AES-128-CBC(userInfo) + RSA(aesKey)
 //
 // 返回 (infoB64, cosyKeyB64)。

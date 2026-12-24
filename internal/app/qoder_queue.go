@@ -145,8 +145,10 @@ func qoderQueueInterval(res qoderQueuePollResult) int {
 	return sec
 }
 
-// qoderQueuePollOnce 发一次 queue/status 请求
-func (a *App) qoderQueuePollOnce(c *QoderCredential, requestSetID, modelKey, queueType string) (qoderQueuePollResult, bool) {
+// qoderQueuePollOnce 发一次 queue/status 请求。
+// requestSetID 必须是原始请求的 request_set_id；requestID/sessionID 只用于请求头，
+// 与官方插件一致（轮询与排队重试共享同一 session，X-Request-Id 为当前请求 id）。
+func (a *App) qoderQueuePollOnce(c *QoderCredential, requestSetID, requestID, sessionID, modelKey, queueType string) (qoderQueuePollResult, bool) {
 	rawURL := qoderQueueStatusURL(QoderRegion(c), requestSetID, modelKey, queueType)
 	headers, err := QoderCosyHeaders(nil, rawURL, c)
 	if err != nil {
@@ -160,6 +162,12 @@ func (a *App) qoderQueuePollOnce(c *QoderCredential, requestSetID, modelKey, que
 		HeaderKV{"Cosy-ClientType", QoderCosyClientType},
 		HeaderKV{"Cosy-MachineOS", QoderMachineOS()},
 	)
+	if requestID != "" {
+		headers = append(headers, HeaderKV{"X-Request-Id", requestID})
+	}
+	if sessionID != "" {
+		headers = append(headers, HeaderKV{"X-Session-ID", sessionID})
+	}
 	res := a.probeHTTP("GET", rawURL, headers, nil, 30*time.Second)
 	if res.Err != nil || res.HTTP < 200 || res.HTTP >= 300 {
 		log.Printf("[qoder-queue] queue/status 请求失败: err=%v http=%d body=%.160s",
@@ -175,14 +183,14 @@ func (a *App) qoderQueuePollOnce(c *QoderCredential, requestSetID, modelKey, que
 }
 
 // qoderQueueWait 等待排队放行（true = 已放行可重试）
-func (a *App) qoderQueueWait(ctx context.Context, c *QoderCredential, requestSetID, modelKey, queueType string) bool {
+func (a *App) qoderQueueWait(ctx context.Context, c *QoderCredential, requestSetID, requestID, sessionID, modelKey, queueType string) bool {
 	deadline := time.Now().Add(time.Duration(a.queueMaxWaitFor()) * time.Second)
-	return a.qoderQueueWaitUntil(ctx, c, requestSetID, modelKey, queueType, deadline)
+	return a.qoderQueueWaitUntil(ctx, c, requestSetID, requestID, sessionID, modelKey, queueType, deadline)
 }
 
 // qoderQueueWaitUntil 同 qoderQueueWait，但由调用方给总等待截止时间
 // （重试循环多轮共用同一份 queue_max_wait 预算）。
-func (a *App) qoderQueueWaitUntil(ctx context.Context, c *QoderCredential, requestSetID, modelKey, queueType string, deadline time.Time) bool {
+func (a *App) qoderQueueWaitUntil(ctx context.Context, c *QoderCredential, requestSetID, requestID, sessionID, modelKey, queueType string, deadline time.Time) bool {
 	interval := 0 // 首轮立即查询，之后按上游给的秒数等待
 	failures := 0
 	for {
@@ -194,7 +202,7 @@ func (a *App) qoderQueueWaitUntil(ctx context.Context, c *QoderCredential, reque
 				return false
 			}
 		}
-		st, ok := a.qoderQueuePollOnce(c, requestSetID, modelKey, queueType)
+		st, ok := a.qoderQueuePollOnce(c, requestSetID, requestID, sessionID, modelKey, queueType)
 		if !ok {
 			// 轮询失败不能零间隔忙等：连续 3 次失败放弃，否则按默认间隔退避。
 			failures++
@@ -243,11 +251,85 @@ func qoderQueueSleep(ctx context.Context, sec int, deadline time.Time) bool {
 	}
 }
 
-// qoderQueueRetry 若本次响应是 Qoder 排队（10605），等待放行后重发请求。
-//
-// 对齐官方插件：等待放行后用同一 request_set_id、新 request_id 重发；
-// 若再次 10605 继续下一轮恢复（上限 qoderQueueMaxRecoveries 轮、总等待受
-// queue_max_wait 约束），不是一次失败就把 429 与账号冷却甩给后续请求。
+// qoderSentIdentity 是从「真正发出去的请求体」里还原出的 Qoder 任务身份。
+// 排队恢复必须复用其中的 request_set_id / session_id / business 元数据，
+// 只替换 request_id 与 chat_record_id（与官方插件 streamQoderChat 的重试一致）。
+type qoderSentIdentity struct {
+	RequestSetID string
+	RequestID    string
+	SessionID    string
+	ModelKey     string
+	Payload      map[string]any
+}
+
+// qoderParseSentPayload 解码 Encode=1 请求体并取出任务身份；失败返回 nil。
+func qoderParseSentPayload(up *UpstreamRequest, fallbackModel string) *qoderSentIdentity {
+	if up == nil || len(up.Payload) == 0 {
+		return nil
+	}
+	plain, ok := QoderDecodeBody(string(up.Payload))
+	if !ok {
+		return nil
+	}
+	var m map[string]any
+	if json.Unmarshal([]byte(plain), &m) != nil || m == nil {
+		return nil
+	}
+	id := &qoderSentIdentity{
+		RequestSetID: strings.TrimSpace(strOf(m, "request_set_id")),
+		RequestID:    strings.TrimSpace(strOf(m, "request_id")),
+		SessionID:    strings.TrimSpace(strOf(m, "session_id")),
+		Payload:      m,
+	}
+	if mc, ok := m["model_config"].(map[string]any); ok {
+		id.ModelKey = strings.TrimSpace(strOf(mc, "key"))
+	}
+	if id.ModelKey == "" {
+		id.ModelKey = strings.TrimSpace(fallbackModel)
+	}
+	if id.RequestSetID == "" {
+		return nil
+	}
+	return id
+}
+
+// qoderRebuildRetry 原样复用已发出的 payload，只换 request_id / chat_record_id，
+// 并重新做 Encode=1 与 COSY 签名。request_set_id、session_id、business.id /
+// begin_at / stage 全部保持不变。
+func qoderRebuildRetry(src map[string]any, c *QoderCredential, sent *qoderSentIdentity, up *UpstreamRequest) (*UpstreamRequest, error) {
+	p := copyMap(sent.Payload)
+	newID := QoderUUID4()
+	p["request_id"] = newID
+	p["chat_record_id"] = newID
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	encoded := []byte(QoderEncodeBody(string(raw)))
+	headers, err := QoderCosyHeaders(encoded, up.URL, c)
+	if err != nil {
+		return nil, err
+	}
+	headers = append(headers,
+		HeaderKV{"Content-Type", "application/json"},
+		HeaderKV{"Accept", "text/event-stream"},
+		HeaderKV{"User-Agent", "qoder/" + QoderCosyVersion},
+		HeaderKV{"Cache-Control", "no-cache"},
+		HeaderKV{"Connection", "keep-alive"},
+		HeaderKV{"Accept-Encoding", "identity"},
+		HeaderKV{"X-Model-Key", sent.ModelKey},
+		HeaderKV{"X-Model-Source", "system"},
+		HeaderKV{"X-Request-Id", newID},
+		HeaderKV{"X-Session-ID", sent.SessionID},
+	)
+	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
+	sent.RequestID = newID
+	sent.Payload = p
+	return &UpstreamRequest{URL: up.URL, Headers: headers, Payload: encoded}, nil
+}
+
+// qoderQueueRetry 排队（10605）时按官方插件规则等待放行后重发：
+// 用 payload 的 request_set_id 轮询，保持 turn 身份，只换 request_id / chat_record_id。
 func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain string,
 	body map[string]any, stream bool, up *UpstreamRequest, res *UpstreamResponse) (*UpstreamResponse, *UpstreamRequest, bool) {
 
@@ -271,37 +353,41 @@ func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain 
 		log.Printf("[qoder-queue] 凭据不可用，跳过重试: key=%d", intOf(src, "_key_id"))
 		return res, up, false
 	}
-	rid := headerValue(up.Headers, "X-Request-Id")
-	if rid == "" {
-		log.Printf("[qoder-queue] 缺少 X-Request-Id，跳过重试: key=%d", intOf(src, "_key_id"))
+	sent := qoderParseSentPayload(up, strOf(body, "model"))
+	if sent == nil {
+		log.Printf("[qoder-queue] 无法从请求体还原 request_set_id，跳过重试: key=%d", intOf(src, "_key_id"))
 		return res, up, false
 	}
+	setID := sent.RequestSetID
 	deadline := time.Now().Add(time.Duration(a.queueMaxWaitFor()) * time.Second)
-	log.Printf("[qoder-queue] 开始等待放行: key=%d rid=%s maxWait=%ds maxRecoveries=%d",
-		intOf(src, "_key_id"), rid, a.queueMaxWaitFor(), qoderQueueMaxRecoveries)
+	log.Printf("[qoder-queue] 开始等待放行: key=%d set=%s rid=%s sid=%s maxWait=%ds maxRecoveries=%d",
+		intOf(src, "_key_id"), setID, sent.RequestID, sent.SessionID, a.queueMaxWaitFor(), qoderQueueMaxRecoveries)
 	curRes, curUp := res, up
 	retried := false
 	for i := 0; i < qoderQueueMaxRecoveries; i++ {
 		meta := QoderExtractQueueMeta(string(curRes.Body))
 		queueModel := meta.ModelKey
 		if queueModel == "" {
+			queueModel = sent.ModelKey
+		}
+		if queueModel == "" {
 			queueModel = strings.TrimSpace(strOf(body, "model"))
 		}
-		if !a.qoderQueueWaitUntil(ctx, c, rid, queueModel, meta.QueueType, deadline) {
-			log.Printf("[qoder-queue] 等待放行失败/超时: attempt=%d rid=%s model=%s queueType=%s",
-				i+1, rid, queueModel, meta.QueueType)
+		if !a.qoderQueueWaitUntil(ctx, c, setID, sent.RequestID, sent.SessionID, queueModel, meta.QueueType, deadline) {
+			log.Printf("[qoder-queue] 等待放行失败/超时: attempt=%d set=%s rid=%s model=%s queueType=%s",
+				i+1, setID, sent.RequestID, queueModel, meta.QueueType)
 			DebugEmit("WARN", "gateway", "qoder_queue",
-				"Qoder 排队等待放行失败/超时: rid="+rid+" model="+queueModel, string(curRes.Body))
+				"Qoder 排队等待放行失败/超时: set="+setID+" model="+queueModel, string(curRes.Body))
 			return curRes, curUp, retried
 		}
-		src2 := copyMap(src)
-		src2["_qoder_request_set_id"] = rid
-		up2, err := a.BuildRequest(src2, keyPlain, body, stream)
+		up2, err := qoderRebuildRetry(src, c, sent, curUp)
 		if err != nil {
 			log.Printf("[qoder-queue] 重建请求失败: attempt=%d err=%v", i+1, err)
 			return curRes, curUp, retried
 		}
-		r2 := a.ForwardOnceCtx(ctx, src2, up2, stream)
+		r2 := a.ForwardOnceCtx(ctx, src, up2, stream)
+		// 重发也可能拿到「200 + 流内排队帧」：先做同样的首帧判别再决定是否继续。
+		qoderQueueMarkIfQueued(r2)
 		curRes, curUp = r2, up2
 		retried = true
 		log.Printf("[qoder-queue] 重发结果: attempt=%d http=%d err=%v queued=%v bodyLen=%d body=%.160s",
@@ -311,9 +397,9 @@ func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain 
 			return r2, up2, true
 		}
 	}
-	log.Printf("[qoder-queue] 达到恢复上限仍未放行: rid=%s", rid)
+	log.Printf("[qoder-queue] 达到恢复上限仍未放行: set=%s rid=%s", setID, sent.RequestID)
 	DebugEmit("WARN", "gateway", "qoder_queue",
-		"Qoder 排队达到恢复上限仍未放行: rid="+rid, string(curRes.Body))
+		"Qoder 排队达到恢复上限仍未放行: set="+setID, string(curRes.Body))
 	return curRes, curUp, retried
 }
 

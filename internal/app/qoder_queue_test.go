@@ -3,6 +3,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -81,7 +83,7 @@ func TestQoderQueueWaitPollsUntilReady(t *testing.T) {
 
 	a := &App{}
 	c := &QoderCredential{Token: "tok", UID: "u1", MachineID: "m1"}
-	ok := a.qoderQueueWait(context.Background(), c, "rs-1", "dfmodel", "p2")
+	ok := a.qoderQueueWait(context.Background(), c, "rs-1", "rid-1", "sid-1", "dfmodel", "p2")
 	if !ok {
 		t.Fatalf("排队等待应放行，实际 false（polls=%d）", polls)
 	}
@@ -102,7 +104,7 @@ func TestQoderQueueWaitRespectsCancel(t *testing.T) {
 	cancel()
 	a := &App{}
 	c := &QoderCredential{Token: "tok", UID: "u1", MachineID: "m1"}
-	if a.qoderQueueWait(ctx, c, "rs-1", "dfmodel", "p2") {
+	if a.qoderQueueWait(ctx, c, "rs-1", "rid-1", "sid-1", "dfmodel", "p2") {
 		t.Fatal("已取消的 ctx 不应返回放行")
 	}
 }
@@ -120,7 +122,7 @@ func TestQoderQueueWaitHonorsRetryAfterWhenReady(t *testing.T) {
 	a := &App{}
 	c := &QoderCredential{Token: "tok", UID: "u1", MachineID: "m1"}
 	start := time.Now()
-	if !a.qoderQueueWait(context.Background(), c, "rs-1", "dfmodel", "p2") {
+	if !a.qoderQueueWait(context.Background(), c, "rs-1", "rid-1", "sid-1", "dfmodel", "p2") {
 		t.Fatal("ready 后应放行")
 	}
 	if elapsed := time.Since(start); elapsed < 900*time.Millisecond {
@@ -143,7 +145,7 @@ func TestQoderQueueWaitPollFailureBacksOff(t *testing.T) {
 	defer cancel()
 	a := &App{}
 	c := &QoderCredential{Token: "tok", UID: "u1", MachineID: "m1"}
-	if a.qoderQueueWait(ctx, c, "rs-1", "dfmodel", "p2") {
+	if a.qoderQueueWait(ctx, c, "rs-1", "rid-1", "sid-1", "dfmodel", "p2") {
 		t.Fatal("轮询全失败不应放行")
 	}
 	if polls > 3 {
@@ -182,5 +184,81 @@ func TestQoderQueueMarkIfQueuedFromStream(t *testing.T) {
 	got, _ := io.ReadAll(res2.StreamBody)
 	if string(got) != normal {
 		t.Fatalf("普通流内容必须原样保留：%q != %q", string(got), normal)
+	}
+}
+
+// 排队重试必须复用原 request_set_id / session_id / business 身份，
+// 只更换 request_id 与 chat_record_id（与官方插件 streamQoderChat 一致）。
+func TestQoderRebuildRetryKeepsTurnIdentity(t *testing.T) {
+	c := &QoderCredential{Token: "tok", UID: "u1", MachineID: "m1"}
+	body := map[string]any{
+		"model": "dfmodel",
+		"messages": []any{
+			map[string]any{"role": "user", "content": "hi"},
+		},
+	}
+	orig := qoderWirePayload(nil, nil, c, body, "dfmodel", "", QoderRegionChina)
+	raw, err := json.Marshal(orig)
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	up := &UpstreamRequest{
+		URL:     "https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation?Encode=1",
+		Payload: []byte(QoderEncodeBody(string(raw))),
+	}
+	sent := qoderParseSentPayload(up, "dfmodel")
+	if sent == nil {
+		t.Fatal("应从已发请求体还原出 request_set_id")
+	}
+	up2, err := qoderRebuildRetry(map[string]any{}, c, sent, up)
+	if err != nil {
+		t.Fatalf("重建重试请求失败: %v", err)
+	}
+	plain, ok := QoderDecodeBody(string(up2.Payload))
+	if !ok {
+		t.Fatal("重试请求体应可解码")
+	}
+	var next map[string]any
+	if json.Unmarshal([]byte(plain), &next) != nil {
+		t.Fatal("重试请求体应为 JSON")
+	}
+	for _, k := range []string{"request_set_id", "session_id", "chat_record_id"} {
+		if k == "chat_record_id" {
+			continue
+		}
+		if strOf(next, k) != strOf(orig, k) {
+			t.Fatalf("%s 应保持不变：%q != %q", k, strOf(next, k), strOf(orig, k))
+		}
+	}
+	if strOf(next, "request_id") == strOf(orig, "request_id") {
+		t.Fatal("request_id 必须更换")
+	}
+	if strOf(next, "chat_record_id") != strOf(next, "request_id") {
+		t.Fatal("chat_record_id 应等于新的 request_id")
+	}
+	ob, _ := orig["business"].(map[string]any)
+	nb, _ := next["business"].(map[string]any)
+	for _, k := range []string{"id", "stage", "model_key", "name"} {
+		if fmt.Sprint(nb[k]) != fmt.Sprint(ob[k]) {
+			t.Fatalf("business.%s 应保持不变：%v != %v", k, nb[k], ob[k])
+		}
+	}
+	if intOf(nb, "begin_at") != intOf(ob, "begin_at") {
+		t.Fatalf("business.begin_at 应保持不变：%v != %v", nb["begin_at"], ob["begin_at"])
+	}
+	if headerValue(up2.Headers, "X-Request-Id") != strOf(next, "request_id") {
+		t.Fatal("X-Request-Id 应等于新的 request_id")
+	}
+	if headerValue(up2.Headers, "X-Session-ID") != strOf(orig, "session_id") {
+		t.Fatal("X-Session-ID 应等于原 session_id")
+	}
+}
+
+// Encode=1 编码必须可逆（排队重试要从已发请求体还原 request_set_id）。
+func TestQoderEncodeDecodeRoundTrip(t *testing.T) {
+	in := `{"request_id":"r1","request_set_id":"s1","text":"你好 qoder"}`
+	out, ok := QoderDecodeBody(QoderEncodeBody(in))
+	if !ok || out != in {
+		t.Fatalf("编解码往返不一致：ok=%v out=%q", ok, out)
 	}
 }
