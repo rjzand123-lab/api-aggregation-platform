@@ -357,4 +357,27 @@ func TestTraeA3UsageMergeMaxAndCacheCap(t *testing.T) {
 	if !strings.Contains(legacy, "\"completion_tokens\":7") {
 		t.Fatalf("turn_completion usage should merge: %s", legacy)
 	}
+	// camelCase 别名（reasoningTokens / cacheReadInputTokens / promptTokens）也要归一并参与缓存上限
+	def := map[string]any{}
+	traeA3MergeUsage(def, map[string]any{"promptTokens": 12, "outputTokens": 3, "cacheReadInputTokens": 20})
+	if got := intOf(def, "prompt_tokens"); got != 12 {
+		t.Fatalf("promptTokens should map to prompt_tokens, got %d", got)
+	}
+	if got := intOf(def, "cache_read_input_tokens"); got != 12 {
+		t.Fatalf("camelCase cache read should be capped at prompt 12, got %d", got)
+	}
+}
+
+// task_completion=false 且已有正文：以 finish_reason=length 收尾，客户端知道回答被截断
+func TestTraeA3IncompleteWithTextMapsToLength(t *testing.T) {
+	raw := "event: thought\ndata: {\"thought\":\"thinking\"}\n\n" +
+		"event: output\ndata: {\"response\":\"partial answer\"}\n\n" +
+		"event: turn_completion\ndata: {\"finish_reason\":\"stop\",\"task_completion\":false}\n\n"
+	legacy := traeA3TranslateAll(raw, nil)
+	if !strings.Contains(legacy, "partial answer") {
+		t.Fatalf("text should be delivered: %s", legacy)
+	}
+	if !strings.Contains(legacy, "\"finish_reason\":\"length\"") {
+		t.Fatalf("incomplete task with text should finish as length: %s", legacy)
+	}
 }

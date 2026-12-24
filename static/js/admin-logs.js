@@ -13,7 +13,7 @@
   const fmt = n => (n || 0).toLocaleString();
   const tokCell = i => fmt(+i.prompt_tokens || 0) + ' / ' + fmt(+i.completion_tokens || 0) + ' / ' + fmt(+i.cached_tokens || 0);
   let logFilter = {};
-  // 默认按会话（绘画 ID）折叠：多会话并发时先看「哪些对话在跑」，
+  // 默认按会话（会话 ID）折叠：多会话并发时先看「哪些对话在跑」，
   // 需要逐条时再切「逐条展开」。
   let logGroup = 'session';
 
@@ -22,14 +22,14 @@
 
   const LOG_COLS = {
     none: '<tr><th class="col-time">接收时间</th><th class="col-back">返回时间</th><th class="col-client">客户端</th><th class="col-source">源</th><th class="col-keynote">密钥备注</th><th class="col-ip" title="最终认定的客户端 IP；下方小字是直连来源，出现「可疑」表示客户端自己带了转发头">请求 IP</th><th class="col-sess">会话 ID</th><th class="col-model">模型</th><th class="col-params" title="本次请求实际发往上游的参数摘要（思考 / 最大输出 / 工具等），无需开启请求落盘">参数</th><th class="col-stream">流</th><th class="col-status">状态</th><th class="col-code">码</th><th class="col-ms">耗时</th><th class="col-tokens" title="输入(未命中) / 输出 / 缓存命中">输入 / 输出 / 缓存</th><th class="col-diag" title="质量诊断：上游真实模型、是否裁剪、尝试次数、结束原因、响应状态、协议校验">诊断</th><th class="col-err">错误</th><th class="col-ops">操作</th></tr>',
-    session: '<tr><th class="col-sess">会话（绘画 ID）</th><th class="col-code">请求数</th><th class="col-ms">时间范围</th><th class="col-model">模型 / 源</th><th class="col-status">结果</th><th class="col-ops">操作</th></tr>',
+    session: '<tr><th class="col-sess">会话（会话 ID）</th><th class="col-code">请求数</th><th class="col-ms">时间范围</th><th class="col-model">模型 / 源</th><th class="col-status">结果</th><th class="col-ops">操作</th></tr>',
     merged: '<tr><th class="col-ms">时间段</th><th class="col-code">耗时</th><th class="col-tokens">Token</th></tr>',
   };
 
   /** 各分组方式的说明文案 */
   const GROUP_HINT = {
     none: '逐条展示每次调用记录。可点上方的「按会话折叠」把同一段对话的请求合成一行。',
-    session: '按会话（绘画 ID）折叠：同一段对话的所有请求自动归为一行，跨小时也不会被切断——多会话并发时靠它分辨哪条请求属于哪段对话、走了哪个上游源。',
+    session: '按会话（会话 ID）折叠：同一段对话的所有请求自动归为一行，跨小时也不会被切断——多会话并发时靠它分辨哪条请求属于哪段对话、走了哪个上游源。',
     merged: '按固定窗口合并：同客户端、同模型、同一窗口内的记录自动归为一行（点击可查看每次调用的密钥/状态等明细），避免重试/切换日志堆积。',
   };
 
@@ -121,17 +121,17 @@
     // 「查看全部会话明细」：一次性展开本页所有会话，便于滚动通读
     const expandAll = document.getElementById('log-expand-all');
     if (expandAll) expandAll.addEventListener('click', async () => {
+      if (!window.LogsRender || !window.LogsRender.expandAllSessions || !window.LogsRender.collapseAllSessions) return;
       const anyClosed = Array.from(document.querySelectorAll('[data-sess-body]')).some(el => el.hidden);
       if (anyClosed) {
-        if (!window.LogsRender || !window.LogsRender.expandAllSessions) return;
         expandAll.disabled = true;
         expandAll.textContent = '正在展开…';
-        await window.LogsRender.expandAllSessions(tbody);
-        expandAll.disabled = false;
-      } else if (window.LogsRender && window.LogsRender.collapseAllSessions) {
+        try { await window.LogsRender.expandAllSessions(tbody); } finally { expandAll.disabled = false; }
+        expandAll.textContent = '收起全部会话明细';
+      } else {
         window.LogsRender.collapseAllSessions(tbody);
+        expandAll.textContent = '查看全部会话明细';
       }
-      expandAll.textContent = anyClosed ? '收起全部会话明细' : '查看全部会话明细';
     });
     // 合并查看按钮
     view.querySelectorAll('.grp-btn').forEach(btn => btn.addEventListener('click', () => {

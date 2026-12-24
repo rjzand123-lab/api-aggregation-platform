@@ -195,14 +195,24 @@ func traeA3MergeUsage(target map[string]any, data any) {
 			pick(target, key, v)
 		}
 	}
-	if _, has := target["prompt_tokens"]; !has {
-		pick(target, "prompt_tokens", source["input_tokens"])
-	}
-	if _, has := target["completion_tokens"]; !has {
-		pick(target, "completion_tokens", source["output_tokens"])
-	}
-	if _, has := target["reasoning_tokens"]; !has {
-		pick(target, "reasoning_tokens", source["reasoningTokens"])
+	for _, alias := range []struct {
+		dst  string
+		keys []string
+	}{
+		{"prompt_tokens", []string{"input_tokens", "promptTokens", "inputTokens"}},
+		{"completion_tokens", []string{"output_tokens", "completionTokens", "outputTokens"}},
+		{"reasoning_tokens", []string{"reasoningTokens"}},
+		{"cache_read_input_tokens", []string{"cacheReadInputTokens", "cacheReadTokens"}},
+		{"cache_creation_input_tokens", []string{"cacheWriteInputTokens", "cacheWriteTokens"}},
+	} {
+		if _, has := target[alias.dst]; has {
+			continue
+		}
+		for _, k := range alias.keys {
+			if v, ok := source[k]; ok {
+				pick(target, alias.dst, v)
+			}
+		}
 	}
 	for _, key := range []string{"credits", "credit", "original_credits"} {
 		if v, ok := source[key]; ok && v != nil {

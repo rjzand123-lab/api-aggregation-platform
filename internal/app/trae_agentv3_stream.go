@@ -128,6 +128,10 @@ func (s *traeA3TranslateState) finalize() {
 		fr := "stop"
 		if s.finishReason == "length" {
 			fr = "length"
+		} else if s.taskComplete != nil && !*s.taskComplete {
+			// 上游明确 task_completion=false 且正文已截断/不完整：按 length 告诉客户端，
+			// 避免以 stop 收尾让客户端误以为回答完整（复读熔断等截断也遵循同一语义）。
+			fr = "length"
 		}
 		s.record("done", map[string]any{"finish_reason": fr})
 		return

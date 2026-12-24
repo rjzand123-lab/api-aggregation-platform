@@ -1,4 +1,4 @@
-// 按会话（绘画 ID）折叠分组；分页口径与 groupsql 一致（先对组分页再取明细）。
+// 按会话（会话 ID）折叠分组；分页口径与 groupsql 一致（先对组分页再取明细）。
 package httpsrv
 
 import (
@@ -8,7 +8,7 @@ import (
 
 // logSessionKeyExpr 会话分组的组键（直接引用列，不能包 COALESCE）
 //
-// session_fp 是 NOT NULL DEFAULT ''，无会话请求天然是空串；包一层函数会让
+// session_fp 是 NOT NULL DEFAULT ”，无会话请求天然是空串；包一层函数会让
 // 索引失效（实测 180ms → 3ms）。
 const logSessionKeyExpr = "r.session_fp"
 

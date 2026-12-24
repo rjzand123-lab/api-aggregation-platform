@@ -1,25 +1,14 @@
-// 用户概览的缓存覆盖率说明（2026-12-11）。
-//
-// ## 为什么需要它
-//
-// Trae 协议的用量事件只有 prompt/completion/total 三个数，解析器拿不到
-// 缓存命中量，因此这类源的 cached_tokens 恒为 0。若把它直接算作「未命中」，
-// 用户看到的命中率会被严重拉低——实测同一天 WB 98.3%、Trae 0%，
-// 合并后只有约 50%，用户会以为额度包或统计出了问题。
-//
-// ## 判定边界
-//
-// 只列 **协议层确定不解析缓存** 的源。其它源即使当天 cached=0，也可能是
-// 真的一次没命中，不能标成「不上报」，否则等于替用户把未命中从分母里抹掉。
-//
-// 返回的两个值都是今日汇总的子集，只用于展示拆分，**不参与任何扣费**。
+// 用户概览的缓存覆盖率说明：只列协议层确定不解析缓存的源，
+// 其余源当天 cached=0 可能是真没命中，不能标成不上报替用户抹掉分母。
+// Trae agent-v3 的 token_usage 已解析 cached_tokens 并写入 usage_daily，不在列表内。
+// 返回的输入/命中量只用于展示拆分，不参与扣费。
 package httpsrv
 
 // cacheUnreportedProtocols 确定不提供缓存明细的接入协议。
 //
-// trae：token_usage 事件无缓存字段（缓存数需另调商业用量接口，尚未接入）。
-// 但没有证据证明它一定不报，故暂不列入，避免把真实未命中误标成缺失。
-var cacheUnreportedProtocols = []string{"trae"}
+// Trae agent-v3 的 token_usage 已上报缓存命中字段（2026-12-25 核实），
+// 清空列表后 trae 按正常 reported 口径计入覆盖率。
+var cacheUnreportedProtocols = []string{}
 
 // cacheCoverage 不上报缓存渠道的今日输入与其中已记录的命中量。
 type cacheCoverage struct {
