@@ -76,11 +76,11 @@ window.RelayQoder = (() => {
     if (btn) btn.disabled = true;
     try {
       const r = await cfg.call('qoder_pat_login', { pat, region: region() });
-      if (r && r.ok && r.credential) {
+      if (r && r.credential) {
         cfg.setCredential(r.credential, 'PAT 登录成功，保存后生效（token 会自动续期）');
         tip('登录成功，UID ' + String(r.uid || ''));
       } else {
-        tip('登录失败：' + ((r && r.error) || '未知原因'), true);
+        tip('登录失败：' + ((r && r.error) || '上游未返回凭据'), true);
       }
     } catch (e) {
       tip('登录失败：' + (e && e.message ? e.message : '请求异常'), true);
@@ -100,8 +100,8 @@ window.RelayQoder = (() => {
     if (btn) btn.disabled = true;
     try {
       const r = await cfg.call('qoder_oauth_begin', { region: region() });
-      if (!r || !r.ok || !r.url || !r.state) {
-        tip('发起授权失败：' + ((r && r.error) || '未知原因'), true);
+      if (!r || !r.url || !r.state) {
+        tip('发起授权失败：' + ((r && r.error) || '上游未返回授权地址'), true);
         return;
       }
       window.open(r.url, '_blank', 'noopener');
@@ -112,7 +112,7 @@ window.RelayQoder = (() => {
         if (--left <= 0) { stopOAuth(); tip('授权超时，请重新发起', true); return; }
         try {
           const p = await cfg.call('qoder_oauth_poll', { state });
-          if (p && p.ok && p.pending === false && p.credential) {
+          if (p && p.pending === false && p.credential) {
             stopOAuth();
             cfg.setCredential(p.credential, '网页授权成功，保存后生效（token 会自动续期）');
             tip('授权成功，UID ' + String(p.uid || ''));
@@ -133,7 +133,7 @@ window.RelayQoder = (() => {
     try {
       const cred = cfg.currentCred ? cfg.currentCred() : '';
       const r = await cfg.call('qoder_probe', { credential: cred });
-      if (r && r.ok && Array.isArray(r.models) && r.models.length) {
+      if (r && Array.isArray(r.models) && r.models.length) {
         if (cfg.ctx && typeof cfg.ctx.onModels === 'function') cfg.ctx.onModels(r.models);
         else if (cfg.ctx && typeof cfg.ctx.mergeModels === 'function') cfg.ctx.mergeModels(r.models);
         tip('已拉取 ' + r.models.length + ' 个模型');
