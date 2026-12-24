@@ -234,3 +234,13 @@ internal/httpsrv/admin-relay-device.go
 static/js/source-modal-account-device.js
 static/js/source-modal-relayentry-frag1.js
 static/js/source-modal-relayentry-row.js
+
+internal/app/logging_requestid_column.go
+internal/app/migrate_governance.go
+internal/app/settings_registry.go
+internal/config/registry.go
+internal/config/version.go
+internal/observability/log.go
+internal/observability/requestid.go
+scripts/check-backup.sh
+scripts/check-modules.sh

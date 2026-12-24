@@ -387,3 +387,11 @@ Deepseek-AI破甲12.8更新.zip
 !internal/app/qoder_test.go
 /wiki/project.db-shm
 /wiki/project.db-wal
+
+# 阶段 1 架构基础（2026-12-25）：Request ID 透传、配置注册表默认值/越界回退、
+# 迁移版本与配置版本记录都是静默行为，错了不报错只会让排查链路失真，必须常驻断言。
+!internal/observability/observability_test.go
+!internal/config/registry_test.go
+!internal/config/version_test.go
+!internal/app/settings_registry_test.go
+!internal/app/migrate_governance_test.go

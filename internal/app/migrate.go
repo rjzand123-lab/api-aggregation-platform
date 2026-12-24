@@ -214,6 +214,7 @@ func (a *App) RunMigrations() {
 	markKey := "migrate:" + migrateMarkKey
 	if a.SettingGet(migrateMarkKey, "") == sig {
 		a.Redis.SetEX(markKey, 3600, sig)
+		a.recordSchemaMigration("data_migrated", sig)
 		return
 	}
 	// 走到这里说明 DB 标记落后：无论 Redis 说什么都必须重新执行迁移。
@@ -301,6 +302,9 @@ func (a *App) RunMigrations() {
 		// 而老批次只把订单号写在 remark 的展示句里。匹配不到就留空，
 		// 退款时由审核人人工指定金额（见 refund_batch.go 的说明）。
 		a.RefundBackfillBatchOrderNo()
+		// 结构迁移成功先留一条（幂等）；数据迁移跑完再覆盖为 data_migrated，
+		// 读 name 即可判断结构迁移已过、数据迁移是否跑完。
+		a.recordSchemaMigration("schema_migrated", sig)
 		// 额度单位换算为原始 token（幂等，settings 标记 token_unit_raw_v1）。
 		//
 		// 必须排在其它数据迁移**之前**：它改的是「额度数字代表什么」，
@@ -311,6 +315,7 @@ func (a *App) RunMigrations() {
 		} else if ran {
 			log.Printf("migrate: 额度单位已换算为原始 token（缓存不再打折），共调整 %d 份额度批次", n)
 		}
+		a.recordSchemaMigration("data_migrated", sig)
 		// 先修正按量挂牌价，再重算包额度：两者必须使用同一套峰价。
 		if ran, n, err := a.MigratePlanPeakPriceOfficial80(); err != nil {
 			log.Printf("migrate: DeepSeek 峰价修正失败（下次启动重试）: %v", err)

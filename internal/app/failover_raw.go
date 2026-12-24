@@ -1,36 +1,18 @@
-// 故障转移的「原始请求」接入层（2026-11-30 架构改造 · 阶段 1）
-//
-// ## 为什么单独一个文件
-//
-// ProxyWithFailover 的签名被两个 handler 调用（chat.go:95、chat_part3.go:159），
-// 直接改签名会同时影响两条链路。本文件新增一个**并行的**入口：
-//
-//	ProxyWithFailoverRaw(ctx, raw, src, upBody, ...)   ← 新路径，带原始快照
-//	ProxyWithFailover(ctx, src, body, ...)             ← 旧路径，保持兼容
-//
-// 新路径把 RawRequest 一路带到 tryBackups / trySource，使备用源能
-// 「从原始请求重新构建」，而不是 copyMap(主源已处理的 body)。
-//
-// ## 切换方式
-//
-// handler 侧建立 RawRequest 后调用新入口即可。旧入口保留给
-// 尚未改造的调用点（如 source_test 类路径），行为完全不变。
+// 故障转移的「原始请求」接入层（2026-11-30 架构改造 · 阶段 1）。
+// 与 ProxyWithFailover 并行：新入口把 RawRequest 带到 tryBackups/trySource，
+// 让备用源从原始请求重建，而不是继承主源处理产物；旧入口留给未改造调用点。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
+	"aiapigo/internal/observability"
 	"context"
 	"log"
 	"time"
 )
 
-// ProxyWithFailoverRaw 带原始请求快照的故障切换
-//
-// 与 ProxyWithFailover 的唯一区别：多一个 raw 参数，且它会被传到
-// tryBackups，使备用源从 raw 重新构建请求。
-//
-// upBody 仍是主源已构建好的请求体——主源直接用它发送（省一次重建），
-// 只有**切换**到其他源/模型时才用 raw 重建。这样既保证了正确性，
-// 又不给主源路径增加额外开销。
+// ProxyWithFailoverRaw 带原始请求快照的故障切换：主源直接用 upBody 发送，
+// 仅切换到其他源/模型时才用 raw 重建。详细决策记录已移入知识库与提交说明。
 func (a *App) ProxyWithFailoverRaw(
 	ctx context.Context,
 	raw *RawRequest,
@@ -61,18 +43,21 @@ func (a *App) ProxyWithFailoverRaw(
 	ipInfo := IPInfoFrom(ctx)
 	// 入口占位行 id（见 logging_pending.go）：四条输出路径写日志都用它回填同一行
 	pendingID := PendingLogIDFrom(ctx)
+	reqID := observability.RequestIDFrom(ctx)
 	if r := a.fallbackChainRaw(ctx, raw, src, upBody, stream, clientModel, client, tierHint,
 		keys, allowModelSwitch, retryDeadline, bctx, sessionLocked, &lastFail); r != nil {
 		r.RecvAt = recvAt
 		r.IPInfo = ipInfo
 		r.SessionFP, r.SessionMsgCount = sess.Fingerprint, sess.MsgCount
 		r.PendingLogID = pendingID
+		r.RequestID = reqID
 		return r
 	}
 	failed := buildAllFailedResult(src, lastFail, recvAt, client, clientModel)
 	failed.IPInfo = ipInfo
 	failed.SessionFP, failed.SessionMsgCount = sess.Fingerprint, sess.MsgCount
 	failed.PendingLogID = pendingID
+	failed.RequestID = reqID
 	return failed
 }
 
@@ -102,17 +87,8 @@ func (a *App) fallbackChainRaw(ctx context.Context, raw *RawRequest, src, body m
 	return nil
 }
 
-// tryBackupsRaw 多备源遍历（每源从原始请求重建）
-//
-// 与 tryBackups 的关键差异：
-//
-//	旧：backupBody := copyMap(body); backupBody["model"] = SourceMapModel(next, clientModel)
-//	    → 继承主源的裁剪结果、max_tokens 封顶、tools 归一、thinking 注入
-//
-//	新：at := a.BuildAttemptRequest(...) 从 raw 深拷贝重建
-//	    → 每源用自己的能力重新算预算与输出限制
-//
-// 这是本次改造的核心修复点：备用源不再继承主源的处理产物。
+// tryBackupsRaw 多备源遍历：每源从原始请求深拷贝重建，按自身能力重算预算与输出限制，
+// 不再继承主源的裁剪结果、max_tokens 封顶、tools 归一与 thinking 注入。
 func (a *App) tryBackupsRaw(ctx context.Context, raw *RawRequest, src map[string]any, stream bool,
 	clientModel string, client *Client, tierHint *int, bctx bindCtx,
 	lastFail **AttemptResult) *FailoverResult {

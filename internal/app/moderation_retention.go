@@ -1,26 +1,6 @@
 // 违规留证的保留期与清理（2026-12-09）。
-//
-// ## 为什么要有这个文件
-//
-// 需求原话：「它居然不能清理」「落盘了大量文件」「15 天吧，我记得我们之前
-// 就有前端文案说过，要在 15 天之内找到我们」。
-//
-// 15 天不是随口定的数：用户端《退款与申诉规则》正文写的就是「你可以在收到
-// 封禁通知后 15 日内通过客服申诉」。证据留得比申诉期短，申诉时就拿不出
-// 当时的请求；留得比它长，则是白占磁盘。所以保留期**以申诉期为基准**。
-//
-// ## 为什么默认 15 天而不是像请求日志那样 7 天
-//
-// 请求日志是排障用的，过期就过期；违规留证是**争议证据**，它的生命周期
-// 由法律给的权利期限决定，不能由「日志保留多久」顺手决定。两者是两件事，
-// 因此各自一个设置项、各自一条清理任务。
-//
-// ## 清理只删整天的目录
-//
-// 留证目录是 runtime/logs/moderation/<YYYY-MM-DD>/，一天一个目录。
-// 只按日期目录整目录删，不做「删某天的部分文件」——半删的目录会让
-// 那一天的 JSONL 指向不存在的请求体，管理员点「查看」得到 404 却看不出
-// 是「文件被清了」还是「文件写坏了」。
+// 默认 15 天以《退款与申诉规则》的 15 日申诉期为基准；按日期目录整目录删。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -58,11 +38,7 @@ func MaxModerationRetainDays() int { return maxModerationRetainDays }
 
 // ModerationRetainDays 当前生效的保留天数
 func (a *App) ModerationRetainDays() int {
-	n := a.SettingInt(SettingModerationRetainDays, DefaultModerationRetainDays)
-	if n < minModerationRetainDays || n > maxModerationRetainDays {
-		return DefaultModerationRetainDays
-	}
-	return n
+	return a.SettingIntBounded(SettingModerationRetainDays)
 }
 
 // moderationDayDirs 列出留证根下所有「日期形态」的目录名（升序）
@@ -126,13 +102,7 @@ func (a *App) PurgeExpiredModeration() int {
 	return n
 }
 
-// ModerationDiskUsage 留证目录的占用概览（后台展示用）
-//
-// 为什么要有：需求原话「它落盘了大量文件」。管理员必须先**看见**占了多少，
-// 才可能做出「要不要调保留期」的决定。只给一个路径字符串没有这个作用。
-//
-// 同时给出「最新一天的占用」：留证是每天一个目录，异常增长通常集中在
-// 某一天（比如一次误伤刷了几百条），平均到所有天会把它抹平。
+// ModerationDiskUsage 留证目录的占用概览（后台展示用）：总量 + 最新一天占用。
 func (a *App) ModerationDiskUsage() map[string]any {
 	root := a.ModerationRoot()
 	dirs := a.moderationDayDirs()

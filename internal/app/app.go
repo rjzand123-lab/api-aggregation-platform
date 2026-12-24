@@ -45,6 +45,9 @@ type App struct {
 	// 只增不减：列一旦建好，本进程生命周期内不会消失。用它把
 	// information_schema 查询限制成「每进程一次」，避免拖慢热路径。
 	pendingLogColOK bool
+
+	// requestIDColOK 请求日志 request_id 列是否已确认存在（见 logging_requestid_column.go）
+	requestIDColOK bool
 }
 
 var (

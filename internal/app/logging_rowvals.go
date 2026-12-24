@@ -23,6 +23,14 @@ var logRowCols = []string{
 	"session_fp", "session_msg_count",
 }
 
+// logRowColsFor 带可选列的列清单：request_id 由迁移新增，缺列时退回 logRowCols。
+func logRowColsFor(withRequestID bool) []string {
+	if withRequestID {
+		return append(append([]string{}, logRowCols...), "request_id")
+	}
+	return logRowCols
+}
+
 // logRowVals 按 logRowCols 的顺序给出一次请求的全部列值
 //
 // ql / qlInt 的语义与旧实现一致：可空诊断列缺值写 NULL，
@@ -30,7 +38,7 @@ var logRowCols = []string{
 // 曾导致「请求全成功、日志全没有」）。
 func logRowVals(p LogParams, reqAt time.Time, ttft int, loc *time.Location,
 	clientID, sourceID, sourceKeyID any, keyNote string,
-	dbBody, dbErrBody any, payloadPath any) []any {
+	dbBody, dbErrBody any, payloadPath any, withRequestID bool) []any {
 	ql := func(key string) any {
 		if p.Quality == nil {
 			return nil
@@ -46,7 +54,7 @@ func logRowVals(p LogParams, reqAt time.Time, ttft int, loc *time.Location,
 		}
 		return 0
 	}
-	return []any{
+	vals := []any{
 		clientID, sourceID, sourceKeyID, keyNote,
 		truncateUTF8(p.Model, 100),
 		BoolInt(p.Stream), BoolInt(p.Success), p.HTTP, p.MS, ttft, p.Chars,
@@ -67,4 +75,8 @@ func logRowVals(p LogParams, reqAt time.Time, ttft int, loc *time.Location,
 		p.IPInfo.Final, p.IPInfo.Direct, p.IPInfo.Forwarded,
 		p.SessionFP, p.SessionMsgCount,
 	}
+	if withRequestID {
+		vals = append(vals, truncateUTF8(p.RequestID, 64))
+	}
+	return vals
 }

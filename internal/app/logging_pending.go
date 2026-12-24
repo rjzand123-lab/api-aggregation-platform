@@ -8,6 +8,7 @@ package app
 import (
 	"context"
 	"log"
+	"strings"
 	"time"
 )
 
@@ -48,13 +49,17 @@ func (a *App) BeginPendingLog(p LogParams, recvAt time.Time) int64 {
 	if !a.pendingLogColumnReady() {
 		return 0
 	}
-	_, id, err := a.DB.Exec(
-		`INSERT INTO request_logs (client_key_id, source_id, model, stream, status, requested_at, recv_at, pending_at)
-		 VALUES (?,?,?,?,?,?,?,?)`,
-		clientID, sourceID, truncateUTF8(p.Model, 100), BoolInt(p.Stream), LogStatusPending,
+	cols := "client_key_id, source_id, model, stream, status, requested_at, recv_at, pending_at"
+	args := []any{clientID, sourceID, truncateUTF8(p.Model, 100), BoolInt(p.Stream), LogStatusPending,
 		recvAt.In(a.locOrUTC()).Format("2006-01-02 15:04:05"),
 		dbTimeOrNil(recvAt, a.locOrUTC()),
-		dbTimeOrNil(recvAt, a.locOrUTC()))
+		dbTimeOrNil(recvAt, a.locOrUTC())}
+	// request_id 列由迁移补齐，未建列时省略该列（列存在才写入）
+	if rid, ok := a.requestIDColumnArg(p.RequestID); ok {
+		cols += ", request_id"
+		args = append(args, rid)
+	}
+	_, id, err := a.DB.Exec("INSERT INTO request_logs ("+cols+") VALUES (?,?,?,?,?,?,?,?"+strings.Repeat(",?", len(args)-8)+")", args...)
 	if err != nil {
 		// 占位行写不进去不能让请求失败，但必须留痕：静默失败会让「日志页看不到进行中」
 		// 变成「以为是前端没实现」，排查方向完全跑偏。

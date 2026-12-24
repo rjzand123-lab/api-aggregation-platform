@@ -5,6 +5,7 @@ package httpsrv
 
 import (
 	"aiapigo/internal/app"
+	"aiapigo/internal/observability"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -34,11 +35,14 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Clien
 	// 1.8) 占位日志行（2026-12-16）：请求一进来就落一行 status=2「进行中」，
 	// 详细决策记录已移入知识库与提交说明。
 	pendingLogID := s.App.BeginPendingLog(app.LogParams{
-		Client: c,
-		Model:  clientModel,
-		Stream: stream,
+		Client:    c,
+		Model:     clientModel,
+		Stream:    stream,
+		RequestID: observability.RequestIDFrom(r.Context()),
 	}, time.Now())
 	r = r.WithContext(app.WithPendingLogID(r.Context(), pendingLogID))
+	// 把统一请求 ID 放进 app 层 ctx：转发层带回 FailoverResult，各输出路径写日志时闭环。
+	r = r.WithContext(observability.WithRequestID(r.Context(), observability.RequestIDFrom(r.Context())))
 	// 提前拒绝的出口必须收尾占位行（见 AbandonPendingLog）：这些分支不写
 	// request_logs（没有上游用量），不标记就永远停在「进行中」。
 	// 已正常回填的行 status 已是 0/1，这里的条件 UPDATE 不会覆盖真实结果。
@@ -189,6 +193,17 @@ func pendingLogIDOf(res *app.FailoverResult) int64 {
 	return res.PendingLogID
 }
 
+// requestIDOrNil 从切换结果取请求 ID；失败路径兜底到上游尝试结果
+func requestIDOrNil(res *app.FailoverResult, at *app.AttemptResult) string {
+	if res != nil && res.RequestID != "" {
+		return res.RequestID
+	}
+	if at != nil {
+		return at.RequestID
+	}
+	return ""
+}
+
 func ipInfoOf(res *app.FailoverResult) app.IPInfo {
 	if res == nil {
 		return app.IPInfo{}
@@ -285,6 +300,7 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		SessionFP:       res.SessionFP,
 		SessionMsgCount: res.SessionMsgCount,
 		PendingID:       pendingLogIDOf(res),
+		RequestID:       requestIDOrNil(res, nil),
 	}
 	s.App.EnqueueBilling(func() { s.App.LogRequest(p) })
 }
@@ -349,6 +365,7 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		SessionFP:       res.SessionFP,
 		SessionMsgCount: res.SessionMsgCount,
 		PendingID:       res.PendingLogID,
+		RequestID:       requestIDOrNil(res, at),
 	}
 	// 上下文容量自动学习：成功就记下「这次发了多少字符、上游接住了」。
 	// 按源内真实模型名记账（与预算/裁剪同一口径），写库放后台不阻塞响应。

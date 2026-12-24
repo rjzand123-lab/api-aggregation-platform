@@ -3,6 +3,7 @@
 package app
 
 import (
+	"aiapigo/internal/observability"
 	"aiapigo/internal/risk"
 	"context"
 	"io"
@@ -77,6 +78,8 @@ type AttemptResult struct {
 	NoContent  bool
 	// TrimmedForOverflow 本次是「上游报超限 → 裁掉最旧历史 → 重试成功」的结果
 	TrimmedForOverflow bool
+	// RequestID 统一请求 ID（observability 中间件生成），与 logs / 响应头闭环
+	RequestID string
 	// 流式响应体（OK 且 stream 时非 nil）
 	StreamBody io.ReadCloser
 	Duration   time.Duration
@@ -180,6 +183,9 @@ type FailoverResult struct {
 	// Anthropic）写日志时都要用它回填同一行，否则会各插一行、日志页出现重复。
 	// 为 0 表示没有占位行，走原来的 INSERT。
 	PendingLogID int64
+
+	// RequestID 统一请求 ID（observability 中间件生成）：成功/失败日志都带回写
+	RequestID string
 }
 
 // FailoverMaxSources 备源遍历上限（夹紧 1-8）
@@ -248,12 +254,14 @@ func (a *App) ProxyWithFailover(
 	ipInfo := IPInfoFrom(ctx)
 	// 占位行 id（见 logging_pending.go），与 failover_raw.go 同口径挂到结果上
 	pendingID := PendingLogIDFrom(ctx)
+	reqID := observability.RequestIDFrom(ctx)
 	if r := a.fallbackChain(ctx, src, body, stream, clientModel, client, tierHint,
 		keys, allowModelSwitch, retryDeadline, bctx, sessionLocked, &lastFail); r != nil {
 		r.RecvAt = recvAt
 		r.IPInfo = ipInfo
 		r.SessionFP, r.SessionMsgCount = sess.Fingerprint, sess.MsgCount
 		r.PendingLogID = pendingID
+		r.RequestID = reqID
 		return r
 	}
 
@@ -262,6 +270,7 @@ func (a *App) ProxyWithFailover(
 	failed.IPInfo = ipInfo
 	failed.SessionFP, failed.SessionMsgCount = sess.Fingerprint, sess.MsgCount
 	failed.PendingLogID = pendingID
+	failed.RequestID = reqID
 	return failed
 }
 
@@ -751,9 +760,10 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 		src = copyMap(src)
 		src["_key_id"] = intOf(sk, "id")
 	}
+	reqID := observability.RequestIDFrom(ctx)
 	up, err := a.BuildRequest(src, keyPlain, body, stream)
 	if err != nil {
-		return &AttemptResult{Error: err.Error()}
+		return &AttemptResult{Error: err.Error(), RequestID: reqID}
 	}
 	// 协议构建后再检查一次，直接看**最终序列化字节**：字段转换、工具调用
 	// 注入与私有协议编码都发生在这里，只看 body map 会漏掉真正发出去的内容。
@@ -767,7 +777,7 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 		verdict.Action == risk.ActionBlock {
 		return &AttemptResult{OK: false, HTTP: 451, RiskBlocked: true, RiskVerdict: verdict, RiskBody: body,
 			UpstreamCodeNorm: "content_blocked", ClientMessage: ModerationBlockMessageFor(RiskScopeFromContext(ctx).AutoBan),
-			Error: "本地最终请求内容判定拦截，未发送上游"}
+			Error: "本地最终请求内容判定拦截，未发送上游", RequestID: reqID}
 	}
 	a.RateHitSource(intOf(src, "id"))
 	// 尝试计数（2026-11-30 修复 P0-4）：必须在真正发出请求前累加。
@@ -790,7 +800,7 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 					verdict.Action == risk.ActionBlock {
 					return &AttemptResult{OK: false, HTTP: 451, RiskBlocked: true, RiskVerdict: verdict, RiskBody: body,
 						UpstreamCodeNorm: "content_blocked", ClientMessage: ModerationBlockMessageFor(RiskScopeFromContext(ctx).AutoBan),
-						Error: "刷新凭据重试前的本地内容判定拦截，未发送上游"}
+						Error: "刷新凭据重试前的本地内容判定拦截，未发送上游", RequestID: reqID}
 				}
 				keyPlain = fresh
 				up = up2
@@ -820,6 +830,7 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	}
 	respAt := time.Now()
 	at := &AttemptResult{
+		RequestID:  reqID,
 		OK:         res.Err == nil && res.HTTP >= 200 && res.HTTP < 300,
 		HTTP:       res.HTTP,
 		Body:       res.Body,

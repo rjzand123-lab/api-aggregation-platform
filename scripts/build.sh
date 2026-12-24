@@ -103,10 +103,15 @@ else
 fi
 
 # ---------------------------------------------------------------- 3. 静态检查
-step "[3/6] 静态检查（go vet / gofmt 提示）"
+step "[3/6] 静态检查（go vet / 模块依赖边界 / gofmt 提示）"
 
 go vet -p "$JOBS" ./... || die "go vet 报错，先修掉再编译"
 ok "go vet 通过"
+
+# internal/* 反向依赖与循环依赖：规则见 docs/architecture/modules.md。
+# 违规清单由脚本打印；失败即退出，不带着架构违规继续编译。
+bash scripts/check-modules.sh || die "模块依赖边界违规（见上方清单与 docs/architecture/modules.md）"
+ok "模块依赖边界通过"
 
 # gofmt 只提示不阻塞：历史遗留格式差异较多，卡住它会让一键编译永远红。
 UNFMT="$(gofmt -l $(git ls-files '*.go' 2>/dev/null) 2>/dev/null | wc -l || echo 0)"

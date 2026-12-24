@@ -5,6 +5,7 @@ package httpsrv
 import (
 	"aiapigo/internal/app"
 	"aiapigo/internal/config"
+	"aiapigo/internal/observability"
 	"net/http"
 	"os"
 	"strings"
@@ -81,7 +82,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/", s.staticHandler())
 	// 统一套安全响应头（PHP 侧一直有，Go 复刻时漏了）
 	// 再套 panic 兜底：Go 默认 recover 后直接断连接，客户端拿不到 JSON 也留不下日志
-	return recoverPanic(debugCapture(securityHeaders(bodyLimit(mux))))
+	// 最外层统一 Request ID：所有入口先拿到 id 并透传到响应头/日志。
+	return observability.RequestIDMiddleware(recoverPanic(debugCapture(securityHeaders(bodyLimit(mux)))))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

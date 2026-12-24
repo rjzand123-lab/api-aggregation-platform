@@ -65,6 +65,9 @@ type LogParams struct {
 	// 两套哈希会让「日志显示同一对话」与「实际换了账号」互相矛盾。
 	SessionFP       string
 	SessionMsgCount int
+
+	// RequestID 本次请求的统一 Request ID（observability 中间件生成，落 request_logs.request_id）
+	RequestID string
 }
 
 // 错误来源常量（写入 request_logs.error_source）
@@ -125,14 +128,16 @@ func (a *App) LogRequest(p LogParams) int64 {
 
 	// 写库：有占位行就 UPDATE 补齐，没有则照旧 INSERT（见 logging_pending.go）。
 	// 详细决策记录已移入知识库与提交说明。
+	// request_id 列可能尚未由迁移建立（发版窗口）：有值且列存在才带该列。
+	ridCol := p.RequestID != "" && a.requestIDColumnReady()
 	vals := logRowVals(p, reqAt, ttft, a.locOrUTC(), clientID, sourceID, sourceKeyID, keyNote,
-		dbBody, dbErrBody, payloadPath)
+		dbBody, dbErrBody, payloadPath, ridCol)
 	insertID := p.PendingID
 	var err error
 	if insertID > 0 {
-		insertID, err = a.updateLogRow(insertID, vals)
+		insertID, err = a.updateLogRow(insertID, vals, ridCol)
 	} else {
-		insertID, err = a.insertLogRow(vals)
+		insertID, err = a.insertLogRow(vals, ridCol)
 	}
 	if err != nil {
 		// 日志失败不能影响响应，但绝不能静默：这条曾被吞掉，导致

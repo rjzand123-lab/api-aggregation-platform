@@ -39,7 +39,7 @@ func MaxRetainDays() int { return maxRetainDays }
 
 // LogRetainDays 当前生效的请求日志保留天数
 func (a *App) LogRetainDays() int {
-	return a.clampRetainDays(a.SettingInt(SettingLogRetainDays, DefaultLogRetainDays))
+	return a.SettingIntBounded(SettingLogRetainDays)
 }
 
 // BalanceLogRetainDays 当前生效的余额流水保留天数
