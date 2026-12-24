@@ -31,7 +31,7 @@ const SourceRelayPanel = (() => {
     const id = protocolMeta ? protocolMeta.id : '';
     // 重绘前先停掉上一个主体的定时器（设备码轮询不能跨协议泄漏）
     if (typeof RelayDevice !== 'undefined') RelayDevice.stop();
-    const [top, opsHtml] = SourceRelayProto.parts(id);
+    const [top, opsHtml] = SourceRelayProto.parts(id, ctx ? ctx.src : null);
     document.getElementById('relay-top').innerHTML = top;
     document.getElementById('relay-ops').innerHTML = opsHtml;
     if (id === 'workbuddy' && typeof RelayWb !== 'undefined') RelayWb.bind(ops);
@@ -167,5 +167,5 @@ const SourceRelayPanel = (() => {
     });
   }
 
-  return { html, bind, detach, mountInline, bodyHtml: id => SourceRelayProto.bodyHtml(id) };
+    return { html, bind, detach, mountInline, bodyHtml: (id, src) => SourceRelayProto.bodyHtml(id, src) };
 })();

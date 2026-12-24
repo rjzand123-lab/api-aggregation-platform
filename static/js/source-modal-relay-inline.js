@@ -43,6 +43,7 @@ const SourceModalRelayInline = (() => {
 
     bind({
       apiBase: c.apiBase,
+      src: c.src || null,
       srcProtocol,
       presetProtocol: c.presetProtocol || '',
       existingKey: c.rows && c.rows[0] ? (c.rows[0].key_value || '') : '',

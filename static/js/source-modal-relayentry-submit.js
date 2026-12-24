@@ -1,13 +1,6 @@
-/* ============================================================
-   反代渠道编辑弹窗 · 表单提交
-   ------------------------------------------------------------
-   从 source-modal-relayentry.js 的 open() 抽出（原 open 函数 214 行，
-   文件 469 行，均超硬上限）。
-
-   职责：收集表单 → 组装保存 payload → 调 source_save → 提示结果。
-   这里是「字段漏传」类 bug 的高发区：后端对缺失字段是「跳过不写」，
-   所以漏一个字段的表现是「改了没生效」而不是报错，见下方各字段注释。
-   ============================================================ */
+/* 反代渠道编辑弹窗 · 表单提交：收集表单 → 组装保存 payload → 调 source_save → 提示结果。
+   后端对缺失字段是「跳过不写」，漏字段的表现是「改了没生效」而不是报错（见下方各字段注释）。
+   从 source-modal-relayentry.js 的 open() 抽出。 */
 'use strict';
 
 const SourceModalRelayEntrySubmit = (() => {
@@ -36,17 +29,8 @@ document.getElementById('src-form').addEventListener('submit', async ev => {
       if (!kv) return;
       const noteEl = el.querySelector('.skey-note');
       const onEl = el.querySelector('.skey-on');
-      // **必须回传原有 id（2026-11-28 修复）**
-      //
-      // 原来这里硬编码 id: 0，后端 saveSourceKeys 见到 id<=0 就走 INSERT，
-      // 于是每次保存都「插入新行 + 删除旧行」：
-      //
-      //   · source_keys.id 全部变化 → 历史 request_count/success_count 归零
-      //   · enabled 状态随之重置（新行按本次复选框的值，看似正常）
-      //   · 更要紧的是 source_key_owners 等按 id 关联的表全部指向失效行
-      //
-      // 账号行渲染时已带 data-key-id（见 source-modal-relayentry-row.js），
-      // 这里取回来即可让后端走 UPDATE 分支，保住 id 与全部历史。
+      // 必须回传原有 id（2026-11-28 修复）：硬编码 0 会让 saveSourceKeys 走 INSERT+删除旧行，
+      // source_keys.id 全变、历史计数归零、按 id 关联的表失效。data-key-id 来自 renderRow。
       const keyId = +(el.dataset.keyId || 0);
       // 共享号标记必须显式回传（2026-12-11）：
       // 后端对「没提交 shared」的处理是保持库中原值，所以漏传的表现是
@@ -76,6 +60,8 @@ document.getElementById('src-form').addEventListener('submit', async ev => {
       model_aliases: Object.fromEntries(
         models.filter(m => m.on && m.alias && m.alias !== m.id).map(m => [m.id, m.alias])),
       extra_headers: fld('extra_headers').value,
+      // Trae 渠道级通道开关：勾选=旧通道 llm_utils_chat，默认 0=新通道 create_agent_task
+      trae_legacy: (fld('trae_legacy') && fld('trae_legacy').checked) ? 1 : 0,
       use_proxy: fld('use_proxy').checked ? 1 : 0,
       rate_limit_codes: (fld('rate_limit_codes')?.value || '').trim(),
       // 额度耗尽三项（2026-11-24 补齐）：与普通 API 源弹窗保持一致。
@@ -93,17 +79,8 @@ document.getElementById('src-form').addEventListener('submit', async ev => {
       // 探测到结论后缓存 24h 复用。再放一个手填下拉只会与自动结论打架。
       // 但**既有值必须原样回传**：老源可能已经手工设过，清掉会改变行为。
       thinking_mode: +(src?.thinking_mode || 0),
-      // 上下文预算：空 = 0（不裁剪），**不再回填 18000**
-      //
-      // 2026-11-24 修复「清空保存后重开又变回 18000」：
-      // 原来空值一律回填 18000，等于管理员的「清空」动作永远不生效——
-      // 保存后库里有值，下次打开弹窗又看到 18000，看起来像清理失败。
-      //
-      // 为什么默认不给 18000：字符预算完全取决于上游实际能收多少，
-      // 各家差别很大，凭空设一个数会让短上下文的上游被截断、长上下文的
-      // 上游被白白浪费。留空/0 = 不裁剪，由上游自己决定，这才是正确的
-      // 默认行为；发现问题时管理员再手工填。
-      // 源级上下文模式（2026-12-09）：null = 跟随系统设置（库里存 NULL）
+      // 上下文预算：空 = 0（不裁剪），不再回填 18000（2026-11-24：清空保存后重开又变回 18000）。
+      // 字符预算取决于上游实际能收多少，留空/0 交给上游决定；context_mode：null = 跟随系统设置。
       context_mode: (() => {
         const el = fld('context_mode');
         const n = el ? parseInt(el.value, 10) : -1;

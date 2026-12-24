@@ -25,6 +25,8 @@ type SaveSourceInput struct {
 	ExtraHeaders map[string]string
 	// AlipayJSON 支付宝渠道级设置（protocol=alipay 的默认厂商路由，随源保存）
 	AlipayJSON   string
+	// TraeLegacy Trae 渠道级通道开关（1=使用旧通道 llm_utils_chat，0=新通道 create_agent_task）
+	TraeLegacy   int
 	RateLimit    string
 	Keys         []SourceKeyInput
 	// SessionAffinity / KeyExclusive 防风控三态（-1 跟随全局 / 0 关 / 1 开）

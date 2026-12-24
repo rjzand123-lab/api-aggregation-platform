@@ -59,7 +59,7 @@ func (s *Server) testSourceRecord(body map[string]any, sid int) (map[string]any,
 			"model_map", "model_aliases", "extra_headers", "use_proxy",
 			"rate_limit_codes", "context_budget_chars", "thinking_mode",
 			"quota_exhausted_codes", "quota_reset_keywords", "quota_reset_hour",
-			"tier", "status", "priority",
+			"tier", "status", "priority", "trae_legacy",
 		} {
 			if v, ok := raw[k]; ok {
 				src[k] = v

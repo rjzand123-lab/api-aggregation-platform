@@ -1,35 +1,15 @@
-/* ============================================================
-   API聚合网站 · API源弹窗「反代接口」面板 · Trae 协议
-    职责：用户最关心的一步——「上传文件自动解析出凭据」：
-      1) 选桌面端 storage.json（或已导出的 credential.json / models.json
-         同目录文件），前端 FormData 上传 → trae_cred_parse 由服务端解密
-         dGMF 信封并归一成最小凭据 JSON → 自动写进共享凭据框；
-      2) 也支持把文件内容直接粘进文本框解析；
-      3) 「获取模型列表」用凭据做只读探测，写回主弹窗模型列表；
-      4) 凭据就绪后自动显示剩余积分（不等用户点「查询积分」）。
-    说明：Trae token 是 JWT 且官方不自动续期，过期需重新登录并重新上传。
-    安全：不回显 token 原文（只显示账号/用户ID/过期时间），文件不落盘。
-    依赖：RelayTraeView（标记）、RelayTraeCredits（积分展示）、
-          RelayTraeOps（操作区）、寄生面板 SourceRelayPanel、Api.getCsrf。
-   拆分（2026-12-07，原文件 259 行超死线，按职责拆）：
-     · source-modal-relay-trae-cred.js   —— 凭据上传/粘贴解析 + 同账号覆盖
-     · source-modal-relay-trae-models.js —— 模型列表（含档位）导入与诊断提示
-     两份都必须在**本文件之前**加载（bind 里直接实例化它们）。
-    ============================================================ */
+/* API源弹窗「反代接口」面板 · Trae 协议：上传/粘贴凭据解析、模型列表导入、积分自动展示。
+   不回显 token 原文（只显示账号/用户ID/过期时间），文件不落盘；token 是 JWT，过期需重新登录。
+   依赖 RelayTraeView、RelayTraeCredits、RelayTraeOps、SourceRelayPanel。
+   拆分：source-modal-relay-trae-cred.js（凭据解析）、source-modal-relay-trae-models.js（模型导入），
+   两份都必须在本文件之前加载（bind 里直接实例化）。 */
 'use strict';
 
 const RelayTrae = (() => {
-  const topHtml = () => (window.RelayTraePaths || '') + RelayTraeView.topHtml();
+  const topHtml = src => (window.RelayTraePaths || '') + RelayTraeView.topHtml(src);
   const opsHtml = () => RelayTraeView.opsHtml();
 
-  /**
-   * @param {object} c
-   * @param {Function} c.call         (route, body) => Promise
-   * @param {Function} c.currentCred  () => 凭据框内容
-   * @param {object}   c.ctx          面板上下文（onModels）
-   * @param {Function} c.setCredential (json, tip) => void
-   * @param {string}   c.apiBase      后台 API 基址
-   */
+  /** @param {object} c { call, currentCred, ctx, setCredential, apiBase } */
   function bind(c) {
     const { call, currentCred, ctx, setCredential, apiBase } = c;
     const tipEl = () => document.getElementById('relay-trae-tip');
@@ -72,13 +52,8 @@ const RelayTrae = (() => {
         call,
         sourceId: sid,
         onCredential: (json, note) => {
-          // 先尝试「按 userId 覆盖同名账号」（2026-11-25 需求）
-          //
-          // 场景：账号 token 过期后重新扫码，如果每次都新增一行，同一个
-          // 账号会在列表里堆出多行且旧行全是失效凭据，反而更难管理。
-          // 所以先按凭据里的 userId 找到已有行，直接替换其凭据与备注。
-          //
-          // 只在 userId 能解析且确实匹配上时覆盖；匹配不到才走新增。
+          // 先按 userId 覆盖同名账号（2026-11-25）：重扫码时替换旧凭据而非堆行；
+          // 只在 userId 能解析且匹配上时覆盖，匹配不到才走新增。
           const uid = traeUserIdOf(json);
           if (uid && overwriteByUserId(uid, json, note)) {
             setCredential(json, 'Trae 扫码成功，已覆盖同一账号的旧凭据，请点弹窗底部「保存」', note);

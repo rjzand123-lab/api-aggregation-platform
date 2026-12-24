@@ -26,7 +26,7 @@ const SourceRelayProto = (() => {
   };
 
   /** 某协议的面板片段：[顶部控件, 操作区]（中间夹共享凭据框，故拆两段） */
-  function parts(id) {
+  function parts(id, src) {
     const spec = PANEL_MODS[id];
     if (!spec) {
       return [NO_PROTO, ''];
@@ -36,11 +36,11 @@ const SourceRelayProto = (() => {
       console.error('[source-modal-relay] ' + spec.label + ' 面板模块未加载，检查 source-modal-relay-' + spec.file + '*.js');
       return [`<p class="hint">${spec.label} 面板模块未加载，请刷新页面（Ctrl+F5）后重试。</p>`, ''];
     }
-    return [m.topHtml(), m.opsHtml()];
+    return [m.topHtml(src), m.opsHtml()];
   }
 
   /** 逻辑烟测入口：某协议下渲染出的完整面板主体（含两段） */
-  const bodyHtml = id => parts(id).join('');
+  const bodyHtml = (id, src) => parts(id, src).join('');
 
   /** 拉协议清单（一次会话只请求一次；失败按空清单降级，不阻塞面板） */
   function loadProtocols(apiBase) {

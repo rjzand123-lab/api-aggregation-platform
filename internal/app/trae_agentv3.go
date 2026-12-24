@@ -31,7 +31,7 @@ func traeA3SettingOn(a *App) bool {
 
 // traeA3Eligible 当前凭据与请求是否走新通道（CN 个人版、当前轮无图）
 func traeA3Eligible(a *App, src, cred map[string]any, body map[string]any) bool {
-	if !traeA3SettingOn(a) || strOf(src, "_trae_legacy") == "1" {
+	if !traeA3SettingOn(a) || strOf(src, "_trae_legacy") == "1" || intOf(src, "trae_legacy") == 1 {
 		return false
 	}
 	if cred == nil || traeIsIntlCredential(cred) || traeIsEnterpriseGateway(strOf(cred, "gateway")) {
