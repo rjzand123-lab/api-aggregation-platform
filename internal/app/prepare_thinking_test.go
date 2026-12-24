@@ -48,3 +48,18 @@ func TestWorkBuddyPrepareBodyStripsHistoryReasoning(t *testing.T) {
 		}
 	}
 }
+
+// workBuddy 自动注入的最低档必须收尾成开关：上游只认开关，不发档位。
+func TestApplyThinkingModeWorkBuddyLowestEffortBecomesDisabled(t *testing.T) {
+	a := &App{}
+	body := map[string]any{}
+	src := map[string]any{"id": 79, "protocol": "workbuddy", "thinking_protocol": "reasoning_effort"}
+	a.applyThinkingMode(body, "deepseek-v4.1-flash", src, map[string]any{"ds_opt": 1})
+	if got := body["reasoning_effort"]; got != nil {
+		t.Fatalf("workbuddy 最低档不应发 reasoning_effort，实际 %v", got)
+	}
+	th, _ := body["thinking"].(map[string]any)
+	if th == nil || th["type"] != "disabled" {
+		t.Fatalf("workbuddy 最低档应发 thinking.type=disabled，实际 %v", body)
+	}
+}

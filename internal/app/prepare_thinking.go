@@ -49,6 +49,15 @@ func (a *App) applyThinkingMode(body map[string]any, model string, src map[strin
 			applyThinkBudget(body, Effort(e), 0)
 		}
 	}
+	// workBuddy 上游只认开关不认档位（2026-12-24 实测：预算/档位都不改变思考量）。
+	// 本函数注入的最低档也会被上游当成「思考」，这里收尾成开关，否则客户端没提
+	// 思考时自动注入的那条路仍会疯狂思考。
+	if lowerTrim(strOf(src, "protocol")) == "workbuddy" {
+		if e, ok := body["reasoning_effort"].(string); ok && (Effort(e) == EffortLow || Effort(e) == EffortMinimal) {
+			delete(body, "reasoning_effort")
+			body["thinking"] = map[string]any{"type": "disabled"}
+		}
+	}
 	// 不再注入 temperature=0.1：无需求依据，且是静默改写。0.1 显著抑制多样性，
 	// 对需要发散/多方案的场景直接变呆。客户端不传就交给上游默认，符合未指定不干预铁律。
 }
