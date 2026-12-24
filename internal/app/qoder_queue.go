@@ -8,6 +8,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/url"
 	"regexp"
 	"strings"
@@ -159,9 +160,16 @@ func (a *App) qoderQueuePollOnce(c *QoderCredential, requestSetID, modelKey, que
 	)
 	res := a.probeHTTP("GET", rawURL, headers, nil, 30*time.Second)
 	if res.Err != nil || res.HTTP < 200 || res.HTTP >= 300 {
+		log.Printf("[qoder-queue] queue/status 请求失败: err=%v http=%d body=%.160s",
+			res.Err, res.HTTP, string(res.Body))
 		return qoderQueuePollResult{}, false
 	}
-	return qoderQueueParseStatus(res.Body)
+	st, ok := qoderQueueParseStatus(res.Body)
+	if !ok {
+		log.Printf("[qoder-queue] queue/status 无法解析: http=%d body=%.160s",
+			res.HTTP, string(res.Body))
+	}
+	return st, ok
 }
 
 // qoderQueueWait 等待排队放行（true = 已放行可重试）
@@ -188,6 +196,8 @@ func (a *App) qoderQueueWaitUntil(ctx context.Context, c *QoderCredential, reque
 		if !ok {
 			// 轮询失败不能零间隔忙等：连续 3 次失败放弃，否则按默认间隔退避。
 			failures++
+			log.Printf("[qoder-queue] 轮询失败: failures=%d rid=%s model=%s queueType=%s",
+				failures, requestSetID, modelKey, queueType)
 			if failures >= qoderQueuePollMaxFailures {
 				return false
 			}
@@ -195,12 +205,16 @@ func (a *App) qoderQueueWaitUntil(ctx context.Context, c *QoderCredential, reque
 			continue
 		}
 		failures = 0
+		log.Printf("[qoder-queue] status: isQueued=%v serviceAvailable=%v wait=%d retryAfter=%d queueType=%s",
+			st.IsQueued, st.ServiceAvailable, st.WaitTime, st.RetryAfter, st.QueueType)
 		if st.HasIsQueued && !st.IsQueued && (!st.HasAvailable || st.ServiceAvailable) {
 			// 官方插件在「已放行」状态下仍会按 retryAfterSeconds 再等一次
 			// （线上实测 ready 响应带 retryAfterSeconds:2），不等就重发会再次 10605。
 			if st.RetryAfter > 0 && !qoderQueueSleep(ctx, qoderQueueInterval(st), deadline) {
+				log.Printf("[qoder-queue] 放行后等待被取消/超时: rid=%s retryAfter=%d", requestSetID, st.RetryAfter)
 				return false
 			}
+			log.Printf("[qoder-queue] 已放行，可重发: rid=%s model=%s", requestSetID, modelKey)
 			return true
 		}
 		if st.HasIsQueued || st.HasAvailable {
@@ -238,18 +252,25 @@ func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain 
 	if res == nil || res.Err != nil || (res.HTTP >= 200 && res.HTTP < 300) {
 		return res, up, false
 	}
-	if !UpstreamQueueSignal(res.Body).Queued {
+	queued := UpstreamQueueSignal(res.Body).Queued
+	log.Printf("[qoder-queue] 进入排队重试判定: key=%d http=%d queued=%v bodyLen=%d body=%.160s",
+		intOf(src, "_key_id"), res.HTTP, queued, len(res.Body), string(res.Body))
+	if !queued {
 		return res, up, false
 	}
 	c := a.QoderResolveCredential(keyPlain, intOf(src, "_key_id"))
 	if c == nil {
+		log.Printf("[qoder-queue] 凭据不可用，跳过重试: key=%d", intOf(src, "_key_id"))
 		return res, up, false
 	}
 	rid := headerValue(up.Headers, "X-Request-Id")
 	if rid == "" {
+		log.Printf("[qoder-queue] 缺少 X-Request-Id，跳过重试: key=%d", intOf(src, "_key_id"))
 		return res, up, false
 	}
 	deadline := time.Now().Add(time.Duration(a.queueMaxWaitFor()) * time.Second)
+	log.Printf("[qoder-queue] 开始等待放行: key=%d rid=%s maxWait=%ds maxRecoveries=%d",
+		intOf(src, "_key_id"), rid, a.queueMaxWaitFor(), qoderQueueMaxRecoveries)
 	curRes, curUp := res, up
 	retried := false
 	for i := 0; i < qoderQueueMaxRecoveries; i++ {
@@ -259,22 +280,28 @@ func (a *App) qoderQueueRetry(ctx context.Context, src map[string]any, keyPlain 
 			queueModel = strings.TrimSpace(strOf(body, "model"))
 		}
 		if !a.qoderQueueWaitUntil(ctx, c, rid, queueModel, meta.QueueType, deadline) {
+			log.Printf("[qoder-queue] 等待放行失败/超时: attempt=%d rid=%s model=%s queueType=%s",
+				i+1, rid, queueModel, meta.QueueType)
 			return curRes, curUp, retried
 		}
 		src2 := copyMap(src)
 		src2["_qoder_request_set_id"] = rid
 		up2, err := a.BuildRequest(src2, keyPlain, body, stream)
 		if err != nil {
+			log.Printf("[qoder-queue] 重建请求失败: attempt=%d err=%v", i+1, err)
 			return curRes, curUp, retried
 		}
 		r2 := a.ForwardOnceCtx(ctx, src2, up2, stream)
 		curRes, curUp = r2, up2
 		retried = true
+		log.Printf("[qoder-queue] 重发结果: attempt=%d http=%d err=%v queued=%v bodyLen=%d body=%.160s",
+			i+1, r2.HTTP, r2.Err, UpstreamQueueSignal(r2.Body).Queued, len(r2.Body), string(r2.Body))
 		if r2.Err != nil || (r2.HTTP >= 200 && r2.HTTP < 300) ||
 			!UpstreamQueueSignal(r2.Body).Queued {
 			return r2, up2, true
 		}
 	}
+	log.Printf("[qoder-queue] 达到恢复上限仍未放行: rid=%s", rid)
 	return curRes, curUp, retried
 }
 
