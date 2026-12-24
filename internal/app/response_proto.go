@@ -1,4 +1,4 @@
-// 私有 SSE 协议的分派（gemini-cli / doubao）。
+// 私有 SSE 协议的分派（qoder / gemini-cli / doubao / anthropic）。
 //
 // 这些协议不能走按行 Scanner：Gemini CLI 的帧边界跨行，豆包是「id:/event:/data:」三行帧而非标准 SSE。
 // 因此它们必须在 pipeStream 入口就接管整个读取循环。
@@ -14,14 +14,16 @@ import (
 
 // pipeSpecialProto 若 proto 属于私有协议，由对应实现接管并返回 done=true
 func pipeSpecialProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
-	proto, modelHint string, isResponses, isAnthropic bool, out StreamOutcome) (StreamOutcome, bool) {
+	proto, modelHint string, isResponses, isAnthropic bool, out StreamOutcome, guard *StreamGuard) (StreamOutcome, bool) {
 	switch proto {
 	case "qoder":
-		return pipeQoderStream(w, flusher, body, out), true
+		return pipeQoderStream(w, flusher, body, isResponses, isAnthropic, modelHint, out, guard), true
 	case "gemini-cli":
-		return pipeGeminiStream(w, flusher, body, modelHint, out), true
+		return pipeGeminiStream(w, flusher, body, isResponses, isAnthropic, modelHint, out, guard), true
 	case "doubao":
-		return pipeDoubaoStream(w, flusher, body, isResponses, isAnthropic, modelHint, out), true
+		return pipeDoubaoStream(w, flusher, body, isResponses, isAnthropic, modelHint, out, guard), true
+	case "anthropic":
+		return pipeAnthropicStream(w, flusher, body, modelHint, isResponses, isAnthropic, out, guard), true
 	}
 	return out, false
 }

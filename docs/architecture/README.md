@@ -1,6 +1,6 @@
 # 架构总览
 
-> 基线：2026-12-25（阶段 1 架构基础）。本文描述**当前真实代码**的架构与演进方向；涉及尚未落地的能力会明确标注「阶段 N 计划」。
+> 基线：2026-12-25（阶段 1 架构基础 + 阶段 2A 协议中心基础）。本文描述**当前真实代码**的架构与演进方向；涉及尚未落地的能力会明确标注「阶段 N 计划」。
 > 详细模块边界规则见 [modules.md](modules.md)，版本与兼容策略见 [version-compat.md](version-compat.md)，关键决策见 [ADR 索引](../adr/README.md)。
 
 ## 文档导航
@@ -35,8 +35,10 @@
 |---|---|---|
 | `cmd/aiapigo` | `cmd/aiapigo/` | 进程组装根：解析参数、加载配置、安装模式/维护模式分支、启动 HTTP 服务、调用启动迁移 |
 | `internal/httpsrv` | `internal/httpsrv/` | HTTP 接入层：路由分发、鉴权/会话/CSRF、协议解析与响应成型、CORS、静态托管、错误信封 |
-| `internal/app` | `internal/app/` | 业务核心：选源/故障转移/会话粘性、上游协议适配、模型与参数处理、计费与额度、用户/订单/退款、后台任务等 |
+| `internal/app` | `internal/app/` | 业务核心：选源/故障转移/会话粘性、上游协议适配（`upstream_protocol_registry.go` 按协议名查分派表）、模型与参数处理、计费与额度、用户/订单/退款、后台任务等 |
 | `internal/app/usergrant` | `internal/app/usergrant/` | `app` 域内子包：额度包/赠送批次的扣减与过期计算（只依赖 `config`、`mydb`） |
+| `internal/proto` | `internal/proto/` | 阶段 2A 新增：协议中心纯数据/接口层——统一请求/响应/流式帧/错误结构与校验、协议能力注册表（`registry.go` 为唯一协议清单来源）；不依赖其他 internal 包 |
+| `internal/proto/adapters` | `internal/proto/adapters/` | 阶段 2A 新增：入站协议适配器（`openai-chat`、`openai-responses`、`anthropic-messages`）与通用 SSE 编解码；只依赖 `proto` 与标准库，尚未接入 `httpsrv` 主链路（阶段 2B） |
 | `internal/config` | `internal/config/` | 配置加载：`common/config.json` 优先、兼容只读旧 `config.php`，内容指纹与来源识别 |
 | `internal/mydb` | `internal/mydb/` | 手写 MySQL 协议驱动与连接池（注入转义、UTF-8、并发） |
 | `internal/redisclient` | `internal/redisclient/` | 手写 Redis RESP 客户端、前缀隔离、熔断 |
@@ -62,6 +64,7 @@
 ```
 
 - 当前 `/v1/messages` 链路与 chat 链路在多处细节上尚不对称（见 [p0 审计报告](../plan/phases/p0-audit-report.md) 第 4 节），属于后续请求引擎阶段（阶段 2）收口范围。
+- 阶段 2B 进行中（统一流水线方向）：客户端协议 → 入站适配器（`internal/proto/adapters`）解析为 `proto.Request` → 上游分派注册表（`internal/app/upstream_protocol_registry.go` 的 `upstreamBuildHandlers`）构建上游请求 → 上游响应/流式帧归一化为 `proto.Response`/`proto.StreamFrame` → 入站适配器按客户端协议编码；错误统一为 `proto.Error` 后按入站协议输出形状（`httpsrv/protocol_error.go` 当前已覆盖 413）。协议清单单一来源为 `internal/proto/registry.go`；入站适配器与统一流水线尚未接入 `httpsrv` 主链路，阶段 2B 完成。
 - Request ID（`X-Request-Id`）：`httpsrv/server.go` 的 `Handler()` 最外层已套 `observability.RequestIDMiddleware`（生成/复用合法 ID、写入 ctx、回写响应头）；`chat.go` 把 ID 转入 app ctx，`internal/app/logging_requestid_column.go` 负责 ctx 适配与列写入保护；`request_logs.request_id` 列与 `idx_request_id` 索引由 `internal/app/migrate_governance.go` 迁移新增。统一日志入口（`observability.Log`）在关键路径的覆盖按阶段 1 任务 3/4 继续验收（详见 [p1 文档](../plan/phases/p1-architecture-foundation.md) 与 [ADR 0001](../adr/0001-phase0-to-phase1-decisions.md)）。
 
 ## 依赖方向与边界
@@ -71,15 +74,18 @@
 ```
 cmd/aiapigo（组装根，可依赖全部 internal 包）
   ├──> internal/httpsrv ──> internal/app ──> config / mydb / redisclient / risk / app/usergrant
+  │          │                  ├──> proto（阶段 2A 起：协议注册表派生与上游分派对齐）
   │          │                  └──> observability（阶段 1 起横切工具）
   │          ├──> config / mydb / redisclient / risk / password
   │          ├──> install
   │          └──> observability
+  ├──> internal/proto/adapters ──> internal/proto
   ├──> internal/install ──> config / mydb / password（+ 已登记例外：app）
   └──> internal/app / config / password
 ```
 
 - `httpsrv` 可依赖 `app`；`app` **不**依赖 `httpsrv`。
+- `proto` 为纯数据/接口层，不依赖 `app`、`httpsrv`、`install`；`adapters` 只依赖 `proto` 与标准库；`httpsrv` 依赖 `proto` 属阶段 2B 接入方向（当前尚未 import）。`scripts/check-modules.sh` 尚未登记 proto 反向依赖规则，缺口见 [modules.md](modules.md) 第 3 节。
 - `config`、`mydb`、`redisclient`、`risk`、`password`、`observability` 为支撑/底层包，不依赖 `app`、`httpsrv`、`install`。
 - `install` 不依赖 `httpsrv`；当前有唯一已登记例外 `install → app`（`internal/install/install.go` 复用 `app.RegisterValidatePassword`），详见 [modules.md](modules.md)「例外登记」。
 - 禁止内部包之间形成 import 环。

@@ -55,5 +55,6 @@ docs/architecture/version-compat.md 与 docs/operations/backup-restore.md）。
 | 编号 | 标题 | 状态 | 日期 | 关联 |
 |---|---|---|---|---|
 | [0001](0001-phase0-to-phase1-decisions.md) | 阶段 0 → 阶段 1 关键决策 | 已接受 | 2026-12-25 | [架构总览](../architecture/README.md)、[模块边界](../architecture/modules.md)、[数据库](../database/README.md)、[版本兼容](../architecture/version-compat.md)、[p1 文档](../plan/phases/p1-architecture-foundation.md) |
+| [0002](0002-phase2-protocol-center.md) | 阶段 2A 协议中心关键决策 | 已接受 | 2026-12-25 | [架构总览](../architecture/README.md)、[模块边界](../architecture/modules.md)、[API 文档](../api/README.md)、[进度看板](../plan/progress.md)、[p2 文档](../plan/phases/p2-request-engine.md) |
 
-> 当前仅登记 0001；后续阶段产生重大决策时按上述编号追加。
+> 当前登记 0001、0002；后续阶段产生重大决策时按上述编号追加。

@@ -29,6 +29,9 @@ func (a *App) NormalizeNonStream(body []byte, protocol, model string) []byte {
 			return agg
 		}
 		return body
+	case "anthropic":
+		// Anthropic message 响应 → chat completion（A4 非流式分支）
+		return AnthropicCompletionToChat(body, model)
 
 	case "iflow":
 		// iFlow 无效 Key 实测回 HTTP 200 + 应用层错误信封；归一成 OpenAI error，

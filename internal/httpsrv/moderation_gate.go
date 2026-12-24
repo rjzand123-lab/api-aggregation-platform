@@ -22,6 +22,10 @@ const invisibleInWordThreshold = 2
 // BuildRequest 之后按实际源/密钥再判一次（见 app.RiskAssess）。
 func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	body, src map[string]any, c *app.Client, tier int, sessionKey string) bool {
+	// 拦截响应按入站协议输出形状：/v1/messages 走 Anthropic，其余 /v1 走 OpenAI。
+	writeBlock := func(msg string) {
+		writeProtocolError(w, r, http.StatusUnavailableForLegalReasons, "content_blocked", "", msg)
+	}
 	cfg := s.App.ModerationConfigOf()
 	// 自用模式显式写「关闭」，否则最终闸门读不到 scope 会退回默认全站策略，
 	// 等于自用请求在出口被重新打开检测。
@@ -49,8 +53,7 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	// 熔断期不再留证：熔断可能持续数小时，逐条落盘只会刷屏，
 	// 首次触发那次拦截已经留过完整证据。
 	if s.App.ModerationCircuitOpen(sessionKey) {
-		clientAPIError(w, blockMessage(cfg.AutoBan, false),
-			http.StatusUnavailableForLegalReasons, "content_blocked")
+		writeBlock(blockMessage(cfg.AutoBan, false))
 		return true
 	}
 
@@ -138,7 +141,7 @@ func (s *Server) moderationCheck(w http.ResponseWriter, r *http.Request,
 	_, banned := s.auditRiskBlock(r, body, src, c, tier, &verdict, cfg.AutoBan)
 	// 只在「确实拦下」之后置位熔断：放行的请求不能把用户踢进熔断。
 	s.App.ModerationCircuitTrip(sessionKey, joinStrings(verdict.Reasons))
-	clientAPIError(w, blockMessage(cfg.AutoBan, banned), http.StatusUnavailableForLegalReasons, "content_blocked")
+	writeBlock(blockMessage(cfg.AutoBan, banned))
 	return true
 }
 
@@ -232,7 +235,7 @@ func (s *Server) auditRiskBlock(r *http.Request, body, src map[string]any, c *ap
 		Tier: tier, Score: scan.Score, Labels: scan.Labels, Categories: scan.Categories,
 		Matched: scan.Terms, Blocked: true,
 		MatchedSnippets: app.ModerationHitSnippets(rawText, scan.Terms, 3),
-		Reason: app.ModerationReasonFor(true, ban, why), IP: clientIP(r),
+		Reason:          app.ModerationReasonFor(true, ban, why), IP: clientIP(r),
 		// 会话指纹：同一对话的多次命中共用一份请求体（只留最长的那份）。
 		// 取自预检时算好的 sessionKey，与选源/粘性用的是同一个值，
 		// 不在这里重算——重算会得到另一个指纹（body 已经过协议转换）。

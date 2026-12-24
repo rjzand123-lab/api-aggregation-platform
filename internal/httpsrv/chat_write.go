@@ -68,7 +68,8 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 		}
 	}
 
-	// 模块 E：响应状态（失败路径）
+	// 模块 E：响应状态（失败路径）；诊断袋由流水线统一持有，这里从 ctx 取回尝试计数等字段
+	bag = pipelineBag(r, bag)
 	s.applyResponseState(bag, at, stream, r, false, app.Usage{}, "", nil)
 	qmeta.Quality = bag.Snapshot()
 	// 上游失败也要落日志（否则日志里看不到失败请求）
@@ -147,6 +148,7 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 		return
 	}
 
+	bag = pipelineBag(r, bag)
 	s.applyResponseState(bag, at, true, r, outcome.WroteAny, outcome.Usage, outcome.Head, reqBody)
 	qmeta.Quality = bag.Snapshot()
 	s.finishLog(res, at, model, true, true, outcome.Usage, ttft, qmeta)
@@ -194,6 +196,7 @@ func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.
 		usage = app.ExtractUsageTokens(up["usage"])
 	}
 	// 非流式的 finish_reason / tool_calls_count 从响应体采
+	bag = pipelineBag(r, bag)
 	s.App.ResponseCaptureMeta(bag, string(at.Body))
 	s.applyResponseState(bag, at, false, r, true, usage, nonStreamHead(at.Body), reqBody)
 	qmeta.Quality = bag.Snapshot()
@@ -210,7 +213,3 @@ func nonStreamHead(body []byte) string {
 	}
 	return app.ChatReplyText(j)
 }
-
-// 说明：非流式响应归一已下沉到 app.NormalizeNonStream（internal/app/response_normalize.go），
-// 因为「单行可用性测试」必须与线上输出路径共用同一份归一逻辑——复制一份就必然
-// 再次分叉成「线上能用、测试说不可用」。

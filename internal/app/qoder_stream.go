@@ -347,21 +347,22 @@ func sanitizeID(s string) string {
 	return sb.String()
 }
 
-// pipeQoderStream Qoder SSE → OpenAI chat SSE（按原始块读取）
+// pipeQoderStream Qoder SSE → 客户端协议（按原始块读取）
 //
 // 上游把 OpenAI chunk 包在 {"statusCodeValue":200,"body":"..."} 里，
 // body 是字符串，所以必须按 \n\n 找帧边界并做两层解包。
-func pipeQoderStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, out StreamOutcome) StreamOutcome {
+func pipeQoderStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, modelHint string, out StreamOutcome, guard *StreamGuard) StreamOutcome {
 	conv := NewQoderStreamConverter()
-	// 与 pipeStream 共用同一个写入口：响应头在首字节才发，空流时一个字节都不发
-	sw := newStreamWriter(w, flusher, nil, nil, &out, nil)
+	// 统一 sink：过透支 guard、采指标并转成客户端协议（见 private_stream_guard.go）。
+	sink := newPrivateStreamSink(w, flusher, isResponses, isAnthropic, modelHint, &out, guard)
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := body.Read(buf)
 		if n > 0 {
 			if s := conv.Feed(string(buf[:n])); s != "" {
-				out.ContentSeen = true
-				sw.write(s)
+				if sink.emit(s) {
+					return out
+				}
 			}
 			if conv.SSEError() != "" {
 				break
@@ -377,7 +378,15 @@ func pipeQoderStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCl
 	}
 	if conv.SSEError() != "" {
 		out.ErrMsg = conv.SSEError()
+		return out
 	}
-	out.Usage = ExtractUsageTokens(conv.Usage())
+	sink.close()
+	// Qoder 的 usage 可能出现在任何 chunk 里；未采到时不覆盖已观测值
+	if conv.Usage() != nil {
+		u := ExtractUsageTokens(conv.Usage())
+		sink.applyUsage(&u, "")
+	} else {
+		sink.applyUsage(nil, "")
+	}
 	return out
 }

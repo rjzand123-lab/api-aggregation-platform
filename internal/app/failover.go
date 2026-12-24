@@ -863,8 +863,12 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	}
 	// 上游业务码：只有失败时才解析（成功响应的 body 里也有 code 字段，
 	// 但那是正常响应结构，解析它没有意义且会误判）。
+	// 首字节/总时长超时没有上游响应体，对外统一归 upstream_timeout。
 	if !at.OK {
 		at.UpstreamCode, at.UpstreamCodeNorm = UpstreamCodePair(res.Body)
+		if at.UpstreamCodeNorm == "" && isTimeoutFailure(res.Err) {
+			at.UpstreamCodeNorm = CodeUpstreamTimeout
+		}
 	}
 	if res.StreamBody != nil {
 		at.StreamBody = res.StreamBody

@@ -406,3 +406,12 @@ Deepseek-AI破甲12.8更新.zip
 !internal/proto/adapters/sse_test.go
 !internal/app/protocol_single_source_test.go
 !internal/httpsrv/protocol_error_test.go
+
+# 阶段 2B（2026-12-25）：统一流水线 messages 对齐、私有流 guard 与 Anthropic 上游
+# 响应侧、分层超时都是静默链路行为，错了不报错只表现成丢帧/超时/计费偏差，必须常驻断言。
+!internal/httpsrv/pipeline_parity_test.go
+!internal/httpsrv/pipeline_error_shape_test.go
+!internal/app/timeout_test.go
+!internal/app/timeout_wire_test.go
+!internal/app/timeout_stream_wire_test.go
+!internal/app/private_stream_guard_test.go

@@ -164,8 +164,8 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	// 这里**不再**设响应头、不再 WriteHeader(200)、不再 Flush：推迟到第一次
 	// 真正写字节时由唯一写入口发（ensureStreamHeaders，见 stream_overdraft_write.go
 	// 文件头「为什么推迟」与「正常流字节为何不变」）。
-	if o, done := pipeSpecialProto(w, flusher, body, proto, modelHint, isResponses, isAnthropic, out); done {
-		// 私有协议管道（gemini-cli / doubao）自己判内容与收尾：
+	if o, done := pipeSpecialProto(w, flusher, body, proto, modelHint, isResponses, isAnthropic, out, guard); done {
+		// 私有协议管道（qoder / gemini-cli / doubao / anthropic）自己判内容与收尾：
 		// 写过东西就算有内容（它们各自的写入口已置 HeadersSent），
 		// 失败由各自的 SSEError 上报。
 		if o.WroteAny {
@@ -637,19 +637,19 @@ var _ = time.Now
 
 // 本文件由 response.go 按职责拆分而来（原文件超 200 行硬上限）。
 
-// pipeGeminiStream Gemini Code Assist SSE → OpenAI chat SSE（按原始块读取）
-func pipeGeminiStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, modelHint string, out StreamOutcome) StreamOutcome {
+// pipeGeminiStream Gemini Code Assist SSE → 客户端协议（按原始块读取）
+func pipeGeminiStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, modelHint string, out StreamOutcome, guard *StreamGuard) StreamOutcome {
 	conv := NewGeminiStreamConverter(modelHint)
-	// 与 pipeStream 共用同一个写入口（见 stream_overdraft_write.go）：
-	// 响应头在首字节才发，空流时一个字节都不发，httpsrv 才能用真实 502 收尾。
-	sw := newStreamWriter(w, flusher, nil, nil, &out, nil)
+	// 统一 sink：过透支 guard、采指标并转成客户端协议（见 private_stream_guard.go）。
+	sink := newPrivateStreamSink(w, flusher, isResponses, isAnthropic, modelHint, &out, guard)
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := body.Read(buf)
 		if n > 0 {
 			if s := conv.Feed(string(buf[:n])); s != "" {
-				out.ContentSeen = true
-				sw.write(s)
+				if sink.emit(s) {
+					return out
+				}
 			}
 			if conv.SSEError() != "" {
 				break
@@ -667,10 +667,9 @@ func pipeGeminiStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 		out.ErrMsg = conv.SSEError()
 		return out
 	}
-	if fin := conv.Finish(); fin != "" {
-		// 空流时收尾帧同样不写：sw.write 按 ContentSeen 拦截（Gemini 的
-		// Finish() 无条件下发末帧，不拦就是「200 + 只有收尾帧的空流」）。
-		sw.write(fin)
-	}
+	// 空流时收尾帧同样不写：sw.write 按 ContentSeen 拦截（Gemini 的
+	// Finish() 无条件下发末帧，不拦就是「200 + 只有收尾帧的空流」）。
+	sink.finish(conv.Finish())
+	sink.applyUsage(nil, "")
 	return out
 }

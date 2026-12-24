@@ -57,8 +57,9 @@ func (s *Server) moderationAIReview(w http.ResponseWriter, r *http.Request,
 	// 判违规也留档：只学放行会让这套系统越来越松，永远发现不了新写法。
 	s.App.ModerationExperienceRecordBlock(fp, text, res.Reason)
 	s.App.ModerationCircuitTrip(sessionKey, "aijudge:"+res.Reason)
-	clientAPIError(w, app.ModerationPendingReasonText(true, res.Reason),
-		http.StatusUnavailableForLegalReasons, "content_blocked")
+	// 拦截响应按入站协议输出形状：/v1/messages 走 Anthropic，其余 /v1 走 OpenAI。
+	writeProtocolError(w, r, http.StatusUnavailableForLegalReasons, "content_blocked", "",
+		app.ModerationPendingReasonText(true, res.Reason))
 	return true
 }
 

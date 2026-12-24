@@ -82,6 +82,45 @@ func TestValidateSpecValue(t *testing.T) {
 	}
 }
 
+// TestTimeoutSpecs 分层超时键的默认值与合法范围。
+func TestTimeoutSpecs(t *testing.T) {
+	cases := []struct {
+		key     string
+		def     int
+		okVal   string
+		badLow  string
+		badHigh string
+	}{
+		{"timeout.connect", 10, "30", "0", "301"},
+		{"timeout.first_byte", 60, "120", "0", "3601"},
+		{"timeout.stream_idle", 60, "90", "0", "3601"},
+		{"timeout.total", 600, "900", "0", "86401"},
+	}
+	for _, c := range cases {
+		spec, ok := SpecOf(c.key)
+		if !ok {
+			t.Fatalf("缺少超时配置键 %s", c.key)
+		}
+		if spec.Kind != "int" || spec.Desc == "" {
+			t.Fatalf("%s 规格不完整：%+v", c.key, spec)
+		}
+		if n, ok := ParseSpecInt(spec, ""); n != c.def || ok {
+			t.Fatalf("%s 空值应回退默认 %d，实际 n=%d ok=%v", c.key, c.def, n, ok)
+		}
+		if n, ok := ParseSpecInt(spec, c.okVal); !ok || n == c.def {
+			t.Fatalf("%s 合法值 %s 解析错误：n=%d ok=%v", c.key, c.okVal, n, ok)
+		}
+		for _, bad := range []string{c.badLow, c.badHigh} {
+			if n, ok := ParseSpecInt(spec, bad); n != c.def || ok {
+				t.Fatalf("%s 越界值 %s 应回退默认 %d：n=%d ok=%v", c.key, bad, c.def, n, ok)
+			}
+			if err := ValidateSpecValue(spec, bad); err == nil {
+				t.Fatalf("%s 越界值 %s 应校验失败", c.key, bad)
+			}
+		}
+	}
+}
+
 // TestDefaultsMatchCode 核对关键默认值与现有代码常量一致
 func TestDefaultsMatchCode(t *testing.T) {
 	cases := map[string]string{

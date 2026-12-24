@@ -13,7 +13,7 @@ import (
 )
 
 // useHeaderTimeoutClient 替换共享客户端；本包测试不得并行。
-// 非流式客户端不设响应头超时，只有流式客户端设置，与生产结构一致。
+// 用 Transport.ResponseHeaderTimeout 模拟流式首字节超时（生产由 context 计时守卫驱动）。
 func useHeaderTimeoutClient(t *testing.T, timeout time.Duration) {
 	t.Helper()
 	oldHTTP, oldStream := httpClient, streamHTTPClient
@@ -126,20 +126,28 @@ func TestForwardOnceNonStreamNotLimitedByHeaderTimeout(t *testing.T) {
 }
 
 func TestProductionUpstreamTimeoutWiring(t *testing.T) {
-	if upstreamResponseHeaderTimeout != 30*time.Second {
-		t.Fatalf("流式响应头等待应为 30s，实际 %s", upstreamResponseHeaderTimeout)
+	a := &App{}
+	streamTk := a.UpstreamTimeoutsFor(true)
+	if streamTk.Connect != 10*time.Second || streamTk.FirstByte != 60*time.Second ||
+		streamTk.StreamIdle != 60*time.Second || streamTk.Total != 600*time.Second {
+		t.Fatalf("流式分层超时默认值错误：%+v", streamTk)
 	}
-	tr, ok := streamHTTPClient.Transport.(*http.Transport)
-	if !ok {
-		t.Fatalf("流式客户端 Transport 类型为 %T", streamHTTPClient.Transport)
+	if nonStream := a.UpstreamTimeoutsFor(false); nonStream.FirstByte != 120*time.Second {
+		t.Fatalf("非流式首字节默认应为 120s，实际 %s", nonStream.FirstByte)
 	}
-	if tr.ResponseHeaderTimeout != upstreamResponseHeaderTimeout {
-		t.Fatalf("流式 Transport 响应头超时=%s，常量=%s", tr.ResponseHeaderTimeout, upstreamResponseHeaderTimeout)
+	if trae := a.upstreamTimeouts(map[string]any{"protocol": "trae"}, true); trae.FirstByte != 30*time.Second {
+		t.Fatalf("Trae 流式首字节应夹紧到 30s，实际 %s", trae.FirstByte)
 	}
-	if streamHTTPClient.Timeout != upstreamTotalTimeout {
-		t.Fatalf("流式 client Timeout=%s，应为 %s", streamHTTPClient.Timeout, upstreamTotalTimeout)
-	}
-	if httpClient.Timeout != upstreamTotalTimeout {
-		t.Fatalf("非流式 client Timeout=%s，应为 %s", httpClient.Timeout, upstreamTotalTimeout)
+	for name, c := range map[string]*http.Client{"http": httpClient, "stream": streamHTTPClient} {
+		if c.Timeout != 0 {
+			t.Fatalf("%s 客户端不得设 Client.Timeout，实际 %s", name, c.Timeout)
+		}
+		tr, ok := c.Transport.(*http.Transport)
+		if !ok {
+			t.Fatalf("%s 客户端 Transport 类型为 %T", name, c.Transport)
+		}
+		if tr.ResponseHeaderTimeout != 0 {
+			t.Fatalf("%s Transport 不得设固定 ResponseHeaderTimeout，实际 %s", name, tr.ResponseHeaderTimeout)
+		}
 	}
 }

@@ -5,7 +5,6 @@ package httpsrv
 
 import (
 	"aiapigo/internal/app"
-	"aiapigo/internal/observability"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -16,166 +15,7 @@ import (
 
 // handleChat /v1/chat/completions 与 /v1/responses
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, c *app.Client, isResponses bool) {
-	// 1) 前置校验
-	body, ok := s.chatPreflight(w, r, c, isResponses)
-	if !ok {
-		return
-	}
-
-	stream := false
-	if v, ok := body["stream"].(bool); ok {
-		stream = v
-	}
-
-	// 1.5) 不可变原始请求快照：必须在选源前（选源会改写 body["model"]），
-	// 使切源能从原始请求重建（见 app/attempt_build.go 与 failover_raw.go）。
-	clientModel, _ := body["model"].(string)
-	raw := app.NewRawRequest(body, clientModel, stream, isResponses)
-
-	// 1.8) 占位日志行（2026-12-16）：请求一进来就落一行 status=2「进行中」，
-	// 详细决策记录已移入知识库与提交说明。
-	pendingLogID := s.App.BeginPendingLog(app.LogParams{
-		Client:    c,
-		Model:     clientModel,
-		Stream:    stream,
-		RequestID: observability.RequestIDFrom(r.Context()),
-	}, time.Now())
-	r = r.WithContext(app.WithPendingLogID(r.Context(), pendingLogID))
-	// 把统一请求 ID 放进 app 层 ctx：转发层带回 FailoverResult，各输出路径写日志时闭环。
-	r = r.WithContext(observability.WithRequestID(r.Context(), observability.RequestIDFrom(r.Context())))
-	// 提前拒绝的出口必须收尾占位行（见 AbandonPendingLog）：这些分支不写
-	// request_logs（没有上游用量），不标记就永远停在「进行中」。
-	// 已正常回填的行 status 已是 0/1，这里的条件 UPDATE 不会覆盖真实结果。
-	abandoned := false
-	defer func() {
-		if !abandoned && pendingLogID > 0 {
-			s.App.AbandonPendingLog(pendingLogID, "请求在上游之前结束（未产生用量）")
-		}
-	}()
-	// finishPending 显式收尾（带具体原因），让用户知道为什么这条没有用量；
-	// 不调它就由上面的 defer 用通用原因收尾，绝不会漏成「永远进行中」。
-	finishPending := func(msg string) {
-		s.App.AbandonPendingLog(pendingLogID, msg)
-	}
-
-	// 2) 选源（同时得到会话身份，转发层复用同一个值，不重算）
-	src, model, sess, ok := s.chatSelectSource(w, r, body, c)
-	if !ok {
-		finishPending("选源失败：模型没有可用的 API 源（不存在/已禁用/已限流）")
-		return
-	}
-	// 响应侧没有协议转换的渠道（当前只有 kiro）直接拒绝，不进入转发。
-	//
-	// 选源阶段（app.SourceCandidates）已经跳过这类源，这里兜的是
-	// 「会话绑定命中」等绕过排序的路径：宁可给一条明确的 501，
-	// 也不让用户拿到 200 + 空流这种伪成功（审查 06 🔴4）。
-	if app.ResponseSideUnsupported(strOf(src, "protocol")) {
-		finishPending("渠道不支持响应侧协议转换（未发送上游）")
-		clientAPIError(w, app.ResponseSideUnsupportedMessage(strOf(src, "protocol")),
-			http.StatusNotImplemented, "channel_protocol_unsupported")
-		return
-	}
-	rawModel, _ := body["model"].(string)
-	bare, tier := s.App.SplitModelPrefix(rawModel)
-	isAuto := bare == "" || strings.EqualFold(bare, "auto")
-
-	// 2.5) 内容安全检测：选源后、预处理前（范围可细化到源/档位/账号，
-	// 且留证要的是用户原始内容，见 app.ModerationInScope）。命中回 403 并落盘封禁。
-	if s.moderationCheck(w, r, body, src, c, tierOfSrc(src), sess.Fingerprint) {
-		finishPending("内容安全检测拦截（未发送上游）")
-		return
-	}
-
-	// 2.6) dsh 会话头强制：选源后、预处理前，只看原始请求 UA 与会话头。
-	// 不带会话头时长对话指纹漂移、账号来回跳，是最明显的风控特征，故默认拒绝。
-	if s.dshSessionRequired(w, r, src, c, true) {
-		finishPending("缺少会话标识，按规则拒绝（未发送上游）")
-		return
-	}
-
-	// 3) 预处理（协议校验 / 参数拒绝 / 思考翻译 / 上下文预算）
-	upBody, bag, qmeta, ok := s.chatPrepare(w, r, body, src, model, c, isResponses)
-	if !ok {
-		finishPending("请求预处理未通过（协议/参数/上下文预算，未发送上游）")
-		return
-	}
-
-	// 4) 故障切换转发（传原始快照，使切源能从原始请求重建）
-	//
-	// 同时挂上尝试计数器：每次真正发上游就 +1，并实时写进诊断袋。
-	// 改造前 attempt_count 恒为 0（QualityBag.Attempt 从未被调用），
-	// 生产 7 天 2306 条记录全部为 0，导致「切源发生了几次」无法回答。
-	counter := app.NewAttemptCounter(func(total int) {
-		bag.Set(map[string]any{"attempt_count": total})
-	})
-	r = r.WithContext(app.WithAttemptCounter(r.Context(), counter))
-	// 等待期保活：上游长 prompt 可能要 30 秒以上才回响应头，等待期间
-	// 客户端一个字节都收不到就会自己断开（nginx 499 / 网关 502）。
-	// 必须包在转发之前——卡住的时间正是在转发里等上游响应头。
-	if stream {
-		if flusher, ok := w.(http.Flusher); ok {
-			pre := newStreamPrelude(w, flusher)
-			defer pre.Close()
-			w = pre
-		}
-	}
-	res := s.chatForward(w, r, raw, src, upBody, stream, model, c, tier, isAuto, bag, sess)
-
-	// 5) 输出
-	if res.Result == nil {
-		if !writePreludeStreamError(w, isResponses, false, "上游请求失败（无可用密钥）", "upstream_error", 502) {
-			clientAPIError(w, "上游请求失败（无可用密钥）", 502, "upstream_error")
-		}
-		return
-	}
-	at := res.Result
-
-	if !at.OK {
-		if s.handleFinalRiskBlock(w, r, c, res.Source, model, tierOfSrc(src), at, false, isResponses) {
-			// 内容拦截是本地结论，不产生上游用量、也不写 request_logs：
-			// 占位行交给上面的 defer 收尾。
-			return
-		}
-		// 以下两条路径都会经 LogRequest 回填占位行（PendingID），不再走兜底。
-		abandoned = true
-		s.chatWriteFailure(w, r, res, at, c, model, stream, isResponses, bag, qmeta)
-		return
-	}
-	// 成功输出同样在内部完成回填
-	abandoned = true
-	if stream {
-		s.chatWriteStream(w, r, res, at, model, c, isResponses, bag, qmeta, upBody)
-		return
-	}
-	s.chatWriteOnce(w, r, res, at, model, isResponses, bag, qmeta, upBody)
-}
-
-// chatForward 执行故障切换转发，并按最终成功的源补上游真实模型名
-func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, raw *app.RawRequest, src, upBody map[string]any, stream bool, model string, c *app.Client, tier *int, isAuto bool, bag *app.QualityBag, sess app.SessionIdentity) *app.FailoverResult {
-	// 会话粘性 / 密钥独占：sess 由选源阶段用客户端原始请求算出，这里原样传给转发层，
-	// 不能用裁剪后的 upBody 重算（指纹会漂移，见 app/failover_bindctx.go）。
-	// 额度状态提示走 X- 前缀响应头（不改 body），且必须在转发前写。
-	s.annotateExtraGrant(w, c, src)
-
-	// 会话头观测（调试开启时才写）：把「客户端到底发了哪些会话头」
-	// 留成证据，避免「以为框架会发、其实没发」导致子代理每轮随机换账号。
-	// 只在粘性/独占对该源生效时观测——关着的源这条日志毫无意义。
-	if s.App.SessionAffinityEnabled(src) || s.App.KeyExclusiveEnabled(src) {
-		// 观测也用 sess.Fingerprint（与绑定读写同一个值），
-		// 否则日志里看到的指纹和实际用的绑定键对不上，排查时会误判。
-		s.observeSessionHeaders(sessionHeaders(r), sess.Fingerprint, intOfAny(src, "id"))
-	}
-
-	res := s.App.ProxyWithFailoverRaw(r.Context(), raw, src, upBody, stream, model, c, tier, isAuto, sess)
-
-	// 模块 B/F：按**最终成功的源**补上游真实模型名。
-	// 必须在这里算：别名需要在「这个源」的上下文里才能换成真名，
-	// 而故障切换后最终源可能已不是初始 src——用初始 src 算会写出
-	// 「source_id=A、upstream_model=B 的模型」这种互相矛盾的日志。
-	if up := app.UpstreamModelName(res.Source, model); up != "" {
-		bag.Set(map[string]any{"upstream_model": app.TruncRunesEllipsis(up, 100)})
-	}
-	return res
+	s.handleV1Pipeline(w, r, c, s.chatInbound(isResponses))
 }
 
 // ---- 合并自 chat_part2.go ----
@@ -402,11 +242,11 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 
 // 本文件由 chat.go 按职责拆分而来（原文件超 200 行硬上限）。
 
-// anthropicWriteSuccess 成功路径输出（流式转发 / 非流式协议转换）
-func (s *Server) anthropicWriteSuccess(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, stream bool) {
+// anthropicWrite 成功路径输出（流式转发 / 非流式协议转换），并补齐诊断袋与质量元信息
+func (s *Server) anthropicWriteSuccess(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, stream bool, bag *app.QualityBag, qmeta qualityMeta) {
 	if stream && at.StreamBody != nil {
 		// 计费在 anthropicStream 内部收尾：usage 只有读完流才知道
-		s.anthropicStream(w, res, at, model, c)
+		s.anthropicStream(w, res, at, model, c, bag, qmeta)
 		return
 	}
 	// 非流式：chat → anthropic 形状
@@ -424,15 +264,19 @@ func (s *Server) anthropicWriteSuccess(w http.ResponseWriter, res *app.FailoverR
 		// 此时解析不出 usage，按零用量记账——不是「不计费」，只是这次没有量。
 		WriteJSONRaw(w, at.HTTP, at.Body)
 	}
-	// 响应已发出后才计费：扣费失败/写日志失败都不能再影响客户端
-	anthropicBill(s, res, at, model, false, usage)
+	// 响应已发出后才计费与回填日志：扣费失败/写日志失败都不能再影响客户端。
+	// 诊断袋（含 attempt_count）需在写日志前取快照，否则 attempt_count 落不了库。
+	if bag != nil {
+		qmeta.Quality = bag.Snapshot()
+	}
+	anthropicBill(s, res, at, model, false, usage, qmeta)
 }
 
 // anthropicFailLog 失败时写日志
 //
 // 对外只给脱敏文案，内部诊断（含源名/密钥/上游真名）只落日志——
 // 这里原先直接把 res.Result.Error 返回给 Anthropic 客户端，属于信息泄露。
-func (s *Server) anthropicFailLog(res *app.FailoverResult, c *app.Client, model string, stream bool) {
+func (s *Server) anthropicFailLog(res *app.FailoverResult, c *app.Client, model string, stream bool, qmeta qualityMeta) {
 	at := res.Result
 	if at == nil || at.Error == "" {
 		return
@@ -441,17 +285,7 @@ func (s *Server) anthropicFailLog(res *app.FailoverResult, c *app.Client, model 
 	if at.HTTP >= 400 {
 		code = at.HTTP
 	}
-	s.logFailure(res, c, model, stream, code, at.Error, at.Body, qualityMeta{})
-}
-
-// anthropicQuotaGate 客户端日限额 + 余额门，口径与 handleChat 一致；
-// 返回 false 表示已写出错误响应。
-func (s *Server) anthropicQuotaGate(w http.ResponseWriter, r *http.Request, c *app.Client) bool {
-	if rej := s.v1QuotaGate(r, c); rej != nil {
-		anthropicAPIError(w, rej.Code, rej.Message, rej.Type)
-		return false
-	}
-	return true
+	s.logFailure(res, c, model, stream, code, at.Error, at.Body, qmeta)
 }
 
 // anthropicSelectSource 选源并把实际模型名写回请求体
@@ -480,92 +314,21 @@ func (s *Server) anthropicSelectSource(w http.ResponseWriter, chatBody map[strin
 //
 // 三步的顺序与 chat 端点完全一致（见 chat_prepare.go），错误形状换成
 // Anthropic 的。返回 false 表示已写出错误响应。
-func (s *Server) anthropicPrepare(w http.ResponseWriter, chatBody map[string]any, src map[string]any, model string, c *app.Client) (map[string]any, bool) {
+func (s *Server) anthropicPrepare(w http.ResponseWriter, r *http.Request, chatBody map[string]any, src map[string]any, model string, c *app.Client, bag *app.QualityBag) (map[string]any, qualityMeta, bool) {
 	prepared, rej := s.v1Prepare(chatBody, src, model, c)
 	if rej != nil {
 		anthropicAPIError(w, rej.Code, rej.Message, rej.Type)
-		return nil, false
+		return nil, qualityMeta{}, false
 	}
-	return prepared.UpBody, true
+	// 诊断袋与 chat 端点共用同一套（参数档案、换源漂移、协议入/出），
+	// 协议入固定 anthropic（/v1/messages 的入站协议）。
+	s.chatFillDiagnostics(bag, chatBody, prepared.UpBody, src, model, c, "anthropic")
+	return prepared.UpBody, prepared.Meta, true
 }
 
-// handleAnthropicMessages /v1/messages（Anthropic 客户端协议）
+// handleAnthropicMessages /v1/messages（Anthropic 客户端协议），与 chat 共用统一流水线
 func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request, c *app.Client) {
-	body, err := decodeJSONBody(r)
-	if err != nil {
-		anthropicAPIError(w, 400, "请求体必须是合法的 JSON", "invalid_request_error")
-		return
-	}
-
-	// 会话身份必须在协议转换前用原始 Anthropic body 算：转换器是白名单重建，
-	// conversation_id / session_id / chat_id 转换后会丢失（见 anthropic_to_chat.go）。
-	sess := app.SessionIdentityOf(sessionHeaders(r), body)
-
-	// Anthropic 请求 → chat 形状（内部统一按 chat 处理）
-	chatBody := AnthropicToChat(body)
-
-	if !s.anthropicQuotaGate(w, r, c) {
-		return
-	}
-
-	stream := false
-	if v, ok := chatBody["stream"].(bool); ok {
-		stream = v
-	}
-
-	rawModel, _ := chatBody["model"].(string)
-	bare, tier := s.App.SplitModelPrefix(rawModel)
-	isAuto := bare == "" || strings.EqualFold(bare, "auto")
-
-	src, model, ok := s.anthropicSelectSourceWithBound(w, r, chatBody, bare, tier, c, sess)
-	if !ok {
-		return
-	}
-	// 响应侧没有协议转换的渠道（当前只有 kiro）直接拒绝：与 chat 端点同口径。
-	// 选源阶段已跳过这类源，这里兜「会话绑定命中」这类绕过排序的路径。
-	if app.ResponseSideUnsupported(strOf(src, "protocol")) {
-		anthropicAPIError(w, http.StatusNotImplemented,
-			app.ResponseSideUnsupportedMessage(strOf(src, "protocol")), "channel_protocol_unsupported")
-		return
-	}
-
-	// dsh 会话头强制（2026-12-10）—— 与 /v1/chat/completions 同一条闸门。
-	//
-	// 三条数据面入口各自独立选源，只挂一条的话换个端点就能绕过。
-	// 判据用**客户端原始请求**的 UA 与会话头；dsh 走 /v1/messages 时 UA 不变。
-	if s.dshSessionRequired(w, r, src, c, false) {
-		return
-	}
-
-	// 内容安全检测：三条数据面各自独立，必须都挂；用转换后的 chatBody
-	// （ModerationInputs 认 messages 结构）。sess 已在开头用原始 body 算好。
-	if s.moderationCheck(w, r, chatBody, src, c, tierOfSrc(src), sess.Fingerprint) {
-		return
-	}
-
-	upBody, ok := s.anthropicPrepare(w, chatBody, src, model, c)
-	if !ok {
-		return
-	}
-	// 等待期保活：与 chat 端点同口径，必须包在转发之前（见 stream_prelude.go）。
-	if stream {
-		if flusher, ok := w.(http.Flusher); ok {
-			pre := newStreamPrelude(w, flusher)
-			defer pre.Close()
-			w = pre
-		}
-	}
-	res := s.App.ProxyWithFailover(r.Context(), src, upBody, stream, model, c, tier, isAuto, sess)
-	if res.Result != nil && res.Result.RiskBlocked {
-		s.handleFinalRiskBlock(w, r, c, res.Source, model, tierOfSrc(src), res.Result, true, false)
-		return
-	}
-	if res.Result == nil || !res.Result.OK {
-		s.anthropicFailLog(res, c, model, stream)
-		s.anthropicFail(w, res, model, stream, c)
-		return
-	}
-	s.anthropicWriteSuccess(w, res, res.Result, model, c, stream)
+	s.handleV1Pipeline(w, r, c, s.messagesInbound())
 }
 
 // ---- 合并自 chat_part4.go ----

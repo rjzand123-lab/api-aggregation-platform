@@ -161,7 +161,9 @@ func (s *Server) handleV1(w http.ResponseWriter, r *http.Request) {
 		s.handleCountTokens(w, r, client)
 		return
 	}
-	clientAPIError(w, "接口不存在: "+route+"（聊天为 /v1/chat/completions，Responses 为 /v1/responses，Anthropic 为 /v1/messages）", 404, "not_found")
+	// 未知路由：按入站协议输出错误形状（/v1/messages/* → Anthropic，其余 /v1/* → OpenAI）
+	writeProtocolError(w, r, http.StatusNotFound, "not_found", "",
+		"接口不存在: "+route+"（聊天为 /v1/chat/completions，Responses 为 /v1/responses，Anthropic 为 /v1/messages）")
 }
 
 // applyV1CORS 写 /v1 的 CORS 头（与 PHP cors_headers() 一致）
@@ -257,7 +259,8 @@ func (s *Server) handleBalance(w http.ResponseWriter, r *http.Request, c *app.Cl
 func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request, c *app.Client) {
 	body, err := decodeJSONBody(r)
 	if err != nil {
-		apiErr(w, bodyDecodeMsg(err), bodyDecodeCode(err))
+		// 解码失败按 Anthropic 形状输出（该路由是 Anthropic 协议入口）
+		anthropicAPIError(w, bodyDecodeCode(err), bodyDecodeMsg(err), "")
 		return
 	}
 	writeJSON(w, 200, app.AnthropicCountTokensResponse(body))

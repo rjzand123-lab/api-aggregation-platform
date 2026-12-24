@@ -12,21 +12,28 @@ import (
 	"aiapigo/internal/app"
 )
 
-// chatPrepare 预处理请求体，返回 (上游请求体, 诊断袋, 质量元信息, 是否继续)
+// chatPrepare 预处理请求体，返回 (上游请求体, 质量元信息, 是否继续)；诊断袋由流水线传入并复用
 //
 // 返回 false 表示已写出错误响应，调用方应立即 return。
-func (s *Server) chatPrepare(w http.ResponseWriter, r *http.Request, body map[string]any, src map[string]any, model string, c *app.Client, isResponses bool) (map[string]any, *app.QualityBag, qualityMeta, bool) {
+func (s *Server) chatPrepare(w http.ResponseWriter, r *http.Request, body map[string]any, src map[string]any, model string, c *app.Client, isResponses bool, bag *app.QualityBag) (map[string]any, qualityMeta, bool) {
 	prepared, rej := s.v1Prepare(body, src, model, c)
 	if rej != nil {
 		clientAPIError(w, rej.Message, rej.Code, rej.Type)
-		return nil, nil, qualityMeta{}, false
+		return nil, qualityMeta{}, false
 	}
-	s.chatFillDiagnostics(prepared.Bag, body, prepared.UpBody, src, model, c, isResponses)
-	return prepared.UpBody, prepared.Bag, prepared.Meta, true
+	protoIn := "chat"
+	if isResponses {
+		protoIn = "responses"
+	}
+	s.chatFillDiagnostics(bag, body, prepared.UpBody, src, model, c, protoIn)
+	return prepared.UpBody, prepared.Meta, true
 }
 
-// chatFillDiagnostics 写入诊断袋：参数档案、换源漂移、协议出入
-func (s *Server) chatFillDiagnostics(bag *app.QualityBag, body, upBody map[string]any, src map[string]any, model string, c *app.Client, isResponses bool) {
+// chatFillDiagnostics 写入诊断袋：参数档案、换源漂移、协议出入；protoIn 为客户端入站协议名
+func (s *Server) chatFillDiagnostics(bag *app.QualityBag, body, upBody map[string]any, src map[string]any, model string, c *app.Client, protoIn string) {
+	if bag == nil {
+		return
+	}
 	// 模块 D：参数档案（只记录被改了哪些参数，便于事后回答「这次请求到底动了什么」）
 	bag.Set(map[string]any{
 		"parameter_profile": app.ParamProfile(upBody, s.App.EffectiveThinkingMode(src, model)),
@@ -36,12 +43,12 @@ func (s *Server) chatFillDiagnostics(bag *app.QualityBag, body, upBody map[strin
 	s.App.ModelIdentityDriftCheck(bag, strOf(body, "model"), c.KeyID, intOfAny(src, "id"))
 
 	// 协议入/出（写日志用：客户端协议 vs 实际发往上游的协议）
-	protoIn := "chat"
-	if isResponses {
-		protoIn = "responses"
+	in := protoIn
+	if in == "" {
+		in = "chat"
 	}
 	bag.Set(map[string]any{
-		"protocol_in":  protoIn,
+		"protocol_in":  in,
 		"protocol_out": strings.ToLower(strOf(src, "protocol")),
 	})
 }

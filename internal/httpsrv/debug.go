@@ -1,18 +1,8 @@
 // 调试开关与错误详情输出（横切基础设施）。
-//
-// 规则要求：调试开关打开后，**所有页面统一输出原始错误信息**
-// （文件:行号 / 原因 / 堆栈），生产默认关闭。
-//
-// 为什么用包级原子变量而不是每次都查库/settings：
-//   - 错误路径是热路径（每个 4xx/5xx 都会走），一次查库会拖慢失败响应
-//   - apiErr / writeJSON 是包级函数，拿不到 *App；包级状态让它们能直接判定
-//
-// 状态来源（两处写入，任一为真即调试开启）：
-//  1. 启动时 config.php 的 debug 段（App.Cfg.Debug）
-//  2. 后台按钮切换（App.SetRuntimeDebug 落库后立刻同步到这里）
-//
-// 对齐 PHP common/debug.php 的 debug_enabled() 语义，但 Go 侧没有 HTML 浮层，
-// 调试信息统一塞进 JSON 响应的 debug 字段（API 客户端可直接看到）。
+// 调试开启时所有页面统一输出原始错误；用包级原子变量避免热路径查库，
+// apiErr/writeJSON 等包级函数才能直接判定；状态来自启动配置与后台开关两处。
+// 对齐 PHP debug_enabled() 语义，调试信息统一塞进 JSON 的 debug 字段。
+// 详细决策记录已移入知识库与提交说明。
 package httpsrv
 
 import (
@@ -36,12 +26,9 @@ func SetDebug(on bool) { debugOn.Store(on) }
 // DebugEnabled 当前是否开启调试
 func DebugEnabled() bool { return debugOn.Load() }
 
-// siteRootForTrim 站点根目录，用于把堆栈里的绝对路径裁成相对路径
-//
-// 为什么需要：调试开启时堆栈会带上 /www/wwwroot/api.yiqion.cn/internal/... 这样的
-// 绝对路径，等于把服务器目录结构告诉每一个能触发 5xx 的人。
-// 裁成 internal/httpsrv/xxx.go:120 后，行号、函数名、调用层次全部保留，
-// 排查体验没有任何损失，但不再泄露部署路径。
+// siteRootForTrim 站点根目录，用于把堆栈里的绝对路径裁成相对路径。
+// 不裁剪会把服务器目录结构暴露给任何能触发 5xx 的人；裁剪后保留
+// 行号、函数名与调用层次，排查体验不损失。
 var siteRootForTrim atomic.Value
 
 // SetDebugRoot 启动时登记站点根目录（裁剪堆栈用）
@@ -64,15 +51,10 @@ func trimStackPaths(s string) string {
 	return s
 }
 
-// debugAdminOnly 调试详情是否只给管理员看
-//
-// 语义（与「调试开着」不同）：
-//   - debugOn=false        → 谁都不返回调试信息（生产默认）
-//   - debugOn=true         → 管理员请求返回完整调试详情；普通用户只拿友好文案
-//
-// 为什么要有这一层：调试开关打开是为了「管理员自己能排查」，
-// 不是让注册进来的普通用户也看到 aiapigo/internal/... 的函数名与行号。
-// 早期实现只判断 debugOn，于是任何能触发 5xx 的登录用户都能拿到内部结构。
+// debugAdminOnly 调试详情是否只给管理员看：
+// debugOn=false 谁都不返回；debugOn=true 仅管理员拿完整详情，普通用户只拿友好文案。
+// 防止打开调试开关后任何能触发 5xx 的登录用户都看到内部文件与函数名。
+// 详细决策记录已移入知识库与提交说明。
 var debugAdminOnly atomic.Bool
 
 // SetDebugAdminOnly 是否把调试详情限制为管理员可见（启动时按配置决定）
@@ -121,13 +103,9 @@ func debugInfo(skip int) map[string]any {
 	return out
 }
 
-// errDebug 构造调试信息（仅调试开启时返回非空）
-//
-// 约定：生产环境绝不暴露文件路径与堆栈；只有管理员把调试开关打开后
-// 才会带上这些信息，用于「线上出问题但看不到原因」的排查。
-//
-// 注意：调用方必须先用 debugAllowedAdmin 判断请求者是不是管理员——
-// 本函数本身不判断身份，只负责「调试开着就带上信息」。
+// errDebug 构造调试信息（仅调试开启时返回非空）。
+// 调用方必须先用 debugAllowedAdmin 判断请求者是否管理员；本函数不判断身份。
+// 生产环境绝不暴露文件路径与堆栈，仅调试开启时用于线上排查。
 func errDebug(raw string) map[string]any {
 	if !debugOn.Load() {
 		return nil
@@ -152,12 +130,9 @@ func logErr(scope string, r *http.Request, msg string, raw error) {
 	log.Printf("[%s] %s %s: %s", scope, r.Method, path, msg)
 }
 
-// recoverPanic 兜住 handler 里的 panic
-//
-// Go 的 net/http 默认会 recover 并关闭连接，客户端只看到「连接被重置」，
-// 既没有 JSON 错误体也没有日志可查。这里统一兜住：
-//   - 始终写一条带堆栈的日志（生产排查的唯一线索）
-//   - 返回 JSON 500；调试开启时附带堆栈
+// recoverPanic 兜住 handler 里的 panic。
+// Go 的 net/http 默认 recover 后直接断连接，客户端拿不到 JSON 也无日志；
+// 这里统一写带堆栈的日志并按路径输出协议错误 500（不向响应体泄露堆栈）。
 func recoverPanic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -171,24 +146,14 @@ func recoverPanic(next http.Handler) http.Handler {
 			}
 			stack := string(debug.Stack())
 			log.Printf("[panic] %s %s: %v\n%s", r.Method, r.URL.RequestURI(), rec, stack)
-			body := map[string]any{
-				"ok":    false,
-				"error": "服务器内部错误",
-			}
-			// 堆栈写进 debug.log（调试浮层要能看到原始错误与调用栈）。
-			//
-			// 缺陷（2026-11-25 修复）：这里原先只有 `_ = stack`——堆栈被
-			// 显式丢弃，只打到了进程 stdout。于是「调试模式的内容列表」
-			// 里 panic 类错误永远只有一句「服务器内部错误」，看不到任何
-			// 原始信息。用户反馈「不显示原始错误」的两个根因之一。
-			//
-			// 安全性：堆栈只进 debug.log（本地文件、仅管理员可读），
-			// **不放进响应体**——否则任何能触发 panic 的人都能看到内部结构。
-			// 这正是原注释想守住的原则，只是实现时把「不返回」误做成了
-			// 「也不记录」。
+			// 堆栈写进 debug.log（调试浮层要能看到原始错误与调用栈）；
+			// 只进本地文件，不放进响应体，避免可触发 panic 的人看到内部结构。
+			// 详细决策记录已移入知识库与提交说明。
 			logRequestError(r, http.StatusInternalServerError,
 				"panic: "+app.TruncRunesEllipsis(fmt.Sprint(rec), 500), "", app.TruncRunesEllipsis(stack, 4000))
-			writeJSON(w, http.StatusInternalServerError, body)
+			// 错误形状按请求路径定：/v1/messages → Anthropic，其余 /v1/* → OpenAI，
+			// 非 /v1（管理端/用户端/静态）保持平台形状。
+			writeProtocolError(w, r, http.StatusInternalServerError, "internal_server_error", "", "服务器内部错误")
 		}()
 		next.ServeHTTP(w, r)
 	})

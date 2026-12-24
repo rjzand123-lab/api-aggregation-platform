@@ -1,30 +1,8 @@
 // 流式透支掐断：余额耗尽后还能输出多少、以及到点怎么收尾。
-//
-// 需求见 docs/计费体系改造设计.md「3. 流式透支掐断」：
-// 请求开始时余额 ≤ 0 由 BillingGate 直接拒绝（billing_part3.go），但
-// **流式过程中**余额被并发请求扣光这件事，在请求开始那一刻看不见。
-// 本文件负责这段窗口：按输出字符数挂一个限制器，超了就按协议正常收尾。
-//
-// ## 为什么用字符数而不是实时算钱
-//
-// 上游不在流式中间返回 usage（response_part2.go 里 out.Usage 只在收尾时
-// 由转换器赋值，循环中无累计），循环里拿不到精确 token 数。用字符数当代理
-// 指标，换算口径全部走既有事实来源：每字符 token 率取自 EstTokensText，
-// 输出单价取自 BillingPrice —— 不新增任何「拍脑袋」的系数。
-//
-// ## 与余额下限（-0.5 元）的分工
-//
-// 限制器只在「请求开始时余额就 ≤ 0」时才挂，余额 > 0 的绝大多数请求零开销。
-// 余额刚被并发请求扣到 0 时，密钥缓存（auth TTL 15s）里可能还是正数，
-// 这一轮会漏挂限制器——兜底就是 billingApply 的 MaxNegativeBalanceYuan 下限。
-// 两道闸一前一后：限制器管「正常情况少送内容」，下限管「漏挂时最多亏 0.5 元」，
-// 缺任何一道都会留下无限透支的口子。
-//
-// ## 已知缺口
-//
-// 私有协议分支（pipeSpecialProto 的 gemini-cli / doubao）走各自的
-// 转发函数，本限制器尚未接入；它们仍在余额下限的保护范围内。补挂时要按
-// 各自的 write 点分别接 streamWriter.feed，不要图省事只改一个。
+// 限制器只在请求开始时余额 ≤ 0 挂载，按字符数换算输出上限（复用 EstTokensText 与 BillingPrice），
+// 超限按协议正常收尾；余额下限 MaxNegativeBalanceYuan 是漏挂兜底。
+// qoder/gemini-cli/doubao/anthropic 私有流经 private_stream_guard.go 统一 sink 应用本限制器。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import (
@@ -32,17 +10,8 @@ import (
 	"strings"
 )
 
-// MaxNegativeBalanceYuan 余额允许透支的上限（元）
-//
-// 为什么是 0.5 而不是 0 或 1：
-//   - 不能是 0：流式请求的钱是**结束后**才扣的，余额在流中被并发请求扣光时，
-//     本次已发出的内容仍然要计费，钳 0 等于让这笔消费凭空消失；
-//   - 0.5 是一个请求级别的小额兜底：按常见费率约合十几万字符输出，
-//     足够让「余额刚好耗尽」的那一轮正常收尾，又不至于被当成免费额度刷；
-//   - 不能更大：透支是**没有抵押**的信用，金额越大越接近「开了后门」。
-//
-// 只有流式请求（billingApply 的 allowNegative=true）能用到这个下限；
-// 非流式请求钳 0，否则等于对所有调用方式开放透支。
+// MaxNegativeBalanceYuan 余额允许透支的上限（元）：不能是 0（流中已发内容仍要计费），
+// 0.5 约合十几万字符输出，够一轮正常收尾又不至于被当免费额度刷；仅流式请求生效，非流式钳 0。
 const MaxNegativeBalanceYuan = 0.5
 
 // overdraftFinishReason 透支断流写进日志的 finish_reason
@@ -52,13 +21,8 @@ const MaxNegativeBalanceYuan = 0.5
 // 否则统计截断率时两类事件会混成一团，永远查不出是哪边变多了。
 const overdraftFinishReason = "overdraft"
 
-// outputTokensPerChar 输出文本的「每字符 token 数」上界
-//
-// 不自己拍数：用 EstTokensText 对一段纯中文样本实测。取中文（0.6 token/字）
-// 而不是英文（0.25）是**故意的保守方向**——输出既可能是中文也可能是英文，
-// 按最高的那一档算，同样的钱换算出更小的字符上限。最坏情况只会「早一点
-// 掐断」，不会「多送内容」。将来 EstTokensText 的系数校准变了，这里跟着变，
-// 不需要再手工同步一个魔数。
+// outputTokensPerChar 输出文本「每字符 token 数」上界：取中文实测档（0.6）保守换算，
+// 同一金额换算出更小字符上限；系数随 EstTokensText 校准同步，不手工同步魔数。
 func outputTokensPerChar() float64 {
 	const sample = 1000
 	text := strings.Repeat("中", sample)
@@ -158,12 +122,8 @@ func OverdraftClientNote() string {
 		"已产生的部分费用会在钱包流水里结清，请充值后重试。"
 }
 
-// overdraftAbort 透支断流时的收尾序列
-//
-// 直接断开连接会让客户端卡住或报错（与复读熔断同一个坑），必须发收尾帧：
-// 说明帧 + finish_reason + [DONE]（chat）或转换器 Finish()（responses/anthropic）。
-// 收尾序列本身由 abortWithNote 统一生成，与复读熔断共用一份实现——
-// 两处各写一份的话，将来改协议收尾只改一处就会分叉。
+// overdraftAbort 透支断流收尾序列：经 abortWithNote 统一生成说明帧 + finish_reason +
+// [DONE]/转换器 Finish()，与复读熔断共用一份实现，避免协议收尾分叉。
 func overdraftAbort(toClient clientStreamConv, meta *streamMeta, usage *Usage) string {
 	return abortWithNote(toClient, meta, usage, OverdraftClientNote())
 }

@@ -93,7 +93,7 @@ type anthropicErrorDetail struct {
 
 // anthropicStream 流式转发 + 失败收尾；返回 true 表示已判失败并写入错误事件。
 // 挂 *Server 是为了取 s.App 造透支限制器，否则换到 /v1/messages 就能绕过限额。
-func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client) bool {
+func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult, at *app.AttemptResult, model string, c *app.Client, bag *app.QualityBag, qmeta qualityMeta) bool {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		clientAPIError(w, "服务器不支持流式响应", 500, "internal_server_error")
@@ -105,6 +105,15 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 	out := app.PipeStreamRep(w, flusher, at.StreamBody, false, true,
 		strings.ToLower(strOf(res.Source, "protocol")), model, nil, guard)
 	at.StreamBody.Close()
+	// 诊断袋：流式结束原因与工具调用数（与 chat 的 chatWriteStream 同口径）
+	if bag != nil {
+		if out.FinishRsn != "" {
+			bag.Finish(out.FinishRsn)
+		}
+		if out.ToolCalls > 0 {
+			bag.ToolCalls(out.ToolCalls)
+		}
+	}
 	// 上游 2xx 但整条流零内容：判失败不扣费；收尾按「响应头是否已发出」二选一
 	// （见 streamfail_write.go），未发出则回真实 502 + Anthropic JSON 错误信封。
 	if streamNoContent(out) {
@@ -112,8 +121,11 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 		code := 502
 		writeStreamFailResult(w, out, false, true,
 			"模型 "+model+" "+streamErrorMessage("", code), upstreamFailType(code, ""), code)
+		if bag != nil {
+			qmeta.Quality = bag.Snapshot()
+		}
 		s.logFailure(res, res.Client, model, true, code,
-			"上游 2xx 但整条流零内容（空流 / 仅 [DONE]），已按失败处理、不扣费", at.Body, qualityMeta{})
+			"上游 2xx 但整条流零内容（空流 / 仅 [DONE]），已按失败处理、不扣费", at.Body, qmeta)
 		return true
 	}
 	if !streamFailed(out) {
@@ -121,7 +133,10 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 		// 或 Anthropic message_delta 的 usage，见 app.collectFrameMetrics）。
 		// 上游没给 usage 时 out.Usage 为零值，与 chat 端点完全一致——
 		// 那条路径也是零值照记（价格算出来是 0，但额度包照扣）。
-		anthropicBill(s, res, at, model, true, out.Usage)
+		if bag != nil {
+			qmeta.Quality = bag.Snapshot()
+		}
+		anthropicBill(s, res, at, model, true, out.Usage, qmeta)
 		return false
 	}
 	code := streamFailCode(at)

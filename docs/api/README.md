@@ -23,7 +23,7 @@
 |---|---|---|
 | `POST /v1/chat/completions` | `handleChat(w, r, client, false)` | OpenAI Chat 兼容；选源、协议转换、流式/非流式、计费 |
 | `POST /v1/responses` | `handleChat(w, r, client, true)` | OpenAI Responses 兼容 |
-| `POST /v1/messages` | `handleAnthropicMessages` | Anthropic Messages 兼容（与 chat 链路仍存在不对称，阶段 2 收口） |
+| `POST /v1/messages` | `handleAnthropicMessages` | Anthropic Messages 兼容（与 chat 链路仍存在不对称，阶段 2B 收口进行中） |
 | `POST /v1/messages/count_tokens` | `handleCountTokens` | Token 估算 |
 | `GET /v1/models` | `handleModels` | 模型列表（ID 集合与顺序稳定） |
 | `GET /v1/user/balance` | `handleBalance` | DeepSeek 兼容余额形状 |
@@ -31,6 +31,7 @@
 
 - 鉴权：`v1Auth`（`server.go` 约 197 行）校验 API Key，返回 `*app.Client`；失败按 [错误码表](#4-错误体系) 输出。
 - 错误信封：流式/非流式差异在 `internal/httpsrv/errorwrite.go` 与 `chat_errbody.go` 处理；对外 `error.type` 统一来自 `errcodes.go` 的 `errCodeTable`。
+- **按入站协议输出错误形状**：`/v1/messages` 及 `/v1/messages/*` 输出 Anthropic 形状（顶层 `type: "error"` + `error.type/message`），其余 `/v1/*` 输出 OpenAI 形状（`error.message/type/code`），非 `/v1` 路径保持平台形状；判定与写出集中在 `internal/httpsrv/protocol_error.go`（`writeProtocolError`）。`bodyLimit` 的 413 已走该入口，`request_too_large` 已在 `errCodeTable` 登记（`errcodes.go`）；当前仅 413 已切换，其余错误路径由阶段 2B 统一。测试见 `internal/httpsrv/protocol_error_test.go`。
 - 兼容性：`/v1` 为对外协议兼容路径，字段只增不删；上游协议适配在 `internal/app`，不把供应商专有逻辑写进入口层。
 
 ## 3. 管理端与用户端

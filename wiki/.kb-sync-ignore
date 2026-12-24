@@ -258,3 +258,13 @@ internal/proto/request.go
 internal/proto/response.go
 internal/proto/stream.go
 internal/proto/validate.go
+
+internal/app/anthropic_upstream.go
+internal/app/anthropic_upstream_emit.go
+internal/app/anthropic_upstream_pipe.go
+internal/app/anthropic_upstream_stream.go
+internal/app/private_stream_guard.go
+internal/app/timeout.go
+internal/app/timeout_stream.go
+internal/app/timeout_transport.go
+internal/httpsrv/pipeline.go

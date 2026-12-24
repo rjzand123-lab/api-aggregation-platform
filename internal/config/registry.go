@@ -29,6 +29,10 @@ var specs = []SettingSpec{
 	{Key: "quota_cooldown_sec", Kind: "int", Default: "86400", Min: 1, Max: 604800, Desc: "额度耗尽冷却秒数"},
 	{Key: "credit_cooldown_sec", Kind: "int", Default: "86400", Min: 1, Max: 604800, Desc: "反代积分用完冷却秒数"},
 	{Key: "session_idle_timeout", Kind: "int", Default: "120", Min: 1, Max: 525600, Desc: "会话空闲超时分钟数"},
+	{Key: "timeout.connect", Kind: "int", Default: "10", Min: 1, Max: 300, Desc: "上游建连超时秒数"},
+	{Key: "timeout.first_byte", Kind: "int", Default: "60", Min: 1, Max: 3600, Desc: "上游首字节（响应头）超时秒数，非流式不低于 120 秒"},
+	{Key: "timeout.stream_idle", Kind: "int", Default: "60", Min: 1, Max: 3600, Desc: "流式响应无新数据空闲超时秒数"},
+	{Key: "timeout.total", Kind: "int", Default: "600", Min: 1, Max: 86400, Desc: "单次上游请求总时长上限秒数"},
 	{Key: "route_cooldown_enabled", Kind: "bool", Default: "1", Desc: "源级冷却总开关"},
 	{Key: "quota_cooldown_follow_reset", Kind: "bool", Default: "0", Desc: "额度冷却改为锁到刷新整点"},
 }
