@@ -242,6 +242,11 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 	if model == "" {
 		return nil, fmt.Errorf("缺少模型名")
 	}
+	// CN 个人版主对话优先走 agent-v3 create_agent_task（绕过 llm_utils_chat
+	// 的 4011 限流）；国际版/企业版/当前轮带图仍走旧通道。
+	if up, a3err := a.traeA3BuildRequest(src, cred, body); a3err == nil && up != nil {
+		return up, nil
+	}
 
 	// 上下文：这里不再裁剪。真超限由上游报 4026，failover 当场裁一次重试
 	// （2026-12-15，见 ctxtrim_retry.go）；提前按字符预算猜没有任何依据。
@@ -322,22 +327,7 @@ func (a *App) TraeBuildRequest(src map[string]any, cred map[string]any, body map
 	}
 
 	// 思考档位：挂在 custom_model 里，config_source 必须是数字 1
-	var requested *string
-	if v, ok := body["reasoning_effort"].(string); ok && strings.TrimSpace(v) != "" {
-		requested = &v
-	} else if v, ok := body["reasoning"].(string); ok && strings.TrimSpace(v) != "" {
-		requested = &v
-	}
-	// 统一意图兜底（2026-11-30）：客户端常用 thinking/enable_thinking 表达「要思考」，
-	// 而 Trae 私有协议只认档位字段。
-	// 档位按 low 解析（2026-12-15）：声明里有 light 就取 light，写死 high 会让
-	// 「要思考但没指定强度」的请求一律用最高档，与用户要的最低档不符。
-	if requested == nil {
-		if it := ParseClientIntent(body); it.Want == ThinkOn {
-			lvl := "low"
-			requested = &lvl
-		}
-	}
+	requested := traeRequestedEffortOf(body)
 	// 传**归一化后**的 function，不是凭据原值（2026-12-11 修正）：
 	// 上面已把空值/非法槽位改写成 traeDefaultFunction，而档位声明是按
 	// by_function 分组的。拿凭据原值去查，会漏掉归一化后那个槽位的声明，

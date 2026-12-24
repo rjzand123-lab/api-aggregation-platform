@@ -38,6 +38,8 @@ type UpstreamRequest struct {
 	URL     string
 	Headers []HeaderKV
 	Payload []byte
+	// A3 非 nil 表示走 Trae CN agent-v3 create_agent_task 通道，响应需翻译
+	A3 *TraeA3Meta
 }
 
 // HeaderKV 请求头

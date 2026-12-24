@@ -1,0 +1,216 @@
+// Trae agent-v3 通道单测：加密可逆、请求体、带图回退、SSE 翻译。
+package app
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"strings"
+	"testing"
+)
+
+func traeA3TestCred() map[string]any {
+	return map[string]any{
+		"token":         "tok-test",
+		"gateway":       "https://trae-api-cn.mchost.guru",
+		"appId":         "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8",
+		"userId":        "823",
+		"deviceId":      "1234567890123456",
+		"deviceMachine": strings.Repeat("a", 64),
+	}
+}
+
+func TestTraeA3EncryptDecryptRoundtrip(t *testing.T) {
+	plain := `{"hello":"世界","n":1}`
+	enc, pin, requestedAt, err := traeA3Encrypt(plain)
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+	baseKey, _ := hex.DecodeString(traeA3BaseKeyHex)
+	salt, err := hex.DecodeString(pin)
+	if err != nil || len(salt) != 8 {
+		t.Fatalf("bad pin %q: %v", pin, err)
+	}
+	key := append([]byte(nil), baseKey...)
+	for i := 0; i < 8; i++ {
+		key[i] ^= salt[i]
+	}
+	blob, err := base64.StdEncoding.DecodeString(enc)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	nonce, sealed := blob[:12], blob[12:]
+	block, _ := aes.NewCipher(key)
+	gcm, _ := cipher.NewGCM(block)
+	got, err := gcm.Open(nil, nonce, sealed, []byte(requestedAt))
+	if err != nil {
+		t.Fatalf("decrypt: %v", err)
+	}
+	if string(got) != plain {
+		t.Fatalf("got %q want %q", got, plain)
+	}
+}
+
+func TestTraeA3BuildTaskBody(t *testing.T) {
+	a := &App{}
+	cred := traeA3TestCred()
+	body := map[string]any{
+		"model": "deepseek-v4.1-flash-1214",
+		"messages": []any{
+			map[string]any{"role": "system", "content": "你是助手"},
+			map[string]any{"role": "user", "content": "你好"},
+		},
+		"tools": []any{
+			map[string]any{"type": "function", "function": map[string]any{
+				"name": "echo", "description": "回显", "parameters": map[string]any{"type": "object"},
+			}},
+		},
+	}
+	up, err := a.traeA3BuildRequest(map[string]any{}, cred, body)
+	if err != nil || up == nil {
+		t.Fatalf("build: up=%v err=%v", up, err)
+	}
+	if up.URL != traeA3Origin+traeA3Path || up.A3 == nil {
+		t.Fatalf("unexpected up: %+v", up)
+	}
+	if up.header("X-Request-Pin") == "" || up.header("X-Requested-At") == "" || up.header("User-Agent") != "TraeClient/TTNet" {
+		t.Fatalf("headers missing: %+v", up.Headers)
+	}
+	// 密文用 pin 解出明文后核对关键字段
+	plain := traeA3DecryptForTest(t, up)
+	var m map[string]any
+	if err := json.Unmarshal([]byte(plain), &m); err != nil {
+		t.Fatalf("plain json: %v", err)
+	}
+	if m["agent_type"] != "solo_agent" || m["function"] != "solo_agent" || m["config_name"] != "deepseek-v4.1-flash-1214" {
+		t.Fatalf("body fields: %v", m)
+	}
+	if !strings.Contains(m["query"].(string), "你好") {
+		t.Fatalf("query missing prompt: %v", m["query"])
+	}
+	if got := m["available_tool_list"].([]any); len(got) != 1 || got[0] != "client_echo" {
+		t.Fatalf("available_tool_list: %v", got)
+	}
+	names := m["mcp_tool_name"].(map[string]any)["client"].([]any)
+	if len(names) != 1 || names[0] != "echo" {
+		t.Fatalf("mcp_tool_name: %v", names)
+	}
+	if !up.A3.Allowed["echo"] {
+		t.Fatalf("allowed: %v", up.A3.Allowed)
+	}
+	rules := m["raw_rules"].([]any)
+	if len(rules) != 1 || rules[0].(map[string]any)["content"] != "你是助手" {
+		t.Fatalf("raw_rules: %v", rules)
+	}
+}
+
+func traeA3DecryptForTest(t *testing.T, up *UpstreamRequest) string {
+	t.Helper()
+	baseKey, _ := hex.DecodeString(traeA3BaseKeyHex)
+	salt, _ := hex.DecodeString(up.header("X-Request-Pin"))
+	key := append([]byte(nil), baseKey...)
+	for i := 0; i < 8; i++ {
+		key[i] ^= salt[i]
+	}
+	blob, err := base64.StdEncoding.DecodeString(string(up.Payload))
+	if err != nil {
+		t.Fatalf("payload base64: %v", err)
+	}
+	block, _ := aes.NewCipher(key)
+	gcm, _ := cipher.NewGCM(block)
+	out, err := gcm.Open(nil, blob[:12], blob[12:], []byte(up.header("X-Requested-At")))
+	if err != nil {
+		t.Fatalf("decrypt: %v", err)
+	}
+	return string(out)
+}
+
+func TestTraeA3ImageCurrentTurnFallsBack(t *testing.T) {
+	a := &App{}
+	cred := traeA3TestCred()
+	img := map[string]any{"type": "image_url", "image_url": map[string]any{"url": "https://example.com/a.png"}}
+	body := map[string]any{
+		"model": "m",
+		"messages": []any{
+			map[string]any{"role": "user", "content": []any{img}},
+		},
+	}
+	if up, err := a.traeA3BuildRequest(map[string]any{}, cred, body); up != nil || err != nil {
+		t.Fatalf("image turn must not use agent-v3: up=%v err=%v", up, err)
+	}
+	// 历史轮图片 + 当前轮是工具结果 → 仍可走新通道（历史图替换占位）
+	hist := map[string]any{
+		"model": "m",
+		"messages": []any{
+			map[string]any{"role": "user", "content": []any{img}},
+			map[string]any{"role": "assistant", "content": "", "tool_calls": []any{
+				map[string]any{"id": "c1", "type": "function", "function": map[string]any{"name": "echo", "arguments": "{}"}},
+			}},
+			map[string]any{"role": "tool", "tool_call_id": "c1", "content": "ok"},
+		},
+	}
+	if up, err := a.traeA3BuildRequest(map[string]any{}, cred, hist); err != nil || up == nil {
+		t.Fatalf("historical image should use agent-v3: up=%v err=%v", up, err)
+	}
+}
+
+func TestTraeA3TranslateThoughtAndUsage(t *testing.T) {
+	raw := "event: agent_identity\ndata: {\"x\":1}\n\n" +
+		"event: thought\ndata: {\"thought\":\"你好\",\"reasoning_content\":\"\"}\n\n" +
+		"event: token_usage\ndata: {\"prompt_tokens\":10,\"completion_tokens\":2,\"total_tokens\":12}\n\n" +
+		"event: turn_completion\ndata: {\"finish_reason\":\"end_turn\",\"task_completion\":true}\n\n"
+	legacy := traeA3TranslateAll(raw, nil)
+	if !strings.Contains(legacy, "event: output") || !strings.Contains(legacy, "你好") ||
+		!strings.Contains(legacy, "event: token_usage") || !strings.Contains(legacy, "event: done") {
+		t.Fatalf("legacy translation: %s", legacy)
+	}
+	completion := string(TraeCompletionFromSSE(legacy, "m"))
+	if !strings.Contains(completion, "你好") || !strings.Contains(completion, "12") {
+		t.Fatalf("aggregate: %s", completion)
+	}
+	// 流式包装器与整段翻译结果一致
+	r := newTraeA3StreamReader(io.NopCloser(strings.NewReader(raw)), nil)
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("stream read: %v", err)
+	}
+	if !strings.Contains(string(out), "你好") {
+		t.Fatalf("stream out: %s", out)
+	}
+}
+
+func TestTraeA3TranslateToolCallRunMCP(t *testing.T) {
+	raw := "event: tool_call\ndata: {\"toolcall_id\":\"tc1\",\"tool_name\":\"run_mcp\",\"arguments\":{\"tool_name\":\"client_echo\",\"args\":\"{\\\"text\\\":\\\"hi\\\"}\"}}\n\n" +
+		"event: turn_completion\ndata: {\"finish_reason\":\"tool_use\",\"task_completion\":true}\n\n"
+	legacy := traeA3TranslateAll(raw, map[string]bool{"echo": true})
+	if !strings.Contains(legacy, `"name":"echo"`) || !strings.Contains(legacy, `tool_calls`) {
+		t.Fatalf("tool legacy: %s", legacy)
+	}
+	completion := string(TraeCompletionFromSSE(legacy, "m"))
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(completion), &parsed); err != nil {
+		t.Fatalf("completion json: %v (%s)", err, completion)
+	}
+	choices := parsed["choices"].([]any)
+	msg := choices[0].(map[string]any)["message"].(map[string]any)
+	calls := msg["tool_calls"].([]any)
+	fn := calls[0].(map[string]any)["function"].(map[string]any)
+	if fn["name"] != "echo" || !strings.Contains(fn["arguments"].(string), "hi") {
+		t.Fatalf("tool call: %v", fn)
+	}
+}
+
+func TestTraeA3TranslateError4011(t *testing.T) {
+	raw := "event: error\ndata: {\"code\":4011,\"message\":\"We're sorry, your requests have exceeded the rate limit\"}\n\n"
+	legacy := traeA3TranslateAll(raw, nil)
+	conv := NewTraeStreamConverter("m")
+	for _, line := range strings.Split(legacy, "\n") {
+		conv.Feed(line)
+	}
+	if msg := conv.SSEError(); !strings.Contains(msg, "4011") || !strings.Contains(msg, "exceeded the rate limit") {
+		t.Fatalf("sseErr = %q", msg)
+	}
+}

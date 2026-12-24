@@ -758,7 +758,12 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	// 协议构建后再检查一次，直接看**最终序列化字节**：字段转换、工具调用
 	// 注入与私有协议编码都发生在这里，只看 body map 会漏掉真正发出去的内容。
 	// 本地拦截不计源请求速率、不增加上游尝试次数，也绝不进入 ForwardOnceCtx。
-	if verdict := a.RiskAssess(ctx, src, sk, body, up.Payload, strOf(src, "protocol")); verdict != nil &&
+	// agent-v3 请求体是 AES-GCM 密文，风控改看原始请求体（已含全部用户输入与工具声明）
+	riskPayload := up.Payload
+	if up.A3 != nil {
+		riskPayload = nil
+	}
+	if verdict := a.RiskAssess(ctx, src, sk, body, riskPayload, strOf(src, "protocol")); verdict != nil &&
 		verdict.Action == risk.ActionBlock {
 		return &AttemptResult{OK: false, HTTP: 451, RiskBlocked: true, RiskVerdict: verdict, RiskBody: body,
 			UpstreamCodeNorm: "content_blocked", ClientMessage: ModerationBlockMessageFor(RiskScopeFromContext(ctx).AutoBan),
@@ -804,6 +809,26 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 			attemptCount(ctx)
 			sentAt = time.Now()
 			a.MarkLogSent(PendingLogIDFrom(ctx), sentAt)
+		}
+	}
+	// Trae agent-v3 新通道失败（网络错误或 400/404/429/5xx）时回退旧 llm_utils_chat 一次，
+	// 避免新通道出问题把整条链路切死。
+	if up.A3 != nil && traeA3WantsFallback(res) {
+		srcLegacy := copyMap(src)
+		srcLegacy["_trae_legacy"] = "1"
+		if up2, err2 := a.BuildRequest(srcLegacy, keyPlain, body, stream); err2 == nil {
+			attemptCount(ctx)
+			sentAt = time.Now()
+			a.MarkLogSent(PendingLogIDFrom(ctx), sentAt)
+			up, res = up2, a.ForwardOnceCtx(ctx, srcLegacy, up2, stream)
+		}
+	}
+	// 新通道响应翻译成旧 Trae 事件，后续 TraeStreamConverter / 聚合器无需改动
+	if up.A3 != nil && res != nil && res.HTTP >= 200 && res.HTTP < 300 {
+		if res.StreamBody != nil {
+			res.StreamBody = newTraeA3StreamReader(res.StreamBody, up.A3.Allowed)
+		} else if len(res.Body) > 0 {
+			res.Body = []byte(traeA3TranslateAll(string(res.Body), up.A3.Allowed))
 		}
 	}
 	respAt := time.Now()
