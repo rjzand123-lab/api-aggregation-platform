@@ -157,9 +157,16 @@ func QoderCOSYHeaders(body []byte, rawURL string, in qoderCOSYInput) ([]HeaderKV
 	uuid := QoderUUID4()
 	symKey := strings.ReplaceAll(uuid, "-", "")[:16]
 
+	tags := in.OrganizationTags
+	if tags == nil {
+		tags = []string{}
+	}
 	userInfo, err := json.Marshal(map[string]any{
 		"uid":                  in.UID,
 		"security_oauth_token": in.Token,
+		"organization_id":      strings.TrimSpace(in.OrganizationID),
+		"organization_tags":    tags,
+		"data_policy_agreed":   in.DataPolicyAgree,
 	})
 	if err != nil {
 		return nil, err
@@ -183,7 +190,7 @@ func QoderCOSYHeaders(body []byte, rawURL string, in qoderCOSYInput) ([]HeaderKV
 		"version":     "v1",
 		"requestId":   uuid,
 		"info":        infoB64,
-		"cosyVersion": QoderVersion,
+		"cosyVersion": QoderCosyVersion,
 		"ideVersion":  "",
 	})
 	if err != nil {
@@ -196,25 +203,19 @@ func QoderCOSYHeaders(body []byte, rawURL string, in qoderCOSYInput) ([]HeaderKV
 	sig := hex.EncodeToString(sum[:])
 
 	isChat := sigPath == "/api/v2/service/pro/sse/agent_chat_generation"
-	policy := "disagree"
-	if in.DataPolicyAgree {
-		policy = "agree"
-	}
 	headers := []HeaderKV{
 		{"Authorization", "Bearer COSY." + payloadB64 + "." + sig},
 		{"Cosy-Key", cosyKey},
 		{"Cosy-User", in.UID},
 		{"Cosy-Date", ts},
-		{"Cosy-Version", QoderVersion},
+		{"Cosy-Version", QoderCosyVersion},
 		{"Cosy-Machineid", machineID},
-		{"Cosy-Machinetoken", machineID},
-		{"Cosy-Machinetype", QoderMachineType},
 		{"Cosy-Machineos", qoderMachineOS()},
 		{"Cosy-Clienttype", QoderClientType},
-		{"Cosy-Business-Product", "cli"},
+		{"Cosy-Business-Product", QoderBusinessProduct},
 		{"Cosy-Business-Type", "agent"},
-		{"Cosy-Scene", "assistant"},
-		{"Cosy-Data-Policy", policy},
+		{"Cosy-Scene", QoderScene},
+		{"Cosy-Data-Policy", "disagree"},
 		{"Login-Version", QoderLoginVersion},
 	}
 	if isChat {
@@ -222,7 +223,11 @@ func QoderCOSYHeaders(body []byte, rawURL string, in qoderCOSYInput) ([]HeaderKV
 			headers = append(headers, HeaderKV{"Cosy-MachineHostname", strings.TrimSpace(host)})
 		}
 	} else {
-		headers = append(headers, HeaderKV{"Cosy-Clientip", machineID})
+		headers = append(headers,
+			HeaderKV{"Cosy-Machinetoken", machineID},
+			HeaderKV{"Cosy-Machinetype", QoderMachineType},
+			HeaderKV{"Cosy-Clientip", machineID},
+		)
 	}
 	if org := strings.TrimSpace(in.OrganizationID); org != "" {
 		headers = append(headers, HeaderKV{"Cosy-Organization-Id", org})

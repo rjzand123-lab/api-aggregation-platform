@@ -10,6 +10,23 @@ import (
 	"strings"
 )
 
+// qoderChatHeaders 对话请求固定头（与 OFM signCosy 的 chat 请求头一致）
+func qoderChatHeaders(c *QoderCredential, rawURL string, encoded []byte, modelKey string) ([]HeaderKV, error) {
+	headers, err := QoderCOSYHeaders(encoded, rawURL, qoderCOSYInputOf(c))
+	if err != nil {
+		return nil, err
+	}
+	headers = append(headers,
+		HeaderKV{"Content-Type", "application/json"},
+		HeaderKV{"Accept", "text/event-stream"},
+		HeaderKV{"Accept-Encoding", "identity"},
+		HeaderKV{"Cache-Control", "no-cache"},
+		HeaderKV{"X-Model-Key", modelKey},
+		HeaderKV{"X-Model-Source", "system"},
+	)
+	return headers, nil
+}
+
 // QoderBuildRequest 构造 Qoder 对话请求
 func (a *App) QoderBuildRequest(src map[string]any, c *QoderCredential, body map[string]any) (*UpstreamRequest, error) {
 	rawURL := strings.TrimSpace(strOf(src, "base_url"))
@@ -27,24 +44,10 @@ func (a *App) QoderBuildRequest(src map[string]any, c *QoderCredential, body map
 	}
 	encoded := []byte(QoderObjectEncode(string(jsonBody)))
 
-	headers, err := QoderCOSYHeaders(encoded, rawURL, qoderCOSYInputOf(c))
+	headers, err := qoderChatHeaders(c, rawURL, encoded, model)
 	if err != nil {
 		return nil, err
 	}
-	rid := strings.TrimSpace(strOf(payload, "request_id"))
-	sid := strings.TrimSpace(strOf(payload, "session_id"))
-	headers = append(headers,
-		HeaderKV{"Content-Type", "application/json"},
-		HeaderKV{"Accept", "text/event-stream"},
-		HeaderKV{"User-Agent", "qoder/" + QoderVersion},
-		HeaderKV{"Cache-Control", "no-cache"},
-		HeaderKV{"Connection", "keep-alive"},
-		HeaderKV{"Accept-Encoding", "identity"},
-		HeaderKV{"X-Model-Key", model},
-		HeaderKV{"X-Model-Source", "system"},
-		HeaderKV{"X-Request-Id", rid},
-		HeaderKV{"X-Session-ID", sid},
-	)
 	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
 	return &UpstreamRequest{URL: rawURL, Headers: headers, Payload: encoded}, nil
 }

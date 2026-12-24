@@ -153,7 +153,7 @@ func (a *App) qoderQueuePollOnce(c *QoderCredential, requestSetID, requestID, se
 		HeaderKV{"Accept", "application/json"},
 		HeaderKV{"Accept-Encoding", "identity"},
 		HeaderKV{"User-Agent", "qoder/" + QoderVersion},
-		HeaderKV{"Cosy-Version", QoderVersion},
+		HeaderKV{"Cosy-Version", QoderCosyVersion},
 		HeaderKV{"Cosy-ClientType", QoderClientType},
 		HeaderKV{"Cosy-MachineOS", qoderMachineOS()},
 	)

@@ -10,16 +10,22 @@ import "strings"
 const (
 	// QoderVersion 网关平面协议版本（与官方客户端 1.2.1 对齐）
 	QoderVersion = "1.2.1"
+	// QoderCosyVersion COSY 签名/对话请求版本（对齐 OFM qoder-cn 的 COSY_VERSION）
+	QoderCosyVersion = "1.1.96-hotfix.8"
 	// QoderLoginVersion 登录态版本头
 	QoderLoginVersion = "v2"
-	// QoderClientType 网关平面客户端类型（官方 CLI = 5）
-	QoderClientType = "5"
-	// QoderMachineType 机器类型魔数（官方 CLI = 5）
+	// QoderClientType 网关平面客户端类型（OFM qoder-cn app 客户端 = 10）
+	QoderClientType = "10"
+	// QoderMachineType 机器类型魔数（非对话请求固定 = 5）
 	QoderMachineType = "5"
 	// QoderChatTask 对话任务类型
 	QoderChatTask = "FREE_INPUT"
-	// QoderSessionType 会话类型
-	QoderSessionType = "qodercli"
+	// QoderSessionType 会话类型（OFM app 客户端 = app）
+	QoderSessionType = "app"
+	// QoderBusinessProduct 对话业务产品标识（OFM app 客户端）
+	QoderBusinessProduct = "app"
+	// QoderScene 对话场景标识（OFM app 客户端）
+	QoderScene = "app"
 	// QoderAgentID 默认 agent id
 	QoderAgentID = "agent_common"
 	// QoderChatPath 对话路径（含固定 query）

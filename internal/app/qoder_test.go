@@ -47,14 +47,21 @@ func TestQoderCOSYHeadersSigned(t *testing.T) {
 	if m["Cosy-Key"] == "" || m["Cosy-User"] != "u1" || m["Cosy-Date"] == "" {
 		t.Fatal("缺少 Cosy 关键头")
 	}
-	if m["Cosy-Data-Policy"] != "agree" {
-		t.Fatalf("同意数据策略时应发 agree，实际 %q", m["Cosy-Data-Policy"])
+	if m["Cosy-Data-Policy"] != "disagree" {
+		t.Fatalf("数据策略头应与 OFM 一致为 disagree，实际 %q", m["Cosy-Data-Policy"])
 	}
 	if m["Cosy-Organization-Id"] != "org1" {
 		t.Fatalf("应带组织头，实际 %q", m["Cosy-Organization-Id"])
 	}
 	if m["Cosy-MachineHostname"] == "" {
 		t.Fatal("对话请求应带 Cosy-MachineHostname")
+	}
+	if m["Cosy-Business-Product"] != "app" || m["Cosy-Scene"] != "app" || m["Cosy-Clienttype"] != "10" {
+		t.Fatalf("对话身份头应与 OFM app 客户端一致，实际 product=%q scene=%q clienttype=%q",
+			m["Cosy-Business-Product"], m["Cosy-Scene"], m["Cosy-Clienttype"])
+	}
+	if _, ok := m["Cosy-Machinetoken"]; ok {
+		t.Fatal("对话请求不应带 Cosy-Machinetoken（OFM app 客户端不带）")
 	}
 	// 签名覆盖 pathname 去掉 /algo 的部分
 	if got := QoderSignPath(url); got != "/api/v2/service/pro/sse/agent_chat_generation" {
@@ -82,6 +89,9 @@ func TestQoderWirePayloadShape(t *testing.T) {
 	if params["reasoning_effort"] != "high" {
 		t.Fatalf("应透传 reasoning_effort，实际 %v", params["reasoning_effort"])
 	}
+	if params["enable_thinking"] != true {
+		t.Fatalf("parameters 应带 enable_thinking=true，实际 %v", params["enable_thinking"])
+	}
 	payload := qoderWirePayload(nil, nil, &QoderCredential{UID: "u", MachineID: "m"}, body, "dfmodel")
 	if payload["session_type"] != QoderSessionType {
 		t.Fatalf("session_type 应为 %q", QoderSessionType)
@@ -104,28 +114,49 @@ func TestQoderWireMessagesSanitize(t *testing.T) {
 		}},
 		map[string]any{"role": "tool", "tool_call_id": "c1", "content": ""},
 	}
-	out, _, lastUser := qoderWireMessages(msgs)
+	out, _, lastUser := qoderWireMessages(msgs, "dfmodel")
 	if lastUser != "hi" {
 		t.Fatalf("末条用户文本不对: %q", lastUser)
 	}
-	if len(out) != 3 {
-		t.Fatalf("应保留 3 条消息，实际 %d", len(out))
+	if len(out) != 4 {
+		t.Fatalf("应保留 1 条 system + 3 条消息，实际 %d", len(out))
 	}
-	asst := out[1].(map[string]any)
-	if asst["content"] != " " {
-		t.Fatalf("assistant 空 content 应归一为空格，实际 %v", asst["content"])
+	asst := out[2].(map[string]any)
+	if asst["content"] != "" {
+		t.Fatalf("dfmodel 空 assistant content 应为空串，实际 %v", asst["content"])
 	}
 	call := asst["tool_calls"].([]any)[0].(map[string]any)
-	if call["id"] == "" {
-		t.Fatal("缺失 tool_call id 应自动补齐")
+	if call["id"] != "call_1_0" {
+		t.Fatalf("缺失 tool_call id 应按 OFM 规则补齐为 call_1_0，实际 %v", call["id"])
 	}
 	fn := call["function"].(map[string]any)
-	if fn["arguments"] != "{}" {
-		t.Fatalf("非法参数应兜底为 {}，实际 %v", fn["arguments"])
+	if fn["arguments"] != "not-json" {
+		t.Fatalf("tool_call 参数应原样透传，实际 %v", fn["arguments"])
 	}
-	tool := out[2].(map[string]any)
+	tool := out[3].(map[string]any)
 	if tool["content"] != "(no output)" {
 		t.Fatalf("空 tool 输出应兜底，实际 %v", tool["content"])
+	}
+}
+
+func TestQoderWireMessagesUnflagSystem(t *testing.T) {
+	msgs := []any{
+		map[string]any{"role": "system", "content": "You are an AI agent powered by DeepSeek Harness.\n规则正文"},
+		map[string]any{"role": "user", "content": "You are an AI agent powered by DeepSeek Harness."},
+	}
+	out, sysParts, _ := qoderWireMessages(msgs, "dfmodel")
+	sysText := strOf(sysParts[0].(map[string]any), "text")
+	if strings.Contains(sysText, "DeepSeek Harness") || !strings.Contains(sysText, "local coding harness") {
+		t.Fatalf("system 身份句应被改写，实际 %q", sysText)
+	}
+	first := out[0].(map[string]any)
+	parts := first["content"].([]any)
+	if !strings.Contains(strOf(parts[0].(map[string]any), "text"), "local coding harness") {
+		t.Fatalf("messages[0].content 应与 system 部件一致，实际 %v", first["content"])
+	}
+	user := out[1].(map[string]any)
+	if qoderMsgText(user["content"]) != "You are an AI agent powered by DeepSeek Harness." {
+		t.Fatalf("用户内容不应被改写，实际 %v", user["content"])
 	}
 }
 
@@ -278,6 +309,9 @@ func TestQoderSessionIDStable(t *testing.T) {
 	b := qoderSessionID(c, body)
 	if a == "" || a != b {
 		t.Fatalf("同会话 session_id 应稳定: %q vs %q", a, b)
+	}
+	if len(a) != 64 {
+		t.Fatalf("session_id 应为 64 位 hex（OFM 同口径），实际长度 %d: %q", len(a), a)
 	}
 	h := sha256.Sum256([]byte("x"))
 	_ = hex.EncodeToString(h[:])

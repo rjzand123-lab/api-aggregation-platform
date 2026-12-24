@@ -67,22 +67,10 @@ func qoderRebuildRetry(src map[string]any, c *QoderCredential, sent *qoderSentId
 		return nil, err
 	}
 	encoded := []byte(QoderObjectEncode(string(raw)))
-	headers, err := QoderCOSYHeaders(encoded, up.URL, qoderCOSYInputOf(c))
+	headers, err := qoderChatHeaders(c, up.URL, encoded, sent.ModelKey)
 	if err != nil {
 		return nil, err
 	}
-	headers = append(headers,
-		HeaderKV{"Content-Type", "application/json"},
-		HeaderKV{"Accept", "text/event-stream"},
-		HeaderKV{"User-Agent", "qoder/" + QoderVersion},
-		HeaderKV{"Cache-Control", "no-cache"},
-		HeaderKV{"Connection", "keep-alive"},
-		HeaderKV{"Accept-Encoding", "identity"},
-		HeaderKV{"X-Model-Key", sent.ModelKey},
-		HeaderKV{"X-Model-Source", "system"},
-		HeaderKV{"X-Request-Id", newID},
-		HeaderKV{"X-Session-ID", sent.SessionID},
-	)
 	headers = mergeExtraHeaders(headers, strOf(src, "extra_headers"))
 	sent.RequestID = newID
 	sent.Payload = p
