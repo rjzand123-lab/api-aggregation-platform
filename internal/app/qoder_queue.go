@@ -182,7 +182,13 @@ func (a *App) qoderQueueWaitUntil(ctx context.Context, c *QoderCredential, reque
 	interval := 0 // 首轮立即查询
 	failures := 0
 	for {
-		if ctx.Err() != nil || time.Now().After(deadline) {
+		if err := ctx.Err(); err != nil {
+			log.Printf("[qoder-queue] 请求上下文已结束，停止等待: err=%v rid=%s model=%s",
+				err, requestSetID, modelKey)
+			return false
+		}
+		if time.Now().After(deadline) {
+			log.Printf("[qoder-queue] 等待超过上限，停止等待: rid=%s model=%s", requestSetID, modelKey)
 			return false
 		}
 		if interval > 0 {

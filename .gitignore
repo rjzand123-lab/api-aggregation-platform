@@ -372,5 +372,9 @@ Deepseek-AI破甲12.8更新.zip
 # 静默行为——补档位错了只会让思考变长、剥离漏了只让积分变贵，日志里不报错，
 # 只能靠用例钉住。
 !internal/app/prepare_thinking_test.go
+
+# Qoder 渠道协议（2026-12-24）：编解码/签名/排队帧识别都是静默行为，
+# 排队帧读流阻塞曾导致请求卡 20 秒才失败，必须常驻断言。
+!internal/app/qoder_test.go
 /wiki/project.db-shm
 /wiki/project.db-wal

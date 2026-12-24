@@ -181,7 +181,9 @@ func (a *App) qoderQueueRelease(up *UpstreamRequest, c *QoderCredential, modelKe
 	}
 }
 
-// qoderQueueMarkIfQueued 识别「HTTP 200 + 流内 10605 错误信封帧」的排队响应
+// qoderQueueMarkIfQueued 识别「HTTP 200 + 流内 10605 错误信封帧」的排队响应。
+// Qoder 排队帧仅 553 字节且上游发完不关连接，不能 ReadAll 等 EOF/4096；
+// 边读边判，命中排队立即停，否则把已读字节拼回流（最多读 4KB）。
 func qoderQueueMarkIfQueued(res *UpstreamResponse) {
 	if res == nil || res.StreamBody == nil {
 		return
@@ -189,7 +191,25 @@ func qoderQueueMarkIfQueued(res *UpstreamResponse) {
 	if res.HTTP < 200 || res.HTTP >= 300 {
 		return
 	}
-	head, _ := io.ReadAll(io.LimitReader(res.StreamBody, 4096))
+	head := make([]byte, 0, 512)
+	buf := make([]byte, 512)
+	for len(head) < 4096 {
+		n, err := res.StreamBody.Read(buf)
+		if n > 0 {
+			head = append(head, buf[:n]...)
+			if UpstreamQueueSignal(head).Queued || qoderFrameIsQueueError(head) {
+				break
+			}
+			// 正常流读到首个完整 SSE 事件即停，不缓冲到 4KB 再放行首包
+			if bytes.Contains(head, []byte("\n\n")) &&
+				(bytes.Contains(head, []byte("data:")) || bytes.Contains(head, []byte("event:"))) {
+				break
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
 	if len(head) == 0 {
 		return
 	}
