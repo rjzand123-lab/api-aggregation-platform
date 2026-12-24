@@ -23,8 +23,8 @@ window.LogsDiag = (() => {
     const fr = String(i.finish_reason || '').trim().toLowerCase();
     if (fr === 'length') {
       bits.push('<span class="badge warn" title="被 max_tokens 截断，回答不完整">截断</span>');
-    } else if (+i.task_incomplete === 1 || fr === 'incomplete' || fr === 'truncated') {
-      bits.push('<span class="badge warn" title="上游提前结束，没有交付完整回答（task_completion=false 等）">不完整</span>');
+    } else if (fr === 'incomplete' || fr === 'truncated') {
+      bits.push('<span class="badge warn" title="上游提前结束，没有交付完整回答">不完整</span>');
     }
     const st = String(i.response_state || '').trim();
     if (st !== '' && st !== 'ok') {

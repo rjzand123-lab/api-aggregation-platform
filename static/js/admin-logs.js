@@ -73,7 +73,6 @@
           <span class="hint">分组方式：</span>
           ${[['session', '按会话折叠'], ['none', '逐条展开'], ['10m', '每10分钟'], ['1h', '每1小时'], ['1d', '每天']].map(([v, t]) =>
             '<button type="button" class="btn ghost grp-btn' + (logGroup === v ? ' active' : '') + '" data-grp="' + v + '">' + t + '</button>').join('')}
-          ${d.group === 'session' ? '<button type="button" class="btn ghost" id="log-expand-all" style="margin-left:auto;">查看全部会话明细</button>' : ''}
         </div>
         ${sessFilterOn() ? '<div class="notice info" style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
           + '<span>已锁定到会话 <b>' + T(sessFilterOn().slice(0, 8)) + '</b>，只显示这段对话的请求。</span>'
@@ -117,21 +116,6 @@
       const url = new URL(location.href);
       url.searchParams.delete('session');
       location.href = url.toString();
-    });
-    // 「查看全部会话明细」：一次性展开本页所有会话，便于滚动通读
-    const expandAll = document.getElementById('log-expand-all');
-    if (expandAll) expandAll.addEventListener('click', async () => {
-      if (!window.LogsRender || !window.LogsRender.expandAllSessions || !window.LogsRender.collapseAllSessions) return;
-      const anyClosed = Array.from(document.querySelectorAll('[data-sess-body]')).some(el => el.hidden);
-      if (anyClosed) {
-        expandAll.disabled = true;
-        expandAll.textContent = '正在展开…';
-        try { await window.LogsRender.expandAllSessions(tbody); } finally { expandAll.disabled = false; }
-        expandAll.textContent = '收起全部会话明细';
-      } else {
-        window.LogsRender.collapseAllSessions(tbody);
-        expandAll.textContent = '查看全部会话明细';
-      }
     });
     // 合并查看按钮
     view.querySelectorAll('.grp-btn').forEach(btn => btn.addEventListener('click', () => {

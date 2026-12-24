@@ -1,4 +1,4 @@
-/* 请求日志 · 会话折叠渲染（group=session：一段对话一行，可展开看每次调用）。
+/* 请求日志 · 会话折叠渲染（group=session：一段对话一行，点「查看明细」弹窗看每次调用）。
    折叠键是 session_fp（后端下发），空串归到「未识别会话」。 */
 'use strict';
 {
@@ -9,10 +9,9 @@
     return fp ? fp.slice(0, 8) : '无会话ID';
   }
 
-  /** 单次调用的简表行（会话展开后显示，列比逐条视图精简） */
+  /** 明细弹窗里单次调用的行：列比逐条视图精简，错误默认收起 */
   function callRow(i, T, tokCell) {
     const err = String(i.error_message || '');
-    // 报错默认收起：固定高度 + 点击展开，避免超长报错把整页撑高
     const errCell = err === '' ? '<span class="muted">—</span>'
       : '<details class="log-err"><summary>' + T(err.slice(0, 60)) + (err.length > 60 ? '…' : '')
         + '</summary><pre class="log-err-body">' + T(err) + '</pre></details>';
@@ -33,9 +32,9 @@
 
   function renderSessions(tbody, groups, T, fmt, tokCell, opts) {
     const loadDetail = (opts && opts.loadDetail) || null;
-    tbody.innerHTML = groups.map((g, gi) => {
+    tbody.innerHTML = groups.map((g) => {
       const fp = g.session_fp || '';
-      // 列表接口只返回会话摘要；展开时才按需拉取该会话明细，避免首屏一次取回数百行。
+      // 列表接口只返回会话摘要；点击「查看明细」弹出明细窗时才按需拉取该会话明细。
       const count = +g.count || 0;
       const pendN = +g.pending || 0;
       const failN = +g.fail || 0;
@@ -60,68 +59,41 @@
         <td>${T(models || '-')}<div class="muted" style="font-size:var(--fs-1, 11px);">${T(sources || '-')}</div></td>
         <td>${statusBadge}</td>
         <td>${count > 1
-          ? '<button class="btn ghost" type="button" data-sess-toggle="' + gi + '" data-sess-fp="' + T(fp) + '" data-sess-label="展开 ' + fmt(count) + ' 条">展开 ' + fmt(count) + ' 条</button>'
+          ? '<button class="btn ghost" type="button" data-sess-open="' + count + '" data-sess-fp="' + T(fp) + '">查看明细</button>'
           : '<span class="muted">—</span>'}</td>
-      </tr>
-      <tr data-sess-body="${gi}" hidden><td colspan="6" style="padding:0 0 8px;">
-        <div class="muted" style="padding:8px;">加载中…</div>
-      </td></tr>`;
+      </tr>`;
     }).join('');
 
-    async function toggleSession(btn, forceOpen) {
-      const body = tbody.querySelector('[data-sess-body="' + btn.dataset.sessToggle + '"]');
-      if (!body) return;
-      if ((forceOpen || body.hidden) && !body.dataset.loaded) {
-        if (!loadDetail) return;
-        const label = btn.dataset.sessLabel || btn.textContent;
-        btn.disabled = true;
-        btn.textContent = '加载中…';
-        try {
-          const items = (await loadDetail(btn.dataset.sessFp || '')).slice().reverse();
-          body.innerHTML = '<table style="margin:0;">'
-            + '<tr><th>接收时间</th><th>源</th><th>模型</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>Token</th><th>错误</th><th>操作</th></tr>'
-            + items.map(i => callRow(i, T, tokCell)).join('') + '</table>';
-          body.dataset.loaded = '1';
-          bindSessionLinks(body);
-        } catch (e) {
-          btn.disabled = false;
-          btn.textContent = label;
-          body.innerHTML = '<div class="muted" style="padding:8px;">明细加载失败：' + T((e && e.message) || e) + '</div>';
-          return;
-        }
-        btn.disabled = false;
-        btn.textContent = label;
+    async function openSession(btn) {
+      if (!loadDetail) return;
+      const fp = btn.dataset.sessFp || '';
+      let items;
+      try {
+        items = (await loadDetail(fp)).slice().reverse();
+      } catch (e) {
+        App.flash('明细加载失败：' + ((e && e.message) || e), true);
+        return;
       }
-      body.hidden = forceOpen ? false : !body.hidden;
-      btn.textContent = body.hidden ? (btn.dataset.sessLabel || '展开') : '收起';
+      const close = App.modal(`
+        <div class="modal modal-wide">
+          <button class="modal-close" data-close>×</button>
+          <h3>会话明细 · ${App.esc(sessLabel(fp))}</h3>
+          <p class="modal-sub">共 ${fmt(items.length)} 次调用，按时间正序排列</p>
+          <div style="max-height:60vh;overflow:auto;">
+            <table style="margin:0;">
+              <tr><th>接收时间</th><th>源</th><th>模型</th><th>流</th><th>状态</th><th>码</th><th>耗时</th><th>Token</th><th>错误</th><th>操作</th></tr>
+              ${items.map(i => callRow(i, T, tokCell)).join('')}
+            </table>
+          </div>
+        </div>`);
+      close.root.querySelectorAll('.log-view-btn').forEach(btn => btn.addEventListener('click', () => {
+        if (window.LogsRender && window.LogsRender.openPayload) {
+          window.LogsRender.openPayload(+btn.dataset.logId, btn);
+        }
+      }));
     }
-    tbody.__sessToggle = toggleSession;
-    tbody.querySelectorAll('[data-sess-toggle]').forEach(btn => btn.addEventListener('click', () => toggleSession(btn)));
+    tbody.querySelectorAll('[data-sess-open]').forEach(btn => btn.addEventListener('click', () => openSession(btn)));
     bindSessionLinks(tbody);
-  }
-
-  /** 「查看全部会话明细」：顺序展开本页每个会话，避免一次并发几十个明细请求 */
-  async function expandAllSessions(tbody) {
-    if (!tbody || !tbody.__sessToggle) return 0;
-    const btns = Array.from(tbody.querySelectorAll('[data-sess-toggle]')).filter(btn => {
-      const body = tbody.querySelector('[data-sess-body="' + btn.dataset.sessToggle + '"]');
-      return body && body.hidden;
-    });
-    for (const btn of btns) {
-      // 已经点一次就展开的会话不再重复点：forceOpen 只保证「展开」不因二次触发收起
-      await tbody.__sessToggle(btn, true);
-    }
-    return btns.length;
-  }
-
-  /** 收起本页全部会话明细（已加载的内容保留在 DOM 里，再展开不重复请求） */
-  function collapseAllSessions(tbody) {
-    if (!tbody) return;
-    tbody.querySelectorAll('[data-sess-body]').forEach(el => { el.hidden = true; });
-    tbody.querySelectorAll('[data-sess-toggle]').forEach(btn => {
-      btn.disabled = false;
-      btn.textContent = btn.dataset.sessLabel || '展开';
-    });
   }
 
   function bindSessionLinks(root) {
@@ -140,5 +112,5 @@
     }));
   }
 
-  window.LogsRender = { ...prev, renderSessions, expandAllSessions, collapseAllSessions };
+  window.LogsRender = { ...prev, renderSessions };
 }
