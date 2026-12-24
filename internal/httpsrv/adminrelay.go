@@ -49,7 +49,7 @@ var relayProtocols = []relayProtocolMeta{
 		[]string{"codec", "endpoint", "credential", "wire", "build", "stream", "queue", "models", "account", "oauth", "media", "toolindex"}},
 	{"trae", "Trae（字节 Trae CN）",
 		"字节 Trae 桌面客户端通道（私有 agent 协议）：凭据为 storage.json 解密后的最小字段集（token/gateway/appId）。JWT 过期后可自动续期",
-		"https://trae-api-cn.mchost.guru/api/agent/v3/llm_utils_chat",
+		"https://api5-normal.mchost.guru/api/agent/v3/create_agent_task",
 		"上传 Trae 的 storage.json（或粘贴解密后的凭据 JSON：token / gateway / appId / userId / expiresAtMs）",
 		"upload_file", "trae",
 		[]string{"auth", "upstream", "stream", "stream-util", "aggregate", "catalog", "rate", "account", "models", "vscdb", "vault", "vault-const", "vault-parse"}},

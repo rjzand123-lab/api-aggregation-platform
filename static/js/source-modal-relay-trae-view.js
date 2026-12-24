@@ -6,17 +6,8 @@
 'use strict';
 
 const RelayTraeView = (() => {
-  /** 顶部：通道开关 + 扫码登录 + 路径说明 + 两个上传入口 + 粘贴解析 + 状态 */
+  /** 顶部：扫码登录 + 路径说明 + 两个上传入口 + 粘贴解析 + 状态 */
   const topHtml = (src) => `
-    <div class="row" style="margin-top:8px;">
-      <div class="fld">
-        <label class="fcheck wide">
-          <input type="checkbox" name="trae_legacy" ${src && +src.trae_legacy === 1 ? 'checked' : ''}>
-          使用旧通道（大概率存在无法使用情况）
-        </label>
-        <p class="fld-hint">默认走新通道 create_agent_task；勾选后改用旧通道 llm_utils_chat，可能被上游限流 4011。</p>
-      </div>
-    </div>
     <div class="row" style="margin-top:8px;">
       <div><button type="button" class="btn primary" id="relay-trae-login" style="width:100%;">
         扫码登录 Trae（推荐，token 过期后不用再导文件）</button></div>

@@ -85,7 +85,6 @@ func parseSourceInput(body map[string]any, userID int, opts sourceInputOpts) app
 		ModelAliases: toStringMap(body["model_aliases"]),
 		ExtraHeaders: toStringMap(body["extra_headers"]),
 		AlipayJSON:   strOf(body, "alipay_json"),
-		TraeLegacy:   app.BoolToIntVal(body["trae_legacy"]),
 		RateLimit:    strOf(body, "rate_limit_codes"),
 		Keys:         keys,
 	}

@@ -810,18 +810,6 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 			a.MarkLogSent(PendingLogIDFrom(ctx), sentAt)
 		}
 	}
-	// Trae agent-v3 新通道失败（网络错误或 400/404/429/5xx）时回退旧 llm_utils_chat 一次，
-	// 避免新通道出问题把整条链路切死。
-	if up.A3 != nil && traeA3WantsFallback(res) {
-		srcLegacy := copyMap(src)
-		srcLegacy["_trae_legacy"] = "1"
-		if up2, err2 := a.BuildRequest(srcLegacy, keyPlain, body, stream); err2 == nil {
-			attemptCount(ctx)
-			sentAt = time.Now()
-			a.MarkLogSent(PendingLogIDFrom(ctx), sentAt)
-			up, res = up2, a.ForwardOnceCtx(ctx, srcLegacy, up2, stream)
-		}
-	}
 	// 新通道响应翻译成旧 Trae 事件，后续 TraeStreamConverter / 聚合器无需改动
 	if up.A3 != nil && res != nil && res.HTTP >= 200 && res.HTTP < 300 {
 		if res.StreamBody != nil {

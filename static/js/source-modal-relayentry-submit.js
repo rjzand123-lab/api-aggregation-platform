@@ -60,8 +60,6 @@ document.getElementById('src-form').addEventListener('submit', async ev => {
       model_aliases: Object.fromEntries(
         models.filter(m => m.on && m.alias && m.alias !== m.id).map(m => [m.id, m.alias])),
       extra_headers: fld('extra_headers').value,
-      // Trae 渠道级通道开关：勾选=旧通道 llm_utils_chat，默认 0=新通道 create_agent_task
-      trae_legacy: (fld('trae_legacy') && fld('trae_legacy').checked) ? 1 : 0,
       use_proxy: fld('use_proxy').checked ? 1 : 0,
       rate_limit_codes: (fld('rate_limit_codes')?.value || '').trim(),
       // 额度耗尽三项（2026-11-24 补齐）：与普通 API 源弹窗保持一致。

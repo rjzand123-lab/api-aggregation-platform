@@ -96,15 +96,15 @@ func (a *App) saveSourceInsert(in SaveSourceInput, n saveSourceNormalized) SaveS
 	insertArgs := []any{
 		owner, in.Name, in.BaseURL, n.proto, in.BalanceURL, in.Priority, in.Status, in.UseProxy,
 		string(n.modelsJSON), string(n.visionJSON), string(n.mapJSON), string(n.aliasesJSON),
-		string(n.headersJSON), n.rateLimit, n.alipayJSON, BoolToIntVal(in.TraeLegacy == 1),
+		string(n.headersJSON), n.rateLimit, n.alipayJSON,
 	}
 	insertArgs = append(insertArgs, insertExtra...)
 	_, lastID, err := a.DB.Exec(
 		`INSERT INTO api_sources
 			(user_id, name, base_url, protocol, tier, balance_url, priority, status, use_proxy,
-			 models, vision_models, model_map, model_aliases, extra_headers, rate_limit_codes, alipay_json, trae_legacy`+
+			 models, vision_models, model_map, model_aliases, extra_headers, rate_limit_codes, alipay_json`+
 			insertCols+`)
-		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?,?`+insertHolders+`)`, insertArgs...)
+		 VALUES (?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?`+insertHolders+`)`, insertArgs...)
 	if err != nil {
 		return SaveSourceResult{Err: "保存失败"}
 	}
@@ -126,7 +126,6 @@ func (a *App) execSourceUpdate(in SaveSourceInput, n saveSourceNormalized, featu
 		in.Name, in.BaseURL, n.proto, in.BalanceURL, in.Priority,
 		in.Status, in.UseProxy, string(n.modelsJSON), string(n.visionJSON),
 		string(n.mapJSON), string(n.aliasesJSON), string(n.headersJSON), n.rateLimit, n.alipayJSON,
-		BoolToIntVal(in.TraeLegacy == 1),
 	}
 	baseArgs = append(baseArgs, featureArgs...)
 
@@ -135,7 +134,7 @@ func (a *App) execSourceUpdate(in SaveSourceInput, n saveSourceNormalized, featu
 		_, _, err := a.DB.Exec(
 			`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
 			        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, model_aliases=?,
-			        extra_headers=?, rate_limit_codes=?, alipay_json=?, trae_legacy=?`+featureCols+`
+			        extra_headers=?, rate_limit_codes=?, alipay_json=?`+featureCols+`
 			 WHERE id = ? AND user_id = ?`, args...)
 		return err
 	}
@@ -143,7 +142,7 @@ func (a *App) execSourceUpdate(in SaveSourceInput, n saveSourceNormalized, featu
 	_, _, err := a.DB.Exec(
 		`UPDATE api_sources SET name=?, base_url=?, protocol=?, balance_url=?, priority=?,
 		        status=?, use_proxy=?, models=?, vision_models=?, model_map=?, model_aliases=?,
-		        extra_headers=?, rate_limit_codes=?, alipay_json=?, trae_legacy=?`+featureCols+`
+		        extra_headers=?, rate_limit_codes=?, alipay_json=?`+featureCols+`
 		 WHERE id = ? AND (user_id IS NULL OR user_id = 0)`, args...)
 	return err
 }

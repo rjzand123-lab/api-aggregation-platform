@@ -31,12 +31,12 @@ func (s *Server) adminSourceKeyTest(w http.ResponseWriter, body map[string]any, 
 	s.logSourceTest(src, sk, res)
 
 	out := map[string]any{
-		"ok":     res.OK,
-		"model":  res.Model,
-		"ms":     res.MS,
-		"reply":  res.Reply,
-		"reason": res.Reason,
-		"http":   res.HTTPCode,
+		"ok":       res.OK,
+		"model":    res.Model,
+		"ms":       res.MS,
+		"reply":    res.Reply,
+		"reason":   res.Reason,
+		"http":     res.HTTPCode,
 		"raw_body": res.RawBody,
 		// token 用量一并回传：管理员能看到这次测试真实消耗了多少（不扣钱）
 		"prompt_tokens":     res.Usage.Prompt,
@@ -59,7 +59,7 @@ func (s *Server) testSourceRecord(body map[string]any, sid int) (map[string]any,
 			"model_map", "model_aliases", "extra_headers", "use_proxy",
 			"rate_limit_codes", "context_budget_chars", "thinking_mode",
 			"quota_exhausted_codes", "quota_reset_keywords", "quota_reset_hour",
-			"tier", "status", "priority", "trae_legacy",
+			"tier", "status", "priority",
 		} {
 			if v, ok := raw[k]; ok {
 				src[k] = v

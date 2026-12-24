@@ -23,7 +23,7 @@ func TraeAccountBase(cred map[string]any) string {
 // TraeGatewayAllowed 账号网关域名白名单（对齐 PHP trae_gateway_allowed）
 //
 // 安全策略：拒绝非官方域名的凭据，防止凭据被重定向到攻击者服务器。
-// 复用 TraeChatEndpoint 的同一份白名单（traeAllowedGateways），
+// 复用 traeAllowedGateways 白名单，
 // 保证 CN / 国际版两个区域都能用，又不会放过第三方域名。
 func TraeGatewayAllowed(rawURL string) bool {
 	u, err := url.Parse(rawURL)

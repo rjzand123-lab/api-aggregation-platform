@@ -39,8 +39,6 @@ const SourceModalTestConfig = (() => {
     ['context_budget_chars', 'thinking_mode', 'model_map', 'rate_limit_codes'].forEach(k => {
       if (f.elements.namedItem(k)) out[k] = val(k);
     });
-    // Trae 通道开关：复选框要读 checked，不能读 value
-    if (f.elements.namedItem('trae_legacy')) out.trae_legacy = checked('trae_legacy');
     return out;
   }
 

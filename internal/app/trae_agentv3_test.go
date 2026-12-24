@@ -129,8 +129,8 @@ func TestTraeA3BuildTaskBodyCarriesThinkBudget(t *testing.T) {
 	}
 }
 
-// 旧通道（llm_utils_chat）payload 也必须透传思考预算。
-func TestTraeLegacyBuildRequestCarriesThinkBudget(t *testing.T) {
+// 旧通道已移除：即使源里残留 trae_legacy=1，也必须走 agent-v3 并透传思考预算。
+func TestTraeBuildRequestAlwaysAgentV3(t *testing.T) {
 	a := &App{}
 	cred := traeA3TestCred()
 	src := map[string]any{"protocol": "trae", "trae_legacy": 1}
@@ -144,15 +144,15 @@ func TestTraeLegacyBuildRequestCarriesThinkBudget(t *testing.T) {
 	if err != nil || up == nil {
 		t.Fatalf("build: up=%v err=%v", up, err)
 	}
-	if up.A3 != nil {
-		t.Fatalf("trae_legacy=1 应走旧通道，不应有 A3 元信息")
+	if up.A3 == nil {
+		t.Fatalf("旧通道已移除，应始终走 agent-v3")
 	}
 	var m map[string]any
-	if err := json.Unmarshal(up.Payload, &m); err != nil {
-		t.Fatalf("payload json: %v", err)
+	if err := json.Unmarshal([]byte(traeA3DecryptForTest(t, up)), &m); err != nil {
+		t.Fatalf("plain json: %v", err)
 	}
 	if got := intOf(m, "thinking_token_budget"); got != 3000 {
-		t.Fatalf("旧通道 payload 应带思考预算 3000，实际 %v（payload=%s）", got, string(up.Payload))
+		t.Fatalf("agent-v3 明文应带思考预算 3000，实际 %v", got)
 	}
 }
 
@@ -186,7 +186,7 @@ func TestTraeA3DecryptRoundtripAndMeta(t *testing.T) {
 	}
 }
 
-func TestTraeA3ImageCurrentTurnFallsBack(t *testing.T) {
+func TestTraeA3ImageCurrentTurnRejected(t *testing.T) {
 	a := &App{}
 	cred := traeA3TestCred()
 	img := map[string]any{"type": "image_url", "image_url": map[string]any{"url": "https://example.com/a.png"}}
@@ -196,8 +196,8 @@ func TestTraeA3ImageCurrentTurnFallsBack(t *testing.T) {
 			map[string]any{"role": "user", "content": []any{img}},
 		},
 	}
-	if up, err := a.traeA3BuildRequest(map[string]any{}, cred, body); up != nil || err != nil {
-		t.Fatalf("image turn must not use agent-v3: up=%v err=%v", up, err)
+	if up, err := a.traeA3BuildRequest(map[string]any{}, cred, body); up != nil || err == nil {
+		t.Fatalf("image turn must be rejected: up=%v err=%v", up, err)
 	}
 	// 历史轮图片 + 当前轮是工具结果 → 仍可走新通道（历史图替换占位）
 	hist := map[string]any{

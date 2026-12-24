@@ -20,7 +20,7 @@ const (
 
 // ---- 内容块与图片识别 ----
 
-// errTraeA3Image 当前轮带图：调用方回退旧通道，避免丢图。
+// errTraeA3Image 当前轮带图：agent-v3 不支持（旧通道已移除）。
 var errTraeA3Image = errors.New("trae agent-v3 不支持当前轮图片")
 
 // traeA3AsMap 安全取对象

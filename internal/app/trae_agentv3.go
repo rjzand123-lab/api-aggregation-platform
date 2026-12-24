@@ -1,4 +1,4 @@
-// Trae agent-v3 create_agent_task 通道：开关、请求体加密、身份头与入口。
+// Trae agent-v3 create_agent_task 通道：资格判定、请求体加密、身份头与入口。
 package app
 
 import (
@@ -27,25 +27,26 @@ type TraeA3Meta struct {
 	RequestedAt string
 }
 
-// traeA3SettingOn 新通道开关：设置项 trae_agent_v3=0 时强制回旧通道
-func traeA3SettingOn(a *App) bool {
-	v := strings.TrimSpace(a.SettingGet("trae_agent_v3", "1"))
-	return v != "0" && !strings.EqualFold(v, "off") && !strings.EqualFold(v, "false")
-}
-
-// traeA3Eligible 当前凭据与请求是否走新通道（CN 个人版、当前轮无图）
-func traeA3Eligible(a *App, src, cred map[string]any, body map[string]any) bool {
-	if !traeA3SettingOn(a) || strOf(src, "_trae_legacy") == "1" || intOf(src, "trae_legacy") == 1 {
-		return false
+// traeA3IneligibleReason 当前凭据与请求不能走 agent-v3 的原因；空串表示可走。
+// agent-v3 是 Trae 唯一通道：国际版/企业版/当前轮带图已无旧通道兜底。
+func (a *App) traeA3IneligibleReason(cred, body map[string]any) string {
+	if cred == nil {
+		return "缺少 Trae 凭据"
 	}
-	if cred == nil || traeIsIntlCredential(cred) || traeIsEnterpriseGateway(strOf(cred, "gateway")) {
-		return false
+	if traeIsIntlCredential(cred) || traeIsEnterpriseGateway(strOf(cred, "gateway")) {
+		return "agent-v3 仅支持 CN 个人版凭据，国际版/企业版已不支持"
 	}
 	if strings.TrimSpace(strOf(cred, "userId")) == "" || strings.TrimSpace(a.traeDeviceID(cred)) == "" {
-		return false
+		return "Trae 凭据缺少 userId 或设备号"
 	}
 	msgs, _ := body["messages"].([]any)
-	return len(msgs) > 0 && !traeA3HasCurrentImage(msgs)
+	if len(msgs) == 0 {
+		return "messages 不能为空"
+	}
+	if traeA3HasCurrentImage(msgs) {
+		return "agent-v3 不支持当前轮带图（旧通道已移除）"
+	}
+	return ""
 }
 
 // traeRequestedEffortOf 客户端显式档位或意图兜底（旧/新通道共用）
@@ -298,10 +299,10 @@ func (a *App) traeA3BuildHeaders(src, cred map[string]any, pin, requestedAt stri
 	return mergeExtraHeaders(headers, strOf(src, "extra_headers"))
 }
 
-// traeA3BuildRequest 构造 create_agent_task 请求；不满足条件返回 (nil, nil)
+// traeA3BuildRequest 构造 create_agent_task 请求；不满足条件返回明确错误
 func (a *App) traeA3BuildRequest(src, cred, body map[string]any) (*UpstreamRequest, error) {
-	if !traeA3Eligible(a, src, cred, body) {
-		return nil, nil
+	if reason := a.traeA3IneligibleReason(cred, body); reason != "" {
+		return nil, errors.New(reason)
 	}
 	model := strings.TrimSpace(strOf(body, "model"))
 	if model == "" {
@@ -327,16 +328,4 @@ func (a *App) traeA3BuildRequest(src, cred, body map[string]any) (*UpstreamReque
 		Payload: []byte(encBody),
 		A3:      &TraeA3Meta{Allowed: allowed, Pin: pin, RequestedAt: requestedAt},
 	}, nil
-}
-
-// traeA3WantsFallback 新通道失败是否值得回退旧 llm_utils_chat：
-// 网络错误、400/404/429/5xx 回退；401/402/403 属凭据/额度问题，回退无意义。
-func traeA3WantsFallback(res *UpstreamResponse) bool {
-	if res == nil || res.Err != nil || res.HTTP == 0 {
-		return true
-	}
-	if res.HTTP == 401 || res.HTTP == 402 || res.HTTP == 403 {
-		return false
-	}
-	return res.HTTP < 200 || res.HTTP >= 300
 }

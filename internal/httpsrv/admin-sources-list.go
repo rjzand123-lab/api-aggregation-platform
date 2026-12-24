@@ -14,7 +14,6 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.App.DB.Query(
 		`SELECT s.id, s.user_id, s.name, s.base_url, s.protocol, s.tier, s.status,
 		        s.priority, s.models, s.vision_models, s.model_map, s.model_aliases, s.extra_headers, s.alipay_json,
-		        s.trae_legacy,
 		        s.use_proxy, s.rate_limit_codes, s.thinking_mode, s.context_budget_chars,
 		        s.quota_exhausted_codes, s.quota_reset_keywords, s.quota_reset_hour,
 		        s.quota_exhausted_until, s.session_affinity, s.key_exclusive,
@@ -69,7 +68,6 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 			"model_aliases":        strOf(row, "model_aliases"),
 			"extra_headers":        strOf(row, "extra_headers"),
 			"alipay_json":          strOf(row, "alipay_json"),
-			"trae_legacy":          appInt(row, "trae_legacy"),
 			"use_proxy":            appInt(row, "use_proxy"),
 			"rate_limit_codes":     strOf(row, "rate_limit_codes"),
 			"thinking_mode":        appInt(row, "thinking_mode"),
