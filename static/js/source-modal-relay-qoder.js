@@ -8,6 +8,11 @@
 
 window.RelayQoder = (() => {
   const T = s => App.esc(s === undefined || s === null ? '' : String(s));
+  // 各区域创建 PAT 的官方控制台页面（下拉切换区域时同步更新）
+  const PAT_URLS = {
+    china: 'https://qoder.com.cn/account/integrations',
+    global: 'https://qoder.com/account/integrations',
+  };
   let cfg = null; // { call, setCredential, ctx, currentCred }
   let oauthTimer = null;
 
@@ -23,7 +28,7 @@ window.RelayQoder = (() => {
         <label style="margin-top:8px;">个人访问令牌（PAT）</label>
         <textarea id="relay-qoder-pat" rows="3" autocomplete="off" spellcheck="false"
           placeholder="pt- 开头的个人访问令牌"></textarea>
-        <p class="hint">在 Qoder 控制台生成 PAT（pt- 开头）。也可以点「网页授权」，在浏览器里选账号授权。</p>
+        <p class="hint">在 Qoder 控制台生成 PAT（pt- 开头）：<a id="relay-qoder-pat-url" href="${PAT_URLS.china}" target="_blank" rel="noopener">${PAT_URLS.china}</a>。也可以点「网页授权」，在浏览器里选账号授权。</p>
         <div class="row">
           <div><button type="button" class="btn primary" id="relay-qoder-pat-btn" style="width:100%;">PAT 登录</button></div>
           <div><button type="button" class="btn ghost" id="relay-qoder-oauth-btn" style="width:100%;">网页授权</button></div>
@@ -47,6 +52,15 @@ window.RelayQoder = (() => {
   function region() {
     const el = document.getElementById('relay-qoder-region');
     return el ? String(el.value || 'china') : 'china';
+  }
+
+  /** 把「去哪里拿 PAT」的链接同步成当前区域（国内版 / 国际版） */
+  function syncPatUrl() {
+    const a = document.getElementById('relay-qoder-pat-url');
+    if (!a) return;
+    const u = PAT_URLS[region()] || PAT_URLS.china;
+    a.href = u;
+    a.textContent = u;
   }
 
   function patValue() {
@@ -139,6 +153,8 @@ window.RelayQoder = (() => {
     document.getElementById('relay-qoder-pat-btn')?.addEventListener('click', patLogin);
     document.getElementById('relay-qoder-oauth-btn')?.addEventListener('click', oauthBegin);
     document.getElementById('relay-qoder-models-btn')?.addEventListener('click', fetchModels);
+    document.getElementById('relay-qoder-region')?.addEventListener('change', syncPatUrl);
+    syncPatUrl();
   }
 
   return { topHtml, opsHtml, bind, meta: () => ({ probeRoute: 'qoder_probe' }) };
