@@ -80,6 +80,10 @@ func (a *App) probeRelayModels(src map[string]any) (res ProbeResult, handled boo
 		}
 		return ProbeResult{OK: true, Models: modelIDsFromMaps(r.Models), Items: itemsFromMaps(r.Models), URL: r.URL}, true
 
+	case "qoder":
+		r := a.QoderProbeModels(src, key, keyID)
+		return withItems(fromIFlowResult(r), r), true
+
 	case "gemini-cli":
 		r := a.GeminiProbeModels(src, key, keyID)
 		return withItems(fromIFlowResult(r), r), true

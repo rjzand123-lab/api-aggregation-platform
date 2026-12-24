@@ -64,7 +64,7 @@ func RelayAccountLabel(protocol, credentialJSON string) string {
 		}
 		return join(uid, str("domain"))
 
-	case "qwen-code":
+	case "qoder", "qwen-code":
 		uid := str("uid")
 		if uid == "" {
 			return "—"

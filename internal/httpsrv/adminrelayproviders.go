@@ -21,6 +21,14 @@ var kiroDeviceCodeRe = regexp.MustCompile(`^[A-Za-z0-9._~+/=-]{8,1000}$`)
 
 func (s *Server) adminRelayProviders(w http.ResponseWriter, r *http.Request, route string, sess *session) {
 	switch route {
+	case "qoder_pat_login":
+		s.adminRelayProvidersQoderPatLogin(w, r)
+	case "qoder_probe":
+		s.adminRelayProvidersQoderProbe(w, r)
+	case "qoder_credits":
+		s.adminRelayProvidersQoderCredits(w, r)
+	case "qoder_checkin":
+		s.adminRelayProvidersQoderCheckin(w, r)
 	case "qwencode_device_start":
 		s.adminRelayProvidersQwencodeDeviceStart(w, r)
 	case "qwencode_device_poll":

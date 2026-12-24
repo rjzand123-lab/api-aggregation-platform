@@ -1,25 +1,6 @@
 // 非流式响应的归一（把「恒 SSE / 私有信封」上游的响应体压成标准 completion）。
-//
-// 为什么放在 app 包（2026-11-26 从 internal/httpsrv/chat_write.go 下沉）：
-// 线上输出路径（chatWriteOnce）与「单行可用性测试」（source_test_pipeline.go）
-// 必须用**同一份**归一逻辑。此前测试自己解析 JSON，遇到 Trae 这类
-// 「即使 stream=false 也回 SSE」的上游一律判「响应不是 JSON」，
-// 表现为「线上能用、测试说不可用」——归一逻辑复制一份就必然再次分叉。
-//
-// 2026-11-26 二次修复：此前只按**协议名**分派，于是 openai 协议的源
-// 若上游返回 SSE（实测日日新/Agnes 这类网关在 stream=false 时仍回 SSE），
-// 会被原样透传给客户端，手机端 App 拿到 `: heartbeat\ndata: {...}`
-// 后 JSON.parse 失败：
-//
-//	Unexpected JSON token at offset 0: ... unexpected colon ':' at path: $
-//	JSON input: : heartbeat
-//
-// 现在改为**先看内容、再按协议兜底**：只要响应体像 SSE，就一律聚合。
-// 这样无论哪个协议、哪个上游、有没有心跳注释，非流式客户端都只会拿到
-// 一个合法的 chat.completion JSON。
-//
-// 关联：internal/httpsrv/chat_write.go（线上输出路径调用方）、
-// internal/app/source_test_pipeline.go（测试路径调用方）。
+// 线上输出路径与「单行可用性测试」共用这一份逻辑；先按协议做专用转换，
+// 再看内容是否像 SSE（含心跳注释），都不匹配则原样返回。
 package app
 
 import (
@@ -27,19 +8,17 @@ import (
 	"strings"
 )
 
-// NormalizeNonStream 把非流式响应体归一成标准 completion
-//
-// 顺序很重要：
-//  1. 先按协议做**专用**转换（Trae 的私有帧只有各自的聚合器认）
-//  2. 再按内容做**通用**检测（任何像 SSE 的响应都聚合，含心跳注释）
-//  3. 都不匹配则原样返回（已是合法 JSON 的普通响应）
-//
+// NormalizeNonStream 把非流式响应体归一成标准 completion。
+// 顺序：协议专用转换 → 通用 SSE 检测聚合 → 原样返回。
 // protocol 取源记录里的 protocol 字段（大小写不敏感）。
 func (a *App) NormalizeNonStream(body []byte, protocol, model string) []byte {
 	switch lowerTrim(protocol) {
 	case "trae":
 		// Trae 私有事件流：event:progress_notice / event:metadata ...
 		return TraeCompletionFromSSE(string(body), model)
+	case "qoder":
+		// Qoder 即使 stream=false 也回 SSE 信封
+		return []byte(QoderCompletionFromSSE(string(body)))
 	case "gemini-cli":
 		// Code Assist 非流式回单个 JSON（包在 response 信封里）
 		return []byte(GeminiCompletionFromJSON(string(body), model))
@@ -76,14 +55,8 @@ func (a *App) NormalizeNonStream(body []byte, protocol, model string) []byte {
 	return body
 }
 
-// LooksLikeSSE 判断响应体是否是 SSE 文本
-//
-// 只要出现 `data:` 前缀行或 `:` 开头的注释行（如 `: heartbeat`）就认为
-// 是 SSE。**不能只看开头**：实测上游会先发心跳注释再发数据，
-// 而心跳注释恰恰是手机端解析失败的元凶。
-//
-// 排除明显是 JSON 的情况（首字符 `{`/`[`）：合法 JSON 里也可能出现
-// 字符串 "data:"，但那种情况首字符一定不是 `:` 或 `d`。
+// LooksLikeSSE 判断响应体是否是 SSE 文本：出现 data: 行或 : 注释行即认为
+// 是 SSE；首字符为 { 或 [ 的 JSON 直接排除。
 func LooksLikeSSE(body []byte) bool {
 	trimmed := strings.TrimSpace(string(body))
 	if trimmed == "" {

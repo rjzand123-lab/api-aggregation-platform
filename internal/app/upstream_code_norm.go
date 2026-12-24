@@ -17,6 +17,19 @@ var upstreamExactCodes = map[string]string{
 	"710020202": CodeUpstreamParam,
 	// 10605 上游排队（RESOURCE_LIMIT，见 upstream_queue.go）
 	"10605": CodeUpstreamQueue,
+	// Qoder 业务码（对齐 dsh-provider-qoder 的 modelBusinessErrors）
+	"105":  CodeUpstreamAuth,      // 订阅者认证过期
+	"110":  CodeUpstreamQuota,     // 每日用量上限
+	"112":  CodeUpstreamQuota,     // 个人 Credits 用尽
+	"114":  CodeUpstreamQuota,     // 免费试用账号上限
+	"115":  CodeUpstreamQuota,     // 免费订阅额度上限
+	"116":  CodeUpstreamQuota,     // Teams 管理员 Credits 用尽
+	"117":  CodeUpstreamQuota,     // Teams 成员 Credits 用尽
+	"119":  CodeUpstreamQuota,     // Vela 模型免费额度上限
+	"122":  CodeUpstreamQuota,     // 计费组 Credits 上限
+	"416":  CodeUpstreamParam,     // 无法满足请求范围
+	"430":  CodeUpstreamParam,     // 不支持该请求（客户端兼容）
+	"100401": CodeUpstreamAuth,    // 自定义模型认证失败
 }
 
 // upstreamCodeRules 子串归一的规则表（顺序即优先级）；具体短语必须排在宽泛词之前。

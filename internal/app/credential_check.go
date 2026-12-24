@@ -51,6 +51,12 @@ func CredentialError(protocol, plain string) string {
 			return "iFlow 凭据不可用：请填写有效 API Key"
 		}
 
+	case "qoder":
+		cred := QoderParseCredential(plain)
+		if cred == nil || strings.TrimSpace(cred.UID) == "" {
+			return "Qoder 凭据不完整：需要 token / uid（请重新做 PAT 登录）"
+		}
+
 	case "doubao":
 		return DoubaoCredentialError(plain)
 	case "alipay":

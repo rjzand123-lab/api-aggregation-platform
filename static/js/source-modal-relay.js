@@ -51,6 +51,9 @@ const SourceRelayPanel = (() => {
     } else if (id === 'trae' && typeof RelayTrae !== 'undefined') {
       // Trae 需要 apiBase 供 FormData 上传（Api.call 会 JSON.stringify，不适用）
       RelayTrae.bind({ call, currentCred, ctx, setCredential, apiBase: ctx.apiBase });
+    } else if (id === 'qoder' && typeof window !== 'undefined' && window.RelayQoder) {
+      // Qoder：PAT / 网页授权登录 + 模型目录
+      RelayQoder.bind({ call, currentCred, ctx, setCredential });
     }
   }
 

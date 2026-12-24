@@ -199,3 +199,10 @@ tools/riskcorpus/segment.py
 user/sources.html
 wiki/.kb-sync-ignore
 yqapi/sources.html
+internal/app/qoder_build.go
+internal/app/qoder_codec.go
+internal/app/qoder_credential.go
+internal/app/qoder_endpoint.go
+internal/app/qoder_models.go
+internal/app/qoder_queue_retry.go
+internal/httpsrv/admin-relay-qoder.go

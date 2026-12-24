@@ -372,3 +372,5 @@ Deepseek-AI破甲12.8更新.zip
 # 静默行为——补档位错了只会让思考变长、剥离漏了只让积分变贵，日志里不报错，
 # 只能靠用例钉住。
 !internal/app/prepare_thinking_test.go
+/wiki/project.db-shm
+/wiki/project.db-wal

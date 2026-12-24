@@ -60,7 +60,7 @@ type RelayAccountInfo struct {
 // 单一来源：cron 的选源 SQL、签到/积分刷新、HTTP 层的账号校验与前端按钮显隐
 // 都以它为准。加一个协议只改这里，避免「某处支持某处不支持」的漂移
 // （此前 relaycron 的 SQL 写死 trae/workbuddy，其它协议即使实现了也永远轮不到）。
-var relayAccountProtocols = []string{"trae", "workbuddy", "doubao"}
+var relayAccountProtocols = []string{"trae", "workbuddy", "qoder", "doubao"}
 
 // relayAccountProtocolSQL 供 SQL IN (...) 使用的协议清单字面量
 //
@@ -132,6 +132,10 @@ func RelayAccountKey(protocol, plain string) string {
 		}
 	case "workbuddy":
 		if cred := WorkBuddyParseCredential(plain); cred != nil {
+			uid = strings.TrimSpace(cred.UID)
+		}
+	case "qoder":
+		if cred := QoderParseCredential(plain); cred != nil {
 			uid = strings.TrimSpace(cred.UID)
 		}
 	case "doubao":
@@ -253,6 +257,8 @@ func (a *App) RelayAccountCredits(protocol, plain string, keyID int) RelayCredit
 			res.Total = &totalCap
 		}
 		return res
+	case "qoder":
+		return a.QoderFetchCredits(plain, keyID)
 	case "doubao":
 		// 豆包有两套账：额度（/alice/commerce，网页上看到的数字）与积分（/commerce/benefit_supply）。
 		// 额度才是用户关心的余额，作为主显示；积分常为 0，只作为补充。
@@ -306,6 +312,8 @@ func (a *App) RelayAccountCheckin(protocol, plain string, keyID int) RelayChecki
 			return RelayCheckinResult{State: "failed", Message: r.Message}
 		}
 		return RelayCheckinResult{State: r.Status, Message: r.Message}
+	case "qoder":
+		return a.QoderClaimCampaign(plain, keyID)
 	case "doubao":
 		// 豆包每日签到领 200 额度（scene=pc_incentive_task_mvp_v3）
 		cred := DoubaoParseCredential(plain)

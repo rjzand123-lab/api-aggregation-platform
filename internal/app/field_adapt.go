@@ -9,7 +9,7 @@ import (
 // 网关不该按 OpenAI 语义改写；见 prepare.go 里 workbuddy/trae 的历史处理）
 func relayProtoPassthrough(proto string) bool {
 	switch strings.ToLower(strings.TrimSpace(proto)) {
-	case "workbuddy", "trae", "gemini-cli", "kiro", "iflow", "doubao":
+	case "workbuddy", "trae", "qoder", "gemini-cli", "kiro", "iflow", "doubao":
 		return true
 	}
 	return false

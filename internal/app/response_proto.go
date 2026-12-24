@@ -14,6 +14,8 @@ import (
 func pipeSpecialProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	proto, modelHint string, isResponses, isAnthropic bool, out StreamOutcome) (StreamOutcome, bool) {
 	switch proto {
+	case "qoder":
+		return pipeQoderStream(w, flusher, body, out), true
 	case "gemini-cli":
 		return pipeGeminiStream(w, flusher, body, modelHint, out), true
 	case "doubao":
@@ -22,24 +24,9 @@ func pipeSpecialProto(w http.ResponseWriter, flusher http.Flusher, body io.ReadC
 	return out, false
 }
 
-// ResponseSideUnsupported 报告「本版本没有该协议的响应侧转换」的渠道
-//
-// 2026-12-07 修复（审查 06 🔴4）：请求侧 BuildRequest 有 case "kiro"
-// （构造 AWS Event Stream 私有 JSON），但本文件与 NormalizeNonStream 都
-// **没有 kiro 分支**，于是：
-//   - 流式：二进制帧不是 data: 行，被 pipeStream 逐行丢弃 → 客户端拿到
-//     200 + 空流 + 正常 [DONE]，与 streamfail.go 描述的伪成功同型；
-//   - 非流式：WriteChatResponse 的 default 分支把二进制原样吐回去。
-//
-// 也就是说「源能建、能选、能发请求、却永远拿不到结果」。本版本不再假装
-// 支持：选源阶段直接跳过这类源（SourceCandidates），入口再兜一层 501，
+// ResponseSideUnsupported 报告「本版本没有该协议的响应侧转换」的渠道。
+// 请求侧能建但响应侧无分支的协议（如 kiro）选源阶段直接跳过、入口兜 501，
 // 宁可明确报错也不给伪成功。
-//
-// 真要支持时的做法：在 pipeSpecialProto 与 NormalizeNonStream 补 kiro 分支，
-// 曾经有一套 KiroStreamConverter / KiroCompletionFromEvents 可用，但它从未接线、
-// 且带已知越界（KiroToolSlotIndex 按值传 slice），2026-12-07 随「响应侧明确不支持」
-// 一并删除——留着只会让人以为「接上就能用」。
-// （internal/app/kiro_stream*.go，当前无调用方，文件头已标「待删」）。
 func ResponseSideUnsupported(protocol string) bool {
 	switch lowerTrim(protocol) {
 	case "kiro":

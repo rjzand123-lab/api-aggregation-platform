@@ -229,6 +229,14 @@ func (a *App) BuildRequest(src map[string]any, upstreamKey string, body map[stri
 		}
 		return QwenBuildRequest(src, cred, body, stream)
 
+	case "qoder":
+		// Qoder：COSY 签名 + Encode=1 请求体编码（payload 是编码后的裸字节）。
+		cred := a.QoderResolveCredential(upstreamKey, intOf(src, "_key_id"))
+		if cred == nil || cred.UID == "" {
+			return nil, fmt.Errorf("Qoder 渠道凭据不可用：缺少 token/uid，请重新做 PAT 登录")
+		}
+		return a.QoderBuildRequest(src, cred, body)
+
 	case "iflow":
 		// iFlow：标准 OpenAI 兼容，请求体原样透传，只补 Bearer 与 iFlow-Cli 身份头。
 		cred := IFlowParseCredential(upstreamKey)
