@@ -24,6 +24,7 @@ type traeA3ToolSlot struct {
 type traeA3TranslateState struct {
 	allowed      map[string]bool
 	sawText      bool
+	sawReasoning bool
 	sawTerminal  bool
 	taskComplete *bool
 	finishReason string
@@ -68,6 +69,7 @@ func (s *traeA3TranslateState) emitOutput(text, reasoning string) {
 	}
 	if reasoning != "" {
 		delta["reasoning_content"] = reasoning
+		s.sawReasoning = true
 	}
 	if len(delta) == 0 {
 		return
@@ -114,10 +116,22 @@ func (s *traeA3TranslateState) finalize() {
 		s.out.WriteString("event: done\ndata: " + mustJSONLine(map[string]any{"finish_reason": fr}) + "\n\n")
 		return
 	}
+	// 只回了思考链、没有正文与工具调用：上游本轮没有交付可用的回答。
+	// 1214 等模型思考预算耗尽或上游截断时会这样收尾（task_completion=false）。
+	if s.sawReasoning {
+		msg := "agent-v3 returned only reasoning content (no text or tool call)"
+		if s.taskComplete != nil && !*s.taskComplete {
+			msg = "agent-v3 ended with task_completion=false and only reasoning content (no text or tool call); upstream may have truncated the turn or exhausted the thinking budget"
+		}
+		s.flushUsage()
+		s.emitError(map[string]any{"message": msg})
+		return
+	}
 	msg := "agent-v3 returned no content"
 	if s.taskComplete != nil && !*s.taskComplete {
 		msg = "agent-v3 ended with task_completion=false and no content"
 	}
+	s.flushUsage()
 	s.emitError(map[string]any{"message": msg})
 }
 
@@ -196,6 +210,7 @@ func (s *traeA3TranslateState) handleEvent(name, dataText string) {
 			}
 		}
 	case "error":
+		s.flushUsage()
 		if record != nil {
 			s.emitError(record)
 		} else {
@@ -207,7 +222,7 @@ func (s *traeA3TranslateState) handleEvent(name, dataText string) {
 // handleToolCall 累计一个 tool_call 事件分片
 func (s *traeA3TranslateState) handleToolCall(record map[string]any) {
 	id := strings.TrimSpace(traeA3AsString(traeA3First(record, "toolcall_id", "tool_call_id", "toolCallId")))
-	toolName := strings.TrimSpace(traeA3AsString(traeA3First(record, "tool_name", "name")))
+	toolName := strings.TrimSpace(traeA3AsString(traeA3First(record, "tool_name", "toolcall_name", "name")))
 	if id == "" && toolName == "" {
 		return
 	}

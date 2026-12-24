@@ -261,6 +261,40 @@ func TestTraeA3TranslateToolCallRunMCP(t *testing.T) {
 	}
 }
 
+// 仅思考链、无正文、task_completion=false：报“仅思考”错误并保留用量，
+// 不再把错误文案拼进已输出的思考内容里。
+func TestTraeA3ReasoningOnlyTermination(t *testing.T) {
+	raw := "event: thought\ndata: {\"thought\":\"\",\"reasoning_content\":\"先想想\"}\n\n" +
+		"event: token_usage\ndata: {\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}\n\n" +
+		"event: turn_completion\ndata: {\"finish_reason\":\"stop\",\"task_completion\":false}\n\n"
+	legacy := traeA3TranslateAll(raw, nil)
+	if !strings.Contains(legacy, "only reasoning content") || strings.Contains(legacy, "no content") {
+		t.Fatalf("reasoning-only error: %s", legacy)
+	}
+	if !strings.Contains(legacy, "token_usage") {
+		t.Fatalf("usage should be flushed on reasoning-only termination: %s", legacy)
+	}
+	conv := NewTraeStreamConverter("deepseek-v4.1-flash-1214")
+	for _, line := range strings.Split(legacy, "\n") {
+		conv.Feed(line)
+	}
+	if msg := conv.SSEError(); !strings.Contains(msg, "only reasoning") {
+		t.Fatalf("sseErr = %q", msg)
+	}
+	if out := conv.Finish(); strings.Contains(out, "[上游提示]") {
+		t.Fatalf("reasoning-only must not append hint into content: %s", out)
+	}
+	// 有正文时出错仍保留可见提示
+	conv2 := NewTraeStreamConverter("m")
+	for _, line := range strings.Split("event: output\ndata: {\"response\":\"部分正文\"}\n\n"+
+		"event: error\ndata: {\"message\":\"boom\"}\n\n", "\n") {
+		conv2.Feed(line)
+	}
+	if out := conv2.Finish(); !strings.Contains(out, "[上游提示]") {
+		t.Fatalf("partial answer should keep hint: %s", out)
+	}
+}
+
 func TestTraeA3TranslateError4011(t *testing.T) {
 	raw := "event: error\ndata: {\"code\":4011,\"message\":\"We're sorry, your requests have exceeded the rate limit\"}\n\n"
 	legacy := traeA3TranslateAll(raw, nil)

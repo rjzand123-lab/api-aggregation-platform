@@ -17,6 +17,7 @@ type TraeStreamConverter struct {
 	usage      *Usage
 	sawTool    bool
 	sawContent bool
+	sawReply   bool
 	lastErr    string
 	finished   bool
 	finalized  bool
@@ -147,6 +148,7 @@ func (c *TraeStreamConverter) handleOutput(data map[string]any) string {
 		if cleaned := traeCleanContent(resp); cleaned != "" {
 			delta["content"] = cleaned
 			c.sawContent = true
+			c.sawReply = true
 		}
 	}
 	// tool_calls：字段名是 function_call，且分片下发
@@ -226,8 +228,10 @@ func (c *TraeStreamConverter) Finish() string {
 	if c.sawTool && fr == "stop" {
 		fr = "tool_calls"
 	}
-	// 上游报错但已输出内容：把错误作为可见正文补一段
-	if c.lastErr != "" && c.sawContent {
+	// 上游报错但已输出正文/工具调用：把错误作为可见正文补一段。
+	// 仅有思考链时不算交付了回答，补提示会污染已输出内容且误导客户端当作正常完成；
+	// 这类错误仍通过 SSEError 上报（见 streamfail）。
+	if c.lastErr != "" && (c.sawReply || c.sawTool) {
 		delta := map[string]any{"content": "\n\n[上游提示] " + c.lastErr}
 		out.WriteString("data: " + mustJSONLine(c.chatChunk(delta, nil)) + "\n\n")
 	}
