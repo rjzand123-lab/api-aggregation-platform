@@ -42,7 +42,7 @@ const SourceAccountInfoFetch = (() => {
       if (!creditCtx || !creditCtx.route) {
         // 说清「为什么没有」而不是只说不支持：上游没开放余额接口是渠道限制，
         // 不是本站配置问题，管理员据此才不会反复去改配置。
-        App.flash('该渠道的上游没有提供积分查询接口（当前仅 Trae / WorkBuddy 支持）', true);
+        App.flash('该渠道暂不支持积分查询（当前支持 Trae / WorkBuddy / Qoder / 豆包）', true);
         return;
       }
       const row = btn.closest('.skey-row');

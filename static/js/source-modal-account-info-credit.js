@@ -63,7 +63,7 @@ const SourceAccountInfoCredit = (() => {
   /** 按协议推导积分路由（与 bulk 的 SUPPORTED 同口径）：统一走
    *  relay_credits_refresh，不支持的协议返回空串。 */
   function defaultCreditRoute(proto) {
-    const SUPPORTED = ['trae', 'workbuddy', 'doubao'];
+    const SUPPORTED = ['trae', 'workbuddy', 'qoder', 'doubao'];
     return SUPPORTED.indexOf(String(proto || '').trim()) !== -1 ? 'relay_credits_refresh' : '';
   }
 
