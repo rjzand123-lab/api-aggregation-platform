@@ -52,6 +52,10 @@ func (s *Server) adminSettingsExt(w http.ResponseWriter, r *http.Request, route 
 		s.adminSettingsExtPayloadSettings(w, r)
 	case "payload_set":
 		s.adminSettingsExtPayloadSet(w, r)
+	case "user_source_settings":
+		s.adminSettingsUserSourceSettings(w, r)
+	case "user_source_set":
+		s.adminSettingsUserSourceSet(w, r)
 	case "cdn_settings":
 		s.adminSettingsExtCdnSettings(w, r)
 	case "cdn_set":

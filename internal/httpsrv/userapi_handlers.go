@@ -75,9 +75,8 @@ var userHandlers = map[string]userRoute{
 	"sources":      {h: (*Server).userSourcesList, ro: true},
 	"model_prices": {h: userModelPricesHandler, ro: true},
 
-	// 请求日志与载荷：只能看自己密钥产生的记录（userlogs.go / userlogpayload.go）
-	"logs":        {h: userLogsHandler, ro: true},
-	"log_payload": {h: userLogPayloadHandler, ro: true},
+	// 请求日志：只能看自己密钥产生的记录（userlogs.go）；载荷仅管理端可见
+	"logs": {h: userLogsHandler, ro: true},
 
 	"source_save":   {h: (*Server).userSourceManage},
 	"source_toggle": {h: (*Server).userSourceManage},

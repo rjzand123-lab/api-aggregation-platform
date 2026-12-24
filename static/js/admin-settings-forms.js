@@ -48,6 +48,7 @@ window.AdminSettingsForms = (() => {
    *
    * @param {HTMLElement} host   监听 settings-save 的节点（卡片根节点）
    * @param {Function}    saver  保存函数，返回 Promise
+
    */
   // 「保存本组全部」的接线实现只有一份：AdminSettingsLayout.wireSave
   // （事件约定、冒泡处理、Promise 收集都在那里，见 admin-settings-layout.js）。
@@ -192,6 +193,28 @@ window.AdminSettingsForms = (() => {
         AdminCommon.apiErr(err);
       }
     });
+
+    // ---------- 用户自建渠道设置（手动保存，参与「保存本组全部」） ----------
+    const usForm = document.getElementById('user-source-form');
+    if (usForm) {
+      const saveUserSource = async () => {
+        const use = usForm.querySelector('#user-source-use').checked ? 1 : 0;
+        const pct = +((usForm.elements.payout_percent || {}).value || 0);
+        await Api.call('/api/admin?route=user_source_set', {
+          method: 'POST',
+          body: { use_user_sources: use, payout_percent: pct },
+          csrf: true,
+        });
+        const lbl = usForm.querySelector('.sw-label');
+        if (lbl) lbl.textContent = '使用用户添加的账号：' + (use ? '已开启' : '已关闭');
+        App.flash('已保存');
+      };
+      usForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        try { await saveUserSource(); } catch (err) { AdminCommon.apiErr(err); }
+      });
+      wireSave(usForm.closest('.card'), saveUserSource);
+    }
   }
 
   return { namingRadios, namingPreview, bind };

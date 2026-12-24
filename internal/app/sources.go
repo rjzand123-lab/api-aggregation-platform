@@ -49,13 +49,15 @@ func (a *App) SourceByID(sourceID int) map[string]any {
 	return nil
 }
 
-// SourcesForUser 当前用户可见源：自有源优先，再全局源
+// SourcesForUser 当前用户可见源：自有源优先，再全局源；
+// 管理员打开「使用用户添加的账号」后，其他用户的自有源也进入调度池。
 func (a *App) SourcesForUser(userID *int) []map[string]any {
 	all := a.SourcesEnabled()
+	useUser := a.UseUserSourcesEnabled()
 	if userID == nil {
 		out := make([]map[string]any, 0, len(all))
 		for _, s := range all {
-			if IntPtrOf(s, "user_id") == nil {
+			if IntPtrOf(s, "user_id") == nil || useUser {
 				out = append(out, s)
 			}
 		}
@@ -63,15 +65,23 @@ func (a *App) SourcesForUser(userID *int) []map[string]any {
 	}
 	own := make([]map[string]any, 0, 4)
 	global := make([]map[string]any, 0, len(all))
+	others := make([]map[string]any, 0, 4)
 	for _, s := range all {
 		suid := IntPtrOf(s, "user_id")
-		if suid != nil && *suid == *userID {
+		switch {
+		case suid != nil && *suid == *userID:
 			own = append(own, s)
-		} else if suid == nil {
+		case suid == nil:
 			global = append(global, s)
+		case useUser:
+			others = append(others, s)
 		}
 	}
-	return append(own, global...)
+	out := append(own, global...)
+	if useUser {
+		out = append(out, others...)
+	}
+	return out
 }
 
 // OwnSources 某用户**自有**源（api_sources.user_id = 该用户）
@@ -170,7 +180,7 @@ func (a *App) SourceAllowedForRelay(keyType *int, src map[string]any, tierMask *
 			return KeyMaskAllowsTier(*tierMask, TierRelay)
 		}
 		// 无掩码的旧密钥（只有 key_type）：按 key_type 语义回退。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		return relayAllowed
 	}
 	if tierMask != nil {

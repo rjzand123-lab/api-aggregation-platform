@@ -165,6 +165,34 @@ const AdminSettingsBasics = (() => {
     </div>`;
   }
 
+  // ---------- 用户自建渠道（接入与模型） ----------
+  /** 用户自建渠道：是否进入平台调度 + 账号主收益比例 */
+  function userSourceCard(us) {
+    us = us || {};
+    const use = +us.use_user_sources === 1;
+    const pct = (us.payout_percent === null || us.payout_percent === undefined) ? 0 : +us.payout_percent;
+    return `
+    <div class="card">
+      <b>用户自建渠道</b>
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.7;">
+        用户可自建反代渠道。默认关闭时，用户添加的账号只供本人使用，不进入平台调度池；
+        打开后平台调度可使用用户添加的账号。用户使用自己的渠道时，按模型价格 × 1% 从余额扣平台服务费。<br>
+        平台请求用到他人渠道时，按下方比例给账号主结算收益；<b>0 = 不给</b>（默认）。
+      </p>
+      <form id="user-source-form" style="display:grid;gap:12px;">
+        <label class="sw" style="display:flex;align-items:center;gap:8px;margin:0;">
+          <input type="checkbox" id="user-source-use" ${use ? 'checked' : ''}>
+          <span class="sw-label">使用用户添加的账号：${use ? '已开启' : '已关闭'}</span>
+        </label>
+        <div class="ff" style="max-width:320px;">
+          <input type="number" name="payout_percent" min="0" max="100" step="1" value="${pct}" placeholder=" ">
+          <label>账号主收益比例（%，0 = 不给）</label>
+        </div>
+        <button class="btn primary" type="submit">保存用户渠道设置</button>
+      </form>
+    </div>`;
+  }
+
   // ---------- 模型命名模式（接入与模型） ----------
   /** 模型命名模式：决定 /v1/models 模型 ID 前缀样式 */
   function namingCard(radiosHtml, previewHtml) {
@@ -187,5 +215,5 @@ const AdminSettingsBasics = (() => {
   // uiCard 已拆到 admin-settings-ui.js（AdminSettingsUI.card）：那张卡从一组单选
   // 变成四组小节后，与本文件的会话/营销/调试开关不是同一件事，留在这里只是让
   // 下次改字号的人先翻过三张卡片。
-  return { sessionCard, marketingCard, debugCard, payloadCard, namingCard, fmtBytes };
+  return { sessionCard, marketingCard, debugCard, payloadCard, userSourceCard, namingCard, fmtBytes };
 })();

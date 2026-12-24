@@ -228,10 +228,16 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 	// 详细决策记录已移入知识库与提交说明。
 	factor *= a.paygTierFactorFor(sourceID)
 
-	// 贡献者调用自己的上游账号（2026-11-27）：不扣额度包 token，
-	// 详细决策记录已移入知识库与提交说明。
+	// 用户使用自己的账号（贡献密钥 / 自建渠道）：只收平台服务费（模型原价 × 1%），
+	// 固定从余额扣，不消耗额度包。
 	ownKey := a.IsOwnContributedKey(userID, sourceKeyID)
-	if ownKey {
+	ownerID := 0
+	if src := a.SourceByID(sourceID); src != nil {
+		ownerID = SourceOwnerID(src)
+	}
+	ownSource := ownerID > 0 && ownerID == userID
+	ownAccount := ownKey || ownSource
+	if ownAccount {
 		factor = PlatformFeeFactor
 	}
 	charged := roundTo(cost*factor, 6)
@@ -258,6 +264,26 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 		return 0
 	}
 
+	// 自有账号：只收平台服务费，固定从余额扣（不走额度包通道）
+	if ownAccount {
+		a.billingApply(userID, -charged, "consume", "模型 "+model+" 平台服务费", "system", billingMeta{
+			KeyID:        c.KeyID,
+			Model:        model,
+			SourceID:     sourceID,
+			Tokens:       tokens,
+			RequestLogID: requestLogID,
+		}, stream)
+		if c.KeyID > 0 {
+			a.DB.Exec("UPDATE client_keys SET quota_used = quota_used + ? WHERE id = ?", charged, c.KeyID)
+			if kv := strOf(c.Key, "key_value"); kv != "" {
+				a.l1.del("auth:" + kv)
+				a.Redis.Del("auth:" + kv)
+			}
+		}
+		a.payoutUserSourceOwner(ownerID, userID, sourceID, model, cost, requestLogID)
+		return charged
+	}
+
 	// ===== 2026-12-04 双通道分流 =====
 	// 详细决策记录已移入知识库与提交说明。
 	// 用最终实际源的档位选择口袋：与 gate 的密钥档位口径一致，源查不到或
@@ -282,6 +308,7 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 				a.Redis.Del("auth:" + kv)
 			}
 		}
+		a.payoutUserSourceOwner(ownerID, userID, sourceID, model, cost, requestLogID)
 		return charged
 	}
 
@@ -306,6 +333,7 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 			a.Redis.Del("auth:" + kv)
 		}
 	}
+	a.payoutUserSourceOwner(ownerID, userID, sourceID, model, cost, requestLogID)
 
 	// **2026-12-04 移除**：这里原有一段「usedExtra 时 GrantConsume」。
 	// 详细决策记录已移入知识库与提交说明。

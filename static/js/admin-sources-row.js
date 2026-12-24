@@ -63,6 +63,11 @@ window.AdminSourcesRow = (() => {
     const proto = isRelay
       ? '<span class="badge sm mid">' + T(s.relay_name || s.protocol) + '</span>'
       : (s.protocol === 'anthropic' ? ' <span class="badge sm mid">Anthropic</span>' : '');
+    // 归属：用户自建的渠道要能一眼看出属于谁（管理员可查看/管理）
+    const ownerBadge = (+s.user_id > 0)
+      ? ' <span class="badge sm off" title="用户自建渠道">用户：'
+        + T(s.owner_name || ('#' + s.user_id)) + '</span>'
+      : '';
 
     // 账号 / 积分：反代源走 RelayAccRender（与旧反代页逐字一致），普通源显示「—」。
     // 两列宽度一致：普通源与反代源混排时，一列有内容一列是「—」，
@@ -111,7 +116,7 @@ window.AdminSourcesRow = (() => {
       <tr>
         <td class="col-priority">${+s.priority}</td>
         <td class="col-name src-fold" tabindex="0" aria-expanded="false" title="点击展开/收起完整名称">
-          <span class="src-clamp"><b>${T(s.name)}</b>${proto}</span></td>
+          <span class="src-clamp"><b>${T(s.name)}</b>${proto}${ownerBadge}</span></td>
         <td class="col-tier">${tierBadge(+s.tier)}</td>
         ${accCell}
         ${creditCell}

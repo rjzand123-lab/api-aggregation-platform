@@ -78,10 +78,6 @@ func userLogsHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string
 	s.userLogs(w, r, sess)
 }
 
-func userLogPayloadHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, sess *session, _ map[string]any) {
-	s.userLogPayload(w, r, sess)
-}
-
 // userTicketsHandler 用户端工单与 API 暂停通知（独立文件 usertickets.go）
 func userTicketsHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, _ *session, user map[string]any) {
 	s.userTickets(w, r, route, user)

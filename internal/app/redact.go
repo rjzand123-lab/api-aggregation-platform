@@ -3,12 +3,14 @@
 // 背景（2026-12-07 全仓审查）：豆包协议把会话凭据 msToken 拼进请求 URL 的
 // query（doubao.go doubaoBuildURL）。http.Client.Do 失败时返回的 *url.Error
 // 文本形如 `Post "<完整URL>": <原因>`，net/http 只擦 URL 里的 userinfo 密码，
+
 // **query 原样保留**。这条字符串会经 request_logs.error_message 一路落到用户
 // 日志页，终端用户一次上游超时就能读到自己所用上游账号的会话凭据。
 //
 // 这里在**错误产生处**（ForwardOnceCtx 的失败出口）统一收口：只保留
 // scheme+host+path，query/fragment 一律替换为 ***；非 URL 文本原样返回，
-// 不误伤普通错误文案。展示侧（httpsrv.userLogSafeError）另有第二层兜底。
+
+// 不误伤普通错误文案。（用户端日志已不再下发错误原文，管理员端仍可见脱敏结果。）
 package app
 
 import (

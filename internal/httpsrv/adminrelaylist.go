@@ -23,8 +23,10 @@ func (s *Server) adminRelayList(w http.ResponseWriter, r *http.Request, route st
 		args[i] = p
 	}
 	rows, err := s.App.DB.Query(
-		`SELECT id, name, protocol, status, tier, base_url, models, priority, user_id
-		 FROM api_sources WHERE protocol IN (`+strings.Join(ph, ",")+`) ORDER BY priority ASC, id ASC`, args...)
+		`SELECT s.id, s.name, s.protocol, s.status, s.tier, s.base_url, s.models, s.priority,
+		        s.user_id, u.username AS owner_name
+		 FROM api_sources s LEFT JOIN users u ON u.id = s.user_id
+		 WHERE s.protocol IN (`+strings.Join(ph, ",")+`) ORDER BY s.priority ASC, s.id ASC`, args...)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
 		return
@@ -48,7 +50,7 @@ func (s *Server) adminRelayList(w http.ResponseWriter, r *http.Request, route st
 	}
 	if route == "relay_status" {
 		// relay_status 的 items 是「协议自检行」，不是源列表！
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		apiOK(w, map[string]any{
 			"items":   s.relayProtocolItems(list),
 			"network": s.relayNetworkState(),
@@ -108,7 +110,7 @@ func (s *Server) namingExamples() []map[string]any {
 		return []map[string]any{}
 	}
 	// 四种模式各自的档位前缀（顺序：free/mid/high/paid 等）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	prefixByMode := map[string][4]string{
 		"english":  {"free", "mid", "high", "paid"},
 		"english2": {"free", "standard", "premium", "paid"},

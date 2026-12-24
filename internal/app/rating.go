@@ -1,17 +1,7 @@
 // 贡献者体系：评级映射、密钥归属判定、平台服务费（2026-11-27）。
-//
-// 需求要点（逐条对应实现）：
-//
-//	① 只接受**免费/限量渠道**，不接受按量付费渠道
-//	   → upstream_kind 字段 + 审核时拒绝 paid
-//	② 源按 S/A/B/C/D 评级，S 最高、D 最低，按上游限流频率与速度人工判定
-//	   → rating.go 的映射表
-//	③ 贡献者调用自己贡献的账号：不扣额度包 token，只收平台服务费
-//	   → IsOwnContributedKey + PlatformFeeFactor
-//	④ 平台服务费 = 模型当时价格 × 0.1（有峰谷用峰谷价）
-//	   → PlatformFeeFactor 返回 0.1，价格本身已按峰谷算好
-//	⑤ 贡献者账号失效（上游没了/积分耗尽）→ 权益解除
-//	   → RevokeKeyOwner，由定时扫描调用
+// 要点：只接受免费/限量渠道；按 S/A/B/C/D 评级；
+// 贡献者调用自己账号只收平台服务费（模型价格 × 1%）；账号失效即解除权益。
+// 关联：IsOwnContributedKey / PlatformFeeFactor / RevokeKeyOwner。
 package app
 
 import "strings"
@@ -75,12 +65,13 @@ func RatingRank(rating string) int {
 // 需求：「管理员在后台配置一下，哪些免费源它的速度快一点，以及那种
 // 限制机制比较低，就可以多给一点额度包」——即评级越高给得越多。
 //
+
 //	S → 2.0 倍基准
 //	A → 1.5
 //	B → 1.2
 //	C → 1.0（基准）
 //	D → 0.6
-//
+
 // 只用于「贡献礼包」的自动计算，不影响任何既有计费。
 var ratingGrantFactors = map[string]float64{
 	RatingS: 2.0,
@@ -98,14 +89,10 @@ func RatingGrantFactor(rating string) float64 {
 	return 1.0
 }
 
-// PlatformFeeFactor 贡献者调用自己账号时的平台服务费系数
+// PlatformFeeFactor 用户调用自己账号（自建渠道 / 贡献密钥）时的平台服务费系数
 //
-// 需求原话：「可以收0.1……假如说在我们平台的价格是多少，用那个价格去乘以0.1」
-// → 即按平台当时价格（含峰谷）的 10% 收费。
-//
-// 为什么是常量而不是可配置：需求给了确定数值。若将来要按等级差异化，
-// 改成读 settings 即可，调用点（BillingCharge）不用动。
-const PlatformFeeFactor = 0.1
+// 2026-12-24 需求：按模型价格 × 1% 收平台服务费（原为 10%）。
+const PlatformFeeFactor = 0.01
 
 // UpstreamKind 上游渠道类型
 const (

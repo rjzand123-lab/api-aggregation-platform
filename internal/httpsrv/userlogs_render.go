@@ -1,14 +1,7 @@
 // 用户端日志的行渲染（与查询分离）。
 // 管理端 logRowsToMaps 字段面含内部诊断，不能复用；这里只挑用户需要的字段。
-// 错误文案按状态码生成固定脱敏说明，不下发上游原文/源名/密钥备注等内部标识。
-// 不下发 source_name 等内部字段。
+// 错误详情与请求载荷只给管理员看：用户端不下发 error 文本、不下发 has_payload。
 package httpsrv
-
-import (
-	"net/url"
-	"regexp"
-	"strings"
-)
 
 // userLogRows 把查询结果转成用户端契约字段
 func userLogRows(rows []map[string]any) []map[string]any {
@@ -37,11 +30,6 @@ func userLogRows(rows []map[string]any) []map[string]any {
 			"finish_reason":     strOf(r, "finish_reason"),
 			"messages_count":    intOfAny(r, "messages_count"),
 			"created_at":        strOf(r, "created_at"),
-			// 有载荷才给「查看请求」按钮（与 userlogpayload.go 的归属校验配套：
-			// 按钮只是入口，真正的越权防线在后端）
-			"has_payload": intOfAny(r, "has_payload") == 1,
-			// 用户端只给按状态码生成的脱敏说明，不下发上游原文/内部诊断
-			"error": userLogFriendlyError(intOfAny(r, "status_code"), strOf(r, "error_message")),
 			// 请求来源 IP（用户自查密钥是否被盗用）：只下发最终认定 IP 与直连地址，
 			// 代理头原文对普通用户无意义。
 			"client_ip":        strOf(r, "client_ip"),
@@ -49,33 +37,6 @@ func userLogRows(rows []map[string]any) []map[string]any {
 		})
 	}
 	return out
-}
-
-// userLogFriendlyError 用户端错误列：按状态码给固定可操作说明。
-//
-// 上游原文可能含源名、账号、套餐、密钥等内部信息，只留管理端日志；
-// 用户只需要知道「下一步该做什么」。无状态码但有错误时也回固定文案。
-func userLogFriendlyError(status int, raw string) string {
-	if strings.TrimSpace(raw) == "" {
-		return ""
-	}
-	switch {
-	case status == 400 || status == 413 || status == 422:
-		return "请求参数不合法或上下文超限，请调整请求后重试"
-	case status == 401:
-		return "API 密钥无效或已失效"
-	case status == 402:
-		return "账户余额不足，请充值后重试"
-	case status == 403:
-		return "无权调用或上游要求验证，请联系管理员"
-	case status == 404:
-		return "模型或接口不存在"
-	case status == 429:
-		return "请求过于频繁或额度受限，请稍后重试"
-	case status >= 500:
-		return "上游服务异常，请稍后重试"
-	}
-	return "请求失败，请稍后重试"
 }
 
 // userLogFirstTime 按顺序取第一个非空时间字段
@@ -89,55 +50,4 @@ func userLogFirstTime(r map[string]any, keys ...string) string {
 		}
 	}
 	return ""
-}
-
-// userLogErrorInternalMarkers 内部标识的两条固定写法（来自写入端确定格式，
-// 例如 "源「"+name+"」#"+id / "key id="+id+"（"+note+"）"）。
-// 日志页已去掉「实际走的源」列，错误文案里不能从侧门漏回去；
-// 密钥备注夹在内部句式里对用户无价值。
-var userLogErrorInternalMarkers = regexp.MustCompile(
-	`源「[^」]*」#\d+|key id=\d+（[^）]*）`)
-
-// userLogURLLike 匹配错误文案里的 http(s) URL 片段。
-// 纵深防御：上游凭据可能拼在 URL query 中；用户端展示前抹掉 query/fragment，
-// 只留 scheme+host+path（产生处已在 app.redactURLError 脱敏）。
-var userLogURLLike = regexp.MustCompile(`https?://[^\s"'<>]+`)
-
-// userLogRedactURLs 把文本里每个 URL 的 query/fragment 抹成 ***。
-func userLogRedactURLs(s string) string {
-	return userLogURLLike.ReplaceAllStringFunc(s, func(raw string) string {
-		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" {
-			return raw
-		}
-		var b strings.Builder
-		b.WriteString(u.Scheme)
-		b.WriteString("://")
-		b.WriteString(u.Host)
-		b.WriteString(u.EscapedPath())
-		if u.RawQuery != "" || u.ForceQuery {
-			b.WriteString("?***")
-		}
-		if u.Fragment != "" {
-			b.WriteString("#***")
-		}
-		return b.String()
-	})
-}
-
-// userLogSafeError 错误文案脱敏（截断 + 替换内部标识 + 抹 URL query + 保持空串）。
-// 只替换有确定格式的内部标记，不做模糊清洗，避免误伤正常错误描述。
-func userLogSafeError(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	s = userLogErrorInternalMarkers.ReplaceAllString(s, "上游渠道")
-	// 第二层兜底：抹掉 URL query（上游凭据常在 query 里，见 userLogURLLike）
-	s = userLogRedactURLs(s)
-	const max = 200
-	if len([]rune(s)) > max {
-		return string([]rune(s)[:max]) + "…"
-	}
-	return s
 }

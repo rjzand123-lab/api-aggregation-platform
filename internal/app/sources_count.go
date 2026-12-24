@@ -10,23 +10,24 @@ package app
 // /v1/models 的 X-Sources 诊断头只需要一个计数，不必为它把整份源列表
 // 过一遍再构造 own/global 两个切片（SourcesForUser 会做这些）。
 // 与 SourcesForUser 的可见性口径完全一致：userID 为 nil 只数全局源，
+
 // 否则数「自有源 + 全局源」。
 func (a *App) CountSourcesForUser(userID *int) int {
-	return countVisibleSources(a.SourcesEnabled(), userID)
+	return countVisibleSources(a.SourcesEnabled(), userID, a.UseUserSourcesEnabled())
 }
 
 // countVisibleSources 纯函数：按 SourcesForUser 的口径数可见源。
-func countVisibleSources(all []map[string]any, userID *int) int {
+func countVisibleSources(all []map[string]any, userID *int, useUser bool) int {
 	n := 0
 	for _, s := range all {
 		suid := IntPtrOf(s, "user_id")
 		if userID == nil {
-			if suid == nil {
+			if suid == nil || useUser {
 				n++
 			}
 			continue
 		}
-		if (suid != nil && *suid == *userID) || suid == nil {
+		if (suid != nil && *suid == *userID) || suid == nil || useUser {
 			n++
 		}
 	}

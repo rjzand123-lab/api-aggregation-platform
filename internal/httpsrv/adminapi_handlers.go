@@ -296,9 +296,12 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"probe_logs":       {h: (*Server).adminSettingsExt, ro: true},
 	"payload_settings": {h: (*Server).adminSettingsExt, ro: true},
 	"payload_set":      {h: (*Server).adminSettingsExt},
-	"cdn_settings":     {h: (*Server).adminSettingsExt, ro: true},
-	"cdn_set":          {h: (*Server).adminSettingsExt},
-	"debug_clear_log":  {h: (*Server).adminSettingsExt},
+	// 用户自建渠道：是否进入平台调度 + 账号主收益比例（默认都不启用）
+	"user_source_settings": {h: (*Server).adminSettingsExt, ro: true},
+	"user_source_set":      {h: (*Server).adminSettingsExt},
+	"cdn_settings":         {h: (*Server).adminSettingsExt, ro: true},
+	"cdn_set":              {h: (*Server).adminSettingsExt},
+	"debug_clear_log":      {h: (*Server).adminSettingsExt},
 	// 前端 JS 报错落盘（2026-12-08）：调试浮层里的「前端 JS 报错」刷新即丢，
 	// 这条路由让它进 debug.log，刷新/换页/换设备后仍能查。见 debuglog_client.go。
 	"debug_report":           {h: adminDebugReportHandler},

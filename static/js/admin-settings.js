@@ -30,7 +30,7 @@
   if (!fetched) return;
   // 2026-12-08：pay / exh / md / mdRec 已随卡片搬到别的页（订单 / 商品 / 内容安全），
   // 本页不再取它们——少三个请求，也少三处「搬走了但取数还在」的死代码。
-  const { d, m, n, g, rt, pl, cdn, q, rpm, hd, rep, u, ua } = fetched;
+  const { d, m, n, g, rt, pl, cdn, q, rpm, hd, rep, u, ua, us } = fetched;
 
   const namingRadios = AdminSettingsForms.namingRadios(n);
   const namingPreview = modeKey => AdminSettingsForms.namingPreview(n, modeKey);
@@ -41,8 +41,8 @@
     ${AdminSettingsLayout.shell([
       {
         id: 'g-access', title: '接入与模型',
-        note: '决定对外模型 ID 的形态与选源方式——客户端拿到的模型名、网关怎么挑源都在这里。',
-        cards: [AdminSettingsBasics.namingCard(namingRadios, namingPreview(n.mode)), AdminSettingsRouting.card(rt)],
+        note: '决定对外模型 ID 的形态与选源方式——客户端拿到的模型名、网关怎么挑源、用户自建渠道是否进入调度都在这里。',
+        cards: [AdminSettingsBasics.namingCard(namingRadios, namingPreview(n.mode)), AdminSettingsRouting.card(rt), AdminSettingsBasics.userSourceCard(us)],
       },
       {
         id: 'g-fault', title: '容错与冷却',
@@ -114,6 +114,7 @@
    *
    * 为什么不做成可见开关：某些部署形态不需要对外展示「站点模式」这个
    * 概念，界面多一个开关本身就等于提示「这里有个东西可以切」。改成
+
    * 手势后，界面上没有任何可发现的入口。
    *
    * 只在管理端生效（本文件仅被 settings.html 加载），且需要已登录。

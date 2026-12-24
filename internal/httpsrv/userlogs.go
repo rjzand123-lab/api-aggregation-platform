@@ -3,19 +3,22 @@
 // 为什么需要它（2026-11-28 需求）：
 //
 //	会话粘性/密钥绑定出问题时，管理员能翻后台日志，**用户看不到自己
+
 //	的请求落在哪个源/哪把密钥上**，只能反馈「好像一直在换账号」这种
 //	模糊描述，排查全靠猜。把已有数据开放给用户自查，是最快的定位方式。
 //
 // 安全边界（这是本文件最重要的部分）：
 //
+
 //	必须按 client_keys.user_id 严格隔离，绝不能复用管理端的 logFilter——
 //	那里没有任何用户维度条件，直接用等于把全站日志暴露给任意登录用户。
 //	所以这里**自己拼 WHERE**，并且只接受「属于当前用户」的密钥 id。
 //
 //	额外的硬约束：用户筛选参数里的 key 必须属于自己。若直接拼进 SQL，
-//	用户传别人的 key_id 就能看到别人的日志——所以先查自己的密钥集合，
-//	参数不在集合里就忽略该条件（表现为「筛选不生效」而非报错，
-//	不泄露「这个 key 是否存在」）。
+
+// 用户传别人的 key_id 就能看到别人的日志——所以先查自己的密钥集合，
+// 参数不在集合里就忽略该条件（表现为「筛选不生效」而非报错，
+// 不泄露「这个 key 是否存在」）。
 package httpsrv
 
 import (
@@ -52,10 +55,8 @@ func (s *Server) userLogs(w http.ResponseWriter, r *http.Request, sess *session)
 		`SELECT r.id, r.client_key_id, r.model, r.stream,
 		        r.status, r.status_code, r.response_ms, r.ttft_ms,
 		        r.prompt_tokens, r.completion_tokens, r.cached_tokens, r.cost, r.finish_reason,
-		        r.error_message, r.created_at, r.requested_at, r.recv_at, r.messages_count,
+		        r.created_at, r.requested_at, r.recv_at, r.messages_count,
 		        r.client_ip, r.client_ip_direct, r.client_ip_forwarded,
-		        (r.payload_path IS NOT NULL AND r.payload_path <> '')
-		          OR (r.request_body IS NOT NULL AND r.request_body <> '') AS has_payload,
 		        c.name AS client_name
 		   FROM request_logs r
 		   LEFT JOIN client_keys c ON c.id = r.client_key_id

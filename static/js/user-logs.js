@@ -9,11 +9,12 @@
 
    列口径（2026-11-28 按需求与管理端对齐；2026-12-11 增加「请求 IP」）：
      接收时间 / 返回时间 / 客户端（密钥备注名）/ 请求 IP / 模型 / 流 /
-     状态 / 码 / 耗时 / 输入-输出-缓存 / 错误 / 操作
+     状态 / 码 / 耗时 / 输入-输出-缓存
 
    · 金额（余额 / 今日消费 / 累计消费）**不在本页展示**：钱包页
      （user/wallet.html）是唯一入口。本页只回答「这一次请求发生了什么」。
-   · 操作列的「查看请求」走 route=log_payload，后端先校验归属再读盘。
+   · 错误详情与请求载荷只给管理员看：用户端不下发 error / has_payload，
+     也不提供「查看请求」入口（后端已下线 log_payload）。
    ============================================================ */
 'use strict';
 
@@ -37,6 +38,7 @@
    *
    * withMs=true 保留毫秒（接收时间用）：排查「是不是排队等上游」时要看
    * 收到请求与上游返回之间差多少毫秒，秒级精度会把 900ms 的排队显示成 0。
+
    * 数据库里 recv_at 是 datetime(3)，形如 "2026-11-28 17:28:49.356"。
    */
   const fmtTime = (s, withMs) => {
@@ -68,10 +70,6 @@
       <td class="mono">${T(r.status_code)}</td>
       <td class="mono" title="${T(ttftNote)}">${T(fmtMs(r.response_ms))}</td>
       <td class="mono" title="输入 / 输出 / 命中缓存">${T(tok)}</td>
-      <td class="muted" style="max-width:360px;white-space:pre-wrap;word-break:break-word;line-height:1.5;" title="${T(r.error || '')}">${T(r.error || '—')}</td>
-      <td>${r.has_payload
-        ? '<button class="btn ghost log-view-btn" type="button" data-log-id="' + T(r.id) + '">查看请求</button>'
-        : '<span class="muted">—</span>'}</td>
     </tr>`;
   };
 
@@ -102,15 +100,15 @@
           <button class="btn ghost" id="f-reset" type="button">重置</button>
         </div>
 
-        <!-- 横向滚动容器由 table-scroll.js 自动套上（12 列在窄屏会撑破卡片） -->
+        <!-- 横向滚动容器由 table-scroll.js 自动套上（10 列在窄屏会撑破卡片） -->
         <div>
           <table>
             <thead><tr>
               <th>接收时间</th><th>返回时间</th><th>客户端</th><th title="这次调用是从哪个 IP 发起的">请求 IP</th><th>模型</th><th>流</th>
-              <th>状态</th><th>码</th><th>耗时</th><th>输入 / 输出 / 缓存</th><th>错误</th><th>操作</th>
+              <th>状态</th><th>码</th><th>耗时</th><th>输入 / 输出 / 缓存</th>
             </tr></thead>
             <tbody>
-              ${list.length ? list.map(rowHtml).join('') : '<tr><td colspan="12" class="empty">暂无记录</td></tr>'}
+              ${list.length ? list.map(rowHtml).join('') : '<tr><td colspan="10" class="empty">暂无记录</td></tr>'}
             </tbody>
           </table>
         </div>
@@ -159,17 +157,6 @@
     });
     on('p-prev', 'click', () => { if (page > 1) { page--; load(); } });
     on('p-next', 'click', () => { page++; load(); });
-
-    // 「查看请求」：载荷弹窗在 user-logs-payload.js
-    view.querySelectorAll('.log-view-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        if (!window.UserLogPayload) {
-          App.flash('载荷查看脚本未加载，请强制刷新页面（Ctrl+Shift+R）', true);
-          return;
-        }
-        window.UserLogPayload.open(+btn.dataset.logId, btn);
-      });
-    });
   };
 
   // ---------------------------------------------------------------- 启动

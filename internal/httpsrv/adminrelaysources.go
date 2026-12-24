@@ -148,6 +148,8 @@ func (s *Server) relaySourceItem(row map[string]any, states map[int]map[string]a
 
 	return map[string]any{
 		"id":                 sid,
+		"user_id":            app.IntPtrOf(row, "user_id"),
+		"owner_name":         strOf(row, "owner_name"),
 		"name":               strOf(row, "name"),
 		"protocol":           protocol,
 		"protocol_name":      protoName,

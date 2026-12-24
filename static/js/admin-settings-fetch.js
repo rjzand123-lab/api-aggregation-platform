@@ -16,7 +16,7 @@
 
 window.AdminSettingsFetch = (() => {
   async function load() {
-    let d, m, n, g, rt, pl, cdn, q, rpm;
+    let d, m, n, g, rt, pl, cdn, q, rpm, us;
     // 这三个是页面的「主数据」：读不到就没有可渲染的东西，提示后中止整页。
     // 其余每项都有契约兜底值，单项失败只影响自己那张卡，不阻塞整页。
     try { d = await Api.call('/api/admin?route=session_settings', {}, true); }
@@ -43,6 +43,9 @@ window.AdminSettingsFetch = (() => {
     // 载荷记录开关同理：失败按「关闭」渲染
     try { pl = await Api.call('/api/admin?route=payload_settings', {}, true); }
     catch (e) { pl = { enabled: 0, files: 0, bytes: 0 }; }
+    // 用户自建渠道设置：失败按「不纳入调度 / 不给收益」渲染
+    try { us = await Api.call('/api/admin?route=user_source_settings', {}, true); }
+    catch (e) { us = { use_user_sources: 0, payout_percent: 0 }; }
     // CDN 真实 IP 同理：失败按「关闭」契约默认值渲染，不阻塞整页
     try { cdn = await Api.call('/api/admin?route=cdn_settings', {}, true); }
     catch (e) { cdn = { cdn_mode: 'off', cdn_trusted_cidrs: '', cdn_ip_header: 'x-forwarded-for', cdn_trust_all: 0, detected_ip: '' }; }
@@ -112,7 +115,7 @@ window.AdminSettingsFetch = (() => {
     try { ua = await Api.call('/api/admin?route=user_auth_settings', {}, true); }
     catch (e) { ua = { mode: 'local', remote_url: '', mail_api_url: '', mail_from: '', remote_key_set: false, mail_key_set: false }; }
 
-    return { d, m, n, g, rt, pl, cdn, q, rpm, hd, rep, u, ua };
+    return { d, m, n, g, rt, pl, cdn, q, rpm, hd, rep, u, ua, us };
   }
 
   return { load: load };
