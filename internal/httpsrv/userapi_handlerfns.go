@@ -59,6 +59,21 @@ func userModelPricesHandler(s *Server, w http.ResponseWriter, r *http.Request, _
 	s.userModelPrices(w, r, user)
 }
 
+// userDebugStatusHandler 用户端调试开关（只读）
+func userDebugStatusHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session, _ map[string]any) {
+	s.userDebugStatus(w, r)
+}
+
+// userDebugLogicHandler 用户端前端逻辑异常上报
+func userDebugLogicHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session, _ map[string]any) {
+	s.userDebugLogic(w, r)
+}
+
+// userDebugReportHandler 用户端前端 JS 运行时异常上报
+func userDebugReportHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session, _ map[string]any) {
+	s.userDebugReport(w, r)
+}
+
 func userLogsHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, sess *session, _ map[string]any) {
 	s.userLogs(w, r, sess)
 }

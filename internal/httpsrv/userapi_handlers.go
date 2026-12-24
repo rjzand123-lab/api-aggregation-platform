@@ -212,6 +212,11 @@ var userHandlers = map[string]userRoute{
 	"trae_test_account": {h: userRelayRouteHandler},
 	// 账号行启停：只允许操作本人源下的账号（ownerUID 校验）
 	"source_key_toggle": {h: userRelayRouteHandler},
+
+	// —— 调试（2026-12-24）：用户端也能看到调试面板与上报错误 ——
+	"debug_status": {h: userDebugStatusHandler, ro: true},
+	"debug_logic":  {h: userDebugLogicHandler},
+	"debug_report": {h: userDebugReportHandler},
 }
 
 // init 启动期自检：登记了却没有处理器的路由直接让进程起不来（fail fast，不留 nil 占位）。

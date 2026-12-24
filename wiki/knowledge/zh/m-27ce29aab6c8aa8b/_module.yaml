@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: m-27ce29aab6c8aa8b
+title: internal/httpsrv · userapi_debug
+dir_name: m-27ce29aab6c8aa8b
+scope: [internal/httpsrv/userapi_debug.go]
+source_files: [internal/httpsrv/userapi_debug.go]
+children: []
+depends_on: []
+page: zh/content/核心功能模块/m-27ce29aab6c8aa8b.md

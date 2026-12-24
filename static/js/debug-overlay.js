@@ -24,8 +24,9 @@
   'use strict';
 
   var sidebar = document.querySelector('[data-sidebar]');
-  var isAdmin = sidebar && sidebar.getAttribute('data-sidebar') === 'admin';
-  if (!isAdmin) return;
+  // 管理端与用户端都启用调试浮层（2026-12-24）：只要开了调试模式，
+  // 两端的错误都应该看得见，不再只在管理端生效。
+  if (!sidebar) return;
 
   // 共享状态：渲染模块（render）与网络模块（net）都读它，本文件负责维护
   // 跨页保留与显示过滤：见 debug-overlay-store.js（本文件已达 200 行目标线，
@@ -168,14 +169,10 @@
   window.addEventListener('resize', function () { if (st.open) place(); });
 
   // ---------------------------------------------------------- JS 报错上报
-  //
-  // 2026-12-08：原来只进本页内存，**刷新一次就全没了**，关掉页面更是什么都
-  // 不剩——「用户说点了没反应」时，前端异常是唯一线索，却查不到。现在同时
-  // POST 到 debug_report 写进服务端的 runtime/debug.log（见 debuglog_client.go），
-  // 浮层里刷新后仍能看到。
-  //
+  // 2026-12-08：刷新后仍保留 JS 报错，POST debug_report 写进服务端 debug.log。
   // 上报失败一律静默：排查工具自己不能变成新的故障源。
-  var REPORT_API = '/api/admin';
+  // 上报前缀跟当前端走（用户端走 /api/user，见 userapi_debug.go）
+  var REPORT_API = (sidebar && sidebar.getAttribute('data-sidebar') === 'user') ? '/api/user' : '/api/admin';
 
   function reportError(e) {
     try {
@@ -250,6 +247,44 @@
         stack: '',
         status: e.status || 0
       });
+    },
+    /* 统一逻辑异常上报入口（2026-12-24）。
+       ------------------------------------------------------------
+       用户的要求：调试模式要成为所有错误的收口——只要经过前端，任何
+       错误（不只是抛异常/接口失败，还包括「接口成功但前端判错、只弹了
+       一句失败提示」的静默失败）都要能在调试面板里看到。
+
+       为什么单独开这个入口：像 qoder 面板那种 r.ok 判断写错的情形，
+       后端返回 200 成功、前端没抛异常，三个原有采集钩子全都不触发，
+       只剩一句 App.flash(..., true) / tip(..., true) 的提示文本。
+       凡是走错误提示的地方，都应调用本入口上报，归进「逻辑异常」组。 */
+    reportLogic: function (msg, detail, action) {
+      if (!st.enabled) return;
+      var screen = (location.pathname.split('/').pop() || '').replace('.html', '') || 'page';
+      var text = String(msg || '');
+      if (detail) text += (text ? '｜' : '') + String(detail);
+      pushLocal({
+        time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+        level: 'LOGIC',
+        screen: screen,
+        action: action || 'ui',
+        msg: text,
+        raw: detail || '',
+        stack: '',
+        status: 0
+      });
+      // 落服务端 debug.log（LOGIC 级别），刷新后仍在
+      try {
+        fetch(REPORT_API + '?route=debug_logic', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: window.DbgOverlayNet.csrfHeaders(st),
+          body: JSON.stringify({
+            screen: screen, action: action || 'ui', path: location.pathname,
+            msg: String(msg || '').slice(0, 500), raw: String(detail || '').slice(0, 4000)
+          })
+        }).catch(function () {});
+      } catch (err) { /* 静默 */ }
     }
   };
 

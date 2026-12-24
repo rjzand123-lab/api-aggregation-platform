@@ -71,18 +71,23 @@ const App = (() => {
     el.style.color = isErr ? '#e0685f' : '#4fd69a';
     el.style.border = isErr ? '1px solid rgba(224,104,95,.3)' : '1px solid rgba(79,214,154,.3)';
     el.style.opacity = '1';
+    // 错误提示统一上报调试面板（2026-12-24）：凡是走 flash(..., true) 的失败，
+    // 都记一条「逻辑异常」，避免「接口 200 但前端判错、只弹一句提示」的静默
+    // 失败在调试面板里毫无痕迹。上报本身失败一律静默。
+    if (isErr) {
+      try {
+        const txt = (msg && typeof msg === 'object')
+          ? (msg.message || msg.error || '') : String(msg ?? '');
+        if (txt && window.DbgOverlay && typeof window.DbgOverlay.reportLogic === 'function') {
+          window.DbgOverlay.reportLogic(txt, '', 'flash');
+        }
+      } catch (e) { /* 静默 */ }
+    }
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => { el.style.opacity = '0'; }, 2200);
   }
 
-  /**
-   * 「一句话错误提示」：把异常压成提示条文案，不弹详情。
-   *
-   * 为什么要有它：管理端内容/公告、用户端购买三处都写着同一行
-   * `App.flash((e && e.message) || '操作失败', true)`（2026-12-07 重复代码自查）。
-   * 这三处的语义就是「操作失败，告诉用户原因」——不需要 admin-common.js 那个
-   * 带调试详情的 apiErr（它要打控制台、要弹可展开的详情框）。
-   */
+  /** 「一句话错误提示」：把异常压成提示条文案，不弹详情（见 wiki 重复代码自查）。 */
   function quietErr(e) {
     flash((e && e.message) || '操作失败', true);
   }
@@ -136,25 +141,11 @@ const App = (() => {
   // 2026-11-27：索引 4（掩码 8 = bit3）改叫「最高」——它对应的就是最高档位，
   // 原名「专享」会让人误以为是第五档特权。索引 6（反代）现在也等同最高档。
   const KEY_TYPES = ['初级', '中级', '高级', '通用', '最高', '全权限'];
-  // 源「模型分类」（api_sources.tier）。索引即 tier 值。
-  //
-  // 2026-11-27 校准（需求：「只有初级，中级，高级，最高=反代，一共只有4个等级」）：
-  //   0 初级 / 1 中级 / 2 高级 / 3 最高 / 4 最高（反代渠道）
-  // 数值语义**完全不变**，只改展示名，因此无需数据迁移。
-  //
-  // 上一版把 3 叫「专享」是错位的：那让「源」出现第五档，而「专享」本该只属于
-  // **密钥档位**（KeyTiers.TIERS）。源与密钥是两套名字，不要混用。
-  // 与后端 internal/app/tiers.go 的 TierName 逐字一致。
+  // 源「模型分类」（api_sources.tier）。索引即 tier 值：0-3 初级/中级/高级/最高，4 最高（反代）。
+  // 数值语义不变，仅展示名；与后端 internal/app/tiers.go 的 TierName 逐字一致。
   const TIERS = ['初级', '中级', '高级', '最高', '最高（反代）'];
 
-  /**
-   * 公告级别 → 中文名与样式类。
-   *
-   * 为什么放这里：用户端「通知铃铛」与「公告横幅」是同一份数据的两处展示，
-   * 各自抄了一份逐字相同的 switch（2026-12-07 重复代码自查）。两处若漂移，
-   * 同一条公告在铃铛里叫「重要」、在横幅里叫「通知」——用户会以为看到两条。
-   * 两个消费者都由 common-theme.js 注入，而注入前 common.js 必然已加载。
-   */
+  /** 公告级别 → 中文名与样式类（通知铃铛与公告横幅共用，避免文案漂移）。 */
   function levelMeta(level) {
     switch (level) {
       case 'important': return { name: '重要', cls: 'is-important' };
@@ -163,12 +154,9 @@ const App = (() => {
     }
   }
 
-  // 弹层组件已拆到 common-modal.js（2026-11-28）。
-  //
-  // 这里先给占位实现，是为了让「common.js 之后、common-modal.js 之前」
-  // 就调用 App.modal 的脚本不会拿到 undefined 直接崩（历史上曾因加载顺序
-  // 问题出现过「点了没反应」，见 wiki「前端『点了没反应』根因」）。
-  // 真正实现由 common-modal.js 用 App.mountModal 覆盖。
+  // 弹层组件已拆到 common-modal.js（2026-11-28）。这里先给占位实现，
+  // 避免 common.js 之后、common-modal.js 之前调用 App.modal 的脚本拿到
+  // undefined 直接崩；真正实现由 common-modal.js 用 App.mountModal 覆盖。
   let modalImpl = function () {
     if (window.console) console.error('[App.modal] common-modal.js 未加载，请检查页面脚本顺序');
     return { root: document.createElement('div') };

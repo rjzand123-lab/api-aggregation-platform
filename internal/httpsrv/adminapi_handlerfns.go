@@ -41,6 +41,11 @@ func adminDebugReportHandler(s *Server, w http.ResponseWriter, r *http.Request, 
 	s.adminDebugReport(w, r)
 }
 
+// adminDebugLogicHandler 前端逻辑异常落盘（接口成功但功能未生效 / 界面失败提示）
+func adminDebugLogicHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, _ *session) {
+	s.adminDebugLogic(w, r)
+}
+
 // adminModerationHandler 内容安全检测的后台配置与记录（独立文件 moderation_admin.go）
 func adminModerationHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, _ *session) {
 	s.adminModeration(w, r, route)

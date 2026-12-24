@@ -44,9 +44,19 @@ window.RelayQoder = (() => {
 
   function tip(msg, isErr) {
     const el = document.getElementById('relay-qoder-tip');
-    if (!el) return;
-    el.textContent = msg;
-    el.style.color = isErr ? 'var(--red, #e5534b)' : '';
+    if (el) {
+      el.textContent = msg;
+      el.style.color = isErr ? 'var(--red, #e5534b)' : '';
+    }
+    // 失败提示统一进调试面板（逻辑异常组）：即便请求本身成功、只是前端判定
+    // 后显示的失败原因，也要能在调试模式里看到，而不是只闪一句文字。
+    if (isErr) {
+      try {
+        if (window.DbgOverlay && typeof window.DbgOverlay.reportLogic === 'function') {
+          window.DbgOverlay.reportLogic(String(msg || ''), '', 'qoder-panel');
+        }
+      } catch (e) { /* 静默 */ }
+    }
   }
 
   function region() {

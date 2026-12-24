@@ -12,7 +12,11 @@
 'use strict';
 
 window.DbgOverlayNet = (function () {
-  var API = '/api/admin';
+  // 管理端 / 用户端共用同一套调试浮层（2026-12-24）：
+  // 按侧栏 data-sidebar 判断当前端，接口前缀跟着走（用户端走 /api/user，
+  // 对应 userapi_debug.go 的 debug_status / debug_logic / debug_report）。
+  var sidebar = document.querySelector('[data-sidebar]');
+  var API = (sidebar && sidebar.getAttribute('data-sidebar') === 'user') ? '/api/user' : '/api/admin';
 
   function csrfHeaders(st) {
     return st.csrf
@@ -42,12 +46,7 @@ window.DbgOverlayNet = (function () {
       .catch(function () {});
   }
 
-  /**
-   * 取一次服务端错误（Promise 形式，供跨页持久化使用）
-   *
-   * 与 loadServer 的区别：它写进 st 并触发渲染（面板开着时用），
-   * 本函数只返回数据（页面刚加载时往 localStorage 里续）。
-   */
+  /** 取一次服务端错误（Promise 形式，供跨页持久化使用；不写 st、不渲染）。 */
   function fetchServer() {
     return fetch(API + '?route=debug_log&limit=200', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })

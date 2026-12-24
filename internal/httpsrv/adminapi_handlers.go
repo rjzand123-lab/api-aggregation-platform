@@ -302,6 +302,7 @@ var adminHandlersPart3 = map[string]adminRoute{
 	// 前端 JS 报错落盘（2026-12-08）：调试浮层里的「前端 JS 报错」刷新即丢，
 	// 这条路由让它进 debug.log，刷新/换页/换设备后仍能查。见 debuglog_client.go。
 	"debug_report":           {h: adminDebugReportHandler},
+	"debug_logic":            {h: adminDebugLogicHandler},
 	"debug_log":              {h: (*Server).adminSettingsExt, ro: true},
 	"log_retention_settings": {h: (*Server).adminSettingsExt, ro: true},
 	"log_retention_set":      {h: (*Server).adminSettingsExt},
