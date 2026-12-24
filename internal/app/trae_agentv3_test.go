@@ -268,7 +268,7 @@ func TestTraeA3ReasoningOnlyTermination(t *testing.T) {
 		"event: token_usage\ndata: {\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}\n\n" +
 		"event: turn_completion\ndata: {\"finish_reason\":\"stop\",\"task_completion\":false}\n\n"
 	legacy := traeA3TranslateAll(raw, nil)
-	if !strings.Contains(legacy, "only reasoning content") || strings.Contains(legacy, "no content") {
+	if !strings.Contains(legacy, "thinking content") || strings.Contains(legacy, "no content") {
 		t.Fatalf("reasoning-only error: %s", legacy)
 	}
 	if !strings.Contains(legacy, "token_usage") {
@@ -278,7 +278,7 @@ func TestTraeA3ReasoningOnlyTermination(t *testing.T) {
 	for _, line := range strings.Split(legacy, "\n") {
 		conv.Feed(line)
 	}
-	if msg := conv.SSEError(); !strings.Contains(msg, "only reasoning") {
+	if msg := conv.SSEError(); !strings.Contains(msg, "thinking content") {
 		t.Fatalf("sseErr = %q", msg)
 	}
 	if out := conv.Finish(); strings.Contains(out, "[上游提示]") {
@@ -304,5 +304,57 @@ func TestTraeA3TranslateError4011(t *testing.T) {
 	}
 	if msg := conv.SSEError(); !strings.Contains(msg, "4011") || !strings.Contains(msg, "exceeded the rate limit") {
 		t.Fatalf("sseErr = %q", msg)
+	}
+}
+
+// 工具分片：首帧带名无 id、后帧补 id（别名 toolcall_name）；只带参数的分片并入最近槽位。
+func TestTraeA3ToolCallFragmentMerge(t *testing.T) {
+	raw := "event: tool_call\ndata: {\"toolcall_name\":\"client_echo\",\"arguments\":\"{\\\"text\\\":\\\"h\\\"}\"}\n\n" +
+		"event: tool_call\ndata: {\"toolcall_id\":\"tc9\",\"arguments\":\"{\\\"text\\\":\\\"hi\\\"}\"}\n\n" +
+		"event: turn_completion\ndata: {\"finish_reason\":\"tool_use\",\"task_completion\":true}\n\n"
+	legacy := traeA3TranslateAll(raw, map[string]bool{"echo": true})
+	var call map[string]any
+	for _, line := range strings.Split(legacy, "\n") {
+		if strings.HasPrefix(line, "data: ") && strings.Contains(line, "tool_calls") {
+			var ev map[string]any
+			_ = json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev)
+			calls, _ := ev["tool_calls"].([]any)
+			if len(calls) > 0 {
+				call, _ = calls[0].(map[string]any)
+			}
+		}
+	}
+	if call == nil {
+		t.Fatalf("missing tool_call event: %s", legacy)
+	}
+	if call["id"] != "tc9" {
+		t.Fatalf("fragment should adopt later id, got %v", call["id"])
+	}
+	fn := call["function"].(map[string]any)
+	if fn["name"] != "echo" || !strings.Contains(fn["arguments"].(string), "hi") {
+		t.Fatalf("merged call: %v", fn)
+	}
+}
+
+// 用量合并：数值取最大不回落；缓存命中不超过 prompt；turn_completion 里嵌套 usage 也参与合并。
+func TestTraeA3UsageMergeMaxAndCacheCap(t *testing.T) {
+	usage := map[string]any{}
+	traeA3MergeUsage(usage, map[string]any{"prompt_tokens": 20, "completion_tokens": 5, "cache_read_input_tokens": 10})
+	traeA3MergeUsage(usage, map[string]any{"usage": map[string]any{"prompt_tokens": 18, "completion_tokens": 2, "cache_read_input_tokens": 30}})
+	if got := intOf(usage, "prompt_tokens"); got != 20 {
+		t.Fatalf("prompt_tokens should keep max 20, got %d", got)
+	}
+	if got := intOf(usage, "completion_tokens"); got != 5 {
+		t.Fatalf("completion_tokens should keep max 5, got %d", got)
+	}
+	if got := intOf(usage, "cache_read_input_tokens"); got != 20 {
+		t.Fatalf("cache hit should be capped at prompt 20, got %d", got)
+	}
+	raw := "event: token_usage\ndata: {\"prompt_tokens\":10,\"completion_tokens\":5}\n\n" +
+		"event: turn_completion\ndata: {\"finish_reason\":\"end_turn\",\"task_completion\":true,\"usage\":{\"completion_tokens\":7}}\n\n" +
+		"event: thought\ndata: {\"thought\":\"ok\",\"reasoning_content\":\"\"}\n\n"
+	legacy := traeA3TranslateAll(raw, nil)
+	if !strings.Contains(legacy, "\"completion_tokens\":7") {
+		t.Fatalf("turn_completion usage should merge: %s", legacy)
 	}
 }

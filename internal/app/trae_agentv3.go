@@ -1,4 +1,7 @@
-// Trae agent-v3 create_agent_task 通道：资格判定、请求体加密、身份头与入口。
+// Trae agent-v3（create_agent_task）通道：资格校验、请求体加密、身份头与入口。
+//
+// 协议事实（端点、头部名、AES-256-GCM 参数、内置派生密钥）来自对上游客户端的
+// 公开抓包记录；本文件的函数拆分、命名与错误文案由本项目自行编写。
 package app
 
 import (
@@ -15,21 +18,21 @@ import (
 	"time"
 )
 
-// traeA3BaseKeyHex create_agent_task 请求体加密内置密钥（AES-256-GCM）
+// traeA3BaseKeyHex create_agent_task 请求体加密的内置基础密钥（协议常量）。
 const traeA3BaseKeyHex = "6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955"
 
-// TraeA3Meta 响应侧翻译所需的元信息（工具白名单）
+// TraeA3Meta 响应侧翻译与日志解密所需的元信息。
 type TraeA3Meta struct {
+	// Allowed 工具白名单（用于 client_ 前缀还原与 run_mcp 解包）
 	Allowed map[string]bool
-	// Pin / RequestedAt 是请求体加密时的 salt 与 AAD（分别对应
-	// X-Request-Pin / X-Requested-At 请求头），供日志落盘时解出明文。
+	// Pin / RequestedAt 是请求体加密时的 salt 与 AAD（对应请求头
+	// X-Request-Pin / X-Requested-At），供请求日志落盘时解出明文。
 	Pin         string
 	RequestedAt string
 }
 
-// traeA3IneligibleReason 当前凭据与请求不能走 agent-v3 的原因；空串表示可走。
-// agent-v3 是 Trae 唯一通道：国际版/企业版/当前轮带图已无旧通道兜底。
-func (a *App) traeA3IneligibleReason(cred, body map[string]any) string {
+// traeA3Ineligible 检查当前凭据与请求能否走 agent-v3；返回空串表示可以。
+func (a *App) traeA3Ineligible(cred, body map[string]any) string {
 	if cred == nil {
 		return "缺少 Trae 凭据"
 	}
@@ -51,20 +54,18 @@ func (a *App) traeA3IneligibleReason(cred, body map[string]any) string {
 
 // traeRequestedEffortOf 客户端显式档位或意图兜底（旧/新通道共用）
 func traeRequestedEffortOf(body map[string]any) *string {
-	var requested *string
 	if v, ok := body["reasoning_effort"].(string); ok && strings.TrimSpace(v) != "" {
-		requested = &v
-	} else if v, ok := body["reasoning"].(string); ok && strings.TrimSpace(v) != "" {
-		requested = &v
+		return &v
+	}
+	if v, ok := body["reasoning"].(string); ok && strings.TrimSpace(v) != "" {
+		return &v
 	}
 	// 统一意图兜底：thinking/enable_thinking 按 low 解析
-	if requested == nil {
-		if it := ParseClientIntent(body); it.Want == ThinkOn {
-			lvl := "low"
-			requested = &lvl
-		}
+	if it := ParseClientIntent(body); it.Want == ThinkOn {
+		lvl := "low"
+		return &lvl
 	}
-	return requested
+	return nil
 }
 
 // traeRequestedEffortResolve 新通道档位解析（function 固定 solo_agent）
@@ -72,13 +73,32 @@ func (a *App) traeRequestedEffortResolve(src, body map[string]any, model string)
 	return a.traeEffortResolve(src, model, "solo_agent", traeRequestedEffortOf(body))
 }
 
-// traeA3Encrypt AES-256-GCM 加密请求体，返回 base64 体与 pin / 时间戳
-func traeA3Encrypt(plaintext string) (body, pin, requestedAt string, err error) {
-	baseKey, derr := hex.DecodeString(traeA3BaseKeyHex)
-	if derr != nil || len(baseKey) != 32 {
-		return "", "", "", errors.New("trae agent-v3 内置密钥无效")
+// ---- 请求体加密（协议算法） ----
+
+// traeA3AEAD 按 salt 异或基础密钥前 8 字节派生密钥并构造 AES-256-GCM。
+func traeA3AEAD(salt []byte) (cipher.AEAD, error) {
+	baseKey, err := hex.DecodeString(traeA3BaseKeyHex)
+	if err != nil || len(baseKey) != 32 {
+		return nil, errors.New("trae agent-v3 内置密钥无效")
 	}
-	salt := make([]byte, 8)
+	if len(salt) != 8 {
+		return nil, errors.New("trae agent-v3 salt 长度无效")
+	}
+	derived := make([]byte, 32)
+	copy(derived, baseKey)
+	for i, b := range salt {
+		derived[i] ^= b
+	}
+	block, err := aes.NewCipher(derived)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// traeA3Encrypt 加密请求体：返回 base64(nonce||密文+tag) 与 salt(hex)/时间戳。
+func traeA3Encrypt(plaintext string) (body, pin, requestedAt string, err error) {
+	salt := make([]byte, 8) // 框架要求：salt 与 nonce 各自随机
 	nonce := make([]byte, 12)
 	if _, err = rand.Read(salt); err != nil {
 		return "", "", "", err
@@ -86,70 +106,47 @@ func traeA3Encrypt(plaintext string) (body, pin, requestedAt string, err error) 
 	if _, err = rand.Read(nonce); err != nil {
 		return "", "", "", err
 	}
-	key := make([]byte, 32)
-	copy(key, baseKey)
-	for i := 0; i < 8; i++ {
-		key[i] ^= salt[i]
+	aead, err := traeA3AEAD(salt)
+	if err != nil {
+		return "", "", "", err
 	}
 	requestedAt = strconv.FormatInt(time.Now().Unix(), 10)
-	block, berr := aes.NewCipher(key)
-	if berr != nil {
-		return "", "", "", berr
-	}
-	gcm, gerr := cipher.NewGCM(block)
-	if gerr != nil {
-		return "", "", "", gerr
-	}
-	sealed := gcm.Seal(nil, nonce, []byte(plaintext), []byte(requestedAt))
-	blob := make([]byte, 0, len(nonce)+len(sealed))
-	blob = append(blob, nonce...)
-	blob = append(blob, sealed...)
-	return base64.StdEncoding.EncodeToString(blob), hex.EncodeToString(salt), requestedAt, nil
+	payload := aead.Seal(nil, nonce, []byte(plaintext), []byte(requestedAt))
+	payload = append(nonce, payload...)
+	return base64.StdEncoding.EncodeToString(payload), hex.EncodeToString(salt), requestedAt, nil
 }
 
-// traeA3Decrypt 解开 traeA3Encrypt 的密文（日志排查用，不改动发往上游的字节）。
-//
-// pin 即 X-Request-Pin（salt 的 hex），requestedAt 即 X-Requested-At（AAD）。
-// 参数不全或校验不过返回 nil，调用方应保留原密文，不丢数据。
+// traeA3Decrypt 解开 traeA3Encrypt 的密文（仅日志排查用，不改动发往上游的字节）。
+// 参数不全或校验不过返回 nil。
 func traeA3Decrypt(encBody, pin, requestedAt string) []byte {
-	baseKey, derr := hex.DecodeString(traeA3BaseKeyHex)
-	if derr != nil || len(baseKey) != 32 {
+	salt, err := hex.DecodeString(strings.TrimSpace(pin))
+	if err != nil {
 		return nil
 	}
-	salt, serr := hex.DecodeString(strings.TrimSpace(pin))
-	if serr != nil || len(salt) != 8 {
+	aead, err := traeA3AEAD(salt)
+	if err != nil {
 		return nil
 	}
-	blob, berr := base64.StdEncoding.DecodeString(strings.TrimSpace(encBody))
-	if berr != nil || len(blob) < 12+16 {
+	blob, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encBody))
+	if err != nil || len(blob) < 12+16 {
 		return nil
 	}
-	key := make([]byte, 32)
-	copy(key, baseKey)
-	for i := 0; i < 8; i++ {
-		key[i] ^= salt[i]
-	}
-	block, kerr := aes.NewCipher(key)
-	if kerr != nil {
-		return nil
-	}
-	gcm, gerr := cipher.NewGCM(block)
-	if gerr != nil {
-		return nil
-	}
-	plain, oerr := gcm.Open(nil, blob[:12], blob[12:], []byte(requestedAt))
-	if oerr != nil {
+	nonce, sealed := blob[:12], blob[12:]
+	plain, err := aead.Open(nil, nonce, sealed, []byte(requestedAt))
+	if err != nil {
 		return nil
 	}
 	return plain
 }
+
+// ---- 设备与身份 ----
 
 // traeA3EncodeComponent 近似 JS encodeURIComponent（空格转 %20）
 func traeA3EncodeComponent(s string) string {
 	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 }
 
-// traeA3DeviceCPU PR 口径：CPU 型号归成 Intel / AMD
+// traeA3DeviceCPU 把 CPU 型号归成 Intel / AMD
 func traeA3DeviceCPU(cpu string) string {
 	if strings.Contains(strings.ToLower(cpu), "amd") {
 		return "AMD"
@@ -157,11 +154,36 @@ func traeA3DeviceCPU(cpu string) string {
 	return "Intel"
 }
 
+// traeA3Query Prompt 包成 agent-v3 的 query 字段内容
+func traeA3Query(prompt string) string {
+	return `[{"data":{"content":` + jsonString(prompt) + `},"type":"text"}]`
+}
+
+// traeA3RawRules system 提示转成 raw_rules 条目
+func traeA3RawRules(system string) []any {
+	if system == "" {
+		return []any{}
+	}
+	return []any{map[string]any{
+		"file_path": "SYSTEM_INSTRUCTIONS.md", "content": system, "rule_type": "always_apply",
+	}}
+}
+
+// traeA3ExtraConfig 默认 extra_config（关闭并行 agent / 云端记忆等，与官方 SOLO 一致）
+func traeA3ExtraConfig() map[string]any {
+	return map[string]any{
+		"disable_parallel_agent": true, "enable_todo_list": true, "enable_core_memory": false,
+		"enable_ask_user_question_tool_user_config": true, "enable_init_command_user_config": false,
+		"enable_chat_memory_user_config": false, "enable_cloud_memory_client_config": false,
+		"disable_exit_plan_mode_tool": true, "visible_session_ids": nil, "hooks_configured": false,
+	}
+}
+
 // traeA3BuildTaskBody 组装 create_agent_task 明文请求体；返回工具白名单
 func (a *App) traeA3BuildTaskBody(cred, body map[string]any, model string, effort *string) (map[string]any, map[string]bool, error) {
 	msgs, _ := body["messages"].([]any)
 	if len(msgs) == 0 {
-		return nil, nil, errors.New("messages must be a non-empty array")
+		return nil, nil, errors.New("messages 至少需要一条消息")
 	}
 	prompt, system, err := traeA3FlattenForTask(msgs)
 	if err != nil {
@@ -170,34 +192,32 @@ func (a *App) traeA3BuildTaskBody(cred, body map[string]any, model string, effor
 	uid := strings.TrimSpace(strOf(cred, "userId"))
 	deviceID := strings.TrimSpace(a.traeDeviceID(cred))
 	if uid == "" {
-		return nil, nil, errors.New("Trae credential has no userId")
+		return nil, nil, errors.New("Trae 凭据缺少 userId")
 	}
 	if deviceID == "" {
-		return nil, nil, errors.New("Trae identity has no deviceId")
+		return nil, nil, errors.New("Trae 凭据缺少 deviceId")
 	}
 	appVer := a.traeAppVersionOf(cred)
 	seed := traeProfileSeed(cred, uid)
 	prof := traeProfileOf(cred, seed)
 
-	query := `[{"data":{"content":` + jsonString(prompt) + `},"type":"text"}]`
-	vars := traeA3Variables(uid, deviceID, model, prompt, system, prof)
-	varsJSON := jsonString(vars)
+	query := traeA3Query(prompt)
+	varsJSON := jsonString(traeA3Variables(uid, deviceID, model, prompt, system, prof))
 	servers, names, allowed, available := traeA3ToolSpecs(body)
-	rawRules := []any{}
-	if system != "" {
-		rawRules = append(rawRules, map[string]any{
-			"file_path": "SYSTEM_INSTRUCTIONS.md", "content": system, "rule_type": "always_apply",
-		})
-	}
+
 	bodyMap := map[string]any{
-		"agent_id": nil, "tunnel_id": nil, "is_custom_model": false, "provider": "",
-		"conversation_id": traeA3ConversationID(msgs, uid),
-		"session_id":      randomHex(24),
-		"user_id":         uid, "device_id": deviceID, "ide_version": appVer,
+		// 身份与入口
+		"user_id": uid, "device_id": deviceID, "ide_version": appVer,
 		"plugin_channel": "stable_cn", "agent_type": "solo_agent", "function": "solo_agent",
-		"config_name": model, "model_name": model, "config_source": 1,
 		"agent_version": "v3", "mode_type": 2, "is_solo_mode": true,
 		"session_type": "side_chat", "permission_profile_id": "auto_approval",
+		"access_type": 0, "is_remote_req": false, "mcp_folder_base_path": "",
+		"is_custom_model": false, "provider": "", "config_source": 1,
+		"agent_id": nil, "tunnel_id": nil, "queue_id": nil, "missing_history": nil,
+		"conversation_id": traeA3ConversationID(msgs, uid),
+		"session_id":      randomHex(24),
+		// 模型与输入
+		"config_name": model, "model_name": model,
 		"extra": map[string]any{"auth_token": strOf(cred, "token"), "user_scope": "marscode"},
 		"query": query,
 		"user_input": map[string]any{
@@ -205,21 +225,16 @@ func (a *App) traeA3BuildTaskBody(cred, body map[string]any, model string, effor
 			"messages": []any{map[string]any{"type": "text", "text_content": prompt}},
 			"query":    query,
 		},
-		"history_id_list": []any{}, "missing_history": nil,
+		// 工具与历史
+		"history_id_list": []any{}, "request_seq": 1,
 		"available_tool_list": available, "mcp_tool_list": servers, "mcp_tool_name": names,
-		"render_context": map[string]any{"variables": varsJSON, "references": map[string]any{}},
-		"request_seq":    1, "queue_id": nil,
 		"custom_agent_list": []any{}, "custom_subagent_info": map[string]any{},
-		"extra_config": map[string]any{
-			"disable_parallel_agent": true, "enable_todo_list": true, "enable_core_memory": false,
-			"enable_ask_user_question_tool_user_config": true, "enable_init_command_user_config": false,
-			"enable_chat_memory_user_config": false, "enable_cloud_memory_client_config": false,
-			"disable_exit_plan_mode_tool": true, "visible_session_ids": nil, "hooks_configured": false,
-		},
 		"skill_list": []any{}, "skill_list_changed": false,
-		"access_type": 0, "is_remote_req": false, "mcp_folder_base_path": "",
+		// 渲染上下文与开关
+		"render_context":                     map[string]any{"variables": varsJSON, "references": map[string]any{}},
+		"extra_config":                       traeA3ExtraConfig(),
 		"enable_decouple_model_extra_config": true, "history_message_limit": 600,
-		"raw_rules": rawRules,
+		"raw_rules": traeA3RawRules(system),
 	}
 	if effort != nil && *effort != "" {
 		bodyMap["reasoning_effort_level"] = *effort
@@ -229,79 +244,102 @@ func (a *App) traeA3BuildTaskBody(cred, body map[string]any, model string, effor
 	return bodyMap, allowed, nil
 }
 
-// jsonString JSON 序列化成字符串值（不转义 HTML）
+// jsonString JSON 序列化成字符串值（不转义 HTML 实体）
 func jsonString(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
+	var sb strings.Builder
+	enc := json.NewEncoder(&sb)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return "null"
 	}
-	s := string(b)
-	s = strings.ReplaceAll(s, "\u003c", "<")
-	s = strings.ReplaceAll(s, "\u003e", ">")
-	s = strings.ReplaceAll(s, "\u0026", "&")
-	return s
+	return strings.TrimRight(sb.String(), "\n")
 }
 
-// traeA3BuildHeaders 组装 create_agent_task 请求头
-func (a *App) traeA3BuildHeaders(src, cred map[string]any, pin, requestedAt string) []HeaderKV {
-	token := strOf(cred, "token")
-	uid := strings.TrimSpace(strOf(cred, "userId"))
-	if uid == "" {
-		uid = strings.TrimSpace(strOf(src, "userId"))
-	}
-	appVer := a.traeAppVersionOf(cred)
-	versionCode := Itoa(traeVersionCodeOf(cred))
-	requestID := KiroUUID4()
-	trace := strings.ReplaceAll(requestID, "-", "")
+// ---- 请求头与入口 ----
+
+// traeA3Trace 生成 request-id 与配套的 w3c trace id
+func traeA3Trace() (requestID, trace, traceparent, flowTraceparent string) {
+	requestID = KiroUUID4()
+	trace = strings.ReplaceAll(requestID, "-", "")
 	if len(trace) > 32 {
 		trace = trace[:32]
 	}
-	seed := traeProfileSeed(cred, uid)
-	prof := traeProfileOf(cred, seed)
-	headers := []HeaderKV{
-		{"Content-Type", "application/json"},
+	traceparent = "00-" + trace + "-" + trace[:16] + "-01"
+	flowTraceparent = "04-" + trace + "-" + trace[:16] + "-01"
+	return
+}
+
+// traeA3AuthHeaders 认证与身份类请求头
+func (a *App) traeA3AuthHeaders(cred map[string]any, uid string) []HeaderKV {
+	token := strOf(cred, "token")
+	return []HeaderKV{
 		{"Authorization", "Cloud-IDE-JWT " + token},
 		{"X-Ide-Token", token},
 		{"X-Cloudide-Token", token},
 		{"x-uid", uid},
-		{"x-request-id", requestID},
-		{"x-trae-request-id", requestID},
-		{"Accept", "text/event-stream"},
-		{"User-Agent", "TraeClient/TTNet"},
 		{"x-app-id", traeAppIDFor(a, cred)},
+	}
+}
+
+// traeA3DeviceHeaders 设备画像类请求头
+func (a *App) traeA3DeviceHeaders(cred map[string]any, seed string, prof map[string]string, appVer, versionCode string) []HeaderKV {
+	return []HeaderKV{
 		{"x-app-version-code", versionCode},
 		{"x-ide-version-code", versionCode},
 		{"x-ide-version-type", "stable"},
-		{"x-plugin-channel", "stable_cn"},
-		{"Package-Type", "stable_cn"},
-		{"request-traffic-type", "prod"},
-		{"x-custom-trace-id", trace},
-		{"x-flow-traceparent", "04-" + trace + "-" + trace[:16] + "-01"},
+		{"x-app-version", appVer},
+		{"x-ide-version", appVer},
+		{"App-Version", appVer},
 		{"x-machine-id", traeMachineFor(cred, seed)},
 		{"x-device-id", a.traeDeviceID(cred)},
 		{"x-device-type", prof["deviceType"]},
 		{"x-device-brand", traeA3EncodeComponent(prof["deviceBrand"])},
 		{"x-device-cpu", traeA3DeviceCPU(prof["deviceCpu"])},
 		{"x-os-version", traeA3EncodeComponent(prof["osVersion"])},
-		{"x-app-version", appVer},
-		{"x-ide-version", appVer},
-		{"App-Version", appVer},
+	}
+}
+
+// traeA3BuildHeaders 组装 create_agent_task 请求头
+func (a *App) traeA3BuildHeaders(src, cred map[string]any, pin, requestedAt string) []HeaderKV {
+	uid := strings.TrimSpace(strOf(cred, "userId"))
+	if uid == "" {
+		uid = strings.TrimSpace(strOf(src, "userId"))
+	}
+	appVer := a.traeAppVersionOf(cred)
+	versionCode := Itoa(traeVersionCodeOf(cred))
+	seed := traeProfileSeed(cred, uid)
+	prof := traeProfileOf(cred, seed)
+	requestID, trace, traceparent, flowTraceparent := traeA3Trace()
+
+	headers := []HeaderKV{
+		{"Content-Type", "application/json"},
+		{"Accept", "text/event-stream"},
+		{"User-Agent", "TraeClient/TTNet"},
+		{"x-request-id", requestID},
+		{"x-trae-request-id", requestID},
+		{"x-custom-trace-id", trace},
+		{"x-flow-traceparent", flowTraceparent},
+		{"Traceparent", traceparent},
+		{"x-plugin-channel", "stable_cn"},
+		{"Package-Type", "stable_cn"},
+		{"request-traffic-type", "prod"},
 		{"X-User-Region", "CN"},
 		{"X-Harness", "1"},
 		{"X-Bridge-Transport", "aha"},
 		{"X-Agent-Host-Type", "0"},
 		{"X-Lgw-Req-Sdk-Type", "3"},
-		{"Traceparent", "00-" + trace + "-" + trace[:16] + "-01"},
 		{"X-Request-Pin", pin},
 		{"X-Requested-At", requestedAt},
 		{"X-Requested-At-Ms", strconv.FormatInt(nowMs(), 10)},
 	}
+	headers = append(headers, a.traeA3AuthHeaders(cred, uid)...)
+	headers = append(headers, a.traeA3DeviceHeaders(cred, seed, prof, appVer, versionCode)...)
 	return mergeExtraHeaders(headers, strOf(src, "extra_headers"))
 }
 
 // traeA3BuildRequest 构造 create_agent_task 请求；不满足条件返回明确错误
 func (a *App) traeA3BuildRequest(src, cred, body map[string]any) (*UpstreamRequest, error) {
-	if reason := a.traeA3IneligibleReason(cred, body); reason != "" {
+	if reason := a.traeA3Ineligible(cred, body); reason != "" {
 		return nil, errors.New(reason)
 	}
 	model := strings.TrimSpace(strOf(body, "model"))
