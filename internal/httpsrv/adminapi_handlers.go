@@ -296,6 +296,9 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"probe_logs":       {h: (*Server).adminSettingsExt, ro: true},
 	"payload_settings": {h: (*Server).adminSettingsExt, ro: true},
 	"payload_set":      {h: (*Server).adminSettingsExt},
+	// 客户端身份句改写：按渠道勾选（默认全部反代渠道开启）
+	"prompt_unflag_settings": {h: (*Server).adminSettingsExt, ro: true},
+	"prompt_unflag_set":      {h: (*Server).adminSettingsExt},
 	// 用户自建渠道：是否进入平台调度 + 账号主收益比例（默认都不启用）
 	"user_source_settings": {h: (*Server).adminSettingsExt, ro: true},
 	"user_source_set":      {h: (*Server).adminSettingsExt},

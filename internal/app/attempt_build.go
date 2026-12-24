@@ -127,5 +127,8 @@ func (a *App) prepareForAttempt(body, src map[string]any, id ModelIdentity, key 
 	// 6) thinking 注入/清除（按本次源的能力；能力身份用 CapabilityModelID）
 	a.applyThinkingGate(out, src, id.CapabilityModelID, intent, key)
 
+	// 7) 按渠道改写 system/developer 里的客户端身份句
+	a.applyPromptUnflag(out, src)
+
 	return out, ""
 }

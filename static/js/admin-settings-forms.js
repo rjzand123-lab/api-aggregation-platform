@@ -215,6 +215,25 @@ window.AdminSettingsForms = (() => {
       });
       wireSave(usForm.closest('.card'), saveUserSource);
     }
+
+    // ---------- 客户端身份句改写（手动保存，参与「保存本组全部」） ----------
+    const puForm = document.getElementById('prompt-unflag-form');
+    if (puForm) {
+      const savePromptUnflag = async () => {
+        const channels = [...puForm.querySelectorAll('input.prompt-unflag-ch:checked')].map(el => el.value);
+        await Api.call('/api/admin?route=prompt_unflag_set', {
+          method: 'POST',
+          body: { channels },
+          csrf: true,
+        });
+        App.flash('已保存');
+      };
+      puForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        try { await savePromptUnflag(); } catch (err) { AdminCommon.apiErr(err); }
+      });
+      wireSave(puForm.closest('.card'), savePromptUnflag);
+    }
   }
 
   return { namingRadios, namingPreview, bind };

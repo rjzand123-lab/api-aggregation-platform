@@ -30,7 +30,7 @@
   if (!fetched) return;
   // 2026-12-08：pay / exh / md / mdRec 已随卡片搬到别的页（订单 / 商品 / 内容安全），
   // 本页不再取它们——少三个请求，也少三处「搬走了但取数还在」的死代码。
-  const { d, m, n, g, rt, pl, cdn, q, rpm, hd, rep, u, ua, us } = fetched;
+    const { d, m, n, g, rt, pl, pu, cdn, q, rpm, hd, rep, u, ua, us } = fetched;
 
   const namingRadios = AdminSettingsForms.namingRadios(n);
   const namingPreview = modeKey => AdminSettingsForms.namingPreview(n, modeKey);
@@ -41,8 +41,8 @@
     ${AdminSettingsLayout.shell([
       {
         id: 'g-access', title: '接入与模型',
-        note: '决定对外模型 ID 的形态与选源方式——客户端拿到的模型名、网关怎么挑源、用户自建渠道是否进入调度都在这里。',
-        cards: [AdminSettingsBasics.namingCard(namingRadios, namingPreview(n.mode)), AdminSettingsRouting.card(rt), AdminSettingsBasics.userSourceCard(us)],
+        note: '决定对外模型 ID 的形态、选源方式与按渠道的客户端身份句改写——客户端拿到的模型名、网关怎么挑源、用户自建渠道是否进入调度都在这里。',
+        cards: [AdminSettingsBasics.namingCard(namingRadios, namingPreview(n.mode)), AdminSettingsRouting.card(rt), AdminSettingsBasics.userSourceCard(us), AdminSettingsBasics.promptUnflagCard(pu)],
       },
       {
         id: 'g-fault', title: '容错与冷却',

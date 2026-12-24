@@ -303,6 +303,9 @@ func (a *App) PrepareUpstreamRequestEx(body map[string]any, src map[string]any, 
 	// 6) thinking 注入（两级开关）
 	a.applyThinkingGate(out, src, model, intent, keyOf(client))
 
+	// 7) 按渠道改写 system/developer 里的客户端身份句（默认全部反代渠道开启）
+	a.applyPromptUnflag(out, src)
+
 	return out, ""
 }
 

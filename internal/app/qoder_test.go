@@ -139,27 +139,6 @@ func TestQoderWireMessagesSanitize(t *testing.T) {
 	}
 }
 
-func TestQoderWireMessagesUnflagSystem(t *testing.T) {
-	msgs := []any{
-		map[string]any{"role": "system", "content": "You are an AI agent powered by DeepSeek Harness.\n规则正文"},
-		map[string]any{"role": "user", "content": "You are an AI agent powered by DeepSeek Harness."},
-	}
-	out, sysParts, _ := qoderWireMessages(msgs, "dfmodel")
-	sysText := strOf(sysParts[0].(map[string]any), "text")
-	if strings.Contains(sysText, "DeepSeek Harness") || !strings.Contains(sysText, "local coding harness") {
-		t.Fatalf("system 身份句应被改写，实际 %q", sysText)
-	}
-	first := out[0].(map[string]any)
-	parts := first["content"].([]any)
-	if !strings.Contains(strOf(parts[0].(map[string]any), "text"), "local coding harness") {
-		t.Fatalf("messages[0].content 应与 system 部件一致，实际 %v", first["content"])
-	}
-	user := out[1].(map[string]any)
-	if qoderMsgText(user["content"]) != "You are an AI agent powered by DeepSeek Harness." {
-		t.Fatalf("用户内容不应被改写，实际 %v", user["content"])
-	}
-}
-
 func TestQoderUnwrapAndAggregate(t *testing.T) {
 	inner := `{"id":"chatcmpl-1","model":"dfmodel","choices":[{"delta":{"content":"hello"}}]}` + "\n\n" +
 		`{"id":"chatcmpl-1","model":"dfmodel","choices":[{"delta":{"content":" world"},"finish_reason":"stop"}]}` + "\n\n" +

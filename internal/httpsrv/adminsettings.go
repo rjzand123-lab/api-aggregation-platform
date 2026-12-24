@@ -52,6 +52,10 @@ func (s *Server) adminSettingsExt(w http.ResponseWriter, r *http.Request, route 
 		s.adminSettingsExtPayloadSettings(w, r)
 	case "payload_set":
 		s.adminSettingsExtPayloadSet(w, r)
+	case "prompt_unflag_settings":
+		s.adminSettingsPromptUnflagSettings(w, r)
+	case "prompt_unflag_set":
+		s.adminSettingsPromptUnflagSet(w, r)
 	case "user_source_settings":
 		s.adminSettingsUserSourceSettings(w, r)
 	case "user_source_set":

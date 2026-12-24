@@ -1,7 +1,7 @@
 /* ============================================================
    管理后台 · 系统设置 / 基础卡片（admin-settings-basics.js）
-   职责：渲染 5 张「表单一类」卡片——会话安全 / 营销激励 / 调试模式 / 请求载荷记录 /
-         模型命名模式。（界面字号卡片在 admin-settings-ui.js。）
+   职责：渲染「表单一类」卡片——会话安全 / 营销激励 / 调试模式 / 请求载荷记录 /
+         用户自建渠道 / 客户端身份句改写 / 模型命名模式。（界面字号卡片在 admin-settings-ui.js。）
    用法：admin-settings.js 调 xxxCard(数据) 取 HTML，拼进 AdminSettingsLayout.shell() 的分组里，
         再由 admin-settings.js 统一绑定事件（事件仍在主文件，卡片本身无状态）。
    安全：所有动态文案经 App.esc 转义；数字字段仅作 value 属性用（+v 强转，避免注入）。
@@ -194,6 +194,40 @@ const AdminSettingsBasics = (() => {
     </div>`;
   }
 
+  // ---------- 客户端身份句改写（接入与模型） ----------
+  /** 按渠道勾选：system/developer 里命中身份句时按内置规则改写（默认全部反代渠道） */
+  function promptUnflagCard(pu) {
+    const channels = (pu && pu.channels) || [];
+    if (!channels.length) {
+      return `
+    <div class="card">
+      <b>客户端身份句改写</b>
+      <p style="margin:8px 0 0;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.7;">
+        渠道列表读取失败，请刷新页面后重试。
+      </p>
+    </div>`;
+    }
+    const boxes = channels.map(c => `
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;min-height:32px;cursor:pointer;">
+          <input type="checkbox" class="prompt-unflag-ch" value="${T(c.id)}" ${c.enabled ? 'checked' : ''}>
+          <span>${T(c.name)}${c.relay ? ' <span style="color:var(--ink-dim);font-size:var(--fs-1, 11px);">反代</span>' : ''}</span>
+        </label>`).join('');
+    return `
+    <div class="card span-2" id="prompt-unflag-card">
+      <b>客户端身份句改写</b>
+      <p style="margin:8px 0 14px;font-size:var(--fs-1, 11px);color:var(--ink-dim);line-height:1.7;">
+        发给上游前，勾选渠道的 <b>system / developer</b> 消息里如果出现客户端身份句
+        （如 <code>You are an AI agent powered by DeepSeek Harness.</code>），会按内置规则改写为普通表述，
+        避免上游排队（如 Qoder 的 10605）或拒答；<b>不改用户消息</b>。
+        默认勾选全部反代渠道；普通协议默认不勾，可按需开启。
+      </p>
+      <form id="prompt-unflag-form">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;">${boxes}</div>
+        <button class="btn primary" type="submit" style="margin-top:14px;">保存改写渠道</button>
+      </form>
+    </div>`;
+  }
+
   // ---------- 模型命名模式（接入与模型） ----------
   /** 模型命名模式：决定 /v1/models 模型 ID 前缀样式 */
   function namingCard(radiosHtml, previewHtml) {
@@ -216,5 +250,5 @@ const AdminSettingsBasics = (() => {
   // uiCard 已拆到 admin-settings-ui.js（AdminSettingsUI.card）：那张卡从一组单选
   // 变成四组小节后，与本文件的会话/营销/调试开关不是同一件事，留在这里只是让
   // 下次改字号的人先翻过三张卡片。
-  return { sessionCard, marketingCard, debugCard, payloadCard, userSourceCard, namingCard, fmtBytes };
+  return { sessionCard, marketingCard, debugCard, payloadCard, userSourceCard, promptUnflagCard, namingCard, fmtBytes };
 })();

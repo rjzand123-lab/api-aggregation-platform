@@ -1,7 +1,6 @@
 // Qoder 对话请求组装：OpenAI chat 请求体 → Qoder agent_chat_generation 载荷。
 // 行为对齐 OFM qoder 插件：app 客户端身份、消息 parts 结构、轮次身份
-// （request_set_id 复用）、parameters 带 enable_thinking，并对 system 提示做
-// 客户端身份兼容改写（上游会对含 DeepSeek Harness 身份句的请求排队 10605）。
+// （request_set_id 复用）、parameters 带 enable_thinking。
 package app
 
 import (
@@ -9,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"hash/fnv"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -25,34 +23,6 @@ const (
 )
 
 // ---- 消息与工具翻译 ----
-
-// qoderUnflagRules 与 OFM autoclaw unflag() 同口径：上游会对部分客户端身份句排队，
-// 改写 system/developer 文本后再发。只作用于 system/developer，不改用户内容。
-var qoderUnflagRules = []struct {
-	re   *regexp.Regexp
-	repl string
-}{
-	{regexp.MustCompile(`(?i)You are an AI agent,?\s+powered by DeepSeek\s+Harness\.?`), "You are an AI agent powered by a local coding harness."},
-	{regexp.MustCompile(`(?i)\bDeepSeek\s+Harness\b`), "DeepSeek"},
-	{regexp.MustCompile(`(?i)You are Claude Code`), "You are the Claude Code CLI"},
-	{regexp.MustCompile(`(?i)You are Codex`), "You are the Codex agent"},
-	{regexp.MustCompile(`(?i)Codex CLI`), "Codex command-line tool"},
-	{regexp.MustCompile(`(?i)You are opencode`), "You are the opencode agent"},
-	{regexp.MustCompile(`(?i)You are Cursor`), "You are the Cursor agent"},
-	{regexp.MustCompile(`(?i)You are Cline`), "You are the Cline agent"},
-	{regexp.MustCompile(`(?i)You are Qwen Code`), "You are the Qwen Code agent"},
-	{regexp.MustCompile(`(?i)You are ZCode`), "You are the ZCode agent"},
-	{regexp.MustCompile(`(?i)This conversation is powered by GLM-([\w-]+(?:\.[\w-]+)*)`), "This conversation is powered by the GLM-$1 model"},
-	{regexp.MustCompile(`(?i)powered by the model GLM-([\w-]+(?:\.[\w-]+)*)(\s*\[[\w-]+\])?`), "powered by the GLM-$1 model"},
-}
-
-// qoderUnflagSystem 改写 system/developer 文本里的客户端身份句
-func qoderUnflagSystem(s string) string {
-	for _, r := range qoderUnflagRules {
-		s = r.re.ReplaceAllString(s, r.repl)
-	}
-	return s
-}
 
 // qoderMsgText 取消息纯文本（字符串或 content parts）
 func qoderMsgText(content any) string {
@@ -140,7 +110,7 @@ func qoderWireMessages(messages []any, modelKey string) (out []any, systemParts 
 		}
 	}
 	sysText := "You are a Qoder agent. Use the instructions below and the tools available to you to assist the user."
-	if sys := qoderUnflagSystem(strings.Join(sysTexts, "\n\n")); sys != "" {
+	if sys := strings.Join(sysTexts, "\n\n"); sys != "" {
 		sysText += "\n\n" + sys
 	}
 	systemParts = []any{map[string]any{"type": "text", "text": sysText}}

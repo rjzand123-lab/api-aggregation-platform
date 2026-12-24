@@ -128,6 +128,11 @@
 #     而这正是这个功能的全部价值），以及三列 IP 真的落库。
 !internal/app/clientip_info_test.go
 !internal/app/loginip_test.go
+# 客户端身份句改写（2026-12-24）：规则表、默认反代渠道集合与「只改 system/developer
+# 不改用户消息」是 Qoder 不再 10605 排队的回归线，错一处就会静默复发；
+# 管理端路由用例钉住默认勾选全部反代渠道与未知渠道拒绝。
+!internal/app/prompt_unflag_test.go
+!internal/httpsrv/adminsettings_promptunflag_test.go
 # 异常交叉分析的判据（2026-12-11）：三个阈值常量是「误报多少」的唯一旋钮，
 # 写成 1 会让所有用户上榜、写成 100 则永远为空——两者都等于功能失效且不报错。
 # 网段表达式写错家族分支会让名单要么爆长要么全空，同样不会报错。
