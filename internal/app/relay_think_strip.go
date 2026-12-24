@@ -1,50 +1,12 @@
 // 反代渠道的思考字段去矛盾：只留一个字段，避免给上游发互斥信号。
-//
-// ## 修的真实故障（2026-11-27 实测）
-//
-// 用 DSH 的真实请求走完整链路，实测输出：
-//
-//	输入：reasoning_effort=low, thinking_token_budget=2048
-//	输出：reasoning_effort=low, thinking_token_budget=2048   ← 两个都留着
-//
-// 上游同时收到「低思考」与「思考预算 2048」两个**互斥**信号，
-// 行为不可预测：可能按 low 走浅思考，也可能按 budget 走。
-//
-// ## 为什么反代渠道会漏掉
-//
-// prepare_part3.go 对反代协议整体跳过 AdaptFields 的语义改写
-// （见 field_adapt.go 的 relayProtoPassthrough），理由是「不能把 OpenAI
-// 的字段形态套到私有协议上」——这个理由本身是对的。
-//
-// 但「形态不改」被误用成了「字段全留」：NormalizeRelayEffort 只归一
-// reasoning_effort 的**取值**，其余思考字段（thinking / enable_thinking /
-// thinking_token_budget / preserve_thinking …）全部原样透传。
-// 于是那套精心设计的思考意图统一层对 workbuddy/qoder/trae 完全不起作用。
-//
-// ## 本模块的边界
-//
-// 只做**删除**，不新增、不改形态、不改取值：
-//
-//	保留：该源实测支持的那个字段（由 NormalizeRelayEffort 决定取值）
-//	删除：其余所有思考类字段
-//
-// 这样既尊重「私有协议不套 OpenAI 形态」，又不会让上游收到矛盾信号。
-// 没有实测能力数据时**一个字段都不删**——「能力未知」按既有约定透传，
-// 不猜（猜错会把本来能用的字段删掉，比留着更糟）。
-//
-// ## 为什么不顺手改取值
-//
-// 取值归一是 NormalizeRelayEffort 的职责，它已经做了（按实测档位就近归一）。
-// 本模块只负责「留哪个字段」，两件事分开，各自可独立测试与回退。
+// 反代渠道整体跳过 AdaptFields 语义改写，此前把思考类字段全部透传，上游会同时
+// 收到「低思考」与「思考预算」两个互斥信号。本模块只做删除：保留该源实测支持的
+// 那个字段，删掉其余思考类字段；能力未知时一个都不删。取值归一是
+// NormalizeRelayEffort 的职责，本模块只决定「留哪个字段」。决策记录见提交说明与知识库。
 package app
 
-// relayThinkFieldKeep 该源实测形态对应的「要保留的字段名」
-//
-// 返回空串表示无法判断该留哪个（调用方应原样返回，不删任何字段）。
-//
-// 形态到字段名的映射来自 thinking_render.go 的 renderOn/renderOff 实际写出的
-// 字段：形态是 reasoning_effort 就写 reasoning_effort，形态是 thinking
-// 就写 thinking。这里只做反查，不引入新的形态定义。
+// relayThinkFieldKeep 该源实测形态对应的「要保留的字段名」。
+// 空串表示无法判断该留哪个；映射来自 thinking_render.go 的 renderOn/renderOff。
 func relayThinkFieldKeep(form thinkFieldForm) string {
 	switch form {
 	case FormReasoningEffort:
@@ -60,12 +22,8 @@ func relayThinkFieldKeep(form thinkFieldForm) string {
 	return ""
 }
 
-// StripRelayThinkConflicts 反代渠道的思考字段去矛盾
-//
+// StripRelayThinkConflicts 反代渠道的思考字段去矛盾（调用点在 NormalizeRelayEffort 之后）。
 // 返回处理后的 body（未改动时返回原对象，不复制）。
-//
-// 调用点在 NormalizeRelayEffort 之后：先由那个模块把取值归一好，
-// 再由本模块决定留哪个字段。
 func (a *App) StripRelayThinkConflicts(body map[string]any, src map[string]any, model string) map[string]any {
 	if body == nil || src == nil {
 		return body
@@ -86,6 +44,13 @@ func (a *App) StripRelayThinkConflicts(body map[string]any, src map[string]any, 
 	keep := relayThinkFieldKeep(cap.Form)
 	// 思考预算字段与些档位字段不互斥：它是额度不是开关，留着才能让上游少想。
 	budgetKeep := map[string]bool{"thinking_token_budget": true, "thinking_budget": true}
+	// workBuddy 只认开关不认档位：applyRelayThinkTier 写的 thinking.type:disabled
+	// 必须留下，否则会被「保留 reasoning_effort」逻辑删掉、上游又照常思考。
+	if lowerTrim(strOf(src, "protocol")) == "workbuddy" {
+		if th, ok := body["thinking"].(map[string]any); ok && strOf(th, "type") == "disabled" {
+			return body
+		}
+	}
 
 	// 先数一下有几个思考字段：<=1 个且就是要保留的那个 → 无需改动
 	present := make([]string, 0, len(thinkFields))

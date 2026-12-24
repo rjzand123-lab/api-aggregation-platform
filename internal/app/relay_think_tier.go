@@ -69,6 +69,18 @@ func (a *App) applyRelayThinking(body map[string]any, src map[string]any, model 
 	return a.StripRelayThinkConflicts(body, src, model)
 }
 
+// workbuddyLowestEffortDisables 判断是否该按「关闭思考」下发。
+// 实测（2026-12-24，source 79 workbuddy/deepseek-v4.1-flash）：只有
+// thinking.type:disabled 让 reasoning_tokens=0；reasoning_effort 各档与
+// thinking_token_budget 都不改变思考量（low 30、high 36）。故最低档改发开关。
+// 仅客户端明确选最低档或关闭时触发，medium 及以上仍按档位下发。
+func workbuddyLowestEffortDisables(intent ThinkingIntent, want Effort) bool {
+	if intent.Want == ThinkOff {
+		return true
+	}
+	return want == EffortLow || want == EffortMinimal
+}
+
 // applyRelayThinkTier 按形态落地意图：thinking 对象写预算，其余只改档位值
 func (a *App) applyRelayThinkTier(body map[string]any, src map[string]any, model string,
 	intent ThinkingIntent, policy CompatPolicy) map[string]any {
@@ -83,6 +95,14 @@ func (a *App) applyRelayThinkTier(body map[string]any, src map[string]any, model
 	want, ok := relayThinkEffort(intent, learned, policy)
 	if !ok {
 		return body
+	}
+	// workBuddy 只认开关不认档位：最低档/关闭直接发 thinking.type:disabled，
+	// 并把档位字段摘掉，避免「发了 budget 却照想」的假象。
+	if lowerTrim(strOf(src, "protocol")) == "workbuddy" && workbuddyLowestEffortDisables(intent, want) {
+		nb := copyMap(body)
+		delete(nb, "reasoning_effort")
+		nb["thinking"] = map[string]any{"type": "disabled"}
+		return nb
 	}
 	if cap.Form == FormThinkingObject {
 		return applyRelayThinkObject(body, want, intent)

@@ -10,7 +10,7 @@ import "testing"
 
 var ensureCompat = ClientKeyCompat{Mode: CompatEnsure, Fields: map[string]CompatPolicy{}}
 
-// 修复后：客户端要 low，落到反代渠道仍然是 low，不再被抬到 high
+// 修复后：客户端要 low，workbuddy 上游只认开关，low 应发 thinking.type:disabled
 func TestRelayTierKeepsClientLow(t *testing.T) {
 	a := &App{}
 	src := map[string]any{"id": 0, "protocol": "workbuddy"}
@@ -20,8 +20,12 @@ func TestRelayTierKeepsClientLow(t *testing.T) {
 	}
 	out := a.applyRelayThinking(copyMap(body), src, "deepseek-v4-flash",
 		ParseClientIntent(body), ensureCompat)
-	if got := out["reasoning_effort"]; got != "low" {
-		t.Fatalf("低档被抬高：reasoning_effort=%v（整包 %v）", got, out)
+	if got := out["reasoning_effort"]; got != nil {
+		t.Fatalf("low 档不应保留 reasoning_effort（上游只认开关），实际 %v（整包 %v）", got, out)
+	}
+	th, _ := out["thinking"].(map[string]any)
+	if th == nil || th["type"] != "disabled" {
+		t.Fatalf("low 档应发 thinking.type=disabled，实际 %v", th)
 	}
 }
 
