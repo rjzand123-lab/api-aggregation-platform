@@ -48,8 +48,10 @@ const (
 	QoderOpenAPIRefreshPath = "/api/v1/jobToken/refresh"
 	// QoderOpenAPIUserInfoPath 用户信息（取 uid）
 	QoderOpenAPIUserInfoPath = "/api/v1/userinfo"
-	// QoderOpenAPIUsagePath 额度查询
-	QoderOpenAPIUsagePath = "/api/v2/quota/usage"
+	// QoderOpenAPIUsagePath 额度查询（App 账号侧，Bearer + ClientType 10）
+	QoderOpenAPIUsagePath = "/sash/api/v2/me/usage"
+	// QoderOpenAPILegacyUsagePath 旧额度查询（COSY 签名；主接口失败时兜底）
+	QoderOpenAPILegacyUsagePath = "/api/v2/quota/usage"
 	// QoderOpenAPIPlanPath 订阅计划
 	QoderOpenAPIPlanPath = "/api/v2/user/plan"
 	// QoderOpenAPIStatusPath 用户状态

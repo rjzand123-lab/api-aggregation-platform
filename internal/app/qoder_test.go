@@ -333,3 +333,55 @@ func TestQoderQueueMarkIfQueuedKeepsNormalStream(t *testing.T) {
 	}
 	_ = res.StreamBody.Close()
 }
+
+func TestQoderShapeUsageAccountPools(t *testing.T) {
+	doc := map[string]any{
+		"displayMode": "qoder",
+		"qoderUsage": map[string]any{
+			"userType":   "personal_standard",
+			"userQuota":  map[string]any{"total": float64(0), "used": float64(0), "remaining": float64(0), "unit": "credits"},
+			"addOnQuota": map[string]any{"total": float64(100), "used": float64(0), "remaining": float64(100), "unit": "credits"},
+			"dedicatedResourcePackages": []any{
+				map[string]any{"name": "专用包", "total": float64(50), "remaining": float64(30), "expiresAt": float64(1790000000000)},
+			},
+		},
+	}
+	shape, ok := qoderShapeUsage(doc)
+	if !ok {
+		t.Fatal("qoderUsage 形状应解析成功")
+	}
+	if shape.Remaining == nil || *shape.Remaining != 130 {
+		t.Fatalf("剩余应为各包之和 130，got=%v", shape.Remaining)
+	}
+	if shape.Total == nil || *shape.Total != 150 {
+		t.Fatalf("总额应为各包容量之和 150，got=%v", shape.Total)
+	}
+	if shape.Used == nil || *shape.Used != 20 {
+		t.Fatalf("已用应为 50-30=20，got=%v", shape.Used)
+	}
+	if len(shape.Packages) != 3 {
+		t.Fatalf("应有 3 个额度包，got=%d", len(shape.Packages))
+	}
+	if shape.Packages[2]["name"] != "专用包" || shape.Packages[2]["end_time"] != "2026-09-21" {
+		t.Fatalf("专用包明细不对: %v", shape.Packages[2])
+	}
+	res := qoderCreditsFromShape(shape)
+	if !res.OK || res.Remain != 130 || res.Total == nil || *res.Total != 150 || len(res.Packages) != 3 {
+		t.Fatalf("归一结果不对: %+v", res)
+	}
+}
+
+func TestQoderShapeUsageLegacyAndEnterprise(t *testing.T) {
+	legacy := map[string]any{"userQuota": map[string]any{"total": "10", "used": "4"}}
+	if shape, ok := qoderShapeUsage(legacy); !ok || shape.Remaining == nil || *shape.Remaining != 6 {
+		t.Fatalf("旧形状应能按 total-used 推导剩余 6: %+v ok=%v", shape, ok)
+	}
+	flat := map[string]any{"total": float64(200), "used": float64(50), "remaining": float64(150)}
+	if shape, ok := qoderShapeUsage(flat); !ok || shape.Remaining == nil || *shape.Remaining != 150 {
+		t.Fatalf("扁平形状应解析成功: %+v ok=%v", shape, ok)
+	}
+	ent := map[string]any{"displayMode": "enterprise"}
+	if shape, ok := qoderShapeUsage(ent); ok || shape.Message == "" {
+		t.Fatalf("企业账号应返回提示且不解析为数字: %+v ok=%v", shape, ok)
+	}
+}
