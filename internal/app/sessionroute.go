@@ -2,32 +2,7 @@
 //
 // ## 为什么从「按源绑定」改成「全局绑定」
 //
-// 改造前键格式（sessionbind_part2.go）：
-//
-//	sess:{clientKeyID}:{sourceID}:{fingerprint}
-//
-// 源 ID 掺在键里，导致「换源 = 换键 = 读不到原绑定」。
-// 后果（2026-11-30 审计确认）：管理员调整渠道 priority、或新增一个更高
-// 优先级的渠道，已绑定会话就会迁移到别的渠道——这违背产品规则：
-//
-//	同一个有效会话，必须尽可能持续使用首次成功建立的
-//	「channel + internal account」组合。
-//
-// 改造后键格式：
-//
-//	session_route:{clientKeyID}:{fingerprint}
-//
-// 渠道与账号作为一个**完整组合**存在值里，不再拆到键上。
-// 这样渠道层排序只影响「没有绑定的新会话」，不影响已绑定会话。
-//
-// ## 为什么源隔离没有丢失
-//
-// 旧设计掺 sourceID 的目的是「避免 failover 切源时互相覆盖绑定」
-// （见旧 sessionbind_part2.go:80-82 注释）。
-// 新设计通过**组合原子性**达到同一目的：source_id 与 key_id 必须
-// 同时写入、同时校验，禁止出现「源是 A、账号是 B 源的账号」这种半绑定。
-//
-// 键里仍有 clientKeyID：不同客户端 Key 互不干扰。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import "time"
@@ -65,6 +40,62 @@ const (
 	MigrateReasonLegacy = "legacy_migrated"
 )
 
+// 迁移/失效原因（阶段 4 定稿枚举，与调度器排除原因、session_bindings.invalidated_reason 共用）
+//
+// 上面的 MigrateReasonKeyQuota / MigrateReasonKeyCredit / MigrateReasonSourceNoModel
+// 是改造前的历史取值，只用于读取旧 Redis 绑定里的 MigrationReason；新写入统一用下列取值。
+const (
+	// MigrateReasonQuotaExhausted 账号额度耗尽
+	MigrateReasonQuotaExhausted = "quota"
+	// MigrateReasonCreditExhausted 账号积分用完
+	MigrateReasonCreditExhausted = "credit"
+	// MigrateReasonModelUnsupported 渠道不支持本次模型
+	MigrateReasonModelUnsupported = "unsupported_model"
+	// MigrateReasonCircuitOpen 渠道或账号熔断打开
+	MigrateReasonCircuitOpen = "circuit_open"
+	// MigrateReasonExpired 绑定过期
+	MigrateReasonExpired = "expired"
+	// MigrateReasonAccountDisabled 账号被禁用
+	MigrateReasonAccountDisabled = "disabled"
+	// MigrateReasonAccountExpired 账号有效期已过
+	MigrateReasonAccountExpired = "account_expired"
+	// MigrateReasonNewSession 消息数回退等判定为新会话
+	MigrateReasonNewSession = "new_session"
+)
+
+// MigrateReasonLabel 迁移/失效原因的中文展示文案（管理端与日志用）
+func MigrateReasonLabel(reason string) string {
+	switch reason {
+	case MigrateReasonNone:
+		return "未迁移"
+	case MigrateReasonKeyGone:
+		return "账号已删除"
+	case MigrateReasonKeyQuota, MigrateReasonQuotaExhausted:
+		return "账号额度耗尽"
+	case MigrateReasonKeyCredit, MigrateReasonCreditExhausted:
+		return "账号积分用完"
+	case MigrateReasonSourceGone:
+		return "渠道不可用"
+	case MigrateReasonSourceNoModel, MigrateReasonModelUnsupported:
+		return "渠道不支持该模型"
+	case MigrateReasonNoKeyLeft:
+		return "渠道无可用账号"
+	case MigrateReasonLegacy:
+		return "旧绑定兼容迁移"
+	case MigrateReasonCircuitOpen:
+		return "渠道或账号熔断"
+	case MigrateReasonExpired:
+		return "绑定过期"
+	case MigrateReasonAccountDisabled:
+		return "账号已禁用"
+	case MigrateReasonAccountExpired:
+		return "账号已过期"
+	case MigrateReasonNewSession:
+		return "判定为新会话"
+	}
+	return reason
+}
+
 // SessionRoute 全局会话绑定
 //
 // SourceID 与 KeyID 必须成对有效：任一为 0 都视为无绑定。
@@ -99,6 +130,24 @@ type SessionRoute struct {
 	// PrevSourceID/PrevKeyID 迁移前的组合（仅审计）
 	PrevSourceID int `json:"prev_source_id"`
 	PrevKeyID    int `json:"prev_key_id"`
+	// SessionID 归一化会话 ID（阶段 4；旧 JSON 缺失时为空）
+	SessionID string `json:"session_id,omitempty"`
+	// Source 会话 ID 来源标识（见 SessionSource* 常量）
+	Source string `json:"source,omitempty"`
+	// ProviderID 供应商 id（审计用，旧 JSON 缺失为 0）
+	ProviderID int `json:"provider_id,omitempty"`
+	// AccountKey 账号稳定标识（source_keys.account_key）
+	AccountKey string `json:"account_key,omitempty"`
+	// UpstreamModel 最近成功使用的上游模型名
+	UpstreamModel string `json:"upstream_model,omitempty"`
+	// PublicModel 客户端请求的公共模型名
+	PublicModel string `json:"public_model,omitempty"`
+	// CapabilitySnapshotID 能力快照 id（0 = 未记录）
+	CapabilitySnapshotID int64 `json:"capability_snapshot_id,omitempty"`
+	// ExpiresAt 绑定过期时间（Unix 秒，0 = 未知/沿用 TTL）
+	ExpiresAt int64 `json:"expires_at,omitempty"`
+	// InvalidatedReason 失效/迁移原因（与 MigrationReason 同值，供审计对齐）
+	InvalidatedReason string `json:"invalidated_reason,omitempty"`
 }
 
 // Valid 绑定是否可用（渠道与账号必须成对存在）
@@ -125,12 +174,13 @@ type SessionRouteGetResult struct {
 //
 // 沿用旧机制（sessionbind_part2.go 的 msgCount 回退判定）：
 // 同一段对话 messages 只增不减，回退说明用户开了新对话。
-//
-// 为什么不能「仅因模型变化」判新会话：产品规则明确禁止。
-// 模型名只记 LastModel 供审计，不参与本判定。
+// 详细决策记录已移入知识库与提交说明。
 func ShouldTreatAsNewSession(bound *SessionRoute, currentMsgCount int) bool {
 	if !bound.Valid() || currentMsgCount <= 0 || bound.MessageCount <= 0 {
 		return false
+	}
+	if bound.ExpiresAt > 0 && time.Now().Unix() > bound.ExpiresAt {
+		return true
 	}
 	return currentMsgCount < bound.MessageCount
 }
@@ -177,4 +227,44 @@ func migratedSessionRoute(prev *SessionRoute, sourceID, keyID, msgCount int, mod
 		r.PrevKeyID = prev.KeyID
 	}
 	return r
+}
+
+// SessionBindingHost 会话绑定的统一判定结果（选源层与账号层共用同一函数）。
+type SessionBindingHost struct {
+	// Route 参与判定的绑定
+	Route *SessionRoute
+	// MsgCount 本次请求 messages 条数
+	MsgCount int
+	// NewSession 是否判定为新会话（消息数回退 / 绑定过期）
+	NewSession bool
+	// Reason 判定原因（MigrateReasonNewSession / MigrateReasonExpired；空 = 沿用绑定）
+	Reason string
+}
+
+// Usable 绑定是否可继续沿用（有效且未被判为新会话）
+func (h SessionBindingHost) Usable() bool {
+	return h.Route.Valid() && !h.NewSession
+}
+
+// ResolveSessionBindingHost 会话绑定判定的唯一入口。
+//
+// ResolveBoundSource（选源层）、boundKeyForRequest/BindForCurrentRequest（账号层）
+// 与 sessionLockedState（切源判定）必须全部调用本函数，禁止各自再写一份
+// 「是否新会话」判断，否则同一请求会在两层得到相反结论。
+func (a *App) ResolveSessionBindingHost(route *SessionRoute, msgCount int) SessionBindingHost {
+	h := SessionBindingHost{Route: route, MsgCount: msgCount}
+	if !route.Valid() {
+		return h
+	}
+	if route.ExpiresAt > 0 && a.Now().Unix() > route.ExpiresAt {
+		h.NewSession = true
+		h.Reason = MigrateReasonExpired
+		return h
+	}
+	if ShouldTreatAsNewSession(route, msgCount) {
+		h.NewSession = true
+		h.Reason = MigrateReasonNewSession
+		return h
+	}
+	return h
 }

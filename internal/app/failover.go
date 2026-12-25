@@ -196,6 +196,11 @@ type FailoverResult struct {
 
 	// RequestID 统一请求 ID（observability 中间件生成）：成功/失败日志都带回写
 	RequestID string
+
+	// DispatchDecisionID / DispatchStrategy / SessionID 调度审计字段（新引擎启用时填充）
+	DispatchDecisionID int64
+	DispatchStrategy   string
+	SessionID          string
 }
 
 // FailoverMaxSources 备源遍历上限（夹紧 1-8）
@@ -229,8 +234,6 @@ func RateLimitCodes(src map[string]any) map[int]bool {
 }
 
 // ---- 合并自 failover_part2.go ----
-
-// 本文件由 failover.go 按职责拆分而来（原文件超 200 行硬上限）。
 
 // ProxyWithFailover 带故障切换的转发
 //
@@ -281,6 +284,10 @@ func (a *App) ProxyWithFailover(
 	failed.SessionFP, failed.SessionMsgCount = sess.Fingerprint, sess.MsgCount
 	failed.PendingLogID = pendingID
 	failed.RequestID = reqID
+	if a.DispatchEnabled() {
+		failed.DispatchDecisionID, failed.DispatchStrategy = a.recordFinalDispatchFailure(
+			client, clientModel, tierHint, bctx, src, lastFail)
+	}
 	return failed
 }
 
@@ -341,6 +348,9 @@ func (a *App) fallbackChain(ctx context.Context, src, body map[string]any, strea
 	if r := a.trySource(ctx, src, body, stream, clientModel, keys, allowModelSwitch, retryDeadline, bctx, lastFail); r != nil {
 		a.SourceCooldownClear(intOf(src, "id"))
 		r.Client = client
+		if a.DispatchEnabled() {
+			a.recordDispatchSuccess(client, clientModel, tierHint, bctx, r)
+		}
 		return r
 	}
 
@@ -358,8 +368,6 @@ func (a *App) fallbackChain(ctx context.Context, src, body map[string]any, strea
 }
 
 // ---- 合并自 failover_part3.go ----
-
-// 本文件由 failover.go 按职责拆分而来（原文件超 200 行硬上限）。
 
 // trySource 尝试一个源直到彻底失败
 func (a *App) trySource(
@@ -424,16 +432,25 @@ func (a *App) tryBackups(
 	max := a.FailoverMaxSources()
 
 	for len(tried) <= max {
-		// 必须把 tierHint 传下去：主源是按「显式档位前缀」选的（如「高级/deepseek-flash」），
-		// 详细决策记录已移入知识库与提交说明。
-		cands := a.SourceCandidates(clientModel, tried, SelectCtx{
-			KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask, RelayAllowed: client.RelayAllowed, ExtraTierMask: client.ExtraOnlyTierMask(),
-			TierHint: tierHint,
-		})
-		if len(cands) == 0 {
+		var next map[string]any
+		if a.DispatchEnabled() {
+			// 新引擎：失败后按 ExcludeIDs 累积重新调度并写入 100% 失败决策。
+			next = a.dispatchNextSource(client, clientModel, tierHint, bctx, tried)
+		} else {
+			// 必须把 tierHint 传下去：主源是按「显式档位前缀」选的（如「高级/deepseek-flash」），
+			// 详细决策记录已移入知识库与提交说明。
+			cands := a.SourceCandidates(clientModel, tried, SelectCtx{
+				KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask, RelayAllowed: client.RelayAllowed, ExtraTierMask: client.ExtraOnlyTierMask(),
+				TierHint: tierHint,
+			})
+			if len(cands) == 0 {
+				break
+			}
+			next = cands[0]
+		}
+		if next == nil {
 			break
 		}
-		next := cands[0]
 		tried = append(tried, intOf(next, "id"))
 
 		backupBody := copyMap(body)
@@ -460,8 +477,6 @@ func (a *App) tryBackups(
 }
 
 // ---- 合并自 failover_part4.go ----
-
-// 本文件由 failover.go 按职责拆分而来（原文件超 200 行硬上限）。
 
 // trySourceKeys 尝试源内所有密钥（随机起始、429 挂起重试）
 // 详细决策记录已移入知识库与提交说明。
@@ -569,12 +584,6 @@ func (a *App) suspendAndRetry(ctx context.Context, keys []map[string]any, passFa
 	return true
 }
 
-// logQuotaOrRateLimit 记录日级限流的冷却决策（供排查「为什么这个账号被锁了」）
-func logQuotaOrRateLimit(kind string, keyID, srcID, sec, retryAfter int) {
-	log.Printf("%s：key=%d src=%d 冷却 %ds（Retry-After=%ds），不再按 60 秒循环重打",
-		kind, keyID, srcID, sec, retryAfter)
-}
-
 // runOneRound 遍历一遍本轮候选密钥
 //
 // 返回 (提前成功的最终结果, 本轮统计)。若 firstResult 非空，调用方应立即返回它
@@ -592,8 +601,23 @@ func (a *App) runOneRound(ctx context.Context, src map[string]any, keys []map[st
 	var passFail *AttemptResult
 	var roundCodes []int
 	netFail := 0
+	useDispatch := a.DispatchEnabled()
+	order := cand.shuffled
+	var dispatchFailed []int
 
-	for _, sk := range cand.shuffled {
+	for i := 0; i < len(order); i++ {
+		if useDispatch {
+			// 新引擎：按已失败账号集合重排剩余账号（ExcludeAccountIDs 累积），失败后写决策。
+			reordered, dec := a.dispatchOrderKeys(src, keys, order[i:], bctx, clientModel, dispatchFailed)
+			if len(reordered) == len(order[i:]) {
+				copy(order[i:], reordered)
+				if len(dispatchFailed) > 0 {
+					dec.Failed = true
+					a.WriteDispatchDecision(a.dispatchOrderRequest(bctx, clientModel, dispatchFailed, intOf(src, "id")), dec)
+				}
+			}
+		}
+		sk := order[i]
 		// 跳过判定：连续失败降级 / 限流冷却 / 额度耗尽 / 积分用完
 		if skip, skipWhy := a.keySkippable(src, sk); skip != nil {
 			st.record(skipWhy)
@@ -628,25 +652,14 @@ func (a *App) runOneRound(ctx context.Context, src map[string]any, keys []map[st
 		if done != nil {
 			return done, tried, st, passFail, roundCodes
 		}
+		if useDispatch && at != nil {
+			dispatchFailed = append(dispatchFailed, intOf(sk, "id"))
+		}
 		if stop {
 			break
 		}
 	}
 	return nil, tried, st, passFail, roundCodes
-}
-
-// tryLegacyAPIKey 无密钥时回退到老库 api_key 字段（单次，不重试）
-func (a *App) tryLegacyAPIKey(ctx context.Context, src, body map[string]any, stream bool, lastFail **AttemptResult) *FailoverResult {
-	keyPlain := a.KeyDecrypt(strOf(src, "api_key"))
-	if keyPlain == "" {
-		return nil
-	}
-	at := a.attempt(ctx, src, nil, keyPlain, body, stream)
-	if at.OK {
-		return &FailoverResult{Result: at, Source: src}
-	}
-	*lastFail = at
-	return nil
 }
 
 // ---- 合并自 failover_part4_part2.go ----
@@ -889,21 +902,4 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	// （见 no_content.go 的文件头说明）。
 	markEmptyNonStreamBody(at, stream)
 	return at
-}
-
-// ---- 合并自 failover_part6.go ----
-
-// 本文件由 failover.go 按职责拆分而来（原文件超 200 行硬上限）。
-
-// isClientFaultCode 该状态码是否属于「客户端请求本身有问题」
-//
-// 400 已在调用点短路；这里再列出同族的 422（语义校验失败）与 413（请求体过大）：
-// 它们都是「改请求才有用」，换密钥/等待都不会变好。
-// 401/403 刻意**不**算客户端错：换一把 key 常常就好了。
-func isClientFaultCode(code int) bool {
-	switch code {
-	case 400, 413, 422:
-		return true
-	}
-	return false
 }

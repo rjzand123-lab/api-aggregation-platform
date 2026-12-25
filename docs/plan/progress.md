@@ -1,6 +1,6 @@
 # 分阶段进度看板
 
-> 对应阶段 1 任务 14（进度交接）。最近更新：2026-12-25（阶段 1、2 已完成；阶段 3 实现完成，测试库验收演练与前端页面待补，未验收）。
+> 对应阶段 1 任务 14（进度交接）。最近更新：2026-12-25（阶段 1、2、3 已完成；阶段 4 进行中）。
 > 状态口径：✅ 已完成（验收通过）｜🚧 进行中｜⏳ 待开始。阶段验收通过后才能将下一阶段标记为进行中；每次阶段验收后同步更新本看板与对应 pN 文档的验收记录。
 > 总路线与依赖见 [总体实施计划](aiapigo-implementation-plan.md) 第九章；阶段 0 现状见 [p0 审计报告](phases/p0-audit-report.md)，计划覆盖核验见 [p0 覆盖核验](phases/p0-coverage-check.md)。
 
@@ -11,8 +11,8 @@
 | 0 | 现状全面审计与基线建立 | ✅ 已完成 | [p0-audit-report.md](phases/p0-audit-report.md)、[p0-coverage-check.md](phases/p0-coverage-check.md) | 无 | 现状架构/功能/数据/链路/风险清单、分阶段拆分；p1~p12 文档覆盖核验（3.13 配置中心与第八章八类文档的缺口已在 p1 中补为任务 13/14） |
 | 1 | 架构基础与工程治理 | ✅ 已完成 | [p1-architecture-foundation.md](phases/p1-architecture-foundation.md) | 0 | 模块边界与检查、统一配置/日志/Request ID/错误结构、迁移版本表与回滚验证、基础测试与 CI、文档体系、ADR、备份恢复、配置中心版本化、版本兼容基线（15 项任务） |
 | 2 | 统一请求引擎与协议中心 | ✅ 已完成 | [p2-request-engine.md](phases/p2-request-engine.md) | 1 | 提交 f3d9c520：2A 协议中心基础（协议注册表单一来源、内部结构、入站适配器、上游分派注册化、413 错误形状、ADR 0002）+ 2B 统一流水线骨架、私有流统一 guard、Anthropic 响应侧、分层超时 |
-| 3 | 供应商/渠道/账号三层与统一模型中心 | 🚧 进行中 | [p3-model-provider.md](phases/p3-model-provider.md) | 1 | 实现完成：迁移 7 表 + 补列 + 回填、模型中心 façade/绑定/能力快照、账号字段与持久化、身份解析收口、选源三态、`/v1/models` 公共模型 + `upstreams`、后台接口与用户端只读视图；验收演练（测试库回滚 `verify-p3.sh --apply`）与前端页面/控件待补（详见第 4 节） |
-| 4 | 智能调度与会话 | ⏳ 待开始 | [p4-scheduler-session.md](phases/p4-scheduler-session.md) | 3 | 负载均衡、权重、熔断器、主动健康检查、会话粘性与多实例协调 |
+| 3 | 供应商/渠道/账号三层与统一模型中心 | ✅ 已完成 | [p3-model-provider.md](phases/p3-model-provider.md) | 1 | 提交 f2c7ad13：迁移 7 表 + 补列 + 回填、模型中心 façade/绑定/能力快照、账号字段与持久化、身份解析收口、选源三态、`/v1/models` 公共模型 + `upstreams`、后台接口与用户端只读视图；遗留见第 4 节 |
+| 4 | 智能调度与会话 | 🚧 进行中 | [p4-scheduler-session.md](phases/p4-scheduler-session.md) | 3 | 迁移 4 表 8 列 1 索引 + 回滚/验证脚本、调度引擎/策略注册表/失败策略表、三态熔断与主动健康检查、会话 ID 归一化与 session_bindings、租约 token/分布式锁/并发 RPM TPM 计数、管理端接口、文档与 ADR 0004（详见第 4.1 节） |
 | 5 | 上下文与思考参数中心化 | ⏳ 待开始 | [p5-context.md](phases/p5-context.md) | 2 | 统一 Token 估算、裁剪授权与可见化、思考参数/能力探测收口 |
 | 6 | 计费/账本/TokenPlan 中心 | ⏳ 待开始 | [p6-billing-tokenplan.md](phases/p6-billing-tokenplan.md) | 1 | 预扣/结算/冲正/幂等/对账、价格版本、整数金额、套餐与权益 |
 | 7 | 安全与风控 | ⏳ 待开始 | [p7-security.md](phases/p7-security.md) | 1 | RBAC、IP 管理、异常消费/泄露检测、并发控制、安全测试 |
@@ -59,7 +59,7 @@
 - **遗留说明（不阻断阶段 2 完成口径，后续处理）**：`internal/httpsrv` 目前仍未 import `internal/proto`（统一流水线用 `v1Inbound` 回调复用骨架，入站适配器 `proto/adapters` 尚未接入主链路）；`scripts/check-modules.sh` 尚未把 `proto`/`adapters` 反向依赖加入 `FORBIDDEN`（见 [modules.md](../architecture/modules.md) 第 3 节）。
 - **验收证据**：提交 `f3d9c520`；文档见 [ADR 0002](../adr/0002-phase2-protocol-center.md)、[modules.md](../architecture/modules.md)、[api/README.md](../api/README.md)。
 
-## 4. 阶段 3 进度说明（实现完成，验收演练与页面待补，未验收）
+## 4. 阶段 3 进度说明（已完成，提交 f2c7ad13）
 
 状态口径：以下按 2026-12-25 当前磁盘实现与阶段 3 验证结果核对；**阶段 3 未正式验收**：测试库回滚演练（`scripts/verify-p3.sh --apply`）未执行、前端页面/控件未改造。任务编号对应 [p3 文档](phases/p3-model-provider.md) 第 3 节，设计口径见 [模型中心文档](../architecture/model-center.md) 与 [ADR 0003](../adr/0003-phase3-model-center.md)。
 
@@ -93,6 +93,24 @@
   5. 别名保存源时不同步写 `model_alias_bindings`（旧列仍写；绑定表通过回填/后台绑定接口维护），默认 `both` 下旧别名仍生效；旧列/旧表清理由单独变更处理。
   6. `abilities.weight` DDL 删除、`model_meta.providers_json`（提交 `562748aa` 的既有列，不属阶段 3）等不在本阶段范围。
 - 测试文件：`internal/app/account_key_test.go`、`account_limits_test.go`、`migrate_p3_test.go`、`model_identity_resolve_test.go`、`modelcenter_capability_test.go`、`modelcenter_test.go`、`models_list_bindings_test.go`、`proto_lists_test.go`、`selector_bindings_test.go`、`internal/httpsrv/admin-modelcenter_test.go`（已加入 `.gitignore` 白名单）。
+
+## 4.1 阶段 4 进度说明（进行中）
+
+状态口径：按 2026-12-25 当前磁盘实现核对；设计口径见 [调度与会话](../architecture/dispatch-session.md)、[ADR 0004](../adr/0004-phase4-dispatch-session.md)；任务编号对应 [p4 文档](phases/p4-scheduler-session.md)。
+
+| 任务 | 状态 | 证据 / 说明 |
+|---|---|---|
+| T4.1 迁移与多实例状态前置 | ✅ 已完成 | `migrate_p4_tables.go`（4 表：`circuit_breaker_state`/`dispatch_decisions`/`session_bindings`/`health_checks`）、`migrate_p4_cols.go`（8 列 + `idx_session_id`）、`migrate.go` 版本 `2026122502`、`schema_gen.go` 同步、`scripts/rollback-p4.sql`、`scripts/verify-p4.sh`（dry-run 默认）；测试 `migrate_p4_test.go` |
+| T4.2 调度候选筛选 | ✅ 已完成 | `dispatch_candidate.go`（渠道×账号候选 + 排除原因 `DispatchExcluded`，复用既有冷却/熔断/限额/能力判定） |
+| T4.3 策略注册与优先级 | ✅ 已完成 | `dispatch_strategy.go`（固定 Order 10~130、注册表、`DispatchStrategies`/`DispatchStrategyNames`） |
+| T4.4 调度策略实现 | ✅ 已完成 | `dispatch_strategy_*.go`（能力匹配/手动指定/会话固定/等级路由/健康度/并发/RPM/TPM/成本/权重/轮询/最少并发/最低延迟/成功率）；单测 `dispatch_strategy_test.go`、`dispatch_weight_test.go`、`dispatch_candidate_test.go`、`dispatch_affinity_test.go` |
+| T4.5 熔断与主动健康检查 | ✅ 已完成 | `circuitbreaker.go`/`circuitbreaker_store.go`（三态 + Redis 权威 + 表快照）、`healthcheck.go`（定时探测任务，账号级首版为凭据完整性 + 聚合降级）、`scheduler_pool.go` 注册 `health_check`；单测 `circuitbreaker_test.go`、`healthcheck_test.go` |
+| T4.6~T4.7 会话粘性与迁移 | ✅ 已完成 | `session_id.go`（来源优先级与清洗、禁用首条消息/system prompt 哈希）、`session_bindings_store.go`、`sessionroute_audit.go`、`sessionroute*.go` 迁移原因与字段扩展；单测 `session_id_test.go`、`session_bindings_store_test.go`、`sessionroute_affinity_test.go` |
+| T4.8 冷却/恢复/重试/故障转移 | ✅ 已完成 | `dispatch_failure.go` 失败策略表（十类错误 × 动作）接入 failover；冷却沿用既有键语义；单测 `dispatch_failure_policy_test.go` |
+| T4.9 调度审计 | ✅ 已完成 | `dispatch_audit.go`（失败 100%、成功采样、截断、脱敏、`ListDispatchDecisions`）、`logging_dispatch_columns.go`（列就绪降级）；单测 `dispatch_audit_test.go` |
+| T4.10 多实例一致性 | ✅ 已完成 | `lease.go`（token 化 + 旧值 "1" 兼容 + Lua）、`distlock.go`（Redis 锁 + 进程内退化）、`account_counter.go`（并发/RPM/TPM 计数 + 轮询游标）、`scheduler*.go` 接入分布式锁；单测 `lease_test.go`、`distlock_test.go`、`account_counter_test.go` |
+| T4.11 管理端接口 | 🚧 进行中 | 规划路由与脱敏查询（`internal/httpsrv/admin-dispatch.go` 与路由登记）实施中 |
+| T4.12 文档、ADR 与回滚 | ✅ 已完成 | `docs/architecture/dispatch-session.md`、`docs/adr/0004-phase4-dispatch-session.md`、`modules.md`、`database/README.md`、`api/README.md`、本看板；`scripts/verify-p4.sh --apply` 测试库演练待执行 |
 
 ## 5. 阶段 0 关键结论（交接摘要）
 

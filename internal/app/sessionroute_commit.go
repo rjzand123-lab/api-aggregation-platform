@@ -2,26 +2,7 @@
 //
 // ## 写入时机
 //
-// 只在**上游真正成功**之后写（与旧 onKeySuccess 同一时机）。
-// 失败路径不写：一次失败的尝试不该改变会话的稳定组合。
-//
-// ## 三种写入情形
-//
-//  1. 命中绑定且组合未变 → 推进水位并续 TTL（不动 generation）
-//  2. 命中绑定但账号变了（账号级迁移）→ CAS 替换，generation +1
-//  3. 无绑定（新会话）→ 仅在键不存在时创建
-//
-// ## 账号级迁移规则（产品要求 §3）
-//
-// 原账号失效/禁用/额度耗尽/积分用完时：
-//   - **优先保持原渠道**，在原渠道内选其他可用账号
-//   - 成功后更新绑定，并记录迁移原因
-//   - 不得因为账号排序变化而迁移
-//
-// 实现方式：迁移决策由 ResolveBoundSource 给出 MigrateReason，
-// 真正的「选哪个新账号」仍由账号层 prepareKeyCandidates 完成
-// （它会洗牌并跳过不可用账号），成功后用实际成功的 keyID 写绑定。
-// 这样账号层逻辑完全复用，不需要为迁移另写一套选号逻辑。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 import "log"
@@ -41,6 +22,8 @@ func (a *App) CommitSessionRoute(clientKeyID int, fingerprint string, prev *Sess
 	if prev.Valid() {
 		reason = a.inferMigrateReason(prev, sourceID, keyID)
 	}
+	meta := a.sessionRouteMetaOf(clientKeyID, fingerprint, prev, sourceID, keyID, model, sessionBindTTL)
+	applySessionRouteMeta(cur, meta)
 	ok := a.SessionRouteTouch(clientKeyID, fingerprint, prev, cur, msgCount, model, reason, sessionBindTTL)
 	if !ok && prev.Valid() {
 		// 兜底：CAS 失败说明并发下绑定已被别人改走。
@@ -49,6 +32,24 @@ func (a *App) CommitSessionRoute(clientKeyID int, fingerprint string, prev *Sess
 		log.Printf("会话绑定: 提交被拒（并发已变更）key=%d fp=%s want=(%d,%d) prev=(%d,%d,gen=%d)",
 			clientKeyID, TruncRunes(fingerprint, 8), sourceID, keyID,
 			prev.SourceID, prev.KeyID, prev.Generation)
+		return false
+	}
+	if ok {
+		gen := int64(1)
+		if prev.Valid() {
+			gen = prev.Generation
+			if prev.SourceID != sourceID || prev.KeyID != keyID {
+				gen = prev.Generation + 1
+			}
+		}
+		next := &SessionRoute{
+			Generation: gen, SourceID: sourceID, KeyID: keyID,
+			SessionID: meta.SessionID, Source: meta.Source, ProviderID: meta.ProviderID,
+			AccountKey: meta.AccountKey, UpstreamModel: meta.UpstreamModel,
+			PublicModel: meta.PublicModel, CapabilitySnapshotID: meta.CapabilitySnapshotID,
+			ExpiresAt: meta.ExpiresAt, MigrationReason: reason,
+		}
+		a.upsertBindingAudit(clientKeyID, 0, prev, next, reason)
 	}
 	return ok
 }
@@ -66,12 +67,26 @@ func (a *App) inferMigrateReason(prev *SessionRoute, sourceID, keyID int) string
 	}
 	if prev.SourceID != sourceID {
 		// 渠道变了：原因由上一阶段判定（源不支持模型/源不可用）最准确，
-		// 这里给通用标记，具体原因见选源阶段的 session_migrate_reason 诊断字段。
+		// 这里补熔断与通用标记，具体原因见选源阶段的 session_migrate_reason 诊断字段。
+		if a.CircuitStateOf("channel", prev.SourceID) == cbStateOpen {
+			return MigrateReasonCircuitOpen
+		}
 		return MigrateReasonSourceGone
 	}
 	// 同渠道换账号：区分额度/积分/其他
+	if !a.CircuitAllow("account", prev.KeyID) {
+		return MigrateReasonCircuitOpen
+	}
+	if prevKey := findKeyByID(a.SourceKeysAll(prev.SourceID), prev.KeyID); prevKey != nil {
+		if accountExpired(prevKey, a.Now()) {
+			return MigrateReasonAccountExpired
+		}
+		if intOf(prevKey, "enabled") != 1 {
+			return MigrateReasonAccountDisabled
+		}
+	}
 	if a.QuotaCooldownActive(prev.KeyID) {
-		return MigrateReasonKeyQuota
+		return MigrateReasonQuotaExhausted
 	}
 	return MigrateReasonKeyGone
 }
@@ -80,14 +95,12 @@ func (a *App) inferMigrateReason(prev *SessionRoute, sourceID, keyID int) string
 //
 // 返回 0 表示不锁定（无绑定或未启用粘性）。
 //
-// 用途：选源阶段已确定渠道，账号层需要知道「该用哪把密钥」。
-// 与旧 SessionBindGet 的区别：旧的按源查询，新的用已解析的绑定，
-// 不重复读 Redis（绑定已在选源时读到）。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) BindForCurrentRequest(route *SessionRoute, msgCount int) int {
 	if !route.Valid() {
 		return 0
 	}
-	if ShouldTreatAsNewSession(route, msgCount) {
+	if !a.ResolveSessionBindingHost(route, msgCount).Usable() {
 		return 0
 	}
 	return route.KeyID

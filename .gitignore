@@ -428,3 +428,22 @@ Deepseek-AI破甲12.8更新.zip
 !internal/app/proto_lists_test.go
 !internal/app/selector_bindings_test.go
 !internal/httpsrv/admin-modelcenter_test.go
+
+# 阶段 4（2026-12-25）：调度引擎、熔断器、租约/分布式锁/计数、会话 ID 与绑定、
+# 迁移静态校验与管理端脱敏接口都是静默一致性/可用性关键路径，测试必须常驻断言。
+!internal/app/account_counter_test.go
+!internal/app/circuitbreaker_test.go
+!internal/app/dispatch_affinity_test.go
+!internal/app/dispatch_audit_test.go
+!internal/app/dispatch_candidate_test.go
+!internal/app/dispatch_failure_policy_test.go
+!internal/app/dispatch_strategy_test.go
+!internal/app/dispatch_weight_test.go
+!internal/app/distlock_test.go
+!internal/app/healthcheck_test.go
+!internal/app/lease_test.go
+!internal/app/migrate_p4_test.go
+!internal/app/session_bindings_store_test.go
+!internal/app/session_id_test.go
+!internal/app/sessionroute_affinity_test.go
+!internal/httpsrv/admin-dispatch_test.go

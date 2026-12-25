@@ -37,6 +37,21 @@ var specs = []SettingSpec{
 	{Key: "quota_cooldown_follow_reset", Kind: "bool", Default: "0", Desc: "额度冷却改为锁到刷新整点"},
 	{Key: "model_bindings_source", Kind: "string", Default: "both", Desc: "模型绑定读取来源：new|legacy|both"},
 	{Key: "model_center_snapshot_write", Kind: "bool", Default: "1", Desc: "是否写入模型能力快照"},
+	{Key: "dispatch_engine", Kind: "string", Default: "legacy", Desc: "调度引擎：legacy 走旧选源，enabled 走新调度引擎"},
+	{Key: "dispatch_strategy", Kind: "string", Default: "weighted", Desc: "默认调度排序策略：weighted|round_robin|least_concurrency|lowest_latency|success_rate|cost"},
+	{Key: "dispatch_weight_source", Kind: "string", Default: "channel_then_account", Desc: "调度权重来源：channel_then_account|channel|account"},
+	{Key: "dispatch_audit_sample", Kind: "int", Default: "1", Min: 0, Max: 100, Desc: "调度审计采样百分比（0-100；失败请求恒记）"},
+	{Key: "dispatch_circuit_enabled", Kind: "bool", Default: "1", Desc: "调度熔断器总开关"},
+	{Key: "cb_fail_rate", Kind: "string", Default: "0.5", Desc: "熔断失败率阈值（0~1）"},
+	{Key: "cb_min_requests", Kind: "int", Default: "10", Min: 1, Max: 10000, Desc: "熔断窗口最小样本数"},
+	{Key: "cb_open_seconds", Kind: "int", Default: "30", Min: 1, Max: 3600, Desc: "熔断打开时长（指数退避基数秒）"},
+	{Key: "cb_open_max_seconds", Kind: "int", Default: "600", Min: 1, Max: 86400, Desc: "熔断指数退避时长封顶秒数"},
+	{Key: "cb_half_open_probes", Kind: "int", Default: "1", Min: 1, Max: 100, Desc: "半开状态放行探测数"},
+	{Key: "dispatch_lease_token", Kind: "bool", Default: "1", Desc: "密钥租约 owner token 校验（阶段 4 强制开，保留键兼容）"},
+	{Key: "dispatch_health_check_enabled", Kind: "bool", Default: "1", Desc: "主动健康检查总开关"},
+	{Key: "dispatch_health_interval", Kind: "int", Default: "60", Min: 5, Max: 86400, Desc: "主动健康检查间隔秒数"},
+	{Key: "dispatch_health_fail_threshold", Kind: "int", Default: "3", Min: 1, Max: 100, Desc: "主动健康检查连续失败触发熔断阈值"},
+	{Key: "session_id_fallback_enabled", Kind: "bool", Default: "1", Desc: "无显式会话标识时是否允许按 (clientKeyID, fingerprint) 降级绑定"},
 }
 
 // SpecOf 按 key 查规格

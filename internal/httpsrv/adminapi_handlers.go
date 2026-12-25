@@ -445,6 +445,17 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"model_bindings_delete":           {h: (*Server).adminModelBindings},
 	"accounts_bindings_list":          {h: (*Server).adminModelBindings, ro: true},
 	"abilities_rebuild":               {h: (*Server).adminModelBindings},
+
+	// —— 调度引擎 / 熔断 / 健康检查 / 调度审计 / 会话绑定（阶段 4）——
+	// 只读查询登记 ro:true；配置保存与熔断手动恢复是写操作（POST + CSRF）。
+	"dispatch_settings":         {h: (*Server).adminDispatch, ro: true},
+	"dispatch_set":              {h: (*Server).adminDispatch},
+	"dispatch_circuit_status":   {h: (*Server).adminDispatch, ro: true},
+	"dispatch_circuit_reset":    {h: (*Server).adminDispatch},
+	"dispatch_health_status":    {h: (*Server).adminDispatch, ro: true},
+	"dispatch_audit_list":       {h: (*Server).adminDispatch, ro: true},
+	"dispatch_session_bindings": {h: (*Server).adminDispatch, ro: true},
+	"dispatch_logs":             {h: (*Server).adminDispatch, ro: true},
 }
 
 // init 把本分表合并进权威表 adminHandlers。

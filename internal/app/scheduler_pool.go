@@ -8,7 +8,6 @@ package app
 import (
 	"log"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -17,9 +16,10 @@ const patrolHeavyConcurrency = 3
 
 // schedTask 一条调度任务（注册表的单点定义单元）
 type schedTask struct {
-	name  string
-	run   func()
-	heavy bool // true = 可能做网络/大表 IO，放独立 goroutine + 防重入
+	name    string
+	run     func()
+	heavy   bool // true = 可能做网络/大表 IO，放独立 goroutine + 防重入
+	ownLock bool // true = 任务内部自带分布式锁，池层不再重复加锁
 }
 
 // loopOrders 订单池：30s 一跳，只跑影响钱的关单/补发货/订单清理。
@@ -68,7 +68,7 @@ func (s *Scheduler) orderTasks() []schedTask {
 
 // patrolTasks 巡检池任务注册表（单点定义）
 //
-// heavy=true 的任务可能做网络/大表 IO：各自起 goroutine + atomic.Bool 防重入，
+// heavy=true 的任务可能做网络/大表 IO：各自起 goroutine + 分布式锁防重入，
 // 慢任务不阻塞同一池里的轻量任务与下一轮 tick。
 func (s *Scheduler) patrolTasks() []schedTask {
 	return []schedTask{
@@ -99,6 +99,7 @@ func (s *Scheduler) patrolTasks() []schedTask {
 		{name: "relay_cron", run: s.maybeRelayCron, heavy: true},
 		{name: "refresh_workbuddy", run: s.maybeRefreshWorkBuddy, heavy: true},
 		{name: "coding_ref", run: s.maybeCodingRef, heavy: true},
+		{name: "health_check", run: s.maybeHealthCheck, heavy: true, ownLock: true},
 		{name: "probe_fields", run: s.maybeProbeFields, heavy: true},
 		{name: "probe_input_budget", run: s.maybeProbeInputBudget, heavy: true},
 		// 换算系数自动校准（2026-12-09）：从历史日志算各源真实的「字符/token」，
@@ -137,16 +138,16 @@ func (s *Scheduler) tickPatrol() {
 	wg.Wait()
 }
 
-// safeRun 跑一条任务：重任务用 atomic.Bool 防重入，panic 兜底不影响其它任务。
+// safeRun 跑一条任务：重任务用分布式锁 lock:<任务名> 防重入（Redis 不可用时
+// 退化进程内互斥），panic 兜底不影响其它任务。
 func (s *Scheduler) safeRun(t schedTask) {
-	var g *atomic.Bool
-	if t.heavy {
-		v, _ := s.heavy.LoadOrStore(t.name, &atomic.Bool{})
-		g = v.(*atomic.Bool)
-		if !g.CompareAndSwap(false, true) {
-			return // 上一轮同名重任务还在跑：跳过本轮，避免叠跑
+	if t.heavy && !t.ownLock {
+		token, ok := s.app.DistLockAcquire(t.name, distLockHeavyTTL)
+		if !ok {
+			return // 上一轮同名重任务还在跑或被其它实例持有：跳过本轮
 		}
-		defer g.Store(false)
+		defer s.app.DistLockRelease(t.name, token)
+		defer s.app.keepDistLock(t.name, token, distLockHeavyTTL)()
 	}
 	defer func() {
 		if r := recover(); r != nil {

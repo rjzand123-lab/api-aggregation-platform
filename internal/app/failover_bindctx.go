@@ -54,6 +54,10 @@ type sessionIdentity struct {
 	Fingerprint string
 	// MsgCount 客户端原始请求的 messages 条数（不是裁剪后的条数）
 	MsgCount int
+	// SessionID 归一化会话 ID（显式来源时非空；降级由绑定提交侧按 (clientKeyID, fingerprint) 生成）
+	SessionID string
+	// SessionIDSource 会话 ID 来源（见 SessionSource* 常量；空 = 无可识别来源）
+	SessionIDSource string
 }
 
 // SessionIdentity 是 sessionIdentity 的导出别名
@@ -68,9 +72,14 @@ type SessionIdentity = sessionIdentity
 // 这是**唯一**应该被 httpsrv 层调用的入口：选源与转发共用它的结果，
 // 保证两阶段看到同一个指纹（2026-12-01 修复「切源再切回来绑定分裂」）。
 func SessionIdentityOf(headers map[string]string, body map[string]any) SessionIdentity {
+	fp := SessionFingerprint(headers, body)
+	// clientKeyID 传 0：这里只取显式标识，降级绑定由绑定提交侧按 (clientKeyID, fingerprint) 生成。
+	id, src := NormalizeSessionID("", headers, body, 0, fp)
 	return SessionIdentity{
-		Fingerprint: SessionFingerprint(headers, body),
-		MsgCount:    MessageCountOf(body),
+		Fingerprint:     fp,
+		MsgCount:        MessageCountOf(body),
+		SessionID:       id,
+		SessionIDSource: src,
 	}
 }
 
@@ -87,7 +96,7 @@ func (a *App) sessionLockedState(src map[string]any, bctx bindCtx, keys []map[st
 		return false, 0
 	}
 	// 消息数明显回退 = 用户开了新对话，不继承绑定（与选源阶段同口径）
-	if ShouldTreatAsNewSession(bctx.BoundRoute, bctx.MsgCount) {
+	if !a.ResolveSessionBindingHost(bctx.BoundRoute, bctx.MsgCount).Usable() {
 		return false, 0
 	}
 	boundID := bctx.BoundRoute.KeyID

@@ -58,6 +58,10 @@ func (a *App) ProxyWithFailoverRaw(
 	failed.SessionFP, failed.SessionMsgCount = sess.Fingerprint, sess.MsgCount
 	failed.PendingLogID = pendingID
 	failed.RequestID = reqID
+	if a.DispatchEnabled() {
+		failed.DispatchDecisionID, failed.DispatchStrategy = a.recordFinalDispatchFailure(
+			client, clientModel, tierHint, bctx, src, lastFail)
+	}
 	return failed
 }
 
@@ -71,6 +75,9 @@ func (a *App) fallbackChainRaw(ctx context.Context, raw *RawRequest, src, body m
 	if r := a.trySource(ctx, src, body, stream, clientModel, keys, allowModelSwitch, retryDeadline, bctx, lastFail); r != nil {
 		a.SourceCooldownClear(intOf(src, "id"))
 		r.Client = client
+		if a.DispatchEnabled() {
+			a.recordDispatchSuccess(client, clientModel, tierHint, bctx, r)
+		}
 		return r
 	}
 
@@ -98,15 +105,23 @@ func (a *App) tryBackupsRaw(ctx context.Context, raw *RawRequest, src map[string
 	attemptNo := 1
 
 	for len(tried) <= max {
-		cands := a.SourceCandidates(clientModel, tried, SelectCtx{
-			KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask,
-			RelayAllowed: client.RelayAllowed, ExtraTierMask: client.ExtraOnlyTierMask(),
-			TierHint: tierHint,
-		})
-		if len(cands) == 0 {
+		var next map[string]any
+		if a.DispatchEnabled() {
+			next = a.dispatchNextSource(client, clientModel, tierHint, bctx, tried)
+		} else {
+			cands := a.SourceCandidates(clientModel, tried, SelectCtx{
+				KeyType: client.KeyType, UserID: client.UserID, TierMask: &client.EffectiveTierMask,
+				RelayAllowed: client.RelayAllowed, ExtraTierMask: client.ExtraOnlyTierMask(),
+				TierHint: tierHint,
+			})
+			if len(cands) == 0 {
+				break
+			}
+			next = cands[0]
+		}
+		if next == nil {
 			break
 		}
-		next := cands[0]
 		tried = append(tried, intOf(next, "id"))
 		attemptNo++
 

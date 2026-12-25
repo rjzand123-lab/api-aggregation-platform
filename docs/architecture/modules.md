@@ -4,6 +4,7 @@
 > 当前检查脚本：`scripts/check-modules.sh`（已接入 `scripts/build.sh` 第 3 步静态检查）。
 > 阶段 2A 起新增协议中心包 `internal/proto` 与 `internal/proto/adapters`；其边界规则与当前检查脚本的覆盖缺口见第 1、2、3 节。
 > 阶段 3 起新增模型中心相关文件（业务逻辑与存储集中在 `internal/app`，后台路由在 `internal/httpsrv`，未新增顶层包）；文件职责与不变式见第 6 节，设计口径见 [model-center.md](model-center.md)。
+> 阶段 4（智能调度与会话管理）**实施中**：业务逻辑与存储仍集中在 `internal/app`，未新增顶层包；文件职责、不变式与落盘状态见第 7 节，设计口径见 [dispatch-session.md](dispatch-session.md)，决策见 [ADR 0004](../adr/0004-phase4-dispatch-session.md)。
 
 ## 1. 分层与依赖规则
 
@@ -130,3 +131,53 @@ bash scripts/check-modules.sh
 4. **能力快照按 `(channel_id, upstream_model, capability_hash)` 去重**，写入受 `model_center_snapshot_write` 控制；`model_meta` 只保留运营标签职责；请求日志写快照 id 与上游版本时按列就绪探测降级。
 5. **新表 SQL 集中在 `modelcenter_store.go`/`modelcenter_admin_store.go`/`providers_store.go`、绑定校验在 `model_alias_bindings.go`**；`httpsrv` 不写 SQL、不直接拼表名/列名；后台接口通过 `app` façade 调用。
 6. **迁移只增列、幂等可回滚**：不删既有列/表、不改既有列语义；回滚脚本只回退本阶段新增对象；旧表/旧列与 `abilities.weight` 清理由单独变更处理（见 [model-center.md](model-center.md) 与 [ADR 0003](../adr/0003-phase3-model-center.md)）。
+
+## 7. 阶段 4 调度与会话新增文件职责与不变式（实施中）
+
+阶段 4 **未新增 `internal/*` 顶层包**：调度、熔断、会话与多实例协调的业务逻辑与存储落在 `internal/app`（只依赖 `config`、`mydb`/`redisclient` 等既有支撑包，符合第 1 节规则）；后台管理路由规划在 `internal/httpsrv`（只做参数解析、鉴权/CSRF、脱敏与响应）。配置键登记在 `internal/config/registry.go`；迁移版本 `currentSchemaVersion = 2026122502`，`schema_gen.go` 同步 4 张新表与补列。设计口径见 [dispatch-session.md](dispatch-session.md)。
+
+下表「状态（2026-12-25）」区分**已落盘**与**实施中/待落盘**；未落盘文件在后文单列，不依赖最终签名。
+
+| 文件 | 职责 | 状态（2026-12-25） |
+|---|---|---|
+| `internal/app/dispatch.go` | 调度入口：`DispatchModeLegacy`/`DispatchModeEnabled`、`ManualTarget`、`DispatchRequest`、`DispatchCandidate`、`DispatchExcluded`、`DispatchChoice`、`DispatchDecision`；`DispatchEngineMode`（`dispatch_engine`，非法回退 `legacy`）、`DispatchEnabled`、`Dispatch`、`newDispatchContext`（随机种子可注入） | 已落盘 |
+| `internal/app/dispatch_candidate.go` | 统一候选构建与过滤：渠道级排除（停用/已排除/档位/模型/协议/限流/冷却/熔断/并发/视觉）、账号级排除（停用/过期/降级/冷却/额度/积分/熔断/并发/RPM/TPM）、候选填充（权重/成本/延迟/成功率/并发/上游模型）、`AggregateExcludedReasons`、`dispatchIntSet` 等纯函数；无账号渠道保留渠道级候选 | 已落盘（编译依赖计数器方法） |
+| `internal/app/dispatch_strategy.go` | 固定 Order 常量（10~130）与策略名常量、`Strategy` 接口、`StrategyConfig`（过滤类默认启用/排序类按 `Primary`）、`RegisterDispatchStrategy`/`DispatchStrategies`/`DispatchStrategyNames`、`dispatchConfig`、`runDispatch`（候选→策略→决策）、`dispatchChoiceOf`/`dispatchChoiceReason`/`dispatchSnapshotID` | 已落盘 |
+| `internal/app/dispatch_strategy_common.go` | `DispatchHooks`（测试替身）、`DispatchStats`、`DispatchContext` 与 `init`、`exclude` 去重、依赖桥接（冷却/熔断/额度/积分/并发/RPM/TPM，nil 安全、Redis/DB 不可用放行） | 已落盘（引用的计数方法待 `account_counter.go`） |
+| `internal/app/dispatch_strategy_ability.go` | 能力匹配(10)、手动指定(20)、用户等级路由(40) | 已落盘 |
+| `internal/app/dispatch_strategy_session.go` | 会话固定(30)：有效绑定命中且存活时只保留绑定账号，不可用允许迁移；`Manual != nil` 跳过；`sessionAffinityAllowed` 读渠道粘性开关 | 已落盘 |
+| `internal/app/dispatch_strategy_health.go` | 健康度(50)、并发上限(60)、RPM/TPM(70)（对构建阶段已检查候选跳过重复判定） | 已落盘 |
+| `internal/app/dispatch_strategy_cost_weight.go` | 成本优先(80)、加权调度(90)：`effectiveWeight`（渠道×账号/渠道/账号）、`dispatchCandidateWeight`、加权无放回抽样、0 权重保底、手动不重排 | 已落盘 |
+| `internal/app/dispatch_strategy_roundrobin.go` | 轮询(100)：Redis `INCR rr:ch:<anchor>` 旋转候选，Redis 不可用退化进程内计数，手动不旋转 | 已落盘 |
+| `internal/app/dispatch_strategy_metrics.go` | 最少并发(110)、最低延迟(120)、成功率优先(130)：成功率取近 200 条 `request_logs`（样本 <10 中性 0.5，L1 缓存 30 秒） | 已落盘 |
+| `internal/app/dispatch_failure.go` | 失败策略表：10 类错误（+`unknown`）→ `FailurePolicy`（重试/换账号/换渠道/换供应商/熔断范围/冷却/计费/告警）；`FailureSwitchAllowed`（流式已输出禁换）；`classifyDispatchFailure`（归类顺序固定）；failover 接线（`dispatchFailoverRequest`、`dispatchOrderRequest`、`dispatchNextSource`、`dispatchOrderKeys`、`recordDispatchSuccess`、`recordDispatchFailureSignals`、`recordFinalDispatchFailure`） | 已落盘 |
+| `internal/app/dispatch_audit.go` | 调度审计：`DispatchAuditSample`（读注册表）、`dispatchAuditSampled`（失败恒写/成功按百分采样）、`WriteDispatchDecision`/`writeDispatchDecision`、`buildDispatchDecisionRow`（脱敏）、`dispatchAuditJSON`（16384 字节截断标记）、`ListDispatchDecisions`（白名单过滤、limit≤200）、`dispatchSanitizeRow`（剔除凭据字段） | 已落盘（管理端路由待落盘） |
+| `internal/app/circuitbreaker.go` | 三态熔断状态机：`CBConfig`（`cb_*` 注册表校验）、`CircuitEnabled`、`CircuitAllow`（open 排除、到期转 half_open 抢探测名额、Redis 不可用放行）、`CircuitRecordSuccess`/`CircuitRecordFailure`（失败率/连续失败/半开失败退避加倍）、`CircuitStateOf`（只读）、`CircuitManualReset`（`manual_override=1`）、`cbOpenDuration`（base×2^backoff 封顶） | 已落盘 |
+| `internal/app/circuitbreaker_store.go` | 熔断存储：Redis 键 `cb:`/`cbw:`/`cbs:`/`cbconsec:`/`cbprobe:`、`cbLoad`/`cbSave`、`cbClaimProbe`（Lua INCR + EXPIRE）、`cbResetWindow`/`cbClearConsecutive`、`cbSnapshot`（表快照，`ON DUPLICATE KEY UPDATE`，失败只告警一次）、`CircuitStatusList`（`SCAN cb:<scope>:*` 脱敏查询） | 已落盘 |
+| `internal/app/session_id.go` | 会话 ID 归一化：来源常量与中文标签、`NormalizeSessionID`（显式来源优先级 + 指纹降级 `fb_<clientKeyID>_<fp>`）、`NormalizeSessionIDFor`（`session_id_fallback_enabled`）、`extractExplicitSessionID`、`anthropicMetadataSession`、`previousResponseSession`、`sanitizeSessionID`（保留 `[A-Za-z0-9._-]`、其余 `_XX`、≤191 字节） | 已落盘（流水线接入/单测/配置登记待补） |
+| `internal/app/lease.go` | 密钥租约 token 化：`KeyLeaseAcquireToken`/`KeyLeaseReleaseToken`/`KeyLeaseRenewToken`/`KeyLeaseRenewLoopToken`（Lua 校验 owner，旧值 `"1"` 可覆盖，Redis 不可用放行）、`NewLeaseToken`、`leaseTokenEnabled`（`dispatch_lease_token`） | 已落盘（failover 已接入） |
+| `internal/app/distlock.go` | 定时任务分布式锁：`DistLockAcquire`/`DistLockRelease`/`DistLockRenew`（Redis `SET NX EX` + Lua token 校验释放/续期，Redis 不可用退化进程内互斥并告警一次） | 已落盘（尚未接入 `scheduler*.go`） |
+| `internal/app/logging_dispatch_columns.go` | `request_logs` 调度列（`dispatch_decision_id`/`session_id`/`dispatch_strategy`）列就绪探测，白名单列名、已存在列缓存、缺列降级 | 已落盘 |
+| `internal/app/migrate_p4_tables.go` | 4 张新表建表清单（`circuit_breaker_state`、`dispatch_decisions`、`session_bindings`、`health_checks`），`init` 追加 `schemaMigrationTables` | 已落盘 |
+| `internal/app/migrate_p4_cols.go` | 8 列补列（`request_logs` 3、`source_keys` 3、`api_sources` 2）与 `request_logs.idx_session_id`，`init` 追加列/索引切片 | 已落盘 |
+| `internal/app/dispatch_strategy_test.go`、`dispatch_weight_test.go`、`dispatch_affinity_test.go`、`dispatch_candidate_test.go`、`dispatch_failure_policy_test.go`、`dispatch_audit_test.go`、`migrate_p4_test.go` | 阶段 4 已落盘单测（39 项）：固定 Order/注册表/启用规则/种子复现/手动覆盖/等级路由/健康并发限流策略、权重分布与全 0、会话固定命中/迁移/新会话/开关/手动/两层一致、候选各类排除与空候选聚合、失败策略表逐项与归类、审计采样/截断/查询过滤/脱敏、迁移 DDL/列/回滚脚本/schema_gen | 已落盘（包编译恢复后运行） |
+| `internal/httpsrv/admin-dispatch.go` | 管理端：策略配置、健康状态、熔断状态、手动恢复、调度审计查询、会话查询/清理（规划） | **实施中/待落盘** |
+| `internal/app/healthcheck.go` | 主动健康检查任务：渠道/账号探测、连续失败达 `dispatch_health_fail_threshold` 触发渠道级熔断、写 `health_checks`、走 `lock:health_check` 分布式锁（规划） | **实施中/待落盘** |
+| `internal/app/account_counter.go` | 并发/RPM/TPM 计数器：`conc:acct:<id>`、`rpm:acct:<id>:<minute>`、`tpm:acct:<id>:<minute>`、`conc:ch:<id>`；原子增减、Lua owner 释放、TTL 兜底、Redis 不可用放行（规划；当前 `dispatch_strategy_common.go` 已引用 `AccountConcurrencyCurrent`/`AccountRPMHit`/`AccountTPMAllowed`/`ChannelConcurrencyAcquire`/`ChannelConcurrencyRelease`，尚无定义） | **实施中/待落盘** |
+| `internal/app/session_bindings_store.go` | `session_bindings` 表读写、迁移历史、失效原因写入、CAS `bind_generation` 更新（规划） | **实施中/待落盘** |
+| `internal/app/session_id_test.go`、`circuitbreaker_test.go`、`lease_test.go`、`distlock_test.go`、`healthcheck_test.go`、`internal/httpsrv/admin-dispatch_test.go` | 阶段 4 计划单测（会话归一化/熔断三态/租约归属/锁互斥/健康检查/管理端权限脱敏） | **实施中/待落盘** |
+| `scripts/rollback-p4.sql`、`scripts/verify-p4.sh` | 结构回滚（删本阶段新增索引/列/4 表、清迁移标记，不动既有对象）与测试库「迁移→回滚→再迁移」验证（默认 dry-run，`--apply` 要求 `_test` 库且配置库名一致） | 已落盘（未在测试库 `--apply` 演练） |
+
+阶段 4 新增/修改代码必须遵守的不变式：
+
+1. **调度入口单一**：`dispatch_engine=enabled` 时选源、账号重排与 failover 重新调度都走 `Dispatch`（`selector.go` 的包装与 `failover*.go` 已接线）；不得在调用点另写一套排序/过滤规则；`legacy` 路径行为不变、与 `enabled` 互不污染。
+2. **策略 Order 固定**：10~130 数值不可被配置改写，配置只能停用过滤类策略或切换排序类 `Primary`/额外启用；策略之间不互相调用，只通过候选列表变换衔接；新增策略必须注册在 `builtinDispatchStrategies()` 并补固定 Order 断言。
+3. **手动指定与健康规则写死**：手动只缩小候选，不绕过熔断/冷却/过期/停用/限额；手动时权重(90)与轮询(100)不生效、会话固定(30)跳过；手动目标不可用记 `manual_unavailable`。
+4. **排除原因可解释**：候选过滤必须经 `ctx.exclude(scope, id, reason, detail)` 记录（机器可读原因、脱敏 detail）；空候选以 `AggregateExcludedReasons` 聚合，不对外泄露内部细节。
+5. **熔断热路径只读 Redis**：`circuit_breaker_state` 表只做快照/展示，写失败不影响热路径；Redis 不可用按 `closed` 放行；半开探测名额必须经 Lua 原子抢占；手动恢复写 `manual_override=1` 并在下一次自动转态清除。
+6. **失败动作查表**：failover 的「重试/换账号/换渠道/换供应商/熔断/冷却/计费/告警」只从 `FailurePolicyFor` 取；流式已向客户端输出后禁止任何切换/重试（`FailureSwitchAllowed`）；错误归类顺序集中 `classifyDispatchFailure`。
+7. **会话归一化只接受明确来源**：`NormalizeSessionID` 不读取消息内容，禁止首条消息/system prompt 哈希；降级绑定必须标记 `fingerprint_fallback` 且受 `session_id_fallback_enabled` 控制；清洗规则固定（`[A-Za-z0-9._-]`、其余 `_XX`、≤191 字节、不含 `:`）。
+8. **租约归属校验**：密钥租约必须带 owner token，释放/续期走 Lua `GET==token`；旧值 `"1"` 视为无 owner 可覆盖；`KeyLeaseActive` 语义不变；Redis 不可用放行。定时任务分布式锁同理（Redis 不可用退化进程内互斥并告警）。
+9. **多实例共享键命名**：`klease:<key_id>`、`lock:<name>`、`cb:<scope>:<id>`（`cbw/cbs/cbconsec/cbprobe`）、`rr:ch:<anchor>`，计数键 `conc:acct:*`/`rpm:acct:*`/`tpm:acct:*`/`conc:ch:*`（待落盘）；不得在进程内保存跨实例权威状态；计数不可用放行。
+10. **审计只写白名单字段**：`dispatch_decisions` 不写凭据/密钥；超长 JSON 截断并带 `truncated`；失败决策 100% 记录、成功按采样；`request_logs` 调度列写入经列就绪探测，缺列降级不阻断请求。
+11. **迁移只增、幂等可回滚**：4 张新表 + 8 列 + 1 索引只增；回滚脚本只回退本阶段对象（不动阶段 3 与既有列）；`schema_gen.go` 与迁移清单保持一致。

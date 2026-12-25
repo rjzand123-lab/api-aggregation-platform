@@ -5,6 +5,8 @@
 package app
 
 import (
+	"context"
+	"log"
 	"strings"
 	"time"
 )
@@ -20,7 +22,7 @@ func (a *App) finishRoundNoTried(src map[string]any, keys []map[string]any, clie
 	passFail.RetryAfter = a.noKeyRetryAfter(keys, st)
 
 	// 全部 key 都不可用时的终态判定。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 
 	if a.allNoCreditOrQuota(src, clientModel, st, passFail, lastFail) {
 		return true
@@ -187,7 +189,7 @@ func (a *App) allNoCreditOrQuota(src map[string]any, clientModel string, st keyS
 	passFail *AttemptResult, lastFail **AttemptResult) bool {
 
 	// 全部积分用完：不是限流，等也不会恢复。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	allNoCredit := st.candTotal > 0 && st.skipNoCredit >= st.candTotal
 	allQuota := st.candTotal > 0 && st.quotaHits >= st.candTotal
 	if allNoCredit && st.skipCooling == 0 && st.skipDegraded == 0 {
@@ -248,4 +250,24 @@ func shouldRetryRound(tried int, roundCodes []int, retryDeadline time.Time) bool
 		}
 	}
 	return true
+}
+
+// logQuotaOrRateLimit 记录日级限流的冷却决策（供排查「为什么这个账号被锁了」）
+func logQuotaOrRateLimit(kind string, keyID, srcID, sec, retryAfter int) {
+	log.Printf("%s：key=%d src=%d 冷却 %ds（Retry-After=%ds），不再按 60 秒循环重打",
+		kind, keyID, srcID, sec, retryAfter)
+}
+
+// tryLegacyAPIKey 无密钥时回退到老库 api_key 字段（单次，不重试）
+func (a *App) tryLegacyAPIKey(ctx context.Context, src, body map[string]any, stream bool, lastFail **AttemptResult) *FailoverResult {
+	keyPlain := a.KeyDecrypt(strOf(src, "api_key"))
+	if keyPlain == "" {
+		return nil
+	}
+	at := a.attempt(ctx, src, nil, keyPlain, body, stream)
+	if at.OK {
+		return &FailoverResult{Result: at, Source: src}
+	}
+	*lastFail = at
+	return nil
 }

@@ -88,6 +88,12 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 		"上游尝试失败：源="+Itoa(intOf(src, "id"))+" key="+Itoa(keyID)+
 			" HTTP="+Itoa(at.HTTP)+" 原因="+at.Error,
 		string(at.Body))
+	// 新引擎启用时按失败策略表记录熔断计数并取动作（legacy 不下发此逻辑）。
+	dispatchOn := a.DispatchEnabled()
+	var policy FailurePolicy
+	if dispatchOn {
+		policy = a.recordDispatchFailureSignals(src, sk, at, at.Streamed)
+	}
 	// 额度耗尽（402 或响应体命中关键词）：不是限流，等到每日刷新时刻才恢复。
 	// 必须在「限流码」判断**之前**并且互斥：402 命中额度就不该再按 60 秒冷却。
 	if QuotaExhausted(src, at.HTTP, at.Body) {
@@ -140,11 +146,19 @@ func (a *App) classifyFailure(src, sk map[string]any, at *AttemptResult, stream 
 	if isUpstreamNonClientError(at.HTTP) && !RateLimitCodes(src)[at.HTTP] {
 		// 401/403/5xx 这类也按可配置时长冷却：默认仍是 60 秒，
 		// 管理员若把该源配成一天，说明他清楚这些 key 短期救不回来。
-		kcs := a.KeyCooldownSec(src)
-		a.KeyCooldownMark(keyID, &kcs)
+		// 新引擎按策略表冷却动作执行：仅 key/quota 动作才锁账号（渠道级退避由 failover 处理）。
+		if !dispatchOn || policy.Cooldown == CooldownKey || policy.Cooldown == CooldownQuota {
+			kcs := a.KeyCooldownSec(src)
+			a.KeyCooldownMark(keyID, &kcs)
+		}
 	}
 
-	return at, finalOutcome(at, stream)
+	out := finalOutcome(at, stream)
+	if dispatchOn && !policy.SwitchAccount && out == outcomeFailed {
+		// 策略表要求不换账号：停本源剩余账号，交给外层按 SwitchChannel 决定是否换源。
+		return at, outcomeSourceReject
+	}
+	return at, out
 }
 
 // finalOutcome 兜底分类：流式已输出 → 短路；否则继续试下一把
@@ -163,6 +177,10 @@ func (a *App) onKeySuccess(keyID int, bctx bindCtx) {
 	// 成功即解除额度耗尽冷却：说明「今天额度用完了」这个判断已经不成立
 	// （上游可能重置了额度、或该账号换了计费方式）。
 	a.QuotaCooldownClear(keyID)
+	if a.DispatchEnabled() {
+		a.CircuitRecordSuccess("channel", bctx.SourceID)
+		a.CircuitRecordSuccess("account", keyID)
+	}
 	// 会话粘性：把「这次成功的密钥」记到该会话上。
 	// 详细决策记录已移入知识库与提交说明。
 	if bctx.Affinity && bctx.Fingerprint != "" {

@@ -4,6 +4,20 @@ package app
 
 import "log"
 
+// keyAccountKey 账号公开标识（account_key 缺失时用 source_keys.id 派生，仅调度/审计展示）。
+func keyAccountKey(sk map[string]any) string {
+	if sk == nil {
+		return ""
+	}
+	if k := strOf(sk, "account_key"); k != "" {
+		return k
+	}
+	if id := intOf(sk, "id"); id > 0 {
+		return "sk:" + Itoa(id)
+	}
+	return ""
+}
+
 // keySkipState 本轮跳过的统计（用于失败文案与 Retry-After 计算）
 type keySkipState struct {
 	candTotal    int // 本轮候选密钥总数（判定「全部」用，见 allNoCreditOrQuota）

@@ -28,7 +28,7 @@ const (
 
 const (
 	// sessionBindTTL 会话绑定有效期（秒）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	sessionBindTTL = 1800
 	// keyLeaseTTL 密钥租约有效期（秒）
 	//
@@ -164,34 +164,35 @@ func (a *App) SessionBindSet(clientKeyID, sourceID int, fingerprint string, keyI
 // keyLeaseKey 密钥租约键
 func keyLeaseKey(keyID int) string { return "klease:" + Itoa(keyID) }
 
-// KeyLeaseAcquire 尝试租用某密钥；成功返回 true
-//
-// 用 SetNX（不存在才写入）：并发请求里只有一个能拿到，其它直接 false → 跳过。
-// 这正是「某密钥正在被使用，其它请求暂时不用它」的实现。
+// 租约实现已 token 化并移入 lease.go（KeyLeaseAcquireToken / ReleaseToken / RenewToken）。
+
+// KeyLeaseAcquire 兼容入口：无 owner token 的旧调用方（写入 "1" 兼容值）
 func (a *App) KeyLeaseAcquire(keyID int) bool {
 	if keyID <= 0 {
 		return false
 	}
+	if a.Redis == nil {
+		return true
+	}
 	ok, err := a.Redis.SetNXEx(keyLeaseKey(keyID), "1", keyLeaseTTL)
 	if err != nil {
-		// Redis 不可用时**放行**而不是拒绝：独占是优化项，
-		// 不能因为缓存故障让所有请求都选不到密钥（那会变成全站 429）。
+		// Redis 不可用时放行：独占是优化项，不能因缓存故障堵死全站。
 		return true
 	}
 	return ok
 }
 
-// KeyLeaseRelease 释放租约（请求结束必须调用，失败也不影响正确性——TTL 兜底）
+// KeyLeaseRelease 兼容入口：释放旧式 "1" 租约（请求结束调用，TTL 兜底）
 func (a *App) KeyLeaseRelease(keyID int) {
-	if keyID <= 0 {
+	if keyID <= 0 || a.Redis == nil {
 		return
 	}
-	a.Redis.Del(keyLeaseKey(keyID))
+	_, _ = a.Redis.Del(keyLeaseKey(keyID))
 }
 
 // KeyLeaseActive 该密钥当前是否被占用
 func (a *App) KeyLeaseActive(keyID int) bool {
-	if keyID <= 0 {
+	if keyID <= 0 || a.Redis == nil {
 		return false
 	}
 	ttl, err := a.Redis.TTL(keyLeaseKey(keyID))
@@ -201,14 +202,9 @@ func (a *App) KeyLeaseActive(keyID int) bool {
 	return ttl != -2
 }
 
-// ---- 合并自 sessionbind_part3.go ----
-
-// 本文件由 sessionbind.go 按职责拆分而来（原文件超 200 行硬上限）。
-
-// KeyLeaseRenewLoop 持有期间定期续期，直到 stop 关闭
-// 详细决策记录已移入知识库与提交说明。
+// KeyLeaseRenewLoop 兼容入口：无 owner 续期，直到 stop 关闭
 func (a *App) KeyLeaseRenewLoop(keyID int, stop <-chan struct{}) {
-	if keyID <= 0 {
+	if keyID <= 0 || a.Redis == nil {
 		return
 	}
 	t := time.NewTicker(keyLeaseRenewEvery)

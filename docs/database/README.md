@@ -3,6 +3,7 @@
 > 对应阶段 1 任务 9/14（数据库文档）。本文是数据库的总入口：表清单概览、迁移机制、`schema_gen.go` 生成方式与数据生命周期。
 > 字段级细节与索引定义以迁移文件与 `internal/install/schema_gen.go` 中的 DDL 为唯一事实来源；本文不复制整段 DDL，避免与代码漂移。
 > 阶段 3（模型中心与供应商账号体系）实现完成、未正式验收：新增 7 张表与既有表补列见第 2.1 节，设计口径见 [模型中心文档](../architecture/model-center.md)。
+> 阶段 4（智能调度与会话管理）**实施中**：新增 4 张表、8 列与 1 个索引见第 2.2 节，迁移版本升至 `2026122502`；设计口径见 [调度与会话文档](../architecture/dispatch-session.md)。
 > 审计现状见 [../plan/phases/p0-audit-report.md](../plan/phases/p0-audit-report.md) 第 3 节；备份恢复见 [../operations/backup-restore.md](../operations/backup-restore.md)。
 
 ## 1. 存储职责
@@ -11,15 +12,16 @@
 - **Redis**：缓存、限流计数、短期协调/会话等，**不作为唯一财务数据源**；`common/config.json` 的 `redis.prefix` 做键前缀隔离。
 - **加密字段**：上游密钥凭据等敏感字段由 `.keys/enc.key`（AES-256-GCM）加密后落库；备份数据库必须同时备份该密钥，否则密文不可恢复。
 
-## 2. 表清单概览（2026-12-25 代码 DDL 统计：59 张）
+## 2. 表清单概览（2026-12-25 代码 DDL 统计：63 张）
 
-统计口径：`internal/app/*.go`（非测试）的 `schemaMigration*` 建表清单 + `internal/install/schema_gen.go` 的 `tableDDL`，去重后共 **59 张**（阶段 3 新增 7 张，见 2.1 节）。按业务域分组如下（表名即真实标识）：
+统计口径：`internal/app/*.go`（非测试）的 `schemaMigration*` 建表清单 + `internal/install/schema_gen.go` 的 `tableDDL`，去重后共 **63 张**（阶段 3 新增 7 张见 2.1 节；阶段 4 新增 4 张见 2.2 节）。按业务域分组如下（表名即真实标识）：
 
 | 域 | 表清单 |
 |---|---|
 | 用户与权限（12） | `users`、`admins`、`client_keys`、`user_registrations`、`app_api_keys`、`user_auth_codes`、`user_auth_tokens`、`login_logs`、`user_notice_acks`、`tickets`、`ticket_messages`、`api_bans` |
 | 渠道、账号与模型（17） | `providers`（阶段 3 新）、`api_sources`、`source_keys`、`source_key_owners`、`source_rating`、`relay_account_state`、`model_meta`、`model_catalog`、`model_definitions`（阶段 3 新）、`model_versions`（阶段 3 新）、`upstream_models`（阶段 3 新）、`model_alias_bindings`（阶段 3 新）、`model_capability_snapshots`（阶段 3 新）、`model_price_versions`（阶段 3 新）、`model_aliases`、`abilities`、`probe_logs` |
 | 请求日志、统计与限流（7） | `request_logs`、`request_payload_parts`、`usage_daily`、`usage_daily_model`、`usage_totals`、`rate_counters`、`billing_fail_records` |
+| 调度与会话（4） | `circuit_breaker_state`（阶段 4 新）、`dispatch_decisions`（阶段 4 新）、`session_bindings`（阶段 4 新）、`health_checks`（阶段 4 新） |
 | 资金、计费与额度（12） | `balance_logs`、`balance_audit_logs`、`user_grant_batches`、`user_extra_grant_batches`、`redeem_codes`、`price_rules`、`user_checkins`、`checkin_penalty_events`、`free_daily_claims`、`user_tier_plans`、`invite_grants`、`invite_rebates` |
 | 订单、支付、退款与商品（4） | `pay_orders`、`pay_deliver_records`、`pay_refunds`、`products` |
 | 内容、运营与治理（7） | `announcements`、`content_blocks`、`moderation_experience`、`contrib_submissions`、`settings`、`config_versions`、`schema_migrations` |
@@ -48,6 +50,27 @@
 
 字段语义（NULL/0/正数）与能力键见 [模型中心文档](../architecture/model-center.md) 第 3、7 节；设计决策见 [ADR 0003](../adr/0003-phase3-model-center.md)。
 
+### 2.2 阶段 4 新增表与补列（实施中）
+
+新增 4 张表（建表清单：`internal/app/migrate_p4_tables.go`；已同步到 `internal/install/schema_gen.go`）：
+
+| 表 | 用途 | 关键列 / 唯一键 |
+|---|---|---|
+| `circuit_breaker_state` | 熔断器状态快照（Redis 为主，本表可查询；按 `provider|channel|account` 分档） | `scope`+`target_id`（`uk_scope_target`）、`state`（`closed|open|half_open`）、`fail_count`、`success_count`、`consecutive_fail`、`last_error_code`、`opened_at`、`open_until`、`half_open_probes`、`manual_override`（`idx_state (state, open_until)`） |
+| `dispatch_decisions` | 调度决策审计（按采样写入，失败请求 100% 记录） | `request_id`（`idx_request`）、`client_key_id`、`public_model`、`strategy`（生效策略链）、`candidates_json`、`excluded_json`、`chosen_channel_id`、`chosen_account_id`、`chosen_upstream_model`、`capability_snapshot_id`、`reason`、`session_id`、`created_at`（`idx_created`、`idx_channel (chosen_channel_id, created_at)`） |
+| `session_bindings` | 会话绑定审计/查询（权威状态仍在 Redis 会话绑定键） | `session_id`+`is_active`（`idx_session`）、`client_key_id`（`idx_key`）、`user_id`、`channel_id`、`provider_id`、`account_id`（`source_keys.id`）、`account_key`（阶段 3）、`upstream_model`、`public_model`、`capability_snapshot_id`、`created_at`、`last_used_at`、`expires_at`、`bind_generation`、`invalidated_reason`、`is_active` |
+| `health_checks` | 主动健康检查结果（被动统计仍以 `request_logs` 为准） | `scope`+`target_id`+`checked_at`（`idx_target`）、`check_type`（`http|credential|protocol`）、`ok`、`latency_ms`、`status_code`、`error_message` |
+
+既有表补列（清单：`internal/app/migrate_p4_cols.go`；共 **8 列 + 1 个索引**，全部只增、带默认值/NULL）：
+
+| 表 | 新增列 | 新增索引 |
+|---|---|---|
+| `request_logs` | `dispatch_decision_id`（`dispatch_decisions.id`，NULL）、`session_id`（归一化会话 ID，默认 `''`）、`dispatch_strategy`（最终生效策略链，默认 `''`） | `idx_session_id (session_id)` |
+| `source_keys` | `cooldown_until`（datetime NULL，Redis 为主、此列留痕/展示）、`cooldown_reason`（默认 `''`）、`cooldown_hits`（默认 `0`） | — |
+| `api_sources` | `consecutive_fail`（默认 `0`）、`cooldown_hits`（默认 `0`） | — |
+
+说明：`request_logs` 三个调度列由 `logging.go`/`logging_rowvals.go` 经 `logging_dispatch_columns.go` 的列就绪探测写入（缺列自动降级）；`circuit_breaker_state` 由 `cbSnapshot` 异步 `ON DUPLICATE KEY UPDATE` 落痕，热路径以 Redis 为准；`source_keys`/`api_sources` 冷却列只做留痕，不替代 Redis 冷却键。设计口径、熔断键与回滚见 [调度与会话文档](../architecture/dispatch-session.md)，决策见 [ADR 0004](../adr/0004-phase4-dispatch-session.md)。
+
 ### 关键关系（概要）
 
 ```
@@ -59,6 +82,7 @@ api_sources 1──n model_capability_snapshots；request_logs.capability_snapsh
 model_definitions 1──n model_versions（capabilities_def_id）
 model_price_versions.price_rule_id → price_rules
 relay_account_state（source_id, account_key）↔ source_keys（阶段 3 起 account_key 落列）
+dispatch_decisions 1──n request_logs（dispatch_decision_id）；session_bindings 按 session_id 审计会话绑定；health_checks 按 (scope, target_id) 记录探测；circuit_breaker_state 按 (scope, target_id) 独立状态
 users 1──n balance_logs ──(balance_log_id)→ balance_audit_logs
 users 1──n usage_daily / usage_daily_model；usage_totals（单行累计）
 users 1──n pay_orders ─1:1→ pay_deliver_records；pay_refunds
@@ -74,7 +98,7 @@ settings（全局 KV）；rate_counters；abilities(model_name, channel_id)
 ### 3.1 执行入口与顺序
 
 - 启动时：`cmd/aiapigo/main.go` 在初始化应用后调用 `a.RunMigrations()`；维护命令路径 `internal/app/maintenance.go` 也会调用。
-- 实现：`internal/app/migrate.go` 的 `RunMigrations`，迁移清单分散在 `internal/app/migrate_*.go`（结构迁移切片）与 `migrate_governance.go`（阶段 1 治理表）；阶段 3 清单为 `migrate_p3_tables.go`、`migrate_p3_cols.go`，数据回填入口为 `migrate_p3_backfill.go` 的 `MigrateP3Backfill`（在 `RunMigrations` 结构迁移之后、失败分支之外执行，幂等标记 `settings.p3_backfill_v1`）。
+- 实现：`internal/app/migrate.go` 的 `RunMigrations`，迁移清单分散在 `internal/app/migrate_*.go`（结构迁移切片）与 `migrate_governance.go`（阶段 1 治理表）；阶段 3 清单为 `migrate_p3_tables.go`、`migrate_p3_cols.go`，数据回填入口为 `migrate_p3_backfill.go` 的 `MigrateP3Backfill`（在 `RunMigrations` 结构迁移之后、失败分支之外执行，幂等标记 `settings.p3_backfill_v1`）；阶段 4 清单为 `migrate_p4_tables.go`、`migrate_p4_cols.go`（`init` 追加到同一批结构迁移切片，不新增迁移框架）。
 - 当前迁移只做**幂等新增与受控修正**：新增表（`CREATE TABLE IF NOT EXISTS`）→ 新增列（先查 `information_schema`）→ 新增索引 → 可空属性修正（仅当现状不符时 `MODIFY`）→ `pay_orders.pay_url` 长度扩容；**不 DROP 表/列、不 RENAME、不做无保护的大规模数据重写**。
 - 执行顺序：`RunMigrations` 按固定顺序合并表/列/索引切片（阶段 3 清单通过 `init` 追加到既有切片）；先结构迁移，全部成功后才写版本标记并执行数据迁移（历史批次搬迁、审计账本回填、额度单位换算、峰价修正、阶段 3 回填等）。
 
@@ -94,11 +118,29 @@ settings（全局 KV）；rate_counters；abilities(model_name, channel_id)
 - `scripts/rollback-p3.sql`：结构回滚，先备份相关表，再按「删本阶段新增索引与列（`api_sources` / `source_keys` / `request_logs`）→ `DROP` 7 张新表」顺序执行；不删既有列与历史数据，回滚后重新启动服务会再跑幂等迁移把结构加回来。
 - `scripts/verify-p3.sh`：测试库「迁移 → 回滚 → 再迁移」验证；默认 dry-run 不连库，`--apply` 要求完整 `MYSQL_*` 环境变量且库名以 `_test` 结尾，并校验 `common/config.json`（可用 `APS_ROOT` 指定配置目录）中的库名一致；迁移经维护入口 `-maintenance backfill-usage -value 1` 触发，不启动/重启 HTTP 服务。
 
+### 3.1.2 阶段 4 迁移顺序、幂等与回滚（实施中）
+
+迁移顺序（对应 [p4 文档 §4.1](../plan/phases/p4-scheduler-session.md)，只增不删、可重跑）：
+
+1. 建 4 张新表（`circuit_breaker_state`、`dispatch_decisions`、`session_bindings`、`health_checks`，`CREATE TABLE IF NOT EXISTS`）；
+2. 补 8 列：`request_logs`（`dispatch_decision_id`、`session_id`、`dispatch_strategy`）、`source_keys`（`cooldown_until`、`cooldown_reason`、`cooldown_hits`）、`api_sources`（`consecutive_fail`、`cooldown_hits`），先查 `information_schema` 幂等加列；
+3. 补 1 个索引：`request_logs.idx_session_id (session_id)`；
+4. 回填：冷却是 Redis 为主、表列只做留痕/展示；`session_bindings` 由会话绑定流程写入（`session_bindings_store.go` 待落盘），阶段 4 **无强制数据回填**（脚本清理的 `p4_backfill_v1` 为预留标记键，当前代码未写入）；
+5. 切读/切写：`dispatch_engine=enabled` 后选源与 failover 走新引擎，`legacy` 保持旧路径；
+6. 旧的本地文件锁（`relay-cron.lock` / `coding-ref.last`）保留到阶段 9 迁移完成。
+
+幂等保证：建表 `IF NOT EXISTS`、加列/加索引先查 `information_schema`（`migrate_p4_test.go` 对 DDL、列、索引、回滚脚本与 `schema_gen.go` 做锁定测试）；`currentSchemaVersion` 已从 `2026122501` 升至 `2026122502`；阶段 4 不修改既有列语义、不删旧对象。
+
+回滚与验证脚本（已落盘；`verify-p4.sh` 仅 dry-run，`--apply` 测试库演练待阶段 4 验收执行）：
+
+- `scripts/rollback-p4.sql`：先备份相关表（`api_sources`、`source_keys`、`request_logs`、`settings` 与 4 张新表），再按「删 `request_logs.idx_session_id` 与 8 个新增列 → 清 `settings` 迁移标记（`schema_migration_version`、`p4_backfill_v1`）→ `DROP` 4 张新表」执行；不删既有列、不动阶段 3 对象；回滚后重启新二进制会再跑幂等迁移把结构加回来。回滚前应先做配置级回退（`dispatch_engine=legacy`、`dispatch_circuit_enabled=0`、`dispatch_health_check_enabled=0`）。
+- `scripts/verify-p4.sh`：测试库「迁移 → 回滚 → 再迁移」验证；默认 dry-run 不连库；`--apply` 要求完整 `MYSQL_HOST/MYSQL_USER/MYSQL_PASS/MYSQL_DB` 且库名以 `_test` 结尾，校验 `common/config.json`（`APS_ROOT` 可指定）库名一致，经维护入口 `-maintenance backfill-usage -value 1` 触发 `RunMigrations`（不启动/重启 HTTP 服务），校验迁移后 4 表/8 列/1 索引存在、回滚后全部消失、再迁移后结构一致。
+
 ### 3.2 版本标记与指纹（当前实现）
 
 | 机制 | 位置/取值 | 说明 |
 |---|---|---|
-| 代码期望版本 | `internal/app/migrate.go` 的 `currentSchemaVersion = 2026122501` | 每新增迁移应单调递增；忘记 bump 由清单指纹兜底自愈（阶段 3 已升至 `2026122501`） |
+| 代码期望版本 | `internal/app/migrate.go` 的 `currentSchemaVersion = 2026122502` | 每新增迁移应单调递增；忘记 bump 由清单指纹兜底自愈（阶段 4 已升至 `2026122502`） |
 | 数据库权威标记 | `settings.skey = 'schema_migration_version'`，值 = `版本号:指纹` | 指纹由表名/列名/索引名的 FNV-64a 计算（`migrationMark`）；启动时 DB 标记与当前指纹一致则跳过结构迁移 |
 | Redis 加速缓存 | `migrate:schema_migration_version`（TTL 3600 秒） | 仅缓存；与 DB 标记不一致时以 DB 为准并清掉 Redis 陈旧值 |
 | 失败处理 | `failed > 0` 时不写标记 | 失败项保持幂等，下次启动重试；单条失败只告警不阻断启动 |
@@ -118,8 +160,8 @@ settings（全局 KV）；rate_counters；abilities(model_name, channel_id)
 
 ## 4. `schema_gen.go` 生成方式
 
-- 文件：`internal/install/schema_gen.go` —— 文件头明确 `DO NOT EDIT BY HAND`，存放全新安装的基础表 DDL（当前 **27 张**，与 `internal/install/gen_schema.py` 的 `TABLES` 列表一致）。
-- 覆盖范围：基础表（`users`、`admins`、`client_keys`、`api_sources`、`source_keys`、`request_logs`、`settings`、`balance_logs`、`model_meta`、`model_catalog`、`model_aliases`、`price_rules`、`redeem_codes`、`relay_account_state`、`user_checkins`、`user_registrations`、`usage_totals`、`rate_counters`、`request_payload_parts`、`abilities`，以及阶段 3 新增的 `providers`、`model_definitions`、`model_versions`、`upstream_models`、`model_alias_bindings`、`model_capability_snapshots`、`model_price_versions`）。其余 32 张表由 `RunMigrations` 的增量清单创建。
+- 文件：`internal/install/schema_gen.go` —— 文件头明确 `DO NOT EDIT BY HAND`，存放全新安装的基础表 DDL（当前 **31 张**，与 `internal/install/gen_schema.py` 的 `TABLES` 列表一致）。
+- 覆盖范围：基础表（`users`、`admins`、`client_keys`、`api_sources`、`source_keys`、`request_logs`、`settings`、`balance_logs`、`model_meta`、`model_catalog`、`model_aliases`、`price_rules`、`redeem_codes`、`relay_account_state`、`user_checkins`、`user_registrations`、`usage_totals`、`rate_counters`、`request_payload_parts`、`abilities`，阶段 3 新增的 `providers`、`model_definitions`、`model_versions`、`upstream_models`、`model_alias_bindings`、`model_capability_snapshots`、`model_price_versions`，以及阶段 4 新增的 `circuit_breaker_state`、`dispatch_decisions`、`session_bindings`、`health_checks`）。其余 32 张表由 `RunMigrations` 的增量清单创建。
 - 生成命令（需要可连生产库的 MySQL 客户端）：
 
   ```bash
@@ -142,4 +184,5 @@ settings（全局 KV）；rate_counters；abilities(model_name, channel_id)
 
 - 字段级说明、完整索引/唯一约束清单、数据字典在阶段 3（模型/供应商）与阶段 6（计费/账本）拆分时补全到对应模块文档，避免与迁移 DDL 重复维护；阶段 3 的模型/绑定/能力快照语义已整理在 [模型中心文档](../architecture/model-center.md)，能力键与 NULL 语义以其为准。
 - 阶段 3 实现完成、未正式验收：测试库回滚演练（`verify-p3.sh --apply`）与 T3.13 前端页面/控件待补；逐项状态见 [进度看板](../plan/progress.md)。
+- 阶段 4 **实施中**：测试库回滚演练（`verify-p4.sh --apply`）待执行；`session_bindings` 写入、健康检查结果写入与 `request_logs.session_id` 的请求侧来源（会话归一化接入流水线）随阶段 4 实现补齐；逐项状态见 [进度看板](../plan/progress.md) 与 [调度与会话文档](../architecture/dispatch-session.md)。
 - 备份、恢复与校验步骤见 [../operations/backup-restore.md](../operations/backup-restore.md)。

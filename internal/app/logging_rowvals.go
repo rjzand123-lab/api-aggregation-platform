@@ -28,6 +28,9 @@ type logOptCols struct {
 	requestID          bool
 	capabilitySnapshot bool
 	upstreamVersion    bool
+	dispatchDecisionID bool
+	sessionID          bool
+	dispatchStrategy   bool
 }
 
 // logRowColsFor 带可选列的列清单（顺序与 logRowVals 的追加顺序一致）。
@@ -41,6 +44,15 @@ func logRowColsFor(opt logOptCols) []string {
 	}
 	if opt.upstreamVersion {
 		cols = append(cols, "upstream_model_version")
+	}
+	if opt.dispatchDecisionID {
+		cols = append(cols, "dispatch_decision_id")
+	}
+	if opt.sessionID {
+		cols = append(cols, "session_id")
+	}
+	if opt.dispatchStrategy {
+		cols = append(cols, "dispatch_strategy")
 	}
 	return cols
 }
@@ -97,6 +109,15 @@ func logRowVals(p LogParams, reqAt time.Time, ttft int, loc *time.Location,
 	}
 	if opt.upstreamVersion {
 		vals = append(vals, truncateUTF8(p.UpstreamModelVersion, 64))
+	}
+	if opt.dispatchDecisionID {
+		vals = append(vals, p.DispatchDecisionID)
+	}
+	if opt.sessionID {
+		vals = append(vals, truncateUTF8(p.SessionID, 191))
+	}
+	if opt.dispatchStrategy {
+		vals = append(vals, truncateUTF8(p.DispatchStrategy, 64))
 	}
 	return vals
 }

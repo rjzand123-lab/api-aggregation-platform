@@ -3,7 +3,6 @@ package app
 
 import "strings"
 
-
 // isUpstreamNonClientError 是否属于「上游侧临时问题」，应当换密钥重试
 //
 // 覆盖：鉴权失败（换 key 可能有效）、上游 5xx、网络无响应（http=0）、
@@ -52,7 +51,7 @@ func (a *App) publicFailMessage(fail *AttemptResult, clientModel string, stream 
 			"若持续出现请联系管理员检查该模型所在渠道"
 	case fail.HTTP == 400:
 		// 参数错是客户端能自己修的问题，明确说出来，但只提他请求的模型名。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		if hint := a.paramHintFor(fail); hint != "" {
 			return modelTxt + "请求参数不被上游接受（HTTP 400）。" + hint
 		}
@@ -246,4 +245,17 @@ func UpstreamFailHint(body string) string {
 		}
 	}
 	return ""
+}
+
+// isClientFaultCode 该状态码是否属于「客户端请求本身有问题」
+//
+// 400 已在调用点短路；这里再列出同族的 422（语义校验失败）与 413（请求体过大）：
+// 它们都是「改请求才有用」，换密钥/等待都不会变好。
+// 401/403 刻意**不**算客户端错：换一把 key 常常就好了。
+func isClientFaultCode(code int) bool {
+	switch code {
+	case 400, 413, 422:
+		return true
+	}
+	return false
 }

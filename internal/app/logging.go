@@ -73,6 +73,12 @@ type LogParams struct {
 	CapabilitySnapshotID int64
 	// UpstreamModelVersion 本次实际使用的上游模型版本（可空）
 	UpstreamModelVersion string
+	// SessionID 归一化会话 ID（阶段 4；空串不写该列）
+	SessionID string
+	// DispatchDecisionID 本次请求关联的调度决策 id（0=无/未采样）
+	DispatchDecisionID int64
+	// DispatchStrategy 最终生效调度策略链（逗号分隔）
+	DispatchStrategy string
 }
 
 // 错误来源常量（写入 request_logs.error_source）
@@ -138,6 +144,9 @@ func (a *App) LogRequest(p LogParams) int64 {
 		requestID:          p.RequestID != "" && a.requestIDColumnReady(),
 		capabilitySnapshot: p.CapabilitySnapshotID > 0 && a.requestLogColumnReady("capability_snapshot_id"),
 		upstreamVersion:    p.UpstreamModelVersion != "" && a.requestLogColumnReady("upstream_model_version"),
+		dispatchDecisionID: p.DispatchDecisionID > 0 && a.requestLogDispatchColumnReady("dispatch_decision_id"),
+		sessionID:          p.SessionID != "" && a.requestLogDispatchColumnReady("session_id"),
+		dispatchStrategy:   p.DispatchStrategy != "" && a.requestLogDispatchColumnReady("dispatch_strategy"),
 	}
 	vals := logRowVals(p, reqAt, ttft, a.locOrUTC(), clientID, sourceID, sourceKeyID, keyNote,
 		dbBody, dbErrBody, payloadPath, opt)

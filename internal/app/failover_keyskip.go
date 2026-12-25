@@ -2,9 +2,7 @@
 //
 // 从 failover_keys.go 按职责拆出（该文件超过 200 行目标线，且这里的两个函数
 // 属于不同关注点：一个是「这一把要不要跳过」，一个是「这一把能不能独占」）。
-//
-// 关联：failover_keys.go（候选准备/洗牌/会话锁定）、failover_attempt.go（真正发请求）、
-// relaycreditrecover.go（积分恢复时刻的唯一来源）。
+// 详细决策记录已移入知识库与提交说明。
 package app
 
 // findKeyByID 在候选里按 id 找密钥行（找不到返回 nil）
@@ -46,9 +44,7 @@ func (a *App) keyCreditExhausted(src map[string]any, keys []map[string]any, keyI
 // （连续失败降级 / 限流冷却 / 额度耗尽 / 积分用完）
 //
 // 返回 (是否跳过, 用于失败文案的占位结果)；调用方负责累加 keySkipState。
-//
-// src 用于反代账号的积分判定：要读 quota_reset_hour 才能算出恢复时刻。
-// 非反代源传 nil 即可（那些源没有账号积分概念，下面会跳过该项）。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) keySkippable(src, sk map[string]any) (*AttemptResult, string) {
 	keyID := intOf(sk, "id")
 
@@ -84,8 +80,7 @@ func (a *App) keySkippable(src, sk map[string]any) (*AttemptResult, string) {
 	//
 	// 这条判定此前**从未生效**——skipNoCredit 字段与 allNoCreditOrQuota 的
 	// 文案都写好了，但没有任何地方给它赋值，转发链路也根本不读积分。
-	// 结果是「余额 0 的账号照常被选中、每次都打上游拿 402」，既浪费
-	// 一次往返、又让上游看到无谓的失败请求。
+	// 详细决策记录已移入知识库与提交说明。
 	if src != nil {
 		if st, ok := a.relayStateOf(src, sk); ok {
 			if sec := a.RelayCreditRecover(src, st, a.Now()); sec > 0 {
@@ -104,21 +99,7 @@ func (a *App) keySkippable(src, sk map[string]any) (*AttemptResult, string) {
 //
 // 返回 (busy, release)：busy 非空表示该密钥正被其它请求占用；
 // release 非空时调用方必须 defer 它（释放租约并停止续期）。
-//
-// 「正在被使用」用 Redis 租约表达（SetNX 抢，TTL 兜底，持有期间续期）。
-// 目的：避免并发请求同时打在同一个账号上，把该账号的每日额度迅速打满
-// （WorkBuddy 这类一天有限额的渠道尤其明显）。
-//
-// 锁定密钥豁免独占（2026-11-24）：
-//
-// 独占的本意是「避免并发请求把同一账号额度打满」。但会话被
-// 严格锁定后，同一会话的连续请求**必须**用同一把密钥——若还
-// 按独占拒绝，就会变成「自己上一个请求的租约挡住自己」，只能
-// 空等 429，而换账号又是绝对不允许的。两害相权，这里放行。
-//
-// 代价可接受：被豁免的只是「同一会话的串行请求」，同一会话
-// 本身就是串行发起的，不会真的并发打爆额度；其它会话的请求
-// 仍受独占保护，不会来抢这把。
+// 详细决策记录已移入知识库与提交说明。
 func (a *App) acquireKeyLease(keyID int, exclusive bool, lockedKeyID int) (*AttemptResult, func()) {
 	if !exclusive {
 		return nil, nil
@@ -127,7 +108,10 @@ func (a *App) acquireKeyLease(keyID int, exclusive bool, lockedKeyID int) (*Atte
 	if exempt {
 		return nil, nil
 	}
-	if !a.KeyLeaseAcquire(keyID) {
+	// token 在 acquire 处生成一次，renew/release 全程复用同一 token，
+	// 释放与续期都经 Lua 校验 owner，防止误删/误续他人租约。
+	token := NewLeaseToken("")
+	if !a.KeyLeaseAcquireToken(keyID, token) {
 		return &AttemptResult{
 			HTTP: 429, Error: "该账号正在处理其它请求（密钥独占中）",
 			RetryAfter: 2,
@@ -135,9 +119,9 @@ func (a *App) acquireKeyLease(keyID int, exclusive bool, lockedKeyID int) (*Atte
 	}
 	stop := make(chan struct{})
 	// 长回答/流式可能持续数分钟，租约要一直续着，否则中途被别的请求挤进来
-	go a.KeyLeaseRenewLoop(keyID, stop)
+	go a.KeyLeaseRenewLoopToken(keyID, token, stop)
 	return nil, func() {
 		close(stop)
-		a.KeyLeaseRelease(keyID)
+		a.KeyLeaseReleaseToken(keyID, token)
 	}
 }

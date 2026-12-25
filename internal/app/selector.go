@@ -28,10 +28,20 @@ type SelectCtx struct {
 	// 缺省 false：不带这个字段的旧调用点行为完全不变（只有 key_type=6
 	// 的密钥能进反代源），因此加字段不会无意中放权。
 	RelayAllowed bool
+	// 以下为调度引擎审计/会话上下文（可选；零值不影响 legacy 行为）
+	ClientKeyID int
+	RequestID   string
+	SessionID   string
+	Fingerprint string
+	MsgCount    int
+	Manual      *ManualTarget
 }
 
 // SourceCandidates 统一候选源列表：过滤（档位/权限/模型/限流/冷却）后排序
 func (a *App) SourceCandidates(model string, excludeIds []int, ctx SelectCtx) []map[string]any {
+	if a.DispatchEnabled() {
+		return a.sourceCandidatesViaDispatch(model, excludeIds, ctx)
+	}
 	skip := make(map[int]bool, len(excludeIds))
 	for _, id := range excludeIds {
 		skip[id] = true
@@ -88,6 +98,9 @@ func (a *App) SourceCandidates(model string, excludeIds []int, ctx SelectCtx) []
 
 // PickSource 主源：排序后的第一个候选
 func (a *App) PickSource(model string, ctx SelectCtx) map[string]any {
+	if a.DispatchEnabled() {
+		return a.pickSourceViaDispatch(model, ctx)
+	}
 	c := a.SourceCandidates(model, nil, ctx)
 	if len(c) == 0 {
 		return nil
@@ -133,44 +146,48 @@ func (a *App) PickRandomSource(ctx SelectCtx) (map[string]any, string) {
 	if len(cands) == 0 {
 		return nil, ""
 	}
-	meta := a.ModelMetaAll()
+	if a.DispatchEnabled() {
+		cands = a.dispatchOrderAutoSources(cands, ctx)
+	} else {
+		meta := a.ModelMetaAll()
 
-	// 每个源取「该源所有模型中最优」的 free/speed 组合分
-	scoreOf := func(src map[string]any) int {
-		models := jsonStrings(strOf(src, "models"))
-		if models == nil {
-			return 0
+		// 每个源取「该源所有模型中最优」的 free/speed 组合分
+		scoreOf := func(src map[string]any) int {
+			models := jsonStrings(strOf(src, "models"))
+			if models == nil {
+				return 0
+			}
+			sid := intOf(src, "id")
+			best := 0
+			isFree := 0
+			for _, m := range models {
+				if m == "*" {
+					continue
+				}
+				mm := meta[sid][m]
+				if mm == nil {
+					continue
+				}
+				if mm.IsFree > isFree {
+					isFree = mm.IsFree
+				}
+				if mm.SpeedMs > 0 && (best == 0 || mm.SpeedMs < best) {
+					best = mm.SpeedMs
+				}
+			}
+			if best == 0 {
+				best = 1000000
+			}
+			return isFree*1000000 + best // 免费优先于速度
 		}
-		sid := intOf(src, "id")
-		best := 0
-		isFree := 0
-		for _, m := range models {
-			if m == "*" {
-				continue
+		sort.SliceStable(cands, func(i, j int) bool {
+			si, sj := scoreOf(cands[i]), scoreOf(cands[j])
+			if si != sj {
+				return si < sj
 			}
-			mm := meta[sid][m]
-			if mm == nil {
-				continue
-			}
-			if mm.IsFree > isFree {
-				isFree = mm.IsFree
-			}
-			if mm.SpeedMs > 0 && (best == 0 || mm.SpeedMs < best) {
-				best = mm.SpeedMs
-			}
-		}
-		if best == 0 {
-			best = 1000000
-		}
-		return isFree*1000000 + best // 免费优先于速度
+			return intOf(cands[i], "priority") < intOf(cands[j], "priority")
+		})
 	}
-	sort.SliceStable(cands, func(i, j int) bool {
-		si, sj := scoreOf(cands[i]), scoreOf(cands[j])
-		if si != sj {
-			return si < sj
-		}
-		return intOf(cands[i], "priority") < intOf(cands[j], "priority")
-	})
 
 	src := cands[0]
 	models := jsonStrings(strOf(src, "models"))
@@ -355,4 +372,84 @@ func (a *App) ModelIDForTier(tier int, mid string) string {
 // ExposeBareModelIDs 是否额外兼容裸名调用（默认 1，旧客户端过渡）
 func (a *App) ExposeBareModelIDs() bool {
 	return a.SettingGet("expose_bare_model_ids", "1") == "1"
+}
+
+// ---- 调度引擎兼容包装 ----
+
+// dispatchRequestFromSelectCtx 旧选源上下文 → 调度请求（legacy 不调用）。
+func (a *App) dispatchRequestFromSelectCtx(model string, excludeIds []int, ctx SelectCtx) DispatchRequest {
+	req := DispatchRequest{
+		PublicModel: model, ExcludeIDs: excludeIds, ClientKeyID: ctx.ClientKeyID,
+		RequestID: ctx.RequestID, SessionID: ctx.SessionID, Fingerprint: ctx.Fingerprint,
+		MsgCount: ctx.MsgCount, Manual: ctx.Manual, HasVision: ctx.HasVision,
+		KeyType: ctx.KeyType, TierMask: ctx.TierMask, RelayAllowed: ctx.RelayAllowed,
+		ExtraTierMask: ctx.ExtraTierMask, TierHint: ctx.TierHint,
+	}
+	if ctx.UserID != nil {
+		req.UserID = *ctx.UserID
+	}
+	return req
+}
+
+// pickSourceViaDispatch 新引擎渠道级决策 → 渠道行（同时按采样写审计）。
+func (a *App) pickSourceViaDispatch(model string, ctx SelectCtx) map[string]any {
+	req := a.dispatchRequestFromSelectCtx(model, nil, ctx)
+	dec := a.Dispatch(req)
+	a.WriteDispatchDecision(req, dec)
+	if dec.Chosen == nil {
+		return nil
+	}
+	return dec.Chosen.Source
+}
+
+// sourceCandidatesViaDispatch 新引擎候选 → 去重渠道列表（按候选排序）。
+func (a *App) sourceCandidatesViaDispatch(model string, excludeIds []int, ctx SelectCtx) []map[string]any {
+	req := a.dispatchRequestFromSelectCtx(model, excludeIds, ctx)
+	dec := a.Dispatch(req)
+	if len(dec.Candidates) == 0 {
+		return nil
+	}
+	seen := make(map[int]bool, len(dec.Candidates))
+	out := make([]map[string]any, 0, len(dec.Candidates))
+	for _, c := range dec.Candidates {
+		if c.Channel == nil || seen[c.ChannelID] {
+			continue
+		}
+		seen[c.ChannelID] = true
+		out = append(out, c.Channel)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// dispatchOrderAutoSources auto 模式用新引擎给渠道排序（不检查具体模型）。
+func (a *App) dispatchOrderAutoSources(cands []map[string]any, ctx SelectCtx) []map[string]any {
+	req := a.dispatchRequestFromSelectCtx("", nil, ctx)
+	req.Auto = true
+	dctx := &DispatchContext{
+		App: a, Req: req, Config: a.dispatchConfig(), Sources: cands,
+		Rand: rand.New(rand.NewSource(dispatchSeedOf(req))), Now: a.Now(),
+	}
+	dec := a.runDispatch(dctx)
+	if len(dec.Candidates) == 0 {
+		return cands
+	}
+	seen := make(map[int]bool, len(cands))
+	out := make([]map[string]any, 0, len(cands))
+	for _, c := range dec.Candidates {
+		if c.Channel == nil || seen[c.ChannelID] {
+			continue
+		}
+		seen[c.ChannelID] = true
+		out = append(out, c.Channel)
+	}
+	for _, s := range cands {
+		if id := intOf(s, "id"); !seen[id] {
+			seen[id] = true
+			out = append(out, s)
+		}
+	}
+	return out
 }

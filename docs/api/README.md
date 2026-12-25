@@ -102,6 +102,18 @@
 - **安全与脱敏**：新 route 已纳入管理端鉴权（会话 + 写操作强制 POST + CSRF）与用户端会话校验；`internal/httpsrv/admin-modelcenter_test.go` 覆盖路由注册、需登录、用户端只读、供应商删除校验、入参校验、密钥脱敏与掩码按 `key_id` 还原。具体响应字段以代码与测试为准。
 - **状态**：接口已落地并测试；**前端页面/控件尚未改造（T3.13 页面待补）**，管理后台静态页面仍使用旧字段。
 
+### 3.6 阶段 4 调度与会话管理接口（阶段 4 实施中）
+
+阶段 4 规划在 `/api/admin?route=` 新增调度与会话管理只读/配置接口（路由与权限以 `internal/httpsrv/adminapi_handlers.go` 最终登记为准）：
+
+- 调度策略配置读取/保存：`dispatch_engine`、`dispatch_strategy`、`dispatch_weight_source`、`dispatch_audit_sample` 与熔断/健康检查相关键（`cb_*`、`dispatch_circuit_enabled`、`dispatch_lease_token`、`dispatch_health_check_enabled`、`dispatch_health_interval`、`dispatch_health_fail_threshold`），写入走现有 settings 校验与权限。
+- 熔断状态与手动恢复：按 `scope=provider|channel|account` 与 `id` 查询状态/计数/退避，手动恢复（`manual_override`）；脱敏输出，不返回凭据。
+- 主动健康检查状态查询（读 `health_checks` 聚合）。
+- 调度审计查询：按 `request_id`/`session_id`/`channel_id`/时间/`limit` 过滤 `dispatch_decisions`，限制最大条数，输出脱敏。
+- 会话绑定查询：按会话/用户/渠道过滤 `session_bindings` 与迁移历史，脱敏无凭据。
+
+`request_logs` 新增阶段 4 列：`dispatch_decision_id`（关联 `dispatch_decisions.id`）、`session_id`（归一化会话 ID）、`dispatch_strategy`（生效策略链）；列就绪探测，旧库缺列时自动降级不报错。
+
 ## 4. 错误体系
 
 - **唯一来源**：`internal/httpsrv/errcodes.go` 的 `errCodeTable`（`errCodeDoc{Code, Type, Msg}`）；用户端错误码说明通过 `apiErrorDocs()` 从同一张表生成，`errDocHint(typ)` 提供排障提示。
