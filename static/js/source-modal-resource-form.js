@@ -141,7 +141,7 @@ const SourceModalResourceForm = (() => {
             <label class="fcheck wide"><input type="checkbox" name="use_proxy" ${src?.use_proxy ? 'checked' : ''}> 走代理 <span class="fld-hint" style="margin:0">该源国内无法直连时，经全局代理转发</span></label>
           </div>`)}
 
-          ${sec(3, '上游密钥', '可配多个，按顺序主备自动切换', `
+          ${sec(3, '上游密钥', '可配多个，按顺序主备自动切换；查看时脱敏，编辑弹窗显示原文，保存时按原文加密入库', `
           <div id="skey-list">${rowHtml}</div>
           <button type="button" class="btn ghost sm" id="skey-add">＋ 添加密钥</button>`)}
 

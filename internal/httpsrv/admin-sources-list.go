@@ -211,7 +211,8 @@ func (s *Server) adminSourcesClone(w http.ResponseWriter, r *http.Request) {
 }
 
 // adminSourceKeysForList 管理端列表的密钥投影：明文脱敏为掩码，并补齐阶段 3 账号限额字段。
-// 明文只留在服务端，接口与前端只见 key_value 掩码（app.ContribKeyMask）。
+// 明文只留在服务端，接口与前端只见 key_value 掩码（app.ContribKeyMask）；
+// 编辑弹窗需要原文时走 source_keys_reveal。
 func (s *Server) adminSourceKeysForList(sid int, protocol string, relay bool, row map[string]any,
 	states map[int]map[string]app.RelayState,
 ) []map[string]any {

@@ -278,15 +278,17 @@ func (s *Server) adminUsersUserSources(w http.ResponseWriter, r *http.Request) {
 		 FROM api_sources WHERE user_id = ? ORDER BY id DESC`, uid)
 	list := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		// 上游密钥只回备注名与启停状态，绝不下发 key_value 明文
+		// 管理端查看该用户自有源：账号凭据与密钥仅下发脱敏掩码；
+		// 需要原文修改时在管理端 API 源编辑弹窗内单独获取。
 		keyRows, _ := s.App.DB.Query(
-			"SELECT note, enabled FROM source_keys WHERE source_id = ? ORDER BY id ASC",
+			"SELECT note, key_value, enabled FROM source_keys WHERE source_id = ? ORDER BY id ASC",
 			appInt(row, "id"))
 		keys := make([]map[string]any, 0, len(keyRows))
 		for _, kr := range keyRows {
 			keys = append(keys, map[string]any{
-				"note":    strOf(kr, "note"),
-				"enabled": appInt(kr, "enabled"),
+				"note":      strOf(kr, "note"),
+				"key_value": app.ContribKeyMask(s.App.KeyDecrypt(strOf(kr, "key_value"))),
+				"enabled":   appInt(kr, "enabled"),
 			})
 		}
 		list = append(list, map[string]any{

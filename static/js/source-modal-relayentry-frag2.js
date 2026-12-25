@@ -21,7 +21,7 @@ const SourceModalRelayEntryFrag2 = (() => {
   function html(ctx) {
     const { src, rowHtml, isEdit, sec } = ctx;
     return `
-          ${sec(3, '账号凭据', '可保存多个账号，每行一个；请求自动在账号间轮换', `
+          ${sec(3, '账号凭据', '可保存多个账号，每行一个；请求自动在账号间轮换。查看时脱敏，编辑弹窗显示原文，保存时按原文加密入库', `
           <!-- 额度包显示开关（渠道级查看偏好，见 source-modal-credit-pkg.js）
                放在「账号凭据」标题下：它控制的正是下方每个账号行里的额度包明细。 -->
           ${typeof SourceModalCreditPkg !== 'undefined' ? SourceModalCreditPkg.html(src) : ''}

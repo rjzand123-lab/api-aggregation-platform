@@ -35,7 +35,7 @@ const SourceModalResource = (() => {
    * 打开弹窗
    * @param opts {src, isAdmin(default true), onSaved}
    */
-  function open(opts) {
+  async function open(opts) {
     const src = opts.src || null;
     const presetProtocol = String(opts.protocol || '').trim();
     const isEdit = !!src;
@@ -43,8 +43,16 @@ const SourceModalResource = (() => {
     const apiBase = isAdmin ? '/api/admin' : '/api/user';
     const onSaved = opts.onSaved;
 
+    // 列表只下发脱敏掩码；编辑弹窗需显示原始密钥，按源 id 单独取一次原文。
+    let keyMap = {};
+    if (isEdit && src.id) {
+      try { keyMap = await App.revealSourceKeys(apiBase, src.id); }
+      catch (e) { App.flash(e.message || '读取原始密钥失败', true); return; }
+    }
     const rows = (src?.keys && src.keys.length)
-      ? src.keys
+      ? src.keys.map(k => Object.assign({}, k, {
+          key_value: (k.id && keyMap[String(k.id)] !== undefined) ? keyMap[String(k.id)] : k.key_value,
+        }))
       : [{ id: 0, note: '', key_value: '', enabled: true }];
     const rowHtml = rows.map((k, i) => SourceModalResourceForm.keyRowHtml(k, i, isAdmin)).join('');
 

@@ -50,7 +50,7 @@ ${SourceModalRelayEntryFrag1.html({ src, isEdit, sec })}${SourceModalRelayEntryF
     `;
   }
 
-  function open(opts) {
+  async function open(opts) {
     const src = opts.src || null;
     // 两级选择器已选定渠道时，新增弹窗直接锁定该渠道（编辑时以源自身协议为准）
     const presetProtocol = String(opts.protocol || '').trim();
@@ -60,13 +60,21 @@ ${SourceModalRelayEntryFrag1.html({ src, isEdit, sec })}${SourceModalRelayEntryF
     //（用户端复用同一套渠道面板，归属由各接口内部按会话 uid 校验）。
     const apiBase = opts.apiBase || '/api/admin';
 
+    // 列表只下发脱敏掩码；编辑弹窗需显示原始凭据，按源 id 单独取一次原文。
+    let keyMap = {};
+    if (isEdit && src.id) {
+      try { keyMap = await App.revealSourceKeys(apiBase, src.id); }
+      catch (e) { App.flash(e.message || '读取原始凭据失败', true); return; }
+    }
     // 额度包显示偏好（渠道级）：必须在账号行渲染前初始化——
     // 账号行里的套餐明细由 SourceAccountInfo.sync 按该偏好过滤，
     // 晚一步就会先按默认值画一遍再闪一下（见 source-modal-credit-pkg.js）。
     if (typeof SourceModalCreditPkg !== 'undefined') SourceModalCreditPkg.init(src);
 
     const rows = (src?.keys && src.keys.length)
-      ? src.keys
+      ? src.keys.map(k => Object.assign({}, k, {
+          key_value: (k.id && keyMap[String(k.id)] !== undefined) ? keyMap[String(k.id)] : k.key_value,
+        }))
       : [{ id: 0, note: '', key_value: '', enabled: true }];
     const rowHtml = rows.map((k, i) => SourceModalRelayEntryRow.accountRowHtml(k, i)).join('');
 

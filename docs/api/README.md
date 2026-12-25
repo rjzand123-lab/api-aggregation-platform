@@ -96,6 +96,7 @@
 - `sources`（GET, `ro`）：每行新增 `provider_id`/`provider_code`/`provider_name`/`weight`/`connect_timeout_ms`/`max_conns`/`status_reason`/`disabled_at`/`model_map_capability`/`model_bindings`（渠道绑定摘要）；密钥列表的 `key_value` 脱敏为掩码；`source_clone` 一并复制新列与密钥限额列。
 - `source_save`（POST）：接受渠道新列（`provider_id`/`weight`/`connect_timeout_ms`/`max_conns`/`status_reason`/`disabled_at`/`model_map_capability`）与 `keys[]` 限额字段（`weight`/`max_concurrency`/`rpm_limit`/`tpm_limit`/`expires_at`）；写入密钥时派生并持久化 `account_key`；限额按 [模型中心文档](../architecture/model-center.md) §7 校验（`max_concurrency=0` 拒绝、`rpm_limit`/`tpm_limit=0` 归一 NULL、`expires_at` 拒绝 0/过去时间）。**保存源不会自动同步 `model_alias_bindings`**；已设置的账号限额无法通过保存源清空回 `NULL`（已知限制）。
 - `source_key_list`（POST, `ro`）：返回 `id`/`source_id`/`note`/`enabled`/`account_key`/`weight`/`max_concurrency`/`rpm_limit`/`tpm_limit`/`expires_at`/`status_reason` 与统计，**不返回 `key_value`**。
+- `source_keys_reveal`（POST，管理端与用户端各一条）：编辑弹窗专用，按 `source_id` 返回本人/管理员可编辑源的 `keys[{id,key_value}]` 解密原文；列表与查看接口仍只下发脱敏掩码，保存走 `source_save` 按原文加密入库。
 - `source_key_test`（POST）：兼容列表脱敏后的掩码或只带 `key_id` 的回传，按 `key_id` 从库取原文后再测试。
 - 用户端 `/api/user?route=` 新增 1 个只读 route：`user_model_bindings_list`（GET, `ro`；`internal/httpsrv/user-modelcenter.go`），仅返回本人 `user_id` 名下渠道的绑定与去重排序后的可用公共模型（`bindings`/`models`/`total`），不提供写操作、不暴露其他用户或全局（`channel_id IS NULL`）绑定。
 

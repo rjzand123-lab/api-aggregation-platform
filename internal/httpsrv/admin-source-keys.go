@@ -18,6 +18,8 @@ func (s *Server) adminSourceKeyManage(w http.ResponseWriter, r *http.Request, ro
 		s.adminSourceKeyToggle(w, r)
 	case "source_keys_toggle_all":
 		s.adminSourceKeysToggleAll(w, r)
+	case "source_keys_reveal":
+		s.adminSourceKeysReveal(w, r)
 	default:
 		apiErr(w, "未知接口", 404)
 	}
@@ -75,6 +77,27 @@ func (s *Server) adminSourceKeyRows(sourceID int) []map[string]any {
 		})
 	}
 	return out
+}
+
+// adminSourceKeysReveal 编辑弹窗专用：返回某源各密钥的解密原文（仅编辑时取用）。
+// 列表/查看接口只下发脱敏掩码；本接口只返回 id 与 key_value，由前端按 id 合并回编辑行。
+func (s *Server) adminSourceKeysReveal(w http.ResponseWriter, r *http.Request) {
+	body, _ := decodeJSONBody(r)
+	sourceID := appInt(body, "source_id")
+	if sourceID <= 0 {
+		apiErr(w, "请指定源", 400)
+		return
+	}
+	secrets, msg := s.App.SourceKeySecrets(sourceID)
+	if msg != "" {
+		apiErr(w, msg, 500)
+		return
+	}
+	keys := make([]map[string]any, 0, len(secrets))
+	for _, sec := range secrets {
+		keys = append(keys, map[string]any{"id": sec.ID, "key_value": sec.Plain})
+	}
+	apiOK(w, map[string]any{"keys": keys})
 }
 
 // adminSourceKeyToggle 启用/禁用单把上游密钥（body: { id, enabled }）。

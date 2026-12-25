@@ -201,6 +201,7 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"source_key_list":        {h: adminSourceKeyManageHandler, ro: true},
 	"source_key_toggle":      {h: adminSourceKeyManageHandler},
 	"source_keys_toggle_all": {h: adminSourceKeyManageHandler},
+	"source_keys_reveal":     {h: adminSourceKeyManageHandler},
 
 	// —— 模型 ——
 	"models":       {h: (*Server).adminModels, ro: true},

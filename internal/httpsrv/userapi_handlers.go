@@ -83,6 +83,8 @@ var userHandlers = map[string]userRoute{
 	"source_save":   {h: (*Server).userSourceManage},
 	"source_toggle": {h: (*Server).userSourceManage},
 	"source_delete": {h: (*Server).userSourceManage},
+	// 编辑弹窗取原始密钥（列表接口只给脱敏掩码；写路由必须 POST）
+	"source_keys_reveal": {h: (*Server).userSourceManage},
 
 	// 邀请中心：自己的邀请链接 + 邀请了多少人 + 累计返利（只读）
 	"invite": {h: userInviteHandler, ro: true},

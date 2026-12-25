@@ -81,8 +81,8 @@
           </div>
           <p class="ff-hint">例：https://api.deepseek.com/user/balance</p>`)}
 
-          ${sec(3, '上游密钥', '可配多个，按顺序主备自动切换', `
-          <label>上游密钥（多密钥顺序主备）</label>
+          ${sec(3, '上游密钥', '可配多个，按顺序主备自动切换；查看时脱敏，编辑弹窗显示原文，保存时按原文加密入库', `
+          <label>上游密钥（多密钥顺序主备；此处编辑显示原文，保存时加密入库）</label>
           <div id="skey-list">${rowHtml}</div>
           <button type="button" class="btn ghost" id="skey-add">＋ 添加密钥</button>`)}
 

@@ -169,8 +169,25 @@ const App = (() => {
     if (impl && typeof impl.confirmDialog === 'function') confirmImpl = impl.confirmDialog;
   }
 
+  /**
+   * 编辑弹窗专用：按源 id 取解密后的原始密钥（列表/查看接口只下发脱敏掩码）。
+   * 返回 { 密钥id: 原始明文 }；失败抛错，由调用方提示后中止打开弹窗。
+   */
+  async function revealSourceKeys(apiBase, sourceId) {
+    const map = {};
+    if (!sourceId) return map;
+    const r = await Api.call(apiBase + '?route=source_keys_reveal', {
+      method: 'POST', body: { source_id: sourceId }, csrf: true,
+    });
+    (r && Array.isArray(r.keys) ? r.keys : []).forEach(k => {
+      if (k && k.id !== undefined && k.id !== null) map[String(k.id)] = String(k.key_value ?? '');
+    });
+    return map;
+  }
+
   return {
     esc, arr, jsonObj, genKey, copyText, flash, quietErr, effortOpts, levelMeta, LEVELS, KEY_TYPES, TIERS,
+    revealSourceKeys,
     mountModal,
     // 用 getter 包一层：调用时取当时已注入的实现，保证加载顺序不影响行为
     get modal() { return modalImpl; },

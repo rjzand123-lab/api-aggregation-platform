@@ -27,6 +27,11 @@ func (s *Server) userSourcesList(w http.ResponseWriter, r *http.Request, route s
 		sid := appInt(src, "id")
 		proto := strOf(src, "protocol")
 		isRelay := app.RelayProtocols()[proto]
+		// 列表/查看只下发脱敏掩码；编辑弹窗需要原文时调用 source_keys_reveal。
+		keys := s.sourceKeys(sid, proto, isRelay, src, states)
+		for _, k := range keys {
+			k["key_value"] = app.ContribKeyMask(strOf(k, "key_value"))
+		}
 		out = append(out, map[string]any{
 			"id":            sid,
 			"name":          strOf(src, "name"),
@@ -37,14 +42,12 @@ func (s *Server) userSourcesList(w http.ResponseWriter, r *http.Request, route s
 			"model_map":     strOf(src, "model_map"),
 			"model_aliases": strOf(src, "model_aliases"),
 			"alipay_json":   strOf(src, "alipay_json"),
-			// 编辑回填（仅本人自有源）：凭据解密后返回给本人，供反代渠道面板回填；
-			// 非反代源只需普通密钥，沿用 sourceKeys 的统一投影。
-			"keys":       s.sourceKeys(sid, proto, isRelay, src, states),
-			"model_meta": s.sourceModelMeta(sid),
-			"tier":       appInt(src, "tier"),
-			"status":     appInt(src, "status"),
-			"priority":   appInt(src, "priority"),
-			"is_own":     intOfAny(src, "user_id") == uid,
+			"keys":          keys,
+			"model_meta":    s.sourceModelMeta(sid),
+			"tier":          appInt(src, "tier"),
+			"status":        appInt(src, "status"),
+			"priority":      appInt(src, "priority"),
+			"is_own":        intOfAny(src, "user_id") == uid,
 			// 反代判定由后端单一来源给出，前端不再镜像协议表。
 			// 必须真的返回：前端过滤器写的是 `!s.is_relay`，字段缺失时
 			// undefined 恒为假值 → 过滤等于没生效，反代源照样列出。
@@ -99,6 +102,29 @@ func (s *Server) userSourceManage(w http.ResponseWriter, r *http.Request, route 
 			return
 		}
 		apiOK(w, map[string]any{})
+
+	case "source_keys_reveal":
+		// 仅本人自有源：列表只下发脱敏掩码，编辑弹窗按需取原文（保存仍加密入库）
+		sid := appInt(body, "source_id")
+		if sid <= 0 {
+			apiErr(w, "请指定源", 400)
+			return
+		}
+		row, err := s.App.DB.QueryRow("SELECT user_id FROM api_sources WHERE id = ?", sid)
+		if err != nil || row == nil || intOfAny(row, "user_id") != uid {
+			apiErr(w, "源不存在", 404)
+			return
+		}
+		secrets, msg := s.App.SourceKeySecrets(sid)
+		if msg != "" {
+			apiErr(w, msg, 500)
+			return
+		}
+		keys := make([]map[string]any, 0, len(secrets))
+		for _, sec := range secrets {
+			keys = append(keys, map[string]any{"id": sec.ID, "key_value": sec.Plain})
+		}
+		apiOK(w, map[string]any{"keys": keys})
 	}
 }
 

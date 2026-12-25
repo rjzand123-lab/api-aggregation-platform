@@ -7,7 +7,7 @@
 
 const UserSourceModal = (() => {
 
-  function open(src = null, opts = {}) {
+  async function open(src = null, opts = {}) {
     const isEdit = !!src;
     // 2026-12-23：反代渠道复用同一套渠道专属面板，接口前缀走 /api/user，
     // 归属由各接口按会话 uid 校验；普通源仍走下方原有表单。
@@ -22,7 +22,17 @@ const UserSourceModal = (() => {
     }
     // 空值归一化：表单模板模块内也有同名助手（各自独立，避免跨文件耦合）
     const v = s => (s === undefined || s === null) ? '' : s;
-    const rows = (src?.keys && src.keys.length) ? src.keys : [{ id: 0, note: '', key_value: '', enabled: true }];
+    // 列表只下发脱敏掩码；编辑弹窗需显示原始密钥，按源 id 单独取一次原文。
+    let keyMap = {};
+    if (isEdit && src.id) {
+      try { keyMap = await App.revealSourceKeys('/api/user', src.id); }
+      catch (e) { App.flash(e.message || '读取原始密钥失败', true); return; }
+    }
+    const rows = (src?.keys && src.keys.length)
+      ? src.keys.map(k => Object.assign({}, k, {
+          key_value: (k.id && keyMap[String(k.id)] !== undefined) ? keyMap[String(k.id)] : k.key_value,
+        }))
+      : [{ id: 0, note: '', key_value: '', enabled: true }];
     const rowHtml = rows.map((k, i) => `
       <div class="skey-row" data-idx="${i}">
         <input type="text" class="skey-note" placeholder="备注（主账号/备用）" value="${App.esc(v(k.note))}">
@@ -142,6 +152,10 @@ const UserSourceModal = (() => {
 
     document.getElementById('src-form').addEventListener('submit', async e => {
       e.preventDefault();
+      // 防连点：提交期间禁用保存按钮，避免同一表单被重复 POST 刷出多次保存与报错
+      const submitBtn = e.submitter || e.target.querySelector('button[type="submit"]');
+      if (submitBtn && submitBtn.disabled) return;
+      if (submitBtn) submitBtn.disabled = true;
       const f = e.target;
       const keys = [];
       document.querySelectorAll('#skey-list .skey-row').forEach(el => {
@@ -154,7 +168,7 @@ const UserSourceModal = (() => {
           enabled: el.querySelector('.skey-on').checked ? 1 : 0,
         });
       });
-      if (!keys.length) { App.flash('至少填写一个上游密钥', true); return; }
+      if (!keys.length) { if (submitBtn) submitBtn.disabled = false; App.flash('至少填写一个上游密钥', true); return; }
       const body = {
         id: src ? src.id : 0,
         name: f.name.value.trim(),
@@ -195,6 +209,7 @@ const UserSourceModal = (() => {
           App.flash('已保存');
         }
       } catch (err) { App.flash(err.message, true); }
+      finally { if (submitBtn) submitBtn.disabled = false; }
     });
   }
 
