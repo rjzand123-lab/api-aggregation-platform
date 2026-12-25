@@ -104,10 +104,14 @@ type AttemptRequest struct {
 	Body map[string]any
 	// AttemptNumber 第几次尝试（从 1 开始）
 	AttemptNumber int
-	// TrimApplied 本次尝试是否发生上下文裁剪
+	// TrimApplied 本次尝试是否发生上下文裁剪（由 TrimInfo 推导，保留旧字段）
 	TrimApplied bool
-	// TrimmedCount 本次尝试裁掉的消息条数
+	// TrimmedCount 本次尝试裁掉的消息条数（由 TrimInfo 推导，保留旧字段）
 	TrimmedCount int
+	// TrimInfo 本次裁剪的可追踪信息（未裁剪为 nil；阶段 5.4）
+	TrimInfo *TrimInfo
+	// Budget 本次上下文预算分解（诊断/日志用；阶段 5.3）
+	Budget *ContextBudget
 	// Reject 非空表示本次尝试应直接拒绝（上下文无法安全处理等）
 	Reject string
 }

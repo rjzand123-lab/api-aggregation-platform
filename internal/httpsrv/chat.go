@@ -152,6 +152,12 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		RequestID:            requestIDOrNil(res, nil),
 		CapabilitySnapshotID: snapID,
 		UpstreamModelVersion: upVer,
+		EstPromptTokens:      q.EstPromptTokens,
+		EstEstimatorID:       q.EstEstimatorID,
+		ThinkingSpecJSON:     q.ThinkingSpecJSON,
+		ThinkingDowngrade:    q.ThinkingDowngrade,
+		ContextTrimJSON:      q.ContextTrimJSON,
+		ContextBudgetJSON:    q.ContextBudgetJSON,
 	}
 	s.App.EnqueueBilling(func() { s.App.LogRequest(p) })
 }
@@ -166,6 +172,13 @@ type qualityMeta struct {
 	ToolsCount      int
 	// Quality 诊断袋快照（模块 B/C/D/E）。nil 表示开关全关，相关列写 NULL。
 	Quality map[string]any
+	// ---- 阶段 5 上下文/思考诊断（预处理阶段填充，随 LogRequest 落库）----
+	EstPromptTokens   int
+	EstEstimatorID    string
+	ThinkingSpecJSON  string
+	ThinkingDowngrade string
+	ContextTrimJSON   string
+	ContextBudgetJSON string
 }
 
 // errorBodyOf 只在失败时返回上游错误体（成功返回 nil）；
@@ -220,6 +233,12 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		RequestID:            requestIDOrNil(res, at),
 		CapabilitySnapshotID: snapID,
 		UpstreamModelVersion: upVer,
+		EstPromptTokens:      q.EstPromptTokens,
+		EstEstimatorID:       q.EstEstimatorID,
+		ThinkingSpecJSON:     q.ThinkingSpecJSON,
+		ThinkingDowngrade:    q.ThinkingDowngrade,
+		ContextTrimJSON:      q.ContextTrimJSON,
+		ContextBudgetJSON:    q.ContextBudgetJSON,
 	}
 	// 上下文容量自动学习：成功就记下「这次发了多少字符、上游接住了」。
 	// 按源内真实模型名记账（与预算/裁剪同一口径），写库放后台不阻塞响应。

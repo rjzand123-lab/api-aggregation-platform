@@ -22,8 +22,14 @@ const MaxNegativeBalanceYuan = 0.5
 const overdraftFinishReason = "overdraft"
 
 // outputTokensPerChar 输出文本「每字符 token 数」上界：取中文实测档（0.6）保守换算，
-// 同一金额换算出更小字符上限；系数随 EstTokensText 校准同步，不手工同步魔数。
+// 同一金额换算出更小字符上限。
+//
+// 系数唯一来源是估算器：有校准系数（TokenizerRatio）时取 1/ratio，
+// 否则用 EstTokensText 对中文样本实测，不手工写魔数——默认结果与旧实现一致（0.6）。
 func outputTokensPerChar() float64 {
+	if r := TokenizerRatio(""); r != nil && *r > 0 {
+		return 1 / *r
+	}
 	const sample = 1000
 	text := strings.Repeat("中", sample)
 	return float64(EstTokensText(text, nil)) / float64(sample)

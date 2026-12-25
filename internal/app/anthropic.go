@@ -248,6 +248,23 @@ func ChatRequestToAnthropic(chat map[string]any) map[string]any {
 			body["tool_choice"] = tc
 		}
 	}
+	// 思考参数：统一走 ParseThinkingSpec → RenderThinking（Anthropic 协议）。
+	//
+	// 客户端可能只带 reasoning_effort / thinking_budget 而不带 thinking；
+	// 早先这里完全没搬思考字段，上游收不到强度只能按默认深度思考。
+	// 关闭时不输出 thinking 字段（Anthropic 省略即关闭），并清掉可能残留的字段。
+	spec := ParseThinkingSpec(chat, ThinkingPolicy{}, ModelCaps{
+		SupportsThinking: true,
+		CanDisable:       true,
+		Protocol:         ProtocolAnthropicThinkingBudget,
+		Known:            true,
+	})
+	if fields, _, err := RenderThinking(spec, ModelCaps{Protocol: ProtocolAnthropicThinkingBudget}); err == nil {
+		clearThinkFields(body)
+		for k, v := range fields {
+			body[k] = v
+		}
+	}
 	return body
 }
 

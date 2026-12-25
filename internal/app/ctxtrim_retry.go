@@ -18,9 +18,9 @@ const ctxTrimRetryMinMsgs = 3
 // 贴着上限裁会让「差一点点又超了」反复重试。
 const ctxTrimRetryFactor = 0.9
 
-// ctxOverflowTrimRetry 上游报上下文超限时的裁剪重试（方案 B）
-//
-// 返回重试结果；不应重试时原样返回入参 at。
+// ctxOverflowTrimRetry 上游报上下文超限时的裁剪重试（方案 B）。
+// 阶段 5.4 统一授权：先过 CtxTrimAuthorized（ctx 注入密钥偏好，其次经 pendingID 回查
+// client_keys.trim_accept）；拿不到密钥上下文则保守拒绝（不裁剪、不重试）。
 func (a *App) ctxOverflowTrimRetry(ctx context.Context, src, sk map[string]any, keyPlain string,
 	body map[string]any, at *AttemptResult, stream bool) *AttemptResult {
 
@@ -29,6 +29,14 @@ func (a *App) ctxOverflowTrimRetry(ctx context.Context, src, sk map[string]any, 
 	}
 	// 只处理「上下文超限」这一种失败：别的失败换裁剪没用，反而会删用户历史。
 	if !CtxOverflowDetected(at) {
+		return at
+	}
+
+	// 统一授权：拿不到密钥上下文就保守拒绝（不裁剪、不重试）。
+	key, hasKey := a.ctxTrimKeyForRetry(ctx)
+	if !hasKey || !a.CtxTrimAuthorized(key) {
+		DebugEmit("INFO", "gateway", "ctx_trim_denied",
+			"上游报上下文超限但本次未授权裁剪，原样返回上游错误（源="+Itoa(intOf(src, "id"))+"）", "")
 		return at
 	}
 
@@ -54,12 +62,30 @@ func (a *App) ctxOverflowTrimRetry(ctx context.Context, src, sk map[string]any, 
 	if len(trimmed) >= len(msgs) {
 		return at // 没裁掉任何东西（system 已占满），重试也过不了
 	}
+	// tool 配对完整性：TraeTrimMessages 内部已调 dropOrphanToolMessages 清孤儿 tool，
+	// 不破坏 assistant.tool_calls 与 tool 结果的配对。
 	nb := copyMap(body)
 	nb["messages"] = trimmed
 	newChars := ctxBodyChars(nb)
 	if newChars <= 0 || newChars >= curChars {
 		return at
 	}
+
+	// TrimInfo 记录（AttemptResult 无 TrimInfo 字段、failover.go 不在本代理改动范围，
+	// 故写诊断日志；条数与 token 估算口径与 CtxApply 一致）。
+	beforeToks := estimateBodyTokens(body, model)
+	afterToks := estimateBodyTokens(nb, model)
+	trimInfo := &TrimInfo{
+		BeforeMessages: len(msgs),
+		AfterMessages:  len(trimmed),
+		BeforeTokens:   beforeToks,
+		AfterTokens:    afterToks,
+		Reason:         "overflow",
+		Authorized:     true,
+	}
+	DebugEmit("WARN", "gateway", "ctx_trim_overflow_retry",
+		"上游报上下文超限，已授权裁剪 "+Itoa(trimInfo.BeforeMessages-trimInfo.AfterMessages)+
+			" 条消息后重试（token "+Itoa(int(beforeToks))+"→"+Itoa(int(afterToks))+"）", "")
 
 	retry := a.attempt(ctx, src, sk, keyPlain, nb, stream)
 	if retry != nil && retry.OK && !retry.NoContent {

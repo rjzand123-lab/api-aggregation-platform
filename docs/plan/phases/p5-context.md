@@ -370,3 +370,13 @@ type ThinkingSpec struct {
 - 文档更新：本文件与总计划书阶段 5 对应关系、迁移说明、开关默认值说明。
 - 提交说明包含：测试命令与结果、新函数/新文件在仓库中 grep 到的已有实现（说明是否复用）、「下个月加一个同类思考协议要改几处」。
 - 无静默改变用户语义、无静默删除消息、无估算伪装真实计量、无绕过授权的裁剪。
+
+---
+
+## 12. 实施验收记录（2026-12-25）
+
+- 交付提交：见 git log 阶段 5 提交（`feat(context): 阶段5 上下文与思考参数中心化…`）。
+- 5.1–5.11 全部落地：`tokenest.go`/`context_center.go`/`thinking.go`/`thinking_parse.go`/`thinking_render.go`/`contextcap_redis.go`/`rawretention.go`/`context_diag.go`/`migrate_context_center.go`/`logging_context_columns.go`；`httpsrv/context_diag_fields.go`、`admin-context.go`；配置项登记于 `internal/config/registry.go`。
+- 验收证据：`go build ./...`、`go vet ./internal/app ./internal/httpsrv`、`go test ./... -count=1` 全绿；`check-code-gate.sh --changed-only` 通过；`check-graph-usage.sh` 与 `check-kb-sync.sh` 通过。
+- 默认开关：`context_trim_accept=0`（默认拒绝裁剪）、`raw_request_store=0`（默认不存原文）、`ctxcap_redis=1`、`context_center_v2=1`；回滚见 `scripts/rollback-p5.sql`。
+- 未完成项（后续）：`scripts/verify-p5.sh --apply` 测试库迁移→回滚→再迁移演练；`field_codecs.Render`/`applyRelayThinkTier` 委托统一 `RenderThinking` 的旧路径切齐；管理端页面。

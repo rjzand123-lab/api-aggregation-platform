@@ -120,9 +120,12 @@ func (s *Server) v1Prepare(body, src map[string]any, model string, c *app.Client
 		return nil, &v1Reject{Code: 400, Message: res.Reject, Type: "context_budget_exceeded"}
 	}
 	upBody = res.Body
+	meta := buildQualityMeta(upBody, promptChars, res.TrimApplied, res.TrimmedCount)
+	// 阶段 5 诊断：估算值 / 思考参数 / 上下文预算与裁剪摘要（仅记录，不改请求语义）
+	s.fillContextDiag(body, upBody, src, model, c, &meta, res)
 	return &v1Prepared{
 		UpBody: upBody,
 		Bag:    bag,
-		Meta:   buildQualityMeta(upBody, promptChars, false, 0),
+		Meta:   meta,
 	}, nil
 }

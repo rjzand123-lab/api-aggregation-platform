@@ -31,6 +31,14 @@ type logOptCols struct {
 	dispatchDecisionID bool
 	sessionID          bool
 	dispatchStrategy   bool
+	// 阶段 5 上下文/思考诊断列（缺列时省略，空值写 NULL）
+	estPrompt         bool
+	estCompletion     bool
+	estEstimatorID    bool
+	thinkingSpec      bool
+	thinkingDowngrade bool
+	contextTrim       bool
+	contextBudget     bool
 }
 
 // logRowColsFor 带可选列的列清单（顺序与 logRowVals 的追加顺序一致）。
@@ -53,6 +61,27 @@ func logRowColsFor(opt logOptCols) []string {
 	}
 	if opt.dispatchStrategy {
 		cols = append(cols, "dispatch_strategy")
+	}
+	if opt.estPrompt {
+		cols = append(cols, "est_prompt_tokens")
+	}
+	if opt.estCompletion {
+		cols = append(cols, "est_completion_tokens")
+	}
+	if opt.estEstimatorID {
+		cols = append(cols, "est_estimator_id")
+	}
+	if opt.thinkingSpec {
+		cols = append(cols, "thinking_spec_json")
+	}
+	if opt.thinkingDowngrade {
+		cols = append(cols, "thinking_downgrade")
+	}
+	if opt.contextTrim {
+		cols = append(cols, "context_trim_json")
+	}
+	if opt.contextBudget {
+		cols = append(cols, "context_budget_json")
 	}
 	return cols
 }
@@ -118,6 +147,27 @@ func logRowVals(p LogParams, reqAt time.Time, ttft int, loc *time.Location,
 	}
 	if opt.dispatchStrategy {
 		vals = append(vals, truncateUTF8(p.DispatchStrategy, 64))
+	}
+	if opt.estPrompt {
+		vals = append(vals, p.EstPromptTokens)
+	}
+	if opt.estCompletion {
+		vals = append(vals, p.EstCompletionTokens)
+	}
+	if opt.estEstimatorID {
+		vals = append(vals, truncateUTF8(p.EstEstimatorID, 64))
+	}
+	if opt.thinkingSpec {
+		vals = append(vals, truncateUTF8(p.ThinkingSpecJSON, 4000))
+	}
+	if opt.thinkingDowngrade {
+		vals = append(vals, truncateUTF8(p.ThinkingDowngrade, 64))
+	}
+	if opt.contextTrim {
+		vals = append(vals, truncateUTF8(p.ContextTrimJSON, 4000))
+	}
+	if opt.contextBudget {
+		vals = append(vals, truncateUTF8(p.ContextBudgetJSON, 4000))
 	}
 	return vals
 }

@@ -24,7 +24,7 @@ const (
 	// CtxProtectRatio 保护模式的预算比例：窗口的 60%
 	CtxProtectRatio = 0.6
 	// CtxFallbackMaxOutput 输出上限的**通用兜底值**（探测不到时用它）
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	CtxFallbackMaxOutput = 8192
 	// CtxProbeMaxAttempts 输出上限的探测重试次数
 	//
@@ -49,19 +49,20 @@ const (
 func EstTokensText(text string, ratio *float64) int {
 	var t tokCounter
 	t.add(text)
-	return tokensFrom(t.chars, t.bytes, ratio)
+	p, _ := estParamsCached()
+	return tokensFromParams(t.chars, t.bytes, ratio, p)
 }
 
 // EstTokensMessage 估算一条消息的 token 数（content + tool_calls + 结构开销）
+//
+// 保持旧口径：只计文本与结构开销；多模态由 EstimateTokens 单独计入。
 // 详细决策记录已移入知识库与提交说明。
 func EstTokensMessage(m any, ratio *float64) int {
 	mm, ok := m.(map[string]any)
 	if !ok {
 		return 0
 	}
-	var t tokCounter
-	addMessageText(mm, &t)
-	return tokensFrom(t.chars, t.bytes, ratio) + TokenMsgOverhead
+	return estMessageTextTokens(mm, ratio) + TokenMsgOverhead
 }
 
 // addMessageText 把消息里所有计入 token 的文本逐段累加进 tokCounter。
@@ -112,14 +113,8 @@ func EstTokensMessages(msgs []any, ratio *float64) int {
 
 // EstTokensTools 估算 tools 定义的 token（用 JSON 长度按 4 字符/token）
 func EstTokensTools(tools any) int {
-	if tools == nil {
-		return 0
-	}
-	b, err := encodeJSON(tools)
-	if err != nil {
-		return 0
-	}
-	return int(math.Ceil(float64(len(b)) / 4.0))
+	p, _ := estParamsCached()
+	return estToolsWithParams(tools, p)
 }
 
 // CtxBudget 预算计算结果
@@ -152,7 +147,7 @@ func (a *App) CtxBudgetFor(src map[string]any, model string, body map[string]any
 		maxOut = *maxOutPtr
 	}
 	// 预算的**唯一权威来源是人工配置的 context_window**。
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	if windowPtr == nil || *windowPtr <= 0 {
 		return out
 	}
@@ -160,7 +155,7 @@ func (a *App) CtxBudgetFor(src map[string]any, model string, body map[string]any
 	out.Window = &window
 
 	// 输出预留：取客户端实际请求的输出量，模型上限只在客户端要得更多时才封顶
-// 详细决策记录已移入知识库与提交说明。
+	// 详细决策记录已移入知识库与提交说明。
 	clientMax := 0
 	for _, f := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {
 		if v, ok := body[f]; ok && v != nil {

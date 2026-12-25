@@ -12,11 +12,9 @@ import (
 const migrateMarkKey = "schema_migration_version"
 
 // currentSchemaVersion 本代码期望的迁移版本：每新增一条迁移就 +1（单调递增）。
-// 2026-12-15 追加：login_logs 登录日志表（migrate_loginlogs.go）。
-// 2026-12-19 追加：probe_logs 自动探测记录表（migrate_probelogs.go）。
-// 2026-12-25 追加：阶段 3 模型中心/供应商 7 表 + api_sources/source_keys/request_logs 补列（migrate_p3_*.go）。
-// 详细决策记录已移入知识库与提交说明。
-const currentSchemaVersion = 2026122502
+// currentSchemaVersion 本代码期望的迁移版本：每新增一条迁移就 +1（单调递增）。
+// 2026-12-25 追加：阶段 5 估算器/模型能力/原文保留 3 表 + request_logs 诊断补列。
+const currentSchemaVersion = 2026122503
 
 // migrationMark 迁移标记值 = 版本号 + 迁移清单指纹（2026-12-05 线上事故后加）。
 // 指纹覆盖清单内容，忘记 bump 版本号也能自愈；只取表名列名不取 DDL 全文。
@@ -219,6 +217,8 @@ func (a *App) RunMigrations() {
 		// 结构已是最新时也要跑阶段 3 回填：已有库升级后回填标记可能未落（上次部分失败
 		// 或回滚脚本清掉），不提前返回，由回填内部的 settings 标记保证只跑一次。
 		a.MigrateP3Backfill()
+		// 阶段 5 回填同理：结构已最新也要跑一次（幂等标记 p5_backfill_v1）。
+		a.MigrateContextCenterBackfill()
 		return
 	}
 	// 走到这里说明 DB 标记落后：无论 Redis 说什么都必须重新执行迁移。
@@ -395,6 +395,9 @@ func (a *App) RunMigrations() {
 	// 账号标识、别名绑定展开。放在结构迁移之后与失败分支之外：已有库即使
 	// 结构迁移标记已是最新版本也要执行一次（缺表/缺列由回填内部安全跳过）。
 	a.MigrateP3Backfill()
+	// 阶段 5 数据回填（幂等，settings 标记 p5_backfill_v1）：默认估算器系数、
+	// 模型能力回填。同样放在结构迁移之后与失败分支之外。
+	a.MigrateContextCenterBackfill()
 	// 清掉可能残留的 L1/L2 源缓存：新增列后旧缓存里的 source map 不含它，
 	// 读配额配置时会一直拿到零值，表现得像「设置没生效」。
 	a.CacheClear("sources")

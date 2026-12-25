@@ -447,3 +447,14 @@ Deepseek-AI破甲12.8更新.zip
 !internal/app/session_id_test.go
 !internal/app/sessionroute_affinity_test.go
 !internal/httpsrv/admin-dispatch_test.go
+
+# 阶段 5（2026-12-25）：Token 估算、裁剪授权、思考参数、迁移与原文保留是
+# 语义一致性关键路径，测试必须常驻断言。
+!internal/app/tokenest_test.go
+!internal/app/contextcap_test.go
+!internal/app/context_center_test.go
+!internal/app/context_trim_test.go
+!internal/app/thinking_test.go
+!internal/app/thinking_render_test.go
+!internal/app/migrate_p5_test.go
+!internal/app/rawretention_test.go

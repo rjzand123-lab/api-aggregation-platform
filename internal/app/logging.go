@@ -79,6 +79,22 @@ type LogParams struct {
 	DispatchDecisionID int64
 	// DispatchStrategy 最终生效调度策略链（逗号分隔）
 	DispatchStrategy string
+
+	// ---- 阶段 5 上下文与思考诊断（全部可选，空值写 NULL，缺列自动省略）----
+	// EstPromptTokens 估算的 prompt token（与真实 Prompt 严格分开，不写 prompt_tokens）
+	EstPromptTokens int
+	// EstCompletionTokens 估算的 completion token
+	EstCompletionTokens int
+	// EstEstimatorID 估算器标识与版本，如 text/1.0+mm/1.0
+	EstEstimatorID string
+	// ThinkingSpecJSON 思考参数解析与最终下发摘要（脱敏，不含思考正文）
+	ThinkingSpecJSON string
+	// ThinkingDowngrade 思考降级码（effort_clamped/thinking_unsupported/budget_clamped/...）
+	ThinkingDowngrade string
+	// ContextTrimJSON TrimInfo 摘要（仅发生裁剪时写）
+	ContextTrimJSON string
+	// ContextBudgetJSON 上下文预算分解摘要
+	ContextBudgetJSON string
 }
 
 // 错误来源常量（写入 request_logs.error_source）
@@ -147,6 +163,13 @@ func (a *App) LogRequest(p LogParams) int64 {
 		dispatchDecisionID: p.DispatchDecisionID > 0 && a.requestLogDispatchColumnReady("dispatch_decision_id"),
 		sessionID:          p.SessionID != "" && a.requestLogDispatchColumnReady("session_id"),
 		dispatchStrategy:   p.DispatchStrategy != "" && a.requestLogDispatchColumnReady("dispatch_strategy"),
+		estPrompt:          p.EstPromptTokens > 0 && a.requestLogContextColumnReady("est_prompt_tokens"),
+		estCompletion:      p.EstCompletionTokens > 0 && a.requestLogContextColumnReady("est_completion_tokens"),
+		estEstimatorID:     p.EstEstimatorID != "" && a.requestLogContextColumnReady("est_estimator_id"),
+		thinkingSpec:       p.ThinkingSpecJSON != "" && a.requestLogContextColumnReady("thinking_spec_json"),
+		thinkingDowngrade:  p.ThinkingDowngrade != "" && a.requestLogContextColumnReady("thinking_downgrade"),
+		contextTrim:        p.ContextTrimJSON != "" && a.requestLogContextColumnReady("context_trim_json"),
+		contextBudget:      p.ContextBudgetJSON != "" && a.requestLogContextColumnReady("context_budget_json"),
 	}
 	vals := logRowVals(p, reqAt, ttft, a.locOrUTC(), clientID, sourceID, sourceKeyID, keyNote,
 		dbBody, dbErrBody, payloadPath, opt)

@@ -119,6 +119,11 @@ func (s *Server) handleV1Pipeline(w http.ResponseWriter, r *http.Request, c *app
 	pending, ctx := s.beginPending(r, c, clientModel, stream, raw)
 	r = r.WithContext(ctx)
 	defer pending.abandonIfNeeded()
+	// 阶段 5：原文保留默认关闭（raw_request_store=0）；开启后也只存脱敏副本，
+	// 请求 ID 为空或 DB 不可用时静默跳过，不影响请求。
+	if rid := observability.RequestIDFrom(r.Context()); rid != "" && raw != nil {
+		s.App.MaybeStoreRawRequest(rid, raw.Body)
+	}
 
 	// 4) 诊断袋：本层统一持有，预处理与输出路径共用同一份；尝试计数实时写入 attempt_count
 	bag := s.App.NewQualityBag()
@@ -227,7 +232,13 @@ func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, raw *app.Ra
 		s.observeSessionHeaders(sessionHeaders(r), sess.Fingerprint, intOfAny(src, "id"))
 	}
 
-	res := s.App.ProxyWithFailoverRaw(r.Context(), raw, src, upBody, stream, model, c, tier, isAuto, sess)
+	// 阶段 5：把客户端密钥行注入 ctx，供重试链的 ctxOverflowTrimRetry 读取
+	// 密钥级裁剪偏好（trim_accept 三态）；拿不到时该函数自行回查/保守拒绝。
+	fwdCtx := r.Context()
+	if c != nil {
+		fwdCtx = app.WithCtxTrimKey(fwdCtx, c.Key)
+	}
+	res := s.App.ProxyWithFailoverRaw(fwdCtx, raw, src, upBody, stream, model, c, tier, isAuto, sess)
 
 	// 模块 B/F：按**最终成功的源**解析身份并补上游真实模型名；故障切换后最终源可能已不是初始 src。
 	finalID := s.App.ResolveModelIdentityFor(res.Source, model)

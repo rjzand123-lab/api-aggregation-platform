@@ -72,10 +72,17 @@ func (a *App) BuildAttemptRequest(in AttemptBuildInput) *AttemptRequest {
 		at.Body = res.Body
 		at.TrimApplied = res.TrimApplied
 		at.TrimmedCount = res.TrimmedCount
+		at.TrimInfo = res.TrimInfo
+		at.Budget = res.Budget
+		if res.TrimInfo != nil {
+			// 旧字段由 TrimInfo 推导，保证两套字段口径一致
+			at.TrimApplied = true
+			at.TrimmedCount = res.TrimInfo.BeforeMessages - res.TrimInfo.AfterMessages
+		}
 	}
 
 	// ⑥ 把「本次是否允许裁剪」传给协议层（Trae 有自己的字符预算裁剪）
-	SetTrimCtx(at.Body, a.CtxTrimAllowed(in.Key))
+	SetTrimCtx(at.Body, a.CtxTrimAuthorized(in.Key))
 	// ⑦ 能力快照：拿到 EffectiveCapability 时按开关写快照并带回 id
 	at.CapabilitySnapshotID = a.SnapshotForIdentity(id.SourceID, id)
 	return at

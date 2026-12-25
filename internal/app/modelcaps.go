@@ -1,11 +1,6 @@
-// 模型能力清单（reasoning / tools / json_mode / vision）。
-//
-// 与 PHP common/probe-models.php 对齐：能力来自「上游 GET {base}/models 的解析结果」，
-// 并以 Redis `caps:<sid>`（TTL 300s）+ 临时文件 /tmp/aiapi_caps_<sid>.json 双层缓存。
-//
-// Go 侧读取同一份缓存（与 PHP 共享，key 前缀相同），因此两边的 capabilities 输出一致；
-// 缓存未命中时不主动打上游（那是后台「获取模型列表」的职责），回退为「无能力信息」，
-// 由调用方按 model_meta 的 vision 兜底——与 PHP 缓存缺失时的行为一致。
+// 模型能力清单（reasoning / tools / json_mode / vision），与 PHP 共享
+// Redis `caps:<sid>`（TTL 300s）+ 临时文件双层缓存；缓存缺失时回退
+// model_meta 的 vision 兜底，不主动打上游。
 package app
 
 import (
@@ -21,15 +16,20 @@ type ModelCaps struct {
 	Tools     bool `json:"tools"`
 	JSONMode  bool `json:"json_mode"`
 	Vision    bool `json:"vision"`
-	// ContextLength / MaxOutputLength 上游在 /models 里声明的长度信息
-	// （2026-11-24 新增）。
-	//
-	// 为什么必须带上：ParseModelDecl 早就解析出了这两个值，但 ModelCaps
-	// 只存了 4 个布尔，长度信息在这里被丢弃 → 自动识别形同虚设，
-	// 管理员只能手工填上下文窗口。
-	// 0 = 上游未声明（不能当成「窗口为 0」，写入时要跳过）。
+	// ContextLength / MaxOutputLength 上游在 /models 里声明的长度信息；
+	// 0 = 未声明（不能当成窗口为 0，写入时跳过）。
 	ContextLength   int `json:"context_length,omitempty"`
 	MaxOutputLength int `json:"max_output_length,omitempty"`
+
+	// ---- 阶段 5 统一思考能力（与 model_capabilities 对应）----
+	// 全部 omitempty：不改变既有 caps:<sid> 缓存序列化与探测结果。
+	SupportsThinking bool     `json:"supports_thinking,omitempty"`
+	CanDisable       bool     `json:"can_disable,omitempty"`
+	Protocol         string   `json:"protocol,omitempty"`
+	Efforts          []string `json:"efforts,omitempty"`
+	MaxOutputTokens  int      `json:"max_output_tokens,omitempty"`
+	ContextWindow    int      `json:"context_window,omitempty"`
+	Known            bool     `json:"known,omitempty"`
 }
 
 // capsFromCache 读某源的能力缓存（Redis 优先，其次临时文件；与 PHP _probe_read_cache 一致）
@@ -60,13 +60,8 @@ func (a *App) capsFromCache(sourceID int) map[string]ModelCaps {
 	return m
 }
 
-// SourceCaps 某源的能力清单。
-//
-// 缓存未命中时**主动探测上游并写回缓存**（对齐 PHP 的 source_model_capabilities：
-// 读缓存 → 未命中 → 探测 → _probe_write_cache 写回双层缓存）。
-//
-// 旧实现只读不写，导致 Go 独立运行时（PHP 停止后）能力缓存永远为空，
-// /v1/models 的 capabilities 字段退化成只有 vision 一个键。
+// SourceCaps 某源的能力清单；缓存未命中时主动探测上游并写回双层缓存
+// （旧实现只读不写，Go 独立运行时 capabilities 只剩 vision 一个键）。
 func (a *App) SourceCaps(sourceID int) map[string]ModelCaps {
 	if v, ok := a.l1.get("caps:" + Itoa(sourceID)); ok {
 		if m, ok := v.(map[string]ModelCaps); ok {

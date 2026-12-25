@@ -456,6 +456,10 @@ var adminHandlersPart3 = map[string]adminRoute{
 	"dispatch_audit_list":       {h: (*Server).adminDispatch, ro: true},
 	"dispatch_session_bindings": {h: (*Server).adminDispatch, ro: true},
 	"dispatch_logs":             {h: (*Server).adminDispatch, ro: true},
+
+	// —— 上下文与思考诊断（阶段 5，只读）——
+	"context_diag_detail": {h: (*Server).adminContext, ro: true},
+	"context_diag_stats":  {h: (*Server).adminContext, ro: true},
 }
 
 // init 把本分表合并进权威表 adminHandlers。

@@ -52,36 +52,17 @@ type effortJSONShape struct {
 func (a *App) EffortUnion(entries []ModelRow) map[string][]string {
 	union := map[string][]string{}
 	meta := a.ModelMetaAll()
+	// 阶段 5：能力表优先，缺表/缺行时回退 model_meta.effort_json。
+	capsTable := a.modelCapabilitiesAll()
 	for _, row := range entries {
 		if row.ID == "auto" {
 			continue
 		}
-		m := meta[row.sid][row.mid]
-		if m == nil || m.EffortJSON == "" {
-			continue
-		}
-		var d effortJSONShape
-		if err := json.Unmarshal([]byte(m.EffortJSON), &d); err != nil {
-			continue
-		}
-		native := append([]any{}, d.Options...)
-		// by_function 里任一槽位支持思考，就把它的档位并进来（不同槽位支持度可能不同）
-		for _, cfg := range d.ByFunction {
-			if cfg.SupportThinking && cfg.Options != nil {
-				native = append(native, cfg.Options...)
-			}
-		}
-		seen := map[string]bool{}
 		var canon []string
-		for _, n := range native {
-			s, ok := n.(string)
-			if !ok {
-				continue
-			}
-			if c, ok := effortCanonical(s); ok && !seen[c] {
-				seen[c] = true
-				canon = append(canon, c)
-			}
+		if cr, ok := capsTable[modelCapKey(row.sid, row.mid)]; ok && len(cr.Efforts) > 0 {
+			canon = cr.Efforts
+		} else {
+			canon = canonEffortsFromMeta(meta[row.sid][row.mid])
 		}
 		if len(canon) == 0 {
 			continue
@@ -103,4 +84,23 @@ func (a *App) EffortUnion(entries []ModelRow) map[string][]string {
 		union[row.ID] = existing
 	}
 	return union
+}
+
+// canonEffortsFromMeta 从 model_meta.effort_json 提取归一档位（旧路径回退）
+func canonEffortsFromMeta(m *ModelMeta) []string {
+	if m == nil || m.EffortJSON == "" {
+		return nil
+	}
+	var d effortJSONShape
+	if err := json.Unmarshal([]byte(m.EffortJSON), &d); err != nil {
+		return nil
+	}
+	native := append([]any{}, d.Options...)
+	// by_function 里任一槽位支持思考，就把它的档位并进来（不同槽位支持度可能不同）
+	for _, cfg := range d.ByFunction {
+		if cfg.SupportThinking && cfg.Options != nil {
+			native = append(native, cfg.Options...)
+		}
+	}
+	return canonicalEffortStrings(native)
 }
