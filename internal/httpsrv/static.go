@@ -89,9 +89,8 @@ func (s *Server) staticHandler() http.Handler {
 				if _, err := os.Stat(alt); err == nil {
 					// 替代版不缓存：开关切换后要立刻拿到正确版本，
 					// 否则浏览器可能用旧副本继续显示价格区。
-					h := w.Header()
-					h.Set("Cache-Control", "no-store")
-					http.ServeFile(w, r, alt)
+					w.Header().Set("Cache-Control", "no-store")
+					serveSelfUseFile(w, r, alt)
 					return
 				}
 				// 替代文件缺失：退回原文件并记日志（宁可显示旧内容，
@@ -118,7 +117,7 @@ func (s *Server) staticHandler() http.Handler {
 		// 缓存策略（2026-11-24 补）。
 		//
 		// 详细决策记录已移入知识库与提交说明。
-		if assetImmutable(w, r, root) {
+		if assetImmutable(w, r) {
 			fs.ServeHTTP(w, r)
 			return
 		}
@@ -154,13 +153,13 @@ func (s *Server) staticHandler() http.Handler {
 						alt := filepath.Join(root, "static", "selfuse", name)
 						if _, err := os.Stat(alt); err == nil {
 							w.Header().Set("Cache-Control", "no-store")
-							http.ServeFile(w, r, alt)
+							serveSelfUseFile(w, r, alt)
 							return
 						}
 						log.Printf("自用模式：替代资源缺失 %s（期望 static/selfuse/%s），已回退原文件", p+"index.html", name)
 					}
 				}
-				http.ServeFile(w, r, idx)
+				serveHTMLFile(w, r, idx)
 				return
 			}
 			http.NotFound(w, r)
@@ -169,6 +168,12 @@ func (s *Server) staticHandler() http.Handler {
 		// 内容库优先（普通 .html 文件）：数据库有内容就用数据库的，
 		// 没有则落到 fs.ServeHTTP 输出文件。文件永远是兜底。
 		if isHTMLLike(p) && !selfUse && s.servePageFromContent(w, r, p, root) {
+			return
+		}
+		// HTML 文件兜底输出：注入当前资源版本号（占位符/旧哈希统一替换成全局版本）
+		if isHTMLLike(p) {
+			full := filepath.Join(root, filepath.Clean("/"+p))
+			serveHTMLFile(w, r, full)
 			return
 		}
 		fs.ServeHTTP(w, r)

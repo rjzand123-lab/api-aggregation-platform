@@ -23,6 +23,18 @@ const Theme = (() => {
   // 让调用方继续用 Theme.xxx，不必感知拆分。
   const skin = typeof ThemeSkin !== 'undefined' ? ThemeSkin : null;
 
+  /** 当前全局资源版本号：读页面 head 的 meta（服务端输出页面时注入） */
+  function assetVersion() {
+    const m = document.querySelector('meta[name="asset-version"]');
+    return m ? m.getAttribute('content') || '' : '';
+  }
+  /** 给 /static/ 资源地址拼上全局版本号，避免动态加载的脚本被长缓存挡住 */
+  function assetUrl(path) {
+    const v = assetVersion();
+    if (!v || path.indexOf('/static/') !== 0) return path;
+    return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'v=' + encodeURIComponent(v);
+  }
+
   function current() { return skin ? skin.current() : (document.documentElement.getAttribute('data-theme') === LIGHT ? LIGHT : DARK); }
   function apply(theme) { if (skin) skin.apply(theme); }
   function toggle() { if (skin) skin.toggle(); }
@@ -32,11 +44,11 @@ const Theme = (() => {
   /** 注入通知铃铛：与主题按钮同在 .maintop-right，同一处注入保证顺序 */
   function bootBell() {
     if (!document.querySelector('.maintop-right')) return;
-    addCss('notice-bell-css', '/static/css/user-notice-bell.css');
+    addCss('notice-bell-css', assetUrl('/static/css/user-notice-bell.css'));
     const inject = () => {
       if (window.NoticeBell) { window.NoticeBell.boot(); return; }
       const s = document.createElement('script');
-      s.src = '/static/js/user-notice-bell.js';
+      s.src = assetUrl('/static/js/user-notice-bell.js');
       s.onload = () => {
         if (debugOn()) diag('铃铛脚本已加载，NoticeBell = ' + typeof window.NoticeBell);
         if (window.NoticeBell) window.NoticeBell.boot();
@@ -61,13 +73,13 @@ const Theme = (() => {
   /** 加载站内公告（必须出现在所有用户端页面，不能只挂概览与购买页） */
   function bootAnnouncements() {
     if (!document.querySelector('.maintop-right')) return;
-    addCss('announcements-css', '/static/css/user-announcements.css');
+    addCss('announcements-css', assetUrl('/static/css/user-announcements.css'));
     // 正文标记样式（**加粗** / ==高亮==）：铃铛详情与弹窗共用
-    addCss('announce-format-css', '/static/css/announce-format.css');
+    addCss('announce-format-css', assetUrl('/static/css/announce-format.css'));
     // 标记解析器须先于公告脚本就绪，故串行加载
     if (!window.AnnounceFormat) {
       const fs = document.createElement('script');
-      fs.src = '/static/js/announce-format.js';
+      fs.src = assetUrl('/static/js/announce-format.js');
       fs.onload = bootAnnouncements;
       fs.onerror = () => { /* 静默：无解析器时退回纯文本 */ };
       document.body.appendChild(fs);
@@ -75,18 +87,13 @@ const Theme = (() => {
     }
     if (window.UserAnnouncements) { deferAnnounceLoad(); return; }
     const s = document.createElement('script');
-    s.src = '/static/js/user-announcements.js';
+    s.src = assetUrl('/static/js/user-announcements.js');
     s.onload = deferAnnounceLoad;
     s.onerror = () => { /* 静默：公告不是关键路径 */ };
     document.body.appendChild(s);
   }
 
-  /**
-   * 等 Api 就绪后再拉公告（2026-12-06 修）。本文件在页面里排在 api.js **之前**，而
-   * UserAnnouncements.load() 第一句是 if (!window.Api) return，在 api.js 加载前调用会
-   * 静默返回、永远不加载数据——这就是「后台有公告、铃铛却显示没有通知」的真正原因。
-   * 修法：轮询等 Api 出现（最多 3 秒）；不用 DOMContentLoaded 是因为 api.js 可能在其后执行完。
-   */
+  /** 等 Api 就绪后再拉公告：本文件排在 api.js 之前，必须轮询等待。 */
   function deferAnnounceLoad() {
     waitApi(() => {
       if (window.UserAnnouncements) window.UserAnnouncements.load();

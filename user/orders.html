@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<meta name="asset-version" content="_v_">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -8,22 +9,22 @@
 <script>try{var t=localStorage.getItem('apigw-theme');if(t!=='dark')document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-palette',localStorage.getItem('apigw-palette')||'rose')}catch(e){}</script>
 <!-- 字号档位：由后端按系统设置动态输出，必须在主题 CSS 之前加载 -->
 <link rel="stylesheet" href="/ui-scale.css">
-<link rel="stylesheet" href="/static/css/admin-theme.css?v=27d6f46b">
-<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0ef33cd5">
-<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=a830ff9d">
-<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=ee5600ed">
-<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=14d5a103">
-<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=88a1d066">
-<link rel="stylesheet" href="/static/css/admin-layout-split-pane.css?v=1f4bb1db">
-<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=dd9b131e">
-<link rel="stylesheet" href="/static/css/admin-components.css?v=6f066308">
-<link rel="stylesheet" href="/static/css/form-floating-label.css?v=e0de9e46">
-<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=3d28c8c2">
-<link rel="stylesheet" href="/static/css/app.css?v=2d4d8f3a">
-<link rel="stylesheet" href="/static/css/user-orders.css?v=68d00c01">
-<link rel="stylesheet" href="/static/css/user-pay-method.css?v=0d1c9dcd">
-<link rel="stylesheet" href="/static/css/mobile.css?v=f6e17d4f">
-<link rel="stylesheet" href="/static/css/mobile-content.css?v=d9026a6c">
+<link rel="stylesheet" href="/static/css/admin-theme.css?v=_v_">
+<link rel="stylesheet" href="/static/css/admin-layout-base.css?v=_v_">
+<link rel="stylesheet" href="/static/css/admin-layout-components.css?v=_v_">
+<link rel="stylesheet" href="/static/css/admin-layout-models.css?v=_v_">
+<link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=_v_">
+<link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=_v_">
+<link rel="stylesheet" href="/static/css/admin-layout-split-pane.css?v=_v_">
+<link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=_v_">
+<link rel="stylesheet" href="/static/css/admin-components.css?v=_v_">
+<link rel="stylesheet" href="/static/css/form-floating-label.css?v=_v_">
+<link rel="stylesheet" href="/static/css/form-floating-label-compat.css?v=_v_">
+<link rel="stylesheet" href="/static/css/app.css?v=_v_">
+<link rel="stylesheet" href="/static/css/user-orders.css?v=_v_">
+<link rel="stylesheet" href="/static/css/user-pay-method.css?v=_v_">
+<link rel="stylesheet" href="/static/css/mobile.css?v=_v_">
+<link rel="stylesheet" href="/static/css/mobile-content.css?v=_v_">
 </head>
 <body>
 <div class="layout">
@@ -45,50 +46,50 @@
   </div>
 </div>
 
-<script src="/static/js/sidebar-data.js?v=003a72b3"></script>
-<script src="/static/js/sidebar-render.js?v=054a5036"></script>
-<script src="/static/js/sidebar.js?v=672c1b6f"></script>
-<script src="/static/js/common.js?v=b123604a"></script>
-<script src="/static/js/common-modal.js?v=b25e1ece"></script>
-<script src="/static/js/theme-skin.js?v=d285725f"></script>
-<script src="/static/js/common-theme.js?v=90c84c15"></script>
-<script src="/static/js/api.js?v=ab9dc212"></script>
-<script src="/static/js/user-common.js?v=b8f709d8"></script>
+<script src="/static/js/sidebar-data.js?v=_v_"></script>
+<script src="/static/js/sidebar-render.js?v=_v_"></script>
+<script src="/static/js/sidebar.js?v=_v_"></script>
+<script src="/static/js/common.js?v=_v_"></script>
+<script src="/static/js/common-modal.js?v=_v_"></script>
+<script src="/static/js/theme-skin.js?v=_v_"></script>
+<script src="/static/js/common-theme.js?v=_v_"></script>
+<script src="/static/js/api.js?v=_v_"></script>
+<script src="/static/js/user-common.js?v=_v_"></script>
 <!-- WalletCtx 必须最先：下面的模块在顶层立即解构它（T / money），
      晚一步就整块抛 TypeError 且 window 上什么都不注册。 -->
-<script src="/static/js/user-wallet-ctx.js?v=4c7b4ad3"></script>
+<script src="/static/js/user-wallet-ctx.js?v=_v_"></script>
 <!-- 支付弹窗复用购买页那一份：续付与首次购买是同一件事，
      两份实现必然有一处先腐坏。它依赖 WalletCtx，故在其后。 -->
-<script src="/static/js/user-pay-wechat.js?v=b87e95f4"></script>
-<script src="/static/js/user-wallet-shop-pay.js?v=ac0a21c1"></script>
+<script src="/static/js/user-pay-wechat.js?v=_v_"></script>
+<script src="/static/js/user-wallet-shop-pay.js?v=_v_"></script>
 <!-- 设备判断（app_type）：续付时告诉平台用电脑还是手机支付产品。
      PayOptions 的设备判断/控件 HTML 已拆到 user-pay-options-ui.js
      （2026-12-07，原 211 行），它必须先加载——PayOptions 在顶层解构它。 -->
-<script src="/static/js/user-pay-options-ui.js?v=9104e1b2"></script>
-<script src="/static/js/user-pay-options.js?v=81c9dcc9"></script>
+<script src="/static/js/user-pay-options-ui.js?v=_v_"></script>
+<script src="/static/js/user-pay-options.js?v=_v_"></script>
 <!-- 渲染是纯函数模块，必须先于主控 -->
-<script src="/static/js/user-orders-render.js?v=269d9757"></script>
+<script src="/static/js/user-orders-render.js?v=_v_"></script>
 <!-- 行内动作（退款 / 续付 / 取消）：二次确认 → 提交 → 刷新。
      2026-12-07 从 user-orders.js 拆出（原 221 行）：那三条不可逆动作的
      确认文案与错误处理与列表装配是两件事。须先于主控加载。 -->
-<script src="/static/js/user-orders-actions.js?v=73c94b30"></script>
+<script src="/static/js/user-orders-actions.js?v=_v_"></script>
 <!-- 续付也是「买额度包」，掏钱前同样要有退款提示（2026-12-07）。
      规则正文唯一来源 user-refund-rules.js；ShopNotice 只提供「查看完整规则」
      的只读弹窗；PayRefundNote 负责把两者接进支付方式弹窗。
      顺序不可换：notice 在顶层读 RefundRules.VERSION（拿不到就整块抛错），
      refund-note 必须早于 user-pay-method.js（后者拼弹窗时要读它）。 -->
-<script src="/static/js/user-refund-rules.js?v=a9261f1a"></script>
-<script src="/static/js/user-shop-notice.js?v=5ffe9120"></script>
-<script src="/static/js/user-pay-refund-note.js?v=d41e8474"></script>
+<script src="/static/js/user-refund-rules.js?v=_v_"></script>
+<script src="/static/js/user-shop-notice.js?v=_v_"></script>
+<script src="/static/js/user-pay-refund-note.js?v=_v_"></script>
 <!-- 续付同样要选支付方式（扫码 / 拉起 App）：app_type 是下单参数，
      续付本质是重新建一笔，所以必须先选再建单。 -->
-<script src="/static/js/user-pay-method.js?v=7dcf51a2"></script>
-<script src="/static/js/user-orders.js?v=b4a2b413"></script>
-<script src="/static/js/table-scroll.js?v=2a91b53d"></script>
-<script src="/static/js/debug-overlay-css.js?v=1ea0908f"></script>
-<script src="/static/js/debug-overlay-store.js?v=2a94a808"></script>
-<script src="/static/js/debug-overlay-render.js?v=e1e8b48c"></script>
-<script src="/static/js/debug-overlay-net.js?v=a203e2ba"></script>
-<script src="/static/js/debug-overlay.js?v=f874e54e"></script>
+<script src="/static/js/user-pay-method.js?v=_v_"></script>
+<script src="/static/js/user-orders.js?v=_v_"></script>
+<script src="/static/js/table-scroll.js?v=_v_"></script>
+<script src="/static/js/debug-overlay-css.js?v=_v_"></script>
+<script src="/static/js/debug-overlay-store.js?v=_v_"></script>
+<script src="/static/js/debug-overlay-render.js?v=_v_"></script>
+<script src="/static/js/debug-overlay-net.js?v=_v_"></script>
+<script src="/static/js/debug-overlay.js?v=_v_"></script>
 </body>
 </html>

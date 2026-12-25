@@ -364,3 +364,11 @@ static/js/debug-overlay-net.js
 static/js/source-modal-relayentry-submit.js
 static/js/source-modal-resource-submit.js
 static/js/user-source-modal.js
+# 2026-12-25 全局资源版本号：HTML 注入/长缓存/动态加载改版，卡片待统一重建
+internal/httpsrv/static.go
+internal/httpsrv/static_content.go
+internal/httpsrv/static_cache_test.go
+static/js/common-theme.js
+internal/app/buildinfo.go
+internal/app/contentimport_sync.go
+internal/httpsrv/installserver.go

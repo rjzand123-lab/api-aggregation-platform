@@ -1,26 +1,5 @@
-// 构建身份：当前运行的二进制是**哪一次编译**的（2026-12-08）。
-//
-// ## 为什么需要这个
-//
-// 用户反复遇到「未知接口: xxx」而代码明明已经写好。根因不是代码写错，
-// 是**跑着的进程还是旧的二进制**：源码改了、重新编译了，但服务没重启，
-// 于是新路由在进程里根本不存在。
-//
-// 这类问题最折磨人的地方是「看起来像 bug，其实是部署状态」：
-//   · 报错只说「未知接口」，不说「我是什么时候的版本」
-//   · 调试面板里也看不到（旧二进制可能连采集代码都没有）
-//
-// 所以这里把构建身份编进程序并在启动时打印、在只读探针里返回：
-// 一眼就能看出「线上跑的是哪一版」。
-//
-// ## 取值来源（顺序固定）
-//
-//  1. 磁盘上的程序文件修改时间 vs 进程启动时间 —— 判断「是不是旧程序」，
-//     这是唯一不依赖任何人配合的判据（详见 diskBinaryNewer）
-//  2. ldflags 注入的编译时刻（scripts/build.sh 提供）
-//  3. Go 自带的 buildinfo（在 git 仓库内编译时自动带 vcs.revision / vcs.time）
-//
-// 三者都没有就明确写「未知」——不编造一个看起来正常的假时间。
+// 构建身份：当前运行的二进制是哪一次编译的，启动时打印、只读探针返回。
+// 取值顺序：ldflags 注入 → Go buildinfo(vcs) → 未知；Stale 每次现算磁盘文件与启动时刻。
 package app
 
 import (
@@ -35,6 +14,12 @@ import (
 var (
 	BuildStamp  string
 	BuildCommit string
+	// AssetVersion 前端静态资源的全局版本号（2026-12-25 起单一来源）。
+	//
+	// 全部 /static/js、/static/css 共用这一个字符串：改了任何前端文件就把
+	// 它升一下（scripts/build.sh 默认用提交号；手工构建可用 -ldflags -X 覆盖），
+	// 页面里的资源 URL 就变成新地址，长缓存立刻失效，不用再逐个刷 HTML。
+	AssetVersion string
 )
 
 var buildOnce sync.Once
@@ -60,12 +45,7 @@ type BuildInfo struct {
 
 var processStart = time.Now()
 
-// CurrentBuild 当前构建身份
-//
-// 时间/提交号只解析一次（编译后不会变），但「是不是旧程序」必须**每次现算**：
-// 它比的是磁盘文件与进程启动时刻，而磁盘文件随时可能被重新编译替换。
-// 早期把整个结果缓存起来，于是重新编译后探针仍然说「一致」——
-// 那正好把这个功能最该报的那种情况漏掉了。
+// CurrentBuild 当前构建身份：时间/提交号只解析一次，Stale 每次现算。
 func CurrentBuild() BuildInfo {
 	buildOnce.Do(func() {
 		buildCache = resolveBuild()
@@ -113,26 +93,7 @@ func resolveBuild() BuildInfo {
 	return b
 }
 
-// diskBinaryNewer 磁盘上的程序文件是否比当前进程更新
-//
-// ## 为什么不用「编译时间 vs 启动时间」
-//
-// 编译时间只有两种来源：ldflags 注入（构建脚本给）与 git 提交时间。
-// 两者都**不可靠**：
-//
-//   - 构建脚本没被使用时没有注入
-//   - git 提交时间反映的是「代码写于何时」，不是「程序编译于何时」——
-//     同一份提交可以今天编译、明天再编译，时间完全不同
-//   - 时区与时钟偏差会造出「未来时间戳」这类假象
-//
-// 而真正要回答的问题是**「磁盘上的程序文件是不是比正在跑的这个新」**。
-// 这个可以直接问文件系统：程序文件的修改时间 vs 进程启动时间。
-//
-// 程序被替换过（重新编译）→ 文件修改时间晚于进程启动 → 跑着的是旧程序。
-// 这是唯一不需要任何人配合、也不需要正确注入就能成立的判据。
-//
-// 注意 os.Executable() 返回的是**路径**：程序被替换后该路径指向新文件，
-// 所以 stat 拿到的是新文件的修改时间，正是要比较的那个。
+// diskBinaryNewer 磁盘上的程序文件是否比当前进程新（程序被替换 = 跑着旧程序）。
 func diskBinaryNewer() bool {
 	exe, err := os.Executable()
 	if err != nil || exe == "" {
@@ -141,13 +102,7 @@ func diskBinaryNewer() bool {
 	return fileNewerThan(exe, processStart)
 }
 
-// fileNewerThan 文件修改时间是否晚于给定时刻（留 2 秒容差）
-//
-// 拆成独立函数是为了能测：真实场景需要「先启动进程、再替换程序文件」，
-// 测试里没法控制进程启动时刻，只能把比较逻辑单独拎出来验。
-//
-// 留 2 秒容差：编译完成与进程启动之间可能有极短间隔，
-// 且不同文件系统的修改时间精度不同（有的只到秒）。
+// fileNewerThan 文件修改时间是否晚于给定时刻（留 2 秒容差，拆出便于测试）。
 func fileNewerThan(path string, since time.Time) bool {
 	fi, err := os.Stat(path)
 	if err != nil {

@@ -1,42 +1,55 @@
-// 静态资源的版本化短缓存：带 ?v=<内容哈希> 且与文件一致时放行短缓存，
-// 哈希不符一律回 no-cache。设计与踩坑记录见知识卡片「静态资源缓存策略」。
+// 静态资源全局版本号与长缓存：全部 js/css 共用 app.AssetVersion，HTML 输出时注入。
+// 版本号一变 URL 就变，所以 /static/ 下的 js/css 可放心给一年 + immutable。
 package httpsrv
 
 import (
 	"crypto/sha1"
 	"encoding/hex"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
-	"sync"
+
+	"aiapigo/internal/app"
 )
 
-// assetImmutableCC 版本号与内容一致的资源缓存 1 小时
-//
-// 2026-12-15 曾从「一年 + immutable」改回秒级，因为某页漏刷版本号会让老 URL 被浏览器抱住。
-// 2026-12-25 调到 1 小时：秒级缓存让每个 CSS/JS 都回源，公网页面整体偏慢；
-// 保留 must-revalidate，版本号刷错最坏 1 小时后收敛。
-const assetImmutableCC = "public, max-age=3600, must-revalidate"
+// assetImmutableCC 带正确版本号的静态资源：一年 + immutable
+const assetImmutableCC = "public, max-age=31536000, immutable"
 
-// assetHashEntry 文件哈希缓存项；键为路径，按 mtime+size 判失效（无 TTL）。
-type assetHashEntry struct {
-	modTime int64
-	size    int64
-	hash    string
+// reAssetVersion 匹配本服务自己发布的 /static/ 资源上的 ?v=xxx
+//
+// 只认 /static/ 前缀：外部 URL、接口 URL、带别的参数的地址一概不碰。
+var reAssetVersion = regexp.MustCompile(`(["'])(/static/(?:js|css)/[A-Za-z0-9_.-]+\.(?:js|css))\?v=[A-Za-z0-9._-]*`)
+
+// reAssetVersionMeta 页面 head 里的全局版本 meta（供 JS 动态加载资源时取用）
+var reAssetVersionMeta = regexp.MustCompile(`(<meta\s+name="asset-version"\s+content=")[^"]*(")`)
+
+// assetVersion 当前全局资源版本号
+func assetVersion() string {
+	if app.AssetVersion != "" {
+		return app.AssetVersion
+	}
+	// 未注入时退回提交号，保证手工构建也有会随提交变化的版本
+	if b := app.CurrentBuild(); b.Commit != "" && b.Commit != "未知" {
+		return b.Commit
+	}
+	return "dev"
 }
 
-var assetHashCache = struct {
-	mu sync.RWMutex
-	m  map[string]assetHashEntry
-}{m: make(map[string]assetHashEntry)}
-
-// assetImmutable 本次请求能否发长缓存；能则顺手写好 Cache-Control 并返回 true
+// assetVersioned 把 HTML 里 /static/ 资源的版本号统一替换成当前全局版本号
 //
-// 返回 false 时调用方维持原有的 no-cache 回源校验。
-func assetImmutable(w http.ResponseWriter, r *http.Request, root string) bool {
-	// 只认 GET/HEAD：其它方法本就不该被缓存，也没有内容哈希语义
+// 占位符 ?v=_v_ 与旧的内容哈希都会被替换，所以历史 HTML 不改也能跟着升级。
+func assetVersioned(html string) string {
+	v := assetVersion()
+	html = reAssetVersion.ReplaceAllString(html, `$1$2?v=`+v)
+	return reAssetVersionMeta.ReplaceAllString(html, `${1}`+v+`${2}`)
+}
+
+// assetImmutable 本次请求的 js/css 能否发长缓存：请求里的 v 等于当前版本号即可
+//
+// 版本号不对（老页面、手写链接）返回 false，调用方回 no-cache，下次拿到新 HTML。
+func assetImmutable(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
@@ -44,50 +57,52 @@ func assetImmutable(w http.ResponseWriter, r *http.Request, root string) bool {
 	if ext != ".js" && ext != ".css" {
 		return false
 	}
-	v := r.URL.Query().Get("v")
-	if v == "" {
-		return false
-	}
-	full := filepath.Join(root, filepath.Clean("/"+r.URL.Path))
-	h, err := assetSHA1Short(full)
-	if err != nil || h != v {
+	if r.URL.Query().Get("v") != assetVersion() {
 		return false
 	}
 	w.Header().Set("Cache-Control", assetImmutableCC)
 	return true
 }
 
-// assetSHA1Short 文件内容 sha1 前 8 位；须与 bump-asset-version.sh 口径一致。
-func assetSHA1Short(full string) (string, error) {
-	fi, err := os.Stat(full)
+// serveHTMLFile 输出 HTML 文件内容并注入当前资源版本号
+//
+// ETag 由「文件内容 + 全局版本号」派生：文件没变但版本号变了，ETag 也跟着变，
+// 浏览器不会继续用旧 HTML（旧 HTML 里的旧版本号会让静态资源回源）。
+func serveHTMLFile(w http.ResponseWriter, r *http.Request, full string) {
+	b, err := os.ReadFile(full)
 	if err != nil {
-		return "", err
+		http.NotFound(w, r)
+		return
 	}
-	if !fi.Mode().IsRegular() {
-		return "", os.ErrNotExist
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-cache")
+	etag := pageETagAsset(assetVersion(), string(b))
+	h.Set("ETag", etag)
+	if match := r.Header.Get("If-None-Match"); match != "" && match == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
 	}
-	mod, size := fi.ModTime().UnixNano(), fi.Size()
+	_, _ = w.Write([]byte(assetVersioned(string(b))))
+}
 
-	assetHashCache.mu.RLock()
-	e, ok := assetHashCache.m[full]
-	assetHashCache.mu.RUnlock()
-	if ok && e.modTime == mod && e.size == size {
-		return e.hash, nil
-	}
+// pageETagAsset 静态页 ETag：资源版本号 + 正文哈希（文件没变但全局版本号变了也要刷新）
+func pageETagAsset(version, body string) string {
+	sum := sha1.Sum([]byte(body))
+	return "\"" + version + "-" + hex.EncodeToString(sum[:8]) + "\""
+}
 
-	f, err := os.Open(full)
-	if err != nil {
-		return "", err
+// serveSelfUseFile 自用模式替代文件输出：HTML 同样注入全局版本号（保持 no-store）
+func serveSelfUseFile(w http.ResponseWriter, r *http.Request, full string) {
+	if strings.EqualFold(filepath.Ext(full), ".html") {
+		b, err := os.ReadFile(full)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(assetVersioned(string(b))))
+		return
 	}
-	defer f.Close()
-	sum := sha1.New()
-	if _, err := io.Copy(sum, f); err != nil {
-		return "", err
-	}
-	h := hex.EncodeToString(sum.Sum(nil))[:8]
-
-	assetHashCache.mu.Lock()
-	assetHashCache.m[full] = assetHashEntry{modTime: mod, size: size, hash: h}
-	assetHashCache.mu.Unlock()
-	return h, nil
+	http.ServeFile(w, r, full)
 }

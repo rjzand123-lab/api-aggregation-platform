@@ -112,7 +112,7 @@ func (s *InstallServer) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(b)
+	_, _ = w.Write([]byte(assetVersioned(string(b))))
 }
 
 // ---- 合并自 installserver_part2.go ----

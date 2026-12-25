@@ -458,3 +458,6 @@ Deepseek-AI破甲12.8更新.zip
 !internal/app/thinking_render_test.go
 !internal/app/migrate_p5_test.go
 !internal/app/rawretention_test.go
+# 全局资源版本号与长缓存（2026-12-25）：版本注入/占位符替换/ETag 是线上缓存是否
+# 失效的关键路径，改错会让老页面长期抱着旧 JS，必须常驻断言。
+!internal/httpsrv/static_cache_test.go

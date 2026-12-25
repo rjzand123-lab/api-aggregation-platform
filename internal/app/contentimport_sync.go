@@ -1,22 +1,4 @@
-// 把内容库里的页面正文同步成磁盘文件的当前版本（2026-12-06）。
-//
-// ## 为什么需要它
-//
-// 内容块按整页存 HTML，导入却是 INSERT IGNORE（只补缺不覆盖）——这是对的，
-// 否则重启会把管理员改过的文案冲掉。但它也意味着：**文件改了，库里那份
-// 永远不会自动更新**。
-//
-// 实测后果（2026-12-06）：38 条里 28 条与文件不一致，其中 3 条缺 script，
-// 线上页面能打开但对应区块静默不工作。改完页面只跑 bump-asset-version.sh
-// 是不够的，还必须把库同步一遍。
-//
-// ## 与 import 的分工
-//
-//   import-content  只补缺，永不覆盖（首次灌数据用）
-//   sync-content    以文件为准覆盖正文（改完页面后用）
-//
-// 两者是互补的，不能合并成一个：合并后要么丢了「不覆盖管理员文案」的
-// 保证，要么丢了「能追上文件改动」的能力。
+// 把内容库里的页面正文同步成磁盘文件的当前版本（sync-content 以文件为准覆盖正文）。
 package app
 
 import (
@@ -74,7 +56,7 @@ func (a *App) ContentSyncFromFiles(root string) (ContentSyncResult, error) {
 // 文件是可信来源（它就在磁盘上、进过 git review），不需要再校验一遍。
 func (a *App) contentOverwriteBody(key, body string) error {
 	_, _, err := a.DB.Exec(
-		"UPDATE content_blocks SET body = ?, version = version + 1, " +
+		"UPDATE content_blocks SET body = ?, version = version + 1, "+
 			"updated_by = 'sync-file' WHERE ckey = ?", body, key)
 	if err != nil {
 		return err

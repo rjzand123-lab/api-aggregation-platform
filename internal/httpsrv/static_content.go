@@ -1,28 +1,4 @@
-// HTML 页面从数据库输出（2026-12-06）。
-//
-// ## 职责边界
-//
-// static.go 负责「这个请求该不该放行」（路径遍历、敏感目录、自用模式、
-// 缓存策略）；本文件只负责「放行之后，HTML 正文从哪来」。
-// 拆开是因为两者改动的理由完全不同：前者动一次要重新审安全边界，
-// 后者只是内容来源的变化，混在一起会让安全审查看不到重点。
-//
-// ## 取值顺序
-//
-// 数据库 → 文件。**文件永远是兜底**，这条不能反过来：
-//   - 数据库没导入、被误删、Redis 与 DB 都挂 → 页面仍能打开
-//   - 管理员把某页「下架」= 回退到文件版本，而不是变成白屏
-//
-// ## 骨架层必须跟着文件走（2026-12-06 事故后改）
-//
-// 内容块按整页存 HTML，于是页面里的 script/link 标签也被一起存进库。
-// 而导入是 INSERT IGNORE（只补缺不覆盖），文件里 bump 了 ?v= 或新增了
-// script，库里那份**永远不会更新**。实测 38 条里 28 条与文件不一致，
-// 其中 3 条缺 script——页面能打开但对应区块静默不工作。
-//
-// 因此这里不再无条件信任库里的正文：**以文件为骨架**，只把正文里的
-// body 内容替换成库里的。库里有、文件里没有的 script 不会再被输出。
-// 见 static_content_merge.go 的 mergeContentBody。
+// HTML 页面从数据库输出：数据库优先、文件兜底；骨架层以文件为准（mergeContentBody）。
 package httpsrv
 
 import (
@@ -57,12 +33,7 @@ func isHTMLLike(p string) bool {
 	return strings.HasSuffix(strings.ToLower(p), ".html")
 }
 
-// servePageFromContent 尝试用数据库内容输出页面；返回 true 表示已处理
-//
-// 任何一步失败都返回 false，让调用方回退到文件——
-// 「内容库坏了」不应该表现为「网站打不开」。
-//
-// root 是站点根目录，用来读文件骨架（见文件头的「骨架层必须跟着文件走」）。
+// servePageFromContent 尝试用数据库内容输出页面；失败返回 false 让调用方回退文件。
 func (s *Server) servePageFromContent(w http.ResponseWriter, r *http.Request, path, root string) bool {
 	if s.App == nil || s.App.DB == nil {
 		return false
@@ -81,6 +52,8 @@ func (s *Server) servePageFromContent(w http.ResponseWriter, r *http.Request, pa
 	if !ok {
 		return false
 	}
+	// 资源版本号统一用当前全局版本（库里旧正文里的旧 ?v= 一并替换）
+	body = assetVersioned(body)
 
 	h := w.Header()
 	// 内容随管理员保存即时变化，必须每次回源校验。

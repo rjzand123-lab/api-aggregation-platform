@@ -137,40 +137,31 @@ fi
 # ---------------------------------------------------------------- 5. 资源版本
 step "[5/6] 静态资源版本号"
 
-if [ "$DO_ASSETS" -eq 1 ]; then
-  if [ "$CHECK" -eq 1 ]; then
-    # --check 语义是「不动现有产物」，所以这里只核对、不改写 HTML。
-    if bash scripts/bump-asset-version.sh --check; then
-      ok "资源版本号已同步"
-    else
-      gray "  · 有页面引用旧版本号（--check 模式不改写；正常跑一次即可刷新）"
-    fi
-  else
-    bash scripts/bump-asset-version.sh || die "刷新 ?v= 失败"
-    # sed -i 是「写新文件再改名」，属主会变成当前用户。用 root 跑就会把页面
-    # 变成 root:root，而服务以 www 运行 —— 页面直接 403，且只有那一页坏。
-    if [ "$(id -u)" -eq 0 ]; then
-      chown www:www *.html user/*.html yqapi/*.html static/*.html static/selfuse/*.html 2>/dev/null || \
-        gray "  · 页面属主修正失败，请手工确认（应为 www:www）"
+# 全局单一版本号（app.AssetVersion）：全部 /static/js、/static/css 共用，HTML 里写 ?v=_v_
+# 占位符，服务端输出页面时替换。取全部前端 js/css 内容的聚合哈希：改任何前端文件重新构建
+# 就自动换版本（不依赖提交）；手工构建可用 -X 覆盖。
+ASSET_VERSION="$(
+  find static user yqapi -type f \( -name '*.js' -o -name '*.css' \) -print0 2>/dev/null \
+    | LC_ALL=C sort -z | xargs -0 sha1sum 2>/dev/null | sha1sum | cut -c1-12
+)"
+[ -n "$ASSET_VERSION" ] || ASSET_VERSION="$(date +%Y%m%d%H%M%S)"
 
-      # 新建的 js/css 同样是 root:root 600（写工具默认掩码），服务以 www 运行 → 403。
-      # 2026-12-15 两次踩到：relay-credit-pkg.css、source-modal-density.css 都是
-      # 「页面正常、唯独那块样式没生效」，排查时极像前端写错了。
-      # 这里只修**不可被 www 读取**的文件，不动已有归属，避免 r 型大改。
-      find static user yqapi -type f \( -name '*.js' -o -name '*.css' \) ! -perm -o=r 2>/dev/null \
-        | while IFS= read -r f; do chown www:www "$f"; chmod 644 "$f"; done
-    fi
+if [ "$DO_ASSETS" -eq 1 ]; then
+  ok "全局资源版本号：$ASSET_VERSION"
+  # 冒烟：HTML 里出现未替换的占位符之外的独立版本号时提示（占位符是唯一的预期形态）
+  STRAY="$(grep -rhoE '\?v=[A-Za-z0-9._-]+' *.html user/*.html yqapi/*.html static/*.html static/selfuse/*.html 2>/dev/null | grep -vx '?v=_v_' | sort -u | head -3 || true)"
+  if [ -n "$STRAY" ]; then
+    gray "  · 发现非占位符版本号（仍会被服务端替换，但建议改成 ?v=_v_）：$STRAY"
   fi
 else
   gray "  · 已指定 --no-assets，跳过"
 fi
-
 # ---------------------------------------------------------------- 6. 编译
 step "[6/6] 编译（全核）"
 
 STAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 COMMIT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
-LDFLAGS="-s -w -X aiapigo/internal/app.BuildStamp=$STAMP -X aiapigo/internal/app.BuildCommit=$COMMIT"
+LDFLAGS="-s -w -X aiapigo/internal/app.AssetVersion=$ASSET_VERSION -X aiapigo/internal/app.BuildStamp=$STAMP -X aiapigo/internal/app.BuildCommit=$COMMIT"
 
 if [ "$CHECK" -eq 1 ]; then
   OUT="$(mktemp -t aiapigo-build-XXXXXX)"
