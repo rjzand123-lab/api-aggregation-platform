@@ -1,13 +1,11 @@
-// 管理端 · 上下文诊断（yqapi/context-diag.html）：估算误差统计与单请求诊断（只读）
+/* 管理端·上下文诊断（嵌入日志页「上下文诊断」标签）：估算误差统计与单请求诊断（只读） */
 'use strict';
 
-(async () => {
-  if (!(await AdminCommon.requireLogin())) return;
-  AdminCommon.bindLogout();
-
-  const view = document.getElementById('app-view');
+window.AdminContextDiag = (() => {
   const T = App.esc;
-  const $ = sel => view.querySelector(sel);
+  let root = null;
+  let bound = false;
+  const $ = sel => (root ? root.querySelector(sel) : null);
   const fmt = v => {
     if (v === undefined || v === null || v === '') return '—';
     const n = Number(v);
@@ -25,6 +23,52 @@
     return s === undefined ? '—' : s;
   };
   const errBox = msg => '<div class="alert err">' + T(msg || '查询失败') + '</div>';
+
+  function html() {
+    return `
+      <div id="cd-embed">
+        <div class="view-head"><h2>上下文诊断</h2></div>
+        <div class="mo-intro">
+          <h3>这页是干什么的</h3>
+          <p>排查「上下文窗口 / token 估算是否准确」的只读诊断页。系统在转发前会预估输入 tokens 与上下文是否超限，
+          这里用真实返回的 tokens 对比估算值，并查看单个请求的思考、裁剪与预算记录。</p>
+          <ul>
+            <li><b>估算误差统计</b>：看最近若干天估算值与真实值的偏差。误差率长期偏高，说明估算器需要调参。</li>
+            <li><b>单请求诊断</b>：粘贴一个请求 ID，查看该次请求的估算/真实 tokens、思考档位、上下文裁剪和预算明细。</li>
+            <li>本页只读，不会修改任何数据；脱敏原文需要手动勾选才会返回。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="mo-h3">估算误差统计</div>
+          <p class="mo-desc">按最近 N 天统计（1~90 天）。只有真实输入 tokens 与估算值同时大于 0 的请求才计入样本。</p>
+          <div class="mo-filter">
+            <div class="mo-f" style="flex:0 1 160px;">
+              <label for="cd-days">统计天数（1~90）</label>
+              <input type="number" id="cd-days" min="1" max="90" step="1" value="7">
+            </div>
+            <button class="btn primary" type="button" id="cd-stats-btn">查询</button>
+          </div>
+          <div id="cd-stats"><div class="loading">加载中…</div></div>
+        </div>
+        <div class="card">
+          <div class="mo-h3">单请求诊断</div>
+          <p class="mo-desc">请求 ID 可在「请求日志」或调度审计页面找到；勾选「包含脱敏原文」会额外返回脱敏后的请求体，数据量较大。</p>
+          <div class="mo-filter">
+            <div class="mo-f" style="flex:1 1 320px;">
+              <label for="cd-rid">请求 ID（request_id）</label>
+              <input type="text" id="cd-rid" placeholder="粘贴请求日志里的 request_id">
+            </div>
+            <div class="mo-f" style="flex:0 0 auto;justify-content:flex-end;">
+              <label for="cd-raw" style="display:flex;align-items:center;gap:6px;min-height:36px;">
+                <input type="checkbox" id="cd-raw"> 包含脱敏原文
+              </label>
+            </div>
+            <button class="btn primary" type="button" id="cd-detail-btn">查询</button>
+          </div>
+          <div id="cd-detail"></div>
+        </div>
+      </div>`;
+  }
 
   function statCard(num, label, note) {
     return '<div class="mo-stat"><div class="mo-stat-num">' + T(num) + '</div>'
@@ -71,11 +115,13 @@
 
   async function loadStats() {
     const box = $('#cd-stats');
+    const daysEl = $('#cd-days');
+    if (!daysEl) return;
     if (box) box.innerHTML = '<div class="loading">加载中…</div>';
-    let days = parseInt($('#cd-days').value, 10);
+    let days = parseInt(daysEl.value, 10);
     if (!Number.isFinite(days)) days = 7;
     days = Math.min(90, Math.max(1, days));
-    $('#cd-days').value = days;
+    daysEl.value = days;
     try {
       const d = await Api.call('/api/admin?route=context_diag_stats&days=' + days, {}, true);
       renderStats(d);
@@ -115,10 +161,12 @@
 
   async function loadDetail() {
     const box = $('#cd-detail');
-    const rid = ($('#cd-rid').value || '').trim();
+    const ridEl = $('#cd-rid');
+    const rid = (ridEl ? ridEl.value : '').trim();
     if (!rid) { if (box) box.innerHTML = errBox('请先填写请求 ID（request_id）'); return; }
     if (box) box.innerHTML = '<div class="loading">加载中…</div>';
-    const raw = $('#cd-raw').checked ? '&include_raw=1' : '';
+    const rawEl = $('#cd-raw');
+    const raw = rawEl && rawEl.checked ? '&include_raw=1' : '';
     try {
       const d = await Api.call('/api/admin?route=context_diag_detail&request_id=' + encodeURIComponent(rid) + raw, {}, true);
       renderDetail(d);
@@ -128,49 +176,20 @@
     }
   }
 
-  view.innerHTML = `
-    <div class="view-head"><h2>上下文诊断</h2></div>
-    <div class="mo-intro">
-      <h3>这页是干什么的</h3>
-      <p>排查「上下文窗口 / token 估算是否准确」的只读诊断页。系统在转发前会预估输入 tokens 与上下文是否超限，
-      这里用真实返回的 tokens 对比估算值，并查看单个请求的思考、裁剪与预算记录。</p>
-      <ul>
-        <li><b>估算误差统计</b>：看最近若干天估算值与真实值的偏差。误差率长期偏高，说明估算器需要调参。</li>
-        <li><b>单请求诊断</b>：粘贴一个请求 ID，查看该次请求的估算/真实 tokens、思考档位、上下文裁剪和预算明细。</li>
-        <li>本页只读，不会修改任何数据；脱敏原文需要手动勾选才会返回。</li>
-      </ul>
-    </div>
-    <div class="card">
-      <div class="mo-h3">估算误差统计</div>
-      <p class="mo-desc">按最近 N 天统计（1~90 天）。只有真实输入 tokens 与估算值同时大于 0 的请求才计入样本。</p>
-      <div class="mo-filter">
-        <div class="mo-f" style="flex:0 1 160px;">
-          <label for="cd-days">统计天数（1~90）</label>
-          <input type="number" id="cd-days" min="1" max="90" step="1" value="7">
-        </div>
-        <button class="btn primary" type="button" id="cd-stats-btn">查询</button>
-      </div>
-      <div id="cd-stats"><div class="loading">加载中…</div></div>
-    </div>
-    <div class="card">
-      <div class="mo-h3">单请求诊断</div>
-      <p class="mo-desc">请求 ID 可在「请求日志」或调度审计页面找到；勾选「包含脱敏原文」会额外返回脱敏后的请求体，数据量较大。</p>
-      <div class="mo-filter">
-        <div class="mo-f" style="flex:1 1 320px;">
-          <label for="cd-rid">请求 ID（request_id）</label>
-          <input type="text" id="cd-rid" placeholder="粘贴请求日志里的 request_id">
-        </div>
-        <div class="mo-f" style="flex:0 0 auto;justify-content:flex-end;">
-          <label for="cd-raw" style="display:flex;align-items:center;gap:6px;min-height:36px;">
-            <input type="checkbox" id="cd-raw"> 包含脱敏原文
-          </label>
-        </div>
-        <button class="btn primary" type="button" id="cd-detail-btn">查询</button>
-      </div>
-      <div id="cd-detail"></div>
-    </div>`;
+  function mount(host) {
+    if (!host) return;
+    const embed = host.querySelector('#cd-embed');
+    if (!embed) return;
+    root = embed;
+    if (!bound) {
+      bound = true;
+      const sb = embed.querySelector('#cd-stats-btn');
+      const db = embed.querySelector('#cd-detail-btn');
+      if (sb) sb.addEventListener('click', loadStats);
+      if (db) db.addEventListener('click', loadDetail);
+    }
+    loadStats();
+  }
 
-  $('#cd-stats-btn').addEventListener('click', loadStats);
-  $('#cd-detail-btn').addEventListener('click', loadDetail);
-  loadStats();
+  return { html, mount };
 })();

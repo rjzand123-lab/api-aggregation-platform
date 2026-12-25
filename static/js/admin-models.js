@@ -1,8 +1,9 @@
 /* ============================================================
-   管理后台 · 模型管理（admin/models.html）— 主文件
-   职责：拉取 models 列表 / 搜索防抖与筛选 / 表格与徽章填充 / 分页
-   依赖：common.js、api.js、admin-common.js、
-         admin-models-render-20261109-3.js（渲染）、admin-models-actions-20261109.js（开关/弹窗）
+   管理后台 · 模型页（模型管理 / 模型中心 / 模型绑定 / 供应商）
+   职责：模型管理标签的列表/筛选/表格/分页；另三个标签嵌入对应模块。
+   依赖：common.js、api.js、admin-common.js、admin-tabs.js、
+         admin-models-render.js、admin-models-actions.js、
+         admin-model-center*.js、admin-model-bindings*.js、admin-providers.js
    接口：GET  route=models（q/status/hint/page/size）
    ============================================================ */
 'use strict';
@@ -20,12 +21,17 @@
     view.innerHTML = '<div class="alert err">页面资源加载不完整，请强制刷新（Ctrl+Shift+R）后重试</div>';
     return;
   }
+  const MC = window.AdminModelCenter;
+  const MB = window.AdminModelBindings;
+  const PV = window.AdminProviders;
+  const missing = msg => '<div class="alert err">' + msg + '，请强制刷新（Ctrl+Shift+R）后重试</div>';
 
-  // 筛选状态：q 模型名 / status 可见性（1可见 0隐藏）/ hint 快捷筛选 / chtype 渠道类型（纯前端）/ page 页码
+  // 模型管理筛选状态：q 模型名 / status 可见性（1可见 0隐藏）/ hint 快捷筛选 / chtype 渠道类型（纯前端）/ page 页码
   const state = { q: '', status: '', hint: '', chtype: '', page: 1, size: 50 };
   let data = { items: [], total: 0, page: 1, size: 50, summary: {} };
   let timer = null; // 搜索防抖句柄（300ms）
 
+  const hostEl = () => document.getElementById('m-host');
   const hasFilter = () => !!(state.q || state.status !== '' || state.hint || state.chtype);
   const findItem = name => (data.items || []).find(x => x.model_name === name);
 
@@ -39,14 +45,15 @@
 
   /** 拉列表：首次建壳，之后只局部刷新徽章/表格/翻页器（保住搜索框焦点） */
   async function load() {
+    const host = hostEl();
     const first = !document.getElementById('m-rows');
-    if (first) view.innerHTML = '<div class="loading">加载中…</div>';
+    if (first) host.innerHTML = '<div class="loading">加载中…</div>';
     else document.getElementById('m-rows').innerHTML = '<tr><td colspan="9" class="loading">加载中…</td></tr>';
     try {
       data = await Api.call(buildUrl());
     } catch (e) {
       apiErr(e);
-      if (first) { view.innerHTML = '<div class="alert err">模型列表加载失败，请稍后重试</div>'; return; }
+      if (first) { host.innerHTML = '<div class="alert err">模型列表加载失败，请稍后重试</div>'; return; }
       fill(); // 保留上次数据，避免表格停在「加载中」
       return;
     }
@@ -54,9 +61,9 @@
     fill();
   }
 
-  /** 页面骨架（统计徽章 + 筛选表单 + 表格 + 翻页器），只构建一次 */
+  /** 模型管理标签骨架（统计徽章 + 筛选表单 + 表格 + 翻页器），只构建一次 */
   function shell() {
-    view.innerHTML = `
+    hostEl().innerHTML = `
       <div class="view-head">
         <h2>模型管理</h2>
         <div id="m-badges" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"></div>
@@ -195,5 +202,16 @@
     }));
   }
 
+  const tabs = AdminTabs.build([
+    { id: 'manage', label: '模型管理', html: '<div id="m-host"><div class="loading">加载中…</div></div>' },
+    { id: 'center', label: '模型中心', html: MC ? MC.html() : missing('模型中心资源未加载') },
+    { id: 'bindings', label: '模型绑定', html: MB ? MB.html() : missing('模型绑定资源未加载') },
+    { id: 'providers', label: '供应商', html: PV ? PV.html() : missing('供应商资源未加载') },
+  ]);
+  view.innerHTML = tabs.html;
+  tabs.bind(view);
+  if (MC) MC.mount(view);
+  if (MB) MB.mount(view);
+  if (PV) PV.mount(view);
   load();
 })();

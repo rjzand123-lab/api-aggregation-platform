@@ -10,9 +10,11 @@
 <link rel="stylesheet" href="/ui-scale.css">
 <link rel="stylesheet" href="/static/css/admin-theme.css?v=27d6f46b">
 <link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0ef33cd5">
+<link rel="stylesheet" href="/static/css/admin-tabs.css?v=0bebf476">
 <link rel="stylesheet" href="/static/css/admin-layout-components.css?v=a830ff9d">
 <link rel="stylesheet" href="/static/css/admin-layout-models.css?v=ee5600ed">
 <link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=14d5a103">
+<link rel="stylesheet" href="/static/css/admin-model-ops.css?v=bc8189e2">
 <link rel="stylesheet" href="/static/css/admin-layout-responsive.css?v=88a1d066">
 <link rel="stylesheet" href="/static/css/admin-layout-split-pane.css?v=1f4bb1db">
 <link rel="stylesheet" href="/static/css/admin-layout-sticky-head.css?v=dd9b131e">
@@ -39,7 +41,7 @@
   </div>
 </div>
 
-<script src="/static/js/sidebar-data.js?v=22005ac2"></script>
+<script src="/static/js/sidebar-data.js?v=003a72b3"></script>
 <script src="/static/js/sidebar-render.js?v=054a5036"></script>
 <script src="/static/js/sidebar.js?v=672c1b6f"></script>
 <script src="/static/js/common.js?v=8607a5ad"></script>
@@ -48,6 +50,14 @@
 <script src="/static/js/common-theme.js?v=90c84c15"></script>
 <script src="/static/js/api.js?v=ab9dc212"></script>
 <script src="/static/js/admin-common.js?v=ab08e734"></script>
+<!-- 页内标签 + 调度与会话标签（6 个区块）须先于 admin-settings.js 加载 -->
+<script src="/static/js/admin-tabs.js?v=d86816d8"></script>
+<script src="/static/js/admin-dispatch-render.js?v=cb77b902"></script>
+<script src="/static/js/admin-dispatch-config.js?v=6c146c01"></script>
+<script src="/static/js/admin-dispatch-circuit.js?v=bea495fa"></script>
+<script src="/static/js/admin-dispatch-audit.js?v=c8ca27f2"></script>
+<script src="/static/js/admin-dispatch-session.js?v=362c9ba9"></script>
+<script src="/static/js/admin-dispatch.js?v=9adf5a32"></script>
 <!-- 页面骨架（分组锚点导航），须先于 admin-settings.js 加载 -->
 <script src="/static/js/admin-settings-layout.js?v=faaedbf9"></script>
 <!-- 设置页顶部搜索：输入开关名定位到对应分组 -->
@@ -80,7 +90,7 @@
      默认值对象与后端字段一一对应，集中一处才好核对。须先于主控加载。 -->
 <script src="/static/js/admin-settings-fetch.js?v=47feca6e"></script>
 <script src="/static/js/admin-settings-userauth.js?v=bc7b21c4"></script>
-<script src="/static/js/admin-settings.js?v=5a2fc234"></script>
+<script src="/static/js/admin-settings.js?v=031b51b9"></script>
 <script src="/static/js/debug-overlay-css.js?v=1ea0908f"></script>
 <script src="/static/js/debug-overlay-store.js?v=2a94a808"></script>
 <script src="/static/js/debug-overlay-render.js?v=e1e8b48c"></script>

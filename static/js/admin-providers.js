@@ -1,30 +1,61 @@
-/* 管理端·供应商管理：列表与新增/编辑/删除（providers_list/provider_save/provider_delete），页面排版与用途说明。 */
+/* 管理端·供应商管理（嵌入模型页「供应商」标签）：列表与新增/编辑/删除（providers_list/provider_save/provider_delete）。 */
 'use strict';
 
-(async () => {
-  if (!(await AdminCommon.requireLogin())) return;
-  AdminCommon.bindLogout();
-
-  const view = document.getElementById('app-view');
+window.AdminProviders = (() => {
   const T = App.esc;
   const KIND = { official: '官方', aggregator: '聚合', relay: '中转' };
   let list = [];
+  let embed = null;
 
   const statusBadge = s => +s === 1
     ? '<span class="badge ok sm">启用</span>'
     : '<span class="badge off sm">停用</span>';
 
+  function html() {
+    return `
+      <div id="pv-embed">
+        <div class="mo-intro">
+          <h3>这页是干什么的</h3>
+          <p>维护上游<b>供应商</b>的基础档案。供应商是「渠道（源）」和「模型」的归属方：先在这里登记，
+          再到「渠道管理」里为它添加渠道，到「模型绑定」里按供应商/渠道把公共模型映射到上游模型。</p>
+          <ul>
+            <li><b>标识 code</b>：唯一，只能用小写字母、数字、下划线和短横线，最多 64 个字符，保存后不建议再改。</li>
+            <li><b>状态</b>：停用后新请求不会再优先调度到该供应商的渠道。</li>
+            <li><b>删除</b>：仅当该供应商下没有任何渠道时才能删除，否则请先停用或先处理其下渠道。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3 class="mo-h3">供应商列表</h3>
+          <p class="mo-desc" id="pv-count">共 0 家，启用优先、编号升序。</p>
+          <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
+            <button class="btn primary" id="pv-add" type="button">新增供应商</button>
+          </div>
+          <table>
+            <thead><tr><th>编号</th><th>标识 code</th><th>名称</th><th>类型</th><th>官网</th><th>状态</th><th>备注</th><th>操作</th></tr></thead>
+            <tbody id="pv-rows"><tr><td colspan="8" class="loading">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </div>`;
+  }
+
   async function load() {
-    view.innerHTML = '<div class="loading">加载中…</div>';
+    const tbody = embed ? embed.querySelector('#pv-rows') : null;
+    if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="loading">加载中…</td></tr>';
     let d;
     try { d = await Api.call('/api/admin?route=providers_list', {}, true); }
-    catch (e) { view.innerHTML = '<div class="empty">加载失败：' + T(e.message) + '</div>'; return; }
+    catch (e) {
+      if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="empty">加载失败：' + T(e.message) + '</td></tr>';
+      return;
+    }
     list = d.providers || [];
     render();
   }
 
   function render() {
-    const rows = list.length ? list.map(p =>
+    const count = embed.querySelector('#pv-count');
+    if (count) count.textContent = '共 ' + list.length + ' 家，启用优先、编号升序。';
+    const tbody = embed.querySelector('#pv-rows');
+    tbody.innerHTML = list.length ? list.map(p =>
       '<tr><td>' + (+p.id) + '</td><td class="mono">' + T(p.code || '') + '</td>'
       + '<td>' + T(p.name || '') + '</td>'
       + '<td>' + T(KIND[p.kind] || p.kind || '—') + '</td>'
@@ -34,45 +65,6 @@
       + '<td class="row-actions"><button class="btn sm" data-edit="' + (+p.id) + '">编辑</button>'
       + '<button class="btn sm danger" data-del="' + (+p.id) + '">删除</button></td></tr>'
     ).join('') : '<tr><td colspan="8" class="empty">暂无供应商，点击右上角「新增供应商」开始登记</td></tr>';
-
-    view.innerHTML = `
-      <div class="view-head"><h2>供应商管理</h2></div>
-      <div class="mo-intro">
-        <h3>这页是干什么的</h3>
-        <p>维护上游<b>供应商</b>的基础档案。供应商是「渠道（源）」和「模型」的归属方：先在这里登记，
-        再到「渠道管理」里为它添加渠道，到「模型绑定」里按供应商/渠道把公共模型映射到上游模型。</p>
-        <ul>
-          <li><b>标识 code</b>：唯一，只能用小写字母、数字、下划线和短横线，最多 64 个字符，保存后不建议再改。</li>
-          <li><b>状态</b>：停用后新请求不会再优先调度到该供应商的渠道。</li>
-          <li><b>删除</b>：仅当该供应商下没有任何渠道时才能删除，否则请先停用或先处理其下渠道。</li>
-        </ul>
-      </div>
-      <div class="card">
-        <h3 class="mo-h3">供应商列表</h3>
-        <p class="mo-desc">共 ${list.length} 家，启用优先、编号升序。</p>
-        <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
-          <button class="btn primary" id="pv-add" type="button">新增供应商</button>
-        </div>
-        <table>
-          <thead><tr><th>编号</th><th>标识 code</th><th>名称</th><th>类型</th><th>官网</th><th>状态</th><th>备注</th><th>操作</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>`;
-    document.getElementById('pv-add').addEventListener('click', () => openForm(null));
-    view.querySelectorAll('[data-edit]').forEach(btn => btn.addEventListener('click', () => {
-      const p = list.find(x => (+x.id) === +btn.dataset.edit);
-      if (p) openForm(p);
-    }));
-    view.querySelectorAll('[data-del]').forEach(btn => btn.addEventListener('click', () => {
-      const id = +btn.dataset.del;
-      App.confirmDialog('确认删除该供应商？若有渠道挂在其下，后端会拒绝并提示先停用。', async () => {
-        try {
-          await Api.call('/api/admin?route=provider_delete', { method: 'POST', csrf: true, body: { id } });
-          App.flash('已删除供应商');
-          load();
-        } catch (e) { /* Api 已提示，含后端拒绝原因 */ }
-      });
-    }));
   }
 
   function openForm(p) {
@@ -128,5 +120,31 @@
     });
   }
 
-  load();
+  function mount(root) {
+    embed = root.querySelector('#pv-embed') || root;
+    if (!embed || embed.dataset.bound) return;
+    embed.dataset.bound = '1';
+    embed.querySelector('#pv-add').addEventListener('click', () => openForm(null));
+    embed.querySelector('#pv-rows').addEventListener('click', ev => {
+      const edit = ev.target.closest('[data-edit]');
+      if (edit) {
+        const p = list.find(x => (+x.id) === +edit.dataset.edit);
+        if (p) openForm(p);
+        return;
+      }
+      const del = ev.target.closest('[data-del]');
+      if (!del) return;
+      const id = +del.dataset.del;
+      App.confirmDialog('确认删除该供应商？若有渠道挂在其下，后端会拒绝并提示先停用。', async () => {
+        try {
+          await Api.call('/api/admin?route=provider_delete', { method: 'POST', csrf: true, body: { id } });
+          App.flash('已删除供应商');
+          load();
+        } catch (e) { /* Api 已提示，含后端拒绝原因 */ }
+      });
+    });
+    load();
+  }
+
+  return { html, mount };
 })();

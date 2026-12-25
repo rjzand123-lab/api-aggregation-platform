@@ -189,16 +189,21 @@
       lr = { log_retain_days: 7, balance_log_retain_days: 15, default_log_days: 7,
              default_balance_days: 15, min_days: 1, max_days: 3650 };
     }
+    const diagHtml = window.AdminContextDiag
+      ? window.AdminContextDiag.html()
+      : '<div class="alert err">上下文诊断资源未加载，请强制刷新（Ctrl+Shift+R）后重试</div>';
     const tabs = AdminTabs.build([
       { id: 'list', label: '日志列表', html: '<div id="log-host"><div class="loading">加载中…</div></div>' },
       {
         id: 'retention', label: '保留期与清理',
         html: window.AdminLogsRetention ? AdminLogsRetention.card(lr) : '',
       },
+      { id: 'diag', label: '上下文诊断', html: diagHtml },
     ]);
     view.innerHTML = tabs.html;
-    tabs.bind();
+    tabs.bind(view);
     if (window.AdminLogsRetention) AdminLogsRetention.mount(view);
+    if (window.AdminContextDiag) window.AdminContextDiag.mount(view);
     loadLogs();
   }
 

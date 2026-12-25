@@ -45,13 +45,6 @@
         { href: 'prices.html', label: '费率定价', icon: 'price', rare: true },
         { href: 'proxy.html', label: '代理设置', icon: 'proxy', rare: true },
 
-        { section: '模型与调度' },
-        { href: 'providers.html', label: '供应商', icon: 'sources' },
-        { href: 'model-center.html', label: '模型中心', icon: 'tokens' },
-        { href: 'model-bindings.html', label: '模型绑定', icon: 'share' },
-        { href: 'dispatch.html', label: '调度与会话', icon: 'proxy' },
-        { href: 'context-diag.html', label: '上下文诊断', icon: 'logs' },
-
         { section: '用户与交易' },
         { href: 'users.html', label: '用户与资金', icon: 'users' },
         { href: 'orders.html', label: '订单', icon: 'price' },

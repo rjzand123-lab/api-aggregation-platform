@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/static/css/admin-theme.css?v=27d6f46b">
 <link rel="stylesheet" href="/static/css/admin-layout-base.css?v=0ef33cd5">
 <link rel="stylesheet" href="/static/css/admin-tabs.css?v=0bebf476">
+<link rel="stylesheet" href="/static/css/admin-model-ops.css?v=bc8189e2">
 <link rel="stylesheet" href="/static/css/admin-layout-components.css?v=a830ff9d">
 <link rel="stylesheet" href="/static/css/admin-layout-models.css?v=ee5600ed">
 <link rel="stylesheet" href="/static/css/admin-layout-forms.css?v=14d5a103">
@@ -39,7 +40,7 @@
   </div>
 </div>
 
-<script src="/static/js/sidebar-data.js?v=22005ac2"></script>
+<script src="/static/js/sidebar-data.js?v=003a72b3"></script>
 <script src="/static/js/sidebar-render.js?v=054a5036"></script>
 <script src="/static/js/sidebar.js?v=672c1b6f"></script>
 <script src="/static/js/common.js?v=8607a5ad"></script>
@@ -67,12 +68,14 @@
 <script src="/static/js/admin-logs-filter-form.js?v=eda72a5a"></script>
 <!-- 页内标签 + 保留期（2026-12-08）：管日志的地方才该设日志留多久。
      原在系统设置页，看到「日志占了多少空间」的地方反而是这里。 -->
-<script src="/static/js/admin-tabs.js?v=03105599"></script>
+<script src="/static/js/admin-tabs.js?v=d86816d8"></script>
 <script src="/static/js/admin-logs-retention.js?v=c9899d21"></script>
+<!-- 上下文诊断标签（2026-12-25 并入日志页），须先于 admin-logs.js 加载 -->
+<script src="/static/js/admin-context-diag.js?v=61778b28"></script>
 <!-- 日志单元格点击展开（2026-12-16），必须在渲染脚本之前定义 -->
 <script src="/static/js/admin-logs-cellzoom.js?v=76151871"></script>
 <script src="/static/js/admin-logs-status.js?v=a39264b9"></script>
-<script src="/static/js/admin-logs.js?v=a55b3e61"></script>
+<script src="/static/js/admin-logs.js?v=f75d42da"></script>
 <script src="/static/js/debug-overlay-css.js?v=1ea0908f"></script>
 <script src="/static/js/debug-overlay-store.js?v=2a94a808"></script>
 <script src="/static/js/debug-overlay-render.js?v=e1e8b48c"></script>

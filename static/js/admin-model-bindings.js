@@ -1,15 +1,12 @@
-/* 管理端·模型绑定：绑定列表筛选/保存/删除与 abilities 重建（model_bindings_list/save/delete 与 abilities_rebuild） */
+/* 管理端·模型绑定（嵌入模型页「模型绑定」标签）：绑定列表筛选/保存/删除与 abilities 重建。 */
 'use strict';
 
-(async () => {
-  if (!(await AdminCommon.requireLogin())) return;
-  AdminCommon.bindLogout();
-
-  const view = document.getElementById('app-view');
+window.AdminModelBindings = (() => {
   const T = App.esc;
   const ACC = window.ModelBindingsAccounts;
   const state = { public_model: '', channel_id: '', provider_id: '', status: '', limit: '100' };
   let list = [];
+  let embed = null;
 
   function buildUrl() {
     const p = new URLSearchParams();
@@ -25,65 +22,60 @@
   async function load() {
     const tbody = document.getElementById('mb-rows');
     if (tbody) tbody.innerHTML = '<tr><td colspan="10" class="loading">加载中…</td></tr>';
-    else view.innerHTML = '<div class="loading">加载中…</div>';
     let d;
     try { d = await Api.call(buildUrl(), {}, true); }
     catch (e) {
-      if (tbody) { tbody.innerHTML = '<tr><td colspan="10" class="empty">加载失败：' + T(e.message) + '</td></tr>'; return; }
-      view.innerHTML = '<div class="empty">加载失败：' + T(e.message) + '</div>';
+      if (tbody) tbody.innerHTML = '<tr><td colspan="10" class="empty">加载失败：' + T(e.message) + '</td></tr>';
       return;
     }
     list = d.bindings || [];
-    if (!document.getElementById('mb-rows')) shell();
     fill();
   }
 
-  function shell() {
-    view.innerHTML = `
-      <div class="view-head"><h2>模型绑定</h2></div>
-      <div class="mo-intro">
-        <h3>这页是干什么的</h3>
-        <p>把用户请求的<b>公共模型名</b>（如 <code>gpt-4o</code>）映射到某个<b>渠道</b>上的<b>上游模型名</b>。调度时会按这里的绑定挑选可用渠道，
-        再根据优先级与状态决定先后；同渠道同上游模型只能绑定到一个公共模型。</p>
-        <ul>
-          <li><b>新增/编辑</b>：公共模型名必填（不能含 <code>/</code> 或为 <code>*</code>）；渠道 ID 必填；优先级数值越小越优先（默认 100）。</li>
-          <li><b>重建 abilities 索引</b>：把当前启用的绑定同步成调度用的模型能力索引；改了绑定但线上不生效时可以点这里。</li>
-          <li><b>账号授权视图</b>：下方卡片按渠道列出账号及「上游模型 → 公共模型」授权，只读。</li>
-        </ul>
-      </div>
-      <div class="card">
-        <div class="mo-h3">绑定的公共模型 → 上游模型</div>
-        <p class="mo-desc">共 ${list.length} 条。按条件筛选后，可对单条绑定编辑或删除。</p>
-        <form id="mb-filter" class="mo-filter">
-          <div class="mo-f" style="flex:0 1 180px;"><label>公共模型</label>
-            <input type="text" id="mb-f-public" value="${T(state.public_model)}" placeholder="如 gpt-4o"></div>
-          <div class="mo-f" style="flex:0 1 130px;"><label>渠道 ID</label>
-            <input type="number" id="mb-f-channel" min="0" step="1" value="${T(state.channel_id)}"></div>
-          <div class="mo-f" style="flex:0 1 130px;"><label>供应商 ID</label>
-            <input type="number" id="mb-f-provider" min="0" step="1" value="${T(state.provider_id)}"></div>
-          <div class="mo-f" style="flex:0 1 120px;"><label>状态</label>
-            <select id="mb-f-status">
-              <option value="">全部</option><option value="1">启用</option><option value="0">停用</option>
-            </select></div>
-          <div class="mo-f" style="flex:0 1 100px;"><label>返回条数</label>
-            <input type="number" id="mb-f-limit" min="1" step="1" value="${T(state.limit)}"></div>
-          <button class="btn" type="submit">筛选</button>
-          <button class="btn ghost" type="button" id="mb-reset">重置</button>
-          <button class="btn primary" type="button" id="mb-add">新增绑定</button>
-          <button class="btn ghost" type="button" id="mb-rebuild">重建 abilities 索引</button>
-        </form>
-        <table>
-          <thead><tr><th>编号</th><th>公共模型</th><th>供应商 ID</th><th>渠道 ID</th><th>上游模型</th><th>上游模型 ID</th><th>优先级</th><th>状态</th><th>来源</th><th>操作</th></tr></thead>
-          <tbody id="mb-rows"></tbody>
-        </table>
-      </div>
-      ${ACC ? ACC.html() : '<div class="alert err">账号授权模块未加载，请刷新重试</div>'}`;
-    document.getElementById('mb-f-status').value = state.status;
-    bindShell();
-    if (ACC) { ACC.bind(view); ACC.load(); }
+  function html() {
+    return `
+      <div id="mb-embed">
+        <div class="mo-intro">
+          <h3>这页是干什么的</h3>
+          <p>把用户请求的<b>公共模型名</b>（如 <code>gpt-4o</code>）映射到某个<b>渠道</b>上的<b>上游模型名</b>。调度时会按这里的绑定挑选可用渠道，
+          再根据优先级与状态决定先后；同渠道同上游模型只能绑定到一个公共模型。</p>
+          <ul>
+            <li><b>新增/编辑</b>：公共模型名必填（不能含 <code>/</code> 或为 <code>*</code>）；渠道 ID 必填；优先级数值越小越优先（默认 100）。</li>
+            <li><b>重建 abilities 索引</b>：把当前启用的绑定同步成调度用的模型能力索引；改了绑定但线上不生效时可以点这里。</li>
+            <li><b>账号授权视图</b>：下方卡片按渠道列出账号及「上游模型 → 公共模型」授权，只读。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="mo-h3">绑定的公共模型 → 上游模型</div>
+          <p class="mo-desc" id="mb-count">共 0 条。按条件筛选后，可对单条绑定编辑或删除。</p>
+          <form id="mb-filter" class="mo-filter">
+            <div class="mo-f" style="flex:0 1 180px;"><label>公共模型</label>
+              <input type="text" id="mb-f-public" value="${T(state.public_model)}" placeholder="如 gpt-4o"></div>
+            <div class="mo-f" style="flex:0 1 130px;"><label>渠道 ID</label>
+              <input type="number" id="mb-f-channel" min="0" step="1" value="${T(state.channel_id)}"></div>
+            <div class="mo-f" style="flex:0 1 130px;"><label>供应商 ID</label>
+              <input type="number" id="mb-f-provider" min="0" step="1" value="${T(state.provider_id)}"></div>
+            <div class="mo-f" style="flex:0 1 120px;"><label>状态</label>
+              <select id="mb-f-status">
+                <option value="">全部</option><option value="1">启用</option><option value="0">停用</option>
+              </select></div>
+            <div class="mo-f" style="flex:0 1 100px;"><label>返回条数</label>
+              <input type="number" id="mb-f-limit" min="1" step="1" value="${T(state.limit)}"></div>
+            <button class="btn" type="submit">筛选</button>
+            <button class="btn ghost" type="button" id="mb-reset">重置</button>
+            <button class="btn primary" type="button" id="mb-add">新增绑定</button>
+            <button class="btn ghost" type="button" id="mb-rebuild">重建 abilities 索引</button>
+          </form>
+          <table>
+            <thead><tr><th>编号</th><th>公共模型</th><th>供应商 ID</th><th>渠道 ID</th><th>上游模型</th><th>上游模型 ID</th><th>优先级</th><th>状态</th><th>来源</th><th>操作</th></tr></thead>
+            <tbody id="mb-rows"><tr><td colspan="10" class="loading">加载中…</td></tr></tbody>
+          </table>
+        </div>
+        ${ACC ? ACC.html() : '<div class="alert err">账号授权模块未加载，请刷新重试</div>'}
+      </div>`;
   }
 
-  function bindShell() {
+  function bindShell(root) {
     document.getElementById('mb-filter').addEventListener('submit', ev => {
       ev.preventDefault();
       state.public_model = document.getElementById('mb-f-public').value.trim();
@@ -112,9 +104,12 @@
         } catch (e) { /* Api 已提示 */ }
       });
     });
+    if (ACC) { ACC.bind(root); ACC.load(); }
   }
 
   function fill() {
+    const count = document.getElementById('mb-count');
+    if (count) count.textContent = '共 ' + list.length + ' 条。按条件筛选后，可对单条绑定编辑或删除。';
     const tbody = document.getElementById('mb-rows');
     if (!tbody) return;
     tbody.innerHTML = list.length ? list.map(b =>
@@ -129,20 +124,6 @@
       + '<td class="row-actions"><button class="btn sm" data-edit="' + (+b.id) + '">编辑</button>'
       + '<button class="btn sm danger" data-del="' + (+b.id) + '">删除</button></td></tr>'
     ).join('') : '<tr><td colspan="10" class="empty">暂无绑定，点击「新增绑定」登记一条</td></tr>';
-    tbody.querySelectorAll('[data-edit]').forEach(btn => btn.addEventListener('click', () => {
-      const b = list.find(x => (+x.id) === +btn.dataset.edit);
-      if (b) openForm(b);
-    }));
-    tbody.querySelectorAll('[data-del]').forEach(btn => btn.addEventListener('click', () => {
-      const id = +btn.dataset.del;
-      App.confirmDialog('确认删除该绑定？删除后走这条映射的请求将不再命中该渠道。', async () => {
-        try {
-          await Api.call('/api/admin?route=model_bindings_delete', { method: 'POST', csrf: true, body: { id } });
-          App.flash('已删除绑定');
-          load();
-        } catch (e) { /* Api 已提示 */ }
-      });
-    }));
   }
 
   function openForm(b) {
@@ -207,5 +188,31 @@
     });
   }
 
-  load();
+  function mount(root) {
+    embed = root.querySelector('#mb-embed') || root;
+    if (!embed || embed.dataset.bound) return;
+    embed.dataset.bound = '1';
+    embed.querySelector('#mb-rows').addEventListener('click', ev => {
+      const edit = ev.target.closest('[data-edit]');
+      if (edit) {
+        const b = list.find(x => (+x.id) === +edit.dataset.edit);
+        if (b) openForm(b);
+        return;
+      }
+      const del = ev.target.closest('[data-del]');
+      if (!del) return;
+      const id = +del.dataset.del;
+      App.confirmDialog('确认删除该绑定？删除后走这条映射的请求将不再命中该渠道。', async () => {
+        try {
+          await Api.call('/api/admin?route=model_bindings_delete', { method: 'POST', csrf: true, body: { id } });
+          App.flash('已删除绑定');
+          load();
+        } catch (e) { /* Api 已提示 */ }
+      });
+    });
+    bindShell(embed);
+    load();
+  }
+
+  return { html, mount };
 })();
