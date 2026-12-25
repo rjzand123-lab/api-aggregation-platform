@@ -13,12 +13,12 @@ import (
 	"sync"
 )
 
-// assetImmutableCC 版本号与内容一致的资源只缓存 5 秒
+// assetImmutableCC 版本号与内容一致的资源缓存 1 小时
 //
-// 2026-12-15 从「一年 + immutable」改回秒级：长缓存的前提是每处引用都刷了
-// 版本号，线上多次出现某页漏刷、老 URL 被浏览器抱住一年不回来（表现为同一
-// 导航在两个页面显示不同菜单）。秒级下最坏只差一次刷新，304 校验收敛开销。
-const assetImmutableCC = "public, max-age=5, must-revalidate"
+// 2026-12-15 曾从「一年 + immutable」改回秒级，因为某页漏刷版本号会让老 URL 被浏览器抱住。
+// 2026-12-25 调到 1 小时：秒级缓存让每个 CSS/JS 都回源，公网页面整体偏慢；
+// 保留 must-revalidate，版本号刷错最坏 1 小时后收敛。
+const assetImmutableCC = "public, max-age=3600, must-revalidate"
 
 // assetHashEntry 文件哈希缓存项；键为路径，按 mtime+size 判失效（无 TTL）。
 type assetHashEntry struct {

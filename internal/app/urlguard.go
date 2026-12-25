@@ -128,7 +128,32 @@ func guardedDialContext(ctx context.Context, network, addr string) (net.Conn, er
 			return nil, errors.New("域名解析到内网/保留地址，已拒绝连接")
 		}
 	}
-	return d.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+	// IPv4 优先：部分服务器 IPv6 出口不可达（日志里的 connect: permission denied），
+	// 按解析顺序取第一个会把可用请求打到一个坏地址上。下面的逐个尝试还兜住
+	// 单个地址建连失败的情况，避免整次请求直接失败。
+	ordered := make([]net.IP, 0, len(ips))
+	for _, ipa := range ips {
+		if ipa.IP.To4() != nil {
+			ordered = append(ordered, ipa.IP)
+		}
+	}
+	for _, ipa := range ips {
+		if ipa.IP.To4() == nil {
+			ordered = append(ordered, ipa.IP)
+		}
+	}
+	var lastErr error
+	for _, ip := range ordered {
+		conn, err := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, lastErr
 }
 
 // isPrivateIP IP 是否属于内网/保留/不可路由
@@ -170,14 +195,14 @@ var privateNets = func() []*net.IPNet {
 		"192.168.0.0/16",
 		"127.0.0.0/8",
 		"169.254.0.0/16",
-		"100.64.0.0/10",  // CGNAT
-		"192.0.0.0/24",   // IETF 协议分配
-		"192.0.2.0/24",   // TEST-NET-1
-		"198.18.0.0/15",  // benchmark
+		"100.64.0.0/10",   // CGNAT
+		"192.0.0.0/24",    // IETF 协议分配
+		"192.0.2.0/24",    // TEST-NET-1
+		"198.18.0.0/15",   // benchmark
 		"198.51.100.0/24", // TEST-NET-2
-		"203.0.113.0/24", // TEST-NET-3
-		"224.0.0.0/4",    // 组播
-		"240.0.0.0/4",    // 保留
+		"203.0.113.0/24",  // TEST-NET-3
+		"224.0.0.0/4",     // 组播
+		"240.0.0.0/4",     // 保留
 		"::1/128",
 		"fc00::/7",  // IPv6 ULA
 		"fe80::/10", // IPv6 链路本地

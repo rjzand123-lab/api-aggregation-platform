@@ -20,6 +20,10 @@ const SourceModalResourceSubmit = (() => {
 
     document.getElementById('src-form').addEventListener('submit', async ev => {
       ev.preventDefault();
+      // 防连点：提交期间禁用保存按钮，避免同一表单被重复 POST 刷出多次保存与报错
+      const submitBtn = ev.submitter || ev.target.querySelector('button[type="submit"]');
+      if (submitBtn && submitBtn.disabled) return;
+      if (submitBtn) submitBtn.disabled = true;
       const f = ev.target;
       const fld = n => f.elements.namedItem(n);
       const keys = [];
@@ -36,7 +40,7 @@ const SourceModalResourceSubmit = (() => {
           shared: el.querySelector('.skey-sh')?.checked ? 1 : 0,
         });
       });
-      if (!keys.length) { App.flash('至少填写一个上游密钥', true); return; }
+      if (!keys.length) { if (submitBtn) submitBtn.disabled = false; App.flash('至少填写一个上游密钥', true); return; }
       try {
         const body = {
           id: src ? src.id : 0,
@@ -119,6 +123,7 @@ const SourceModalResourceSubmit = (() => {
         }
         if (onSaved) onSaved();
       } catch (err) { App.flash(err.message, true); }
+      finally { if (submitBtn) submitBtn.disabled = false; }
     });
   }
 

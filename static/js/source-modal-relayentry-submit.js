@@ -13,6 +13,10 @@ const SourceModalRelayEntrySubmit = (() => {
     const { src, models, apiBase, close, onSaved } = ctx;
 document.getElementById('src-form').addEventListener('submit', async ev => {
   ev.preventDefault();
+  // 防连点：提交期间禁用保存按钮，避免同一表单被重复 POST 刷出多次保存与报错
+  const submitBtn = ev.submitter || document.querySelector('button[type="submit"][form="src-form"]');
+  if (submitBtn && submitBtn.disabled) return;
+  if (submitBtn) submitBtn.disabled = true;
   // 整个处理器包在 try 里：handler 是 async，任何漏网的异常都会变成
   // 未捕获的 Promise 拒绝 —— 界面上**一点反应都没有**（连 flash 都没有），
   // 这是最难排查的失败形态（2026-11-26「workbuddy 点保存没反应」）。
@@ -44,7 +48,7 @@ document.getElementById('src-form').addEventListener('submit', async ev => {
         shared: (shEl && shEl.checked) ? 1 : 0,
       });
     });
-    if (!keys.length) { App.flash('至少填写一个账号凭据', true); return; }
+    if (!keys.length) { if (submitBtn) submitBtn.disabled = false; App.flash('至少填写一个账号凭据', true); return; }
     const body = {
       id: src ? src.id : 0,
       name: fld('name').value.trim(),
@@ -155,6 +159,8 @@ document.getElementById('src-form').addEventListener('submit', async ev => {
     // 而真正原因（某个字段取值失败 / 接口报错）无处可查。
     console.error('[relayentry-submit] 保存失败：', err);
     App.flash((err && err.message) ? err.message : '保存失败，请按 F12 查看控制台错误', true);
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
   }

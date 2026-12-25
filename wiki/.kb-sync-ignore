@@ -358,3 +358,9 @@ internal/httpsrv/context_diag_fields.go
 internal/httpsrv/v1common.go
 internal/install/schema_gen.go
 scripts/rollback-p5.sql
+internal/app/urlguard.go
+internal/httpsrv/static_cache.go
+static/js/debug-overlay-net.js
+static/js/source-modal-relayentry-submit.js
+static/js/source-modal-resource-submit.js
+static/js/user-source-modal.js

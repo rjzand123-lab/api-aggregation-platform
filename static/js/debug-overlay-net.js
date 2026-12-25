@@ -17,6 +17,9 @@ window.DbgOverlayNet = (function () {
   // 对应 userapi_debug.go 的 debug_status / debug_logic / debug_report）。
   var sidebar = document.querySelector('[data-sidebar]');
   var API = (sidebar && sidebar.getAttribute('data-sidebar') === 'user') ? '/api/user' : '/api/admin';
+  // 用户端只有 debug_status / debug_logic / debug_report 三个调试路由，
+  // 没有 debug_log / debug_clear_log / version，直接请求会每页刷 404。
+  var IS_USER = API === '/api/user';
 
   function csrfHeaders(st) {
     return st.csrf
@@ -32,6 +35,7 @@ window.DbgOverlayNet = (function () {
   }
 
   function loadServer(st) {
+    if (IS_USER) return Promise.resolve();
     return fetch(API + '?route=debug_log&limit=200', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
@@ -48,6 +52,7 @@ window.DbgOverlayNet = (function () {
 
   /** 取一次服务端错误（Promise 形式，供跨页持久化使用；不写 st、不渲染）。 */
   function fetchServer() {
+    if (IS_USER) return Promise.resolve([]);
     return fetch(API + '?route=debug_log&limit=200', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
@@ -70,6 +75,7 @@ window.DbgOverlayNet = (function () {
      现在面板顶部直接写一行「程序：… · 状态：…」，一眼就能看出
      「磁盘上的程序被重新编译过、但服务没重启」。 */
   function fetchVersion() {
+    if (IS_USER) return Promise.resolve(null);
     return fetch(API + '?route=version', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
@@ -112,6 +118,11 @@ window.DbgOverlayNet = (function () {
     // 本地与存储一起清：只清内存的话，换一页又会从 sessionStorage 续回来，
     // 用户会以为「清空按钮没生效」。
     window.DbgOverlayStore.clearErrors(st);
+    if (IS_USER) {
+      st.serverErrors = [];
+      st.render();
+      return Promise.resolve();
+    }
     return fetch(API + '?route=debug_clear_log', {
       method: 'POST', credentials: 'same-origin', headers: csrfHeaders(st)
     }).then(function () { st.serverErrors = []; st.render(); })
