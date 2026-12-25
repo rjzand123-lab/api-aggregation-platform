@@ -29,13 +29,10 @@ var defaultQuotaKeywords = []string{
 	"quota exceeded",
 	"quota_exceeded",
 	"exceeded your current quota",
-	// 2026-12-10 补：Trae 渠道流内错误帧的原话是
-	//   "Your requests have exceeded the quota."
-	// 既不含 "quota exceeded"（词序相反），也不含 "exceeded your current quota"，
-	// 于是 200 + 流内报错被当成普通失败：账号不冷却，会话又固定在它上面，
-	// 同一个会话连续撞同一把已空账号（request_logs 106599/106611/106612）。
+	// Trae 流内错误帧 "Your requests have exceeded the quota."（2026-12-10）：
+	// 该匹配用来识别额度耗尽、冷却账号；2026-12-25 去掉更宽的
+	// "requests have exceeded"，它会误伤 429 限流文案（rate limit）。
 	"exceeded the quota",
-	"requests have exceeded",
 	"daily limit",
 	"daily_limit",
 	"out of credits",

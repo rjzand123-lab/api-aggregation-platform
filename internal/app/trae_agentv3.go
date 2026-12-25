@@ -52,20 +52,69 @@ func (a *App) traeA3Ineligible(cred, body map[string]any) string {
 	return ""
 }
 
-// traeRequestedEffortOf 客户端显式档位或意图兜底（旧/新通道共用）
+// traeRequestedEffortOf 客户端思考表达 → 档位请求（旧/新通道共用）。
+// 统一收拢 reasoning_effort、reasoning.effort、thinking.*、enable_thinking、
+// output_config.effort 等写法；只表达开关时按最低档 low 处理，避免上游默认档狂想。
 func traeRequestedEffortOf(body map[string]any) *string {
+	if body == nil {
+		return nil
+	}
+	// 直接给的字符串档位优先（保留客户端原词，含 xhigh/extra_high 方言）。
 	if v, ok := body["reasoning_effort"].(string); ok && strings.TrimSpace(v) != "" {
+		return &v
+	}
+	if v, ok := body["reasoning_effort_level"].(string); ok && strings.TrimSpace(v) != "" {
 		return &v
 	}
 	if v, ok := body["reasoning"].(string); ok && strings.TrimSpace(v) != "" {
 		return &v
 	}
-	// 统一意图兜底：thinking/enable_thinking 按 low 解析
-	if it := ParseClientIntent(body); it.Want == ThinkOn {
+	// 对象/嵌套写法：交由统一意图层解析。无敏感度要求时按开关处理。
+	if it := ParseClientIntent(body); !it.IsZero() {
+		if it.Want == ThinkOff {
+			// Trae 关不掉思考，关闭意图退到最低档 light（由 traeEffortPick 处理）。
+			lvl := "off"
+			return &lvl
+		}
+		if it.Effort != EffortEmpty {
+			v := string(it.Effort)
+			return &v
+		}
+		// 只有预算或开关：按最低档处理。
 		lvl := "low"
 		return &lvl
 	}
+	// ParseClientIntent 不认的强度写法：reasoning.effort / thinking.effort /
+	// thinking.level / output_config.effort（对象或字符串）。
+	if v := traeNestedEffort(body); v != "" {
+		return &v
+	}
 	return nil
+}
+
+// traeNestedEffort 取嵌套思考强度（reasoning.effort / thinking.effort|level /
+// output_config.effort）；raw=false 表示没有可识别的强度。
+func traeNestedEffort(body map[string]any) string {
+	if r, ok := body["reasoning"].(map[string]any); ok {
+		if v, ok := r["effort"].(string); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	if th, ok := body["thinking"].(map[string]any); ok {
+		for _, k := range []string{"effort", "level"} {
+			if v, ok := th[k].(string); ok && strings.TrimSpace(v) != "" {
+				return strings.TrimSpace(v)
+			}
+		}
+	}
+	for _, k := range []string{"output_config", "outputConfig"} {
+		if oc, ok := body[k].(map[string]any); ok {
+			if v, ok := oc["effort"].(string); ok && strings.TrimSpace(v) != "" {
+				return strings.TrimSpace(v)
+			}
+		}
+	}
+	return ""
 }
 
 // traeRequestedEffortResolve 新通道档位解析（function 固定 solo_agent）
@@ -239,8 +288,8 @@ func (a *App) traeA3BuildTaskBody(cred, body map[string]any, model string, effor
 	if effort != nil && *effort != "" {
 		bodyMap["reasoning_effort_level"] = *effort
 	}
-	// 思考预算：上游对不认识字段静默忽略，透传纯额度字段不另造开关。
-	copyThinkBudget(bodyMap, body)
+	// agent-v3 只认 reasoning_effort_level，不认数值思考预算（对照 Trae2api 反代
+	// 与 trae2api-hub 均只发档位）：不透传 thinking_token_budget。
 	return bodyMap, allowed, nil
 }
 

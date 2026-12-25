@@ -85,9 +85,45 @@ func traeEffortDeclared(declaredJSON, function string) ([]string, *string) {
 	return available, def
 }
 
+// traeNativeLevels Trae agent-v3 上游**实际接受**的原生档位。
+//
+// 实测与两个公开反代（trae2api-hub / Trae2api-cn）一致：create_agent_task
+// 只认 light / high / extra_high 三档，且对不认识的值静默忽略——发了等于没发，
+// 模型回落到默认档（往往偏高）长时间思考。所以最终值必须落在这三档里。
+var traeNativeLevels = map[string]bool{"light": true, "high": true, "extra_high": true}
+
+// traeClampNative 把任意档位值收敛到 Trae 原生三档；无法识别时返回 ""。
+func traeClampNative(v string) string {
+	e := strings.ToLower(strings.TrimSpace(v))
+	if traeNativeLevels[e] {
+		return e
+	}
+	switch e {
+	case "off", "none", "min", "minimum", "light", "low", "minimal":
+		return "light"
+	case "medium", "mid", "normal", "standard", "high", "auto", "default":
+		return "high"
+	case "xhigh", "extra_high", "extrahigh", "extra-high", "max", "maximum", "highest", "ultra", "high_plus":
+		return "extra_high"
+	}
+	return ""
+}
+
 // traeEffortPick 纯函数：给定模型声明的可用档位 + 客户端请求，算出最终档位。
 // available 为空表示模型没有档位声明，此时回退静态映射（改造前行为）。
 func traeEffortPick(available []string, def, requested *string, preferLight bool) *string {
+	out := traeEffortPickRaw(available, def, requested, preferLight)
+	if out == nil {
+		return nil
+	}
+	if v := traeClampNative(*out); v != "" {
+		return &v
+	}
+	return out
+}
+
+// traeEffortPickRaw 原始决策（未收敛到原生三档），由 traeEffortPick 收尾。
+func traeEffortPickRaw(available []string, def, requested *string, preferLight bool) *string {
 	if v, ok := traeForcedLight(requested, available, preferLight); ok {
 		return &v
 	}

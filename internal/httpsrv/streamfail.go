@@ -114,7 +114,7 @@ func (s *Server) chatStreamFailure(w http.ResponseWriter, r *http.Request, res *
 	// 这类上游用 200 + 流内错误帧报「额度用尽」，failover 层当时只看到 200，
 	// 账号从未被冷却，会话又固定绑在它上面 → 同一段对话连续撞同一把空账号。
 	// 判据与冷却时长复用 app 侧同一份实现，这里只负责在失败收尾时调用。
-	// 限流优先，避免 "requests have exceeded" 被额度关键词误命中。
+	// 限流优先：Trae 的限流文案先按限流冷却，不落进额度关键词。
 	if rateSec > 0 {
 		s.markRateLimitCooldownFromFailure(res, reason)
 	} else {

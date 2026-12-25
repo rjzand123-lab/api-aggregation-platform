@@ -107,8 +107,8 @@ func TestTraeA3BuildTaskBody(t *testing.T) {
 	}
 }
 
-// 请求体已带档位预算时，agent-v3 明文必须透传 thinking_token_budget。
-func TestTraeA3BuildTaskBodyCarriesThinkBudget(t *testing.T) {
+// agent-v3 不认数值思考预算：即使请求体带 thinking_token_budget，明文也不得下发该字段。
+func TestTraeA3BuildTaskBodyDropsThinkBudget(t *testing.T) {
 	a := &App{}
 	cred := traeA3TestCred()
 	body := map[string]any{
@@ -124,12 +124,12 @@ func TestTraeA3BuildTaskBodyCarriesThinkBudget(t *testing.T) {
 	if err := json.Unmarshal([]byte(traeA3DecryptForTest(t, up)), &m); err != nil {
 		t.Fatalf("plain json: %v", err)
 	}
-	if got := intOf(m, "thinking_token_budget"); got != 3000 {
-		t.Fatalf("agent-v3 明文应带思考预算 3000，实际 %v", got)
+	if _, ok := m["thinking_token_budget"]; ok {
+		t.Fatalf("agent-v3 明文不应带思考预算：%v", m["thinking_token_budget"])
 	}
 }
 
-// 旧通道已移除：即使源里残留 trae_legacy=1，也必须走 agent-v3 并透传思考预算。
+// 旧通道已移除：即使源里残留 trae_legacy=1，也必须走 agent-v3，只发档位不发预算。
 func TestTraeBuildRequestAlwaysAgentV3(t *testing.T) {
 	a := &App{}
 	cred := traeA3TestCred()
@@ -151,8 +151,53 @@ func TestTraeBuildRequestAlwaysAgentV3(t *testing.T) {
 	if err := json.Unmarshal([]byte(traeA3DecryptForTest(t, up)), &m); err != nil {
 		t.Fatalf("plain json: %v", err)
 	}
-	if got := intOf(m, "thinking_token_budget"); got != 3000 {
-		t.Fatalf("agent-v3 明文应带思考预算 3000，实际 %v", got)
+	if got := m["reasoning_effort_level"]; got != "light" {
+		t.Fatalf("agent-v3 明文应带档位 light，实际 %v", got)
+	}
+	if _, ok := m["thinking_token_budget"]; ok {
+		t.Fatalf("agent-v3 明文不应带思考预算：%v", m["thinking_token_budget"])
+	}
+}
+
+// 客户端各种思考写法进入 agent-v3 后，明文档位必须落在原生三档，且不带预算。
+func TestTraeA3EffortNormalizedToNativeLevels(t *testing.T) {
+	a := &App{}
+	cred := traeA3TestCred()
+	cases := []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"reasoning_effort=xhigh", map[string]any{"reasoning_effort": "xhigh"}, "extra_high"},
+		{"reasoning.effort=minimal", map[string]any{"reasoning": map[string]any{"effort": "minimal"}}, "light"},
+		{"thinking.effort=max", map[string]any{"thinking": map[string]any{"effort": "max"}}, "extra_high"},
+		{"thinking.type=enabled 仅开关", map[string]any{"thinking": map[string]any{"type": "enabled"}}, "light"},
+		{"enable_thinking=false 关不掉退最低档", map[string]any{"enable_thinking": false}, "light"},
+		{"output_config.effort=high", map[string]any{"output_config": map[string]any{"effort": "high"}}, "high"},
+	}
+	for _, c := range cases {
+		body := map[string]any{
+			"model":    "deepseek-v4.1-flash-1214",
+			"messages": []any{map[string]any{"role": "user", "content": "你好"}},
+		}
+		for k, v := range c.body {
+			body[k] = v
+		}
+		up, err := a.traeA3BuildRequest(map[string]any{}, cred, body)
+		if err != nil || up == nil {
+			t.Fatalf("%s: build: up=%v err=%v", c.name, up, err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(traeA3DecryptForTest(t, up)), &m); err != nil {
+			t.Fatalf("%s: plain json: %v", c.name, err)
+		}
+		got := strOf(m, "reasoning_effort_level")
+		if got != c.want {
+			t.Fatalf("%s: 期望档位 %q，实际 %q", c.name, c.want, got)
+		}
+		if !traeNativeLevels[got] {
+			t.Fatalf("%s: 档位 %q 不在原生三档内", c.name, got)
+		}
 	}
 }
 

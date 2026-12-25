@@ -21,7 +21,7 @@ set -uo pipefail
 # ---------------------------------------------------------------- 固定参数
 # 单一来源在这里：改端口/站点根只改这两个变量，不用动面板。
 SITE_ROOT="/www/wwwroot/api.yiqion.cn"
-LISTEN_ADDR="0.0.0.0:23188"
+LISTEN_ADDR=":23188"
 BIN_NAME="aiapigo"
 
 cd "$(dirname "$0")" || { echo "错误：无法进入脚本所在目录" >&2; exit 1; }
