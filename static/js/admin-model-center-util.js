@@ -1,9 +1,10 @@
-/* 模型中心 · 共用工具（下拉选项 / JSON 格式化 / 统一表单弹窗 / 字段读取） */
+/* 模型中心 · 共用工具（下拉选项 / JSON 展示 / 统一表单弹窗 / 字段读取） */
 'use strict';
 
 window.ModelCenterUtil = (() => {
   const T = App.esc;
-  const SCOPE = [['public', 'public（公共）'], ['upstream', 'upstream（上游）']];
+  const SCOPE = [['public', '公共（public）'], ['upstream', '上游（upstream）']];
+  const SCOPE_TEXT = { public: '公共（public）', upstream: '上游（upstream）' };
 
   function opts(list, cur) {
     return list.map(([v, label]) => '<option value="' + T(v) + '"'
@@ -15,11 +16,23 @@ window.ModelCenterUtil = (() => {
     return opts(list, cur);
   }
 
+  function scopeLabel(v) {
+    return SCOPE_TEXT[v] || v || '—';
+  }
+
   function jsonBlock(raw) {
     let txt = String(raw || '');
     try { txt = JSON.stringify(JSON.parse(txt || '{}'), null, 2); } catch (e) { /* 非法 JSON 原样展示 */ }
     return '<pre class="mono" style="max-height:160px;overflow:auto;margin:0;font-size:var(--fs-1,11px);">'
       + T(txt) + '</pre>';
+  }
+
+  /** 表格内 JSON 单元格：单行截断，完整内容放 title，避免撑破表格 */
+  function jsonCell(raw) {
+    const s = String(raw || '').trim() || '{}';
+    const one = s.replace(/\s+/g, ' ');
+    const shown = one.length > 40 ? one.slice(0, 40) + '…' : one;
+    return '<span class="mo-json" title="' + T(one.slice(0, 500)) + '">' + T(shown) + '</span>';
   }
 
   function badge(text, cls) {
@@ -81,5 +94,8 @@ window.ModelCenterUtil = (() => {
     });
   }
 
-  return { T, SCOPE, opts, scopeOpts, jsonBlock, badge, emptyRow, val, num, parseJsonField, openForm };
+  return {
+    T, SCOPE, opts, scopeOpts, scopeLabel, jsonBlock, jsonCell, badge, emptyRow,
+    val, num, parseJsonField, openForm,
+  };
 })();

@@ -1,4 +1,4 @@
-/* 管理端·供应商管理：列表与新增/编辑/删除（providers_list/provider_save/provider_delete） */
+/* 管理端·供应商管理：列表与新增/编辑/删除（providers_list/provider_save/provider_delete），页面排版与用途说明。 */
 'use strict';
 
 (async () => {
@@ -31,22 +31,31 @@
       + '<td class="mono">' + T(p.website || '—') + '</td>'
       + '<td>' + statusBadge(p.status) + '</td>'
       + '<td>' + T(p.remark || '—') + '</td>'
-      + '<td><button class="btn sm" data-edit="' + (+p.id) + '">编辑</button> '
+      + '<td class="row-actions"><button class="btn sm" data-edit="' + (+p.id) + '">编辑</button>'
       + '<button class="btn sm danger" data-del="' + (+p.id) + '">删除</button></td></tr>'
-    ).join('') : '<tr><td colspan="8" class="empty">暂无供应商</td></tr>';
+    ).join('') : '<tr><td colspan="8" class="empty">暂无供应商，点击右上角「新增供应商」开始登记</td></tr>';
 
     view.innerHTML = `
-      <div class="view-head">
-        <h2>供应商管理</h2>
-        <p class="hint" style="margin:4px 0 0;">维护上游供应商基础信息；code 只能包含小写字母、数字、下划线和短横线（≤64 字符）。</p>
+      <div class="view-head"><h2>供应商管理</h2></div>
+      <div class="mo-intro">
+        <h3>这页是干什么的</h3>
+        <p>维护上游<b>供应商</b>的基础档案。供应商是「渠道（源）」和「模型」的归属方：先在这里登记，
+        再到「渠道管理」里为它添加渠道，到「模型绑定」里按供应商/渠道把公共模型映射到上游模型。</p>
+        <ul>
+          <li><b>标识 code</b>：唯一，只能用小写字母、数字、下划线和短横线，最多 64 个字符，保存后不建议再改。</li>
+          <li><b>状态</b>：停用后新请求不会再优先调度到该供应商的渠道。</li>
+          <li><b>删除</b>：仅当该供应商下没有任何渠道时才能删除，否则请先停用或先处理其下渠道。</li>
+        </ul>
       </div>
       <div class="card">
-        <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
-          <button class="btn primary" id="pv-add">新增供应商</button>
+        <h3 class="mo-h3">供应商列表</h3>
+        <p class="mo-desc">共 ${list.length} 家，启用优先、编号升序。</p>
+        <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
+          <button class="btn primary" id="pv-add" type="button">新增供应商</button>
         </div>
         <table>
-          <tr><th>编号</th><th>code</th><th>名称</th><th>类型</th><th>网址</th><th>状态</th><th>备注</th><th>操作</th></tr>
-          ${rows}
+          <thead><tr><th>编号</th><th>标识 code</th><th>名称</th><th>类型</th><th>官网</th><th>状态</th><th>备注</th><th>操作</th></tr></thead>
+          <tbody>${rows}</tbody>
         </table>
       </div>`;
     document.getElementById('pv-add').addEventListener('click', () => openForm(null));
@@ -56,7 +65,7 @@
     }));
     view.querySelectorAll('[data-del]').forEach(btn => btn.addEventListener('click', () => {
       const id = +btn.dataset.del;
-      App.confirmDialog('确认删除该供应商？', async () => {
+      App.confirmDialog('确认删除该供应商？若有渠道挂在其下，后端会拒绝并提示先停用。', async () => {
         try {
           await Api.call('/api/admin?route=provider_delete', { method: 'POST', csrf: true, body: { id } });
           App.flash('已删除供应商');
@@ -77,20 +86,20 @@
         <button class="modal-close" data-close>×</button>
         <h3>${isEdit ? '编辑供应商' : '新增供应商'}</h3>
         <form id="pv-form">
-          <label>code（必填，小写字母/数字/下划线/短横线）</label>
+          <label>标识 code（必填，小写字母/数字/下划线/短横线）</label>
           <input type="text" name="code" value="${T(p ? p.code : '')}" maxlength="64" required>
-          <label>名称（必填）</label>
+          <label>名称（必填，展示用）</label>
           <input type="text" name="name" value="${T(p ? p.name : '')}" maxlength="100" required>
-          <label>类型</label>
+          <label>类型（仅用于区分展示）</label>
           <select name="kind">${opts}</select>
-          <label>网址</label>
+          <label>官网地址（可空）</label>
           <input type="text" name="website" value="${T(p ? p.website : '')}" maxlength="255">
           <label>状态</label>
           <select name="status">
             <option value="1"${(!p || +p.status) ? ' selected' : ''}>启用</option>
             <option value="0"${(p && !(+p.status)) ? ' selected' : ''}>停用</option>
           </select>
-          <label>备注</label>
+          <label>备注（可空）</label>
           <input type="text" name="remark" value="${T(p ? p.remark : '')}" maxlength="255">
           <div class="modal-actions">
             <button type="button" class="btn ghost" data-close>取消</button>

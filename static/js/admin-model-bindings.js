@@ -40,31 +40,40 @@
 
   function shell() {
     view.innerHTML = `
-      <div class="view-head">
-        <h2>模型绑定</h2>
-        <p class="hint" style="margin:4px 0 0;">维护公共模型到上游模型的渠道绑定；同渠道同上游模型只能绑定到一个公共模型。</p>
+      <div class="view-head"><h2>模型绑定</h2></div>
+      <div class="mo-intro">
+        <h3>这页是干什么的</h3>
+        <p>把用户请求的<b>公共模型名</b>（如 <code>gpt-4o</code>）映射到某个<b>渠道</b>上的<b>上游模型名</b>。调度时会按这里的绑定挑选可用渠道，
+        再根据优先级与状态决定先后；同渠道同上游模型只能绑定到一个公共模型。</p>
+        <ul>
+          <li><b>新增/编辑</b>：公共模型名必填（不能含 <code>/</code> 或为 <code>*</code>）；渠道 ID 必填；优先级数值越小越优先（默认 100）。</li>
+          <li><b>重建 abilities 索引</b>：把当前启用的绑定同步成调度用的模型能力索引；改了绑定但线上不生效时可以点这里。</li>
+          <li><b>账号授权视图</b>：下方卡片按渠道列出账号及「上游模型 → 公共模型」授权，只读。</li>
+        </ul>
       </div>
       <div class="card">
-        <form id="mb-filter" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
-          <div style="min-width:160px;"><label>公共模型</label>
-            <input type="text" id="mb-f-public" value="${T(state.public_model)}" placeholder="public_model"></div>
-          <div style="min-width:110px;"><label>渠道 ID</label>
+        <div class="mo-h3">绑定的公共模型 → 上游模型</div>
+        <p class="mo-desc">共 ${list.length} 条。按条件筛选后，可对单条绑定编辑或删除。</p>
+        <form id="mb-filter" class="mo-filter">
+          <div class="mo-f" style="flex:0 1 180px;"><label>公共模型</label>
+            <input type="text" id="mb-f-public" value="${T(state.public_model)}" placeholder="如 gpt-4o"></div>
+          <div class="mo-f" style="flex:0 1 130px;"><label>渠道 ID</label>
             <input type="number" id="mb-f-channel" min="0" step="1" value="${T(state.channel_id)}"></div>
-          <div style="min-width:110px;"><label>供应商 ID</label>
+          <div class="mo-f" style="flex:0 1 130px;"><label>供应商 ID</label>
             <input type="number" id="mb-f-provider" min="0" step="1" value="${T(state.provider_id)}"></div>
-          <div style="min-width:100px;"><label>状态</label>
+          <div class="mo-f" style="flex:0 1 120px;"><label>状态</label>
             <select id="mb-f-status">
               <option value="">全部</option><option value="1">启用</option><option value="0">停用</option>
             </select></div>
-          <div style="min-width:90px;"><label>条数</label>
+          <div class="mo-f" style="flex:0 1 100px;"><label>返回条数</label>
             <input type="number" id="mb-f-limit" min="1" step="1" value="${T(state.limit)}"></div>
           <button class="btn" type="submit">筛选</button>
           <button class="btn ghost" type="button" id="mb-reset">重置</button>
           <button class="btn primary" type="button" id="mb-add">新增绑定</button>
-          <button class="btn ghost" type="button" id="mb-rebuild">重建 abilities</button>
+          <button class="btn ghost" type="button" id="mb-rebuild">重建 abilities 索引</button>
         </form>
-        <table style="margin-top:6px;">
-          <tr><th>编号</th><th>公共模型</th><th>供应商</th><th>渠道</th><th>上游模型</th><th>上游模型 ID</th><th>优先级</th><th>状态</th><th>来源</th><th>操作</th></tr>
+        <table>
+          <thead><tr><th>编号</th><th>公共模型</th><th>供应商 ID</th><th>渠道 ID</th><th>上游模型</th><th>上游模型 ID</th><th>优先级</th><th>状态</th><th>来源</th><th>操作</th></tr></thead>
           <tbody id="mb-rows"></tbody>
         </table>
       </div>
@@ -95,7 +104,7 @@
     });
     document.getElementById('mb-add').addEventListener('click', () => openForm(null));
     document.getElementById('mb-rebuild').addEventListener('click', () => {
-      App.confirmDialog('重建 abilities 索引会按当前绑定重新生成，确认继续？', async () => {
+      App.confirmDialog('重建 abilities 索引会按当前启用的绑定重新生成调度用模型索引，确认继续？', async () => {
         try {
           const r = await Api.call('/api/admin?route=abilities_rebuild', { method: 'POST', csrf: true });
           App.flash('已重建 abilities，共 ' + (+r.count || 0) + ' 条');
@@ -117,16 +126,16 @@
       + '<td>' + (+b.priority || 0) + '</td>'
       + '<td>' + (+b.status === 1 ? '<span class="badge ok sm">启用</span>' : '<span class="badge off sm">停用</span>') + '</td>'
       + '<td>' + T(b.migrated_from || '—') + '</td>'
-      + '<td><button class="btn sm" data-edit="' + (+b.id) + '">编辑</button> '
+      + '<td class="row-actions"><button class="btn sm" data-edit="' + (+b.id) + '">编辑</button>'
       + '<button class="btn sm danger" data-del="' + (+b.id) + '">删除</button></td></tr>'
-    ).join('') : '<tr><td colspan="10" class="empty">暂无绑定</td></tr>';
+    ).join('') : '<tr><td colspan="10" class="empty">暂无绑定，点击「新增绑定」登记一条</td></tr>';
     tbody.querySelectorAll('[data-edit]').forEach(btn => btn.addEventListener('click', () => {
       const b = list.find(x => (+x.id) === +btn.dataset.edit);
       if (b) openForm(b);
     }));
     tbody.querySelectorAll('[data-del]').forEach(btn => btn.addEventListener('click', () => {
       const id = +btn.dataset.del;
-      App.confirmDialog('确认删除该绑定？', async () => {
+      App.confirmDialog('确认删除该绑定？删除后走这条映射的请求将不再命中该渠道。', async () => {
         try {
           await Api.call('/api/admin?route=model_bindings_delete', { method: 'POST', csrf: true, body: { id } });
           App.flash('已删除绑定');
@@ -144,20 +153,21 @@
       <div class="modal" style="max-width:520px;">
         <button class="modal-close" data-close>×</button>
         <h3>${isEdit ? '编辑绑定' : '新增绑定'}</h3>
+        <p class="modal-sub">公共模型名对外展示，上游模型名是渠道接口里实际使用的名字；同渠道同上游模型只能绑定一个公共模型。</p>
         <form id="mb-form">
-          <label>公共模型 public_model（必填，不能含 / 或为 *）</label>
+          <label>公共模型名（必填，如 gpt-4o，不能含 / 或为 *）</label>
           <input type="text" name="public_model" value="${v(b && b.public_model)}" required>
-          <label>供应商 ID provider_id（可选）</label>
+          <label>供应商 ID（可空，按供应商范围匹配）</label>
           <input type="number" name="provider_id" min="0" step="1" value="${v(b && b.provider_id)}">
-          <label>渠道 ID channel_id（必填，大于 0）</label>
+          <label>渠道 ID（必填，大于 0）</label>
           <input type="number" name="channel_id" min="0" step="1" value="${v(b && b.channel_id)}">
-          <label>上游模型 upstream_model（必填）</label>
+          <label>上游模型名（必填）</label>
           <input type="text" name="upstream_model" value="${v(b && b.upstream_model)}" required>
-          <label>上游模型 ID upstream_model_id（可选）</label>
+          <label>上游模型 ID（可空，对应「模型中心-上游模型」编号）</label>
           <input type="number" name="upstream_model_id" min="0" step="1" value="${v(b && b.upstream_model_id)}">
-          <label>优先级 priority（默认 100，数值越小越优先）</label>
+          <label>优先级（默认 100，数值越小越优先）</label>
           <input type="number" name="priority" min="0" step="1" value="${v(prio)}">
-          <label>来源 migrated_from（留空默认 manual）</label>
+          <label>来源标记（可空，默认 manual 手工）</label>
           <input type="text" name="migrated_from" value="${v(b && b.migrated_from)}">
           <label>状态</label>
           <select name="status">

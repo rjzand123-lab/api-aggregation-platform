@@ -10,20 +10,19 @@ window.ModelBindingsAccounts = (() => {
 
   function html() {
     return `
-      <div class="card" style="margin-top:14px;">
-        <div class="view-head" style="margin-bottom:8px;">
-          <h2 style="font-size:var(--fs-2, 14px);">账号授权视图</h2>
-          <p class="hint" style="margin:4px 0 0;">按渠道查看账号及其「上游模型 → 公共模型」授权；账号密钥仅显示标识，不含明文。</p>
-        </div>
-        <form id="mb-acc-filter" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:8px;">
-          <div style="min-width:160px;"><label>渠道 ID</label>
+      <div class="card mo-sec">
+        <div class="mo-h3">账号授权视图</div>
+        <p class="mo-desc">按渠道查看账号（密钥记录）及其「上游模型 → 公共模型」授权。账号密钥只显示标识，不含明文；
+        点行尾「展开」查看该账号授权了哪些公共模型。</p>
+        <form id="mb-acc-filter" class="mo-filter">
+          <div class="mo-f" style="flex:0 1 180px;"><label>渠道 ID</label>
             <input type="number" id="mb-acc-channel" min="0" step="1" value="${T(channelId)}" placeholder="留空查全部"></div>
           <button class="btn" type="submit">查询</button>
           <button class="btn ghost" type="button" id="mb-acc-reset">重置</button>
         </form>
         <table>
-          <tr><th>key_id</th><th>渠道 ID</th><th>渠道名</th><th>备注</th><th>状态</th><th>账号标识</th>
-            <th>权重</th><th>最大并发</th><th>RPM</th><th>TPM</th><th>过期时间</th><th>状态原因</th><th>操作</th></tr>
+          <thead><tr><th>账号编号</th><th>渠道 ID</th><th>渠道名</th><th>备注</th><th>状态</th><th>账号标识</th>
+            <th>权重</th><th>最大并发</th><th>RPM 上限</th><th>TPM 上限</th><th>过期时间</th><th>状态原因</th><th>操作</th></tr></thead>
           <tbody id="mb-acc-rows"></tbody>
         </table>
       </div>`;
@@ -49,7 +48,7 @@ window.ModelBindingsAccounts = (() => {
         + '<td>' + numOrDash(a.rpm_limit) + '</td><td>' + numOrDash(a.tpm_limit) + '</td>'
         + '<td class="mono">' + T(a.expires_at || '—') + '</td><td>' + T(a.status_reason || '—') + '</td>'
         + '<td><button class="btn sm ghost" data-acc-toggle="' + i + '">展开</button></td></tr>'
-        + '<tr data-acc-grants="' + i + '" style="display:none;"><td colspan="13">' + gHtml + '</td></tr>';
+        + '<tr data-acc-grants="' + i + '" style="display:none;"><td colspan="13"><b>授权明细（上游模型 → 公共模型）：</b> ' + gHtml + '</td></tr>';
     }).join('');
   }
 
