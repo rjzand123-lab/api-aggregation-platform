@@ -158,6 +158,7 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		ThinkingDowngrade:    q.ThinkingDowngrade,
 		ContextTrimJSON:      q.ContextTrimJSON,
 		ContextBudgetJSON:    q.ContextBudgetJSON,
+		SessionCacheSource:   q.SessionCacheSource,
 	}
 	s.App.EnqueueBilling(func() { s.App.LogRequest(p) })
 }
@@ -179,6 +180,8 @@ type qualityMeta struct {
 	ThinkingDowngrade string
 	ContextTrimJSON   string
 	ContextBudgetJSON string
+	// SessionCacheSource 本地缓存命中估算来源（空=上游原始，gateway_estimate=网关估算）
+	SessionCacheSource string
 }
 
 // errorBodyOf 只在失败时返回上游错误体（成功返回 nil）；
@@ -239,6 +242,7 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		ThinkingDowngrade:    q.ThinkingDowngrade,
 		ContextTrimJSON:      q.ContextTrimJSON,
 		ContextBudgetJSON:    q.ContextBudgetJSON,
+		SessionCacheSource:   q.SessionCacheSource,
 	}
 	// 上下文容量自动学习：成功就记下「这次发了多少字符、上游接住了」。
 	// 按源内真实模型名记账（与预算/裁剪同一口径），写库放后台不阻塞响应。
@@ -266,6 +270,11 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 			// stream 透传：只有流式请求的消费才允许把余额扣成负数（透支口径）
 			s.App.BillingCharge(res.Client, sourceID, keyID, billModel, model, usage, logID, stream)
 		})
+		// 本轮成功：记录 prompt 量作为同会话下一轮的本地缓存估算基准。
+		// 写入失败不影响响应；按 (密钥, 会话指纹) 隔离，不跨用户复用。
+		if success {
+			s.App.SessionCacheRecord(res.Client.KeyID, res.SessionFP, usage)
+		}
 		return
 	}
 	s.App.EnqueueBilling(func() { s.App.LogRequest(p) })
@@ -285,11 +294,31 @@ func (s *Server) anthropicWriteSuccess(w http.ResponseWriter, res *app.FailoverR
 	// 非流式：chat → anthropic 形状
 	var up map[string]any
 	var usage app.Usage
+	var displayUsage app.Usage
+	var cacheSource string
 	if err := json.Unmarshal(at.Body, &up); err == nil {
 		// usage 必须从**上游 chat 响应体**取，而不是从转换后的 Anthropic 体：
 		// 转换会把 prompt_tokens 改名成 input_tokens 且缓存字段可能被丢掉，
 		// 用转换后的体重算会与 chat 端点算出两个不同的数。
 		usage = app.ExtractUsageTokens(up["usage"])
+		// 展示用估算：不改写 usage（真实值留给计费与下一轮基准）。
+		keyID := 0
+		if res.Client != nil {
+			keyID = res.Client.KeyID
+		}
+		displayUsage, cacheSource = s.App.ApplySessionCacheEstimate(keyID, res.SessionFP, usage)
+		if cacheSource != "" && displayUsage.Cached > 0 {
+			if u, ok := up["usage"].(map[string]any); ok {
+				d, _ := u["prompt_tokens_details"].(map[string]any)
+				if d == nil {
+					d = map[string]any{}
+				}
+				if firstInt(d, "cached_tokens") == 0 {
+					d["cached_tokens"] = displayUsage.Cached
+					u["prompt_tokens_details"] = d
+				}
+			}
+		}
 		out, _ := json.Marshal(app.ChatToAnthropicResponse(up))
 		WriteJSONRaw(w, http.StatusOK, out)
 	} else {
@@ -302,6 +331,7 @@ func (s *Server) anthropicWriteSuccess(w http.ResponseWriter, res *app.FailoverR
 	if bag != nil {
 		qmeta.Quality = bag.Snapshot()
 	}
+	qmeta.SessionCacheSource = cacheSource
 	anthropicBill(s, res, at, model, false, usage, qmeta)
 }
 

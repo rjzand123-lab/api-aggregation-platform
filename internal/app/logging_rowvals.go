@@ -39,6 +39,7 @@ type logOptCols struct {
 	thinkingDowngrade bool
 	contextTrim       bool
 	contextBudget     bool
+	sessionCache      bool
 }
 
 // logRowColsFor 带可选列的列清单（顺序与 logRowVals 的追加顺序一致）。
@@ -82,6 +83,9 @@ func logRowColsFor(opt logOptCols) []string {
 	}
 	if opt.contextBudget {
 		cols = append(cols, "context_budget_json")
+	}
+	if opt.sessionCache {
+		cols = append(cols, "session_cache_source")
 	}
 	return cols
 }
@@ -168,6 +172,9 @@ func logRowVals(p LogParams, reqAt time.Time, ttft int, loc *time.Location,
 	}
 	if opt.contextBudget {
 		vals = append(vals, truncateUTF8(p.ContextBudgetJSON, 4000))
+	}
+	if opt.sessionCache {
+		vals = append(vals, truncateUTF8(p.SessionCacheSource, 32))
 	}
 	return vals
 }

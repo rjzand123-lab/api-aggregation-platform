@@ -47,7 +47,7 @@ func (s *Server) chatWriteFailure(w http.ResponseWriter, r *http.Request, res *a
 
 	// 额度耗尽回写账号冷却：只喂确认是错误信封的正文（IsDefiniteErrorEnvelope），
 	// 不喂整段 at.Body——正常回复里也可能含 "quota" 字样，会冤枉锁账号。
-	// 限流优先：Trae 限流文案里的 "requests have exceeded" 也在额度关键词表里。
+	// 限流优先：Trae 的限流文案先按限流冷却，不落进额度关键词。
 	if rateSec > 0 && queueSec <= 0 {
 		s.markRateLimitCooldownFromFailure(res, failText)
 	} else {
@@ -113,8 +113,14 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 	// 实际使用的源+模型算字符上限。判定与扣费口径一致：都按源内真实模型名
 	// 取价（别名只是对外展示名），否则「同一个真模型走不同别名」会按两套价算限额。
 	guard := s.App.StreamOverdraftGuard(c, intOfAny(res.Source, "id"), s.App.CapabilityModelNameFor(res.Source, model))
-	outcome := app.PipeStreamRep(w, flusher, at.StreamBody, isResponses, false,
-		strings.ToLower(strOf(res.Source, "protocol")), model, s.App.RepCfgFor(c.Key), guard)
+	// 本地缓存估算基准：同会话上一轮成功请求的 prompt 量（仅用于收尾 usage 展示，
+	// 不参与扣费；见 app/sessioncache.go）。
+	prevPrompt := 0
+	if c != nil {
+		prevPrompt = s.App.SessionCacheHint(c.KeyID, res.SessionFP)
+	}
+	outcome := app.PipeStreamRepWithCacheHint(w, flusher, at.StreamBody, isResponses, false,
+		strings.ToLower(strOf(res.Source, "protocol")), model, s.App.RepCfgFor(c.Key), guard, prevPrompt)
 	at.StreamBody.Close()
 	ttft := -1
 	if !at.SentAt.IsZero() && !outcome.FirstContentAt.IsZero() {
@@ -151,6 +157,7 @@ func (s *Server) chatWriteStream(w http.ResponseWriter, r *http.Request, res *ap
 	bag = pipelineBag(r, bag)
 	s.applyResponseState(bag, at, true, r, outcome.WroteAny, outcome.Usage, outcome.Head, reqBody)
 	qmeta.Quality = bag.Snapshot()
+	qmeta.SessionCacheSource = outcome.CacheSource
 	s.finishLog(res, at, model, true, true, outcome.Usage, ttft, qmeta)
 }
 
@@ -187,19 +194,29 @@ func (s *Server) chatWriteOnce(w http.ResponseWriter, r *http.Request, res *app.
 		return
 	}
 
-	app.WriteChatResponse(w, at, isResponses, false)
-
 	// 非流式：从响应体提取 usage 后写日志与扣费
 	var up map[string]any
 	var usage app.Usage
+	var displayUsage app.Usage
+	var cacheSource string
 	if json.Unmarshal(at.Body, &up) == nil {
 		usage = app.ExtractUsageTokens(up["usage"])
+		// 网关侧本地缓存估算：上游未报命中（Trae 恒 0）时按同会话上一轮
+		// prompt 量补展示值；扣费始终用上游原始 usage（usage 不被估算改写）。
+		keyID := 0
+		if res.Client != nil {
+			keyID = res.Client.KeyID
+		}
+		est, src := s.App.ApplySessionCacheEstimate(keyID, res.SessionFP, usage)
+		displayUsage, cacheSource = est, src
 	}
+	app.WriteChatResponseDisplayUsage(w, at, isResponses, false, displayUsage, cacheSource)
 	// 非流式的 finish_reason / tool_calls_count 从响应体采
 	bag = pipelineBag(r, bag)
 	s.App.ResponseCaptureMeta(bag, string(at.Body))
 	s.applyResponseState(bag, at, false, r, true, usage, nonStreamHead(at.Body), reqBody)
 	qmeta.Quality = bag.Snapshot()
+	qmeta.SessionCacheSource = cacheSource
 	s.finishLog(res, at, model, true, false, usage, -1, qmeta)
 }
 

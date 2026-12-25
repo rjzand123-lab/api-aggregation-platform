@@ -102,8 +102,13 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 	// 透支限制器与 chat 端点同口径（Anthropic 端点此前漏挂会让用户
 	// 换一个端点就能无限透支，与「余额门只在 chat 上生效」是同一类缺陷）。
 	guard := s.App.StreamOverdraftGuard(c, intOfAny(res.Source, "id"), s.App.CapabilityModelNameFor(res.Source, model))
-	out := app.PipeStreamRep(w, flusher, at.StreamBody, false, true,
-		strings.ToLower(strOf(res.Source, "protocol")), model, nil, guard)
+	// 本地缓存估算基准：同会话上一轮成功请求的 prompt 量（仅用于收尾 usage 展示）
+	prevPrompt := 0
+	if c != nil {
+		prevPrompt = s.App.SessionCacheHint(c.KeyID, res.SessionFP)
+	}
+	out := app.PipeStreamRepWithCacheHint(w, flusher, at.StreamBody, false, true,
+		strings.ToLower(strOf(res.Source, "protocol")), model, nil, guard, prevPrompt)
 	at.StreamBody.Close()
 	// 诊断袋：流式结束原因与工具调用数（与 chat 的 chatWriteStream 同口径）
 	if bag != nil {
@@ -136,6 +141,7 @@ func (s *Server) anthropicStream(w http.ResponseWriter, res *app.FailoverResult,
 		if bag != nil {
 			qmeta.Quality = bag.Snapshot()
 		}
+		qmeta.SessionCacheSource = out.CacheSource
 		anthropicBill(s, res, at, model, true, out.Usage, qmeta)
 		return false
 	}

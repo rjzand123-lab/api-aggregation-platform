@@ -22,6 +22,8 @@ type TraeStreamConverter struct {
 	finished   bool
 	finalized  bool
 	sseErr     string
+	estimate   func(*Usage) *Usage
+	display    *Usage
 
 	// toolIDs 按 tool_call index 记忆已下发的 id。
 	// 详细决策记录已移入知识库与提交说明。
@@ -239,10 +241,22 @@ func (c *TraeStreamConverter) Finish() string {
 	out.WriteString("data: " + mustJSONLine(c.chatChunk(map[string]any{}, fr)) + "\n\n")
 	// usage 帧（OpenAI 兼容客户端从 chunk 里读 usage）
 	if c.usage != nil {
+		usage := c.usage
+		if c.estimate != nil {
+			if e := c.estimate(usage); e != nil {
+				usage = e
+			}
+		}
+		c.display = usage
 		u := map[string]any{
-			"prompt_tokens":     c.usage.Prompt,
-			"completion_tokens": c.usage.Completion,
-			"total_tokens":      c.usage.Total,
+			"prompt_tokens":     usage.Prompt,
+			"completion_tokens": usage.Completion,
+			"total_tokens":      usage.Total,
+		}
+		// 缓存命中必须一并下发给客户端（2026-12-25）：此前只写三个基础字段，
+		// 客户端永远看不到 cached_tokens，命中率恒显示 0%。
+		if usage.Cached > 0 {
+			u["prompt_tokens_details"] = map[string]any{"cached_tokens": usage.Cached}
 		}
 		final := map[string]any{
 			"id":      c.id,
@@ -262,8 +276,14 @@ func (c *TraeStreamConverter) Finish() string {
 // SSEError 上游错误信息（流式错误时由调用方上报）
 func (c *TraeStreamConverter) SSEError() string { return c.sseErr }
 
-// Usage 已采集的用量
+// Usage 已采集的用量（上游原始值，用于计费）
 func (c *TraeStreamConverter) Usage() *Usage { return c.usage }
+
+// DisplayUsage 下发客户端的展示用量（含本地缓存估算）
+func (c *TraeStreamConverter) DisplayUsage() *Usage { return c.display }
+
+// SetEstimate 设置收尾 usage 的本地缓存估算钩子（在输出 usage 帧前调用）
+func (c *TraeStreamConverter) SetEstimate(fn func(*Usage) *Usage) { c.estimate = fn }
 
 // mustJSONLine JSON 序列化（不转义 HTML，保持中文原样）
 func mustJSONLine(v any) string {

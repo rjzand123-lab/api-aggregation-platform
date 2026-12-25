@@ -95,6 +95,8 @@ type LogParams struct {
 	ContextTrimJSON string
 	// ContextBudgetJSON 上下文预算分解摘要
 	ContextBudgetJSON string
+	// SessionCacheSource 本地缓存命中估算来源（空=上游原始，gateway_estimate=网关估算）
+	SessionCacheSource string
 }
 
 // 错误来源常量（写入 request_logs.error_source）
@@ -170,6 +172,7 @@ func (a *App) LogRequest(p LogParams) int64 {
 		thinkingDowngrade:  p.ThinkingDowngrade != "" && a.requestLogContextColumnReady("thinking_downgrade"),
 		contextTrim:        p.ContextTrimJSON != "" && a.requestLogContextColumnReady("context_trim_json"),
 		contextBudget:      p.ContextBudgetJSON != "" && a.requestLogContextColumnReady("context_budget_json"),
+		sessionCache:       p.SessionCacheSource != "" && a.requestLogSessionCacheColumnReady(),
 	}
 	vals := logRowVals(p, reqAt, ttft, a.locOrUTC(), clientID, sourceID, sourceKeyID, keyNote,
 		dbBody, dbErrBody, payloadPath, opt)

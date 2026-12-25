@@ -81,6 +81,12 @@
 # Trae 额度包解析（2026-12-14）：字段名全部抄自上游真实响应，
 # 上游改名时这组用例会先红，比界面上「包明细突然没了」更早暴露。
 !internal/app/trae_probe_packs_test.go
+# 会话本地缓存估算（2026-12-25）：cached_tokens 展示值可以是网关按上一轮 prompt
+# 估算的（gateway_estimate），但计费必须始终用上游原始 usage。这两份用例钉住
+# 估算规则（首轮不估、命中钳到 prompt、上游已报不覆盖、按密钥隔离）与流式收尾
+# 注入，防止后续把估算值误带进计费或把来源标记弄丢。
+!internal/app/sessioncache_test.go
+!internal/app/sessioncache_stream_test.go
 # 账号专属代理出口（2026-12-19）：端口映射、YAML 引号转义与 listeners 注入/剥离是纯函数，
 # 改错会让 mihomo 配置生成失败或端口漂移。
 !internal/app/account_proxy_test.go

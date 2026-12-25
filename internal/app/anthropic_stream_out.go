@@ -23,6 +23,8 @@ type anthropicOutState struct {
 	finish    string      // 上游 finish_reason
 	inTokens  int
 	outTokens int
+	cacheRead int
+	estimate  func(*Usage) *Usage
 	model     string
 	msgID     string
 }
@@ -91,10 +93,27 @@ func (c *AnthropicStreamConverter) Usage() *Usage {
 	if c.st.inTokens == 0 && c.st.outTokens == 0 {
 		return nil
 	}
-	u := Usage{Prompt: c.st.inTokens, Completion: c.st.outTokens}
+	u := Usage{Prompt: c.st.inTokens, Completion: c.st.outTokens, Cached: c.st.cacheRead}
 	u.Total = u.Prompt + u.Completion
 	return &u
 }
+
+// DisplayUsage 下发给客户端的展示用量（含本地缓存估算）
+func (c *AnthropicStreamConverter) DisplayUsage() *Usage {
+	if c.st.inTokens == 0 && c.st.outTokens == 0 {
+		return nil
+	}
+	u := c.Usage()
+	if c.st.estimate != nil {
+		if d := c.st.estimate(u); d != nil {
+			u = d
+		}
+	}
+	return u
+}
+
+// SetEstimate 设置收尾 usage 的本地缓存估算钩子（在输出 message_delta 前调用）
+func (c *AnthropicStreamConverter) SetEstimate(fn func(*Usage) *Usage) { c.st.estimate = fn }
 
 // FinishReason 上游结束原因（写 request_logs.finish_reason）
 func (c *AnthropicStreamConverter) FinishReason() string { return c.st.finish }
@@ -140,6 +159,9 @@ func (c *AnthropicStreamConverter) frame(raw string, out *strings.Builder) {
 		}
 		if _, has := u["completion_tokens"]; has {
 			c.st.outTokens = firstInt(u, "completion_tokens")
+		}
+		if cr := ExtractUsageTokens(u).Cached; cr > 0 {
+			c.st.cacheRead = cr
 		}
 	}
 	ch := firstChoice(j)
@@ -318,16 +340,20 @@ func (c *AnthropicStreamConverter) finishMessage(out *strings.Builder) {
 	c.st.ended = true
 	c.messageStart(out)
 	c.blockClose(out)
+	usage := map[string]any{
+		"input_tokens":  c.st.inTokens,
+		"output_tokens": c.st.outTokens,
+	}
+	if d := c.DisplayUsage(); d != nil && d.Cached > 0 {
+		usage["cache_read_input_tokens"] = d.Cached
+	}
 	c.emit(out, "message_delta", map[string]any{
 		"type": "message_delta",
 		"delta": map[string]any{
 			"stop_reason":   AnthropicStopReason(c.st.finish),
 			"stop_sequence": nil,
 		},
-		"usage": map[string]any{
-			"input_tokens":  c.st.inTokens,
-			"output_tokens": c.st.outTokens,
-		},
+		"usage": usage,
 	})
 	c.emit(out, "message_stop", map[string]any{"type": "message_stop"})
 }

@@ -5,22 +5,31 @@
 // 主流程回到 200 行以内，改收尾顺序也不必再翻整条管道。
 package app
 
-// finishStream 流式收尾
+// finishStream 流式收尾：顺序不能变（trae Finish → 出向转换器 Finish → chat 兜底末帧）。
 //
-// 顺序不能变，三段各有前置依赖：
-//  1. 私有协议转换器（trae）的 Finish()：它可能吐出最后一帧正文，
-//     必须在出向转换器 Finish() 之前喂进去，否则末帧丢失。
-//  2. 出向转换器（responses / anthropic）的 Finish()：补发协议结束事件。
-//  3. chat 客户端兜底末帧：仅在**上游没给过 finish_reason** 时补
-//     （frSeen），否则会重复一个 finish_reason 帧，严格客户端会报错。
-//
-// 透支掐断时 sw.Stop() 为 true：write 已是空操作，这里的所有补帧都会
-// 被静默丢弃——收尾序列早已在 abortOverdraft 里发过了，不能再发第二份
-// （重复的 [DONE] / message_stop 会让部分客户端把同一条消息渲染两次）。
-func finishStream(sw *streamWriter, toClient clientStreamConv, anthConv *AnthropicStreamConverter, traeConv *TraeStreamConverter, frSeen bool) {
+// 透支掐断时 sw.Stop() 为 true：write 已是空操作，收尾序列早已在 abortOverdraft
+// 里发过，这里再补会重复 [DONE] / message_stop，让部分客户端渲染两次。
+func finishStream(sw *streamWriter, toClient clientStreamConv, anthConv *AnthropicStreamConverter, respConv *ResponsesStreamConverter, traeConv *TraeStreamConverter, frSeen bool) {
 	out := sw.out
 	write := sw.write
+	// 估算只产出展示用量（与真实 usage 分开存，计费只看 out.Usage）。
+	applyEstimate := func(u *Usage) *Usage {
+		if u == nil {
+			return nil
+		}
+		real := *u
+		if real.Cached == 0 && out.cacheHint > 0 && real.Prompt > 0 {
+			hit := out.cacheHint
+			if hit > real.Prompt {
+				hit = real.Prompt
+			}
+			real.Cached = hit
+			out.CacheSource = sessionCacheSourceEstimate
+		}
+		return &real
+	}
 	if traeConv != nil {
+		traeConv.SetEstimate(applyEstimate)
 		if toClient != nil {
 			write(toClient.Feed(traeConv.Finish()))
 		} else {
@@ -29,14 +38,31 @@ func finishStream(sw *streamWriter, toClient clientStreamConv, anthConv *Anthrop
 		if u := traeConv.Usage(); u != nil {
 			out.Usage = *u
 		}
+		if u := traeConv.DisplayUsage(); u != nil {
+			out.DisplayUsage = *u
+		}
 		out.ErrMsg = traeConv.SSEError()
 	}
 
 	if toClient != nil {
+		if anthConv != nil {
+			anthConv.SetEstimate(applyEstimate)
+		}
+		if respConv != nil {
+			respConv.SetEstimate(applyEstimate)
+		}
 		write(toClient.Finish())
+		if respConv != nil {
+			if u := respConv.Usage(); u != nil {
+				out.DisplayUsage = *applyEstimate(u)
+			}
+		}
 		if anthConv != nil {
 			if u := anthConv.Usage(); u != nil {
 				out.Usage = *u
+			}
+			if u := anthConv.DisplayUsage(); u != nil {
+				out.DisplayUsage = *u
 			}
 			// 透支掐断时 FinishRsn 已经是 overdraft，不让转换器的正常结束原因
 			// 覆盖它——日志要能区分「正常 end_turn」与「被余额掐断」。
@@ -48,6 +74,9 @@ func finishStream(sw *streamWriter, toClient clientStreamConv, anthConv *Anthrop
 	}
 	if !frSeen {
 		// 上游直接断流（没有 [DONE]）时也给 chat 客户端补末帧
-		write(ChatFinalChunk(sw.meta, &out.Usage))
+		display := applyEstimate(&out.Usage)
+		if display != nil {
+			write(ChatFinalChunk(sw.meta, display))
+		}
 	}
 }

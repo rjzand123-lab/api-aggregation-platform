@@ -19,6 +19,8 @@ type responsesStreamState struct {
 	seq         int
 	fullText    string
 	fullReason  string
+	usage       *Usage
+	estimate    func(*Usage) *Usage
 	reasonAdded bool
 	msgAdded    bool
 	// 工具调用累积（见 responses_stream_part3.go）
@@ -82,6 +84,12 @@ func (c *ResponsesStreamConverter) Feed(chunk string) string {
 	return out.String()
 }
 
+// SetEstimate 设置收尾 usage 的本地缓存估算钩子（在输出 completed.usage 前调用）
+func (c *ResponsesStreamConverter) SetEstimate(fn func(*Usage) *Usage) { c.st.estimate = fn }
+
+// Usage 上游原始用量（计费/日志用）
+func (c *ResponsesStreamConverter) Usage() *Usage { return c.st.usage }
+
 // Finish 流结束时调用：冲刷残留缓冲并补收尾事件
 //
 // 上游没发 [DONE] 就断流时，必须补收尾事件，否则客户端一直挂起。
@@ -106,6 +114,11 @@ func (c *ResponsesStreamConverter) handleDelta(data string, out *strings.Builder
 	var j map[string]any
 	if json.Unmarshal([]byte(data), &j) != nil {
 		return
+	}
+	// usage 帧（choices 常为空数组）：先收集真实用量，收尾时再按展示值下发。
+	if u, ok := j["usage"].(map[string]any); ok {
+		usage := ExtractUsageTokens(u)
+		c.st.usage = &usage
 	}
 	ch := firstChoice(j)
 	if ch == nil {
@@ -175,6 +188,23 @@ func (c *ResponsesStreamConverter) finish(out *strings.Builder) {
 	finalItems = append(finalItems, c.toolItems(out)...)
 
 	completed := responsesResponseObj(c.st.responseID, "completed", finalItems)
+	if c.st.usage != nil {
+		u := c.st.usage
+		if c.st.estimate != nil {
+			if d := c.st.estimate(u); d != nil {
+				u = d
+			}
+		}
+		usage := map[string]any{
+			"input_tokens":  u.Prompt,
+			"output_tokens": u.Completion,
+			"total_tokens":  u.Total,
+		}
+		if u.Cached > 0 {
+			usage["input_tokens_details"] = map[string]any{"cached_tokens": u.Cached}
+		}
+		completed["usage"] = usage
+	}
 	responsesEmit(out, "response.completed", map[string]any{
 		"type":     "response.completed",
 		"response": completed,

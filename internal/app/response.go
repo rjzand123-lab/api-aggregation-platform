@@ -82,6 +82,39 @@ func WriteChatResponse(w http.ResponseWriter, r *AttemptResult, isResponses, isA
 	}
 }
 
+// WriteChatResponseDisplayUsage 按展示用量改写响应体后输出非流式响应。
+//
+// cachedTokens > 0 时把展示命中写入 chat 的 usage.prompt_tokens_details；
+// Responses/Anthropic 转换随之带出展示字段。计费调用方仍用真实 Usage。
+func WriteChatResponseDisplayUsage(w http.ResponseWriter, r *AttemptResult, isResponses, isAnthropic bool, display Usage, cacheSource string) {
+	if cacheSource == "" || display.Cached <= 0 {
+		WriteChatResponse(w, r, isResponses, isAnthropic)
+		return
+	}
+	body := r.Body
+	var up map[string]any
+	if json.Unmarshal(body, &up) == nil {
+		if u, ok := up["usage"].(map[string]any); ok {
+			d, _ := u["prompt_tokens_details"].(map[string]any)
+			if d == nil {
+				d = map[string]any{}
+			}
+			if _, has := d["cached_tokens"]; !has || firstInt(d, "cached_tokens") == 0 {
+				d["cached_tokens"] = display.Cached
+				u["prompt_tokens_details"] = d
+			}
+		}
+		if b, err := json.Marshal(up); err == nil {
+			orig := r.Body
+			r.Body = b
+			WriteChatResponse(w, r, isResponses, isAnthropic)
+			r.Body = orig
+			return
+		}
+	}
+	WriteChatResponse(w, r, isResponses, isAnthropic)
+}
+
 // StreamOutcome 流式转发结果
 type StreamOutcome struct {
 	// WroteAny 是否已向客户端写出过内容
@@ -100,6 +133,13 @@ type StreamOutcome struct {
 	FirstContentAt time.Time
 
 	Usage     Usage
+	// DisplayUsage 下发给客户端的展示用量：本地缓存估算只写这里。
+	// Usage 始终是上游原始用量（写日志扣费按它算），两者不得混用。
+	DisplayUsage Usage
+	// cacheHint 上一轮成功请求的 prompt 量（仅用于展示估算，不参与计费）。
+	cacheHint int
+	// CacheSource 本次 cached_tokens 来源（空=上游原始，gateway_estimate=本地估算）
+	CacheSource string
 	FinishRsn string
 	ToolCalls int
 	Err       error
@@ -147,7 +187,16 @@ type clientStreamConv interface {
 // PipeStreamRep 带复读熔断开关的流式转发
 // 详细决策记录已移入知识库与提交说明。
 func PipeStreamRep(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig, guard *StreamGuard) StreamOutcome {
-	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, repCfg, guard)
+	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, repCfg, guard, 0)
+}
+
+// PipeStreamRepWithCacheHint 带本地缓存估算基准（上一轮 prompt token 量）的流式转发。
+//
+// prevPrompt > 0 且上游未上报缓存命中时，收尾 usage 会把 cached_tokens 填为
+// min(prevPrompt, prompt)：只影响下发给客户端的 usage 展示，扣费已在上游
+// 原始 usage 上完成（见 sessioncache.go 的文件头口径）。
+func PipeStreamRepWithCacheHint(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig, guard *StreamGuard, prevPrompt int) StreamOutcome {
+	return pipeStream(w, flusher, body, isResponses, isAnthropic, proto, modelHint, repCfg, guard, prevPrompt)
 }
 
 // ---- 合并自 response_part2.go ----
@@ -158,8 +207,10 @@ func PipeStreamRep(w http.ResponseWriter, flusher http.Flusher, body io.ReadClos
 
 // pipeStream 流式转发实现
 // 详细决策记录已移入知识库与提交说明。
-func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig, guard *StreamGuard) StreamOutcome {
+func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser, isResponses, isAnthropic bool, proto, modelHint string, repCfg *RunConfig, guard *StreamGuard, cacheHint int) StreamOutcome {
 	var out StreamOutcome
+	// 本地缓存估算基准（非 0 时收尾 usage 若上游未报命中，按它填 cached_tokens）
+	out.cacheHint = cacheHint
 
 	// 这里**不再**设响应头、不再 WriteHeader(200)、不再 Flush：推迟到第一次
 	// 真正写字节时由唯一写入口发（ensureStreamHeaders，见 stream_overdraft_write.go
@@ -186,12 +237,14 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	// 出向转换器：只有非 chat 客户端才需要
 	var toClient clientStreamConv
 	var anthConv *AnthropicStreamConverter
+	var respConv *ResponsesStreamConverter
 	switch {
 	case isAnthropic:
 		anthConv = NewAnthropicStreamConverter(modelHint)
 		toClient = anthConv
 	case isResponses:
-		toClient = NewResponsesStreamConverter()
+		respConv = NewResponsesStreamConverter()
+		toClient = respConv
 	}
 
 	// chat 客户端末帧兜底用的累加器
@@ -338,7 +391,7 @@ func pipeStream(w http.ResponseWriter, flusher http.Flusher, body io.ReadCloser,
 	}
 	// 收尾补帧见 response_finish.go：顺序与「透支掐断后不能再发第二份
 	// 结束事件」的理由都写在那个文件里。
-	finishStream(sw, toClient, anthConv, traeConv, frSeen)
+	finishStream(sw, toClient, anthConv, respConv, traeConv, frSeen)
 	return out
 }
 
@@ -494,6 +547,11 @@ func ChatToResponses(chat map[string]any) map[string]any {
 			"input_tokens":  firstInt(u, "prompt_tokens"),
 			"output_tokens": firstInt(u, "completion_tokens"),
 			"total_tokens":  firstInt(u, "total_tokens"),
+		}
+		// Responses 协议用 input_tokens_details.cached_tokens 表达前缀缓存命中；
+		// 估算命中（gateway_estimate）与上游上报都通过这里下发。
+		if cached := ExtractUsageTokens(u).Cached; cached > 0 {
+			usage["input_tokens_details"] = map[string]any{"cached_tokens": cached}
 		}
 	}
 

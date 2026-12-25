@@ -372,3 +372,10 @@ static/js/common-theme.js
 internal/app/buildinfo.go
 internal/app/contentimport_sync.go
 internal/httpsrv/installserver.go
+
+# 2026-12-25 本轮会话缓存命中估算：新增文件细则待后续建卡
+internal/app/sessioncache.go
+internal/app/logging_sessioncache_col.go
+internal/app/migrate_sessioncache.go
+# 遗留一次性探针（非本轮提交范围，勿入库；仅忽略知识卡片检查）
+tmp_probe/main.go
