@@ -26,9 +26,6 @@ window.DispatchConfig = (() => {
     { k: 'cb_open_max_seconds', label: '指数退避封顶（秒）', type: 'int', min: 1, max: 86400, desc: '连续熔断时打开时长指数增长，最多不超过这个秒数' },
     { k: 'cb_half_open_probes', label: '半开放行探测数', type: 'int', min: 1, max: 100, desc: '熔断到期转半开时，允许放行几个试探请求' },
     { k: 'dispatch_lease_token', label: '密钥租约 token 校验', type: 'bool', desc: '阶段 4 强制开启，仅保留键位兼容' },
-    { k: 'dispatch_health_check_enabled', label: '主动健康检查', type: 'bool', desc: '是否定期主动探测渠道/账号可用性' },
-    { k: 'dispatch_health_interval', label: '健康检查间隔（秒）', type: 'int', min: 5, max: 86400, desc: '两次主动探测之间的秒数' },
-    { k: 'dispatch_health_fail_threshold', label: '健康检查失败阈值', type: 'int', min: 1, max: 100, desc: '连续探测失败达到该次数会触发熔断' },
   ];
   let host = null;
 
@@ -67,7 +64,6 @@ window.DispatchConfig = (() => {
       + statCard(R.txt('engine_mode', d.engine_mode), '调度引擎')
       + statCard(R.txt('circuit_enabled', d.circuit_enabled), '熔断总开关')
       + statCard(d.audit_sample === undefined || d.audit_sample === null ? '—' : d.audit_sample + '%', '审计采样百分比')
-      + statCard(R.txt('health_check_enabled', d.health_check_enabled), '主动健康检查')
       + statCard(cb.FailRate !== undefined ? Math.round(cb.FailRate * 100) + '%' : '—', '熔断失败率阈值', '当前生效值')
       + statCard(cb.OpenSeconds !== undefined ? cb.OpenSeconds + ' 秒' : '—', '熔断打开时长', '当前生效值')
       + '</div>';

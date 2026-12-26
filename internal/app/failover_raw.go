@@ -32,7 +32,7 @@ func (a *App) ProxyWithFailoverRaw(
 	// **不用 upBody 重算**：upBody 已经过上下文裁剪，裁剪后 messages
 	// 与原始请求不同 → 指纹漂移 → 读写不到同一个绑定键
 	// （详见 failover_bindctx.go 文件头）。
-	bctx := a.buildBindCtx(src, client, sess.Fingerprint, sess.MsgCount, clientModel)
+	bctx := a.buildBindCtx(src, client, sess, clientModel)
 	// 预算在 bctx 之后算：锁定时不切源，必须在本源等冷却结束（见 retryDeadlineFor）。
 	retryDeadline := a.retryDeadlineFor(src, clientModel, client, keys, bctx)
 
@@ -49,6 +49,7 @@ func (a *App) ProxyWithFailoverRaw(
 		r.RecvAt = recvAt
 		r.IPInfo = ipInfo
 		r.SessionFP, r.SessionMsgCount = sess.Fingerprint, sess.MsgCount
+		r.SessionID = sess.SessionID
 		r.PendingLogID = pendingID
 		r.RequestID = reqID
 		return r
@@ -56,6 +57,7 @@ func (a *App) ProxyWithFailoverRaw(
 	failed := buildAllFailedResult(src, lastFail, recvAt, client, clientModel)
 	failed.IPInfo = ipInfo
 	failed.SessionFP, failed.SessionMsgCount = sess.Fingerprint, sess.MsgCount
+	failed.SessionID = sess.SessionID
 	failed.PendingLogID = pendingID
 	failed.RequestID = reqID
 	if a.DispatchEnabled() {

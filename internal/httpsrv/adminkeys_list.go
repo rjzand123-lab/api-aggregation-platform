@@ -17,7 +17,7 @@ func (s *Server) adminKeysList(w http.ResponseWriter, r *http.Request) {
 	        k.rep_detect, k.daily_limit, k.quota_limit, k.quota_used,
 	        k.request_count, k.prefer, k.compat_json, k.created_at, u.username owner_name,
 	        COALESCE(u.is_contributor, 0) owner_contributor,
-	        k.rpm_limit, k.trim_accept
+	        k.rpm_limit, k.trim_accept, k.dsh_session_accept, k.auto_gen_session_id
 	 FROM client_keys k LEFT JOIN users u ON u.id = k.user_id
 	 ORDER BY k.id DESC`)
 	if err != nil {
@@ -41,20 +41,24 @@ func (s *Server) adminKeysList(w http.ResponseWriter, r *http.Request) {
 			// 计费方式与自动模式顺序：后台设置弹窗回显，与用户端口径一致
 			"billing_mode": appInt(row, "billing_mode"),
 			"auto_order":   strOf(row, "auto_order"),
-			"enabled":     appInt(row, "enabled"),
-			"ds_opt":      appInt(row, "ds_opt"),
-			"rep_detect":  appInt(row, "rep_detect"),
-			"daily_limit": appInt(row, "daily_limit"),
+			"enabled":      appInt(row, "enabled"),
+			"ds_opt":       appInt(row, "ds_opt"),
+			"rep_detect":   appInt(row, "rep_detect"),
+			"daily_limit":  appInt(row, "daily_limit"),
 			// 每分钟上限：0=按用户等级默认，-1=不限，>0=该密钥专属
 			"rpm_limit": appInt(row, "rpm_limit"),
 			// 超长处置：-1=跟随全局，0=拒绝裁剪，1=接受裁剪
-			"trim_accept":   appInt(row, "trim_accept"),
-			"quota_limit":   floatOfAny(row["quota_limit"]),
-			"quota_used":    floatOfAny(row["quota_used"]),
-			"request_count": appInt(row, "request_count"),
-			"prefer":        strOf(row, "prefer"),
-			"compat":        compatOfRow(row),
-			"created_at":    strOf(row, "created_at"),
+			"trim_accept": appInt(row, "trim_accept"),
+			// dsh 无会话头时是否接受随机分配：-1=跟随全局，0=拒绝，1=接受
+			"dsh_session_accept": appInt(row, "dsh_session_accept"),
+			// 客户端未传会话 ID 时是否由平台生成：0=否，1=是
+			"auto_gen_session_id": appInt(row, "auto_gen_session_id"),
+			"quota_limit":         floatOfAny(row["quota_limit"]),
+			"quota_used":          floatOfAny(row["quota_used"]),
+			"request_count":       appInt(row, "request_count"),
+			"prefer":              strOf(row, "prefer"),
+			"compat":              compatOfRow(row),
+			"created_at":          strOf(row, "created_at"),
 		})
 	}
 	// 2026-12-09 修复：本函数从 adminkeys.go 拆出时漏掉了这行响应。

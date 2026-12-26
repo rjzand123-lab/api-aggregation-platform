@@ -66,6 +66,10 @@ type bindCtx struct {
 	// 不传这个字段的话，贡献者贡献了账号却轮不到自己用，
 	// 「免费调用自己的账号」这个权益就形同虚设。
 	UserID int
+	// SessionID 本次请求归一化会话 ID（显式来源或平台生成；空 = 未携带/未生成）
+	SessionID string
+	// SessionIDSource 会话 ID 来源（见 SessionSource* 常量）
+	SessionIDSource string
 }
 
 // AttemptResult 一次上游尝试的结果
@@ -252,7 +256,7 @@ func (a *App) ProxyWithFailover(
 	recvAt := time.Now()
 	keys := a.SourceKeysEnabled(intOf(src, "id"))
 
-	bctx := a.buildBindCtx(src, client, sess.Fingerprint, sess.MsgCount, clientModel)
+	bctx := a.buildBindCtx(src, client, sess, clientModel)
 	// 预算必须在 bctx 之后算：它要用「会不会切源」来决定等不等，
 	// 而会不会切源取决于会话是否已锁定（见 retryDeadlineFor 注释）。
 	retryDeadline := a.retryDeadlineFor(src, clientModel, client, keys, bctx)
@@ -273,6 +277,7 @@ func (a *App) ProxyWithFailover(
 		r.RecvAt = recvAt
 		r.IPInfo = ipInfo
 		r.SessionFP, r.SessionMsgCount = sess.Fingerprint, sess.MsgCount
+		r.SessionID = sess.SessionID
 		r.PendingLogID = pendingID
 		r.RequestID = reqID
 		return r
@@ -282,6 +287,7 @@ func (a *App) ProxyWithFailover(
 	failed := buildAllFailedResult(src, lastFail, recvAt, client, clientModel)
 	failed.IPInfo = ipInfo
 	failed.SessionFP, failed.SessionMsgCount = sess.Fingerprint, sess.MsgCount
+	failed.SessionID = sess.SessionID
 	failed.PendingLogID = pendingID
 	failed.RequestID = reqID
 	if a.DispatchEnabled() {
@@ -782,6 +788,13 @@ func (a *App) attempt(ctx context.Context, src map[string]any, sk map[string]any
 	if sk != nil {
 		src = copyMap(src)
 		src["_key_id"] = intOf(sk, "id")
+	}
+	// 会话上下文（归一化会话 ID + 客户端密钥 id）注入本次尝试的源副本，
+	// 供支持旧会话接续的反代渠道（WorkBuddy 等）派生稳定会话标识。
+	if sid := SessionIDFromContext(ctx); sid != "" {
+		src = copyMap(src)
+		src["_session_id"] = sid
+		src["_client_key_id"] = ClientKeyIDFromContext(ctx)
 	}
 	reqID := observability.RequestIDFrom(ctx)
 	up, err := a.BuildRequest(src, keyPlain, body, stream)

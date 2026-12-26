@@ -67,12 +67,12 @@ func (s *Server) adminKeysCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _, err = s.App.DB.Exec(
 		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled,
-	        ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept)
-	 VALUES (?,?,?,?,?,1,?,?,?,?,?,?)`,
+	        ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept, auto_gen_session_id)
+	 VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?)`,
 		userID, name, keyHash, keyType, mask,
 		appInt(body, "ds_opt"), appInt(body, "rep_detect"),
 		dailyLimit, app.OrDefault(strOf(body, "prefer"), "chat"),
-		keyRPMLimit(body), keyTrimAccept(body))
+		keyRPMLimit(body), keyTrimAccept(body), keyAutoGenSessionID(body))
 	if err != nil {
 		apiErr(w, "创建失败", 500)
 		return

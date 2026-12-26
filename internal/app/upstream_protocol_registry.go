@@ -74,7 +74,12 @@ func buildWorkBuddy(a *App, baseURL, upstreamKey string, src, body map[string]an
 		// 凭据解析失败时按裸 token 兜底（与 PHP 行为一致）
 		cred = &WorkBuddyCred{AccessToken: upstreamKey}
 	}
-	headers := a.WorkBuddyHeaders(cred, upstreamKey)
+	// 旧会话接续：渠道开启且本次请求有归一化会话 ID 时，派生稳定的会话/根请求标识。
+	convID, rootID := "", ""
+	if a.RelaySessionContinueEnabled(src) {
+		convID, rootID = WorkBuddyContinueIDs(intOf(src, "_client_key_id"), strOf(src, "_session_id"))
+	}
+	headers := a.WorkBuddyHeadersWithSession(cred, upstreamKey, convID, rootID)
 	// 传入凭据 domain：国际版网关要求首条消息为 system
 	payload := a.WorkBuddyPrepareBody(body, cred.Domain)
 	raw, err := encodeJSON(payload)

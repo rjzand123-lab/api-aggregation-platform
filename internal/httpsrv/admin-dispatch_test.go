@@ -129,6 +129,76 @@ func TestAdminDispatchRowsSanitized(t *testing.T) {
 	}
 }
 
+func TestRandomAssignScopeValidateAndNormalize(t *testing.T) {
+	// 空对象 / 空串 / 空数组合法，归一为空数组（=不限）
+	for _, raw := range []any{
+		"",
+		map[string]any{},
+		map[string]any{"protocols": []any{}, "tiers": []any{}},
+		`{"protocols":[],"tiers":[]}`,
+	} {
+		got, msg := normalizeDispatchSetting(randomAssignScopeKey, raw)
+		if msg != "" {
+			t.Fatalf("空配置应合法: raw=%v msg=%s", raw, msg)
+		}
+		if got != `{"protocols":[],"tiers":[]}` {
+			t.Fatalf("空配置归一结果不对: raw=%v got=%s", raw, got)
+		}
+	}
+
+	// 去空白、去重、合法档位
+	got, msg := normalizeDispatchSetting(randomAssignScopeKey, map[string]any{
+		"protocols": []any{" trae ", "trae", "kiro"},
+		"tiers":     []any{"0", "3", "3", "4"},
+	})
+	if msg != "" {
+		t.Fatalf("合法配置被拒: %s", msg)
+	}
+	want := `{"protocols":["trae","kiro"],"tiers":["0","3","4"]}`
+	if got != want {
+		t.Fatalf("归一结果不对: got=%s want=%s", got, want)
+	}
+	// JSON 字符串与对象两种形态结果一致
+	gotStr, msgStr := normalizeDispatchSetting(randomAssignScopeKey, want)
+	if msgStr != "" || gotStr != want {
+		t.Fatalf("JSON 字符串形态结果不对: msg=%s got=%s", msgStr, gotStr)
+	}
+
+	// 非法值必须拒绝
+	bad := []any{
+		`not-json`,
+		123,
+		true,
+		map[string]any{"protocols": "trae"},
+		map[string]any{"protocols": []any{1}},
+		map[string]any{"protocols": []any{"bad protocol"}},
+		map[string]any{"tiers": "0"},
+		map[string]any{"tiers": []any{"5"}},
+		map[string]any{"tiers": []any{"free"}},
+		map[string]any{"tiers": []any{0}},
+	}
+	for _, raw := range bad {
+		if _, msg := normalizeDispatchSetting(randomAssignScopeKey, raw); msg == "" {
+			t.Fatalf("非法值必须拒绝: %v", raw)
+		}
+	}
+}
+
+func TestRandomAssignScopeOfEmptyAndParsed(t *testing.T) {
+	for _, raw := range []string{"", "  ", "not-json", "{}"} {
+		obj := randomAssignScopeOf(raw)
+		b, _ := json.Marshal(obj)
+		if string(b) != `{"protocols":[],"tiers":[]}` {
+			t.Fatalf("空/非法配置应返回空数组: raw=%q got=%s", raw, b)
+		}
+	}
+	obj := randomAssignScopeOf(`{"protocols":["trae"],"tiers":["1"]}`)
+	b, _ := json.Marshal(obj)
+	if string(b) != `{"protocols":["trae"],"tiers":["1"]}` {
+		t.Fatalf("解析结果不对: %s", b)
+	}
+}
+
 func TestAdminDispatchDBUnavailableReturnsEmpty(t *testing.T) {
 	if got := (&app.App{}).ListDispatchDecisions(map[string]any{}); len(got) != 0 {
 		t.Fatalf("DB 不可用时调度决策应返回空: %v", got)

@@ -3,10 +3,18 @@
 // 绑定来源统一读 bctx.BoundRoute（全局键 session_route，兼容旧键）。
 package app
 
+import (
+	"context"
+	"strings"
+	"time"
+)
+
 // buildBindCtx 构建绑定上下文；fingerprint/msgCount 由调用方用客户端原始请求算出传入。
 // 空指纹 → 不绑定（随机轮换）。
 func (a *App) buildBindCtx(src map[string]any, client *Client,
-	fingerprint string, msgCount int, clientModel string) bindCtx {
+	sess sessionIdentity, clientModel string) bindCtx {
+
+	fingerprint, msgCount := sess.Fingerprint, sess.MsgCount
 
 	affinity := a.SessionAffinityEnabled(src)
 	exclusive := a.KeyExclusiveEnabled(src)
@@ -22,7 +30,7 @@ func (a *App) buildBindCtx(src map[string]any, client *Client,
 	}
 
 	if !affinity && !exclusive {
-		return bindCtx{UserID: uid}
+		return bindCtx{UserID: uid, SessionID: sess.SessionID, SessionIDSource: sess.SessionIDSource}
 	}
 
 	// 读取全局会话绑定：账号层锁定与成功后提交（generation/迁移原因）共用。
@@ -35,15 +43,17 @@ func (a *App) buildBindCtx(src map[string]any, client *Client,
 	}
 
 	return bindCtx{
-		ClientKeyID: client.KeyID,
-		SourceID:    intOf(src, "id"),
-		Fingerprint: fingerprint,
-		MsgCount:    msgCount,
-		Affinity:    affinity,
-		Exclusive:   exclusive,
-		UserID:      uid,
-		BoundRoute:  bound,
-		ClientModel: clientModel,
+		ClientKeyID:     client.KeyID,
+		SourceID:        intOf(src, "id"),
+		Fingerprint:     fingerprint,
+		MsgCount:        msgCount,
+		SessionID:       sess.SessionID,
+		SessionIDSource: sess.SessionIDSource,
+		Affinity:        affinity,
+		Exclusive:       exclusive,
+		UserID:          uid,
+		BoundRoute:      bound,
+		ClientModel:     clientModel,
 	}
 }
 
@@ -72,15 +82,80 @@ type SessionIdentity = sessionIdentity
 // 这是**唯一**应该被 httpsrv 层调用的入口：选源与转发共用它的结果，
 // 保证两阶段看到同一个指纹（2026-12-01 修复「切源再切回来绑定分裂」）。
 func SessionIdentityOf(headers map[string]string, body map[string]any) SessionIdentity {
-	fp := SessionFingerprint(headers, body)
+	return SessionIdentityFor(headers, body, nil, time.Now())
+}
+
+// SessionIdentityFor 从请求头与原始 body 推导会话身份，并按密钥开关决定是否平台生成。
+//
+// 顺序：显式客户端会话 ID（头/体/metadata/previous_response_id）优先，不触发生成；
+// 无显式且 key.auto_gen_session_id==1 → 用首条消息+当前毫秒时间戳生成（来源 gateway_generated）；
+// 否则沿用既有逻辑（SessionID 为空）。
+func SessionIdentityFor(headers map[string]string, body map[string]any, key map[string]any, now time.Time) SessionIdentity {
+	return SessionIdentityForRaw(headers, body, body, key, now)
+}
+
+// SessionIdentityForRaw 显式会话 ID 从 rawBody 提取（保留 Anthropic metadata / previous_response_id 等原始字段），
+// 指纹与消息数从 chatBody 计算（与既有绑定键口径一致，禁止用裁剪后的 upBody 重算）。
+func SessionIdentityForRaw(headers map[string]string, rawBody, chatBody map[string]any, key map[string]any, now time.Time) SessionIdentity {
+	if rawBody == nil {
+		rawBody = chatBody
+	}
+	fp := SessionFingerprint(headers, chatBody)
 	// clientKeyID 传 0：这里只取显式标识，降级绑定由绑定提交侧按 (clientKeyID, fingerprint) 生成。
-	id, src := NormalizeSessionID("", headers, body, 0, fp)
+	id, src := NormalizeSessionID("", headers, rawBody, 0, fp)
+	if src == "" && AutoGenSessionIDEnabled(key) {
+		firstText := firstMessageText(rawBody)
+		if firstText == "" {
+			firstText = firstMessageText(chatBody)
+		}
+		id = GenerateSessionID(firstText, now)
+		src = SessionSourceGatewayGenerated
+	}
 	return SessionIdentity{
 		Fingerprint:     fp,
-		MsgCount:        MessageCountOf(body),
+		MsgCount:        MessageCountOf(chatBody),
 		SessionID:       id,
 		SessionIDSource: src,
 	}
+}
+
+// sessionCtxKey 会话上下文在 ctx 里的键（转发层把 SessionID/clientKeyID 传给上游构建，不改深层签名）
+type sessionCtxKey struct{}
+
+// sessionCtx 转发层传给上游构建的会话上下文
+type sessionCtx struct {
+	SessionID   string
+	ClientKeyID int
+}
+
+// WithSessionContext 把归一化会话 ID 与客户端密钥 id 放进 ctx（仅本请求内使用）
+func WithSessionContext(ctx context.Context, sessionID string, clientKeyID int) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, sessionCtxKey{}, sessionCtx{SessionID: strings.TrimSpace(sessionID), ClientKeyID: clientKeyID})
+}
+
+// SessionIDFromContext 取本次请求的归一化会话 ID（未注入返回空）
+func SessionIDFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if v, ok := ctx.Value(sessionCtxKey{}).(sessionCtx); ok {
+		return v.SessionID
+	}
+	return ""
+}
+
+// ClientKeyIDFromContext 取本次请求的客户端密钥 id（未注入返回 0）
+func ClientKeyIDFromContext(ctx context.Context) int {
+	if ctx == nil {
+		return 0
+	}
+	if v, ok := ctx.Value(sessionCtxKey{}).(sessionCtx); ok {
+		return v.ClientKeyID
+	}
+	return 0
 }
 
 // sessionLockedState 该会话是否锁定在某个账号（严格粘性）。

@@ -21,6 +21,8 @@ func (s *Server) chatPreflight(w http.ResponseWriter, r *http.Request, c *app.Cl
 		apiErr(w, bodyDecodeMsg(err), bodyDecodeCode(err))
 		return nil, false
 	}
+	// 原始入站 body 留给 selectSource 提取会话字段（Responses 转换会丢 conversation_id 等）。
+	setRawInboundBody(r, body)
 
 	// 日限额、每分钟限速、余额/额度包门：与 /v1/messages 共用同一套实现。
 	if rej := s.v1QuotaGate(r, c); rej != nil {

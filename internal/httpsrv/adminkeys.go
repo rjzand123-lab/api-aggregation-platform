@@ -46,7 +46,7 @@ func (s *Server) adminKeyLimitUpdate(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "参数错误", 400)
 		return
 	}
-	row, err := s.App.DB.QueryRow("SELECT rpm_limit, trim_accept FROM client_keys WHERE id = ?", keyID)
+	row, err := s.App.DB.QueryRow("SELECT rpm_limit, trim_accept, auto_gen_session_id FROM client_keys WHERE id = ?", keyID)
 	if err != nil || row == nil {
 		apiErr(w, "密钥不存在", 400)
 		return
@@ -60,9 +60,14 @@ func (s *Server) adminKeyLimitUpdate(w http.ResponseWriter, r *http.Request) {
 	if _, ok := body["trim_accept"]; ok {
 		trim = keyTrimAccept(body)
 	}
-	s.App.DB.Exec("UPDATE client_keys SET rpm_limit = ?, trim_accept = ? WHERE id = ?", rpm, trim, keyID)
+	// 客户端未传会话 ID 时是否由平台生成：0 关（默认） / 1 开
+	autoGen := appInt(row, "auto_gen_session_id")
+	if _, ok := body["auto_gen_session_id"]; ok {
+		autoGen = keyAutoGenSessionID(body)
+	}
+	s.App.DB.Exec("UPDATE client_keys SET rpm_limit = ?, trim_accept = ?, auto_gen_session_id = ? WHERE id = ?", rpm, trim, autoGen, keyID)
 	s.App.CacheClear("keys")
-	apiOK(w, map[string]any{"rpm_limit": rpm, "trim_accept": trim})
+	apiOK(w, map[string]any{"rpm_limit": rpm, "trim_accept": trim, "auto_gen_session_id": autoGen})
 }
 
 // adminKeyBatch 批量删除/启用/停用密钥

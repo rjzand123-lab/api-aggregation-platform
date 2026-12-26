@@ -13,6 +13,12 @@ import "log"
 // sourceID/keyID 是**本次实际成功**的渠道与账号。
 func (a *App) CommitSessionRoute(clientKeyID int, fingerprint string, prev *SessionRoute,
 	sourceID, keyID, msgCount int, model string) bool {
+	return a.CommitSessionRouteWithSession(clientKeyID, fingerprint, prev, sourceID, keyID, msgCount, model, "", "")
+}
+
+// CommitSessionRouteWithSession 请求成功后提交绑定，并把本次归一化会话 ID（显式或平台生成）写入绑定与审计。
+func (a *App) CommitSessionRouteWithSession(clientKeyID int, fingerprint string, prev *SessionRoute,
+	sourceID, keyID, msgCount int, model, sessionID, sessionSource string) bool {
 
 	if a.Redis == nil || clientKeyID <= 0 || fingerprint == "" || sourceID <= 0 || keyID <= 0 {
 		return false
@@ -22,7 +28,7 @@ func (a *App) CommitSessionRoute(clientKeyID int, fingerprint string, prev *Sess
 	if prev.Valid() {
 		reason = a.inferMigrateReason(prev, sourceID, keyID)
 	}
-	meta := a.sessionRouteMetaOf(clientKeyID, fingerprint, prev, sourceID, keyID, model, sessionBindTTL)
+	meta := a.sessionRouteMetaOf(clientKeyID, fingerprint, prev, sourceID, keyID, model, sessionBindTTL, sessionID, sessionSource)
 	applySessionRouteMeta(cur, meta)
 	ok := a.SessionRouteTouch(clientKeyID, fingerprint, prev, cur, msgCount, model, reason, sessionBindTTL)
 	if !ok && prev.Valid() {

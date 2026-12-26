@@ -98,6 +98,7 @@ type createKeyPrefs struct {
 	compatJSON string
 	trim       int
 	dsh        int
+	autoGen    int
 }
 
 // parseCreateKeyPrefs 从创建请求里提取并校验常用偏好。
@@ -105,7 +106,7 @@ type createKeyPrefs struct {
 // 缺省值与老行为一致：封顶 0、字段兼容 convert_only、
 // 超长处置未表态（-1，判定层按不允许裁剪）、dsh 跟随全局（-1）。
 func parseCreateKeyPrefs(body map[string]any) (createKeyPrefs, string) {
-	p := createKeyPrefs{trim: -1, dsh: -1}
+	p := createKeyPrefs{trim: -1, dsh: -1, autoGen: 0}
 	if v, ok := body["quota_limit"]; ok {
 		limit, valid := parseQuotaLimit(v)
 		if !valid {
@@ -120,5 +121,6 @@ func parseCreateKeyPrefs(body map[string]any) (createKeyPrefs, string) {
 	p.compatJSON = compatPrefsJSON(compat)
 	p.trim = keyTrimAccept(body)
 	p.dsh = keyDSHSessionAccept(body)
+	p.autoGen = keyAutoGenSessionID(body)
 	return p, ""
 }

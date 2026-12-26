@@ -48,6 +48,17 @@ func keyDSHSessionAccept(body map[string]any) int {
 	return -1
 }
 
+// keyAutoGenSessionID 解析「客户端未传会话 ID 时是否由平台生成」开关。
+//
+// 二态（与 client_keys.auto_gen_session_id 一致）：0=否（默认） 1=是。
+// 只接受 0/1，其他值一律归 0，避免脏入参意外打开平台生成。
+func keyAutoGenSessionID(body map[string]any) int {
+	if appInt(body, "auto_gen_session_id") == 1 {
+		return 1
+	}
+	return 0
+}
+
 func keyTrimAccept(body map[string]any) int {
 	// 2026-11-30：超长处置回到**密钥级**（用户自选），取值收敛为两态：
 	//   1  = 接受降智（超长时允许网关裁掉最早的历史后放行）

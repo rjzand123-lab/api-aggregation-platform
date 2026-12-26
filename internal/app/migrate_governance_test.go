@@ -41,6 +41,26 @@ func TestGovernanceRequestIDColumnRegistered(t *testing.T) {
 	}
 }
 
+// TestSessionConfigColumnsRegistered 本次新增的密钥/渠道会话配置列已登记到迁移清单。
+func TestSessionConfigColumnsRegistered(t *testing.T) {
+	want := map[string]string{
+		"client_keys.auto_gen_session_id":    "tinyint(4) NOT NULL DEFAULT '0'",
+		"api_sources.relay_session_continue": "tinyint(4) NOT NULL DEFAULT '-1'",
+	}
+	for _, c := range schemaMigrationsCore {
+		key := c.Table + "." + c.Column
+		if ddl, ok := want[key]; ok {
+			if !strings.Contains(c.DDL, ddl) {
+				t.Fatalf("%s 的 DDL 不符合约定: %s", key, c.DDL)
+			}
+			delete(want, key)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("schemaMigrationsCore 缺少列: %v", want)
+	}
+}
+
 // TestGovernanceChecksumStableAndDistinct 指纹稳定、不同签名不同值、含版本号
 func TestGovernanceChecksumStableAndDistinct(t *testing.T) {
 	a := migrationMark(schemaMigrationsCore, schemaMigrationIndexes, schemaMigrationTables)

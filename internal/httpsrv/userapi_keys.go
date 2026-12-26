@@ -48,7 +48,8 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 	rows, err := s.App.DB.Query(
 		`SELECT id, name, LEFT(key_value, 12) prefix, key_type, key_tiers, tier_locked, enabled, ds_opt, rep_detect,
 		        daily_limit, quota_limit, quota_used, request_count, prefer, compat_json, created_at,
-		        rpm_limit, trim_accept, grant_exhaust_action, billing_mode, auto_order, dsh_session_accept
+		        rpm_limit, trim_accept, grant_exhaust_action, billing_mode, auto_order, dsh_session_accept,
+		        auto_gen_session_id
 		 FROM client_keys WHERE user_id = ? ORDER BY id DESC`, uid)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
@@ -81,10 +82,12 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 			"trim_accept": appInt(row, "trim_accept"),
 			// dsh 无会话头时是否接受随机分配：-1=跟随全局，0=拒绝，1=接受
 			"dsh_session_accept": appInt(row, "dsh_session_accept"),
-			"quota_limit":        floatOfAny(row["quota_limit"]),
-			"quota_used":         floatOfAny(row["quota_used"]),
-			"request_count":      appInt(row, "request_count"),
-			"prefer":             strOf(row, "prefer"),
+			// 客户端未传会话 ID 时是否由平台生成：0=否（默认），1=是
+			"auto_gen_session_id": appInt(row, "auto_gen_session_id"),
+			"quota_limit":         floatOfAny(row["quota_limit"]),
+			"quota_used":          floatOfAny(row["quota_used"]),
+			"request_count":       appInt(row, "request_count"),
+			"prefer":              strOf(row, "prefer"),
 			// 字段兼容策略：前端据此显示「仅转换 / 转换+保底 / 原样透传」，
 			// 未配置时回落到 convert_only（= 仅转换，转不了原样发送）
 			"compat":     compatOfRow(row),
@@ -151,12 +154,12 @@ func (s *Server) userKeysKeyCreate(w http.ResponseWriter, r *http.Request, sess 
 		return
 	}
 	_, _, err = s.App.DB.Exec(
-		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled, ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept, quota_limit, compat_json, dsh_session_accept)
-		 VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled, ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept, quota_limit, compat_json, dsh_session_accept, auto_gen_session_id)
+		 VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?)`,
 		uid, name, keyHash, keyType, mask,
 		appInt(body, "ds_opt"), appInt(body, "rep_detect"), clampKeyDailyLimit(appInt(body, "daily_limit")),
 		app.OrDefault(strOf(body, "prefer"), "chat"),
-		keyRPMLimit(body), prefs.trim, prefs.quota, prefs.compatJSON, prefs.dsh)
+		keyRPMLimit(body), prefs.trim, prefs.quota, prefs.compatJSON, prefs.dsh, prefs.autoGen)
 	if err != nil {
 		apiErr(w, "创建失败", 500)
 		return

@@ -48,6 +48,7 @@ const UserKeysDialogSettings = (() => {
           <button class="btn ghost" data-set="compat" title="上游不支持某参数时怎么办：仅转换 / 转换+保底 / 原样透传">字段兼容</button>
           <button class="btn ghost" data-set="trim" title="请求超过上游真实窗口时：关闭=直接报错并告知超了多少；开启=自动裁掉最早的历史后放行（回答会变浅）">${+key.trim_accept === 1 ? '关闭' : '开启'}接受降智（超长裁剪）</button>
           ${supportsNewPrefs ? `<button class="btn ghost" data-set="dshsession" title="用 dsh 客户端时不带会话标识会怎样：关闭=直接报错并教你怎么配；开启=接受随机分配账号（同一对话可能在多账号间切换）">${+key.dsh_session_accept === 1 ? '关闭' : '开启'}接受随机分配账号</button>` : ''}
+          ${supportsNewPrefs ? `<button class="btn ghost" data-set="autogen" title="客户端未发送会话 ID 时，由平台按首条消息+时间戳生成会话 ID（上游接续依赖会话 ID）。风险提示：该功能存在缺陷，可能导致会话串/绘画串；客户端已发送会话 ID 时不会生成，仅在未发送且开启时生成">${+key.auto_gen_session_id === 1 ? '关闭' : '开启'}平台生成会话 ID</button>` : ''}
           <button class="btn ghost" data-set="toggle">${key.enabled ? '停用' : '启用'}密钥</button>
         </div>
         <div class="modal-actions">
@@ -73,6 +74,21 @@ const UserKeysDialogSettings = (() => {
           App.flash(next === 1
             ? '已开启：同一对话可能在多个账号间切换（接受随机分配）'
             : '已关闭：dsh 不带会话标识时会直接报错，并提示如何配置');
+          loadKeys();
+        } catch (e) { App.flash(e.message || '保存失败', true); }
+        return;
+      }
+      if (what === 'autogen') {
+        // 平台生成会话 ID（2026-12-25）。仅在客户端未发送会话 ID 时生效；
+        // 该功能存在缺陷，可能导致会话串/绘画串。
+        const next = +key.auto_gen_session_id === 1 ? 0 : 1;
+        try {
+          await Api.call('/api/user?route=key_limit_update', {
+            method: 'POST', csrf: true, body: { id: key.id, auto_gen_session_id: next },
+          });
+          App.flash(next === 1
+            ? '已开启：客户端未发送会话 ID 时由平台生成（可能导致会话串/绘画串，优先配置 X-Session-Id）'
+            : '已关闭：客户端未发送会话 ID 时不再由平台生成');
           loadKeys();
         } catch (e) { App.flash(e.message || '保存失败', true); }
         return;

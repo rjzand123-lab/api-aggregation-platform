@@ -203,11 +203,13 @@ func (a *App) HealthCheckStatus(scope string, targetID int) map[string]any {
 		"circuit":   a.CircuitStateOf(s, targetID),
 		"health":    "unknown",
 	}
-	if a == nil || a.Redis == nil {
+	if a == nil {
 		return out
 	}
-	if v, err := a.Redis.Get("health:fail:" + s + ":" + Itoa(targetID)); err == nil && v != "" {
-		out["consecutive_fail"] = atoiSafe(v)
+	if a.Redis != nil {
+		if v, err := a.Redis.Get("health:fail:" + s + ":" + Itoa(targetID)); err == nil && v != "" {
+			out["consecutive_fail"] = atoiSafe(v)
+		}
 	}
 	if a.DB == nil {
 		return out

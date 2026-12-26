@@ -52,15 +52,18 @@ func applySessionRouteMeta(r *SessionRoute, meta sessionRouteMeta) {
 
 // sessionRouteMetaOf 采集提交时的审计元数据；最小 App（无 L1/DB）或查库失败只返回降级会话 ID。
 func (a *App) sessionRouteMetaOf(clientKeyID int, fingerprint string, prev *SessionRoute,
-	sourceID, keyID int, model string, ttl int) sessionRouteMeta {
+	sourceID, keyID int, model string, ttl int, sessionID, sessionSource string) sessionRouteMeta {
 
 	now := a.Now()
 	meta := sessionRouteMeta{PublicModel: strings.TrimSpace(model)}
 	if ttl > 0 {
 		meta.ExpiresAt = now.Unix() + int64(ttl)
 	}
-	// 会话 ID：显式来源优先沿用上一代绑定；否则按降级规则标记（不读 messages）。
-	if prev != nil && strings.TrimSpace(prev.SessionID) != "" {
+	// 会话 ID：本次显式/平台生成的优先；否则沿用上一代绑定；否则按降级规则标记（不读 messages）。
+	if sid := strings.TrimSpace(sessionID); sid != "" {
+		meta.SessionID, meta.Source = sid, sessionSource
+	}
+	if meta.SessionID == "" && prev != nil && strings.TrimSpace(prev.SessionID) != "" {
 		meta.SessionID, meta.Source = prev.SessionID, prev.Source
 	}
 	if meta.SessionID == "" && clientKeyID > 0 && fingerprint != "" {

@@ -37,10 +37,17 @@ var errCodeTable = []errCodeDoc{
 		"请求上下文超过模型可用输入上限。错误信息里会给出估算 token 数、上限与窗口大小；" +
 			"请缩短对话历史或减少粘贴内容，或改用上下文窗口更大的模型"},
 	{400, app.CodeDSHSessionRequired,
-		"本次请求来自 dsh 客户端，但没有携带会话标识，无法把「同一段对话」固定在同一把上游密钥上。" +
-			"请任选其一：① 在客户端请求头里加 X-Session-Id（值自选，同一段对话保持不变）；" +
+		"本次请求来自 dsh 客户端，但平台未接收到会话 ID：可能是客户端未发送，或发送的会话 ID 不在平台支持的字段里。" +
+			"支持的会话头：X-Session-Id、X-Conversation-Id、X-Chat-Id、X-Claude-Code-Session-Id、X-Session-Affinity、" +
+			"Session-Id、X-Aiapigo-Session-Id、X-Gateway-Session-Id、X-Thread-Id；" +
+			"支持的请求体字段：session_id、session-id、conversation_id、thread_id、chat_id、conversation.id、" +
+			"Anthropic metadata.session_id / metadata.user_id 会话段、previous_response_id。" +
+			"无法把「同一段对话」固定在同一把上游密钥上，请任选其一：" +
+			"① 在客户端请求头里加 X-Session-Id（值自选，同一段对话保持不变）；" +
 			"② 按「接入指南 → 会话粘性」安装一行命令的小插件；" +
-			"③ 到「密钥」页把该密钥的「接受随机分配账号」打开，接受同对话可能在多账号间切换"},
+			"③ 到「密钥」页把该密钥的「接受随机分配账号」打开，接受同对话可能在多账号间切换；" +
+			"④ 在密钥设置开启「平台生成会话 ID」（客户端未传时由平台按首条消息+时间生成；" +
+			"风险提示：每轮生成新会话 ID 可能导致会话串/绘画串，因为上游接续依赖会话 ID）"},
 	{400, "context_budget_exceeded",
 		"请求上下文超过该模型可用输入预算。请缩短对话历史，或请管理员在后台「系统设置 → 质量保障」开启「接受降智（超限自动裁剪）」"},
 	{401, "invalid_api_key",

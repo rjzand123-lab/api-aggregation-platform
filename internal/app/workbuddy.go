@@ -311,8 +311,17 @@ func workbuddyAttributionHeaders(ideVersion string) []HeaderKV {
 
 // 本文件由 workbuddy.go 按职责拆分而来（原文件超 200 行硬上限）。
 
-// WorkBuddyHeaders 构造 WorkBuddy 上游请求头
+// WorkBuddyHeaders 构造 WorkBuddy 上游请求头（探测等无会话上下文场景，不启用旧会话接续）
 func (a *App) WorkBuddyHeaders(cred *WorkBuddyCred, upstreamKey string) []HeaderKV {
+	return a.WorkBuddyHeadersWithSession(cred, upstreamKey, "", "")
+}
+
+// WorkBuddyHeadersWithSession 构造 WorkBuddy 上游请求头。
+//
+// convID/rootID 非空表示旧会话接续：X-Conversation-ID 与 X-Root-Request-ID 用稳定派生值，
+// 让上游按旧会话继续；X-Conversation-Request-ID / X-Conversation-Message-ID 仍每请求新生成。
+// 为空时保持原行为（每请求 uuidv7）。
+func (a *App) WorkBuddyHeadersWithSession(cred *WorkBuddyCred, upstreamKey, convID, rootID string) []HeaderKV {
 	token := ""
 	uid := ""
 	domain := ""
@@ -375,18 +384,60 @@ func (a *App) WorkBuddyHeaders(cred *WorkBuddyCred, upstreamKey string) []Header
 
 	// 会话头：国区与国际版都发（插件实测：官方向两侧都发，只在国际版是硬门槛）。
 	// 详细决策记录已移入知识库与提交说明。
-	rootID := uuidv7()
-	for _, hk := range []string{
-		"X-Conversation-ID", "X-Conversation-Request-ID",
-		"X-Conversation-Message-ID", "X-Root-Request-ID",
-	} {
-		if hk == "X-Root-Request-ID" {
-			headers = append(headers, HeaderKV{hk, rootID})
-			continue
+	if convID != "" && rootID != "" {
+		headers = append(headers,
+			HeaderKV{"X-Conversation-ID", convID},
+			HeaderKV{"X-Conversation-Request-ID", uuidv7()},
+			HeaderKV{"X-Conversation-Message-ID", uuidv7()},
+			HeaderKV{"X-Root-Request-ID", rootID},
+		)
+	} else {
+		rootID := uuidv7()
+		for _, hk := range []string{
+			"X-Conversation-ID", "X-Conversation-Request-ID",
+			"X-Conversation-Message-ID", "X-Root-Request-ID",
+		} {
+			if hk == "X-Root-Request-ID" {
+				headers = append(headers, HeaderKV{hk, rootID})
+				continue
+			}
+			headers = append(headers, HeaderKV{hk, uuidv7()})
 		}
-		headers = append(headers, HeaderKV{hk, uuidv7()})
 	}
 	return headers
+}
+
+// RelaySessionContinueEnabled 该渠道是否启用反代旧会话接续。
+//
+// 协议默认：WorkBuddy 支持旧会话接续（默认开），其余反代渠道默认关闭；
+// 源级 relay_session_continue 三态覆盖优先（-1 跟随协议默认 / 0 关 / 1 开）。
+func (a *App) RelaySessionContinueEnabled(src map[string]any) bool {
+	if src != nil {
+		if v, ok := src["relay_session_continue"]; ok && v != nil {
+			switch intOf(src, "relay_session_continue") {
+			case FeatureOn:
+				return true
+			case FeatureOff:
+				return false
+			}
+		}
+	}
+	protocol := strings.ToLower(strings.TrimSpace(strOf(src, "protocol")))
+	return protocol == "workbuddy"
+}
+
+// WorkBuddyContinueIDs 由客户端密钥与归一化会话 ID 派生稳定的会话/根请求 ID。
+//
+// 按 clientKeyID 域分离，避免不同密钥使用同一会话 ID 时互相串会话；
+// 派生结果固定 32 位小写十六进制，与上游 uuid 形状一致。
+func WorkBuddyContinueIDs(clientKeyID int, sessionID string) (convID, rootID string) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" || clientKeyID <= 0 {
+		return "", ""
+	}
+	conv := sha256Hex("aiapigo:wb-conv:" + Itoa(clientKeyID) + "|" + sessionID)[:32]
+	root := sha256Hex("aiapigo:wb-root:" + Itoa(clientKeyID) + "|" + sessionID)[:32]
+	return conv, root
 }
 
 // WorkBuddyDropThinkingKey 历史思考剥离开关（1=剥离，默认；0=保留回放）。

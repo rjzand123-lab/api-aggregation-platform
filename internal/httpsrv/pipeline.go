@@ -63,7 +63,7 @@ func (s *Server) messagesInbound() v1Inbound {
 		},
 		selectSource: func(w http.ResponseWriter, r *http.Request, body map[string]any, c *app.Client) (map[string]any, string, app.SessionIdentity, bool) {
 			// 会话身份用原始 Anthropic body 算（转换器是白名单重建，会话字段会丢）。
-			sess := app.SessionIdentityOf(sessionHeaders(r), body)
+			sess := app.SessionIdentityForRaw(sessionHeaders(r), rawInboundBodyFrom(r.Context()), body, c.Key, time.Now())
 			rawModel, _ := body["model"].(string)
 			bare, tier := s.App.SplitModelPrefix(rawModel)
 			src, model, ok := s.anthropicSelectSourceWithBound(w, r, body, bare, tier, c, sess)
@@ -86,6 +86,8 @@ func (s *Server) messagesPreflight(w http.ResponseWriter, r *http.Request, c *ap
 		anthropicAPIError(w, bodyDecodeCode(err), bodyDecodeMsg(err), "")
 		return nil, false
 	}
+	// 原始 Anthropic body 留给 selectSource 提取会话字段（metadata / 会话别名等转换后会丢）。
+	setRawInboundBody(r, body)
 	chatBody := AnthropicToChat(body)
 	if rej := s.v1QuotaGate(r, c); rej != nil {
 		anthropicAPIError(w, rej.Code, rej.Message, rej.Type)
@@ -101,6 +103,8 @@ func (s *Server) messagesPreflight(w http.ResponseWriter, r *http.Request, c *ap
 // handleV1Pipeline 统一流水线入口：前置准入 → 原始快照 → 占位日志 → 选源 → 内容安全 →
 // dsh 闸门 → 预处理 → 尝试计数 → 等待期保活 → 故障切换转发 → 输出 → 日志/计费。
 func (s *Server) handleV1Pipeline(w http.ResponseWriter, r *http.Request, c *app.Client, in v1Inbound) {
+	// 原始入站 body 承载器：messagesPreflight 写入原始 Anthropic body，selectSource 读取。
+	r = r.WithContext(context.WithValue(r.Context(), rawInboundBodyKey{}, &rawInboundBody{}))
 	// 1) 入站协议前置校验（读体、限额、协议转换、消息校验）；失败已写错误响应
 	chatBody, ok := in.preflight(w, r, c)
 	if !ok {
@@ -157,8 +161,8 @@ func (s *Server) handleV1Pipeline(w http.ResponseWriter, r *http.Request, c *app
 		return
 	}
 
-	// 7) dsh 会话头强制：选源后、预处理前，只看原始请求 UA 与会话头
-	if s.dshSessionRequired(w, r, src, c, !in.anthropic) {
+	// 7) dsh 会话头强制：选源后、预处理前，按已解析的会话身份判定（显式来源或平台生成）
+	if s.dshSessionRequired(w, r, src, c, sess, !in.anthropic) {
 		pending.finish("缺少会话标识，按规则拒绝（未发送上游）")
 		return
 	}
@@ -238,6 +242,12 @@ func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, raw *app.Ra
 	if c != nil {
 		fwdCtx = app.WithCtxTrimKey(fwdCtx, c.Key)
 	}
+	// 本次请求归一化会话 ID（显式或平台生成）注入 ctx，供上游构建（WorkBuddy 旧会话接续）使用
+	clientKeyID := 0
+	if c != nil {
+		clientKeyID = c.KeyID
+	}
+	fwdCtx = app.WithSessionContext(fwdCtx, sess.SessionID, clientKeyID)
 	res := s.App.ProxyWithFailoverRaw(fwdCtx, raw, src, upBody, stream, model, c, tier, isAuto, sess)
 
 	// 模块 B/F：按**最终成功的源**解析身份并补上游真实模型名；故障切换后最终源可能已不是初始 src。
@@ -347,3 +357,32 @@ type pipelineBagKey struct{}
 
 // rawRequestKey 原始请求快照在 ctx 里的键
 type rawRequestKey struct{}
+
+// rawInboundBodyKey 原始入站 body 承载器在 ctx 里的键（messages 入口用）
+type rawInboundBodyKey struct{}
+
+// rawInboundBody 原始入站 body 的承载器
+type rawInboundBody struct {
+	body map[string]any
+}
+
+// setRawInboundBody 记录原始入站 body（仅 messagesPreflight 调用）
+func setRawInboundBody(r *http.Request, body map[string]any) {
+	if r == nil {
+		return
+	}
+	if h, ok := r.Context().Value(rawInboundBodyKey{}).(*rawInboundBody); ok && h != nil {
+		h.body = body
+	}
+}
+
+// rawInboundBodyFrom 取原始入站 body（没有则返回 nil）
+func rawInboundBodyFrom(ctx context.Context) map[string]any {
+	if ctx == nil {
+		return nil
+	}
+	if h, ok := ctx.Value(rawInboundBodyKey{}).(*rawInboundBody); ok && h != nil {
+		return h.body
+	}
+	return nil
+}

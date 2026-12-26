@@ -20,7 +20,7 @@ const UserKeysDialogCreate = (() => {
   function moreOptionsHtml() {
     return `
           <details class="key-more-opts" id="key-more-opts">
-            <summary>更多设置（消费封顶 / 字段兼容 / 超长与随机分配）</summary>
+            <summary>更多设置（消费封顶 / 字段兼容 / 超长、随机分配与平台生成会话 ID）</summary>
             <div class="key-more-body">
               <div class="row">
                 <div class="ff">
@@ -41,6 +41,7 @@ const UserKeysDialogCreate = (() => {
               </table>
               <label><input type="checkbox" name="trim_accept" value="1"> 接受降智：对话超过上游窗口时，自动裁掉最早的历史后放行（不勾=跟随站点默认，默认直接报错并告知超出多少）</label>
               <label><input type="checkbox" name="dsh_session_accept" value="1"> 接受随机分配账号：用 dsh 且没带会话编号时仍放行，但同一段对话可能在多个账号间切换（不勾=跟随站点默认，默认提示先配置会话编号）</label>
+              <label title="风险提示：该功能存在缺陷，可能导致会话串/绘画串；客户端已发送会话 ID 时不会生成，仅在未发送且开启时按首条消息+时间戳由平台生成"><input type="checkbox" name="auto_gen_session_id" value="1"> 平台生成会话 ID：客户端未发送会话 ID 时由平台按首条消息+时间戳生成（风险提示：该功能存在缺陷，可能导致会话串/绘画串；上游接续依赖会话 ID，客户端已发送时不会生成；优先配置 X-Session-Id）</label>
               <p class="modal-sub" style="margin:4px 0 0;">这些都可以创建后在密钥的「设置」里再改；字段兼容的逐字段覆盖也可建后再细调。</p>
             </div>
           </details>`;
@@ -132,6 +133,7 @@ const UserKeysDialogCreate = (() => {
       // 后台的全局紧急放开对它无效。
       if (f.trim_accept && f.trim_accept.checked) body.trim_accept = 1;
       if (f.dsh_session_accept && f.dsh_session_accept.checked) body.dsh_session_accept = 1;
+      if (f.auto_gen_session_id && f.auto_gen_session_id.checked) body.auto_gen_session_id = 1;
     }
     // 后端只认整数掩码 key_tiers，不认 tiers 数组，这里必须转换后再发
     body.key_tiers = KeyTiers.maskOf(tiers);

@@ -26,7 +26,7 @@ func (s *Server) adminSourcesList(w http.ResponseWriter, r *http.Request) {
 		        s.token_chars_ratio, s.context_mode
 		 FROM api_sources s LEFT JOIN users u ON u.id = s.user_id
 		 LEFT JOIN providers p ON p.id = s.provider_id
-		 ORDER BY s.priority ASC, s.id ASC`)
+		 ORDER BY s.status DESC, s.priority ASC, s.id ASC`)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
 		return

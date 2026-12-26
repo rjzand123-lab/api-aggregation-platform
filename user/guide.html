@@ -170,6 +170,7 @@ export function apply(ctx) {
         <p class="g-note">注意：<code>name</code> 必须写成 <b>file URL 形式的绝对路径</b>，dsh 不会展开 <code>~</code>。例如 Linux 为 <code>file:///home/你的用户名/.dsh/plugins/aiapi-session-header/index.mjs</code>，root 用户通常是 <code>file:///root/.dsh/...</code>；macOS 为 <code>file:///Users/你的用户名/.dsh/...</code>；Windows 为 <code>file:///C:/Users/你的用户名/.dsh/plugins/aiapi-session-header/index.mjs</code>（<b>正斜杠 /</b>，不要用反斜杠）。不确定就用上面的安装命令自动生成，不用手写。保存后重启 dsh 生效。</p>
         <p class="g-note">插件只给本站线路加这个头，不发正文、不改模型参数。手动方式默认按 provider 名 <code>aiapi</code> 匹配；如果你在 dsh 里给本站起了别的名字，把插件源码里的 <code>request?.provider !== 'aiapi'</code> 改成同一个名字即可（用上面的安装命令则不用改，脚本会自动识别）。想撤销就删掉对应 <code>.dsh</code> 主目录下的 <code>plugins/aiapi-session-header</code> 目录和 profile 配置里那条 <code>aiapi-session-header</code>，再重启 dsh。profile 名不是 <code>web</code> 时，路径里的 <code>web</code> 换成实际名字。</p>
         <p class="g-note"><b>用 dsh 但暂时不想配置的用户</b>：在部分对会话稳定性有要求的线路上，请求没带会话编号时可能会被直接拒绝，并提示 <code>session_id_required</code>。这不是密钥失效，也不是模型不可用；按提示装上插件，或到「密钥管理 → 设置」打开<b>「接受随机分配账号」</b>即可继续使用。后者走原有兜底调度，一般不影响正常问答，但不保证同一对话始终固定账号。</p>
+        <p class="g-note">也可以在「密钥管理 → 设置」开启<b>「平台生成会话 ID」</b>：仅在客户端未发送会话 ID 时，由平台按首条消息 + 时间戳生成，供上游接续使用。该功能存在缺陷，可能导致会话串/绘画串（上游接续依赖会话 ID）；优先配置 <code>X-Session-Id</code>。</p>
       </div>
 
       <div class="card g-sec">
@@ -209,7 +210,7 @@ curl <span class="api-base"></span>/chat/completions \
         <h2>常见错误对照</h2>
         <table class="g-tbl">
           <tr><th>HTTP / type</th><th>含义</th><th>怎么办</th></tr>
-          <tr><td><code>400 session_id_required</code></td><td>dsh 等客户端在部分线路上没带会话编号</td><td>加 <code>X-Session-Id</code>，或到密钥设置打开「接受随机分配账号」后重试</td></tr>
+          <tr><td><code>400 session_id_required</code></td><td>dsh 等客户端在部分线路上没带会话编号</td><td>加 <code>X-Session-Id</code>，或到密钥设置打开「接受随机分配账号」，也可开启「平台生成会话 ID」（存在会话串/绘画串风险，优先配置 <code>X-Session-Id</code>）</td></tr>
           <tr><td><code>400 model_prefix_required</code></td><td>模型名没带档位前缀</td><td>报错里已列出可用档位，按提示补前缀</td></tr>
           <tr><td><code>400 model_not_found</code></td><td>模型族模式下该模型匹配不到任何源</td><td>从 <code>/v1/models</code> 复制完整模型 ID</td></tr>
           <tr><td><code>400 model_tier_ambiguous</code></td><td>模型族模式下同名模型跨多档</td><td>改用带档位前缀调用，或让管理员切换命名模式</td></tr>

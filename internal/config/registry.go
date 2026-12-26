@@ -52,6 +52,7 @@ var specs = []SettingSpec{
 	{Key: "dispatch_health_interval", Kind: "int", Default: "60", Min: 5, Max: 86400, Desc: "主动健康检查间隔秒数"},
 	{Key: "dispatch_health_fail_threshold", Kind: "int", Default: "3", Min: 1, Max: 100, Desc: "主动健康检查连续失败触发熔断阈值"},
 	{Key: "session_id_fallback_enabled", Kind: "bool", Default: "1", Desc: "无显式会话标识时是否允许按 (clientKeyID, fingerprint) 降级绑定"},
+	{Key: "random_assign_scope", Kind: "string", Default: "", Desc: "上游账号随机分配适用渠道/档位范围，JSON，空=不限"},
 	// —— 阶段 5：上下文/思考与原文保留 ——
 	{Key: "raw_request_store", Kind: "bool", Default: "0", Desc: "是否保存脱敏后的请求原文（默认关闭）"},
 	{Key: "raw_request_keep_days", Kind: "int", Default: "7", Min: 1, Max: 365, Desc: "请求原文保留天数"},

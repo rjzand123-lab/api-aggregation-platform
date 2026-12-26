@@ -23,6 +23,8 @@ const (
 	SessionSourceAnthropicMeta = "anthropic_metadata"
 	SessionSourcePrevResponse  = "previous_response_id"
 	SessionSourceFallback      = "fingerprint_fallback"
+	// SessionSourceGatewayGenerated 客户端未传会话 ID、由平台按首条消息+时间戳生成
+	SessionSourceGatewayGenerated = "gateway_generated"
 )
 
 // SessionIDSourceLabel 来源标识的中文展示文案（管理端/日志用）
@@ -40,6 +42,8 @@ func SessionIDSourceLabel(source string) string {
 		return "previous_response_id 链"
 	case SessionSourceFallback:
 		return "降级指纹绑定"
+	case SessionSourceGatewayGenerated:
+		return "平台生成"
 	}
 	return "未知来源"
 }
@@ -92,6 +96,12 @@ func (a *App) NormalizeSessionIDFor(protocol string, headers map[string]string, 
 // extractExplicitSessionID 按优先级取第一个显式会话标识（未清洗）
 func extractExplicitSessionID(protocol string, headers map[string]string, body map[string]any) (string, string) {
 	for _, k := range []string{"X-Session-Id", "X-Conversation-Id", "X-Chat-Id"} {
+		if v := strings.TrimSpace(headerOf(headers, k)); v != "" {
+			return v, SessionSourceClientHeader
+		}
+	}
+	// 其它客户端会话别名头（与 sessionidentity_native.go 字段表一致）
+	for _, k := range []string{"X-Claude-Code-Session-Id", "X-Session-Affinity", "Session-Id", "Session_Id", "X-Thread-Id"} {
 		if v := strings.TrimSpace(headerOf(headers, k)); v != "" {
 			return v, SessionSourceClientHeader
 		}

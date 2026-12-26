@@ -186,8 +186,8 @@ func (a *App) onKeySuccess(keyID int, bctx bindCtx) {
 	if bctx.Affinity && bctx.Fingerprint != "" {
 		// 2026-11-30 整改：改为写**全局会话绑定**（channel+account 组合）。
 		// 详细决策记录已移入知识库与提交说明。
-		a.CommitSessionRoute(bctx.ClientKeyID, bctx.Fingerprint, bctx.BoundRoute,
-			bctx.SourceID, keyID, bctx.MsgCount, bctx.ClientModel)
+		a.CommitSessionRouteWithSession(bctx.ClientKeyID, bctx.Fingerprint, bctx.BoundRoute,
+			bctx.SourceID, keyID, bctx.MsgCount, bctx.ClientModel, bctx.SessionID, bctx.SessionIDSource)
 		a.SessionBindSet(bctx.ClientKeyID, bctx.SourceID, bctx.Fingerprint, keyID, bctx.MsgCount)
 	}
 }

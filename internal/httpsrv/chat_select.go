@@ -8,6 +8,7 @@ package httpsrv
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"aiapigo/internal/app"
 )
@@ -19,7 +20,7 @@ func (s *Server) chatSelectSource(w http.ResponseWriter, r *http.Request, body m
 	//
 	// 用 r 里的会话头 + 原始 body 计算；sessionHeaders 只取白名单头，
 	// 不会把 Authorization 之类带进缓存键（见 chat_part5.go）。
-	sess := app.SessionIdentityOf(sessionHeaders(r), body)
+	sess := app.SessionIdentityForRaw(sessionHeaders(r), rawInboundBodyFrom(r.Context()), body, c.Key, time.Now())
 
 	// auto 模式才允许同源换模型
 	rawModel, _ := body["model"].(string)

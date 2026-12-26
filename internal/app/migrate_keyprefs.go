@@ -154,6 +154,14 @@ var schemaMigrationsKeyPrefs = []schemaColumn{
 		DDL: "varchar(40) NOT NULL DEFAULT 'paid,balance,daily' COMMENT '自动模式三段顺序：paid=购买包 balance=按量付费 daily=每日免费额度'",
 		Why: "顺序直接决定先花谁的钱，必须由用户自己排；默认「购买包→按量付费→免费额度」与需求方给定口径一致",
 	},
+
+	// 2026-12-25：客户端未传会话 ID 时是否由平台生成。
+	// 开启后按「首条消息 + 时间戳」生成；存在会话串/绘画串缺陷，默认 0（关）。
+	{
+		Table: "client_keys", Column: "auto_gen_session_id",
+		DDL: "tinyint(4) NOT NULL DEFAULT '0' COMMENT '客户端未传会话ID时是否由平台生成：0=否 1=是'",
+		Why: "客户端未传会话ID时由平台生成，避免同一对话在多账号间漂移；默认关，需用户按密钥显式开启",
+	},
 }
 
 func init() {

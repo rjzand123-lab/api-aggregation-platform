@@ -63,6 +63,10 @@ window.AdminKeysSettings = (() => {
             <span>字段兼容策略<em>上游不支持某参数时如何转换或舍弃</em></span>
             <button type="button" class="btn sm ghost" data-k="compat">打开</button>
           </label>
+          <label class="kcfg-row">
+            <span>平台生成会话 ID<em>客户端未发送会话 ID 时由平台生成；存在缺陷，可能导致会话串/绘画串</em></span>
+            <button type="button" class="btn sm ghost" data-k="autogen">${+cur.auto_gen_session_id === 1 ? '关闭' : '开启'}</button>
+          </label>
           ${isSuper ? '' : `<label class="kcfg-row">
             <span>密钥类型<em>模型档位</em></span>
             <button type="button" class="btn sm ghost" data-k="type">修改</button>
@@ -82,12 +86,15 @@ window.AdminKeysSettings = (() => {
         else if (act === 'ds_toggle') req.value = +c.ds_opt ? 0 : 1;
         else if (act === 'rep_toggle') req.value = +c.rep_detect ? 0 : 1;
         else if (act === 'prefer_toggle') req.value = c.prefer === 'coding' ? 'chat' : 'coding';
+        else if (act === 'autogen') req.auto_gen_session_id = +c.auto_gen_session_id === 1 ? 0 : 1;
+        const route = act === 'autogen' ? 'key_limit_update' : ('key_' + act);
         btn.disabled = true;
-        Api.call('/api/admin?route=key_' + act, { method: 'POST', body: req, csrf: true })
+        Api.call('/api/admin?route=' + route, { method: 'POST', body: req, csrf: true })
           .then(async () => {
             App.flash(act === 'ds_toggle' ? '已切换 DS 优化'
               : act === 'rep_toggle' ? '已切换复读熔断'
-              : act === 'prefer_toggle' ? '已切换排序倾向' : '已操作');
+              : act === 'prefer_toggle' ? '已切换排序倾向'
+              : act === 'autogen' ? '已切换平台生成会话 ID' : '已操作');
             // 重新拉数据并刷新弹窗内容：不能只翻转本地状态，
             // 后端可能因校验（如超级密钥不允许某些操作）而没有真正改动。
             await reload();

@@ -23,13 +23,21 @@
 //	 1 → 接受随机分配（放行，走内容指纹兜底）
 package app
 
-import "strings"
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+)
 
 // SettingDSHSessionEnforce 全局默认：没带会话头的 dsh 请求是否拒绝（默认 1）
 //
 // 默认开启的理由：不带会话头的 dsh 请求对上游就是「同一账号池随机转发」，
 // 风控压力与账号损耗是确定的；而修复成本只是一条命令或一个开关。
 const SettingDSHSessionEnforce = "dsh_session_enforce"
+
+// SettingRandomAssignScope 全局配置：上游账号随机分配适用渠道/档位范围
+// JSON {"protocols":[...],"tiers":["0",...]}；空/缺失或数组为空 = 不限
+const SettingRandomAssignScope = "random_assign_scope"
 
 // CodeDSHSessionRequired 对外错误码：需要会话标识
 const CodeDSHSessionRequired = "session_id_required"
@@ -83,27 +91,110 @@ func DSHSessionKeyRefuses(key map[string]any) bool {
 	return intOf(key, "dsh_session_accept") == 0
 }
 
+// randomAssignScope 解析后的随机分配范围（空维度 = 不限）
+type randomAssignScope struct {
+	protocols map[string]bool
+	tiers     map[string]bool
+}
+
+// randomAssignScopeOf 读取全局 random_assign_scope；空或解析失败按「不限」处理
+func (a *App) randomAssignScopeOf() randomAssignScope {
+	raw := strings.TrimSpace(a.SettingGet(SettingRandomAssignScope, ""))
+	if raw == "" {
+		return randomAssignScope{}
+	}
+	var doc struct {
+		Protocols []string `json:"protocols"`
+		Tiers     []string `json:"tiers"`
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		return randomAssignScope{}
+	}
+	sc := randomAssignScope{protocols: map[string]bool{}, tiers: map[string]bool{}}
+	for _, p := range doc.Protocols {
+		if s := strings.ToLower(strings.TrimSpace(p)); s != "" {
+			sc.protocols[s] = true
+		}
+	}
+	for _, t := range doc.Tiers {
+		if s := strings.TrimSpace(t); s != "" {
+			sc.tiers[s] = true
+		}
+	}
+	return sc
+}
+
+// allows 所选源是否落在随机分配允许的 protocol/tier 范围内
+func (sc randomAssignScope) allows(src map[string]any) bool {
+	if len(sc.protocols) == 0 && len(sc.tiers) == 0 {
+		return true
+	}
+	protocol := strings.ToLower(strings.TrimSpace(strOf(src, "protocol")))
+	if protocol == "" {
+		protocol = "openai"
+	}
+	if len(sc.protocols) > 0 && !sc.protocols[protocol] {
+		return false
+	}
+	if len(sc.tiers) > 0 {
+		tier := intOf(src, "tier")
+		if !sc.tiers[strconv.Itoa(tier)] && !sc.tiers[strconv.Itoa(TierEffective(tier))] {
+			return false
+		}
+	}
+	return true
+}
+
 // NeedSessionIDForSource 针对某个已选渠道判断是否要求会话标识。
 //
 // 前置条件是该渠道**开了会话粘性**：粘性关闭的渠道本来就随机选号，
 // 带不带会话头都不会改变账号调度，拦用户纯属打扰。
 // 源级三态覆盖优先，其次全局 key_session_affinity。
+// 该入口只按请求头推导会话身份；数据面闸门用 NeedSessionIDForSourceSess 传入完整 SessionIdentity。
 func (a *App) NeedSessionIDForSource(src map[string]any, ua string, headers map[string]string, key map[string]any) bool {
+	return a.NeedSessionIDForSourceSess(src, ua, key, SessionIdentityOf(headers, nil))
+}
+
+// NeedSessionIDForSourceSess 按已解析的会话身份判断该源是否要求会话标识。
+//
+// 会话身份非空（客户端显式来源或平台生成）即视为已携带，直接放行。
+// 未携带时：密钥显式拒绝随机分配 → 拒绝；密钥接受随机分配 → 还必须所选源在
+// random_assign_scope 允许范围内，否则视为不可随机分配 → 拒绝。
+func (a *App) NeedSessionIDForSourceSess(src map[string]any, ua string, key map[string]any, sess SessionIdentity) bool {
 	if !a.SessionAffinityEnabled(src) {
 		return false
 	}
-	return a.NeedSessionID(ua, headers, key)
+	if !IsDSHClient(ua) {
+		return false
+	}
+	if strings.TrimSpace(sess.SessionID) != "" {
+		return false
+	}
+	if DSHSessionKeyRefuses(key) {
+		return true
+	}
+	if a.DSHSessionAccepted(key) {
+		// 随机分配范围限制：不在允许范围则不可随机分配，等价于未接受随机分配
+		return !a.randomAssignScopeOf().allows(src)
+	}
+	return true
 }
 
 // NeedSessionID 本次请求是否应因「dsh 且无会话标识」被拒绝
 //
-// 三个条件同时成立才拒绝：是 dsh、没带显式会话头、密钥未接受随机分配。
+// 三个条件同时成立才拒绝：是 dsh、没带会话标识、密钥未接受随机分配。
 // 内容指纹不参与判断——它总是能算出来，但正是它会漂移。
+// 兼容入口：只按请求头推导会话身份；数据面应使用 NeedSessionIDForSourceSess。
 func (a *App) NeedSessionID(ua string, headers map[string]string, key map[string]any) bool {
+	return a.NeedSessionIDWith(ua, key, SessionIdentityOf(headers, nil))
+}
+
+// NeedSessionIDWith 按已解析的会话身份判断是否要求会话标识（不区分渠道）
+func (a *App) NeedSessionIDWith(ua string, key map[string]any, sess SessionIdentity) bool {
 	if !IsDSHClient(ua) {
 		return false
 	}
-	if HasExplicitSessionHeader(headers) {
+	if strings.TrimSpace(sess.SessionID) != "" {
 		return false
 	}
 	if DSHSessionKeyRefuses(key) {
@@ -112,10 +203,11 @@ func (a *App) NeedSessionID(ua string, headers map[string]string, key map[string
 	return !a.DSHSessionAccepted(key)
 }
 
-// HasExplicitSessionHeader 客户端是否显式带了会话头
+// HasExplicitSessionHeader 客户端是否显式带了会话头（全部已支持别名，大小写不敏感）
 func HasExplicitSessionHeader(headers map[string]string) bool {
-	for _, k := range []string{"X-Session-Id", "X-Conversation-Id", "X-Chat-Id"} {
-		if strings.TrimSpace(headers[k]) != "" {
+	for _, k := range []string{"X-Session-Id", "X-Conversation-Id", "X-Chat-Id",
+		"X-Claude-Code-Session-Id", "X-Session-Affinity", "Session-Id", "Session_Id", "X-Thread-Id"} {
+		if strings.TrimSpace(headerOf(headers, k)) != "" {
 			return true
 		}
 	}

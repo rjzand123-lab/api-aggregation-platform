@@ -18,6 +18,7 @@ var dispatchSettingKeys = []string{
 	"cb_fail_rate", "cb_min_requests", "cb_open_seconds", "cb_open_max_seconds", "cb_half_open_probes",
 	"dispatch_circuit_enabled", "dispatch_lease_token", "dispatch_health_check_enabled",
 	"dispatch_health_interval", "dispatch_health_fail_threshold",
+	"random_assign_scope",
 }
 
 const adminDispatchMaxLimit = 200
@@ -70,6 +71,7 @@ func (s *Server) adminDispatchSettingsGet(w http.ResponseWriter, _ *http.Request
 		"health_check_enabled":  s.App.HealthCheckEnabled(),
 		"health_interval":       s.App.HealthCheckInterval(),
 		"health_fail_threshold": s.App.HealthFailThreshold(),
+		"random_assign_scope":   randomAssignScopeOf(s.App.SettingGet(randomAssignScopeKey, "")),
 	})
 }
 
@@ -117,6 +119,10 @@ func (s *Server) adminDispatchSettingsSet(w http.ResponseWriter, r *http.Request
 
 // normalizeDispatchSetting 校验并归一单个配置值；返回中文错误（空串表示通过）。
 func normalizeDispatchSetting(key string, raw any) (string, string) {
+	// random_assign_scope 允许 JSON 对象或 JSON 字符串，校验逻辑单独成文件。
+	if key == randomAssignScopeKey {
+		return normalizeRandomAssignScope(raw)
+	}
 	s, ok := dispatchRawString(raw)
 	if !ok {
 		return "", "配置 " + key + " 的值类型不支持"

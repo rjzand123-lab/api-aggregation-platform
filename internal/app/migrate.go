@@ -14,7 +14,7 @@ const migrateMarkKey = "schema_migration_version"
 // currentSchemaVersion 本代码期望的迁移版本：每新增一条迁移就 +1（单调递增）。
 // currentSchemaVersion 本代码期望的迁移版本：每新增一条迁移就 +1（单调递增）。
 // 2026-12-25 追加：阶段 5 估算器/模型能力/原文保留 3 表 + request_logs 诊断补列。
-const currentSchemaVersion = 2026122503
+const currentSchemaVersion = 2026122504
 
 // migrationMark 迁移标记值 = 版本号 + 迁移清单指纹（2026-12-05 线上事故后加）。
 // 指纹覆盖清单内容，忘记 bump 版本号也能自愈；只取表名列名不取 DDL 全文。

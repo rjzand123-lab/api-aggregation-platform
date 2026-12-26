@@ -148,6 +148,7 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		IPInfo:               ipInfoOf(res),
 		SessionFP:            res.SessionFP,
 		SessionMsgCount:      res.SessionMsgCount,
+		SessionID:            res.SessionID,
 		PendingID:            pendingLogIDOf(res),
 		RequestID:            requestIDOrNil(res, nil),
 		CapabilitySnapshotID: snapID,
@@ -232,6 +233,7 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		IPInfo:               ipInfoOf(res),
 		SessionFP:            res.SessionFP,
 		SessionMsgCount:      res.SessionMsgCount,
+		SessionID:            res.SessionID,
 		PendingID:            res.PendingLogID,
 		RequestID:            requestIDOrNil(res, at),
 		CapabilitySnapshotID: snapID,
@@ -550,9 +552,8 @@ func cooldownErrType(code int) string {
 // 二是避免把 Authorization 之类的敏感头带进下游缓存键的计算路径。
 // 详细决策记录已移入知识库与提交说明。
 func sessionHeaders(r *http.Request) map[string]string {
-	out := make(map[string]string, 5)
-	for _, k := range []string{"X-Session-Id", "X-Conversation-Id", "X-Chat-Id",
-		"X-Aiapigo-Session-Id", "X-Gateway-Session-Id"} {
+	out := make(map[string]string, len(sessionHeaderNames))
+	for _, k := range sessionHeaderNames {
 		if v := strings.TrimSpace(r.Header.Get(k)); v != "" {
 			out[k] = v
 		}

@@ -29,6 +29,8 @@
 <link rel="stylesheet" href="/static/css/source-modal-shell.css?v=_v_">
 <link rel="stylesheet" href="/static/css/admin-source-tabs.css?v=_v_">
 <link rel="stylesheet" href="/static/css/admin-sources-table.css?v=_v_">
+<link rel="stylesheet" href="/static/css/admin-tabs.css?v=_v_">
+<link rel="stylesheet" href="/static/css/admin-model-ops.css?v=_v_">
 <!-- 额度包明细样式：列表页与编辑弹窗共用（relay-credit-pkg-list.js 的输出） -->
 <link rel="stylesheet" href="/static/css/relay-credit-pkg.css?v=_v_">
 <link rel="stylesheet" href="/static/css/mobile.css?v=_v_">
@@ -120,6 +122,11 @@
 <script src="/static/js/source-modal-relayentry.js?v=_v_"></script>
 <script src="/static/js/admin-common.js?v=_v_"></script>
 <script src="/static/js/admin-source-health.js?v=_v_"></script>
+<!-- 健康与熔断区域：页内标签 + 调度状态/配置复用模块，须先于 admin-sources.js 加载 -->
+<script src="/static/js/admin-tabs.js?v=_v_"></script>
+<script src="/static/js/admin-dispatch-render.js?v=_v_"></script>
+<script src="/static/js/admin-dispatch-circuit.js?v=_v_"></script>
+<script src="/static/js/admin-sources-ops.js?v=_v_"></script>
 <!-- 反代明细块与协议自检面板：合并后由本页渲染，依赖 relay 页原有渲染模块 -->
 <script src="/static/js/admin-relay-probe-render.js?v=_v_"></script>
 <script src="/static/js/admin-relay-recover-text.js?v=_v_"></script>

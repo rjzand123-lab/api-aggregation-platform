@@ -166,4 +166,11 @@ var schemaMigrationsCore = []schemaColumn{
 		DDL: "tinyint(4) NOT NULL DEFAULT '0' COMMENT '1=贡献者（贡献了上游渠道，享自有账号免费调用等权益），与等级正交'",
 		Why: "等级压缩为四级后「特权」不再占等级位，贡献者身份需要独立承载；混入等级会让折扣与权限判定互相污染",
 	},
+
+	// 2026-12-25：反代旧会话接续开关（三态：-1 跟随协议默认 / 0 关 / 1 开）。
+	{
+		Table: "api_sources", Column: "relay_session_continue",
+		DDL: "tinyint(4) NOT NULL DEFAULT '-1' COMMENT '反代旧会话接续：-1=跟随协议默认 0=关 1=开'",
+		Why: "是否接续反代上游的旧会话由渠道自行决定，三态默认跟随协议保持存量行为不变",
+	},
 }

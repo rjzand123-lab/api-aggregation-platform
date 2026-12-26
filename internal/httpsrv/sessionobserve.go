@@ -14,6 +14,22 @@ import (
 // 而观测需要知道「哪些头**没有**」——缺失恰恰是最需要看到的信息。
 var sessionHeaderNames = []string{
 	"X-Session-Id", "X-Conversation-Id", "X-Chat-Id",
+	"X-Aiapigo-Session-Id", "X-Gateway-Session-Id",
+	"X-Claude-Code-Session-Id", "X-Session-Affinity",
+	"Session-Id", "Session_Id", "X-Thread-Id",
+}
+
+// sessionHeaderValue 大小写不敏感地取会话头值
+func sessionHeaderValue(headers map[string]string, name string) string {
+	if v, ok := headers[name]; ok {
+		return strings.TrimSpace(v)
+	}
+	for k, v := range headers {
+		if strings.EqualFold(k, name) {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 // sessionHeaderReport 汇总「客户端发了哪些会话头」
@@ -22,7 +38,7 @@ var sessionHeaderNames = []string{
 func sessionHeaderReport(headers map[string]string) string {
 	var present, missing []string
 	for _, name := range sessionHeaderNames {
-		if strings.TrimSpace(headers[name]) != "" {
+		if sessionHeaderValue(headers, name) != "" {
 			present = append(present, name)
 		} else {
 			missing = append(missing, name)
