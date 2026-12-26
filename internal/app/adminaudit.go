@@ -106,6 +106,9 @@ func (a *App) WriteAdminAudit(e AdminAuditEntry) {
 	select {
 	case auditQ.ch <- e:
 	default:
+		if a.spoolAudit([]AdminAuditEntry{e}) == nil {
+			return
+		}
 		n := auditQ.dropped.Add(1)
 		now := time.Now().Unix()
 		prev := auditQ.lastDropLog.Load()
@@ -167,7 +170,9 @@ func (q *adminAuditQueue) loop() {
 			return
 		}
 		if err := q.app.Load().insertAdminAudit(batch); err != nil {
-			log.Printf("[audit] 补偿写入失败，条数 %d", len(batch))
+			if e := q.app.Load().spoolAudit(batch); e != nil {
+				log.Printf("[audit] 补偿失败，条数 %d: %v", len(batch), e)
+			}
 		}
 		batch = batch[:0]
 	}
@@ -180,6 +185,7 @@ func (q *adminAuditQueue) loop() {
 			}
 		case <-ticker.C:
 			flush()
+			q.app.Load().replayAudit()
 		case <-q.stop:
 			for len(q.ch) > 0 {
 				batch = append(batch, <-q.ch)

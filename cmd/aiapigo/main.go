@@ -125,6 +125,7 @@ func main() {
 	}()
 
 	// 定时任务（mihomo 保活 / coding-ref 每日一次 / 反代积分与签到，全部内置）
+	a.StartAuditRecovery()
 	runner, err := a.StartWorker()
 	if err != nil {
 		log.Fatalf("Worker 初始化失败: %v", err)

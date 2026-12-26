@@ -39,7 +39,14 @@ func Register(s Spec) {
 	}
 	specs[s.Key] = s
 }
-func Get(key string) (Spec, bool) { s, ok := specs[key]; s.Enum = slices.Clone(s.Enum); return s, ok }
+func Get(key string) (Spec, bool) {
+	if strings.HasPrefix(key, "relay_probe_") {
+		return Spec{Key: key, Group: "relay", Title: "账号探测结果", Kind: "string", Restricted: true, Secret: true}, true
+	}
+	s, ok := specs[key]
+	s.Enum = slices.Clone(s.Enum)
+	return s, ok
+}
 func All() []Spec {
 	list := make([]Spec, 0, len(specs))
 	for k := range specs {

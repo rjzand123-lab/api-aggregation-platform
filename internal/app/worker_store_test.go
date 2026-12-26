@@ -161,6 +161,11 @@ func TestWorkerDB(t *testing.T) {
 	}
 	must(a.WriteAdminAuditSync(AdminAuditEntry{Route: "worker_run_retry", AdminID: 11, Detail: fmt.Sprintf(`{"id":%d,"password":"private"}`, id)}))
 	count("SELECT COUNT(*) n FROM admin_audit_logs WHERE detail NOT LIKE '%private%'", 1)
+	a.Cfg.RuntimeDir = t.TempDir()
+	must(a.spoolAudit([]AdminAuditEntry{a.cleanAdminAudit(AdminAuditEntry{Route: "spool_test", AdminID: 402})}))
+	a.replayAudit()
+	a.replayAudit()
+	count("SELECT count(*) n FROM admin_audit_logs WHERE admin_id=402", 1)
 	testWorkerRestart(t, db, peer, one, id)
 	testWorkerBoundaries(t, a, jobs)
 	must(db.SyncJobs(jobs))

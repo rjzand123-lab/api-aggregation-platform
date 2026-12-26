@@ -4,7 +4,10 @@
 // 不是猜的——上游改名时这组用例会先红，比界面上「包明细突然没了」更早暴露。
 package app
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // pack 构造一个额度包条目（字段名与上游一致）
 func pack(desc, group string, limit, used, expire float64, status float64) map[string]any {
@@ -75,7 +78,7 @@ func TestTraePackDocs(t *testing.T) {
 		t.Errorf("end_time 应为格式化字符串，得到 %T %v", partial["end_time"], partial["end_time"])
 	}
 	// 排序：最早的到期 1798732799 在前，未生效包（最晚）在后
-	if docs[0]["end_time"] != "2026-12-31 23:59:59" {
+	if docs[0]["end_time"] != time.Unix(1798732799, 0).In(time.Local).Format(time.DateTime) {
 		t.Errorf("首条应为最早到期，得到 %v", docs[0]["end_time"])
 	}
 	last := docs[len(docs)-1]

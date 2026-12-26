@@ -55,7 +55,7 @@ func TestDiagnoseTimeRoundTrip(t *testing.T) {
 	if got := tm.Format("2006-01-02 15:04:05"); got != "2026-12-26 08:30:00" {
 		t.Fatalf("往返格式不符：%s", got)
 	}
-	if !tm.Before(time.Now()) {
-		t.Fatal("测试时间应早于当前时间")
+	if !tm.Equal(time.Date(2026, 12, 26, 8, 30, 0, 0, time.Local)) {
+		t.Fatal("无时区输入应按本地时区解析")
 	}
 }
