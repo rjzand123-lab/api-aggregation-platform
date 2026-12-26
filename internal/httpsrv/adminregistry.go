@@ -25,7 +25,7 @@ func registerAdminModule(module, title string, routes map[string]adminRoute) {
 			e.audit = module + "." + route
 			perm := e.permCode(route)
 			e.critical = !e.pub && (module == "finance" || module == "orders" || module == "settings" ||
-				module == "worker" || module == "config" || perm == "admin:manage" || perm == "settings:write" ||
+				module == "plugins" || module == "worker" || module == "config" || perm == "admin:manage" || perm == "settings:write" ||
 				strings.Contains(route, "_grant_") || strings.HasSuffix(route, "_settings") || route == "dispatch_set" || e.sensitive)
 		}
 		adminHandlers[route] = e

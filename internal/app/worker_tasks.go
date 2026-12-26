@@ -93,5 +93,8 @@ func (a *App) workerJobs() worker.Registry {
 	add("data_integrity_check", "核查异常套餐关联", "system", "10 4 * * *", 300, s.count("无关联用户的有效套餐", `SELECT COUNT(*) n FROM token_plan_purchases p LEFT JOIN users u ON u.id=p.user_id WHERE u.id IS NULL AND p.status='active'`, true))
 	add("cache_refresh", "预热模型元数据", "system", "@every 5m", 60, maintenance(func() { a.ModelMetaAll() }))
 	add("config_sync", "刷新配置版本", "system", minute, 30, checkedTask(a.syncSettingsVersion))
+	add("plugin_export", "插件导出", "system", "@every 30s", 45, s.sendExport)
+	add("plugin_alerts", "发送插件告警", "alert", "@every 30s", 120, s.pluginAlerts)
+	add("plugin_cleanup", "清理插件调用日志", "cleanup", "15 4 * * *", 120, s.update("DELETE FROM plugin_calls WHERE created_at < NOW()-INTERVAL 30 DAY LIMIT 10000"))
 	return jobs
 }

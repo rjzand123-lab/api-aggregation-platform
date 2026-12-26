@@ -4,7 +4,7 @@
 
 1. 备份 MySQL 和现有二进制，保留原有站点配置、安装状态、密钥和静态资源。检查用户及系统 crontab、systemd timers、有无外部 relay / coding-ref 脚本，避免和内置任务重复运行。旧二进制与新 Worker 不宜混跑。
 2. Linux x86_64 沿用 `bin/aiapigo` 和 `run.sh`，两者应为 `www:www`、权限 755。已有站点同步本次新增的后台页面及 JS/CSS，若已改后台目录名，请将 `worker.html` 放到当前后台目录。脚本默认使用脚本目录为站点根，分离部署用 `SITE_ROOT` 指定原站点。已安装站点监听 `0.0.0.0:23188`。首次安装在空目录用脚本和二进制即可打开本机 `127.0.0.1:23188/install`，完成安装仍需 MySQL、Redis 和站点参数。
-3. 发布窗口内由运维切换进程。启动会按迁移版本 `2026122603` 建立三个 InnoDB 表并同步任务。缺建表权限、库连接失败或表结构不兼容时检查启动日志。拆分角色和就绪检查见[多实例手册](cluster.md)。
+3. 发布窗口内由运维切换进程。阶段 9 启动会按迁移版本 `2026122603` 建立三个 InnoDB 表并同步任务。缺建表权限、库连接失败或表结构不兼容时检查启动日志。拆分角色和就绪检查见[多实例手册](cluster.md)。
 4. 核对 `curl -fsS http://127.0.0.1:23188/healthz`，再检查同端口的 /readyz、任务计数及最近执行记录。健康检查通过仅证明 HTTP 进程可用。
 
 ```sql
@@ -17,6 +17,8 @@ SELECT id,job_code,attempt,lease_until,error_code FROM worker_runs
 WHERE status='dead' OR (status='running' AND lease_until<NOW())
 ORDER BY id DESC LIMIT 50;
 ```
+
+阶段 11 增至 40 个任务。插件启用后可向外部发送告警和指定导出数据，见[权限说明](../plugins/README.md)。
 
 ## 处理失败
 

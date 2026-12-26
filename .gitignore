@@ -528,3 +528,6 @@ Deepseek-AI破甲12.8更新.zip
 !internal/httpsrv/cluster_test.go
 !internal/app/cluster_test.go
 !internal/httpsrv/healthz_test.go
+!internal/ext/*_test.go
+!internal/app/plugins_test.go
+!sdk/go/*_test.go

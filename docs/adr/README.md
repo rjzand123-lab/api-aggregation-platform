@@ -65,5 +65,6 @@ docs/architecture/version-compat.md 与 docs/operations/backup-restore.md）。
 | [0008](0008-phase8-observability.md) | 阶段 8 可观测性与监控日志关键决策 | 已接受 | 2026-12-26 | [p8 文档](../plan/phases/p8-observability.md)、[模块边界](../architecture/modules.md)、[数据库](../database/README.md)、[进度看板](../plan/progress.md) |
 | [0009](0009-worker-admin.md) | 持久化任务与管理路由 | 实施中 | 2026-12-26 | [p9 文档](../plan/phases/p9-worker-admin.md)、[运维手册](../runbooks/worker.md) |
 | [0010](0010-cluster.md) | 进程角色、共享会话与数据库迁移锁 | 本地实施 | 2026-12-26 | [看板](../plan/progress.md) |
+| [0011](0011-extensions.md) | HTTP 插件与权限边界 | 本地实施 | 2026-12-26 | [看板](../plan/progress.md) |
 
-> 当前登记 0001 至 0010。后续重大决策按编号追加。
+> 当前登记 0001 至 0011。后续重大决策按编号追加。

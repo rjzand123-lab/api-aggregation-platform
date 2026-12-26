@@ -68,7 +68,7 @@ func auditEntry(r *http.Request, sess *session, meta adminRoute, route string) a
 	if _, err := strconv.ParseUint(id, 10, 64); err != nil {
 		id = ""
 	}
-	if (meta.module == "worker" || meta.module == "config") && r.Body != nil && r.ContentLength > 0 && r.ContentLength <= 65536 {
+	if (meta.module == "plugins" || meta.module == "worker" || meta.module == "config") && r.Body != nil && r.ContentLength > 0 && r.ContentLength <= 65536 {
 		raw, err := io.ReadAll(io.LimitReader(r.Body, 65537))
 		r.Body.Close()
 		r.Body = io.NopCloser(bytes.NewReader(raw))
@@ -81,7 +81,7 @@ func auditEntry(r *http.Request, sess *session, meta adminRoute, route string) a
 			if code, ok := b["code"].(string); ok && meta.module == "worker" && auditIdentifier.MatchString(code) {
 				id = code
 			}
-			if n, ok := b["id"].(float64); ok && n > 0 && meta.module == "worker" {
+			if n, ok := b["id"].(float64); ok && n > 0 && (meta.module == "worker" || meta.module == "plugins") {
 				id = strconv.FormatInt(int64(n), 10)
 			}
 		}

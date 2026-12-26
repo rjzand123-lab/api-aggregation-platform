@@ -1,6 +1,6 @@
 # 分阶段进度看板
 
-> 对应阶段 1 任务 14（进度交接）。最近更新：2026-12-26，阶段 10 已有本地交付。验收边界见阶段记录。
+> 对应阶段 1 任务 14（进度交接）。最近更新：2026-12-26，阶段 11 已有本地交付。验收边界见阶段记录。
 > 状态口径：✅ 已完成（验收通过）｜🚧 进行中｜⏳ 待开始。阶段验收通过后才能将下一阶段标记为进行中；每次阶段验收后同步更新本看板与对应 pN 文档的验收记录。
 > 总路线与依赖见 [总体实施计划](aiapigo-implementation-plan.md) 第九章；阶段 0 现状见 [p0 审计报告](phases/p0-audit-report.md)，计划覆盖核验见 [p0 覆盖核验](phases/p0-coverage-check.md)。
 
@@ -19,7 +19,7 @@
 | 8 | 可观测性与监控日志 | ✅ 已完成 | [p8-observability.md](phases/p8-observability.md) | 1 | 提交 0f8b62e9：request_id 全链路、request_logs 指标列与错误归一化、结构化日志与集中脱敏、指标聚合/分位/并发采样、告警系统与 payload_alert 真实值、按类型保留与归档、错误诊断/Token 差异/多维统计、仪表盘多维筛选、ADR 0008（详见第 4.5 节） |
 | 9 | Worker 与后台管理 | 🧪 本地交付，待验收 | [p9-worker-admin.md](phases/p9-worker-admin.md) | 1 | 任务表/重试/死信/手动重跑、后台模块整合 |
 | 10 | 单机/多实例高可用 | 🧪 本地交付，待验收 | [p10-ha-multiinstance.md](phases/p10-ha-multiinstance.md) | 4/8/9 | 分布式锁、会话共享、配置同步、任务协调 |
-| 11 | 插件与开放扩展 | ⏳ 待开始 | [p11-plugin-ext.md](phases/p11-plugin-ext.md) | 10 | 受控插件机制与第三方扩展 |
+| 11 | 插件与开放扩展 | 🧪 本地交付，待验收 | [p11-plugin-ext.md](phases/p11-plugin-ext.md) | 10 | 受控插件机制与第三方扩展 |
 | 12 | 全面验收与长期维护体系 | ⏳ 待开始 | [p12-acceptance.md](phases/p12-acceptance.md) | 全部 | 全量验收、文档/迁移/备份/兼容性长期维护 |
 
 ## 2. 阶段 1 交付摘要（已完成）
@@ -190,6 +190,10 @@
 ## 4.7 阶段 10 单机和多实例
 
 - 分离 API 和 Worker，增加 Redis 会话、迁移锁、就绪检查。两 API 一 Worker 的滚动重启与隔离恢复已通过。[实测记录](phases/p10-ha-multiinstance.md#10-本地实施与证据) 列出尚未覆盖的演练。
+
+## 4.8 阶段 11 受控插件
+
+- HTTP v1、Go SDK、管理 API、告警、导出、可选风控与计价建议。参见[操作说明](../plugins/README.md)及[实测范围](phases/p11-plugin-ext.md#10-本地实施与证据)。
 
 ## 5. 阶段 0 关键结论（交接摘要）
 

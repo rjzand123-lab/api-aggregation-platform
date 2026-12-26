@@ -1,7 +1,10 @@
 // 协议注册表：能力矩阵单一来源，RelayProtocols/RelayAccountProtocols/ResponseSideUnsupported 均由注册表派生。
 package proto
 
-import "strings"
+import (
+	"aiapigo/internal/ext"
+	"strings"
+)
 
 // Capability 协议能力矩阵
 type Capability struct {
@@ -29,10 +32,7 @@ type registryEntry struct {
 	desc ProtocolDesc
 }
 
-var (
-	registry      []registryEntry
-	registryIndex = map[string]int{} // 规范名与别名（小写）→ registry 下标
-)
+var registry ext.Registry[registryEntry]
 
 // Register 注册协议描述符；同名或别名冲突直接 panic
 func Register(d ProtocolDesc) {
@@ -40,41 +40,22 @@ func Register(d ProtocolDesc) {
 	if d.Name == "" {
 		panic("proto: Register 需要非空协议名")
 	}
-	if _, ok := registryIndex[d.Name]; ok {
-		panic("proto: 重复注册协议 " + d.Name)
-	}
-	for _, a := range d.Aliases {
-		al := strings.ToLower(strings.TrimSpace(a))
-		if al == "" {
-			continue
-		}
-		if _, ok := registryIndex[al]; ok {
-			panic("proto: 别名冲突 " + al)
-		}
-	}
-	idx := len(registry)
-	registry = append(registry, registryEntry{desc: d})
-	registryIndex[d.Name] = idx
-	for _, a := range d.Aliases {
-		if al := strings.ToLower(strings.TrimSpace(a)); al != "" {
-			registryIndex[al] = idx
-		}
-	}
+	registry.Register(d.Name, d.Aliases, registryEntry{desc: cloneDesc(d)})
 }
 
 // Lookup 按规范名或别名查找（大小写不敏感），返回副本
 func Lookup(name string) (ProtocolDesc, bool) {
-	idx, ok := registryIndex[strings.ToLower(strings.TrimSpace(name))]
+	entry, ok := registry.Lookup(name)
 	if !ok {
 		return ProtocolDesc{}, false
 	}
-	return cloneDesc(registry[idx].desc), true
+	return cloneDesc(entry.desc), true
 }
 
 // All 返回全部协议描述符副本（按注册顺序）
 func All() []ProtocolDesc {
-	out := make([]ProtocolDesc, 0, len(registry))
-	for _, e := range registry {
+	out := make([]ProtocolDesc, 0, len(registry.All()))
+	for _, e := range registry.All() {
 		out = append(out, cloneDesc(e.desc))
 	}
 	return out
@@ -91,7 +72,7 @@ func cloneDesc(d ProtocolDesc) ProtocolDesc {
 // RelayProtocols 反代协议集合，由注册表派生
 func RelayProtocols() map[string]bool {
 	out := map[string]bool{}
-	for _, e := range registry {
+	for _, e := range registry.All() {
 		if e.desc.Capability.Relay {
 			out[e.desc.Name] = true
 		}
@@ -102,7 +83,7 @@ func RelayProtocols() map[string]bool {
 // RelayAccountProtocols 支持账号视图的反代协议清单，由注册表派生（按注册顺序）
 func RelayAccountProtocols() []string {
 	var out []string
-	for _, e := range registry {
+	for _, e := range registry.All() {
 		if e.desc.Capability.Relay && e.desc.Capability.AccountView {
 			out = append(out, e.desc.Name)
 		}

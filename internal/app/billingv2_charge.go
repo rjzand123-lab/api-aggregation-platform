@@ -107,6 +107,10 @@ func (a *App) billingChargeV2(c *Client, userID, sourceID, sourceKeyID int, mode
 		a.billingV2MarkLogFailed(requestLogID, reqID)
 		return 0
 	}
+	if !ownAccount {
+		chargedU = a.pluginQuote(requestLogID, chargedU, tokens)
+		charged = microYuanFloat(chargedU)
+	}
 	policy := billingv2.PolicyFromEnforce(a.BillingEnforced())
 
 	// 预扣：按应收额冻结（BillingCharge 在响应结束后才调用，实际额已知，

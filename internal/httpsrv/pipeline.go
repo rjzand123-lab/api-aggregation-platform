@@ -182,6 +182,15 @@ func (s *Server) handleV1Pipeline(w http.ResponseWriter, r *http.Request, c *app
 		return
 	}
 
+	if s.App.PluginDeny(r.Context(), observability.RequestIDFrom(r.Context()), tierOfSrc(src), stream) {
+		pending.finish("附加风控拒绝（未发送上游）")
+		if in.anthropic {
+			anthropicAPIError(w, 403, "请求被风控拒绝", "permission_error")
+		} else {
+			clientAPIError(w, "请求被风控拒绝", 403, "permission_error")
+		}
+		return
+	}
 	// 7) dsh 会话头强制：选源后、预处理前，按已解析的会话身份判定（显式来源或平台生成）
 	if s.dshSessionRequired(w, r, src, c, sess, !in.anthropic) {
 		pending.finish("缺少会话标识，按规则拒绝（未发送上游）")
