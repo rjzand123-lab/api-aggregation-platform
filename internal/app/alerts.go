@@ -502,7 +502,7 @@ func (a *App) AlertRuleSave(input map[string]any) (int, error) {
 }
 
 // maybeAlertEval 巡检池挂载点：settings alert_eval_enabled=1 时评估一次规则（默认关）。
-func (s *Scheduler) maybeAlertEval() {
+func (s *workerTasks) maybeAlertEval() {
 	if s == nil || s.app == nil || s.app.DB == nil {
 		return
 	}

@@ -87,7 +87,7 @@ func (a *App) RefreshWorkBuddyTokens(force bool) (okN, failN int) {
 }
 
 // maybeRefreshWorkBuddy 调度器入口：到期前自动续期（每 6 小时节流，异步执行）
-func (s *Scheduler) maybeRefreshWorkBuddy() {
+func (s *workerTasks) maybeRefreshWorkBuddy() {
 	go s.app.RefreshWorkBuddyTokens(false)
 }
 

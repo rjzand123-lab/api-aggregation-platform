@@ -453,7 +453,7 @@ const moderationPurgeMarkKey = "purge:moderation"
 //
 // 与 maybePurgeExpiredLogs 同一套幂等思路：Redis 日期标记控制频率，
 // 标记写在**成功之后**——删除失败时当天还要能重试。
-func (s *Scheduler) maybePurgeModeration() {
+func (s *workerTasks) maybePurgeModeration() {
 	today := s.app.Now().Format("2006-01-02")
 	if v, err := s.app.Redis.Get(moderationPurgeMarkKey); err == nil && v == today {
 		return // 今天已清理过
@@ -467,7 +467,7 @@ func (s *Scheduler) maybePurgeModeration() {
 
 // maybePurgeExpiredLogs 每日一次清理过期日志（兼容入口：含余额流水与探测记录）
 // 详细决策记录已移入知识库与提交说明。
-func (s *Scheduler) maybePurgeExpiredLogs() {
+func (s *workerTasks) maybePurgeExpiredLogs() {
 	today := s.app.Now().Format("2006-01-02")
 	if s.app.Redis != nil {
 		if v, err := s.app.Redis.Get(logPurgeMarkKey); err == nil && v == today {
@@ -490,7 +490,7 @@ func (s *Scheduler) maybePurgeExpiredLogs() {
 }
 
 // maybePurgeExpiredLogsByType 每日一次按类型清理过期日志（供巡检池 log_retention 任务挂载）
-func (s *Scheduler) maybePurgeExpiredLogsByType() {
+func (s *workerTasks) maybePurgeExpiredLogsByType() {
 	today := s.app.Now().Format("2006-01-02")
 	if s.app.Redis != nil {
 		if v, err := s.app.Redis.Get(logPurgeTypedMarkKey); err == nil && v == today {

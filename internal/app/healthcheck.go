@@ -2,6 +2,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"log"
 	"strings"
 	"sync/atomic"
@@ -17,13 +19,6 @@ const (
 
 // healthCheckLogOnce 落表失败只告警一次（表未建/DB 不可用时跳过记录）
 var healthCheckLogOnce atomic.Bool
-
-// maybeHealthCheck 巡检池任务入口（受 dispatch_health_check_enabled 与间隔控制）。
-func (s *Scheduler) maybeHealthCheck() {
-	if n := s.app.RunHealthChecks(); n > 0 {
-		log.Printf("主动健康检查：本轮检查 %d 项", n)
-	}
-}
 
 // HealthCheckEnabled 主动健康检查是否开启（settings.dispatch_health_check_enabled）
 func (a *App) HealthCheckEnabled() bool {
@@ -63,30 +58,39 @@ func (a *App) HealthFailThreshold() int {
 // 渠道级探测复用 ProbeSource（最小请求路径）；账号级做凭据完整性校验
 // （CredentialError）与冷却/熔断聚合降级，不做外呼以免放大流量。
 // 结果写 health_checks（表不存在跳过）；连续 N 次失败才触发熔断（不直接改冷却）。
-func (a *App) RunHealthChecks() int {
+func (a *App) RunHealthChecks() int { n, _ := a.runHealthChecks(context.Background()); return n }
+func (a *App) runHealthChecks(ctx context.Context) (int, error) {
 	if a == nil || a.DB == nil || !a.HealthCheckEnabled() {
-		return 0
+		return 0, nil
 	}
 	if !a.healthCheckDue() {
-		return 0
+		return 0, nil
 	}
 	token, ok := a.DistLockAcquire(healthCheckLockName, healthCheckLockTTL)
 	if !ok {
-		return 0
+		return 0, nil
 	}
 	defer a.DistLockRelease(healthCheckLockName, token)
 
 	n := 0
+	var err error
 	for _, src := range a.SourcesEnabled() {
 		if intOf(src, "id") <= 0 {
 			continue
 		}
-		a.healthCheckSource(src)
+		if ctx.Err() != nil {
+			return n, ctx.Err()
+		}
+		if !a.healthCheckSource(src) {
+			err = errors.New("渠道健康检查失败，详见 health_checks")
+		}
 		n++
 		n += a.healthCheckAccountChecks(src)
 	}
-	a.healthCheckMarkRun()
-	return n
+	if err == nil {
+		a.healthCheckMarkRun()
+	}
+	return n, err
 }
 
 // healthCheckDue 按 dispatch_health_interval 节流：上次运行未到间隔返回 false。
@@ -110,7 +114,7 @@ func (a *App) healthCheckMarkRun() {
 }
 
 // healthCheckSource 渠道级探测：探测结果写表并更新连续失败计数。
-func (a *App) healthCheckSource(src map[string]any) {
+func (a *App) healthCheckSource(src map[string]any) bool {
 	sid := intOf(src, "id")
 	start := time.Now()
 	res := a.ProbeSource(src)
@@ -121,6 +125,7 @@ func (a *App) healthCheckSource(src map[string]any) {
 	}
 	a.healthCheckRecord("channel", sid, "http", res.OK, latency, status, res.Message)
 	a.healthCheckAfterResult("channel", sid, res.OK)
+	return res.OK
 }
 
 // healthCheckAccountChecks 账号级检查：凭据完整性 + 冷却/熔断聚合（不主动外呼）。

@@ -25,9 +25,12 @@ type Server struct {
 
 	// 调试日志常驻写句柄（见 debuglog.go AppendDebugLog）。
 	// 不再每条日志 open/close 一次；按大小轮转，并发由 debugMu 串行化。
-	debugMu   sync.Mutex
-	debugFile *os.File
-	debugSize int64
+	workerMu     sync.Mutex
+	workerMinute int64
+	workerWrites map[int]int
+	debugMu      sync.Mutex
+	debugFile    *os.File
+	debugSize    int64
 }
 
 // New 构造
@@ -43,14 +46,6 @@ func New(a *app.App, staticRoot string) *Server {
 		s.AppendDebugLog(DebugLogEntry{Level: level, Screen: screen, Action: action, Msg: msg, Raw: raw})
 	})
 	return s
-}
-
-// assertAdminRoutes 管理端路由表启动自检（fail fast）。
-// 详细决策记录已移入知识库与提交说明。
-func assertAdminRoutes() {
-	if n := len(adminHandlers); n < 100 {
-		panic("adminHandlers 只有 " + app.Itoa(n) + " 条路由（应 ≥100），疑似有分表未合并（见 adminapi_handlers.go）")
-	}
 }
 
 // Handler 返回根 handler

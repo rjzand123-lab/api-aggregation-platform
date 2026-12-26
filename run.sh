@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # 本文件是宝塔「Go 项目」面板的前台运行入口（分步自检 + exec 启动）。
 #
 # 为什么要这个脚本：宝塔的 Go 项目是 nohup 起进程，失败时面板只回一句
@@ -20,24 +20,28 @@ set -uo pipefail
 
 # ---------------------------------------------------------------- 固定参数
 # 单一来源在这里：改端口/站点根只改这两个变量，不用动面板。
-SITE_ROOT="/www/wwwroot/api.yiqion.cn"
-LISTEN_ADDR=":23188"
+HOST="0.0.0.0"
+PORT=23188
+LISTEN_ADDR="$HOST:$PORT"
 BIN_NAME="aiapigo"
 
 cd "$(dirname "$0")" || { echo "错误：无法进入脚本所在目录" >&2; exit 1; }
 PROJECT_ROOT="$PWD"
+SITE_ROOT="${SITE_ROOT:-$PROJECT_ROOT}"
 # 构建产物默认在 bin/ 下；根目录也认（兼容手工 go build -o aiapigo）。
 # 优先 bin/，且即使 bin/ 里还没有文件也把默认值定在 bin/，
 # 这样「二进制缺失」的报错路径与修复命令里的路径始终一致，不会自相矛盾。
 if [ -x "$PROJECT_ROOT/bin/$BIN_NAME" ]; then
   BIN="$PROJECT_ROOT/bin/$BIN_NAME"
+elif [ -x "$PROJECT_ROOT/aiapigo-linux-amd64" ]; then
+  BIN="$PROJECT_ROOT/aiapigo-linux-amd64"
 elif [ -x "$PROJECT_ROOT/$BIN_NAME" ]; then
   BIN="$PROJECT_ROOT/$BIN_NAME"
 else
   BIN="$PROJECT_ROOT/bin/$BIN_NAME"
 fi
 
-PORT="${LISTEN_ADDR##*:}"
+
 
 # ---------------------------------------------------------------- 输出工具
 step=0
@@ -54,7 +58,8 @@ printf '\033[1m== AIAPIGO 启动自检 ==\033[0m\n'
 printf '项目根：%s\n二进制：%s\n监听  ：%s\n站点根：%s\n' "$PROJECT_ROOT" "$BIN" "$LISTEN_ADDR" "$SITE_ROOT"
 
 # ---------------------------------------------------------------- 1 二进制
-title "二进制存在且可执行"
+title "Linux 架构与二进制"
+[[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]] || die "当前发行包需要 Linux x86_64"
 if [ ! -e "$BIN" ]; then
   fail "二进制不存在：$BIN"
   hint "cd $PROJECT_ROOT && GOCACHE=/tmp/gocache-aiapigo go build -o bin/$BIN_NAME ./cmd/aiapigo"
@@ -80,16 +85,21 @@ CONFIG_FILE=""
 for f in common/config.json common/config.php; do
   if [ -r "$SITE_ROOT/$f" ]; then CONFIG_FILE="$f"; break; fi
 done
-if [ -n "$CONFIG_FILE" ]; then
+if [ -z "$CONFIG_FILE" ] && [ ! -e "$SITE_ROOT/install/.installed" ] && [ ! -e "$SITE_ROOT/common" ] && [ ! -e "$SITE_ROOT/.keys" ]; then
+  # 全新站点的安装入口只绑定本机，避免未授权的远程初始化。
+  HOST="127.0.0.1"
+  LISTEN_ADDR="$HOST:$PORT"
+  warn "首次安装仅监听 $LISTEN_ADDR，请从本机访问 /install"
+elif [ -n "$CONFIG_FILE" ]; then
   ok "$CONFIG_FILE 可读"
 else
   fail "配置文件不可读（common/config.json 与 common/config.php 都不存在或权限不足）"
   hint "ls -l $SITE_ROOT/common/ ；未安装请先跑 ./bin/aiapigo -install -install-db -root $SITE_ROOT"
   hint "已安装则 chown www:www $SITE_ROOT/common/config.json  或改用运行用户 www"
 fi
-if [ -r "$SITE_ROOT/.keys/enc.key" ]; then
+if [ -n "$CONFIG_FILE" ] && [ -r "$SITE_ROOT/.keys/enc.key" ]; then
   ok ".keys/enc.key 可读"
-else
+elif [ -n "$CONFIG_FILE" ]; then
   fail ".keys/enc.key 不可读（当前用户 $(id -un) 权限不足）"
   hint "chown www:www $SITE_ROOT/.keys/enc.key  或改用运行用户 www"
 fi
@@ -99,7 +109,7 @@ fi
 # 注意：这里是本项目自己的 runtime/（AIAPIGO/runtime），不是 SITE_ROOT/runtime。
 # 运行期状态（锁、标记、日志）属于进程而非站点内容；与站点内容混在一起
 # 会让「站点根放内容」的划分失效，也容易撞上属主权限问题。
-title "runtime 目录可写（锁文件与每日标记）"
+title "runtime 目录可写（日志与归档）"
 RUNTIME_DIR="$PROJECT_ROOT/runtime"
 if [ ! -d "$RUNTIME_DIR" ]; then
   if mkdir -p "$RUNTIME_DIR" 2>/dev/null; then
@@ -114,18 +124,22 @@ if [ -d "$RUNTIME_DIR" ] && [ -w "$RUNTIME_DIR" ]; then
 else
   warn "不可写：$RUNTIME_DIR"
   hint "chown -R www:www $RUNTIME_DIR"
-  warn "服务仍可启动，但反代积分调度与每日抓取会因拿不到锁/标记而跳过"
+  warn "服务仍可启动，但文件日志和归档可能不可用"
 fi
 
 # ---------------------------------------------------------------- 4 端口
 title "监听端口未被占用"
-if ss -tln 2>/dev/null | grep -qE "[:.]$PORT[[:space:]]"; then
+if command -v ss >/dev/null && grep -qE "[:.]$PORT[[:space:]]" <<<"$(ss -tln 2>/dev/null)"; then
   # 若占用者正是本项目已运行的进程，说明面板重复启动，直接报清楚
   holder="$(ss -tlnp 2>/dev/null | grep -E "[:.]$PORT[[:space:]]" | head -1)"
   fail "端口 $PORT 已被占用"
   printf '         \033[90m%s\033[0m\n' "$holder"
   hint "ss -tlnp | grep $PORT  然后 kill 掉旧进程，或修改本脚本 LISTEN_ADDR"
   die "端口冲突"
+fi
+if ! command -v ss >/dev/null; then
+  hex_port="$(printf '%04X' "$PORT")"
+  if awk -v p=":$hex_port" '$2 ~ p "$" && $4 == "0A" {busy=1} END {exit !busy}' /proc/net/tcp /proc/net/tcp6 2>/dev/null; then die "端口 $PORT 已被占用"; fi
 fi
 ok "端口 $PORT 空闲"
 

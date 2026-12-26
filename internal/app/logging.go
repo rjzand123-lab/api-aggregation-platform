@@ -263,7 +263,7 @@ func (a *App) LogRequest(p LogParams) int64 {
 		a.sourceKeyCount(intOf(p.SourceKey, "id"), p.Success, p.HTTP)
 	}
 	// 阶段 8 T8.3：结构化日志（一行 JSON、按天轮转、脱敏；失败静默）
-	a.LogRequestStructured(p)
+	a.logRequestStructured(p, insertID)
 	return insertID
 }
 

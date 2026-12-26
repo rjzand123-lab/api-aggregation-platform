@@ -5,7 +5,6 @@
 // 它只服务内容缓存这一件事（见 contentinvalidate_retry.go）。
 package app
 
-
 // maybeRetryContentInvalidate 补删内容缓存失效失败的键
 //
 // 内容缓存不设过期时间（见 contentblock.go 的语义说明），正确性完全
@@ -13,7 +12,7 @@ package app
 // 这些键被登记在 contentRetry 里，由这里每分钟补一次。
 //
 // 正常情况下待补删表为空，这一步只是读一个 len()，零开销。
-func (s *Scheduler) maybeRetryContentInvalidate() {
+func (s *workerTasks) maybeRetryContentInvalidate() {
 	if s.app.ContentInvalidatePendingCount() > 0 {
 		s.app.ContentRetryInvalidations()
 	}

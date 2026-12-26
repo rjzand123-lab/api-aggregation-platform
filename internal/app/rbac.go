@@ -33,6 +33,8 @@ type AdminPermission struct {
 // 新增权限点必须同时补进这里与 PermForRoute 的模块组，否则角色管理接口
 // 保存不了它（白名单校验），运行时也不会命中（权限判定只认白名单）。
 var AdminPermissionCodes = []AdminPermission{
+	{"worker:read", "查看任务与执行记录"},
+	{"worker:operate", "管理任务和手动重跑"},
 	// —— 用户 ——
 	{"users:read", "查看用户/用户概览"},
 	{"users:write", "创建/编辑用户、额度包与重置密码"},

@@ -74,7 +74,7 @@ type Config struct {
 
 	// Fingerprint 启动时配置文件内容指纹（sha256 前 12 位）。
 	//
-	// 为什么需要它：Load 用 sync.Once 只读一次文件，运行期改配置不会生效；
+	// 为什么需要它：Load 缓存首次成功读取的配置，运行期改配置不会生效；
 	// /healthz 的 config_stale 靠它判断「盘上配置与进程内是否不一致」，
 	// 提示用户重启。
 	Fingerprint string
@@ -84,17 +84,22 @@ type Config struct {
 }
 
 var (
-	once   sync.Once
+	loadMu sync.Mutex
 	cached *Config
-	errVal error
 )
 
 // Load 加载配置（单次）
 func Load(root string) (*Config, error) {
-	once.Do(func() {
-		cached, errVal = load(root)
-	})
-	return cached, errVal
+	loadMu.Lock()
+	defer loadMu.Unlock()
+	if cached != nil {
+		return cached, nil
+	}
+	cfg, err := load(root)
+	if err == nil {
+		cached = cfg
+	}
+	return cfg, err
 }
 
 // JSONConfigPath 新版配置文件路径（优先使用）

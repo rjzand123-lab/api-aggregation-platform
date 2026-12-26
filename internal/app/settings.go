@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"aiapigo/internal/mydb"
+	"aiapigo/internal/settings"
 )
 
 // SettingGet 读配置项，键不存在返回 def
@@ -44,13 +45,25 @@ func (a *App) SettingGet(key, def string) string {
 
 // SettingPut 写配置项（UPSERT）
 func (a *App) SettingPut(key, value string) error {
+	if spec, ok := settings.Get(key); ok {
+		normalized, err := settings.Validate(spec, value)
+		if err != nil {
+			return err
+		}
+		value = normalized
+	}
 	if a.DB == nil {
 		return nil
 	}
-	_, _, err := a.DB.Exec(
-		"INSERT INTO settings (skey, svalue) VALUES (?, ?) ON DUPLICATE KEY UPDATE svalue = VALUES(svalue)",
-		key, value)
-	if err == nil {
+	err := a.DB.Tx(func(tx *mydb.Tx) error {
+		_, _, err := tx.Exec("INSERT INTO settings (skey,svalue) VALUES (?,?) ON DUPLICATE KEY UPDATE svalue=VALUES(svalue)", key, value)
+		if err != nil {
+			return err
+		}
+		_, _, err = tx.Exec("INSERT INTO settings (skey,svalue) VALUES ('settings.version','1') ON DUPLICATE KEY UPDATE svalue=CAST(svalue AS UNSIGNED)+1")
+		return err
+	})
+	if err == nil && a.l1 != nil {
 		a.l1.del("setting:" + key)
 	}
 	return err

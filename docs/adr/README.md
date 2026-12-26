@@ -62,7 +62,7 @@ docs/architecture/version-compat.md 与 docs/operations/backup-restore.md）。
 | [0006](0006-phase6-billing-v2.md) | 阶段 6 计费、账本与 TokenPlan 关键决策 | 已接受 | 2026-12-26 | [p6 文档](../plan/phases/p6-billing-tokenplan.md)、[模块边界](../architecture/modules.md)、[数据库](../database/README.md)、[进度看板](../plan/progress.md) |
 
 | [0007](0007-phase7-security.md) | 阶段 7 用户权限、安全与风控关键决策 | 已接受 | 2026-12-26 | [p7 文档](../plan/phases/p7-security.md)、[模块边界](../architecture/modules.md)、[数据库](../database/README.md)、[进度看板](../plan/progress.md) |
-
 | [0008](0008-phase8-observability.md) | 阶段 8 可观测性与监控日志关键决策 | 已接受 | 2026-12-26 | [p8 文档](../plan/phases/p8-observability.md)、[模块边界](../architecture/modules.md)、[数据库](../database/README.md)、[进度看板](../plan/progress.md) |
+| [0009](0009-worker-admin.md) | 持久化任务与管理路由 | 实施中 | 2026-12-26 | [p9 文档](../plan/phases/p9-worker-admin.md)、[运维手册](../runbooks/worker.md) |
 
-> 当前登记 0001、0002、0003、0004、0005、0006、0007、0008；后续阶段产生重大决策时按上述编号追加。
+> 当前登记 0001 至 0009。后续重大决策按编号追加。

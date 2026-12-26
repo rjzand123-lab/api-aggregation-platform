@@ -161,7 +161,7 @@ func (a *App) closeExpiredOrder(orderID int, outTradeNo, productID string) bool 
 // 为什么放在 productexpire.go 而不是 scheduler.go：scheduler.go 已接近
 // 200 行目标线，而本函数与上面的 PayExpireOrders 是同一件事的两半
 // （谁触发 / 怎么执行），分开放反而要来回跳文件才能读完。
-func (s *Scheduler) maybePayExpire() {
+func (s *workerTasks) maybePayExpire() {
 	if s == nil || s.app == nil {
 		return
 	}

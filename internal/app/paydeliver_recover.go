@@ -177,6 +177,7 @@ func (a *App) recoverOneDeliver(outTradeNo string) bool {
 		outTradeNo, order.UserID, order.ProductID, order.Amount)
 	return true
 }
+
 // maybeDeliverRecover 调度器入口：每轮补发一次卡住的订单
 //
 // 为什么把方法写在本文件而不是 scheduler.go：scheduler.go 已是 200 行，
@@ -184,6 +185,6 @@ func (a *App) recoverOneDeliver(outTradeNo string) bool {
 // 与自己的实现放在一起，改判据时不用跨两个文件对照。
 //
 // 无锁、无标记：恢复本身靠订单行租约互斥，多进程同时跑也只有一个能发出货。
-func (s *Scheduler) maybeDeliverRecover() {
+func (s *workerTasks) maybeDeliverRecover() {
 	s.app.PayDeliverRecover()
 }

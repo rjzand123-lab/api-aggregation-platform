@@ -21,7 +21,14 @@ func debugTestServer(t *testing.T) *Server {
 	t.Helper()
 	s := testAuthServer(t)
 	root := t.TempDir()
+	old := s.App.Cfg.RuntimeDir
 	s.App.Cfg.RuntimeDir = root
+	t.Cleanup(func() {
+		s.debugMu.Lock()
+		defer s.debugMu.Unlock()
+		s.closeDebugFileLocked()
+		s.App.Cfg.RuntimeDir = old
+	})
 	return s
 }
 

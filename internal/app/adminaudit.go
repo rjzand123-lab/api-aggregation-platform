@@ -22,6 +22,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -82,28 +83,45 @@ const adminAuditBatch = 32
 // 接口报错——「审计没写进去」不该表现为「操作失败」）
 type adminAuditQueue struct {
 	ch       chan AdminAuditEntry
-	app      *App
+	app      atomic.Pointer[App]
 	started  atomic.Bool
 	stop     chan struct{}
 	stopOnce sync.Once
+	done     chan struct{}
 	dropped  atomic.Int64
 	// lastDropLog 上次因队列满打日志的时间（节流：一分钟最多一条）
 	lastDropLog atomic.Int64
 }
 
-var auditQ = &adminAuditQueue{ch: make(chan AdminAuditEntry, adminAuditQueueCap)}
+var auditQ = &adminAuditQueue{done: make(chan struct{}), stop: make(chan struct{}), ch: make(chan AdminAuditEntry, adminAuditQueueCap)}
 
 // WriteAdminAudit 投递一条管理操作审计（非阻塞；队列满丢弃并记日志）
 func (a *App) WriteAdminAudit(e AdminAuditEntry) {
 	if a == nil {
 		return
 	}
+	e = a.cleanAdminAudit(e)
+	auditQ.app.Store(a)
+	auditQ.start()
+	select {
+	case auditQ.ch <- e:
+	default:
+		n := auditQ.dropped.Add(1)
+		now := time.Now().Unix()
+		prev := auditQ.lastDropLog.Load()
+		if adminAuditLess(prev, now) && auditQ.lastDropLog.CompareAndSwap(prev, now) {
+			log.Printf("[audit] 补偿队列已满，丢弃 %d 条", n)
+		}
+	}
+}
+
+func (a *App) cleanAdminAudit(e AdminAuditEntry) AdminAuditEntry {
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = a.Now()
 	}
 	e.Detail = auditDetailClean(e.Detail)
-	e.ErrorMessage = truncateRunes(e.ErrorMessage, 255)
-	e.UserAgent = truncateRunes(e.UserAgent, 255)
+	e.ErrorMessage = SanitizeLogText(e.ErrorMessage, 255)
+	e.UserAgent = SanitizeLogText(e.UserAgent, 255)
 	e.ClientIP = truncateRunes(e.ClientIP, 45)
 	e.RequestID = truncateRunes(e.RequestID, 64)
 	e.TargetID = truncateRunes(e.TargetID, 64)
@@ -117,22 +135,14 @@ func (a *App) WriteAdminAudit(e AdminAuditEntry) {
 	if e.Method == "" {
 		e.Method = "POST"
 	}
-	if e.Result == 0 {
-		e.Result = 0
+	return e
+}
+
+func (a *App) WriteAdminAuditSync(e AdminAuditEntry) error {
+	if a == nil || a.DB == nil {
+		return errors.New("audit unavailable")
 	}
-	auditQ.app = a
-	auditQ.start()
-	select {
-	case auditQ.ch <- e:
-	default:
-		// 队列满：丢弃并节流记一条日志（不阻塞业务请求路径）。
-		n := auditQ.dropped.Add(1)
-		now := time.Now().Unix()
-		prev := auditQ.lastDropLog.Load()
-		if adminAuditLess(prev, now) && auditQ.lastDropLog.CompareAndSwap(prev, now) {
-			log.Printf("[audit] 管理审计队列已满，已丢弃 %d 条（不影响管理操作结果）", n)
-		}
-	}
+	return a.insertAdminAudit([]AdminAuditEntry{a.cleanAdminAudit(e)})
 }
 
 // adminAuditLess 判断是否比上次慢到「可以打一条日志」（节流）
@@ -141,15 +151,14 @@ func adminAuditLess(last int64, now int64) bool { return now-last >= 60 }
 // start 惰性启动后台消费者
 func (q *adminAuditQueue) start() {
 	if q.started.CompareAndSwap(false, true) {
-		if q.stop == nil {
-			q.stop = make(chan struct{})
-		}
+
 		go q.loop()
 	}
 }
 
 // loop 攒批刷库
 func (q *adminAuditQueue) loop() {
+	defer close(q.done)
 	batch := make([]AdminAuditEntry, 0, adminAuditBatch)
 	ticker := time.NewTicker(adminAuditFlushEvery)
 	defer ticker.Stop()
@@ -157,7 +166,9 @@ func (q *adminAuditQueue) loop() {
 		if len(batch) == 0 {
 			return
 		}
-		q.app.insertAdminAudit(batch)
+		if err := q.app.Load().insertAdminAudit(batch); err != nil {
+			log.Printf("[audit] 补偿写入失败，条数 %d", len(batch))
+		}
 		batch = batch[:0]
 	}
 	for {
@@ -170,6 +181,9 @@ func (q *adminAuditQueue) loop() {
 		case <-ticker.C:
 			flush()
 		case <-q.stop:
+			for len(q.ch) > 0 {
+				batch = append(batch, <-q.ch)
+			}
 			flush()
 			return
 		}
@@ -179,16 +193,17 @@ func (q *adminAuditQueue) loop() {
 // StopAdminAuditQueue 停止审计队列并刷完剩余（进程退出/测试清理；幂等）
 func StopAdminAuditQueue() {
 	auditQ.stopOnce.Do(func() {
-		if auditQ.stop != nil {
+		if auditQ.started.Load() {
 			close(auditQ.stop)
+			<-auditQ.done
 		}
 	})
 }
 
 // insertAdminAudit 批量写入 admin_audit_logs（多值 INSERT，单次往返）
-func (a *App) insertAdminAudit(batch []AdminAuditEntry) {
+func (a *App) insertAdminAudit(batch []AdminAuditEntry) error {
 	if a.DB == nil || len(batch) == 0 {
-		return
+		return nil
 	}
 	var b strings.Builder
 	b.WriteString("INSERT INTO admin_audit_logs (admin_id, admin_username, route, method, target_type, " +
@@ -201,11 +216,10 @@ func (a *App) insertAdminAudit(batch []AdminAuditEntry) {
 		b.WriteString("(?,?,?,?,?,?,?,?,?,?,?,?,?)")
 		args = append(args, e.AdminID, e.AdminUsername, e.Route, e.Method, e.TargetType,
 			e.TargetID, e.Result, e.ErrorMessage, e.ClientIP, e.UserAgent, e.RequestID,
-			e.Detail, e.CreatedAt)
+			e.Detail, e.CreatedAt.Format(time.DateTime))
 	}
-	if _, _, err := a.DB.Exec(b.String(), args...); err != nil {
-		log.Printf("[audit] 管理操作审计批量写入失败（%d 条，不影响业务）：%v", len(batch), err)
-	}
+	_, _, err := a.DB.Exec(b.String(), args...)
+	return err
 }
 
 // auditDetailClean 清洗 detail：只保留白名单字段 + 敏感字段遮蔽 + 长度上限

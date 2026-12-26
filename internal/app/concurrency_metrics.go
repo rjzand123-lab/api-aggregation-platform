@@ -5,8 +5,6 @@
 package app
 
 import (
-	"log"
-	"sync"
 	"time"
 )
 
@@ -69,54 +67,4 @@ func (a *App) writeConcurrencySample(acc *concurrencyMinuteAccumulator) error {
 		  avg_concurrency = VALUES(avg_concurrency)`,
 		acc.Minute, acc.Max, avg)
 	return err
-}
-
-// 采样 goroutine 的启动登记（避免改 Scheduler 结构体；每实例只启动一次）
-var (
-	metricsSamplerMu      sync.Mutex
-	metricsSamplerStarted = map[*Scheduler]bool{}
-)
-
-// ensureMetricsConcurrencySampler 惰性启动每实例唯一的并发采样 goroutine。
-func (s *Scheduler) ensureMetricsConcurrencySampler() {
-	if s == nil || s.stop == nil {
-		return
-	}
-	metricsSamplerMu.Lock()
-	if metricsSamplerStarted[s] {
-		metricsSamplerMu.Unlock()
-		return
-	}
-	metricsSamplerStarted[s] = true
-	metricsSamplerMu.Unlock()
-	go s.metricsConcurrencySamplerLoop()
-}
-
-// metricsConcurrencySamplerLoop 每 10s 采样一次，受 metrics_rollup_enabled 控制。
-func (s *Scheduler) metricsConcurrencySamplerLoop() {
-	ticker := time.NewTicker(metricsConcurrencySampleInterval)
-	defer ticker.Stop()
-	var acc concurrencyMinuteAccumulator
-	lastLogMinute := ""
-	for {
-		select {
-		case <-s.stop:
-			return
-		case <-ticker.C:
-			if s.app == nil || s.app.DB == nil {
-				continue
-			}
-			if s.app.SettingInt(metricsRollupEnabledKey, 0) != 1 {
-				continue
-			}
-			now := s.app.Now()
-			acc.Observe(now, ConcurrencySnapshot())
-			if err := s.app.writeConcurrencySample(&acc); err != nil {
-				if acc.Minute != lastLogMinute {
-					lastLogMinute = acc.Minute
-					log.Printf("[metrics] 并发采样写入失败（%s）：%v", acc.Minute, err)
-				}
-			}
-		}
-	}
 }

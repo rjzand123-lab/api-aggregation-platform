@@ -29,9 +29,9 @@ type menuItem struct {
 
 // menuLayout GET 返回当前配置：配置、可用菜单项清单、默认分组。
 // 清单由前端固定文案给出，这里只回配置，缺失时回空对象（前端按默认渲染）。
-func (s *Server) adminMenuLayoutGet(w http.ResponseWriter, r *http.Request, route string, _ *session) {
+func (s *Server) adminMenuLayoutGet(w http.ResponseWriter, r *http.Request, route string, sess *session) {
 	raw := s.App.SettingGet(menuLayoutKey, "")
-	out := map[string]any{"layout": []menuItem{}, "raw": raw}
+	out := map[string]any{"layout": []menuItem{}, "raw": raw, "modules": s.adminModulesFor(sess, r)}
 	if raw != "" {
 		var items []menuItem
 		if err := json.Unmarshal([]byte(raw), &items); err == nil {
@@ -127,11 +127,4 @@ func boolOfAny(m map[string]any, key string) bool {
 		}
 	}
 	return false
-}
-
-func init() {
-	registerAdminRoutes(map[string]adminRoute{
-		"menu_layout":     {h: (*Server).adminMenuLayoutGet, ro: true},
-		"menu_layout_set": {h: (*Server).adminMenuLayoutSet},
-	})
 }

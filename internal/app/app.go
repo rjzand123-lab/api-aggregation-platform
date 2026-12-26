@@ -21,7 +21,9 @@ type App struct {
 	DB    *mydb.Pool
 	Redis *redisclient.Pool
 
-	loc *time.Location
+	loc             *time.Location
+	settingsMu      sync.Mutex
+	settingsVersion string
 
 	// L1 进程内缓存（模拟 APCu）
 	l1 *ttlCache

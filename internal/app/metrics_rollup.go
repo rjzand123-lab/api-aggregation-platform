@@ -454,8 +454,8 @@ func (a *App) rollupMetricsBucket(table, col string, from, to time.Time, loc *ti
 	}
 }
 
-// maybeMetricsRollup 巡检池挂载点：重算指标并启动并发采样（settings 开关控制，默认关）。
-func (s *Scheduler) maybeMetricsRollup() {
+// maybeMetricsRollup 巡检池挂载点：重算指标（settings 开关控制，默认关）。
+func (s *workerTasks) maybeMetricsRollup() {
 	if s == nil || s.app == nil || s.app.DB == nil {
 		return
 	}
@@ -466,5 +466,4 @@ func (s *Scheduler) maybeMetricsRollup() {
 	s.app.rollupMetricsMinute(now)
 	s.app.rollupMetricsHourly(now)
 	s.app.rollupMetricsDaily(now)
-	s.ensureMetricsConcurrencySampler()
 }

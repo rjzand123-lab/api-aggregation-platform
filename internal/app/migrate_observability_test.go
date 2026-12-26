@@ -128,7 +128,7 @@ func TestMigrateObservabilityRegistered(t *testing.T) {
 			t.Errorf("schemaMigrationIndexes 缺少 request_logs.%s", name)
 		}
 	}
-	if currentSchemaVersion != 2026122602 {
-		t.Errorf("currentSchemaVersion 应为 2026122602，实际 %d", currentSchemaVersion)
+	if currentSchemaVersion < 2026122602 {
+		t.Errorf("currentSchemaVersion 应不低于 2026122602，实际 %d", currentSchemaVersion)
 	}
 }

@@ -1,6 +1,6 @@
 # 分阶段进度看板
 
-> 对应阶段 1 任务 14（进度交接）。最近更新：2026-12-26（阶段 1–8 已完成；阶段 9 待开始）。
+> 对应阶段 1 任务 14（进度交接）。最近更新：2026-12-26（阶段 1–8 已完成；阶段 9 进行中）。
 > 状态口径：✅ 已完成（验收通过）｜🚧 进行中｜⏳ 待开始。阶段验收通过后才能将下一阶段标记为进行中；每次阶段验收后同步更新本看板与对应 pN 文档的验收记录。
 > 总路线与依赖见 [总体实施计划](aiapigo-implementation-plan.md) 第九章；阶段 0 现状见 [p0 审计报告](phases/p0-audit-report.md)，计划覆盖核验见 [p0 覆盖核验](phases/p0-coverage-check.md)。
 
@@ -14,10 +14,10 @@
 | 3 | 供应商/渠道/账号三层与统一模型中心 | ✅ 已完成 | [p3-model-provider.md](phases/p3-model-provider.md) | 1 | 提交 f2c7ad13：迁移 7 表 + 补列 + 回填、模型中心 façade/绑定/能力快照、账号字段与持久化、身份解析收口、选源三态、`/v1/models` 公共模型 + `upstreams`、后台接口与用户端只读视图；遗留见第 4 节 |
 | 4 | 智能调度与会话 | ✅ 已完成 | [p4-scheduler-session.md](phases/p4-scheduler-session.md) | 3 | 提交 0a953259：迁移 4 表 8 列 1 索引 + 回滚/验证脚本、调度引擎/策略注册表/失败策略表、三态熔断与主动健康检查、会话 ID 归一化与 session_bindings、租约 token/分布式锁/并发 RPM TPM 计数、管理端接口、文档与 ADR 0004（详见第 4.1 节） |
 | 5 | 上下文与思考参数中心化 | ✅ 已完成 | [p5-context.md](phases/p5-context.md) | 2 | 提交说明见 p5 验收记录：统一 Token 估算单入口（文本/工具/多模态 + 系数表/校准值）、上下文预算分解与裁剪授权统一（CtxTrimAuthorized + TrimInfo）、思考参数中心（ThinkingSpec/ParseThinkingSpec/RenderThinking 五协议 + 降级码 + Anthropic 双向保留）、ctxCap Redis/TTL、3 表 + request_logs 7 诊断列迁移与回填、请求原文保留（默认关闭/脱敏/保留期）、诊断查询接口、ADR 0005 与架构文档 |
-| 6 | 计费/账本/TokenPlan 中心 | ✅ 已完成 | [p6-billing-tokenplan.md](phases/p6-billing-tokenplan.md) | 1 | 未提交工作区交付：µ 元整数账本（`money`）、价格版本与快照（`billingv2`）、预扣/结算/释放/冲正/幂等、终态规则、崩溃恢复、`balance_logs_v2` 长期账本、对账与异常、TokenPlan 套餐域与模拟定价、`grantbatch` 迁移、`billing_v2` 开关与回滚、读接口适配 |
-| 7 | 安全与风控 | ✅ 已完成 | [p7-security.md](phases/p7-security.md) | 1 | 未提交工作区交付：RBAC 权限点白名单与内置角色、管理端鉴权链与启动自检、Key IP/模型/源访问控制、并发与 TPM、风控（Key 泄露/异常消费）+ 风险事件 + 管理审计、日志脱敏与注入清洗、nonce 防重放、healthz 收敛、安全/越权测试集、ADR 0007 与验证/回滚脚本（详见第 4.4 节） |
-| 8 | 可观测性与监控日志 | ✅ 已完成 | [p8-observability.md](phases/p8-observability.md) | 1 | 未提交工作区交付：request_id 全链路、request_logs 指标列与错误归一化、结构化日志与集中脱敏、指标聚合/分位/并发采样、告警系统与 payload_alert 真实值、按类型保留与归档、错误诊断/Token 差异/多维统计、仪表盘多维筛选、ADR 0008（详见第 4.5 节） |
-| 9 | Worker 与后台管理 | ⏳ 待开始 | [p9-worker-admin.md](phases/p9-worker-admin.md) | 1 | 任务表/重试/死信/手动重跑、后台模块整合 |
+| 6 | 计费/账本/TokenPlan 中心 | ✅ 已完成 | [p6-billing-tokenplan.md](phases/p6-billing-tokenplan.md) | 1 | 提交 0f8b62e9：µ 元整数账本（`money`）、价格版本与快照（`billingv2`）、预扣/结算/释放/冲正/幂等、终态规则、崩溃恢复、`balance_logs_v2` 长期账本、对账与异常、TokenPlan 套餐域与模拟定价、`grantbatch` 迁移、`billing_v2` 开关与回滚、读接口适配 |
+| 7 | 安全与风控 | ✅ 已完成 | [p7-security.md](phases/p7-security.md) | 1 | 提交 0f8b62e9：RBAC 权限点白名单与内置角色、管理端鉴权链与启动自检、Key IP/模型/源访问控制、并发与 TPM、风控（Key 泄露/异常消费）+ 风险事件 + 管理审计、日志脱敏与注入清洗、nonce 防重放、healthz 收敛、安全/越权测试集、ADR 0007 与验证/回滚脚本（详见第 4.4 节） |
+| 8 | 可观测性与监控日志 | ✅ 已完成 | [p8-observability.md](phases/p8-observability.md) | 1 | 提交 0f8b62e9：request_id 全链路、request_logs 指标列与错误归一化、结构化日志与集中脱敏、指标聚合/分位/并发采样、告警系统与 payload_alert 真实值、按类型保留与归档、错误诊断/Token 差异/多维统计、仪表盘多维筛选、ADR 0008（详见第 4.5 节） |
+| 9 | Worker 与后台管理 | 🚧 进行中 | [p9-worker-admin.md](phases/p9-worker-admin.md) | 1 | 任务表/重试/死信/手动重跑、后台模块整合 |
 | 10 | 单机/多实例高可用 | ⏳ 待开始 | [p10-ha-multiinstance.md](phases/p10-ha-multiinstance.md) | 4/8/9 | 分布式锁、会话共享、配置同步、任务协调 |
 | 11 | 插件与开放扩展 | ⏳ 待开始 | [p11-plugin-ext.md](phases/p11-plugin-ext.md) | 10 | 受控插件机制与第三方扩展 |
 | 12 | 全面验收与长期维护体系 | ⏳ 待开始 | [p12-acceptance.md](phases/p12-acceptance.md) | 全部 | 全量验收、文档/迁移/备份/兼容性长期维护 |
@@ -175,7 +175,15 @@
   - 诊断/统计：`diagnose.go`、`dashboard_metrics.go`、`adminmetrics.go` + 5 条只读路由。
   - 文档：`docs/adr/0008-phase8-observability.md`、`docs/adr/README.md` 登记；`.gitignore` 测试白名单 11 项。
 - **验收证据**：`go build ./internal/...`、`go vet` 通过；`go test ./internal/app/ ./internal/httpsrv/ ./internal/config/ ./internal/risk/ ./internal/observability/ -count=1 -p 4` 全绿；`check-code-gate.sh --changed-only` 通过；`check-kb-sync.sh` 通过。
-- **遗留（不阻断）**：三个后台任务默认关闭（需 settings 开启）；Token 差异用 `est_prompt_tokens` 代理；结构化日志未含 `cost`；管理端前端页面与通知留后续；多实例指标留阶段 10。
+- **遗留（不阻断）**：三个后台任务默认关闭（需 settings 开启）；Token 差异用 `est_prompt_tokens` 代理；费用事件及管理端监控页面见阶段 9，外部通知待接入。多实例指标留阶段 10。
+
+## 4.6 阶段 9 交付摘要（进行中）
+
+- 以 `0f8b62e9` 为基线，37 个任务由同一注册表调度。新增任务、运行和尝试记录表。订单独占一个并发名额，执行失败可重试、转死信、人工重跑。
+- 旧管理端 302 条路由通过快照核对。新增 8 条任务接口、3 条配置接口。后台“任务与监控”提供执行历史、指标、告警、配置及审计入口。新增 `request_cost` 费用事件。
+- 阶段 8 补齐 6 个本地模块的来源和 3 张主题卡。远端知识库同步、影响分析与钩子权限待 Linux 环境核验。
+- Windows 全量测试通过 995 项、跳过 132 项（含子测试）。另用隔离的 MariaDB 11.4.5 验证双 Runner、租约恢复和死信重跑。Linux amd64 已交叉构建。实际发布前仍需核查外部调度、站点路径及权限。
+- [验收与缺口](phases/p9-worker-admin.md#10-实施记录) · [ADR 0009](../adr/0009-worker-admin.md) · [运维手册](../runbooks/worker.md)
 
 ## 5. 阶段 0 关键结论（交接摘要）
 

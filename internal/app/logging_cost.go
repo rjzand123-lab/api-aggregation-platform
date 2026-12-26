@@ -16,7 +16,10 @@
 // 再加一段 SQL 会把它推过 240 行死线。本文件只做一件事，可单独审。
 package app
 
-import "log"
+import (
+	"context"
+	"log"
+)
 
 // writeRequestLogCost 把本次请求的**原价**写进 request_logs.cost。
 //
@@ -37,6 +40,7 @@ func (a *App) writeRequestLogCost(logID int64, cost float64) {
 	if a == nil || a.DB == nil || logID <= 0 || cost <= 0 {
 		return
 	}
+	a.StructuredLog(context.Background(), "info", "billing", "request_cost", map[string]any{"request_log_id": logID, "cost": cost})
 	if _, _, err := a.DB.Exec(
 		"UPDATE request_logs SET cost = ? WHERE id = ?", cost, logID); err != nil {
 		log.Printf("[log] request_logs.cost 回写失败 log_id=%d cost=%.6f: %v", logID, cost, err)

@@ -98,7 +98,7 @@ func (a *App) mihomoStart() error {
 	cmd.Stderr = logFile
 	// 关键：SysProcAttr 里不要额外继承 fd。PHP 侧用 3>&- 关掉 cron 的锁 fd，
 	// 这里 go 进程本身不开锁 fd，子进程默认只继承 0/1/2，等价于那个修复。
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setMihomoProcessGroup(cmd)
 
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("启动失败: %w", err)

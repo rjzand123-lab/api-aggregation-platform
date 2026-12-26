@@ -28,10 +28,12 @@ func adminLogoutHandler(s *Server, w http.ResponseWriter, r *http.Request, _ str
 }
 
 // adminMeHandler 当前管理员身份
-func adminMeHandler(_ *Server, w http.ResponseWriter, _ *http.Request, _ string, sess *session) {
-	apiOK(w, map[string]any{"admin": map[string]any{
-		"id": sess.UID, "username": sess.Name,
-	}})
+func adminMeHandler(s *Server, w http.ResponseWriter, r *http.Request, _ string, sess *session) {
+	data := map[string]any{"admin": map[string]any{"id": sess.UID, "username": sess.Name}}
+	if r.URL.Query().Get("modules") == "1" {
+		data["modules"] = s.adminModulesFor(sess, r)
+	}
+	apiOK(w, data)
 }
 
 // adminDebugReportHandler 前端 JS 报错落盘（独立文件 debuglog_client.go）

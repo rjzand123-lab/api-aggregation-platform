@@ -402,10 +402,10 @@ func All() []Spec
 
 ### 6.4 验收清单（阶段完成）
 
-- [ ] 14 项现有任务全部由 Worker 框架调度，无遗留 ticker 或第二套任务注册表。
+- [x] 原 Scheduler 的任务均由 Worker 注册和调度，旧双池计时循环已移除。
 - [ ] 进程重启、Worker 崩溃、租约过期三种情况均有自动化测试覆盖且通过。
-- [ ] 任务表/重试/死信/手动重跑可用，管理端任务页可查询与操作，操作有审计。
-- [ ] 246 条管理端路由由域模块注册表派生，快照等价测试通过。
+- [x] 任务表/重试/死信/手动重跑可用，管理端任务页可查询与操作，操作有审计。
+- [x] 基线 302 条管理路由已迁移，名称、只读与公开属性均通过快照核对。
 - [ ] 配置 schema 覆盖全部管理端可写键，非法输入拒绝，敏感配置不回显。
 - [ ] 操作审计表与写入封装上线，写路由审计覆盖率 100%。
 - [ ] `go test ./...` 全绿；新增测试全部运行并记录命令与结果。
@@ -463,3 +463,31 @@ func All() []Spec
 4. 配置 schema 单点注册与校验，敏感值不回显；操作审计写路由全覆盖。
 5. `go test ./...` 全绿，新增测试与集成测试全部运行通过，命令与结果写入提交说明；阶段验收清单逐项勾选并由主代理评审。
 6. 旧 ticker、本地文件锁、三张手工路由表已删除，不存在新旧两套任务/路由机制。
+
+## 10. 实施记录
+
+2026-12-26，以 `0f8b62e9` 为准。旧计划中的任务和路由数量早于阶段 8。发布及回滚以[运维手册](../../runbooks/worker.md)为准，设计取舍见 [ADR 0009](../../adr/0009-worker-admin.md)。
+
+### 10.1 调度与后台
+
+`internal/app/worker_tasks.go` 登记 37 项任务。订单组三项每 30 秒运行。`mihomo`、`relay_cron`、`refresh_workbuddy` 和 `coding_ref` 分别改名为 `mihomo_keepalive`、`relay_account_cron`、`workbuddy_refresh`、`coding_ref_fetch`。模型目录更新每小时检查，按日去重。日志清理按小时调度。`billing_v2_worker` 恢复预扣，`reconcile_billing` 单独执行每日对账。阶段 8 的指标、告警评估和归档保留原开关。任务死信与校验差异写入站内告警。
+
+迁移 `2026122603` 新建 `worker_jobs`、`worker_runs`、`worker_attempts`，复用已有管理审计表。未提供双轨开关。快照涵盖 300 条原路由及 2 条菜单路由，新增 8 条 Worker 和 3 条配置接口。页面均相对当前管理目录。
+
+| 模块 | 管理入口与覆盖范围 |
+|---|---|
+| 用户、密钥 | `users.html`、`keys.html` |
+| 渠道、账号、模型 | `sources.html`、`proxy.html`、`models.html` |
+| 调度、会话 | `dispatch_settings`、`session_settings` 等接口，沿用原设置入口 |
+| 计费、套餐 | `prices.html`、`orders.html`、`products.html`，独立账本管理页待补 |
+| 日志、监控 | `logs.html`、`dashboard.html`、`worker.html` 的指标与告警 |
+| 配置、安全 | `settings.html`、`moderation.html` 及 `worker.html` 的配置与审计 |
+| Worker | `worker.html` 的任务、运行记录和手动操作 |
+| 插件 | 待阶段 11 |
+
+### 10.2 验证和余项
+
+- Windows 运行 `go test ./... -count=1 -p 4 -json`，含子测试通过 995 项、跳过 132 项。`go vet ./...` 通过。另在 MariaDB 11.4.5 空测试库通过 `go test ./internal/app -run '^TestWorkerDB$' -count=1 -v`，覆盖双 Runner、过期租约、旧凭证拒写、重试与死信、重跑、告警去重、套餐在途预扣保护和配置版本刷新。
+- Linux amd64、CGO 关闭，`go build ./internal/...`、`go vet ./internal/...` 和主程序交叉编译通过。Git Bash 检查 `run.sh` 语法和 `scripts/check-modules.sh` 通过。Windows 空目录验证安装页和健康检查。Edge 使用模拟接口验证桌面与窄屏的手动执行、重试及 CSRF。
+- 未完成 Linux 进程强杀、真实站点端到端验证及重负载下订单抖动测试。发布前必须排查外部 relay 与 coding-ref 作业，核对站点属主及权限。当前环境没有服务器结构门禁和知识库工具。
+- 旧同步回调中仅写日志的错误无法触发重试，取消依赖回调配合。复杂配置仍用专用编辑器，尚未验证所有旧键。审计已检查写路由元数据，逐接口写库回归与普通审计失败后的持久补偿仍待完成。现有菜单保留原页面布局，按权限展示新增入口。

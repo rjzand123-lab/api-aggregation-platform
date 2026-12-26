@@ -54,7 +54,7 @@ func (a *App) releaseFreeDailyClaim(userID int, day string) {
 //
 // 放在本文件而不是 scheduler.go：scheduler.go 已 200 行（目标线），
 // 且「免费额度怎么发」属于本文件的职责，调度器只该知道「调一下」。
-func (s *Scheduler) maybeFreeDaily() {
+func (s *workerTasks) maybeFreeDaily() {
 	day := s.app.Now().Format("2006-01-02")
 	if n := s.app.GrantFreeDailyAll(day); n > 0 {
 		log.Printf("免费日额度：%s 发放 %d 人", day, n)

@@ -12,7 +12,7 @@ import "log"
 // 每分钟跑一次，但真正写库很少：只有「样本够多、够稳定、且与现值差异 >20%」
 // 才会写（边界见 ratio_calib.go 文件头）。所以它平时只是几毫秒的一次
 // GROUP BY，不会把值改来改去。
-func (s *Scheduler) maybeCalibrateRatio() {
+func (s *workerTasks) maybeCalibrateRatio() {
 	if n := s.app.CalibrateRatios(14); n > 0 {
 		log.Printf("换算系数校准：本轮更新 %d 个源", n)
 	}

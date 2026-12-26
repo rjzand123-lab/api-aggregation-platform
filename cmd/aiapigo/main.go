@@ -3,6 +3,7 @@
 package main
 
 import (
+	"aiapigo"
 	"aiapigo/internal/app"
 	"aiapigo/internal/config"
 	"aiapigo/internal/httpsrv"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -50,6 +52,11 @@ func main() {
 	// 首次安装时配置文件还不存在，app.New 必然失败，
 	// 若在这里 Fatal 就永远进不去安装页面了。
 	if st := install.Detect(*root); !st.Installed {
+		if _, statErr := os.Stat(filepath.Join(*root, "static", "install.html")); os.IsNotExist(statErr) {
+			if err := assets.Bootstrap(*root); err != nil {
+				log.Fatalf("初始化站点资源失败: %v", err)
+			}
+		}
 		log.Printf("检测到未安装（缺少 %s），启动安装向导模式", st.LockPath)
 		log.Printf("请在浏览器打开 http://<本机IP>:%s/install 完成安装",
 			portOf(*addr))
@@ -118,8 +125,10 @@ func main() {
 	}()
 
 	// 定时任务（mihomo 保活 / coding-ref 每日一次 / 反代积分与签到，全部内置）
-	sched := app.NewScheduler(a)
-	sched.Start()
+	runner, err := a.StartWorker()
+	if err != nil {
+		log.Fatalf("Worker 初始化失败: %v", err)
+	}
 
 	// 调试开关初始状态：配置文件的 debug 段 或 后台落库的运行时开关
 	// （两者任一为真即视为调试开启，与 PHP debug_enabled() 语义一致）
@@ -143,7 +152,7 @@ func main() {
 	go func() {
 		log.Printf("HTTP 服务监听 %s（站点根 %s）", *addr, *root)
 		// 构建身份打进启动日志（2026-12-08）。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		bi := app.CurrentBuild()
 		log.Printf("构建身份: 编译于 %s（%s，来源 %s），进程启动于 %s",
 			bi.Time, bi.Commit, bi.Source, bi.StartTime)
@@ -161,7 +170,11 @@ func main() {
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
 	log.Printf("收到退出信号，正在关闭…")
-	sched.Stop()
+	drain, stopWorker := context.WithTimeout(context.Background(), a.WorkerDrainTimeout())
+	if err := runner.Stop(drain); err != nil {
+		log.Printf("Worker 等待超时，未完成任务由租约回收: %v", err)
+	}
+	stopWorker()
 	// 顺序很关键（缺陷 #1）：先停监听并等在途 handler 跑完——它们才会把
 	// 「日志 + 扣费」任务入队；再 drain 队列等全部落库；最后才关库。
 	// 早期直接 httpSrv.Close()+a.DB.Close()（都不等待）会丢掉在途扣费。
@@ -172,6 +185,7 @@ func main() {
 	}
 	cancel()
 	a.CloseBillingQueue()
+	app.StopAdminAuditQueue()
 	a.DB.Close()
 	a.Redis.Close()
 }

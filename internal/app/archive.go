@@ -526,19 +526,19 @@ func (a *App) ArchiveLogsNow() (created int, err error) {
 // maybeArchiveLogs 每日一次日志归档（受 settings log_archive_enabled 控制，默认关闭）
 //
 // 成功后才写当日标记；失败不写标记，下一轮巡检会重试。
-func (s *Scheduler) maybeArchiveLogs() {
+func (s *workerTasks) maybeArchiveLogs() error {
 	if !s.app.ArchiveEnabled() {
-		return
+		return nil
 	}
 	today := s.app.Now().Format("2006-01-02")
 	if s.app.Redis != nil {
 		if v, err := s.app.Redis.Get(logArchiveMarkKey); err == nil && v == today {
-			return // 今天已归档过
+			return nil
 		}
 	}
 	n, err := s.app.ArchiveLogsNow()
 	if err != nil {
-		return // ArchiveLogsNow 已记日志；不写标记以便重试
+		return err
 	}
 	if s.app.Redis != nil {
 		s.app.Redis.SetEX(logArchiveMarkKey, 25*3600, today)
@@ -546,4 +546,5 @@ func (s *Scheduler) maybeArchiveLogs() {
 	if n > 0 {
 		log.Printf("日志归档完成：生成 %d 个归档文件", n)
 	}
+	return nil
 }

@@ -166,6 +166,7 @@ func (a *App) PayOrderPurgeStats(days int) map[string]any {
 	}
 	return out
 }
+
 // payOrderPurgeMarkKey 每日订单清理的幂等标记键
 const payOrderPurgeMarkKey = "purge:pay_orders"
 
@@ -174,23 +175,24 @@ const payOrderPurgeMarkKey = "purge:pay_orders"
 // 与 maybePurgeExpiredLogs 同一套幂等思路（Redis 日期标记 + 成功后写标记）。
 // 单独一个标记键而不是并进日志清理：两者的保留期配置不同，
 // 共用一个标记会让「改了订单保留期」当天不生效。
-func (s *Scheduler) maybePurgePayOrders() {
+func (s *workerTasks) maybePurgePayOrders() error {
 	today := s.app.Now().Format("2006-01-02")
 	if v, err := s.app.Redis.Get(payOrderPurgeMarkKey); err == nil && v == today {
-		return // 今天已清理过
+		return nil // 今天已清理过
 	}
 	n, err := s.app.PurgePayOrders(s.app.PayOrderRetainDays())
 	if err != nil {
 		// 失败不写标记：下一轮 tick 重试，不让过期数据再积压一天
-		return
+		return err
 	}
 	// 订单删掉之后，对应的发货记录就成了孤儿；顺手清一次。
 	// 必须排在订单清理**之后**：先清孤儿会漏掉「本轮刚删掉的订单」那批。
 	if _, oerr := s.app.PurgePayDeliverOrphans(); oerr != nil {
-		return
+		return oerr
 	}
 	s.app.Redis.SetEX(payOrderPurgeMarkKey, 25*3600, today)
 	if n > 0 {
 		log.Printf("订单过期清理完成：删除 %d 条未支付订单", n)
 	}
+	return nil
 }

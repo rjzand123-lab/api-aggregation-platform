@@ -16,7 +16,7 @@ const migrateMarkKey = "schema_migration_version"
 // 2026-12-25 追加：阶段 5 估算器/模型能力/原文保留 3 表 + request_logs 诊断补列。
 // 2026-12-26 追加：阶段 6 对账域（reconciliation_runs / finance_anomalies）。
 // 2026-12-26 追加：阶段 8 可观测性（request_logs 指标补列 + metrics_*/alert*/log_archive_index 6 表）。
-const currentSchemaVersion = 2026122602
+const currentSchemaVersion = 2026122603
 
 // migrationMark 迁移标记值 = 版本号 + 迁移清单指纹（2026-12-05 线上事故后加）。
 // 指纹覆盖清单内容，忘记 bump 版本号也能自愈；只取表名列名不取 DDL 全文。

@@ -1,29 +1,13 @@
-// 阶段 7 T7.12：管理写操作审计钩子。
-//
-// 挂在哪：handleAdminAPI 在 CSRF 校验通过、准备调 entry.h 时，对**写路由**
-// （ro=false）套一层响应记录器：执行后记一条 admin_audit_logs。读路由不记
-// （只读操作不改变任何东西，落表只会淹没真正的写操作）。
-
-//
-// 为什么不记「被 RBAC/CSRF 拒掉」的请求：它们没到 handler，不算一次操作；
-// 且 401/403/405 的请求量在越权尝试下会很大。T7.12 验收的「写路由成功/失败
-// 均落一条」指 handler 执行后的结果（成功 → result=1，handler 内部报错 →
-// result=0，见 adminaudit_result.go 的实现）。安全拒绝的留痕走登录尝试与
-
-// 风控事件（app/riskevent.go）。
-//
-// 目标对象怎么来：从 query 与 body 白名单字段里找第一个命中的 id 键
-// （id/user_id/key_id/...），填 target_id；target_type 按 route 前缀归类
-// （app.AdminAuditTargetType）。找不到就留空——审计行仍写（谁、什么时候、
-
-// 调了什么路由、结果如何），只是「对哪个对象」为空。
-
+// 管理端审计。只保留操作类别、受控目标标识和执行状态。
 package httpsrv
 
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"aiapigo/internal/app"
@@ -76,51 +60,84 @@ func (a *adminAuditResp) Unwrap() http.ResponseWriter { return a.ResponseWriter 
 // 会沿包装链查不到。显式透传这个标记，行为与未包装时一致。
 func (a *adminAuditResp) IsAdminResponse() bool { return true }
 
-// auditAdminWrite 执行写路由并落一条管理操作审计（handleAdminAPI 调用）
-//
-// 位置：所有前置校验（方法收口、CSRF）通过之后、handler 之前。
-// 审计写失败不影响响应（app 层队列丢弃），也绝不让 handler panic 被吞。
+var auditIdentifier = regexp.MustCompile("^[a-zA-Z0-9_.-]{1,64}$")
+
+// Only retain identifiers from bounded worker/config requests. Never copy a secret value.
+func auditEntry(r *http.Request, sess *session, meta adminRoute, route string) app.AdminAuditEntry {
+	typ, id := adminAuditTargetOf(r, route)
+	if _, err := strconv.ParseUint(id, 10, 64); err != nil {
+		id = ""
+	}
+	if (meta.module == "worker" || meta.module == "config") && r.Body != nil && r.ContentLength > 0 && r.ContentLength <= 65536 {
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 65537))
+		r.Body.Close()
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		var b map[string]any
+		if err == nil && json.Unmarshal(raw, &b) == nil {
+			typ = meta.module
+			if key, ok := b["key"].(string); ok && meta.module == "config" && auditIdentifier.MatchString(key) {
+				id = key
+			}
+			if code, ok := b["code"].(string); ok && meta.module == "worker" && auditIdentifier.MatchString(code) {
+				id = code
+			}
+			if n, ok := b["id"].(float64); ok && n > 0 && meta.module == "worker" {
+				id = strconv.FormatInt(int64(n), 10)
+			}
+		}
+	}
+	e := app.AdminAuditEntry{Route: route, Method: r.Method, TargetType: typ, TargetID: id, ClientIP: clientIP(r), UserAgent: r.UserAgent(), RequestID: observability.RequestIDFrom(r.Context())}
+	if sess != nil {
+		e.AdminID = sess.UID
+		e.AdminUsername = sess.Name
+	}
+	return e
+}
+
+func (s *Server) auditDenied(r *http.Request, sess *session, m adminRoute, name string) {
+	if m.audit == "" {
+		return
+	}
+	e := auditEntry(r, sess, m, name)
+	e.ErrorMessage = "denied"
+	s.App.WriteAdminAudit(e)
+}
+
 func (s *Server) auditAdminWrite(w http.ResponseWriter, r *http.Request, entry adminRoute, route string, sess *session) {
-	// 读路由不记（只读操作不改变任何东西）
-	if entry.ro {
+	if entry.ro && !entry.sensitive {
 		entry.h(s, w, r, route, sess)
 		return
 	}
+	e := auditEntry(r, sess, entry, route)
+	// Append intent before critical side effects. Never mutate historical audit rows.
+	if entry.critical {
+		detail, _ := json.Marshal(map[string]string{"action": entry.audit, "status": "requested"})
+		e.Detail = string(detail)
+		e.Result = 2
+		if err := s.App.WriteAdminAuditSync(e); err != nil {
+			apiErr(w, "审计服务不可用，操作未执行", 503)
+			return
+		}
+	}
 	rec := &adminAuditResp{ResponseWriter: w}
-	// 取「目标对象」要在 handler 之前：handler 可能改写 query 或消费 body。
-	targetType, targetID := adminAuditTargetOf(r, route)
-	// 变更摘要：body 白名单字段（app.WriteAdminAudit 里再过一遍脱敏）
-	detail := adminAuditDetailOf(r)
-	// 调 handler（不 recover：panic 由外层 recoverPanic 处理，审计仍应在
-	// 「已发请求」的事实上留痕——所以简单起见先记「已执行」再判结果）
+	completed := false
+	defer func() {
+		status := "error"
+		e.Result = 0
+		if completed {
+			e.Result, _ = adminAuditResultOf(rec)
+			if e.Result == 1 {
+				status = "ok"
+			}
+		}
+		detail, _ := json.Marshal(map[string]string{"action": entry.audit, "status": status})
+		e.Detail = string(detail)
+		if err := s.App.WriteAdminAuditSync(e); err != nil && s != nil && s.App != nil && s.App.DB != nil {
+			s.App.WriteAdminAudit(e)
+		}
+	}()
 	entry.h(s, rec, r, route, sess)
-	result, errMsg := adminAuditResultOf(rec)
-	s.recordAdminAudit(r, sess, route, targetType, targetID, result, errMsg, detail)
-}
-
-// recordAdminAudit 组装并投递一条管理操作审计（异步，不阻塞响应已发完的路径）
-func (s *Server) recordAdminAudit(r *http.Request, sess *session, route, targetType, targetID string, result int, errMsg, detail string) {
-	if s == nil || s.App == nil {
-		return
-	}
-	adminID, adminName := 0, ""
-	if sess != nil {
-		adminID, adminName = sess.UID, sess.Name
-	}
-	s.App.WriteAdminAudit(app.AdminAuditEntry{
-		AdminID:       adminID,
-		AdminUsername: adminName,
-		Route:         route,
-		Method:        r.Method,
-		TargetType:    targetType,
-		TargetID:      targetID,
-		Result:        result,
-		ErrorMessage:  errMsg,
-		ClientIP:      clientIP(r),
-		UserAgent:     r.Header.Get("User-Agent"),
-		RequestID:     observability.RequestIDFrom(r.Context()),
-		Detail:        detail,
-	})
+	completed = true
 }
 
 // adminAuditResultOf 从响应记录器判「成功/失败」与错误文案

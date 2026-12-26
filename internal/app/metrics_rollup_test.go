@@ -118,10 +118,10 @@ func TestRollupBucketMerge(t *testing.T) {
 
 // TestRollupDisabledNoop 开关关闭 / 无 DB 时任务静默返回不 panic。
 func TestRollupDisabledNoop(t *testing.T) {
-	s := &Scheduler{app: &App{}}
+	s := &workerTasks{app: &App{}}
 	s.maybeMetricsRollup()
-	(&Scheduler{}).maybeMetricsRollup()
-	s2 := &Scheduler{app: &App{}, stop: make(chan struct{})}
+	(&workerTasks{}).maybeMetricsRollup()
+	s2 := &workerTasks{app: newCtxTestApp(map[string]string{metricsRollupEnabledKey: "0"})}
 	s2.maybeMetricsRollup()
 }
 

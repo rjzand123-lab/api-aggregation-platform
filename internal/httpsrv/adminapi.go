@@ -47,7 +47,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	// trae_login_callback 是手机扫码后被跳转回来的地址，既无管理端会话
 	// 也不可能带 CSRF 头；安全性由 crypto/rand 生成的一次性 state 保证。
 	if entry.pub {
-		entry.h(s, w, r, route, nil)
+		s.auditAdminWrite(w, r, entry, route, nil)
 		return
 	}
 
@@ -61,6 +61,7 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	// 未知路由仍在上面回 404 形状；放在方法收口与 CSRF 之前，越权请求连写方法
 	// 校验都不用等。空权限点（既没显式标注也推不出）按拒绝处理，见 adminperm.go。
 	if !s.requireAdminPerm(w, sess, entry, route) {
+		s.auditDenied(r, sess, entry, route)
 		return
 	}
 	// 自用模式：纯付费运营相关的管理端接口一律 404（2026-11-23）
@@ -76,9 +77,11 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	// 只读性来自 adminHandlers 的 ro 标记，不再查独立的 adminReadOnlyRoutes
 	// ——与用户端同构：少一张表就少一处漂移。
 	if !requireWriteMethodRO(w, r, entry.ro) {
+		s.auditDenied(r, sess, entry, route)
 		return
 	}
 	if !checkCSRF(r, sess) {
+		s.auditDenied(r, sess, entry, route)
 		apiErr(w, "CSRF 校验失败，请刷新页面重试", 403)
 		return
 	}

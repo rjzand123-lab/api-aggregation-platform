@@ -255,10 +255,25 @@
       var settled = false;
       // 管理端额外取一次菜单配置；用户端没有自定义菜单，跳过这个请求
       var isAdmin = host.getAttribute('data-sidebar') === 'admin';
+      function useMenu(data) {
+        if (!data || !data.modules) return null;
+        var can = new Set(data.modules.flatMap(function (m) { return m.routes; }));
+        if (can.has('worker_jobs') || can.has('alerts_list') || can.has('dashboard_metrics') || can.has('audit_ops') || can.has('config_schema')) {
+          var items = cfg.nav.slice();
+          var pos = items.findIndex(function (item) { return item.href === 'logs.html'; });
+          items.splice(pos + 1, 0, {href:'worker.html', label:'任务与监控', icon:'logs'});
+          cfg = Object.assign({}, cfg, {nav:items});
+        }
+        return data.layout || null;
+      }
       var layoutReq = isAdmin
         ? fetch('/api/admin?route=menu_layout', { credentials: 'same-origin' })
             .then(function (r) { return r.json(); })
-            .then(function (j) { return (j && j.data && j.data.layout) || null; })
+            .then(function (j) {
+              if (j && j.data && j.data.modules) return useMenu(j.data);
+              return fetch('/api/admin?route=me&modules=1', {credentials:'same-origin'})
+                .then(function(r){ return r.json(); }).then(function(me){return useMenu(me.data);});
+            })
             .catch(function () { return null; })
         : Promise.resolve(null);
 

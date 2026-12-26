@@ -1,4 +1,4 @@
-// 阶段 6 账本后台 Worker（Scheduler 巡检池每分钟一跳）：过期 hold 恢复 + 每日对账。
+// 阶段 6 账本后台 Worker（Worker 每分钟执行）：过期 hold 恢复 + 每日对账。
 // 过期 hold 恢复：扫描「已过期的 active hold」（expires_at 与 lease_until 都过期，见 HoldExpired），查 request_logs 终态观测，
 // 由 PlanRecovery/RecoverExpired 决策：有日志/用量 → Settle（含估算标记）；无日志也无用量 → Release；单笔失败不影响其余。
 // 每日对账：每天跑一次 billingv2.Reconcile(kind=daily)（本地日期标记，失败保留标记让下次巡检重试——对账幂等）；
@@ -136,39 +136,6 @@ func (a *App) RecoverExpiredHoldsOnce(now time.Time) (billingv2.RecoveryStats, e
 			stats.Scanned, stats.Settled, stats.Released, stats.Failed)
 	}
 	return stats, err
-}
-
-// maybeBillingV2Worker Scheduler 巡检池任务：每分钟调一次；只有 v2 开启时动作。
-func (s *Scheduler) maybeBillingV2Worker() {
-	if s == nil || s.app == nil || !s.app.BillingV2Enabled() {
-		return
-	}
-	// ① 过期 hold 恢复（轻量：一条索引扫描）
-	if _, err := s.app.RecoverExpiredHoldsOnce(s.app.Now()); err != nil {
-		log.Printf("[billingv2] 过期 hold 恢复失败: %v", err)
-	}
-	// ② 每日对账（一天一次；失败不写标记，下次巡检重试）
-	day := s.app.Now().Format("2006-01-02")
-	if s.app.SettingGet(settingLastReconcileDay, "") == day {
-		return
-	}
-	st := s.app.BillingV2Store()
-	if st == nil {
-		return
-	}
-	res, err := st.Reconcile(billingv2.ReconcileKindDaily)
-	if err != nil {
-		log.Printf("[billingv2] 每日对账失败: %v", err)
-		return
-	}
-	if err := s.app.SettingPut(settingLastReconcileDay, day); err != nil {
-		log.Printf("[billingv2] 写对账日期标记失败: %v", err)
-	}
-	if len(res.Anomalies) > 0 {
-		log.Printf("[billingv2] 每日对账 run=%d 检出 %d 条异常（详见 finance_anomalies）", res.RunID, len(res.Anomalies))
-	} else {
-		log.Printf("[billingv2] 每日对账 run=%d 通过", res.RunID)
-	}
 }
 
 // 值读取小工具（行 map）

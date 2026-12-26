@@ -34,7 +34,7 @@ var blockedPrefixes = []string{
 //
 // 详细决策记录已移入知识库与提交说明。
 var blockedFiles = []string{
-	"/go.mod", "/go.sum", "/README.md", "/run.sh", "/DEPLOY.md",
+	"/assets.go", "/aiapigo", "/aiapigo-linux-amd64", "/go.mod", "/go.sum", "/README.md", "/run.sh", "/DEPLOY.md",
 }
 
 // staticHandler 托管静态文件
