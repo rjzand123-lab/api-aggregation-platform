@@ -108,7 +108,7 @@ func ModerationSkeletonScan(text string) ModerationSkeletonResult {
 	}
 	mt := skeletonMatchers()
 	hits := mt.scanText(text)
-	if len(hits) == 0 {
+	if len(hits.anchors) == 0 {
 		return out
 	}
 	for _, fam := range skeletonFamilies {

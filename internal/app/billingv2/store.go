@@ -192,3 +192,9 @@ func fuzzyNoRows(err error) bool {
 	}
 	return strings.Contains(err.Error(), "no rows")
 }
+
+// MariaDB 快照隔离下并发更新返回 ER_CHECKREAD，需要新事务重新读取幂等结果。
+func snapshotConflict(err error) bool {
+	var dbErr *mydb.Err
+	return errors.As(err, &dbErr) && dbErr.Code == 1020
+}

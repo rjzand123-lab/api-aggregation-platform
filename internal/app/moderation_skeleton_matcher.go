@@ -89,7 +89,9 @@ func normPos(raw string, off int) int32 {
 
 // skeletonMatcher 锚串自动机 + 锚串原文 → 压平形式 / rune 长度
 type skeletonMatcher struct {
-	ac   *acMatcher
+	ac *acMatcher
+	// BMP 根状态直接查表。-1 跳过标点，0 回到根状态，正数为首字符命中的节点。
+	root [65536]int32
 	flat map[string]string
 	lens []int32 // 与 ac.patterns 对齐：每条锚串的 rune 长度
 }
@@ -128,44 +130,84 @@ func skeletonMatchers() *skeletonMatcher {
 		for i, a := range anchors {
 			m.lens[i] = int32(len([]rune(a)))
 		}
+		for i := range m.root {
+			r := rune(i)
+			switch {
+			case r == '\n' || r == '\r':
+				r = 0
+			case r >= 'A' && r <= 'Z':
+				r += 'a' - 'A'
+			case !unicode.IsLetter(r) && !unicode.IsDigit(r):
+				m.root[i] = -1
+				continue
+			}
+			m.root[i] = m.ac.nodes[0].next[r]
+		}
 		skeletonAC = m
 	})
 	return skeletonAC
+}
+
+// 在同一次遍历中检查三种特殊特征的必要字符，避免再次扫描无关文本。
+type skeletonScan struct {
+	anchors           map[string][]int32
+	chain, cue, upper bool
 }
 
 // scanText 一遍走完「归一化 + 自动机」，返回每条命中锚串的出现位置（升序）
 //
 // 位置是**命中串起始处**的归一化 rune 下标。同一条锚串可能命中很多次，
 // 全部保留：窗口判定需要知道最近的那一次在哪里。
-func (m *skeletonMatcher) scanText(text string) map[string][]int32 {
+func (m *skeletonMatcher) scanText(text string) skeletonScan {
+	var scan skeletonScan
 	// 位置表按下标存，不用 map：49.6 万字符实测 1.4 万个命中点，
 	// 每个点都做一次 map 哈希要 3 毫秒；下标寻址几乎免费。
 	raw := make([][]int32, len(m.ac.patterns))
 	cur := int32(0)
 	var pos int32
 	for _, r := range text {
-		if r < 0x80 {
-			switch {
-			case r == '\n' || r == '\r':
-				r = 0
-			case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
-			case r >= 'A' && r <= 'Z':
-				r += 32
-			default:
+		switch r {
+		case '>':
+			scan.chain = true
+		case '按':
+			scan.cue = true
+		case '_':
+			scan.upper = true
+		}
+		if cur == 0 && r < 65536 {
+			nx := m.root[r]
+			if nx < 0 {
 				continue
 			}
-		} else if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
-			continue
-		}
-		for {
-			if nx, ok := m.ac.nodes[cur].next[r]; ok {
-				cur = nx
-				break
+			if nx == 0 {
+				pos++
+				continue
 			}
-			if cur == 0 {
-				break
+			cur = nx
+		} else {
+			if r < 0x80 {
+				switch {
+				case r == '\n' || r == '\r':
+					r = 0
+				case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+				case r >= 'A' && r <= 'Z':
+					r += 32
+				default:
+					continue
+				}
+			} else if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+				continue
 			}
-			cur = m.ac.nodes[cur].fail
+			for {
+				if nx, ok := m.ac.nodes[cur].next[r]; ok {
+					cur = nx
+					break
+				}
+				if cur == 0 {
+					break
+				}
+				cur = m.ac.nodes[cur].fail
+			}
 		}
 		for _, pi := range m.ac.nodes[cur].out {
 			start := pos - m.lens[pi] + 1
@@ -186,7 +228,8 @@ func (m *skeletonMatcher) scanText(text string) map[string][]int32 {
 		}
 		out[m.ac.patterns[pi]] = ps
 	}
-	return out
+	scan.anchors = out
+	return scan
 }
 
 // occ 某条锚串的出现位置（原始表里查不到就返回 nil）

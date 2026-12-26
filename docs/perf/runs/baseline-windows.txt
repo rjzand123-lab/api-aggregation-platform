@@ -1,0 +1,11 @@
+goos: windows
+goarch: amd64
+pkg: aiapigo/internal/app
+cpu: 12th Gen Intel(R) Core(TM) i9-12900H
+BenchmarkSkeletonScan-20    	      72	   6237917 ns/op
+BenchmarkSkeletonScan-20    	      70	   5913476 ns/op
+BenchmarkSkeletonScan-20    	      79	   5982509 ns/op
+BenchmarkSkeletonScan-20    	      79	   5888387 ns/op
+BenchmarkSkeletonScan-20    	      80	   5925842 ns/op
+PASS
+ok  	aiapigo/internal/app	2.620s

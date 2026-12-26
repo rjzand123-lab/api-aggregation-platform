@@ -1,0 +1,11 @@
+{
+  "platform": [
+    "goos: windows",
+    "goarch: amd64",
+    "cpu: 12th Gen Intel(R) Core(TM) i9-12900H"
+  ],
+  "ns_op": {
+    "BenchmarkSkeletonScan-20": 5925842.0
+  },
+  "regression": 0.25
+}

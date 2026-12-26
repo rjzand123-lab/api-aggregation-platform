@@ -51,11 +51,11 @@ func (r billingV2Recovery) Release(requestID, reason string) error {
 func (r billingV2Recovery) ListExpiredActive(now time.Time) ([]billingv2.HeldRecoveryCandidate, error) {
 	rows, err := r.app.DB.Query(
 		`SELECT id, request_id, account_id, amount_u, estimated_u, actual_u, has_actual, status,
-		        created_at, updated_at, expires_at, lease_owner, lease_until, settle_entry_id
+		        UNIX_TIMESTAMP(created_at) AS created_at, UNIX_TIMESTAMP(updated_at) AS updated_at, UNIX_TIMESTAMP(expires_at) AS expires_at, lease_owner, UNIX_TIMESTAMP(lease_until) AS lease_until, settle_entry_id
 		 FROM holds
 		 WHERE status = 'active'
-		   AND (expires_at = 0 OR expires_at <= ?)
-		   AND (lease_until = 0 OR lease_until <= ?)
+		   AND expires_at <= FROM_UNIXTIME(?)
+		   AND (lease_until IS NULL OR lease_until <= FROM_UNIXTIME(?))
 		 ORDER BY id ASC LIMIT 200`, now.Unix(), now.Unix())
 	if err != nil {
 		return nil, err

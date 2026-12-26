@@ -1,5 +1,5 @@
 // 对账与异常检测（p6-billing-tokenplan §4.3、§6.2、任务 6.9）。
-// 每项差异落一条 finance_anomalies：balance_mismatch（available_u + frozen_u ≠ SUM(amount_u)）、orphan_hold（过期仍 active）、
+// 每项差异落一条 finance_anomalies：balance_mismatch（available_u + frozen_u ≠ SUM(amount_u + frozen_delta_u)）、orphan_hold（过期仍 active）、
 // missing_settle（成功且有 hold 却未结算/释放）、settle_no_request（有结算无请求）、negative_balance、
 // plan_overdraw（套餐 used + reserved 与消费明细不符或超 quota）、snapshot_missing。修复只写调整分录（entry_type=adjust，
 // 幂等键 reconcile:fix:<anomaly>），不直接 UPDATE money_accounts；其余类型交人工（Reverse）或 Worker（orphan_hold）。详见 ADR 0006 §7。
@@ -108,8 +108,8 @@ const (
 	sqlAnomResolve = "UPDATE finance_anomalies SET status = ?, resolution = ?, resolved_by = ?, resolved_at = ? WHERE id = ? AND status = 'open'"
 
 	sqlAllAccounts  = "SELECT id, owner_type, owner_id, available_u, frozen_u FROM money_accounts ORDER BY id ASC"
-	sqlAllHolds     = "SELECT id, request_id, account_id, amount_u, status, created_at, updated_at, expires_at, lease_until FROM holds"
-	sqlExpiredHolds = "SELECT id, request_id, account_id, amount_u, status, created_at, updated_at, expires_at, lease_until " +
+	sqlAllHolds     = "SELECT id, request_id, account_id, amount_u, status, UNIX_TIMESTAMP(created_at) AS created_at, UNIX_TIMESTAMP(updated_at) AS updated_at, UNIX_TIMESTAMP(expires_at) AS expires_at, UNIX_TIMESTAMP(lease_until) AS lease_until FROM holds"
+	sqlExpiredHolds = "SELECT id, request_id, account_id, amount_u, status, UNIX_TIMESTAMP(created_at) AS created_at, UNIX_TIMESTAMP(updated_at) AS updated_at, UNIX_TIMESTAMP(expires_at) AS expires_at, UNIX_TIMESTAMP(lease_until) AS lease_until " +
 		"FROM holds ORDER BY id ASC"
 
 	sqlSettledLogsWithoutSettle = "SELECT l.request_id FROM request_logs l " +
@@ -248,7 +248,7 @@ func (s *Store) detectAnomalies(runID, nowUnix int64) ([]*Anomaly, ReconcileSumm
 		return nil
 	}
 
-	// ① 账户余额 vs 账本净额（available + frozen == SUM(amount_u)）
+	// ① 账户余额 vs 账本净额（available + frozen == SUM(amount_u + frozen_delta_u)）
 	rows, err := s.db.Query(sqlAllAccounts)
 	if err != nil {
 		return nil, sum, fmt.Errorf("billingv2: 查账户失败: %w", err)

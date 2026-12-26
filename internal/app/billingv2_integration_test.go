@@ -182,12 +182,12 @@ func (m *p6MemStore) query(sql string, args ...any) ([]map[string]any, error) {
 		return nil, nil
 	case strings.Contains(q, "FROM ledger_entries"):
 		switch {
-		case strings.Contains(q, "SUM(amount_u)"):
+		case strings.Contains(q, "SUM(amount_u + frozen_delta_u)"):
 			id := p6Int(args[0])
 			var sum int64
 			for _, e := range m.entries {
 				if e.AccountID == id {
-					sum += e.AmountU
+					sum += e.AmountU + e.FrozenDeltaU
 				}
 			}
 			return []map[string]any{{"total": sum}}, nil
@@ -256,7 +256,7 @@ func (m *p6MemStore) exec(sql string, args ...any) (int64, int64, error) {
 		m.nextAcct++
 		m.accounts = append(m.accounts, a)
 		return 1, a.ID, nil
-	case strings.HasPrefix(q, "UPDATE money_accounts SET frozen_u = frozen_u + ?, available_u = available_u - ?, version = version + 1, updated_at = ? WHERE id = ? AND available_u >= ?"):
+	case strings.HasPrefix(q, "UPDATE money_accounts SET frozen_u = frozen_u + ?, available_u = available_u - ?, version = version + 1, updated_at = FROM_UNIXTIME(?) WHERE id = ? AND available_u >= ?"):
 		amount, id := p6Int(args[0]), p6Int(args[3])
 		a := m.findAccountByID(id)
 		if a == nil || a.AvailableU < amount {
@@ -267,7 +267,7 @@ func (m *p6MemStore) exec(sql string, args ...any) (int64, int64, error) {
 		a.Version++
 		a.UpdatedAt = time.Unix(p6Int(args[2]), 0).UTC()
 		return 1, 0, nil
-	case strings.HasPrefix(q, "UPDATE money_accounts SET frozen_u = frozen_u + ?, available_u = available_u - ?, version = version + 1, updated_at = ? WHERE id = ?"):
+	case strings.HasPrefix(q, "UPDATE money_accounts SET frozen_u = frozen_u + ?, available_u = available_u - ?, version = version + 1, updated_at = FROM_UNIXTIME(?) WHERE id = ?"):
 		amount, id := p6Int(args[0]), p6Int(args[3])
 		a := m.findAccountByID(id)
 		if a == nil {
@@ -278,7 +278,7 @@ func (m *p6MemStore) exec(sql string, args ...any) (int64, int64, error) {
 		a.Version++
 		a.UpdatedAt = time.Unix(p6Int(args[2]), 0).UTC()
 		return 1, 0, nil
-	case strings.HasPrefix(q, "UPDATE money_accounts SET frozen_u = frozen_u - ?, available_u = available_u + ?, version = version + 1, updated_at = ? WHERE id = ? AND frozen_u >= ?"):
+	case strings.HasPrefix(q, "UPDATE money_accounts SET frozen_u = frozen_u - ?, available_u = available_u + ?, version = version + 1, updated_at = FROM_UNIXTIME(?) WHERE id = ? AND frozen_u >= ?"):
 		amount, id := p6Int(args[0]), p6Int(args[3])
 		a := m.findAccountByID(id)
 		if a == nil || a.FrozenU < amount {
@@ -289,7 +289,7 @@ func (m *p6MemStore) exec(sql string, args ...any) (int64, int64, error) {
 		a.Version++
 		a.UpdatedAt = time.Unix(p6Int(args[2]), 0).UTC()
 		return 1, 0, nil
-	case strings.HasPrefix(q, "UPDATE money_accounts SET frozen_u = frozen_u - ?, available_u = available_u + ? - ?, version = version + 1, updated_at = ? WHERE id = ? AND frozen_u >= ?"):
+	case strings.HasPrefix(q, "UPDATE money_accounts SET frozen_u = frozen_u - ?, available_u = available_u + ? - ?, version = version + 1, updated_at = FROM_UNIXTIME(?) WHERE id = ? AND frozen_u >= ?"):
 		hold, actual, id := p6Int(args[0]), p6Int(args[2]), p6Int(args[4])
 		a := m.findAccountByID(id)
 		if a == nil || a.FrozenU < hold {
@@ -300,7 +300,7 @@ func (m *p6MemStore) exec(sql string, args ...any) (int64, int64, error) {
 		a.Version++
 		a.UpdatedAt = time.Unix(p6Int(args[3]), 0).UTC()
 		return 1, 0, nil
-	case strings.HasPrefix(q, "UPDATE money_accounts SET available_u = available_u + ?, version = version + 1, updated_at = ? WHERE id = ?"):
+	case strings.HasPrefix(q, "UPDATE money_accounts SET available_u = available_u + ?, version = version + 1, updated_at = FROM_UNIXTIME(?) WHERE id = ?"):
 		delta, id := p6Int(args[0]), p6Int(args[2])
 		a := m.findAccountByID(id)
 		if a == nil {

@@ -531,3 +531,5 @@ Deepseek-AI破甲12.8更新.zip
 !internal/ext/*_test.go
 !internal/app/plugins_test.go
 !sdk/go/*_test.go
+!internal/app/acceptance_test.go
+!tests/acceptance/*_test.go

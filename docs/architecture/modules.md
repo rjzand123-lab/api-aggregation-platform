@@ -181,3 +181,9 @@ bash scripts/check-modules.sh
 9. **多实例共享键命名**：`klease:<key_id>`、`lock:<name>`、`cb:<scope>:<id>`（`cbw/cbs/cbconsec/cbprobe`）、`rr:ch:<anchor>`，计数键 `conc:acct:*`/`rpm:acct:*`/`tpm:acct:*`/`conc:ch:*`（待落盘）；不得在进程内保存跨实例权威状态；计数不可用放行。
 10. **审计只写白名单字段**：`dispatch_decisions` 不写凭据/密钥；超长 JSON 截断并带 `truncated`；失败决策 100% 记录、成功按采样；`request_logs` 调度列写入经列就绪探测，缺列降级不阻断请求。
 11. **迁移只增、幂等可回滚**：4 张新表 + 8 列 + 1 索引只增；回滚脚本只回退本阶段对象（不动阶段 3 与既有列）；`schema_gen.go` 与迁移清单保持一致。
+
+## Worker 与外部扩展
+
+`internal/worker` 管理任务执行与租约。任务由 `internal/app` 组装，管理路由经 `internal/httpsrv` 调用应用层，重跑沿用审计和权限检查。API 与 Worker 进程角色共享同一份迁移版本。
+
+`internal/ext` 处理扩展声明、出站调用和签名边界。用 `bash scripts/check-arch-deps.sh` 检查其传递依赖，禁止回引应用、HTTP 服务、安装、数据库或缓存客户端。`sdk/go` 单独维护 Go 模块，须独立执行测试。详见[扩展说明](../plugins/README.md)。

@@ -63,7 +63,7 @@ func (m *gbMemDB) query(sql string, args ...any) ([]map[string]any, error) {
 			}
 		}
 		return out, nil
-	case strings.HasPrefix(q, "SELECT id, account_id, entry_type, amount_u, balance_after_u, frozen_delta_u, request_id, request_log_id, idempotency_key, ref_entry_id, meta_json, operator, created_at FROM ledger_entries WHERE idempotency_key = ?"):
+	case strings.HasPrefix(q, "SELECT id, account_id, entry_type, amount_u, balance_after_u, frozen_delta_u, request_id, request_log_id, idempotency_key, ref_entry_id, meta_json, operator, UNIX_TIMESTAMP(created_at) AS created_at FROM ledger_entries WHERE idempotency_key = ?"):
 		key := fmt.Sprint(args[0])
 		for _, e := range m.entries {
 			if e.IdempotencyKey == key {
@@ -71,7 +71,7 @@ func (m *gbMemDB) query(sql string, args ...any) ([]map[string]any, error) {
 			}
 		}
 		return nil, nil
-	case strings.HasPrefix(q, "SELECT id, owner_type, owner_id, available_u, frozen_u, version, updated_at FROM money_accounts WHERE id = ?"):
+	case strings.HasPrefix(q, "SELECT id, owner_type, owner_id, available_u, frozen_u, version, UNIX_TIMESTAMP(updated_at) AS updated_at FROM money_accounts WHERE id = ?"):
 		id := asI64(args[0])
 		for i := range m.accounts {
 			if m.accounts[i].ID == id {
@@ -79,7 +79,7 @@ func (m *gbMemDB) query(sql string, args ...any) ([]map[string]any, error) {
 			}
 		}
 		return nil, mydb.ErrNoRows
-	case strings.HasPrefix(q, "SELECT id, owner_type, owner_id, available_u, frozen_u, version, updated_at FROM money_accounts WHERE owner_type = ? AND owner_id = ?"):
+	case strings.HasPrefix(q, "SELECT id, owner_type, owner_id, available_u, frozen_u, version, UNIX_TIMESTAMP(updated_at) AS updated_at FROM money_accounts WHERE owner_type = ? AND owner_id = ?"):
 		ot, oi := fmt.Sprint(args[0]), asI64(args[1])
 		for i := range m.accounts {
 			if m.accounts[i].OwnerType == ot && m.accounts[i].OwnerID == oi {
@@ -87,12 +87,12 @@ func (m *gbMemDB) query(sql string, args ...any) ([]map[string]any, error) {
 			}
 		}
 		return nil, mydb.ErrNoRows
-	case strings.HasPrefix(q, "SELECT COALESCE(SUM(amount_u), 0) AS total FROM ledger_entries WHERE account_id = ?"):
+	case strings.HasPrefix(q, "SELECT COALESCE(SUM(amount_u + frozen_delta_u), 0) AS total FROM ledger_entries WHERE account_id = ?"):
 		id := asI64(args[0])
 		var sum int64
 		for _, e := range m.entries {
 			if e.AccountID == id {
-				sum += e.AmountU
+				sum += e.AmountU + e.FrozenDeltaU
 			}
 		}
 		return []map[string]any{{"total": sum}}, nil

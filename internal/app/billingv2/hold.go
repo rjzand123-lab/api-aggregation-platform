@@ -41,24 +41,24 @@ const defaultHoldTTL = time.Hour
 // 预扣 SQL
 const sqlHoldInsert = "INSERT INTO holds " +
 	"(request_id, account_id, amount_u, estimated_u, actual_u, has_actual, status, reason, created_at, updated_at, expires_at, lease_owner, lease_until, settle_entry_id) " +
-	"VALUES (?, ?, ?, ?, NULL, 0, 'active', '', ?, ?, ?, '', 0, 0)"
+	"VALUES (?, ?, ?, ?, NULL, 0, 'active', '', FROM_UNIXTIME(?), FROM_UNIXTIME(?), FROM_UNIXTIME(?), '', NULL, 0)"
 
 const sqlHoldByRequest = "SELECT id, request_id, account_id, amount_u, estimated_u, actual_u, has_actual, status, reason, " +
-	"created_at, updated_at, expires_at, lease_owner, lease_until, settle_entry_id FROM holds WHERE request_id = ?"
+	"UNIX_TIMESTAMP(created_at) AS created_at, UNIX_TIMESTAMP(updated_at) AS updated_at, UNIX_TIMESTAMP(expires_at) AS expires_at, lease_owner, UNIX_TIMESTAMP(lease_until) AS lease_until, settle_entry_id FROM holds WHERE request_id = ?"
 
 // 结算第一步：只有 active 才能推进（条件更新影响 0 行 → 已被结算/释放/过期）
 // 这一步排在做分录之前，保证冲突时事务内还没写任何分录。
-const sqlHoldSettle = "UPDATE holds SET status = 'settled', actual_u = ?, has_actual = 1, updated_at = ? " +
+const sqlHoldSettle = "UPDATE holds SET status = 'settled', actual_u = ?, has_actual = 1, updated_at = FROM_UNIXTIME(?) " +
 	"WHERE request_id = ? AND status = 'active'"
 
 // 结算第二步：分录 id 回填到 hold.settle_entry_id
 const sqlHoldSettleEntry = "UPDATE holds SET settle_entry_id = ? WHERE request_id = ?"
 
 // 释放：同上
-const sqlHoldRelease = "UPDATE holds SET status = 'released', reason = ?, updated_at = ? WHERE request_id = ? AND status = 'active'"
+const sqlHoldRelease = "UPDATE holds SET status = 'released', reason = ?, updated_at = FROM_UNIXTIME(?) WHERE request_id = ? AND status = 'active'"
 
 // 标记冲正（只改状态，供账务归属与对账查询）
-const sqlHoldReversed = "UPDATE holds SET status = 'reversed', updated_at = ? WHERE request_id = ? AND status = 'settled'"
+const sqlHoldReversed = "UPDATE holds SET status = 'reversed', updated_at = FROM_UNIXTIME(?) WHERE request_id = ? AND status = ?"
 
 func holdFromRow(row map[string]any) *Hold {
 	if row == nil {
@@ -230,7 +230,7 @@ func (s *Store) Settle(reqID string, actualU int64, detail SettleDetail, policy 
 		pol = policy[0]
 	}
 	res, err := s.settleOnce(reqID, actualU, detail, pol)
-	if errors.Is(err, ErrDuplicateKey) {
+	if errors.Is(err, ErrDuplicateKey) || errors.Is(err, ErrConflict) || snapshotConflict(err) {
 		return s.settleOnce(reqID, actualU, detail, pol)
 	}
 	return res, err
@@ -363,7 +363,7 @@ func marshalSettleMeta(d SettleDetail) string {
 // frozen += amount, available -= amount（不要求 available >= amount）。
 func (s *Store) freezeAllowNegativeTx(tx Tx, accountID, amountU int64) error {
 	affected, _, err := tx.Exec(
-		"UPDATE money_accounts SET frozen_u = frozen_u + ?, available_u = available_u - ?, version = version + 1, updated_at = ? WHERE id = ?",
+		"UPDATE money_accounts SET frozen_u = frozen_u + ?, available_u = available_u - ?, version = version + 1, updated_at = FROM_UNIXTIME(?) WHERE id = ?",
 		amountU, amountU, s.nowUnix(), accountID)
 	if err != nil {
 		return err
@@ -487,9 +487,7 @@ type ReverseResult struct {
 
 // Reverse 冲正一笔分录：写反向分录（不改原分录），幂等键 reversal:<entryID>；同一分录只能冲正一次。
 // 冲正 hold（原 amount=-A、frozen_delta=+A）→ reverse amount=+A、frozen_delta=-A（可用加回 A、冻结减回 A），
-// 要求当前 frozen >= A，否则 ErrConflict；冲正其他已完结分录（settle/recharge/grant/refund/adjust）→
-// amount = -原分录.amount、frozen_delta = 0（总资产反向变化）。冲正 settle 时若 hold 为 settled，
-// 把 hold.status 标记为 reversed（不改金额）。详见 ADR 0006 §4。
+// 冲正结算退回实际消费额。冲正预扣仅允许 active 状态，防止挪用其他预扣的冻结额。
 func (s *Store) Reverse(entryID int64, reason, operator string) (*ReverseResult, error) {
 	if entryID <= 0 {
 		return nil, fmt.Errorf("%w: entry_id 非法 %d", ErrInvalid, entryID)
@@ -527,11 +525,38 @@ func (s *Store) reverseOnce(entryID int64, reason, operator string) (*ReverseRes
 		if orig.EntryType == EntryReversal {
 			return fmt.Errorf("%w: 不能冲正一笔冲正分录", ErrConflict)
 		}
+		if orig.EntryType == EntryHoldRelease {
+			return ErrConflict
+		}
+		var h *Hold
+		if orig.EntryType == EntryHold || orig.EntryType == EntrySettle {
+			status := HoldActive
+			if orig.EntryType == EntrySettle {
+				status = HoldSettled
+			}
+			affected, _, err := tx.Exec(sqlHoldReversed, s.nowUnix(), orig.RequestID, status)
+			if err != nil {
+				return err
+			}
+			if affected != 1 {
+				return ErrConflict
+			}
+			h, err = s.holdByRequestTx(tx, orig.RequestID)
+			if err != nil {
+				return err
+			}
+			if h.AccountID != orig.AccountID {
+				return ErrConflict
+			}
+		}
 		if _, err := s.accountLockTx(tx, orig.AccountID); err != nil {
 			return err
 		}
 		now := s.nowUnix()
 		revAmount := -orig.AmountU
+		if orig.EntryType == EntrySettle {
+			revAmount -= orig.FrozenDeltaU
+		}
 		revFrozen := int64(0)
 		availDelta := revAmount
 		if orig.EntryType == EntryHold {
@@ -541,7 +566,7 @@ func (s *Store) reverseOnce(entryID int64, reason, operator string) (*ReverseRes
 		}
 		if availDelta != 0 || revFrozen != 0 {
 			affected, _, err := tx.Exec(
-				"UPDATE money_accounts SET available_u = available_u + ?, frozen_u = frozen_u + ?, version = version + 1, updated_at = ? WHERE id = ? AND frozen_u + ? >= 0",
+				"UPDATE money_accounts SET available_u = available_u + ?, frozen_u = frozen_u + ?, version = version + 1, updated_at = FROM_UNIXTIME(?) WHERE id = ? AND frozen_u + ? >= 0",
 				availDelta, revFrozen, now, orig.AccountID, revFrozen)
 			if err != nil {
 				return err
@@ -570,15 +595,6 @@ func (s *Store) reverseOnce(entryID int64, reason, operator string) (*ReverseRes
 		})
 		if err != nil {
 			return err
-		}
-		var h *Hold
-		if orig.EntryType == EntrySettle && orig.RequestID != "" {
-			if existing, err := s.holdByRequestTx(tx, orig.RequestID); err == nil && existing != nil && existing.Status == HoldSettled {
-				if _, _, err := tx.Exec(sqlHoldReversed, now, orig.RequestID); err != nil {
-					return err
-				}
-				h, _ = s.holdByRequestTx(tx, orig.RequestID)
-			}
 		}
 		out = &ReverseResult{Created: true, Reversal: e, Hold: h}
 		return nil

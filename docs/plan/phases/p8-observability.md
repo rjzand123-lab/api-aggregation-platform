@@ -345,7 +345,7 @@ CREATE TABLE IF NOT EXISTS `log_archive_index` (
 
 ## 11. 实施验收记录（2026-12-26）
 
-阶段 8 任务 T8.1–T8.20 已落地（任务树 `tree-7d349285ddbdceff`），详见 [ADR 0008](../adr/0008-phase8-observability.md)。
+阶段 8 任务 T8.1–T8.20 已落地（任务树 `tree-7d349285ddbdceff`），详见 [ADR 0008](../../adr/0008-phase8-observability.md)。
 
 ### 11.1 交付清单
 - **request_id 全链路 (T8.1)**：沿用 `internal/observability.RequestIDMiddleware`；`DebugLogEntry.RequestID` 各采集点带入；`LogParams.RequestID` 写 `request_logs.request_id`；`BeginPendingLog` 同写。

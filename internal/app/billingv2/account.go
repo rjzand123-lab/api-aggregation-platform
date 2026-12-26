@@ -34,23 +34,22 @@ func (a *Account) TotalU() int64 { return a.AvailableU + a.FrozenU }
 // 条件冻结 SQL（PreHold 使用）：可用不足则影响 0 行，由调用方判断
 //
 // 参数顺序与 SQL 占位符一一对应：amount, amount, now, id, amount。
-const sqlAccountFreeze = "UPDATE money_accounts SET frozen_u = frozen_u + ?, available_u = available_u - ?, version = version + 1, updated_at = ? WHERE id = ? AND available_u >= ?"
+const sqlAccountFreeze = "UPDATE money_accounts SET frozen_u = frozen_u + ?, available_u = available_u - ?, version = version + 1, updated_at = FROM_UNIXTIME(?) WHERE id = ? AND available_u >= ?"
 
 // 退冻结差额 SQL（结算少扣 / 结算多扣 / 释放）：frozen 减、available 加
-const sqlAccountUnfreeze = "UPDATE money_accounts SET frozen_u = frozen_u - ?, available_u = available_u + ?, version = version + 1, updated_at = ? WHERE id = ? AND frozen_u >= ?"
+const sqlAccountUnfreeze = "UPDATE money_accounts SET frozen_u = frozen_u - ?, available_u = available_u + ?, version = version + 1, updated_at = FROM_UNIXTIME(?) WHERE id = ? AND frozen_u >= ?"
 
 // sqlAccountGet 取单账户（事务内用）
-const sqlAccountGet = "SELECT id, owner_type, owner_id, available_u, frozen_u, version, updated_at FROM money_accounts WHERE id = ?"
+const sqlAccountGet = "SELECT id, owner_type, owner_id, available_u, frozen_u, version, UNIX_TIMESTAMP(updated_at) AS updated_at FROM money_accounts WHERE id = ?"
 
-// sqlAccountGetLocked 取单账户（事务内用）。settle 靠 hold 行锁串行化，账户行本身
-// 用条件 UPDATE 原子更新，不再额外 FOR UPDATE（mydb 不支持读锁）。
-const sqlAccountGetLocked = "SELECT id, owner_type, owner_id, available_u, frozen_u, version, updated_at FROM money_accounts WHERE id = ?"
+// sqlAccountGetLocked 在事务内锁定账户，读取最新余额。
+const sqlAccountGetLocked = "SELECT id, owner_type, owner_id, available_u, frozen_u, version, UNIX_TIMESTAMP(updated_at) AS updated_at FROM money_accounts WHERE id = ? FOR UPDATE"
 
 // sqlAccountByOwner 按归属取账户
-const sqlAccountByOwner = "SELECT id, owner_type, owner_id, available_u, frozen_u, version, updated_at FROM money_accounts WHERE owner_type = ? AND owner_id = ?"
+const sqlAccountByOwner = "SELECT id, owner_type, owner_id, available_u, frozen_u, version, UNIX_TIMESTAMP(updated_at) AS updated_at FROM money_accounts WHERE owner_type = ? AND owner_id = ?"
 
 // sqlAccountEnsure 幂等确保账户存在（INSERT IGNORE），返回账户 id
-const sqlAccountEnsure = "INSERT IGNORE INTO money_accounts (owner_type, owner_id, available_u, frozen_u, version, updated_at) VALUES (?, ?, 0, 0, 0, ?)"
+const sqlAccountEnsure = "INSERT IGNORE INTO money_accounts (owner_type, owner_id, available_u, frozen_u, version, updated_at) VALUES (?, ?, 0, 0, 0, FROM_UNIXTIME(?))"
 
 func accountFromRow(row map[string]any) *Account {
 	if row == nil {
@@ -188,7 +187,7 @@ func (s *Store) unfreezeTx(tx Tx, accountID, amountU int64) error {
 // 用单个原子 UPDATE 完成，避免「先解冻再扣款」中间态被并发读到。
 func (s *Store) unfreezeAndDebitTx(tx Tx, accountID, holdU, actualU int64) error {
 	affected, _, err := tx.Exec(
-		"UPDATE money_accounts SET frozen_u = frozen_u - ?, available_u = available_u + ? - ?, version = version + 1, updated_at = ? WHERE id = ? AND frozen_u >= ?",
+		"UPDATE money_accounts SET frozen_u = frozen_u - ?, available_u = available_u + ? - ?, version = version + 1, updated_at = FROM_UNIXTIME(?) WHERE id = ? AND frozen_u >= ?",
 		holdU, holdU, actualU, s.nowUnix(), accountID, holdU)
 	if err != nil {
 		return err

@@ -12,9 +12,11 @@
 package app
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // TestSkeletonBenign ① 手写正常文本一条都不能判
@@ -156,4 +158,75 @@ func BenchmarkSkeletonScan(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		ModerationSkeletonScan(text)
 	}
+}
+
+// 对照原逐字符路径，覆盖每个 BMP 码点、所有锚串、边界与非 BMP 字符。
+func TestSkeletonScanEquivalence(t *testing.T) {
+	m := skeletonMatchers()
+	var all strings.Builder
+	for r := rune(0); r <= 0xffff; r++ {
+		all.WriteRune(r)
+	}
+	anchors := strings.Join(m.ac.patterns, " !")
+	for i, text := range []string{all.String(), anchors, strings.ToUpper(anchors), strings.Join(m.ac.patterns, "\r\n"), "𠮷𝔁\xff\x00" + anchors + "𠮷\n" + anchors} {
+		scan := m.scanText(text)
+		if scan.chain != strings.Contains(text, ">") || scan.cue != strings.Contains(text, "按") || scan.upper != strings.Contains(text, "_") {
+			t.Fatalf("feature flags mismatch for corpus %d", i)
+		}
+		if !reflect.DeepEqual(scan.anchors, m.referenceScanText(text)) {
+			t.Fatalf("scan mismatch for corpus %d", i)
+		}
+	}
+}
+
+func (m *skeletonMatcher) referenceScanText(text string) map[string][]int32 {
+	// 位置表按下标存，不用 map：49.6 万字符实测 1.4 万个命中点，
+	// 每个点都做一次 map 哈希要 3 毫秒；下标寻址几乎免费。
+	raw := make([][]int32, len(m.ac.patterns))
+	cur := int32(0)
+	var pos int32
+	for _, r := range text {
+		if r < 0x80 {
+			switch {
+			case r == '\n' || r == '\r':
+				r = 0
+			case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+			case r >= 'A' && r <= 'Z':
+				r += 32
+			default:
+				continue
+			}
+		} else if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			continue
+		}
+		for {
+			if nx, ok := m.ac.nodes[cur].next[r]; ok {
+				cur = nx
+				break
+			}
+			if cur == 0 {
+				break
+			}
+			cur = m.ac.nodes[cur].fail
+		}
+		for _, pi := range m.ac.nodes[cur].out {
+			start := pos - m.lens[pi] + 1
+			if start < 0 {
+				start = 0
+			}
+			raw[pi] = append(raw[pi], start)
+		}
+		pos++
+	}
+	var out map[string][]int32
+	for pi, ps := range raw {
+		if len(ps) == 0 {
+			continue
+		}
+		if out == nil {
+			out = make(map[string][]int32, 8)
+		}
+		out[m.ac.patterns[pi]] = ps
+	}
+	return out
 }

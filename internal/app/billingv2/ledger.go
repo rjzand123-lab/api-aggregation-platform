@@ -58,25 +58,25 @@ type Entry struct {
 const sqlLedgerInsert = "INSERT INTO ledger_entries " +
 	"(account_id, entry_type, amount_u, balance_after_u, frozen_delta_u, request_id, request_log_id, " +
 	"idempotency_key, ref_entry_id, meta_json, operator, created_at) " +
-	"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+	"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FROM_UNIXTIME(?))"
 
 const sqlLedgerByKey = "SELECT id, account_id, entry_type, amount_u, balance_after_u, frozen_delta_u, " +
-	"request_id, request_log_id, idempotency_key, ref_entry_id, meta_json, operator, created_at " +
+	"request_id, request_log_id, idempotency_key, ref_entry_id, meta_json, operator, UNIX_TIMESTAMP(created_at) AS created_at " +
 	"FROM ledger_entries WHERE idempotency_key = ?"
 
 const sqlLedgerByID = "SELECT id, account_id, entry_type, amount_u, balance_after_u, frozen_delta_u, " +
-	"request_id, request_log_id, idempotency_key, ref_entry_id, meta_json, operator, created_at " +
+	"request_id, request_log_id, idempotency_key, ref_entry_id, meta_json, operator, UNIX_TIMESTAMP(created_at) AS created_at " +
 	"FROM ledger_entries WHERE id = ?"
 
 const sqlLedgerByRequest = "SELECT id, account_id, entry_type, amount_u, balance_after_u, frozen_delta_u, " +
-	"request_id, request_log_id, idempotency_key, ref_entry_id, meta_json, operator, created_at " +
+	"request_id, request_log_id, idempotency_key, ref_entry_id, meta_json, operator, UNIX_TIMESTAMP(created_at) AS created_at " +
 	"FROM ledger_entries WHERE request_id = ? ORDER BY id ASC"
 
 const sqlLedgerByAccount = "SELECT id, account_id, entry_type, amount_u, balance_after_u, frozen_delta_u, " +
-	"request_id, request_log_id, idempotency_key, ref_entry_id, meta_json, operator, created_at " +
+	"request_id, request_log_id, idempotency_key, ref_entry_id, meta_json, operator, UNIX_TIMESTAMP(created_at) AS created_at " +
 	"FROM ledger_entries WHERE account_id = ? ORDER BY id DESC LIMIT ?"
 
-const sqlLedgerSumByAccount = "SELECT COALESCE(SUM(amount_u), 0) AS total FROM ledger_entries WHERE account_id = ?"
+const sqlLedgerSumByAccount = "SELECT COALESCE(SUM(amount_u + frozen_delta_u), 0) AS total FROM ledger_entries WHERE account_id = ?"
 
 const sqlLedgerCountByRef = "SELECT COUNT(*) AS n FROM ledger_entries WHERE ref_entry_id = ? AND entry_type = 'reversal'"
 
@@ -265,7 +265,7 @@ func (s *Store) reversalCountTx(tx Tx, entryID int64) (int64, error) {
 	return valInt(row, "n"), nil
 }
 
-// AccountLedgerSum 账户全部账本净额（SUM(amount_u)），用于对账
+// AccountLedgerSum 账户全部账本净额（SUM(amount_u + frozen_delta_u)），用于对账
 // （available + frozen == 该值）。
 func (s *Store) AccountLedgerSum(accountID int64) (int64, error) {
 	if s == nil || s.db == nil {
@@ -282,7 +282,7 @@ func (s *Store) AccountLedgerSum(accountID int64) (int64, error) {
 }
 
 // CheckAccountBalances 计算所有已存在的「账户」，逐个核对
-// available_u + frozen_u == SUM(ledger_entries.amount_u)。
+// available_u + frozen_u == SUM(amount_u + frozen_delta_u)。
 // 返回不一致列表；空表示一致。
 func (s *Store) CheckAccountBalances() ([]BalanceMismatch, error) {
 	if s == nil || s.db == nil {
@@ -363,7 +363,7 @@ func (s *Store) adjustOnce(in AdjustInput) (*Entry, bool, error) {
 		now := s.nowUnix()
 		if in.AmountU != 0 {
 			affected, _, err := tx.Exec(
-				"UPDATE money_accounts SET available_u = available_u + ?, version = version + 1, updated_at = ? WHERE id = ?",
+				"UPDATE money_accounts SET available_u = available_u + ?, version = version + 1, updated_at = FROM_UNIXTIME(?) WHERE id = ?",
 				in.AmountU, now, in.AccountID)
 			if err != nil {
 				return err

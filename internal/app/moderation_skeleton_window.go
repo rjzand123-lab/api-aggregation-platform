@@ -43,17 +43,21 @@ type fpos struct {
 //
 // 返回证据、最集中位置、是否成立。位置取该窗口里第一条证据的位置，
 // 交叉判定只关心「两族的证据离得多近」，不关心族内哪条特征先命中。
-func familyCluster(mt *skeletonMatcher, fam skeletonFamily, hits map[string][]int32, raw string) ([]string, int32, bool) {
+func familyCluster(mt *skeletonMatcher, fam skeletonFamily, hits skeletonScan, raw string) ([]string, int32, bool) {
 	// 短文本里单条特征就是足够证据：一段 200 字的片段不可能像 50 万字的
 	// 技术文档那样「碰巧凑齐」两族。长文本则要求族内成组（>=2 条不同特征），
 	// 否则 50 万字里任何单条结构词都会命中。
 	minFeatures := 2
-	if len([]rune(raw)) <= skeletonShortText {
+	// 每个 UTF-8 字符最多 4 字节，长文本无需逐族重新计数。
+	if len(raw) <= 4*skeletonShortText && len([]rune(raw)) <= skeletonShortText {
 		minFeatures = 1
 	}
 	var all []fpos
 	for fi, f := range fam.Features {
-		for _, p := range featurePositions(mt, f, hits, raw) {
+		if f.Kind == "chain" && !hits.chain || f.Kind == "cue" && !hits.cue || f.Kind == "upper" && !hits.upper {
+			continue
+		}
+		for _, p := range featurePositions(mt, f, hits.anchors, raw) {
 			ev := f.Why
 			all = append(all, fpos{idx: fi, pos: p, text: ev})
 		}

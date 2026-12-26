@@ -136,3 +136,7 @@
 4. 不破坏自用模式与未知路由 404 的字节级一致性；不改变现有错误文案结构而不更新错误表与文档。
 5. 对外字段/错误语义的破坏性变更按 [version-compat.md](../architecture/version-compat.md) 走 ADR 与迁移窗口。
 6. 验收参考：`bash scripts/route-audit.sh`、`bash scripts/user-route-audit.sh`、`bash scripts/security-audit.sh`（已有审计脚本，按脚本用法执行）。
+
+## 7. 集群探针与扩展
+
+负载均衡使用 `GET /readyz`。启动未完成、数据库或配置的 Redis 不可用、迁移版本不匹配或缺少所需 Worker 心跳时应摘流，检查通过后再接入。`GET /healthz` 仅作进程存活检查。独立 Worker 不监听 HTTP。详见[集群手册](../runbooks/cluster.md)、[任务手册](../runbooks/worker.md)和[插件接入](../plugins/README.md)。

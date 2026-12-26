@@ -1,6 +1,8 @@
 # aiapigo —— 纯 Go 的 AI API 聚合网关
 
-零外部依赖（`go list -m all` 仅输出 `aiapigo` 自身），**单一 Go 二进制即全部运行时**。
+运行时采用单一 Go 二进制。构建依赖标准库和仓内的 [插件 SDK](sdk/go/plugin.go)。
+
+[实施进度](docs/plan/progress.md) · [验收与发布](docs/acceptance/README.md) · [Linux 运维](docs/runbooks/README.md) · [配置](docs/configuration.md)
 
 > ## ⚠️ 分支说明
 >
@@ -85,6 +87,7 @@ runtime 可写 / 端口占用 / MySQL+Redis / 启动），失败时直接给出�
 
 ```bash
 curl -s http://127.0.0.1:23188/healthz
+curl -fsS http://127.0.0.1:23188/readyz
 # {"config_stale":false,"db":true,"db_name":"api_yiqion_cn","ok":true,"redis":true}
 ```
 
@@ -127,7 +130,8 @@ curl -s http://127.0.0.1:23188/healthz
 
 | 端点 | 用途 |
 |---|---|
-| `GET /healthz` | 数据库与 Redis 连通性、配置指纹是否过期 |
+| `GET /healthz` | 进程存活 |
+| `GET /readyz` | 数据库迁移、Redis、Worker 心跳与接流量状态 |
 | `GET /debug/sources` | 仅回环可访问；列出生效源、模型与能力缓存条目数 |
 | `GET /install` | 安装向导（仅未安装时可用，已安装会跳首页） |
 
@@ -198,7 +202,7 @@ wiki/                 知识库：架构、模块、约定、长期记忆
 ## 文档
 
 - [internal/install/README.md](internal/install/README.md) —— 安装原理与 DDL 生成方式
-- [docs/SWITCHOVER.md](docs/SWITCHOVER.md) —— 历史切换记录（**已完成，仅存档**）
+- [Linux 滚动升级与回退](docs/runbooks/cluster.md)
 - [wiki/](wiki/) —— 知识库：架构、模块、约定、长期记忆
 
 ---
