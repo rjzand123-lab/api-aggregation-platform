@@ -16,6 +16,10 @@ func adminCSRFHandler(s *Server, w http.ResponseWriter, r *http.Request, _ strin
 		return
 	}
 	sess, id := s.sess.create(0, "", "admin")
+	if id == "" {
+		apiErr(w, "会话服务暂不可用", 503)
+		return
+	}
 	setSessionCookie(w, r, "admin", id)
 	apiOK(w, map[string]any{"token": sess.CSRF})
 }

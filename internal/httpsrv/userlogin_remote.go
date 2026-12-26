@@ -34,6 +34,10 @@ func (s *Server) finishRemoteUserLogin(w http.ResponseWriter, r *http.Request, r
 	s.App.RecordLoginIP(uid, ip)
 	s.recordLoginAttempt(r, "user", uid, uname, true, "")
 	_, id := s.sess.create(uid, uname, "user")
+	if id == "" {
+		apiErr(w, "会话服务暂不可用", 503)
+		return
+	}
 	setSessionCookie(w, r, "user", id)
 	apiOK(w, map[string]any{"user": map[string]any{
 		"id": uid, "username": uname, "level": appInt(row, "level"),

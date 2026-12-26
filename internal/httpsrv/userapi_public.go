@@ -83,6 +83,10 @@ func (s *Server) userPublicRoute(w http.ResponseWriter, r *http.Request, route s
 		s.recordLoginAttempt(r, "user", appInt(u, "id"), username, true, "")
 
 		_, id := s.sess.create(appInt(u, "id"), strOf(u, "username"), "user")
+		if id == "" {
+			apiErr(w, "会话服务暂不可用", 503)
+			return
+		}
 		setSessionCookie(w, r, "user", id)
 		apiOK(w, map[string]any{"user": map[string]any{
 			"id": appInt(u, "id"), "username": strOf(u, "username"), "level": appInt(u, "level"),

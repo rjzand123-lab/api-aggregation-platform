@@ -8,13 +8,16 @@ import (
 	"aiapigo/internal/config"
 	"aiapigo/internal/httpsrv"
 	"aiapigo/internal/install"
+	"aiapigo/internal/worker"
 	"context"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -34,7 +37,23 @@ func main() {
 		maintenance = flag.String("maintenance", "", "维护动作：hash-password / hash-key / sql / import-content")
 		maintValue  = flag.String("value", "", "维护动作的输入值（密码明文 / 密钥明文 / SQL 语句）")
 	)
+	mode := flag.String("mode", "all", "all, api, worker")
+	node := flag.String("node-id", "", "实例标识")
+	shared := flag.Bool("shared-sessions", false, "单体模式也使用共享会话")
 	flag.Parse()
+	if *mode != "api" && *mode != "worker" && *mode != "all" {
+		log.Fatal("invalid mode")
+	}
+	if _, p, e := net.SplitHostPort(*addr); e != nil {
+		log.Fatal("invalid listen address")
+	} else if n, e := strconv.Atoi(p); e != nil || n <= 0 || n > 65535 {
+		log.Fatal("invalid listen port")
+	}
+	if *node == "" {
+		host, _ := os.Hostname()
+		*node = host + "-" + strconv.Itoa(os.Getpid())
+	}
+	log.Printf("mode=%s node=%q", *mode, *node)
 
 	// -maintenance 走独立分支：只做单次原语操作，不启动 HTTP 服务
 	if *maintenance != "" {
@@ -52,6 +71,9 @@ func main() {
 	// 首次安装时配置文件还不存在，app.New 必然失败，
 	// 若在这里 Fatal 就永远进不去安装页面了。
 	if st := install.Detect(*root); !st.Installed {
+		if *mode != "all" {
+			log.Fatal("install site before starting split roles")
+		}
 		if _, statErr := os.Stat(filepath.Join(*root, "static", "install.html")); os.IsNotExist(statErr) {
 			if err := assets.Bootstrap(*root); err != nil {
 				log.Fatalf("初始化站点资源失败: %v", err)
@@ -83,7 +105,10 @@ func main() {
 	// 幂等增量迁移（只新增表/列/索引，见 migrate.go）。
 	// 必须在自检**之前**：自检要求「Go 会用到的列必须存在」，
 	// 而新功能新增的列正是由迁移补齐的。迁移失败只告警，由自检给出明确报错。
-	a.RunMigrations()
+	a.Cluster = *mode != "all" || *shared
+	if err := a.MigrateLocked(); err != nil {
+		log.Fatal(err)
+	}
 
 	// 页面内容一次性导入：把现有 HTML 正文补进 content_blocks。
 	//
@@ -126,11 +151,19 @@ func main() {
 
 	// 定时任务（mihomo 保活 / coding-ref 每日一次 / 反代积分与签到，全部内置）
 	a.StartAuditRecovery()
-	runner, err := a.StartWorker()
-	if err != nil {
-		log.Fatalf("Worker 初始化失败: %v", err)
-	}
+	var runner *worker.Runner
+	var beat func() bool
+	if *mode != "api" {
+		runner, err = a.StartWorker()
+		if err != nil {
+			log.Fatalf("Worker 初始化失败: %v", err)
+		}
 
+		beat = runner.Alive
+	}
+	life, endLife := context.WithCancel(context.Background())
+	watchDone := make(chan struct{})
+	go func() { defer close(watchDone); a.WatchCluster(life, beat) }()
 	// 调试开关初始状态：配置文件的 debug 段 或 后台落库的运行时开关
 	// （两者任一为真即视为调试开启，与 PHP debug_enabled() 语义一致）
 	httpsrv.SetDebug(a.Cfg.Debug || a.RuntimeDebugOn())
@@ -141,50 +174,66 @@ func main() {
 	httpsrv.SetDebugAdminOnly(true)
 	httpsrv.SetDebugRoot(a.Cfg.Root)
 
-	srv := httpsrv.New(a, *root)
-	httpSrv := &http.Server{
-		Addr:              *addr,
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 15 * time.Second,
-		// 不设 WriteTimeout：流式（SSE）响应可能持续很久，超时会截断长回答
-		IdleTimeout: 120 * time.Second,
+	var srv *httpsrv.Server
+	var httpSrv *http.Server
+	if *mode != "worker" {
+		srv = httpsrv.New(a, *root)
+		if a.Cluster {
+			srv.UseRedisSessions()
+		}
+		httpSrv = &http.Server{
+			Addr:              *addr,
+			Handler:           srv.Handler(),
+			ReadHeaderTimeout: 15 * time.Second,
+			// 不设 WriteTimeout：流式（SSE）响应可能持续很久，超时会截断长回答
+			IdleTimeout: 120 * time.Second,
+		}
+
+		go func() {
+			log.Printf("HTTP 服务监听 %s（站点根 %s）", *addr, *root)
+			// 构建身份打进启动日志（2026-12-08）。
+			// 详细决策记录已移入知识库与提交说明。
+			bi := app.CurrentBuild()
+			log.Printf("构建身份: 编译于 %s（%s，来源 %s），进程启动于 %s",
+				bi.Time, bi.Commit, bi.Source, bi.StartTime)
+			if bi.Stale {
+				log.Printf("警告: 进程启动早于本次编译——当前跑的是旧程序，" +
+					"代码里新增的接口在这个进程里不存在。重启后生效。")
+			}
+			if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Fatalf("监听失败: %v", err)
+			}
+		}()
+
 	}
-
-	go func() {
-		log.Printf("HTTP 服务监听 %s（站点根 %s）", *addr, *root)
-		// 构建身份打进启动日志（2026-12-08）。
-		// 详细决策记录已移入知识库与提交说明。
-		bi := app.CurrentBuild()
-		log.Printf("构建身份: 编译于 %s（%s，来源 %s），进程启动于 %s",
-			bi.Time, bi.Commit, bi.Source, bi.StartTime)
-		if bi.Stale {
-			log.Printf("警告: 进程启动早于本次编译——当前跑的是旧程序，" +
-				"代码里新增的接口在这个进程里不存在。重启后生效。")
-		}
-		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("监听失败: %v", err)
-		}
-	}()
-
 	// 优雅退出
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
 	log.Printf("收到退出信号，正在关闭…")
-	drain, stopWorker := context.WithTimeout(context.Background(), a.WorkerDrainTimeout())
-	if err := runner.Stop(drain); err != nil {
-		log.Printf("Worker 等待超时，未完成任务由租约回收: %v", err)
+	if srv != nil {
+		srv.SetDraining()
+		time.Sleep(time.Second)
+
+		// 顺序很关键（缺陷 #1）：先停监听并等在途 handler 跑完——它们才会把
+		// 「日志 + 扣费」任务入队；再 drain 队列等全部落库；最后才关库。
+		// 早期直接 httpSrv.Close()+a.DB.Close()（都不等待）会丢掉在途扣费。
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		if err := httpSrv.Shutdown(ctx); err != nil {
+			// 超时仍有长连接（长 SSE）未结束：强制关闭，避免进程卡在退出上。
+			httpSrv.Close()
+		}
+		cancel()
 	}
-	stopWorker()
-	// 顺序很关键（缺陷 #1）：先停监听并等在途 handler 跑完——它们才会把
-	// 「日志 + 扣费」任务入队；再 drain 队列等全部落库；最后才关库。
-	// 早期直接 httpSrv.Close()+a.DB.Close()（都不等待）会丢掉在途扣费。
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	if err := httpSrv.Shutdown(ctx); err != nil {
-		// 超时仍有长连接（长 SSE）未结束：强制关闭，避免进程卡在退出上。
-		httpSrv.Close()
+	if runner != nil {
+		drain, stopWorker := context.WithTimeout(context.Background(), a.WorkerDrainTimeout())
+		if err := runner.Stop(drain); err != nil {
+			log.Printf("Worker 等待超时，未完成任务由租约回收: %v", err)
+		}
+		stopWorker()
 	}
-	cancel()
+	endLife()
+	<-watchDone
 	a.CloseBillingQueue()
 	app.StopAdminAuditQueue()
 	a.DB.Close()

@@ -23,14 +23,11 @@ const (
 	cookieMaxAge    = 0 // 会话 Cookie
 )
 
-// sessionStore 内存会话存储。
-//
-// 单实例部署（与 PHP 的 FPM 单机一致）足够；多实例时需换 Redis。
-// 这里明确用内存而不是 Redis：会话是短生命周期数据，且切换后要求「重新登录一次」，
-// 不存在跨实例共享的硬需求；用 Redis 反而引入额外的失效/清理责任。
+// sessionStore supports single-process memory or a Redis backend.
 type sessionStore struct {
-	mu   sync.RWMutex
-	data map[string]*session
+	remote *sharedSessions
+	mu     sync.RWMutex
+	data   map[string]*session
 }
 
 type session struct {
@@ -69,6 +66,12 @@ func (s *sessionStore) create(uid int, name, kind string) (*session, string) {
 		UID: uid, Name: name, Kind: kind,
 		CSRF: randomHex(16), LastActive: time.Now(),
 	}
+	if s.remote != nil {
+		if !s.remote.save(id, sess) {
+			return nil, ""
+		}
+		return sess, id
+	}
 	s.mu.Lock()
 	if uid > 0 {
 		// 同一账号同一端只保留最新登录：后登录顶掉先登录，旧窗口下次请求即 401。
@@ -84,6 +87,9 @@ func (s *sessionStore) create(uid int, name, kind string) (*session, string) {
 }
 
 func (s *sessionStore) get(id string) (*session, bool) {
+	if s.remote != nil {
+		return s.remote.read(id, "get", s.remote.idle())
+	}
 	s.mu.RLock()
 	sess, ok := s.data[id]
 	s.mu.RUnlock()
@@ -91,6 +97,10 @@ func (s *sessionStore) get(id string) (*session, bool) {
 }
 
 func (s *sessionStore) del(id string) {
+	if s.remote != nil {
+		_, _ = s.remote.run("delete", id, 0, "", "", 0)
+		return
+	}
 	s.mu.Lock()
 	delete(s.data, id)
 	s.mu.Unlock()
@@ -99,6 +109,11 @@ func (s *sessionStore) del(id string) {
 // delByUID 删除某账号在指定端的全部会话，返回删除条数；keepID 非空时保留该会话。
 // 这是「按管理员清理会话」的唯一入口，用于表达「改密后旧 Cookie 作废」。
 func (s *sessionStore) delByUID(uid int, kind, keepID string) int {
+	if s.remote != nil {
+		v, _ := s.remote.run("revoke", keepID, uid, kind, "", 0)
+		n, _ := v.(int64)
+		return int(n)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := 0
@@ -114,6 +129,9 @@ func (s *sessionStore) delByUID(uid int, kind, keepID string) int {
 
 // touch 续期并返回是否仍在有效期内
 func (s *sessionStore) touch(id string, timeoutMin int) (*session, bool) {
+	if s.remote != nil {
+		return s.remote.read(id, "touch", timeoutMin)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, ok := s.data[id]
@@ -126,7 +144,8 @@ func (s *sessionStore) touch(id string, timeoutMin int) (*session, bool) {
 		return nil, false
 	}
 	sess.LastActive = now
-	return sess, true
+	copy := *sess
+	return &copy, true
 }
 
 // randomHex 生成 n 个十六进制字符的随机串（会话 id / CSRF / 客户端密钥 / 卡密码共用）。
@@ -152,7 +171,7 @@ func (s *Server) currentSession(r *http.Request, kind string) (*session, string,
 		return nil, "", false
 	}
 	sess, ok := s.sess.touch(c.Value, s.sessionIdleTimeoutMin())
-	if !ok {
+	if !ok || sess.Kind != kind {
 		return nil, "", false
 	}
 	return sess, c.Value, true

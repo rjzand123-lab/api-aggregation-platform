@@ -146,6 +146,7 @@ func (a *App) contentCacheL1(cacheKey string, cb *ContentBlock) {
 // 现在：失败就记日志，并登记一条待补偿的失效键，由调度器在
 // Redis 恢复后补删（见 contentinvalidate_retry.go）。
 func (a *App) ContentInvalidate(key string) {
+	defer a.NotifyCacheChange()
 	if key == "" {
 		return
 	}

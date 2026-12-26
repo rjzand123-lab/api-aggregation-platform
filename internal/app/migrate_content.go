@@ -20,7 +20,7 @@ var schemaMigrationContentTables = []string{
   PRIMARY KEY (` + "`id`" + `),
   UNIQUE KEY ` + "`uk_ckey`" + ` (` + "`ckey`" + `),
   KEY ` + "`idx_enabled`" + ` (` + "`enabled`" + `)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='页面内容块')`,
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='页面内容块'`,
 }
 
 func init() {

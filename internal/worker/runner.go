@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,6 +32,7 @@ type Store interface {
 }
 
 type Runner struct {
+	last       atomic.Int64
 	db         Store
 	jobs       Registry
 	stop, done chan struct{}
@@ -77,6 +79,8 @@ func (r *Runner) loop(ctx context.Context, n int) {
 		}
 		if err := r.db.Schedule(r.jobs); err != nil {
 			log.Printf("worker schedule: %v", err)
+		} else {
+			r.last.Store(time.Now().Unix())
 		}
 		for _, slots := range []chan struct{}{orders, other} {
 			for len(slots) < cap(slots) {
@@ -185,3 +189,5 @@ func (r *Runner) execute(parent context.Context, run Run) {
 		log.Printf("worker finish %d: %v", run.ID, err)
 	}
 }
+
+func (r *Runner) Alive() bool { return time.Now().Unix()-r.last.Load() < 10 }

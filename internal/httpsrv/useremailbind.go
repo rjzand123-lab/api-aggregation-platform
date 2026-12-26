@@ -275,6 +275,10 @@ func (s *Server) userEmailBindVerify(w http.ResponseWriter, r *http.Request) {
 	s.App.RecordLoginIP(ticket.UID, ip)
 	s.recordLoginAttempt(r, "user", ticket.UID, ticket.Username, true, "")
 	_, sid := s.sess.create(ticket.UID, ticket.Username, "user")
+	if sid == "" {
+		apiErr(w, "会话服务暂不可用", 503)
+		return
+	}
 	setSessionCookie(w, r, "user", sid)
 	apiOK(w, map[string]any{"user": map[string]any{
 		"id": ticket.UID, "username": ticket.Username, "level": appInt(row, "level"),

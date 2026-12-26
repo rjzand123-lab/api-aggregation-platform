@@ -41,7 +41,10 @@ func (a *App) KeyLeaseAcquireToken(keyID int, token string) bool {
 		return false
 	}
 	if a.Redis == nil {
-		return true
+		return !a.Cluster
+	}
+	if a.Cluster && token == "" {
+		return false
 	}
 	if token == "" {
 		token = "1"
@@ -57,9 +60,9 @@ func (a *App) KeyLeaseAcquireToken(keyID int, token string) bool {
 		token, keyLeaseTTL)
 	if err != nil {
 		leaseWarnOnce.Do(func() {
-			leaseWarnLog("密钥租约: Redis 不可用（" + err.Error() + "），本次放行")
+			leaseWarnLog("密钥租约: Redis 不可用（" + err.Error() + "），按部署模式降级")
 		})
-		return true
+		return !a.Cluster
 	}
 	n, _ := v.(int64)
 	return n == 1
@@ -68,6 +71,9 @@ func (a *App) KeyLeaseAcquireToken(keyID int, token string) bool {
 // KeyLeaseReleaseToken 释放租约：Lua GET==token 才 DEL，防止误删他人租约。
 func (a *App) KeyLeaseReleaseToken(keyID int, token string) {
 	if keyID <= 0 || a.Redis == nil {
+		return
+	}
+	if a.Cluster && token == "" {
 		return
 	}
 	if token == "" || !a.leaseTokenEnabled() {
@@ -80,6 +86,9 @@ func (a *App) KeyLeaseReleaseToken(keyID int, token string) {
 // KeyLeaseRenewToken 续期：Lua GET==token 才 EXPIRE，返回是否续期成功。
 func (a *App) KeyLeaseRenewToken(keyID int, token string) bool {
 	if keyID <= 0 || a.Redis == nil {
+		return false
+	}
+	if a.Cluster && token == "" {
 		return false
 	}
 	if token == "" || !a.leaseTokenEnabled() {
@@ -122,7 +131,7 @@ func (a *App) leaseTokenEnabled() bool {
 	if a.l1 == nil && a.DB == nil {
 		return true
 	}
-	return a.SettingBool("dispatch_lease_token")
+	return a.Cluster || a.SettingBool("dispatch_lease_token")
 }
 
 // NewLeaseToken 生成请求级租约 token（request id 优先，缺失时随机派生）。

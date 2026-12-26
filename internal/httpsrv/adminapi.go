@@ -175,6 +175,10 @@ func (s *Server) issueAdminSession(w http.ResponseWriter, r *http.Request, row m
 	// 懒迁移：旧 bcrypt 登录成功后升级为 Argon2id（已是最新算法时内部直接跳过）
 	s.UpgradePasswordIfNeeded("admins", appInt(row, "id"), pass, strOf(row, "pass_hash"))
 	_, id := s.sess.create(appInt(row, "id"), strOf(row, "username"), "admin")
+	if id == "" {
+		apiErr(w, "会话服务暂不可用", 503)
+		return
+	}
 	setSessionCookie(w, r, "admin", id)
 	// 登录成功后清掉登录前那条匿名（UID=0）/旧会话：adminAlive 已拒绝 UID<=0 的
 	// 会话，但它会一直占内存到 24h GC，主动清理更干净。

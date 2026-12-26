@@ -212,6 +212,7 @@ func (a *App) RunMigrations() {
 	allCols = append(allCols, schemaMigrationsRelayPkg...)
 
 	sig := migrationMark(allCols, schemaMigrationIndexes, allTables)
+	a.schemaTarget = sig
 	markKey := "migrate:" + migrateMarkKey
 	if a.SettingGet(migrateMarkKey, "") == sig {
 		a.Redis.SetEX(markKey, 3600, sig)

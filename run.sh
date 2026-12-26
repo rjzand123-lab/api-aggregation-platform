@@ -22,6 +22,8 @@ set -uo pipefail
 # 单一来源在这里：改端口/站点根只改这两个变量，不用动面板。
 HOST="0.0.0.0"
 PORT=23188
+MODE="${AIAPIGO_MODE:-all}"
+case "$MODE" in all|worker|api) ;; *) echo "Invalid AIAPIGO_MODE" >&2; exit 1 ;; esac
 LISTEN_ADDR="$HOST:$PORT"
 BIN_NAME="aiapigo"
 
@@ -129,6 +131,7 @@ fi
 
 # ---------------------------------------------------------------- 4 端口
 title "监听端口未被占用"
+if [ "$MODE" != worker ]; then
 if command -v ss >/dev/null && grep -qE "[:.]$PORT[[:space:]]" <<<"$(ss -tln 2>/dev/null)"; then
   # 若占用者正是本项目已运行的进程，说明面板重复启动，直接报清楚
   holder="$(ss -tlnp 2>/dev/null | grep -E "[:.]$PORT[[:space:]]" | head -1)"
@@ -142,6 +145,7 @@ if ! command -v ss >/dev/null; then
   if awk -v p=":$hex_port" '$2 ~ p "$" && $4 == "0A" {busy=1} END {exit !busy}' /proc/net/tcp /proc/net/tcp6 2>/dev/null; then die "端口 $PORT 已被占用"; fi
 fi
 ok "端口 $PORT 空闲"
+fi
 
 # ---------------------------------------------------------------- 5 依赖
 title "MySQL 与 Redis 连通性"
@@ -161,4 +165,4 @@ title "启动服务（exec 接管本进程，PID 即服务进程）"
 ok "执行：$BIN -root $SITE_ROOT -addr $LISTEN_ADDR"
 printf '\n'
 # exec 不可省略：让面板持有真实服务 PID，stop/restart 才有效
-exec "$BIN" -root "$SITE_ROOT" -addr "$LISTEN_ADDR"
+exec "$BIN" -mode "$MODE" -node-id "${AIAPIGO_NODE_ID:-}" -root "$SITE_ROOT" -addr "$LISTEN_ADDR"

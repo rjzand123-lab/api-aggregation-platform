@@ -4,19 +4,20 @@ package httpsrv
 
 import (
 	"aiapigo/internal/app"
-	"aiapigo/internal/config"
 	"aiapigo/internal/observability"
 	"net"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // Server HTTP 服务
 type Server struct {
-	App    *app.App
-	Static string // 静态资源根目录（前端 html/js/css）
+	draining atomic.Bool
+	App      *app.App
+	Static   string // 静态资源根目录（前端 html/js/css）
 
 	sess *sessionStore // 会话存储（管理端/用户端共用，按 Kind 区分）
 
@@ -54,6 +55,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/", s.handleV1)
 	mux.HandleFunc("/v1", s.handleV1)
 	mux.HandleFunc("/healthz", s.handleHealth)
+	mux.HandleFunc("/readyz", s.handleReady)
 	mux.HandleFunc("/debug/sources", s.handleDebugSources)
 	// 三个 API 入口。路径不带 .php 后缀：项目已无 PHP，后缀只是历史遗留，
 	// 留着会让运维误以为背后有 PHP 进程，也让「这台机器没装 PHP」变成
@@ -82,34 +84,6 @@ func (s *Server) Handler() http.Handler {
 	// 再套 panic 兜底：Go 默认 recover 后直接断连接，客户端拿不到 JSON 也留不下日志
 	// 最外层统一 Request ID：所有入口先拿到 id 并透传到响应头/日志。
 	return observability.RequestIDMiddleware(recoverPanic(debugCapture(securityHeaders(bodyLimit(mux)))))
-}
-
-func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	dbOK := true
-	if _, err := s.App.DB.Query("SELECT 1"); err != nil {
-		dbOK = false
-	}
-	redisOK := s.App.Redis.Ping() == nil
-	healthy := dbOK && redisOK
-
-	// 状态码必须反映健康状况：早期一律返回 200，监控/负载均衡会把
-	// 「DB 已挂」判为健康而继续打流量，故障被掩盖到用户侧才暴露。
-	// 这里 DB 或 Redis 任一不可用 → 503。
-	code := http.StatusOK
-	if !healthy {
-		code = http.StatusServiceUnavailable
-	}
-	payload := map[string]any{"ok": healthy, "db": dbOK, "redis": redisOK}
-	// 阶段 7 T7.16：db_name / config_stale 只给「带有效管理端会话」或
-	// 内网白名单来源；匿名请求只看到 {ok,db,redis}，不暴露库名与配置漂移。
-	if s.healthDetailAllowed(r) {
-		// 配置漂移检测：config.php 在进程启动后被改过 → 进程仍在用旧配置。
-		diskFP := config.FileFingerprint(s.App.Cfg.Root)
-		configStale := diskFP != "" && diskFP != s.App.Cfg.Fingerprint
-		payload["db_name"] = s.App.Cfg.DB.Name
-		payload["config_stale"] = configStale
-	}
-	writeJSON(w, code, payload)
 }
 
 // healthDetailAllowed 是否允许返回详细健康字段。

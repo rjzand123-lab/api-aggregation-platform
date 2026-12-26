@@ -17,9 +17,11 @@ import (
 
 // App 全局运行时
 type App struct {
-	Cfg   *config.Config
-	DB    *mydb.Pool
-	Redis *redisclient.Pool
+	schemaTarget string
+	Cluster      bool
+	Cfg          *config.Config
+	DB           *mydb.Pool
+	Redis        *redisclient.Pool
 
 	loc             *time.Location
 	settingsMu      sync.Mutex
@@ -83,12 +85,12 @@ func New(root string) (*App, error) {
 				Host: cfg.DB.Host, Port: cfg.DB.Port,
 				User: cfg.DB.User, Pass: cfg.DB.Pass,
 				DBName:  cfg.DB.Name,
-				Timeout: 8 * time.Second, PoolSize: 24,
+				Timeout: time.Duration(poolSize("AIAPIGO_DB_TIMEOUT", 8)) * time.Second, PoolSize: poolSize("AIAPIGO_DB_POOL", 24),
 			}),
 			Redis: redisclient.Open(redisclient.Config{
 				Host: cfg.Redis.Host, Port: cfg.Redis.Port,
 				Prefix:  cfg.Redis.Prefix,
-				Timeout: 2 * time.Second, PoolSize: 16,
+				Timeout: 2 * time.Second, PoolSize: poolSize("AIAPIGO_REDIS_POOL", 16),
 			}),
 			loc:   loc,
 			l1:    newTTLCache(defaultTTLCacheMax),
@@ -133,6 +135,7 @@ func (a *App) Now() time.Time {
 // CacheClear 清除缓存：sources = 源变更, keys = 密钥变更, all = 全部
 // 必须与 PHP 侧 common/redis.php cache_clear 的清键范围一致。
 func (a *App) CacheClear(kind string) {
+	defer a.NotifyCacheChange()
 	// 未接 Redis（安装向导阶段/单测）时只清进程内缓存，不能让 nil 直接 panic。
 	// Redis 不可用是合法状态（缓存降级），不是错误。
 	if a.Redis == nil {

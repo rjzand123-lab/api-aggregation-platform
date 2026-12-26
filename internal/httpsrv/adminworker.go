@@ -112,6 +112,13 @@ func adminWorker(s *Server, w http.ResponseWriter, r *http.Request, route string
 }
 
 func (s *Server) allowWorkerWrite(uid int) bool {
+	if s.App != nil && s.App.Cluster {
+		if s.App.Redis == nil {
+			return false
+		}
+		n, err := s.App.Redis.IncrWithTTL("worker:write:"+strconv.Itoa(uid)+":"+strconv.FormatInt(time.Now().Unix()/60, 10), 120)
+		return err == nil && n <= 30
+	}
 	s.workerMu.Lock()
 	defer s.workerMu.Unlock()
 	minute := time.Now().Unix() / 60

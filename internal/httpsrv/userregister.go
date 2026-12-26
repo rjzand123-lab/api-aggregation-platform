@@ -312,6 +312,10 @@ func (s *Server) finishUserRegister(w http.ResponseWriter, r *http.Request, emai
 	}
 	s.recordLoginAttempt(r, "user", newID, username, true, "register")
 	_, sessID := s.sess.create(newID, username, "user")
+	if sessID == "" {
+		apiErr(w, "会话服务暂不可用", 503)
+		return
+	}
 	setSessionCookie(w, r, "user", sessID)
 	apiOK(w, map[string]any{"user": map[string]any{
 		"id": newID, "username": username, "level": 0,

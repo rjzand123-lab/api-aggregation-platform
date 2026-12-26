@@ -1,4 +1,4 @@
-// 阶段 7 T7.16：/healthz 健康检查信息收敛测试。
+// 阶段 7 T7.16：/readyz 健康检查信息收敛测试。
 //
 // 匿名请求只看到 {ok, db, redis}；db_name 与 config_stale 只给
 // 「有效管理端会话」或内网白名单来源（127.0.0.1 / 10.x 等）。
@@ -23,11 +23,11 @@ func healthTestServer(t *testing.T) *Server {
 	return s
 }
 
-// healthCall 直接调用 handleHealth 并解出 JSON 对象。
+// healthCall 直接调用 handleReady 并解出 JSON 对象。
 func healthCall(t *testing.T, s *Server, req *http.Request) (int, map[string]any) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	s.handleHealth(rec, req)
+	s.handleReady(rec, req)
 	var out map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("健康检查响应不是合法 JSON：%v, body=%s", err, rec.Body.String())
@@ -38,7 +38,7 @@ func healthCall(t *testing.T, s *Server, req *http.Request) (int, map[string]any
 // TestHealthAnonymousHidesDetail 匿名请求（公网来源）只回 {ok,db,redis}。
 func TestHealthAnonymousHidesDetail(t *testing.T) {
 	s := healthTestServer(t)
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	req.RemoteAddr = "8.8.8.8:12345" // 公网地址，非内网白名单
 	code, out := healthCall(t, s, req)
 
@@ -71,7 +71,7 @@ func TestHealthAnonymousHidesDetail(t *testing.T) {
 func TestHealthLoopbackGetsDetail(t *testing.T) {
 	s := healthTestServer(t)
 	for _, addr := range []string{"127.0.0.1:12345", "10.0.0.5:1234", "192.168.1.9:80", "[::1]:1234"} {
-		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 		req.RemoteAddr = addr
 		_, out := healthCall(t, s, req)
 		if _, ok := out["db_name"]; !ok {
@@ -86,7 +86,7 @@ func TestHealthLoopbackGetsDetail(t *testing.T) {
 // TestHealthXFFDoesNotGrantDetail 伪造 X-Forwarded-For 为内网 IP 不能拿到详细字段。
 func TestHealthXFFDoesNotGrantDetail(t *testing.T) {
 	s := healthTestServer(t)
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	req.RemoteAddr = "8.8.8.8:12345"
 	req.Header.Set("X-Forwarded-For", "127.0.0.1")
 	_, out := healthCall(t, s, req)
@@ -114,7 +114,7 @@ func TestHealthDetailAllowed(t *testing.T) {
 		{"not-an-ip:1", false},
 	}
 	for _, c := range cases {
-		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 		req.RemoteAddr = c.addr
 		if got := s.healthDetailAllowed(req); got != c.want {
 			t.Fatalf("healthDetailAllowed(%q) = %v, 期望 %v", c.addr, got, c.want)

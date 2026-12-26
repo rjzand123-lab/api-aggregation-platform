@@ -178,6 +178,12 @@ func (a *App) RPMExceeded(c *Client, clientIP string) int {
 	//
 	// 现在：两个维度先查（只读），任一超限即拒绝且**不计数**；
 	// 都通过才各自 +1。这样「10 次/分」就是真的 10 次。
+	if a.Cluster {
+		if !a.admitRPM(minute, keyCKey, ipCKey, limit) {
+			return secondsToNextMinute(a.Now())
+		}
+		return 0
+	}
 	if a.rpmExceededOnly(keyCKey, minute, limit) {
 		return secondsToNextMinute(a.Now())
 	}
