@@ -89,7 +89,8 @@ func (a *App) traeDeviceID(cred map[string]any, accountKey ...string) string {
 		}
 	}
 	// ② 默认用该账号登录时生成的设备号（与登录/续期同一套）
-	if d := strings.TrimSpace(strOf(cred, "deviceId")); traeCheckinDeviceValid(d) {
+	// 必须同时低于上游数值上限：越界会触发 4011「rate limit」（见 relaydevice_trae.go）
+	if d := strings.TrimSpace(strOf(cred, "deviceId")); traeDeviceIDInRange(d) {
 		return d
 	}
 	// ③ 老凭据没有合法设备号时按账号派生
@@ -98,7 +99,11 @@ func (a *App) traeDeviceID(cred map[string]any, accountKey ...string) string {
 			return d
 		}
 	}
-	return strings.TrimSpace(strOf(cred, "deviceId"))
+	// 兜底：凭据里的 deviceId 越界或形状非法时，绝不再原样发出
+	if raw := strings.TrimSpace(strOf(cred, "deviceId")); raw != "" {
+		return traeDigitsFromHex(raw)
+	}
+	return ""
 }
 
 // TraeUserIDFromToken 从 JWT 的 data.id 取用户标识

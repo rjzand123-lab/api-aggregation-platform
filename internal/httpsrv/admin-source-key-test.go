@@ -10,10 +10,11 @@ import (
 	"strings"
 
 	"aiapigo/internal/app"
+	"aiapigo/internal/observability"
 )
 
 // adminSourceKeyTest 用指定密钥真实测一次对话
-func (s *Server) adminSourceKeyTest(w http.ResponseWriter, body map[string]any, sid int) {
+func (s *Server) adminSourceKeyTest(w http.ResponseWriter, r *http.Request, body map[string]any, sid int) {
 	key := strings.TrimSpace(strOf(body, "key"))
 	// 列表接口对密钥脱敏后，回传的可能是掩码（含 ****）或只带 key_id；
 	// 此时按 key_id 从库取原文，避免把掩码当密钥发给上游导致「测试失败」。
@@ -49,7 +50,7 @@ func (s *Server) adminSourceKeyTest(w http.ResponseWriter, body map[string]any, 
 	}
 
 	res := s.App.TestSourceKey(src, sk, key, model)
-	s.logSourceTest(src, sk, res)
+	s.logSourceTest(src, sk, res, observability.RequestIDFrom(r.Context()))
 
 	out := map[string]any{
 		"ok":       res.OK,
@@ -135,18 +136,20 @@ func (s *Server) firstEnabledKey(sid int) (string, map[string]any) {
 //
 // 刻意不调 BillingCharge：测试不该从任何用户钱包扣款。token 用量仍入库，
 // 便于管理员看到「这次测试真实烧了多少」。
-func (s *Server) logSourceTest(src, sk map[string]any, res app.SourceTestResult) {
+func (s *Server) logSourceTest(src, sk map[string]any, res app.SourceTestResult, requestID string) {
 	p := app.LogParams{
-		Source:      src,
-		SourceKey:   sk,
-		Model:       res.Model,
-		Success:     res.OK,
-		HTTP:        res.HTTPCode,
-		MS:          int(res.MS),
-		Error:       res.Reason,
-		Tokens:      res.Usage,
-		IsAdminTest: true,
-		ErrorSource: app.ErrSourceUpstream,
+		RequestID:      requestID,
+		Source:         src,
+		SourceKey:      sk,
+		Model:          res.Model,
+		Success:        res.OK,
+		HTTP:           res.HTTPCode,
+		UpstreamStatus: res.HTTPCode,
+		MS:             int(res.MS),
+		Error:          res.Reason,
+		Tokens:         res.Usage,
+		IsAdminTest:    true,
+		ErrorSource:    app.ErrSourceUpstream,
 	}
 	if !res.OK && res.HTTPCode == 0 {
 		// 连不上/超时：没有上游状态码，按网络错误归类

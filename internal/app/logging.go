@@ -97,6 +97,20 @@ type LogParams struct {
 	ContextBudgetJSON string
 	// SessionCacheSource 本地缓存命中估算来源（空=上游原始，gateway_estimate=网关估算）
 	SessionCacheSource string
+
+	// ---- 阶段 8 可观测性指标列（迁移新增，缺列时自动省略）----
+	// Protocol 入站协议名（openai / anthropic / responses）
+	Protocol string
+	// UpstreamModel 实际上游模型名（复用已有 upstream_model 列，诊断袋无值时兜底）
+	UpstreamModel string
+	// UpstreamStatus 上游真实 HTTP 状态（无响应记 0）
+	UpstreamStatus int
+	// RetryCount 上游重试次数（尝试数 - 1）
+	RetryCount int
+	// ErrorReason 归一化错误原因（空值时由 LogRequest 按 NormalizeErrorReason 自动补齐）
+	ErrorReason string
+	// ConcurrencyAtStart 请求开始时的并发数
+	ConcurrencyAtStart int
 }
 
 // 错误来源常量（写入 request_logs.error_source）
@@ -124,6 +138,10 @@ func dbErrSource(s string) any {
 // LogRequest 写请求日志并更新各类计数
 // 详细决策记录已移入知识库与提交说明。
 func (a *App) LogRequest(p LogParams) int64 {
+	// 阶段 8 T8.9：错误原因为空时按原始文案/状态/来源自动归一化（成功后返回空串）
+	if p.ErrorReason == "" {
+		p.ErrorReason = NormalizeErrorReason(p.Error, p.HTTP, p.ErrorSource)
+	}
 	// 载荷落盘/降级决策见 logging_payload.go 的 resolvePayload
 	dbBody, dbErrBody, payloadPath, parts := a.resolvePayload(p)
 
@@ -173,6 +191,11 @@ func (a *App) LogRequest(p LogParams) int64 {
 		contextTrim:        p.ContextTrimJSON != "" && a.requestLogContextColumnReady("context_trim_json"),
 		contextBudget:      p.ContextBudgetJSON != "" && a.requestLogContextColumnReady("context_budget_json"),
 		sessionCache:       p.SessionCacheSource != "" && a.requestLogSessionCacheColumnReady(),
+		protocol:           p.Protocol != "" && a.requestLogColumnReady("protocol"),
+		upstreamStatus:     p.UpstreamStatus > 0 && a.requestLogColumnReady("upstream_status"),
+		retryCount:         p.RetryCount > 0 && a.requestLogColumnReady("retry_count"),
+		errorReason:        p.ErrorReason != "" && a.requestLogColumnReady("error_reason"),
+		concurrencyAtStart: p.ConcurrencyAtStart > 0 && a.requestLogColumnReady("concurrency_at_start"),
 	}
 	vals := logRowVals(p, reqAt, ttft, a.locOrUTC(), clientID, sourceID, sourceKeyID, keyNote,
 		dbBody, dbErrBody, payloadPath, opt)
@@ -214,6 +237,12 @@ func (a *App) LogRequest(p LogParams) int64 {
 	// 否则会出现「图表有数、日志查不到」的对不上账。
 	a.UsageDailyAdd(p)
 
+	// 阶段 7 T7.8：TPM 分钟桶累加（tpm:key:<id>:<minute>），在日志落库后同源计入。
+	// 只计成功请求的 token，归属分钟取请求开始时刻（见 tpm.go 的 TPMAdd）。
+	if p.Success && p.Client != nil && p.Tokens.Prompt+p.Tokens.Completion > 0 {
+		a.TPMAdd(p.Client.KeyID, p.RequestedAt, p.Tokens.Prompt+p.Tokens.Completion)
+	}
+
 	// 客户端密钥请求数
 	if p.Client != nil {
 		a.DB.Exec("UPDATE client_keys SET request_count = request_count + 1 WHERE id = ?", p.Client.KeyID)
@@ -233,6 +262,8 @@ func (a *App) LogRequest(p LogParams) int64 {
 	if p.SourceKey != nil {
 		a.sourceKeyCount(intOf(p.SourceKey, "id"), p.Success, p.HTTP)
 	}
+	// 阶段 8 T8.3：结构化日志（一行 JSON、按天轮转、脱敏；失败静默）
+	a.LogRequestStructured(p)
 	return insertID
 }
 
@@ -248,6 +279,10 @@ func (a *App) BillingCharge(c *Client, sourceID, sourceKeyID int, model, fallbac
 	userID := BillingUserID(c)
 	if userID <= 0 {
 		return 0
+	}
+	// 阶段 6：新账本路径（预扣 → 结算/释放）。billing_v2=0 时走旧实现（回滚）。
+	if a.BillingV2Enabled() {
+		return a.billingChargeV2(c, userID, sourceID, sourceKeyID, model, fallbackModel, tokens, requestLogID, stream)
 	}
 	price := a.BillingPrice(sourceID, model)
 	if price == nil && fallbackModel != "" && fallbackModel != model {
@@ -409,10 +444,15 @@ type billingMeta struct {
 var errUserNotFound = errors.New("用户不存在")
 
 // billingApply 余额变动核心（入账与扣减同一入口）
-// 详细决策记录已移入知识库与提交说明。
+//
+// 阶段 6（billing_v2=1）：走新账本 ledgerApplyV2（adjust 分录 + 双写流水 +
+// 镜像 users.balance）；旧实现仅留作 billing_v2=0 旧路径（回滚用）。
 func (a *App) billingApply(userID int, delta float64, typ, remark, operator string, meta billingMeta, allowNegative bool) error {
 	if userID <= 0 || a.DB == nil {
 		return errUserNotFound
+	}
+	if a.BillingV2Enabled() {
+		return a.ledgerApplyV2(userID, delta, typ, remark, operator, meta, allowNegative)
 	}
 	row, err := a.DB.QueryRow(
 		"SELECT balance, granted_balance, granted_expire_at FROM users WHERE id = ?", userID)

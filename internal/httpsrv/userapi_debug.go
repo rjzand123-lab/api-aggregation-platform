@@ -5,9 +5,11 @@ package httpsrv
 
 import (
 	"net/http"
+	"strings"
 	"sync/atomic"
 
 	"aiapigo/internal/app"
+	"aiapigo/internal/observability"
 )
 
 // userDebugLogicCount 全进程逻辑异常上报计数（只做限流，不需要精确）
@@ -19,6 +21,25 @@ func (s *Server) userDebugStatus(w http.ResponseWriter, _ *http.Request) {
 	apiOK(w, map[string]any{
 		"enabled": app.BoolInt(s.App.Cfg.Debug || flagOn),
 	})
+}
+
+// isBlankDebugMsg 清洗后的 msg 是否「实质为空」。
+//
+// SanitizeLogText 先把控制字符转成可见转义文本（\n 变成反斜杠和 n 两个字符），
+// strings.TrimSpace 就不再为空——只含控制字符的空壳仍能写进日志。
+// 这里把转义序列也视为空白：只有「真正的可读字符」才算有效 msg。
+func isBlankDebugMsg(msg string) bool {
+	if strings.TrimSpace(msg) == "" {
+		return true
+	}
+	rest := msg
+	for _, esc := range []string{`\r`, `\n`, `\t`, `\u2028`, `\u2029`} {
+		rest = strings.ReplaceAll(rest, esc, "")
+	}
+	if rest == "" {
+		return true
+	}
+	return false
 }
 
 // userDebugLogic 用户端前端逻辑异常上报（LOGIC 级写入 debug.log）
@@ -33,19 +54,21 @@ func (s *Server) userDebugLogic(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "请求体必须是合法的 JSON", 400)
 		return
 	}
-	msg := app.TruncRunesEllipsis(strOf(body, "msg"), 500)
-	if msg == "" {
+	// 统一清洗（阶段 7 T7.15）：msg 先过清洗再判空，避免只有控制字符的空壳。
+	msg := app.SanitizeLogText(strOf(body, "msg"), 500)
+	if isBlankDebugMsg(msg) {
 		apiErr(w, "缺少 msg", 400)
 		return
 	}
 	s.AppendDebugLog(DebugLogEntry{
-		Level:  "LOGIC",
-		Screen: app.TruncRunesEllipsis(strOf(body, "screen"), 40),
-		Action: "logic:user",
-		Method: r.Method,
-		Path:   app.TruncRunesEllipsis(strOf(body, "path"), 200),
-		Msg:    msg,
-		Raw:    app.TruncRunesEllipsis(strOf(body, "raw"), 4000),
+		RequestID: observability.RequestIDFrom(r.Context()),
+		Level:     "LOGIC",
+		Screen:    app.SanitizeLogText(strOf(body, "screen"), 40),
+		Action:    "logic:user",
+		Method:    r.Method,
+		Path:      app.SanitizeLogText(strOf(body, "path"), 200),
+		Msg:       msg,
+		Raw:       app.SanitizeLogText(strOf(body, "raw"), 4000),
 	})
 	apiOK(w, map[string]any{})
 }
@@ -57,20 +80,21 @@ func (s *Server) userDebugReport(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "请求体必须是合法的 JSON", 400)
 		return
 	}
-	msg := app.TruncRunesEllipsis(strOf(body, "msg"), 500)
-	if msg == "" {
+	msg := app.SanitizeLogText(strOf(body, "msg"), 500)
+	if isBlankDebugMsg(msg) {
 		apiErr(w, "缺少 msg", 400)
 		return
 	}
 	s.AppendDebugLog(DebugLogEntry{
-		Level:  "ERROR",
-		Screen: app.TruncRunesEllipsis(strOf(body, "screen"), 40),
-		Action: "js:user",
-		Method: r.Method,
-		Path:   app.TruncRunesEllipsis(strOf(body, "path"), 200),
-		Msg:    msg,
-		Raw:    app.TruncRunesEllipsis(strOf(body, "raw"), 4000),
-		Stack:  app.TruncRunesEllipsis(strOf(body, "stack"), 4000),
+		RequestID: observability.RequestIDFrom(r.Context()),
+		Level:     "ERROR",
+		Screen:    app.SanitizeLogText(strOf(body, "screen"), 40),
+		Action:    "js:user",
+		Method:    r.Method,
+		Path:      app.SanitizeLogText(strOf(body, "path"), 200),
+		Msg:       msg,
+		Raw:       app.SanitizeLogText(strOf(body, "raw"), 4000),
+		Stack:     app.SanitizeLogText(strOf(body, "stack"), 4000),
 	})
 	apiOK(w, map[string]any{})
 }

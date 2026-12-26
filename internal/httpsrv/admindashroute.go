@@ -39,8 +39,8 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
 		"today_ok":   todayOK,
 		"today_fail": todayFail,
 		"total_ok":   s.dashTotalOK(),
-		// 载荷降级告警：载荷记录关闭时不提示（没在记录，降级无意义）
-		"payload_alert": nil,
+		// 载荷降级告警：读取真实降级状态（阶段 8 T8.14，不再恒 nil）
+		"payload_alert": s.App.PayloadAlertGet(),
 	}
 
 	// 总 token（独立累计表 usage_totals：清空日志不影响累计、BIGINT 无上限）

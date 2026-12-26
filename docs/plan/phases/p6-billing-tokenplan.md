@@ -354,3 +354,16 @@
 - 影子对账期数据证明：账本余额 = `users.balance`，对账差异为 0（或全部有解释并修复）。
 - 提交说明包含：测试命令与结果（含并发与各类终态用例）、新函数/新文件 grep 到的已有实现（复用或差异说明）、「下个月加一个同类计费规则/套餐权益要改几处」。
 - 未出现任何金额 float 运算进入真实财务路径；无预扣丢失；无静默丢单；无修改历史账本。
+
+---
+
+## 12. 实施验收记录（2026-12-26）
+
+- 任务 6.1–6.14 已落地（`billing_v2` 默认 `0`，旧路径保留可回滚；`grantbatch_legacy_consume` 默认 `1`）。
+- 关键落点：`internal/app/money`（µ 元整数运算）、`internal/app/billingv2`（价格版本/快照、账本、预扣结算释放冲正、终态规则、恢复、对账）、`internal/app/tokenplan`（资源池/套餐/消费/模拟定价）、`billingv2_charge.go`/`billingv2_adapter.go`/`billingv2_worker.go`、迁移 `migrate_billingv2_*.go`/`migrate_tokenplan.go`/`migrate_grantbatch_to_tokenplan.go`、管理端对账路由 `httpsrv/adminreconcile.go`、`docs/adr/0006-phase6-billing-v2.md`、`scripts/rollback-p6.sql`、`scripts/verify-p6.sh`。
+- 验收证据（2026-12-26）：
+  - `go build ./internal/...` 通过；`go vet` 通过；`gofmt` 新文件干净。
+  - `go test ./internal/app/ ./internal/httpsrv/ ./internal/app/billingv2/ ./internal/app/tokenplan/ ./internal/app/money/ ./internal/config/ ./internal/proto/... -count=1 -p 4` 全绿；阶段 6 新增用例 123 个（money 13、billingv2 71、tokenplan 25、app 集成/迁移 14）全部通过。
+  - `check-code-gate.sh --changed-only` 通过；`check-kb-sync.sh` 通过；`check-graph-usage.sh` 全部改动符号有影响面证据。
+  - `scripts/verify-p6.sh` dry-run 通过（真实 `--apply` 需测试库 `_test`，未执行）。
+- 遗留（不阻断代码交付）：`scripts/verify-p6.sh --apply` 测试库演练未执行（`MYSQL_DB` 需以 `_test` 结尾）；TokenPlan 消费与套餐购买的入口装配到主链路属后续阶段；`bin/aiapigo` 未重编（由构建脚本统一产出）。

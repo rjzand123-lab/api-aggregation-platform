@@ -391,6 +391,7 @@ Deepseek-AI破甲12.8更新.zip
 # Qoder 渠道协议（2026-12-24）：编解码/签名/排队帧识别都是静默行为，
 # 排队帧读流阻塞曾导致请求卡 20 秒才失败，必须常驻断言。
 !internal/app/qoder_test.go
+/wiki/project.db
 /wiki/project.db-shm
 /wiki/project.db-wal
 
@@ -467,3 +468,51 @@ Deepseek-AI破甲12.8更新.zip
 # 全局资源版本号与长缓存（2026-12-25）：版本注入/占位符替换/ETag 是线上缓存是否
 # 失效的关键路径，改错会让老页面长期抱着旧 JS，必须常驻断言。
 !internal/httpsrv/static_cache_test.go
+
+# 阶段 6（2026-12-26）：账本 v2 的开关判定、预扣/结算幂等、终态决策与对账恢复
+# 是资损级路径（错一处就是多扣/漏扣/丢单），端到端集成测试必须常驻断言。
+!internal/app/billingv2_integration_test.go
+!internal/app/migrate_grantbatch_to_tokenplan_test.go
+
+# 阶段 7（2026-12-26）：Key 泄露 / 异常消费检测是风控验收线（阈值边界、冷启动不误报、
+# 正常流量基线不误报、命中写风险事件），规则被改坏就会变成「全网误报」或「永远不告警」。
+!internal/risk/keyleak_test.go
+!internal/risk/anomaly_test.go
+!internal/app/riskbridge_test.go
+
+# 阶段 7 T7.13/T7.14/T7.15/T7.16（2026-12-26）：脱敏/日志清洗/nonce 防重放/签名时间窗/
+# healthz 信息收敛都是安全验收线——规则被改坏就是「密钥进日志」或「签名可重放」，
+# 必须有常驻断言（注入 payload 落盘单行、重放拒绝、匿名看不到 db_name）。
+!internal/app/nonce_test.go
+!internal/app/logsanitize_test.go
+!internal/app/userauth_nonce_db_test.go
+!internal/httpsrv/debuglog_inject_test.go
+!internal/httpsrv/healthz_test.go
+!internal/httpsrv/healthz_db_test.go
+
+# 阶段 7（2026-12-26）：RBAC / Key 访问控制 / 并发与 TPM / 风险事件与管理审计
+# 是安全验收线（越权 403、零上游零计费、并发不泄漏、审计只增不删），必须有常驻断言。
+!internal/app/rbac_test.go
+!internal/app/keyaccess_test.go
+!internal/app/concurrency_test.go
+!internal/app/tpm_test.go
+!internal/app/riskevent_test.go
+!internal/app/adminaudit_test.go
+!internal/httpsrv/adminperm_test.go
+!internal/httpsrv/adminrbac_test.go
+!internal/httpsrv/adminriskevents_test.go
+!internal/httpsrv/keyaccess_gate_test.go
+
+# 阶段 8（2026-12-26）：可观测性——request_id/错误原因、结构化日志与脱敏、指标聚合与分位、
+# 告警规则、日志保留与归档、诊断与 Token 差异均为验收线，需常驻断言。
+!internal/app/migrate_observability_test.go
+!internal/app/errorreason_test.go
+!internal/app/structuredlog_test.go
+!internal/app/metrics_test.go
+!internal/app/metrics_rollup_test.go
+!internal/app/archive_test.go
+!internal/app/logretention_test.go
+!internal/app/alerts_test.go
+!internal/app/diagnose_test.go
+!internal/httpsrv/adminalerts_test.go
+!internal/httpsrv/adminmetrics_test.go

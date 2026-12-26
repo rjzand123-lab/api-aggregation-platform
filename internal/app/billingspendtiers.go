@@ -1,21 +1,8 @@
 // 钱包「消费去向」：按源档位拆分消费金额，让用户看懂钱花在哪一档、有没有跨档加价。
 //
-// 为什么需要（2026-11-27）：跨档倍率上线后，用户看到的「今日消费」可能明显
-// 高于自己按 token × 费率算出的原价（跨 2 档 ×1.6）。原钱包页只显示总额与
-// 三项 token 拆分，完全没有「这多出来的钱是什么」的线索，用户只能怀疑算错账
-// ——实测已有用户按原价估算后认为被多扣。本文件提供按档位聚合的数据，
-// 前端在「消费统计」卡片下用几行文字说明去向。
-//
-// 与 BillingSpendParts 的分工：
-//
-//	BillingSpendParts  按「未命中/命中/输出」拆（回答「钱花在哪种 token 上」）
-//	本文件            按「源档位/是否跨档」拆（回答「钱花在哪个档位、被加价多少」）
-//
-// 两者都从 balance_logs 聚合，都按流水总额等比校准，保证各自之和 = 总额。
-//
-// 关联：internal/app/billingspendparts.go（同构的 token 分项）、
-// internal/app/crosstier.go（跨档倍率表，本文件只做展示不参与计价）、
-// internal/httpsrv/userwallet.go（route=wallet 响应组装）。
+// 与 BillingSpendParts 分工：本文件按「源档位/是否跨档」拆（钱花在哪个档、被加价多少）；
+// 两者都从流水聚合、按流水总额等比校准，各自之和 = 总额。只做展示，不参与计价。
+// 关联：billingspendparts.go、crosstier.go（跨档倍率表）、httpsrv/userwallet.go。
 package app
 
 // SpendTierRow 一个档位分组下的消费汇总
@@ -30,24 +17,25 @@ type SpendTierRow struct {
 }
 
 // SpendTiers 按源档位拆分消费，并标出跨档加价部分。
-//
-// since 为空串 = 累计；否则为 "2006-01-02 15:04:05" 起点。
-// level 为**用户当前等级**：用它判断「这次调用是否跨档」，只影响 cross_tier
-// 标记与文案，不影响任何金额（金额完全来自流水，倍率只是反算出来给人看）。
-//
-// 返回的 rows 按金额从大到小排序；crossExtra 是「跨档加价金额」合计，
-// 即用户实际支付中超出原价的那部分（0 表示全部按原价结算）。
+// since 为空串 = 累计，否则为 "2006-01-02 15:04:05" 起点；level 为用户当前等级（只影响 cross_tier 标记，不改金额）。
+// 返回 rows 按金额降序；crossExtra 为实际支付中超出原价的合计。
 func (a *App) SpendTiers(uid, level int, since string) (rows []SpendTierRow, total, crossExtra float64) {
 	if uid <= 0 {
 		return nil, 0, 0
 	}
-	sql := `SELECT source_id, model,
-	               COALESCE(SUM(-amount), 0) amt,
+	// 阶段 6：读来源切到 balance_logs_v2（金额列为 µ 元 → 元，口径同旧表 amount）。
+	// spendTiersFromRows 承接行值转换，避免两套聚合逻辑漂移。
+	table := a.readBalanceLogsSource()
+	amtExpr := "COALESCE(SUM(-amount), 0) amt"
+	if table == "balance_logs_v2" {
+		amtExpr = "COALESCE(SUM(-amount_u), 0) amt_u"
+	}
+	sql := `SELECT source_id, model, ` + amtExpr + `,
 	               COUNT(*) n,
 	               COALESCE(SUM(prompt_tokens), 0) p,
 	               COALESCE(SUM(cached_tokens), 0) cached,
 	               COALESCE(SUM(completion_tokens), 0) o
-	        FROM balance_logs WHERE user_id = ? AND type = 'consume'`
+	        FROM ` + table + ` WHERE user_id = ? AND type = 'consume'`
 	args := []any{uid}
 	if since != "" {
 		sql += " AND created_at >= ?"
@@ -73,7 +61,12 @@ func (a *App) SpendTiers(uid, level int, since string) (rows []SpendTierRow, tot
 	agg := map[int]*SpendTierRow{}
 	for _, r := range recs {
 		srcID := intOf(r, "source_id")
-		amt := floatOf(r, "amt")
+		var amt float64
+		if table == "balance_logs_v2" {
+			amt = microYuanFloat(int64Of(r, "amt_u"))
+		} else {
+			amt = floatOf(r, "amt")
+		}
 		total += amt
 
 		// 源已删除（source_id 查不到）时归到「未知档位」用 -1 表示，
@@ -105,18 +98,8 @@ func (a *App) SpendTiers(uid, level int, since string) (rows []SpendTierRow, tot
 		}
 	}
 
-	// 校准口径：**每档各自按自己的流水额校准**，而不是全局等比缩放。
-	//
-	// 为什么不能全局缩放（实测踩过）：全局把各档 Base 按「总额/总Base」统一乘 k，
-	// 会把真实倍率抹平——aaa 的真实数据是「高级档 ×1.6、初级档 ×1.0」，
-	// 全局缩放后显示成 1.27 和 0.80，两个数字都不对，用户依然看不懂。
-	//
-	// 各档独立校准的语义是：每档 Base 都按「该档自己的原价口径」估算，
-	// 再与该档真实流水额对齐，于是 Factor = 该档实际倍率，物理意义正确。
-	//
-	// 代价：各档 Base 之和不再等于总额（因为每档缩放系数不同）。这没关系——
-	// Base 本来就是「估算原价」，而「各档金额之和 = 总额」是必须成立的，
-	// 金额本身不做任何缩放（Amount 全部来自流水，分毫不改）。
+	// 校准口径：每档各自按自己的流水额校准（不能全局等比缩放，否则会把真实倍率抹平）。
+	// Frame 的口径：Base 是估算原价，Amount 全部来自流水不做缩放；Factor = 该档实际倍率。
 	for _, row := range agg {
 		// 倍率 = 实付 / 原价估算。Base<=0（该档全部源都没配价）时留 0，
 		// 前端据此不显示倍率——没有基准就不该编一个数字出来。

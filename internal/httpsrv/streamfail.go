@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"aiapigo/internal/app"
+	"aiapigo/internal/observability"
 )
 
 // streamFailed 本次流式转发是否应判失败：ErrMsg（流内业务错误）优先，其次 Err（读流失败）。
@@ -137,11 +138,14 @@ func (s *Server) chatStreamFailure(w http.ResponseWriter, r *http.Request, res *
 			raw = reason + "\n上游响应体：" + string(at.Body)
 		}
 		path, method := "", ""
+		rid := ""
 		if r != nil {
 			path, method = r.URL.RequestURI(), r.Method
+			rid = observability.RequestIDFrom(r.Context())
 		}
 		s.AppendDebugLog(DebugLogEntry{
-			Level: "WARN", Screen: "gateway", Action: "stream_failure", Method: method,
+			RequestID: rid,
+			Level:     "WARN", Screen: "gateway", Action: "stream_failure", Method: method,
 			Path: path, Status: code, Msg: logMsg, Raw: app.TruncRunesEllipsis(raw, 4096),
 		})
 	}

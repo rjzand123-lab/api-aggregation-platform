@@ -33,6 +33,11 @@ func (s *Server) userKeys(w http.ResponseWriter, r *http.Request, route string, 
 		s.userKeysKeyQuota(w, r, sess, user)
 	case "key_limit_update":
 		s.userKeysKeyLimitUpdate(w, r, user)
+	// 阶段 7 T7.4：密钥访问控制（IP 白/黑名单、模型/源权限、并发/TPM）
+	case "key_access_get":
+		s.userKeysKeyAccessGet(w, r, user)
+	case "key_access_update":
+		s.userKeysKeyAccessUpdate(w, r, user)
 	default:
 		// 兜底：新增路由忘了接分支时必须报错，不能静默回 200 空 body。
 		// 「登记了却无人处理」是最难查的一类故障——前端拿到成功、库里没变。
@@ -49,7 +54,8 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 		`SELECT id, name, LEFT(key_value, 12) prefix, key_type, key_tiers, tier_locked, enabled, ds_opt, rep_detect,
 		        daily_limit, quota_limit, quota_used, request_count, prefer, compat_json, created_at,
 		        rpm_limit, trim_accept, grant_exhaust_action, billing_mode, auto_order, dsh_session_accept,
-		        auto_gen_session_id
+		        auto_gen_session_id,
+		        ip_whitelist, ip_blacklist, allowed_models, allowed_sources, max_concurrent, tpm_limit
 		 FROM client_keys WHERE user_id = ? ORDER BY id DESC`, uid)
 	if err != nil {
 		apiErr(w, "查询失败", 500)
@@ -93,6 +99,8 @@ func (s *Server) userKeysKeys(w http.ResponseWriter, r *http.Request, sess *sess
 			"compat":     compatOfRow(row),
 			"created_at": strOf(row, "created_at"),
 		})
+		// 阶段 7 T7.4：访问控制字段（IP 白/黑名单、模型/源权限、并发/TPM）
+		mergeKeyAccessFields(list[len(list)-1], row)
 	}
 	// is_contributor：该用户是否贡献者 → 前端据此在密钥列表与档位弹窗
 	// 显示「专享」（专享由身份派生，不存 key_tiers）。
@@ -153,13 +161,22 @@ func (s *Server) userKeysKeyCreate(w http.ResponseWriter, r *http.Request, sess 
 		apiErr(w, prefErr, 400)
 		return
 	}
-	_, _, err = s.App.DB.Exec(
-		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled, ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept, quota_limit, compat_json, dsh_session_accept, auto_gen_session_id)
-		 VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?)`,
-		uid, name, keyHash, keyType, mask,
+	// 阶段 7 T7.4：访问控制 6 列（未提交 = 空/0 = 不限，存量与老表单行为不变）
+	limits, limErr := parseKeyAccessLimits(body)
+	if limErr != true {
+		apiErr(w, "并发上限与 TPM 上限必须是非负整数", 400)
+		return
+	}
+	accessArgs := keyAccessInsertArgs(limits)
+	args := append([]any{uid, name, keyHash, keyType, mask,
 		appInt(body, "ds_opt"), appInt(body, "rep_detect"), clampKeyDailyLimit(appInt(body, "daily_limit")),
 		app.OrDefault(strOf(body, "prefer"), "chat"),
-		keyRPMLimit(body), prefs.trim, prefs.quota, prefs.compatJSON, prefs.dsh, prefs.autoGen)
+		keyRPMLimit(body), prefs.trim, prefs.quota, prefs.compatJSON, prefs.dsh, prefs.autoGen},
+		accessArgs...)
+	_, _, err = s.App.DB.Exec(
+		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled, ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept, quota_limit, compat_json, dsh_session_accept, auto_gen_session_id, `+
+			keyAccessColumns+`)
+		 VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, args...)
 	if err != nil {
 		apiErr(w, "创建失败", 500)
 		return

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"aiapigo/internal/app"
+	"aiapigo/internal/observability"
 )
 
 // adminRelayTestAccount 用指定模型真实测一个账号能否产出内容。
@@ -92,7 +93,7 @@ func (s *Server) adminRelayTestAccount(w http.ResponseWriter, r *http.Request, o
 
 	model := strings.TrimSpace(strOf(body, "model"))
 	res := s.App.TestSourceKey(src, sk, plain, model)
-	s.logSourceTest(src, sk, res)
+	s.logSourceTest(src, sk, res, observability.RequestIDFrom(r.Context()))
 
 	out := map[string]any{
 		"ok":         res.OK,

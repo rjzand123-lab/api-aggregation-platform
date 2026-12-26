@@ -317,6 +317,12 @@ func (a *App) qoderRefreshAndPersist(c *QoderCredential, sourceKeyID int) *Qoder
 	if fresh == nil && c.PAT != "" {
 		if ex := a.QoderExchangePAT(c.PAT, c.Region); ex.OK {
 			fresh = ex.Credential
+			// 换 PAT 兜底时必须沿用原机器码，否则同一账号续期失败一次就换了设备。
+			if m := strings.TrimSpace(c.MachineID); m != "" {
+				fresh.MachineID = m
+			} else {
+				fresh.MachineID = qoderEffectiveMachineID(c)
+			}
 		}
 	}
 	if fresh == nil {
@@ -359,7 +365,7 @@ func qoderCOSYInputOf(c *QoderCredential) qoderCOSYInput {
 	return qoderCOSYInput{
 		UID:              strings.TrimSpace(c.UID),
 		Token:            strings.TrimSpace(c.Token),
-		MachineID:        strings.TrimSpace(c.MachineID),
+		MachineID:        qoderEffectiveMachineID(c),
 		DataPolicyAgree:  c.DataPolicyAgree,
 		OrganizationID:   strings.TrimSpace(c.OrganizationID),
 		OrganizationTags: c.OrganizationTags,

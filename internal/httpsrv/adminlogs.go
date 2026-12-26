@@ -96,7 +96,7 @@ func (s *Server) adminLogsList(w http.ResponseWriter, r *http.Request) {
 		"page":          page,
 		"pages":         pages,
 		"payload_log":   s.App.SettingInt("payload_log", 0),
-		"payload_alert": nil,
+		"payload_alert": s.App.PayloadAlertGet(),
 		"sources":       srcOpts,
 		"keys":          keyOpts,
 	})

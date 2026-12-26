@@ -78,13 +78,43 @@ func (a *App) traeCheckinHeadersFor(cred map[string]any, token, deviceID string,
 
 // traeNewCheckinDevice 生成一个全新的 16 位纯数字设备号
 func traeNewCheckinDevice() string {
-	// 首位 1-9，其余 15 位 0-9
-	buf := make([]byte, 16)
-	buf[0] = byte('1' + rand.Intn(9))
-	for i := 1; i < 16; i++ {
-		buf[i] = byte('0' + rand.Intn(10))
+	// 首位 1-9，其余 15 位 0-9；必须低于上游 device_id 数值上限
+	for {
+		buf := make([]byte, 16)
+		buf[0] = byte('1' + rand.Intn(9))
+		for i := 1; i < 16; i++ {
+			buf[i] = byte('0' + rand.Intn(10))
+		}
+		if traeDeviceIDInRange(string(buf)) {
+			return string(buf)
+		}
 	}
-	return string(buf)
+}
+
+// traeNewUniqueCheckinDevice 生成一个未被其它账号占用的新设备号（换号时用）
+func (a *App) traeNewUniqueCheckinDevice(accountKey string) string {
+	for i := 0; i < 8; i++ {
+		d := traeNewCheckinDevice()
+		if d == "" || a.traeDeviceUsedByOther(d, accountKey) {
+			continue
+		}
+		return d
+	}
+	return traeNewCheckinDevice()
+}
+
+// traeDeviceUsedByOther 该设备号是否已被其它账号占用
+func (a *App) traeDeviceUsedByOther(deviceID, accountKey string) bool {
+	if a == nil || a.DB == nil || deviceID == "" {
+		return false
+	}
+	row, err := a.DB.QueryRow(
+		"SELECT COUNT(*) AS c FROM relay_account_state WHERE device_machine = ? AND account_key <> ?",
+		deviceID, accountKey)
+	if err != nil || row == nil {
+		return false
+	}
+	return intOf(row, "c") > 0
 }
 
 // traeCheckinDeviceValid 设备号形状是否合法（16 位纯数字）
@@ -133,23 +163,32 @@ func (a *App) traePersistCheckinDevice(accountKey, deviceID string) {
 	if accountKey == "" || deviceID == "" || !traeCheckinDeviceValid(deviceID) {
 		return
 	}
-	rows, err := a.DB.Query(
-		"SELECT DISTINCT source_id FROM relay_account_state WHERE account_key = ?", accountKey)
-	if err != nil {
-		return
-	}
-	for _, r := range rows {
-		sid := intOf(r, "source_id")
-		if sid <= 0 {
-			continue
+	sources := map[int]bool{}
+	if rows, err := a.DB.Query(
+		"SELECT DISTINCT source_id FROM relay_account_state WHERE account_key = ?", accountKey); err == nil {
+		for _, r := range rows {
+			if sid := intOf(r, "source_id"); sid > 0 {
+				sources[sid] = true
+			}
 		}
+	}
+	// 还没有状态行（首次签到就换号）时按密钥表定位来源，否则新号不会落库。
+	if len(sources) == 0 {
+		if rows, err := a.DB.Query(
+			"SELECT DISTINCT source_id FROM source_keys WHERE account_key = ?", accountKey); err == nil {
+			for _, r := range rows {
+				if sid := intOf(r, "source_id"); sid > 0 {
+					sources[sid] = true
+				}
+			}
+		}
+	}
+	for sid := range sources {
 		_ = a.RelayStateUpsert(sid, accountKey, map[string]any{
 			"device_machine": deviceID,
 			"device_session": deviceID,
 		})
 	}
 	// 覆盖档有 10 秒缓存，写完必须失效，否则紧接着的 status 查询还读旧号
-	deviceOverrideMu.Lock()
-	delete(deviceOverrideCache, accountKey)
-	deviceOverrideMu.Unlock()
+	RelayDeviceOverrideClear(accountKey)
 }

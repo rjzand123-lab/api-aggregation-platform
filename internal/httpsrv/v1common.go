@@ -18,7 +18,8 @@ type v1Reject struct {
 	Type    string
 }
 
-// v1QuotaGate 客户端日限额 + 每分钟限速 + 余额/额度包门。
+// v1QuotaGate 客户端日限额 + 并发上限 + 每分钟限速(RPM/TPM) + 余额/额度包门。
+// 并发名额由 v1ConcurrencyGate 占用、handleV1 defer 统一释放；详见 p7-security.md §4.2。
 func (s *Server) v1QuotaGate(r *http.Request, c *app.Client) *v1Reject {
 	daily := intOfMap(c.Key, "daily_limit")
 	if daily > 0 && s.App.ClientUsedToday(c.KeyID) >= daily {
@@ -27,8 +28,16 @@ func (s *Server) v1QuotaGate(r *http.Request, c *app.Client) *v1Reject {
 	if daily > 0 {
 		s.App.RateHit("client:"+app.Itoa(c.KeyID), s.App.Now().Format("2006-01-02"))
 	}
+	// 第 6 步：并发上限（在 RPM 之前——并发洪峰不该把 RPM 桶也打满）
+	if rej := s.v1ConcurrencyGate(r, c); rej != nil {
+		return rej
+	}
+	// 第 7 步：RPM → TPM（两条限流独立计数，任一超限即拒）
 	if sec := s.App.RPMExceeded(c, app.ResolveClientIP(r.Header, r.RemoteAddr, s.App, nil)); sec > 0 {
 		return &v1Reject{Code: 429, Message: rpmRejectMessage(s.App, c, sec), Type: "rpm_limit_exceeded"}
+	}
+	if rej := s.v1TPMGate(c); rej != nil {
+		return rej
 	}
 	if gate := s.App.BillingGate(c); gate != nil {
 		return &v1Reject{Code: gate.Code, Message: gate.Message, Type: gate.Type}

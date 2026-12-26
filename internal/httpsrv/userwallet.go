@@ -5,6 +5,7 @@
 package httpsrv
 
 import (
+	"aiapigo/internal/app"
 	"strconv"
 	"strings"
 	"time"
@@ -92,6 +93,9 @@ func (s *Server) walletSpentCached(uid int, todayStart, monthStart string) (map[
 // 「未命中缓存/命中缓存/输出」三项金额无法从流水直接得到，按当前费率反算后
 // 等比校准到流水总额（见 app.BillingSpendParts）。
 func (s *Server) walletSpent(uid int, todayStart, monthStart string) (map[string]any, error) {
+	if s.balanceLogsTable() == "balance_logs_v2" {
+		return s.walletSpentV2(uid, todayStart, monthStart)
+	}
 	row, err := s.App.DB.QueryRow(
 		`SELECT COALESCE(SUM(-amount), 0) total,
 		        COALESCE(SUM(CASE WHEN created_at >= ? THEN -amount ELSE 0 END), 0) today,
@@ -205,4 +209,45 @@ func walletDayText(v any) string {
 		return string(x)
 	}
 	return ""
+}
+
+// walletSpentV2 balance_logs_v2 版消费统计：金额列是 µ 元（amount_u），
+// 换算成元后响应字段与旧版完全一致（total/today/month + 三项 token）。
+func (s *Server) walletSpentV2(uid int, todayStart, monthStart string) (map[string]any, error) {
+	row, err := s.App.DB.QueryRow(
+		`SELECT COALESCE(SUM(-amount_u), 0) total_u,
+		        COALESCE(SUM(CASE WHEN created_at >= ? THEN -amount_u ELSE 0 END), 0) today_u,
+		        COALESCE(SUM(CASE WHEN created_at >= ? THEN -amount_u ELSE 0 END), 0) month_u,
+		        COALESCE(SUM(prompt_tokens), 0) total_prompt,
+		        COALESCE(SUM(cached_tokens), 0) total_cached,
+		        COALESCE(SUM(completion_tokens), 0) total_output,
+		        COALESCE(SUM(CASE WHEN created_at >= ? THEN prompt_tokens ELSE 0 END), 0) today_prompt,
+		        COALESCE(SUM(CASE WHEN created_at >= ? THEN cached_tokens ELSE 0 END), 0) today_cached,
+		        COALESCE(SUM(CASE WHEN created_at >= ? THEN completion_tokens ELSE 0 END), 0) today_output,
+		        COALESCE(SUM(CASE WHEN created_at >= ? THEN prompt_tokens ELSE 0 END), 0) month_prompt,
+		        COALESCE(SUM(CASE WHEN created_at >= ? THEN cached_tokens ELSE 0 END), 0) month_cached,
+		        COALESCE(SUM(CASE WHEN created_at >= ? THEN completion_tokens ELSE 0 END), 0) month_output
+		 FROM balance_logs_v2 WHERE user_id = ? AND type = 'consume'`,
+		todayStart, monthStart, todayStart, todayStart, todayStart,
+		monthStart, monthStart, monthStart, uid)
+	if err != nil {
+		return nil, err
+	}
+	if row == nil {
+		row = map[string]any{}
+	}
+	total := app.MicroYuanFloat(int64OfAny(row, "total_u"))
+	today := app.MicroYuanFloat(int64OfAny(row, "today_u"))
+	month := app.MicroYuanFloat(int64OfAny(row, "month_u"))
+	parts := s.App.BillingSpendPartsTriple(uid, todayStart, monthStart, [3]float64{total, today, month})
+	tParts, dParts, mParts := parts[0], parts[1], parts[2]
+	return map[string]any{
+		"total": total, "today": today, "month": month,
+		"total_prompt": intOfAny(row, "total_prompt"), "total_cached": intOfAny(row, "total_cached"), "total_output": intOfAny(row, "total_output"),
+		"today_prompt": intOfAny(row, "today_prompt"), "today_cached": intOfAny(row, "today_cached"), "today_output": intOfAny(row, "today_output"),
+		"month_prompt": intOfAny(row, "month_prompt"), "month_cached": intOfAny(row, "month_cached"), "month_output": intOfAny(row, "month_output"),
+		"total_uncached_cost": tParts[0], "total_hit_cost": tParts[1], "total_output_cost": tParts[2],
+		"today_uncached_cost": dParts[0], "today_hit_cost": dParts[1], "today_output_cost": dParts[2],
+		"month_uncached_cost": mParts[0], "month_hit_cost": mParts[1], "month_output_cost": mParts[2],
+	}, nil
 }

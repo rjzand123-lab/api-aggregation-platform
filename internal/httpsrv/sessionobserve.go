@@ -57,7 +57,7 @@ func sessionHeaderReport(headers map[string]string) string {
 // observeSessionHeaders 调试开启时记录一次会话头观测
 //
 // 详细决策记录已移入知识库与提交说明。
-func (s *Server) observeSessionHeaders(headers map[string]string, fingerprint string, sourceID int) {
+func (s *Server) observeSessionHeaders(headers map[string]string, fingerprint string, sourceID int, requestID string) {
 	// 2026-12-19 审查修复：会话头观测由独立开关单独控制，不再要求先开调试总开关
 	if !s.App.DebugSessionObserveOn() {
 		return
@@ -70,13 +70,14 @@ func (s *Server) observeSessionHeaders(headers map[string]string, fingerprint st
 		msg += "：指纹=" + app.TruncRunesEllipsis(fingerprint, 8)
 	}
 	s.AppendDebugLog(DebugLogEntry{
-		Level:  "DEBUG",
-		Screen: "session",
-		Action: "session_headers",
-		Method: "POST",
-		Path:   "/v1/chat/completions",
-		Status: 200,
-		Msg:    msg,
-		Raw:    sessionHeaderReport(headers) + "; src=" + app.Itoa(sourceID),
+		RequestID: requestID,
+		Level:     "DEBUG",
+		Screen:    "session",
+		Action:    "session_headers",
+		Method:    "POST",
+		Path:      "/v1/chat/completions",
+		Status:    200,
+		Msg:       msg,
+		Raw:       sessionHeaderReport(headers) + "; src=" + app.Itoa(sourceID),
 	})
 }

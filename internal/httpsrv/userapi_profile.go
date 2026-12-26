@@ -24,11 +24,19 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 		// 今日请求数含失败：用户关心的是「我发了多少次」，不是「成功几次」
 		usedToday := intOfAny(row, "ok_n") + intOfAny(row, "fail_n")
 
-		// 今日消费
-		costRow, _ := s.App.DB.QueryRow(
+		// 今日消费（阶段 6：读来源切到 balance_logs_v2；金额 µ 元 → 元）
+		todaySpent := 0.0
+		if s.balanceLogsTable() == "balance_logs_v2" {
+			if costRow, err := s.App.DB.QueryRow(
+				`SELECT COALESCE(SUM(-amount_u),0) s FROM balance_logs_v2
+				 WHERE user_id = ? AND type = 'consume' AND created_at >= CURDATE()`, uid); err == nil {
+				todaySpent = app.MicroYuanFloat(int64OfAny(costRow, "s"))
+			}
+		} else if costRow, err := s.App.DB.QueryRow(
 			`SELECT COALESCE(SUM(-amount),0) s FROM balance_logs
-			 WHERE user_id = ? AND type = 'consume' AND created_at >= CURDATE()`, uid)
-		todaySpent := floatOfAny(costRow["s"])
+			 WHERE user_id = ? AND type = 'consume' AND created_at >= CURDATE()`, uid); err == nil {
+			todaySpent = floatOfAny(costRow["s"])
+		}
 
 		keyCount := 0
 		if kr, err := s.App.DB.QueryRow("SELECT COUNT(*) c FROM client_keys WHERE user_id = ?", uid); err == nil {
@@ -54,7 +62,14 @@ func (s *Server) userProfile(w http.ResponseWriter, r *http.Request, route strin
 
 		// 余额预警：近 7 天（含今天，INTERVAL 6 DAY）日均消费 → 预计还能用几天。
 		avg7 := 0.0
-		if cr, err := s.App.DB.QueryRow(
+		if s.balanceLogsTable() == "balance_logs_v2" {
+			if cr, err := s.App.DB.QueryRow(
+				`SELECT COALESCE(SUM(-amount_u),0) s FROM balance_logs_v2
+				 WHERE user_id = ? AND type = 'consume'
+				   AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)`, uid); err == nil {
+				avg7 = app.MicroYuanFloat(int64OfAny(cr, "s")) / 7
+			}
+		} else if cr, err := s.App.DB.QueryRow(
 			`SELECT COALESCE(SUM(-amount),0) s FROM balance_logs
 			 WHERE user_id = ? AND type = 'consume'
 			   AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)`, uid); err == nil {

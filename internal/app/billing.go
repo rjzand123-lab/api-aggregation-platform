@@ -385,7 +385,7 @@ func (a *App) BillingGate(c *Client) *GateError {
 	if !a.BillingEnforced() || BillingUserID(c) <= 0 {
 		return nil
 	}
-	balance := floatOf(c.User, "balance")
+	balance := a.GateBalance(c)
 	if balance > 0 {
 		return nil
 	}
@@ -401,6 +401,25 @@ func (a *App) BillingGate(c *Client) *GateError {
 		Type:    "insufficient_user_quota",
 		Message: "余额不足且没有可用额度包，请充值或购买额度包后再试（当前 " + FmtMoney(balance, 4) + " 元）",
 	}
+}
+
+// GateBalance 余额门看到的「可用余额」（元）：阶段 6 起按「可用余额 − 当前
+// 冻结合计」判断（billing_v2 开启且账户存在时取账本 available_u；否则回落
+// users.balance）。并发请求各自冻结后，后续请求立即看到减少后的可用额，
+// 避免多个请求同时通过余额门后再各自预扣失败。
+func (a *App) GateBalance(c *Client) float64 {
+	if c == nil || c.UserID == nil || *c.UserID <= 0 {
+		return 0
+	}
+	uid := *c.UserID
+	if a.BillingV2Enabled() {
+		if st := a.BillingV2Store(); st != nil {
+			if acc, err := st.GetAccountByOwner("user", int64(uid)); err == nil && acc != nil {
+				return microYuanFloat(acc.AvailableU)
+			}
+		}
+	}
+	return floatOf(c.User, "balance")
 }
 
 // GateError 余额门拒绝

@@ -60,6 +60,16 @@ var errCodeTable = []errCodeDoc{
 		"本密钥累计消费已达封顶。请到「钱包」页查看，或联系管理员调整该密钥的消费上限"},
 	{403, "key_type_mismatch",
 		"该模型属于其他分类，你的密钥类型不可调用。请改用与密钥类型匹配的模型，或联系管理员调整密钥类型"},
+	// 阶段 7 T7.5/T7.6：API Key 访问控制（IP 白/黑名单、模型/源权限）的 403。
+	// 四个 type 与 app/keyaccess.go 的原因码一一对应，文案也与之同源。
+	{403, app.KeyAccessIPBlocked,
+		"该 API 密钥的 IP 黑名单命中当前来源地址，请求已被拒绝。请到「密钥」页检查该密钥的 IP 黑名单配置"},
+	{403, app.KeyAccessIPNotAllowed,
+		"当前来源地址不在该 API 密钥的 IP 白名单内，请求已被拒绝。请到「密钥」页把当前出口 IP 加入白名单，或改用不需要白名单的密钥"},
+	{403, app.KeyAccessModelForbidden,
+		"该 API 密钥未被授权调用此模型，请求已被拒绝（未发送给上游）。请到「密钥」页调整该密钥的可用模型，或换用密钥档位允许的模型"},
+	{403, app.KeyAccessSourceForbidden,
+		"该 API 密钥未被授权使用本次请求所需的 API 源，请求已被拒绝（未发送给上游）。请到「密钥」页调整该密钥的允许源、换用其它模型，或联系管理员"},
 	{403, app.CodeUpstreamVerifying,
 		"上游账号需要先完成验证（实名/人机验证/激活）才能调用。请联系管理员到对应渠道面板完成验证后重试"},
 	{404, "not_found",
@@ -68,6 +78,14 @@ var errCodeTable = []errCodeDoc{
 		"请求体超过大小上限（已鉴权接口 8MB，匿名入口 64KB）。请缩短输入或减少附带文件后重试"},
 	{429, "rate_limit_exceeded",
 		"已达今日请求上限，或上游限流。请按响应头 Retry-After 的秒数退避后重试（不要立刻重试，否则会持续命中限流）"},
+	// 阶段 7 T7.7/T7.8：并发上限与 TPM 的 429（与 rate_limit_exceeded 并列，
+	// 让客户端能分清是「并发满了」「token 太快」还是「请求太频繁」）。
+	{429, app.CodeConcurrencyLimit,
+		"该 API 密钥的并发请求数已达上限（client_keys.max_concurrent）：本密钥同时只能处理这么多请求。" +
+			"请等待已有请求（尤其流式响应）结束后再重试；如需更高并发请联系管理员调整该密钥的并发上限"},
+	{429, app.CodeTPMLimit,
+		"该 API 密钥每分钟 token 用量已达上限（client_keys.tpm_limit）。请等下一分钟窗口刷新后重试，" +
+			"或联系管理员调高该密钥的 TPM 上限；同时可减少单次请求的输入输出长度"},
 	{429, app.CodeUpstreamQuota,
 		"上游渠道当日额度已用完，等待额度刷新后自动恢复。请稍后重试，或改用其它模型"},
 	{429, app.CodeUpstreamQueue,

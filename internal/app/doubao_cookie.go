@@ -7,6 +7,7 @@ package app
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 )
@@ -56,12 +57,19 @@ func doubaoDeviceParams(cred *DoubaoCredential) map[string]string {
 
 // doubaoDeviceID 设备号：先取 LARK JWT 的 web_device_id，再按 uid_tt 派生
 func doubaoDeviceID(cred *DoubaoCredential) string {
-	if cred != nil {
-		if id := larkWebDeviceID(doubaoCookiePairs(cred.Cookie)["LARK_SUITE_ACCESS_TOKEN"]); id != "" {
-			return id
-		}
+	if cred == nil {
+		return ""
 	}
-	return doubaoDerivedID(doubaoCookiePairs(cred.Cookie)["uid_tt"])
+	if id := larkWebDeviceID(doubaoCookiePairs(cred.Cookie)["LARK_SUITE_ACCESS_TOKEN"]); id != "" {
+		return id
+	}
+	seed := doubaoCookiePairs(cred.Cookie)["uid_tt"]
+	if seed == "" {
+		// 没有 uid_tt 时按整串 cookie 派生：绝不能退化到所有账号共用的固定设备号。
+		sum := sha256.Sum256([]byte(cred.Cookie))
+		seed = hex.EncodeToString(sum[:16])
+	}
+	return doubaoDerivedID(seed)
 }
 
 // larkWebDeviceID 从 LARK 访问令牌的 JWT payload 里取 web_device_id
@@ -91,7 +99,7 @@ func larkWebDeviceID(token string) string {
 // doubaoDerivedID 按账号派生稳定设备号（16 位数字，与上游形态一致）
 func doubaoDerivedID(seed string) string {
 	if seed == "" {
-		seed = "doubao"
+		return ""
 	}
 	sum := sha256.Sum256([]byte("doubao-device\x00" + seed))
 	var b strings.Builder

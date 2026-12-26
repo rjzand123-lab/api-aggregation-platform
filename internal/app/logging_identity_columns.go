@@ -1,4 +1,4 @@
-// request_logs 身份追溯列（capability_snapshot_id / upstream_model_version）的列就绪探测。
+// request_logs 身份追溯列与阶段 8 指标列（protocol/upstream_status/retry_count/error_reason/concurrency_at_start）的列就绪探测。
 package app
 
 import "sync"
@@ -17,7 +17,8 @@ func (a *App) requestLogColumnReady(column string) bool {
 		return false
 	}
 	switch column {
-	case "capability_snapshot_id", "upstream_model_version":
+	case "capability_snapshot_id", "upstream_model_version",
+		"protocol", "upstream_status", "retry_count", "error_reason", "concurrency_at_start":
 	default:
 		return false
 	}

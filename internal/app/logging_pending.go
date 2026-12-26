@@ -59,6 +59,15 @@ func (a *App) BeginPendingLog(p LogParams, recvAt time.Time) int64 {
 		cols += ", request_id"
 		args = append(args, rid)
 	}
+	// 阶段 8：入站协议与开始时并发数（列存在才写入，缺列时退回默认值）
+	if p.Protocol != "" && a.requestLogColumnReady("protocol") {
+		cols += ", protocol"
+		args = append(args, truncateUTF8(p.Protocol, 16))
+	}
+	if p.ConcurrencyAtStart > 0 && a.requestLogColumnReady("concurrency_at_start") {
+		cols += ", concurrency_at_start"
+		args = append(args, p.ConcurrencyAtStart)
+	}
 	_, id, err := a.DB.Exec("INSERT INTO request_logs ("+cols+") VALUES (?,?,?,?,?,?,?,?"+strings.Repeat(",?", len(args)-8)+")", args...)
 	if err != nil {
 		// 占位行写不进去不能让请求失败，但必须留痕：静默失败会让「日志页看不到进行中」

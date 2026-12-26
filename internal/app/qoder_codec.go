@@ -10,6 +10,7 @@ import (
 	"crypto/md5"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -17,7 +18,6 @@ import (
 	"encoding/pem"
 	"fmt"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -110,6 +110,44 @@ func QoderSignPath(rawURL string) string {
 // qoderMachineOS 机器平台串
 func qoderMachineOS() string { return "x86_64_linux" }
 
+// qoderMachineIDForUID 按账号派生稳定机器码（凭据缺 machineId 时的兜底）
+//
+// 不能每次随机生成：同一账号每次请求换机器码会被上游判成新设备，
+// 也不能所有账号共用同一个值。这里按 uid 派生 UUID 形状的固定机器码。
+func qoderMachineIDForUID(uid string) string {
+	uid = strings.TrimSpace(uid)
+	if uid == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("qoder-machine\x00" + uid))
+	b := make([]byte, 16)
+	copy(b, sum[:16])
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return formatUUID(b)
+}
+
+// qoderEffectiveMachineID 该凭据实际使用的机器码：凭据自带优先，缺了按 uid 派生
+func qoderEffectiveMachineID(c *QoderCredential) string {
+	if c == nil {
+		return ""
+	}
+	if m := strings.TrimSpace(c.MachineID); m != "" {
+		return m
+	}
+	return qoderMachineIDForUID(c.UID)
+}
+
+// qoderMachineHostname 按机器码派生主机名，避免同服务器多账号共享 os.Hostname()
+func qoderMachineHostname(machineID string) string {
+	m := strings.TrimSpace(machineID)
+	if m == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("qoder-host\x00" + m))
+	return "QODER-" + strings.ToUpper(hex.EncodeToString(sum[:6]))
+}
+
 // qoderSymEncrypt 上游协议要求的对称加密 + base64（key 同时作 IV）
 func qoderSymEncrypt(plain, key string) (string, error) {
 	block, err := aes.NewCipher([]byte(key))
@@ -151,7 +189,7 @@ func QoderCOSYHeaders(body []byte, rawURL string, in qoderCOSYInput) ([]HeaderKV
 	}
 	machineID := strings.TrimSpace(in.MachineID)
 	if machineID == "" {
-		machineID = QoderUUID4()
+		machineID = qoderMachineIDForUID(in.UID)
 	}
 	// 临时对称 key：随机 UUID 去横线取前 16 字符，同时作为 key 与 IV
 	uuid := QoderUUID4()
@@ -219,8 +257,8 @@ func QoderCOSYHeaders(body []byte, rawURL string, in qoderCOSYInput) ([]HeaderKV
 		{"Login-Version", QoderLoginVersion},
 	}
 	if isChat {
-		if host, _ := os.Hostname(); strings.TrimSpace(host) != "" {
-			headers = append(headers, HeaderKV{"Cosy-MachineHostname", strings.TrimSpace(host)})
+		if host := qoderMachineHostname(machineID); host != "" {
+			headers = append(headers, HeaderKV{"Cosy-MachineHostname", host})
 		}
 	} else {
 		headers = append(headers,

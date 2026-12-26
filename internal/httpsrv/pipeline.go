@@ -113,6 +113,14 @@ func (s *Server) handleV1Pipeline(w http.ResponseWriter, r *http.Request, c *app
 	stream, _ := chatBody["stream"].(bool)
 	clientModel, _ := chatBody["model"].(string)
 
+	// 阶段 7 T7.6：模型权限（allowed_models）在记账/选源之前拦下。
+	// 放在这里而不是 preflight：此时还没写占位日志、没选源、没碰上游，
+	// 拒绝路径与 IP 限制一致——零上游调用、零计费、不写成功 request_logs。
+	// 选源后还要再查一次（chatBody["model"] 可能被 auto/族模式改写成别的模型）。
+	if s.v1AccessModelDeny(w, r, c, clientModel, in.anthropic) {
+		return
+	}
+
 	// 2) 原始请求快照：必须在选源/预处理改写 body 之前建（切源从原始请求重建）。
 	// 传的是入站协议转换后的 chat 形状（/v1/messages 为 AnthropicToChat 的结果，
 	// 原因是 app.ProxyWithFailoverRaw / BuildAttemptRequest 只认 chat 形状）。
@@ -120,7 +128,7 @@ func (s *Server) handleV1Pipeline(w http.ResponseWriter, r *http.Request, c *app
 	raw := app.NewRawRequest(chatBody, clientModel, stream, in.isResponses)
 
 	// 3) 占位日志行：请求一进来就落一行 status=2「进行中」，结束时回填同一行
-	pending, ctx := s.beginPending(r, c, clientModel, stream, raw)
+	pending, ctx := s.beginPending(r, c, clientModel, stream, raw, in)
 	r = r.WithContext(ctx)
 	defer pending.abandonIfNeeded()
 	// 阶段 5：原文保留默认关闭（raw_request_store=0）；开启后也只存脱敏副本，
@@ -154,6 +162,19 @@ func (s *Server) handleV1Pipeline(w http.ResponseWriter, r *http.Request, c *app
 	rawModel, _ := chatBody["model"].(string)
 	bare, tier := s.App.SplitModelPrefix(rawModel)
 	isAuto := bare == "" || strings.EqualFold(bare, "auto")
+
+	// 阶段 7 T7.6：选源之后复查模型权限 + 源权限。
+	// auto 模式或族模式会把 model 改写成源内实际模型，只查一次会漏；
+	// 而源权限（allowed_sources）只有拿到源行才能判。
+	// 两步都在「预处理 → 转发」之前，拒绝即结束请求，不写成功日志、不扣费。
+	if s.v1AccessModelDeny(w, r, c, rawModel, in.anthropic) {
+		pending.finish("模型权限不足：该 API 密钥未授权调用此模型（未发送上游）")
+		return
+	}
+	if s.v1AccessSourceDeny(w, r, c, src, in.anthropic) {
+		pending.finish("源权限不足：该 API 密钥未授权使用此 API 源（未发送上游）")
+		return
+	}
 
 	// 6) 内容安全检测：选源后、预处理前，留证要的是用户原始内容
 	if s.moderationCheck(w, r, chatBody, src, c, tierOfSrc(src), sess.Fingerprint) {
@@ -233,7 +254,8 @@ func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, raw *app.Ra
 	// 会话头观测（调试开启时才写）：只在粘性/独占对该源生效时观测——关着的源这条日志毫无意义。
 	// 观测也用 sess.Fingerprint（与绑定读写同一个值），否则日志里的指纹与实际绑定键对不上。
 	if s.App.SessionAffinityEnabled(src) || s.App.KeyExclusiveEnabled(src) {
-		s.observeSessionHeaders(sessionHeaders(r), sess.Fingerprint, intOfAny(src, "id"))
+		s.observeSessionHeaders(sessionHeaders(r), sess.Fingerprint, intOfAny(src, "id"),
+			observability.RequestIDFrom(r.Context()))
 	}
 
 	// 阶段 5：把客户端密钥行注入 ctx，供重试链的 ctxOverflowTrimRetry 读取
@@ -321,15 +343,17 @@ func (p *pendingGuard) abandonIfNeeded() {
 }
 
 // beginPending 创建占位行并把 pendingID/requestID/raw 快照放进 ctx（转发层据此重建与闭环）。
-func (s *Server) beginPending(r *http.Request, c *app.Client, clientModel string, stream bool, raw *app.RawRequest) (*pendingGuard, context.Context) {
+func (s *Server) beginPending(r *http.Request, c *app.Client, clientModel string, stream bool, raw *app.RawRequest, in v1Inbound) (*pendingGuard, context.Context) {
 	rid := observability.RequestIDFrom(r.Context())
 	var id int64
 	if s.App != nil {
 		id = s.App.BeginPendingLog(app.LogParams{
-			Client:    c,
-			Model:     clientModel,
-			Stream:    stream,
-			RequestID: rid,
+			Client:             c,
+			Model:              clientModel,
+			Stream:             stream,
+			RequestID:          rid,
+			Protocol:           inboundProtocolName(in),
+			ConcurrencyAtStart: app.ConcurrencySnapshot(),
 		}, time.Now())
 	}
 	ctx := app.WithPendingLogID(r.Context(), id)

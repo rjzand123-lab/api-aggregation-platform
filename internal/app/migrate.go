@@ -14,7 +14,9 @@ const migrateMarkKey = "schema_migration_version"
 // currentSchemaVersion 本代码期望的迁移版本：每新增一条迁移就 +1（单调递增）。
 // currentSchemaVersion 本代码期望的迁移版本：每新增一条迁移就 +1（单调递增）。
 // 2026-12-25 追加：阶段 5 估算器/模型能力/原文保留 3 表 + request_logs 诊断补列。
-const currentSchemaVersion = 2026122504
+// 2026-12-26 追加：阶段 6 对账域（reconciliation_runs / finance_anomalies）。
+// 2026-12-26 追加：阶段 8 可观测性（request_logs 指标补列 + metrics_*/alert*/log_archive_index 6 表）。
+const currentSchemaVersion = 2026122602
 
 // migrationMark 迁移标记值 = 版本号 + 迁移清单指纹（2026-12-05 线上事故后加）。
 // 指纹覆盖清单内容，忘记 bump 版本号也能自愈；只取表名列名不取 DDL 全文。
@@ -219,6 +221,9 @@ func (a *App) RunMigrations() {
 		a.MigrateP3Backfill()
 		// 阶段 5 回填同理：结构已最新也要跑一次（幂等标记 p5_backfill_v1）。
 		a.MigrateContextCenterBackfill()
+		// 阶段 6 旧批次迁移（幂等标记 grantbatch_tokenplan_migration_v1）：
+		// 结构已最新也要跑一次，失败只记日志（下次启动重试，分录幂等键防重）。
+		a.runGrantBatchMigration()
 		return
 	}
 	// 走到这里说明 DB 标记落后：无论 Redis 说什么都必须重新执行迁移。
@@ -398,6 +403,25 @@ func (a *App) RunMigrations() {
 	// 阶段 5 数据回填（幂等，settings 标记 p5_backfill_v1）：默认估算器系数、
 	// 模型能力回填。同样放在结构迁移之后与失败分支之外。
 	a.MigrateContextCenterBackfill()
+	// 阶段 6 价格版本 v1 种子（幂等，settings 标记 p6_price_seed_v1）：把
+	// 当前挂牌价冻结为 price_versions v1 + price_rules_v2，供 billingv2.Resolve
+	// 使用。结构迁移之后才可执行。
+	a.MigrateBillingV2PriceSeed()
+	// 阶段 6 四级资源池种子（幂等 INSERT IGNORE）：TokenPlan 域的池字典。
+	if err := a.SeedResourcePools(); err != nil {
+		log.Printf("migrate: 资源池种子写入失败（下次启动重试）: %v", err)
+	}
+	// 阶段 7 RBAC 内置角色种子（幂等；已有权限不覆盖）：super_admin/operator/
+	// finance/readonly 四个系统角色。放在结构迁移之后：admin_roles 表可能刚建。
+	if n, err := a.EnsureBuiltinRoles(); err != nil {
+		log.Printf("migrate: RBAC 内置角色种子写入失败（下次启动重试）: %v", err)
+	} else if n > 0 {
+		log.Printf("migrate: RBAC 内置角色已补齐 %d 个", n)
+	}
+	// 阶段 6 旧批次迁移（幂等标记 grantbatch_tokenplan_migration_v1）：
+	// 把 user_grant_batches 剩余额度转成账本调整分录并关闭旧扣费入口。
+	// 失败只记日志不阻断启动；已完成时内部提前返回。
+	a.runGrantBatchMigration()
 	// 清掉可能残留的 L1/L2 源缓存：新增列后旧缓存里的 source map 不含它，
 	// 读配额配置时会一直拿到零值，表现得像「设置没生效」。
 	a.CacheClear("sources")

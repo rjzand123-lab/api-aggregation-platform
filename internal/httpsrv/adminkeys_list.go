@@ -17,7 +17,8 @@ func (s *Server) adminKeysList(w http.ResponseWriter, r *http.Request) {
 	        k.rep_detect, k.daily_limit, k.quota_limit, k.quota_used,
 	        k.request_count, k.prefer, k.compat_json, k.created_at, u.username owner_name,
 	        COALESCE(u.is_contributor, 0) owner_contributor,
-	        k.rpm_limit, k.trim_accept, k.dsh_session_accept, k.auto_gen_session_id
+	        k.rpm_limit, k.trim_accept, k.dsh_session_accept, k.auto_gen_session_id,
+	        k.ip_whitelist, k.ip_blacklist, k.allowed_models, k.allowed_sources, k.max_concurrent, k.tpm_limit
 	 FROM client_keys k LEFT JOIN users u ON u.id = k.user_id
 	 ORDER BY k.id DESC`)
 	if err != nil {
@@ -60,6 +61,8 @@ func (s *Server) adminKeysList(w http.ResponseWriter, r *http.Request) {
 			"compat":              compatOfRow(row),
 			"created_at":          strOf(row, "created_at"),
 		})
+		// 阶段 7 T7.4：访问控制 6 列随列表回显（后台表单编辑需要）
+		mergeKeyAccessFields(list[len(list)-1], row)
 	}
 	// 2026-12-09 修复：本函数从 adminkeys.go 拆出时漏掉了这行响应。
 	// 表现是 GET /api/admin?route=keys 回 200 空 body（nginx 日志里

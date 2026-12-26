@@ -108,3 +108,30 @@ func adminSourceKeyManageHandler(s *Server, w http.ResponseWriter, r *http.Reque
 func adminUserBindingHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, _ *session) {
 	s.adminUserBinding(w, r, route)
 }
+
+// adminRBACHandler 角色/权限管理（阶段 7 T7.3，独立文件 adminrbac.go）
+func adminRBACHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, sess *session) {
+	s.adminRBAC(w, r, route, sess)
+}
+
+// adminRiskEventsHandler 风险事件查询（阶段 7 T7.11，独立文件 adminriskevents.go）
+//
+// 两条路由共用：risk_events 列表 / risk_event_detail 单条，按 route 分流。
+func adminRiskEventsHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, _ *session) {
+	if route == "risk_event_detail" {
+		s.adminRiskEventDetail(w, r)
+		return
+	}
+	s.adminRiskEvents(w, r)
+}
+
+// adminAuditOpsHandler 管理操作审计查询（阶段 7 T7.12，独立文件 adminauditops.go）
+//
+// 两条路由共用：audit_ops 列表 / audit_ops_detail 单条。只读，无删除入口。
+func adminAuditOpsHandler(s *Server, w http.ResponseWriter, r *http.Request, route string, _ *session) {
+	if route == "audit_ops_detail" {
+		s.adminAuditOpsDetail(w, r)
+		return
+	}
+	s.adminAuditOps(w, r)
+}

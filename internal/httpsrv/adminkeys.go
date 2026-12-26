@@ -24,6 +24,11 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, route string,
 		s.adminKeyLimitUpdate(w, r)
 	case "key_batch":
 		s.adminKeyBatch(w, r)
+	// 阶段 7 T7.4：密钥访问控制（IP 白/黑名单、模型/源权限、并发/TPM）
+	case "key_access_get":
+		s.adminKeyAccessGet(w, r)
+	case "key_access_update":
+		s.adminKeyAccessUpdate(w, r)
 	}
 }
 

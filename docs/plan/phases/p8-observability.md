@@ -342,3 +342,30 @@ CREATE TABLE IF NOT EXISTS `log_archive_index` (
 - 未触碰计费规则、账务金额语义与生产数据（禁止事项 1-6）。
 - 变更已通过 `check-code-gate.sh --changed-only` 与 `pre-commit-check.sh`。
 - 本文档与实际实现保持一致；偏差在文档中更新。
+
+## 11. 实施验收记录（2026-12-26）
+
+阶段 8 任务 T8.1–T8.20 已落地（任务树 `tree-7d349285ddbdceff`），详见 [ADR 0008](../adr/0008-phase8-observability.md)。
+
+### 11.1 交付清单
+- **request_id 全链路 (T8.1)**：沿用 `internal/observability.RequestIDMiddleware`；`DebugLogEntry.RequestID` 各采集点带入；`LogParams.RequestID` 写 `request_logs.request_id`；`BeginPendingLog` 同写。
+- **请求日志指标列 (T8.2)**：`migrate_observability.go` 加 `protocol/upstream_model/upstream_status/retry_count/error_reason/concurrency_at_start` 6 列 + `idx_model_time`、`idx_source_time` 2 索引，`currentSchemaVersion=2026122602`；`errorreason.go` 归一化错误原因；`observability_fields.go` 取入站协议/上游模型/重试数/上游状态。
+- **结构化日志与脱敏 (T8.3/T8.4/T8.17)**：`structuredlog.go` + `structuredlog_bridge.go`（单行 JSON、按天轮转、级别过滤、敏感键脱敏、控制字符转义），`LogRequest` 末尾调 `LogRequestStructured`；`redact.go` 新增 `RedactJSONForLog`/`RedactUpstreamError`/`redactPayloadPtrs` 并接入 `payload.go`/`logging_payload.go`。
+- **指标与分位 (T8.5–T8.8/T8.11)**：`metrics.go`（固定延迟桶直方图、`Percentile`、`MetricAgg`）、`metrics_rollup.go`（分钟重算幂等 upsert、小时/日汇总）、`concurrency_metrics.go`（10s 并发采样）；`concurrency.go` 增 `globalConcActive` 并在占用/释放增减；巡检池挂 `metrics_rollup`。
+- **告警系统 (T8.14)**：`alerts.go`（`EvalOperator`/`AlertFingerprint`/`for_sec`/冷却/恢复/去重/规则校验）、`adminalerts.go` + 4 条路由（`risk:read|write`）；`payload_alert` 在 `admindashroute.go`/`adminlogs.go` 改为 `PayloadAlertGet()`；巡检池挂 `alert_eval`。
+- **日志保留与归档 (T8.15/T8.16)**：`logretention.go` 按类型保留策略 + `ProtectedAuditTables()` + `PurgeExpiredLogsDryRun`；`archive.go` gzip JSONL 归档 + sha256 + `log_archive_index`，先校验后删行，`VerifyArchiveFile`；巡检池挂 `log_archive`（heavy）。
+- **诊断与多维统计 (T8.9/T8.10/T8.12/T8.13/T8.18)**：`diagnose.go`（`ErrorClassBucket`/`ComputeTokenDiff`/`DiagnoseErrors`/`TokenDiffReport`/`ProviderAccountStats`/`UsageCostStats`）、`dashboard_metrics.go`（总览+按模型/源/账号/协议+P95）、`adminmetrics.go` + 5 条只读路由（`audit:read`）。
+- **统一路由与权限 (T8.19/T8.20)**：沿用阶段 7 `adminRoute{h,ro,pub,perm}` + `permCode` + `assertAdminPerms` 启动自检；新增路由均显式 `perm`/`ro`，受 RBAC 控制。
+
+### 11.2 验收证据
+- `go build ./internal/...`、`go vet ./internal/app/ ./internal/httpsrv/` 通过。
+- `go test ./internal/app/ ./internal/httpsrv/ ./internal/config/ ./internal/risk/ ./internal/observability/ -count=1 -p 4` 全绿（app 14.3s、httpsrv 1.9s、config/risk/observability 均通过）。
+- `check-code-gate.sh --changed-only` 通过（长注释清零、无结构违规、无重复函数）。
+- `check-kb-sync.sh` 由 `s8-wiki` 同步后通过。
+- `.gitignore` 追加阶段 8 测试白名单 11 项。
+
+### 11.3 遗留（不阻断）
+- `metrics_rollup`/`alert_eval`/`log_archive` 默认关闭，需在 settings 开启。
+- Token 差异当前以 `est_prompt_tokens` 为代理指标（上游原始 usage 未落库，口径已在结果注明）。
+- 结构化日志桥接未含 `cost`（`cost` 由 `logging_cost.go` 单独回写）。
+- 管理端仪表盘/告警前端页面未在本阶段补；告警邮件/Webhook 通知留阶段 9；多实例指标聚合留阶段 10。

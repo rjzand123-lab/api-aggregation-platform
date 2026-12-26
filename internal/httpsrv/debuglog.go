@@ -4,6 +4,7 @@ package httpsrv
 
 import (
 	"aiapigo/internal/app"
+	"aiapigo/internal/observability"
 	"bufio"
 	"bytes"
 	"encoding/json"
@@ -29,6 +30,8 @@ type DebugLogEntry struct {
 	Msg    string `json:"msg"`    // 面向人的原因
 	Raw    string `json:"raw"`    // 原始错误（数据库报错等）
 	Stack  string `json:"stack"`  // 堆栈（仅 panic / 调试开启时）
+	// RequestID 阶段 8 T8.1：统一请求 ID，与 request_logs / 审计 / 告警串联
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // debugLogPath 日志文件路径
@@ -42,16 +45,11 @@ func (s *Server) debugLogPath() string {
 // （PHP 侧 debug_emit 同样「始终进 error_log，DEBUG 时额外落文件」）。
 // 体积风险由「只记 4xx/5xx 与 panic」控制——正常请求不落盘。
 func (s *Server) AppendDebugLog(e DebugLogEntry) {
-	if e.Time == "" {
-		e.Time = s.App.Now().Format("2006-01-02 15:04:05")
-	}
-	// 单条错误最多 64KB：堆栈可能很长，但日志文件不该被一条错误撑爆
-	if len(e.Stack) > 64*1024 {
-		e.Stack = e.Stack[:64*1024] + "\n…（截断）"
-	}
-	if len(e.Raw) > 4096 {
-		e.Raw = e.Raw[:4096] + "…（截断）"
-	}
+	// 写入层统一清洗（阶段 7 T7.15）：任何入口传进来的文本都在这里过一遍
+	// 脱敏 + 控制字符转义 + 长度截断——不能只依赖调用方各自做一次。
+	// 这一步必须放在 json.Marshal 之前：先清洗再序列化，控制字符已被转成
+	// 可见的 \uXXXX 文本，序列化只会再转义一次反斜杠，绝不会产生裸换行。
+	e = sanitizeDebugLogEntry(e)
 	b, err := json.Marshal(e)
 	if err != nil {
 		return
@@ -69,6 +67,25 @@ func (s *Server) AppendDebugLog(e DebugLogEntry) {
 		return
 	}
 	s.debugSize += int64(len(line))
+}
+
+// sanitizeDebugLogEntry 对一条调试日志的每个文本字段统一清洗：
+// 脱敏（Key/Authorization/查询串/密码）+ 控制字符转义 + 按字段长度截断。
+// Time 是服务端生成的，不经过用户输入；Level/Method 也做一次轻量清洗。
+func sanitizeDebugLogEntry(e DebugLogEntry) DebugLogEntry {
+	if e.Time != "" {
+		e.Time = app.SanitizeLogText(e.Time, 32)
+	}
+	e.Level = app.SanitizeLogText(e.Level, 16)
+	e.Screen = app.SanitizeLogText(e.Screen, 40)
+	e.Action = app.SanitizeLogText(e.Action, 120)
+	e.Method = app.SanitizeLogText(e.Method, 16)
+	e.Path = app.SanitizeLogText(e.Path, 200)
+	e.Msg = app.SanitizeLogText(e.Msg, 500)
+	e.Raw = app.SanitizeLogText(e.Raw, 4096)
+	e.Stack = app.SanitizeLogText(e.Stack, 4000)
+	e.RequestID = app.SanitizeLogText(e.RequestID, 64)
+	return e
 }
 
 // screenFromPath 从请求路径推断「哪个界面」
@@ -264,22 +281,25 @@ func logRequestError(r *http.Request, status int, msg, raw string, stack string)
 		level = "PANIC"
 	}
 	action := ""
+	rid := ""
 	if r != nil {
+		rid = observability.RequestIDFrom(r.Context())
 		action = r.URL.Query().Get("route")
 		if action == "" {
 			action = r.URL.Path
 		}
 	}
 	s.AppendDebugLog(DebugLogEntry{
-		Level:  level,
-		Screen: screenFromPath(r),
-		Action: action,
-		Method: reqMethod(r),
-		Path:   reqURI(r),
-		Status: status,
-		Msg:    msg,
-		Raw:    raw,
-		Stack:  stack,
+		RequestID: rid,
+		Level:     level,
+		Screen:    screenFromPath(r),
+		Action:    action,
+		Method:    reqMethod(r),
+		Path:      reqURI(r),
+		Status:    status,
+		Msg:       msg,
+		Raw:       raw,
+		Stack:     stack,
 	})
 }
 

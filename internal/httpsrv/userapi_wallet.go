@@ -149,9 +149,20 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 			page = 1
 		}
 		per := 20
+		table := s.balanceLogsTable()
+		amountCol, balCol := "amount", "balance_after"
+		if table == "balance_logs_v2" {
+			amountCol, balCol = "amount_u", "balance_after_u"
+		}
+		rowValue := func(row map[string]any, col string) float64 {
+			if table == "balance_logs_v2" {
+				return app.MicroYuanFloat(int64OfAny(row, col))
+			}
+			return moneyOf(row[col])
+		}
 		total := 0
 		if row, err := s.App.DB.QueryRow(
-			"SELECT COUNT(*) c FROM balance_logs WHERE user_id = ? AND DATE(created_at) = ?", uid, date); err == nil {
+			"SELECT COUNT(*) c FROM "+table+" WHERE user_id = ? AND DATE(created_at) = ?", uid, date); err == nil {
 			total = intOfAny(row, "c")
 		}
 		pages := (total + per - 1) / per
@@ -163,9 +174,9 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 		}
 		offset := (page - 1) * per
 		rows, _ := s.App.DB.Query(
-			`SELECT type, amount, balance_after, grant_part, model, prompt_tokens,
+			`SELECT type, `+amountCol+` amt_col, `+balCol+` bal_col, grant_part, model, prompt_tokens,
 			        completion_tokens, cached_tokens, remark, created_at
-			 FROM balance_logs WHERE user_id = ? AND DATE(created_at) = ?
+			 FROM `+table+` WHERE user_id = ? AND DATE(created_at) = ?
 			 ORDER BY id DESC LIMIT ? OFFSET ?`, uid, date, per, offset)
 		logs := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
@@ -173,8 +184,8 @@ func (s *Server) userWallet(w http.ResponseWriter, r *http.Request, route string
 				// moneyOf 而非 floatOfAny：decimal 列以字符串返回，floatOfAny
 				// 遇 '-' 直接跳过符号，会把扣费 -1.234567 显示成 +1.234567
 				"type":              strOf(row, "type"),
-				"amount":            moneyOf(row["amount"]),
-				"balance_after":     moneyOf(row["balance_after"]),
+				"amount":            rowValue(row, "amt_col"),
+				"balance_after":     rowValue(row, "bal_col"),
 				"grant_part":        moneyOf(row["grant_part"]),
 				"model":             strOf(row, "model"),
 				"prompt_tokens":     appInt(row, "prompt_tokens"),

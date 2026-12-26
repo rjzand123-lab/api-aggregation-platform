@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"aiapigo/internal/app"
+	"aiapigo/internal/observability"
 )
 
 // adminDebugReport debug_report 路由分支：把前端 JS 报错写进 debug.log
@@ -25,8 +26,9 @@ func (s *Server) adminDebugReport(w http.ResponseWriter, r *http.Request) {
 		screen = screenFromPath(r)
 	}
 	s.AppendDebugLog(DebugLogEntry{
-		Level:  "ERROR",
-		Screen: screen,
+		RequestID: observability.RequestIDFrom(r.Context()),
+		Level:     "ERROR",
+		Screen:    screen,
 		// 前缀标明来源，与后端 4xx/5xx 记录区分开：排查时一眼能看出
 		// 「这条是浏览器里抛的」而不是服务端回的
 		Action: "js:" + app.TruncRunesEllipsis(strOf(body, "action"), 40),
@@ -58,13 +60,14 @@ func (s *Server) adminDebugLogic(w http.ResponseWriter, r *http.Request) {
 		screen = screenFromPath(r)
 	}
 	s.AppendDebugLog(DebugLogEntry{
-		Level:  "LOGIC",
-		Screen: screen,
-		Action: "logic:" + app.TruncRunesEllipsis(strOf(body, "action"), 40),
-		Method: r.Method,
-		Path:   app.TruncRunesEllipsis(strOf(body, "path"), 200),
-		Msg:    msg,
-		Raw:    app.TruncRunesEllipsis(strOf(body, "raw"), 4000),
+		RequestID: observability.RequestIDFrom(r.Context()),
+		Level:     "LOGIC",
+		Screen:    screen,
+		Action:    "logic:" + app.TruncRunesEllipsis(strOf(body, "action"), 40),
+		Method:    r.Method,
+		Path:      app.TruncRunesEllipsis(strOf(body, "path"), 200),
+		Msg:       msg,
+		Raw:       app.TruncRunesEllipsis(strOf(body, "raw"), 4000),
 	})
 	apiOK(w, map[string]any{})
 }

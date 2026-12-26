@@ -1,6 +1,6 @@
 # 分阶段进度看板
 
-> 对应阶段 1 任务 14（进度交接）。最近更新：2026-12-25（阶段 1、2、3、4、5 已完成；阶段 6 待开始）。
+> 对应阶段 1 任务 14（进度交接）。最近更新：2026-12-26（阶段 1–8 已完成；阶段 9 待开始）。
 > 状态口径：✅ 已完成（验收通过）｜🚧 进行中｜⏳ 待开始。阶段验收通过后才能将下一阶段标记为进行中；每次阶段验收后同步更新本看板与对应 pN 文档的验收记录。
 > 总路线与依赖见 [总体实施计划](aiapigo-implementation-plan.md) 第九章；阶段 0 现状见 [p0 审计报告](phases/p0-audit-report.md)，计划覆盖核验见 [p0 覆盖核验](phases/p0-coverage-check.md)。
 
@@ -14,9 +14,9 @@
 | 3 | 供应商/渠道/账号三层与统一模型中心 | ✅ 已完成 | [p3-model-provider.md](phases/p3-model-provider.md) | 1 | 提交 f2c7ad13：迁移 7 表 + 补列 + 回填、模型中心 façade/绑定/能力快照、账号字段与持久化、身份解析收口、选源三态、`/v1/models` 公共模型 + `upstreams`、后台接口与用户端只读视图；遗留见第 4 节 |
 | 4 | 智能调度与会话 | ✅ 已完成 | [p4-scheduler-session.md](phases/p4-scheduler-session.md) | 3 | 提交 0a953259：迁移 4 表 8 列 1 索引 + 回滚/验证脚本、调度引擎/策略注册表/失败策略表、三态熔断与主动健康检查、会话 ID 归一化与 session_bindings、租约 token/分布式锁/并发 RPM TPM 计数、管理端接口、文档与 ADR 0004（详见第 4.1 节） |
 | 5 | 上下文与思考参数中心化 | ✅ 已完成 | [p5-context.md](phases/p5-context.md) | 2 | 提交说明见 p5 验收记录：统一 Token 估算单入口（文本/工具/多模态 + 系数表/校准值）、上下文预算分解与裁剪授权统一（CtxTrimAuthorized + TrimInfo）、思考参数中心（ThinkingSpec/ParseThinkingSpec/RenderThinking 五协议 + 降级码 + Anthropic 双向保留）、ctxCap Redis/TTL、3 表 + request_logs 7 诊断列迁移与回填、请求原文保留（默认关闭/脱敏/保留期）、诊断查询接口、ADR 0005 与架构文档 |
-| 6 | 计费/账本/TokenPlan 中心 | ⏳ 待开始 | [p6-billing-tokenplan.md](phases/p6-billing-tokenplan.md) | 1 | 预扣/结算/冲正/幂等/对账、价格版本、整数金额、套餐与权益 |
-| 7 | 安全与风控 | ⏳ 待开始 | [p7-security.md](phases/p7-security.md) | 1 | RBAC、IP 管理、异常消费/泄露检测、并发控制、安全测试 |
-| 8 | 可观测性与监控日志 | ⏳ 待开始 | [p8-observability.md](phases/p8-observability.md) | 1 | Request ID 诊断链路、指标分位、告警、脱敏 |
+| 6 | 计费/账本/TokenPlan 中心 | ✅ 已完成 | [p6-billing-tokenplan.md](phases/p6-billing-tokenplan.md) | 1 | 未提交工作区交付：µ 元整数账本（`money`）、价格版本与快照（`billingv2`）、预扣/结算/释放/冲正/幂等、终态规则、崩溃恢复、`balance_logs_v2` 长期账本、对账与异常、TokenPlan 套餐域与模拟定价、`grantbatch` 迁移、`billing_v2` 开关与回滚、读接口适配 |
+| 7 | 安全与风控 | ✅ 已完成 | [p7-security.md](phases/p7-security.md) | 1 | 未提交工作区交付：RBAC 权限点白名单与内置角色、管理端鉴权链与启动自检、Key IP/模型/源访问控制、并发与 TPM、风控（Key 泄露/异常消费）+ 风险事件 + 管理审计、日志脱敏与注入清洗、nonce 防重放、healthz 收敛、安全/越权测试集、ADR 0007 与验证/回滚脚本（详见第 4.4 节） |
+| 8 | 可观测性与监控日志 | ✅ 已完成 | [p8-observability.md](phases/p8-observability.md) | 1 | 未提交工作区交付：request_id 全链路、request_logs 指标列与错误归一化、结构化日志与集中脱敏、指标聚合/分位/并发采样、告警系统与 payload_alert 真实值、按类型保留与归档、错误诊断/Token 差异/多维统计、仪表盘多维筛选、ADR 0008（详见第 4.5 节） |
 | 9 | Worker 与后台管理 | ⏳ 待开始 | [p9-worker-admin.md](phases/p9-worker-admin.md) | 1 | 任务表/重试/死信/手动重跑、后台模块整合 |
 | 10 | 单机/多实例高可用 | ⏳ 待开始 | [p10-ha-multiinstance.md](phases/p10-ha-multiinstance.md) | 4/8/9 | 分布式锁、会话共享、配置同步、任务协调 |
 | 11 | 插件与开放扩展 | ⏳ 待开始 | [p11-plugin-ext.md](phases/p11-plugin-ext.md) | 10 | 受控插件机制与第三方扩展 |
@@ -128,6 +128,54 @@
   - 文档：`docs/architecture/context-center.md`、`docs/adr/0005-phase5-context-center.md`、本看板。
 - **验收证据**：`go build ./...`、`go vet ./internal/app ./internal/httpsrv`、`go test ./... -count=1` 全绿（app 12.1s、httpsrv 0.08s、config/proto/adapters/observability/usergrant/proto 均 ok）；`check-code-gate.sh --changed-only` 通过；`check-graph-usage.sh` 全部改动符号有影响面证据；`check-kb-sync.sh` 通过；`go test -bench` 长上下文基准与 `verify-p5.sh --apply` 测试库演练列入后续清单（未在测试库执行，不阻断代码交付）。
 - **遗留**：`field_adapt`/`field_reject` 的旧渲染入口尚未切到统一 `RenderThinking`（当前以诊断与 Anthropic 双向为主，下月接齐只需在 `field_codecs.Render` 与 `applyRelayThinkTier` 2 处委托）；管理端页面与 `verify-p5.sh --apply` 测试库演练待补。
+
+## 4.3 阶段 6 交付摘要（已完成）
+
+阶段 6 目标：可靠的财务系统——µ 元整数账本、价格版本与请求快照、预扣/结算/释放/冲正与幂等、终态规则、崩溃恢复、长期账本、对账与异常、TokenPlan 套餐域与模拟定价、`grantbatch` 迁移、`billing_v2` 开关回滚。
+
+- **已交付**（任务 6.1–6.14，详见 [p6 文档](phases/p6-billing-tokenplan.md) 第 12 节与 [ADR 0006](../adr/0006-phase6-billing-v2.md)）：
+  - 金额基础：`internal/app/money`（µ 元 int64、`Micro/Format/MulDiv/MulPercent/PercentOf/Add/Sub`，big.Int 防溢出，roundHalfUp）。
+  - 价格域：`internal/app/billingv2/pricing.go`（`price_versions`/`price_rules_v2`/`price_snapshots`；`Resolve` 版本+时段+各倍率+多模态/缓存+免费/最低消费，改价不影响历史快照）。
+  - 账本域：`billingv2/{store,account,ledger,hold}.go`（`money_accounts`/`ledger_entries` 只增不可改/`holds`；`PreHold/Settle/Release/Reverse`；幂等键 `hold:/settle:/release:/reversal:<id>`；条件冻结 `available_u >= ?`）。
+  - 终态与恢复：`billingv2/{finalize,recover}.go`（§4.2 全部场景；`no_usage`/`estimated_fields` 标记；Worker 过期 hold 恢复）。
+  - 对账与异常：`billingv2/reconcile.go`、`billingv2_worker.go`（每日 + 手动触发，`reconciliation_runs`/`finance_anomalies`，修复只走调整/冲正分录）。
+  - 长期账本：`balance_logs_v2`（`migrate_billingv2_balancelogs.go`）+ 读源切换（`balance_logs_source.go`、`httpsrv/balance_logs_read.go`）；`logretention` 仍只清 `request_logs` 与旧 `balance_logs`。
+  - TokenPlan：`internal/app/tokenplan`（资源池/套餐/购买/消费明细/预约/退款/过期 + `Simulate` 模拟定价含亏损风险）。
+  - 迁移与开关：`migrate_billingv2_*.go`、`migrate_tokenplan.go`、`migrate_grantbatch_to_tokenplan.go`（`grantbatch` 剩余额度 → 幂等 `adjust` 分录，前后额度一致）；`billing_v2`（默认 0）/`grantbatch_legacy_consume`（默认 1）；`scripts/rollback-p6.sql`、`scripts/verify-p6.sh`、`docs/adr/0006-phase6-billing-v2.md`。
+  - 读接口：`httpsrv/adminreconcile.go`（对账手动触发/记录/异常处理）、`adminbilling.go`/`userwallet*.go`/`userapi_*.go`/`adminusergrant_usage.go` 的 v2 读源适配。
+- **验收证据**：`go build ./internal/...`、`go vet` 通过；`go test ./internal/app/ ./internal/httpsrv/ ./internal/app/billingv2/ ./internal/app/tokenplan/ ./internal/app/money/ ./internal/config/ ./internal/proto/... -count=1 -p 4` 全绿（阶段 6 新增 123 个用例：money 13、billingv2 71、tokenplan 25、app 集成/迁移 14）；`check-code-gate.sh --changed-only` 通过；`check-kb-sync.sh` 通过；`verify-p6.sh` dry-run 通过。
+- **遗留（不阻断）**：`verify-p6.sh --apply` 测试库演练未执行（`MYSQL_DB` 需 `_test` 结尾）；TokenPlan 消费/购买入口装配主链路属后续；`bin/aiapigo` 未重编（构建脚本统一产出）；工作区改动尚未提交。
+
+## 4.4 阶段 7 交付摘要（已完成）
+
+阶段 7 目标：服务端安全边界完整——RBAC 权限粒度、API Key 访问控制与并发/TPM 限流、Key 泄露与异常消费检测、管理审计、日志脱敏/防注入、nonce 防重放、`/healthz` 收敛。
+
+- **已交付**（任务 T7.1–T7.18，详见 [p7 文档](phases/p7-security.md) 第 11 节与 [ADR 0007](../adr/0007-phase7-security.md)）：
+  - RBAC：`internal/app/{rbac,rbac_seed,migrate_rbac}.go`、`internal/httpsrv/{adminrbac,adminperm}.go`；权限点白名单 `<模块>:<动作>`（含 `risk:read|write`、`audit:read|write`），内置 `super_admin`/`operator`/`finance`/`readonly` 幂等种子，`admins.role_id IS NULL` 兼容存量超管，`handleAdminAPI` 会话后 CSRF 前 `requireAdminPerm`，`Server.New` 启动自检。
+  - Key 访问控制：`internal/app/{keyaccess,migrate_keyaccess}.go`、`internal/httpsrv/{v1access,keyaccess_fields,keyaccess_routes}.go`；`client_keys` 6 列（IP 白/黑名单、模型/源权限、并发、TPM），IP 支持 IPv4/IPv6/CIDR、黑名单优先、真实 IP 走 `ResolveIPInfo`。
+  - 并发与 TPM：`internal/app/{concurrency,tpm}.go`、`internal/httpsrv/{v1limits,v1common}.go`；并发第 6 步占名额 + `handleV1` defer 释放，TPM 第 7 步分钟桶，错误码 `concurrency_limit_exceeded`/`tpm_limit_exceeded`。
+  - 风控与审计：`internal/risk/{keyleak,anomaly}.go`、`internal/app/{riskbridge,riskevent,adminaudit,migrate_risk}.go`、`internal/httpsrv/{adminriskevents,adminauditops,adminaudithook}.go`；`RecordKeyUse` 接入 `handleV1`、`RecordSpend` 接入 chat 结算，命中写 `risk_events`（默认仅告警，自动禁用需 `risk_auto_disable_key=1`）；管理写路由落 `admin_audit_logs`；6 个 `risk_*` 阈值键在 `config/registry.go`。
+  - 脱敏/防重放/日志注入/healthz：`internal/app/{logsanitize,nonce,migrate_nonce}.go`、`userauth_store.go`（签名串 `ts.nonce.body`、300s 时间窗、`used_nonces` 原子去重）、`debuglog.go`/`userapi_debug.go`（单行清洗 + 脱敏）、`server.go` 的 `handleHealth` 收敛。
+  - 安全测试：`internal/httpsrv/{adminperm,adminrbac,adminriskevents,keyaccess_gate,healthz,healthz_db,debuglog_inject,security_crossuser,security_csrf,security_replay}_test.go` 与各 app/risk 单测；`.gitignore` 追加测试白名单。
+  - 文档/脚本：`docs/adr/0007-phase7-security.md`、`scripts/verify-p7.sh`、`scripts/rollback-p7.sql`。
+- **验收证据**：`go build ./internal/...`、`go vet` 通过；`go test ./internal/app/ ./internal/httpsrv/ ./internal/risk/ ./internal/config/ -count=1 -p 4` 全绿（app 109s、httpsrv 1.5s、risk 0.006s、config 0.004s）；`check-code-gate.sh --changed-only` 通过；`verify-p7.sh` dry-run 通过；`check-kb-sync.sh` 由 `s7-wiki` 同步后通过。
+- **遗留（不阻断）**：`verify-p7.sh --apply` 测试库演练未执行；并发/限流为进程内实现（多实例共享留阶段 10）；`TestAuthSignatureReplayHandler` 在 remote 模式配置下 Skip（本地模式执行）；工作区改动尚未提交。
+
+## 4.5 阶段 8 交付摘要（已完成）
+
+阶段 8 目标：快速定位问题——`request_id` 贯穿、结构化日志、指标与分位、告警、保留与归档、集中脱敏、诊断与 Token 差异、运营仪表盘多维筛选。
+
+- **已交付**（任务 T8.1–T8.20，详见 [p8 文档](phases/p8-observability.md) 第 11 节与 [ADR 0008](../adr/0008-phase8-observability.md)）：
+  - `request_id` 全链路：`observability` 中间件 + `DebugLogEntry.RequestID` + `LogParams.RequestID`/`BeginPendingLog`。
+  - 请求日志指标列：`migrate_observability.go`（6 表 + `request_logs` 6 列 + 2 索引，`currentSchemaVersion=2026122602`）、`errorreason.go`、`httpsrv/observability_fields.go`。
+  - 结构化日志与脱敏：`structuredlog.go`/`structuredlog_bridge.go`（接入 `LogRequest`）、`redact.go` 扩展与 `payload.go`/`logging_payload.go` 接入。
+  - 指标：`metrics.go`、`metrics_rollup.go`、`concurrency_metrics.go`（`globalConcActive`）；巡检池挂 `metrics_rollup`。
+  - 告警：`alerts.go`、`adminalerts.go` + 4 条路由；`payload_alert` 改 `PayloadAlertGet()`；巡检池挂 `alert_eval`。
+  - 保留与归档：`logretention.go`（按类型策略、`ProtectedAuditTables`、dry-run）、`archive.go`（gzip/sha256/索引、先校验后删）；巡检池挂 `log_archive`。
+  - 诊断/统计：`diagnose.go`、`dashboard_metrics.go`、`adminmetrics.go` + 5 条只读路由。
+  - 文档：`docs/adr/0008-phase8-observability.md`、`docs/adr/README.md` 登记；`.gitignore` 测试白名单 11 项。
+- **验收证据**：`go build ./internal/...`、`go vet` 通过；`go test ./internal/app/ ./internal/httpsrv/ ./internal/config/ ./internal/risk/ ./internal/observability/ -count=1 -p 4` 全绿；`check-code-gate.sh --changed-only` 通过；`check-kb-sync.sh` 通过。
+- **遗留（不阻断）**：三个后台任务默认关闭（需 settings 开启）；Token 差异用 `est_prompt_tokens` 代理；结构化日志未含 `cost`；管理端前端页面与通知留后续；多实例指标留阶段 10。
 
 ## 5. 阶段 0 关键结论（交接摘要）
 

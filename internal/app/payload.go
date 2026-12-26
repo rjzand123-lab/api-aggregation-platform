@@ -72,6 +72,8 @@ func (a *App) PayloadWrite(body, errorBody *string) PayloadWriteResult {
 	if body == nil && errorBody == nil {
 		return PayloadWriteResult{}
 	}
+	// 落盘前集中脱敏（T8.17）：凭据键替换、提示词只留摘要、错误体单行截断。
+	body, errorBody = redactPayloadPtrs(body, errorBody)
 
 	now := a.Now()
 	day := now.Format("2006-01-02")
@@ -444,7 +446,9 @@ func (a *App) PayloadStore(body, errorBody *string) (relPath string, inlineBody,
 		return res.Path, nil, nil, nil
 	}
 	a.PayloadAlertMark(res.Error)
-	inlineBody, inlineError, parts = PayloadDBFallback(body, errorBody)
+	// 降级入库同样先脱敏：写库路径不能绕过落盘的脱敏。
+	rb, re := redactPayloadPtrs(body, errorBody)
+	inlineBody, inlineError, parts = PayloadDBFallback(rb, re)
 	return
 }
 

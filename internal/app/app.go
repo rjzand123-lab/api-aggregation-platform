@@ -3,6 +3,8 @@
 package app
 
 import (
+	"aiapigo/internal/app/billingv2"
+	"aiapigo/internal/app/tokenplan"
 	"aiapigo/internal/config"
 	"aiapigo/internal/mydb"
 	"aiapigo/internal/redisclient"
@@ -48,6 +50,11 @@ type App struct {
 
 	// requestIDColOK 请求日志 request_id 列是否已确认存在（见 logging_requestid_column.go）
 	requestIDColOK bool
+
+	// 阶段 6：新账本存储 / 套餐域存储与服务（惰性构造，见 billingv2_adapter.go）
+	bv2Store *billingv2.Store
+	tpStore  tokenplan.Store
+	tpSvc    *tokenplan.Service
 }
 
 var (
@@ -86,7 +93,7 @@ func New(root string) (*App, error) {
 			billq: newBillingQueue(),
 		}
 		// 表访问频率统计（只读旁路，见 tablestats.go）。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		EnableTableStats(a.DB)
 		inst = a
 	})
@@ -156,7 +163,7 @@ func (a *App) CacheClear(kind string) {
 		a.l1.delPrefix("user:")
 	default:
 		// "all"：按应用自己的**键前缀**精确失效，不再用 FlushDB。
-// 详细决策记录已移入知识库与提交说明。
+		// 详细决策记录已移入知识库与提交说明。
 		a.delRedisPatterns("sources_enabled", "source_keys:*", "rate:source:*", "auth:*")
 		a.l1.clear() // 进程内缓存（setting:*/price:*/user:*/abilities: 等）一并清
 		a.warmSourcesCache()

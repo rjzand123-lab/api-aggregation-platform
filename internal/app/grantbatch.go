@@ -56,6 +56,10 @@ func (a *App) GrantBatchAdd(userID int, amount float64, source, remark string, e
 	if userID <= 0 || amount <= 0 {
 		return
 	}
+	// 阶段 6 迁移后旧入口关闭（grantbatch_legacy_consume=0）：不再新增旧批次
+	if !a.GrantBatchLegacyConsumeEnabled() {
+		return
+	}
 	expireDays = a.resolveGrantExpireDays(expireDays)
 	now := a.Now()
 	var expire any
@@ -141,6 +145,10 @@ func (a *App) GrantRemainSum(userID int) float64 {
 // 详细决策记录已移入知识库与提交说明。
 func (a *App) GrantBatchesConsume(userID int, want float64) float64 {
 	if userID <= 0 || want <= 0 || a.DB == nil {
+		return 0
+	}
+	// 阶段 6 迁移后旧入口关闭（grantbatch_legacy_consume=0）：不再扣旧批次
+	if !a.GrantBatchLegacyConsumeEnabled() {
 		return 0
 	}
 	now := a.Now()
@@ -244,6 +252,11 @@ type expiredBatch struct {
 // 详细决策记录已移入知识库与提交说明。
 func (a *App) expireGrantBatchesInto(userID int) float64 {
 	if userID <= 0 || a.DB == nil {
+		return 0
+	}
+	// 阶段 6 迁移后旧入口关闭（grantbatch_legacy_consume=0）：旧批次只读，
+	// 不再做过期清零/扣余额（否则迁移后分录已入账的额度会被二次扣减）
+	if !a.GrantBatchLegacyConsumeEnabled() {
 		return 0
 	}
 	now := a.Now()

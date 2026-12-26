@@ -40,6 +40,12 @@ type logOptCols struct {
 	contextTrim       bool
 	contextBudget     bool
 	sessionCache      bool
+	// 阶段 8 可观测性指标列（缺列时省略）
+	protocol           bool
+	upstreamStatus     bool
+	retryCount         bool
+	errorReason        bool
+	concurrencyAtStart bool
 }
 
 // logRowColsFor 带可选列的列清单（顺序与 logRowVals 的追加顺序一致）。
@@ -87,6 +93,21 @@ func logRowColsFor(opt logOptCols) []string {
 	if opt.sessionCache {
 		cols = append(cols, "session_cache_source")
 	}
+	if opt.protocol {
+		cols = append(cols, "protocol")
+	}
+	if opt.upstreamStatus {
+		cols = append(cols, "upstream_status")
+	}
+	if opt.retryCount {
+		cols = append(cols, "retry_count")
+	}
+	if opt.errorReason {
+		cols = append(cols, "error_reason")
+	}
+	if opt.concurrencyAtStart {
+		cols = append(cols, "concurrency_at_start")
+	}
 	return cols
 }
 
@@ -113,6 +134,13 @@ func logRowVals(p LogParams, reqAt time.Time, ttft int, loc *time.Location,
 		}
 		return 0
 	}
+	// upstream_model 是基表既有列：诊断袋有值用诊断袋，否则回退 LogParams.UpstreamModel
+	upModel := ql("upstream_model")
+	if upModel == nil || upModel == "" {
+		if p.UpstreamModel != "" {
+			upModel = truncateUTF8(p.UpstreamModel, 100)
+		}
+	}
 	vals := []any{
 		clientID, sourceID, sourceKeyID, keyNote,
 		truncateUTF8(p.Model, 100),
@@ -124,7 +152,7 @@ func logRowVals(p LogParams, reqAt time.Time, ttft int, loc *time.Location,
 		p.MessagesCount, p.PromptCharsSent, p.TrimApplied, p.TrimmedMsgCount, p.ToolsCount,
 		dbTimeOrNil(p.RecvAt, loc), dbTimeOrNil(p.SentAt, loc), dbTimeOrNil(p.RespAt, loc),
 		payloadPath,
-		ql("upstream_model"), qlInt("tool_calls_count"), ql("finish_reason"),
+		upModel, qlInt("tool_calls_count"), ql("finish_reason"),
 		ql("protocol_in"), ql("protocol_out"),
 		qlInt("model_identity_changed"), ql("identity_change_reason"), ql("parameter_profile"),
 		qlInt("reasoning_content_stripped"), ql("protocol_findings"), ql("response_state"),
@@ -175,6 +203,21 @@ func logRowVals(p LogParams, reqAt time.Time, ttft int, loc *time.Location,
 	}
 	if opt.sessionCache {
 		vals = append(vals, truncateUTF8(p.SessionCacheSource, 32))
+	}
+	if opt.protocol {
+		vals = append(vals, truncateUTF8(p.Protocol, 16))
+	}
+	if opt.upstreamStatus {
+		vals = append(vals, p.UpstreamStatus)
+	}
+	if opt.retryCount {
+		vals = append(vals, p.RetryCount)
+	}
+	if opt.errorReason {
+		vals = append(vals, truncateUTF8(p.ErrorReason, 64))
+	}
+	if opt.concurrencyAtStart {
+		vals = append(vals, p.ConcurrencyAtStart)
 	}
 	return vals
 }

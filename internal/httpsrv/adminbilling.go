@@ -102,6 +102,11 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 		page := app.MaxInt(1, app.AtoiSafe(r.URL.Query().Get("page")))
 		limit := 50
 		offset := (page - 1) * limit
+		table := s.balanceLogsTable()
+		amountCol, balCol := "l.amount", "l.balance_after"
+		if table == "balance_logs_v2" {
+			amountCol, balCol = "l.amount_u", "l.balance_after_u"
+		}
 		whereSQL := "1=1"
 		args := []any{}
 		if v := queryUserID(r); v > 0 {
@@ -109,26 +114,31 @@ func (s *Server) adminBilling(w http.ResponseWriter, r *http.Request, route stri
 			args = append(args, v)
 		}
 		total := 0
-		if row, err := s.App.DB.QueryRow("SELECT COUNT(*) c FROM balance_logs l WHERE "+whereSQL, args...); err == nil {
+		if row, err := s.App.DB.QueryRow("SELECT COUNT(*) c FROM "+table+" l WHERE "+whereSQL, args...); err == nil {
 			total = intOfAny(row, "c")
 		}
 		listArgs := append(append([]any{}, args...), limit, offset)
 		rows, _ := s.App.DB.Query(
-			`SELECT l.id, l.user_id, l.client_key_id, l.type, l.amount, l.balance_after,
+			`SELECT l.id, l.user_id, l.client_key_id, l.type, `+amountCol+` amount_col, `+balCol+` bal_col,
 			        l.grant_part, l.model, l.source_id, l.prompt_tokens, l.completion_tokens,
 			        l.cached_tokens, l.remark, l.operator, l.created_at, u.username
-			 FROM balance_logs l LEFT JOIN users u ON u.id = l.user_id
+			 FROM `+table+` l LEFT JOIN users u ON u.id = l.user_id
 			 WHERE `+whereSQL+` ORDER BY l.id DESC LIMIT ? OFFSET ?`, listArgs...)
 		list := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
+			amount, balAfter := moneyOf(row["amount_col"]), moneyOf(row["bal_col"])
+			if table == "balance_logs_v2" {
+				amount = app.MicroYuanFloat(int64OfAny(row, "amount_col"))
+				balAfter = app.MicroYuanFloat(int64OfAny(row, "bal_col"))
+			}
 			list = append(list, map[string]any{
 				"id":                appInt(row, "id"),
 				"user_id":           appInt(row, "user_id"),
 				"username":          strOf(row, "username"),
 				"client_key_id":     app.IntPtrOf(row, "client_key_id"),
 				"type":              strOf(row, "type"),
-				"amount":            moneyOf(row["amount"]),
-				"balance_after":     moneyOf(row["balance_after"]),
+				"amount":            amount,
+				"balance_after":     balAfter,
 				"grant_part":        moneyOf(row["grant_part"]),
 				"model":             strOf(row, "model"),
 				"source_id":         app.IntPtrOf(row, "source_id"),

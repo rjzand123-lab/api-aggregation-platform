@@ -108,6 +108,15 @@ func (s *Scheduler) patrolTasks() []schedTask {
 		// 轻量（一次 GROUP BY），不放 heavy。
 		{name: "calibrate_ratio", run: s.maybeCalibrateRatio},
 		{name: "free_daily", run: s.maybeFreeDaily},
+		// 阶段 6 账本 Worker：过期 hold 恢复 + 每日对账（billing_v2=1 时生效，
+		// 见 billingv2_worker.go）。轻量扫描，放巡检池。
+		{name: "billing_v2_worker", run: s.maybeBillingV2Worker},
+		// 阶段 8：指标聚合与并发采样（settings metrics_rollup_enabled 控制，默认关）。
+		{name: "metrics_rollup", run: s.maybeMetricsRollup},
+		// 阶段 8：日志归档（settings log_archive_enabled 控制，默认关，重 IO）。
+		{name: "log_archive", run: s.maybeArchiveLogs, heavy: true},
+		// 阶段 8：告警规则评估（settings alert_eval_enabled 控制，默认关）。
+		{name: "alert_eval", run: s.maybeAlertEval},
 	}
 }
 

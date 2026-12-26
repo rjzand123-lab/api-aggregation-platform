@@ -20,6 +20,15 @@ type adminRoute struct {
 	ro bool
 	// pub 免登录：在鉴权与 CSRF 之前分发。
 	pub bool
+	// perm 显式权限点（如 "keys:write"）。空则按 ro / 路由名推导，
+	// 由 app.PermForRoute 给出（权限点白名单的唯一定义源）。
+	perm string
+}
+
+// permCode 本条路由生效的权限点（显式 perm 优先、按 ro/路由名推导兜底）。
+// 返回空串表示既未标注也推不出来，启动自检必须 panic（见 assertAdminPerms）。
+func (e adminRoute) permCode(route string) string {
+	return adminPermForRoute(route, e)
 }
 
 // adminHandlers 管理端路由表
@@ -37,11 +46,11 @@ var adminHandlers = map[string]adminRoute{
 	"trae_login_callback": {h: adminTraeLoginCallbackHandler, pub: true},
 
 	// —— 会话 ——
-	"logout": {h: adminLogoutHandler},
-	"me":     {h: adminMeHandler, ro: true},
-	// 修改自己的密码（2026-12-07）：非 ro（POST + CSRF），校验旧密码与强度，
-	// 成功后踢掉该管理员其它会话并使用户侧旧 Cookie 立即失效。
-	"admin_pass_change": {h: (*Server).adminPassChange},
+	// 三条自身会话路由不走 RBAC（退出/改自己密码/看自己），由 adminperm.go 的
+	// adminSelfServedRoutes 跳过校验；perm 标 admin:read 仅供启动自检推导。
+	"logout":            {h: adminLogoutHandler, perm: "admin:read"},
+	"me":                {h: adminMeHandler, ro: true, perm: "admin:read"},
+	"admin_pass_change": {h: (*Server).adminPassChange, perm: "admin:read"},
 
 	// —— 仪表盘 ——
 	"dashboard": {h: adminDashboardHandler, ro: true},
@@ -95,6 +104,9 @@ var adminHandlers = map[string]adminRoute{
 	"key_prefer_toggle": {h: (*Server).adminKeys},
 	"key_batch":         {h: (*Server).adminKeys},
 	"key_limit_update":  {h: (*Server).adminKeys},
+	// 阶段 7 T7.4：密钥访问控制（IP 白/黑名单、模型/源权限、并发/TPM）
+	"key_access_get":    {h: (*Server).adminKeys, ro: true},
+	"key_access_update": {h: (*Server).adminKeys},
 	// 字段兼容策略（独立文件 adminkeycompat.go）
 	"key_compat_set": {h: adminKeyCompatSetHandler},
 }
@@ -147,7 +159,8 @@ var adminHandlersPart2 = map[string]adminRoute{
 	// 数据表访问频率（2026-12-06）：进程内存计数，纯只读、不查库。
 	// 用途是用真实数据决定后续优化优先级（DB 账号无 performance_schema 权限）。
 	"table_stats": {h: (*Server).adminTableStats, ro: true},
-	"logs_purge":  {h: (*Server).adminLogs},
+	// 日志清理是审计域的写操作（前缀 log_ 会先归到 settings，这里显式标正）
+	"logs_purge":  {h: (*Server).adminLogs, perm: "audit:write"},
 	"log_payload": {h: (*Server).adminLogs, ro: true},
 
 	// —— 资金 ——
@@ -158,6 +171,11 @@ var adminHandlersPart2 = map[string]adminRoute{
 	"balance_convert": {h: (*Server).adminBilling},
 	// 资金账本：纯只读（前端 admin-user-billing-audit.js 用 GET）
 	"audit_logs": {h: adminAuditLogsHandler, ro: true},
+	// 阶段 6 对账域：执行对账 / 记录 / 异常列表 / 异常处理（见 adminreconcile.go）
+	"reconcile_run":       {h: (*Server).adminReconcile},
+	"reconcile_runs":      {h: (*Server).adminReconcile, ro: true},
+	"finance_anomalies":   {h: (*Server).adminReconcile, ro: true},
+	"finance_anomaly_fix": {h: (*Server).adminReconcile},
 
 	// —— 价格 ——
 	"price_list": {h: (*Server).adminPrices, ro: true},
@@ -461,6 +479,43 @@ var adminHandlersPart3 = map[string]adminRoute{
 	// —— 上下文与思考诊断（阶段 5，只读）——
 	"context_diag_detail": {h: (*Server).adminContext, ro: true},
 	"context_diag_stats":  {h: (*Server).adminContext, ro: true},
+
+	// —— 阶段 7 RBAC：角色与权限点管理（仅超管；adminrbac.go 内再判一次）——
+	// 角色管理整组属「超管专属」（§3.1/§4.1：角色管理路由仅超管可调）：
+	// 读写都标 admin:manage。admin:manage 授予普通角色即等同超管角色管理权，
+	// 所以默认只有 super_admin（'*'）命中；只读 route 标 admin:read 会让
+	// 「持 admin:manage 的管理员」反而看不了自己的角色管理界面，语义割裂。
+	"admin_role_list":   {h: adminRBACHandler, ro: true, perm: "admin:manage"},
+	"admin_perm_list":   {h: adminRBACHandler, ro: true, perm: "admin:manage"},
+	"admin_admin_list":  {h: adminRBACHandler, ro: true, perm: "admin:manage"},
+	"admin_role_create": {h: adminRBACHandler, perm: "admin:manage"},
+	"admin_role_update": {h: adminRBACHandler, perm: "admin:manage"},
+	"admin_role_delete": {h: adminRBACHandler, perm: "admin:manage"},
+	"admin_role_assign": {h: adminRBACHandler, perm: "admin:manage"},
+
+	// —— 阶段 7 风控 / 管理操作审计（只读；adminriskevents.go / adminauditops.go）——
+	// perm 显式标 risk:read / audit:read（按 ro + 路由名前缀也能推导，但这里写明，
+	// 便于角色管理界面一眼看出这些路由要哪个权限点）。
+	// risk_events 与 audit_ops 是**只读**路由：风险事件的处置动作（自动禁用 Key）
+	// 是系统按 settings 开关做的，不通过这两个接口。
+	"risk_events":       {h: adminRiskEventsHandler, ro: true, perm: "risk:read"},
+	"risk_event_detail": {h: adminRiskEventsHandler, ro: true, perm: "risk:read"},
+	"audit_ops":         {h: adminAuditOpsHandler, ro: true, perm: "audit:read"},
+	"audit_ops_detail":  {h: adminAuditOpsHandler, ro: true, perm: "audit:read"},
+
+	// —— 阶段 8 告警（adminalerts.go）：列表/确认，规则读取/保存 ——
+	"alerts_list":     {h: adminAlertsHandler, ro: true, perm: "risk:read"},
+	"alert_ack":       {h: adminAlertsHandler, perm: "risk:write"},
+	"alert_rules_get": {h: adminAlertsHandler, ro: true, perm: "risk:read"},
+	"alert_rules_set": {h: adminAlertsHandler, perm: "risk:write"},
+
+	// —— 阶段 8 诊断/统计（adminmetrics.go）：全部只读，用 audit:read ——
+	"diagnose_errors": {h: adminMetricsHandler, ro: true, perm: "audit:read"},
+	"token_diff":      {h: adminMetricsHandler, ro: true, perm: "audit:read"},
+	"provider_stats":  {h: adminMetricsHandler, ro: true, perm: "audit:read"},
+	"usage_stats":     {h: adminMetricsHandler, ro: true, perm: "audit:read"},
+	// 仪表盘多维筛选（时间/用户/模型/供应商/账号）：只读
+	"dashboard_metrics": {h: adminMetricsHandler, ro: true, perm: "audit:read"},
 }
 
 // init 把本分表合并进权威表 adminHandlers。

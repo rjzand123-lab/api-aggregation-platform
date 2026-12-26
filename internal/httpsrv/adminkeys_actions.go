@@ -65,14 +65,22 @@ func (s *Server) adminKeysCreate(w http.ResponseWriter, r *http.Request) {
 	if dailyLimit > 1000000 {
 		dailyLimit = 1000000
 	}
-	_, _, err = s.App.DB.Exec(
-		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled,
-	        ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept, auto_gen_session_id)
-	 VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?)`,
-		userID, name, keyHash, keyType, mask,
+	// 阶段 7 T7.4：访问控制 6 列（未提交 = 空/0 = 不限）
+	limits, limOK := parseKeyAccessLimits(body)
+	if !limOK {
+		apiErr(w, "并发上限与 TPM 上限必须是非负整数", 400)
+		return
+	}
+	args := append([]any{userID, name, keyHash, keyType, mask,
 		appInt(body, "ds_opt"), appInt(body, "rep_detect"),
 		dailyLimit, app.OrDefault(strOf(body, "prefer"), "chat"),
-		keyRPMLimit(body), keyTrimAccept(body), keyAutoGenSessionID(body))
+		keyRPMLimit(body), keyTrimAccept(body), keyAutoGenSessionID(body)},
+		keyAccessInsertArgs(limits)...)
+	_, _, err = s.App.DB.Exec(
+		`INSERT INTO client_keys (user_id, name, key_value, key_type, key_tiers, enabled,
+	        ds_opt, rep_detect, daily_limit, prefer, rpm_limit, trim_accept, auto_gen_session_id, `+
+			keyAccessColumns+`)
+	 VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?)`, args...)
 	if err != nil {
 		apiErr(w, "创建失败", 500)
 		return

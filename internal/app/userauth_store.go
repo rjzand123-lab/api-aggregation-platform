@@ -250,15 +250,29 @@ func GenAppAPIKey() (prefix, secret, fullKey string, err error) {
 	return prefix, secret, prefix + "." + secret, nil
 }
 
-// userAuthSignature 计算应用接口签名：GET（无 nonce）为 ts+"."+body，其余为 ts+"."+nonce+"."+body。
+// userAuthSignature 计算应用接口签名（POST 与 GET 同一口径，nonce 必填）：
+// ts + "." + nonce + "." + body。ts 与 nonce 都进签名串，改任一个都会验签失败。
+//
+// 阶段 7 T7.14：此前 GET 走 ts+"."+body（无 nonce），同一签名 300s 内可重放；
+// 现在不再给「空 nonce」留分支——非空校验由调用方与 NonceValid 承担。
 func userAuthSignature(secret, ts, nonce, body string) string {
-	base := ts + "." + body
-	if nonce != "" {
-		base = ts + "." + nonce + "." + body
-	}
+	base := ts + "." + nonce + "." + body
 	mac := hmac.New(sha512.New, []byte(secret))
 	mac.Write([]byte(base))
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// verifySigTimeAndNonce 校验签名头的时间窗与 nonce 形态（GET/POST 共用）。
+// 返回非空错误串即拒绝，调用方直接作为 zh 文案回给客户端。
+func verifySigTimeAndNonce(ts, nonce string, now int64) string {
+	tsNum, err := strconv.ParseInt(strings.TrimSpace(ts), 10, 64)
+	if err != nil || absInt64(now-tsNum) > SignatureWindowSeconds {
+		return "签名已过期"
+	}
+	if !NonceValid(nonce) {
+		return "缺少或非法的 nonce（防重放）"
+	}
+	return ""
 }
 
 // VerifyUserAuthSignature 校验应用 API Key 的 HMAC 签名、时间窗与所需权限
@@ -287,21 +301,26 @@ func (a *App) VerifyUserAuthSignature(prefix, sigHeader, body, needPerm string) 
 	if !ok {
 		return false, "签名格式错误"
 	}
-	tsNum, err := strconv.ParseInt(ts, 10, 64)
-	if err != nil || absInt64(time.Now().Unix()-tsNum) > 300 {
-		return false, "签名已过期"
+	if msg := verifySigTimeAndNonce(ts, nonce, time.Now().Unix()); msg != "" {
+		return false, msg
 	}
 	expected := userAuthSignature(secret, ts, nonce, body)
 	if subtle.ConstantTimeCompare([]byte(expected), []byte(v1)) != 1 {
 		return false, "签名验证失败"
 	}
-	if nonce != "" {
-		fresh, err := a.Redis.SetNXEx("nonce:userauth:"+prefix+":"+nonce, 1, 300)
-		if err != nil || !fresh {
-			return false, "Nonce 已使用"
-		}
+	if msg := a.consumeAuthNonce(prefix, nonce); msg != "" {
+		return false, msg
 	}
 	return true, ""
+}
+
+// consumeAuthNonce 一次性占用 nonce（DB used_nonces 主键冲突即拒绝）。
+// 验签通过后才占用：无效签名不能白占别人的 nonce 造成「被抢注」。
+func (a *App) consumeAuthNonce(prefix, nonce string) string {
+	if err := a.ConsumeNonce("userauth:"+prefix, nonce); err != nil {
+		return "Nonce 已使用"
+	}
+	return ""
 }
 
 // VerifyConfiguredRemoteSignature 远端模式下用已配置的远端 API Key 验签，供远端不可用时本地接手。
@@ -314,19 +333,15 @@ func (a *App) VerifyConfiguredRemoteSignature(prefix, sigHeader, body string) (b
 	if !ok {
 		return false, "签名格式错误"
 	}
-	tsNum, err := strconv.ParseInt(ts, 10, 64)
-	if err != nil || absInt64(time.Now().Unix()-tsNum) > 300 {
-		return false, "签名已过期"
+	if msg := verifySigTimeAndNonce(ts, nonce, time.Now().Unix()); msg != "" {
+		return false, msg
 	}
 	expected := userAuthSignature(secret, ts, nonce, body)
 	if subtle.ConstantTimeCompare([]byte(expected), []byte(v1)) != 1 {
 		return false, "签名验证失败"
 	}
-	if nonce != "" {
-		fresh, err := a.Redis.SetNXEx("nonce:userauth:"+prefix+":"+nonce, 1, 300)
-		if err != nil || !fresh {
-			return false, "Nonce 已使用"
-		}
+	if msg := a.consumeAuthNonce(prefix, nonce); msg != "" {
+		return false, msg
 	}
 	return true, ""
 }

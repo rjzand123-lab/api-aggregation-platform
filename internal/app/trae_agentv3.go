@@ -252,7 +252,7 @@ func (a *App) traeA3BuildTaskBody(cred, body map[string]any, model string, effor
 
 	query := traeA3Query(prompt)
 	varsJSON := jsonString(traeA3Variables(uid, deviceID, model, prompt, system, prof))
-	servers, names, allowed, available := traeA3ToolSpecs(body)
+	servers, names, allowed, _ := traeA3ToolSpecs(body)
 
 	bodyMap := map[string]any{
 		// 身份与入口
@@ -275,8 +275,11 @@ func (a *App) traeA3BuildTaskBody(cred, body map[string]any, model string, effor
 			"query":    query,
 		},
 		// 工具与历史
+		// available_tool_list 必须为 null：非 null 值（空数组或 client_* 列表）会被上游
+		// 判定 access_rejected [U002]（2026-12-26 实测；工具声明仍由 mcp_tool_list /
+		// mcp_tool_name 承载，置 null 后带工具的请求同样 200 并正常走 SSE）。
 		"history_id_list": []any{}, "request_seq": 1,
-		"available_tool_list": available, "mcp_tool_list": servers, "mcp_tool_name": names,
+		"available_tool_list": nil, "mcp_tool_list": servers, "mcp_tool_name": names,
 		"custom_agent_list": []any{}, "custom_subagent_info": map[string]any{},
 		"skill_list": []any{}, "skill_list_changed": false,
 		// 渲染上下文与开关

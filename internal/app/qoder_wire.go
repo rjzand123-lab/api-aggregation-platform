@@ -427,7 +427,7 @@ func qoderSessionID(c *QoderCredential, body map[string]any) string {
 	if c == nil {
 		fp = "qoder:" + fp
 	} else {
-		fp = strings.TrimSpace(c.MachineID) + ":" + strings.TrimSpace(c.UID) + ":" + fp
+		fp = qoderEffectiveMachineID(c) + ":" + strings.TrimSpace(c.UID) + ":" + fp
 	}
 	sum := sha256.Sum256([]byte(fp))
 	return hex.EncodeToString(sum[:])

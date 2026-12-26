@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"aiapigo/internal/app"
+	"aiapigo/internal/observability"
 )
 
 // adminSourceTest 源连通性测试 / 单密钥测试 / 获取模型列表 / 查余额 / 测速
@@ -26,7 +27,7 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 	// 由前端把弹窗里的当前配置（base_url / protocol / models 等）一并传上来，
 	// 服务端拼一条内存态源记录。缺这一步时新填的 base_url 改错根本测不出来。
 	if route == "source_key_test" {
-		s.adminSourceKeyTest(w, body, sid)
+		s.adminSourceKeyTest(w, r, body, sid)
 		return
 	}
 
@@ -45,16 +46,16 @@ func (s *Server) adminSourceTest(w http.ResponseWriter, r *http.Request, route s
 		// 渠道级：用第一把启用密钥测一次真实对话（与行级测试同一出口）
 		keyPlain, sk := s.firstEnabledKey(sid)
 		res := s.App.TestSourceKey(src, sk, keyPlain, strings.TrimSpace(strOf(body, "model")))
-		s.logSourceTest(src, sk, res)
+		s.logSourceTest(src, sk, res, observability.RequestIDFrom(r.Context()))
 		apiOK(w, map[string]any{
-			"status":  statusText(res.OK),
-			"message": testMessage(res),
-			"ok":      res.OK,
-			"model":   res.Model,
-			"ms":      res.MS,
-			"reply":   res.Reply,
-			"reason":  res.Reason,
-			"http":    res.HTTPCode,
+			"status":   statusText(res.OK),
+			"message":  testMessage(res),
+			"ok":       res.OK,
+			"model":    res.Model,
+			"ms":       res.MS,
+			"reply":    res.Reply,
+			"reason":   res.Reason,
+			"http":     res.HTTPCode,
 			"raw_body": res.RawBody,
 		})
 

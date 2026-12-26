@@ -56,6 +56,13 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, "未登录或没有后台权限", 401)
 		return
 	}
+	// 阶段 7 RBAC：角色权限点判定（无权限 403，不泄露路由所需权限点）。
+	// 位置在会话+adminAlive 之后、自用模式隐藏之前：403 只对已登录管理员出现，
+	// 未知路由仍在上面回 404 形状；放在方法收口与 CSRF 之前，越权请求连写方法
+	// 校验都不用等。空权限点（既没显式标注也推不出）按拒绝处理，见 adminperm.go。
+	if !s.requireAdminPerm(w, sess, entry, route) {
+		return
+	}
 	// 自用模式：纯付费运营相关的管理端接口一律 404（2026-11-23）
 	//
 	// 放在鉴权之后：管理端未登录本来就 401，这里只管「已登录但功能已下线」。
@@ -76,7 +83,9 @@ func (s *Server) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry.h(s, w, r, route, sess)
+	// 阶段 7 T7.12：写路由执行后落一条管理操作审计（adminauditlogs 另一张表）。
+	// 读路由（ro）不记；拒绝路径在更早的 return 里，不属于「执行了一次操作」。
+	s.auditAdminWrite(w, r, entry, route, sess)
 }
 
 // verifyAdminCredential 校验管理员账号密码。

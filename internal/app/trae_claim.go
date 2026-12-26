@@ -71,7 +71,7 @@ func (a *App) traeClaimPrecheck(cred map[string]any, accountKey string) (deviceI
 	if !traeCheckinDeviceValid(deviceID) {
 		// 历史数据里可能存着非 16 位纯数字的号（如 32 位十六进制派生值）。
 		// 与其发出去拿 9004，不如就地换一个合法的号。
-		deviceID = traeNewCheckinDevice()
+		deviceID = a.traeNewUniqueCheckinDevice(accountKey)
 	}
 	// 读状态（失败不阻断领取）
 	var before map[string]any
@@ -95,7 +95,7 @@ func (a *App) traeClaimWithRotate(cred map[string]any, accountKey, base, token, 
 			// 换号后无需久等：实测换新号立刻就能成，间隔只用来避免同秒连打
 			time.Sleep(traeCheckinRetryGap())
 			// 关键动作：换一个全新的 16 位数字号
-			deviceID = traeNewCheckinDevice()
+			deviceID = a.traeNewUniqueCheckinDevice(accountKey)
 		}
 		headers := a.traeCheckinHeadersFor(cred, token, deviceID, accountKey)
 		res := a.probeHTTPForAccount(http.MethodPost, base+"/trae/api/v2/ug/checkin_credits/claim",

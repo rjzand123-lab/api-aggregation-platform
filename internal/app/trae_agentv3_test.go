@@ -91,8 +91,10 @@ func TestTraeA3BuildTaskBody(t *testing.T) {
 	if !strings.Contains(m["query"].(string), "你好") {
 		t.Fatalf("query missing prompt: %v", m["query"])
 	}
-	if got := m["available_tool_list"].([]any); len(got) != 1 || got[0] != "client_echo" {
-		t.Fatalf("available_tool_list: %v", got)
+	// available_tool_list 必须为 null：非 null 值会被上游判定 access_rejected [U002]
+	// （2026-12-26 实测）；工具声明由 mcp_tool_list / mcp_tool_name 承载。
+	if got, ok := m["available_tool_list"]; !ok || got != nil {
+		t.Fatalf("available_tool_list must be null: %v", got)
 	}
 	names := m["mcp_tool_name"].(map[string]any)["client"].([]any)
 	if len(names) != 1 || names[0] != "echo" {

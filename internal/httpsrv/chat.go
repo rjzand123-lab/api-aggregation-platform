@@ -160,6 +160,10 @@ func (s *Server) logFailure(res *app.FailoverResult, client *app.Client, model s
 		ContextTrimJSON:      q.ContextTrimJSON,
 		ContextBudgetJSON:    q.ContextBudgetJSON,
 		SessionCacheSource:   q.SessionCacheSource,
+		Protocol:             logProtocol(q),
+		UpstreamModel:        logUpstreamModel(res, resultOf(res), q),
+		UpstreamStatus:       upstreamStatusOf(resultOf(res)),
+		RetryCount:           logRetryCount(q),
 	}
 	s.App.EnqueueBilling(func() { s.App.LogRequest(p) })
 }
@@ -183,6 +187,8 @@ type qualityMeta struct {
 	ContextBudgetJSON string
 	// SessionCacheSource 本地缓存命中估算来源（空=上游原始，gateway_estimate=网关估算）
 	SessionCacheSource string
+	// Protocol 入站协议名（openai / anthropic / responses），写 request_logs.protocol
+	Protocol string
 }
 
 // errorBodyOf 只在失败时返回上游错误体（成功返回 nil）；
@@ -245,6 +251,10 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		ContextTrimJSON:      q.ContextTrimJSON,
 		ContextBudgetJSON:    q.ContextBudgetJSON,
 		SessionCacheSource:   q.SessionCacheSource,
+		Protocol:             logProtocol(q),
+		UpstreamModel:        logUpstreamModel(res, at, q),
+		UpstreamStatus:       upstreamStatusOf(at),
+		RetryCount:           logRetryCount(q),
 	}
 	// 上下文容量自动学习：成功就记下「这次发了多少字符、上游接住了」。
 	// 按源内真实模型名记账（与预算/裁剪同一口径），写库放后台不阻塞响应。
@@ -270,7 +280,9 @@ func (s *Server) finishLog(res *app.FailoverResult, at *app.AttemptResult, model
 		s.App.EnqueueBilling(func() {
 			logID := s.App.LogRequest(p)
 			// stream 透传：只有流式请求的消费才允许把余额扣成负数（透支口径）
-			s.App.BillingCharge(res.Client, sourceID, keyID, billModel, model, usage, logID, stream)
+			cost := s.App.BillingCharge(res.Client, sourceID, keyID, billModel, model, usage, logID, stream)
+			// 阶段 7 T7.10：异常消费检测入窗（花费取本次计费金额）。
+			s.App.RecordSpend(res.Client.KeyID, app.BillingUserID(res.Client), model, cost, s.App.Now())
 		})
 		// 本轮成功：记录 prompt 量作为同会话下一轮的本地缓存估算基准。
 		// 写入失败不影响响应；按 (密钥, 会话指纹) 隔离，不跨用户复用。
@@ -385,6 +397,7 @@ func (s *Server) anthropicPrepare(w http.ResponseWriter, r *http.Request, chatBo
 		anthropicAPIError(w, rej.Code, rej.Message, rej.Type)
 		return nil, qualityMeta{}, false
 	}
+	prepared.Meta.Protocol = "anthropic"
 	// 诊断袋与 chat 端点共用同一套（参数档案、换源漂移、协议入/出），
 	// 协议入固定 anthropic（/v1/messages 的入站协议）。
 	s.chatFillDiagnostics(bag, chatBody, prepared.UpBody, src, model, c, "anthropic")

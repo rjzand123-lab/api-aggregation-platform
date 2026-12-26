@@ -61,6 +61,27 @@ var specs = []SettingSpec{
 	{Key: "ctxcap_ttl_sec", Kind: "int", Default: "300", Min: 1, Max: 86400, Desc: "上下文容量本地缓存 TTL 秒数"},
 	{Key: "ctxcap_redis_ttl_sec", Kind: "int", Default: "3600", Min: 1, Max: 604800, Desc: "上下文容量 Redis 键 TTL 秒数"},
 	{Key: "context_center_v2", Kind: "bool", Default: "1", Desc: "上下文中心 v2 灰度开关（关闭回退旧估算/旧转换路径）"},
+	// —— 阶段 6：账本 v2 与旧批次退役 ——
+	{Key: "billing_v2", Kind: "bool", Default: "0", Desc: "账本 v2 扣费开关：1=请求扣费走新账本（预扣/结算），0=回旧路径"},
+	{Key: "grantbatch_legacy_consume", Kind: "bool", Default: "1", Desc: "旧赠送额度批次扣费入口：1=启用，0=退役（迁移后置 0）"},
+	// —— 阶段 7：风控阈值（T7.9 Key 泄露检测 / T7.10 异常消费检测）——
+	// 阈值口径与 internal/risk 的 KeyLeakDefaultConfig / AnomalyDefaultConfig 一致；
+	// 0 表示关闭该条规则（或取消下限），不是「回退默认」。
+	{Key: "risk_keyleak_distinct_ips", Kind: "int", Default: "3", Min: 0, Max: 1000, Desc: "Key 泄露：窗口内同一 Key 不同 IP 数达到即命中（0=关闭该规则）"},
+	{Key: "risk_keyleak_distinct_uas", Kind: "int", Default: "4", Min: 0, Max: 1000, Desc: "Key 泄露：窗口内同一 Key 不同 UA 数达到即命中（0=关闭该规则）"},
+	{Key: "risk_keyleak_burst_new_ips", Kind: "int", Default: "6", Min: 0, Max: 1000, Desc: "Key 泄露：短窗内同一 Key 新 IP 数达到即命中（0=关闭该规则）"},
+	{Key: "risk_anomaly_rate_multiplier", Kind: "int", Default: "5", Min: 0, Max: 1000, Desc: "异常消费：短窗消费 / 历史基线的倍率阈值（0=关闭该规则）"},
+	{Key: "risk_anomaly_daily_multiplier", Kind: "int", Default: "4", Min: 0, Max: 1000, Desc: "异常消费：单日消费 / 基线倍率阈值（0=关闭该规则）"},
+	{Key: "risk_anomaly_unit_price_multiplier", Kind: "int", Default: "5", Min: 0, Max: 1000, Desc: "异常消费：平均单价 / 基线单价倍率阈值（0=关闭该规则）"},
+	// —— 阶段 8：可观测性与监控日志（注册表仅支持 int/bool/string，text 即 string）——
+	{Key: "log_retention_days", Kind: "string", Default: `{"request_logs":7,"payload":15,"debug_log":15,"structured_log":7}`, Desc: "按类型日志保留天数 JSON（request_logs/payload/debug_log/structured_log）"},
+	{Key: "log_archive_enabled", Kind: "int", Default: "0", Min: 0, Max: 1, Desc: "日志归档任务开关：1=启用 0=关闭"},
+	{Key: "log_archive_dir", Kind: "string", Default: "archive", Desc: "日志归档目录（相对 runtime/）"},
+	{Key: "log_max_bytes", Kind: "int", Default: "0", Min: 0, Max: 1099511627776, Desc: "日志存储空间上限字节数（0=不限）"},
+	{Key: "metrics_rollup_enabled", Kind: "int", Default: "0", Min: 0, Max: 1, Desc: "指标聚合与并发采样开关：1=启用 0=关闭"},
+	{Key: "metrics_retention_days", Kind: "int", Default: "30", Min: 1, Max: 3650, Desc: "指标表（metrics_*）保留天数"},
+	{Key: "alert_eval_enabled", Kind: "int", Default: "0", Min: 0, Max: 1, Desc: "告警规则评估任务开关：1=启用 0=关闭"},
+	{Key: "structured_log_level", Kind: "string", Default: "info", Desc: "结构化日志级别：debug/info/warn/error"},
 }
 
 // SpecOf 按 key 查规格

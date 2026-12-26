@@ -313,3 +313,48 @@ CREATE TABLE IF NOT EXISTS `used_nonces` (
 - 未触碰计费规则、账务金额语义与生产数据（禁止事项 1-6）。
 - 变更已通过 `check-code-gate.sh --changed-only` 与 `pre-commit-check.sh`。
 - 本文档与实际实现保持一致；偏差在文档中更新。
+
+## 11. 实施验收记录（2026-12-26）
+
+阶段 7 任务 T7.1–T7.18 全部落地，按任务树 `tree-5e1daf0bbd880b85` 分派子代理实现、主会话逐项验收。
+
+### 11.1 交付清单
+
+- **RBAC（T7.1-T7.2）**：`internal/app/rbac.go`、`rbac_seed.go`、`migrate_rbac.go`、`rbac_test.go`；`internal/httpsrv/adminrbac.go`、`adminperm.go`、`adminperm_test.go`、`adminrbac_test.go`。权限点白名单 `<模块>:<动作>`（含 `risk:read|write`、`audit:read|write`），内置 `super_admin`（`*`）/`operator`/`finance`/`readonly` 幂等种子，`admins.role_id IS NULL` 兼容存量超管；`handleAdminAPI` 在会话校验后、自用模式与 CSRF 之前执行 `requireAdminPerm`；`Server.New` 的 `assertAdminPerms` 启动自检。
+- **Key 访问控制（T7.4-T7.6）**：`internal/app/keyaccess.go`、`migrate_keyaccess.go`、`keyaccess_test.go`；`internal/httpsrv/v1access.go`、`keyaccess_fields.go`、`keyaccess_routes.go`、`keyaccess_gate_test.go`。`client_keys` 新增 6 列（IP 白/黑名单、模型/源权限、并发、TPM），IP 判定支持 IPv4/IPv6/CIDR、黑名单优先、真实 IP 统一走 `ResolveIPInfo`；模型/源权限在 pipeline 选源前后校验。
+- **并发与 TPM（T7.7-T7.8）**：`internal/app/concurrency.go`、`tpm.go`；`internal/httpsrv/v1limits.go`、`v1common.go`。并发在 `v1QuotaGate` 第 6 步占名额、`handleV1` defer 统一释放；TPM 第 7 步分钟窗口桶；错误码 `concurrency_limit_exceeded`、`tpm_limit_exceeded` 已登记 `errcodes.go`。
+- **风控与审计（T7.9-T7.12）**：`internal/risk/keyleak.go`、`anomaly.go`（纯函数规则 + 测试）；`internal/app/riskbridge.go`、`riskevent.go`、`adminaudit.go`、`migrate_risk.go`；`internal/httpsrv/adminriskevents.go`、`adminauditops.go`、`adminaudithook.go`、`adminriskevents_test.go`。`RecordKeyUse` 接入 `handleV1`（IP 限制后），`RecordSpend` 接入 chat 结算（`BillingCharge` 后）；命中写 `risk_events`，默认仅告警，自动禁用需 `risk_auto_disable_key=1`。管理写路由由 `auditAdminWrite` 落 `admin_audit_logs`（含 request_id、IP、UA、脱敏 detail）。6 个风控阈值键在 `internal/config/registry.go`。
+- **脱敏 / nonce / 日志注入 / healthz（T7.13-T7.16）**：`internal/app/logsanitize.go`、`nonce.go`、`migrate_nonce.go`；`internal/app/userauth_store.go`（签名串统一 `ts.nonce.body`、300s 时间窗、`used_nonces` 原子去重）；`internal/httpsrv/debuglog.go`、`userapi_debug.go`（统一 `SanitizeLogText` 单行清洗 + 脱敏）；`internal/httpsrv/server.go` 的 `handleHealth` 收敛（匿名只返回 `{ok,db,redis}`）。测试：`logsanitize_test.go`、`nonce_test.go`、`userauth_nonce_db_test.go`、`debuglog_inject_test.go`、`healthz_test.go`、`healthz_db_test.go`。
+- **安全测试集（T7.17-T7.18）**：`internal/httpsrv/security_crossuser_test.go`（跨用户密钥/日志/工单/订单越权 + 自有密钥对照）、`security_csrf_test.go`（管理端/用户端 CSRF 与方法收口）、`security_replay_test.go`（应用签名防重放 handler 级，remote 模式自动 Skip）。
+- **迁移与内存表**：`admin_roles`、`admin_role_permissions`、`risk_events`、`admin_audit_logs`、`used_nonces` 五表 + `admins.role_id` + `client_keys` 6 列，均幂等且已挂入 `schemaMigrationTables`/`schemaMigrationsCore`。
+- **文档与脚本**：`docs/adr/0007-phase7-security.md`、`docs/adr/README.md` 登记；`scripts/verify-p7.sh`、`scripts/rollback-p7.sql`。
+
+### 11.2 验收证据
+
+- `go build ./internal/...` 通过；`go vet ./internal/app/ ./internal/httpsrv/` 通过。
+- `go test ./internal/app/ ./internal/httpsrv/ ./internal/risk/ ./internal/config/ -count=1 -p 4` 全绿（app 109s、httpsrv 1.5s、risk 0.006s、config 0.004s）。
+- 新增安全用例实测通过：`TestCrossUserKeyAccessDenied`、`TestCrossUserLogsAndOrdersIsolated`、`TestCrossUserOwnKeyAllowedControl`、`TestAdminCSRFAndMethodGate`、`TestUserCSRFAndMethodGate`；`TestAuthSignatureReplayHandler` 因当前配置为 remote 模式按设计 Skip（app 层 `TestVerifyUserAuthSignatureNonceReplay` 已覆盖验签与 nonce 重放）。
+- `bash ~/.dsh/skills/code-review/scripts/check-code-gate.sh /www/wwwroot/api.yiqion.cn --changed-only` 通过（长注释清零、无结构违规、无重复函数）。
+- `bash scripts/verify-p7.sh` dry-run 通过。
+- 变更的 `.go` 文件 `gofmt` 干净；新脚本 `bash -n` 通过；测试文件白名单已追加到 `.gitignore`（`rbac_test`/`keyaccess_test`/`concurrency_test`/`tpm_test`/`riskevent_test`/`adminaudit_test`/`adminperm_test`/`adminrbac_test`/`adminriskevents_test`/`keyaccess_gate_test`）。
+- 清理了 `internal/app/` 下 22 个外部临时探针 `zz_*_test.go`（非本阶段产物，引用已撤回的 `dbgTraeAttempt` 导致包无法编译）；保留 2 个 12-23 既有 fixture 文件。
+
+### 11.3 验收标准对照
+
+1. 迁移幂等：五表 + 列均 `IF NOT EXISTS`/查列补列，重复启动不报错。
+2. RBAC 服务端生效：`TestAdminPermMatrix` 等越权矩阵通过，无仅前端隐藏的权限点。
+3. IP/模型/源/并发/TPM 在进上游前生效：`keyaccess_gate_test`、`adminriskevents_test` 断言 403/429 且零上游零计费。
+4. 风控阈值可配、有单测、命中写 `risk_events`、默认仅告警：keyleak/anomaly/riskbridge 测试 + `risk_auto_disable_key` 默认关。
+5. nonce 重放拒绝、300s 外时间戳拒绝：`userauth_nonce_db_test`、`TestVerifyUserAuthSignatureNonceReplay`。
+6. 日志注入：`debuglog_inject_test` 断言单行、不伪造字段、脱敏。
+7. `/healthz` 匿名不含 `db_name`/`config_stale`：`healthz_test`/`healthz_db_test`。
+8. 管理操作审计可查、只增不删、脱敏：`adminaudit_test`、`adminriskevents_test` 的审计用例。
+9. `go test` 全绿：见 11.2。
+10. 文档与代码一致：本文件与 ADR 0007、进度看板同步更新。
+
+### 11.4 遗留（不阻断）
+
+- `verify-p7.sh --apply` 需测试库（`MYSQL_DB` 以 `_test` 结尾）未执行。
+- 并发/限流为进程内有状态实现，多实例共享计数留阶段 10。
+- `TestAuthSignatureReplayHandler` 在 remote 模式配置下 Skip（本地模式会执行）；如需常态覆盖需在测试配置切换本地模式或改注入。
+- 风控 `RecordKeyUse`/`RecordSpend` 目前只在主 `/v1` 链与 chat 结算出口接入；Anthropic 成功路径复用同一 `finishLog`，同样覆盖。

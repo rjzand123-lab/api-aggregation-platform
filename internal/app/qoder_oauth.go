@@ -23,9 +23,10 @@ const QoderOAuthClientID = "e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb"
 
 // qoderOAuthState 发起授权时暂存的 verifier/nonce（Redis，10 分钟）
 type qoderOAuthState struct {
-	Verifier string `json:"verifier"`
-	Nonce    string `json:"nonce"`
-	Region   string `json:"region"`
+	Verifier  string `json:"verifier"`
+	Nonce     string `json:"nonce"`
+	Region    string `json:"region"`
+	MachineID string `json:"machine_id"`
 }
 
 // QoderOAuthBegin 生成授权链接与 state（返回给面板展示）
@@ -35,7 +36,7 @@ func (a *App) QoderOAuthBegin(region string) (authURL, state string, err error) 
 	challenge := qoderPKCEChallenge(verifier)
 	nonce := QoderUUID4()
 	state = QoderUUID4()
-	st := qoderOAuthState{Verifier: verifier, Nonce: nonce, Region: reg}
+	st := qoderOAuthState{Verifier: verifier, Nonce: nonce, Region: reg, MachineID: QoderUUID4()}
 	b, _ := json.Marshal(st)
 	if err := a.Redis.SetEX("qoder_oauth:"+state, 600, string(b)); err != nil {
 		return "", "", errors.New("无法保存授权会话，请稍后重试")
@@ -44,7 +45,7 @@ func (a *App) QoderOAuthBegin(region string) (authURL, state string, err error) 
 	q.Set("challenge", challenge)
 	q.Set("challenge_method", "S256")
 	q.Set("nonce", nonce)
-	q.Set("machine_id", QoderUUID4())
+	q.Set("machine_id", st.MachineID)
 	q.Set("client_id", QoderOAuthClientID)
 	host := "https://qoder.com.cn"
 	if reg == "global" {
@@ -96,11 +97,15 @@ func (a *App) QoderOAuthPoll(state string) (cred *QoderCredential, pending bool,
 	}
 	a.Redis.Del("qoder_oauth:" + state)
 	uid := a.qoderFetchUID(token, reg)
+	machineID := strings.TrimSpace(st.MachineID)
+	if machineID == "" {
+		machineID = qoderMachineIDForUID(uid)
+	}
 	return &QoderCredential{
 		Token:        token,
 		RefreshToken: strings.TrimSpace(strOf(j, "refresh_token")),
 		UID:          uid,
-		MachineID:    QoderUUID4(),
+		MachineID:    machineID,
 		ExpiresAtMs:  qoderTokenExpiry(j),
 		Region:       reg,
 	}, false, ""

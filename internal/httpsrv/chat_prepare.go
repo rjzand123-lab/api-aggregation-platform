@@ -21,6 +21,10 @@ func (s *Server) chatPrepare(w http.ResponseWriter, r *http.Request, body map[st
 		clientAPIError(w, rej.Message, rej.Code, rej.Type)
 		return nil, qualityMeta{}, false
 	}
+	prepared.Meta.Protocol = "openai"
+	if isResponses {
+		prepared.Meta.Protocol = "responses"
+	}
 	protoIn := "chat"
 	if isResponses {
 		protoIn = "responses"

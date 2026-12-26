@@ -6,6 +6,7 @@ import (
 	"aiapigo/internal/app"
 	"aiapigo/internal/config"
 	"aiapigo/internal/observability"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -32,6 +33,8 @@ type Server struct {
 // New 构造
 func New(a *app.App, staticRoot string) *Server {
 	assertAdminRoutes()
+	// 阶段 7 RBAC：每条管理端路由都必须有可推导的权限点（漏标注启动即 panic）
+	assertAdminPerms()
 	s := &Server{App: a, Static: staticRoot, sess: newSessionStore(), checkinGuard: newCheckinGuard()}
 	// 让包级错误路径（recoverPanic / apiErr 等）也能落到 debug.log
 	RegisterErrLogger(s)
@@ -94,11 +97,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	redisOK := s.App.Redis.Ping() == nil
 	healthy := dbOK && redisOK
 
-	// 配置漂移检测：config.php 在进程启动后被改过 → 进程仍在用旧配置。
-	// 详细决策记录已移入知识库与提交说明。
-	diskFP := config.FileFingerprint(s.App.Cfg.Root)
-	configStale := diskFP != "" && diskFP != s.App.Cfg.Fingerprint
-
 	// 状态码必须反映健康状况：早期一律返回 200，监控/负载均衡会把
 	// 「DB 已挂」判为健康而继续打流量，故障被掩盖到用户侧才暴露。
 	// 这里 DB 或 Redis 任一不可用 → 503。
@@ -106,15 +104,32 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if !healthy {
 		code = http.StatusServiceUnavailable
 	}
-	writeJSON(w, code, map[string]any{
-		"ok":    healthy,
-		"db":    dbOK,
-		"redis": redisOK,
-		// db_name 与 config_stale 是这次故障后补的可观测字段：
-		// 出问题时第一眼就能看出「连的是哪个库」「配置是不是改过没重启」。
-		"db_name":      s.App.Cfg.DB.Name,
-		"config_stale": configStale,
-	})
+	payload := map[string]any{"ok": healthy, "db": dbOK, "redis": redisOK}
+	// 阶段 7 T7.16：db_name / config_stale 只给「带有效管理端会话」或
+	// 内网白名单来源；匿名请求只看到 {ok,db,redis}，不暴露库名与配置漂移。
+	if s.healthDetailAllowed(r) {
+		// 配置漂移检测：config.php 在进程启动后被改过 → 进程仍在用旧配置。
+		diskFP := config.FileFingerprint(s.App.Cfg.Root)
+		configStale := diskFP != "" && diskFP != s.App.Cfg.Fingerprint
+		payload["db_name"] = s.App.Cfg.DB.Name
+		payload["config_stale"] = configStale
+	}
+	writeJSON(w, code, payload)
+}
+
+// healthDetailAllowed 是否允许返回详细健康字段。
+// 判据：管理端会话存在且背后管理员仍启用（adminAlive）→ 放行；
+// 或来源 IP 命中内网白名单（循环地址/私有网段）→ 放行；其余匿名一律收敛。
+func (s *Server) healthDetailAllowed(r *http.Request) bool {
+	if sess, _, ok := s.currentSession(r, "admin"); ok && s.adminAlive(r, sess) {
+		return true
+	}
+	ip := clientIP(r)
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
+		return false
+	}
+	return parsed.IsLoopback() || parsed.IsPrivate()
 }
 
 // ---- 合并自 server_part2.go ----
@@ -122,10 +137,15 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 // 本文件由 server.go 按职责拆分而来（原文件超 200 行硬上限）。
 
 // handleV1 /v1 入口
+//
+// 阶段 7 T7.7/T7.8：预置并发占用状态与请求开始时刻，defer 统一释放名额（流式中断不泄漏）。
 func (s *Server) handleV1(w http.ResponseWriter, r *http.Request) {
 	if applyV1CORS(w, r) {
 		return
 	}
+	r = v1InitReqStart(r, s.App.Now())
+	r = v1InitConcState(r)
+	defer v1ConcurrencyRelease(r)
 	route := v1Route(r)
 	client, ok := s.v1Auth(w, r, route)
 	if !ok {
@@ -136,6 +156,19 @@ func (s *Server) handleV1(w http.ResponseWriter, r *http.Request) {
 	// 详细决策记录已移入知识库与提交说明。
 	r = r.WithContext(app.WithIPInfo(r.Context(),
 		app.ResolveIPInfo(r.Header, r.RemoteAddr, s.App)))
+
+	// 阶段 7 T7.5 §4.2 第 1/2 步：IP 黑名单 → IP 白名单（真实 IP 取上面的 IPInfo）。
+	// 必须在路由分发之前：列表/余额等路由同样受密钥级 IP 约束；
+	// 拒绝时直接 403，不进入任何业务分支、不产生上游调用与计费。
+	if s.v1AccessIPDeny(w, r, route, client) {
+		return
+	}
+
+	// 阶段 7 T7.9：Key 泄露检测入窗（真实 IP 取 IPInfo，不用原始头）。
+	if client != nil && client.KeyID > 0 {
+		s.App.RecordKeyUse(client.KeyID, app.BillingUserID(client),
+			app.IPInfoFrom(r.Context()).Final, r.UserAgent(), s.App.Now())
+	}
 
 	switch route {
 	case "/models":

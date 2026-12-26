@@ -69,6 +69,9 @@ var userHandlers = map[string]userRoute{
 	"key_quota":         {h: (*Server).userKeys},
 	// 每分钟上限 + 超长处置（偏好，非权限；用户可改但不得超等级默认）
 	"key_limit_update": {h: (*Server).userKeys},
+	// 阶段 7 T7.4：密钥访问控制（IP 白/黑名单、模型/源权限、并发/TPM）
+	"key_access_get":    {h: (*Server).userKeys, ro: true},
+	"key_access_update": {h: (*Server).userKeys},
 
 	// —— 模型与源 ——
 	"models":       {h: (*Server).userSourcesList, ro: true},
