@@ -22,6 +22,10 @@ TABLES = [
     "model_aliases", "price_rules", "redeem_codes", "relay_account_state",
     "user_checkins", "user_registrations", "usage_totals", "rate_counters",
     "request_payload_parts", "abilities",
+    "providers", "model_definitions", "model_versions", "upstream_models",
+    "model_alias_bindings", "model_capability_snapshots", "model_price_versions",
+    "circuit_breaker_state", "dispatch_decisions", "session_bindings", "health_checks",
+    "token_estimators", "model_capabilities", "raw_requests",
 ]
 
 OUT = "internal/install/schema_gen.go"
@@ -87,7 +91,7 @@ def main() -> None:
 
     # 自检：确认没有双重转义（\\n 会让 MySQL 收到字面反斜杠+n 而报 1064）
     gen = open(OUT, encoding="utf-8").read()
-    if "\\\\\\\\n" in gen:
+    if r"\\n" in gen:
         raise SystemExit("生成结果存在双重转义，请检查脚本")
     print(f"已生成 {OUT}（{len(TABLES)} 张表）")
 

@@ -524,3 +524,4 @@ Deepseek-AI破甲12.8更新.zip
 !internal/httpsrv/adminroutes_test.go
 !internal/httpsrv/adminworker_test.go
 !internal/app/usergrant/store_consume_fixture_test.go
+!internal/install/schema_test.go
